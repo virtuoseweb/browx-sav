@@ -14,6 +14,10 @@ const { construireFaits, executerEnquetes, PLAFOND_APPELS_JOUR } = await import(
 const { depotEnqueteReel, dossiersAEnqueter, rattacherMailFuturlog } = await import('./enquetes.ts');
 const { MARQUEUR_ZENDESK } = await import('../core/futurlog-mail.ts');
 const { executerPassage, stockageReel, enqueterApresEnvois } = await import('../jobs/passage.ts');
+const { requeteExceptions } = await import('./tableau.ts');
+const { lireConversation, poserConversation } = await import('./conversations.ts');
+const { CONVERSATION_INITIALE, apresEnvoi } = await import('../core/conversation.ts');
+const etatDe = (r: ReturnType<typeof apresEnvoi>) => { if ('refus' in r) throw new Error(r.refus); return r.etat; };
 
 const URL_BASE = process.env.SAV_TEST_DATABASE_URL;
 const BOITE = 'sav@boite.example.test';
@@ -229,7 +233,9 @@ describe('lot IA-2 sur base réelle (Postgres jetable)', { skip: URL_BASE === un
     gmail[FU] = decoderFil({ id: FU, historyId: '1', messages: [zendesk('fum', '106613', false)] });
     gmail[FI] = decoderFil({ id: FI, historyId: '1', messages: [zendesk('fim', '999999', true)] });
     const bilan = await passage([C1, FA, FU, FI], claude);
-    assert.equal(bilan.comptes.mail_futurlog_rattache, 1, JSON.stringify(bilan.comptes));
+    // Lot A2 : statut `autre` (aucune formule réglée) : rattaché, avec une exception à lire sur le fil du ticket (D0).
+    assert.equal(bilan.comptes.mail_futurlog_rattache_equipe, 1, JSON.stringify(bilan.comptes));
+    assert.deepEqual((await base.sql`select fil_id from decisions where motif = 'mail_futurlog_a_lire'`).map((r) => r.fil_id), [D0]);
     assert.equal(bilan.comptes.mail_futurlog_ecarte_non_authentifie, 1);
     assert.equal(bilan.comptes.mail_futurlog_ticket_inconnu, 1);
     assert.deepEqual((await base.sql`select ticket_futurlog, dossier_id, statut, message_gmail from mails_futurlog`).map((r) => ({ ...r })),
@@ -244,7 +250,7 @@ describe('lot IA-2 sur base réelle (Postgres jetable)', { skip: URL_BASE === un
     // Même e-mail sans Auto-Submitted : le fil n'est plus écarté mais décidé en exclusion (aucune réponse), et l'e-mail est rattaché.
     gmail[FS] = decoderFil({ id: FS, historyId: '1', messages: [zendesk('fsm', '106613', true, false)] });
     const bs = await passage([FS], claude);
-    assert.equal(bs.comptes.mail_futurlog_rattache, 1, JSON.stringify(bs.comptes));
+    assert.equal(bs.comptes.mail_futurlog_rattache_equipe, 1, JSON.stringify(bs.comptes));
     assert.deepEqual((await base.sql`select route, motif from decisions where fil_id = ${FS}`).map((r) => [r.route, r.motif]), [['aucune_action', 'exclusion_futurlog']]);
     assert.equal((await base.sql`select count(*)::int as n from mails_futurlog where message_gmail = 'fsm' and dossier_id = ${dossier0}`)[0]!.n, 1);
     assert.equal((await base.sql`select (select count(*) from envois)::int + (select count(*) from envois_manuels)::int as n`)[0]!.n, 0);
@@ -328,9 +334,56 @@ describe('lot IA-2 sur base réelle (Postgres jetable)', { skip: URL_BASE === un
     await sql`update enquetes_examens set examine_le = now() where dossier_id = ${ids[0]!}`;
     await sql`insert into enquetes_examens (dossier_id, examine_le) select id, now() - interval '2 hours' from dossiers where id not in (select dossier_id from enquetes_examens)`;
     assert.ok(!(await dossiersAEnqueter(base.db, 20)).some((d) => d.dossierId === ids[0]), 'examiné le plus récemment : hors des 20');
-    assert.equal(await rattacherMailFuturlog(base.db, { ticket: '106700', statut: 'autre', messageGmail: 'ordre_mail', recuLe: HORLOGE.getTime() }), 'rattache');
+    assert.equal(await rattacherMailFuturlog(base.db, { ticket: '106700', statut: 'autre', messageGmail: 'ordre_mail', recuLe: HORLOGE.getTime() }, { passageId: p!.id as number, versionRouteur: 'v' }), 'rattache_equipe');
     const apres = await dossiersAEnqueter(base.db, 20);
     assert.equal(apres[0]!.dossierId, ids[0], 'fait plus récent que l\'examen : en tête');
     assert.ok(apres[0]!.dernierFaitLe! > Date.now() - 60_000);
+  });
+
+  // Lot A2 (h12/auto-futurlog.md D-F1, §5) : mail Futurlog visible. Ticket F1 106613 du décor, sur le fil D0 ; mails rattachés par le vrai magasin.
+  describe('lot A2 : chaque mail Futurlog autre que « reçue » donne une exception à lire', () => {
+    const ctx = async () => ({ passageId: (await base.sql`select max(id)::int as id from passages`)[0]!.id as number, versionRouteur: 'v-a2' });
+    const aLire = async () => [...await base.sql`select fil_id, message_gmail, motif, route, urgente from decisions where motif = 'mail_futurlog_a_lire' order by id`];
+    const mail = (id: string, statut: 'autre' | 'recue' | 'resolue' | 'mise_a_jour', heures = 1) =>
+      ({ ticket: '106613', statut, section: 'commentaire' as const, messageGmail: id, recuLe: HORLOGE.getTime() + heures * 3600_000 });
+
+    it('« autre » : une exception sur le fil du ticket, clé ticket:<id>:mail:<id> ; relu : toujours une ; « reçue » : aucune', async () => {
+      await decor();
+      const c = await ctx();
+      assert.equal(await rattacherMailFuturlog(base.db, mail('a2m1', 'autre'), c), 'rattache_equipe');
+      const [t] = await base.sql`select id from tickets where ticket_futurlog = '106613'`;
+      const [m1] = await base.sql`select id, statut from mails_futurlog where message_gmail = 'a2m1'`;
+      assert.deepEqual(await aLire(), [{ fil_id: D0, message_gmail: `ticket:${t!.id}:mail:${m1!.id}`, motif: 'mail_futurlog_a_lire', route: 'exception', urgente: false }]);
+      assert.equal(await rattacherMailFuturlog(base.db, mail('a2m1', 'autre'), c), 'deja_rattache');
+      assert.equal((await aLire()).length, 1, 'le même mail relu : une seule exception');
+      assert.equal(await rattacherMailFuturlog(base.db, mail('a2m2', 'recue', 2), c), 'rattache');
+      assert.equal((await aLire()).length, 1, '« reçue » : notée, sans exception');
+      assert.equal((await base.sql`select statut from mails_futurlog where message_gmail = 'a2m2'`)[0]!.statut, 'recue');
+      // Exception à traiter, lue par la vraie file des exceptions.
+      const f = await requeteExceptions(base.db, null, null, 50, 'a_traiter');
+      assert.ok(f.some((x) => x.motif === 'mail_futurlog_a_lire' && x.filId === D0));
+    });
+
+    it('« résolue » : réclamation levée, exception écrite quand même, maj_le posé à la réception du mail', async () => {
+      const { dossier0 } = await decor();
+      await poserConversation(base.db, dossier0, etatDe(apresEnvoi(CONVERSATION_INITIALE, 'F1', new Date(HORLOGE.getTime() - 2 * 3600_000))), null);
+      await base.sql`update dossiers set maj_le = ${new Date(HORLOGE.getTime() - 3 * 3600_000).toISOString()}::timestamptz where id = ${dossier0}`;
+      assert.equal(await rattacherMailFuturlog(base.db, mail('a2r1', 'resolue', 5), await ctx()), 'rattache_equipe');
+      assert.equal((await lireConversation(base.db, dossier0))?.etat.reclamationDepuis, null);
+      assert.equal((await aLire()).length, 1);
+      const [d] = await base.sql`select maj_le from dossiers where id = ${dossier0}`;
+      assert.equal(new Date(d!.maj_le as string).getTime(), HORLOGE.getTime() + 5 * 3600_000);
+    });
+
+    it('F2 sans séparateur : la formule trouvée dans tout le corps ne vaut rien (« autre ») ; ticket levé : le mail reste à lire', async () => {
+      const { dossier0 } = await decor();
+      await base.sql`update tickets set code_action = 'F2' where ticket_futurlog = '106613'`;
+      assert.equal(await rattacherMailFuturlog(base.db, { ...mail('a2f2', 'resolue'), section: 'corps' }, await ctx()), 'rattache_equipe');
+      assert.equal((await base.sql`select statut from mails_futurlog where message_gmail = 'a2f2'`)[0]!.statut, 'autre');
+      await base.sql`update tickets set statut = 'leve' where ticket_futurlog = '106613' and dossier_id = ${dossier0}`;
+      assert.equal(await rattacherMailFuturlog(base.db, mail('a2f3', 'autre', 3), await ctx()), 'rattache_equipe');
+      assert.equal((await aLire()).length, 2);
+      assert.equal((await requeteExceptions(base.db, null, null, 50, 'a_traiter')).filter((x) => x.motif === 'mail_futurlog_a_lire').length, 2);
+    });
   });
 });

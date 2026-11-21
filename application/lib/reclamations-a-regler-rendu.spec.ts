@@ -1,0 +1,70 @@
+// « Réclamation réglée » sur la page de la demande, pour toute l'équipe (revue de l'intégration, 2026-11-21) : rendu réel du composant
+// (components/reclamations-a-regler.tsx, react-dom/server, sans navigateur) et branchement dans la vue de l'équipe, hors de tout test de rôle.
+// Mutants attendus : composant rendu sous `role === 'admin'`, filtre `cree` retiré, F4 admis, compte des réponses ignoré : chacun fait échouer ce fichier.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { registerHooks } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import { describe, it } from 'node:test';
+import { createElement } from 'react';
+import type { ComponentType } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import ts from 'typescript';
+import type { ElementChronologie } from '../../store/vue-client.ts';
+import { notificationDemande } from './demandes.ts';
+import { DEMANDE } from './vocabulaire-equipe.ts';
+
+registerHooks({
+  load: (url, context, nextLoad) => {
+    if (!url.startsWith('file:') || !url.endsWith('.tsx')) return nextLoad(url, context);
+    const source = readFileSync(fileURLToPath(url), 'utf8');
+    const { outputText } = ts.transpileModule(source, {
+      fileName: fileURLToPath(url),
+      compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+    });
+    return { format: 'module', source: outputText, shortCircuit: true };
+  },
+});
+
+type Props = { dossierId: number; chronologie: ElementChronologie[]; action: (f: FormData) => Promise<void> };
+const { ReclamationsAReglerEquipe } = await import(new URL('../components/reclamations-a-regler.tsx', import.meta.url).href) as { ReclamationsAReglerEquipe: ComponentType<Props> };
+const action = async (): Promise<void> => {};
+const ticket = (o: Partial<Extract<ElementChronologie, { genre: 'ticket' }>> = {}): ElementChronologie => ({
+  genre: 'ticket', le: new Date('2026-11-20T10:00:00Z'), id: 7, decisionId: 3, commande: '#10001', codeAction: 'F1', statut: 'cree', detail: null, ticketFuturlog: '100001', mailsALire: 0, ...o,
+} as ElementChronologie);
+const rendre = (chronologie: ElementChronologie[]): string => renderToStaticMarkup(createElement(ReclamationsAReglerEquipe, { dossierId: 42, chronologie, action }));
+const decoder = (h: string) => h.replace(/&#x27;|&#39;/g, '\'').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
+
+describe('réclamations Futurlog ouvertes, page de la demande', () => {
+  it('F1 `cree` avec une réponse à lire : la ligne, la case et le bouton, avec le dossier et le ticket', () => {
+    const html = decoder(rendre([ticket({ mailsALire: 1 })]));
+    assert.ok(html.includes('data-reclamation-reglee="7"'), html);
+    assert.ok(html.includes('name="dossier" value="42"') && html.includes('name="id" value="7"'), html);
+    assert.ok(html.includes(DEMANDE.reponsesFuturlogALire(1)));
+    assert.ok(html.includes(DEMANDE.caseReclamationReglee) && html.includes(DEMANDE.boutonReclamationReglee));
+    assert.ok(html.includes(DEMANDE.reclamationTitre('100001')));
+  });
+  it('sans réponse de Futurlog : la phrase d\'attente, le bouton reste (colis livré)', () => {
+    const html = decoder(rendre([ticket({ codeAction: 'F3' })]));
+    assert.ok(html.includes(DEMANDE.reclamationSansReponse));
+    assert.ok(html.includes('data-reclamation-reglee="7"'));
+  });
+  it('ticket levé, F4 ou aucun ticket : rien', () => {
+    assert.equal(rendre([ticket({ statut: 'leve' })]), '');
+    assert.equal(rendre([ticket({ codeAction: 'F4' })]), '');
+    assert.equal(rendre([]), '');
+  });
+  it('branchement : la vue de l\'équipe le rend pour tout rôle ; « Détails techniques » ne porte plus le formulaire', () => {
+    const vue = readFileSync(new URL('../app/(app)/dossiers/[id]/vue-equipe.tsx', import.meta.url), 'utf8');
+    const ligne = vue.split('\n').find((l) => l.includes('<ReclamationsAReglerEquipe'));
+    assert.ok(ligne !== undefined && /action=\{reglerReclamationAction\}/.test(ligne), 'rendu par VueEquipe');
+    assert.match(ligne!, /^\s*<ReclamationsAReglerEquipe /, 'rendu sans condition (ni rôle ni autre garde)');
+    const details = readFileSync(new URL('../app/(app)/dossiers/[id]/details-techniques.tsx', import.meta.url), 'utf8');
+    assert.ok(!details.includes('data-reclamation-reglee') && !details.includes('reglerReclamationAction'));
+  });
+  it('bandeau après le clic : seulement quand un ticket est relu levé par « Réclamation réglée »', () => {
+    const aucun = { planifie: null, mainPrise: false, mainRendue: true, annule: false, ouvertes: 0, marquees: 0 };
+    assert.equal(notificationDemande({ manuel: 'reclamation_reglee' }, aucun), null);
+    assert.equal(notificationDemande({ manuel: 'reclamation_reglee' }, { ...aucun, reglee: true })?.texte, DEMANDE.reclamationReglee);
+  });
+});

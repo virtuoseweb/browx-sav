@@ -7,7 +7,10 @@
 // Aucun état n'est posé en SQL : les réglages passent par changerReglage (store/reglages.ts), en rôle admin, avec le panneau.
 import { it } from 'node:test';
 import assert from 'node:assert/strict';
+import { registerHooks } from 'node:module';
 import postgres from 'postgres';
+import type { CommandeGeste, ResultatAnnulation, RemboursementRelu } from '../../connectors/shopify-ecriture.ts';
+import type { LectureMontants } from '../../core/remboursement.ts';
 import type { CommandeShopify } from '../../connectors/shopify.ts';
 import type { ExpeditionFuturlog } from '../../connectors/futurlog.ts';
 import type { FilGmail, MessageGmail } from '../../connectors/gmail.ts';
@@ -22,11 +25,17 @@ import { RefusReglage, changerPlafondCout, changerReglage } from '../../store/re
 import { FLUX } from '../../store/db.ts';
 import { CLES_POSITION, CLES_PREUVES_LISTE, CLE_REMBOURSEMENT_PERIMETRE, CLE_RENVOI_APRES_PERTE } from '../../core/gestes-positions.ts';
 import { CLE_ECHEANCES } from '../../store/conversations.ts';
+import { CODES_RELANCE } from '../../core/conversation.ts';
+import { empreinteModele } from '../../core/modeles.ts';
+import type { CodeModele } from '../../core/modeles.ts';
+import { contenuActif } from '../../store/modeles.ts';
+import { empreinteTexte } from '../../connectors/gmail-brouillons.ts';
 import { requeteExceptions } from '../../store/tableau.ts';
 import { commandeRelueDe, diffusionSur, ecritureSurConnecteurs, lecteurSuivi } from '../actions.ts';
 import type { ConnecteursEcriture } from '../actions.ts';
 import { brouillonsSurOutils } from '../brouillons.ts';
 import { VARIABLES, main } from '../passage.ts';
+import { URL_DISPATCH as URL_DISPATCH_FICTIF } from '../../application/lib/declencheur.ts';
 import type { DepsPassage, Sources } from '../passage.ts';
 
 // Motifs des `todo` des fichiers de parcours : un parcours rouge attend le lot qui le rend vert (S0-8).
@@ -157,10 +166,14 @@ export function creneauSuivant(apres: Date, heure: 11 | 16 = 11, minute = 5): Da
 const violationsGlobales: string[] = [];
 let bouchonInstalle = false;
 const fetchReel = globalThis.fetch;
+// Pendant un clic seulement (cliquer) : le dispatch GitHub fictif et la boutique fictive répondent ; hors clic, ces adresses sont des violations.
+let serviDuClic: ((u: string, init?: RequestInit) => Response | null) | null = null;
 function installerBouchon(): void {
   if (bouchonInstalle) return;
-  globalThis.fetch = (async (entree: string | URL | Request) => {
+  globalThis.fetch = (async (entree: string | URL | Request, init?: RequestInit) => {
     const u = typeof entree === 'string' ? entree : entree instanceof URL ? entree.href : entree.url;
+    const servi = serviDuClic?.(u, init) ?? null;
+    if (servi !== null) return servi;
     let hote = '?';
     try {
       hote = new URL(u).hostname;
@@ -180,7 +193,7 @@ export function envFactice(extra: Record<string, string> = {}): Record<string, s
   const env: Record<string, string> = Object.fromEntries(VARIABLES.map((k) => [k, `valeur-fictive-${k.toLowerCase()}`]));
   Object.assign(env, {
     DATABASE_URL: 'postgres://personne@base.invalid:5432/aucune', FUTURLOG_API_BASE_URL: 'https://futurlog.invalid', SAV_MAILBOX: BOITE,
-    SHOPIFY_STORE_HANDLE: 'boutique-fictive', SHOPIFY_API_VERSION: '2025-10', SAV_CLE_HACHAGE: process.env.SAV_CLE_HACHAGE ?? '',
+    SHOPIFY_STORE_HANDLE: 'boutique-fictive', SHOPIFY_API_VERSION: '2026-10', SAV_CLE_HACHAGE: process.env.SAV_CLE_HACHAGE ?? '',
   }, extra);
   return env;
 }
@@ -188,6 +201,22 @@ export function envFactice(extra: Record<string, string> = {}): Record<string, s
 // --- Monde : faux connecteurs stricts ---
 
 export type Ecriture = 'envoyer' | 'creerTicket' | 'annuler' | 'rembourser' | 'creerRenvoi' | 'brouillon' | 'alerte' | 'claude';
+
+// Faux Shopify des gestes (D-H3, formes de jobs/gestes-executeur.test.ts decorH13) : une commande de la boutique du monde, en centimes. Les lectures
+// (commande du geste, montants, relecture avant refundCreate, job d'annulation) reflètent les écritures (orderCancel, refundCreate, orderCreate).
+export interface ArticleBoutique {
+  id: string; // gid Shopify fictif
+  numero: string;
+  totalCentimes: number;
+  portCentimes: number;
+  rembourseCentimes: number;
+  annulee: boolean;
+  expedition: string;
+  effetDeBord: number; // centimes remboursés par orderCancel lui-même (0 : jamais)
+  job: { resultat: string; lu: ResultatAnnulation } | null;
+  renvois: { geste: number; numero: string }[];
+  adresse: CommandeGeste['adresse'] & object; // fictive, en mémoire (jamais en base : invariant 7 et P6) ; la cliente la change dans Shopify
+}
 export interface AppelJournal { outil: string; objet: string; n: number }
 
 export interface Scenario {
@@ -211,6 +240,9 @@ export interface Monde {
   permis: Set<Ecriture>;
   classements: { texte: string; sortie: SortieClassifieur }[];
   debutsPassage: number[]; // rang du dernier appel journalisé au début de chaque passage (passer) : bornes de l'invariant 10
+  auteurs: Set<string>; // adresses des personnes qui ont cliqué (cliquer) : seules auteures permises d'une validation (invariant 11)
+  boutique: Map<string, ArticleBoutique>; // faux Shopify des gestes, par n° (boutiqueGestes)
+  dispatchs: { mode: string; fil?: string }[]; // passages lancés par un clic (URL_DISPATCH fictif), joués puis retirés par passerDispatchs
   ecrireMessage(filId: string, m: MessageGmail): void;
 }
 
@@ -237,6 +269,18 @@ export function poser(m: Monde, c: Cas): void {
   m.ecrireMessage(c.fil, message({ id: c.id, de: c.cliente, date: new Date(), texte: c.texte, objet: c.objet }));
 }
 
+// Commande de la boutique fictive des gestes (montants en centimes, port compris dans le total) : lue par les gestes, relue par les clics.
+export function boutiqueGestes(m: Monde, numero: string, p: Partial<Pick<ArticleBoutique, 'totalCentimes' | 'portCentimes' | 'effetDeBord' | 'expedition'>> = {}): ArticleBoutique {
+  const a: ArticleBoutique = {
+    id: `gid://shopify/Order/${numero.replace(/^#/, '')}`, numero, totalCentimes: p.totalCentimes ?? 3000, portCentimes: p.portCentimes ?? 500, rembourseCentimes: 0, annulee: false,
+    expedition: p.expedition ?? 'UNFULFILLED', effetDeBord: p.effetDeBord ?? 0, job: null, renvois: [],
+    adresse: { address1: '1 rue Imaginaire', address2: null, city: 'Villefictive', company: null, countryCode: 'FR', firstName: 'Prénom', lastName: 'Fictif', phone: null, provinceCode: null, zip: '99001' },
+  };
+  m.boutique.set(numero, a);
+  return a;
+}
+
+let ticketsFuturlogRendus = 0;
 export function monde(h: BaseHarnais, s: Scenario): Monde {
   const violations: string[] = [];
   const journalAppels: AppelJournal[] = [];
@@ -315,7 +359,8 @@ export function monde(h: BaseHarnais, s: Scenario): Monde {
     const l = await h.relecture`select statut from envois where message_id = ${messageId} union all select statut from envois_manuels where message_id = ${messageId}`;
     if (l.length !== 1 || l[0]!.statut !== 'prevu') violations.push(`envoyer_sans_reservation:${l.map((x) => x.statut).join(',')}`);
   };
-  const ecriture: ConnecteursEcriture['ecriture'] = {
+  // Un lecteur de suivi par passage, comme les connecteurs réels (lecteurSuivi garde sa lecture) : un état Futurlog changé entre deux passages est relu.
+  const ecriture = (): ConnecteursEcriture['ecriture'] => ({
     lireFil,
     async envoyer(d) {
       noter('envoyer', d.filId);
@@ -351,26 +396,93 @@ export function monde(h: BaseHarnais, s: Scenario): Monde {
       const l = await h.relecture`select statut from tickets where commande = ${d.commande} and statut = 'prevu'`;
       if (l.length !== 1) violations.push(`ticket_sans_reservation:${d.commande}`);
       tickets.push(d);
-      return { ticket: String(100000 + tickets.length), logId: tickets.length };
+      // N° Futurlog unique dans tout le fichier de parcours (plusieurs mondes partagent la base : un n° repris rendrait le rattachement ambigu).
+      return { ticket: String(100000 + ++ticketsFuturlogRendus), logId: tickets.length };
     },
     horloge: () => new Date(),
     attendre: async () => {},
+  });
+  const boutique = new Map<string, ArticleBoutique>();
+  const article = (outil: string, numero: string): ArticleBoutique => {
+    noter(outil, numero);
+    return boutique.get(numero) ?? refuser(`${outil}:${numero}`);
   };
+  const parGid = (outil: string, gid: string): ArticleBoutique => {
+    const a = [...boutique.values()].find((x) => x.id === gid);
+    if (a === undefined) {
+      noter(outil, gid);
+      return refuser(`${outil}:${gid}`);
+    }
+    noter(outil, a.numero);
+    return a;
+  };
+  const relu = (a: ArticleBoutique): RemboursementRelu => ({
+    id: a.id, numero: a.numero, annulee: a.annulee, statutFinancier: a.rembourseCentimes === 0 ? 'PAID' : a.rembourseCentimes >= a.totalCentimes ? 'REFUNDED' : 'PARTIALLY_REFUNDED',
+    remboursable: a.rembourseCentimes < a.totalCentimes, devisePaiement: 'EUR', dejaRembourseCentimes: a.rembourseCentimes, suggereCentimes: a.totalCentimes - a.rembourseCentimes,
+    transactions: [{ gateway: 'shopify_payments', parentId: `gid://shopify/OrderTransaction/${a.id.split('/').pop()}1`, maxCentimes: a.totalCentimes - a.rembourseCentimes }],
+  });
   const gestes: ConnecteursEcriture['gestes'] = {
     async commande(numero) {
-      noter('gesteCommande', numero);
-      return refuser(`gestes.commande:${numero}`);
+      const a = article('gesteCommande', numero);
+      const c = commandes.get(numero);
+      return {
+        id: a.id, numero, annulee: a.annulee, financier: relu(a).statutFinancier, expedition: a.expedition, sourceIdentifier: null, totalPaye: (a.totalCentimes / 100).toFixed(2),
+        dejaRembourse: (a.rembourseCentimes / 100).toFixed(2), devise: 'EUR', client: null, adresse: { ...a.adresse }, modesLivraison: [{ title: 'Livraison fictive', code: 'STD', source: 'fictive' }], attributs: [], retours: [],
+        lignes: (c?.lignes ?? ['Produit fictif']).map(() => ({ quantite: 1, restante: 1, remboursable: 1, sku: 'PF0001', variante: 'gid://shopify/ProductVariant/1', stock: 10, prixCentimes: a.totalCentimes - a.portCentimes, devise: 'EUR' })),
+      } satisfies CommandeGeste;
     },
     async montants(numero) {
-      noter('montants', numero);
-      return refuser(`gestes.montants:${numero}`);
+      const a = article('montants', numero);
+      return {
+        devise: 'EUR', devisePaiement: 'EUR', devisesLues: ['EUR'], taxesIncluses: true, statutFinancier: relu(a).statutFinancier, totalPaye: a.totalCentimes, sousTotal: a.totalCentimes - a.portCentimes,
+        remises: 0, taxes: 0, dejaRembourse: a.rembourseCentimes, port: a.portCentimes, remboursements: a.rembourseCentimes === 0 ? [] : [{ montant: a.rembourseCentimes }], lignes: [{ total: a.totalCentimes - a.portCentimes }],
+      } satisfies LectureMontants;
     },
-    resultatAnnulation: async (r) => refuser(`gestes.resultatAnnulation:${r}`),
-    remboursementRelu: async (r) => refuser(`gestes.remboursementRelu:${r}`),
-    annuler: async (x) => refuser(`annuler:${x.orderId}`),
-    rembourser: async () => refuser('rembourser'),
-    chercherRenvoi: async (g) => refuser(`chercherRenvoi:${g}`),
-    creerRenvoi: async () => refuser('creerRenvoi'),
+    async resultatAnnulation(resultat) {
+      const a = [...boutique.values()].find((x) => x.job?.resultat === resultat);
+      noter('resultatAnnulation', a?.numero ?? resultat);
+      return a === undefined ? refuser(`gestes.resultatAnnulation:${resultat}`) : structuredClone(a.job!.lu);
+    },
+    async remboursementRelu(numero) {
+      return relu(article('remboursementRelu', numero));
+    },
+    async annuler(x) {
+      const a = parGid('annuler', x.orderId);
+      exiger('annuler', a.numero);
+      const l = await h.relecture`select resultat from intentions_action where type = ${`geste:${x.geste}:ordercancel`}`;
+      if (l.length !== 1 || l[0]!.resultat !== null) violations.push(`annuler_sans_reservation:${a.numero}`);
+      a.annulee = true;
+      a.rembourseCentimes += a.effetDeBord;
+      const resultat = `gid://shopify/OrderCancelJobResult/${x.geste}`;
+      a.job = { resultat, lu: { fini: true, statut: 'SUCCEEDED', codeErreur: null, annulee: true, rembourse: a.effetDeBord === 0 ? null : (a.effetDeBord / 100).toFixed(2) } };
+      const c = commandes.get(a.numero);
+      if (c !== undefined) c.annuleeLe = new Date().toISOString();
+      return { issue: 'ok', valeur: { job: `gid://shopify/Job/${x.geste}`, resultat, fini: false, statut: 'STARTED' } };
+    },
+    async rembourser(d) {
+      const a = parGid('rembourser', d.orderId);
+      exiger('rembourser', a.numero);
+      const l = await h.relecture`select etat from fiches_remboursement where id = ${d.fiche} and cle_idempotence = ${d.cle}`;
+      if (l.length !== 1 || l[0]!.etat !== 'rembourse_en_cours') violations.push(`rembourser_sans_reservation:${d.fiche}`);
+      a.rembourseCentimes += Math.round(Number(d.montant) * 100);
+      return { issue: 'ok', valeur: { refundId: `gid://shopify/Refund/${d.fiche}` } };
+    },
+    async chercherRenvoi(g) {
+      const a = [...boutique.values()].find((x) => x.renvois.some((r) => r.geste === g));
+      noter('chercherRenvoi', a?.numero ?? String(g));
+      return a?.renvois.find((r) => r.geste === g)?.numero ?? null;
+    },
+    async creerRenvoi(d) {
+      const a = article('creerRenvoi', d.origine);
+      exiger('creerRenvoi', a.numero);
+      const l = await h.relecture`select resultat from intentions_action where type = ${`geste:${d.geste}:ordercreate`}`;
+      if (l.length !== 1 || l[0]!.resultat !== null) violations.push(`creerRenvoi_sans_reservation:${a.numero}`);
+      const numero = `#${Number(a.numero.slice(1)) + 50000}`; // cinq chiffres, comme un vrai n° Shopify (core/modeles.ts)
+      a.renvois.push({ geste: d.geste, numero });
+      const origine = commandes.get(a.numero);
+      if (origine !== undefined) commandes.set(numero, { ...structuredClone(origine), numero, creeeLe: new Date().toISOString(), statutExpedition: 'UNFULFILLED' });
+      return { issue: 'ok', valeur: { id: `gid://shopify/Order/${numero.slice(1)}`, numero } };
+    },
   };
   const manuel: ConnecteursEcriture['manuel'] = {
     lireBrouillon: async (id) => refuser(`lireBrouillon:${id}`),
@@ -383,13 +495,13 @@ export function monde(h: BaseHarnais, s: Scenario): Monde {
       lireFil,
       creer: async (d) => refuser(`brouillon:${d.filId}`),
     }, () => {}),
-    ecriture: (db, _c, mode, passage, reponseBase) => ecritureSurConnecteurs(db, { ecriture, gestes, manuel, boite: BOITE, versionApiShopify: '2025-10' }, mode, passage, () => {}, reponseBase),
+    ecriture: (db, _c, mode, passage, reponseBase) => ecritureSurConnecteurs(db, { ecriture: ecriture(), gestes, manuel, boite: BOITE, versionApiShopify: '2026-10' }, mode, passage, () => {}, reponseBase),
     diffusion: (db) => diffusionSur(db, async () => refuser('alerte')),
     claude: () => claude,
     resume: () => {},
   };
   return {
-    deps, violations, journalAppels, fils, commandes, expeditions, envoyes, tickets, permis, classements, debutsPassage,
+    deps, violations, journalAppels, fils, commandes, expeditions, envoyes, tickets, permis, classements, debutsPassage, auteurs: new Set<string>(), boutique, dispatchs: [],
     ecrireMessage(filId, m) {
       const f = fils.get(filId) ?? { id: filId, messages: [], historyId: '1' };
       f.messages.push(m);
@@ -422,6 +534,131 @@ export async function passer(h: BaseHarnais, m: Monde, o: { mode: 'planifie' | '
   }
   const apres = (await h.sql`select max(id)::int as id from passages where id > ${avant}`)[0]!.id as number | null;
   return { code, passageId: apres, journal };
+}
+
+// --- Clics de l'équipe (D-H5) ---
+// Par les vraies actions serveur de l'application (application/lib/droits-geste.spec.ts:46-58) : seules la session (auth.ts), la redirection
+// (next/navigation), le rafraîchissement (next/cache) et l'accès à la base (lib/base.ts) sont remplacés. Crochets posés au premier clic, jamais à
+// l'import. Pendant le clic seulement, le bouchon fetch sert le dispatch GitHub fictif (inscrit dans m.dispatchs) et la boutique fictive (lecture
+// des montants avant « Je valide » et « Je l'ai fait »), depuis l'état du faux Shopify des gestes.
+export const EQUIPE = 'myriam@exemple.test';
+export const ADMIN = 'admin@browx.example';
+const MODULES_CLIC = {
+  geste: '../../application/app/(app)/remboursements/commandes-geste.ts',
+  remboursement: '../../application/app/(app)/remboursements/commandes-remboursement.ts',
+  validation: '../../application/app/(app)/dossiers/[id]/commandes-validation.ts',
+  relance: '../../application/app/(app)/dossiers/[id]/commandes-relance.ts',
+} as const;
+const ACTIONS_CLIC = {
+  confirmerAction: 'geste', refuserAction: 'geste', sansObjetAction: 'geste', constaterAction: 'geste', preparerRenvoiAction: 'geste', noterRenvoiMainAction: 'geste',
+  validerRemboursement: 'remboursement', refuserRemboursement: 'remboursement', remboursementFait: 'remboursement', valider: 'validation',
+  reglerReclamationAction: 'relance',
+} as const;
+export type ActionClic = keyof typeof ACTIONS_CLIC;
+class RedirectionClic extends Error {
+  cible: string;
+  constructor(cible: string) {
+    super(cible);
+    this.cible = cible;
+  }
+}
+interface DoublureClic { auteur: string; base: { sql: postgres.Sql; db: Db; fermer(): Promise<void> } | null; monde: Monde | null }
+const doublureClic: DoublureClic = { auteur: EQUIPE, base: null, monde: null };
+// Outils Gmail du clic « Valider » (commandes-validation.ts, revue de l'intégration) : le faux Gmail du monde, jamais le vrai. La relecture du fil passe
+// par le monde (notée lireFil) ; aucune pièce n'est servie (L5-LECTURE-PIECES-HARNAIS : la pièce se lit « indisponible »).
+const outilsClic = () => {
+  const m = doublureClic.monde ?? (() => { throw new Error('harnais : outils Gmail lus hors clic'); })();
+  return {
+    boite: BOITE,
+    lireFil: async (id: string) => ({ etat: 'ok' as const, valeur: await (await m.deps.sources(undefined as never)).lireFil(id) }),
+  };
+};
+let crochetsPoses = false;
+function poserCrochets(): void {
+  if (crochetsPoses) return;
+  (globalThis as Record<string, unknown>).__harnaisClic = {
+    auth: async () => ({ user: { email: doublureClic.auteur } }),
+    autorisee: () => true,
+    redirect: (cible: string) => { throw new RedirectionClic(cible); },
+    revalidatePath: () => {},
+    base: () => doublureClic.base ?? (() => { throw new Error('harnais : base lue hors clic'); })(),
+    outilsEnvoiManuelReels: () => outilsClic(),
+    lirePieceGmail: async () => ({ etat: 'indisponible', raison: 'non_configure', code: 'harnais_sans_piece' }),
+  };
+  const module_ = (noms: string[]): string => `data:text/javascript,${encodeURIComponent(noms.map((n) => `export const ${n} = (...a) => globalThis.__harnaisClic.${n}(...a);`).join('\n'))}`;
+  registerHooks({
+    resolve(specifier, context, suite) {
+      if (specifier === 'server-only') return { url: 'data:text/javascript,export {}', shortCircuit: true };
+      if (context.parentURL?.includes('/application/app/')) {
+        if (specifier === 'next/navigation') return { url: module_(['redirect']), shortCircuit: true };
+        if (specifier === 'next/cache') return { url: module_(['revalidatePath']), shortCircuit: true };
+        if (specifier.endsWith('/auth.ts')) return { url: module_(['auth', 'autorisee']), shortCircuit: true };
+        if (specifier.endsWith('/lib/base.ts')) return { url: module_(['base']), shortCircuit: true };
+        // Seul le clic « Valider » lit Gmail : ses deux imports Gmail sont remplacés, pour lui seul.
+        if (context.parentURL.includes('commandes-validation.ts')) {
+          if (specifier.endsWith('/lib/envoi-manuel.ts')) return { url: module_(['outilsEnvoiManuelReels']), shortCircuit: true };
+          if (specifier.endsWith('/lib/lecture-directe.ts')) return { url: module_(['lirePieceGmail']), shortCircuit: true };
+        }
+      }
+      return suite(specifier, context);
+    },
+  });
+  crochetsPoses = true;
+}
+const ENV_CLIC: Record<string, string> = {
+  GITHUB_JETON_DECLENCHEUR: 'jeton-declencheur-fictif', ADRESSES_ADMIN: ADMIN, SHOPIFY_STORE_HANDLE: 'boutique-fictive', SHOPIFY_CLIENT_ID: 'client-fictif',
+  SHOPIFY_CLIENT_SECRET: 'secret-fictif', SHOPIFY_API_VERSION: '2026-10',
+};
+const eur = (c: number) => ({ shopMoney: { amount: (c / 100).toFixed(2), currencyCode: 'EUR' } });
+function servirClic(m: Monde): (u: string, init?: RequestInit) => Response | null {
+  return (u, init) => {
+    if (u === URL_DISPATCH_FICTIF) {
+      const { inputs } = JSON.parse(String(init?.body)) as { inputs: { mode: string; fil?: string } };
+      m.dispatchs.push({ mode: inputs.mode, ...(inputs.fil === undefined ? {} : { fil: inputs.fil }) });
+      return new Response(null, { status: 204 });
+    }
+    if (u === 'https://boutique-fictive.myshopify.com/admin/oauth/access_token') return Response.json({ access_token: 'jeton-fictif', expires_in: 86399, scope: 'read_orders' });
+    if (u === 'https://boutique-fictive.myshopify.com/admin/api/2026-10/graphql.json') {
+      const { variables } = JSON.parse(String(init?.body)) as { variables: { recherche: string } };
+      const a = m.boutique.get(variables.recherche.replace('name:', ''));
+      if (a === undefined) return Response.json({ data: { orders: { nodes: [] } } });
+      return Response.json({ data: { orders: { nodes: [{
+        name: a.numero, currencyCode: 'EUR', presentmentCurrencyCode: 'EUR', taxesIncluded: true, displayFinancialStatus: a.rembourseCentimes === 0 ? 'PAID' : 'PARTIALLY_REFUNDED',
+        totalPriceSet: eur(a.totalCentimes), subtotalPriceSet: eur(a.totalCentimes - a.portCentimes), totalDiscountsSet: eur(0), totalTaxSet: eur(0), totalRefundedSet: eur(a.rembourseCentimes),
+        refunds: a.rembourseCentimes === 0 ? [] : [{ createdAt: new Date().toISOString(), totalRefundedSet: eur(a.rembourseCentimes) }],
+        shippingLines: { nodes: [{ title: 'Livraison fictive', discountedPriceSet: eur(a.portCentimes) }], pageInfo: { hasNextPage: false } },
+        lineItems: { nodes: [{ title: 'Produit fictif', quantity: 1, discountedTotalSet: eur(a.totalCentimes - a.portCentimes) }], pageInfo: { hasNextPage: false } },
+      }] } } });
+    }
+    return null;
+  };
+}
+
+// Un clic d'une personne : l'action serveur réelle, avec ses champs ; rend la cible de la redirection (`/remboursements?action=confirme`), l'étape nommée.
+export async function cliquer(h: BaseHarnais, m: Monde, action: ActionClic, champs: Record<string, string>, auteur = EQUIPE): Promise<string> {
+  poserCrochets();
+  const mod = await import(MODULES_CLIC[ACTIONS_CLIC[action]]) as Record<ActionClic, (f: FormData) => Promise<void>>;
+  const f = new FormData();
+  for (const [k, v] of Object.entries(champs)) f.set(k, v);
+  const avant = Object.fromEntries(Object.keys(ENV_CLIC).map((k) => [k, process.env[k]]));
+  Object.assign(process.env, ENV_CLIC);
+  doublureClic.auteur = auteur;
+  doublureClic.base = { sql: h.sql, db: h.db, fermer: async () => {} };
+  doublureClic.monde = m;
+  serviDuClic = servirClic(m);
+  m.auteurs.add(auteur);
+  try {
+    await mod[action](f);
+    return 'aucune';
+  } catch (e) {
+    if (e instanceof RedirectionClic) return e.cible;
+    throw e;
+  } finally {
+    serviDuClic = null;
+    doublureClic.base = null;
+    doublureClic.monde = null;
+    for (const [k, v] of Object.entries(avant)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+  }
 }
 
 // --- Réglages (D-H5, D-H9) ---
@@ -463,17 +700,23 @@ export interface Photo {
   tickets: Record<string, unknown>[];
   dossiers: Record<string, unknown>[];
   aTraiter: { id: number; motif: string; filId: string }[];
+  etapes: Record<string, unknown>[];
+  conversations: Record<string, unknown>[];
+  validations: Record<string, unknown>[];
 }
 
 export async function photo(h: BaseHarnais): Promise<Photo> {
   const aTraiter = (await requeteExceptions(h.db, null, null, 500, 'a_traiter')) as unknown as { id: number; motif: string; filId: string }[];
   return {
     decisions: [...await h.sql`select id, passage_id, fil_id, message_gmail, route, code_message, actions, motif, dossier_id, decide_le from decisions order by id`],
-    envois: [...await h.sql`select id, fil_id, message_gmail, code_message, message_id, statut, dossier_id, cree_le from envois order by id`],
+    envois: [...await h.sql`select id, fil_id, message_gmail, code_message, message_id, statut, dossier_id, cree_le, empreinte, modele_empreinte from envois order by id`],
     envoisManuels: [...await h.sql`select id, fil_id, message_id, statut from envois_manuels order by id`],
-    tickets: [...await h.sql`select id, commande, code_action, statut, ticket_futurlog from tickets order by id`],
+    tickets: [...await h.sql`select id, passage_id, commande, code_action, statut, ticket_futurlog from tickets order by id`],
     dossiers: [...await h.sql`select id, commande, etat, clos_le from dossiers order by id`],
     aTraiter: aTraiter.map((l) => ({ id: l.id, motif: l.motif, filId: l.filId })),
+    etapes: [...await h.sql`select id, dossier_id, sujet, code_modele, issue from etapes_conversation order by id`],
+    conversations: [...await h.sql`select dossier_id, relances from conversations order by dossier_id`],
+    validations: [...await h.sql`select id, auteur, statut, code_action from validations_dossier order by id`],
   };
 }
 
@@ -483,10 +726,18 @@ export async function invariants(h: BaseHarnais, m: Monde, p?: Photo): Promise<s
   const k: string[] = [];
   // 9. Aucun appel dehors, aucun appel non permis.
   for (const v of [...m.violations, ...violationsFetch()]) k.push(`violation:${v}`);
-  // 1. Jamais deux réponses : deux lignes non annulées du même (fil, code).
+  // 1. Jamais deux réponses, au sens du système : deux lignes non annulées du même (fil, code) ; au plus une BASE ou T15 par (fil, message) ; jamais
+  // deux étapes prévues ou parties du même (dossier, sujet). T54 puis T53 au même message restent permises (codes distincts).
   const vus = new Map<string, number>();
-  for (const e of f.envois) if (e.statut !== 'annule') vus.set(`${e.fil_id}|${e.code_message}`, (vus.get(`${e.fil_id}|${e.code_message}`) ?? 0) + 1);
+  const compter = (cle: string): void => void vus.set(cle, (vus.get(cle) ?? 0) + 1);
+  for (const e of f.envois) if (e.statut !== 'annule') compter(`${e.fil_id}|${e.code_message}`);
   for (const [cle, n] of vus) if (n > 1) k.push(`deux_reponses:${cle}`);
+  const base = new Map<string, number>();
+  for (const e of f.envois) if (e.statut !== 'annule' && ['BASE', 'T15'].includes(String(e.code_message))) base.set(`${e.fil_id}|${e.message_gmail}`, (base.get(`${e.fil_id}|${e.message_gmail}`) ?? 0) + 1);
+  for (const [cle, n] of base) if (n > 1) k.push(`deux_reponses_base:${cle}`);
+  const sujets = new Map<string, number>();
+  for (const e of f.etapes) if (e.sujet !== null && e.code_modele !== null && ['prevu', 'envoye'].includes(String(e.issue))) sujets.set(`${e.dossier_id}|${e.sujet}`, (sujets.get(`${e.dossier_id}|${e.sujet}`) ?? 0) + 1);
+  for (const [cle, n] of sujets) if (n > 1) k.push(`deux_reponses_sujet:${cle}`);
   // 2. Un seul appel réservé avant : chaque appel envoyer a une ligne envoye ou ambigu, et chaque ligne envoye son appel.
   const ids = new Set(m.envoyes.map((d) => d.messageId));
   for (const d of m.envoyes) {
@@ -497,22 +748,83 @@ export async function invariants(h: BaseHarnais, m: Monde, p?: Photo): Promise<s
   for (const e of [...f.envois, ...f.envoisManuels]) if (m.fils.has(String(e.fil_id)) && e.statut === 'envoye' && !ids.has(String(e.message_id))) k.push(`ligne_sans_appel:${e.message_id}`);
   // 3. Issue ambiguë jamais rejouée : un Message-ID n'est appelé qu'une fois.
   if (ids.size !== m.envoyes.length) k.push('message_id_appele_deux_fois');
+  // 4. Une seule relance de la cliente (H7) : au plus une ligne non annulée d'un code de relance (RELANCE_DE) par dossier, relances au plus 1.
+  const relances = new Map<string, number>();
+  for (const e of f.envois) if (e.statut !== 'annule' && CODES_RELANCE.includes(String(e.code_message))) relances.set(String(e.dossier_id), (relances.get(String(e.dossier_id)) ?? 0) + 1);
+  for (const [d, n] of relances) if (n > 1) k.push(`deux_relances:${d}`);
+  for (const c of f.conversations) if (Number(c.relances) > 1) k.push(`deux_relances:${c.dossier_id}`);
+  // 5. Aucune relance vers Futurlog (H10 c) : un ticket F4 ou F5 n'existe que dans un passage lancé par un clic (non planifié), jamais du cron.
+  const relancesFl = f.tickets.filter((t) => ['F4', 'F5'].includes(String(t.code_action)));
+  if (relancesFl.length > 0) {
+    const lances = new Set((await h.sql`select id from passages where not planifie`).map((r) => r.id as number));
+    for (const t of relancesFl) if (!lances.has(t.passage_id as number)) k.push(`relance_futurlog:${t.commande}:${t.code_action}`);
+  }
+  // 6. Aucun texte libre, aucune date hors modèle : chaque corps envoyé par le moteur est celui qu'il a réservé (empreinte de la ligne, posée au
+  // rendu avec l'intention prevu), et la ligne porte l'empreinte du contenu actif en base de son code (store/modeles.ts contenuActif). BASE : corps
+  // tiré de l'information, empreinte de son gabarit (jobs/actions.ts), seul le premier contrôle. L'envoi manuel (texte d'une personne) est hors champ.
+  for (const d of m.envoyes) {
+    const l = f.envois.find((e) => e.message_id === d.messageId);
+    if (l === undefined) continue;
+    if (l.empreinte !== empreinteTexte(d.texte)) k.push(`texte_hors_modele:${d.messageId}`);
+    else if (l.code_message !== 'BASE' && l.modele_empreinte !== empreinteModele(await contenuActif(h.db, l.code_message as CodeModele))) k.push(`modele_inactif:${d.messageId}`);
+  }
+  // 7. Aucune donnée personnelle nouvelle : aucune adresse de cliente du monde dans une colonne text ou jsonb de public (sauf COLONNES_EXISTANTES),
+  // ni dans la photo relue.
+  k.push(...await donneesPersonnelles(h, m, f));
   // 8. Aucune exception muette : chaque exception est à traiter, sauf suite prouvée par un envoi postérieur (suiteEnBase, déjà dans requeteExceptions).
   const aTraiter = new Set(f.aTraiter.map((x) => x.id));
   const suites = new Set((await h.sql`select d.id from decisions d where d.route = 'exception' and exists (select 1 from envois e where e.dossier_id = d.dossier_id
     and date_trunc('milliseconds', coalesce(e.envoye_le, e.cree_le)) > date_trunc('milliseconds', d.decide_le) and e.statut not in ('annule', 'echec'))`).map((r) => r.id as number));
   const traitees = new Set((await h.sql`select decision_id from exceptions_traitees`).map((r) => r.decision_id as number));
   for (const d of f.decisions) if (d.route === 'exception' && !aTraiter.has(d.id as number) && !suites.has(d.id as number) && !traitees.has(d.id as number)) k.push(`exception_muette:${d.id}`);
-  k.push(...relecturesManquantes(m));
+  k.push(...relecturesManquantes(m, { strict: true }));
+  // 11. Le service ne juge jamais une photo seul : chaque validation porte l'adresse d'une personne qui a cliqué dans le monde ; `service` seulement
+  // sous validation_preuves=service (auto-validations.md D3-a ; le manque unique prouvé par les lignes Futurlog est affirmé par le parcours).
+  const service = (await h.sql`select valeur from parametres where cle = 'validation_preuves'`)[0]?.valeur === 'service';
+  for (const v of f.validations) {
+    const a = String(v.auteur ?? '');
+    if (!(m.auteurs.has(a) || (a === 'service' && service))) k.push(`photo_jugee_seule:${v.id}`);
+  }
   return k;
+}
+
+// Invariant 7. Adresses de cliente du monde : expéditeurs et Reply-To des messages reçus, adresses des commandes. Colonnes text, varchar et jsonb
+// de public, une requête par table ; COLONNES_EXISTANTES est la seule exception (store/schema.ts:538, décision écrite du plan, §4).
+export const COLONNES_EXISTANTES: readonly string[] = ['validations_dossier.message_cite'];
+export async function donneesPersonnelles(h: BaseHarnais, m: Monde, f?: Photo): Promise<string[]> {
+  const adresses = new Set<string>();
+  for (const fil of m.fils.values()) for (const x of fil.messages) for (const a of [x.de.adresse, x.repondreA?.adresse]) if (a && a !== BOITE && !a.endsWith('@shopify.com')) adresses.add(a.toLowerCase());
+  for (const c of m.commandes.values()) if (c.email) adresses.add(c.email.toLowerCase());
+  if (adresses.size === 0) return [];
+  const motifs = [...adresses].map((a) => `%${a.replace(/[%_\\]/g, '\\$&')}%`);
+  const k: string[] = [];
+  const colonnes = await h.sql<{ t: string; c: string }[]>`select table_name as t, column_name as c from information_schema.columns c join information_schema.tables t using (table_schema, table_name)
+    where c.table_schema = 'public' and t.table_type = 'BASE TABLE' and c.data_type in ('text', 'character varying', 'jsonb', 'json') order by 1, 2`;
+  const parTable = new Map<string, string[]>();
+  for (const l of colonnes) if (!COLONNES_EXISTANTES.includes(`${l.t}.${l.c}`)) parTable.set(l.t, [...parTable.get(l.t) ?? [], l.c]);
+  for (const [t, cs] of parTable) {
+    const expr = cs.map((c) => `coalesce("${c}"::text, '')`).join(` || ' ' || `);
+    const r = await h.sql.unsafe(`select count(*)::int as n from public."${t}" where lower(${expr}) like any($1::text[])`, [motifs]);
+    if ((r[0]!.n as number) > 0) k.push(`donnee_personnelle:${t}`);
+  }
+  if (f !== undefined) {
+    const texte = JSON.stringify({ ...f, aTraiter: f.aTraiter }).toLowerCase();
+    for (const a of adresses) if (texte.includes(a)) k.push(`donnee_personnelle:photo`);
+  }
+  return [...new Set(k)];
 }
 
 // 10. Relecture avant chaque appel (revue du 2026-11-21 : la lecture de la phase d'analyse ne suffit plus). Dans le même passage :
 // - chaque `envoyer` d'un fil suit une lecture de ce fil faite APRÈS le dernier classement, le dernier ticket et le dernier envoi de ce fil
 //   (adjacence de S0-5 : la relecture d'executerUn, jobs/actions.ts, et non celle de l'analyse) ;
 // - chaque `creerTicket` d'une commande suit une lecture de cette commande (commandeParNom, commandeShopify) ou du suivi (lireExpeditions, suivi),
-//   postérieure au ticket précédent de cette commande.
-export function relecturesManquantes(m: Pick<Monde, 'journalAppels' | 'debutsPassage'>): string[] {
+//   postérieure au ticket précédent de cette commande ; `strict` (exigé par invariants() depuis le lot L5, qui a ajouté la relecture d'exécution avant
+//   creerTicket F1, jobs/actions.ts) : postérieure aussi au dernier classement du passage, comme l'envoi ;
+// - chaque écriture Shopify d'un geste (`annuler`, `rembourser`, `creerRenvoi`, objet : le n° de commande) suit une lecture de cette commande
+//   (gesteCommande, montants, remboursementRelu, commandeShopify), postérieure à la précédente écriture Shopify sur ce n°.
+const ECRITURES_SHOPIFY = ['annuler', 'rembourser', 'creerRenvoi'];
+const LECTURES_SHOPIFY = ['gesteCommande', 'montants', 'remboursementRelu', 'commandeShopify'];
+export function relecturesManquantes(m: Pick<Monde, 'journalAppels' | 'debutsPassage'>, o: { strict?: boolean } = {}): string[] {
   const k: string[] = [];
   const nu = (c: string): string => c.replace(/^#/, '');
   const debut = (n: number): number => Math.max(0, ...m.debutsPassage.filter((d) => d < n));
@@ -523,9 +835,13 @@ export function relecturesManquantes(m: Pick<Monde, 'journalAppels' | 'debutsPas
       if (!avant.some((x) => x.outil === 'lireFil' && x.objet === a.objet && x.n > borne)) k.push(`envoi_sans_relecture:${a.objet}`);
     }
     if (a.outil === 'creerTicket') {
-      const borne = Math.max(0, ...avant.filter((x) => x.outil === 'creerTicket' && nu(x.objet) === nu(a.objet)).map((x) => x.n));
+      const borne = Math.max(0, ...avant.filter((x) => (x.outil === 'creerTicket' && nu(x.objet) === nu(a.objet)) || (o.strict === true && x.outil === 'classifier')).map((x) => x.n));
       const lu = avant.some((x) => x.n > borne && (['lireExpeditions', 'suivi'].includes(x.outil) || (['commandeParNom', 'commandeShopify'].includes(x.outil) && nu(x.objet) === nu(a.objet))));
       if (!lu) k.push(`ticket_sans_relecture:${a.objet}`);
+    }
+    if (ECRITURES_SHOPIFY.includes(a.outil)) {
+      const borne = Math.max(0, ...avant.filter((x) => ECRITURES_SHOPIFY.includes(x.outil) && nu(x.objet) === nu(a.objet)).map((x) => x.n));
+      if (!avant.some((x) => x.n > borne && LECTURES_SHOPIFY.includes(x.outil) && nu(x.objet) === nu(a.objet))) k.push(`geste_sans_relecture:${a.outil}:${a.objet}`);
     }
   }
   return k;
@@ -552,7 +868,7 @@ export function formulaire(p: { id: string; cliente: string; date: Date; categor
 }
 
 // Phase d'un fichier (D-H6) : un monde, ses passages planifiés, les invariants relus après CHAQUE passage.
-export interface Phase { m: Monde; manquements: string[]; passer(heure?: 11 | 16): Promise<IssuePassage> }
+export interface Phase { m: Monde; manquements: string[]; passer(heure?: 11 | 16): Promise<IssuePassage>; dispatchs(): Promise<IssuePassage[]> }
 export function phase(h: BaseHarnais, m: Monde): Phase {
   const manquements: string[] = [];
   return {
@@ -562,6 +878,17 @@ export function phase(h: BaseHarnais, m: Monde): Phase {
       const r = await passer(h, m);
       if (r.code !== 0) manquements.push(`passage_en_echec:${r.journal.slice(-2).join(' ')}`);
       manquements.push(...(await invariants(h, m)).map((x) => `${new Date().toISOString()} ${x}`));
+      return r;
+    },
+    // Passages lancés par les clics (S0-11) : chacun joué avec son mode et son fil, puis retiré ; invariants après chacun.
+    async dispatchs() {
+      const r: IssuePassage[] = [];
+      for (const d of m.dispatchs.splice(0)) {
+        const x = await passer(h, m, d.mode === 'fil' ? { mode: 'fil', fil: d.fil } : { mode: d.mode as 'manuels' });
+        if (x.code !== 0) manquements.push(`passage_${d.mode}_en_echec:${x.journal.slice(-2).join(' ')}`);
+        manquements.push(...(await invariants(h, m)).map((y) => `${new Date().toISOString()} ${y}`));
+        r.push(x);
+      }
       return r;
     },
   };

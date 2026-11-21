@@ -23,9 +23,9 @@ import { ecrireEtatFilRequete, fluxDeDecision, ligneDecision, requeteDecision } 
 import type { Db, DecisionEntree } from './db.ts';
 import { decisions, dossiers, dossiersFils, fils } from './schema.ts';
 import { conversations } from './schema-conversations.ts';
-import { ETAPES, rattacherTardif } from '../core/conversation.ts';
+import { ETAPES, auReposPourFormule, rattacherTardif } from '../core/conversation.ts';
 import type { DossierClos, Etape, EtatConversation, LectureReponse } from '../core/conversation.ts';
-import { lireReponseEnBase, ticketSansReponseSql } from './conversations.ts';
+import { lireConversation, lireReponseEnBase, ticketSansReponseSql } from './conversations.ts';
 
 export const JOURS_CLOTURE_DOSSIER = 30; // à trancher par Simon
 const JOUR_MS = 86_400_000;
@@ -246,6 +246,25 @@ export function depotDossiers(db: Ex): DepotDossiers {
   };
 }
 
+// Lot L4 (D-C1, D-C8) : conversation du dossier courant du fil, pour le routeur (jobs/entree.ts EtatStocke.conversation ; branché au passage par le
+// lot L5). Dossier courant : le seul dossier non clos du fil (closEnSql) ; aucun, plusieurs (lecture ambiguë) ou aucune conversation : null.
+// `attente` : conversation non gelée qui attend la cliente, avec le modèle attendu et la commande du dossier. `auRepos` : rien en cours, au sens de
+// core/conversation.ts auReposPourFormule, ET aucune réclamation Futurlog ni fiche de remboursement ouverte sur le dossier.
+export async function conversationDuFil(db: Pick<Db, 'select'>, filId: string, maintenant: Date): Promise<{ attente: { modele: string; commande: string | null } | null; auRepos: boolean } | null> {
+  const ouverts = await db.select({ id: dossiers.id, commande: dossiers.commande, reclamation: attenteFuturlogSql, fiche: ficheOuverteSql })
+    .from(dossiersFils).innerJoin(dossiers, eq(dossiers.id, dossiersFils.dossierId))
+    .where(and(eq(dossiersFils.filId, filId), sqlBrut`not ${closEnSql(maintenant)}`));
+  if (ouverts.length !== 1) return null;
+  const d = ouverts[0]!;
+  const c = await lireConversation(db, d.id);
+  if (c === null) return null;
+  const e = c.etat;
+  return {
+    attente: !e.gelee && e.attenteDe === 'cliente' && e.modeleAttendu !== null ? { modele: e.modeleAttendu, commande: d.commande } : null,
+    auRepos: auReposPourFormule(e) && d.reclamation !== true && d.fiche !== true,
+  };
+}
+
 export interface ContexteRattachement {
   maintenant: Date;
   etatDossier?: EtatFil; // état que le routeur a vu pour le fil (AUTO après un envoi) ; absent : l'état écrit pour le fil
@@ -261,7 +280,8 @@ export interface ContexteRattachement {
   // LECTURE-REPONSE-BRANCHEMENT (G14) : le message de la cliente lu dans l'état de la conversation de son dossier (core/conversation.ts lireReponse),
   // dans cette transaction (store/conversations.ts lireReponseEnBase). `lire` garde le texte en mémoire, jamais écrit ; `langue` : celle du
   // classifieur ; `le` : réception du message. Absent (rejeu, fil illisible) : aucune lecture.
-  reponse?: { lire: (etat: EtatConversation) => LectureReponse; langue: string | null; le: Date };
+  // `reprise` (D-C2, lot L4) : core/conversation.ts repriseDuNumero lu par le passage sur l'état d'avant le routage ; absent : faux.
+  reponse?: { lire: (etat: EtatConversation) => LectureReponse; langue: string | null; le: Date; reprise?: boolean };
 }
 
 export const evenementDeDecision = (d: DecisionEntree, decisionId: number, etat: EtatFil, eluFilId: string | null): Evenement => ({
@@ -285,8 +305,8 @@ export async function enregistrerEtRattacher(db: Db, d: DecisionEntree, etat: Et
     await ecrireEtatFilRequete(tx, d.filId, etat, d.messageGmail, r.historyId ?? null);
     const { dossierId } = await rattacher(depotDossiers(tx), evenementDeDecision(d, ligne!.id, r.etatDossier ?? etat, r.eluFilId), ligne!.dossierId, r.maintenant);
     if (r.reponse !== undefined) {
-      const { lire, langue, le } = r.reponse;
-      await lireReponseEnBase(tx, dossierId, { messageGmail: d.messageGmail, langue, le, lire });
+      const { lire, langue, le, reprise } = r.reponse;
+      await lireReponseEnBase(tx, dossierId, { messageGmail: d.messageGmail, langue, le, lire, reprise: reprise === true });
     }
     return ligne!.id;
   });

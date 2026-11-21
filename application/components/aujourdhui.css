@@ -23,7 +23,9 @@
 .aj-qui { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--e-1) var(--e-3); min-width: 0; }
 .aj-nom { color: var(--ink); overflow-wrap: anywhere; }
 .aj-sujet { color: var(--body); }
-.aj-raison { align-self: center; }
+.aj-raison { align-self: center; min-width: 0; }
+/* Un motif long ne déborde jamais à 375 px (revue de l'intégration) : le marqueur revient à la ligne. */
+.aj-raison .marqueur { white-space: normal; overflow-wrap: anywhere; text-align: left; }
 .aj-action { display: flex; flex-direction: column; align-items: flex-end; gap: var(--e-2); }
 .aj-age { color: var(--body); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .aj-action .bouton { white-space: nowrap; }

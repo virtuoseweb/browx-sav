@@ -740,13 +740,15 @@ export function router(e: Entree): Sortie {
     if (!cmd || !cmd.etatRelu) return exception('etat_non_relu', 'R14 a, §5.3 F3');
     if (commandeDejaTraitee(cmd)) return exception('commande_deja_traitee', '§5.3 F3 (déjà traitée)');
     if (cmd.etat !== 90) return exception('f3_exige_statut_livre', '§5.3 F3');
-    return avecEnvoi({
+    // Rupture 9 (D-F6, h12/auto-futurlog.md) : F3 seul, aucun e-mail à l'ouverture du ticket (docs/flux-livre-non-recu.md §3) ; T8 suit la
+    // décision favorable de Futurlog, sur le clic d'une personne (étape 9). Le motif garde son nom : store/validations.ts et store/journal-jour.ts le lisent.
+    // envoiAuPlusTot à l'instant de la décision : jobs/actions.ts planifierDecision n'ouvre rien sans lui.
+    return fin({
       route: 'flux_4',
-      codeMessage: 'T8',
       motif: 'dossier_valide_f3_t8',
-      regle: 'R11 c, C10',
+      regle: 'R11 c, flux 4 étape 7',
       actions: ['F3'],
-      prenom: prenomPour(cmd, premiereVoie(cmd)),
+      envoiAuPlusTot: maintenant.toISOString(),
     });
   }
 

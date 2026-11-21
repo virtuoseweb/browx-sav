@@ -27,6 +27,7 @@ const POSE: Record<string, string> = {
   preuve_ordercancel_sans_remboursement: 'oui', preuve_ordercreate_jeton: 'oui', preuve_refundcreate: 'oui', renvoi_apres_perte: 'oui',
   plafond_cout_mensuel_usd: '50',
   echeances_actives: 'oui', relance_cliente: 'auto', reponse_reclamation_en_cours: 'auto', cloture_sur_remerciement: 'auto', fin_attente_sans_reponse: 'clore',
+  formules_futurlog_recue: 'Accuse de reception fictif', formules_futurlog_resolue: 'Demande fictive close\nDemande fictive traitee', futurlog_separateur_historique: 'Fin de commentaire fictif',
 };
 const ILLISIBLE: Record<string, string> = Object.fromEntries([...CLES_REGLABLES, ...CLES_HORS_LISTE].map((k) => [k, 'zzz']));
 const JEUX = { absent: {}, pose: POSE, illisible: ILLISIBLE } as const;
@@ -41,8 +42,8 @@ describe('inventaire des réglages : une place par clé, aucune orpheline', () =
   it('INVENTAIRE = CLES_REGLABLES ∪ les clés lues hors liste ; ancres et clés uniques ; disjoint des clés hors page et du journal', () => {
     const cles = INVENTAIRE.map((e) => e.cle);
     assert.deepEqual([...cles].sort(), [...new Set([...CLES_REGLABLES, ...CLES_HORS_LISTE])].sort());
-    assert.equal(cles.length, CLES_REGLABLES.length + 1, '67 réglables (dont le périmètre du remboursement, le juge de l’ombre, les réponses passées de l’équipe et les cinq réglages de la conversation) + 1 hors liste (le plafond de dépense) = 68');
-    assert.equal(cles.length, 68);
+    assert.equal(cles.length, CLES_REGLABLES.length + 1, '71 réglables (dont le périmètre du remboursement, le juge de l’ombre, les réponses passées de l’équipe, les cinq réglages de la conversation, les trois de la lecture des e-mails Futurlog et le colis livré pendant une réclamation) + 1 hors liste (le plafond de dépense) = 72');
+    assert.equal(cles.length, 72);
     assert.equal(new Set(INVENTAIRE.map((e) => e.ancre)).size, INVENTAIRE.length, 'ancres uniques');
     for (const k of [...HORS_PAGE, ...CLES_JOURNAL]) assert.ok(!cles.includes(k), k);
     for (const e of INVENTAIRE) {
@@ -208,6 +209,14 @@ describe('rendu par rôle sur trois jeux de lectures', () => {
     assert.match(refus, /id="limites"[\s\S]*?role="alert"[^>]*>Seul Simon peut faire ce changement\.</);
     assert.equal(compter(refus, 'role="alert"'), 1);
   });
+  it('constat 22 : une phrase Futurlog refusée nomme la règle (chiffre, longueur, doublon, 10 au plus) et dit que la saisie est perdue', async () => {
+    const liste = decoder(rangee(await rendre('admin', {}, { refus: 'valeur_invalide', a: 'formules-futurlog-recue' }), 'formules-futurlog-recue'));
+    assert.match(liste, /role="alert"[^>]*>Refusé, rien n’a changé\s:\schaque phrase fait de 6 à 120 caractères, sans chiffre, une seule fois\s;\s10 phrases au plus\. Votre saisie n’est pas gardée\s:\srecopiez-la\.</);
+    const sep = decoder(rangee(await rendre('admin', {}, { refus: 'valeur_invalide', a: 'separateur-futurlog' }), 'separateur-futurlog'));
+    assert.match(sep, /role="alert"[^>]*>Refusé, rien n’a changé\s:\sune seule ligne de 6 à 120 caractères, sans chiffre\. Votre saisie n’est pas gardée\s:\srecopiez-la\.</);
+    // Ailleurs, le refus générique reste.
+    assert.doesNotMatch(await rendre('admin', {}, { refus: 'valeur_invalide', a: 'remboursements-par-jour' }), /recopiez-la/);
+  });
 });
 
 // Revue de la page Réglages (constats du 2026-11-21) : chaque phrase vient du code, l'équipe ne lit que ce qui la concerne.
@@ -327,7 +336,7 @@ describe('revue de la page Réglages : rendu', () => {
     // La tête compte la relance et la réponse sur une réclamation quand leurs portes sont ouvertes, jamais le « Merci » seul (il n'écrit à personne).
     // Conditions de la tête lues sans la liste « sans effet » (`[]`) ; avec elle (défaut), rien ne compte tant que le moteur ne lit pas ces réglages.
     const lus = (r: Record<string, string>) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, { effective: v }]));
-    const part = (r: Record<string, string>) => I.reponsesSeules(lus(r), []).map((x) => x.ancre);
+    const part = (r: Record<string, string>) => I.reponsesSeules(lus(r), [], true).map((x) => x.ancre);
     const OUVERT = { mode_cron: 'envoi', envoi_actif: 'oui', echeances_actives: 'oui', relance_cliente: 'auto', reponse_reclamation_en_cours: 'auto', cloture_sur_remerciement: 'auto' };
     assert.deepEqual(part(OUVERT), ['relance-de-la-cliente', 'reponse-sur-la-reclamation']);
     assert.deepEqual(part({ ...OUVERT, echeances_actives: 'non' }), ['reponse-sur-la-reclamation'], 'la relance exige les échéances');
@@ -335,21 +344,86 @@ describe('revue de la page Réglages : rendu', () => {
     assert.deepEqual(part({ ...OUVERT, mode_cron: 'ombre' }), []);
     assert.deepEqual(part({ ...OUVERT, interrupteur_arret: 'oui' }), [], 'service en pause : rien ne part');
     assert.deepEqual(part({ ...OUVERT, relance_cliente: 'coupe', reponse_reclamation_en_cours: 'coupe' }), []);
-    // Revue du 2026-11-21 : le moteur ne lit pas encore ces trois réglages (REGLAGES_SANS_EFFET) : la tête ne les compte pas, aucune rangée ne porte le
-    // trait d'encre, chacune dit qu'elle est sans effet, et le panneau d'« auto » de Simon aussi.
-    assert.deepEqual(I.reponsesSeules(lus(OUVERT)).map((x) => x.ancre), []);
+    // Revue de l'intégration (constat 17) : sans texte de relance validé, porteRelance refuse l'envoi (relance_non_validee) ; la tête ne la compte pas.
+    assert.deepEqual(I.reponsesSeules(lus(OUVERT), []).map((x) => x.ancre), ['reponse-sur-la-reclamation'], 'relance sans texte validé : non comptée');
+    assert.deepEqual(I.reponsesSeules(lus(OUVERT), [], false).map((x) => x.ancre), ['reponse-sur-la-reclamation']);
+    // Lot L5 : la relance et le « Merci » seul sont lus par le moteur ; la réponse sur une réclamation est lue mais reste sans effet (T66 en ombre seule,
+    // REGLAGES_TEXTE_A_VALIDER) : la tête ne compte que la relance, seule la réclamation dit pourquoi elle est sans effet, chez l'équipe et dans le panneau de Simon.
+    // Intégration de la vague 2 : plus aucun réglage « non lu » (REGLAGES_SANS_EFFET vide) ; la raison dite est celle du texte, jamais « ne lit pas ».
+    assert.deepEqual([I.REGLAGES_SANS_EFFET, I.REGLAGES_TEXTE_A_VALIDER], [[], ['reponse_reclamation_en_cours']]);
+    assert.deepEqual(I.reponsesSeules(lus(OUVERT), undefined, true).map((x) => x.ancre), ['relance-de-la-cliente']);
     const tete = /<header[\s\S]*?<\/header>/.exec(equipe)![0];
-    assert.doesNotMatch(tete, /relance-de-la-cliente|reponse-sur-la-reclamation/);
-    for (const [, ancre] of TROIS) {
-      assert.ok(!equipe.includes(`class="rg-rangee rg-filet" id="r-${ancre}" data-r="${ancre}"`), ancre);
-      assert.match(decoder(rangee(equipe, ancre)), /Sans effet pour l’instant\s:\sle service ne lit pas encore ce réglage\./, ancre);
+    assert.match(tete, /relance-de-la-cliente/);
+    assert.doesNotMatch(tete, /reponse-sur-la-reclamation/);
+    // Même page sans texte de relance validé : la tête ne la compte plus, la rangée perd son trait « part seule ».
+    const sansTexte = rendreLectures({ ...(await lectures(POSE)), relanceValidee: false }, 'equipe');
+    assert.doesNotMatch(/<header[\s\S]*?<\/header>/.exec(sansTexte)![0], /relance-de-la-cliente/);
+    for (const [cle, ancre] of TROIS) {
       const fAuto = formulaires(rangee(admin, ancre)).find((f) => champ(f, 'valeur') === 'auto')!;
-      assert.match(decoder(fAuto), /Sans effet pour l’instant/, ancre);
+      if (cle === 'reponse_reclamation_en_cours') {
+        assert.ok(!equipe.includes(`class="rg-rangee rg-filet" id="r-${ancre}" data-r="${ancre}"`), ancre);
+        assert.match(decoder(rangee(equipe, ancre)), /Sans effet pour l’instant\s:\scette réponse type ne part pas encore, Simon l’ouvrira après accord sur son texte\./, ancre);
+        assert.match(decoder(rangee(equipe, ancre)), /Une fois ouverte\s:\s/, ancre);
+        assert.doesNotMatch(decoder(rangee(equipe, ancre)), /ne lit pas encore/, ancre);
+        assert.match(decoder(fAuto), /Sans effet pour l’instant[\s\S]*Une fois ouverte/, ancre);
+        // Constat 18 : le préfixe ne vaut que pour l'automatique, suivi d'une minuscule ; ni le panneau « Couper » ni la phrase de la position coupée ne le portent.
+        assert.match(decoder(fAuto), /Une fois ouverte\s:\sle service répondra seul/, ancre);
+        const fCoupe = formulaires(rangee(await rendre('admin', POSE), ancre)).find((f) => champ(f, 'valeur') === 'coupe')!;
+        assert.doesNotMatch(decoder(fCoupe), /Une fois ouverte/, ancre);
+        assert.match(decoder(fCoupe), /Plus aucune réponse sur une réclamation/, ancre);
+        const coupeEquipe = decoder(rangee(await rendre('equipe', {}), ancre));
+        assert.doesNotMatch(coupeEquipe, /Une fois ouverte/, ancre);
+        assert.match(coupeEquipe, /Une cliente qui demande où en est sa réclamation reste à vous/, ancre);
+        assert.match(decoder(rangee(equipe, ancre)), /Une fois ouverte\s:\sune cliente qui demande/, ancre);
+      } else {
+        assert.doesNotMatch(decoder(rangee(equipe, ancre)), /Sans effet pour l’instant/, ancre);
+        assert.doesNotMatch(decoder(fAuto), /Sans effet pour l’instant/, ancre);
+      }
     }
+    assert.match(decoder(rangee(equipe, 'relance-de-la-cliente')), /son texte validé/);
+    // Constat 15 : le délai renvoie au réglage qui envoie la relance, jamais « aucune relance n'est envoyée » (faux depuis la vague 2).
+    const delai = decoder(rangee(await rendre('equipe', {}), 'relance'));
+    assert.match(delai, /La relance elle-même est le réglage «\sRelance unique de la cliente\s», coupée tant que Simon ne l’ouvre pas\./);
+    assert.doesNotMatch(delai, /aucune relance n’est envoyée/);
     // Fin de l'attente : l'équipe rend la demande à l'équipe (arrêt), Simon seul la laisse se terminer seule.
     assert.deepEqual(formulaires(rangee(await rendre('equipe', {}), 'sans-reponse')).map((f) => champ(f, 'valeur')), ['equipe']);
     assert.deepEqual(formulaires(rangee(await rendre('equipe', { fin_attente_sans_reponse: 'equipe' }), 'sans-reponse')), []);
     assert.equal(sensDuChangement('fin_attente_sans_reponse', null, 'clore'), 'depart');
+  });
+
+  it('lot A2 : réponses de Futurlog, chez Simon seul ; vide par défaut (chaque réponse va à l’équipe) ; posées, le nombre de phrases ; formulaire à panneau', async () => {
+    const ANCRES = ['formules-futurlog-recue', 'formules-futurlog-resolue', 'separateur-futurlog'];
+    const [equipe, absent, pose] = [await rendre('equipe', POSE), await rendre('admin', {}), await rendre('admin', POSE)];
+    for (const a of ANCRES) {
+      assert.ok(!equipe.includes(`data-r="${a}"`), `${a} : l'équipe ne voit pas la rangée`);
+      assert.match(decoder(rangee(absent, a)), /Vide/, a);
+      const [f] = formulaires(rangee(absent, a));
+      assert.match(f!, /<input type="checkbox" required="" name="panneau" value="oui"\/>/, a);
+      assert.ok(protege(cleDeAncre(a)!, '') && protege(cleDeAncre(a)!, 'x'), a);
+    }
+    assert.match(decoder(rangee(absent, 'formules-futurlog-resolue')), /chaque réponse de Futurlog va à l’équipe/);
+    assert.match(decoder(rangee(pose, 'formules-futurlog-resolue')), /2 phrases/);
+    assert.match(decoder(rangee(pose, 'formules-futurlog-recue')), /1 phrase/);
+    assert.match(decoder(rangee(pose, 'separateur-futurlog')), /Posé/);
+    assert.match(decoder(rangee(await rendre('admin', ILLISIBLE), 'formules-futurlog-resolue')), /illisible|lire/i);
+  });
+
+  it('lot B : colis livré pendant une réclamation, parmi les réponses ; « La demande vous revient » par défaut ; levée seule chez Simon sous panneau ; l’équipe la rend', async () => {
+    const a = 'colis-livre-reclamation';
+    const [equipe, admin, leve] = [await rendre('equipe', {}), await rendre('admin', {}), await rendre('equipe', { suivi_reclamation_livre: 'lever' })];
+    assert.match(equipe, new RegExp(`Réponses aux clientes</p>(?:(?!rg-groupe-titre)[\\s\\S])*data-r="${a}"`));
+    assert.match(decoder(rangee(equipe, a)), /La demande vous revient/);
+    assert.match(decoder(rangee(equipe, a)), /cliquer «\sRéclamation réglée\s»/);
+    assert.deepEqual(formulaires(rangee(equipe, a)), [], 'déjà à l’équipe : rien à poser');
+    const fLever = formulaires(rangee(admin, a)).find((f) => champ(f, 'valeur') === 'lever')!;
+    assert.match(fLever, /<input type="checkbox" required="" name="panneau" value="oui"\/>/);
+    assert.match(decoder(fLever), /Aucun e-mail ne part, rien n’est écrit chez Futurlog/);
+    assert.ok(protege('suivi_reclamation_livre', 'lever') && !protege('suivi_reclamation_livre', 'equipe'));
+    assert.equal(sensDuChangement('suivi_reclamation_livre', null, 'lever'), 'depart');
+    assert.equal(sensDuChangement('suivi_reclamation_livre', 'lever', 'equipe'), 'arret');
+    assert.match(decoder(rangee(leve, a)), /La réclamation se lève seule/);
+    assert.deepEqual(formulaires(rangee(leve, a)).map((f) => champ(f, 'valeur')), ['equipe']);
+    assert.doesNotMatch(decoder(rangee(leve, a)), /Sans effet pour l’instant/, 'lu par le passage');
   });
 
   it('tête : légende du trait seulement s’il y a un trait ; aucune phrase « vos réponses » en tête, elle vit dans « Vos envois »', async () => {

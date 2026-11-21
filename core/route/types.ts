@@ -210,7 +210,7 @@ export interface Contexte {
 }
 
 // Réclamation Futurlog ouverte (ticket au statut créé, sans réponse) d'une commande : `mailDepuis`, un mail de fond de Futurlog rattaché au ticket
-// après sa création (D-C5) ; `t66Envoye`, une T66 déjà planifiée, prévue, envoyée ou ambiguë pour cette commande.
+// après sa création (D-C5) ; `t66Envoye`, une T66 déjà planifiée, prévue, envoyée ou ambiguë pour cette réclamation, depuis la création de son ticket (store/db.ts reclamationsOuvertes, lot L4).
 export interface ReclamationLue {
   code: 'F1' | 'F2' | 'F3';
   mailDepuis: boolean;

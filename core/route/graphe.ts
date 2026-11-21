@@ -134,7 +134,7 @@ export const GRAPHE: readonly Etape[] = [
       { id: 'f3-non-relu', condition: 'Commande du dossier non relue', sorties: [x('etat_non_relu', 'R14 a, §5.3 F3')], branche: 'dossier_f3' },
       { id: 'f3-deja-traitee', condition: 'Livré non reçu : commande annulée, remboursée ou retournée', sorties: [x('commande_deja_traitee', '§5.3 F3 (déjà traitée)')], branche: 'dossier_f3' },
       { id: 'f3-non-livre', condition: 'Commande du dossier pas livrée', sorties: [x('f3_exige_statut_livre', '§5.3 F3')], branche: 'dossier_f3' },
-      { id: 'f3-t8', condition: 'Livré non reçu validé : ticket F3 et T8', sorties: [envoi('flux_4', 'T8', 'dossier_valide_f3_t8', 'R11 c, C10')], branche: 'dossier_f3' },
+      { id: 'f3-seul', condition: 'Livré non reçu validé : ticket F3 seul, aucun e-mail à l\'ouverture', sorties: [envoi('flux_4', null, 'dossier_valide_f3_t8', 'R11 c, flux 4 étape 7')], branche: 'dossier_f3' },
     ],
   },
   {

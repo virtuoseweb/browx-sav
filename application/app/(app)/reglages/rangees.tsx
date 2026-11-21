@@ -14,16 +14,17 @@ import {
   ETAT_SUJET_EQUIPE, FAIT_REGLAGE_AUTRE, FAIT_REGLAGE_EQUIPE, INCHANGE_REGLAGE, REFUS_INCONNU, REFUS_REGLAGE, REGLAGES_EQUIPE,
 } from '../../../lib/vocabulaire-equipe.ts';
 import { dollars } from '../../../lib/vocabulaire-couts.ts';
+import { CLE_SEPARATEUR, CLES_MAIL_FUTURLOG } from '../../../../core/futurlog-mail.ts';
 import { CLES_PLAFONDS_BASE } from '../../../../core/gestes-positions.ts';
 import type { PerimetreRemboursement } from '../../../../core/gestes-positions.ts';
 import { euros } from '../../../../core/remboursement.ts';
 import { sensDuChangement } from '../../../../store/reglages.ts';
 import type { ReglageAffiche, Role } from '../../../../store/reglages.ts';
 import { MODELES_AGENT_BASE, MODES_PASSAGE } from '../../../../store/schema.ts';
-import { ChampValeur, Etat, GesteConfirme, ILLISIBLE_REGLAGE, MessageReglage, Panneau, Positions, Rangee, SousRangee, idPanneau, typo } from './gabarits.tsx';
+import { Case, ChampValeur, Etat, GesteConfirme, ILLISIBLE_REGLAGE, MessageReglage, Panneau, Positions, Rangee, SousRangee, idPanneau, typo } from './gabarits.tsx';
 import type { Action } from './gabarits.tsx';
 import {
-  baisseEquipe, cleDeAncre, entree, equipeVoitRangee, familleEffet, gesteEquipeVu, phraseArretActions, protege, reponsesSeules, sousRangees, REGLAGES_SANS_EFFET, PHRASE_SANS_EFFET,
+  baisseEquipe, cleDeAncre, entree, equipeVoitRangee, familleEffet, gesteEquipeVu, phraseArretActions, protege, reponsesSeules, retenueDuReglage, sousRangees,
 } from './inventaire.ts';
 import type { Entree } from './inventaire.ts';
 import type { UsageAgent } from './lecture.ts';
@@ -38,6 +39,7 @@ export interface Contexte {
   cartes: ReadonlyMap<string, CarteAction>; // par clé de position
   usage: UsageAgent | null;
   depenseMois: number | null;
+  relanceValidee?: boolean; // un texte de relance validé (lecture.ts) : condition de la relance dans « Part sans votre clic »
 }
 
 const OUI_NON = (e: Entree) => [{ valeur: 'oui', mot: e.mots?.oui ?? 'Ouvert' }, { valeur: 'non', mot: e.mots?.non ?? 'Coupé' }];
@@ -56,6 +58,10 @@ export function RetourRangee({ q, ancre, role }: { q: Retour; ancre: string; rol
   const [refus, fait, inchange] = [un(q, 'refus'), un(q, 'fait'), un(q, 'inchange')];
   if ((refus !== null ? un(q, 'a') : fait ?? inchange) !== ancre) return null;
   const cle = cleDeAncre(ancre);
+  if (refus === 'valeur_invalide' && cle !== null && CLES_MAIL_FUTURLOG.includes(cle)) {
+    const t = cle === CLE_SEPARATEUR ? REGLAGES_EQUIPE.refusSeparateurFuturlog : REGLAGES_EQUIPE.refusFormulesFuturlog;
+    return <MessageReglage texte={t} famille="etat-echec" alerte code={refus} />;
+  }
   if (refus !== null) {
     const t = Object.hasOwn(REFUS_REGLAGE, refus) ? REFUS_REGLAGE[refus as keyof typeof REFUS_REGLAGE] : REFUS_INCONNU;
     return <MessageReglage texte={texteSurPourEquipe(t, REFUS_INCONNU)} famille="etat-echec" alerte code={refus} />;
@@ -290,22 +296,25 @@ function Nombre({ e, c }: { e: Entree; c: Contexte }) {
 
 // Deux valeurs fixes (`valeurs`) : la position d'une réponse de la conversation (coupé ou automatique) ou l'issue d'une attente sans réponse. L'équipe ne
 // peut poser que l'arrêt (`equipeVers`, jugé par le magasin) ; l'autre valeur est à Simon, avec le panneau qui nomme l'effet (`automatique` : panneau renforcé).
+// « Une fois ouverte : » ne précède que la position automatique, celle que la retenue empêche (revue de l'intégration, constat 18) ; la phrase qui suit
+// les deux-points commence par une minuscule.
+const minuscule = (s: string) => s.replace(/^./, (x) => x.toLocaleLowerCase('fr-FR'));
 function DeuxPositions({ e, c }: { e: Entree; c: Contexte }) {
   const lu = c.r[e.cle]!;
   const v = lu.effective;
   const valeurs = e.valeurs!.map((x) => ({ valeur: x, mot: e.mots![x]! }));
   // Le trait d'encre et l'état d'envoi, seulement pour ce qui part réellement seul (la même condition que la tête, reponsesSeules) ; une position
   // automatique que ses portes retiennent, ou qui n'écrit à personne (« Merci » seul), reste « à regarder ».
-  const part = reponsesSeules(c.r).some((x) => x.ancre === e.ancre);
-  const sansEffet = REGLAGES_SANS_EFFET.includes(e.cle);
+  const part = reponsesSeules(c.r, undefined, c.relanceValidee === true).some((x) => x.ancre === e.ancre);
+  const retenue = retenueDuReglage(e.cle);
   const famille = v === null ? 'etat-echec' : part ? 'etat-envoi' : v === 'auto' || v === 'clore' ? 'etat-attention' : 'etat-clos';
   return (
     <Rangee ancre={e.ancre} titre={e.libelle} titreInfobulle={infobulle(e, c)} filet={part} retour={retourDe(e, c)}
       etat={v === null ? <Etat famille="etat-echec" mot={ILLISIBLE_REGLAGE} /> : <Etat famille={famille} mot={e.mots![v] ?? v} parDefaut={parDefautVu(c, lu.brute === null)} />}
       controle={controleSimon(e, c, valeurs) ?? gesteDeLEquipe(e, c)}
-      panneaux={panneaux(e, c, valeurs, (x) => (sansEffet ? `${PHRASE_SANS_EFFET} ${e.effets?.[x] ?? ''}` : e.effets?.[x] ?? ''))}>
-      {sansEffet && <p className="marge-nulle secondaire" data-sans-effet="">{typo(PHRASE_SANS_EFFET.replace(/ Une fois branché :$/, ''))}</p>}
-      {v !== null && e.phrases?.[v] !== undefined && <p className="marge-nulle secondaire">{typo(sansEffet ? `Une fois branché : ${e.phrases[v]!.replace(/^./, (x) => x.toLocaleLowerCase('fr-FR'))}` : e.phrases[v]!)}</p>}
+      panneaux={panneaux(e, c, valeurs, (x) => (retenue && x === 'auto' ? `${retenue.phrase} ${retenue.suite} ${minuscule(e.effets?.[x] ?? '')}` : e.effets?.[x] ?? ''))}>
+      {retenue && <p className="marge-nulle secondaire" data-sans-effet="">{typo(retenue.phrase)}</p>}
+      {v !== null && e.phrases?.[v] !== undefined && <p className="marge-nulle secondaire">{typo(retenue && v === 'auto' ? `${retenue.suite} ${minuscule(e.phrases[v]!)}` : e.phrases[v]!)}</p>}
     </Rangee>
   );
 }
@@ -356,6 +365,42 @@ function Lecture({ e, c }: { e: Entree; c: Contexte }) {
   );
 }
 
+// Lot A2 : phrases relevées sur de vrais e-mails de Futurlog (une par ligne) ou séparateur de l'historique. Simon seul les pose ou les vide, panneau
+// coché ; la rangée dit combien de phrases sont posées, jamais rien sans elles (vide : chaque réponse va à l'équipe).
+function Phrases({ e, c }: { e: Entree; c: Contexte }) {
+  const v = c.r[e.cle]!.effective;
+  const n = v === null ? null : v === '' ? 0 : v.split('\n').length;
+  const separateur = e.cle === 'futurlog_separateur_historique';
+  const mot = n === null ? ILLISIBLE_REGLAGE : n === 0 ? 'Vide' : separateur ? 'Posé' : `${n} phrase${n > 1 ? 's' : ''}`;
+  const id = `champ-${e.ancre}`;
+  const phrase = v === null ? undefined : e.phrases?.[v === '' ? '' : '*'];
+  return (
+    <Rangee ancre={e.ancre} titre={e.libelle} titreInfobulle={infobulle(e, c)} retour={retourDe(e, c)}
+      etat={<Etat famille={n === null ? 'etat-echec' : n === 0 ? 'etat-clos' : 'etat-attention'} mot={mot} />}
+      controle={c.role === 'admin' ? (
+        <details className="rg-geste" data-champ={e.ancre}>
+          <summary className="bouton bouton-secondaire"><span className="rg-geste-ferme">Changer</span><span className="rg-geste-ouvert">{REGLAGES_EQUIPE.annuler}</span></summary>
+          <form action={c.action} className="rg-confirmation rg-conf-protege">
+            <input type="hidden" name="a" value={e.ancre} />
+            <input type="hidden" name="confirme" value="oui" />
+            <p className="rg-conf-titre">{`${e.libelle}\u00a0: ce qui change`}</p>
+            <label className="rg-champ" htmlFor={id}>
+              <span className="rg-etiquette">{separateur ? 'Une ligne, de 6 à 120 caractères, sans chiffre (vide : aucune)' : 'Une phrase par ligne, 10 au plus, de 6 à 120 caractères, sans chiffre (vide : aucune)'}</span>
+              {separateur
+                ? <input id={id} className="champ" name="valeur" spellCheck={false} autoComplete="off" defaultValue={v ?? ''} />
+                : <textarea id={id} className="champ" name="valeur" rows={4} spellCheck={false} autoComplete="off" defaultValue={v ?? ''} />}
+            </label>
+            <p className="marge-nulle" data-effet>{typo(e.effets?.['*'] ?? '')}</p>
+            <Case name="panneau" texte="J’ai relevé ces phrases sur de vrais e-mails de Futurlog, sans texte d’une cliente." />
+            <button type="submit" className="bouton bouton-secondaire">Enregistrer</button>
+          </form>
+        </details>
+      ) : null}>
+      {phrase !== undefined && <p className="marge-nulle secondaire">{typo(phrase)}</p>}
+    </Rangee>
+  );
+}
+
 export function RangeeDe({ e, c }: { e: Entree; c: Contexte }): ReactNode {
   if (c.r[e.cle] === undefined || (c.role !== 'admin' && !equipeVoitRangee(e, c.cartes))) return null;
   switch (e.genre) {
@@ -368,6 +413,7 @@ export function RangeeDe({ e, c }: { e: Entree; c: Contexte }): ReactNode {
     case 'deux_positions': return <DeuxPositions e={e} c={c} />;
     case 'preuve': return <Preuve e={e} c={c} />;
     case 'lecture': return <Lecture e={e} c={c} />;
+    case 'phrases': return <Phrases e={e} c={c} />;
     default: return null;
   }
 }

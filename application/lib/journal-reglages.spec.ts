@@ -39,6 +39,20 @@ describe('journal des réglages', () => {
     assert.equal(phraseJournal({ cle: 'fin_attente_sans_reponse', avant: 'equipe', apres: 'clore', motif: null }).changement, 'la demande revient à l’équipe → la demande se termine');
     assert.equal(phraseJournal({ cle: 'cloture_apres_relance_jours_ouvres', avant: '4', apres: '1', motif: null }).changement, '4 jours ouvrés → 1 jour ouvré');
   });
+  it('lot A2 : formules et séparateur de Futurlog, le nombre seulement, jamais le texte ni la clé', () => {
+    for (const cle of ['formules_futurlog_recue', 'formules_futurlog_resolue', 'futurlog_separateur_historique']) {
+      const l = libelleCleJournal(cle);
+      assert.ok(l !== null && !/_/.test(l), `${cle} : ${l}`);
+    }
+    assert.equal(phraseJournal({ cle: 'formules_futurlog_resolue', avant: null, apres: '2', motif: 'panneau' }).changement, 'par défaut → 2 phrases');
+    assert.equal(phraseJournal({ cle: 'formules_futurlog_recue', avant: '1', apres: '0', motif: 'panneau' }).changement, '1 phrase → aucune phrase');
+    assert.equal(phraseJournal({ cle: 'futurlog_separateur_historique', avant: '0', apres: '1', motif: 'panneau' }).changement, 'aucune → posée');
+  });
+  it('lot B : colis livré pendant une réclamation en clair, libellé et deux positions', () => {
+    assert.equal(libelleCleJournal('suivi_reclamation_livre'), 'Colis livré pendant une réclamation');
+    assert.equal(phraseJournal({ cle: 'suivi_reclamation_livre', avant: null, apres: 'lever', motif: 'panneau;aucune_mesure' }).changement, 'par défaut → la réclamation se lève seule');
+    assert.equal(phraseJournal({ cle: 'suivi_reclamation_livre', avant: 'lever', apres: 'equipe', motif: null }).changement, 'la réclamation se lève seule → la demande revient à l’équipe');
+  });
   it('chaque clé connue se lit en phrase, les codes restent en infobulle', () => {
     assert.deepEqual(phraseJournal({ cle: 'envoi_manuel_leve', avant: 'ambigu', apres: 'annule', motif: 'ligne 1' }).changement, 'Message de l\'équipe n° 1 : issue incertaine → annulé');
     assert.equal(phraseJournal({ cle: 'relance_fil', avant: '0e0cd974735046c2', apres: 'fil', motif: 'accepte' }).changement, 'Fil 0e0cd974 redécidé');
@@ -97,6 +111,16 @@ describe('lot U7 : enquête par dossier au journal', () => {
   it('ouverte et coupée en mots, jamais oui ou non', () => {
     assert.equal(phraseJournal({ cle: 'enquete_active', avant: null, apres: 'oui', motif: null }).changement, 'par défaut → ouverte');
     assert.equal(phraseJournal({ cle: 'enquete_active', avant: 'oui', apres: 'non', motif: null }).changement, 'ouverte → coupée');
+  });
+});
+
+describe('revue de l’intégration : réclamation réglée par l’équipe au journal (constat 21)', () => {
+  it('libellé et phrase en clair, jamais « cree → leve »', () => {
+    assert.equal(libelleCleJournal('reclamation_reglee'), 'Réclamation réglée par l’équipe');
+    const p = phraseJournal({ cle: 'reclamation_reglee', avant: 'cree', apres: 'leve', motif: 'ticket 42' });
+    assert.equal(p.changement, 'réclamation n° 42 : levée');
+    assert.equal(p.motif, null);
+    assert.match(p.codes, /motif : ticket 42/);
   });
 });
 

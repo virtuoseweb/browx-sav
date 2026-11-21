@@ -7,7 +7,7 @@ import { router } from '../core/route.ts';
 import type { SortieClassifieur } from '../core/route/types.ts';
 import { fusionnerObservation } from '../store/db.ts';
 import {
-  SANS_ETAT_STOCKE, analyserFil, etatApresRang, etatStockeDeSimule, historiqueDesEnvois, autreCommande, calculerDoublons, elusDesDoublons, commandeLue, construireEntree, couperAvantReponse, deuxJoursOuvresAvant, ecartLignes, etatApresEnvoi,
+  SANS_ETAT_STOCKE, analyserFil, nosEnvois, rebondApresNotreEnvoi, etatApresRang, etatStockeDeSimule, historiqueDesEnvois, autreCommande, calculerDoublons, elusDesDoublons, commandeLue, construireEntree, couperAvantReponse, deuxJoursOuvresAvant, ecartLignes, etatApresEnvoi,
   authentifieParGoogle, estAdresseBrowX, etatFuturlog, vueDeExpeditions, formulaireNonConforme, causeFormulaireNonConforme, joursOuvresEntre, numerosCites, objetClassifieur, retirerCitationFinale, retirerNomsDePieces, texteClassifieur, texteUnite,
 } from './entree.ts';
 import type { FilAnalyse, LecturesCommande } from './entree.ts';
@@ -727,11 +727,11 @@ describe('validation humaine : état VALIDE_HUMAIN alimenté, puis F2 et T5 ou F
     assert.equal(s.prenom, null);
   });
 
-  it('F3 : livré (90) relu, F3 puis T8 ; non livré ou état non relu : exception ; ticket déjà ouvert : jamais un second', () => {
+  it('F3 : livré (90) relu, F3 seul, aucun e-mail à l\'ouverture (lot C, rupture 9) ; non livré ou état non relu : exception ; ticket déjà ouvert : jamais un second', () => {
     const f = retenu(fil(msg({ texte: 'Voici l\'attestation' })));
     const v = avec({ dossier: 'flux_4', numero: '#15400', dejaTicket: false });
     const s = router(construireEntree({ ...base(f), commandes: { '#15400': livree() }, stocke: v }));
-    assert.deepEqual([s.route, s.codeMessage, s.motif, s.actions], ['flux_4', 'T8', 'dossier_valide_f3_t8', ['F3']]);
+    assert.deepEqual([s.route, s.codeMessage, s.motif, s.actions, s.regle], ['flux_4', null, 'dossier_valide_f3_t8', ['F3'], 'R11 c, flux 4 étape 7']);
     assert.equal(router(construireEntree({ ...base(f), commandes: { '#15400': commandeLue(lectures()) }, stocke: v })).motif, 'f3_exige_statut_livre');
     assert.equal(router(construireEntree({ ...base(f), commandes: {}, stocke: v })).motif, 'etat_non_relu');
     const deja = router(construireEntree({ ...base(f), commandes: { '#15400': livree() }, stocke: avec({ dossier: 'flux_4', numero: '#15400', dejaTicket: true }) }));
@@ -916,5 +916,41 @@ describe('conversationApresRang : reprise après T6', () => {
     const f = retenu(fil(msg({ texte: 'Ma commande est la 15400.' })));
     assert.equal(construireEntree({ ...base(f), stocke }).fil.etat, 'EN_ATTENTE_NUMERO_COMMANDE');
     assert.equal(etatStockeDeSimule({ ...t6, conversation: undefined }, MARDI).conversation, null);
+  });
+});
+
+describe('rebondApresNotreEnvoi (lot E, rupture 15)', () => {
+  const t = (h: number): string => `2026-11-09T${String(h).padStart(2, '0')}:00:00Z`;
+  const demande = (): MessageGmail => msg({ id: 'c1', date: t(8) });
+  const envoi = (id = 'nous1', h = 9): MessageGmail => msg({ id, de: BOITE, labelIds: ['SENT'], date: t(h), entetes: { 'message-id': `<${id}@browx.example>` } });
+  const bounce = (id = 'b1', h = 10): MessageGmail => msg({ id, de: 'mailer-daemon@googlemail.com', objet: 'Delivery Status Notification (Failure)', date: t(h) });
+  const nous = (...ids: string[]) => nosEnvois({ messageIds: ids.map((i) => `<${i}@browx.example>`), gmailIds: [] });
+
+  it('rend l\'id du rebond postérieur à notre envoi', () => {
+    assert.equal(rebondApresNotreEnvoi(fil(demande(), envoi(), bounce()), nous('nous1'), BOITE), 'b1');
+  });
+  it('un envoi manuel (connu par son id Gmail) compte comme notre envoi', () => {
+    const f = fil(demande(), envoi('manuel1'), bounce());
+    assert.equal(rebondApresNotreEnvoi(f, nosEnvois({ messageIds: [], gmailIds: ['manuel1'] }), BOITE), 'b1');
+  });
+  it('un rebond avant notre envoi n\'en est pas un', () => {
+    assert.equal(rebondApresNotreEnvoi(fil(demande(), bounce('b0', 8), envoi('nous1', 9)), nous('nous1'), BOITE), null);
+  });
+  it('aucun envoi de nous : null, même avec un rebond', () => {
+    assert.equal(rebondApresNotreEnvoi(fil(demande(), bounce()), nous(), BOITE), null);
+  });
+  it('un message de la cliente après le rebond : null ; un message de l\'équipe ou une réponse automatique : le rebond reste', () => {
+    assert.equal(rebondApresNotreEnvoi(fil(demande(), envoi(), bounce(), msg({ id: 'c2', date: t(11) })), nous('nous1'), BOITE), null);
+    assert.equal(rebondApresNotreEnvoi(fil(demande(), envoi(), bounce(), msg({ id: 'eq', de: BOITE, labelIds: ['SENT'], date: t(11) })), nous('nous1'), BOITE), 'b1');
+    assert.equal(rebondApresNotreEnvoi(fil(demande(), envoi(), bounce(), msg({ id: 'au', date: t(11), entetes: { 'auto-submitted': 'auto-replied' } })), nous('nous1'), BOITE), 'b1');
+  });
+  it('seul le dernier de nos envois compte ; le premier rebond suivant est rendu ; un brouillon n\'est pas un message', () => {
+    const f = fil(demande(), envoi('nous1', 9), bounce('b1', 10), envoi('nous2', 11), bounce('b2', 12), bounce('b3', 13));
+    assert.equal(rebondApresNotreEnvoi(f, nous('nous1', 'nous2'), BOITE), 'b2');
+    const brouillon = msg({ id: 'br', de: BOITE, labelIds: ['DRAFT'], date: t(14) });
+    assert.equal(rebondApresNotreEnvoi(fil(demande(), envoi(), bounce(), brouillon), nous('nous1'), BOITE), 'b1');
+  });
+  it('l\'ordre du fil ne compte pas : les dates décident', () => {
+    assert.equal(rebondApresNotreEnvoi(fil(bounce(), envoi(), demande()), nous('nous1'), BOITE), 'b1');
   });
 });

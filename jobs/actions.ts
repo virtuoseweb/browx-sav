@@ -56,6 +56,8 @@ import { estCodeNouveau, fichierDuModele, fichierMessage, lirePiece, rendreMessa
 import type { CodeNouveau } from '../core/catalogue-modeles.ts';
 import { CLES_GESTES, articlesRenvoyes, constatDuSuivi, etapeInitiale, etapeSuivante, gestePermis, lignesDuRenvoi, nomTransporteur, porteReponseGeste, positionDeValeur, preparationReelle, renvoiMainConforme } from '../core/gestes.ts';
 import type { ConstatGeste, DetailClos, EtapeGeste, EtatGeste, FaitsFuturlogGeste, FaitsShopifyGeste, FilRelu, IssueEtape, LigneRenvoi, PlafondsGeste, PorteReponse, PositionGeste, PositionFiche, Preuves, Suite, TypeGeste } from '../core/gestes.ts';
+import { CLE_RELANCE_CLIENTE, CLE_REPONSE_RECLAMATION, deuxPositionsDeValeur } from '../core/gestes-positions.ts';
+import { estCodeRelance } from '../core/conversation.ts';
 import { CLES_PREUVES, CLE_DISJONCTEUR_GESTES, CLE_GESTE_REMBOURSEMENT, CLE_REMBOURSEMENT_PERIMETRE, disjoncteurGestesOuvert, perimetreRemboursementDeValeur, plafondActionDeValeur, preuveDeValeur } from '../core/gestes-positions.ts';
 import type { PerimetreRemboursement } from '../core/gestes-positions.ts';
 import { gesteDeDecision, ficheDeDecision } from '../core/preparation.ts';
@@ -99,15 +101,16 @@ import { destinataireDe } from '../connectors/gmail-adresses.ts';
 import {
   erreurCourte, fluxDeDecision, hacherDemandeur, violationUnique, lirePlafondEnvois, reglagesAvantEcriture, requeteAnnulerEnvoi, requeteEnvoisAReconcilier,
   requeteEnvoisDus, requeteDecisionsSansLigne, requeteIssueEnvoi, requeteIssueTicket, requeteMarquerPrevu, requetePlanifierEnvoi, requeteRendrePlanifie, requeteReporterEnvoi, requeteReserverTicket, requeteTicketsAReconcilier, requeteTicketsCreesSansEmail,
-  enregistrerDecision, ecrireDecision, envoisDuFil, etatDuFil, etatFilVerrouille, lireReglagesAlertes, requeteAlertesAEnvoyer, requeteReclamerAlertes, requeteRendreAlertes,
+  enregistrerDecision, ecrireDecision, envoisDuFil, etatDuFil, etatFilVerrouille, lireReglagesAlertes, reclamationsOuvertes, requeteAlertesAEnvoyer, requeteReclamerAlertes, requeteRendreAlertes,
 } from '../store/db.ts';
 import type { AlerteLue, DecisionEntree, Db, IssueEnvoi, IssueTicket, LigneEnvoi, ReglagesAlertes, ReglagesEcriture } from '../store/db.ts';
 import { MANUEL_ORPHELIN_MINUTES, requeteAnnulerParPassage, requeteManuelEnAttenteDuFil, requeteCloreOrpheline, requeteIssueManuel, requeteManuelsAReconcilier, requeteManuelsOrphelins, requeteManuelsPlanifies, requeteMarquerManuelPrevu, requeteRendrePlanifieManuel } from '../store/envois-manuels.ts';
 import type { IssueManuel } from '../store/envois-manuels.ts';
 import { faitsFreresDeLEnvoi, faitsFreresDuManuel, motifFreres } from '../store/relance-fil.ts';
 import type { FaitsFreres } from '../store/relance-fil.ts';
-import { gelerSiConversation, libererEnvoi, lireConversation, produireEnvoi, produireTicket, reserverEnvoi } from '../store/conversations.ts';
+import { echeancesOuvertes, gelerSiConversation, libererEnvoi, lireConversation, produireEnvoi, produireTicket, reserverEnvoi } from '../store/conversations.ts';
 import type { RefusReservation } from '../store/conversations.ts';
+import { suivreReclamationsLivrees } from '../store/suivi-reclamation.ts';
 import type { StatutEnvoi, StatutEnvoiManuel } from '../store/schema.ts';
 import { lireModeCron, reglagesEnvoiManuel, reglagesOuverts, requeteParametre } from '../store/db.ts';
 import type { ReglagesEnvoiManuel } from '../store/db.ts';
@@ -118,7 +121,7 @@ import { analyserFil, derniereDate, estAdresseBrowX, estNotreEnvoi, etatFuturlog
 import { COMMANDE_EN_PREPARATION_MAX_JO, ETATS_COLIS_TROP_TARD, IMMOBILE_N_JO, RECENT_N_JO } from '../core/route.ts';
 import { numeroDuCas, rendreTicketSimule, variablesMessage } from './brouillons.ts';
 import type { ContexteDecision } from './passage.ts';
-import { sourceModelesReelle } from '../store/modeles.ts';
+import { codesValides, sourceModelesReelle } from '../store/modeles.ts';
 import { compteurBase, corpsReponseBase, empreinteEntrees, gardesEnvoiBase, sujetReserveEquipe, traiterParLaBase } from '../core/connaissance-reponse.ts';
 import type { CandidateBase, CompteurBase, DepotBase } from '../core/connaissance-reponse.ts';
 import { MODELE_REPONSE_BASE } from '../core/connaissance-reponse.ts';
@@ -167,6 +170,9 @@ export interface LigneDue {
   // K8 (H13, fin) : ligne `BASE`, réponse tirée de la base relue par son id juste avant l'envoi, et dossier de la décision ; absents hors `BASE`.
   reponseBaseId?: number | null;
   dossierId?: number | null;
+  // Lot L5 : code de la décision source (store/db.ts requeteEnvoisDus) ; une relance (T24, T27, core/conversation.ts estCodeRelance) prend le flux de sa
+  // question. Absent : celui de la ligne.
+  codeDecision?: string | null;
 }
 
 export interface LigneAReconcilier {
@@ -238,6 +244,12 @@ export interface DepotEcriture {
   ticketsCreesSansEmail(): Promise<{ id: number; filId: string; decisionId: number; demandeurHache: string | null }[]>; // tickets `cree` sans ligne envois ni exception
   decisionsSansLigne(depuis: Date): Promise<{ id: number; filId: string; route: string; codeMessage: string | null; demandeurHache: string | null }[]>; // décisions d'envoi sans ligne ni exception
   issueTicketEtException(id: number, issue: IssueTicket, e: ExceptionEnvoi): Promise<void>; // une seule transaction
+  // Lot L5 (D-C6, H8) : porte d'une relance de la cliente relue juste avant l'intention : `echeances_actives`, position de `relance_cliente` et version validée du code.
+  // Toujours posée par depotReel ; absente : relance refusée (fermé par défaut).
+  porteRelance?(code: string): Promise<null | 'relance_coupee' | 'relance_non_validee'>;
+  // Lot L5 (D-C4, défaut 6) : porte de T66 relue juste avant l'intention : position de `reponse_reclamation_en_cours` et réclamation de la commande
+  // (store/db.ts reclamationsOuvertes, hors cette ligne). Toujours posée par depotReel ; absente : T66 refusée.
+  porteT66?(id: number, commande: string | null): Promise<null | 'reponse_reclamation_coupee' | 'reclamation_close' | 'reclamation_mail_futurlog_recu' | 'reclamation_deja_repondue'>;
 }
 
 export interface OutilsEcriture {
@@ -417,6 +429,9 @@ export interface DepotGestes {
   rendreAUnePersonne(id: number, detail: string, exception: ExceptionEnvoi): Promise<boolean>;
   fichesEnCours(): Promise<FicheAExecuter[]>; // `rembourse_en_cours`, lues par la réconciliation
   planifierReponse(l: LigneEnvoi): Promise<void>;
+  // Lot B (h12/auto-futurlog.md D-F2 a) : colis livré pendant une réclamation F1 (store/suivi-reclamation.ts suivreReclamationsLivrees) : levée sans
+  // e-mail sous `suivi_reclamation_livre` = `lever`, sinon une exception. Toujours posée par depotGestesReel ; absente : rien.
+  suivreReclamations?(): Promise<{ leves: number; exceptions: number }>;
 }
 export interface OutilsGestes {
   commande(numero: string): Promise<CommandeGeste | null>; // lecture Shopify du geste (connectors/shopify-ecriture.ts lireCommandeGeste)
@@ -571,7 +586,9 @@ export interface Ecriture {
   reconcilierGestes?(): Promise<void>;
   traiterManuels(): Promise<void>; // envois manuels : tout passage non rejeu, quel que soit son mode (lot L6)
   traiterGestes(): Promise<void>; // gestes de H12 b et leurs réponses : tout passage non rejeu, au début et après les décisions (lot D)
-  executerDus(): Promise<void>;
+  // Lot L5 (défaut 2) : `relances: false` au début du passage : une relance de la cliente ne part qu'après les décisions du passage (fin), jamais avant
+  // qu'un message arrivé entre-temps soit décidé. Absent : toutes les lignes dues.
+  executerDus(o?: { relances?: boolean }): Promise<void>;
 }
 
 export function creerEcriture(o: OptionsEcriture): Ecriture {
@@ -750,6 +767,29 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     }
     if ('erreur' in r) return ticketSansEmail(c, 'ticket_rendu_impossible');
     if (!reglagesOuverts(await o.depot.reglages(flux))) return ticketSansEmail(c, 'ticket_reglages_fermes');
+    // Relecture d'exécution du ticket F1 (invariant « relecture avant chaque appel », lot L5) : la décision a lu la commande et le suivi à l'analyse, avant
+    // le classement ; juste avant la réservation, la commande est relue dans Shopify (une lecture par appel, jamais en cache) et le suivi dans Futurlog.
+    // Commande absente, annulée, remboursée ou avec un retour (mêmes faits que T13) : `ticket_commande_deja_traitee` ; état Futurlog différent de celui
+    // décidé : `ticket_etat_change`. Lecture en échec : aucun ticket, exception (refus d'accès relancé). Rien n'est réservé.
+    if (code === 'F1') {
+      let lue: CommandeRelue | null;
+      let suivi: SuiviRelu | null;
+      try {
+        lue = await o.outils.commandeShopify(commande);
+      } catch (e) {
+        if (e instanceof ErreurAuthShopify) throw e;
+        return ticketSansEmail(c, 'ticket_commande_illisible');
+      }
+      if (lue === null || lue.annulee || lue.remboursement || lue.retourExistant) return ticketSansEmail(c, 'ticket_commande_deja_traitee');
+      try {
+        suivi = await o.outils.suivi(commande);
+      } catch (e) {
+        if (e instanceof ErreurAuthFuturlog) throw e;
+        return ticketSansEmail(c, 'ticket_suivi_illisible');
+      }
+      const decide = suiviDe(c.expeditions.length === 0 ? undefined : c.expeditions);
+      if (suivi === null || decide === null || suivi.etats.join(',') !== decide.etats.join(',')) return ticketSansEmail(c, 'ticket_etat_change');
+    }
     const id = await o.depot.reserverTicket({
       passageId: c.passageId, decisionId: c.decisionId, commande, codeAction: code, modeleEmpreinte: r.rendu.empreinteModele, filId: c.filId, validation,
     });
@@ -857,14 +897,18 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     // Porte « ombre seule » (core/route/types.ts MESSAGES_OMBRE_SEULE), avant la route du jour : jamais planifié, même si le code quittait MESSAGES_BLOQUES.
     if (code !== null && ombreSeule.includes(code)) {
       compter('envoi_refuse_ombre_seule');
+      // Lot L5 : une décision dont la route du jour envoie (T66 sous `reponse_reclamation_en_cours=auto`) ne reste jamais sans suite : l'équipe le sait.
+      // T19 à T22 (MESSAGES_BLOQUES) ont déjà leur route du jour en exception : rien de plus.
+      if (s.routeAujourdhui === s.route) await lever({ cle: `decision:${c.decisionId}`, filId: c.filId, motif: 'envoi_refuse_ombre_seule', demandeurHache: c.demandeurHache });
       return;
     }
     // Une décision bloquée aujourd'hui (routeAujourdhui différente de la route : T2, T4, T9, liste fermée du routeur) n'est jamais envoyée ; le routeur reste seule source.
-    if (code === null || s.routeAujourdhui !== s.route || s.envoiAuPlusTot === null) return;
+    // Rupture 9 (D-F6) : F3 seul s'ouvre sans message (core/route.ts) ; toute autre décision sans code n'ouvre rien.
+    if ((code === null && ticketDe(s.actions) !== 'F3') || s.routeAujourdhui !== s.route || s.envoiAuPlusTot === null) return;
     const flux = fluxDeDecision(s);
     if (flux === null) return;
     // Le rendu est essayé dès la décision : une variable manquante ou une pièce refusée n'est jamais planifiée.
-    try {
+    if (code !== null) try {
       const rendu = rendreMessageDe(code, await modeles(code), variablesMessage(c));
       rendu.pieces.forEach(lirePiece);
     } catch (e) {
@@ -887,6 +931,8 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     }
     const ticket = codeTicket === null ? null : await ouvrirTicket(codeTicket, c, flux);
     if (codeTicket !== null && ticket === null) return;
+    // F3 seul : le ticket est la seule écriture ; T8 attend la décision de Futurlog (store/db.ts requeteTicketsCreesSansEmail ne l'attend plus).
+    if (code === null) return void compter('ticket_sans_message');
     let id: number | null;
     // K8 : pour T15, une réponse tirée de la base peut prendre la place de la réponse d'attente ; sa ligne `BASE`, ou T15 (plafond du jour atteint).
     const base = code === 'T15' && ticket === null ? await tenterBase(c) : null;
@@ -1016,7 +1062,10 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     };
     // Seconde garde « ombre seule » : une ligne due d'un code d'ombre seule (écrite par un autre chemin que planifierDecision) ne part jamais.
     if (geste === undefined && ombreSeule.includes(code)) return annuler('ombre_seule');
-    const flux = estBase ? 'question_produit' : geste === undefined ? fluxDeDecision({ route: l.route, codeMessage: code }) : null;
+    // Lot L5 (D-C6) : relance de la cliente (T24, T27), planifiée par le job d'échéance et copiée de sa question : flux de la question (code de la
+    // décision source), rendu par rendreNouveauDe, porte relue avant l'intention, réservation qui rejoue l'échéance sous le verrou (reserverRelance).
+    const relance = geste === undefined && estCodeRelance(code);
+    const flux = estBase ? 'question_produit' : geste === undefined ? fluxDeDecision({ route: l.route, codeMessage: relance ? (l.codeDecision ?? null) as CodeMessage | null : code }) : null;
     if (geste === undefined && flux === null) return annuler('flux_inconnu');
     // Une ligne trop ancienne ne part plus (arrêt prolongé, réglages rouverts des semaines plus tard) : l'échéance date de la décision.
     if (instant.getTime() - l.auPlusTot.getTime() > ENVOI_PERIME_JOURS * JOUR_MS) return annuler('envoi_perime');
@@ -1135,6 +1184,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
         rendu = b;
       } else rendu = geste !== undefined
         ? rendreNouveauDe(geste.code, await modeles(geste.code), { prenom, numero_commande: l.commande, transporteur: transporteurNomme, ...geste.variables })
+        : relance ? rendreNouveauDe(code as unknown as CodeNouveau, await modeles(code as unknown as CodeNouveau), { prenom, numero_commande: l.commande }) // défaut 7
         : rendreMessageDe(code, await modeles(code), {
           prenom, numero_commande: l.commande, variante: l.variante, transporteur: l.transporteur, colis: l.colis ?? 0, lien_suivi: lienSuivi,
         });
@@ -1164,6 +1214,16 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       if (r.disjoncteurOuvert) return reporter('disjoncteur');
       // K8 : position de la réponse tirée de la base relue juste avant l'intention ; redescendue, annulation avec exception (aucune T15 ne suivra).
       if (estBase && (await o.reponseBase?.depot.position()) !== 'auto') return annuler('base_position');
+      // Lot L5 : relance et T66 sous leur porte relue ici (position, version validée ; réclamation encore ouverte, sans mail de Futurlog ni autre T66).
+      // Refusée : annulation avec exception, la ligne `prevu` de l'échéance reste (l'équipe reprend à la seconde échéance), jamais un second essai.
+      if (relance) {
+        const m = o.depot.porteRelance === undefined ? 'relance_coupee' : await o.depot.porteRelance(code);
+        if (m !== null) return annuler(m);
+      }
+      if (code === 'T66') {
+        const m = o.depot.porteT66 === undefined ? 'reponse_reclamation_coupee' : await o.depot.porteT66(l.id, l.commande);
+        if (m !== null) return annuler(m);
+      }
     }
     // Lot L15 : état du fil relu en base, avant la fenêtre : l'équipe a pu prendre la main depuis l'application (rien dans Gmail), la ligne hors
     // fenêtre ne doit pas attendre. Annulation avec exception `envoi_annule_fil_repris`, jamais en silence (sur une ligne F1, exceptionLigne la dit
@@ -1231,7 +1291,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     return;
   }
 
-  async function executerDus(): Promise<void> {
+  async function executerDus(x: { relances?: boolean } = {}): Promise<void> {
     if (o.passageMode !== 'envoi') {
       compter('envoi_non_execute_mode');
       return;
@@ -1239,6 +1299,11 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     const instant = o.outils.horloge();
     for (const l of ordreEnvois(await o.depot.dus(instant))) {
       if (coupe) break;
+      // Défaut 2 : une relance attend les décisions du passage (envois dus de fin) ; au début, elle reste due.
+      if (x.relances === false && estCodeRelance(l.codeMessage)) {
+        compter('relance_attend_les_decisions');
+        continue;
+      }
       if (reels >= o.plafond) {
         compter('envoi_plafond_atteint'); // C14, A0 : le reste attend le passage suivant, sans compteur
         break;
@@ -2141,6 +2206,12 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
   async function traiterGestes(): Promise<void> {
     const g = o.gestes;
     if (g === undefined) return;
+    // Lot B : réclamations dont le colis est livré, avant les gestes (aucune écriture dehors : levée interne ou exception).
+    const suivi = await g.depot.suivreReclamations?.();
+    if (suivi !== undefined) {
+      for (let i = 0; i < suivi.leves; i++) compter('reclamation_levee_etat');
+      for (let i = 0; i < suivi.exceptions; i++) compter('reclamation_colis_livre_equipe');
+    }
     for (const geste of await g.depot.aExecuter()) {
       if (coupe) break;
       await avancerUnGeste(g, geste);
@@ -2347,7 +2418,8 @@ export function depotReel(db: Db, passageId: number, versionRouteur: string): De
     },
     // Réponses d'un geste (codes nouveaux, H12 b) exclues : traiterGestes seul les envoie, sous la porte du geste (executerUn les annulerait, flux_inconnu).
     async dus(maintenant) {
-      return (await requeteEnvoisDus(db, maintenant)).filter((l) => !estCodeNouveau(l.codeMessage)).map((l) => ({ ...l, auPlusTot: l.auPlusTot! })) as LigneDue[];
+      // Lot L5 : les relances de la cliente (T24, T27, codes nouveaux) passent par executerUn (flux de leur question, porteRelance).
+      return (await requeteEnvoisDus(db, maintenant)).filter((l) => !estCodeNouveau(l.codeMessage) || estCodeRelance(l.codeMessage)).map((l) => ({ ...l, auPlusTot: l.auPlusTot! })) as LigneDue[];
     },
     reglages: (flux) => reglagesAvantEcriture(db, flux),
     async nosDuFil(filId) {
@@ -2427,6 +2499,23 @@ export function depotReel(db: Db, passageId: number, versionRouteur: string): De
         await ecrireDecision(tx, decisionException(e, passageId, versionRouteur));
       });
     },
+    // Lot L5 : portes relues à l'appel (valeur inconnue d'un réglage : la lecture lève, jamais une position supposée).
+    async porteRelance(code) {
+      // Revue de l'intégration (2026-11-21, auto-conversation.md §3) : une relance réelle demande aussi `echeances_actives` = oui, relu ici : coupé
+      // entre la planification et l'envoi, la ligne planifiée est annulée (jamais envoyée au passage suivant).
+      if (!(await echeancesOuvertes(db))) return 'relance_coupee';
+      const [p] = await requeteParametre(db, CLE_RELANCE_CLIENTE);
+      if (deuxPositionsDeValeur(CLE_RELANCE_CLIENTE, p?.valeur ?? null) !== 'auto') return 'relance_coupee';
+      return (await codesValides(db)).has(code) ? null : 'relance_non_validee';
+    },
+    async porteT66(id, commande) {
+      const [p] = await requeteParametre(db, CLE_REPONSE_RECLAMATION);
+      if (deuxPositionsDeValeur(CLE_REPONSE_RECLAMATION, p?.valeur ?? null) !== 'auto') return 'reponse_reclamation_coupee';
+      const r = commande === null ? undefined : (await reclamationsOuvertes(db, [commande], id))[commande];
+      if (r === undefined) return 'reclamation_close';
+      if (r.mailDepuis) return 'reclamation_mail_futurlog_recu';
+      return r.t66Envoye ? 'reclamation_deja_repondue' : null;
+    },
     // Une transaction, verrous dans un ordre fixe : le fil (comme prendreLaMain), puis la validation (comme annulerValidation), puis la ligne ticket.
     // Un geste de l'équipe validé avant est vu ; un geste qui arrive pendant attend la fin de la réservation, puis voit le ticket `prevu`. Reste
     // la fenêtre entre cette réservation et l'appel Futurlog (tasks/todo.md, VALIDATION-FENETRE-APPEL).
@@ -2500,6 +2589,7 @@ export function depotManuelReel(db: Db, passageId: number, versionRouteur: strin
 // Gestes de H12 b (lot D) : store/gestes.ts seul touche la table ; l'issue d'une étape (ticket, geste, exception, réponse) s'écrit dans UNE transaction.
 export function depotGestesReel(db: Db, passageId: number, versionRouteur: string): DepotGestes {
   return {
+    suivreReclamations: () => suivreReclamationsLivrees(db, { passageId, versionRouteur }),
     aExecuter: () => gestesAExecuter(db),
     async reglages(type) {
       const [p] = await requeteParametre(db, CLES_GESTES[type]);
@@ -2560,7 +2650,8 @@ export function depotGestesReel(db: Db, passageId: number, versionRouteur: strin
       });
     },
     async reponsesDues(maintenant) {
-      const lignes = (await requeteEnvoisDus(db, maintenant)).filter((l) => estCodeNouveau(l.codeMessage)).map((l) => ({ ...l, auPlusTot: l.auPlusTot! })) as LigneDue[];
+      // Une relance (code nouveau) n'est pas la réponse d'un geste : sans ce filtre, elle serait annulée `reponse_sans_geste` avec une exception.
+      const lignes = (await requeteEnvoisDus(db, maintenant)).filter((l) => estCodeNouveau(l.codeMessage) && !estCodeRelance(l.codeMessage)).map((l) => ({ ...l, auPlusTot: l.auPlusTot! })) as LigneDue[];
       const gestes = await gestesDesFils(db, [...new Set(lignes.map((l) => l.filId))]);
       return lignes.map((ligne) => {
         const type = REPONSE_PAR_CODE.get(ligne.codeMessage)?.type;

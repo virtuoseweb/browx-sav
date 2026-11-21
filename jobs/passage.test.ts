@@ -258,6 +258,7 @@ interface Faux {
   appels: {
     classif: number; noms: string[]; requetes: string[]; lus: string[]; etats: [string, EtatFil][]; connus: string[];
     recents: [string | null, string[]][]; citees: string[][]; tickets: string[][]; historyIdsEcrits: [string, string | null][];
+    rebonds: { filId: string; rebond: string; passageId: number; versionRouteur: string }[];
   };
   enregistres: { d: DecisionEntree; etat: EtatFil | null; rattachement: ContexteRattachement }[];
   echecs: Map<string, number>;
@@ -275,10 +276,12 @@ interface OptionsFaux {
   // État stocké des envois et tickets réels : lignes du faux, filtrées comme store/db.ts (statuts lus, demandeur ou commande).
   envois?: { filId: string; codeMessage: string; statut: StatutEnvoi; le: string; demandeurHache?: string | null; commande?: string | null; messageId?: string; gmailMessageId?: string | null }[];
   tickets?: { commande: string; statut: StatutTicket }[];
+  // Lot E : ids Gmail de nos envois faits depuis l'application (envois_manuels), par fil ; leur présence branche aussi `exceptionRebond` (le faux la note).
+  manuels?: Record<string, string[]>;
 }
 
 function faux(fils: Record<string, FilGmail>, options: OptionsFaux = {}): Faux {
-  const appels: Faux['appels'] = { classif: 0, noms: [], requetes: [], lus: [], etats: [], connus: [], recents: [], citees: [], tickets: [], historyIdsEcrits: [] };
+  const appels: Faux['appels'] = { classif: 0, noms: [], requetes: [], lus: [], etats: [], connus: [], recents: [], citees: [], tickets: [], historyIdsEcrits: [], rebonds: [] };
   const tous = (options.envois ?? []).map((e) => ({ ...e, le: new Date(e.le) })).sort((a, b) => b.le.getTime() - a.le.getTime());
   const envois = tous.filter((e) => (ENVOIS_LUS as readonly string[]).includes(e.statut)); // le fil lui-même : jamais planifie
   const recents = tous.filter((e) => (ENVOIS_RECENTS as readonly string[]).includes(e.statut)); // R4 : planifie compte, sauf celui du fil
@@ -339,6 +342,13 @@ function faux(fils: Record<string, FilGmail>, options: OptionsFaux = {}): Faux {
         appels.tickets.push(commandes);
         return resumerTicketsF1((options.tickets ?? []).filter((t) => commandes.includes(t.commande)).map((t) => t.statut));
       },
+      ...(options.manuels === undefined ? {} : {
+        nosEnvoisDuFil: async (filId: string) => ({ messageIds: [], gmailIds: options.manuels![filId] ?? [] }),
+        exceptionRebond: async (d: { filId: string; rebond: string; passageId: number; versionRouteur: string }) => {
+          appels.rebonds.push(d);
+          return 'ecrite' as const;
+        },
+      }),
       observer: async (vues, instant) => new Map<string, PaireObservation>(vues.map((v) => [v.commande, { ancienne: null, nouvelle: fusionnerObservation(null, v, instant) }])),
       enregistrer: async (d, etat, rattachement) => {
         enregistres.push({ d, etat, rattachement });
@@ -553,6 +563,31 @@ describe('executerPassage', () => {
     assert.deepEqual(g.appels.etats, []);
   });
 
+  // Lot E (rupture 15) : un rebond reçu après notre envoi ne change pas le dernier message de la cliente ; le fil est déjà décidé, mais l'équipe doit le voir.
+  describe('rebond reçu après notre envoi (lot E)', () => {
+    const rebond = (id: string, date: string) => msg({ id, de: 'mailer-daemon@googlemail.com', objet: 'Delivery Status Notification (Failure)', date });
+    const manuel = (date: string) => ({ ...msg({ id: 'man1', de: BOITE, date }), labelIds: ['SENT'] });
+    const demande = msg({ id: 'c1', date: '2026-11-10T07:00:00Z' });
+    const fil = (...ms: MessageGmail[]): Record<string, FilGmail> => ({ client: { id: 'client', messages: ms } });
+
+    it('après un envoi manuel : exception demandée avec l\'id du rebond, aucune décision, aucun classifieur, fil déjà décidé', async () => {
+      const f = faux(fil(demande, manuel('2026-11-10T08:00:00Z'), rebond('b1', '2026-11-10T09:00:00Z')), { decide: { client: 'c1' }, manuels: { client: ['man1'] } });
+      const bilan = await executerPassage(f.sources, f.stockage, parametres(f));
+      assert.deepEqual(f.appels.rebonds, [{ filId: 'client', rebond: 'b1', passageId: 7, versionRouteur: 'routeur-test' }]);
+      assert.equal(bilan.comptes.rebond_ecrite, 1);
+      assert.equal(bilan.comptes.deja_decide, 1);
+      assert.deepEqual([f.enregistres.length, f.appels.classif], [0, 0]);
+    });
+    it('rebond antérieur à notre envoi, ou envoi inconnu du magasin : aucune exception', async () => {
+      const avant = faux(fil(demande, rebond('b0', '2026-11-10T07:30:00Z'), manuel('2026-11-10T08:00:00Z')), { decide: { client: 'c1' }, manuels: { client: ['man1'] } });
+      await executerPassage(avant.sources, avant.stockage, parametres(avant));
+      assert.deepEqual(avant.appels.rebonds, []);
+      const inconnu = faux(fil(demande, manuel('2026-11-10T08:00:00Z'), rebond('b1', '2026-11-10T09:00:00Z')), { decide: { client: 'c1' }, manuels: { client: [] } });
+      await executerPassage(inconnu.sources, inconnu.stockage, parametres(inconnu));
+      assert.deepEqual(inconnu.appels.rebonds, []);
+    });
+  });
+
   it('lecture incrémentale : fil décidé dont le historyId est celui gardé : getThread jamais appelé, compté, aucun état écrit', async () => {
     const f = faux({ client: fils.client! }, { etats: { client: { etat: 'NOUVEAU', dernierMessage: 'c1', historyId: '500' } }, historyIds: { client: '500' } });
     const bilan = await executerPassage(f.sources, f.stockage, parametres(f));
@@ -634,6 +669,15 @@ describe('executerPassage', () => {
     const f = faux({ client: fils.client!, humain: fils.humain! }, { historyIds: { client: '1', humain: '2' } });
     const stockage: Stockage = { ...f.stockage, etatDuFil: async (id) => { if (id === 'client') throw new Error('base indisponible'); return f.stockage.etatDuFil(id); } };
     const bilan = await executerPassage(f.sources, stockage, parametres(f));
+    assert.deepEqual(f.appels.lus.sort(), ['client', 'humain']);
+    assert.equal(bilan.comptes.fils_retenus, 2);
+  });
+
+  it('lot A2 : formules Futurlog illisibles en base : le passage lit sans réglage (compté), chaque fil est lu et décidé', async () => {
+    const f = faux({ client: fils.client!, humain: fils.humain! }, { historyIds: { client: '1', humain: '2' } });
+    const stockage: Stockage = { ...f.stockage, reglagesFuturlog: async () => { throw new Error('formules illisibles'); } };
+    const bilan = await executerPassage(f.sources, stockage, parametres(f));
+    assert.equal(bilan.comptes.reglages_futurlog_illisibles, 1);
     assert.deepEqual(f.appels.lus.sort(), ['client', 'humain']);
     assert.equal(bilan.comptes.fils_retenus, 2);
   });
@@ -2037,7 +2081,8 @@ describe('lot IA-2 : branchements réels de l\'enquête et du suivi Futurlog', (
     assert.match(compose, /await executerPropositions\(depotPropositionReel\(db\), /);
     assert.match(main, /executerPassage\(sources, stockageReel\(base\.db\), \{[^;]*\bfils: ciblesCampagne, enquetes,\s*\}\);/);
     assert.match(source, /suiviDeCommande: \(numero, signal\) => suiviDeCommande\(shopify, jeton, numero, \{ essais: 1, signal \}\),/);
-    assert.match(source, /rattacherMailFuturlog: \(m\) => rattacherMailFuturlog\(db, m\),/);
+    assert.match(source, /rattacherMailFuturlog: \(m, ctx\) => rattacherMailFuturlog\(db, m, ctx\),/);
+    assert.match(source, /reglagesFuturlog: \(\) => lireReglagesFuturlog\(db\),/);
   });
   it('S7 : main lance l\'enquête APRÈS les envois dus de fin (et les manuels du début), avant la clôture ; executerPassage ne l\'appelle jamais lui-même', () => {
     const source = readFileSync(new URL('./passage.ts', import.meta.url), 'utf8');

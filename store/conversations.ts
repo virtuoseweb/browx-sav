@@ -3,14 +3,16 @@
 // production de l'état dans la transaction qui passe l'envoi à `envoye`, gel sur un envoi manuel, réclamation à la création d'un ticket), le passage
 // (lecture d'une réponse de la cliente dans la transaction de sa décision, mail Futurlog « résolu »), le job d'échéance (jobs/echeances.ts, sous son
 // interrupteur), le gel et le retour au service (store/reglages.ts prendreLaMain, rendreAuService) et les tests. Jamais un texte de cliente.
-import { and, desc, eq, inArray, isNotNull, lte, ne, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNotNull, like, lte, ne, notInArray, or, sql } from 'drizzle-orm';
 import {
-  CONVERSATION_INITIALE, VERSION_CONVERSATION, apresEnvoi, apresMailFuturlogResolu, apresReponse, cleEvenement, conversationLue, DELAIS_DEFAUT, geler,
-  rendreAuService as rendreEtat, sujetDeSuite, sujetEnvoi,
+  CONVERSATION_INITIALE, RELANCE_DE, VERSION_CONVERSATION, apresEnvoi, apresMailFuturlogResolu, apresReponse, cleEvenement, conversationLue, DELAIS_DEFAUT,
+  estCodeRelance, geler, rendreAuService as rendreEtat, sansReclamation, sujetDeSuite, sujetEnvoi,
 } from '../core/conversation.ts';
-import type { AttenteDe, Delais, EtatConversation, FinAttente, LectureReponse, RefusEnvoi } from '../core/conversation.ts';
+import type { AttenteDe, Delais, EtatConversation, FaitsEcheance, FinAttente, LectureReponse, RefusEnvoi } from '../core/conversation.ts';
+import type { CodeMessage } from '../core/route/types.ts';
 import type { Db } from './db.ts';
-import { dossiers, dossiersFils, envois, fils, parametres, tickets } from './schema.ts';
+import { codesValides } from './modeles.ts';
+import { dossiers, dossiersFils, envois, envoisManuels, fils, parametres, tickets } from './schema.ts';
 import { conversations, etapesConversation } from './schema-conversations.ts';
 
 type Lecteur = Pick<Db, 'select'>;
@@ -20,8 +22,8 @@ type Ecrivain = Pick<Db, 'select' | 'insert' | 'update'>;
 // `parametres` ; absents ou illisibles : valeurs par défaut du registre (4, 4, « clore »). Le délai de relance se règle dans l'application par l'équipe
 // (page Réglages, store/reglages.ts) ; les deux autres se règlent aussi sur la page Réglages (délai de clôture par l'équipe, fin d'attente `clore` par l'administration).
 // ECHEANCE-BRANCHEMENT : interrupteur du job d'échéance dans le passage (jobs/passage.ts main) ; seul `oui` ouvre, absent ou toute autre valeur : coupé.
-// Ouvert, le job ne fait partir AUCUN e-mail : une relance due est journalisée `prevu` (ombre) ; l'envoi réel d'une relance est une suite
-// (ECHEANCE-RELANCE-ENVOI : les codes de relance ne sont pas des modèles du routeur, CodeMessage).
+// Ouvert, le job ne fait partir AUCUN e-mail lui-même : une relance due est journalisée `prevu` ; sous `relance_cliente = auto` et quand le passage se
+// donne (lot L4, jobs/echeances.ts), elle est aussi planifiée dans `envois`, réservée par reserverRelance et produite par produireRelance (ci-dessous).
 export const CLE_ECHEANCES = 'echeances_actives';
 export const echeancesOuvertesDeValeur = (v: string | null): boolean => v === 'oui';
 export async function echeancesOuvertes(db: Lecteur): Promise<boolean> {
@@ -151,6 +153,47 @@ export function ticketSansReponseSql(t: string): string {
     + `where "dts"."statut" = 'resolue' and "dts"."recu_le" > "${t}"."cree_le"))`;
 }
 
+// --- Faits d'une échéance (lot L4 : déplacés de jobs/echeances.ts, qui les réexporte ; lus aussi par reserverRelance, sous le verrou) ---
+// Faits lus en base pour une conversation échue. `garde` : une réclamation Futurlog créée sur le dossier, ou une commande rattachée au dossier : l'état
+// de la commande (payée ni livrée, ni remboursée…) n'est pas encore lu ici, donc une commande connue vaut garde (jamais de clôture sur une supposition ;
+// suite GARDE-FAITS-COMMANDE). Seul un dossier sans commande ni réclamation peut être clos à la fin d'attente.
+export async function faitsEcheanceEnBase(db: Lecteur, c: ConversationLue, valides: ReadonlySet<string>): Promise<FaitsEcheance> {
+  const demande = c.etat.demandeLe === null ? null : new Date(c.etat.demandeLe);
+  const code = c.etat.modeleAttendu === null ? undefined : RELANCE_DE[c.etat.modeleAttendu];
+  const filsDuDossier = db.select({ filId: dossiersFils.filId }).from(dossiersFils).where(eq(dossiersFils.dossierId, c.dossierId));
+  const [d] = await db.select({ hache: dossiers.demandeurHache, commande: dossiers.commande }).from(dossiers).where(eq(dossiers.id, c.dossierId));
+  // Tous les fils du même demandeur, tous dossiers confondus (conception §4, échéance, point 2) ; demandeur inconnu : les fils du dossier.
+  const memeDemandeur = d?.hache === null || d === undefined
+    ? filsDuDossier
+    : db.select({ filId: dossiersFils.filId }).from(dossiersFils).innerJoin(dossiers, eq(dossiers.id, dossiersFils.dossierId)).where(eq(dossiers.demandeurHache, d.hache));
+  // G7 : un fil HUMAIN du même demandeur (l'équipe tient l'échange, ici ou dans un autre dossier) : aucune relance.
+  const [humain] = await db.select({ id: fils.id }).from(fils).where(and(inArray(fils.id, memeDemandeur), eq(fils.etat, 'HUMAIN'))).limit(1);
+  // G6 : un message après la demande sur un fil du même demandeur, QUEL QU'EN SOIT L'AUTEUR (la cliente, l'équipe dans Gmail, le service ailleurs) annule
+  // la relance. Seule exception : le dernier message du service sur un fil DE CE DOSSIER, qui peut être la question elle-même (ou sa relance) ; sans
+  // elle, chaque relance s'annulerait d'elle-même. Auteur inconnu : compté comme une réponse.
+  const [rep] = demande === null ? [] : await db.select({ id: fils.id }).from(fils)
+    .where(and(inArray(fils.id, memeDemandeur), gt(fils.dernierMessageLe, demande),
+      or(sql`${fils.dernierAuteur} is distinct from 'service'`, notInArray(fils.id, filsDuDossier)))).limit(1);
+  // G6-ENVOIS-LUS : un e-mail du service ou de l'équipe vers le même demandeur après la demande, parti ou en vol (planifié, prévu, ambigu), annule aussi la
+  // relance, même si le fil n'est pas encore relu (fils.dernier_message_le en retard d'un passage). Lus : `envois` (réponses types) et `envois_manuels`
+  // (messages de l'équipe, brouillon compris). Seules exceptions, sur ce dossier : l'envoi de la question attendue elle-même et celui de SA relance
+  // (lot L4, rupture 5 : une relance partie ne compte jamais comme une réponse, sinon la fin d'attente après une relance réelle ne serait jamais lue).
+  const propres = code === undefined ? [c.etat.modeleAttendu ?? ''] : [c.etat.modeleAttendu ?? '', code];
+  const [auto] = demande === null ? [] : await db.select({ id: envois.id }).from(envois)
+    .where(and(inArray(envois.filId, memeDemandeur), inArray(envois.statut, ['planifie', 'prevu', 'envoye', 'ambigu']), sql`coalesce(${envois.envoyeLe}, ${envois.creeLe}) > ${demande.toISOString()}::timestamptz`,
+      or(notInArray(envois.codeMessage, propres as CodeMessage[]), sql`${envois.dossierId} is distinct from ${c.dossierId}::integer`))).limit(1);
+  const [manuel] = demande === null ? [] : await db.select({ id: envoisManuels.id }).from(envoisManuels)
+    .where(and(inArray(envoisManuels.filId, memeDemandeur), inArray(envoisManuels.statut, ['brouillon_prevu', 'planifie', 'prevu', 'envoye', 'ambigu']),
+      sql`coalesce(${envoisManuels.envoyeLe}, ${envoisManuels.creeLe}) > ${demande.toISOString()}::timestamptz`)).limit(1);
+  const [ticket] = await db.select({ id: tickets.id }).from(tickets).where(and(eq(tickets.dossierId, c.dossierId), eq(tickets.statut, 'cree'))).limit(1);
+  return {
+    reponseDepuis: rep !== undefined || auto !== undefined || manuel !== undefined,
+    filHumain: humain !== undefined,
+    relanceValidee: code !== undefined && valides.has(code),
+    garde: ticket !== undefined || (d?.commande ?? null) !== null,
+  };
+}
+
 // Dossiers en attente et leur regroupement : store/attentes.ts (ATTENTES-ONGLET-COHERENCE ; module à part, il lit closEnSql de store/dossiers.ts
 // qui importe ce module).
 
@@ -170,6 +213,8 @@ export type RefusReservation = RefusEnvoi | 'sujet_pris';
 // `sujet_pris`, comme sans suite. Absent : la règle d'avant, inchangée.
 export async function reserverEnvoi(tx: Ecrivain, envoiId: number, le: Date, suite?: { evenement: string }): Promise<RefusReservation | null> {
   const [e] = await tx.select({ dossierId: envois.dossierId, code: envois.codeMessage, messageGmail: envois.messageGmail }).from(envois).where(eq(envois.id, envoiId));
+  // Lot L4 (D-C6) : une relance (T24, T27…) ne part que par son échéance ; sans dossier, elle n'a pas de conversation qui la justifie : refusée.
+  if (e !== undefined && estCodeRelance(e.code)) return e.dossierId === null ? 'relance_hors_echeance' : reserverRelance(tx, e.dossierId, e.code, le);
   if (e === undefined || e.dossierId === null) return null;
   const c = await lireConversationVerrouillee(tx, e.dossierId);
   const etat = c?.etat ?? CONVERSATION_INITIALE;
@@ -203,11 +248,37 @@ export async function reserverEnvoi(tx: Ecrivain, envoiId: number, le: Date, sui
   return null;
 }
 
+// Lot L4 (D-C6, défaut 2 de la revue du plan conversation) : réservation d'une relance planifiée par le job d'échéance (jobs/echeances.ts), juste avant
+// l'appel, conversation verrouillée. Les faits de l'échéance sont REJOUÉS ici (G6 : aucune réponse ni envoi depuis la demande, G7 : aucun fil HUMAIN,
+// H8 : texte de la relance validé), car la relance a été planifiée à un passage et part à un autre. Acceptée seulement si : conversation non gelée qui
+// attend la cliente, aucune relance déjà comptée, échéance passée, relance prévue de la question attendue, ligne `echeance:<échéance>` encore `prevu`
+// avec ce code, et aucune suite `<clé>:fin` (l'équipe a déjà repris). Aucune insertion : la ligne d'échéance tient la réservation (son sujet est unique,
+// index de 0045). Tout refus laisse la ligne `prevu` : l'équipe reprend à la seconde échéance (finApresRelanceSimulee), jamais un second essai.
+export async function reserverRelance(tx: Ecrivain, dossierId: number, code: string, le: Date): Promise<RefusReservation | null> {
+  const c = await lireConversationVerrouillee(tx, dossierId);
+  if (c === null) return 'relance_hors_echeance';
+  if (c.etat.gelee) return 'conversation_gelee';
+  const e = c.etat;
+  if (e.attenteDe !== 'cliente' || e.relances !== 0 || e.echeanceLe === null || Date.parse(e.echeanceLe) > le.getTime() || e.modeleAttendu === null
+    || RELANCE_DE[e.modeleAttendu] !== code) return 'relance_hors_echeance';
+  const cle = cleEvenement('echeance', e.echeanceLe);
+  const [prevue] = await tx.select({ id: etapesConversation.id }).from(etapesConversation)
+    .where(and(eq(etapesConversation.dossierId, dossierId), eq(etapesConversation.evenement, cle), eq(etapesConversation.issue, 'prevu'), eq(etapesConversation.codeModele, code))).limit(1);
+  if (prevue === undefined) return 'relance_hors_echeance';
+  const [fin] = await tx.select({ id: etapesConversation.id }).from(etapesConversation)
+    .where(and(eq(etapesConversation.dossierId, dossierId), eq(etapesConversation.evenement, cleEvenement('echeance', `${e.echeanceLe}:fin`)))).limit(1);
+  if (fin !== undefined) return 'relance_hors_echeance';
+  const f = await faitsEcheanceEnBase(tx, c, await codesValides(tx));
+  if (f.reponseDepuis || f.filHumain || !f.relanceValidee) return 'relance_hors_echeance';
+  return null;
+}
+
 // Refus sûr ou annulation après réservation : la ligne repasse `annule`, le sujet est libre, la conversation n'a pas changé. Un envoi ambigu garde sa
 // réservation (compté comme parti).
 export async function libererEnvoi(tx: Ecrivain, envoiId: number): Promise<void> {
-  const [e] = await tx.select({ dossierId: envois.dossierId, messageGmail: envois.messageGmail }).from(envois).where(eq(envois.id, envoiId));
-  if (e === undefined || e.dossierId === null) return;
+  const [e] = await tx.select({ dossierId: envois.dossierId, code: envois.codeMessage, messageGmail: envois.messageGmail }).from(envois).where(eq(envois.id, envoiId));
+  // Relance (lot L4) : sa ligne d'échéance reste `prevu` (jamais libérée : aucun second essai, l'équipe reprend à la seconde échéance).
+  if (e === undefined || e.dossierId === null || estCodeRelance(e.code)) return;
   await tx.update(etapesConversation).set({ issue: 'annule' })
     .where(and(eq(etapesConversation.dossierId, e.dossierId), eq(etapesConversation.evenement, cleEnvoi(e.messageGmail, envoiId)), eq(etapesConversation.issue, 'prevu')));
 }
@@ -216,19 +287,24 @@ export async function libererEnvoi(tx: Ecrivain, envoiId: number): Promise<void>
 // est parti). Idempotent : l'état ne change que si la ligne du journal passe à `envoye` maintenant (une réconciliation rejouée ne produit rien deux
 // fois). Conversation gelée entre-temps : la ligne dit `envoye`, l'état reste gelé. Refus survenu entre la réservation et l'envoi : l'état reste tel quel.
 export async function produireEnvoi(tx: Ecrivain, envoiId: number, le: Date): Promise<void> {
-  const [e] = await tx.select({ dossierId: envois.dossierId, code: envois.codeMessage, messageGmail: envois.messageGmail }).from(envois).where(eq(envois.id, envoiId));
+  const [e] = await tx.select({ dossierId: envois.dossierId, code: envois.codeMessage, messageGmail: envois.messageGmail, commande: envois.commande }).from(envois).where(eq(envois.id, envoiId));
   if (e === undefined || e.dossierId === null) return;
+  if (estCodeRelance(e.code)) return produireRelance(tx, e.dossierId, e.code, le);
   const c = await lireConversationVerrouillee(tx, e.dossierId);
   const etat = c?.etat ?? CONVERSATION_INITIALE;
-  const r = etat.gelee ? null : apresEnvoi(etat, e.code, le, await lireDelais(tx));
-  const apres = r === null || 'refus' in r ? etat : r.etat;
+  const delais = await lireDelais(tx);
+  const apresDe = (base: EtatConversation): EtatConversation => {
+    const r = base.gelee ? null : apresEnvoi(base, e.code, le, delais);
+    return r === null || 'refus' in r ? base : r.etat;
+  };
+  let apres = apresDe(etat);
   const evenement = cleEnvoi(e.messageGmail, envoiId);
   // Ligne réservée : passe à `envoye` ; absente (envoi tenté avant ce module) : écrite `envoye`, sauf conflit de sujet (rien, jamais d'erreur).
   const maj = await tx.update(etapesConversation).set({ issue: 'envoye', etapeApres: apres.etape })
     .where(and(eq(etapesConversation.dossierId, e.dossierId), eq(etapesConversation.evenement, evenement), ne(etapesConversation.issue, 'envoye')))
     .returning({ id: etapesConversation.id });
-  let neuve = maj.length === 1;
-  if (!neuve) {
+  let ligne = maj[0]?.id;
+  if (ligne === undefined) {
     const [deja] = await tx.select({ id: etapesConversation.id }).from(etapesConversation)
       .where(and(eq(etapesConversation.dossierId, e.dossierId), eq(etapesConversation.evenement, evenement))).limit(1);
     if (deja !== undefined) return; // déjà `envoye` : rien deux fois
@@ -236,10 +312,44 @@ export async function produireEnvoi(tx: Ecrivain, envoiId: number, le: Date): Pr
       dossierId: e.dossierId, evenement, source: 'moteur', etapeAvant: etat.etape, etapeApres: apres.etape, codeModele: e.code, lecture: null, issue: 'envoye',
       versionMoteur: VERSION_CONVERSATION, sujet: sujetEnvoi(e.messageGmail, evenement),
     }).onConflictDoNothing().returning({ id: etapesConversation.id });
-    neuve = ins.length === 1;
+    ligne = ins[0]?.id;
   }
-  if (!neuve || apres === etat) return;
+  if (ligne === undefined) return;
+  // Lot B (h12/auto-futurlog.md D-F2 b) : T48 vient de partir (la ligne vient de passer à `envoye`, jamais à la réservation : un envoi annulé ne lève
+  // rien) : le renvoi règle les réclamations F1, F2 et F3 `cree` de SA commande (celle du geste, `envois.commande` ; absente : aucune), `renvoi_expedie`.
+  // Une réclamation d'une autre commande du dossier reste ouverte (sens sûr). La réclamation de la conversation tombe si plus aucun ticket du dossier
+  // n'attend Futurlog (garde `reste`) ; gelée, l'état reste tel quel. Aucun appel à Futurlog.
+  if (String(e.code) === CODE_RENVOI_EXPEDIE) { // code nouveau (CODES_NOUVEAUX), hors du type CodeMessage du routeur
+    const ouverts = await tx.select({ id: tickets.id }).from(tickets)
+      .where(and(eq(tickets.dossierId, e.dossierId), eq(tickets.commande, e.commande ?? ''), eq(tickets.statut, 'cree'), inArray(tickets.codeAction, ['F1', 'F2', 'F3'])));
+    const { reste } = await leverTickets(tx, { dossierId: e.dossierId, ids: ouverts.map((t) => t.id), detail: 'renvoi_expedie', le });
+    if (!reste && !etat.gelee) {
+      apres = apresDe(sansReclamation(etat));
+      await tx.update(etapesConversation).set({ etapeApres: apres.etape }).where(eq(etapesConversation.id, ligne));
+    }
+  }
+  if (apres === etat) return;
   await poserConversation(tx, e.dossierId, apres, c?.version ?? null);
+}
+const CODE_RENVOI_EXPEDIE = 'T48';
+
+// Lot L4 (D-C6) : relance partie. Sa ligne d'échéance (`echeance:<X>`, la plus récente encore `prevu` avec ce code) passe à `envoye`, même si l'équipe a
+// repris entre-temps (le journal dit ce qui est parti). L'état d'après relance (relance comptée, seconde échéance à `cloture` jours ouvrés de l'envoi)
+// n'est écrit que si la ligne vient de passer à `envoye` ET que la conversation attend encore cette échéance-là (échéance égale à X : ni gelée, ni
+// répondue, ni rendue à l'équipe, ni déjà relancée, car tous ces états effacent ou déplacent l'échéance). Sinon, journal seul : jamais une erreur
+// (le message est parti), jamais le CHECK conversations_echeance_cliente forcé.
+async function produireRelance(tx: Ecrivain, dossierId: number, code: string, le: Date): Promise<void> {
+  const c = await lireConversationVerrouillee(tx, dossierId);
+  const [ligne] = await tx.select({ id: etapesConversation.id, evenement: etapesConversation.evenement }).from(etapesConversation)
+    .where(and(eq(etapesConversation.dossierId, dossierId), eq(etapesConversation.issue, 'prevu'), eq(etapesConversation.codeModele, code),
+      eq(etapesConversation.source, 'echeance'), like(etapesConversation.evenement, 'echeance:%'))).orderBy(desc(etapesConversation.id)).limit(1);
+  if (ligne === undefined) return;
+  const maj = await tx.update(etapesConversation).set({ issue: 'envoye' })
+    .where(and(eq(etapesConversation.id, ligne.id), eq(etapesConversation.issue, 'prevu'))).returning({ id: etapesConversation.id });
+  if (maj.length !== 1 || c === null || c.etat.echeanceLe === null || ligne.evenement !== cleEvenement('echeance', c.etat.echeanceLe)) return;
+  const r = apresEnvoi(c.etat, code, le, await lireDelais(tx), true);
+  if ('refus' in r) return;
+  if (!(await poserConversation(tx, dossierId, r.etat, c.version))) throw new Error('conversation modifiée sous verrou');
 }
 
 // Ticket Futurlog créé (F1 à F5) : la réclamation est notée dans la conversation (reclamationDepuis), dans la transaction qui passe le ticket à `cree`.
@@ -269,11 +379,12 @@ export async function gelerSiConversation(tx: Ecrivain, filId: string): Promise<
 // change que si elle est neuve (le même message relu ne change rien deux fois). Conversation gelée : journal seul. Sans conversation : rien (aucune
 // conversation n'est créée par un message).
 // `lire` : la lecture du message dans l'état courant (le texte reste en mémoire chez l'appelant) ; une lecture déjà faite peut être passée telle quelle.
-export async function lireReponseEnBase(tx: Ecrivain, dossierId: number, m: { messageGmail: string; lire: ((etat: EtatConversation) => LectureReponse) | LectureReponse; langue: string | null; le: Date }): Promise<boolean> {
+// `reprise` (D-C2, lot L4) : vrai seulement si le passage a lu core/conversation.ts repriseDuNumero sur l'état d'avant le routage ; transmis à apresReponse.
+export async function lireReponseEnBase(tx: Ecrivain, dossierId: number, m: { messageGmail: string; lire: ((etat: EtatConversation) => LectureReponse) | LectureReponse; langue: string | null; le: Date; reprise?: boolean }): Promise<boolean> {
   const c = await lireConversationVerrouillee(tx, dossierId);
   if (c === null) return false;
   const lecture = typeof m.lire === 'function' ? m.lire(c.etat) : m.lire;
-  const apres = c.etat.gelee ? c.etat : apresReponse(c.etat, lecture, m.le, m.langue);
+  const apres = c.etat.gelee ? c.etat : apresReponse(c.etat, lecture, m.le, m.langue, m.reprise === true);
   const neuve = await journaliserEtape(tx, {
     dossierId, evenement: cleEvenement('message', m.messageGmail), source: 'moteur', etapeAvant: c.etat.etape, etapeApres: apres.etape, codeModele: null,
     // Issue : gelée (journal seul), passée à l'équipe, close (remerciement ou clôture en français, G14), sinon l'échéance éventuelle est annulée.
@@ -289,12 +400,14 @@ export async function lireReponseEnBase(tx: Ecrivain, dossierId: number, m: { me
 // Un mail Futurlog « resolue » rattaché au dossier lève la réclamation ouverte (apresMailFuturlogResolu), à clé unique `mail_futurlog:<id>` : le même
 // mail relu ne produit rien deux fois. Sans conversation ni réclamation : rien. Un autre ticket du dossier sans réponse de Futurlog : rien (le
 // « resolue » d'un ticket ne lève jamais la réclamation d'un autre).
+// Lot A2 (défaut 8) : le mail neuf pose aussi la date d'inactivité du dossier à sa réception, toujours (le ticket ne compte plus comme ouvert dès ce
+// mail, même sans conversation) : la clôture part de la réponse de Futurlog, jamais d'avant.
 export async function mailFuturlogResolu(tx: Ecrivain, dossierId: number, mailId: number, recuLe: Date): Promise<boolean> {
+  await tx.update(dossiers).set({ majLe: sql`greatest(${dossiers.majLe}, ${recuLe.toISOString()}::timestamptz)` }).where(eq(dossiers.id, dossierId));
   const c = await lireConversationVerrouillee(tx, dossierId);
   if (c === null || c.etat.reclamationDepuis === null) return false;
   // Un autre ticket du dossier attend encore Futurlog (même règle que G13, lue dans la transaction, le mail déjà écrit) : la réclamation reste ouverte.
-  const [reste] = await tx.select({ id: tickets.id }).from(tickets).where(and(eq(tickets.dossierId, dossierId), sql.raw(ticketSansReponseSql('tickets')))).limit(1);
-  if (reste !== undefined) return false;
+  if (await resteUnTicketOuvert(tx, dossierId)) return false;
   const apres = apresMailFuturlogResolu(c.etat, recuLe);
   if (apres === c.etat) return false;
   const neuve = await journaliserEtape(tx, {
@@ -304,4 +417,34 @@ export async function mailFuturlogResolu(tx: Ecrivain, dossierId: number, mailId
   if (!neuve) return false;
   if (!(await poserConversation(tx, dossierId, apres, c.version))) throw new Error('conversation modifiée sous verrou');
   return true;
+}
+
+// Un ticket du dossier attend encore Futurlog (même règle que G13, lue dans la transaction appelante) : la réclamation de la conversation reste ouverte.
+async function resteUnTicketOuvert(tx: Lecteur, dossierId: number): Promise<boolean> {
+  const [reste] = await tx.select({ id: tickets.id }).from(tickets).where(and(eq(tickets.dossierId, dossierId), sql.raw(ticketSansReponseSql('tickets')))).limit(1);
+  return reste !== undefined;
+}
+
+// Fonction de levée unique (lot A2, h12/auto-futurlog.md D-F2 ; appelants : le clic « Réclamation réglée », puis la levée par l'état et T48, lot B).
+// Seuls des tickets `cree` de CE dossier passent à `leve`, avec leur cause (`detail`) et l'instant ; un ticket levé ne compte plus comme réclamation
+// ouverte (ticketSansReponseSql ne lit que `cree`, `prevu`, `ambigu`). La date d'inactivité du dossier (maj_le, lue par requeteCloreInactifs) part de
+// la levée, jamais d'avant (défaut 8 : un F1 de plus de 30 jours ne se clôt pas au passage de sa levée). Aucun appel à Futurlog, aucun e-mail.
+export const DETAILS_LEVEE = ['colis_livre', 'renvoi_expedie', 'constat_equipe'] as const;
+export type DetailLevee = (typeof DETAILS_LEVEE)[number];
+export async function leverTickets(tx: Ecrivain, d: { dossierId: number; ids: readonly number[]; detail: DetailLevee; le: Date }): Promise<{ leves: number[]; reste: boolean }> {
+  const leves = d.ids.length === 0 ? [] : (await tx.update(tickets).set({ statut: 'leve', detail: d.detail, resultatLe: d.le })
+    .where(and(inArray(tickets.id, [...d.ids]), eq(tickets.dossierId, d.dossierId), eq(tickets.statut, 'cree'))).returning({ id: tickets.id })).map((t) => t.id);
+  if (leves.length > 0) await tx.update(dossiers).set({ majLe: sql`greatest(${dossiers.majLe}, ${d.le.toISOString()}::timestamptz)` }).where(eq(dossiers.id, d.dossierId));
+  return { leves, reste: await resteUnTicketOuvert(tx, d.dossierId) };
+}
+
+// Lève les tickets, puis la réclamation de la conversation si plus aucun ticket du dossier n'attend Futurlog (garde `reste`, défaut 9 : la levée d'un
+// ticket ne lève jamais la réclamation d'un autre). Conversation lue sous verrou ; aucune ligne d'étape (rien n'est parti, comme le gel).
+export async function leverReclamation(tx: Ecrivain, d: { dossierId: number; ids: readonly number[]; detail: DetailLevee; le: Date }): Promise<number[]> {
+  const { leves, reste } = await leverTickets(tx, d);
+  if (leves.length === 0 || reste) return leves;
+  const c = await lireConversationVerrouillee(tx, d.dossierId);
+  if (c === null || c.etat.reclamationDepuis === null) return leves;
+  if (!(await poserConversation(tx, d.dossierId, sansReclamation(c.etat), c.version))) throw new Error('conversation modifiée sous verrou');
+  return leves;
 }

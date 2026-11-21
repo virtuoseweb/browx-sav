@@ -12,7 +12,7 @@ import type { Sortie } from '../core/route/types.ts';
 import type { FilGmail } from '../connectors/gmail.ts';
 import { creerApresDecision } from '../jobs/brouillons.ts';
 import type { DepotBrouillons } from '../jobs/brouillons.ts';
-import { creerEcriture } from '../jobs/actions.ts';
+import { creerEcriture, suiviDe } from '../jobs/actions.ts';
 import type { DepotEcriture, OutilsEcriture } from '../jobs/actions.ts';
 import { versionDuRouteur } from '../jobs/passage.ts';
 import type { ContexteDecision } from '../jobs/passage.ts';
@@ -345,7 +345,10 @@ describe('mode envoi : planification et envoi rendent le contenu actif à l\'ins
       },
     } as unknown as DepotEcriture;
     const outils: OutilsEcriture = {
-      lireFil: async () => FIL, commandeShopify: async () => null, suivi: async () => null, creerTicket: async () => ({ ticket: '1', logId: null }),
+      // Lot L5 : relecture d'exécution du ticket F1 (jobs/actions.ts ouvrirTicket) : commande lisible et non traitée, suivi relu égal à celui de la décision.
+      lireFil: async () => FIL,
+      commandeShopify: async () => ({ prenom: null, creeeLe: null, annulee: false, remboursement: false, retourExistant: false, articleRembourse: false, statutExpedition: 'FULFILLED' }),
+      suivi: async () => suiviDe([{ colis: [{ numeroSuivi: 'S1', transporteur: 'CPR_X' }] }] as never), creerTicket: async () => ({ ticket: '1', logId: null }),
       envoyer: async (d) => (envoyes.push(d.texte), { id: 'g1', threadId: 'f1' }), horloge: () => new Date('2026-11-10T10:00:00Z'), attendre: async () => {},
     };
     return { e: creerEcriture({ depot, outils, boite: 'sav@boite.test', plafond: 60, passageMode: 'envoi', journal: () => {}, modeles }), lignes, exceptions, envoyes, tickets };

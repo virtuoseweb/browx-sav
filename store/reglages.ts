@@ -8,6 +8,7 @@
 // au rôle admin (ADRESSES_ADMIN). Fermer un disjoncteur exige en plus la case « jeu d'or et 20 actions en ombre vérifiés » (docs/routage.md
 // §8.4), notée dans le journal comme --accord-simon de jobs/disjoncteur.ts. Toute modification exige une confirmation explicite.
 import { CLE_ECHEANCES, CLES_DELAIS, delaisDeValeurs, echeancesOuvertesDeValeur } from './conversations.ts';
+import { CLE_SEPARATEUR, CLES_MAIL_FUTURLOG, STATUTS_FORMULE, cleFormules, formulesDeValeur, separateurDeValeur } from '../core/futurlog-mail.ts';
 import { createHash } from 'node:crypto';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import {
@@ -32,8 +33,8 @@ import {
 } from './connaissance-reglages.ts';
 import {
   CLES_DEUX_POSITIONS, CLES_GESTES, CLES_GESTES_LISTE, CLES_PLAFONDS, CLES_PLAFONDS_BASE, CLES_PREUVES_LISTE, CLE_CLOTURE_FORMULE, CLE_DISJONCTEUR_GESTES, CLE_GESTE_REMBOURSEMENT,
-  CLE_RELANCE_CLIENTE, CLE_REMBOURSEMENT_PERIMETRE, CLE_RENVOI_APRES_PERTE, CLE_REPONSE_RECLAMATION, deuxPositionsDeValeur, disjoncteurGestesOuvert, ecritureProtegee, perimetreRemboursementDeValeur, plafondActionDeValeur, plafondBaseDeValeur, positionDeValeur,
-  preuveDeValeur, renvoiApresPerteDeValeur,
+  CLE_RELANCE_CLIENTE, CLE_REMBOURSEMENT_PERIMETRE, CLE_RENVOI_APRES_PERTE, CLE_REPONSE_RECLAMATION, CLE_SUIVI_LIVRE, deuxPositionsDeValeur, disjoncteurGestesOuvert, ecritureProtegee, perimetreRemboursementDeValeur, plafondActionDeValeur, plafondBaseDeValeur, positionDeValeur,
+  preuveDeValeur, renvoiApresPerteDeValeur, suiviLivreDeValeur,
 } from '../core/gestes-positions.ts';
 
 export type Role = 'equipe' | 'admin';
@@ -131,7 +132,10 @@ export const CLES_REGLABLES: readonly string[] = [
   ...CLES_SIMPLES, ...FLUX.map((f) => `mode_${f}`), ...FLUX.map((f) => `disjoncteur_${f}`), ...CLES_AGENT, CLE_ENQUETE, CLE_PROPOSITION, CLE_SOUS_CATEGORIE,
   CLE_LECTURE_PIECES, CLE_FILS_REJOUES, CLE_MOTEUR, CLE_ECHEANCES, CLE_DELAI_RELANCE, CLE_DELAI_CLOTURE, CLE_FIN_ATTENTE, ...CLES_DEUX_POSITIONS, ...CLES_CONNAISSANCE, CLE_VALEURS_RELECTURE, CLE_JUGE, ...CLES_GESTES_LISTE,
   CLE_GESTE_REMBOURSEMENT, ...CLES_PLAFONDS, ...CLES_PREUVES_LISTE, CLE_DISJONCTEUR_GESTES, CLE_RENVOI_APRES_PERTE, ...CLES_PLAFONDS_BASE, CLE_REMBOURSEMENT_PERIMETRE,
+  ...CLES_MAIL_FUTURLOG, CLE_SUIVI_LIVRE,
 ];
+// Lot B (h12/auto-futurlog.md §3) : colis livré pendant une réclamation, `equipe` (défaut) ou `lever` (administration, panneau, ecritureProtegee).
+export { CLE_SUIVI_LIVRE };
 const estCleAgent = (cle: string): boolean => (CLES_AGENT as readonly string[]).includes(cle);
 export const CLE_LANCEMENT = 'passage_lance'; // ligne de journal d'un passage lancé (jamais un réglage)
 // Lot L7a (Simon, 2026-11-12) : le bouton de l'application ne lance que le passage dans le mode en vigueur (`courant` : mode_cron en base, comme le
@@ -156,6 +160,9 @@ const lignes = (cle: string, valeur: string) => [{ cle, valeur }];
 
 // Valeur effective par la fonction du moteur qui lit cette clé (absent = position sûre) ; lève sur une valeur inconnue.
 export function valeurEffective(cle: string, brute: string | null): string {
+  // Lot A2 : formules Futurlog (une par ligne) et séparateur de l'historique, sous la forme que lit le passage (store/enquetes.ts lireReglagesFuturlog).
+  if (estCleFormules(cle)) return formulesDeValeur(brute).join('\n');
+  if (cle === CLE_SEPARATEUR) return separateurDeValeur(brute) ?? '';
   if (estCleAgent(cle)) return valeurAgent(cle, brute);
   if (cle === CLE_ENQUETE || cle === CLE_PROPOSITION || cle === CLE_SOUS_CATEGORIE || cle === CLE_MOTEUR || cle === CLE_VALEURS_RELECTURE || cle === CLE_JUGE) return brute === 'oui' ? 'oui' : 'non';
   if (cle === CLE_ECHEANCES) return echeancesOuvertesDeValeur(brute) ? 'oui' : 'non';
@@ -168,6 +175,7 @@ export function valeurEffective(cle: string, brute: string | null): string {
   if (cle === CLE_DISJONCTEUR_GESTES) return disjoncteurGestesOuvert(brute) ? 'ouvert' : 'ferme';
   if (cle === CLE_RENVOI_APRES_PERTE) return renvoiApresPerteDeValeur(brute) ? 'oui' : 'non';
   if (cle === CLE_REMBOURSEMENT_PERIMETRE) return perimetreRemboursementDeValeur(brute);
+  if (cle === CLE_SUIVI_LIVRE) return suiviLivreDeValeur(brute);
   if (cle === CLE_RECHERCHES_EXEC) return String(recherchesParExecutionDeValeur(brute));
   if ((CLES_CONNAISSANCE_ADMIN as readonly string[]).includes(cle)) return ouvertDeValeur(brute) ? 'oui' : 'non';
   if (CLES_DEUX_POSITIONS.includes(cle)) return deuxPositionsDeValeur(cle, brute);
@@ -205,6 +213,7 @@ export function validerReglage(cle: string, valeur: string): string {
 
 // Jugé sur la valeur cible ; le plafond se compare à l'avant (absent : 60 ; illisible : départ, réservé).
 export function sensDuChangement(cle: string, avant: string | null, apres: string): Sens {
+  if (CLES_MAIL_FUTURLOG.includes(cle)) return 'depart'; // lot A2 : administration dans les deux sens, panneau (ecritureProtegee)
   if (estCleAgent(cle)) return sensAgent(cle, avant, apres);
   if (cle === CLE_ENQUETE || cle === CLE_PROPOSITION || cle === CLE_SOUS_CATEGORIE || cle === CLE_LECTURE_PIECES || cle === CLE_MOTEUR || cle === CLE_VALEURS_RELECTURE || cle === CLE_JUGE) return apres === 'oui' ? 'depart' : 'arret';
   if (cle === CLE_FILS_REJOUES) return 'depart'; // jamais un arrêt : réservé à l'administration dans les deux sens (changerReglage)
@@ -223,6 +232,7 @@ export function sensDuChangement(cle: string, avant: string | null, apres: strin
   }
   if (CLES_DEUX_POSITIONS.includes(cle)) return apres === 'coupe' ? 'arret' : 'depart'; // l'équipe coupe ; `auto` : administration, panneau renforcé
   if (cle === CLE_FIN_ATTENTE) return apres === 'equipe' ? 'arret' : 'depart'; // rendre à l'équipe : arrêt ; `clore` (la conversation se ferme seule) : administration
+  if (cle === CLE_SUIVI_LIVRE) return apres === 'equipe' ? 'arret' : 'depart'; // rendre à l'équipe : arrêt ; `lever` (le service lève seul) : administration, panneau
   // Permis à l'équipe dans les deux sens : un délai ne fait partir aucun e-mail seul (la relance dépend de `relance_cliente`).
   if (cle === CLE_DELAI_RELANCE || cle === CLE_DELAI_CLOTURE) return 'arret';
   if (cle === 'interrupteur_arret') return apres === 'oui' ? 'arret' : 'depart';
@@ -298,6 +308,17 @@ function destinatairesEnJournal(v: string): string {
   }
 }
 
+const estCleFormules = (cle: string): boolean => (STATUTS_FORMULE as readonly string[]).some((st) => cleFormules(st as (typeof STATUTS_FORMULE)[number]) === cle);
+// Nombre de phrases d'une formule ou du séparateur, « illisible » si la valeur ne se lit pas : jamais le texte.
+function phrasesEnJournal(cle: string, v: string): string {
+  try {
+    const e = valeurEffective(cle, v);
+    return String(e === '' ? 0 : e.split('\n').length);
+  } catch {
+    return JOURNAL_ILLISIBLE;
+  }
+}
+
 export async function changerReglage(db: Db, d: DemandeReglage): Promise<IssueReglage> {
   const auteur = exigerAuteur(d.auteur);
   const apres = validerReglage(d.cle, d.valeur);
@@ -323,7 +344,8 @@ export async function changerReglage(db: Db, d: DemandeReglage): Promise<IssueRe
     if ((d.cle === CLE_ENQUETE || d.cle === CLE_PROPOSITION || d.cle === CLE_SOUS_CATEGORIE || d.cle === CLE_FILS_REJOUES || d.cle === CLE_MOTEUR || d.cle === CLE_ECHEANCES || d.cle === CLE_VALEURS_RELECTURE || d.cle === CLE_JUGE) && d.role !== 'admin') throw new RefusReglage('reserve_admin');
     if (((CLES_CONNAISSANCE_ADMIN as readonly string[]).includes(d.cle) || d.cle === CLE_RECHERCHES_EXEC) && d.role !== 'admin') throw new RefusReglage('reserve_admin');
     // H13 : argent, preuves et position automatique (ecritureProtegee, aussi pour retirer) : administration et panneau renforcé.
-    const protege = ecritureProtegee(d.cle, apres) || estClePlafond(d.cle) || estClePreuve(d.cle);
+    // Lot A2 : formules et séparateur Futurlog (une formule peut lever une réclamation) : administration et panneau, dans les deux sens.
+    const protege = ecritureProtegee(d.cle, apres) || estClePlafond(d.cle) || estClePreuve(d.cle) || CLES_MAIL_FUTURLOG.includes(d.cle);
     if (protege && d.role !== 'admin') throw new RefusReglage('reserve_admin');
     if (protege && d.panneau !== true) throw new RefusReglage('panneau_requis');
     const fermeture = d.cle.startsWith('disjoncteur_') && apres === 'ferme';
@@ -332,7 +354,9 @@ export async function changerReglage(db: Db, d: DemandeReglage): Promise<IssueRe
     await ecrireReglage(tx, d.cle, apres);
     if (d.cle.startsWith('disjoncteur_')) await requeteEcrireAlerte(tx, alerteDisjoncteur(d.cle.slice('disjoncteur_'.length), apres));
     // Les adresses de l'équipe ne vont pas au journal : le nombre seulement (la valeur vit dans `parametres`, lue sur la page Réglages).
-    const enJournal = (v: string | null): string | null => (d.cle === CLE_ALERTES_DESTINATAIRES && v !== null ? destinatairesEnJournal(v) : v);
+    // Lot A2 : formules et séparateur Futurlog, le nombre de phrases seulement (le texte vit dans `parametres`, jamais au journal).
+    const enJournal = (v: string | null): string | null => (v === null ? v : d.cle === CLE_ALERTES_DESTINATAIRES ? destinatairesEnJournal(v)
+      : CLES_MAIL_FUTURLOG.includes(d.cle) ? phrasesEnJournal(d.cle, v) : v);
     await tx.insert(journalReglages).values({ auteur, cle: d.cle, avant: enJournal(avant), apres: enJournal(apres)!, motif });
     return { issue: 'change', avant, apres } as const;
   });

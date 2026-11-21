@@ -149,9 +149,23 @@ export function perimetreRemboursementDeValeur(brute: string | null): PerimetreR
   throw new Error('remboursement_perimetre : valeur inconnue');
 }
 
+// Colis livré pendant une réclamation (lot B, h12/auto-futurlog.md D-F2 a, §3) : un F1 `cree` dont le colis est relu à 90 après le ticket, T2 parti,
+// aucune réponse de Futurlog à lire. `equipe` (absent : défaut) : une exception, l'équipe décide ; `lever` : le service lève seul la réclamation, sans
+// e-mail (D-F4), et la demande se ferme trente jours plus tard. `lever` est réservé à l'administration, avec le panneau (ecritureProtegee) ; revenir à
+// `equipe` est permis à tout membre (arrêt). Toute autre valeur lève : le lecteur la traite alors comme `equipe`, jamais comme `lever`.
+export const CLE_SUIVI_LIVRE = 'suivi_reclamation_livre';
+export const POSITIONS_SUIVI_LIVRE = ['equipe', 'lever'] as const;
+export type PositionSuiviLivre = (typeof POSITIONS_SUIVI_LIVRE)[number];
+export function suiviLivreDeValeur(brute: string | null): PositionSuiviLivre {
+  if (brute === null) return 'equipe';
+  if ((POSITIONS_SUIVI_LIVRE as readonly string[]).includes(brute)) return brute as PositionSuiviLivre;
+  throw new Error('suivi_reclamation_livre : valeur inconnue');
+}
+
 // Écriture protégée (correction 9) : preuves, plafonds, et position automatique de toute clé de position. Seul changerReglage (store/reglages.ts) les
 // écrit : administration, panneau renforcé coché, journal dans la même transaction. store/db.ts requeteEcrireParametre les refuse.
 export function ecritureProtegee(cle: string, valeur: string): boolean {
   return CLES_PREUVES_LISTE.includes(cle) || CLES_PLAFONDS.includes(cle) || cle === CLE_RENVOI_APRES_PERTE || cle === CLE_REMBOURSEMENT_PERIMETRE
-    || ((CLES_POSITION.includes(cle) || CLES_DEUX_POSITIONS.includes(cle)) && valeur === 'auto');
+    || ((CLES_POSITION.includes(cle) || CLES_DEUX_POSITIONS.includes(cle)) && valeur === 'auto')
+    || (cle === CLE_SUIVI_LIVRE && valeur === 'lever');
 }

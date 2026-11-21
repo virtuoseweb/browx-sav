@@ -273,7 +273,7 @@ export const STATUT_TICKET_EQUIPE: Record<StatutTicket, string> = {
   cree: 'Réclamation envoyée à Futurlog',
   ambigu: 'Réclamation à vérifier chez Futurlog',
   echec: 'Réclamation refusée par Futurlog',
-  leve: 'Réclamation levée par l’administration',
+  leve: 'Réclamation levée', // lot A2 : par l'administration ou par « Réclamation réglée »
 };
 export const STATUT_ENVOI_MANUEL_EQUIPE: Record<StatutEnvoiManuel, string> = {
   brouillon_prevu: 'En préparation',
@@ -461,6 +461,13 @@ export const MOTIFS_EQUIPE: Record<string, string> = {
   reclamation_en_cours: 'Réclamation en cours : point d’avancement',
   reclamation_deja_repondue: 'Réclamation déjà répondue une fois : à vous de répondre',
   reclamation_mail_futurlog_recu: 'Futurlog a répondu à la réclamation : à regarder',
+  // Lot A2 : chaque réponse de Futurlog (hors accusé de réception) revient à l'équipe. Phrase courte (Aujourd'hui à 375 px) : la consigne
+  // « Réclamation réglée » est sur la page de la demande (vue-equipe.tsx ReclamationsAReglerEquipe), jamais dans le motif.
+  mail_futurlog_a_lire: 'Futurlog a répondu, à lire dans Gmail',
+  // Lot B : colis relu livré pendant une réclamation, la levée attend une personne (position « La demande vous revient »).
+  reclamation_colis_livre: 'Colis livré pendant la réclamation, à vérifier',
+  // Lot L4 : la cliente n'a pas répondu à temps, la demande revient à l'équipe.
+  echeance_sans_reponse: 'La cliente n’a pas répondu à temps, à vous de décider',
   reclamation_commande_non_ancree: 'Réclamation : commande pas sûre, à vérifier',
   reclamation_ouverte_autre_demande: 'Réclamation ouverte, autre demande : à lire',
 };
@@ -846,6 +853,13 @@ export const DEMANDE = {
   ici: 'Vous êtes ici',
   titreSansNom: (sujet: string) => `Demande, ${sujet}`,
   enBref: 'En bref',
+  // Réclamation Futurlog ouverte (revue de l'intégration, 2026-11-21) : visible et réglable par toute l'équipe, sur la page de la demande.
+  reclamationTitre: (numero: string | null) => (numero === null ? 'Réclamation Futurlog' : `Réclamation Futurlog n° ${numero}`),
+  reponsesFuturlogALire: (n: number) => (n === 1 ? 'Futurlog a répondu : lisez sa réponse dans Gmail.' : `Futurlog a répondu ${n} fois : lisez ses réponses dans Gmail.`),
+  reclamationSansReponse: 'Futurlog n’a pas encore répondu. Si c’est réglé autrement (colis livré, par exemple), vous pouvez le dire ici.',
+  caseReclamationReglee: 'J’ai lu la réponse de Futurlog et la demande est réglée',
+  boutonReclamationReglee: 'Réclamation réglée',
+  reclamationReglee: 'Réclamation réglée : elle ne compte plus comme ouverte, c’est noté au journal. La demande se fermera 30 jours après ce clic sans nouveau message. Rien n’est envoyé à Futurlog ni à la cliente.',
   // « Je » : l'équipier dit pourquoi il passe la main (raison tirée du motif, §4).
   laissee: (raison: string) => `Je vous la laisse : ${raison}.`,
   // Pièce jointe non demandée : le texte du message est lu (la pièce seulement pour un code ouvrable, G4, et sous ce motif elle a été refusée), la demande reste à l'équipe ; le sujet que la lecture a vu, quand les deux lectures s'accordent.
@@ -1185,7 +1199,11 @@ const plurielU7 = (n: number) => (n > 1 ? 's' : '');
 export const REGLAGES_EQUIPE = {
   // Lot 3 : délai avant la relance unique de la cliente (une question restée sans réponse). Aujourd'hui, la relance n'est que simulée.
   relance: 'Relance de la cliente',
-  relancePhrase: 'Quand une cliente ne répond pas à une question, le service la relancera une seule fois, après ce délai. Pour l’instant, aucune relance n’est envoyée : rien ne part.',
+  // Revue de l'intégration (constat 22) : refus d'une phrase Futurlog (core/futurlog-mail.ts phraseValide, FORMULES_MAX ; un doublon replié est refusé
+  // par validerReglage). La page recharge : la saisie n'est pas gardée, d'où « recopiez-la » (suite SAISIE-PHRASES-PERDUE).
+  refusFormulesFuturlog: 'Refusé, rien n’a changé : chaque phrase fait de 6 à 120 caractères, sans chiffre, une seule fois ; 10 phrases au plus. Votre saisie n’est pas gardée : recopiez-la.',
+  refusSeparateurFuturlog: 'Refusé, rien n’a changé : une seule ligne de 6 à 120 caractères, sans chiffre. Votre saisie n’est pas gardée : recopiez-la.',
+  relancePhrase: 'Quand une cliente ne répond pas à une question, le service la relancera une seule fois, après ce délai. La relance elle-même est le réglage « Relance unique de la cliente », coupée tant que Simon ne l’ouvre pas.',
   relanceJours: (n: number) => `${n} jour${n > 1 ? 's' : ''} ouvré${n > 1 ? 's' : ''}`,
   parDefaut: '(par défaut)',
   relanceIllisible: 'Délai illisible : le délai par défaut s’applique',

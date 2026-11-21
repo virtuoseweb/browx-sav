@@ -312,3 +312,13 @@
 .dm-fiche-pieces li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--e-2); }
 .dm-fiche-case { display: inline-flex; align-items: center; gap: var(--e-2); min-height: 44px; }
 .dm-fiche-case input { width: 18px; height: 18px; flex: none; }
+
+/* Réclamation Futurlog ouverte (vue-equipe.tsx ReclamationsAReglerEquipe) : la case et le bouton « Réclamation réglée », pour toute l'équipe. */
+.dm-reclamation { display: grid; gap: var(--e-2); min-width: 0; }
+.dm-reclamation + .dm-reclamation { padding-top: var(--e-3); border-top: 1px solid var(--hairline); }
+.dm-case { display: flex; align-items: flex-start; gap: var(--e-2); cursor: pointer; color: var(--ink); }
+.dm-case input { width: 16px; height: 16px; margin: 2px 0 0; flex: none; accent-color: var(--ink); }
+@media (max-width: 767px) {
+  .dm-case { min-height: 44px; align-items: center; }
+  .dm-case input { width: 20px; height: 20px; margin: 0; }
+}

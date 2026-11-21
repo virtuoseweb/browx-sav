@@ -259,7 +259,8 @@ const causeAdmise = (refus: string, cause: CauseRefus): boolean =>
 // succès exige l'état relu en base. « Envoi en cours » : un envoi `planifie` (son id porte « Annuler », jamais un id de l'URL) ; « Envoi annulé » :
 // le dernier message de l'équipe est annulé ; prise et retour : l'état de la main ; « C'est réglé » : plus aucune décision ouverte et une marquée ;
 // « Pas réglé » : une décision ouverte. Un lien partagé ou un retour arrière ne remontre donc pas un faux succès.
-export interface FaitsNotification { planifie: number | null; mainPrise: boolean; mainRendue: boolean; annule: boolean; ouvertes: number; marquees: number }
+// `reglee` : un ticket de la demande est levé par « Réclamation réglée » (tickets.detail `constat_equipe`), relu en base.
+export interface FaitsNotification { planifie: number | null; mainPrise: boolean; mainRendue: boolean; annule: boolean; ouvertes: number; marquees: number; reglee?: boolean }
 export interface NotificationDemande { texte: string; erreur: boolean; annuler: number | null }
 export function notificationDemande(r: Recherche, f: FaitsNotification): NotificationDemande | null {
   const sure = (texte: string, erreur = false, annuler: number | null = null): NotificationDemande => ({ texte: texteSurPourEquipe(texte, REFUS_INCONNU), erreur, annuler });
@@ -271,6 +272,7 @@ export function notificationDemande(r: Recherche, f: FaitsNotification): Notific
     return sure(manuel === 'planifie' ? DEMANDE.envoiEnCours : DEMANDE.envoiEnCoursTournee, false, f.planifie);
   }
   if (manuel === 'annule') return f.annule ? sure(seule(r.deja) === '1' ? DEMANDE.dejaAnnule : DEMANDE.envoiAnnule) : null;
+  if (manuel === 'reclamation_reglee') return f.reglee === true ? sure(DEMANDE.reclamationReglee) : null;
   const main = seule(r.main);
   if (main === 'prise' && f.mainPrise) return sure(DEMANDE.mainPrise);
   if (main === 'rendue' && f.mainRendue) return sure(PHRASES.mainRendue);

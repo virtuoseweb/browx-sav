@@ -45,6 +45,8 @@ import { LivraisonSuivi } from '../../../../components/livraison-suivi.tsx';
 import { numerosLivraisonAffichables } from '../../../../lib/livraison.ts';
 import { CARTE } from '../../../../lib/vocabulaire-simulations.ts';
 import { BOUTONS, DEMANDE, DEMANDES, LIVRAISON, REFUS_MANUEL, REPONSE_EQUIPE } from '../../../../lib/vocabulaire-equipe.ts';
+import { ReclamationsAReglerEquipe } from '../../../../components/reclamations-a-regler.tsx';
+import { reglerReclamationAction } from './commandes-relance.ts';
 import type { GroupeDemandes } from '../../../../lib/vocabulaire-equipe.ts';
 import { estAdresseBrowX } from '../../../../../jobs/entree.ts';
 import { hacherDemandeur } from '../../../../../store/db.ts';
@@ -527,6 +529,7 @@ export function VueEquipe({ x, enquete = null, demander = null, autres = null, s
     annule: dernierManuel?.genre === 'envoi_manuel' && dernierManuel.statut === 'annule',
     ouvertes: x.aTraiter.filter((a) => a.marque === null).length,
     marquees: x.aTraiter.filter((a) => a.marque !== null).length,
+    reglee: chronologie.some((e) => e.genre === 'ticket' && e.statut === 'leve' && e.detail === 'constat_equipe'),
   });
   return (
     <div className="dm" data-vue="equipe">
@@ -576,6 +579,7 @@ export function VueEquipe({ x, enquete = null, demander = null, autres = null, s
               {texteParle !== null && <p className="marge-nulle secondaire" data-texte-parle-de>{texteParle}</p>}
             </section>
           )}
+          <ReclamationsAReglerEquipe dossierId={d.id} chronologie={chronologie} action={reglerReclamationAction} />
           <section className="section" aria-labelledby="titre-conversation">
             <h2 id="titre-conversation" className="display-sm">{DEMANDE.conversation}</h2>
             {x.lecture === null ? <MessagesSansCorps chronologie={chronologie} /> : (

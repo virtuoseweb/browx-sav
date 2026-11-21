@@ -4,10 +4,12 @@ import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, lte, ne, not, like, o
 import { drizzle } from 'drizzle-orm/postgres-js';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
+import { estCodeRelance } from '../core/conversation.ts';
 import { hmac } from '../core/hachage.ts';
 import { ecritureProtegee } from '../core/gestes-positions.ts';
 import { MESSAGES_ATTENTE, ROUTES } from '../core/route/types.ts';
-import type { Contexte, Entree, EtatFil, Sortie, SortieClassifieur } from '../core/route/types.ts';
+import type { Contexte, Entree, EtatFil, ReclamationLue, Sortie, SortieClassifieur } from '../core/route/types.ts';
+import { ticketSansReponseSql } from './conversations.ts';
 import {
   MODES_PASSAGE, alertes, brouillons, curseurs, decisions, envois, fils, observationsColis, parametres, passages, tickets, ticketsSimules,
 } from './schema.ts';
@@ -606,10 +608,12 @@ export interface EnvoisDuFil {
   nos: { messageIds: string[]; gmailIds: string[]; attente: string[] };
 }
 
-// Lignes triées du plus récent au plus ancien.
+// Lignes triées du plus récent au plus ancien. Lot L4 (défaut 1 de la revue du plan conversation) : une relance (T24, T27…) part dans le fil de la
+// question ; elle n'est jamais le dernier envoi constaté (sinon la réponse de la cliente après la relance ne serait plus lue comme la réponse à la
+// question : attente, garde T16, t6Envoye). `tente` et `nos` la comptent comme tout envoi.
 export function resumerEnvoisDuFil(lignes: EnvoiLu[]): EnvoisDuFil {
   return {
-    dernierEnvoye: lignes.find((l) => l.statut === 'envoye')?.codeMessage ?? null,
+    dernierEnvoye: lignes.find((l) => l.statut === 'envoye' && !estCodeRelance(l.codeMessage))?.codeMessage ?? null,
     tente: lignes.some((l) => l.statut !== 'envoye'),
     nos: {
       messageIds: lignes.flatMap((l) => (l.messageId ? [l.messageId] : [])),
@@ -680,6 +684,32 @@ export async function ticketF1(db: Db, commandes: string[]): Promise<TicketF1> {
   return resumerTicketsF1((await requeteTicketsF1(db, commandes)).map((l) => l.statut));
 }
 
+// Lot L4 (D-C4, D-C5) : réclamations F1, F2 ou F3 ouvertes des commandes lues, par n° ('#15400', la clé que lit le routeur, core/route.ts
+// reclamationDe). Ouverte : ticket `cree` sans « resolue » de Futurlog reçu après lui (ticketSansReponseSql). Plusieurs tickets ouverts sur une
+// commande : le plus récent (cree_le, puis id) fait foi. `mailDepuis` : un mail Futurlog du même ticket (même dossier, même n° Futurlog) reçu après la
+// création, d'un statut autre que `recue` (l'accusé de Futurlog ne dit rien du fond). `t66Envoye` : une T66 de la commande planifiée, prévue, envoyée
+// ou ambiguë depuis la création du ticket (une T66 par réclamation), autre que l'envoi `saufEnvoi` (la ligne qui se relit elle-même à l'appel).
+export function requeteReclamationsOuvertes(db: Pick<Db, 'select'>, commandes: string[], saufEnvoi?: number) {
+  const sauf = saufEnvoi === undefined ? sqlBrut`` : sqlBrut` and "e"."id" <> ${saufEnvoi}`;
+  return db.select({
+    commande: tickets.commande, code: tickets.codeAction,
+    mailDepuis: sqlBrut<boolean>`exists (select 1 from "mails_futurlog" "m" where "m"."dossier_id" = "tickets"."dossier_id" and "m"."ticket_futurlog" = "tickets"."ticket_futurlog" and "m"."recu_le" > "tickets"."cree_le" and "m"."statut" <> 'recue')`,
+    t66Envoye: sqlBrut<boolean>`exists (select 1 from "envois" "e" where "e"."commande" = "tickets"."commande" and "e"."code_message" = 'T66' and "e"."statut" in ('planifie', 'prevu', 'envoye', 'ambigu') and coalesce("e"."envoye_le", "e"."cree_le") >= "tickets"."cree_le"${sauf})`,
+  }).from(tickets)
+    .where(and(inArray(tickets.commande, commandes), inArray(tickets.codeAction, ['F1', 'F2', 'F3']), eq(tickets.statut, 'cree'), sqlBrut.raw(ticketSansReponseSql('tickets'))))
+    .orderBy(desc(tickets.creeLe), desc(tickets.id));
+}
+
+export async function reclamationsOuvertes(db: Pick<Db, 'select'>, commandes: string[], saufEnvoi?: number): Promise<Record<string, ReclamationLue>> {
+  if (commandes.length === 0) return {};
+  const r: Record<string, ReclamationLue> = {};
+  for (const l of await requeteReclamationsOuvertes(db, commandes, saufEnvoi)) {
+    if (Object.hasOwn(r, l.commande)) continue; // le plus récent d'abord
+    r[l.commande] = { code: l.code as ReclamationLue['code'], mailDepuis: l.mailDepuis === true, t66Envoye: l.t66Envoye === true };
+  }
+  return r;
+}
+
 // --- Écriture : planification, exécution et réconciliation des envois, tickets F1 (jobs/actions.ts, phase 3) ---
 // Requêtes seules (non exécutées tant qu'on ne les attend pas) : les tests lisent leur SQL sans base. Aucun texte client.
 
@@ -712,6 +742,13 @@ export function requetePlanifierEnvoi(db: Pick<Db, 'insert'>, ligne: LigneEnvoi)
   }).returning({ id: envois.id });
 }
 
+// Lot L4 (D-C6) : relance unique planifiée par le job d'échéance (jobs/echeances.ts). Dossier de la conversation, écrit tel quel (store/conversations.ts
+// reserverEnvoi refuse une relance sans dossier). Jamais une reprise : une ligne du même fil et du même code, quel que soit son statut (annulée
+// comprise), ne se replanifie pas (aucun second essai, H7) ; rend alors aucune ligne.
+export function requetePlanifierRelance(db: Pick<Db, 'insert'>, ligne: LigneEnvoi & { dossierId: number }) {
+  return db.insert(envois).values({ ...ligne, statut: 'planifie' }).onConflictDoNothing({ target: [envois.filId, envois.codeMessage] }).returning({ id: envois.id });
+}
+
 // Envoi dû : `planifie` échu, avec ce que l'exécution relit (décision liée : route, actions, variante, présence du prénom).
 export function requeteEnvoisDus(db: Pick<Db, 'select'>, maintenant: Date) {
   return db.select({
@@ -720,6 +757,7 @@ export function requeteEnvoisDus(db: Pick<Db, 'select'>, maintenant: Date) {
     transporteur: envois.transporteur, colis: envois.colis, creeLe: envois.creeLe, reports: envois.reports, prenomHache: envois.prenomHache,
     route: decisions.route, actions: decisions.actions, variante: decisions.variante, prenomPresent: decisions.prenomPresent,
     reponseBaseId: envois.reponseBaseId, dossierId: envois.dossierId, // K8 : ligne `BASE` relue par son id, dossier comparé (jobs/actions.ts rendreBase)
+    codeDecision: decisions.codeMessage, // lot L4 : code de la décision source ; une relance (T24, T27) prend le flux de sa question (lot L5)
   }).from(envois).innerJoin(decisions, eq(decisions.id, envois.decisionId))
     .where(and(eq(envois.statut, 'planifie'), lte(envois.auPlusTot, maintenant)));
 }
@@ -841,7 +879,7 @@ export function requeteTicketsAReconcilier(db: Pick<Db, 'select'>) {
     .from(tickets).innerJoin(decisions, eq(decisions.id, tickets.decisionId)).where(eq(tickets.statut, 'prevu'));
 }
 
-// Tickets `cree` d'un passage antérieur dont le fil n'a aucune ligne envois de son e-mail (T2, T5 ou T8) posée depuis la création du ticket (processus coupé avant la
+// Tickets `cree` d'un passage antérieur dont le fil n'a aucune ligne envois de son e-mail (T2 ou T5) posée depuis la création du ticket (processus coupé avant la
 // planification de l'e-mail, ou planification en échec ; une ligne reprise par une autre décision a un cree_le neuf, donc ne compte pas) et aucune exception à la clé `ticket:<id>:<décision>` (jobs/actions.ts, ticketOuvertSansEmail) : un ticket réel
 // que rien ne suit. L'exception écrite, le ticket sort de la requête.
 export function requeteTicketsCreesSansEmail(db: Pick<Db, 'select'>, passageId: number) {
@@ -850,9 +888,10 @@ export function requeteTicketsCreesSansEmail(db: Pick<Db, 'select'>, passageId: 
     .where(and(
       eq(tickets.statut, 'cree'), ne(tickets.passageId, passageId),
       // F6 et F7 (gestes de H12 b) : leur suite est portée par le geste (jobs/actions.ts traiterGestes), jamais par un e-mail de ticket ; littéraux.
-      sqlBrut`"tickets"."code_action" in ('F1', 'F2', 'F3')`,
-      // E-mail qui suit chaque ticket : T2 après F1, T5 après F2, T8 après F3 (core/route.ts) ; écrit en littéraux (aucun paramètre dans le CASE).
-      sqlBrut`not exists (select 1 from "envois" e where e."fil_id" = ${decisions.filId} and e."code_message" = (case "tickets"."code_action" when 'F1' then 'T2' when 'F2' then 'T5' when 'F3' then 'T8' end) and e."cree_le" >= ${tickets.creeLe})`,
+      // F3 (rupture 9, D-F6) : aucun e-mail à l'ouverture ; T8 suit la décision de Futurlog, sur un clic. Il n'attend donc rien ici.
+      sqlBrut`"tickets"."code_action" in ('F1', 'F2')`,
+      // E-mail qui suit chaque ticket : T2 après F1, T5 après F2 (core/route.ts) ; écrit en littéraux (aucun paramètre dans le CASE).
+      sqlBrut`not exists (select 1 from "envois" e where e."fil_id" = ${decisions.filId} and e."code_message" = (case "tickets"."code_action" when 'F1' then 'T2' when 'F2' then 'T5' end) and e."cree_le" >= ${tickets.creeLe})`,
       sqlBrut`not exists (select 1 from "decisions" x where x."message_gmail" = 'ticket:' || ${tickets.id} || ':' || ${tickets.decisionId})`,
     ));
 }

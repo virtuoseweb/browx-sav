@@ -34,4 +34,4 @@ Aucune.
 ## Statut
 
 `inactif_reglage` ; manques : suit RENVOI_COMMANDE_CREEE (geste_renvoi coupé par défaut) ; lien de suivi du renvoi relu à l’envoi.
-État après envoi : étape `close`, attente de `evenement`. 
+État après envoi : étape `close`, attente `aucune` (lot B, 2026-11-21 : le renvoi parti règle la réclamation). 

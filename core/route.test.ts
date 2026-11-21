@@ -2215,12 +2215,11 @@ describe('prénom passé à T9, T5 et T8 (R13 d)', () => {
     assert.equal(s.codeMessage, 'T5', s.motif);
     assert.equal(s.prenom, 'Léa');
   });
-  it('T8 (dossier validé, r081, signé « Léa Martin ») : prénom de la commande du dossier', () => {
+  it('F3 seul (dossier validé, r081, signé « Léa Martin ») : aucun message, donc aucun prénom (rupture 9, D-F6)', () => {
     const s = avec('r081', (e) => {
       e.commandes[e.fil.numeroDossier!]!.prenom = 'Léa';
     });
-    assert.equal(s.codeMessage, 'T8', s.motif);
-    assert.equal(s.prenom, 'Léa');
+    assert.deepEqual([s.codeMessage, s.modele, s.prenom, s.actions], [null, null, null, ['F3']], s.motif);
   });
 });
 
@@ -2233,12 +2232,13 @@ describe('docs/routage.md §4.1 : chaque motif d\'exception littéral du routeur
   const motifs = new Set<string>();
   for (const m of source.matchAll(/\bexception\(([^,`]*?),/g))
     for (const l of m[1]!.matchAll(/(?<!=\s*)'([a-z0-9_]+)'/g)) motifs.add(l[1]!);
-  // Motifs émis hors routeur : premier argument littéral de exceptionHorsRouteur(...) dans jobs/*.ts (hors tests).
+  // Motifs émis hors routeur : premier argument littéral de exceptionHorsRouteur(...) dans jobs/*.ts et store/*.ts (hors tests).
   const horsRouteur = new Set<string>();
-  for (const f of readdirSync(new URL('../jobs/', import.meta.url)).filter((n) => n.endsWith('.ts') && !n.endsWith('.test.ts'))) {
-    const code = readFileSync(new URL(`../jobs/${f}`, import.meta.url), 'utf8');
-    for (const m of code.matchAll(/\bexceptionHorsRouteur\(\s*'([a-z0-9_]+)'/g)) horsRouteur.add(m[1]!);
-  }
+  for (const d of ['jobs', 'store'])
+    for (const f of readdirSync(new URL(`../${d}/`, import.meta.url)).filter((n) => n.endsWith('.ts') && !n.endsWith('.test.ts'))) {
+      const code = readFileSync(new URL(`../${d}/${f}`, import.meta.url), 'utf8');
+      for (const m of code.matchAll(/\bexceptionHorsRouteur\(\s*'([a-z0-9_]+)'/g)) horsRouteur.add(m[1]!);
+    }
   const debut = doc.indexOf('### 4.1');
   const section = doc.slice(debut, doc.indexOf('## 4 bis', debut));
   // Seules les lignes de la table classent un motif : une mention dans la prose du §4.1 (décompte, limites) ne suffit pas (lot 2).
@@ -2252,8 +2252,8 @@ describe('docs/routage.md §4.1 : chaque motif d\'exception littéral du routeur
   it('chaque motif littéral figure dans la table du §4.1', () => {
     assert.deepEqual([...motifs].filter((m) => !table.includes(`\`${m}\``)), []);
   });
-  it('chaque motif émis hors routeur (jobs/*.ts) figure dans la table du §4.1', () => {
-    for (const t of ['lecture_impossible', 'formulaire_non_conforme', 'doublon_non_authentifie']) assert.ok(horsRouteur.has(t), t);
+  it('chaque motif émis hors routeur (jobs/*.ts, store/*.ts) figure dans la table du §4.1', () => {
+    for (const t of ['lecture_impossible', 'formulaire_non_conforme', 'doublon_non_authentifie', 'mail_futurlog_a_lire', 'envoi_annule_fil_repris']) assert.ok(horsRouteur.has(t), t);
     assert.deepEqual([...horsRouteur].filter((m) => !table.includes(`\`${m}\``)), []);
   });
 });
@@ -2532,6 +2532,14 @@ describe('revue : R4, relance après un envoi de notre part (étape 6 bis, avant
 describe('revue : dossier validé du flux 4 (§5.3 F2 F3 T5, R14 a)', () => {
   it('témoin : r081 produit F3', () => {
     assert.deepEqual(router(entreeDe('r081').entree).actions, ['F3']);
+  });
+  // Rupture 9 (D-F6, docs/flux-livre-non-recu.md §3 : aucun e-mail au client à l'ouverture du ticket) : F3 seul, ni T8 ni modèle ; la route du jour
+  // reste flux_4 et l'instant d'envoi est celui de la décision (jobs/actions.ts planifierDecision n'ouvre rien sans lui).
+  it('r081 : F3 seul, aucun e-mail à l\'ouverture du ticket', () => {
+    const e = entreeDe('r081').entree;
+    const s = router(e);
+    assert.deepEqual([s.route, s.routeAujourdhui, s.motif, s.codeMessage, s.modele, s.actions], ['flux_4', 'flux_4', 'dossier_valide_f3_t8', null, null, ['F3']]);
+    assert.equal(s.envoiAuPlusTot, new Date(e.contexte.maintenant).toISOString());
   });
   it('dossier déjà ticketé : exception, pas de second F3', () => {
     const s = avec('r081', (e) => {

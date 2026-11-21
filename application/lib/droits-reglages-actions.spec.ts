@@ -99,6 +99,19 @@ describe('réglages des actions par l’action serveur, sur base jetable', { ski
     assert.equal((await journal()).length, avant);
   });
 
+  it('lot A2 : phrases de Futurlog saisies une par ligne, mises sous forme canonique ; administration et panneau seuls, journal sans le texte', async () => {
+    const a = ancreDeCle('formules_futurlog_resolue')!;
+    const saisie = '  Phrase de test fictive une.  \r\n\n   \nPhrase de test fictive deux.\n';
+    assert.equal(await issue(changer(formulaire({ a, valeur: saisie, confirme: 'oui' }))), '/reglages?refus=panneau_requis');
+    courante = MYRIAM;
+    assert.match(await issue(changer(formulaire({ a, valeur: saisie, confirme: 'oui', panneau: 'oui' }))), /^\/reglages\?refus=/);
+    assert.equal(await valeur('formules_futurlog_resolue'), null);
+    courante = SIMON;
+    assert.equal(await issue(changer(formulaire({ a, valeur: saisie, confirme: 'oui', panneau: 'oui' }))), '/reglages?fait=formules_futurlog_resolue');
+    assert.equal(await valeur('formules_futurlog_resolue'), 'Phrase de test fictive une.\nPhrase de test fictive deux.');
+    assert.ok((await journal()).every((l) => !JSON.stringify(l).includes('fictive')), 'aucune phrase dans le journal');
+  });
+
   it('automatique : l’administration avec le panneau coché ; sans panneau, refusé et rien d’écrit ; la mesure postée n’est jamais crue', async () => {
     assert.equal(await issue(changer(formulaire({ cle: 'geste_annulation', valeur: 'auto', confirme: 'oui' }))), '/reglages?refus=panneau_requis');
     assert.equal(await valeur('geste_annulation'), null);

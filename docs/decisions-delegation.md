@@ -622,6 +622,21 @@ appliquer avant de déployer (`MIGRER-0057-AVANT`, `tasks/todo.md`).
 
 Levées et remises : aucune à ce jour. Chaque levée ou remise future ajoute ici une ligne datée avec ses chiffres.
 
+## Autonomie de bout en bout, vague 2 (lots C, A1, A2, B, E, L4, L5, 2026-11-21)
+
+Décisions prises par délégation (plans `h12/auto-futurlog.md`, `auto-conversation.md`, `auto-validations.md`), chacune derrière un réglage ou sans écriture externe nouvelle :
+
+1. **F3 seul (lot C, rupture 9, D-F6)** : un colis livré non reçu validé ouvre la réclamation F3 sans e-mail à la cliente (`docs/flux-livre-non-recu.md` §3, la procédure n'en prévoit pas) ; T8 suit la décision favorable de Futurlog, écrite par une personne. Le motif garde son nom (`dossier_valide_f3_t8`), la règle devient « R11 c, flux 4 étape 7 ». Un ticket F3 `cree` n'attend aucun e-mail à la réconciliation.
+2. **Réponses de Futurlog (lots A1 et A2)** : aucune formule réelle n'est écrite dans le code. Les phrases « reçue » et « résolue » et le séparateur de l'historique sont trois réglages vides par défaut, posés par l'administration seule, sous panneau, journalisés par leur nombre de phrases ; vides, toute réponse de Futurlog reste « à lire » par l'équipe (`mail_futurlog_a_lire`). Les vraies phrases se relèvent sur des e-mails réels (`docs/exploitation.md` §8).
+3. **« Réclamation réglée » (lot A2, D-F2 c)** : tout membre de l'équipe, case « J'ai lu la réponse de Futurlog et la demande est réglée » exigée, journalisé ; rien n'est écrit chez Futurlog ni envoyé à la cliente ; la demande se ferme 30 jours après sans nouveau message. Revue de l'intégration (2026-11-21) : le bloc est sur la page de la demande pour toute l'équipe (plus dans « Détails techniques »), le clic marque traitées les exceptions du ticket (`mail_futurlog_a_lire`, `reclamation_colis_livre`) et le journal le dit « Réclamation réglée par l'équipe ».
+4. **Colis livré pendant une réclamation (lot B, D-F2 a)** : réglage `suivi_reclamation_livre`, `equipe` par défaut (la demande revient à l'équipe, une exception par ticket), `lever` réservé à l'administration (panneau) : la réclamation se lève seule, sans e-mail. Un e-mail de Futurlog encore à lire bloque la levée. Une commande de plus de 60 jours n'est plus relue : elle reste au clic.
+5. **Renvoi parti (lot B, D-F10)** : T48 parti lève les réclamations de la commande du renvoi (écart au plan, qui disait « tout le dossier » : une autre réclamation du dossier reste ouverte) ; T48 n'attend plus rien (`attenteDe: aucune`).
+6. **Rebond (lot E, R15 a)** : un avis de non-remise reçu après notre envoi écrit une exception `adresse_client_invalide`, une par envoi ; le service ne répond jamais au rebond.
+7. **Relance unique de la cliente (lots L4 et L5)** : planifiée par le job d'échéance seulement sous `relance_cliente=auto` (administration), après T4, T6, T7 ou T16 ; relue à l'appel (réglage et texte validé) ; jamais de seconde relance ; à l'échéance sans réponse, la demande revient à l'équipe (`echeance_sans_reponse`). Aucune relance vers Futurlog.
+8. **Réponse sur une réclamation en cours (T66)** : le réglage est lu, mais T66 reste en ombre seule tant que Brow.X n'a pas validé son texte (`L2-T66-TEXTE`) : la page Réglages le dit (« cette réponse type ne part pas encore, Simon l’ouvrira après accord sur son texte »), rien ne part ; une validation du texte dans Réponses types ne suffit pas, le code doit sortir T66 de `MESSAGES_OMBRE_SEULE`.
+
+Configuration par défaut : aucune de ces décisions ne fait d'écriture externe (positions coupées ou « équipe », phrases vides). Une seule remise à zéro de l'ombre est à livrer avec ces lots : version du routeur et du juge dans `tasks/todo.md` (`VAGUE2-VERSION-ROUTEUR`).
+
 ## Liste exacte des valeurs à renseigner (générée depuis `catalogue.json`, hors dépôt)
 
 Une ligne par valeur, texte du registre tel quel. Huit descriptions montrées à l'équipe ont été réécrites sans vocabulaire de construction (corpus, nom masqué, « le code », modèle dupliqué, date interne) dans `core/catalogue-modeles.ts` et `templates/` (revue de la tranche 3a, divergence voulue). Un modèle qui en a une vide ne part jamais ; il compte « modèle prêt, valeur à renseigner ». Une valeur partagée par deux modèles se saisit une fois.

@@ -151,6 +151,7 @@ function EtapeEffet({ e, enTour, origine = null, message = null, levee }: { e: E
             <button type="submit" className="bouton bouton-secondaire">Lever la réclamation</button>
           </form>
         ) : <span className="secondaire">réclamation à vérifier : levée réservée à l&apos;administration</span>)}
+        {/* Réponses de Futurlog à lire et « Réclamation réglée » : sur la page de la demande, pour toute l'équipe (vue-equipe.tsx ReclamationsAReglerEquipe). */}
       </Etape>
     );
   }
@@ -358,6 +359,8 @@ const REFUS: Record<string, string> = {
   reserve_admin: 'Refusé : réservé aux adresses d\'administration.', confirmation_requise: 'Refusé : la case de confirmation n\'était pas cochée.',
   verification_requise: 'Refusé : cocher la vérification dans Gmail.', plus_ambigu: 'Rien à lever : le message n\'est plus d\'issue incertaine.',
   verification_futurlog: 'Refusé : cocher la vérification dans MyFuturLog.', ticket_plus_ambigu: 'Rien à lever : la réclamation n\'est plus incertaine (ou est en cours d\'envoi depuis moins d\'une heure).',
+  verification_reclamation: 'Refusé : cocher « J\'ai lu la réponse de Futurlog et la demande est réglée ».',
+  reclamation_plus_ouverte: 'Rien à régler : cette réclamation n\'est plus ouverte (déjà réglée ou levée).',
   fil_invalide: 'Refusé : identifiant de fil invalide.', jeton_absent: 'Refusé : le serveur n\'a pas de jeton de déclenchement (GITHUB_JETON_DECLENCHEUR).',
   fil_ecarte: 'Refusé : ce fil n\'est pas une demande à décider (rebond, réponse automatique, notre adresse).',
   envoi_automatique_en_attente: 'Refusé : une réponse automatique est planifiée, prévue ou d\'issue inconnue sur ce fil.',
@@ -394,6 +397,7 @@ const MANUEL = (depart: string | null): Record<string, string> => {
     leve: 'Blocage levé : le message est noté non parti (journalisé). Le fil peut recevoir un nouveau message ou être relancé.',
     leve_envoi: 'Blocage levé : la réponse automatique est notée non partie (journalisé). Le dossier peut recevoir une réponse.',
     leve_ticket: 'Réclamation levée : elle ne compte plus comme ouverte (journalisé). Rien n\'a été envoyé à Futurlog.',
+    reclamation_reglee: 'Réclamation réglée : elle ne compte plus comme ouverte (journalisé) ; la demande se fermera 30 jours après ce clic sans nouveau message. Rien n\'a été envoyé à Futurlog ni à la cliente.',
   };
 };
 

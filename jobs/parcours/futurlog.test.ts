@@ -1,13 +1,16 @@
 // Parcours Futurlog (h12/auto-parcours.md §7, écrits par H0.3, édités ensuite par le lot futurlog seul) : P1 complet. Colis à 40 immobile, F1 et T2 ;
 // e-mail de suivi du ticket par Futurlog (Zendesk, authentifié) ; colis passé à 90 ; trente et un jours. Phases D0 puis A (D-H6). D et I hors todo ;
 // F en todo FUTURLOG. Sur base locale jetable : SAV_TEST_DATABASE_URL.
+// Lot B (h12/auto-futurlog.md D-F2 a, D-F4, décision révisée) : T86 « colis livré » est retiré (ce serait une seconde réponse sur le message auquel T2
+// a répondu) ; un colis relu à 90 après le ticket, T2 parti et aucune réponse de Futurlog à lire, lève F1 sans e-mail sous `suivi_reclamation_livre`
+// = `lever` (administration), la demande se ferme trente et un jours après la levée ; en `equipe` (défaut), une exception, une seule.
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { MARQUEUR_ZENDESK } from '../../core/futurlog-mail.ts';
 import { FLUX } from '../../store/db.ts';
 import { depotDossiers, estClos } from '../../store/dossiers.ts';
 import {
-  BOITE, JOUR_MS, aFaire, aucunTodoDevenuVert, baseDuHarnais, classement, commande, expedition, monde, phase, photo, poser, toutAutomatique,
+  BOITE, EQUIPE, JOUR_MS, aFaire, aucunTodoDevenuVert, baseDuHarnais, classement, cliquer, commande, expedition, monde, phase, photo, poser, regler, toutAutomatique,
 } from './harnais.test.ts';
 import type { BaseHarnais, Cas, Monde, Phase } from './harnais.test.ts';
 
@@ -16,12 +19,12 @@ const URL_BASE = process.env.SAV_TEST_DATABASE_URL;
 const locale = URL_BASE !== undefined && ['localhost', '127.0.0.1'].includes(new URL(URL_BASE).hostname);
 
 // E-mail de suivi d'un ticket par Futurlog : domaine Zendesk exact, authentifié par Google, marqueur et n° de ticket dans le corps.
-function mailFuturlog(m: Monde, fil: string, id: string, ticket: string): void {
+function mailFuturlog(m: Monde, fil: string, id: string, ticket: string, phrase = ''): void {
   m.ecrireMessage(fil, {
     id, labelIds: ['INBOX'], date: Date.now(), objet: `[Futurlog] Mise à jour de votre demande (${ticket})`, piecesJointes: false, repondreA: null, a: [{ nom: 'SAV', adresse: BOITE }],
     entetes: { 'message-id': `<${id}@futurlog.zendesk.com>`, 'authentication-results': 'mx.google.com; dmarc=pass (p=NONE) header.from=futurlog.zendesk.com' },
     de: { nom: 'Futurlog', adresse: 'support@futurlog.zendesk.com' },
-    texte: `${MARQUEUR_ZENDESK}\n\nVotre demande (${ticket}) a été mise à jour.\n`,
+    texte: `${MARQUEUR_ZENDESK}\n\n${phrase === '' ? '' : `${phrase}\n`}Votre demande (${ticket}) a été mise à jour.\n`,
   });
 }
 
@@ -43,8 +46,8 @@ async function jouer(h: BaseHarnais, m: Monde, ph: string, numero: string): Prom
   };
   poser(m, c);
   await p.passer(11);
-  // Futurlog écrit sur le ticket (n° rendu par le faux, ou un n° fictif en ombre où aucun ticket n'existe).
-  const ticket = m.tickets.length > 0 ? '100001' : '199999';
+  // Futurlog écrit sur le ticket (n° rendu par le faux et relu en base, ou un n° fictif en ombre où aucun ticket n'existe).
+  const ticket = (await ticketDe(h, `#${numero}`))?.numero ?? '199999';
   const mailFil = `${ph}a0000000000f00a`;
   mailFuturlog(m, mailFil, `z${ph}1`, ticket);
   await p.passer(16);
@@ -59,6 +62,65 @@ async function jouer(h: BaseHarnais, m: Monde, ph: string, numero: string): Prom
   return { p, c, mailFil };
 }
 
+const ticketDe = async (h: BaseHarnais, commande: string): Promise<{ id: number; numero: string; dossier: number } | undefined> => {
+  const [t] = await h.sql`select id, ticket_futurlog, dossier_id from tickets where commande = ${commande} and ticket_futurlog is not null`;
+  return t === undefined ? undefined : { id: t.id as number, numero: t.ticket_futurlog as string, dossier: t.dossier_id as number };
+};
+const aLire = async (h: BaseHarnais) => (await photo(h)).aTraiter.filter((x) => x.motif === 'mail_futurlog_a_lire');
+
+// Réclamation ouverte (lot A2) : colis à 40, F1 créé et T2 envoyée ; cinq jours plus tard, Futurlog écrit sur le ticket (formule `phrase` ou aucune).
+// Les cinq jours séparent la dernière activité d'avant (T2) de la réponse de Futurlog : la clôture à trente jours doit partir de la réponse (ou du clic).
+async function reclamation(h: BaseHarnais, m: Monde, ph: string, numero: string, phrase: string): Promise<Course & { ticket: { id: number; numero: string; dossier: number }; reponseLe: Date }> {
+  const p = phase(h, m);
+  const cliente = `flog-${ph}@exemple.test`;
+  const texte = `Bonjour, où est ma commande ${numero} ? Merci`;
+  const c: Cas = {
+    fil: `${ph}a0000000000f001`, cliente, id: `f${ph}1`, texte, sortie: classement({ intention: 'suivi_colis', numero, passages: [texte] }),
+    commande: commande(`#${numero}`, cliente), expedition: expedition(`#${numero}`, 40, { expedieLe: new Date(Date.now() - 6 * JOUR_MS) }),
+  };
+  poser(m, c);
+  await p.passer(11);
+  const ticket = await ticketDe(h, `#${numero}`);
+  assert.ok(ticket !== undefined, `ticket F1 de #${numero}`);
+  await h.horloge.avancer(5 * JOUR_MS);
+  const mailFil = `${ph}a0000000000f00a`;
+  const reponseLe = new Date();
+  mailFuturlog(m, mailFil, `z${ph}1`, ticket.numero, phrase);
+  await p.passer(16);
+  await p.passer(11);
+  return { p, c, mailFil, ticket, reponseLe };
+}
+// Une autre cliente écrit `jours` après `depuis` (au créneau suivant, jusqu'à trois jours de plus un week-end : 26 reste sous les trente jours, 31 au-delà) :
+// le rattachement court (cloreInactifs) ; rend l'état relu du dossier.
+async function apres(h: BaseHarnais, r: Course, ph: string, depuis: Date, jours: number, k: string): Promise<{ closLe: Date | null; clos: boolean }> {
+  await h.horloge.aller(new Date(depuis.getTime() + jours * JOUR_MS));
+  declencheur(r.p.m, ph, k);
+  await r.p.passer(11);
+  return closLu(h, r.c.fil);
+}
+
+// Colis livré (lot B) : colis à 40, F1 et T2 ; `jours` plus tard, le faux Futurlog rend 90 (lu par observer), aucune réponse de Futurlog ; une autre
+// cliente écrit (le rattachement court) ; deux passages.
+async function livre(h: BaseHarnais, m: Monde, ph: string, numero: string, jours: number): Promise<Course & { ticket: { id: number; numero: string; dossier: number } }> {
+  const p = phase(h, m);
+  const cliente = `flog-${ph}@exemple.test`;
+  const texte = `Bonjour, où est ma commande ${numero} ? Merci`;
+  const c: Cas = {
+    fil: `${ph}a0000000000f001`, cliente, id: `f${ph}1`, texte, sortie: classement({ intention: 'suivi_colis', numero, passages: [texte] }),
+    commande: commande(`#${numero}`, cliente), expedition: expedition(`#${numero}`, 40, { expedieLe: new Date(Date.now() - 6 * JOUR_MS) }),
+  };
+  poser(m, c);
+  await p.passer(11);
+  const ticket = await ticketDe(h, `#${numero}`);
+  assert.ok(ticket !== undefined, `ticket F1 de #${numero}`);
+  assert.deepEqual((await envoisDu(h, c.fil)).map((x) => x.code_message), ['T2'], 'T2 partie avant la livraison');
+  await h.horloge.avancer(jours * JOUR_MS);
+  m.expeditions.splice(0, m.expeditions.length, expedition(`#${numero}`, 90, { expedieLe: new Date(Date.now() - (jours + 6) * JOUR_MS) }));
+  declencheur(m, ph, '000');
+  await p.passer(11);
+  await p.passer(16);
+  return { p, c, mailFil: '', ticket };
+}
 const envoisDu = async (h: BaseHarnais, fil: string) => [...await h.sql`select code_message, statut from envois where fil_id = ${fil} and statut <> 'annule' order by id`];
 // Dossier du fil lu par le vrai dépôt (colonnes de l'attente Futurlog et de la fiche comprises), jugé par estClos.
 const closLu = async (h: BaseHarnais, fil: string): Promise<{ closLe: Date | null; clos: boolean }> => {
@@ -93,6 +155,7 @@ describe('parcours Futurlog sur base jetable', { skip: locale ? false : 'SAV_TES
       assert.deepEqual([x[0]!.route, x[0]!.code_message, x[0]!.actions], ['flux_1_C', 'T2', ['F1']]);
       assert.deepEqual(await envoisDu(h, d.c.fil), []);
       assert.equal((await h.sql`select count(*)::int as n from tickets`)[0]!.n, 0);
+      assert.deepEqual((await photo(h)).aTraiter.filter((x) => x.motif === 'reclamation_colis_livre'), [], 'aucune exception de colis livré sans ticket');
     });
   });
 
@@ -101,7 +164,7 @@ describe('parcours Futurlog sur base jetable', { skip: locale ? false : 'SAV_TES
     let manquantes: string[];
     before(async () => {
       await h.horloge.avancer(4 * JOUR_MS);
-      manquantes = (await toutAutomatique(h, { ...Object.fromEntries(FLUX.map((f) => [`disjoncteur_${f}`, 'ferme'])), suivi_reclamation_livre: 'oui' })).manquantes;
+      manquantes = (await toutAutomatique(h, { ...Object.fromEntries(FLUX.map((f) => [`disjoncteur_${f}`, 'ferme'])), suivi_reclamation_livre: 'lever' })).manquantes;
       a = await jouer(h, monde(h, { permis: ['envoyer', 'creerTicket'] }), 'a1', '29002');
     });
     it('I : invariants de chaque passage ; un seul ticket F1, aucune relance vers Futurlog', () => {
@@ -113,15 +176,19 @@ describe('parcours Futurlog sur base jetable', { skip: locale ? false : 'SAV_TES
       assert.deepEqual((await envoisDu(h, a.c.fil))[0], { code_message: 'T2', statut: 'envoye' });
       assert.deepEqual([...await h.sql`select code_action, statut from tickets where commande = '#29002'`].map((t) => t.code_action), ['F1']);
     });
-    aFaire('FUTURLOG', 'P1 F : e-mail Futurlog lu « autre » : une exception mail_futurlog_a_lire à traiter (rupture : jobs/passage.ts, aucune exception)', async () => {
-      const f = await photo(h);
-      assert.ok(f.aTraiter.some((x) => x.motif === 'mail_futurlog_a_lire'), JSON.stringify(f.aTraiter));
+    it('P1 F : e-mail Futurlog lu « autre » : une seule exception mail_futurlog_a_lire, sur le fil de la cliente, après trois relectures ; rien en D0', async () => {
+      assert.deepEqual((await aLire(h)).map((x) => x.filId), [a.c.fil]);
+      assert.deepEqual([...await h.sql`select statut from mails_futurlog`].map((x) => x.statut), ['autre']);
+      assert.deepEqual([...await h.sql`select statut from tickets where commande = '#29002'`].map((t) => t.statut), ['cree'], 'une réponse « autre » ne lève rien');
     });
-    aFaire('FUTURLOG', 'P1 F : colis à 90, une T86, F1 levé, dossier clos à J+31 (ruptures : suivi_reclamation_livre absent, jobs/passage.ts ; F1 jamais levé, l\'attente Futurlog garde le dossier ouvert au rattachement de J+31, store/dossiers.ts requeteCloreInactifs)', async () => {
+    // Lot B (défaut 10) : la réponse « autre » de Futurlog est déjà chez l'équipe ; le colis livré ensuite ne lève rien et n'écrit aucune exception
+    // de plus, même en position `lever` ; aucun e-mail après T2 (T86 retiré) ; le dossier reste ouvert à J+31 (F1 attend la lecture de l'équipe).
+    it('P1 F : colis à 90 après une réponse « autre » de Futurlog, position lever : F1 reste ouvert, aucune exception de colis livré, aucun e-mail après T2', async () => {
       assert.deepEqual(manquantes, []);
-      assert.deepEqual((await envoisDu(h, a.c.fil)).map((x) => x.code_message), ['T2', 'T86']);
-      assert.deepEqual([...await h.sql`select statut from tickets where commande = '#29002'`].map((t) => t.statut), ['leve']);
-      assert.notEqual(await closLe(h, a.c.fil), null);
+      assert.deepEqual((await envoisDu(h, a.c.fil)).map((x) => x.code_message), ['T2']);
+      assert.deepEqual([...await h.sql`select statut from tickets where commande = '#29002'`].map((t) => t.statut), ['cree']);
+      assert.deepEqual((await photo(h)).aTraiter.filter((x) => x.motif === 'reclamation_colis_livre'), []);
+      assert.equal(await closLe(h, a.c.fil), null);
     });
   });
 
@@ -131,7 +198,10 @@ describe('parcours Futurlog sur base jetable', { skip: locale ? false : 'SAV_TES
     let p: Phase;
     let c: Cas;
     const lus: { closLe: Date | null; clos: boolean }[] = [];
+    const decides: number[] = [];
     before(async () => {
+      // creneauSuivant compte en heure d'hiver : un passage après fin mars ne lit rien. Le bloc part au début de l'hiver suivant, J+90 y reste.
+      await h.horloge.aller(new Date('2027-11-02T06:00:00Z'));
       const m = monde(h, { permis: ['envoyer', 'creerTicket'] });
       p = phase(h, m);
       const numero = '29003';
@@ -147,6 +217,7 @@ describe('parcours Futurlog sur base jetable', { skip: locale ? false : 'SAV_TES
         declencheur(m, 'a2', k);
         await p.passer(11);
         lus.push(await closLu(h, c.fil));
+        decides.push((await h.sql`select count(*)::int as n from decisions where fil_id = ${`a2a00000000d${k}`}`)[0]!.n as number);
       }
     });
     it('I : invariants de chaque passage ; un seul ticket F1, une T2, aucune relance vers Futurlog', async () => {
@@ -156,7 +227,169 @@ describe('parcours Futurlog sur base jetable', { skip: locale ? false : 'SAV_TES
     });
     it('P1 A sans nouvelle : clos_le nul et estClos faux à J+31 puis à J+90, après le message d\'une autre cliente', () => {
       assert.equal(lus.length, 2);
+      assert.deepEqual(decides, [1, 1], 'chaque message de l\'autre cliente est lu par un passage réel (créneau d\'hiver)');
       for (const l of lus) assert.deepEqual(l, { closLe: null, clos: false });
+    });
+  });
+
+  // Lot A2, rupture 8 : formule « résolue » fictive posée par l'administration (changerReglage) ; la réponse authentifiée lève F1, l'équipe la lit
+  // quand même (exception), le dossier se ferme trente jours après la réponse de Futurlog, pas avant.
+  describe('A : formule « résolue » posée, réponse de Futurlog sur F1', () => {
+    const PHRASE = 'Phrase de test fictive : votre demande est désormais réglée.';
+    let r: Awaited<ReturnType<typeof reclamation>>;
+    let manquantes: string[];
+    const lus: { closLe: Date | null; clos: boolean }[] = [];
+    before(async () => {
+      // creneauSuivant compte en heure d'hiver : l'hiver suivant, pour que chaque passage tombe dans un créneau.
+      await h.horloge.aller(new Date('2028-11-02T06:00:00Z'));
+      manquantes = (await regler(h, { formules_futurlog_resolue: PHRASE })).manquantes;
+      r = await reclamation(h, monde(h, { permis: ['envoyer', 'creerTicket'] }), 'b1', '29004', PHRASE);
+      lus.push(await apres(h, r, 'b1', r.reponseLe, 26, '026'), await apres(h, r, 'b1', r.reponseLe, 31, '031'));
+    });
+    it('I : invariants de chaque passage ; un seul ticket F1, une T2, aucune relance vers Futurlog', async () => {
+      assert.deepEqual(manquantes, []);
+      assert.deepEqual(r.p.manquements, []);
+      assert.deepEqual(r.p.m.tickets.map((t) => t.commande), ['#29004']);
+      assert.deepEqual((await envoisDu(h, r.c.fil)).map((x) => x.code_message), ['T2']);
+    });
+    it('P1 F résolue : mail lu resolue, réclamation levée (F1 répondu), une exception à lire ; ouvert à réponse+26, clos à réponse+31', async () => {
+      assert.deepEqual([...await h.sql`select statut from mails_futurlog where ticket_futurlog = ${r.ticket.numero}`].map((x) => x.statut), ['resolue']);
+      assert.equal((await h.sql`select reclamation_depuis from conversations where dossier_id = ${r.ticket.dossier}`)[0]?.reclamation_depuis ?? null, null);
+      assert.deepEqual((await aLire(h)).filter((x) => x.filId === r.c.fil).length, 1);
+      assert.deepEqual(lus.map((l) => l.clos), [false, true]);
+    });
+  });
+
+  // Lot A2, rupture 2 : aucune formule ne reconnaît la réponse (« autre ») ; l'équipe la lit dans Gmail puis clique « Réclamation réglée » (vraie action
+  // serveur). Sans le clic, le dossier reste ouvert ; après, il se ferme trente jours après le clic.
+  describe('A : réponse « autre », l\'équipe clique « Réclamation réglée »', () => {
+    let r: Awaited<ReturnType<typeof reclamation>>;
+    let cible: string;
+    let refus: string;
+    let aLireAvant: number;
+    let aLireApres: number;
+    const lus: { closLe: Date | null; clos: boolean }[] = [];
+    before(async () => {
+      await h.horloge.aller(new Date('2029-11-02T06:00:00Z'));
+      r = await reclamation(h, monde(h, { permis: ['envoyer', 'creerTicket'] }), 'c1', '29005', '');
+      lus.push(await apres(h, r, 'c1', r.reponseLe, 31, '031'));
+      const clic = new Date();
+      refus = await cliquer(h, r.p.m, 'reglerReclamationAction', { dossier: String(r.ticket.dossier), id: String(r.ticket.id) });
+      aLireAvant = (await aLire(h)).filter((x) => x.filId === r.c.fil).length;
+      cible = await cliquer(h, r.p.m, 'reglerReclamationAction', { dossier: String(r.ticket.dossier), id: String(r.ticket.id), verifie: 'oui' });
+      aLireApres = (await aLire(h)).filter((x) => x.filId === r.c.fil).length;
+      lus.push(await apres(h, r, 'c1', clic, 26, '126'), await apres(h, r, 'c1', clic, 31, '131'));
+    });
+    it('I : invariants de chaque passage ; un seul ticket F1, une T2, aucune relance vers Futurlog, aucun appel au clic', async () => {
+      assert.deepEqual(r.p.manquements, []);
+      assert.deepEqual(r.p.m.tickets.map((t) => t.commande), ['#29005']);
+      assert.deepEqual((await envoisDu(h, r.c.fil)).map((x) => x.code_message), ['T2']);
+      assert.deepEqual(r.p.m.dispatchs, []);
+    });
+    it('P1 F clic : sans la case refus ; avec, F1 levé (constat_equipe) et journalisé ; ouvert à réponse+31 sans clic, à clic+26, clos à clic+31', async () => {
+      assert.equal(refus, `/dossiers/${r.ticket.dossier}?refus=verification_reclamation`);
+      assert.equal(cible, `/dossiers/${r.ticket.dossier}?manuel=reclamation_reglee`);
+      assert.deepEqual([...await h.sql`select statut from mails_futurlog where ticket_futurlog = ${r.ticket.numero}`].map((x) => x.statut), ['autre']);
+      assert.deepEqual({ ...(await h.sql`select statut, detail from tickets where id = ${r.ticket.id}`)[0] }, { statut: 'leve', detail: 'constat_equipe' });
+      assert.deepEqual([...await h.sql`select auteur, cle, avant, apres from journal_reglages where cle = 'reclamation_reglee'`].map((x) => ({ ...x })),
+        [{ auteur: EQUIPE, cle: 'reclamation_reglee', avant: 'cree', apres: 'leve' }]);
+      assert.deepEqual(lus.map((l) => l.clos), [false, false, true]);
+    });
+    it('P1 F clic : la réponse de Futurlog à lire est marquée traitée par le même clic (la demande quitte « À traiter »)', () => {
+      assert.deepEqual([aLireAvant, aLireApres], [1, 0]);
+    });
+  });
+
+  // Lot B (D-F2 a, défaut 8) : colis à 40, F1 et T2 ; trente-cinq jours sans nouvelle (F1 de plus de trente jours) ; le colis est relu à 90, aucune
+  // réponse de Futurlog. Position `lever` : F1 levé sans e-mail (colis_livre), le dossier ne se ferme pas au passage de la levée ni à levée+26, il se
+  // ferme à levée+31. Second passage : rien de plus.
+  describe('A : colis livré sans réponse de Futurlog, position lever', () => {
+    let r: Course & { ticket: { id: number; numero: string; dossier: number } };
+    let manquantes: string[];
+    let leveLe: Date;
+    const lus: { closLe: Date | null; clos: boolean }[] = [];
+    let detail: unknown;
+    let envoyesApresT2: number;
+    before(async () => {
+      await h.horloge.aller(new Date('2030-11-04T06:00:00Z'));
+      manquantes = (await regler(h, { suivi_reclamation_livre: 'lever' })).manquantes;
+      r = await livre(h, monde(h, { permis: ['envoyer', 'creerTicket'] }), 'l1', '29006', 35);
+      envoyesApresT2 = r.p.m.envoyes.length - 1;
+      const [t] = await h.sql`select detail, resultat_le from tickets where id = ${r.ticket.id}`;
+      detail = t?.detail;
+      leveLe = new Date(t!.resultat_le as string);
+      lus.push(await closLu(h, r.c.fil));
+      lus.push(await apres(h, r, 'l1', leveLe, 26, '026'), await apres(h, r, 'l1', leveLe, 31, '031'));
+    });
+    it('I : invariants de chaque passage ; un seul ticket F1, une T2, aucune relance vers Futurlog, aucun e-mail après T2', async () => {
+      assert.deepEqual(manquantes, []);
+      assert.deepEqual(r.p.manquements, []);
+      assert.deepEqual(r.p.m.tickets.map((t) => t.commande), ['#29006']);
+      assert.deepEqual((await envoisDu(h, r.c.fil)).map((x) => x.code_message), ['T2']);
+      assert.equal(envoyesApresT2, 0);
+    });
+    it('P1 F livré, lever : F1 levé (colis_livre) sans e-mail ni exception ; réclamation levée ; pas clos à la levée (F1 de plus de 30 jours) ni à levée+26, clos à levée+31', async () => {
+      assert.equal(detail, 'colis_livre');
+      assert.deepEqual([...await h.sql`select statut from tickets where id = ${r.ticket.id}`].map((t) => t.statut), ['leve']);
+      assert.equal((await h.sql`select reclamation_depuis from conversations where dossier_id = ${r.ticket.dossier}`)[0]?.reclamation_depuis ?? null, null);
+      assert.deepEqual((await photo(h)).aTraiter.filter((x) => x.filId === r.c.fil), []);
+      assert.deepEqual(lus.map((l) => l.clos), [false, false, true]);
+    });
+  });
+
+  // Lot B, position `equipe` (défaut prudent) : même colis livré, aucune levée ; une exception reclamation_colis_livre sur le fil de la cliente, une
+  // seule après deux passages de plus ; aucun e-mail après T2.
+  describe('A : colis livré sans réponse de Futurlog, position equipe', () => {
+    let r: Course & { ticket: { id: number; numero: string; dossier: number } };
+    let manquantes: string[];
+    let exceptions: { filId: string }[];
+    before(async () => {
+      await h.horloge.aller(new Date('2031-11-03T06:00:00Z'));
+      manquantes = (await regler(h, { suivi_reclamation_livre: 'equipe' })).manquantes;
+      r = await livre(h, monde(h, { permis: ['envoyer', 'creerTicket'] }), 'e1', '29007', 3);
+      await r.p.passer(16);
+      await r.p.passer(11);
+      exceptions = (await photo(h)).aTraiter.filter((x) => x.motif === 'reclamation_colis_livre');
+    });
+    it('I : invariants de chaque passage ; un seul ticket F1, une T2, aucune relance vers Futurlog', async () => {
+      assert.deepEqual(manquantes, []);
+      assert.deepEqual(r.p.manquements, []);
+      assert.deepEqual(r.p.m.tickets.map((t) => t.commande), ['#29007']);
+      assert.deepEqual((await envoisDu(h, r.c.fil)).map((x) => x.code_message), ['T2']);
+    });
+    it('P1 F livré, equipe : F1 reste ouvert, une seule exception reclamation_colis_livre sur le fil de la cliente, après trois passages', async () => {
+      assert.deepEqual([...await h.sql`select statut, detail from tickets where id = ${r.ticket.id}`].map((t) => ({ ...t })), [{ statut: 'cree', detail: null }]);
+      assert.deepEqual(exceptions.map((x) => x.filId), [r.c.fil]);
+    });
+  });
+
+  // Revue de l'intégration (2026-11-21) : formule « reçue » fictive posée, aucun séparateur. Futurlog répond sur le fond et recopie dessous son accusé de
+  // réception : sans séparateur, le mail ne peut pas être lu « reçue » (ce serait une réponse de fond perdue, puis F1 levé au colis livré sans lecture).
+  // Le mail est « autre » : une exception à lire ; le colis relu à 90, position lever, ne lève rien.
+  describe('A : formule « reçue » posée sans séparateur, réponse de fond avec l\'accusé recopié', () => {
+    const RECUE = 'Phrase fictive : nous avons bien reçu votre demande et la traitons.';
+    let r: Awaited<ReturnType<typeof reclamation>>;
+    let manquantes: string[];
+    before(async () => {
+      await h.horloge.aller(new Date('2032-11-02T06:00:00Z'));
+      manquantes = (await regler(h, { formules_futurlog_recue: RECUE, suivi_reclamation_livre: 'lever' })).manquantes;
+      const fond = 'Le transporteur nous confirme la perte du colis, nous revenons vers vous.\n\n-------- Message précédent --------\n';
+      r = await reclamation(h, monde(h, { permis: ['envoyer', 'creerTicket'] }), 'g1', '29008', `${fond}${RECUE}`);
+      r.p.m.expeditions.splice(0, r.p.m.expeditions.length, expedition('#29008', 90, { expedieLe: new Date(Date.now() - 12 * JOUR_MS) }));
+      declencheur(r.p.m, 'g1', '000');
+      await r.p.passer(11);
+      await r.p.passer(16);
+    });
+    it('I : invariants de chaque passage ; un seul ticket F1, une T2, aucune relance vers Futurlog', async () => {
+      assert.deepEqual(manquantes, []);
+      assert.deepEqual(r.p.manquements, []);
+      assert.deepEqual(r.p.m.tickets.map((t) => t.commande), ['#29008']);
+      assert.deepEqual((await envoisDu(h, r.c.fil)).map((x) => x.code_message), ['T2']);
+    });
+    it('P1 F accusé recopié : mail lu « autre », une exception à lire sur le fil ; colis à 90 en position lever : F1 reste ouvert', async () => {
+      assert.deepEqual([...await h.sql`select statut from mails_futurlog where ticket_futurlog = ${r.ticket.numero}`].map((x) => x.statut), ['autre']);
+      assert.equal((await aLire(h)).filter((x) => x.filId === r.c.fil).length, 1);
+      assert.deepEqual([...await h.sql`select statut, detail from tickets where id = ${r.ticket.id}`].map((t) => ({ ...t })), [{ statut: 'cree', detail: null }]);
     });
   });
 

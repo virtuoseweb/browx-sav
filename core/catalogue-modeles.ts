@@ -242,7 +242,7 @@ export const MODELES_CATALOGUE: readonly ModeleCatalogue[] = [
     variables: ["prenom", "numero_commande_renvoi", "lien_suivi"],
     valeurs: [],
     conditionsDeFait: ["Commande de renvoi expédiée (état Futurlog 40 ou plus, suivi présent)", "Un seul envoi de ce modèle par commande de renvoi", "Identité par la voie 1 seule : même adresse que la commande, expéditeur authentifié, sans Reply-To différent (core/route.ts:1616-1618) ; en voie 2 ou 3, la demande va à l’équipe"],
-    statut: "inactif_reglage", manques: ["suit RENVOI_COMMANDE_CREEE (geste_renvoi coupé par défaut) ; lien de suivi du renvoi relu à l’envoi"], feuVertEquipe: false, etapeApres: "close", attenteDe: "evenement",
+    statut: "inactif_reglage", manques: ["suit RENVOI_COMMANDE_CREEE (geste_renvoi coupé par défaut) ; lien de suivi du renvoi relu à l’envoi"], feuVertEquipe: false, etapeApres: "close", attenteDe: "aucune", // lot B (h12/auto-futurlog.md D-F10) : le renvoi parti règle la réclamation, rien n’est plus attendu
   },
   {
     code: "T49", nomRegistre: "PIECES_SANS_EMBALLAGE", nom: "Sans emballage : photo des produits reçus", famille: "reclamation", role: "question", fichier: "client-pieces-sans-emballage.fr.md",

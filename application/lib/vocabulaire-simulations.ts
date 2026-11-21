@@ -237,7 +237,7 @@ export const MOTIFS_REPONSE: Record<string, string> = {
   livre_non_recu_verifications: 'Colis livré mais non reçu : la réponse demande les vérifications d’usage.',
   t9_precision: 'Le message n’est pas clair : la réponse demande une précision.',
   dossier_valide_f2_t5: 'Demande déjà validée par votre équipe : prise en charge de l’erreur de produit.',
-  dossier_valide_f3_t8: 'Demande déjà validée par votre équipe : prise en charge du colis non reçu.',
+  dossier_valide_f3_t8: 'Demande déjà validée par votre équipe : réclamation du colis non reçu ouverte chez Futurlog, sans e-mail à la cliente.',
   pieces_rattachees: 'Les pièces reçues sont rattachées à la demande.',
 };
 

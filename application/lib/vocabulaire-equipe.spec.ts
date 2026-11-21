@@ -92,7 +92,7 @@ describe('motifs : chaque motif de libelles.ts est traduit ou réservé, jamais 
     'envoi_annule_commande_en_preparation_en_retard', 'envoi_annule_mouvement_plus_recent', 'reponse_attente_suite_equipe',
     'envoi_annule_trop_tard_a_revoir', 'envoi_annule_commande_deja_traitee',
     'envoi_annule_conversation_gelee', 'envoi_annule_conversation_deux_questions', 'envoi_annule_conversation_relance_hors_echeance', 'envoi_annule_conversation_sujet_pris', 'envoi_annule_ombre_seule',
-    'ticket_commande_deja_traitee', 'ticket_commande_illisible',
+    'ticket_commande_deja_traitee', 'ticket_commande_illisible', 'mail_futurlog_a_lire', 'reclamation_colis_livre', 'echeance_sans_reponse',
     'commande_en_preparation_trop_ancienne', 'intention_produit_defectueux_sans_flux',
   ];
   it('les motifs du graphe sont exactement ceux de libelles.ts', () => {

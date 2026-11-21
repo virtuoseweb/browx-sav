@@ -50,6 +50,10 @@ describe('réglages de l\'application : clés et valeurs', () => {
       'renvoi_apres_perte', 'reponse_base_max_par_passage', 'reponse_base_max_par_jour',
       // H13 : périmètre du remboursement par le service (réglage d'argent).
       'remboursement_perimetre',
+      // Lot A2 : lecture des e-mails Futurlog (formules par statut, séparateur de l'historique), vides par défaut.
+      'formules_futurlog_recue', 'formules_futurlog_resolue', 'futurlog_separateur_historique',
+      // Lot B : colis livré pendant une réclamation (`equipe` par défaut, `lever` réservé à l'administration).
+      'suivi_reclamation_livre',
     ]);
     assert.ok(FLUX.includes('precision') && FLUX.includes('flux_4'));
   });
@@ -168,6 +172,23 @@ describe('lot L3 (conversation) : trois réglages à deux positions et deux dél
     assert.deepEqual(eq.insertions, []);
     assert.equal((await changerReglage(baseFactice('equipe').base, { ...d, role: 'admin', cle: 'fin_attente_sans_reponse', valeur: 'clore' })).issue, 'change');
   });
+  // Lot B (h12/auto-futurlog.md §3) : `lever` fait lever seul la réclamation d'un colis livré : administration et panneau ; `equipe` : tout membre.
+  it('colis livré pendant une réclamation : equipe (défaut) ou lever ; lever exige l\'administration et le panneau, journalisé ; l\'équipe revient à equipe', async () => {
+    assert.equal(valeurEffective('suivi_reclamation_livre', null), 'equipe');
+    for (const v of ['equipe', 'lever']) assert.equal(validerReglage('suivi_reclamation_livre', v), v);
+    for (const v of ['oui', 'Lever', '', 'auto', 'coupe']) assert.throws(() => validerReglage('suivi_reclamation_livre', v), refus('valeur_invalide'), v);
+    assert.throws(() => valeurEffective('suivi_reclamation_livre', 'n_importe'), /valeur inconnue/);
+    const eq = baseFactice(null);
+    await assert.rejects(changerReglage(eq.base, { ...d, role: 'equipe', cle: 'suivi_reclamation_livre', valeur: 'lever', panneau: true }), refus('reserve_admin'));
+    const sans = baseFactice(null);
+    await assert.rejects(changerReglage(sans.base, { ...d, role: 'admin', cle: 'suivi_reclamation_livre', valeur: 'lever' }), refus('panneau_requis'));
+    assert.deepEqual([...eq.insertions, ...sans.insertions], []);
+    const avec = baseFactice(null);
+    assert.equal((await changerReglage(avec.base, { ...d, role: 'admin', cle: 'suivi_reclamation_livre', valeur: 'lever', panneau: true, mesure: null })).issue, 'change');
+    const l = avec.insertions.map((i) => JSON.parse(i) as Record<string, unknown>).find((v) => 'auteur' in v)!;
+    assert.deepEqual([l.cle, l.avant, l.apres, l.motif], ['suivi_reclamation_livre', null, 'lever', 'panneau']);
+    assert.equal((await changerReglage(baseFactice('lever').base, { ...d, role: 'equipe', cle: 'suivi_reclamation_livre', valeur: 'equipe' })).issue, 'change');
+  });
 });
 
 describe('sens de sûreté : ce qui arrête est permis à tous, ce qui peut faire partir des envois est réservé', () => {
@@ -235,6 +256,11 @@ describe('sens de sûreté : ce qui arrête est permis à tous, ce qui peut fair
       // H13, fin : réexpédition après une perte : administration dans les deux sens.
       ['renvoi_apres_perte', null, 'oui', 'depart'], ['renvoi_apres_perte', 'oui', 'non', 'depart'],
       ['remboursement_perimetre', null, 'fiches_a_montant', 'depart'], ['remboursement_perimetre', 'fiches_a_montant', 'annulations_du_service', 'depart'],
+      // Lot A2 : formules et séparateur Futurlog : administration dans les deux sens (vider compris).
+      ['formules_futurlog_recue', null, 'Nous avons bien reçu', 'depart'], ['formules_futurlog_resolue', 'Demande close', '', 'depart'],
+      ['futurlog_separateur_historique', null, 'Fin du commentaire', 'depart'], ['futurlog_separateur_historique', 'Fin du commentaire', '', 'depart'],
+      // Lot B : colis livré pendant une réclamation : revenir à `equipe` = arrêt ; `lever` = départ (administration, panneau).
+      ['suivi_reclamation_livre', null, 'equipe', 'arret'], ['suivi_reclamation_livre', 'equipe', 'lever', 'depart'],
       // H13, fin (§4) : plafonds de la réponse tirée de la base : baisser = arrêt (absent : 5 et 30), monter ou garder = départ, avant illisible = départ.
       ['reponse_base_max_par_passage', null, '4', 'arret'], ['reponse_base_max_par_passage', null, '6', 'depart'], ['reponse_base_max_par_passage', '8', '5', 'arret'],
       ['reponse_base_max_par_jour', null, '29', 'arret'], ['reponse_base_max_par_jour', null, '31', 'depart'], ['reponse_base_max_par_jour', 'x', '1', 'depart'],
@@ -382,6 +408,37 @@ describe('lot L13 : journal des destinataires d\'alertes (jamais une adresse)', 
     assert.equal(destinatairesDeLEquipe('a@equipe.test,b@equipe.test', new Set(['a@equipe.test', 'b@equipe.test'])), 'a@equipe.test,b@equipe.test');
     assert.equal(destinatairesDeLEquipe('', new Set()), '');
     assert.throws(() => destinatairesDeLEquipe('a@equipe.test,x@autre.test', new Set(['a@equipe.test'])), refus('valeur_invalide'));
+  });
+});
+
+describe('lot A2 : formules et séparateur des e-mails Futurlog (administration et panneau dans les deux sens, journal sans texte)', () => {
+  const d = { auteur: 'equipe@exemple.test', confirme: true, verifie: false };
+  const FORMULE = 'Votre demande fictive est close\nDemande fictive traitee';
+  it('valeur canonique : lignes jointes par un saut, vide permis ; chiffre, marqueur Zendesk, ligne trop courte ou espaces autour : refusés', () => {
+    assert.equal(valeurEffective('formules_futurlog_resolue', null), '');
+    assert.equal(validerReglage('formules_futurlog_resolue', FORMULE), FORMULE);
+    assert.equal(validerReglage('formules_futurlog_resolue', ''), '');
+    for (const v of ['Ticket 106613 clos', '##- Veuillez saisir votre réponse au-dessus de cette ligne -##', 'court', ' Votre demande fictive est close', 'A\n\nB']) {
+      assert.throws(() => validerReglage('formules_futurlog_resolue', v), refus('valeur_invalide'), v);
+    }
+    assert.equal(validerReglage('futurlog_separateur_historique', 'Fin du commentaire fictif'), 'Fin du commentaire fictif');
+    assert.throws(() => validerReglage('futurlog_separateur_historique', 'Ligne une\nLigne deux'), refus('valeur_invalide'));
+  });
+  it('équipe : refusée pour poser comme pour vider, sans écriture ; administration : panneau exigé ; journal : un nombre de phrases, jamais le texte', async () => {
+    for (const [cle, avant, valeur] of [['formules_futurlog_resolue', null, FORMULE], ['formules_futurlog_recue', 'Bien recu fictif', ''], ['futurlog_separateur_historique', 'Fin du commentaire', '']] as const) {
+      const e = baseFactice(avant);
+      await assert.rejects(changerReglage(e.base, { ...d, role: 'equipe', cle, valeur, panneau: true }), refus('reserve_admin'), cle);
+      assert.deepEqual(e.insertions, [], cle);
+      const sans = baseFactice(avant);
+      await assert.rejects(changerReglage(sans.base, { ...d, role: 'admin', cle, valeur }), refus('panneau_requis'), cle);
+      assert.deepEqual(sans.insertions, [], cle);
+    }
+    const a = baseFactice('Bien recu fictif');
+    assert.equal((await changerReglage(a.base, { ...d, role: 'admin', cle: 'formules_futurlog_resolue', valeur: FORMULE, panneau: true })).issue, 'change');
+    const j = a.insertions.find((i) => i.includes('"auteur"'))!;
+    assert.ok(j.includes('"avant":"1"') && j.includes('"apres":"2"') && j.includes('"motif":"panneau"'), j);
+    assert.ok(!/close|recu|traitee/i.test(j), 'aucun texte de formule au journal');
+    assert.ok(a.insertions.some((i) => i.includes('Votre demande fictive est close')), 'la formule est écrite dans les paramètres');
   });
 });
 

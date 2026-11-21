@@ -51,6 +51,8 @@ export const FICHE = {
   valider: 'Valider la réclamation',
   envoiCoupe: 'L’envoi automatique est coupé pour ce type de demande : la validation est gardée, la réclamation ne part pas tant qu’il reste coupé.',
   envoiOuvert: 'Une fois validée, le service relit tout et envoie la réclamation, puis la réponse type à la cliente.',
+  // F3 seul (core/route.ts, rupture 9) : aucun e-mail à la cliente à l'envoi de la réclamation (revue de l'intégration, 2026-11-21).
+  envoiOuvertF3: 'Une fois validée, le service relit tout et envoie la réclamation à Futurlog. Aucun e-mail ne part à la cliente : quand Futurlog a répondu, c’est à vous de lui écrire.',
   indisponible: 'Validation indisponible : le service ne peut pas être lancé depuis l’application pour le moment.',
   priseEnMain: 'Vous vous occupez de cette demande : rendez-la au service pour valider la réclamation.',
   refusHumain: 'Ne pas valider ne fait rien partir : la demande reste à vous.',
@@ -205,7 +207,7 @@ function Formulaire({ p, o }: { p: PropsFiche; o: OffreValidation }) {
           <span>{FICHE.confirme}</span>
         </label>
       </fieldset>
-      <p className="caption secondaire marge-nulle" data-envoi-reclamation={p.envoiOuvert[o.code] ? 'ouvert' : 'coupe'}>{p.envoiOuvert[o.code] ? FICHE.envoiOuvert : FICHE.envoiCoupe}</p>
+      <p className="caption secondaire marge-nulle" data-envoi-reclamation={p.envoiOuvert[o.code] ? 'ouvert' : 'coupe'}>{p.envoiOuvert[o.code] ? (o.code === 'F3' ? FICHE.envoiOuvertF3 : FICHE.envoiOuvert) : FICHE.envoiCoupe}</p>
       <div className="dm-envoyer">
         <BoutonAction className="bouton bouton-principal" disabled={bloque !== null} decrit={bloque === null ? undefined : 'fiche-raison'} attributs={{ 'data-valider': '' }}>{FICHE.valider}</BoutonAction>
         {bloque !== null && <p id="fiche-raison" className="dm-raison marge-nulle" data-raison>{bloque}</p>}

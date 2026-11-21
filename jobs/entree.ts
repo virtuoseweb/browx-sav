@@ -17,7 +17,8 @@
 //                               exclus (plafond_envois_passage, store/db.ts ; R15 c)
 // contexte.ticketF1             tickets F1 des commandes lues (table tickets, store/db.ts, resumerTicketsF1) : une issue inconnue
 //                               (prevu, ambigu) sur l'une d'elles donne 'ambigu', sinon un ticket créé 'confirme', sinon null. Rejeu : null, sauf rejeu chaîné (EtatSimule)
-// contexte.rebondNotreEnvoi     false : aucun envoi en ombre, un rebond est toujours celui d'un autre et le fil est écarté avant
+// contexte.rebondNotreEnvoi     false : le routeur ne le lit pas ; un rebond reçu après notre envoi est reconnu par rebondApresNotreEnvoi (lot E) dans
+//                               la branche deja_decide de jobs/passage.ts, qui écrit l'exception R15 a (store/rebonds.ts)
 // contexte.ticketF1Ouvert       même lecture : un ticket F1 non en échec (aucune fermeture connue). Lu seulement sous
 //                               rebondNotreEnvoi, figé à false : sans effet (aucune exception urgente R15 a) tant que nos rebonds ne
 //                               sont pas reconnus (phase 3). Rejeu : false, sauf rejeu chaîné (EtatSimule)
@@ -86,8 +87,8 @@ import { citationDeLaBoutique, enteteDeCitationA, estPiedDeMessagerie, normalise
 import { PIECE_MIN_KO, partNonLatine } from '../core/route.ts';
 import { CONVERSATION_INITIALE, RELANCE_DE, apresEnvoi, apresReponse, auReposPourFormule, conversationLue, echeancesSimulees, repriseDuNumero } from '../core/conversation.ts';
 import type { Delais, EtatConversation, RefusEnvoi } from '../core/conversation.ts';
-import { lireCorpsFuturlog } from '../core/futurlog-mail.ts';
-import type { StatutMailFuturlog } from '../core/futurlog-mail.ts';
+import { SANS_REGLAGE, lireCorpsFuturlog } from '../core/futurlog-mail.ts';
+import type { ReglagesMailFuturlog, SectionLue, StatutMailFuturlog } from '../core/futurlog-mail.ts';
 import { estJourOuvre, partiesParis } from '../core/route/calendrier.ts';
 import { chiffres, formaterNumero, numerosStricts } from '../core/route/numero.ts';
 import type {
@@ -151,6 +152,22 @@ export function nosEnvois(lus: { messageIds: string[]; gmailIds: string[]; atten
 
 export const estNotreEnvoi = (m: MessageGmail, nos: Pick<NosEnvois, 'messageIds' | 'gmailIds'>): boolean =>
   nos.gmailIds.has(m.id) || (m.entetes['message-id'] !== undefined && nos.messageIds.has(idNormalise(m.entetes['message-id'])));
+
+// Lot E (rupture 15, h12/auto-futurlog.md D-F8) : id Gmail du premier rebond reçu après le dernier de nos envois (service ou application, `nos`
+// fusionné) et que la cliente n'a pas suivi d'un message : l'adresse ne fonctionne plus, notre envoi n'est pas arrivé. Un rebond d'avant notre envoi
+// n'en est pas un (il ne dit rien de lui), un fil sans envoi de nous non plus, et dès que la cliente écrit de nouveau elle est joignable. Les
+// messages sont lus par date (puis ordre du fil) ; un brouillon n'est pas un message. Un id, jamais un texte ni une adresse.
+export function rebondApresNotreEnvoi(fil: FilGmail, nos: Pick<NosEnvois, 'messageIds' | 'gmailIds'>, boite: string): string | null {
+  const ms = fil.messages.map((m, i) => ({ m, i })).filter((x) => !x.m.labelIds.includes('DRAFT'))
+    .sort((a, b) => (a.m.date - b.m.date) || (a.i - b.i)).map((x) => x.m);
+  const dernierEnvoi = ms.findLastIndex((m) => estNotreEnvoi(m, nos));
+  if (dernierEnvoi < 0) return null;
+  const apres = ms.slice(dernierEnvoi + 1);
+  const rebond = apres.findIndex((m) => estRebond(m) && !estNotreEnvoi(m, nos));
+  if (rebond < 0) return null;
+  const suivi = apres.slice(rebond + 1).some((m) => !estRebond(m) && !estReponseAutomatique(m) && !deLEquipe(m, boite));
+  return suivi ? null : apres[rebond]!.id;
+}
 
 // Une de nos réponses d'attente automatiques (MESSAGES_ATTENTE) : seule exception à « jamais deux réponses » pour l'envoi de l'équipe.
 export const estNotreAttente = (m: MessageGmail, nos: NosEnvois): boolean => nos.attente !== undefined && estNotreEnvoi(m, nos.attente);
@@ -581,16 +598,19 @@ export function authentifieParGoogle(m: MessageGmail, domaine: string): boolean 
 // Le n° doit encore être connu en base (store/enquetes.ts) : un inconnu est écarté et compté, jamais rattaché.
 export const DOMAINE_FUTURLOG = 'futurlog.zendesk.com';
 
+// `section` (lot A2) : où la formule a été cherchée ; le magasin en tire le statut retenu selon le code du ticket (statutRetenu : F2 et F7 restent
+// `autre` tant que le séparateur de l'historique n'est pas réglé).
 export type MailFuturlog =
-  | { type: 'lu'; ticket: string; statut: StatutMailFuturlog; messageGmail: string; recuLe: number }
+  | { type: 'lu'; ticket: string; statut: StatutMailFuturlog; section: SectionLue; messageGmail: string; recuLe: number }
   | { type: 'ecarte'; raison: 'non_authentifie' | 'sans_marqueur' | 'sans_ticket' | 'ticket_ambigu' };
 
-// null : le message ne vient pas du domaine Futurlog (il n'est pas un e-mail de suivi de ticket).
-export function lireMailFuturlog(m: MessageGmail): MailFuturlog | null {
+// null : le message ne vient pas du domaine Futurlog (il n'est pas un e-mail de suivi de ticket). `r` : formules et séparateur réglés (store/enquetes.ts
+// lireReglagesFuturlog) ; sans réglage, tout e-mail lu est `autre`.
+export function lireMailFuturlog(m: MessageGmail, r: ReglagesMailFuturlog = SANS_REGLAGE): MailFuturlog | null {
   if (domaineDe(m.de.adresse) !== DOMAINE_FUTURLOG) return null;
   if (!authentifieParGoogle(m, DOMAINE_FUTURLOG)) return { type: 'ecarte', raison: 'non_authentifie' };
-  const l = lireCorpsFuturlog(m.texte);
-  return l.type === 'ecarte' ? l : { type: 'lu', ticket: l.ticket, statut: l.statut, messageGmail: m.id, recuLe: m.date };
+  const l = lireCorpsFuturlog(m.texte, r);
+  return l.type === 'ecarte' ? l : { type: 'lu', ticket: l.ticket, statut: l.statut, section: l.section, messageGmail: m.id, recuLe: m.date };
 }
 
 // Rejeu (jobs/passage.ts --rejeu) : le fil tel qu'au moment du message de la cliente, coupé avant le premier message de

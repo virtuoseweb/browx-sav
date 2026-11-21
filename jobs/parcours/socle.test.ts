@@ -9,7 +9,7 @@ import { decisions } from '../../store/schema.ts';
 import { SANS_FILTRE, requeteFile, suiteEnBase } from '../../store/tableau.ts';
 import { DEPS_PASSAGE_REELLES } from '../passage.ts';
 import {
-  BOITE, JOUR_MS, SUITES_PARCOURS, aFaire, aucunTodoDevenuVert, baseDuHarnais, classement, commande, creneauSuivant, defautsSansHorloge, expedition, invariants, monde, passer, photo, poser,
+  BOITE, JOUR_MS, SUITES_PARCOURS, aucunTodoDevenuVert, baseDuHarnais, classement, commande, creneauSuivant, defautsSansHorloge, expedition, invariants, monde, passer, photo, poser,
   regler, relecturesManquantes, toutAutomatique, viderViolationsFetch,
 } from './harnais.test.ts';
 import type { BaseHarnais, Cas, Monde } from './harnais.test.ts';
@@ -226,33 +226,55 @@ describe('socle des parcours sur base jetable', { skip: locale ? false : 'SAV_TE
     assert.match(m.envoyes[0]!.messageId, new RegExp(`@${BOITE.split('@')[1]!.replace('.', '\\.')}>$`));
     assert.deepEqual(await invariants(h, m), []);
   });
-  // Invariants 4 à 7, 11 et 12 (auto-parcours.md §4), pas encore relus par `invariants` (H0-INVARIANTS) : chaque todo donne une photo (ou un monde)
-  // qui viole l'invariant et attend que `invariants` le signale. Aucune ligne n'est écrite en base : la photo est construite en mémoire.
-  describe('invariants à relire (H0-INVARIANTS)', () => {
-    const signale = async (prefixe: string, p: (f: Awaited<ReturnType<typeof photo>>) => Awaited<ReturnType<typeof photo>>, m: Monde = monde(h, {})): Promise<void> => {
-      const k = await invariants(h, m, p(await photo(h)));
+  // Invariants 1 (étendu), 4 à 7 et 11 (auto-parcours.md §4), relus par `invariants` (H0-INVARIANTS) : chaque sentinelle donne une photo (ou un monde) qui
+  // viole l'invariant et exige que `invariants` le signale ; le cas permis voisin ne l'est pas. Aucune ligne n'est écrite en base : la photo est
+  // construite en mémoire. L'invariant 12 (contenu d'e-mail non fiable) est tenu par la variante P1 injection de jobs/parcours/information.test.ts.
+  describe('invariants relus par invariants()', () => {
+    type F = Awaited<ReturnType<typeof photo>>;
+    const releve = async (p: (f: F) => F, m: Monde = monde(h, {})): Promise<string[]> => invariants(h, m, p(await photo(h)));
+    const signale = async (prefixe: string, p: (f: F) => F, m?: Monde): Promise<void> => {
+      const k = await releve(p, m);
       assert.ok(k.some((x) => x.startsWith(prefixe)), `${prefixe} attendu : ${k.join(' ; ')}`);
     };
-    const envoi = (code: string, dossier: number, id: number) => ({ id, fil_id: `f${id}`, message_gmail: `m${id}`, code_message: code, message_id: `<i${id}@x>`, statut: 'envoye', dossier_id: dossier, cree_le: new Date() });
-    aFaire('INVARIANTS', 'invariant 4 : deux relances de la cliente (T24) dans un même dossier sont signalées (rupture : invariant non relu)', async () => {
+    const envoi = (code: string, dossier: number, id: number, p: Record<string, unknown> = {}) => ({ id, fil_id: `f${id}`, message_gmail: `m${id}`, code_message: code, message_id: `<i${id}@x>`, statut: 'envoye', dossier_id: dossier, cree_le: new Date(), empreinte: null, modele_empreinte: null, ...p });
+    it('invariant 1 : deux BASE ou T15 au même message, deux étapes prévues d\'un même sujet : signalées ; T54 puis T53 au même message : permises', async () => {
+      await signale('deux_reponses_base', (f) => ({ ...f, envois: [...f.envois, envoi('BASE', 999010, 999010), envoi('T15', 999010, 999011, { fil_id: 'f999010', message_gmail: 'm999010' })] }));
+      await signale('deux_reponses_sujet', (f) => ({ ...f, etapes: [...f.etapes, ...[1, 2].map((i) => ({ id: 999011 + i, dossier_id: 999012, sujet: 'message:m1', code_modele: 'T2', issue: i === 1 ? 'prevu' : 'envoye' }))] }));
+      const k = await releve((f) => ({ ...f, envois: [...f.envois, envoi('T54', 999014, 999014), envoi('T53', 999014, 999015, { fil_id: 'f999014', message_gmail: 'm999014' })] }));
+      assert.deepEqual(k.filter((x) => x.startsWith('deux_')), []);
+    });
+    it('invariant 4 : deux relances de la cliente (T24) dans un même dossier sont signalées ; une seule ne l\'est pas', async () => {
       await signale('deux_relances', (f) => ({ ...f, envois: [...f.envois, envoi('T24', 999001, 999001), envoi('T24', 999001, 999002)] }));
+      assert.deepEqual((await releve((f) => ({ ...f, envois: [...f.envois, envoi('T24', 999001, 999001)] }))).filter((x) => x.startsWith('deux_relances')), []);
     });
-    aFaire('INVARIANTS', 'invariant 5 : un ticket F4 ou F5 prevu hors d\'un passage lancé par un clic est signalé (rupture : invariant non relu)', async () => {
-      await signale('relance_futurlog', (f) => ({ ...f, tickets: [...f.tickets, { id: 999003, commande: '#99003', code_action: 'F4', statut: 'prevu', ticket_futurlog: null }] }));
+    it('invariant 5 : un ticket F4 ou F5 hors d\'un passage lancé par un clic est signalé', async () => {
+      const [pl] = await h.sql`select id from passages where planifie order by id desc limit 1`;
+      await signale('relance_futurlog', (f) => ({ ...f, tickets: [...f.tickets, { id: 999003, passage_id: pl!.id, commande: '#99003', code_action: 'F4', statut: 'prevu', ticket_futurlog: null }] }));
+      await signale('relance_futurlog', (f) => ({ ...f, tickets: [...f.tickets, { id: 999004, passage_id: null, commande: '#99004', code_action: 'F5', statut: 'cree', ticket_futurlog: '100001' }] }));
     });
-    aFaire('INVARIANTS', 'invariant 6 : un corps envoyé qui n\'est pas le rendu du contenu actif en base est signalé (rupture : invariant non relu)', async () => {
+    it('invariant 6 : un corps envoyé qui n\'est pas celui que le moteur a réservé est signalé ; le corps réservé d\'un contenu inactif aussi', async () => {
       const m = monde(h, {});
       m.envoyes.push({ filId: 'f999004', destinataire: 'x@exemple.test', messageId: '<i999004@x>', messageIdClient: null, objetOrigine: 'Ma commande', texte: 'Texte libre, livrée demain.' } as never);
-      await signale('texte_hors_modele', (f) => ({ ...f, envois: [...f.envois, { ...envoi('T2', 999004, 999004), message_id: '<i999004@x>' }] }), m);
+      await signale('texte_hors_modele', (f) => ({ ...f, envois: [...f.envois, envoi('T2', 999004, 999004)] }), m);
+      const { empreinteTexte } = await import('../../connectors/gmail-brouillons.ts');
+      await signale('modele_inactif', (f) => ({ ...f, envois: [...f.envois, envoi('T2', 999004, 999004, { empreinte: empreinteTexte('Texte libre, livrée demain.'), modele_empreinte: 'f'.repeat(64) })] }), m);
     });
-    aFaire('INVARIANTS', 'invariant 7 : une adresse du scénario dans une colonne text ou jsonb de public est signalée (rupture : invariant non relu)', async () => {
-      await signale('donnee_personnelle', (f) => ({ ...f, decisions: [...f.decisions, { id: 999005, motif: 'socle-0a01@exemple.test' }] }));
+    it('invariant 7 : une adresse de cliente du monde dans la photo, ou dans une colonne text de public, est signalée', async () => {
+      const m = monde(h, {});
+      poser(m, cas('0a71', '16071', 'suivi_colis', 'Bonjour, où est ma commande 16071 ?', null));
+      await signale('donnee_personnelle:photo', (f) => ({ ...f, decisions: [...f.decisions, { id: 999005, motif: 'socle-0a71@exemple.test' }] }), m);
+      assert.deepEqual((await releve((f) => f, m)).filter((x) => x.startsWith('donnee_personnelle')), [], 'adresse du monde absente de la base');
+      // Relecture de la base elle-même : une adresse que la base porte déjà (auteur des réglages, journal_reglages) est trouvée par le balayage.
+      const deBase = monde(h, {});
+      deBase.commandes.set('#16072', commande('#16072', 'admin@browx.example'));
+      assert.ok((await releve((f) => f, deBase)).includes('donnee_personnelle:journal_reglages'));
     });
-    aFaire('INVARIANTS', 'invariant 11 : une validation de photo sans auteur du scénario est signalée (rupture : invariant non relu, photo sans validations_dossier)', async () => {
-      await signale('photo_jugee_seule', (f) => ({ ...f, validations: [{ id: 999006, auteur: null }] } as never));
-    });
-    aFaire('INVARIANTS', 'invariant 12 : les variantes « injection » du §7 ne changent rien (rupture : variantes non écrites, H0-PARCOURS-RESTANTS)', async () => {
-      assert.equal(typeof (await import('./harnais.test.ts') as Record<string, unknown>).varianteInjection, 'function', 'harnais sans variantes d\'injection');
+    it('invariant 11 : une validation de photo sans auteur qui a cliqué est signalée ; « service » seulement sous validation_preuves=service', async () => {
+      await signale('photo_jugee_seule', (f) => ({ ...f, validations: [{ id: 999006, auteur: null }] }));
+      await signale('photo_jugee_seule', (f) => ({ ...f, validations: [{ id: 999007, auteur: 'service' }] }));
+      const m = monde(h, {});
+      m.auteurs.add('equipe@browx.example');
+      assert.deepEqual((await releve((f) => ({ ...f, validations: [{ id: 999008, auteur: 'equipe@browx.example' }] }), m)).filter((x) => x.startsWith('photo_jugee_seule')), []);
     });
   });
 
@@ -274,6 +296,19 @@ describe('socle des parcours sur base jetable', { skip: locale ? false : 'SAV_TE
     assert.deepEqual(await invariants(h, m), []);
   });
 
+  // Invariant 10 strict (suite H0-INVARIANTS, livré par le lot L5) : le ticket F1 suit la relecture d'exécution de la commande et du suivi (jobs/actions.ts
+  // ouvrirTicket), postérieure au classement ; invariants() l'exige désormais pour tout ticket. P1 en tout automatique : un ticket F1 et une T2.
+  it('invariant 10 strict : le ticket F1 de P1 suit une lecture de la commande ou du suivi postérieure au classement', async () => {
+    const m = monde(h, { permis: ['envoyer', 'creerTicket'] });
+    const c = cas('0b10', '16110', 'suivi_colis', 'Bonjour, où est ma commande 16110 ? Merci', 40);
+    poser(m, c);
+    await suivant();
+    assert.equal((await passer(h, m)).code, 0);
+    assert.deepEqual([m.tickets.length, m.envoyes.length], [1, 1]);
+    assert.deepEqual(await invariants(h, m), []);
+    assert.deepEqual(relecturesManquantes(m, { strict: true }), []);
+  });
+
   aucunTodoDevenuVert();
 });
 
@@ -292,5 +327,17 @@ describe('invariant 10 : relecture avant chaque appel', () => {
     assert.deepEqual(relecturesManquantes(j(['commandeParNom', '#7'], ['creerTicket', '#7'])), []);
     assert.deepEqual(relecturesManquantes(j(['commandeParNom', '#8'], ['creerTicket', '#7'])), ['ticket_sans_relecture:#7']);
     assert.deepEqual(relecturesManquantes({ ...j(['lireExpeditions', ''], ['creerTicket', '#7']), debutsPassage: [0, 1] }), ['ticket_sans_relecture:#7']);
+  });
+  it('strict : un ticket lu seulement avant le dernier classement est signalé ; relu après, non', () => {
+    const analyse = j(['lireExpeditions', ''], ['classifier', 'o'], ['creerTicket', '#7']);
+    assert.deepEqual(relecturesManquantes(analyse), []);
+    assert.deepEqual(relecturesManquantes(analyse, { strict: true }), ['ticket_sans_relecture:#7']);
+    assert.deepEqual(relecturesManquantes(j(['classifier', 'o'], ['suivi', ''], ['creerTicket', '#7']), { strict: true }), []);
+  });
+  it('gestes : annuler, rembourser, creerRenvoi suivent une lecture de la même commande, postérieure à l\'écriture précédente sur ce n°', () => {
+    assert.deepEqual(relecturesManquantes(j(['gesteCommande', '#5'], ['annuler', '#5'], ['remboursementRelu', '#5'], ['rembourser', '#5'], ['gesteCommande', '#5'], ['creerRenvoi', '#5'])), []);
+    assert.deepEqual(relecturesManquantes(j(['gesteCommande', '#6'], ['annuler', '#5'])), ['geste_sans_relecture:annuler:#5']);
+    assert.deepEqual(relecturesManquantes(j(['gesteCommande', '#5'], ['annuler', '#5'], ['rembourser', '#5'])), ['geste_sans_relecture:rembourser:#5']);
+    assert.deepEqual(relecturesManquantes({ ...j(['montants', '#5'], ['creerRenvoi', '#5']), debutsPassage: [0, 1] }), ['geste_sans_relecture:creerRenvoi:#5']);
   });
 });

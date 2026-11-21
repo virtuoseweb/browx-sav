@@ -3,13 +3,15 @@
 // ici dans `parametres` (absent ou toute valeur autre que `oui` = coupé) ; réglable depuis Réglages par l'administration seule, pour l'ouvrir
 // comme pour le couper (store/reglages.ts, changerReglage, lot U7).
 import { mailFuturlogResolu } from './conversations.ts';
-import { and, count, desc, eq, isNotNull, sql } from 'drizzle-orm';
+import { and, count, desc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 import type { DepotEnquete, DossierAEnqueter, SortieEnquete } from '../core/enquete.ts';
 import { CLE_INTERRUPTEUR, MODELE_ENQUETE } from '../core/enquete.ts';
-import type { StatutMailFuturlog } from '../core/futurlog-mail.ts';
-import { requeteParametre } from './db.ts';
+import { CLE_SEPARATEUR, STATUTS_FORMULE, cleFormules, formulesDeValeur, separateurDeValeur, statutRetenu } from '../core/futurlog-mail.ts';
+import type { FormulesFuturlog, ReglagesMailFuturlog, SectionLue, StatutMailFuturlog } from '../core/futurlog-mail.ts';
+import { exceptionHorsRouteur } from '../jobs/entree.ts';
+import { ecrireDecision, requeteParametre } from './db.ts';
 import type { Db } from './db.ts';
-import { enquetes, enquetesAppels, enquetesExamens, etatsFuturlog, mailsFuturlog, tickets } from './schema.ts';
+import { decisions, enquetes, enquetesAppels, enquetesExamens, etatsFuturlog, mailsFuturlog, parametres, tickets } from './schema.ts';
 
 export async function enqueteActive(db: Db): Promise<boolean> {
   const [l] = await requeteParametre(db, CLE_INTERRUPTEUR);
@@ -103,26 +105,56 @@ export function depotEnqueteReel(db: Db): DepotEnquete {
   };
 }
 
-export type IssueRattachement = 'rattache' | 'deja_rattache' | 'ticket_inconnu' | 'ticket_ambigu';
+// `rattache_equipe` (lot A2) : mail neuf dont le statut retenu n'est pas `recue` : une exception `mail_futurlog_a_lire` est écrite pour l'équipe.
+export type IssueRattachement = 'rattache' | 'rattache_equipe' | 'deja_rattache' | 'ticket_inconnu' | 'ticket_ambigu';
 
 // Rattache un e-mail Futurlog lu (authentifié, n° unique dans le corps) au dossier de son ticket. Le n° doit être celui d'un ticket créé par
 // le service et rattaché à un dossier (`tickets`) ; inconnu ou porté par deux dossiers : écarté. Idempotent par id de message Gmail.
+// Lot A2 (h12/auto-futurlog.md D-F1) : le statut gardé est celui que retient le code du ticket (statutRetenu : F2 et F7 restent `autre` sans
+// séparateur réglé). Tout mail neuf autre que `recue` écrit, dans la même transaction, une exception `mail_futurlog_a_lire` sur le fil de la décision
+// du ticket, à la clé `ticket:<id>:mail:<id du mail>` (préfixe de l'exécuteur, store/tableau.ts PREFIXES_EXECUTEUR) : une par mail, jamais deux
+// (la ligne de mail est neuve une seule fois), même sur un ticket levé. Un `resolue` lève en plus la réclamation (code existant), avec l'exception
+// quand même : la réponse de Futurlog reste à lire par une personne. `ctx` : passage et version du routeur de l'exception.
 export async function rattacherMailFuturlog(
-  db: Db, m: { ticket: string; statut: StatutMailFuturlog; messageGmail: string; recuLe: number },
+  db: Db, m: { ticket: string; statut: StatutMailFuturlog; section?: SectionLue; messageGmail: string; recuLe: number },
+  ctx: { passageId: number; versionRouteur: string },
 ): Promise<IssueRattachement> {
-  const dossiers = await db.selectDistinct({ dossierId: tickets.dossierId }).from(tickets)
+  const lus = await db.selectDistinct({ dossierId: tickets.dossierId }).from(tickets)
     .where(and(eq(tickets.ticketFuturlog, m.ticket), isNotNull(tickets.dossierId)));
-  if (dossiers.length === 0) return 'ticket_inconnu';
-  if (dossiers.length > 1) return 'ticket_ambigu';
+  if (lus.length === 0) return 'ticket_inconnu';
+  if (lus.length > 1) return 'ticket_ambigu';
+  const dossierId = lus[0]!.dossierId!;
   // CONVERSATION-EVENEMENT-FUTURLOG : un mail « resolue » neuf lève la réclamation ouverte de la conversation du dossier, dans la même transaction
   // (store/conversations.ts mailFuturlogResolu, clé unique `mail_futurlog:<id>`). Le contenu du mail n'est jamais lu comme une issue : l'équipe reprend.
   return db.transaction(async (tx) => {
+    // Ticket du n° dans ce dossier (le plus récent, si deux codes portaient le même n°) : son code décide du statut retenu, sa décision du fil.
+    const [t] = await tx.select({ id: tickets.id, codeAction: tickets.codeAction, filId: decisions.filId, demandeurHache: decisions.demandeurHache })
+      .from(tickets).innerJoin(decisions, eq(decisions.id, tickets.decisionId))
+      .where(and(eq(tickets.ticketFuturlog, m.ticket), eq(tickets.dossierId, dossierId))).orderBy(desc(tickets.id)).limit(1);
+    const statut = t === undefined ? 'autre' : statutRetenu({ statut: m.statut, section: m.section ?? 'corps' }, t.codeAction);
     const ecrits = await tx.insert(mailsFuturlog)
-      .values({ ticketFuturlog: m.ticket, dossierId: dossiers[0]!.dossierId!, statut: m.statut, recuLe: new Date(m.recuLe), messageGmail: m.messageGmail })
+      .values({ ticketFuturlog: m.ticket, dossierId, statut, recuLe: new Date(m.recuLe), messageGmail: m.messageGmail })
       .onConflictDoNothing({ target: mailsFuturlog.messageGmail })
       .returning({ id: mailsFuturlog.id });
     if (ecrits.length === 0) return 'deja_rattache' as const;
-    if (m.statut === 'resolue') await mailFuturlogResolu(tx, dossiers[0]!.dossierId!, ecrits[0]!.id, new Date(m.recuLe));
-    return 'rattache' as const;
+    if (statut === 'resolue') await mailFuturlogResolu(tx, dossierId, ecrits[0]!.id, new Date(m.recuLe));
+    if (statut === 'recue' || t === undefined) return 'rattache' as const;
+    await ecrireDecision(tx, {
+      passageId: ctx.passageId, filId: t.filId, messageGmail: `ticket:${t.id}:mail:${ecrits[0]!.id}`, versionRouteur: ctx.versionRouteur,
+      sortie: exceptionHorsRouteur('mail_futurlog_a_lire', 'Série 5, réponse de Futurlog'), A: null, B: null, tokens: null, demandeurHache: t.demandeurHache, numerosExtraits: [],
+    });
+    return 'rattache_equipe' as const;
   });
+}
+
+// Formules et séparateur réglés (table `parametres`, clés de core/futurlog-mail.ts, vides par défaut) : lus au début d'un passage. Une valeur
+// illisible lève (le passage lit alors sans réglage : tout mail va à l'équipe, jamais une levée sur une formule douteuse).
+export async function lireReglagesFuturlog(db: Pick<Db, 'select'>): Promise<ReglagesMailFuturlog> {
+  const cles = [...STATUTS_FORMULE.map(cleFormules), CLE_SEPARATEUR];
+  const lignes = await db.select({ cle: parametres.cle, valeur: parametres.valeur }).from(parametres).where(inArray(parametres.cle, cles));
+  const brute = (c: string): string | null => lignes.find((l) => l.cle === c)?.valeur ?? null;
+  return {
+    formules: Object.fromEntries(STATUTS_FORMULE.map((st) => [st, formulesDeValeur(brute(cleFormules(st)))])) as FormulesFuturlog,
+    separateur: separateurDeValeur(brute(CLE_SEPARATEUR)),
+  };
 }

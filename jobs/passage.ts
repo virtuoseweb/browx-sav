@@ -34,6 +34,8 @@
 // `courant`, `fil` et `campagne` (lot L12 : un créneau perdu n'est jamais un succès muet ; prendreVerrouDuPassage).
 import { echeancesOuvertes } from '../store/conversations.ts';
 import { jouerEcheances } from './echeances.ts';
+import type { PassageEcheances } from './echeances.ts';
+import { CLE_CLOTURE_FORMULE, CLE_REPONSE_RECLAMATION, deuxPositionsDeValeur } from '../core/gestes-positions.ts';
 import { lireReponse } from '../core/conversation.ts';
 import type { EtatConversation } from '../core/conversation.ts';
 import { createHash } from 'node:crypto';
@@ -66,7 +68,9 @@ import type { ClientEnquete, MessageClient, OptionsEnquete, OutilsEnquete } from
 import { nomsDesFormules } from '../core/anonymize.ts';
 import { executerPropositions } from '../core/proposition.ts';
 import type { OptionsProposition } from '../core/proposition.ts';
-import { depotEnqueteReel, rattacherMailFuturlog } from '../store/enquetes.ts';
+import { SANS_REGLAGE } from '../core/futurlog-mail.ts';
+import type { ReglagesMailFuturlog } from '../core/futurlog-mail.ts';
+import { depotEnqueteReel, lireReglagesFuturlog, rattacherMailFuturlog } from '../store/enquetes.ts';
 import { depotSousCategoriesReel } from '../store/sous-categories.ts';
 import { enregistrerAppel, journaliserCoutsDuPassage } from '../store/appels-ia.ts';
 import { ajouterComptesAuPassage, depotPropositionReel } from '../store/propositions.ts';
@@ -76,10 +80,10 @@ import { cleErreurLecture, hacherId, mapLimite } from '../eval/extract.ts';
 import {
   clorePassage as clorePassageDuMagasin, compterEchec, deverrouiller, demarrerPassage, enregistrerDecision, envoisDuFil, envoisRecents, ecrireEtatFil, erreurCourte,
   etatDuFil, fusionnerObservation, hacherDemandeur, lireCurseur, lireInterrupteur, lireModeCron, lireModesFlux, modeEffectif, numerosDuDemandeur, ouvrir,
-  requeteAutreCas, requetePassagesPlanifies, ticketF1, verrouiller,
+  reclamationsOuvertes, requeteAutreCas, requeteParametre, requetePassagesPlanifies, ticketF1, verrouiller,
 } from '../store/db.ts';
 import type { BilanPassage, Db, DecisionEntree, EnvoiLu, EnvoisDuFil, EtatDuFil, Observation, TicketF1, VueColis } from '../store/db.ts';
-import { enregistrerEtRattacher } from '../store/dossiers.ts';
+import { conversationDuFil, enregistrerEtRattacher } from '../store/dossiers.ts';
 import type { ContexteRattachement } from '../store/dossiers.ts';
 import { NOMS_MAX_PAR_PASSAGE, identifierClient } from './identite.ts';
 import type { IdentiteClient, SourcesIdentite } from './identite.ts';
@@ -91,7 +95,7 @@ import { MESSAGE_FIL_VIDE, MODES_PASSAGE, ecartes as ecartesTable, observationsC
 import type { AuteurMessage, ModePassage, StatutEnvoiManuel } from '../store/schema.ts';
 import {
   SANS_ETAT_STOCKE, SUFFIXE_REJEU, analyserFil, auteurDuDernierMessage, autreCommande, calculerDoublons, commandeLue, construireEntree, couperAvantReponse,
-  deuxJoursOuvresAvant, elusDesDoublons, etatStockeDeSimule, exceptionHorsRouteur, faitsModifiablesLus, groupesDoublons, historiqueDesEnvois, lireMailFuturlog, nosEnvois,
+  deuxJoursOuvresAvant, elusDesDoublons, envoiSimule, etatStockeDeSimule, exceptionHorsRouteur, faitsModifiablesLus, groupesDoublons, historiqueDesEnvois, lireMailFuturlog, nosEnvois, rebondApresNotreEnvoi,
   numerosCites, objetClassifieur, texteClassifieur, texteUnite, vueDeExpeditions,
 } from './entree.ts';
 import type { CandidatDoublon, Ecart, EtatSimule, EtatStocke, FilAnalyse, MailFuturlog, PaireObservation } from './entree.ts';
@@ -102,6 +106,7 @@ import { ID_CAMPAGNE, ecrireIssuesPassage, requeteCiblesARelancer, requeteTypeCa
 import { lireBlocagesRelance } from '../store/relance-fil.ts';
 import { FLUX_DU_TICKET, validationDuFil } from '../store/validations.ts';
 import type { ValidationLue } from '../store/validations.ts';
+import { ecrireExceptionRebond } from '../store/rebonds.ts';
 import { RELECTURE_JOURS, RELECTURE_MAX, ecrireDernierAuteur, filsARelire, nosEnvoisDuFil } from '../store/dernier-auteur.ts';
 import type { BlocagesRelance } from '../store/relance-fil.ts';
 import { FIL_GMAIL, motifRefusRelance, reponseApresDernierMessage } from './relance-fil.ts';
@@ -335,16 +340,27 @@ export interface Stockage {
   blocagesRelance?(filId: string): Promise<BlocagesRelance>;
   // Migration 0038 : validation humaine en cours du fil (store/validations.ts), jamais en rejeu. Optionnel : un faux stockage sans elle n'en lit aucune.
   validationDuFil?(filId: string): Promise<ValidationLue | null>;
+  // Lot L5 (L5-PASSAGE-STOCKE, D-C1, D-C4, D-C8) : conversation du dossier courant du fil (store/dossiers.ts conversationDuFil : attente de la cliente et
+  // commande, repos) et réclamations F1, F2, F3 ouvertes par n° (store/db.ts reclamationsOuvertes). Jamais en rejeu. Optionnels : un faux stockage sans
+  // eux ne lit ni attente ni réclamation (routeur d'avant).
+  conversationDuFil?(filId: string): Promise<EtatStocke['conversation']>;
+  reclamationsOuvertes?(commandes: string[]): Promise<NonNullable<EtatStocke['reclamations']>>;
   // id de la décision ; écrit l'état du fil, remet ses échecs à 0 et rattache la décision à un dossier (store/dossiers.ts), le tout dans une
   // transaction ; sauf etat null (rejeu : ni état du fil ni dossier)
   enregistrer(d: DecisionEntree, etat: EtatFil | null, rattachement: ContexteRattachement): Promise<number>;
   // Lot IA-2 : rattache un e-mail Futurlog lu (authentifié, n° de ticket unique dans le corps) au dossier de son ticket (store/enquetes.ts).
   // Jamais en rejeu. Optionnel : un faux stockage de test sans lui ne rattache rien.
-  rattacherMailFuturlog?(m: Extract<MailFuturlog, { type: 'lu' }>): Promise<IssueRattachement>;
+  // Lot A2 : `ctx` porte le passage et la version de l'exception `mail_futurlog_a_lire` (écrite par le magasin pour tout mail neuf autre que `recue`).
+  rattacherMailFuturlog?(m: Extract<MailFuturlog, { type: 'lu' }>, ctx: { passageId: number; versionRouteur: string }): Promise<IssueRattachement>;
+  // Lot A2 : formules et séparateur des e-mails Futurlog réglés (store/enquetes.ts lireReglagesFuturlog), lus au début du passage. Jamais en rejeu.
+  // Absent : aucun réglage (tout mail lu est `autre`, donc à lire par l'équipe).
+  reglagesFuturlog?(): Promise<ReglagesMailFuturlog>;
   // Lot E1 (store/dernier-auteur.ts) : envois connus du fil (service et application), auteur du dernier message écrit après les décisions (mise à
   // jour seule), et fils d'une liste `in:sent` à relire (au plus `limite`). Jamais en rejeu. Optionnels : un faux stockage sans eux n'écrit rien.
   nosEnvoisDuFil?(filId: string): Promise<{ messageIds: string[]; gmailIds: string[] }>;
   ecrireDernierAuteur?(filId: string, auteur: AuteurMessage, le: Date | null): Promise<void>;
+  // Lot E (store/rebonds.ts) : exception `adresse_client_invalide` d'un rebond reçu après notre envoi, une par id de rebond. Jamais en rejeu. Optionnel.
+  exceptionRebond?(d: { filId: string; rebond: string; passageId: number; versionRouteur: string }): Promise<'ecrite' | 'deja'>;
   filsARelire?(candidats: readonly FilListe[], limite: number, maintenant: Date): Promise<string[]>;
 }
 
@@ -443,6 +459,9 @@ export interface ParametresPassage {
   // `cache` et `budget` : ombre, partagés par toutes les simulations d'une exécution (codes par pièce ; plafonds et arrêt sur erreur fatale par
   // exécution, jamais par simulation). Absent : un budget neuf par passage.
   lecturePieces?: { active: boolean; ecrireAppel?: (a: AppelPiece) => Promise<boolean>; cache?: Map<string, CodesPiece>; budget?: BudgetPieces };
+  // Lot L5 (L5-PASSAGE-STOCKE) : réglages `reponse_reclamation_en_cours` et `cloture_sur_remerciement` (core/gestes-positions.ts), lus une fois par passage
+  // par main, transmis au routeur (route du jour de T66 et de la clôture sur remerciement). Absents : coupés (routeur d'avant).
+  reglagesReponses?: { reponseReclamation: boolean; clotureFormule: boolean };
 }
 export type OutilsDuPassage = Omit<OutilsEnquete, 'client'> & { noms: (filId: string) => string[] };
 
@@ -534,13 +553,22 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
   // par analyserFil), rattachés après les décisions. Jamais en rejeu. Le fil lui-même suit son chemin habituel (exclusion, jamais de réponse).
   const mailsFuturlog = new Map<string, MailFuturlog>();
   if (rejeu === null) {
+    // Lot A2 : réglages lus une fois, avant toute lecture de fil. Illisibles (ou en échec) : compté, et lecture sans réglage (tout mail va à l'équipe).
+    let reglagesMails: ReglagesMailFuturlog = SANS_REGLAGE;
+    if (stockage.reglagesFuturlog) {
+      try {
+        reglagesMails = await stockage.reglagesFuturlog();
+      } catch {
+        compter('reglages_futurlog_illisibles');
+      }
+    }
     const lireOrigine = sources.lireFil;
     sources = {
       ...sources,
       async lireFil(id: string) {
         const lu = await lireOrigine(id);
         for (const m of lu.messages) {
-          const x = lireMailFuturlog(m);
+          const x = lireMailFuturlog(m, reglagesMails);
           if (x !== null) mailsFuturlog.set(m.id, x);
         }
         return lu;
@@ -687,11 +715,13 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
       const duFil = rejeu === null ? await stockage.envoisDuFil(id) : null;
       // Lot E1 : auteur du dernier message, écrit après les décisions. Les envois manuels comptent ici comme envois connus, mais pas dans `nos`
       // d'analyserFil (le routage reste celui d'avant). Une lecture en échec n'écrit rien : la dernière valeur connue reste.
-      if (rejeu === null && stockage.ecrireDernierAuteur && stockage.nosEnvoisDuFil) {
+      // Lot E (rupture 15) : l'ensemble fusionné (automatiques et manuels) sert aussi à reconnaître un rebond reçu après notre envoi (deja_decide).
+      let nosFusionne: ReturnType<typeof nosEnvois> | null = null;
+      if (rejeu === null && stockage.nosEnvoisDuFil && (stockage.ecrireDernierAuteur || stockage.exceptionRebond)) {
         try {
           const connus = await stockage.nosEnvoisDuFil(id);
-          const nos = nosEnvois({ messageIds: [...(duFil?.nos.messageIds ?? []), ...connus.messageIds], gmailIds: [...(duFil?.nos.gmailIds ?? []), ...connus.gmailIds] });
-          auteurs.set(id, auteurDuDernierMessage(lu, p.boite, nos));
+          nosFusionne = nosEnvois({ messageIds: [...(duFil?.nos.messageIds ?? []), ...connus.messageIds], gmailIds: [...(duFil?.nos.gmailIds ?? []), ...connus.gmailIds] });
+          if (stockage.ecrireDernierAuteur) auteurs.set(id, auteurDuDernierMessage(lu, p.boite, nosFusionne));
         } catch (e) {
           if (estArret(e)) throw e;
           compter('dernier_auteur_en_echec');
@@ -723,6 +753,12 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
         const historyId = lusHistoryIds.get(id) ?? null;
         const humain = f.humain && stocke.etat !== 'HUMAIN';
         if (humain || (historyId !== null && stocke.historyId !== historyId)) await stockage.ecrireEtat(f.filId, humain ? 'HUMAIN' : stocke.etat, f.dernierMessage, historyId);
+        // Lot E : un rebond reçu après notre envoi ne change pas le dernier message de la cliente, donc le fil est « déjà décidé » ; il revient
+        // pourtant à l'équipe (exception, jamais de réponse). Idempotent par id de rebond (store/rebonds.ts).
+        if (nosFusionne !== null && stockage.exceptionRebond) {
+          const rebond = rebondApresNotreEnvoi(lu, nosFusionne, p.boite);
+          if (rebond !== null) compter(`rebond_${await stockage.exceptionRebond({ filId: f.filId, rebond, passageId: p.passageId, versionRouteur })}`);
+        }
         return { type: 'ignore', compte: 'deja_decide' };
       }
       // Envoi manuel en attente sur ce fil, ou d'issue inconnue (lot L7a) : la décision attend (le fil sera relu, le curseur ne le dépasse pas).
@@ -743,7 +779,11 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
       const validation = lueValidation !== null && lueValidation.messageVu === f.dernierMessage ? lueValidation : null;
       // R4 : un seul n° connu devient le n° retenu d'un fil qui n'en cite pas (core/route.ts) ; il est lu. Plusieurs : exception.
       const cites = numerosCites(f, null, null);
-      const aLire = connus.length === 1 && !cites.includes(connus[0]!) ? [...cites, connus[0]!] : cites;
+      // Lot L5 : conversation du dossier du fil, lue avant le routage (jamais en rejeu) ; la commande d'une attente (T4, T7) est lue comme un n° cité.
+      const conversation = rejeu === null && stockage.conversationDuFil ? await stockage.conversationDuFil(f.filId) : null;
+      const deLAttente = conversation?.attente?.commande ?? null;
+      const aLire0 = connus.length === 1 && !cites.includes(connus[0]!) ? [...cites, connus[0]!] : cites;
+      const aLire = deLAttente === null || aLire0.includes(deLAttente) ? aLire0 : [...aLire0, deLAttente];
       let lectures = await lire(f, validation === null || aLire.includes(validation.commande) ? aLire : [...aLire, validation.commande], null);
       // Lot L16 : client connu (commandes du demandeur trouvées), nouveau (aucune), ou null (Shopify indisponible, demandeur illisible).
       clientsConnus.set(f.filId, lectures.autresLues ? lectures.historique.length > 0 : null);
@@ -760,13 +800,26 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
         : {
           ...SANS_ETAT_STOCKE, modeleDejaEnvoye: duFil.dernierEnvoye, envoiTente: duFil.tente,
           validation: validation === null ? null : { dossier: FLUX_DU_TICKET[validation.codeAction], numero: validation.commande, dejaTicket: validation.dejaTicket },
+          // Lot L5 : réclamations ouvertes des n° cités et connus (la réponse sous T2 ne cite souvent aucun n° : `reponse_apres_modele` se décide au premier
+          // routage, sans A ni B, sur cet état), relues après A et B sur tous les n° lus.
+          conversation, reclamations: stockage.reclamationsOuvertes ? await stockage.reclamationsOuvertes(aLire) : {},
         };
-      const base = {
+      let base = {
         fil: f, maintenant, passage: p.passage, rang, commandes: lectures.commandes, autresCommandes: lectures.autres, historiqueLu: lectures.autresLues, numerosConnusBase: connus,
+        ...(p.reglagesReponses === undefined ? {} : { reglages: p.reglagesReponses }),
       };
       // Premier routage sans classifieur : exclusion, fil humain, texte trop court… décident avant A et B, sans coût.
-      const entreeSans = avecLecture(construireEntree({ ...base, A: null, B: null, doublons: { autresFils: 0, elu: true }, stocke: avant }));
-      const sans = premierRoutage(entreeSans);
+      let entreeSans = avecLecture(construireEntree({ ...base, A: null, B: null, doublons: { autresFils: 0, elu: true }, stocke: avant }));
+      let sans = premierRoutage(entreeSans);
+      // Lot L5 (D-C2) : en attente du n° (T6), le n° donné en réponse (nu, R3 : « c'est la 15400 ») n'est pas un n° cité au sens strict ; le n° que le
+      // routeur retient est lu ici, puis le fil est routé de nouveau (sinon numero_introuvable). Seulement dans cet état : ailleurs, rien ne change.
+      const retenu = sans.diagnostic.numeroRetenu;
+      if (entreeSans.fil.etat === 'EN_ATTENTE_NUMERO_COMMANDE' && retenu !== null && !lectures.cites.includes(retenu)) {
+        lectures = await lire(f, [retenu], lectures);
+        base = { ...base, commandes: lectures.commandes, autresCommandes: lectures.autres };
+        entreeSans = avecLecture(construireEntree({ ...base, A: null, B: null, doublons: { autresFils: 0, elu: true }, stocke: avant }));
+        sans = premierRoutage(entreeSans);
+      }
       // Exception : pièce non demandée (R2.2, mesure), même arrêtée avant la classification (« Merci », « voir photo », moins de 3 mots) : A et B lisent
       // son texte comme celui de tout autre fil, sinon le fil resterait « non comparable » en ombre (docs/routage.md, 3 ter).
       if (sans.diagnostic.sansClassifieur && sans.motif !== 'piece_jointe_inattendue') return { type: 'decide', f, sortie: sans, entree: entreeSans };
@@ -802,6 +855,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
         apres = {
           ...avant, historiqueEnvois: historiqueDesEnvois(await stockage.envoisRecents(hache, numeros, fenetre, f.filId, numerosCites(f, A, B)), maintenant),
           ticketF1: ticket.etat, ticketF1Ouvert: ticket.ouvert,
+          ...(stockage.reclamationsOuvertes ? { reclamations: await stockage.reclamationsOuvertes([...new Set([...numeros, ...aLire])].sort()) } : {}),
         };
       }
       // Pièce que le flux n'a pas demandée (R2.2) : A et B ont lu le TEXTE. Hors voie G4 (lecture coupée, texte hors codes ouvrables, veto de la
@@ -830,6 +884,9 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
           }
           ({ entree: entreeLue, sortie: lue } = r);
         }
+        // P3b (D-C10, lot L5) : premier message d'erreur de préparation avec de vraies pièces jointes : le routeur du texte ouvre la fiche de validation
+        // (pieces_rattachees, n° retenu, aucune réponse) ; la décision est la sienne, A et B lus. Une personne juge les photos (G4).
+        if (lue.motif === 'pieces_rattachees') return { type: 'decide', f, sortie: lue, entree: entreeLue, A, B, tokens };
         // Consigne lue dans la pièce : la sortie du routeur (consigne_ia, urgence d'avant A et B) ; sinon piece_jointe_inattendue, avec la sous-raison
         // de la lecture s'il y en a une (veto_<code>).
         const sortie: Sortie = lue.motif === 'consigne_ia' ? { ...lue, urgente: sans.urgente } : {
@@ -918,7 +975,12 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
         // en rejeu (etat null : stockage.enregistrer n'écrit que la décision, ni dossier ni conversation) ; le texte reste en mémoire. Langue du
         // classifieur A (sinon B) : G14, une formule hors du français ne clôt jamais.
         ...(f === null ? {} : {
-          reponse: { lire: (c: EtatConversation) => lireReponse(c, { texte: texteUnite(f), pieces: f.piecesJointes }), langue: A?.langue ?? B?.langue ?? null, le: new Date(f.recuLe) },
+          // D-C2 (lot L5) : reprise après l'attente du n° (T6) : le routeur a vu l'attente (EN_ATTENTE_NUMERO_COMMANDE, tirée de la conversation par
+          // jobs/entree.ts etatDAttente) et la route du jour envoie (envoiSimule, comme l'ombre). La conversation repart sans attente, T7 peut suivre.
+          reponse: {
+            lire: (c: EtatConversation) => lireReponse(c, { texte: texteUnite(f), pieces: f.piecesJointes }), langue: A?.langue ?? B?.langue ?? null, le: new Date(f.recuLe),
+            reprise: entree?.fil.etat === 'EN_ATTENTE_NUMERO_COMMANDE' && envoiSimule(sortie),
+          },
         }),
       },
     );
@@ -1020,6 +1082,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
         fil: x.f, maintenant, passage: p.passage, rang: x.rang, A: x.A, B: x.B, commandes, autresCommandes: x.lectures.autres, historiqueLu: x.lectures.autresLues,
         doublons: nonAuthentifie ? { autresFils: 0, elu: true } : doublons.get(x.f.filId)!,
         numerosConnusBase: [...new Set([...x.connus, ...duDemandeur])].sort(), stocke: x.stocke,
+        ...(p.reglagesReponses === undefined ? {} : { reglages: p.reglagesReponses }),
       }));
       if (x.pieces !== undefined) entree = { ...entree, pieces: x.pieces }; // G4 : codes lus à la préparation, jamais relus
       // Moteur (lot 3, tranche 2) : interrupteur et budget lus au routage final seulement ; absent, l'entrée d'avant (aucune clé posée).
@@ -1094,7 +1157,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
     }
     if (!stockage.rattacherMailFuturlog) continue;
     try {
-      compter(`mail_futurlog_${await stockage.rattacherMailFuturlog(m)}`);
+      compter(`mail_futurlog_${await stockage.rattacherMailFuturlog(m, { passageId: p.passageId, versionRouteur })}`);
     } catch {
       compter('mail_futurlog_en_echec');
     }
@@ -1293,10 +1356,17 @@ export async function clorePuisControler(
 
 // ECHEANCE-BRANCHEMENT : le job d'échéance du passage (main), sous l'interrupteur `echeances_actives` (coupé par défaut : aucune lecture, aucun
 // compte), jamais en rejeu, pour un fil ou une campagne. Rend les comptes echeances_*.
-export async function echeancesDuPassage(db: Db, p: { rejeu: number | null; fil: string | null; campagne: number | null }, maintenant: Date): Promise<Record<string, number>> {
+// Lot L5 (L4-BRANCHEMENT-PASSAGE 2) : `passage` (id, version du routeur, boîte) donné au job : relance réelle planifiée sous `relance_cliente` (relu par le
+// job), ligne « à traiter » d'une conversation rendue à l'équipe. Absent (appels d'avant) : ombre seule.
+export async function echeancesDuPassage(
+  db: Db, p: { rejeu: number | null; fil: string | null; campagne: number | null }, maintenant: Date, passage?: PassageEcheances,
+): Promise<Record<string, number>> {
   if (p.rejeu !== null || p.fil !== null || p.campagne !== null || !(await echeancesOuvertes(db))) return {};
-  const e = await jouerEcheances(db, maintenant);
-  return { echeances_lues: e.lues, echeances_relances: e.relances, echeances_equipe: e.equipe, echeances_closes: e.closes, echeances_deja: e.deja };
+  const e = await jouerEcheances(db, maintenant, passage === undefined ? {} : { passage });
+  return {
+    echeances_lues: e.lues, echeances_relances: e.relances, echeances_equipe: e.equipe, echeances_closes: e.closes, echeances_deja: e.deja,
+    echeances_relances_planifiees: e.relancesPlanifiees, echeances_relances_non_planifiees: e.relancesNonPlanifiees, echeances_a_traiter: e.aTraiter,
+  };
 }
 
 // Envois dus de fin de passage, APRÈS le contrôle du disjoncteur sur les décisions qui viennent d'être écrites (jobs/actions.ts relit l'état
@@ -1304,9 +1374,10 @@ export async function echeancesDuPassage(db: Db, p: { rejeu: number | null; fil:
 // sous un disjoncteur aveugle). Rend les lignes du contrôle pour le résumé de fin.
 export async function executerDusSousControle(
   ecriture: Pick<Ecriture, 'executerDus'>, controle: () => Promise<{ lignes: string[]; ok: boolean }>, journal: (l: string) => void = console.log,
+  o: { relances?: boolean } = {},
 ): Promise<string[]> {
   const { lignes, ok } = await controle();
-  if (ok) await ecriture.executerDus();
+  if (ok) await ecriture.executerDus(o);
   else journal('envois dus reportés au passage suivant : contrôle du disjoncteur en échec');
   return lignes;
 }
@@ -1321,7 +1392,7 @@ export async function debutDePassage(
   await ecriture.reconcilier();
   await ecriture.traiterManuels();
   await ecriture.traiterGestes();
-  return executerDusSousControle(ecriture, controle, journal);
+  return executerDusSousControle(ecriture, controle, journal, { relances: false }); // défaut 2 : une relance attend les décisions du passage
 }
 
 // Passage `fil` en envoi : contrôle du disjoncteur avant la décision, sans envoi dû. Contrôle aveugle : aucune décision (même sens que les
@@ -1466,11 +1537,15 @@ export function stockageReel(db: Db): Stockage {
       return paires;
     },
     garderEtatsFuturlog: (lignes) => garderEtatsFuturlog(db, lignes),
-    rattacherMailFuturlog: (m) => rattacherMailFuturlog(db, m),
+    rattacherMailFuturlog: (m, ctx) => rattacherMailFuturlog(db, m, ctx),
+    reglagesFuturlog: () => lireReglagesFuturlog(db),
     blocagesRelance: (filId) => lireBlocagesRelance(db, filId),
     validationDuFil: (filId) => validationDuFil(db, filId),
+    conversationDuFil: (filId) => conversationDuFil(db, filId, new Date()),
+    reclamationsOuvertes: (commandes) => reclamationsOuvertes(db, commandes),
     nosEnvoisDuFil: (filId) => nosEnvoisDuFil(db, filId),
     ecrireDernierAuteur: (filId, auteur, le) => ecrireDernierAuteur(db, filId, auteur, le),
+    exceptionRebond: (d) => ecrireExceptionRebond(db, d),
     filsARelire: (candidats, limite, maintenant) => filsARelire(db, candidats, limite, maintenant),
     async ecarter(e) {
       await db.insert(ecartesTable).values(e).onConflictDoNothing({ target: [ecartesTable.filId, ecartesTable.messageGmail] });
@@ -1658,6 +1733,9 @@ export async function main(argv: string[], env: Record<string, string | undefine
       // Lecture des pièces par l'IA : lue une seule fois par passage, cette valeur entre dans l'empreinte et règle le passage.
       const piecesOuvertes = await lecturePiecesOuverte(base.db);
       const versionRouteur = versionDuRouteur(undefined, await empreinteConfiguration(base.db, undefined, piecesOuvertes));
+      // Lot L5 : réglages de la conversation lus une fois par passage ; valeur inconnue : la lecture lève (aucun passage, jamais une position supposée).
+      const position = async (cle: string): Promise<boolean> => deuxPositionsDeValeur(cle, (await requeteParametre(base.db, cle))[0]?.valeur ?? null) === 'auto';
+      const reglagesReponses = { reponseReclamation: await position(CLE_REPONSE_RECLAMATION), clotureFormule: await position(CLE_CLOTURE_FORMULE) };
       const plan = planDuPassage(choix, mode, rejeu);
       const passageId = await demarrerPassage(base.db, mode, planifie, plan.marqueur);
       // Rejeu : marqué dès l'ouverture, pour qu'un passage arrêté en cours (décisions -rejeu déjà en base) le porte aussi.
@@ -1701,6 +1779,7 @@ export async function main(argv: string[], env: Record<string, string | undefine
         apresVerrou = () => proposerApresVerrou(base.db, passageId, suite);
         const bilan = await executerPassage(sources, stockageReel(base.db), {
           boite: config.SAV_MAILBOX, maintenant, curseur, passageId, passage, versionRouteur, mode, modesFlux, apresDecision, rejeu, filsManuels, fil: filCible,
+          reglagesReponses,
           sousCategories: rejeu === null ? (c) => executerSousCategories(depotSousCategoriesReel(base.db), claudeEnquete, c) : undefined,
           lecturePieces: { active: piecesOuvertes, ecrireAppel: (a) => enregistrerAppel(base.db, { usage: 'pieces', modele: a.modele, jetons: a.jetons, passageId }) },
           fils: ciblesCampagne, enquetes,
@@ -1714,7 +1793,7 @@ export async function main(argv: string[], env: Record<string, string | undefine
         if (ecriture !== null && (plan.debut === 'envoi' || plan.debut === 'manuels')) await ecriture.traiterGestes();
         // ECHEANCE-BRANCHEMENT : job d'échéance des conversations, sous son interrupteur (coupé par défaut), jamais en rejeu, pour un fil ou une campagne.
         // Il n'écrit jamais dans `envois` : une relance due est journalisée `prevu` (jobs/echeances.ts). Comptes : echeances_*.
-        bilan.comptes = { ...bilan.comptes, ...await echeancesDuPassage(base.db, { rejeu, fil: filCible, campagne: campagneCible }, new Date()) };
+        bilan.comptes = { ...bilan.comptes, ...await echeancesDuPassage(base.db, { rejeu, fil: filCible, campagne: campagneCible }, new Date(), { id: passageId, versionRouteur, boite: config.SAV_MAILBOX }) };
         // Lot IA-2 (S7) : l'enquête préparée, APRÈS ces envois (et les manuels du début) : un appel lent à Claude ne retarde aucun envoi.
         await enqueterApresEnvois(bilan);
         await classerApresEnvois(bilan);

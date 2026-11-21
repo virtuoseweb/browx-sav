@@ -246,6 +246,15 @@ describe('envois et tickets réels : lectures du passage (phase 1)', () => {
     assert.deepEqual(resumerEnvoisDuFil([l('T6', 'ambigu', '2026-11-09')]), { dernierEnvoye: null, tente: true, nos: aucun });
   });
 
+  it('lot L4, défaut 1 : une relance (T24, T27) n\'est jamais le dernier envoi du fil ; tente et nos la comptent', () => {
+    const l = (codeMessage: string, statut: 'envoye' | 'prevu', le: string, messageId: string) => ({ codeMessage, statut, le: t(le), messageId, gmailMessageId: null });
+    const r = resumerEnvoisDuFil([l('T24', 'envoye', '2026-11-12', '<r@x>'), l('T4', 'envoye', '2026-11-02', '<q@x>')]);
+    assert.deepEqual(r, { dernierEnvoye: 'T4', tente: false, nos: { messageIds: ['<r@x>', '<q@x>'], gmailIds: [], attente: [] } });
+    assert.equal(resumerEnvoisDuFil([l('T27', 'envoye', '2026-11-12', '<r@x>'), l('T6', 'envoye', '2026-11-02', '<q@x>')]).dernierEnvoye, 'T6');
+    assert.equal(resumerEnvoisDuFil([l('T27', 'prevu', '2026-11-12', '<r@x>')]).tente, true);
+    assert.equal(resumerEnvoisDuFil([l('T27', 'envoye', '2026-11-12', '<r@x>')]).dernierEnvoye, null);
+  });
+
   it('nos envois du fil : Message-ID choisis et ids Gmail rendus, prevu, envoye et ambigu seulement', () => {
     const l = (statut: 'envoye' | 'prevu' | 'ambigu', messageId: string, gmailMessageId: string | null) => ({ codeMessage: 'T6', statut, le: t('2026-11-09'), messageId, gmailMessageId });
     const r = resumerEnvoisDuFil([l('envoye', '<a@x>', 'g1'), l('ambigu', '<b@x>', null), l('prevu', '<c@x>', null)]);
@@ -382,6 +391,8 @@ describe('écriture : requêtes de planification, d\'exécution et de réconcili
     // Ce que l'exécution relit : actions de la décision (F1 = ticket ouvert), reports C1, empreinte du prénom, instant de planification
     // (creeLe : instant de décision de la garde de T11 à 55 et 60, jobs/actions.ts gardeTemporelle).
     for (const c of ['"decisions"."actions"', '"envois"."reports"', '"envois"."prenom_hache"', '"envois"."cree_le"']) assert.ok(q.sql.includes(c), c);
+    // Lot L4 : le code de la décision source, qui donne le flux d'une relance (jobs/actions.ts, lot L5).
+    assert.ok(q.sql.includes('"decisions"."code_message"'), 'codeDecision');
   });
 
   it('intention : planifie devient prevu avec l\'empreinte, seulement depuis planifie', () => {
@@ -420,13 +431,13 @@ describe('écriture : requêtes de planification, d\'exécution et de réconcili
     for (const c of ['"decisions"."fil_id"', '"decisions"."demandeur_hache"', '"tickets"."decision_id"']) assert.ok(q.sql.includes(c), c);
   });
 
-  it('tickets cree sans e-mail : cree, d\'un autre passage, sans ligne de son e-mail (T2 après F1, T5 après F2, T8 après F3) du fil depuis le ticket, sans exception à la clé du ticket', () => {
+  it('tickets cree sans e-mail : cree, d\'un autre passage, sans ligne de son e-mail (T2 après F1, T5 après F2 ; F3 n\'attend aucun e-mail, lot C) du fil depuis le ticket, sans exception à la clé du ticket', () => {
     const q = requeteTicketsCreesSansEmail(db, 12).toSQL();
     assert.match(q.sql, /inner join "decisions" on "decisions"\."id" = "tickets"\."decision_id" where \("tickets"\."statut" = \$1 and "tickets"\."passage_id" <> \$2 and /);
     assert.deepEqual(q.params, ['cree', 12]);
-    assert.match(q.sql, /not exists \(select 1 from "envois" e where e\."fil_id" = "decisions"\."fil_id" and e\."code_message" = \(case "tickets"\."code_action" when 'F1' then 'T2' when 'F2' then 'T5' when 'F3' then 'T8' end\) and e\."cree_le" >= "tickets"\."cree_le"\)/);
+    assert.match(q.sql, /not exists \(select 1 from "envois" e where e\."fil_id" = "decisions"\."fil_id" and e\."code_message" = \(case "tickets"\."code_action" when 'F1' then 'T2' when 'F2' then 'T5' end\) and e\."cree_le" >= "tickets"\."cree_le"\)/);
     assert.match(q.sql, /not exists \(select 1 from "decisions" x where x\."message_gmail" = 'ticket:' \|\| "tickets"\."id" \|\| ':' \|\| "tickets"\."decision_id"\)/);
-    assert.match(q.sql, /"tickets"\."code_action" in \('F1', 'F2', 'F3'\)/, 'un ticket de geste (F6, F7) n\'attend aucun e-mail de ticket');
+    assert.match(q.sql, /"tickets"\."code_action" in \('F1', 'F2'\) and/, 'un ticket de geste (F6, F7) ni un F3 (rupture 9, aucun e-mail à l\'ouverture) n\'attend d\'e-mail de ticket');
   });
 
   it('refus de débit de Google : prevu redevient planifie (empreinte effacée), seulement depuis prevu', () => {

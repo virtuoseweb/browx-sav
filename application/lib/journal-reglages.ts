@@ -2,10 +2,12 @@
 // infobulle (docs/design.md §7). Un code inconnu est écrit tel quel, jamais deviné.
 import { CLE_CAMPAGNE_JOURNAL, CLE_LANCEMENT, CLE_LEVEE_MANUEL, CLE_MAIN_PRISE, CLE_MAIN_RENDUE, CLE_RELANCE_FIL, MOTIF_VERIFICATIONS } from '../../store/reglages.ts';
 import { CLE_ALERTE_ACQUITTEE, CLE_EXCEPTION_TRAITEE } from '../../store/traitement.ts';
+import { CLE_RECLAMATION_REGLEE } from '../../store/suivi-reclamation.ts';
 import { MOTIF_RETOUR_FICHIER } from '../../store/modeles.ts';
 import { MODE_PASSAGE, STATUT_ENVOI_MANUEL, TYPE_CAMPAGNE } from './libelles.ts';
 import { NOM_MODELE } from './modeles.ts';
 import { MOTIFS_JOURNAL_VALEUR, estNomValeur } from '../../core/valeurs.ts';
+import { CLE_SEPARATEUR, CLES_MAIL_FUTURLOG } from '../../core/futurlog-mail.ts';
 
 export interface LigneJournal { cle: string; avant: string | null; apres: string; motif: string | null }
 
@@ -69,6 +71,8 @@ export function libelleCleJournal(cle: string): string | null {
   if (cle === 'remboursement_perimetre') return LIBELLE_REMBOURSEMENT_PERIMETRE;
   if (Object.hasOwn(LIBELLES_CONNAISSANCE, cle)) return LIBELLES_CONNAISSANCE[cle]!;
   if (Object.hasOwn(LIBELLES_CONVERSATION, cle)) return LIBELLES_CONVERSATION[cle]!;
+  if (Object.hasOwn(LIBELLES_RECLAMATION, cle)) return LIBELLES_RECLAMATION[cle]!;
+  if (cle === CLE_RECLAMATION_REGLEE) return 'Réclamation réglée par l’équipe';
   if (cle === CLE_EXCEPTION_TRAITEE) return 'Exception';
   if (cle === CLE_ALERTE_ACQUITTEE) return 'Alerte';
   const code = MODELE.exec(cle)?.[1];
@@ -111,8 +115,17 @@ export const LIBELLES_CONVERSATION: Record<string, string> = {
   cloture_apres_relance_jours_ouvres: 'Fin de l’attente après la relance',
   fin_attente_sans_reponse: 'Quand la cliente ne répond pas',
 };
+// Réclamations Futurlog : colis livré pendant une réclamation F1 (lot B, `equipe` par l'équipe, `lever` par Simon, panneau) et lecture des e-mails de
+// Futurlog (lot A2, administration seule).
+export const LIBELLES_RECLAMATION: Record<string, string> = {
+  suivi_reclamation_livre: 'Colis livré pendant une réclamation',
+  formules_futurlog_recue: 'Phrases d’un accusé de réception de Futurlog',
+  formules_futurlog_resolue: 'Phrases d’une réclamation résolue par Futurlog',
+  futurlog_separateur_historique: 'Fin de la dernière réponse de Futurlog',
+};
 const DEUX_POSITIONS_JOURNAL: Record<string, string> = { coupe: 'coupé', auto: 'automatique' };
 const FIN_ATTENTE_JOURNAL: Record<string, string> = { equipe: 'la demande revient à l’équipe', clore: 'la demande se termine' };
+const SUIVI_LIVRE_JOURNAL: Record<string, string> = { equipe: 'la demande revient à l’équipe', lever: 'la réclamation se lève seule' };
 const jours = (v: string): string => (/^\d+$/.test(v) ? `${v} jour${v === '1' ? '' : 's'} ouvré${v === '1' ? '' : 's'}` : v);
 // Base de connaissance (H12 c, d, f et h, lots K0 et K9) : réglés par l'administration, sauf la position du geste que l'équipe peut couper.
 export const LIBELLES_CONNAISSANCE: Record<string, string> = {
@@ -151,6 +164,12 @@ function valeur(cle: string, v: string): string {
   if (cle === 'relance_delai_jours_ouvres' || cle === 'cloture_apres_relance_jours_ouvres') return jours(v);
   if (cle === 'relance_cliente' || cle === 'reponse_reclamation_en_cours' || cle === 'cloture_sur_remerciement') return DEUX_POSITIONS_JOURNAL[v] ?? v;
   if (cle === 'fin_attente_sans_reponse') return FIN_ATTENTE_JOURNAL[v] ?? v;
+  if (cle === 'suivi_reclamation_livre') return SUIVI_LIVRE_JOURNAL[v] ?? v;
+  // Lot A2 : le journal ne porte que le nombre de phrases (store/reglages.ts phrasesEnJournal), jamais le texte.
+  if (CLES_MAIL_FUTURLOG.includes(cle) && /^\d+$/.test(v)) {
+    if (cle === CLE_SEPARATEUR) return v === '0' ? 'aucune' : 'posée';
+    return v === '0' ? 'aucune phrase' : `${v} phrase${v === '1' ? '' : 's'}`;
+  }
   if (cle === 'ombre_fils_par_passage') return /^\d+$/.test(v) ? `${v} conversation${v === '1' ? '' : 's'}` : v;
   if (cle === 'alertes_destinataires') return destinataires(v); // le journal ne porte que le nombre, jamais une adresse
   if (cle.startsWith('mode_')) return `mode ${mode(v)}`;
@@ -203,6 +222,11 @@ export function phraseJournal(l: LigneJournal): { changement: string; motif: str
     const changement = l.avant === 'reprise' ? `Campagne n° ${id} reprise${cibles} sans issue`
       : `Campagne n° ${id} : ${Object.hasOwn(TYPE_CAMPAGNE, l.avant ?? '') ? TYPE_CAMPAGNE[l.avant as keyof typeof TYPE_CAMPAGNE].toLowerCase() : l.avant}${cibles}`;
     return { changement, motif: issue(l.motif), codes };
+  }
+  // Revue de l'intégration (constat 21) : un ticket réglé par l'équipe (store/suivi-reclamation.ts, motif `ticket <id>`), en clair.
+  if (l.cle === CLE_RECLAMATION_REGLEE) {
+    const n = /^ticket (\d+)$/.exec(l.motif ?? '')?.[1];
+    return { changement: `réclamation${n ? ` n° ${n}` : ''} : ${l.apres === 'leve' ? 'levée' : l.apres}`, motif: null, codes };
   }
   if (l.cle === CLE_EXCEPTION_TRAITEE) {
     return { changement: l.apres === 'traitee' ? 'marquée traitée' : l.apres === 'a_traiter' ? 'rouverte : à traiter' : `${l.avant ?? ''} → ${l.apres}`, motif: issue(l.motif), codes };

@@ -198,6 +198,11 @@ describe('catalogue H10 : statuts et attentes (garanties du registre)', () => {
     assert.ok(futurlog.length > 0);
     for (const m of futurlog) assert.doesNotMatch(lireMd(m.fichier), /J\+\d|relance au \d|\de jour ouvré/i, m.code);
   });
+  // Lot B (h12/auto-futurlog.md D-F10) : T48 (renvoi expédié) règle la réclamation : la conversation n'attend plus rien, ni événement ni Futurlog.
+  it('T48 : étape close, attente aucune (jamais une attente d’événement sans fin)', () => {
+    const t48 = MODELES_CATALOGUE.find((m) => m.code === 'T48')!;
+    assert.deepEqual([t48.etapeApres, t48.attenteDe], ['close', 'aucune']);
+  });
   // Suite H10C-RELANCES-F4-F5 : les relances F4 et F5 (hors catalogue) ne partent qu'à la demande d'une personne (aucun bouton) ; leur note ne fixe plus d'échéance.
   it('H10 c : les relances F4 et F5 ne portent aucune échéance (ni J+n, ni jour ouvré compté) et disent « à la demande d’une personne »', () => {
     for (const f of ['futurlog-erreur-preparation-relance.md', 'futurlog-livre-non-recu-relance.md']) {

@@ -5,7 +5,9 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { after, before, beforeEach, describe, it } from 'node:test';
-import { CONVERSATION_INITIALE, apresEnvoi, apresReponse, cleEvenement, echeance, geler, rendreAuService as rendreEtat } from '../core/conversation.ts';
+import { CONVERSATION_INITIALE, apresEnvoi, apresJoursOuvres, apresReponse, cleEvenement, echeance, geler, rendreAuService as rendreEtat } from '../core/conversation.ts';
+import { depotReel } from '../jobs/actions.ts';
+import { requeteExceptions } from './tableau.ts';
 import { MODELES_CATALOGUE } from '../core/catalogue-modeles.ts';
 import type { EtatConversation } from '../core/conversation.ts';
 import { faitsEnBase, jouerEcheances } from '../jobs/echeances.ts';
@@ -35,7 +37,7 @@ describe('conversations (tranche 3c) sur base jetable', { skip: URL_BASE ? false
   before(async () => { base = ouvrir(URL_BASE!); });
   after(async () => { await base?.fermer(); });
   beforeEach(async () => {
-    await base.sql`truncate conversations, etapes_conversation, dossiers_fils, dossiers, fils, journal_reglages, modeles_versions, parametres, envois, envois_manuels restart identity cascade`;
+    await base.sql`truncate conversations, etapes_conversation, dossiers_fils, dossiers, fils, journal_reglages, modeles_versions, parametres, envois, envois_manuels, decisions, passages restart identity cascade`;
   });
 
   let n = 0;
@@ -456,5 +458,135 @@ describe('conversations (tranche 3c) sur base jetable', { skip: URL_BASE ? false
     assert.deepEqual((await lireJournal(base.db, plus(0), plus(2), plus(3), LECTURES)).modelesIncomplets, [{ dossierId: d.id, code: 'T21' }]);
     await sim('vo3', 1, 'moteur_passe', 4);
     assert.deepEqual((await lireJournal(base.db, plus(0), plus(2), plus(3), LECTURES)).modelesIncomplets, [], 'version courante sans valeur à renseigner : rien');
+  });
+  // --- Lot L4 (h12/auto-conversation.md, D-C6, D-C7, P10-ECHEANCE-A-TRAITER) : relance réelle sous `relance_cliente`, fin d'attente après elle, ligne à traiter ---
+  const BOITE = 'sav@exemple.test';
+  async function passageL4(): Promise<{ id: number; versionRouteur: string; boite: string }> {
+    const [p] = await base.sql`insert into passages (statut, mode) values ('en_cours', 'envoi') returning id`;
+    return { id: p!.id as number, versionRouteur: 'routeur-test', boite: BOITE };
+  }
+  // Question du routeur envoyée (décision et ligne `envoye` du dossier), puis l'état qu'elle laisse, comme le producteur d'envoi l'écrirait.
+  async function questionEnvoyee(d: { id: number; fil: string }, code: string, le: Date, passageId: number, commande: string | null = null): Promise<{ decision: number; envoi: number }> {
+    const [x] = await base.sql`insert into decisions (passage_id, fil_id, message_gmail, version_routeur, route, route_aujourdhui, code_message, actions, motif, regle, urgente, dossier_id)
+      values (${passageId}, ${d.fil}, ${`m${d.id}`}, 'v', 'modele_brow_x', 'modele_brow_x', ${code}, '[]'::jsonb, 'x', 'x', false, ${d.id}) returning id`;
+    const [e] = await base.sql`insert into envois (passage_id, decision_id, fil_id, message_gmail, code_message, modele, message_id, statut, dossier_id, commande, demandeur_hache, au_plus_tot, envoye_le)
+      values (${passageId}, ${x!.id}, ${d.fil}, ${`m${d.id}`}, ${code}, ${code}, ${`<q${d.id}@exemple.test>`}, 'envoye', ${d.id}, ${commande}, 'h-q', ${le.toISOString()}::timestamptz, ${le.toISOString()}::timestamptz) returning id`;
+    await poserConversation(base.db, d.id, etatDe(apresEnvoi(CONVERSATION_INITIALE, code, le)), null);
+    return { decision: x!.id as number, envoi: e!.id as number };
+  }
+  const relancesDe = async (dossierId: number) => [...await base.sql`select code_message, statut, dossier_id, decision_id, fil_id, message_gmail, commande, demandeur_hache, au_plus_tot, message_id
+    from envois where dossier_id = ${dossierId} and code_message in ('T24', 'T25', 'T26', 'T27', 'T72') order by id`];
+  const relanceAuto = async () => { await base.sql`insert into parametres (cle, valeur) values ('relance_cliente', 'auto')`; };
+
+  it('lot L4, D-C6 : relance réelle planifiée à l\'échéance sous relance_cliente=auto, copiée de la question du routeur, dossier de la conversation ; rejouée, rien de plus', async () => {
+    await valider('T24');
+    const p = await passageL4();
+    const d = await dossier({ commande: '#15400' });
+    const q = await questionEnvoyee(d, 'T4', T0, p.id, '#15400');
+    await relanceAuto();
+    const b = await jouerEcheances(base.db, plus(10), { passage: p });
+    assert.deepEqual([b.relances, b.relancesPlanifiees, b.relancesNonPlanifiees, b.equipe], [1, 1, 0, 0]);
+    const [r] = await relancesDe(d.id);
+    assert.deepEqual(r && [r.code_message, r.statut, r.dossier_id, r.decision_id, r.fil_id, r.message_gmail, r.commande, r.demandeur_hache, new Date(r.au_plus_tot).toISOString()],
+      ['T24', 'planifie', d.id, q.decision, d.fil, `m${d.id}`, '#15400', 'h-q', plus(10).toISOString()]);
+    assert.match(String(r!.message_id), /^<sav-[0-9a-f-]+@exemple\.test>$/);
+    assert.deepEqual((await etapes(d.id)).map((e) => [e.issue, e.code_modele]), [['prevu', 'T24']], 'la ligne d\'échéance prévue tient la réservation');
+    const b2 = await jouerEcheances(base.db, plus(10), { passage: p });
+    assert.deepEqual([b2.deja, b2.relancesPlanifiees], [1, 0]);
+    assert.equal((await relancesDe(d.id)).length, 1, 'jamais une seconde ligne');
+  });
+
+  it('lot L4, D-C6 : aucune relance planifiée sans le réglage (coupé par défaut), sans le passage, ni après une question du catalogue (T23 : relance en ombre seule)', async () => {
+    await valider('T24');
+    await valider('T27');
+    const p = await passageL4();
+    const coupe = await dossier({ commande: '#15401' });
+    await questionEnvoyee(coupe, 'T4', T0, p.id, '#15401');
+    const b = await jouerEcheances(base.db, plus(10), { passage: p });
+    assert.deepEqual([b.relances, b.relancesPlanifiees], [1, 0], 'relance_cliente absent : coupé, relance journalisée en ombre');
+    assert.deepEqual(await relancesDe(coupe.id), []);
+    await relanceAuto();
+    const sansPassage = await dossier({ commande: '#15402' });
+    await questionEnvoyee(sansPassage, 'T4', T0, p.id, '#15402');
+    assert.equal((await jouerEcheances(base.db, plus(10))).relancesPlanifiees, 0, 'sans le passage : ombre seule');
+    assert.deepEqual(await relancesDe(sansPassage.id), []);
+    const catalogue = await dossier();
+    await questionEnvoyee(catalogue, 'T23', T0, p.id);
+    const c = await jouerEcheances(base.db, plus(10), { passage: p });
+    assert.deepEqual([c.relances, c.relancesPlanifiees], [1, 0], 'T23 est une question du catalogue : sa T27 reste en ombre');
+    assert.deepEqual(await relancesDe(catalogue.id), []);
+    await base.sql`update parametres set valeur = 'n_importe' where cle = 'relance_cliente'`;
+    await assert.rejects(jouerEcheances(base.db, plus(10), { passage: p }), /deux positions : valeur inconnue/, 'valeur inconnue : arrêt, jamais une relance devinée');
+  });
+
+  // Relance réelle envoyée par le vrai module d'écriture (depotReel : réservation sous verrou, issue « envoye » et état produit dans sa transaction).
+  async function relancePartie(d: { id: number; fil: string }, code: string, question: string, commande: string | null, envoyeLe: Date): Promise<void> {
+    const p = await passageL4();
+    await questionEnvoyee(d, question, T0, p.id, commande);
+    assert.equal((await jouerEcheances(base.db, plus(10), { passage: p })).relancesPlanifiees, 1);
+    const [r] = await base.sql`select id from envois where dossier_id = ${d.id} and code_message = ${code}`;
+    const depot = depotReel(base.db, p.id, 'v');
+    assert.equal(await depot.marquerPrevu(r!.id as number, 'e'), true);
+    await depot.issue(r!.id as number, { statut: 'envoye', gmailMessageId: `g${d.id}`, envoyeLe });
+  }
+
+  it('lot L4, D-C7 : après une relance réellement partie, la seconde échéance lit cloture_apres_relance_jours_ouvres et fin_attente_sans_reponse : T6 sans commande close (conversation seule), « equipe » rend à l\'équipe, T4 avec commande garde', async () => {
+    await valider('T27');
+    await valider('T24');
+    await relanceAuto();
+    const d = await dossier();
+    await relancePartie(d, 'T27', 'T6', null, plus(10));
+    const apres = (await lireConversation(base.db, d.id))!.etat;
+    assert.deepEqual([apres.relances, apres.attenteDe, apres.echeanceLe], [1, 'cliente', apresJoursOuvres(plus(10), 4).toISOString()], 'relance comptée, seconde échéance à 4 jours ouvrés de l\'envoi');
+    assert.deepEqual((await etapes(d.id)).map((e) => [e.issue, e.code_modele]), [['envoye', 'T27']]);
+    assert.deepEqual((await jouerEcheances(base.db, new Date(Date.parse(apres.echeanceLe!) - 60_000))).lues, 0, 'avant la seconde échéance : rien');
+    const b = await jouerEcheances(base.db, new Date(Date.parse(apres.echeanceLe!) + 60_000));
+    assert.deepEqual([b.closes, b.equipe, b.relances], [1, 0, 0], 'T6 sans commande : la conversation est close, jamais une seconde relance');
+    assert.equal((await lireConversation(base.db, d.id))!.etat.etape, 'close');
+    assert.equal((await base.sql`select clos_le from dossiers where id = ${d.id}`)[0]!.clos_le, null, 'le dossier se clôt par l\'inactivité, jamais par l\'échéance');
+    // Délai de clôture réglé à 2 jours ouvrés et fin « equipe ».
+    await base.sql`insert into parametres (cle, valeur) values ('cloture_apres_relance_jours_ouvres', '2'), ('fin_attente_sans_reponse', 'equipe')`;
+    const e = await dossier();
+    await relancePartie(e, 'T27', 'T6', null, plus(10));
+    const ee = (await lireConversation(base.db, e.id))!.etat;
+    assert.equal(ee.echeanceLe, apresJoursOuvres(plus(10), 2).toISOString());
+    assert.deepEqual((await jouerEcheances(base.db, new Date(Date.parse(ee.echeanceLe!) + 60_000))).equipe, 1);
+    assert.equal((await lireConversation(base.db, e.id))!.etat.attenteDe, 'equipe');
+    // T4 avec commande, fin « clore » : la commande connue garde (jamais de clôture sur une supposition, GARDE-FAITS-COMMANDE).
+    await base.sql`update parametres set valeur = 'clore' where cle = 'fin_attente_sans_reponse'`;
+    const g = await dossier({ commande: '#15403' });
+    await relancePartie(g, 'T24', 'T4', '#15403', plus(10));
+    const gg = (await lireConversation(base.db, g.id))!.etat;
+    assert.deepEqual((await jouerEcheances(base.db, new Date(Date.parse(gg.echeanceLe!) + 60_000))).equipe, 1);
+    assert.deepEqual([(await lireConversation(base.db, g.id))!.etat.etape, (await lireConversation(base.db, g.id))!.etat.attenteDe], ['equipe', 'equipe']);
+  });
+
+  it('lot L4, P10-ECHEANCE-A-TRAITER : la conversation rendue à l\'équipe par l\'échéance (sans réponse, relance non validée, garde) écrit une ligne à traiter, une fois ; une réponse ailleurs ou sans passage : aucune', async () => {
+    const p = await passageL4();
+    const t9 = await dossier({ commande: '#15404', hache: 'h-t9' });
+    await questionEnvoyee(t9, 'T9', T0, p.id, '#15404');
+    const t4 = await dossier({ commande: '#15405' });
+    await questionEnvoyee(t4, 'T4', T0, p.id, '#15405'); // T24 non validée : relance_non_validee
+    const ailleurs = await dossier({ hache: 'h-ail' });
+    await questionEnvoyee(ailleurs, 'T9', T0, p.id);
+    await dossier({ hache: 'h-ail', dernierAuteur: 'cliente', dernierLe: plus(2) });
+    const b = await jouerEcheances(base.db, plus(10), { passage: p });
+    assert.deepEqual([b.equipe, b.aTraiter], [3, 2]);
+    const lues = (await requeteExceptions(base.db, null, null, 50, 'a_traiter')).filter((l) => l.motif === 'echeance_sans_reponse');
+    assert.deepEqual(lues.map((l) => l.filId).sort(), [t9.fil, t4.fil].sort());
+    const [x] = await base.sql`select route, route_aujourdhui, motif, dossier_id, numero_retenu, demandeur_hache, passage_id, version_routeur, message_gmail from decisions where fil_id = ${t9.fil} and route = 'exception'`;
+    const c = (await base.sql`select echeance_le from conversations where dossier_id = ${t9.id}`)[0];
+    assert.ok(c);
+    assert.deepEqual(x && { ...x }, {
+      route: 'exception', route_aujourdhui: 'exception', motif: 'echeance_sans_reponse', dossier_id: t9.id, numero_retenu: '#15404', demandeur_hache: 'h-t9', passage_id: p.id,
+      version_routeur: 'routeur-test', message_gmail: (x!.message_gmail as string),
+    });
+    assert.match(String(x!.message_gmail), new RegExp(`^echeance:${t9.id}:2026-11-0\\dT`));
+    assert.equal((await base.sql`select count(*)::int as n from decisions where fil_id = ${ailleurs.fil} and route = 'exception'`)[0]!.n, 0, 'réponse ailleurs : elle a sa décision');
+    const b2 = await jouerEcheances(base.db, plus(12), { passage: p });
+    assert.deepEqual([b2.lues, b2.aTraiter], [0, 0], 'rendue à l\'équipe : plus jamais lue, jamais une seconde ligne');
+    const sans = await dossier();
+    await questionEnvoyee(sans, 'T9', T0, p.id);
+    assert.deepEqual((await jouerEcheances(base.db, plus(10))).aTraiter, 0, 'sans le passage : aucune ligne (lot L5)');
   });
 });

@@ -7,14 +7,16 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { after, before, beforeEach, describe, it } from 'node:test';
 import { eq } from 'drizzle-orm';
-import { CONVERSATION_INITIALE, apresEnvoi } from '../core/conversation.ts';
+import { CONVERSATION_INITIALE, apresEnvoi, apresJoursOuvres, cleEvenement, VERSION_CONVERSATION } from '../core/conversation.ts';
+import { jouerEcheances } from '../jobs/echeances.ts';
+import { exceptionHorsRouteur } from '../jobs/entree.ts';
 import type { EtatConversation } from '../core/conversation.ts';
 import { depotManuelReel, depotReel } from '../jobs/actions.ts';
 import { dossiersEnAttente } from './attentes.ts';
-import { cleEnvoi, lireConversation, lireReponseEnBase, mailFuturlogResolu, poserConversation, produireEnvoi, reserverEnvoi } from './conversations.ts';
-import { ouvrir } from './db.ts';
+import { cleEnvoi, journaliserEtape, lireConversation, lireReponseEnBase, mailFuturlogResolu, poserConversation, produireEnvoi, reserverEnvoi } from './conversations.ts';
+import { ouvrir, reclamationsOuvertes } from './db.ts';
 import type { Base } from './db.ts';
-import { closEnSql, depotDossiers, estClos, rattacher, requeteCloreInactifs, requeteDossiersDuFil } from './dossiers.ts';
+import { closEnSql, conversationDuFil, depotDossiers, enregistrerEtRattacher, estClos, rattacher, requeteCloreInactifs, requeteDossiersDuFil } from './dossiers.ts';
 import { dossiers } from './schema.ts';
 
 const BRUTE = process.env.SAV_TEST_DATABASE_URL;
@@ -33,10 +35,12 @@ describe('conversations branchées (lot 3, suites de 3b et 3c) sur base jetable'
   before(async () => { base = ouvrir(URL_BASE!); });
   after(async () => { await base?.fermer(); });
   beforeEach(async () => {
-    await base.sql`truncate conversations, etapes_conversation, envois, envois_manuels, tickets, mails_futurlog, decisions, dossiers_fils, dossiers, fils, passages, parametres, ecartes, exceptions_traitees, journal_reglages restart identity cascade`;
+    await base.sql`truncate conversations, etapes_conversation, envois, envois_manuels, tickets, mails_futurlog, decisions, dossiers_fils, dossiers, fils, passages, parametres, ecartes, exceptions_traitees, journal_reglages, modeles_versions restart identity cascade`;
     const [p] = await base.sql`insert into passages (statut, mode) values ('reussi', 'envoi') returning id`;
     passage = p!.id as number;
   });
+  // Lot A2 : passage et version de l'exception `mail_futurlog_a_lire` écrite pour tout mail neuf autre que `recue`.
+  const CTX_MAIL = { get passageId() { return passage; }, versionRouteur: 'v-mail' };
 
   let n = 0;
   async function dossier(o: { commande?: string | null; hache?: string | null; majLe?: Date; closLe?: Date } = {}): Promise<{ id: number; fil: string }> {
@@ -305,12 +309,12 @@ describe('conversations branchées (lot 3, suites de 3b et 3c) sur base jetable'
     await poserConversation(base.db, d.id, etatDe(apresEnvoi(CONVERSATION_INITIALE, 'F1', T0)), null);
     const { rattacherMailFuturlog } = await import('./enquetes.ts');
     // Un mail « mise à jour » ne lève rien.
-    assert.equal(await rattacherMailFuturlog(base.db, { ticket: '54321', statut: 'mise_a_jour', messageGmail: 'mf0', recuLe: plus(3).getTime() }), 'rattache');
+    assert.equal(await rattacherMailFuturlog(base.db, { ticket: '54321', statut: 'mise_a_jour', messageGmail: 'mf0', recuLe: plus(3).getTime() }, CTX_MAIL), 'rattache_equipe');
     assert.equal((await lireConversation(base.db, d.id))?.etat.attenteDe, 'futurlog');
-    assert.equal(await rattacherMailFuturlog(base.db, { ticket: '54321', statut: 'resolue', messageGmail: 'mf1', recuLe: plus(5).getTime() }), 'rattache');
+    assert.equal(await rattacherMailFuturlog(base.db, { ticket: '54321', statut: 'resolue', messageGmail: 'mf1', recuLe: plus(5).getTime() }, CTX_MAIL), 'rattache_equipe');
     const c = await lireConversation(base.db, d.id);
     assert.deepEqual([c?.etat.reclamationDepuis, c?.etat.attenteDe], [null, 'equipe']);
-    assert.equal(await rattacherMailFuturlog(base.db, { ticket: '54321', statut: 'resolue', messageGmail: 'mf1', recuLe: plus(5).getTime() }), 'deja_rattache');
+    assert.equal(await rattacherMailFuturlog(base.db, { ticket: '54321', statut: 'resolue', messageGmail: 'mf1', recuLe: plus(5).getTime() }, CTX_MAIL), 'deja_rattache');
     assert.equal(await base.db.transaction((tx) => mailFuturlogResolu(tx, d.id, 999, plus(6))), false, 'déjà levée : rien');
     assert.deepEqual((await lignes(d.id)).map((l) => l.evenement.split(':')[0]), ['mail_futurlog']);
     assert.equal((await lireConversation(base.db, d.id))!.version, c!.version);
@@ -358,7 +362,7 @@ describe('conversations branchées (lot 3, suites de 3b et 3c) sur base jetable'
     await poserConversation(base.db, d.id, etatDe(apresEnvoi(CONVERSATION_INITIALE, 'F1', T0)), null);
     await ticket(d, { code: 'F4', statut: 'cree', numero: '22222', le: plus(1) });
     const { rattacherMailFuturlog } = await import('./enquetes.ts');
-    assert.equal(await rattacherMailFuturlog(base.db, { ticket: '11111', statut: 'resolue', messageGmail: 'mfa', recuLe: plus(3).getTime() }), 'rattache');
+    assert.equal(await rattacherMailFuturlog(base.db, { ticket: '11111', statut: 'resolue', messageGmail: 'mfa', recuLe: plus(3).getTime() }, CTX_MAIL), 'rattache_equipe');
     assert.notEqual((await lireConversation(base.db, d.id))?.etat.reclamationDepuis, null, 'le second ticket attend encore Futurlog');
     assert.ok(await enAttenteFuturlog(d.id));
     for (const j of [31, 90]) {
@@ -368,7 +372,7 @@ describe('conversations branchées (lot 3, suites de 3b et 3c) sur base jetable'
       assert.equal(enSql!.clos, false, `J+${j} en SQL`);
     }
     // Le second répond à son tour : la réclamation est levée, la demande sort de la vue, puis se clôt.
-    assert.equal(await rattacherMailFuturlog(base.db, { ticket: '22222', statut: 'resolue', messageGmail: 'mfb', recuLe: plus(4).getTime() }), 'rattache');
+    assert.equal(await rattacherMailFuturlog(base.db, { ticket: '22222', statut: 'resolue', messageGmail: 'mfb', recuLe: plus(4).getTime() }, CTX_MAIL), 'rattache_equipe');
     assert.equal((await lireConversation(base.db, d.id))?.etat.reclamationDepuis, null);
     assert.ok(!(await enAttenteFuturlog(d.id)));
     await requeteCloreInactifs(base.db, plus(91));
@@ -470,5 +474,152 @@ describe('conversations branchées (lot 3, suites de 3b et 3c) sur base jetable'
       throw ANNULER;
     }), (e) => e === ANNULER);
     assert.notEqual((await base.sql`select to_regclass('etapes_conversation_sujet_unique') as r`)[0]!.r, null);
+  });
+  // --- Lot L4 (h12/auto-conversation.md §6, tests 19 à 21, D-C2) : réservation et production d'une relance réelle, conversation du fil, réclamations ---
+  const valider = async (code: string): Promise<void> => {
+    await base.sql`insert into modeles_versions (code, contenu, empreinte, auteur, active, validee_par, validee_le) values (${code}, 'x', ${'a'.repeat(64)}, 'cindy@exemple.test', true, 'cindy@exemple.test', now())`;
+  };
+  // T4 envoyée à T0 sur un dossier avec commande, échéance passée et journalisée `prevu` par le vrai job (T24 validée), puis la ligne T24 planifiée.
+  async function relancePrete(o: { echeance?: boolean; hache?: string } = {}): Promise<{ d: { id: number; fil: string }; r: number }> {
+    await valider('T24');
+    const d = await dossier({ commande: '#15400', hache: o.hache ?? 'h-rel' });
+    const q = await envoi(d, 'T4', 'm1');
+    await base.sql`update envois set statut = 'envoye', envoye_le = ${T0.toISOString()}::timestamptz where id = ${q}`;
+    await poserConversation(base.db, d.id, etatDe(apresEnvoi(CONVERSATION_INITIALE, 'T4', T0)), null);
+    if (o.echeance !== false) assert.equal((await jouerEcheances(base.db, plus(10))).relances, 1);
+    return { d, r: await envoi(d, 'T24', 'm1') };
+  }
+  const echeances = async (id: number) => [...await base.sql`select evenement, issue, code_modele from etapes_conversation where dossier_id = ${id} and evenement like 'echeance:%' order by id`];
+
+  it('lot L4, test 19 : réservation d\'une relance (reserverRelance) acceptée seulement à son échéance journalisée, faits rejoués sous le verrou ; aucune ligne de journal neuve', async () => {
+    const ok = await relancePrete();
+    assert.equal(await depot().marquerPrevu(ok.r, 'e'), true);
+    assert.deepEqual(await echeances(ok.d.id), [{ evenement: (await echeances(ok.d.id))[0]!.evenement, issue: 'prevu', code_modele: 'T24' }], 'la ligne d\'échéance tient la réservation');
+    assert.equal((await lignes(ok.d.id)).length, 1);
+    await base.sql`truncate conversations, etapes_conversation, envois, decisions, dossiers_fils, dossiers, fils, modeles_versions restart identity cascade`;
+    const sans = await relancePrete({ echeance: false });
+    assert.equal(await depot().marquerPrevu(sans.r, 'e'), 'relance_hors_echeance', 'sans ligne d\'échéance');
+    assert.equal(await statut(sans.r), 'planifie');
+    await base.sql`truncate conversations, etapes_conversation, envois, decisions, dossiers_fils, dossiers, fils, modeles_versions restart identity cascade`;
+    const fin = await relancePrete();
+    const c = (await lireConversation(base.db, fin.d.id))!;
+    await journaliserEtape(base.db, { dossierId: fin.d.id, evenement: cleEvenement('echeance', `${c.etat.echeanceLe}:fin`), source: 'echeance', etapeAvant: 'attente_pieces', etapeApres: 'equipe', codeModele: null, issue: 'equipe', versionMoteur: VERSION_CONVERSATION });
+    assert.equal(await depot().marquerPrevu(fin.r, 'e'), 'relance_hors_echeance', 'suite « :fin » déjà écrite');
+    await base.sql`truncate conversations, etapes_conversation, envois, decisions, dossiers_fils, dossiers, fils, modeles_versions restart identity cascade`;
+    const equipe = await relancePrete();
+    await base.db.transaction((tx) => lireReponseEnBase(tx, equipe.d.id, { messageGmail: 'r1', lire: 'autre', langue: 'fr', le: plus(10) }));
+    assert.equal(await depot().marquerPrevu(equipe.r, 'e'), 'relance_hors_echeance', 'conversation à l\'équipe');
+    await base.sql`truncate conversations, etapes_conversation, envois, decisions, dossiers_fils, dossiers, fils, modeles_versions restart identity cascade`;
+    const ailleurs = await relancePrete({ hache: 'h-ail' });
+    const autre = await dossier({ hache: 'h-ail' });
+    await base.sql`update fils set dernier_auteur = 'cliente', dernier_message_le = ${plus(10).toISOString()}::timestamptz where id = ${autre.fil}`;
+    assert.equal(await depot().marquerPrevu(ailleurs.r, 'e'), 'relance_hors_echeance', 'G6 : la cliente a écrit dans un autre fil après la planification');
+    await base.sql`truncate conversations, etapes_conversation, envois, decisions, dossiers_fils, dossiers, fils, modeles_versions restart identity cascade`;
+    const nonValidee = await relancePrete();
+    await base.sql`delete from modeles_versions`;
+    assert.equal(await depot().marquerPrevu(nonValidee.r, 'e'), 'relance_hors_echeance', 'H8 : texte de la relance non validé à l\'appel');
+    await base.sql`truncate conversations, etapes_conversation, envois, decisions, dossiers_fils, dossiers, fils, modeles_versions restart identity cascade`;
+    const horsDossier = await relancePrete();
+    await base.sql`update envois set dossier_id = null where id = ${horsDossier.r}`;
+    assert.equal(await depot().marquerPrevu(horsDossier.r, 'e'), 'relance_hors_echeance', 'relance sans dossier');
+  });
+
+  it('lot L4, test 20 : relance partie (produireRelance) : ligne d\'échéance « envoye », relance comptée, seconde échéance ; rejouée, rien deux fois ; partie après une réponse : journal seul, sans erreur ; refus : la ligne reste « prevu »', async () => {
+    const { d, r } = await relancePrete();
+    assert.equal(await depot().marquerPrevu(r, 'e'), true);
+    await depot().issue(r, { statut: 'envoye', gmailMessageId: 'g1', envoyeLe: plus(10) });
+    const c = (await lireConversation(base.db, d.id))!;
+    assert.deepEqual([c.etat.relances, c.etat.attenteDe, c.etat.echeanceLe], [1, 'cliente', apresJoursOuvres(plus(10), 4).toISOString()]);
+    assert.deepEqual((await echeances(d.id)).map((e) => e.issue), ['envoye']);
+    await base.db.transaction((tx) => produireEnvoi(tx, r, plus(11)));
+    assert.equal((await lireConversation(base.db, d.id))!.version, c.version, 'rejouée : rien deux fois');
+    await base.sql`truncate conversations, etapes_conversation, envois, decisions, dossiers_fils, dossiers, fils, modeles_versions restart identity cascade`;
+    const tard = await relancePrete();
+    assert.equal(await depot().marquerPrevu(tard.r, 'e'), true);
+    await base.db.transaction((tx) => lireReponseEnBase(tx, tard.d.id, { messageGmail: 'r1', lire: 'piece_recue', langue: 'fr', le: plus(10) }));
+    const avant = (await lireConversation(base.db, tard.d.id))!;
+    await depot().issue(tard.r, { statut: 'envoye', detail: 'reconcilie', gmailMessageId: 'g2', envoyeLe: plus(10) }, ['prevu', 'ambigu']);
+    assert.deepEqual((await lireConversation(base.db, tard.d.id))!, avant, 'la réponse l\'emporte : conversation inchangée');
+    assert.deepEqual((await echeances(tard.d.id)).map((e) => e.issue), ['envoye'], 'le journal dit ce qui est parti');
+    // Partie après qu'une autre question attend la cliente (autre échéance) : la relance d'avant ne compte jamais pour elle.
+    await base.sql`truncate conversations, etapes_conversation, envois, decisions, dossiers_fils, dossiers, fils, modeles_versions restart identity cascade`;
+    const autreQ = await relancePrete();
+    assert.equal(await depot().marquerPrevu(autreQ.r, 'e'), true);
+    const lue = (await lireConversation(base.db, autreQ.d.id))!;
+    await poserConversation(base.db, autreQ.d.id, etatDe(apresEnvoi(CONVERSATION_INITIALE, 'T4', plus(11))), lue.version);
+    const neuve = (await lireConversation(base.db, autreQ.d.id))!;
+    await depot().issue(autreQ.r, { statut: 'envoye', detail: 'reconcilie', gmailMessageId: 'g3', envoyeLe: plus(12) }, ['prevu', 'ambigu']);
+    assert.deepEqual((await lireConversation(base.db, autreQ.d.id))!, neuve, 'nouvelle question : ni relance comptée, ni échéance déplacée');
+    await base.sql`truncate conversations, etapes_conversation, envois, decisions, dossiers_fils, dossiers, fils, modeles_versions restart identity cascade`;
+    const refus = await relancePrete();
+    assert.equal(await depot().marquerPrevu(refus.r, 'e'), true);
+    await depot().issue(refus.r, { statut: 'echec', detail: 'refus:x' });
+    assert.deepEqual((await echeances(refus.d.id)).map((e) => e.issue), ['prevu'], 'jamais libérée : aucun second essai');
+    assert.equal((await lireConversation(base.db, refus.d.id))!.etat.relances, 0);
+  });
+
+  it('lot L4, test 21 : conversationDuFil (dossier courant seul, attente de la cliente, au repos sans réclamation ni fiche) ; reclamationsOuvertes par n°, mail de fond et T66 par réclamation', async () => {
+    const m = plus(1);
+    const t4 = await dossier({ commande: '#15400' });
+    await poserConversation(base.db, t4.id, etatDe(apresEnvoi(CONVERSATION_INITIALE, 'T4', T0)), null);
+    assert.deepEqual(await conversationDuFil(base.db, t4.fil, m), { attente: { modele: 'T4', commande: '#15400' }, auRepos: false });
+    const repos = await dossier();
+    await poserConversation(base.db, repos.id, { ...CONVERSATION_INITIALE, etape: 'close' }, null);
+    assert.deepEqual(await conversationDuFil(base.db, repos.fil, m), { attente: null, auRepos: true });
+    const gele = await dossier();
+    await poserConversation(base.db, gele.id, { ...etatDe(apresEnvoi(CONVERSATION_INITIALE, 'T4', T0)), gelee: true, echeanceLe: null }, null);
+    assert.deepEqual(await conversationDuFil(base.db, gele.fil, m), { attente: null, auRepos: false });
+    const sansConv = await dossier();
+    assert.equal(await conversationDuFil(base.db, sansConv.fil, m), null);
+    // Deux dossiers ouverts sur le même fil : lecture ambiguë, null.
+    const deux = await dossier();
+    await poserConversation(base.db, deux.id, { ...CONVERSATION_INITIALE, etape: 'close' }, null);
+    const [d2] = await base.sql`insert into dossiers (etat, maj_le) values ('AUTO', ${T0.toISOString()}::timestamptz) returning id`;
+    await base.sql`insert into dossiers_fils (dossier_id, fil_id) values (${d2!.id}, ${deux.fil})`;
+    assert.equal(await conversationDuFil(base.db, deux.fil, m), null);
+    await base.sql`update dossiers set clos_le = ${T0.toISOString()}::timestamptz where id = ${d2!.id}`;
+    assert.deepEqual(await conversationDuFil(base.db, deux.fil, m), { attente: null, auRepos: true }, 'le dossier clos ne compte pas');
+    // Un ticket `cree` sans réponse : réclamation ouverte, jamais au repos (même conversation close).
+    const [x] = await base.sql`insert into decisions (passage_id, fil_id, message_gmail, version_routeur, route, route_aujourdhui, actions, motif, regle, urgente, dossier_id)
+      values (${passage}, ${repos.fil}, 'mt', 'vt', 'flux_1_C', 'flux_1_C', '["F1"]'::jsonb, 'x', 'x', false, ${repos.id}) returning id`;
+    const ticket = async (dossierId: number, commande: string, code: string, numero: string, le: Date, decisionId: number): Promise<number> => {
+      const [t] = await base.sql`insert into tickets (passage_id, decision_id, commande, code_action, statut, ticket_futurlog, dossier_id, cree_le)
+        values (${passage}, ${decisionId}, ${commande}, ${code}, 'cree', ${numero}, ${dossierId}, ${le.toISOString()}::timestamptz) returning id`;
+      return t!.id as number;
+    };
+    await ticket(repos.id, '#15500', 'F1', '100001', T0, x!.id as number);
+    assert.deepEqual(await conversationDuFil(base.db, repos.fil, m), { attente: null, auRepos: false });
+    assert.deepEqual(await reclamationsOuvertes(base.db, ['#15500', '#99999']), { '#15500': { code: 'F1', mailDepuis: false, t66Envoye: false } }, 'clé : le n° que lit le routeur');
+    assert.deepEqual(await reclamationsOuvertes(base.db, []), {});
+    const mail = (statut: string, recu: Date, id: string) => base.sql`insert into mails_futurlog (ticket_futurlog, dossier_id, statut, recu_le, message_gmail) values ('100001', ${repos.id}, ${statut}, ${recu.toISOString()}::timestamptz, ${id})`;
+    await mail('recue', plus(1), 'mf1');
+    await mail('autre', new Date(T0.getTime() - JOUR), 'mf0');
+    assert.equal((await reclamationsOuvertes(base.db, ['#15500']))['#15500']!.mailDepuis, false, 'accusé « recue » ou mail d\'avant le ticket : rien');
+    await mail('autre', plus(2), 'mf2');
+    assert.equal((await reclamationsOuvertes(base.db, ['#15500']))['#15500']!.mailDepuis, true, 'mail de fond après le ticket');
+    const [e] = await base.sql`insert into envois (passage_id, decision_id, fil_id, message_gmail, code_message, modele, message_id, statut, dossier_id, commande, au_plus_tot, cree_le)
+      values (${passage}, ${x!.id}, ${repos.fil}, 'mt', 'T66', 'T66', '<t66@exemple.test>', 'planifie', ${repos.id}, '#15500', now(), ${plus(1).toISOString()}::timestamptz) returning id`;
+    assert.equal((await reclamationsOuvertes(base.db, ['#15500']))['#15500']!.t66Envoye, true);
+    assert.equal((await reclamationsOuvertes(base.db, ['#15500'], e!.id as number))['#15500']!.t66Envoye, false, 'la ligne qui se relit elle-même ne compte pas');
+    // Plus récent d'abord (F2 plus récent sur la même commande) ; un « resolue » reçu après lui le retire, le F1 reste.
+    await ticket(repos.id, '#15500', 'F2', '100002', plus(3), x!.id as number);
+    assert.equal((await reclamationsOuvertes(base.db, ['#15500']))['#15500']!.code, 'F2');
+    assert.equal((await reclamationsOuvertes(base.db, ['#15500']))['#15500']!.t66Envoye, false, 'une T66 par réclamation : celle d\'avant le ticket ne compte pas');
+    await base.sql`insert into mails_futurlog (ticket_futurlog, dossier_id, statut, recu_le, message_gmail) values ('100002', ${repos.id}, 'resolue', ${plus(4).toISOString()}::timestamptz, 'mf3')`;
+    assert.equal((await reclamationsOuvertes(base.db, ['#15500']))['#15500']!.code, 'F1');
+  });
+
+  it('lot L4, D-C2 : reprise transmise par enregistrerEtRattacher à la lecture de la réponse : attente du n° levée sans passer à l\'équipe ; sans reprise, l\'équipe', async () => {
+    const entree = (d: { fil: string }, message: string) => ({
+      passageId: passage, filId: d.fil, messageGmail: message, versionRouteur: 'v-rep', sortie: exceptionHorsRouteur('x', 'x'), A: null, B: null, tokens: null, demandeurHache: null, numerosExtraits: [],
+    });
+    const lire = () => 'precision' as const;
+    for (const [reprise, attendu] of [[true, ['initiale', 'aucune']], [false, ['equipe', 'equipe']]] as const) {
+      const d = await dossier();
+      await poserConversation(base.db, d.id, etatDe(apresEnvoi(CONVERSATION_INITIALE, 'T6', T0)), null);
+      await enregistrerEtRattacher(base.db, entree(d, `rep${String(reprise)}`), 'AUTO', { maintenant: plus(1), eluFilId: null, reponse: { lire, langue: 'fr', le: plus(1), reprise } });
+      const c = (await lireConversation(base.db, d.id))!.etat;
+      assert.deepEqual([c.etape, c.attenteDe], attendu, String(reprise));
+    }
   });
 });

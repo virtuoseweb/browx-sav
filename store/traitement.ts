@@ -5,7 +5,7 @@
 // Acquitter une alerte de disjoncteur ou `controle_en_echec` ne rouvre ni ne ferme aucun flux : le disjoncteur reste dans Réglages, avec sa case.
 // Chaque geste écrit sa ligne de `journal_reglages` dans la même transaction, seulement si une ligne a changé (idempotent) ; ni adresse de cliente
 // ni texte : l'identifiant de la ligne, et avant/après en codes.
-import { and, eq, isNull, like, not, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, like, not, sql } from 'drizzle-orm';
 import type { Db } from './db.ts';
 import { RefusReglage, exigerAuteur } from './reglages.ts';
 import { alertes, decisions, exceptionsTraitees, journalReglages } from './schema.ts';
@@ -62,6 +62,22 @@ export async function marquerTraitee(db: Db, d: { auteur: string; decisionId: nu
     await tx.insert(journalReglages).values({ auteur, cle: CLE_EXCEPTION_TRAITEE, avant: 'a_traiter', apres: 'traitee', motif: `decision ${id}` });
     return 'fait';
   });
+}
+
+// Revue de l'intégration (2026-11-21) : « Réclamation réglée » (store/suivi-reclamation.ts reglerReclamation) règle aussi les exceptions écrites sur ce
+// ticket (clé `ticket:<id>:…`, motifs `motifs`), dans la transaction de l'appelant, avec la même marque et le même journal que marquerTraitee ; une
+// marque encore valable ne bouge pas. Rend le nombre d'exceptions réglées. Ici, parce que ce module est le seul à écrire les états de vue.
+export async function reglerExceptionsDuTicket(tx: Pick<Db, 'select' | 'insert'>, d: { auteur: string; ticketId: number; motifs: readonly string[] }): Promise<number> {
+  const ouvertes = await tx.select({ id: decisions.id }).from(decisions)
+    .where(and(like(decisions.messageGmail, `ticket:${d.ticketId}:%`), inArray(decisions.motif, [...d.motifs]), eq(decisions.routeAujourdhui, 'exception'),
+      not(like(decisions.versionRouteur, MOTIF_VERSION_REJEU)),
+      sql`not exists (select 1 from ${exceptionsTraitees} x where x.decision_id = ${decisions.id} and x.traitee_le >= ${decisions.decideLe})`));
+  for (const o of ouvertes) {
+    await tx.insert(exceptionsTraitees).values({ decisionId: o.id, traiteePar: d.auteur })
+      .onConflictDoUpdate({ target: exceptionsTraitees.decisionId, set: { traiteeLe: sql`now()`, traiteePar: d.auteur } });
+    await tx.insert(journalReglages).values({ auteur: d.auteur, cle: CLE_EXCEPTION_TRAITEE, avant: 'a_traiter', apres: 'traitee', motif: `decision ${o.id}` });
+  }
+  return ouvertes.length;
 }
 
 // Rouvre une exception marquée (supprime la marque VALABLE). Une suite dérivée (réponse envoyée) ne se rouvre pas : elle n'a pas de marque ; une marque

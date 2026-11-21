@@ -350,6 +350,15 @@ export function apresMailFuturlogResolu(etat: EtatConversation, recuLe: Date): E
   return { ...leve, etape: 'equipe', attenteDe: 'equipe', modeleAttendu: null, demandeLe: recuLe.toISOString(), echeanceLe: null, relances: 0 };
 }
 
+// Fin de la réclamation sans e-mail (lot A2, h12/auto-futurlog.md D-F2 : clic « Réclamation réglée », plus tard levée par l'état et T48) : la
+// réclamation n'est plus ouverte ; si la conversation n'attendait que Futurlog, elle est close, sans attente. Toute autre attente (cliente, équipe)
+// et le gel restent tels quels : seule la réclamation est levée.
+export function sansReclamation(etat: EtatConversation): EtatConversation {
+  const leve = { ...etat, reclamationDepuis: null };
+  if (etat.attenteDe !== 'futurlog') return leve;
+  return { ...leve, etape: 'close', attenteDe: 'aucune', modeleAttendu: null, demandeLe: null, echeanceLe: null, relances: 0 };
+}
+
 // --- Échéances simulées (RELANCE-SIMULEE) ---
 // L'ombre joue les échéances tombées avant le message suivant de la cliente (conception §7, « Échéances ») : relance unique, puis fin d'attente. Aucune
 // réponse n'est arrivée entre-temps (le message suivant est après), aucun fil n'est tenu par l'équipe (retirée du rejeu). `relanceValidee` : la porte

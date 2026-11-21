@@ -9,6 +9,7 @@ import { adressesAutorisees } from '../../../lib/acces.ts';
 import { base } from '../../../lib/base.ts';
 import { jetonDeclencheur, lancerPassage } from '../../../lib/declencheur.ts';
 import { eurosEnCentimes } from '../../../lib/actions-reglages.ts';
+import { CLES_MAIL_FUTURLOG } from '../../../../core/futurlog-mail.ts';
 import { ancreDeCle, cleDeAncre, sectionDeCle } from './inventaire.ts';
 import { RefusReglage, changerReglage, destinatairesCanoniques, journaliserLancement, noterIssueLancement, roleDe } from '../../../../store/reglages.ts';
 import type { IssueLancement, Role } from '../../../../store/reglages.ts';
@@ -43,7 +44,9 @@ export async function changer(f: FormData): Promise<void> {
   try {
     // Destinataires des alertes : la saisie (une adresse par ligne) est mise sous la forme canonique que lit le moteur avant la validation du magasin.
     // H13 : un plafond d'argent se saisit en euros (champ `euros`), converti ici en centimes ; le magasin juge la valeur (lib/actions-reglages.ts).
+    // Lot A2 : phrases Futurlog, une par ligne (lignes blanches et espaces de bord retirés) ; le magasin juge chaque phrase.
     const valeur = cle === 'alertes_destinataires' ? destinatairesCanoniques(champ(f, 'valeur'))
+      : CLES_MAIL_FUTURLOG.includes(cle) ? champ(f, 'valeur').split(/\r?\n/).map((l) => l.trim()).filter((l) => l !== '').join('\n')
       : cle.endsWith('_centimes') && f.get('euros') !== null ? eurosEnCentimes(champ(f, 'euros')) : champ(f, 'valeur');
     const issue = await changerReglage(base().db, {
       auteur: adresse, role, cle, valeur, confirme: champ(f, 'confirme') === 'oui', verifie: champ(f, 'verifie') === 'oui',

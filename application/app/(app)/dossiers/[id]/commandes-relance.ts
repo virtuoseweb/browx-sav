@@ -4,6 +4,7 @@
 //   l'issue de l'appel GitHub est notée sur la même ligne de journal. Le passage refait les contrôles avant de décider.
 // - « Lever le blocage » : un envoi manuel `ambigu` devient `annule` après vérification déclarée dans Gmail, journalisé (`envoi_manuel_leve`) ;
 //   lot L14 : de même pour un envoi AUTOMATIQUE `ambigu` (leverEnvoi, `envoi_automatique_leve`).
+// - « Réclamation réglée » (lot A2) : ouvert à l'équipe, journalisé (`reclamation_reglee`), voir reglerReclamationAction.
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { auth, autorisee } from '../../../../auth.ts';
@@ -13,6 +14,7 @@ import { outilsEnvoiManuelReels } from '../../../../lib/envoi-manuel.ts';
 import { controlerRelance, depotRelanceReel } from '../../../../lib/relance-fil.ts';
 import { RefusReglage, journaliserRelanceFil, leverBlocageEnvoi, leverBlocageManuel, leverTicketAmbigu, noterIssueLancement, roleDe } from '../../../../../store/reglages.ts';
 import type { Role } from '../../../../../store/reglages.ts';
+import { reglerReclamation } from '../../../../../store/suivi-reclamation.ts';
 
 async function membre(): Promise<{ adresse: string; role: Role }> {
   const session = await auth();
@@ -114,6 +116,28 @@ export async function leverTicket(f: FormData): Promise<void> {
   } catch (e) {
     if (!(e instanceof RefusReglage)) throw e;
     cible = `${retour}?refus=${e.code === 'verification_requise' ? 'verification_futurlog' : e.code}`;
+  }
+  revalidatePath('/', 'layout');
+  redirect(cible);
+}
+
+// Lot A2 (h12/auto-futurlog.md D-F2 c) : « Réclamation réglée », constat d'un membre de l'équipe après lecture de la réponse de Futurlog (tout membre,
+// comme constaterGeste ; case exigée). Le ticket `cree` passe à `leve` (constat_equipe) et la réclamation de la conversation est levée si plus aucun
+// ticket du dossier n'attend Futurlog ; la demande se ferme 30 jours après le clic. Aucun appel à Futurlog, aucun e-mail.
+export async function reglerReclamationAction(f: FormData): Promise<void> {
+  const { adresse } = await membre();
+  const dossierId = entier(f, 'dossier');
+  const id = entier(f, 'id');
+  if (dossierId === null) redirect('/dossiers');
+  const retour = `/dossiers/${dossierId}`;
+  if (id === null) redirect(`${retour}?refus=ligne_inconnue`);
+  let cible: string;
+  try {
+    const issue = await reglerReclamation(base().db, { auteur: adresse, dossierId, ticketId: id, verifie: champ(f, 'verifie') === 'oui' });
+    cible = issue === 'leve' ? `${retour}?manuel=reclamation_reglee` : `${retour}?refus=reclamation_plus_ouverte`;
+  } catch (e) {
+    if (!(e instanceof RefusReglage)) throw e;
+    cible = `${retour}?refus=${e.code === 'verification_requise' ? 'verification_reclamation' : e.code}`;
   }
   revalidatePath('/', 'layout');
   redirect(cible);

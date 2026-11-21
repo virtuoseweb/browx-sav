@@ -2092,7 +2092,7 @@
  },
  {
   "id": "r081",
-  "titre": "Flux 4 : pièce d'identité reçue, validation humaine, F3 puis T8",
+  "titre": "Flux 4 : pièce d'identité reçue, validation humaine, F3 seul",
   "origine": "equipe_rouge",
   "canal": "reponse_dans_fil",
   "categorie_formulaire": null,
@@ -2114,7 +2114,7 @@
    "piecesJointes": 1
   },
   "route_attendue": "flux_4",
-  "modele": "client-livre-non-recu-litige-accepte",
+  "modele": null,
   "regle": "R11 c",
   "actions": [
    "F3"

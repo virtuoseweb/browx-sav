@@ -57,7 +57,7 @@ La validation humaine de l'étape 6 découle des données, pas d'un choix : le t
 ne donne pas (date dans Shopify pour UPS seulement, signature jamais, §2) ; la procédure demande des validations humaines et interdisait de
 passer les pièces d'identité à une IA (règle remplacée le 2026-11-15, §7). La lecture par l'IA n'enlève pas la validation humaine. Comme au flux 3, le ticket part dès la validation, sans seconde action.
 
-**Limite (revue adverse du 2026-11-17, `VALIDATION-FICHE-INATTEIGNABLE`, `tasks/todo.md`)** : en production la fiche ne s'ouvre pas. Le routeur ne rend `pieces_rattachees` que pour une conversation à l'état `JUSTIFICATIFS_DEMANDES` ou `ATTESTATION_ATTENDUE`, et le passage ne pose jamais ces états (`jobs/entree.ts`, `etatApresEnvoi` : `NOUVEAU` ou `AUTO` seulement) ; F2 et F3 ne partent donc pas, et le parcours décrit ici n'est prouvé qu'à partir d'une validation posée par le test.
+**Limite (revue adverse du 2026-11-17, `VALIDATION-FICHE-INATTEIGNABLE`, `tasks/todo.md`)** : en production la fiche ne s'ouvre pas. Le routeur ne rend `pieces_rattachees` que pour une conversation à l'état `JUSTIFICATIFS_DEMANDES` ou `ATTESTATION_ATTENDUE`, et le passage ne pose jamais ces états (`jobs/entree.ts`, `etatApresEnvoi` : `NOUVEAU` ou `AUTO` seulement) ; F2 et F3 ne partent donc pas, et le parcours décrit ici n'est prouvé qu'à partir d'une validation posée par le test. Mise à jour du 2026-11-21 (lot L5) : le passage ouvre la fiche sur `pieces_rattachees` ; aucun parcours de bout en bout ne le prouve encore pour le flux 4 (suivi `C-P4-F3-PARCOURS`).
 
 La validation se fait dans l'application, bloc « Réclamation Futurlog à valider » de la page de la demande (`components/fiche-validation.tsx`,
 `lib/validation-dossier.ts`, migration 0038 `validations_dossier`, 2026-11-17). Elle s'ouvre seulement quand la dernière décision du routeur
@@ -70,7 +70,7 @@ cours ou déjà partie. Le passage décide `VALIDE_HUMAIN` (`dossier_valide_f3_t
 conversation (aucun message après le message vu, relue encore après le téléchargement des pièces) et, dans la réservation même de la réclamation, l'état de la conversation (pas reprise par l'équipe) et la validation (toujours en cours, même saisie), l'état Futurlog 90 relu, retélécharge chaque pièce (taille et signature
 inchangées), relit en dernier la commande dans Shopify (absente, annulée, remboursée, avec un retour ou un article remboursé :
 `ticket_commande_deja_traitee` ; lecture en échec : `ticket_commande_illisible` ; aucune ligne de réclamation, la validation n'est pas consommée ;
-revue adverse du 2026-11-17, tour 2 ; le routeur refuse déjà ces faits quand il les lit, `commande_deja_traitee`), puis crée la réclamation (T8 ensuite) ; tout écart est une exception nommée, jamais une réclamation. Une réclamation par
+revue adverse du 2026-11-17, tour 2 ; le routeur refuse déjà ces faits quand il les lit, `commande_deja_traitee`), puis crée la réclamation, seule (lot C, 2026-11-21 : F3 sans e-mail à l'ouverture ; T8 suit la décision favorable de Futurlog, sur le clic d'une personne, étape 9) ; tout écart est une exception nommée, jamais une réclamation. Une réclamation par
 (commande, motif) ; une réclamation d'issue inconnue n'est jamais rejouée. Tant que l'envoi du flux est coupé (ombre), la validation est gardée
 et rien ne part : la fiche le dit (« Gardée : l'envoi est coupé »). Ne pas valider est le refus humain : rien ne part.
 Pièce d'identité (point 4, Brow.X, 2026-11-10) : demandée seulement en cas de colis perdu ou de contestation de livraison.

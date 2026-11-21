@@ -12055,14 +12055,14 @@
    "sortie": {
     "route": "flux_4",
     "routeAujourdhui": "flux_4",
-    "modele": "client-livre-non-recu-litige-accepte",
-    "codeMessage": "T8",
+    "modele": null,
+    "codeMessage": null,
     "actions": [
      "F3"
     ],
     "urgente": false,
     "motif": "dossier_valide_f3_t8",
-    "regle": "R11 c, C10",
+    "regle": "R11 c, flux 4 étape 7",
     "prenom": null,
     "variante": null,
     "envoiAuPlusTot": "2026-11-10T10:00:00.000Z",

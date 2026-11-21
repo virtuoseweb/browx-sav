@@ -1,6 +1,6 @@
 // REGLAGES-DELAIS-ECRAN (lot 3), porté sur la page Réglages refaite (conception `h12/reglages-h13.md`) : la rangée « délai avant la relance de la
 // cliente » (section Textes et délais) rendue par la vue pure : valeur en vigueur (défaut 4 du registre marqué), bornes 1 à 30, confirmation,
-// phrase « une seule fois, rien ne part » ; réglable par toute l'équipe (H9) ; l'interrupteur des échéances reste à l'administration.
+// phrase « une seule fois » qui renvoie au réglage de la relance (revue de l'intégration, constat 15) ; réglable par toute l'équipe (H9) ; l'interrupteur des échéances reste à l'administration.
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { champ, decoder, formulaires, rangee, rendre } from './reglages-vue-fixture.ts';
@@ -21,7 +21,7 @@ describe('rangée « délai avant la relance de la cliente » (REGLAGES-DELAIS-E
     assert.doesNotMatch(un, /par défaut/);
   });
 
-  it('formulaire : ancre cachée (jamais la clé), nombre de 1 à 30 obligatoire, confirmation, bouton ; phrase « une seule fois », « rien ne part »', async () => {
+  it('formulaire : ancre cachée (jamais la clé), nombre de 1 à 30 obligatoire, confirmation, bouton ; phrase « une seule fois », renvoi à la relance unique', async () => {
     const html = await rang('equipe', null);
     const [f, ...autres] = formulaires(html);
     assert.equal(autres.length, 0);
@@ -32,7 +32,8 @@ describe('rangée « délai avant la relance de la cliente » (REGLAGES-DELAIS-E
     assert.match(html, /<summary class="bouton bouton-secondaire"><span class="rg-geste-ferme">Changer<\/span>/);
     assert.match(f!, /<button type="submit"[^>]*>Enregistrer<\/button>/);
     assert.match(html, /une seule fois/);
-    assert.match(html, /rien ne part/);
+    assert.match(html, /La relance elle-même est le réglage «\sRelance unique de la cliente\s»/);
+    assert.doesNotMatch(html, /rien ne part/);
   });
 
   it('valeur invalide en base (revue adverse du lot 3) : la vraie lecture applique le défaut, la page dit « par défaut », jamais une valeur réglée', async () => {

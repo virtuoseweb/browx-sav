@@ -95,7 +95,7 @@ const MOTIFS: Record<string, string> = {
   dossier_valide_f2_t5: 'Erreur de produit validée : ticket et réponse',
   etat_non_relu: 'État de la commande non relu',
   f3_exige_statut_livre: 'Commande du dossier pas encore livrée',
-  dossier_valide_f3_t8: 'Livré non reçu validé : ticket et réponse',
+  dossier_valide_f3_t8: 'Livré non reçu validé : ticket ouvert',
   texte_a_lire_pieces: 'Pièces reçues avec un texte à lire',
   pieces_rattachees: 'Pièces rattachées pour validation',
   piece_jointe_inattendue: 'Pièce jointe inattendue',
@@ -332,6 +332,12 @@ const MOTIFS_ECRITURE: Record<string, string> = {
   manuel_brouillon_equipe_autre_fil: 'Message annulé : brouillon de l\'équipe sur un autre fil',
   // Lot 5 (2026-11-16) : réponse d'attente partie (MESSAGES_ATTENTE, T15, T18 depuis le lot 6), la demande revient à l'équipe (jobs/actions.ts, exceptionAttente).
   reponse_attente_suite_equipe: 'Réponse d\'attente envoyée, suite à l\'équipe',
+  // Lot A2 (store/enquetes.ts rattacherMailFuturlog) : e-mail de Futurlog sur une réclamation, hors accusé de réception, à lire par une personne.
+  mail_futurlog_a_lire: 'Réponse de Futurlog à lire',
+  // Lot B (store/suivi-reclamation.ts) : colis relu livré pendant une réclamation F1, position `equipe` de `suivi_reclamation_livre`.
+  reclamation_colis_livre: 'Colis livré pendant une réclamation',
+  // Lot L4 (jobs/echeances.ts) : échéance d'une conversation passée sans réponse de la cliente, rendue à l'équipe.
+  echeance_sans_reponse: 'Échéance passée sans réponse de la cliente',
   // Revue H13 (M8) : exceptions levées par l'exécuteur (« Action close » : rien n'est fait) des actions et du remboursement (jobs/actions.ts exceptionGeste, exceptionFiche), en mots d'équipe.
   ...MOTIFS_ACTIONS(),
 };
@@ -353,7 +359,9 @@ export const libelleIntention = (i: string): string | null => (Object.hasOwn(LIB
 
 // Libellé repris au milieu d'une phrase (« bloqué : modèle T2 », « B : hors SAV ») : seule l'initiale baisse, les codes et les noms
 // propres gardent leurs capitales (toLowerCase donnerait « modèle t2 », « message brow.x »).
-export const minusculeInitiale = (t: string): string => (t === '' ? t : t[0]!.toLocaleLowerCase('fr-FR') + t.slice(1));
+// Un nom propre en tête (Futurlog, Gmail, Shopify, Brow.X) garde sa majuscule (revue de l'intégration : « Je vous la laisse : Futurlog a répondu »).
+const NOMS_PROPRES = /^(Futurlog|Gmail|Shopify|Brow\.X|MyFuturLog|Colis Privé)\b/;
+export const minusculeInitiale = (t: string): string => (t === '' || NOMS_PROPRES.test(t) ? t : t[0]!.toLocaleLowerCase('fr-FR') + t.slice(1));
 
 // Flux d'envoi (store/db.ts FLUX) : « Flux 1 », « Précision » ; une valeur inconnue garde son code.
 // Flux du lot 1 (2026-11-16, store/db.ts FLUX_DU_CODE) : leur nom, jamais la clé à tiret bas.
@@ -402,7 +410,7 @@ export const STATUT_TICKET: Record<StatutTicket, Statut> = {
   cree: { libelle: 'créé', famille: 'etat-envoi' },
   ambigu: { libelle: 'issue incertaine', famille: 'etat-attention' },
   echec: { libelle: 'refusé', famille: 'etat-echec' },
-  leve: { libelle: 'levé par l’administration', famille: 'etat-clos' },
+  leve: { libelle: 'levé (plus une réclamation ouverte)', famille: 'etat-clos' }, // lot A2 : par l'administration ou par « Réclamation réglée » (détail en infobulle)
 };
 
 export const STATUT_ENVOI_MANUEL: Record<StatutEnvoiManuel, Statut> = {

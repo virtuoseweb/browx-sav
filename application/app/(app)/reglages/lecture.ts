@@ -13,7 +13,8 @@ import { comptesDuJour, jourDeParis } from '../../../../store/agent.ts';
 import { lireCouts, plafondDeValeur as plafondCoutDeValeur } from '../../../../store/appels-ia.ts';
 import { compterAVerifier } from '../../../../store/connaissance.ts';
 import { nombreAConfirmer } from '../../../../store/gestes.ts';
-import { modelesEffectifs } from '../../../../store/modeles.ts';
+import { codesValides, modelesEffectifs } from '../../../../store/modeles.ts';
+import { CODES_RELANCE } from '../../../../core/conversation.ts';
 import { nombreAValider } from '../../../../store/remboursements.ts';
 import { reglagesAffiches, requeteJournal } from '../../../../store/reglages.ts';
 import type { ReglageAffiche, Role } from '../../../../store/reglages.ts';
@@ -30,6 +31,9 @@ export interface LecturesReglages {
   textesModifies: number | null;
   aConfirmer: number | null;
   aValider: number | null;
+  // Revue de l'intégration (2026-11-21) : un texte de relance (T24, T27…, core/conversation.ts CODES_RELANCE) validé par l'équipe ; sans lui,
+  // jobs/actions.ts porteRelance refuse l'envoi (relance_non_validee), la tête ne compte donc pas la relance. Illisible : null (non compté).
+  relanceValidee: boolean | null;
   depenseMois: number | null; // dollars, haut de la fourchette du mois
   aVerifier: number | null;
   jeton: boolean;
@@ -62,7 +66,7 @@ async function usageAgent(adresse: string): Promise<UsageAgent> {
 export async function lireReglagesPage(adresse: string, role: Role): Promise<LecturesReglages> {
   const { db } = base();
   const maintenant = new Date();
-  const [reglables, hors, etat, faits, usage, modeles, aConfirmer, aValider, couts, aVerifier, journal] = await Promise.all([
+  const [reglables, hors, etat, faits, usage, modeles, aConfirmer, aValider, couts, aVerifier, journal, valides] = await Promise.all([
     ou(reglagesAffiches(db)),
     ou(horsListe()),
     lireEtatService(),
@@ -74,6 +78,7 @@ export async function lireReglagesPage(adresse: string, role: Role): Promise<Lec
     ou(lireCouts(db, maintenant)),
     ou(compterAVerifier(db)),
     role === 'admin' ? ou(requeteJournal(db, 50)) : Promise.resolve(null),
+    ou(codesValides(db)),
   ]);
   const vides = Object.fromEntries(CLES_HORS_LISTE.map((cle) => [cle, { cle, brute: null, effective: null }]));
   return {
@@ -84,6 +89,7 @@ export async function lireReglagesPage(adresse: string, role: Role): Promise<Lec
     textesModifies: modeles === null ? null : modeles.filter((m) => (CODES_EQUIPE as readonly string[]).includes(m.code) && m.version !== null).length,
     aConfirmer,
     aValider,
+    relanceValidee: valides === null ? null : CODES_RELANCE.some((c) => valides.has(c)),
     depenseMois: couts === null ? null : couts.synthese.mois.haut,
     aVerifier,
     jeton: jetonDeclencheur(process.env) !== null,

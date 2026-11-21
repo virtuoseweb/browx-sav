@@ -85,6 +85,10 @@ describe('fiche de validation', () => {
     assert.ok(f3.includes('name="date_livraison"') && f3.includes('type="date"') && f3.includes('name="signature_livraison"'));
     assert.ok(!f3.includes('name="sku"') && !f3.includes('name="cite"'));
     assert.ok(f3.includes('data-envoi-reclamation="ouvert"'));
+    // F3 seul : aucune réponse type à la cliente n'est promise (revue de l'intégration, 2026-11-21) ; F2 garde sa phrase.
+    assert.ok(f3.includes('Aucun e-mail ne part à la cliente') && !f3.includes('puis la réponse type à la cliente'), f3);
+    const f2ouvert = rendre({ ...base, envoiOuvert: { F2: true, F3: false } });
+    assert.ok(f2ouvert.includes('puis la réponse type à la cliente'));
   });
 
   it('bouton coupé et raison nommée : demande prise en main, lancement impossible, Gmail illisible, aucune pièce lisible', () => {

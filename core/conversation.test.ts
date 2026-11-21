@@ -5,7 +5,7 @@ import { describe, it } from 'node:test';
 import { MODELES_CATALOGUE } from './catalogue-modeles.ts';
 import {
   ATTENTES, apresEnvoi, apresJoursOuvres, apresReponse, auReposPourFormule, cleEvenement, CODES_RELANCE, CONVERSATION_INITIALE, conversationLue, DELAIS_DEFAUT,
-  echeance, estCodeRelance, ETAPES, geler, lireReponse, RELANCE_DE, repriseDuNumero, rattacherTardif, rendreAuService, sujetDeSuite, sujetEnvoi, TYPES_SUITE, apresMailFuturlogResolu, echeancesSimulees, finApresRelanceSimulee,
+  echeance, estCodeRelance, ETAPES, geler, lireReponse, RELANCE_DE, repriseDuNumero, rattacherTardif, rendreAuService, sujetDeSuite, sujetEnvoi, TYPES_SUITE, apresMailFuturlogResolu, sansReclamation, echeancesSimulees, finApresRelanceSimulee,
 } from './conversation.ts';
 import type { EtatConversation, FaitsEcheance } from './conversation.ts';
 
@@ -291,6 +291,21 @@ describe('mail Futurlog « résolu » (CONVERSATION-EVENEMENT-FUTURLOG)', () => 
     const q = etatDe(apresEnvoi(r, 'T23', LUNDI));
     const qa = apresMailFuturlogResolu(q, new Date(LUNDI.getTime() + 1000));
     assert.deepEqual([qa.reclamationDepuis, qa.attenteDe, qa.echeanceLe], [null, 'cliente', q.echeanceLe]);
+  });
+});
+
+describe('réclamation réglée sans e-mail (lot A2, sansReclamation)', () => {
+  it('attente de Futurlog seule : close, sans attente ; autre attente ou gel : seule la réclamation est levée', () => {
+    const r = etatDe(apresEnvoi(CONVERSATION_INITIALE, 'F1', LUNDI));
+    assert.equal(r.attenteDe, 'futurlog');
+    const s = sansReclamation(r);
+    assert.deepEqual([s.reclamationDepuis, s.etape, s.attenteDe, s.demandeLe, s.echeanceLe, s.modeleAttendu], [null, 'close', 'aucune', null, null, null]);
+    const q = etatDe(apresEnvoi(r, 'T23', LUNDI));
+    const sq = sansReclamation(q);
+    assert.deepEqual([sq.reclamationDepuis, sq.attenteDe, sq.etape, sq.echeanceLe], [null, 'cliente', q.etape, q.echeanceLe]);
+    const g = sansReclamation(geler(r));
+    assert.equal(g.gelee, true);
+    assert.equal(g.reclamationDepuis, null);
   });
 });
 

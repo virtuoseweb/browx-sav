@@ -5,6 +5,9 @@
 // Les phrases d'effet qui dépendent de l'état (actions, sujets, plafonds, preuves) ne sont pas ici : elles viennent du code (lib/actions-reglages.ts,
 // lib/etat-service.ts). Les textes des entrées que l'équipe voit sont en mots d'équipe (lib/mots-equipe.ts, vérifié par reglages-rendu.spec.ts).
 import { CLES_PLAFONDS, CLES_PLAFONDS_BASE, CLES_PREUVES_LISTE, PLAFONDS, PLAFONDS_BASE, ecritureProtegee } from '../../../../core/gestes-positions.ts';
+import { CLES_MAIL_FUTURLOG } from '../../../../core/futurlog-mail.ts';
+import { MESSAGES_OMBRE_SEULE } from '../../../../core/route/types.ts';
+import type { CodeMessage } from '../../../../core/route/types.ts';
 import { FLUX } from '../../../../store/db.ts';
 import { JETONS_JOUR_MAX, QUESTIONS_JOUR_MAX } from '../../../../store/agent.ts';
 import { OMBRE_FILS_DEPART, OMBRE_FILS_MAX, OMBRE_FILS_MIN, SIMULATIONS_PAR_FIL } from '../../../../store/ombre-fils.ts';
@@ -21,7 +24,7 @@ import { FLUX_EQUIPE, REGLAGES_EQUIPE, SUJETS_COMPLEMENT } from '../../../lib/vo
 export type SectionReglages = 'seul' | 'prepare' | 'limites' | 'textes' | 'administration';
 export type Genre =
   | 'pause' | 'interrupteur' | 'sujet' | 'pause_sujet' | 'action' | 'perte' | 'perimetre' | 'arret_actions' | 'plafond' | 'nombre' | 'liste'
-  | 'choix' | 'preuve' | 'lecture' | 'deux_positions';
+  | 'choix' | 'preuve' | 'lecture' | 'deux_positions' | 'phrases';
 
 export interface Entree {
   cle: string;
@@ -104,14 +107,14 @@ const SEUL: Entree[] = [
   // Une réponse à la cliente, sous la porte du sujet Question produit (pas l'arrêt des actions) : rangée parmi les réponses.
   { cle: 'geste_reponse_base', ancre: 'reponse-base', section: 'seul', groupe: GROUPE_SUJETS, libelle: 'Réponse tirée de ce que le service sait', genre: 'action', equipeVoit: true, equipeVers: 'coupe', ...couperAction },
   // Lot conversation L3 : trois réponses de la conversation, à deux positions (coupé par défaut ; automatique : Simon seul, panneau renforcé, journal).
-  // Lues par le magasin (core/gestes-positions.ts deuxPositionsDeValeur), pas encore par le moteur (REGLAGES_SANS_EFFET, plus bas) ; aucune ne fait partir
-  // quoi que ce soit sans les envois du service ouverts.
+  // Lues par le magasin (core/gestes-positions.ts deuxPositionsDeValeur) ; depuis le lot L5, la relance et le « Merci » seul aussi par le moteur, la réponse
+  // sur une réclamation est lue mais T66 reste en ombre seule (REGLAGES_TEXTE_A_VALIDER, plus bas) ; aucune ne fait partir quoi que ce soit sans les envois du service ouverts.
   {
     cle: 'relance_cliente', ancre: 'relance-de-la-cliente', section: 'seul', groupe: GROUPE_SUJETS, libelle: 'Relance unique de la cliente', genre: 'deux_positions', equipeVoit: true,
     valeurs: ['coupe', 'auto'], mots: { coupe: 'Coupée', auto: 'Automatique' },
     phrases: {
       coupe: 'Le service ne relance jamais une cliente seul : une question restée sans réponse reste à vous.',
-      auto: 'Une cliente qui ne répond pas à une question reçoit un seul rappel, après le délai de relance ci-dessous. La relance part seulement si les envois du service, la tournée et le sujet sont ouverts.',
+      auto: 'Une cliente qui ne répond pas à une question reçoit un seul rappel, après le délai de relance ci-dessous. La relance part seulement si les envois du service, la tournée et le sujet sont ouverts, et son texte validé.',
     },
     effets: {
       coupe: 'Plus aucune relance ne part seule ; une demande en attente d’une réponse de la cliente attend votre décision.',
@@ -147,6 +150,22 @@ const SEUL: Entree[] = [
     },
     equipeVers: 'coupe', equipeBouton: REGLAGES_EQUIPE.couper,
     equipeEffet: 'Un remerciement seul reviendra chez vous. Seul Simon peut rouvrir cette règle.',
+  },
+  // Lot B (h12/auto-futurlog.md §3) : colis livré pendant une réclamation F1, lu par le passage (jobs/actions.ts, store/suivi-reclamation.ts) ; `lever`
+  // est protégé (core/gestes-positions.ts ecritureProtegee) : administration, panneau, journal. Aucun e-mail dans les deux positions.
+  {
+    cle: 'suivi_reclamation_livre', ancre: 'colis-livre-reclamation', section: 'seul', groupe: GROUPE_SUJETS, libelle: 'Colis livré pendant une réclamation', genre: 'deux_positions',
+    equipeVoit: true, valeurs: ['equipe', 'lever'], mots: { equipe: 'La demande vous revient', lever: 'La réclamation se lève seule' },
+    phrases: {
+      equipe: 'Quand Futurlog montre le colis livré pendant une réclamation, sans réponse de Futurlog à lire, la demande vous revient : à vous de cliquer « Réclamation réglée ».',
+      lever: 'Quand Futurlog montre le colis livré pendant une réclamation, sans réponse de Futurlog à lire, le service lève seul la réclamation, sans envoyer d’e-mail. La demande se termine trente jours plus tard.',
+    },
+    effets: {
+      equipe: 'Chaque colis livré pendant une réclamation vous reviendra, une fois par réclamation.',
+      lever: 'Le service lèvera seul la réclamation d’un colis livré ; la demande se terminera trente jours plus tard. Aucun e-mail ne part, rien n’est écrit chez Futurlog.',
+    },
+    equipeVers: 'equipe', equipeBouton: 'La demande me revient',
+    equipeEffet: 'Un colis livré pendant une réclamation vous reviendra au lieu d’être levé seul. Seul Simon peut remettre « La réclamation se lève seule ».',
   },
   {
     cle: 'disjoncteur_gestes', ancre: 'arret-des-actions', section: 'seul', groupe: GROUPE_ACTIONS, libelle: 'Arrêt des actions automatiques', genre: 'arret_actions', equipeVoit: true,
@@ -280,6 +299,7 @@ const interrupteurAdmin = (cle: string, ancre: string, groupe: string, libelle: 
 const ANCRES_PREUVES: Readonly<Record<string, string>> = {
   preuve_ordercancel_sans_remboursement: 'preuve-annulation', preuve_ordercreate_jeton: 'preuve-renvoi', preuve_refundcreate: 'preuve-remboursement',
 };
+const GROUPE_FUTURLOG = 'Réponses de Futurlog';
 const ADMINISTRATION: Entree[] = [
   { cle: 'mode_cron', ancre: 'limite-des-tournees', section: 'administration', groupe: 'Tournées et modèle', libelle: 'Limite de toutes les tournées (mode du passage planifié)', genre: 'choix', equipeVoit: false,
     effets: {
@@ -313,6 +333,32 @@ const ADMINISTRATION: Entree[] = [
     ouiNon('Les pages du site d’où viennent les valeurs proposées sont relues chaque jour ouvré.', 'Les sources ne sont plus relues.')),
   interrupteurAdmin('juge_actif', 'juge-de-l-ombre', 'Mesure', LIBELLE_JUGE,
     ouiNon('Le juge compare chaque simulation à la réponse de l’équipe, à chaque passage planifié (appels d’IA avec la clé du projet, sous le plafond du mois).', 'Le juge ne tourne plus.')),
+  // Lot A2 (h12/auto-futurlog.md §3) : lecture des e-mails Futurlog, phrases relevées sur de vrais e-mails ; vides en production. Lues par le passage
+  // (store/enquetes.ts lireReglagesFuturlog). Administration dans les deux sens, panneau ; journal : un nombre de phrases.
+  ...([
+    ['formules_futurlog_recue', 'formules-futurlog-recue', 'Phrases d’un accusé de réception'],
+    ['formules_futurlog_resolue', 'formules-futurlog-resolue', 'Phrases d’une réclamation résolue'],
+  ] as const).map(([cle, ancre, libelle]): Entree => ({
+    cle, ancre, section: 'administration', groupe: GROUPE_FUTURLOG, libelle, genre: 'phrases', equipeVoit: false,
+    phrases: {
+      '': 'Vide : chaque réponse de Futurlog va à l’équipe, à lire.',
+      '*': cle === 'formules_futurlog_recue'
+        ? 'Un e-mail de Futurlog qui contient une de ces phrases (et aucune d’une autre liste) est noté reçu, sans rien demander à l’équipe.'
+        : 'Un e-mail de Futurlog qui contient une de ces phrases (et aucune d’une autre liste) lève la réclamation ; il reste à lire par l’équipe, et la demande se ferme 30 jours plus tard.',
+    },
+    effets: { '*': cle === 'formules_futurlog_recue'
+      ? 'Les e-mails de Futurlog qui contiennent ces phrases ne viendront plus à l’équipe : ils seront notés reçus.'
+      : 'Les e-mails de Futurlog qui contiennent ces phrases lèveront seuls la réclamation, sans e-mail à la cliente ; la demande se fermera 30 jours après l’e-mail.' },
+  })),
+  {
+    cle: 'futurlog_separateur_historique', ancre: 'separateur-futurlog', section: 'administration', groupe: GROUPE_FUTURLOG, libelle: 'Fin de la dernière réponse de Futurlog',
+    genre: 'phrases', equipeVoit: false,
+    phrases: {
+      '': 'Vide : les phrases sont cherchées dans tout l’e-mail, sauf pour les réclamations qui recopient un texte de la cliente (erreur de préparation, adresse), qui restent à l’équipe.',
+      '*': 'Les phrases ne sont cherchées qu’au-dessus de cette ligne (la dernière réponse de Futurlog) ; absente de l’e-mail, rien n’est lu.',
+    },
+    effets: { '*': 'À poser seulement après avoir vérifié sur de vrais e-mails que le texte au-dessus ne recopie jamais la réclamation. Les phrases seront alors lues aussi pour les erreurs de préparation et les changements d’adresse.' },
+  },
   ...CLES_PREUVES_LISTE.map((cle): Entree => ({
     cle, ancre: ANCRES_PREUVES[cle]!, section: 'administration', groupe: 'Premiers appels prouvés', libelle: LIBELLES_PREUVES[cle] ?? cle, genre: 'preuve', equipeVoit: false,
     mots: ouiNon('Prouvé', 'Non prouvé'),
@@ -333,7 +379,7 @@ export const CLES_HORS_LISTE: readonly string[] = INVENTAIRE.filter((e) => e.hor
 export const HORS_PAGE: readonly string[] = ['chiffres_minutes_par_demande', 'rapport_quotidien'];
 // Clés du journal des réglages, jamais des réglages de `parametres`.
 export const CLES_JOURNAL: readonly string[] = [
-  'passage_lance', 'relance_fil', 'campagne', 'main_prise', 'main_rendue', 'envoi_manuel_leve', 'envoi_automatique_leve', 'ticket_futurlog_leve',
+  'passage_lance', 'relance_fil', 'campagne', 'main_prise', 'main_rendue', 'envoi_manuel_leve', 'envoi_automatique_leve', 'ticket_futurlog_leve', 'reclamation_reglee',
   'remboursement_validation_annulee', 'remboursement_sans_objet', 'exception_traitee', 'alerte_acquittee',
 ];
 
@@ -353,7 +399,8 @@ export const sousRangees = (ancre: string): Entree[] => INVENTAIRE.filter((e) =>
 export const estReglable = (cle: string): boolean => CLES_REGLABLES.includes(cle);
 
 // Écriture protégée (panneau « Ce qui partira seul » et case exigés) : la règle du magasin (store/reglages.ts changerReglage), importée.
-export const protege = (cle: string, apres: string): boolean => ecritureProtegee(cle, apres) || CLES_PLAFONDS.includes(cle) || CLES_PREUVES_LISTE.includes(cle);
+export const protege = (cle: string, apres: string): boolean => ecritureProtegee(cle, apres) || CLES_PLAFONDS.includes(cle) || CLES_PREUVES_LISTE.includes(cle)
+  || CLES_MAIL_FUTURLOG.includes(cle); // lot A2 : même règle que changerReglage (store/reglages.ts)
 
 // Seule valeur que l'équipe peut poser depuis la page (ou null) : celle de l'inventaire, si le magasin y voit un arrêt depuis la valeur en base.
 // La relance (deux sens, permis par le magasin) passe par son champ. Une valeur illisible : aucun geste (le magasin le réserve à Simon).
@@ -437,18 +484,35 @@ const QUOI_ACTION: Readonly<Record<string, string>> = {
 export interface PartSeul { ancre: string; nom: string; quoi: string; groupe: string }
 // Réponses de la conversation en position automatique (lot L3) : seulement celles qui peuvent réellement écrire à la cliente (envois du service ouverts,
 // tournée en envoi ; la relance demande aussi les échéances). Le remerciement seul n'écrit rien : il n'entre pas dans « ce qui part ».
-// Revue du 2026-11-21 : le moteur ne lit pas encore ces trois réglages (jobs/passage.ts ne les transmet pas au routeur ni aux échéances, suite
-// L5-PASSAGE-STOCKE) ; l'écran le dit, et la tête ne les compte pas parmi ce qui part seul. Retirer une clé d'ici dans le commit qui la branche.
-export const REGLAGES_SANS_EFFET: readonly string[] = ['relance_cliente', 'reponse_reclamation_en_cours', 'cloture_sur_remerciement'];
+// Réglages que le moteur ne lit pas encore (aucune lecture dans jobs/ ni store/) : l'écran le dit, et la tête ne les compte pas parmi ce qui part seul.
+// Retirer une clé d'ici dans le commit qui la branche. Lot L5 : relance_cliente (échéances et exécuteur, jobs/actions.ts porteRelance) et
+// cloture_sur_remerciement (routeur, jobs/passage.ts) branchés. Intégration de la vague 2 (2026-11-21) : reponse_reclamation_en_cours est lu (jobs/passage.ts,
+// jobs/entree.ts, porteT66) ; il sort d'ici pour la liste juste dessous.
+export const REGLAGES_SANS_EFFET: readonly string[] = [];
 export const PHRASE_SANS_EFFET = 'Sans effet pour l’instant : le service ne lit pas encore ce réglage. Une fois branché :';
-const QUOI_REPONSE: Readonly<Record<string, { quoi: string; exige: readonly string[] }>> = {
-  relance_cliente: { quoi: 'la relance unique de la cliente', exige: ['envoi_actif', 'echeances_actives'] },
+// Réglages lus dont la réponse type est encore en ombre seule (core/route/types.ts MESSAGES_OMBRE_SEULE, jamais envoyée par le service) : même retenue à
+// l'écran et dans la tête, avec la vraie raison ; la phrase disparaît d'elle-même quand le code quitte MESSAGES_OMBRE_SEULE (L2-T66-TEXTE).
+const TEXTE_DU_REGLAGE: Readonly<Record<string, CodeMessage>> = { reponse_reclamation_en_cours: 'T66' };
+export const REGLAGES_TEXTE_A_VALIDER: readonly string[] = Object.entries(TEXTE_DU_REGLAGE).filter(([, c]) => MESSAGES_OMBRE_SEULE.includes(c)).map(([k]) => k);
+// Une validation du texte par l'équipe (page Réponses types) ne suffit pas : le code doit sortir de MESSAGES_OMBRE_SEULE, d'où « Simon l'ouvrira ».
+export const PHRASE_TEXTE_A_VALIDER = 'Sans effet pour l’instant : cette réponse type ne part pas encore, Simon l’ouvrira après accord sur son texte. Une fois ouverte :';
+// Raison qui retient un réglage à l'écran (phrase entière, et son début « Une fois … : » devant les phrases de la rangée et du panneau), ou null.
+export function retenueDuReglage(cle: string): { phrase: string; suite: string } | null {
+  const p = REGLAGES_SANS_EFFET.includes(cle) ? PHRASE_SANS_EFFET : REGLAGES_TEXTE_A_VALIDER.includes(cle) ? PHRASE_TEXTE_A_VALIDER : null;
+  if (p === null) return null;
+  const i = p.lastIndexOf(' Une fois ');
+  return { phrase: p.slice(0, i), suite: p.slice(i + 1) };
+}
+// `texte` : la réponse ne part qu'avec un texte de relance validé (jobs/actions.ts porteRelance, relance_non_validee) ; `relanceValidee` le dit.
+const QUOI_REPONSE: Readonly<Record<string, { quoi: string; exige: readonly string[]; texte?: true }>> = {
+  relance_cliente: { quoi: 'la relance unique de la cliente', exige: ['envoi_actif', 'echeances_actives'], texte: true },
   reponse_reclamation_en_cours: { quoi: 'les réponses sur une réclamation en cours', exige: ['envoi_actif'] },
 };
-export function reponsesSeules(r: Readonly<Record<string, { effective: string | null }>>, sansEffet: readonly string[] = REGLAGES_SANS_EFFET): PartSeul[] {
+export function reponsesSeules(r: Readonly<Record<string, { effective: string | null }>>, sansEffet: readonly string[] = [...REGLAGES_SANS_EFFET, ...REGLAGES_TEXTE_A_VALIDER],
+  relanceValidee = false): PartSeul[] {
   if (r.mode_cron?.effective !== 'envoi' || r.interrupteur_arret?.effective === 'oui') return [];
   return Object.entries(QUOI_REPONSE)
-    .filter(([cle, q]) => !sansEffet.includes(cle) && r[cle]?.effective === 'auto' && q.exige.every((k) => r[k]?.effective === 'oui'))
+    .filter(([cle, q]) => !sansEffet.includes(cle) && r[cle]?.effective === 'auto' && q.exige.every((k) => r[k]?.effective === 'oui') && (q.texte !== true || relanceValidee))
     .map(([cle, q]) => ({ ancre: PAR_CLE.get(cle)!.ancre, nom: PAR_CLE.get(cle)!.libelle, quoi: q.quoi, groupe: GROUPE_SUJETS }));
 }
 export function partSeul(sujets: readonly { flux: string; sujet: string; etat: string }[], actions: readonly { action: string; libelle: string; ancre: string; code: CodeCarte }[],

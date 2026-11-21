@@ -216,7 +216,7 @@ describe('ticket F2 sous garde : validation et fil relus dans la réservation (P
     await sql`insert into dossiers_fils (dossier_id, fil_id) values (${d!.id}, ${FIL})`;
     const [dec] = await sql`insert into decisions (passage_id, fil_id, message_gmail, version_routeur, route, route_aujourdhui, actions, motif, regle, urgente, code_message, dossier_id)
       values (${p!.id}, ${FIL}, 'm2', 'v', ${route}, ${route}, ${JSON.stringify([code])}::jsonb, ${code === 'F2' ? 'dossier_valide_f2_t5' : 'dossier_valide_f3_t8'}, 'R11 c', false,
-        ${code === 'F2' ? 'T5' : 'T8'}, ${d!.id}) returning id`;
+        ${code === 'F2' ? 'T5' : null}, ${d!.id}) returning id`;
     const v = await store.reserverValidation(base.db, {
       dossierId: d!.id as number, filId: FIL, codeAction: code, commande: '#15400', auteur: 'membre@exemple.test', messageVu: 'm2',
       messageCite: code === 'F2' ? 'm1' : null, variables: code === 'F2' ? F2 : { date_livraison: '05/11/2026', signature_livraison: 'sans signature' },
@@ -263,7 +263,8 @@ describe('ticket F2 sous garde : validation et fil relus dans la réservation (P
     });
     const f2 = d.code === 'F2';
     const sortie = {
-      route: f2 ? 'flux_3' : 'flux_4', routeAujourdhui: f2 ? 'flux_3' : 'flux_4', modele: 'x', codeMessage: f2 ? 'T5' : 'T8', actions: [d.code], urgente: false,
+      // F3 seul (rupture 9, D-F6) : la sortie du routeur n'a ni message ni modèle (core/route.ts).
+      route: f2 ? 'flux_3' : 'flux_4', routeAujourdhui: f2 ? 'flux_3' : 'flux_4', modele: f2 ? 'x' : null, codeMessage: f2 ? 'T5' : null, actions: [d.code], urgente: false,
       motif: f2 ? 'dossier_valide_f2_t5' : 'dossier_valide_f3_t8', regle: 'R11 c', prenom: null,
       variante: null, envoiAuPlusTot: '2026-11-10T09:30:00.000Z',
       diagnostic: { etape: 'x', sansClassifieur: true, numerosStricts: [], numeroRetenu: null, numeroFaible: false, familles: [], signaux: [], identiteConfirmee: null },
@@ -290,9 +291,34 @@ describe('ticket F2 sous garde : validation et fil relus dans la réservation (P
     assert.deepEqual(await planifier(d), { crees: 1, tickets: ['F2:cree'], envois: ['T5'], exceptions: [] });
   });
 
-  it('témoin positif F3 (message cité absent : null comparé par is not distinct from ; variables de F3) : ticket F3 créé puis T8 planifié', async () => {
+  it('témoin positif F3 (message cité absent : null comparé par is not distinct from ; variables de F3) : ticket F3 créé, aucun e-mail (rupture 9)', async () => {
     const d = await decor('F3');
-    assert.deepEqual(await planifier(d), { crees: 1, tickets: ['F3:cree'], envois: ['T8'], exceptions: [] });
+    assert.deepEqual(await planifier(d), { crees: 1, tickets: ['F3:cree'], envois: [], exceptions: [] });
+  });
+
+  // Rupture 9 (D-F6) : F3 ouvert au passage N sans T8 ; la réconciliation du passage N+1 (requeteTicketsCreesSansEmail, filtre « autre passage »)
+  // n'attend aucun e-mail après F3, donc aucune exception ticket_ouvert_email_a_faire. Témoin : F2 sans T5 la lève, la requête court bien.
+  it('F3 créé au passage N, réconciliation au passage N+1 : aucune exception ; F2 sans T5 : ticket_ouvert_email_a_faire (témoin)', async () => {
+    const reconcilierAuPassageSuivant = async () => {
+      const [suivant] = await base.sql`insert into passages (mode) values ('envoi') returning id`;
+      const e = actions.creerEcriture({
+        depot: actions.depotReel(base.db, suivant!.id as number, 'v'), boite: BOITE, plafond: 60, passageMode: 'envoi', journal: () => {},
+        outils: {
+          lireFil: async () => fil() as never, async envoyer() { throw new Error('aucun envoi attendu'); }, commandeShopify: async () => null, suivi: async () => null,
+          async creerTicket() { throw new Error('aucun ticket attendu'); }, async lirePiece() { return JPEG; }, horloge: () => HORLOGE, async attendre() {},
+        },
+      });
+      await e.reconcilier();
+      return etatBase();
+    };
+    const f3 = await decor('F3');
+    assert.deepEqual(await planifier(f3), { crees: 1, tickets: ['F3:cree'], envois: [], exceptions: [] });
+    assert.deepEqual(await reconcilierAuPassageSuivant(), { tickets: ['F3:cree'], envois: [], exceptions: [] });
+    // Témoin F2 : le ticket créé, son T5 retiré (processus coupé avant la planification) ; la réconciliation suivante lève l'exception urgente.
+    const f2 = await decor('F2');
+    assert.deepEqual(await planifier(f2), { crees: 1, tickets: ['F2:cree'], envois: ['T5'], exceptions: [] });
+    await base.sql`delete from envois`;
+    assert.deepEqual(await reconcilierAuPassageSuivant(), { tickets: ['F2:cree'], envois: [], exceptions: ['ticket_ouvert_email_a_faire:urgente'] });
   });
 
   it('VALIDATION-FENETRE-APPEL (limite nommée) : « Je m\'en occupe » pendant l\'appel Futurlog ; le ticket part, l\'e-mail qui suit est annulé, exception urgente', async () => {

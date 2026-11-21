@@ -14,7 +14,7 @@ import { hmac } from '../core/hachage.ts';
 import { ENVOIS_LUS, FLUX_DU_CODE, PLAFOND_ENVOIS_DEFAUT, hacherDemandeur, ligneDecision, modeDeValeur, modeEffectif, modesFluxDeLignes, reglagesDeLignes, resumerEnvoisDuFil } from '../store/db.ts';
 import type { IssueEnvoi, IssueTicket, LigneEnvoi } from '../store/db.ts';
 import type { StatutEnvoi, StatutTicket } from '../store/schema.ts';
-import { ENVOI_PERIME_JOURS, REPORTS_MAX, creerEcriture, decisionException, depotReel, gardeTemporelle, lecteurSuivi, ordreEnvois, reglagesOuverts, suiviPermis } from './actions.ts';
+import { ENVOI_PERIME_JOURS, REPORTS_MAX, creerEcriture, decisionException, depotReel, gardeTemporelle, lecteurSuivi, ordreEnvois, reglagesOuverts, suiviDe, suiviPermis } from './actions.ts';
 import { prochainEnvoi } from '../core/route/calendrier.ts';
 import { joursOuvresDepuisDate } from './entree.ts';
 import { decisions as decisionsTable, fils as filsTable } from '../store/schema.ts';
@@ -195,8 +195,9 @@ function monde(o: { plafond?: number; passageMode?: 'ombre' | 'brouillon' | 'env
     },
     // Tickets `cree` dont la décision n'a aucune ligne envois ni exception à la clé du ticket (comme requeteTicketsCreesSansEmail).
     async ticketsCreesSansEmail() {
-      const email = { F1: 'T2', F2: 'T5', F3: 'T8' } as const;
-      return tickets.filter((t) => t.statut === 'cree' && t.decisionId !== undefined && !envois.some((e) => e.filId === t.filId && e.codeMessage === email[t.codeAction])
+      // Lot C (rupture 9) : F3 n'attend aucun e-mail à l'ouverture (store/db.ts requeteTicketsCreesSansEmail ne lit que F1 et F2).
+      const email: Partial<Record<string, string>> = { F1: 'T2', F2: 'T5' };
+      return tickets.filter((t) => t.statut === 'cree' && t.decisionId !== undefined && email[t.codeAction] !== undefined && !envois.some((e) => e.filId === t.filId && e.codeMessage === email[t.codeAction])
         && !exceptions.some((x) => x.cle === `ticket:${t.id}:${t.decisionId}`)).map((t) => ({ id: t.id, filId: t.filId ?? 'f', decisionId: t.decisionId!, demandeurHache: null }));
     },
     async ticketsAReconcilier() {
@@ -939,10 +940,19 @@ describe('refus certain', () => {
 
 // --- Ticket F1 puis e-mail T2 ---
 
+// Lot L5 : relecture d'exécution du ticket F1 (jobs/actions.ts ouvrirTicket) : la commande, relue dans Shopify, est lisible et non traitée, et le suivi relu
+// dans Futurlog est celui de la décision. Un test qui pose d'autres faits les pose avant (jamais écrasés ici).
+function relectureF1(w: Monde, e: ExpeditionFuturlog): void {
+  if (!w.faitsShopify.has(e.numero)) w.faitsShopify.set(e.numero, {});
+  if (!w.suivis.has(e.numero)) w.suivis.set(e.numero, suiviDe([e]));
+}
+
+
 describe('F1 puis T2 (faux routeur : T2 non bloqué)', () => {
   const expedition = { numero: '#15400', etat: 'Expédiée', codeEtat: 40, lignesCommande: null, colis: [{ transporteur: 'CPR_STD', numeroSuivi: 'S1', urlSuivi: null, dateExpedition: '2026-11-03', etat: null, codeEtat: 40, lignes: null }] } as ExpeditionFuturlog;
   const decisionF1 = (w: Monde, filId: string, p: Partial<ContexteDecision> = {}): ContexteDecision => {
     w.fils[filId] ??= filClient(filId);
+    relectureF1(w, expedition);
     return contexte(filId, sortie('T2', { actions: ['F1'] }), { expeditions: [expedition], ...p });
   };
 
@@ -1317,6 +1327,7 @@ describe('tickets F1 sans e-mail : exception du fil, urgente si le ticket est pe
   const expedition = { numero: '#15400', etat: 'Expédiée', codeEtat: 40, lignesCommande: null, colis: [{ transporteur: 'CPR_STD', numeroSuivi: 'S1', urlSuivi: null, dateExpedition: '2026-11-03', etat: null, codeEtat: 40, lignes: null }] } as ExpeditionFuturlog;
   const decisionF1 = (w: Monde, filId: string): ContexteDecision => {
     w.fils[filId] ??= filClient(filId);
+    relectureF1(w, expedition);
     return contexte(filId, sortie('T2', { actions: ['F1'] }), { expeditions: [expedition] });
   };
 
@@ -1905,6 +1916,7 @@ describe('planification : une erreur avant la ligne laisse toujours une exceptio
   const expedition = { numero: '#15400', etat: 'Expédiée', codeEtat: 40, lignesCommande: null, colis: [{ transporteur: 'CPR_STD', numeroSuivi: 'S1', urlSuivi: null, dateExpedition: '2026-11-03', etat: null, codeEtat: 40, lignes: null }] } as ExpeditionFuturlog;
   const decisionF1 = (w: Monde, filId: string): ContexteDecision => {
     w.fils[filId] ??= filClient(filId);
+    relectureF1(w, expedition);
     return contexte(filId, sortie('T2', { actions: ['F1'] }), { expeditions: [expedition] });
   };
 
@@ -2621,7 +2633,7 @@ describe('F2 et F3 après validation humaine : relecture complète, un seul tick
       variables: code === 'F2' ? F2_SAISIE : { date_livraison: '05/11/2026', signature_livraison: 'sans signature' },
       pieces: [{ message: `${filId}-c2`, partie: '2', rang: 1, fichier: 'piece-1.jpg', format: 'jpeg', taille: JPEG.byteLength }],
     });
-    const s = code === 'F2' ? sortie('T5', { actions: ['F2'], motif: 'dossier_valide_f2_t5' }) : sortie('T8', { actions: ['F3'], motif: 'dossier_valide_f3_t8' });
+    const s = code === 'F2' ? sortie('T5', { actions: ['F2'], motif: 'dossier_valide_f2_t5' }) : { ...sortie('T8', { actions: ['F3'], motif: 'dossier_valide_f3_t8', regle: 'R11 c, flux 4 étape 7' }), modele: null, codeMessage: null }; // F3 seul, comme le routeur (lot C)
     // Entrée du routeur réduite au dossier : le n° du cas (numeroDuCas) est celui du dossier validé, le routeur n'en retient aucun.
     return contexte(filId, s, { messageGmail: `${filId}-c2`, expeditions: [expedition], entree: { fil: { numeroDossier: '#15400' } } as ContexteDecision['entree'] });
   }
@@ -2645,14 +2657,14 @@ describe('F2 et F3 après validation humaine : relecture complète, un seul tick
     assert.deepEqual([w.ticketsCrees.length, w.piecesLues.length, w.ecriture.comptes.ticket_deja_ligne, motifs(w)], [1, 1, 1, ['ticket_deja_ligne']]);
   });
 
-  it('F3 : livré (90) relu, transporteur et n° de suivi du colis, date et signature saisies ; puis T8 planifié', async () => {
+  it('F3 : livré (90) relu, transporteur et n° de suivi du colis, date et signature saisies ; aucun e-mail planifié (F3 seul, lot C)', async () => {
     const w = monde();
     await w.planifier(dossier(w, 'F3'));
     assert.deepEqual(w.suivisLus, ['#15400']);
     const t = w.ticketsCrees[0]!;
     assert.equal(t.sujet, 'Réclamation livraison – Colis livré non reçu – Commande n° #15400');
     assert.match(t.message, /Transporteur : CPR_STD\nNuméro de suivi : S1\nDate de livraison indiquée : 05\/11\/2026\nLivraison avec ou sans signature : sans signature/);
-    assert.deepEqual([w.tickets[0]!.codeAction, w.envois[0]!.codeMessage], ['F3', 'T8']);
+    assert.deepEqual([w.tickets.map((x) => [x.codeAction, x.statut]), w.envois], [[['F3', 'cree']], []]);
   });
 
   it('F3 hors état 90 relu (le colis n\'est plus livré, ou suivi absent) : aucun ticket, exception nommée ; Futurlog illisible : idem ; accès refusé : arrêt', async () => {
