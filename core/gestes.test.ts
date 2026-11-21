@@ -13,7 +13,7 @@ import type { EntreeConclusion, EtatReglages, FaitsShopifyGeste, PorteReponse, R
 import * as positions from './gestes-positions.ts';
 import {
   AUCUNE_PREUVE, CLES_GESTES, CLES_POSITION, CLES_PREUVES_LISTE, CLES_PLAFONDS, CLES_PLAFONDS_BASE, CLE_GESTE_REPONSE_BASE, DEFAUTS_POSITION, DEFAUT_BASE_PAR_JOUR, DEFAUT_BASE_PAR_PASSAGE,
-  POSITIONS_GESTE, TYPES_GESTE, CLE_RENVOI_APRES_PERTE, disjoncteurGestesOuvert, ecritureProtegee, renvoiApresPerteDeValeur, plafondActionDeValeur, plafondBaseDeValeur, positionDeValeur, preuveDeValeur,
+  POSITIONS_GESTE, TYPES_GESTE, CLE_RENVOI_APRES_PERTE, CLE_REMBOURSEMENT_PERIMETRE, PERIMETRES_REMBOURSEMENT, perimetreRemboursementDeValeur, disjoncteurGestesOuvert, ecritureProtegee, renvoiApresPerteDeValeur, plafondActionDeValeur, plafondBaseDeValeur, positionDeValeur, preuveDeValeur,
 } from './gestes-positions.ts';
 import { CLE_GESTE_REPONSE_BASE as CLE_BASE_CONNAISSANCE, POSITIONS_GESTE as POSITIONS_BASE } from '../store/connaissance-reglages.ts';
 import { rendreNouveauDe } from './modeles.ts';
@@ -89,6 +89,15 @@ describe('positions et clés des actions (H12 f, H13)', () => {
     for (const [c, v] of [['envoi_actif', 'oui'], ['mode_cron', 'envoi'], ['disjoncteur_gestes', 'ferme']]) assert.equal(ecritureProtegee(c!, v!), false, c);
     // H13, fin (§5.2) : réexpédition après une perte, réglage d'argent : protégée dans les deux sens.
     for (const v of ['oui', 'non']) assert.equal(ecritureProtegee(CLE_RENVOI_APRES_PERTE, v), true, v);
+    // H13 : périmètre du remboursement par le service, réglage d'argent : protégé dans les deux sens.
+    for (const v of PERIMETRES_REMBOURSEMENT) assert.equal(ecritureProtegee(CLE_REMBOURSEMENT_PERIMETRE, v), true, v);
+  });
+  it('périmètre du remboursement par le service : absent = annulations du service ; deux valeurs ; toute autre lève', () => {
+    assert.equal(CLE_REMBOURSEMENT_PERIMETRE, 'remboursement_perimetre');
+    assert.deepEqual([...PERIMETRES_REMBOURSEMENT], ['annulations_du_service', 'fiches_a_montant']);
+    assert.equal(perimetreRemboursementDeValeur(null), 'annulations_du_service');
+    for (const v of PERIMETRES_REMBOURSEMENT) assert.equal(perimetreRemboursementDeValeur(v), v);
+    assert.throws(() => perimetreRemboursementDeValeur('toutes'), /inconnue/);
   });
   it('renvoi après une perte : absent ou `non` = non réglé ; `oui` = réglé ; toute autre valeur lève', () => {
     assert.equal(CLE_RENVOI_APRES_PERTE, 'renvoi_apres_perte');
@@ -499,10 +508,10 @@ describe('effetReel (H13 §3.3) : la phrase de la page dit ce qui se passe vraim
     assert.equal(code('remboursement', { position: 'confirme', preuve: false }), 'a_vous_dans_shopify');
     assert.equal(code('remboursement', { position: 'confirme' }), 'apres_clic');
     // Revue de H13 : remboursement, envois depuis l'application coupés : « Je valide » reste possible, la personne rembourse (rembourserUne : porte fermée) ;
-    // version d'API non permise : jamais le service ; « au prochain créneau », jamais « dans les minutes ».
+    // version d'API non permise : jamais le service ; « à la tournée suivante », jamais « dans les minutes ».
     assert.equal(code('remboursement', { position: 'confirme', envoiManuelActif: false }), 'a_vous_dans_shopify');
     assert.equal(code('remboursement', { position: 'confirme', versionApiPermise: false }), 'a_vous_dans_shopify');
-    assert.match(effetReel('remboursement', { ...OUVERT, position: 'confirme' }).phrase, /prochain créneau/);
+    assert.match(effetReel('remboursement', { ...OUVERT, position: 'confirme' }).phrase, /à la tournée suivante/);
     assert.doesNotMatch(effetReel('remboursement', { ...OUVERT, position: 'confirme' }).phrase, /minutes/);
   });
   it('revue H13 : planifié en ombre, « à confirmer » : la phrase dit qu’une fiche déjà préparée agit encore au clic (le clic lance un passage « manuels », porte confirmée)', () => {
@@ -535,9 +544,9 @@ describe('effetReel (H13 §3.3) : la phrase de la page dit ce qui se passe vraim
   it('phrases : euros pour le remboursement ; base bornée par ses plafonds réglés (défauts 30 par jour et 5 par passage)', () => {
     assert.match(effetReel('remboursement', { ...OUVERT, position: 'auto', plafondJour: 10000, aujourdhui: 1250 }).phrase, /50,00 € par remboursement et 100,00 € par jour.*12,50 €/);
     const IA = { plafondIa: 'ok' as const };
-    assert.match(effetReel('reponse_base', { ...OUVERT, ...IA, position: 'auto', plafondJour: 30 }).phrase, /30 par jour au plus et 5 par créneau au plus/);
+    assert.match(effetReel('reponse_base', { ...OUVERT, ...IA, position: 'auto', plafondJour: 30 }).phrase, /30 par jour au plus et 5 par tournée au plus/);
     // H13, fin (§3.2 f, §4) : l'effectif est le plus petit du plafond propre à l'automatique et du plafond du jour réglé ; le plafond par passage lu.
-    assert.match(effetReel('reponse_base', { ...OUVERT, ...IA, position: 'auto', plafondJour: 80, plafondsBase: { parPassage: 12, parJour: 40 } }).phrase, /40 par jour au plus et 12 par créneau au plus/);
+    assert.match(effetReel('reponse_base', { ...OUVERT, ...IA, position: 'auto', plafondJour: 80, plafondsBase: { parPassage: 12, parJour: 40 } }).phrase, /40 par jour au plus et 12 par tournée au plus/);
     assert.match(effetReel('reponse_base', { ...OUVERT, ...IA, position: 'auto', plafondJour: 8, plafondsBase: { parPassage: 12, parJour: 40 } }).phrase, /8 par jour au plus/);
     assert.equal(code('reponse_base', { ...IA, position: 'auto', plafondJour: 80, plafondsBase: { parPassage: 5, parJour: 40 }, aujourdhui: 40 }), 'auto_plafond_atteint');
     assert.equal(code('reponse_base', { ...IA, position: 'auto', plafondJour: 80, plafondsBase: { parPassage: 5, parJour: 40 }, aujourdhui: 39 }), 'auto');

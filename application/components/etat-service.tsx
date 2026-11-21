@@ -14,7 +14,7 @@ import { base } from '../lib/base.ts';
 import { Marqueur } from '../lib/affichage.tsx';
 import { jetonDeclencheur } from '../lib/declencheur.ts';
 import { DELAI_PASSAGE_MS, departPrevu } from '../lib/envoi-manuel.ts';
-import { compteurAffiche, compteurConnaissance, compteurRemboursements, marquesEtat, phraseEtat } from '../lib/etat-service.ts';
+import { FAMILLE_SUJET, compteurAffiche, compteurConnaissance, compteurRemboursements, marquesEtat, phraseEtat } from '../lib/etat-service.ts';
 import { nombreAValider } from '../../store/remboursements.ts';
 import { nombreAConfirmer } from '../../store/gestes.ts';
 import { compterAVerifier } from '../../store/connaissance.ts';
@@ -32,7 +32,6 @@ const lire = cache(async (): Promise<{ r: ReglagesLus | null; manuel: Lu<boolean
   return { r, manuel };
 });
 
-const FAMILLE_SUJET: Record<EtatSujet, Famille> = { observe: 'etat-ombre', prepare: 'etat-brouillon', repond: 'etat-envoi', pause: 'etat-attention' };
 
 export async function EtatService({ variante, role }: { variante: 'barre' | 'menu'; role: Role }) {
   const { r, manuel } = await lire();
@@ -61,7 +60,7 @@ export async function EtatService({ variante, role }: { variante: 'barre' | 'men
       {!p.arretActif && (
         // Action existante (reglages/commandes-reglages.ts, changer) : l'arrêt est permis à toute adresse autorisée, la case est revérifiée côté serveur.
         <form action={changer} className="etat-pause">
-          <input type="hidden" name="cle" value="interrupteur_arret" />
+          <input type="hidden" name="a" value="pause" />
           <input type="hidden" name="valeur" value="oui" />
           <label className="case">
             <input type="checkbox" name="confirme" value="oui" required />

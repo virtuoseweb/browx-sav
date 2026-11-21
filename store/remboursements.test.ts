@@ -10,8 +10,9 @@ import type { Base } from './db.ts';
 import {
   bilanFiches, creerFiche, creerFicheSimulee, dossiersAvecFicheOuverte, ESSAIS_MAX, fichesDuDossier, fichesOuvertes, lireFiche, lireListeRemboursements, marquerFaite, nombreAValider, refuserFiche,
   validerFiche, annulerValidation, classerSansObjet, CLE_SANS_OBJET, CLE_VALIDATION_ANNULEE,
-  issueRemboursementService, rattacherFicheAnnulation, reserverRemboursement, sommeServiceDuJour,
+  issueRemboursementService, rattacherFicheAnnulation, reserverRemboursement, sommeServiceDuJour, PREFIXES_CLES_EXECUTEUR,
 } from './remboursements.ts';
+import { PREFIXES_EXECUTEUR } from './tableau.ts';
 import { dossiersEnAttente } from './attentes.ts';
 import { creerGeste } from './gestes.ts';
 import { closEnSql, depotDossiers, estClos, requeteCloreInactifs } from './dossiers.ts';
@@ -507,5 +508,12 @@ describe('fiches de remboursement (tranche 5) sur base jetable', { skip: URL_BAS
     await assert.rejects(base.sql`update fiches_remboursement set detail = 'Refund failed: card' where id = ${id}`.then(() => undefined), /fiches_remboursement_detail/);
     const s = await creerFiche(base.db, { dossierId: d, commande: '#15499', regle: 'sans_regle', simulee: true, montants: {} });
     await assert.rejects(base.sql`update fiches_remboursement set geste_id = ${g} where id = ${s.id}`.then(() => undefined), /fiches_remboursement_geste/);
+  });
+});
+
+// H13, périmètre réglé : la conversation d'une fiche sans geste écarte les lignes de l'exécuteur par la même liste de préfixes que le tableau.
+describe('FIL_DE_FICHE : préfixes des clés de l’exécuteur', () => {
+  it('égaux à store/tableau.ts PREFIXES_EXECUTEUR', () => {
+    assert.deepEqual([...PREFIXES_CLES_EXECUTEUR], [...PREFIXES_EXECUTEUR]);
   });
 });

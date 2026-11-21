@@ -44,8 +44,8 @@ export default async function PageAConfirmer({ searchParams }: { searchParams: P
     gestesOuverts(db, false).then((l) => lireGestesAffiches(db, l), () => null),
     gestesOuverts(db, true).catch((): GesteLu[] | null => null),
   ]);
-  const t53 = reelles === null ? new Map<number, never>() : await reponsesT53(db, reelles).catch(() => new Map());
   const modes = reelles === null ? new Map<number, never>() : await modesDesFiches(db, reelles);
+  const t53 = reelles === null ? new Map<number, never>() : await reponsesT53(db, reelles, modes).catch(() => new Map());
   const handle = process.env.SHOPIFY_STORE_HANDLE ?? '';
   const lien = (commande: string) => adresseShopify(handle, { type: 'commande_numero', numero: commande });
   const fiche = (f: FicheLue) => (

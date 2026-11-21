@@ -9,6 +9,7 @@ import { adressesAutorisees } from '../../../lib/acces.ts';
 import { base } from '../../../lib/base.ts';
 import { jetonDeclencheur, lancerPassage } from '../../../lib/declencheur.ts';
 import { eurosEnCentimes } from '../../../lib/actions-reglages.ts';
+import { ancreDeCle, cleDeAncre, sectionDeCle } from './inventaire.ts';
 import { RefusReglage, changerReglage, destinatairesCanoniques, journaliserLancement, noterIssueLancement, roleDe } from '../../../../store/reglages.ts';
 import type { IssueLancement, Role } from '../../../../store/reglages.ts';
 
@@ -25,9 +26,19 @@ const champ = (f: FormData, nom: string): string => {
   return typeof v === 'string' ? v : '';
 };
 
+// Retour par ancre (conception `h12/reglages-h13.md` §5) : jamais la clé dans l'URL ; le fragment mène à la rangée (`#r-<ancre>`), où le message est
+// rendu sous son état ; la pause, à la tête de la page.
+const fragmentDe = (cle: string, ancre: string): string => (sectionDeCle(cle) === 'haut' ? '#haut' : `#r-${ancre}`);
+const retour = (cle: string, q: string): string => {
+  const ancre = ancreDeCle(cle);
+  return ancre === null ? `/reglages?${q}=${encodeURIComponent(cle)}` : `/reglages?${q}=${encodeURIComponent(ancre)}${fragmentDe(cle, ancre)}`;
+};
+
 export async function changer(f: FormData): Promise<void> {
   const { adresse, role } = await membre();
-  const cle = champ(f, 'cle');
+  // Les formulaires de la page postent l'ancre (`a`) ; une ancre inconnue ne devient jamais une clé (le magasin refuse : cle_inconnue).
+  const a = champ(f, 'a');
+  const cle = a !== '' ? cleDeAncre(a) ?? `ancre:${a}` : champ(f, 'cle');
   let cible: string;
   try {
     // Destinataires des alertes : la saisie (une adresse par ligne) est mise sous la forme canonique que lit le moteur avant la validation du magasin.
@@ -41,10 +52,11 @@ export async function changer(f: FormData): Promise<void> {
       panneau: champ(f, 'panneau') === 'oui', mesure: null,
       equipe: adressesAutorisees(process.env.ADRESSES_AUTORISEES), // alertes_destinataires : adresses de l'équipe seulement (store/reglages.ts)
     });
-    cible = `/reglages?${issue.issue === 'change' ? 'fait' : 'inchange'}=${encodeURIComponent(cle)}`;
+    cible = retour(cle, issue.issue === 'change' ? 'fait' : 'inchange');
   } catch (e) {
     if (!(e instanceof RefusReglage)) throw e;
-    cible = `/reglages?refus=${e.code}`;
+    const ancre = ancreDeCle(cle);
+    cible = ancre === null ? `/reglages?refus=${e.code}` : `/reglages?refus=${e.code}&a=${encodeURIComponent(ancre)}${fragmentDe(cle, ancre)}`;
   }
   revalidatePath('/', 'layout'); // la barre d'état et les pastilles du menu (layout) se relisent : sans cela, elles gardent l'état d'avant jusqu'au rechargement (lot L13)
   redirect(cible); // hors du try : redirect lève NEXT_REDIRECT

@@ -118,8 +118,22 @@ export function renvoiApresPerteDeValeur(brute: string | null): boolean {
   throw new Error('renvoi_apres_perte : valeur inconnue');
 }
 
+// Périmètre du remboursement par le service (H13, décision de Simon : « toute condition restante doit être un réglage visible ») : réglage d'argent,
+// administration seule dans les deux sens, panneau, journal. `annulations_du_service` (absent : défaut, comportement d'avant) : seules les fiches nées
+// d'une annulation faite par le service ; `fiches_a_montant` : toute fiche dont la règle donne un montant ferme (core/remboursement.ts
+// ficheDansLePerimetre, REGLES_EXECUTABLES) ; autre valeur : lève (l'exécuteur la lit alors comme le défaut).
+export const CLE_REMBOURSEMENT_PERIMETRE = 'remboursement_perimetre';
+export const PERIMETRES_REMBOURSEMENT = ['annulations_du_service', 'fiches_a_montant'] as const;
+export type PerimetreRemboursement = (typeof PERIMETRES_REMBOURSEMENT)[number];
+export function perimetreRemboursementDeValeur(brute: string | null): PerimetreRemboursement {
+  if (brute === null) return 'annulations_du_service';
+  if ((PERIMETRES_REMBOURSEMENT as readonly string[]).includes(brute)) return brute as PerimetreRemboursement;
+  throw new Error('remboursement_perimetre : valeur inconnue');
+}
+
 // Écriture protégée (correction 9) : preuves, plafonds, et position automatique de toute clé de position. Seul changerReglage (store/reglages.ts) les
 // écrit : administration, panneau renforcé coché, journal dans la même transaction. store/db.ts requeteEcrireParametre les refuse.
 export function ecritureProtegee(cle: string, valeur: string): boolean {
-  return CLES_PREUVES_LISTE.includes(cle) || CLES_PLAFONDS.includes(cle) || cle === CLE_RENVOI_APRES_PERTE || (CLES_POSITION.includes(cle) && valeur === 'auto');
+  return CLES_PREUVES_LISTE.includes(cle) || CLES_PLAFONDS.includes(cle) || cle === CLE_RENVOI_APRES_PERTE || cle === CLE_REMBOURSEMENT_PERIMETRE
+    || (CLES_POSITION.includes(cle) && valeur === 'auto');
 }

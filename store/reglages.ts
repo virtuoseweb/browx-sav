@@ -31,8 +31,9 @@ import {
   ouvertDeValeur, positionGesteDeValeur, recherchesParExecutionDeValeur,
 } from './connaissance-reglages.ts';
 import {
-  CLES_GESTES, CLES_GESTES_LISTE, CLES_PLAFONDS, CLES_PLAFONDS_BASE, CLES_PREUVES_LISTE, CLE_DISJONCTEUR_GESTES, CLE_GESTE_REMBOURSEMENT, CLE_RENVOI_APRES_PERTE,
-  disjoncteurGestesOuvert, ecritureProtegee, plafondActionDeValeur, plafondBaseDeValeur, positionDeValeur, preuveDeValeur, renvoiApresPerteDeValeur,
+  CLES_GESTES, CLES_GESTES_LISTE, CLES_PLAFONDS, CLES_PLAFONDS_BASE, CLES_PREUVES_LISTE, CLE_DISJONCTEUR_GESTES, CLE_GESTE_REMBOURSEMENT, CLE_REMBOURSEMENT_PERIMETRE,
+  CLE_RENVOI_APRES_PERTE, disjoncteurGestesOuvert, ecritureProtegee, perimetreRemboursementDeValeur, plafondActionDeValeur, plafondBaseDeValeur, positionDeValeur,
+  preuveDeValeur, renvoiApresPerteDeValeur,
 } from '../core/gestes-positions.ts';
 
 export type Role = 'equipe' | 'admin';
@@ -108,9 +109,10 @@ export const CLE_VALEURS_RELECTURE = 'valeurs_relecture_active';
 // d'automatique. Disjoncteur des actions automatiques : réglé comme les disjoncteurs des flux. Écriture de ces valeurs protégées : ecrireReglage
 // ci-dessous, seul écrivain (store/db.ts requeteEcrireParametre les refuse).
 // `renvoi_apres_perte` (H13, fin) : réexpédition après une perte, réglage d'argent (administration, panneau, journal, dans les deux sens).
+// `remboursement_perimetre` (H13) : fiches que le service peut rembourser lui-même, réglage d'argent (administration, panneau, journal, deux sens).
 // Plafonds de la réponse tirée de la base (H13, fin, §4 : `reponse_base_max_par_passage`, `reponse_base_max_par_jour`) : absents = défauts 5 et 30 ;
 // baisser est un arrêt (équipe), monter un départ (administration) ; ils font travailler l'IA sans écriture dehors : pas de panneau.
-export { CLES_GESTES, CLES_GESTES_LISTE, CLES_PLAFONDS, CLES_PLAFONDS_BASE, CLES_PREUVES_LISTE, CLE_DISJONCTEUR_GESTES, CLE_GESTE_REMBOURSEMENT, CLE_RENVOI_APRES_PERTE };
+export { CLES_GESTES, CLES_GESTES_LISTE, CLES_PLAFONDS, CLES_PLAFONDS_BASE, CLES_PREUVES_LISTE, CLE_DISJONCTEUR_GESTES, CLE_GESTE_REMBOURSEMENT, CLE_RENVOI_APRES_PERTE, CLE_REMBOURSEMENT_PERIMETRE };
 const estCleGeste = (cle: string): boolean => CLES_GESTES_LISTE.includes(cle) || cle === CLE_GESTE_REMBOURSEMENT;
 const estClePlafond = (cle: string): boolean => CLES_PLAFONDS.includes(cle);
 const estClePreuve = (cle: string): boolean => CLES_PREUVES_LISTE.includes(cle);
@@ -118,7 +120,7 @@ const estClePlafondBase = (cle: string): boolean => CLES_PLAFONDS_BASE.includes(
 export const CLES_REGLABLES: readonly string[] = [
   ...CLES_SIMPLES, ...FLUX.map((f) => `mode_${f}`), ...FLUX.map((f) => `disjoncteur_${f}`), ...CLES_AGENT, CLE_ENQUETE, CLE_PROPOSITION, CLE_SOUS_CATEGORIE,
   CLE_LECTURE_PIECES, CLE_FILS_REJOUES, CLE_MOTEUR, CLE_ECHEANCES, CLE_DELAI_RELANCE, ...CLES_CONNAISSANCE, CLE_VALEURS_RELECTURE, ...CLES_GESTES_LISTE,
-  CLE_GESTE_REMBOURSEMENT, ...CLES_PLAFONDS, ...CLES_PREUVES_LISTE, CLE_DISJONCTEUR_GESTES, CLE_RENVOI_APRES_PERTE, ...CLES_PLAFONDS_BASE,
+  CLE_GESTE_REMBOURSEMENT, ...CLES_PLAFONDS, ...CLES_PREUVES_LISTE, CLE_DISJONCTEUR_GESTES, CLE_RENVOI_APRES_PERTE, ...CLES_PLAFONDS_BASE, CLE_REMBOURSEMENT_PERIMETRE,
 ];
 const estCleAgent = (cle: string): boolean => (CLES_AGENT as readonly string[]).includes(cle);
 export const CLE_LANCEMENT = 'passage_lance'; // ligne de journal d'un passage lancé (jamais un réglage)
@@ -155,6 +157,7 @@ export function valeurEffective(cle: string, brute: string | null): string {
   if (estClePreuve(cle)) return preuveDeValeur(brute) ? 'oui' : 'non';
   if (cle === CLE_DISJONCTEUR_GESTES) return disjoncteurGestesOuvert(brute) ? 'ouvert' : 'ferme';
   if (cle === CLE_RENVOI_APRES_PERTE) return renvoiApresPerteDeValeur(brute) ? 'oui' : 'non';
+  if (cle === CLE_REMBOURSEMENT_PERIMETRE) return perimetreRemboursementDeValeur(brute);
   if (cle === CLE_RECHERCHES_EXEC) return String(recherchesParExecutionDeValeur(brute));
   if ((CLES_CONNAISSANCE_ADMIN as readonly string[]).includes(cle)) return ouvertDeValeur(brute) ? 'oui' : 'non';
   if (cle === CLE_DELAI_RELANCE) return String(delaisDeValeurs((c) => (c === cle ? brute : null)).relance);
@@ -197,7 +200,7 @@ export function sensDuChangement(cle: string, avant: string | null, apres: strin
   if (cle === CLE_RECHERCHES_EXEC) return 'depart'; // réservé à l'administration dans les deux sens (fait travailler l'IA)
   if (cle === CLE_GESTE_BASE) return apres === 'coupe' ? 'arret' : 'depart'; // l'équipe coupe ; « à confirmer » et « automatique » : administration
   if (estCleGeste(cle)) return apres === 'coupe' ? 'arret' : 'depart'; // même règle pour l'annulation, l'adresse, le renvoi et le remboursement
-  if (estClePlafond(cle) || estClePreuve(cle) || cle === CLE_RENVOI_APRES_PERTE) return 'depart'; // argent et preuves : administration dans les deux sens (changerReglage)
+  if (estClePlafond(cle) || estClePreuve(cle) || cle === CLE_RENVOI_APRES_PERTE || cle === CLE_REMBOURSEMENT_PERIMETRE) return 'depart'; // argent et preuves : administration dans les deux sens (changerReglage)
   if (estClePlafondBase(cle)) {
     try {
       return Number(apres) < plafondBaseDeValeur(cle, avant) ? 'arret' : 'depart'; // baisser : l'équipe ; monter (ou égal) : l'administration

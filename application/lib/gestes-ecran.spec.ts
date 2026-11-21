@@ -148,6 +148,19 @@ describe('qui rembourse une fiche (H13 §5 : la fiche dit si son clic fait parti
     assert.equal(modeRemboursement(v, { ...r, ...lu({ mode_cron: 'ombre' }) }, { ...M, actif: false }, '2026-04'), 'personne', 'aucune porte ouverte : « Je l’ai fait » revient');
     assert.equal(modeRemboursement({ ...v, montantProposeCentimes: 6000 }, r, { ...M, actif: false }, '2026-04'), 'personne', 'validée mais au-dessus du plafond');
   });
+  it('H13, périmètre réglé : même règle que l’exécuteur ; par défaut, illisible ou sans conversation sûre, une fiche sans annulation du service reste à une personne', () => {
+    const r = { ...PROD, ...lu({ preuve_refundcreate: 'oui', geste_remboursement: 'auto', envoi_actif: 'oui', mode_cron: 'envoi', remboursement_auto_max_centimes: '5000', remboursement_auto_max_jour_centimes: '9000' }) };
+    const seule = { gesteId: null, regle: 'annulation_avant_expedition', montantProposeCentimes: 3000, filConnu: true };
+    const large = { ...r, ...lu({ remboursement_perimetre: 'fiches_a_montant' }) };
+    assert.equal(modeRemboursement(seule, r, { ...M, actif: false }, '2026-04'), 'personne', 'clé absente : annulations du service');
+    assert.equal(modeRemboursement(seule, { ...r, ...lu({ remboursement_perimetre: 'annulations_du_service' }) }, { ...M, actif: false }, '2026-04'), 'personne');
+    assert.equal(modeRemboursement(seule, { ...r, remboursement_perimetre: { effective: null } }, { ...M, actif: false }, '2026-04'), 'personne', 'illisible : défaut étroit');
+    assert.equal(modeRemboursement(seule, large, { ...M, actif: false }, '2026-04'), 'service_seul', 'valeur large : le service rembourse seul');
+    assert.equal(modeRemboursement({ ...seule, valideePar: 'myriam@exemple.test' }, { ...large, ...lu({ geste_remboursement: 'confirme' }) }, M, '2026-04'), 'service_au_clic', 'à confirmer aussi');
+    assert.equal(modeRemboursement({ ...seule, filConnu: false }, large, { ...M, actif: false }, '2026-04'), 'personne', 'conversation ambiguë : une personne');
+    assert.equal(modeRemboursement({ ...seule, regle: 'perte_choix' }, large, { ...M, actif: false }, '2026-04'), 'personne', 'règle non exécutable');
+    assert.equal(modeRemboursement({ ...LIEE, montantProposeCentimes: 3000 }, r, { ...M, actif: false }, '2026-04'), 'service_seul', 'fiche liée : comme avant le réglage');
+  });
   it('reglagesClicDe : une valeur illisible n’ouvre jamais la porte automatique', () => {
     const c = reglagesClicDe('annulation', { geste_annulation: { effective: 'auto' }, envoi_actif: { effective: 'oui' }, mode_cron: { effective: null }, disjoncteur_gestes: { effective: null }, gestes_max_par_jour: { effective: '3' } }, M);
     assert.equal(c.modeCron, null);

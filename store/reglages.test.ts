@@ -44,6 +44,8 @@ describe('réglages de l\'application : clés et valeurs', () => {
       'preuve_ordercancel_sans_remboursement', 'preuve_ordercreate_jeton', 'preuve_refundcreate', 'disjoncteur_gestes',
       // H13, fin : réexpédition après une perte (réglage d'argent) ; plafonds de la réponse tirée de la base (réglages visibles, défauts 5 et 30).
       'renvoi_apres_perte', 'reponse_base_max_par_passage', 'reponse_base_max_par_jour',
+      // H13 : périmètre du remboursement par le service (réglage d'argent).
+      'remboursement_perimetre',
     ]);
     assert.ok(FLUX.includes('precision') && FLUX.includes('flux_4'));
   });
@@ -175,6 +177,7 @@ describe('sens de sûreté : ce qui arrête est permis à tous, ce qui peut fair
       ['disjoncteur_gestes', null, 'ouvert', 'arret'], ['disjoncteur_gestes', 'ouvert', 'ferme', 'depart'],
       // H13, fin : réexpédition après une perte : administration dans les deux sens.
       ['renvoi_apres_perte', null, 'oui', 'depart'], ['renvoi_apres_perte', 'oui', 'non', 'depart'],
+      ['remboursement_perimetre', null, 'fiches_a_montant', 'depart'], ['remboursement_perimetre', 'fiches_a_montant', 'annulations_du_service', 'depart'],
       // H13, fin (§4) : plafonds de la réponse tirée de la base : baisser = arrêt (absent : 5 et 30), monter ou garder = départ, avant illisible = départ.
       ['reponse_base_max_par_passage', null, '4', 'arret'], ['reponse_base_max_par_passage', null, '6', 'depart'], ['reponse_base_max_par_passage', '8', '5', 'arret'],
       ['reponse_base_max_par_jour', null, '29', 'arret'], ['reponse_base_max_par_jour', null, '31', 'depart'], ['reponse_base_max_par_jour', 'x', '1', 'depart'],
@@ -352,6 +355,10 @@ describe('H13 : positions des actions, plafonds, preuves et disjoncteur (réglag
     assert.equal(valeurEffective('renvoi_apres_perte', null), 'non');
     for (const v of ['oui', 'non']) assert.equal(validerReglage('renvoi_apres_perte', v), v);
     assert.throws(() => validerReglage('renvoi_apres_perte', 'Oui'), refus('valeur_invalide'));
+    // H13 : périmètre du remboursement par le service, absent = annulations du service.
+    assert.equal(valeurEffective('remboursement_perimetre', null), 'annulations_du_service');
+    for (const v of ['annulations_du_service', 'fiches_a_montant']) assert.equal(validerReglage('remboursement_perimetre', v), v);
+    assert.throws(() => validerReglage('remboursement_perimetre', 'toutes'), refus('valeur_invalide'));
   });
   it('l\'équipe coupe et ouvre le disjoncteur ; l\'administration seule passe à « préparé puis confirmé », sans panneau', async () => {
     for (const cle of POSITIONS) {
@@ -377,6 +384,7 @@ describe('H13 : positions des actions, plafonds, preuves et disjoncteur (réglag
       ['remboursement_auto_max_jour_centimes', null, '9000'], ['reponse_base_auto_max_jour', null, '10'],
       ['preuve_ordercancel_sans_remboursement', null, 'oui'], ['preuve_ordercreate_jeton', 'oui', 'non'], ['preuve_refundcreate', null, 'oui'],
       ['renvoi_apres_perte', null, 'oui'], ['renvoi_apres_perte', 'oui', 'non'],
+      ['remboursement_perimetre', null, 'fiches_a_montant'], ['remboursement_perimetre', 'fiches_a_montant', 'annulations_du_service'],
     ];
     for (const [cle, avant, valeur] of proteges) {
       const eq = baseFactice(avant);
@@ -430,7 +438,8 @@ describe('H13 : écriture protégée hors de la page Réglages (store/db.ts requ
   it('appel direct : preuve, plafond, position automatique refusés avant toute requête ; le reste passe (base qui lève à tout appel)', () => {
     const neTouchePas = { insert: () => { throw new Error('la base ne doit pas être touchée'); } } as unknown as Db;
     for (const [cle, v] of [['preuve_refundcreate', 'oui'], ['preuve_ordercreate_jeton', 'non'], ['gestes_max_par_jour', '5'], ['remboursement_auto_max_centimes', '100'],
-      ['geste_annulation', 'auto'], ['geste_remboursement', 'auto'], ['geste_reponse_base', 'auto'], ['renvoi_apres_perte', 'oui'], ['renvoi_apres_perte', 'non']] as const) {
+      ['geste_annulation', 'auto'], ['geste_remboursement', 'auto'], ['geste_reponse_base', 'auto'], ['renvoi_apres_perte', 'oui'], ['renvoi_apres_perte', 'non'],
+      ['remboursement_perimetre', 'fiches_a_montant'], ['remboursement_perimetre', 'annulations_du_service']] as const) {
       assert.throws(() => requeteEcrireParametre(neTouchePas, cle, v), /parametre protégé/, `${cle}=${v}`);
     }
     assert.throws(() => requeteEcrireParametre(neTouchePas, 'disjoncteur_flux_1', 'ouvert'), /la base ne doit pas être touchée/, 'non protégé : va jusqu\'à la base');
@@ -449,7 +458,7 @@ describe('H13 : écriture protégée hors de la page Réglages (store/db.ts requ
     for (const d of ['store/migrations/', 'scripts/', 'jobs/']) parcourir(d);
     assert.ok(fichiers.length > 50, String(fichiers.length));
     const cles = ['preuve_ordercancel_sans_remboursement', 'preuve_ordercreate_jeton', 'preuve_refundcreate', 'gestes_max_par_jour', 'renvois_max_par_jour',
-      'renvois_valeur_max_jour_centimes', 'renvois_max_par_demandeur_90_jours', 'remboursement_auto_max_centimes', 'remboursement_auto_max_jour_centimes', 'reponse_base_auto_max_jour', 'renvoi_apres_perte'];
+      'renvois_valeur_max_jour_centimes', 'renvois_max_par_demandeur_90_jours', 'remboursement_auto_max_centimes', 'remboursement_auto_max_jour_centimes', 'reponse_base_auto_max_jour', 'renvoi_apres_perte', 'remboursement_perimetre'];
     // Migrations : aucune clé protégée citée. Scripts et jobs : lire est permis (l'exécuteur relit les plafonds), écrire jamais.
     const ecriture = new RegExp(`(requeteEcrireParametre|ecrireParametre|insert into "?parametres"?)[^;]*(${cles.join('|')}|'auto')`, 'i');
     for (const f of fichiers) {

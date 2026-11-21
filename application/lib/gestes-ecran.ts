@@ -8,8 +8,9 @@
 import { articlesRenvoyes, etapeSuivante, porteReponseGeste } from '../../core/gestes.ts';
 import type { EtapeGeste, LigneRenvoi, MotifPorte, PositionGeste, ReglagesPorte, TypeGeste } from '../../core/gestes.ts';
 import { ErreurModele, rendreNouveauDe } from '../../core/modeles.ts';
-import { cheminRemboursement, plafondRemboursement, versionApiPermise } from '../../core/remboursement.ts';
-import { CLES_PREUVES } from '../../core/gestes-positions.ts';
+import { cheminRemboursement, ficheDansLePerimetre, plafondRemboursement, versionApiPermise } from '../../core/remboursement.ts';
+import { CLES_PREUVES, CLE_REMBOURSEMENT_PERIMETRE, perimetreRemboursementDeValeur } from '../../core/gestes-positions.ts';
+import type { PerimetreRemboursement } from '../../core/gestes-positions.ts';
 
 export interface ReglagesClic {
   position: PositionGeste | null; // null : réglage illisible en base
@@ -41,8 +42,10 @@ export function reglagesClicDe(
     ...(type === 'renvoi' ? { plafondsRenvoiComplets: ['renvois_valeur_max_jour_centimes', 'renvois_max_par_demandeur_90_jours'].every((k) => { const x = v(k); return x !== null && x !== 'aucun'; }) } : {}),
   };
 }
-// Qui rembourse une fiche (H13 §5.2, jobs/actions.ts rembourserUne) : le service seulement pour une fiche née d'une annulation qu'il a faite
-// (`gesteId`), règle exécutable, preuve du premier remboursement posée et version d'API permise ; « au clic » quand « Je valide » ouvre la porte
+// Qui rembourse une fiche (H13 §5.2, jobs/actions.ts rembourserUne) : le service seulement pour une fiche dans le périmètre réglé
+// (`remboursement_perimetre`, core/remboursement.ts ficheDansLePerimetre : par défaut née d'une annulation qu'il a faite, `gesteId`), dont la réponse
+// à la cliente a une conversation sûre (`filConnu`, store/remboursements.ts filsConnusDesFiches), règle exécutable, preuve du premier remboursement
+// posée et version d'API permise ; « au clic » quand « Je valide » ouvre la porte
 // « à confirmer » (envois depuis l'application ouverts, sans pause) ; « seul » en automatique, porte automatique ouverte et deux plafonds posés.
 // Sinon une personne rembourse dans Shopify. La fiche le dit AVANT le clic : « Je valide » ne doit jamais faire partir de l'argent sans le nommer.
 // `rendue` (revue de H13) : le service a relu la commande juste avant de rembourser et refusé (montant changé, plusieurs paiements, déjà remboursé…) ;
@@ -53,13 +56,23 @@ export const parLeService = (m: ModeRemboursement): boolean => m === 'service_au
 // seulement si le service passera : porte automatique ouverte et montant dans les deux plafonds (seule la somme du jour peut le faire attendre
 // demain) ; une fiche validée garde la porte automatique quand « à confirmer » est fermée ; sinon « Je l'ai fait » reste à une personne.
 // `montantProposeCentimes` absent (undefined) : suite d'une annulation, montant pas encore connu, seuls les plafonds posés comptent.
+// `filConnu` absent : celui d'une fiche liée à une annulation du service (gesteId posé), comme avant le réglage du périmètre.
+export function perimetreAffiche(r: Readonly<Record<string, { effective: string | null } | undefined>>): PerimetreRemboursement {
+  try {
+    return perimetreRemboursementDeValeur(r[CLE_REMBOURSEMENT_PERIMETRE]?.effective ?? null);
+  } catch {
+    return 'annulations_du_service'; // illisible : le défaut étroit, comme l'exécuteur
+  }
+}
 export function modeRemboursement(
-  f: { gesteId: number | null; regle: string; detail?: string | null; montantProposeCentimes?: number | null; valideePar?: string | null },
+  f: { gesteId: number | null; regle: string; detail?: string | null; montantProposeCentimes?: number | null; valideePar?: string | null; filConnu?: boolean },
   r: Readonly<Record<string, { effective: string | null } | undefined>>, m: { arret: boolean; actif: boolean }, versionApi: string | null,
 ): ModeRemboursement {
   const v = (k: string): string | null => r[k]?.effective ?? null;
   if ((f.detail ?? null) !== null) return 'rendue';
-  if (f.gesteId === null || f.regle !== 'annulation_avant_expedition' || v('preuve_refundcreate') !== 'oui' || !versionApiPermise(versionApi)) return 'personne';
+  const lie = f.gesteId !== null;
+  if (!ficheDansLePerimetre(perimetreAffiche(r), f) || !(f.filConnu ?? lie)) return 'personne';
+  if (f.regle !== 'annulation_avant_expedition' || v('preuve_refundcreate') !== 'oui' || !versionApiPermise(versionApi)) return 'personne';
   if (f.montantProposeCentimes === null) return 'personne'; // montant absent : l'exécuteur la rend à une personne
   const position = v('geste_remboursement');
   if (position !== 'coupe' && position !== 'confirme' && position !== 'auto') return 'personne';

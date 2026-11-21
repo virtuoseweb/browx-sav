@@ -533,6 +533,13 @@ E-mails clientes
 - **Votre signature** : texte fixe affiché tel quel, « Belle journée à vous, L'équipe Brow.X Professionnel ». Aucune modification :
   `validerTexte` la compare au texte fixe (`lib/libelles.ts:481`). Pour la changer, il faut le demander à Simon.
 
+Revue de la page (2026-11-21, page refaite en cinq questions, `app/(app)/reglages/`) : « (par défaut) » n'est montré à l'équipe que pour la relance ;
+les limites sont repliées pour elle (« Voir les N limites »), elle peut **Baisser** celles que le magasin lui laisse (réponses tirées de la base par
+tournée et par jour, envois par tournée, questions à l'agent), jamais les relever ; volume de texte de l'agent et dépense de l'IA lui sont cachés ;
+le retour d'un changement s'affiche dans la rangée changée (`#r-<ancre>`) ; « Arrêter les actions automatiques » n'apparaît que si une action que l'arrêt retient
+(annulation, adresse, renvoi, remboursement, pas la réponse tirée de la base) est en Automatique ; « Fiches remboursées par le service » seulement quand le service rembourse lui-même ; chaque phrase d'effet vient du code
+(`effetReel`, `carteAction`, `phrasesPlafond`, `phraseSujet`), jamais recopiée (`lib/reglages-rendu.spec.ts`).
+
 L'administration voit ensuite toutes les sections techniques actuelles, inchangées. Pour l'équipe, elles ne sont pas rendues du tout :
 ni boutons rouges, ni commande `jobs/disjoncteur.ts`, ni « jeu d'or ».
 

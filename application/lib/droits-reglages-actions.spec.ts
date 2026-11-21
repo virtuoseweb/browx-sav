@@ -56,13 +56,24 @@ const formulaire = (champs: Record<string, string>): FormData => {
   for (const [k, v] of Object.entries(champs)) f.set(k, v);
   return f;
 };
-const issue = async (p: Promise<unknown>): Promise<string> => {
+const { ancreDeCle, cleDeAncre } = await import('../app/(app)/reglages/inventaire.ts');
+// Redirection brute de l'action (page refaite : par ancre, vers la section de la rangée), jamais réécrite.
+const cible = async (p: Promise<unknown>): Promise<string> => {
   try {
     await p;
     return 'aucune';
   } catch (e) {
     return e instanceof Redirection ? e.cible : `erreur ${(e as Error).message}`;
   }
+};
+// Issue lue par clé, pour garder les assertions par réglage : « ?fait=<ancre>#<section> » → « ?fait=<clé> », « ?refus=<code>&a=<ancre>#… » → « ?refus=<code> ».
+const issue = async (p: Promise<unknown>): Promise<string> => {
+  const c = await cible(p);
+  const fait = /^\/reglages\?fait=([a-z0-9-]+)#[a-z0-9-]+$/.exec(c);
+  if (fait !== null) return `/reglages?fait=${cleDeAncre(fait[1]!) ?? `ancre inconnue ${fait[1]}`}`;
+  const refus = /^\/reglages\?refus=([a-z_]+)&a=([a-z0-9-]+)#[a-z0-9-]+$/.exec(c);
+  if (refus !== null) return cleDeAncre(refus[2]!) === null ? `ancre inconnue ${refus[2]}` : `/reglages?refus=${refus[1]}`;
+  return c;
 };
 
 describe('réglages des actions par l’action serveur, sur base jetable', { skip: URL_BASE ? false : 'SAV_TEST_DATABASE_URL absente ou non locale' }, () => {
@@ -74,6 +85,19 @@ describe('réglages des actions par l’action serveur, sur base jetable', { ski
   });
   const valeur = async (cle: string): Promise<string | null> => ((await reelle!.sql`select valeur from parametres where cle = ${cle}`)[0]?.valeur as string | undefined) ?? null;
   const journal = async () => reelle!.sql`select auteur, cle, avant, apres, motif from journal_reglages order by id`;
+
+  it('page refaite : le formulaire poste l’ancre (jamais la clé) ; retour brut par ancre vers la section ; ancre inconnue refusée sans écriture', async () => {
+    assert.equal(await cible(changer(formulaire({ a: 'renvoi', valeur: 'auto', confirme: 'oui' }))), '/reglages?refus=panneau_requis&a=renvoi#r-renvoi');
+    assert.equal(await cible(changer(formulaire({ a: 'renvoi', valeur: 'auto', confirme: 'oui', panneau: 'oui' }))), '/reglages?fait=renvoi#r-renvoi');
+    assert.equal(await valeur('geste_renvoi'), 'auto');
+    assert.equal(ancreDeCle('remboursement_auto_max_centimes') !== null, true);
+    assert.equal(await cible(changer(formulaire({ a: ancreDeCle('remboursement_auto_max_centimes')!, euros: '12', confirme: 'oui', panneau: 'oui' }))),
+      `/reglages?fait=${ancreDeCle('remboursement_auto_max_centimes')}#r-${ancreDeCle('remboursement_auto_max_centimes')}`);
+    assert.equal(await valeur('remboursement_auto_max_centimes'), '1200');
+    const avant = (await journal()).length;
+    assert.match(await cible(changer(formulaire({ a: 'inexistante', valeur: 'oui', confirme: 'oui', panneau: 'oui' }))), /^\/reglages\?refus=[a-z_]+/);
+    assert.equal((await journal()).length, avant);
+  });
 
   it('automatique : l’administration avec le panneau coché ; sans panneau, refusé et rien d’écrit ; la mesure postée n’est jamais crue', async () => {
     assert.equal(await issue(changer(formulaire({ cle: 'geste_annulation', valeur: 'auto', confirme: 'oui' }))), '/reglages?refus=panneau_requis');
@@ -103,6 +127,14 @@ describe('réglages des actions par l’action serveur, sur base jetable', { ski
     assert.equal(await issue(changer(formulaire({ cle: 'renvoi_apres_perte', valeur: 'oui', confirme: 'oui' }))), '/reglages?refus=panneau_requis');
     assert.equal(await issue(changer(formulaire({ cle: 'renvoi_apres_perte', valeur: 'oui', confirme: 'oui', panneau: 'oui' }))), '/reglages?fait=renvoi_apres_perte');
     assert.equal(await valeur('renvoi_apres_perte'), 'oui');
+    // H13 : périmètre du remboursement par le service : protégé (administration, panneau), dans les deux sens, journalisé avec le panneau.
+    assert.equal(await issue(changer(formulaire({ cle: 'remboursement_perimetre', valeur: 'fiches_a_montant', confirme: 'oui' }))), '/reglages?refus=panneau_requis');
+    assert.equal(await valeur('remboursement_perimetre'), null, 'rien écrit sans panneau');
+    assert.equal(await issue(changer(formulaire({ cle: 'remboursement_perimetre', valeur: 'fiches_a_montant', confirme: 'oui', panneau: 'oui' }))), '/reglages?fait=remboursement_perimetre');
+    assert.equal(await valeur('remboursement_perimetre'), 'fiches_a_montant');
+    assert.equal(await issue(changer(formulaire({ cle: 'remboursement_perimetre', valeur: 'annulations_du_service', confirme: 'oui' }))), '/reglages?refus=panneau_requis', 'revenir : panneau aussi');
+    const [j] = await reelle!.sql`select avant, apres, motif from journal_reglages where cle = 'remboursement_perimetre' order by id desc limit 1`;
+    assert.deepEqual([j?.avant ?? null, j?.apres, j?.motif], [null, 'fiches_a_montant', 'panneau']);
   });
   it('revue H13, fin : carte de la réponse tirée de la base lue par les vrais chargeurs : les rédactions de l’ombre qui atteignent la limite du jour = limite atteinte, jamais « répond seul »', async () => {
     await reelle!.sql`truncate appels_ia restart identity cascade`;
@@ -125,6 +157,18 @@ describe('réglages des actions par l’action serveur, sur base jetable', { ski
     assert.equal(await valeur('reponse_base_max_par_jour'), '12');
     await reelle!.sql`delete from parametres where cle = 'reponse_base_max_par_jour'`;
     await reelle!.sql`delete from journal_reglages where cle = 'reponse_base_max_par_jour'`;
+    // Revue de la page Réglages : « Baisser » tel que la page le poste (ancre, valeur en vigueur moins un) passe pour chaque limite que l'équipe voit,
+    // retour dans la rangée ; la remonter ensuite est refusé, rien d'écrit.
+    for (const cle of ['reponse_base_max_par_passage', 'reponse_base_max_par_jour', 'plafond_envois_passage', 'agent_questions_jour']) {
+      const ancre = ancreDeCle(cle)!;
+      const n = Number((await reglagesAffiches(reelle!.db))[cle]!.effective);
+      assert.equal(await cible(changer(formulaire({ a: ancre, valeur: String(n - 1), confirme: 'oui' }))), `/reglages?fait=${ancre}#r-${ancre}`, cle);
+      assert.equal(await valeur(cle), String(n - 1), cle);
+      assert.equal(await cible(changer(formulaire({ a: ancre, valeur: String(n), confirme: 'oui' }))), `/reglages?refus=reserve_admin&a=${ancre}#r-${ancre}`, cle);
+      assert.equal(await valeur(cle), String(n - 1), cle);
+      await reelle!.sql`delete from parametres where cle = ${cle}`;
+      await reelle!.sql`delete from journal_reglages where cle = ${cle}`;
+    }
     for (const [cle, v] of [['geste_remboursement', 'auto'], ['remboursement_auto_max_centimes', '5000'], ['preuve_refundcreate', 'oui'], ['geste_adresse', 'confirme']] as const) {
       assert.equal(await issue(changer(formulaire({ cle, valeur: v, confirme: 'oui', panneau: 'oui' }))), '/reglages?refus=reserve_admin', cle);
       assert.equal(await valeur(cle), null, cle);

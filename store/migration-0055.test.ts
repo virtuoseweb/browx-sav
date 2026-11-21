@@ -28,9 +28,9 @@ describe('migration 0055 : fichier, journal et schéma', () => {
     assert.match(montee, /RAISE EXCEPTION 'migration 0055 : deux réponses de question produit/);
     assert.match(retourArriere.at(-1)!, new RegExp(`^DELETE FROM "drizzle"\\."__drizzle_migrations" WHERE "created_at" = ${QUAND};$`));
   });
-  it('journal : idx 55 à la suite de 0054, date croissante, dernière', () => {
+  it('journal : idx 55 à la suite de 0054, date croissante, suivie de 0056', () => {
     const i = JOURNAL.findIndex((x) => x.tag === '0055_h13_base_auto');
-    assert.deepEqual([JOURNAL[i - 1]!.tag, JOURNAL[i]!.idx, JOURNAL[i]!.when, i], ['0054_h13_renvoi', 55, QUAND, JOURNAL.length - 1]);
+    assert.deepEqual([JOURNAL[i - 1]!.tag, JOURNAL[i]!.idx, JOURNAL[i]!.when, JOURNAL[i + 1]?.tag], ['0054_h13_renvoi', 55, QUAND, '0056_h13_conversation_figee']);
   });
   it('schéma drizzle : les deux index décrits sur `envois`', () => {
     const noms = getTableConfig(envois).indexes.map((x) => x.config.name);

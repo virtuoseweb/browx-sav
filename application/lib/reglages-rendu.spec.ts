@@ -1,0 +1,348 @@
+// Page Réglages (conception `h12/reglages-h13.md` §8.1) : la vue pure (app/(app)/reglages/vue.tsx) rendue par react-dom/server sur trois jeux de
+// lectures fixes (tout absent, tout posé, tout illisible), en rôle équipe et administration. Chaque clé de l'inventaire est rendue une fois (par
+// `data-r`, jamais la clé) ; aucune clé orpheline dans le code ; aucune clé ni mot interdit dans le HTML de l'équipe ; chaque phrase d'effet est celle
+// du code (carteAction, phraseEtat) ; la tête compte ce qui porte le trait d'encre ; les panneaux protégés exigent leur case ; l'équipe ne monte rien.
+import assert from 'node:assert/strict';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { describe, it } from 'node:test';
+import { ACTIONS_CARTES, CLE_ACTION, carteAction } from './actions-reglages.ts';
+import type { CodeCarte } from './actions-reglages.ts';
+import { trouverMotsInterdits } from './mots-equipe.ts';
+import { I, champ, decoder, formulaires, lectures, rangee, rendre, rendreLectures, typo } from './reglages-vue-fixture.ts';
+import { CLES_REGLABLES, sensDuChangement } from '../../store/reglages.ts';
+import { extraire } from '../../scripts/verifier-mots-equipe.ts';
+
+const { CLES_HORS_LISTE, CLES_JOURNAL, HORS_PAGE, INVENTAIRE, cleDeAncre, familleEffet, protege } = I;
+// Constantes `CLE_…` qui ne nomment pas une clé de `parametres` (groupe de relance, verrous, étiquettes de cache), et l'interrupteur de la route d'ombre :
+// l'application ne le nomme jamais (jobs/ombre-isolement.test.ts), il n'a donc pas de rangée.
+const NON_CLES = ['reachat_produit', 'browx-sav:ventes', 'connaissance:fiches', 'ventes:actualise', 'ventes:catalogue', 'ventes:maj'];
+const ISOLEES = ['ombre_humain_' + 'active'];
+
+const POSE: Record<string, string> = {
+  envoi_actif: 'oui', envoi_manuel_actif: 'oui', mode_cron: 'envoi', mode_flux_1: 'envoi', mode_question_produit: 'envoi', alertes_actives: 'oui',
+  alertes_destinataires: 'equipe@example.test', agent_actif: 'oui', proposition_active: 'oui', enquete_active: 'oui',
+  geste_annulation: 'auto', geste_adresse: 'auto', geste_renvoi: 'auto', geste_remboursement: 'auto', geste_reponse_base: 'auto',
+  gestes_max_par_jour: '3', renvois_max_par_jour: '2', renvois_valeur_max_jour_centimes: '5000', renvois_max_par_demandeur_90_jours: '1',
+  remboursement_auto_max_centimes: '5000', remboursement_auto_max_jour_centimes: '10000', reponse_base_auto_max_jour: '5',
+  preuve_ordercancel_sans_remboursement: 'oui', preuve_ordercreate_jeton: 'oui', preuve_refundcreate: 'oui', renvoi_apres_perte: 'oui',
+  plafond_cout_mensuel_usd: '50',
+};
+const ILLISIBLE: Record<string, string> = Object.fromEntries([...CLES_REGLABLES, ...CLES_HORS_LISTE].map((k) => [k, 'zzz']));
+const JEUX = { absent: {}, pose: POSE, illisible: ILLISIBLE } as const;
+const compter = (html: string, motif: string): number => html.split(motif).length - 1;
+// Cartes des actions, comme la vue les construit (vue.tsx) : la visibilité de l'équipe se juge sur elles (equipeVoitRangee, la règle de la vue).
+const cartesDe = async (jeu: Record<string, string>) => {
+  const l = await lectures(jeu);
+  return new Map(ACTIONS_CARTES.map((a) => [CLE_ACTION[a], carteAction(a, l.r, l.faits!)]));
+};
+
+describe('inventaire des réglages : une place par clé, aucune orpheline', () => {
+  it('INVENTAIRE = CLES_REGLABLES ∪ les clés lues hors liste ; ancres et clés uniques ; disjoint des clés hors page et du journal', () => {
+    const cles = INVENTAIRE.map((e) => e.cle);
+    assert.deepEqual([...cles].sort(), [...new Set([...CLES_REGLABLES, ...CLES_HORS_LISTE])].sort());
+    assert.equal(cles.length, CLES_REGLABLES.length + 3, '60 réglables (dont le périmètre du remboursement) + 3 hors liste = 63');
+    assert.equal(cles.length, 63);
+    assert.equal(new Set(INVENTAIRE.map((e) => e.ancre)).size, INVENTAIRE.length, 'ancres uniques');
+    for (const k of [...HORS_PAGE, ...CLES_JOURNAL]) assert.ok(!cles.includes(k), k);
+    for (const e of INVENTAIRE) {
+      assert.equal(cleDeAncre(e.ancre), e.cle);
+      assert.match(e.ancre, /^[a-z0-9-]+$/, e.ancre);
+      if (e.parent !== undefined) assert.ok(INVENTAIRE.some((p) => p.ancre === e.parent), `parent de ${e.cle}`);
+    }
+  });
+
+  it('garde de source : toute constante CLE_… du code est dans l’inventaire, hors page, au journal ou nommée comme non-clé', () => {
+    const racine = new URL('../../', import.meta.url);
+    const fichiers: string[] = [];
+    const parcourir = (d: string) => {
+      for (const n of readdirSync(new URL(d, racine))) {
+        const f = `${d}${n}`;
+        if (statSync(new URL(f, racine)).isDirectory()) { if (n !== 'node_modules') parcourir(`${f}/`); } else if (/\.tsx?$/.test(n) && !/\.(test|spec)\.tsx?$/.test(n)) fichiers.push(f);
+      }
+    };
+    for (const d of ['store/', 'core/', 'jobs/', 'application/lib/']) parcourir(d);
+    const connues = new Set([...INVENTAIRE.map((e) => e.cle), ...HORS_PAGE, ...CLES_JOURNAL, ...NON_CLES, ...ISOLEES]);
+    const trouvees = fichiers.flatMap((f) => [...readFileSync(new URL(f, racine), 'utf8').matchAll(/export const CLE_[A-Z0-9_]+ = '([^']+)'/g)].map((m) => m[1]!));
+    assert.ok(trouvees.length > 40, 'la garde voit les constantes');
+    assert.deepEqual(trouvees.filter((k) => !connues.has(k)), []);
+  });
+
+  it('familles : une par effet ; « À confirmer » jamais en encre ; seul `auto` porte le trait', () => {
+    const codes: CodeCarte[] = ['arret', 'coupe', 'ombre', 'clic_impossible', 'apres_clic', 'a_vous_dans_shopify', 'auto_envoi_coupe', 'auto_mode', 'auto_disjoncteur',
+      'auto_sans_preuve', 'auto_version_api', 'auto_sans_plafond_ia', 'auto_sans_plafond', 'auto_plafond_atteint', 'auto', 'illisible', 'proposee'];
+    for (const c of codes) {
+      const f = familleEffet(c);
+      assert.equal(f.filet, c === 'auto', c);
+      if (f.mot.startsWith('À confirmer')) assert.notEqual(f.famille, 'etat-envoi', c);
+    }
+    assert.equal(familleEffet('illisible').famille, 'etat-echec');
+  });
+});
+
+describe('rendu par rôle sur trois jeux de lectures', () => {
+  for (const [nom, jeu] of Object.entries(JEUX)) {
+    it(`${nom} : chaque clé rendue une fois chez Simon ; chez l’équipe, une fois si elle la voit, jamais sinon ; aucun data-r hors inventaire`, async () => {
+      const [admin, equipe, cartes] = [await rendre('admin', jeu), await rendre('equipe', jeu), await cartesDe(jeu)];
+      for (const e of INVENTAIRE) {
+        assert.equal(compter(admin, `data-r="${e.ancre}"`), 1, `admin ${e.cle}`);
+        assert.equal(compter(equipe, `data-r="${e.ancre}"`), I.equipeVoitRangee(e, cartes) ? 1 : 0, `équipe ${e.cle}`);
+      }
+      const ancres = new Set(INVENTAIRE.map((e) => e.ancre));
+      for (const html of [admin, equipe]) for (const m of html.matchAll(/data-r="([^"]+)"/g)) assert.ok(ancres.has(m[1]!), m[1]);
+    });
+
+    it(`${nom} : le HTML de l’équipe ne contient aucune clé ni l’administration ; celui de Simon la replie dans un details`, async () => {
+      const [admin, equipe] = [await rendre('admin', jeu), await rendre('equipe', jeu)];
+      for (const e of INVENTAIRE) assert.ok(!equipe.includes(e.cle), e.cle);
+      assert.doesNotMatch(equipe, /rg-admin|Administration/);
+      assert.match(admin, /<details class="carte rg-admin"><summary class="rg-admin-titre display-sm">Administration/);
+    });
+
+    it(`${nom} : aucun mot interdit (texte, title, aria-label, placeholder, alt) ni « geste » dans la vue de l’équipe`, async () => {
+      const equipe = await rendre('equipe', jeu);
+      const textes = extraire(`<html><body>${equipe}</body></html>`).fragments.map((f) => f.texte);
+      const trouves = textes.flatMap((t) => trouverMotsInterdits(t).map((m) => `${m.regle} « ${m.mot} » : ${t}`));
+      assert.deepEqual(trouves, []);
+      for (const t of textes) assert.doesNotMatch(t, /\bgestes?\b/i, t);
+    });
+
+    it(`${nom} : chaque phrase d’action est celle de carteAction (équipe : effetEquipe ; Simon : effet.phrase) ; chaque sujet, celle de phraseEtat`, async () => {
+      const l = await lectures(jeu);
+      const faits = l.faits!;
+      const [admin, equipe] = [await rendre('admin', jeu), await rendre('equipe', jeu)];
+      for (const a of ACTIONS_CARTES) {
+        const c = carteAction(a, l.r, faits);
+        const ancre = INVENTAIRE.find((e) => e.cle === CLE_ACTION[a])!.ancre;
+        const phrase = (html: string) => decoder(new RegExp(`data-r="${ancre}"[\\s\\S]*?data-effet-reel="[^"]+">([^<]*)<`).exec(html)?.[1] ?? '');
+        assert.equal(phrase(equipe), typo(c.effetEquipe), `équipe ${a}`);
+        assert.equal(phrase(admin), typo(c.effet.phrase), `admin ${a}`);
+      }
+      for (const s of l.etat.sujets) assert.ok(decoder(equipe).includes(s.texte), s.flux);
+    });
+
+    it(`${nom} : la tête compte les rangées au trait d’encre ; chaque nom de sa liste mène à une rangée rendue`, async () => {
+      const equipe = await rendre('equipe', jeu);
+      const n = Number(/data-tete="(\d+)"/.exec(equipe)?.[1]);
+      assert.equal(compter(equipe, 'class="rg-rangee rg-filet"'), n);
+      for (const m of equipe.matchAll(/<li class="rg-ligne-filet"><a href="#r-([^"]+)"/g)) assert.match(equipe, new RegExp(`id="r-${m[1]}"`));
+      if (nom === 'pose') assert.ok(n >= 2, 'tout posé : au moins un sujet et une action partent seuls');
+      if (nom !== 'pose') assert.equal(n, 0);
+    });
+
+    it(`${nom} : un panneau protégé exige sa case visible, confirme caché et un seul envoi ; aucun autre formulaire n’a la case`, async () => {
+      for (const html of [await rendre('admin', jeu), await rendre('equipe', jeu)]) {
+        for (const f of formulaires(html)) {
+          const a = champ(f, 'a');
+          if (a === null) continue; // tournée (lancer)
+          const cle = cleDeAncre(a)!;
+          const valeur = champ(f, 'valeur') ?? '1';
+          const attendu = protege(cle, valeur);
+          assert.equal(/name="panneau"/.test(f), attendu, `${cle}=${valeur}`);
+          if (attendu) assert.match(f, /<input type="checkbox" required="" name="panneau" value="oui"\/>/);
+          assert.match(f, /<input type="hidden" name="confirme" value="oui"\/>/);
+          assert.equal(compter(f, 'type="submit"'), 1);
+        }
+      }
+    });
+
+    it(`${nom} : chaque arrêt permis à l’équipe par le magasin a son bouton (un formulaire a=<ancre>, valeur=<arrêt>) dans sa rangée`, async () => {
+      const [l, cartes] = [await lectures(jeu), await cartesDe(jeu)];
+      const equipe = await rendre('equipe', jeu);
+      let n = 0;
+      for (const e of INVENTAIRE.filter((x) => I.equipeVoitRangee(x, cartes) && x.equipeVers !== undefined)) {
+        const vers = I.gesteEquipeVu(e, l.r[e.cle]?.brute ?? null, l.r[e.cle]?.effective ?? null, cartes);
+        if (vers === null) continue;
+        n++;
+        assert.ok(formulaires(rangee(equipe, e.ancre)).some((f) => champ(f, 'a') === e.ancre && champ(f, 'valeur') === vers), `${e.cle} → ${vers}`);
+      }
+      // Sans action en Automatique, l'arrêt des actions n'a pas de bouton (rien à arrêter) : annulation et remboursement à confirmer, pièces jointes.
+      if (nom === 'absent') assert.ok(n >= 3, `${n} arrêts : annulation et remboursement à confirmer, pièces jointes…`);
+    });
+
+    it(`${nom} : chaque formulaire de l’équipe est un arrêt pour le magasin (ou la relance, permise dans les deux sens)`, async () => {
+      const l = await lectures(jeu);
+      for (const f of formulaires(await rendre('equipe', jeu))) {
+        const cle = cleDeAncre(champ(f, 'a')!)!;
+        if (cle === 'relance_delai_jours_ouvres') continue;
+        assert.equal(sensDuChangement(cle, l.r[cle]?.brute ?? null, champ(f, 'valeur')!), 'arret', cle);
+      }
+    });
+  }
+
+  it('illisible : chaque rangée que le code ne lit pas le dit (les autres montrent la valeur que le code retient) ; l’équipe n’a que la pause', async () => {
+    const [admin, equipe] = [await rendre('admin', ILLISIBLE), await rendre('equipe', ILLISIBLE)];
+    const { r } = await lectures(ILLISIBLE);
+    const nonLues = INVENTAIRE.filter((x) => x.genre !== 'pause' && x.genre !== 'sujet' && r[x.cle]?.effective === null);
+    assert.ok(nonLues.length > 30, `${nonLues.length} clés illisibles`);
+    for (const e of nonLues) {
+      assert.match(rangee(admin, e.ancre), /etat-echec/, e.cle);
+    }
+    // La relance illisible est lue par le code comme son défaut (4 jours) : l'équipe garde son champ, permis dans les deux sens.
+    assert.equal(r.relance_delai_jours_ouvres!.effective, '4');
+    assert.deepEqual(formulaires(equipe).map((f) => champ(f, 'a')), ['pause', 'relance']);
+  });
+
+  it('pause : la tête le dit, aucun trait d’encre, listes repliées, « Reprendre » pour Simon seul', async () => {
+    const [admin, equipe] = [await rendre('admin', { ...POSE, interrupteur_arret: 'oui' }), await rendre('equipe', { ...POSE, interrupteur_arret: 'oui' })];
+    assert.match(equipe, new RegExp(I.PHRASE_PAUSE.replace(/[()]/g, '.')));
+    assert.equal(compter(equipe, 'rg-filet'), 0);
+    assert.doesNotMatch(equipe, /rg-listes/);
+    assert.match(equipe, /Seul Simon peut le relancer\./);
+    assert.doesNotMatch(equipe, /Pour tout arrêter/, 'en pause, aucun renvoi vers « Mettre en pause », absent de la page');
+    assert.match(admin, /Reprendre le service/);
+  });
+
+  it('lecture en échec : la tête le dit, « Mettre en pause » reste, aucune section', async () => {
+    const html = rendreLectures({ ...(await lectures({})), r: null }, 'equipe');
+    assert.ok(decoder(html).includes(typo(I.PHRASE_ILLISIBLE)));
+    assert.match(html, /name="a" value="pause"/);
+    assert.doesNotMatch(html, /rg-section/);
+  });
+
+  it('retours : par ancre, dans la section de la rangée ; refus en alerte avec son texte d’équipe', async () => {
+    const fait = await rendre('equipe', {}, { fait: 'annulation' });
+    assert.match(fait, /<section class="rg-section" id="seul"[\s\S]*?<p class="rg-message etat-envoi" role="status" tabindex="-1" data-retour="fait">[^<]+<\/p>/);
+    const refus = await rendre('equipe', {}, { refus: 'reserve_admin', a: 'remboursements-par-jour' });
+    assert.match(refus, /id="limites"[\s\S]*?role="alert"[^>]*>Seul Simon peut faire ce changement\.</);
+    assert.equal(compter(refus, 'role="alert"'), 1);
+  });
+});
+
+// Revue de la page Réglages (constats du 2026-11-21) : chaque phrase vient du code, l'équipe ne lit que ce qui la concerne.
+describe('revue de la page Réglages : rendu', () => {
+  const MOTS_RETIRES = [/créneau/i, /Aucune limite/, /En essai/, /Toutes les fiches au montant ferme/, /Seul Simon change ces limites/];
+  it('aucun mot retiré, pour chaque jeu et chaque rôle (créneau, « Aucune limite », « En essai », « montant ferme » en libellé)', async () => {
+    for (const jeu of Object.values(JEUX)) for (const role of ['equipe', 'admin'] as const) {
+      const html = decoder(await rendre(role, jeu));
+      for (const m of MOTS_RETIRES) assert.doesNotMatch(html, m, `${role} ${m}`);
+    }
+  });
+
+  it('retour d’un changement : dans la rangée visée, sous son état, jamais en tête de section ; la pause, en tête', async () => {
+    const fait = await rendre('equipe', {}, { fait: 'annulation' });
+    assert.match(rangee(fait, 'annulation'), /class="rg-message etat-envoi" role="status"/);
+    assert.equal(compter(fait, 'rg-message'), 1);
+    const refus = await rendre('equipe', {}, { refus: 'reserve_admin', a: 'remboursements-par-jour' });
+    assert.match(rangee(refus, 'remboursements-par-jour'), /role="alert"[^>]*>Seul Simon peut faire ce changement\.</);
+    assert.match(refus, /<details class="rg-replie" data-replie="limites" open="">/, 'les limites repliées s’ouvrent sur leur retour');
+    const pause = await rendre('equipe', {}, { fait: 'pause' });
+    assert.match(/<header[\s\S]*?<\/header>/.exec(pause)![0], /data-retour="fait"/);
+  });
+
+  it('équipe : « (par défaut) » seulement pour la relance ; jamais le volume de texte ni la dépense de l’IA', async () => {
+    const equipe = await rendre('equipe', {});
+    const autour = [...equipe.matchAll(/\(par défaut\)/g)].map((m) => equipe.lastIndexOf('data-r="', m.index));
+    assert.deepEqual([...new Set(autour.map((i) => /data-r="([^"]+)"/.exec(equipe.slice(i))![1]))], ['relance']);
+    for (const a of ['volume-de-l-agent', 'depense-ia']) assert.doesNotMatch(equipe, new RegExp(`data-r="${a}"`), a);
+  });
+
+  it('équipe : limites repliées ; chaque limite qu’elle peut baisser a « Baisser », un champ borné à la valeur moins un, un arrêt pour le magasin', async () => {
+    const [l, equipe] = [await lectures({ plafond_envois_passage: '10' }), await rendre('equipe', { plafond_envois_passage: '10' })];
+    assert.match(equipe, /<details class="rg-replie" data-replie="limites">/);
+    const baisses = ['reponses-base-par-tournee', 'reponses-base-par-jour', 'envois-par-tournee', 'questions-a-l-agent'];
+    for (const a of baisses) {
+      const r = rangee(equipe, a);
+      assert.match(r, />Baisser</, a);
+      const cle = I.cleDeAncre(a)!;
+      const max = Number(/<input id="champ-[^"]+" class="champ" type="number"[^>]* max="(\d+)"/.exec(r)?.[1]);
+      assert.equal(max, Number(l.r[cle]!.effective) - 1, a);
+      assert.equal(sensDuChangement(cle, l.r[cle]!.brute, String(max)), 'arret', a);
+    }
+    for (const a of ['annulations-adresses-par-jour', 'montant-par-remboursement', 'reponses-base-seules-par-jour']) assert.doesNotMatch(rangee(equipe, a), /<form/, a);
+    assert.match(equipe, /vous pouvez en baisser certaines/);
+  });
+
+  it('plafond absent : « Pas encore fixée » et la phrase de ce qui manque ; « Au-delà » seulement avec une valeur', async () => {
+    const admin = await rendre('admin', {});
+    const r = rangee(admin, 'montant-par-remboursement');
+    assert.match(r, /Pas encore fixée/);
+    assert.doesNotMatch(r, /Au-delà/);
+    assert.match(rangee(await rendre('admin', POSE), 'montant-par-remboursement'), /Au-delà/);
+    assert.match(rangee(admin, 'reponses-base-par-tournee'), /repart à chaque tournée/);
+    assert.doesNotMatch(rangee(admin, 'reponses-base-par-tournee'), /minuit/);
+    assert.doesNotMatch(rangee(admin, 'depense-ia'), /Au-delà|Une fois atteinte/);
+  });
+
+  it('panneau « À confirmer » de Simon : l’effet de carteAction (effetSiConfirme), jamais une phrase fixe', async () => {
+    const l = await lectures({});
+    const admin = await rendre('admin', {});
+    for (const a of ACTIONS_CARTES) {
+      const c = carteAction(a, l.r, l.faits!);
+      if (c.position === 'confirme') continue;
+      const ancre = INVENTAIRE.find((e) => e.cle === CLE_ACTION[a])!.ancre;
+      const p = new RegExp(`id="confirmer-${ancre}-confirme"[\\s\\S]*?data-effet="true">([^<]*)<`).exec(admin)?.[1];
+      assert.equal(decoder(p ?? ''), typo(c.effetSiConfirme ?? c.effet.phrase), a);
+    }
+  });
+
+  it('périmètre : rendu pour l’équipe seulement quand le service rembourse lui-même ; libellés et panneau sans « montant ferme »', async () => {
+    assert.doesNotMatch(await rendre('equipe', {}), /data-r="fiches-remboursees"/);
+    const auto = { ...POSE, envoi_manuel_actif: 'oui' };
+    const equipe = await rendre('equipe', auto);
+    assert.match(rangee(equipe, 'fiches-remboursees'), /Le service rembourse seulement/);
+    const admin = await rendre('admin', auto);
+    assert.match(rangee(admin, 'fiches-remboursees'), />Aussi les autres fiches</);
+    assert.match(admin, /Fiches remboursées par le service\u00a0: ce qui change/);
+  });
+
+  it('arrêt des actions : sans action en Automatique, ni bouton ni promesse ; avec, le bouton et la phrase tirée des cartes', async () => {
+    const sans = rangee(await rendre('equipe', {}), 'arret-des-actions');
+    assert.doesNotMatch(sans, /<form/);
+    assert.match(decoder(sans), /n’est en Automatique\u00a0: rien à arrêter\./);
+    const avec = rangee(await rendre('equipe', POSE), 'arret-des-actions');
+    assert.match(avec, /Arrêter les actions automatiques/);
+    assert.match(decoder(avec), /Des actions en Automatique partent seules/);
+    // La réponse tirée de la base a la porte du sujet Question produit, pas l'arrêt des actions : seule en Automatique, rien à arrêter ici.
+    const base = rangee(await rendre('equipe', { ...POSE, geste_annulation: 'confirme', geste_adresse: 'coupe', geste_renvoi: 'coupe', geste_remboursement: 'confirme' }), 'arret-des-actions');
+    assert.doesNotMatch(base, /<form/);
+    assert.doesNotMatch(decoder(base), /partent seules|retenues/);
+    assert.match(decoder(base), /ne dépend pas de cet arrêt/);
+    // Et sa rangée vit parmi les réponses aux clientes, pas sous le groupe des actions que l'arrêt retient.
+    const page = await rendre('equipe', POSE);
+    assert.match(page, /Réponses aux clientes<\/p>(?:(?!rg-groupe-titre)[\s\S])*data-r="reponse-base"/);
+    // Même groupe dans la tête « Part sans votre clic » quand elle part seule.
+    const { partSeul } = I;
+    const p = partSeul([], [{ action: 'reponse_base', libelle: 'Réponse tirée de ce que le service sait', ancre: 'reponse-base', code: 'auto' }]);
+    assert.equal(p[0]?.groupe, 'Réponses aux clientes');
+  });
+
+  it('tête : légende du trait seulement s’il y a un trait ; aucune phrase « vos réponses » en tête, elle vit dans « Vos envois »', async () => {
+    const [vide, pose] = [await rendre('equipe', {}), await rendre('equipe', POSE)];
+    assert.doesNotMatch(vide, /rg-legende/);
+    assert.match(pose, /rg-legende/);
+    const tete = (h: string) => /<header[\s\S]*?<\/header>/.exec(h)![0];
+    for (const h of [vide, pose]) assert.doesNotMatch(decoder(tete(h)), /Vos réponses/);
+    const l = await lectures(POSE);
+    assert.equal(decoder(/data-vos-reponses="true">([^<]*)</.exec(rangee(pose, 'vos-envois'))?.[1] ?? ''), typo(l.etat.vosReponses!));
+  });
+
+  it('sujets : une phrase sous chaque sujet, celle de phraseSujet pour son état ; actions : « J’observe » et la raison d’un automatique retenu', async () => {
+    const { phraseSujet } = await import('./etat-service.ts');
+    for (const jeu of [{}, POSE]) {
+      const [l, equipe] = [await lectures(jeu), await rendre('equipe', jeu)];
+      for (const s of l.etat.sujets) {
+        const ancre = INVENTAIRE.find((e) => e.cle === `mode_${s.flux}`)!.ancre;
+        assert.ok(decoder(rangee(equipe, ancre)).includes(typo(phraseSujet(s.flux, s.etat))), s.flux);
+      }
+    }
+    assert.equal(I.familleEffet('ombre').mot, 'J’observe');
+    assert.match(I.familleEffet('auto_sans_plafond').mot, /^Automatique, retenu : /);
+    assert.match(I.familleEffet('clic_impossible').mot, /^À confirmer, bloqué : /);
+    // Réponse tirée de la base : retenue par la porte du sujet Question produit (mode effectif, pause), jamais par « actions arrêtées ».
+    for (const [jeu, raison, sujet] of [
+      [{ ...POSE, mode_question_produit: 'brouillon' }, 'Question produit ne répond pas seule', /Je prépare|J’observe/],
+      [{ ...POSE, mode_cron: 'ombre' }, 'Question produit ne répond pas seule', /J’observe/],
+      [{ ...POSE, disjoncteur_question_produit: 'ouvert', disjoncteur_gestes: 'ouvert' }, 'Question produit en pause', /pause/i],
+    ] as const) {
+      const html = await rendre('equipe', jeu);
+      assert.match(decoder(rangee(html, 'reponse-base')), new RegExp(`Automatique, retenu[ \u00a0]: ${raison}`), raison);
+      assert.match(decoder(rangee(html, INVENTAIRE.find((e) => e.cle === 'mode_question_produit')!.ancre)), sujet, `sujet visible : ${raison}`);
+    }
+    assert.match(rangee(await rendre('equipe', { renvoi_apres_perte: 'non' }), 'renvoi-apres-perte'), />Coupé</);
+  });
+
+  it('lecture en échec : un cadre d’état vide et « Réessayer » en bouton secondaire', async () => {
+    const html = rendreLectures({ ...(await lectures({})), r: null }, 'equipe');
+    assert.match(html, /<div class="etat-vide"><p>[^<]+<\/p><a class="bouton bouton-secondaire" href="\/reglages">Réessayer<\/a><\/div>/);
+  });
+});

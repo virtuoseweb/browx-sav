@@ -3,7 +3,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { trouverMotsInterdits } from './mots-equipe.ts';
-import { readFileSync } from 'node:fs';
 import { LIBELLE_PROPOSITION } from './journal-reglages.ts';
 import { LIBELLE_VARIABLE, REPONDRE, REPONSES_EQUIPE } from './vocabulaire-repondre.ts';
 
@@ -40,15 +39,19 @@ describe('vocabulaire du lot « Répondre »', () => {
   });
 });
 
-describe('carte Réglages « Proposition de réponse » : dit que l\'interrupteur ouvre aussi le bouton de l\'équipe', () => {
-  const page = readFileSync(new URL('../app/(app)/reglages/page.tsx', import.meta.url), 'utf8');
-  const carte = page.slice(page.indexOf('data-reglage={CLE_PROPOSITION}'), page.indexOf('data-reglage={CLE_PROPOSITION}') + 2200);
-  it('le libellé et la carte ne promettent plus un essai invisible', () => {
+describe('rangée Réglages « Proposition de réponse » : dit que l\'interrupteur ouvre aussi le bouton de l\'équipe', () => {
+  it('le libellé et la rangée rendue (Simon et équipe) ne promettent plus un essai invisible', async () => {
+    const { decoder, rangee, rendre } = await import('./reglages-vue-fixture.ts');
     assert.doesNotMatch(LIBELLE_PROPOSITION, /invisible/);
     assert.match(LIBELLE_PROPOSITION, /équipe/);
-    assert.doesNotMatch(carte, /jamais affichée/);
-    assert.doesNotMatch(carte, /rédige en ombre/);
-    assert.match(carte, /Proposer une réponse/);
-    assert.match(carte, /Brow\.X/);
+    for (const role of ['admin', 'equipe'] as const) {
+      for (const valeurs of [{}, { proposition_active: 'oui' }] as Record<string, string>[]) {
+        const carte = decoder(rangee(await rendre(role, valeurs), 'proposer'));
+        assert.doesNotMatch(carte, /jamais affichée|rédige en ombre|invisible/, role);
+        assert.match(carte, /Proposer une réponse/, role);
+        // Coupé : seul Simon l'ouvre, avec l'accord de Brow.X ; ouvert : le texte relu ne part qu'au clic sur Envoyer.
+        assert.match(carte, 'proposition_active' in valeurs ? /ne part que si vous cliquez sur Envoyer/ : /avec l’accord de Brow\.X/, role);
+      }
+    }
   });
 });

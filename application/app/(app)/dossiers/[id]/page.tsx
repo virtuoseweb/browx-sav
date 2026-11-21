@@ -247,8 +247,8 @@ export default async function Demande({ params, searchParams }: { params: Promis
   // Fiche de validation : ouverte par la dernière décision du routeur d'un fil (pièces rattachées, flux_3 ou flux_4) ; lectures en échec : pas de fiche.
   const fichesRemboursement = await fichesDuDossier(db, d.id).catch(() => null);
   const [gestesDemande, renvoi] = await Promise.all([gestesDuDossier(db, d.id).then((l) => lireGestesAffiches(db, l)).catch(() => null), reglagesRenvoi(db)]);
-  const t53 = fichesRemboursement === null ? new Map<number, ReponseRendue>() : await reponsesT53(db, fichesRemboursement).catch(() => new Map<number, ReponseRendue>());
   const modes = fichesRemboursement === null ? new Map<number, ModeDeFiche>() : await modesDesFiches(db, fichesRemboursement);
+  const t53 = fichesRemboursement === null ? new Map<number, ReponseRendue>() : await reponsesT53(db, fichesRemboursement, modes).catch(() => new Map<number, ReponseRendue>());
   const [validations, offres, envoiF2, envoiF3] = await Promise.all([
     validationsDuDossier(db, d.id).catch(() => []),
     Promise.all(filsReponse.map(async (f) => ({ f, o: ficheDeDecision(await derniereDecisionDuFil(db, d.id, f).catch(() => null)) }))),

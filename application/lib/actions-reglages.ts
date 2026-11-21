@@ -8,9 +8,11 @@
 import { effetReel, limitesRenvoiManquantes } from '../../core/gestes.ts';
 import type { ActionReglee, CodeEffet, EtatReglages, LimiteRenvoi, PositionGeste } from '../../core/gestes.ts';
 import {
-  CLES_GESTES, CLES_PLAFONDS_BASE, CLES_PREUVES, CLE_DISJONCTEUR_GESTES, CLE_GESTE_REMBOURSEMENT, CLE_GESTE_REPONSE_BASE, CLE_RENVOI_APRES_PERTE, plafondBaseDeValeur,
+  CLES_GESTES, CLES_PLAFONDS_BASE, CLES_PREUVES, CLE_DISJONCTEUR_GESTES, CLE_GESTE_REMBOURSEMENT, CLE_GESTE_REPONSE_BASE, CLE_REMBOURSEMENT_PERIMETRE, CLE_RENVOI_APRES_PERTE,
+  perimetreRemboursementDeValeur, plafondBaseDeValeur,
 } from '../../core/gestes-positions.ts';
-import { versionApiPermise } from '../../core/remboursement.ts';
+import type { PerimetreRemboursement } from '../../core/gestes-positions.ts';
+import { REGLES_EXECUTABLES, versionApiPermise } from '../../core/remboursement.ts';
 import type { ReglageAffiche } from '../../store/reglages.ts';
 
 export type ActionCarte = ActionReglee;
@@ -51,13 +53,51 @@ export interface CarteAction {
   effetEquipe: string;
   positionsOffertes: PositionGeste[];
   effetSiAuto: string | null; // ce qui partirait seul en position automatique, réglages actuels (panneau)
+  // Ce que ferait la position « à confirmer », réglages actuels (panneau de Simon) : la même porte (effetReel), jamais une phrase fixe ; la réponse tirée
+  // de la base y est seulement proposée dans une demande (phrase `proposee`).
+  effetSiConfirme: string | null;
   complements: string[];
+  // Ce que l'équipe doit savoir en plus de sa phrase (écart E4) : l'étape Shopify de l'annulation faite par une personne tant que la preuve manque,
+  // lue sur la même valeur que le complément de l'administration.
+  complementsEquipe: string[];
+  // Remboursement (H13) : périmètre réglé (`remboursement_perimetre`), sa phrase, et le panneau qui passe à l'autre valeur en nommant son effet réel.
+  perimetre?: PerimetreCarte;
 }
+export interface PerimetreCarte {
+  cle: string;
+  valeur: PerimetreRemboursement | null; // null : illisible en base (l'exécuteur lit alors le défaut étroit)
+  parDefaut: boolean;
+  phrase: string; // administration : ce que couvre la valeur en vigueur
+  autre: PerimetreRemboursement;
+  // Panneau de Simon, par valeur visée : ce qu'elle couvre, puis l'effet réel de la carte avec elle, réglages actuels (core/gestes.ts effetReel).
+  effets: Readonly<Record<PerimetreRemboursement, string>>;
+  // Équipe : ce que couvre la valeur, seulement quand le service rembourse lui-même (effet `apres_clic`, `auto` ou `auto_plafond_atteint`) ; sinon null et
+  // la sous-rangée n'est pas rendue pour elle (perimetreVuParLEquipe) : rien ne dirait que le service rembourse quand la carte dit qu'il ne le fait pas.
+  equipe: string | null;
+}
+// Libellés des deux valeurs (contrôle de Simon, état de la sous-rangée) ; mots de l'équipe, sans « montant ferme ».
+export const MOTS_PERIMETRE: Readonly<Record<PerimetreRemboursement, string>> = { annulations_du_service: 'Annulations du service', fiches_a_montant: 'Aussi les autres fiches' };
+// Ce que couvre chaque valeur, en mots de l'administration : la seule règle exécutable (core/remboursement.ts REGLES_EXECUTABLES, vérifiée par
+// lib/actions-reglages.spec.ts) et la conversation sûre de l'exécuteur (store/remboursements.ts FIL_DE_FICHE).
+// Le titre de la sous-rangée (« Fiches remboursées par le service ») n'est pas répété dans la phrase.
+export const PHRASES_PERIMETRE: Readonly<Record<PerimetreRemboursement, string>> = {
+  annulations_du_service: 'Seulement celles nées d’une annulation qu’il a faite lui-même ; les autres se remboursent à la main dans Shopify.',
+  fiches_a_montant: 'Aussi celles qui ne viennent pas d’une de ses annulations, si la commande est annulée avant l’expédition (seule règle au montant ferme) et si la demande tient en une seule conversation avec la cliente, pour lui écrire ; sinon, une personne rembourse dans Shopify.',
+};
+const PHRASES_PERIMETRE_EQUIPE: Readonly<Record<PerimetreRemboursement, string>> = {
+  annulations_du_service: 'Le service rembourse seulement les commandes qu’il a annulées lui-même ; les autres, vous les remboursez dans Shopify.',
+  fiches_a_montant: 'Le service rembourse aussi les autres commandes annulées avant l’expédition, si la demande tient en une seule conversation avec la cliente ; sinon, vous remboursez dans Shopify.',
+};
+const REMBOURSE_LUI_MEME: readonly CodeCarte[] = ['apres_clic', 'auto', 'auto_plafond_atteint'];
+// Sous-rangée du périmètre dans la vue de l'équipe : seulement quand sa phrase existe (le service rembourse lui-même).
+export const perimetreVuParLEquipe = (c: CarteAction): boolean => c.perimetre?.equipe !== null && c.perimetre?.equipe !== undefined;
+export const REGLES_PERIMETRE_LARGE: readonly string[] = REGLES_EXECUTABLES;
 
 const ILLISIBLE = 'Un réglage est illisible en base : par prudence, rien ne part seul et aucun clic n’agit.';
+const PROPOSEE = '« Proposer une réponse » peut insérer une réponse tirée de ce que le service sait. Elle ne part que si une personne clique sur Envoyer.';
 
 // Phrases de l'équipe (vue de /reglages pour Myriam et Cindy) : le même code que l'effet, en mots de l'équipe.
-function phraseEquipe(action: ActionCarte, code: CodeCarte, phraseAdmin: string, plafond: number | null, aujourdhui: number, manquants?: readonly LimiteRenvoi[]): string {
+function phraseEquipe(action: ActionCarte, code: CodeCarte, phraseAdmin: string, plafond: number | null, aujourdhui: number, manquants?: readonly LimiteRenvoi[], large = false): string {
   const remb = action === 'remboursement';
   switch (code) {
     case 'illisible': return 'Je n’arrive pas à lire un réglage : par prudence, rien n’est fait.';
@@ -65,7 +105,8 @@ function phraseEquipe(action: ActionCarte, code: CodeCarte, phraseAdmin: string,
     case 'coupe': return 'Coupé : le service ne prépare rien pour vous.';
     case 'ombre': return 'Le service observe seulement : il ne vous prépare plus rien de nouveau ; ce qui est déjà préparé attend votre clic.';
     case 'clic_impossible': return 'Préparé pour vous ; votre clic est impossible tant que vos envois sont coupés.';
-    case 'apres_clic': return remb ? 'Préparé pour vous ; quand l’annulation vient du service, il rembourse au prochain créneau après votre validation.'
+    case 'apres_clic': return remb ? (large ? 'Préparé pour vous ; quand le montant est sûr, le service rembourse à la tournée suivante après votre validation.'
+      : 'Préparé pour vous ; quand l’annulation vient du service, il rembourse à la tournée suivante après votre validation.')
       : action === 'renvoi' ? 'Quand vous dites que Futurlog reconnaît l’erreur, le renvoi est préparé ; le service le crée dans les minutes qui suivent votre clic.'
         : 'Préparé pour vous ; le service agit dans les minutes qui suivent votre clic.';
     case 'a_vous_dans_shopify': return action === 'renvoi'
@@ -83,9 +124,9 @@ function phraseEquipe(action: ActionCarte, code: CodeCarte, phraseAdmin: string,
         : 'Automatique demandé, mais aucune limite par jour n’est fixée : les fiches attendent votre clic.';
     case 'auto_plafond_atteint': return action === 'reponse_base' ? 'Limite du jour atteinte : les questions suivantes reçoivent la réponse d’attente jusqu’à demain.'
       : 'Limite du jour atteinte : les suivantes attendent votre clic jusqu’à demain.';
-    case 'auto': return remb ? `Le service rembourse seul les annulations qu’il a faites, dans une limite par jour (aujourd’hui : ${euros(aujourdhui)}).`
+    case 'auto': return remb ? `Le service rembourse seul ${large ? 'quand le montant est sûr, même si l’annulation ne vient pas de lui' : 'les annulations qu’il a faites'}, dans une limite par jour (aujourd’hui : ${euros(aujourdhui)}).`
       : action === 'adresse' ? `Dès que vous saisissez la nouvelle adresse dans Shopify, le service demande seul le changement à Futurlog, ${plafond ?? 0} par jour au plus (aujourd’hui : ${aujourdhui}).`
-        : action === 'renvoi' ? `Quand vous dites que Futurlog reconnaît l’erreur, le service crée seul le renvoi au créneau suivant, ${plafond ?? 0} par jour au plus (aujourd’hui : ${aujourdhui}) ; au-delà d’une limite, il attend votre clic.`
+        : action === 'renvoi' ? `Quand vous dites que Futurlog reconnaît l’erreur, le service crée seul le renvoi à la tournée suivante, ${plafond ?? 0} par jour au plus (aujourd’hui : ${aujourdhui}) ; au-delà d’une limite, il attend votre clic.`
           : action === 'reponse_base' ? `Le service répond seul aux questions sur un produit, ${plafond ?? 0} par jour au plus (aujourd’hui : ${aujourdhui}) ; sinon, la réponse d’attente part comme avant.`
             : `Le service le fait seul, ${plafond ?? 0} par jour au plus (aujourd’hui : ${aujourdhui}).`;
     case 'proposee': return phraseAdmin;
@@ -93,6 +134,14 @@ function phraseEquipe(action: ActionCarte, code: CodeCarte, phraseAdmin: string,
 }
 const euros = (c: number): string => `${Math.floor(c / 100)},${String(c % 100).padStart(2, '0')} €`;
 const plafondDe = (v: string | null | undefined): number | null => (v === undefined || v === null || v === 'aucun' ? null : Number(v));
+// Périmètre lu comme l'exécuteur (jobs/actions.ts reglagesRemboursement) : illisible = défaut étroit, mais la carte le dit illisible.
+const perimetreLu = (v: string | null): PerimetreRemboursement | null => {
+  try {
+    return perimetreRemboursementDeValeur(v);
+  } catch {
+    return null;
+  }
+};
 
 // Mode effectif du flux « Question produit » : le plus bas du passage planifié et du mode du flux (store/db.ts modeEffectif).
 const ORDRE = ['ombre', 'brouillon', 'envoi'] as const;
@@ -109,13 +158,14 @@ export function carteAction(action: ActionCarte, r: Readonly<Record<string, Regl
   const offertes: PositionGeste[] = ['coupe', 'confirme', 'auto'];
   const aujourdhui = faits.aujourdhui[action] ?? 0;
   const brut = [v('interrupteur_arret'), v('envoi_actif'), v('envoi_manuel_actif'), v('mode_cron'), base ? v('mode_question_produit') : '',
-    base ? v('disjoncteur_question_produit') : v(CLE_DISJONCTEUR_GESTES), v(CLE_PLAFOND_JOUR[action]), remb ? v(CLE_PLAFOND_UNITE) : '', remb ? v(CLES_PREUVES.refundcreate) : '',
+    base ? v('disjoncteur_question_produit') : v(CLE_DISJONCTEUR_GESTES), v(CLE_PLAFOND_JOUR[action]), remb ? v(CLE_PLAFOND_UNITE) : '', remb ? v(CLES_PREUVES.refundcreate) : '', remb ? v(CLE_REMBOURSEMENT_PERIMETRE) ?? '' : '',
     ...(renvoi ? [v(CLES_PREUVES.ordercreate), ...CLES_PLAFONDS_RENVOI.map(v), v(CLE_RENVOI_APRES_PERTE)] : []), ...(base ? CLES_PLAFONDS_BASE.map(v) : [])];
   const pb = base ? plafondsBaseLus(v) : null;
   // Renvoi (revue de H13, fin) : les limites qui manquent, nommées par la carte.
   const manquants: LimiteRenvoi[] = renvoi ? ([['jour', CLE_PLAFOND_JOUR.renvoi], ['valeur', CLES_PLAFONDS_RENVOI[0]], ['cliente', CLES_PLAFONDS_RENVOI[1]]] as const)
     .filter(([, k]) => plafondDe(v(k)) === null).map(([l]) => l) : [];
-  const etat = (p: PositionGeste): EtatReglages => ({
+  const perimetre = remb ? perimetreLu(r[CLE_REMBOURSEMENT_PERIMETRE] === undefined ? null : v(CLE_REMBOURSEMENT_PERIMETRE) ?? 'illisible') : null;
+  const etat = (p: PositionGeste, per: PerimetreRemboursement = perimetre ?? 'annulations_du_service'): EtatReglages => ({
     position: p,
     arret: v('interrupteur_arret') === 'oui',
     envoiActif: v('envoi_actif') === 'oui',
@@ -123,22 +173,24 @@ export function carteAction(action: ActionCarte, r: Readonly<Record<string, Regl
     modeCron: base ? plusBas(v('mode_cron')!, v('mode_question_produit')!) : v('mode_cron') as EtatReglages['modeCron'],
     disjoncteurOuvert: (base ? v('disjoncteur_question_produit') : v(CLE_DISJONCTEUR_GESTES)) === 'ouvert',
     plafondJour: plafondDe(v(CLE_PLAFOND_JOUR[action])),
-    ...(remb ? { plafondUnite: plafondDe(v(CLE_PLAFOND_UNITE)), preuve: v(CLES_PREUVES.refundcreate) === 'oui', versionApiPermise: versionApiPermise(faits.versionApi?.valeur ?? null) } : {}),
+    ...(remb ? { plafondUnite: plafondDe(v(CLE_PLAFOND_UNITE)), preuve: v(CLES_PREUVES.refundcreate) === 'oui', versionApiPermise: versionApiPermise(faits.versionApi?.valeur ?? null), perimetre: per } : {}),
     ...(renvoi ? { preuve: v(CLES_PREUVES.ordercreate) === 'oui', plafondsRenvoiComplets: CLES_PLAFONDS_RENVOI.every((k) => plafondDe(v(k)) !== null), plafondsRenvoiManquants: manquants } : {}),
     ...(base && pb !== null ? { plafondsBase: pb, plafondIa: faits.plafondIa ?? null, appelsBaseJour: faits.appelsBaseDuJour ?? 0 } : {}),
     aujourdhui,
   });
   let effet: CarteAction['effet'];
-  if (position === null || brut.some((x) => x === null) || (base && pb === null)) effet = { code: 'illisible', phrase: ILLISIBLE };
+  if (position === null || brut.some((x) => x === null) || (base && pb === null) || (remb && perimetre === null)) effet = { code: 'illisible', phrase: ILLISIBLE };
   else {
     const e = effetReel(action, etat(position));
-    if (base && position === 'confirme' && e.code !== 'arret') effet = { code: 'proposee', phrase: '« Proposer une réponse » peut insérer une réponse tirée de ce que le service sait. Elle ne part que si une personne clique sur Envoyer.' };
+    if (base && position === 'confirme' && e.code !== 'arret') effet = { code: 'proposee', phrase: PROPOSEE };
     else effet = e;
   }
   const COMPTE_ILLISIBLE = 'Le compte du jour n’a pas pu être lu : le chiffre affiché n’est pas fiable.';
   const compteDouteux = faits.compteIllisible === true && (effet.code === 'auto' || effet.code === 'auto_plafond_atteint');
   if (compteDouteux) effet = { code: effet.code, phrase: `${effet.phrase} ${COMPTE_ILLISIBLE}` };
   const effetSiAuto = effet.code !== 'illisible' ? effetReel(action, etat('auto')).phrase : null;
+  const confirme = effet.code !== 'illisible' ? effetReel(action, etat('confirme')) : null;
+  const effetSiConfirme = confirme === null ? null : base && confirme.code !== 'arret' ? PROPOSEE : confirme.phrase;
   const complements: string[] = [];
   if (action === 'annulation') {
     complements.push(v(CLES_PREUVES.ordercancel) === 'oui'
@@ -146,9 +198,24 @@ export function carteAction(action: ActionCarte, r: Readonly<Record<string, Regl
       : 'Annulation dans Shopify : faite par une personne, sans rembourser, tant que le premier appel n’est pas prouvé (Preuves du premier appel, plus bas).');
     complements.push('Réponse de Futurlog : le service lit seul l’annulation dans le suivi ; un refus écrit par Futurlog se note sur la fiche.');
   }
+  const complementsEquipe: string[] = [];
+  const agit = !['illisible', 'arret', 'coupe', 'ombre'].includes(effet.code);
+  if (action === 'annulation' && agit && v(CLES_PREUVES.ordercancel) !== 'oui') {
+    complementsEquipe.push('Pour l’instant, l’annulation dans Shopify est faite par une personne, sans rembourser ; le service fait le reste.');
+  }
+  let carteperimetre: PerimetreCarte | undefined;
   if (remb) {
-    complements.push('Le service ne rembourse que les fiches nées d’une annulation qu’il a faite lui-même, jamais deux fois ; les autres fiches se remboursent à la main dans Shopify.');
     complements.push(phraseVersionApi(faits.versionApi));
+    const autre: PerimetreRemboursement = perimetre === 'fiches_a_montant' ? 'annulations_du_service' : 'fiches_a_montant';
+    const effetDe = (v: PerimetreRemboursement): string => (position === null || effet.code === 'illisible' ? PHRASES_PERIMETRE[v]
+      : `${PHRASES_PERIMETRE[v]} Avec les réglages actuels : ${effetReel('remboursement', etat(position, v)).phrase}`);
+    carteperimetre = {
+      cle: CLE_REMBOURSEMENT_PERIMETRE, valeur: perimetre, parDefaut: r[CLE_REMBOURSEMENT_PERIMETRE]?.brute === null,
+      phrase: perimetre === null ? 'Réglage illisible en base ; par prudence, seulement celles nées d’une annulation qu’il a faite.' : `${PHRASES_PERIMETRE[perimetre]} Jamais deux fois.`,
+      autre,
+      effets: { annulations_du_service: effetDe('annulations_du_service'), fiches_a_montant: effetDe('fiches_a_montant') },
+      equipe: perimetre !== null && REMBOURSE_LUI_MEME.includes(effet.code) ? PHRASES_PERIMETRE_EQUIPE[perimetre] : null,
+    };
   }
   if (renvoi) {
     complements.push(v(CLE_RENVOI_APRES_PERTE) === 'oui'
@@ -158,21 +225,37 @@ export function carteAction(action: ActionCarte, r: Readonly<Record<string, Regl
     complements.push('Un seul renvoi par commande ; le renvoi part à l’adresse de la commande d’origine, jamais une adresse gardée par le service.');
   }
   if (base) {
-    if (pb !== null) complements.push(`Limites de la réponse tirée de ce que le service sait : ${pb.parPassage} par créneau et ${pb.parJour} par jour au plus (réglables plus bas) ; en automatique, la plus basse des limites du jour s’applique.`);
+    if (pb !== null) complements.push(`Limites de la réponse tirée de ce que le service sait : ${pb.parPassage} par tournée et ${pb.parJour} par jour au plus (réglables plus bas) ; en automatique, la plus basse des limites du jour s’applique.`);
     complements.push('En automatique, seule la première question d’une cliente reçoit une réponse tirée de ce que le service sait, relue juste avant l’envoi ; sinon, ou si un doute reste, la réponse d’attente part et la demande vous revient.');
   }
   const plafondJour = plafondDe(v(CLE_PLAFOND_JOUR[action]));
   const plafondEquipe = pb !== null && plafondJour !== null ? Math.min(plafondJour, pb.parJour) : plafondJour;
   return {
     action, cle, position, parDefaut: lu?.brute === null, effet,
-    effetEquipe: compteDouteux ? 'Automatique ; le compte du jour n’a pas pu être lu.' : phraseEquipe(action, effet.code, effet.phrase, plafondEquipe, aujourdhui, manquants),
-    positionsOffertes: offertes, effetSiAuto, complements,
+    effetEquipe: compteDouteux ? 'Automatique ; le compte du jour n’a pas pu être lu.' : phraseEquipe(action, effet.code, effet.phrase, plafondEquipe, aujourdhui, manquants, perimetre === 'fiches_a_montant'),
+    positionsOffertes: offertes, effetSiAuto, effetSiConfirme, complements, complementsEquipe, ...(carteperimetre === undefined ? {} : { perimetre: carteperimetre }),
   };
 }
 
-// Phrases de la carte d'un plafond (cartes-actions.tsx CartePlafond) : la réponse tirée de la base n'a pas de fiche (revue de H13, fin) ; sans son
+// Phrases de la rangée d'une limite (app/(app)/reglages/rangees.tsx Nombre) : la réponse tirée de la base n'a pas de fiche (revue de H13, fin) ; sans son
 // plafond propre à l'automatique, la réponse d'attente part comme avant.
 export function phrasesPlafond(cle: string): { sans: string; avec: string; fixer: string; retirer: string } {
+  // Limites de la réponse tirée de la base (toujours un nombre, jamais « aucune ») : par tournée, le compteur naît à chaque passage (jobs/actions.ts
+  // compteurDeBase) ; par jour, toutes les rédactions du jour de Paris comptent (store/connaissance.ts appelsReponseBaseDuJour).
+  if (cle === 'reponse_base_max_par_passage') {
+    return {
+      sans: '', retirer: '',
+      avec: 'En automatique, au-delà, la question reçoit la réponse d’attente et la demande vous revient ; le compte repart à chaque tournée.',
+      fixer: 'Le nouveau nombre s’applique dès la tournée suivante.',
+    };
+  }
+  if (cle === 'reponse_base_max_par_jour') {
+    return {
+      sans: '', retirer: '',
+      avec: 'Les essais et « Proposer une réponse » comptent aussi. Au-delà, plus aucune réponse tirée de ce que le service sait n’est écrite ce jour-là : la question reçoit la réponse d’attente ; le compte repart à minuit, heure de Paris.',
+      fixer: 'Le nouveau nombre s’applique dès la tournée suivante.',
+    };
+  }
   if (cle === CLE_PLAFOND_JOUR.reponse_base) {
     return {
       sans: 'Sans plafond, aucune réponse tirée de ce que le service sait ne part seule : la réponse d’attente part comme avant.',
@@ -181,9 +264,13 @@ export function phrasesPlafond(cle: string): { sans: string; avec: string; fixer
       retirer: 'Plus aucune réponse tirée de ce que le service sait ne part seule : la réponse d’attente partira comme avant.',
     };
   }
+  // Plafond par fiche (montant d'un remboursement) ou sur 90 jours (renvois d'une même cliente) : aucun compte du jour, donc pas de « minuit ».
+  const avec = cle === CLE_PLAFOND_UNITE ? 'Au-delà de ce montant, la fiche attend un clic.'
+    : cle === CLES_PLAFONDS_RENVOI[1] ? 'Au-delà, le renvoi suivant pour la même cliente attend un clic ; le compte porte sur les 90 derniers jours.'
+      : 'Au-delà, la fiche suivante attend un clic ; le compte repart à minuit, heure de Paris.';
   return {
     sans: 'Sans plafond, rien ne part seul : chaque fiche automatique attend un clic.',
-    avec: 'Au-delà, la fiche suivante attend un clic ; le compte repart à minuit, heure de Paris.',
+    avec,
     fixer: 'Dans la limite de ce plafond, les actions en position automatique partent seules, sans clic de l’équipe.',
     retirer: 'Plus rien ne part seul pour cette action : chaque fiche automatique attendra un clic.',
   };
@@ -208,7 +295,7 @@ export const PREUVE_TEXTE: Readonly<Record<string, string>> = {
 export const PREUVE_EFFET: Readonly<Record<string, string>> = {
   [CLES_PREUVES.ordercancel]: 'Le service annule lui-même dans Shopify, sans rembourser, après avoir relu la commande juste avant ; jamais deux fois.',
   [CLES_PREUVES.ordercreate]: 'Le service crée lui-même la commande de renvoi à 0 € dans Shopify, après avoir relu la commande d’origine juste avant ; jamais deux fois, une issue inconnue n’est jamais rejouée.',
-  [CLES_PREUVES.refundcreate]: 'Le service rembourse lui-même dans Shopify les fiches nées de ses annulations, selon la position du remboursement, après avoir relu la commande juste avant ; jamais deux fois.',
+  [CLES_PREUVES.refundcreate]: 'Le service rembourse lui-même dans Shopify les fiches de son périmètre (réglage sur la carte du remboursement), selon la position du remboursement, après avoir relu la commande juste avant ; jamais deux fois.',
 };
 
 // Version de l'API Shopify : celle que le dernier passage a écrite (correction 7), jamais une variable de l'application.

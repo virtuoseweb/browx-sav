@@ -40,7 +40,7 @@ export const LIBELLES_PLAFONDS: Record<string, string> = {
 };
 // H13, fin (§4) : plafonds de la réponse tirée de la base, toujours un nombre (absent : 5 et 30, jamais « aucun »).
 export const LIBELLES_PLAFONDS_BASE: Record<string, string> = {
-  reponse_base_max_par_passage: 'Réponses tirées de ce que le service sait, par créneau',
+  reponse_base_max_par_passage: 'Réponses tirées de ce que le service sait, par tournée',
   reponse_base_max_par_jour: 'Réponses tirées de ce que le service sait, par jour (toutes)',
 };
 export const LIBELLES_PREUVES: Record<string, string> = {
@@ -50,6 +50,9 @@ export const LIBELLES_PREUVES: Record<string, string> = {
 };
 export const LIBELLE_DISJONCTEUR_GESTES = 'Arrêt de sûreté des actions automatiques';
 export const LIBELLE_RENVOI_APRES_PERTE = 'Renvoi après une perte';
+// H13 : périmètre du remboursement par le service (`remboursement_perimetre`, core/gestes-positions.ts).
+export const LIBELLE_REMBOURSEMENT_PERIMETRE = 'Fiches remboursées par le service';
+const PERIMETRE_JOURNAL: Record<string, string> = { annulations_du_service: 'annulations du service', fiches_a_montant: 'toutes les fiches au montant ferme' };
 const PLAFONDS_ARGENT = new Set(['renvois_valeur_max_jour_centimes', 'remboursement_auto_max_centimes', 'remboursement_auto_max_jour_centimes']);
 const SUFFIXE_PLAFOND: Record<string, string> = { renvois_max_par_demandeur_90_jours: ' par cliente', reponse_base_auto_max_jour: ' par jour', gestes_max_par_jour: ' par jour', renvois_max_par_jour: ' par jour' };
 const centimes = (v: string): string => `${new Intl.NumberFormat('fr-FR').format(Math.floor(Number(v) / 100))},${String(Number(v) % 100).padStart(2, '0')} €`;
@@ -61,6 +64,7 @@ export function libelleCleJournal(cle: string): string | null {
   if (Object.hasOwn(LIBELLES_PREUVES, cle)) return LIBELLES_PREUVES[cle]!;
   if (cle === 'disjoncteur_gestes') return LIBELLE_DISJONCTEUR_GESTES;
   if (cle === 'renvoi_apres_perte') return LIBELLE_RENVOI_APRES_PERTE;
+  if (cle === 'remboursement_perimetre') return LIBELLE_REMBOURSEMENT_PERIMETRE;
   if (Object.hasOwn(LIBELLES_CONNAISSANCE, cle)) return LIBELLES_CONNAISSANCE[cle]!;
   if (cle === CLE_EXCEPTION_TRAITEE) return 'Exception';
   if (cle === CLE_ALERTE_ACQUITTEE) return 'Alerte';
@@ -123,9 +127,10 @@ function valeur(cle: string, v: string): string {
   if (cle === 'connaissance_recherches_par_execution') return /^\d+$/.test(v) ? `${v} question${v === '1' ? '' : 's'}` : v;
   if (cle === 'geste_reponse_base') return Object.hasOwn(POSITION_GESTE, v) ? POSITION_GESTE[v]! : v;
   if (Object.hasOwn(LIBELLES_GESTES, cle)) return Object.hasOwn(POSITION_ACTION, v) ? POSITION_ACTION[v]! : v;
-  if (Object.hasOwn(LIBELLES_PLAFONDS_BASE, cle)) return /^\d+$/.test(v) ? `${v}${cle.endsWith('passage') ? ' par créneau' : ' par jour'}` : v;
+  if (Object.hasOwn(LIBELLES_PLAFONDS_BASE, cle)) return /^\d+$/.test(v) ? `${v}${cle.endsWith('passage') ? ' par tournée' : ' par jour'}` : v;
   if (Object.hasOwn(LIBELLES_PLAFONDS, cle)) return v === 'aucun' ? 'aucun plafond' : !/^\d+$/.test(v) ? v : PLAFONDS_ARGENT.has(cle) ? centimes(v) : `${v}${SUFFIXE_PLAFOND[cle] ?? ''}`;
   if (Object.hasOwn(LIBELLES_PREUVES, cle)) return v === 'oui' ? 'prouvé' : v === 'non' ? 'non prouvé' : v;
+  if (cle === 'remboursement_perimetre') return PERIMETRE_JOURNAL[v] ?? v;
   if (cle === 'relance_delai_jours_ouvres') return /^\d+$/.test(v) ? `${v} jour${v === '1' ? '' : 's'} ouvré${v === '1' ? '' : 's'}` : v;
   if (cle === 'ombre_fils_par_passage') return /^\d+$/.test(v) ? `${v} conversation${v === '1' ? '' : 's'}` : v;
   if (cle === 'alertes_destinataires') return destinataires(v); // le journal ne porte que le nombre, jamais une adresse

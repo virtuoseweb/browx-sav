@@ -15,7 +15,7 @@
 import { langueDetectee, lire, plusieursCommandesEvoquees, sansRaisonT13, VOCABULAIRE_T13, VOCABULAIRE_T13_EN, vocabulaireFerme } from './route/lexiques.ts';
 import { chiffres } from './route/numero.ts';
 import { DEFAUT_BASE_PAR_JOUR, DEFAUT_BASE_PAR_PASSAGE } from './gestes-positions.ts';
-import type { PositionGeste, PreuvePremierAppel, Preuves, TypeGeste } from './gestes-positions.ts';
+import type { PerimetreRemboursement, PositionGeste, PreuvePremierAppel, Preuves, TypeGeste } from './gestes-positions.ts';
 
 export { AUCUNE_PREUVE, CLES_GESTES, CLES_PREUVES, POSITIONS_GESTE, TYPES_GESTE, positionDeValeur } from './gestes-positions.ts';
 export type { PositionGeste, PreuvePremierAppel, Preuves, TypeGeste } from './gestes-positions.ts';
@@ -500,6 +500,7 @@ export interface EtatReglages {
   plafondUnite?: number | null; // remboursement_auto_max_centimes (remboursement seulement)
   preuve?: boolean; // preuve du premier appel de l'action (remboursement : refundcreate)
   versionApiPermise?: boolean; // remboursement : version de l'API écrite par le dernier passage permise (core/remboursement.ts versionApiPermise)
+  perimetre?: PerimetreRemboursement; // remboursement : `remboursement_perimetre` (absent : défaut étroit, annulations du service)
   plafondsRenvoiComplets?: boolean; // renvoi : les trois plafonds posés (nombre et valeur du jour, cliente sur 90 jours) ; absent : faux
   plafondsRenvoiManquants?: readonly LimiteRenvoi[]; // renvoi : ceux qui manquent, nommés par la carte (revue de H13, fin)
   // Réponse tirée de la base (H13, fin) : plafonds réglables par passage et par jour (absents : DEFAUT_BASE_*), et état du plafond mensuel de dépense
@@ -556,7 +557,10 @@ export function effetReel(action: ActionReglee, e: EtatReglages): { code: CodeEf
       return r('a_vous_dans_shopify', 'Préparé quand vous dites que Futurlog reconnaît l’erreur ; après votre clic, vous créez la commande de renvoi dans Shopify et donnez son numéro, puis le service prévient la cliente.');
     }
     if (renvoi) return r('apres_clic', 'Préparé quand vous dites que Futurlog reconnaît l’erreur ; le service crée le renvoi dans les minutes qui suivent votre clic, puis prévient la cliente.');
-    if (remb) return r('apres_clic', 'Préparé ; après votre validation, le service rembourse au prochain créneau, une seule fois.');
+    if (remb && e.perimetre === 'fiches_a_montant') {
+      return r('apres_clic', 'Préparé ; après votre validation, le service rembourse à la tournée suivante, une seule fois, toute fiche dont le montant est ferme et relu dans Shopify, même hors de ses annulations.');
+    }
+    if (remb) return r('apres_clic', 'Préparé ; après votre validation, le service rembourse à la tournée suivante, une seule fois.');
     return r('apres_clic', 'Préparé ; le service agit dans les minutes qui suivent votre clic.');
   }
   if (!porte.ouverte) {
@@ -607,10 +611,11 @@ export function effetReel(action: ActionReglee, e: EtatReglages): { code: CodeEf
     return r('auto_plafond_atteint', `Plafond du jour des rédactions atteint (${e.appelsBaseJour} rédactions sur ${pb.parJour}, celles de l’ombre et de « Proposer une réponse » comprises) : les questions suivantes reçoivent la réponse d’attente jusqu’à demain.`);
   }
   if (remb) {
-    return r('auto', `Le service rembourse seul les annulations qu’il a faites, ${centimesEnEuros(e.plafondUnite!)} par remboursement et ${centimesEnEuros(e.plafondJour)} par jour au plus (aujourd’hui : ${centimesEnEuros(e.aujourdhui)}) ; les autres fiches attendent votre validation.`);
+    const quoi = e.perimetre === 'fiches_a_montant' ? 'toute fiche dont le montant est ferme et relu dans Shopify, même hors de ses annulations' : 'les annulations qu’il a faites';
+    return r('auto', `Le service rembourse seul ${quoi}, ${centimesEnEuros(e.plafondUnite!)} par remboursement et ${centimesEnEuros(e.plafondJour)} par jour au plus (aujourd’hui : ${centimesEnEuros(e.aujourdhui)}) ; les autres fiches attendent votre validation.`);
   }
   if (base) {
-    return r('auto', `Le service répond seul aux questions sur un produit, ${plafondEffectif} par jour au plus et ${pb.parPassage} par créneau au plus (aujourd’hui : ${e.aujourdhui}) ; sinon, la réponse d’attente part comme avant.`);
+    return r('auto', `Le service répond seul aux questions sur un produit, ${plafondEffectif} par jour au plus et ${pb.parPassage} par tournée au plus (aujourd’hui : ${e.aujourdhui}) ; sinon, la réponse d’attente part comme avant.`);
   }
   if (renvoi) {
     return r('auto', `Dès que vous dites que Futurlog reconnaît l’erreur, le service crée seul le renvoi au prochain passage planifié et prévient la cliente, ${e.plafondJour} par jour au plus (aujourd’hui : ${e.aujourdhui}) ; au-delà d’un plafond, la fiche attend un clic.`);

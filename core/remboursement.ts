@@ -2,8 +2,8 @@
 // version 1 » et « Série 4 · Règles d'argent, e-mail 19 »). Fonctions PURES : liste fermée des règles de montant, calcul du montant proposé en
 // centimes, conclusion « un remboursement est dû » sur des faits en codes, contrôle du motif de refus. H13 (2026-11-20) : le remboursement a sa propre
 // position (`geste_remboursement`, core/gestes-positions.ts ; absente = validation par une personne, comportement d'avant) ; le service ne rembourse
-// lui-même que si `remboursementPermis` (ci-dessous) l'accepte : preuve du premier appel posée, version d'API, relecture juste avant, plafonds, et en
-// automatique seulement une fiche née d'une annulation faite par le service. Aucun appel d'écriture dans ce module.
+// lui-même que si `remboursementPermis` (ci-dessous) l'accepte : preuve du premier appel posée, version d'API, relecture juste avant, plafonds, et une
+// fiche dans le périmètre réglé (`remboursement_perimetre`, défaut : née d'une annulation faite par le service). Aucun appel d'écriture dans ce module.
 // Isolement : ce module n'est importé ni par core/route.ts ni par core/moteur.ts (il n'entre pas dans la version du routeur, jobs/passage.ts
 // fichiersDeVersion) ; il lit seulement le lexique (core/route/lexiques.ts lire) pour la demande de remboursement.
 import { lire } from './route/lexiques.ts';
@@ -11,7 +11,7 @@ import { plier } from './route/texte.ts';
 import { STATUTS_PAYES } from './route/statuts-financiers.ts';
 import { porteReponseGeste } from './gestes.ts';
 import type { MotifPorte, ReglagesPorte } from './gestes.ts';
-import type { PositionGeste } from './gestes-positions.ts';
+import type { PerimetreRemboursement, PositionGeste } from './gestes-positions.ts';
 
 // Règles de montant du registre (liste fermée, e-mail 19) ; `sans_regle` : demande lue, aucune règle applicable (« Un colis bloqué sans motif lu donne
 // une fiche sans règle », modèle REMBOURSEMENT_DEMANDE_TRANSMISE).
@@ -259,6 +259,7 @@ export function apresAnnulation(statutFinancier: string | null): 'fiche' | 'paie
 
 export interface EntreeRemboursement {
   position: 'coupe' | 'confirme' | 'auto';
+  perimetre: PerimetreRemboursement; // remboursement_perimetre (core/gestes-positions.ts) ; illisible : le défaut étroit
   preuve: boolean; // preuve_refundcreate posée
   versionApi: string | null; // version utilisée par le passage
   clicDonne: boolean; // confirmé : « Rembourser maintenant » cliqué sur une fiche qui montrait T53
@@ -301,8 +302,11 @@ export function remboursementPermis(e: EntreeRemboursement): PermissionRembourse
   if (!REGLES_EXECUTABLES.includes(f.regle)) return non('regle_non_executable');
   const montant = f.montantProposeCentimes;
   if (montant === null || !Number.isSafeInteger(montant) || montant <= 0 || f.manques.length > 0) return non('montant_absent');
-  // Automatique : seulement une fiche née d'une annulation faite par le service et relue `fait` (correction 4) ; les autres attendent une personne.
-  if (e.position === 'auto' && (f.gesteId === null || !f.gesteFait)) return non('hors_annulation_du_service');
+  // Périmètre réglé, sur les deux chemins (correction 4 devenue réglage, H13) : par défaut, seulement une fiche née d'une annulation faite par le
+  // service ; les autres attendent une personne. En automatique, une annulation du service liée doit en plus être relue `fait` (quel que soit le
+  // périmètre : l'annulation est encore en cours).
+  if (!ficheDansLePerimetre(e.perimetre, f)) return non('hors_annulation_du_service');
+  if (e.position === 'auto' && f.gesteId !== null && !f.gesteFait) return non('hors_annulation_du_service');
   if (e.position === 'confirme' && !e.clicDonne) return non('clic_manquant');
   const r = e.relu;
   if (!r.annulee) return non('non_annulee');
@@ -319,6 +323,15 @@ export function remboursementPermis(e: EntreeRemboursement): PermissionRembourse
     if (refus !== null) return non(refus);
   }
   return { permis: true, centimes: montant, gateway: t.gateway, parentId: t.parentId };
+}
+
+// Périmètre du remboursement par le service (H13), UNE règle pour l'exécuteur (remboursementPermis, jobs/actions.ts rembourserUne) et la fiche
+// (lib/gestes-ecran.ts modeRemboursement). `annulations_du_service` : fiche liée à une annulation du service (comportement d'avant le réglage) ;
+// `fiches_a_montant` : toute fiche, les autres conditions (règle exécutable, montant ferme, relecture, plafonds, fil de la cliente) restant celles de
+// l'exécuteur.
+export function ficheDansLePerimetre(p: PerimetreRemboursement, f: { gesteId: number | null }): boolean {
+  if (p === 'fiches_a_montant') return true;
+  return f.gesteId !== null;
 }
 
 // Plafonds du remboursement automatique (vérification de H13, constat 1). `plafond_vide` : un plafond absent n'est jamais l'infini ; `plafond_depasse` :

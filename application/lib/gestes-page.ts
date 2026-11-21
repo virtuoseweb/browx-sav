@@ -3,7 +3,7 @@ import 'server-only';
 // clic de chaque fiche (lib/gestes-ecran.ts clicPermis, la même que l'action serveur), réponse à la cliente rendue depuis la version active du modèle
 // (comme l'exécuteur), et, pour une fiche de remboursement née d'une annulation du service, la réponse T53 et qui rembourse (H13).
 import { DOSSIER_MODELES_APP } from './dossier-modeles.ts';
-import { clicDeFiche, modeRemboursement, reglagesClicDe, rendreReponseGeste, reponseDeFiche, suiteAnnulation } from './gestes-ecran.ts';
+import { clicDeFiche, modeRemboursement, parLeService, reglagesClicDe, rendreReponseGeste, reponseDeFiche, suiteAnnulation } from './gestes-ecran.ts';
 import type { ClicPermis, ModeRemboursement, ReglagesClic, ReponseRendue, SuiteAnnulation } from './gestes-ecran.ts';
 import { euros } from '../../core/remboursement.ts';
 import type { TypeGeste } from '../../core/gestes.ts';
@@ -15,7 +15,7 @@ import { fichesRemboursement } from '../../store/schema-remboursements.ts';
 import { gestes } from '../../store/schema-gestes.ts';
 import type { GesteLu } from '../../store/gestes.ts';
 import { debutJourParis } from '../../store/gestes.ts';
-import { sommeServiceDuJour } from '../../store/remboursements.ts';
+import { filsConnusDesFiches, sommeServiceDuJour } from '../../store/remboursements.ts';
 import { lireCouts } from '../../store/appels-ia.ts';
 import { appelsReponseBaseDuJour, reponsesBaseAutoDuJour } from '../../store/connaissance.ts';
 import type { FaitsReglages } from './actions-reglages.ts';
@@ -62,14 +62,15 @@ export async function reglagesRenvoi(db: Lecteur): Promise<{ position: 'coupe' |
 
 // Fiches réelles ouvertes nées d'une annulation faite par le service (lien `geste_id`, migration 0053) : T53, rendue avec le montant proposé, montrée
 // AVANT le clic qui la fait partir. H13 (H12-T53-PLANIFICATION, lot X) : elle part seule quand le remboursement est relu dans Shopify (après « Je l'ai
-// fait dans Shopify » ou un remboursement du service), avec le montant relu. Rend fiche → réponse.
-export async function reponsesT53(db: Lecteur, fiches: readonly FicheLue[]): Promise<Map<number, ReponseRendue>> {
+// fait dans Shopify » ou un remboursement du service), avec le montant relu. Rend fiche → réponse. Périmètre réglé (H13) : une fiche sans annulation
+// liée la montre aussi quand le service la remboursera (`modes`, modesDesFiches) : elle partira après son remboursement, jamais sinon.
+export async function reponsesT53(db: Lecteur, fiches: readonly FicheLue[], modes?: ReadonlyMap<number, ModeDeFiche>): Promise<Map<number, ReponseRendue>> {
   const m = new Map<number, ReponseRendue>();
   const source = (code: string) => contenuActif(db, code as never, DOSSIER_MODELES_APP);
   const gestes = await gestesDesFiches(db, fiches);
   for (const f of fiches) {
     if (f.simulee || f.regle !== 'annulation_avant_expedition' || (f.etat !== 'a_faire_shopify' && f.etat !== 'a_valider')) continue;
-    if ((gestes.get(f.id) ?? null) === null) continue;
+    if ((gestes.get(f.id) ?? null) === null && !parLeService(modes?.get(f.id)?.mode ?? 'personne')) continue;
     m.set(f.id, await rendreReponseGeste({ code: 'T53', quand: 'remboursement' }, f.commande, source, f.montantProposeCentimes === null ? null : euros(f.montantProposeCentimes)));
   }
   return m;
@@ -97,16 +98,18 @@ export async function lireVersionApi(db: Lecteur): Promise<{ valeur: string | nu
 // Qui rembourse chaque fiche réelle (lib/gestes-ecran.ts modeRemboursement), réglages relus une fois ; lecture en échec : « une personne » (le texte
 // d'avant H13, qui ne promet aucun remboursement par le service).
 export interface ModeDeFiche { mode: ModeRemboursement; detail: string | null }
-export async function modesDesFiches(db: Lecteur, fiches: readonly FicheLue[]): Promise<Map<number, ModeDeFiche>> {
+export async function modesDesFiches(db: Pick<Db, 'select' | 'execute'>, fiches: readonly FicheLue[]): Promise<Map<number, ModeDeFiche>> {
   const m = new Map<number, ModeDeFiche>();
   try {
-    const [r, e, service, version] = await Promise.all([reglagesAffiches(db), reglagesEnvoiManuel(db), serviceDesFiches(db, fiches), lireVersionApi(db)]);
+    const reelles = fiches.filter((f) => !f.simulee).map((f) => f.id);
+    const [r, e, service, version, fils] = await Promise.all([reglagesAffiches(db), reglagesEnvoiManuel(db), serviceDesFiches(db, fiches), lireVersionApi(db), filsConnusDesFiches(db, reelles)]);
     for (const f of fiches) {
       const s = service.get(f.id);
+      const c = fils.get(f.id) ?? { filConnu: false };
       // `detail` d'une fiche ouverte : rendue à une personne ; sur une fiche close ou en cours, c'est l'issue du service (lue par la fiche elle-même).
       const ouverte = f.etat === 'a_valider' || f.etat === 'a_faire_shopify';
       const detail = ouverte ? s?.detail ?? null : null;
-      m.set(f.id, { mode: modeRemboursement({ gesteId: s?.gesteId ?? null, regle: f.regle, detail, montantProposeCentimes: f.montantProposeCentimes, valideePar: f.valideePar }, r, e, version?.valeur ?? null), detail });
+      m.set(f.id, { mode: modeRemboursement({ gesteId: s?.gesteId ?? null, regle: f.regle, detail, montantProposeCentimes: f.montantProposeCentimes, valideePar: f.valideePar, filConnu: c.filConnu }, r, e, version?.valeur ?? null), detail });
     }
   } catch {
     for (const f of fiches) m.set(f.id, { mode: 'personne', detail: null });

@@ -1,0 +1,392 @@
+// Inventaire des réglages de /reglages (conception `h12/reglages-h13.md` §2 et §3) : source UNIQUE. Une entrée par clé, un domicile fixe (section,
+// ordre, ancre), le nom et les phrases fixes, ce que l'équipe voit et la seule valeur qu'elle peut poser. Aucune règle recopiée : le sens d'un
+// changement vient de store/reglages.ts (sensDuChangement), la protection de core/gestes-positions.ts (ecritureProtegee), les bornes des modules
+// qui les lisent. Toute clé de CLES_REGLABLES a une place, plus trois clés lues hors de la liste (lecture seule tant que le lot R2 ne les ajoute pas).
+// Les phrases d'effet qui dépendent de l'état (actions, sujets, plafonds, preuves) ne sont pas ici : elles viennent du code (lib/actions-reglages.ts,
+// lib/etat-service.ts). Les textes des entrées que l'équipe voit sont en mots d'équipe (lib/mots-equipe.ts, vérifié par reglages-rendu.spec.ts).
+import { CLES_PLAFONDS, CLES_PLAFONDS_BASE, CLES_PREUVES_LISTE, PLAFONDS, PLAFONDS_BASE, ecritureProtegee } from '../../../../core/gestes-positions.ts';
+import { FLUX } from '../../../../store/db.ts';
+import { JETONS_JOUR_MAX, QUESTIONS_JOUR_MAX } from '../../../../store/agent.ts';
+import { OMBRE_FILS_DEPART, OMBRE_FILS_MAX, OMBRE_FILS_MIN, SIMULATIONS_PAR_FIL } from '../../../../store/ombre-fils.ts';
+import { CLES_REGLABLES, sensDuChangement } from '../../../../store/reglages.ts';
+import type { Famille } from '../../../lib/affichage.tsx';
+import { perimetreVuParLEquipe } from '../../../lib/actions-reglages.ts';
+import type { CarteAction, CodeCarte } from '../../../lib/actions-reglages.ts';
+import {
+  LIBELLES_CONNAISSANCE, LIBELLES_PLAFONDS, LIBELLES_PLAFONDS_BASE, LIBELLES_PREUVES, LIBELLE_ECHEANCES, LIBELLE_OMBRE_FILS, LIBELLE_RELECTURE_VALEURS,
+  LIBELLE_SOUS_CATEGORIE,
+} from '../../../lib/journal-reglages.ts';
+import { FLUX_EQUIPE, REGLAGES_EQUIPE, SUJETS_COMPLEMENT } from '../../../lib/vocabulaire-equipe.ts';
+
+export type SectionReglages = 'seul' | 'prepare' | 'limites' | 'textes' | 'administration';
+export type Genre =
+  | 'pause' | 'interrupteur' | 'sujet' | 'pause_sujet' | 'action' | 'perte' | 'perimetre' | 'arret_actions' | 'plafond' | 'nombre' | 'liste'
+  | 'choix' | 'preuve' | 'lecture';
+
+export interface Entree {
+  cle: string;
+  ancre: string;
+  section: SectionReglages | 'tete';
+  groupe?: string; // sous-titre dans sa section (Limites, Administration)
+  parent?: string; // ancre de la rangée qui l'accueille (sous-rangée)
+  libelle: string;
+  genre: Genre;
+  equipeVoit: boolean;
+  hors?: true; // clé lue hors de CLES_REGLABLES : lecture seule ici
+  mots?: Readonly<Record<string, string>>; // valeur effective → mot de l'état
+  phrases?: Readonly<Record<string, string>>; // valeur effective → phrase sous l'état
+  effets?: Readonly<Record<string, string>>; // valeur cible → phrase du panneau de confirmation (Simon)
+  equipeVers?: string; // seule valeur que l'équipe peut poser (un arrêt, vérifié par sensDuChangement), avec son bouton et sa phrase
+  equipeBouton?: string;
+  equipeEffet?: string;
+  bornes?: { min: number; max: number };
+  unite?: string | readonly [string, string]; // après le nombre (« par jour ») ; paire : singulier, pluriel
+}
+
+// Bornes non exportées par leur module : relance (store/conversations.ts delaisDeValeurs, 1 à 30), plafond d'envois (store/db.ts plafondDeValeur,
+// 1 à 9999), recherches (store/connaissance-reglages.ts, 1 à 100). Le magasin les rejuge à l'écriture.
+const JOURS = { min: 1, max: 30 };
+const GROUPE_SUJETS = 'Réponses aux clientes';
+const GROUPE_ACTIONS = 'Actions sur les commandes';
+// « Couper » d'une action, permis à l'équipe (un arrêt, jugé par le magasin) : l'effet dit ce qui s'arrête, même une fiche confirmée pas commencée.
+const couperAction = {
+  equipeBouton: REGLAGES_EQUIPE.couper,
+  equipeEffet: 'Plus rien n’est préparé ni fait pour cette action, même une fiche déjà confirmée qui n’a pas commencé. Seul Simon peut la rouvrir.',
+};
+const ouiNon = (oui: string, non: string) => ({ oui, non });
+
+const SEUL: Entree[] = [
+  {
+    cle: 'envoi_actif', ancre: 'envois-du-service', section: 'seul', libelle: 'Envois du service', genre: 'interrupteur', equipeVoit: true,
+    mots: ouiNon('Ouverts', 'Coupés'),
+    phrases: ouiNon('Le service peut envoyer seul ce que ses réglages ouvrent, plus bas : réponses des sujets où il répond seul, actions en Automatique.',
+      'Rien ne part sans votre clic : ni réponse du service, ni action automatique. Seul Simon peut les ouvrir.'),
+    effets: ouiNon('Les sujets en envoi, hors pause, écrivent réellement aux clientes et à Futurlog ; les actions automatiques peuvent partir.',
+      'Plus aucun e-mail ni ticket réel ne part seul ; les actions automatiques attendent un clic.'),
+  },
+  ...FLUX.flatMap((f): Entree[] => {
+    const ancre = ancreSujet(f);
+    return [
+      {
+        cle: `mode_${f}`, ancre, section: 'seul', groupe: GROUPE_SUJETS, libelle: FLUX_EQUIPE[f] ?? f, genre: 'sujet', equipeVoit: true,
+        equipeVers: 'ombre', equipeBouton: 'Revenir à l’observation',
+        equipeEffet: `Le service ne répondra plus seul ${SUJETS_COMPLEMENT[f] ?? ''} : il observe seulement. Seul Simon peut le remonter.`,
+        effets: {
+          ombre: 'Ce sujet observe seulement : rien ne part.',
+          brouillon: 'Ce sujet prépare des brouillons Gmail pour essai ; rien ne part.',
+          envoi: 'Ce sujet répond seul quand les envois du service sont ouverts, la limite des tournées en envoi et le sujet hors pause.',
+        },
+      },
+      {
+        cle: `disjoncteur_${f}`, ancre: `${ancre}-pause`, section: 'seul', parent: ancre, libelle: `Pause du sujet ${FLUX_EQUIPE[f] ?? f}`,
+        genre: 'pause_sujet', equipeVoit: false, mots: { ouvert: 'En pause', ferme: 'Pas en pause' },
+        effets: {
+          ouvert: 'Ce sujet n’écrit plus rien dehors jusqu’à sa reprise (disjoncteur ouvert, alerte journalisée).',
+          ferme: 'Ce sujet peut de nouveau écrire dehors, selon son mode. Tant que le critère global tient sur ses 3 jours, il se rouvre au contrôle suivant.',
+        },
+      },
+    ];
+  }),
+  { cle: 'geste_annulation', ancre: 'annulation', section: 'seul', groupe: GROUPE_ACTIONS, libelle: 'Annulation de commande', genre: 'action', equipeVoit: true, equipeVers: 'coupe', ...couperAction },
+  { cle: 'geste_adresse', ancre: 'changement-adresse', section: 'seul', groupe: GROUPE_ACTIONS, libelle: 'Changement d’adresse', genre: 'action', equipeVoit: true, equipeVers: 'coupe', ...couperAction },
+  { cle: 'geste_renvoi', ancre: 'renvoi', section: 'seul', groupe: GROUPE_ACTIONS, libelle: 'Renvoi d’un produit', genre: 'action', equipeVoit: true, equipeVers: 'coupe', ...couperAction },
+  {
+    cle: 'renvoi_apres_perte', ancre: 'renvoi-apres-perte', section: 'seul', parent: 'renvoi', libelle: 'Renvoi après une perte', genre: 'perte', equipeVoit: true,
+    mots: ouiNon('Ouvert', 'Coupé'),
+    phrases: ouiNon('Quand Futurlog confirme la perte d’un colis, un renvoi peut être préparé ; il suit la position du renvoi.',
+      'Un colis perdu ne donne lieu à aucun renvoi préparé : seul le renvoi après une erreur de préparation est proposé.'),
+    effets: ouiNon('Quand une personne dit que Futurlog confirme la perte, un renvoi gratuit est préparé ; il part selon la position du renvoi (à confirmer ou automatique, dans ses limites).',
+      'Plus aucun renvoi n’est préparé après une perte ; les fiches déjà préparées restent à leur place.'),
+  },
+  { cle: 'geste_remboursement', ancre: 'remboursement', section: 'seul', groupe: GROUPE_ACTIONS, libelle: 'Remboursement', genre: 'action', equipeVoit: true, equipeVers: 'coupe', ...couperAction },
+  { cle: 'remboursement_perimetre', ancre: 'fiches-remboursees', section: 'seul', parent: 'remboursement', libelle: 'Fiches remboursées par le service', genre: 'perimetre', equipeVoit: true },
+  // Une réponse à la cliente, sous la porte du sujet Question produit (pas l'arrêt des actions) : rangée parmi les réponses.
+  { cle: 'geste_reponse_base', ancre: 'reponse-base', section: 'seul', groupe: GROUPE_SUJETS, libelle: 'Réponse tirée de ce que le service sait', genre: 'action', equipeVoit: true, equipeVers: 'coupe', ...couperAction },
+  {
+    cle: 'disjoncteur_gestes', ancre: 'arret-des-actions', section: 'seul', groupe: GROUPE_ACTIONS, libelle: 'Arrêt des actions automatiques', genre: 'arret_actions', equipeVoit: true,
+    mots: { ouvert: 'Arrêt posé', ferme: 'Pas d’arrêt' },
+    equipeVers: 'ouvert', equipeBouton: 'Arrêter les actions automatiques',
+    equipeEffet: 'Annulations, changements d’adresse, renvois et remboursements ne partiront plus seuls : les fiches attendront votre clic. Seul Simon peut lever l’arrêt.',
+    effets: {
+      ouvert: 'Plus aucune annulation, modification d’adresse, renvoi ni remboursement ne part seul (la réponse tirée de la base a sa propre porte : la pause du sujet Question produit).',
+      ferme: 'Les annulations, modifications d’adresse, renvois et remboursements en position automatique peuvent de nouveau partir seuls.',
+    },
+  },
+];
+
+const PREPARE: Entree[] = [
+  {
+    cle: 'envoi_manuel_actif', ancre: 'vos-envois', section: 'prepare', libelle: REGLAGES_EQUIPE.envois, genre: 'interrupteur', equipeVoit: true,
+    mots: ouiNon(REGLAGES_EQUIPE.ouverts, REGLAGES_EQUIPE.coupes), phrases: ouiNon(REGLAGES_EQUIPE.envoisOuvertsPhrase, REGLAGES_EQUIPE.envoisCoupesPhrase),
+    equipeVers: 'non', equipeBouton: REGLAGES_EQUIPE.couper, equipeEffet: REGLAGES_EQUIPE.confirmerCouperEnvois,
+    effets: ouiNon('Un message écrit par l’équipe dans une demande part réellement à la cliente, à la tournée suivante, quel que soit le mode des sujets.',
+      'Plus aucun message écrit dans une demande ne part ; ceux en attente restent en attente.'),
+  },
+  {
+    cle: 'proposition_active', ancre: 'proposer', section: 'prepare', libelle: 'Proposer une réponse', genre: 'interrupteur', equipeVoit: true,
+    mots: ouiNon('Ouvert', 'Coupé'),
+    phrases: ouiNon('Dans une demande, « Proposer une réponse » écrit un texte que vous relisez. Il ne part que si vous cliquez sur Envoyer.',
+      'Le bouton « Proposer une réponse » est grisé. Seul Simon peut l’ouvrir, avec l’accord de Brow.X.'),
+    effets: ouiNon('Le service rédige une proposition après l’enquête (jamais envoyée) et « Proposer une réponse » devient utilisable par l’équipe ; chaque proposition appelle Claude avec la clé du projet.',
+      'Le service ne rédige plus aucune proposition ; le bouton de l’équipe est grisé.'),
+  },
+  {
+    cle: 'enquete_active', ancre: 'enquete', section: 'prepare', libelle: 'Enquête sur les demandes', genre: 'interrupteur', equipeVoit: true,
+    mots: ouiNon('Ouverte', 'Coupée'),
+    phrases: ouiNon('Pour une demande hors des cas courants, le service rassemble la commande, le colis et les réclamations, puis ce qui reste à faire.',
+      'Le service ne rassemble rien de plus pour les demandes hors des cas courants. Seul Simon peut l’ouvrir.'),
+    effets: ouiNon('Le passage enquête les dossiers en exception et appelle Claude avec la clé du projet.', 'Le passage n’enquête plus aucun dossier.'),
+  },
+  {
+    cle: 'lecture_pieces_active', ancre: 'pieces-jointes', section: 'prepare', libelle: 'Lecture des pièces jointes', genre: 'interrupteur', equipeVoit: true,
+    mots: ouiNon('Ouverte', 'Coupée'),
+    phrases: ouiNon('Le service lit seulement les pièces qu’il a demandées à la cliente, comme des photos. Il ne décide rien : la demande reste à vous. Pour l’instant, aucune pièce n’est encore lue.',
+      'Ces messages restent « pièce jointe à regarder ». Seul Simon peut la rouvrir.'),
+    equipeVers: 'non', equipeBouton: REGLAGES_EQUIPE.couper, equipeEffet: 'Le service ne lira plus aucune pièce jointe : ces messages resteront à regarder. Seul Simon peut la rouvrir.',
+    effets: ouiNon('L’IA lit de nouveau les pièces jointes demandées par les flux et appelle Claude avec la clé du projet.', 'L’IA ne lit plus aucune pièce jointe ; ces messages restent à regarder par l’équipe.'),
+  },
+  {
+    cle: 'agent_actif', ancre: 'agent', section: 'prepare', libelle: REGLAGES_EQUIPE.agent, genre: 'interrupteur', equipeVoit: true,
+    mots: ouiNon(REGLAGES_EQUIPE.agentOuvert, REGLAGES_EQUIPE.agentCoupe), phrases: ouiNon(REGLAGES_EQUIPE.agentOuvertPhrase, REGLAGES_EQUIPE.agentCoupePhrase),
+    equipeVers: 'non', equipeBouton: REGLAGES_EQUIPE.couper, equipeEffet: REGLAGES_EQUIPE.confirmerCouperAgent,
+    effets: ouiNon('L’équipe peut poser des questions à l’agent ; chaque question appelle Claude avec la clé du projet, dans ses limites.', 'L’agent ne répond plus à aucune question.'),
+  },
+  {
+    cle: 'alertes_actives', ancre: 'alertes', section: 'prepare', libelle: 'Alertes par e-mail', genre: 'interrupteur', equipeVoit: true,
+    mots: ouiNon('Ouvertes', 'Coupées'),
+    phrases: ouiNon('Quand quelque chose bloque, un e-mail part aux adresses de l’équipe choisies par Simon.',
+      'Les alertes restent dans l’application, aucun e-mail ne part. Seul Simon peut les rouvrir.'),
+    equipeVers: 'non', equipeBouton: REGLAGES_EQUIPE.couper, equipeEffet: 'Plus aucune alerte ne partira par e-mail ; elles restent dans l’application. Seul Simon peut les rouvrir.',
+    effets: ouiNon('Les alertes partent par e-mail aux destinataires.', 'Les alertes restent en base, aucun e-mail ne part.'),
+  },
+  {
+    cle: 'alertes_destinataires', ancre: 'destinataires', section: 'prepare', parent: 'alertes', libelle: 'Qui les reçoit', genre: 'liste', equipeVoit: true,
+    equipeVers: '', equipeBouton: 'Vider la liste', equipeEffet: 'Plus aucune alerte ne partira par e-mail. Seul Simon peut ajouter des adresses.',
+    effets: { '': 'Les alertes partent à ces adresses de l’équipe, et à elles seules (vide : aucune alerte ne part).' },
+  },
+];
+
+const plafond = (cle: string, groupe: string): Entree => ({
+  cle, ancre: ANCRES_PLAFONDS[cle]!, section: 'limites', groupe, libelle: LIBELLES_PLAFONDS[cle] ?? LIBELLES_PLAFONDS_BASE[cle] ?? cle,
+  genre: CLES_PLAFONDS.includes(cle) ? 'plafond' : 'nombre', equipeVoit: true, bornes: PLAFONDS[cle] ?? PLAFONDS_BASE[cle],
+});
+const ANCRES_PLAFONDS: Readonly<Record<string, string>> = {
+  gestes_max_par_jour: 'annulations-adresses-par-jour', renvois_max_par_jour: 'renvois-par-jour', renvois_valeur_max_jour_centimes: 'valeur-des-renvois-par-jour',
+  renvois_max_par_demandeur_90_jours: 'renvois-par-cliente', remboursement_auto_max_centimes: 'montant-par-remboursement',
+  remboursement_auto_max_jour_centimes: 'remboursements-par-jour', reponse_base_auto_max_jour: 'reponses-base-seules-par-jour',
+  reponse_base_max_par_passage: 'reponses-base-par-tournee', reponse_base_max_par_jour: 'reponses-base-par-jour',
+};
+const LIMITES: Entree[] = [
+  ...['gestes_max_par_jour', 'renvois_max_par_jour', 'renvois_valeur_max_jour_centimes', 'renvois_max_par_demandeur_90_jours'].map((k) => plafond(k, GROUPE_ACTIONS)),
+  ...['remboursement_auto_max_centimes', 'remboursement_auto_max_jour_centimes'].map((k) => plafond(k, 'Remboursement')),
+  ...['reponse_base_auto_max_jour', 'reponse_base_max_par_passage', 'reponse_base_max_par_jour'].map((k) => plafond(k, 'Réponses tirées de ce que le service sait')),
+  {
+    cle: 'plafond_envois_passage', ancre: 'envois-par-tournee', section: 'limites', groupe: 'Envois, agent et dépense', libelle: 'Envois par tournée', genre: 'nombre',
+    equipeVoit: true, bornes: { min: 1, max: 9999 }, unite: 'au plus', phrases: { '*': 'Au-delà, les réponses suivantes attendent la tournée d’après.' },
+  },
+  {
+    cle: 'agent_questions_jour', ancre: 'questions-a-l-agent', section: 'limites', groupe: 'Envois, agent et dépense', libelle: 'Questions à l’agent', genre: 'nombre',
+    equipeVoit: true, bornes: { min: 1, max: QUESTIONS_JOUR_MAX }, unite: 'par personne et par jour', phrases: { '*': 'Au-delà, l’agent ne répond plus avant le lendemain.' },
+  },
+  {
+    // Volume de texte et dépense : réservés à Simon (revue de la page, l'équipe n'y agit pas et ne les lit pas pour décider).
+    cle: 'agent_jetons_jour', ancre: 'volume-de-l-agent', section: 'limites', groupe: 'Envois, agent et dépense', libelle: 'Volume de texte de l’agent par jour', genre: 'nombre',
+    equipeVoit: false, bornes: { min: 1, max: JETONS_JOUR_MAX }, phrases: { '*': 'Toute l’équipe compte ensemble ; au-delà, l’agent ne répond plus avant le lendemain.' },
+  },
+  {
+    cle: 'plafond_cout_mensuel_usd', ancre: 'depense-ia', section: 'limites', groupe: 'Envois, agent et dépense', libelle: 'Dépense du mois pour l’IA', genre: 'lecture',
+    // Lecteurs du plafond (store/appels-ia.ts lireCouts) : le moteur de conversation s'arrête une fois atteint (jobs/ombre-humain.ts), la recherche sur
+    // internet ne tourne que sous un plafond fixé et non atteint (jobs/connaissance-recherche.ts), la réponse tirée de la base ne part seule que sous un
+    // plafond fixé et non atteint (core/gestes.ts effetReel). L'agent, « Proposer une réponse », l'enquête et la lecture des pièces ne le lisent pas.
+    equipeVoit: false, hors: true,
+    phrases: {
+      aucun: 'La recherche sur internet ne tourne pas et aucune réponse tirée de ce que le service sait ne part seule. Les autres appels à l’IA ne la lisent pas.',
+      '*': 'Une fois atteinte, jusqu’au mois suivant : le moteur de conversation s’arrête, la recherche sur internet aussi, et aucune réponse tirée de ce que le service sait ne part seule. L’agent, « Proposer une réponse », l’enquête et la lecture des pièces ne la lisent pas.',
+    },
+  },
+];
+
+const TEXTES: Entree[] = [
+  { cle: 'relance_delai_jours_ouvres', ancre: 'relance', section: 'textes', libelle: REGLAGES_EQUIPE.relance, genre: 'nombre', equipeVoit: true, bornes: JOURS },
+  {
+    cle: 'cloture_apres_relance_jours_ouvres', ancre: 'fin-de-l-attente', section: 'textes', libelle: 'Fin de l’attente après la relance', genre: 'lecture', equipeVoit: true, hors: true,
+    phrases: { '*': 'Après la relance, la demande attend encore ce délai ; ensuite, la règle juste dessous s’applique. Ce délai ne se change pas encore ici.' },
+  },
+  {
+    cle: 'fin_attente_sans_reponse', ancre: 'sans-reponse', section: 'textes', libelle: 'Quand la cliente ne répond pas', genre: 'lecture', equipeVoit: true, hors: true,
+    mots: { clore: 'La demande se termine', equipe: 'La demande vous revient' },
+    phrases: { '*': 'Ce choix ne se change pas encore ici.' },
+  },
+];
+
+const interrupteurAdmin = (cle: string, ancre: string, groupe: string, libelle: string, effets: { oui: string; non: string }): Entree => ({
+  cle, ancre, section: 'administration', groupe, libelle, genre: 'interrupteur', equipeVoit: false, mots: ouiNon('Ouvert', 'Coupé'), effets,
+});
+const ANCRES_PREUVES: Readonly<Record<string, string>> = {
+  preuve_ordercancel_sans_remboursement: 'preuve-annulation', preuve_ordercreate_jeton: 'preuve-renvoi', preuve_refundcreate: 'preuve-remboursement',
+};
+const ADMINISTRATION: Entree[] = [
+  { cle: 'mode_cron', ancre: 'limite-des-tournees', section: 'administration', groupe: 'Tournées et modèle', libelle: 'Limite de toutes les tournées (mode du passage planifié)', genre: 'choix', equipeVoit: false,
+    effets: {
+      ombre: 'Les prochains passages (planifiés, lancés à la main, relances d’un fil, campagnes) ne vont pas au-delà de l’ombre.',
+      brouillon: 'Les prochains passages écrivent au plus des brouillons Gmail.',
+      envoi: 'Les sujets autorisés écrivent réellement, si les envois du service, leur mode et leur disjoncteur le permettent.',
+    } },
+  { cle: 'agent_modele', ancre: 'modele-de-l-agent', section: 'administration', groupe: 'Tournées et modèle', libelle: 'Modèle de l’agent', genre: 'choix', equipeVoit: false,
+    effets: { '*': 'Les prochaines questions utilisent ce modèle (coût et qualité changent).' } },
+  interrupteurAdmin('sous_categorie_active', 'rangement-autre', 'Tournées et modèle', LIBELLE_SOUS_CATEGORIE,
+    ouiNon('Le passage range les messages « Autre » par sujet (20 au plus) et appelle Claude avec la clé du projet.', 'Les messages « Autre » ne sont plus rangés par sujet.')),
+  { cle: 'ombre_fils_par_passage', ancre: 'conversations-rejouees', section: 'administration', groupe: 'Mesure', libelle: LIBELLE_OMBRE_FILS, genre: 'nombre', equipeVoit: false,
+    bornes: { min: OMBRE_FILS_MIN, max: OMBRE_FILS_MAX }, unite: ['conversation', 'conversations'],
+    phrases: { '*': `Valeur habituelle : ${OMBRE_FILS_DEPART}. Après un changement de règles, la monter (jusqu’à ${OMBRE_FILS_MAX}) pour tout rejouer, puis la remettre à ${OMBRE_FILS_DEPART}. Chaque conversation coûte environ ${SIMULATIONS_PAR_FIL} appels d’IA.` } },
+  interrupteurAdmin('moteur_actif', 'moteur-de-conversation', 'Mesure', 'Moteur de conversation',
+    ouiNon('Le moteur de conversation tourne dans le passage (appels d’IA avec la clé du projet).', 'Le moteur de conversation ne tourne plus.')),
+  interrupteurAdmin('echeances_actives', 'relances-jouees', 'Mesure', LIBELLE_ECHEANCES,
+    ouiNon('Les échéances des conversations sont jouées à chaque passage, sans aucun envoi.', 'Les échéances ne sont plus jouées.')),
+  interrupteurAdmin('connaissance_fiches_actives', 'fiches-produits', 'Base et valeurs', LIBELLES_CONNAISSANCE.connaissance_fiches_actives ?? 'Fiches produits',
+    ouiNon('Le service relit les fiches produits de Shopify pour la base.', 'Les fiches produits ne sont plus relues.')),
+  interrupteurAdmin('connaissance_recherche_active', 'recherche-internet', 'Base et valeurs', LIBELLES_CONNAISSANCE.connaissance_recherche_active ?? 'Recherche sur internet',
+    ouiNon('Le service fait ses recherches sur internet pour la base (appels d’IA avec la clé du projet).', 'Plus aucune recherche sur internet.')),
+  { cle: 'connaissance_recherches_par_execution', ancre: 'recherches-par-execution', section: 'administration', groupe: 'Base et valeurs',
+    libelle: LIBELLES_CONNAISSANCE.connaissance_recherches_par_execution ?? 'Recherches par exécution', genre: 'nombre', equipeVoit: false, bornes: { min: 1, max: 100 }, unite: 'par exécution' },
+  interrupteurAdmin('connaissance_ombre_active', 'essai-de-la-base', 'Base et valeurs', LIBELLES_CONNAISSANCE.connaissance_ombre_active ?? 'Essai de la base',
+    ouiNon('Les réponses tirées de la base sont rédigées en ombre pour mesure, jamais envoyées.', 'Plus aucune réponse tirée de la base n’est rédigée en ombre.')),
+  interrupteurAdmin('valeurs_relecture_active', 'relecture-des-valeurs', 'Base et valeurs', LIBELLE_RELECTURE_VALEURS,
+    ouiNon('Les pages du site d’où viennent les valeurs proposées sont relues chaque jour ouvré.', 'Les sources ne sont plus relues.')),
+  ...CLES_PREUVES_LISTE.map((cle): Entree => ({
+    cle, ancre: ANCRES_PREUVES[cle]!, section: 'administration', groupe: 'Premiers appels prouvés', libelle: LIBELLES_PREUVES[cle] ?? cle, genre: 'preuve', equipeVoit: false,
+    mots: ouiNon('Prouvé', 'Non prouvé'),
+  })),
+];
+
+function ancreSujet(f: string): string {
+  return (FLUX_EQUIPE[f] ?? f).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+}
+
+export const INVENTAIRE: readonly Entree[] = [
+  { cle: 'interrupteur_arret', ancre: 'pause', section: 'tete', libelle: 'Pause du service', genre: 'pause', equipeVoit: true },
+  ...SEUL, ...PREPARE, ...LIMITES, ...TEXTES, ...ADMINISTRATION,
+];
+export const CLES_HORS_LISTE: readonly string[] = INVENTAIRE.filter((e) => e.hors === true).map((e) => e.cle);
+
+// Hors de la page, nommées (§2.8) : un réglage d'un autre écran et un repère écrit par un job.
+export const HORS_PAGE: readonly string[] = ['chiffres_minutes_par_demande', 'rapport_quotidien'];
+// Clés du journal des réglages, jamais des réglages de `parametres`.
+export const CLES_JOURNAL: readonly string[] = [
+  'passage_lance', 'relance_fil', 'campagne', 'main_prise', 'main_rendue', 'envoi_manuel_leve', 'envoi_automatique_leve', 'ticket_futurlog_leve',
+  'remboursement_validation_annulee', 'remboursement_sans_objet', 'exception_traitee', 'alerte_acquittee',
+];
+
+const PAR_CLE = new Map(INVENTAIRE.map((e) => [e.cle, e]));
+const PAR_ANCRE = new Map(INVENTAIRE.map((e) => [e.ancre, e]));
+export const entree = (cle: string): Entree | undefined => PAR_CLE.get(cle);
+export const ancreDeCle = (cle: string): string | null => PAR_CLE.get(cle)?.ancre ?? null;
+// Formulaire posté par ancre (jamais la clé dans le HTML de l'équipe) : une ancre inconnue rend null, l'action serveur refuse (cle_inconnue).
+export const cleDeAncre = (ancre: string): string | null => PAR_ANCRE.get(ancre)?.cle ?? null;
+// Section d'une ancre (pour la redirection et le message de retour) ; la pause de la tête vit en tête de page.
+export const sectionDeCle = (cle: string): string => {
+  const e = PAR_CLE.get(cle);
+  return e === undefined ? 'seul' : e.section === 'tete' ? 'haut' : e.section;
+};
+export const entreesDe = (section: SectionReglages): Entree[] => INVENTAIRE.filter((e) => e.section === section && e.parent === undefined);
+export const sousRangees = (ancre: string): Entree[] => INVENTAIRE.filter((e) => e.parent === ancre);
+export const estReglable = (cle: string): boolean => CLES_REGLABLES.includes(cle);
+
+// Écriture protégée (panneau « Ce qui partira seul » et case exigés) : la règle du magasin (store/reglages.ts changerReglage), importée.
+export const protege = (cle: string, apres: string): boolean => ecritureProtegee(cle, apres) || CLES_PLAFONDS.includes(cle) || CLES_PREUVES_LISTE.includes(cle);
+
+// Seule valeur que l'équipe peut poser depuis la page (ou null) : celle de l'inventaire, si le magasin y voit un arrêt depuis la valeur en base.
+// La relance (deux sens, permis par le magasin) passe par son champ. Une valeur illisible : aucun geste (le magasin le réserve à Simon).
+export function gesteEquipe(cle: string, brute: string | null, effective: string | null): string | null {
+  const e = PAR_CLE.get(cle);
+  if (e?.equipeVers === undefined || effective === null || effective === e.equipeVers) return null;
+  if (e.genre === 'liste' && effective === '') return null;
+  return sensDuChangement(cle, brute, e.equipeVers) === 'arret' ? e.equipeVers : null;
+}
+
+// Une famille par effet (§4.1) : « à confirmer » en attention, seul l'effet `auto` porte l'encre et le filet. Un automatique retenu dit ce qui le
+// retient (même condition que la phrase de core/gestes.ts effetReel pour ce code), en mots courts.
+const RAISON_RETENU: Readonly<Partial<Record<CodeCarte, string>>> = {
+  auto_envoi_coupe: 'envois du service coupés', auto_mode: 'tournées sans envoi', auto_disjoncteur: 'actions arrêtées',
+  auto_sans_preuve: 'premier essai pas encore prouvé', auto_version_api: 'version de Shopify à vérifier', auto_sans_plafond_ia: 'dépense de l’IA sans limite ou atteinte',
+  auto_sans_plafond: 'limite pas encore fixée', auto_plafond_atteint: 'limite du jour atteinte',
+};
+// La réponse tirée de la base a la porte du sujet « Question produit » (core/gestes.ts effetReel) : son mode et sa pause, jamais l'arrêt des actions.
+const RAISON_RETENU_BASE: Readonly<Partial<Record<CodeCarte, string>>> = { auto_mode: 'Question produit ne répond pas seule', auto_disjoncteur: 'Question produit en pause' };
+export function familleEffet(code: CodeCarte, action?: string): { mot: string; famille: Famille; filet: boolean } {
+  if (code === 'auto') return { mot: 'Automatique', famille: 'etat-envoi', filet: true };
+  const raison = (action === 'reponse_base' ? RAISON_RETENU_BASE[code] : undefined) ?? RAISON_RETENU[code];
+  if (raison !== undefined) return { mot: `Automatique, retenu : ${raison}`, famille: 'etat-attention', filet: false };
+  if (code === 'apres_clic' || code === 'a_vous_dans_shopify' || code === 'proposee') return { mot: 'À confirmer', famille: 'etat-attention', filet: false };
+  if (code === 'clic_impossible') return { mot: 'À confirmer, bloqué : vos envois coupés', famille: 'etat-attention', filet: false };
+  if (code === 'ombre') return { mot: 'J’observe', famille: 'etat-ombre', filet: false };
+  if (code === 'coupe') return { mot: 'Coupé', famille: 'etat-clos', filet: false };
+  if (code === 'arret') return { mot: 'En pause', famille: 'etat-echec', filet: false };
+  return { mot: 'Je n’arrive pas à lire ce réglage', famille: 'etat-echec', filet: false };
+}
+
+// Limite que l'équipe peut baisser (store/reglages.ts sensDuChangement : plus bas = arrêt ; plafonds d'argent et de l'automatique réservés à
+// Simon) : bornes du champ, de la plus basse permise à la valeur en vigueur moins un ; null si la limite n'est pas à elle ou ne peut plus baisser.
+export function baisseEquipe(e: Entree, brute: string | null, effective: string | null): { min: number; max: number } | null {
+  if (e.section !== 'limites' || e.genre !== 'nombre' || !e.equipeVoit || e.bornes === undefined || effective === null) return null;
+  const n = Number(effective);
+  if (!Number.isInteger(n) || n - 1 < e.bornes.min) return null;
+  try {
+    return sensDuChangement(e.cle, brute, String(n - 1)) === 'arret' ? { min: e.bornes.min, max: n - 1 } : null;
+  } catch {
+    return null;
+  }
+}
+
+// Ce que l'équipe voit, rangée par rangée : l'inventaire, puis l'état. Le périmètre du remboursement n'est montré que si le service rembourse
+// lui-même (lib/actions-reglages.ts perimetreVuParLEquipe). Fonction unique, lue par la vue et par lib/reglages-rendu.spec.ts.
+export function equipeVoitRangee(e: Entree, cartes: ReadonlyMap<string, CarteAction>): boolean {
+  if (!e.equipeVoit) return false;
+  if (e.genre !== 'perimetre') return true;
+  const c = cartes.get('geste_remboursement');
+  return c !== undefined && perimetreVuParLEquipe(c);
+}
+// Actions que l'arrêt retient (`disjoncteur_gestes`, lu par la porte des fiches, jobs/actions.ts) : annulation, adresse, renvoi, remboursement. La
+// réponse tirée de la base n'en dépend pas (porte du sujet « Question produit »).
+const retenuesParLArret = (cartes: ReadonlyMap<string, CarteAction>): CarteAction[] => [...cartes.values()].filter((c) => c.action !== 'reponse_base');
+// Une de ces actions réglée sur Automatique (partie ou retenue) : sans elle, rien à arrêter, l'équipe n'a pas de bouton.
+export const actionEnAutomatique = (cartes: ReadonlyMap<string, CarteAction>): boolean => retenuesParLArret(cartes).some((c) => c.position === 'auto');
+// Geste de l'équipe montré dans sa rangée : celui du magasin (gesteEquipe), sauf l'arrêt des actions quand aucune n'est en Automatique.
+export function gesteEquipeVu(e: Entree, brute: string | null, effective: string | null, cartes: ReadonlyMap<string, CarteAction>): string | null {
+  if (e.genre === 'arret_actions' && !actionEnAutomatique(cartes)) return null;
+  return gesteEquipe(e.cle, brute, effective);
+}
+// Phrase de l'arrêt des actions, tirée des cartes (jamais une phrase fixe qui supposerait une action en Automatique).
+const BASE_A_PART = ' La réponse tirée de ce que le service sait ne dépend pas de cet arrêt : elle se coupe sur sa rangée.';
+export function phraseArretActions(valeur: string | null, cartes: ReadonlyMap<string, CarteAction>): string | null {
+  if (valeur === null) return null;
+  const base = cartes.get('geste_reponse_base')?.position === 'auto' ? BASE_A_PART : '';
+  if (valeur === 'ouvert') return `Annulations, changements d’adresse, renvois et remboursements ne partent plus seuls : les fiches attendent votre clic. Seul Simon peut lever l’arrêt.${base}`;
+  const c = retenuesParLArret(cartes);
+  if (c.some((x) => x.effet.code === 'auto')) return `Des actions en Automatique partent seules, dans leurs limites.${base}`;
+  if (c.some((x) => x.position === 'auto')) return `Des actions sont en Automatique, mais retenues pour l’instant : elles ne partent pas seules.${base}`;
+  return `Aucune annulation, aucun changement d’adresse, renvoi ni remboursement n’est en Automatique : rien à arrêter.${base}`;
+}
+
+// Tête « En ce moment » (§3.2) : ce qui part sans clic, sur deux sources seulement (sujets qui répondent seuls, actions d'effet `auto`).
+const NOMBRES = ['', 'une seule', 'deux', 'trois', 'quatre', 'cinq', 'six', 'sept', 'huit', 'neuf', 'dix'];
+const QUOI_ACTION: Readonly<Record<string, string>> = {
+  annulation: 'les annulations de commande', adresse: 'les changements d’adresse', renvoi: 'les renvois de produit', remboursement: 'les remboursements',
+  reponse_base: 'les réponses tirées de ce que le service sait',
+};
+export interface PartSeul { ancre: string; nom: string; quoi: string; groupe: string }
+export function partSeul(sujets: readonly { flux: string; sujet: string; etat: string }[], actions: readonly { action: string; libelle: string; ancre: string; code: CodeCarte }[]): PartSeul[] {
+  return [
+    ...sujets.filter((s) => s.etat === 'repond').map((s) => ({ ancre: ancreSujet(s.flux), nom: s.sujet, quoi: `les réponses ${SUJETS_COMPLEMENT[s.flux] ?? 'aux autres demandes'}`, groupe: GROUPE_SUJETS })),
+    ...actions.filter((a) => a.code === 'auto').map((a) => ({ ancre: a.ancre, nom: a.libelle, quoi: QUOI_ACTION[a.action] ?? a.libelle,
+      groupe: INVENTAIRE.find((e) => e.ancre === a.ancre)?.groupe ?? GROUPE_ACTIONS })),
+  ];
+}
+export function phraseDeTete(p: readonly PartSeul[]): string {
+  if (p.length === 0) return 'Aujourd’hui, rien ne part sans votre clic.';
+  const liste = p.length === 1 ? p[0]!.quoi : `${p.slice(0, -1).map((x) => x.quoi).join(', ')} et ${p.at(-1)!.quoi}`;
+  if (p.length === 1) return `Aujourd’hui, une seule chose part sans votre clic : ${liste}.`;
+  return `Aujourd’hui, ${NOMBRES[p.length] ?? String(p.length)} choses partent sans votre clic : ${liste}.`;
+}
+export const PHRASE_PAUSE = 'Le service est en pause : rien ne part, ni ses réponses ni les vôtres.';
+export const PHRASE_ILLISIBLE = 'Je n’arrive pas à lire les réglages. Par prudence, considérez que rien ne part.';

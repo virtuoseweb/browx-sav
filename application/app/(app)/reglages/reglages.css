@@ -1,113 +1,161 @@
-/* Réglages (docs/design.md §7) : bouton destructif (arrêt, ouverture d'un disjoncteur) en error-deep, toujours après une confirmation qui
-   nomme l'effet ; formulaires empilés ; cibles de 44 px sur téléphone. */
-.rg-cartes { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.rg-sous { display: grid; gap: var(--e-2); margin-top: var(--e-2); padding-top: var(--e-3); border-top: 1px solid var(--hairline); }
-/* Cinq flux : la dernière carte prend la place restante de sa rangée (jamais de trou), quel que soit le nombre de colonnes. */
-.rg-flux { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: var(--e-4); }
-.rg-flux > :last-child:nth-child(3n + 2) { grid-column: span 2; }
-/* Quatre réglages du service sur quatre colonnes à partir de 1280 px (236 px au moins), deux en dessous. */
-@media (max-width: 1279px) {
-  .rg-cartes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
-@media (max-width: 1099px) {
-  .rg-flux { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .rg-flux > :last-child:nth-child(3n + 2) { grid-column: auto; }
-  .rg-flux > :last-child:nth-child(2n + 1) { grid-column: span 2; }
-}
-.rg-flux-tete { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--e-2); }
-.rg-form { display: grid; gap: var(--e-3); padding-top: var(--e-3); border-top: 1px solid var(--hairline); }
-.carte.rg-form { border-top: 0; padding-top: var(--e-4); }
-.rg-fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: var(--e-3); min-width: 0; }
-.rg-fieldset:disabled .bouton { cursor: not-allowed; opacity: 0.5; }
-.rg-fieldset:disabled .champ, .rg-fieldset:disabled .rg-case { cursor: not-allowed; color: var(--body); }
-.rg-champ { display: grid; gap: var(--e-1); }
+/* Réglages (docs/design.md §7 ; conception `h12/reglages-h13.md` §5, maquette `reglages.html`). Jetons existants seulement. La seule marque forte
+   est le trait d'encre de 2 px à gauche de ce qui part sans clic ; le reste est blanc, filets et texte. Thème clair seulement (design.md §8). */
+
+/* Partagés avec Réponses types (modeles/) : case de confirmation et retour d'un geste. */
 .rg-case { display: flex; align-items: flex-start; gap: var(--e-2); cursor: pointer; color: var(--ink); }
 .rg-case input { width: 16px; height: 16px; margin: 2px 0 0; flex: none; accent-color: var(--ink); }
-.rg-destructif { background: var(--error-deep); color: var(--on-ink); border: 1px solid var(--error-deep); }
-.rg-destructif:hover { opacity: 0.88; }
-.rg-reserve { padding-top: var(--e-3); border-top: 1px solid var(--hairline); }
-.rg-raison { color: var(--warning-deep); background: var(--warning-soft); border-radius: var(--r-sm); padding: var(--e-2) var(--e-3); }
-.rg-message { margin: 0; border-radius: var(--r-sm); padding: var(--e-2) var(--e-3); }
-.rg-form .bouton, .rg-cartes .marqueur { justify-self: start; }
-.rg-coupe { overflow-wrap: anywhere; } /* empreintes de modèle (64 caractères) au journal : jamais de débordement sur téléphone */
+.rg-message { margin: 0; border-radius: var(--r-sm); padding: var(--e-2) var(--e-3); box-shadow: inset 0 0 0 1px var(--hairline-strong); justify-self: start; max-width: 44rem; }
+.rg-message:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
 
-@media (max-width: 600px) {
-  .rg-flux, .rg-cartes { grid-template-columns: minmax(0, 1fr); }
-  .rg-flux > :last-child:nth-child(n) { grid-column: auto; }
-  .rg-case { min-height: 44px; align-items: center; }
-  .rg-case input { width: 20px; height: 20px; margin: 0; }
-  .rg-form .champ { min-height: 44px; }
-  .rg-form .bouton { justify-self: stretch; }
-}
+.rg-page { display: grid; gap: var(--e-8); }
 
-/* Lot L13 : une seule carte (mode du passage planifié) : largeur de lecture, jamais étirée sur quatre colonnes. */
-.rg-cartes.rg-cartes-une { grid-template-columns: minmax(0, 32rem); }
-@media (max-width: 600px) { .rg-cartes.rg-cartes-une { grid-template-columns: minmax(0, 1fr); } }
-/* Lot L13 : le marqueur « aucun destinataire : aucune alerte ne partira » est long : il passe à la ligne dans une carte à deux colonnes (768 px). */
-.rg-cartes > .carte { min-width: 0; }
-.rg-cartes .marqueur { white-space: normal; overflow-wrap: anywhere; text-align: left; }
+/* Tête : la phrase vraie, la pause, la légende du trait, les deux lectures. */
+.rg-tete { display: grid; gap: var(--e-4); scroll-margin-top: calc(var(--hauteur-barre) + var(--e-4)); }
+.rg-tete-haut { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--e-3) var(--e-6); }
+.rg-tete-haut h1 { margin: 0; }
+.rg-tete-haut > .rg-geste { justify-items: end; }
+.rg-verite { color: var(--ink); max-width: 46rem; text-wrap: pretty; }
+/* Légende du trait, dans l'en-tête de la liste « Part sans votre clic » (seulement quand un trait existe). */
+.rg-legende { display: inline-flex; align-items: center; gap: var(--e-2); color: var(--body); }
+.rg-legende-filet { display: inline-block; width: 2px; height: 16px; background: var(--ink); }
+.rg-listes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--e-4); align-items: start; }
+.rg-lecture { padding: 0; gap: 0; overflow: hidden; }
+.rg-lecture-tete { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--e-1) var(--e-4); padding: var(--e-3) var(--e-4); }
+.rg-lecture-titre { margin: 0; }
+.rg-lecture ul { list-style: none; margin: 0; padding: 0; }
+.rg-lecture li { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--e-1) var(--e-3); min-height: 40px; padding: var(--e-2) var(--e-4); border-top: 1px solid var(--hairline); }
+.rg-lecture li a { color: var(--ink); font-weight: 500; text-decoration: underline; text-decoration-color: var(--hairline-strong); text-underline-offset: 3px; border-radius: var(--r-xs); }
+.rg-lecture li a:hover { text-decoration-color: var(--ink); }
+.rg-ligne-filet { box-shadow: inset 2px 0 0 var(--ink); }
+.rg-lecture-vide { padding: var(--e-3) var(--e-4); border-top: 1px solid var(--hairline); }
+/* Sans fond : un fond peint sur le bas de la carte effaçait son filet (ombre inset de .carte). */
+.rg-toujours { padding: var(--e-3) var(--e-4); border-top: 1px solid var(--hairline); }
 
-/* --- Lot U7 : vue de l'équipe (docs/ux-equipe.md §3.8). Une colonne de lecture, comme une page de réglages : la carte du service, puis une liste à
-   rangées (ce que c'est, son état en mots, un geste au plus). Aucun bouton en encre : rien ne presse ici ; « Mettre en pause » est le seul destructif. */
-.rg-equipe { display: grid; gap: var(--e-6); max-width: 760px; }
-.rg-service { padding: var(--e-6); gap: var(--e-4); }
-.rg-phrase { display: grid; gap: var(--e-2); font-size: 16px; line-height: 24px; color: var(--ink); }
-.rg-sujets { list-style: none; margin: 0; padding: 0; display: grid; }
-.rg-sujets li { display: flex; align-items: center; justify-content: space-between; gap: var(--e-3); min-height: 40px; border-top: 1px solid var(--hairline); }
-.rg-sujets li:last-child { border-bottom: 1px solid var(--hairline); }
-/* H12 b, lot F : actions préparées, nom puis état puis « Couper » ; l'état ne se coupe jamais en deux lignes. */
-.rg-actions li > span:first-child { flex: 1; }
-.rg-actions .marqueur { white-space: nowrap; }
-.rg-pied { display: grid; justify-items: start; gap: var(--e-3); padding-top: var(--e-4); border-top: 1px solid var(--hairline); }
-.rg-sujets + .rg-pied { border-top: 0; padding-top: var(--e-2); }
+/* Corps : sommaire collant et colonne de lecture. */
+.rg-corps { display: grid; grid-template-columns: 184px minmax(0, 1fr); gap: var(--e-8); align-items: start; }
+.rg-nav { position: sticky; top: calc(var(--hauteur-barre) + var(--e-6)); align-self: start; }
+.rg-nav ul, .rg-sommaire ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.rg-nav a, .rg-sommaire a { display: flex; align-items: center; min-height: 32px; padding: 0 var(--e-3); border-radius: var(--r-sm); color: var(--body); }
+.rg-nav a:hover, .rg-sommaire a:hover { background: var(--canvas-soft-2); color: var(--ink); }
+.rg-nav-titre { margin: 0 0 var(--e-1); padding: 0 var(--e-3); color: var(--body); }
+.rg-sommaire { display: none; }
+.rg-sections { display: grid; gap: var(--e-10); min-width: 0; }
+.rg-section { display: grid; gap: var(--e-4); scroll-margin-top: calc(var(--hauteur-barre) + var(--e-4)); min-width: 0; }
+.rg-section-tete { display: grid; gap: var(--e-1); }
+.rg-section-tete h2 { margin: 0; }
+.rg-section-tete p { max-width: 40rem; }
+.rg-groupe { display: grid; gap: var(--e-2); }
+/* Limites de l'équipe, repliées : le bouton ouvre la liste ; fermé, le contenu replié ne laisse aucun écart (gap nul). */
+.rg-replie { display: grid; gap: var(--e-4); }
+.rg-replie:not([open]) { gap: 0; }
+.rg-replie > summary { list-style: none; cursor: pointer; user-select: none; justify-self: start; }
+.rg-replie > summary::-webkit-details-marker { display: none; }
+/* Bornés au bouton du repli (>) : sans quoi, déplié, ils masquaient aussi « Baisser » des gestes imbriqués (bouton vide). */
+.rg-replie:not([open]) > summary .rg-geste-ouvert, .rg-replie[open] > summary .rg-geste-ferme { display: none; }
+.rg-replie-corps { display: grid; gap: var(--e-4); }
 
-/* Geste confirmé : le bouton ouvre la phrase qui nomme l'effet, « Oui, … » envoie ; ouvert, le bouton devient « Annuler » (secondaire). */
-.rg-geste { display: grid; gap: var(--e-3); justify-items: start; }
+/* Rangée : texte à gauche, contrôle à droite, panneau de confirmation en pleine largeur. */
+.rg-liste { list-style: none; margin: 0; padding: 0; gap: 0; }
+.rg-rangee { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: var(--e-2) var(--e-6); padding: var(--e-4) var(--e-6); scroll-margin-top: calc(var(--hauteur-barre) + var(--e-4)); }
+.rg-rangee + .rg-rangee { border-top: 1px solid var(--hairline); }
+.rg-filet { box-shadow: inset 2px 0 0 var(--ink); }
+.rg-rangee-texte { display: grid; gap: var(--e-1); min-width: 0; }
+.rg-rangee-tete { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-2) var(--e-3); }
+.rg-rangee-titre { color: var(--ink); }
+.rg-rangee-geste { display: grid; justify-items: end; gap: var(--e-2); max-width: 400px; }
+.rg-etat { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--e-2); }
+.rg-etat .marqueur { white-space: normal; text-align: left; }
+.rg-valeur { color: var(--ink); font-weight: 500; font-variant-numeric: tabular-nums; }
+.rg-valeur-vide { color: var(--body); font-weight: 500; }
+.rg-effet { color: var(--ink); max-width: 44rem; }
+.rg-complements { margin: 0; padding-left: var(--e-4); display: grid; gap: var(--e-1); color: var(--body); }
+.rg-usage { color: var(--ink); }
+.rg-signature { white-space: pre-line; color: var(--ink); background: var(--canvas-soft); border-radius: var(--r-sm); box-shadow: var(--o-1); padding: var(--e-2) var(--e-3); justify-self: start; margin-block: var(--e-1); }
+.rg-lien { color: var(--link-deep); text-decoration: underline; text-underline-offset: 3px; border-radius: var(--r-sm); }
+.rg-coupe { overflow-wrap: anywhere; }
+
+/* Sous-rangée : dans la rangée de son action, séparée par un filet. */
+/* Sous-rangée : pleine largeur sous sa rangée, même grille (texte, geste à droite), filet fin au-dessus. */
+.rg-sous { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: var(--e-2) var(--e-6); padding-top: var(--e-3); border-top: 1px solid var(--hairline); scroll-margin-top: calc(var(--hauteur-barre) + var(--e-4)); }
+.rg-sous-texte { display: grid; gap: var(--e-1); min-width: 0; }
+.rg-sous-tete { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-2) var(--e-3); }
+.rg-sous-titre { margin: 0; color: var(--body); font-weight: 500; }
+.rg-sous-geste { display: grid; justify-items: end; gap: var(--e-2); max-width: 400px; }
+
+/* Positions (Simon) : base .segmente ; la courante en texte, les autres en liens vers leur panneau. */
+/* Jamais plus large que la colonne du geste : un libellé long passe à la ligne dans son segment au lieu de sortir de la page. */
+.rg-positions { display: inline-grid; grid-auto-flow: column; gap: 2px; padding: 2px; max-width: 100%; border: 1px solid var(--hairline); border-radius: var(--r-sm); background: var(--canvas); }
+.rg-seg { display: inline-flex; align-items: center; justify-content: center; min-width: 0; min-height: 28px; padding: 0 var(--e-3); border-radius: var(--r-xs); text-align: center; color: var(--body); }
+a.rg-seg:hover { background: var(--canvas-soft-2); color: var(--ink); }
+.rg-seg-courant { background: var(--canvas-soft-2); color: var(--ink); font-weight: 500; box-shadow: inset 0 0 0 1px var(--hairline); }
+
+/* Panneau de confirmation : ouvert par :target, rien n'est posté avant « Oui, … ». */
+.rg-conf { display: none; grid-column: 1 / -1; gap: var(--e-3); justify-items: start; padding: var(--e-3) var(--e-4); border-radius: var(--r-sm); background: var(--canvas-soft-2); color: var(--ink); scroll-margin-top: calc(var(--hauteur-barre) + var(--e-4)); }
+.rg-conf:target { display: grid; }
+.rg-conf:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+.rg-conf-protege { background: var(--warning-soft); }
+.rg-conf-arret { background: var(--error-soft); color: var(--error-deep); }
+.rg-conf-titre { margin: 0; font-weight: 500; }
+.rg-conf-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-2); }
+
+/* Geste de l'équipe et champ de valeur : le bouton ouvre la phrase qui nomme l'effet ; ouvert, il devient « Annuler ». Ouvert, le geste passe sur
+   toute la largeur de la rangée, sous son texte : la phrase de confirmation s'aligne à droite sous le bouton sans rétrécir le texte de la rangée. */
+.rg-rangee-geste:has(.rg-geste[open]), .rg-sous-geste:has(.rg-geste[open]) { grid-column: 1 / -1; max-width: none; }
+/* La confirmation vit dans le contenu replié (::details-content, un bloc) : poussée à droite, sous le bouton. */
+.rg-geste .rg-confirmation { margin-inline-start: auto; }
+.rg-gestes { display: grid; gap: var(--e-2); justify-items: end; }
+.rg-geste { display: grid; gap: var(--e-3); justify-items: end; }
+/* Fermé, le contenu replié (::details-content) reste un élément de la grille : sans gap nul, 12 px vides sous le bouton. */
+.rg-geste:not([open]) { gap: 0; }
 .rg-geste > summary { list-style: none; cursor: pointer; user-select: none; }
 .rg-geste > summary::-webkit-details-marker { display: none; }
 .rg-geste:not([open]) .rg-geste-ouvert, .rg-geste[open] .rg-geste-ferme { display: none; }
 .rg-geste[open] > summary.bouton { background: var(--canvas); color: var(--ink); border-color: var(--hairline); opacity: 1; }
 .rg-geste[open] > summary.bouton:hover { border-color: var(--hairline-strong); }
-.rg-confirmation { display: grid; gap: var(--e-3); justify-items: start; padding: var(--e-3) var(--e-4); border-radius: var(--r-sm); background: var(--canvas-soft-2); color: var(--ink); max-width: 480px; }
+.rg-confirmation { display: grid; gap: var(--e-3); justify-items: start; padding: var(--e-3) var(--e-4); border-radius: var(--r-sm); background: var(--canvas-soft-2); color: var(--ink); width: min(360px, 100%); text-align: left; }
 .rg-confirmation-arret { background: var(--error-soft); color: var(--error-deep); }
+.rg-champ { display: grid; gap: var(--e-1); width: 100%; }
+.rg-champ .champ { height: 40px; width: 100%; }
+.rg-etiquette { color: var(--body); }
 
-.rg-liste { list-style: none; margin: 0; padding: 0; gap: 0; }
-.rg-rangee { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: var(--e-4); padding: var(--e-4) var(--e-6); }
-.rg-rangee + .rg-rangee { border-top: 1px solid var(--hairline); }
-.rg-rangee-texte { display: grid; gap: var(--e-1); min-width: 0; }
-.rg-rangee-tete { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-2); }
-.rg-rangee-titre { margin: 0; font-size: 14px; line-height: 20px; font-weight: 500; letter-spacing: -0.28px; color: var(--ink); }
-.rg-rangee-geste { display: grid; justify-items: end; max-width: 340px; }
-.rg-rangee-geste .rg-geste { justify-items: end; }
-.rg-usage { margin-top: var(--e-1); color: var(--ink); }
-.rg-signature { white-space: pre-line; color: var(--ink); background: var(--canvas-soft); border-radius: var(--r-sm); box-shadow: var(--o-1); padding: var(--e-2) var(--e-3); justify-self: start; margin-block: var(--e-1); }
-.rg-lien { color: var(--link-deep); text-decoration: underline; text-underline-offset: 3px; border-radius: var(--r-sm); }
+/* Administration : repliée, carte de 8 px. */
+.rg-admin { padding: 0; gap: 0; }
+.rg-admin > summary { display: flex; align-items: center; gap: var(--e-3); min-height: 48px; padding: 0 var(--e-6); cursor: pointer; border-radius: var(--r-md); }
+.rg-admin > summary:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+.rg-admin[open] > summary { border-bottom: 1px solid var(--hairline); border-radius: var(--r-md) var(--r-md) 0 0; }
+.rg-admin > .rg-section { padding: var(--e-6); }
+.rg-admin .rg-section-tete h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
-/* Administration : les réglages techniques d'avant, séparés par un filet. */
-.rg-technique { margin-top: var(--e-12); padding-top: var(--e-8); border-top: 1px solid var(--hairline); gap: var(--e-8); }
-.rg-technique-tete { display: grid; gap: var(--e-2); }
-.rg-technique-tete h2 { margin: 0; letter-spacing: -0.96px; }
-
+@media (max-width: 1279px) {
+  .rg-corps { grid-template-columns: minmax(0, 1fr); gap: var(--e-6); }
+  .rg-nav { position: static; }
+  .rg-nav-titre { padding: 0; }
+  .rg-nav ul { display: flex; flex-wrap: wrap; gap: var(--e-1); }
+  .rg-nav a { border: 1px solid var(--hairline); background: var(--canvas); }
+}
+@media (max-width: 1099px) {
+  .rg-listes { grid-template-columns: minmax(0, 1fr); }
+}
 @media (max-width: 600px) {
-  .rg-service { padding: var(--e-4); }
-  .rg-rangee { grid-template-columns: minmax(0, 1fr); padding: var(--e-4); }
-  .rg-rangee-geste, .rg-rangee-geste .rg-geste { justify-items: stretch; max-width: none; }
-  .rg-geste > summary.bouton, .rg-confirmation .bouton, .rg-rangee-geste > .bouton { width: 100%; min-height: 44px; justify-content: center; }
-  .rg-geste, .rg-pied { justify-items: stretch; }
-  .rg-confirmation { max-width: none; }
+  .rg-tete-haut > .rg-geste, .rg-tete-haut > .rg-geste > summary { width: 100%; justify-items: stretch; }
+  .rg-lecture li { min-height: 44px; }
+  .rg-nav { display: none; }
+  .rg-sommaire { display: block; background: var(--canvas); border-radius: var(--r-md); box-shadow: var(--o-1); }
+  .rg-sommaire > summary { display: flex; align-items: center; min-height: 44px; padding: 0 var(--e-4); cursor: pointer; font-weight: 500; border-radius: var(--r-md); }
+  .rg-sommaire ul { padding: 0 var(--e-2) var(--e-2); }
+  .rg-sommaire a { min-height: 44px; }
+  .rg-rangee, .rg-sous { grid-template-columns: minmax(0, 1fr); }
+  .rg-rangee { padding: var(--e-4); }
+  .rg-rangee-geste, .rg-sous-geste, .rg-gestes, .rg-geste { justify-items: stretch; max-width: none; }
+  .rg-positions { display: grid; grid-auto-flow: row; grid-template-columns: repeat(var(--n, 3), minmax(0, 1fr)); width: 100%; }
+  .rg-seg { min-height: 44px; white-space: normal; text-align: center; padding: 0 var(--e-2); }
+  .rg-geste > summary.bouton, .rg-confirmation .bouton, .rg-conf .bouton, .rg-rangee-geste > .bouton, .rg-replie > summary.bouton { width: 100%; min-height: 44px; justify-content: center; }
+  .rg-replie > summary { justify-self: stretch; }
+  .rg-conf-actions { display: grid; grid-template-columns: minmax(0, 1fr); width: 100%; }
+  .rg-confirmation { width: 100%; }
+  .rg-case { min-height: 44px; align-items: center; }
+  .rg-case input { width: 20px; height: 20px; margin: 0; }
+  .rg-admin > summary { padding: 0 var(--e-4); }
+  .rg-admin > .rg-section { padding: var(--e-4); }
   .rg-lien { display: inline-flex; align-items: center; min-height: 44px; }
 }
-
-/* H13, lot A : cartes des actions du service. L'effet réel est la ligne qui compte : encre pleine, filet à gauche, jamais tronqué. */
-.rg-actions-reglees { display: grid; gap: var(--e-4); }
-.rg-effet { color: var(--ink); border-left: 2px solid var(--ink); padding-left: var(--e-3); overflow-wrap: anywhere; }
-.rg-complements { margin: 0; padding-left: var(--e-4); display: grid; gap: var(--e-1); color: var(--body); font-size: 13px; line-height: 18px; }
-.rg-panneau { display: grid; gap: var(--e-3); justify-items: start; }
-.rg-panneau > summary { list-style: none; cursor: pointer; user-select: none; }
-.rg-panneau > summary::-webkit-details-marker { display: none; }
-.rg-panneau[open] > summary.bouton { background: var(--canvas); color: var(--ink); border-color: var(--hairline); }
-.rg-panneau > .rg-form { justify-self: stretch; }
-.rg-panneau-effet { display: grid; gap: var(--e-1); padding: var(--e-3) var(--e-4); border-radius: var(--r-sm); background: var(--warning-soft); color: var(--ink); }
-.rg-actions li { flex-wrap: wrap; padding-block: var(--e-2); }
-.rg-action-texte { display: grid; gap: 2px; flex: 1 1 16rem; min-width: 0; }
-.rg-action-texte .secondaire { font-size: 13px; line-height: 18px; }

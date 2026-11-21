@@ -842,6 +842,193 @@ describe('exécuteur des gestes de H12 b (lot D) sur base jetable', { skip: URL_
     assert.deepEqual((await base.sql`select etat from fiches_remboursement`).map((r) => r.etat), ['ambigu']);
     assert.deepEqual(appels, []);
   });
+  // ---------- H13 : périmètre réglé du remboursement par le service (`remboursement_perimetre`, core/remboursement.ts ficheDansLePerimetre) ----------
+  // Décor qui ne déclenche que la garde visée : fiche réelle SANS annulation du service, annulation avant expédition, montant ferme 30,00 €, dossier
+  // à un seul fil avec une décision du routeur, automatique ouvert (preuve, plafonds, envoi, passage en envoi), relecture Shopify cohérente.
+  async function ficheSansGeste(): Promise<number> {
+    await base.sql`update passages set version_api_shopify = '2026-10' where id = ${passageId}`;
+    const [f] = await base.sql`insert into fiches_remboursement (dossier_id, commande, regle, simulee, montant_propose_centimes, total_paye_centimes, deja_rembourse_centimes, manques, etat)
+      values (${dossierId}, '#15432', 'annulation_avant_expedition', false, 3000, 3000, 0, '[]'::jsonb, 'a_valider') returning id`;
+    return f!.id as number;
+  }
+  it('H13, périmètre réglé (doublures) : fiche sans annulation du service ; défaut : aucune lecture ni refundCreate ; valeur large : un refundCreate puis T53 ; deux fils : rien', async () => {
+    await reglages(OUVERT_AUTO);
+    decorH13();
+    commande = { ...commande, annulee: true };
+    const id = await ficheSansGeste();
+    for (let i = 0; i < 2; i++) await ecriture('envoi').traiterGestes();
+    assert.deepEqual(appels, [], 'défaut (clé absente) : aucune lecture dehors, aucun appel');
+    assert.deepEqual(await fichesR(), ['a_valider:annulation_avant_expedition:-:3000:-:false:-']);
+    await reglages({ remboursement_perimetre: 'annulations_du_service' });
+    await ecriture('envoi').traiterGestes();
+    assert.deepEqual(appels, [], 'valeur étroite posée : pareil');
+    await reglages({ remboursement_perimetre: 'fiches_a_montant' });
+    const e = ecriture('envoi');
+    await e.traiterGestes();
+    assert.equal(appels.filter((a) => a === 'rembourser').length, 1, JSON.stringify([appels, e.comptes]));
+    assert.deepEqual(demandes.map((d) => [d.montant, d.gateway, d.parentId, d.fiche]), [['30.00', 'shopify_payments', TRANSACTION, id]]);
+    assert.deepEqual(await fichesR(), ['faite:annulation_avant_expedition:-:3000:3000:true:gid://shopify/Refund/77']);
+    assert.deepEqual(await lignesEnvois(), ['T53:envoye:-'], 'T53 sur la seule conversation du dossier');
+    assert.ok(messages.some((m) => /30,00/.test(m.message) && /annulée et remboursée/.test(m.message) && m.destinataire === CLIENTE), JSON.stringify(messages));
+    for (let i = 0; i < 2; i++) await ecriture('envoi').traiterGestes();
+    assert.equal(appels.filter((a) => a === 'rembourser').length, 1, 'jamais deux remboursements');
+    assert.deepEqual(await lignesEnvois(), ['T53:envoye:-'], 'jamais deux T53');
+    assert.deepEqual(await exceptionsH13(), []);
+    // Écran : même règle (vrai chargeur de la page) ; la fiche faite ne dit plus rien, une fiche neuve du même décor dit « le service rembourse seul ».
+    await base.sql`truncate fiches_remboursement, envois restart identity cascade`;
+    const id2 = await ficheSansGeste();
+    const lue = await lireFiche(base.db, id2);
+    assert.equal((await modesDesFiches(base.db, [lue!])).get(id2)?.mode, 'service_au_clic', 'planifié pas en envoi : « Je valide » fait rembourser le service');
+    await reglages({ mode_cron: 'envoi' });
+    assert.equal((await modesDesFiches(base.db, [lue!])).get(id2)?.mode, 'service_seul');
+    await reglages({ remboursement_perimetre: 'annulations_du_service' });
+    assert.equal((await modesDesFiches(base.db, [lue!])).get(id2)?.mode, 'personne', 'défaut : une personne');
+    // Deux fils dans le dossier : conversation ambiguë, aucune lecture ni refundCreate, même en valeur large ; l'écran dit « une personne ».
+    await reglages({ remboursement_perimetre: 'fiches_a_montant' });
+    await base.sql`insert into fils (id, etat, dernier_message) values (${FIL2}, 'AUTO', 'm9')`;
+    await base.sql`insert into dossiers_fils (dossier_id, fil_id) values (${dossierId}, ${FIL2})`;
+    appels = [];
+    const e2 = ecriture('envoi');
+    await e2.traiterGestes();
+    assert.deepEqual(appels, [], 'deux fils : rien');
+    assert.equal(e2.comptes.remboursement_sans_conversation_sure, 1);
+    assert.equal((await modesDesFiches(base.db, [lue!])).get(id2)?.mode, 'personne');
+    assert.deepEqual(await fichesR(), ['a_valider:annulation_avant_expedition:-:3000:-:false:-']);
+  });
+  it('H13, périmètre réglé : fiche sans annulation du service laissée `rembourse_en_cours` (processus coupé) : la réconciliation la rend ambiguë, la relecture conclut faite, jamais rejouée', async () => {
+    await reglages({ ...OUVERT_AUTO, mode_cron: 'envoi', remboursement_perimetre: 'fiches_a_montant' });
+    decorH13();
+    commande = { ...commande, annulee: true };
+    rembourse = 3000; // Shopify a remboursé, l'issue n'a jamais été écrite
+    await base.sql`update passages set version_api_shopify = '2026-10' where id = ${passageId}`;
+    await base.sql`insert into fiches_remboursement (dossier_id, commande, regle, simulee, montant_propose_centimes, total_paye_centimes, deja_rembourse_centimes, manques, etat, faite_par_service, cle_idempotence, rembourse_le)
+      values (${dossierId}, '#15432', 'annulation_avant_expedition', false, 3000, 3000, 0, '[]'::jsonb, 'rembourse_en_cours', true, '00000000-0000-4000-8000-000000000002', now())`;
+    const e = ecriture('envoi');
+    await e.reconcilierGestes!();
+    assert.deepEqual((await base.sql`select etat from fiches_remboursement`).map((r) => r.etat), ['ambigu'], 'réconciliée même sans geste lié');
+    assert.deepEqual(await exceptionsH13(), ['remboursement_ambigu']);
+    await ecriture('envoi').traiterGestes();
+    assert.deepEqual(await fichesR(), ['faite:annulation_avant_expedition:-:3000:3000:true:-']);
+    assert.equal(appels.filter((a) => a === 'rembourser').length, 0, 'jamais rejouée');
+    assert.deepEqual(await lignesEnvois(), ['T53:envoye:-']);
+  });
+  // Revue de la page Réglages (constat « fiche réservée puis rattachée à un second fil ») : la conversation sûre est figée sur la fiche à la réservation
+  // (store/remboursements.ts reserverRemboursement, migration 0056). Un second fil rattaché ensuite au dossier ne la rend plus jamais muette :
+  // processus coupé ou issue ambiguë, la fiche est relue, passe `faite` et T53 part sur la conversation figée, avec un seul refundCreate.
+  for (const variante of ['processus coupé', 'issue ambiguë'] as const) {
+    it(`H13, périmètre réglé : fiche sans annulation du service réservée, second fil rattaché ensuite (${variante}) : relue, faite, T53 sur la conversation figée`, async () => {
+      await reglages({ ...OUVERT_AUTO, mode_cron: 'envoi', remboursement_perimetre: 'fiches_a_montant' });
+      decorH13();
+      commande = { ...commande, annulee: true };
+      await ficheSansGeste();
+      remboursement = async (d) => {
+        rembourse += Math.round(Number(d.montant) * 100); // Shopify a remboursé
+        if (variante === 'processus coupé') throw new ErreurAuthShopify(401, 'processus coupé'); // le passage meurt : rien n'écrit l'issue
+        throw new Error('socket hang up'); // issue inconnue : ambigu, jamais rejouée
+      };
+      if (variante === 'processus coupé') await assert.rejects(ecriture('envoi').traiterGestes());
+      else await ecriture('envoi').traiterGestes();
+      assert.deepEqual((await base.sql`select etat from fiches_remboursement`).map((r) => r.etat), [variante === 'processus coupé' ? 'rembourse_en_cours' : 'ambigu']);
+      // Un second fil de la même cliente est rattaché au dossier après la réservation.
+      fil2 = decoderFil({ id: FIL2, historyId: '1', messages: [msgClient('m9', '2026-11-19T07:30:00Z', 'Bonjour, une autre question sur ma commande.')] });
+      await base.sql`insert into fils (id, etat, dernier_message) values (${FIL2}, 'AUTO', 'm9')`;
+      await base.sql`insert into dossiers_fils (dossier_id, fil_id) values (${dossierId}, ${FIL2})`;
+      const e = ecriture('envoi');
+      await e.reconcilierGestes!();
+      await e.traiterGestes();
+      await ecriture('envoi').traiterGestes();
+      assert.deepEqual(await fichesR(), ['faite:annulation_avant_expedition:-:3000:3000:true:-'], JSON.stringify(e.comptes));
+      assert.equal(appels.filter((a) => a === 'rembourser').length, 1, 'jamais un second refundCreate');
+      assert.ok((await exceptionsH13()).includes('remboursement_ambigu'), 'une personne est prévenue de l’issue inconnue');
+      assert.deepEqual((await base.sql`select code_message, statut, fil_id from envois order by id`).map((r) => `${r.code_message}:${r.statut}:${r.fil_id}`), [`T53:envoye:${FIL}`],
+        'T53 sur la conversation figée à la réservation, jamais sur le second fil');
+    });
+  }
+  it('H13, périmètre réglé : refus sûr de refundCreate : la conversation figée est effacée avec la réservation ; second fil ensuite : plus rien ne part seul', async () => {
+    await reglages({ ...OUVERT_AUTO, mode_cron: 'envoi', remboursement_perimetre: 'fiches_a_montant' });
+    decorH13();
+    commande = { ...commande, annulee: true };
+    await ficheSansGeste();
+    remboursement = async () => ({ issue: 'refuse', code: 'INVALID' });
+    await ecriture('envoi').traiterGestes();
+    assert.deepEqual((await base.sql`select etat, decision_conversation_id from fiches_remboursement`).map((r) => `${r.etat}:${r.decision_conversation_id ?? '-'}`), ['a_valider:-']);
+  });
+  // Vérification de la page Réglages : une seule T53 par fil. Deux fiches sans annulation du service dont les dossiers partagent le même fil : le
+  // service en rembourserait deux pour un seul message, au montant de la première. Aucune des deux n'a de conversation sûre : rien ne part seul.
+  it('H13, périmètre réglé : deux fiches sans annulation du service sur un même fil : aucune lecture, aucun refundCreate, aucune T53 ; l\'écran dit « une personne »', async () => {
+    await reglages({ ...OUVERT_AUTO, mode_cron: 'envoi', remboursement_perimetre: 'fiches_a_montant' });
+    decorH13();
+    commande = { ...commande, annulee: true };
+    const id = await ficheSansGeste();
+    const [d2] = await base.sql`insert into dossiers (demandeur_hache, commande, etat, maj_le) values (${H}, '#15433', 'AUTO', now()) returning id`;
+    await base.sql`insert into dossiers_fils (dossier_id, fil_id) values (${d2!.id}, ${FIL})`;
+    await base.sql`insert into fiches_remboursement (dossier_id, commande, regle, simulee, montant_propose_centimes, total_paye_centimes, deja_rembourse_centimes, manques, etat)
+      values (${d2!.id}, '#15433', 'annulation_avant_expedition', false, 2000, 2000, 0, '[]'::jsonb, 'a_valider')`;
+    appels = [];
+    const e = ecriture('envoi');
+    for (let i = 0; i < 2; i++) await e.traiterGestes();
+    assert.deepEqual(appels, [], 'deux fiches sur un fil : rien');
+    assert.deepEqual(await lignesEnvois(), []);
+    assert.deepEqual((await base.sql`select etat from fiches_remboursement order by id`).map((r) => r.etat), ['a_valider', 'a_valider']);
+    const lue = await lireFiche(base.db, id);
+    assert.equal((await modesDesFiches(base.db, [lue!])).get(id)?.mode, 'personne');
+    // La seconde fiche refusée par une personne : la première retrouve sa conversation, un seul remboursement, une seule T53.
+    await base.sql`update fiches_remboursement set etat = 'refusee', refusee_par = 'equipe', refusee_le = now(), motif_refus = 'autre' where commande = '#15433'`;
+    await ecriture('envoi').traiterGestes();
+    assert.equal(appels.filter((a) => a === 'rembourser').length, 1);
+    assert.deepEqual(await lignesEnvois(), ['T53:envoye:-']);
+  });
+  // Même chose au niveau HTTP, par le vrai branchement (ecritureReelle, connecteurs Shopify et Gmail réels) et un fetch global bouchonné : seuls les
+  // jetons, la relecture du remboursement et refundCreate répondent ; tout le reste rend 400. Défaut : aucune requête Shopify ; valeur large : UNE mutation.
+  it('H13, périmètre réglé, vrai branchement et fetch bouchonné : défaut, aucune requête Shopify ni écriture ; valeur large, exactement un refundCreate', async () => {
+    await reglages(OUVERT_AUTO);
+    const id = await ficheSansGeste();
+    let rembourseHttp = 0;
+    const requetes: string[] = [];
+    const origine = globalThis.fetch;
+    globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      const u = String(url instanceof Request ? url.url : url);
+      const corps = typeof init?.body === 'string' ? init.body : String(init?.body ?? '');
+      const j = (x: unknown) => new Response(JSON.stringify(x), { status: 200, headers: { 'content-type': 'application/json' } });
+      if (/oauth2\.googleapis\.com\/token/.test(u)) return j({ access_token: 'jeton-gmail-fictif', expires_in: 3600 });
+      if (/\/admin\/oauth\/access_token/.test(u)) return j({ access_token: 'jeton-shopify-fictif', expires_in: 86399 });
+      requetes.push(`${init?.method ?? 'GET'} ${u}${/mutation/.test(corps) ? ' MUTATION' : ''}`);
+      if (/boutique-fictive\.myshopify\.com\/admin\/api\/[0-9-]+\/graphql\.json$/.test(u) && /refundCreate/.test(corps)) {
+        rembourseHttp += 3000;
+        return j({ data: { refundCreate: { refund: { id: 'gid://shopify/Refund/88', totalRefundedSet: { shopMoney: { amount: '30.00', currencyCode: 'EUR' } } }, userErrors: [] } } });
+      }
+      if (/boutique-fictive\.myshopify\.com\/admin\/api\/[0-9-]+\/graphql\.json$/.test(u) && /RemboursementRelu/.test(corps)) {
+        const m = (c: number) => ({ shopMoney: { amount: (c / 100).toFixed(2), currencyCode: 'EUR' } });
+        return j({ data: { orders: { nodes: [{
+          id: 'gid://shopify/Order/1', name: '#15432', cancelledAt: '2026-11-19T10:00:00Z', displayFinancialStatus: rembourseHttp > 0 ? 'REFUNDED' : 'PAID', refundable: rembourseHttp === 0,
+          presentmentCurrencyCode: 'EUR', totalRefundedSet: m(rembourseHttp),
+          suggestedRefund: { amountSet: m(3000 - rembourseHttp), suggestedTransactions: rembourseHttp > 0 ? [] : [{ gateway: 'shopify_payments', kind: 'SUGGESTED_REFUND', parentTransaction: { id: TRANSACTION }, amountSet: m(3000), maximumRefundableSet: m(3000) }] },
+        }] } } });
+      }
+      return new Response('{}', { status: 400 }); // refus net, jamais réessayé (Gmail réessaie un 5xx avec attente)
+    }) as typeof fetch;
+    const acces = {
+      boite: BOITE, refreshToken: 'r-fictif', clientId: 'c-fictif', clientSecret: 's-fictif',
+      futurlog: { baseUrl: 'https://futurlog.invalid', merchantCode: 'M', login: 'l', apiKey: 'k' },
+      shopify: { handle: 'boutique-fictive', clientId: 'c', clientSecret: 's', version: '2026-10' },
+    };
+    const mutations = () => requetes.filter((r) => r.endsWith('MUTATION'));
+    try {
+      for (let i = 0; i < 2; i++) await (await ecritureReelle(base.db, acces as any, 'envoi', { passageId, versionRouteur: 'v' })).traiterGestes();
+      assert.deepEqual(requetes.filter((r) => /myshopify/.test(r)), [], 'défaut : aucune requête Shopify');
+      assert.deepEqual(mutations(), [], 'défaut : aucune écriture dehors');
+      assert.deepEqual(await fichesR(), ['a_valider:annulation_avant_expedition:-:3000:-:false:-']);
+      await reglages({ remboursement_perimetre: 'fiches_a_montant' });
+      for (let i = 0; i < 3; i++) await (await ecritureReelle(base.db, acces as any, 'envoi', { passageId, versionRouteur: 'v' })).traiterGestes();
+    } finally {
+      globalThis.fetch = origine;
+    }
+    assert.equal(mutations().length, 1, JSON.stringify(requetes));
+    assert.match(mutations()[0]!, /^POST https:\/\/boutique-fictive\.myshopify\.com\/admin\/api\/2026-10\/graphql\.json MUTATION$/);
+    assert.deepEqual(await fichesR(), ['faite:annulation_avant_expedition:-:3000:3000:true:gid://shopify/Refund/88']);
+    assert.equal((await base.sql`select count(*)::int n from envois where code_message = 'T53' and fil_id = ${FIL}`)[0]!.n, 1, 'une seule T53 planifiée, sur la seule conversation');
+    assert.ok(id > 0);
+  });
   it('H13, preuve d\'orderCancel absente : l\'étape passe à une personne (« Annulez dans Shopify »), aucun appel ; cancelledAt relu ensuite : fait, fiche rattachée', async () => {
     const { preuve_ordercancel_sans_remboursement: _p, ...sansPreuve } = OUVERT_CONFIRME;
     await reglages(sansPreuve);

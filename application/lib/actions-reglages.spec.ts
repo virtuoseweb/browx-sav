@@ -3,7 +3,7 @@
 // la phrase de l'équipe ne porte aucun mot interdit (lib/mots-equipe.ts).
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { ACTIONS_CARTES, carteAction, PREUVE_EFFET, PREUVE_TEXTE, eurosEnCentimes, phrasesPlafond, phraseVersionApi } from './actions-reglages.ts';
+import { ACTIONS_CARTES, carteAction, PHRASES_PERIMETRE, PREUVE_EFFET, PREUVE_TEXTE, REGLES_PERIMETRE_LARGE, eurosEnCentimes, phrasesPlafond, phraseVersionApi } from './actions-reglages.ts';
 import type { FaitsReglages } from './actions-reglages.ts';
 import { effetReel } from '../../core/gestes.ts';
 import { trouverMotsInterdits as motsInterdits } from './mots-equipe.ts';
@@ -65,14 +65,14 @@ describe('effet réel = porte de l’exécuteur', () => {
       assert.ok(x.effetSiAuto !== null && !/rembourse seul/.test(x.effetSiAuto), x.effetSiAuto ?? '');
     }
   });
-  it('revue H13 : remboursement « à confirmer », envois depuis l’application coupés : « Je valide » reste possible, la personne rembourse (jamais « clic impossible ») ; « au prochain créneau »', async () => {
+  it('revue H13 : remboursement « à confirmer », envois depuis l’application coupés : « Je valide » reste possible, la personne rembourse (jamais « clic impossible ») ; « à la tournée suivante »', async () => {
     const ferme = carteAction('remboursement', await reglages({ mode_cron: 'brouillon', preuve_refundcreate: 'oui' }), VERSION);
     assert.equal(ferme.effet.code, 'a_vous_dans_shopify');
     assert.doesNotMatch(ferme.effetEquipe, /impossible/);
     const ouvert = carteAction('remboursement', await reglages({ mode_cron: 'brouillon', envoi_manuel_actif: 'oui', preuve_refundcreate: 'oui' }), VERSION);
     assert.equal(ouvert.effet.code, 'apres_clic');
     for (const t of [ouvert.effet.phrase, ouvert.effetEquipe]) {
-      assert.match(t, /prochain créneau/);
+      assert.match(t, /à la tournée suivante/);
       assert.doesNotMatch(t, /minutes/);
     }
   });
@@ -112,7 +112,7 @@ describe('automatique : proposé pour chaque action (H13, fin)', () => {
     assert.match(c.effet.phrase, /saisie dans Shopify, le service demande seul le changement à Futurlog/);
     assert.match(c.effetEquipe, /saisissez la nouvelle adresse dans Shopify/);
   });
-  it('H13, fin (K8) : réponse tirée de la base en automatique : plafond mensuel IA exigé ; puis la plus basse des limites du jour, la limite par créneau, le compte du jour', async () => {
+  it('H13, fin (K8) : réponse tirée de la base en automatique : plafond mensuel IA exigé ; puis la plus basse des limites du jour, la limite par tournée, le compte du jour', async () => {
     const tout = { geste_reponse_base: 'auto', envoi_actif: 'oui', mode_cron: 'envoi', mode_question_produit: 'envoi', reponse_base_auto_max_jour: '50' };
     for (const plafondIa of [undefined, null, 'aucun', 'atteint'] as const) {
       const c = carteAction('reponse_base', await reglages(tout), { ...FAITS, ...(plafondIa === undefined ? {} : { plafondIa }) });
@@ -121,11 +121,11 @@ describe('automatique : proposé pour chaque action (H13, fin)', () => {
     }
     const c = carteAction('reponse_base', await reglages({ ...tout, reponse_base_max_par_jour: '12', reponse_base_max_par_passage: '4' }), { ...FAITS, plafondIa: 'ok', aujourdhui: { reponse_base: 2 } });
     assert.equal(c.effet.code, 'auto');
-    assert.match(c.effet.phrase, /12 par jour au plus et 4 par créneau au plus \(aujourd’hui : 2\)/);
+    assert.match(c.effet.phrase, /12 par jour au plus et 4 par tournée au plus \(aujourd’hui : 2\)/);
     assert.match(c.effetEquipe, /répond seul aux questions sur un produit, 12 par jour au plus \(aujourd’hui : 2\)/);
-    assert.match(c.complements.join(' '), /4 par créneau et 12 par jour au plus/);
+    assert.match(c.complements.join(' '), /4 par tournée et 12 par jour au plus/);
     const defauts = carteAction('reponse_base', await reglages(tout), { ...FAITS, plafondIa: 'quatre_vingts' });
-    assert.match(defauts.effet.phrase, /30 par jour au plus et 5 par créneau au plus/);
+    assert.match(defauts.effet.phrase, /30 par jour au plus et 5 par tournée au plus/);
     assert.equal(carteAction('reponse_base', await reglages({ ...tout, reponse_base_max_par_jour: '0' }), { ...FAITS, plafondIa: 'ok' }).effet.code, 'illisible', 'limite hors bornes : illisible, rien ne part seul');
     assert.equal(carteAction('reponse_base', await reglages(tout), { ...FAITS, plafondIa: 'ok', aujourdhui: { reponse_base: 30 } }).effet.code, 'auto_plafond_atteint');
   });
@@ -146,7 +146,7 @@ describe('automatique : proposé pour chaque action (H13, fin)', () => {
     const c = carteAction('renvoi', await reglages(tout), { ...FAITS, aujourdhui: { renvoi: 1 } });
     assert.equal(c.effet.code, 'auto');
     assert.match(c.effet.phrase, /crée seul le renvoi au prochain passage planifié/);
-    assert.match(c.effetEquipe, /crée seul le renvoi au créneau suivant, 3 par jour au plus \(aujourd’hui : 1\)/);
+    assert.match(c.effetEquipe, /crée seul le renvoi à la tournée suivante, 3 par jour au plus \(aujourd’hui : 1\)/);
     assert.equal(carteAction('renvoi', await reglages({ ...tout, renvoi_apres_perte: 'oui' }), FAITS).complements.some((x) => /perte confirmée par Futurlog : ouvert/.test(x)), true);
   });
   it('revue H13, fin : renvoi automatique, plafonds incomplets : la carte nomme ceux qui manquent, jamais « aucun plafond » quand un est posé', async () => {
@@ -177,6 +177,10 @@ describe('automatique : proposé pour chaque action (H13, fin)', () => {
     for (const x of Object.values(p)) assert.doesNotMatch(x, /fiche|clic/, x);
     assert.match(p.sans, /la réponse d’attente part comme avant/);
     assert.match(phrasesPlafond('gestes_max_par_jour').sans, /chaque fiche automatique attend un clic/, 'les autres actions gardent leurs phrases');
+    // Plafond par fiche ou sur 90 jours : jamais « le compte repart à minuit ».
+    assert.match(phrasesPlafond('gestes_max_par_jour').avec, /minuit/);
+    for (const k of ['remboursement_auto_max_centimes', 'renvois_max_par_demandeur_90_jours']) assert.doesNotMatch(phrasesPlafond(k).avec, /minuit/, k);
+    assert.match(phrasesPlafond('renvois_max_par_demandeur_90_jours').avec, /90 derniers jours/);
   });
 });
 
@@ -251,5 +255,99 @@ describe('rangée « Réponses tirées de ce que le service sait » de l’équi
     for (const t of [REGLAGES_EQUIPE.reponseBaseAuto, REGLAGES_EQUIPE.reponseBaseAutoPhrase, REGLAGES_EQUIPE.confirmerCouperReponseBase]) assert.deepEqual(motsInterdits(t).map((m) => m.mot), [], t);
     assert.match(REGLAGES_EQUIPE.reponseBaseAutoPhrase, /seul/);
     assert.doesNotMatch(REGLAGES_EQUIPE.reponseBaseAutoPhrase, /—/);
+  });
+});
+
+describe('H13 : périmètre du remboursement par le service, sur la carte du remboursement', () => {
+  const AUTO = { geste_remboursement: 'auto', envoi_actif: 'oui', mode_cron: 'envoi', remboursement_auto_max_centimes: '5000', remboursement_auto_max_jour_centimes: '20000', preuve_refundcreate: 'oui' };
+  it('défaut (clé absente) : annulations du service ; le panneau nomme l’effet réel de la valeur large, calculé par effetReel', async () => {
+    const c = carteAction('remboursement', await reglages(AUTO), VERSION);
+    assert.equal(c.perimetre?.valeur, 'annulations_du_service');
+    assert.equal(c.perimetre?.parDefaut, true);
+    assert.equal(c.perimetre?.autre, 'fiches_a_montant');
+    assert.match(c.effet.phrase, /rembourse seul les annulations qu’il a faites/);
+    assert.match(c.effetEquipe, /les annulations qu’il a faites/);
+    const large = effetReel('remboursement', { position: 'auto', arret: false, envoiActif: true, envoiManuelActif: false, modeCron: 'envoi', disjoncteurOuvert: false,
+      plafondJour: 20000, plafondUnite: 5000, preuve: true, versionApiPermise: true, perimetre: 'fiches_a_montant', aujourdhui: 0 });
+    assert.ok(c.perimetre!.effets.fiches_a_montant.endsWith(large.phrase), c.perimetre!.effets.fiches_a_montant);
+    assert.match(large.phrase, /même hors de ses annulations/);
+    // Revue de la page : la phrase du périmètre vit dans sa sous-rangée seulement, sans répéter son titre.
+    assert.ok(!c.complements.some((x) => /annulation qu’il a faite/.test(x)), c.complements.join(' | '));
+    assert.match(c.perimetre!.phrase, /^Seulement celles nées d’une annulation/);
+    assert.equal(carteAction('annulation', await reglages(AUTO), VERSION).perimetre, undefined, 'seulement sur la carte du remboursement');
+  });
+  it('valeur large : la carte, la phrase de l’équipe et le complément le disent ; le panneau propose de revenir', async () => {
+    const c = carteAction('remboursement', await reglages({ ...AUTO, remboursement_perimetre: 'fiches_a_montant' }), VERSION);
+    assert.equal(c.perimetre?.valeur, 'fiches_a_montant');
+    assert.equal(c.perimetre?.parDefaut, false);
+    assert.equal(c.perimetre?.autre, 'annulations_du_service');
+    assert.match(c.effet.phrase, /même hors de ses annulations/);
+    assert.match(c.effetEquipe, /quand le montant est sûr/);
+    assert.match(c.perimetre!.phrase, /une seule conversation avec la cliente/);
+    const confirme = carteAction('remboursement', await reglages({ ...AUTO, geste_remboursement: 'confirme', envoi_manuel_actif: 'oui', remboursement_perimetre: 'fiches_a_montant' }), VERSION);
+    assert.equal(confirme.effet.code, 'apres_clic');
+    assert.match(confirme.effet.phrase, /même hors de ses annulations/);
+    assert.match(confirme.effetEquipe, /quand le montant est sûr/);
+  });
+  it('valeur illisible : la carte dit « illisible », rien ne part seul', async () => {
+    const r = await reglages({ ...AUTO, remboursement_perimetre: 'toutes' });
+    const c = carteAction('remboursement', r, VERSION);
+    assert.equal(c.effet.code, 'illisible');
+    assert.equal(c.perimetre?.valeur, null);
+  });
+  it('la phrase de la valeur large nomme la seule règle exécutable ; phrases de l’équipe sans mot interdit', async () => {
+    assert.deepEqual([...REGLES_PERIMETRE_LARGE], ['annulation_avant_expedition'], 'si une règle s’ajoute, PHRASES_PERIMETRE doit la nommer');
+    assert.match(PHRASES_PERIMETRE.fiches_a_montant, /annulée avant l’expédition/);
+    for (const p of [{}, { remboursement_perimetre: 'fiches_a_montant' }] as Record<string, string>[]) {
+      for (const pos of ['auto', 'confirme'] as const) {
+        const c = carteAction('remboursement', await reglages({ ...AUTO, envoi_manuel_actif: 'oui', geste_remboursement: pos, ...p }), VERSION);
+        assert.deepEqual(motsInterdits(c.effetEquipe), [], c.effetEquipe);
+      }
+    }
+  });
+});
+
+describe('revue de la page Réglages : phrases tirées du code, jamais recopiées', () => {
+  const AUTO = { geste_remboursement: 'auto', envoi_actif: 'oui', mode_cron: 'envoi', remboursement_auto_max_centimes: '5000', remboursement_auto_max_jour_centimes: '20000', preuve_refundcreate: 'oui' };
+  it('panneau « À confirmer » : l’effet de effetReel en position confirmée (renvoi sans preuve : la personne crée le renvoi dans Shopify)', async () => {
+    const r = await reglages({ geste_renvoi: 'coupe', mode_cron: 'envoi', envoi_manuel_actif: 'oui' });
+    const c = carteAction('renvoi', r, FAITS);
+    assert.equal(c.effetSiConfirme, effetReel('renvoi', { position: 'confirme', arret: false, envoiActif: false, envoiManuelActif: true, modeCron: 'envoi', disjoncteurOuvert: false,
+      plafondJour: null, preuve: false, plafondsRenvoiComplets: false, plafondsRenvoiManquants: ['jour', 'valeur', 'cliente'], aujourdhui: 0 }).phrase);
+    assert.match(c.effetSiConfirme!, /vous créez la commande de renvoi dans Shopify/);
+    assert.doesNotMatch(c.effetSiConfirme!, /puis le service agit/);
+    const remb = carteAction('remboursement', await reglages({ mode_cron: 'envoi' }), FAITS);
+    assert.match(remb.effetSiConfirme!, /vous remboursez vous-même dans Shopify/);
+    assert.match(carteAction('reponse_base', await reglages(), FAITS).effetSiConfirme!, /ne part que si une personne clique sur Envoyer/);
+  });
+  it('périmètre : un effet par valeur visée ; la phrase de l’équipe seulement quand le service rembourse lui-même, sans « montant ferme »', async () => {
+    const c = carteAction('remboursement', await reglages(AUTO), VERSION);
+    for (const v of ['annulations_du_service', 'fiches_a_montant'] as const) {
+      const attendu = effetReel('remboursement', { position: 'auto', arret: false, envoiActif: true, envoiManuelActif: false, modeCron: 'envoi', disjoncteurOuvert: false,
+        plafondJour: 20000, plafondUnite: 5000, preuve: true, versionApiPermise: true, perimetre: v, aujourdhui: 0 }).phrase;
+      assert.ok(c.perimetre!.effets[v].endsWith(attendu), v);
+      assert.ok(c.perimetre!.effets[v].startsWith(PHRASES_PERIMETRE[v]), v);
+    }
+    assert.notEqual(c.perimetre!.equipe, null);
+    // Par défaut (envoi depuis l'application coupé, sans preuve), coupé, en pause, ou sans preuve : le service ne rembourse rien, l'équipe ne lit rien.
+    const jeux: Record<string, string>[] = [{}, { geste_remboursement: 'coupe' }, { mode_cron: 'envoi' }, { ...AUTO, preuve_refundcreate: 'non' }, { ...AUTO, interrupteur_arret: 'oui' }];
+    for (const j of jeux) {
+      const x = carteAction('remboursement', await reglages(j), VERSION);
+      assert.ok(!['apres_clic', 'auto', 'auto_plafond_atteint'].includes(x.effet.code), JSON.stringify(j));
+      assert.equal(x.perimetre!.equipe, null, JSON.stringify(j));
+    }
+    for (const j of [AUTO, { ...AUTO, remboursement_perimetre: 'fiches_a_montant' }, { ...AUTO, geste_remboursement: 'confirme', envoi_manuel_actif: 'oui' }]) {
+      const x = carteAction('remboursement', await reglages(j), VERSION);
+      assert.ok(x.perimetre!.equipe !== null, JSON.stringify(j));
+      assert.doesNotMatch(x.perimetre!.equipe!, /montant ferme|Fiches remboursées par le service/);
+      assert.deepEqual(motsInterdits(x.perimetre!.equipe!), []);
+    }
+  });
+  it('limites de la réponse tirée de la base : par tournée (le compte repart à chaque tournée, jamais à minuit) et par jour (minuit)', () => {
+    const t = phrasesPlafond('reponse_base_max_par_passage');
+    assert.match(t.avec, /chaque tournée/);
+    assert.doesNotMatch(t.avec, /minuit|créneau/);
+    assert.match(phrasesPlafond('reponse_base_max_par_jour').avec, /minuit, heure de Paris/);
+    for (const k of ['reponse_base_max_par_passage', 'reponse_base_max_par_jour']) for (const x of Object.values(phrasesPlafond(k))) assert.deepEqual(motsInterdits(x), [], x);
   });
 });

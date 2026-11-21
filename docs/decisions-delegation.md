@@ -516,6 +516,23 @@ jamais une adresse gardée ; T47 dit « le produit commandé » ou « les produi
 invité) : un renvoi créé à la main n'est jamais jugé conforme, une personne vérifie ; un n° de renvoi déjà noté sur une autre fiche est refusé (deux
 réponses n'annoncent jamais le même renvoi) ; un renvoi déjà traité sur la commande (refusé, fait, clos) se dit tel quel, jamais « déjà ouvert ».
 
+**H13 (2026-11-21) : périmètre du remboursement par le service devenu réglage visible.** Décision de Simon : « toute condition restante doit être un
+réglage visible ». La limite écrite en dur (`core/remboursement.ts` `remboursementPermis`, refus `hors_annulation_du_service` : seulement les fiches nées
+d'une annulation faite par le service) devient le réglage `remboursement_perimetre` (`core/gestes-positions.ts`) : `annulations_du_service`, valeur par
+défaut et valeur d'une clé absente (comportement d'avant) ; `fiches_a_montant`, toute fiche dont la règle donne un montant ferme. Réglage d'argent :
+administration seule dans les deux sens, panneau qui nomme l'effet réel de l'autre valeur (`core/gestes.ts` `effetReel`), journalisé (`panneau`) ;
+illisible : le défaut étroit. Il est affiché sur la carte du remboursement de `/reglages` et lu par l'exécuteur et par la fiche avec la même fonction
+(`core/remboursement.ts` `ficheDansLePerimetre`, appelée par `remboursementPermis`, `jobs/actions.ts` `rembourserUne` et `lib/gestes-ecran.ts`
+`modeRemboursement`), sur les deux chemins (« à confirmer » et automatique). Restent inchangés : règle exécutable (`REGLES_EXECUTABLES`, seule
+l'annulation avant expédition, donc la valeur large ne couvre que les commandes annulées avant l'expédition sans l'annulation du service), en
+automatique une annulation du service liée relue faite, montant ferme,
+preuve `preuve_refundcreate`, version d'API, relecture juste avant (commande annulée, payée, remboursable, montant suggéré égal, un seul paiement),
+plafonds, intention réservée, issue ambiguë jamais rejouée, jamais deux fois. Choix de cette délégation : une fiche sans annulation liée n'est
+remboursée par le service que si la réponse à la cliente a une conversation sûre (`store/remboursements.ts` `FIL_DE_FICHE` : le dossier n'a qu'un fil,
+avec une décision du routeur sur un vrai message) ; T53 part sur ce fil après le remboursement relu, une seule fois ; deux fils ou plus : une personne
+rembourse (compté `remboursement_sans_conversation_sure`). Une fiche sans annulation liée remboursée par une personne ne déclenche toujours aucune T53.
+Configuration par défaut : aucune lecture ni écriture dehors pour ces fiches (prouvé par test, doublures et vrai branchement avec fetch bouchonné).
+
 Décisions de H13, fin (conception `h12/h13-fin.md` §10) :
 
 | Décision | Question | Choix retenu |

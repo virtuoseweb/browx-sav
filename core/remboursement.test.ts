@@ -4,7 +4,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { conclureRemboursement, constatRelecture, euros, FORMULES, incoherenceDe, MANQUES, montantPropose, montantsPourFiche, motifRefus, REGLES_REMBOURSEMENT, STATUTS_PAYES } from './remboursement.ts';
 import type { EntreeRemboursement, FaitsRemboursement, LectureMontants } from './remboursement.ts';
-import { ETATS_FICHE, ETATS_TENANT_LA_COMMANDE, REFUS_PLAFOND_DURABLES, REGLES_EXECUTABLES, apresAnnulation, cheminRemboursement, montantShopify, plafondRemboursement, remboursementPermis, versionApiPermise } from './remboursement.ts';
+import { ETATS_FICHE, ETATS_TENANT_LA_COMMANDE, REFUS_PLAFOND_DURABLES, REGLES_EXECUTABLES, apresAnnulation, cheminRemboursement, ficheDansLePerimetre, montantShopify, plafondRemboursement, remboursementPermis, versionApiPermise } from './remboursement.ts';
 
 const commande = (p: Partial<NonNullable<FaitsRemboursement['commande']>> = {}): NonNullable<FaitsRemboursement['commande']> => ({
   annulee: false, remboursement: false, articleRembourse: false, etat: 40, colise: false, fulfillment: 'UNFULFILLED', ...p,
@@ -243,7 +243,7 @@ describe('H13 : remboursement par le service (refundCreate), règles pures', () 
   });
 
   const OK: EntreeRemboursement = {
-    position: 'auto', preuve: true, versionApi: '2026-01', clicDonne: false,
+    position: 'auto', perimetre: 'annulations_du_service', preuve: true, versionApi: '2026-01', clicDonne: false,
     fiche: { regle: 'annulation_avant_expedition', etat: 'a_valider', montantProposeCentimes: 2990, manques: [], dejaRembourseCentimes: 0, gesteId: 7, gesteFait: true },
     relu: { annulee: true, statutFinancier: 'PAID', remboursable: true, devisePaiement: 'EUR', dejaRembourseCentimes: 0, suggereCentimes: 2990,
       transactions: [{ gateway: 'shopify_payments', parentId: 'gid://shopify/OrderTransaction/1', maxCentimes: 2990 }] },
@@ -271,8 +271,26 @@ describe('H13 : remboursement par le service (refundCreate), règles pures', () 
     assert.equal(code({ fiche: { manques: ['produits'] } }), 'montant_absent');
     assert.equal(code({ fiche: { gesteId: null } }), 'hors_annulation_du_service');
     assert.equal(code({ fiche: { gesteFait: false } }), 'hors_annulation_du_service');
-    assert.equal(code({ position: 'confirme', fiche: { gesteId: null } }), 'clic_manquant', 'à confirmer : toute fiche, mais seulement après le clic');
-    assert.equal(code({ position: 'confirme', clicDonne: true, fiche: { gesteId: null } }), 'permis');
+    // Périmètre réglé (H13, `remboursement_perimetre`) : par défaut, le service ne rembourse que les annulations qu'il a faites, sur les deux chemins.
+    assert.equal(code({ position: 'confirme', clicDonne: true, fiche: { gesteId: null } }), 'hors_annulation_du_service', 'à confirmer aussi : défaut étroit');
+    assert.equal(code({ position: 'confirme', clicDonne: true, fiche: { gesteFait: false } }), 'permis', 'à confirmer, annulation liée pas encore relue faite : comme avant');
+  });
+  it('H13, périmètre réglé : valeur large = toute fiche dont la règle donne un montant, sur les deux chemins ; le reste ne bouge pas', () => {
+    assert.equal(ficheDansLePerimetre('annulations_du_service', { gesteId: 7 }), true);
+    assert.equal(ficheDansLePerimetre('annulations_du_service', { gesteId: null }), false);
+    assert.equal(ficheDansLePerimetre('fiches_a_montant', { gesteId: null }), true);
+    const large = { perimetre: 'fiches_a_montant' as const };
+    assert.equal(code({ ...large, fiche: { gesteId: null, gesteFait: false } }), 'permis', 'automatique, fiche sans annulation du service');
+    assert.equal(code({ ...large, position: 'confirme', clicDonne: true, fiche: { gesteId: null, gesteFait: false } }), 'permis');
+    assert.equal(code({ ...large, position: 'confirme', fiche: { gesteId: null } }), 'clic_manquant');
+    assert.equal(code({ ...large, fiche: { gesteFait: false } }), 'hors_annulation_du_service', 'automatique : une annulation liée en cours attend toujours');
+    // Tous les autres invariants restent : règle exécutable, montant ferme, relecture, plafonds.
+    assert.equal(code({ ...large, fiche: { gesteId: null, regle: 'perte_choix' } }), 'regle_non_executable');
+    assert.equal(code({ ...large, fiche: { gesteId: null, montantProposeCentimes: null } }), 'montant_absent');
+    assert.equal(code({ ...large, fiche: { gesteId: null }, relu: { annulee: false } }), 'non_annulee');
+    assert.equal(code({ ...large, fiche: { gesteId: null }, relu: { suggereCentimes: 2989 } }), 'montant_change');
+    assert.equal(code({ ...large, fiche: { gesteId: null }, plafonds: { parJourCentimes: null } }), 'plafond_vide');
+    assert.equal(code({ ...large, fiche: { gesteId: null }, sommeDuJourCentimes: 7011 }), 'plafond_atteint');
   });
   it('faits relus juste avant l\'appel : chaque écart arrête', () => {
     assert.equal(code({ relu: { annulee: false } }), 'non_annulee');

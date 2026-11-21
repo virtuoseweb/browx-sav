@@ -6,7 +6,7 @@
 import { sql } from 'drizzle-orm';
 import { boolean, check, index, integer, jsonb, pgTable, text, timestamp, unique, uniqueIndex } from 'drizzle-orm/pg-core';
 import { ETATS_FICHE, ETATS_TENANT_LA_COMMANDE, MANQUES, REGLES_REMBOURSEMENT } from '../core/remboursement.ts';
-import { dossiers } from './schema.ts';
+import { decisions, dossiers } from './schema.ts';
 import { gestes } from './schema-gestes.ts';
 
 const instant = (nom: string) => timestamp(nom, { withTimezone: true, mode: 'date' });
@@ -45,12 +45,16 @@ export const fichesRemboursement = pgTable('fiches_remboursement', {
   cleIdempotence: text('cle_idempotence'),
   detail: text('detail'),
   rembourseLe: instant('rembourse_le'), // intention écrite (rembourse_en_cours) : heure ; compte dans la somme du jour
+  // Migration 0056 (revue de la page Réglages) : conversation sûre figée à la réservation d'une fiche sans annulation du service (FIL_DE_FICHE) ; la
+  // décision porte le fil, le message auquel T53 répond et le demandeur haché. Effacée sur un refus sûr ; null pour toute autre fiche.
+  decisionConversationId: integer('decision_conversation_id').references(() => decisions.id),
 }, (t) => [
   // Aucune fiche en double pour une même commande et une même règle ; une seule fiche ouverte par commande (registre). Fiches simulées à part.
   unique('fiches_remboursement_commande_regle').on(t.commande, t.regle, t.simulee),
   uniqueIndex('fiches_remboursement_ouverte').on(t.commande, t.simulee).where(sql`${t.etat} in (${liste(ETATS_TENANT_LA_COMMANDE)})`),
   uniqueIndex('fiches_remboursement_cle_idempotence').on(t.cleIdempotence),
   check('fiches_remboursement_geste', sql`${t.gesteId} is null or not ${t.simulee}`),
+  check('fiches_remboursement_conversation_reelle', sql`${t.decisionConversationId} is null or not ${t.simulee}`),
   check('fiches_remboursement_refund_id', sql`${t.refundId} is null or ${t.refundId} ~ '^gid://shopify/Refund/[0-9]{1,20}$'`),
   check('fiches_remboursement_cle_idempotence', sql`${t.cleIdempotence} is null or ${t.cleIdempotence} ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'`),
   check('fiches_remboursement_detail', sql`${t.detail} is null or ${t.detail} ~ '^[a-z0-9_]{1,60}$'`),

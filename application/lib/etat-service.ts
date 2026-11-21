@@ -74,6 +74,8 @@ export function compteurConnaissance(n: number | null): { texte: string; libelle
 const RANG_MODE: readonly ModePassage[] = ['ombre', 'brouillon', 'envoi'];
 
 export type EtatSujet = keyof typeof ETAT_SUJET_EQUIPE;
+// Famille de l'état d'un sujet : la barre du haut et /reglages lisent la même table.
+export const FAMILLE_SUJET: Record<EtatSujet, Famille> = { observe: 'etat-ombre', prepare: 'etat-brouillon', repond: 'etat-envoi', pause: 'etat-attention' };
 export interface SujetLu { flux: string; sujet: string; etat: EtatSujet; texte: string }
 
 export interface EntreeEtat {
@@ -96,6 +98,9 @@ export interface PhraseEtat {
   sujets: SujetLu[];
   // L'arrêt est lu « actif » : le bouton « Mettre en pause » ne s'affiche pas.
   arretActif: boolean;
+  // Ce que deviennent les réponses de l'équipe (dernière phrase de `longue`, ou celle que porte « J'observe ») ; null en pause ou illisible.
+  // /reglages la montre dans la rangée « Vos envois depuis l'application », jamais en tête.
+  vosReponses: string | null;
 }
 
 // Mode effectif d'un sujet : le plus bas du mode des passages planifiés et du mode du sujet (store/db.ts, modeEffectif, pour une décision libre).
@@ -111,13 +116,22 @@ export function etatDuSujet(cron: ModePassage, sujet: ModePassage, envoiActif: b
   return disjoncteur === 'ouvert' ? 'pause' : 'repond';
 }
 
+// Phrase d'un sujet sous son état (/reglages, rangée du sujet) : les phrases de la phrase longue, pour ce seul sujet.
+export function phraseSujet(flux: string, etat: EtatSujet): string {
+  const s = listeSujets([flux]);
+  if (etat === 'repond') return PHRASES_ETAT_SUJETS.repondSeule(s);
+  if (etat === 'prepare') return PHRASES_ETAT_SUJETS.prepare(s);
+  if (etat === 'pause') return PHRASES_ETAT_SUJETS.enPause(s, 1);
+  return PHRASES_ETAT_SUJETS.observe(s);
+}
+
 // « au suivi de colis », « au suivi de colis et aux demandes de rétractation », « a, b et c ».
 export function listeSujets(flux: readonly string[]): string {
   const c = flux.map((f) => SUJETS_COMPLEMENT[f] ?? 'aux autres demandes');
   return c.length <= 1 ? (c[0] ?? '') : `${c.slice(0, -1).join(', ')} et ${c.at(-1)}`;
 }
 
-const ILLISIBLE: Omit<PhraseEtat, 'arretActif'> = {
+const ILLISIBLE: Omit<PhraseEtat, 'arretActif' | 'vosReponses'> = {
   cas: 'illisible', courte: PHRASES_ETAT.illisible.courte, longue: [PHRASES_ETAT.illisible.longue], famille: 'etat-echec', sujets: [],
 };
 
@@ -125,11 +139,11 @@ export function phraseEtat(e: EntreeEtat): PhraseEtat {
   const r = e.reglages;
   // Arrêt lu « actif » : pause, même si une autre valeur est illisible (rien ne part, c'est vrai).
   if (r !== null && 'valeur' in r.arret && r.arret.valeur) {
-    return { cas: 'pause', courte: PHRASES_ETAT.pause.courte, longue: [PHRASES_ETAT.pause.longue], famille: 'etat-echec', sujets: [], arretActif: true };
+    return { cas: 'pause', courte: PHRASES_ETAT.pause.courte, longue: [PHRASES_ETAT.pause.longue], famille: 'etat-echec', sujets: [], arretActif: true, vosReponses: null };
   }
   // Toute valeur nécessaire illisible : la ligne illisible, jamais une position supposée.
   if (r === null || !('valeur' in r.arret) || !('valeur' in r.envoiActif) || !('valeur' in r.modeCron) || !('valeur' in e.envoiManuelActif)
-    || r.flux.some((f) => !('valeur' in f.mode) || !('valeur' in f.disjoncteur))) return { ...ILLISIBLE, arretActif: false };
+    || r.flux.some((f) => !('valeur' in f.mode) || !('valeur' in f.disjoncteur))) return { ...ILLISIBLE, arretActif: false, vosReponses: null };
   const cron = r.modeCron.valeur;
   const envoiActif = r.envoiActif.valeur;
   const sujets: SujetLu[] = r.flux.map((f) => {
@@ -142,9 +156,10 @@ export function phraseEtat(e: EntreeEtat): PhraseEtat {
   const immediat = e.jeton && e.departImmediat;
 
   const observe = !manuel ? PHRASES_ETAT.observeEnvoiCoupe : immediat ? PHRASES_ETAT.observeDepartImmediat : PHRASES_ETAT.observeDepartTournee;
+  const vosReponses = !manuel ? PHRASES_ETAT_SUJETS.vosReponsesCoupe : immediat ? PHRASES_ETAT_SUJETS.vosReponsesImmediat : PHRASES_ETAT_SUJETS.vosReponsesTournee;
   // J'observe partout, aucun sujet en pause : les trois lignes de la table, mot pour mot.
   if (repond.length === 0 && prepare.length === 0 && pause.length === 0) {
-    return { cas: 'marche', courte: observe.courte, longue: [observe.longue], famille: 'etat-ombre', sujets, arretActif: false };
+    return { cas: 'marche', courte: observe.courte, longue: [observe.longue], famille: 'etat-ombre', sujets, arretActif: false, vosReponses };
   }
   let courte = repond.length > 0 ? PHRASES_ETAT.repondSeule.courte : prepare.length > 0 ? PHRASES_ETAT_SUJETS.prepareCourte : observe.courte;
   let famille: Famille = repond.length > 0 ? 'etat-envoi' : prepare.length > 0 ? 'etat-brouillon' : 'etat-ombre';
@@ -157,6 +172,6 @@ export function phraseEtat(e: EntreeEtat): PhraseEtat {
     famille = 'etat-attention';
     longue.push(PHRASES_ETAT_SUJETS.enPause(listeSujets(pause), pause.length));
   }
-  longue.push(!manuel ? PHRASES_ETAT_SUJETS.vosReponsesCoupe : immediat ? PHRASES_ETAT_SUJETS.vosReponsesImmediat : PHRASES_ETAT_SUJETS.vosReponsesTournee);
-  return { cas: 'marche', courte, longue, famille, sujets, arretActif: false };
+  longue.push(vosReponses);
+  return { cas: 'marche', courte, longue, famille, sujets, arretActif: false, vosReponses };
 }

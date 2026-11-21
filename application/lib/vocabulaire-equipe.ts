@@ -539,7 +539,7 @@ export const REFUS_REGLAGE = {
   confirmation_requise: 'Cochez la case de confirmation pour continuer.',
   verification_requise: 'Cochez la vérification pour continuer.',
   auteur_invalide: RECONNEXION,
-  panneau_requis: 'Cochez la case « Ce qui partira seul » pour continuer.',
+  panneau_requis: 'Cochez la case de confirmation.',
 } as const satisfies Record<CodeRefusReglage, string>;
 
 // Prendre la main, rendre au service (store/reglages.ts, CodeRefusMain).
@@ -607,6 +607,8 @@ export const PHRASES_ETAT_SUJETS = {
   prepare: (sujets: string) => `Je prépare pour essai les réponses ${sujets} : vous les voyez en brouillon dans Gmail, adressées à la boîte SAV. Elles ne partent jamais vers la cliente.`,
   // La cause d'un sujet en pause n'est pas lue (pause automatique ou à la main) : la phrase ne l'affirme pas.
   enPause: (sujets: string, n: number) => `Je ne réponds plus seule ${sujets} : ${n > 1 ? 'ces sujets sont' : 'ce sujet est'} en pause. Simon regarde.`,
+  // J'observe (/reglages, phrase sous un sujet) : le service lit et trie, la demande revient à l'équipe.
+  observe: (sujets: string) => `Je ne réponds pas seule ${sujets} : je lis et je trie ces demandes, elles vous reviennent.`,
   courteEnPause: (n: number) => (n > 1 ? `, ${n} sujets en pause` : PHRASES_ETAT.sujetEnPause.courte),
   vosReponsesImmediat: 'Vos réponses partent dans quelques minutes.',
   vosReponsesTournee: 'Vos réponses partent avec la tournée de 11 h ou de 16 h.',

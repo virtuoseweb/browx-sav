@@ -391,10 +391,12 @@ export async function sommeServiceDuJour(db: Lecteur, debutJour: Date): Promise<
 
 // Intention avant refundCreate (§5.3 étape 5) : dans UNE transaction, sous verrou consultatif du jour, la somme engagée est relue (faites + en cours +
 // ambiguës) ; si le plafond du jour le permet (null : position confirmée, aucun plafond jugé ici), la fiche passe `rembourse_en_cours` avec une clé
-// d'idempotence neuve (UUID, correction 14), envoyée telle quelle à refundCreate. Un second passage ne la reprend jamais (`pris`).
+// d'idempotence neuve (UUID, correction 14), envoyée telle quelle à refundCreate. Un second passage ne la reprend jamais (`pris`). Fiche sans annulation
+// du service : sa conversation sûre (décision lue par FIL_DE_FICHE) est figée dans la même écriture (migration 0056) ; un fil rattaché plus tard au
+// dossier ne change plus ni la relecture d'une issue inconnue ni la conversation de T53.
 export type IssueReservation = { ok: true; cle: string } | { ok: false; code: 'pris' | 'plafond_atteint' };
 export async function reserverRemboursement(
-  db: Pick<Db, 'transaction'>, r: { id: number; plafondJourCentimes: number | null; debutJour: Date; maintenant: Date },
+  db: Pick<Db, 'transaction'>, r: { id: number; plafondJourCentimes: number | null; debutJour: Date; maintenant: Date; decisionConversation?: number | null },
 ): Promise<IssueReservation> {
   const t = fichesRemboursement;
   return db.transaction(async (tx) => {
@@ -404,7 +406,8 @@ export async function reserverRemboursement(
     if (f === undefined || f.montant === null) return { ok: false, code: 'pris' } as const;
     if (r.plafondJourCentimes !== null && (await sommeServiceDuJour(tx, r.debutJour)) + f.montant > r.plafondJourCentimes) return { ok: false, code: 'plafond_atteint' } as const;
     const cle = randomUUID();
-    await tx.update(t).set({ etat: 'rembourse_en_cours', faiteParService: true, cleIdempotence: cle, rembourseLe: r.maintenant, detail: null }).where(eq(t.id, r.id));
+    await tx.update(t).set({ etat: 'rembourse_en_cours', faiteParService: true, cleIdempotence: cle, rembourseLe: r.maintenant, detail: null, decisionConversationId: r.decisionConversation ?? null })
+      .where(eq(t.id, r.id));
     return { ok: true, cle } as const;
   });
 }
@@ -419,15 +422,16 @@ export async function issueRemboursementService(db: Pick<Db, 'update'>, id: numb
     ? { etat: 'faite', faiteLe: maintenant, refundId: i.refundId, differenceRelueCentimes: i.differenceCentimes, detail: null }
     : i.statut === 'ambigu'
       ? { etat: 'ambigu', detail: i.detail }
-      : { etat: sql`case when ${t.valideePar} is null then 'a_valider' else 'a_faire_shopify' end`, faiteParService: false, cleIdempotence: null, rembourseLe: null, detail: i.detail };
+      : { etat: sql`case when ${t.valideePar} is null then 'a_valider' else 'a_faire_shopify' end`, faiteParService: false, cleIdempotence: null, rembourseLe: null, detail: i.detail, decisionConversationId: null };
   const r = await db.update(t).set(set).where(and(eq(t.id, id), eq(t.etat, depuis), eq(t.faiteParService, true))).returning({ id: t.id });
   return r.length > 0;
 }
 
 // --- H13, lot X : lectures de l'exécuteur (jobs/actions.ts traiterRemboursements) ---
 // Fiche que le service peut rembourser ou relire, avec le geste d'annulation lié (son fil porte la réponse T53) : réelle, règle exécutable, et à
-// valider, validée ou d'issue inconnue (`ambigu`, relue jamais rejouée). Une fiche sans geste lié n'est rendue que pour être comptée (jamais
-// remboursée par le service : rien ne dirait à la cliente que l'argent est rendu).
+// valider, validée ou d'issue inconnue (`ambigu`, relue jamais rejouée). Périmètre réglé (H13, `remboursement_perimetre`) : une fiche SANS geste
+// n'est remboursée par le service que si sa conversation est sûre (FIL_DE_FICHE ci-dessous) ; sinon ses champs de fil restent nuls et l'exécuteur
+// la laisse à une personne (rien ne dirait à la cliente que l'argent est rendu).
 export interface FicheAExecuter {
   id: number;
   dossierId: number;
@@ -448,14 +452,42 @@ export interface FicheAExecuter {
   demandeurHache: string | null;
 }
 type LecteurSql = Pick<Db, 'execute'>;
+// Conversation d'une fiche sans geste (H13, périmètre réglé), UNE définition pour l'exécuteur et l'écran (filsConnusDesFiches) : le dossier de la fiche
+// n'a qu'un seul fil (deux ou plus : ambigu, aucun), et ce fil a une décision du routeur sur un vrai message (jamais une ligne de l'exécuteur, dont la
+// clé tient lieu de message : store/tableau.ts PREFIXES_EXECUTEUR, égalité vérifiée par store/remboursements.test.ts) ; la dernière donne le message
+// auquel T53 répond et le demandeur haché. Alias `f` (fiche) requis ; rend `dd` (décision, avec son fil). Fiche réservée par le service (migration
+// 0056) : la décision figée à la réservation, jamais recalculée (un second fil rattaché après coup ne la rend pas ambiguë).
+// Vérification de la page Réglages : une seule T53 par fil (index des envois). Tant que le service n'a pas réservé la fiche (`faite_par_service`), sa conversation n'est donc sûre que
+// si aucune autre fiche réelle encore vivante (ni refusée ni sans objet) ne vise ce fil et qu'aucune T53 n'y est déjà écrite ; sinon le service
+// rembourserait deux fois pour un seul message, au montant de la première : les deux fiches restent à une personne.
+export const PREFIXES_CLES_EXECUTEUR = ['envoi', 'ticket', 'decision', 'manuel', 'attente', 'geste'] as const;
+const CLE_EXECUTEUR = sql.raw(`'^(${PREFIXES_CLES_EXECUTEUR.join('|')}):'`);
+const FIL_DE_FICHE = sql`left join lateral (
+      select u.fil_id from (
+        select min(df.fil_id) as fil_id from dossiers_fils df where df.dossier_id = f.dossier_id and f.geste_id is null and f.decision_conversation_id is null having count(*) = 1
+      ) u
+      where f.faite_par_service or (not exists (select 1 from envois e where e.fil_id = u.fil_id and e.code_message = 'T53')
+        and not exists (select 1 from fiches_remboursement o
+          left join gestes og on og.id = o.geste_id
+          left join decisions od on od.id = o.decision_conversation_id
+          where o.id <> f.id and not o.simulee and o.etat not in ('refusee', 'sans_objet')
+            and (og.fil_id = u.fil_id or od.fil_id = u.fil_id or exists (select 1 from dossiers_fils odf where odf.dossier_id = o.dossier_id and odf.fil_id = u.fil_id))))
+    ) seul on true
+    left join lateral (
+      select x.id, x.fil_id, x.message_gmail, x.demandeur_hache from decisions x
+      where f.geste_id is null and (x.id = f.decision_conversation_id or (f.decision_conversation_id is null and x.fil_id = seul.fil_id and x.message_gmail !~ ${CLE_EXECUTEUR}))
+      order by x.id desc limit 1
+    ) dd on true`;
 async function fichesAvecGeste(db: LecteurSql, condition: ReturnType<typeof sql>): Promise<FicheAExecuter[]> {
   const r = await db.execute(sql`select f.id, f.dossier_id as "dossierId", f.commande, f.regle, f.etat, f.montant_propose_centimes as "montantProposeCentimes",
       f.manques, f.deja_rembourse_centimes as "dejaRembourseCentimes", f.validee_par as "valideePar", f.faite_par_service as "faiteParService",
       f.difference_relue_centimes as "differenceRelueCentimes", f.geste_id as "gesteId", coalesce(g.etat = 'fait', false) as "gesteFait",
-      g.fil_id as "filId", g.message_gmail as "messageGmail", g.decision_id as "decisionId", d.demandeur_hache as "demandeurHache"
+      coalesce(g.fil_id, dd.fil_id) as "filId", coalesce(g.message_gmail, dd.message_gmail) as "messageGmail",
+      coalesce(g.decision_id, dd.id) as "decisionId", coalesce(d.demandeur_hache, dd.demandeur_hache) as "demandeurHache"
     from fiches_remboursement f
     left join gestes g on g.id = f.geste_id and not g.simule
     left join decisions d on d.id = g.decision_id
+    ${FIL_DE_FICHE}
     where not f.simulee and ${condition}
     order by f.id`);
   return (r as unknown as Record<string, unknown>[]).map((x) => ({ ...x, manques: (x.manques ?? []) as string[] }) as unknown as FicheAExecuter);
@@ -480,10 +512,23 @@ export function fichesRembourseEnCours(db: LecteurSql): Promise<FicheAExecuter[]
 }
 // Fiches faites (par une personne après « Je l'ai fait dans Shopify », ou par le service) nées d'une annulation du service, avec une hausse relue,
 // dont le fil n'a encore aucune ligne T53 : la réponse est à planifier (H12-T53-PLANIFICATION). Une seule T53 par fil (index envois fil et code).
+// Périmètre réglé (H13) : une fiche sans geste remboursée PAR LE SERVICE, conversation sûre (FIL_DE_FICHE), reçoit aussi sa T53 ; faite par une
+// personne, rien ne change (la personne prévient la cliente, comme avant).
 export function fichesFaitesSansReponse(db: LecteurSql): Promise<FicheAExecuter[]> {
-  return fichesAvecGeste(db, sql`f.etat = 'faite' and f.geste_id is not null and f.difference_relue_centimes > 0
-    and not exists (select 1 from envois e where e.fil_id = g.fil_id and e.code_message = 'T53')`);
+  return fichesAvecGeste(db, sql`f.etat = 'faite' and f.difference_relue_centimes > 0
+    and (f.geste_id is not null or (f.faite_par_service and dd.id is not null))
+    and not exists (select 1 from envois e where e.fil_id = coalesce(g.fil_id, dd.fil_id) and e.code_message = 'T53')`);
 }
 export async function ficheDuGeste(db: LecteurSql, gesteId: number): Promise<FicheAExecuter | null> {
   return (await fichesAvecGeste(db, sql`f.geste_id = ${gesteId}`))[0] ?? null;
+}
+// T53 d'une fiche sans geste (H13, périmètre réglé) : la fiche remboursée par le service dont la conversation sûre est ce fil.
+export async function ficheSansGesteDuFil(db: LecteurSql, filId: string): Promise<FicheAExecuter | null> {
+  return (await fichesAvecGeste(db, sql`f.geste_id is null and f.faite_par_service and dd.fil_id = ${filId}`))[0] ?? null;
+}
+// Écran (lib/gestes-page.ts modesDesFiches) : même définition que l'exécuteur. `filConnu` : la réponse à la cliente a une conversation sûre.
+export async function filsConnusDesFiches(db: LecteurSql, ids: readonly number[]): Promise<Map<number, { filConnu: boolean }>> {
+  if (ids.length === 0) return new Map();
+  const l = await fichesAvecGeste(db, sql`f.id in (${sql.join(ids.map((i) => sql`${i}`), sql`, `)})`);
+  return new Map(l.map((f) => [f.id, { filConnu: f.filId !== null && f.decisionId !== null && f.messageGmail !== null }]));
 }
