@@ -8,7 +8,7 @@ import { conclureGeste } from './gestes.ts';
 import type { TypeGeste, VoieGeste } from './gestes.ts';
 import { conclureRemboursement } from './remboursement.ts';
 import type { MontantsLus, RegleRemboursement } from './remboursement.ts';
-import { lexiqueAdresse } from './route.ts';
+import { lexiqueAdresse, manqueRenvoyable, renvoiContredit } from './route.ts';
 import type { Entree, Sortie } from './route/types.ts';
 
 // MOTEUR-ROUTES-OMBRE : sortie d'un rang sans le choix du moteur. Une étape moteur_* dont la route n'est plus l'exception (choix, valeur à renseigner)
@@ -37,6 +37,21 @@ export function gesteDeDecision(
     shopify: { annulee: c.annulee, expedition: c.fulfillment, financier: c.statutFinancier ?? null, rembourse: c.remboursement || c.articleRembourse, retour: c.retourExistant },
   });
   return 'aucun' in conclusion ? null : { commande: numero, type: conclusion.type, voie: conclusion.voie };
+}
+
+// Renvoi sur manque prouvé (lot V2, D-V2) : la sortie du routeur seule (motif `article_manquant_renvoi`, route flux_3) et la commande qu'elle a retenue. Les
+// conditions de fait et la voie 1 sont RELUES sur l'entrée (manqueRenvoyable, la même fonction que le routeur) : jamais un renvoi sur la foi du seul motif.
+// Rend le n° de la commande et les lignes manquantes (SKU, quantité) à renvoyer ; null sinon. Le constat est `manque_prouve_lignes`, posé par l'exécuteur.
+export function renvoiDeDecision(entree: Entree | null | undefined, s: Sortie): { commande: string; lignes: { sku: string; quantite: number }[] } | null {
+  if (entree === null || entree === undefined) return null;
+  const r = sortieDuRouteurSeul(s);
+  const numero = s.diagnostic.numeroRetenu;
+  if (r.route !== 'flux_3' || r.motif !== 'article_manquant_renvoi' || numero === null || s.diagnostic.numeroFaible) return null;
+  const c = entree.commandes[numero];
+  if (c === undefined || !(c.emailIdentique && entree.expediteur.authentifie && !entree.expediteur.replyToDifferent)) return null;
+  if (!manqueRenvoyable(c, entree.messages[0]?.recuLe ?? null) || c.manque == null) return null;
+  if (renvoiContredit(entree.messages.map((m) => m.texte).join('\n'))) return null; // demande d'argent ou refus du renvoi : jamais renvoyer contre la demande écrite
+  return { commande: numero, lignes: c.manque.map((l) => ({ sku: l.sku, quantite: l.quantite })) };
 }
 
 // Montants : le « déjà remboursé » connu du routeur (la conclusion exige une commande sans remboursement, donc 0) ; les autres montants sont lus ensuite

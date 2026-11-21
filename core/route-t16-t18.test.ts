@@ -3,7 +3,7 @@
 // (n°, prénoms, codes postaux fictifs). Chaque refus part du cas juste et ne change qu'un facteur : le motif exact est vérifié.
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { MESSAGES_ATTENTE, MESSAGES_BLOQUES, MODELES, NATURE_APRES_T9, router } from './route.ts';
+import { BROUILLONS_BROWX, MESSAGES_ATTENTE, MODELES, NATURE_APRES_T9, router } from './route.ts';
 import type { AutreCommande, CommandeLue, Entree, Signal, Sortie, SortieClassifieur } from './route.ts';
 import { SORTIES, cleDeSortie } from './route/graphe.ts';
 import { champCommandeNeutre } from './route/lexiques.ts';
@@ -78,8 +78,8 @@ const formulaire = (cat: string | null) => (e: Entree): void => {
 const SANS_NUMERO = { numero: null };
 
 describe('codes T16 et T18', () => {
-  it('ouverts (hors MESSAGES_BLOQUES) ; T16 est une demande (jamais après T9), T18 une réponse d\'attente', () => {
-    assert.ok(!MESSAGES_BLOQUES.includes('T16') && !MESSAGES_BLOQUES.includes('T18'));
+  it('ouverts (hors BROUILLONS_BROWX) ; T16 est une demande (jamais après T9), T18 une réponse d\'attente', () => {
+    assert.ok(!BROUILLONS_BROWX.includes('T16') && !BROUILLONS_BROWX.includes('T18'));
     assert.deepEqual(MESSAGES_ATTENTE, ['T15', 'T18']);
     assert.equal(NATURE_APRES_T9.T16, 'demande');
     assert.equal(MODELES.T16, 'client-produit-defectueux-photos');

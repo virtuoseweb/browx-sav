@@ -218,6 +218,7 @@ const MOTIFS: Record<string, string> = {
   remboursement_demande: 'Demande de remboursement, laissée à l\'équipe',
   // Erreur de produit
   erreur_preparation_justificatifs: 'Erreur de produit : justificatifs demandés',
+  article_manquant_renvoi: 'Article manquant prouvé : renvoi, puis réponse',
   erreur_preparation_hors_90: 'Erreur de produit, commande pas encore livrée',
   colis_multiples_c8: 'Erreur de produit, plusieurs colis',
   commande_incomplete_r10: 'Erreur de produit : commande incomplète',
@@ -238,6 +239,8 @@ const MOTIFS: Record<string, string> = {
   trop_tard_colis_immobile: 'Trop tard, mais colis immobile',
   // Question sur un produit (T15, lot 5) : réponse d'attente, l'équipe répond ensuite
   question_produit_attente: 'Question sur un produit : réponse d\'attente',
+  // Lot V4 : le moteur de conversation choisit T15 pour une question libre sur un produit, sans commande (variante `moteur`, jamais émis par le routeur).
+  question_produit_libre: 'Question libre sur un produit : attente choisie par l\'IA',
   // Produit défectueux (T16) et partenariat (T18), lot 6 : demande de photos, réponse d'attente, et les cas laissés à l'équipe
   produit_defectueux_photos: 'Produit défectueux : demande de photos',
   photos_produit_recues: 'Photos du produit défectueux reçues',
@@ -283,6 +286,12 @@ function MOTIFS_ACTIONS(): Record<string, string> {
     geste_ordercreate_refuse: 'Shopify a refusé le renvoi : créez-le à la main', geste_ordercreate_ambigu: 'Renvoi sans réponse sûre : cherchez-le dans Shopify',
     geste_lignes_hors_commande: `${rien} : articles absents de la commande d'origine`,
     geste_renvoi_non_transmis: 'Renvoi pas expédié par Futurlog : voir MyFuturLog',
+    // Lot V5 : changement d'adresse automatique, la nouvelle adresse n'est pas encore saisie dans Shopify ; rien n'est demandé à Futurlog avant.
+    geste_saisie_adresse_attendue: 'Adresse à saisir dans Shopify : la cliente attend',
+    // Lot V2 (D-V2) : un manque prouvé par les lignes dont le renvoi n'a pas pu être préparé (jobs/actions.ts, preparer) ; la cliente n'a reçu aucune réponse.
+    geste_renvoi_manque_position_coupee: 'Manque prouvé, renvoi coupé : répondez à la cliente', geste_renvoi_manque_sans_lignes: 'Manque prouvé sans article lisible : répondez à la cliente',
+    geste_renvoi_manque_lignes_invalides: 'Manque prouvé, articles hors limites : répondez à la cliente', geste_renvoi_manque_sans_dossier: 'Manque prouvé sans dossier : répondez à la cliente',
+    geste_renvoi_manque_deja_ouvert: 'Manque prouvé, une action est déjà ouverte : répondez à la cliente',
     geste_renvoi_main_non_conforme_introuvable: 'Renvoi donné introuvable dans Shopify : numéro redemandé',
     geste_renvoi_main_non_conforme_meme_commande: 'Numéro de l\'origine donné : numéro redemandé',
     geste_renvoi_main_non_conforme_annulee: 'Renvoi donné annulé dans Shopify : numéro redemandé',
@@ -310,6 +319,19 @@ function MOTIFS_ACTIONS(): Record<string, string> {
 }
 
 const MOTIFS_ECRITURE: Record<string, string> = {
+  // Revue de la vague 3 : motifs levés par l'exécuteur qui n'avaient aucun libellé (jobs/actions.ts, lever et annuler).
+  ticket_ouvert_email_a_faire: 'Réclamation ouverte chez Futurlog : e-mail à la cliente à faire',
+  planification_en_echec: 'Planification de la réponse en échec : réponse à faire à la main',
+  planification_interrompue: 'Planification de la réponse interrompue : réponse à faire à la main',
+  envoi_refuse_brouillon_ferme: 'Réponse refusée à la planification : réponse type fermée (brouillons ouverts)',
+  envoi_non_planifie_rendu: 'Réponse non planifiée : texte non rendu',
+  envoi_non_replanifie: 'Réponse non replanifiée : ligne déjà prise ou partie',
+  envoi_annule_fil_repris: 'Réponse annulée : conversation reprise par une personne',
+  envoi_annule_reponse_reclamation_coupee: 'Réponse annulée : réponse aux réclamations coupée depuis la planification',
+  envoi_annule_reclamation_mail_futurlog_recu: 'Réponse annulée : Futurlog a répondu à la réclamation depuis la planification',
+  envoi_annule_reponse_reclamation_non_validee: 'Réponse annulée : texte de la réponse aux réclamations non validé à l\'envoi',
+  envoi_annule_reclamation_close: 'Réponse annulée : réclamation levée ou inconnue depuis la planification',
+  envoi_annule_reclamation_deja_repondue: 'Réponse annulée : une autre réponse sur la réclamation est déjà prévue ou partie',
   envoi_annule_brouillon_equipe_autre_fil: 'Réponse annulée : brouillon de l\'équipe sur un autre fil',
   // Lot 3 (2026-11-16) : suivi Futurlog relu juste avant l'envoi de T10, T11, T12 (jobs/actions.ts, suiviPermis).
   envoi_annule_etat_change: 'Réponse annulée : la commande a changé d\'étape depuis la décision',
@@ -326,6 +348,9 @@ const MOTIFS_ECRITURE: Record<string, string> = {
   envoi_annule_conversation_relance_hors_echeance: 'Réponse annulée : une relance ne part qu\'à son échéance',
   envoi_annule_conversation_sujet_pris: 'Réponse annulée : un autre e-mail est déjà prévu ou parti sur ce message',
   envoi_annule_ombre_seule: 'Réponse annulée : réponse type en ombre seule (T19 à T22), jamais envoyée par le service',
+  // Lot V4 : lignes planifiées avant le lot, ou refus à l\'exécution (jobs/actions.ts).
+  envoi_annule_brouillon_ferme: 'Réponse annulée : brouillon de la marque (T19 à T22) fermé au moment de l\'envoi',
+  envoi_annule_moteur_coupe: 'Réponse annulée : envoi du choix de l\'IA coupé au moment de l\'envoi',
   // Revue adverse du 2026-11-17, tour 2 : commande relue dans Shopify juste avant le ticket F2 ou F3 d'un dossier validé (jobs/actions.ts).
   ticket_commande_deja_traitee: 'Réclamation non envoyée : commande annulée, remboursée, retournée ou introuvable dans Shopify',
   ticket_commande_illisible: 'Réclamation non envoyée : commande illisible dans Shopify',
@@ -336,11 +361,28 @@ const MOTIFS_ECRITURE: Record<string, string> = {
   mail_futurlog_a_lire: 'Réponse de Futurlog à lire',
   // Lot B (store/suivi-reclamation.ts) : colis relu livré pendant une réclamation F1, position `equipe` de `suivi_reclamation_livre`.
   reclamation_colis_livre: 'Colis livré pendant une réclamation',
+  // Lot V3a (store/constats-lus.ts) : constat lu dans un e-mail de Futurlog. Les deux premiers sont la trace d'un constat fait par le service (aucune exception) ; les autres,
+  // un constat que le service n'a pas pu faire (la réponse de Futurlog reste à lire).
+  constat_lu_renvoi_prepare: 'Futurlog reconnaît l\'erreur : renvoi préparé par le service',
+  constat_lu_adresse_constatee: 'Futurlog a modifié l\'adresse : constat fait par le service',
+  constat_lu_position_coupee: 'Constat lu de Futurlog non appliqué : action coupée',
+  constat_lu_deja_ouvert: 'Constat lu de Futurlog non appliqué : renvoi déjà ouvert ou traité',
+  constat_lu_deja_constate: 'Constat lu de Futurlog non appliqué : constat déjà fait par une personne',
+  constat_lu_sans_lignes: 'Constat lu de Futurlog non appliqué : articles de la fiche absents ou invalides',
+  constat_lu_ticket_ferme: 'Constat lu de Futurlog non appliqué : réclamation déjà levée',
+  constat_lu_sans_geste: 'Constat lu de Futurlog non appliqué : aucune fiche en attente',
+  constat_lu_impossible: 'Constat lu de Futurlog non appliqué : réglage ou dossier illisible',
+  // Lot V5 (jobs/actions.ts, preparer) : l'annulation ou le changement d'adresse demandé n'a pas pu être préparé ; la cliente n'a reçu aucune réponse.
+  preparation_impossible_annulation: 'Annulation impossible à préparer : répondez à la cliente',
+  preparation_impossible_adresse: 'Changement d’adresse impossible à préparer : répondez à la cliente',
   // Lot L4 (jobs/echeances.ts) : échéance d'une conversation passée sans réponse de la cliente, rendue à l'équipe.
   echeance_sans_reponse: 'Échéance passée sans réponse de la cliente',
   // Revue H13 (M8) : exceptions levées par l'exécuteur (« Action close » : rien n'est fait) des actions et du remboursement (jobs/actions.ts exceptionGeste, exceptionFiche), en mots d'équipe.
   ...MOTIFS_ACTIONS(),
 };
+
+// Motifs levés par l'exécuteur (jobs/actions.ts : `envoi_annule_*`, `geste_*`, `remboursement_*`), un par clé de MOTIFS_ECRITURE : le test de vocabulaire-equipe.spec.ts exige un mot d'équipe pour chacun.
+export const MOTIFS_EXECUTEUR: readonly string[] = Object.keys(MOTIFS_ECRITURE);
 
 // Motifs que le routeur n'émet plus, gardés pour les décisions déjà en base (hors du graphe, donc hors de MOTIFS). Lot 3 (2026-11-16) : la garde
 // calendaire de T10 (15 jours) est remplacée par commande_en_preparation_en_retard (au plus 1 jour ouvré).

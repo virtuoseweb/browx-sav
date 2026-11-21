@@ -1,11 +1,11 @@
 // Parcours des gestes (h12/auto-parcours.md §7, lot H0.3) : P5, annulation avant expédition, en configuration de production (D0). Vrai `main`, vrais
 // dépôts, faux connecteurs stricts : en ombre, le geste n'est ni lu ni préparé dans Shopify (preparationReelle, jobs/actions.ts), aucun appel.
-// Les courses D1 (clic confirmerAction), A (chaîne sans clic), `ambigu: 1`, P8 et S0-11 attendent le faux Shopify des gestes et les clics par les
-// actions serveur (suivi H0-GESTES-CLICS) : déclarées en todo GESTES en fin de fichier. Sur base locale jetable : SAV_TEST_DATABASE_URL.
+// Les courses D1 (clic confirmerAction), A (chaîne sans clic), `ambigu: 1`, P8 et S0-11 passent par le faux Shopify des gestes et les clics par les
+// actions serveur (lot H0-GESTES-CLICS, livré) ; plus aucun todo GESTES. Sur base locale jetable : SAV_TEST_DATABASE_URL.
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import * as H from './harnais.test.ts';
-import { JOUR_MS, aFaire, aucunTodoDevenuVert, baseDuHarnais, classement, commande, monde, phase, photo, poser } from './harnais.test.ts';
+import { JOUR_MS, aucunTodoDevenuVert, bilanFinalDesPhases, baseDuHarnais, classement, commande, monde, phase, photo, poser } from './harnais.test.ts';
 import type { BaseHarnais, Cas, Monde, Phase } from './harnais.test.ts';
 
 process.env.SAV_CLE_HACHAGE = 'cle-de-test-fictive-de-32-caracteres-au-moins';
@@ -158,13 +158,13 @@ describe('parcours des gestes sur base jetable', { skip: locale ? false : 'SAV_T
     });
     it('P5 confirmé : F6 et T54 par le passage lancé ; état 6 relu, preuve absente : « Annulez dans Shopify » ; cancelledAt relu : fait, fiche à valider', () => {
       assert.deepEqual(etapes.etat6, { g: ['confirme:annulation_shopify_main'], f: [], e: ['T54:envoye'], t: ['F6:cree'] });
-      assert.deepEqual(etapes.annulee, { g: ['fait:-'], f: ['a_valider:annulation_avant_expedition:3000:false:-'], e: ['T54:envoye'], t: ['F6:cree'] });
+      assert.deepEqual(etapes.annulee, { g: ['fait:-'], f: ['a_valider:annulation_avant_expedition:3000:false:-'], e: ['T54:envoye'], t: ['F6:leve'] });
     });
     it('P8 D : validerRemboursement relu sur la boutique fictive (« validee », jamais « non relue ») ; preuve absente : à faire dans Shopify ; « Je l\'ai fait » relu : T53 une fois', () => {
       assert.equal(clics[1], '/remboursements?remboursement=validee');
-      assert.deepEqual(etapes.validee, { g: ['fait:-'], f: ['a_faire_shopify:annulation_avant_expedition:3000:false:-'], e: ['T54:envoye'], t: ['F6:cree'] });
+      assert.deepEqual(etapes.validee, { g: ['fait:-'], f: ['a_faire_shopify:annulation_avant_expedition:3000:false:-'], e: ['T54:envoye'], t: ['F6:leve'] });
       assert.equal(clics[2], '/remboursements?remboursement=faite');
-      assert.deepEqual(etapes.faite, { g: ['fait:-'], f: ['faite:annulation_avant_expedition:3000:false:-'], e: ['T54:envoye', 'T53:envoye'], t: ['F6:cree'] });
+      assert.deepEqual(etapes.faite, { g: ['fait:-'], f: ['faite:annulation_avant_expedition:3000:false:-'], e: ['T54:envoye', 'T53:envoye'], t: ['F6:leve'] });
       assert.deepEqual(etapes.fin, etapes.faite, 'le second passage n\'écrit rien');
       assert.equal(p.m.envoyes.filter((x) => x.filId === p5.fil).length, 2);
       assert.match(p.m.envoyes.at(-1)!.texte, /30,00/, 'T53 porte la somme relue');
@@ -255,27 +255,85 @@ describe('parcours des gestes sur base jetable', { skip: locale ? false : 'SAV_T
       assert.deepEqual(etapes.f6, {
         p5: { g: ['attente_futurlog:attente_constat_f6'], f: [], e: ['T54:envoye'], t: ['F6:cree'] }, p8: { g: ['attente_futurlog:attente_constat_f6'], f: [], e: ['T54:envoye'], t: ['F6:cree'] },
       });
-      assert.deepEqual((etapes.fin as Record<string, unknown>).p5, { g: ['fait:-'], f: ['faite:annulation_avant_expedition:3000:true:-'], e: ['T54:envoye', 'T53:envoye'], t: ['F6:cree'] });
+      assert.deepEqual((etapes.fin as Record<string, unknown>).p5, { g: ['fait:-'], f: ['faite:annulation_avant_expedition:3000:true:-'], e: ['T54:envoye', 'T53:envoye'], t: ['F6:leve'] });
       const appels = (outil: string, n: string) => p.m.journalAppels.filter((x) => x.outil === outil && x.objet === n).length;
       assert.deepEqual([appels('annuler', '#19025'), appels('rembourser', '#19025')], [1, 1]);
       assert.equal(p.m.boutique.get('#19025')!.rembourseCentimes, 3000);
       assert.deepEqual((etapes.second as Record<string, unknown>).ecritures, 0);
     });
-    aFaire('GESTES', 'P5 A : dossier clos à J+31 de T53, après le message d\'une autre cliente (ruptures, sonde du 2026-11-21 : 1, le ticket F6 ouvre la réclamation de la conversation, reclamation_depuis posé et jamais levé, seul un mail « resolue » de Futurlog le lève, store/dossiers.ts reclamationOuverteDe ; 2, le ticket F6 reste `cree`, compté comme ticket qui attend Futurlog, store/conversations.ts ticketSansReponseSql ; le geste fait ne lève ni l\'une ni l\'autre ; F6 retiré du seul ticketSansReponseSql, le dossier reste ouvert)', async () => {
+    // P5-F6 (lot V5) : le ticket F6 est levé quand l'annulation est faite (`annulation_faite`, `leverReclamation` dans la transaction de l'issue du geste), donc le
+    // dossier se clôt à J+31 ; avant, F6 restait `cree` et la réclamation de la conversation ouverte pour toujours.
+    it('P5 A : F6 levé à l\'annulation faite (annulation_faite), réclamation levée, dossier clos à J+31 de T53 après le message d\'une autre cliente', async () => {
+      const [t] = await h.sql`select k.statut, k.detail from tickets k join dossiers_fils f on f.dossier_id = k.dossier_id where f.fil_id = ${p5.fil} and k.code_action = 'F6'`;
+      assert.deepEqual([t!.statut, t!.detail], ['leve', 'annulation_faite']);
+      const [c] = await h.sql`select c.reclamation_depuis from conversations c join dossiers_fils f on f.dossier_id = c.dossier_id where f.fil_id = ${p5.fil}`;
+      assert.equal(c!.reclamation_depuis, null);
       const [d] = await h.sql`select o.clos_le from dossiers o join dossiers_fils f on f.dossier_id = o.id where f.fil_id = ${p5.fil}`;
       assert.ok(d!.clos_le !== null, 'dossier clos après 30 jours sans message');
     });
     // Écart au plan (§7, P8 A : « la suivante rendue à une personne, a_la_main_plafond_depasse ») : envois depuis l'application ouverts, le code fait
     // attendre « Je valide » (jobs/actions.ts, REFUS_PLAFOND_DURABLES, remboursement_attend_le_clic) ; rendue à une personne seulement porte fermée.
     it('P8 A : au-dessus du plafond par remboursement, aucun refundCreate sans clic ; « Je valide » relu, puis le service rembourse une fois, T53', async () => {
-      assert.deepEqual((etapes.fin as Record<string, unknown>).p8, { g: ['fait:-'], f: ['a_valider:annulation_avant_expedition:6000:false:-'], e: ['T54:envoye'], t: ['F6:cree'] });
+      assert.deepEqual((etapes.fin as Record<string, unknown>).p8, { g: ['fait:-'], f: ['a_valider:annulation_avant_expedition:6000:false:-'], e: ['T54:envoye'], t: ['F6:leve'] });
       assert.deepEqual((etapes.second as Record<string, unknown>).p8, (etapes.fin as Record<string, unknown>).p8);
-      assert.deepEqual(etapes.p8, { clic: '/remboursements?remboursement=validee_service', apres: { g: ['fait:-'], f: ['faite:annulation_avant_expedition:6000:true:-'], e: ['T54:envoye', 'T53:envoye'], t: ['F6:cree'] } });
+      assert.deepEqual(etapes.p8, { clic: '/remboursements?remboursement=validee_service', apres: { g: ['fait:-'], f: ['faite:annulation_avant_expedition:6000:true:-'], e: ['T54:envoye', 'T53:envoye'], t: ['F6:leve'] } });
       assert.equal(p.m.journalAppels.filter((x) => x.outil === 'rembourser' && x.objet === '#19028').length, 1);
       assert.equal(p.m.boutique.get('#19028')!.rembourseCentimes, 6000);
     });
   });
 
+  // P5, « trop tard » (revue de la vague 3, V5-T13-TROP-TARD) : Futurlog a déjà expédié (colis, état 70) ou préparé (état 35) quand le service relit le suivi.
+  // Le geste passe en `trop_tard` ET une exception est écrite (jobs/actions.ts, branche « 2 bis ») : sans elle, la cliente n'est jamais prévenue et personne ne
+  // le voit. Aucun T13 (V5-T13-TROP-TARD : pas de réponse automatique), aucun orderCancel ni refundCreate, et rien de plus au second passage.
+  describe('A : tout automatique, Futurlog trop tard (colis à 70, état 35)', () => {
+    let p: Phase;
+    const cas: Cas[] = [];
+    const etapes: Record<string, unknown> = {};
+    const etat = async (c: Cas) => ({
+      g: (await gesteDe(c.commande!.numero)).map((g) => `${g.etat}:${g.etape ?? '-'}`), f: await fichesDe(c.commande!.numero), e: await envoisDu(c.fil), t: await ticketsDe(c.commande!.numero),
+      x: (await h.sql`select motif from decisions where fil_id = ${c.fil} and route = 'exception' order by id`).map((d) => d.motif),
+      aTraiter: (await photo(h)).aTraiter.filter((a) => a.filId === c.fil).map((a) => a.motif),
+    });
+    before(async () => {
+      assert.deepEqual((await H.toutAutomatique(h)).manquantes, []);
+      p = phase(h, monde(h, { permis: ['envoyer', 'creerTicket', 'annuler', 'rembourser'] }));
+      cas.push(annulation('tt', '19045'), annulation('tt', '19046'));
+      for (const c of cas) {
+        H.boutiqueGestes(p.m, c.commande!.numero);
+        poser(p.m, c);
+      }
+      await p.passer(11);
+      etapes.f6 = await etat(cas[0]!);
+      // Colis et état 70 pour la première commande ; état 35 sans colis pour la seconde.
+      Object.assign(p.m.expeditions.find((x) => x.numero === '#19045')!, H.expedition('#19045', 70));
+      etatFuturlog(p.m, '#19046', 35);
+      await p.passer(16);
+      etapes.fin = [await etat(cas[0]!), await etat(cas[1]!)];
+      const avant = p.m.journalAppels.length;
+      await p.passer(11); // second passage sans entrée
+      etapes.second = { cas: [await etat(cas[0]!), await etat(cas[1]!)], ecritures: p.m.journalAppels.slice(avant).filter((x) => ['envoyer', 'creerTicket', 'annuler', 'rembourser'].includes(x.outil)).length };
+    });
+    it('I : toutes les clés posées, invariants de chaque passage, aucun orderCancel ni refundCreate', () => {
+      assert.deepEqual(p.manquements, []);
+      assert.ok(!p.m.journalAppels.some((x) => ['annuler', 'rembourser', 'creerRenvoi'].includes(x.outil)));
+    });
+    it('P5 trop tard : F6 et T54 partis, puis colis (70) ou état 35 relu : geste trop_tard, une exception à traiter sur le fil, aucun T13, aucune fiche', () => {
+      assert.deepEqual((etapes.f6 as Record<string, unknown>).g, ['attente_futurlog:attente_constat_f6']);
+      for (const e of etapes.fin as Record<string, unknown>[]) {
+        assert.deepEqual(e.g, ['trop_tard:-']);
+        assert.deepEqual(e.e, ['T54:envoye'], 'T54 seule : aucun T13, aucune autre réponse');
+        assert.deepEqual(e.f, [], 'aucune fiche de remboursement');
+        assert.deepEqual(e.x, ['intention_annulation_sans_flux', 'geste_trop_tard'], 'la décision du routeur, puis une seule exception du geste');
+        assert.deepEqual(e.aTraiter, ['geste_trop_tard'], 'visible de l\'équipe, une fois');
+      }
+    });
+    it('P5 trop tard : le second passage n\'écrit rien et ne rouvre rien', () => {
+      assert.deepEqual((etapes.second as Record<string, unknown>).ecritures, 0);
+      assert.deepEqual((etapes.second as Record<string, unknown>).cas, etapes.fin);
+    });
+  });
+
+  bilanFinalDesPhases();
   aucunTodoDevenuVert();
 
 });

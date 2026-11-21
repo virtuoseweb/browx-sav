@@ -53,6 +53,16 @@ describe('journal des réglages', () => {
     assert.equal(phraseJournal({ cle: 'suivi_reclamation_livre', avant: null, apres: 'lever', motif: 'panneau;aucune_mesure' }).changement, 'par défaut → la réclamation se lève seule');
     assert.equal(phraseJournal({ cle: 'suivi_reclamation_livre', avant: 'lever', apres: 'equipe', motif: null }).changement, 'la réclamation se lève seule → la demande revient à l’équipe');
   });
+  it('lot R10b : manque prouvé par les lignes, libellé et valeurs en mots, jamais la clé ni oui ou non', () => {
+    assert.equal(libelleCleJournal('manque_prouve_par_lignes'), 'Article manquant prouvé par les lignes de Futurlog');
+    assert.equal(phraseJournal({ cle: 'manque_prouve_par_lignes', avant: null, apres: 'oui', motif: 'panneau' }).changement, 'par défaut → ouvert');
+    assert.equal(phraseJournal({ cle: 'manque_prouve_par_lignes', avant: 'oui', apres: 'non', motif: 'panneau' }).changement, 'ouvert → coupé');
+  });
+  it('lot V2 : renvoi sur manque prouvé, libellé et valeurs en mots, jamais la clé ni oui ou non', () => {
+    assert.equal(libelleCleJournal('renvoi_sur_manque_lignes'), 'Article manquant prouvé : renvoi sans photo');
+    assert.equal(phraseJournal({ cle: 'renvoi_sur_manque_lignes', avant: null, apres: 'oui', motif: 'panneau' }).changement, 'par défaut → ouvert');
+    assert.equal(phraseJournal({ cle: 'renvoi_sur_manque_lignes', avant: 'oui', apres: 'non', motif: 'panneau' }).changement, 'ouvert → coupé');
+  });
   it('chaque clé connue se lit en phrase, les codes restent en infobulle', () => {
     assert.deepEqual(phraseJournal({ cle: 'envoi_manuel_leve', avant: 'ambigu', apres: 'annule', motif: 'ligne 1' }).changement, 'Message de l\'équipe n° 1 : issue incertaine → annulé');
     assert.equal(phraseJournal({ cle: 'relance_fil', avant: '0e0cd974735046c2', apres: 'fil', motif: 'accepte' }).changement, 'Fil 0e0cd974 redécidé');

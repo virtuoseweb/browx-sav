@@ -81,6 +81,13 @@ describe('journal « Ce que le service a fait » : vrai et au conditionnel', () 
   it('exception d\'un autre motif : « Laissée pour vous » reste vrai, avec sa raison', () => {
     assert.match(actionsDuService([decision(1, 'exception', 'texte_a_lire_pieces', 9)], [], { maintenant: MAINTENANT })[0]!.texte, /^Laissée pour vous : photos à regarder/);
   });
+  it('journal d\'une exception de réclamation ou de Futurlog : « Laissée pour vous : » une seule fois, Futurlog garde sa capitale', () => {
+    const texte = (motif: string) => actionsDuService([decision(1, 'exception', motif, 9)], [], { maintenant: MAINTENANT })[0]!.texte;
+    assert.equal(texte('mail_futurlog_a_lire'), 'Laissée pour vous : Futurlog a répondu, à lire dans Gmail');
+    assert.equal(texte('reclamation_mail_futurlog_recu'), 'Laissée pour vous : Futurlog a répondu à la réclamation, à regarder');
+    assert.equal(texte('reclamation_en_cours'), 'Laissée pour vous : réclamation en cours, point d’avancement');
+    assert.equal(texte('reclamation_deja_repondue'), 'Laissée pour vous : réclamation déjà répondue une fois, à vous de répondre');
+  });
   it('décision vers une réponse type sans envoi : conditionnel ; avec un envoi lié : la ligne de l\'envoi parle', () => {
     const d = { ...decision(2, 'modele_brow_x', 'suivi_reconnu', 9), codeMessage: 'T3' as const };
     assert.equal(actionsDuService([d], [], { maintenant: MAINTENANT })[0]!.texte, TRAITEMENT.luEtTrieAurait(`Le service aurait envoyé la réponse type « ${MODELE_EQUIPE.T3} ».`));

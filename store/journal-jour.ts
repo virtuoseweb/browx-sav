@@ -86,6 +86,9 @@ export interface JournalLu {
 export interface GestesDuJournal {
   aConfirmer: { dossierId: number; type: string; depuis: Date }[];
   confirmesEnCours: number[];
+  // Lot V5 : changements d'adresse automatiques dont la nouvelle adresse n'est pas encore saisie dans Shopify (marqueur `saisie_adresse_attendue`, sans clic d'une personne,
+  // état `confirme`). Comptés ici et plus dans `confirmesEnCours`. `depuis` : la confirmation automatique (à défaut, la création).
+  adressesASaisir: { dossierId: number; depuis: Date }[];
   attenteFuturlog: { dossierId: number; depuis: Date }[];
   incertains: number[];
   echecs: number[];
@@ -100,16 +103,18 @@ export async function lireGestesJournal(db: Lecture, debut: Date, fin: Date): Pr
   const t = gestes;
   const dans = (c: typeof t.creeLe | typeof t.confirmeLe) => sql`coalesce(${c} >= ${debut.toISOString()}::timestamptz and ${c} < ${fin.toISOString()}::timestamptz, false)`;
   const lignes = await db.select({
-    dossierId: t.dossierId, type: t.type, etat: t.etat, simule: t.simule, creeLe: t.creeLe, confirmeLe: t.confirmeLe,
+    dossierId: t.dossierId, type: t.type, etat: t.etat, simule: t.simule, creeLe: t.creeLe, confirmeLe: t.confirmeLe, detail: t.detail, confirmePar: t.confirmePar,
     cree: sql<boolean>`${dans(t.creeLe)}`, confirme: sql<boolean>`${dans(t.confirmeLe)}`, fait: sql<boolean>`${dans(t.faitLe)}`,
     refuse: sql<boolean>`${dans(t.refuseLe)}`, sansSuite: sql<boolean>`${dans(t.sansObjetLe)}`,
   }).from(gestes).where(sql`${t.etat} in ('a_confirmer', 'confirme', 'attente_futurlog', 'ambigu', 'echec') or ${dans(t.creeLe)} or ${dans(t.confirmeLe)}
     or ${dans(t.faitLe)} or ${dans(t.refuseLe)} or ${dans(t.sansObjetLe)}`).orderBy(t.creeLe, t.id);
   const reels = lignes.filter((l) => !l.simule);
   const dossiersOu = (f: (l: (typeof reels)[number]) => boolean) => reels.filter(f).map((l) => l.dossierId);
+  const aSaisir = (l: (typeof reels)[number]): boolean => l.type === 'adresse' && l.etat === 'confirme' && l.detail === 'saisie_adresse_attendue' && l.confirmePar === null; // automatique : aucun clic
   return {
     aConfirmer: reels.filter((l) => l.etat === 'a_confirmer').map((l) => ({ dossierId: l.dossierId, type: l.type, depuis: l.creeLe })),
-    confirmesEnCours: dossiersOu((l) => l.etat === 'confirme'),
+    confirmesEnCours: dossiersOu((l) => l.etat === 'confirme' && !aSaisir(l)),
+    adressesASaisir: reels.filter(aSaisir).map((l) => ({ dossierId: l.dossierId, depuis: l.confirmeLe ?? l.creeLe })),
     attenteFuturlog: reels.filter((l) => l.etat === 'attente_futurlog').map((l) => ({ dossierId: l.dossierId, depuis: l.confirmeLe ?? l.creeLe })),
     incertains: dossiersOu((l) => l.etat === 'ambigu'),
     echecs: dossiersOu((l) => l.etat === 'echec'),
@@ -393,6 +398,7 @@ export function composerJournal(j: JournalLu, o: OptionsComposition): JournalCom
       if (l.length > 0) aFaire.push(...ligne(`${A_CONFIRMER[type]![0]} : ${l.length}, ${A_CONFIRMER[type]![1]} depuis ${plusAncien(l.map((x) => x.depuis))}.`, l.map((x) => x.dossierId)));
     }
     if (g.attenteFuturlog.length > 0) aFaire.push(...ligne(`Demandes faites à Futurlog, réponse à noter : ${g.attenteFuturlog.length}, la plus ancienne depuis ${plusAncien(g.attenteFuturlog.map((x) => x.depuis))}.`, g.attenteFuturlog.map((x) => x.dossierId)));
+    if (g.adressesASaisir.length > 0) aFaire.push(...ligne(`Adresses à saisir dans Shopify : ${g.adressesASaisir.length}, la plus ancienne depuis ${plusAncien(g.adressesASaisir.map((x) => x.depuis))}.`, g.adressesASaisir.map((x) => x.dossierId)));
     if (g.confirmesEnCours.length > 0) aFaire.push(...ligne(`Actions confirmées, pas encore faites : ${g.confirmesEnCours.length}.`, g.confirmesEnCours));
   }
   // Tranche 3c : un modèle choisi en simulation garde une valeur à renseigner (H10) ; l'équipe la renseigne dans Modèles.

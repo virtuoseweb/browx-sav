@@ -54,6 +54,16 @@ export const LIBELLES_PREUVES: Record<string, string> = {
 };
 export const LIBELLE_DISJONCTEUR_GESTES = 'Arrêt de sûreté des actions automatiques';
 export const LIBELLE_RENVOI_APRES_PERTE = 'Renvoi après une perte';
+// Lot R10b (`manque_prouve_par_lignes`, core/gestes-positions.ts).
+export const LIBELLE_MANQUE_PAR_LIGNES = 'Article manquant prouvé par les lignes de Futurlog';
+// Lot V2 (`renvoi_sur_manque_lignes`, core/gestes-positions.ts).
+export const LIBELLE_RENVOI_SUR_MANQUE = 'Article manquant prouvé : renvoi sans photo';
+// Lot V3a (`constat_lu_futurlog`, core/gestes-positions.ts).
+export const LIBELLE_CONSTAT_LU = 'Constat lu dans les réponses de Futurlog';
+// Lot V4 (`moteur_envoi`, `brouillons_ouverts`, core/gestes-positions.ts).
+export const LIBELLE_MOTEUR_ENVOI = 'Réponse choisie par l’IA : envoi seul';
+export const LIBELLE_BROUILLONS_OUVERTS = 'Brouillons de la marque ouverts';
+const MOTEUR_ENVOI_JOURNAL: Record<string, string> = { ombre: 'mesure seulement', envoi: 'il répond seul' };
 // H13 : périmètre du remboursement par le service (`remboursement_perimetre`, core/gestes-positions.ts).
 export const LIBELLE_REMBOURSEMENT_PERIMETRE = 'Fiches remboursées par le service';
 const PERIMETRE_JOURNAL: Record<string, string> = { annulations_du_service: 'annulations du service', fiches_a_montant: 'toutes les fiches au montant ferme' };
@@ -68,6 +78,11 @@ export function libelleCleJournal(cle: string): string | null {
   if (Object.hasOwn(LIBELLES_PREUVES, cle)) return LIBELLES_PREUVES[cle]!;
   if (cle === 'disjoncteur_gestes') return LIBELLE_DISJONCTEUR_GESTES;
   if (cle === 'renvoi_apres_perte') return LIBELLE_RENVOI_APRES_PERTE;
+  if (cle === 'manque_prouve_par_lignes') return LIBELLE_MANQUE_PAR_LIGNES;
+  if (cle === 'renvoi_sur_manque_lignes') return LIBELLE_RENVOI_SUR_MANQUE;
+  if (cle === 'constat_lu_futurlog') return LIBELLE_CONSTAT_LU;
+  if (cle === 'moteur_envoi') return LIBELLE_MOTEUR_ENVOI;
+  if (cle === 'brouillons_ouverts') return LIBELLE_BROUILLONS_OUVERTS;
   if (cle === 'remboursement_perimetre') return LIBELLE_REMBOURSEMENT_PERIMETRE;
   if (Object.hasOwn(LIBELLES_CONNAISSANCE, cle)) return LIBELLES_CONNAISSANCE[cle]!;
   if (Object.hasOwn(LIBELLES_CONVERSATION, cle)) return LIBELLES_CONVERSATION[cle]!;
@@ -121,6 +136,8 @@ export const LIBELLES_RECLAMATION: Record<string, string> = {
   suivi_reclamation_livre: 'Colis livré pendant une réclamation',
   formules_futurlog_recue: 'Phrases d’un accusé de réception de Futurlog',
   formules_futurlog_resolue: 'Phrases d’une réclamation résolue par Futurlog',
+  formules_futurlog_erreur_reconnue: 'Phrases « Futurlog reconnaît l’erreur de préparation »',
+  formules_futurlog_adresse_modifiee: 'Phrases « Futurlog a modifié l’adresse »',
   futurlog_separateur_historique: 'Fin de la dernière réponse de Futurlog',
 };
 const DEUX_POSITIONS_JOURNAL: Record<string, string> = { coupe: 'coupé', auto: 'automatique' };
@@ -152,6 +169,7 @@ function valeur(cle: string, v: string): string {
   if (cle === 'plafond_envois_passage') return /^\d+$/.test(v) ? `${v} envois` : v;
   if (cle === 'valeurs_relecture_active') return v === 'oui' ? 'ouverte' : v === 'non' ? 'coupée' : v;
   if (cle === 'juge_actif') return v === 'oui' ? 'ouvert' : v === 'non' ? 'coupé' : v;
+  if (cle === 'manque_prouve_par_lignes' || cle === 'renvoi_sur_manque_lignes' || cle === 'constat_lu_futurlog') return v === 'oui' ? 'ouvert' : v === 'non' ? 'coupé' : v;
   if (cle === 'echeances_actives') return v === 'oui' ? 'ouvertes' : v === 'non' ? 'coupées' : v;
   if (cle === 'connaissance_fiches_actives' || cle === 'connaissance_recherche_active' || cle === 'connaissance_ombre_active' || cle === 'connaissance_boite_active') return v === 'oui' ? 'ouverte' : v === 'non' ? 'coupée' : v;
   if (cle === 'connaissance_recherches_par_execution') return /^\d+$/.test(v) ? `${v} question${v === '1' ? '' : 's'}` : v;
@@ -160,6 +178,8 @@ function valeur(cle: string, v: string): string {
   if (Object.hasOwn(LIBELLES_PLAFONDS_BASE, cle)) return /^\d+$/.test(v) ? `${v}${cle.endsWith('passage') ? ' par tournée' : ' par jour'}` : v;
   if (Object.hasOwn(LIBELLES_PLAFONDS, cle)) return v === 'aucun' ? 'aucun plafond' : !/^\d+$/.test(v) ? v : PLAFONDS_ARGENT.has(cle) ? centimes(v) : `${v}${SUFFIXE_PLAFOND[cle] ?? ''}`;
   if (Object.hasOwn(LIBELLES_PREUVES, cle)) return v === 'oui' ? 'prouvé' : v === 'non' ? 'non prouvé' : v;
+  if (cle === 'moteur_envoi') return MOTEUR_ENVOI_JOURNAL[v] ?? v;
+  if (cle === 'brouillons_ouverts') return v === '' ? 'aucun' : v.split(',').join(', '); // codes de modèles, jamais une donnée de cliente
   if (cle === 'remboursement_perimetre') return PERIMETRE_JOURNAL[v] ?? v;
   if (cle === 'relance_delai_jours_ouvres' || cle === 'cloture_apres_relance_jours_ouvres') return jours(v);
   if (cle === 'relance_cliente' || cle === 'reponse_reclamation_en_cours' || cle === 'cloture_sur_remerciement') return DEUX_POSITIONS_JOURNAL[v] ?? v;

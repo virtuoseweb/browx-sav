@@ -3,8 +3,9 @@
 // puis l'IA choisit UN code de cette liste, ou rend la main à l'équipe. L'IA ne rédige rien, ne remplit aucune variable, ne déclenche aucune opération,
 // ne clôt rien : sa seule sortie est un code d'une énumération bâtie par le code, des citations du message et une confiance.
 // Tout refus (liste vide, sortie invalide, code hors liste, citation absente du texte, confiance autre que `haute`, `passer_equipe`, erreur) rend la sortie
-// du routeur inchangée (l'exception d'origine) ; seule l'étape du diagnostic dit pourquoi (`moteur_*`). Branché en ombre seulement (jobs/passage.ts,
-// ParametresPassage.moteur, jamais passé par main) ; une décision d'étape `moteur_*` n'est jamais planifiée (jobs/actions.ts).
+// du routeur inchangée (l'exception d'origine) ; seule l'étape du diagnostic dit pourquoi (`moteur_*`). Branché par l'ombre (jobs/ombre-humain.ts, jamais d'envoi) et,
+// lot V4, par le passage réel (jobs/passage.ts moteurDuPassage) seulement si `moteur_actif` ET `moteur_envoi` valent `oui` et `envoi` ; une décision d'étape
+// `moteur_*` n'est planifiée que si c'est un `moteur_choix` et que `moteur_envoi`, relu, vaut encore `envoi` (jobs/actions.ts).
 // Isolement (G15) : n'importe ni la proposition, ni un module de simulation, ni store/ecarts.ts (jobs/ombre-isolement.test.ts).
 import { z } from 'zod';
 import { contenuUtilisateur, executerStructure, MODELE_B } from './classifieurs.ts';
@@ -15,7 +16,8 @@ import type { FicheModele } from './route/catalogue.ts';
 import { conditionVraie } from './route/conditions.ts';
 import { valeurDe } from './route/sources.ts';
 import { plier } from './route/texte.ts';
-import { MESSAGES_BLOQUES, MODELES } from './route/types.ts';
+import { dateEnvoi, recuLeDe } from './route/calendrier.ts';
+import { MODELES, VARIANTE_MOTEUR, brouillonFerme } from './route/types.ts';
 import type { Entree, FaitsReprise, Sortie } from './route/types.ts';
 import { PLAFOND_APPELS_PASSAGE } from './sous-categorie.ts';
 
@@ -130,6 +132,9 @@ export interface ParametresDecision {
   // valeur à renseigner » (étape moteur_valeur_a_renseigner), jamais une route du jour. Absent : aucun.
   incomplets?: ReadonlySet<string>;
   ombre: boolean;
+  // Lot V4 (`moteur_envoi` à `envoi`, jobs/passage.ts moteurDuPassage) : un choix validé et ouvert reçoit une date d'envoi (jobs/actions.ts le planifie). Faux (ombre, la
+  // mesure) : jamais de date, comme avant.
+  envoi: boolean;
   budget: BudgetMoteur;
   choisir: ChoisirModele;
   compter(cle: string, n?: number): void;
@@ -207,8 +212,9 @@ export async function deciderMoteur(p: ParametresDecision): Promise<Sortie> {
     return avecEtape(sortie, 'moteur_variable_absente');
   }
   p.compter('moteur_choix');
-  // Porte H8 et liste fermée : un code non validé (ombre seulement) ou encore dans MESSAGES_BLOQUES n'est jamais une route du jour.
-  const ouvertAujourdhui = p.valides.has(fiche.code) && !MESSAGES_BLOQUES.includes(fiche.code);
+  // Porte H8 et brouillons : un code non validé (ombre seulement) ou un brouillon de Brow.X non ouvert (`brouillons_ouverts`) n'est jamais une route du jour.
+  const ouvertAujourdhui = p.valides.has(fiche.code) && !brouillonFerme(fiche.code, entree.contexte.brouillonsOuverts ?? []);
+  const maintenant = new Date(entree.contexte.maintenant);
   return {
     ...sortie,
     route: fiche.routeChoisie,
@@ -220,8 +226,9 @@ export async function deciderMoteur(p: ParametresDecision): Promise<Sortie> {
     motif: fiche.motifChoisi,
     regle: fiche.regleChoisie,
     prenom: vars.valeurs.prenom ?? null,
-    variante: null,
-    envoiAuPlusTot: null, // jamais planifiée (jobs/actions.ts refuse aussi toute étape moteur_*)
+    variante: VARIANTE_MOTEUR, // provenance relue à l'envoi (jobs/actions.ts, LigneDue.moteur) : un motif seul ne la dirait pas (T20 à T22 sont aussi des sorties du routeur)
+    // Jamais de date hors `moteur_envoi` ouvert, ni pour une route du jour fermée ; jobs/actions.ts ne planifie qu'un `moteur_choix` sous `moteur_envoi` relu.
+    envoiAuPlusTot: p.envoi && ouvertAujourdhui ? dateEnvoi(maintenant, recuLeDe(entree.messages, maintenant), entree.contexte.rangDansPassage, entree.contexte.plafondParPassage).toISOString() : null,
     diagnostic: { ...sortie.diagnostic, etape: 'moteur_choix' },
   };
 }

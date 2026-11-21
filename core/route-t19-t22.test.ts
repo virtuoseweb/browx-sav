@@ -3,7 +3,7 @@
 // Données synthétiques seulement : textes inventés sur la structure des dossiers témoins 35, 55, 60, 84, 78, 87, 31, 36, 71 et 24 (aucun texte client).
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { MESSAGES_ATTENTE, MESSAGES_BLOQUES, MODELES, NATURE_APRES_T9, router } from './route.ts';
+import { BROUILLONS_BROWX, MESSAGES_ATTENTE, MODELES, NATURE_APRES_T9, router } from './route.ts';
 import type { AutreCommande, CommandeLue, Entree, Sortie, SortieClassifieur } from './route.ts';
 
 const NUMERO = '#15432';
@@ -72,9 +72,9 @@ const T_BOUTIQUE = 'Bonjour ! Je souhaiterais savoir si vous avez une boutique p
 const T_OBTENTION = 'Bonjour,\n\nJe voulais savoir au niveau des kit de Brow X k pure.\nComment nous pouvons recevoir ces produit ou faut-il commander\npour les avoir ?\nCela m’intéresse énormément, je commence tout maintenant à\ndébuter et à partager depuis quelque mois.\nJ’aimerais bien savoir.\n\nJ’attend votre retour !!';
 
 describe('codes T19 à T22 : déclarés, ouverts, jamais une réponse d\'attente', () => {
-  it('MODELES, nature « reponse » après T9, fermés (MESSAGES_BLOQUES), hors MESSAGES_ATTENTE', () => {
+  it('MODELES, nature « reponse » après T9, fermés par défaut (BROUILLONS_BROWX), hors MESSAGES_ATTENTE', () => {
     assert.deepEqual(
-      (['T19', 'T20', 'T21', 'T22'] as const).map((c) => [MODELES[c], NATURE_APRES_T9[c], MESSAGES_BLOQUES.includes(c), MESSAGES_ATTENTE.includes(c)]),
+      (['T19', 'T20', 'T21', 'T22'] as const).map((c) => [MODELES[c], NATURE_APRES_T9[c], BROUILLONS_BROWX.includes(c), MESSAGES_ATTENTE.includes(c)]),
       [
         ['client-delai-livraison', 'reponse', true, false],
         ['client-info-douane', 'reponse', true, false],
@@ -371,11 +371,27 @@ describe('revue lot 12 : T19 et remboursement', () => {
   });
 });
 
-describe('revue lot 12 : T19 à T22 sont des brouillons fermés au routeur jusqu\'à la validation de Brow.X', () => {
-  it('MESSAGES_BLOQUES contient T19 à T22 : la route d\'ombre reste calculée, routeAujourdhui passe à exception', () => {
-    for (const c of ['T19', 'T20', 'T21', 'T22'] as const) assert.ok(MESSAGES_BLOQUES.includes(c), c);
+describe('lot V4 : T19 à T22, brouillons fermés par défaut, ouverts un à un par `brouillons_ouverts` (Contexte.brouillonsOuverts)', () => {
+  const ouvrir = (codes: readonly string[]) => (e: Entree): void => { e.contexte.brouillonsOuverts = codes; };
+  it('fermés par défaut : la route d\'ombre reste calculée, routeAujourdhui passe à exception', () => {
+    for (const c of ['T19', 'T20', 'T21', 'T22'] as const) assert.ok(BROUILLONS_BROWX.includes(c), c);
     const s = decider(T_DOUANE);
     assert.equal(code(s), 'modele_brow_x/T20/info_douane');
     assert.equal(s.routeAujourdhui, 'exception');
   });
+  it('liste vide ou code voisin : toujours fermé ; le code ouvert, lui, a une route du jour égale à la route', () => {
+    for (const ouverts of [[], ['T19'], ['T21', 'T22']] as const) {
+      const s = decider(T_DOUANE, { entree: ouvrir(ouverts) });
+      assert.equal(s.codeMessage, 'T20', JSON.stringify(ouverts));
+      assert.equal(s.routeAujourdhui, 'exception', JSON.stringify(ouverts));
+    }
+    const s = decider(T_DOUANE, { entree: ouvrir(['T20']) });
+    assert.equal(code(s), 'modele_brow_x/T20/info_douane');
+    assert.equal(s.routeAujourdhui, s.route);
+  });
+  it('un brouillon ouvert garde les gardes du routeur : un veto remboursement le renvoie à l\'équipe', () => {
+    const s = decider(`${T_DOUANE}. Sinon remboursez-moi.`, { entree: ouvrir(['T20']) });
+    assert.notEqual(s.codeMessage, 'T20');
+  });
 });
+

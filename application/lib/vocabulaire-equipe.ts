@@ -440,6 +440,9 @@ export const MOTIFS_EQUIPE: Record<string, string> = {
   envoi_annule_conversation_sujet_pris: 'Un autre e-mail est déjà prévu ou parti sur ce message : à vérifier',
   // Lot A (2026-11-19) : réponse type d'ombre seule (T19 à T22), jamais envoyée par le service.
   envoi_annule_ombre_seule: 'Réponse type pas encore validée par Brow.X, rien n\'est parti : à vous de répondre',
+  // Lot V4 : brouillon de la marque fermé, ou envoi du choix de l'IA coupé, au moment de l'envoi.
+  envoi_annule_brouillon_ferme: 'Cette réponse type est fermée, rien n\'est parti : à vous de répondre',
+  envoi_annule_moteur_coupe: 'Les réponses choisies par l\'IA sont coupées, rien n\'est parti : à vous de répondre',
   // Revue adverse du 2026-11-17, tour 2 : réclamation Futurlog (F2, F3) retenue, la commande relue dans Shopify n'est plus à réclamer ou pas lue.
   ticket_commande_deja_traitee: 'Réclamation non envoyée : commande annulée, remboursée, retournée ou introuvable, à vérifier',
   ticket_commande_illisible: 'Réclamation non envoyée : commande pas lue dans Shopify, à vérifier',
@@ -466,6 +469,48 @@ export const MOTIFS_EQUIPE: Record<string, string> = {
   mail_futurlog_a_lire: 'Futurlog a répondu, à lire dans Gmail',
   // Lot B : colis relu livré pendant une réclamation, la levée attend une personne (position « La demande vous revient »).
   reclamation_colis_livre: 'Colis livré pendant la réclamation, à vérifier',
+  // Lot V3a : Futurlog a écrit qu'il reconnaît l'erreur ou qu'il a modifié l'adresse. Les deux premiers : le service l'a constaté à votre place ; les autres : à vous de lire sa réponse.
+  constat_lu_renvoi_prepare: 'Futurlog reconnaît l’erreur : renvoi préparé pour vous',
+  constat_lu_adresse_constatee: 'Futurlog a modifié l’adresse : constaté pour vous',
+  constat_lu_position_coupee: 'Futurlog a répondu : l’action est coupée, à vous de lire',
+  constat_lu_deja_ouvert: 'Futurlog a répondu : un renvoi existe déjà, à vérifier',
+  constat_lu_deja_constate: 'Futurlog a répondu : déjà constaté par vous, à vérifier',
+  constat_lu_sans_lignes: 'Futurlog reconnaît l’erreur : articles à renseigner pour le renvoi',
+  constat_lu_ticket_ferme: 'Futurlog a répondu : la réclamation est déjà levée, à lire',
+  constat_lu_sans_geste: 'Futurlog a répondu : aucune fiche en attente, à lire',
+  constat_lu_impossible: 'Futurlog a répondu : à lire dans Gmail',
+  // Revue de la vague 3 : motifs levés par l'exécuteur que l'équipe voyait comme « Demande à lire » (jobs/actions.ts : lever, exceptionGeste, T66). Le reste de l'exécuteur
+  // (annulations de détail, motifs de geste et de remboursement non listés ici) garde le repli : suite V4-MOTIFS-EQUIPE-RESTE.
+  preparation_impossible_annulation: 'Annulation impossible à préparer : à vous de répondre à la cliente',
+  preparation_impossible_adresse: 'Changement d’adresse impossible à préparer : à vous de répondre à la cliente',
+  geste_saisie_adresse_attendue: 'Adresse à saisir dans Shopify : la cliente attend',
+  geste_renvoi_manque_position_coupee: 'Article manquant prouvé, renvoi coupé : à vous de répondre à la cliente',
+  geste_renvoi_manque_sans_lignes: 'Article manquant prouvé, articles pas lisibles : à vous de répondre à la cliente',
+  geste_renvoi_manque_lignes_invalides: 'Article manquant prouvé, articles hors limites : à vous de répondre à la cliente',
+  geste_renvoi_manque_sans_dossier: 'Article manquant prouvé, demande introuvable : à vous de répondre à la cliente',
+  geste_renvoi_manque_deja_ouvert: 'Article manquant prouvé, une action est déjà ouverte : à vous de répondre à la cliente',
+  geste_trop_tard: 'Trop tard chez Futurlog : à vous de répondre à la cliente',
+  geste_colis_parti: 'Le colis est parti avant la réponse : à vous',
+  geste_renvoi_non_transmis: 'Renvoi pas expédié par Futurlog : voir MyFuturLog',
+  geste_ordercancel_echec: 'L’annulation dans Shopify n’a pas abouti : à vous',
+  geste_ordercancel_refuse: 'Shopify a refusé l’annulation : à vous',
+  geste_ordercancel_ambigu: 'Annulation sans réponse sûre : vérifiez dans Shopify',
+  geste_ordercreate_refuse: 'Shopify a refusé le renvoi : créez-le à la main',
+  geste_ordercreate_ambigu: 'Renvoi sans réponse sûre : cherchez-le dans Shopify',
+  geste_remboursement_a_faire: 'Annulée, remboursement coupé : à faire dans Shopify',
+  geste_ticket_ouvert_suite_a_faire: 'Demande à Futurlog envoyée, la suite est à faire',
+  ticket_ouvert_email_a_faire: 'Réclamation ouverte chez Futurlog, e-mail à la cliente à faire',
+  planification_en_echec: 'Réponse non préparée, un incident est survenu : à vous de répondre',
+  planification_interrompue: 'Préparation de la réponse interrompue : à vous de répondre',
+  envoi_non_planifie_rendu: 'Réponse non préparée, le texte n’a pas pu être rempli : à vous de répondre',
+  envoi_non_replanifie: 'Réponse non préparée de nouveau : à vous de répondre',
+  envoi_refuse_brouillon_ferme: 'Cette réponse type est fermée, rien n’est parti : à vous de répondre',
+  envoi_annule_fil_repris: 'Conversation reprise par une personne, rien n’est parti : à vous',
+  envoi_annule_reponse_reclamation_coupee: 'La réponse aux réclamations est coupée, rien n’est parti : à vous de répondre',
+  envoi_annule_reclamation_mail_futurlog_recu: 'Futurlog a répondu à la réclamation, rien n’est parti : à vous de répondre',
+  envoi_annule_reponse_reclamation_non_validee: 'Le texte de la réponse aux réclamations n’est pas validé, rien n’est parti : à vous de répondre',
+  envoi_annule_reclamation_close: 'Réclamation levée entre-temps, rien n’est parti : à regarder',
+  envoi_annule_reclamation_deja_repondue: 'Réclamation déjà répondue une fois, rien n’est parti : à vous de répondre',
   // Lot L4 : la cliente n'a pas répondu à temps, la demande revient à l'équipe.
   echeance_sans_reponse: 'La cliente n’a pas répondu à temps, à vous de décider',
   reclamation_commande_non_ancree: 'Réclamation : commande pas sûre, à vérifier',
@@ -492,14 +537,14 @@ export const MOTIFS_RESERVES_ADMIN: readonly string[] = [
   'historique_colisage_insuffisant', 'historique_insuffisant', 'mouvement_recent_cas_b', 'etat_sans_ligne', 'intention_sans_ligne',
   'parcel_lines_inconnues', 'ecriture_futurlog_ambigue', 't1_apres_enlevement', 't1_report_jour_non_ouvre', 'retractation_retour',
   'retractation_commande_1_annulation', 'retractation_hors_etat_90', 'aucune_preuve_de_retour', 'retour_ou_remboursement_existant',
-  'erreur_preparation_justificatifs', 'erreur_preparation_hors_90', 'colis_multiples_c8', 'commande_incomplete_r10', 'article_hors_commande',
+  'erreur_preparation_justificatifs', 'article_manquant_renvoi', 'erreur_preparation_hors_90', 'colis_multiples_c8', 'commande_incomplete_r10', 'article_hors_commande',
   'lignes_non_lues', 'livre_non_recu_verifications', 'livre_non_recu_mondial_relay', 'attestation_dpd_incomplete',
   'a_verifier_colis_multiples_ou_code_inconnu', 'autre_commande_probable', 'etat_en_retard_possible', 'point_relais_ou_annulee', 'seconde_demande',
   'signal_defaut', 'signal_sante', 'signal_colis_recu_sans_contenu', 'signal_evenement_transporteur', 'signal_retour_deja_poste',
   'signal_parcours_deja_tente', 'signal_verifications_deja_faites', 'signal_autre_commande', 'veto_autoErreur', 'veto_envoiErrone', 'veto_defaut',
   'veto_nonReception', 'veto_annulMod', 'veto_livreNonRecu', 'intention_produit_defectueux_sans_flux', 'intention_facture_sans_flux',
   'intention_autre_sav_sans_flux', 'intention_hors_perimetre_sans_flux', 'intention_point_relais_sans_flux', 'intention_suivi_retour_sans_flux',
-  'intention_annulation_sans_flux', 'intention_modification_sans_flux', 'commande_trop_avancee', 'question_produit_attente',
+  'intention_annulation_sans_flux', 'intention_modification_sans_flux', 'commande_trop_avancee', 'question_produit_attente', 'question_produit_libre',
   'produit_defectueux_photos', 'partenariat_reponse_attente',
   'delai_livraison', 'info_douane', 'boutique_physique', 'orientation_commande_site',
 ];
@@ -782,6 +827,8 @@ export const MODELE_EQUIPE: Readonly<Record<string, string>> = {
   T19: 'Colis en acheminement : délai de livraison', T20: 'Frais de douane hors Union européenne', T21: 'Boutique physique et retrait sur place', T22: 'Obtenir les produits : commander sur le site',
   // Lot conversation L2 : point d'avancement d'une réclamation ouverte (nom du catalogue, core/catalogue-modeles.ts).
   T66: 'Où en est ma réclamation',
+  // Lot V6 : la réponse tirée de la base (code d'envoi BASE, jamais un modèle de la page /modeles : NOM_MODELE ne parcourt que MODELES) est nommée dans le rapport, le journal et les écrans.
+  BASE: 'Réponse tirée de la base',
 };
 export const RECLAMATION_EQUIPE: Readonly<Record<string, string>> = {
   F1: 'colis immobile', F2: 'erreur de préparation', F3: 'livré non reçu', F4: 'erreur de préparation', F5: 'livré non reçu',
@@ -1592,6 +1639,8 @@ export const ENQUETE_FAITS_EQUIPE: Record<string, Record<string, string | null>>
   mail_futurlog_dernier: {
     recue: 'Futurlog a accusé réception de la réclamation', mise_a_jour: 'Futurlog a répondu à la réclamation',
     resolue: 'Futurlog dit la réclamation réglée', autre: null,
+    // Lot V3a : constats lus dans la dernière réponse de Futurlog (core/futurlog-mail.ts).
+    erreur_reconnue: 'Futurlog reconnaît l’erreur de préparation', adresse_modifiee: 'Futurlog dit l’adresse modifiée',
   },
   mail_futurlog_recus: { 1: null, 2: null, 3: null, 4: null, 5: null, 6: null, 7: null, 8: null, 9: null },
 };

@@ -38,6 +38,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
   const cfg = {
     modeles: new Map((await modelesEffectifs(db, DOSSIER_MODELES_APP)).map((m) => [m.code as string, m])),
     modes: Object.fromEntries(FLUX.map((f) => [f, reglages[`mode_${f}`]?.effective ?? null])),
+    brouillonsOuverts: (reglages.brouillons_ouverts?.effective ?? '').split(',').filter((c) => c !== ''),
   };
   const horsGraphe = c.horsGraphe.reduce((a, l) => a + l.n, 0);
   const lien = (p: PeriodeCanvas, v: Vue) => `/canvas?vue=${v}&periode=${p}`;

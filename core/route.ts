@@ -3,13 +3,16 @@
 // vient du code, des vetos, des signaux, de la concordance A = B, des données réelles, de la table du §3, de
 // l'information manquante du §4 et de la checklist du §5. Toute incertitude devient une exception, jamais une action, sauf
 // le doute que la demande de précision T9 peut lever (point 9, Simon, 2026-11-10 : §4 point 7).
-import { stripQuoted } from './anonymize.ts';
+import { stripQuoted, texteSousCitation } from './anonymize.ts';
 import {
   ENLEVEMENT_AU_PLUS_TARD_MIN,
   memeJourParis,
   estJourOuvre,
+  joursOuvresEntreInstants,
   minutesDansLaJournee,
   partiesParis,
+  dateEnvoi,
+  recuLeDe,
   prochainEnvoi,
   prochainPassage,
 } from './route/calendrier.ts';
@@ -33,7 +36,7 @@ import {
 import { lienSuiviConforme } from './route/lien-suivi.ts';
 import { contexteDesPieces, estCodeOuvrablePiece, issueDesPieces, vetoPieceNonDemandee } from './route/pieces.ts';
 import { compterMots, jetons, motif, plier, contient, positions } from './route/texte.ts';
-import { INTENTIONS, MESSAGES_ATTENTE, MESSAGES_BLOQUES, MODELES, NATURE_APRES_T9, SIGNAUX, SOUS_TYPES_LUS } from './route/types.ts';
+import { INTENTIONS, MESSAGES_ATTENTE, MODELES, brouillonFerme, NATURE_APRES_T9, PAYS_UE, SIGNAUX, SOUS_TYPES_LUS } from './route/types.ts';
 import type {
   AutreCommande,
   CodeAction,
@@ -181,6 +184,25 @@ const LIEU_ADRESSE_CONTACT: readonly RegExp[] = [
 ];
 // H12 b (lot D) : lexique d'adresse du routeur, exporté pour l'entrée « modification d'adresse » d'un geste (core/gestes.ts conclureGeste,
 // `lexiqueAdresse`) : mêmes listes et même pliage que la sortie `changement_adresse_ou_relais` ci-dessous, jamais recopiées. Ne change aucune sortie.
+// Lot V2 (T64, registre H9 e-mail 10) : conditions de FAIT d'un manque renvoyable seul, lues sur la commande et la date du premier message de la demande.
+// Manque pur prouvé par les lignes, pays de livraison dans l'Union (liste fermée), date de livraison Shopify lisible et au plus 2 jours ouvrés avant le
+// message (Paris, fériés compris). Sans date, hors Union ou livraison postérieure au message : faux, la demande reste sur T4. Source unique du routeur
+// et de la préparation du renvoi (core/preparation.ts renvoiDeDecision).
+export const RENVOI_MANQUE_JOURS_OUVRES_MAX = 2;
+export function manqueRenvoyable(c: CommandeLue, premierMessageLe: string | null): boolean {
+  if (c.manque == null || c.manque.length === 0 || c.pays == null || !PAYS_UE.includes(c.pays) || c.livreeLe == null || premierMessageLe === null) return false;
+  const jours = joursOuvresEntreInstants(new Date(c.livreeLe), new Date(premierMessageLe));
+  return jours !== null && jours <= RENVOI_MANQUE_JOURS_OUVRES_MAX;
+}
+
+// Revue de la vague 3 : la cliente demande l'argent (lexique du remboursement) ou refuse le renvoi par écrit (« pas de renvoi », « sans renvoi », « je ne veux
+// pas de renvoi ») : le renvoi automatique contredirait sa demande écrite, et une fiche de remboursement naîtrait du même message (deux paiements). Source
+// unique du routeur (T64 jamais choisie) et de la préparation (core/preparation.ts renvoiDeDecision) ; T4 ou l'exception d'avant, jamais le renvoi.
+const REFUS_RENVOI = /\b(?:pas|sans|aucun|aucune|ni|non)(?: \S+){0,2} renvoi/;
+export function renvoiContredit(texte: string): boolean {
+  return lire(texte).remboursement || REFUS_RENVOI.test(plier(texte));
+}
+
 export function lexiqueAdresse(texte: string): boolean {
   const replie = plier(texte);
   return ADRESSE_OU_RELAIS.some((m) => contient(replie, m)) || LIEU_ADRESSE_CONTACT.some((m) => contient(replie, m));
@@ -476,6 +498,17 @@ function familleEtrangere(f: Familles, propres: readonly (keyof Familles)[], liv
   return etrangeres;
 }
 
+// Remerciement seul (D-C8, lot V5) : un message de la cliente, citation retirée (stripQuoted), qui se réduit à une formule de remerciement du lexique
+// (FORMULES_CLOTURE), sans « ? » (plier l'efface : il se lit sur le texte), sans pièce jointe ni image en ligne de plus de PIECE_MIN_KO (R12 d). Le même
+// prédicat sert au routeur (clôture) et à l'exécuteur (réponse d'un geste reprise sur le dernier remerciement, jobs/actions.ts).
+// Revue de la vague 3 : un texte écrit SOUS la citation (anonymize.ts texteSousCitation) est une demande que stripQuoted ne rend jamais ; il retire la qualité
+// de remerciement seul, comme un « ? » (un seul prédicat pour le routeur et pour l'exécuteur : ils ne peuvent plus se contredire).
+export function remerciementSeul(m: { texte: string; imagesEnLigneKo: readonly number[]; piecesJointes: number }): boolean {
+  if (m.piecesJointes > 0 || m.imagesEnLigneKo.some((ko) => ko > PIECE_MIN_KO)) return false;
+  const corps = stripQuoted(m.texte);
+  return !/\?/.test(corps) && plier(texteSousCitation(m.texte)) === '' && FORMULES_CLOTURE.includes(plier(corps));
+}
+
 export function router(e: Entree): Sortie {
   const maintenant = new Date(e.contexte.maintenant);
   const diag: Diagnostic = {
@@ -720,6 +753,9 @@ export function router(e: Entree): Sortie {
     diag.etape = 'dossier_valide';
     if (!e.fil.validationHumaine || dossier === null) return exception('validation_incomplete', 'R11 c');
     if (e.fil.messageHumainPosterieurAValidation) return exception('envoi_a_faire_a_la_main', 'R11 c, C4');
+    // La décision porte la commande du dossier, comme celle des pièces rattachées : sans elle, la dernière décision du routeur n'a plus de n° et un renvoi (constat lu de
+    // Futurlog, clic d'une personne) ne peut plus être préparé après T5 (store/gestes.ts preparerRenvoiReel : sans_commande).
+    diag.numeroRetenu = e.fil.numeroDossier;
     if (dossier === 'flux_3') {
       if (e.fil.dossierDejaTicket) return exception('dossier_deja_ticket', '§5.3 F2');
       const cmdDossier = e.commandes[e.fil.numeroDossier ?? ''];
@@ -803,8 +839,13 @@ export function router(e: Entree): Sortie {
   const attente: readonly string[] = ['EN_ATTENTE_NUMERO_COMMANDE', 'EN_ATTENTE_PRECISION', 'JUSTIFICATIFS_DEMANDES', 'ATTESTATION_ATTENDUE'];
   // Formule de clôture (R2.3, R12 b, R12 c).
   // Dans EN_ATTENTE_PRECISION l'unité contient le message d'origine : la formule se juge sur la réponse seule (R3).
-  const uniteFormule = enPrecision ? texteReponse : uniteBrute;
-  if (FORMULES_CLOTURE.includes(plier(uniteFormule))) {
+  // L2-MERCI-SOUS-RE (lot V5) : l'objet d'une réponse (« Re: Ma commande ») entre dans l'unité lue et masquait la formule ; sous un objet à préfixe de réponse (et
+  // lui seul : un objet nu, un transfert « Fwd: » sans formule ou une notification ne changent pas), les messages de la cliente, citation retirée, sont jugés seuls.
+  const objetDeReponse = objetSansPrefixe.trim() !== '' && e.canal !== 'formulaire' && !objetNotification && PREFIXES_REPONSE.test(e.objet);
+  const mercisSousRe = !enPrecision && objetDeReponse && e.messages.length > 0
+    && e.messages.every((m) => remerciementSeul({ texte: m.texte, imagesEnLigneKo: e.imagesEnLigneKo, piecesJointes: e.piecesJointes }));
+  const uniteFormule = enPrecision ? texteReponse : mercisSousRe ? texteReponse : uniteBrute;
+  if (FORMULES_CLOTURE.includes(plier(uniteFormule)) || mercisSousRe) {
     diag.etape = 'cloture';
     if (attente.includes(e.fil.etat)) return exception('formule_seule_en_attente', 'R3, R2.3');
     // R12 c : le « ? » est effacé par plier() ; il se lit sur le texte brut.
@@ -1505,6 +1546,11 @@ export function router(e: Entree): Sortie {
         pieceInattendue = false;
         return fin({ route: 'flux_3', motif: 'pieces_rattachees', regle: 'flux 3 §3 étape 2', actions: ['rattachement_pieces', 'fiche_validation_humaine'] });
       }
+      // Lot V2 (D-V2, T64) : un manque prouvé par les lignes, livré en France ou dans l'Union au plus 2 jours ouvrés avant le message, voie 1 : le service
+      // renvoie (jobs/actions.ts), sans demander de justificatifs. Réglage `renvoi_sur_manque_lignes` coupé (défaut) : T4 comme avant. Premier message du fil seulement (jamais une réponse après T4). Placé après la
+      // fiche des photos (P3b, une personne juge, G4) : aucune photo n'est jugée ici, le manque vient des lignes. La sortie n'a pas de code : T64 part après le renvoi.
+      if (e.contexte.renvoiSurManque === true && e.fil.messagesSortants === 0 && e.fil.modeleDejaEnvoye === null && premiereVoie(cmd) && !numeroFaible && manqueRenvoyable(cmd, e.messages[0]?.recuLe ?? null) && !renvoiContredit(texteLu))
+        return fin({ route: 'flux_3', motif: 'article_manquant_renvoi', regle: 'T64, registre e-mail 10', actions: [] });
       return avecEnvoi({
         route: 'flux_3',
         codeMessage: 'T4',
@@ -1718,11 +1764,8 @@ export function router(e: Entree): Sortie {
     if ((e.fil.etat === 'EN_ATTENTE_PRECISION' || e.fil.modeleDejaEnvoye === 'T9') && code !== 'T9' && NATURE_APRES_T9[code] === 'demande')
       return exception('seconde_demande', 'C11, §5.3 T9');
     // T66 : route du jour ouverte seulement par le réglage `reponse_reclamation_en_cours` à `auto` (D-C4), coupé par défaut.
-    const bloqueAujourdhui = MESSAGES_BLOQUES.includes(code) || (code === 'T66' && e.contexte.reponseReclamationActive !== true);
-    const recuLe =
-      e.messages.length > 0
-        ? new Date(Math.max(...e.messages.map((m) => new Date(m.recuLe).getTime())))
-        : new Date(maintenant.getTime() - 24 * 3600000);
+    const bloqueAujourdhui = brouillonFerme(code, e.contexte.brouillonsOuverts ?? []) || (code === 'T66' && e.contexte.reponseReclamationActive !== true);
+    const recuLe = recuLeDe(e.messages, maintenant);
     // D14 : un passage peut tourner un jour férié, mais Futurlog n'y enlève rien ; T1 attend sans compteur le passage suivant
     // d'un jour ouvré (A0), où la décision est recalculée. Ni exception ni « après enlèvement ».
     if (code === 'T1') {
@@ -1733,19 +1776,19 @@ export function router(e: Entree): Sortie {
     // Mode (b) : brouillon T1 au passage de 11 h seulement ; un passage inconnu (null) n'est pas un accord.
     if (code === 'T1' && e.contexte.mode === 'b' && e.contexte.passage !== '11h')
       return exception(e.contexte.passage === '16h' ? 'brouillon_t1_a_16h' : 'brouillon_t1_hors_11h', '§4 bis.2 point 3, §5.3 T1');
-    let envoi = prochainEnvoi(maintenant, recuLe, code === 'T1');
-    if (
-      code === 'T1' &&
-      (!memeJourParis(envoi, maintenant) || minutesDansLaJournee(envoi) > ENLEVEMENT_AU_PLUS_TARD_MIN)
-    )
-      return exception('t1_apres_enlevement', '§5.3 T1, C2');
     const { rangDansPassage: rang, plafondParPassage: plafond } = e.contexte;
-    if (rang !== null && plafond !== null && rang > plafond) {
-      envoi = prochainPassage(envoi, recuLe, code === 'T1');
-      // C14 : « T1 avant l'enlèvement inchangé » ; un report qui dépasse l'enlèvement est une exception, jamais un T1 du lendemain.
-      if (code === 'T1' && (!memeJourParis(envoi, maintenant) || minutesDansLaJournee(envoi) > ENLEVEMENT_AU_PLUS_TARD_MIN))
-        return exception('t1_apres_enlevement', '§5.3 T1, C14');
-    }
+    let envoi: Date;
+    if (code === 'T1') {
+      // T1 garde ses gardes : jour ouvré, jamais après l'enlèvement, ni après un report de cadence.
+      envoi = prochainEnvoi(maintenant, recuLe, true);
+      if (!memeJourParis(envoi, maintenant) || minutesDansLaJournee(envoi) > ENLEVEMENT_AU_PLUS_TARD_MIN)
+        return exception('t1_apres_enlevement', '§5.3 T1, C2');
+      if (rang !== null && plafond !== null && rang > plafond) {
+        envoi = prochainPassage(envoi, recuLe, true);
+        // C14 : « T1 avant l'enlèvement inchangé » ; un report qui dépasse l'enlèvement est une exception, jamais un T1 du lendemain.
+        if (!memeJourParis(envoi, maintenant) || minutesDansLaJournee(envoi) > ENLEVEMENT_AU_PLUS_TARD_MIN) return exception('t1_apres_enlevement', '§5.3 T1, C14');
+      }
+    } else envoi = dateEnvoi(maintenant, recuLe, rang, plafond);
     // Arbitrage de l'orchestrateur (2026-11-17, après la mesure D du tour 4) : la porte « vocabulaire fermé » du suivi (tour 3, suiviFerme)
     // est retirée ; elle retenait des réponses justes pour une signature, « lundi » ou « plusieurs jours ». R6 tient par le fait (bloc R6 :
     // toute autre commande active garde l'exception, quel que soit le texte) et par le lexique plusieursCommandesEvoquees en second filet.

@@ -33,6 +33,9 @@ export interface Noeud {
   gardeFou?: GardeFou;
   branche?: Branche;
   aussi?: string; // autre endroit du routeur qui émet la même clé
+  // Lot V4 : sortie du moteur de conversation seul (core/route/catalogue.ts, motif propre) : le routeur ne l'émet jamais, la couverture ne la lit donc pas
+  // dans son source ; core/route/graphe.test.ts la compare à la fiche du catalogue, dans les deux sens.
+  moteur?: true;
 }
 
 export interface Etape {
@@ -318,6 +321,10 @@ export const GRAPHE: readonly Etape[] = [
       { id: 'faq-boutique', condition: 'autre_sav : boutique physique ou retrait sur place, sans n° : T21', sorties: [envoi('modele_brow_x', 'T21', 'boutique_physique', '§3.1 autre_sav, T21 (lot 12, 2026-11-17)')] },
       { id: 'faq-obtention', condition: 'autre_sav : comment obtenir les produits, sans commande ni n° : T22', sorties: [envoi('modele_brow_x', 'T22', 'orientation_commande_site', '§3.1 autre_sav, T22 (lot 12, 2026-11-17)')] },
       { id: 'question-produit', condition: 'Question produit du formulaire, sans n° ni signal : T15 (attente)', sorties: [envoi('modele_brow_x', 'T15', 'question_produit_attente', '§3.1 question produit, T15 (2026-11-16)')] },
+      {
+        id: 'question-produit-libre', condition: 'autre_sav : question libre sur un produit, choisie par l\'IA : T15 (attente)', moteur: true,
+        sorties: [envoi('modele_brow_x', 'T15', 'question_produit_libre', '§3.1 question produit libre, T15 (lot V4)')],
+      },
       { id: 'intention-sans-flux', condition: 'Intention sans flux automatique', sorties: INTENTIONS_SANS_FLUX.map((i) => x(`intention_${i}_sans_flux`, '§3.1')) },
       { id: 'sans-demande-etranger', condition: 'Sans demande, message étranger', sorties: [x('sans_demande_non_close', '§3.1, R12 b, §2 étape 1')] },
       { id: 'sans-demande-clos', condition: 'Sans demande, sans marqueur : clos', sorties: [rien('sans_demande_clos', '§3.1 sans_demande, R12 b')] },
@@ -524,6 +531,12 @@ export const GRAPHE: readonly Etape[] = [
         id: 'erreur-photos-premier',
         condition: 'Erreur de produit, photos dès le premier message : fiche',
         sorties: [envoi('flux_3', null, 'pieces_rattachees', 'flux 3 §3 étape 2')],
+        branche: 'erreur_preparation',
+      },
+      {
+        id: 'erreur-renvoi-manque',
+        condition: 'Article manquant prouvé par les lignes : renvoi puis T64',
+        sorties: [envoi('flux_3', null, 'article_manquant_renvoi', 'T64, registre e-mail 10')],
         branche: 'erreur_preparation',
       },
       {

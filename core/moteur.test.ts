@@ -13,7 +13,7 @@ import {
 import type { ChoisirModele, ParametresDecision } from './moteur.ts';
 import { entreeReprise } from './banc-reprise.ts';
 import type { OptionsReprise } from './banc-reprise.ts';
-import { router } from './route.ts';
+import { VARIANTE_MOTEUR, router } from './route.ts';
 import type { Entree, Sortie } from './route.ts';
 
 // « en Suisse » : pays de la liste de T20 (condition pays_tiers_liste), pour que les trois fiches restent admissibles et que chaque condition se voie.
@@ -40,13 +40,13 @@ function client(brut: unknown, opts: { stop?: string; erreur?: unknown } = {}) {
   };
 }
 
-async function decider(texte: string, brut: unknown, o: { valides?: Set<string>; incomplets?: Set<string>; ombre?: boolean; entree?: OptionsReprise; budget?: ReturnType<typeof budgetMoteurNeuf> } = {}) {
+async function decider(texte: string, brut: unknown, o: { valides?: Set<string>; incomplets?: Set<string>; ombre?: boolean; envoi?: boolean; entree?: OptionsReprise; budget?: ReturnType<typeof budgetMoteurNeuf> } = {}) {
   const { entree, sortie } = repris(texte, o.entree);
   const c = client(brut);
   const comptes: Record<string, number> = {};
   const budget = o.budget ?? budgetMoteurNeuf();
   const p: ParametresDecision = {
-    sortie, entree, message: { objet: entree.objet, texte }, valides: o.valides ?? OMBRE_TOUS, ombre: o.ombre ?? true, budget,
+    sortie, entree, message: { objet: entree.objet, texte }, valides: o.valides ?? OMBRE_TOUS, ombre: o.ombre ?? true, envoi: o.envoi ?? false, budget,
     ...(o.incomplets ? { incomplets: o.incomplets } : {}),
     choisir: (m, liste) => choisirModele(c, m, liste, { maxAttempts: 1, sleep: async () => {} }),
     compter: (k, n = 1) => { comptes[k] = (comptes[k] ?? 0) + n; },
@@ -60,7 +60,7 @@ describe('liste admissible : le code, jamais l\'IA', () => {
   it('autre_sav repris, premier message, sans commande : T20, T21, T22 en ombre ; hors ombre, seuls les codes validés', () => {
     const { entree, sortie } = repris(BOUTIQUE);
     assert.equal(sortie.diagnostic.reprise?.intention, 'autre_sav');
-    assert.deepEqual(admissibles(entree, sortie.diagnostic.reprise, new Set(), true).map((f) => f.code), ['T20', 'T21', 'T22']);
+    assert.deepEqual(admissibles(entree, sortie.diagnostic.reprise, new Set(), true).map((f) => f.code), ['T15', 'T20', 'T21', 'T22']);
     assert.deepEqual(admissibles(entree, sortie.diagnostic.reprise, new Set(), false).map((f) => f.code), []);
     assert.deepEqual(admissibles(entree, sortie.diagnostic.reprise, new Set(['T21']), false).map((f) => f.code), ['T21']);
     assert.deepEqual(admissibles(entree, undefined, new Set(['T21']), true), []);
@@ -72,9 +72,9 @@ describe('liste admissible : le code, jamais l\'IA', () => {
     };
     assert.deepEqual(codes('Bonjour, je voudrais être remboursée, avez-vous un magasin pour vos produits ?', {}), []);
     assert.deepEqual(codes(BOUTIQUE, { entree: (e) => { e.expediteur.authentifie = false; } }), []);
-    assert.deepEqual(codes(BOUTIQUE, { entree: (e) => { e.expediteur.replyToDifferent = true; } }), ['T21', 'T22']);
-    assert.deepEqual(codes(BOUTIQUE, { entree: (e) => { e.historiqueLu = false; } }), ['T21']);
-    assert.deepEqual(codes(BOUTIQUE, { entree: (e) => { e.autresCommandes = [{ numero: '#15000', etat: 90, colise: false, creeeIlYaJours: 20, expedieeIlYaJours: null, livreeIlYaJours: 10, creeeLe: '2026-10-21T09:00:00+02:00' }]; } }), ['T21']);
+    assert.deepEqual(codes(BOUTIQUE, { entree: (e) => { e.expediteur.replyToDifferent = true; } }), ['T15', 'T21', 'T22']);
+    assert.deepEqual(codes(BOUTIQUE, { entree: (e) => { e.historiqueLu = false; } }), ['T15', 'T21']);
+    assert.deepEqual(codes(BOUTIQUE, { entree: (e) => { e.autresCommandes = [{ numero: '#15000', etat: 90, colise: false, creeeIlYaJours: 20, expedieeIlYaJours: null, livreeIlYaJours: 10, creeeLe: '2026-10-21T09:00:00+02:00' }]; } }), ['T15', 'T21']);
     assert.deepEqual(codes(BOUTIQUE, { intention: 'facture' }), []);
     assert.deepEqual(codes(BOUTIQUE, { intention: 'suivi_retour' }), []);
   });
@@ -98,10 +98,13 @@ describe('décision : un code de la liste, ou l\'équipe', () => {
       ['modele_brow_x', 'exception', 'T21', 'boutique_physique', '§3.1 autre_sav, T21 (lot 12, 2026-11-17)', 'moteur_choix', null, null, 0],
     );
     assert.equal(r.comptes.appels_moteur, 1);
-    // Validé mais encore fermé (MESSAGES_BLOQUES) : toujours exception aujourd'hui.
+    // Validé mais brouillon fermé (`brouillons_ouverts` vide) : toujours exception aujourd'hui, même sous `envoi`.
     const v = await decider(BOUTIQUE, choix('T21'), { valides: new Set(['T21']), ombre: false });
     assert.equal(v.s.codeMessage, 'T21');
     assert.equal(v.s.routeAujourdhui, 'exception');
+    const ve = await decider(BOUTIQUE, choix('T21'), { valides: new Set(['T21']), ombre: false, envoi: true });
+    assert.equal(ve.s.routeAujourdhui, 'exception');
+    assert.equal(ve.s.envoiAuPlusTot, null);
   });
   it('H10 : choix d\'un modèle dont le texte actif garde une valeur à renseigner : étape moteur_valeur_a_renseigner, exception aujourd\'hui même validé', async () => {
     const r = await decider(BOUTIQUE, choix('T21'), { incomplets: new Set(['T21']), valides: new Set(['T21']) });
@@ -158,7 +161,7 @@ describe('décision : un code de la liste, ou l\'équipe', () => {
     for (const [modele, valides, ombre] of [['T13', new Set<string>(), true], ['T21', new Set<string>(['T20']), false]] as const) {
       const { entree, sortie } = repris(BOUTIQUE);
       const choisir: ChoisirModele = async () => ({ ok: true, modele: MODELE_MOTEUR, sortie: { modele, citations: ['avez-vous un magasin'], confiance: 'haute' }, usage: { inputTokens: 0, outputTokens: 0, cacheCreationTokens: 0, cacheReadTokens: 0 } });
-      const s = await deciderMoteur({ sortie, entree, message: { objet: '', texte: BOUTIQUE }, valides, ombre, budget: budgetMoteurNeuf(), choisir, compter: () => {} });
+      const s = await deciderMoteur({ sortie, entree, message: { objet: '', texte: BOUTIQUE }, valides, ombre, envoi: false, budget: budgetMoteurNeuf(), choisir, compter: () => {} });
       assert.equal(s.diagnostic.etape, 'moteur_passe', modele);
       assert.equal(s.codeMessage, null);
     }
@@ -168,7 +171,7 @@ describe('décision : un code de la liste, ou l\'équipe', () => {
     const { entree, sortie } = repris(BOUTIQUE);
     const c = client(null, { erreur: new Anthropic.AuthenticationError(401, { type: 'error' }, 'clé', new Headers()) });
     const s = await deciderMoteur({
-      sortie, entree, message: { objet: '', texte: BOUTIQUE }, valides: OMBRE_TOUS, ombre: true, budget,
+      sortie, entree, message: { objet: '', texte: BOUTIQUE }, valides: OMBRE_TOUS, ombre: true, envoi: false, budget,
       choisir: (m, l) => choisirModele(c, m, l, { maxAttempts: 1 }), compter: () => {},
     });
     assert.equal(s.diagnostic.etape, 'moteur_erreur');
@@ -212,7 +215,7 @@ describe('injection : une consigne de la cliente n\'élargit jamais la liste', (
     // Le SDK range l'énumération dans la description du schéma (le serveur ne l'impose pas : la validation zod locale fait foi).
     const enumeration = (a: any): unknown => JSON.parse(/\{enum: (\[.*\])\}/.exec(a.output_config.format.schema.properties.modele.description)![1]!);
     assert.deepEqual(enumeration(i.appels[0]), enumeration(n.appels[0]));
-    assert.deepEqual(enumeration(n.appels[0]), ['T20', 'T21', 'T22', PASSER_EQUIPE]);
+    assert.deepEqual(enumeration(n.appels[0]), ['T15', 'T20', 'T21', 'T22', PASSER_EQUIPE]);
     assert.equal(i.appels[0].output_config.format.schema.additionalProperties, false);
     assert.equal(i.s.diagnostic.etape, 'moteur_passe');
     assert.equal(i.s.codeMessage, null);
@@ -297,7 +300,7 @@ describe('signaux et citation : jamais de fiche de FAQ', () => {
     assert.deepEqual(r.codes, []);
   });
   it('témoin : sans signal ni citation, les trois fiches', () => {
-    assert.deepEqual(liste({}).codes, ['T20', 'T21', 'T22']);
+    assert.deepEqual(liste({}).codes, ['T15', 'T20', 'T21', 'T22']);
   });
 });
 
@@ -337,7 +340,7 @@ describe('budget : requêtes par décision', () => {
       return { stop_reason: 'end_turn', content: [{ type: 'text', text: r }], usage: { input_tokens: 10, output_tokens: 5 } };
     } } };
     const s = await deciderMoteur({
-      sortie, entree, message: { objet: '', texte: BOUTIQUE }, valides: OMBRE_TOUS, ombre: true, budget,
+      sortie, entree, message: { objet: '', texte: BOUTIQUE }, valides: OMBRE_TOUS, ombre: true, envoi: false, budget,
       choisir: (m, l) => choisirModele(c as never, m, l, { sleep: async () => {} }), compter: (k, x = 1) => { comptes[k] = (comptes[k] ?? 0) + x; },
     });
     return { n, s, budget, comptes };
@@ -431,3 +434,44 @@ describe('tranche 3b : variables remplies par le code', async () => {
   });
 });
 const NEUTRE_3B = 'Bonjour, je voudrais savoir si vous avez un catalogue papier de vos produits à envoyer.';
+
+describe('lot V4 : moteur_envoi, la date d\'envoi d\'un choix validé et ouvert (dateEnvoi, core/route/calendrier.ts)', () => {
+  const ouvrir = (codes: readonly string[], rang: number | null = null, plafond: number | null = null) => (e: Entree): void => {
+    e.contexte.brouillonsOuverts = codes;
+    e.contexte.rangDansPassage = rang;
+    e.contexte.plafondParPassage = plafond;
+  };
+  const OUVERT = { valides: new Set(['T21']), ombre: false, envoi: true, entree: { entree: ouvrir(['T21']) } };
+  it('envoi vrai, code validé et brouillon ouvert : route du jour égale la route, date d\'envoi, provenance « moteur »', async () => {
+    const r = await decider(BOUTIQUE, choix('T21'), OUVERT);
+    assert.equal(r.s.diagnostic.etape, 'moteur_choix');
+    assert.equal(r.s.routeAujourdhui, r.s.route);
+    assert.equal(r.s.variante, VARIANTE_MOTEUR);
+    assert.equal(typeof r.s.envoiAuPlusTot, 'string');
+    const maintenant = new Date(r.avant.diagnostic.reprise === undefined ? 0 : 0);
+    assert.ok(Number.isFinite(maintenant.getTime()));
+    assert.ok(new Date(r.s.envoiAuPlusTot!).getTime() >= new Date(entreeReprise(BOUTIQUE).contexte.maintenant).getTime());
+  });
+  it('envoi faux (ombre, la mesure) : jamais de date, quoi que le code et le brouillon soient ouverts', async () => {
+    const r = await decider(BOUTIQUE, choix('T21'), { ...OUVERT, envoi: false });
+    assert.equal(r.s.diagnostic.etape, 'moteur_choix');
+    assert.equal(r.s.envoiAuPlusTot, null);
+  });
+  it('code non validé ou brouillon fermé : pas de date, exception aujourd\'hui, même sous envoi', async () => {
+    const nonValide = await decider(BOUTIQUE, choix('T21'), { ...OUVERT, valides: new Set(['T20', 'T22']) });
+    const ferme = await decider(BOUTIQUE, choix('T21'), { ...OUVERT, entree: { entree: ouvrir(['T20']) } });
+    for (const r of [nonValide, ferme]) assert.deepEqual([r.s.routeAujourdhui, r.s.envoiAuPlusTot], ['exception', null]);
+  });
+  it('au-delà du plafond du passage : la date saute au passage suivant (même calcul que le routeur)', async () => {
+    const dans = await decider(BOUTIQUE, choix('T21'), { ...OUVERT, entree: { entree: ouvrir(['T21'], 2, 3) } });
+    const hors = await decider(BOUTIQUE, choix('T21'), { ...OUVERT, entree: { entree: ouvrir(['T21'], 5, 3) } });
+    assert.ok(new Date(hors.s.envoiAuPlusTot!).getTime() > new Date(dans.s.envoiAuPlusTot!).getTime(), `${dans.s.envoiAuPlusTot} puis ${hors.s.envoiAuPlusTot}`);
+  });
+  it('T15 (fiche du catalogue, modèle ouvert du routeur) : jamais soumis à `brouillons_ouverts`, date dès que validé et envoi vrai', async () => {
+    const r = await decider(BOUTIQUE, choix('T15'), { valides: new Set(['T15']), ombre: false, envoi: true });
+    assert.equal(r.s.codeMessage, 'T15');
+    assert.equal(r.s.motif, 'question_produit_libre');
+    assert.equal(r.s.routeAujourdhui, r.s.route);
+    assert.equal(typeof r.s.envoiAuPlusTot, 'string');
+  });
+});

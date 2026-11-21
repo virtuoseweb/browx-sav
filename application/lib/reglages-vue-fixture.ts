@@ -57,7 +57,7 @@ export async function lectures(valeurs: Record<string, string>, faits: FaitsRegl
     envoiManuelActif: lu(() => valeurEffective('envoi_manuel_actif', brute('envoi_manuel_actif')) === 'oui'), jeton: false, departImmediat: false,
   });
   return {
-    r, etat, faits, usage: { questionsPersonne: 1, jetonsEquipe: 1000, questionsEquipe: 2, enCours: 0 }, textesModifies: 0, aConfirmer: 2, aValider: 1, relanceValidee: true,
+    r, etat, faits, usage: { questionsPersonne: 1, jetonsEquipe: 1000, questionsEquipe: 2, enCours: 0 }, textesModifies: 0, aConfirmer: 2, aValider: 1, relanceValidee: true, reclamationValidee: true,
     depenseMois: 3.5, aVerifier: 0, jeton: false, journal: [],
   };
 }

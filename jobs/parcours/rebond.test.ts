@@ -5,7 +5,7 @@
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  JOUR_MS, aucunTodoDevenuVert, baseDuHarnais, classement, commande, expedition, message, monde, phase, photo, poser, toutAutomatique,
+  JOUR_MS, aucunTodoDevenuVert, bilanFinalDesPhases, baseDuHarnais, classement, commande, expedition, message, monde, phase, photo, poser, toutAutomatique,
 } from './harnais.test.ts';
 import type { BaseHarnais, Cas, Monde, Phase } from './harnais.test.ts';
 
@@ -147,5 +147,6 @@ describe('parcours rebond après envoi sur base jetable', { skip: locale ? false
     });
   });
 
+  bilanFinalDesPhases();
   aucunTodoDevenuVert();
 });

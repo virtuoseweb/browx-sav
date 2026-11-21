@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { INTENTIONS, ROUTES } from '../../core/route/types.ts';
 import { MOTIFS_DU_GRAPHE } from '../../core/route/graphe.ts';
+import { MOTIFS_CONSTAT_LU } from '../../core/futurlog-mail.ts';
 import {
   ETATS_FIL, MODES_PASSAGE, STATUTS_BROUILLON, STATUTS_CAMPAGNE, STATUTS_ENVOI, STATUTS_ENVOI_MANUEL, STATUTS_PASSAGE, STATUTS_TICKET,
   TYPES_ALERTE, TYPES_CAMPAGNE,
@@ -84,6 +85,17 @@ describe('couverture : chaque clé de libelles.ts affichable à l\'équipe a son
   });
 });
 
+// Motifs levés par jobs/actions.ts (lever, exceptionGeste, annuler des lignes T66) dont l'équipe lit un mot propre. La liste est écrite ici ; le test « chaque motif levé » en
+// relève la liste dans la source, de sorte qu'un motif levé sans mot casse ce fichier (suite V4-MOTIFS-EQUIPE-RESTE pour le reste de l'exécuteur).
+const MOTIFS_EXECUTEUR_EQUIPE = [
+  'preparation_impossible_annulation', 'preparation_impossible_adresse', 'geste_saisie_adresse_attendue', 'geste_renvoi_manque_position_coupee', 'geste_renvoi_manque_sans_lignes',
+  'geste_renvoi_manque_lignes_invalides', 'geste_renvoi_manque_sans_dossier', 'geste_renvoi_manque_deja_ouvert', 'geste_trop_tard', 'geste_colis_parti', 'geste_renvoi_non_transmis',
+  'geste_ordercancel_echec', 'geste_ordercancel_refuse', 'geste_ordercancel_ambigu', 'geste_ordercreate_refuse', 'geste_ordercreate_ambigu', 'geste_remboursement_a_faire',
+  'geste_ticket_ouvert_suite_a_faire', 'ticket_ouvert_email_a_faire', 'planification_en_echec', 'planification_interrompue', 'envoi_non_planifie_rendu', 'envoi_non_replanifie',
+  'envoi_refuse_brouillon_ferme', 'envoi_annule_fil_repris', 'envoi_annule_reponse_reclamation_coupee', 'envoi_annule_reponse_reclamation_non_validee', 'envoi_annule_reclamation_mail_futurlog_recu', 'envoi_annule_reclamation_close',
+  'envoi_annule_reclamation_deja_repondue',
+];
+
 describe('motifs : chaque motif de libelles.ts est traduit ou réservé, jamais les deux', () => {
   // Hors du graphe : motifs de l'exécuteur (lots L14, 3 et 5) et motifs que le routeur n'émet plus (garde calendaire de T10, produit défectueux sans
   // flux avant le lot 6 : décisions en base).
@@ -91,9 +103,12 @@ describe('motifs : chaque motif de libelles.ts est traduit ou réservé, jamais 
     'envoi_annule_brouillon_equipe_autre_fil', 'manuel_brouillon_equipe_autre_fil', 'envoi_annule_etat_change', 'envoi_annule_lien_suivi_change',
     'envoi_annule_commande_en_preparation_en_retard', 'envoi_annule_mouvement_plus_recent', 'reponse_attente_suite_equipe',
     'envoi_annule_trop_tard_a_revoir', 'envoi_annule_commande_deja_traitee',
-    'envoi_annule_conversation_gelee', 'envoi_annule_conversation_deux_questions', 'envoi_annule_conversation_relance_hors_echeance', 'envoi_annule_conversation_sujet_pris', 'envoi_annule_ombre_seule',
+    'envoi_annule_conversation_gelee', 'envoi_annule_conversation_deux_questions', 'envoi_annule_conversation_relance_hors_echeance', 'envoi_annule_conversation_sujet_pris', 'envoi_annule_ombre_seule', 'envoi_annule_brouillon_ferme', 'envoi_annule_moteur_coupe',
     'ticket_commande_deja_traitee', 'ticket_commande_illisible', 'mail_futurlog_a_lire', 'reclamation_colis_livre', 'echeance_sans_reponse',
+    ...MOTIFS_CONSTAT_LU,
     'commande_en_preparation_trop_ancienne', 'intention_produit_defectueux_sans_flux',
+    // Revue de la vague 3 : motifs de l'exécuteur traduits en mots d'équipe (MOTIFS_EQUIPE), faute de quoi l'équipe lisait « Demande à lire ».
+    ...MOTIFS_EXECUTEUR_EQUIPE,
   ];
   it('les motifs du graphe sont exactement ceux de libelles.ts', () => {
     assert.deepEqual(trier(MOTIFS_LIBELLES), trier(MOTIFS_DU_GRAPHE));
@@ -104,6 +119,16 @@ describe('motifs : chaque motif de libelles.ts est traduit ou réservé, jamais 
     assert.deepEqual(equipe.filter((k) => reserves.includes(k)), [], 'une clé ne peut pas être traduite ET réservée');
     assert.equal(new Set(reserves).size, reserves.length, 'doublon dans la réserve');
     assert.deepEqual(trier([...equipe, ...reserves]), trier([...MOTIFS_LIBELLES, ...ecriture]));
+  });
+  it('chaque motif levé par jobs/actions.ts (lever, exceptionGeste, portes de T66) a son mot d\'équipe propre, jamais le repli (mutant : retirer une entrée casse ce test)', () => {
+    const source = readFileSync(new URL('../../jobs/actions.ts', import.meta.url), 'utf8').replace(/^\s*\/\/.*$/gm, '');
+    const levés = [...source.matchAll(/\blever\(\{[^;]*?motif: '([a-z0-9_]+)'/g)].map((m) => m[1]!);
+    const gestes = [...source.matchAll(/exceptionGeste\(\w+, '([a-z0-9_]+)'/g)].map((m) => `geste_${m[1]}`);
+    const portesT66 = [...(/porteT66\?\([^)]*\): Promise<null \| ([^>]+)>/.exec(source)?.[1] ?? '').matchAll(/'([a-z_]+)'/g)].map((m) => `envoi_annule_${m[1]}`);
+    const motifs = [...new Set([...levés, ...gestes, ...portesT66])];
+    assert.ok(levés.length >= 6 && gestes.length >= 6 && portesT66.length === 5, `relevé de la source : ${levés.length} levés, ${gestes.length} de gestes, ${portesT66.length} portes`);
+    assert.deepEqual(motifs.filter((m) => !Object.hasOwn(V.MOTIFS_EQUIPE, m) && !V.MOTIFS_RESERVES_ADMIN.includes(m)), [], 'motif levé sans mot d\'équipe ni réserve');
+    assert.deepEqual(motifs.filter((m) => V.MOTIFS_RESERVES_ADMIN.includes(m)), [], 'motif levé gardé au repli');
   });
   it('les motifs hors graphe (non exportés par libelles.ts) y sont bien connus', () => {
     for (const m of ecriture) assert.notEqual(libelleMotif(m), null, m);

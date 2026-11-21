@@ -361,6 +361,18 @@ export function stripQuoted(texte: string, etendu = true): string {
   return nettoyer(gardees);
 }
 
+// Texte écrit SOUS une citation « > » (réponse en bas de message, après notre texte cité) : les lignes qui suivent la dernière ligne citée du bloc d'historique.
+// stripQuoted coupe à l'en-tête de l'historique et ne rend jamais ce texte : un « Merci » suivi, plus bas, d'une demande se lisait comme un remerciement seul
+// (revue de la vague 3). Vide quand le message n'a pas d'historique cité par « > » (historique d'un autre format : non mesuré, rien n'est supposé).
+export function texteSousCitation(texte: string): string {
+  const lignes = versLignes(texte);
+  const debut = lignes.findIndex((_, i) => debutHistorique(lignes, i));
+  if (debut < 0) return '';
+  let derniere = -1;
+  for (let i = debut; i < lignes.length; i++) if (/^\s*>/.test(lignes[i])) derniere = i;
+  return derniere < 0 ? '' : nettoyer(lignes.slice(derniere + 1));
+}
+
 // ---------- texte écrit sous un en-tête de la boutique (2026-11-15, forme P1) ----------
 // Certains webmails (La Poste : div.gl_quote, puis div.gl_quoted) posent la réponse de la cliente SOUS l'en-tête « De : … / A : … / Envoyé : … /
 // Objet : … » du message cité, puis l'original. stripQuoted voit l'en-tête en tête du message et efface tout : le texte lu est vide. On ne

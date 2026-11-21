@@ -108,6 +108,23 @@ export function estJourOuvre(annee: number, mois: number, jour: number): boolean
   return !joursFeries(annee).has(cle(annee, mois, jour));
 }
 
+// Jours ouvrés d tels que jour(depuis) < d <= jour(jusqua), jours de Paris, fériés compris (lot V2, T64 : au plus 2 jours ouvrés entre la livraison et le
+// message). null : une date illisible, ou `jusqua` avant le jour de `depuis` (livraison postérieure au message : rien ne se prouve).
+export function joursOuvresEntreInstants(depuis: Date, jusqua: Date): number | null {
+  if (Number.isNaN(depuis.getTime()) || Number.isNaN(jusqua.getTime())) return null;
+  const a = partiesParis(depuis);
+  const b = partiesParis(jusqua);
+  const debut = Date.UTC(a.annee, a.mois - 1, a.jour);
+  const fin = Date.UTC(b.annee, b.mois - 1, b.jour);
+  if (fin < debut) return null;
+  let n = 0;
+  for (let t = debut + 86_400_000; t <= fin; t += 86_400_000) {
+    const d = new Date(t);
+    if (estJourOuvre(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate())) n++;
+  }
+  return n;
+}
+
 export function minutesDansLaJournee(instant: Date): number {
   const p = partiesParis(instant);
   return p.heure * 60 + p.minute;
@@ -156,6 +173,18 @@ export function prochainPassage(apres: Date, recuLe: Date, jourOuvreExige = fals
 // Premier instant d'envoi permis : maintenant si c'est permis, sinon le prochain passage valide.
 export function prochainEnvoi(maintenant: Date, recuLe: Date, jourOuvreExige = false): Date {
   return envoiPermis(maintenant, recuLe, jourOuvreExige) ? maintenant : prochainPassage(maintenant, recuLe, jourOuvreExige);
+}
+
+// Instant de réception du message le plus récent de l'unité (point de départ de l'âge minimal de 30 minutes) ; sans message : la veille.
+export function recuLeDe(messages: readonly { recuLe: string }[], maintenant: Date): Date {
+  return messages.length > 0 ? new Date(Math.max(...messages.map((m) => new Date(m.recuLe).getTime()))) : new Date(maintenant.getTime() - 24 * 3600000);
+}
+
+// Date d'envoi d'un message hors T1 (lot V4, source unique du routeur, core/route.ts avecEnvoi, et du moteur, core/moteur.ts) : le premier instant permis,
+// puis, au-delà du plafond du passage (C14 : rang strictement supérieur au plafond), le passage suivant. Un rang ou un plafond inconnu (null) ne reporte rien.
+export function dateEnvoi(maintenant: Date, recuLe: Date, rang: number | null, plafond: number | null): Date {
+  const envoi = prochainEnvoi(maintenant, recuLe);
+  return rang !== null && plafond !== null && rang > plafond ? prochainPassage(envoi, recuLe) : envoi;
 }
 
 export function memeJourParis(a: Date, b: Date): boolean {

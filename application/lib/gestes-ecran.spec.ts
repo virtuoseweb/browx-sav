@@ -223,6 +223,19 @@ describe('H13, fin : renvoi à l’écran', () => {
     assert.ok(deux.etat === 'ok' && deux.texte.includes('les produits commandés'));
     assert.equal((await rendreReponseGeste({ code: 'T47', quand: 'clic' }, '#15432', sourceFichiers)).etat, 'illisible');
   });
+  // Lot V2 (D-V2) : le renvoi préparé par le service répond par T64, jamais T47 : la fiche montre le texte qui partira (clic = texte vu), à confirmer ou née automatique.
+  it('T64 : renvoi préparé par le service, montré avant le clic en entier (à confirmer comme automatique sans clic) ; renvoi d\'une personne : T47', async () => {
+    const base = { type: 'renvoi' as const, voie: 'ordercreate', constat: null, simule: false };
+    assert.deepEqual(reponseDeFiche({ ...base, etat: 'a_confirmer', preparePar: 'service' }), { code: 'T64', quand: 'clic' });
+    assert.deepEqual(reponseDeFiche({ ...base, etat: 'confirme', etape: 'ordercreate', confirmePar: null, preparePar: 'service' }), { code: 'T64', quand: 'clic' });
+    assert.deepEqual(reponseDeFiche({ ...base, etat: 'a_confirmer', preparePar: 'myriam@exemple.test' }), { code: 'T47', quand: 'clic' });
+    assert.deepEqual(reponseDeFiche({ ...base, etat: 'a_confirmer' }), { code: 'T47', quand: 'clic' });
+    const un = await rendreReponseGeste({ code: 'T64', quand: 'clic' }, '#15432', sourceFichiers, null, [{ sku: 'BX-KIT-01', quantite: 1 }]);
+    assert.ok(un.etat === 'ok' && un.texte.includes('réexpédier l’article manquant') && !un.texte.includes('{'), un.etat === 'ok' ? un.texte : un.etat);
+    const deux = await rendreReponseGeste({ code: 'T64', quand: 'clic' }, '#15432', sourceFichiers, null, [{ sku: 'BX-KIT-01', quantite: 2 }]);
+    assert.ok(deux.etat === 'ok' && deux.texte.includes('réexpédier les articles manquants'));
+    assert.equal((await rendreReponseGeste({ code: 'T64', quand: 'clic' }, '#15432', sourceFichiers)).etat, 'illisible', 'sans lignes : jamais un texte absent');
+  });
   it('porte automatique d’un renvoi : les trois plafonds exigés, comme l’exécuteur (valeur du jour ou cliente sur 90 jours absent : fermée)', () => {
     const r = (x: Record<string, string>) => Object.fromEntries(Object.entries(x).map(([k, v]) => [k, { effective: v }]));
     const tout: Record<string, string> = { geste_renvoi: 'auto', envoi_actif: 'oui', mode_cron: 'envoi', disjoncteur_gestes: 'ferme', renvois_max_par_jour: '3', renvois_valeur_max_jour_centimes: '10000', renvois_max_par_demandeur_90_jours: '2' };

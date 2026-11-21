@@ -1352,7 +1352,7 @@ describe('mode effectif par flux (phase 2) : plafond du passage, mode_<flux> en 
     const envoi = [{ cle: 'mode_flux_1', valeur: 'envoi' }];
     assert.deepEqual(await passe('brouillon', envoi), { modes: ['brouillon'], brouillons: [['client', 'T2']] });
     assert.deepEqual(await passe('ombre', envoi), { modes: ['ombre'], brouillons: [] });
-    // Lot 3 (2026-11-16, décision G1) : MESSAGES_BLOQUES vide, flux_1_C (T2) n'est plus plafonnée à brouillon. Le mode effectif est envoi ; ce qui
+    // Lot 3 (2026-11-16, décision G1) : aucune fermeture en dur, flux_1_C (T2) n'est plus plafonnée à brouillon. Le mode effectif est envoi ; ce qui
     // retient l'envoi réel est envoi_actif, relu par jobs/actions.ts (prouvé dans jobs/actions.test.ts, « interrupteur : envoi_actif absent »).
     assert.deepEqual(await passe('envoi', envoi), { modes: ['envoi'], brouillons: [] }, 'ouverte : envoi, aucun brouillon');
   });
@@ -1594,7 +1594,7 @@ describe('mode ombre par construction', () => {
   // Seules des fonctions de lecture des connecteurs sont importées ; obtenirJeton et accessToken échangent un jeton sans effet.
   const PERMIS = new Set([
     'ErreurGmail', 'accessToken', 'getThread', 'listThreads', 'FilGmail', 'FilListe', 'MessageGmail', 'ErreurAuthFuturlog', 'indexerParNumero',
-    'lireExpeditions', 'ExpeditionFuturlog', 'LigneFuturlog', 'ErreurAuthShopify', 'ErreurShopify', 'FENETRE_JOURS', 'commandeParNom',
+    'lireExpeditions', 'lireErreursCommandes', 'ExpeditionFuturlog', 'LigneFuturlog', 'ErreurAuthShopify', 'ErreurShopify', 'FENETRE_JOURS', 'commandeParNom',
     'commandesDuClient', 'obtenirJeton', 'CommandeShopify',
     // Lot IA-2 : lecture du suivi d'expédition pour l'enquête (query seule, transporteur et n°, jamais le lien).
     'suiviDeCommande', 'SuiviShopify',

@@ -5,18 +5,19 @@ import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import {
   CONSTATS_CLIC, CONSTATS_GESTE, ETAPES_GESTE, ETATS_GESTE, ETATS_OUVERTS_GESTE, VOIES_GESTE, articlesRenvoyes, conclureGeste, conclureRenvoi, constatDuSuivi,
-  effetReel, etapeInitiale, etapeParUnePersonne, etapeSuivante, gestePermis, lignesDuRenvoi, plafondsPermis, porteReponseGeste, preparationReelle,
-  nomTransporteur, renvoiMainConforme,
+  PHRASE_CONSTAT_LU, effetReel, etapeInitiale, etapeParUnePersonne, etapeSuivante, gestePermis, lignesDuRenvoi, plafondsPermis, porteReponseGeste, preparationReelle,
+  nomTransporteur, renvoiMainConforme, PREPARE_PAR_CONSTAT_LU, PREPARE_PAR_SERVICE, articlesManquants, reponseDuRenvoi,
 } from './gestes.ts';
 import type { LigneOrigine } from './gestes.ts';
 import type { EntreeConclusion, EtatReglages, FaitsShopifyGeste, PorteReponse, ReglagesPorte, RelectureGeste } from './gestes.ts';
 import * as positions from './gestes-positions.ts';
 import {
   AUCUNE_PREUVE, CLES_GESTES, CLES_POSITION, CLES_PREUVES_LISTE, CLES_PLAFONDS, CLES_PLAFONDS_BASE, CLE_GESTE_REPONSE_BASE, DEFAUTS_POSITION, DEFAUT_BASE_PAR_JOUR, DEFAUT_BASE_PAR_PASSAGE,
-  POSITIONS_GESTE, TYPES_GESTE, CLE_RENVOI_APRES_PERTE, CLE_REMBOURSEMENT_PERIMETRE, PERIMETRES_REMBOURSEMENT, perimetreRemboursementDeValeur, disjoncteurGestesOuvert, ecritureProtegee, renvoiApresPerteDeValeur, plafondActionDeValeur, plafondBaseDeValeur, positionDeValeur, preuveDeValeur,
+  POSITIONS_GESTE, TYPES_GESTE, CLE_RENVOI_APRES_PERTE, CLE_REMBOURSEMENT_PERIMETRE, PERIMETRES_REMBOURSEMENT, perimetreRemboursementDeValeur, disjoncteurGestesOuvert, ecritureProtegee, renvoiApresPerteDeValeur, CLE_MANQUE_PAR_LIGNES, manqueParLignesDeValeur, CLE_RENVOI_SUR_MANQUE, renvoiSurManqueDeValeur, CLE_MOTEUR_ENVOI, CLE_BROUILLONS_OUVERTS, CODES_BROUILLONS, moteurEnvoiDeValeur, brouillonsOuvertsDeValeur, plafondActionDeValeur, plafondBaseDeValeur, positionDeValeur, preuveDeValeur,
 } from './gestes-positions.ts';
 import { CLE_GESTE_REPONSE_BASE as CLE_BASE_CONNAISSANCE, POSITIONS_GESTE as POSITIONS_BASE } from '../store/connaissance-reglages.ts';
 import { rendreNouveauDe } from './modeles.ts';
+import { BROUILLONS_BROWX } from './route/types.ts';
 import { compteurBase, DEFAUT_BASE_PAR_JOUR as JOUR_REPONSE, DEFAUT_BASE_PAR_PASSAGE as PASSAGE_REPONSE } from './connaissance-reponse.ts';
 
 const SHOPIFY: FaitsShopifyGeste = { annulee: false, expedition: 'UNFULFILLED', financier: 'PAID', rembourse: false, retour: false };
@@ -89,8 +90,23 @@ describe('positions et clés des actions (H12 f, H13)', () => {
     for (const [c, v] of [['envoi_actif', 'oui'], ['mode_cron', 'envoi'], ['disjoncteur_gestes', 'ferme']]) assert.equal(ecritureProtegee(c!, v!), false, c);
     // H13, fin (§5.2) : réexpédition après une perte, réglage d'argent : protégée dans les deux sens.
     for (const v of ['oui', 'non']) assert.equal(ecritureProtegee(CLE_RENVOI_APRES_PERTE, v), true, v);
+    for (const v of ['oui', 'non']) assert.equal(ecritureProtegee(CLE_MANQUE_PAR_LIGNES, v), true, `R10b ${v} : administration dans les deux sens`);
+    for (const v of ['oui', 'non']) assert.equal(ecritureProtegee(CLE_RENVOI_SUR_MANQUE, v), true, `V2 ${v} : administration dans les deux sens`);
+    for (const v of ['oui', 'non']) assert.equal(ecritureProtegee(positions.CLE_CONSTAT_LU_FUTURLOG, v), true, `V3a ${v} : administration dans les deux sens`);
     // H13 : périmètre du remboursement par le service, réglage d'argent : protégé dans les deux sens.
     for (const v of PERIMETRES_REMBOURSEMENT) assert.equal(ecritureProtegee(CLE_REMBOURSEMENT_PERIMETRE, v), true, v);
+    // V4 : `envoi` et un code de brouillon ajouté sont protégés ; revenir à l'ombre ou vider la liste ne l'est pas (retirer un code : jugé d'après l'avant, store/reglages.ts).
+    assert.deepEqual([ecritureProtegee(CLE_MOTEUR_ENVOI, 'envoi'), ecritureProtegee(CLE_MOTEUR_ENVOI, 'ombre')], [true, false]);
+    assert.deepEqual([ecritureProtegee(CLE_BROUILLONS_OUVERTS, 'T19'), ecritureProtegee(CLE_BROUILLONS_OUVERTS, 'T19,T22'), ecritureProtegee(CLE_BROUILLONS_OUVERTS, '')], [true, true, false]);
+  });
+  it('lot V4 : moteur_envoi (absent = ombre, `envoi`, toute autre valeur lève) et brouillons_ouverts (absent ou vide = aucun, forme canonique, code inconnu lève)', () => {
+    assert.deepEqual([CLE_MOTEUR_ENVOI, CLE_BROUILLONS_OUVERTS], ['moteur_envoi', 'brouillons_ouverts']);
+    assert.deepEqual([moteurEnvoiDeValeur(null), moteurEnvoiDeValeur('ombre'), moteurEnvoiDeValeur('envoi')], ['ombre', 'ombre', 'envoi']);
+    for (const v of ['Envoi', 'oui', '', 'auto']) assert.throws(() => moteurEnvoiDeValeur(v), /valeur inconnue/, v);
+    assert.deepEqual([brouillonsOuvertsDeValeur(null), brouillonsOuvertsDeValeur(''), brouillonsOuvertsDeValeur('T19,T22')], [[], [], ['T19', 'T22']]);
+    for (const v of ['T22,T19', 'T19,T19', 'T18', 't19', 'T19;T20', ' T19']) assert.throws(() => brouillonsOuvertsDeValeur(v), /valeur inconnue/, v);
+    // Recopie de core/route/types.ts (ce module n'importe rien) : égalité exigée.
+    assert.deepEqual(CODES_BROUILLONS, BROUILLONS_BROWX);
   });
   it('périmètre du remboursement par le service : absent = annulations du service ; deux valeurs ; toute autre lève', () => {
     assert.equal(CLE_REMBOURSEMENT_PERIMETRE, 'remboursement_perimetre');
@@ -103,6 +119,15 @@ describe('positions et clés des actions (H12 f, H13)', () => {
     assert.equal(CLE_RENVOI_APRES_PERTE, 'renvoi_apres_perte');
     assert.deepEqual([renvoiApresPerteDeValeur(null), renvoiApresPerteDeValeur('non'), renvoiApresPerteDeValeur('oui')], [false, false, true]);
     assert.throws(() => renvoiApresPerteDeValeur('Oui'), /inconnue/);
+    assert.equal(CLE_MANQUE_PAR_LIGNES, 'manque_prouve_par_lignes');
+    assert.deepEqual([manqueParLignesDeValeur(null), manqueParLignesDeValeur('non'), manqueParLignesDeValeur('oui')], [false, false, true], 'fermé par défaut');
+    assert.throws(() => manqueParLignesDeValeur('Oui'), /inconnue/);
+    assert.equal(CLE_RENVOI_SUR_MANQUE, 'renvoi_sur_manque_lignes');
+    assert.deepEqual([renvoiSurManqueDeValeur(null), renvoiSurManqueDeValeur('non'), renvoiSurManqueDeValeur('oui')], [false, false, true], 'V2 : fermé par défaut');
+    assert.throws(() => renvoiSurManqueDeValeur('Oui'), /inconnue/);
+    assert.equal(positions.CLE_CONSTAT_LU_FUTURLOG, 'constat_lu_futurlog');
+    assert.deepEqual([positions.constatLuDeValeur(null), positions.constatLuDeValeur('non'), positions.constatLuDeValeur('oui')], [false, false, true], 'V3a : fermé par défaut');
+    assert.throws(() => positions.constatLuDeValeur('Oui'), /inconnue/);
   });
   it('H13, fin (§4) : plafonds de la réponse tirée de la base, réglages visibles : absents = défauts 5 et 30 (jamais null), bornes, illisible lève', () => {
     assert.deepEqual([DEFAUT_BASE_PAR_PASSAGE, DEFAUT_BASE_PAR_JOUR], [5, 30]);
@@ -245,6 +270,19 @@ describe('renvoi (H13, fin) : constat d\'une personne, lignes relues contre l\'o
     assert.equal(articlesRenvoyes([{ sku: 'A', quantite: 2 }]), 'les produits commandés');
     assert.ok(CONSTATS_GESTE.includes('renvoi_cree_main'));
     assert.ok(!(CONSTATS_CLIC as readonly string[]).includes('renvoi_cree_main'));
+  });
+  // Lot V2 (D-V2, T64) : un renvoi préparé par le service seul (manque prouvé) répond par T64, jamais T47 ; un renvoi d'une personne reste T47.
+  it('T64 : le renvoi préparé par le service répond par T64, celui d\'une personne par T47 ; phrase fixe des articles manquants', () => {
+    assert.equal(PREPARE_PAR_SERVICE, 'service');
+    assert.equal(reponseDuRenvoi({ preparePar: 'service' }), 'T64');
+    assert.equal(reponseDuRenvoi({ preparePar: 'myriam@exemple.test' }), 'T47');
+    assert.equal(reponseDuRenvoi({ preparePar: null }), 'T47');
+    // Lot V3a : le renvoi préparé sur un constat lu de Futurlog répond par T47 (Futurlog a reconnu l'erreur), jamais par T64 (manque prouvé par les lignes).
+    assert.notEqual(PREPARE_PAR_CONSTAT_LU, PREPARE_PAR_SERVICE);
+    assert.equal(reponseDuRenvoi({ preparePar: PREPARE_PAR_CONSTAT_LU }), 'T47');
+    assert.equal(articlesManquants(L), 'l’article manquant');
+    assert.equal(articlesManquants([{ sku: 'A', quantite: 1 }, { sku: 'B', quantite: 1 }]), 'les articles manquants');
+    assert.equal(articlesManquants([{ sku: 'A', quantite: 2 }]), 'les articles manquants');
   });
 });
 
@@ -573,6 +611,20 @@ describe('effetReel (H13 §3.3) : la phrase de la page dit ce qui se passe vraim
     assert.equal(code('renvoi', { position: 'auto', plafondsRenvoiComplets: undefined }), 'auto_sans_plafond');
     assert.equal(code('renvoi', { position: 'auto', aujourdhui: 10 }), 'auto_plafond_atteint');
     assert.match(effetReel('renvoi', { ...OUVERT, position: 'auto', aujourdhui: 2 }).phrase, /crée seul le renvoi au prochain passage planifié.*10 par jour au plus \(aujourd’hui : 2\)/);
+  });
+  it('lot V3a : constat lu ouvert, la phrase du renvoi et celle de l’adresse le disent, sans changer le code ; jamais sur une position qui ne fait rien ni sur une autre action', () => {
+    for (const a of ['renvoi', 'adresse'] as const) {
+      for (const position of ['confirme', 'auto'] as const) {
+        const sans = effetReel(a, { ...OUVERT, position });
+        const avec = effetReel(a, { ...OUVERT, position, constatLu: true });
+        assert.equal(avec.code, sans.code, `${a} ${position}`);
+        assert.equal(avec.phrase, `${sans.phrase} ${PHRASE_CONSTAT_LU[a]}`, `${a} ${position}`);
+      }
+      for (const e of [{ position: 'coupe' as const }, { arret: true }, { position: 'confirme' as const, envoiManuelActif: false }]) {
+        assert.equal(effetReel(a, { ...OUVERT, ...e, constatLu: true }).phrase, effetReel(a, { ...OUVERT, ...e }).phrase, `${a} ${JSON.stringify(e)}`);
+      }
+    }
+    assert.equal(effetReel('annulation', { ...OUVERT, position: 'confirme', constatLu: true }).phrase, effetReel('annulation', { ...OUVERT, position: 'confirme' }).phrase);
   });
   it('préparation réelle : jamais en ombre', () => {
     assert.equal(preparationReelle('ombre'), false);

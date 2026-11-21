@@ -397,6 +397,36 @@ describe('journal du service : lectures sur Postgres', { skip: URL_BASE ? false 
     await base.sql`delete from tickets where code_action = 'F6'`;
   });
 
+  // Lot V5 : une adresse automatique non encore saisie dans Shopify (marqueur `saisie_adresse_attendue`, aucun clic) a sa ligne datée au Journal, hors de
+  // « Actions confirmées, pas encore faites » ; la même fiche cliquée par une personne reste une action confirmée.
+  it('lot V5 : adresses à saisir dans Shopify, ligne datée ; hors des actions confirmées ; une fiche cliquée n\'y entre pas', async () => {
+    const { creerGeste, confirmerGeste } = await import('./gestes.ts');
+    await base.sql`truncate gestes restart identity cascade`;
+    const adresse = async (commande: string) => {
+      const d = await dossier({ majLe: DEBUT2 });
+      const x = await decision({ dossierId: d, le: DANS2, route: 'exception', motif: 'intention_modification_sans_flux' });
+      const c = await creerGeste(base.db, { dossierId: d, decisionId: x.id, filId: x.fil, messageGmail: `m-${x.id}`, commande, type: 'adresse', voie: 'ticket_f7', position: 'confirme', empreinteAdresse: 'b'.repeat(64), paysGarde: 'FR' } as never);
+      return { id: c.id, d };
+    };
+    const auto = await adresse('#15450');
+    const autre = await adresse('#15451');
+    const clique = await adresse('#15452');
+    await base.sql`update gestes set cree_le = ${DANS2.toISOString()}::timestamptz`;
+    await base.sql`update gestes set cree_le = ${new Date(DANS2.getTime() - 4 * JOUR_MS).toISOString()}::timestamptz where id = ${auto.id}`;
+    await base.sql`update gestes set position = 'auto', etat = 'confirme', detail = 'saisie_adresse_attendue' where id = ${auto.id}`;
+    await base.sql`update gestes set position = 'auto', etat = 'confirme' where id = ${autre.id}`; // automatique, pas encore passée : pas le marqueur
+    await confirmerGeste(base.db, clique.id, 'myriam@exemple.test', DANS2);
+    await base.sql`update gestes set detail = 'saisie_adresse_attendue' where id = ${clique.id}`;
+    const j = await lireJournal(base.db, DEBUT2, FIN2, FIN2, LECTURES);
+    assert.deepEqual(j.gestes?.adressesASaisir.map((x) => x.dossierId), [auto.d]);
+    assert.deepEqual(j.gestes?.confirmesEnCours.slice().sort(), [autre.d, clique.d].sort());
+    const texte = construireRapportQuotidien(j).texte;
+    assert.match(texte, /- Adresses à saisir dans Shopify : 1, la plus ancienne depuis 4\sjours\./);
+    assert.match(texte, /- Actions confirmées, pas encore faites : 2\./);
+    assert.doesNotMatch(texte, /1545|exemple\.test|bbbb/);
+    await base.sql`truncate gestes restart identity cascade`;
+  });
+
   it('valeurs proposées (lot V) : à vérifier, à revoir, relecture, « utilisables par le service » à 0 ; rien quand aucune valeur ; aucune valeur dans l’e-mail', async () => {
     const { poserValeurProposee, suspendreValeur, marquerRelue } = await import('./valeurs.ts');
     await base.sql`truncate valeurs_proposees, journal_reglages, alertes restart identity`;

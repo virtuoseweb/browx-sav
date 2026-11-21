@@ -136,6 +136,66 @@ export function renvoiApresPerteDeValeur(brute: string | null): boolean {
   throw new Error('renvoi_apres_perte : valeur inconnue');
 }
 
+// Manque prouvé par les lignes (lot R10b, décision D-R10b, question 19 ouverte) : `oui` = une ligne commandée absente des colis de Futurlog vaut erreur de
+// préparation (le veto R10 sur l'article reçu tombe, T4 peut partir). Réglage d'argent : administration seule dans les deux sens, panneau, journal.
+// Absent ou `non` : fermé (un reliquat légitime donne le même écart tant que la question 19 n'est pas tranchée) ; autre valeur : lève.
+export const CLE_MANQUE_PAR_LIGNES = 'manque_prouve_par_lignes';
+export function manqueParLignesDeValeur(brute: string | null): boolean {
+  if (brute === null || brute === 'non') return false;
+  if (brute === 'oui') return true;
+  throw new Error('manque_prouve_par_lignes : valeur inconnue');
+}
+
+// Renvoi sur manque prouvé (lot V2, décision D-V2) : `oui` = un manque pur prouvé par les lignes (réglage `manque_prouve_par_lignes` ouvert), livré dans l'Union au
+// plus 2 jours ouvrés avant le message, voie 1, conduit au renvoi par le service puis à T64, sans photo ni T4. Réglage d'argent : administration seule dans les
+// deux sens, panneau, journal. Sans effet tant que `geste_renvoi` est coupé (le routeur ne le lit alors pas ouvert, jobs/passage.ts) ; les trois plafonds du
+// renvoi, vides par défaut, retiennent l'appel. Absent ou `non` : fermé (T4 comme avant) ; autre valeur : lève.
+export const CLE_RENVOI_SUR_MANQUE = 'renvoi_sur_manque_lignes';
+export function renvoiSurManqueDeValeur(brute: string | null): boolean {
+  if (brute === null || brute === 'non') return false;
+  if (brute === 'oui') return true;
+  throw new Error('renvoi_sur_manque_lignes : valeur inconnue');
+}
+
+// Constat lu de Futurlog (lot V3a, décision D-V3a) : `oui` = quand Futurlog écrit, dans le dernier commentaire d'un e-mail de son outil de tickets (avant le séparateur de
+// l'historique, core/futurlog-mail.ts), une phrase relevée par l'administration (« Futurlog reconnaît l'erreur », « adresse modifiée »), le service fait le constat à la
+// place d'une personne : renvoi préparé (ticket F2), ou réponse après le changement d'adresse (ticket F7). Réglage d'argent : administration seule dans les deux sens,
+// panneau, journal. Sans effet tant que les phrases ou le séparateur sont vides, ou que `mode_cron` vaut `ombre` (store/constats-lus.ts constatLuOuvert). Absent
+// ou `non` : fermé (le mail va à l'équipe, exception `mail_futurlog_a_lire`) ; autre valeur : lève, le lecteur la traite alors comme fermée.
+export const CLE_CONSTAT_LU_FUTURLOG = 'constat_lu_futurlog';
+export function constatLuDeValeur(brute: string | null): boolean {
+  if (brute === null || brute === 'non') return false;
+  if (brute === 'oui') return true;
+  throw new Error('constat_lu_futurlog : valeur inconnue');
+}
+
+// Choix du moteur de conversation, en position réglée (lot V4, décision D-V4) : `ombre` (absent : défaut) = le moteur ne fait que mesurer, jamais un envoi ; `envoi` =
+// le choix de l'IA parmi les modèles dont le texte est validé part seul, sous les portes d'un envoi (mode du sujet, envoi_actif, disjoncteurs, plafonds, fenêtre).
+// Sans effet si `moteur_actif` vaut `non`. Passer à `envoi` demande l'administration et le panneau (ecritureProtegee) ; revenir à `ombre` est un arrêt
+// permis à toute l'équipe. Une autre valeur lève.
+export const CLE_MOTEUR_ENVOI = 'moteur_envoi';
+export const POSITIONS_MOTEUR_ENVOI = ['ombre', 'envoi'] as const;
+export type PositionMoteurEnvoi = (typeof POSITIONS_MOTEUR_ENVOI)[number];
+export function moteurEnvoiDeValeur(brute: string | null): PositionMoteurEnvoi {
+  if (brute === null) return 'ombre';
+  if ((POSITIONS_MOTEUR_ENVOI as readonly string[]).includes(brute)) return brute as PositionMoteurEnvoi;
+  throw new Error('moteur_envoi : valeur inconnue');
+}
+
+// Brouillons de Brow.X ouverts (lot V4, core/route/types.ts BROUILLONS_BROWX) : codes de T19 à T22 séparés par une virgule, forme canonique (ordre croissant, sans
+// doublon, sans espace). Vide ou absent (défaut) : tous fermés. Ajouter un code demande l'administration et le panneau ; en retirer un est un arrêt permis à
+// toute l'équipe (sensDuChangement, store/reglages.ts, juge d'après la valeur d'avant). Un code inconnu ou une autre forme lève.
+export const CLE_BROUILLONS_OUVERTS = 'brouillons_ouverts';
+// Recopie de core/route/types.ts BROUILLONS_BROWX (ce fichier n'importe rien) ; égalité testée (core/gestes.test.ts).
+export const CODES_BROUILLONS: readonly string[] = ['T19', 'T20', 'T21', 'T22'];
+export function brouillonsOuvertsDeValeur(brute: string | null): string[] {
+  if (brute === null || brute === '') return [];
+  const codes = brute.split(',');
+  const canonique = [...new Set(codes)].sort();
+  if (canonique.join(',') !== brute || !canonique.every((c) => CODES_BROUILLONS.includes(c))) throw new Error('brouillons_ouverts : valeur inconnue');
+  return canonique;
+}
+
 // Périmètre du remboursement par le service (H13, décision de Simon : « toute condition restante doit être un réglage visible ») : réglage d'argent,
 // administration seule dans les deux sens, panneau, journal. `annulations_du_service` (absent : défaut, comportement d'avant) : seules les fiches nées
 // d'une annulation faite par le service ; `fiches_a_montant` : toute fiche dont la règle donne un montant ferme (core/remboursement.ts
@@ -166,6 +226,9 @@ export function suiviLivreDeValeur(brute: string | null): PositionSuiviLivre {
 // écrit : administration, panneau renforcé coché, journal dans la même transaction. store/db.ts requeteEcrireParametre les refuse.
 export function ecritureProtegee(cle: string, valeur: string): boolean {
   return CLES_PREUVES_LISTE.includes(cle) || CLES_PLAFONDS.includes(cle) || cle === CLE_RENVOI_APRES_PERTE || cle === CLE_REMBOURSEMENT_PERIMETRE
+    || cle === CLE_MANQUE_PAR_LIGNES || cle === CLE_RENVOI_SUR_MANQUE || cle === CLE_CONSTAT_LU_FUTURLOG
+    || (cle === CLE_MOTEUR_ENVOI && valeur === 'envoi')
+    || (cle === CLE_BROUILLONS_OUVERTS && valeur !== '') // retirer un code reste un arrêt : changerReglage le juge d'après l'avant (store/reglages.ts)
     || ((CLES_POSITION.includes(cle) || CLES_DEUX_POSITIONS.includes(cle)) && valeur === 'auto')
     || (cle === CLE_SUIVI_LIVRE && valeur === 'lever');
 }

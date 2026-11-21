@@ -23,8 +23,8 @@ export function VueReglages({ l, role, q, changer, lancer }: { l: LecturesReglag
   const cartes = new Map(ACTIONS_CARTES.map((a) => [CLE_ACTION[a], carteAction(a, r, faits)]));
   const part = pause ? [] : partSeul(l.etat.sujets, ACTIONS_CARTES.map((a) => ({
     action: a, libelle: entree(CLE_ACTION[a])?.libelle ?? a, ancre: entree(CLE_ACTION[a])?.ancre ?? a, code: cartes.get(CLE_ACTION[a])!.effet.code,
-  })), reponsesSeules(r, undefined, l.relanceValidee === true));
-  const c: Contexte = { r, q, role, action: changer, etat: l.etat, cartes, usage: l.usage, depenseMois: l.depenseMois, relanceValidee: l.relanceValidee === true };
+  })), reponsesSeules(r, undefined, l.relanceValidee === true, l.reclamationValidee === true));
+  const c: Contexte = { r, q, role, action: changer, etat: l.etat, cartes, usage: l.usage, depenseMois: l.depenseMois, relanceValidee: l.relanceValidee === true, reclamationValidee: l.reclamationValidee === true };
   return (
     <div className="rg-page" data-vue={role}>
       <Tete titre={NAVIGATION.reglages} phrase={pause ? PHRASE_PAUSE : phraseDeTete(part)} part={part} pause={pause}

@@ -166,6 +166,8 @@ describe('rapport quotidien : composition', () => {
     assert.equal(nommer('T11'), 'Colis en acheminement');
     assert.equal(nommer('F3'), 'livré non reçu');
     assert.equal(nommer('X9'), 'autre');
+    // Lot V6 : la réponse tirée de la base (code BASE, jamais un modèle de /modeles) est nommée pour l'équipe, jamais « autre » ni le code.
+    assert.equal(nommer('BASE'), 'Réponse tirée de la base');
     assert.equal(anciennete(il_y_a(0.5), MAINTENANT), 'moins d’un jour');
   });
 });

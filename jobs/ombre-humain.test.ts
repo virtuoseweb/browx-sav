@@ -30,7 +30,7 @@ import { routesOmbre } from '../store/schema-ombre.ts';
 import { CLE_PLAFOND_COUT, enregistrerAppel } from '../store/appels-ia.ts';
 import { creerInformation } from '../store/connaissance.ts';
 import {
-  MARQUEUR_OMBRE, depsReelles, executerOmbre, lireOptionsOmbre, stockageOmbre,
+  MARQUEUR_OMBRE, depsReelles, executerOmbre, lectureFuturlogUnique, lireOptionsOmbre, stockageOmbre,
 } from './ombre-humain.ts';
 import type { CibleOmbre, DepsOmbre, OptionsOmbre } from './ombre-humain.ts';
 import { CLE_FILS_REJOUES, OMBRE_FILS_DEPART, OMBRE_FILS_MAX, simulationsDeFils } from '../store/ombre-fils.ts';
@@ -158,6 +158,17 @@ function faux(cibles: CibleOmbre[], fils: Record<string, FilGmail>, o: {
   };
   return { deps, ordre, lignes, simulations, demarres, clotures, journal, essais, src };
 }
+
+describe('lectureFuturlogUnique : GetOrderErrors (R10a)', () => {
+  it('lu une seule fois pour toutes les cibles ; absent de la source de base : toujours absent', async () => {
+    let lectures = 0;
+    const base = { lireExpeditions: async () => [], lireErreursCommandes: async () => (lectures++, new Set(['#1'])) } as unknown as Parameters<typeof lectureFuturlogUnique>[0];
+    const u = lectureFuturlogUnique(base);
+    const [a, b] = await Promise.all([u.lireErreursCommandes!(), u.lireErreursCommandes!()]);
+    assert.deepEqual([lectures, [...a!], [...b!]], [1, ['#1'], ['#1']]);
+    assert.equal(lectureFuturlogUnique({ lireExpeditions: async () => [] } as unknown as Parameters<typeof lectureFuturlogUnique>[0]).lireErreursCommandes, undefined);
+  });
+});
 
 describe('executerOmbre sur doublures (vrai executerPassage en rejeu)', () => {
   it('a. fil client puis réponse de l\'équipe : ombre = modele_brow_x T6, même message, réponse de l\'équipe relevée (id et date), version de l\'ombre sans suffixe', async () => {

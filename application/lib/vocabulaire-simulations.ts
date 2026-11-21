@@ -234,6 +234,7 @@ export const MOTIFS_REPONSE: Record<string, string> = {
   e_mail_a_numero_absent: 'Aucun n° de commande trouvé : la réponse le demande à la cliente.',
   retractation_retour: 'Rétractation dans le délai : la réponse explique le retour.',
   erreur_preparation_justificatifs: 'Erreur de produit signalée : la réponse demande les justificatifs.',
+  article_manquant_renvoi: 'Article manquant prouvé par les lignes de Futurlog : un renvoi serait préparé, puis la réponse l’annoncerait.',
   livre_non_recu_verifications: 'Colis livré mais non reçu : la réponse demande les vérifications d’usage.',
   t9_precision: 'Le message n’est pas clair : la réponse demande une précision.',
   dossier_valide_f2_t5: 'Demande déjà validée par votre équipe : prise en charge de l’erreur de produit.',

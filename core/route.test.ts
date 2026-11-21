@@ -16,7 +16,8 @@ import {
 import { langueDetectee, langueHorsListe, lire, MOTS_DETECTEUR, preuveDemandeRetour } from './route/lexiques.ts';
 import { AVANT_ADMIS, AVANT_REFUSE, codesPostaux, numeroSeul, numerosLarges, numerosStricts, referencesTemporelles, SUITE_ADMISE } from './route/numero.ts';
 import { corrigerFautes, MOTS_REELS, plier } from './route/texte.ts';
-import { estObjetNotification, INTENTIONS, MANQUES, MESSAGES_BLOQUES, router, SIGNAUX, sousRaisons } from './route.ts';
+import { estObjetNotification, BROUILLONS_BROWX, INTENTIONS, MANQUES, router, SIGNAUX, sousRaisons } from './route.ts';
+import { VARIANTE_MOTEUR } from './route/types.ts';
 import { commandeLue } from '../jobs/entree.ts';
 import { fusionnerObservation } from '../store/db.ts';
 import { GRAPHE } from './route/graphe.ts';
@@ -371,7 +372,7 @@ function entreeDe(id: string): Construit {
 // ---------------------------------------------------------------------------------------------------------
 const PASSAGE_SUIVANT_R155 = '2026-11-10T16:00:00+01:00'; // le passage de 16 h du même jour (le message a 10 minutes à 11 h)
 
-// Route du jour : la route attendue, sauf CLOS (R12 d : aucune_action, exception aujourd'hui). MESSAGES_BLOQUES est vide depuis la décision G1
+// Route du jour : la route attendue, sauf CLOS (R12 d : aucune_action, exception aujourd'hui). aucun code n'est fermé en dur depuis la décision G1 (lot V4 : seuls T19 à T22, par `brouillons_ouverts`)
 // (2026-11-16) : T2, T4, T9 n'ont plus de route du jour à part dans les scénarios.
 function attenduAujourdhui(sc: Scenario): string {
   return sc.route_attendue_aujourdhui ?? sc.route_attendue;
@@ -426,6 +427,9 @@ describe('routeur : 178 scénarios, chemin réel (fixtures -> entrée typée -> 
       const sortie = router(entree);
       assert.deepEqual(ecartsDuScenario(sc, sortie), [], `${sc.id} : motif=${sortie.motif} regle=${sortie.regle} etape=${sortie.diagnostic.etape}`);
       for (const v of verifications) v.verifier(sortie);
+      // Lot V4 : la provenance « moteur » (jobs/actions.ts : relecture de `moteur_envoi` à l'envoi) n'est posée que par le moteur, jamais par le routeur, moteur ouvert ou non.
+      assert.notEqual(sortie.variante, VARIANTE_MOTEUR, `${sc.id} : le routeur n'émet jamais la provenance du moteur`);
+      assert.notEqual(router({ ...entree, moteurActif: true }).variante, VARIANTE_MOTEUR, `${sc.id} moteur actif : le routeur seul n'émet jamais la provenance du moteur`);
       // Lot 3, tranche 2 (G1) : interrupteur du moteur explicitement coupé, même attendu et même sortie entière.
       const coupe = router({ ...entree, moteurActif: false });
       assert.deepEqual(ecartsDuScenario(sc, coupe), [], `${sc.id} moteur coupé : motif=${coupe.motif}`);
@@ -1212,9 +1216,9 @@ describe('routeur : règles jouées seules à partir de r054 (T3 nominal)', () =
   });
 
   // Décision G1 de Simon (2026-11-16) : T2, T4, T9 ouverts au routeur, la route du jour est la route ; l'envoi reste retenu par les réglages.
-  it('T2, T4, T9 ouverts (MESSAGES_BLOQUES vide) : la route du jour égale la route', () => {
+  it('T2, T4, T9 ouverts : la route du jour égale la route', () => {
     // Lot 12 : seuls T19 à T22 (brouillons non validés) sont fermés ; T2, T4, T9 restent ouverts.
-    assert.deepEqual(MESSAGES_BLOQUES, ['T19', 'T20', 'T21', 'T22']);
+    assert.deepEqual(BROUILLONS_BROWX, ['T19', 'T20', 'T21', 'T22']);
     for (const [id, code] of [['r156', 'T9'], ['r139', 'T4'], ['r140', 'T4'], ['r013', 'T2'], ['r102', 'T2']] as const) {
       const s = router(entreeConnue(id));
       assert.equal(s.codeMessage, code, id);
@@ -1464,7 +1468,7 @@ describe('revue : après T9, jamais T4, T6 ni T7 (C11, seconde demande)', () => 
   });
 });
 
-// Lot 3 (2026-11-16) : T2, T4, T9 ouverts (MESSAGES_BLOQUES vide). Chaque garde qui retient encore la cliente reste en place ; la route du jour
+// Lot 3 (2026-11-16) : T2, T4, T9 ouverts (aucune fermeture en dur). Chaque garde qui retient encore la cliente reste en place ; la route du jour
 // égale la route quand le modèle répond juste. Données des scénarios (anonymisés) modifiées en mémoire.
 describe('T2, T4, T9 ouverts : réponses justes et gardes qui restent', () => {
   // Forme de production après T9 : etatApresEnvoi('T9') = NOUVEAU (jobs/entree.ts), message d'origine non gardé (null).
@@ -3166,7 +3170,7 @@ describe('IA-1 B : de bout en bout, commandeLue borne l\'âge du colisage par la
         numero: cle, email: 'cliente@exemple.test', creeeLe, annuleeLe: null, statutExpedition: 'UNFULFILLED', remboursement: false,
         articleRembourse: false, statutsRetours: [], codePostal: null, raisonSociale: null, prenom: null, lignes: null,
       },
-      expeditions: [expeditionColisee],
+      expeditions: [expeditionColisee], erreurs: null, manqueParLignes: false,
       observation: { ancienne: vue, nouvelle: fusionnerObservation(vue, colise, new Date(maintenant)) },
       demandeur: 'cliente@exemple.test', autresLues: true, casEnregistre: false, maintenant: new Date(maintenant),
     });

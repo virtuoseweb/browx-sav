@@ -11,7 +11,7 @@ import { MODELES_AGENT, etatEnvois } from '../../../lib/journal-reglages.ts';
 import { MODE_PASSAGE } from '../../../lib/libelles.ts';
 import { texteSurPourEquipe } from '../../../lib/mots-equipe.ts';
 import {
-  ETAT_SUJET_EQUIPE, FAIT_REGLAGE_AUTRE, FAIT_REGLAGE_EQUIPE, INCHANGE_REGLAGE, REFUS_INCONNU, REFUS_REGLAGE, REGLAGES_EQUIPE,
+  ETAT_SUJET_EQUIPE, FAIT_REGLAGE_AUTRE, FAIT_REGLAGE_EQUIPE, INCHANGE_REGLAGE, MODELE_EQUIPE, PHRASES as PHRASES_EQUIPE, REFUS_INCONNU, REFUS_REGLAGE, REGLAGES_EQUIPE,
 } from '../../../lib/vocabulaire-equipe.ts';
 import { dollars } from '../../../lib/vocabulaire-couts.ts';
 import { CLE_SEPARATEUR, CLES_MAIL_FUTURLOG } from '../../../../core/futurlog-mail.ts';
@@ -24,7 +24,7 @@ import { MODELES_AGENT_BASE, MODES_PASSAGE } from '../../../../store/schema.ts';
 import { Case, ChampValeur, Etat, GesteConfirme, ILLISIBLE_REGLAGE, MessageReglage, Panneau, Positions, Rangee, SousRangee, idPanneau, typo } from './gabarits.tsx';
 import type { Action } from './gabarits.tsx';
 import {
-  baisseEquipe, cleDeAncre, entree, equipeVoitRangee, familleEffet, gesteEquipeVu, phraseArretActions, protege, reponsesSeules, retenueDuReglage, sousRangees,
+  baisseEquipe, cleDeAncre, entree, equipeVoitRangee, familleEffet, gesteEquipeVu, phraseArretActions, protege, reponsesSeules, retenueDuReglage, sansEffetParDependance, sousRangees,
 } from './inventaire.ts';
 import type { Entree } from './inventaire.ts';
 import type { UsageAgent } from './lecture.ts';
@@ -39,6 +39,7 @@ export interface Contexte {
   cartes: ReadonlyMap<string, CarteAction>; // par clé de position
   usage: UsageAgent | null;
   depenseMois: number | null;
+  reclamationValidee?: boolean; // le texte de T66 validé (lecture.ts) : condition de la réponse sur une réclamation dans « Part sans votre clic »
   relanceValidee?: boolean; // un texte de relance validé (lecture.ts) : condition de la relance dans « Part sans votre clic »
 }
 
@@ -119,12 +120,14 @@ function Interrupteur({ e, c }: { e: Entree; c: Contexte }) {
   const phrase = pause ? (e.cle === 'envoi_manuel_actif' ? REGLAGES_EQUIPE.envoisPausePhrase : 'Le service est en pause : rien ne part.') : v === null ? null : e.phrases?.[v];
   const usage = e.cle === 'agent_actif' && c.usage !== null ? REGLAGES_EQUIPE.usageEquipe(c.usage.questionsEquipe) : e.cle === 'agent_actif' ? REGLAGES_EQUIPE.usageIllisible : null;
   const sous = sousRangees(e.ancre);
+  const sansEffet = sansEffetParDependance(e.cle, c.r);
   // Vos envois ouverts : quand vos réponses partent (phraseEtat, même lecture que la barre d'état), dans cette rangée et nulle part ailleurs.
   const quand = e.cle === 'envoi_manuel_actif' && v === 'oui' && !pause ? c.etat.vosReponses : null;
   return (
     <Rangee ancre={e.ancre} titre={e.libelle} titreInfobulle={infobulle(e, c)} etat={etat} retour={retourDe(e, c)}
       controle={controleSimon(e, c, OUI_NON(e)) ?? gesteDeLEquipe(e, c)}
       panneaux={panneaux(e, c, OUI_NON(e), (x) => e.effets?.[x] ?? '')} sous={sous.map((s) => <Sous key={s.ancre} e={s} c={c} />)}>
+      {sansEffet !== null && <p className="marge-nulle secondaire" data-sans-effet="">{typo(sansEffet)}</p>}
       {phrase !== undefined && phrase !== null && <p className="marge-nulle secondaire">{typo(phrase)}</p>}
       {quand !== null && <p className="marge-nulle rg-usage" data-vos-reponses>{typo(quand)}</p>}
       {usage !== null && <p className="marge-nulle rg-usage">{usage}</p>}
@@ -305,16 +308,54 @@ function DeuxPositions({ e, c }: { e: Entree; c: Contexte }) {
   const valeurs = e.valeurs!.map((x) => ({ valeur: x, mot: e.mots![x]! }));
   // Le trait d'encre et l'état d'envoi, seulement pour ce qui part réellement seul (la même condition que la tête, reponsesSeules) ; une position
   // automatique que ses portes retiennent, ou qui n'écrit à personne (« Merci » seul), reste « à regarder ».
-  const part = reponsesSeules(c.r, undefined, c.relanceValidee === true).some((x) => x.ancre === e.ancre);
+  const part = reponsesSeules(c.r, undefined, c.relanceValidee === true, c.reclamationValidee === true).some((x) => x.ancre === e.ancre);
   const retenue = retenueDuReglage(e.cle);
-  const famille = v === null ? 'etat-echec' : part ? 'etat-envoi' : v === 'auto' || v === 'clore' ? 'etat-attention' : 'etat-clos';
+  const sansEffet = sansEffetParDependance(e.cle, c.r);
+  const famille = v === null ? 'etat-echec' : part ? 'etat-envoi' : v === 'auto' || v === 'clore' || v === 'envoi' ? 'etat-attention' : 'etat-clos';
   return (
     <Rangee ancre={e.ancre} titre={e.libelle} titreInfobulle={infobulle(e, c)} filet={part} retour={retourDe(e, c)}
       etat={v === null ? <Etat famille="etat-echec" mot={ILLISIBLE_REGLAGE} /> : <Etat famille={famille} mot={e.mots![v] ?? v} parDefaut={parDefautVu(c, lu.brute === null)} />}
       controle={controleSimon(e, c, valeurs) ?? gesteDeLEquipe(e, c)}
       panneaux={panneaux(e, c, valeurs, (x) => (retenue && x === 'auto' ? `${retenue.phrase} ${retenue.suite} ${minuscule(e.effets?.[x] ?? '')}` : e.effets?.[x] ?? ''))}>
       {retenue && <p className="marge-nulle secondaire" data-sans-effet="">{typo(retenue.phrase)}</p>}
-      {v !== null && e.phrases?.[v] !== undefined && <p className="marge-nulle secondaire">{typo(retenue && v === 'auto' ? `${retenue.suite} ${minuscule(e.phrases[v]!)}` : e.phrases[v]!)}</p>}
+      {sansEffet !== null && <p className="marge-nulle secondaire" data-sans-effet="">{typo(sansEffet)}</p>}
+      {v !== null && sansEffet === null && e.phrases?.[v] !== undefined && <p className="marge-nulle secondaire">{typo(retenue && v === 'auto' ? `${retenue.suite} ${minuscule(e.phrases[v]!)}` : e.phrases[v]!)}</p>}
+    </Rangee>
+  );
+}
+
+// Lot V4 : brouillons de la marque ouverts (T19 à T22). Simon saisit les codes (panneau) ; l'équipe ne peut que tout fermer (un arrêt, jugé par le magasin).
+function Brouillons({ e, c }: { e: Entree; c: Contexte }) {
+  const lu = c.r[e.cle]!;
+  const v = lu.effective;
+  const n = v === null ? null : v === '' ? 0 : v.split(',').length;
+  // L'équipe lit le nom de la réponse type (vocabulaire-equipe.ts MODELE_EQUIPE), jamais son code ; Simon lit les codes qu'il saisit.
+  const noms = v === null || v === '' ? [] : v.split(',').map((code) => (c.role === 'admin' ? code : MODELE_EQUIPE[code] ?? PHRASES_EQUIPE.motifALire));
+  const mot = n === null ? ILLISIBLE_REGLAGE : n === 0 ? 'Tous fermés' : `${noms.join(', ')} ouvert${n > 1 ? 's' : ''}`;
+  const phrase = v === null ? undefined : e.phrases?.[v === '' ? '' : '*'];
+  const part = reponsesSeules(c.r, undefined, c.relanceValidee === true, c.reclamationValidee === true).some((x) => x.ancre === e.ancre);
+  const id = `champ-${e.ancre}`;
+  return (
+    <Rangee ancre={e.ancre} titre={e.libelle} titreInfobulle={infobulle(e, c)} filet={part} retour={retourDe(e, c)}
+      etat={<Etat famille={n === null ? 'etat-echec' : n === 0 ? 'etat-clos' : part ? 'etat-envoi' : 'etat-attention'} mot={mot} parDefaut={parDefautVu(c, lu.brute === null)} />}
+      controle={c.role === 'admin' ? (
+        <details className="rg-geste" data-champ={e.ancre}>
+          <summary className="bouton bouton-secondaire"><span className="rg-geste-ferme">Changer</span><span className="rg-geste-ouvert">{REGLAGES_EQUIPE.annuler}</span></summary>
+          <form action={c.action} className="rg-confirmation rg-conf-protege">
+            <input type="hidden" name="a" value={e.ancre} />
+            <input type="hidden" name="confirme" value="oui" />
+            <p className="rg-conf-titre">{`${e.libelle}\u00a0: ce qui change`}</p>
+            <label className="rg-champ" htmlFor={id}>
+              <span className="rg-etiquette">Codes des brouillons à ouvrir, séparés par une virgule (T19, T20, T21 ou T22 ; vide : tous fermés)</span>
+              <input id={id} className="champ" name="valeur" spellCheck={false} autoComplete="off" defaultValue={v ?? ''} />
+            </label>
+            <p className="marge-nulle" data-effet>{typo(e.effets?.['*'] ?? '')}</p>
+            <Case name="panneau" texte="J’ai lu ce qui partira seul." />
+            <button type="submit" className="bouton bouton-secondaire">Enregistrer</button>
+          </form>
+        </details>
+      ) : gesteDeLEquipe(e, c)}>
+      {phrase !== undefined && <p className="marge-nulle secondaire">{typo(phrase)}</p>}
     </Rangee>
   );
 }
@@ -414,6 +455,7 @@ export function RangeeDe({ e, c }: { e: Entree; c: Contexte }): ReactNode {
     case 'preuve': return <Preuve e={e} c={c} />;
     case 'lecture': return <Lecture e={e} c={c} />;
     case 'phrases': return <Phrases e={e} c={c} />;
+    case 'brouillons': return <Brouillons e={e} c={c} />;
     default: return null;
   }
 }

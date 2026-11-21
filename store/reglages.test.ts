@@ -16,7 +16,7 @@ import type { Db } from './db.ts';
 import {
   CLES_REGLABLES, CLE_JUGE, CLE_LEVEE_MANUEL, CLE_MOTEUR, CLE_PROPOSITION, CLE_SOUS_CATEGORIE, MAX_DESTINATAIRES, destinatairesCanoniques, destinatairesDeLEquipe, CLE_RELANCE_FIL, MODES_LANCEMENT, MOTIF_VERIFICATIONS, RefusReglage, changerReglage, empreinteFil, journaliserLancement, journaliserLancementManuel,
   journaliserRelanceFil, leverBlocageManuel, noterIssueLancement, requeteJournal, requeteReglagesReglables,
-  roleDe, sensDuChangement, validerReglage, valeurEffective, CLE_FILS_REJOUES,
+  roleDe, brouillonsCanoniques, sensDuChangement, validerReglage, valeurEffective, CLE_FILS_REJOUES,
 } from './reglages.ts';
 
 // postgres() est paresseux : aucune socket ne s'ouvre sans requête. La transaction est jouée sur une base locale jetable, hors suite.
@@ -51,9 +51,18 @@ describe('réglages de l\'application : clés et valeurs', () => {
       // H13 : périmètre du remboursement par le service (réglage d'argent).
       'remboursement_perimetre',
       // Lot A2 : lecture des e-mails Futurlog (formules par statut, séparateur de l'historique), vides par défaut.
-      'formules_futurlog_recue', 'formules_futurlog_resolue', 'futurlog_separateur_historique',
+      // Lot V3a : phrases de constat lu (erreur reconnue, adresse modifiée), vides par défaut, juste avant le séparateur de l'historique.
+      'formules_futurlog_recue', 'formules_futurlog_resolue', 'formules_futurlog_erreur_reconnue', 'formules_futurlog_adresse_modifiee', 'futurlog_separateur_historique',
       // Lot B : colis livré pendant une réclamation (`equipe` par défaut, `lever` réservé à l'administration).
       'suivi_reclamation_livre',
+      // Lot R10b : manque prouvé par les lignes de Futurlog (réglage d'argent, coupé par défaut, administration dans les deux sens).
+      'manque_prouve_par_lignes',
+      // Lot V2 : renvoi sur manque prouvé par les lignes (T64), coupé par défaut, administration dans les deux sens.
+      'renvoi_sur_manque_lignes',
+      // Lot V3a : constat lu de Futurlog (renvoi préparé, adresse constatée), coupé par défaut, administration dans les deux sens.
+      'constat_lu_futurlog',
+      // Lot V4 : choix de l'IA envoyé seul (`ombre` par défaut, `envoi` : administration, panneau) et brouillons de la marque ouverts (ajouter : administration, panneau ; retirer : équipe).
+      'moteur_envoi', 'brouillons_ouverts',
     ]);
     assert.ok(FLUX.includes('precision') && FLUX.includes('flux_4'));
   });
@@ -255,10 +264,19 @@ describe('sens de sûreté : ce qui arrête est permis à tous, ce qui peut fair
       ['disjoncteur_gestes', null, 'ouvert', 'arret'], ['disjoncteur_gestes', 'ouvert', 'ferme', 'depart'],
       // H13, fin : réexpédition après une perte : administration dans les deux sens.
       ['renvoi_apres_perte', null, 'oui', 'depart'], ['renvoi_apres_perte', 'oui', 'non', 'depart'],
+      ['manque_prouve_par_lignes', null, 'oui', 'depart'], ['manque_prouve_par_lignes', 'oui', 'non', 'depart'],
+      ['renvoi_sur_manque_lignes', null, 'oui', 'depart'], ['renvoi_sur_manque_lignes', 'oui', 'non', 'depart'],
+      // Lot V4 : `envoi` = départ, retour à l'ombre = arrêt ; brouillons : un code ajouté (ou remplacé) = départ, retirer un code ou vider = arrêt, avant illisible = départ.
+      ['moteur_envoi', null, 'envoi', 'depart'], ['moteur_envoi', 'envoi', 'ombre', 'arret'], ['moteur_envoi', null, 'ombre', 'arret'],
+      ['brouillons_ouverts', null, 'T19', 'depart'], ['brouillons_ouverts', 'T19', 'T19,T20', 'depart'], ['brouillons_ouverts', 'T19', 'T20', 'depart'],
+      ['brouillons_ouverts', 'T19,T20', 'T19', 'arret'], ['brouillons_ouverts', 'T19,T20', '', 'arret'], ['brouillons_ouverts', 'T19', 'T19', 'arret'], ['brouillons_ouverts', 'T99', 'T19', 'depart'],
       ['remboursement_perimetre', null, 'fiches_a_montant', 'depart'], ['remboursement_perimetre', 'fiches_a_montant', 'annulations_du_service', 'depart'],
       // Lot A2 : formules et séparateur Futurlog : administration dans les deux sens (vider compris).
       ['formules_futurlog_recue', null, 'Nous avons bien reçu', 'depart'], ['formules_futurlog_resolue', 'Demande close', '', 'depart'],
       ['futurlog_separateur_historique', null, 'Fin du commentaire', 'depart'], ['futurlog_separateur_historique', 'Fin du commentaire', '', 'depart'],
+      // Lot V3a : phrases de constat lu et réglage d'ouverture : administration dans les deux sens.
+      ['formules_futurlog_erreur_reconnue', null, 'Erreur reconnue fictive', 'depart'], ['formules_futurlog_adresse_modifiee', 'Adresse changee fictive', '', 'depart'],
+      ['constat_lu_futurlog', null, 'oui', 'depart'], ['constat_lu_futurlog', 'oui', 'non', 'depart'],
       // Lot B : colis livré pendant une réclamation : revenir à `equipe` = arrêt ; `lever` = départ (administration, panneau).
       ['suivi_reclamation_livre', null, 'equipe', 'arret'], ['suivi_reclamation_livre', 'equipe', 'lever', 'depart'],
       // H13, fin (§4) : plafonds de la réponse tirée de la base : baisser = arrêt (absent : 5 et 30), monter ou garder = départ, avant illisible = départ.
@@ -469,6 +487,31 @@ describe('H13 : positions des actions, plafonds, preuves et disjoncteur (réglag
     assert.equal(valeurEffective('renvoi_apres_perte', null), 'non');
     for (const v of ['oui', 'non']) assert.equal(validerReglage('renvoi_apres_perte', v), v);
     assert.throws(() => validerReglage('renvoi_apres_perte', 'Oui'), refus('valeur_invalide'));
+    // R10b : manque prouvé par les lignes, absent = non (fermé).
+    assert.equal(valeurEffective('manque_prouve_par_lignes', null), 'non');
+    for (const v of ['oui', 'non']) assert.equal(validerReglage('manque_prouve_par_lignes', v), v);
+    assert.throws(() => validerReglage('manque_prouve_par_lignes', 'Oui'), refus('valeur_invalide'));
+    // V2 : renvoi sur manque prouvé, absent = non (fermé).
+    assert.equal(valeurEffective('renvoi_sur_manque_lignes', null), 'non');
+    for (const v of ['oui', 'non']) assert.equal(validerReglage('renvoi_sur_manque_lignes', v), v);
+    assert.throws(() => validerReglage('renvoi_sur_manque_lignes', 'Oui'), refus('valeur_invalide'));
+    // V3a : constat lu de Futurlog, absent = non (fermé) ; phrases de constat vides par défaut, mêmes formes que les autres formules.
+    assert.equal(valeurEffective('constat_lu_futurlog', null), 'non');
+    for (const v of ['oui', 'non']) assert.equal(validerReglage('constat_lu_futurlog', v), v);
+    assert.throws(() => validerReglage('constat_lu_futurlog', 'Oui'), refus('valeur_invalide'));
+    for (const cle of ['formules_futurlog_erreur_reconnue', 'formules_futurlog_adresse_modifiee']) {
+      assert.equal(valeurEffective(cle, null), '');
+      assert.equal(validerReglage(cle, 'Phrase fictive de constat\nAutre phrase fictive'), 'Phrase fictive de constat\nAutre phrase fictive');
+      for (const v of ['Ticket 106613 clos', 'court', ' Phrase avec espace avant']) assert.throws(() => validerReglage(cle, v), refus('valeur_invalide'), `${cle} ${v}`);
+    }
+    // V4 : choix de l'IA, absent = ombre ; brouillons, absent ou vide = aucun, forme canonique (ordre croissant, sans doublon, sans espace) seule acceptée.
+    assert.equal(valeurEffective('moteur_envoi', null), 'ombre');
+    for (const v of ['ombre', 'envoi']) assert.equal(validerReglage('moteur_envoi', v), v);
+    for (const v of ['Envoi', 'oui', '']) assert.throws(() => validerReglage('moteur_envoi', v), refus('valeur_invalide'), v);
+    assert.equal(valeurEffective('brouillons_ouverts', null), '');
+    for (const v of ['', 'T19', 'T19,T22', 'T19,T20,T21,T22']) assert.equal(validerReglage('brouillons_ouverts', v), v);
+    for (const v of ['T22,T19', 'T19,T19', 't19', 'T19, T20', 'T18', 'T23', 'T66', ' ']) assert.throws(() => validerReglage('brouillons_ouverts', v), refus('valeur_invalide'), v);
+    assert.deepEqual([brouillonsCanoniques('t22 ; T19,t22'), brouillonsCanoniques(''), brouillonsCanoniques('T19\nT20')], ['T19,T22', '', 'T19,T20']);
     // H13 : périmètre du remboursement par le service, absent = annulations du service.
     assert.equal(valeurEffective('remboursement_perimetre', null), 'annulations_du_service');
     for (const v of ['annulations_du_service', 'fiches_a_montant']) assert.equal(validerReglage('remboursement_perimetre', v), v);
@@ -497,7 +540,10 @@ describe('H13 : positions des actions, plafonds, preuves et disjoncteur (réglag
       ['gestes_max_par_jour', null, '5'], ['gestes_max_par_jour', '5', 'aucun'], ['remboursement_auto_max_centimes', null, '3000'],
       ['remboursement_auto_max_jour_centimes', null, '9000'], ['reponse_base_auto_max_jour', null, '10'],
       ['preuve_ordercancel_sans_remboursement', null, 'oui'], ['preuve_ordercreate_jeton', 'oui', 'non'], ['preuve_refundcreate', null, 'oui'],
-      ['renvoi_apres_perte', null, 'oui'], ['renvoi_apres_perte', 'oui', 'non'],
+      ['renvoi_apres_perte', null, 'oui'], ['renvoi_apres_perte', 'oui', 'non'], ['manque_prouve_par_lignes', null, 'oui'], ['manque_prouve_par_lignes', 'oui', 'non'],
+      ['renvoi_sur_manque_lignes', null, 'oui'], ['renvoi_sur_manque_lignes', 'oui', 'non'],
+      ['constat_lu_futurlog', null, 'oui'], ['constat_lu_futurlog', 'oui', 'non'],
+      ['moteur_envoi', null, 'envoi'], ['brouillons_ouverts', null, 'T19,T20'], ['brouillons_ouverts', 'T19', 'T19,T22'], ['brouillons_ouverts', 'T19', 'T20'],
       ['remboursement_perimetre', null, 'fiches_a_montant'], ['remboursement_perimetre', 'fiches_a_montant', 'annulations_du_service'],
     ];
     for (const [cle, avant, valeur] of proteges) {
@@ -512,6 +558,18 @@ describe('H13 : positions des actions, plafonds, preuves et disjoncteur (réglag
       assert.deepEqual([l.cle, l.avant, l.apres, l.motif], [cle, avant, valeur, valeur === 'auto' ? 'panneau;aucune_mesure' : 'panneau'], cle);
       assert.ok(avec.insertions.some((i) => i.includes(`"valeur":"${valeur}"`)), `${cle} écrit dans parametres`);
     }
+    // V4 : retirer un code, ou revenir à l'ombre, est un arrêt : toute l'équipe, sans panneau, journal sans motif de panneau ; l'administration aussi, sans panneau.
+    for (const [cle, avant, valeur] of [['moteur_envoi', 'envoi', 'ombre'], ['brouillons_ouverts', 'T19,T20', 'T19'], ['brouillons_ouverts', 'T19,T20', ''], ['brouillons_ouverts', 'T20', '']] as const) {
+      for (const role of ['equipe', 'admin'] as const) {
+        const b = baseFactice(avant);
+        assert.deepEqual(await changerReglage(b.base, { ...d, role, cle, valeur }), { issue: 'change', avant, apres: valeur }, `${cle} ${role}`);
+        const l = ligneJournal(b.insertions)!;
+        assert.deepEqual([l.cle, l.avant, l.apres, l.motif], [cle, avant, valeur, null], `${cle} ${role} journal`);
+        assert.ok(b.insertions.some((i) => i.includes(`"valeur":"${valeur}"`)), `${cle} ${role} écrit`);
+      }
+    }
+    // Un code ajouté en même temps qu'un autre est retiré reste un départ : l'équipe ne peut pas échanger T19 contre T20.
+    await assert.rejects(changerReglage(baseFactice('T19').base, { ...d, role: 'equipe', cle: 'brouillons_ouverts', valeur: 'T20' }), refus('reserve_admin'));
     const mesure = baseFactice('confirme');
     await changerReglage(mesure.base, { ...d, role: 'admin', cle: 'geste_adresse', valeur: 'auto', panneau: true, mesure: { juges: 40, accords: 38, graves: 0 } });
     assert.equal(ligneJournal(mesure.insertions)!.motif, 'panneau;mesure:40/38/0');
@@ -552,10 +610,14 @@ describe('H13 : écriture protégée hors de la page Réglages (store/db.ts requ
   it('appel direct : preuve, plafond, position automatique refusés avant toute requête ; le reste passe (base qui lève à tout appel)', () => {
     const neTouchePas = { insert: () => { throw new Error('la base ne doit pas être touchée'); } } as unknown as Db;
     for (const [cle, v] of [['preuve_refundcreate', 'oui'], ['preuve_ordercreate_jeton', 'non'], ['gestes_max_par_jour', '5'], ['remboursement_auto_max_centimes', '100'],
-      ['geste_annulation', 'auto'], ['geste_remboursement', 'auto'], ['geste_reponse_base', 'auto'], ['renvoi_apres_perte', 'oui'], ['renvoi_apres_perte', 'non'],
+      ['moteur_envoi', 'envoi'], ['brouillons_ouverts', 'T19'], ['brouillons_ouverts', 'T19,T22'],
+      ['geste_annulation', 'auto'], ['geste_remboursement', 'auto'], ['geste_reponse_base', 'auto'], ['renvoi_apres_perte', 'oui'], ['renvoi_apres_perte', 'non'], ['manque_prouve_par_lignes', 'oui'], ['manque_prouve_par_lignes', 'non'], ['renvoi_sur_manque_lignes', 'oui'], ['renvoi_sur_manque_lignes', 'non'], ['constat_lu_futurlog', 'oui'], ['constat_lu_futurlog', 'non'],
       ['remboursement_perimetre', 'fiches_a_montant'], ['remboursement_perimetre', 'annulations_du_service']] as const) {
       assert.throws(() => requeteEcrireParametre(neTouchePas, cle, v), /parametre protégé/, `${cle}=${v}`);
     }
+    // V4 : poser `envoi` ou ouvrir un brouillon n'est écrit que par changerReglage ; revenir à l'ombre ou vider la liste passe jusqu'à la base.
+    for (const [cle, v] of [['moteur_envoi', 'envoi'], ['brouillons_ouverts', 'T19'], ['brouillons_ouverts', 'T19,T20']] as const) assert.throws(() => requeteEcrireParametre(neTouchePas, cle, v), /parametre protégé/, `${cle}=${v}`);
+    for (const [cle, v] of [['moteur_envoi', 'ombre'], ['brouillons_ouverts', '']] as const) assert.throws(() => requeteEcrireParametre(neTouchePas, cle, v), /la base ne doit pas être touchée/, `${cle}=${v}`);
     assert.throws(() => requeteEcrireParametre(neTouchePas, 'disjoncteur_flux_1', 'ouvert'), /la base ne doit pas être touchée/, 'non protégé : va jusqu\'à la base');
     assert.throws(() => requeteEcrireParametre(neTouchePas, 'geste_annulation', 'confirme'), /la base ne doit pas être touchée/);
   });
@@ -572,7 +634,7 @@ describe('H13 : écriture protégée hors de la page Réglages (store/db.ts requ
     for (const d of ['store/migrations/', 'scripts/', 'jobs/']) parcourir(d);
     assert.ok(fichiers.length > 50, String(fichiers.length));
     const cles = ['preuve_ordercancel_sans_remboursement', 'preuve_ordercreate_jeton', 'preuve_refundcreate', 'gestes_max_par_jour', 'renvois_max_par_jour',
-      'renvois_valeur_max_jour_centimes', 'renvois_max_par_demandeur_90_jours', 'remboursement_auto_max_centimes', 'remboursement_auto_max_jour_centimes', 'reponse_base_auto_max_jour', 'renvoi_apres_perte', 'remboursement_perimetre'];
+      'renvois_valeur_max_jour_centimes', 'renvois_max_par_demandeur_90_jours', 'remboursement_auto_max_centimes', 'remboursement_auto_max_jour_centimes', 'reponse_base_auto_max_jour', 'renvoi_apres_perte', 'remboursement_perimetre', 'manque_prouve_par_lignes', 'renvoi_sur_manque_lignes', 'moteur_envoi', 'brouillons_ouverts'];
     // Migrations : aucune clé protégée citée. Scripts et jobs : lire est permis (l'exécuteur relit les plafonds), écrire jamais.
     const ecriture = new RegExp(`(requeteEcrireParametre|ecrireParametre|insert into "?parametres"?)[^;]*(${cles.join('|')}|'auto')`, 'i');
     for (const f of fichiers) {

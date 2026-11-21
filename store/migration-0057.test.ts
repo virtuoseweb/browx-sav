@@ -50,10 +50,11 @@ describe('migration 0057 : fichier, journal et schéma', () => {
     assert.deepEqual(listeApres('"cause_gravite" in ('), [...CAUSES_GRAVITE]);
     assert.ok(montee.includes(`"code_equipe" ~ '${FORMAT_CODE_EQUIPE}'`));
   });
-  it('journal : idx 57 à la suite de 0056, date croissante, dernière', () => {
+  it('journal : idx 57 à la suite de 0056, date croissante, les suivantes à la suite (0058 : lot V3a)', () => {
     const i = JOURNAL.findIndex((x) => x.tag === '0057_juge_v2');
-    assert.deepEqual([JOURNAL[i - 1]!.tag, JOURNAL[i]!.idx, JOURNAL[i]!.when, i], ['0056_h13_conversation_figee', 57, QUAND, JOURNAL.length - 1]);
+    assert.deepEqual([JOURNAL[i - 1]!.tag, JOURNAL[i]!.idx, JOURNAL[i]!.when], ['0056_h13_conversation_figee', 57, QUAND]);
     assert.ok(JOURNAL[i]!.when > JOURNAL[i - 1]!.when);
+    assert.ok(JOURNAL.slice(i + 1).every((x, k) => x.idx === 58 + k && x.when > QUAND), 'les suivantes à la suite');
   });
   it('schéma drizzle : les huit colonnes nullables et les six CHECK décrits sur `concordances`', () => {
     const c = getTableConfig(concordances);

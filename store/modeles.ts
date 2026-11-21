@@ -20,6 +20,10 @@ import { CLE_LECTURE_PIECES, lectureOuverte } from '../core/route/pieces.ts';
 import { FLUX } from './db.ts';
 import type { Db } from './db.ts';
 import { journalReglages, modelesVersions, parametres } from './schema.ts';
+import {
+  CLES_GESTES, CLE_BROUILLONS_OUVERTS, CLE_MANQUE_PAR_LIGNES, CLE_MOTEUR_ENVOI, CLE_RENVOI_SUR_MANQUE, brouillonsOuvertsDeValeur, manqueParLignesDeValeur, moteurEnvoiDeValeur, plafondActionDeValeur, positionDeValeur,
+  renvoiSurManqueDeValeur,
+} from '../core/gestes-positions.ts';
 import { appliquerValeurs } from '../core/valeurs.ts';
 import { lireValeursUtilisables } from './valeurs-lecture.ts';
 
@@ -110,13 +114,73 @@ export async function modelesEffectifs(db: Pick<Db, 'select'>, dossier: URL = DO
 // (valeur brute, absente = vide). Ajoutée à la version du routeur (jobs/passage.ts, versionDuRouteur).
 // Lecture des pièces par l'IA (2026-11-15) : sa valeur EFFECTIVE (ouverte ou coupée) y entre aussi, une valeur inconnue valant coupée. `piecesOuvertes` :
 // la valeur déjà lue par l'appelant (une seule lecture par passage : l'empreinte et la décision voient la même) ; absente, lue ici.
-export async function empreinteConfiguration(db: Pick<Db, 'select'>, dossier: URL = DOSSIER_MODELES, piecesOuvertes?: boolean): Promise<string> {
+export async function empreinteConfiguration(
+  db: Pick<Db, 'select'>, dossier: URL = DOSSIER_MODELES, piecesOuvertes?: boolean, manqueOuvert?: boolean, renvoiSurManque?: boolean, moteurEnvoi?: boolean, brouillons?: readonly string[],
+): Promise<string> {
   const modeles = await modelesEffectifs(db, dossier);
   const cles = FLUX.map((f) => `mode_${f}`);
   const modes = new Map((await db.select({ cle: parametres.cle, valeur: parametres.valeur }).from(parametres).where(inArray(parametres.cle, cles)))
     .map((l) => [l.cle, l.valeur]));
-  return configurationEnTexte(modeles.map((m) => [m.code, m.empreinte]), [...cles.map((c): [string, string] => [c, modes.get(c) ?? '']), reglageLecturePieces(piecesOuvertes ?? await lecturePiecesOuverte(db))]);
+  return configurationEnTexte(modeles.map((m) => [m.code, m.empreinte]), [...cles.map((c): [string, string] => [c, modes.get(c) ?? '']), reglageLecturePieces(piecesOuvertes ?? await lecturePiecesOuverte(db)),
+    ...reglageManqueParLignes(manqueOuvert ?? await manqueParLignesOuvert(db)), ...reglageRenvoiSurManque(renvoiSurManque ?? await renvoiSurManqueOuvert(db)),
+    ...reglageMoteurEnvoi(moteurEnvoi ?? await moteurEnvoiOuvert(db)), ...reglageBrouillonsOuverts(brouillons ?? await brouillonsOuverts(db))]);
 }
+
+// `moteur_envoi` (lot V4) : lu OUVERT seulement si `moteur_actif` vaut `oui` ET `moteur_envoi` vaut `envoi` (sans l'interrupteur, le réglage n'a aucun effet). Le passage réel
+// appelle alors le moteur (jobs/passage.ts moteurDuPassage) : sa décision change, donc la version. Absent, `ombre`, valeur illisible : fermé, jamais une erreur.
+// Relu par l'exécuteur à la planification et juste avant l'envoi (jobs/actions.ts depotReel, portesMoteur) ; fermé, l'empreinte d'avant reste inchangée.
+export async function moteurEnvoiOuvert(db: Pick<Db, 'select'>): Promise<boolean> {
+  const lignes = await db.select({ cle: parametres.cle, valeur: parametres.valeur }).from(parametres).where(inArray(parametres.cle, [CLE_MOTEUR, CLE_MOTEUR_ENVOI]));
+  const brute = (cle: string): string | null => lignes.find((l) => l.cle === cle)?.valeur ?? null;
+  try {
+    return moteurOuvertDeValeur(brute(CLE_MOTEUR)) && moteurEnvoiDeValeur(brute(CLE_MOTEUR_ENVOI)) === 'envoi';
+  } catch {
+    return false;
+  }
+}
+export const reglageMoteurEnvoi = (ouvert: boolean): [string, string][] => (ouvert ? [[CLE_MOTEUR_ENVOI, 'envoi']] : []);
+
+// `brouillons_ouverts` (lot V4) : codes de T19 à T22 que l'administration a ouverts (core/route/types.ts brouillonFerme). Absent, vide, valeur illisible : aucun (tous fermés).
+export async function brouillonsOuverts(db: Pick<Db, 'select'>): Promise<readonly string[]> {
+  const [l] = await db.select({ valeur: parametres.valeur }).from(parametres).where(eq(parametres.cle, CLE_BROUILLONS_OUVERTS));
+  try {
+    return brouillonsOuvertsDeValeur(l?.valeur ?? null);
+  } catch {
+    return [];
+  }
+}
+export const reglageBrouillonsOuverts = (ouverts: readonly string[]): [string, string][] => (ouverts.length > 0 ? [[CLE_BROUILLONS_OUVERTS, ouverts.join(',')]] : []);
+
+// `manque_prouve_par_lignes` (lot R10b) : change T4 d'une commande au manque prouvé, donc la version. Fermé (défaut) : rien, l'empreinte d'avant reste
+// inchangée. Lu une fois par passage (jobs/passage.ts, main) ; absent, `non` ou valeur illisible : fermé, jamais une erreur.
+export async function manqueParLignesOuvert(db: Pick<Db, 'select'>): Promise<boolean> {
+  const [l] = await db.select({ valeur: parametres.valeur }).from(parametres).where(eq(parametres.cle, CLE_MANQUE_PAR_LIGNES));
+  try {
+    return manqueParLignesDeValeur(l?.valeur ?? null);
+  } catch {
+    return false;
+  }
+}
+export const reglageManqueParLignes = (ouvert: boolean): [string, string][] => (ouvert ? [[CLE_MANQUE_PAR_LIGNES, 'ouvert']] : []);
+
+// `renvoi_sur_manque_lignes` (lot V2) : lu OUVERT par le routeur seulement si le réglage vaut `oui` ET que le renvoi n'est pas coupé (`geste_renvoi` en `confirme` ou
+// `auto`) : coupé, la décision resterait sans réponse ni fiche, donc T4 comme avant. Une seule requête, une seule lecture par passage (jobs/passage.ts, main) ;
+// absent, `non`, valeur illisible : fermé, jamais une erreur. Fermé, l'empreinte d'avant reste inchangée.
+// Revue de la vague 3 (plan D-V2, conditions de T64) : les trois plafonds du renvoi (nombre et valeur du jour, même cliente sur 90 jours) doivent aussi être posés, sinon la
+// fiche automatique attendrait un clic pour chaque renvoi et aucune demande ne devrait choisir T64 : retiré (« aucun »), absent ou illisible : fermé.
+export const CLES_PLAFONDS_DU_RENVOI: readonly string[] = ['renvois_max_par_jour', 'renvois_valeur_max_jour_centimes', 'renvois_max_par_demandeur_90_jours'];
+export async function renvoiSurManqueOuvert(db: Pick<Db, 'select'>): Promise<boolean> {
+  const lignes = await db.select({ cle: parametres.cle, valeur: parametres.valeur }).from(parametres)
+    .where(inArray(parametres.cle, [CLE_RENVOI_SUR_MANQUE, CLES_GESTES.renvoi, ...CLES_PLAFONDS_DU_RENVOI]));
+  const brute = (cle: string): string | null => lignes.find((l) => l.cle === cle)?.valeur ?? null;
+  try {
+    return renvoiSurManqueDeValeur(brute(CLE_RENVOI_SUR_MANQUE)) && positionDeValeur(CLES_GESTES.renvoi, brute(CLES_GESTES.renvoi)) !== 'coupe'
+      && CLES_PLAFONDS_DU_RENVOI.every((cle) => plafondActionDeValeur(cle, brute(cle)) !== null);
+  } catch {
+    return false;
+  }
+}
+export const reglageRenvoiSurManque = (ouvert: boolean): [string, string][] => (ouvert ? [[CLE_RENVOI_SUR_MANQUE, 'ouvert']] : []);
 
 // Interrupteur « Lecture des pièces jointes par l'IA » : clé absente ou `oui` : ouverte ; `non` ou toute autre valeur : coupée (jamais une erreur).
 // Lu une fois par passage (jobs/passage.ts, main) et par exécution de l'ombre.

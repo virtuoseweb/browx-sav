@@ -1,6 +1,6 @@
 // Parcours Futurlog (h12/auto-parcours.md §7, écrits par H0.3, édités ensuite par le lot futurlog seul) : P1 complet. Colis à 40 immobile, F1 et T2 ;
-// e-mail de suivi du ticket par Futurlog (Zendesk, authentifié) ; colis passé à 90 ; trente et un jours. Phases D0 puis A (D-H6). D et I hors todo ;
-// F en todo FUTURLOG. Sur base locale jetable : SAV_TEST_DATABASE_URL.
+// e-mail de suivi du ticket par Futurlog (Zendesk, authentifié) ; colis passé à 90 ; trente et un jours. Phases D0 puis A (D-H6). Aucun todo FUTURLOG.
+// Sur base locale jetable : SAV_TEST_DATABASE_URL.
 // Lot B (h12/auto-futurlog.md D-F2 a, D-F4, décision révisée) : T86 « colis livré » est retiré (ce serait une seconde réponse sur le message auquel T2
 // a répondu) ; un colis relu à 90 après le ticket, T2 parti et aucune réponse de Futurlog à lire, lève F1 sans e-mail sous `suivi_reclamation_livre`
 // = `lever` (administration), la demande se ferme trente et un jours après la levée ; en `equipe` (défaut), une exception, une seule.
@@ -10,7 +10,7 @@ import { MARQUEUR_ZENDESK } from '../../core/futurlog-mail.ts';
 import { FLUX } from '../../store/db.ts';
 import { depotDossiers, estClos } from '../../store/dossiers.ts';
 import {
-  BOITE, EQUIPE, JOUR_MS, aFaire, aucunTodoDevenuVert, baseDuHarnais, classement, cliquer, commande, expedition, monde, phase, photo, poser, regler, toutAutomatique,
+  BOITE, EQUIPE, JOUR_MS, aucunTodoDevenuVert, bilanFinalDesPhases, baseDuHarnais, classement, cliquer, commande, expedition, monde, phase, photo, poser, regler, toutAutomatique,
 } from './harnais.test.ts';
 import type { BaseHarnais, Cas, Monde, Phase } from './harnais.test.ts';
 
@@ -393,5 +393,6 @@ describe('parcours Futurlog sur base jetable', { skip: locale ? false : 'SAV_TES
     });
   });
 
+  bilanFinalDesPhases();
   aucunTodoDevenuVert();
 });

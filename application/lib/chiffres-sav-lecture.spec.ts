@@ -417,7 +417,7 @@ describe('mode d\'envoi du service sur base réelle (§H.5)', { skip: URL_BASE ?
     }
   });
 
-  it('la décision synthétique suit le routeur : bloqué aujourd\'hui (MESSAGES_BLOQUES) = route d\'aujourd\'hui en exception, comme dans les scénarios que core/route.test.ts rejoue', () => {
+  it('la décision synthétique suit le routeur : route d\'aujourd\'hui = celle des scénarios (la route, ou son exception du jour), comme dans les scénarios que core/route.test.ts rejoue', () => {
     const scenarios: { route_attendue: string; modele?: string | null; route_attendue_aujourdhui?: string }[] = JSON.parse(readFileSync(new URL('../../fixtures/routage/scenarios.json', import.meta.url), 'utf8'));
     const codeDuModele = new Map(Object.entries(MODELES).map(([code, modele]) => [modele, code]));
     let compares = 0;

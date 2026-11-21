@@ -276,7 +276,11 @@ export async function avancerGeste(
   maintenant: Date,
 ): Promise<boolean> {
   const r = await db.update(gestes).set({
-    etat: apres.etat, etape: apres.etape, ...(apres.detail === undefined ? {} : { detail: apres.detail }),
+    etat: apres.etat, etape: apres.etape,
+    // Lot V5 : le marqueur `saisie_adresse_attendue` (adresse automatique pas encore saisie dans Shopify) tombe dès que la fiche change d'étape ou d'état ; sinon le
+    // Journal compterait encore « à saisir » une adresse déjà saisie (étape `attente_transporteur`, état `confirme`).
+    ...(apres.detail !== undefined ? { detail: apres.detail }
+      : apres.etape !== avant.etape || apres.etat !== avant.etat ? { detail: sql`case when ${gestes.detail} = 'saisie_adresse_attendue' then null else ${gestes.detail} end` } : {}),
     // H13, fin : n° du renvoi relu dans Shopify (orderCreate accepté, ou renvoi trouvé par la réconciliation), écrit avec l'issue.
     ...(apres.commandeRenvoi === undefined ? {} : { commandeRenvoi: apres.commandeRenvoi }),
     // H13, correction 6 : constat lu par le service dans le suivi Futurlog (auteur `service`), jamais sur un constat déjà posé.
@@ -300,13 +304,13 @@ export async function ticketDuGeste(db: Lecteur, ticketId: number): Promise<{ st
 // H13, fin : `constat` (renvoi créé par une personne), `commandeRenvoi` et `lignes` : variables de T47 et T48, calculées à l'envoi.
 export interface GesteDeReponse {
   id: number; filId: string; type: TypeGeste; confirmePar: string | null; constatPar: string | null; constat: string | null; position: PositionFiche;
-  commandeRenvoi: string | null; lignes: LigneRenvoi[] | null;
+  commandeRenvoi: string | null; lignes: LigneRenvoi[] | null; preparePar: string | null;
 }
 export async function gestesDesFils(db: Lecteur, filIds: readonly string[]): Promise<GesteDeReponse[]> {
   if (filIds.length === 0) return [];
   return await db.select({
     id: gestes.id, filId: gestes.filId, type: gestes.type, confirmePar: gestes.confirmePar, constatPar: gestes.constatPar, constat: gestes.constat, position: gestes.position,
-    commandeRenvoi: gestes.commandeRenvoi, lignes: gestes.lignes,
+    commandeRenvoi: gestes.commandeRenvoi, lignes: gestes.lignes, preparePar: gestes.preparePar,
   })
     .from(gestes).where(and(eq(gestes.simule, false), inArray(gestes.filId, [...filIds]))).orderBy(desc(gestes.id)) as GesteDeReponse[];
 }

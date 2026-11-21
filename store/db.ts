@@ -7,7 +7,7 @@ import postgres from 'postgres';
 import { estCodeRelance } from '../core/conversation.ts';
 import { hmac } from '../core/hachage.ts';
 import { ecritureProtegee } from '../core/gestes-positions.ts';
-import { MESSAGES_ATTENTE, ROUTES } from '../core/route/types.ts';
+import { MESSAGES_ATTENTE, ROUTES, VARIANTE_MOTEUR } from '../core/route/types.ts';
 import type { Contexte, Entree, EtatFil, ReclamationLue, Sortie, SortieClassifieur } from '../core/route/types.ts';
 import { ticketSansReponseSql } from './conversations.ts';
 import {
@@ -204,7 +204,7 @@ export function fluxDeRoute(route: string): string | null {
 export const FLUX_DU_CODE: Readonly<Record<string, string>> = {
   T1: 'flux_1', T2: 'flux_1', T3: 'flux_2', T4: 'flux_3', T5: 'flux_3', T6: 'flux_4', T7: 'flux_4', T8: 'flux_4', T9: 'precision',
   // T10 à T12 (cas A, B et point relais du flux 1, branchés le 2026-11-15) : sans flux, leur mode effectif serait l'ombre pour toujours et
-  // aucun brouillon ne serait créé. Ouverts le 2026-11-16 (MESSAGES_BLOQUES vide, décision G1) : retenus comme T1 par mode_cron, mode_flux_1
+  // aucun brouillon ne serait créé. Ouverts le 2026-11-16 (aucune liste fermée, décision G1) : retenus comme T1 par mode_cron, mode_flux_1
   // et envoi_actif ; l'état et le lien de suivi sont relus à l'exécution (jobs/actions.ts, suiviPermis).
   T10: 'flux_1', T11: 'flux_1', T12: 'flux_1',
   // Lot 1 (2026-11-16) : déclarés, jamais émis par le routeur dans ce lot. T13 (commande trop avancée) lit les mêmes faits que T10 à T12 : flux 1.
@@ -231,8 +231,7 @@ export function modeDeValeur(cle: string, valeur: string | null): ModePassage {
 }
 
 // Plafond : le plus bas du mode du passage et du mode du flux (ordre de MODES_PASSAGE) ; décision sans flux : ombre ; flux absent
-// de la table : ombre. Décision bloquée aujourd'hui (routeAujourdhui différente de la route : un code de MESSAGES_BLOQUES, vide depuis le
-// 2026-11-16, ou CLOS) : au plus brouillon, jamais envoi.
+// de la table : ombre. Décision bloquée aujourd'hui (routeAujourdhui différente de la route : un brouillon de Brow.X (T19 à T22) que `brouillons_ouverts` ne nomme pas, core/route/types.ts brouillonFerme, ou CLOS) : au plus brouillon, jamais envoi.
 export function modeEffectif(
   passage: ModePassage, sortie: { route: string; routeAujourdhui: string; codeMessage?: string | null }, modesFlux: Record<string, ModePassage>,
 ): ModePassage {
@@ -758,6 +757,7 @@ export function requeteEnvoisDus(db: Pick<Db, 'select'>, maintenant: Date) {
     route: decisions.route, actions: decisions.actions, variante: decisions.variante, prenomPresent: decisions.prenomPresent,
     reponseBaseId: envois.reponseBaseId, dossierId: envois.dossierId, // K8 : ligne `BASE` relue par son id, dossier comparé (jobs/actions.ts rendreBase)
     codeDecision: decisions.codeMessage, // lot L4 : code de la décision source ; une relance (T24, T27) prend le flux de sa question (lot L5)
+    moteur: sqlBrut<boolean>`coalesce(${decisions.variante} = ${sqlBrut.raw(`'${VARIANTE_MOTEUR}'`)}, false)`, // littéral (constante du code) : aucun paramètre, les $n de la requête ne bougent pas // lot V4 : décision choisie par le moteur (core/moteur.ts), relue à l'envoi (moteur_envoi)
   }).from(envois).innerJoin(decisions, eq(decisions.id, envois.decisionId))
     .where(and(eq(envois.statut, 'planifie'), lte(envois.auPlusTot, maintenant)));
 }

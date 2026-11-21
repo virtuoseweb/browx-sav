@@ -26,15 +26,18 @@ import { FLUX } from '../../store/db.ts';
 import { CLES_POSITION, CLES_PREUVES_LISTE, CLE_REMBOURSEMENT_PERIMETRE, CLE_RENVOI_APRES_PERTE } from '../../core/gestes-positions.ts';
 import { CLE_ECHEANCES } from '../../store/conversations.ts';
 import { CODES_RELANCE } from '../../core/conversation.ts';
+import { choisirModele } from '../../core/moteur.ts';
 import { empreinteModele } from '../../core/modeles.ts';
 import type { CodeModele } from '../../core/modeles.ts';
 import { contenuActif } from '../../store/modeles.ts';
 import { empreinteTexte } from '../../connectors/gmail-brouillons.ts';
 import { requeteExceptions } from '../../store/tableau.ts';
+import { derniereDecisionDuFil, ficheDeDecision } from '../../store/validations.ts';
 import { commandeRelueDe, diffusionSur, ecritureSurConnecteurs, lecteurSuivi } from '../actions.ts';
 import type { ConnecteursEcriture } from '../actions.ts';
 import { brouillonsSurOutils } from '../brouillons.ts';
 import { VARIABLES, main } from '../passage.ts';
+import { produireRapport } from '../recapitulatif.ts';
 import { URL_DISPATCH as URL_DISPATCH_FICTIF } from '../../application/lib/declencheur.ts';
 import type { DepsPassage, Sources } from '../passage.ts';
 
@@ -53,6 +56,19 @@ export const JOUR_MS = 86_400_000;
 // neuve : celle de main, celle des clics) et sur la connexion du harnais (set_config). Il ne change qu'entre deux passages, jamais en arrière.
 const DateReelle = globalThis.Date;
 let decalageMs = 0;
+// Calendrier des phases (revue de la vague 3, constat « horloge du harnais ») : les parcours écrivent leurs dates dans le calendrier de 2026 à 2032 (heure d'hiver,
+// jours ouvrés choisis un à un). L'horloge ne recule jamais : dès que l'horloge réelle a rattrapé la première (2026-12-01 06:00 UTC), `aller` échouait pour
+// tous les parcours. Chaque date de ce calendrier est donc décalée d'un multiple de 28 ans, le plus petit qui la met au moins 2 jours devant l'horloge réelle :
+// 28 ans = 1461 semaines pleines (de 1901 à 2099), les jours de la semaine et les fériés fixes ne bougent pas. Une date déjà simulée (2040 et après) n'est pas retouchée.
+const ANNEE_FIN_CALENDRIER_DE_PHASE = 2040;
+export function calendrierDePhase(instant: Date, reel: number = DateReelle.now()): Date {
+  if (instant.getUTCFullYear() >= ANNEE_FIN_CALENDRIER_DE_PHASE) return instant;
+  let pas = 0;
+  while (Date.UTC(2026 + 28 * pas, 11, 1, 6) < reel + 2 * 86_400_000) pas++;
+  if (pas === 0) return instant;
+  const d = instant;
+  return new DateReelle(Date.UTC(d.getUTCFullYear() + 28 * pas, d.getUTCMonth(), d.getUTCDate(), d.getUTCHours(), d.getUTCMinutes(), d.getUTCSeconds(), d.getUTCMilliseconds()));
+}
 let horlogeInstallee = false;
 function installerHorloge(): void {
   if (horlogeInstallee) return;
@@ -124,7 +140,7 @@ export async function baseDuHarnais(url: string): Promise<BaseHarnais> {
       url, sql: base.sql, db: base.db, relecture,
       horloge: {
         async aller(instant: Date) {
-          const d = instant.getTime() - DateReelle.now();
+          const d = calendrierDePhase(instant).getTime() - DateReelle.now();
           if (d < decalageMs - 1000) throw new Error('horloge : jamais en arrière');
           decalageMs = d;
           await poser();
@@ -235,6 +251,9 @@ export interface Monde {
   fils: Map<string, FilGmail>;
   commandes: Map<string, CommandeShopify>;
   expeditions: ExpeditionFuturlog[];
+  // Faux GetOrderErrors (R10a) : n° en erreur. Défaut null (lecture non disponible : toute commande reste incomplète), donc les parcours existants
+  // gardent leur sens (T10 et T4 bloqués par R10) ; un parcours qui veut une commande complète pose un ensemble sans son n°.
+  erreursCommandes: ReadonlySet<string> | null;
   envoyes: DemandeEnvoi[];
   tickets: DemandeTicket[];
   permis: Set<Ecriture>;
@@ -243,7 +262,12 @@ export interface Monde {
   auteurs: Set<string>; // adresses des personnes qui ont cliqué (cliquer) : seules auteures permises d'une validation (invariant 11)
   boutique: Map<string, ArticleBoutique>; // faux Shopify des gestes, par n° (boutiqueGestes)
   dispatchs: { mode: string; fil?: string }[]; // passages lancés par un clic (URL_DISPATCH fictif), joués puis retirés par passerDispatchs
+  // Panne injectable du faux Gmail (P12) : tant qu'un fil est dans cet ensemble, sa lecture lève (lecture de l'analyse comme relecture avant envoi).
+  pannes: Set<string>;
+  // Octets des pièces servies par le faux Gmail (`${messageId}/${attachmentId}`), lus par le clic « Valider » (lirePieceGmail) ; jamais en base.
+  octets: Map<string, Uint8Array>;
   ecrireMessage(filId: string, m: MessageGmail): void;
+  joindrePiece(filId: string, messageId: string): void; // le message reçu porte une photo (description MIME et octets JPEG fictifs)
 }
 
 // Un cas : un message de la cliente, sa classification par le faux Claude, et ses faits Shopify et Futurlog. Le texte sert de clé au classifieur.
@@ -256,6 +280,7 @@ export interface Cas {
   commande?: CommandeShopify;
   expedition?: ExpeditionFuturlog;
   objet?: string;
+  piecesJointes?: boolean; // le premier message porte une photo (faux Gmail : description et octets)
 }
 
 export function poser(m: Monde, c: Cas): void {
@@ -266,7 +291,7 @@ export function poser(m: Monde, c: Cas): void {
     m.expeditions.push(c.expedition);
   }
   m.classements.push({ texte: c.texte, sortie: c.sortie });
-  m.ecrireMessage(c.fil, message({ id: c.id, de: c.cliente, date: new Date(), texte: c.texte, objet: c.objet }));
+  m.ecrireMessage(c.fil, message({ id: c.id, de: c.cliente, date: new Date(), texte: c.texte, objet: c.objet, piecesJointes: c.piecesJointes }));
 }
 
 // Commande de la boutique fictive des gestes (montants en centimes, port compris dans le total) : lue par les gestes, relue par les clics.
@@ -280,6 +305,14 @@ export function boutiqueGestes(m: Monde, numero: string, p: Partial<Pick<Article
   return a;
 }
 
+// Photo fictive d'un message : JPEG minimal (signature seule), servie par le faux Gmail sous un identifiant propre au message.
+const OCTETS_JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00]);
+function pieceFictive(messageId: string, octets: Map<string, Uint8Array>): NonNullable<MessageGmail['pieces']>[number] {
+  const attachmentId = `att-${messageId}`;
+  octets.set(`${messageId}/${attachmentId}`, OCTETS_JPEG);
+  return { cle: '1', nom: 'photo.jpg', type: 'image/jpeg', taille: OCTETS_JPEG.byteLength, attachmentId, enLigne: false, emailJoint: false };
+}
+
 let ticketsFuturlogRendus = 0;
 export function monde(h: BaseHarnais, s: Scenario): Monde {
   const violations: string[] = [];
@@ -287,6 +320,7 @@ export function monde(h: BaseHarnais, s: Scenario): Monde {
   const fils = new Map<string, FilGmail>();
   const commandes = new Map<string, CommandeShopify>();
   const expeditions: ExpeditionFuturlog[] = [];
+  const etatErreurs: { valeur: ReadonlySet<string> | null } = { valeur: null };
   const envoyes: DemandeEnvoi[] = [];
   const tickets: DemandeTicket[] = [];
   const permis = new Set<Ecriture>(s.permis ?? []);
@@ -307,8 +341,11 @@ export function monde(h: BaseHarnais, s: Scenario): Monde {
     if (f === undefined) throw new Error(`harnais : fil inconnu ${id}`);
     return structuredClone(f);
   };
+  const pannes = new Set<string>();
+  const octets = new Map<string, Uint8Array>();
   const lireFil = async (id: string): Promise<FilGmail> => {
     noter('lireFil', id);
+    if (pannes.has(id)) throw Object.assign(new Error('harnais : panne Gmail injectée'), { code: 'ECONNRESET' });
     return sansNosBrouillons(filDe(id));
   };
   const usage = { inputTokens: 1, outputTokens: 1, cacheCreationTokens: 0, cacheReadTokens: 0 };
@@ -343,6 +380,10 @@ export function monde(h: BaseHarnais, s: Scenario): Monde {
       noter('lireExpeditions', '');
       return structuredClone(expeditions);
     },
+    async lireErreursCommandes() {
+      noter('lireErreursCommandes', '');
+      return etatErreurs.valeur === null ? null : new Set(etatErreurs.valeur);
+    },
     async commandeParNom(nom) {
       noter('commandeParNom', nom);
       return structuredClone(commandes.get(nom) ?? null);
@@ -353,6 +394,8 @@ export function monde(h: BaseHarnais, s: Scenario): Monde {
     },
     classifierA: classer,
     classifierB: classer,
+    // Lot V4 : le choix du moteur passe par le même faux client de Claude (permis `claude` requis) ; main ne l'appelle que sous `moteur_actif` et `moteur_envoi`.
+    choisirModele: (message, liste) => choisirModele(claude, message, liste, { maxAttempts: 1, sleep: async () => {} }),
   };
   // Relecture de la réservation par la seconde connexion, avant l'appel : exactement une ligne `prevu` de ce Message-ID.
   const reservationEnvoi = async (messageId: string): Promise<void> => {
@@ -380,6 +423,13 @@ export function monde(h: BaseHarnais, s: Scenario): Monde {
         throw Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' });
       }
       return { id, threadId: d.filId };
+    },
+    // F2, F3 : le contenu d'une pièce validée est relu dans le faux Gmail juste avant le ticket (jobs/actions.ts) ; une pièce inconnue lève comme un téléchargement en échec.
+    async lirePiece(messageId, attachmentId) {
+      noter('lirePiece', messageId);
+      const o = octets.get(`${messageId}/${attachmentId}`);
+      if (o === undefined) throw new Error(`harnais : pièce inconnue ${messageId}`);
+      return o;
     },
     async commandeShopify(commande) {
       noter('commandeShopify', commande);
@@ -493,7 +543,12 @@ export function monde(h: BaseHarnais, s: Scenario): Monde {
     sources: async () => sources,
     brouillons: async (db) => brouillonsSurOutils(db, {
       lireFil,
-      creer: async (d) => refuser(`brouillon:${d.filId}`),
+      // Lot V4 : un brouillon de la marque fermé (T19 à T22, `brouillons_ouverts`) devient un brouillon Gmail pour l'équipe en mode envoi ; permis `brouillon` requis, noté au journal.
+      creer: async (d) => {
+        if (!permis.has('brouillon')) return refuser(`brouillon:${d.filId}`);
+        noter('brouillon', d.filId);
+        return { id: `brouillon-${n}`, threadId: d.filId };
+      },
     }, () => {}),
     ecriture: (db, _c, mode, passage, reponseBase) => ecritureSurConnecteurs(db, { ecriture: ecriture(), gestes, manuel, boite: BOITE, versionApiShopify: '2026-10' }, mode, passage, () => {}, reponseBase),
     diffusion: (db) => diffusionSur(db, async () => refuser('alerte')),
@@ -501,17 +556,31 @@ export function monde(h: BaseHarnais, s: Scenario): Monde {
     resume: () => {},
   };
   return {
-    deps, violations, journalAppels, fils, commandes, expeditions, envoyes, tickets, permis, classements, debutsPassage, auteurs: new Set<string>(), boutique, dispatchs: [],
+    deps, violations, journalAppels, fils, commandes, expeditions,
+    get erreursCommandes() { return etatErreurs.valeur; }, set erreursCommandes(v) { etatErreurs.valeur = v; },
+    envoyes, tickets, permis, classements, debutsPassage, auteurs: new Set<string>(), boutique, dispatchs: [], pannes, octets,
+    // Un message qui porte une pièce la décrit comme Gmail (une partie `1`, image/jpeg, identifiant de pièce propre au message) et en sert les octets ;
+    // un message sans pièce n'en garde aucune (une réponse copiée du premier message ne reprend pas ses pièces).
     ecrireMessage(filId, m) {
       const f = fils.get(filId) ?? { id: filId, messages: [], historyId: '1' };
-      f.messages.push(m);
+      const { pieces: _anciennes, ...sans } = m;
+      f.messages.push(m.piecesJointes ? { ...sans, pieces: [pieceFictive(m.id, octets)] } : sans);
       f.historyId = String(Number(f.historyId ?? '1') + 1);
       fils.set(filId, f);
+    },
+    joindrePiece(filId, messageId) {
+      const x = fils.get(filId)?.messages.find((y) => y.id === messageId);
+      if (x === undefined) throw new Error(`harnais : message inconnu ${messageId}`);
+      x.piecesJointes = true;
+      x.pieces = [pieceFictive(messageId, octets)];
     },
   };
 }
 
 // --- Passages ---
+
+// Instant du dernier passage de chaque monde (passer) : le bilan final juge « dû » à cet instant, jamais à celui que d'autres mondes ont fait avancer depuis.
+const derniersPassages = new WeakMap<Monde, Date>();
 
 export interface IssuePassage { code: number; passageId: number | null; journal: string[] }
 
@@ -533,6 +602,7 @@ export async function passer(h: BaseHarnais, m: Monde, o: { mode: 'planifie' | '
     console.error = err;
   }
   const apres = (await h.sql`select max(id)::int as id from passages where id > ${avant}`)[0]!.id as number | null;
+  derniersPassages.set(m, new Date());
   return { code, passageId: apres, journal };
 }
 
@@ -565,7 +635,7 @@ class RedirectionClic extends Error {
 interface DoublureClic { auteur: string; base: { sql: postgres.Sql; db: Db; fermer(): Promise<void> } | null; monde: Monde | null }
 const doublureClic: DoublureClic = { auteur: EQUIPE, base: null, monde: null };
 // Outils Gmail du clic « Valider » (commandes-validation.ts, revue de l'intégration) : le faux Gmail du monde, jamais le vrai. La relecture du fil passe
-// par le monde (notée lireFil) ; aucune pièce n'est servie (L5-LECTURE-PIECES-HARNAIS : la pièce se lit « indisponible »).
+// par le monde (notée lireFil) ; les pièces sont celles que le faux Gmail décrit (Monde.octets, ecrireMessage) : une pièce inconnue se lit « indisponible ».
 const outilsClic = () => {
   const m = doublureClic.monde ?? (() => { throw new Error('harnais : outils Gmail lus hors clic'); })();
   return {
@@ -583,7 +653,11 @@ function poserCrochets(): void {
     revalidatePath: () => {},
     base: () => doublureClic.base ?? (() => { throw new Error('harnais : base lue hors clic'); })(),
     outilsEnvoiManuelReels: () => outilsClic(),
-    lirePieceGmail: async () => ({ etat: 'indisponible', raison: 'non_configure', code: 'harnais_sans_piece' }),
+    // Faux Gmail : les octets de la pièce décrite par le monde ; une pièce inconnue se lit « indisponible ».
+    lirePieceGmail: async (_env: unknown, messageId: string, attachmentId: string) => {
+      const o = doublureClic.monde?.octets.get(`${messageId}/${attachmentId}`);
+      return o === undefined ? { etat: 'indisponible', raison: 'non_configure', code: 'harnais_sans_piece' } : { etat: 'ok', valeur: o };
+    },
   };
   const module_ = (noms: string[]): string => `data:text/javascript,${encodeURIComponent(noms.map((n) => `export const ${n} = (...a) => globalThis.__harnaisClic.${n}(...a);`).join('\n'))}`;
   registerHooks({
@@ -691,6 +765,14 @@ export async function toutAutomatique(h: BaseHarnais, propres: Record<string, st
   return regler(h, { ...TOUT_AUTOMATIQUE, ...propres });
 }
 
+// --- Rapport quotidien ---
+// Le vrai rapport (jobs/recapitulatif.ts produireRapport : tables exigées, fenêtre depuis le repère, journal composé, repère avancé) sur la base du harnais, à l'instant
+// de l'horloge ; la diffusion est simulée « coupée » (aucun e-mail, aucune alerte) : le texte est celui qui partirait.
+export async function rapportDuJour(h: BaseHarnais): Promise<{ objet: string; texte: string; omises: number }> {
+  const r = await produireRapport({ db: h.db, sql: h.sql }, new Date(), async () => 'coupe');
+  return { objet: r.objet, texte: r.texte, omises: r.omises };
+}
+
 // --- Photo et invariants ---
 
 export interface Photo {
@@ -716,7 +798,7 @@ export async function photo(h: BaseHarnais): Promise<Photo> {
     aTraiter: aTraiter.map((l) => ({ id: l.id, motif: l.motif, filId: l.filId })),
     etapes: [...await h.sql`select id, dossier_id, sujet, code_modele, issue from etapes_conversation order by id`],
     conversations: [...await h.sql`select dossier_id, relances from conversations order by dossier_id`],
-    validations: [...await h.sql`select id, auteur, statut, code_action from validations_dossier order by id`],
+    validations: [...await h.sql`select id, fil_id, auteur, statut, code_action from validations_dossier order by id`],
   };
 }
 
@@ -778,12 +860,12 @@ export async function invariants(h: BaseHarnais, m: Monde, p?: Photo): Promise<s
   const traitees = new Set((await h.sql`select decision_id from exceptions_traitees`).map((r) => r.decision_id as number));
   for (const d of f.decisions) if (d.route === 'exception' && !aTraiter.has(d.id as number) && !suites.has(d.id as number) && !traitees.has(d.id as number)) k.push(`exception_muette:${d.id}`);
   k.push(...relecturesManquantes(m, { strict: true }));
-  // 11. Le service ne juge jamais une photo seul : chaque validation porte l'adresse d'une personne qui a cliqué dans le monde ; `service` seulement
-  // sous validation_preuves=service (auto-validations.md D3-a ; le manque unique prouvé par les lignes Futurlog est affirmé par le parcours).
-  const service = (await h.sql`select valeur from parametres where cle = 'validation_preuves'`)[0]?.valeur === 'service';
-  for (const v of f.validations) {
+  // 11. Le service ne juge jamais une photo seul : chaque validation porte l'adresse d'une personne qui a cliqué dans le monde, sans exception (D3-b : aucune photo
+  // n'est jugée par le service ; la clé `validation_preuves` et la variante « fiche validée par le service » n'existent plus, revue de la vague 3).
+  // Validations des fils de ce monde seulement : la base est partagée entre les mondes d'un fichier, une validation cliquée dans un autre monde y a son auteur.
+  for (const v of f.validations.filter((x) => m.fils.has(String(x.fil_id)))) {
     const a = String(v.auteur ?? '');
-    if (!(m.auteurs.has(a) || (a === 'service' && service))) k.push(`photo_jugee_seule:${v.id}`);
+    if (!m.auteurs.has(a)) k.push(`photo_jugee_seule:${v.id}`);
   }
   return k;
 }
@@ -850,10 +932,10 @@ export function relecturesManquantes(m: Pick<Monde, 'journalAppels' | 'debutsPas
 // --- Fixtures fictives ---
 
 const AUTHENTIFIE = 'mx.google.com; dmarc=pass (p=NONE) header.from=exemple.test';
-export function message(p: { id: string; de: string; date: Date; texte: string; objet?: string; nom?: string; entetes?: Record<string, string> }): MessageGmail {
+export function message(p: { id: string; de: string; date: Date; texte: string; objet?: string; nom?: string; entetes?: Record<string, string>; piecesJointes?: boolean }): MessageGmail {
   return {
     id: p.id, labelIds: ['INBOX'], date: p.date.getTime(), entetes: { 'message-id': `<${p.id}@exemple.test>`, 'authentication-results': AUTHENTIFIE, ...p.entetes },
-    de: { nom: p.nom ?? 'Cliente Fictive', adresse: p.de }, repondreA: null, a: [{ nom: 'SAV', adresse: BOITE }], objet: p.objet ?? 'Ma commande', texte: p.texte, piecesJointes: false,
+    de: { nom: p.nom ?? 'Cliente Fictive', adresse: p.de }, repondreA: null, a: [{ nom: 'SAV', adresse: BOITE }], objet: p.objet ?? 'Ma commande', texte: p.texte, piecesJointes: p.piecesJointes ?? false,
   };
 }
 
@@ -867,10 +949,92 @@ export function formulaire(p: { id: string; cliente: string; date: Date; categor
   };
 }
 
+// --- Bilan final : aucune étape oubliée ---
+// Assertion finale commune à tout parcours automatique (revue du 2026-11-21, plan autonomie-bout-en-bout.md §5) : à l'état final du monde, lu en base, rien n'a été
+// laissé en route. Quatre contrôles, sur les fils et les commandes de ce monde seulement (la base est partagée entre les mondes d'un fichier) :
+//  1. aucune ligne d'envoi réservée sans issue (`prevu`), ni planifiée et déjà due au dernier passage du monde (`planifie`) : un envoi planifié qui n'est pas parti est une
+//     étape oubliée, pas une attente ;
+//  2. aucun ticket réservé sans issue (`prevu`), et aucun ticket ouvert (`cree`) sans suite prévue : réclamation ouverte dans la conversation, ou une exception à traiter
+//     sur un fil du dossier (la personne qui la lit prend la suite) ;
+//  3. la conversation est dans un état terminal (close, equipe avec une exception à traiter ou une fiche de validation ouverte, repos initial) ou dans une attente nommée : attente de la cliente AVEC
+//     une échéance, de Futurlog, d'un événement ; jamais une étape d'attente sans personne à attendre ;
+//  4. aucune exception à traiter dont le motif n'est pas prévu : EXCEPTIONS_PREVUES (celles que les parcours provoquent exprès, nommées par groupe ; chacune est observée
+//     à l'état final d'au moins un monde, mesuré le 2026-11-21). Un motif neuf est une rupture, pas un bruit : l'ajouter ici est une décision à justifier.
+export const EXCEPTIONS_PREVUES: readonly string[] = [
+  // défaut de production : tout passe par l'équipe (D0), ou une position coupée
+  'intention_modification_sans_flux', 'intention_annulation_sans_flux', 'geste_saisie_adresse_attendue', 'geste_renvoi_non_transmis', 'geste_renvoi_manque_lignes_invalides',
+  'commande_incomplete_r10', 'piece_jointe_inattendue', 'boutique_physique',
+  // geste trop tard : Futurlog a déjà expédié ou préparé, l'annulation ne se fait plus, la cliente n'est pas prévenue par le service (P5 trop tard, V5-T13-TROP-TARD)
+  'geste_trop_tard',
+  // preuves et formules : le service ne tranche pas sur un « merci », un transporteur muet, une consigne ou un message hors modèle
+  'preuve_invalide', 'preuve_transporteur_absente', 'cloture_formule', 'consigne_ia', 'veto_t9', 'ecart_numero_schema_code',
+  // conversation : fin d'attente, réponse après un modèle, relance coupée ou non validée
+  'echeance_sans_reponse', 'reponse_apres_modele', 'reponse_attente_suite_equipe', 'relance_apres_envoi', 'envoi_annule_relance_coupee', 'envoi_annule_relance_non_validee',
+  'envoi_annule_conversation_relance_hors_echeance', 'envoi_annule_moteur_coupe', 'envoi_annule_brouillon_ferme',
+  // T66 : au défaut (reponse_reclamation_en_cours absent) la réponse décidée reste à l'équipe ; une porte relue à l'appel se ferme entre la planification et l'envoi (porteT66, jobs/parcours/conversation.test.ts)
+  'reclamation_en_cours', 'envoi_annule_reponse_reclamation_coupee', 'envoi_annule_reponse_reclamation_non_validee', 'envoi_annule_reclamation_mail_futurlog_recu',
+  // Futurlog et tickets : réponse à lire, e-mail à faire, commande déjà traitée, colis livré, adresse invalide (rebond)
+  'mail_futurlog_a_lire', 'constat_lu_impossible', 'ticket_ouvert_email_a_faire', 'ticket_commande_deja_traitee', 'reclamation_colis_livre', 'adresse_client_invalide',
+];
+const phasesDuFichier: { h: BaseHarnais; m: Monde }[] = [];
+
+// Fiche de validation ouverte sur le dernier état d'un fil du dossier : ce que l'écran du dossier montre à l'équipe (store/validations.ts), donc une suite prévue.
+async function ficheOuverteDuDossier(h: BaseHarnais, dossierId: number, fils: string[]): Promise<boolean> {
+  for (const f of fils) if (ficheDeDecision(await derniereDecisionDuFil(h.db, dossierId, f)) !== null) return true;
+  return false;
+}
+export async function bilanFinal(h: BaseHarnais, m: Monde, o: { exceptions?: readonly string[]; instant?: Date } = {}): Promise<string[]> {
+  const fils = [...m.fils.keys()];
+  if (fils.length === 0) return [];
+  const commandes = [...m.commandes.keys()];
+  const instant = o.instant ?? derniersPassages.get(m) ?? new DateReelle(DateReelle.now() + decalageMs);
+  const k: string[] = [];
+  const aTraiter = (await photo(h)).aTraiter.filter((x) => fils.includes(x.filId));
+  const prevues = new Set([...EXCEPTIONS_PREVUES, ...o.exceptions ?? []]);
+  // 1. Envois laissés en route.
+  for (const e of await h.sql`select code_message, statut, au_plus_tot from envois where fil_id = any(${fils}) and statut in ('planifie', 'prevu')`) {
+    const du = e.au_plus_tot === null ? -Infinity : new DateReelle(e.au_plus_tot as string).getTime(); // planifié sans heure : dû tout de suite
+    if (e.statut === 'prevu' || du <= instant.getTime()) k.push(`etape_oubliee:envoi_${e.statut}:${e.code_message}`);
+  }
+  // 2. Tickets : réservés sans issue, ouverts sans suite.
+  const filsDeDossier = (await h.sql`select dossier_id, fil_id from dossiers_fils where fil_id = any(${fils})`).reduce((a, x) => a.set(x.dossier_id as number, [...a.get(x.dossier_id as number) ?? [], x.fil_id as string]), new Map<number, string[]>());
+  for (const t of await h.sql`select t.code_action, t.statut, t.dossier_id, c.reclamation_depuis is not null as reclamation from tickets t left join conversations c on c.dossier_id = t.dossier_id
+    where t.commande = any(${commandes}) and t.statut in ('prevu', 'cree')`) {
+    if (t.statut === 'prevu') k.push(`etape_oubliee:ticket_prevu:${t.code_action}`);
+    else if (!t.reclamation && !aTraiter.some((x) => (filsDeDossier.get(t.dossier_id as number) ?? []).includes(x.filId))) k.push(`etape_oubliee:ticket_ouvert_sans_suite:${t.code_action}`);
+  }
+  // 3. Conversations : un état terminal ou une attente nommée.
+  for (const c of await h.sql`select c.dossier_id, c.etape, c.attente_de, c.echeance_le from conversations c where c.dossier_id = any(${[...filsDeDossier.keys()]})`) {
+    const etape = String(c.etape);
+    const attente = String(c.attente_de);
+    const filsC = filsDeDossier.get(c.dossier_id as number) ?? [];
+    if (attente === 'cliente' && c.echeance_le === null) k.push(`etat_sans_suite:attente_cliente_sans_echeance:${etape}`);
+    else if (etape === 'equipe' && !aTraiter.some((x) => filsC.includes(x.filId)) && !(await ficheOuverteDuDossier(h, c.dossier_id as number, filsC))) k.push('etat_sans_suite:equipe_sans_exception_ni_fiche');
+    else if (!['close', 'equipe', 'initiale'].includes(etape) && attente === 'aucune') k.push(`etat_sans_suite:${etape}_sans_attente`);
+  }
+  // 4. Exceptions à traiter : seulement celles que le parcours provoque.
+  for (const x of aTraiter) if (!prevues.has(x.motif)) k.push(`exception_inattendue:${x.motif}`);
+  return [...new Set(k)].sort();
+}
+
+// Le bilan de chaque monde joué par le fichier (un par monde, quel que soit le nombre de phases), lu sur leur dernier état : une exception de plus que EXCEPTIONS_PREVUES
+// est une rupture. `verifierBilan` est séparée du test pour que le socle la prouve sur un monde fabriqué (une assertion neutralisée n'y passerait plus).
+export async function verifierBilan(phases: readonly { h: BaseHarnais; m: Monde }[], exceptions: readonly string[] = []): Promise<void> {
+  const mondes = new Map<Monde, BaseHarnais>(phases.map((x) => [x.m, x.h]));
+  assert.ok(mondes.size > 0, 'aucune phase dans ce fichier');
+  const manquements: string[] = [];
+  for (const [m, h] of mondes) manquements.push(...(await bilanFinal(h, m, { exceptions })).map((x) => `${[...m.fils.keys()][0]} : ${x}`));
+  assert.deepEqual(manquements, []);
+}
+export function bilanFinalDesPhases(): void {
+  it('bilan final : à l\'état final de chaque monde, aucune étape oubliée (envoi, ticket, conversation) ni exception imprévue', () => verifierBilan(phasesDuFichier));
+}
+
 // Phase d'un fichier (D-H6) : un monde, ses passages planifiés, les invariants relus après CHAQUE passage.
 export interface Phase { m: Monde; manquements: string[]; passer(heure?: 11 | 16): Promise<IssuePassage>; dispatchs(): Promise<IssuePassage[]> }
 export function phase(h: BaseHarnais, m: Monde): Phase {
   const manquements: string[] = [];
+  phasesDuFichier.push({ h, m });
   return {
     m, manquements,
     async passer(heure = 11) {

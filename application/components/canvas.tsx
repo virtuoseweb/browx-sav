@@ -6,7 +6,7 @@
 import Link from 'next/link';
 import type { Noeud, SortieGraphe } from '../../core/route/graphe.ts';
 import { cleDeSortie } from '../../core/route/graphe.ts';
-import { MESSAGES_BLOQUES } from '../../core/route/types.ts';
+import { brouillonFerme } from '../../core/route/types.ts';
 import type { Compteurs } from '../../store/canvas.ts';
 import { fluxDeDecision } from '../../store/db.ts';
 import type { ModeleEffectif } from '../../store/modeles.ts';
@@ -38,11 +38,11 @@ function famille(s: SortieGraphe): Famille {
 }
 
 // Sortie d'un nœud : la réponse en clair (« Modèle T1 », « Exception »), la route brute en infobulle.
-function Sortie({ s }: { s: SortieGraphe }) {
+function Sortie({ s, cfg }: { s: SortieGraphe; cfg: Configuration }) {
   return (
     <span className="canvas-sortie">
       <Marqueur famille={famille(s)} titre={s.code === null ? s.route : `${s.route} · ${s.code}`}>{libelleReponse(s.route, s.code)}</Marqueur>
-      {s.code !== null && MESSAGES_BLOQUES.includes(s.code) && <Marqueur famille="etat-ombre">bloqué aujourd&apos;hui</Marqueur>}
+      {s.code !== null && brouillonFerme(s.code, cfg.brouillonsOuverts) && <Marqueur famille="etat-ombre">brouillon fermé</Marqueur>}
     </span>
   );
 }
@@ -51,6 +51,7 @@ function Sortie({ s }: { s: SortieGraphe }) {
 export interface Configuration {
   modeles: ReadonlyMap<string, ModeleEffectif>;
   modes: Readonly<Record<string, string | null>>;
+  brouillonsOuverts: readonly string[]; // codes de T19 à T22 ouverts (réglage `brouillons_ouverts`) ; vide : tous fermés
 }
 
 function ModelesDuNoeud({ n, cfg }: { n: Noeud; cfg: Configuration }) {
@@ -108,7 +109,7 @@ function NoeudCarte({ n, c, periode, cfg }: { n: Noeud; c: Compteurs; periode: P
       ) : (
         <Link className="canvas-noeud-titre canvas-lien" href={lienFile(filtre, periode)}>{n.condition}</Link>
       )}
-      <Sortie s={n.sorties[0]!} />
+      <Sortie s={n.sorties[0]!} cfg={cfg} />
       {n.sorties.length === 1 ? (
         <MotifEnClair motif={n.sorties[0]!.motif} />
       ) : (

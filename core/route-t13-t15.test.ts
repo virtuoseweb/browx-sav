@@ -2,7 +2,7 @@
 // section G, docs/routage.md §3.1). Chemin réel : router() sur une entrée typée. Données synthétiques seulement (n°, prénoms, codes postaux fictifs).
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { MESSAGES_ATTENTE, MESSAGES_BLOQUES, MODELES, router } from './route.ts';
+import { BROUILLONS_BROWX, MESSAGES_ATTENTE, MODELES, router } from './route.ts';
 import type { AutreCommande, CommandeLue, Entree, Sortie, SortieClassifieur } from './route.ts';
 import { SORTIES, cleDeSortie } from './route/graphe.ts';
 
@@ -69,8 +69,8 @@ const EN_ROUTE: Partial<CommandeLue> = { etat: 40, etatsColis: [40], immobileJO:
 const COLISE: Partial<CommandeLue> = { etat: 30, etatsColis: [30], colise: true, ageColisageMinJO: 0, ageColisageMaxJO: 1, fulfillment: 'UNFULFILLED', immobileJO: null };
 
 describe('codes T13 et T15', () => {
-  it('T13 et T15 ouverts (hors MESSAGES_BLOQUES), T15 message d\'attente (T18 l\'est aussi depuis le lot 6), T14 jamais un code', () => {
-    assert.ok(!MESSAGES_BLOQUES.includes('T13') && !MESSAGES_BLOQUES.includes('T15'));
+  it('T13 et T15 ouverts (hors BROUILLONS_BROWX), T15 message d\'attente (T18 l\'est aussi depuis le lot 6), T14 jamais un code', () => {
+    assert.ok(!BROUILLONS_BROWX.includes('T13') && !BROUILLONS_BROWX.includes('T15'));
     assert.deepEqual(MESSAGES_ATTENTE, ['T15', 'T18']);
     assert.ok(!('T14' in MODELES));
     assert.equal(MODELES.T13, 'client-commande-trop-avancee');

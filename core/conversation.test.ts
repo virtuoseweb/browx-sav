@@ -5,7 +5,7 @@ import { describe, it } from 'node:test';
 import { MODELES_CATALOGUE } from './catalogue-modeles.ts';
 import {
   ATTENTES, apresEnvoi, apresJoursOuvres, apresReponse, auReposPourFormule, cleEvenement, CODES_RELANCE, CONVERSATION_INITIALE, conversationLue, DELAIS_DEFAUT,
-  echeance, estCodeRelance, ETAPES, geler, lireReponse, RELANCE_DE, repriseDuNumero, rattacherTardif, rendreAuService, sujetDeSuite, sujetEnvoi, TYPES_SUITE, apresMailFuturlogResolu, sansReclamation, echeancesSimulees, finApresRelanceSimulee,
+  echeance, estCodeRelance, ETAPES, geler, lireReponse, RELANCE_DE, repriseDuNumero, rattacherTardif, rendreAuService, sujetDeSuite, ANNONCES_ROUTEUR, sujetEnvoi, TYPES_SUITE, apresMailFuturlogResolu, sansReclamation, echeancesSimulees, finApresRelanceSimulee,
 } from './conversation.ts';
 import type { EtatConversation, FaitsEcheance } from './conversation.ts';
 
@@ -334,6 +334,13 @@ describe('D10 : sujet d\'un e-mail de suite annoncé (sujetDeSuite)', () => {
     assert.equal(sujetDeSuite('T54', 'modification_confirmee:7'), 'modification_confirmee:7');
     assert.equal(sujetDeSuite('T53', 'feu_vert:12'), 'feu_vert:12');
     assert.equal(sujetDeSuite('T66', 'mail_futurlog:3'), null, 'accusé de réception : rien n\'est annoncé');
+  });
+  it('lot V5 (P4b) : T2 et T5 du routeur annoncent une suite (la clé de l\'événement) ; T8, T1, T3 et T66 non', () => {
+    assert.deepEqual([...ANNONCES_ROUTEUR], ['T2', 'T5']);
+    assert.equal(sujetDeSuite('T2', 'renvoi_cree:7'), 'renvoi_cree:7');
+    assert.equal(sujetDeSuite('T5', 'renvoi_expedie:#39204'), 'renvoi_expedie:#39204');
+    for (const code of ['T1', 'T3', 'T8', 'T66']) assert.equal(sujetDeSuite(code, 'renvoi_cree:7'), null, code);
+    assert.equal(sujetDeSuite('T2', 'message:m1'), null, 'T2 n\'ouvre jamais le sujet d\'un autre message');
   });
   it('aucun précédent, précédent « réponse » ou « question », code inconnu : null (la règle du sujet du message s\'applique, sujet_pris)', () => {
     assert.equal(sujetDeSuite(null, 'modification_confirmee:7'), null);

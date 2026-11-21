@@ -24,7 +24,7 @@ const expedition = (codeEtat: number, urlSuivi: string | null = LIEN): Expeditio
   colis: [{ transporteur: 'CHR_STD', numeroSuivi: 'SUIVI0001', urlSuivi, dateExpedition: '2026-11-09', etat: 'x', codeEtat, lignes: [{ codeProduit: 'P1', quantite: 1 }] }],
 });
 const lectures = (p: Partial<LecturesCommande> = {}): LecturesCommande => ({
-  numero: '#15432', shopify: shopify(), expeditions: [expedition(40)], observation: null, demandeur: CLIENTE, autresLues: true, casEnregistre: false,
+  numero: '#15432', shopify: shopify(), expeditions: [expedition(40)], erreurs: null, manqueParLignes: false, observation: null, demandeur: CLIENTE, autresLues: true, casEnregistre: false,
   maintenant: MAINTENANT, ...p,
 });
 

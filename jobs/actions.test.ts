@@ -9,8 +9,11 @@ import { envoyerMessage } from '../connectors/gmail-envoi.ts';
 import type { DemandeEnvoi } from '../connectors/gmail-envoi.ts';
 import type { DemandeTicket } from '../connectors/futurlog-support.ts';
 import { rendreMessage } from '../core/modeles.ts';
+import { VARIANTE_MOTEUR } from '../core/route/types.ts';
 import type { CodeAction, CodeMessage, Sortie } from '../core/route/types.ts';
 import { hmac } from '../core/hachage.ts';
+import { brouillonsOuvertsDeValeur, moteurEnvoiDeValeur } from '../core/gestes-positions.ts';
+import { moteurOuvertDeValeur } from '../core/route/catalogue.ts';
 import { ENVOIS_LUS, FLUX_DU_CODE, PLAFOND_ENVOIS_DEFAUT, hacherDemandeur, ligneDecision, modeDeValeur, modeEffectif, modesFluxDeLignes, reglagesDeLignes, resumerEnvoisDuFil } from '../store/db.ts';
 import type { IssueEnvoi, IssueTicket, LigneEnvoi } from '../store/db.ts';
 import type { StatutEnvoi, StatutTicket } from '../store/schema.ts';
@@ -106,7 +109,7 @@ const REGLAGES_OUVERTS: [string, string][] = [
   ['envoi_actif', 'oui'], ['mode_flux_1', 'envoi'], ['mode_flux_2', 'envoi'], ['mode_flux_3', 'envoi'], ['mode_flux_4', 'envoi'], ['mode_precision', 'envoi'],
 ];
 
-function monde(o: { plafond?: number; passageMode?: 'ombre' | 'brouillon' | 'envoi'; params?: [string, string][]; maintenant?: Date; ombreSeule?: readonly CodeMessage[] } = {}): Monde {
+function monde(o: { plafond?: number; passageMode?: 'ombre' | 'brouillon' | 'envoi'; params?: [string, string][]; maintenant?: Date } = {}): Monde {
   const envois: LigneTest[] = [];
   const tickets: TicketTest[] = [];
   const exceptions: ExceptionEnvoi[] = [];
@@ -118,7 +121,7 @@ function monde(o: { plafond?: number; passageMode?: 'ombre' | 'brouillon' | 'env
   const horloge = { now: o.maintenant ?? PARIS_11H, suite: [] as Date[] };
   const m: Monde = {
     envois, tickets, exceptions, params, appels, envoyes, ticketsCrees, fils: {}, prenoms: new Map(), validations: new Map(), octets: new Map(), piecesLues: [], creations: new Map(), faitsShopify: new Map(), shopifyLus: [], suivis: new Map(), suivisLus: [], horloge, ecriture: null as never, sansLigne: [], attentes: [],
-    suivant: () => creerEcriture({ depot: m.depot, outils: m.outils, boite: BOITE, plafond: o.plafond ?? PLAFOND_ENVOIS_DEFAUT, passageMode: o.passageMode ?? 'envoi', journal: () => {}, ...(o.ombreSeule ? { ombreSeule: o.ombreSeule } : {}) }),
+    suivant: () => creerEcriture({ depot: m.depot, outils: m.outils, boite: BOITE, plafond: o.plafond ?? PLAFOND_ENVOIS_DEFAUT, passageMode: o.passageMode ?? 'envoi', journal: () => {} }),
     depot: null as never, outils: null as never,
     surEnvoi: { f: async (_d, n) => ({ id: `g${n}`, threadId: null }) },
     surTicket: { f: async () => ({ ticket: '106700', logId: 9 }) },
@@ -144,10 +147,19 @@ function monde(o: { plafond?: number; passageMode?: 'ombre' | 'brouillon' | 'env
       return existante.id;
     },
     async dus(maintenant) {
-      return envois.filter((e) => e.statut === 'planifie' && e.auPlusTot! <= maintenant).map((e) => ({ ...e, auPlusTot: e.auPlusTot! }) as LigneDue);
+      // `moteur` : dérivé comme la requête réelle (store/db.ts requeteEnvoisDus : decisions.variante = VARIANTE_MOTEUR).
+      return envois.filter((e) => e.statut === 'planifie' && e.auPlusTot! <= maintenant).map((e) => ({ ...e, auPlusTot: e.auPlusTot!, moteur: e.variante === VARIANTE_MOTEUR }) as LigneDue);
     },
     // Le vrai reglagesDeLignes lit les lignes de la table : la doublure ne recopie aucune règle de décision.
     reglages: async (flux) => reglagesDeLignes(flux, [...params].map(([cle, valeur]) => ({ cle, valeur }))),
+    // Lot V4 : positions du moteur et des brouillons relues à chaque appel, par les vrais lecteurs (même règle que store/modeles.ts : `moteur_actif` ET `moteur_envoi`).
+    async portesMoteur() {
+      appels.push('portesMoteur');
+      return {
+        moteurEnvoi: moteurOuvertDeValeur(params.get('moteur_actif') ?? null) && moteurEnvoiDeValeur(params.get('moteur_envoi') ?? null) === 'envoi',
+        brouillonsOuverts: brouillonsOuvertsDeValeur(params.get('brouillons_ouverts') ?? null),
+      };
+    },
     async nosDuFil(filId) {
       return resumerEnvoisDuFil(envois.filter((e) => e.filId === filId && (ENVOIS_LUS as readonly string[]).includes(e.statut))
         .map((e) => ({ codeMessage: e.codeMessage, statut: e.statut, le: new Date(), messageId: e.messageId, gmailMessageId: e.gmailMessageId }))).nos;
@@ -289,7 +301,7 @@ function monde(o: { plafond?: number; passageMode?: 'ombre' | 'brouillon' | 'env
   };
   m.depot = depot;
   m.outils = outils;
-  m.ecriture = creerEcriture({ depot, outils, boite: BOITE, plafond: o.plafond ?? PLAFOND_ENVOIS_DEFAUT, passageMode: o.passageMode ?? 'envoi', journal: () => {}, ...(o.ombreSeule ? { ombreSeule: o.ombreSeule } : {}) });
+  m.ecriture = creerEcriture({ depot, outils, boite: BOITE, plafond: o.plafond ?? PLAFOND_ENVOIS_DEFAUT, passageMode: o.passageMode ?? 'envoi', journal: () => {} });
   return m;
 }
 
@@ -327,55 +339,111 @@ const corpsDe = (code: CodeMessage, v: Parameters<typeof rendreMessage>[1] = {})
 
 // --- 1. Planification ---
 
-describe('lot 3, tranche 2 : un choix du moteur (étape moteur_*) n\'est jamais planifié', () => {
-  it('route du jour égale à la route, date d\'envoi posée, code hors des modèles fermés, mode envoi : refusé, aucune ligne, compté', async () => {
-    const w = monde();
+// Lot V4 : brouillons de la marque ouverts par le réglage (comme l'administration le fait), pour atteindre les gardes situées après la porte.
+const BROUILLONS_T19_T22: [string, string] = ['brouillons_ouverts', 'T19,T20,T21,T22'];
+const AVEC_BROUILLONS = { params: [...REGLAGES_OUVERTS, BROUILLONS_T19_T22] };
+
+// Lot V4 : positions relues à chaque appel (portesMoteur) ; les réglages sont ceux que l'administration pose (changerReglage), jamais un drapeau de test.
+const MOTEUR_EN_ENVOI: [string, string][] = [...REGLAGES_OUVERTS, ['mode_question_produit', 'envoi'], ['moteur_actif', 'oui'], ['moteur_envoi', 'envoi'], BROUILLONS_T19_T22];
+const choixMoteur = (code: CodeMessage = 'T21', p: Partial<Sortie> = {}): Sortie =>
+  sortie(code, { variante: VARIANTE_MOTEUR, motif: 'boutique_physique', diagnostic: { ...diagnostic(null), etape: 'moteur_choix' }, ...p });
+
+describe('lot V4 : un choix du moteur n\'est planifié que sous `moteur_envoi` relu, puis relu avant l\'envoi', () => {
+  it('moteur_envoi absent (ombre par défaut) : un moteur_choix, même validé, route du jour ouverte et date posée, n\'est pas planifié', async () => {
+    const w = monde({ params: [...REGLAGES_OUVERTS, ['mode_question_produit', 'envoi'], BROUILLONS_T19_T22] });
     w.fils.fm = filClient('fm');
-    // Les trois autres barrières levées à dessein : seule la garde d'étape refuse.
-    const s = sortie('T6', { diagnostic: { ...diagnostic(null), etape: 'moteur_choix' } });
+    const s = choixMoteur();
     assert.equal(s.routeAujourdhui, s.route);
     assert.notEqual(s.envoiAuPlusTot, null);
     await w.planifier(contexte('fm', s));
     assert.deepEqual(w.envois.filter((e) => e.filId === 'fm'), []);
     assert.equal(w.ecriture.comptes.envoi_refuse_moteur, 1);
-    // Témoin : la même sortie hors étape moteur est planifiée.
-    w.fils.ft = filClient('ft');
-    await w.planifier(contexte('ft', sortie('T6')));
-    assert.equal(w.envois.filter((e) => e.filId === 'ft').length, 1);
+    // `moteur_envoi` posé mais `moteur_actif` coupé : le moteur ne tourne pas, rien ne part non plus.
+    const x = monde({ params: [...REGLAGES_OUVERTS, ['mode_question_produit', 'envoi'], ['moteur_envoi', 'envoi'], BROUILLONS_T19_T22] });
+    x.fils.fm = filClient('fm');
+    await x.planifier(contexte('fm', choixMoteur()));
+    assert.deepEqual(x.envois, []);
+  });
+  it('moteur_envoi à envoi (moteur ouvert) : le moteur_choix est planifié, sa ligne garde la provenance moteur ; une autre étape moteur_* ne l\'est jamais', async () => {
+    const w = monde({ params: MOTEUR_EN_ENVOI });
+    w.fils.fm = filClient('fm');
+    await w.planifier(contexte('fm', choixMoteur()));
+    assert.deepEqual(w.envois.filter((e) => e.filId === 'fm').map((e) => [e.codeMessage, e.statut, e.variante]), [['T21', 'planifie', VARIANTE_MOTEUR]]);
+    for (const etape of ['moteur_passe', 'moteur_erreur', 'moteur_valeur_a_renseigner', 'moteur_aucun_admissible', 'moteur_variable_absente']) {
+      const x = monde({ params: MOTEUR_EN_ENVOI });
+      x.fils.fa = filClient('fa');
+      await x.planifier(contexte('fa', choixMoteur('T21', { diagnostic: { ...diagnostic(null), etape } })));
+      assert.deepEqual(x.envois, [], etape);
+      assert.equal(x.ecriture.comptes.envoi_refuse_moteur, 1, etape);
+    }
+  });
+  it('planifié sous moteur_envoi, puis moteur_envoi coupé (ombre, ou moteur_actif non) avant l\'envoi : annulée `moteur_coupe` avec exception, rien ne part', async () => {
+    for (const coupe of [['moteur_envoi', 'ombre'], ['moteur_actif', 'non']] as const) {
+      const w = monde({ params: MOTEUR_EN_ENVOI });
+      w.fils.fm = filClient('fm');
+      await w.planifier(contexte('fm', choixMoteur()));
+      const l = w.envois[0]!;
+      w.params.set(coupe[0], coupe[1]);
+      await w.ecriture.executerDus();
+      assert.deepEqual([l.statut, l.detail, w.envoyes.length, exceptionDe(w, l)?.motif], ['annule', 'moteur_coupe', 0, 'envoi_annule_moteur_coupe'], coupe.join('='));
+    }
+  });
+  it('témoin : sous moteur_envoi ouvert, la même ligne part ; un T15 du routeur (question_produit_attente), planifié puis moteur_envoi coupé, part quand même', async () => {
+    const w = monde({ params: MOTEUR_EN_ENVOI });
+    w.fils.fm = filClient('fm');
+    await w.planifier(contexte('fm', choixMoteur()));
+    await w.ecriture.executerDus();
+    assert.deepEqual([w.envoyes.length, w.envois[0]!.statut], [1, 'envoye']);
+    // Le T15 du routeur : aucune provenance moteur, `moteur_envoi` n'est même pas relu à l'exécution.
+    const r = monde({ params: MOTEUR_EN_ENVOI });
+    const l = await planifie(r, 'ft', 'T15', { sortie: { motif: 'question_produit_attente', route: 'modele_brow_x', routeAujourdhui: 'modele_brow_x' } });
+    r.params.set('moteur_envoi', 'ombre');
+    r.appels.length = 0;
+    await r.ecriture.executerDus();
+    assert.deepEqual([l.statut, r.envoyes.length, r.appels.includes('portesMoteur')], ['envoye', 1, false]);
   });
 });
 
-// Liste « ombre seule » vide : seulement pour atteindre les gardes situées après la porte (jamais le branchement réel).
-const SANS_OMBRE_SEULE = { ombreSeule: [] as const };
-
-describe('porte « ombre seule » (T19 à T22 et T66, MESSAGES_OMBRE_SEULE) : double garde, chacune prouvée seule', () => {
-  it('garde 1, planification : route du jour égale à la route (comme si le code quittait MESSAGES_BLOQUES), mode envoi : refusé, aucune ligne, compté', async () => {
-    for (const code of ['T19', 'T20', 'T21', 'T22', 'T66'] as const) {
+describe('lot V4 : brouillons de la marque (T19 à T22) fermés par défaut, relus à la planification et avant l\'envoi (`brouillons_ouverts`)', () => {
+  it('liste absente : route du jour égale à la route (réglage changé entre la décision et la planification), refusé, exception levée, aucune ligne', async () => {
+    for (const code of ['T19', 'T20', 'T21', 'T22'] as const) {
       const w = monde();
       w.fils.fo = filClient('fo');
       const s = sortie(code);
       assert.equal(s.routeAujourdhui, s.route, 'les autres barrières sont levées à dessein');
       await w.planifier(contexte('fo', s));
-      assert.deepEqual([w.envois, w.tickets, w.appels], [[], [], []], code);
-      assert.equal(w.ecriture.comptes.envoi_refuse_ombre_seule, 1, code);
+      assert.deepEqual([w.envois, w.tickets], [[], []], code);
+      assert.equal(w.ecriture.comptes.envoi_refuse_brouillon_ferme, 1, code);
+      assert.deepEqual(w.exceptions.map((e) => e.motif), ['envoi_refuse_brouillon_ferme'], code);
     }
   });
-  it('garde 2, exécution : une ligne due T20 écrite hors de la planification n\'est jamais envoyée (annulée, exception) ; témoin T6 envoyé', async () => {
-    const w = monde();
-    const l = await planifie(w, 'f1');
-    (l as { codeMessage: string }).codeMessage = 'T20'; // contourne la garde 1 : la ligne existe déjà, planifiée par un autre chemin
-    await w.ecriture.executerDus();
-    assert.deepEqual([w.envoyes.length, l.statut, l.detail, exceptionDe(w, l)?.motif], [0, 'annule', 'ombre_seule', 'envoi_annule_ombre_seule']);
-    const t = monde();
-    const lt = await planifie(t, 'f2');
-    await t.ecriture.executerDus();
-    assert.deepEqual([t.envoyes.length, lt.statut], [1, 'envoye']);
+  it('le code listé est planifié, son voisin non ; un modèle hors T19 à T22 (T6) n\'est jamais soumis à la liste', async () => {
+    const params: [string, string][] = [...REGLAGES_OUVERTS, ['mode_question_produit', 'envoi'], ['brouillons_ouverts', 'T20']];
+    const w = monde({ params });
+    const t20 = await planifie(w, 'a', 'T20');
+    const t21 = await planifie(w, 'b', 'T21');
+    assert.deepEqual([t20?.statut, t21], ['planifie', undefined]);
+    const x = monde();
+    assert.equal((await planifie(x, 'n-T6', 'T6'))?.statut, 'planifie');
   });
-  it('le branchement réel ne pose jamais la liste (ecritureReelle) : seule l\'interface de jobs/actions.ts la nomme, hors tests', async () => {
-    const { readFileSync } = await import('node:fs');
-    const src = readFileSync(new URL('./actions.ts', import.meta.url), 'utf8');
-    assert.deepEqual(src.match(/(?<!const )ombreSeule\??:/g), ['ombreSeule?:'], 'déclarée une fois, jamais passée');
-    assert.match(src, /o\.ombreSeule \?\? MESSAGES_OMBRE_SEULE/);
+  it('listé puis retiré (arrêt de toute l\'équipe) avant l\'envoi : annulée `brouillon_ferme` avec exception, rien ne part ; toujours listé : part', async () => {
+    const params: [string, string][] = [...REGLAGES_OUVERTS, ['mode_question_produit', 'envoi'], BROUILLONS_T19_T22];
+    const w = monde({ params });
+    const l = await planifie(w, 'a', 'T20');
+    w.params.set('brouillons_ouverts', 'T19,T21');
+    await w.ecriture.executerDus();
+    assert.deepEqual([l.statut, l.detail, w.envoyes.length, exceptionDe(w, l)?.motif], ['annule', 'brouillon_ferme', 0, 'envoi_annule_brouillon_ferme']);
+    const v = monde({ params });
+    const lv = await planifie(v, 'a', 'T20');
+    await v.ecriture.executerDus();
+    assert.deepEqual([lv.statut, v.envoyes.length], ['envoye', 1]);
+  });
+  it('forme canonique du réglage : une valeur hors forme (ordre, code inconnu) lève, jamais un brouillon ouvert par erreur (store/modeles.ts la lit alors fermée, testé là)', async () => {
+    const { brouillonsOuvertsDeValeur: lire } = await import('../core/gestes-positions.ts');
+    assert.throws(() => lire('T20,T19'));
+    assert.throws(() => lire('T99'));
+    assert.deepEqual(lire(null), []);
+    assert.deepEqual(lire('T19,T22'), ['T19', 'T22']);
   });
 });
 
@@ -400,9 +468,9 @@ describe('planification à la décision : une ligne planifie, rien d\'écrit deh
     assert.deepEqual([w.envois[0]!.codeMessage, w.envois[0]!.commande, w.envois[0]!.transporteur, w.envois[0]!.colis], ['T7', '#15400', 'CPR_STD', 1]);
   });
 
-  // MESSAGES_BLOQUES est vide depuis la décision G1 (2026-11-16) ; le mécanisme reste : une décision dont la route du jour diffère de la route
+  // Plus de fermeture en dur depuis la décision G1 (2026-11-16, lot V4 : `brouillons_ouverts`) ; le mécanisme reste : une décision dont la route du jour diffère de la route
   // (un modèle refermé en une ligne) n'est jamais planifiée.
-  it('rien n\'est planifié : mode effectif autre qu\'envoi, route du jour différente de la route (mécanisme de MESSAGES_BLOQUES), code absent, route sans flux, pas d\'échéance', async () => {
+  it('rien n\'est planifié : mode effectif autre qu\'envoi, route du jour différente de la route (un brouillon refermé), code absent, route sans flux, pas d\'échéance', async () => {
     const w = monde();
     w.fils.f = filClient('f');
     const essais: [string, ContexteDecision][] = [
@@ -664,6 +732,14 @@ describe('plafond par passage (C14) sur les envois réels, T1 d\'abord', () => {
 });
 
 describe('fil relu (C4) : un message arrivé après la décision annule l\'envoi', () => {
+  // Lot V5 : seule la réponse d'un geste reprend la cible sur un remerciement seul (executerUn avec `geste`) ; une ligne du routeur garde la règle d'avant.
+  it('lot V5 : un « Merci » arrivé après la décision d\'une ligne du routeur annule quand même l\'envoi (nouveau_message), aucune cible déplacée', async () => {
+    const w = monde();
+    const merci = { ...message({ id: 'fv5-c2', date: '2026-11-10T09:20:00Z' }), texte: 'Merci beaucoup' };
+    const l = await planifie(w, 'fv5', 'T6', { fil: filClient('fv5', [merci]) });
+    await w.ecriture.executerDus();
+    assert.deepEqual([l.statut, l.detail, w.envoyes.length], ['annule', 'nouveau_message', 0]);
+  });
   it('nouveau message client : annulé, rien envoyé ; la ligne annulée est reprise par la décision suivante', async () => {
     const w = monde();
     const l = await planifie(w, 'f1', 'T6', { fil: filClient('f1', [message({ id: 'f1-c2', date: '2026-11-10T09:20:00Z' })]) });
@@ -2208,13 +2284,13 @@ describe('gardes d\'âge de T10 et T11 rejouées à l\'exécution (revue du lot 
   });
 
   it('T19 à 40 expédiée jeudi, exécutée lundi : annulée (mutant : T19 retiré de gardeTemporelle) ; témoin vendredi : envoyée avec le lien relu', async () => {
-    // Porte « ombre seule » levée à dessein (liste vide) : les gardes du suivi relu restent prouvées pour le jour où T19 en sortira.
-    const w = monde(SANS_OMBRE_SEULE);
+    // Brouillons ouverts à dessein : les gardes du suivi relu de T19 restent prouvées pour le jour où l'administration l'ouvre.
+    const w = monde(AVEC_BROUILLONS);
     const l = await planifieLe(w, 'T19', { decision: VENDREDI_16H07, recu: RECU_VENDREDI_15H45, suivi: suiviT11(40, '2026-11-12') });
     w.horloge.now = LUNDI_11H;
     await w.ecriture.executerDus();
     assert.deepEqual([l.statut, l.detail, w.envoyes.length], ['annule', 'mouvement_plus_recent', 0]);
-    const w2 = monde(SANS_OMBRE_SEULE);
+    const w2 = monde(AVEC_BROUILLONS);
     const l2 = await planifieLe(w2, 'T19', { decision: VENDREDI_16H07, recu: RECU_VENDREDI_15H45, suivi: suiviT11(40, '2026-11-13') });
     w2.horloge.now = LUNDI_11H;
     await w2.ecriture.executerDus();
@@ -2224,7 +2300,7 @@ describe('gardes d\'âge de T10 et T11 rejouées à l\'exécution (revue du lot 
   });
 
   it('T19 : l\'état relu a changé (livrée) entre la décision et l\'envoi : annulée etat_change, rien ne part', async () => {
-    const w = monde(SANS_OMBRE_SEULE);
+    const w = monde(AVEC_BROUILLONS);
     const l = await planifieLe(w, 'T19', { decision: LUNDI_11H, recu: new Date('2026-11-16T07:00:00Z'), suivi: suiviT11(55, '2026-11-05') });
     w.suivis.set(COMMANDE, suiviT11(90, '2026-11-05'));
     await w.ecriture.executerDus();
@@ -2417,7 +2493,7 @@ describe('T20, T21, T22 (lot 12) : planifiées dans le flux question_produit, pa
       ferme.fils.f = filClient('f');
       await ferme.planifier(contexte('f', s, { mode: 'ombre' }));
       assert.deepEqual([ferme.envois.length, ferme.appels], [0, []], code);
-      const w = monde({ params: OUVERTS, ...SANS_OMBRE_SEULE });
+      const w = monde({ params: [...OUVERTS, BROUILLONS_T19_T22] });
       const l = await planifie(w, `d-${code}`, code);
       await w.ecriture.executerDus();
       assert.deepEqual([l.statut, w.envoyes.length], ['envoye', 1], code);

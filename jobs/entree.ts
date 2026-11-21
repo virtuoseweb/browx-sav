@@ -57,6 +57,8 @@
 //                               EN_ATTENTE_NUMERO_COMMANDE, T4 avec la commande du dossier JUSTIFICATIFS_DEMANDES (flux_3), T7 avec la commande
 //                               ATTESTATION_ATTENDUE (flux_4) ; numeroDossier et dossier suivent. HUMAIN et VALIDE_HUMAIN priment (etatDAttente)
 // contexte.reclamations         lot L2 (D-C4) : réclamations ouvertes des n° cités ou connus (EtatStocke.reclamations) ; absentes : aucune
+// contexte.brouillonsOuverts   lot V4 : réglage `brouillons_ouverts` (ParametresEntree.brouillonsOuverts) ; absent ou vide : T19 à T22 fermés (core/route/types.ts brouillonFerme)
+// contexte.renvoiSurManque      lot V2 : réglage `renvoi_sur_manque_lignes` ouvert (ParametresEntree.renvoiSurManque) ; absent : fermé, T4 comme avant
 // contexte.reponseReclamationActive, contexte.clotureFormuleActive : réglages `reponse_reclamation_en_cours` et `cloture_sur_remerciement`
 //                               (ParametresEntree.reglages) ; la clôture exige aussi la conversation au repos. Absents : coupés
 // fil.modeleDejaEnvoye          code du dernier envoi constaté (statut envoye) du fil, table envois (store/db.ts, envoisDuFil). Rejeu : null, sauf rejeu chaîné (EtatSimule).
@@ -84,7 +86,7 @@ import type { FilGmail, MessageGmail } from '../connectors/gmail.ts';
 import type { ExpeditionFuturlog, LigneFuturlog } from '../connectors/futurlog.ts';
 import type { CommandeShopify } from '../connectors/shopify.ts';
 import { citationDeLaBoutique, enteteDeCitationA, estPiedDeMessagerie, normaliserEspaces, stripQuoted } from '../core/anonymize.ts';
-import { PIECE_MIN_KO, partNonLatine } from '../core/route.ts';
+import { PIECE_MIN_KO, partNonLatine, remerciementSeul } from '../core/route.ts';
 import { CONVERSATION_INITIALE, RELANCE_DE, apresEnvoi, apresReponse, auReposPourFormule, conversationLue, echeancesSimulees, repriseDuNumero } from '../core/conversation.ts';
 import type { Delais, EtatConversation, RefusEnvoi } from '../core/conversation.ts';
 import { SANS_REGLAGE, lireCorpsFuturlog } from '../core/futurlog-mail.ts';
@@ -561,6 +563,22 @@ export function analyserFil(fil: FilGmail, boite: string, nos: NosEnvois = SANS_
   };
 }
 
+// Lot V5 (décision 13, D-C8) : cible de la réponse d'un geste (T53, T54, T58, T47, T48, T13, T64) quand la cliente a écrit après le message auquel elle répond.
+// `apres` : les messages du fil postérieurs à ce message, hors nos envois. Chacun de ses messages de cliente (ni rebond, ni réponse automatique, ni
+// notification, liste ou message Futurlog : ceux-là ne sont pas des demandes, analyserFil) doit être un remerciement seul au sens du routeur
+// (remerciementSeul, même texte lu que le routeur, citation retirée, images en ligne comprises) ; alors la réponse part sur le dernier d'entre eux.
+// Sinon null : l'appelant annule (`nouveau_message`), comme avant. Aucun message de cliente après : null (rien à déplacer).
+export function dernierRemerciementSeul(apres: readonly MessageGmail[], boite: string): MessageGmail | null {
+  const demandes = apres.filter((m) => !estRebond(m) && !estReponseAutomatique(m) && exclusionDuMessage(m) === null);
+  if (demandes.length === 0) return null;
+  const seuls = demandes.every((m) => remerciementSeul({
+    texte: texteDuMessage(m, boite).texte,
+    imagesEnLigneKo: (m.pieces ?? []).filter((p) => p.enLigne && p.type.startsWith('image/')).map(tailleEnLigneKo),
+    piecesJointes: m.piecesJointes ? 1 : 0,
+  }));
+  return seuls ? demandes[demandes.length - 1]! : null;
+}
+
 // R13 a (question 21 mesurée le 2026-11-10 : 150 messages reçus sur 150 portent l'en-tête de mx.google.com, dmarc=pass sur 149).
 // Seul le premier Authentication-Results compte : Gmail le place en tête, au-dessus de tout en-tête écrit par l'expéditeur, et
 // connectors/gmail.ts n'en garde que la première occurrence. Il doit venir de mx.google.com et porter un seul résultat DMARC,
@@ -784,6 +802,34 @@ export function ecartLignes(e: ExpeditionFuturlog): boolean | null {
   return [...commande].some(([code, q]) => colis.get(code) !== q);
 }
 
+// Manque pur (R10b) : somme des ParcelLines de tous les colis comparée aux OrderLines, par code produit. Rend les lignes dont des unités commandées ne
+// sont dans aucun colis (commandé moins expédié), seulement si TOUT le reste est sûr : colis présents, listes lues, chaque code expédié figure dans la
+// commande (sinon substitution) et sans dépasser sa quantité commandée (sinon surplus). Rien ne manque : null. La question 19 reste ouverte (un reliquat
+// légitime donne le même écart) : c'est le réglage `manque_prouve_par_lignes` qui décide de s'en servir (commandeLue).
+export function manquePur(e: ExpeditionFuturlog): { sku: string; quantite: number }[] | null {
+  if (e.colis.length === 0 || e.lignesCommande === null || e.colis.some((c) => c.lignes === null)) return null;
+  const sommer = (lignes: LigneFuturlog[], total: Map<string, number>): boolean => {
+    for (const l of lignes) {
+      if (l.codeProduit === null || l.quantite === null || !Number.isSafeInteger(l.quantite) || l.quantite < 0) return false;
+      total.set(l.codeProduit, (total.get(l.codeProduit) ?? 0) + l.quantite);
+    }
+    return true;
+  };
+  const colis = new Map<string, number>();
+  const commande = new Map<string, number>();
+  if (!e.colis.every((c) => sommer(c.lignes!, colis)) || !sommer(e.lignesCommande, commande)) return null;
+  const manque: { sku: string; quantite: number }[] = [];
+  for (const [code, q] of colis) {
+    const voulu = commande.get(code);
+    if (voulu === undefined || q > voulu) return null;
+  }
+  for (const [code, voulu] of commande) {
+    const recu = colis.get(code) ?? 0;
+    if (voulu > recu) manque.push({ sku: code, quantite: voulu - recu });
+  }
+  return manque.length === 0 ? null : manque;
+}
+
 // La ShippingDate la plus récente des colis : l'immobilité la plus courte, donc la plus prudente. Lue aussi à l'exécution de T11
 // (jobs/actions.ts, gardeTemporelle) sur les dates relues.
 export function derniereDate(dates: readonly (string | null)[]): string | null {
@@ -811,6 +857,8 @@ export interface LecturesCommande {
   numero: string; // '#15400', clé de Entree.commandes
   shopify: CommandeShopify;
   expeditions: ExpeditionFuturlog[] | undefined; // entrées Futurlog de ce n° dans la relecture du passage
+  manqueParLignes: boolean; // réglage `manque_prouve_par_lignes` (R10b) : les lignes prouvent un manque pur ; coupé par défaut (question 19)
+  erreurs: ReadonlySet<string> | null; // n° en erreur selon GetOrderErrors, lu une fois par passage ; null = non lu ou forme inconnue (R10)
   observation: PaireObservation | null;
   demandeur: string;
   autresLues: boolean; // l'historique Shopify du demandeur a été lu en entier (R6)
@@ -849,8 +897,12 @@ export interface LecturesCommande {
 // retourExistant             un retour Shopify, quel que soit son statut (prudent)
 // remboursement, articleRembourse, lignes, codePostal, raisonSociale, prenom : Shopify
 // annulee                    Shopify cancelledAt, ou état Futurlog 6
-// commandeIncomplete         true (prudent) : « incomplète ou stock insuffisant » non lu (R10)
-// articleRecuEgalLigneCommandee  true (prudent) : l'article reçu n'est pas extrait par A et B (R10)
+// commandeIncomplete         GetOrderErrors (R10) : vrai si la lecture manque (null) ou si le n° y figure ; faux seulement pour une lecture
+//                            réussie qui ne contient pas ce n°
+// articleRecuEgalLigneCommandee  vrai (prudent) sauf si le réglage `manque_prouve_par_lignes` vaut oui ET que les lignes prouvent un manque pur (manquePur) :
+//                            l'article reçu n'est toujours pas extrait par A et B, le manque prouvé le remplace (R10b, question 19 ouverte)
+// manque                     manquePur ; livreeLe : Shopify deliveredAt (toutes les expéditions livrées, la plus tardive), null sinon
+//                            (ne remplit pas livreeIlYaJours)
 // casEnregistre              lu en base sur les n° extraits des autres fils (R11 f), ou n° cité par un autre fil du passage
 // emailIdentique             e-mail de la commande égal à l'adresse du demandeur
 export function commandeLue(l: LecturesCommande): CommandeLue {
@@ -869,6 +921,7 @@ export function commandeLue(l: LecturesCommande): CommandeLue {
   }
   if (f?.etat === 40 && shipping !== null) immobile = joursOuvresEntre(jourDe(shipping)!, l.maintenant);
   const s = l.shopify;
+  const manque = exp ? manquePur(exp) : null;
   // Lot IA-1 B (2026-11-13) : une commande colisée n'a pas plus d'âge de colisage que de jours ouvrés depuis sa création Shopify,
   // y compris à la première vue ou après un passage manqué (sans quoi « historique insuffisant »). Borne haute seulement.
   if (f !== null && colise && s.creeeLe !== null) {
@@ -901,8 +954,10 @@ export function commandeLue(l: LecturesCommande): CommandeLue {
     remboursement: s.remboursement,
     annulee: s.annuleeLe !== null || f?.etat === 6,
     articleRembourse: s.articleRembourse,
-    commandeIncomplete: true,
-    articleRecuEgalLigneCommandee: true,
+    commandeIncomplete: l.erreurs === null || l.erreurs.has(l.numero),
+    articleRecuEgalLigneCommandee: !(l.manqueParLignes && manque !== null),
+    manque,
+    livreeLe: s.livraisonLe ?? null,
     lignes: s.lignes,
     casEnregistre: l.casEnregistre,
     emailIdentique: s.email !== null && l.demandeur !== '' && s.email === l.demandeur,
@@ -999,6 +1054,10 @@ export interface ParametresEntree {
   stocke: EtatStocke;
   // Lot conversation L2 : positions `auto` lues par jobs/passage.ts (core/gestes-positions.ts, lot L3) ; absent : toutes coupées.
   reglages?: { reponseReclamation: boolean; clotureFormule: boolean };
+  // Lot V2 : `renvoi_sur_manque_lignes` ouvert (et renvoi non coupé), lu par jobs/passage.ts ; absent : fermé, T4 comme avant (Contexte.renvoiSurManque).
+  renvoiSurManque?: boolean;
+  // Lot V4 : codes de T19 à T22 ouverts (`brouillons_ouverts`), lus par jobs/passage.ts ; absent : tous fermés (core/route/types.ts brouillonFerme).
+  brouillonsOuverts?: readonly string[];
 }
 
 // Entrées lues dans l'état stocké du service (envois et tickets réels, plafond) par jobs/passage.ts ; le rejeu ne lit pas l'état.
@@ -1202,6 +1261,8 @@ export function construireEntree(p: ParametresEntree): Entree {
         reponseReclamationActive: p.reglages.reponseReclamation,
         clotureFormuleActive: p.reglages.clotureFormule && p.stocke.conversation?.auRepos === true,
       }),
+      ...(p.renvoiSurManque === true ? { renvoiSurManque: true } : {}),
+      ...(p.brouillonsOuverts === undefined || p.brouillonsOuverts.length === 0 ? {} : { brouillonsOuverts: p.brouillonsOuverts }),
     },
     canal: f.canal,
     categorie: f.categorie,
@@ -1244,8 +1305,17 @@ export function construireEntree(p: ParametresEntree): Entree {
 // sortie du routeur (doublon non authentifié, urgence gardée) : même forme qu'une sortie du routeur, aucune action, aucun
 // message.
 export function exceptionHorsRouteur(motif: string, regle: string): Sortie {
+  return sortieHorsRouteur('exception', motif, regle);
+}
+
+// Même forme, route `aucune_action` : la trace d'un constat que le service a fait lui-même (lot V3a, store/constats-lus.ts), sans réponse ni exception.
+export function aucuneActionHorsRouteur(motif: string, regle: string): Sortie {
+  return sortieHorsRouteur('aucune_action', motif, regle);
+}
+
+function sortieHorsRouteur(route: 'exception' | 'aucune_action', motif: string, regle: string): Sortie {
   return {
-    route: 'exception', routeAujourdhui: 'exception', modele: null, codeMessage: null, actions: [], urgente: false, motif, regle,
+    route, routeAujourdhui: route, modele: null, codeMessage: null, actions: [], urgente: false, motif, regle,
     prenom: null, variante: null, envoiAuPlusTot: null,
     diagnostic: {
       etape: 'passage', sansClassifieur: true, numerosStricts: [], numeroRetenu: null, numeroFaible: false, familles: [], signaux: [],

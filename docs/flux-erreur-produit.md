@@ -124,8 +124,8 @@ attend un texte validé par Brow.X.
   **Écarts à signaler à Brow.X (notés, non bloquants)** : (1) le texte de l'attestation est celui d'une non-réception (« ne pas avoir reçu les produits
   de la commande »), alors que la cliente d'une erreur de produit a reçu un autre produit ; (2) son en-tête porte un exemple pré-rempli (nom et
   adresse fictifs), non retouché. T4 est ouvert au routeur depuis le 2026-11-16 (lot 3, décision G1), retenu à l'envoi par les
-  réglages ; question 19 (R10) de `routage.md` : « incomplète ou stock insuffisant » n'est pas encore lu, T4 sort en `commande_incomplete_r10`
-  en production. Après T4, la réponse de la cliente avec ses pièces va à l'équipe (`piece_jointe_inattendue`), échec fermé.
+  réglages ; question 19 (R10) de `routage.md` : « incomplète ou stock insuffisant » est lu depuis la vague 3 (`GetOrderErrors`, une fois par passage), mais le manque de lignes ne vaut preuve que si le réglage `manque_prouve_par_lignes` est ouvert (fermé par défaut, question 19 ouverte) : sinon T4 sort en `commande_incomplete_r10`
+  en production. Ouvert, avec `renvoi_sur_manque_lignes` (administration seule), un manque prouvé livré dans l'Union mène au renvoi par le service puis à T64 et T48, sans photo (`decisions-delegation.md`, lot V2). Après T4, la réponse de la cliente avec ses pièces va à l'équipe (`piece_jointe_inattendue`), échec fermé.
 
 Signature (point 5, Brow.X, 2026-11-10) : « L'équipe Brow.X Professionnel » pour tous les e-mails, y compris les modèles n° 1, 4, 5 et 6
 (« Le service client » jusqu'au 2026-11-10). Futurlog : même signature. Décision G2 de Simon (2026-11-16) : les modèles clients finissent par

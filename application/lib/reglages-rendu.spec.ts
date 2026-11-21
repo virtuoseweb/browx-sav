@@ -28,6 +28,7 @@ const POSE: Record<string, string> = {
   plafond_cout_mensuel_usd: '50',
   echeances_actives: 'oui', relance_cliente: 'auto', reponse_reclamation_en_cours: 'auto', cloture_sur_remerciement: 'auto', fin_attente_sans_reponse: 'clore',
   formules_futurlog_recue: 'Accuse de reception fictif', formules_futurlog_resolue: 'Demande fictive close\nDemande fictive traitee', futurlog_separateur_historique: 'Fin de commentaire fictif',
+  formules_futurlog_erreur_reconnue: 'Erreur fictive reconnue', formules_futurlog_adresse_modifiee: 'Adresse fictive modifiee', constat_lu_futurlog: 'oui',
 };
 const ILLISIBLE: Record<string, string> = Object.fromEntries([...CLES_REGLABLES, ...CLES_HORS_LISTE].map((k) => [k, 'zzz']));
 const JEUX = { absent: {}, pose: POSE, illisible: ILLISIBLE } as const;
@@ -42,8 +43,8 @@ describe('inventaire des réglages : une place par clé, aucune orpheline', () =
   it('INVENTAIRE = CLES_REGLABLES ∪ les clés lues hors liste ; ancres et clés uniques ; disjoint des clés hors page et du journal', () => {
     const cles = INVENTAIRE.map((e) => e.cle);
     assert.deepEqual([...cles].sort(), [...new Set([...CLES_REGLABLES, ...CLES_HORS_LISTE])].sort());
-    assert.equal(cles.length, CLES_REGLABLES.length + 1, '71 réglables (dont le périmètre du remboursement, le juge de l’ombre, les réponses passées de l’équipe, les cinq réglages de la conversation, les trois de la lecture des e-mails Futurlog et le colis livré pendant une réclamation) + 1 hors liste (le plafond de dépense) = 72');
-    assert.equal(cles.length, 72);
+    assert.equal(cles.length, CLES_REGLABLES.length + 1, '78 réglables (dont le périmètre du remboursement, le juge de l’ombre, les réponses passées de l’équipe, les cinq réglages de la conversation, les cinq de la lecture des e-mails Futurlog (dont les deux phrases de constat lu), le constat lu de Futurlog, le colis livré pendant une réclamation, le manque prouvé par les lignes et le renvoi sur manque prouvé, l’envoi du moteur et les brouillons ouverts de la marque) + 1 hors liste (le plafond de dépense) = 79');
+    assert.equal(cles.length, 79);
     assert.equal(new Set(INVENTAIRE.map((e) => e.ancre)).size, INVENTAIRE.length, 'ancres uniques');
     for (const k of [...HORS_PAGE, ...CLES_JOURNAL]) assert.ok(!cles.includes(k), k);
     for (const e of INVENTAIRE) {
@@ -138,7 +139,9 @@ describe('rendu par rôle sur trois jeux de lectures', () => {
           if (a === null) continue; // tournée (lancer)
           const cle = cleDeAncre(a)!;
           const valeur = champ(f, 'valeur') ?? '1';
-          const attendu = protege(cle, valeur);
+          // Lot V4 : brouillons_ouverts, champ libre de Simon : on peut y ajouter un code (ouvrir), la case est exigée d'avance ; le bouton « Fermer » de l'équipe (valeur vide cachée) n'en porte pas.
+          const libre = cle === 'brouillons_ouverts' && /<input id="champ-/.test(f);
+          const attendu = libre || protege(cle, valeur);
           assert.equal(/name="panneau"/.test(f), attendu, `${cle}=${valeur}`);
           if (attendu) assert.match(f, /<input type="checkbox" required="" name="panneau" value="oui"\/>/);
           assert.match(f, /<input type="hidden" name="confirme" value="oui"\/>/);
@@ -336,7 +339,7 @@ describe('revue de la page Réglages : rendu', () => {
     // La tête compte la relance et la réponse sur une réclamation quand leurs portes sont ouvertes, jamais le « Merci » seul (il n'écrit à personne).
     // Conditions de la tête lues sans la liste « sans effet » (`[]`) ; avec elle (défaut), rien ne compte tant que le moteur ne lit pas ces réglages.
     const lus = (r: Record<string, string>) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, { effective: v }]));
-    const part = (r: Record<string, string>) => I.reponsesSeules(lus(r), [], true).map((x) => x.ancre);
+    const part = (r: Record<string, string>) => I.reponsesSeules(lus(r), [], true, true).map((x) => x.ancre);
     const OUVERT = { mode_cron: 'envoi', envoi_actif: 'oui', echeances_actives: 'oui', relance_cliente: 'auto', reponse_reclamation_en_cours: 'auto', cloture_sur_remerciement: 'auto' };
     assert.deepEqual(part(OUVERT), ['relance-de-la-cliente', 'reponse-sur-la-reclamation']);
     assert.deepEqual(part({ ...OUVERT, echeances_actives: 'non' }), ['reponse-sur-la-reclamation'], 'la relance exige les échéances');
@@ -345,41 +348,33 @@ describe('revue de la page Réglages : rendu', () => {
     assert.deepEqual(part({ ...OUVERT, interrupteur_arret: 'oui' }), [], 'service en pause : rien ne part');
     assert.deepEqual(part({ ...OUVERT, relance_cliente: 'coupe', reponse_reclamation_en_cours: 'coupe' }), []);
     // Revue de l'intégration (constat 17) : sans texte de relance validé, porteRelance refuse l'envoi (relance_non_validee) ; la tête ne la compte pas.
-    assert.deepEqual(I.reponsesSeules(lus(OUVERT), []).map((x) => x.ancre), ['reponse-sur-la-reclamation'], 'relance sans texte validé : non comptée');
-    assert.deepEqual(I.reponsesSeules(lus(OUVERT), [], false).map((x) => x.ancre), ['reponse-sur-la-reclamation']);
-    // Lot L5 : la relance et le « Merci » seul sont lus par le moteur ; la réponse sur une réclamation est lue mais reste sans effet (T66 en ombre seule,
-    // REGLAGES_TEXTE_A_VALIDER) : la tête ne compte que la relance, seule la réclamation dit pourquoi elle est sans effet, chez l'équipe et dans le panneau de Simon.
-    // Intégration de la vague 2 : plus aucun réglage « non lu » (REGLAGES_SANS_EFFET vide) ; la raison dite est celle du texte, jamais « ne lit pas ».
-    assert.deepEqual([I.REGLAGES_SANS_EFFET, I.REGLAGES_TEXTE_A_VALIDER], [[], ['reponse_reclamation_en_cours']]);
-    assert.deepEqual(I.reponsesSeules(lus(OUVERT), undefined, true).map((x) => x.ancre), ['relance-de-la-cliente']);
+    assert.deepEqual(I.reponsesSeules(lus(OUVERT), [], false, true).map((x) => x.ancre), ['reponse-sur-la-reclamation'], 'relance sans texte validé : non comptée');
+    assert.deepEqual(I.reponsesSeules(lus(OUVERT), [], false, true).map((x) => x.ancre), ['reponse-sur-la-reclamation']);
+    // Même règle pour la réponse sur une réclamation : sans le texte de T66 validé, porteT66 refuse l'envoi (reponse_reclamation_non_validee) ; un texte de relance validé n'y change rien.
+    assert.deepEqual(I.reponsesSeules(lus(OUVERT), []).map((x) => x.ancre), [], 'rien de validé : ni la relance ni la réponse sur une réclamation');
+    assert.deepEqual(I.reponsesSeules(lus(OUVERT), [], true, false).map((x) => x.ancre), ['relance-de-la-cliente'], 'relance validée, T66 non validée : la réponse sur une réclamation n\'est pas comptée');
+    // Lot L5 : la relance et le « Merci » seul sont lus par le moteur. Lot V4 : la réponse sur une réclamation n'est plus retenue par une règle « texte à valider »
+    // (MESSAGES_OMBRE_SEULE retiré, H13) : elle est lue (jobs/passage.ts, porteT66), part seule sous sa position et compte dans la tête, comme la relance.
+    // Aucun réglage « non lu » (REGLAGES_SANS_EFFET vide) : aucune rangée ne dit « Sans effet pour l’instant ».
+    assert.deepEqual(I.REGLAGES_SANS_EFFET, []);
+    assert.deepEqual(I.reponsesSeules(lus(OUVERT), undefined, true, true).map((x) => x.ancre), ['relance-de-la-cliente', 'reponse-sur-la-reclamation']);
     const tete = /<header[\s\S]*?<\/header>/.exec(equipe)![0];
     assert.match(tete, /relance-de-la-cliente/);
-    assert.doesNotMatch(tete, /reponse-sur-la-reclamation/);
-    // Même page sans texte de relance validé : la tête ne la compte plus, la rangée perd son trait « part seule ».
+    assert.match(tete, /reponse-sur-la-reclamation/);
+    // Même page sans texte de relance validé : la tête ne la compte plus, la rangée perd son trait « part seule » ; la réponse sur une réclamation reste comptée.
     const sansTexte = rendreLectures({ ...(await lectures(POSE)), relanceValidee: false }, 'equipe');
+    const sansT66 = rendreLectures({ ...(await lectures(POSE)), reclamationValidee: false }, 'equipe');
+    assert.doesNotMatch(/<header[\s\S]*?<\/header>/.exec(sansT66)![0], /reponse-sur-la-reclamation/, 'texte de T66 non validé : la tête ne la compte pas');
+    assert.match(/<header[\s\S]*?<\/header>/.exec(sansT66)![0], /relance-de-la-cliente/);
+    assert.ok(!sansT66.includes('class="rg-rangee rg-filet" id="r-reponse-sur-la-reclamation"'), 'ni trait d’encre sans le texte');
     assert.doesNotMatch(/<header[\s\S]*?<\/header>/.exec(sansTexte)![0], /relance-de-la-cliente/);
-    for (const [cle, ancre] of TROIS) {
+    assert.match(/<header[\s\S]*?<\/header>/.exec(sansTexte)![0], /reponse-sur-la-reclamation/);
+    for (const [, ancre] of TROIS) {
       const fAuto = formulaires(rangee(admin, ancre)).find((f) => champ(f, 'valeur') === 'auto')!;
-      if (cle === 'reponse_reclamation_en_cours') {
-        assert.ok(!equipe.includes(`class="rg-rangee rg-filet" id="r-${ancre}" data-r="${ancre}"`), ancre);
-        assert.match(decoder(rangee(equipe, ancre)), /Sans effet pour l’instant\s:\scette réponse type ne part pas encore, Simon l’ouvrira après accord sur son texte\./, ancre);
-        assert.match(decoder(rangee(equipe, ancre)), /Une fois ouverte\s:\s/, ancre);
-        assert.doesNotMatch(decoder(rangee(equipe, ancre)), /ne lit pas encore/, ancre);
-        assert.match(decoder(fAuto), /Sans effet pour l’instant[\s\S]*Une fois ouverte/, ancre);
-        // Constat 18 : le préfixe ne vaut que pour l'automatique, suivi d'une minuscule ; ni le panneau « Couper » ni la phrase de la position coupée ne le portent.
-        assert.match(decoder(fAuto), /Une fois ouverte\s:\sle service répondra seul/, ancre);
-        const fCoupe = formulaires(rangee(await rendre('admin', POSE), ancre)).find((f) => champ(f, 'valeur') === 'coupe')!;
-        assert.doesNotMatch(decoder(fCoupe), /Une fois ouverte/, ancre);
-        assert.match(decoder(fCoupe), /Plus aucune réponse sur une réclamation/, ancre);
-        const coupeEquipe = decoder(rangee(await rendre('equipe', {}), ancre));
-        assert.doesNotMatch(coupeEquipe, /Une fois ouverte/, ancre);
-        assert.match(coupeEquipe, /Une cliente qui demande où en est sa réclamation reste à vous/, ancre);
-        assert.match(decoder(rangee(equipe, ancre)), /Une fois ouverte\s:\sune cliente qui demande/, ancre);
-      } else {
-        assert.doesNotMatch(decoder(rangee(equipe, ancre)), /Sans effet pour l’instant/, ancre);
-        assert.doesNotMatch(decoder(fAuto), /Sans effet pour l’instant/, ancre);
-      }
+      assert.doesNotMatch(decoder(rangee(equipe, ancre)), /Sans effet pour l’instant|Une fois ouverte/, ancre);
+      assert.doesNotMatch(decoder(fAuto), /Sans effet pour l’instant|Une fois ouverte/, ancre);
     }
+    assert.ok(equipe.includes('class="rg-rangee rg-filet" id="r-reponse-sur-la-reclamation" data-r="reponse-sur-la-reclamation"'), 'trait d’encre : part réellement seule');
     assert.match(decoder(rangee(equipe, 'relance-de-la-cliente')), /son texte validé/);
     // Constat 15 : le délai renvoie au réglage qui envoie la relance, jamais « aucune relance n'est envoyée » (faux depuis la vague 2).
     const delai = decoder(rangee(await rendre('equipe', {}), 'relance'));
@@ -459,6 +454,92 @@ describe('revue de la page Réglages : rendu', () => {
       assert.match(decoder(rangee(html, INVENTAIRE.find((e) => e.cle === 'mode_question_produit')!.ancre)), sujet, `sujet visible : ${raison}`);
     }
     assert.match(rangee(await rendre('equipe', { renvoi_apres_perte: 'non' }), 'renvoi-apres-perte'), />Coupé</);
+  });
+
+  it('R10b : le manque prouvé par les lignes est une carte d’administration, coupée par défaut, qui nomme la question 19 dans ses deux états', async () => {
+    const ancre = INVENTAIRE.find((e) => e.cle === 'manque_prouve_par_lignes')!.ancre;
+    const coupee = decoder(rangee(await rendre('admin', {}), ancre));
+    const ouverte = decoder(rangee(await rendre('admin', { manque_prouve_par_lignes: 'oui' }), ancre));
+    assert.match(coupee, />Coupé</);
+    assert.match(ouverte, />Ouvert</);
+    for (const html of [coupee, ouverte]) assert.match(html, /question 19/);
+    assert.ok(!decoder(await rendre('equipe', {})).includes(ancre), 'l’équipe ne voit pas cette carte');
+  });
+
+  it('V2 : le renvoi sur manque prouvé est une carte d’administration, coupée par défaut, qui dit ce qui part seul et ce qui le retient, dans ses deux états', async () => {
+    const ancre = INVENTAIRE.find((e) => e.cle === 'renvoi_sur_manque_lignes')!.ancre;
+    const coupee = decoder(rangee(await rendre('admin', {}), ancre));
+    const ouverte = decoder(rangee(await rendre('admin', { renvoi_sur_manque_lignes: 'oui' }), ancre));
+    assert.match(coupee, />Coupé</);
+    assert.match(ouverte, />Ouvert</);
+    for (const html of [coupee, ouverte]) assert.match(html, /sans photo/);
+    assert.match(ouverte, /plafonds/);
+    assert.ok(!decoder(await rendre('equipe', {})).includes(ancre), 'l’équipe ne voit pas cette carte');
+  });
+
+  it('V4 : le choix de l’IA et les brouillons de la marque, deux cartes ; Simon ouvre sous panneau, l’équipe seulement coupe ; la tête compte ce qui part seul', async () => {
+    const [ia, br] = ['moteur_envoi', 'brouillons_ouverts'].map((k) => INVENTAIRE.find((e) => e.cle === k)!.ancre) as [string, string];
+    const OUVERT = { mode_cron: 'envoi', envoi_actif: 'oui', mode_flux_1: 'envoi', mode_question_produit: 'envoi', moteur_actif: 'oui', moteur_envoi: 'envoi', brouillons_ouverts: 'T19,T20' };
+    // Défauts : ombre et tous fermés, rien ne part seul ; l'équipe voit les deux cartes, sans bouton (rien à couper).
+    const [adminAbsent, equipeAbsent, adminOuvert, equipeOuvert] = [await rendre('admin', {}), await rendre('equipe', {}), await rendre('admin', OUVERT), await rendre('equipe', OUVERT)];
+    assert.match(decoder(rangee(adminAbsent, ia)), /J’observe/);
+    assert.match(decoder(rangee(adminAbsent, br)), /Tous fermés/);
+    assert.match(decoder(rangee(adminOuvert, ia)), /Il répond seul/);
+    assert.match(decoder(rangee(adminOuvert, br)), /T19, T20 ouverts/);
+    assert.ok(!formulaires(rangee(equipeAbsent, ia)).some((f) => champ(f, 'valeur') === 'ombre'), 'ombre déjà posée : rien à couper');
+    assert.ok(!formulaires(rangee(equipeAbsent, br)).length, 'rien d’ouvert : aucun bouton');
+    // Ouvert : l'équipe n'a que l'arrêt (valeur « ombre » ; liste vide), jamais un champ libre.
+    assert.ok(formulaires(rangee(equipeOuvert, ia)).some((f) => champ(f, 'a') === ia && champ(f, 'valeur') === 'ombre'));
+    assert.ok(formulaires(rangee(equipeOuvert, br)).some((f) => champ(f, 'a') === br && champ(f, 'valeur') === ''));
+    assert.doesNotMatch(rangee(equipeOuvert, br), /name="panneau"|<input id="champ-/);
+    // Simon : passer à « il répond seul » exige le panneau ; saisir des codes aussi (la case est dans la même carte).
+    const [fEnvoi] = formulaires(rangee(adminAbsent, ia)).filter((f) => champ(f, 'valeur') === 'envoi');
+    assert.match(fEnvoi!, /<input type="checkbox" required="" name="panneau" value="oui"\/>/);
+    const [fCodes] = formulaires(rangee(adminAbsent, br));
+    assert.match(fCodes!, /<input type="checkbox" required="" name="panneau" value="oui"\/>/);
+    assert.match(decoder(fCodes!), /T19, T20, T21 ou T22/);
+    // Une seule carte nomme l'effet : la tête compte les deux quand le service est ouvert, aucune quand le moteur est coupé ou les envois du service ne le sont pas.
+    const lus = (r: Record<string, string>) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, { effective: v }]));
+    const part = (r: Record<string, string>) => I.reponsesSeules(lus(r), undefined, true, true).map((x) => x.ancre);
+    assert.deepEqual(part(OUVERT).filter((a) => [ia, br].includes(a)), [ia, br]);
+    assert.deepEqual(part({ ...OUVERT, moteur_actif: 'non' }).filter((a) => a === ia), []);
+    assert.deepEqual(part({ ...OUVERT, envoi_actif: 'non' }).filter((a) => [ia, br].includes(a)), []);
+    assert.deepEqual(part({ ...OUVERT, brouillons_ouverts: '' }).filter((a) => a === br), []);
+    // Revue de la vague 3 : brouillons ouverts mais flux en ombre (défaut du mode de chaque flux) : rien ne part seul, la tête ne compte pas la rangée ; T19 et T20 sont du flux 1.
+    const SOLO = { ...OUVERT, brouillons_ouverts: 'T19' };
+    assert.deepEqual(part({ ...SOLO, mode_flux_1: 'ombre' }).filter((a) => a === br), [], 'T19 est du flux 1, en ombre : ne part pas');
+    assert.deepEqual(part({ ...SOLO, mode_flux_1: 'brouillon' }).filter((a) => a === br), [], 'flux 1 en brouillon : un brouillon Gmail, pas un envoi');
+    assert.deepEqual(part({ ...SOLO, mode_flux_1: undefined as never }).filter((a) => a === br), [], 'mode du flux absent : ombre');
+    assert.deepEqual(part({ ...SOLO, brouillons_ouverts: 'T21', mode_flux_1: 'ombre' }).filter((a) => a === br), [br], 'T21 est du flux question_produit, ouvert');
+    assert.doesNotMatch(decoder(rangee(await rendre('equipe', { ...SOLO, mode_flux_1: 'ombre' }), br)), /etat-envoi/, 'pas de trait d’encre : rien ne part sans votre clic');
+    // L'équipe lit le nom des réponses types ouvertes, jamais un code ; Simon lit les codes qu'il a saisis.
+    const nomsEquipe = decoder(rangee(equipeOuvert, br));
+    assert.match(nomsEquipe, /Colis en acheminement\s?:\s?délai de livraison, Frais de douane hors Union européenne ouverts/);
+    assert.doesNotMatch(nomsEquipe, /\bT19\b|\bT20\b/);
+    assert.equal(trouverMotsInterdits(nomsEquipe).length, 0, JSON.stringify(trouverMotsInterdits(nomsEquipe)));
+  });
+
+  // Revue de la vague 3 : un réglage ouvert dont une dépendance est fermée le dit (« Sans effet ») au lieu d'affirmer un effet qui n'a pas lieu.
+  it('V4 : « Sans effet » quand la mesure du choix de l’IA est coupée (moteur) ou quand le renvoi sur manque prouvé n’a pas ses conditions ; rien à dire quand tout est ouvert ou le réglage fermé', async () => {
+    const [ia, rm] = ['moteur_envoi', 'renvoi_sur_manque_lignes'].map((k) => INVENTAIRE.find((e) => e.cle === k)!.ancre) as [string, string];
+    const texte = async (jeu: Record<string, string>, ancre: string) => decoder(rangee(await rendre('admin', jeu), ancre));
+    const SANS_MOTEUR = /Sans effet\s?:\s?l’IA ne choisit aucune réponse tant que Simon/;
+    assert.match(await texte({ moteur_envoi: 'envoi' }, ia), SANS_MOTEUR);
+    assert.match(await texte({ moteur_envoi: 'envoi', moteur_actif: 'non' }, ia), SANS_MOTEUR);
+    assert.doesNotMatch(await texte({ moteur_envoi: 'envoi', moteur_actif: 'oui' }, ia), SANS_MOTEUR);
+    // Par défaut (ombre, moteur coupé) : la rangée dit « Sans effet » et n'affirme plus que « l'IA choisit » et que son choix est mesuré.
+    const defaut = await texte({}, ia);
+    assert.match(defaut, SANS_MOTEUR);
+    assert.doesNotMatch(defaut, /L’IA choisit parmi vos réponses types/);
+    assert.match(await texte({ moteur_actif: 'oui' }, ia), /L’IA choisit parmi vos réponses types, mais le service ne l’envoie jamais/, 'moteur ouvert : la phrase de l’ombre');
+    const OUVERT = { renvoi_sur_manque_lignes: 'oui', geste_renvoi: 'confirme', manque_prouve_par_lignes: 'oui', renvois_max_par_jour: '2', renvois_valeur_max_jour_centimes: '5000', renvois_max_par_demandeur_90_jours: '1' };
+    assert.doesNotMatch(await texte(OUVERT, rm), /data-sans-effet/);
+    assert.match(await texte({ ...OUVERT, geste_renvoi: 'coupe' }, rm), /Sans effet\s?:\s?«\s?Renvoi d’un produit\s?» est coupé/);
+    assert.match(await texte({ ...OUVERT, manque_prouve_par_lignes: 'non' }, rm), /Sans effet\s?:\s?l’article manquant n’est pas prouvé/);
+    for (const k of ['renvois_max_par_jour', 'renvois_valeur_max_jour_centimes', 'renvois_max_par_demandeur_90_jours']) {
+      assert.match(await texte({ ...OUVERT, [k]: 'aucun' }, rm), /Sans effet\s?:\s?les trois plafonds du renvoi ne sont pas tous posés/, k);
+    }
+    assert.doesNotMatch(await texte({ ...OUVERT, renvoi_sur_manque_lignes: 'non', geste_renvoi: 'coupe' }, rm), /data-sans-effet/, 'réglage fermé : rien à dire');
   });
 
   it('lecture en échec : un cadre d’état vide et « Réessayer » en bouton secondaire', async () => {

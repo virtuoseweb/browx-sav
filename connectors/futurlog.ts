@@ -177,6 +177,54 @@ export async function lireExpeditions(config: ConfigFuturlog, depuisUtc: Date): 
   return normaliserReponse(await lire(config, url));
 }
 
+// GetOrderErrors (lecture seule). Le nom du champ qui porte le n° de commande n'est pas connu : on lit toutes les valeurs texte ou entières de
+// chaque élément et on retient comme candidates TOUTES les suites de 4 à 7 chiffres délimitées par des non-chiffres, normalisées en `#NNNN`
+// (« BX-15432 » donne #15432, « 10023 » donne #10023 : le code produit d'un élément est lui aussi retenu). La sur-inclusion est le sens prudent : une
+// commande de trop est tenue pour incomplète, jamais l'inverse (lire « BX-15432 » comme une commande absente la laissait passer pour complète). Un
+// élément qui ne donne aucune candidate rend `null` (forme inconnue : le service tient alors toutes les commandes pour incomplètes). `[]` rend un
+// ensemble vide : aucune erreur. Le chemin et la forme réels restent à mesurer (tasks/todo.md, FUTURLOG-GETORDERERRORS-URL).
+const SUITE_DE_CHIFFRES = /(?<!\d)\d{4,7}(?!\d)/g;
+export function erreursDeReponse(corps: unknown): ReadonlySet<string> | null {
+  if (!Array.isArray(corps)) return null;
+  const numeros = new Set<string>();
+  for (const element of corps) {
+    const valeurs: unknown[] = estObjet(element) ? Object.values(element) : [element];
+    let trouve = false;
+    for (const v of valeurs) {
+      const brut = typeof v === 'string' ? v : typeof v === 'number' && Number.isInteger(v) ? String(v) : null;
+      for (const suite of brut?.match(SUITE_DE_CHIFFRES) ?? []) {
+        numeros.add(`#${suite}`);
+        trouve = true;
+      }
+    }
+    if (!trouve) return null;
+  }
+  return numeros;
+}
+
+// Commandes en erreur selon Futurlog. Même transport que lireExpeditions. Toute erreur (réseau, HTTP, forme, refus métier) rend `null`,
+// sauf un refus d'accès (ErreurAuthFuturlog), relancé comme pour les expéditions. Chemin de la méthode : même schéma que GetShipments, sans
+// date (non mesuré, suivi FUTURLOG-GETORDERERRORS-URL) ; un chemin faux donne une erreur HTTP, donc `null`, donc l'exception prudente.
+export async function lireErreursCommandes(config: ConfigFuturlog): Promise<ReadonlySet<string> | null> {
+  const base = config.baseUrl.replace(/\/+$/, '');
+  try {
+    const corps = await lire(config, `${base}/v2/Order/GetOrderErrors/${encodeURIComponent(config.merchantCode)}`);
+    if (estObjet(corps)) {
+      if (corps.Error !== undefined && corps.Error !== null) {
+        const brutCode = estObjet(corps.Error) ? corps.Error.Code : undefined;
+        if (typeof brutCode === 'string' && CODES_AUTH.has(brutCode)) throw new ErreurAuthFuturlog(200, `Futurlog a refusé la lecture (${brutCode})`, brutCode);
+        return null;
+      }
+      // Seul { Data: tableau } est lu : un objet sans Data (ou Data nulle) est une forme inconnue, jamais « aucune erreur » (D-R10a).
+      return erreursDeReponse(corps.Data);
+    }
+    return erreursDeReponse(corps);
+  } catch (e) {
+    if (e instanceof ErreurAuthFuturlog) throw e;
+    return null;
+  }
+}
+
 // Index par numéro '#15400'. Un numéro peut revenir plusieurs fois (recouvrement des interrogations, reliquat) :
 // toutes les entrées sont gardées, dans l'ordre reçu, jamais écrasées.
 export function indexerParNumero(expeditions: ExpeditionFuturlog[]): Map<string, ExpeditionFuturlog[]> {

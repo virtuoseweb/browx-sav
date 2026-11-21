@@ -3,7 +3,8 @@
 // jobs/entree.ts (lireMailFuturlog), le rattachement au dossier par store/enquetes.ts (n° connu dans `tickets`). Jamais l'objet, jamais le
 // n° de commande : seul le n° de ticket du corps rattache. Le corps n'est jamais gardé.
 
-export const STATUTS_MAIL_FUTURLOG = ['recue', 'mise_a_jour', 'resolue', 'autre'] as const;
+// Lot V3a (h12/auto-validations.md D-V3a) : `erreur_reconnue` (ticket F2) et `adresse_modifiee` (ticket F7) sont des constats lus dans le dernier commentaire de Futurlog.
+export const STATUTS_MAIL_FUTURLOG = ['recue', 'mise_a_jour', 'resolue', 'autre', 'erreur_reconnue', 'adresse_modifiee'] as const;
 export type StatutMailFuturlog = (typeof STATUTS_MAIL_FUTURLOG)[number];
 
 // Marqueur que Zendesk place en tête de ses notifications ; son absence : ce n'est pas une notification de ticket (écarté).
@@ -17,12 +18,27 @@ const FORMES_TICKET = [/\((\d{6})\)/g, /n°\s*#(\d{6})\b/gi];
 // rattachement, lui, ne dépend pas du statut. Aucune phrase réelle n'est écrite ici.
 export const STATUTS_FORMULE = ['recue', 'resolue'] as const satisfies readonly StatutMailFuturlog[];
 export type StatutFormule = (typeof STATUTS_FORMULE)[number];
-export type FormulesFuturlog = { readonly [s in StatutFormule]?: readonly string[] };
+// Constats lus (lot V3a) : liste à part. Ces deux statuts ne se cherchent que dans le texte situé avant le séparateur de l'historique (lireCorpsFuturlog) ; sans
+// séparateur posé et trouvé, ils sont impossibles : le ticket F2 cite le message de la cliente, et Zendesk recopie l'historique (une cliente injecterait la formule).
+export const STATUTS_CONSTAT = ['erreur_reconnue', 'adresse_modifiee'] as const satisfies readonly StatutMailFuturlog[];
+export type StatutConstat = (typeof STATUTS_CONSTAT)[number];
+// Ticket qui porte chaque constat : un constat lu sur un autre ticket reste `autre`, donc à lire par l'équipe.
+export const TICKET_DU_CONSTAT: Readonly<Record<StatutConstat, string>> = { erreur_reconnue: 'F2', adresse_modifiee: 'F7' };
+// Motifs des décisions que le service écrit pour un constat lu (store/constats-lus.ts) ; libellés : application/lib/libelles.ts MOTIFS_ECRITURE et vocabulaire-equipe.ts MOTIFS_EQUIPE.
+// Les deux premiers sont la trace d'un constat fait (route aucune_action) ; les autres, un constat que le service n'a pas pu faire (exception : la réponse reste à lire). Peu de motifs,
+// chacun dit à l'équipe quoi faire ; tout refus sans motif propre devient `constat_lu_impossible` (réglage illisible, commande ou ticket inattendu).
+export const MOTIFS_CONSTAT_LU = [
+  'constat_lu_renvoi_prepare', 'constat_lu_adresse_constatee', // trace d'un constat fait (aucune_action)
+  'constat_lu_position_coupee', 'constat_lu_deja_ouvert', 'constat_lu_deja_constate', 'constat_lu_sans_lignes', 'constat_lu_ticket_ferme', 'constat_lu_sans_geste', 'constat_lu_impossible',
+] as const;
+// Les sept motifs d'exception : ceux que « Réclamation réglée » règle avec le ticket (store/suivi-reclamation.ts MOTIFS_DU_TICKET).
+export const MOTIFS_CONSTAT_LU_EXCEPTION = MOTIFS_CONSTAT_LU.filter((m) => m !== 'constat_lu_renvoi_prepare' && m !== 'constat_lu_adresse_constatee');
+export type FormulesFuturlog = { readonly [s in StatutFormule | StatutConstat]?: readonly string[] };
 
-export const cleFormules = (s: StatutFormule): string => `formules_futurlog_${s}`;
+export const cleFormules = (s: StatutFormule | StatutConstat): string => `formules_futurlog_${s}`;
 export const CLE_SEPARATEUR = 'futurlog_separateur_historique';
 // Clés réglables de la lecture des e-mails Futurlog (store/reglages.ts) : administration seule dans les deux sens, panneau (core/gestes-positions.ts).
-export const CLES_MAIL_FUTURLOG: readonly string[] = [...STATUTS_FORMULE.map(cleFormules), CLE_SEPARATEUR];
+export const CLES_MAIL_FUTURLOG: readonly string[] = [...STATUTS_FORMULE.map(cleFormules), ...STATUTS_CONSTAT.map(cleFormules), CLE_SEPARATEUR];
 
 export interface ReglagesMailFuturlog {
   readonly formules: FormulesFuturlog;
@@ -88,9 +104,9 @@ export type LectureMailFuturlog =
   | { type: 'lu'; ticket: string; statut: StatutMailFuturlog; section: SectionLue }
   | { type: 'ecarte'; raison: 'sans_marqueur' | 'sans_ticket' | 'ticket_ambigu' };
 
-// Statut d'après les formules, dans le texte `cherche` (déjà replié). Deux statuts trouvés, ou aucun : `autre`.
-function statutDesFormules(cherche: string, formules: FormulesFuturlog): StatutMailFuturlog {
-  const trouves = STATUTS_FORMULE.filter((s) => (formules[s] ?? []).some((f) => {
+// Statut d'après les formules, dans le texte `cherche` (déjà replié), parmi `statuts`. Deux statuts trouvés, ou aucun : `autre`.
+function statutDesFormules(cherche: string, formules: FormulesFuturlog, statuts: readonly (StatutFormule | StatutConstat)[]): StatutMailFuturlog {
+  const trouves = statuts.filter((s) => (formules[s] ?? []).some((f) => {
     const r = replier(f);
     return r !== '' && cherche.includes(r);
   }));
@@ -107,17 +123,21 @@ export function lireCorpsFuturlog(corps: string, r: ReglagesMailFuturlog = SANS_
   if (numeros.size > 1) return { type: 'ecarte', raison: 'ticket_ambigu' };
   const ticket = [...numeros][0]!;
   const apresMarqueur = replier(corps.slice(debut + MARQUEUR_ZENDESK.length));
-  if (r.separateur === null) return { type: 'lu', ticket, statut: statutDesFormules(apresMarqueur, r.formules), section: 'corps' };
-  // Séparateur posé : seul le dernier commentaire (au-dessus de sa première occurrence) est lu ; absent du mail, rien n'est lu.
+  // Sans séparateur : les constats lus (V3a) ne sont jamais cherchés, seuls « reçue » et « résolue » le sont, dans tout le corps.
+  if (r.separateur === null) return { type: 'lu', ticket, statut: statutDesFormules(apresMarqueur, r.formules, STATUTS_FORMULE), section: 'corps' };
+  // Séparateur posé : seul le dernier commentaire (au-dessus de sa première occurrence) est lu ; absent du mail, rien n'est lu. Les quatre statuts s'y cherchent
+  // ensemble : deux statuts trouvés, de constat ou non, donnent `autre`.
   const coupe = apresMarqueur.indexOf(replier(r.separateur));
   if (coupe < 0) return { type: 'lu', ticket, statut: 'autre', section: 'commentaire' };
-  return { type: 'lu', ticket, statut: statutDesFormules(apresMarqueur.slice(0, coupe), r.formules), section: 'commentaire' };
+  return { type: 'lu', ticket, statut: statutDesFormules(apresMarqueur.slice(0, coupe), r.formules, [...STATUTS_FORMULE, ...STATUTS_CONSTAT]), section: 'commentaire' };
 }
 
 // Statut retenu pour le ticket de code `code` (F1, F2…) : un ticket qui recopie un texte de la cliente ne prend aucun statut d'une formule cherchée dans tout le corps.
 // Sans séparateur (formule cherchée dans tout le corps), « reçue » n'est jamais retenu, quel que soit le code : Futurlog recopie son accusé sous une
 // réponse de fond, qui serait sinon classée sans exception (revue de l'intégration, 2026-11-21). Sens sûr : une exception de plus, jamais de moins.
 export function statutRetenu(l: { statut: StatutMailFuturlog; section: SectionLue }, code: string): StatutMailFuturlog {
+  // Lot V3a : un constat lu ne vaut que dans le dernier commentaire (section commentaire) et sur le ticket qui le porte (F2 : erreur, F7 : adresse) ; sinon `autre`.
+  if ((STATUTS_CONSTAT as readonly string[]).includes(l.statut)) return l.section === 'commentaire' && TICKET_DU_CONSTAT[l.statut as StatutConstat] === code ? l.statut : 'autre';
   if (l.section === 'corps' && l.statut === 'recue') return 'autre';
   return (TICKETS_TEXTE_CLIENTE as readonly string[]).includes(code) && l.section === 'corps' ? 'autre' : l.statut;
 }

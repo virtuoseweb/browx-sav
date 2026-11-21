@@ -34,6 +34,8 @@ export interface LecturesReglages {
   // Revue de l'intégration (2026-11-21) : un texte de relance (T24, T27…, core/conversation.ts CODES_RELANCE) validé par l'équipe ; sans lui,
   // jobs/actions.ts porteRelance refuse l'envoi (relance_non_validee), la tête ne compte donc pas la relance. Illisible : null (non compté).
   relanceValidee: boolean | null;
+  // Le texte de T66 validé (porteT66 refuse l'envoi sans lui : reponse_reclamation_non_validee) ; la tête ne compte pas la réponse sur une réclamation sans lui. Illisible : null.
+  reclamationValidee: boolean | null;
   depenseMois: number | null; // dollars, haut de la fourchette du mois
   aVerifier: number | null;
   jeton: boolean;
@@ -90,6 +92,7 @@ export async function lireReglagesPage(adresse: string, role: Role): Promise<Lec
     aConfirmer,
     aValider,
     relanceValidee: valides === null ? null : CODES_RELANCE.some((c) => valides.has(c)),
+    reclamationValidee: valides === null ? null : valides.has('T66'),
     depenseMois: couts === null ? null : couts.synthese.mois.haut,
     aVerifier,
     jeton: jetonDeclencheur(process.env) !== null,

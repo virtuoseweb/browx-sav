@@ -6,9 +6,10 @@ import { mailFuturlogResolu } from './conversations.ts';
 import { and, count, desc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 import type { DepotEnquete, DossierAEnqueter, SortieEnquete } from '../core/enquete.ts';
 import { CLE_INTERRUPTEUR, MODELE_ENQUETE } from '../core/enquete.ts';
-import { CLE_SEPARATEUR, STATUTS_FORMULE, cleFormules, formulesDeValeur, separateurDeValeur, statutRetenu } from '../core/futurlog-mail.ts';
+import { CLE_SEPARATEUR, STATUTS_CONSTAT, STATUTS_FORMULE, cleFormules, formulesDeValeur, separateurDeValeur, statutRetenu } from '../core/futurlog-mail.ts';
 import type { FormulesFuturlog, ReglagesMailFuturlog, SectionLue, StatutMailFuturlog } from '../core/futurlog-mail.ts';
 import { exceptionHorsRouteur } from '../jobs/entree.ts';
+import { constatLuOuvert } from './constats-lus.ts';
 import { ecrireDecision, requeteParametre } from './db.ts';
 import type { Db } from './db.ts';
 import { decisions, enquetes, enquetesAppels, enquetesExamens, etatsFuturlog, mailsFuturlog, parametres, tickets } from './schema.ts';
@@ -106,7 +107,9 @@ export function depotEnqueteReel(db: Db): DepotEnquete {
 }
 
 // `rattache_equipe` (lot A2) : mail neuf dont le statut retenu n'est pas `recue` : une exception `mail_futurlog_a_lire` est écrite pour l'équipe.
-export type IssueRattachement = 'rattache' | 'rattache_equipe' | 'deja_rattache' | 'ticket_inconnu' | 'ticket_ambigu';
+// `rattache_constat` (lot V3a) : mail neuf dont le statut est un constat lu (`erreur_reconnue`, `adresse_modifiee`) alors que `constat_lu_futurlog` est ouvert : aucune exception,
+// le passage applique le constat (store/constats-lus.ts) ; s'il ne peut pas, c'est lui qui écrit l'exception.
+export type IssueRattachement = 'rattache' | 'rattache_equipe' | 'rattache_constat' | 'deja_rattache' | 'ticket_inconnu' | 'ticket_ambigu';
 
 // Rattache un e-mail Futurlog lu (authentifié, n° unique dans le corps) au dossier de son ticket. Le n° doit être celui d'un ticket créé par
 // le service et rattaché à un dossier (`tickets`) ; inconnu ou porté par deux dossiers : écarté. Idempotent par id de message Gmail.
@@ -115,9 +118,11 @@ export type IssueRattachement = 'rattache' | 'rattache_equipe' | 'deja_rattache'
 // du ticket, à la clé `ticket:<id>:mail:<id du mail>` (préfixe de l'exécuteur, store/tableau.ts PREFIXES_EXECUTEUR) : une par mail, jamais deux
 // (la ligne de mail est neuve une seule fois), même sur un ticket levé. Un `resolue` lève en plus la réclamation (code existant), avec l'exception
 // quand même : la réponse de Futurlog reste à lire par une personne. `ctx` : passage et version du routeur de l'exception.
+// Lot V3a : un constat lu (`erreur_reconnue`, `adresse_modifiee`) ouvert (`constatLuOuvert`) n'écrit aucune exception (issue `rattache_constat`) ; fermé ou en ombre, il écrit
+// l'exception habituelle et `ctx.compter` reçoit `constat_lu_aurait_<statut>` (ce que le réglage aurait fait, mesuré avant l'ouverture).
 export async function rattacherMailFuturlog(
   db: Db, m: { ticket: string; statut: StatutMailFuturlog; section?: SectionLue; messageGmail: string; recuLe: number },
-  ctx: { passageId: number; versionRouteur: string },
+  ctx: { passageId: number; versionRouteur: string; compter?: (nom: string) => void },
 ): Promise<IssueRattachement> {
   const lus = await db.selectDistinct({ dossierId: tickets.dossierId }).from(tickets)
     .where(and(eq(tickets.ticketFuturlog, m.ticket), isNotNull(tickets.dossierId)));
@@ -126,7 +131,8 @@ export async function rattacherMailFuturlog(
   const dossierId = lus[0]!.dossierId!;
   // CONVERSATION-EVENEMENT-FUTURLOG : un mail « resolue » neuf lève la réclamation ouverte de la conversation du dossier, dans la même transaction
   // (store/conversations.ts mailFuturlogResolu, clé unique `mail_futurlog:<id>`). Le contenu du mail n'est jamais lu comme une issue : l'équipe reprend.
-  return db.transaction(async (tx) => {
+  let aurait: string | null = null;
+  const issue = await db.transaction(async (tx) => {
     // Ticket du n° dans ce dossier (le plus récent, si deux codes portaient le même n°) : son code décide du statut retenu, sa décision du fil.
     const [t] = await tx.select({ id: tickets.id, codeAction: tickets.codeAction, filId: decisions.filId, demandeurHache: decisions.demandeurHache })
       .from(tickets).innerJoin(decisions, eq(decisions.id, tickets.decisionId))
@@ -139,22 +145,29 @@ export async function rattacherMailFuturlog(
     if (ecrits.length === 0) return 'deja_rattache' as const;
     if (statut === 'resolue') await mailFuturlogResolu(tx, dossierId, ecrits[0]!.id, new Date(m.recuLe));
     if (statut === 'recue' || t === undefined) return 'rattache' as const;
+    if ((STATUTS_CONSTAT as readonly string[]).includes(statut)) {
+      if (await constatLuOuvert(tx)) return 'rattache_constat' as const;
+      aurait = `constat_lu_aurait_${statut}`;
+    }
     await ecrireDecision(tx, {
       passageId: ctx.passageId, filId: t.filId, messageGmail: `ticket:${t.id}:mail:${ecrits[0]!.id}`, versionRouteur: ctx.versionRouteur,
       sortie: exceptionHorsRouteur('mail_futurlog_a_lire', 'Série 5, réponse de Futurlog'), A: null, B: null, tokens: null, demandeurHache: t.demandeurHache, numerosExtraits: [],
     });
     return 'rattache_equipe' as const;
   });
+  if (aurait !== null) ctx.compter?.(aurait);
+  return issue;
 }
 
 // Formules et séparateur réglés (table `parametres`, clés de core/futurlog-mail.ts, vides par défaut) : lus au début d'un passage. Une valeur
 // illisible lève (le passage lit alors sans réglage : tout mail va à l'équipe, jamais une levée sur une formule douteuse).
 export async function lireReglagesFuturlog(db: Pick<Db, 'select'>): Promise<ReglagesMailFuturlog> {
-  const cles = [...STATUTS_FORMULE.map(cleFormules), CLE_SEPARATEUR];
+  const statuts = [...STATUTS_FORMULE, ...STATUTS_CONSTAT] as const;
+  const cles = [...statuts.map(cleFormules), CLE_SEPARATEUR];
   const lignes = await db.select({ cle: parametres.cle, valeur: parametres.valeur }).from(parametres).where(inArray(parametres.cle, cles));
   const brute = (c: string): string | null => lignes.find((l) => l.cle === c)?.valeur ?? null;
   return {
-    formules: Object.fromEntries(STATUTS_FORMULE.map((st) => [st, formulesDeValeur(brute(cleFormules(st)))])) as FormulesFuturlog,
+    formules: Object.fromEntries(statuts.map((st) => [st, formulesDeValeur(brute(cleFormules(st)))])) as FormulesFuturlog,
     separateur: separateurDeValeur(brute(CLE_SEPARATEUR)),
   };
 }

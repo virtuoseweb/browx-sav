@@ -669,7 +669,7 @@ export const ACTIONS_ENQUETE_BASE = [
   'reprise_equipe', 'aucune',
 ] as const;
 export const MODELES_CONSEILLES_BASE = ['T1', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'T8', 'T9', 'aucun'] as const;
-export const STATUTS_MAIL_FUTURLOG = ['recue', 'mise_a_jour', 'resolue', 'autre'] as const;
+export const STATUTS_MAIL_FUTURLOG = ['recue', 'mise_a_jour', 'resolue', 'autre', 'erreur_reconnue', 'adresse_modifiee'] as const; // 0058 : constats lus (core/futurlog-mail.ts)
 export type StatutMailFuturlog = (typeof STATUTS_MAIL_FUTURLOG)[number];
 // Un fait est un code fermé (source:valeur), jamais un texte : ni nom, ni adresse, ni n° de suivi, ni URL.
 export const MOTIF_FAIT = '^[a-z][a-z0-9_]{0,39}:[a-z0-9_]{1,40}$';

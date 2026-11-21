@@ -3,6 +3,7 @@
 // case de vérification exigée, journal dans la même transaction. Rien n'est écrit dehors : ni Futurlog, ni e-mail. La levée passe par la fonction unique
 // store/conversations.ts leverReclamation (garde `reste` : un autre ticket ouvert du dossier garde la réclamation).
 import { and, eq, inArray, sql } from 'drizzle-orm';
+import { MOTIFS_CONSTAT_LU_EXCEPTION } from '../core/futurlog-mail.ts';
 import { CLE_SUIVI_LIVRE, suiviLivreDeValeur } from '../core/gestes-positions.ts';
 import type { PositionSuiviLivre } from '../core/gestes-positions.ts';
 import { CODES_REGLABLES, ETAT_LIVRE, suiteDuSuivi } from '../core/suivi-reclamation.ts';
@@ -18,7 +19,7 @@ export const CLE_RECLAMATION_REGLEE = 'reclamation_reglee'; // journal_reglages 
 // Tickets dont une personne constate la fin (core/suivi-reclamation.ts) : réexport pour les appelants du magasin.
 export { CODES_REGLABLES };
 // Exceptions écrites sur un ticket (clé `ticket:<id>:…`) que « Réclamation réglée » règle avec lui.
-export const MOTIFS_DU_TICKET = ['mail_futurlog_a_lire', 'reclamation_colis_livre'] as const;
+export const MOTIFS_DU_TICKET: readonly string[] = ['mail_futurlog_a_lire', 'reclamation_colis_livre', ...MOTIFS_CONSTAT_LU_EXCEPTION]; // + constats lus que le service n'a pas pu faire (V3a)
 
 export async function reglerReclamation(db: Db, d: { auteur: string; dossierId: number; ticketId: number; verifie: boolean }): Promise<'leve' | 'plus_ouvert'> {
   const auteur = exigerAuteur(d.auteur);

@@ -2,7 +2,7 @@
 // Chemin réel : router() sur une entrée typée. Données synthétiques seulement (n°, liens et adresses fictifs).
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { MESSAGES_BLOQUES, MODELES, NATURE_APRES_T9, router } from './route.ts';
+import { BROUILLONS_BROWX, MODELES, NATURE_APRES_T9, router } from './route.ts';
 import type { CommandeLue, Entree, Sortie, SortieClassifieur } from './route.ts';
 
 const NUMERO = '#15432';
@@ -80,16 +80,16 @@ const envoi = (s: Sortie, code: 'T10' | 'T11' | 'T12'): void => {
 };
 
 // T10 : commande lue complète (commandeIncomplete: false) et créée il y a au plus un jour ouvré. Décor : en production, commandeLue
-// pose commandeIncomplete à true tant que GetOrderErrors n'est pas lu (jobs/entree.ts), donc T10 n'y sort pas (jobs/entree.test.ts le prouve).
+// pose commandeIncomplete à true quand GetOrderErrors n'est pas lu ou contient le n° (R10a, jobs/entree.ts) ; jobs/entree.test.ts prouve les deux cas.
 const T10 = {
   etat: 25, etatsColis: [] as number[], colise: false, fulfillment: 'UNFULFILLED' as const, expedieeIlYaJours: null, immobileJO: null, colisSuivi: [],
   commandeIncomplete: false, creeeIlYaJO: 1,
 };
 
-describe('liste fermée : MESSAGES_BLOQUES vidée sauf T19 à T22 (décision G1 de Simon, 2026-11-16 ; lot 12)', () => {
-  it('MESSAGES_BLOQUES ne ferme que T19 à T22 ; MODELES porte les trois codes', () => {
-    // Lot 12 : T19 à T22, brouillons non validés, sont fermés ; T10 à T12 restent ouverts.
-    assert.deepEqual(MESSAGES_BLOQUES, ['T19', 'T20', 'T21', 'T22']);
+describe('brouillons de la marque : seuls T19 à T22 se ferment (décision G1 de Simon, 2026-11-16 ; lot 12 ; lot V4 : réglage `brouillons_ouverts`)', () => {
+  it('BROUILLONS_BROWX ne ferme que T19 à T22 ; MODELES porte les trois codes', () => {
+    // Lot 12 : T19 à T22, brouillons non validés, sont fermés par défaut ; T10 à T12 restent ouverts.
+    assert.deepEqual(BROUILLONS_BROWX, ['T19', 'T20', 'T21', 'T22']);
     assert.equal(MODELES.T10, 'client-commande-en-preparation');
     assert.equal(MODELES.T11, 'client-colis-en-acheminement');
     assert.equal(MODELES.T12, 'client-colis-point-relais');

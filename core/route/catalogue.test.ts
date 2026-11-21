@@ -8,7 +8,7 @@ import { FORMAT_CODE_MODELE_BASE } from '../../store/schema.ts';
 import { CATALOGUE, CLE_MOTEUR, CONDITIONS, ETAPES_CONVERSATION, moteurOuvertDeValeur, SOURCES_VARIABLES } from './catalogue.ts';
 import { conditionVraie, PREDICATS } from './conditions.ts';
 import { NOEUDS } from './graphe.ts';
-import { INTENTIONS, MESSAGES_BLOQUES } from './types.ts';
+import { BROUILLONS_BROWX, INTENTIONS } from './types.ts';
 import type { Entree, FaitsReprise } from './types.ts';
 
 describe('catalogue du moteur : fiches fermées et cohérentes', () => {
@@ -16,10 +16,10 @@ describe('catalogue du moteur : fiches fermées et cohérentes', () => {
     assert.equal(CLE_MOTEUR, 'moteur_actif');
     assert.deepEqual([null, '', 'non', 'OUI', 'oui ', 'oui'].map(moteurOuvertDeValeur), [false, false, false, false, false, true]);
   });
-  it('T19 à T22, codes uniques ; T19 déclaré mais inatteignable (il exige suivi_colis, jamais « sans flux »)', () => {
-    assert.deepEqual(CATALOGUE.map((f) => f.code), ['T19', 'T20', 'T21', 'T22']);
+  it('T15 (lot V4) puis T19 à T22, codes uniques ; T19 déclaré mais inatteignable (il exige suivi_colis, jamais « sans flux »)', () => {
+    assert.deepEqual(CATALOGUE.map((f) => f.code), ['T15', 'T19', 'T20', 'T21', 'T22']);
     assert.equal(CATALOGUE.find((f) => f.code === 'T19')!.atteignable, false);
-    assert.deepEqual(CATALOGUE.filter((f) => f.atteignable).map((f) => f.code), ['T20', 'T21', 'T22']);
+    assert.deepEqual(CATALOGUE.filter((f) => f.atteignable).map((f) => f.code), ['T15', 'T20', 'T21', 'T22']);
   });
   for (const f of CATALOGUE) {
     it(`${f.code} : fichier .md, code dans le CHECK de modeles_versions, listes fermées, clé de sortie d'un nœud du graphe`, () => {
@@ -37,8 +37,8 @@ describe('catalogue du moteur : fiches fermées et cohérentes', () => {
       assert.ok(f.description.length > 10);
       const noeud = NOEUDS.find((n) => n.sorties.some((s) => s.route === f.routeChoisie && s.code === f.code && s.motif === f.motifChoisi && s.regle === f.regleChoisie));
       assert.ok(noeud !== undefined, `${f.code} : clé hors du graphe`);
-      // Brouillons non validés par Brow.X : encore fermés au routeur (double verrou avec la porte H8).
-      assert.ok(MESSAGES_BLOQUES.includes(f.code));
+      // Brouillons non validés par Brow.X : fermés par défaut (BROUILLONS_BROWX, double verrou avec la porte H8) ; T15 est un modèle ouvert du routeur.
+      assert.equal(BROUILLONS_BROWX.includes(f.code as never), f.code !== 'T15');
     });
   }
 });

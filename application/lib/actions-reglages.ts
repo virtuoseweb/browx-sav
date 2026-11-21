@@ -5,10 +5,11 @@
 // (il attend seul la saisie de la nouvelle adresse dans Shopify), renvoi (trois plafonds relus à l'intention), remboursement et réponse tirée de ce
 // que le service sait (K8 : plafonds par passage et par jour réglables, plafond mensuel de dépense IA exigé). Un réglage illisible : rien ne part,
 // jamais une phrase d'ouverture. Deux phrases : celle de l'administration (effetReel) et celle de l'équipe, sans mot interdit (lib/mots-equipe.ts).
+import { CLE_SEPARATEUR, cleFormules } from '../../core/futurlog-mail.ts';
 import { effetReel, limitesRenvoiManquantes } from '../../core/gestes.ts';
 import type { ActionReglee, CodeEffet, EtatReglages, LimiteRenvoi, PositionGeste } from '../../core/gestes.ts';
 import {
-  CLES_GESTES, CLES_PLAFONDS_BASE, CLES_PREUVES, CLE_DISJONCTEUR_GESTES, CLE_GESTE_REMBOURSEMENT, CLE_GESTE_REPONSE_BASE, CLE_REMBOURSEMENT_PERIMETRE, CLE_RENVOI_APRES_PERTE,
+  CLES_GESTES, CLES_PLAFONDS_BASE, CLES_PREUVES, CLE_CONSTAT_LU_FUTURLOG, CLE_DISJONCTEUR_GESTES, CLE_GESTE_REMBOURSEMENT, CLE_GESTE_REPONSE_BASE, CLE_REMBOURSEMENT_PERIMETRE, CLE_RENVOI_APRES_PERTE,
   perimetreRemboursementDeValeur, plafondBaseDeValeur,
 } from '../../core/gestes-positions.ts';
 import type { PerimetreRemboursement } from '../../core/gestes-positions.ts';
@@ -165,6 +166,10 @@ export function carteAction(action: ActionCarte, r: Readonly<Record<string, Regl
   const manquants: LimiteRenvoi[] = renvoi ? ([['jour', CLE_PLAFOND_JOUR.renvoi], ['valeur', CLES_PLAFONDS_RENVOI[0]], ['cliente', CLES_PLAFONDS_RENVOI[1]]] as const)
     .filter(([, k]) => plafondDe(v(k)) === null).map(([l]) => l) : [];
   const perimetre = remb ? perimetreLu(r[CLE_REMBOURSEMENT_PERIMETRE] === undefined ? null : v(CLE_REMBOURSEMENT_PERIMETRE) ?? 'illisible') : null;
+  // Lot V3a : le constat lu de Futurlog est ouvert (même condition que le service, store/constats-lus.ts constatLuOuvert) ; il ne concerne que le renvoi et l'adresse.
+  // Il ne lit rien tant que le séparateur de l'historique ou la liste de phrases propre à l'action est vide (core/futurlog-mail.ts) : la carte ne promet alors aucun effet.
+  const constatLuOuvert = (renvoi || action === 'adresse') && v(CLE_CONSTAT_LU_FUTURLOG) === 'oui' && v('mode_cron') === 'envoi'
+    && (v(CLE_SEPARATEUR) ?? '') !== '' && (v(cleFormules(renvoi ? 'erreur_reconnue' : 'adresse_modifiee')) ?? '') !== '';
   const etat = (p: PositionGeste, per: PerimetreRemboursement = perimetre ?? 'annulations_du_service'): EtatReglages => ({
     position: p,
     arret: v('interrupteur_arret') === 'oui',
@@ -174,6 +179,7 @@ export function carteAction(action: ActionCarte, r: Readonly<Record<string, Regl
     disjoncteurOuvert: (base ? v('disjoncteur_question_produit') : v(CLE_DISJONCTEUR_GESTES)) === 'ouvert',
     plafondJour: plafondDe(v(CLE_PLAFOND_JOUR[action])),
     ...(remb ? { plafondUnite: plafondDe(v(CLE_PLAFOND_UNITE)), preuve: v(CLES_PREUVES.refundcreate) === 'oui', versionApiPermise: versionApiPermise(faits.versionApi?.valeur ?? null), perimetre: per } : {}),
+    ...(constatLuOuvert ? { constatLu: true } : {}),
     ...(renvoi ? { preuve: v(CLES_PREUVES.ordercreate) === 'oui', plafondsRenvoiComplets: CLES_PLAFONDS_RENVOI.every((k) => plafondDe(v(k)) !== null), plafondsRenvoiManquants: manquants } : {}),
     ...(base && pb !== null ? { plafondsBase: pb, plafondIa: faits.plafondIa ?? null, appelsBaseJour: faits.appelsBaseDuJour ?? 0 } : {}),
     aujourdhui,
@@ -228,11 +234,13 @@ export function carteAction(action: ActionCarte, r: Readonly<Record<string, Regl
     if (pb !== null) complements.push(`Limites de la réponse tirée de ce que le service sait : ${pb.parPassage} par tournée et ${pb.parJour} par jour au plus (réglables plus bas) ; en automatique, la plus basse des limites du jour s’applique.`);
     complements.push('En automatique, seule la première question d’une cliente reçoit une réponse tirée de ce que le service sait, relue juste avant l’envoi ; sinon, ou si un doute reste, la réponse d’attente part et la demande vous revient.');
   }
+  const constatLuEquipe = constatLuOuvert && ['apres_clic', 'a_vous_dans_shopify', 'auto'].includes(effet.code)
+    ? (renvoi ? ' Le service fait aussi ce constat seul quand Futurlog écrit qu’il reconnaît l’erreur.' : ' Le service fait aussi ce constat seul quand Futurlog écrit que l’adresse est modifiée.') : '';
   const plafondJour = plafondDe(v(CLE_PLAFOND_JOUR[action]));
   const plafondEquipe = pb !== null && plafondJour !== null ? Math.min(plafondJour, pb.parJour) : plafondJour;
   return {
     action, cle, position, parDefaut: lu?.brute === null, effet,
-    effetEquipe: compteDouteux ? 'Automatique ; le compte du jour n’a pas pu être lu.' : phraseEquipe(action, effet.code, effet.phrase, plafondEquipe, aujourdhui, manquants, perimetre === 'fiches_a_montant'),
+    effetEquipe: compteDouteux ? 'Automatique ; le compte du jour n’a pas pu être lu.' : phraseEquipe(action, effet.code, effet.phrase, plafondEquipe, aujourdhui, manquants, perimetre === 'fiches_a_montant') + constatLuEquipe,
     positionsOffertes: offertes, effetSiAuto, effetSiConfirme, complements, complementsEquipe, ...(carteperimetre === undefined ? {} : { perimetre: carteperimetre }),
   };
 }

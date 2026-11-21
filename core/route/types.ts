@@ -65,22 +65,19 @@ export type CodeMessage =
 // routeur (CodeMessage n'est pas élargi : c'est l'ensemble des codes que le routeur peut émettre).
 export type CodeAction = 'F1' | 'F2' | 'F3' | 'F4' | 'F5' | 'F6' | 'F7' | 'rattachement_pieces' | 'fiche_validation_humaine';
 
-// Modèles fermés au routeur (route du jour : exception ; core/route.ts avecEnvoi, store/db.ts modeEffectif, jobs/actions.ts planifierDecision).
-// Vide depuis la décision G1 de Simon (2026-11-16, docs/propositions-brow-x.md section G) : toutes les réponses types sont validées, aucun modèle
-// n'est retenu en attente de confirmation. Ce qui retient un envoi, ce sont les réglages : `envoi_actif`, `mode_cron` et `mode_<flux>` (ombre si
-// absents), puis l'interrupteur d'arrêt et le disjoncteur. T10, T11, T12 relisent l'état et le lien de suivi à l'exécution (jobs/actions.ts,
-// suiviPermis). Le mécanisme reste : refermer un modèle tient en une ligne ici.
-// Revue adverse du lot 12 (2026-11-17) : T19 à T22 sont des brouillons non validés par Brow.X, et leurs flux (flux_1, question_produit) portent des modèles
-// validés : ouvrir un réglage pour T11 ou T15 les enverrait aussi. Fermés ici jusqu'à la validation (retirer le code d'ici alors).
-export const MESSAGES_BLOQUES: readonly CodeMessage[] = ['T19', 'T20', 'T21', 'T22'];
-// Porte « ombre seule » (lot A, 2026-11-19), défense en profondeur : T19 à T22 restent choisis en ombre (route d'ombre du routeur, choix du moteur), et
-// mesurés comme une exception (route du jour) tant qu'ils restent aussi dans MESSAGES_BLOQUES ; quoi qu'il en soit, AUCUN
-// chemin d'envoi réel ne les accepte, indépendamment de MESSAGES_BLOQUES et de la route du jour : double garde de jobs/actions.ts, à la planification
-// (planifierDecision, compte `envoi_refuse_ombre_seule`) et à l'exécution d'une ligne due (executerUn, annulation `ombre_seule` avec exception), chacune
-// prouvée seule (jobs/actions.test.ts). Sortir un code d'ici exige la validation de son texte par Brow.X (question 9.8) ET la mesure en ombre.
-// T66 (revue du 2026-11-21) : même porte tant que son texte n'est pas validé par Brow.X (L2-T66-TEXTE, H8) et que la porte relue à l'appel (porteT66, L5)
-// n'existe pas ; le réglage `reponse_reclamation_en_cours` n'ouvre que la route du jour, jamais un envoi réel.
-export const MESSAGES_OMBRE_SEULE: readonly CodeMessage[] = ['T19', 'T20', 'T21', 'T22', 'T66'];
+// Brouillons de Brow.X (lot V4, H13 : plus aucune fermeture en dur) : T19 à T22 sont des textes non validés par Brow.X, dont les flux (flux_1, question_produit)
+// portent des modèles validés. Chacun reste fermé (route du jour : exception ; core/route.ts avecEnvoi, core/moteur.ts, jobs/actions.ts à la planification
+// et à l'envoi) tant que son code ne figure pas dans le réglage `brouillons_ouverts` (core/gestes-positions.ts), vide par défaut : l'ajouter est réservé à
+// l'administration (panneau, journal), le retirer est un arrêt permis à toute l'équipe. La validation d'un TEXTE par l'équipe (H11, page Réponses types)
+// n'ouvre rien : l'ouverture d'un brouillon exige la question 9.8 et la mesure. T66 garde sa porte propre : `reponse_reclamation_en_cours` (core/route.ts).
+export const BROUILLONS_BROWX: readonly CodeMessage[] = ['T19', 'T20', 'T21', 'T22'];
+// Variante des décisions que le moteur de conversation a choisies (étape `moteur_choix`, core/moteur.ts) : la provenance d'une ligne d'envoi, relue à l'exécution
+// (jobs/actions.ts, LigneDue.moteur). Un motif seul ne la dirait pas : T20 à T22 sont aussi des sorties du routeur. Aucune sortie du routeur ne la pose (core/moteur.test.ts).
+export const VARIANTE_MOTEUR = 'moteur';
+// Un code de `BROUILLONS_BROWX` encore absent de la liste ouverte ; tout autre code n'est jamais fermé par ce réglage.
+export function brouillonFerme(code: string, ouverts: readonly string[]): boolean {
+  return (BROUILLONS_BROWX as readonly string[]).includes(code) && !ouverts.includes(code);
+}
 
 // Réponses d'attente (lot 5, 2026-11-16) : le modèle dit lui-même « notre équipe reviendra vers vous ». Après son envoi, la demande reste à l'équipe :
 // l'exécuteur écrit l'exception `reponse_attente_suite_equipe` dans la même transaction que l'issue (jobs/actions.ts), l'envoi manuel de l'équipe
@@ -142,6 +139,11 @@ export interface SortieClassifieur {
   // Sortie vérifiée du schéma (R5, C7) : raison sociale, sous-chaîne du texte client ; absente = non déclarée.
   raisonSociale?: string | null;
 }
+
+// Pays de l'Union européenne (codes ISO 3166-1 alpha-2, la Grèce est GR), liste fermée : condition de T64 (`core/catalogue-modeles.ts`, registre H9, e-mail 10).
+export const PAYS_UE: readonly string[] = [
+  'AT', 'BE', 'BG', 'HR', 'CY', 'CZ', 'DK', 'EE', 'FI', 'FR', 'DE', 'GR', 'HU', 'IE', 'IT', 'LV', 'LT', 'LU', 'MT', 'NL', 'PL', 'PT', 'RO', 'SK', 'SI', 'ES', 'SE',
+];
 
 export interface Message {
   texte: string;
@@ -207,6 +209,11 @@ export interface Contexte {
   reponseReclamationActive?: boolean; // réglage `reponse_reclamation_en_cours` à `auto` : la route du jour T66 passe
   // Réglage `cloture_sur_remerciement` à `auto` ET conversation du dossier du fil au repos (D-C8) : un « Merci » seul n'a ni réponse ni exception.
   clotureFormuleActive?: boolean;
+  // Lot V2 (D-V2) : réglage `renvoi_sur_manque_lignes` ouvert ET position du renvoi non coupée (jobs/passage.ts renvoiSurMangueOuvert). Absent : fermé,
+  // un manque prouvé reste sur T4. Lu par `=== true`.
+  renvoiSurManque?: boolean;
+  // Lot V4 : codes de T19 à T22 ouverts par le réglage `brouillons_ouverts` (jobs/passage.ts, lu une fois par passage). Absent : tous fermés (brouillonFerme).
+  brouillonsOuverts?: readonly string[];
 }
 
 // Réclamation Futurlog ouverte (ticket au statut créé, sans réponse) d'une commande : `mailDepuis`, un mail de fond de Futurlog rattaché au ticket
@@ -247,7 +254,11 @@ export interface CommandeLue {
   annulee: boolean;
   articleRembourse: boolean;
   commandeIncomplete: boolean; // Futurlog : incomplète ou stock insuffisant (R10)
-  articleRecuEgalLigneCommandee: boolean; // R10, veto par les données
+  articleRecuEgalLigneCommandee: boolean; // R10, veto par les données (faux : un manque pur prouvé par les lignes, réglage `manque_prouve_par_lignes`, R10b)
+  // Lot R10b : lignes commandées absentes des colis de Futurlog (jobs/entree.ts manquePur, calculé même réglage coupé) ; null : pas de manque pur prouvable.
+  // livreeLe : date de livraison de Shopify (deliveredAt, ISO), null si non livrée ou illisible. Jamais lus par le routeur avant le lot V2.
+  manque?: { sku: string; quantite: number }[] | null;
+  livreeLe?: string | null;
   lignes: string[] | null; // OrderLines (libellés) ; null = non lues
   casEnregistre: boolean; // R11 f : autre cas déjà enregistré sur la commande
   emailIdentique: boolean;

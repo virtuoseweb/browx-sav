@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { ACTIONS_CARTES, carteAction, PHRASES_PERIMETRE, PREUVE_EFFET, PREUVE_TEXTE, REGLES_PERIMETRE_LARGE, eurosEnCentimes, phrasesPlafond, phraseVersionApi } from './actions-reglages.ts';
 import type { FaitsReglages } from './actions-reglages.ts';
-import { effetReel } from '../../core/gestes.ts';
+import { PHRASE_CONSTAT_LU, effetReel } from '../../core/gestes.ts';
 import { trouverMotsInterdits as motsInterdits } from './mots-equipe.ts';
 import { reglagesAffiches } from '../../store/reglages.ts';
 import type { ReglageAffiche } from '../../store/reglages.ts';
@@ -109,7 +109,8 @@ describe('automatique : proposé pour chaque action (H13, fin)', () => {
   it('revue H13 : adresse en automatique, tout ouvert : la carte dit ce que fait l’exécuteur (F7 seule dès la saisie dans Shopify), jamais « rien ne part seul »', async () => {
     const c = carteAction('adresse', await reglages({ geste_adresse: 'auto', envoi_actif: 'oui', mode_cron: 'envoi', gestes_max_par_jour: '5' }), FAITS);
     assert.equal(c.effet.code, 'auto');
-    assert.match(c.effet.phrase, /saisie dans Shopify, le service demande seul le changement à Futurlog/);
+    assert.match(c.effet.phrase, /Vous saisissez la nouvelle adresse dans Shopify ; le service voit la saisie et prévient Futurlog/);
+    assert.match(c.effet.phrase, /La cliente est prévenue dès que vous dites, ou que Futurlog écrit, que l’adresse est changée/);
     assert.match(c.effetEquipe, /saisissez la nouvelle adresse dans Shopify/);
   });
   it('H13, fin (K8) : réponse tirée de la base en automatique : plafond mensuel IA exigé ; puis la plus basse des limites du jour, la limite par tournée, le compte du jour', async () => {
@@ -304,6 +305,45 @@ describe('H13 : périmètre du remboursement par le service, sur la carte du rem
         assert.deepEqual(motsInterdits(c.effetEquipe), [], c.effetEquipe);
       }
     }
+  });
+});
+
+describe('lot V3a : constat lu de Futurlog, la carte du renvoi et celle de l’adresse le disent seulement quand il est ouvert', () => {
+  const OUVERT = { constat_lu_futurlog: 'oui', mode_cron: 'envoi', envoi_manuel_actif: 'oui',
+    futurlog_separateur_historique: 'Historique du ticket', formules_futurlog_erreur_reconnue: 'Erreur de préparation reconnue', formules_futurlog_adresse_modifiee: 'Adresse modifiée comme demandé' };
+  it('ouvert : la phrase d’administration est celle d’effetReel (avec la phrase du constat), celle de l’équipe la dit aussi, sans mot interdit', async () => {
+    for (const [action, cle, motif] of [['renvoi', 'geste_renvoi', /reconnaît l’erreur/], ['adresse', 'geste_adresse', /l’adresse est modifiée/]] as const) {
+      const c = carteAction(action, await reglages({ ...OUVERT, [cle]: 'confirme' }), FAITS);
+      assert.match(c.effet.phrase, motif);
+      assert.match(c.effet.phrase, new RegExp(PHRASE_CONSTAT_LU[action].slice(0, 40)));
+      assert.match(c.effetEquipe, /fait aussi ce constat seul/);
+      assert.deepEqual(motsInterdits(c.effetEquipe), [], c.effetEquipe);
+    }
+  });
+  it('réglage à non, passage en ombre ou position coupée : aucune phrase du constat (rien ne se fait)', async () => {
+    for (const r of [{ ...OUVERT, constat_lu_futurlog: 'non' }, { ...OUVERT, mode_cron: 'ombre' }, { ...OUVERT, geste_renvoi: 'coupe' }]) {
+      const c = carteAction('renvoi', await reglages({ geste_renvoi: 'confirme', ...r }), FAITS);
+      assert.doesNotMatch(c.effet.phrase, /fait aussi ce constat seul/);
+      assert.doesNotMatch(c.effetEquipe, /fait aussi ce constat seul/);
+    }
+  });
+  it('sans effet : séparateur vide, ou liste propre à l’action vide (le service ne lirait aucun constat) : la carte ne promet rien', async () => {
+    const sans = (cle: string) => { const { [cle]: _, ...reste } = OUVERT as Record<string, string>; return reste; };
+    for (const [action, cle, liste] of [['renvoi', 'geste_renvoi', 'formules_futurlog_erreur_reconnue'], ['adresse', 'geste_adresse', 'formules_futurlog_adresse_modifiee']] as const) {
+      for (const r of [sans('futurlog_separateur_historique'), sans(liste)]) {
+        const c = carteAction(action, await reglages({ ...r, [cle]: 'confirme' }), FAITS);
+        assert.doesNotMatch(c.effet.phrase, /fait aussi ce constat seul/, `${action} sans ${Object.keys(OUVERT).filter((k) => !(k in r))}`);
+        assert.doesNotMatch(c.effetEquipe, /fait aussi ce constat seul/);
+      }
+    }
+    // la liste de l'autre action ne suffit pas
+    const c = carteAction('renvoi', await reglages({ ...sans('formules_futurlog_erreur_reconnue'), geste_renvoi: 'confirme' }), FAITS);
+    assert.doesNotMatch(c.effet.phrase, /fait aussi ce constat seul/);
+  });
+  it('l’annulation n’est jamais concernée', async () => {
+    const c = carteAction('annulation', await reglages({ ...OUVERT, geste_annulation: 'confirme' }), FAITS);
+    assert.doesNotMatch(c.effet.phrase, /fait aussi ce constat seul/);
+    assert.doesNotMatch(c.effetEquipe, /fait aussi ce constat seul/);
   });
 });
 

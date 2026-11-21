@@ -5,7 +5,7 @@
 // du premier appel est faite par une personne plus loin), aucun constat n'est fermé par le code. Sinon rien n'est écrit. Une fiche DÉJÀ confirmée dont la porte se ferme ensuite (pause, envois depuis l'application coupés) attend sa réouverture, puis l'exécuteur
 // relit tout avant d'agir ; coupée, elle revient à confirmer si rien n'a commencé (jobs/actions.ts avancerUnGeste). La fiche le dit (porteEnCours), jamais
 // « Je m'en occupe » porte fermée. Refuser, « Plus lieu d'être », « trop tard » et « Je reprends la main » ne font rien partir : toujours permis.
-import { articlesRenvoyes, etapeSuivante, porteReponseGeste } from '../../core/gestes.ts';
+import { articlesManquants, articlesRenvoyes, etapeSuivante, porteReponseGeste, reponseDuRenvoi } from '../../core/gestes.ts';
 import type { EtapeGeste, LigneRenvoi, MotifPorte, PositionGeste, ReglagesPorte, TypeGeste } from '../../core/gestes.ts';
 import { ErreurModele, rendreNouveauDe } from '../../core/modeles.ts';
 import { cheminRemboursement, ficheDansLePerimetre, plafondRemboursement, versionApiPermise } from '../../core/remboursement.ts';
@@ -177,19 +177,19 @@ export function clicDeFiche(
 
 // Réponse à la cliente que la fiche montre AVANT le clic qui la fait partir (le clic vaut « texte vu »). Annulation : T54 au clic ; T53 est montrée
 // sur la fiche de remboursement et part seule quand le remboursement est relu dans Shopify (lot X, lib/gestes-page.ts reponsesT53) ; renvoi : T47 au
-// clic ; changement d'adresse : T58, montrée pendant l'attente de Futurlog, rendue quand le transporteur est connu (jobs/actions.ts relireTransporteur).
+// clic (T64 pour le renvoi préparé par le service, lot V2) ; changement d'adresse : T58, montrée pendant l'attente de Futurlog, rendue quand le transporteur est connu (jobs/actions.ts relireTransporteur).
 export type QuandPart = 'clic' | 'constat' | 'remboursement';
-export interface ReponseAttendue { code: 'T54' | 'T58' | 'T47' | 'T53'; quand: QuandPart }
+export interface ReponseAttendue { code: 'T54' | 'T58' | 'T47' | 'T64' | 'T53'; quand: QuandPart }
 export function reponseDeFiche(
-  g: { type: TypeGeste; voie: string; etat: string; constat: string | null; simule: boolean; etape?: EtapeGeste | null; confirmePar?: string | null },
+  g: { type: TypeGeste; voie: string; etat: string; constat: string | null; simule: boolean; etape?: EtapeGeste | null; confirmePar?: string | null; preparePar?: string | null },
 ): ReponseAttendue | null {
   if (g.simule) return null;
   // H13 : fiche née en automatique, sans clic, à l'étape initiale : son clic (correction 16) fera partir la même réponse ; montrée avant lui.
   const autoSansClic = g.etat === 'confirme' && g.confirmePar === null && g.etape !== undefined && ETAPES_INITIALES.includes(g.etape);
   if (autoSansClic && g.voie === 'ticket_f6') return { code: 'T54', quand: 'clic' };
-  if (autoSansClic && g.voie === 'ordercreate') return { code: 'T47', quand: 'clic' };
+  if (autoSansClic && g.voie === 'ordercreate') return { code: reponseDuRenvoi({ preparePar: g.preparePar ?? null }), quand: 'clic' };
   if (g.etat === 'a_confirmer' && g.voie === 'ticket_f6') return { code: 'T54', quand: 'clic' };
-  if (g.etat === 'a_confirmer' && g.voie === 'ordercreate') return { code: 'T47', quand: 'clic' };
+  if (g.etat === 'a_confirmer' && g.voie === 'ordercreate') return { code: reponseDuRenvoi({ preparePar: g.preparePar ?? null }), quand: 'clic' };
   if (g.etat === 'attente_futurlog' && g.constat === null && g.type === 'adresse') return { code: 'T58', quand: 'constat' };
   return null;
 }
@@ -208,7 +208,10 @@ export async function rendreReponseGeste(
   try {
     const md = await source(r.code);
     // Le format du n° est vérifié par le rendu (#xxxxx) : un n° témoin au bon format, remplacé ensuite par la mention à venir (jamais un faux n° affiché).
-    const renvoi = r.code === 'T47' && lignes !== null && lignes.length > 0 ? { numero_commande_renvoi: TEMOIN_RENVOI, articles_renvoyes: articlesRenvoyes(lignes) } : {};
+    const avecLignes = lignes !== null && lignes.length > 0;
+    // T64 (lot V2) : la réponse du renvoi préparé par le service ne porte pas le n° du renvoi, seulement la phrase fixe des articles manquants.
+    const renvoi = r.code === 'T47' && avecLignes ? { numero_commande_renvoi: TEMOIN_RENVOI, articles_renvoyes: articlesRenvoyes(lignes) }
+      : r.code === 'T64' && avecLignes ? { articles_manquants: articlesManquants(lignes) } : {};
     const rendu = rendreNouveauDe(r.code, md, { prenom: null, numero_commande: commande, transporteur: null, montant_rembourse: montant, ...renvoi }).corps;
     const texte = r.code === 'T47' ? rendu.split(TEMOIN_RENVOI).join(NUMERO_RENVOI_A_VENIR) : rendu;
     return { etat: 'ok', texte, quand: r.quand };

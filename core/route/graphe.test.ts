@@ -16,6 +16,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import * as routeur from '../route.ts';
 import { GRAPHE, NOEUDS, SORTIES, cleDeSortie, MOTIFS_DU_GRAPHE, REGLES_DU_GRAPHE } from './graphe.ts';
+import { CATALOGUE } from './catalogue.ts';
 import { MODELES, ROUTES, SIGNAUX, SOUS_TYPES_LUS } from './types.ts';
 
 const lire = (chemin: string) => readFileSync(new URL(chemin, import.meta.url), 'utf8');
@@ -258,10 +259,24 @@ describe('graphe du routeur : couverture dans les deux sens', () => {
   it('chaque sortie du routeur a son nœud, chaque nœud est une sortie réelle', () => {
     const code = clesDuSource(SOURCE_ROUTE);
     for (const { source } of AUTRES) for (const k of clesDuSource(source)) code.add(k);
-    const graphe = clesDuGraphe();
+    // Les nœuds « moteur » (lot V4) ne sont pas des sorties du routeur : ils sont comparés à la fiche du catalogue, plus bas.
+    const graphe = clesDuGraphe(NOEUDS.filter((n) => n.moteur !== true).flatMap((n) => n.sorties));
     assert.deepEqual(ecart(code, graphe), [], 'sorties du routeur sans nœud');
     assert.deepEqual(ecart(graphe, code), [], 'nœuds sans sortie réelle');
     assert.ok(code.size > 150, `${code.size} sorties lues : l'extraction a vu le routeur`);
+  });
+
+  it('nœuds « moteur » : exactement les clés des fiches du catalogue que le routeur n\'émet jamais ; mutant : une clé de fiche émise par le routeur est refusée', () => {
+    const code = clesDuSource(SOURCE_ROUTE);
+    for (const { source } of AUTRES) for (const k of clesDuSource(source)) code.add(k);
+    const fiches = new Set(CATALOGUE.map((f) => cleDeSortie({ route: f.routeChoisie, code: f.code, motif: f.motifChoisi, regle: f.regleChoisie })));
+    const moteur = clesDuGraphe(NOEUDS.filter((n) => n.moteur === true).flatMap((n) => n.sorties));
+    assert.equal(moteur.size, 1, 'T15 libre seul');
+    assert.deepEqual(ecart(moteur, fiches), [], 'nœud moteur sans fiche');
+    assert.deepEqual(ecart(fiches, new Set([...code, ...moteur])), [], 'fiche sans nœud');
+    for (const k of moteur) assert.ok(!code.has(k), `${k} : un nœud moteur est émis par le routeur`);
+    // Le motif propre du moteur ne figure dans aucun appel du routeur (la provenance d'une ligne en dépend, jobs/actions.ts).
+    assert.ok(!SOURCE_ROUTE.includes('question_produit_libre'));
   });
 
   it('une sortie n\'a qu\'un nœud (une clé de base, un compteur)', () => {

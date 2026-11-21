@@ -97,7 +97,8 @@ describe('journal du jour : jour demandé et fenêtre', () => {
   });
 
   it('noms : les mêmes que l’e-mail', () => {
-    for (const c of ['T1', 'T11', 'T22', 'F1', 'F4', 'X1']) assert.equal(nommerJournal(c), nommer(c), c);
+    for (const c of ['T1', 'T11', 'T22', 'F1', 'F4', 'X1', 'BASE']) assert.equal(nommerJournal(c), nommer(c), c);
+    assert.equal(nommerJournal('BASE'), 'Réponse tirée de la base');
   });
 
   it('nom du lien : celui du titre de la demande, jamais un numéro', () => {

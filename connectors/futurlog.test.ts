@@ -4,7 +4,9 @@ import { readFileSync } from 'node:fs';
 import {
   ErreurAuthFuturlog,
   ErreurFuturlog,
+  erreursDeReponse,
   indexerParNumero,
+  lireErreursCommandes,
   lireExpeditions,
   normaliserNumero,
   normaliserReponse,
@@ -243,7 +245,77 @@ describe('lecture seule par construction', () => {
   it('une seule méthode HTTP : GET', () => {
     assert.deepEqual([...source.matchAll(/method:\s*'([A-Z]+)'/g)].map((m) => m[1]), ['GET']);
   });
-  it('un seul chemin d\'API : GetShipments', () => {
-    assert.deepEqual([...source.matchAll(/\/v2\/([A-Za-z]+\/[A-Za-z]+)/g)].map((m) => m[1]), ['Order/GetShipments']);
+  it('deux chemins d\'API, deux lectures : GetShipments et GetOrderErrors (R10a)', () => {
+    assert.deepEqual([...source.matchAll(/\/v2\/([A-Za-z]+\/[A-Za-z]+)/g)].map((m) => m[1]), ['Order/GetShipments', 'Order/GetOrderErrors']);
+  });
+});
+
+// R10a : GetOrderErrors, lecture seule. Le champ du n° n'est pas connu : toutes les valeurs texte ou entières sont lues (formes fictives).
+describe('erreursDeReponse (R10a)', () => {
+  it('[] : ensemble vide (aucune erreur), distinct de null', () => {
+    const e = erreursDeReponse([]);
+    assert.ok(e !== null);
+    assert.equal(e.size, 0);
+  });
+  it('un élément à n° texte, avec ou sans #, ou entier : n° normalisés', () => {
+    assert.deepEqual([...erreursDeReponse([{ x: '#15432' }])!], ['#15432']);
+    assert.deepEqual([...erreursDeReponse([{ Numero: 15433, Message: 'Stock insuffisant' }, { y: ' 15434 ' }])!].sort(), ['#15433', '#15434']);
+    assert.deepEqual([...erreursDeReponse(['15435'])!], ['#15435']);
+  });
+  it('un élément sans n° lisible : null (forme inconnue), même si un autre élément en donne un', () => {
+    assert.equal(erreursDeReponse([{ x: '#15432' }, { message: 'Stock insuffisant', gravite: 2.5, ok: true }]), null);
+    assert.equal(erreursDeReponse([{}]), null);
+    assert.equal(erreursDeReponse([null]), null);
+  });
+  // Vérification de la vague 3 : le champ du n° est inconnu, donc toute suite de 4 à 7 chiffres délimitée par des non-chiffres est une candidate (« BX-15432 » donne
+  // #15432). La sur-inclusion est le sens prudent ; lire « BX-15432 » comme une commande absente (seul « 10023 » retenu) la laissait passer pour complète.
+  it('référence préfixée ou code produit : toute suite de 4 à 7 chiffres est retenue, la commande « BX-15432 » en erreur n\'est jamais lue complète', () => {
+    const sonde = (e: unknown) => [...erreursDeReponse([e])!].sort();
+    assert.deepEqual(sonde({ OrderRef: 'BX-15432', ProductCode: '10023' }), ['#10023', '#15432']);
+    assert.deepEqual(sonde({ ErrorId: 50012, Commande: 'BX-15432' }), ['#15432', '#50012']);
+    assert.deepEqual(sonde({ OrderRef: 'BX-15432', Year: 2026 }), ['#15432', '#2026']);
+    assert.deepEqual(sonde({ OrderRef: 'BX-15432', Code: 'E_MISSING', Message: 'Article manquant' }), ['#15432']);
+    assert.deepEqual(sonde({ m: 'lots 15432/15433 et A12345B' }), ['#12345', '#15432', '#15433'], 'délimiteurs non numériques, plusieurs candidates par valeur');
+  });
+  it('suites trop courtes ou trop longues : pas de candidate ; un élément sans aucune candidate : null, même si un autre en donne une', () => {
+    assert.equal(erreursDeReponse([{ OrderRef: 'BX-154', Code: 'E_MISSING' }]), null, '3 chiffres : trop court');
+    assert.equal(erreursDeReponse([{ OrderRef: 'REF-12345678' }]), null, '8 chiffres : trop long, aucune suite de 4 à 7');
+    assert.equal(erreursDeReponse([{ Code: 'E_X' }]), null);
+    assert.equal(erreursDeReponse([{ x: '#15432' }, { Code: 'E_X' }]), null, 'même si un autre élément en donne un');
+    assert.deepEqual([...erreursDeReponse([{ OrderRef: 'BX-15432', Numero: '15432', Code: 'E_X' }])!], ['#15432'], 'le n° est retenu, le code est ignoré');
+  });
+  it('un objet ou une valeur qui n\'est pas un tableau : null', () => {
+    for (const corps of [{ Data: [] }, 'x', 3, null, undefined]) assert.equal(erreursDeReponse(corps), null);
+  });
+});
+
+describe('lireErreursCommandes (R10a)', () => {
+  it('GET seul sur GetOrderErrors, en-têtes présents, ni clé ni login dans l\'URL ; tableau nu ou { Data }', async () => {
+    const { fetch, appels } = fauxFetch([json([{ n: '15432' }]), json({ Data: [], LogId: 3 }), json({ LogId: 4 })]);
+    assert.deepEqual([...(await lireErreursCommandes(config(fetch)))!], ['#15432']);
+    assert.equal((await lireErreursCommandes(config(fetch)))!.size, 0);
+    assert.equal(await lireErreursCommandes(config(fetch)), null); // Data omise : forme inconnue, jamais « aucune erreur » (D-R10a)
+    const { url, init } = appels[0]!;
+    assert.equal(url, 'https://jws.exemple.test/v2/Order/GetOrderErrors/BRW');
+    assert.equal(init.method, 'GET');
+    assert.equal(init.body, undefined);
+    assert.ok(!url.includes(CLE) && !url.includes(LOGIN));
+    assert.equal((init.headers as Record<string, string>)['X-FuturLog-Key'], CLE);
+  });
+  it('erreur réseau, HTTP 400, 500 après réessais, corps illisible ou erreur métier : null, jamais un ensemble vide', async () => {
+    assert.equal(await lireErreursCommandes(config(fauxFetch([new Error('réseau')]).fetch)), null);
+    assert.equal(await lireErreursCommandes(config(fauxFetch([json({}, 400)]).fetch)), null);
+    assert.equal(await lireErreursCommandes(config(fauxFetch([json({}, 500)]).fetch)), null);
+    assert.equal(await lireErreursCommandes(config(fauxFetch([json({ Error: { Code: 'E_AUTRE' } })]).fetch)), null);
+    assert.equal(await lireErreursCommandes(config(fauxFetch([json([{ message: 'sans numéro' }])]).fetch)), null);
+    // Revue de la vague 3 (D-R10a) : seuls un tableau nu ou { Data: tableau } sont lus ; un objet de forme inconnue, ou une Data nulle, tient toutes les commandes pour incomplètes.
+    for (const corps of [{ Orders: [{ OrderNumber: '15432' }] }, { Data: null, LogId: 5 }, { LogId: 6 }, {}]) {
+      assert.equal(await lireErreursCommandes(config(fauxFetch([json(corps)]).fetch)), null, JSON.stringify(corps));
+    }
+  });
+  it('refus d\'accès (401, 403, code d\'authentification) : ErreurAuthFuturlog relancée', async () => {
+    for (const r of [json({}, 401), json({}, 403), json({ Error: { Code: 'E_UNKNOWN_USER_OR_KEY' } })]) {
+      await assert.rejects(lireErreursCommandes(config(fauxFetch([r]).fetch)), (e: unknown) => e instanceof ErreurAuthFuturlog);
+    }
   });
 });

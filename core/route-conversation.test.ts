@@ -109,6 +109,19 @@ describe('D-C1 : l\'attente de la conversation donne l\'état du fil', () => {
     });
     assert.deepEqual([v.fil.etat, v.fil.numeroDossier, v.fil.dossier], ['VALIDE_HUMAIN', '#15401', 'flux_4']);
   });
+
+  // Défaut trouvé par le parcours P7-AF (lot « parcours restants ») : la décision d'un dossier validé (T5, F3 seule) ne portait pas le n° retenu ; la dernière décision
+  // non exécuteur du fil n'avait alors plus de commande, et un renvoi (constat lu de Futurlog, clic de l'équipe) ne pouvait plus être préparé après T5.
+  it('dossier validé par une personne : la décision porte la commande du dossier, en flux_3 comme en flux_4', () => {
+    for (const dossier of ['flux_3', 'flux_4'] as const) {
+      const s = decider(photos(), {
+        commandes: { '#15401': commande({ numero: '#15401' }) },
+        stocke: { modeleDejaEnvoye: 'T7', conversation: AU_REPOS, validation: { dossier, numero: '#15401', dejaTicket: false } },
+      });
+      assert.equal(s.diagnostic.etape, 'dossier_valide', dossier);
+      assert.equal(s.diagnostic.numeroRetenu, '#15401', `${dossier} : ${cle(s)}`);
+    }
+  });
 });
 
 describe('R12 d : taille des images en ligne lue par le connecteur et l\'entrée', () => {

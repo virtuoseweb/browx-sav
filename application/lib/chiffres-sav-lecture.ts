@@ -3,7 +3,8 @@
 // « cs_ » pour ne jamais se lier à un alias d'un fragment importé. Le classement (classerTraitement) et le calcul des délais sont dans chiffres-sav.ts, purs.
 import { and, asc, gte, lt, not, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
-import { MESSAGES_BLOQUES, ROUTES } from '../../core/route/types.ts';
+import { ROUTES, brouillonFerme } from '../../core/route/types.ts';
+import { brouillonsOuvertsDeValeur } from '../../core/gestes-positions.ts';
 import { GRAPHE } from '../../core/route/graphe.ts';
 import {
   FLUX, FLUX_DU_CODE, fluxDeRoute, modeDeValeur, modeEffectif, modesFluxDeLignes, reglagesDeLignes,
@@ -121,27 +122,28 @@ export async function lireCouvertureSav(db: Pick<Db, 'select'>): Promise<Couvert
 const CODES_EMIS: ReadonlySet<string> = new Set(GRAPHE.flatMap((e) => e.noeuds.flatMap((n) => n.sorties.flatMap((x) => (x.code === null ? [] : [x.code])))));
 
 // Les décisions d'envoi que le routeur peut produire pour `flux` : une par route du flux (route d'aujourd'hui = route) et une par code de message du flux (FLUX_DU_CODE)
-// émis par le graphe ; un code de MESSAGES_BLOQUES (core/route/types.ts, lu par core/route.ts) garde sa route cible et a pour route d'aujourd'hui `exception`, comme dans
+// émis par le graphe ; un brouillon fermé (brouillonFerme, core/route/types.ts, lu par core/route.ts avec `brouillons_ouverts`) garde sa route cible et a pour route d'aujourd'hui `exception`, comme dans
 // la sortie réelle du routeur. Sert à rejouer modeEffectif, qui juge une décision et non un flux. Un flux n'est ouvert que si l'une d'elles peut partir.
-export function sortiesDuFlux(flux: string): { route: string; routeAujourdhui: string; codeMessage?: string | null }[] {
+export function sortiesDuFlux(flux: string, brouillonsOuverts: readonly string[] = []): { route: string; routeAujourdhui: string; codeMessage?: string | null }[] {
   const parRoute = ROUTES.filter((r) => fluxDeRoute(r) === flux).map((r) => ({ route: r as string, routeAujourdhui: r as string }));
   const parCode = Object.entries(FLUX_DU_CODE).filter(([code, f]) => f === flux && CODES_EMIS.has(code))
-    .map(([code]) => ({ route: 'modele_brow_x', routeAujourdhui: (MESSAGES_BLOQUES as readonly string[]).includes(code) ? 'exception' : 'modele_brow_x', codeMessage: code }));
+    .map(([code]) => ({ route: 'modele_brow_x', routeAujourdhui: brouillonFerme(code, brouillonsOuverts) ? 'exception' : 'modele_brow_x', codeMessage: code }));
   return [...parRoute, ...parCode];
 }
 
 // Mode d'envoi : rejoue le verrou réel d'un envoi automatique (condition C1, store/db.ts) sur une seule lecture de `parametres`. Un flux est ouvert si l'arrêt n'est pas
-// posé, `envoi_actif` vaut oui, son disjoncteur n'est pas ouvert et le mode effectif (le plus bas de mode_cron et mode_<flux>, au plus brouillon si le code est bloqué aujourd'hui) d'au moins une de ses décisions possibles est `envoi`. Une valeur illisible fait lever
+// posé, `envoi_actif` vaut oui, son disjoncteur n'est pas ouvert et le mode effectif (le plus bas de mode_cron et mode_<flux>, au plus brouillon si le brouillon est fermé) d'au moins une de ses décisions possibles est `envoi`. Une valeur illisible fait lever
 // une de ces fonctions : `inconnu`, jamais `ouvert`.
 export async function lireModeEnvoiService(db: Pick<Db, 'select'>): Promise<EtatEnvoiService> {
-  const cles = ['interrupteur_arret', 'envoi_actif', 'mode_cron', ...FLUX.map((f) => `mode_${f}`), ...FLUX.map((f) => `disjoncteur_${f}`)];
+  const cles = ['interrupteur_arret', 'envoi_actif', 'mode_cron', 'brouillons_ouverts', ...FLUX.map((f) => `mode_${f}`), ...FLUX.map((f) => `disjoncteur_${f}`)];
   const lignes = await db.select({ cle: parametres.cle, valeur: parametres.valeur }).from(parametres).where(inArray(parametres.cle, cles));
   try {
     const modeCron = modeDeValeur('mode_cron', lignes.find((l) => l.cle === 'mode_cron')?.valeur ?? null);
     const modes = modesFluxDeLignes(lignes);
+    const ouverts = brouillonsOuvertsDeValeur(lignes.find((l) => l.cle === 'brouillons_ouverts')?.valeur ?? null); // illisible : lève, `inconnu`
     const fluxOuverts = FLUX.filter((f) => {
       const r = reglagesDeLignes(f, lignes);
-      return !r.arret && r.envoiActif && !r.disjoncteurOuvert && sortiesDuFlux(f).some((x) => modeEffectif(modeCron, x, modes) === 'envoi');
+      return !r.arret && r.envoiActif && !r.disjoncteurOuvert && sortiesDuFlux(f, ouverts).some((x) => modeEffectif(modeCron, x, modes) === 'envoi');
     });
     return { mode: fluxOuverts.length > 0 ? 'ouvert' : 'coupe', fluxOuverts };
   } catch {

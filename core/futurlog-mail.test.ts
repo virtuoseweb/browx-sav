@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
-  CLE_SEPARATEUR, MARQUEUR_ZENDESK, SANS_REGLAGE, STATUTS_FORMULE, TICKETS_TEXTE_CLIENTE, cleFormules, formulesDeValeur, lireCorpsFuturlog, replier,
+  CLE_SEPARATEUR, CLES_MAIL_FUTURLOG, MARQUEUR_ZENDESK, SANS_REGLAGE, STATUTS_CONSTAT, STATUTS_FORMULE, STATUTS_MAIL_FUTURLOG, TICKETS_TEXTE_CLIENTE, cleFormules, formulesDeValeur, lireCorpsFuturlog, replier,
   separateurDeValeur, statutRetenu, type ReglagesMailFuturlog,
 } from './futurlog-mail.ts';
 import { DOMAINE_FUTURLOG, lireMailFuturlog } from '../jobs/entree.ts';
@@ -125,6 +125,61 @@ describe('statutRetenu : un ticket dont le rendu recopie un texte de la cliente 
     const l = lu(mail('Rien.', SEP, `${F_RESOLUE}.`), reglage({ separateur: SEP }));
     assert.equal(statutRetenu(l, 'F2'), 'autre');
     assert.equal(statutRetenu(l, 'F1'), 'autre');
+  });
+});
+
+// Lot V3a (h12/auto-validations.md D-V3a) : deux statuts de constat lu, `erreur_reconnue` (ticket F2) et `adresse_modifiee` (ticket F7), cherchés AVANT le séparateur
+// de l'historique seulement. Formules fictives : aucune phrase réelle de Futurlog n'est connue.
+const F_ERREUR = 'nous reconnaissons une erreur de preparation';
+const F_ADRESSE = 'adresse de livraison mise a jour chez nous';
+const reglageConstat = (o: Partial<ReglagesMailFuturlog> = {}): ReglagesMailFuturlog => ({
+  formules: { resolue: [F_RESOLUE], recue: [F_RECUE], erreur_reconnue: [F_ERREUR], adresse_modifiee: [F_ADRESSE] }, separateur: SEP, ...o,
+});
+describe('lireCorpsFuturlog : constats lus (V3a), formules cherchées avant le séparateur seulement', () => {
+  it('listes fermées : deux statuts de constat, quatre statuts de formule dans l\'ordre, une clé de réglage par statut de constat', () => {
+    assert.deepEqual([...STATUTS_CONSTAT], ['erreur_reconnue', 'adresse_modifiee']);
+    assert.deepEqual([...STATUTS_MAIL_FUTURLOG], ['recue', 'mise_a_jour', 'resolue', 'autre', 'erreur_reconnue', 'adresse_modifiee']);
+    assert.deepEqual(STATUTS_CONSTAT.map(cleFormules), ['formules_futurlog_erreur_reconnue', 'formules_futurlog_adresse_modifiee']);
+    assert.deepEqual([...STATUTS_FORMULE], ['recue', 'resolue'], 'les statuts de constat ne sont jamais cherchés sans séparateur : liste à part');
+    for (const c of STATUTS_CONSTAT.map(cleFormules)) assert.ok(CLES_MAIL_FUTURLOG.includes(c), c);
+  });
+  it('formule avant le séparateur : le statut de constat, section commentaire', () => {
+    assert.deepEqual(lu(mail(`${F_ERREUR}.`, SEP, 'Ancien message.'), reglageConstat()), { type: 'lu', ticket: '106613', statut: 'erreur_reconnue', section: 'commentaire' });
+    assert.deepEqual(lu(mail('Bonjour,', `${F_ADRESSE}.`, SEP), reglageConstat()), { type: 'lu', ticket: '106613', statut: 'adresse_modifiee', section: 'commentaire' });
+  });
+  it('même formule après le séparateur seulement (historique cité) : autre', () => {
+    assert.equal(lu(mail('Rien de neuf.', SEP, `${F_ERREUR}.`), reglageConstat()).statut, 'autre');
+    assert.equal(lu(mail('Rien de neuf.', SEP, `${F_ADRESSE}.`), reglageConstat()).statut, 'autre');
+  });
+  it('séparateur vide (réglage) : un statut de constat n\'est jamais lu, même avec la formule dans le corps', () => {
+    for (const f of [F_ERREUR, F_ADRESSE]) {
+      const l = lu(mail(`${f}.`), reglageConstat({ separateur: null }));
+      assert.deepEqual([l.statut, l.section], ['autre', 'corps'], f);
+    }
+  });
+  it('séparateur réglé mais absent du corps : autre', () => {
+    assert.equal(lu(mail(`${F_ERREUR}.`), reglageConstat()).statut, 'autre');
+  });
+  it('deux statuts trouvés avant le séparateur, de constat ou non : autre', () => {
+    assert.equal(lu(mail(`${F_ERREUR}.`, `${F_ADRESSE}.`, SEP), reglageConstat()).statut, 'autre');
+    assert.equal(lu(mail(`${F_ERREUR}.`, `${F_RESOLUE}.`, SEP), reglageConstat()).statut, 'autre');
+  });
+  it('listes de constat vides : autre (sans réglage, aucun constat n\'est lu)', () => {
+    assert.equal(lu(mail(`${F_ERREUR}.`, SEP), reglageConstat({ formules: { resolue: [F_RESOLUE] } })).statut, 'autre');
+  });
+});
+
+describe('statutRetenu : un constat lu ne vaut que sur le ticket qui le porte (V3a)', () => {
+  const l = (statut: 'erreur_reconnue' | 'adresse_modifiee') => ({ statut, section: 'commentaire' as const });
+  it('erreur_reconnue : F2 seulement ; adresse_modifiee : F7 seulement ; tout autre code : autre', () => {
+    assert.equal(statutRetenu(l('erreur_reconnue'), 'F2'), 'erreur_reconnue');
+    assert.equal(statutRetenu(l('adresse_modifiee'), 'F7'), 'adresse_modifiee');
+    for (const code of ['F1', 'F3', 'F4', 'F5', 'F6', 'F7']) assert.equal(statutRetenu(l('erreur_reconnue'), code), 'autre', `erreur_reconnue sur ${code}`);
+    for (const code of ['F1', 'F2', 'F3', 'F4', 'F5', 'F6']) assert.equal(statutRetenu(l('adresse_modifiee'), code), 'autre', `adresse_modifiee sur ${code}`);
+  });
+  it('un constat lu dans tout le corps (section corps) n\'est jamais retenu', () => {
+    assert.equal(statutRetenu({ statut: 'erreur_reconnue', section: 'corps' }, 'F2'), 'autre');
+    assert.equal(statutRetenu({ statut: 'adresse_modifiee', section: 'corps' }, 'F7'), 'autre');
   });
 });
 

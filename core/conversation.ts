@@ -328,12 +328,17 @@ export function sujetEnvoi(dernierMessageCliente: string | null, evenement: stri
 // second e-mail rend `sujet_pris`. Une fois par événement : l'index unique (dossier, sujet) de 0045 refuse le second envoi du même événement.
 // Amende la règle « une réponse à un message exclut un envoi d'événement sur le même sujet » pour la seule suite annoncée.
 export const TYPES_SUITE: readonly TypeEvenement[] = ['mail_futurlog', 'feu_vert', 'renvoi_cree', 'renvoi_expedie', 'modification_confirmee'];
+// Lot V5 (P4b) : T2 et T5, e-mails du routeur (absents du catalogue des modèles nouveaux), annoncent une suite : le ticket F1 ou F2 est ouvert chez
+// Futurlog et la cliente est prévenue qu'on revient vers elle. Un renvoi (T47, T64, T48) peut donc suivre sur le même message. T66 (simple accusé), T8
+// (issue déjà donnée) et les autres modèles du routeur n'annoncent rien : liste fermée.
+export const ANNONCES_ROUTEUR: readonly string[] = ['T2', 'T5'];
 export function sujetDeSuite(precedentCode: string | null, evenement: string): string | null {
   if (precedentCode === null) return null;
   const i = evenement.indexOf(':');
   const type = evenement.slice(0, i) as TypeEvenement;
   if (i <= 0 || !TYPES_SUITE.includes(type)) return null;
   const cle = cleEvenement(type, evenement.slice(i + 1)); // lève sur une référence invalide
+  if (ANNONCES_ROUTEUR.includes(precedentCode)) return cle;
   const precedent = MODELES_CATALOGUE.find((m) => m.code === precedentCode);
   if (precedent === undefined || (precedent.role !== 'attente' && precedent.role !== 'confirmation')) return null;
   return precedent.attenteDe === 'futurlog' || precedent.attenteDe === 'evenement' ? cle : null;

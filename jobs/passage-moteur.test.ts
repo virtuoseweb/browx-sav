@@ -1,7 +1,7 @@
 // Lot 3, tranche 2 : moteur de conversation branché dans executerPassage (chemin réel : préparation, routage final, reprise, deciderMoteur, decider).
 // Doublures : Gmail, Shopify, Futurlog, classifieurs et client de Claude (aucun appel réseau). Preuves : sans ParametresPassage.moteur, mêmes
 // décisions et aucun appel ; avec, un appel compté et une décision d'étape moteur_* jamais planifiable ; au plafond, la sortie d'aujourd'hui ;
-// main ne passe jamais le moteur (test de source).
+// lot V4 : main ne pose le moteur que par moteurDuPassage, sous `moteur_envoi` (test de source et de comportement).
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -13,7 +13,7 @@ import type { SortieClassifieur } from '../core/route/types.ts';
 import { fusionnerObservation, resumerEnvoisDuFil, resumerTicketsF1 } from '../store/db.ts';
 import type { DecisionEntree } from '../store/db.ts';
 import type { PaireObservation } from './entree.ts';
-import { executerPassage } from './passage.ts';
+import { executerPassage, moteurDuPassage } from './passage.ts';
 import type { Sources, Stockage } from './passage.ts';
 
 process.env.SAV_CLE_HACHAGE = 'cle-de-test-fictive-de-32-caracteres-au-moins'; // lue à l'appel de hacherDemandeur
@@ -126,11 +126,41 @@ describe('passage : moteur de conversation', () => {
       assert.equal(r.bilan.comptes.moteur_plafond_routage, 1, 'jamais silencieux');
     }
   });
-  it('main ne passe jamais le moteur à executerPassage (seule l\'ombre le passe)', () => {
+  it('lot V4, moteurDuPassage : `moteur_envoi` fermé = aucun moteur ; ouvert = ombre faux, envoi vrai, le budget suit le plafond mensuel', () => {
+    const r = { valides: new Set(['T21']), incomplets: new Set(['T22']), plafondMensuelAtteint: false };
+    assert.equal(moteurDuPassage({ ...r, moteurEnvoi: false }), undefined);
+    const m = moteurDuPassage({ ...r, moteurEnvoi: true })!;
+    assert.deepEqual([m.ombre, m.envoi, [...m.valides], [...m.incomplets!], m.budget.plafondMensuelAtteint], [false, true, ['T21'], ['T22'], false]);
+    assert.equal(moteurDuPassage({ ...r, moteurEnvoi: true, plafondMensuelAtteint: true })!.budget.plafondMensuelAtteint, true);
+    const ecrire = async (): Promise<void> => {};
+    assert.equal(moteurDuPassage({ ...r, moteurEnvoi: true }, ecrire)!.ecrireAppel, ecrire);
+  });
+  it('lot V4, passage réel : moteur ouvert, code validé et brouillon ouvert (brouillonsOuverts) : choix planifiable (route du jour, date) ; brouillon fermé : exception, aucune date ; code non validé : jamais admissible', async () => {
+    const lancerEnvoi = async (valides: string[], brouillonsOuverts?: string[]) => {
+      const m = monter();
+      const c = client(CHOIX);
+      m.sources.choisirModele = (message, liste) => choisirModele(c, message, liste, { maxAttempts: 1, sleep: async () => {} });
+      await executerPassage(m.sources, m.stockage, {
+        boite: BOITE, maintenant: MAINTENANT, curseur: '2026-11-09T15:00:00.000Z', passageId: 7, passage: '11h', versionRouteur: 'routeur-test', journal: () => {},
+        moteur: moteurDuPassage({ moteurEnvoi: true, valides: new Set(valides), plafondMensuelAtteint: false })!, ...(brouillonsOuverts ? { brouillonsOuverts } : {}),
+      });
+      const s = m.enregistres[0]!.sortie;
+      return [s.codeMessage, s.diagnostic.etape, s.routeAujourdhui, s.envoiAuPlusTot !== null, s.variante];
+    };
+    assert.deepEqual(await lancerEnvoi(['T21'], ['T21']), ['T21', 'moteur_choix', 'modele_brow_x', true, 'moteur']);
+    assert.deepEqual(await lancerEnvoi(['T21']), ['T21', 'moteur_choix', 'exception', false, 'moteur'], 'brouillon fermé');
+    assert.deepEqual(await lancerEnvoi(['T21'], ['T20']), ['T21', 'moteur_choix', 'exception', false, 'moteur'], 'autre code ouvert');
+    // Code non validé (porte H8) : hors ombre, il n'est même pas admissible, l'IA n'est pas appelée.
+    assert.deepEqual(await lancerEnvoi([], ['T21']), [null, 'moteur_aucun_admissible', 'exception', false, null]);
+  });
+  it('lot V4 : main pose le moteur par moteurDuPassage seulement (moteur_envoi lu), jamais un moteur en ombre ; l\'ombre garde `envoi` absent', () => {
     const source = readFileSync(new URL('./passage.ts', import.meta.url), 'utf8');
     const corpsMain = source.slice(source.indexOf('async function main('));
     assert.ok(corpsMain.includes('executerPassage('), 'main appelle executerPassage');
-    assert.equal(/\bmoteur\s*:/.test(corpsMain), false);
-    assert.equal(/budgetMoteurNeuf|moteurOuvert|codesValides/.test(source), false);
+    assert.match(corpsMain, /moteurEnvoiOuvert\(base\.db\)/);
+    assert.match(corpsMain, /moteurDuPassage\(/);
+    assert.equal(/\bombre\s*:\s*true/.test(corpsMain), false, 'main ne passe jamais un moteur en ombre');
+    const omb = readFileSync(new URL('./ombre-humain.ts', import.meta.url), 'utf8');
+    assert.equal(/\benvoi\s*:\s*true/.test(omb), false, 'l\'ombre ne planifie jamais');
   });
 });

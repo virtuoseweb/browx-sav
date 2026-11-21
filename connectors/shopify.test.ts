@@ -186,6 +186,7 @@ describe('commande par nom', () => {
       titresLignes: ['Produit A', 'Produit B'],
       titresLivraison: ['Livraison fictive en point relais'],
       remboursementsLe: [],
+      livraisonLe: null,
     });
     const { url, init } = appels[0]!;
     assert.equal(url, 'https://boutique-fictive.myshopify.com/admin/api/2026-07/graphql.json');
@@ -203,6 +204,20 @@ describe('commande par nom', () => {
     const ok = fauxFetch([reponseOrders([noeud({ name: '#154001' }), noeud()])]);
     assert.equal((await commandeParNom(config(ok.fetch), JETON, '#15400'))?.numero, '#15400');
     assert.equal(await commandeParNom(config(fauxFetch([reponseOrders([])]).fetch), JETON, '#15400'), null);
+  });
+
+  it('livraisonLe (R10b) : la plus tardive des dates, seulement si toutes les expéditions sont livrées', async () => {
+    const lire = async (fulfillments: unknown) => (await commandeParNom(config(fauxFetch([reponseOrders([noeud({ fulfillments })])]).fetch), JETON, '#15400'))?.livraisonLe;
+    assert.equal(await lire([{ deliveredAt: '2026-11-04T10:00:00Z' }, { deliveredAt: '2026-11-06T08:00:00Z' }]), '2026-11-06T08:00:00Z');
+    assert.equal(await lire([{ deliveredAt: '2026-11-06T08:00:00Z' }, { deliveredAt: '2026-11-04T10:00:00Z' }]), '2026-11-06T08:00:00Z');
+    assert.equal(await lire([{ deliveredAt: '2026-11-04T10:00:00Z' }, { deliveredAt: null }]), null, 'une expédition non livrée : pas de date');
+    assert.equal(await lire([{ deliveredAt: 'pas une date' }]), null);
+    assert.equal(await lire([]), null);
+    assert.equal(await lire(undefined), null);
+    assert.equal(await lire(Array.from({ length: 5 }, () => ({ deliveredAt: '2026-11-04T10:00:00Z' }))), null, 'liste peut-être tronquée');
+    const { fetch, appels } = fauxFetch([reponseOrders([noeud()])]);
+    await commandeParNom(config(fetch), JETON, '#15400');
+    assert.match(corpsGraphql(appels[0]!).query, /fulfillments\(first: 5\) \{ deliveredAt \}/);
   });
 
   it('nom hostile : refusé avant tout appel', async () => {

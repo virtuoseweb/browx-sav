@@ -227,6 +227,19 @@ export function articlesRenvoyes(lignes: readonly LigneRenvoi[]): string {
   return lignes.reduce((s, l) => s + l.quantite, 0) > 1 ? 'les produits commandés' : 'le produit commandé';
 }
 
+// Lot V2 (D-V2, T64) : un renvoi préparé par le service SEUL, sur un manque prouvé par les lignes de la commande, sans que personne ait lu Futurlog. La marque
+// est `prepare_par = service` : seule colonne que ni l'étape, ni l'issue, ni l'ambiguïté ne réécrivent (le constat est refusé à la création par gestes_traces,
+// et `detail` est remplacé par `ordercreate_ambigu`). Sa réponse est T64 ; le renvoi d'une personne répond par T47.
+export const PREPARE_PAR_SERVICE = 'service';
+// Renvoi préparé par le service sur un constat lu dans un e-mail de Futurlog (lot V3a) : distinct de `service`, sinon reponseDuRenvoi rendrait T64 (le manque prouvé
+// par les lignes) au lieu de T47 (Futurlog a reconnu l'erreur).
+export const PREPARE_PAR_CONSTAT_LU = 'service_constat_futurlog';
+export const reponseDuRenvoi = (g: { preparePar: string | null }): 'T47' | 'T64' => (g.preparePar === PREPARE_PAR_SERVICE ? 'T64' : 'T47');
+// `{articles_manquants}` de T64 : phrase fixe selon le nombre d'unités (gabarit templates/client-article-manquant-renvoi.fr.md), jamais un nom de produit.
+export function articlesManquants(lignes: readonly LigneRenvoi[]): string {
+  return lignes.reduce((s, l) => s + l.quantite, 0) > 1 ? 'les articles manquants' : 'l’article manquant';
+}
+
 // ---------- porte de la réponse (§8.8) ----------
 export type ModePassageGeste = 'ombre' | 'brouillon' | 'envoi' | 'manuels';
 export interface ReglagesPorte {
@@ -378,7 +391,8 @@ export type IssueEtape =
 // Revue H13 (M8) : ce qui suit une annulation faite ; absent = fiche de remboursement ouverte par le service.
 export type DetailFait = 'rembourse_par_annulation' | 'paiement_libere' | 'statut_financier_inattendu' | 'remboursement_a_faire';
 // `renvoi_non_transmis` (H13, fin) : renvoi créé, aucun envoi chez Futurlog deux jours ouvrés après ; la fiche attend toujours, l'équipe est prévenue une fois.
-export interface Suite { etape: EtapeGeste | null; etat: EtatGeste; detail?: DetailEchec | DetailClos | DetailFait | 'repris' | 'renvoi_non_transmis' | `${EtapeGeste}_ambigu` }
+// `saisie_adresse_attendue` (lot V5) : changement d'adresse automatique, nouvelle adresse pas encore saisie dans Shopify ; marqueur écrit une fois, avec une seule exception.
+export interface Suite { etape: EtapeGeste | null; etat: EtatGeste; detail?: DetailEchec | DetailClos | DetailFait | 'repris' | 'renvoi_non_transmis' | 'saisie_adresse_attendue' | `${EtapeGeste}_ambigu` }
 
 export function etapeInitiale(type: TypeGeste, voie: VoieGeste): EtapeGeste {
   if (type === 'annulation' && voie === 'ticket_f6') return 'ticket_f6';
@@ -510,6 +524,8 @@ export interface EtatReglages {
   // Réponse tirée de la base (revue de H13, fin) : appels de rédaction du jour, tout chemin (ombre, « Proposer une réponse », passage), comptés par la
   // porte de l'exécuteur contre `plafondsBase.parJour` (store/connaissance.ts appelsReponseBaseDuJour, core/connaissance-reponse.ts compteurBase).
   appelsBaseJour?: number;
+  // Renvoi et adresse (lot V3a) : `constat_lu_futurlog` ouvert (réglage `oui` ET passage planifié en `envoi`, store/constats-lus.ts constatLuOuvert) ; absent : faux.
+  constatLu?: boolean;
   aujourdhui: number; // déjà fait aujourd'hui (nombre, ou centimes pour le remboursement)
 }
 // Les trois limites du renvoi (revue de H13, fin) : nommées telles quelles quand l'une manque, jamais « aucun plafond » si une est posée.
@@ -527,7 +543,20 @@ export type CodeEffet =
   | 'auto_sans_preuve' | 'auto_version_api' | 'auto_sans_plafond_ia' | 'auto_sans_plafond' | 'auto_plafond_atteint' | 'auto';
 const centimesEnEuros = (c: number): string => `${Math.floor(c / 100)},${String(c % 100).padStart(2, '0')} €`;
 
+// Lot V3a : quand le constat lu est ouvert, la phrase du renvoi et celle de l'adresse le disent (même condition que le service : store/constats-lus.ts constatLuOuvert) ; une phrase
+// d'arrêt, de coupure, d'ombre ou de clic impossible n'est jamais complétée (rien ne se fait alors).
+export const PHRASE_CONSTAT_LU: Readonly<Record<'renvoi' | 'adresse', string>> = {
+  renvoi: 'Le service fait aussi ce constat seul quand Futurlog écrit, dans un e-mail de son outil de tickets, qu’il reconnaît l’erreur.',
+  adresse: 'Le service fait aussi ce constat seul quand Futurlog écrit, dans un e-mail de son outil de tickets, que l’adresse est modifiée.',
+};
 export function effetReel(action: ActionReglee, e: EtatReglages): { code: CodeEffet; phrase: string } {
+  const r = effetDeBase(action, e);
+  if (e.constatLu === true && (action === 'renvoi' || action === 'adresse') && ['apres_clic', 'a_vous_dans_shopify', 'auto'].includes(r.code)) {
+    return { code: r.code, phrase: `${r.phrase} ${PHRASE_CONSTAT_LU[action]}` };
+  }
+  return r;
+}
+function effetDeBase(action: ActionReglee, e: EtatReglages): { code: CodeEffet; phrase: string } {
   const r = (code: CodeEffet, phrase: string) => ({ code, phrase });
   const remb = action === 'remboursement';
   const base = action === 'reponse_base';
@@ -621,7 +650,7 @@ export function effetReel(action: ActionReglee, e: EtatReglages): { code: CodeEf
     return r('auto', `Dès que vous dites que Futurlog reconnaît l’erreur, le service crée seul le renvoi au prochain passage planifié et prévient la cliente, ${e.plafondJour} par jour au plus (aujourd’hui : ${e.aujourdhui}) ; au-delà d’un plafond, la fiche attend un clic.`);
   }
   if (action === 'adresse') {
-    return r('auto', `Dès que la nouvelle adresse est saisie dans Shopify, le service demande seul le changement à Futurlog, ${e.plafondJour} par jour au plus (aujourd’hui : ${e.aujourdhui}) ; tant qu’elle n’est pas saisie, la fiche attend.`);
+    return r('auto', `Vous saisissez la nouvelle adresse dans Shopify ; le service voit la saisie et prévient Futurlog, ${e.plafondJour} par jour au plus (aujourd’hui : ${e.aujourdhui}). La cliente est prévenue dès que vous dites, ou que Futurlog écrit, que l’adresse est changée ; tant qu’elle n’est pas saisie, la fiche attend.`);
   }
   return r('auto', `Le service agit seul, ${e.plafondJour} par jour au plus (aujourd’hui : ${e.aujourdhui}).`);
 }

@@ -12,7 +12,9 @@ import {
 } from './demandes.ts';
 import { MOTIF_FIL_SQL, groupeDemande, priseEnBase, requeteComptesDemandes, requeteDemandes, valeurFil, resoudreFil } from './demandes-base.ts';
 import { sujetDemandeEquipe } from './fiche-cliente.ts';
-import { ETATS_DEMANDE, GROUPES_DEMANDES, REPONSE_EQUIPE } from './vocabulaire-equipe.ts';
+import { ETATS_DEMANDE, GROUPES_DEMANDES, MOTIFS_EQUIPE, MOTIFS_RESERVES_ADMIN, REPONSE_EQUIPE } from './vocabulaire-equipe.ts';
+import { MOTIFS_LIBELLES } from './libelles.ts';
+import { raisonExacte } from './vocabulaire-categories.ts';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { ETATS_EN_ROUTE, FRAICHEUR_OBSERVATION_JOURS, PREFIXE_ENLEVEMENT, SEUIL_IMMOBILE_JOURS, SEUIL_SUIVI_INTERROMPU_JOURS } from './lecture-directe.ts';
 
@@ -80,10 +82,46 @@ describe('sujet d\'une demande : une seule règle (U4 et U5, contre-revue)', () 
     assert.equal(raisonLaissee('texte_a_lire_pieces'), 'Je vous la laisse : photos à regarder.');
     // « Message pas compris » seulement quand c'est vrai : deux lectures qui hésitent entre deux sujets ne sont pas un message incompris.
     assert.equal(raisonLaissee('divergence_ab'), 'Je vous la laisse : deux lectures possibles de ce message.');
-    assert.equal(raisonLaissee('divergence_livre_non_recu', { a: 'livre_non_recu', b: 'suivi_colis' }), 'Je vous la laisse : deux lectures possibles : livré non reçu ou suivi de colis.');
+    assert.equal(raisonLaissee('divergence_livre_non_recu', { a: 'livre_non_recu', b: 'suivi_colis' }), 'Je vous la laisse : deux lectures possibles, livré non reçu ou suivi de colis.');
     assert.equal(raisonLaissee('classification_absente'), 'Je vous la laisse : lecture automatique en échec, à lire.');
     assert.equal(raisonLaissee('intention_facture_sans_flux'), null);
     assert.equal(raisonLaissee('motif_de_demain'), null);
+  });
+  it('raison du passage de main : le nom propre garde sa capitale, un seul deux-points dans la phrase (motifs de réclamation et de Futurlog)', () => {
+    assert.equal(raisonLaissee('mail_futurlog_a_lire'), 'Je vous la laisse : Futurlog a répondu, à lire dans Gmail.');
+    assert.equal(raisonLaissee('reclamation_mail_futurlog_recu'), 'Je vous la laisse : Futurlog a répondu à la réclamation, à regarder.');
+    assert.equal(raisonLaissee('reclamation_en_cours'), 'Je vous la laisse : réclamation en cours, point d’avancement.');
+    assert.equal(raisonLaissee('reclamation_deja_repondue'), 'Je vous la laisse : réclamation déjà répondue une fois, à vous de répondre.');
+    for (const m of ['mail_futurlog_a_lire', 'reclamation_mail_futurlog_recu', 'reclamation_en_cours', 'reclamation_deja_repondue']) {
+      assert.equal(raisonLaissee(m)!.split(':').length, 2, `un seul deux-points pour ${m}`);
+    }
+  });
+  it('raison du passage de main : chaque motif de constat lu de Futurlog (constat_lu_*) tient en un seul deux-points', () => {
+    assert.equal(raisonLaissee('constat_lu_sans_lignes'), 'Je vous la laisse : Futurlog reconnaît l’erreur, articles à renseigner pour le renvoi.');
+    assert.equal(raisonLaissee('constat_lu_position_coupee'), 'Je vous la laisse : Futurlog a répondu, l’action est coupée, à vous de lire.');
+    for (const m of Object.keys(MOTIFS_EQUIPE).filter((k) => k.startsWith('constat_lu_'))) {
+      assert.equal(raisonLaissee(m)!.split(':').length, 2, `un seul deux-points pour ${m}`);
+    }
+    assert.ok(Object.keys(MOTIFS_EQUIPE).filter((k) => k.startsWith('constat_lu_')).length >= 9);
+  });
+  // Vérification de la vague 3 : la règle est générale (un « : » du mot d'équipe devient une virgule), sans liste de motifs ni de préfixes à tenir à jour. Balayage de tous les
+  // motifs connus (mots d'équipe, motifs réservés, libellés du graphe) et des lectures qui changent le mot : jamais deux deux-points dans « Je vous la laisse : … ».
+  it('raison du passage de main : aucun motif connu ne donne deux deux-points, y compris un mot qui en porte déjà un', () => {
+    const motifs = [...new Set([...Object.keys(MOTIFS_EQUIPE), ...MOTIFS_RESERVES_ADMIN, ...MOTIFS_LIBELLES])];
+    assert.ok(motifs.length > 100, `${motifs.length} motifs balayés`);
+    const lectures = [{}, { a: 'livre_non_recu', b: 'suivi_colis' }, { filDejaLu: true }];
+    let phrases = 0;
+    let avecDeuxPointsDansLeMot = 0;
+    for (const m of motifs) for (const l of lectures) {
+      const r = raisonLaissee(m, l);
+      if (r === null) continue;
+      phrases++;
+      assert.equal(r.split(':').length, 2, `deux-points en trop pour ${m} : ${r}`);
+      if (/:/.test(raisonExacte(m, l) ?? '')) avecDeuxPointsDansLeMot++;
+    }
+    assert.ok(phrases > 100 && avecDeuxPointsDansLeMot >= 10, `balayage creux : ${phrases} phrases, ${avecDeuxPointsDansLeMot} mots à deux-points`);
+    // Un mot fixe hors de l'ancienne liste (il portait deux deux-points avant la règle générale).
+    assert.equal(raisonLaissee('manques_differents_livre_non_recu'), 'Je vous la laisse : livré non reçu, les deux lectures ne voient pas le même manque.');
   });
 });
 

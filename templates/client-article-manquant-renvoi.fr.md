@@ -29,11 +29,11 @@ Aucune.
 - Manque pur calculé sur les lignes : chaque code des colis est commandé et chaque quantité expédiée est au plus celle de la commande, au moins une ligne en moins
 - Shopify FULFILLED, une seule expédition, R10 lue et fausse (GetOrderErrors sans erreur) ; tant que R10 n’est pas lue, action inactive
 - Livraison dans l’Union européenne ; signalement au plus 2 jours ouvrés après la livraison
-- Commande de renvoi créée dans la même décision ; aucun renvoi ni remboursement déjà fait sur ces lignes
+- Commande de renvoi créée par le service avant la réponse (un seul orderCreate, relu) ; aucun renvoi ni remboursement déjà fait sur ces lignes
 - Plafonds globaux renseignés et non atteints (renvois_max_par_jour, renvois_valeur_max_jour_centimes, renvois_max_par_demandeur_90_jours)
 - Identité par la voie 1 seule : même adresse que la commande, expéditeur authentifié, sans Reply-To différent (core/route.ts:1616-1618) ; en voie 2 ou 3, la demande va à l’équipe
 
 ## Statut
 
-`inactif_connecteur` ; manques : R10 non lue (commandeIncomplete figé à vrai, jobs/entree.ts:871) ; orderCreate ; plafonds globaux vides.
-État après envoi : étape `attente_expedition`, attente de `evenement`. RENVOI_EXPEDIE au suivi.
+`inactif_reglage` ; manques : `renvoi_sur_manque_lignes` et `manque_prouve_par_lignes` coupés par défaut (administration seule, lot V2) ; `geste_renvoi` coupé par défaut (H13) et plafonds globaux vides ; date de livraison lue dans Shopify (`deliveredAt`), tous transporteurs (le plan ne la prévoyait que pour UPS).
+Rôle `confirmation` : la réponse annonce un numéro de suivi, T48 la suit (D10). État après envoi : étape `attente_expedition`, attente de `evenement`. RENVOI_EXPEDIE au suivi.

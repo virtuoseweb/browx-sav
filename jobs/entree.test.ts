@@ -7,7 +7,7 @@ import { router } from '../core/route.ts';
 import type { SortieClassifieur } from '../core/route/types.ts';
 import { fusionnerObservation } from '../store/db.ts';
 import {
-  SANS_ETAT_STOCKE, analyserFil, nosEnvois, rebondApresNotreEnvoi, etatApresRang, etatStockeDeSimule, historiqueDesEnvois, autreCommande, calculerDoublons, elusDesDoublons, commandeLue, construireEntree, couperAvantReponse, deuxJoursOuvresAvant, ecartLignes, etatApresEnvoi,
+  SANS_ETAT_STOCKE, analyserFil, nosEnvois, rebondApresNotreEnvoi, etatApresRang, etatStockeDeSimule, historiqueDesEnvois, autreCommande, calculerDoublons, elusDesDoublons, commandeLue, construireEntree, couperAvantReponse, deuxJoursOuvresAvant, ecartLignes, manquePur, etatApresEnvoi,
   authentifieParGoogle, estAdresseBrowX, etatFuturlog, vueDeExpeditions, formulaireNonConforme, causeFormulaireNonConforme, joursOuvresEntre, numerosCites, objetClassifieur, retirerCitationFinale, retirerNomsDePieces, texteClassifieur, texteUnite,
 } from './entree.ts';
 import type { FilAnalyse, LecturesCommande } from './entree.ts';
@@ -104,6 +104,13 @@ describe('analyserFil : unité classée (R1) et fil HUMAIN', () => {
     const s = router(construireEntree(base(f)));
     assert.equal(s.motif, 'fil_humain');
     assert.equal(s.diagnostic.sansClassifieur, true);
+  });
+
+  it('V2 : renvoiSurManque passe au contexte du routeur seulement s\'il est vrai ; absent ou faux : la clé n\'existe pas (routeur d\'avant)', () => {
+    const f = retenu(fil(msg({})));
+    assert.equal(construireEntree({ ...base(f), renvoiSurManque: true }).contexte.renvoiSurManque, true);
+    assert.ok(!('renvoiSurManque' in construireEntree({ ...base(f), renvoiSurManque: false }).contexte));
+    assert.ok(!('renvoiSurManque' in construireEntree(base(f)).contexte));
   });
 
   it('fil sans message de l\'équipe : NOUVEAU', () => {
@@ -285,7 +292,7 @@ const expedition = (p: Partial<ExpeditionFuturlog> = {}, colis: Partial<Expediti
 const MAINTENANT = new Date('2026-11-10T10:00:00Z'); // mardi 11 h à Paris
 
 const lectures = (p: Partial<LecturesCommande> = {}): LecturesCommande => ({
-  numero: '#15400', shopify: shopify(), expeditions: [expedition()], observation: null, demandeur: CLIENTE, autresLues: true,
+  numero: '#15400', shopify: shopify(), expeditions: [expedition()], erreurs: null, manqueParLignes: false, observation: null, demandeur: CLIENTE, autresLues: true,
   casEnregistre: false, maintenant: MAINTENANT, ...p,
 });
 
@@ -594,13 +601,13 @@ function base(f: FilAnalyse) {
 // l'export (commande du lundi encore en préparation le samedi, férié du 11 novembre), sans aucune de ses données.
 describe('T10 : âge en jours ouvrés (creeeIlYaJO) et chemin réel', () => {
   const enPreparation = expedition({ codeEtat: 25, etat: 'En préparation', colis: [] });
-  const lue = (creeeLe: string, maintenant: Date) =>
-    commandeLue(lectures({ expeditions: [enPreparation], shopify: shopify({ statutExpedition: 'UNFULFILLED', creeeLe }), maintenant }));
+  const lue = (creeeLe: string, maintenant: Date, erreurs: ReadonlySet<string> | null = null) =>
+    commandeLue(lectures({ expeditions: [enPreparation], erreurs, shopify: shopify({ statutExpedition: 'UNFULFILLED', creeeLe }), maintenant }));
   const LUNDI_16 = new Date('2026-11-16T10:00:00Z'); // lundi 11 h à Paris
   const DIMANCHE_15 = new Date('2026-11-15T10:00:00Z');
-  const decider = (creeeLe: string, maintenant: Date, decor: { commandeIncomplete?: boolean } = {}) => {
+  const decider = (creeeLe: string, maintenant: Date, erreurs: ReadonlySet<string> | null = null) => {
     const f = retenu(fil(msg({ date: new Date(maintenant.getTime() - 3600_000).toISOString(), entetes: { 'authentication-results': AR_GMAIL('exemple.test') } })));
-    const commandes = { '#15400': { ...lue(creeeLe, maintenant), ...decor } };
+    const commandes = { '#15400': lue(creeeLe, maintenant, erreurs) };
     return router(construireEntree({ ...base(f), maintenant, A: suivi, B: suivi, commandes }));
   };
 
@@ -620,19 +627,39 @@ describe('T10 : âge en jours ouvrés (creeeIlYaJO) et chemin réel', () => {
     assert.equal(autreCommande(shopify({ creeeLe: 'pas une date' }), [enPreparation], LUNDI_16).creeeIlYaJO, null);
   });
 
-  it('production : commandeIncomplete n\'est pas lu (GetOrderErrors), T10 ne sort pas, exception commande_en_preparation_incomplete', () => {
-    const s = decider('2026-11-13T10:00:00Z', LUNDI_16);
-    assert.deepEqual([s.route, s.motif], ['exception', 'commande_en_preparation_incomplete']);
-  });
-
-  // Décor nommé : commandeIncomplete forcé à false, comme si GetOrderErrors avait été lu sans erreur. Ne prouve pas la production.
-  it('décor « commande complète » : créée le vendredi, lue le lundi (1 jour ouvré) : T10, route du jour égale à la route (mutant : jours calendaires)', () => {
-    const s = decider('2026-11-13T10:00:00Z', LUNDI_16, { commandeIncomplete: false });
+  // R10a (D-R10a) : chemin réel commandeLue, construireEntree, router ; seule la lecture de GetOrderErrors (ensemble de n°) change.
+  const AUCUNE_ERREUR: ReadonlySet<string> = new Set();
+  it('R10a : GetOrderErrors lu sans erreur pour ce n° : T10 (rouge avant le lot : commande_en_preparation_incomplete)', () => {
+    const s = decider('2026-11-13T10:00:00Z', LUNDI_16, AUCUNE_ERREUR);
     assert.deepEqual([s.route, s.routeAujourdhui, s.codeMessage, s.motif], ['modele_brow_x', 'modele_brow_x', 'T10', 'commande_en_preparation']);
   });
+  it('R10a : lecture sans les n° des autres commandes en erreur : T10 pour celle-ci', () => {
+    const s = decider('2026-11-13T10:00:00Z', LUNDI_16, new Set(['#15999']));
+    assert.deepEqual([s.route, s.codeMessage], ['modele_brow_x', 'T10']);
+  });
+  it('R10a : le n° est dans les erreurs : exception commande_en_preparation_incomplete', () => {
+    const s = decider('2026-11-13T10:00:00Z', LUNDI_16, new Set(['#15400']));
+    assert.deepEqual([s.route, s.motif], ['exception', 'commande_en_preparation_incomplete']);
+  });
+  it('R10a : lecture absente ou de forme inconnue (null) : toutes les commandes incomplètes, jamais un ensemble vide (mutant : null lu comme ensemble vide)', () => {
+    const s = decider('2026-11-13T10:00:00Z', LUNDI_16, null);
+    assert.deepEqual([s.route, s.motif], ['exception', 'commande_en_preparation_incomplete']);
+    assert.equal(lue('2026-11-13T10:00:00Z', LUNDI_16, null).commandeIncomplete, true);
+    assert.equal(lue('2026-11-13T10:00:00Z', LUNDI_16, AUCUNE_ERREUR).commandeIncomplete, false);
+  });
+  it('R10a : T4 ne se débloque pas (articleRecuEgalLigneCommandee reste figé), même sans erreur : commande_incomplete_r10', () => {
+    const c = commandeLue(lectures({ erreurs: AUCUNE_ERREUR, shopify: shopify({ statutExpedition: 'FULFILLED' }) }));
+    assert.deepEqual([c.commandeIncomplete, c.articleRecuEgalLigneCommandee], [false, true]);
+    const f = retenu(fil(msg({ date: new Date(MAINTENANT.getTime() - 3600_000).toISOString(), entetes: { 'authentication-results': AR_GMAIL('exemple.test') } })));
+    const erreurPreparation: SortieClassifieur = { ...suivi, intention: 'erreur_preparation' } as SortieClassifieur;
+    const s = router(construireEntree({ ...base(f), A: erreurPreparation, B: erreurPreparation, commandes: { '#15400': c } }));
+    assert.equal(s.route, 'exception');
+    assert.equal(s.motif, 'commande_incomplete_r10');
+  });
 
-  it('décor « commande complète » : créée le lundi 9, lue le dimanche 15, 11 novembre férié (3 jours ouvrés) : exception (mutants : seuil à 3, garde retirée)', () => {
-    const s = decider('2026-11-09T07:00:00Z', DIMANCHE_15, { commandeIncomplete: false });
+  // Décor nommé : commandeIncomplete forcé à false (ne prouve pas la production : les tests R10a ci-dessus la prouvent).
+  it('décor : lecture sans erreur, créée le lundi 9, lue le dimanche 15, 11 novembre férié (3 jours ouvrés) : exception (mutants : seuil à 3, garde retirée)', () => {
+    const s = decider('2026-11-09T07:00:00Z', DIMANCHE_15, AUCUNE_ERREUR);
     assert.deepEqual([s.route, s.motif, s.codeMessage], ['exception', 'commande_en_preparation_en_retard', null]);
   });
 });
@@ -952,5 +979,92 @@ describe('rebondApresNotreEnvoi (lot E, rupture 15)', () => {
   });
   it('l\'ordre du fil ne compte pas : les dates décident', () => {
     assert.equal(rebondApresNotreEnvoi(fil(bounce(), envoi(), demande()), nous('nous1'), BOITE), 'b1');
+  });
+});
+
+// R10b (D-R10b) : le manque est prouvé par les lignes seulement si le réglage `manque_prouve_par_lignes` est ouvert (question 19 ouverte : un reliquat
+// légitime donne le même écart). Chemin réel : commandeLue, construireEntree, router ; le réglage est la valeur que lit le passage (LecturesCommande).
+describe('R10b : manque pur prouvé par les lignes', () => {
+  const ligne = (codeProduit: string | null, quantite: number | null) => ({ codeProduit, quantite });
+  const COMMANDEE = [ligne('P1', 2), ligne('P2', 1)];
+  const colis90 = (lignes: ReturnType<typeof ligne>[] | null, p: Partial<ExpeditionFuturlog['colis'][number]> = {}) => ({ ...expedition().colis[0]!, codeEtat: 90, etat: 'Livré', lignes, ...p });
+  const exp90 = (colis: ExpeditionFuturlog['colis'], lignesCommande: ExpeditionFuturlog['lignesCommande'] = COMMANDEE): ExpeditionFuturlog =>
+    ({ ...expedition(), codeEtat: 90, etat: 'Livré', lignesCommande, colis });
+  const MANQUE = exp90([colis90([ligne('P1', 2)])]); // P2 n'est dans aucun colis
+  const AUCUNE: ReadonlySet<string> = new Set();
+
+  it('manquePur : lignes commandées moins expédiées, sommées sur tous les colis, dans l\'ordre de la commande', () => {
+    assert.deepEqual(manquePur(MANQUE), [{ sku: 'P2', quantite: 1 }]);
+    assert.deepEqual(manquePur(exp90([colis90([ligne('P1', 1)])])), [{ sku: 'P1', quantite: 1 }, { sku: 'P2', quantite: 1 }]);
+    assert.deepEqual(manquePur(exp90([colis90([ligne('P1', 1)]), colis90([ligne('P1', 1)])])), [{ sku: 'P2', quantite: 1 }], 'deux colis : somme');
+    assert.deepEqual(manquePur(exp90([colis90([ligne('P1', 2)])], [ligne('P1', 2), ligne('P1', 1)])), [{ sku: 'P1', quantite: 1 }], 'code répété dans la commande : somme');
+  });
+  it('manquePur : null quand rien ne manque, quand une liste n\'est pas lue, ou quand l\'écart n\'est pas un manque pur (surplus, substitution)', () => {
+    assert.equal(manquePur(exp90([colis90([ligne('P1', 2), ligne('P2', 1)])])), null, 'rien ne manque');
+    assert.equal(manquePur(exp90([colis90([ligne('P1', 2)])], null)), null, 'OrderLines non lues');
+    assert.equal(manquePur(exp90([colis90(null)])), null, 'ParcelLines non lues');
+    assert.equal(manquePur(exp90([colis90([ligne('P1', 2)]), colis90(null)])), null, 'un seul colis non lu');
+    assert.equal(manquePur(exp90([])), null, 'aucun colis : rien n\'est prouvé');
+    assert.equal(manquePur(exp90([colis90([ligne('P1', 3)])])), null, 'quantité expédiée au-dessus de la commande');
+    assert.equal(manquePur(exp90([colis90([ligne('P1', 2), ligne('P3', 1)])])), null, 'code expédié absent de la commande (substitution)');
+    assert.equal(manquePur(exp90([colis90([ligne(null, 2)])])), null, 'code illisible');
+    assert.equal(manquePur(exp90([colis90([ligne('P1', null)])])), null, 'quantité illisible');
+    assert.equal(manquePur(exp90([colis90([ligne('P1', 1)]), colis90([ligne('P1', 2)])])), null, 'somme des colis au-dessus de la commande');
+  });
+  it('manquePur : un article expédié en totalité n\'empêche pas de prouver le manque d\'un autre (mutant : >= à la place de >)', () => {
+    assert.deepEqual(manquePur(exp90([colis90([ligne('P1', 2), ligne('P2', 0)])])), [{ sku: 'P2', quantite: 1 }]);
+    assert.deepEqual(manquePur(exp90([colis90([ligne('P1', 2)])], [ligne('P1', 2), ligne('P2', 1)])), [{ sku: 'P2', quantite: 1 }]);
+  });
+
+  const lue = (p: { manqueParLignes: boolean; erreurs?: ReadonlySet<string> | null; expeditions?: ExpeditionFuturlog[]; livraisonLe?: string | null }) =>
+    commandeLue(lectures({
+      expeditions: p.expeditions ?? [MANQUE], erreurs: p.erreurs === undefined ? AUCUNE : p.erreurs, manqueParLignes: p.manqueParLignes,
+      shopify: shopify({ statutExpedition: 'FULFILLED', ...(p.livraisonLe === undefined ? {} : { livraisonLe: p.livraisonLe }) }),
+    }));
+  const erreurPreparation = { ...suivi, intention: 'erreur_preparation' } as SortieClassifieur;
+  const decider = (c: ReturnType<typeof commandeLue>) => {
+    const f = retenu(fil(msg({ date: new Date(MAINTENANT.getTime() - 3600_000).toISOString(), entetes: { 'authentication-results': AR_GMAIL('exemple.test') } })));
+    return router(construireEntree({ ...base(f), A: erreurPreparation, B: erreurPreparation, commandes: { '#15400': c } }));
+  };
+
+  it('manque pur, aucune erreur, réglage ouvert : T4 (rouge avant le lot : commande_incomplete_r10)', () => {
+    const c = lue({ manqueParLignes: true });
+    assert.deepEqual([c.articleRecuEgalLigneCommandee, c.commandeIncomplete, c.manque], [false, false, [{ sku: 'P2', quantite: 1 }]]);
+    const s = decider(c);
+    assert.deepEqual([s.route, s.codeMessage, s.motif], ['flux_3', 'T4', 'erreur_preparation_justificatifs']);
+  });
+  it('même entrée, réglage absent ou fermé : commande_incomplete_r10 (le manque est calculé, il n\'est pas utilisé ; mutant : réglage ignoré)', () => {
+    const c = lue({ manqueParLignes: false });
+    assert.deepEqual([c.articleRecuEgalLigneCommandee, c.manque], [true, [{ sku: 'P2', quantite: 1 }]]);
+    const s = decider(c);
+    assert.deepEqual([s.route, s.motif], ['exception', 'commande_incomplete_r10']);
+  });
+  it('une ligne en trop (substitution ou surplus), réglage ouvert : commande_incomplete_r10', () => {
+    for (const colis of [[colis90([ligne('P1', 2), ligne('P3', 1)])], [colis90([ligne('P1', 3)])]]) {
+      const c = lue({ manqueParLignes: true, expeditions: [exp90(colis)] });
+      assert.deepEqual([c.articleRecuEgalLigneCommandee, c.manque], [true, null]);
+      assert.equal(decider(c).motif, 'commande_incomplete_r10');
+    }
+  });
+  it('réglage ouvert mais GetOrderErrors non lu, ou n° en erreur : commande_incomplete_r10 (le manque ne lève pas R10 à lui seul)', () => {
+    for (const erreurs of [null, new Set(['#15400'])]) {
+      const c = lue({ manqueParLignes: true, erreurs });
+      assert.equal(c.commandeIncomplete, true);
+      assert.equal(decider(c).motif, 'commande_incomplete_r10');
+    }
+  });
+  it('deux entrées Futurlog pour le n° (reliquat, question 19) : aucun manque prouvé même réglage ouvert', () => {
+    const c = lue({ manqueParLignes: true, expeditions: [MANQUE, { ...MANQUE, etat: 'Reliquat' }] });
+    assert.deepEqual([c.manque, c.articleRecuEgalLigneCommandee], [null, true]);
+  });
+  it('aucune expédition lue : pas de manque, article reçu inchangé', () => {
+    const c = commandeLue(lectures({ expeditions: undefined, erreurs: AUCUNE, manqueParLignes: true }));
+    assert.deepEqual([c.manque, c.articleRecuEgalLigneCommandee], [null, true]);
+  });
+  it('livreeLe vient de Shopify ; livreeIlYaJours reste non rempli (les fenêtres du flux 4 ne changent pas)', () => {
+    const c = lue({ manqueParLignes: true, livraisonLe: '2026-11-06T08:00:00Z' });
+    assert.deepEqual([c.livreeLe, c.livreeIlYaJours], ['2026-11-06T08:00:00Z', null]);
+    assert.equal(lue({ manqueParLignes: true }).livreeLe, null);
+    assert.equal(lue({ manqueParLignes: true, livraisonLe: null }).livreeLe, null);
   });
 });

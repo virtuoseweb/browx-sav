@@ -7,6 +7,7 @@ import {
   STATUT_BROUILLON_EQUIPE, SIMULE, STATUT_ENVOI_EQUIPE, STATUT_TICKET_EQUIPE, SUJET_QUESTION_AVANT_ACHAT, TRANSPORTEUR_INCONNU, TRAITEMENT, transporteurEquipe,
 } from './vocabulaire-equipe.ts';
 import { IDENTITE } from './vocabulaire-identite.ts';
+import { minusculeInitiale } from './libelles.ts';
 import { phraseAurait, traitementEnMots } from './traitement-service.ts';
 import type { TraitementEnMots } from './traitement-service.ts';
 import type { TraitementLu } from './demandes-base.ts';
@@ -133,14 +134,16 @@ export function enBref(cle: string | null): string | null {
   return cle !== null && Object.hasOwn(EN_BREF, cle) ? EN_BREF[cle]! : null;
 }
 
+// Raison en milieu de phrase : initiale en minuscule, mais un nom propre garde sa capitale (« Futurlog a répondu »). Règle générale, sans liste : « Je vous la laisse : … »
+// n'a qu'un deux-points, donc tout mot d'équipe qui en porte déjà un (« Réclamation en cours : point d'avancement », « Livré non reçu : il manque… », espace
+// ordinaire ou insécable avant) le voit remplacé par une virgule. Un motif neuf n'oublie jamais la règle.
+const raisonEnPhrase = (m: string): string => minusculeInitiale(m).replace(/[\s\u00a0\u202f]*:[\s\u00a0\u202f]+/g, ', ');
 // Raison du passage de main, en minuscule initiale (« Je vous la laisse : photos à regarder. ») : le mot d'équipe du motif ; rien pour un motif
 // inconnu ou générique (« Demande à lire » n'apprend rien de plus que la ligne elle-même).
 export function raisonLaissee(motif: string, lecture: LectureDuMessage = {}): string | null {
   const m = raisonExacte(motif, lecture);
   if (m === null || m === PHRASES.motifALire) return null;
-  // Dans la phrase « Je vous la laisse : … », un seul deux-points : « lecture automatique en échec, à lire ».
-  const brut = m.charAt(0).toLocaleLowerCase('fr-FR') + m.slice(1);
-  return DEMANDE.laissee(motif === 'classification_absente' ? brut.replace(' : ', ', ') : brut);
+  return DEMANDE.laissee(raisonEnPhrase(m));
 }
 
 // --- Nom court : « Camille Exemple » → « Camille E. » ; un nom d'un seul mot reste entier ; une adresse n'est jamais un nom ---
@@ -398,7 +401,7 @@ export function actionsDuService(chronologie: ElementChronologie[], marques: { l
           const connue = h != null && ctx?.derniereDecision === e.id && h.getTime() <= e.le.getTime();
           texte = TRAITEMENT.rienDejaRepondu(connue ? quand(h, maintenant) : null);
         } else if (ctx?.reponseGmailLe != null && ctx.derniereDecision === e.id && ctx.reponseGmailLe.getTime() <= e.le.getTime()) texte = TRAITEMENT.rienDejaRepondu(quand(ctx.reponseGmailLe, maintenant));
-        else texte = m === null || m === PHRASES.motifALire ? DEMANDE.laisseePourVous : DEMANDE.laisseePourVousRaison(m.charAt(0).toLocaleLowerCase('fr-FR') + m.slice(1));
+        else texte = m === null || m === PHRASES.motifALire ? DEMANDE.laisseePourVous : DEMANDE.laisseePourVousRaison(raisonEnPhrase(m));
       } else {
         const aurait = executee(e.id) ? null : phraseAurait(e.routeAujourdhui, e.codeMessage, acts);
         texte = aurait === null ? DEMANDE.lu : TRAITEMENT.luEtTrieAurait(aurait);

@@ -67,7 +67,7 @@ describe('exécuteur des gestes de H12 b (lot D) sur base jetable', { skip: URL_
   let passageId: number;
   let dossierId: number;
   let decisionId: number;
-  let messages: { message: string; destinataire: string }[];
+  let messages: { message: string; destinataire: string; repondA?: string }[];
   // H13, lot X : doublures des lectures et écritures Shopify neuves (aucun appel réel).
   let montants: any;
   let job: any;
@@ -152,7 +152,7 @@ describe('exécuteur des gestes de H12 b (lot D) sur base jetable', { skip: URL_
         async lireFil(id: string) { appels.push('fil'); return id === FIL2 ? fil2 : fil; },
         async envoyer(q: any) {
           appels.push('envoyer');
-          messages.push({ message: q.corps ?? q.texte ?? JSON.stringify(q), destinataire: q.destinataire });
+          messages.push({ message: q.corps ?? q.texte ?? JSON.stringify(q), destinataire: q.destinataire, repondA: q.messageIdClient });
           return { id: `env${messages.length}`, threadId: FIL };
         },
         async commandeShopify() { appels.push('commandeShopify'); return null; },
@@ -369,11 +369,14 @@ describe('exécuteur des gestes de H12 b (lot D) sur base jetable', { skip: URL_
       assert.equal(e.comptes.geste_attente_saisie_adresse, 1);
     }
     assert.equal(await gesteA(id), 'confirme:ticket_f7', 'attend, jamais close « adresse inchangée »');
+    assert.equal((await geste(id)).detail, 'saisie_adresse_attendue', 'le marqueur est écrit sur la fiche (Journal du jour)');
     assert.deepEqual(await tickets(), []);
-    assert.deepEqual(await exceptions(), []);
+    // Lot V5 : une seule exception « adresse à saisir » (marqueur `saisie_adresse_attendue`), au premier passage ; le second n'en ajoute pas.
+    assert.deepEqual(await exceptions(), ['geste:1:saisie_adresse_attendue=geste_saisie_adresse_attendue'], 'une exception, malgré deux passages');
     commande = { ...commande, adresse: NOUVELLE };
     await ecriture('envoi').traiterGestes();
     assert.deepEqual(await tickets(), ['F7:cree:TK-1']);
+    assert.equal((await geste(id)).detail, null, 'adresse saisie : le marqueur tombe (le Journal ne la compte plus « à saisir »)');
     // Cliquée par une personne (« c'est saisi ») et pourtant inchangée : close comme avant, exception.
     await base.sql`truncate gestes, tickets, envois, intentions_action restart identity cascade`;
     await reglages({ geste_adresse: 'confirme' });
@@ -484,7 +487,7 @@ describe('exécuteur des gestes de H12 b (lot D) sur base jetable', { skip: URL_
   // Revue du lot D, S2 et S3 : la réponse d'un geste fait n'est reprise par aucune nouvelle décision du fil ; un message arrivé après (de la cliente ou de
   // l'équipe) l'annule AVEC une exception relue en base, jamais en silence (sinon personne ne sait que Futurlog a changé l'adresse sans que la cliente le sache).
   for (const [nom, suivant] of [
-    ['message de la cliente (S2)', () => msgClient('m2', '2026-11-19T10:00:00Z', 'Merci beaucoup')],
+    ['message de la cliente (S2)', () => msgClient('m2', '2026-11-19T10:00:00Z', 'Finalement, gardez l\'ancienne adresse.')],
     ['réponse de l\'équipe dans Gmail, label SENT (S3)', () => ({ ...msgClient('m2', '2026-11-19T10:00:00Z', 'C\'est noté.'), labelIds: ['SENT'], payload: { ...msgClient('m2', '2026-11-19T10:00:00Z', 'C\'est noté.').payload, headers: [{ name: 'From', value: `SAV <${BOITE}>` }, { name: 'To', value: CLIENTE }, { name: 'Subject', value: 'Re: Commande 15432' }, { name: 'Message-ID', value: '<m2@exemple.test>' }] } })],
   ] as const) {
     it(`réponse T58 d'un geste fait, ${nom} arrivé après : annulée AVEC exception envoi_annule_nouveau_message, aucun e-mail`, async () => {
@@ -499,6 +502,53 @@ describe('exécuteur des gestes de H12 b (lot D) sur base jetable', { skip: URL_
       assert.deepEqual(await lignesEnvois(), ['T58:annule:CPR_72A']);
       assert.deepEqual(await exceptionsEnvoi(), ['envoi_annule_nouveau_message'], 'exception relue en base');
       assert.deepEqual(messages, []);
+    });
+  }
+  // Lot V5 (D-V5, décision 13) : la réponse d'un geste fait (T58) suit le dernier message de la cliente quand chacun de ses messages postérieurs, citation
+  // retirée, est un remerciement seul (même prédicat que le routeur : core/route.ts remerciementSeul, images en ligne comprises) ; sinon l'annulation
+  // `nouveau_message` avec exception, comme avant.
+  const CITATION_T54 = '\n\nLe 19 novembre 2026 à 08:30, Brow.X Professionnel a écrit :\n> Nous avons demandé la modification de l\'adresse à Futurlog.';
+  const imageEnLigne = (id: string, quand: string, texte: string, ko: number) => {
+    const m = msgClient(id, quand, texte);
+    return { ...m, payload: { mimeType: 'multipart/related', headers: m.payload.headers, body: {}, parts: [
+      { mimeType: 'text/plain', headers: [], body: m.payload.body },
+      { mimeType: 'image/png', filename: 'signature.png', headers: [{ name: 'Content-Disposition', value: 'inline; filename="signature.png"' }], body: { attachmentId: `att-${id}`, size: ko * 1024 } },
+    ] } };
+  };
+  for (const [nom, suivants, issue] of [
+    ['« Merci beaucoup »', () => [msgClient('m2', '2026-11-19T10:00:00Z', 'Merci beaucoup')], 'envoye'],
+    ['« Merci » sous la citation de notre message', () => [msgClient('m2', '2026-11-19T10:00:00Z', `Merci${CITATION_T54}`)], 'envoye'],
+    // Revue de la vague 3 : une demande écrite SOUS la citation (stripQuoted ne la rend pas) n'est pas un remerciement seul : annulée avec exception, comme le routeur.
+    ['« Merci » puis la citation, puis « Et ma commande 15401 ? » dessous', () => [msgClient('m2', '2026-11-19T10:00:00Z', `Merci${CITATION_T54}\n\nEt ma commande 15401 ?`)], 'annule'],
+    ['« Merci » puis la citation, puis une demande sans « ? » dessous', () => [msgClient('m2', '2026-11-19T10:00:00Z', `Merci${CITATION_T54}\n\nAnnulez aussi ma commande 15401 svp`)], 'annule'],
+    ['deux remerciements de suite (cible : le dernier)', () => [msgClient('m2', '2026-11-19T10:00:00Z', 'Merci'), msgClient('m3', '2026-11-19T11:00:00Z', 'Merci beaucoup !')], 'envoye'],
+    ['« Merci, et l\'adresse ? » (une demande)', () => [msgClient('m2', '2026-11-19T10:00:00Z', 'Merci, et l\'adresse ?')], 'annule'],
+    ['un remerciement puis une demande', () => [msgClient('m2', '2026-11-19T10:00:00Z', 'Merci'), msgClient('m3', '2026-11-19T11:00:00Z', 'Et mon colis arrive quand ?')], 'annule'],
+    ['une demande puis un remerciement', () => [msgClient('m2', '2026-11-19T10:00:00Z', 'Et mon colis arrive quand ?'), msgClient('m3', '2026-11-19T11:00:00Z', 'Merci')], 'annule'],
+    ['« Merci » avec une image en ligne de 49 Ko (pièce possible)', () => [imageEnLigne('m2', '2026-11-19T10:00:00Z', 'Merci', 49)], 'annule'],
+    ['« Merci » avec une image en ligne de 3 Ko (signature)', () => [imageEnLigne('m2', '2026-11-19T10:00:00Z', 'Merci', 3)], 'envoye'],
+  ] as const) {
+    it(`lot V5 : réponse T58 d'un geste fait, après ${nom} de la cliente : ${issue === 'envoye' ? 'part une fois, en réponse au dernier message' : 'annulée AVEC exception envoi_annule_nouveau_message'}`, async () => {
+      await reglages({ geste_adresse: 'confirme', envoi_manuel_actif: 'oui' });
+      const id = await fiche();
+      await ecriture().traiterGestes();
+      const apres = suivants();
+      fil = decoderFil({ id: FIL, historyId: '2', messages: [msgClient('m1', '2026-11-19T08:00:00Z', 'Bonjour, je me suis trompée d\'adresse pour la commande #15432.'), ...apres] });
+      await base.sql`update gestes set constat = 'futurlog_fait', constat_par = ${MYRIAM}, constat_le = now() where id = ${id}`;
+      suivi = { etats: [30], colise: true, colis: [{ numeroSuivi: 'X1', url: null, dateExpedition: null, transporteur: 'CPR_72A' }] };
+      const e = ecriture();
+      await e.traiterGestes();
+      await e.traiterGestes();
+      assert.deepEqual([(await geste(id)).etat], ['fait']);
+      if (issue === 'envoye') {
+        assert.deepEqual(await lignesEnvois(), ['T58:envoye:CPR_72A']);
+        assert.deepEqual(await exceptionsEnvoi(), []);
+        assert.deepEqual(messages.map((m) => [m.destinataire, m.repondA]), [[CLIENTE, `<${apres.at(-1)!.id}@exemple.test>`]], 'une seule réponse, au dernier message');
+      } else {
+        assert.deepEqual(await lignesEnvois(), ['T58:annule:CPR_72A']);
+        assert.deepEqual(await exceptionsEnvoi(), ['envoi_annule_nouveau_message']);
+        assert.deepEqual(messages, []);
+      }
     });
   }
   // ---------- H13, lot X : annulation et remboursement par le service, préparation réelle ----------
@@ -756,6 +806,27 @@ describe('exécuteur des gestes de H12 b (lot D) sur base jetable', { skip: URL_
     await ecriture('envoi').apresDecision(ctx);
     assert.deepEqual(await gestesReels(), ['confirme:auto:-:-'], 'sous le plafond : née confirmée, sans clic');
     assert.deepEqual(appels, [], 'préparation : aucune écriture dehors (annulation : aucune lecture non plus)');
+  });
+  // Lot V5 : une préparation qui ne peut pas naître (décision sans dossier) ne reste pas un simple compteur : une exception du message, une seule.
+  it('lot V5 : préparation impossible (décision sans dossier) : une exception preparation_impossible_annulation, une seule malgré deux passages, aucune fiche', async () => {
+    await base.sql`update decisions set motif = 'intention_annulation_sans_flux' where id = ${decisionId}`;
+    const entree = entreeReprise('Bonjour, je souhaite annuler ma commande #15432 svp.', { intention: 'annulation', a: { numero: '15432' }, b: { numero: '15432' },
+      commande: { etat: 1, etatsColis: [], fulfillment: 'UNFULFILLED', statutFinancier: 'PAID', carrierCode: null, expedieeIlYaJours: null } as any });
+    const ctx = { passageId, mode: 'envoi', filId: FIL, messageGmail: 'm1', decisionId, rejeu: false, demandeurHache: H, entree, sortie: router(entree), commande: null, expeditions: [],
+      intentions: { A: 'annulation', B: 'annulation' } } as any;
+    await reglages({ mode_cron: 'envoi', geste_annulation: 'confirme' });
+    await base.sql`update decisions set dossier_id = null where id = ${decisionId}`;
+    try {
+      const e = ecriture('envoi');
+      await e.apresDecision(ctx);
+      await ecriture('envoi').apresDecision(ctx);
+      assert.equal(e.comptes.preparation_impossible_annulation_sans_dossier, 1);
+    } finally {
+      await base.sql`update decisions set dossier_id = ${dossierId} where id = ${decisionId}`;
+    }
+    assert.deepEqual((await base.sql`select count(*)::int n from gestes where not simule`).map((r) => r.n), [0]);
+    assert.deepEqual((await base.sql`select message_gmail, motif from decisions where route = 'exception' and motif like 'preparation_impossible_%'`).map((r) => `${r.message_gmail}=${r.motif}`),
+      ['geste:preparation:m1=preparation_impossible_annulation']);
   });
   // P1 (H13) : configuration de production, au niveau HTTP. Le vrai branchement (ecritureReelle) avec un fetch global qui note chaque requête : seuls les
   // échanges de jeton (Gmail, Shopify) sont permis ; toute autre requête (lecture, mutation, envoi, ticket) fait échouer le test. Aucune clé de
@@ -1477,6 +1548,103 @@ describe('exécuteur des gestes de H12 b (lot D) sur base jetable', { skip: URL_
     assert.equal(await gesteR(id), `confirme:attente_expedition_renvoi:${RENVOI}:-`);
     assert.deepEqual(await lignesEnvois(), ['T47:envoye:-']);
     assert.equal(appels.filter((a) => a === 'creerRenvoi').length, 0);
+  });
+
+  // Lot V2 (D-V2) : renvoi préparé par le service (manque prouvé par les lignes) : sa réponse est T64, jamais T47, par tous les chemins qui planifient la réponse.
+  async function renvoiService(): Promise<number> {
+    commande = { ...commande, client: 'gid://shopify/Customer/900', adresse: ANCIENNE, modesLivraison: [{ title: 'Point relais fictif', code: 'PR', source: 'mondial' }], attributs: [], lignes: [LIGNE_ORIGINE] };
+    suivis[RENVOI] = null;
+    const c = await creerGeste(base.db, {
+      dossierId, decisionId, filId: FIL, messageGmail: 'm1', commande: '#15432', type: 'renvoi', voie: 'ordercreate', position: 'confirme',
+      lignes: [{ sku: 'BX-KIT-01', quantite: 1 }], prepare: { par: 'service', le: HORLOGE },
+    });
+    assert.equal((await confirmerGeste(base.db, c.id, MYRIAM, HORLOGE)).ok, true);
+    return c.id;
+  }
+  it('lot V2 : renvoi préparé par le service, orderCreate accepté : T64 (phrase fixe des articles manquants, aucun n° dans le texte), jamais T47 ; T48 ensuite', async () => {
+    await reglages(OUVERT_RENVOI);
+    const id = await renvoiService();
+    creer = async () => ({ issue: 'ok', valeur: { id: 'gid://shopify/Order/5550099', numero: RENVOI } });
+    await ecriture('ombre').traiterGestes();
+    assert.equal(await gesteR(id), `confirme:attente_expedition_renvoi:${RENVOI}:-`);
+    assert.deepEqual(await lignesEnvois(), ['T64:envoye:-']);
+    assert.ok(messages.some((m) => /réexpédier l’article manquant/.test(m.message)), 'T64 : phrase fixe');
+    suivis[RENVOI] = EXPEDIE;
+    await ecriture('ombre').traiterGestes();
+    assert.deepEqual(await lignesEnvois(), ['T64:envoye:-', 'T48:envoye:-']);
+    assert.equal(appels.filter((a) => a === 'creerRenvoi').length, 1);
+  });
+  it('lot V2 : processus coupé après l\'intention puis renvoi retrouvé : T64 aussi (la marque survit à `ordercreate_ambigu`) ; renvoi donné à la main : T64', async () => {
+    await reglages(OUVERT_RENVOI);
+    const id = await renvoiService();
+    await base.sql`insert into intentions_action (commande, type, passage_id) values ('#15432', ${`geste:${id}:ordercreate`}, ${passageId})`;
+    renvoiTrouve = () => RENVOI;
+    const e = ecriture('ombre');
+    await e.reconcilier();
+    assert.equal(await gesteR(id), `confirme:attente_expedition_renvoi:${RENVOI}:-`);
+    await e.traiterGestes();
+    assert.deepEqual(await lignesEnvois(), ['T64:envoye:-']);
+    // Preuve d'orderCreate absente : une personne crée le renvoi dans Shopify et donne son n° ; la réponse reste T64.
+    await base.sql`truncate gestes, intentions_action, envois restart identity cascade`;
+    renvoiTrouve = () => null;
+    await base.sql`delete from parametres where cle = 'preuve_ordercreate_jeton'`; // preuve absente (défaut)
+    const id2 = await renvoiService();
+    await ecriture('ombre').traiterGestes();
+    assert.equal(await gesteR(id2), 'confirme:renvoi_shopify_main:-:-');
+    commandes[RENVOI] = { ...commande, id: 'gid://shopify/Order/5550099', numero: RENVOI, totalPaye: '0.00', lignes: [{ ...LIGNE_ORIGINE, quantite: 1, restante: 1 }] };
+    assert.deepEqual(await noterRenvoiMain(base.db, id2, MYRIAM, RENVOI, HORLOGE), { ok: true });
+    await ecriture('ombre').traiterGestes();
+    assert.deepEqual(await lignesEnvois(), ['T64:envoye:-']);
+  });
+  // Revue de la vague 3 (V4-T64-COUPURE-EN-ROUTE) : un renvoi automatique préparé par le service (T64) relit, avant son intention, les deux réglages du manque
+  // (`manque_prouve_par_lignes`, `renvoi_sur_manque_lignes`) ; coupé depuis la préparation, la fiche revient à confirmer, aucune intention, aucun orderCreate.
+  async function renvoiServiceAuto(): Promise<number> {
+    commande = { ...commande, client: 'gid://shopify/Customer/900', adresse: ANCIENNE, modesLivraison: [{ title: 'Point relais fictif', code: 'PR', source: 'mondial' }], attributs: [], lignes: [LIGNE_ORIGINE] };
+    suivis[RENVOI] = null;
+    const c = await creerGeste(base.db, {
+      dossierId, decisionId, filId: FIL, messageGmail: 'm1', commande: '#15432', type: 'renvoi', voie: 'ordercreate', position: 'auto',
+      lignes: [{ sku: 'BX-KIT-01', quantite: 1 }], prepare: { par: 'service', le: HORLOGE },
+    });
+    return c.id;
+  }
+  const OUVERT_MANQUE = { ...OUVERT_RENVOI_AUTO, manque_prouve_par_lignes: 'oui', renvoi_sur_manque_lignes: 'oui' };
+  for (const [cle, valeur] of [['renvoi_sur_manque_lignes', 'non'], ['manque_prouve_par_lignes', 'non']] as const) {
+    it(`revue de la vague 3 : renvoi automatique du service, ${cle} coupé avant l'appel : fiche à confirmer, aucune intention, aucun orderCreate ; cliquée par une personne : un appel`, async () => {
+      creer = async () => ({ issue: 'ok', valeur: { id: 'gid://shopify/Order/5550099', numero: RENVOI } });
+      await reglages(OUVERT_MANQUE);
+      const id = await renvoiServiceAuto();
+      assert.equal(await gesteR(id), 'confirme:ordercreate:-:-', 'née confirmée sans clic');
+      await reglages({ [cle]: valeur });
+      await ecriture('envoi').traiterGestes();
+      assert.equal(appels.filter((a) => a === 'creerRenvoi').length, 0, 'aucun orderCreate');
+      assert.deepEqual(await intentionsR(), [], 'aucune intention');
+      assert.equal(await gesteR(id), 'a_confirmer:ordercreate:-:-', 'la fiche attend un clic');
+      // Une personne la confirme : sa décision prime, le renvoi part une fois.
+      assert.equal((await confirmerGeste(base.db, id, MYRIAM, HORLOGE)).ok, true);
+      await ecriture('envoi').traiterGestes();
+      assert.equal(appels.filter((a) => a === 'creerRenvoi').length, 1, 'confirmée par une personne : un orderCreate');
+    });
+  }
+  it('revue de la vague 3 : renvoi automatique du service, les deux réglages du manque ouverts : un orderCreate (témoin)', async () => {
+    creer = async () => ({ issue: 'ok', valeur: { id: 'gid://shopify/Order/5550099', numero: RENVOI } });
+    await reglages(OUVERT_MANQUE);
+    const id = await renvoiServiceAuto();
+    await ecriture('envoi').traiterGestes();
+    assert.equal(appels.filter((a) => a === 'creerRenvoi').length, 1);
+    assert.equal(await gesteR(id), `confirme:attente_expedition_renvoi:${RENVOI}:-`);
+  });
+  it('lot V2 : T47 planifiée pour un renvoi du service (ou T64 pour celui d\'une personne) : annulée reponse_sans_geste, rien ne part', async () => {
+    await reglages(OUVERT_RENVOI);
+    const id = await renvoiService();
+    creer = async () => ({ issue: 'ok', valeur: { id: 'gid://shopify/Order/5550099', numero: RENVOI } });
+    plafondEnvois = 0; // le geste passe, la réponse attend
+    await ecriture('ombre').traiterGestes();
+    assert.deepEqual(await lignesEnvois(), ['T64:planifie:-']);
+    await base.sql`update envois set code_message = 'T47' where code_message = 'T64'`;
+    plafondEnvois = 60;
+    await ecriture('ombre').traiterGestes();
+    assert.deepEqual((await base.sql`select code_message, statut, detail from envois`).map((r) => `${r.code_message}:${r.statut}:${r.detail}`), ['T47:annule:reponse_sans_geste']);
+    assert.equal(messages.length, 0, 'aucun message');
   });
 
   it('H13 fin, P4 : T47 relue à l\'envoi : n° du renvoi effacé entre le plan et l\'envoi : annulée, rien ne part', async () => {

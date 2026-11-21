@@ -26,7 +26,7 @@ export interface DecisionSimulee {
   faitsNonDates?: boolean;
   jugement?: JugementEtape;
   // Tranche 3c, MOTEUR-SIMULE : étape du moteur de conversation (simulations.etape `moteur_*`), posée seulement pour un choix du moteur qui laisse la main
-  // aujourd'hui. `valeur` : modèle prêt, valeur à renseigner (H10) ; `nonValide` : réponse type choisie qui ne part pas encore seule (non validée, porte H8, ou encore dans MESSAGES_BLOQUES : la simulation ne garde pas les codes validés).
+  // aujourd'hui. `valeur` : modèle prêt, valeur à renseigner (H10) ; `nonValide` : réponse type choisie qui ne part pas encore seule (non validée, porte H8, ou brouillon de la marque fermé (brouillonFerme) : la simulation ne garde pas les codes validés).
   moteur?: 'valeur' | 'nonValide';
   regle?: string; // règle du routeur (H12 e, lot J3 : site d'une sortie d'exception, clé [motif, règle])
 }

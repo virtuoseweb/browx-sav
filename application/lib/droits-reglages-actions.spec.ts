@@ -37,7 +37,7 @@ const module_ = (noms: string[]): string => `data:text/javascript,${encodeURICom
 registerHooks({
   resolve(specifier, context, suite) {
     if (specifier === 'server-only') return { url: 'data:text/javascript,export {}', shortCircuit: true };
-    if (context.parentURL?.includes('/reglages/commandes-reglages.ts')) {
+    if (context.parentURL?.includes('/reglages/commandes-reglages.ts') || context.parentURL?.includes('/reglages/lecture.ts') || context.parentURL?.includes('/reglages/etat-lu.ts')) {
       if (specifier === 'next/navigation') return { url: module_(['redirect']), shortCircuit: true };
       if (specifier === 'next/cache') return { url: module_(['revalidatePath']), shortCircuit: true };
       if (specifier.endsWith('/auth.ts')) return { url: module_(['auth', 'autorisee']), shortCircuit: true };
@@ -51,6 +51,9 @@ const { changer } = await import('../app/(app)/reglages/commandes-reglages.ts');
 const { faitsReglages } = await import('./gestes-page.ts');
 const { carteAction } = await import('./actions-reglages.ts');
 const { reglagesAffiches } = await import('../../store/reglages.ts');
+const { lireReglagesPage } = await import('../app/(app)/reglages/lecture.ts');
+const { validerTexteEnVigueur } = await import('../../store/modeles.ts');
+const { empreinteModele, fichierDuModele, lireMd } = await import('../../core/modeles.ts');
 const formulaire = (champs: Record<string, string>): FormData => {
   const f = new FormData();
   for (const [k, v] of Object.entries(champs)) f.set(k, v);
@@ -121,6 +124,38 @@ describe('réglages des actions par l’action serveur, sur base jetable', { ski
     const [l] = await journal();
     assert.deepEqual({ ...l }, { auteur: SIMON, cle: 'geste_annulation', avant: null, apres: 'auto', motif: 'panneau;aucune_mesure' });
   });
+  it('V4 : choix de l’IA et brouillons de la marque par l’action serveur : ouvrir = administration et panneau ; fermer = toute l’équipe ; codes mis sous forme canonique ; journal', async () => {
+    const [ia, br] = [ancreDeCle('moteur_envoi')!, ancreDeCle('brouillons_ouverts')!];
+    // Défaut : ombre et rien d'ouvert ; ouvrir sans panneau est refusé, rien n'est écrit.
+    assert.equal(await issue(changer(formulaire({ a: ia, valeur: 'envoi', confirme: 'oui' }))), '/reglages?refus=panneau_requis');
+    assert.equal(await issue(changer(formulaire({ a: br, valeur: 't20, T19 ,T19', confirme: 'oui' }))), '/reglages?refus=panneau_requis');
+    assert.equal(await valeur('moteur_envoi'), null);
+    assert.equal(await valeur('brouillons_ouverts'), null);
+    // L'équipe ne peut ni ouvrir le choix de l'IA ni ajouter un code, même avec le panneau coché.
+    courante = MYRIAM;
+    assert.match(await issue(changer(formulaire({ a: ia, valeur: 'envoi', confirme: 'oui', panneau: 'oui' }))), /^\/reglages\?refus=/);
+    assert.match(await issue(changer(formulaire({ a: br, valeur: 'T19', confirme: 'oui', panneau: 'oui' }))), /^\/reglages\?refus=/);
+    assert.equal(await valeur('moteur_envoi'), null);
+    assert.equal(await valeur('brouillons_ouverts'), null);
+    assert.equal((await journal()).length, 0);
+    // Simon ouvre : les codes saisis sont écrits en majuscules, triés, sans doublon ; deux lignes de journal.
+    courante = SIMON;
+    assert.equal(await issue(changer(formulaire({ a: ia, valeur: 'envoi', confirme: 'oui', panneau: 'oui' }))), '/reglages?fait=moteur_envoi');
+    assert.equal(await issue(changer(formulaire({ a: br, valeur: 't20, T19 ,T19', confirme: 'oui', panneau: 'oui' }))), '/reglages?fait=brouillons_ouverts');
+    assert.equal(await valeur('moteur_envoi'), 'envoi');
+    assert.equal(await valeur('brouillons_ouverts'), 'T19,T20');
+    assert.deepEqual((await journal()).map((l) => [l.auteur, l.cle, l.avant, l.apres]), [[SIMON, 'moteur_envoi', null, 'envoi'], [SIMON, 'brouillons_ouverts', null, 'T19,T20']]);
+    // Un code inconnu ou hors T19 à T22 est refusé sans écriture.
+    assert.match(await issue(changer(formulaire({ a: br, valeur: 'T19,T99', confirme: 'oui', panneau: 'oui' }))), /^\/reglages\?refus=/);
+    assert.equal(await valeur('brouillons_ouverts'), 'T19,T20');
+    // L'équipe ferme : retour à l'ombre, liste vidée, sans panneau.
+    courante = MYRIAM;
+    assert.equal(await issue(changer(formulaire({ a: ia, valeur: 'ombre', confirme: 'oui' }))), '/reglages?fait=moteur_envoi');
+    assert.equal(await issue(changer(formulaire({ a: br, valeur: '', confirme: 'oui' }))), '/reglages?fait=brouillons_ouverts');
+    assert.equal(await valeur('moteur_envoi'), 'ombre');
+    assert.equal(await valeur('brouillons_ouverts'), '');
+    assert.deepEqual((await journal()).slice(2).map((l) => [l.auteur, l.cle, l.avant, l.apres]), [[MYRIAM, 'moteur_envoi', 'envoi', 'ombre'], [MYRIAM, 'brouillons_ouverts', 'T19,T20', '']]);
+  });
   it('H13, fin : automatique de la réponse tirée de la base, de l’adresse et du renvoi : panneau exigé, puis accepté (l’exécuteur les finit seul) ; plus aucun refus « non disponible »', async () => {
     assert.equal(await issue(changer(formulaire({ cle: 'geste_reponse_base', valeur: 'auto', confirme: 'oui' }))), '/reglages?refus=panneau_requis');
     assert.equal(await valeur('geste_reponse_base'), null);
@@ -140,6 +175,20 @@ describe('réglages des actions par l’action serveur, sur base jetable', { ski
     assert.equal(await issue(changer(formulaire({ cle: 'renvoi_apres_perte', valeur: 'oui', confirme: 'oui' }))), '/reglages?refus=panneau_requis');
     assert.equal(await issue(changer(formulaire({ cle: 'renvoi_apres_perte', valeur: 'oui', confirme: 'oui', panneau: 'oui' }))), '/reglages?fait=renvoi_apres_perte');
     assert.equal(await valeur('renvoi_apres_perte'), 'oui');
+    // R10b : manque prouvé par les lignes : protégé (administration, panneau), dans les deux sens, journalisé.
+    assert.equal(await issue(changer(formulaire({ cle: 'manque_prouve_par_lignes', valeur: 'oui', confirme: 'oui' }))), '/reglages?refus=panneau_requis');
+    assert.equal(await valeur('manque_prouve_par_lignes'), null, 'rien écrit sans panneau');
+    assert.equal(await issue(changer(formulaire({ cle: 'manque_prouve_par_lignes', valeur: 'oui', confirme: 'oui', panneau: 'oui' }))), '/reglages?fait=manque_prouve_par_lignes');
+    assert.equal(await valeur('manque_prouve_par_lignes'), 'oui');
+    assert.equal(await issue(changer(formulaire({ cle: 'manque_prouve_par_lignes', valeur: 'non', confirme: 'oui' }))), '/reglages?refus=panneau_requis', 'fermer demande aussi le panneau');
+    assert.equal(await valeur('manque_prouve_par_lignes'), 'oui');
+    // V2 : renvoi sur manque prouvé : protégé (administration, panneau), dans les deux sens, journalisé.
+    assert.equal(await issue(changer(formulaire({ cle: 'renvoi_sur_manque_lignes', valeur: 'oui', confirme: 'oui' }))), '/reglages?refus=panneau_requis');
+    assert.equal(await valeur('renvoi_sur_manque_lignes'), null, 'rien écrit sans panneau');
+    assert.equal(await issue(changer(formulaire({ cle: 'renvoi_sur_manque_lignes', valeur: 'oui', confirme: 'oui', panneau: 'oui' }))), '/reglages?fait=renvoi_sur_manque_lignes');
+    assert.equal(await valeur('renvoi_sur_manque_lignes'), 'oui');
+    assert.equal(await issue(changer(formulaire({ cle: 'renvoi_sur_manque_lignes', valeur: 'non', confirme: 'oui' }))), '/reglages?refus=panneau_requis', 'fermer demande aussi le panneau');
+    assert.equal(await valeur('renvoi_sur_manque_lignes'), 'oui');
     // H13 : périmètre du remboursement par le service : protégé (administration, panneau), dans les deux sens, journalisé avec le panneau.
     assert.equal(await issue(changer(formulaire({ cle: 'remboursement_perimetre', valeur: 'fiches_a_montant', confirme: 'oui' }))), '/reglages?refus=panneau_requis');
     assert.equal(await valeur('remboursement_perimetre'), null, 'rien écrit sans panneau');
@@ -162,6 +211,33 @@ describe('réglages des actions par l’action serveur, sur base jetable', { ski
     assert.doesNotMatch(c.effetEquipe, /répond seul/);
     await reelle!.sql`truncate appels_ia restart identity cascade`;
   });
+  // RELANCE-VALIDEE-LECTURE : `relanceValidee` de la page Réglages, lue par la vraie lecture (lecture.ts lireReglagesPage) et le vrai verbe de validation,
+  // jamais par une ligne écrite à la main. Sert la tête de page (relance comptée « part seule » seulement avec un texte de relance validé).
+  it('relanceValidee : faux sans texte validé ou avec le texte d’un autre code, vrai avec un texte de relance validé (T27), illisible quand la lecture échoue', async () => {
+    const valider = (code: Parameters<typeof fichierDuModele>[0]) => validerTexteEnVigueur(reelle!.db, { auteur: SIMON, code, attendue: empreinteModele(lireMd(fichierDuModele(code))) });
+    await reelle!.sql`truncate modeles_versions restart identity cascade`;
+    try {
+      assert.equal((await lireReglagesPage(SIMON, 'admin')).relanceValidee, false, 'aucun texte validé');
+      assert.equal((await valider('T21')).issue, 'validee');
+      assert.equal((await lireReglagesPage(SIMON, 'admin')).relanceValidee, false, 'T21 validé n’est pas une relance');
+      assert.equal((await valider('T27')).issue, 'validee');
+      assert.equal((await lireReglagesPage(SIMON, 'admin')).relanceValidee, true, 'T27 validé');
+      // Le texte de T66 se lit à part : ni T21 ni T27 ne l'ouvrent (porteT66 exige T66 lui-même).
+      assert.equal((await lireReglagesPage(SIMON, 'admin')).reclamationValidee, false, 'T21 et T27 validés ne sont pas T66');
+      assert.equal((await valider('T66')).issue, 'validee');
+      assert.equal((await lireReglagesPage(SIMON, 'admin')).reclamationValidee, true, 'T66 validé');
+      await reelle!.sql`alter table modeles_versions rename to modeles_versions_absente`;
+      try {
+        const l = await lireReglagesPage(SIMON, 'admin');
+        assert.equal(l.relanceValidee, null, 'lecture en échec : jamais faux');
+        assert.equal(l.reclamationValidee, null, 'lecture en échec : jamais faux');
+      } finally {
+        await reelle!.sql`alter table modeles_versions_absente rename to modeles_versions`;
+      }
+    } finally {
+      await reelle!.sql`truncate modeles_versions restart identity cascade`;
+    }
+  });
   it('l’équipe ne monte jamais (automatique, plafond, preuve), même panneau coché ; elle coupe', async () => {
     courante = MYRIAM;
     // H13, fin (§4) : plafonds de la base : l'équipe les baisse, jamais ne les monte.
@@ -182,7 +258,7 @@ describe('réglages des actions par l’action serveur, sur base jetable', { ski
       await reelle!.sql`delete from parametres where cle = ${cle}`;
       await reelle!.sql`delete from journal_reglages where cle = ${cle}`;
     }
-    for (const [cle, v] of [['geste_remboursement', 'auto'], ['remboursement_auto_max_centimes', '5000'], ['preuve_refundcreate', 'oui'], ['geste_adresse', 'confirme']] as const) {
+    for (const [cle, v] of [['geste_remboursement', 'auto'], ['remboursement_auto_max_centimes', '5000'], ['preuve_refundcreate', 'oui'], ['geste_adresse', 'confirme'], ['manque_prouve_par_lignes', 'oui'], ['renvoi_sur_manque_lignes', 'oui']] as const) {
       assert.equal(await issue(changer(formulaire({ cle, valeur: v, confirme: 'oui', panneau: 'oui' }))), '/reglages?refus=reserve_admin', cle);
       assert.equal(await valeur(cle), null, cle);
     }

@@ -27,7 +27,7 @@ describe('migration 0056 : fichier, journal et schéma', () => {
   });
   it('journal : idx 56 à la suite de 0055, date croissante, suivie de 0057 (juge v2)', () => {
     const i = JOURNAL.findIndex((x) => x.tag === '0056_h13_conversation_figee');
-    assert.deepEqual([JOURNAL[i - 1]!.tag, JOURNAL[i]!.idx, JOURNAL[i]!.when, i], ['0055_h13_base_auto', 56, QUAND, JOURNAL.length - 2]);
+    assert.deepEqual([JOURNAL[i - 1]!.tag, JOURNAL[i]!.idx, JOURNAL[i]!.when, i], ['0055_h13_base_auto', 56, QUAND, 56]); // les lots suivants (0057, 0058 : lot V3a) s'ajoutent après : le rang ne dépend pas de la fin du journal
     assert.equal(JOURNAL[i + 1]!.tag, '0057_juge_v2');
     assert.ok(JOURNAL[i]!.when > JOURNAL[i - 1]!.when);
   });

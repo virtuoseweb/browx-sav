@@ -67,6 +67,14 @@ const FAQ: readonly CodeCondition[] = [
 ];
 
 export const CATALOGUE: readonly FicheModele[] = [
+  // Lot V4 (D-V4) : T15 entre au catalogue pour une question libre sur un produit (sans formulaire : le routeur ne la lit que par la catégorie du formulaire,
+  // motif `question_produit_attente`). Motif propre `question_produit_libre`, jamais émis par le routeur (nœud « moteur » du graphe, core/route/graphe.ts) ;
+  // le passage la planifie comme T15, et tenterBase (jobs/actions.ts) peut la remplacer par la réponse tirée de la base en position automatique.
+  {
+    code: 'T15', role: 'accuse', description: 'question libre sur un produit de la marque, sans commande : accusé de réception, l\'équipe répondra', etapesEntree: ['initiale'],
+    intentions: ['autre_sav'], conditions: [...FAQ], variables: {}, operations: [], processusAttendu: ['information_produit', 'autre'],
+    routeChoisie: 'modele_brow_x', motifChoisi: 'question_produit_libre', regleChoisie: '§3.1 question produit libre, T15 (lot V4)', atteignable: true, porteNumeroLienOuPrenom: false,
+  },
   {
     code: 'T19', role: 'reponse', description: 'délai de livraison d\'un colis en transit', etapesEntree: ['initiale'], intentions: ['suivi_colis'],
     conditions: ['identite_confirmee', 'commande_ancree', 'aucune_famille', 'aucun_signal', 'sans_sous_type', 'premier_message', 'aucun_remboursement'],

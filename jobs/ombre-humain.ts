@@ -120,7 +120,13 @@ export function lireOptionsOmbre(argv: string[], env: Record<string, string | un
 // Futurlog lu une seule fois par exécution, quel que soit le nombre de cibles (une lecture des 60 jours par appel d'executerPassage sinon).
 export function lectureFuturlogUnique(base: Sources): Sources {
   let lu: ReturnType<Sources['lireExpeditions']> | null = null;
-  return { ...base, lireExpeditions: (depuis) => (lu ??= base.lireExpeditions(depuis)) };
+  let erreurs: ReturnType<NonNullable<Sources['lireErreursCommandes']>> | null = null;
+  const lireErreursCommandes = base.lireErreursCommandes;
+  return {
+    ...base,
+    lireExpeditions: (depuis) => (lu ??= base.lireExpeditions(depuis)),
+    ...(lireErreursCommandes ? { lireErreursCommandes: () => (erreurs ??= lireErreursCommandes()) } : {}),
+  };
 }
 
 // Les seules cibles, sans liste Gmail ; le fil lu est celui du rang simulé (jobs/ombre-rangs.ts) et la réponse de l'équipe de ce rang (identifiant et

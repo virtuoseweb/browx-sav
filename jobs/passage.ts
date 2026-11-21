@@ -50,14 +50,15 @@ import { formaterNumero } from '../core/route/numero.ts';
 import type { AutreCommande, CommandeLue, Entree, EtatFil, Sortie, SortieClassifieur } from '../core/route/types.ts';
 import { ErreurGmail, accessToken, getAttachment, getThread, listThreads } from '../connectors/gmail.ts';
 import type { FilGmail, FilListe } from '../connectors/gmail.ts';
-import { ErreurAuthFuturlog, indexerParNumero, lireExpeditions } from '../connectors/futurlog.ts';
+import { ErreurAuthFuturlog, indexerParNumero, lireErreursCommandes, lireExpeditions } from '../connectors/futurlog.ts';
 import type { ExpeditionFuturlog } from '../connectors/futurlog.ts';
 import { ErreurAuthShopify, ErreurShopify, FENETRE_JOURS, clientParNomExact, clientsDesCommandes, commandeParNom, commandesDuClient, montantsDeCommande, obtenirJeton, suiviDeCommande } from '../connectors/shopify.ts';
 import type { CommandeShopify, MontantsShopify, SuiviShopify } from '../connectors/shopify.ts';
 import { executerEnquetes } from '../core/enquete.ts';
 import { executerSousCategories } from '../core/sous-categorie.ts';
 import { budgetNeuf, lirePiecesDuFil } from '../core/lecture-pieces.ts';
-import { choisirModele, deciderMoteur, moteurActif } from '../core/moteur.ts';
+import { budgetMoteurNeuf, choisirModele, deciderMoteur, moteurActif } from '../core/moteur.ts';
+import { CATALOGUE } from '../core/route/catalogue.ts';
 import type { BudgetMoteur, ChoisirModele, ChoixMoteur } from '../core/moteur.ts';
 import type { AppelPiece, BudgetPieces, ClientPieces, DescriptionPiece } from '../core/lecture-pieces.ts';
 import { contexteDesPieces, contexteLecture } from '../core/route/pieces.ts';
@@ -72,7 +73,7 @@ import { SANS_REGLAGE } from '../core/futurlog-mail.ts';
 import type { ReglagesMailFuturlog } from '../core/futurlog-mail.ts';
 import { depotEnqueteReel, lireReglagesFuturlog, rattacherMailFuturlog } from '../store/enquetes.ts';
 import { depotSousCategoriesReel } from '../store/sous-categories.ts';
-import { enregistrerAppel, journaliserCoutsDuPassage } from '../store/appels-ia.ts';
+import { enregistrerAppel, journaliserCoutsDuPassage, lireCouts } from '../store/appels-ia.ts';
 import { ajouterComptesAuPassage, depotPropositionReel } from '../store/propositions.ts';
 import type { IssueRattachement } from '../store/enquetes.ts';
 import { createClient } from '../eval/classify-run.ts';
@@ -90,7 +91,7 @@ import type { IdentiteClient, SourcesIdentite } from './identite.ts';
 import { garderEtatsFuturlog, lignesEtatsFuturlog } from '../store/etats-futurlog.ts';
 import type { LigneEtatFuturlog } from '../store/etats-futurlog.ts';
 import { appliquerMigrations } from '../store/migrer.ts';
-import { empreinteConfiguration, lecturePiecesOuverte } from '../store/modeles.ts';
+import { brouillonsOuverts as lireBrouillonsOuverts, codesIncomplets, codesValides, empreinteConfiguration, lecturePiecesOuverte, manqueParLignesOuvert, moteurEnvoiOuvert, renvoiSurManqueOuvert } from '../store/modeles.ts';
 import { MESSAGE_FIL_VIDE, MODES_PASSAGE, ecartes as ecartesTable, observationsColis } from '../store/schema.ts';
 import type { AuteurMessage, ModePassage, StatutEnvoiManuel } from '../store/schema.ts';
 import {
@@ -300,6 +301,8 @@ export interface Sources extends SourcesIdentite {
   listerFils(requete: string): Promise<FilListe[]>; // id et historyId de chaque fil listé
   lireFil(id: string): Promise<FilGmail>;
   lireExpeditions(depuis: Date): Promise<ExpeditionFuturlog[]>;
+  // GetOrderErrors (R10, lecture seule) : n° des commandes en erreur ; null = lecture impossible ou forme inconnue. Absent : null (prudent).
+  lireErreursCommandes?(): Promise<ReadonlySet<string> | null>;
   commandeParNom(nom: string): Promise<CommandeShopify | null>;
   commandesDuClient(email: string, maintenant: Date): Promise<CommandeShopify[]>;
   classifierA(e: EntreeA): Promise<ResultatClassifieur>;
@@ -351,7 +354,7 @@ export interface Stockage {
   // Lot IA-2 : rattache un e-mail Futurlog lu (authentifié, n° de ticket unique dans le corps) au dossier de son ticket (store/enquetes.ts).
   // Jamais en rejeu. Optionnel : un faux stockage de test sans lui ne rattache rien.
   // Lot A2 : `ctx` porte le passage et la version de l'exception `mail_futurlog_a_lire` (écrite par le magasin pour tout mail neuf autre que `recue`).
-  rattacherMailFuturlog?(m: Extract<MailFuturlog, { type: 'lu' }>, ctx: { passageId: number; versionRouteur: string }): Promise<IssueRattachement>;
+  rattacherMailFuturlog?(m: Extract<MailFuturlog, { type: 'lu' }>, ctx: { passageId: number; versionRouteur: string; compter?: (nom: string) => void }): Promise<IssueRattachement>;
   // Lot A2 : formules et séparateur des e-mails Futurlog réglés (store/enquetes.ts lireReglagesFuturlog), lus au début du passage. Jamais en rejeu.
   // Absent : aucun réglage (tout mail lu est `autre`, donc à lire par l'équipe).
   reglagesFuturlog?(): Promise<ReglagesMailFuturlog>;
@@ -421,10 +424,11 @@ export interface ParametresPassage {
   // fil lu comme avant) ; `faitsLus` reçoit, pour chaque décision, si elle a lu un fait modifiable (faitsModifiablesLus). Un passage réel les ignore.
   etatSimule?: EtatSimule | null;
   faitsLus?: (filId: string, lus: boolean) => void;
-  // Moteur de conversation (lot 3, tranche 2) : posé par l'ombre seule (jobs/ombre-humain.ts), JAMAIS par main (test de source, jobs/passage-moteur.test.ts).
-  // Absent : le routeur rend les sorties d'avant la tranche (Entree.moteurActif absent), aucun appel ; sa présence vaut interrupteur moteur_actif ouvert (lu par l'ombre). `valides` : codes
-  // validés (porte H8) ; `ombre` : un code non validé reste admissible (route du jour : exception) ; `budget` : partagé par l'exécution (plafond, arrêt).
-  moteur?: { valides: ReadonlySet<string>; incomplets?: ReadonlySet<string>; ombre: boolean; budget: BudgetMoteur; ecrireAppel?: (r: ResultatStructure<ChoixMoteur>) => Promise<unknown> };
+  // Moteur de conversation : posé par l'ombre (jobs/ombre-humain.ts : `ombre` vrai, jamais d'envoi) et, lot V4, par main seulement sous `moteur_actif` ET
+  // `moteur_envoi` = `envoi` (moteurDuPassage : `ombre` faux, `envoi` vrai). Absent : le routeur rend les sorties d'avant la tranche (Entree.moteurActif absent), aucun appel.
+  // `valides` : codes validés (porte H8) ; `ombre` : un code non validé reste admissible (route du jour : exception) ; `envoi` : un choix validé et ouvert reçoit une
+  // date d'envoi (jobs/actions.ts le relit avant de le planifier et avant l'envoi) ; `budget` : partagé par l'exécution (plafond, arrêt).
+  moteur?: { valides: ReadonlySet<string>; incomplets?: ReadonlySet<string>; ombre: boolean; envoi?: boolean; budget: BudgetMoteur; ecrireAppel?: (r: ResultatStructure<ChoixMoteur>) => Promise<unknown> };
   apresDecision?: (c: ContexteDecision) => Promise<void>;
   // Réponse tirée de la base de connaissance, EN OMBRE (H12 d, conception `connaissance.md` §5.4) : posée par l'ombre seule (jobs/ombre-humain.ts,
   // interrupteur connaissance_ombre_active), JAMAIS par main (test de source, jobs/passage-connaissance.test.ts). Appelée après le moteur avec la
@@ -462,6 +466,26 @@ export interface ParametresPassage {
   // Lot L5 (L5-PASSAGE-STOCKE) : réglages `reponse_reclamation_en_cours` et `cloture_sur_remerciement` (core/gestes-positions.ts), lus une fois par passage
   // par main, transmis au routeur (route du jour de T66 et de la clôture sur remerciement). Absents : coupés (routeur d'avant).
   reglagesReponses?: { reponseReclamation: boolean; clotureFormule: boolean };
+  // Lot R10b (`manque_prouve_par_lignes`, lu une fois par passage par main, il entre dans l'empreinte) : vrai, une ligne commandée absente des colis de
+  // Futurlog vaut erreur de préparation (jobs/entree.ts commandeLue). Absent : fermé (l'article reçu reste égal à la ligne commandée, routeur d'avant).
+  manqueParLignes?: boolean;
+  // Lot V2 (`renvoi_sur_manque_lignes` avec `geste_renvoi` non coupé, store/modeles.ts renvoiSurManqueOuvert, lu une fois par passage par main, il entre dans
+  // l'empreinte) : vrai, un manque prouvé par les lignes mène au renvoi puis à T64 (core/route.ts, Contexte.renvoiSurManque). Absent : fermé, T4 comme avant.
+  renvoiSurManque?: boolean;
+  // Lot V4 (`brouillons_ouverts`, store/modeles.ts brouillonsOuverts, lu une fois par passage par main, il entre dans l'empreinte) : codes de T19 à T22 ouverts
+  // (Contexte.brouillonsOuverts, core/route.ts). Absent : tous fermés.
+  brouillonsOuverts?: readonly string[];
+}
+// Lot V4 : moteur du passage réel. Lu une fois par passage par main : `moteurEnvoi` = `moteur_actif` oui ET `moteur_envoi` `envoi` (store/modeles.ts moteurEnvoiOuvert).
+// Fermé : aucun moteur (routeur d'avant, aucun appel). Ouvert : l'IA choisit parmi les modèles validés (`ombre` faux), le choix reçoit une date d'envoi (`envoi` vrai).
+// Le plafond mensuel atteint laisse le moteur ouvert mais sans appel (budget `plafondMensuelAtteint`, compté `moteur_plafond_routage`) : le routeur d'avant décide.
+export function moteurDuPassage(
+  r: { moteurEnvoi: boolean; valides: ReadonlySet<string>; incomplets?: ReadonlySet<string>; plafondMensuelAtteint: boolean },
+  ecrireAppel?: (x: ResultatStructure<ChoixMoteur>) => Promise<unknown>,
+  budget: BudgetMoteur = budgetMoteurNeuf(r.plafondMensuelAtteint),
+): ParametresPassage['moteur'] | undefined {
+  if (!r.moteurEnvoi) return undefined;
+  return { valides: r.valides, ...(r.incomplets ? { incomplets: r.incomplets } : {}), ombre: false, envoi: true, budget, ...(ecrireAppel ? { ecrireAppel } : {}) };
 }
 export type OutilsDuPassage = Omit<OutilsEnquete, 'client'> & { noms: (filId: string) => string[] };
 
@@ -580,6 +604,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
   // Chaque commande lue est observée, pour dater les changements d'état (immobilité, colisage) d'un passage à l'autre.
   const expeditions = await sources.lireExpeditions(fenetre);
   const index = indexerParNumero(expeditions);
+  const erreurs = sources.lireErreursCommandes ? await sources.lireErreursCommandes() : null;
   const vues = [...index].map(([n, liste]) => vueDeExpeditions(n, liste)).filter((v): v is VueColis => v !== null);
   const observations = await stockage.observer(vues, maintenant);
   compter('commandes_futurlog', index.size);
@@ -672,7 +697,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
       if (s === null) continue; // introuvable : le routeur sort en exception numero_introuvable s'il retient ce n°
       const casEnregistre = rejeu === null && await stockage.autreCasSurCommande(f.filId, numero, fenetre);
       commandes[numero] = commandeLue({
-        numero, shopify: s, expeditions: index.get(numero), observation: observations.get(numero) ?? null, demandeur: f.demandeur,
+        numero, shopify: s, expeditions: index.get(numero), erreurs, manqueParLignes: p.manqueParLignes === true, observation: observations.get(numero) ?? null, demandeur: f.demandeur,
         autresLues, casEnregistre, maintenant,
       });
     }
@@ -806,7 +831,8 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
         };
       let base = {
         fil: f, maintenant, passage: p.passage, rang, commandes: lectures.commandes, autresCommandes: lectures.autres, historiqueLu: lectures.autresLues, numerosConnusBase: connus,
-        ...(p.reglagesReponses === undefined ? {} : { reglages: p.reglagesReponses }),
+        ...(p.reglagesReponses === undefined ? {} : { reglages: p.reglagesReponses }), ...(p.renvoiSurManque === true ? { renvoiSurManque: true } : {}),
+        ...(p.brouillonsOuverts === undefined ? {} : { brouillonsOuverts: p.brouillonsOuverts }),
       };
       // Premier routage sans classifieur : exclusion, fil humain, texte trop court… décident avant A et B, sans coût.
       let entreeSans = avecLecture(construireEntree({ ...base, A: null, B: null, doublons: { autresFils: 0, elu: true }, stocke: avant }));
@@ -1082,7 +1108,8 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
         fil: x.f, maintenant, passage: p.passage, rang: x.rang, A: x.A, B: x.B, commandes, autresCommandes: x.lectures.autres, historiqueLu: x.lectures.autresLues,
         doublons: nonAuthentifie ? { autresFils: 0, elu: true } : doublons.get(x.f.filId)!,
         numerosConnusBase: [...new Set([...x.connus, ...duDemandeur])].sort(), stocke: x.stocke,
-        ...(p.reglagesReponses === undefined ? {} : { reglages: p.reglagesReponses }),
+        ...(p.reglagesReponses === undefined ? {} : { reglages: p.reglagesReponses }), ...(p.renvoiSurManque === true ? { renvoiSurManque: true } : {}),
+        ...(p.brouillonsOuverts === undefined ? {} : { brouillonsOuverts: p.brouillonsOuverts }),
       }));
       if (x.pieces !== undefined) entree = { ...entree, pieces: x.pieces }; // G4 : codes lus à la préparation, jamais relus
       // Moteur (lot 3, tranche 2) : interrupteur et budget lus au routage final seulement ; absent, l'entrée d'avant (aucune clé posée).
@@ -1112,7 +1139,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
     if (!nonAuthentifie && p.moteur !== undefined && sources.choisirModele !== undefined && sortie.diagnostic.reprise !== undefined) {
       const m = p.moteur;
       sortie = await deciderMoteur({
-        sortie, entree, message: { objet: objetClassifieur(x.f), texte: texteClassifieur(x.f) }, valides: m.valides, ombre: m.ombre, budget: m.budget, ...(m.incomplets ? { incomplets: m.incomplets } : {}),
+        sortie, entree, message: { objet: objetClassifieur(x.f), texte: texteClassifieur(x.f) }, valides: m.valides, ombre: m.ombre, envoi: m.envoi === true, budget: m.budget, ...(m.incomplets ? { incomplets: m.incomplets } : {}),
         choisir: sources.choisirModele, compter, ...(m.ecrireAppel ? { ecrireAppel: m.ecrireAppel } : {}),
       });
     }
@@ -1157,7 +1184,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
     }
     if (!stockage.rattacherMailFuturlog) continue;
     try {
-      compter(`mail_futurlog_${await stockage.rattacherMailFuturlog(m, { passageId: p.passageId, versionRouteur })}`);
+      compter(`mail_futurlog_${await stockage.rattacherMailFuturlog(m, { passageId: p.passageId, versionRouteur, compter })}`);
     } catch {
       compter('mail_futurlog_en_echec');
     }
@@ -1569,6 +1596,7 @@ export async function sourcesReelles(c: Config): Promise<Sources> {
     // Nos brouillons de test (DRAFT, ligne de test) ne sont ni l'équipe ni la cliente : sans ce filtre, le fil passerait HUMAIN.
     lireFil: (id) => getThread(gmail, id).then(sansNosBrouillons),
     lireExpeditions: (depuis) => lireExpeditions(futurlog, depuis),
+    lireErreursCommandes: () => lireErreursCommandes(futurlog),
     commandeParNom: (nom) => commandeParNom(shopify, jeton, nom),
     commandesDuClient: (email, maintenant) => commandesDuClient(shopify, jeton, email, maintenant),
     clientsDesCommandes: (numeros) => clientsDesCommandes(shopify, jeton, numeros),
@@ -1732,12 +1760,23 @@ export async function main(argv: string[], env: Record<string, string | undefine
       // Une seule version pour tout le passage, modèles et modes compris, lue après les migrations (table modeles_versions, 0013).
       // Lecture des pièces par l'IA : lue une seule fois par passage, cette valeur entre dans l'empreinte et règle le passage.
       const piecesOuvertes = await lecturePiecesOuverte(base.db);
-      const versionRouteur = versionDuRouteur(undefined, await empreinteConfiguration(base.db, undefined, piecesOuvertes));
+      const manqueParLignes = await manqueParLignesOuvert(base.db);
+      const renvoiSurManque = await renvoiSurManqueOuvert(base.db);
+      // Lot V4 : `moteur_envoi` (avec `moteur_actif`) et `brouillons_ouverts`, lus une fois par passage ; ils entrent dans l'empreinte (la décision change).
+      const moteurEnvoi = await moteurEnvoiOuvert(base.db);
+      const brouillonsOuverts = await lireBrouillonsOuverts(base.db);
+      const versionRouteur = versionDuRouteur(undefined, await empreinteConfiguration(base.db, undefined, piecesOuvertes, manqueParLignes, renvoiSurManque, moteurEnvoi, brouillonsOuverts));
       // Lot L5 : réglages de la conversation lus une fois par passage ; valeur inconnue : la lecture lève (aucun passage, jamais une position supposée).
       const position = async (cle: string): Promise<boolean> => deuxPositionsDeValeur(cle, (await requeteParametre(base.db, cle))[0]?.valeur ?? null) === 'auto';
       const reglagesReponses = { reponseReclamation: await position(CLE_REPONSE_RECLAMATION), clotureFormule: await position(CLE_CLOTURE_FORMULE) };
       const plan = planDuPassage(choix, mode, rejeu);
       const passageId = await demarrerPassage(base.db, mode, planifie, plan.marqueur);
+      // Lot V4 : moteur du passage réel (hors rejeu : le rejeu ne planifie rien). Codes validés, valeurs à renseigner et plafond mensuel lus une fois ; plafond illisible :
+      // tenu pour atteint (aucun appel). Chaque appel écrit sa ligne appels_ia (usage `moteur`).
+      const moteur = rejeu === null && moteurEnvoi ? moteurDuPassage({
+        moteurEnvoi, valides: await codesValides(base.db), incomplets: await codesIncomplets(base.db, CATALOGUE.map((f) => f.code)),
+        plafondMensuelAtteint: await lireCouts(base.db, new Date()).then((c) => c.etat === 'atteint', () => true),
+      }, (x) => enregistrerAppel(base.db, { usage: 'moteur', modele: x.modele, jetons: x.usage, passageId })) : undefined;
       // Rejeu : marqué dès l'ouverture, pour qu'un passage arrêté en cours (décisions -rejeu déjà en base) le porte aussi.
       let comptes: Record<string, number> = rejeu === null ? { ...plan.marqueur } : { rejeu: 1, jours: rejeu };
       let ecriture: Ecriture | null = null;
@@ -1779,7 +1818,7 @@ export async function main(argv: string[], env: Record<string, string | undefine
         apresVerrou = () => proposerApresVerrou(base.db, passageId, suite);
         const bilan = await executerPassage(sources, stockageReel(base.db), {
           boite: config.SAV_MAILBOX, maintenant, curseur, passageId, passage, versionRouteur, mode, modesFlux, apresDecision, rejeu, filsManuels, fil: filCible,
-          reglagesReponses,
+          reglagesReponses, manqueParLignes, renvoiSurManque, brouillonsOuverts, moteur,
           sousCategories: rejeu === null ? (c) => executerSousCategories(depotSousCategoriesReel(base.db), claudeEnquete, c) : undefined,
           lecturePieces: { active: piecesOuvertes, ecrireAppel: (a) => enregistrerAppel(base.db, { usage: 'pieces', modele: a.modele, jetons: a.jetons, passageId }) },
           fils: ciblesCampagne, enquetes,
