@@ -4,18 +4,20 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import {
-  CONSTATS_GESTE, ETAPES_GESTE, ETATS_GESTE, ETATS_OUVERTS_GESTE, VOIES_GESTE, conclureGeste, constatDuSuivi, effetReel, etapeInitiale, etapeParUnePersonne,
-  etapeSuivante, gestePermis, plafondsPermis, porteReponseGeste, preparationReelle, nomTransporteur,
+  CONSTATS_CLIC, CONSTATS_GESTE, ETAPES_GESTE, ETATS_GESTE, ETATS_OUVERTS_GESTE, VOIES_GESTE, articlesRenvoyes, conclureGeste, conclureRenvoi, constatDuSuivi,
+  effetReel, etapeInitiale, etapeParUnePersonne, etapeSuivante, gestePermis, lignesDuRenvoi, plafondsPermis, porteReponseGeste, preparationReelle,
+  nomTransporteur, renvoiMainConforme,
 } from './gestes.ts';
+import type { LigneOrigine } from './gestes.ts';
 import type { EntreeConclusion, EtatReglages, FaitsShopifyGeste, PorteReponse, ReglagesPorte, RelectureGeste } from './gestes.ts';
 import * as positions from './gestes-positions.ts';
 import {
-  AUCUNE_PREUVE, CLES_GESTES, CLES_POSITION, CLES_PREUVES_LISTE, CLES_PLAFONDS, CLE_GESTE_REPONSE_BASE, DEFAUTS_POSITION, PLAFOND_BASE_JOUR, PLAFOND_BASE_PASSAGE,
-  POSITIONS_GESTE, TYPES_GESTE, disjoncteurGestesOuvert, ecritureProtegee, plafondActionDeValeur, positionDeValeur, preuveDeValeur,
+  AUCUNE_PREUVE, CLES_GESTES, CLES_POSITION, CLES_PREUVES_LISTE, CLES_PLAFONDS, CLES_PLAFONDS_BASE, CLE_GESTE_REPONSE_BASE, DEFAUTS_POSITION, DEFAUT_BASE_PAR_JOUR, DEFAUT_BASE_PAR_PASSAGE,
+  POSITIONS_GESTE, TYPES_GESTE, CLE_RENVOI_APRES_PERTE, disjoncteurGestesOuvert, ecritureProtegee, renvoiApresPerteDeValeur, plafondActionDeValeur, plafondBaseDeValeur, positionDeValeur, preuveDeValeur,
 } from './gestes-positions.ts';
 import { CLE_GESTE_REPONSE_BASE as CLE_BASE_CONNAISSANCE, POSITIONS_GESTE as POSITIONS_BASE } from '../store/connaissance-reglages.ts';
 import { rendreNouveauDe } from './modeles.ts';
-import { PLAFOND_BASE_JOUR as JOUR_REPONSE, PLAFOND_BASE_PASSAGE as PASSAGE_REPONSE } from './connaissance-reponse.ts';
+import { compteurBase, DEFAUT_BASE_PAR_JOUR as JOUR_REPONSE, DEFAUT_BASE_PAR_PASSAGE as PASSAGE_REPONSE } from './connaissance-reponse.ts';
 
 const SHOPIFY: FaitsShopifyGeste = { annulee: false, expedition: 'UNFULFILLED', financier: 'PAID', rembourse: false, retour: false };
 const annulation = (p: Partial<Extract<EntreeConclusion, { demande: 'annulation' }>> = {}): EntreeConclusion => ({
@@ -27,10 +29,6 @@ const modification = (p: Partial<Extract<EntreeConclusion, { demande: 'modificat
   demande: 'modification', motifRouteur: 'intention_modification_sans_flux', voieIdentite: 1, intentionA: 'modification', intentionB: 'modification',
   texte: 'Bonjour, je me suis trompée d\'adresse de livraison pour la commande 15432.', numero: '#15432', noms: [], commandesAncrees: 1, lexiqueAdresse: true,
   futurlog: { etat: 1, colis: false }, shopify: SHOPIFY, ...p,
-});
-const renvoi = (p: Partial<Extract<EntreeConclusion, { demande: 'renvoi' }>> = {}): EntreeConclusion => ({
-  demande: 'renvoi', constat: 'futurlog_reconnait_erreur', ticketF2Cree: true, ticketPerteCree: false, renvoiApresPerteRenseigne: false,
-  lignes: [{ sku: 'BX-KIT-01', quantite: 1 }], shopify: SHOPIFY, ...p,
 });
 const aucun = (e: EntreeConclusion) => { const c = conclureGeste(e); return 'aucun' in c ? c.aucun : `geste:${c.type}:${c.voie}`; };
 
@@ -69,7 +67,9 @@ describe('positions et clés des actions (H12 f, H13)', () => {
     assert.throws(() => plafondActionDeValeur('gestes_max_par_jour', '51'), /hors bornes/);
     assert.equal(plafondActionDeValeur('remboursement_auto_max_centimes', '100000'), 100000);
     assert.throws(() => plafondActionDeValeur('remboursement_auto_max_centimes', '100001'), /hors bornes/);
-    assert.throws(() => plafondActionDeValeur('reponse_base_auto_max_jour', '31'), /hors bornes/);
+    // H13, fin (§4) : la borne du plafond propre à l'automatique passe de 30 à 100 (l'effectif est le plus petit des deux plafonds du jour).
+    assert.equal(plafondActionDeValeur('reponse_base_auto_max_jour', '100'), 100);
+    assert.throws(() => plafondActionDeValeur('reponse_base_auto_max_jour', '101'), /hors bornes/);
     for (const v of ['0', '-1', '1.5', ' 5', '05', 'Aucun', '']) assert.throws(() => plafondActionDeValeur('gestes_max_par_jour', v), /plafond/, v);
     assert.throws(() => plafondActionDeValeur('plafond_inconnu', '5'), /clé inconnue/);
   });
@@ -87,10 +87,33 @@ describe('positions et clés des actions (H12 f, H13)', () => {
       assert.equal(ecritureProtegee(c, 'confirme'), false, c);
     }
     for (const [c, v] of [['envoi_actif', 'oui'], ['mode_cron', 'envoi'], ['disjoncteur_gestes', 'ferme']]) assert.equal(ecritureProtegee(c!, v!), false, c);
+    // H13, fin (§5.2) : réexpédition après une perte, réglage d'argent : protégée dans les deux sens.
+    for (const v of ['oui', 'non']) assert.equal(ecritureProtegee(CLE_RENVOI_APRES_PERTE, v), true, v);
   });
-  it('plafonds de la réponse tirée de la base : une seule source (core/connaissance-reponse.ts les réexporte)', () => {
-    assert.deepEqual([PLAFOND_BASE_PASSAGE, PLAFOND_BASE_JOUR], [5, 30]);
-    assert.deepEqual([PASSAGE_REPONSE, JOUR_REPONSE], [PLAFOND_BASE_PASSAGE, PLAFOND_BASE_JOUR]);
+  it('renvoi après une perte : absent ou `non` = non réglé ; `oui` = réglé ; toute autre valeur lève', () => {
+    assert.equal(CLE_RENVOI_APRES_PERTE, 'renvoi_apres_perte');
+    assert.deepEqual([renvoiApresPerteDeValeur(null), renvoiApresPerteDeValeur('non'), renvoiApresPerteDeValeur('oui')], [false, false, true]);
+    assert.throws(() => renvoiApresPerteDeValeur('Oui'), /inconnue/);
+  });
+  it('H13, fin (§4) : plafonds de la réponse tirée de la base, réglages visibles : absents = défauts 5 et 30 (jamais null), bornes, illisible lève', () => {
+    assert.deepEqual([DEFAUT_BASE_PAR_PASSAGE, DEFAUT_BASE_PAR_JOUR], [5, 30]);
+    assert.deepEqual([PASSAGE_REPONSE, JOUR_REPONSE], [DEFAUT_BASE_PAR_PASSAGE, DEFAUT_BASE_PAR_JOUR], 'core/connaissance-reponse.ts réexporte les mêmes');
+    assert.equal(compteurBase(1, 0).plafondJour, DEFAUT_BASE_PAR_JOUR);
+    assert.deepEqual([...CLES_PLAFONDS_BASE], ['reponse_base_max_par_passage', 'reponse_base_max_par_jour']);
+    assert.deepEqual(CLES_PLAFONDS_BASE.map((c) => plafondBaseDeValeur(c, null)), [5, 30]);
+    assert.deepEqual([plafondBaseDeValeur('reponse_base_max_par_passage', '20'), plafondBaseDeValeur('reponse_base_max_par_jour', '100')], [20, 100]);
+    assert.throws(() => plafondBaseDeValeur('reponse_base_max_par_passage', '21'), /hors bornes/);
+    assert.throws(() => plafondBaseDeValeur('reponse_base_max_par_jour', '101'), /hors bornes/);
+    for (const v of ['0', 'aucun', '05', ' 5', '1.5', '']) for (const c of CLES_PLAFONDS_BASE) assert.throws(() => plafondBaseDeValeur(c, v), /plafond de la base/, `${c} ${v}`);
+    assert.throws(() => plafondBaseDeValeur('reponse_base_auto_max_jour', '5'), /clé inconnue/, 'le plafond propre à l\'automatique garde son lecteur (absent = rien seul)');
+    // Ni plafonds d'argent ni écriture protégée : elles font travailler l'IA, sans écriture dehors (aucun panneau).
+    for (const c of CLES_PLAFONDS_BASE) {
+      assert.ok(!CLES_PLAFONDS.includes(c), c);
+      assert.equal(ecritureProtegee(c, '5'), false, c);
+    }
+  });
+  it('H13, fin : plus aucune position automatique refusée par le code (AUTOMATIQUE_NON_DISPONIBLE retirée)', () => {
+    assert.equal('AUTOMATIQUE_NON_DISPONIBLE' in positions, false);
   });
   it('module des positions sans import (lu par l\'application à travers store/reglages.ts)', () => {
     assert.doesNotMatch(readFileSync(new URL('./gestes-positions.ts', import.meta.url), 'utf8'), /^import /m);
@@ -158,22 +181,61 @@ describe('conclureGeste : modification d\'adresse (§5.2)', () => {
   });
 });
 
-describe('conclureGeste : renvoi (§5.3, constats d\'une personne)', () => {
-  it('« Futurlog reconnaît l\'erreur » sur F2 créé avec SKU et quantités : renvoi ; sans F2 ou sans lignes : aucun', () => {
-    assert.equal(aucun(renvoi()), 'geste:renvoi:ordercreate');
-    assert.equal(aucun(renvoi({ ticketF2Cree: false })), 'sans_ticket');
-    assert.equal(aucun(renvoi({ lignes: [] })), 'sans_lignes');
-    assert.equal(aucun(renvoi({ lignes: [{ sku: 'BX-KIT-01', quantite: 0 }] })), 'sans_lignes');
-    assert.equal(aucun(renvoi({ lignes: [{ sku: '', quantite: 1 }] })), 'sans_lignes');
+describe('renvoi (H13, fin) : constat d\'une personne, lignes relues contre l\'origine, renvoi fait à la main relu', () => {
+  const L = [{ sku: 'BX-KIT-01', quantite: 1 }];
+  const c = (e: Parameters<typeof conclureRenvoi>[0]) => { const r = conclureRenvoi(e); return 'aucun' in r ? r.aucun : `${r.type}:${r.voie}:${r.lignes.map((l) => `${l.sku}x${l.quantite}`).join(',')}`; };
+  it('S-R1 : le constat « Futurlog reconnaît l\'erreur » suffit (aucun ticket exigé) ; lignes bornées, SKU unique, quantités 1 à 20', () => {
+    assert.equal(c({ constat: 'futurlog_reconnait_erreur', renvoiApresPerte: false, lignes: [{ sku: ' BX-KIT-01 ', quantite: 2 }] }), 'renvoi:ordercreate:BX-KIT-01x2');
+    assert.equal(c({ constat: 'futurlog_reconnait_erreur', renvoiApresPerte: false, lignes: [] }), 'sans_lignes');
+    for (const lignes of [[{ sku: 'BX', quantite: 0 }], [{ sku: 'BX', quantite: 21 }], [{ sku: '', quantite: 1 }], [{ sku: 'BX', quantite: 1.5 }], [{ sku: 'BX', quantite: 1 }, { sku: 'BX', quantite: 1 }],
+      Array.from({ length: 6 }, (_, i) => ({ sku: `BX-${i}`, quantite: 1 })), [{ sku: 'BX <b>', quantite: 1 }]]) {
+      assert.equal(c({ constat: 'futurlog_reconnait_erreur', renvoiApresPerte: false, lignes }), 'lignes_invalides', JSON.stringify(lignes));
+    }
   });
-  it('« perte confirmée » : seulement si renvoi_apres_perte est renseigné (D8) ; sinon « à vous »', () => {
-    assert.equal(aucun(renvoi({ constat: 'perte_confirmee', ticketF2Cree: false, ticketPerteCree: true })), 'renvoi_apres_perte_vide');
-    assert.equal(aucun(renvoi({ constat: 'perte_confirmee', ticketF2Cree: false, ticketPerteCree: true, renvoiApresPerteRenseigne: true })), 'geste:renvoi:ordercreate');
-    assert.equal(aucun(renvoi({ constat: 'perte_confirmee', ticketF2Cree: true, ticketPerteCree: false, renvoiApresPerteRenseigne: true })), 'sans_ticket');
+  it('« perte confirmée » : seulement si le réglage renvoi_apres_perte vaut oui (D8)', () => {
+    assert.equal(c({ constat: 'perte_confirmee', renvoiApresPerte: false, lignes: L }), 'perte_non_reglee');
+    assert.equal(c({ constat: 'perte_confirmee', renvoiApresPerte: true, lignes: L }), 'renvoi:ordercreate:BX-KIT-01x1');
   });
-  it('origine annulée ou remboursée : aucun renvoi', () => {
-    assert.equal(aucun(renvoi({ shopify: { ...SHOPIFY, annulee: true } })), 'deja_annulee');
-    assert.equal(aucun(renvoi({ shopify: { ...SHOPIFY, rembourse: true } })), 'deja_traitee');
+  const O = (p: Partial<LigneOrigine> = {}): LigneOrigine => ({
+    sku: 'BX-KIT-01', variante: 'gid://shopify/ProductVariant/7', quantite: 2, restante: 2, remboursable: 2, stock: 9, prixCentimes: 1990, devise: 'EUR', ...p,
+  });
+  it('P3 : lignes relues : SKU hors commande, quantité au-delà de currentQuantity, variante absente, SKU en double : refus', () => {
+    assert.deepEqual(lignesDuRenvoi([{ sku: 'BX-KIT-01', quantite: 2 }], [O()]), { ok: true, lignes: [{ variante: 'gid://shopify/ProductVariant/7', quantite: 2 }], lignesRemboursees: false, stockSuffisant: true, valeurCentimes: 3980 });
+    assert.deepEqual(lignesDuRenvoi([{ sku: 'BX-AUTRE', quantite: 1 }], [O()]), { ok: false });
+    assert.deepEqual(lignesDuRenvoi([{ sku: 'BX-KIT-01', quantite: 3 }], [O()]), { ok: false }, 'quantité bornée par currentQuantity');
+    assert.deepEqual(lignesDuRenvoi([{ sku: 'BX-KIT-01', quantite: 2 }], [O({ restante: 1 })]), { ok: false }, 'unités retirées de la commande');
+    assert.deepEqual(lignesDuRenvoi([{ sku: 'BX-KIT-01', quantite: 1 }], [O({ variante: null })]), { ok: false });
+    assert.deepEqual(lignesDuRenvoi([{ sku: 'BX-KIT-01', quantite: 1 }], [O(), O()]), { ok: false }, 'SKU porté par deux lignes : ambigu');
+    assert.deepEqual(lignesDuRenvoi([{ sku: 'BX-KIT-01', quantite: 1 }], null), { ok: false }, 'plus de 50 lignes : illisible');
+  });
+  it('P3 : ligne déjà remboursée (ou illisible), stock court ou illisible, devise autre qu\'EUR ou prix illisible', () => {
+    const r = (o: Partial<LigneOrigine>, q = 1) => lignesDuRenvoi([{ sku: 'BX-KIT-01', quantite: q }], [O(o)]);
+    assert.equal((r({ remboursable: 1 }) as { lignesRemboursees: boolean }).lignesRemboursees, true);
+    assert.equal((r({ remboursable: null }) as { lignesRemboursees: boolean }).lignesRemboursees, true);
+    assert.equal((r({ stock: 0 }) as { stockSuffisant: boolean }).stockSuffisant, false);
+    assert.equal((r({ stock: 1 }, 2) as { stockSuffisant: boolean }).stockSuffisant, false);
+    assert.equal((r({ stock: null }) as { stockSuffisant: boolean }).stockSuffisant, false);
+    assert.equal((r({ devise: 'USD' }) as { valeurCentimes: number | null }).valeurCentimes, null);
+    assert.equal((r({ prixCentimes: null }) as { valeurCentimes: number | null }).valeurCentimes, null);
+  });
+  it('renvoi fait à la main relu : conforme seulement à 0 €, non annulé, même client que l\'origine, chaque SKU présent', () => {
+    const o = { numero: '#15432', client: 'gid://shopify/Customer/3' };
+    const v = { numero: '#15500', annulee: false, totalPaye: '0.00', client: 'gid://shopify/Customer/3', skus: ['BX-KIT-01', null] };
+    assert.equal(renvoiMainConforme(o, v, L), null);
+    assert.equal(renvoiMainConforme(o, null, L), 'introuvable');
+    assert.equal(renvoiMainConforme(o, { ...v, numero: '#15432' }, L), 'meme_commande');
+    assert.equal(renvoiMainConforme(o, { ...v, annulee: true }, L), 'annulee');
+    assert.equal(renvoiMainConforme(o, { ...v, totalPaye: '19.90' }, L), 'montant');
+    assert.equal(renvoiMainConforme(o, { ...v, totalPaye: null }, L), 'montant');
+    assert.equal(renvoiMainConforme({ ...o, client: null }, v, L), 'sans_client', 'achat invité : jamais conforme');
+    assert.equal(renvoiMainConforme(o, { ...v, client: 'gid://shopify/Customer/4' }, L), 'client');
+    assert.equal(renvoiMainConforme(o, { ...v, skus: ['BX-AUTRE'] }, L), 'articles');
+  });
+  it('T47 : phrase fixe du gabarit selon le nombre d\'unités, jamais un nom de produit ; constats du clic sans le renvoi fait à la main', () => {
+    assert.equal(articlesRenvoyes(L), 'le produit commandé');
+    assert.equal(articlesRenvoyes([{ sku: 'A', quantite: 2 }]), 'les produits commandés');
+    assert.ok(CONSTATS_GESTE.includes('renvoi_cree_main'));
+    assert.ok(!(CONSTATS_CLIC as readonly string[]).includes('renvoi_cree_main'));
   });
 });
 
@@ -377,7 +439,8 @@ describe('etapeSuivante (§5, §8.1, §8.4)', () => {
   });
   it('listes fermées cohérentes : états ouverts inclus dans les états, constats', () => {
     assert.ok(ETATS_OUVERTS_GESTE.every((e) => (ETATS_GESTE as readonly string[]).includes(e)));
-    assert.deepEqual([...CONSTATS_GESTE], ['futurlog_fait', 'futurlog_trop_tard', 'repris']);
+    assert.deepEqual([...CONSTATS_GESTE], ['futurlog_fait', 'futurlog_trop_tard', 'repris', 'renvoi_cree_main']);
+    assert.deepEqual([...CONSTATS_CLIC], ['futurlog_fait', 'futurlog_trop_tard', 'repris']);
   });
 });
 
@@ -414,7 +477,7 @@ describe('effetReel (H13 §3.3) : la phrase de la page dit ce qui se passe vraim
     position: 'confirme', arret: false, envoiActif: false, envoiManuelActif: false, modeCron: 'ombre', disjoncteurOuvert: false, plafondJour: null,
     plafondUnite: null, preuve: false, aujourdhui: 0,
   };
-  const OUVERT: EtatReglages = { ...PROD, envoiActif: true, envoiManuelActif: true, modeCron: 'envoi', plafondJour: 10, plafondUnite: 5000, preuve: true, versionApiPermise: true };
+  const OUVERT: EtatReglages = { ...PROD, envoiActif: true, envoiManuelActif: true, modeCron: 'envoi', plafondJour: 10, plafondUnite: 5000, preuve: true, versionApiPermise: true, plafondsRenvoiComplets: true };
   const code = (a: Parameters<typeof effetReel>[0], e: Partial<EtatReglages>) => effetReel(a, { ...OUVERT, ...e }).code;
   it('production actuelle : aucune action, dans aucune position, ne part seule ni après un clic', () => {
     for (const a of ['annulation', 'adresse', 'renvoi', 'remboursement', 'reponse_base'] as const) {
@@ -469,9 +532,38 @@ describe('effetReel (H13 §3.3) : la phrase de la page dit ce qui se passe vraim
       assert.equal(effetReel('renvoi', e).code === 'auto', porte, `${envoiActif} ${modeCron} ${disjoncteurOuvert}`);
     }
   });
-  it('phrases : euros pour le remboursement ; base bornée par 30 par jour et 5 par passage', () => {
+  it('phrases : euros pour le remboursement ; base bornée par ses plafonds réglés (défauts 30 par jour et 5 par passage)', () => {
     assert.match(effetReel('remboursement', { ...OUVERT, position: 'auto', plafondJour: 10000, aujourdhui: 1250 }).phrase, /50,00 € par remboursement et 100,00 € par jour.*12,50 €/);
-    assert.match(effetReel('reponse_base', { ...OUVERT, position: 'auto', plafondJour: 30 }).phrase, /30 par jour au plus et 5 par passage au plus/);
+    const IA = { plafondIa: 'ok' as const };
+    assert.match(effetReel('reponse_base', { ...OUVERT, ...IA, position: 'auto', plafondJour: 30 }).phrase, /30 par jour au plus et 5 par créneau au plus/);
+    // H13, fin (§3.2 f, §4) : l'effectif est le plus petit du plafond propre à l'automatique et du plafond du jour réglé ; le plafond par passage lu.
+    assert.match(effetReel('reponse_base', { ...OUVERT, ...IA, position: 'auto', plafondJour: 80, plafondsBase: { parPassage: 12, parJour: 40 } }).phrase, /40 par jour au plus et 12 par créneau au plus/);
+    assert.match(effetReel('reponse_base', { ...OUVERT, ...IA, position: 'auto', plafondJour: 8, plafondsBase: { parPassage: 12, parJour: 40 } }).phrase, /8 par jour au plus/);
+    assert.equal(code('reponse_base', { ...IA, position: 'auto', plafondJour: 80, plafondsBase: { parPassage: 5, parJour: 40 }, aujourdhui: 40 }), 'auto_plafond_atteint');
+    assert.equal(code('reponse_base', { ...IA, position: 'auto', plafondJour: 80, plafondsBase: { parPassage: 5, parJour: 40 }, aujourdhui: 39 }), 'auto');
+    // Revue de H13, fin : la porte de l'exécuteur compte aussi TOUS les appels de rédaction du jour (ombre et « Proposer une réponse » compris) contre
+    // la limite du jour (jobs/actions.ts tenterBase, compteurBase) : atteinte, rien ne part seul, même sans aucune réponse automatique du jour.
+    assert.equal(code('reponse_base', { ...IA, position: 'auto', plafondJour: 10, plafondsBase: { parPassage: 5, parJour: 30 }, aujourdhui: 0, appelsBaseJour: 30 }), 'auto_plafond_atteint');
+    assert.match(effetReel('reponse_base', { ...OUVERT, ...IA, position: 'auto', plafondJour: 10, plafondsBase: { parPassage: 5, parJour: 30 }, aujourdhui: 0, appelsBaseJour: 30 }).phrase, /30 rédactions sur 30/);
+    assert.equal(code('reponse_base', { ...IA, position: 'auto', plafondJour: 10, plafondsBase: { parPassage: 5, parJour: 30 }, aujourdhui: 0, appelsBaseJour: 29 }), 'auto');
+  });
+  it('H13, fin (§3.2 f) : réponse tirée de la base : plafond mensuel de dépense IA absent, atteint ou illisible = rien seul ; 80 % : seule', () => {
+    for (const plafondIa of ['aucun', 'atteint', null, undefined] as const) {
+      assert.equal(code('reponse_base', { position: 'auto', plafondJour: 30, plafondIa }), 'auto_sans_plafond_ia', String(plafondIa));
+    }
+    assert.match(effetReel('reponse_base', { ...OUVERT, position: 'auto', plafondJour: 30, plafondIa: 'aucun' }).phrase, /plafond mensuel de dépense IA/);
+    assert.equal(code('reponse_base', { position: 'auto', plafondJour: 30, plafondIa: 'quatre_vingts' }), 'auto');
+    assert.equal(code('reponse_base', { position: 'auto', plafondJour: null, plafondIa: 'ok' }), 'auto_sans_plafond', 'plafond propre à l\'automatique absent');
+    assert.equal(code('remboursement', { position: 'auto', plafondIa: 'aucun' }), 'auto', 'le plafond IA ne lit que la base');
+  });
+  it('H13, fin : renvoi : preuve absente = la personne crée la commande dans Shopify ; plafonds incomplets = rien seul ; né du constat, même en ombre', () => {
+    assert.equal(code('renvoi', { position: 'confirme', preuve: false }), 'a_vous_dans_shopify');
+    assert.equal(code('renvoi', { position: 'confirme', modeCron: 'ombre' }), 'apres_clic', 'la fiche naît d’un constat, pas du passage');
+    assert.equal(code('renvoi', { position: 'auto', preuve: false }), 'auto_sans_preuve');
+    assert.equal(code('renvoi', { position: 'auto', plafondsRenvoiComplets: false }), 'auto_sans_plafond');
+    assert.equal(code('renvoi', { position: 'auto', plafondsRenvoiComplets: undefined }), 'auto_sans_plafond');
+    assert.equal(code('renvoi', { position: 'auto', aujourdhui: 10 }), 'auto_plafond_atteint');
+    assert.match(effetReel('renvoi', { ...OUVERT, position: 'auto', aujourdhui: 2 }).phrase, /crée seul le renvoi au prochain passage planifié.*10 par jour au plus \(aujourd’hui : 2\)/);
   });
   it('préparation réelle : jamais en ombre', () => {
     assert.equal(preparationReelle('ombre'), false);

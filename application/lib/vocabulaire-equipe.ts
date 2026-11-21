@@ -540,7 +540,6 @@ export const REFUS_REGLAGE = {
   verification_requise: 'Cochez la vérification pour continuer.',
   auteur_invalide: RECONNEXION,
   panneau_requis: 'Cochez la case « Ce qui partira seul » pour continuer.',
-  non_disponible: 'Automatique n’est pas encore disponible pour cette action.',
 } as const satisfies Record<CodeRefusReglage, string>;
 
 // Prendre la main, rendre au service (store/reglages.ts, CodeRefusMain).
@@ -1205,14 +1204,17 @@ export const REGLAGES_EQUIPE = {
   agentOuvertPhrase: 'Il répond à vos questions dans la barre du haut, sur Aujourd’hui et sur la page d’une demande, sans rien faire à votre place.',
   agentCoupePhrase: 'Il ne répondra pas aux questions. Seul Simon peut l’ouvrir.',
   confirmerCouperAgent: 'L’agent ne répondra pas à vos questions. Seul Simon peut le rouvrir.',
-  // Parcours réel du lot K/V (défaut 3) : « Proposer une réponse » tirée de ce que le service sait (geste_reponse_base). Deux positions seulement :
-  // coupée, ou préparée puis confirmée (la réponse est insérée, elle ne part qu'au clic Envoyer). L'automatique n'est pas encore construit (H13).
+  // Parcours réel du lot K/V (défaut 3) : « Proposer une réponse » tirée de ce que le service sait (geste_reponse_base). Trois positions :
+  // coupée, préparée puis confirmée (la réponse est insérée, elle ne part qu'au clic Envoyer), ou automatique (H13, fin : le service l'envoie seul
+  // à la place de la réponse d'attente, dans les plafonds ; lib/actions-reglages.ts rangeeReponseBase).
   reponseBase: 'Réponses tirées de ce que le service sait',
   reponseBaseCoupee: 'Coupées',
   reponseBaseConfirmee: 'Préparées, à confirmer',
+  reponseBaseAuto: 'Envoyées seules',
   reponseBaseCoupeePhrase: '« Proposer une réponse » n’utilise pas ce que le service sait. Seul Simon peut l’ouvrir.',
   reponseBaseConfirmeePhrase: '« Proposer une réponse » peut insérer une réponse tirée de ce que le service sait. Elle ne part que si vous cliquez sur Envoyer.',
-  confirmerCouperReponseBase: '« Proposer une réponse » n’utilisera plus ce que le service sait. Seul Simon peut le rouvrir.',
+  reponseBaseAutoPhrase: 'Pour une question sur un produit, le service envoie seul une réponse tirée de ce qu’il sait, dans les plafonds fixés par Simon. Sinon il envoie la réponse d’attente, comme avant.',
+  confirmerCouperReponseBase: 'Plus aucune réponse ne sera tirée de ce que le service sait : ni avec « Proposer une réponse », ni envoyée seule. Seul Simon peut le rouvrir.',
   reponseBaseIllisible: 'Je n’arrive pas à lire ce réglage. Par prudence, considérez qu’il est coupé.',
   usageTitre: 'Aujourd’hui',
   // Usage du jour, lu dans le journal des questions (codes seulement) : jamais « jeton », la part du volume se dit en pourcentage.
@@ -1884,6 +1886,7 @@ const PLUS_POSSIBLE_DE: Readonly<Record<DetailClos, string>> = {
   renvoi_non_relu: 'Je n’ai pas pu relire la commande d’origine : rien n’est créé.',
   recherche_incertaine: 'Je ne peux pas vérifier qu’aucun renvoi n’existe déjà : rien n’est créé.',
   stock: 'Le stock ne suffit pas : rien n’est créé.',
+  lignes_hors_commande: 'Les articles demandés ne correspondent plus à la commande d’origine : rien n’est créé.',
   commande_introuvable: 'Je ne trouve plus la commande dans Shopify : rien n’est fait.',
   ticket_rendu_impossible: 'Je n’ai pas pu préparer la demande à Futurlog : rien n’est demandé.',
   ticket_deja_ligne: 'Une demande à Futurlog existe déjà pour cette commande : rien n’est demandé une seconde fois.',
@@ -2012,6 +2015,25 @@ export const GESTE = {
     annulation_shopify_main: 'Annulez la commande dans Shopify, sans rembourser. Je relis Shopify à chaque créneau et je passe seul à la suite ; le remboursement a sa propre fiche.',
     ordercancel_job: 'Shopify est en train d’annuler la commande, sans la rembourser : je relis où elle en est au créneau suivant, sans jamais redemander.',
     attente_transporteur: 'Futurlog a fait le changement. La réponse à la cliente partira dès que le colis porte un transporteur connu.',
+    renvoi_shopify_main: 'Créez le renvoi dans Shopify à 0 €, pour la même cliente et les mêmes articles, puis donnez-moi son numéro. Je le relis dans Shopify avant d’écrire à la cliente.',
+    attente_expedition_renvoi: 'Le renvoi est créé dans Shopify. La cliente a reçu son numéro ; je lui envoie le lien de suivi dès que Futurlog l’expédie.',
+  },
+  // H13, fin : renvoi (constat sur la page d'une demande, n° d'un renvoi créé à la main, envoi en retard chez Futurlog).
+  renvoi: {
+    titre: 'Renvoyer des articles',
+    aide: 'Quand Futurlog reconnaît son erreur ou confirme la perte, dites-le moi ici avec les articles à renvoyer. Je prépare le renvoi ; rien ne part sans les réglages de Réglages.',
+    constat: { futurlog_reconnait_erreur: 'Futurlog reconnaît l’erreur de préparation', perte_confirmee: 'Futurlog confirme la perte du colis' },
+    reference: (i: number) => `Référence de l’article ${i}`,
+    quantite: (i: number) => `Quantité de l’article ${i}`,
+    confirme: 'Je confirme ce que Futurlog a dit et les articles à renvoyer',
+    bouton: 'Préparer le renvoi',
+    articles: 'Articles à renvoyer',
+    article: (sku: string, quantite: number) => `${sku} : ${quantite}`,
+    numero: 'Numéro du renvoi créé dans Shopify',
+    numeroAide: 'Le numéro de la nouvelle commande, par exemple #15999.',
+    noter: 'C’est créé dans Shopify',
+    numeroNote: (numero: string, par: string, le: string) => `Renvoi ${numero} noté par ${par}, ${le}. Je le relis dans Shopify au prochain créneau.`,
+    nonTransmis: 'Futurlog n’a toujours pas expédié le renvoi, deux jours ouvrés après sa création. Regardez dans MyFuturLog : je continue à suivre.',
   },
   jeMEnOccupe: 'Je m’en occupe.',
   enCours: EN_COURS,
@@ -2074,6 +2096,23 @@ export const GESTE = {
     arret: { texte: 'Le service est en pause : rien n’est fait.', erreur: true },
     envoi_manuel_coupe: { texte: 'Envois depuis l’application coupés : rien n’est fait.', erreur: true },
     sans_suite: { texte: 'Il n’y a rien à faire partir depuis cette fiche : rien n’est fait.', erreur: true },
+    renvoi_prepare: { texte: 'Le renvoi est préparé : il attend votre confirmation dans la liste des actions.', erreur: false },
+    renvoi_prepare_auto: { texte: 'Le renvoi est préparé : je le crée seul au prochain créneau, dans les limites posées dans Réglages.', erreur: false },
+    renvoi_position_coupee: { texte: 'Le renvoi est coupé dans Réglages : rien n’est préparé.', erreur: true },
+    renvoi_reglage_illisible: { texte: 'Je n’arrive pas à lire les réglages du renvoi : rien n’est préparé.', erreur: true },
+    renvoi_sans_commande: { texte: 'Je ne sais pas encore quelle commande renvoyer : rien n’est préparé.', erreur: true },
+    renvoi_perte_non_reglee: { texte: 'Le renvoi après une perte n’est pas ouvert dans Réglages : rien n’est préparé.', erreur: true },
+    renvoi_sans_lignes: { texte: 'Donnez au moins un article à renvoyer.', erreur: true },
+    renvoi_lignes_invalides: { texte: 'Chaque article demande une référence différente et une quantité de 1 à 20, cinq articles au plus.', erreur: true },
+    renvoi_deja_ouvert: { texte: 'Un renvoi ou une autre action est déjà ouvert pour cette commande : rien n’est préparé.', erreur: true },
+    renvoi_deja_traite: { texte: 'Un renvoi a déjà été préparé pour cette commande, et il n’y en a qu’un par commande : rien n’est préparé.', erreur: true },
+    renvoi_dossier_introuvable: { texte: 'Cette demande n’existe plus.', erreur: true },
+    renvoi_note: { texte: 'C’est noté. Je relis le renvoi dans Shopify dans les minutes qui suivent.', erreur: false },
+    renvoi_note_attente: { texte: 'C’est noté. Je relis le renvoi dans Shopify au prochain créneau, à 11 h 07 ou à 16 h 07 les jours ouvrés.', erreur: false },
+    renvoi_main_numero: { texte: 'Ce numéro ne ressemble pas à un numéro de commande, par exemple #15999.', erreur: true },
+    renvoi_main_meme_commande: { texte: 'C’est le numéro de la commande d’origine : donnez celui du renvoi.', erreur: true },
+    renvoi_main_deja: { texte: 'Un numéro de renvoi est déjà noté sur cette fiche.', erreur: true },
+    renvoi_main_deja_utilise: { texte: 'Ce numéro de renvoi est déjà noté pour une autre commande : vérifiez le numéro dans Shopify.', erreur: true },
   },
   retourInconnu: { texte: 'Le clic n’a pas abouti. Rechargez la page.', erreur: true },
   // Réglages (page /reglages, sans refonte) : une rangée de l'équipe pour les trois actions, une carte par action dans les réglages techniques.

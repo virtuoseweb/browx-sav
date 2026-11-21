@@ -5,8 +5,8 @@
 // du premier appel est faite par une personne plus loin), aucun constat n'est fermé par le code. Sinon rien n'est écrit. Une fiche DÉJÀ confirmée dont la porte se ferme ensuite (pause, envois depuis l'application coupés) attend sa réouverture, puis l'exécuteur
 // relit tout avant d'agir ; coupée, elle revient à confirmer si rien n'a commencé (jobs/actions.ts avancerUnGeste). La fiche le dit (porteEnCours), jamais
 // « Je m'en occupe » porte fermée. Refuser, « Plus lieu d'être », « trop tard » et « Je reprends la main » ne font rien partir : toujours permis.
-import { etapeSuivante, porteReponseGeste } from '../../core/gestes.ts';
-import type { EtapeGeste, MotifPorte, PositionGeste, ReglagesPorte, TypeGeste } from '../../core/gestes.ts';
+import { articlesRenvoyes, etapeSuivante, porteReponseGeste } from '../../core/gestes.ts';
+import type { EtapeGeste, LigneRenvoi, MotifPorte, PositionGeste, ReglagesPorte, TypeGeste } from '../../core/gestes.ts';
 import { ErreurModele, rendreNouveauDe } from '../../core/modeles.ts';
 import { cheminRemboursement, plafondRemboursement, versionApiPermise } from '../../core/remboursement.ts';
 import { CLES_PREUVES } from '../../core/gestes-positions.ts';
@@ -20,6 +20,8 @@ export interface ReglagesClic {
   modeCron?: 'ombre' | 'brouillon' | 'envoi' | null;
   disjoncteurGestes?: boolean;
   plafondJour?: number | null;
+  // Renvoi (H13, fin) : les deux autres plafonds relus à l'intention (valeur du jour, cliente sur 90 jours) ; faux : la porte automatique est fermée.
+  plafondsRenvoiComplets?: boolean;
 }
 export type MotifClic = MotifPorte | 'position_illisible' | 'reglages_illisibles' | 'sans_suite';
 // `confirmer` : la fiche est déjà à l'état « confirmé » sans clic (née en automatique) et attend un clic (correction 16) : bouton « confirmer ».
@@ -36,6 +38,7 @@ export function reglagesClicDe(
     position: v(`geste_${type}`) as PositionGeste | null, arret: m.arret, envoiManuelActif: m.actif, envoiActif: v('envoi_actif') === 'oui',
     modeCron: mode === 'ombre' || mode === 'brouillon' || mode === 'envoi' ? mode : null, disjoncteurGestes: v('disjoncteur_gestes') !== 'ferme',
     plafondJour: plafond === null || plafond === 'aucun' ? null : Number(plafond),
+    ...(type === 'renvoi' ? { plafondsRenvoiComplets: ['renvois_valeur_max_jour_centimes', 'renvois_max_par_demandeur_90_jours'].every((k) => { const x = v(k); return x !== null && x !== 'aucun'; }) } : {}),
   };
 }
 // Qui rembourse une fiche (H13 §5.2, jobs/actions.ts rembourserUne) : le service seulement pour une fiche née d'une annulation qu'il a faite
@@ -98,6 +101,7 @@ const ETAPES_INITIALES: readonly (EtapeGeste | null)[] = ['ticket_f6', 'ticket_f
 // attend un clic). Un fait absent ferme.
 export function porteAutoOuverte(r: ReglagesClic): boolean {
   if (r.position !== 'auto' || r.plafondJour === undefined || r.plafondJour === null || r.modeCron === undefined || r.modeCron === null) return false;
+  if (r.plafondsRenvoiComplets === false) return false; // renvoi : l'exécuteur refuserait (plafond_vide) et rendrait la fiche à confirmer
   return porteReponseGeste('auto', { arret: r.arret, envoiManuelActif: r.envoiManuelActif, envoiActif: r.envoiActif === true, modePassage: r.modeCron, disjoncteurOuvert: r.disjoncteurGestes !== false }, true).ouverte;
 }
 
@@ -179,13 +183,21 @@ export function reponseDeFiche(
 
 // Texte rendu comme l'exécuteur le rendra (jobs/actions.ts : version active du modèle, n° de commande, transporteur relu), sans le prénom (gardé
 // haché seulement ; ajouté à l'envoi quand il est sûr). `transporteur` : T58 sans transporteur connu à l'état 1 (suite H12-T58-TRANSPORTEUR).
+// T47 (H13, fin) : `articles_renvoyes` est la phrase fixe que l'exécuteur rendra (core/gestes.ts articlesRenvoyes) ; le n° du renvoi n'existe qu'après sa
+// création : l'aperçu le dit à sa place (NUMERO_RENVOI_A_VENIR), seul écart au texte qui partira.
+export const NUMERO_RENVOI_A_VENIR = '[n° donné par Shopify à la création]';
+const TEMOIN_RENVOI = '#00000';
 export type ReponseRendue = { etat: 'ok'; texte: string; quand: QuandPart } | { etat: 'transporteur' | 'illisible'; quand: QuandPart };
 export async function rendreReponseGeste(
   r: ReponseAttendue, commande: string, source: (code: ReponseAttendue['code']) => Promise<string>, montant: string | null = null,
+  lignes: readonly LigneRenvoi[] | null = null,
 ): Promise<ReponseRendue> {
   try {
     const md = await source(r.code);
-    const texte = rendreNouveauDe(r.code, md, { prenom: null, numero_commande: commande, transporteur: null, montant_rembourse: montant }).corps;
+    // Le format du n° est vérifié par le rendu (#xxxxx) : un n° témoin au bon format, remplacé ensuite par la mention à venir (jamais un faux n° affiché).
+    const renvoi = r.code === 'T47' && lignes !== null && lignes.length > 0 ? { numero_commande_renvoi: TEMOIN_RENVOI, articles_renvoyes: articlesRenvoyes(lignes) } : {};
+    const rendu = rendreNouveauDe(r.code, md, { prenom: null, numero_commande: commande, transporteur: null, montant_rembourse: montant, ...renvoi }).corps;
+    const texte = r.code === 'T47' ? rendu.split(TEMOIN_RENVOI).join(NUMERO_RENVOI_A_VENIR) : rendu;
     return { etat: 'ok', texte, quand: r.quand };
   } catch (e) {
     if (e instanceof ErreurModele && r.code === 'T58' && e.code === 'variable_manquante') return { etat: 'transporteur', quand: r.quand };

@@ -9,13 +9,15 @@ import { euros } from '../../core/remboursement.ts';
 import type { TypeGeste } from '../../core/gestes.ts';
 import type { Db } from '../../store/db.ts';
 import { reglagesEnvoiManuel } from '../../store/db.ts';
-import { and, count, desc, eq, gte, inArray } from 'drizzle-orm';
-import { passages } from '../../store/schema.ts';
+import { and, count, desc, eq, gte, inArray, like } from 'drizzle-orm';
+import { intentionsAction, passages } from '../../store/schema.ts';
 import { fichesRemboursement } from '../../store/schema-remboursements.ts';
 import { gestes } from '../../store/schema-gestes.ts';
 import type { GesteLu } from '../../store/gestes.ts';
 import { debutJourParis } from '../../store/gestes.ts';
 import { sommeServiceDuJour } from '../../store/remboursements.ts';
+import { lireCouts } from '../../store/appels-ia.ts';
+import { appelsReponseBaseDuJour, reponsesBaseAutoDuJour } from '../../store/connaissance.ts';
 import type { FaitsReglages } from './actions-reglages.ts';
 import { contenuActif } from '../../store/modeles.ts';
 import { reglagesAffiches } from '../../store/reglages.ts';
@@ -42,9 +44,20 @@ export async function lireGestesAffiches(db: Lecteur, gestes: readonly GesteLu[]
   return Promise.all(gestes.map(async (g) => {
     const clic = clicDeFiche(g, reglages === null ? null : reglages.clic(g.type)); // lib/gestes-ecran.ts, testée en pur (gestes-ecran.spec.ts)
     const attendue = reponseDeFiche(g);
-    const reponse = attendue === null ? null : await rendreReponseGeste(attendue, g.commande, source);
+    const reponse = attendue === null ? null : await rendreReponseGeste(attendue, g.commande, source, null, g.lignes);
     return { g, clic, reponse, suiteAnnulation: g.type === 'annulation' ? reglages?.suite ?? null : null };
   }));
+}
+
+// H13, fin : ce que le formulaire de renvoi d'une demande montre (components/fiche-geste.tsx PreparerRenvoi) ; lecture en échec : null (rien dessiné).
+export async function reglagesRenvoi(db: Lecteur): Promise<{ position: 'coupe' | 'confirme' | 'auto' | null; perte: boolean } | null> {
+  try {
+    const r = await reglagesAffiches(db);
+    const p = r.geste_renvoi?.effective ?? null;
+    return { position: p === 'coupe' || p === 'confirme' || p === 'auto' ? p : null, perte: r.renvoi_apres_perte?.effective === 'oui' };
+  } catch {
+    return null;
+  }
 }
 
 // Fiches réelles ouvertes nées d'une annulation faite par le service (lien `geste_id`, migration 0053) : T53, rendue avec le montant proposé, montrée
@@ -102,18 +115,25 @@ export async function modesDesFiches(db: Lecteur, fiches: readonly FicheLue[]): 
 }
 
 // Faits du jour pour les cartes de /reglages (lib/actions-reglages.ts carteAction) : fiches automatiques réelles d'annulation et d'adresse créées depuis
-// minuit à Paris (le compte de store/gestes.ts preparerGesteReel, plafond partagé), somme remboursée par le service, version de l'API écrite par le
-// dernier passage. Une lecture en échec : null, la page le dit (jamais un compte à zéro inventé).
-export async function faitsReglages(db: Lecteur, maintenant: Date): Promise<FaitsReglages | null> {
+// minuit à Paris (le compte de store/gestes.ts preparerGesteReel, plafond partagé), renvois réservés depuis minuit (le compte de store/gestes.ts
+// reserverIntentionRenvoi : intentions orderCreate), somme remboursée par le service, version de l'API écrite par le dernier passage. Une lecture en échec : null, la page le dit (jamais un compte à zéro inventé).
+// H13, fin : réponses tirées de la base du jour (même compte que leur plafond, store/connaissance.ts reponsesBaseAutoDuJour), appels de rédaction du jour
+// tout chemin (store/connaissance.ts appelsReponseBaseDuJour, comptés par l'exécuteur contre la limite du jour, revue de H13, fin) et état du plafond mensuel
+// de dépense IA (store/appels-ia.ts lireCouts, même lecture que le passage) ; une lecture du plafond en échec rend null : la carte dit que rien ne part seul.
+export async function faitsReglages(db: Pick<Db, 'select' | 'execute'>, maintenant: Date): Promise<FaitsReglages | null> {
+  const plafondIa = await lireCouts(db, maintenant).then((c) => c.etat, () => null);
   try {
     const debut = debutJourParis(maintenant);
-    const [[n], somme, versionApi] = await Promise.all([
+    const [[n], [renvois], somme, versionApi, base, appelsBase] = await Promise.all([
       db.select({ n: count() }).from(gestes).where(and(eq(gestes.simule, false), eq(gestes.position, 'auto'), inArray(gestes.type, ['annulation', 'adresse']), gte(gestes.creeLe, debut))),
+      db.select({ n: count() }).from(intentionsAction).where(and(like(intentionsAction.type, 'geste:%:ordercreate'), gte(intentionsAction.creeLe, debut))),
       sommeServiceDuJour(db, debut),
       lireVersionApi(db),
+      reponsesBaseAutoDuJour(db, maintenant),
+      appelsReponseBaseDuJour(db, maintenant),
     ]);
     const auto = n?.n ?? 0;
-    return { aujourdhui: { annulation: auto, adresse: auto, remboursement: somme }, versionApi };
+    return { aujourdhui: { annulation: auto, adresse: auto, renvoi: renvois?.n ?? 0, remboursement: somme, reponse_base: base }, versionApi, plafondIa, appelsBaseDuJour: appelsBase };
   } catch {
     return null;
   }

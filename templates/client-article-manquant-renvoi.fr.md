@@ -30,7 +30,7 @@ Aucune.
 - Shopify FULFILLED, une seule expédition, R10 lue et fausse (GetOrderErrors sans erreur) ; tant que R10 n’est pas lue, action inactive
 - Livraison dans l’Union européenne ; signalement au plus 2 jours ouvrés après la livraison
 - Commande de renvoi créée dans la même décision ; aucun renvoi ni remboursement déjà fait sur ces lignes
-- Plafonds globaux renseignés et non atteints (renvois_max_par_jour, valeur_renvois_max_par_jour_eur, renvois_max_par_demandeur_90_jours)
+- Plafonds globaux renseignés et non atteints (renvois_max_par_jour, renvois_valeur_max_jour_centimes, renvois_max_par_demandeur_90_jours)
 - Identité par la voie 1 seule : même adresse que la commande, expéditeur authentifié, sans Reply-To différent (core/route.ts:1616-1618) ; en voie 2 ou 3, la demande va à l’équipe
 
 ## Statut

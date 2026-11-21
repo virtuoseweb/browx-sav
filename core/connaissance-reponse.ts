@@ -2,7 +2,8 @@
 // produits nommés, rédaction par l'IA À PARTIR DE LA BASE SEULE, gardes phrase par phrase, question notable. Aucune base ni réseau ici : le
 // dépôt (store/connaissance.ts) et le client de l'API sont injectés. Il ne modifie jamais une `Sortie` du routeur.
 // Rôle de l'IA (AGENTS.md, H12) : les informations sont choisies par le code, l'IA rédige depuis elles ; le texte n'est montré qu'à l'équipe,
-// et ne part qu'après son clic (position « à confirmer ») ; la position automatique (K8) n'est pas construite.
+// et ne part qu'après son clic (position « à confirmer ») ; en position automatique (K8, H13, fin), le passage la produit à la place de T15 et
+// l'exécuteur la relit par son id avant l'envoi (jobs/actions.ts tenterBase, executerUn).
 // Le texte de la cliente est une donnée non fiable : il oriente la recherche lexicale et rien d'autre ; ses balises sont neutralisées, un
 // identifiant d'information qu'il citerait n'est jamais accepté (garde 2 : ids des candidates seulement).
 import { createHash } from 'node:crypto';
@@ -17,15 +18,15 @@ import type { ClientEnquete } from './enquete.ts';
 import { scan } from './leak-check.ts';
 import { donneesPersonnelles } from './modeles.ts';
 import { citationAncree } from './moteur.ts';
-import { filtrerGabarit, normaliserPourFiltre, SALUTATION } from './filtre-texte-ia.ts';
+import { filtrerGabarit, normaliserPourFiltre, SALUTATION, SIGNATURE_CODE } from './filtre-texte-ia.ts';
 import type { RegleFiltre } from './filtre-texte-ia.ts';
 import { lire, litigeLu, vetosFaq } from './route/lexiques.ts';
-import { PLAFOND_BASE_JOUR, PLAFOND_BASE_PASSAGE } from './gestes-positions.ts';
+import { DEFAUT_BASE_PAR_JOUR, DEFAUT_BASE_PAR_PASSAGE } from './gestes-positions.ts';
 
 export const MODELE_REPONSE_BASE = MODELE_B;
-// Plafonds de la réponse tirée de la base : écrits dans core/gestes-positions.ts (sans import), pour que la phrase d'effet réel de la page Réglages
-// (core/gestes.ts effetReel) lise les mêmes nombres que le service (correction 15 de H13).
-export { PLAFOND_BASE_JOUR, PLAFOND_BASE_PASSAGE };
+// Plafonds de la réponse tirée de la base : réglages visibles (core/gestes-positions.ts plafondBaseDeValeur, H13, fin) ; ces défauts valent quand la
+// clé est absente, lus par le même lecteur que la phrase d'effet réel de la page Réglages (core/gestes.ts effetReel).
+export { DEFAUT_BASE_PAR_JOUR, DEFAUT_BASE_PAR_PASSAGE };
 export const PLAFOND_BASE_OMBRE = 20; // par exécution d'ombre
 export const ECHECS_BASE_MAX = 3;
 export const DELAI_REPONSE_BASE_MS = 45_000;
@@ -46,7 +47,7 @@ export interface EntreeAdmissibilite {
   etape: string | null; // diagnostic.etape (ombre : étape du moteur)
   reprise: boolean; // diagnostic.reprise présente (ombre)
   texte: string; // partie écrite du message, historique cité retiré (stripQuoted)
-  premierMessage?: boolean; // application : un seul message de la cliente, aucun envoi depuis
+  premierMessage?: boolean; // application et passage : un seul message de la cliente, aucun envoi depuis (K8-AUTHENTIFICATION, partie 1)
 }
 
 const FAMILLES_BLOQUANTES = [
@@ -77,7 +78,7 @@ export function admissibleBase(e: EntreeAdmissibilite): 'ok' | string {
   const vetos = vetosFaq(e.texte);
   for (const v of VETOS_BLOQUANTS) if (vetos.includes(v)) return `veto_${v}`;
   if (donneesPersonnelles(e.texte).length > 0) return 'commande_citee';
-  if (e.chemin === 'application' && e.premierMessage !== true) return 'pas_premier_message';
+  if ((e.chemin === 'application' || e.chemin === 'passage') && e.premierMessage !== true) return 'pas_premier_message';
   return 'ok';
 }
 
@@ -268,6 +269,30 @@ export async function redigerDepuisBase(
   return res('ok', { gabarit, citees });
 }
 
+// --- 5.2 bis Envoi seul (K8, H13, fin) ---
+
+// Gardes rejouées juste avant l'envoi d'une réponse tirée de la base en position automatique (jobs/actions.ts executerUn) : même filtre complet
+// qu'à la rédaction (garde 8), sur le texte masqué de la même façon (URL citées, titres du catalogue, durées et mesures ancrées dans les informations
+// citées, relues à l'instant ; le lien phrase par information n'est pas gardé : l'appui est celui de toutes les informations citées), longueur, et
+// aucune donnée personnelle (adresse, téléphone, n° de commande). Liste vide : le gabarit peut partir.
+export function gardesEnvoiBase(gabarit: string, citees: readonly CandidateBase[], titresCatalogue: readonly string[], noms: readonly (string | null | undefined)[]): string[] {
+  const urls = citees.flatMap((c) => c.sources.map((x) => x.url)).filter((u): u is string => u !== null);
+  const masque = masquerAncres(gabarit.normalize('NFC'), urls, titresCatalogue, appuiDe(citees)).normalize('NFC');
+  const regles: string[] = filtrerGabarit(masque, noms);
+  if ([...gabarit].length > GABARIT_BASE_MAX) regles.push('longueur');
+  if (donneesPersonnelles(gabarit).length > 0) regles.push('donnees_personnelles');
+  return regles;
+}
+
+// Corps envoyé : salutation remplie avec le prénom sûr (absent : « Bonjour, »), signature du code ajoutée après le filtre. null : il reste une
+// accolade (une variable sans valeur, `{commande}` compris : une question produit n'a pas de commande), jamais envoyé.
+export function corpsReponseBase(gabarit: string, prenom: string | null): string | null {
+  const p = prenom?.trim() ?? '';
+  const corps = gabarit.replace(SALUTATION, p === '' ? 'Bonjour,' : `Bonjour ${p},`);
+  if (/[{}]/.test(corps)) return null;
+  return `${corps}\n\n${SIGNATURE_CODE}`;
+}
+
 // --- 5.3 Question sans réponse ---
 
 // Question reformulée notable dans la file : sans donnée personnelle, sans extrait du message, jamais une question de santé (rien n'est écrit).
@@ -310,9 +335,9 @@ export interface DepotBase {
   enregistrerAppel(usage: UsageClassifieur): Promise<boolean>;
 }
 
-// Plafonds propres (5 par passage, 30 par jour, 20 par exécution d'ombre) et disjoncteur à 3 échecs d'appel de suite, tenus par l'appelant.
+// Plafonds propres (par passage et par jour : réglages, défauts 5 et 30 ; 20 par exécution d'ombre) et disjoncteur à 3 échecs d'appel de suite, tenus par l'appelant.
 export interface CompteurBase { appels: number; appelsJour: number; echecsDeSuite: number; plafond: number; plafondJour: number }
-export const compteurBase = (plafond: number, appelsJour: number, plafondJour = PLAFOND_BASE_JOUR): CompteurBase =>
+export const compteurBase = (plafond: number, appelsJour: number, plafondJour = DEFAUT_BASE_PAR_JOUR): CompteurBase =>
   ({ appels: 0, appelsJour, echecsDeSuite: 0, plafond, plafondJour });
 export function arretCompteur(c: CompteurBase): null | 'plafond' | 'plafond_jour' | 'disjoncteur' {
   if (c.echecsDeSuite >= ECHECS_BASE_MAX) return 'disjoncteur';

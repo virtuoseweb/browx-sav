@@ -97,7 +97,8 @@ describe('orderCreate (renvoi gratuit) : options explicites, lignes et port à 0
     assert.deepEqual(v.options, { inventoryBehaviour: 'DECREMENT_OBEYING_POLICY', sendReceipt: false, sendFulfillmentReceipt: false });
     assert.deepEqual(v.options, { ...OPTIONS_RENVOI });
     const zero = { shopMoney: { amount: '0.00', currencyCode: 'EUR' } };
-    assert.deepEqual(v.order.lineItems, [{ variantId: 'gid://shopify/ProductVariant/31', quantity: 2, priceSet: zero }]);
+    // H13 fin : requiresShipping vaut false par défaut (OrderCreateLineItemInput, 2026-10) : sans lui, Futurlog ne verrait rien à expédier.
+    assert.deepEqual(v.order.lineItems, [{ variantId: 'gid://shopify/ProductVariant/31', quantity: 2, priceSet: zero, requiresShipping: true }]);
     assert.deepEqual(v.order.shippingLines, [{ title: 'Point relais fictif', code: 'PR', source: 'mondial', priceSet: zero }]);
     assert.deepEqual([v.order.financialStatus, v.order.sourceIdentifier, v.order.tags, v.order.note], ['PAID', 'sav-geste-7', ['sav-renvoi', 'sav-geste-7'], 'Renvoi SAV de #15432']);
     assert.deepEqual(v.order.customer, { toAssociate: { id: 'gid://shopify/Customer/900' } });
@@ -132,7 +133,8 @@ describe('lectures de geste', () => {
     customer: { id: 'gid://shopify/Customer/900' }, shippingAddress: { address1: '1 rue Fictive', city: 'Villefictive', countryCodeV2: 'FR', zip: '00000' },
     shippingLines: { nodes: [{ title: 'Colissimo fictif', code: 'COL', source: 'shopify' }], pageInfo: { hasNextPage: false } },
     customAttributes: [{ key: 'relais', value: 'FR-000' }], returns: { nodes: [] },
-    lineItems: { nodes: [{ quantity: 2, currentQuantity: 2, sku: 'BX-KIT-01', variant: { id: 'gid://shopify/ProductVariant/31', inventoryQuantity: 12 } }], pageInfo: { hasNextPage: false } },
+    lineItems: { nodes: [{ quantity: 2, currentQuantity: 2, refundableQuantity: 2, sku: 'BX-KIT-01', variant: { id: 'gid://shopify/ProductVariant/31', inventoryQuantity: 12 },
+      originalUnitPriceSet: { shopMoney: { amount: '22.45', currencyCode: 'EUR' } } }], pageInfo: { hasNextPage: false } },
     ...extra,
   });
   it('commande relue : faits du geste, adresse en mémoire, lignes avec stock ; autre numéro ignoré', async () => {
@@ -140,7 +142,11 @@ describe('lectures de geste', () => {
     const c = (await lireCommandeGeste(config(fetch), JETON, '#15432'))!;
     assert.deepEqual([c.numero, c.annulee, c.financier, c.expedition, c.totalPaye, c.dejaRembourse, c.devise, c.client], ['#15432', false, 'PAID', 'UNFULFILLED', '44.90', '0.0', 'EUR', 'gid://shopify/Customer/900']);
     assert.equal(c.adresse!.countryCode, 'FR');
-    assert.deepEqual(c.lignes, [{ quantite: 2, restante: 2, sku: 'BX-KIT-01', variante: 'gid://shopify/ProductVariant/31', stock: 12 }]);
+    assert.deepEqual(c.lignes, [{ quantite: 2, restante: 2, remboursable: 2, sku: 'BX-KIT-01', variante: 'gid://shopify/ProductVariant/31', stock: 12, prixCentimes: 2245, devise: 'EUR' }]);
+    assert.match(appels[0]!.query, /refundableQuantity/);
+    assert.match(appels[0]!.query, /originalUnitPriceSet \{ shopMoney \{ amount currencyCode \} \}/);
+    const sansPrix = decoderCommandeGeste(commande({ lineItems: { nodes: [{ quantity: 1, currentQuantity: 1, sku: 'BX-KIT-01', variant: null }], pageInfo: { hasNextPage: false } } }))!;
+    assert.deepEqual(sansPrix.lignes, [{ quantite: 1, restante: 1, remboursable: null, sku: 'BX-KIT-01', variante: null, stock: null, prixCentimes: null, devise: null }], 'champ absent : null, jamais 0');
     assert.deepEqual(appels[0]!.variables, { recherche: 'name:#15432' });
     assert.match(appels[0]!.query, /^query CommandeGeste/);
     assert.equal(decoderCommandeGeste(commande({ lineItems: { nodes: [], pageInfo: { hasNextPage: true } } }))!.lignes, null, 'plus de 50 lignes : non lues');

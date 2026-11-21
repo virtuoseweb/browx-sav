@@ -1661,7 +1661,7 @@ async function main(argv: string[]): Promise<number> {
           boite: config.SAV_MAILBOX, refreshToken: config.GOOGLE_REFRESH_TOKEN, clientId: config.GOOGLE_CLIENT_ID, clientSecret: config.GOOGLE_CLIENT_SECRET,
           futurlog: { baseUrl: config.FUTURLOG_API_BASE_URL, merchantCode: config.FUTURLOG_MERCHANT_CODE, login: config.FUTURLOG_LOGIN, apiKey: config.FUTURLOG_API_KEY },
           shopify: { handle: config.SHOPIFY_STORE_HANDLE, clientId: config.SHOPIFY_CLIENT_ID, clientSecret: config.SHOPIFY_CLIENT_SECRET, version: config.SHOPIFY_API_VERSION },
-        }, mode, { passageId, versionRouteur }) : null;
+        }, mode, { passageId, versionRouteur }, undefined, createClient(config.ANTHROPIC_API_KEY)) : null; // K8 : client de la réponse tirée de la base (position automatique)
         // Au début, sous le contrôle du disjoncteur pour les envois automatiques (comme à la fin) ; lignes du contrôle reprises au résumé.
         // Passage `fil` (plan.debut = controle en envoi, rien sinon) : ni réconciliation, ni envois manuels, ni envois dus d'autres fils.
         if (ecriture !== null && plan.debut === 'envoi') ouverturesAvantEnvoi = await debutDePassage(ecriture, () => controleAvantEnvoi(depotDisjoncteurReel(base.db), new Date()));

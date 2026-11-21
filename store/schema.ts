@@ -307,6 +307,9 @@ export const envois = pgTable('envois', {
 }, (t) => [
   unique('envois_fil_code').on(t.filId, t.codeMessage),
   check('envois_reponse_base', sql`${t.codeMessage} <> 'BASE' or ${t.reponseBaseId} is not null`),
+  // Migration 0055 (H13, fin, K8) : une réponse tirée de la base ne part qu'une fois ; au plus une réponse de question produit (BASE ou T15) par message.
+  uniqueIndex('envois_reponse_base_unique').on(t.reponseBaseId).where(sql`${t.reponseBaseId} is not null`),
+  uniqueIndex('envois_une_reponse_produit').on(t.filId, t.messageGmail).where(sql`${t.codeMessage} in ('BASE', 'T15')`),
   check('envois_statut', sql`${t.statut} in (${liste(STATUTS_ENVOI)})`),
   check('envois_detail_court', sql`char_length(${t.detail}) <= 200`),
   index('envois_demandeur').on(t.demandeurHache),

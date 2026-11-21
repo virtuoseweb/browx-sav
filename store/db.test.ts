@@ -441,7 +441,8 @@ describe('écriture : requêtes de planification, d\'exécution et de réconcili
     assert.match(q.sql, /inner join "passages" on "passages"\."id" = "decisions"\."passage_id" where \("passages"\."mode" = \$1 and "passages"\."statut" = \$2 and "passages"\."erreur" in \(\$3, \$4\) and "decisions"\."passage_id" <> \$5 and "decisions"\."decide_le" > \$6 and not "decisions"\."version_routeur" like \$7 and "decisions"\."route_aujourdhui" = "decisions"\."route" and /);
     assert.deepEqual(q.params.slice(0, 6), ['envoi', 'echec', 'interrompu', 'exception_non_ecrite', 12, depuis.toISOString()], 'seulement un passage mort ou à exception non écrite : jamais une lecture partielle ordinaire');
     assert.match(q.sql, /"decisions"\."code_message" is not null and not \("decisions"\."actions" @> '\["F1"\]'::jsonb or "decisions"\."actions" @> '\["F2"\]'::jsonb or "decisions"\."actions" @> '\["F3"\]'::jsonb\)/);
-    assert.match(q.sql, /not exists \(select 1 from "envois" e where e\."fil_id" = "decisions"\."fil_id" and e\."code_message" = "decisions"\."code_message" and e\."cree_le" >= "decisions"\."decide_le"\)/);
+    // H13, fin (K8) : une ligne `BASE` du même message tient lieu de la ligne d'une décision T15 (jamais T15 replanifiée après une réponse tirée de la base).
+    assert.match(q.sql, /not exists \(select 1 from "envois" e where e\."fil_id" = "decisions"\."fil_id" and \(e\."code_message" = "decisions"\."code_message" or \("decisions"\."code_message" = 'T15' and e\."code_message" = 'BASE' and e\."message_gmail" = "decisions"\."message_gmail"\)\) and e\."cree_le" >= "decisions"\."decide_le"\)/);
     assert.match(q.sql, /not exists \(select 1 from "decisions" x where x\."message_gmail" = 'decision:' \|\| "decisions"\."id"\)/);
   });
 

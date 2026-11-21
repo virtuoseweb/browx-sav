@@ -337,7 +337,7 @@ l'argent, un premier appel réel ou un périmètre neuf reste coupé et nommé p
 
 Écarts à la conception, assumés : titres du catalogue masqués avant le filtre (décision 4 élargie, raison ci-dessus) ; domaines de recherche lus
 dans la variable `CONNAISSANCE_DOMAINES` du workflow (aucun domaine : la recherche refuse de tourner), en attendant la liste fermée de la
-décision 3 ; « Informations utilisées » d'une réponse déjà prête = les informations montrées à l'IA (la ligne ne garde pas les citées) ; la préparation au passage (K4, T15, chemin `passage`) n'est pas construite : aucune ligne `passage` n'est écrite, `PLAFOND_BASE_PASSAGE` et la branche `passage` de l'admissibilité ne servent pas encore, et une réponse déjà prête vient d'un clic précédent sur la même demande.
+décision 3 ; « Informations utilisées » d'une réponse déjà prête = les informations montrées à l'IA (la ligne ne garde pas les citées) ; la préparation au passage (K4, T15, chemin `passage`) est construite à H13 (réponse automatique, voir « H13, fin » plus bas) ; une réponse déjà prête vient d'un clic précédent sur la même demande ou du passage.
 
 Restent à Simon : décision 3 (domaines), 7 (budget : sans `plafond_cout_mensuel_usd`, la recherche refuse), 8 (juridique, avant toute position
 automatique), 11b et 11c, et la position automatique elle-même (K8).
@@ -394,8 +394,8 @@ appel de chaque mutation reste à Simon.
 | D10 | Un e-mail de suite annoncé (T53 après T54 ou le remboursement, T13 après F6, T48 après T47, T58 après F7) peut partir sur le même message de la cliente, avec la clé de son événement comme sujet, une fois par événement, seulement si l'e-mail précédent l'annonçait (rôle `attente` ou `confirmation`) | sans elle, chaque geste s'arrête à sa première réponse (`sujet_pris`) ; à construire au lot D (`core/conversation.ts`, `store/conversations.ts`) |
 
 Écarts à la conception, assumés : position « préparé puis confirmé » écrite `confirme` (contrat de `geste_reponse_base` et de la refonte des
-Réglages), et non `confirmation` ; l'automatique refusé porte le code existant `auto_non_construit` dans le magasin des réglages (un code neuf aurait
-demandé une phrase dans l'application, hors de ces lots) ; aucun connecteur `CancelOrder` (`connectors/futurlog-commande.ts` non écrit) : sa forme
+Réglages), et non `confirmation` ; l'automatique refusé portait le code `auto_non_construit` dans le magasin des réglages (retiré à H13 :
+chaque position se règle) ; aucun connecteur `CancelOrder` (`connectors/futurlog-commande.ts` non écrit) : sa forme
 n'est pas dans le dépôt, le chemin est fermé dans `core/gestes.ts` ; toute étape d'annulation, la demande F6 comprise, attend la preuve
 `ordercancel_sans_remboursement` (on ne commence pas un geste qu'on ne sait pas finir sans rembourser) ; le lexique d'adresse du routeur n'est pas
 recopié, son constat entre dans `conclureGeste` par un booléen calculé au lot D.
@@ -489,14 +489,43 @@ clic et dit « au clic ». Sinon elle revient à une personne, avec une exceptio
 déborde reste passagère. Constat 2 : en automatique, une fiche validée passe par « à confirmer » si cette porte est ouverte, sinon elle garde la
 porte automatique. Une seule règle sert à l'exécuteur et à la fiche (`core/remboursement.ts` `cheminRemboursement`, `plafondRemboursement`).
 
-**Écart nommé à H13, en attente de validation de Simon (non validé à ce jour).** La position automatique du renvoi (`geste_renvoi`) et celle de la
-réponse tirée de la base (`geste_reponse_base`) restent refusées par une constante du code (`core/gestes-positions.ts`
-`AUTOMATIQUE_NON_DISPONIBLE`, refus `non_disponible` du magasin, phrase sur la carte). Les plafonds `PLAFOND_BASE_PASSAGE` (5) et
-`PLAFOND_BASE_JOUR` (30) sont eux aussi fixés en dur. H13 interdit ces deux fermetures. Elles restent parce que l'exécuteur manque : aucun renvoi
-n'est préparé, `ordercreate` ne fait que compter, et la position « à confirmer » du renvoi est elle aussi sans effet (`renvoi_non_prepare`). La
-réponse automatique tirée de la base dépend de la préparation au passage (K4), qui n'est pas construite. Ouvrir ces positions donnerait une action
-acceptée qui ne fait rien. Suites : `H13-RENVOI-EXECUTEUR`, `H13-K8-AUTONOME`, `H13-PLAFONDS-BASE-REGLAGES` (`tasks/todo.md`). Il revient à Simon de
-valider cet écart ou de demander ces exécuteurs.
+**H13, fin (2026-11-21) : réponse tirée de la base en automatique (K8), écart levé.** `AUTOMATIQUE_NON_DISPONIBLE` et le refus `non_disponible`
+sont retirés. Position automatique de `geste_reponse_base` (administration et panneau) : au passage, pour une question produit sans ticket (T15),
+le service relit la position, les plafonds (`reponse_base_max_par_passage`, 5 par défaut, 1 à 20 ; `reponse_base_max_par_jour`, 30 par
+défaut, 1 à 100, tous chemins ; tous deux réglables, l'équipe baisse, l'administration monte ; `reponse_base_auto_max_jour`, propre à l'automatique,
+exigé, effectif au plus petit des deux plafonds du jour), le plafond de coût de l'IA, le premier message du fil et le dossier ;
+puis il demande une réponse à la base (chemin `passage`, jeu `auto`). Si tout tient, une seule ligne `BASE` est planifiée à la place de T15, sous
+verrou et dans le plafond du jour ; sinon T15 part comme avant, jamais les deux (index `envois_une_reponse_produit`, migration 0055). Juste avant
+l'envoi, le service relit la ligne de la base (même dossier, informations encore candidates, même empreinte), la position, le filtre et le sujet
+réservé ; toute différence annule l'envoi avec une exception. Le texte part signé, avec le prénom ou « Bonjour, ». Choix de cette délégation :
+masquage du texte avec l'ensemble des informations citées (le lien phrase par information n'est pas gardé) ; compteur du jour de la carte = lignes
+`BASE` du jour.
+
+**H13, fin (2026-11-21) : renvoi de bout en bout ; un écart reste à valider par Simon (S-R0 ci-dessous).** Le renvoi naît du constat d'une personne sur la page d'une demande (« Futurlog
+reconnaît l'erreur de préparation », ou « Futurlog confirme la perte » si le réglage `renvoi_apres_perte` est ouvert, administration et panneau), avec
+les articles (référence, quantité, 5 au plus). Position « à confirmer » : clic « Créer le renvoi » ; « automatique » : le passage planifié en envoi
+suivant. Juste avant l'appel, le service relit la commande d'origine (lignes, quantité restante, déjà remboursé, stock, valeur au prix d'origine),
+cherche un renvoi déjà créé par sa source, puis, en automatique, relit sous verrou les trois plafonds (nombre et valeur du jour des renvois du service ;
+renvois de la même cliente sur 90 jours, ceux créés à la main dans Shopify compris ; plafond vide ou valeur inconnue : la fiche revient à confirmer avec le motif). Intention écrite avant l'unique orderCreate ; issue inconnue jamais
+rejouée (exception urgente, la réconciliation cherche le renvoi). Sans la preuve `preuve_ordercreate_jeton`, une personne crée le renvoi dans Shopify et
+donne son numéro ; le service le relit (même cliente, 0 €, articles) avant T47. T48 part quand le renvoi est expédié (état 40, lien de suivi conforme) ;
+deux jours ouvrés sans envoi chez Futurlog : une exception, une fois. La position automatique du renvoi est acceptée ; elle part toujours du constat d'une
+personne (S-R0).
+Choix de cette délégation : un seul renvoi par commande (contrainte `gestes_commande_type`) ; adresse et mode de livraison de la commande d'origine,
+jamais une adresse gardée ; T47 dit « le produit commandé » ou « les produits commandés », jamais un nom de produit ; origine sans compte client (achat
+invité) : un renvoi créé à la main n'est jamais jugé conforme, une personne vérifie ; un n° de renvoi déjà noté sur une autre fiche est refusé (deux
+réponses n'annoncent jamais le même renvoi) ; un renvoi déjà traité sur la commande (refusé, fait, clos) se dit tel quel, jamais « déjà ouvert ».
+
+Décisions de H13, fin (conception `h12/h13-fin.md` §10) :
+
+| Décision | Question | Choix retenu |
+| --- | --- | --- |
+| S-R0 | L'automatique du renvoi part-il seul, comme H13 le demande ? | **Écart à la lettre, en attente de validation de Simon.** L'automatique part du constat d'une personne (« Futurlog reconnaît l'erreur », « Futurlog confirme la perte ») ; aucune décision du routeur ne le déclenche, car la réponse de Futurlog est un texte libre et la perte n'existe que confirmée. Après le constat, tout part seul (relecture, plafonds, orderCreate, T47, suivi, T48). Lever l'écart demande un lecteur des réponses de Futurlog mesuré en ombre (`H13-RENVOI-CONSTAT-LU`). |
+| S-R1 | Le renvoi exige-t-il un ticket F1, F2 ou F3 `cree` en base ? | Non : le constat d'une personne suffit, le ticket est lié s'il existe (F2 n'est jamais créé en production, `VALIDATION-FICHE-INATTEIGNABLE`). |
+| S-R2 | Valeur d'un renvoi pour le plafond | Prix d'origine (`originalUnitPriceSet`), le plus haut, donc le plus prudent. |
+| S-R3 | Renvoi après un produit abîmé | Non construit : aucune règle n'existe (T63 rembourse) ; suite `H13-RENVOI-ABIME`. |
+| S-K1 | Identité de la réponse tirée de la base sur une question sans n° de commande | Demandeur haché non nul et contrôles de destinataire de l'envoi ; la réponse ne cite aucune donnée de commande. |
+| S-K2 | Mesure avant d'ouvrir l'automatique de la réponse tirée de la base | Le panneau montre la mesure d'ombre s'il y en a une ; Simon juge, aucun verrou. |
 
 ## Liste exacte des valeurs à renseigner (générée depuis `catalogue.json`, hors dépôt)
 

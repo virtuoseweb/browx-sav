@@ -19,10 +19,10 @@ import { base } from '../../../lib/base.ts';
 import { jetonDeclencheur, lancerPassage } from '../../../lib/declencheur.ts';
 import { clicDeFiche, clicPermis, reglagesClicDe } from '../../../lib/gestes-ecran.ts';
 import type { ReglagesClic } from '../../../lib/gestes-ecran.ts';
-import { CONSTATS_GESTE } from '../../../../core/gestes.ts';
-import type { ConstatGeste, TypeGeste } from '../../../../core/gestes.ts';
+import { CONSTATS_CLIC, CONSTATS_RENVOI, RENVOI_LIGNES_MAX } from '../../../../core/gestes.ts';
+import type { ConstatClic, ConstatRenvoi, LigneRenvoi, TypeGeste } from '../../../../core/gestes.ts';
 import { reglagesEnvoiManuel } from '../../../../store/db.ts';
-import { classerGesteSansObjet, confirmerGeste, constaterGeste, lireGeste, refuserGeste } from '../../../../store/gestes.ts';
+import { classerGesteSansObjet, confirmerGeste, constaterGeste, lireGeste, noterRenvoiMain, preparerRenvoiReel, refuserGeste } from '../../../../store/gestes.ts';
 import type { IssueClic } from '../../../../store/gestes.ts';
 import { journaliserLancementManuel, noterIssueLancement, reglagesAffiches, roleDe } from '../../../../store/reglages.ts';
 
@@ -115,7 +115,8 @@ export async function sansObjetAction(f: FormData): Promise<void> {
 export async function constaterAction(f: FormData): Promise<void> {
   await clic(f, async (id, auteur) => {
     const constat = champ(f, 'constat');
-    if (!(CONSTATS_GESTE as readonly string[]).includes(constat)) return 'constat_inconnu';
+    // H13, fin : « Renvoi créé à la main » n'est jamais un clic de constat (il exige le n° relu, noterRenvoiMainAction).
+    if (!(CONSTATS_CLIC as readonly string[]).includes(constat)) return 'constat_inconnu';
     const { db } = base();
     const g = await lireGeste(db, id);
     if (g === null) return 'introuvable';
@@ -124,10 +125,56 @@ export async function constaterAction(f: FormData): Promise<void> {
       const permis = clicPermis(g.type, g.etape, 'futurlog_fait', await reglagesClic(g.type));
       if (!permis.permis) return permis.motif;
     }
-    const r = await constaterGeste(db, id, auteur, constat as ConstatGeste);
+    const r = await constaterGeste(db, id, auteur, constat as ConstatClic);
     if (!r.ok) return codeDe(r, 'constat');
     // Revue H13 (M10) : reprise sur une étape qui attendait (fiche close tout de suite) : rien à faire avancer, aucun passage lancé.
     if (r.geste.etat === 'sans_objet') return 'constat';
     return (await lancerManuels(auteur)) ? 'constat' : 'constat_attente';
+  });
+}
+
+// H13, fin (h12/h13-fin.md §2.3 a) : constat d'une personne sur la page d'une demande (« Futurlog reconnaît l'erreur de préparation », « Futurlog
+// confirme la perte ») avec les articles à renvoyer (référence et quantité, 5 lignes au plus) : prépare la fiche de renvoi réelle (store/gestes.ts
+// preparerRenvoiReel : position, réglage de la perte, commande retenue relus dans la même transaction). Rien ne part : position « à confirmer », la fiche
+// attend « Créer le renvoi » ; « automatique », le passage planifié suivant relit tout (plafonds compris) avant l'unique appel. Aucun passage lancé :
+// un passage `manuels` ferme la porte automatique.
+export async function preparerRenvoiAction(f: FormData): Promise<void> {
+  const auteur = await membre();
+  const dossierId = entier(f, 'dossier');
+  if (dossierId === null) redirect('/remboursements?action=introuvable');
+  const retour = `/dossiers/${dossierId}`;
+  const code = await (async (): Promise<string> => {
+    if (champ(f, 'confirme') !== 'oui') return 'confirmation_requise';
+    const constat = champ(f, 'constat');
+    if (!(CONSTATS_RENVOI as readonly string[]).includes(constat)) return 'constat_inconnu';
+    const lignes: LigneRenvoi[] = [];
+    for (let i = 1; i <= RENVOI_LIGNES_MAX; i++) {
+      const sku = champ(f, `sku_${i}`).trim();
+      const quantite = champ(f, `quantite_${i}`).trim();
+      if (sku === '' && quantite === '') continue;
+      if (!/^\d{1,3}$/.test(quantite)) return 'renvoi_lignes_invalides';
+      lignes.push({ sku, quantite: Number(quantite) });
+    }
+    const r = await preparerRenvoiReel(base().db, { dossierId, auteur, constat: constat as ConstatRenvoi, lignes }, new Date());
+    if (r.ok) return r.position === 'auto' ? 'renvoi_prepare_auto' : 'renvoi_prepare';
+    return r.code === 'auteur' ? 'introuvable' : `renvoi_${r.code}`;
+  })();
+  revalidatePath('/', 'layout');
+  redirect(`${retour}?action=${code}`);
+}
+
+// H13, fin (§2.3 f) : preuve du premier orderCreate absente, une personne a créé le renvoi dans Shopify et donne son n° : noté sur la fiche (constat
+// `renvoi_cree_main`, store/gestes.ts noterRenvoiMain) ; le passage `manuels` relit ce renvoi dans Shopify (montant nul, même cliente, articles) avant
+// la T47 ; non conforme, le n° est effacé et redemandé.
+export async function noterRenvoiMainAction(f: FormData): Promise<void> {
+  await clic(f, async (id, auteur) => {
+    const { db } = base();
+    const g = await lireGeste(db, id);
+    if (g === null) return 'introuvable';
+    if (g.simule) return 'essai';
+    if (g.type !== 'renvoi' || g.etape !== 'renvoi_shopify_main') return 'deja';
+    const r = await noterRenvoiMain(db, id, auteur, champ(f, 'numero'));
+    if (!r.ok) return r.code === 'auteur' ? 'introuvable' : `renvoi_main_${r.code}`;
+    return (await lancerManuels(auteur)) ? 'renvoi_note' : 'renvoi_note_attente';
   });
 }

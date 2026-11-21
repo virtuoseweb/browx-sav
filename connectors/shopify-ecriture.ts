@@ -148,7 +148,7 @@ export const REQUETE_COMMANDE_GESTE = `query CommandeGeste($recherche: String!) 
     shippingLines(first: 5) { nodes { title code source } pageInfo { hasNextPage } }
     customAttributes { key value }
     returns(first: 10) { nodes { status } }
-    lineItems(first: 50) { nodes { quantity currentQuantity sku variant { id inventoryQuantity } } pageInfo { hasNextPage } }
+    lineItems(first: 50) { nodes { quantity currentQuantity refundableQuantity sku variant { id inventoryQuantity } originalUnitPriceSet { shopMoney { amount currencyCode } } } pageInfo { hasNextPage } }
   } }
 }`;
 export interface AdresseLue {
@@ -170,7 +170,9 @@ export interface CommandeGeste {
   modesLivraison: { title: string; code: string | null; source: string | null }[] | null; // null : plus de 5 lignes ou illisibles
   attributs: { key: string; value: string }[];
   retours: string[];
-  lignes: { quantite: number; restante: number; sku: string | null; variante: string | null; stock: number | null }[] | null; // null : plus de 50
+  // H13 fin : `remboursable` (refundableQuantity : hors unités remboursées ou retirées), prix unitaire à la commande hors remise (originalUnitPriceSet,
+  // shopMoney) ; champ absent : null, jamais 0 (core/gestes.ts lignesDuRenvoi).
+  lignes: { quantite: number; restante: number; remboursable: number | null; sku: string | null; variante: string | null; stock: number | null; prixCentimes: number | null; devise: string | null }[] | null; // null : plus de 50
 }
 const decimal = (sac: unknown): string | null => {
   const m = estObjet(sac) && estObjet(sac.shopMoney) ? texte(sac.shopMoney.amount) : null;
@@ -195,9 +197,11 @@ export function decoderCommandeGeste(brut: unknown): CommandeGeste | null {
     lignes = li.nodes.map((n) => {
       const o = estObjet(n) ? n : {};
       const v = estObjet(o.variant) ? o.variant : null;
+      const prix = estObjet(o.originalUnitPriceSet) && estObjet(o.originalUnitPriceSet.shopMoney) ? o.originalUnitPriceSet.shopMoney : null;
       return {
-        quantite: entier(o.quantity) ?? 0, restante: entier(o.currentQuantity) ?? 0, sku: texte(o.sku),
+        quantite: entier(o.quantity) ?? 0, restante: entier(o.currentQuantity) ?? 0, remboursable: entier(o.refundableQuantity), sku: texte(o.sku),
         variante: v !== null && typeof v.id === 'string' && GID_VARIANTE.test(v.id) ? v.id : null, stock: v === null ? null : entier(v.inventoryQuantity),
+        prixCentimes: centimesDe(decimal(o.originalUnitPriceSet)), devise: prix === null ? null : texte(prix.currencyCode),
       };
     });
   }
@@ -277,7 +281,8 @@ export async function creerRenvoi(config: ConfigShopify, jeton: string, d: Deman
   if (d.adresse.countryCode === null) throw new ErreurArgumentEcriture('adresse_invalide');
   const source = sourceDuGeste(d.geste);
   const order: Record<string, unknown> = {
-    lineItems: d.lignes.map((l) => ({ variantId: l.variante, quantity: l.quantite, priceSet: ZERO })),
+    // requiresShipping vaut false par défaut (OrderCreateLineItemInput, 2026-10) : posé, sinon rien à expédier pour Futurlog.
+    lineItems: d.lignes.map((l) => ({ variantId: l.variante, quantity: l.quantite, priceSet: ZERO, requiresShipping: true })),
     shippingAddress: d.adresse,
     shippingLines: d.modesLivraison.map((m) => ({ title: m.title, code: m.code, source: m.source, priceSet: ZERO })),
     customAttributes: d.attributs.map((a) => ({ key: a.key, value: a.value })),

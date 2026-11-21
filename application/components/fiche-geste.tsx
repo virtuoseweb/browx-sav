@@ -14,12 +14,13 @@ import type { ClicPermis, ReponseRendue, SuiteAnnulation } from '../lib/gestes-e
 import { BoutonAction, MessageFocalise } from './conversation-client.tsx';
 import { GesteReplie } from './fiche-remboursement.tsx';
 import { MOTIF_REFUS_MAX, MOTIF_REFUS_MIN } from '../../core/remboursement.ts';
-import { ETAPES_REPRENABLES } from '../../core/gestes.ts';
+import { ETAPES_REPRENABLES, RENVOI_LIGNES_MAX, RENVOI_QUANTITE_MAX } from '../../core/gestes.ts';
 import type { EtatGeste, VoieGeste } from '../../core/gestes.ts';
 import type { GesteLu } from '../../store/gestes.ts';
 
 type Action = (donnees: FormData) => void | Promise<void>;
-export interface ActionsGeste { confirmer: Action; refuser: Action; sansObjet: Action; constater: Action }
+// `noterRenvoi` (H13, fin) : n° d'un renvoi créé à la main dans Shopify (étape `renvoi_shopify_main`) ; absente, le champ n'est pas dessiné.
+export interface ActionsGeste { confirmer: Action; refuser: Action; sansObjet: Action; constater: Action; noterRenvoi?: Action }
 
 const FAMILLE: Record<EtatGeste, Famille> = {
   a_confirmer: 'etat-attention', confirme: 'etat-brouillon', attente_futurlog: 'etat-brouillon', fait: 'etat-envoi', trop_tard: 'etat-attention',
@@ -96,6 +97,17 @@ export function FicheGeste({ g, clic, reponse, lienShopify, retour, quand, actio
   );
 }
 
+// Articles d'un renvoi (référence et quantité données par une personne ; jamais un nom de produit).
+function Articles({ g }: { g: GesteLu }) {
+  if (g.type !== 'renvoi' || g.lignes === null || g.lignes.length === 0) return null;
+  return (
+    <section aria-label={GESTE.renvoi.articles}>
+      <p className="dm-etiquette marge-nulle">{GESTE.renvoi.articles}</p>
+      <ul className="marge-nulle" data-articles-renvoi>{g.lignes.map((l) => <li key={l.sku}>{GESTE.renvoi.article(l.sku, l.quantite)}</li>)}</ul>
+    </section>
+  );
+}
+
 function LienShopify({ lien }: { lien: string | null }) {
   return lien === null
     ? <p className="caption secondaire marge-nulle">{GESTE.sansLien}</p>
@@ -118,6 +130,7 @@ function Suite({ g, clic, reponse, lienShopify, retour, quand, actions, suiteAnn
           <ol className="marge-nulle" data-etapes>{etapesDe(g.voie, suiteAnnulation).map((e) => <li key={e}>{e}</li>)}</ol>
         </section>
         {g.type === 'adresse' && <><p className="marge-nulle">{GESTE.consigneAdresse}</p><LienShopify lien={lienShopify} /></>}
+        <Articles g={g} />
         {reponse !== null && <Reponse r={reponse} id={g.id} />}
         {clic !== null && clic.permis ? (
           <form action={actions.confirmer} className="formulaire" data-geste="confirmer">
@@ -202,11 +215,26 @@ function Suite({ g, clic, reponse, lienShopify, retour, quand, actions, suiteAnn
   // H13 : étapes qui attendent autre chose qu'un clic (annulation faite par une personne dans Shopify, annulation lancée, transporteur) : dites.
   const etape = g.etape !== null && Object.hasOwn(GESTE.etapeEnCours, g.etape) ? g.etape as keyof typeof GESTE.etapeEnCours : null;
   if (g.etat === 'confirme' && etape !== null) {
+    const idNumero = `numero-renvoi-${g.id}`;
     return (
       <>
         {confirme}
         <p className="marge-nulle" data-etape-en-cours={etape}>{GESTE.etapeEnCours[etape]}</p>
-        {etape === 'annulation_shopify_main' && <LienShopify lien={lienShopify} />}
+        {(etape === 'annulation_shopify_main' || etape === 'renvoi_shopify_main') && <LienShopify lien={lienShopify} />}
+        {g.type === 'renvoi' && <Articles g={g} />}
+        {etape === 'attente_expedition_renvoi' && g.detail === 'renvoi_non_transmis' && <p className="message-etat etat-attention" data-renvoi-non-transmis>{GESTE.renvoi.nonTransmis}</p>}
+        {etape === 'renvoi_shopify_main' && g.constat === 'renvoi_cree_main' && g.commandeRenvoi !== null && (
+          <p className="marge-nulle" data-renvoi-note>{GESTE.renvoi.numeroNote(g.commandeRenvoi, g.constatPar ?? '', g.constatLe ? quand(g.constatLe) : '')}</p>
+        )}
+        {etape === 'renvoi_shopify_main' && g.constat === null && actions.noterRenvoi !== undefined && (
+          <form action={actions.noterRenvoi} className="formulaire" data-geste="noter_renvoi">
+            {cache}
+            <label className="champ-etiquete" htmlFor={idNumero}><span className="dm-etiquette">{GESTE.renvoi.numero}</span></label>
+            <input id={idNumero} name="numero" className="champ" inputMode="numeric" pattern="#?[0-9]{4,7}" required aria-describedby={`${idNumero}-aide`} />
+            <p id={`${idNumero}-aide`} className="caption secondaire marge-nulle">{GESTE.renvoi.numeroAide}</p>
+            <BoutonAction className="bouton bouton-principal" attributs={{ 'data-noter-renvoi': String(g.id) }}>{GESTE.renvoi.noter}</BoutonAction>
+          </form>
+        )}
         {(clic === null || !clic.permis) && enCours}
         {reprendre}
       </>
@@ -339,6 +367,46 @@ export function BlocGestesDemande({ gestes, retour, fiche }: { gestes: GesteLu[]
         ? <p className="message-etat etat-attention" role="status" data-gestes-illisibles>{GESTE.illisible}</p>
         : <ul className="dm-messages">{gestes.map(fiche)}</ul>}
       <Link href="/remboursements" className="caption" data-lien-liste-gestes>{GESTE.voirListe}</Link>
+    </section>
+  );
+}
+
+// H13, fin (h12/h13-fin.md §2.3 a) : constat de renvoi sur la page d'une demande, avec les articles (référence, quantité ; 5 au plus). Dessiné seulement si
+// le renvoi n'est pas coupé (position lue par la page ; illisible : rien) ; « perte confirmée » seulement si « renvoi après perte » est ouvert dans
+// Réglages. L'action serveur relit tout (store/gestes.ts preparerRenvoiReel). `retour` : montré ici quand la demande n'a encore aucune fiche.
+export interface PropsPreparerRenvoi { dossierId: number; position: 'coupe' | 'confirme' | 'auto' | null; perte: boolean; action: Action; retour: string | null }
+export function PreparerRenvoi({ dossierId, position, perte, action, retour }: PropsPreparerRenvoi) {
+  if (position !== 'confirme' && position !== 'auto') return null;
+  const constats = perte ? (['futurlog_reconnait_erreur', 'perte_confirmee'] as const) : (['futurlog_reconnait_erreur'] as const);
+  return (
+    <section className="section" aria-labelledby="titre-preparer-renvoi" data-preparer-renvoi={position}>
+      <h2 id="titre-preparer-renvoi" className="display-sm">{GESTE.renvoi.titre}</h2>
+      {retour !== null && <MessageRetourGeste code={retour} />}
+      <p className="caption secondaire">{GESTE.renvoi.aide}</p>
+      <form action={action} className="formulaire" data-geste="preparer_renvoi">
+        <input type="hidden" name="dossier" value={dossierId} />
+        <fieldset className="pile">
+          {constats.map((c, i) => (
+            <label className="dm-fiche-case" key={c}>
+              <input type="radio" name="constat" value={c} required defaultChecked={i === 0} />
+              <span>{GESTE.renvoi.constat[c]}</span>
+            </label>
+          ))}
+        </fieldset>
+        {Array.from({ length: RENVOI_LIGNES_MAX }, (_, k) => k + 1).map((i) => (
+          <div className="dm-entete-gestes" key={i} data-ligne-renvoi={i}>
+            <label className="champ-etiquete"><span className="dm-etiquette">{GESTE.renvoi.reference(i)}</span>
+              <input name={`sku_${i}`} className="champ" maxLength={60} required={i === 1} /></label>
+            <label className="champ-etiquete"><span className="dm-etiquette">{GESTE.renvoi.quantite(i)}</span>
+              <input name={`quantite_${i}`} className="champ" type="number" min={1} max={RENVOI_QUANTITE_MAX} required={i === 1} /></label>
+          </div>
+        ))}
+        <label className="dm-fiche-case">
+          <input type="checkbox" name="confirme" value="oui" required />
+          <span>{GESTE.renvoi.confirme}</span>
+        </label>
+        <BoutonAction className="bouton bouton-principal" attributs={{ 'data-preparer-renvoi-bouton': String(dossierId) }}>{GESTE.renvoi.bouton}</BoutonAction>
+      </form>
     </section>
   );
 }

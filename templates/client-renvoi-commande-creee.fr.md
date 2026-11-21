@@ -37,5 +37,5 @@ Aucune.
 
 ## Statut
 
-`inactif_connecteur` ; manques : orderCreate à 0 € codé, fermé tant que la preuve du jeton (boutique de dev, lot 0) manque ; aucun bouton sur la fiche (suite H12-RENVOI-BOUTON-F2) ; plafonds globaux vides.
+`inactif_reglage` ; manques : geste_renvoi coupé par défaut (H13) : à confirmer ou automatique dans Réglages ; sans preuve_ordercreate_jeton, une personne crée le renvoi dans Shopify et donne son n°, relu avant l’envoi ; automatique : trois plafonds (renvois_max_par_jour, renvois_valeur_max_jour_centimes, renvois_max_par_demandeur_90_jours) relus à l’intention.
 État après envoi : étape `attente_expedition`, attente de `evenement`. RENVOI_EXPEDIE quand le suivi apparaît.

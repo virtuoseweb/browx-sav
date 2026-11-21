@@ -17,12 +17,17 @@ import {
   positionGesteDeValeur, recherchesParExecutionDeValeur,
 } from './connaissance-reglages.ts';
 import type { PositionGeste } from './connaissance-reglages.ts';
+import { CLES_PLAFONDS_BASE, plafondBaseDeValeur } from '../core/gestes-positions.ts';
 import type { CandidateBase, DepotBase } from '../core/connaissance-reponse.ts';
 import type { UsageClassifieur } from '../core/classifieurs.ts';
-import type { Db } from './db.ts';
+import { requetePlanifierEnvoi, violationUnique } from './db.ts';
+import type { Db, LigneEnvoi } from './db.ts';
 import { connaissanceEntrees, connaissanceQuestions, connaissanceVersions, reponsesBase } from './schema-connaissance.ts';
 import { decisions, parametres } from './schema.ts';
 import { PREFIXES_EXECUTEUR } from './tableau.ts';
+
+export const CLE_BASE_PAR_PASSAGE = 'reponse_base_max_par_passage';
+export const CLE_BASE_PAR_JOUR = 'reponse_base_max_par_jour';
 
 export type Information = typeof connaissanceEntrees.$inferSelect;
 export type VersionInformation = typeof connaissanceVersions.$inferSelect;
@@ -563,6 +568,59 @@ export async function appelsReponseBaseDuJour(db: Pick<Db, 'execute'>, maintenan
 export async function informationsParIds(db: Pick<Db, 'select'>, ids: readonly number[]): Promise<Information[]> {
   if (ids.length === 0) return [];
   return db.select().from(connaissanceEntrees).where(inArray(connaissanceEntrees.id, [...ids]));
+}
+
+// --- Réponse tirée de la base en automatique (H13, fin, K8 ; conception `h12/h13-fin.md` §3.2 b) ---
+
+// Dossier d'une décision : une ligne `reponses_base` réelle l'exige (CHECK reponses_base_simulee) ; null : décision sans dossier (rien n'est tenté).
+export async function dossierDeDecision(db: Pick<Db, 'select'>, decisionId: number): Promise<number | null> {
+  const [l] = await db.select({ dossierId: decisions.dossierId }).from(decisions).where(eq(decisions.id, decisionId));
+  return l?.dossierId ?? null;
+}
+
+export const VERROU_BASE_AUTO_JOUR = 'browx-sav:base-auto-jour';
+
+// Plafonds réglables de la réponse tirée de la base (H13, fin, §4), un seul lecteur pour le passage, l'ombre et l'application : absents = 5 et 30 ;
+// une valeur illisible lève (core/gestes-positions.ts plafondBaseDeValeur), jamais un plafond supposé.
+export async function lirePlafondsBase(db: Pick<Db, 'select'>): Promise<{ parPassage: number; parJour: number }> {
+  const l = await db.select({ cle: parametres.cle, valeur: parametres.valeur }).from(parametres).where(inArray(parametres.cle, [...CLES_PLAFONDS_BASE]));
+  const v = (c: string): string | null => l.find((x) => x.cle === c)?.valeur ?? null;
+  return { parPassage: plafondBaseDeValeur(CLE_BASE_PAR_PASSAGE, v(CLE_BASE_PAR_PASSAGE)), parJour: plafondBaseDeValeur(CLE_BASE_PAR_JOUR, v(CLE_BASE_PAR_JOUR)) };
+}
+
+// Ligne `BASE` planifiée à la place de T15 : dans une transaction, sous un verrou, les lignes `BASE` du jour (heure de Paris, toute issue) sont comptées ;
+// à `plafondJour` (min du plafond propre à l'automatique et du plafond du jour réglé), rien n'est écrit (`plafond`) ; sinon la ligne `planifie`
+// (même requête que tout envoi : une par fil et code, seule une ligne `planifie` ou `annule` reprise). null : ligne non reprenable, ou une réponse de
+// question produit déjà planifiée pour ce message (index envois_une_reponse_produit de 0055) ; l'appelant planifie alors T15 comme avant, ou rien.
+// Réponses tirées de la base planifiées depuis minuit à Paris, annulées comprises (une tentative compte : jamais plus que le plafond n'est tenté) ;
+// même compte pour le plafond (planifierLigneBase) et pour la carte de /reglages (application/lib/gestes-page.ts faitsReglages).
+export async function reponsesBaseAutoDuJour(db: Pick<Db, 'execute'>, maintenant: Date): Promise<number> {
+  const [n] = await db.execute(sql`select count(*)::int as n from envois where code_message = 'BASE'
+    and cree_le >= date_trunc('day', ${maintenant.toISOString()}::timestamptz at time zone 'Europe/Paris') at time zone 'Europe/Paris'`) as unknown as { n: number }[];
+  return n?.n ?? 0;
+}
+
+export async function planifierLigneBase(db: Db, l: LigneEnvoi & { reponseBaseId: number }, plafondJour: number, maintenant: Date): Promise<number | 'plafond' | null> {
+  try {
+    return await db.transaction(async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${VERROU_BASE_AUTO_JOUR}))`);
+      if ((await reponsesBaseAutoDuJour(tx, maintenant)) >= plafondJour) return 'plafond' as const;
+      const [r] = await requetePlanifierEnvoi(tx, { ...l, codeMessage: 'BASE' as LigneEnvoi['codeMessage'], modele: 'reponse_base' });
+      return r?.id ?? null;
+    });
+  } catch (e) {
+    if (violationUnique(e, 'envois_une_reponse_produit') || violationUnique(e, 'envois_reponse_base_unique')) return null;
+    throw e;
+  }
+}
+
+// Ligne `BASE` relue juste avant l'envoi (jobs/actions.ts executerUn) : la réponse par son id, ses informations montrées à l'IA et celles qui sont encore
+// candidates du jeu `auto` (vérifiées). Jamais un texte gardé sur la ligne `envois`.
+export async function relireReponseBaseAuto(db: Pick<Db, 'select'>, id: number): Promise<{ ligne: ReponseBase | null; informations: CandidateBase[]; candidates: number[] }> {
+  const ligne = await lireReponseBase(db, id);
+  const ids = ligne?.entrees ?? [];
+  const [infos, encore] = await Promise.all([informationsParIds(db, ids), candidatesParIds(db, ids, 'auto')]);
+  return { ligne, informations: infos.map(candidateDe), candidates: encore };
 }
 
 // --- Dépôt de la réponse tirée de la base (core/connaissance-reponse.ts, DepotBase) ---

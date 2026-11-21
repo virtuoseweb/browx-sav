@@ -19,14 +19,14 @@ import type { GesteLu } from '../../../../store/gestes.ts';
 import { lireGestesAffiches, modesDesFiches, reponsesT53 } from '../../../lib/gestes-page.ts';
 import type { GesteAffiche } from '../../../lib/gestes-page.ts';
 import { annulerValidationRemboursement, refuserRemboursement, remboursementFait, remboursementSansObjet, validerRemboursement } from './commandes-remboursement.ts';
-import { confirmerAction, constaterAction, refuserAction, sansObjetAction } from './commandes-geste.ts';
+import { confirmerAction, constaterAction, noterRenvoiMainAction, refuserAction, sansObjetAction } from './commandes-geste.ts';
 import '../dossiers/demandes.css';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: GESTE.ongletNavigateur };
 
 const ACTIONS = { valider: validerRemboursement, refuser: refuserRemboursement, faite: remboursementFait, annuler: annulerValidationRemboursement, sansObjet: remboursementSansObjet };
-const ACTIONS_GESTE = { confirmer: confirmerAction, refuser: refuserAction, sansObjet: sansObjetAction, constater: constaterAction };
+const ACTIONS_GESTE = { confirmer: confirmerAction, refuser: refuserAction, sansObjet: sansObjetAction, constater: constaterAction, noterRenvoi: noterRenvoiMainAction };
 
 export default async function PageAConfirmer({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const [r, session, role] = await Promise.all([searchParams, auth(), roleCourant()]);

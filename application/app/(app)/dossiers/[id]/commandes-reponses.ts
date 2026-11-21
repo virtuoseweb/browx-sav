@@ -21,7 +21,7 @@ import { creerReponse } from '../../../../../store/reponses-equipe.ts';
 import { nonCouverteDe, proposerDepuisLaBase } from '../../../../lib/proposer-base.ts';
 import type { DepotProposerBase, InformationUtilisee } from '../../../../lib/proposer-base.ts';
 import {
-  appelsReponseBaseDuJour, depotBase, derniereSortieDuDossier, informationsParIds, informationsRelues, lirePositionGeste, lireReponseBase, reponsePreteDuDossier,
+  appelsReponseBaseDuJour, lirePlafondsBase, depotBase, derniereSortieDuDossier, informationsParIds, informationsRelues, lirePositionGeste, lireReponseBase, reponsePreteDuDossier,
   candidateDe,
 } from '../../../../../store/connaissance.ts';
 import { empreinteEntrees, MODELE_REPONSE_BASE } from '../../../../../core/connaissance-reponse.ts';
@@ -119,6 +119,7 @@ function depotProposerBaseReel(db: Db): DepotProposerBase {
     informations: (ids) => informationsRelues(db, ids, 'confirme'),
     empreinte: async (ids) => { const lues = await informationsParIds(db, ids); return lues.length === 0 ? null : empreinteEntrees(lues.map(candidateDe)); },
     appelsJour: () => appelsReponseBaseDuJour(db, new Date()),
+    plafondJour: async () => (await lirePlafondsBase(db)).parJour,
     base: depotBase(db, (jetons) => enregistrerAppel(db, { usage: 'reponse_base', modele: MODELE_REPONSE_BASE, jetons })),
   };
 }

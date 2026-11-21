@@ -42,6 +42,8 @@ describe('réglages de l\'application : clés et valeurs', () => {
       'gestes_max_par_jour', 'renvois_max_par_jour', 'renvois_valeur_max_jour_centimes', 'renvois_max_par_demandeur_90_jours', 'remboursement_auto_max_centimes',
       'remboursement_auto_max_jour_centimes', 'reponse_base_auto_max_jour',
       'preuve_ordercancel_sans_remboursement', 'preuve_ordercreate_jeton', 'preuve_refundcreate', 'disjoncteur_gestes',
+      // H13, fin : réexpédition après une perte (réglage d'argent) ; plafonds de la réponse tirée de la base (réglages visibles, défauts 5 et 30).
+      'renvoi_apres_perte', 'reponse_base_max_par_passage', 'reponse_base_max_par_jour',
     ]);
     assert.ok(FLUX.includes('precision') && FLUX.includes('flux_4'));
   });
@@ -171,6 +173,11 @@ describe('sens de sûreté : ce qui arrête est permis à tous, ce qui peut fair
       ['remboursement_auto_max_centimes', null, '3000', 'depart'], ['remboursement_auto_max_jour_centimes', '9000', 'aucun', 'depart'], ['reponse_base_auto_max_jour', null, '10', 'depart'],
       ['preuve_ordercancel_sans_remboursement', null, 'oui', 'depart'], ['preuve_ordercreate_jeton', 'oui', 'non', 'depart'], ['preuve_refundcreate', null, 'oui', 'depart'],
       ['disjoncteur_gestes', null, 'ouvert', 'arret'], ['disjoncteur_gestes', 'ouvert', 'ferme', 'depart'],
+      // H13, fin : réexpédition après une perte : administration dans les deux sens.
+      ['renvoi_apres_perte', null, 'oui', 'depart'], ['renvoi_apres_perte', 'oui', 'non', 'depart'],
+      // H13, fin (§4) : plafonds de la réponse tirée de la base : baisser = arrêt (absent : 5 et 30), monter ou garder = départ, avant illisible = départ.
+      ['reponse_base_max_par_passage', null, '4', 'arret'], ['reponse_base_max_par_passage', null, '6', 'depart'], ['reponse_base_max_par_passage', '8', '5', 'arret'],
+      ['reponse_base_max_par_jour', null, '29', 'arret'], ['reponse_base_max_par_jour', null, '31', 'depart'], ['reponse_base_max_par_jour', 'x', '1', 'depart'],
     ];
     for (const f of FLUX) {
       cas.push([`mode_${f}`, 'envoi', 'ombre', 'arret'], [`mode_${f}`, null, 'brouillon', 'depart'], [`mode_${f}`, null, 'envoi', 'depart']);
@@ -341,6 +348,10 @@ describe('H13 : positions des actions, plafonds, preuves et disjoncteur (réglag
     assert.throws(() => validerReglage('preuve_ordercreate_jeton', 'Oui'), refus('valeur_invalide'));
     assert.equal(valeurEffective('disjoncteur_gestes', null), 'ferme');
     assert.throws(() => validerReglage('disjoncteur_gestes', 'oui'), refus('valeur_invalide'));
+    // H13, fin (§5.2) : réexpédition après une perte, absente = non réglée.
+    assert.equal(valeurEffective('renvoi_apres_perte', null), 'non');
+    for (const v of ['oui', 'non']) assert.equal(validerReglage('renvoi_apres_perte', v), v);
+    assert.throws(() => validerReglage('renvoi_apres_perte', 'Oui'), refus('valeur_invalide'));
   });
   it('l\'équipe coupe et ouvre le disjoncteur ; l\'administration seule passe à « préparé puis confirmé », sans panneau', async () => {
     for (const cle of POSITIONS) {
@@ -365,6 +376,7 @@ describe('H13 : positions des actions, plafonds, preuves et disjoncteur (réglag
       ['gestes_max_par_jour', null, '5'], ['gestes_max_par_jour', '5', 'aucun'], ['remboursement_auto_max_centimes', null, '3000'],
       ['remboursement_auto_max_jour_centimes', null, '9000'], ['reponse_base_auto_max_jour', null, '10'],
       ['preuve_ordercancel_sans_remboursement', null, 'oui'], ['preuve_ordercreate_jeton', 'oui', 'non'], ['preuve_refundcreate', null, 'oui'],
+      ['renvoi_apres_perte', null, 'oui'], ['renvoi_apres_perte', 'oui', 'non'],
     ];
     for (const [cle, avant, valeur] of proteges) {
       const eq = baseFactice(avant);
@@ -382,16 +394,35 @@ describe('H13 : positions des actions, plafonds, preuves et disjoncteur (réglag
     await changerReglage(mesure.base, { ...d, role: 'admin', cle: 'geste_adresse', valeur: 'auto', panneau: true, mesure: { juges: 40, accords: 38, graves: 0 } });
     assert.equal(ligneJournal(mesure.insertions)!.motif, 'panneau;mesure:40/38/0');
   });
-  it('revue H13 : automatique du renvoi et de la réponse tirée de la base refusé par le magasin (non_disponible), même en administration avec le panneau ; rien d\'écrit', async () => {
+  it('H13, fin (P11) : automatique du renvoi et de la réponse tirée de la base accepté en administration avec le panneau, journalisé `panneau;aucune_mesure` ; refusé à l\'équipe et sans panneau ; rien d\'écrit', async () => {
     for (const cle of ['geste_renvoi', 'geste_reponse_base']) {
-      for (const role of ['admin', 'equipe'] as const) {
-        const b = baseFactice('confirme');
-        await assert.rejects(changerReglage(b.base, { ...d, role, cle, valeur: 'auto', panneau: true, mesure: null }), refus('non_disponible'), `${cle} ${role}`);
-        assert.deepEqual(b.insertions, [], cle);
-      }
-      const ok = baseFactice('coupe');
-      assert.equal((await changerReglage(ok.base, { ...d, role: 'admin', cle, valeur: 'confirme' })).issue, 'change', `${cle} : « à confirmer » reste permis`);
+      const ok = baseFactice('confirme');
+      assert.equal((await changerReglage(ok.base, { ...d, role: 'admin', cle, valeur: 'auto', panneau: true, mesure: null })).issue, 'change', `${cle} : automatique écrit`);
+      assert.deepEqual([ligneJournal(ok.insertions)!.cle, ligneJournal(ok.insertions)!.apres, ligneJournal(ok.insertions)!.motif], [cle, 'auto', 'panneau;aucune_mesure'], cle);
+      assert.ok(ok.insertions.some((i) => i.includes('"valeur":"auto"')), `${cle} écrit dans parametres`);
+      const sans = baseFactice('confirme');
+      await assert.rejects(changerReglage(sans.base, { ...d, role: 'admin', cle, valeur: 'auto', mesure: null }), refus('panneau_requis'), `${cle} sans panneau`);
+      const eq = baseFactice('confirme');
+      await assert.rejects(changerReglage(eq.base, { ...d, role: 'equipe', cle, valeur: 'auto', panneau: true, mesure: null }), refus('reserve_admin'), `${cle} équipe`);
+      assert.deepEqual([...sans.insertions, ...eq.insertions], [], cle);
+      const coupe = baseFactice('auto');
+      assert.equal((await changerReglage(coupe.base, { ...d, role: 'equipe', cle, valeur: 'coupe' })).issue, 'change', `${cle} : l'équipe coupe`);
     }
+  });
+  it('H13, fin (§4) : plafonds de la réponse tirée de la base : absents = 5 et 30 ; bornes ; baisser = équipe, monter = administration ; sans panneau, journalisés', async () => {
+    assert.deepEqual([valeurEffective('reponse_base_max_par_passage', null), valeurEffective('reponse_base_max_par_jour', null)], ['5', '30']);
+    assert.equal(validerReglage('reponse_base_max_par_jour', '100'), '100');
+    for (const [cle, v] of [['reponse_base_max_par_passage', '21'], ['reponse_base_max_par_jour', '101'], ['reponse_base_max_par_jour', '0'], ['reponse_base_max_par_jour', 'aucun'], ['reponse_base_max_par_passage', '05']] as const) {
+      assert.throws(() => validerReglage(cle, v), refus('valeur_invalide'), `${cle}=${v}`);
+    }
+    const baisse = baseFactice(null);
+    assert.equal((await changerReglage(baisse.base, { ...d, role: 'equipe', cle: 'reponse_base_max_par_jour', valeur: '10' })).issue, 'change', 'baisser : l\'équipe');
+    assert.deepEqual([ligneJournal(baisse.insertions)!.avant, ligneJournal(baisse.insertions)!.apres, ligneJournal(baisse.insertions)!.motif], [null, '10', null]);
+    await assert.rejects(changerReglage(baseFactice('10').base, { ...d, role: 'equipe', cle: 'reponse_base_max_par_jour', valeur: '40' }), refus('reserve_admin'), 'monter : administration');
+    await assert.rejects(changerReglage(baseFactice(null).base, { ...d, role: 'equipe', cle: 'reponse_base_max_par_passage', valeur: '6' }), refus('reserve_admin'));
+    await assert.rejects(changerReglage(baseFactice('x').base, { ...d, role: 'equipe', cle: 'reponse_base_max_par_passage', valeur: '1' }), refus('reserve_admin'), 'avant illisible : réservé');
+    const monte = baseFactice('10');
+    assert.equal((await changerReglage(monte.base, { ...d, role: 'admin', cle: 'reponse_base_max_par_jour', valeur: '40' })).issue, 'change', 'administration sans panneau');
   });
 });
 
@@ -399,7 +430,7 @@ describe('H13 : écriture protégée hors de la page Réglages (store/db.ts requ
   it('appel direct : preuve, plafond, position automatique refusés avant toute requête ; le reste passe (base qui lève à tout appel)', () => {
     const neTouchePas = { insert: () => { throw new Error('la base ne doit pas être touchée'); } } as unknown as Db;
     for (const [cle, v] of [['preuve_refundcreate', 'oui'], ['preuve_ordercreate_jeton', 'non'], ['gestes_max_par_jour', '5'], ['remboursement_auto_max_centimes', '100'],
-      ['geste_annulation', 'auto'], ['geste_remboursement', 'auto'], ['geste_reponse_base', 'auto']] as const) {
+      ['geste_annulation', 'auto'], ['geste_remboursement', 'auto'], ['geste_reponse_base', 'auto'], ['renvoi_apres_perte', 'oui'], ['renvoi_apres_perte', 'non']] as const) {
       assert.throws(() => requeteEcrireParametre(neTouchePas, cle, v), /parametre protégé/, `${cle}=${v}`);
     }
     assert.throws(() => requeteEcrireParametre(neTouchePas, 'disjoncteur_flux_1', 'ouvert'), /la base ne doit pas être touchée/, 'non protégé : va jusqu\'à la base');
@@ -418,7 +449,7 @@ describe('H13 : écriture protégée hors de la page Réglages (store/db.ts requ
     for (const d of ['store/migrations/', 'scripts/', 'jobs/']) parcourir(d);
     assert.ok(fichiers.length > 50, String(fichiers.length));
     const cles = ['preuve_ordercancel_sans_remboursement', 'preuve_ordercreate_jeton', 'preuve_refundcreate', 'gestes_max_par_jour', 'renvois_max_par_jour',
-      'renvois_valeur_max_jour_centimes', 'renvois_max_par_demandeur_90_jours', 'remboursement_auto_max_centimes', 'remboursement_auto_max_jour_centimes', 'reponse_base_auto_max_jour'];
+      'renvois_valeur_max_jour_centimes', 'renvois_max_par_demandeur_90_jours', 'remboursement_auto_max_centimes', 'remboursement_auto_max_jour_centimes', 'reponse_base_auto_max_jour', 'renvoi_apres_perte'];
     // Migrations : aucune clé protégée citée. Scripts et jobs : lire est permis (l'exécuteur relit les plafonds), écrire jamais.
     const ecriture = new RegExp(`(requeteEcrireParametre|ecrireParametre|insert into "?parametres"?)[^;]*(${cles.join('|')}|'auto')`, 'i');
     for (const f of fichiers) {

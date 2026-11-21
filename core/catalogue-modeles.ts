@@ -235,14 +235,14 @@ export const MODELES_CATALOGUE: readonly ModeleCatalogue[] = [
     variables: ["prenom", "numero_commande_renvoi", "articles_renvoyes"],
     valeurs: [],
     conditionsDeFait: ["Commande de renvoi créée et relue, liée à la commande d’origine", "Un des quatre faits de preuve vrai", "Stock disponible pour chaque ligne", "Identité par la voie 1 seule : même adresse que la commande, expéditeur authentifié, sans Reply-To différent (core/route.ts:1616-1618) ; en voie 2 ou 3, la demande va à l’équipe", "Fait de preuve parmi : manque pur (lignes) ; qualification « erreur reconnue par Futurlog » ou « perte confirmée » posée par une personne (un clic) ; retour du produit erroné relu en stock", "Plafonds globaux renseignés et non atteints"],
-    statut: "inactif_connecteur", manques: ["orderCreate à 0 € codé, fermé tant que la preuve du jeton (boutique de dev, lot 0) manque ; aucun bouton sur la fiche (suite H12-RENVOI-BOUTON-F2)", "plafonds globaux vides"], feuVertEquipe: false, etapeApres: "attente_expedition", attenteDe: "evenement",
+    statut: "inactif_reglage", manques: ["geste_renvoi coupé par défaut (H13) : à confirmer ou automatique dans Réglages", "sans preuve_ordercreate_jeton, une personne crée le renvoi dans Shopify et donne son n°, relu avant l’envoi", "automatique : trois plafonds (renvois_max_par_jour, renvois_valeur_max_jour_centimes, renvois_max_par_demandeur_90_jours) relus à l’intention"], feuVertEquipe: false, etapeApres: "attente_expedition", attenteDe: "evenement",
   },
   {
     code: "T48", nomRegistre: "RENVOI_EXPEDIE", nom: "Renvoi gratuit expédié", famille: "reclamation", role: "reponse", fichier: "client-renvoi-expedie.fr.md",
     variables: ["prenom", "numero_commande_renvoi", "lien_suivi"],
     valeurs: [],
     conditionsDeFait: ["Commande de renvoi expédiée (état Futurlog 40 ou plus, suivi présent)", "Un seul envoi de ce modèle par commande de renvoi", "Identité par la voie 1 seule : même adresse que la commande, expéditeur authentifié, sans Reply-To différent (core/route.ts:1616-1618) ; en voie 2 ou 3, la demande va à l’équipe"],
-    statut: "inactif_connecteur", manques: ["commande de renvoi non créable"], feuVertEquipe: false, etapeApres: "close", attenteDe: "evenement",
+    statut: "inactif_reglage", manques: ["suit RENVOI_COMMANDE_CREEE (geste_renvoi coupé par défaut) ; lien de suivi du renvoi relu à l’envoi"], feuVertEquipe: false, etapeApres: "close", attenteDe: "evenement",
   },
   {
     code: "T49", nomRegistre: "PIECES_SANS_EMBALLAGE", nom: "Sans emballage : photo des produits reçus", famille: "reclamation", role: "question", fichier: "client-pieces-sans-emballage.fr.md",
@@ -353,7 +353,7 @@ export const MODELES_CATALOGUE: readonly ModeleCatalogue[] = [
     code: "T64", nomRegistre: "ARTICLE_MANQUANT_RENVOI", nom: "Article manquant renvoyé", famille: "reclamation", role: "reponse", fichier: "client-article-manquant-renvoi.fr.md",
     variables: ["prenom", "articles_manquants"],
     valeurs: [],
-    conditionsDeFait: ["Manque pur calculé sur les lignes : chaque code des colis est commandé et chaque quantité expédiée est au plus celle de la commande, au moins une ligne en moins", "Shopify FULFILLED, une seule expédition, R10 lue et fausse (GetOrderErrors sans erreur) ; tant que R10 n’est pas lue, action inactive", "Livraison dans l’Union européenne ; signalement au plus 2 jours ouvrés après la livraison", "Commande de renvoi créée dans la même décision ; aucun renvoi ni remboursement déjà fait sur ces lignes", "Plafonds globaux renseignés et non atteints (renvois_max_par_jour, valeur_renvois_max_par_jour_eur, renvois_max_par_demandeur_90_jours)", "Identité par la voie 1 seule : même adresse que la commande, expéditeur authentifié, sans Reply-To différent (core/route.ts:1616-1618) ; en voie 2 ou 3, la demande va à l’équipe"],
+    conditionsDeFait: ["Manque pur calculé sur les lignes : chaque code des colis est commandé et chaque quantité expédiée est au plus celle de la commande, au moins une ligne en moins", "Shopify FULFILLED, une seule expédition, R10 lue et fausse (GetOrderErrors sans erreur) ; tant que R10 n’est pas lue, action inactive", "Livraison dans l’Union européenne ; signalement au plus 2 jours ouvrés après la livraison", "Commande de renvoi créée dans la même décision ; aucun renvoi ni remboursement déjà fait sur ces lignes", "Plafonds globaux renseignés et non atteints (renvois_max_par_jour, renvois_valeur_max_jour_centimes, renvois_max_par_demandeur_90_jours)", "Identité par la voie 1 seule : même adresse que la commande, expéditeur authentifié, sans Reply-To différent (core/route.ts:1616-1618) ; en voie 2 ou 3, la demande va à l’équipe"],
     statut: "inactif_connecteur", manques: ["R10 non lue (commandeIncomplete figé à vrai, jobs/entree.ts:871)", "orderCreate", "plafonds globaux vides"], feuVertEquipe: false, etapeApres: "attente_expedition", attenteDe: "evenement",
   },
   {

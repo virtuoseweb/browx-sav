@@ -104,6 +104,8 @@ const ROUTEUR: Readonly<Record<string, ApresEnvoi>> = {
   F1: { role: 'ticket', etape: 'reclamation_ouverte', attenteDe: 'futurlog' },
   F2: { role: 'ticket', etape: 'reclamation_ouverte', attenteDe: 'futurlog' },
   F3: { role: 'ticket', etape: 'reclamation_ouverte', attenteDe: 'futurlog' },
+  // Réponse tirée de la base en automatique (K8, H13, fin) : une réponse d'information clôt l'étape, la cliente peut réécrire.
+  BASE: { role: 'reponse', etape: 'close', attenteDe: 'aucune' },
 };
 export function apresEnvoiDe(code: string): ApresEnvoi {
   if (Object.hasOwn(ROUTEUR, code)) return ROUTEUR[code]!;

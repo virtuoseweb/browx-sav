@@ -25,11 +25,14 @@ action de la liste fermée l'exige ; une action n'est activée dans le code que 
 
 ## 2. Matrice par catégorie du formulaire
 
+H13, fin (2026-11-21) : le renvoi est construit de bout en bout (constat d'une personne sur la page d'une demande, relecture de la commande d'origine,
+un seul orderCreate à 0 € sous intention, T47 puis T48 à l'expédition ; sans preuve du premier appel, une personne le crée dans Shopify et donne son
+numéro, relu avant T47) ; sa position automatique est disponible sous trois plafonds (`docs/decisions-delegation.md`, H13, fin). Défaut : coupé.
 H12 b (2026-11-20, lots A à H, `docs/decisions-delegation.md`) : annulation, changement d'adresse et renvoi sont construits comme des actions
-**préparées par le service puis confirmées par une personne** dans « À confirmer » (réglage à trois positions par action dans `/reglages`, absent = coupé,
-automatique refusé tant que sa mesure n'est pas levée). Aujourd'hui seul le changement d'adresse (ticket Futurlog F7, après la saisie de la
-nouvelle adresse dans Shopify par l'équipe) peut partir sur clic ; l'annulation et le renvoi restent fermés par les preuves du lot 0 (`preuve_manquante`),
-et aucune fiche réelle n'est encore préparée depuis les décisions du routeur (`H12-PREPARATION-REELLE`). Les lignes ci-dessous décrivent la politique.
+**préparées par le service puis confirmées par une personne** dans « À confirmer » (réglage à trois positions par action dans `/reglages`, absent = coupé).
+H13 a levé les fermetures de H12 b : la position automatique de chaque action est acceptée (administration, panneau, plafonds), les fiches réelles
+sont préparées depuis les décisions du routeur (annulation, adresse) ou le constat d'une personne (renvoi), et la preuve du premier appel décide
+seulement si le service fait l'appel lui-même ou si une personne le fait dans Shopify. Les lignes ci-dessous décrivent la politique.
 
 | Catégorie | Lecture nécessaire | Actions de la liste fermée | Système · portée ou méthode | Politique Brow.X préalable |
 | --- | --- | --- | --- | --- |
@@ -107,15 +110,18 @@ Historique client (limite « une fois par client », récidive) : étiquettes et
 Les questions sur un produit ou sur la boutique (contenu d'un kit, mode d'emploi, boutique physique) n'ont pas de modèle Brow.X. Lectures nouvelles :
 fiches produit Shopify (`products`, lecture seule, portée `read_products` déjà accordée, `connectors/shopify-fiches.ts`) et recherche web faite à
 l'avance sur les seuls domaines permis (`CONNAISSANCE_DOMAINES`, décision 3, non fixée). Aucune écriture externe. Le texte rédigé à partir de
-ces informations n'est montré qu'à l'équipe et ne part qu'après son clic (position « à confirmer » de `geste_reponse_base`) ; la position
-automatique n'est pas construite (`K8-REPONSE-BASE-AUTO`). Détails : `docs/agent-ia.md`, brique 5.
+ces informations n'est montré qu'à l'équipe et ne part qu'après son clic (position « à confirmer » de `geste_reponse_base`). Position
+automatique (H13, fin, réglée par l'administration derrière un panneau) : au passage, une réponse tirée de la base remplace T15 pour une première
+question produit sans ticket, dans les plafonds réglables (par passage, par jour, propre à l'automatique) et le plafond de coût de l'IA ; relue
+juste avant l'envoi, sinon annulée avec une exception ; jamais T15 et elle sur le même message (`docs/decisions-delegation.md`, « H13, fin »).
+Aucune écriture externe autre que l'envoi Gmail déjà accordé. Détails : `docs/agent-ia.md`, brique 5.
 Après la revue adverse : ce texte ne promet ni durée d'envoi ou de disponibilité, ni garantie, échange, renvoi ou gratuité, ni affirmation de santé ;
 une question de santé, un âge ou un litige va toujours à l'équipe, même quand une réponse était déjà prête.
 
 ## 4. Règles d'écriture
 
 - **Réexpédition** : réponse de Brow.X (2026-10-29, erreur de produit) : Brow.X crée la commande de remplacement dans Shopify,
-  transmise à Futurlog par Primiweb ; le service ne crée aucune commande. Jamais en plus une commande `BIS` chez Futurlog
+  transmise à Futurlog par Primiweb ; le service crée ce renvoi à 0 € selon la position du renvoi dans Réglages, à partir du constat d'une personne (H13) ; sans la preuve du premier appel, une personne le crée dans Shopify. Jamais en plus une commande `BIS` chez Futurlog
   (double envoi). Même règle pour le litige « livré non reçu » accepté (Simon, 2026-10-29). Les commandes `BIS` observées (§1) sont l'ancienne pratique.
 - **Actions préparées (H12 b)** : `orderCancel` sans `refundMethod` et `orderCreate` à 0 € sont codés (`connectors/shopify-ecriture.ts`), jamais
   appelés par un test ni un script ; H13 (2026-11-20) : plus aucune fermeture en dur, chaque appel dépend de la position réglée dans `/reglages` et de sa

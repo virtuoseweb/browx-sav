@@ -54,20 +54,20 @@
 // invalide), jamais un repli vers le fichier. L'empreinte du contenu rendu est posée avec l'intention `prevu` (envois.modele_empreinte).
 import { estCodeNouveau, fichierDuModele, fichierMessage, lirePiece, rendreMessageDe, rendreNouveauDe, rendreTicketDe, sourceFichiers, ErreurModele } from '../core/modeles.ts';
 import type { CodeNouveau } from '../core/catalogue-modeles.ts';
-import { CLES_GESTES, constatDuSuivi, etapeInitiale, etapeSuivante, gestePermis, nomTransporteur, porteReponseGeste, positionDeValeur, preparationReelle } from '../core/gestes.ts';
-import type { ConstatGeste, DetailClos, EtapeGeste, EtatGeste, FaitsFuturlogGeste, FaitsShopifyGeste, FilRelu, IssueEtape, PorteReponse, PositionGeste, Preuves, Suite, TypeGeste } from '../core/gestes.ts';
+import { CLES_GESTES, articlesRenvoyes, constatDuSuivi, etapeInitiale, etapeSuivante, gestePermis, lignesDuRenvoi, nomTransporteur, porteReponseGeste, positionDeValeur, preparationReelle, renvoiMainConforme } from '../core/gestes.ts';
+import type { ConstatGeste, DetailClos, EtapeGeste, EtatGeste, FaitsFuturlogGeste, FaitsShopifyGeste, FilRelu, IssueEtape, LigneRenvoi, PlafondsGeste, PorteReponse, PositionGeste, PositionFiche, Preuves, Suite, TypeGeste } from '../core/gestes.ts';
 import { CLES_PREUVES, CLE_DISJONCTEUR_GESTES, CLE_GESTE_REMBOURSEMENT, disjoncteurGestesOuvert, plafondActionDeValeur, preuveDeValeur } from '../core/gestes-positions.ts';
 import { gesteDeDecision, ficheDeDecision } from '../core/preparation.ts';
 import { apresAnnulation, cheminRemboursement, euros, montantShopify, montantsPourFiche, REFUS_PLAFOND_DURABLES, remboursementPermis } from '../core/remboursement.ts';
 import type { CheminRemboursement } from '../core/remboursement.ts';
 import type { LectureMontants, MontantsLus, RefusRemboursement, RegleRemboursement } from '../core/remboursement.ts';
-import { ErreurArgumentEcriture, annulerCommande, centimesDe, lireCommandeGeste, lireRemboursement, lireResultatAnnulation, rembourser } from '../connectors/shopify-ecriture.ts';
-import type { AdresseLue, AnnulationLancee, CommandeGeste, DemandeRemboursement, IssueEcriture, RemboursementRelu, ResultatAnnulation } from '../connectors/shopify-ecriture.ts';
+import { ErreurArgumentEcriture, annulerCommande, centimesDe, chercherRenvoi, creerRenvoi, lireCommandeGeste, lireRemboursement, lireResultatAnnulation, rembourser } from '../connectors/shopify-ecriture.ts';
+import type { AdresseLue, AnnulationLancee, CommandeGeste, DemandeRemboursement, DemandeRenvoi, IssueEcriture, RemboursementRelu, ResultatAnnulation } from '../connectors/shopify-ecriture.ts';
 import {
-  avancerGeste, debutJourParis, gestesAExecuter, gestesDesFils, intentionGeste, noterResultatIntention, preparerGesteReel, rendreGesteAConfirmer, reserverIntentionGeste, reserverTicketGeste,
-  resultatIntention, ticketDuGeste,
+  avancerGeste, debutJourParis, gestesAExecuter, gestesDesFils, intentionGeste, noterResultatIntention, preparerGesteReel, rejeterRenvoiMain, rendreGesteAConfirmer, reserverIntentionGeste,
+  reserverIntentionRenvoi, reserverTicketGeste, resultatIntention, ticketDuGeste,
 } from '../store/gestes.ts';
-import type { GesteAExecuter, IssueCreation as IssueCreationGeste, ReservationTicketGeste } from '../store/gestes.ts';
+import type { GesteAExecuter, IssueCreation as IssueCreationGeste, ReservationRenvoi, ReservationTicketGeste } from '../store/gestes.ts';
 import { creerFiche, ficheDuGeste, fichesARembourser, fichesFaitesSansReponse, fichesRembourseEnCours, issueRemboursementService, rattacherFicheAnnulation, rendreFicheAUnePersonne, reserverRemboursement, sommeServiceDuJour } from '../store/remboursements.ts';
 import type { FicheAExecuter, IssueRattachement, IssueReservation, IssueService } from '../store/remboursements.ts';
 import { decisions, passages } from '../store/schema.ts';
@@ -96,7 +96,7 @@ import type { ConfigShopify } from '../connectors/shopify.ts';
 import { cleErreurLecture, estFormulaire, estRebond, estReponseAutomatique, hacherId } from '../eval/extract.ts';
 import { destinataireDe } from '../connectors/gmail-adresses.ts';
 import {
-  erreurCourte, fluxDeDecision, hacherDemandeur, lirePlafondEnvois, reglagesAvantEcriture, requeteAnnulerEnvoi, requeteEnvoisAReconcilier,
+  erreurCourte, fluxDeDecision, hacherDemandeur, violationUnique, lirePlafondEnvois, reglagesAvantEcriture, requeteAnnulerEnvoi, requeteEnvoisAReconcilier,
   requeteEnvoisDus, requeteDecisionsSansLigne, requeteIssueEnvoi, requeteIssueTicket, requeteMarquerPrevu, requetePlanifierEnvoi, requeteRendrePlanifie, requeteReporterEnvoi, requeteReserverTicket, requeteTicketsAReconcilier, requeteTicketsCreesSansEmail,
   enregistrerDecision, ecrireDecision, envoisDuFil, etatDuFil, etatFilVerrouille, lireReglagesAlertes, requeteAlertesAEnvoyer, requeteReclamerAlertes, requeteRendreAlertes,
 } from '../store/db.ts';
@@ -118,6 +118,14 @@ import { COMMANDE_EN_PREPARATION_MAX_JO, ETATS_COLIS_TROP_TARD, IMMOBILE_N_JO, R
 import { numeroDuCas, rendreTicketSimule, variablesMessage } from './brouillons.ts';
 import type { ContexteDecision } from './passage.ts';
 import { sourceModelesReelle } from '../store/modeles.ts';
+import { compteurBase, corpsReponseBase, empreinteEntrees, gardesEnvoiBase, sujetReserveEquipe, traiterParLaBase } from '../core/connaissance-reponse.ts';
+import type { CandidateBase, CompteurBase, DepotBase } from '../core/connaissance-reponse.ts';
+import { MODELE_REPONSE_BASE } from '../core/connaissance-reponse.ts';
+import { appelsReponseBaseDuJour, depotBase, dossierDeDecision, lirePlafondsBase, lirePositionGeste, planifierLigneBase, relireReponseBaseAuto } from '../store/connaissance.ts';
+import { enregistrerAppel, lireCouts } from '../store/appels-ia.ts';
+import { nomsDesFormules, stripQuoted } from '../core/anonymize.ts';
+import type { ClientEnquete } from '../core/enquete.ts';
+import { createHash } from 'node:crypto';
 
 const JOUR_MS = 86_400_000;
 
@@ -155,6 +163,9 @@ export interface LigneDue {
   prenomHache: string | null;
   reports: number;
   creeLe: Date; // planification de la ligne, dans le passage de la décision (remise à now() à la reprise) : instant de décision de la garde de T11 (gardeTemporelle)
+  // K8 (H13, fin) : ligne `BASE`, réponse tirée de la base relue par son id juste avant l'envoi, et dossier de la décision ; absents hors `BASE`.
+  reponseBaseId?: number | null;
+  dossierId?: number | null;
 }
 
 export interface LigneAReconcilier {
@@ -302,6 +313,26 @@ export interface OptionsEcriture {
   // Gestes de H12 b (lot D) ; absent : traiterGestes ne fait rien (le branchement réel le pose toujours). H13 : les preuves du premier appel sont des
   // réglages relus avec la position (DepotGestes.reglages), plus jamais une option.
   gestes?: { depot: DepotGestes; outils: OutilsGestes; passageId: number };
+  // K8 (H13, fin, §3.2) : réponse tirée de la base en position automatique, à la place de T15. Absent (tests d'avant) : rien n'est tenté, T15 part
+  // comme avant (compte `base_auto_absent`). Le branchement réel (ecritureReelle) le pose avec le client Claude du service, ou null sans clé.
+  reponseBase?: { depot: DepotBase & DepotBaseAuto; client: ClientEnquete | null };
+}
+
+// Plafonds lus pour la réponse automatique tirée de la base : `reponse_base_auto_max_jour` (absent ou retiré : null, rien d'automatique) et les deux
+// réglages de la base (absents : 5 et 30). Une valeur illisible lève (aucun appel).
+export interface PlafondsBaseAuto { autoMaxJour: number | null; parPassage: number; parJour: number }
+export interface DepotBaseAuto {
+  position(): Promise<PositionGeste>; // geste_reponse_base relu (illisible : coupé)
+  plafonds(): Promise<PlafondsBaseAuto>;
+  plafondIa(): Promise<'aucun' | 'ok' | 'quatre_vingts' | 'atteint'>; // plafond mensuel de dépense IA (store/appels-ia.ts lireCouts)
+  appelsJour(): Promise<number>; // appels de la base du jour, tout chemin (store/connaissance.ts appelsReponseBaseDuJour)
+  dossier(decisionId: number): Promise<number | null>;
+  // Ligne `BASE` (store/connaissance.ts planifierLigneBase) : sous verrou, `plafond` au-delà du plafond du jour, null si le message a déjà sa réponse.
+  planifierBase(l: LigneEnvoi & { reponseBaseId: number }, plafondJour: number): Promise<number | 'plafond' | null>;
+  relire(id: number): Promise<{
+    ligne: { chemin: string; jeu: string; issue: string; simulee: boolean; dossierId: number | null; gabarit: string | null; entrees: number[] | null; empreinteEntrees: string | null } | null;
+    informations: CandidateBase[]; candidates: number[];
+  }>;
 }
 
 // --- Gestes de H12 b (lot D) ---
@@ -313,6 +344,8 @@ export interface ReglagesGeste {
   disjoncteurGestes: boolean; // disjoncteur_gestes ouvert (H13, correction 10) ; illisible : ouvert
   preuves: Preuves; // preuve_* (H13) ; illisible : non acquise
   plafondJour: number | null; // gestes_max_par_jour (renvoi : renvois_max_par_jour), H13 ; absent ou illisible : null = rien d'automatique
+  // H13, fin : les trois plafonds du renvoi (nombre et valeur du jour, même demandeur sur 90 jours), relus à l'intention ; null : non posés (annulation, adresse).
+  plafondsRenvoi: PlafondsGeste;
   modeCron: 'ombre' | 'brouillon' | 'envoi' | null; // mode_cron (préparation réelle seulement hors ombre, correction 5) ; illisible : null = aucune préparation
 }
 // Réglages du remboursement par le service (H13 §5), relus juste avant chaque fiche ; illisible : coupé, non acquis, aucun plafond.
@@ -331,14 +364,19 @@ export interface ReglagesRemboursement {
 // (faux : il n'était plus à l'état relu ; le ticket et l'exception sont écrits quand même, la réponse non).
 export interface IssueGeste {
   geste: { id: number; etat: EtatGeste; etape: EtapeGeste | null };
-  apres: Suite & { constatService?: ConstatGeste }; // constatService : constat lu par le service dans le suivi (H13, correction 6)
+  // constatService : constat lu par le service dans le suivi (H13, correction 6) ; commandeRenvoi : n° du renvoi relu dans Shopify (H13, fin).
+  apres: Suite & { constatService?: ConstatGeste; commandeRenvoi?: string };
   ticket?: { id: number; issue: IssueTicket };
   exception?: ExceptionEnvoi;
   reponse?: LigneEnvoi;
 }
 export interface ReponseGesteDue {
   ligne: LigneDue; // codeMessage : un code nouveau (T54, T58), hors de CodeMessage ; rendu par rendreNouveauDe
-  geste: { id: number; type: TypeGeste; confirmePar: string | null; constatPar: string | null } | null; // null : aucun geste réel du fil
+  // null : aucun geste réel du fil. H13, fin : constat, position, n° et lignes du renvoi (variables de T47 et T48, calculées à l'envoi).
+  geste: {
+    id: number; type: TypeGeste; confirmePar: string | null; constatPar: string | null; constat?: string | null; position?: PositionFiche;
+    commandeRenvoi?: string | null; lignes?: LigneRenvoi[] | null;
+  } | null;
 }
 export interface DepotGestes {
   aExecuter(): Promise<GesteAExecuter[]>;
@@ -357,7 +395,11 @@ export interface DepotGestes {
   reserverIntention(g: { id: number; etape: EtapeGeste; commande: string }, appel: 'ordercancel' | 'ordercreate'): Promise<boolean>; // avant l'appel
   noterResultat(gesteId: number, appel: 'ordercancel' | 'ordercreate', resultat: string): Promise<void>;
   resultat(gesteId: number, appel: 'ordercancel' | 'ordercreate'): Promise<string | null>;
-  intention(gesteId: number, appel: 'ordercancel' | 'ordercreate'): Promise<{ resultat: string | null } | null>; // réconciliation (revue de H13)
+  intention(gesteId: number, appel: 'ordercancel' | 'ordercreate'): Promise<{ resultat: string | null; creeLe: Date } | null>; // réconciliation (revue de H13)
+  // H13, fin : plafonds du renvoi relus à l'intention sous verrou (store/gestes.ts reserverIntentionRenvoi) ; n° d'un renvoi créé à la main rejeté avec
+  // son exception, dans une transaction.
+  reserverIntentionRenvoi(g: { id: number; commande: string; demandeurHache: string | null; clic: boolean }, plafonds: PlafondsGeste, valeurCentimes: number | null): Promise<ReservationRenvoi>;
+  rejeterRenvoiMain(id: number, numero: string, exception: ExceptionEnvoi): Promise<boolean>;
   rattacherFiche(f: { dossierId: number; commande: string; gesteId: number; montants: MontantsLus }): Promise<IssueRattachement>; // propre transaction (correction 2)
   reglagesRemboursement(): Promise<ReglagesRemboursement>;
   fichesARembourser(): Promise<FicheAExecuter[]>;
@@ -381,10 +423,13 @@ export interface OutilsGestes {
   // Écritures (un POST chacune, jamais reprises) : orderCancel, refundCreate.
   annuler(a: { orderId: string; geste: number }): Promise<IssueEcriture<AnnulationLancee>>;
   rembourser(d: DemandeRemboursement): Promise<IssueEcriture<{ refundId: string | null }>>;
+  // H13, fin : renvoi déjà créé pour ce geste (source et étiquette `sav-geste-<id>`, lecture) ; orderCreate (un POST, jamais repris).
+  chercherRenvoi(geste: number): Promise<string | null>;
+  creerRenvoi(d: DemandeRenvoi): Promise<IssueEcriture<{ id: string; numero: string }>>;
 }
 
 // Réponses d'un geste : modèle, clic qui vaut « texte vu » (§8.8 : le clic du geste pour T54, le constat pour T58) et événement de suite (D10).
-interface ReponseDeGeste { code: CodeNouveau; vu: 'confirme' | 'constat' | 'remboursement'; evenement: (geste: number) => string | null }
+interface ReponseDeGeste { code: CodeNouveau; vu: 'confirme' | 'constat' | 'remboursement' | 'renvoi'; evenement: (geste: number) => string | null }
 const REPONSES_GESTE: Readonly<Record<string, ReponseDeGeste>> = {
   'ticket_f6:accepte': { code: 'T54', vu: 'confirme', evenement: () => null },
   'attente_constat_f7:futurlog_fait': { code: 'T58', vu: 'constat', evenement: (id) => `modification_confirmee:${id}` },
@@ -392,10 +437,17 @@ const REPONSES_GESTE: Readonly<Record<string, ReponseDeGeste>> = {
 // T53 (H13, H12-T53-PLANIFICATION) : annulation remboursée ; elle part sur le fil du geste d'annulation lié à la fiche, sous la porte du remboursement
 // (« texte vu » : la fiche validée par une personne, ou « Je l'ai fait dans Shopify ») ; montant = hausse relue, jamais le montant proposé.
 const REPONSE_T53: ReponseDeGeste = { code: 'T53', vu: 'remboursement', evenement: (id) => `feu_vert:${id}` };
+// T47 et T48 (H13, fin) : renvoi créé, renvoi expédié. « Texte vu » : le clic « Créer le renvoi » sur la fiche qui montre T47, ou le n° d'un renvoi créé à
+// la main (`renvoi_cree_main`, la fiche montre T47 avec le champ) ; sinon la porte automatique. Variables calculées à l'envoi (envoyerReponsesGestes).
+const REPONSES_RENVOI: readonly [string, ReponseDeGeste & { type: TypeGeste }][] = [
+  ['T47', { code: 'T47', vu: 'renvoi', evenement: (id) => `renvoi_cree:${id}`, type: 'renvoi' }],
+  ['T48', { code: 'T48', vu: 'renvoi', evenement: (id) => `renvoi_expedie:${id}`, type: 'renvoi' }],
+];
 const REPONSE_PAR_CODE: ReadonlyMap<string, ReponseDeGeste & { type: TypeGeste }> = new Map([
   ['T54', { ...REPONSES_GESTE['ticket_f6:accepte']!, type: 'annulation' as const }],
   ['T58', { ...REPONSES_GESTE['attente_constat_f7:futurlog_fait']!, type: 'adresse' as const }],
   ['T53', { ...REPONSE_T53, type: 'annulation' as const }],
+  ...REPONSES_RENVOI,
 ]);
 
 // Adresse relue dans Shopify : empreinte HMAC à clé (jamais l'adresse en base) et ligne du ticket F7 (en mémoire seulement).
@@ -531,6 +583,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
   let attentesQuota = 0; // attentes de quota déjà faites par ce passage (REESSAIS_ENVOI_MAX au plus, pas par ligne)
   const reportes = new Set<number>(); // lignes déjà reportées (C1) par ce passage : executerDus tourne deux fois, un seul report
   let levees = 0; // exceptions écrites par ce module : `planifier` ne double pas celle d'une décision qui en a déjà une
+  let compteurDeBase: CompteurBase | null = null; // K8 : un seul compteur pour tout le passage (plafond par passage, disjoncteur à 3 échecs), créé à la première T15
 
   // Exception du fil au moment de l'issue (décision `exception`, store/db.ts enregistrerDecision) ; compte `exception_<motif>`.
   async function lever(e: Omit<ExceptionEnvoi, 'urgente' | 'demandeurHache' | 'regle'> & Partial<Pick<ExceptionEnvoi, 'urgente' | 'demandeurHache' | 'regle'>>): Promise<void> {
@@ -747,6 +800,47 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     }
   }
 
+  // K8 (H13, fin, §3.2 b) : réponse tirée de la base à la place de T15, en position automatique seulement, après toutes les gardes de la décision.
+  // Chaque refus est compté `base_auto_<raison>` et laisse T15 partir comme avant ; une réponse `ok` rend l'id de sa ligne reponses_base et le
+  // plafond du jour de l'automatique. Jamais les deux : une ligne par message (index envois_une_reponse_produit, migration 0055).
+  async function tenterBase(c: ContexteDecision): Promise<{ reponseBaseId: number; plafondJour: number } | null> {
+    const non = (raison: string): null => { compter(`base_auto_${raison}`); return null; };
+    const rb = o.reponseBase;
+    if (rb === undefined) return non('absent');
+    const d = rb.depot;
+    if ((await d.position()) !== 'auto') return non('position');
+    if (rb.client === null) return non('sans_client');
+    const ia = await d.plafondIa().catch(() => null); // illisible : comme aucun plafond
+    if (ia !== 'ok' && ia !== 'quatre_vingts') return non('plafond_ia');
+    let p: PlafondsBaseAuto;
+    try {
+      p = await d.plafonds();
+    } catch {
+      return non('plafonds_illisibles');
+    }
+    if (p.autoMaxJour === null) return non('sans_plafond');
+    if (compteurDeBase === null) compteurDeBase = compteurBase(p.parPassage, await d.appelsJour(), p.parJour);
+    else Object.assign(compteurDeBase, { plafond: p.parPassage, plafondJour: p.parJour }); // relus à chaque tentative, jamais gardés
+    const e = c.entree;
+    if (e === null || e.messages.length === 0) return non('sans_message');
+    // Premier message (K8-AUTHENTIFICATION, partie 1) : un seul message de la cliente, aucun envoi sur le fil ; identité (partie 2) : demandeur haché.
+    const premierMessage = e.messages.length === 1 && e.fil.messagesSortants === 0;
+    if (c.demandeurHache === null) return non('demandeur_non_verifie');
+    const texte = stripQuoted(e.messages[0]!.texte);
+    if (sujetReserveEquipe(texte) !== null) return non('sujet_reserve');
+    const dossierId = await d.dossier(c.decisionId);
+    if (dossierId === null) return non('sans_dossier');
+    const s = c.sortie;
+    const noms = [e.expediteur.nomAffichage, ...nomsDesFormules(texte)].filter((n): n is string => typeof n === 'string' && n !== '');
+    const r = await traiterParLaBase(d, rb.client, {
+      chemin: 'passage', jeu: 'auto', message: { objet: e.objet, texte }, noms, dossierId,
+      admissibilite: { chemin: 'passage', codeMessage: s.codeMessage, motif: s.motif, urgente: s.urgente, etape: s.diagnostic.etape ?? null, reprise: s.diagnostic.reprise !== undefined, texte, premierMessage },
+    }, compteurDeBase, compter);
+    if (r.etat !== 'ecrit') return null; // compté par traiterParLaBase (base_inadmissible_*, base_plafond*, base_disjoncteur)
+    if (r.issue !== 'ok' || r.gabarit == null || r.ligneId === undefined) return non(`issue_${r.issue ?? 'inconnue'}`);
+    return { reponseBaseId: r.ligneId, plafondJour: Math.min(p.autoMaxJour, p.parJour) };
+  }
+
   async function planifierDecision(c: ContexteDecision): Promise<void> {
     const s = c.sortie;
     const code = s.codeMessage;
@@ -790,6 +884,29 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     const ticket = codeTicket === null ? null : await ouvrirTicket(codeTicket, c, flux);
     if (codeTicket !== null && ticket === null) return;
     let id: number | null;
+    // K8 : pour T15, une réponse tirée de la base peut prendre la place de la réponse d'attente ; sa ligne `BASE`, ou T15 (plafond du jour atteint).
+    const base = code === 'T15' && ticket === null ? await tenterBase(c) : null;
+    if (base !== null) {
+      let b: number | 'plafond' | null;
+      try {
+        b = await o.reponseBase!.depot.planifierBase({
+          passageId: c.passageId, decisionId: c.decisionId, filId: c.filId, messageGmail: c.messageGmail, codeMessage: code, modele: 'reponse_base',
+          messageId: nouveauMessageId(o.boite), demandeurHache: c.demandeurHache, commande: numeroDuCas(c), auPlusTot: new Date(s.envoiAuPlusTot),
+          transporteur: null, colis: null, prenomHache: s.prenom === null ? null : hmac(s.prenom.trim()), reponseBaseId: base.reponseBaseId,
+        }, base.plafondJour);
+      } catch (e) {
+        await auMieux(lever({ cle: `decision:${c.decisionId}`, filId: c.filId, motif: 'planification_en_echec', demandeurHache: c.demandeurHache }));
+        throw e;
+      }
+      if (typeof b === 'number') return void compter('envoi_planifie_base');
+      if (b === null) {
+        // Le message a déjà sa réponse (index envois_une_reponse_produit) : aucune T15 ne suivra, l'équipe le sait.
+        compter('envoi_non_replanifie');
+        await lever({ cle: `decision:${c.decisionId}`, filId: c.filId, motif: 'envoi_non_replanifie', regle: 'C10', demandeurHache: c.demandeurHache });
+        return;
+      }
+      compter('base_auto_plafond_jour'); // plafond du jour de l'automatique : la réponse d'attente part comme avant
+    }
     try {
       id = await o.depot.planifier({
         passageId: c.passageId, decisionId: c.decisionId, filId: c.filId, messageGmail: c.messageGmail, codeMessage: code, modele: fichierMessage(code),
@@ -853,16 +970,39 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     return r.signe;
   }
 
+  // K8 (H13, fin, §3.2 c) : rendu d'une ligne `BASE`, tout relu à l'instant, jamais un texte gardé sur la ligne `envois` : la réponse par son id
+  // (chemin passage, jeu auto, issue ok, même dossier), ses informations toujours candidates du jeu auto avec la même empreinte, les gardes du filtre
+  // rejouées (gardesEnvoiBase), le sujet du message relu, puis le prénom sûr et la signature. Rend le motif d'annulation, ou le rendu.
+  async function rendreBase(l: LigneDue, prenom: string | null, message: FilGmail['messages'][number]): Promise<Rendu | string> {
+    const rb = o.reponseBase;
+    if (rb === undefined || l.reponseBaseId == null) return 'sans_reponse';
+    const lu = await rb.depot.relire(l.reponseBaseId);
+    const r = lu.ligne;
+    if (r === null || r.chemin !== 'passage' || r.jeu !== 'auto' || r.issue !== 'ok' || r.simulee || r.gabarit === null || r.dossierId === null || r.dossierId !== l.dossierId) return 'ligne_refusee';
+    const entrees = r.entrees ?? [];
+    if (entrees.length === 0 || lu.informations.length !== entrees.length || entrees.some((id) => !lu.candidates.includes(id))
+      || r.empreinteEntrees !== empreinteEntrees(lu.informations)) return 'perimee';
+    const texte = stripQuoted(message.texte);
+    const noms = [prenom, message.de.nom, ...nomsDesFormules(texte)];
+    if (gardesEnvoiBase(r.gabarit, lu.informations, (await rb.depot.titres()).map((t) => t.titre), noms).length > 0) return 'filtre';
+    if (sujetReserveEquipe(texte) !== null) return 'sujet_reserve';
+    const corps = corpsReponseBase(r.gabarit, prenom);
+    if (corps === null) return 'variable';
+    return { code: 'T15', fichier: 'reponse_base', empreinteModele: createHash('sha256').update(r.gabarit).digest('hex'), objet: null, corps, pieces: [] };
+  }
+
   // `geste` (H12 b, lot D) : réponse d'un geste (code nouveau, rendu par rendreNouveauDe), sous la porte du geste (core/gestes.ts porteReponseGeste) à
   // la place des réglages d'un flux, avec la clé de son événement (D10). Tous les autres contrôles restent : fenêtre, fil relu, destinataire, prénom,
   // frères, réservation de la conversation, intention avant l'appel.
   async function executerUn(l: LigneDue, instant: Date, geste?: { code: CodeNouveau; evenement: string | null; porte: () => Promise<PorteReponse>; variables?: Record<string, string> }): Promise<void> {
     const code = l.codeMessage;
+    const estBase = (code as string) === 'BASE'; // K8 : réponse tirée de la base, relue par son id ci-dessous
     // Annulation sans envoi : exception du fil, sauf `nouveau_message` d'une ligne du routeur (le message arrivé fait revoir le fil au passage suivant).
     // La réponse d'un geste n'est reprise par aucune décision (le geste est déjà fait dehors) : toujours avec exception (revue du lot D, S2 et S3).
     // L'annulation et son exception s'écrivent dans une seule transaction : une annulation sans exception ne serait jamais reprise.
     const annuler = async (detail: string): Promise<void> => {
-      if (geste === undefined && detail === 'nouveau_message' && ticketDe(l.actions) === null) await o.depot.annuler(l.id, detail);
+      // Une ligne `BASE` lève toujours une exception (K8) : la T15 ne suivra pas, la question reviendrait à personne.
+      if (geste === undefined && !estBase && detail === 'nouveau_message' && ticketDe(l.actions) === null) await o.depot.annuler(l.id, detail);
       else {
         await o.depot.annulerEtException(l.id, detail, exceptionLigne(l, detail === 't1_apres_enlevement' ? detail : `envoi_annule_${detail}`));
         compter('exception_envoi');
@@ -872,7 +1012,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     };
     // Seconde garde « ombre seule » : une ligne due d'un code d'ombre seule (écrite par un autre chemin que planifierDecision) ne part jamais.
     if (geste === undefined && ombreSeule.includes(code)) return annuler('ombre_seule');
-    const flux = geste === undefined ? fluxDeDecision({ route: l.route, codeMessage: code }) : null;
+    const flux = estBase ? 'question_produit' : geste === undefined ? fluxDeDecision({ route: l.route, codeMessage: code }) : null;
     if (geste === undefined && flux === null) return annuler('flux_inconnu');
     // Une ligne trop ancienne ne part plus (arrêt prolongé, réglages rouverts des semaines plus tard) : l'échéance date de la décision.
     if (instant.getTime() - l.auPlusTot.getTime() > ENVOI_PERIME_JOURS * JOUR_MS) return annuler('envoi_perime');
@@ -981,7 +1121,15 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       const transporteurNomme = geste === undefined ? null : nomTransporteur(l.transporteur);
       if (geste !== undefined && geste.code === 'T58' && transporteurNomme === null) return annuler('rendu:transporteur_inconnu');
       if (geste !== undefined && geste.code === 'T53' && geste.variables?.montant_rembourse === undefined) return annuler('rendu:montant_inconnu');
-      rendu = geste !== undefined
+      // H13, fin : T47 et T48 jamais rendues sans le n° du renvoi (ni T47 sans ses articles, ni T48 sans un lien de suivi conforme).
+      if (geste !== undefined && (geste.code === 'T47' || geste.code === 'T48') && geste.variables?.numero_commande_renvoi === undefined) return annuler('rendu:renvoi_inconnu');
+      if (geste !== undefined && geste.code === 'T47' && geste.variables?.articles_renvoyes === undefined) return annuler('rendu:articles_inconnus');
+      if (geste !== undefined && geste.code === 'T48' && geste.variables?.lien_suivi === undefined) return annuler('rendu:lien_suivi_change');
+      if (estBase) {
+        const b = await rendreBase(l, prenom, message);
+        if (typeof b === 'string') return annuler(`base_${b}`);
+        rendu = b;
+      } else rendu = geste !== undefined
         ? rendreNouveauDe(geste.code, await modeles(geste.code), { prenom, numero_commande: l.commande, transporteur: transporteurNomme, ...geste.variables })
         : rendreMessageDe(code, await modeles(code), {
           prenom, numero_commande: l.commande, variante: l.variante, transporteur: l.transporteur, colis: l.colis ?? 0, lien_suivi: lienSuivi,
@@ -1010,6 +1158,8 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       if (!r.envoiActif) return reporter('envoi_inactif');
       if (r.modeFlux !== 'envoi') return reporter('mode_flux');
       if (r.disjoncteurOuvert) return reporter('disjoncteur');
+      // K8 : position de la réponse tirée de la base relue juste avant l'intention ; redescendue, annulation avec exception (aucune T15 ne suivra).
+      if (estBase && (await o.reponseBase?.depot.position()) !== 'auto') return annuler('base_position');
     }
     // Lot L15 : état du fil relu en base, avant la fenêtre : l'équipe a pu prendre la main depuis l'application (rien dans Gmail), la ligne hors
     // fenêtre ne doit pas attendre. Annulation avec exception `envoi_annule_fil_repris`, jamais en silence (sur une ligne F1, exceptionLigne la dit
@@ -1272,6 +1422,8 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
   // --- 3 ter. Gestes de H12 b (lot D) ---
 
   type Gestes = NonNullable<OptionsEcriture['gestes']>;
+  // H13, fin (§2.3 g) : un renvoi sans aucun envoi chez Futurlog deux jours ouvrés après sa création est signalé une fois à l'équipe.
+  const RENVOI_NON_TRANSMIS_JO = 2;
   const exceptionGeste = (g: Pick<GesteAExecuter, 'id' | 'filId' | 'demandeurHache'>, motif: string, urgente = false): ExceptionEnvoi => ({
     cle: `geste:${g.id}:${motif}`, filId: g.filId, motif: `geste_${motif}`, regle: '§8 H12 b', urgente, demandeurHache: g.demandeurHache,
   });
@@ -1483,26 +1635,46 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     if (etape === 'annulation_shopify_main') return relireAnnulationMain(g, geste);
     if (etape === 'ordercancel_job') return relireJobAnnulation(g, geste);
     if (etape === 'attente_transporteur') return relireTransporteur(g, geste);
-    if (etape === 'renvoi_shopify_main' || etape === 'attente_expedition_renvoi') return void compter('geste_attente'); // suite H13-RENVOI-EXECUTEUR
+    // H13, fin : renvoi créé à la main (n° relu dans Shopify), puis attente de son expédition (suivi relu, T48).
+    if (etape === 'renvoi_shopify_main') return relireRenvoiMain(g, geste);
+    if (etape === 'attente_expedition_renvoi') return relireExpeditionRenvoi(g, geste);
     // 4. Porte (§8.8) : fermée, AUCUN geste (jamais une commande touchée sans que la cliente puisse être prévenue) ; la fiche attend.
     // Automatique sans clic (H13) : admis sous le plafond du jour à sa préparation (store/gestes.ts preparerGesteReel, compté sous verrou) ; plafond
-    // retiré depuis : la fiche attend un clic.
-    if (r.position === 'auto' && geste.confirmePar === null && r.plafondJour === null) return void compter('geste_attente_plafond_vide');
+    // retiré depuis : la fiche attend un clic. Renvoi (H13, fin) : ses trois plafonds sont relus à l'intention (reserverIntentionRenvoi), sous verrou.
+    if (geste.type !== 'renvoi' && r.position === 'auto' && geste.confirmePar === null && r.plafondJour === null) return void compter('geste_attente_plafond_vide');
     const porte = porteDe(r, geste.confirmePar !== null);
     if (!porte.ouverte) return void compter(`geste_porte_${porte.motif}`);
-    // 4 bis. Revue de H13 : orderCancel déjà réservé (intention écrite) : jamais relu ni rappelé ici. Sans cette garde, la commande annulée par l'appel
-    // d'un passage mort serait relue « déjà annulée » et la fiche close sans objet, sans remboursement ; la réconciliation tranche (reconcilierGestes).
+    // 4 bis. Revue de H13 : orderCancel (ou orderCreate, H13 fin) déjà réservé (intention écrite) : jamais relu ni rappelé ici. Sans cette garde, la
+    // commande annulée par l'appel d'un passage mort serait relue « déjà annulée » (le renvoi créé, « déjà fait ») et la fiche close sans objet, sans
+    // remboursement ni T47 ; la réconciliation tranche (reconcilierGestes).
     if (etape === 'ordercancel_apres_f6' && (await g.depot.intention(geste.id, 'ordercancel')) !== null) return void compter('geste_deja_pris');
+    if (etape === 'ordercreate' && (await g.depot.intention(geste.id, 'ordercreate')) !== null) return void compter('geste_deja_pris');
     // 5. Faits relus juste avant l'appel (§8.2), puis la règle pure.
     const faits = await relireGeste(g, geste);
     if (faits === null) return;
     if (faits === 'introuvable') return clore(g, geste, 'commande_introuvable');
     const a = faits.commande.adresse;
+    // Renvoi (H13, fin, §2.3 b) : lignes demandées relues contre l'origine (variante, quantité restante, déjà remboursé, stock, valeur) ; renvoi déjà créé
+    // cherché par sa source (`sav-geste-<id>`). Recherche sûre : aucune intention n'existe (garde ci-dessus), donc aucun renvoi de ce geste ne peut exister.
+    let renvoi: { lignes: { variante: string; quantite: number }[]; valeurCentimes: number | null; relu: NonNullable<Parameters<typeof gestePermis>[0]['renvoi']> } | null = null;
+    if (etape === 'ordercreate') {
+      const l = lignesDuRenvoi(geste.lignes ?? [], faits.commande.lignes);
+      if (!l.ok) return clore(g, geste, 'lignes_hors_commande');
+      let trouve: string | null;
+      try {
+        trouve = await g.outils.chercherRenvoi(geste.id);
+      } catch (e) {
+        if (e instanceof ErreurAuthShopify) throw e;
+        return void compter('geste_lecture_renvoi_en_echec');
+      }
+      renvoi = { lignes: l.lignes, valeurCentimes: l.valeurCentimes, relu: { stockSuffisant: l.stockSuffisant, renvoiTrouve: trouve !== null, rechercheSure: true, lignesRemboursees: l.lignesRemboursees } };
+    }
     const permis = gestePermis({
       type: geste.type, etape, porte, fil: faits.fil, futurlog: faits.futurlog, shopify: faits.shopify,
       ...(geste.type === 'adresse' ? {
         adresse: { empreinteGardee: geste.empreinteAdresse, empreinteRelue: a === null ? null : empreinteAdresse(a), paysGarde: geste.paysGarde, paysRelu: a?.countryCode ?? null },
       } : {}),
+      ...(renvoi === null ? {} : { renvoi: renvoi.relu }),
       preuves: r.preuves,
     });
     // Preuve du premier appel absente (H13) : l'étape Shopify passe à une personne, rien n'est appelé.
@@ -1514,10 +1686,107 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       if (motif === 'adresse_inchangee' && r.position === 'auto' && geste.confirmePar === null) return void compter('geste_attente_saisie_adresse');
       return motif === 'porte_fermee' ? void compter('geste_porte_fermee') : clore(g, geste, motif);
     }
-    // 6. Un appel : ticket F6 ou F7, orderCancel. orderCreate : suite H13-RENVOI-EXECUTEUR (la fiche attend, aucun appel).
+    // 6. Un appel : ticket F6 ou F7, orderCancel, orderCreate.
     if (etape === 'ticket_f6' || etape === 'ticket_f7') return ticketDuGesteAppel(g, geste, etape, a);
     if (etape === 'ordercancel_apres_f6') return annulerDansShopify(g, geste, faits.commande);
+    if (etape === 'ordercreate' && renvoi !== null) return creerRenvoiDansShopify(g, geste, r, faits.commande, renvoi);
     return void compter('geste_attente');
+  }
+
+  // orderCreate (H13, fin, §2.3 c à e) : plafonds relus à l'intention sous verrou (automatique sans clic refusé : la fiche revient à confirmer avec son
+  // motif, aucune intention) ; intention `geste:<id>:ordercreate` écrite AVANT l'appel ; UN appel ; issue. Accepté : n° gardé sur l'intention et le
+  // geste, attente de l'expédition, T47 planifiée. Refus sûr : échec et exception (« créez le renvoi dans Shopify ») ; issue inconnue : `ambigu`, jamais
+  // rejouée, exception urgente (« cherchez-le dans Shopify »).
+  async function creerRenvoiDansShopify(
+    g: Gestes, geste: GesteAExecuter, r: ReglagesGeste, commande: CommandeGeste, renvoi: { lignes: { variante: string; quantite: number }[]; valeurCentimes: number | null },
+  ): Promise<void> {
+    if (commande.adresse === null || commande.adresse.countryCode === null || commande.modesLivraison === null || commande.modesLivraison.length === 0) {
+      return clore(g, geste, 'renvoi_non_relu');
+    }
+    const reservation = await g.depot.reserverIntentionRenvoi(
+      { id: geste.id, commande: geste.commande, demandeurHache: geste.demandeurHache, clic: geste.confirmePar !== null }, r.plafondsRenvoi, renvoi.valeurCentimes,
+    );
+    if (reservation.issue === 'pris') return void compter('geste_deja_pris');
+    if (reservation.issue === 'attente') return void compter(`geste_renvoi_attente_${reservation.motif}`);
+    let issue: IssueEcriture<{ id: string; numero: string }>;
+    try {
+      issue = await g.outils.creerRenvoi({
+        geste: geste.id, origine: geste.commande, client: commande.client, lignes: renvoi.lignes, adresse: commande.adresse,
+        modesLivraison: commande.modesLivraison, attributs: commande.attributs,
+      });
+    } catch (e) {
+      if (e instanceof ErreurAuthShopify) throw e;
+      issue = e instanceof ErreurArgumentEcriture ? { issue: 'refuse', code: e.code } : { issue: 'ambigu', code: erreurCourte(e).slice(0, 60) };
+    }
+    if (issue.issue === 'ok') {
+      await g.depot.noterResultat(geste.id, 'ordercreate', issue.valeur.numero);
+      compter('geste_renvoi_cree');
+      return issueGeste(g, geste, { apres: { ...etapeSuivante('ordercreate', 'accepte'), commandeRenvoi: issue.valeur.numero }, reponse: ligneReponse(geste, 'T47', null, g.passageId) });
+    }
+    await g.depot.noterResultat(geste.id, 'ordercreate', issue.issue === 'refuse' ? 'refuse' : 'ambigu');
+    compter(issue.issue === 'refuse' ? 'geste_renvoi_refuse' : 'geste_renvoi_ambigu');
+    journal(`geste ${geste.id} (fil ${hacherId(geste.filId)}) : orderCreate ${issue.issue === 'refuse' ? 'refusé' : 'ambigu, jamais rejoué'} (${issue.code})`);
+    return issueGeste(g, geste, {
+      apres: etapeSuivante('ordercreate', issue.issue === 'refuse' ? 'refuse_sur' : 'ambigu'),
+      exception: exceptionGeste(geste, issue.issue === 'refuse' ? 'ordercreate_refuse' : 'ordercreate_ambigu', issue.issue !== 'refuse'),
+    });
+  }
+
+  // Renvoi créé dans Shopify par une personne (preuve d'orderCreate absente, §2.3 f) : le n° donné est relu dans Shopify (core/gestes.ts renvoiMainConforme :
+  // existe, non annulé, total 0,00, même client que l'origine relue, chaque SKU) ; conforme : attente de l'expédition et T47 ; écart : n° et constat
+  // effacés (la fiche redemande le n°), exception qui dit l'écart.
+  async function relireRenvoiMain(g: Gestes, geste: GesteAExecuter): Promise<void> {
+    const numero = geste.commandeRenvoi;
+    if (geste.constat !== 'renvoi_cree_main' || numero === null) return void compter('geste_attente_renvoi_main');
+    let origine: CommandeGeste | null;
+    let cree: CommandeGeste | null;
+    try {
+      origine = await g.outils.commande(geste.commande);
+      cree = await g.outils.commande(numero);
+    } catch (e) {
+      if (e instanceof ErreurAuthShopify) throw e;
+      return void compter('geste_lecture_commande_en_echec');
+    }
+    if (origine === null) return clore(g, geste, 'commande_introuvable');
+    const ecart = renvoiMainConforme({ numero: origine.numero, client: origine.client },
+      cree === null ? null : { numero: cree.numero, annulee: cree.annulee, totalPaye: cree.totalPaye, client: cree.client, skus: (cree.lignes ?? []).map((l) => l.sku) },
+      geste.lignes ?? []);
+    if (ecart !== null) {
+      compter(`geste_renvoi_main_${ecart}`);
+      if (await g.depot.rejeterRenvoiMain(geste.id, numero, exceptionGeste(geste, `renvoi_main_non_conforme_${ecart}`))) {
+        levees++;
+        compter('exception_envoi');
+      }
+      return;
+    }
+    return issueGeste(g, geste, { apres: etapeSuivante('renvoi_shopify_main', 'renvoi_cree'), reponse: ligneReponse(geste, 'T47', null, g.passageId) });
+  }
+
+  // Attente de l'expédition du renvoi (§2.3 g) : suivi Futurlog du n° de renvoi relu à chaque passage ; état 40 ou plus avec un lien de suivi conforme :
+  // fait et T48 planifiée. Aucun envoi deux jours ouvrés après l'intention (ou le n° donné par une personne) : UNE exception, la fiche attend toujours.
+  async function relireExpeditionRenvoi(g: Gestes, geste: GesteAExecuter): Promise<void> {
+    const numero = geste.commandeRenvoi;
+    if (numero === null) return void compter('geste_attente_expedition_renvoi');
+    let s: SuiviRelu | null;
+    try {
+      s = await o.outils.suivi(numero);
+    } catch (e) {
+      if (e instanceof ErreurAuthFuturlog) throw e;
+      return void compter('geste_lecture_suivi_en_echec');
+    }
+    if (s !== null && s.etats.some((e) => e >= 40) && lienSuiviConforme(s.colis).ok) {
+      return issueGeste(g, geste, { apres: etapeSuivante('attente_expedition_renvoi', 'renvoi_expedie'), reponse: ligneReponse(geste, 'T48', null, g.passageId) });
+    }
+    if (geste.detail !== 'renvoi_non_transmis' && (s === null || s.etats.length === 0)) {
+      const depuis = geste.constat === 'renvoi_cree_main' ? geste.constatLe : (await g.depot.intention(geste.id, 'ordercreate'))?.creeLe ?? null;
+      if (depuis !== null && joursOuvresDepuis(depuis, o.outils.horloge()) >= RENVOI_NON_TRANSMIS_JO) {
+        compter('geste_renvoi_non_transmis');
+        return issueGeste(g, geste, {
+          apres: { etape: 'attente_expedition_renvoi', etat: 'confirme', detail: 'renvoi_non_transmis' }, exception: exceptionGeste(geste, 'renvoi_non_transmis'),
+        });
+      }
+    }
+    return void compter('geste_attente_expedition_renvoi');
   }
 
   // Code transporteur d'un suivi relu : un seul CarrierCode parmi les colis, sinon null.
@@ -1821,6 +2090,28 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
         });
         continue;
       }
+      if (d.vu === 'renvoi') {
+        // T47 et T48 (H13, fin) : n° du renvoi gardé sur le geste ; T47 : phrase fixe des articles (jamais un nom de produit) ; T48 : lien de suivi du renvoi
+        // relu à l'instant (même règle que T11). « Texte vu » : le clic « Créer le renvoi », ou le n° d'un renvoi créé à la main.
+        const variables: Record<string, string> = {};
+        if (geste.commandeRenvoi !== null && geste.commandeRenvoi !== undefined) variables.numero_commande_renvoi = geste.commandeRenvoi;
+        if (d.code === 'T47' && geste.lignes !== null && geste.lignes !== undefined && geste.lignes.length > 0) variables.articles_renvoyes = articlesRenvoyes(geste.lignes);
+        if (d.code === 'T48' && variables.numero_commande_renvoi !== undefined) {
+          let s: SuiviRelu | null;
+          try {
+            s = await o.outils.suivi(variables.numero_commande_renvoi);
+          } catch (e) {
+            if (e instanceof ErreurAuthFuturlog) throw e;
+            compter('geste_lecture_suivi_en_echec');
+            continue; // la ligne reste planifiée, relue au passage suivant
+          }
+          const lien = lienSuiviConforme(s?.colis);
+          if (lien.ok && lien.lien !== null) variables.lien_suivi = lien.lien;
+        }
+        const vuRenvoi = geste.confirmePar !== null || geste.constat === 'renvoi_cree_main';
+        await executerUn(ligne, instant, { code: d.code, evenement: d.evenement(geste.id), porte: async () => porteDe(await g.depot.reglages('renvoi'), vuRenvoi), variables });
+        continue;
+      }
       const vu = d.vu === 'confirme' ? geste.confirmePar !== null : geste.constatPar !== null;
       await executerUn(ligne, instant, { code: d.code, evenement: d.evenement(geste.id), porte: async () => porteDe(await g.depot.reglages(geste.type), vu) });
     }
@@ -1962,6 +2253,36 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       });
       compter(refuse ? 'geste_ordercancel_reconcilie_refuse' : 'geste_ordercancel_sans_resultat');
     }
+    // H13, fin : intention orderCreate sans issue écrite sur le geste (processus coupé) : n° noté, ou renvoi retrouvé par sa source (un fait positif,
+    // sûr) : accepté, attente de l'expédition, T47 ; refus noté : échec ; rien trouvé : `ambigu`, exception urgente, jamais rejoué.
+    for (const geste of await g.depot.aExecuter()) {
+      if (geste.etat !== 'confirme' || geste.etape !== 'ordercreate') continue;
+      const i = await g.depot.intention(geste.id, 'ordercreate');
+      if (i === null) continue;
+      let numero = i.resultat !== null && /^#\d{4,7}$/.test(i.resultat) ? i.resultat : null;
+      if (numero === null && i.resultat === null) {
+        try {
+          numero = await g.outils.chercherRenvoi(geste.id);
+        } catch (e) {
+          if (e instanceof ErreurAuthShopify) throw e;
+          compter('geste_lecture_renvoi_en_echec');
+          continue; // relu à la réconciliation suivante ; l'exécuteur ne rappelle jamais (garde d'intention)
+        }
+        if (numero !== null) await g.depot.noterResultat(geste.id, 'ordercreate', numero);
+      }
+      if (numero !== null) {
+        await issueGeste(g, geste, { apres: { ...etapeSuivante('ordercreate', 'accepte'), commandeRenvoi: numero }, reponse: ligneReponse(geste, 'T47', null, g.passageId) });
+        compter('geste_renvoi_reconcilie_trouve');
+        continue;
+      }
+      const refuse = i.resultat === 'refuse';
+      if (i.resultat === null) await g.depot.noterResultat(geste.id, 'ordercreate', 'ambigu');
+      await issueGeste(g, geste, {
+        apres: etapeSuivante('ordercreate', refuse ? 'refuse_sur' : 'ambigu'),
+        exception: exceptionGeste(geste, refuse ? 'ordercreate_refuse' : 'ordercreate_ambigu', !refuse),
+      });
+      compter(refuse ? 'geste_renvoi_reconcilie_refuse' : 'geste_renvoi_sans_resultat');
+    }
     for (const f of await g.depot.fichesEnCours()) {
       if (f.filId === null || f.gesteId === null) continue; // jamais réservée par le service sans annulation liée (rembourserUne)
       if (await g.depot.issueRemboursement(f.id, { statut: 'ambigu', detail: 'intention_sans_resultat' }, 'rembourse_en_cours', exceptionFiche(f, 'ambigu', true))) {
@@ -1993,8 +2314,14 @@ function conflitDeSujet(e: unknown): boolean {
 export function depotReel(db: Db, passageId: number, versionRouteur: string): DepotEcriture {
   return {
     async planifier(l) {
-      const [r] = await requetePlanifierEnvoi(db, l);
-      return r?.id ?? null;
+      try {
+        const [r] = await requetePlanifierEnvoi(db, l);
+        return r?.id ?? null;
+      } catch (e) {
+        // K8 : le message a déjà sa réponse tirée de la base (index envois_une_reponse_produit, migration 0055) : comme une ligne non reprenable.
+        if (violationUnique(e, 'envois_une_reponse_produit')) return null;
+        throw e;
+      }
     },
     // Réponses d'un geste (codes nouveaux, H12 b) exclues : traiterGestes seul les envoie, sous la porte du geste (executerUn les annulerait, flux_inconnu).
     async dus(maintenant) {
@@ -2178,13 +2505,19 @@ export function depotGestesReel(db: Db, passageId: number, versionRouteur: strin
       };
       const clePlafond = type === 'renvoi' ? 'renvois_max_par_jour' : 'gestes_max_par_jour';
       const plafondJour = await lu(clePlafond, (v) => plafondActionDeValeur(clePlafond, v), null);
+      // H13, fin (§5.1) : les trois plafonds du renvoi ; absent ou illisible : null (un renvoi automatique attend alors un clic).
+      const plafond = (cle: string) => (type === 'renvoi' ? lu(cle, (v) => plafondActionDeValeur(cle, v), null) : Promise.resolve(null));
+      const plafondsRenvoi = {
+        parJour: type === 'renvoi' ? plafondJour : null, valeurParJourCentimes: await plafond('renvois_valeur_max_jour_centimes'),
+        parDemandeur90Jours: await plafond('renvois_max_par_demandeur_90_jours'),
+      };
       let modeCron: ReglagesGeste['modeCron'];
       try {
         modeCron = await lireModeCron(db);
       } catch {
         modeCron = null; // illisible : aucune préparation réelle
       }
-      return { position, arret: m.arret, envoiManuelActif: m.actif, envoiActif: e?.valeur === 'oui', disjoncteurGestes, preuves, plafondJour, modeCron };
+      return { position, arret: m.arret, envoiManuelActif: m.actif, envoiActif: e?.valeur === 'oui', disjoncteurGestes, preuves, plafondJour, plafondsRenvoi, modeCron };
     },
     async conversationGelee(dossierId) {
       return (await lireConversation(db, dossierId))?.etat.gelee ?? false;
@@ -2210,7 +2543,11 @@ export function depotGestesReel(db: Db, passageId: number, versionRouteur: strin
       return lignes.map((ligne) => {
         const type = REPONSE_PAR_CODE.get(ligne.codeMessage)?.type;
         const g = gestes.find((x) => x.filId === ligne.filId && x.type === type);
-        return { ligne, geste: g === undefined ? null : { id: g.id, type: g.type, confirmePar: g.confirmePar, constatPar: g.constatPar } };
+        return {
+          ligne, geste: g === undefined ? null : {
+            id: g.id, type: g.type, confirmePar: g.confirmePar, constatPar: g.constatPar, constat: g.constat, position: g.position, commandeRenvoi: g.commandeRenvoi, lignes: g.lignes,
+          },
+        };
       });
     },
     // --- H13, lot X ---
@@ -2229,6 +2566,14 @@ export function depotGestesReel(db: Db, passageId: number, versionRouteur: strin
     noterResultat: (id, appel, resultat) => noterResultatIntention(db, id, appel, resultat, new Date()),
     resultat: (id, appel) => resultatIntention(db, id, appel),
     intention: (id, appel) => intentionGeste(db, id, appel),
+    reserverIntentionRenvoi: (g, plafonds, valeur) => reserverIntentionRenvoi(db, g, plafonds, valeur, passageId, new Date()),
+    async rejeterRenvoiMain(id, numero, exception) {
+      return db.transaction(async (tx) => {
+        const change = await rejeterRenvoiMain(tx, id, numero);
+        if (change) await ecrireDecision(tx, decisionException(exception, passageId, versionRouteur));
+        return change;
+      });
+    },
     rattacherFiche: (f) => rattacherFicheAnnulation(db, f),
     async reglagesRemboursement() {
       const lu = async <T>(cle: string, f: (v: string | null) => T, sinon: T): Promise<T> => {
@@ -2300,8 +2645,28 @@ export function lecteurSuivi(lire: () => Promise<ExpeditionFuturlog[]>): (comman
 }
 
 // Plafond relu en base au début du passage : valeur invalide, erreur, jamais un plafond supposé (store/db.ts, plafondDeValeur).
+// K8 (H13, fin) : dépôt réel de la réponse automatique tirée de la base (store/connaissance.ts) ; chaque lecture est faite à l'appel, jamais gardée.
+export function depotBaseAutoReel(db: Db, passageId: number): DepotBase & DepotBaseAuto {
+  return {
+    ...depotBase(db, (jetons) => enregistrerAppel(db, { usage: 'reponse_base', modele: MODELE_REPONSE_BASE, jetons, passageId })),
+    position: () => lirePositionGeste(db),
+    async plafonds() {
+      const auto = (await requeteParametre(db, CLE_BASE_AUTO_MAX_JOUR))[0]?.valeur ?? null;
+      return { autoMaxJour: plafondActionDeValeur(CLE_BASE_AUTO_MAX_JOUR, auto), ...(await lirePlafondsBase(db)) };
+    },
+    plafondIa: async () => (await lireCouts(db, new Date())).etat,
+    appelsJour: () => appelsReponseBaseDuJour(db, new Date()),
+    dossier: (id) => dossierDeDecision(db, id),
+    planifierBase: (l, plafondJour) => planifierLigneBase(db, l, plafondJour, new Date()),
+    relire: (id) => relireReponseBaseAuto(db, id),
+  };
+}
+const CLE_BASE_AUTO_MAX_JOUR = 'reponse_base_auto_max_jour';
+
+// `reponseBase` (K8) : client Claude du service pour la réponse tirée de la base ; absent ou null : rien n'est tenté (T15 comme avant).
 export async function ecritureReelle(
   db: Db, a: AccesEcriture, passageMode: OptionsEcriture['passageMode'], passage: { passageId: number; versionRouteur: string }, journal?: (ligne: string) => void,
+  reponseBase?: ClientEnquete | null,
 ): Promise<Ecriture> {
   const token = await accessToken(a.refreshToken, a.clientId, a.clientSecret);
   let jeton: string | null = null;
@@ -2311,6 +2676,7 @@ export async function ecritureReelle(
   return creerEcriture({
     depot: depotReel(db, passage.passageId, passage.versionRouteur), boite: a.boite, plafond: await lirePlafondEnvois(db), passageMode, journal,
     modeles: sourceModelesReelle(db),
+    reponseBase: { depot: depotBaseAutoReel(db, passage.passageId), client: reponseBase ?? null },
     // Gestes de H12 b : preuves du premier appel relues avec la position (réglages, H13) ; Shopify relu par connectors/shopify-ecriture.ts.
     gestes: {
       depot: depotGestesReel(db, passage.passageId, passage.versionRouteur), passageId: passage.passageId,
@@ -2332,6 +2698,12 @@ export async function ecritureReelle(
         },
         async rembourser(d) {
           return rembourser(a.shopify, await jetonShopify(), d);
+        },
+        async chercherRenvoi(geste) {
+          return chercherRenvoi(a.shopify, await jetonShopify(), geste);
+        },
+        async creerRenvoi(d) {
+          return creerRenvoi(a.shopify, await jetonShopify(), d);
         },
       },
     },

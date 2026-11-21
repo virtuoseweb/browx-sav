@@ -35,14 +35,8 @@ export function positionDeValeur(cle: string, brute: string | null): PositionGes
   throw new Error('geste : position inconnue');
 }
 
-// Position automatique NON DISPONIBLE (revue de H13) : l'exécuteur ne sait pas encore finir seul ces actions ; le magasin refuse `auto`
-// (store/reglages.ts changerReglage : `non_disponible`, même par un formulaire forgé) et la page le dit avec cette phrase, sans bouton. Jamais une
-// position acceptée qui ne fait rien (le verrou caché que H13 interdit). Suites nommées de tasks/todo.md : H13-RENVOI-EXECUTEUR, H13-K8-AUTONOME.
-// Retirer une clé d'ici quand son exécuteur est construit et prouvé.
-export const AUTOMATIQUE_NON_DISPONIBLE: Readonly<Record<string, string>> = {
-  geste_renvoi: 'Automatique : non disponible. Le service ne prépare encore aucun renvoi et ne crée pas la commande de renvoi.',
-  geste_reponse_base: 'Automatique : non disponible. La réponse tirée de ce que le service sait n’est encore proposée qu’à l’équipe, dans une demande, et ne part qu’au clic sur Envoyer.',
-};
+// H13, fin : plus aucune position automatique refusée par le code. Chaque action que l'administration met en automatique a son exécuteur
+// (jobs/actions.ts : annulation, adresse, renvoi, remboursement, réponse tirée de la base) ; ce qui la retient encore est un réglage visible.
 
 // Preuves du premier appel réel (S-6) : réglages d'ADMINISTRATION, absents = non acquis. Simon les pose lui-même dans /reglages après son premier appel
 // sur la boutique de développement ; jamais un test sur une vraie base, ni un script, ni une migration (store/db.ts requeteEcrireParametre les refuse).
@@ -63,9 +57,25 @@ export function preuveDeValeur(brute: string | null): boolean {
   throw new Error('preuve : valeur inconnue');
 }
 
-// Plafonds en dur de la réponse tirée de la base (core/connaissance-reponse.ts les réexporte) : par passage et par jour, quel que soit le réglage.
-export const PLAFOND_BASE_PASSAGE = 5;
-export const PLAFOND_BASE_JOUR = 30;
+// Plafonds de la réponse tirée de la base (H13, fin, §4) : réglages visibles de /reglages, lus par le passage (core/connaissance-reponse.ts), l'ombre et
+// l'application. Absents = ces DÉFAUTS (jamais « rien » ni l'infini : l'IA ne fait que rédiger, elle n'écrit rien dehors) ; illisibles : lèvent. Le
+// sens diffère de PLAFONDS ci-dessous, où absent veut dire « rien d'automatique » : jamais plafondActionDeValeur pour eux.
+export const DEFAUT_BASE_PAR_PASSAGE = 5;
+export const DEFAUT_BASE_PAR_JOUR = 30;
+export const PLAFONDS_BASE: Readonly<Record<string, { min: number; max: number; defaut: number }>> = {
+  reponse_base_max_par_passage: { min: 1, max: 20, defaut: DEFAUT_BASE_PAR_PASSAGE },
+  reponse_base_max_par_jour: { min: 1, max: 100, defaut: DEFAUT_BASE_PAR_JOUR },
+};
+export const CLES_PLAFONDS_BASE: readonly string[] = Object.keys(PLAFONDS_BASE);
+export function plafondBaseDeValeur(cle: string, brute: string | null): number {
+  const b = PLAFONDS_BASE[cle];
+  if (b === undefined) throw new Error('plafond de la base : clé inconnue');
+  if (brute === null) return b.defaut;
+  if (!/^[1-9]\d{0,2}$/.test(brute)) throw new Error('plafond de la base : valeur inconnue');
+  const n = Number(brute);
+  if (n < b.min || n > b.max) throw new Error('plafond de la base : hors bornes');
+  return n;
+}
 
 // Plafonds d'argent et de nombre (H13, §3.1) : réglages d'administration, absents = aucun plafond = RIEN d'automatique (jamais l'infini). Bornes
 // inclusives ; centimes pour l'argent.
@@ -76,7 +86,7 @@ export const PLAFONDS: Readonly<Record<string, { min: number; max: number }>> = 
   renvois_max_par_demandeur_90_jours: { min: 1, max: 10 },
   remboursement_auto_max_centimes: { min: 1, max: 100_000 },
   remboursement_auto_max_jour_centimes: { min: 1, max: 100_000 },
-  reponse_base_auto_max_jour: { min: 1, max: 30 },
+  reponse_base_auto_max_jour: { min: 1, max: 100 }, // propre à l'automatique (absent = rien seul) ; effectif : min(ce plafond, reponse_base_max_par_jour)
 };
 export const CLES_PLAFONDS: readonly string[] = Object.keys(PLAFONDS);
 export function plafondActionDeValeur(cle: string, brute: string | null): number | null {
@@ -99,8 +109,17 @@ export function disjoncteurGestesOuvert(brute: string | null): boolean {
   throw new Error('disjoncteur_gestes : valeur inconnue');
 }
 
+// Réexpédition après une perte confirmée par Futurlog (H13, fin, §5.2) : réglage d'argent, administration seule dans les deux sens, panneau, journal.
+// `oui` = réglé (le bouton « Futurlog confirme la perte : préparer la réexpédition » prépare un renvoi) ; absent ou `non` = non réglé ; autre : lève.
+export const CLE_RENVOI_APRES_PERTE = 'renvoi_apres_perte';
+export function renvoiApresPerteDeValeur(brute: string | null): boolean {
+  if (brute === null || brute === 'non') return false;
+  if (brute === 'oui') return true;
+  throw new Error('renvoi_apres_perte : valeur inconnue');
+}
+
 // Écriture protégée (correction 9) : preuves, plafonds, et position automatique de toute clé de position. Seul changerReglage (store/reglages.ts) les
 // écrit : administration, panneau renforcé coché, journal dans la même transaction. store/db.ts requeteEcrireParametre les refuse.
 export function ecritureProtegee(cle: string, valeur: string): boolean {
-  return CLES_PREUVES_LISTE.includes(cle) || CLES_PLAFONDS.includes(cle) || (CLES_POSITION.includes(cle) && valeur === 'auto');
+  return CLES_PREUVES_LISTE.includes(cle) || CLES_PLAFONDS.includes(cle) || cle === CLE_RENVOI_APRES_PERTE || (CLES_POSITION.includes(cle) && valeur === 'auto');
 }

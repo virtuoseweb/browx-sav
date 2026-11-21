@@ -23,7 +23,7 @@ const { decoderFil } = await import('../connectors/gmail.ts');
 const { ErreurFuturlog } = await import('../connectors/futurlog.ts');
 const { ErreurAuthShopify } = await import('../connectors/shopify.ts');
 const { creerEcriture, depotReel, depotGestesReel, ecritureReelle, empreinteAdresse } = await import('./actions.ts');
-const { creerGeste, confirmerGeste } = await import('../store/gestes.ts');
+const { creerGeste, confirmerGeste, noterRenvoiMain, preparerRenvoiReel } = await import('../store/gestes.ts');
 const { validerFiche, lireFiche } = await import('../store/remboursements.ts');
 const { modesDesFiches } = await import('../application/lib/gestes-page.ts');
 const { entreeReprise } = await import('../core/banc-reprise.ts');
@@ -34,6 +34,7 @@ const URL_BASE = BRUTE && /^postgres(ql)?:\/\/[^/]*@(localhost|127\.0\.0\.1)(:\d
 const BOITE = 'sav@boite.test';
 const CLIENTE = 'cliente@exemple.test';
 const FIL = 'f0000000000000a1';
+const FIL2 = 'f0000000000000b2'; // second fil de la même cliente (revue de H13, fin : plafond par cliente, n° de renvoi déjà porté)
 const HORLOGE = new Date('2026-11-19T13:00:00Z'); // jeudi 14 h, heure de Paris : dans la fenêtre d'envoi
 const MYRIAM = 'myriam@exemple.test';
 const b64 = (s: string) => Buffer.from(s, 'utf8').toString('base64url');
@@ -73,6 +74,14 @@ describe('exécuteur des gestes de H12 b (lot D) sur base jetable', { skip: URL_
   let annuler: (a: any) => Promise<any>;
   let remboursement: (d: any) => Promise<any>;
   let demandes: any[];
+  // H13, fin : doublures de la recherche du renvoi et d'orderCreate (aucun appel réel) ; suivis par n° de commande (origine et renvoi).
+  let renvoiTrouve: () => string | null;
+  let plafondEnvois = 60;
+  let creer: (d: any) => Promise<any>;
+  let demandesRenvoi: any[];
+  let commandes: Record<string, any>;
+  let suivis: Record<string, any>;
+  let fil2: any;
 
   before(async () => {
     base = ouvrir(URL_BASE!);
@@ -94,6 +103,12 @@ describe('exécuteur des gestes de H12 b (lot D) sur base jetable', { skip: URL_
     annuler = async () => { throw new Error('annuler non attendu'); };
     remboursement = async () => { throw new Error('rembourser non attendu'); };
     demandes = [];
+    renvoiTrouve = () => null;
+    plafondEnvois = 60;
+    creer = async () => { throw new Error('creerRenvoi non attendu'); };
+    demandesRenvoi = [];
+    commandes = {};
+    suivis = {};
     const [p] = await base.sql`insert into passages (statut, mode) values ('en_cours', 'ombre') returning id`;
     passageId = p!.id as number;
     await base.sql`insert into fils (id, etat, dernier_message) values (${FIL}, 'AUTO', 'm1')`;
@@ -118,27 +133,29 @@ describe('exécuteur des gestes de H12 b (lot D) sur base jetable', { skip: URL_
   }
   function ecriture(mode: 'ombre' | 'brouillon' | 'envoi' = 'ombre', db: any = base.db) {
     return creerEcriture({
-      depot: depotReel(db, passageId, 'v'), boite: BOITE, plafond: 60, passageMode: mode, journal: () => {},
+      depot: depotReel(db, passageId, 'v'), boite: BOITE, plafond: plafondEnvois, passageMode: mode, journal: () => {},
       gestes: {
         depot: depotGestesReel(db, passageId, 'v'), passageId,
         outils: {
-          async commande() { appels.push('commande'); return commande; },
+          async commande(n: string) { appels.push('commande'); return commandes[n] ?? commande; },
           async montants() { appels.push('montants'); return montants; },
           async resultatAnnulation(r: string) { appels.push(`job:${r}`); return job; },
           async remboursementRelu() { appels.push('relu'); return relu(); },
           async annuler(a: any) { appels.push('annuler'); return annuler(a); },
           async rembourser(d: any) { appels.push('rembourser'); demandes.push(d); return remboursement(d); },
+          async chercherRenvoi() { appels.push('chercherRenvoi'); return renvoiTrouve(); },
+          async creerRenvoi(d: any) { appels.push('creerRenvoi'); demandesRenvoi.push(d); return creer(d); },
         },
       },
       outils: {
-        async lireFil() { appels.push('fil'); return fil; },
+        async lireFil(id: string) { appels.push('fil'); return id === FIL2 ? fil2 : fil; },
         async envoyer(q: any) {
           appels.push('envoyer');
           messages.push({ message: q.corps ?? q.texte ?? JSON.stringify(q), destinataire: q.destinataire });
           return { id: `env${messages.length}`, threadId: FIL };
         },
         async commandeShopify() { appels.push('commandeShopify'); return null; },
-        async suivi() { appels.push('suivi'); return suivi; },
+        async suivi(n: string) { appels.push('suivi'); return n in suivis ? suivis[n] : suivi; },
         async creerTicket(d: any) {
           appels.push('ticket');
           return ticket(d);
@@ -1091,4 +1108,324 @@ describe('exécuteur des gestes de H12 b (lot D) sur base jetable', { skip: URL_
     assert.equal(appels.filter((a) => a === 'annuler').length, 0);
     assert.deepEqual(await fichesR(), [`a_valider:annulation_avant_expedition:${id2}:3000:-:false:-`]);
   });
+
+  // --- H13, fin : renvoi de bout en bout (conception `h12/h13-fin.md` §2.3, preuves P4 à P7, P9) ---
+  const RENVOI = '#15999';
+  const LIGNE_ORIGINE = { quantite: 2, restante: 2, remboursable: 2, sku: 'BX-KIT-01', variante: 'gid://shopify/ProductVariant/31', stock: 12, prixCentimes: 2245, devise: 'EUR' };
+  const OUVERT_RENVOI = { geste_renvoi: 'confirme', envoi_manuel_actif: 'oui', preuve_ordercreate_jeton: 'oui' };
+  const OUVERT_RENVOI_AUTO = { ...OUVERT_RENVOI, geste_renvoi: 'auto', envoi_actif: 'oui', renvois_max_par_jour: '3', renvois_valeur_max_jour_centimes: '10000', renvois_max_par_demandeur_90_jours: '2' };
+  const EXPEDIE = { etats: [40], colise: true, colis: [{ numeroSuivi: 'XR1', url: 'https://www.mondialrelay.com/suivi?n=XR1', dateExpedition: null, transporteur: 'MRE_24R' }] };
+  async function renvoiPrepare(o: { cliquer?: boolean } = {}): Promise<number> {
+    commande = { ...commande, client: 'gid://shopify/Customer/900', adresse: ANCIENNE, modesLivraison: [{ title: 'Point relais fictif', code: 'PR', source: 'mondial' }], attributs: [], lignes: [LIGNE_ORIGINE] };
+    suivis[RENVOI] = null; // le renvoi n'est pas encore chez Futurlog
+    await base.sql`update decisions set numero_retenu = '#15432', motif = 'pieces_rattachees', route = 'flux_3' where id = ${decisionId}`;
+    // Vrai verbe du constat (« Futurlog reconnaît l'erreur »), comme l'action serveur de la page d'une demande.
+    const r = await preparerRenvoiReel(base.db, { dossierId, auteur: MYRIAM, constat: 'futurlog_reconnait_erreur', lignes: [{ sku: 'BX-KIT-01', quantite: 1 }] }, HORLOGE);
+    assert.equal(r.ok, true, JSON.stringify(r));
+    const id = (r as { id: number }).id;
+    if (o.cliquer !== false && (r as { position: string }).position === 'confirme') assert.equal((await confirmerGeste(base.db, id, MYRIAM, HORLOGE)).ok, true);
+    return id;
+  }
+  const gesteR = async (id: number) => {
+    const g = (await base.sql`select etat, etape, commande_renvoi, detail, motif_attente, valeur_centimes from gestes where id = ${id}`)[0]!;
+    return `${g.etat}:${g.etape ?? '-'}:${g.commande_renvoi ?? '-'}:${g.detail ?? '-'}`;
+  };
+  const intentionsR = async () => (await base.sql`select type, resultat from intentions_action order by id`).map((r) => `${r.type}=${r.resultat ?? '-'}`);
+
+  it('H13 fin, P4 : renvoi confirmé de bout en bout : constat, clic, relecture, UN orderCreate, n° gardé, T47 ; suivi à 40 : T48 ; rien rejoué', async () => {
+    await reglages(OUVERT_RENVOI);
+    const id = await renvoiPrepare();
+    let vuAvantAppel: unknown = null;
+    creer = async () => {
+      vuAvantAppel = await intentionsR();
+      return { issue: 'ok', valeur: { id: 'gid://shopify/Order/5550099', numero: RENVOI } };
+    };
+    await ecriture('ombre').traiterGestes();
+    assert.deepEqual(appels.slice(0, 5), ['fil', 'suivi', 'commande', 'chercherRenvoi', 'creerRenvoi'], 'relecture complète, recherche, puis un seul appel');
+    assert.deepEqual(vuAvantAppel, [`geste:${id}:ordercreate=-`], 'intention écrite avant l\'appel');
+    assert.deepEqual(demandesRenvoi.map((d) => [d.geste, d.origine, d.client, JSON.stringify(d.lignes), d.modesLivraison.length]),
+      [[id, '#15432', 'gid://shopify/Customer/900', JSON.stringify([{ variante: 'gid://shopify/ProductVariant/31', quantite: 1 }]), 1]]);
+    assert.equal(await gesteR(id), `confirme:attente_expedition_renvoi:${RENVOI}:-`);
+    assert.deepEqual(await intentionsR(), [`geste:${id}:ordercreate=${RENVOI}`]);
+    assert.equal((await base.sql`select valeur_centimes as v from gestes where id = ${id}`)[0]!.v, 2245, 'valeur relue : prix d\'origine');
+    assert.deepEqual(await lignesEnvois(), ['T47:envoye:-']);
+    const t47 = messages.find((m) => m.message.includes(RENVOI));
+    assert.ok(t47 !== undefined && /le produit commandé/.test(t47.message), 'T47 porte le n° du renvoi et la phrase des articles');
+    // Renvoi pas encore chez Futurlog : on attend ; expédié avec un lien conforme : fait et T48.
+    await ecriture('ombre').traiterGestes();
+    assert.equal(await gesteR(id), `confirme:attente_expedition_renvoi:${RENVOI}:-`);
+    suivis[RENVOI] = EXPEDIE;
+    await ecriture('ombre').traiterGestes();
+    assert.equal(await gesteR(id), `fait:-:${RENVOI}:-`);
+    assert.deepEqual(await lignesEnvois(), ['T47:envoye:-', 'T48:envoye:-']);
+    assert.ok(messages.some((m) => m.message.includes('https://www.mondialrelay.com/suivi?n=XR1') && m.message.includes(RENVOI)), 'T48 : lien relu du renvoi');
+    for (let i = 0; i < 2; i++) { const e = ecriture('ombre'); await e.reconcilier(); await e.traiterGestes(); }
+    assert.equal(appels.filter((a) => a === 'creerRenvoi').length, 1, 'jamais un second orderCreate');
+    assert.deepEqual(await lignesEnvois(), ['T47:envoye:-', 'T48:envoye:-']);
+    assert.deepEqual(await exceptions(), []);
+  });
+
+  it('H13 fin, P4 : renvoi déjà trouvé par sa source avant l\'appel : déjà fait, aucun appel ; lignes hors commande : clos, aucun appel', async () => {
+    await reglages(OUVERT_RENVOI);
+    const id = await renvoiPrepare();
+    renvoiTrouve = () => RENVOI;
+    await ecriture('ombre').traiterGestes();
+    assert.equal(await gesteR(id), 'sans_objet:-:-:deja_fait');
+    assert.equal(appels.filter((a) => a === 'creerRenvoi').length, 0);
+    assert.deepEqual(await exceptions(), [`geste:${id}:deja_fait=geste_deja_fait`]);
+    await base.sql`truncate gestes, intentions_action, envois restart identity cascade`;
+    await base.sql`delete from decisions where route = 'exception'`;
+    renvoiTrouve = () => null;
+    const id2 = await renvoiPrepare();
+    commande = { ...commande, lignes: [{ ...LIGNE_ORIGINE, restante: 0 }] };
+    await ecriture('ombre').traiterGestes();
+    assert.equal(await gesteR(id2), 'sans_objet:-:-:lignes_hors_commande', 'quantité au-delà de ce qui reste dans la commande');
+    assert.equal(appels.filter((a) => a === 'creerRenvoi').length, 0);
+  });
+
+  it('H13 fin, P5 : automatique sans clic : plafonds posés, un passage planifié en envoi : un appel ; plafond vide, valeur inconnue ou atteint : à confirmer avec le motif, aucun appel', async () => {
+    creer = async () => ({ issue: 'ok', valeur: { id: 'gid://shopify/Order/5550099', numero: RENVOI } });
+    // Tout ouvert (trois plafonds, valeur lisible) : jamais un appel hors d'un passage planifié en envoi.
+    await reglages(OUVERT_RENVOI_AUTO);
+    const id0 = await renvoiPrepare();
+    assert.equal(await gesteR(id0), 'confirme:ordercreate:-:-', 'née confirmée sans clic');
+    await ecriture('ombre').traiterGestes();
+    await ecriture('brouillon').traiterGestes();
+    assert.equal(appels.filter((a) => a === 'creerRenvoi').length, 0, 'automatique : jamais hors d\'un passage en envoi');
+    assert.equal(await gesteR(id0), 'confirme:ordercreate:-:-');
+    assert.deepEqual(await intentionsR(), []);
+    await base.sql`truncate gestes, intentions_action, envois restart identity cascade`;
+    await base.sql`delete from parametres where cle = 'renvois_valeur_max_jour_centimes'`;
+    const id = await renvoiPrepare();
+    await ecriture('envoi').traiterGestes();
+    assert.deepEqual([(await base.sql`select etat, motif_attente from gestes where id = ${id}`)[0]!.etat, (await base.sql`select motif_attente from gestes where id = ${id}`)[0]!.motif_attente], ['a_confirmer', 'plafond_vide']);
+    assert.deepEqual(await intentionsR(), [], 'aucune intention');
+    assert.equal(appels.filter((a) => a === 'creerRenvoi').length, 0);
+    // Les trois plafonds posés, valeur illisible (prix absent) : à confirmer, valeur inconnue.
+    await base.sql`truncate gestes, intentions_action, envois restart identity cascade`;
+    await reglages(OUVERT_RENVOI_AUTO);
+    const id2 = await renvoiPrepare();
+    commande = { ...commande, lignes: [{ ...LIGNE_ORIGINE, prixCentimes: null }] };
+    await ecriture('envoi').traiterGestes();
+    assert.equal((await base.sql`select motif_attente from gestes where id = ${id2}`)[0]!.motif_attente, 'valeur_inconnue');
+    // Valeur lisible : un appel, T47 par la porte automatique.
+    await base.sql`truncate gestes, intentions_action, envois restart identity cascade`;
+    const id3 = await renvoiPrepare();
+    await ecriture('envoi').traiterGestes();
+    assert.equal(await gesteR(id3), `confirme:attente_expedition_renvoi:${RENVOI}:-`);
+    assert.equal(appels.filter((a) => a === 'creerRenvoi').length, 1);
+    assert.deepEqual(await lignesEnvois(), ['T47:envoye:-']);
+  });
+
+  it('H13 fin, P6 : orderCreate à l\'issue inconnue : `ambigu`, exception urgente, JAMAIS rejoué ; refus sûr : échec et exception', async () => {
+    await reglages(OUVERT_RENVOI);
+    const id = await renvoiPrepare();
+    creer = async () => { throw new Error('socket hang up'); };
+    await ecriture('ombre').traiterGestes();
+    assert.equal(await gesteR(id), 'ambigu:-:-:ordercreate_ambigu');
+    assert.deepEqual(await intentionsR(), [`geste:${id}:ordercreate=ambigu`]);
+    assert.deepEqual(await exceptions(), [`geste:${id}:ordercreate_ambigu=geste_ordercreate_ambigu`]);
+    creer = async () => ({ issue: 'ok', valeur: { id: 'gid://shopify/Order/5550099', numero: RENVOI } });
+    for (let i = 0; i < 2; i++) { const e = ecriture('ombre'); await e.reconcilier(); await e.traiterGestes(); }
+    assert.equal(appels.filter((a) => a === 'creerRenvoi').length, 1, 'jamais rejoué');
+    assert.deepEqual(await lignesEnvois(), [], 'aucune T47 sans renvoi relu');
+    await base.sql`truncate gestes, intentions_action, envois restart identity cascade`;
+    await base.sql`delete from decisions where route = 'exception'`;
+    const id2 = await renvoiPrepare();
+    creer = async () => ({ issue: 'refuse', code: 'INVALID' });
+    await ecriture('ombre').traiterGestes();
+    assert.equal(await gesteR(id2), 'echec:-:-:ordercreate_refuse');
+    assert.deepEqual(await exceptions(), [`geste:${id2}:ordercreate_refuse=geste_ordercreate_refuse`]);
+  });
+
+  it('H13 fin, P6 : processus coupé après l\'intention : renvoi retrouvé : accepté avec le n° relu et T47 ; absent : ambigu et exception ; jamais un appel, garde d\'intention avant la relecture', async () => {
+    await reglages(OUVERT_RENVOI);
+    const id = await renvoiPrepare();
+    await base.sql`insert into intentions_action (commande, type, passage_id) values ('#15432', ${`geste:${id}:ordercreate`}, ${passageId})`;
+    // Sans réconciliation, un passage ne relit ni ne rappelle : le renvoi créé par le passage mort n'est jamais pris pour « déjà fait ».
+    renvoiTrouve = () => RENVOI;
+    await ecriture('ombre').traiterGestes();
+    assert.deepEqual(appels, [], 'aucune relecture ni appel tant que l\'intention n\'est pas tranchée');
+    assert.equal(await gesteR(id), 'confirme:ordercreate:-:-');
+    const e = ecriture('ombre');
+    await e.reconcilier();
+    assert.equal(await gesteR(id), `confirme:attente_expedition_renvoi:${RENVOI}:-`);
+    assert.deepEqual(await intentionsR(), [`geste:${id}:ordercreate=${RENVOI}`]);
+    await e.traiterGestes();
+    assert.deepEqual(await lignesEnvois(), ['T47:envoye:-']);
+    assert.equal(appels.filter((a) => a === 'creerRenvoi').length, 0);
+    // Absent : ambigu, exception urgente.
+    await base.sql`truncate gestes, intentions_action, envois restart identity cascade`;
+    const id2 = await renvoiPrepare();
+    await base.sql`insert into intentions_action (commande, type, passage_id) values ('#15432', ${`geste:${id2}:ordercreate`}, ${passageId})`;
+    renvoiTrouve = () => null;
+    const e2 = ecriture('ombre');
+    await e2.reconcilier();
+    await e2.traiterGestes();
+    assert.equal(await gesteR(id2), 'ambigu:-:-:ordercreate_ambigu');
+    assert.ok((await exceptions()).includes(`geste:${id2}:ordercreate_ambigu=geste_ordercreate_ambigu`));
+    assert.equal(appels.filter((a) => a === 'creerRenvoi').length, 0);
+  });
+
+  it('H13 fin, P7 : preuve absente : l\'étape passe à une personne, aucun appel ; n° donné relu conforme : T47 ; non conforme (montant, client, articles) : exception, n° redemandé', async () => {
+    const { preuve_ordercreate_jeton: _p, ...sansPreuve } = OUVERT_RENVOI;
+    await reglages(sansPreuve);
+    const id = await renvoiPrepare();
+    await ecriture('ombre').traiterGestes();
+    assert.equal(await gesteR(id), 'confirme:renvoi_shopify_main:-:-');
+    assert.equal(appels.filter((a) => a === 'creerRenvoi').length, 0, 'lectures seules (la recherche du renvoi en est une), aucun appel d\'écriture');
+    const cree = { ...commande, id: 'gid://shopify/Order/5550099', numero: RENVOI, totalPaye: '0.00', lignes: [{ ...LIGNE_ORIGINE, quantite: 1, restante: 1 }] };
+    for (const [ecart, faux] of [['montant', { ...cree, totalPaye: '22.45' }], ['client', { ...cree, client: 'gid://shopify/Customer/901' }], ['articles', { ...cree, lignes: [{ ...LIGNE_ORIGINE, sku: 'BX-AUTRE' }] }]] as const) {
+      commandes[RENVOI] = faux;
+      assert.deepEqual(await noterRenvoiMain(base.db, id, MYRIAM, RENVOI, HORLOGE), { ok: true });
+      await ecriture('ombre').traiterGestes();
+      assert.equal(await gesteR(id), 'confirme:renvoi_shopify_main:-:-', `${ecart} : n° effacé, redemandé`);
+      assert.ok((await exceptions()).includes(`geste:${id}:renvoi_main_non_conforme_${ecart}=geste_renvoi_main_non_conforme_${ecart}`), ecart);
+    }
+    assert.deepEqual(await lignesEnvois(), []);
+    commandes[RENVOI] = cree;
+    assert.deepEqual(await noterRenvoiMain(base.db, id, MYRIAM, RENVOI, HORLOGE), { ok: true });
+    await ecriture('ombre').traiterGestes();
+    assert.equal(await gesteR(id), `confirme:attente_expedition_renvoi:${RENVOI}:-`);
+    assert.deepEqual(await lignesEnvois(), ['T47:envoye:-']);
+    assert.equal(appels.filter((a) => a === 'creerRenvoi').length, 0);
+  });
+
+  it('H13 fin, P4 : T47 relue à l\'envoi : n° du renvoi effacé entre le plan et l\'envoi : annulée, rien ne part', async () => {
+    await reglages(OUVERT_RENVOI);
+    const id = await renvoiPrepare();
+    creer = async () => ({ issue: 'ok', valeur: { id: 'gid://shopify/Order/5550099', numero: RENVOI } });
+    plafondEnvois = 0; // le geste passe, la réponse attend (plafond d'envois du passage)
+    await ecriture('ombre').traiterGestes();
+    assert.equal(await gesteR(id), `confirme:attente_expedition_renvoi:${RENVOI}:-`);
+    assert.deepEqual(await lignesEnvois(), ['T47:planifie:-']);
+    await base.sql`update gestes set commande_renvoi = null where id = ${id}`;
+    plafondEnvois = 60;
+    await ecriture('ombre').traiterGestes();
+    assert.deepEqual((await base.sql`select code_message, statut, detail from envois`).map((r) => `${r.code_message}:${r.statut}:${r.detail}`), ['T47:annule:rendu:renvoi_inconnu']);
+    assert.equal(messages.length, 0, 'aucun message');
+  });
+
+  it('H13 fin, P1 : configuration de production, vrai branchement : renvoi cliqué, processus coupé après l\'intention d\'orderCreate : aucune requête hors jetons et lectures Shopify, aucune mutation', async () => {
+    await reglages(OUVERT_RENVOI);
+    const id = await renvoiPrepare();
+    await base.sql`insert into intentions_action (commande, type, passage_id) values ('#15432', ${`geste:${id}:ordercreate`}, ${passageId})`;
+    await base.sql`delete from parametres`; // configuration de production : aucune clé (renvoi coupé, aucune preuve, aucun plafond, envoi absent)
+    const requetes: string[] = [];
+    const origine = globalThis.fetch;
+    globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      const u = String(url instanceof Request ? url.url : url);
+      const corps = typeof init?.body === 'string' ? init.body : String(init?.body ?? '');
+      requetes.push(`${init?.method ?? 'GET'} ${u}${/mutation/.test(corps) ? ' MUTATION' : ''}`);
+      if (/oauth2\.googleapis\.com\/token/.test(u)) return new Response(JSON.stringify({ access_token: 'jeton-gmail-fictif', expires_in: 3600 }), { status: 200, headers: { 'content-type': 'application/json' } });
+      if (/\/admin\/oauth\/access_token/.test(u)) return new Response(JSON.stringify({ access_token: 'jeton-shopify-fictif', expires_in: 86399 }), { status: 200, headers: { 'content-type': 'application/json' } });
+      return new Response('{}', { status: 503 });
+    }) as typeof fetch;
+    try {
+      const acces = {
+        boite: BOITE, refreshToken: 'r-fictif', clientId: 'c-fictif', clientSecret: 's-fictif',
+        futurlog: { baseUrl: 'https://futurlog.invalid', merchantCode: 'M', login: 'l', apiKey: 'k' },
+        shopify: { handle: 'boutique-fictive', clientId: 'c', clientSecret: 's', version: '2026-10' },
+      };
+      for (const manuel of [null, 'non']) {
+        if (manuel !== null) await reglages({ envoi_manuel_actif: manuel });
+        for (const mode of ['ombre', 'brouillon', 'envoi'] as const) await (await ecritureReelle(base.db, acces as any, mode, { passageId, versionRouteur: 'v' })).traiterGestes();
+      }
+      assert.deepEqual(requetes.filter((r) => !/oauth2\.googleapis\.com\/token|\/admin\/oauth\/access_token/.test(r)), [], 'porte fermée : aucune requête hors jetons');
+      assert.equal(await gesteR(id), 'confirme:ordercreate:-:-', 'intention en cours : jamais rendu à confirmer');
+      // La réconciliation ne fait que chercher le renvoi (lecture GraphQL), jamais un orderCreate.
+      const e = await ecritureReelle(base.db, acces as any, 'ombre', { passageId, versionRouteur: 'v' });
+      await e.reconcilierGestes!();
+      await e.traiterGestes();
+    } finally {
+      globalThis.fetch = origine;
+    }
+    assert.deepEqual(requetes.filter((r) => !/oauth2\.googleapis\.com\/token|\/admin\/oauth\/access_token/.test(r) && !/^POST https:\/\/boutique-fictive\.myshopify\.com\/admin\/api\/[0-9-]+\/graphql\.json$/.test(r)), [], 'aucune requête hors jetons et lectures Shopify');
+    assert.ok(!requetes.some((r) => r.endsWith('MUTATION')), 'aucune mutation');
+    assert.ok(requetes.some((r) => /graphql\.json$/.test(r)), 'la réconciliation a bien cherché le renvoi');
+    assert.deepEqual((await base.sql`select type, resultat from intentions_action`).map((r) => `${r.type}=${r.resultat ?? '-'}`), [`geste:${id}:ordercreate=-`], 'lecture en échec (503) : rien n\'est tranché à l\'aveugle');
+    assert.deepEqual(await lignesEnvois(), []);
+  });
+
+  it('H13 fin, P9 : renvoi non transmis à Futurlog deux jours ouvrés après l\'intention : UNE exception, la fiche attend toujours', async () => {
+    await reglages(OUVERT_RENVOI);
+    const id = await renvoiPrepare();
+    creer = async () => ({ issue: 'ok', valeur: { id: 'gid://shopify/Order/5550099', numero: RENVOI } });
+    await ecriture('ombre').traiterGestes();
+    await base.sql`update intentions_action set cree_le = '2026-11-18T10:00:00Z'::timestamptz`; // mercredi : un jour ouvré
+    await ecriture('ombre').traiterGestes();
+    assert.deepEqual(await exceptions(), []);
+    await base.sql`update intentions_action set cree_le = '2026-11-16T10:00:00Z'::timestamptz`; // lundi : trois jours ouvrés
+    const e = ecriture('ombre');
+    await e.traiterGestes();
+    assert.equal(e.comptes.geste_renvoi_non_transmis, 1);
+    assert.equal(await gesteR(id), `confirme:attente_expedition_renvoi:${RENVOI}:renvoi_non_transmis`);
+    assert.deepEqual(await exceptions(), [`geste:${id}:renvoi_non_transmis=geste_renvoi_non_transmis`]);
+    const e2 = ecriture('ombre');
+    await e2.traiterGestes();
+    assert.equal(e2.comptes.geste_renvoi_non_transmis, undefined, 'une seule fois');
+    assert.equal(e2.comptes.exception_envoi, undefined);
+    suivis[RENVOI] = EXPEDIE;
+    await ecriture('ombre').traiterGestes();
+    assert.equal((await gesteR(id)).split(':')[0], 'fait');
+  });
+
+  // --- Revue de H13, fin : second dossier de la même cliente (même demandeur haché), autre fil et autre commande ---
+  async function dossier2(numero: string): Promise<number> {
+    fil2 = decoderFil({ id: FIL2, historyId: '1', messages: [msgClient('m2', '2026-11-19T08:30:00Z', 'Bonjour, il manque un produit dans ma commande.')] });
+    await base.sql`insert into fils (id, etat, dernier_message) values (${FIL2}, 'AUTO', 'm2') on conflict do nothing`;
+    const [d] = await base.sql`insert into dossiers (demandeur_hache, commande, etat, maj_le) values (${H}, ${numero}, 'AUTO', now()) returning id`;
+    await base.sql`insert into dossiers_fils (dossier_id, fil_id) values (${d!.id}, ${FIL2})`;
+    await base.sql`insert into decisions (passage_id, fil_id, message_gmail, version_routeur, route, route_aujourdhui, actions, motif, regle, urgente, dossier_id, demandeur_hache, decide_le, numero_retenu)
+      values (${passageId}, ${FIL2}, 'm2', 'v', 'flux_3', 'flux_3', '[]'::jsonb, 'pieces_rattachees', '§3.1', false, ${d!.id}, ${H}, now(), ${numero})`;
+    commandes[numero] = { ...commande, id: 'gid://shopify/Order/2', numero };
+    return d!.id as number;
+  }
+  // Renvoi A fait à la main (preuve d'orderCreate absente) : n° donné puis relu conforme, T47 partie.
+  async function renvoiFaitMain(): Promise<number> {
+    const { preuve_ordercreate_jeton: _p, ...sansPreuve } = OUVERT_RENVOI;
+    await reglages(sansPreuve);
+    const id = await renvoiPrepare();
+    await ecriture('ombre').traiterGestes();
+    commandes[RENVOI] = { ...commande, id: 'gid://shopify/Order/5550099', numero: RENVOI, totalPaye: '0.00', lignes: [{ ...LIGNE_ORIGINE, quantite: 1, restante: 1 }] };
+    assert.deepEqual(await noterRenvoiMain(base.db, id, MYRIAM, RENVOI, HORLOGE), { ok: true });
+    await ecriture('ombre').traiterGestes();
+    assert.equal(await gesteR(id), `confirme:attente_expedition_renvoi:${RENVOI}:-`);
+    return id;
+  }
+  const preparerB = async (dossier: number) => preparerRenvoiReel(base.db, { dossierId: dossier, auteur: MYRIAM, constat: 'futurlog_reconnait_erreur', lignes: [{ sku: 'BX-KIT-01', quantite: 1 }] }, HORLOGE);
+
+  it('revue H13 fin : plafond « même cliente sur 90 jours » : un renvoi fait à la main compte ; le renvoi automatique suivant de la même cliente attend un clic, aucun appel', async () => {
+    await renvoiFaitMain();
+    await reglages({ ...OUVERT_RENVOI_AUTO, renvois_max_par_demandeur_90_jours: '1' });
+    const r = await preparerB(await dossier2('#15433'));
+    assert.equal(r.ok, true, JSON.stringify(r));
+    const idB = (r as { id: number }).id;
+    creer = async () => ({ issue: 'ok', valeur: { id: 'gid://shopify/Order/5550100', numero: '#16000' } });
+    await ecriture('envoi').traiterGestes();
+    assert.deepEqual((await base.sql`select etat, motif_attente from gestes where id = ${idB}`).map((g) => `${g.etat}:${g.motif_attente}`), ['a_confirmer:plafond_atteint']);
+    assert.equal(appels.filter((a) => a === 'creerRenvoi').length, 0, 'aucun orderCreate au-delà du plafond de la cliente');
+    assert.deepEqual(await intentionsR(), []);
+    // Témoin : le renvoi fait à la main hors de la fenêtre de 90 jours ne compte plus.
+    await base.sql`update gestes set constat_le = ${new Date(HORLOGE.getTime() - 91 * 86_400_000).toISOString()}::timestamptz where constat = 'renvoi_cree_main'`;
+    await base.sql`update gestes set etat = 'confirme', motif_attente = null, position = 'auto' where id = ${idB}`;
+    await ecriture('envoi').traiterGestes();
+    assert.equal(await gesteR(idB), 'confirme:attente_expedition_renvoi:#16000:-');
+    assert.equal(appels.filter((a) => a === 'creerRenvoi').length, 1);
+  });
+
+  it('revue H13 fin : n° de renvoi déjà porté par une autre fiche : refusé pour une seconde commande, aucune T47 de plus', async () => {
+    await renvoiFaitMain();
+    const r = await preparerB(await dossier2('#15433'));
+    const idB = (r as { id: number }).id;
+    assert.equal((await confirmerGeste(base.db, idB, MYRIAM, HORLOGE)).ok, true);
+    await ecriture('ombre').traiterGestes();
+    assert.equal(await gesteR(idB), 'confirme:renvoi_shopify_main:-:-');
+    assert.deepEqual(await noterRenvoiMain(base.db, idB, MYRIAM, RENVOI, HORLOGE), { ok: false, code: 'deja_utilise' });
+    await ecriture('ombre').traiterGestes();
+    assert.equal(await gesteR(idB), 'confirme:renvoi_shopify_main:-:-', 'n° toujours demandé');
+    assert.deepEqual(await lignesEnvois(), ['T47:envoye:-']);
+    assert.deepEqual(await noterRenvoiMain(base.db, idB, MYRIAM, '#16001', HORLOGE), { ok: true }, 'un autre n° reste accepté');
+  });
+
 });

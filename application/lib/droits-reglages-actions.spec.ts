@@ -48,6 +48,9 @@ registerHooks({
 });
 
 const { changer } = await import('../app/(app)/reglages/commandes-reglages.ts');
+const { faitsReglages } = await import('./gestes-page.ts');
+const { carteAction } = await import('./actions-reglages.ts');
+const { reglagesAffiches } = await import('../../store/reglages.ts');
 const formulaire = (champs: Record<string, string>): FormData => {
   const f = new FormData();
   for (const [k, v] of Object.entries(champs)) f.set(k, v);
@@ -81,22 +84,57 @@ describe('réglages des actions par l’action serveur, sur base jetable', { ski
     const [l] = await journal();
     assert.deepEqual({ ...l }, { auteur: SIMON, cle: 'geste_annulation', avant: null, apres: 'auto', motif: 'panneau;aucune_mesure' });
   });
-  it('revue H13 : formulaire forgé, automatique du renvoi ou de la réponse tirée de la base : refusé par le magasin (non_disponible), rien d’écrit ; adresse : acceptée (l’exécuteur la finit seul)', async () => {
-    for (const cle of ['geste_renvoi', 'geste_reponse_base']) {
-      assert.equal(await issue(changer(formulaire({ cle, valeur: 'auto', confirme: 'oui', panneau: 'oui' }))), '/reglages?refus=non_disponible', cle);
-      assert.equal(await valeur(cle), null, cle);
-    }
+  it('H13, fin : automatique de la réponse tirée de la base, de l’adresse et du renvoi : panneau exigé, puis accepté (l’exécuteur les finit seul) ; plus aucun refus « non disponible »', async () => {
+    assert.equal(await issue(changer(formulaire({ cle: 'geste_reponse_base', valeur: 'auto', confirme: 'oui' }))), '/reglages?refus=panneau_requis');
+    assert.equal(await valeur('geste_reponse_base'), null);
     assert.equal((await journal()).length, 0);
+    assert.equal(await issue(changer(formulaire({ cle: 'geste_reponse_base', valeur: 'auto', confirme: 'oui', panneau: 'oui' }))), '/reglages?fait=geste_reponse_base');
+    assert.equal(await valeur('geste_reponse_base'), 'auto');
+    assert.deepEqual({ ...(await journal())[0] }, { auteur: SIMON, cle: 'geste_reponse_base', avant: null, apres: 'auto', motif: 'panneau;aucune_mesure' });
+    // Plafonds de la base (§4) : l'administration les monte sans panneau renforcé.
+    assert.equal(await issue(changer(formulaire({ cle: 'reponse_base_max_par_jour', valeur: '40', confirme: 'oui' }))), '/reglages?fait=reponse_base_max_par_jour');
+    assert.equal(await valeur('reponse_base_max_par_jour'), '40');
+    assert.equal(await issue(changer(formulaire({ cle: 'reponse_base_max_par_passage', valeur: '21', confirme: 'oui' }))), '/reglages?refus=valeur_invalide');
     assert.equal(await issue(changer(formulaire({ cle: 'geste_adresse', valeur: 'auto', confirme: 'oui', panneau: 'oui' }))), '/reglages?fait=geste_adresse');
+    assert.equal(await issue(changer(formulaire({ cle: 'geste_renvoi', valeur: 'auto', confirme: 'oui' }))), '/reglages?refus=panneau_requis', 'renvoi : panneau exigé');
+    assert.equal(await issue(changer(formulaire({ cle: 'geste_renvoi', valeur: 'auto', confirme: 'oui', panneau: 'oui' }))), '/reglages?fait=geste_renvoi');
+    assert.equal(await valeur('geste_renvoi'), 'auto');
+    // Renvoi après une perte : protégé (administration, panneau), dans les deux sens.
+    assert.equal(await issue(changer(formulaire({ cle: 'renvoi_apres_perte', valeur: 'oui', confirme: 'oui' }))), '/reglages?refus=panneau_requis');
+    assert.equal(await issue(changer(formulaire({ cle: 'renvoi_apres_perte', valeur: 'oui', confirme: 'oui', panneau: 'oui' }))), '/reglages?fait=renvoi_apres_perte');
+    assert.equal(await valeur('renvoi_apres_perte'), 'oui');
+  });
+  it('revue H13, fin : carte de la réponse tirée de la base lue par les vrais chargeurs : les rédactions de l’ombre qui atteignent la limite du jour = limite atteinte, jamais « répond seul »', async () => {
+    await reelle!.sql`truncate appels_ia restart identity cascade`;
+    for (const [cle, v] of Object.entries({ geste_reponse_base: 'auto', envoi_actif: 'oui', mode_cron: 'envoi', mode_question_produit: 'envoi', reponse_base_auto_max_jour: '10', plafond_cout_mensuel_usd: '100' })) {
+      await reelle!.sql`insert into parametres (cle, valeur) values (${cle}, ${v})`;
+    }
+    const carte = async () => carteAction('reponse_base', await reglagesAffiches(reelle!.db), (await faitsReglages(reelle!.db, new Date()))!);
+    assert.equal((await carte()).effet.code, 'auto', 'témoin : aucune rédaction du jour, le service répond seul');
+    for (let i = 0; i < 30; i++) await reelle!.sql`insert into appels_ia (usage, modele, jetons_entree, jetons_sortie, cout_usd, version_tarif) values ('reponse_base', 'm', 1, 1, 0, 'v')`;
+    const c = await carte();
+    assert.equal(c.effet.code, 'auto_plafond_atteint', c.effet.phrase);
+    assert.doesNotMatch(c.effetEquipe, /répond seul/);
+    await reelle!.sql`truncate appels_ia restart identity cascade`;
   });
   it('l’équipe ne monte jamais (automatique, plafond, preuve), même panneau coché ; elle coupe', async () => {
     courante = MYRIAM;
+    // H13, fin (§4) : plafonds de la base : l'équipe les baisse, jamais ne les monte.
+    assert.equal(await issue(changer(formulaire({ cle: 'reponse_base_max_par_jour', valeur: '31', confirme: 'oui' }))), '/reglages?refus=reserve_admin');
+    assert.equal(await issue(changer(formulaire({ cle: 'reponse_base_max_par_jour', valeur: '12', confirme: 'oui' }))), '/reglages?fait=reponse_base_max_par_jour');
+    assert.equal(await valeur('reponse_base_max_par_jour'), '12');
+    await reelle!.sql`delete from parametres where cle = 'reponse_base_max_par_jour'`;
+    await reelle!.sql`delete from journal_reglages where cle = 'reponse_base_max_par_jour'`;
     for (const [cle, v] of [['geste_remboursement', 'auto'], ['remboursement_auto_max_centimes', '5000'], ['preuve_refundcreate', 'oui'], ['geste_adresse', 'confirme']] as const) {
       assert.equal(await issue(changer(formulaire({ cle, valeur: v, confirme: 'oui', panneau: 'oui' }))), '/reglages?refus=reserve_admin', cle);
       assert.equal(await valeur(cle), null, cle);
     }
     assert.equal(await issue(changer(formulaire({ cle: 'geste_remboursement', valeur: 'coupe', confirme: 'oui' }))), '/reglages?fait=geste_remboursement');
     assert.equal(await valeur('geste_remboursement'), 'coupe');
+    // H13, fin : la réponse tirée de la base posée en automatique, l'équipe la coupe (bouton « Couper » de sa rangée).
+    await reelle!.sql`insert into parametres (cle, valeur) values ('geste_reponse_base', 'auto') on conflict (cle) do update set valeur = excluded.valeur`;
+    assert.equal(await issue(changer(formulaire({ cle: 'geste_reponse_base', valeur: 'coupe', confirme: 'oui' }))), '/reglages?fait=geste_reponse_base');
+    assert.equal(await valeur('geste_reponse_base'), 'coupe');
     // L'équipe peut ouvrir l'arrêt de sûreté des actions (sens d'arrêt), jamais le refermer.
     assert.equal(await issue(changer(formulaire({ cle: 'disjoncteur_gestes', valeur: 'ouvert', confirme: 'oui' }))), '/reglages?fait=disjoncteur_gestes');
     assert.equal(await issue(changer(formulaire({ cle: 'disjoncteur_gestes', valeur: 'ferme', confirme: 'oui', verifie: 'oui' }))), '/reglages?refus=reserve_admin');

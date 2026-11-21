@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
   admissibleBase, ancrageRefuse, compteurBase, contenuReponseBase, produitsNommes, questionNotable, redigerDepuisBase, traiterParLaBase,
+  corpsReponseBase, gardesEnvoiBase,
 } from './connaissance-reponse.ts';
 import type { CandidateBase, DepotBase, EntreeAdmissibilite, LigneBase } from './connaissance-reponse.ts';
 import type { ClientEnquete } from './enquete.ts';
@@ -60,6 +61,9 @@ describe('réponse par la base : admissibilité (§5.0, sans routeur)', () => {
       [{ texte: 'Bonjour, combien de poses ? Et quelle durée ?' }, 'veto_plusieurs_questions'],
       [{ texte: 'Bonjour, le kit 123456 permet combien de poses ?' }, 'commande_citee'],
       [{ premierMessage: false }, 'pas_premier_message'],
+      // H13, fin (K8-AUTHENTIFICATION, partie 1) : le passage aussi exige le premier message (absent = refusé, jamais supposé).
+      [{ chemin: 'passage', premierMessage: false }, 'pas_premier_message'],
+      [{ chemin: 'passage', premierMessage: undefined }, 'pas_premier_message'],
     ];
     for (const [f, attendu] of cas) assert.equal(admissibleBase(base(f)), attendu, JSON.stringify(f));
   });
@@ -243,5 +247,22 @@ describe('orchestration : inadmissible sans appel, plafonds, disjoncteur, questi
     const n = panne.params.length;
     assert.equal((await traiterParLaBase(depot, panne, demande(), cpt, () => {})).raison, 'disjoncteur');
     assert.equal(panne.params.length, n);
+  });
+});
+
+describe('K8 (H13, fin) : envoi seul d\'une réponse tirée de la base', () => {
+  const INFO: CandidateBase = { id: 3, question: 'Que contient le kit ?', reponse: 'Le Kit Lash Lift Pro contient un flacon de 5 ml.', sujet: 'Kit', produitTitre: 'Kit Lash Lift Pro', sources: [], empreinte: 'e3' };
+  const G = 'Bonjour {prenom},\n\nLe Kit Lash Lift Pro contient un flacon de 5 ml.';
+  it('corps : prénom sûr ou « Bonjour, » ; signature du code ajoutée ; une accolade restante (commande comprise) : jamais rendu', () => {
+    assert.match(corpsReponseBase(G, null)!, /^Bonjour,\n\nLe Kit/);
+    assert.match(corpsReponseBase(G, ' Camille ')!, /^Bonjour Camille,\n\n/);
+    assert.match(corpsReponseBase(G, null)!, /Belle journée à vous,\nL’équipe Brow\.X Professionnel ✨$/);
+    assert.equal(corpsReponseBase(`${G} Votre commande {commande}.`, null), null);
+  });
+  it('gardes : titre du catalogue et mesure ancrés masqués (la réponse passe) ; nom de la cliente, n° de commande ou date : refusés', () => {
+    assert.deepEqual(gardesEnvoiBase(G, [INFO], ['Kit Lash Lift Pro'], ['Cliente']), []);
+    assert.ok(gardesEnvoiBase(G, [INFO], ['Kit Lash Lift Pro'], ['Flacon']).includes('nom_client'));
+    assert.ok(gardesEnvoiBase(`${G} Commande 15400.`, [INFO], ['Kit Lash Lift Pro'], []).includes('donnees_personnelles'));
+    assert.ok(gardesEnvoiBase(`${G} Il arrive demain.`, [INFO], ['Kit Lash Lift Pro'], []).includes('date_delai'), 'aucune date promise');
   });
 });

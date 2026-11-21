@@ -340,8 +340,11 @@ describe('base de connaissance sur base jetable', { skip: URL_BASE ? false : 'SA
     await assert.rejects(changerReglage(base.db, { ...d, role: 'equipe', cle: 'geste_reponse_base', valeur: 'confirme' }), (e) => e instanceof RefusReglage && e.code === 'reserve_admin');
     await changerReglage(base.db, { ...d, role: 'admin', cle: 'connaissance_ombre_active', valeur: 'oui' });
     await assert.rejects(changerReglage(base.db, { ...d, role: 'equipe', cle: 'connaissance_ombre_active', valeur: 'non' }), (e) => e instanceof RefusReglage && e.code === 'reserve_admin');
-    // Revue de H13 : automatique non disponible (core/gestes-positions.ts AUTOMATIQUE_NON_DISPONIBLE), refusé même avec le panneau ; le geste reste coupé.
-    await assert.rejects(changerReglage(base.db, { ...d, role: 'admin', cle: 'geste_reponse_base', valeur: 'auto', panneau: true }), (e) => e instanceof RefusReglage && e.code === 'non_disponible');
+    // H13, fin : automatique écrit en administration avec le panneau (le passage la produit à la place de T15) ; sans panneau, refusé.
+    await assert.rejects(changerReglage(base.db, { ...d, role: 'admin', cle: 'geste_reponse_base', valeur: 'auto' }), (e) => e instanceof RefusReglage && e.code === 'panneau_requis');
+    assert.equal((await changerReglage(base.db, { ...d, role: 'admin', cle: 'geste_reponse_base', valeur: 'auto', panneau: true })).issue, 'change');
+    assert.equal((await lireReglagesConnaissance(base.db)).geste, 'auto');
+    assert.equal((await changerReglage(base.db, { ...d, role: 'equipe', cle: 'geste_reponse_base', valeur: 'coupe' })).issue, 'change', 'l\'équipe coupe');
     const r = await lireReglagesConnaissance(base.db);
     assert.deepEqual(r, { fiches: false, recherche: false, recherchesParExecution: 20, ombre: true, geste: 'coupe' });
     await base.sql`insert into parametres (cle, valeur) values ('connaissance_fiches_actives', 'Oui') on conflict (cle) do update set valeur = excluded.valeur`;

@@ -31,7 +31,7 @@ describe('migration 0053 : fichier, journal et schéma', () => {
   it('listes des CHECK égales aux constantes de core/gestes.ts et core/remboursement.ts', () => {
     assert.deepEqual(listeDe('gestes_voie'), [...VOIES_GESTE]);
     assert.deepEqual(listeDe('gestes_etape'), [...ETAPES_GESTE]);
-    assert.deepEqual(listeDe('gestes_motif_attente'), [...MOTIFS_ATTENTE]);
+    assert.deepEqual(listeDe('gestes_motif_attente'), MOTIFS_ATTENTE.filter((m) => m !== 'valeur_inconnue'), 'valeur_inconnue : migration 0054');
     assert.deepEqual(/"reponse_vue_code" in \(([^)]*)\)/.exec(montee)![1]!.match(/T\d+/g), [...REPONSES_VUES]);
     assert.deepEqual(listeDe('fiches_remboursement_etat'), [...ETATS_FICHE]);
     const ouverte = /"fiches_remboursement_ouverte"[^;]*WHERE "etat" in \(([^)]*)\)/.exec(montee)![1]!;
@@ -50,7 +50,8 @@ describe('migration 0053 : fichier, journal et schéma', () => {
 
   it('journal : idx 53 à la suite de 0052, date croissante', () => {
     const i = JOURNAL.findIndex((x) => x.tag === '0053_h13_actions');
-    assert.deepEqual([JOURNAL[i - 1]!.tag, JOURNAL[i]!.idx, JOURNAL[i]!.when, i], ['0052_gestes', 53, QUAND, JOURNAL.length - 1]);
+    assert.deepEqual([JOURNAL[i - 1]!.tag, JOURNAL[i]!.idx, JOURNAL[i]!.when], ['0052_gestes', 53, QUAND]);
+    assert.ok(JOURNAL.slice(i + 1).every((x, k) => x.idx === 54 + k && x.when > QUAND), 'les suivantes à la suite');
   });
 
   it('schéma drizzle : colonnes et contraintes ajoutées présentes dans les tables', () => {

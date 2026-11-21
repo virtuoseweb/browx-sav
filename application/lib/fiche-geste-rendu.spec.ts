@@ -47,7 +47,7 @@ const geste = (p: Partial<GesteLu> = {}): GesteLu => ({
   id: 9, dossierId: 42, decisionId: 3, filId: 'cccccccccccccccc', messageGmail: 'm1', commande: '#15432', type: 'adresse', simule: false, voie: 'ticket_f7',
   etat: 'a_confirmer', etape: 'ticket_f7', lignes: null, empreinteAdresse: 'a'.repeat(64), paysGarde: 'FR', position: 'confirme', confirmePar: null, confirmeLe: null,
   refusePar: null, refuseLe: null, motifRefus: null, sansObjetPar: null, sansObjetLe: null, constat: null, constatPar: null, constatLe: null, ticketId: null,
-  commandeRenvoi: null, detail: null, creeLe: T, faitLe: null, ...p,
+  commandeRenvoi: null, detail: null, creeLe: T, faitLe: null, valeurCentimes: null, preparePar: null, prepareLe: null, ...p,
 });
 const PERMIS: ClicPermis = { permis: true };
 const props = (g: GesteLu, p: Partial<Props> = {}): Props => ({
@@ -326,6 +326,50 @@ describe('chaque état et vocabulaire', () => {
     for (const mot of ['geste', 'ticket', 'F6', 'F7', 'orderCancel', 'cancelorder', 'ordercreate']) {
       for (const g of variantes()) assert.ok(!texte(rendre(props(g))).toLowerCase().includes(mot.toLowerCase()), `${mot} dans ${g.etat}`);
     }
+  });
+});
+
+describe('H13, fin : renvoi de bout en bout à l’écran', () => {
+  const c = { confirmePar: 'myriam@exemple.test', confirmeLe: T };
+  const renvoi = (p: Partial<GesteLu> = {}) => geste({ type: 'renvoi', voie: 'ordercreate', etape: 'ordercreate', empreinteAdresse: null, paysGarde: null, lignes: [{ sku: 'BX-KIT-01', quantite: 2 }], ...p });
+  const avecNoter = (g: GesteLu) => props(g, { actions: { confirmer: rien, refuser: rien, sansObjet: rien, constater: rien, noterRenvoi: rien } });
+  it('à confirmer : les articles (référence et quantité), UN bouton', () => {
+    const html = rendre(props(renvoi()));
+    assert.match(html, /data-articles-renvoi/);
+    assert.ok(texte(html).includes(GESTE.renvoi.article('BX-KIT-01', 2)));
+    assert.equal(compte(html, /bouton-principal/g), 1);
+  });
+  it('à créer à la main : la consigne, le lien Shopify et le champ du n° ; n° noté : qui et quand, plus de champ ; sans action passée : aucun champ', () => {
+    const main = renvoi({ etat: 'confirme', etape: 'renvoi_shopify_main', ...c });
+    const html = rendre(avecNoter(main));
+    assert.ok(texte(html).includes(GESTE.etapeEnCours.renvoi_shopify_main));
+    assert.match(html, /data-geste="noter_renvoi"[^]*?<input id="numero-renvoi-9"[^>]*required=""[^>]*name="numero"/);
+    assert.match(html, /data-lien-shopify/);
+    assert.equal(compte(rendre(props(main)), /data-geste="noter_renvoi"/g), 0);
+    const note = rendre(avecNoter({ ...main, constat: 'renvoi_cree_main', constatPar: 'cindy@exemple.test', constatLe: T, commandeRenvoi: '#15999' }));
+    assert.equal(compte(note, /data-geste="noter_renvoi"/g), 0);
+    assert.ok(texte(note).includes(GESTE.renvoi.numeroNote('#15999', 'cindy@exemple.test', 'le 18/11 à 10 h 30')));
+  });
+  it('attente de l’expédition : dit ; non transmis à Futurlog : l’alerte, une fois posée', () => {
+    const attente = renvoi({ etat: 'confirme', etape: 'attente_expedition_renvoi', commandeRenvoi: '#15999', ...c });
+    assert.ok(texte(rendre(props(attente))).includes(GESTE.etapeEnCours.attente_expedition_renvoi));
+    assert.equal(compte(rendre(props(attente)), /data-renvoi-non-transmis/g), 0);
+    assert.match(rendre(props({ ...attente, detail: 'renvoi_non_transmis' })), /data-renvoi-non-transmis/);
+  });
+  it('formulaire d’une demande : coupé ou illisible, rien ; à confirmer : erreur seule ; perte ouverte : deux constats ; cinq lignes, la première requise, case requise', () => {
+    const f = (p: Partial<Parameters<typeof M.PreparerRenvoi>[0]>) => renderToStaticMarkup(createElement(M.PreparerRenvoi, { dossierId: 42, position: 'confirme', perte: false, action: rien, retour: null, ...p }));
+    assert.equal(f({ position: 'coupe' }), '');
+    assert.equal(f({ position: null }), '');
+    const html = f({});
+    assert.equal(compte(html, /name="constat"/g), 1);
+    assert.match(html, /value="futurlog_reconnait_erreur"/);
+    assert.equal(compte(f({ perte: true, position: 'auto' }), /name="constat"/g), 2);
+    assert.equal(compte(html, /name="sku_\d"/g), 5);
+    assert.match(html, /<input[^>]*required=""[^>]*name="sku_1"/);
+    assert.doesNotMatch(html, /<input[^>]*required=""[^>]*name="sku_2"/);
+    assert.match(html, /type="checkbox" required="" name="confirme" value="oui"/);
+    assert.deepEqual(trouverMotsInterdits(texte(f({ perte: true, retour: 'renvoi_perte_non_reglee' }))), []);
+    assert.match(f({ retour: 'renvoi_deja_ouvert' }), /data-retour-geste="renvoi_deja_ouvert"/);
   });
 });
 

@@ -102,6 +102,7 @@ describe('libellés des exceptions des actions (revue H13)', () => {
     for (const l of type('MotifRelecture')) if (l !== 'porte_fermee' && l !== 'sans_preuve') g.add(l);
     for (const l of [...type('DetailFait'), 'executeur_non_construit', 'colis_parti']) g.add(l);
     for (const l of ['fiche_regle_close', 'fiche_fiche_tenue']) g.add(l); // exceptionGeste(geste, `fiche_${conflit}`) : store/remboursements.ts IssueRattachement
+    for (const l of type('EcartRenvoiMain')) g.add(`renvoi_main_non_conforme_${l}`); // exceptionGeste(geste, `renvoi_main_non_conforme_${ecart}`) (H13, fin)
     for (const m of actions.matchAll(/exceptionFiche\(f, ([^)]*)\)/g)) for (const l of litteraux(m[1]!)) f.add(l);
     for (const l of litteraux(/REFUS_RENDUS_A_UNE_PERSONNE[^=]*= new Set<RefusRemboursement>\(\[([^\]]*)\]/.exec(actions)![1]!)) f.add(l);
     return [...[...g].map((m) => `geste_${m}`), ...[...f].map((m) => `remboursement_${m}`)];

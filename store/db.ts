@@ -689,6 +689,16 @@ export type LigneEnvoi = typeof envois.$inferInsert;
 // (jamais prevu, envoye, ambigu ni echec : rien ne se renvoie). Rend l'id, ou rien si la ligne existante n'est pas reprenable.
 export const ENVOIS_REPRENABLES = ['planifie', 'annule'] as const satisfies readonly StatutEnvoi[];
 
+// Violation d'un index unique nommé, lue sur l'erreur du pilote ou sur sa cause (enveloppe de drizzle) : un conflit attendu devient une issue, jamais
+// une erreur qui ferait tomber le passage.
+export function violationUnique(e: unknown, contrainte: string): boolean {
+  for (let x: unknown = e, i = 0; x !== null && typeof x === 'object' && i < 3; x = (x as { cause?: unknown }).cause, i++) {
+    const o = x as { code?: unknown; constraint_name?: unknown };
+    if (o.code === '23505' && o.constraint_name === contrainte) return true;
+  }
+  return false;
+}
+
 // Dossier de la décision (rattachée avant toute écriture externe) : l'envoi et le ticket le prennent d'elle, jamais d'un appelant.
 const dossierDeLaDecision = (decisionId: number) => sqlBrut<number | null>`(select "dossier_id" from "decisions" where "id" = ${decisionId})`;
 
@@ -709,6 +719,7 @@ export function requeteEnvoisDus(db: Pick<Db, 'select'>, maintenant: Date) {
     messageId: envois.messageId, commande: envois.commande, demandeurHache: envois.demandeurHache, auPlusTot: envois.auPlusTot,
     transporteur: envois.transporteur, colis: envois.colis, creeLe: envois.creeLe, reports: envois.reports, prenomHache: envois.prenomHache,
     route: decisions.route, actions: decisions.actions, variante: decisions.variante, prenomPresent: decisions.prenomPresent,
+    reponseBaseId: envois.reponseBaseId, dossierId: envois.dossierId, // K8 : ligne `BASE` relue par son id, dossier comparé (jobs/actions.ts rendreBase)
   }).from(envois).innerJoin(decisions, eq(decisions.id, envois.decisionId))
     .where(and(eq(envois.statut, 'planifie'), lte(envois.auPlusTot, maintenant)));
 }
@@ -792,7 +803,8 @@ export function requeteDecisionsSansLigne(db: Pick<Db, 'select'>, passageId: num
     .where(and(
       eq(passages.mode, 'envoi'), eq(passages.statut, 'echec'), inArray(passages.erreur, [...ERREURS_PASSAGE_SANS_LIGNE]), ne(decisions.passageId, passageId), gt(decisions.decideLe, depuis), not(like(decisions.versionRouteur, REJEU)),
       eq(decisions.routeAujourdhui, decisions.route), sqlBrut`${decisions.codeMessage} is not null`, sqlBrut`not (${decisions.actions} @> '["F1"]'::jsonb or ${decisions.actions} @> '["F2"]'::jsonb or ${decisions.actions} @> '["F3"]'::jsonb)`,
-      sqlBrut`not exists (select 1 from "envois" e where e."fil_id" = ${decisions.filId} and e."code_message" = ${decisions.codeMessage} and e."cree_le" >= ${decisions.decideLe})`,
+      // K8 : une T15 servie par une réponse tirée de la base a sa ligne `BASE` (même fil, même message).
+      sqlBrut`not exists (select 1 from "envois" e where e."fil_id" = ${decisions.filId} and (e."code_message" = ${decisions.codeMessage} or (${decisions.codeMessage} = 'T15' and e."code_message" = 'BASE' and e."message_gmail" = ${decisions.messageGmail})) and e."cree_le" >= ${decisions.decideLe})`,
       sqlBrut`not exists (select 1 from "decisions" x where x."message_gmail" = 'decision:' || ${decisions.id})`,
     ));
 }

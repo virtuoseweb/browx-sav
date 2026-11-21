@@ -10,7 +10,7 @@ const QUESTION = 'Bonjour, avez-vous un magasin où je peux venir acheter vos pr
 const INFO = { id: 7, question: 'Avez-vous une boutique physique ?', reponse: 'Brow.X Professionnel vend ses produits en ligne seulement.', sujet: 'Boutique', produitTitre: null, sources: [], empreinte: 'e7' };
 const REDIGE = { couverte: true, phrases: [{ contenu: 'Brow.X Professionnel vend ses produits en ligne seulement.', informations: [7] }], question_reformulee: 'Boutique physique ?', citations: ['avez-vous un magasin où je peux'], confiance: 'haute' };
 
-function monter(o: { geste?: 'coupe' | 'confirme' | 'auto'; motif?: string; codeMessage?: string | null; prete?: LigneBaseLue | null; empreinte?: string; premier?: boolean; brut?: unknown; urgente?: boolean; texte?: string } = {}) {
+function monter(o: { geste?: 'coupe' | 'confirme' | 'auto'; motif?: string; codeMessage?: string | null; prete?: LigneBaseLue | null; empreinte?: string; premier?: boolean; brut?: unknown; urgente?: boolean; texte?: string; appelsJour?: number; plafondJour?: number | 'erreur' } = {}) {
   const appels: unknown[] = [];
   const ecrites: LigneBase[] = [];
   const d: DepotProposerBase = {
@@ -22,7 +22,8 @@ function monter(o: { geste?: 'coupe' | 'confirme' | 'auto'; motif?: string; code
     ligne: async () => null,
     informations: async (ids) => ids.map((id) => ({ id, question: INFO.question, etat: 'proposee' as const, candidate: true })),
     empreinte: async () => o.empreinte ?? 'h',
-    appelsJour: async () => 0,
+    appelsJour: async () => o.appelsJour ?? 0,
+    plafondJour: async () => { if (o.plafondJour === 'erreur') throw new Error('lecture'); return o.plafondJour ?? 30; },
     base: {
       titres: async () => [], candidates: async () => [INFO], noterQuestion: async () => 3,
       ecrire: async (l) => { ecrites.push(l); return 42; }, enregistrerAppel: async () => true,
@@ -42,12 +43,20 @@ describe('proposer depuis ce que le service sait', () => {
     assert.deepEqual(await proposerDepuisLaBase(m.d, m.client, Q), { genre: 'hors' });
     assert.equal(m.appels.length, 0);
   });
-  it('revue H13 : position « auto » déjà en base (le magasin la refuse désormais) : la proposition à confirmer reste jouée, admissibilité comprise', async () => {
+  it('H13, fin : position « auto » (le passage répond seul) : la proposition à confirmer reste jouée, admissibilité comprise', async () => {
     const m = monter({ geste: 'auto' });
     assert.equal((await proposerDepuisLaBase(m.d, m.client, Q)).genre, 'ok');
     assert.equal(m.appels.length, 1);
     const h = monter({ geste: 'auto', premier: false });
     assert.deepEqual(await proposerDepuisLaBase(h.d, h.client, Q), { genre: 'hors' }, 'admissibilité jouée en « auto » aussi');
+  });
+  it('H13, fin (§4) : plafond du jour réglé lu ; atteint ou illisible : aucun appel, refus', async () => {
+    for (const [o, appels] of [[{ appelsJour: 3, plafondJour: 3 }, 0], [{ appelsJour: 0, plafondJour: 'erreur' as const }, 0], [{ appelsJour: 3, plafondJour: 4 }, 1]] as const) {
+      const m = monter(o);
+      const r = await proposerDepuisLaBase(m.d, m.client, Q);
+      assert.equal(m.appels.length, appels, JSON.stringify(o));
+      if (appels === 0) assert.deepEqual(r, { genre: 'refus' });
+    }
   });
   it('à confirmer : appel au chemin application, gabarit rempli, ligne du dossier, informations citées (à vérifier marquées)', async () => {
     const m = monter();

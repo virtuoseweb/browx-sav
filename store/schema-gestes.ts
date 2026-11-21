@@ -49,6 +49,11 @@ export const gestes = pgTable('gestes', {
   reponseVueLe: instant('reponse_vue_le'),
   reponseVuePar: text('reponse_vue_par'),
   motifAttente: text('motif_attente'),
+  // Migration 0054 (H13, fin) : valeur du renvoi relue juste avant l'appel (centimes, prix d'origine en EUR) ; personne qui a dit « Futurlog reconnaît
+  // l'erreur » (ou « confirme la perte »), exigée pour un renvoi réel.
+  valeurCentimes: integer('valeur_centimes'),
+  preparePar: text('prepare_par'),
+  prepareLe: instant('prepare_le'),
   mesureLe: instant('mesure_le'),
   creeLe: instant('cree_le').notNull().defaultNow(),
   faitLe: instant('fait_le'),
@@ -80,6 +85,9 @@ export const gestes = pgTable('gestes', {
   check('gestes_reponse_vue', sql`(${t.reponseVueCode} is null) = (${t.reponseVueLe} is null) and (${t.reponseVueLe} is null) = (${t.reponseVuePar} is null)
     and (${t.reponseVueCode} is null or ${t.reponseVueCode} in (${liste(REPONSES_VUES)})) and coalesce(char_length(${t.reponseVuePar}), 1) between 1 and 200`),
   check('gestes_motif_attente', sql`${t.motifAttente} is null or ${t.motifAttente} in (${liste(MOTIFS_ATTENTE)})`),
+  check('gestes_valeur', sql`${t.valeurCentimes} is null or (${t.type} = 'renvoi' and ${t.valeurCentimes} between 0 and 10000000)`),
+  check('gestes_prepare', sql`(${t.preparePar} is null) = (${t.prepareLe} is null) and coalesce(char_length(${t.preparePar}), 1) between 1 and 200`),
+  check('gestes_renvoi_prepare', sql`${t.type} <> 'renvoi' or ${t.simule} or ${t.preparePar} is not null`),
   check('gestes_constat_traces', sql`(${t.constat} is null) = (${t.constatPar} is null) and (${t.constatPar} is null) = (${t.constatLe} is null)`),
   // Chaque état porte exactement ses traces (même texte que la migration 0052).
   check('gestes_traces', sql`case ${t.etat}

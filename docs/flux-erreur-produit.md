@@ -48,8 +48,11 @@ Le service prépare le dossier pour les étapes 6 à 8 (lignes commandées et ex
 n'ait qu'à décider.
 
 **Commande de renvoi** (réponse de Brow.X, 2026-10-29) : après l'accord de Futurlog, Brow.X crée la commande de remplacement
-**dans Shopify** ; elle part seule chez Futurlog par Primiweb (`capacites-sav.md` §1). Pas de commande `BIS`. Le service n'écrit
-aucune commande ; il fournit dans le dossier ce qu'il faut pour la saisir : référence et quantité manquantes lues dans la commande
+**dans Shopify** ; elle part seule chez Futurlog par Primiweb (`capacites-sav.md` §1). Pas de commande `BIS`. Depuis H13 (fin,
+2026-11-21), le service peut créer lui-même cette commande de renvoi à 0 € (orderCreate, une seule fois, après relecture de la commande d'origine),
+selon la position du renvoi dans Réglages, à partir du constat d'une personne (« Futurlog reconnaît l'erreur de préparation ») ; sans la preuve du
+premier appel, une personne la crée dans Shopify et donne son numéro, relu par le service (`docs/decisions-delegation.md`, H13, fin). Il fournit
+aussi dans le dossier ce qu'il faut pour la saisir : référence et quantité manquantes lues dans la commande
 d'origine (unité Futurlog = le lot, §2), n° de commande d'origine (l'adresse s'y lit, le service ne la recopie pas).
 Le ticket Futurlog et l'e-mail n° 4 partent dès la validation humaine (3 bis), sans seconde action (décision de Simon, 2026-10-29).
 

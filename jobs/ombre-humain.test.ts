@@ -13,7 +13,7 @@ import { after, before, beforeEach, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import type { ResultatClassifieur } from '../core/classifieurs.ts';
 import { choisirModele, MODELE_MOTEUR } from '../core/moteur.ts';
-import { PLAFOND_BASE_JOUR } from '../core/connaissance-reponse.ts';
+import { DEFAUT_BASE_PAR_JOUR } from '../core/connaissance-reponse.ts';
 import type { CandidateBase, LigneBase } from '../core/connaissance-reponse.ts';
 import type { SortieClassifieur } from '../core/route/types.ts';
 import type { FilGmail, MessageGmail } from '../connectors/gmail.ts';
@@ -758,7 +758,7 @@ describe('ombre : réponse tirée de la base de connaissance', () => {
   const REDIGE = { couverte: true, phrases: [{ contenu: 'Brow.X Professionnel vend ses produits en ligne seulement.', informations: [7] }],
     question_reformulee: 'Existe-t-il une boutique physique ?', citations: ['avez-vous un magasin où je peux'], confiance: 'haute' };
   const repondre = (brut: unknown) => ({ stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(brut) }], usage: { input_tokens: 10, output_tokens: 5 } });
-  function monter(o: { moteur?: boolean; base?: { ouvert: boolean; atteint?: boolean; appelsJour?: number }; sansClient?: boolean } = {}) {
+  function monter(o: { moteur?: boolean; base?: { ouvert: boolean; atteint?: boolean; appelsJour?: number; plafondJour?: number }; sansClient?: boolean } = {}) {
     const f = faux([cible('k')], { k: filBoutique('k') }, { classifier: () => ok(autre) });
     const versions: unknown[][] = [];
     const appelsBase: unknown[] = [];
@@ -776,7 +776,7 @@ describe('ombre : réponse tirée de la base de connaissance', () => {
     if (!o.sansClient) f.src.sources.clientPieces = { messages: { async create(params: unknown) { appelsBase.push(params); return repondre(REDIGE); }, async countTokens() { return { input_tokens: 0 }; } } };
     if (o.base !== undefined) {
       const b = o.base;
-      f.deps.connaissance = async () => ({ ouvert: b.ouvert, plafondMensuelAtteint: b.atteint ?? false, appelsJour: b.appelsJour ?? 0 });
+      f.deps.connaissance = async () => ({ ouvert: b.ouvert, plafondMensuelAtteint: b.atteint ?? false, appelsJour: b.appelsJour ?? 0, ...(b.plafondJour === undefined ? {} : { plafondJour: b.plafondJour }) });
       f.deps.depotBase = (passageId) => ({
         titres: async () => [],
         candidates: async () => [INFO],
@@ -828,10 +828,18 @@ describe('ombre : réponse tirée de la base de connaissance', () => {
   });
 
   it('plafond du jour atteint (30 appels déjà faits) : aucun appel, compté base_plafond_jour', async () => {
-    const m = monter({ base: { ouvert: true, appelsJour: PLAFOND_BASE_JOUR } });
+    const m = monter({ base: { ouvert: true, appelsJour: DEFAUT_BASE_PAR_JOUR } });
     const r = await executerOmbre(m.f.deps, CHAINE);
     assert.equal(m.appelsBase.length, 0);
     assert.equal(r.comptes.base_plafond_jour, 1);
+  });
+
+  it('H13, fin (§4) : plafond du jour réglé (reponse_base_max_par_jour) lu par l\'ombre : 3 appels faits sur 3 permis, aucun appel ; 3 sur 4 : appel', async () => {
+    const atteint = monter({ base: { ouvert: true, appelsJour: 3, plafondJour: 3 } });
+    assert.equal((await executerOmbre(atteint.f.deps, CHAINE)).comptes.base_plafond_jour, 1);
+    assert.equal(atteint.appelsBase.length, 0);
+    const sous = monter({ base: { ouvert: true, appelsJour: 3, plafondJour: 4 } });
+    assert.equal((await executerOmbre(sous.f.deps, CHAINE)).comptes.base_plafond_jour, undefined);
   });
 
   it('moteur coupé : base_sans_moteur compté, la reprise n\'est pas tranchée, inadmissible, aucun appel', async () => {

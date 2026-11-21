@@ -91,6 +91,8 @@ describe('hors liste et contrôles avant la base', () => {
     assert.equal(await issue(actions.refuserAction(formulaire({ id: '1', motif: 'pas voulu' }))), 'redirection /connexion');
     assert.equal(await issue(actions.sansObjetAction(formulaire({ id: '1', confirme: 'oui' }))), 'redirection /connexion');
     assert.equal(await issue(actions.constaterAction(formulaire({ id: '1', constat: 'futurlog_fait' }))), 'redirection /connexion');
+    assert.equal(await issue(actions.preparerRenvoiAction(formulaire({ dossier: '1', confirme: 'oui', constat: 'futurlog_reconnait_erreur', sku_1: 'BX-1', quantite_1: '1' }))), 'redirection /connexion');
+    assert.equal(await issue(actions.noterRenvoiMainAction(formulaire({ id: '1', numero: '#15999' }))), 'redirection /connexion');
     assert.deepEqual(lectures, []);
   });
   it('sans case cochée, id illisible, constat inconnu : refusés sans lire la base ; un retour libre revient à la liste', async () => {
@@ -100,6 +102,12 @@ describe('hors liste et contrôles avant la base', () => {
     assert.equal(await issue(actions.sansObjetAction(formulaire({ id: '1' }))), 'redirection /remboursements?action=confirmation_requise');
     assert.equal(await issue(actions.confirmerAction(formulaire({ id: 'x', confirme: 'oui', retour: 'https://ailleurs.invalid/' }))), 'redirection /remboursements?action=introuvable');
     assert.equal(await issue(actions.constaterAction(formulaire({ id: '1', constat: 'tout_va_bien' }))), 'redirection /remboursements?action=constat_inconnu');
+    // H13, fin : « renvoi créé à la main » exige le n° relu (noterRenvoiMainAction), jamais un clic de constat.
+    assert.equal(await issue(actions.constaterAction(formulaire({ id: '1', constat: 'renvoi_cree_main' }))), 'redirection /remboursements?action=constat_inconnu');
+    assert.equal(await issue(actions.preparerRenvoiAction(formulaire({ dossier: '4', constat: 'futurlog_reconnait_erreur', sku_1: 'BX-1', quantite_1: '1' }))), 'redirection /dossiers/4?action=confirmation_requise');
+    assert.equal(await issue(actions.preparerRenvoiAction(formulaire({ dossier: '4', confirme: 'oui', constat: 'futurlog_fait', sku_1: 'BX-1', quantite_1: '1' }))), 'redirection /dossiers/4?action=constat_inconnu');
+    assert.equal(await issue(actions.preparerRenvoiAction(formulaire({ dossier: '4', confirme: 'oui', constat: 'perte_confirmee', sku_1: 'BX-1', quantite_1: 'deux' }))), 'redirection /dossiers/4?action=renvoi_lignes_invalides');
+    assert.equal(await issue(actions.preparerRenvoiAction(formulaire({ dossier: 'x', confirme: 'oui' }))), 'redirection /remboursements?action=introuvable');
     assert.deepEqual(lectures, []);
   });
 });
@@ -257,6 +265,56 @@ describe('clics sur base jetable', { skip: URL_BASE ? false : 'SAV_TEST_DATABASE
     await reelle!.sql`update gestes set etape = 'ordercancel_job' where id = ${job.id}`;
     assert.equal(await issue(actions.constaterAction(formulaire({ id: String(job.id), constat: 'repris' }))), 'redirection /remboursements?action=deja');
     assert.deepEqual([(await lireGeste(reelle!.db, job.id))?.etat, (await lireGeste(reelle!.db, job.id))?.etape], ['confirme', 'ordercancel_job']);
+  });
+
+  it('H13, fin : constat de renvoi sur la page d’une demande : coupé, refusé ; « à confirmer » : fiche réelle préparée (articles, qui), rien ne part ; second constat « déjà ouvert »', async () => {
+    process.env.GITHUB_JETON_DECLENCHEUR = 'jeton-fictif';
+    const d = await dossier();
+    await reelle!.sql`update decisions set numero_retenu = '#15432', demandeur_hache = ${'b'.repeat(64)} where id = ${d.decisionId}`;
+    const champs = { dossier: String(d.dossierId), confirme: 'oui', constat: 'futurlog_reconnait_erreur', sku_1: 'BX-KIT-01', quantite_1: '1', sku_2: '', quantite_2: '' };
+    assert.equal(await issue(actions.preparerRenvoiAction(formulaire(champs))), `redirection /dossiers/${d.dossierId}?action=renvoi_position_coupee`);
+    assert.equal((await reelle!.sql`select count(*)::int as n from gestes`)[0]!.n, 0);
+    await position('geste_renvoi', 'confirme');
+    courante = CINDY;
+    assert.equal(await issue(actions.preparerRenvoiAction(formulaire(champs))), `redirection /dossiers/${d.dossierId}?action=renvoi_prepare`);
+    const [g] = await reelle!.sql`select type, etat, etape, simule, prepare_par, lignes, commande from gestes`;
+    assert.deepEqual([g!.type, g!.etat, g!.etape, g!.simule, g!.prepare_par, g!.lignes, g!.commande], ['renvoi', 'a_confirmer', 'ordercreate', false, CINDY, [{ sku: 'BX-KIT-01', quantite: 1 }], '#15432']);
+    assert.equal(appels.length, 0, 'aucun passage : rien ne part avant « Créer le renvoi »');
+    assert.equal(await issue(actions.preparerRenvoiAction(formulaire(champs))), `redirection /dossiers/${d.dossierId}?action=renvoi_deja_ouvert`);
+    assert.equal(await issue(actions.preparerRenvoiAction(formulaire({ ...champs, constat: 'perte_confirmee' }))), `redirection /dossiers/${d.dossierId}?action=renvoi_perte_non_reglee`, 'perte : réglage « renvoi après perte » absent');
+    // Revue de H13, fin : renvoi refusé (clos) sur la commande : un nouveau constat dit « déjà préparé », jamais « déjà ouvert ».
+    await reelle!.sql`update gestes set etat = 'refuse', refuse_par = ${MYRIAM}, refuse_le = now(), motif_refus = 'La cliente a trouvé le produit.'`;
+    assert.equal(await issue(actions.preparerRenvoiAction(formulaire(champs))), `redirection /dossiers/${d.dossierId}?action=renvoi_deja_traite`);
+  });
+  it('H13, fin : renvoi créé à la main : n° noté (constat, qui), passage `manuels` lancé ; même n° que la commande, étape autre : refusés, rien n’est écrit', async () => {
+    process.env.GITHUB_JETON_DECLENCHEUR = 'jeton-fictif';
+    const d = await dossier();
+    await reelle!.sql`update decisions set numero_retenu = '#15432', demandeur_hache = ${'b'.repeat(64)} where id = ${d.decisionId}`;
+    await position('geste_renvoi', 'confirme');
+    assert.equal(await issue(actions.preparerRenvoiAction(formulaire({ dossier: String(d.dossierId), confirme: 'oui', constat: 'futurlog_reconnait_erreur', sku_1: 'BX-KIT-01', quantite_1: '1' }))), `redirection /dossiers/${d.dossierId}?action=renvoi_prepare`);
+    const [{ id }] = await reelle!.sql`select id from gestes` as unknown as [{ id: number }];
+    assert.equal(await issue(actions.noterRenvoiMainAction(formulaire({ id: String(id), numero: '15999' }))), 'redirection /remboursements?action=deja', 'pas encore à l’étape « à créer à la main »');
+    assert.equal((await confirmerGeste(reelle!.db, id, MYRIAM)).ok, true);
+    await reelle!.sql`update gestes set etape = 'renvoi_shopify_main' where id = ${id}`; // état d'arrivée de l'exécuteur (preuve du premier orderCreate absente)
+    assert.equal(await issue(actions.noterRenvoiMainAction(formulaire({ id: String(id), numero: '#15432' }))), 'redirection /remboursements?action=renvoi_main_meme_commande');
+    assert.equal((await lireGeste(reelle!.db, id))?.commandeRenvoi, null);
+    courante = CINDY;
+    assert.equal(await issue(actions.noterRenvoiMainAction(formulaire({ id: String(id), numero: '15999', retour: `/dossiers/${d.dossierId}` }))), `redirection /dossiers/${d.dossierId}?action=renvoi_note`);
+    const g = await lireGeste(reelle!.db, id);
+    assert.deepEqual([g?.commandeRenvoi, g?.constat, g?.constatPar, g?.etape], ['#15999', 'renvoi_cree_main', CINDY, 'renvoi_shopify_main']);
+    assert.equal(appels.length, 1);
+    assert.match(appels[0]!.corps, /"mode":"manuels"/);
+    assert.equal(await issue(actions.noterRenvoiMainAction(formulaire({ id: String(id), numero: '15998' }))), 'redirection /remboursements?action=renvoi_main_deja');
+    // Revue de H13, fin : le même n° de renvoi donné pour une autre commande : refusé, rien n'est écrit, aucun passage de plus.
+    const d2 = await dossier('#15433');
+    await reelle!.sql`update decisions set numero_retenu = '#15433', demandeur_hache = ${'b'.repeat(64)} where id = ${d2.decisionId}`;
+    assert.equal(await issue(actions.preparerRenvoiAction(formulaire({ dossier: String(d2.dossierId), confirme: 'oui', constat: 'futurlog_reconnait_erreur', sku_1: 'BX-KIT-01', quantite_1: '1' }))), `redirection /dossiers/${d2.dossierId}?action=renvoi_prepare`);
+    const [{ id: id2 }] = await reelle!.sql`select id from gestes where commande = '#15433'` as unknown as [{ id: number }];
+    assert.equal((await confirmerGeste(reelle!.db, id2, MYRIAM)).ok, true);
+    await reelle!.sql`update gestes set etape = 'renvoi_shopify_main' where id = ${id2}`;
+    assert.equal(await issue(actions.noterRenvoiMainAction(formulaire({ id: String(id2), numero: '15999' }))), 'redirection /remboursements?action=renvoi_main_deja_utilise');
+    assert.equal((await lireGeste(reelle!.db, id2))?.commandeRenvoi, null);
+    assert.equal(appels.length, 1, 'aucun passage pour un n° refusé');
   });
 
   it('« Je l’ai fait » : lance un passage `manuels` seulement pour une fiche née d’une annulation faite par le service', async () => {

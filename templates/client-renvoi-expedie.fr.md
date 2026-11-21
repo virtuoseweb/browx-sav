@@ -33,5 +33,5 @@ Aucune.
 
 ## Statut
 
-`inactif_connecteur` ; manques : commande de renvoi non créable.
+`inactif_reglage` ; manques : suit RENVOI_COMMANDE_CREEE (geste_renvoi coupé par défaut) ; lien de suivi du renvoi relu à l’envoi.
 État après envoi : étape `close`, attente de `evenement`. 

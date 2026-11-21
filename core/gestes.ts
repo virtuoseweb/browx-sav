@@ -14,7 +14,7 @@
 // exportés) n'est PAS recopié : son constat arrive en entrée (`lexiqueAdresse`), calculé par l'exécuteur sur la liste exportée du routeur (lot D).
 import { langueDetectee, lire, plusieursCommandesEvoquees, sansRaisonT13, VOCABULAIRE_T13, VOCABULAIRE_T13_EN, vocabulaireFerme } from './route/lexiques.ts';
 import { chiffres } from './route/numero.ts';
-import { PLAFOND_BASE_JOUR, PLAFOND_BASE_PASSAGE } from './gestes-positions.ts';
+import { DEFAUT_BASE_PAR_JOUR, DEFAUT_BASE_PAR_PASSAGE } from './gestes-positions.ts';
 import type { PositionGeste, PreuvePremierAppel, Preuves, TypeGeste } from './gestes-positions.ts';
 
 export { AUCUNE_PREUVE, CLES_GESTES, CLES_PREUVES, POSITIONS_GESTE, TYPES_GESTE, positionDeValeur } from './gestes-positions.ts';
@@ -34,12 +34,18 @@ export const ETATS_OUVERTS_GESTE: readonly EtatGeste[] = ['a_confirmer', 'confir
 // Position de la fiche au moment de sa préparation : `ombre` (simulée, aucun effet), `confirme`, `auto`.
 export const POSITIONS_FICHE = ['ombre', 'confirme', 'auto'] as const;
 export type PositionFiche = (typeof POSITIONS_FICHE)[number];
-export const CONSTATS_GESTE = ['futurlog_fait', 'futurlog_trop_tard', 'repris'] as const;
+// `renvoi_cree_main` (migration 0054) : n° de la commande de renvoi créée dans Shopify par une personne (preuve d'orderCreate absente), relu par le
+// passage ; posé par store/gestes.ts noterRenvoiMain seul, jamais par un clic de constat (CONSTATS_CLIC).
+export const CONSTATS_GESTE = ['futurlog_fait', 'futurlog_trop_tard', 'repris', 'renvoi_cree_main'] as const;
 export type ConstatGeste = (typeof CONSTATS_GESTE)[number];
+// Constats qu'une personne pose d'un clic sur la réponse de Futurlog (store/gestes.ts constaterGeste, action serveur constaterAction).
+export const CONSTATS_CLIC = ['futurlog_fait', 'futurlog_trop_tard', 'repris'] as const satisfies readonly ConstatGeste[];
+export type ConstatClic = (typeof CONSTATS_CLIC)[number];
 export const MESURES_GESTE = ['accord', 'desaccord', 'inconnu'] as const;
 // Migration 0053 (H13) : réponses qu'une fiche montre en entier avant un clic (C6), et motifs d'attente d'une fiche automatique.
 export const REPONSES_VUES = ['T32', 'T47', 'T48', 'T53', 'T54', 'T58'] as const;
-export const MOTIFS_ATTENTE = ['plafond_vide', 'plafond_atteint', 'envoi_coupe'] as const;
+// `valeur_inconnue` (migration 0054) : renvoi automatique dont la valeur relue n'est pas lisible en euros (plafondsPermis).
+export const MOTIFS_ATTENTE = ['plafond_vide', 'plafond_atteint', 'envoi_coupe', 'valeur_inconnue'] as const;
 // Étapes faites par une personne (H13, V3) quand la preuve du premier appel manque : `annulation_shopify_main` (« Annulez dans Shopify, sans
 // rembourser », le passage relit cancelledAt), `renvoi_shopify_main` (la personne crée la commande de renvoi et donne son n°) ; attentes relues par le
 // passage : `attente_transporteur` (T58 dès qu'un colis porte un transporteur connu), `attente_expedition_renvoi` (T48 dès que le renvoi est expédié).
@@ -96,20 +102,10 @@ interface EntreeRouteur {
 export interface LigneRenvoi { sku: string; quantite: number }
 export type EntreeConclusion =
   | ({ demande: 'annulation' } & EntreeRouteur)
-  | ({ demande: 'modification' } & EntreeRouteur)
-  | {
-    demande: 'renvoi';
-    constat: 'futurlog_reconnait_erreur' | 'perte_confirmee'; // clic d'une personne qui a lu la réponse de Futurlog
-    ticketF2Cree: boolean; // ticket F2 `cree` sur le dossier
-    ticketPerteCree: boolean; // ticket F1 ou F3 `cree` sur le dossier
-    renvoiApresPerteRenseigne: boolean; // valeur `renvoi_apres_perte` (D8)
-    lignes: readonly LigneRenvoi[]; // validation F2 (store/validations.ts) : SKU et quantités
-    shopify: FaitsShopifyGeste; // commande d'origine
-  };
+  | ({ demande: 'modification' } & EntreeRouteur);
 export type MotifAucunGeste =
   | 'sortie_routeur' | 'identite_voie' | 'intentions_divergentes' | 'plusieurs_commandes' | 'adresse_ou_relais' | 'sans_lexique_adresse'
-  | 'remboursement_mele' | 'hors_vocabulaire' | 'deja_annulee' | 'deja_traitee' | 'shopify_expediee' | 'paiement_non_encaisse' | 'etat_futurlog'
-  | 'sans_ticket' | 'sans_lignes' | 'renvoi_apres_perte_vide';
+  | 'remboursement_mele' | 'hors_vocabulaire' | 'deja_annulee' | 'deja_traitee' | 'shopify_expediee' | 'paiement_non_encaisse' | 'etat_futurlog';
 export type Conclusion = { type: TypeGeste; voie: VoieGeste; lignes?: LigneRenvoi[] } | { aucun: MotifAucunGeste };
 
 const SORTIES: Readonly<Record<'annulation' | 'modification', string>> = {
@@ -126,15 +122,6 @@ function communRouteur(e: EntreeRouteur, demande: 'annulation' | 'modification')
 }
 
 export function conclureGeste(e: EntreeConclusion): Conclusion {
-  if (e.demande === 'renvoi') {
-    if (e.constat === 'futurlog_reconnait_erreur' && !e.ticketF2Cree) return { aucun: 'sans_ticket' };
-    if (e.constat === 'perte_confirmee' && !e.ticketPerteCree) return { aucun: 'sans_ticket' };
-    if (e.constat === 'perte_confirmee' && !e.renvoiApresPerteRenseigne) return { aucun: 'renvoi_apres_perte_vide' };
-    if (e.lignes.length === 0 || !e.lignes.every((l) => l.sku.trim() !== '' && Number.isSafeInteger(l.quantite) && l.quantite > 0)) return { aucun: 'sans_lignes' };
-    if (e.shopify.annulee) return { aucun: 'deja_annulee' };
-    if (e.shopify.rembourse || e.shopify.retour) return { aucun: 'deja_traitee' };
-    return { type: 'renvoi', voie: 'ordercreate', lignes: e.lignes.map((l) => ({ ...l })) };
-  }
   const commun = communRouteur(e, e.demande);
   if (commun !== null) return { aucun: commun };
   if (e.demande === 'modification') {
@@ -159,6 +146,85 @@ export function conclureGeste(e: EntreeConclusion): Conclusion {
   if (e.futurlog.colis) return { aucun: 'etat_futurlog' };
   if (e.futurlog.etat === 1 || e.futurlog.etat === 25 || e.futurlog.etat === 30) return { type: 'annulation', voie: 'ticket_f6' };
   return { aucun: 'etat_futurlog' };
+}
+
+// ---------- renvoi (H13, fin §2.3 ; S-R1 : le constat d'une personne suffit, le ticket F2 est lié s'il existe) ----------
+// Entrée : le constat d'une personne qui a lu la réponse de Futurlog (texte libre, core/futurlog-mail.ts FORMULES vide ; une perte n'existe que
+// confirmée par Futurlog). `perte_confirmee` n'est permis que si le réglage visible `renvoi_apres_perte` vaut `oui` (D8). Lignes : saisies par la
+// personne, au plus RENVOI_LIGNES_MAX, chaque SKU une fois ; relues ensuite contre la commande d'origine par le passage (lignesDuRenvoi).
+export const CONSTATS_RENVOI = ['futurlog_reconnait_erreur', 'perte_confirmee'] as const;
+export type ConstatRenvoi = (typeof CONSTATS_RENVOI)[number];
+export const RENVOI_LIGNES_MAX = 5;
+export const RENVOI_QUANTITE_MAX = 20; // borne du connecteur d’écriture Shopify (creerRenvoi)
+export type MotifRenvoiRefuse = 'perte_non_reglee' | 'sans_lignes' | 'lignes_invalides';
+export function conclureRenvoi(e: { constat: ConstatRenvoi; renvoiApresPerte: boolean; lignes: readonly LigneRenvoi[] }):
+  { type: 'renvoi'; voie: 'ordercreate'; lignes: LigneRenvoi[] } | { aucun: MotifRenvoiRefuse } {
+  if (e.constat === 'perte_confirmee' && !e.renvoiApresPerte) return { aucun: 'perte_non_reglee' };
+  if (e.lignes.length === 0) return { aucun: 'sans_lignes' };
+  const skus = e.lignes.map((l) => l.sku.trim());
+  const valide = e.lignes.length <= RENVOI_LIGNES_MAX && new Set(skus).size === skus.length
+    && e.lignes.every((l) => /^[A-Za-z0-9][A-Za-z0-9._\/-]{0,59}$/.test(l.sku.trim()) && Number.isSafeInteger(l.quantite) && l.quantite >= 1 && l.quantite <= RENVOI_QUANTITE_MAX);
+  if (!valide) return { aucun: 'lignes_invalides' };
+  return { type: 'renvoi', voie: 'ordercreate', lignes: e.lignes.map((l) => ({ sku: l.sku.trim(), quantite: l.quantite })) };
+}
+
+// Ligne de la commande d'origine relue dans Shopify (CommandeGeste.lignes du connecteur d’écriture), sans import du connecteur.
+export interface LigneOrigine {
+  sku: string | null;
+  variante: string | null; // gid de la variante
+  quantite: number; // quantity
+  restante: number; // currentQuantity
+  remboursable: number | null; // refundableQuantity ; null : illisible
+  stock: number | null; // inventoryQuantity ; null : illisible
+  prixCentimes: number | null; // originalUnitPriceSet (prix d'origine, avant remise : S-R2) ; null : illisible
+  devise: string | null;
+}
+export type LignesRelues =
+  | { ok: true; lignes: { variante: string; quantite: number }[]; lignesRemboursees: boolean; stockSuffisant: boolean; valeurCentimes: number | null }
+  | { ok: false };
+// Relecture des lignes demandées contre l'origine, juste avant orderCreate : chaque SKU trouvé UNE fois parmi les lignes de l'origine, avec une variante,
+// et une quantité au plus égale à currentQuantity ; sinon refus (`lignes_hors_commande`). Une ligne déjà remboursée en partie (refundableQuantity sous
+// quantity, ou illisible) rend `lignesRemboursees` ; un stock illisible ou court rend `stockSuffisant` faux. Valeur : somme quantité × prix d'origine,
+// en centimes, EUR seulement ; sinon null (un renvoi automatique attend alors un clic, `valeur_inconnue`).
+export function lignesDuRenvoi(demande: readonly LigneRenvoi[], origine: readonly LigneOrigine[] | null): LignesRelues {
+  if (origine === null || demande.length === 0) return { ok: false };
+  const lues: { variante: string; quantite: number; o: LigneOrigine }[] = [];
+  for (const l of demande) {
+    const trouvees = origine.filter((o) => o.sku !== null && o.sku.trim() === l.sku.trim());
+    const o = trouvees[0];
+    if (trouvees.length !== 1 || o === undefined || o.variante === null || l.quantite > o.restante) return { ok: false };
+    lues.push({ variante: o.variante, quantite: l.quantite, o });
+  }
+  const lignesRemboursees = lues.some((x) => x.o.remboursable === null || x.o.remboursable < x.o.quantite);
+  const stockSuffisant = lues.every((x) => x.o.stock !== null && x.o.stock >= x.quantite);
+  const lisible = lues.every((x) => x.o.prixCentimes !== null && x.o.devise === 'EUR');
+  const valeurCentimes = lisible ? lues.reduce((s, x) => s + x.quantite * x.o.prixCentimes!, 0) : null;
+  return { ok: true, lignes: lues.map((x) => ({ variante: x.variante, quantite: x.quantite })), lignesRemboursees, stockSuffisant, valeurCentimes };
+}
+
+// Commande de renvoi créée par une personne dans Shopify (preuve d'orderCreate absente), relue par le passage : elle existe, n'est pas annulée, son total
+// vaut 0,00 €, elle est au même client que l'origine (gid relu des deux côtés ; une origine sans client, achat invité, n'est jamais conforme : la fiche le
+// dit) et porte chaque SKU demandé. Rend le motif court du premier écart, ou null.
+export type EcartRenvoiMain = 'introuvable' | 'meme_commande' | 'annulee' | 'montant' | 'sans_client' | 'client' | 'articles';
+export function renvoiMainConforme(
+  origine: { numero: string; client: string | null },
+  renvoi: { numero: string; annulee: boolean; totalPaye: string | null; client: string | null; skus: readonly (string | null)[] } | null,
+  demande: readonly LigneRenvoi[],
+): EcartRenvoiMain | null {
+  if (renvoi === null) return 'introuvable';
+  if (renvoi.numero === origine.numero) return 'meme_commande';
+  if (renvoi.annulee) return 'annulee';
+  if (renvoi.totalPaye === null || !/^0(?:\.0{1,2})?$/.test(renvoi.totalPaye)) return 'montant';
+  if (origine.client === null) return 'sans_client';
+  if (renvoi.client !== origine.client) return 'client';
+  const skus = new Set(renvoi.skus.filter((x): x is string => x !== null).map((x) => x.trim()));
+  if (!demande.every((l) => skus.has(l.sku.trim()))) return 'articles';
+  return null;
+}
+
+// `{articles_renvoyes}` de T47 : phrase fixe selon le nombre d'unités (gabarit templates/client-renvoi-commande-creee.fr.md), jamais un nom de produit.
+export function articlesRenvoyes(lignes: readonly LigneRenvoi[]): string {
+  return lignes.reduce((s, l) => s + l.quantite, 0) > 1 ? 'les produits commandés' : 'le produit commandé';
 }
 
 // ---------- porte de la réponse (§8.8) ----------
@@ -218,7 +284,7 @@ export type Permission = { permis: true } | { permis: false; motif: MotifRelectu
 // `ambigu_verifie` : une personne a vérifié une issue inconnue puis clos la fiche. L'écran a une phrase pour chacun (vocabulaire GESTE.plusPossibleDe).
 // `executeur_non_construit` : code d'avant H13, gardé pour relire une ancienne ligne ; le lot X ne l'écrit plus. `colis_parti` : T58 n'a plus lieu d'être.
 export type DetailClos = Exclude<MotifRelecture, 'porte_fermee' | 'sans_preuve'> | 'commande_introuvable' | 'ticket_rendu_impossible' | 'ticket_deja_ligne'
-  | 'executeur_non_construit' | 'colis_parti';
+  | 'executeur_non_construit' | 'colis_parti' | 'lignes_hors_commande';
 // Codes `detail` d'un geste `echec` (TABLE ci-dessous : refus sûr d'un appel, job en échec).
 export type DetailEchec = 'annulee_futurlog_pas_shopify' | 'ordercancel_refuse' | 'ordercancel_echec' | 'ticket_f6_refuse' | 'ticket_f7_refuse' | 'ordercreate_refuse';
 const non = (motif: MotifRelecture): Permission => ({ permis: false, motif });
@@ -311,7 +377,8 @@ export type IssueEtape =
   | 'sans_preuve' | 'shopify_annule' | 'renvoi_cree' | 'transporteur_connu' | 'colis_parti' | 'renvoi_expedie';
 // Revue H13 (M8) : ce qui suit une annulation faite ; absent = fiche de remboursement ouverte par le service.
 export type DetailFait = 'rembourse_par_annulation' | 'paiement_libere' | 'statut_financier_inattendu' | 'remboursement_a_faire';
-export interface Suite { etape: EtapeGeste | null; etat: EtatGeste; detail?: DetailEchec | DetailClos | DetailFait | 'repris' | `${EtapeGeste}_ambigu` }
+// `renvoi_non_transmis` (H13, fin) : renvoi créé, aucun envoi chez Futurlog deux jours ouvrés après ; la fiche attend toujours, l'équipe est prévenue une fois.
+export interface Suite { etape: EtapeGeste | null; etat: EtatGeste; detail?: DetailEchec | DetailClos | DetailFait | 'repris' | 'renvoi_non_transmis' | `${EtapeGeste}_ambigu` }
 
 export function etapeInitiale(type: TypeGeste, voie: VoieGeste): EtapeGeste {
   if (type === 'annulation' && voie === 'ticket_f6') return 'ticket_f6';
@@ -388,7 +455,7 @@ export function etapeSuivante(etape: EtapeGeste, issue: IssueEtape): Suite {
 // ---------- plafonds (§8.5, D5) ----------
 export interface PlafondsGeste {
   parJour: number | null; // renvois_max_par_jour, ou gestes_max_par_jour pour l'annulation et l'adresse
-  valeurParJourCentimes: number | null; // valeur_renvois_max_par_jour_eur, en centimes (renvoi seulement)
+  valeurParJourCentimes: number | null; // renvois_valeur_max_jour_centimes (renvoi seulement)
   parDemandeur90Jours: number | null; // renvois_max_par_demandeur_90_jours (renvoi seulement)
 }
 export interface ComptesGeste { aujourdhui: number; valeurAujourdhuiCentimes: number; demandeur90Jours: number }
@@ -433,17 +500,37 @@ export interface EtatReglages {
   plafondUnite?: number | null; // remboursement_auto_max_centimes (remboursement seulement)
   preuve?: boolean; // preuve du premier appel de l'action (remboursement : refundcreate)
   versionApiPermise?: boolean; // remboursement : version de l'API écrite par le dernier passage permise (core/remboursement.ts versionApiPermise)
+  plafondsRenvoiComplets?: boolean; // renvoi : les trois plafonds posés (nombre et valeur du jour, cliente sur 90 jours) ; absent : faux
+  plafondsRenvoiManquants?: readonly LimiteRenvoi[]; // renvoi : ceux qui manquent, nommés par la carte (revue de H13, fin)
+  // Réponse tirée de la base (H13, fin) : plafonds réglables par passage et par jour (absents : DEFAUT_BASE_*), et état du plafond mensuel de dépense
+  // IA (store/appels-ia.ts etatPlafond) ; hors de `ok` et `quatre_vingts` (aucun plafond fixé, atteint, illisible) rien ne part seul.
+  plafondsBase?: { parPassage: number; parJour: number };
+  plafondIa?: 'aucun' | 'ok' | 'quatre_vingts' | 'atteint' | null;
+  // Réponse tirée de la base (revue de H13, fin) : appels de rédaction du jour, tout chemin (ombre, « Proposer une réponse », passage), comptés par la
+  // porte de l'exécuteur contre `plafondsBase.parJour` (store/connaissance.ts appelsReponseBaseDuJour, core/connaissance-reponse.ts compteurBase).
+  appelsBaseJour?: number;
   aujourdhui: number; // déjà fait aujourd'hui (nombre, ou centimes pour le remboursement)
+}
+// Les trois limites du renvoi (revue de H13, fin) : nommées telles quelles quand l'une manque, jamais « aucun plafond » si une est posée.
+export type LimiteRenvoi = 'jour' | 'valeur' | 'cliente';
+export const NOMS_LIMITES_RENVOI: Readonly<Record<LimiteRenvoi, string>> = {
+  jour: 'le nombre de renvois par jour', valeur: 'la valeur des renvois par jour', cliente: 'le nombre de renvois de la même cliente sur 90 jours',
+};
+export function limitesRenvoiManquantes(m: readonly LimiteRenvoi[] | undefined): string {
+  if (m === undefined || m.length === 0) return 'il faut les trois limites du renvoi (nombre et valeur des renvois par jour, renvois de la même cliente sur 90 jours)';
+  const noms = m.map((x) => NOMS_LIMITES_RENVOI[x]);
+  return `il manque ${noms.length === 1 ? noms[0] : `${noms.slice(0, -1).join(', ')} et ${noms.at(-1)}`}`;
 }
 export type CodeEffet =
   | 'arret' | 'coupe' | 'ombre' | 'clic_impossible' | 'apres_clic' | 'a_vous_dans_shopify' | 'auto_envoi_coupe' | 'auto_mode' | 'auto_disjoncteur'
-  | 'auto_sans_preuve' | 'auto_version_api' | 'auto_sans_plafond' | 'auto_plafond_atteint' | 'auto';
+  | 'auto_sans_preuve' | 'auto_version_api' | 'auto_sans_plafond_ia' | 'auto_sans_plafond' | 'auto_plafond_atteint' | 'auto';
 const centimesEnEuros = (c: number): string => `${Math.floor(c / 100)},${String(c % 100).padStart(2, '0')} €`;
 
 export function effetReel(action: ActionReglee, e: EtatReglages): { code: CodeEffet; phrase: string } {
   const r = (code: CodeEffet, phrase: string) => ({ code, phrase });
   const remb = action === 'remboursement';
   const base = action === 'reponse_base';
+  const renvoi = action === 'renvoi';
   if (e.arret) return r('arret', 'Arrêt demandé : rien ne part, les fiches attendent.');
   if (e.position === 'coupe') return r('coupe', 'Coupé : le service ne prépare rien.');
   const porte = porteReponseGeste(e.position, {
@@ -453,7 +540,8 @@ export function effetReel(action: ActionReglee, e: EtatReglages): { code: CodeEf
     // Correction 5 : en ombre, aucune fiche réelle n'est préparée (la réponse tirée de la base est proposée dans la demande, flux à part). Revue de H13 :
     // une fiche réelle déjà préparée (née quand le planifié était en brouillon ou en envoi) part encore au clic : le passage lancé par le clic est
     // `manuels`, la porte « à confirmer » ne lit pas le mode du planifié (même porte que l'exécuteur ; testé des deux côtés).
-    if (e.modeCron === 'ombre' && !base) {
+    // Renvoi (H13, fin) : la fiche naît du constat d'une personne, jamais d'un passage ; le mode du planifié ne la retient pas.
+    if (e.modeCron === 'ombre' && !base && !renvoi) {
       return r('ombre', porte.ouverte || remb
         ? 'En ombre, le service ne prépare plus de nouvelle fiche ; une fiche déjà préparée agit encore au clic d’une personne.'
         : 'En ombre, le service ne prépare plus de nouvelle fiche ; une fiche déjà préparée n’agit pas tant que les envois depuis l’application sont coupés.');
@@ -464,11 +552,19 @@ export function effetReel(action: ActionReglee, e: EtatReglages): { code: CodeEf
       return r('a_vous_dans_shopify', 'Préparé ; après votre validation, vous remboursez vous-même dans Shopify.');
     }
     if (!porte.ouverte) return r('clic_impossible', 'Préparé ; le clic est impossible tant que les envois depuis l’application sont coupés.');
+    if (renvoi && e.preuve !== true) {
+      return r('a_vous_dans_shopify', 'Préparé quand vous dites que Futurlog reconnaît l’erreur ; après votre clic, vous créez la commande de renvoi dans Shopify et donnez son numéro, puis le service prévient la cliente.');
+    }
+    if (renvoi) return r('apres_clic', 'Préparé quand vous dites que Futurlog reconnaît l’erreur ; le service crée le renvoi dans les minutes qui suivent votre clic, puis prévient la cliente.');
     if (remb) return r('apres_clic', 'Préparé ; après votre validation, le service rembourse au prochain créneau, une seule fois.');
     return r('apres_clic', 'Préparé ; le service agit dans les minutes qui suivent votre clic.');
   }
   if (!porte.ouverte) {
-    if (porte.motif === 'envoi_coupe') return r('auto_envoi_coupe', 'Automatique demandé, mais l’envoi réel est coupé : rien ne part seul. Les fiches attendent un clic.');
+    if (porte.motif === 'envoi_coupe') {
+      return r('auto_envoi_coupe', base
+        ? 'Automatique demandé, mais l’envoi réel est coupé : rien ne part seul, ni la réponse tirée de la base ni la réponse d’attente.'
+        : 'Automatique demandé, mais l’envoi réel est coupé : rien ne part seul. Les fiches attendent un clic.');
+    }
     if (porte.motif === 'mode_passage') {
       return r('auto_mode', e.modeCron === 'ombre'
         ? 'Automatique demandé, mais le passage planifié est en ombre : rien ne part seul.'
@@ -484,17 +580,40 @@ export function effetReel(action: ActionReglee, e: EtatReglages): { code: CodeEf
   if (remb && e.versionApiPermise !== true) {
     return r('auto_version_api', 'Automatique demandé, mais la version de l’API Shopify du dernier passage ne permet pas au service de rembourser : les fiches attendent votre validation, puis vous remboursez dans Shopify.');
   }
-  if (e.plafondJour === null || (remb && (e.plafondUnite ?? null) === null)) {
-    return r('auto_sans_plafond', remb
-      ? 'Aucun remboursement ne part seul : plafond non fixé. Les fiches attendent votre validation.'
-      : 'Automatique demandé, mais aucun plafond n’est fixé : les fiches attendent un clic.');
+  if (renvoi && e.preuve !== true) {
+    return r('auto_sans_preuve', 'Automatique : dès que vous dites que Futurlog reconnaît l’erreur, la fiche est prête ; tant que le premier essai n’est pas prouvé, vous créez la commande de renvoi dans Shopify et donnez son numéro, puis le service prévient la cliente.');
   }
-  if (e.aujourdhui >= e.plafondJour) return r('auto_plafond_atteint', 'Plafond du jour atteint : les suivantes attendent un clic jusqu’à demain.');
+  // Même ordre que l'exécuteur (jobs/actions.ts tenterBase) : plafond mensuel de dépense IA, puis plafond propre à l'automatique, puis comptes du jour.
+  if (base && e.plafondIa !== 'ok' && e.plafondIa !== 'quatre_vingts') {
+    return r('auto_sans_plafond_ia', 'Automatique demandé, mais aucun plafond mensuel de dépense IA n’est fixé (ou il est atteint) : aucune réponse tirée de la base ne part seule, la réponse d’attente part comme avant.');
+  }
+  if (e.plafondJour === null || (remb && (e.plafondUnite ?? null) === null) || (renvoi && e.plafondsRenvoiComplets !== true)) {
+    if (remb) return r('auto_sans_plafond', 'Aucun remboursement ne part seul : plafond non fixé. Les fiches attendent votre validation.');
+    if (base) {
+      return r('auto_sans_plafond', 'Automatique demandé, mais aucun plafond propre à l’automatique n’est fixé : aucune réponse tirée de la base ne part seule, la réponse d’attente part comme avant.');
+    }
+    if (renvoi) return r('auto_sans_plafond', `Automatique demandé, mais ${limitesRenvoiManquantes(e.plafondsRenvoiManquants)} : les fiches attendent un clic.`);
+    return r('auto_sans_plafond', 'Automatique demandé, mais aucun plafond n’est fixé : les fiches attendent un clic.');
+  }
+  const pb = e.plafondsBase ?? { parPassage: DEFAUT_BASE_PAR_PASSAGE, parJour: DEFAUT_BASE_PAR_JOUR };
+  const plafondEffectif = base ? Math.min(e.plafondJour, pb.parJour) : e.plafondJour;
+  if (e.aujourdhui >= plafondEffectif) {
+    return r('auto_plafond_atteint', base
+      ? 'Plafond du jour atteint : les questions suivantes reçoivent la réponse d’attente jusqu’à demain.'
+      : 'Plafond du jour atteint : les suivantes attendent un clic jusqu’à demain.');
+  }
+  // Même porte que l'exécuteur : toutes les rédactions du jour (ombre comprise) contre la limite du jour réglée ; atteinte, aucune réponse ne part seule.
+  if (base && (e.appelsBaseJour ?? 0) >= pb.parJour) {
+    return r('auto_plafond_atteint', `Plafond du jour des rédactions atteint (${e.appelsBaseJour} rédactions sur ${pb.parJour}, celles de l’ombre et de « Proposer une réponse » comprises) : les questions suivantes reçoivent la réponse d’attente jusqu’à demain.`);
+  }
   if (remb) {
     return r('auto', `Le service rembourse seul les annulations qu’il a faites, ${centimesEnEuros(e.plafondUnite!)} par remboursement et ${centimesEnEuros(e.plafondJour)} par jour au plus (aujourd’hui : ${centimesEnEuros(e.aujourdhui)}) ; les autres fiches attendent votre validation.`);
   }
   if (base) {
-    return r('auto', `Le service répond seul, ${Math.min(e.plafondJour, PLAFOND_BASE_JOUR)} par jour au plus et ${PLAFOND_BASE_PASSAGE} par passage au plus (aujourd’hui : ${e.aujourdhui}).`);
+    return r('auto', `Le service répond seul aux questions sur un produit, ${plafondEffectif} par jour au plus et ${pb.parPassage} par créneau au plus (aujourd’hui : ${e.aujourdhui}) ; sinon, la réponse d’attente part comme avant.`);
+  }
+  if (renvoi) {
+    return r('auto', `Dès que vous dites que Futurlog reconnaît l’erreur, le service crée seul le renvoi au prochain passage planifié et prévient la cliente, ${e.plafondJour} par jour au plus (aujourd’hui : ${e.aujourdhui}) ; au-delà d’un plafond, la fiche attend un clic.`);
   }
   if (action === 'adresse') {
     return r('auto', `Dès que la nouvelle adresse est saisie dans Shopify, le service demande seul le changement à Futurlog, ${e.plafondJour} par jour au plus (aujourd’hui : ${e.aujourdhui}) ; tant qu’elle n’est pas saisie, la fiche attend.`);

@@ -1,7 +1,6 @@
 // « Proposer une réponse » tirée de ce que le service sait (H12 d, lot K6 ; conception connaissance.md §6.3). Quand `geste_reponse_base` vaut
-// `confirme` (coupé : le proposeur d'avant, inchangé). `auto` : le magasin le refuse aujourd'hui (core/gestes-positions.ts AUTOMATIQUE_NON_DISPONIBLE,
-// suite H13-K8-AUTONOME) ; une valeur `auto` déjà en base vaut au moins « à confirmer » ici (revue de H13 : jamais une position plus haute qui coupe la
-// proposition). Ordre :
+// `confirme` (coupé : le proposeur d'avant, inchangé). `auto` (H13, fin, K8) : le passage répond seul à la première question ; ici, sur la page
+// d'une demande, `auto` vaut au moins « à confirmer » (jamais une position plus haute qui coupe la proposition). Ordre :
 // 0. l'admissibilité (dernière sortie, dernier message sans l'historique cité, premier message) est jouée d'abord, même pour une réponse prête ;
 // 1. une réponse déjà prête pour ce dossier (ligne reponses_base `ok`, non simulée : un clic précédent, aucun producteur du chemin `passage`) encore valable (informations citées inchangées, toujours
 //    candidates) est posée telle quelle, sans appel ;
@@ -9,7 +8,7 @@
 // 3. réponse non couverte : la question est notée, et l'appelant revient au proposeur d'avant s'il est ouvert.
 // Le texte posé est le gabarit rempli avec les valeurs de la page ; l'id de la ligne reponses_base part avec le formulaire d'envoi, et le serveur
 // recalcule l'origine (origineEnvoi) : la page ne peut jamais déclarer « telle quelle ». Dépôt et client injectés : aucun réseau ici.
-import { admissibleBase, compteurBase, PLAFOND_BASE_JOUR, traiterParLaBase } from '../../core/connaissance-reponse.ts';
+import { admissibleBase, compteurBase, traiterParLaBase } from '../../core/connaissance-reponse.ts';
 import type { DepotBase } from '../../core/connaissance-reponse.ts';
 import type { ClientEnquete, MessageClient } from '../../core/enquete.ts';
 import { stripQuoted } from '../../core/anonymize.ts';
@@ -32,6 +31,8 @@ export interface DepotProposerBase {
   informations(ids: readonly number[]): Promise<{ id: number; question: string; etat: EtatInformation; candidate: boolean }[]>;
   empreinte(ids: readonly number[]): Promise<string | null>;
   appelsJour(): Promise<number>;
+  // Plafond du jour réglé (`reponse_base_max_par_jour`, store/connaissance.ts lirePlafondsBase) ; une lecture en échec arrête l'appel.
+  plafondJour(): Promise<number>;
   base: DepotBase;
 }
 
@@ -71,7 +72,8 @@ export async function proposerDepuisLaBase(
   // 3. Appel, chemin `application` (traiterParLaBase rejoue l'admissibilité) ; l'IA ne reçoit que la partie écrite du message.
   if (client === null) return { genre: 'refus' };
   const noms = [q.valeurs.prenom, q.valeurs.nom].filter((n): n is string => typeof n === 'string' && n.trim() !== '');
-  const compteur = compteurBase(1, await d.appelsJour().catch(() => PLAFOND_BASE_JOUR));
+  const plafondJour = await d.plafondJour().catch(() => 0);
+  const compteur = compteurBase(1, await d.appelsJour().catch(() => plafondJour), plafondJour);
   const r = await traiterParLaBase(d.base, client, { chemin: 'application', jeu: 'confirme', message, noms, dossierId: q.dossierId, admissibilite }, compteur, () => {});
   if (r.etat === 'inadmissible') return { genre: 'hors' };
   if (r.etat === 'arret') return { genre: 'refus' };
@@ -84,7 +86,7 @@ export async function proposerDepuisLaBase(
 }
 
 // État du bouton « Proposer une réponse » : avec le geste « à confirmer », la réponse tirée de la base est possible même quand le proposeur
-// d'avant est coupé ou à son plafond (la base a son propre plafond, PLAFOND_BASE_JOUR) ; hors sujet, l'action rend alors le refus d'avant.
+// d'avant est coupé ou à son plafond (la base a son propre plafond du jour, réglé : `reponse_base_max_par_jour`) ; hors sujet, l'action rend alors le refus d'avant.
 export const etatBoutonProposer = <E extends string>(avant: E, geste: PositionGeste): E | 'ouverte' => (geste !== 'coupe' ? 'ouverte' : avant);
 
 // Ce que l'écran dit quand la base ne couvre pas la demande : « notée » seulement si une question a vraiment été écrite dans la file (une question

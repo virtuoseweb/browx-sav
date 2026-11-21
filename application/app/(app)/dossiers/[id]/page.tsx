@@ -62,12 +62,12 @@ import { annulerValidationRemboursement, refuserRemboursement, remboursementFait
 import type { SousCategorieLue } from '../../../../../store/sous-categories-lues.ts';
 import { gestesDuDossier } from '../../../../../store/gestes.ts';
 import type { GesteLu } from '../../../../../store/gestes.ts';
-import { lireGestesAffiches, modesDesFiches, reponsesT53 } from '../../../../lib/gestes-page.ts';
+import { lireGestesAffiches, modesDesFiches, reglagesRenvoi, reponsesT53 } from '../../../../lib/gestes-page.ts';
 import type { ModeDeFiche } from '../../../../lib/gestes-page.ts';
 import type { ReponseRendue } from '../../../../lib/gestes-ecran.ts';
 import type { GesteAffiche } from '../../../../lib/gestes-page.ts';
-import { BlocGestesDemande, FicheGeste } from '../../../../components/fiche-geste.tsx';
-import { confirmerAction, constaterAction, refuserAction, sansObjetAction } from '../../remboursements/commandes-geste.ts';
+import { BlocGestesDemande, FicheGeste, PreparerRenvoi } from '../../../../components/fiche-geste.tsx';
+import { confirmerAction, constaterAction, noterRenvoiMainAction, preparerRenvoiAction, refuserAction, sansObjetAction } from '../../remboursements/commandes-geste.ts';
 
 export const dynamic = 'force-dynamic';
 
@@ -141,19 +141,22 @@ function Remboursements({ fiches, dossierId, retour, maintenant, moi, admin, t53
 
 // Actions préparées par le service pour cette demande (H12 b, lot F) : réelles avec leurs clics, d'essai sans clic. Lecture en échec : dite
 // (components/fiche-geste.tsx BlocGestesDemande). Même fiche et mêmes actions que la page « À confirmer ».
-function Actions({ gestes, dossierId, retour, maintenant }: { gestes: GesteAffiche[] | null; dossierId: number; retour: string | null; maintenant: Date }) {
+function Actions({ gestes, dossierId, retour, maintenant, renvoi }: { gestes: GesteAffiche[] | null; dossierId: number; retour: string | null; maintenant: Date; renvoi: Awaited<ReturnType<typeof reglagesRenvoi>> }) {
   const handle = process.env.SHOPIFY_STORE_HANDLE ?? '';
   const parId = new Map((gestes ?? []).map((x) => [x.g.id, x]));
   return (
+    <>
     <BlocGestesDemande gestes={gestes === null ? null : gestes.map((x) => x.g)} retour={retour} fiche={(g: GesteLu) => {
       const a = parId.get(g.id)!;
       return (
         <li key={g.id}>
           <FicheGeste g={g} clic={a.clic} reponse={a.reponse} suiteAnnulation={a.suiteAnnulation} lienShopify={adresseShopify(handle, { type: 'commande_numero', numero: g.commande })} retour={`/dossiers/${dossierId}`}
-            quand={(d) => quand(d, maintenant)} actions={{ confirmer: confirmerAction, refuser: refuserAction, sansObjet: sansObjetAction, constater: constaterAction }} />
+            quand={(d) => quand(d, maintenant)} actions={{ confirmer: confirmerAction, refuser: refuserAction, sansObjet: sansObjetAction, constater: constaterAction, noterRenvoi: noterRenvoiMainAction }} />
         </li>
       );
     }} />
+    {renvoi !== null && <PreparerRenvoi dossierId={dossierId} position={renvoi.position} perte={renvoi.perte} action={preparerRenvoiAction} retour={gestes !== null && gestes.length === 0 ? retour : null} />}
+    </>
   );
 }
 
@@ -243,7 +246,7 @@ export default async function Demande({ params, searchParams }: { params: Promis
   const cartesParReponse = new Map(lues.flatMap((c) => (c.cible.genre === 'simulation' && c.reponseEquipeGmailId !== null ? [[c.reponseEquipeGmailId, `simulation-${c.cible.id}`] as const] : [])));
   // Fiche de validation : ouverte par la dernière décision du routeur d'un fil (pièces rattachées, flux_3 ou flux_4) ; lectures en échec : pas de fiche.
   const fichesRemboursement = await fichesDuDossier(db, d.id).catch(() => null);
-  const gestesDemande = await gestesDuDossier(db, d.id).then((l) => lireGestesAffiches(db, l)).catch(() => null);
+  const [gestesDemande, renvoi] = await Promise.all([gestesDuDossier(db, d.id).then((l) => lireGestesAffiches(db, l)).catch(() => null), reglagesRenvoi(db)]);
   const t53 = fichesRemboursement === null ? new Map<number, ReponseRendue>() : await reponsesT53(db, fichesRemboursement).catch(() => new Map<number, ReponseRendue>());
   const modes = fichesRemboursement === null ? new Map<number, ModeDeFiche>() : await modesDesFiches(db, fichesRemboursement);
   const [validations, offres, envoiF2, envoiF3] = await Promise.all([
@@ -281,7 +284,7 @@ export default async function Demande({ params, searchParams }: { params: Promis
         enquete={enquete === null ? null : <EnqueteVerifiee e={enquete} />}
         demander={agentActif ? <DemanderSurLaDemande dossierId={d.id} /> : null}
         autres={autres.length === 0 && !lies ? null : <><Rattachements {...rattachements} />{autres.length > 0 && <AutresDemandes demandes={autres} maintenant={maintenant} />}</>}
-        remboursement={<><Actions gestes={gestesDemande} dossierId={d.id} retour={typeof recherche.action === 'string' ? recherche.action : null} maintenant={maintenant} /><Remboursements fiches={fichesRemboursement} dossierId={d.id} retour={typeof recherche.remboursement === 'string' ? recherche.remboursement : null} maintenant={maintenant} moi={adresse} admin={role === 'admin'} t53={t53} modes={modes} /></>}
+        remboursement={<><Actions gestes={gestesDemande} dossierId={d.id} retour={typeof recherche.action === 'string' ? recherche.action : null} maintenant={maintenant} renvoi={renvoi} /><Remboursements fiches={fichesRemboursement} dossierId={d.id} retour={typeof recherche.remboursement === 'string' ? recherche.remboursement : null} maintenant={maintenant} moi={adresse} admin={role === 'admin'} t53={t53} modes={modes} /></>}
         validation={<Suspense fallback={<FicheValidation {...ficheProps} offre={null} />}><FicheValidationLue p={ficheProps} lecture={lecture} filId={offre?.f ?? null} boite={boiteSav(process.env)?.toLowerCase() ?? null} /></Suspense>}
         service={<CartesService cartes={cartes} dossierId={d.id} maintenant={maintenant} retour={avisRetour}
           reponseSimulee={laisseeParLaCarte && lues.length > 0 && fils.length > 0 ? <Suspense fallback={null}><ReponseSimuleeLue x={x} fil={valeurFil(lues[lues.length - 1]!.filId)} /></Suspense> : null} />}

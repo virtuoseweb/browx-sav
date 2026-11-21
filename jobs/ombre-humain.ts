@@ -14,7 +14,7 @@ import { CATALOGUE } from '../core/route/catalogue.ts';
 import { stripQuoted } from '../core/anonymize.ts';
 import { compteurBase, MODELE_REPONSE_BASE, PLAFOND_BASE_OMBRE, traiterParLaBase } from '../core/connaissance-reponse.ts';
 import type { DepotBase } from '../core/connaissance-reponse.ts';
-import { appelsReponseBaseDuJour, depotBase, lireReglagesConnaissance } from '../store/connaissance.ts';
+import { appelsReponseBaseDuJour, depotBase, lirePlafondsBase, lireReglagesConnaissance } from '../store/connaissance.ts';
 import { budgetMoteurNeuf, moteurActif } from '../core/moteur.ts';
 import type { ChoixMoteur } from '../core/moteur.ts';
 import type { ResultatStructure } from '../core/classifieurs.ts';
@@ -289,7 +289,8 @@ export interface DepsOmbre extends EcrivainOmbre {
   ecrireAppelMoteur?(r: ResultatStructure<ChoixMoteur>, passageId: number): Promise<boolean>;
   // Réponse tirée de la base de connaissance, en ombre (H12 d, lot K4) : interrupteur connaissance_ombre_active, plafond mensuel et appels du jour lus
   // une fois par exécution. Absente ou coupée : aucun appel, version inchangée. Le dépôt écrit reponses_base, la file de questions et appels_ia.
-  connaissance?(): Promise<{ ouvert: boolean; plafondMensuelAtteint: boolean; appelsJour: number }>;
+  // plafondJour (H13, fin, §4) : réglage `reponse_base_max_par_jour` relu (absent : 30) ; absent du dépôt : le défaut.
+  connaissance?(): Promise<{ ouvert: boolean; plafondMensuelAtteint: boolean; appelsJour: number; plafondJour?: number }>;
   depotBase?(passageId: number): DepotBase;
   // RELANCE-SIMULEE-DELAI : délais de relance et de fin d'attente réglés par l'équipe (store/conversations.ts lireDelais), lus une fois par exécution ;
   // absents : délais par défaut du registre.
@@ -389,7 +390,7 @@ async function executerOmbreVerrouillee(d: DepsOmbre, o: OptionsResolues, sortie
   // Base sans moteur : la reprise (diagnostic.reprise) n'est jamais tranchée, peu de demandes admissibles ; compté, jamais caché.
   if (baseLue !== undefined && moteurLu === undefined) comptes.base_sans_moteur = 1;
   const compterBase = (cle: string): void => { comptes[cle] = (comptes[cle] ?? 0) + 1; };
-  const compteurDeBase = baseLue === undefined ? null : compteurBase(PLAFOND_BASE_OMBRE, baseLue.appelsJour);
+  const compteurDeBase = baseLue === undefined ? null : compteurBase(PLAFOND_BASE_OMBRE, baseLue.appelsJour, baseLue.plafondJour);
   let delais: Delais | undefined; // lu dans le try ci-dessous : une lecture en échec clôt le passage en échec, jamais `en_cours` sans bilan
   // RESERVATION-REFUS-OMBRE : chaque envoi simulé que reserverEnvoi refuserait (deux_questions, conversation_gelee, relance_hors_echeance) est compté.
   const refus = (motif: string): void => { comptes[`ombre_refus_reservation_${motif}`] = (comptes[`ombre_refus_reservation_${motif}`] ?? 0) + 1; };
@@ -583,11 +584,15 @@ export function depsReelles(base: Base, boite: string, sources: () => Promise<So
       return { ouvert: true, valides: await codesValides(db), incomplets: await codesIncomplets(db, CATALOGUE.map((f) => f.code)), plafondMensuelAtteint: atteint };
     },
     ecrireAppelMoteur: (r, passageId) => enregistrerAppel(db, { usage: 'moteur', modele: r.modele, jetons: r.usage, passageId }),
-    // Base de connaissance : plafond mensuel illisible tenu pour atteint, comme le moteur ; appels du jour relus en base (plafond de 30 par jour).
+    // Base de connaissance : plafond mensuel illisible tenu pour atteint, comme le moteur ; appels du jour relus en base, plafond du jour réglé
+    // (`reponse_base_max_par_jour`, absent : 30 ; H13, fin) ; PLAFOND_BASE_OMBRE par exécution reste une constante de mesure, sans effet dehors.
     connaissance: async () => {
       if (!(await lireReglagesConnaissance(db)).ombre) return { ouvert: false, plafondMensuelAtteint: true, appelsJour: 0 };
       const atteint = await lireCouts(db, new Date()).then((c) => c.etat === 'atteint', () => true);
-      return { ouvert: true, plafondMensuelAtteint: atteint, appelsJour: atteint ? 0 : await appelsReponseBaseDuJour(db, new Date()) };
+      return {
+        ouvert: true, plafondMensuelAtteint: atteint, appelsJour: atteint ? 0 : await appelsReponseBaseDuJour(db, new Date()),
+        plafondJour: (await lirePlafondsBase(db)).parJour,
+      };
     },
     depotBase: (passageId) => depotBase(db, (jetons) => enregistrerAppel(db, { usage: 'reponse_base', modele: MODELE_REPONSE_BASE, jetons, passageId })),
     maintenant: () => new Date(),

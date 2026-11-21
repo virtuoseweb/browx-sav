@@ -9,14 +9,21 @@ import { getTableConfig } from 'drizzle-orm/pg-core';
 import { CONSTATS_GESTE, ETAPES_GESTE, ETATS_GESTE, ETATS_OUVERTS_GESTE, MESURES_GESTE, POSITIONS_FICHE, TYPES_GESTE, VOIES_GESTE } from '../core/gestes.ts';
 import { ouvrir } from './db.ts';
 import type { Base } from './db.ts';
-import { annulationFaiteDeFiche, classerGesteSansObjet, confirmerGeste, constaterGeste, creerGeste, gestesDuDossier, gestesOuverts, lireGeste, nombreAConfirmer, refuserGeste } from './gestes.ts';
+import {
+  annulationFaiteDeFiche, classerGesteSansObjet, confirmerGeste, constaterGeste, creerGeste, gestesDuDossier, gestesOuverts, lireGeste, nombreAConfirmer, noterRenvoiMain,
+  preparerRenvoiReel, refuserGeste, rejeterRenvoiMain, reserverIntentionRenvoi,
+} from './gestes.ts';
 import type { NouveauGeste } from './gestes.ts';
+import type { PlafondsGeste } from '../core/gestes.ts';
 import { gestes } from './schema-gestes.ts';
 
 const SQL = readFileSync(new URL('./migrations/0052_gestes.sql', import.meta.url), 'utf8');
 // H13 (0053) redéfinit gestes_voie, gestes_type_voie et gestes_etape et ajoute quatre colonnes : chaque liste se lit dans la DERNIÈRE migration qui la définit.
 const SQL53 = readFileSync(new URL('./migrations/0053_h13_actions.sql', import.meta.url), 'utf8');
 const montee53 = SQL53.split('--> statement-breakpoint').map((x) => x.split('\n').filter((l) => !l.startsWith('--')).join('\n').trim()).filter((x) => x !== '').join('\n');
+// H13, fin (0054) : trois colonnes et trois contraintes de plus ; gestes_constat et gestes_motif_attente redéfinis (store/migration-0054.test.ts).
+const montee54 = readFileSync(new URL('./migrations/0054_h13_renvoi.sql', import.meta.url), 'utf8').split('--> statement-breakpoint')
+  .map((x) => x.split('\n').filter((l) => !l.startsWith('--')).join('\n').trim()).filter((x) => x !== '').join('\n');
 const JOURNAL = (JSON.parse(readFileSync(new URL('./migrations/meta/_journal.json', import.meta.url), 'utf8')) as { entries: { idx: number; when: number; tag: string }[] }).entries;
 const instructions = SQL.split('--> statement-breakpoint').map((x) => x.split('\n').filter((l) => !l.startsWith('--')).join('\n').trim()).filter((x) => x !== '');
 const montee = instructions.join('\n');
@@ -31,6 +38,7 @@ const retourArriere = SQL.split('\n').filter((l) => /^--\s+(DELETE FROM|ALTER TA
 const colonnesTable = [
   ...(/CREATE TABLE IF NOT EXISTS "gestes" \(([\s\S]*?)\n\);/.exec(montee)?.[1] ?? '').split('\n').map((l) => /^\t"(\w+)" /.exec(l)?.[1]).filter((c): c is string => c !== undefined),
   ...[...montee53.matchAll(/ALTER TABLE "gestes" ADD COLUMN IF NOT EXISTS "(\w+)"/g)].map((m) => m[1]!),
+  ...[...montee54.matchAll(/ALTER TABLE "gestes" ADD COLUMN IF NOT EXISTS "(\w+)"/g)].map((m) => m[1]!),
 ];
 
 // Colonne interdite : tout nom qui contient « adresse », ou un nom de donnée personnelle ou de texte libre (nom exact).
@@ -48,7 +56,7 @@ describe('migration 0052 : fichier, journal et schéma', () => {
     assert.deepEqual(listeDe('gestes_etat'), [...ETATS_GESTE]);
     assert.deepEqual(listeDe('gestes_etape'), [...ETAPES_GESTE]);
     assert.deepEqual(listeDe('gestes_position'), [...POSITIONS_FICHE]);
-    assert.deepEqual(listeDe('gestes_constat'), [...CONSTATS_GESTE]);
+    assert.deepEqual(listeDe('gestes_constat'), CONSTATS_GESTE.filter((c) => c !== 'renvoi_cree_main'), 'renvoi_cree_main : migration 0054');
     assert.deepEqual(listeDe('gestes_mesure'), [...MESURES_GESTE]);
     assert.deepEqual(listeDe('tickets_code_action'), ['F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7']);
     const ouverts = [...montee.matchAll(/WHERE "etat" in \(([^)]*)\)/g)].map((m) => [...m[1]!.matchAll(/'(\w+)'/g)].map((x) => x[1]));
@@ -72,7 +80,7 @@ describe('migration 0052 : fichier, journal et schéma', () => {
   it('schéma drizzle : mêmes colonnes et mêmes contraintes nommées que la migration', () => {
     const t = getTableConfig(gestes);
     assert.deepEqual(t.columns.map((c) => c.name).sort(), [...colonnesTable].sort());
-    const checksSql = [...new Set([...`${montee}\n${montee53}`.matchAll(/CONSTRAINT "(gestes_\w+)" CHECK/g)].map((m) => m[1]))].sort();
+    const checksSql = [...new Set([...`${montee}\n${montee53}\n${montee54}`.matchAll(/CONSTRAINT "(gestes_\w+)" CHECK/g)].map((m) => m[1]))].sort();
     assert.deepEqual(t.checks.map((c) => c.name).sort(), checksSql);
     assert.deepEqual(t.indexes.map((x) => x.config.name).sort(), ['gestes_dossier', 'gestes_ouvert_commande', 'gestes_ouvert_dossier']);
   });
@@ -237,8 +245,8 @@ describe('fiches de geste (lot A) sur base jetable', { skip: URL_BASE ? false : 
     await assert.rejects(base.sql`update gestes set motif_attente = 'autre' where id = ${id}`, viole('gestes_motif_attente'));
     await base.sql`update gestes set motif_attente = 'plafond_vide' where id = ${id}`;
     await assert.rejects(creerGeste(base.db, geste(await dossier('#15460'), { commande: '#15460', type: 'adresse', voie: 'ticket_f7', empreinteAdresse: '12 rue des Lilas' })), viole('gestes_adresse'));
-    await assert.rejects(creerGeste(base.db, geste(await dossier('#15461'), { commande: '#15461', type: 'renvoi', voie: 'ordercreate' })), viole('gestes_lignes'));
-    const r = await creerGeste(base.db, geste(await dossier('#15462'), { commande: '#15462', type: 'renvoi', voie: 'ordercreate', lignes: [{ sku: 'BX-KIT-01', quantite: 2 }] }));
+    await assert.rejects(creerGeste(base.db, geste(await dossier('#15461'), { commande: '#15461', type: 'renvoi', voie: 'ordercreate', prepare: { par: MYRIAM, le: new Date() } })), viole('gestes_lignes'));
+    const r = await creerGeste(base.db, geste(await dossier('#15462'), { commande: '#15462', type: 'renvoi', voie: 'ordercreate', lignes: [{ sku: 'BX-KIT-01', quantite: 2 }], prepare: { par: MYRIAM, le: new Date() } }));
     assert.deepEqual((await lireGeste(base.db, r.id))!.lignes, [{ sku: 'BX-KIT-01', quantite: 2 }]);
     await assert.rejects(creerGeste(base.db, geste(await dossier('#15463'), { commande: '#15463', type: 'renvoi', voie: 'ticket_f6' })), /voie hors geste/);
   });
@@ -318,7 +326,7 @@ describe('fiches de geste (lot A) sur base jetable', { skip: URL_BASE ? false : 
     const b = await creerGeste(base.db, geste(d2, { ...adresse, commande: '#15450' }));
     // H13 : une annulation (demande F6) ou un renvoi (orderCreate) se confirme toujours ; sans preuve, l'étape Shopify est faite par une personne plus loin.
     await creerGeste(base.db, geste(await dossier('#15460'), { commande: '#15460' }));
-    await creerGeste(base.db, geste(await dossier('#15470'), { commande: '#15470', type: 'renvoi', voie: 'ordercreate', lignes: [{ sku: 'SKU-1', quantite: 1 }] }));
+    await creerGeste(base.db, geste(await dossier('#15470'), { commande: '#15470', type: 'renvoi', voie: 'ordercreate', lignes: [{ sku: 'SKU-1', quantite: 1 }], prepare: { par: MYRIAM, le: new Date() } }));
     assert.equal(await nombreAConfirmer(base.db), 4);
     await confirmerGeste(base.db, b.id, MYRIAM);
     assert.equal(await nombreAConfirmer(base.db), 3);
@@ -345,5 +353,149 @@ describe('fiches de geste (lot A) sur base jetable', { skip: URL_BASE ? false : 
     assert.equal(await annulationFaiteDeFiche(base.db, { dossierId: d.dossierId, commande: '#15432' }), id);
     assert.equal(await annulationFaiteDeFiche(base.db, { dossierId: d.dossierId, commande: '#15499' }), null, 'autre commande');
     assert.equal(await annulationFaiteDeFiche(base.db, { dossierId: d.dossierId + 99, commande: '#15432' }), null, 'autre dossier');
+  });
+});
+
+// H13, fin (§2.3 a, c, f) : renvoi préparé par le constat d'une personne, plafonds relus à l'intention sous verrou, n° d'un renvoi créé à la main.
+describe('renvoi (H13, fin) sur base jetable', { skip: URL_BASE ? false : 'SAV_TEST_DATABASE_URL absente ou non locale' }, () => {
+  let base: Base;
+  let autre: Base;
+  before(async () => { base = ouvrir(URL_BASE!); autre = ouvrir(URL_BASE!); });
+  after(async () => { await base?.fermer(); await autre?.fermer(); });
+  beforeEach(async () => {
+    await base.sql`truncate gestes, intentions_action, tickets, dossiers_fils, dossiers, decisions, fils, passages, parametres restart identity cascade`;
+  });
+  const MAINTENANT = new Date('2026-11-19T13:00:00Z');
+  const LIGNES = [{ sku: 'BX-KIT-01', quantite: 1 }];
+  let n = 0;
+  async function dossier(commande = '#15432', o: { demandeur?: string | null; numero?: string | null } = {}): Promise<{ dossierId: number; decisionId: number; filId: string; passageId: number }> {
+    const filId = (++n).toString(16).padStart(16, 'f');
+    await base.sql`insert into fils (id, etat) values (${filId}, 'AUTO')`;
+    const [d] = await base.sql`insert into dossiers (commande, etat, maj_le) values (${commande}, 'AUTO', now()) returning id`;
+    await base.sql`insert into dossiers_fils (dossier_id, fil_id) values (${d!.id}, ${filId})`;
+    const [p] = await base.sql`insert into passages (statut, mode) values ('reussi', 'envoi') returning id`;
+    const demandeur = o.demandeur === undefined ? 'b'.repeat(64) : o.demandeur;
+    const numero = o.numero === undefined ? commande : o.numero;
+    const [x] = await base.sql`insert into decisions (passage_id, fil_id, message_gmail, version_routeur, route, route_aujourdhui, actions, motif, regle, urgente, dossier_id, decide_le, demandeur_hache, numero_retenu)
+      values (${p!.id}, ${filId}, ${`m${n}`}, 'v', 'flux_3', 'flux_3', '[]'::jsonb, 'pieces_rattachees', '§3.1', false, ${d!.id}, now(), ${demandeur}, ${numero}) returning id`;
+    // Ligne de l'exécuteur plus récente : jamais la décision retenue.
+    await base.sql`insert into decisions (passage_id, fil_id, message_gmail, version_routeur, route, route_aujourdhui, actions, motif, regle, urgente, dossier_id, decide_le)
+      values (${p!.id}, ${filId}, ${`envoi:${n}`}, 'v', 'exception', 'exception', '[]'::jsonb, 'envoi', '§3.1', false, ${d!.id}, now())`;
+    return { dossierId: d!.id as number, decisionId: x!.id as number, filId, passageId: p!.id as number };
+  }
+  const regler = async (cle: string, valeur: string) => { await base.sql`insert into parametres (cle, valeur) values (${cle}, ${valeur}) on conflict (cle) do update set valeur = excluded.valeur`; };
+  const preparer = (dossierId: number, p: { constat?: 'futurlog_reconnait_erreur' | 'perte_confirmee'; lignes?: { sku: string; quantite: number }[] } = {}) =>
+    preparerRenvoiReel(base.db, { dossierId, auteur: MYRIAM, constat: p.constat ?? 'futurlog_reconnait_erreur', lignes: p.lignes ?? LIGNES }, MAINTENANT);
+
+  it('constat d\'une personne : position coupée (défaut), réglage illisible, sans demandeur ni n° : refusés sans fiche ; à confirmer : fiche à confirmer sur la dernière décision du routeur', async () => {
+    const d = await dossier();
+    assert.deepEqual(await preparer(d.dossierId), { ok: false, code: 'position_coupee' });
+    await regler('geste_renvoi', 'n_importe');
+    assert.deepEqual(await preparer(d.dossierId), { ok: false, code: 'reglage_illisible' });
+    await regler('geste_renvoi', 'confirme');
+    assert.deepEqual(await preparer((await dossier('#15433', { demandeur: null })).dossierId), { ok: false, code: 'sans_commande' });
+    assert.deepEqual(await preparer((await dossier('#15434', { numero: null })).dossierId), { ok: false, code: 'sans_commande' });
+    assert.deepEqual(await preparer(d.dossierId + 999), { ok: false, code: 'dossier_introuvable' });
+    assert.deepEqual(await preparer(d.dossierId, { lignes: [] }), { ok: false, code: 'sans_lignes' });
+    assert.deepEqual(await preparer(d.dossierId, { lignes: [{ sku: 'BX KIT', quantite: 1 }] }), { ok: false, code: 'lignes_invalides' });
+    assert.equal((await base.sql`select count(*)::int as n from gestes`)[0]!.n, 0);
+    const r = await preparer(d.dossierId);
+    assert.equal(r.ok, true);
+    const g = (await lireGeste(base.db, (r as { id: number }).id))!;
+    assert.deepEqual([g.type, g.voie, g.etape, g.etat, g.position, g.commande, g.decisionId, g.messageGmail, g.preparePar, g.prepareLe?.toISOString(), g.lignes],
+      ['renvoi', 'ordercreate', 'ordercreate', 'a_confirmer', 'confirme', '#15432', d.decisionId, 'm1', MYRIAM, MAINTENANT.toISOString(), LIGNES]);
+    assert.deepEqual(await preparer(d.dossierId), { ok: false, code: 'deja_ouvert', id: g.id }, 'un seul renvoi par commande');
+    // Revue de H13, fin : renvoi déjà clos (refusé, fait, sans objet) sur la commande : code distinct, jamais « déjà ouvert ».
+    assert.equal((await refuserGeste(base.db, g.id, MYRIAM, 'La cliente a trouvé le produit.')).ok, true);
+    assert.deepEqual(await preparer(d.dossierId), { ok: false, code: 'deja_traite', id: g.id }, 'un renvoi déjà traité pour cette commande');
+  });
+
+  it('perte : refusée tant que `renvoi_apres_perte` n\'est pas `oui` ; automatique : fiche née confirmée sans clic', async () => {
+    await regler('geste_renvoi', 'auto');
+    const d = await dossier();
+    assert.deepEqual(await preparer(d.dossierId, { constat: 'perte_confirmee' }), { ok: false, code: 'perte_non_reglee' });
+    await regler('renvoi_apres_perte', 'non');
+    assert.deepEqual(await preparer(d.dossierId, { constat: 'perte_confirmee' }), { ok: false, code: 'perte_non_reglee' });
+    await regler('renvoi_apres_perte', 'oui');
+    const r = await preparer(d.dossierId, { constat: 'perte_confirmee' });
+    assert.deepEqual([r.ok, (r as { position: string }).position], [true, 'auto']);
+    const g = (await lireGeste(base.db, (r as { id: number }).id))!;
+    assert.deepEqual([g.etat, g.confirmePar, g.position], ['confirme', null, 'auto']);
+  });
+
+  async function renvoiAuto(commande: string, demandeur?: string): Promise<{ id: number; passageId: number }> {
+    const d = await dossier(commande, demandeur === undefined ? {} : { demandeur });
+    const { id } = await creerGeste(base.db, { dossierId: d.dossierId, decisionId: d.decisionId, filId: d.filId, messageGmail: 'm', commande, type: 'renvoi', voie: 'ordercreate',
+      position: 'auto', lignes: LIGNES, prepare: { par: MYRIAM, le: MAINTENANT } });
+    return { id, passageId: d.passageId };
+  }
+  const PLAFONDS: PlafondsGeste = { parJour: 2, valeurParJourCentimes: 10_000, parDemandeur90Jours: 1 };
+  const reserver = (db: Base, g: { id: number; passageId: number }, commande: string, p = PLAFONDS, valeur: number | null = 3000, clic = false, demandeur = 'b'.repeat(64)) =>
+    reserverIntentionRenvoi(db.db, { id: g.id, commande, demandeurHache: demandeur, clic }, p, valeur, g.passageId, MAINTENANT);
+  const intentions = async () => (await base.sql`select type from intentions_action order by id`).map((r) => r.type as string);
+
+  it('automatique : plafond vide ou valeur inconnue : aucune intention, fiche à confirmer avec son motif ; permis : intention puis valeur posée', async () => {
+    const a = await renvoiAuto('#15440');
+    assert.deepEqual(await reserver(base, a, '#15440', { ...PLAFONDS, valeurParJourCentimes: null }), { issue: 'attente', motif: 'plafond_vide' });
+    const ga = (await base.sql`select etat, motif_attente, confirme_par from gestes where id = ${a.id}`)[0]!;
+    assert.deepEqual([ga.etat, ga.motif_attente], ['a_confirmer', 'plafond_vide']);
+    const b = await renvoiAuto('#15441', 'c'.repeat(64));
+    assert.deepEqual(await reserver(base, b, '#15441', PLAFONDS, null, false, 'c'.repeat(64)), { issue: 'attente', motif: 'valeur_inconnue' });
+    assert.deepEqual(await intentions(), []);
+    const c = await renvoiAuto('#15442', 'd'.repeat(64));
+    assert.deepEqual(await reserver(base, c, '#15442', PLAFONDS, 4490, false, 'd'.repeat(64)), { issue: 'reserve' });
+    assert.deepEqual(await intentions(), [`geste:${c.id}:ordercreate`]);
+    assert.equal((await lireGeste(base.db, c.id))!.valeurCentimes, 4490);
+    assert.deepEqual(await reserver(base, c, '#15442', PLAFONDS, 4490, false, 'd'.repeat(64)), { issue: 'pris' }, 'jamais deux intentions');
+  });
+
+  it('plafonds comptés en base : nombre du jour, valeur du jour (somme), même demandeur sur 90 jours ; un clic passe outre (la personne décide)', async () => {
+    const a = await renvoiAuto('#15450', 'e'.repeat(64));
+    assert.deepEqual(await reserver(base, a, '#15450', PLAFONDS, 6000, false, 'e'.repeat(64)), { issue: 'reserve' });
+    const meme = await renvoiAuto('#15451', 'e'.repeat(64));
+    assert.deepEqual(await reserver(base, meme, '#15451', PLAFONDS, 100, false, 'e'.repeat(64)), { issue: 'attente', motif: 'plafond_atteint' }, 'même demandeur, 90 jours');
+    const valeur = await renvoiAuto('#15452', 'f'.repeat(64));
+    assert.deepEqual(await reserver(base, valeur, '#15452', PLAFONDS, 4001, false, 'f'.repeat(64)), { issue: 'attente', motif: 'plafond_atteint' }, 'valeur du jour dépassée');
+    const ok = await renvoiAuto('#15453', '1'.repeat(64));
+    assert.deepEqual(await reserver(base, ok, '#15453', PLAFONDS, 4000, false, '1'.repeat(64)), { issue: 'reserve' });
+    const nombre = await renvoiAuto('#15454', '2'.repeat(64));
+    assert.deepEqual(await reserver(base, nombre, '#15454', PLAFONDS, 1, false, '2'.repeat(64)), { issue: 'attente', motif: 'plafond_atteint' }, 'nombre du jour atteint');
+    // Fiche cliquée (confirmée par une personne) : l'avertissement seul, l'intention s'écrit.
+    await base.sql`update gestes set etat = 'confirme', confirme_par = ${CINDY}, confirme_le = now() where id = ${nombre.id}`;
+    assert.deepEqual(await reserver(base, nombre, '#15454', { parJour: null, valeurParJourCentimes: null, parDemandeur90Jours: null }, null, true, '2'.repeat(64)), { issue: 'reserve' });
+    // Hier à Paris : hors du jour (le nombre et la valeur repartent), mais compté sur 90 jours.
+    await base.sql`update intentions_action set cree_le = '2026-11-18T22:59:00Z'::timestamptz`;
+    const lendemain = await renvoiAuto('#15455', '3'.repeat(64));
+    assert.deepEqual(await reserver(base, lendemain, '#15455', PLAFONDS, 9000, false, '3'.repeat(64)), { issue: 'reserve' });
+    const encore = await renvoiAuto('#15456', 'e'.repeat(64));
+    assert.deepEqual(await reserver(base, encore, '#15456', PLAFONDS, 1, false, 'e'.repeat(64)), { issue: 'attente', motif: 'plafond_atteint' }, '90 jours');
+  });
+
+  it('deux passages concurrents (deux connexions), une place au plafond du jour : une seule intention', async () => {
+    for (let essai = 0; essai < 5; essai++) {
+      await base.sql`truncate gestes, intentions_action restart identity cascade`;
+      const a = await renvoiAuto(`#1546${essai}`, '4'.repeat(64));
+      const b = await renvoiAuto(`#1547${essai}`, '5'.repeat(64));
+      const p = { parJour: 1, valeurParJourCentimes: 10_000, parDemandeur90Jours: 5 };
+      const issues = await Promise.all([reserver(base, a, `#1546${essai}`, p, 100, false, '4'.repeat(64)), reserver(autre, b, `#1547${essai}`, p, 100, false, '5'.repeat(64))]);
+      assert.deepEqual(issues.map((x) => x.issue).sort(), ['attente', 'reserve'], `essai ${essai}`);
+      assert.equal((await intentions()).length, 1);
+    }
+  });
+
+  it('renvoi créé à la main (preuve absente) : n° vérifié, jamais la commande d\'origine, une fois ; rejet : n° et constat effacés ; jamais un constat de clic', async () => {
+    const r = await renvoiAuto('#15480');
+    await base.sql`update gestes set etape = 'renvoi_shopify_main' where id = ${r.id}`;
+    assert.deepEqual(await noterRenvoiMain(base.db, r.id, MYRIAM, 'quinze'), { ok: false, code: 'numero' });
+    assert.deepEqual(await noterRenvoiMain(base.db, r.id, MYRIAM, '#15480'), { ok: false, code: 'meme_commande' });
+    assert.deepEqual(await noterRenvoiMain(base.db, r.id, MYRIAM, ' 15999 ', MAINTENANT), { ok: true });
+    const g = (await lireGeste(base.db, r.id))!;
+    assert.deepEqual([g.commandeRenvoi, g.constat, g.constatPar, g.constatLe?.toISOString()], ['#15999', 'renvoi_cree_main', MYRIAM, MAINTENANT.toISOString()]);
+    assert.deepEqual(await noterRenvoiMain(base.db, r.id, CINDY, '#15998'), { ok: false, code: 'deja' });
+    assert.equal(await rejeterRenvoiMain(base.db, r.id, '#15998'), false, 'seulement le n° relu');
+    assert.equal(await rejeterRenvoiMain(base.db, r.id, '#15999'), true);
+    const h = (await lireGeste(base.db, r.id))!;
+    assert.deepEqual([h.commandeRenvoi, h.constat, h.constatPar, h.etape, h.etat], [null, null, null, 'renvoi_shopify_main', 'confirme']);
+    assert.deepEqual(await constaterGeste(base.db, r.id, MYRIAM, 'renvoi_cree_main'), { ok: false, code: 'constat' });
   });
 });

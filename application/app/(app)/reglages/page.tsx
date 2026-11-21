@@ -32,7 +32,7 @@ import { LIBELLES_AGENT, LIBELLE_ENQUETE, LIBELLE_PROPOSITION, LIBELLE_SOUS_CATE
 import type { ReglageAffiche, Role } from '../../../../store/reglages.ts';
 import { MODELES_AGENT_BASE, MODES_PASSAGE, agentQuestions } from '../../../../store/schema.ts';
 import { changer, lancer } from './commandes-reglages.ts';
-import { carteAction } from '../../../lib/actions-reglages.ts';
+import { carteAction, rangeeReponseBase } from '../../../lib/actions-reglages.ts';
 import type { ActionCarte, FaitsReglages } from '../../../lib/actions-reglages.ts';
 import { faitsReglages } from '../../../lib/gestes-page.ts';
 import { SectionActions } from './cartes-actions.tsx';
@@ -57,7 +57,6 @@ const REFUS: Record<string, string> = {
   cle_inconnue: 'Refusé : réglage inconnu.',
   panneau_requis: 'Refusé : ce réglage se change seulement avec le panneau qui en dit l’effet.',
   auteur_invalide: 'Refusé : adresse de session illisible.',
-  non_disponible: 'Refusé : la position automatique n’est pas encore disponible pour cette action (rien ne partirait seul).',
   jeton_absent: 'Refusé : le serveur n\'a pas de jeton de déclenchement.',
 };
 const LANCEMENT: Record<string, { texte: string; famille: Famille }> = {
@@ -628,7 +627,7 @@ async function VueEquipe({ r, role, usage, faits }: { r: Record<string, ReglageA
   const manuel = r.envoi_manuel_actif!.effective;
   const agent = r.agent_actif!.effective;
   const plafondQuestions = r.agent_questions_jour!.effective;
-  const geste = r[CLE_GESTE_REPONSE_BASE]?.effective ?? null; // null : illisible en base
+  const rb = rangeeReponseBase(r[CLE_GESTE_REPONSE_BASE]?.effective ?? null); // null : illisible en base
   const [p, modeles] = await Promise.all([lireEtatService(), modelesEffectifs(base().db, DOSSIER_MODELES_APP).catch(() => null)]);
   // Une seule source : la rangée des envois suit la phrase du service (en pause, rien ne part, même envois ouverts).
   const envois = etatEnvois(p, manuel);
@@ -665,15 +664,15 @@ async function VueEquipe({ r, role, usage, faits }: { r: Record<string, ReglageA
               </p>
             )}
         </Rangee>
-        {/* Parcours réel du lot K/V (défaut 3) : l'équipe coupe, seule l'administration ouvre (store/reglages.ts) ; aucune position automatique. */}
+        {/* Parcours réel du lot K/V (défaut 3) : l'équipe coupe, seule l'administration ouvre (store/reglages.ts) ; automatique dit comme tel (H13, fin). */}
         <Rangee
           id="reponse-base" titre={REGLAGES_EQUIPE.reponseBase}
-          etat={geste === null ? undefined : <Marqueur famille={geste === 'confirme' ? 'etat-envoi' : 'etat-ombre'}>{geste === 'confirme' ? REGLAGES_EQUIPE.reponseBaseConfirmee : REGLAGES_EQUIPE.reponseBaseCoupee}</Marqueur>}
-          geste={geste === 'confirme'
+          etat={rb.etat === 'illisible' ? undefined : <Marqueur famille={rb.etat === 'coupe' ? 'etat-ombre' : 'etat-envoi'}>{rb.etat === 'auto' ? REGLAGES_EQUIPE.reponseBaseAuto : rb.etat === 'confirme' ? REGLAGES_EQUIPE.reponseBaseConfirmee : REGLAGES_EQUIPE.reponseBaseCoupee}</Marqueur>}
+          geste={rb.coupable
             ? <GesteConfirme cle={CLE_GESTE_REPONSE_BASE} valeur="coupe" bouton={REGLAGES_EQUIPE.couper} oui={REGLAGES_EQUIPE.ouiCouper} effet={REGLAGES_EQUIPE.confirmerCouperReponseBase} destructif={false} />
             : <VersTechnique role={role} ancre="titre-connaissance" />}
         >
-          <p className="marge-nulle secondaire" data-geste-reponse-base={geste ?? 'illisible'}>{geste === null ? REGLAGES_EQUIPE.reponseBaseIllisible : geste === 'confirme' ? REGLAGES_EQUIPE.reponseBaseConfirmeePhrase : REGLAGES_EQUIPE.reponseBaseCoupeePhrase}</p>
+          <p className="marge-nulle secondaire" data-geste-reponse-base={rb.etat}>{rb.etat === 'illisible' ? REGLAGES_EQUIPE.reponseBaseIllisible : rb.etat === 'auto' ? REGLAGES_EQUIPE.reponseBaseAutoPhrase : rb.etat === 'confirme' ? REGLAGES_EQUIPE.reponseBaseConfirmeePhrase : REGLAGES_EQUIPE.reponseBaseCoupeePhrase}</p>
         </Rangee>
         {/* H13, lot A : chaque action dit ce qu'elle fait aujourd'hui (lib/actions-reglages.ts, porte de l'exécuteur) ; l'équipe coupe, l'administration ouvre. */}
         <Rangee id="actions" titre={GESTE.reglages.titre} geste={<VersTechnique role={role} ancre="titre-actions" />}>

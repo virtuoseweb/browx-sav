@@ -3,7 +3,7 @@
 // (position « à confirmer », pas de pause, envois depuis l'application ouverts) et si l'étape a une suite (H13 : aucune preuve ne ferme plus un clic).
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { clicDeFiche, clicPermis, modeRemboursement, porteEnCours, reglagesClicDe, rendreReponseGeste, reponseDeFiche, suiteAnnulation } from './gestes-ecran.ts';
+import { NUMERO_RENVOI_A_VENIR, clicDeFiche, clicPermis, modeRemboursement, porteAutoOuverte, porteEnCours, reglagesClicDe, rendreReponseGeste, reponseDeFiche, suiteAnnulation } from './gestes-ecran.ts';
 import type { ReglagesClic } from './gestes-ecran.ts';
 import { sourceFichiers } from '../../core/modeles.ts';
 
@@ -198,5 +198,29 @@ describe('réponse montrée sur la fiche', () => {
     assert.ok(t53.etat === 'ok' && t53.texte.includes('44,10'));
     assert.deepEqual(await rendreReponseGeste({ code: 'T58', quand: 'constat' }, '#15432', sourceFichiers), { etat: 'transporteur', quand: 'constat' });
     assert.deepEqual(await rendreReponseGeste({ code: 'T54', quand: 'clic' }, '#15432', async () => { throw new Error('lecture'); }), { etat: 'illisible', quand: 'clic' });
+  });
+});
+
+describe('H13, fin : renvoi à l’écran', () => {
+  it('T47 rendue en entier avant le clic depuis le vrai modèle : articles en phrase fixe, n° du renvoi dit à venir ; sans lignes : illisible (aucun clic « texte vu » sur un texte absent)', async () => {
+    const un = await rendreReponseGeste({ code: 'T47', quand: 'clic' }, '#15432', sourceFichiers, null, [{ sku: 'BX-KIT-01', quantite: 1 }]);
+    assert.equal(un.etat, 'ok');
+    assert.ok(un.etat === 'ok' && un.texte.includes('le produit commandé') && un.texte.includes(NUMERO_RENVOI_A_VENIR), un.etat === 'ok' ? un.texte : '');
+    const deux = await rendreReponseGeste({ code: 'T47', quand: 'clic' }, '#15432', sourceFichiers, null, [{ sku: 'BX-KIT-01', quantite: 2 }]);
+    assert.ok(deux.etat === 'ok' && deux.texte.includes('les produits commandés'));
+    assert.equal((await rendreReponseGeste({ code: 'T47', quand: 'clic' }, '#15432', sourceFichiers)).etat, 'illisible');
+  });
+  it('porte automatique d’un renvoi : les trois plafonds exigés, comme l’exécuteur (valeur du jour ou cliente sur 90 jours absent : fermée)', () => {
+    const r = (x: Record<string, string>) => Object.fromEntries(Object.entries(x).map(([k, v]) => [k, { effective: v }]));
+    const tout: Record<string, string> = { geste_renvoi: 'auto', envoi_actif: 'oui', mode_cron: 'envoi', disjoncteur_gestes: 'ferme', renvois_max_par_jour: '3', renvois_valeur_max_jour_centimes: '10000', renvois_max_par_demandeur_90_jours: '2' };
+    const m = { arret: false, actif: true };
+    assert.equal(porteAutoOuverte(reglagesClicDe('renvoi', r(tout), m)), true);
+    for (const k of ['renvois_valeur_max_jour_centimes', 'renvois_max_par_demandeur_90_jours'] as const) {
+      assert.equal(porteAutoOuverte(reglagesClicDe('renvoi', r({ ...tout, [k]: 'aucun' }), m)), false, k);
+      const { [k]: _x, ...sans } = tout;
+      assert.equal(porteAutoOuverte(reglagesClicDe('renvoi', r(sans), m)), false, k);
+    }
+    // Une annulation ne lit pas les plafonds du renvoi.
+    assert.equal(porteAutoOuverte(reglagesClicDe('annulation', r({ ...tout, geste_annulation: 'auto', gestes_max_par_jour: '3', renvois_valeur_max_jour_centimes: 'aucun' }), m)), true);
   });
 });
