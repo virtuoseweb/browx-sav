@@ -15,7 +15,7 @@ import { extraire } from '../../scripts/verifier-mots-equipe.ts';
 const { CLES_HORS_LISTE, CLES_JOURNAL, HORS_PAGE, INVENTAIRE, cleDeAncre, familleEffet, protege } = I;
 // Constantes `CLE_…` qui ne nomment pas une clé de `parametres` (groupe de relance, verrous, étiquettes de cache), et l'interrupteur de la route d'ombre :
 // l'application ne le nomme jamais (jobs/ombre-isolement.test.ts), il n'a donc pas de rangée.
-const NON_CLES = ['reachat_produit', 'browx-sav:ventes', 'connaissance:fiches', 'ventes:actualise', 'ventes:catalogue', 'ventes:maj'];
+const NON_CLES = ['reachat_produit', 'browx-sav:ventes', 'connaissance:fiches', 'connaissance:boite', 'ventes:actualise', 'ventes:catalogue', 'ventes:maj'];
 const ISOLEES = ['ombre_humain_' + 'active'];
 
 const POSE: Record<string, string> = {
@@ -40,8 +40,8 @@ describe('inventaire des réglages : une place par clé, aucune orpheline', () =
   it('INVENTAIRE = CLES_REGLABLES ∪ les clés lues hors liste ; ancres et clés uniques ; disjoint des clés hors page et du journal', () => {
     const cles = INVENTAIRE.map((e) => e.cle);
     assert.deepEqual([...cles].sort(), [...new Set([...CLES_REGLABLES, ...CLES_HORS_LISTE])].sort());
-    assert.equal(cles.length, CLES_REGLABLES.length + 3, '61 réglables (dont le périmètre du remboursement et le juge de l’ombre) + 3 hors liste = 64');
-    assert.equal(cles.length, 64);
+    assert.equal(cles.length, CLES_REGLABLES.length + 3, '62 réglables (dont le périmètre du remboursement, le juge de l’ombre et les réponses passées de l’équipe) + 3 hors liste = 65');
+    assert.equal(cles.length, 65);
     assert.equal(new Set(INVENTAIRE.map((e) => e.ancre)).size, INVENTAIRE.length, 'ancres uniques');
     for (const k of [...HORS_PAGE, ...CLES_JOURNAL]) assert.ok(!cles.includes(k), k);
     for (const e of INVENTAIRE) {

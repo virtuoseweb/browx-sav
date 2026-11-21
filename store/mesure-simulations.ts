@@ -69,12 +69,15 @@ export function concordanceDeVersion(l: AvecConcordances, version: string | null
 
 // Version du juge v2 (gravité écrite) au jugement le plus récent, toutes concordances confondues ; null tant qu'aucune ligne v2 n'existe (jamais une version v1).
 export function versionJugeCourante(lignes: readonly AvecConcordances[]): string | null {
-  let v: { version: string; le: number } | null = null;
+  // Règle unique, aussi celle de store/revue-simulations.ts versionJugeEnBase (SQL) : jugement le plus récent à la milliseconde, puis identifiant de la
+  // concordance le plus grand. Jamais l'ordre de lecture des lignes (JUGE-DEPARTAGE-VERSION).
+  let v: { version: string; le: number; id: number } | null = null;
   for (const l of lignes) {
     for (const c of concordancesDe(l)) {
       if ((c.gravite ?? null) === null) continue;
       const le = c.jugeLe?.getTime() ?? 0;
-      if (v === null || le >= v.le) v = { version: c.versionJuge, le };
+      const id = c.id ?? 0;
+      if (v === null || le > v.le || (le === v.le && id >= v.id)) v = { version: c.versionJuge, le, id };
     }
   }
   return v?.version ?? null;

@@ -92,11 +92,11 @@ export { CLE_ECHEANCES };
 // Réglable par toute l'équipe (H9 : les règles du dossier sont modifiables par l'équipe ; aucun envoi n'en dépend tant que la relance reste en ombre).
 export const CLE_DELAI_RELANCE = CLES_DELAIS.relance;
 // Base de connaissance (H12 c et d, lot K0, store/connaissance.ts) : jobs des fiches Shopify et de la recherche web, mesure en ombre, et position du
-// geste « réponse tirée de la base » (H12 f : coupé, préparé puis confirmé, automatique). Tous absents = coupés. Les quatre `connaissance_*` font
-// travailler l'IA ou lire Shopify : réservés à l'administration dans les deux sens. `geste_reponse_base` : l'équipe baisse (coupe), l'administration
+// geste « réponse tirée de la base » (H12 f : coupé, préparé puis confirmé, automatique). Tous absents = coupés. Les cinq `connaissance_*` font
+// travailler l'IA, lire Shopify ou lire la boîte Gmail (`connaissance_boite_active`, H12 h) : réservés à l'administration dans les deux sens. `geste_reponse_base` : l'équipe baisse (coupe), l'administration
 // monte (confirme ; `auto` avec le panneau renforcé, comme toute position automatique : H13, fin, le passage la produit à la place de T15).
 export {
-  CLE_FICHES_CONNAISSANCE, CLE_RECHERCHE_CONNAISSANCE, CLE_RECHERCHES_PAR_EXECUTION, CLE_CONNAISSANCE_EN_OMBRE, CLE_GESTE_REPONSE_BASE,
+  CLE_FICHES_CONNAISSANCE, CLE_RECHERCHE_CONNAISSANCE, CLE_RECHERCHES_PAR_EXECUTION, CLE_CONNAISSANCE_EN_OMBRE, CLE_GESTE_REPONSE_BASE, CLE_BOITE_CONNAISSANCE,
 } from './connaissance-reglages.ts';
 // Relecture des sources publiques des valeurs proposées (H12 a, lot V, jobs/valeurs-relecture.ts) : seul `oui` ouvre, réservé à l'administration dans
 // les deux sens. Coupée, aucune valeur du service n'est relue, donc aucune n'est utilisable (core/valeurs.ts valeurUtilisable : 7 jours de fraîcheur).

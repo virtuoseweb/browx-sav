@@ -101,12 +101,13 @@ export const LIBELLE_OMBRE_FILS = 'Conversations rejouées par passage (mesure d
 // Lot 3 : job d'échéance des conversations (interrupteur `echeances_actives`, administration seule) et délai de la relance à la cliente (équipe).
 export const LIBELLE_ECHEANCES = 'Échéances des conversations (relance unique, en ombre)';
 export const LIBELLE_DELAI_RELANCE = 'Délai avant la relance de la cliente';
-// Base de connaissance (H12 c, d et f, lot K0) : réglés par l'administration, sauf la position du geste que l'équipe peut couper.
+// Base de connaissance (H12 c, d, f et h, lots K0 et K9) : réglés par l'administration, sauf la position du geste que l'équipe peut couper.
 export const LIBELLES_CONNAISSANCE: Record<string, string> = {
   connaissance_fiches_actives: 'Ce que le service sait : lecture des fiches produit Shopify',
   connaissance_recherche_active: 'Ce que le service sait : recherche sur internet',
   connaissance_recherches_par_execution: 'Questions cherchées sur internet par exécution',
   connaissance_ombre_active: 'Ce que le service sait : mesure en ombre des réponses',
+  connaissance_boite_active: 'Ce que le service sait : réponses passées de l’équipe',
   geste_reponse_base: 'Réponse tirée de ce que le service sait',
 };
 const POSITION_GESTE: Record<string, string> = { coupe: 'coupée', confirme: 'préparée puis confirmée', auto: 'automatique' };
@@ -126,7 +127,7 @@ function valeur(cle: string, v: string): string {
   if (cle === 'valeurs_relecture_active') return v === 'oui' ? 'ouverte' : v === 'non' ? 'coupée' : v;
   if (cle === 'juge_actif') return v === 'oui' ? 'ouvert' : v === 'non' ? 'coupé' : v;
   if (cle === 'echeances_actives') return v === 'oui' ? 'ouvertes' : v === 'non' ? 'coupées' : v;
-  if (cle === 'connaissance_fiches_actives' || cle === 'connaissance_recherche_active' || cle === 'connaissance_ombre_active') return v === 'oui' ? 'ouverte' : v === 'non' ? 'coupée' : v;
+  if (cle === 'connaissance_fiches_actives' || cle === 'connaissance_recherche_active' || cle === 'connaissance_ombre_active' || cle === 'connaissance_boite_active') return v === 'oui' ? 'ouverte' : v === 'non' ? 'coupée' : v;
   if (cle === 'connaissance_recherches_par_execution') return /^\d+$/.test(v) ? `${v} question${v === '1' ? '' : 's'}` : v;
   if (cle === 'geste_reponse_base') return Object.hasOwn(POSITION_GESTE, v) ? POSITION_GESTE[v]! : v;
   if (Object.hasOwn(LIBELLES_GESTES, cle)) return Object.hasOwn(POSITION_ACTION, v) ? POSITION_ACTION[v]! : v;

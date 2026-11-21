@@ -19,6 +19,10 @@ import { dossiers } from '../../store/schema.ts';
 import { MOTIFS_SANS_LECTURE } from '../../store/dernier-auteur.ts';
 import { PAR_PAGE, conditionSujet, dateDemandeEnBase, exclueEnBase, routeurSql, sourceDateEnBase, sujetEnBase } from './demandes-base.ts';
 import type { SourceDate } from './demandes-base.ts';
+import { cartesAVerifier, semaineIso } from '../../store/mesure-juge.ts';
+import { versionJugeCourante, versionsCourantes } from '../../store/mesure-simulations.ts';
+import { lireLignesMesure } from '../../store/revue-simulations.ts';
+import type { Cible } from '../../store/revue-simulations.ts';
 import { bilanParcours, lireParcours, parcoursLu } from './simule.ts';
 import type { BilanParcours, LectureParcours } from './simule.ts';
 
@@ -102,10 +106,33 @@ export interface LigneSimulee {
   parcours: LectureParcours;
 }
 
-// Une page de l'onglet, les plus récentes d'abord (la date de la demande, comme les autres onglets).
-export async function lireLignesSimulees(db: Pick<Db, 'select'>, sujet: string | null, page: number): Promise<{ lignes: LigneSimulee[]; suivante: boolean }> {
+// Filtre « À vérifier » (JUGE-A-VERIFIER) : les cibles des cartes à vérifier de la semaine (store/mesure-juge.ts cartesAVerifier : graves soupçonnées sans avis et cinq
+// cartes tirées par empreinte de la clé et de la semaine), lues sur les mêmes lignes que la page Mise en service. Une seule source : ni hachage ni semaine en SQL.
+export async function lireCiblesAVerifier(db: Pick<Db, 'select'>, maintenant: Date): Promise<Cible[]> {
+  const lignes = await lireLignesMesure(db);
+  return cartesAVerifier(lignes, versionsCourantes(lignes), versionJugeCourante(lignes), semaineIso(maintenant)).map((c) => c.cible);
+}
+
+// Une demande est listée quand l'une de ses étapes (simulation ou décision, rattachée comme partout par deLaDemande) est une des cibles. Liste vide : aucune demande
+// (jamais toute la liste). Les identifiants sont des entiers lus en base, écrits en littéral : aucun texte libre ne passe.
+function conditionCibles(cibles: readonly Cible[]): SQL {
+  const ids = (genre: Cible['genre']): string => `array[${cibles.filter((c) => c.genre === genre && Number.isSafeInteger(c.id)).map((c) => c.id).join(',')}]::int[]`;
+  if (cibles.length === 0) return sql`false`;
+  return sql.raw(`(exists (select 1 from "simulations" "fvs" join "decisions" "fvd" on "fvd"."id" = "fvs"."decision_id" where "fvs"."id" = any(${ids('simulation')}) and ${deLaDemande('fvd')})
+    or exists (select 1 from "decisions" "fvx" where "fvx"."id" = any(${ids('decision')}) and ${deLaDemande('fvx')}))`);
+}
+
+// Une page de l'onglet, les plus récentes d'abord (la date de la demande, comme les autres onglets). `cibles` : le filtre « À vérifier ».
+// Liste de l'onglet Simulé telle que la page la lit : avec le filtre « À vérifier », les cibles viennent de la mesure du juge (une seule source) et sont
+// TOUJOURS passées à la lecture ; sans lui, toute la liste (JUGE-A-VERIFIER, câblage testé sur base par simule-verifier.spec.ts).
+export async function lireSimuleesDeLaVue(db: Pick<Db, 'select'>, sujet: string | null, page: number, verifier: boolean, maintenant: Date): Promise<{ lignes: LigneSimulee[]; suivante: boolean }> {
+  if (!verifier) return lireLignesSimulees(db, sujet, page);
+  return lireLignesSimulees(db, sujet, page, { cibles: await lireCiblesAVerifier(db, maintenant) });
+}
+
+export async function lireLignesSimulees(db: Pick<Db, 'select'>, sujet: string | null, page: number, options: { cibles?: readonly Cible[] } = {}): Promise<{ lignes: LigneSimulee[]; suivante: boolean }> {
   const l = await db.select({ id: dossiers.id, client: dossiers.demandeurHache, commande: dossiers.commande, sujet: sujetEnBase, recuLe: dateDemandeEnBase.mapWith(enDate), recuSource: sourceDateEnBase, p: parcoursEnBase })
-    .from(dossiers).where(and(simuleeEnBase, conditionSujet(sujet)))
+    .from(dossiers).where(and(simuleeEnBase, conditionSujet(sujet), options.cibles === undefined ? undefined : conditionCibles(options.cibles)))
     .orderBy(sql`${dateDemandeEnBase} desc`, sql`${dossiers.id} desc`).limit(PAR_PAGE + 1).offset((page - 1) * PAR_PAGE);
   return {
     lignes: l.slice(0, PAR_PAGE).map((x) => ({ id: x.id, client: x.client, commande: x.commande, sujet: x.sujet, recuLe: x.recuLe, recuSource: x.recuSource, parcours: lireParcours(parcoursLu(x.p)) })),

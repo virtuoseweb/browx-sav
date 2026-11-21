@@ -9,12 +9,12 @@ import { AttentesNommees, LignesSimuleesNommees, ListeDemandesNommees, TableDoss
 import { EtatVide } from '../../../../lib/affichage.tsx';
 import { clientesDesDossiers, compterDemandes, lireAttentesDuService, lireDemandes, lireDemandesParCliente, requeteNumerosCites, sujetsDesDossiers, traitementsDesDemandes } from '../../../../lib/demandes-base.ts';
 import { nomDuLien } from '../../../../lib/journal.ts';
-import { AFFICHAGES, hrefDemandes, libelleTri, lireAffichage, lireNonReglees, lireTri, phraseVide, trisDe } from '../../../../lib/demandes-clientes.ts';
+import { AFFICHAGES, hrefDemandes, libelleTri, lireAffichage, lireNonReglees, lireTri, lireVerifier, phraseVide, phraseVideSimule, trisDe } from '../../../../lib/demandes-clientes.ts';
 import type { EtatListe } from '../../../../lib/demandes-clientes.ts';
 import { SEUILS_NON_REGLEES } from '../../../../lib/demandes-etat.ts';
 import { DemandesParCliente } from '../../../../components/demandes-par-cliente.tsx';
 import { GROUPE_DE_VUE, SUJETS_FILTRE, VUES, VUE_PAR_DEFAUT, VUE_SIMULE, estVueGroupe, libelleSujet, libelleVue, lireSujet, lireVue, sujetAffiche } from '../../../../lib/demandes.ts';
-import { lireBilanSimule, lireLignesSimulees } from '../../../../lib/simule-base.ts';
+import { lireBilanSimule, lireSimuleesDeLaVue } from '../../../../lib/simule-base.ts';
 import { BilanSimuleVue } from '../../../../components/demandes-simulees.tsx';
 import { libelleFlux, statut } from '../../../../lib/libelles.ts';
 import { roleCourant } from '../../../../lib/role.ts';
@@ -119,7 +119,8 @@ export default async function Demandes({ searchParams }: { searchParams: Promise
   // Lot L3 : « Simulé » est une vue à part (lib/demandes.ts, VUE_SIMULE) : ni groupe, ni affichage par cliente, ni tri, ni filtre « non réglées ».
   const simule = vue === VUE_SIMULE;
   const page = affichage === 'clientes' && !simule ? 1 : pageDeListe(r.page);
-  const etat: EtatListe = { vue, sujet, affichage, tri, nonReglees };
+  const verifier = simule && lireVerifier(r); // filtre « À vérifier » : propre à l'onglet Simulé (JUGE-A-VERIFIER)
+  const etat: EtatListe = { vue, sujet, affichage, tri, nonReglees, verifier };
   const groupe = estVueGroupe(vue) ? GROUPE_DE_VUE[vue] : GROUPE_DE_VUE['a-vous'];
   const maintenant = new Date();
   const { db } = base();
@@ -129,7 +130,8 @@ export default async function Demandes({ searchParams }: { searchParams: Promise
     compterDemandes(db, sujet, maintenant, filtres), roleCourant(),
     // Le compte de l'onglet « Simulé » : une lecture en échec ne fait jamais tomber les quatre autres onglets (pastille absente).
     lireBilanSimule(db, sujet).catch(() => null),
-    simule ? lireLignesSimulees(db, sujet, page).catch(() => null) : null,
+    // Filtre « À vérifier » : les cibles viennent de la mesure du juge (une seule source), une lecture en échec dit « illisible » comme la liste.
+    simule ? lireSimuleesDeLaVue(db, sujet, page, verifier, maintenant).catch(() => null) : null,
     // VUE-ATTENTES-CONVERSATION : onglet « En attente » seulement ; une lecture en échec est dite, la liste reste. ATTENTES-ONGLET-COHERENCE : la
     // cliente par la lecture de l'onglet (lireAttentesDuService), sous les mêmes filtres (Sujet, « Demandes non réglées »).
     vue === 'attente' ? lireAttentesDuService(db, maintenant, sujet, filtres).catch(() => null) : Promise.resolve(undefined),
@@ -171,6 +173,7 @@ export default async function Demandes({ searchParams }: { searchParams: Promise
           {affichage !== 'demandes' && <input type="hidden" name="affichage" value={affichage} />}
           {tri !== 'recentes' && <input type="hidden" name="tri" value={tri} />}
           {nonReglees !== null && <input type="hidden" name="nonreglees" value={nonReglees} />}
+          {verifier && <input type="hidden" name="verifier" value="1" />}
           <label className="dm-sujet-champ">
             <span className="dm-etiquette">{DEMANDES.sujet}</span>
             <select name="sujet" defaultValue={sujet ?? ''} className="champ champ-filtre">
@@ -215,15 +218,28 @@ export default async function Demandes({ searchParams }: { searchParams: Promise
         </div>
       </div>}
 
+      {simule && (
+        <div className="dm-options">
+          <div className="dm-option">
+            <span className="dm-etiquette" id="dm-verifier">{SIMULE.filtre}</span>
+            <nav className="segmente" aria-labelledby="dm-verifier">
+              <Link href={hrefDemandes({ ...etat, verifier: false, page: 1 })} aria-current={verifier ? undefined : 'page'} data-verifier="toutes">{SIMULE.toutes}</Link>
+              <Link href={hrefDemandes({ ...etat, verifier: true, page: 1 })} aria-current={verifier ? 'page' : undefined} data-verifier="a-verifier">{SIMULE.aVerifier}</Link>
+            </nav>
+            {verifier && <p className="dm-option-aide caption" data-explication-verifier>{SIMULE.aVerifierExplication}</p>}
+          </div>
+        </div>
+      )}
+
       <p className="dm-explication caption" data-explication-vue={vue}>{simule ? SIMULE.explication : DEMANDES.explications[groupe]}</p>
 
       {simule ? (
         <section className="section" aria-label={SIMULE.region}>
-          {bilanSimule !== null && <BilanSimuleVue bilan={bilanSimule} />}
+          {bilanSimule !== null && !verifier && <BilanSimuleVue bilan={bilanSimule} />}
           {simulees === null
             ? <EtatVide variante="ligne" data-simule-illisible>{SIMULE.illisible}</EtatVide>
             : simulees.lignes.length === 0
-            ? <EtatVide variante="ligne">{sujet !== null ? DEMANDES.videSujet : SIMULE.vide}</EtatVide>
+            ? <EtatVide variante="ligne">{phraseVideSimule(verifier, sujet)}</EtatVide>
             : <LignesSimuleesNommees lignes={simulees.lignes} cites={cites} maintenant={maintenant} />}
           {(page > 1 || simulees?.suivante) && (
             <nav className="pagination" aria-label={DEMANDES.pagination}>

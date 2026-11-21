@@ -1655,6 +1655,13 @@ export const ECHANGES = {
 const minuscule = (t: string): string => `${t.charAt(0).toLocaleLowerCase('fr-FR')}${t.slice(1)}`;
 export const SIMULE = {
   libelle: 'Simulé',
+  // Filtre « À vérifier » (JUGE-A-VERIFIER) : les demandes où une étape attend un avis de l'équipe ; la liste est tirée du juge, jamais d'un hasard.
+  filtre: 'Voir', // jamais « Afficher » : c'est le bouton du filtre Sujet, juste à côté
+  toutes: 'Toutes',
+  aVerifier: 'À vérifier',
+  aVerifierExplication: 'Les demandes où une étape est à vérifier : le service aurait peut-être fait autrement que votre équipe, ou l’étape fait partie des cinq choisies cette semaine. Ouvrez la demande, puis cliquez sur « C’est juste » ou « À corriger ».',
+  aVerifierVide: 'Rien à vérifier cette semaine.',
+  aVerifierVideSujet: 'Rien à vérifier cette semaine sur ce sujet.',
   explication: 'Pour chaque demande, ce que le service aurait fait seul à chaque étape, comme s’il agissait. Une étape, ce sont les messages de la cliente jusqu’à une de vos réponses. Chaque étape est simulée sur les vrais messages de la cliente, qui répondait à votre équipe et non au service. Il n’agit pas : rien n’est envoyé et aucune réclamation n’est ouverte. Une demande peut figurer ici et dans un autre onglet.',
   nonSimule: 'Non simulé : la réponse de Futurlog, la relance après quelques jours, la solution finale d’un remboursement.',
   titreComptes: 'Ce que le service aurait fait, de bout en bout',

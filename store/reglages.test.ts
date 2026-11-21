@@ -34,7 +34,7 @@ describe('réglages de l\'application : clés et valeurs', () => {
       'agent_actif', 'agent_modele', 'agent_questions_jour', 'agent_jetons_jour', 'enquete_active', 'proposition_active', 'sous_categorie_active',
       'lecture_pieces_active', CLE_FILS_REJOUES, 'moteur_actif', 'echeances_actives', 'relance_delai_jours_ouvres',
       // Base de connaissance (lot K0, H12 c, d et f).
-      'connaissance_fiches_actives', 'connaissance_recherche_active', 'connaissance_ombre_active', 'connaissance_recherches_par_execution', 'geste_reponse_base',
+      'connaissance_fiches_actives', 'connaissance_recherche_active', 'connaissance_ombre_active', 'connaissance_boite_active', 'connaissance_recherches_par_execution', 'geste_reponse_base',
       // Relecture des sources des valeurs proposées (lot V, H12 a).
       'valeurs_relecture_active',
       // Juge de l'ombre (H12 e, lot J1).
@@ -161,6 +161,8 @@ describe('sens de sûreté : ce qui arrête est permis à tous, ce qui peut fair
       ['connaissance_fiches_actives', null, 'oui', 'depart'], ['connaissance_fiches_actives', 'oui', 'non', 'arret'],
       ['connaissance_recherche_active', null, 'oui', 'depart'], ['connaissance_recherche_active', 'oui', 'non', 'arret'],
       ['connaissance_ombre_active', null, 'oui', 'depart'], ['connaissance_ombre_active', 'oui', 'non', 'arret'],
+      // Réponses passées de l'équipe (H12 h, lot K9) : lecture de la boîte, administration dans les deux sens.
+      ['connaissance_boite_active', null, 'oui', 'depart'], ['connaissance_boite_active', 'oui', 'non', 'arret'],
       ['connaissance_recherches_par_execution', null, '5', 'depart'], ['connaissance_recherches_par_execution', '20', '50', 'depart'],
       ['geste_reponse_base', null, 'confirme', 'depart'], ['geste_reponse_base', 'confirme', 'coupe', 'arret'],
       // Relecture des valeurs proposées (lot V) : ouvrir = départ (requêtes vers le site), couper = arrêt ; administration dans les deux sens.
@@ -636,6 +638,28 @@ describe('juge_actif réglable par l\'administration seule (ouvrir et couper)', 
   });
   it('équipe : ouvrir et couper refusés sans écriture ; admin : écrit', async () => {
     const d = { auteur: 'equipe@exemple.test', confirme: true, verifie: false, cle: CLE_JUGE };
+    const refuse = baseFactice(null);
+    await assert.rejects(changerReglage(refuse.base, { ...d, role: 'equipe', valeur: 'oui' }), refus('reserve_admin'));
+    assert.deepEqual(refuse.insertions, []);
+    const coupeRefuse = baseFactice('oui');
+    await assert.rejects(changerReglage(coupeRefuse.base, { ...d, role: 'equipe', valeur: 'non' }), refus('reserve_admin'));
+    assert.deepEqual(coupeRefuse.insertions, []);
+    assert.equal((await changerReglage(baseFactice(null).base, { ...d, role: 'admin', valeur: 'oui' })).issue, 'change');
+    assert.equal((await changerReglage(baseFactice('oui').base, { ...d, role: 'admin', valeur: 'non' })).issue, 'change');
+  });
+});
+
+// Réponses passées de l'équipe dans la base (H12 h, lot K9, jobs/connaissance-boite.ts) : lit la boîte Gmail ; administration dans les deux sens,
+// absent = coupé, valeur inconnue illisible.
+describe('connaissance_boite_active réglable par l\'administration seule (ouvrir et couper)', () => {
+  it('seul oui ouvre ; absent = non ; toute autre valeur refusée', () => {
+    assert.equal(valeurEffective('connaissance_boite_active', null), 'non');
+    assert.equal(valeurEffective('connaissance_boite_active', 'oui'), 'oui');
+    assert.throws(() => valeurEffective('connaissance_boite_active', 'Oui'));
+    for (const v of ['Oui', '', 'true', ' oui']) assert.throws(() => validerReglage('connaissance_boite_active', v), refus('valeur_invalide'), v);
+  });
+  it('équipe : ouvrir et couper refusés sans écriture ; admin : écrit', async () => {
+    const d = { auteur: 'equipe@exemple.test', confirme: true, verifie: false, cle: 'connaissance_boite_active' };
     const refuse = baseFactice(null);
     await assert.rejects(changerReglage(refuse.base, { ...d, role: 'equipe', valeur: 'oui' }), refus('reserve_admin'));
     assert.deepEqual(refuse.insertions, []);

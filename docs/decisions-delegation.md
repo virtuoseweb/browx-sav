@@ -342,6 +342,32 @@ décision 3 ; « Informations utilisées » d'une réponse déjà prête = les i
 Restent à Simon : décision 3 (domaines), 7 (budget : sans `plafond_cout_mensuel_usd`, la recherche refuse), 8 (juridique, avant toute position
 automatique), 11b et 11c, et la position automatique elle-même (K8).
 
+## H12 h : réponses passées de l'équipe dans la base (lot K9, 2026-11-21)
+
+Conception : `h12/ingestion-h13.md` (handoff H12). Les fiches Shopify (H12 c) et la recherche web (H12 g) étaient déjà construites : rien n'y est
+refait. Ce lot ajoute la seule source manquante, les réponses tapées par l'équipe dans Gmail.
+
+| N° | Décision prise | Raison |
+| --- | --- | --- |
+| K9-1 | Script local de Simon (`jobs/connaissance-boite.ts`), sans IA, sans migration, sans nouvelle origine (`equipe`, auteur `service`) ; aucun workflow ni cron | les données brutes de clientes passent par des scripts locaux (`AGENTS.md`) ; le workflow de la base n'a pas de clé Gmail (garde statique) |
+| K9-2 | Réglage `connaissance_boite_active`, administration dans les deux sens, absent = coupé, lu avant le jeton Gmail ; arrêt d'urgence relu avant chaque conversation | aucune lecture nouvelle sans réglage ouvert par Simon |
+| K9-3 | À blanc par défaut ; `--ecrire` écrit et avance le curseur ; sortie : des comptes par code, jamais un texte | le premier à blanc chiffre le rendement avant toute écriture |
+| K9-4 | Phrases gardées telles quelles ; une phrase personnelle ou de santé refuse la réponse entière ; seule la salutation de tête est retirée AVANT ce refus, toute autre phrase (politesse comprise : « Merci {prénom}… ») passe les refus puis est écartée | écart à la conception (§4.3, point 3 avant 4) : presque toutes les réponses commencent par le prénom de la cliente et auraient été refusées |
+| K9-5 | Ancrage par la règle de `produitsNommes` recopiée dans `core/connaissance-boite.ts` (égalité testée) | `core/connaissance-reponse.ts` charge le client d'IA ; le script n'en charge aucun (garde de proche en proche) |
+| K9-6 | Curseur `connaissance:boite` = couple (instant à la précision de Postgres, id de la conversation), comparaison stricte | écart à la conception (`>=` sur l'instant) : les conversations vues dans une même transaction partagent l'instant ; avec `>=` et `--max`, une tournée relirait sans fin les mêmes |
+| K9-7 | Doublon : même empreinte, origine `equipe`, auteur `service`, quel que soit l'état, comparée aussi aux empreintes de TOUTES les versions des entrées de la boîte (recalculées depuis `connaissance_versions`) ; deux tournées simultanées sont absorbées par le verrou et la fenêtre de deux minutes de `creerInformation` | une entrée écartée ou corrigée par l'équipe n'est jamais recréée : une conversation repasse après le curseur dès que la cliente répond (revue du 2026-11-21, S1) |
+| K9-8 | Conversation introuvable pour de bon (Gmail 404 ou 410) : comptée à part (`introuvables`), le curseur la dépasse, sortie 0 (seuls une erreur passagère ou le quota donnent 1) ; toute autre erreur reste passagère et arrête le curseur avant elle | sinon une conversation supprimée bloquerait à vie celles au-delà de `--max` (revue, S2) |
+| K9-9 | Santé et reprise de cinq mots lues sur TOUS les messages de la cliente avant la réponse, citations retirées ; la dernière demande sert seule à l'ancrage du produit. Liste de santé locale (pathologies, traitements, chirurgie ; jamais « traitement » ni « chute » seuls), téléphone écrit en lettres et date de naissance refusent la réponse entière | la réponse répond au fil entier (conception §4.3, point 3) ; le lexique partagé fait partie de la version du routeur et n'est pas touché |
+
+Limites connues : « 12 min de pose » est refusé (règle `date_delai`) et s'ajoute à la main ; une date complète d'avant 2016 refuse la réponse
+entière, même si ce n'est pas une naissance. Barrières de données personnelles, mesurées par mutants : `anonymize` seul voit un prénom de tiers
+(« Notre formatrice Sophie… ») et `donneesPersonnelles` seul un numéro long sans le mot « commande » (fixtures de M1, mutants tués) ; retirer `scan`
+ne change aucune fixture (barrière en double, assumée). Chiffres du premier à blanc : non mesurés (aucun accès à la boîte réelle), à noter ici
+après le lancement par Simon (`K9-A-BLANC`).
+
+Restent à Simon : ouvrir le réglage et lancer le premier à blanc ; archive antérieure à la mise en service ; option IA ; étiquette « Boîte mail »
+distincte (migration) ; servir sans vérification (non recommandé) ; inscription au registre RGPD ; `question_avant_achat` exclu en v1.
+
 ## H12 a : valeurs proposées (lot V, 2026-11-20)
 
 Conception : `valeurs.md` (handoff H12). Les valeurs viennent de `valeurs.json` (hors dépôt) ; le dépôt en garde une copie réduite sans référence
@@ -564,9 +590,10 @@ remise) restent derrière la porte, décision de Simon.
 5. Fiabilité du juge, **règle nouvelle proposée** : utilisable comme critère quand, sur une même version du juge, au moins 50 couples (jugement v2
    hors « laissé », « non comparable » et bénigne, avec avis), accord ≥ 90 %, 0 faux juste. Limite écrite : 0 faux juste sur 50 borne à environ
    6 % les cartes dites justes à tort, pas les graves manquées.
-6. Échantillon de contrôle : chaque semaine ISO (heure de Paris), 5 cartes jugées « même issue » ou « issue compatible » sans avis, tirées par
-   hachage de (cible, semaine), plus toutes les graves soupçonnées sans avis. Le tirage est écrit et testé (`cartesAVerifier`) ; le filtre
-   « À vérifier » de l'onglet Simulé qui les montrerait à l'équipe n'est pas encore construit (`JUGE-A-VERIFIER`, `tasks/todo.md`).
+6. Échantillon de contrôle : chaque semaine ISO (heure de Paris), 5 cartes jugées « même issue » ou « issue compatible », tirées par hachage de
+   (cible, semaine) AVANT de retirer celles qui ont déjà un avis, plus toutes les graves soupçonnées sans avis : un avis ne fait entrer aucune autre
+   carte, la file se vide dans la semaine (revue du 2026-11-21). Le tirage est écrit et testé (`cartesAVerifier`) ; le filtre « À vérifier » de
+   l'onglet Simulé les montre à l'équipe (`JUGE-A-VERIFIER`, fait le 2026-11-21).
 7. Critères de levée d'un site de garde (`h12/juge.md` §5.1, points 1 à 7), **proposés, non appliqués : porte J2 et J4, décision de Simon**. Un site
    se lève quand, sur une même version du routeur : (1) le juge v2 de cette version passe le seuil du point 5 ; (2) au moins 100 étapes mesurables
    sans la garde (300 si la suite peut écrire chez Futurlog ou Shopify), sur des demandes hors du corpus qui a servi à écrire les modèles ;

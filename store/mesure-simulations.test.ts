@@ -159,6 +159,14 @@ describe('fiabilité du juge v2 (H12 e, lot J1f)', () => {
     assert.equal(versionJugeCourante([ligne({ concordance: v2('meme_issue', 'a', '2026-11-19T10:00:00Z') }), ligne({ concordance: v2('meme_issue', 'b', '2026-11-20T10:00:00Z') }),
       ligne({ concordance: { ...conc('concordant'), versionJuge: 'v1-plus-recente', jugeLe: new Date('2026-11-21T10:00:00Z') } })]), 'b');
   });
+  it('versionJugeCourante : égalité exacte de juge_le départagée par l\'identifiant de la concordance (le plus grand), jamais par l\'ordre des lignes', () => {
+    const egal = (versionJuge: string, id: number) => ({ ...v2('meme_issue', versionJuge, '2026-11-20T10:00:00Z'), id });
+    // La concordance d'id 7 est lue en premier, celle d'id 9 en dernier, puis l'ordre inverse : même réponse.
+    assert.equal(versionJugeCourante([ligne({ concordance: egal('a', 9) }), ligne({ concordance: egal('b', 7) })]), 'a');
+    assert.equal(versionJugeCourante([ligne({ concordance: egal('b', 7) }), ligne({ concordance: egal('a', 9) })]), 'a');
+    // Un jugement plus récent l'emporte toujours, quel que soit l'identifiant.
+    assert.equal(versionJugeCourante([ligne({ concordance: { ...v2('meme_issue', 'recent', '2026-11-20T10:00:01Z'), id: 1 } }), ligne({ concordance: egal('a', 9) })]), 'recent');
+  });
   it('couples : laisse, non comparable, bénigne, sans avis et autre version exclus ; accord, faux juste, faux grave comptés', () => {
     const lignes = [
       ...couples(1, 'meme_issue', 'juste'), ...couples(1, 'issue_compatible', 'corriger'), ...couples(1, 'divergence_grave', 'corriger'), ...couples(1, 'divergence_grave', 'juste'),

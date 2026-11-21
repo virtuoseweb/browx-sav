@@ -205,6 +205,11 @@ Navigation : « Jour précédent », « Jour suivant » (absent aujourd'hui), «
   sur des faits datés (`faitsNonDates` faux), et si le juge l'a trouvée concordante (`jugement` lu dans `concordances.ecart`). Raisons ajoutées (`SIMULE.causes`) : sans état (aussi le rang 1 d'une conversation qui en suit une autre du même dossier : l'état n'est pas chaîné entre fils ; garde posée avant tout arrêt affiché),
   divergence (issue `diverge`, hors « laissées »), faits non datés (lecture de commande postérieure de plus d'un jour au message, lecture Shopify vide comprise), non comparable, non jugée. Une réclamation ouverte à l'issue inconnue est une issue à part (`reclamationOuverte`), jamais comptée seule.
   La note `SIMULE.noteBaisse` dit en clair que le nombre peut baisser. Un seul `version_ombre` par dossier (le plus récent) ; un fil sans ligne à cette version est un trou, non un repli. Écart connu : la page du dossier montre encore les rangs des versions plus anciennes que l'onglet ne lit pas (`simule-base.spec.ts` B15, suivi 11).
+- **Simulé, filtre « À vérifier »** (JUGE-A-VERIFIER, `verifier=1`, onglet Simulé seulement, perdu en changeant d'onglet) : contrôle « Voir : Toutes / À vérifier » sous les onglets (« Voir », jamais
+  « Afficher », déjà le bouton du filtre Sujet juste à côté) ; il liste les demandes dont une étape est une carte à vérifier de la semaine (graves soupçonnées sans avis, plus, parmi cinq cartes « même issue » ou
+  « compatible » tirées par empreinte de la clé et de la semaine, celles encore sans avis : le tirage se fait avant de retirer les cartes vues, un avis n'en fait entrer aucune autre, `cartesAVerifier`), lues sur
+  les mêmes lignes que la page Mise en service (`lireSimuleesDeLaVue`, qui passe toujours les cibles de `lireCiblesAVerifier` à `lireLignesSimulees`). Sous ce filtre, le bilan de l'onglet n'est pas affiché.
+  Une liste vide ne montre aucune demande : « Rien à vérifier cette semaine. », ou « Rien à vérifier cette semaine sur ce sujet. » avec un sujet (`phraseVideSimule`).
 - **Simulé** (lot L3, `vue=simule`, dernier onglet) : le mode ombre rendu visible, « comme s'il faisait, mais il ne fait pas ». Vue NON exclusive : elle n'a pas de groupe
   (`GroupeDemandes`, `groupeEnBase`, les comptes et les phrases des cinq onglets ne la connaissent pas), son compte et sa lecture sont dans `lib/simule-base.ts`. Contenu : toutes
   les demandes non ignorées qui ont une décision du routeur, une ligne chacune (nom court de la cliente par la même lecture Shopify que les autres onglets, sujet, ce que le service
@@ -643,6 +648,15 @@ le contrôle des mots interdits ne porte pas sur cette page.
 - **À corriger** : la liste des cartes à corriger de la version courante, avec « Voir la demande ».
 - **Écarts avec ce que l'équipe a fait** : concordance selon le juge et justesse (avis de l'équipe) par flux, type de réponse et règle ; écarts fréquents (10 au plus) ; évolution par version.
   La concordance est à confirmer par Brow.X : elle n'est pas un critère de mise en service. « Ticket manquant » et « ticket en trop » sont des déductions.
+- **Conclusions** (JUGE-CONCLUSIONS, `lib/conclusions-ombre.ts`, pur) : à la suite des sections du juge, six listes groupées et classées par demandes distinctes (puis étapes) : modèles manquants
+  (laissées, l'équipe a répondu sans modèle et sur le fond ; clé intention, processus, thème), modèles existants non choisis (par code), entrées de base manquantes (par thème), valeurs à renseigner
+  (cause du bilan de l'onglet Simulé), lectures incertaines (par motif), divergences à vérifier (graves sans avis) ; puis la liste de travail (action, clé, demandes, étapes, exemples, preuve). Sans version du
+  juge, les listes qui en viennent (modèles manquants, modèles non choisis, entrées de base manquantes, divergences) disent « pas encore mesuré », la liste de travail vide aussi. L'export les reprend
+  liste par liste (`rapportConclusions`, codes et nombres seulement ; clé composée lue « · » comme sur la page, `cleLue`). Page et export passent par `conclusionsDesLignes` (versions courantes tirées des lignes).
+  Une étape sans demande (décision orpheline) est rattachée à la demande d'une autre étape de sa conversation (le filtre la rattache par `dossiers_fils`) ; sans autre étape lue, elle compte pour une demande par conversation, jamais 0. Limites : une même étape peut figurer dans deux ou trois actions de la liste de travail
+  (par exemple « écrire un modèle » et « ajouter une entrée de base » pour une information laissée sans modèle, ou « revoir la lecture ») : additionner les demandes de la liste surestime ce qu'elle rend à
+  l'équipe. Les valeurs à renseigner viennent du bilan de l'onglet Simulé (dernière version de l'ombre de chaque demande), les autres listes de la version courante du routeur par genre ; les deux coïncident
+  tant que l'ombre tourne sur la version courante (non sondé quand elles diffèrent).
 - **Exporter en Markdown (codes seulement)** : `/mise-en-service/export`, administration seulement (401 sans session, 403 pour l'équipe), jamais un texte de cliente ni la note d'un avis.
 
 **Données.** `lireLignesMesure` (`store/revue-simulations.ts`), `miseEnService`, `comparaison`, `rapportComparatif` (`store/mesure-simulations.ts`). Lecture seule.

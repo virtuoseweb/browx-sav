@@ -12,7 +12,10 @@ import { exigerAdmin } from '../../../lib/role.ts';
 import { MISE_EN_SERVICE as M } from '../../../lib/vocabulaire-simulations.ts';
 import { comparaison, fiabiliteJuge, miseEnService, versionJugeCourante } from '../../../../store/mesure-simulations.ts';
 import { etatPartJuste, graviteParType, mesureDuSite, sortiesException } from '../../../../store/mesure-juge.ts';
-import { lirePremiersArrets } from '../../../lib/simule-base.ts';
+import { lireBilanSimule, lirePremiersArrets } from '../../../lib/simule-base.ts';
+import { cleLue, conclusionsDesLignes } from '../../../lib/conclusions-ombre.ts'; // cleLue : « · » entre les champs, point de coupure en vue étroite
+import type { Conclusions, GroupeConclusion } from '../../../lib/conclusions-ombre.ts';
+import type { BilanParcours } from '../../../lib/simule.ts';
 import { RAISONS_SIMULEES, raisonSimulee } from '../../../lib/vocabulaire-categories.ts';
 import type { Comparaison, Comptes, MesureEcarts, MiseEnService } from '../../../../store/mesure-simulations.ts';
 import { lireLignesMesure } from '../../../../store/revue-simulations.ts';
@@ -197,6 +200,54 @@ function Juge({ lues, versions, arrets }: { lues: Lues; versions: MiseEnService[
   );
 }
 
+// Conclusions (JUGE-CONCLUSIONS) : six listes puis la liste de travail ; les exemples renvoient à la demande, comme « À corriger ».
+function Exemples({ g }: { g: GroupeConclusion }) {
+  return <span>{g.exemples.map((x, i) => {
+    const h = lien(x);
+    return <Fragment key={`${x.cible.genre}-${x.cible.id}`}>{i > 0 && ', '}{h === null ? `${x.cible.genre} ${x.cible.id}` : <Link href={h} className="code">{`n° ${x.dossierId}`}</Link>}</Fragment>;
+  })}</span>;
+}
+function ListeConclusion({ id, titre, groupes: gs, mesure }: { id: string; titre: string; groupes: readonly GroupeConclusion[]; mesure: boolean }) {
+  return (
+    <>
+      <h3 className="dm-etiquette">{titre}</h3>
+      {gs.length === 0 ? <p className="caption secondaire" data-conclusions-vide={id}>{mesure ? M.conclusionsAucun : M.pasEncoreMesure}</p> : (
+        <div className="tableau-cadre" data-conclusions={id}>
+          <table className="empilable">
+            <thead><tr>{M.conclusionsColonnes.map((c) => <th key={c} scope="col">{c}</th>)}</tr></thead>
+            <tbody>{gs.map((g) => <tr key={g.cle}><th scope="row" className="cle-code">{cleLue(g.cle)}</th>{cellules(M.conclusionsColonnes, [g.demandes, g.etapes, <Exemples key="e" g={g} />])}</tr>)}</tbody>
+          </table>
+        </div>
+      )}
+    </>
+  );
+}
+function ConclusionsOmbre({ c }: { c: Conclusions }) {
+  return (
+    <Section titre={M.conclusionsTitre} id="mes-conclusions">
+      <p className="caption secondaire">{M.conclusionsNote}</p>
+      {!c.mesure && <EtatVide variante="ligne">{M.conclusionsVide}</EtatVide>}
+      <ListeConclusion id="modeles-manquants" titre={M.conclusionsListes.modelesManquants} groupes={c.modelesManquants} mesure={c.mesure} />
+      <ListeConclusion id="modeles-non-choisis" titre={M.conclusionsListes.modelesNonChoisis} groupes={c.modelesNonChoisis} mesure={c.mesure} />
+      <ListeConclusion id="entrees-manquantes" titre={M.conclusionsListes.entreesManquantes} groupes={c.entreesManquantes} mesure={c.mesure} />
+      <ListeConclusion id="valeurs" titre={M.conclusionsListes.valeursARenseigner} groupes={c.valeursARenseigner} mesure />
+      <ListeConclusion id="lectures-incertaines" titre={M.conclusionsListes.lecturesIncertaines} groupes={c.lecturesIncertaines} mesure />
+      <ListeConclusion id="divergences" titre={M.conclusionsListes.divergences} groupes={c.divergences} mesure={c.mesure} />
+      <h3 className="dm-etiquette">{M.travailTitre}</h3>
+      {c.travail.length === 0 ? <EtatVide variante="ligne">{c.mesure ? M.travailVide : M.conclusionsVide}</EtatVide> : (
+        <div className="tableau-cadre" data-conclusions="travail">
+          <table className="empilable">
+            <thead><tr>{M.travailColonnes.map((t) => <th key={t} scope="col">{t}</th>)}</tr></thead>
+            <tbody>{c.travail.map((t) => (
+              <tr key={`${t.action}|${t.cle}`} data-action={t.action}><th scope="row" className="cle-code">{t.action}</th>{cellules(M.travailColonnes, [cleLue(t.cle), t.demandes, t.etapes, <Exemples key="e" g={t} />, t.preuve], [0, 4])}</tr>
+            ))}</tbody>
+          </table>
+        </div>
+      )}
+    </Section>
+  );
+}
+
 export default async function MiseEnService() {
   await exigerAdmin(); // Espace Simon : l'équipe est renvoyée vers / (lib/role.ts)
   let lues: Awaited<ReturnType<typeof lireLignesMesure>> | null;
@@ -209,6 +260,7 @@ export default async function MiseEnService() {
   const m = miseEnService(lues);
   const c = comparaison(lues, m.versions);
   const arrets = await lirePremiersArrets(base().db).catch(() => null);
+  const bilan: BilanParcours | null = await lireBilanSimule(base().db, null).catch(() => null);
   return (
     <>
       <EnTete titre={M.titre} phrase={M.phrase} actions={<a href="/mise-en-service/export" className="bouton bouton-secondaire" data-export="markdown">{M.exporter}</a>} />
@@ -240,6 +292,8 @@ export default async function MiseEnService() {
         <Ecarts c={c} />
       </Section>
       <Juge lues={lues} versions={m.versions} arrets={arrets} />
+      {bilan === null ? <Section titre={M.conclusionsTitre} id="mes-conclusions"><EtatVide variante="ligne">{M.indisponible}</EtatVide></Section>
+        : <ConclusionsOmbre c={conclusionsDesLignes(lues, bilan)} />}
     </>
   );
 }

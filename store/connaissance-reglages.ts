@@ -6,11 +6,13 @@ export const CLE_RECHERCHE_CONNAISSANCE = 'connaissance_recherche_active';
 export const CLE_RECHERCHES_PAR_EXECUTION = 'connaissance_recherches_par_execution';
 export const CLE_CONNAISSANCE_EN_OMBRE = 'connaissance_ombre_active';
 export const CLE_GESTE_REPONSE_BASE = 'geste_reponse_base';
+// Réponses passées de l'équipe dans la base (H12 h, lot K9, jobs/connaissance-boite.ts) : lecture de la boîte Gmail par un script local, sans IA.
+export const CLE_BOITE_CONNAISSANCE = 'connaissance_boite_active';
 // Contrat partagé avec la refonte des Réglages (H12 g, `reglages-tableau-de-bord.md` §5.3) : trois positions par geste.
 export const POSITIONS_GESTE = ['coupe', 'confirme', 'auto'] as const;
 export type PositionGeste = (typeof POSITIONS_GESTE)[number];
 
-export const CLES_CONNAISSANCE_ADMIN = [CLE_FICHES_CONNAISSANCE, CLE_RECHERCHE_CONNAISSANCE, CLE_CONNAISSANCE_EN_OMBRE] as const;
+export const CLES_CONNAISSANCE_ADMIN = [CLE_FICHES_CONNAISSANCE, CLE_RECHERCHE_CONNAISSANCE, CLE_CONNAISSANCE_EN_OMBRE, CLE_BOITE_CONNAISSANCE] as const;
 export const CLES_CONNAISSANCE = [...CLES_CONNAISSANCE_ADMIN, CLE_RECHERCHES_PAR_EXECUTION, CLE_GESTE_REPONSE_BASE] as const;
 export const RECHERCHES_PAR_EXECUTION_DEFAUT = 20;
 

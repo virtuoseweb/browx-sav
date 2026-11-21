@@ -10,7 +10,7 @@
 // Préfixes « s: », « e: », « d: » : un identifiant ne croise jamais une empreinte. La clé ne quitte pas le serveur (ni attribut, ni clé React).
 import { hrefFicheCliente } from './liaison-demande.ts';
 import type { Vue } from './demandes.ts';
-import { DEMANDES } from './vocabulaire-equipe.ts';
+import { DEMANDES, SIMULE } from './vocabulaire-equipe.ts';
 import type { GroupeDemandes } from './vocabulaire-equipe.ts';
 import { COMPTES_VIDES, additionner, lireSeuilNonReglees, nonReglees } from './demandes-etat.ts';
 import type { ComptesEtat, SeuilNonReglees } from './demandes-etat.ts';
@@ -41,11 +41,19 @@ export function phraseVide(groupe: GroupeDemandes, sujet: string | null, seuil: 
   if (seuil !== null) return sujet !== null ? DEMANDES.nonReglees.videSujet(seuil) : DEMANDES.nonReglees.vide(seuil);
   return sujet !== null ? DEMANDES.videSujet : DEMANDES.vide[groupe];
 }
+// État vide de l'onglet Simulé : avec « À vérifier » et un sujet, la phrase nomme le sujet (il peut rester des étapes à vérifier dans un autre sujet).
+export function phraseVideSimule(verifier: boolean, sujet: string | null): string {
+  if (verifier) return sujet !== null ? SIMULE.aVerifierVideSujet : SIMULE.aVerifierVide;
+  return sujet !== null ? DEMANDES.videSujet : SIMULE.vide;
+}
 // Les réglées n'attendent rien : le même ordre s'y dit « plus anciennes d'abord ».
 export const libelleTri = (tri: Tri, vue: Vue): string =>
   tri === 'recentes' ? DEMANDES.tris.recentes : tri === 'nombre' ? DEMANDES.tris.nombre : vue === 'reglees' ? DEMANDES.tris.anciennes : DEMANDES.tris.attente;
 
-export interface EtatListe { vue: Vue; sujet: string | null; affichage: Affichage; tri: Tri; nonReglees?: SeuilNonReglees | null; page?: number }
+// Filtre « À vérifier » de l'onglet Simulé (JUGE-A-VERIFIER) : `verifier=1` seul l'active ; il n'existe que dans cet onglet.
+export const lireVerifier = (r: Recherche): boolean => seule(r.verifier) === '1';
+
+export interface EtatListe { vue: Vue; sujet: string | null; affichage: Affichage; tri: Tri; nonReglees?: SeuilNonReglees | null; page?: number; verifier?: boolean }
 // Adresse de la liste : seules les valeurs autres que le défaut s'écrivent (`/dossiers` reste `/dossiers`) ; segment, sujet, affichage et tri se
 // suivent d'un contrôle à l'autre.
 export function hrefDemandes(e: EtatListe): string {
@@ -54,6 +62,7 @@ export function hrefDemandes(e: EtatListe): string {
   if (e.sujet !== null) p.set('sujet', e.sujet);
   if (e.nonReglees != null) p.set('nonreglees', String(e.nonReglees));
   if (e.affichage !== AFFICHAGE_PAR_DEFAUT) p.set('affichage', e.affichage);
+  if (e.vue === 'simule' && e.verifier === true) p.set('verifier', '1'); // propre à l'onglet Simulé : un autre onglet ne le garde pas
   if (e.tri !== TRI_PAR_DEFAUT && trisDe(e.affichage).includes(e.tri)) p.set('tri', e.tri); // un tri propre à Par cliente ne suit pas vers Par demande
   if ((e.page ?? 1) > 1) p.set('page', String(e.page));
   const q = p.toString();

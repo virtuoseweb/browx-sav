@@ -28,7 +28,7 @@ export interface GraviteType {
 }
 
 // Concordance v2 de la version du juge demandée (jamais celle d'une autre version, même plus récente) ; null si la ligne n'en a pas.
-const v2De = (l: LigneMesureSimulation, versionJuge: string | null): ConcordanceMesure | null => {
+export const v2De = (l: LigneMesureSimulation, versionJuge: string | null): ConcordanceMesure | null => {
   const c = concordanceDeVersion(l, versionJuge);
   return c !== null && (c.gravite ?? null) !== null ? c : null;
 };
@@ -147,17 +147,20 @@ export function semaineIso(d: Date, fuseau = 'Europe/Paris'): string {
   return `${an}-S${String(semaine).padStart(2, '0')}`;
 }
 
-// Cartes à vérifier : toutes les graves soupçonnées (sans avis), puis cinq cartes « même issue » ou « compatible » sans avis, tirées par empreinte de
-// la clé et de la semaine (stables pour une semaine, changées la suivante).
+// Cartes à vérifier : toutes les graves soupçonnées (sans avis), puis, parmi les cinq cartes « même issue » ou « compatible » tirées par empreinte de la
+// clé et de la semaine, celles qui n'ont pas encore d'avis. Le tirage se fait AVANT de retirer les cartes vues : un avis ne fait entrer aucune autre carte,
+// la file se vide dans la semaine (revue du juge). Une étape jugée en cours de semaine peut entrer dans le tirage si son empreinte passe devant.
 export function cartesAVerifier(lignes: readonly LigneMesureSimulation[], versions: VersionsCourantes, versionJuge: string | null, semaine: string): CarteAVerifier[] {
-  const sansAvis = lignes.filter((l) => estCourante(l, versions) && jugeePar(l, versionJuge) && l.avis.length === 0);
+  const jugees = lignes.filter((l) => estCourante(l, versions) && jugeePar(l, versionJuge));
+  const sansAvis = jugees.filter((l) => l.avis.length === 0);
   const carte = (l: LigneMesureSimulation, raison: CarteAVerifier['raison']): CarteAVerifier =>
     ({ cible: l.cible, dossierId: l.dossierId, type: typeDeReponse(l), cause: v2De(l, versionJuge)!.causeGravite ?? '', raison });
   const g = (l: LigneMesureSimulation) => v2De(l, versionJuge)!.gravite;
   const graves = sansAvis.filter((l) => g(l) === 'divergence_grave').map((l) => carte(l, 'grave'));
   const empreinte = (l: LigneMesureSimulation) => createHash('sha256').update(`${l.cible.genre}:${l.cible.id}|${semaine}`).digest('hex');
-  const echantillon = sansAvis.filter((l) => g(l) === 'meme_issue' || g(l) === 'issue_compatible')
-    .map((l) => ({ l, h: empreinte(l) })).sort((a, b) => a.h.localeCompare(b.h)).slice(0, ECHANTILLON_SEMAINE).map((x) => carte(x.l, 'echantillon'));
+  const echantillon = jugees.filter((l) => g(l) === 'meme_issue' || g(l) === 'issue_compatible')
+    .map((l) => ({ l, h: empreinte(l) })).sort((a, b) => a.h.localeCompare(b.h)).slice(0, ECHANTILLON_SEMAINE)
+    .filter((x) => x.l.avis.length === 0).map((x) => carte(x.l, 'echantillon'));
   return [...graves, ...echantillon];
 }
 

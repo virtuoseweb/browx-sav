@@ -4,13 +4,13 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import {
-  cleCliente, cleClienteBase, clientesRetenues, ficheDeCle, hrefDemandes, libelleTri, lireAffichage, lireNonReglees, lireTri, phraseVide, regrouperParCliente, trisDe,
+  cleCliente, cleClienteBase, clientesRetenues, ficheDeCle, hrefDemandes, libelleTri, lireAffichage, lireNonReglees, lireTri, lireVerifier, phraseVide, phraseVideSimule, regrouperParCliente, trisDe,
 } from './demandes-clientes.ts';
 import type { DemandeACle } from './demandes-clientes.ts';
 import { requeteClientesDuSegment, requeteDemandes, requeteHistoriqueClientes } from './demandes-base.ts';
 import { trouverMotsInterdits } from './mots-equipe.ts';
 import type { ComptesEtat } from './demandes-etat.ts';
-import { DEMANDES } from './vocabulaire-equipe.ts';
+import { DEMANDES, SIMULE } from './vocabulaire-equipe.ts';
 
 const MAINTENANT = new Date('2026-11-15T14:00:00Z');
 const h = (heures: number) => new Date(MAINTENANT.getTime() - heures * 3_600_000);
@@ -214,5 +214,35 @@ describe('requêtes de l’affichage par cliente (forme du SQL)', () => {
     assert.match(q.sql, /row_number\(\) over \(partition by coalesce\('s:'/);
     assert.match(q.sql, /not coalesce\(/);
     assert.ok(q.params.includes('s:42'), 'clés passées en paramètres, jamais écrites dans la requête');
+  });
+});
+
+describe('filtre « À vérifier » de l’onglet Simulé (JUGE-A-VERIFIER)', () => {
+  const base = { sujet: null, affichage: 'demandes', tri: 'recentes', nonReglees: null } as const;
+  it('verifier=1 seul active le filtre ; absent, 0, doublé ou autre chose : toutes les demandes', () => {
+    assert.equal(lireVerifier({ verifier: '1' }), true);
+    assert.equal(lireVerifier({ verifier: ['1', '0'] }), true);
+    for (const v of [undefined, '0', 'oui', '', 'true']) assert.equal(lireVerifier({ verifier: v }), false);
+  });
+  it('adresse : écrit dans l’onglet Simulé seulement, suit la pagination, jamais vers un autre onglet', () => {
+    assert.equal(hrefDemandes({ ...base, vue: 'simule', verifier: true }), '/dossiers?vue=simule&verifier=1');
+    assert.equal(hrefDemandes({ ...base, vue: 'simule', verifier: true, page: 2 }), '/dossiers?vue=simule&verifier=1&page=2');
+    assert.equal(hrefDemandes({ ...base, vue: 'simule', verifier: false }), '/dossiers?vue=simule');
+    assert.equal(hrefDemandes({ ...base, vue: 'a-vous', verifier: true }), '/dossiers');
+    assert.equal(hrefDemandes({ ...base, vue: 'traitees', verifier: true }), '/dossiers?vue=traitees');
+  });
+  it('onglet Simulé vide : « À vérifier » avec un sujet nomme le sujet (il peut rester des étapes ailleurs) ; sans filtre, les phrases de toujours', () => {
+    assert.equal(phraseVideSimule(true, null), 'Rien à vérifier cette semaine.');
+    assert.equal(phraseVideSimule(true, 'retractation'), 'Rien à vérifier cette semaine sur ce sujet.');
+    assert.equal(phraseVideSimule(false, 'retractation'), DEMANDES.videSujet);
+    assert.equal(phraseVideSimule(false, null), SIMULE.vide);
+    // Le contrôle ne répète pas le bouton « Afficher » du filtre Sujet, juste à côté.
+    assert.notEqual(SIMULE.filtre, DEMANDES.afficher);
+    assert.equal(SIMULE.filtre, 'Voir');
+  });
+  it('textes de l’équipe : aucun mot interdit', () => {
+    for (const t of [SIMULE.aVerifier, SIMULE.aVerifierExplication, SIMULE.aVerifierVide, SIMULE.aVerifierVideSujet, SIMULE.toutes, SIMULE.filtre]) assert.deepEqual(trouverMotsInterdits(t), [], t);
+    assert.match(SIMULE.aVerifierExplication, /C’est juste/);
+    assert.doesNotMatch(SIMULE.aVerifierExplication, /hasard/);
   });
 });

@@ -14,7 +14,7 @@ import { concordances } from './schema-simulations.ts';
 import { ecrireConcordance, ecrireSimulation, requeteLignesJuge } from './simulations.ts';
 import { cartesAVerifier, graviteParType } from './mesure-juge.ts';
 import { versionJugeCourante, versionsCourantes } from './mesure-simulations.ts';
-import { lireCartes, lireLignesMesure } from './revue-simulations.ts';
+import { lireCartes, lireLignesMesure, versionJugeEnBase } from './revue-simulations.ts';
 import type { LigneSimulation } from './simulations.ts';
 
 const BRUTE = process.env.SAV_TEST_DATABASE_URL;
@@ -177,5 +177,44 @@ describe('requeteLignesJuge v2 et ecrireConcordance v2 sur Postgres', { skip: UR
     await poser(await idSim('K4', 'v1'), 'J1', 'divergence_grave', 'reponse_a_cote', apres(1));
     const [k4] = (await lireCartes(base.db, ['K4'])).filter((c) => c.cible.genre === 'simulation');
     assert.deepEqual([k4!.concordance!.gravite, k4!.concordance!.courante], ['divergence_grave', false]);
+  });
+
+  it('JUGE-DEPARTAGE-VERSION : égalité exacte de juge_le entre deux cibles (décision d\'id plus petit, simulation écrite après) : la page, la mesure et la carte lisent la même version', async () => {
+    const commun = { processusEquipe: 'suivi_info', intentionTraitee: 'suivi_colis', confiance: 'haute', verdictJuge: 'meme_processus', ecart: 'concordant' as const, reponseEquipeLe: null };
+    const v2 = { codeEquipe: 'T19', gestesEquipe: [], substantielle: true, theme: 'sans_objet', issueEquipe: 'information', issueService: 'information', gravite: 'meme_issue' as const, causeGravite: 'meme_code' as const };
+    const dDec = await decision('E1', 'E1-m'); // décision réelle jugée : sa concordance est écrite la première (id 1)
+    const dSim = await decision('E2', 'E2-m');
+    await ecrireSimulation(base.db, sim(dSim, 'E2', { route: 'modele_brow_x', codeMessage: 'T1', motif: 'modele', reponseEquipeLe: apres(5) }));
+    const idS = await idSim('E2', 'v1');
+    await ecrireConcordance(base.db, { ...commun, cible: { genre: 'decision', id: dDec }, versionJuge: 'JD', v2 });
+    await ecrireConcordance(base.db, { ...commun, cible: { genre: 'simulation', id: idS }, versionJuge: 'JS', v2 }); // id 2, écrite après
+    // Même instant à la milliseconde (une Date ne va pas plus loin), la décision seulement 400 microsecondes plus tard : la lecture SQL brute la dirait plus récente.
+    await base.sql`update concordances set juge_le = '2026-11-20T10:00:00.000500Z'::timestamptz where version_juge = 'JD'`;
+    await base.sql`update concordances set juge_le = '2026-11-20T10:00:00.000100Z'::timestamptz where version_juge = 'JS'`;
+    const lignes = await lireLignesMesure(base.db);
+    assert.equal(await versionJugeEnBase(base.db), 'JS', 'la plus grande identité l\'emporte à égalité');
+    assert.equal(versionJugeCourante(lignes), 'JS', 'la mesure lit la même version que la page');
+    const [carte] = (await lireCartes(base.db, ['E2'])).filter((c) => c.cible.genre === 'simulation');
+    assert.equal(carte!.concordance!.courante, true, 'la carte de la simulation montre un jugement courant');
+  });
+
+  it('JUGE-DEPARTAGE-VERSION, mêmes cibles : une décision jugée puis remplacée par sa simulation de rang 1 ne fixe la version ni de la page ni de la carte', async () => {
+    const commun = { processusEquipe: 'suivi_info', intentionTraitee: 'suivi_colis', confiance: 'haute', verdictJuge: 'meme_processus', ecart: 'concordant' as const, reponseEquipeLe: null };
+    const v2 = { codeEquipe: 'T19', gestesEquipe: [], substantielle: true, theme: 'sans_objet', issueEquipe: 'information', issueService: 'information', gravite: 'divergence_grave' as const, causeGravite: 'reponse_a_cote' as const };
+    const dA = await decision('R1', 'R1-m');
+    await ecrireSimulation(base.db, sim(dA, 'R1', { route: 'modele_brow_x', codeMessage: 'T1', motif: 'modele', reponseEquipeLe: apres(5) }));
+    await ecrireConcordance(base.db, { ...commun, cible: { genre: 'simulation', id: await idSim('R1', 'v1') }, versionJuge: 'JA', v2 });
+    await base.sql`update concordances set juge_le = ${apres(10).toISOString()}::timestamptz where version_juge = 'JA'`;
+    // Décision élargie jugée plus tard par JB ; ensuite l'ombre écrit sa simulation de rang 1 avec la réponse de l'équipe : la décision n'a plus de carte ni de ligne.
+    const dB = await decision('R2', 'R2-m');
+    await ecrireConcordance(base.db, { ...commun, cible: { genre: 'decision', id: dB }, versionJuge: 'JB', v2 });
+    await base.sql`update concordances set juge_le = ${apres(20).toISOString()}::timestamptz where version_juge = 'JB'`;
+    await ecrireSimulation(base.db, sim(dB, 'R2', { route: 'modele_brow_x', codeMessage: 'T1', motif: 'modele', reponseEquipeLe: apres(25), calculeLe: apres(30) }));
+    const lignes = await lireLignesMesure(base.db);
+    assert.ok(!lignes.some((l) => l.cible.genre === 'decision' && l.cible.id === dB), 'la décision remplacée n’est pas une ligne de mesure');
+    assert.equal(versionJugeCourante(lignes), 'JA');
+    assert.equal(await versionJugeEnBase(base.db), 'JA', 'la page et la carte lisent les mêmes cibles que la mesure');
+    const [carte] = (await lireCartes(base.db, ['R1'])).filter((c) => c.cible.genre === 'simulation');
+    assert.equal(carte!.concordance!.courante, true, 'la carte A, comptée sous JA par la page et le filtre, se dit courante');
   });
 });

@@ -3,6 +3,8 @@
 // et le canvas ne le lisent jamais (jobs/ombre-isolement.test.ts). Aucun texte de cliente : codes, identifiants, dates, et la note courte de la personne
 // qui donne son avis. L'application lit `simulations`, écrite par le pas d'ombre ; elle ne lit jamais la table de la première lecture (garde de source).
 import { and, asc, desc, eq, inArray, isNotNull, isNull, not, like, or, sql } from 'drizzle-orm';
+import type { SQL } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import type { CodeAction, CodeMessage } from '../core/route/types.ts';
 import type { Db } from './db.ts';
 import { exigerAuteur } from './reglages.ts';
@@ -79,10 +81,29 @@ export interface CarteLue {
 
 const RE_EXECUTEUR = `^(${PREFIXES_EXECUTEUR.join('|')}):`;
 
-// Version courante du juge v2 : celle de la concordance à gravité écrite la plus récente (même règle que versionJugeCourante sur les lignes de mesure).
+// Cibles de la mesure (lireLignesMesure), une seule définition pour la mesure et la version courante des cartes (versionJugeEnBase) : la simulation de rang 1
+// sans réponse d'une décision élargie (première décision autre que fil_humain) ne compte pas ; une décision élargie dont la simulation de rang 1 a sa réponse
+// est remplacée par elle et ne compte plus.
+type TableDecisions = typeof decisions;
+const elargie = (d: TableDecisions): SQL => not(and(eq(d.motif, 'fil_humain'), eq(d.route, 'exception'))!);
+const simulationMesuree = (sim: typeof simulations, d: TableDecisions): SQL => not(and(eq(sim.rang, 1), isNull(sim.reponseEquipeLe), elargie(d))!);
+const decisionRemplacee = (d: TableDecisions): SQL => and(elargie(d),
+  sql`exists (select 1 from ${simulations} where ${simulations.decisionId} = ${d.id} and ${simulations.rang} = 1 and ${simulations.reponseEquipeLe} is not null)`)!;
+
+// Version courante du juge v2 : celle de la concordance à gravité écrite la plus récente ; égalité à la milliseconde (précision d'une Date) : l'identifiant le plus
+// grand. Même règle que versionJugeCourante sur les lignes de mesure (store/mesure-simulations.ts), sur les MÊMES cibles (écart écrit, simulation ou décision
+// comptée par la mesure) : une décision jugée puis remplacée par sa simulation ne fixe jamais la version des cartes (revue du juge, JUGE-DEPARTAGE-VERSION).
 export async function versionJugeEnBase(db: Lecture): Promise<string | null> {
-  const [l] = await db.select({ v: concordances.versionJuge }).from(concordances).where(isNotNull(concordances.gravite))
-    .orderBy(desc(concordances.jugeLe), desc(concordances.id)).limit(1);
+  const sim = alias(simulations, 'vj_sim');
+  const dSim = alias(decisions, 'vj_dsim');
+  const dDec = alias(decisions, 'vj_ddec');
+  const [l] = await db.select({ v: concordances.versionJuge }).from(concordances)
+    .leftJoin(sim, eq(sim.id, concordances.simulationId)).leftJoin(dSim, eq(dSim.id, sim.decisionId)).leftJoin(dDec, eq(dDec.id, concordances.decisionId))
+    .where(and(isNotNull(concordances.gravite), isNotNull(concordances.ecart), or(
+      and(isNotNull(dSim.id), simulationMesuree(sim as unknown as typeof simulations, dSim as unknown as TableDecisions)),
+      and(isNotNull(dDec.id), not(decisionRemplacee(dDec as unknown as TableDecisions))),
+    )))
+    .orderBy(desc(sql`date_trunc('milliseconds', ${concordances.jugeLe})`), desc(concordances.id)).limit(1);
   return l?.v ?? null;
 }
 
@@ -273,8 +294,10 @@ export interface LigneMesureSimulation {
 }
 // Juge v2 (H12 e, lot J1f) : champs nuls ou absents pour une concordance v1 (gravité nulle).
 export interface ConcordanceMesure {
+  id?: number; // identifiant de la concordance : départage une égalité exacte de juge_le (versionJugeCourante)
   ecart: Ecart;
   processusEquipe: string | null;
+  intentionTraitee?: string | null; // intention traitée par l'équipe, lue par le juge (groupe « modèle à écrire » des conclusions)
   verdictJuge: string;
   versionJuge: string;
   codeEquipe?: string | null;
@@ -296,7 +319,7 @@ export async function lireLignesMesure(db: Lecture): Promise<LigneMesureSimulati
       issueBase: sql<string | null>`(select rb.issue from reponses_base rb where rb.simulee and rb.fil_id = ${simulations.filId} and rb.rang = ${simulations.rang} and rb.version_ombre = ${simulations.versionOmbre} limit 1)`,
     }).from(simulations).innerJoin(decisions, eq(decisions.id, simulations.decisionId))
       // Même règle que les cartes : la simulation de rang 1 sans réponse d'une décision élargie (première décision autre que fil_humain) ne compte pas, la décision reste.
-      .where(not(and(eq(simulations.rang, 1), isNull(simulations.reponseEquipeLe), not(and(eq(decisions.motif, 'fil_humain'), eq(decisions.route, 'exception'))!))!))
+      .where(simulationMesuree(simulations, decisions))
       .orderBy(asc(simulations.id)),
     db.select({
       id: decisions.id, filId: decisions.filId, route: decisions.route, codeMessage: decisions.codeMessage, actions: decisions.actions, regle: decisions.regle, motif: decisions.motif,
@@ -304,8 +327,7 @@ export async function lireLignesMesure(db: Lecture): Promise<LigneMesureSimulati
     }).from(decisions).leftJoin(dossiers, eq(dossiers.id, decisions.dossierId)).where(and(or(
       sql`exists (select 1 from ${avisSimulations} where ${avisSimulations.decisionId} = ${decisions.id})`,
       sql`exists (select 1 from ${concordances} where ${concordances.decisionId} = ${decisions.id})`,
-    ), not(and(not(and(eq(decisions.motif, 'fil_humain'), eq(decisions.route, 'exception'))!),
-      sql`exists (select 1 from ${simulations} where ${simulations.decisionId} = ${decisions.id} and ${simulations.rang} = 1 and ${simulations.reponseEquipeLe} is not null)`)!))).orderBy(asc(decisions.id)),
+    ), not(decisionRemplacee(decisions)))).orderBy(asc(decisions.id)),
     db.select().from(avisSimulations).orderBy(asc(avisSimulations.id)),
     db.select().from(concordances).where(isNotNull(concordances.ecart)).orderBy(asc(concordances.jugeLe), asc(concordances.id)),
   ]);
@@ -321,7 +343,7 @@ export async function lireLignesMesure(db: Lecture): Promise<LigneMesureSimulati
   for (const c of lConc) {
     const k = cleDeCible(c.decisionId !== null ? { genre: 'decision', id: c.decisionId } : { genre: 'simulation', id: c.simulationId! });
     const lue: ConcordanceMesure = {
-      ecart: c.ecart, processusEquipe: c.processusEquipe, verdictJuge: c.verdictJuge, versionJuge: c.versionJuge, codeEquipe: c.codeEquipe, gestesEquipe: c.gestesEquipe,
+      id: c.id, ecart: c.ecart, processusEquipe: c.processusEquipe, intentionTraitee: c.intentionTraitee, verdictJuge: c.verdictJuge, versionJuge: c.versionJuge, codeEquipe: c.codeEquipe, gestesEquipe: c.gestesEquipe,
       substantielle: c.substantielle, theme: c.theme, issueEquipe: c.issueEquipe, issueService: c.issueService, gravite: c.gravite, causeGravite: c.causeGravite, jugeLe: c.jugeLe,
     };
     concDe.set(k, lue);

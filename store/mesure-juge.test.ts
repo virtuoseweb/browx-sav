@@ -98,6 +98,17 @@ describe('mesure du juge v2', () => {
     assert.ok(a.every((c) => lignes.find((l) => l.cible.id === c.cible.id)!.avis.length === 0));
     assert.doesNotMatch(readFileSync(new URL('./mesure-juge.ts', import.meta.url), 'utf8'), /Math\.random/);
   });
+  it('cartesAVerifier : un avis donné sur une carte de l\'échantillon n\'en fait entrer aucune autre la même semaine (la file se vide)', () => {
+    const lignes = Array.from({ length: 12 }, () => ligne({ concordance: conc('meme_issue', 'meme_code') }));
+    const v = versionsCourantes(lignes);
+    const avant = cartesAVerifier(lignes, v, 'jv2', '2026-S47').map((c) => c.cible.id);
+    assert.equal(avant.length, ECHANTILLON_SEMAINE);
+    const vues = new Set(avant.slice(0, 2));
+    const apres = cartesAVerifier(lignes.map((l) => (vues.has(l.cible.id) ? { ...l, avis: [juste] } : l)), v, 'jv2', '2026-S47').map((c) => c.cible.id);
+    assert.deepEqual(apres, avant.slice(2), 'les trois restantes, aucune nouvelle');
+    const toutes = cartesAVerifier(lignes.map((l) => (avant.includes(l.cible.id) ? { ...l, avis: [juste] } : l)), v, 'jv2', '2026-S47');
+    assert.deepEqual(toutes, [], 'les cinq vues : rien à vérifier cette semaine');
+  });
   it('semaineIso : semaine de Paris (dimanche soir UTC = lundi à Paris)', () => {
     assert.equal(semaineIso(new Date('2026-11-21T10:00:00Z')), '2026-S47');
     assert.equal(semaineIso(new Date('2026-11-22T23:30:00Z')), '2026-S48');
