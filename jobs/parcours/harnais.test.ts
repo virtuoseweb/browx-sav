@@ -1000,12 +1000,15 @@ export async function bilanFinal(h: BaseHarnais, m: Monde, o: { exceptions?: rea
   const filsDeDossier = (await h.sql`select dossier_id, fil_id from dossiers_fils where fil_id = any(${fils})`).reduce((a, x) => a.set(x.dossier_id as number, [...a.get(x.dossier_id as number) ?? [], x.fil_id as string]), new Map<number, string[]>());
   // Revue de la vague 4 : un ticket `cree` doit avoir une voie de levée réelle ; une réclamation ouverte ne suffit pas. Le F6 d'une annulation conclue (geste `fait`
   // ou `trop_tard`, Futurlog a répondu) n'en a plus aucune : il se lève dans la transaction de l'issue du geste, sinon le dossier ne se clôt jamais.
+  // V5-F7-NON-LEVE : même règle pour le F7 d'un geste d'adresse conclu (`fait` ou `trop_tard`). Un F7 sans geste conclu reste levé par le clic d'équipe.
   for (const t of await h.sql`select t.code_action, t.statut, t.dossier_id, c.reclamation_depuis is not null as reclamation,
-      exists (select 1 from gestes g where g.dossier_id = t.dossier_id and g.commande = t.commande and g.type = 'annulation' and g.etat in ('fait', 'trop_tard')) as annulation_conclue
+      exists (select 1 from gestes g where g.dossier_id = t.dossier_id and g.commande = t.commande and g.type = 'annulation' and g.etat in ('fait', 'trop_tard')) as annulation_conclue,
+      exists (select 1 from gestes g where g.dossier_id = t.dossier_id and g.commande = t.commande and g.type = 'adresse' and g.etat in ('fait', 'trop_tard')) as adresse_conclue
     from tickets t left join conversations c on c.dossier_id = t.dossier_id
     where t.commande = any(${commandes}) and t.statut in ('prevu', 'cree')`) {
     if (t.statut === 'prevu') k.push(`etape_oubliee:ticket_prevu:${t.code_action}`);
     else if (t.code_action === 'F6' && t.annulation_conclue === true) k.push('etape_oubliee:ticket_sans_levee:F6');
+    else if (t.code_action === 'F7' && t.adresse_conclue === true) k.push('etape_oubliee:ticket_sans_levee:F7');
     else if (!t.reclamation && !aTraiter.some((x) => (filsDeDossier.get(t.dossier_id as number) ?? []).includes(x.filId))) k.push(`etape_oubliee:ticket_ouvert_sans_suite:${t.code_action}`);
   }
   // 3. Conversations : un état terminal ou une attente nommée.

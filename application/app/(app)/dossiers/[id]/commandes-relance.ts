@@ -134,7 +134,7 @@ export async function reglerReclamationAction(f: FormData): Promise<void> {
   let cible: string;
   try {
     const issue = await reglerReclamation(base().db, { auteur: adresse, dossierId, ticketId: id, verifie: champ(f, 'verifie') === 'oui' });
-    cible = issue === 'leve' ? `${retour}?manuel=reclamation_reglee` : `${retour}?refus=reclamation_plus_ouverte`;
+    cible = issue === 'leve' ? `${retour}?manuel=reclamation_reglee` : `${retour}?refus=${issue === 'geste_en_cours' ? 'reclamation_geste_en_cours' : 'reclamation_plus_ouverte'}`;
   } catch (e) {
     if (!(e instanceof RefusReglage)) throw e;
     cible = `${retour}?refus=${e.code === 'verification_requise' ? 'verification_reclamation' : e.code}`;

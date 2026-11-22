@@ -9,7 +9,7 @@ import { lireConversation, poserConversation } from './conversations.ts';
 import { ouvrir } from './db.ts';
 import { requeteCloreInactifs } from './dossiers.ts';
 import { RefusReglage } from './reglages.ts';
-import { reglerReclamation, suivreReclamationsLivrees } from './suivi-reclamation.ts';
+import { CODES_REGLABLES, reglerReclamation, suivreReclamationsLivrees } from './suivi-reclamation.ts';
 import { requeteTicketsDes } from './vue-client.ts';
 
 const URL_BASE = process.env.SAV_TEST_DATABASE_URL;
@@ -80,6 +80,57 @@ describe('« Réclamation réglée » sur base jetable', { skip: locale ? false 
     const t4 = await ticket(d, 'F4', 'cree', '#29103', '300013');
     const ta = await ticket(d, 'F3', 'ambigu', '#29104', '300014');
     for (const id of [t4, ta]) assert.equal(await reglerReclamation(base.db, { auteur: EQUIPE, dossierId: d, ticketId: id, verifie: true }), 'plus_ouvert');
+  });
+
+  it('V5-F7-NON-LEVE : un ticket F7 `cree` sans geste se lève par « Réclamation réglée » (constat_equipe), réclamation levée ; la liste des tickets réglables le dit', async () => {
+    assert.ok((CODES_REGLABLES as readonly string[]).includes('F7'));
+    const d = await dossier();
+    const t = await ticket(d, 'F7', 'cree', '#29107', '300071');
+    assert.equal(await reglerReclamation(base.db, { auteur: EQUIPE, dossierId: d, ticketId: t, verifie: true }), 'leve');
+    assert.deepEqual({ ...await ligne(t) }, { statut: 'leve', detail: 'constat_equipe' });
+    assert.equal((await lireConversation(base.db, d))?.etat.reclamationDepuis, null);
+  });
+
+  // F7-REGLABLE-GESTE-OUVERT (corrections de la vague 5) : un F7 dont le geste d'adresse réel (même dossier, même commande) n'est pas conclu attend ce geste :
+  // « Réclamation réglée » est refusé (`geste_en_cours`), le F7 reste `cree`, la réclamation ouverte (le dossier ne se clôt pas à J+31), la page cache le bouton.
+  // Geste conclu (`sans_objet`, repris) ou simulé : le clic lève, comme un F7 sans geste. Une autre commande ne bloque pas.
+  it('F7-REGLABLE-GESTE-OUVERT : F7 dont le geste d\'adresse est en cours : refus `geste_en_cours`, F7 `cree`, réclamation ouverte, ticket lu `gesteEnCours` ; conclu : levé', async () => {
+    const d = await dossier();
+    const t = await ticket(d, 'F7', 'cree', '#29108', '300081');
+    const [x] = await base.sql`select decision_id from tickets where id = ${t}`;
+    const geste = async (commande: string) => (await base.sql`insert into gestes (dossier_id, decision_id, fil_id, message_gmail, commande, type, voie, simule, etat, etape, position, confirme_par, confirme_le, ticket_id)
+      values (${d}, ${x!.decision_id}, 'a2a2a2a2a2a2a2a2', 'm0', ${commande}, 'adresse', 'ticket_f7', false, 'attente_futurlog', 'attente_constat_f7', 'confirme', ${EQUIPE}, now(), ${t}) returning id`)[0]!.id as number;
+    // Témoins : geste simulé (ombre) de la même commande, puis (plus bas) geste réel d'une autre commande : aucun ne retient le clic.
+    await base.sql`insert into gestes (dossier_id, decision_id, fil_id, message_gmail, commande, type, voie, simule, etat, position)
+      values (${d}, ${x!.decision_id}, 'a2a2a2a2a2a2a2a2', 'm0', '#29108', 'adresse', 'ticket_f7', true, 'a_confirmer', 'ombre')`;
+    assert.deepEqual((await requeteTicketsDes(base.db, [d])).map((r) => r.gesteEnCours), [false], 'témoins seuls : rien en cours');
+    const g = await geste('#29108');
+    assert.equal(await reglerReclamation(base.db, { auteur: EQUIPE, dossierId: d, ticketId: t, verifie: true }), 'geste_en_cours');
+    assert.deepEqual({ ...await ligne(t) }, { statut: 'cree', detail: null });
+    assert.notEqual((await lireConversation(base.db, d))?.etat.reclamationDepuis, null);
+    assert.equal((await base.sql`select count(*)::int as n from journal_reglages`)[0]!.n, 0);
+    assert.deepEqual((await requeteTicketsDes(base.db, [d])).map((r) => r.gesteEnCours), [true]);
+    await base.sql`update gestes set commande = '#29109' where id = ${g}`;
+    assert.deepEqual((await requeteTicketsDes(base.db, [d])).map((r) => r.gesteEnCours), [false], 'autre commande : rien en cours');
+    await base.sql`update gestes set commande = '#29108' where id = ${g}`;
+    for (const etat of ['confirme', 'ambigu']) {
+      await base.sql`update gestes set etat = ${etat}, detail = ${etat === 'ambigu' ? 'ticket_f7_ambigu' : null} where id = ${g}`;
+      assert.equal(await reglerReclamation(base.db, { auteur: EQUIPE, dossierId: d, ticketId: t, verifie: true }), 'geste_en_cours', etat);
+    }
+    await base.sql`update gestes set etat = 'sans_objet', etape = null, detail = 'repris', sans_objet_le = now() where id = ${g}`;
+    assert.deepEqual((await requeteTicketsDes(base.db, [d])).map((r) => r.gesteEnCours), [false]);
+    assert.equal(await reglerReclamation(base.db, { auteur: EQUIPE, dossierId: d, ticketId: t, verifie: true }), 'leve');
+    assert.deepEqual({ ...await ligne(t) }, { statut: 'leve', detail: 'constat_equipe' });
+  });
+
+  it('F7-REGLABLE-GESTE-OUVERT : un F1 n\'est jamais lu `gesteEnCours`, même avec un geste d\'adresse ouvert sur sa commande', async () => {
+    const d = await dossier();
+    const t = await ticket(d, 'F1', 'cree', '#29110', '300091');
+    const [x] = await base.sql`select decision_id from tickets where id = ${t}`;
+    await base.sql`insert into gestes (dossier_id, decision_id, fil_id, message_gmail, commande, type, voie, simule, etat, etape, position, confirme_par, confirme_le, ticket_id)
+      values (${d}, ${x!.decision_id}, 'a2a2a2a2a2a2a2a2', 'm0', '#29110', 'adresse', 'ticket_f7', false, 'attente_futurlog', 'attente_constat_f7', 'confirme', ${EQUIPE}, now(), ${t})`;
+    assert.deepEqual((await requeteTicketsDes(base.db, [d])).map((r) => r.gesteEnCours), [false]);
+    assert.equal(await reglerReclamation(base.db, { auteur: EQUIPE, dossierId: d, ticketId: t, verifie: true }), 'leve');
   });
 
   it('fiche du dossier : `mailsALire` compte les réponses de Futurlog du ticket reçues après sa création, hors accusés `recue`, hors autre dossier', async () => {

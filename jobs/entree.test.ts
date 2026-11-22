@@ -188,7 +188,19 @@ describe('analyserFil : formulaire Shopify', () => {
     assert.equal(f.expediteur.nomAffichage, null);
     assert.equal(f.exclusion, null);
     assert.deepEqual(numerosCites(f, null, null), ['#15400']);
+    assert.equal(f.expediteur.adresseBrowX, false, 'une cliente : pas une adresse Brow.X');
     assert.equal(texteUnite(f).includes('Prénom Fictif'), false);
+  });
+
+  it('R11 b : un formulaire au Reply-To Brow.X (la boîte, ou une autre adresse de son domaine) porte adresseBrowX ; une boîte sur un webmail ne rend pas tout son domaine Brow.X', () => {
+    const deReplyTo = (adresse: string, boite = BOITE) => analyserFil(fil(msg({ de: 'mailer@shopify.com', objet: 'Nouveau message de client le 09/11/2026', texte: FORMULAIRE, repondreA: { nom: '', adresse } })), boite);
+    for (const a of [BOITE, 'commercial@browx.example', 'Commercial@BROWX.example']) {
+      const r = deReplyTo(a);
+      assert.equal(r.type, 'retenu');
+      assert.equal(r.type === 'retenu' && r.fil.expediteur.adresseBrowX, true, a);
+    }
+    const autre = deReplyTo('quelquun@gmail.com', 'sav.browx@gmail.com');
+    assert.equal(autre.type === 'retenu' && autre.fil.expediteur.adresseBrowX, false, 'boîte sur un webmail : tout le domaine n\'est pas Brow.X');
   });
 
   it('constat 21 : libellé inconnu ou catégorie absente sur le format actuel : non conforme', () => {

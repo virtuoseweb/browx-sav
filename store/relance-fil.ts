@@ -198,3 +198,20 @@ export async function faitsFreresDuManuel(db: Pick<Db, 'execute'>, id: number, d
   const [r] = await db.execute(requeteFaitsFreresDuManuel(id, depuis));
   return r === undefined ? null : faitsDe(r as Record<string, unknown>);
 }
+
+// S4-HUMAIN-SANS-NUMERO-DECISION (décision par délégation, docs/decisions-delegation.md) : les fils de la MÊME cliente (même demandeur haché que la ligne d'envoi)
+// que l'équipe a repris sans qu'ils citent aucun n° (décision `fil_humain`, aucun n° extrait), décidés depuis `depuis`, rattachés ou non au dossier du fil de
+// la ligne. Corrections de la vague 5 (décision par délégation, à vérifier par Simon) : une seule ancre, la fenêtre, pour les deux voies ; un fil repris rattaché au
+// même dossier n'est plus laissé à la seule règle du dossier, qui ne compte que les réponses postérieures au message de la cliente (sinon la réponse automatique
+// partait quand l'équipe avait répondu juste avant). store/dossiers.ts ne rattache jamais sur le seul demandeur : cette lecture ne crée aucun lien,
+// elle ne sert qu'à relire ces fils dans Gmail (jobs/actions.ts) et à retenir la réponse automatique si l'équipe y a déjà répondu. null : ligne inconnue.
+export function requeteFilsReprisSansNumero(id: number, depuis: Date): SQL {
+  return sql`select distinct "rs_d"."fil_id" as "fil_id" from "envois" as "rs_e"
+    inner join "decisions" as "rs_d" on "rs_d"."demandeur_hache" = "rs_e"."demandeur_hache" and "rs_d"."fil_id" <> "rs_e"."fil_id"
+    where "rs_e"."id" = ${id} and "rs_e"."demandeur_hache" is not null and "rs_d"."motif" = 'fil_humain' and cardinality("rs_d"."numeros_extraits") = 0
+      and "rs_d"."decide_le" >= ${iso(depuis)}
+    order by 1`;
+}
+export async function filsReprisSansNumero(db: Pick<Db, 'execute'>, id: number, depuis: Date): Promise<string[]> {
+  return (await db.execute(requeteFilsReprisSansNumero(id, depuis))).map((r) => String((r as Record<string, unknown>).fil_id));
+}

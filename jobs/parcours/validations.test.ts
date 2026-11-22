@@ -327,7 +327,7 @@ describe('parcours des validations sur base jetable', { skip: locale ? false : '
       assert.equal(r.clic6, '/remboursements?action=constat');
       assert.deepEqual(de('attente')['#39206']!.g, ['adresse:confirme:attente_transporteur:-']);
       assert.deepEqual(de('attente')['#39206']!.e, []);
-      assert.deepEqual(de('cinquieme')['#39206'], { d: ['exception:-:intention_modification_sans_flux', 'exception:-:geste_saisie_adresse_attendue'], e: ['T58'], g: ['adresse:fait:-:-'], t: ['F7:cree'] });
+      assert.deepEqual(de('cinquieme')['#39206'], { d: ['exception:-:intention_modification_sans_flux', 'exception:-:geste_saisie_adresse_attendue'], e: ['T58'], g: ['adresse:fait:-:-'], t: ['F7:leve'] }); // V5-F7-NON-LEVE : adresse_faite, levé dans la transaction de l'issue du geste (jobs/actions.ts)
       assert.equal(appels('creerTicket', '#39206'), 1);
       assert.deepEqual(r.t58, ['CPR_72A']);
       assert.equal(r.fuite6, 0);

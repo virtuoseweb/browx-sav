@@ -4,9 +4,9 @@
 //    fermées elles laissent celle d'avant ;
 // 2. référence : positions ouvertes et texte de T66 validé, le vrai passage décide T66 sur la réponse de la cliente après T2 et l'envoie ;
 // 3. l'ombre sur une conversation équivalente (l'équipe y a repris la main, aucun envoi du service) : elle n'écrit rien dehors (aucun envoi, ticket, brouillon, aucune
-//    autre table que ses lignes) ; limite mesurée OMBRE-T66-RECLAMATION-ABSENTE : elle ne route PAS T66 (rang 2 : reponse_apres_modele), parce que le rejeu ne lit aucune
-//    réclamation (jobs/passage.ts : `reclamations` jamais en rejeu ; l'état simulé porte `ticketF1`, pas la réclamation). Le test épingle cette mesure : le jour où l'ombre
-//    lira la réclamation, il rougira et devra être réécrit sur T66.
+//    autre table que ses lignes) ; OMBRE-T66-RECLAMATION-ABSENTE : elle route T66 comme le passage (rang 2, après T2 et F1 simulés), positions ouvertes et texte validé ;
+//    inchangée réglages fermés (même décision que le passage fermé). Le rejeu ne lit pas de ticket en base : la réclamation vient de l'état simulé (F1 du rang 1,
+//    sur l'unique n° lu du fil ; jobs/entree.ts reclamationsDeSimule).
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { empreinteModele, fichierDuModele, lireMd } from '../../core/modeles.ts';
@@ -33,9 +33,10 @@ function demande(m: Monde, fil: string, cliente: string, numero: string): void {
     commande: commande(`#${numero}`, cliente), expedition: expedition(`#${numero}`, 40, { expedieLe: new Date(Date.now() - 6 * JOUR_MS) }),
   });
 }
-// Réponse de la cliente dans le même fil (sans n° : le classifieur n'en rend aucun).
-function suite(m: Monde, fil: string): void {
-  m.classements.push({ texte: SUITE, sortie: classement({ intention: 'suivi_colis', numero: null, passages: [SUITE] }) });
+// Réponse de la cliente dans le même fil. Par le passage, l'unité ne porte que ce message (sans n° : le classifieur n'en rend aucun). En rejeu, l'ombre lit
+// tous les messages de la cliente (ceux de l'équipe sont retirés) : le texte vu par le classifieur cite aussi le n° du premier message, qu'il rend.
+function suite(m: Monde, fil: string, numero: string | null = null): void {
+  m.classements.push({ texte: SUITE, sortie: classement({ intention: 'suivi_colis', numero, passages: [SUITE] }) });
   const premier = m.fils.get(fil)!.messages[0]!;
   m.ecrireMessage(fil, { ...premier, id: `${fil}m2`, date: Date.now(), texte: SUITE, entetes: { ...premier.entetes, 'message-id': `<${fil}m2@exemple.test>` } });
 }
@@ -120,7 +121,7 @@ describe('positions de réponse : version du passage, T66 au passage et à l\'om
     });
   });
 
-  describe('l\'ombre, mêmes positions et même texte : rien d\'écrit dehors ; elle ne route pas T66 (OMBRE-T66-RECLAMATION-ABSENTE)', () => {
+  describe('l\'ombre, mêmes positions et même texte : rien d\'écrit dehors ; elle route T66 comme le passage (OMBRE-T66-RECLAMATION-ABSENTE)', () => {
     const fil = 'e0b000000000b001';
     const cliente = 'ombre-un@exemple.test';
     let m: Monde;
@@ -151,7 +152,7 @@ describe('positions de réponse : version du passage, T66 au passage et à l\'om
       await h.horloge.avancer(1_800_000);
       equipe(m, fil, cliente, 'e1');
       await h.horloge.avancer(1_800_000);
-      suite(m, fil);
+      suite(m, fil, '29602');
       await h.horloge.avancer(1_800_000);
       equipe(m, fil, cliente, 'e2');
       await h.horloge.aller(creneauSuivant(new Date(), 11));
@@ -177,8 +178,136 @@ describe('positions de réponse : version du passage, T66 au passage et à l\'om
       assert.deepEqual(apres, avant);
       assert.deepEqual([m.envoyes.length, m.tickets.length, m.violations], [0, 0, []]);
     });
-    it('rang 1 : T2 ; rang 2, après T2 simulée : reponse_apres_modele, jamais T66 (limite OMBRE-T66-RECLAMATION-ABSENTE, mesurée avec les deux positions ouvertes)', () => {
-      assert.deepEqual(simulations, [[1, 'T2', 'colis_immobile_reclamation'], [2, null, 'reponse_apres_modele']]);
+    it('l\'ombre route T66 comme le passage : rang 1 T2 (F1 simulé), rang 2 T66 sur la réclamation simulée, route du jour ouverte', () => {
+      assert.deepEqual(simulations, [[1, 'T2', 'colis_immobile_reclamation'], [2, 'T66', 'reclamation_en_cours']]);
+    });
+  });
+
+  // OMBRE-T66-RELECTURE-AB (corrections de la vague 5) : le rejeu relisait la réclamation simulée sur les n° lus après A et B (jobs/passage.ts) ; aucun mutant ne
+  // tuait cette relecture. Elle ne change la décision que si A ou B rend un n° absent du texte (le rejeu ne lit ni n° de la base, ni attente, ni validation) :
+  // deux n° lus, aucune réclamation, et le rang 2 sortait en `reponse_apres_modele`. Le passage, lui, lit les réclamations par n° et garde celle du n° du texte :
+  // il atteint le contrôle des n° et sort en `divergence_numero_ab` (A ou B seul) ou `ecart_numero_schema_code` (les deux). Mesuré ici, référence comprise ;
+  // la relecture est retirée, la réclamation du rejeu se lit sur les n° du texte seuls (mutant « relecture remise » : rouge).
+  describe('référence : le vrai passage, B rend un n° que le texte ne cite pas : divergence_numero_ab (OMBRE-T66-RELECTURE-AB)', () => {
+    const fil = 'e0d000000000d00f';
+    let decisions: (string | null)[][] = [];
+    before(async () => {
+      await remettreAZero(h);
+      await toutAutomatique(h, { ...OUVERTES, lecture_pieces_active: 'non' });
+      await validerT66(h);
+      let m: Monde | undefined = undefined;
+      let actif = false;
+      let n = 0;
+      const texte = 'Merci, avez-vous des nouvelles de ma commande 29606 ?';
+      const classer = (e: { texte: string }) => {
+        const trouve = [...m!.classements].reverse().find((c) => e.texte.includes(c.texte))?.sortie ?? null;
+        if (!actif || trouve === null) return trouve;
+        n += 1;
+        return n % 2 === 0 ? { ...trouve, numero: '29698' } : trouve;
+      };
+      m = monde(h, { classer, permis: ['envoyer', 'creerTicket'] });
+      const p = phase(h, m);
+      demande(m, fil, 'ombre-ref-b@exemple.test', '29606');
+      await p.passer(11);
+      m.classements.push({ texte, sortie: classement({ intention: 'suivi_colis', numero: '29606', passages: [texte] }) });
+      const premier = m.fils.get(fil)!.messages[0]!;
+      m.ecrireMessage(fil, { ...premier, id: `${fil}m2`, date: Date.now(), texte, entetes: { ...premier.entetes, 'message-id': `<${fil}m2@exemple.test>` } });
+      actif = true;
+      await p.passer(16);
+      decisions = (await h.sql`select code_message, motif from decisions where fil_id = ${fil} order by id`).map((x) => [x.code_message, x.motif]);
+    });
+    it('T2, puis la réponse sur la réclamation sort en divergence_numero_ab (la réclamation du n° du texte est lue)', () => {
+      assert.deepEqual(decisions, [['T2', 'colis_immobile_reclamation'], [null, 'divergence_numero_ab']]);
+    });
+  });
+  for (const [voie, rang, motif, fil] of [['A', [1], 'divergence_numero_ab', 'e0d000000000d001'], ['B', [2], 'divergence_numero_ab', 'e0d000000000d002'], ['AB', [1, 2], 'ecart_numero_schema_code', 'e0d000000000d003']] as const) {
+    describe(`l'ombre, ${voie} rend au rang 2 un n° que le texte ne cite pas : exception ${motif}, jamais T66 (OMBRE-T66-RELECTURE-AB)`, () => {
+      const cliente = `ombre-${voie.toLowerCase()}@exemple.test`;
+      let simulations: (string | number | null)[][] = [];
+      let issue = '';
+      let autres = 0;
+      let actif = false;
+      let n = 0;
+      before(async () => {
+        await remettreAZero(h);
+        await toutAutomatique(h, { ...OUVERTES, lecture_pieces_active: 'non' });
+        await validerT66(h);
+        await h.sql`insert into parametres (cle, valeur) values ('ombre_humain_active', 'oui') on conflict (cle) do update set valeur = 'oui'`;
+        let m: Monde | undefined = undefined;
+        // A puis B, appelés dans cet ordre (`rang` : 1 pour A, 2 pour B) : au rang 2 de l'ombre seulement, A, B ou les deux rendent 29698, que la cliente n'a jamais écrit.
+        const classer = (e: { texte: string }) => {
+          const trouve = [...m!.classements].reverse().find((c) => e.texte.includes(c.texte))?.sortie ?? null;
+          if (!actif || !e.texte.includes(SUITE) || trouve === null) return trouve;
+          n += 1;
+          if (!(rang as readonly number[]).includes((n - 1) % 2 + 1)) return trouve;
+          autres += 1;
+          return { ...trouve, numero: '29698' };
+        };
+        m = monde(h, { classer });
+        demande(m, fil, cliente, '29605');
+        await h.horloge.avancer(1_800_000);
+        equipe(m, fil, cliente, 'e1');
+        await h.horloge.avancer(1_800_000);
+        suite(m, fil, '29605');
+        await h.horloge.avancer(1_800_000);
+        equipe(m, fil, cliente, 'e2');
+        await h.horloge.aller(creneauSuivant(new Date(), 11));
+        await passer(h, m);
+        await h.horloge.avancer(3_600_000);
+        actif = true;
+        const r = await executerOmbre({ ...depsReelles(h, BOITE, () => m!.deps.sources(undefined as never), () => {}), maintenant: () => new Date() }, { jours: 3, max: null, maxSimulations: null, source: 'chaine' });
+        issue = r.issue;
+        simulations = (await h.sql`select rang, code_message, motif from simulations order by rang`).map((x) => [x.rang, x.code_message, x.motif]);
+      });
+      it(`rang 1 T2 (F1 simulé), rang 2 ${motif} ; ${voie} a bien rendu l'autre n°`, () => {
+        assert.equal(issue, 'fait');
+        assert.ok(autres >= 1, `${voie} a rendu 29698 au rang 2`);
+        assert.deepEqual(simulations, [[1, 'T2', 'colis_immobile_reclamation'], [2, null, motif]]);
+      });
+    });
+  }
+
+  describe('réglages fermés : l\'ombre décide comme le passage fermé (OMBRE-T66-RECLAMATION-ABSENTE, inchangé)', () => {
+    const lignes = (rs: Record<string, unknown>[]) => rs.map((x) => [x.code_message, x.motif, x.route_aujourdhui] as (string | number | null)[]);
+    let ombre: (string | number | null)[][] = [];
+    let passage: (string | number | null)[][] = [];
+    before(async () => {
+      // Référence : le vrai passage, positions fermées, mêmes messages.
+      await remettreAZero(h);
+      await toutAutomatique(h, { reponse_reclamation_en_cours: 'coupe', cloture_sur_remerciement: 'coupe', lecture_pieces_active: 'non' });
+      await validerT66(h);
+      const m1 = monde(h, { permis: ['envoyer', 'creerTicket'] });
+      const p = phase(h, m1);
+      demande(m1, 'e0c10000000000c1', 'ombre-ferme-ref@exemple.test', '29603');
+      await p.passer(11);
+      suite(m1, 'e0c10000000000c1');
+      await p.passer(16);
+      passage = lignes(await h.sql`select code_message, motif, route_aujourdhui from decisions where fil_id = 'e0c10000000000c1' order by id`);
+      // L'ombre, mêmes positions fermées, fil repris par l'équipe.
+      await remettreAZero(h);
+      await toutAutomatique(h, { reponse_reclamation_en_cours: 'coupe', cloture_sur_remerciement: 'coupe', lecture_pieces_active: 'non' });
+      await validerT66(h);
+      await h.sql`insert into parametres (cle, valeur) values ('ombre_humain_active', 'oui') on conflict (cle) do update set valeur = 'oui'`;
+      const m = monde(h, {});
+      const fil = 'e0c20000000000c2';
+      const cliente = 'ombre-ferme@exemple.test';
+      demande(m, fil, cliente, '29604');
+      await h.horloge.avancer(1_800_000);
+      equipe(m, fil, cliente, 'e1');
+      await h.horloge.avancer(1_800_000);
+      suite(m, fil, '29604');
+      await h.horloge.avancer(1_800_000);
+      equipe(m, fil, cliente, 'e2');
+      await h.horloge.aller(creneauSuivant(new Date(), 11));
+      await passer(h, m);
+      await h.horloge.avancer(3_600_000);
+      await executerOmbre({ ...depsReelles(h, BOITE, () => m.deps.sources(undefined as never), () => {}), maintenant: () => new Date() }, { jours: 3, max: null, maxSimulations: null, source: 'chaine' });
+      ombre = (await h.sql`select rang, code_message, motif, route_aujourdhui from simulations order by rang`).map((x) => [x.rang, x.code_message, x.motif, x.route_aujourdhui] as (string | number | null)[]);
+    });
+    it('rang 2 de l\'ombre = seconde décision du passage fermé (même code, même motif, même route du jour) ; la route du jour n\'est jamais ouverte', () => {
+      assert.equal(ombre.length, 2, JSON.stringify(ombre));
+      assert.deepEqual(ombre[1]!.slice(1), passage[1], JSON.stringify({ ombre, passage }));
+      assert.equal(ombre[1]![3], 'exception', 'fermée : la route du jour reste fermée, T66 ne part pas');
     });
   });
 

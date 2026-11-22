@@ -14,6 +14,7 @@ import type { Db } from './db.ts';
 import { RefusReglage, exigerAuteur } from './reglages.ts';
 import { decisions, journalReglages, observationsColis, tickets } from './schema.ts';
 import { reglerExceptionsDuTicket } from './traitement.ts';
+import { gesteAdresseEnCoursSql } from './gestes.ts';
 
 export const CLE_RECLAMATION_REGLEE = 'reclamation_reglee'; // journal_reglages : avant `cree`, après `leve`, motif `ticket <id>`
 // Tickets dont une personne constate la fin (core/suivi-reclamation.ts) : réexport pour les appelants du magasin.
@@ -21,14 +22,17 @@ export { CODES_REGLABLES };
 // Exceptions écrites sur un ticket (clé `ticket:<id>:…`) que « Réclamation réglée » règle avec lui.
 export const MOTIFS_DU_TICKET: readonly string[] = ['mail_futurlog_a_lire', 'reclamation_colis_livre', ...MOTIFS_CONSTAT_LU_EXCEPTION]; // + constats lus que le service n'a pas pu faire (V3a)
 
-export async function reglerReclamation(db: Db, d: { auteur: string; dossierId: number; ticketId: number; verifie: boolean }): Promise<'leve' | 'plus_ouvert'> {
+// F7-REGLABLE-GESTE-OUVERT (corrections de la vague 5) : un F7 dont le geste d'adresse réel n'est pas conclu (store/gestes.ts gesteAdresseEnCoursSql) se lève
+// avec l'issue de ce geste (jobs/actions.ts) : le clic est refusé (`geste_en_cours`), rien n'est écrit, la réclamation reste ouverte (dossier jamais clos à J+31).
+export async function reglerReclamation(db: Db, d: { auteur: string; dossierId: number; ticketId: number; verifie: boolean }): Promise<'leve' | 'plus_ouvert' | 'geste_en_cours'> {
   const auteur = exigerAuteur(d.auteur);
   if (!d.verifie) throw new RefusReglage('verification_requise');
   return db.transaction(async (tx) => {
     // Ticket verrouillé : deux clics ne lèvent et ne journalisent qu'une fois.
-    const [t] = await tx.select({ id: tickets.id }).from(tickets)
+    const [t] = await tx.select({ id: tickets.id, gesteEnCours: gesteAdresseEnCoursSql }).from(tickets)
       .where(and(eq(tickets.id, d.ticketId), eq(tickets.dossierId, d.dossierId), eq(tickets.statut, 'cree'), inArray(tickets.codeAction, [...CODES_REGLABLES]))).for('update');
     if (t === undefined) return 'plus_ouvert';
+    if (t.gesteEnCours) return 'geste_en_cours';
     const leves = await leverReclamation(tx, { dossierId: d.dossierId, ids: [t.id], detail: 'constat_equipe', le: new Date() });
     if (leves.length === 0) return 'plus_ouvert';
     await tx.insert(journalReglages).values({ auteur, cle: CLE_RECLAMATION_REGLEE, avant: 'cree', apres: 'leve', motif: `ticket ${t.id}` });

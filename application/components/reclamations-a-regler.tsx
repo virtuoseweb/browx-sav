@@ -1,4 +1,4 @@
-// Réclamations Futurlog ouvertes d'une demande (F1 à F3 `cree`), sur la page de la demande, pour tout rôle (revue de l'intégration, 2026-11-21 :
+// Réclamations Futurlog ouvertes d'une demande (F1 à F3 et F7 `cree`), sur la page de la demande, pour tout rôle (revue de l'intégration, 2026-11-21 :
 // l'équipe, destinataire des consignes « Réclamation réglée », ne voyait pas le formulaire, rendu seulement dans « Détails techniques »).
 // Le compte des réponses de Futurlog à lire est relu en base (store/vue-client.ts mailsALire) ; leur texte n'est jamais gardé : il se lit dans Gmail.
 // `action` : reglerReclamationAction (commandes-relance.ts), passée par la page : ce composant n'importe aucune action serveur.
@@ -9,7 +9,8 @@ import { DEMANDE } from '../lib/vocabulaire-equipe.ts';
 export function ReclamationsAReglerEquipe({ dossierId, chronologie, action }: {
   dossierId: number; chronologie: ElementChronologie[]; action: (f: FormData) => Promise<void>;
 }) {
-  const ouvertes = chronologie.flatMap((e) => (e.genre === 'ticket' && e.statut === 'cree' && (CODES_REGLABLES as readonly string[]).includes(e.codeAction) ? [e] : []));
+  // F7-REGLABLE-GESTE-OUVERT : un F7 dont le changement d'adresse est en cours se règle avec son geste, jamais par ce bouton.
+  const ouvertes = chronologie.flatMap((e) => (e.genre === 'ticket' && e.statut === 'cree' && e.gesteEnCours !== true && (CODES_REGLABLES as readonly string[]).includes(e.codeAction) ? [e] : []));
   if (ouvertes.length === 0) return null;
   return (
     <section className="dm-bref" aria-labelledby="titre-reclamations" data-reclamations-ouvertes>

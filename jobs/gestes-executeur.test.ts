@@ -465,6 +465,44 @@ describe('exécuteur des gestes de H12 b (lot D) sur base jetable', { skip: URL_
     assert.deepEqual((await base.sql`select code_modele, sujet from etapes_conversation where code_modele = 'T58'`).map((r) => `${r.code_modele}:${r.sujet}`), [`T58:modification_confirmee:${id}`]);
   });
 
+  // V5-F7-NON-LEVE (décision par délégation, docs/decisions-delegation.md) : le ticket F7 se lève comme le F6, dans la transaction de l'issue du geste d'adresse.
+  const ticketsAvecDetail = async () => (await base.sql`select code_action, statut, detail from tickets order by id`).map((t) => `${t.code_action}:${t.statut}:${t.detail}`);
+  it('F7 : geste d\'adresse fait (T58 planifiée) : le ticket F7 est levé (adresse_faite), jamais avant', async () => {
+    await reglages({ geste_adresse: 'confirme', envoi_manuel_actif: 'oui' });
+    const id = await fiche();
+    await ecriture().traiterGestes();
+    assert.deepEqual(await ticketsAvecDetail(), ['F7:cree:null'], 'F7 ouvert tant que Futurlog n\'a pas répondu');
+    await base.sql`update gestes set constat = 'futurlog_fait', constat_par = ${MYRIAM}, constat_le = now() where id = ${id}`;
+    suivi = { etats: [1], colise: false, colis: [] };
+    await ecriture('envoi').traiterGestes();
+    assert.deepEqual([(await geste(id)).etat, (await geste(id)).etape], ['confirme', 'attente_transporteur']);
+    assert.deepEqual(await ticketsAvecDetail(), ['F7:cree:null'], 'en attente du transporteur : pas encore fait, F7 ouvert');
+    suivi = { etats: [30], colise: true, colis: [{ numeroSuivi: 'X1', url: null, dateExpedition: null, transporteur: 'CPR_72A' }] };
+    await ecriture('envoi').traiterGestes();
+    assert.equal((await geste(id)).etat, 'fait');
+    assert.deepEqual(await ticketsAvecDetail(), ['F7:leve:adresse_faite']);
+  });
+  it('F7 : geste d\'adresse « trop tard » (constat de Futurlog) : le ticket F7 est levé (adresse_trop_tard), l\'exception du geste reste à traiter', async () => {
+    await reglages({ geste_adresse: 'confirme', envoi_manuel_actif: 'oui' });
+    const id = await fiche();
+    await ecriture().traiterGestes();
+    await base.sql`update gestes set constat = 'futurlog_trop_tard', constat_par = ${MYRIAM}, constat_le = now() where id = ${id}`;
+    await ecriture('envoi').traiterGestes();
+    assert.equal((await geste(id)).etat, 'trop_tard');
+    assert.deepEqual(await ticketsAvecDetail(), ['F7:leve:adresse_trop_tard']);
+    assert.deepEqual((await exceptions()).map((x) => x.split('=')[1]), ['geste_trop_tard']);
+  });
+  it('F7 : seul le F7 de la commande du geste est levé, celui d\'une autre commande du même dossier reste ouvert', async () => {
+    await reglages({ geste_adresse: 'confirme', envoi_manuel_actif: 'oui' });
+    const id = await fiche();
+    await ecriture().traiterGestes();
+    const [autre] = await base.sql`insert into tickets (passage_id, decision_id, commande, code_action, dossier_id, statut) values (${passageId}, ${decisionId}, '#99999', 'F7', ${dossierId}, 'cree') returning id`;
+    await base.sql`update gestes set constat = 'futurlog_trop_tard', constat_par = ${MYRIAM}, constat_le = now() where id = ${id}`;
+    await ecriture('envoi').traiterGestes();
+    assert.deepEqual((await base.sql`select commande, statut, detail from tickets order by id`).map((t) => `${t.commande}:${t.statut}:${t.detail}`), ['#15432:leve:adresse_trop_tard', '#99999:cree:null']);
+    assert.ok(autre);
+  });
+
   // Revue du lot D, S1 ; H13 : constat au cas nominal (état 1, aucun colis) ou code transporteur inconnu : aucune T58 planifiée, la fiche attend le
   // transporteur (attente_transporteur), aucun e-mail. La garde à l'envoi (rendu:transporteur_inconnu) reste en place pour une ligne déjà écrite.
   for (const [nom, colis] of [

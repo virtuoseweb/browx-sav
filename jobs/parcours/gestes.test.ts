@@ -499,6 +499,106 @@ describe('parcours des gestes sur base jetable', { skip: locale ? false : 'SAV_T
     });
   });
 
+  // V5-F7-NON-LEVE (décision par délégation, docs/decisions-delegation.md) : le F7 d'une modification d'adresse se lève comme le F6 de l'annulation, dans la transaction de
+  // l'issue du geste : `adresse_faite` quand T58 est planifiée (geste fait), `adresse_trop_tard` quand Futurlog répond « trop tard ». Sans cette levée le F7 restait `cree`,
+  // la réclamation ouverte et le dossier jamais clos ; le bilan des parcours le nomme (`ticket_sans_levee:F7`).
+  describe('A : tout automatique, modification d\'adresse, F7 levé (fait et trop tard), dossiers clos à J+31', () => {
+    let p: Phase;
+    const cas: Cas[] = [];
+    const etapes: Record<string, unknown> = {};
+    const adresseCas = (k: string, n: string): Cas => {
+      const cliente = `gestes-${k}-${n}@exemple.test`;
+      const texte = `Bonjour, je voudrais modifier l'adresse de livraison de ma commande ${n} : 2 rue Fictive, 75002 Paris.`;
+      return {
+        fil: `${k}e60000000${n}`.slice(0, 16).padEnd(16, '0'), cliente, id: `g${k}${n}`, texte, sortie: classement({ intention: 'modification', numero: n, passages: [texte] }),
+        commande: commande(`#${n}`, cliente, { statutExpedition: 'UNFULFILLED', statutFinancier: 'PAID' }),
+        expedition: { numero: `#${n}`, etat: 'Reçue', codeEtat: 1, lignesCommande: null, colis: [] },
+      };
+    };
+    const etat = async (c: Cas) => ({
+      g: (await gesteDe(c.commande!.numero)).map((g) => `${g.etat}:${g.etape ?? '-'}`), e: await envoisDu(c.fil),
+      t: (await h.sql`select code_action, statut, detail from tickets where commande = ${c.commande!.numero} order by id`).map((x) => `${x.code_action}:${x.statut}:${x.detail ?? '-'}`),
+      aTraiter: (await photo(h)).aTraiter.filter((a) => a.filId === c.fil).map((a) => a.motif),
+    });
+    before(async () => {
+      // Les courses précédentes ont avancé l'horloge jusqu'à la fin de mars 2027 : passé le changement d'heure, les créneaux du harnais sont muets. On saute à l'hiver suivant.
+      await h.horloge.aller(new Date('2027-11-02T06:00:00Z'));
+      assert.deepEqual((await H.toutAutomatique(h)).manquantes, []);
+      p = phase(h, monde(h, { permis: ['envoyer', 'creerTicket'] }));
+      cas.push(adresseCas('ad', '19061'), adresseCas('ad', '19062'));
+      for (const c of cas) {
+        H.boutiqueGestes(p.m, c.commande!.numero);
+        poser(p.m, c);
+      }
+      await p.passer(11);
+      await p.passer(16);
+      await p.passer(11);
+      for (const c of cas) p.m.boutique.get(c.commande!.numero)!.adresse = { ...p.m.boutique.get(c.commande!.numero)!.adresse, address1: '2 rue Imaginaire', zip: '99002' };
+      await p.passer(11);
+      etapes.f7 = [await etat(cas[0]!), await etat(cas[1]!)];
+      // F7-REGLABLE-GESTE-OUVERT (corrections de la vague 5) : « Réclamation réglée » cliqué par le vrai harnais pendant que le geste attend Futurlog : refusé, rien ne change.
+      const [f7] = await h.sql`select id, dossier_id from tickets where commande = '#19061' and code_action = 'F7'`;
+      etapes.reglerTot = await H.cliquer(h, p.m, 'reglerReclamationAction', { dossier: String(f7!.dossier_id), id: String(f7!.id), verifie: 'oui' });
+      etapes.apresReglerTot = await etat(cas[0]!);
+      const [g1] = await gesteDe('#19061');
+      const [g2] = await gesteDe('#19062');
+      etapes.clics = [
+        await H.cliquer(h, p.m, 'constaterAction', { id: String(g1!.id), constat: 'futurlog_fait', retour: '/remboursements' }),
+        await H.cliquer(h, p.m, 'constaterAction', { id: String(g2!.id), constat: 'futurlog_trop_tard', retour: '/remboursements' }),
+      ];
+      await p.dispatchs();
+      await p.passer(16);
+      etapes.attente = [await etat(cas[0]!), await etat(cas[1]!)];
+      const e1 = p.m.expeditions.find((x) => x.numero === '#19061')!;
+      e1.colis.push({ transporteur: 'CPR_72A', numeroSuivi: 'S19061', urlSuivi: null, dateExpedition: null, etat: null, codeEtat: 30, lignes: null });
+      e1.codeEtat = 30;
+      await p.passer(11);
+      await p.passer(16);
+      etapes.fin = [await etat(cas[0]!), await etat(cas[1]!)];
+      const avant = p.m.journalAppels.length;
+      await p.passer(11);
+      etapes.second = { cas: [await etat(cas[0]!), await etat(cas[1]!)], ecritures: p.m.journalAppels.slice(avant).filter((x) => ['envoyer', 'creerTicket', 'annuler', 'rembourser'].includes(x.outil)).length };
+      // Clôture : une autre cliente écrit 31 jours après (cloreInactifs au rattachement, store/dossiers.ts).
+      await h.horloge.avancer(31 * JOUR_MS);
+      const autre = 'Bonjour, où est ma commande 19063 ? Merci';
+      poser(p.m, { fil: 'adf6000000019063', cliente: 'gestes-ad-autre@exemple.test', id: 'gad19063', texte: autre, sortie: classement({ intention: 'suivi_colis', numero: '19063', passages: [autre] }),
+        commande: commande('#19063', 'gestes-ad-autre@exemple.test'), expedition: H.expedition('#19063', 40, { expedieLe: new Date(Date.now() - 6 * JOUR_MS) }) });
+      await p.passer(11);
+      etapes.clos = await h.sql`select o.clos_le is not null as clos, c.reclamation_depuis is null as sans_reclamation from dossiers o join dossiers_fils f on f.dossier_id = o.id
+        left join conversations c on c.dossier_id = o.id where f.fil_id = any(${cas.map((c) => c.fil)}) order by f.fil_id`;
+    });
+    it('I : invariants de chaque passage', () => {
+      assert.deepEqual(p.manquements, []);
+    });
+    it('F7 créé par le geste, ouvert tant que Futurlog n\'a pas répondu', () => {
+      for (const e of etapes.f7 as Record<string, unknown>[]) {
+        assert.deepEqual(e.g, ['attente_futurlog:attente_constat_f7']);
+        assert.deepEqual(e.t, ['F7:cree:-']);
+      }
+    });
+    it('F7-REGLABLE-GESTE-OUVERT : « Réclamation réglée » pendant que le geste attend Futurlog : refusé, F7 `cree`, geste inchangé', () => {
+      assert.match(etapes.reglerTot as string, /\?refus=reclamation_geste_en_cours$/);
+      assert.deepEqual(etapes.apresReglerTot, (etapes.f7 as unknown[])[0]);
+    });
+    it('constat « fait » : en attente du transporteur F7 reste ouvert ; « trop tard » : geste trop_tard, F7 levé (adresse_trop_tard), exception du geste à traiter', () => {
+      assert.deepEqual((etapes.clics as string[]), ['/remboursements?action=constat', '/remboursements?action=constat']);
+      const [fait, tard] = etapes.attente as Record<string, unknown>[];
+      assert.deepEqual([fait!.g, fait!.t], [['confirme:attente_transporteur'], ['F7:cree:-']]);
+      assert.deepEqual([tard!.g, tard!.t], [['trop_tard:-'], ['F7:leve:adresse_trop_tard']]);
+      assert.deepEqual([...tard!.aTraiter as string[]].sort(), ['geste_saisie_adresse_attendue', 'geste_trop_tard', 'intention_modification_sans_flux'], 'l\'exception du geste reste à traiter, une fois');
+    });
+    it('transporteur connu : T58 planifiée et partie, geste fait, F7 levé (adresse_faite) ; le second passage n\'écrit rien', () => {
+      const [fait, tard] = etapes.fin as Record<string, unknown>[];
+      assert.deepEqual([fait!.g, fait!.e, fait!.t], [['fait:-'], ['T58:envoye'], ['F7:leve:adresse_faite']]);
+      assert.deepEqual([tard!.g, tard!.e, tard!.t], [['trop_tard:-'], [], ['F7:leve:adresse_trop_tard']]);
+      assert.deepEqual((etapes.second as Record<string, unknown>).ecritures, 0);
+      assert.deepEqual((etapes.second as Record<string, unknown>).cas, etapes.fin);
+    });
+    it('réclamations levées, les deux dossiers clos à J+31 après le message d\'une autre cliente', () => {
+      assert.deepEqual((etapes.clos as { clos: boolean; sans_reclamation: boolean }[]).map((x) => [x.clos, x.sans_reclamation]), [[true, true], [true, true]]);
+    });
+  });
+
   bilanFinalDesPhases();
   aucunTodoDevenuVert();
 

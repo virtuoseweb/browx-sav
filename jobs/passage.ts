@@ -83,6 +83,7 @@ import {
   reclamationsOuvertes, requeteAutreCas, requetePassagesPlanifies, ticketF1, verrouiller,
 } from '../store/db.ts';
 import type { BilanPassage, Db, DecisionEntree, EnvoiLu, EnvoisDuFil, EtatDuFil, Observation, TicketF1, VueColis } from '../store/db.ts';
+import { MOTIFS_EQUIPE } from '../store/categories.ts';
 import { conversationDuFil, enregistrerEtRattacher } from '../store/dossiers.ts';
 import type { ContexteRattachement } from '../store/dossiers.ts';
 import { NOMS_MAX_PAR_PASSAGE, identifierClient } from './identite.ts';
@@ -826,7 +827,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
       // C14 non alimenté ici (plafondParPassage null, voulu) : le rang du fil compte les fils écartés, déjà décidés ou en exception, et
       // un T1 reporté au-delà du plafond deviendrait une exception sans brouillon. Le plafond (store/db.ts, lirePlafondEnvois) vit dans
       // jobs/actions.ts, sur les envois réels du passage, T1 d'abord, brouillons exclus (docs/routage.md R15 c).
-      const avant: EtatStocke = duFil === null ? (p.etatSimule != null ? etatStockeDeSimule(p.etatSimule, maintenant) : SANS_ETAT_STOCKE) // duFil n'est null qu'en rejeu (ligne 664)
+      const avant: EtatStocke = duFil === null ? (p.etatSimule != null ? etatStockeDeSimule(p.etatSimule, maintenant, aLire) : SANS_ETAT_STOCKE) // duFil n'est null qu'en rejeu (ligne 664)
         : {
           ...SANS_ETAT_STOCKE, modeleDejaEnvoye: duFil.dernierEnvoye, envoiTente: duFil.tente,
           validation: validation === null ? null : { dossier: FLUX_DU_TICKET[validation.codeAction], numero: validation.commande, dejaTicket: validation.dejaTicket },
@@ -880,6 +881,9 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
       };
       // Commandes complètes après A et B : historique des envois (demandeur ou commande) et tickets F1 lus maintenant.
       let apres = avant;
+      // Rejeu (OMBRE-T66-RELECTURE-AB, corrections de la vague 5) : la réclamation F1 simulée reste celle de `avant`, lue sur les n° du texte (aLire). Le n° retenu
+      // vient du texte (un n° de A absent du texte sort en ecart_numero_schema_code) ; un n° de B seul ne doit pas la retirer (deux n° : aucune réclamation),
+      // alors que le passage garde celle du n° retenu.
       if (duFil !== null) {
         const numeros = [...new Set([...lectures.cites, ...connus])].sort();
         const ticket = await stockage.ticketF1(numeros);
@@ -990,11 +994,11 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
     const numerosExtraits = f === null ? [] : [...new Set([...sortie.diagnostic.numerosStricts.map(formaterNumero), ...numerosCites(f, sansAB ? null : A, sansAB ? null : B)])].sort();
     // Rejeu chaîné : dit avant l'écriture de la ligne si la décision a lu un fait modifiable (l'ombre en tire `faits_non_dates`).
     if (rejeu !== null) p.faitsLus?.(id, entree !== null && faitsModifiablesLus(entree));
-    // Lot S4 : un fil repris par l'équipe (fil_humain) est décidé avant le calcul du n° retenu : sans n° dans sa décision, il ouvrirait un dossier à part et ne serait
+    // Lot S4 : un fil repris par l'équipe (MOTIFS_EQUIPE : fil_humain, adresse Brow.X du demandeur) est décidé avant le calcul du n° retenu : sans n° dans sa décision, il ouvrirait un dossier à part et ne serait
     // jamais le frère du fil de la même commande, dont la réponse partirait malgré celle de l'équipe. Son dossier se choisit sur le n° qu'il cite seul, sinon sur
     // le seul n° connu de la cliente (R4 : base, et fils de ce passage cités par la même cliente). Plusieurs n°, ou aucun : un dossier à part, comme avant.
     let numeroDeRattachement: string | null = null;
-    if (f !== null && rejeu === null && sortie.motif === 'fil_humain' && sortie.diagnostic.numeroRetenu === null && f.demandeur !== '') {
+    if (f !== null && rejeu === null && MOTIFS_EQUIPE.includes(sortie.motif) && sortie.diagnostic.numeroRetenu === null && f.demandeur !== '') {
       const cites = numerosCites(f, null, null);
       const connus = [...new Set([...(entree?.numerosConnusBase ?? []), ...citations.filter((o) => o.f.filId !== id && o.f.demandeur === f.demandeur).flatMap((o) => o.numeros)])];
       numeroDeRattachement = cites.length === 1 ? cites[0]! : cites.length === 0 && connus.length === 1 ? connus[0]! : null;

@@ -39,8 +39,9 @@
 //                               (prudent : une pièce). R12 d : au-dessus de 30 Ko, une pièce, pour tous les flux (lot conversation L2, D-C8)
 // exclusion                     [SPAM] dans l'objet, puis eval/extract.ts (futurlog, notification, liste de diffusion) quand le fil
 //                               n'a aucun autre message client
-// expediteur.adresseBrowX       false : un message d'une adresse Brow.X, ou au libellé SENT, compte comme message de l'équipe,
-//                               jamais dans l'unité (R11 b)
+// expediteur.adresseBrowX       l'identité du demandeur est une adresse Brow.X (la boîte ou son domaine, estAdresseBrowX) : R11 b. Seul un formulaire
+//                               au Reply-To Brow.X la porte : un e-mail libre d'une adresse Brow.X, ou au libellé SENT, est un message de l'équipe,
+//                               jamais dans l'unité
 // expediteur.authentifie        R13 a, authentifieParGoogle sur chaque message de l'unité, tous du même demandeur : e-mail libre,
 //                               domaine du From ; formulaire, shopify.com (l'identité vient alors du Reply-To, qui est aussi le
 //                               destinataire). Un message usurpé ou d'un autre demandeur dans l'unité : non authentifié
@@ -82,6 +83,7 @@
 //                               comme un fil seul, puis le sort en exception doublon_non_authentifie (urgence R9 gardée)
 // corroboration                 false (prudent) : R13 c non lu
 import type { DescriptionPiece } from '../core/route/pieces.ts';
+import type { ReclamationLue } from '../core/route/types.ts';
 import type { FilGmail, MessageGmail } from '../connectors/gmail.ts';
 import type { ExpeditionFuturlog, LigneFuturlog } from '../connectors/futurlog.ts';
 import type { CommandeShopify } from '../connectors/shopify.ts';
@@ -551,7 +553,7 @@ export function analyserFil(fil: FilGmail, boite: string, nos: NosEnvois = SANS_
       causeFormulaire: textes.find((x) => x.cause !== null)?.cause ?? null,
       demandeur,
       expediteur: {
-        adresseBrowX: false,
+        adresseBrowX: estAdresseBrowX(demandeur, boite),
         authentifie,
         replyToDifferent: !formulaire && premier.repondreA !== null && premier.repondreA.adresse !== premier.de.adresse,
         nomAffichage: formulaire ? null : premier.de.nom || null,
@@ -1176,13 +1178,23 @@ export function etatSimuleLu(brut: unknown): EtatSimule | null {
   return { ...(conversation === undefined ? {} : { conversation }), modeleDejaEnvoye: o.modeleDejaEnvoye as string | null, messagesSortants: o.messagesSortants, envois, ticketF1: o.ticketF1 };
 }
 
+// OMBRE-T66-RECLAMATION-ABSENTE : le rejeu lit la réclamation comme le passage la lit (même forme `ReclamationLue`, même routeur), mais dans l'état simulé :
+// le ticket F1 simulé n'existe pas en base (l'ombre ne lit jamais les tickets réels). Il porte sur la seule commande lue du fil ; plusieurs numéros lus :
+// on ne sait pas laquelle, donc aucune réclamation (jamais un numéro deviné). `t66Envoye` : une T66 déjà simulée. Aucun mail de Futurlog en rejeu.
+export function reclamationsDeSimule(e: Pick<EtatSimule, 'ticketF1' | 'envois'> | null | undefined, numeros: readonly string[]): Record<string, ReclamationLue> {
+  const uniques = [...new Set(numeros)];
+  if (e?.ticketF1 !== 'confirme' || uniques.length !== 1) return {};
+  return { [uniques[0]!]: { code: 'F1', mailDepuis: false, t66Envoye: e.envois.some((x) => x.code === 'T66') } };
+}
+
 // Entrées stockées d'un rang > 1 : l'état simulé tient la place des envois et tickets lus en base par un passage réel. L'instant reste celui du calcul
 // (`maintenant`) : le temps écoulé depuis un envoi simulé est donc surestimé, jamais sous-estimé (tranche 4 : horloge par rang).
 // Lot L2 : la conversation simulée donne l'attente du rang suivant, sans commande (EtatSimule n'en garde pas : seule l'attente de T6 se rejoue).
-export function etatStockeDeSimule(e: EtatSimule, maintenant: Date): EtatStocke {
+export function etatStockeDeSimule(e: EtatSimule, maintenant: Date, numeros: string[] = []): EtatStocke {
   const c = e.conversation;
   return {
     ...SANS_ETAT_STOCKE, modeleDejaEnvoye: e.modeleDejaEnvoye, ticketF1: e.ticketF1, ticketF1Ouvert: e.ticketF1 !== null,
+    reclamations: reclamationsDeSimule(e, numeros),
     conversation: c === undefined ? null : {
       attente: !c.gelee && c.attenteDe === 'cliente' && c.modeleAttendu !== null ? { modele: c.modeleAttendu, commande: null } : null,
       auRepos: auReposPourFormule(c),

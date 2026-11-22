@@ -80,7 +80,6 @@
 .dm-refus-liste { margin: 0; padding-left: var(--e-4); color: var(--error-deep); }
 @media (max-width: 600px) {
   .dm-outils { padding: var(--e-3); }
-  .dm-outils .bouton, .dm-outils .champ, .dm-message-geste .bouton, .dm-message-geste .champ:not(.zone) { min-height: 44px; }
   .dm-apercu .bouton { justify-self: stretch; }
 }
 

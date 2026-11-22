@@ -361,6 +361,7 @@ const REFUS: Record<string, string> = {
   verification_futurlog: 'Refusé : cocher la vérification dans MyFuturLog.', ticket_plus_ambigu: 'Rien à lever : la réclamation n\'est plus incertaine (ou est en cours d\'envoi depuis moins d\'une heure).',
   verification_reclamation: 'Refusé : cocher « J\'ai lu la réponse de Futurlog et la demande est réglée ».',
   reclamation_plus_ouverte: 'Rien à régler : cette réclamation n\'est plus ouverte (déjà réglée ou levée).',
+  reclamation_geste_en_cours: 'Pas encore : le changement d\'adresse est en cours. Suivez-le sur sa fiche, la réclamation se règle avec lui.',
   fil_invalide: 'Refusé : identifiant de fil invalide.', jeton_absent: 'Refusé : le serveur n\'a pas de jeton de déclenchement (GITHUB_JETON_DECLENCHEUR).',
   fil_ecarte: 'Refusé : ce fil n\'est pas une demande à décider (rebond, réponse automatique, notre adresse).',
   envoi_automatique_en_attente: 'Refusé : une réponse automatique est planifiée, prévue ou d\'issue inconnue sur ce fil.',

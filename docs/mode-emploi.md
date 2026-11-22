@@ -175,7 +175,7 @@ Le titre donne le nom et le sujet : « Camille E., suivi de colis ». Dessous : 
   Ce que le service n’a pas fait se lit au conditionnel : « Message lu et trié. Le service aurait envoyé la réponse type « … » », ou, pour une demande que vous avez reprise, « Avant votre réponse : le service aurait envoyé… ».
   Une ligne en couleur d’alerte (« Envoi non confirmé », « Votre réponse n’est pas partie ») veut dire : regardez dans Gmail, prévenez Simon.
 - **Réclamation Futurlog ouverte**, sur la page de la demande, bloc « Réclamation Futurlog » (visible de toute l’équipe, pas seulement dans « Détails techniques ») : quand Futurlog a répondu (autre chose qu’un simple accusé de réception), le bloc dit qu’une réponse de Futurlog est à lire dans Gmail ; sinon, qu’aucune réponse n’est encore arrivée. La demande apparaît aussi dans les exceptions à traiter : « Futurlog a répondu, à lire dans Gmail ». Le texte de Futurlog n’est pas gardé dans l’application : lisez-le dans Gmail.
-  Si la demande est réglée, cochez la case du bloc, puis cliquez sur **Réclamation réglée**. La réclamation ne compte plus comme ouverte, l’exception « Futurlog a répondu » de cette réclamation est marquée traitée par le même clic, et la demande se ferme 30 jours après ce clic s’il n’y a pas de nouveau message. Le haut de la page dit alors que la réclamation est réglée. Rien n’est envoyé à Futurlog ni à la cliente, et le clic est noté au journal (« Réclamation réglée par l’équipe »).
+  Si la demande est réglée, cochez la case du bloc, puis cliquez sur **Réclamation réglée**. La réclamation ne compte plus comme ouverte, l’exception « Futurlog a répondu » de cette réclamation est marquée traitée par le même clic, et la demande se ferme 30 jours après ce clic s’il n’y a pas de nouveau message. Le haut de la page dit alors que la réclamation est réglée. Rien n’est envoyé à Futurlog ni à la cliente, et le clic est noté au journal (« Réclamation réglée par l’équipe »). Pendant un changement d’adresse en cours, sa réclamation n’apparaît pas ici : elle se règle avec la fiche du changement d’adresse.
   Quand Futurlog montre le colis livré pendant la réclamation, sans réponse de Futurlog à lire, la demande vous revient aussi : « Colis livré pendant la réclamation, à vérifier ». Vérifiez, puis cliquez sur le même bouton : cette exception est aussi marquée traitée.
 
 ### Quand Simon aura ouvert l’enquête
@@ -298,6 +298,8 @@ Vous pouvez cliquer « C’est réglé » avant la tournée pour la retirer tout
 Si la cliente écrit de nouveau, le service ne lui répond pas : ses messages vous arrivent, et la demande revient dans « À vous de répondre » à la tournée suivante.
 
 Votre réponse vaut pour toutes les conversations de cette cliente sur la même commande : si elle a écrit deux fois, dans deux conversations, le service ne répond plus seul à l’autre non plus, et ses relances prévues sont annulées.
+
+Si vous avez répondu dans une conversation sans n° de commande, le service ne répond plus seul à cette cliente pendant 60 jours, quelle que soit la commande : ses demandes vous reviennent.
 
 Dès que vous avez répondu dans Gmail, « Envoyer » est refusé tout de suite, sans attendre la tournée : « Une réponse a été écrite dans Gmail depuis son dernier message : rien ne part. Relisez la conversation dans Gmail. »
 

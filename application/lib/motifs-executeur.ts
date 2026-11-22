@@ -28,6 +28,7 @@ const CAUSES_COMMUNES: Record<string, readonly [string, string]> = {
   reponse_incertaine_autre_fil: ['une réponse de l\'équipe est d\'issue incertaine sur une autre conversation du dossier', 'un envoi de l’équipe est incertain pour cette cliente'],
   reponse_en_cours_autre_fil: ['une autre réponse est déjà prévue sur le dossier', 'une autre réponse est déjà prévue pour cette cliente'],
   reponse_deja_partie_autre_fil: ['une réponse est déjà partie sur une autre conversation du dossier', 'une réponse est déjà partie pour cette cliente'],
+  reponse_equipe_autre_conversation: ['l\'équipe a déjà répondu à cette cliente dans une conversation reprise, sans n° de commande', 'vous avez déjà répondu à cette cliente dans une autre conversation'],
 };
 // Réponse du service seulement.
 const CAUSES_SERVICE: Record<string, readonly [string, string]> = {

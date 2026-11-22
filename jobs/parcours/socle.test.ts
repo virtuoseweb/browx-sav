@@ -431,6 +431,19 @@ describe('socle des parcours sur base jetable', { skip: locale ? false : 'SAV_TE
     const retablirConversation = () => conversation(v0!.etape as string, v0!.attente_de as string, v0!.echeance_le as string | null, v0!.reclamation_depuis as string | null);
     await modifie(() => ticket('prevu'), () => ticket('cree'), ['etape_oubliee:ticket_prevu:F1']);
     await modifie(() => conversation('close', 'aucune', null, null), retablirConversation, ['etape_oubliee:ticket_ouvert_sans_suite:F1']);
+    // V5-F7-NON-LEVE : un F7 `cree` dont le geste d'adresse est conclu (`fait`, `trop_tard`) n'a plus de voie de levée : nommé ; sans geste conclu (ou geste d'une autre
+    // commande), il reste levé par le clic d'équipe : le bilan se tait (une réclamation ouverte l'explique).
+    const [d0] = await h.sql`select id from decisions where fil_id = ${c.fil} order by id limit 1`;
+    const geste = (etat: string, commandeGeste: string) => h.sql`insert into gestes (dossier_id, decision_id, fil_id, message_gmail, commande, type, simule, voie, etat, etape, position, confirme_par, confirme_le, fait_le, constat, constat_par, constat_le)
+      values (${v0!.dossier_id}, ${d0!.id}, ${c.fil}, 'm-socle', ${commandeGeste}, 'adresse', false, 'ticket_f7', ${etat}, null, 'confirme', 'myriam@exemple.test', now(), ${etat === 'fait' ? iso(instant) : null},
+        ${etat === 'trop_tard' ? 'futurlog_trop_tard' : null}, ${etat === 'trop_tard' ? 'myriam@exemple.test' : null}, ${etat === 'trop_tard' ? iso(instant) : null})`;
+    const retirerGeste = () => h.sql`delete from gestes where fil_id = ${c.fil}`;
+    const codeTicket = (code: string) => h.sql`update tickets set code_action = ${code} where id = ${t0!.id}`;
+    for (const etat of ['fait', 'trop_tard']) {
+      await modifie(async () => { await codeTicket('F7'); await geste(etat, '#16191'); }, async () => { await retirerGeste(); await codeTicket('F1'); }, ['etape_oubliee:ticket_sans_levee:F7']);
+    }
+    await modifie(async () => { await codeTicket('F7'); await geste('fait', '#16192'); }, async () => { await retirerGeste(); await codeTicket('F1'); }, []);
+    await modifie(async () => { await codeTicket('F7'); }, () => codeTicket('F1'), []);
     // 3. Conversation : une attente de la cliente sans échéance, une étape d'attente sans personne à attendre, l'équipe sans rien à lire : nommées ; une attente de la
     // cliente avec échéance, l'attente d'un événement et la clôture sont des états voulus.
     const reclamationLue = new Date(instant.getTime() - 3600_000);

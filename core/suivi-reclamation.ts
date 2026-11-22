@@ -17,5 +17,5 @@ export function suiteDuSuivi(f: {
 }
 
 // Tickets dont une personne constate la fin (« Réclamation réglée », store/suivi-reclamation.ts) : les réclamations (F1 colis, F2 erreur de
-// préparation, F3 livré non reçu), seulement quand elles sont `cree`. Ici, sans base : la page de la demande la lit aussi.
-export const CODES_REGLABLES = ['F1', 'F2', 'F3'] as const;
+// préparation, F3 livré non reçu) et le F7 d'une modification d'adresse sans geste (V5-F7-NON-LEVE), seulement quand elles sont `cree`. Ici, sans base : la page de la demande la lit aussi.
+export const CODES_REGLABLES = ['F1', 'F2', 'F3', 'F7'] as const;

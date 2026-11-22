@@ -36,6 +36,8 @@
   --e-10: 40px;
   --e-12: 48px;
   --e-16: 64px;
+  /* Cible tactile minimale (§8) : sous 600 px, tout lien, bouton, résumé ou champ de l'équipe fait au moins cette hauteur. */
+  --cible-tactile: 44px;
   --gouttiere: 24px;
   --largeur-max: 1400px;
   --hauteur-barre: 56px;
@@ -549,6 +551,9 @@ td.td-court .rangee { flex-wrap: nowrap; }
   /* Fil d'Ariane : cible de 44 px par le padding, sans hauteur de mise en page (la marge négative la rend) ; le h1 remonte de 24 px. */
   .ariane a { display: inline-flex; align-items: center; min-width: 44px; padding-block: var(--e-3); margin-block: calc(-1 * var(--e-3)); }
   .champ-filtre { min-height: 44px; width: 100%; }
+  /* Règle commune des cibles tactiles (jeton --cible-tactile, gardée par lib/cibles-tactiles.spec.ts) : :where() garde la spécificité d'une classe, une règle de page
+     plus précise la remplace. Les liens du texte courant restent en ligne : min-height n'y a pas d'effet. */
+  .contenu :where(.bouton, .onglet, .filtre-case, .lien-bouton, .champ, .champ-filtre, summary, select, textarea, input:not([type='hidden'], [type='checkbox'], [type='radio'])) { min-height: var(--cible-tactile); }
   .filtre { flex: 1 1 100%; }
 
   /* Tableau empilé : une carte séparée par ligne (même motif que les tableaux des dossiers), chaque cellule précédée de son libellé

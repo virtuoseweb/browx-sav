@@ -107,7 +107,7 @@ import {
 import type { AlerteLue, DecisionEntree, Db, IssueEnvoi, IssueTicket, LigneEnvoi, ReglagesAlertes, ReglagesEcriture } from '../store/db.ts';
 import { MANUEL_ORPHELIN_MINUTES, requeteAnnulerParPassage, requeteManuelEnAttenteDuFil, requeteCloreOrpheline, requeteIssueManuel, requeteManuelsAReconcilier, requeteManuelsOrphelins, requeteManuelsPlanifies, requeteMarquerManuelPrevu, requeteRendrePlanifieManuel } from '../store/envois-manuels.ts';
 import type { IssueManuel } from '../store/envois-manuels.ts';
-import { faitsFreresDeLEnvoi, faitsFreresDuManuel, motifFreres } from '../store/relance-fil.ts';
+import { faitsFreresDeLEnvoi, faitsFreresDuManuel, filsReprisSansNumero, motifFreres } from '../store/relance-fil.ts';
 import type { FaitsFreres } from '../store/relance-fil.ts';
 import { echeancesOuvertes, gelerSiConversation, leverReclamation, libererEnvoi, lireConversation, produireEnvoi, produireTicket, reserverEnvoi } from '../store/conversations.ts';
 import type { RefusReservation } from '../store/conversations.ts';
@@ -221,6 +221,9 @@ export interface DepotEcriture {
   // Lot L12, lot L14 : faits des fils frères de la ligne (store/relance-fil.ts, faitsFreresDeLEnvoi : ids, réponses en cours, réponse partie après
   // `depuis`, date du message de la cliente) ; la règle est motifFreres. null : ligne inconnue. Toujours posé par depotReel ; absent : aucun frère.
   faitsFreres?(id: number, depuis: Date): Promise<FaitsFreres | null>;
+  // S4-HUMAIN-SANS-NUMERO-DECISION : fils de la même cliente repris par l'équipe sans n° (décision `fil_humain`) depuis `depuis`, rattachés ou non au dossier de ce fil
+  // (store/relance-fil.ts, filsReprisSansNumero ; une seule ancre, corrections de la vague 5). Toujours posé par depotReel ; absent : aucun.
+  filsReprisSansNumero?(id: number, depuis: Date): Promise<string[]>;
   // Lot L15 : état du fil relu EN BASE juste avant un ticket ou un envoi automatique (l'équipe a pu prendre la main depuis l'application, sans écrire
   // dans Gmail) ; `HUMAIN` annule avec l'exception `envoi_annule_fil_repris`. null : fil inconnu. Toujours posé par depotReel ; absent : non lu.
   etatFil?(filId: string): Promise<string | null>;
@@ -1304,6 +1307,15 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     const dansGmail = await freresDansGmail(faits?.fils ?? [], depuisClient, l.filId, 'envoi');
     if (dansGmail === 'attendre') return;
     if (dansGmail !== null) return annuler(dansGmail);
+    // S4-HUMAIN-SANS-NUMERO-DECISION (décision par délégation, docs/decisions-delegation.md) : un fil repris par l'équipe sans n°, rattaché ou non au dossier de ce fil
+    // (lot S4 ; la règle du dossier ne compte que les réponses postérieures au message de la cliente), l'équipe a répondu à cette cliente : si un tel fil de la MÊME cliente (même demandeur) a reçu un message de l'équipe dans la fenêtre
+    // des envois récents (FENETRE_JOURS, celle de R4), la réponse automatique est retenue et rendue à l'équipe, motif propre. Un brouillon seul ne retient pas.
+    // Frère introuvable (404) : ignoré ; autre lecture en échec : la ligne attend (relue au passage suivant).
+    const depuisFenetre = new Date(maintenant.getTime() - FENETRE_JOURS * JOUR_MS);
+    const reprisSansNumero = await o.depot.filsReprisSansNumero?.(l.id, depuisFenetre) ?? [];
+    const dansReprise = await freresDansGmail(reprisSansNumero, depuisFenetre, l.filId, 'envoi');
+    if (dansReprise === 'attendre') return;
+    if (dansReprise === 'reponse_deja_partie_autre_fil') return annuler('reponse_equipe_autre_conversation');
     // C16 : l'intention est écrite AVANT l'appel, avec la réservation de la conversation ; un refus de la conversation annule avec exception
     // (`envoi_annule_conversation_<refus>`), la ligne étant restée `planifie`.
     const prevu = await o.depot.marquerPrevu(l.id, empreinteTexte(rendu.corps), rendu.empreinteModele, geste?.evenement ? { evenement: geste.evenement } : undefined);
@@ -2564,6 +2576,7 @@ export function depotReel(db: Db, passageId: number, versionRouteur: string): De
       return lignes.some((r) => r.statut !== 'ambigu') ? true : lignes.length > 0 ? 'ambigu' : false;
     },
     faitsFreres: (id, depuis) => faitsFreresDeLEnvoi(db, id, depuis),
+    filsReprisSansNumero: (id, depuis) => filsReprisSansNumero(db, id, depuis),
     async etatFil(filId) {
       return (await etatDuFil(db, filId))?.etat ?? null;
     },
@@ -2791,10 +2804,13 @@ export function depotGestesReel(db: Db, passageId: number, versionRouteur: strin
         // (réclamation ouverte, dossier jamais clos à J+31). Seul le F6 de la commande du geste, dans la même transaction que l'issue ; aucun appel dehors.
         if (change && (i.apres.etat === 'fait' || i.apres.etat === 'trop_tard')) {
           const [ge] = await tx.select({ type: tableGestes.type, dossierId: tableGestes.dossierId, commande: tableGestes.commande }).from(tableGestes).where(eq(tableGestes.id, i.geste.id));
-          if (ge?.type === 'annulation') {
+          // V5-F7-NON-LEVE (décision par délégation) : le F7 d'un geste d'adresse conclu (`fait` : T58 planifiée ; `trop_tard`) se lève de la même façon, avec son propre détail.
+          const levee = ge?.type === 'annulation' ? { code: 'F6', faite: 'annulation_faite', tropTard: 'annulation_trop_tard' } as const
+            : ge?.type === 'adresse' ? { code: 'F7', faite: 'adresse_faite', tropTard: 'adresse_trop_tard' } as const : null;
+          if (ge !== undefined && levee !== null) {
             const ouverts = await tx.select({ id: tableTickets.id }).from(tableTickets)
-              .where(and(eq(tableTickets.dossierId, ge.dossierId), eq(tableTickets.commande, ge.commande), eq(tableTickets.codeAction, 'F6'), eq(tableTickets.statut, 'cree')));
-            await leverReclamation(tx, { dossierId: ge.dossierId, ids: ouverts.map((t) => t.id), detail: i.apres.etat === 'fait' ? 'annulation_faite' : 'annulation_trop_tard', le: new Date() });
+              .where(and(eq(tableTickets.dossierId, ge.dossierId), eq(tableTickets.commande, ge.commande), eq(tableTickets.codeAction, levee.code), eq(tableTickets.statut, 'cree')));
+            await leverReclamation(tx, { dossierId: ge.dossierId, ids: ouverts.map((t) => t.id), detail: i.apres.etat === 'fait' ? levee.faite : levee.tropTard, le: new Date() });
           }
         }
         if (i.exception !== undefined) await ecrireDecision(tx, decisionException(i.exception, passageId, versionRouteur));

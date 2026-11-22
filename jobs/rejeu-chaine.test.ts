@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
-  ETAT_SIMULE_VIDE, FAITS_PERIMES_MS, envoiSimule, etatApresRang, etatSimuleLu, etatStockeDeSimule, faitsModifiablesLus, faitsNonDates,
+  ETAT_SIMULE_VIDE, FAITS_PERIMES_MS, reclamationsDeSimule, envoiSimule, etatApresRang, etatSimuleLu, etatStockeDeSimule, faitsModifiablesLus, faitsNonDates,
 } from './entree.ts';
 import type { EtatSimule } from './entree.ts';
 import type { CommandeLue } from '../core/route/types.ts';
@@ -115,6 +115,25 @@ describe('etatStockeDeSimule : l\'état tient la place des envois lus en base', 
     assert.deepEqual(s.historiqueEnvois, [{ modele: 'T11', ilYaJours: 2 }]);
     const vide = etatStockeDeSimule(ETAT_SIMULE_VIDE, LE);
     assert.deepEqual([vide.modeleDejaEnvoye, vide.ticketF1, vide.ticketF1Ouvert, vide.historiqueEnvois], [null, null, false, []]);
+  });
+});
+
+describe('reclamationsDeSimule : la réclamation F1 du rejeu vient de l\'état simulé (OMBRE-T66-RECLAMATION-ABSENTE)', () => {
+  const avecF1 = etatApresRang(null, { routeAujourdhui: 'flux_1_C', codeMessage: 'T2', actions: ['F1'] }, LE);
+  it('F1 simulé et un seul n° lu : une réclamation F1 ouverte, sans mail de Futurlog, T66 pas encore partie', () => {
+    assert.deepEqual(reclamationsDeSimule(avecF1, ['#15400']), { '#15400': { code: 'F1', mailDepuis: false, t66Envoye: false } });
+    assert.deepEqual(etatStockeDeSimule(avecF1, LE, ['#15400']).reclamations, { '#15400': { code: 'F1', mailDepuis: false, t66Envoye: false } });
+  });
+  it('jamais de réclamation sans F1 simulé, ni sans n° lu, ni avec plusieurs n° (on ne devine pas lequel)', () => {
+    assert.deepEqual(reclamationsDeSimule(ETAT_SIMULE_VIDE, ['#15400']), {});
+    assert.deepEqual(reclamationsDeSimule(null, ['#15400']), {});
+    assert.deepEqual(reclamationsDeSimule(avecF1, []), {});
+    assert.deepEqual(reclamationsDeSimule(avecF1, ['#15400', '#15401']), {});
+    assert.deepEqual(reclamationsDeSimule(avecF1, ['#15400', '#15400']), { '#15400': { code: 'F1', mailDepuis: false, t66Envoye: false } });
+  });
+  it('une T66 déjà simulée : t66Envoye (jamais deux T66)', () => {
+    const apres = etatApresRang(avecF1, { routeAujourdhui: 'flux_1_C', codeMessage: 'T66', actions: [] }, new Date(LE.getTime() + 3_600_000));
+    assert.equal(reclamationsDeSimule(apres, ['#15400'])['#15400']!.t66Envoye, true);
   });
 });
 

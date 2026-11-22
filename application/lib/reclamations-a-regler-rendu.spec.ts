@@ -49,6 +49,15 @@ describe('réclamations Futurlog ouvertes, page de la demande', () => {
     assert.ok(html.includes(DEMANDE.reclamationSansReponse));
     assert.ok(html.includes('data-reclamation-reglee="7"'));
   });
+  it('V5-F7-NON-LEVE : un F7 `cree` (adresse sans geste) porte le bouton « Réclamation réglée » ; F6 non (levé par son geste)', () => {
+    assert.ok(decoder(rendre([ticket({ codeAction: 'F7' })])).includes('data-reclamation-reglee="7"'));
+    assert.equal(rendre([ticket({ codeAction: 'F6' })]), '');
+  });
+  it('F7-REGLABLE-GESTE-OUVERT : un F7 dont le changement d\'adresse est en cours n\'a pas le bouton (il se règle avec son geste) ; l\'autre réclamation garde le sien', () => {
+    assert.equal(rendre([ticket({ codeAction: 'F7', gesteEnCours: true })]), '');
+    const html = rendre([ticket({ codeAction: 'F7', gesteEnCours: true }), ticket({ id: 8, codeAction: 'F1' })]);
+    assert.ok(html.includes('data-reclamation-reglee="8"') && !html.includes('data-reclamation-reglee="7"'), html);
+  });
   it('ticket levé, F4 ou aucun ticket : rien', () => {
     assert.equal(rendre([ticket({ statut: 'leve' })]), '');
     assert.equal(rendre([ticket({ codeAction: 'F4' })]), '');

@@ -20,6 +20,12 @@ import { PREFIXES_EXECUTEUR } from './tableau.ts';
 type Lecteur = Pick<Db, 'select'>;
 type Ecrivain = Pick<Db, 'select' | 'insert' | 'update'>;
 
+// F7-REGLABLE-GESTE-OUVERT (corrections de la vague 5) : un ticket F7 dont le geste d'adresse RÉEL de la même commande et du même dossier n'est pas conclu
+// (ETATS_OUVERTS_GESTE : à confirmer, confirmé, en attente de Futurlog, ambigu). Ce F7 se lève avec l'issue du geste (jobs/actions.ts) : « Réclamation réglée »
+// le refuse (store/suivi-reclamation.ts) et la page le cache, sinon le dossier se clorait à J+31 pendant que le geste attend Futurlog. Lu sur la ligne "tickets".
+export const gesteAdresseEnCoursSql = sql<boolean>`("tickets"."code_action" = 'F7' and exists (select 1 from "gestes" "gad" where "gad"."dossier_id" = "tickets"."dossier_id"
+  and "gad"."commande" = "tickets"."commande" and "gad"."type" = 'adresse' and not "gad"."simule" and "gad"."etat" in (${sql.raw(ETATS_OUVERTS_GESTE.map((e) => `'${e}'`).join(', '))})))`;
+
 export interface NouveauGeste {
   dossierId: number;
   decisionId: number;
