@@ -183,13 +183,15 @@ export function moteurEnvoiDeValeur(brute: string | null): PositionMoteurEnvoi {
 }
 
 // Brouillons de Brow.X ouverts (lot V4, core/route/types.ts BROUILLONS_BROWX) : codes de T19 à T22 séparés par une virgule, forme canonique (ordre croissant, sans
-// doublon, sans espace). Vide ou absent (défaut) : tous fermés. Ajouter un code demande l'administration et le panneau ; en retirer un est un arrêt permis à
+// doublon, sans espace). Absent (défaut, Simon, 2026-11-22) : tous ouverts ; vide : tous fermés. Ajouter un code demande l'administration et le panneau ; en retirer un est un arrêt permis à
 // toute l'équipe (sensDuChangement, store/reglages.ts, juge d'après la valeur d'avant). Un code inconnu ou une autre forme lève.
 export const CLE_BROUILLONS_OUVERTS = 'brouillons_ouverts';
 // Recopie de core/route/types.ts BROUILLONS_BROWX (ce fichier n'importe rien) ; égalité testée (core/gestes.test.ts).
 export const CODES_BROUILLONS: readonly string[] = ['T19', 'T20', 'T21', 'T22'];
 export function brouillonsOuvertsDeValeur(brute: string | null): string[] {
-  if (brute === null || brute === '') return [];
+  // Simon, 2026-11-22 (« les flux traitent vraiment ») : clé absente = T19 à T22 ouverts ; valeur vide = tous fermés (arrêt de l'équipe).
+  if (brute === null) return [...CODES_BROUILLONS];
+  if (brute === '') return [];
   const codes = brute.split(',');
   const canonique = [...new Set(codes)].sort();
   if (canonique.join(',') !== brute || !canonique.every((c) => CODES_BROUILLONS.includes(c))) throw new Error('brouillons_ouverts : valeur inconnue');

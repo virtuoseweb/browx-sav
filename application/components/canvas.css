@@ -78,3 +78,27 @@
   .canvas-modele .canvas-lien { min-height: var(--cible-tactile); }
   .canvas-filtre-noeud a { min-width: var(--cible-tactile); }
 }
+
+/* Interrupteurs marche/arrêt des flux (Simon, 2026-11-22) : cible de 44 px (--cible-tactile), état écrit en toutes lettres, jetons de globals.css. */
+.interrupteurs { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--e-3); }
+.interrupteur { background: var(--canvas); border-radius: var(--r-md); box-shadow: var(--o-2); padding: var(--e-3); display: grid; gap: var(--e-1); min-width: 0; }
+.interrupteur-form { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--e-2) var(--e-3); }
+.interrupteur-bouton {
+  display: inline-flex; align-items: center; gap: var(--e-2); min-height: var(--cible-tactile); min-width: var(--cible-tactile); padding: 0 var(--e-2) 0 0;
+  border: 0; background: none; font: inherit; font-size: 14px; line-height: 20px; font-weight: 500; color: var(--ink); cursor: pointer; border-radius: var(--r-sm);
+}
+.interrupteur-bouton:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+.interrupteur-bouton:disabled { cursor: not-allowed; color: var(--body); }
+.interrupteur-piste {
+  width: 36px; height: 20px; border-radius: 10px; background: var(--hairline-strong); position: relative; flex: none; transition: background-color 120ms;
+}
+.interrupteur-curseur {
+  position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--on-ink); transition: transform 120ms;
+}
+.interrupteur-bouton[aria-checked='true'] .interrupteur-piste { background: var(--ink); }
+.interrupteur-bouton[aria-checked='true'] .interrupteur-curseur { transform: translateX(16px); }
+.interrupteur-etat { font-size: 12px; line-height: 16px; color: var(--body); }
+.interrupteur-etat[data-etat='arret'] { color: var(--error-deep); }
+.interrupteur-etat[data-etat='illisible'] { color: var(--warning-deep); }
+.interrupteur-message { margin: 0; color: var(--body); }
+@media (prefers-reduced-motion: reduce) { .interrupteur-piste, .interrupteur-curseur { transition: none; } }

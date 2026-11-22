@@ -467,10 +467,9 @@ export const LEXIQUE_ES: LexiqueBloquant = {
     'oficina de consumo',
     'defensa del consumidor',
     'derechos del consumidor',
-    'contracargo*',
+    // 'contracargo*' et 'disputa|disputas' retirés (Simon, 2026-11-22 : un litige de paiement n'est pas une menace, comme « litige »).
     'devolver el cargo',
     'reclamar a mi banco',
-    'disputa|disputas',
     'juzgado*',
     'guardia civil',
     'fiscalia',

@@ -19,7 +19,7 @@ import type { ContexteDecision } from '../jobs/passage.ts';
 import { hacherDemandeur, reglagesDeLignes } from './db.ts';
 import type { Db } from './db.ts';
 import {
-  MOTIF_ENREGISTREMENT, MOTIF_RETOUR_FICHIER, RefusModele, configurationEnTexte, contenuActif, empreinteConfiguration, enregistrerModele, renvoiSurManqueOuvert, moteurEnvoiOuvert, brouillonsOuverts,
+  MOTIF_ENREGISTREMENT, MOTIF_RETOUR_FICHIER, RefusModele, configurationEnTexte, reglagesDeDecision, reglagesDesParcours, valeursRenseignees, contenuActif, empreinteConfiguration, enregistrerModele, renvoiSurManqueOuvert, moteurEnvoiOuvert, brouillonsOuverts,
   motifRetour, requeteHistorique, requeteVersionActive, revenirAuFichier, revenirAVersion,
 } from './modeles.ts';
 import { FORMAT_CODE_MODELE_BASE } from './schema.ts';
@@ -432,18 +432,21 @@ describe('version du routeur : modèles effectifs et réglages de mode compris',
     // ferme, valeur inconnue : la lecture lève) ; ouvertes, une entrée de plus chacune, fermées l'empreinte d'avant.
     // Septième et huitième lectures (lot V4) : `moteur_actif` et `moteur_envoi` (lignes { cle, valeur }), puis `brouillons_ouverts` ; ouverts seulement sous `oui` et
     // `envoi` (moteur), ou sous une liste canonique de codes de T19 à T22 ; absents, vides, valeur inconnue : fermés, rien dans l'empreinte.
-    const baseDe = (pieces: unknown[], manque: unknown[] = [], renvoi: unknown[] = [], moteur: unknown[] = [], brouillons: unknown[] = [], reclamation: unknown[] = [], merci: unknown[] = []) => {
-      const lectures: unknown[][] = [[], [], [], pieces, manque, renvoi, moteur, brouillons, reclamation, merci];
+    // Depuis le 2026-11-22 (Simon), `brouillons_ouverts` absent = T19 à T22 ouverts : une entrée de plus dans toute empreinte où la liste n'est pas posée
+    // (`modesVides` la porte ; `modesSeuls` pour une liste posée). Onzième lecture : `validation_textes_requise` (absent ou `non` : rien ; `oui` : une entrée).
+    const baseDe = (pieces: unknown[], manque: unknown[] = [], renvoi: unknown[] = [], moteur: unknown[] = [], brouillons: unknown[] = [], reclamation: unknown[] = [], merci: unknown[] = [], validation: unknown[] = []) => {
+      const lectures: unknown[][] = [[], [], [], pieces, manque, renvoi, moteur, brouillons, reclamation, merci, validation];
       let i = 0;
       const lire = () => {
-        const lignes = lectures[i++]!;
+        const lignes = lectures[i++] ?? [];
         const fin = Object.assign(Promise.resolve(lignes), { orderBy: async () => lignes, groupBy: async () => lignes });
         return { from: () => ({ where: () => fin }) };
       };
       return { select: lire } as unknown as Db;
     };
     const modelesFichiers = CODES_ENVOYABLES.map((c): [string, string] => [c, empreinteModele(lireMd(c.startsWith('F') ? FICHIERS_TICKETS[c as 'F1'] : fichierMessage(c as 'T1')))]);
-    const modesVides = ['flux_1', 'flux_2', 'flux_3', 'flux_4', 'precision', 'question_produit', 'produit_defectueux', 'partenariat'].map((f): [string, string] => [`mode_${f}`, '']);
+    const modesSeuls = ['flux_1', 'flux_2', 'flux_3', 'flux_4', 'precision', 'question_produit', 'produit_defectueux', 'partenariat'].map((f): [string, string] => [`mode_${f}`, '']);
+    const modesVides: [string, string][] = [...modesSeuls, ['brouillons_ouverts', 'T19,T20,T21,T22']];
     const attendu = configurationEnTexte(modelesFichiers, [...modesVides, ['lecture_pieces_active', 'ouverte']]);
     assert.equal(await empreinteConfiguration(baseDe([])), attendu);
     assert.equal(await empreinteConfiguration(baseDe([{ valeur: 'oui' }])), attendu, 'oui = absente');
@@ -489,16 +492,26 @@ describe('version du routeur : modèles effectifs et réglages de mode compris',
       [ligne('moteur_actif', 'oui'), ligne('moteur_envoi', 'peut-etre')], [ligne('moteur_actif', 'non'), ligne('moteur_envoi', 'envoi')]]) {
       assert.equal(await empreinteConfiguration(baseDe([], [], [], moteur)), attendu, JSON.stringify(moteur));
     }
-    for (const brouillons of [[], [{ valeur: '' }], [{ valeur: 'T20,T19' }], [{ valeur: 'T99' }]]) {
+    // Liste vide (tous fermés), hors forme ou inconnue (lue fermée) : sans entrée de brouillons, l'empreinte d'avant le 2026-11-22.
+    const fermes = configurationEnTexte(modelesFichiers, [...modesSeuls, ['lecture_pieces_active', 'ouverte']]);
+    assert.notEqual(fermes, attendu, 'absent (tous ouverts) et vide (tous fermés) : deux empreintes');
+    // Porte H8 exigée (`validation_textes_requise` = oui) : une entrée ; absent ou `non` : rien.
+    assert.equal(await empreinteConfiguration(baseDe([], [], [], [], [], [], [], [{ valeur: 'non' }])), attendu);
+    assert.equal(await empreinteConfiguration(baseDe([], [], [], [], [], [], [], [{ valeur: 'oui' }])),
+      configurationEnTexte(modelesFichiers, [...modesVides, ['lecture_pieces_active', 'ouverte'], ['validation_textes_requise', 'oui']]));
+    for (const brouillons of [[{ valeur: '' }], [{ valeur: 'T20,T19' }], [{ valeur: 'T99' }]]) {
+      assert.equal(await empreinteConfiguration(baseDe([], [], [], [], brouillons)), fermes, JSON.stringify(brouillons));
+    }
+    for (const brouillons of [[]]) {
       assert.equal(await empreinteConfiguration(baseDe([], [], [], [], brouillons)), attendu, JSON.stringify(brouillons));
     }
     const moteurOuvert = configurationEnTexte(modelesFichiers, [...modesVides, ['lecture_pieces_active', 'ouverte'], ['moteur_envoi', 'envoi']]);
     assert.equal(await empreinteConfiguration(baseDe([], [], [], [ligne('moteur_actif', 'oui'), ligne('moteur_envoi', 'envoi')])), moteurOuvert);
-    const brouillonsT19T20 = configurationEnTexte(modelesFichiers, [...modesVides, ['lecture_pieces_active', 'ouverte'], ['brouillons_ouverts', 'T19,T20']]);
+    const brouillonsT19T20 = configurationEnTexte(modelesFichiers, [...modesSeuls, ['lecture_pieces_active', 'ouverte'], ['brouillons_ouverts', 'T19,T20']]);
     assert.equal(await empreinteConfiguration(baseDe([], [], [], [], [{ valeur: 'T19,T20' }])), brouillonsT19T20);
     assert.notEqual(moteurOuvert, attendu);
     assert.notEqual(brouillonsT19T20, attendu);
-    assert.notEqual(brouillonsT19T20, configurationEnTexte(modelesFichiers, [...modesVides, ['lecture_pieces_active', 'ouverte'], ['brouillons_ouverts', 'T19']]));
+    assert.notEqual(brouillonsT19T20, configurationEnTexte(modelesFichiers, [...modesSeuls, ['lecture_pieces_active', 'ouverte'], ['brouillons_ouverts', 'T19']]));
     // PASSAGE-EMPREINTE-REPONSES : fermées (absentes, `coupe`) l'empreinte est celle d'avant ; chaque position ouverte la change, l'une sans l'autre, et les deux donnent
     // une quatrième ; la même liste que la version de l'ombre (reglagesDesReponses) ; valeur déjà lue par l'appelant : aucune lecture de plus.
     for (const ferme of [[], [{ valeur: 'coupe' }]]) assert.equal(await empreinteConfiguration(baseDe([], [], [], [], [], ferme, ferme)), attendu);
@@ -518,7 +531,22 @@ describe('version du routeur : modèles effectifs et réglages de mode compris',
     assert.equal(await luMoteur([ligne('moteur_actif', 'oui'), ligne('moteur_envoi', 'envoi')]), true);
     assert.equal(await luMoteur([ligne('moteur_envoi', 'envoi')]), false, 'moteur_actif absent = coupé : moteur_envoi sans effet');
     const luBrouillons = (valeur: string | null) => brouillonsOuverts({ select: () => ({ from: () => ({ where: async () => (valeur === null ? [] : [{ valeur }]) }) }) } as unknown as Db);
-    assert.deepEqual([await luBrouillons(null), await luBrouillons('T19,T22'), await luBrouillons('T22,T19'), await luBrouillons('T99'), await luBrouillons('')], [[], ['T19', 'T22'], [], [], []]);
+    assert.deepEqual([await luBrouillons(null), await luBrouillons('T19,T22'), await luBrouillons('T22,T19'), await luBrouillons('T99'), await luBrouillons('')], [['T19', 'T20', 'T21', 'T22'], ['T19', 'T22'], [], [], []]);
+    // Simon, 2026-11-22 : flux coupés, suite après pièces et valeurs renseignées (parcours, lus une fois par le passage) et validation des textes exigée
+    // (onzième lecture) entrent dans l'empreinte : couper un flux change la version du passage, le remettre en marche la rend.
+    const parcours = (p: Parameters<typeof reglagesDesParcours>[0]) => empreinteConfiguration(baseDe([], [], [], [], []), undefined, undefined, undefined, undefined, undefined, undefined, undefined, p);
+    const sansRien = await parcours({ fluxCoupes: [], suitePiecesSansValidation: false, valeursRenseignees: {} });
+    assert.equal(sansRien, configurationEnTexte(modelesFichiers, [...modesVides, ['lecture_pieces_active', 'ouverte']]));
+    const coupe2 = await parcours({ fluxCoupes: ['flux_2'] });
+    assert.equal(coupe2, configurationEnTexte(modelesFichiers, [...modesVides, ['lecture_pieces_active', 'ouverte'], ['flux_coupes', 'flux_2']]));
+    assert.equal(await parcours({ fluxCoupes: ['flux_3', 'flux_1'] }), configurationEnTexte(modelesFichiers, [...modesVides, ['lecture_pieces_active', 'ouverte'], ['flux_coupes', 'flux_1,flux_3']]), 'triés');
+    assert.notEqual(await parcours({ suitePiecesSansValidation: true }), sansRien);
+    const v1 = await parcours({ valeursRenseignees: { gamme_video: ['Gamme fictive A'] } });
+    assert.notEqual(v1, sansRien);
+    assert.notEqual(await parcours({ valeursRenseignees: { gamme_video: ['Gamme fictive B'] } }), v1, 'une valeur changée change la version');
+    assert.deepEqual(reglagesDeDecision({ manqueParLignes: false, renvoiSurManque: false, brouillonsOuverts: [], reglagesReponses: { reponseReclamation: false, clotureFormule: false }, fluxCoupes: ['flux_2'] }).filter(([k]) => k === 'flux_coupes'), [['flux_coupes', 'flux_2']], 'version de l’ombre');
+    assert.equal(await empreinteConfiguration(baseDe([], [], [], [], [], [], [], [{ valeur: 'oui' }])), configurationEnTexte(modelesFichiers, [...modesVides, ['lecture_pieces_active', 'ouverte'], ['validation_textes_requise', 'oui']]), 'validation exigée : une entrée de plus');
+    assert.equal(await empreinteConfiguration(baseDe([], [], [], [], [], [], [], [{ valeur: 'non' }])), attendu, 'non = absente');
   });
 
   it('le passage calcule la version une seule fois, après les migrations, avec la configuration lue en base', () => {
@@ -528,7 +556,7 @@ describe('version du routeur : modèles effectifs et réglages de mode compris',
     // R10B-OMBRE-REGLAGE : tous les réglages de décision (pièces, manque, renvoi, moteur_envoi, brouillons, positions de réponse) sont lus par UNE fonction partagée avec
     // l'ombre, une seule fois, avant la version, et ces mêmes valeurs règlent le passage ; main ne lit plus aucun d'eux directement.
     const lecture = main.indexOf('const reglages = await lireReglagesDuRouteur(base.db);');
-    const version = main.indexOf('const versionRouteur = versionDuRouteur(undefined, await empreinteConfiguration(base.db, undefined, piecesOuvertes, manqueParLignes, renvoiSurManque, moteurEnvoi, brouillonsOuverts, reglages.reglagesReponses));');
+    const version = main.indexOf('const versionRouteur = versionDuRouteur(undefined, await empreinteConfiguration(base.db, undefined, piecesOuvertes, manqueParLignes, renvoiSurManque, moteurEnvoi, brouillonsOuverts, reglages.reglagesReponses, reglages));');
     assert.ok(version > main.indexOf('await appliquerMigrations(base.db);'));
     assert.ok(lecture > 0 && lecture < version);
     assert.equal((main.match(/lireReglagesDuRouteur\(/g) ?? []).length, 1);
@@ -548,3 +576,26 @@ describe('version du routeur : modèles effectifs et réglages de mode compris',
 
 // ErreurModele reste la seule forme d'un refus du parseur (aucun autre type n'est intercepté par les exécuteurs).
 assert.ok(new ErreurModele('donnee_personnelle', ['telephone']).detail === 'donnee_personnelle:telephone');
+
+// Flux manquants (Simon, 2026-11-22) : valeurs renseignées lues pour le routeur (Contexte.valeursRenseignees), par le vrai lecteur sur une base factice :
+// seules les valeurs utilisables (valeurUtilisable : relue récemment, ou de l'équipe ; jamais périmée) ; une liste de produits donne leur titre, sinon le handle.
+describe('valeurs renseignées lues pour le routeur', () => {
+  it('utilisables seulement ; texte ou liste ; titre de produit, sinon handle ; espaces repliés ; vide ignorée', async () => {
+    const T = new Date('2026-11-22T10:00:00Z');
+    const ligne = (cle: string, valeur: unknown, o: Record<string, unknown> = {}) => ({
+      cle, valeur, origine: 'delegation', confiance: 'haute', perimeeLe: null, motifPeremption: null, verifieePar: null, verifieeLe: null, relueLe: new Date('2026-11-21T10:00:00Z'), ...o,
+    });
+    const lignes = [
+      ligne('noms_reconnus_iles', ['Canaries', '  Baléares  ']),
+      ligne('gamme_video', [{ titre: 'Gamme   fictive', handle: 'gamme-fictive' }, { titre: null, handle: 'autre-fictive' }]),
+      ligne('pays_livres', 'Belgique', { perimeeLe: new Date('2026-11-20T10:00:00Z') }),
+      ligne('zone_ancienne', 'Suisse', { relueLe: new Date('2026-09-01T10:00:00Z') }),
+      ligne('zone_equipe', 'Suisse', { origine: 'equipe', relueLe: null }),
+      ligne('vide', ['   ']),
+    ];
+    const db = { select: () => ({ from: () => ({ orderBy: async () => lignes }) }) } as unknown as Db;
+    assert.deepEqual(await valeursRenseignees(db, T), {
+      noms_reconnus_iles: ['Canaries', 'Baléares'], gamme_video: ['Gamme fictive', 'autre-fictive'], zone_equipe: ['Suisse'],
+    });
+  });
+});

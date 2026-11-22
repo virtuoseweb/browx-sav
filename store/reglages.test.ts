@@ -63,6 +63,10 @@ describe('réglages de l\'application : clés et valeurs', () => {
       'constat_lu_futurlog',
       // Lot V4 : choix de l'IA envoyé seul (`ombre` par défaut, `envoi` : administration, panneau) et brouillons de la marque ouverts (ajouter : administration, panneau ; retirer : équipe).
       'moteur_envoi', 'brouillons_ouverts',
+      // Relevé des tickets Futurlog au portail MyFuturLog (migration 0061), coupé par défaut, administration dans les deux sens.
+      'portail_futurlog_actif',
+      // Simon, 2026-11-22 : interrupteur marche/arrêt de chaque flux (écran des flux), suite sans validation après des pièces lues conformes, porte H8 réglable.
+      ...FLUX.map((f) => `marche_${f}`), 'suite_pieces_sans_validation', 'validation_textes_requise',
     ]);
     assert.ok(FLUX.includes('precision') && FLUX.includes('flux_4'));
   });
@@ -181,6 +185,18 @@ describe('lot L3 (conversation) : trois réglages à deux positions et deux dél
     assert.deepEqual(eq.insertions, []);
     assert.equal((await changerReglage(baseFactice('equipe').base, { ...d, role: 'admin', cle: 'fin_attente_sans_reponse', valeur: 'clore' })).issue, 'change');
   });
+  // Simon, 2026-11-22 : interrupteur marche/arrêt de chaque flux (écran des flux, H13 : couper = toute l'équipe, rouvrir = administration), journalisé avec l'auteur.
+  it('marche_<flux> : l\'équipe coupe (journal : auteur, avant, après), ne rouvre pas (reserve_admin, rien d\'écrit) ; l\'administration rouvre', async () => {
+    const coupe = baseFactice(null);
+    assert.equal((await changerReglage(coupe.base, { ...d, role: 'equipe', cle: 'marche_flux_2', valeur: 'arret' })).issue, 'change');
+    const journal = coupe.insertions.map((x) => JSON.parse(x)).find((x) => x.auteur !== undefined);
+    assert.deepEqual([journal.auteur, journal.cle, journal.avant, journal.apres], ['equipe@exemple.test', 'marche_flux_2', null, 'arret']);
+    const refuse = baseFactice('arret');
+    await assert.rejects(changerReglage(refuse.base, { ...d, role: 'equipe', cle: 'marche_flux_2', valeur: 'marche' }), refus('reserve_admin'));
+    assert.deepEqual(refuse.insertions, []);
+    assert.equal((await changerReglage(baseFactice('arret').base, { ...d, role: 'admin', cle: 'marche_flux_2', valeur: 'marche' })).issue, 'change');
+    assert.equal((await changerReglage(baseFactice(null).base, { ...d, role: 'equipe', cle: 'marche_flux_2', valeur: 'marche' })).issue, 'inchange', 'absent = en marche');
+  });
   // Lot B (h12/auto-futurlog.md §3) : `lever` fait lever seul la réclamation d'un colis livré : administration et panneau ; `equipe` : tout membre.
   it('colis livré pendant une réclamation : equipe (défaut) ou lever ; lever exige l\'administration et le panneau, journalisé ; l\'équipe revient à equipe', async () => {
     assert.equal(valeurEffective('suivi_reclamation_livre', null), 'equipe');
@@ -268,7 +284,8 @@ describe('sens de sûreté : ce qui arrête est permis à tous, ce qui peut fair
       ['renvoi_sur_manque_lignes', null, 'oui', 'depart'], ['renvoi_sur_manque_lignes', 'oui', 'non', 'depart'],
       // Lot V4 : `envoi` = départ, retour à l'ombre = arrêt ; brouillons : un code ajouté (ou remplacé) = départ, retirer un code ou vider = arrêt, avant illisible = départ.
       ['moteur_envoi', null, 'envoi', 'depart'], ['moteur_envoi', 'envoi', 'ombre', 'arret'], ['moteur_envoi', null, 'ombre', 'arret'],
-      ['brouillons_ouverts', null, 'T19', 'depart'], ['brouillons_ouverts', 'T19', 'T19,T20', 'depart'], ['brouillons_ouverts', 'T19', 'T20', 'depart'],
+      // Absent (Simon, 2026-11-22) = T19 à T22 ouverts : toute liste posée depuis l'absence est un arrêt ; depuis la liste vide, un code ajouté est un départ.
+      ['brouillons_ouverts', null, 'T19', 'arret'], ['brouillons_ouverts', null, '', 'arret'], ['brouillons_ouverts', '', 'T19', 'depart'], ['brouillons_ouverts', 'T19', 'T19,T20', 'depart'], ['brouillons_ouverts', 'T19', 'T20', 'depart'],
       ['brouillons_ouverts', 'T19,T20', 'T19', 'arret'], ['brouillons_ouverts', 'T19,T20', '', 'arret'], ['brouillons_ouverts', 'T19', 'T19', 'arret'], ['brouillons_ouverts', 'T99', 'T19', 'depart'],
       ['remboursement_perimetre', null, 'fiches_a_montant', 'depart'], ['remboursement_perimetre', 'fiches_a_montant', 'annulations_du_service', 'depart'],
       // Lot A2 : formules et séparateur Futurlog : administration dans les deux sens (vider compris).
@@ -282,6 +299,12 @@ describe('sens de sûreté : ce qui arrête est permis à tous, ce qui peut fair
       // H13, fin (§4) : plafonds de la réponse tirée de la base : baisser = arrêt (absent : 5 et 30), monter ou garder = départ, avant illisible = départ.
       ['reponse_base_max_par_passage', null, '4', 'arret'], ['reponse_base_max_par_passage', null, '6', 'depart'], ['reponse_base_max_par_passage', '8', '5', 'arret'],
       ['reponse_base_max_par_jour', null, '29', 'arret'], ['reponse_base_max_par_jour', null, '31', 'depart'], ['reponse_base_max_par_jour', 'x', '1', 'depart'],
+      // Relevé du portail MyFuturLog : ouvrir = départ (connexion avec mot de passe), couper = arrêt ; administration dans les deux sens (changerReglage).
+      ['portail_futurlog_actif', null, 'oui', 'depart'], ['portail_futurlog_actif', 'oui', 'non', 'arret'],
+      // Simon, 2026-11-22 : couper un flux, rendre la suite des pièces à la fiche, exiger la validation des textes = arrêt (toute l'équipe) ; l'inverse = départ.
+      ...FLUX.flatMap((f): [string, string | null, string, 'arret' | 'depart'][] => [[`marche_${f}`, null, 'arret', 'arret'], [`marche_${f}`, 'arret', 'marche', 'depart']]),
+      ['suite_pieces_sans_validation', null, 'non', 'arret'], ['suite_pieces_sans_validation', 'non', 'oui', 'depart'],
+      ['validation_textes_requise', null, 'oui', 'arret'], ['validation_textes_requise', 'oui', 'non', 'depart'],
     ];
     for (const f of FLUX) {
       cas.push([`mode_${f}`, 'envoi', 'ombre', 'arret'], [`mode_${f}`, null, 'brouillon', 'depart'], [`mode_${f}`, null, 'envoi', 'depart']);
@@ -508,7 +531,19 @@ describe('H13 : positions des actions, plafonds, preuves et disjoncteur (réglag
     assert.equal(valeurEffective('moteur_envoi', null), 'ombre');
     for (const v of ['ombre', 'envoi']) assert.equal(validerReglage('moteur_envoi', v), v);
     for (const v of ['Envoi', 'oui', '']) assert.throws(() => validerReglage('moteur_envoi', v), refus('valeur_invalide'), v);
-    assert.equal(valeurEffective('brouillons_ouverts', null), '');
+    assert.equal(valeurEffective('brouillons_ouverts', null), 'T19,T20,T21,T22', 'absent : tous ouverts (Simon, 2026-11-22)');
+    assert.equal(valeurEffective('brouillons_ouverts', ''), '');
+    // Interrupteurs des flux, suite des pièces, porte H8 : absents = en marche, ouverte, non requise ; toute autre valeur refusée.
+    for (const f of FLUX) {
+      assert.equal(valeurEffective(`marche_${f}`, null), 'marche');
+      for (const v of ['marche', 'arret']) assert.equal(validerReglage(`marche_${f}`, v), v);
+      for (const v of ['', 'oui', 'Arret', 'coupe']) assert.throws(() => validerReglage(`marche_${f}`, v), refus('valeur_invalide'), v);
+    }
+    assert.deepEqual([valeurEffective('suite_pieces_sans_validation', null), valeurEffective('validation_textes_requise', null)], ['oui', 'non']);
+    for (const cle of ['suite_pieces_sans_validation', 'validation_textes_requise']) {
+      for (const v of ['oui', 'non']) assert.equal(validerReglage(cle, v), v);
+      assert.throws(() => validerReglage(cle, 'Oui'), refus('valeur_invalide'));
+    }
     for (const v of ['', 'T19', 'T19,T22', 'T19,T20,T21,T22']) assert.equal(validerReglage('brouillons_ouverts', v), v);
     for (const v of ['T22,T19', 'T19,T19', 't19', 'T19, T20', 'T18', 'T23', 'T66', ' ']) assert.throws(() => validerReglage('brouillons_ouverts', v), refus('valeur_invalide'), v);
     assert.deepEqual([brouillonsCanoniques('t22 ; T19,t22'), brouillonsCanoniques(''), brouillonsCanoniques('T19\nT20')], ['T19,T22', '', 'T19,T20']);
@@ -543,7 +578,7 @@ describe('H13 : positions des actions, plafonds, preuves et disjoncteur (réglag
       ['renvoi_apres_perte', null, 'oui'], ['renvoi_apres_perte', 'oui', 'non'], ['manque_prouve_par_lignes', null, 'oui'], ['manque_prouve_par_lignes', 'oui', 'non'],
       ['renvoi_sur_manque_lignes', null, 'oui'], ['renvoi_sur_manque_lignes', 'oui', 'non'],
       ['constat_lu_futurlog', null, 'oui'], ['constat_lu_futurlog', 'oui', 'non'],
-      ['moteur_envoi', null, 'envoi'], ['brouillons_ouverts', null, 'T19,T20'], ['brouillons_ouverts', 'T19', 'T19,T22'], ['brouillons_ouverts', 'T19', 'T20'],
+      ['moteur_envoi', null, 'envoi'], ['brouillons_ouverts', '', 'T19,T20'], ['brouillons_ouverts', 'T19', 'T19,T22'], ['brouillons_ouverts', 'T19', 'T20'],
       ['remboursement_perimetre', null, 'fiches_a_montant'], ['remboursement_perimetre', 'fiches_a_montant', 'annulations_du_service'],
     ];
     for (const [cle, avant, valeur] of proteges) {

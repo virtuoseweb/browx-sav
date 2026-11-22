@@ -305,7 +305,6 @@ describe('T18 : partenariat du formulaire, réponse d\'attente', () => {
       ['catégorie « Autre demande »', { ...P18, entree: formulaire('Autre demande') }, 'intention_hors_perimetre_sans_flux'],
       ['catégorie traduite', { ...P18, entree: formulaire('Partnership / Collaboration') }, 'intention_hors_perimetre_sans_flux'],
       ['offre de distributeur', { ...P18, texte: 'Bonjour, nous sommes distributeur et souhaitons référencer vos produits, je vous propose une collaboration.' }, 'demarchage_commercial'],
-      ['devis d\'agence', { ...P18, texte: `${PARTENARIAT} Notre agence vous enverra un devis.` }, 'demarchage_commercial'],
       ['grossiste anglais', { ...P18, texte: `${PARTENARIAT} We are a wholesale reseller.` }, 'demarchage_commercial'],
       ['n° cité', { ...P18, texte: `${PARTENARIAT} Ma commande #15432.`, ab: {} }, 'partenariat_avec_commande'],
       ['n° non ancré', { ...P18, texte: `${PARTENARIAT} Ma cde n 15432.` }, 'partenariat_avec_commande'],
@@ -323,6 +322,10 @@ describe('T18 : partenariat du formulaire, réponse d\'attente', () => {
       const s = decider(null, o);
       assert.equal(motifDe(s), x(motif), `${nom} : ${s.motif}`);
     }
+    // Réécrit le 2026-11-22 (Simon : « le démarchage commercial devient aucune réponse ») : l'offre de service d'une agence, sans mot de distribution, était
+    // demarchage_commercial (exception) ; elle n'a plus aucune réponse. L'offre de distributeur et le grossiste restent ci-dessus (pistes, jamais un silence).
+    const devis = decider(null, { ...P18, texte: `${PARTENARIAT} Notre agence vous enverra un devis.` });
+    assert.equal(motifDe(devis), 'aucune_action/-/demarchage_sans_reponse');
   });
   // Revue du lot 6 : la catégorie n'est qu'une déclaration. Sans mot de partenariat dans le message, ou avec une demande qui n'en est pas une
   // (formation, tarifs, achat en gros, candidature), la demande garde l'exception d'avant le lot ; une agence reste du démarchage.
@@ -335,12 +338,14 @@ describe('T18 : partenariat du formulaire, réponse d\'attente', () => {
       ['Bonjour, je vous adresse ma candidature spontanée pour un poste de conseillère, mon CV suit.', 'intention_hors_perimetre_sans_flux'],
       ['Bonjour, je souhaite collaborer avec vous : voici ma candidature pour un poste chez vous.', 'intention_hors_perimetre_sans_flux'],
       ['Commande : partenariat\nBonjour, je voudrais savoir si vous livrez en Belgique.', 'intention_hors_perimetre_sans_flux'],
-      ['Bonjour, nous sommes une agence de marketing d\'influence et proposons une collaboration avec nos créatrices.', 'demarchage_commercial'],
     ];
     for (const [texte, motif] of cas) {
       const s = decider(null, { ...P18, texte, passage: texte.slice(0, 30) });
       assert.equal(motifDe(s), x(motif), `${texte} : ${s.motif}`);
     }
+    // Réécrit le 2026-11-22 : l'agence reste du démarchage, désormais sans réponse (aucune_action), plus une exception.
+    const agence = 'Bonjour, nous sommes une agence de marketing d\'influence et proposons une collaboration avec nos créatrices.';
+    assert.equal(motifDe(decider(null, { ...P18, texte: agence, passage: agence.slice(0, 30) })), 'aucune_action/-/demarchage_sans_reponse');
   });
   it('témoins de la revue du lot 6 : un vrai partenariat écrit reste T18', () => {
     for (const texte of [

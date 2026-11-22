@@ -396,12 +396,11 @@ export const LEXIQUE_IT: LexiqueBloquant = {
     'altroconsumo',
     'tutela del consumatore',
     'associazione consumatori',
-    'chargeback',
+    // 'chargeback' et 'disputa' retirés (Simon, 2026-11-22 : un litige de paiement n'est pas une menace, comme « litige »).
     'contestazione',
     'contesto il pagamento',
     'contestare il pagamento',
     'contestare l addebito',
-    'disputa',
     'reclamo',
     'reclami',
     'risarcimento',

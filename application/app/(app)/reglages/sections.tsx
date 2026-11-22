@@ -173,6 +173,10 @@ export function SectionAdministration({ c, q, l }: { c: Contexte; q: Retour; l: 
       <summary className="rg-admin-titre display-sm">Administration <span className="caption secondaire">réservée à Simon</span></summary>
       <Section id="administration">
         <Groupes section="administration" c={c} />
+        {/* Simon, 2026-11-22 : la marche et l'arrêt de chaque flux se règlent sur l'écran des flux ; ici, une seule ligne qui y renvoie. */}
+        <ul className="carte rg-liste" aria-label="Marche et arrêt des flux">
+          <Ligne id="marche-des-flux" titre="Marche et arrêt des flux"><p className="marge-nulle secondaire">Un interrupteur par flux, sur l’<Link href="/canvas#interrupteurs">écran des flux</Link>.</p></Ligne>
+        </ul>
         <ul className="carte rg-liste" aria-label="Version de l’API Shopify">
           <Ligne id="version-api" titre="Version de l’API Shopify"><p className="marge-nulle secondaire">{phraseVersionApi(l.faits?.versionApi ?? null)}</p></Ligne>
         </ul>

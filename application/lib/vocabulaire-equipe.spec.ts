@@ -319,7 +319,9 @@ describe('motifs : chaque motif de libelles.ts est traduit ou réservé, jamais 
     for (const m of motifs) assert.equal(V.MOTIFS_EQUIPE[m], 'Question posée à la cliente', m);
     // Les refus de la précision (veto_t9, veto_t9_livre_non_recu) ne sont PAS une question posée : réservés, faute de mot dans le §4.
     assert.equal(V.MOTIFS_EQUIPE.veto_t9, undefined);
-    assert.ok(V.MOTIFS_RESERVES_ADMIN.includes('veto_t9'));
+    assert.ok(V.MOTIFS_RESERVES_ADMIN.includes('veto_t9_signal'));
+    assert.ok(V.MOTIFS_RESERVES_ADMIN.includes('veto_t9_vocabulaire'));
+    assert.ok(!V.MOTIFS_RESERVES_ADMIN.includes('veto_t9'));
   });
   it('état logistique inconnu et états incohérents disent la même chose', () => {
     assert.equal(V.MOTIFS_EQUIPE.state_code_inconnu, 'Futurlog et Shopify ne disent pas la même chose');

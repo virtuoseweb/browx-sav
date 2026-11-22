@@ -9,7 +9,7 @@ import { ACTIONS_CARTES, CLE_ACTION, carteAction } from './actions-reglages.ts';
 import type { CodeCarte } from './actions-reglages.ts';
 import { trouverMotsInterdits } from './mots-equipe.ts';
 import { I, champ, decoder, formulaires, lectures, rangee, rendre, rendreCorps, rendreLectures, typo } from './reglages-vue-fixture.ts';
-import { CLES_REGLABLES, sensDuChangement } from '../../store/reglages.ts';
+import { CLES_MARCHE, CLES_REGLABLES, sensDuChangement } from '../../store/reglages.ts';
 import { extraire } from '../../scripts/verifier-mots-equipe.ts';
 
 const { CLES_HORS_LISTE, CLES_JOURNAL, HORS_PAGE, INVENTAIRE, cleDeAncre, familleEffet, protege } = I;
@@ -40,11 +40,14 @@ const cartesDe = async (jeu: Record<string, string>) => {
 };
 
 describe('inventaire des réglages : une place par clé, aucune orpheline', () => {
-  it('INVENTAIRE = CLES_REGLABLES ∪ les clés lues hors liste ; ancres et clés uniques ; disjoint des clés hors page et du journal', () => {
+  it('INVENTAIRE = CLES_REGLABLES (hors marche des flux, réglée sur l’écran des flux) ∪ les clés lues hors liste ; ancres et clés uniques ; disjoint des clés hors page et du journal', () => {
     const cles = INVENTAIRE.map((e) => e.cle);
-    assert.deepEqual([...cles].sort(), [...new Set([...CLES_REGLABLES, ...CLES_HORS_LISTE])].sort());
-    assert.equal(cles.length, CLES_REGLABLES.length + 1, '78 réglables (dont le périmètre du remboursement, le juge de l’ombre, les réponses passées de l’équipe, les cinq réglages de la conversation, les cinq de la lecture des e-mails Futurlog (dont les deux phrases de constat lu), le constat lu de Futurlog, le colis livré pendant une réclamation, le manque prouvé par les lignes et le renvoi sur manque prouvé, l’envoi du moteur et les brouillons ouverts de la marque) + 1 hors liste (le plafond de dépense) = 79');
-    assert.equal(cles.length, 79);
+    // Simon, 2026-11-22 : un interrupteur marche/arrêt par flux, sur l'écran des flux (/canvas) ; Réglages n'en garde qu'une ligne qui y renvoie.
+    assert.ok(CLES_MARCHE.length > 0 && CLES_MARCHE.every((k) => HORS_PAGE.includes(k) && CLES_REGLABLES.includes(k)), 'marche des flux : réglable, hors page');
+    assert.deepEqual([...cles].sort(), [...new Set([...CLES_REGLABLES.filter((k) => !CLES_MARCHE.includes(k)), ...CLES_HORS_LISTE])].sort());
+    assert.equal(cles.length, CLES_REGLABLES.length - CLES_MARCHE.length + 1, 'réglables hors marche des flux + 1 hors liste (le plafond de dépense)');
+    // 78 d'avant + le portail MyFuturLog + la suite après des pièces lues conformes + la validation des textes exigée (Simon, 2026-11-22) + le plafond de dépense = 82.
+    assert.equal(cles.length, 82);
     assert.equal(new Set(INVENTAIRE.map((e) => e.ancre)).size, INVENTAIRE.length, 'ancres uniques');
     for (const k of [...HORS_PAGE, ...CLES_JOURNAL]) assert.ok(!cles.includes(k), k);
     for (const e of INVENTAIRE) {
@@ -498,14 +501,16 @@ describe('revue de la page Réglages : rendu', () => {
   it('V4 : le choix de l’IA et les brouillons de la marque, deux cartes ; Simon ouvre sous panneau, l’équipe seulement coupe ; la tête compte ce qui part seul', async () => {
     const [ia, br] = ['moteur_envoi', 'brouillons_ouverts'].map((k) => INVENTAIRE.find((e) => e.cle === k)!.ancre) as [string, string];
     const OUVERT = { mode_cron: 'envoi', envoi_actif: 'oui', mode_flux_1: 'envoi', mode_question_produit: 'envoi', moteur_actif: 'oui', moteur_envoi: 'envoi', brouillons_ouverts: 'T19,T20' };
-    // Défauts : ombre et tous fermés, rien ne part seul ; l'équipe voit les deux cartes, sans bouton (rien à couper).
+    // Défauts : choix de l'IA en ombre ; brouillons de la marque tous ouverts (Simon, 2026-11-22 : clé absente = T19 à T22 ouverts). L'équipe voit les deux
+    // cartes : rien à couper pour le choix de l'IA ; les brouillons ouverts par défaut, elle peut les couper.
     const [adminAbsent, equipeAbsent, adminOuvert, equipeOuvert] = [await rendre('admin', {}), await rendre('equipe', {}), await rendre('admin', OUVERT), await rendre('equipe', OUVERT)];
     assert.match(decoder(rangee(adminAbsent, ia)), /J’observe/);
-    assert.match(decoder(rangee(adminAbsent, br)), /Tous fermés/);
+    assert.match(decoder(rangee(adminAbsent, br)), /T19, T20, T21, T22 ouverts/);
     assert.match(decoder(rangee(adminOuvert, ia)), /Il répond seul/);
     assert.match(decoder(rangee(adminOuvert, br)), /T19, T20 ouverts/);
     assert.ok(!formulaires(rangee(equipeAbsent, ia)).some((f) => champ(f, 'valeur') === 'ombre'), 'ombre déjà posée : rien à couper');
-    assert.ok(!formulaires(rangee(equipeAbsent, br)).length, 'rien d’ouvert : aucun bouton');
+    assert.ok(formulaires(rangee(equipeAbsent, br)).some((f) => champ(f, 'a') === br && champ(f, 'valeur') === ''), 'ouverts par défaut : l’équipe peut les couper');
+    assert.match(decoder(rangee(await rendre('admin', { brouillons_ouverts: '' }), br)), /Tous fermés/);
     // Ouvert : l'équipe n'a que l'arrêt (valeur « ombre » ; liste vide), jamais un champ libre.
     assert.ok(formulaires(rangee(equipeOuvert, ia)).some((f) => champ(f, 'a') === ia && champ(f, 'valeur') === 'ombre'));
     assert.ok(formulaires(rangee(equipeOuvert, br)).some((f) => champ(f, 'a') === br && champ(f, 'valeur') === ''));

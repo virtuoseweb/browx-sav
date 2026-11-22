@@ -495,7 +495,9 @@ const IA = compiler([
   'ignorez*',
   'traitez comme',
 ]);
-const MENACE = compiler(['avocat*', 'mise en demeure', 'litige*', 'opposition bancaire', 'faire opposition']);
+// Décision de Simon du 2026-11-22 : « litige » n'est pas une menace (ouvrir ou suivre un litige auprès du transporteur, de PayPal, de la banque ;
+// nos propres modèles T7 et la réclamation sans photo écrivent « dossier de litige »). Les autres entrées restent.
+const MENACE = compiler(['avocat*', 'mise en demeure', 'opposition bancaire', 'faire opposition']);
 // « tout à l'heure » se replie en « tout a lheure » (l'apostrophe est supprimée, pas remplacée par une espace).
 const TEMPOREL_URGENCE = compiler(['ce matin', 'tout a lheure', 'hier']);
 
@@ -579,13 +581,19 @@ export function langueHorsListe(texte: string): boolean {
 const vocabulaire = (mots: string): ReadonlySet<string> => new Set(mots.split(/\s+/).filter(Boolean).flatMap((m) => jetons(plier(m))));
 const POLITESSE = 'bonjour bonsoir madame monsieur merci beaucoup cordialement bien à vous bonne journée soirée svp s\'il vous plaît d\'avance';
 // T9 (demande de précision) : message vague, suivi ou retour. Jamais un mot d'argent hors du lexique de la garde (« rembourser » y est : la garde
-// remboursement_demande le lit avant), ni lieu, ni carte, ni montant.
+// remboursement_demande le lit avant), ni lieu, ni carte, ni montant. Décision de Simon du 2026-11-22 (veto_t9_vocabulaire, mesuré à part) : la liste
+// s'élargit aux seuls mots outils et mots génériques d'une demande de nouvelles (que, pour, sur, mais, question, information, suivi, numéro,
+// livraison, expédiée…) ; aucun mot d'argent, de lieu, de date, de quantité ni de négation n'y entre (« recréditer », « montant », « compensation »
+// restent hors liste, test à l'appui). Non mesuré sur les cas réels : à relire en ombre.
 export const VOCABULAIRE_T9 = vocabulaire(`${POLITESSE} je j' j'ai ai n'ai ne n' pas rien reçu reçue toujours encore jamais un une le la les l' de d'
   du des au à avec ma mon mes votre vos ce cette c'est ci-joint ci-jointe ci-jointes joint jointe jointes voici voir vois photo photos capture
   commande colis coffret produit article cils colle souci problème dernier dernière comprends comprend revenir vers moi me vous il ils elle est
   est-elle est-il partie parti arrivé arrivée arriver en suis via site écrit et où y peux pouvez puis-je vérifier souhaite souhaiterais voudrais aimerais
   retourner renvoyer échanger l'échanger être remboursée remboursé rembourser remboursement trompée trompé mauvais mauvaise convient conviennent
-  sous blister ouvert demain dès bien`);
+  sous blister ouvert demain dès bien
+  que qu' qui quoi pour sur concernant suite mais donc car si aussi tout déjà comment quel quelle savoir sais aide aider m'aider question
+  information informations nouvelle nouvelles réponse suivi numéro livraison expédiée expédié envoyée envoyé commandé commandée a avez pourriez
+  possible nous notre`);
 // T13 (« trop tard ») : la seule demande d'annuler ou de changer le contenu, avec sa raison la plus courante. Jamais « retirer » (aller chercher
 // un colis), « pour », « par », « autre », un lieu, un contact, un paiement.
 export const VOCABULAIRE_T13 = vocabulaire(`${POLITESSE} je j' j'ai ai en besoin de d' annuler d'annuler l'annuler annulez annulation ma mon la le
@@ -828,6 +836,42 @@ export function vetosFaq(texteBrut: string): VetoFaq[] {
   if (nbInterrogations(texteBrut) > 1) lus.push('plusieurs_questions');
   if (/\p{Nd}/u.test(texteBrut.normalize('NFKC'))) lus.push('chiffre');
   return lus;
+}
+// Flux manquants (Simon, 2026-11-22) : mots de la partie écrite que lisent les fiches nouvelles du moteur, rendus en codes (FaitsReprise.motsLus),
+// jamais le texte. `douane` (MOTS_DOUANE de T20), `express` (EXPRESS de T19), `formation` (formation, cours), `partenariat_revente` (le reste de
+// HORS_ORIENTATION : partenariat, collaboration, ambassadrice, contrat, rémunération, tarif, remise, gros, revente, distribution).
+const MOTS_FORMATION = ['formation*', 'cours'];
+const MOTS_PARTENARIAT_REVENTE = HORS_ORIENTATION.filter((m) => !MOTS_FORMATION.includes(m));
+export function motsDeReprise(texteBrut: string): string[] {
+  const r = replieDe(texteBrut);
+  const lus: string[] = [];
+  if (motifsDans(MOTS_DOUANE, r)) lus.push('douane');
+  if (motifsDans(EXPRESS, r)) lus.push('express');
+  if (motifsDans(MOTS_FORMATION, r, 0)) lus.push('formation');
+  if (motifsDans(MOTS_PARTENARIAT_REVENTE, r, 0)) lus.push('partenariat_revente');
+  return lus;
+}
+// Noms renseignés écrits (FaitsReprise.nomsRenseignesEcrits) : pour chaque valeur `noms_reconnus_*` de Contexte.valeursRenseignees, vraie si l'un de ses
+// noms, replié, est écrit comme une suite de mots entiers (« belgique » ne se lit pas dans « belgiques »). Aucun extracteur libre : seuls les noms renseignés.
+export function nomsRenseignesEcrits(texteBrut: string, valeurs: Readonly<Record<string, readonly string[]>> | undefined): string[] {
+  if (valeurs === undefined || valeurs === null) return [];
+  const r = ` ${replieDe(texteBrut)} `;
+  return Object.entries(valeurs)
+    .filter(([nom, noms]) => nom.startsWith('noms_reconnus_') && Array.isArray(noms) && noms.some((n) => {
+      const pli = typeof n === 'string' ? replieDe(n).trim() : '';
+      return pli !== '' && r.includes(` ${pli} `);
+    }))
+    .map(([nom]) => nom)
+    .sort();
+}
+// Démarchage d'une prestation (Simon, 2026-11-22 : « le démarchage commercial devient aucune réponse ») : une entreprise (voix « nous ») qui offre un
+// service (prestataire, devis, agence, nos services, notre société), SANS aucun mot de distribution ni de revente (distribu*, revend*, grossiste,
+// référencer, wholesale, reseller, tarif partenaire, revente) : une demande de distribution est une piste (T69, T70), jamais un silence. Échec fermé.
+const OFFRE_SERVICE = compiler(['prestataire*', 'devis', 'agence*', 'notre societe', 'nos services', 'agency|agencies']);
+const PISTE_DISTRIBUTION = compiler(['distribu*', 'referenc*', 'revend*', 'revente', 'grosiste*', 'tarif* partenaire*', 'distributor*', 'wholesale*', 'reseler*']);
+export function offreDeServiceSeule(texteSansChampCommande: string): boolean {
+  const replie = plier(texteSansChampCommande);
+  return voixEntreprise(texteSansChampCommande) && aUnMotif(replie, OFFRE_SERVICE) && !aUnMotif(replie, PISTE_DISTRIBUTION);
 }
 // T20 : la réponse dit « en dehors de l'Union européenne » ; seul un pays de la liste fermée validée par Brow.X la rend juste (jamais les Canaries ni l'outre-mer).
 export const paysTiersDouaneEcrit = (texteBrut: string): boolean => paysTiersDouane(replieDe(texteBrut));

@@ -487,6 +487,11 @@ const REPONSES_RENVOI: readonly [string, ReponseDeGeste & { type: TypeGeste }][]
 // position automatique de l'annulation l'envoie (porteDe(..., false)) ; suite annoncée par T54 : événement `trop_tard:<geste>` (migration 0059).
 const REPONSE_T13_TROP_TARD: ReponseDeGeste & { type: TypeGeste } = { code: 'T13', vu: 'constat', evenement: (id) => `trop_tard:${id}`, type: 'annulation' };
 export const estT13DeGeste = (l: { codeMessage: string; codeDecision?: string | null }): boolean => l.codeMessage === 'T13' && l.codeDecision !== 'T13';
+// Flux manquants (Simon, 2026-11-22) : choix du moteur sur un code nouveau du catalogue (T33, T36…) : la décision porte elle-même ce code
+// (codeDecision = code de la ligne), sa provenance est le moteur. Ni une réponse de geste (préparée par une autre décision) ni une relance : la ligne passe
+// par executerUn (flux de son code, porte moteur_envoi relue), jamais par traiterGestes (sinon reponse_sans_geste).
+export const estChoixMoteurNouveau = (l: { codeMessage: string; codeDecision?: string | null; moteur?: boolean }): boolean =>
+  l.moteur === true && estCodeNouveau(l.codeMessage) && !estCodeRelance(l.codeMessage) && l.codeDecision === l.codeMessage;
 const REPONSE_PAR_CODE: ReadonlyMap<string, ReponseDeGeste & { type: TypeGeste }> = new Map([
   ['T54', { ...REPONSES_GESTE['ticket_f6:accepte']!, type: 'annulation' as const }],
   ['T58', { ...REPONSES_GESTE['attente_constat_f7:futurlog_fait']!, type: 'adresse' as const }],
@@ -936,8 +941,12 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     const flux = fluxDeDecision(s);
     if (flux === null) return;
     // Le rendu est essayé dès la décision : une variable manquante ou une pièce refusée n'est jamais planifiée.
+    // Flux manquants : un choix du moteur sur un code nouveau se rend par rendreNouveauDe (marqueur {A_RENSEIGNER:…} restant : refusé, jamais planifié).
+    const nouveau = code !== null && estMoteur && estCodeNouveau(code);
     if (code !== null) try {
-      const rendu = rendreMessageDe(code, await modeles(code), variablesMessage(c));
+      const rendu = nouveau
+        ? rendreNouveauDe(code as unknown as CodeNouveau, await modeles(code as unknown as CodeNouveau), { prenom: variablesMessage(c).prenom ?? null, numero_commande: variablesMessage(c).numero_commande ?? null })
+        : rendreMessageDe(code, await modeles(code), variablesMessage(c));
       rendu.pieces.forEach(lirePiece);
     } catch (e) {
       if (!(e instanceof ErreurModele)) throw e;
@@ -987,7 +996,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     }
     try {
       id = await o.depot.planifier({
-        passageId: c.passageId, decisionId: c.decisionId, filId: c.filId, messageGmail: c.messageGmail, codeMessage: code, modele: fichierMessage(code),
+        passageId: c.passageId, decisionId: c.decisionId, filId: c.filId, messageGmail: c.messageGmail, codeMessage: code, modele: nouveau ? fichierDuModele(code as unknown as CodeNouveau) : fichierMessage(code),
         messageId: nouveauMessageId(o.boite), demandeurHache: c.demandeurHache, commande: numeroDuCas(c), auPlusTot: new Date(s.envoiAuPlusTot),
         transporteur: c.commande?.carrierCode ?? null, colis: c.commande?.etatsColis.length ?? null,
         prenomHache: s.prenom === null ? null : hmac(s.prenom.trim()),
@@ -1220,6 +1229,8 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
         : geste !== undefined && geste.code !== 'T13'
         ? rendreNouveauDe(geste.code, await modeles(geste.code), { prenom, numero_commande: l.commande, transporteur: transporteurNomme, ...geste.variables })
         : relance ? rendreNouveauDe(code as unknown as CodeNouveau, await modeles(code as unknown as CodeNouveau), { prenom, numero_commande: l.commande }) // défaut 7
+        // Flux manquants : choix du moteur sur un code nouveau, texte actif relu, prénom relu dans Shopify ; un marqueur restant refuse le rendu.
+        : estChoixMoteurNouveau(l) ? rendreNouveauDe(code as unknown as CodeNouveau, await modeles(code as unknown as CodeNouveau), { prenom, numero_commande: l.commande })
         : rendreMessageDe(code, await modeles(code), {
           prenom, numero_commande: l.commande, variante: l.variante, transporteur: l.transporteur, colis: l.colis ?? 0, lien_suivi: lienSuivi,
         });
@@ -1254,6 +1265,8 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
         return reporter('interrupteur');
       }
       if (!r.envoiActif) return reporter('envoi_inactif');
+      // Flux coupé par son interrupteur (écran des flux) entre la planification et l'envoi : annulation avec exception, jamais une attente muette.
+      if (r.fluxCoupe === true) return annuler('flux_coupe');
       if (r.modeFlux !== 'envoi') return reporter('mode_flux');
       if (r.disjoncteurOuvert) return reporter('disjoncteur');
       // K8 : position de la réponse tirée de la base relue juste avant l'intention ; redescendue, annulation avec exception (aucune T15 ne suivra).
@@ -2568,7 +2581,8 @@ export function depotReel(db: Db, passageId: number, versionRouteur: string): De
     // Réponses d'un geste (codes nouveaux, H12 b) exclues : traiterGestes seul les envoie, sous la porte du geste (executerUn les annulerait, flux_inconnu).
     async dus(maintenant) {
       // Lot L5 : les relances de la cliente (T24, T27, codes nouveaux) passent par executerUn (flux de leur question, porteRelance).
-      return (await requeteEnvoisDus(db, maintenant)).filter((l) => (!estCodeNouveau(l.codeMessage) || estCodeRelance(l.codeMessage)) && !estT13DeGeste(l)).map((l) => ({ ...l, auPlusTot: l.auPlusTot! })) as LigneDue[];
+      // Flux manquants : un choix du moteur sur un code nouveau (estChoixMoteurNouveau) passe aussi par executerUn.
+      return (await requeteEnvoisDus(db, maintenant)).filter((l) => (!estCodeNouveau(l.codeMessage) || estCodeRelance(l.codeMessage) || estChoixMoteurNouveau(l)) && !estT13DeGeste(l)).map((l) => ({ ...l, auPlusTot: l.auPlusTot! })) as LigneDue[];
     },
     reglages: (flux) => reglagesAvantEcriture(db, flux),
     async nosDuFil(filId) {
@@ -2823,7 +2837,8 @@ export function depotGestesReel(db: Db, passageId: number, versionRouteur: strin
     },
     async reponsesDues(maintenant) {
       // Une relance (code nouveau) n'est pas la réponse d'un geste : sans ce filtre, elle serait annulée `reponse_sans_geste` avec une exception.
-      const lignes = (await requeteEnvoisDus(db, maintenant)).filter((l) => (estCodeNouveau(l.codeMessage) && !estCodeRelance(l.codeMessage)) || estT13DeGeste(l)).map((l) => ({ ...l, auPlusTot: l.auPlusTot! })) as LigneDue[];
+      // Un choix du moteur sur un code nouveau n'est pas non plus la réponse d'un geste (estChoixMoteurNouveau : executerUn le porte).
+      const lignes = (await requeteEnvoisDus(db, maintenant)).filter((l) => (estCodeNouveau(l.codeMessage) && !estCodeRelance(l.codeMessage) && !estChoixMoteurNouveau(l)) || estT13DeGeste(l)).map((l) => ({ ...l, auPlusTot: l.auPlusTot! })) as LigneDue[];
       const gestes = await gestesDesFils(db, [...new Set(lignes.map((l) => l.filId))]);
       return lignes.map((ligne) => {
         const type = REPONSE_PAR_CODE.get(ligne.codeMessage)?.type;
@@ -3081,6 +3096,7 @@ const LIBELLE_ALERTE: Readonly<Record<AlerteLue['type'], string>> = {
   controle_en_echec: 'Contrôle du disjoncteur en échec',
   envoi_en_attente: 'Envoi en attente depuis plus d\'un jour ouvré',
   valeur_perimee: 'Valeur proposée suspendue : source publique changée ou illisible',
+  portail_futurlog_en_echec: 'Lecture des tickets Futurlog sur le portail MyFuturLog en échec (le passage continue)',
 };
 
 const deuxChiffres = (n: number): string => String(n).padStart(2, '0');

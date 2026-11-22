@@ -99,11 +99,11 @@ describe('positions et clés des actions (H12 f, H13)', () => {
     assert.deepEqual([ecritureProtegee(CLE_MOTEUR_ENVOI, 'envoi'), ecritureProtegee(CLE_MOTEUR_ENVOI, 'ombre')], [true, false]);
     assert.deepEqual([ecritureProtegee(CLE_BROUILLONS_OUVERTS, 'T19'), ecritureProtegee(CLE_BROUILLONS_OUVERTS, 'T19,T22'), ecritureProtegee(CLE_BROUILLONS_OUVERTS, '')], [true, true, false]);
   });
-  it('lot V4 : moteur_envoi (absent = ombre, `envoi`, toute autre valeur lève) et brouillons_ouverts (absent ou vide = aucun, forme canonique, code inconnu lève)', () => {
+  it('lot V4 : moteur_envoi (absent = ombre, `envoi`, toute autre valeur lève) et brouillons_ouverts (absent = tous ouverts, Simon 2026-11-22 ; vide = aucun ; forme canonique, code inconnu lève)', () => {
     assert.deepEqual([CLE_MOTEUR_ENVOI, CLE_BROUILLONS_OUVERTS], ['moteur_envoi', 'brouillons_ouverts']);
     assert.deepEqual([moteurEnvoiDeValeur(null), moteurEnvoiDeValeur('ombre'), moteurEnvoiDeValeur('envoi')], ['ombre', 'ombre', 'envoi']);
     for (const v of ['Envoi', 'oui', '', 'auto']) assert.throws(() => moteurEnvoiDeValeur(v), /valeur inconnue/, v);
-    assert.deepEqual([brouillonsOuvertsDeValeur(null), brouillonsOuvertsDeValeur(''), brouillonsOuvertsDeValeur('T19,T22')], [[], [], ['T19', 'T22']]);
+    assert.deepEqual([brouillonsOuvertsDeValeur(null), brouillonsOuvertsDeValeur(''), brouillonsOuvertsDeValeur('T19,T22')], [['T19', 'T20', 'T21', 'T22'], [], ['T19', 'T22']]);
     for (const v of ['T22,T19', 'T19,T19', 'T18', 't19', 'T19;T20', ' T19']) assert.throws(() => brouillonsOuvertsDeValeur(v), /valeur inconnue/, v);
     // Recopie de core/route/types.ts (ce module n'importe rien) : égalité exigée.
     assert.deepEqual(CODES_BROUILLONS, BROUILLONS_BROWX);

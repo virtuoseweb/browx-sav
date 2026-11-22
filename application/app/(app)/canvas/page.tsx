@@ -3,7 +3,10 @@
 // rien n'est éditable dans le canvas ; les garde-fous sont marqués non éditables. Lot L5a : chaque nœud de sortie porte son modèle (version
 // active) et le mode de son flux, avec un lien vers /modeles et /reglages, où se font les changements (journalisés).
 import Link from 'next/link';
-import { compteurs } from '../../../../store/canvas.ts';
+import { compteurs, lireMarcheDesFlux } from '../../../../store/canvas.ts';
+import { InterrupteursFlux } from '../../../components/interrupteurs-flux.tsx';
+import { basculerFlux } from './commandes-flux.ts';
+import { texteDuRefus } from '../reglages/refus-reglage.ts';
 import { debutDePeriode } from '../../../../store/tableau.ts';
 import { Canvas } from '../../../components/canvas.tsx';
 import '../../../components/canvas.css';
@@ -40,6 +43,16 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
     modes: Object.fromEntries(FLUX.map((f) => [f, reglages[`mode_${f}`]?.effective ?? null])),
     brouillonsOuverts: (reglages.brouillons_ouverts?.effective ?? '').split(',').filter((c) => c !== ''),
   };
+  const marche = await lireMarcheDesFlux(db);
+  // Retour de l'action : le flux seulement (nom connu de FLUX), jamais une saisie ; la phrase est celle des refus de /reglages.
+  const fluxRetour = [seule(r.fait), seule(r.inchange), seule(r.flux)].find((f) => f !== undefined && Object.hasOwn(marche, f));
+  const refus = seule(r.refus);
+  const message = fluxRetour === undefined ? null : {
+    flux: fluxRetour,
+    texte: refus !== undefined ? texteDuRefus(refus, null)
+      : seule(r.inchange) !== undefined ? `${libelleFlux(fluxRetour)} : rien n'a changé.`
+      : `${libelleFlux(fluxRetour)} : ${marche[fluxRetour] === 'arret' ? 'arrêté' : 'remis en marche'}, journalisé.`,
+  };
   const horsGraphe = c.horsGraphe.reduce((a, l) => a + l.n, 0);
   const lien = (p: PeriodeCanvas, v: Vue) => `/canvas?vue=${v}&periode=${p}`;
   return (
@@ -61,6 +74,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
           </span>
         </p>
       </div>
+      <InterrupteursFlux marche={marche} admin action={basculerFlux} message={message} />
       <Canvas etapes={etapesDeLaVue(vue)} c={c} periode={periode} vue={vue} cfg={cfg} />
       {c.horsGraphe.length > 0 && (
         <section className="section" aria-labelledby="hors-graphe">

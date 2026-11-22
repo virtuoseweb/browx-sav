@@ -33,6 +33,7 @@ import * as passageModule from './passage.ts';
 import { creerApresDecision } from './brouillons.ts';
 import type { DemandeBrouillon } from '../connectors/gmail-brouillons.ts';
 import type { ContexteDecision, Sources, Stockage } from './passage.ts';
+import { VARIABLES_PORTAIL } from './portail-futurlog.ts';
 import type { ContexteRattachement } from '../store/dossiers.ts';
 
 process.env.SAV_CLE_HACHAGE = 'cle-de-test-fictive-de-32-caracteres-au-moins'; // lue à l'appel de hacherDemandeur
@@ -122,7 +123,8 @@ describe('lireConfig', () => {
 
   it('constat 9 : le workflow ne passe aucun secret que le passage ne lit pas (SHOPIFY_ADMIN_API_TOKEN)', () => {
     const passes = [...yml.matchAll(/secrets\.([A-Z_]+)/g)].map((m) => m[1]!);
-    assert.deepEqual(passes.filter((v) => !(VARIABLES as readonly string[]).includes(v)), []);
+    // Portail MyFuturLog : variables facultatives lues par le relevé (jobs/portail-futurlog.ts configPortailDeEnv), hors de lireConfig.
+    assert.deepEqual(passes.filter((v) => !(VARIABLES as readonly string[]).includes(v) && !(VARIABLES_PORTAIL as readonly string[]).includes(v)), []);
     assert.doesNotMatch(yml, /SHOPIFY_ADMIN_API_TOKEN/);
   });
 
@@ -1405,7 +1407,12 @@ describe('mode effectif par flux (phase 2) : plafond du passage, mode_<flux> en 
       T1: 'flux_1', T2: 'flux_1', T3: 'flux_2', T4: 'flux_3', T5: 'flux_3', T6: 'flux_4', T7: 'flux_4', T8: 'flux_4', T9: 'precision', T10: 'flux_1', T11: 'flux_1', T12: 'flux_1',
       T13: 'flux_1', T15: 'question_produit', T16: 'produit_defectueux', T18: 'partenariat',
       T19: 'flux_1', T20: 'question_produit', T21: 'question_produit', T22: 'question_produit',
+      // Flux manquants (Simon, 2026-11-22) : fiches du moteur dans les flux existants (aucun flux nouveau).
+      T33: 'question_produit', T76: 'question_produit', T36: 'question_produit', T37: 'question_produit', T39: 'question_produit', T51: 'question_produit',
+      T59: 'flux_1', T69: 'partenariat', T70: 'partenariat', T71: 'partenariat',
     });
+    // Interrupteur marche/arrêt : un flux coupé (diagnostic.fluxCoupe) est en ombre, quel que soit son mode (ni brouillon ni envoi).
+    assert.equal(modeEffectif('envoi', { route: 'modele_brow_x', routeAujourdhui: 'exception', codeMessage: 'T6', diagnostic: { fluxCoupe: 'flux_4' } }, { ...OMBRE, flux_4: 'envoi' }), 'ombre');
     assert.equal(fluxDeDecision({ route: 'modele_brow_x', codeMessage: 'T6' }), 'flux_4');
     assert.equal(fluxDeDecision({ route: 'modele_brow_x', codeMessage: 'T9' }), 'precision');
     assert.equal(fluxDeDecision({ route: 'modele_brow_x', codeMessage: null }), null);

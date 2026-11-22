@@ -578,9 +578,10 @@ describe('pièce non demandée lue (G4) : reste à l\'équipe', () => {
 });
 
 describe('règles pures de la pièce non demandée (core/route/pieces.ts)', () => {
-  it('liste fermée des codes ouvrables : jamais T4, T9, T13, T15, T16, T18', () => {
-    assert.deepEqual([...CODES_OUVRABLES_PIECE], ['T1', 'T2', 'T3', 'T6', 'T7', 'T10', 'T11', 'T12', 'T19']);
-    for (const c of ['T4', 'T5', 'T8', 'T9', 'T13', 'T15', 'T16', 'T18', null]) assert.equal(estCodeOuvrablePiece(c), false, String(c));
+  // Réécrit (décision de Simon du 2026-11-22) : les réponses d'information T15, T19 à T22 s'ouvrent ; T13, T18 et T66 restent fermés.
+  it('liste fermée des codes ouvrables : jamais T4, T9, T13, T16, T18, T66 ; T15 et T19 à T22 ouverts', () => {
+    assert.deepEqual([...CODES_OUVRABLES_PIECE], ['T1', 'T2', 'T3', 'T6', 'T7', 'T10', 'T11', 'T12', 'T15', 'T19', 'T20', 'T21', 'T22']);
+    for (const c of ['T4', 'T5', 'T8', 'T9', 'T13', 'T16', 'T18', 'T66', null]) assert.equal(estCodeOuvrablePiece(c), false, String(c));
   });
   it('vetoPieceNonDemandee : ordre des vetos', () => {
     assert.equal(vetoPieceNonDemandee(lues(capture()), 'T11'), null);
@@ -600,5 +601,34 @@ describe('règles pures de la pièce non demandée (core/route/pieces.ts)', () =
     assert.deepEqual(contexteLecture(attente('ATTESTATION_ATTENDUE', { commande: { carrierCode: 'DPD_FR', prenom: 'Alice' } })), { intention: 'livre_non_recu', carrierCode: 'DPD_FR', prenom: 'Alice' });
     assert.deepEqual(contexteLecture(entree({ commande: { prenom: 'Alice' } })), { intention: 'non_demandee', carrierCode: null, prenom: null });
     assert.equal(contexteLecture(entree({ piecesJointes: 0 })), null);
+  });
+});
+
+// Point C (Simon, 2026-11-22, « pas de validation humaine, les parcours autonomes sont confirmés ») : réglage de suite ouvert (Contexte.suitePiecesSansValidation),
+// pièces demandées lues conformes : la décision porte la suite du dossier validé (F2 puis T5, F3 seul), avec les mêmes gardes ; sinon la fiche, comme avant.
+describe('point C : pièces lues conformes, suite complète sans fiche de validation', () => {
+  const suite = (o: Options = {}) => (e: Entree) => { e.contexte.suitePiecesSansValidation = true; o.entree?.(e); };
+  it('flux 3 : F2 et T5, motif du dossier validé, règle propre ; flux 4 : F3 seul, livré requis', () => {
+    const s3 = router(attente('JUSTIFICATIFS_DEMANDES', { lecture: true, pieces: lues(photo()), entree: suite() }));
+    assert.deepEqual([s3.route, s3.routeAujourdhui, s3.codeMessage, s3.motif, s3.regle, s3.actions, s3.diagnostic.numeroRetenu],
+      ['flux_3', 'flux_3', 'T5', 'dossier_valide_f2_t5', 'R2.2, C10 (pièces lues conformes, 2026-11-22)', ['F2'], NUMERO]);
+    const s4 = router(attente('ATTESTATION_ATTENDUE', { lecture: true, pieces: lues(attestation()), entree: suite() }));
+    assert.deepEqual([s4.route, s4.codeMessage, s4.motif, s4.regle, s4.actions], ['flux_4', null, 'dossier_valide_f3_t8', 'R2.2, flux 4 étape 7 (pièces lues conformes, 2026-11-22)', ['F3']]);
+    assert.notEqual(s4.envoiAuPlusTot, null);
+  });
+  it('mêmes gardes que le dossier validé : ticket déjà ouvert, commande déjà traitée, non livrée (F3)', () => {
+    exception(router(attente('JUSTIFICATIFS_DEMANDES', { lecture: true, pieces: lues(photo()), entree: suite({ entree: (e) => { e.fil.dossierDejaTicket = true; } }) })), 'dossier_deja_ticket');
+    exception(router(attente('JUSTIFICATIFS_DEMANDES', { lecture: true, pieces: lues(photo()), commande: { remboursement: true }, entree: suite() })), 'commande_deja_traitee');
+    exception(router(attente('ATTESTATION_ATTENDUE', { lecture: true, pieces: lues(attestation()), commande: { etat: 60, etatsColis: [60] }, entree: suite() })), 'f3_exige_statut_livre');
+    exception(router(attente('ATTESTATION_ATTENDUE', { lecture: true, pieces: lues(attestation()), entree: suite({ entree: (e) => { e.fil.dossierDejaTicket = true; } }) })), 'dossier_deja_ticket');
+  });
+  it('rien ne change sans lecture conforme : réglage absent, lecture coupée, pièces non conformes ou non lues, dossier d\'un autre flux', () => {
+    const fiche = (s: Sortie) => assert.deepEqual([s.motif, s.actions], ['pieces_rattachees', ['rattachement_pieces', 'fiche_validation_humaine']]);
+    fiche(router(attente('JUSTIFICATIFS_DEMANDES', { lecture: true, pieces: lues(photo()) })));
+    fiche(router(attente('JUSTIFICATIFS_DEMANDES', { lecture: false, pieces: lues(photo()), entree: suite() })));
+    fiche(router(attente('JUSTIFICATIFS_DEMANDES', { lecture: true, pieces: lues(photo()), entree: suite({ entree: (e) => { e.fil.dossier = 'flux_4'; } }) })));
+    exception(router(attente('JUSTIFICATIFS_DEMANDES', { lecture: true, pieces: lues(photo({ etiquette_lisible: 'illisible' })), entree: suite() })), 'pieces_non_conformes');
+    exception(router(attente('JUSTIFICATIFS_DEMANDES', { lecture: true, pieces: { ...lues(photo()), nonLue: 'format' }, entree: suite() })), 'pieces_non_lues');
+    exception(router(attente('JUSTIFICATIFS_DEMANDES', { lecture: true, entree: suite() })), 'pieces_a_lire');
   });
 });

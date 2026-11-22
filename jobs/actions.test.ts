@@ -404,10 +404,50 @@ describe('lot V4 : un choix du moteur n\'est planifié que sous `moteur_envoi` r
   });
 });
 
-describe('lot V4 : brouillons de la marque (T19 à T22) fermés par défaut, relus à la planification et avant l\'envoi (`brouillons_ouverts`)', () => {
-  it('liste absente : route du jour égale à la route (réglage changé entre la décision et la planification), refusé, exception levée, aucune ligne', async () => {
+// Flux manquants (Simon, 2026-11-22) : une fiche nouvelle choisie par le moteur (T36, question_produit) est rendue depuis templates/ et planifiée par
+// le vrai planificateur, puis envoyée par l'exécuteur avec le même texte ; un flux arrêté sur l'écran des flux entre la planification et l'envoi
+// l'annule (`flux_coupe`, exception), rien ne part.
+describe('flux manquants : fiche nouvelle choisie par le moteur, planifiée, envoyée, annulée par l\'arrêt de son flux', () => {
+  const T36 = 'T36' as CodeMessage;
+  const nouveau = () => sortie(T36, { route: 'modele_brow_x', routeAujourdhui: 'modele_brow_x', variante: VARIANTE_MOTEUR, motif: 'formation_commande_introuvable',
+    diagnostic: { ...diagnostic(null), etape: 'moteur_choix' } });
+  it('moteur ouvert : T36 planifiée avec le texte de templates/, puis envoyée telle quelle', async () => {
+    const w = monde({ params: MOTEUR_EN_ENVOI });
+    w.fils.fn = filClient('fn');
+    await w.planifier(contexte('fn', nouveau()));
+    const l = w.envois.find((e) => e.filId === 'fn');
+    assert.deepEqual([l?.codeMessage, l?.statut, l?.variante], ['T36', 'planifie', VARIANTE_MOTEUR]);
+    await w.ecriture.executerDus();
+    assert.deepEqual([l!.statut, w.envoyes.length], ['envoye', 1]);
+    assert.ok(!JSON.stringify(w.envoyes[0]).includes('A_RENSEIGNER'), 'aucun marqueur dans le texte parti');
+  });
+  it('fiche dont le texte garde une valeur à renseigner (T33, marqueur {A_RENSEIGNER}) : jamais planifiée, exception levée', async () => {
+    const w = monde({ params: MOTEUR_EN_ENVOI });
+    w.fils.fz = filClient('fz');
+    await w.planifier(contexte('fz', sortie('T33' as CodeMessage, { route: 'modele_brow_x', routeAujourdhui: 'modele_brow_x', variante: VARIANTE_MOTEUR,
+      motif: 'livraison_zone_oui', diagnostic: { ...diagnostic(null), etape: 'moteur_choix' } })));
+    assert.deepEqual(w.envois.filter((e) => e.filId === 'fz'), []);
+    assert.equal(w.ecriture.comptes.envoi_non_planifie_rendu, 1);
+  });
+  it('planifiée, puis son flux arrêté (marche_question_produit = arret) avant l\'envoi : annulée flux_coupe avec exception, rien ne part', async () => {
+    const w = monde({ params: MOTEUR_EN_ENVOI });
+    w.fils.fn = filClient('fn');
+    await w.planifier(contexte('fn', nouveau()));
+    const l = w.envois.find((e) => e.filId === 'fn')!;
+    w.params.set('marche_question_produit', 'arret');
+    await w.ecriture.executerDus();
+    assert.deepEqual([l.statut, l.detail, w.envoyes.length, exceptionDe(w, l)?.motif], ['annule', 'flux_coupe', 0, 'envoi_annule_flux_coupe']);
+  });
+});
+
+describe('lot V4 : brouillons de la marque (T19 à T22), ouverts par défaut depuis le 2026-11-22 (Simon), relus à la planification et avant l\'envoi (`brouillons_ouverts`)', () => {
+  it('liste absente : tous ouverts (décision de Simon du 2026-11-22), la ligne est planifiée', async () => {
+    const w = monde({ params: [...REGLAGES_OUVERTS, ['mode_question_produit', 'envoi']] });
+    assert.equal((await planifie(w, 'a', 'T20'))?.statut, 'planifie');
+  });
+  it('liste vide (arrêt de l\'équipe) : route du jour égale à la route (réglage changé entre la décision et la planification), refusé, exception levée, aucune ligne', async () => {
     for (const code of ['T19', 'T20', 'T21', 'T22'] as const) {
-      const w = monde();
+      const w = monde({ params: [...REGLAGES_OUVERTS, ['brouillons_ouverts', '']] });
       w.fils.fo = filClient('fo');
       const s = sortie(code);
       assert.equal(s.routeAujourdhui, s.route, 'les autres barrières sont levées à dessein');
@@ -442,7 +482,8 @@ describe('lot V4 : brouillons de la marque (T19 à T22) fermés par défaut, rel
     const { brouillonsOuvertsDeValeur: lire } = await import('../core/gestes-positions.ts');
     assert.throws(() => lire('T20,T19'));
     assert.throws(() => lire('T99'));
-    assert.deepEqual(lire(null), []);
+    assert.deepEqual(lire(null), ['T19', 'T20', 'T21', 'T22']);
+    assert.deepEqual(lire(''), []);
     assert.deepEqual(lire('T19,T22'), ['T19', 'T22']);
   });
 });

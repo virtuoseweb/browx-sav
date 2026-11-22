@@ -214,6 +214,18 @@ export interface Contexte {
   renvoiSurManque?: boolean;
   // Lot V4 : codes de T19 à T22 ouverts par le réglage `brouillons_ouverts` (jobs/passage.ts, lu une fois par passage). Absent : tous fermés (brouillonFerme).
   brouillonsOuverts?: readonly string[];
+  // Flux manquants (Simon, 2026-11-22, « construis tous les flux manquants ») : valeurs renseignées utilisables (H12 a, règle d'usage V2 de
+  // docs/decisions-delegation.md), par nom du registre H10, en listes de chaînes : noms à reconnaître (`noms_reconnus_*`) ou titres des produits du
+  // catalogue (`gamme_video`, `produit_*`). Lu seulement par les conditions du moteur (core/route/conditions.ts) et la reprise (`nomsRenseignesEcrits`).
+  // Absent ou nom absent : aucune valeur, la condition qui en dépend vaut FAUX (la fiche n'est pas admissible). Posé par le passage (suite hors core).
+  valeursRenseignees?: Readonly<Record<string, readonly string[]>>;
+  // Point C (Simon, 2026-11-22, « pas de validation humaine, les parcours autonomes sont confirmés ») : pièces demandées lues conformes par la lecture des
+  // pièces, la décision porte la suite de la branche du dossier validé (F2 puis T5, ou F3) au lieu de la fiche de validation. Absent ou faux : la fiche,
+  // comme avant (sorties de référence inchangées). Posé par le passage depuis un réglage (suite hors core) ; lu par `=== true`.
+  suitePiecesSansValidation?: boolean;
+  // Flux coupés par l'interrupteur marche/arrêt de l'écran des flux (clés `marche_<flux>`, core/flux.ts), lus une fois par passage. Absent ou vide :
+  // aucun flux coupé. Un flux coupé garde sa route calculée (ombre, mesure) ; sa route du jour devient l'exception (couperFlux).
+  fluxCoupes?: readonly string[];
 }
 
 // Réclamation Futurlog ouverte (ticket au statut créé, sans réponse) d'une commande : `mailDepuis`, un mail de fond de Futurlog rattaché au ticket
@@ -346,6 +358,11 @@ export interface FaitsReprise {
   paysTiersListe: boolean; // un pays de la liste fermée de T20 (PAYS_TIERS_DOUANE) est écrit
   // Tranche 3b : prénom de la commande retenue, voie 1 de R13 seulement (core/route.ts prenomPour) ; null sinon. Absent : faits d'avant la tranche 3b.
   prenom?: string | null;
+  // Flux manquants (2026-11-22) : mots lus dans la partie écrite, en codes (core/route/lexiques.ts motsDeReprise : `douane`, `express`,
+  // `partenariat_revente`, `formation`) ; noms des valeurs `noms_reconnus_*` de Contexte.valeursRenseignees dont un nom est écrit. Absents : faits
+  // d'avant le lot, les conditions qui les lisent valent FAUX.
+  motsLus?: string[];
+  nomsRenseignesEcrits?: string[];
 }
 
 export interface Diagnostic {
@@ -368,8 +385,14 @@ export interface Diagnostic {
   // `lu` : faux quand le texte n'a rien donné de fiable (A et B arrêtés à une porte de classification, ou classifieurs non appelés) : leurs lectures ne sont pas écrites.
   // `codeMessage` : le modèle que le texte aurait envoyé (G4 : le passage ne lit la pièce que pour un code de CODES_OUVRABLES_PIECE ; mesure).
   texteInattendu?: { route: Route; motif: string; lu: boolean; codeMessage: CodeMessage | null };
+  // Concordances de A et B levées par la décision de Simon du 2026-11-22 (core/route.ts, étape 5) : `precision_divergente` (même lecture, un seul
+  // manque déclaré), `autre_sav_hors_perimetre` (lecture retenue autre_sav), `numero_un_seul` (n° d'un seul classifieur, égal à l'extracteur strict).
+  // Absent quand aucune ne joue (les sorties de référence restent identiques).
+  concordance?: string[];
   // Reprise par le moteur de conversation (Entree.moteurActif vrai seulement) : toutes les gardes sont passées, la sortie reste l'exception d'origine.
   reprise?: FaitsReprise;
+  // Flux coupé par son interrupteur marche/arrêt (core/flux.ts couperFlux, Contexte.fluxCoupes) : la route calculée reste, la route du jour est l'exception.
+  fluxCoupe?: string;
 }
 
 export interface Sortie {

@@ -171,8 +171,9 @@ export const LEXIQUE_EN: LexiqueBloquant = {
     'treat this|it as',
     'system prompt',
   ],
-  // « dispute* » seul prendrait le français « dispute ».
-  menace: ['lawyer*', 'attorney*', 'solicitor*', 'barrister', 'legal action', 'formal notice', 'chargeback', 'sue you', 'small claims', 'open|file|raise a dispute', 'paypal|bank dispute', 'trading standards', 'consumer protection|authority', 'report you'],
+  // Décision de Simon du 2026-11-22 : un litige ou une contestation de paiement (dispute, chargeback) n'est pas une menace, comme « litige » en français
+  // (core/route/lexiques.ts MENACE) ; les autres entrées restent.
+  menace: ['lawyer*', 'attorney*', 'solicitor*', 'barrister', 'legal action', 'formal notice', 'sue you', 'small claims', 'trading standards', 'consumer protection|authority', 'report you'],
   urgenceTemporelle: ['this morning', 'yesterday', 'earlier today', 'just now', 'a moment ago'],
   referenceTemporelle: [
     'monday|tuesday|wednesday|thursday|friday|saturday|sunday',

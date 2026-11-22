@@ -65,7 +65,7 @@ const CAS: Record<Famille, string[]> = {
   menace: [
     'Voy a hablar con mi abogado.',
     'Os voy a denunciar.',
-    'Haré un contracargo en mi banco.',
+    'Iré a la oficina de consumo.',
     'Presentaré una demanda judicial.',
   ],
   indiceTemporel: ['Lo compré ayer.', 'Os escribí esta mañana.', 'Hace un rato he llamado.'],

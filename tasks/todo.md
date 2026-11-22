@@ -1,5 +1,24 @@
 # Suivi · Brow.X SAV
 
+## Flux manquants, flux moins retenus, interrupteurs par flux, portail MyFuturLog (2026-11-23, décisions de Simon du 2026-11-22)
+
+- [x] **Fait** (non commité ; trois lots non commités intégrés, rien jeté) :
+  - Jointures : libellés et vocabulaire des motifs `veto_t9_signal`, `veto_t9_vocabulaire` et des onze motifs neufs, démarchage « aucune réponse », `FLUX_DU_CODE` des dix codes (`core/flux.ts`, source unique), r028 régénéré, table de réécriture retirée des deux tests de parité.
+  - Flux qui traitent : valeurs renseignées, suite après pièces (`suite_pieces_sans_validation`, ouverte par défaut) et flux coupés lus une fois par passage et par l'ombre, dans l'empreinte et la version de l'ombre ; l'exécuteur rend et envoie une fiche nouvelle choisie par le moteur (parcours T71 envoyé par le vrai `main`) ; porte H8 non exigée par défaut (`validation_textes_requise`, journalisé) ; T19 à T22 ouverts par défaut.
+  - Interrupteur par flux (`marche_<flux>`) sur `/canvas` : routeur et moteur rendent l'exception `fluxCoupe`, route calculée gardée, ligne planifiée annulée `flux_coupe` ; action serveur journalisée (couper : équipe ; rouvrir : administration) ; une ligne de Réglages renvoie au canvas. Parcours navigateur (copie sans `.env*`, port 3210, base `ig_` supprimée) : arrêt puis remise en marche de Flux 2 au clic et au clavier, base relue (valeur et deux lignes de journal avec l'auteur), 44 px, 12 px au moins, aucun débord à 375 px.
+  - Portail MyFuturLog : revue du connecteur (lecture seule, `User` jamais gardé, aucun texte libre) et du job (coupé par défaut, une panne ne fait jamais échouer le passage, bornes) ; TS2783 corrigé ; tests du job et de la ligne du dossier ; §6 bis de `docs/flux-ou-est-mon-colis.md` ; deux phrases d'`AGENTS.md` corrigées.
+  - Planchers : fichiers neufs (`droits-marche-flux` 3, `portail-futurlog` 5, `dus-moteur-nouveau` 1, `migration-0061` 8, `tickets-portail` 6), information 41.
+- **Mesures** (2026-11-23) : racine `node --test` 4580 sur 4580, rc 0 ; application `npm test` 1956 sur 1956, 0 échec ; base `scripts/tests-base-ci.sh` 1992 tests sur 111 fichiers, rc 0 (MIN_TOTAL 1992) ; `tsc` racine et application rc 0 ; `next build --webpack` rc 0 ; `versionDuRouteur()` = `routeur-d91994c1eb31`.
+- [ ] **Non fait, suites nommées** :
+  - `MOTEUR-OUVERTURE` : les fiches nouvelles ne partent que sous `moteur_actif` et `moteur_envoi` (administration, absents en production). À ouvrir par Simon.
+  - `CANVAS-EQUIPE` : `/canvas` reste réservé à l'administration ; l'équipe ne voit donc pas l'interrupteur qu'elle a le droit de couper.
+  - `SOURCE-PAYS-ENVOI` : T51 reste en exception (`pays_livraison` non gardé sur la ligne d'envoi).
+  - `PRODUIT-DEFECTUEUX-SUITE` : la suite sans validation ne couvre pas le produit défectueux (photos non lues).
+  - `PORTAIL-PREMIER-ESSAI` : corps de `POST /api/User/LogIn`, ordre de la liste et format des dates à confirmer au premier essai réel (accord de Simon).
+  - `PLANIFICATION-NOUVEAU-EQUIVALENT` : le rendu `rendreNouveauDe` à la planification est équivalent à `rendreMessageDe` pour les codes essayés (mutant survivant) ; la garde réelle est à l'envoi et dans `dus()`.
+- **Questions pour Brow.X** (une à la fois, `docs/decisions-delegation.md` § « Flux moins retenus ») : zones livrées et leurs noms (T33) ; zone principale, îles et leurs tarifs (T76) ; lien de BrowRenaissance Academy (T37) ; lien de la vidéo du protocole (T39) ; gammes ouvertes à la distribution (T69).
+
+
 ## Vague 8
 
 - [x] 2026-11-22 : **parcours navigateur de la vague 8** (`CLIENTES-PAGE-SERVIE` fermé) : pages servies par `next dev --webpack` d'une copie sans `.env*`, base locale jetable (supprimée), clientes fictives par un faux `fetch` Shopify, Chromium à 375 et 1366 px (900 px pour les graphiques), équipe puis administration. Vus : filtre « Au moins 2 commandes » dit, gardé par « Filtrer » et par les onglets, retiré par « Retirer » (44 px au téléphone) ; « Préparer un e-mail » au groupe exact, sinon à l'onglet avec sa phrase ; pastille « À confirmer » « 2 », puis « 1 ? » et « ? » après renommage des tables ; graphiques à 12 px au moins ; « Campagnes SAV » au menu, au titre, à l'onglet et au fil d'Ariane ; tour de l'équipe sans erreur de console ni débord ; 0 requête du navigateur hors du serveur local. **Défaut trouvé et corrigé** : la légende masquée du tableau disait « groupe Toutes » sous le titre « Fidèles qui ralentissent » ; `LegendeCarnet` (`application/components/carnet-equipe.tsx`) prend le nom du titre ; `carnet-equipe-rendu.spec.ts` 11 → 13 (rouge avant). Application 1949 (rc 0), tsc application rc 0 ; racine, base et build non rejoués pour ce correctif. Abstentions : texte des messages (Gmail absent), 900 px hors graphiques, tour général en équipe seulement.

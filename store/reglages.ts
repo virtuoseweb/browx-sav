@@ -7,6 +7,7 @@
 // disjoncteur ouvert, plafond baissé) est permis à toute adresse autorisée ; ce qui peut faire partir des envois (tout le reste) est réservé
 // au rôle admin (ADRESSES_ADMIN). Fermer un disjoncteur exige en plus la case « jeu d'or et 20 actions en ombre vérifiés » (docs/routage.md
 // §8.4), notée dans le journal comme --accord-simon de jobs/disjoncteur.ts. Toute modification exige une confirmation explicite.
+import { CLES_MARCHE, CLE_SUITE_PIECES, CLE_VALIDATION_TEXTES, marcheDeValeur, suitePiecesDeValeur, validationTextesDeValeur } from '../core/flux.ts';
 import { CLE_ECHEANCES, CLES_DELAIS, delaisDeValeurs, echeancesOuvertesDeValeur } from './conversations.ts';
 import { CLE_SEPARATEUR, CLES_MAIL_FUTURLOG, formulesDeValeur, separateurDeValeur } from '../core/futurlog-mail.ts';
 import { createHash } from 'node:crypto';
@@ -115,9 +116,17 @@ export {
 } from './connaissance-reglages.ts';
 // Relecture des sources publiques des valeurs proposées (H12 a, lot V, jobs/valeurs-relecture.ts) : seul `oui` ouvre, réservé à l'administration dans
 // les deux sens. Coupée, aucune valeur du service n'est relue, donc aucune n'est utilisable (core/valeurs.ts valeurUtilisable : 7 jours de fraîcheur).
+// Flux manquants et parcours autonomes (Simon, 2026-11-22, core/flux.ts) : interrupteur marche/arrêt de chaque flux (`marche_<flux>`, écran des flux ;
+// absent = en marche), suite sans validation après des pièces lues conformes (`suite_pieces_sans_validation`, absente = ouverte) et porte H8
+// (`validation_textes_requise`, absente = non requise). Couper ou exiger : toute l'équipe ; rouvrir ou lever : administration ; journalisés.
+export { CLES_MARCHE, CLE_SUITE_PIECES, CLE_VALIDATION_TEXTES };
+const estCleMarche = (cle: string): boolean => CLES_MARCHE.includes(cle);
 export const CLE_VALEURS_RELECTURE = 'valeurs_relecture_active';
 // Juge de l'ombre (H12 e, lot J1, jobs/juge-ombre.ts) : seul `oui` ouvre, réservé à l'administration dans les deux sens, il fait travailler l'IA.
 export const CLE_JUGE = 'juge_actif';
+// Relevé des tickets Futurlog au portail MyFuturLog (jobs/portail-futurlog.ts) : seul `oui` ouvre, réservé à l'administration dans les deux sens (il
+// se connecte au portail avec un mot de passe, par une interface non documentée). Coupé : ni connexion, ni appel. Il ne décide rien et n'envoie rien.
+export const CLE_PORTAIL_FUTURLOG = 'portail_futurlog_actif';
 // Actions du service (H12 b, H13 ; core/gestes-positions.ts) : une position par action (annulation, modification d'adresse, renvoi, remboursement),
 // absente = défaut de la clé (annulation et remboursement : `confirme` ; le reste : coupé). L'équipe coupe ; « préparé puis confirmé » est réservé à
 // l'administration ; « automatique » aussi, avec le panneau renforcé qui nomme l'effet (`panneau`). H13, fin : aucune position n'est plus refusée par le
@@ -139,6 +148,7 @@ export const CLES_REGLABLES: readonly string[] = [
   CLE_LECTURE_PIECES, CLE_FILS_REJOUES, CLE_MOTEUR, CLE_ECHEANCES, CLE_DELAI_RELANCE, CLE_DELAI_CLOTURE, CLE_FIN_ATTENTE, ...CLES_DEUX_POSITIONS, ...CLES_CONNAISSANCE, CLE_VALEURS_RELECTURE, CLE_JUGE, ...CLES_GESTES_LISTE,
   CLE_GESTE_REMBOURSEMENT, ...CLES_PLAFONDS, ...CLES_PREUVES_LISTE, CLE_DISJONCTEUR_GESTES, CLE_RENVOI_APRES_PERTE, ...CLES_PLAFONDS_BASE, CLE_REMBOURSEMENT_PERIMETRE,
   ...CLES_MAIL_FUTURLOG, CLE_SUIVI_LIVRE, CLE_MANQUE_PAR_LIGNES, CLE_RENVOI_SUR_MANQUE, CLE_CONSTAT_LU_FUTURLOG, CLE_MOTEUR_ENVOI, CLE_BROUILLONS_OUVERTS,
+  CLE_PORTAIL_FUTURLOG, ...CLES_MARCHE, CLE_SUITE_PIECES, CLE_VALIDATION_TEXTES,
 ];
 // Lot V4 : `moteur_envoi` (ombre par défaut, `envoi` : administration, panneau) et `brouillons_ouverts` (liste de codes T19 à T22 : ajouter un code
 // = administration, panneau ; en retirer, ou vider la liste = arrêt, toute l'équipe) ; une clé de réglage chacune, jamais un code en dur.
@@ -172,8 +182,11 @@ export function valeurEffective(cle: string, brute: string | null): string {
   // Lot A2 : formules Futurlog (une par ligne) et séparateur de l'historique, sous la forme que lit le passage (store/enquetes.ts lireReglagesFuturlog).
   if (estCleFormules(cle)) return formulesDeValeur(brute).join('\n'); // aussi les phrases de constat lu (V3a)
   if (cle === CLE_SEPARATEUR) return separateurDeValeur(brute) ?? '';
+  if (estCleMarche(cle)) return marcheDeValeur(cle, brute);
+  if (cle === CLE_SUITE_PIECES) return suitePiecesDeValeur(brute) ? 'oui' : 'non';
+  if (cle === CLE_VALIDATION_TEXTES) return validationTextesDeValeur(brute) ? 'oui' : 'non';
   if (estCleAgent(cle)) return valeurAgent(cle, brute);
-  if (cle === CLE_ENQUETE || cle === CLE_PROPOSITION || cle === CLE_SOUS_CATEGORIE || cle === CLE_MOTEUR || cle === CLE_VALEURS_RELECTURE || cle === CLE_JUGE) return brute === 'oui' ? 'oui' : 'non';
+  if (cle === CLE_ENQUETE || cle === CLE_PROPOSITION || cle === CLE_SOUS_CATEGORIE || cle === CLE_MOTEUR || cle === CLE_VALEURS_RELECTURE || cle === CLE_JUGE || cle === CLE_PORTAIL_FUTURLOG) return brute === 'oui' ? 'oui' : 'non';
   if (cle === CLE_ECHEANCES) return echeancesOuvertesDeValeur(brute) ? 'oui' : 'non';
   if (cle === CLE_GESTE_BASE) return positionGesteDeValeur(brute);
   if (estCleGeste(cle)) return positionDeValeur(cle, brute);
@@ -239,7 +252,10 @@ function sensBrouillonsOuverts(avant: string | null, apres: string): Sens {
 export function sensDuChangement(cle: string, avant: string | null, apres: string): Sens {
   if (CLES_MAIL_FUTURLOG.includes(cle)) return 'depart'; // lot A2 : administration dans les deux sens, panneau (ecritureProtegee)
   if (estCleAgent(cle)) return sensAgent(cle, avant, apres);
-  if (cle === CLE_ENQUETE || cle === CLE_PROPOSITION || cle === CLE_SOUS_CATEGORIE || cle === CLE_LECTURE_PIECES || cle === CLE_MOTEUR || cle === CLE_VALEURS_RELECTURE || cle === CLE_JUGE) return apres === 'oui' ? 'depart' : 'arret';
+  if (estCleMarche(cle)) return apres === 'arret' ? 'arret' : 'depart'; // couper un flux : toute l'équipe ; le remettre en marche : administration
+  if (cle === CLE_SUITE_PIECES) return apres === 'non' ? 'arret' : 'depart'; // rendre la suite à la fiche de validation : arrêt
+  if (cle === CLE_VALIDATION_TEXTES) return apres === 'oui' ? 'arret' : 'depart'; // exiger la validation des textes : arrêt ; la lever : administration
+  if (cle === CLE_ENQUETE || cle === CLE_PROPOSITION || cle === CLE_SOUS_CATEGORIE || cle === CLE_LECTURE_PIECES || cle === CLE_MOTEUR || cle === CLE_VALEURS_RELECTURE || cle === CLE_JUGE || cle === CLE_PORTAIL_FUTURLOG) return apres === 'oui' ? 'depart' : 'arret';
   if (cle === CLE_FILS_REJOUES) return 'depart'; // jamais un arrêt : réservé à l'administration dans les deux sens (changerReglage)
   if (cle === CLE_ECHEANCES) return apres === 'oui' ? 'depart' : 'arret';
   if ((CLES_CONNAISSANCE_ADMIN as readonly string[]).includes(cle)) return apres === 'oui' ? 'depart' : 'arret';
@@ -368,7 +384,7 @@ export async function changerReglage(db: Db, d: DemandeReglage): Promise<IssueRe
     const illisible = avantEffectif === null && !(d.cle === 'interrupteur_arret' && apres === 'oui');
     if ((illisible || sensDuChangement(d.cle, avant, apres) === 'depart') && d.role !== 'admin') throw new RefusReglage('reserve_admin');
     // L'enquête par dossier (lot IA-2) appelle Claude : réservée à l'administration dans les deux sens (brief U7), couper compris.
-    if ((d.cle === CLE_ENQUETE || d.cle === CLE_PROPOSITION || d.cle === CLE_SOUS_CATEGORIE || d.cle === CLE_FILS_REJOUES || d.cle === CLE_MOTEUR || d.cle === CLE_ECHEANCES || d.cle === CLE_VALEURS_RELECTURE || d.cle === CLE_JUGE) && d.role !== 'admin') throw new RefusReglage('reserve_admin');
+    if ((d.cle === CLE_ENQUETE || d.cle === CLE_PROPOSITION || d.cle === CLE_SOUS_CATEGORIE || d.cle === CLE_FILS_REJOUES || d.cle === CLE_MOTEUR || d.cle === CLE_ECHEANCES || d.cle === CLE_VALEURS_RELECTURE || d.cle === CLE_JUGE || d.cle === CLE_PORTAIL_FUTURLOG) && d.role !== 'admin') throw new RefusReglage('reserve_admin');
     if (((CLES_CONNAISSANCE_ADMIN as readonly string[]).includes(d.cle) || d.cle === CLE_RECHERCHES_EXEC) && d.role !== 'admin') throw new RefusReglage('reserve_admin');
     // H13 : argent, preuves et position automatique (ecritureProtegee, aussi pour retirer) : administration et panneau renforcé.
     // Lot A2 : formules et séparateur Futurlog (une formule peut lever une réclamation) : administration et panneau, dans les deux sens.

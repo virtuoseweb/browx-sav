@@ -8,10 +8,11 @@
 import { REGLE_DOUBLON_PLANIFIE } from '../route.ts';
 import { SIGNAUX } from './types.ts';
 import type { CodeMessage, Route } from './types.ts';
+import type { CodeNouveau } from '../catalogue-modeles.ts';
 
 export interface SortieGraphe {
   route: Route;
-  code: CodeMessage | null;
+  code: CodeMessage | CodeNouveau | null; // code nouveau : fiche du moteur seulement (flux manquants, 2026-11-22)
   motif: string;
   regle: string;
 }
@@ -48,7 +49,7 @@ export interface Etape {
 
 const x = (motif: string, regle: string): SortieGraphe => ({ route: 'exception', code: null, motif, regle });
 const rien = (motif: string, regle: string): SortieGraphe => ({ route: 'aucune_action', code: null, motif, regle });
-const envoi = (route: Route, code: CodeMessage | null, motif: string, regle: string): SortieGraphe => ({ route, code, motif, regle });
+const envoi = (route: Route, code: CodeMessage | CodeNouveau | null, motif: string, regle: string): SortieGraphe => ({ route, code, motif, regle });
 
 // Familles du §2.1 que familleEtrangere peut rendre, et celles qu'une reprise après T9 peut lever (FAMILLES_ADMISES_T9).
 const FAMILLES = ['autoErreur', 'envoiErrone', 'defaut', 'sante', 'nonReception', 'annulMod', 'livreNonRecu'] as const;
@@ -156,6 +157,9 @@ export const GRAPHE: readonly Etape[] = [
         sorties: [envoi('flux_3', null, 'pieces_rattachees', 'R2.2'), envoi('flux_4', null, 'pieces_rattachees', 'R2.2')],
         aussi: 'lecture ouverte : pièces lues conformes (sous-raison lues_conformes)',
       },
+      // Point C (Simon, 2026-11-22) : réglage de suite ouvert, pièces lues conformes : la suite du dossier validé, gardes du dossier comprises.
+      { id: 'pieces-conformes-f2-t5', condition: 'Pièces lues conformes, suite ouverte : F2 et T5', sorties: [envoi('flux_3', 'T5', 'dossier_valide_f2_t5', 'R2.2, C10 (pièces lues conformes, 2026-11-22)')], branche: 'dossier_f2' },
+      { id: 'pieces-conformes-f3', condition: 'Pièces lues conformes, suite ouverte : F3 seul', sorties: [envoi('flux_4', null, 'dossier_valide_f3_t8', 'R2.2, flux 4 étape 7 (pièces lues conformes, 2026-11-22)')], branche: 'dossier_f3' },
       { id: 'photos-produit', condition: 'Photos reçues après T16 : à l\'équipe, aucune décision automatique', sorties: [x('photos_produit_recues', 'T16, R2.2')], branche: 'produit_defectueux' },
       {
         id: 'piece-inattendue-a-lire',
@@ -230,12 +234,12 @@ export const GRAPHE: readonly Etape[] = [
         aussi: 'A = B livré non reçu, sous-types différents',
       },
       { id: 'divergence-non-joignable', condition: 'A ≠ B, une lecture injoignable après T9', sorties: [x('divergence_non_joignable', '§2 étape 5, §4 point 7, C11')] },
-      { id: 'precision-divergente', condition: 'Un seul manque déclaré, rien de joignable', sorties: [x('precision_divergente', '§4 point 7')] },
+      { id: 'precision-divergente', condition: 'Un seul manque déclaré, lectures différentes, rien de joignable', sorties: [x('precision_divergente', '§4 point 7')] },
       { id: 'manques-differents', condition: 'Deux manques différents, rien de joignable', sorties: [x('manques_differents', '§4 point 7')] },
-      { id: 'divergence-ab', condition: 'A ≠ B, rien de joignable', sorties: [x('divergence_ab', '§2 étape 5, §4 point 7')] },
+      { id: 'divergence-ab', condition: 'A ≠ B (hors autre_sav et hors périmètre), rien de joignable', sorties: [x('divergence_ab', '§2 étape 5, §4 point 7')] },
       { id: 'manques-lnr', condition: 'Livré non reçu : manques différents', sorties: [x('manques_differents_livre_non_recu', '§4 point 1')] },
       { id: 'veto-t9-lnr', condition: 'Livré non reçu : manque autre que le n°', sorties: [x('veto_t9_livre_non_recu', '§5.3 T9, C11')], gardeFou: 'veto' },
-      { id: 'divergence-numero', condition: 'N° différent entre A et B', sorties: [x('divergence_numero_ab', '§2 étape 5')] },
+      { id: 'divergence-numero', condition: 'N° différent entre A et B, ou n° d\'un seul que le code ne retient pas', sorties: [x('divergence_numero_ab', '§2 étape 5')] },
       { id: 'categorie-inconnue', condition: 'Catégorie du formulaire hors liste', sorties: [x('categorie_inconnue', '§2 étape 1, §3.2 jeu fermé')], gardeFou: 'liste_fermee' },
       { id: 'categorie-incompatible', condition: 'Catégorie incompatible, rien de joignable', sorties: [x('categorie_incompatible', '§3.2')] },
     ],
@@ -286,7 +290,7 @@ export const GRAPHE: readonly Etape[] = [
         gardeFou: 'veto',
         branche: 't9',
       },
-      { id: 't9-veto', condition: 'Famille ou signal que la reprise ne lève pas, ou mot hors du vocabulaire de T9', sorties: [x('veto_t9', '§5.3 T9')], gardeFou: 'veto', branche: 't9' },
+      { id: 't9-veto-signal', condition: 'Famille ou signal que la reprise ne lève pas', sorties: [x('veto_t9_signal', '§5.3 T9')], gardeFou: 'veto', branche: 't9' },
       {
         id: 't9-remboursement',
         condition: 'Argent rendu demandé (fautes, 5 langues) sans verbe de retour non nié',
@@ -301,6 +305,7 @@ export const GRAPHE: readonly Etape[] = [
         branche: 't9',
       },
       { id: 't9-reprise', condition: 'La reprise ne pourrait pas aboutir', sorties: [x('t9_reprise_impossible', '§4 point 7, §4 bis.1, C11')], branche: 't9' },
+      { id: 't9-veto-vocabulaire', condition: 'Mot hors du vocabulaire fermé de T9', sorties: [x('veto_t9_vocabulaire', '§5.3 T9')], gardeFou: 'veto', branche: 't9' },
       {
         id: 't9-precision',
         condition: 'Demande de précision ouverte',
@@ -325,6 +330,17 @@ export const GRAPHE: readonly Etape[] = [
         id: 'question-produit-libre', condition: 'autre_sav : question libre sur un produit, choisie par l\'IA : T15 (attente)', moteur: true,
         sorties: [envoi('modele_brow_x', 'T15', 'question_produit_libre', '§3.1 question produit libre, T15 (lot V4)')],
       },
+      { id: 'moteur-t33', condition: 'autre_sav : livraison dans un pays renseigné : T33', moteur: true, sorties: [envoi('modele_brow_x', 'T33', 'livraison_zone_oui', '§3.1 moteur, T33 (flux manquants, 2026-11-22)')] },
+      { id: 'moteur-t76', condition: 'autre_sav : livraison vers une zone et ses îles renseignées : T76', moteur: true, sorties: [envoi('modele_brow_x', 'T76', 'livraison_zone_et_iles', '§3.1 moteur, T76 (flux manquants, 2026-11-22)')] },
+      { id: 'moteur-t36', condition: 'autre_sav : accès à une formation, aucune commande : T36', moteur: true, sorties: [envoi('modele_brow_x', 'T36', 'formation_commande_introuvable', '§3.1 moteur, T36 (flux manquants, 2026-11-22)')] },
+      { id: 'moteur-t37', condition: 'autre_sav : se former à une technique, sans commande : T37', moteur: true, sorties: [envoi('modele_brow_x', 'T37', 'orientation_formation', '§3.1 moteur, T37 (flux manquants, 2026-11-22)')] },
+      { id: 'moteur-t39', condition: 'autre_sav : usage d\'un produit de la gamme vidéo : T39', moteur: true, sorties: [envoi('modele_brow_x', 'T39', 'faq_usage_video', '§3.1 moteur, T39 (flux manquants, 2026-11-22)')] },
+      { id: 'moteur-t51', condition: 'autre_sav : douane payée, livrée hors UE (pays listé) : T51', moteur: true, sorties: [envoi('modele_brow_x', 'T51', 'douane_a_charge_destinataire', '§3.1 moteur, T51 (flux manquants, 2026-11-22)')] },
+      { id: 'moteur-t59', condition: 'point_relais : Mondial Relay, état 25 ou 30 : T59', moteur: true, sorties: [envoi('modele_brow_x', 'T59', 'point_relais_non_modifiable', '§3.1 moteur, T59 (flux manquants, 2026-11-22)')] },
+      { id: 'moteur-t69', condition: 'hors_perimetre : distribution, gammes renseignées : T69', moteur: true, sorties: [envoi('modele_brow_x', 'T69', 'distribution_gammes', '§3.1 moteur, T69 (flux manquants, 2026-11-22)')] },
+      { id: 'moteur-t70', condition: 'hors_perimetre : distribution, gammes non renseignées : T70', moteur: true, sorties: [envoi('modele_brow_x', 'T70', 'distribution_infos', '§3.1 moteur, T70 (flux manquants, 2026-11-22)')] },
+      { id: 'moteur-t71', condition: 'hors_perimetre : tarifs pro d\'une structure qui forme : T71', moteur: true, sorties: [envoi('modele_brow_x', 'T71', 'partenariat_infos', '§3.1 moteur, T71 (flux manquants, 2026-11-22)')] },
+      { id: 'demarchage-sans-reponse', condition: 'hors_perimetre : offre de service, sans commande', sorties: [rien('demarchage_sans_reponse', '§3.1 hors périmètre, démarchage (Simon, 2026-11-22)')] },
       { id: 'intention-sans-flux', condition: 'Intention sans flux automatique', sorties: INTENTIONS_SANS_FLUX.map((i) => x(`intention_${i}_sans_flux`, '§3.1')) },
       { id: 'sans-demande-etranger', condition: 'Sans demande, message étranger', sorties: [x('sans_demande_non_close', '§3.1, R12 b, §2 étape 1')] },
       { id: 'sans-demande-clos', condition: 'Sans demande, sans marqueur : clos', sorties: [rien('sans_demande_clos', '§3.1 sans_demande, R12 b')] },
@@ -399,8 +415,8 @@ export const GRAPHE: readonly Etape[] = [
       { id: 'state-inconnu', condition: 'Code d\'état Futurlog inconnu', sorties: [x('state_code_inconnu', 'C15')], gardeFou: 'liste_fermee' },
       { id: 'deja-traitee', condition: 'Autre cas déjà enregistré', sorties: [x('commande_deja_traitee', 'R11 f')], gardeFou: 'doublon' },
       { id: 'annulee', condition: 'Commande annulée', sorties: [x('commande_annulee', '§3.1')] },
-      { id: 'reference-etrangere', condition: 'Date dans une langue étrangère', sorties: [x('reference_temporelle_non_verifiee', 'R5, §2 étape 1')] },
-      { id: 'reference-incompatible', condition: 'Date citée incompatible', sorties: [x('reference_temporelle_incompatible', 'R5')] },
+      { id: 'reference-etrangere', condition: 'Date étrangère, sauf suivi au n° écrit sans autre commande', sorties: [x('reference_temporelle_non_verifiee', 'R5, §2 étape 1')] },
+      { id: 'reference-incompatible', condition: 'Date incompatible, sauf date de commande au n° écrit seul', sorties: [x('reference_temporelle_incompatible', 'R5')] },
       { id: 'pas-la-plus-recente', condition: '« Dernière commande » : une plus récente existe', sorties: [x('pas_la_plus_recente', 'R5, R4')] },
       { id: 'faible-hors-fenetre', condition: 'N° faible hors fenêtre', sorties: [x('numero_faible_hors_fenetre', 'R5')] },
       { id: 'voisine', condition: 'N° écrit à un chiffre près d\'une autre commande', sorties: [x('commande_concurrente_plausible', 'R6, §12 a (chiffres voisins)')] },

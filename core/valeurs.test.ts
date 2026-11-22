@@ -5,7 +5,7 @@ import { describe, it } from 'node:test';
 import { MODELES_CATALOGUE } from './catalogue-modeles.ts';
 import { CODES_ENVOYABLES, lireMd, marqueursDe, marqueursDeclares, texteEnvoye, validerModele } from './modeles.ts';
 import type { CodeModele } from './modeles.ts';
-import { CATALOGUE } from './route/catalogue.ts';
+import { CATALOGUE, estCodeNouveauFiche } from './route/catalogue.ts';
 import {
   appliquerValeurs, controlerValeur, DEMANDES_BLOQUEES, FORME_VALEUR, FRAICHEUR_VALEUR_MS, LIEN_MAX, REPONSES_RETIREES, VALEUR_MAX, VERIFICATION_OBLIGATOIRE,
   aConfirmer, codesDeValeur, produitDeLien, pretsAvecValeurProposee, sourcesRefusees, valeurRefusee, valeursDuTexte, valeursVides, valeurUtilisable,
@@ -22,8 +22,11 @@ const ligne = (x: Partial<Parameters<typeof valeurUtilisable>[0]> = {}) => ({
   verifieePar: null as string | null, verifieeLe: null as Date | null, ...x,
 });
 
-// Codes que le service rend ou peut rendre à l'envoi aujourd'hui : messages du routeur, tickets F1 à F5 et fiches admissibles du moteur.
-export const CODES_RENDUS_REELS = (): string[] => [...new Set([...CODES_ENVOYABLES, ...CATALOGUE.map((f) => f.code)])];
+// Codes que le service rend ou peut rendre à l'envoi aujourd'hui : messages du routeur, tickets F1 à F5 et fiches admissibles du moteur dont le choix
+// peut être une route du jour. Une fiche d'un code nouveau du registre (flux manquants, 2026-11-22 : T33, T37, T39, T69, T76 portent des valeurs du
+// texte) n'est jamais une route du jour (core/moteur.ts, prouvé par core/moteur-flux-manquants.test.ts) : elle n'est pas rendue à l'envoi. Le jour où
+// l'exécuteur planifie un code nouveau choisi par le moteur, ce filtre tombe et la garde ci-dessous s'applique à elles.
+export const CODES_RENDUS_REELS = (): string[] => [...new Set([...CODES_ENVOYABLES, ...CATALOGUE.filter((f) => !estCodeNouveauFiche(f.code)).map((f) => f.code)])];
 
 describe('garde : aucune valeur proposée ne part par un chemin d\'envoi sans la condition qui la protège (suite VALEURS-BRANCHEMENT-RENDU)', () => {
   it('aucun code rendu à l\'envoi (CODES_ENVOYABLES, fiches du CATALOGUE) ne déclare de valeur d\'emplacement texte', () => {

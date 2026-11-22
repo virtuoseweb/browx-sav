@@ -392,8 +392,9 @@ describe('parcours de conversation sur base jetable', { skip: locale ? false : '
     it('la cliente écrit dans un autre fil entre la planification et l\'envoi : la T27 ne part pas', async () => {
       assert.deepEqual((await envoisDu(h, q.fil)).map((x) => [x.code_message, x.statut]), [['T6', 'envoye']]);
     });
-    it('réponse de la cliente entre la planification et l\'envoi : T7 sur la réponse, la T27 ne part pas', async () => {
-      assert.deepEqual((await envoisDu(h, r.fil)).map((x) => [x.code_message, x.statut]), [['T6', 'envoye'], ['T7', 'envoye']]);
+    it('réponse de la cliente entre la planification et l\'envoi : T7 sur la réponse, la T27 ne part pas ; la relance unique de T7 (T24) part ensuite', async () => {
+      // Depuis le 2026-11-22 (Simon : textes de templates/ utilisés tels quels), T24 n'attend plus une validation : la relance unique de la question T7 part.
+      assert.deepEqual((await envoisDu(h, r.fil)).map((x) => [x.code_message, x.statut]), [['T6', 'envoye'], ['T7', 'envoye'], ['T24', 'envoye']]);
     });
   });
 
@@ -435,7 +436,9 @@ describe('parcours de conversation sur base jetable', { skip: locale ? false : '
   // dans les deux cas la ligne est annulée avec une exception à traiter, rien ne part, et la ligne n'est jamais rejouée au passage suivant.
   for (const [titre, ph, jour, couper, motif] of [
     ['relance_cliente coupée', 'b7', '2027-12-07T06:00:00Z', async () => { assert.deepEqual((await regler(h, { relance_cliente: 'coupe' })).manquantes, []); }, 'relance_coupee'],
-    ['texte de relance dévalidé', 'b8', '2028-01-11T06:00:00Z', async () => { await revenirAuFichier(h.db, { auteur: 'equipe@exemple.test', code: 'T27', attendue: empreinteModele(lireMd(fichierDuModele('T27'))) }); }, 'relance_non_validee'],
+    // Porte H8 exigée d'abord (validation_textes_requise = oui) : depuis le 2026-11-22, sans elle, un texte de templates/ vaut validé (Simon) et le retour
+    // au fichier ne retient rien ; levée à la remise en état.
+    ['texte de relance dévalidé', 'b8', '2028-01-11T06:00:00Z', async () => { await regler(h, { validation_textes_requise: 'oui' }); await revenirAuFichier(h.db, { auteur: 'equipe@exemple.test', code: 'T27', attendue: empreinteModele(lireMd(fichierDuModele('T27'))) }); }, 'relance_non_validee'],
   ] as const) {
     describe(`A : relance planifiée, ${titre} avant l'envoi`, () => {
       let p: Phase;
@@ -468,6 +471,7 @@ describe('parcours de conversation sur base jetable', { skip: locale ? false : '
         // Remise en état pour les blocs suivants.
         await regler(h, { relance_cliente: 'auto' });
         await validerTexteEnVigueur(h.db, { auteur: 'equipe@exemple.test', code: 'T27', attendue: empreinteModele(lireMd(fichierDuModele('T27'))) });
+        await regler(h, { validation_textes_requise: 'non' });
       });
       it(`T27 planifiée puis ${titre} : aucun envoi de T27, ligne annulée, exception à traiter, jamais rejouée, invariants tenus`, async () => {
         assert.deepEqual(planifiees, [['T6', 'envoye'], ['T27', 'planifie']]);
@@ -661,9 +665,10 @@ describe('parcours de conversation sur base jetable', { skip: locale ? false : '
         mailF1(m, fil, `z${c.id}`, ticket);
         if ((await passer(h, m, { mode: 'fil', fil })).code !== 0) throw new Error('passage_fil_en_echec');
       }],
-    // Texte de T66 validé, puis retiré (retour au fichier) entre la planification et l'envoi : refusé à l'appel, jamais rejoué.
+    // Texte de T66 validé, puis retiré (retour au fichier) entre la planification et l'envoi, porte H8 exigée (validation_textes_requise = oui, levée
+    // ensuite) : refusé à l'appel, jamais rejoué.
     ['texte de T66 retiré (retour au fichier) par l\'équipe', 'e4', '66104', 'reponse_reclamation_non_validee',
-      async (_m: Monde, _c: Cas, _ticket: string) => { await revenirAuFichier(h.db, { auteur: 'equipe@exemple.test', code: 'T66', attendue: empreinteModele(lireMd(fichierDuModele('T66'))) }); }],
+      async (_m: Monde, _c: Cas, _ticket: string) => { await regler(h, { validation_textes_requise: 'oui' }); await revenirAuFichier(h.db, { auteur: 'equipe@exemple.test', code: 'T66', attendue: empreinteModele(lireMd(fichierDuModele('T66'))) }); }],
     // Même cliente, même commande, un second fil (un nouveau message) : le routeur n'y décide pas de seconde T66 (relance après un envoi : exception), la première part
     // une seule fois. La porte « déjà répondue » de porteT66 (deux lignes T66 pour une réclamation) n'est pas atteignable par ce chemin : elle est prouvée sur le
     // vrai dépôt et la vraie base par jobs/porte-t66.test.ts.
@@ -713,6 +718,7 @@ describe('parcours de conversation sur base jetable', { skip: locale ? false : '
         decisionsSecondeReponse = (await h.sql`select route, motif from decisions where fil_id = ${`${ph}cb000000000660`} order by id`).map((x) => [x.route, x.motif]);
         await p.passer(11);
         secondPassage = await lignes();
+        if (ph === 'e4') await regler(h, { validation_textes_requise: 'non' });
       });
       it(`T66 planifiée puis ${titre} : ${ph === 'e3' ? 'une seule T66 part, la seconde réponse reste à l\'équipe' : 'ligne annulée, rien d\'envoyé'}, une exception à traiter, jamais rejouée, invariants tenus`, () => {
         assert.deepEqual((planifiees as string[][]).filter((x) => x[0] === 'T66').map((x) => x[1]), ['planifie'], JSON.stringify(planifiees));

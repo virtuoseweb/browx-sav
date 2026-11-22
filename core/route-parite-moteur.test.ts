@@ -12,6 +12,7 @@ import type { Entree, Sortie } from './route.ts';
 
 interface Cas { id?: string; nom?: string; entree: Entree; sortie: Sortie }
 const reference: { scenarios: Cas[]; directes: Cas[]; remboursement: Cas[] } = JSON.parse(readFileSync(new URL('../fixtures/routage/sorties-reference.json', import.meta.url), 'utf8'));
+// Décision de Simon du 2026-11-22 : r028 régénéré dans le fichier de référence (veto_t9 scindé, origine vocabulaire fermé : motif veto_t9_vocabulaire).
 const tous = [...reference.scenarios.map((c) => ({ ...c, nom: c.id! })), ...reference.directes, ...reference.remboursement];
 const json = (s: Sortie): unknown => JSON.parse(JSON.stringify(s));
 const SANS_FLUX = /^intention_[a-z_]+_sans_flux$/;

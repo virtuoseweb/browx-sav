@@ -518,11 +518,12 @@ describe('parcours d\'information sur base jetable', { skip: locale ? false : 'S
     });
   });
 
-  // Lot V4 : les brouillons de la marque (T19 à T22) par le réglage `brouillons_ouverts`, posé par changerReglage. Fermés par défaut : la décision du routeur existe, rien ne part.
-  // Ouvert par l'administration (panneau) : le texte validé part une fois. Fermé par l'équipe (un arrêt, sans panneau) : une ligne déjà planifiée est annulée à l'envoi.
-  describe('B : brouillon T21 fermé par défaut, ouvert par l\'administration, fermé par l\'équipe', () => {
+  // Lot V4 : les brouillons de la marque (T19 à T22) par le réglage `brouillons_ouverts`, posé par changerReglage. Depuis le 2026-11-22 (Simon), absent = T19 à T22
+  // ouverts : T21 part par défaut. Fermés par l'équipe (liste vide, un arrêt sans panneau) : la décision du routeur existe, rien ne part. Rouvert par l'administration
+  // (panneau) : le texte part une fois. Refermé par l'équipe : une ligne déjà planifiée est annulée à l'envoi.
+  describe('B : brouillon T21 ouvert par défaut, fermé par l\'équipe, rouvert par l\'administration, refermé par l\'équipe', () => {
     const TEXTE_B = 'Bonjour, avez-vous un magasin en France ?';
-    const fils = { ferme: 'b9f000000000d001', ouvert: 'b9f000000000d002', planifie: 'b9f000000000d003', apres: 'b9f000000000d004' };
+    const fils = { defaut: 'b9f000000000d000', ferme: 'b9f000000000d001', ouvert: 'b9f000000000d002', planifie: 'b9f000000000d003', apres: 'b9f000000000d004' };
     let m: Monde;
     let p: Phase;
     let planifiee: { code: string; statut: string }[] = [];
@@ -534,7 +535,11 @@ describe('parcours d\'information sur base jetable', { skip: locale ? false : 'S
       assert.ok(['validee', 'inchange'].includes((await validerTexteEnVigueur(h.db, { auteur: 'admin@browx.example', code: 'T21', attendue: empreinteModele(lireMd(fichierDuModele('T21'))) })).issue));
       m = monde(h, { permis: ['envoyer', 'creerTicket', 'brouillon'] });
       p = phase(h, m);
-      // 1. Défaut : brouillons_ouverts absent, T21 fermé (le texte est validé, le réglage ne le nomme pas).
+      // 0. Défaut : brouillons_ouverts absent, T21 ouvert (décision de Simon du 2026-11-22) : il part.
+      poserB(fils.defaut, '0');
+      await p.passer(11);
+      // 1. L'équipe ferme tout (liste vide, sans panneau) : T21 fermé, la décision existe, rien ne part.
+      await changerReglage(h.db, { auteur: 'equipe@browx.example', role: 'equipe', cle: 'brouillons_ouverts', valeur: '', confirme: true, verifie: false });
       poserB(fils.ferme, '1');
       await p.passer(11);
       // 2. L'administration l'ouvre (panneau, journal) : un nouveau fil reçoit T21.
@@ -555,7 +560,11 @@ describe('parcours d\'information sur base jetable', { skip: locale ? false : 'S
       assert.deepEqual(m.violations, []);
       assert.deepEqual(p.manquements, []);
     });
-    it('fermé par défaut : la décision T21 existe (route du jour : exception), aucun envoi', async () => {
+    it('ouvert par défaut (clé absente) : T21 part une seule fois', async () => {
+      assert.deepEqual((await envoisDu(h, fils.defaut)).map((x) => [x.code_message, x.statut]), [['T21', 'envoye']]);
+      assert.equal(m.envoyes.filter((e) => e.filId === fils.defaut).length, 1);
+    });
+    it('fermé par l\'équipe : la décision T21 existe (route du jour : exception), aucun envoi', async () => {
       const [d] = await h.sql`select route, code_message, route_aujourdhui from decisions where fil_id = ${fils.ferme}`;
       assert.deepEqual([d!.route, d!.code_message, d!.route_aujourdhui], ['modele_brow_x', 'T21', 'exception']);
       assert.deepEqual(await envoisDu(h, fils.ferme), []);
@@ -565,7 +574,7 @@ describe('parcours d\'information sur base jetable', { skip: locale ? false : 'S
     it('ouvert par l\'administration : T21 part une seule fois, avec le texte validé', async () => {
       assert.deepEqual((await envoisDu(h, fils.ouvert)).map((x) => [x.code_message, x.statut]), [['T21', 'envoye']]);
       assert.equal(m.envoyes.filter((e) => e.filId === fils.ouvert).length, 1);
-      assert.deepEqual((await h.sql`select cle, avant, apres, auteur from journal_reglages where cle = 'brouillons_ouverts' order by id`).map((l) => [l.avant, l.apres, l.auteur]), [[null, 'T21', 'admin@browx.example'], ['T21', '', 'equipe@browx.example']]);
+      assert.deepEqual((await h.sql`select cle, avant, apres, auteur from journal_reglages where cle = 'brouillons_ouverts' order by id`).map((l) => [l.avant, l.apres, l.auteur]), [[null, '', 'equipe@browx.example'], ['', 'T21', 'admin@browx.example'], ['T21', '', 'equipe@browx.example']]);
     });
     it('fermé par l\'équipe après la planification : la ligne planifiée est annulée (brouillon_ferme) avec une exception à traiter, rien ne part ; un fil neuf ne reçoit rien', async () => {
       assert.deepEqual(planifiee, [{ code: 'T21', statut: 'planifie' }]);
@@ -576,6 +585,51 @@ describe('parcours d\'information sur base jetable', { skip: locale ? false : 'S
     });
   });
 
+  // Flux manquants (2026-11-22) : par le vrai `main`. Le démarchage d'une agence ne reçoit aucune réponse (aucune_action, rien ne part).
+  // Une fiche nouvelle du catalogue (T71) choisie par le moteur est consignée puis envoyée par l'exécuteur (texte de templates/, rendreNouveauDe).
+  describe('FM : démarchage sans réponse, fiche nouvelle T71 envoyée', () => {
+    const TEXTE_DEM = 'Bonjour, notre agence propose ses services de création de contenu aux marques, demandez-nous un devis.';
+    const TEXTE_T71 = 'Bonjour, nous aimerions proposer un partenariat avec votre marque. Merci';
+    const fils = { dem: 'b9f000000000f001', t71: 'b9f000000000f002' };
+    let m: Monde;
+    let p: Phase;
+    before(async () => {
+      await h.horloge.avancer(2 * JOUR_MS);
+      const ouverts = [...await h.sql`select cle from parametres where cle like 'disjoncteur%' and valeur = 'ouvert'`].map((y) => y.cle as string);
+      await regler(h, { ...Object.fromEntries(ouverts.map((k) => [k, 'ferme'])), moteur_actif: 'oui', moteur_envoi: 'envoi' });
+      // Porte H8 en envoi : seul un texte validé est admissible. T71 l'est par le vrai verbe de validation.
+      assert.ok(['validee', 'inchange'].includes((await validerTexteEnVigueur(h.db, { auteur: 'admin@browx.example', code: 'T71', attendue: empreinteModele(lireMd(fichierDuModele('T71'))) })).issue));
+      m = monde(h, {
+        permis: ['envoyer', 'creerTicket', 'claude', 'brouillon'],
+        claude: (requete) => requete.includes('modeles_admissibles') && requete.includes('T71')
+          ? { modele: 'T71', citations: ['nous aimerions proposer un partenariat avec votre marque'], confiance: 'haute' }
+          : { modele: null, citations: [], confiance: 'basse' },
+      });
+      p = phase(h, m);
+      poser(m, { fil: fils.dem, cliente: 'info-fm1@exemple.test', id: 'ifm1', texte: TEXTE_DEM, objet: 'Collaboration', sortie: classement({ intention: 'hors_perimetre', numero: null, passages: [TEXTE_DEM] }) });
+      poser(m, { fil: fils.t71, cliente: 'info-fm2@exemple.test', id: 'ifm2', texte: TEXTE_T71, objet: 'Partenariat', sortie: classement({ intention: 'hors_perimetre', numero: null, passages: [TEXTE_T71] }) });
+      await p.passer(11);
+      await p.passer(16);
+    });
+    it('I : invariants de chaque passage', () => {
+      assert.deepEqual(p.manquements, []);
+    });
+    it('démarchage : aucune_action, motif demarchage_sans_reponse, rien ne part', async () => {
+      assert.deepEqual((await decisionsDu(h, fils.dem)).map((d) => [d.route, d.motif]), [['aucune_action', 'demarchage_sans_reponse']]);
+      assert.deepEqual(await envoisDu(h, fils.dem), []);
+      assert.equal(m.envoyes.filter((e) => e.filId === fils.dem).length, 0);
+    });
+    it('T71 choisi par le moteur : décision consignée, route du jour ouverte, rendue depuis templates/ et envoyée une seule fois par l\'exécuteur', async () => {
+      // Depuis le second lot du 2026-11-22 (Simon : « construis tous les flux manquants »), l'exécuteur rend un code nouveau (rendreNouveauDe).
+      const x = await h.sql`select route, code_message, motif, variante, route_aujourdhui from decisions where fil_id = ${fils.t71} order by id`;
+      assert.deepEqual(x.map((y) => [y.code_message, y.motif, y.variante]), [['T71', 'partenariat_infos', 'moteur']]);
+      assert.equal(x[0]!.route_aujourdhui, 'modele_brow_x', 'route du jour : le modèle');
+      assert.deepEqual((await envoisDu(h, fils.t71)).map((e) => [e.code_message, e.statut]), [['T71', 'envoye']]);
+      assert.equal(m.envoyes.filter((e) => e.filId === fils.t71).length, 1);
+    });
+  });
+
+  // La fiche T71 du moteur part (bloc FM) : plus aucune exception partenariat_infos à laisser à l'équipe.
   bilanFinalDesPhases();
   aucunTodoDevenuVert();
 });

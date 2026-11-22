@@ -155,7 +155,9 @@ const MOTIFS: Record<string, string> = {
   sous_type_portail_en_echec: 'Portail en échec',
   sous_type_article_en_trop: 'Article en trop',
   sous_type_colis_vide: 'Colis vide',
-  veto_t9: 'Demande que la précision ne peut pas lever',
+  // Flux moins retenus (Simon, 2026-11-22) : veto_t9 scindé pour mesurer ce qui retient la précision.
+  veto_t9_signal: 'Pas de précision possible : autre problème signalé',
+  veto_t9_vocabulaire: 'Pas de précision possible : mots hors suivi',
   numero_probable_non_ancre: 'N° probable, non confirmé',
   urgence_prime_sur_precision: 'Demande urgente : annulation, modification ou délai',
   t9_reprise_impossible: 'Précision inutile, le cas ne pourrait pas aboutir',
@@ -186,6 +188,14 @@ const MOTIFS: Record<string, string> = {
   info_douane: 'Frais de douane : réponse type',
   boutique_physique: 'Boutique physique ou retrait : réponse type',
   orientation_commande_site: 'Obtenir les produits : commande sur le site',
+  // Flux manquants (Simon, 2026-11-22) : fiches du moteur T33 à T71, textes de templates/ tels quels.
+  livraison_zone_oui: 'Livraison dans une zone : réponse type',
+  livraison_zone_et_iles: 'Livraison vers une zone et ses îles : réponse type',
+  formation_commande_introuvable: 'Formation achetée, commande introuvable : n° demandé',
+  orientation_formation: 'Se former à une technique : réponse type',
+  faq_usage_video: 'Usage d\'un produit commandé : vidéo du protocole',
+  douane_a_charge_destinataire: 'Douane payée à la livraison : réponse type',
+  point_relais_non_modifiable: 'Point relais plus modifiable : réponse type',
   colis_au_point_relais: 'Colis au point relais : réponse type',
   commande_en_preparation_en_retard: 'Commande encore en préparation après plus d\'un jour ouvré',
   commande_en_preparation_incomplete: 'Commande en préparation : complétude ou stock non vérifiés',
@@ -252,6 +262,10 @@ const MOTIFS: Record<string, string> = {
   partenariat_reponse_attente: 'Partenariat : réponse d\'attente',
   partenariat_expediteur_non_verifie: 'Partenariat, expéditeur non vérifié',
   demarchage_commercial: 'Démarchage commercial',
+  demarchage_sans_reponse: 'Démarchage commercial : aucune réponse',
+  distribution_gammes: 'Distribution : gammes ouvertes, projet demandé',
+  distribution_infos: 'Distribution : activité et projet demandés',
+  partenariat_infos: 'Tarifs professionnels : présentation demandée',
   partenariat_avec_commande: 'Partenariat avec un n° de commande',
   // Familles : signal qui bloque l'action, famille de mots étrangère à l'intention, intention sans flux automatique
   ...Object.fromEntries(Object.entries(SIGNAL).map(([k, v]) => [`signal_${k}`, v])),
@@ -352,6 +366,7 @@ const MOTIFS_ECRITURE: Record<string, string> = {
   // Lot V4 : lignes planifiées avant le lot, ou refus à l\'exécution (jobs/actions.ts).
   envoi_annule_brouillon_ferme: 'Réponse annulée : brouillon de la marque (T19 à T22) fermé au moment de l\'envoi',
   envoi_annule_moteur_coupe: 'Réponse annulée : envoi du choix de l\'IA coupé au moment de l\'envoi',
+  envoi_annule_flux_coupe: 'Réponse annulée : flux arrêté au moment de l\'envoi',
   // Revue adverse du 2026-11-17, tour 2 : commande relue dans Shopify juste avant le ticket F2 ou F3 d'un dossier validé (jobs/actions.ts).
   ticket_commande_deja_traitee: 'Réclamation non envoyée : commande annulée, remboursée, retournée ou introuvable dans Shopify',
   ticket_commande_illisible: 'Réclamation non envoyée : commande illisible dans Shopify',
@@ -465,6 +480,16 @@ export const STATUT_TICKET: Record<StatutTicket, Statut> = {
   leve: { libelle: 'levé (plus une réclamation ouverte)', famille: 'etat-clos' }, // lot A2 : par l'administration ou par « Réclamation réglée » (détail en infobulle)
 };
 
+// Ticket Futurlog relevé au portail MyFuturLog (migration 0061) : statut normalisé (store/schema.ts STATUTS_TICKET_PORTAIL) et auteur du dernier message.
+export const STATUT_TICKET_PORTAIL: Record<'en_cours' | 'attente_nous' | 'attente_futurlog' | 'resolu' | 'autre', Statut> = {
+  en_cours: { libelle: 'en cours', famille: 'etat-brouillon' },
+  attente_nous: { libelle: 'en attente de notre réponse', famille: 'etat-attention' },
+  attente_futurlog: { libelle: 'en attente de Futurlog', famille: 'etat-brouillon' },
+  resolu: { libelle: 'résolu', famille: 'etat-clos' },
+  autre: { libelle: 'état non reconnu', famille: 'etat-ombre' },
+};
+export const AUTEUR_TICKET_PORTAIL: Record<'futurlog' | 'marchand', string> = { futurlog: 'Futurlog', marchand: 'nous' };
+
 export const STATUT_ENVOI_MANUEL: Record<StatutEnvoiManuel, Statut> = {
   brouillon_prevu: { libelle: 'en préparation', famille: 'etat-brouillon' },
   planifie: { libelle: 'planifié', famille: 'etat-brouillon' },
@@ -496,6 +521,7 @@ export const TYPE_ALERTE: Record<TypeAlerte, Statut> = {
   controle_en_echec: { libelle: 'Contrôle en échec', famille: 'etat-echec' },
   envoi_en_attente: { libelle: 'Envoi en attente', famille: 'etat-attention' },
   valeur_perimee: { libelle: 'Valeur proposée suspendue', famille: 'etat-attention' },
+  portail_futurlog_en_echec: { libelle: 'Lecture des tickets Futurlog en échec', famille: 'etat-attention' },
 };
 
 // État d'expédition d'une commande Shopify (displayFulfillmentStatus, connectors/shopify.ts) : le code reste en infobulle ; un code inconnu

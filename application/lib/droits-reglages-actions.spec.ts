@@ -128,17 +128,19 @@ describe('réglages des actions par l’action serveur, sur base jetable', { ski
   });
   it('V4 : choix de l’IA et brouillons de la marque par l’action serveur : ouvrir = administration et panneau ; fermer = toute l’équipe ; codes mis sous forme canonique ; journal', async () => {
     const [ia, br] = [ancreDeCle('moteur_envoi')!, ancreDeCle('brouillons_ouverts')!];
-    // Défaut : ombre et rien d'ouvert ; ouvrir sans panneau est refusé, rien n'est écrit.
+    // Brouillons fermés par l'équipe (liste vide ; depuis le 2026-11-22, absente = T19 à T22 ouverts, décision de Simon) : ouvrir sans panneau est
+    // refusé, rien n'est écrit ; le choix de l'IA reste en ombre par défaut.
+    await reelle!.sql`insert into parametres (cle, valeur) values ('brouillons_ouverts', '')`;
     assert.equal(await issue(changer(formulaire({ a: ia, valeur: 'envoi', confirme: 'oui' }))), '/reglages?refus=panneau_requis');
     assert.equal(await issue(changer(formulaire({ a: br, valeur: 't20, T19 ,T19', confirme: 'oui' }))), '/reglages?refus=panneau_requis');
     assert.equal(await valeur('moteur_envoi'), null);
-    assert.equal(await valeur('brouillons_ouverts'), null);
+    assert.equal(await valeur('brouillons_ouverts'), '');
     // L'équipe ne peut ni ouvrir le choix de l'IA ni ajouter un code, même avec le panneau coché.
     courante = MYRIAM;
     assert.match(await issue(changer(formulaire({ a: ia, valeur: 'envoi', confirme: 'oui', panneau: 'oui' }))), /^\/reglages\?refus=/);
     assert.match(await issue(changer(formulaire({ a: br, valeur: 'T19', confirme: 'oui', panneau: 'oui' }))), /^\/reglages\?refus=/);
     assert.equal(await valeur('moteur_envoi'), null);
-    assert.equal(await valeur('brouillons_ouverts'), null);
+    assert.equal(await valeur('brouillons_ouverts'), '');
     assert.equal((await journal()).length, 0);
     // Simon ouvre : les codes saisis sont écrits en majuscules, triés, sans doublon ; deux lignes de journal.
     courante = SIMON;
@@ -146,7 +148,7 @@ describe('réglages des actions par l’action serveur, sur base jetable', { ski
     assert.equal(await issue(changer(formulaire({ a: br, valeur: 't20, T19 ,T19', confirme: 'oui', panneau: 'oui' }))), '/reglages?fait=brouillons_ouverts');
     assert.equal(await valeur('moteur_envoi'), 'envoi');
     assert.equal(await valeur('brouillons_ouverts'), 'T19,T20');
-    assert.deepEqual((await journal()).map((l) => [l.auteur, l.cle, l.avant, l.apres]), [[SIMON, 'moteur_envoi', null, 'envoi'], [SIMON, 'brouillons_ouverts', null, 'T19,T20']]);
+    assert.deepEqual((await journal()).map((l) => [l.auteur, l.cle, l.avant, l.apres]), [[SIMON, 'moteur_envoi', null, 'envoi'], [SIMON, 'brouillons_ouverts', '', 'T19,T20']]);
     // Un code inconnu ou hors T19 à T22 est refusé sans écriture.
     assert.match(await issue(changer(formulaire({ a: br, valeur: 'T19,T99', confirme: 'oui', panneau: 'oui' }))), /^\/reglages\?refus=/);
     assert.equal(await valeur('brouillons_ouverts'), 'T19,T20');
@@ -218,6 +220,9 @@ describe('réglages des actions par l’action serveur, sur base jetable', { ski
   it('relanceValidee : faux sans texte validé ou avec le texte d’un autre code, vrai avec un texte de relance validé (T27), illisible quand la lecture échoue', async () => {
     const valider = (code: Parameters<typeof fichierDuModele>[0]) => validerTexteEnVigueur(reelle!.db, { auteur: SIMON, code, attendue: empreinteModele(lireMd(fichierDuModele(code))) });
     await reelle!.sql`truncate modeles_versions restart identity cascade`;
+    // Porte H8 exigée (validation_textes_requise = oui) : depuis le 2026-11-22, absente, un texte de templates/ compte comme validé (Simon).
+    assert.equal((await lireReglagesPage(SIMON, 'admin')).relanceValidee, true, 'validation non exigée (clé absente) : le texte de templates/ vaut validé');
+    await reelle!.sql`insert into parametres (cle, valeur) values ('validation_textes_requise', 'oui')`;
     try {
       assert.equal((await lireReglagesPage(SIMON, 'admin')).relanceValidee, false, 'aucun texte validé');
       assert.equal((await valider('T21')).issue, 'validee');

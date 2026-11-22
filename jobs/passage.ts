@@ -33,6 +33,7 @@
 // manuels ombre, brouillon, envoi) ; 1 configuration, système ou lecture en échec, et verrou encore tenu au bout de l'attente pour le planifié,
 // `courant`, `fil` et `campagne` (lot L12 : un créneau perdu n'est jamais un succès muet ; prendreVerrouDuPassage).
 import { echeancesOuvertes } from '../store/conversations.ts';
+import { configPortailDeEnv, releverPortail } from './portail-futurlog.ts';
 import { jouerEcheances } from './echeances.ts';
 import type { PassageEcheances } from './echeances.ts';
 import { lireReponse } from '../core/conversation.ts';
@@ -453,6 +454,9 @@ export interface ParametresPassage {
   // Lot IA-5 : `noms` = prénom et nom réels connus pour un fil lu dans ce passage (nom d'affichage, prénoms Shopify, formules du texte), en
   // mémoire seulement, pour le filtre du proposeur (core/proposition.ts) ; jamais stockés ni envoyés au modèle.
   enquetes?: (outils: OutilsDuPassage) => Promise<Record<string, number>>;
+  // Relevé des tickets au portail MyFuturLog (jobs/portail-futurlog.ts releverPortail, coupé par défaut) : appelé après les lectures Futurlog, avant les
+  // décisions, jamais en rejeu ni pour un fil ou une campagne ; ses comptes rejoignent ceux du passage ; il ne lève jamais.
+  portail?: () => Promise<Record<string, number>>;
   // Sous-catégorie de « Autre » (vue seulement, core/sous-categorie.ts) : les décisions du passage sans intention de SAV (fil repris par l'équipe,
   // hors périmètre, autre SAV) avec le texte lu dans ce passage, en mémoire seulement. Comme `enquetes` : préparée par executerPassage, lancée par
   // main APRÈS les envois dus (BilanExecution.sousCategories), jamais en rejeu ni en mode `fil` ou `campagne` ; ses comptes rejoignent ceux du
@@ -476,11 +480,17 @@ export interface ParametresPassage {
   // Lot V4 (`brouillons_ouverts`, store/modeles.ts brouillonsOuverts, lu une fois par passage par main, il entre dans l'empreinte) : codes de T19 à T22 ouverts
   // (Contexte.brouillonsOuverts, core/route.ts). Absent : tous fermés.
   brouillonsOuverts?: readonly string[];
+  // Flux manquants et parcours autonomes (Simon, 2026-11-22) : flux coupés, suite sans validation, valeurs renseignées (ParametresEntree.parcours), lus une fois par
+  // passage par main (store/modeles.ts lireReglagesDuRouteur), dans l'empreinte. Absent : contexte d'avant.
+  parcours?: { fluxCoupes?: readonly string[]; suitePiecesSansValidation?: boolean; valeursRenseignees?: Readonly<Record<string, readonly string[]>> };
 }
 // Les réglages de décision lus (store/modeles.ts lireReglagesDuRouteur) rendus en paramètres de executerPassage : UNE définition pour main et pour l'ombre (R10B-OMBRE-REGLAGE),
 // pour que l'ombre route comme le passage. `moteurEnvoi` n'y figure pas : il règle le moteur propre à chacun (moteurDuPassage ici, `ombre` vrai sans date pour l'ombre).
-export function parametresDesReglages(r: ReglagesRouteur): Pick<ParametresPassage, 'reglagesReponses' | 'manqueParLignes' | 'renvoiSurManque' | 'brouillonsOuverts'> {
-  return { reglagesReponses: r.reglagesReponses, manqueParLignes: r.manqueParLignes, renvoiSurManque: r.renvoiSurManque, brouillonsOuverts: r.brouillonsOuverts };
+export function parametresDesReglages(r: ReglagesRouteur): Pick<ParametresPassage, 'reglagesReponses' | 'manqueParLignes' | 'renvoiSurManque' | 'brouillonsOuverts' | 'parcours'> {
+  return {
+    reglagesReponses: r.reglagesReponses, manqueParLignes: r.manqueParLignes, renvoiSurManque: r.renvoiSurManque, brouillonsOuverts: r.brouillonsOuverts,
+    parcours: { fluxCoupes: r.fluxCoupes ?? [], suitePiecesSansValidation: r.suitePiecesSansValidation === true, valeursRenseignees: r.valeursRenseignees ?? {} },
+  };
 }
 // Lot V4 : moteur du passage réel. Lu une fois par passage par main : `moteurEnvoi` = `moteur_actif` oui ET `moteur_envoi` `envoi` (store/modeles.ts moteurEnvoiOuvert).
 // Fermé : aucun moteur (routeur d'avant, aucun appel). Ouvert : l'IA choisit parmi les modèles validés (`ombre` faux), le choix reçoit une date d'envoi (`envoi` vrai).
@@ -623,6 +633,9 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
       compter('etats_futurlog_en_echec');
     }
   }
+  // Relevé du portail MyFuturLog : après les lectures Futurlog, avant les décisions (le routeur et la porte de T66 lisent son signal « Futurlog a
+  // répondu », store/db.ts mailDepuis). Jamais en rejeu, ni pour un fil ou une campagne. Une panne est comptée par le relevé, jamais levée.
+  if (rejeu === null && cibles === null && p.portail) for (const [cle, n] of Object.entries(await p.portail())) compter(cle, n);
 
   const depuis = rejeu !== null ? new Date(maintenant.getTime() - rejeu * JOUR_MS)
     : p.curseur !== null ? new Date(new Date(p.curseur).getTime() - RECOUVREMENT_MS) : deuxJoursOuvresAvant(maintenant);
@@ -839,6 +852,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
         fil: f, maintenant, passage: p.passage, rang, commandes: lectures.commandes, autresCommandes: lectures.autres, historiqueLu: lectures.autresLues, numerosConnusBase: connus,
         ...(p.reglagesReponses === undefined ? {} : { reglages: p.reglagesReponses }), ...(p.renvoiSurManque === true ? { renvoiSurManque: true } : {}),
         ...(p.brouillonsOuverts === undefined ? {} : { brouillonsOuverts: p.brouillonsOuverts }),
+        ...(p.parcours === undefined ? {} : { parcours: p.parcours }),
       };
       // Premier routage sans classifieur : exclusion, fil humain, texte trop court… décident avant A et B, sans coût.
       let entreeSans = avecLecture(construireEntree({ ...base, A: null, B: null, doublons: { autresFils: 0, elu: true }, stocke: avant }));
@@ -1129,6 +1143,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
         numerosConnusBase: [...new Set([...x.connus, ...duDemandeur])].sort(), stocke: x.stocke,
         ...(p.reglagesReponses === undefined ? {} : { reglages: p.reglagesReponses }), ...(p.renvoiSurManque === true ? { renvoiSurManque: true } : {}),
         ...(p.brouillonsOuverts === undefined ? {} : { brouillonsOuverts: p.brouillonsOuverts }),
+        ...(p.parcours === undefined ? {} : { parcours: p.parcours }),
       }));
       if (x.pieces !== undefined) entree = { ...entree, pieces: x.pieces }; // G4 : codes lus à la préparation, jamais relus
       // Moteur (lot 3, tranche 2) : interrupteur et budget lus au routage final seulement ; absent, l'entrée d'avant (aucune clé posée).
@@ -1684,6 +1699,7 @@ export interface DepsPassage {
   diffusion(db: Db, c: Config): ReturnType<typeof diffusionReelle>;
   claude(c: Config): ClientEnquete;
   resume(texte: string): void;
+  portail?: typeof configPortailDeEnv; // configuration du portail MyFuturLog ; absente : lue dans l'environnement (tests : faux fetch)
 }
 
 const gmailDe = (c: Config) => ({ boite: c.SAV_MAILBOX, refreshToken: c.GOOGLE_REFRESH_TOKEN, clientId: c.GOOGLE_CLIENT_ID, clientSecret: c.GOOGLE_CLIENT_SECRET });
@@ -1784,7 +1800,7 @@ export async function main(argv: string[], env: Record<string, string | undefine
       // (aucun passage, jamais une position supposée).
       const reglages = await lireReglagesDuRouteur(base.db);
       const { piecesOuvertes, manqueParLignes, renvoiSurManque, moteurEnvoi, brouillonsOuverts } = reglages;
-      const versionRouteur = versionDuRouteur(undefined, await empreinteConfiguration(base.db, undefined, piecesOuvertes, manqueParLignes, renvoiSurManque, moteurEnvoi, brouillonsOuverts, reglages.reglagesReponses));
+      const versionRouteur = versionDuRouteur(undefined, await empreinteConfiguration(base.db, undefined, piecesOuvertes, manqueParLignes, renvoiSurManque, moteurEnvoi, brouillonsOuverts, reglages.reglagesReponses, reglages));
       const plan = planDuPassage(choix, mode, rejeu);
       const passageId = await demarrerPassage(base.db, mode, planifie, plan.marqueur);
       // Lot V4 : moteur du passage réel (hors rejeu : le rejeu ne planifie rien). Codes validés, valeurs à renseigner et plafond mensuel lus une fois ; plafond illisible :
@@ -1837,6 +1853,7 @@ export async function main(argv: string[], env: Record<string, string | undefine
           ...parametresDesReglages(reglages), moteur,
           sousCategories: rejeu === null ? (c) => executerSousCategories(depotSousCategoriesReel(base.db), claudeEnquete, c) : undefined,
           lecturePieces: { active: piecesOuvertes, ecrireAppel: (a) => enregistrerAppel(base.db, { usage: 'pieces', modele: a.modele, jetons: a.jetons, passageId }) },
+          portail: () => releverPortail(base.db, (d.portail ?? configPortailDeEnv)(env), new Date()),
           fils: ciblesCampagne, enquetes,
         });
         // Campagne : l'issue de chaque cible lue, écrite avant la clôture (la campagne se clôt quand plus aucune cible n'attend).

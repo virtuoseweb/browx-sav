@@ -9,12 +9,12 @@ import { CLES_MAIL_FUTURLOG } from '../../../../core/futurlog-mail.ts';
 import { FLUX, FLUX_DU_CODE } from '../../../../store/db.ts';
 import { JETONS_JOUR_MAX, QUESTIONS_JOUR_MAX } from '../../../../store/agent.ts';
 import { OMBRE_FILS_DEPART, OMBRE_FILS_MAX, OMBRE_FILS_MIN, SIMULATIONS_PAR_FIL } from '../../../../store/ombre-fils.ts';
-import { CLES_REGLABLES, sensDuChangement } from '../../../../store/reglages.ts';
+import { CLES_MARCHE, CLES_REGLABLES, sensDuChangement } from '../../../../store/reglages.ts';
 import type { Famille } from '../../../lib/affichage.tsx';
 import { perimetreVuParLEquipe } from '../../../lib/actions-reglages.ts';
 import type { CarteAction, CodeCarte } from '../../../lib/actions-reglages.ts';
 import {
-  LIBELLES_CONNAISSANCE, LIBELLES_PLAFONDS, LIBELLES_PLAFONDS_BASE, LIBELLES_PREUVES, LIBELLE_ECHEANCES, LIBELLE_JUGE, LIBELLE_OMBRE_FILS, LIBELLE_RELECTURE_VALEURS,
+  LIBELLES_CONNAISSANCE, LIBELLES_PLAFONDS, LIBELLES_PLAFONDS_BASE, LIBELLES_PREUVES, LIBELLE_ECHEANCES, LIBELLE_JUGE, LIBELLE_PORTAIL_FUTURLOG, LIBELLE_OMBRE_FILS, LIBELLE_RELECTURE_VALEURS,
   LIBELLE_BROUILLONS_OUVERTS, LIBELLE_CONSTAT_LU, LIBELLE_MANQUE_PAR_LIGNES, LIBELLE_MOTEUR_ENVOI, LIBELLE_RENVOI_SUR_MANQUE, LIBELLE_SOUS_CATEGORIE,
 } from '../../../lib/journal-reglages.ts';
 import { FLUX_EQUIPE, REGLAGES_EQUIPE, SUJETS_COMPLEMENT } from '../../../lib/vocabulaire-equipe.ts';
@@ -360,6 +360,27 @@ const ADMINISTRATION: Entree[] = [
     ouiNon('Les pages du site d’où viennent les valeurs proposées sont relues chaque jour ouvré.', 'Les sources ne sont plus relues.')),
   interrupteurAdmin('juge_actif', 'juge-de-l-ombre', 'Mesure', LIBELLE_JUGE,
     ouiNon('Le juge compare chaque simulation à la réponse de l’équipe, à chaque passage planifié (appels d’IA avec la clé du projet, sous le plafond du mois).', 'Le juge ne tourne plus.')),
+  // Simon, 2026-11-22 (« pas de validation humaine, les parcours autonomes sont confirmés ») : deux réglages des parcours, ouverts par défaut (clé absente).
+  {
+    cle: 'suite_pieces_sans_validation', ancre: 'suite-des-pieces', section: 'administration', groupe: 'Tournées et modèle', libelle: 'Suite après des pièces lues conformes',
+    genre: 'deux_positions', equipeVoit: false, valeurs: ['non', 'oui'], mots: { non: 'Fiche de l’équipe', oui: 'Automatique' },
+    phrases: {
+      non: 'Quand les photos ou les pièces demandées arrivent et sont lues conformes, une fiche de validation vient à l’équipe.',
+      oui: 'Quand les photos ou les pièces demandées arrivent et sont lues conformes, la suite du parcours se fait sans fiche de validation.',
+    },
+    effets: { non: 'Chaque suite après des pièces reçues attendra une fiche de l’équipe.', oui: 'La suite après des pièces lues conformes se fera sans fiche de validation.' },
+  },
+  {
+    cle: 'validation_textes_requise', ancre: 'validation-des-textes', section: 'administration', groupe: 'Tournées et modèle', libelle: 'Validation des textes avant envoi',
+    genre: 'deux_positions', equipeVoit: false, valeurs: ['non', 'oui'], mots: { non: 'Non exigée', oui: 'Exigée' },
+    phrases: {
+      non: 'Un texte écrit dans le dossier de la marque ou une version active compte comme validé : Brow.X le personnalise plus tard.',
+      oui: 'Seul un texte dont la version active a été validée par une personne peut partir.',
+    },
+    effets: { non: 'Les textes du dossier de la marque pourront partir sans validation.', oui: 'Seuls les textes validés par une personne pourront partir.' },
+  },
+  interrupteurAdmin('portail_futurlog_actif', 'portail-myfuturlog', GROUPE_FUTURLOG, LIBELLE_PORTAIL_FUTURLOG,
+    ouiNon('À chaque passage, le service se connecte au portail MyFuturLog et relève l’état des tickets (statut, date, dernière réponse), sans rien décider ni envoyer.', 'Le portail n’est plus lu : seuls les e-mails de Futurlog disent qu’il a répondu.')),
   // Lot A2 (h12/auto-futurlog.md §3) : lecture des e-mails Futurlog, phrases relevées sur de vrais e-mails ; vides en production. Lues par le passage
   // (store/enquetes.ts lireReglagesFuturlog). Administration dans les deux sens, panneau ; journal : un nombre de phrases.
   ...([
@@ -447,7 +468,8 @@ export const INVENTAIRE: readonly Entree[] = [
 export const CLES_HORS_LISTE: readonly string[] = INVENTAIRE.filter((e) => e.hors === true).map((e) => e.cle);
 
 // Hors de la page, nommées (§2.8) : un réglage d'un autre écran et un repère écrit par un job.
-export const HORS_PAGE: readonly string[] = ['chiffres_minutes_par_demande', 'rapport_quotidien'];
+// Marche et arrêt des flux (`marche_<flux>`) : réglés sur l'écran des flux (/canvas), une ligne de la page y renvoie.
+export const HORS_PAGE: readonly string[] = ['chiffres_minutes_par_demande', 'rapport_quotidien', ...CLES_MARCHE];
 // Clés du journal des réglages, jamais des réglages de `parametres`.
 export const CLES_JOURNAL: readonly string[] = [
   'passage_lance', 'relance_fil', 'campagne', 'main_prise', 'main_rendue', 'envoi_manuel_leve', 'envoi_automatique_leve', 'ticket_futurlog_leve', 'reclamation_reglee',

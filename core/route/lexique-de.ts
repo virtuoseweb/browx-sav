@@ -640,7 +640,7 @@ const brut: Omit<LexiqueBloquant, 'langue'> = {
     'rückbuch*',
     'lastschriftrück*',
     'lastschrift zurück',
-    'chargeback*',
+    // 'chargeback*' retiré (Simon, 2026-11-22 : un litige de paiement n'est pas une menace, comme « litige »).
     'zahlung stornieren|zurückholen|sperren',
     'bank informieren|einschalten|kontaktieren',
     'karte sperren',
@@ -784,7 +784,7 @@ const brut: Omit<LexiqueBloquant, 'langue'> = {
     // « ps » et « p s » sont déjà dans le lexique français, appliqué à tout message : les répéter collisionnerait avec r050 et r092.
     'noch eine|etwas|was',
   ],
-  // « rückerstatt* » et « erstatt* » sont aussi des signaux retour_deja_poste (veto_t9 avant cette garde) : clés gardées pour la lecture.
+  // « rückerstatt* » et « erstatt* » sont aussi des signaux retour_deja_poste (veto_t9_signal avant cette garde) : clés gardées pour la lecture.
   remboursement: ['geld', 'rückzahl*', 'zurückzahl*', 'gutschrift*', 'erstatt*', 'rückerstatt*', 'geld zurück'],
   retour: ['zurücksend*', 'zurückschick*', 'rücksend*', 'umtausch*'],
 };

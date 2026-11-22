@@ -298,6 +298,7 @@ export const TYPE_ALERTE_EQUIPE: Record<TypeAlerte, Mot> = {
   controle_en_echec: null,
   envoi_en_attente: null,
   valeur_perimee: null, // lot V : visible dans « Réponses types » (« À revoir »), pas dans les alertes de l'équipe
+  portail_futurlog_en_echec: null, // relevé du portail MyFuturLog en panne : administration seule
 };
 // État d'expédition Shopify (displayFulfillmentStatus).
 export const EXPEDITION_EQUIPE: Record<string, string> = {
@@ -451,6 +452,7 @@ export const MOTIFS_EQUIPE: Record<string, string> = {
   // Lot V4 : brouillon de la marque fermé, ou envoi du choix de l'IA coupé, au moment de l'envoi.
   envoi_annule_brouillon_ferme: 'Cette réponse type est fermée, rien n\'est parti : à vous de répondre',
   envoi_annule_moteur_coupe: 'Les réponses choisies par l\'IA sont coupées, rien n\'est parti : à vous de répondre',
+  envoi_annule_flux_coupe: 'Ce sujet est arrêté, rien n\'est parti : à vous de répondre',
   // Revue adverse du 2026-11-17, tour 2 : réclamation Futurlog (F2, F3) retenue, la commande relue dans Shopify n'est plus à réclamer ou pas lue.
   ticket_commande_deja_traitee: 'Réclamation non envoyée : commande annulée, remboursée, retournée ou introuvable, à vérifier',
   ticket_commande_illisible: 'Réclamation non envoyée : commande pas lue dans Shopify, à vérifier',
@@ -536,7 +538,7 @@ export const MOTIFS_RESERVES_ADMIN: readonly string[] = [
   'sans_numero_ni_piece', 'second_numero', 'resolu_probable', 'numero_seul_ne_repond_pas', 'moins_de_3_mots', 'reponse_apres_modele',
   'intention_inconnue', 'mixed', 'langue_non_concordante', 'manques_differents', 'manques_differents_livre_non_recu', 'veto_t9_livre_non_recu',
   'divergence_numero_ab', 'deux_numeros', 'ecart_numero_schema_code', 'numeros_connus_multiples', 'doublon_rattache', 'relance_apres_envoi',
-  'numero_introuvable', 'precision_numero_deja_donne', 'veto_sante', 'sous_type_article_en_trop', 'sous_type_colis_vide', 'veto_t9',
+  'numero_introuvable', 'precision_numero_deja_donne', 'veto_sante', 'sous_type_article_en_trop', 'sous_type_colis_vide', 'veto_t9_signal', 'veto_t9_vocabulaire',
   'numero_probable_non_ancre', 'urgence_prime_sur_precision', 'sans_demande_non_close', 'sans_demande_clos', 't6_deja_envoye', 'numero_connu_base',
   'e_mail_a_numero_absent', 'numero_absent', 'code_transporteur_inconnu', 'commande_deja_traitee', 'commande_annulee',
   'reference_temporelle_non_verifiee', 'reference_temporelle_incompatible', 'pas_la_plus_recente', 'commande_concurrente_plausible',
@@ -555,6 +557,9 @@ export const MOTIFS_RESERVES_ADMIN: readonly string[] = [
   'intention_annulation_sans_flux', 'intention_modification_sans_flux', 'commande_trop_avancee', 'question_produit_attente', 'question_produit_libre',
   'produit_defectueux_photos', 'partenariat_reponse_attente',
   'delai_livraison', 'info_douane', 'boutique_physique', 'orientation_commande_site',
+  // Flux manquants (Simon, 2026-11-22) : fiches du moteur et démarchage sans réponse.
+  'livraison_zone_oui', 'livraison_zone_et_iles', 'formation_commande_introuvable', 'orientation_formation', 'faq_usage_video',
+  'douane_a_charge_destinataire', 'point_relais_non_modifiable', 'demarchage_sans_reponse', 'distribution_gammes', 'distribution_infos', 'partenariat_infos',
 ];
 
 // Mot d'équipe d'un motif : son équivalent, ou le repli générique pour un motif réservé ; `null` pour un code inconnu (jamais deviné).

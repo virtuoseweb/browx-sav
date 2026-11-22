@@ -98,6 +98,11 @@ jobs:
           SHOPIFY_CLIENT_SECRET: ${{ secrets.SHOPIFY_CLIENT_SECRET }}
           SHOPIFY_API_VERSION: ${{ secrets.SHOPIFY_API_VERSION }}
           SAV_CLE_HACHAGE: ${{ secrets.SAV_CLE_HACHAGE }}
+          # Portail MyFuturLog (lecture des tickets, jobs/portail-futurlog.ts) : facultatives, lues seulement si portail_futurlog_actif = oui en base.
+          FUTURLOG_PORTAIL_URL: ${{ secrets.FUTURLOG_PORTAIL_URL }}
+          FUTURLOG_PORTAIL_LOGIN: ${{ secrets.FUTURLOG_PORTAIL_LOGIN }}
+          FUTURLOG_PORTAIL_MOT_DE_PASSE: ${{ secrets.FUTURLOG_PORTAIL_MOT_DE_PASSE }}
+          FUTURLOG_PORTAIL_MARCHAND_ID: ${{ secrets.FUTURLOG_PORTAIL_MARCHAND_ID }}
   # Route d'ombre fil_humain (jobs/ombre-humain.ts, docs/architecture.md) : job à part, après le passage (même run, donc même groupe de concurrence),
   # avec son propre délai : les 20 minutes du passage restent les siennes. Le nombre de conversations rejouées vient du réglage ombre_fils_par_passage
   # (page Réglages, 1 à 100) : ≈ 6 s par conversation mesurées (6 en 35 s), soit ≈ 10 min à 100 ; étape 20 min, juge 10 min, job 35 min (marge plus checkout et npm ci). Coupée tant que ombre_humain_active ≠ oui en base (absent = coupé) :

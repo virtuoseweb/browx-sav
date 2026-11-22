@@ -1,0 +1,100 @@
+// Relevé des tickets Futurlog au portail MyFuturLog, appelé par le passage (jobs/passage.ts executerPassage, juste après les lectures Futurlog), dans
+// les modes planifié, courant, ombre, brouillon et envoi ; jamais en `manuels`, `fil`, `campagne` ni en rejeu. Coupé par défaut : sans
+// `portail_futurlog_actif` à « oui » (administration), ni connexion ni appel. Le relevé ne décide rien et n'envoie rien : il écrit `tickets_portail`
+// (store/tickets-portail.ts), que lisent la fiche du dossier et le signal « Futurlog a répondu » des réclamations (store/db.ts mailDepuis).
+// Une panne (connexion refusée, forme inattendue, délai, session expirée) ne fait JAMAIS échouer le passage : compte `portail_futurlog_echec_<code>`
+// et alerte interne `portail_futurlog_en_echec`. Au plus une connexion par passage ; au plus BORNES_PORTAIL.pages pages de liste et
+// BORNES_PORTAIL.details détails (seulement les tickets dont UpdatedAt a changé depuis le dernier détail lu) ; le reste est compté reporté.
+// Journal : comptes et codes seulement.
+import { ErreurPortail, URL_PORTAIL_DEFAUT, lireTicket, listerTickets, ouvrirSession } from '../connectors/futurlog-portail.ts';
+import type { ConfigPortail, DernierMessagePortail } from '../connectors/futurlog-portail.ts';
+import { requeteParametre } from '../store/db.ts';
+import type { Db } from '../store/db.ts';
+import { CLE_PORTAIL_FUTURLOG, valeurEffective } from '../store/reglages.ts';
+import { alerterPortail, detailsLus, rattachementDuTicket, requeteEcrireReleve } from '../store/tickets-portail.ts';
+
+export const BORNES_PORTAIL = { pages: 5, details: 30 } as const;
+// Variables du portail passées au job du passage (.github/workflows/passage.yml), hors de la liste exigée par lireConfig.
+export const VARIABLES_PORTAIL = ['FUTURLOG_PORTAIL_URL', 'FUTURLOG_PORTAIL_LOGIN', 'FUTURLOG_PORTAIL_MOT_DE_PASSE', 'FUTURLOG_PORTAIL_MARCHAND_ID'] as const;
+
+// Variables du portail, lues à part de la configuration du passage (jobs/passage.ts lireConfig) : leur absence n'arrête jamais un passage.
+// Absente, vide ou au modèle (REMPLACER_) : null.
+export function configPortailDeEnv(env: Record<string, string | undefined>, f?: typeof fetch): ConfigPortail | null {
+  const lu = (k: string): string | null => {
+    const v = env[k]?.trim();
+    return !v || v.startsWith('REMPLACER_') ? null : v;
+  };
+  const login = lu('FUTURLOG_PORTAIL_LOGIN');
+  const motDePasse = lu('FUTURLOG_PORTAIL_MOT_DE_PASSE');
+  const marchandId = lu('FUTURLOG_PORTAIL_MARCHAND_ID');
+  if (login === null || motDePasse === null || marchandId === null) return null;
+  return { baseUrl: lu('FUTURLOG_PORTAIL_URL') ?? URL_PORTAIL_DEFAUT, login, motDePasse, marchandId, ...(f ? { fetch: f } : {}) };
+}
+
+export async function portailOuvert(db: Pick<Db, 'select'>): Promise<boolean> {
+  const [l] = await requeteParametre(db, CLE_PORTAIL_FUTURLOG);
+  return valeurEffective(CLE_PORTAIL_FUTURLOG, l?.valeur ?? null) === 'oui';
+}
+
+const codeDe = (e: unknown): string => (e instanceof ErreurPortail ? e.code : 'interne');
+
+// Un relevé. Rend ses comptes (vide si coupé). Ne lève jamais.
+export async function releverPortail(
+  db: Db, config: ConfigPortail | null, maintenant: Date, journal: (l: string) => void = console.log,
+): Promise<Record<string, number>> {
+  const comptes: Record<string, number> = {};
+  const compter = (cle: string, n = 1): void => {
+    comptes[cle] = (comptes[cle] ?? 0) + n;
+  };
+  const panne = async (code: string): Promise<void> => {
+    compter(`portail_futurlog_echec_${code}`);
+    try {
+      if (await alerterPortail(db, code, maintenant)) compter('portail_futurlog_alerte');
+    } catch {
+      compter('portail_futurlog_alerte_en_echec');
+    }
+    journal(`portail Futurlog : relevé en échec (${code})`);
+  };
+  try {
+    if (!(await portailOuvert(db))) return comptes;
+  } catch {
+    await panne('reglage_illisible');
+    return comptes;
+  }
+  if (config === null) {
+    await panne('config_absente');
+    return comptes;
+  }
+  try {
+    const session = await ouvrirSession(config);
+    compter('portail_futurlog_connexion');
+    const liste = await listerTickets(config, session, BORNES_PORTAIL.pages);
+    compter('portail_futurlog_listes', liste.tickets.length);
+    if (liste.reportes > 0) compter('portail_futurlog_reportes', liste.reportes);
+    const lus = await detailsLus(db, liste.tickets.map((t) => t.ticket));
+    let details = 0;
+    for (const t of liste.tickets) {
+      const garde = lus.get(t.ticket);
+      const aRelire = garde === undefined || garde === null || garde.getTime() !== t.majLe.getTime();
+      let dernier: DernierMessagePortail | null | undefined; // undefined : détail non lu dans ce passage
+      if (aRelire && details < BORNES_PORTAIL.details) {
+        const d = await lireTicket(config, session, t.ticket);
+        details++;
+        dernier = d.dernierMessage;
+        compter('portail_futurlog_details');
+        // Le détail fait foi : ses champs remplacent ceux de la liste (lus un instant plus tard).
+        Object.assign(t, { statut: d.statut, statutBrut: d.statutBrut, commande: d.commande, creeLe: d.creeLe, majLe: d.majLe, messages: d.messages });
+      } else if (aRelire) {
+        compter('portail_futurlog_reportes');
+      }
+      const r = await rattachementDuTicket(db, t, maintenant);
+      await requeteEcrireReleve(db, t, dernier, r, maintenant);
+      compter(r.dossierId === null ? 'portail_futurlog_non_rattaches' : 'portail_futurlog_rattaches');
+    }
+    journal(`portail Futurlog : ${JSON.stringify(comptes)}`);
+  } catch (e) {
+    // Les tickets déjà écrits le restent ; aucune reconnexion dans ce passage.
+    await panne(codeDe(e));
+  }
+  return comptes;
+}

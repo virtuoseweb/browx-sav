@@ -71,10 +71,13 @@ describe('porteT66 : trois portes relues à l\'envoi, sur le vrai dépôt', { sk
     assert.equal(await porte(id), null, 'automatique, réclamation ouverte, seule T66 : la porte s\'ouvre');
   });
 
-  it('texte de T66 non validé : reponse_reclamation_non_validee, relu à l\'appel (validé puis retiré entre la planification et l\'envoi) ; la position coupée passe avant', async () => {
+  it('texte de T66 non validé, porte H8 exigée : reponse_reclamation_non_validee, relu à l\'appel (validé puis retiré entre la planification et l\'envoi) ; la position coupée passe avant', async () => {
     await ticket();
     const id = await t66('planifie');
     await regler('auto');
+    // Depuis le 2026-11-22 (Simon), sans validation_textes_requise, le texte de templates/ vaut validé : la porte s'ouvre sans version validée.
+    assert.equal(await porte(id), null, 'validation non exigée : texte de templates/ validé');
+    await base.sql`insert into parametres (cle, valeur) values ('validation_textes_requise', 'oui')`;
     assert.equal(await porte(id), 'reponse_reclamation_non_validee', 'position automatique mais aucun texte validé');
     await valider();
     assert.equal(await porte(id), null, 'texte validé : la porte s\'ouvre');

@@ -362,6 +362,7 @@ export const tickets = pgTable('tickets', {
 export const TYPES_ALERTE = [
   'disjoncteur_ouvert', 'disjoncteur_ouvert_manuel', 'disjoncteur_ferme', 'passage_manquant', 'controle_en_echec', 'envoi_en_attente',
   'valeur_perimee', // lot V (H12 a, migration 0051) : valeur proposée suspendue par la relecture, ou relecture jugée illisible (garde de masse)
+  'portail_futurlog_en_echec', // migration 0061 : relevé du portail MyFuturLog en panne (connexion refusée, forme inattendue, délai) ; le passage continue
 ] as const;
 export type TypeAlerte = (typeof TYPES_ALERTE)[number];
 
@@ -744,6 +745,40 @@ export const mailsFuturlog = pgTable('mails_futurlog', {
   check('mails_futurlog_ticket', sql`${t.ticketFuturlog} ~ '^[0-9]{5,8}$'`),
   check('mails_futurlog_message_court', sql`char_length(${t.messageGmail}) <= 100`),
   index('mails_futurlog_dossier').on(t.dossierId, t.recuLe),
+]);
+
+// Migration 0061 : état des tickets du support Futurlog relevé au portail MyFuturLog (jobs/portail-futurlog.ts, connectors/futurlog-portail.ts), une
+// ligne par n° de ticket Futurlog. AUCUN texte libre : ni objet, ni description, ni corps de message, ni auteur nommé. `statut` normalisé, `statut_brut`
+// borné à un code sûr ; `maj_le` : UpdatedAt de la dernière liste ; `detail_maj_le` : UpdatedAt du dernier détail lu (différent de `maj_le` : détail à
+// relire) ; dernier message public : date, auteur (`futurlog` ou `marchand`) et empreinte (Id et date, jamais le corps). `dossier_id` : par le n° déjà
+// connu dans `tickets.ticket_futurlog`, sinon par la commande liée (un seul dossier ouvert) ; null : relevé, non rattaché. Le relevé ne décide rien.
+export const STATUTS_TICKET_PORTAIL = ['en_cours', 'attente_nous', 'attente_futurlog', 'resolu', 'autre'] as const;
+export const AUTEURS_TICKET_PORTAIL = ['futurlog', 'marchand'] as const;
+export const ticketsPortail = pgTable('tickets_portail', {
+  ticketFuturlog: text('ticket_futurlog').primaryKey(),
+  statut: text('statut').$type<(typeof STATUTS_TICKET_PORTAIL)[number]>().notNull(),
+  statutBrut: text('statut_brut').notNull(),
+  commande: text('commande'),
+  creeLe: instant('cree_le').notNull(),
+  majLe: instant('maj_le').notNull(),
+  detailMajLe: instant('detail_maj_le'),
+  messages: integer('messages').notNull(),
+  dernierMessageLe: instant('dernier_message_le'),
+  dernierAuteur: text('dernier_auteur').$type<(typeof AUTEURS_TICKET_PORTAIL)[number]>(),
+  dernierMessageEmpreinte: text('dernier_message_empreinte'),
+  releveLe: instant('releve_le').notNull(),
+  dossierId: integer('dossier_id').references(() => dossiers.id),
+  ticketId: integer('ticket_id').references(() => tickets.id),
+}, (t) => [
+  check('tickets_portail_ticket', sql`${t.ticketFuturlog} ~ '^[0-9]{1,12}$'`),
+  check('tickets_portail_statut', sql`${t.statut} in (${liste(STATUTS_TICKET_PORTAIL)})`),
+  check('tickets_portail_statut_brut', sql`${t.statutBrut} ~ '^[a-z_]{1,20}$'`),
+  check('tickets_portail_commande', sql`${t.commande} is null or ${t.commande} ~ '^#[A-Z0-9-]{1,20}$'`),
+  check('tickets_portail_messages', sql`${t.messages} >= 0`),
+  check('tickets_portail_auteur', sql`${t.dernierAuteur} is null or ${t.dernierAuteur} in (${liste(AUTEURS_TICKET_PORTAIL)})`),
+  check('tickets_portail_empreinte', sql`${t.dernierMessageEmpreinte} is null or ${t.dernierMessageEmpreinte} ~ '^[0-9a-f]{64}$'`),
+  check('tickets_portail_dernier', sql`(${t.dernierMessageLe} is null) = (${t.dernierAuteur} is null) and (${t.dernierAuteur} is null) = (${t.dernierMessageEmpreinte} is null)`),
+  index('tickets_portail_dossier').on(t.dossierId),
 ]);
 
 // Examen d'un dossier par l'enquête (0019), une ligne par dossier : `examine_le`, dernier examen (appel, inchangé ou sauté), sert à choisir

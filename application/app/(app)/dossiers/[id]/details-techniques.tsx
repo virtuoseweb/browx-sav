@@ -9,6 +9,7 @@ import type { ReactNode } from 'react';
 import 'server-only';
 import { EtatDossier, LiensCommandes, empreinteCourte, hrefClient, LienCommande } from '../../../../components/crm.tsx';
 import { PiecesJointes } from '../../../../components/pieces-jointes.tsx';
+import { LigneTicketPortail } from '../../../../components/ticket-portail.tsx';
 import { PanneauRepliable, TexteMessage } from '../../../../components/conversation-client.tsx';
 import { Marqueur, Motif, Section, SourceIndisponible, Vide, dateParis } from '../../../../lib/affichage.tsx';
 import type { Famille } from '../../../../lib/affichage.tsx';
@@ -200,6 +201,12 @@ function HorsDuTour({ e, message, dossierId, role, recus }: { e: HorsTour; messa
         </Etape>
       );
     }
+    case 'ticket_portail':
+      return (
+        <Etape noeud="systeme" le={e.le} data-element={`ticket-portail-${e.id}`}>
+          <LigneTicketPortail e={e} />
+        </Etape>
+      );
     case 'campagne': {
       const s = issueCampagne(e.issue);
       return (

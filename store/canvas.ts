@@ -6,13 +6,15 @@
 // exceptions de jobs/actions.ts y vont toutes, même quand leur clé est celle d'une sortie du routeur (ticket F1 ambigu, envoi Gmail
 // ambigu) : leur préfixe de clé les distingue (decisionDeLExecuteur). Les nœuds et ce reste font le total de la période. Une re-décision
 // (relance du flux, lot L7a) remplace la décision d'origine du même message : seule la plus récente compte (decisionLaPlusRecente).
-import { and, gte, not, like, sql } from 'drizzle-orm';
+import { and, gte, inArray, not, like, sql } from 'drizzle-orm';
+import { CLES_MARCHE, cleMarche, marcheDeValeur } from '../core/flux.ts';
+import type { PositionMarche } from '../core/flux.ts';
 import { NOEUDS, cleDeSortie } from '../core/route/graphe.ts';
 import type { Branche, Noeud } from '../core/route/graphe.ts';
 import type { CodeMessage, Route } from '../core/route/types.ts';
 import { FLUX, decisionLaPlusRecente, fluxDeDecision } from './db.ts';
 import type { Db } from './db.ts';
-import { decisions } from './schema.ts';
+import { decisions, parametres } from './schema.ts';
 import { MOTIF_VERSION_REJEU, decisionDeLExecuteur } from './tableau.ts';
 
 type Lecture = Pick<Db, 'select'>;
@@ -85,3 +87,17 @@ export function fluxDuNoeud(n: Noeud): string[] {
 }
 
 export const VUES = ['ensemble', ...FLUX] as const;
+
+// --- Marche ou arrêt de chaque flux (Simon, 2026-11-22, interrupteur de l'écran des flux) ---
+// Une lecture des clés `marche_<flux>` (core/flux.ts) ; valeur illisible : null (l'écran l'écrit « illisible », jamais une position supposée).
+export async function lireMarcheDesFlux(db: Lecture): Promise<Record<string, PositionMarche | null>> {
+  const lignes = await db.select({ cle: parametres.cle, valeur: parametres.valeur }).from(parametres).where(inArray(parametres.cle, [...CLES_MARCHE]));
+  const par = new Map(lignes.map((l) => [l.cle, l.valeur]));
+  return Object.fromEntries(FLUX.map((f) => {
+    try {
+      return [f, marcheDeValeur(cleMarche(f), par.get(cleMarche(f)) ?? null)];
+    } catch {
+      return [f, null];
+    }
+  }));
+}

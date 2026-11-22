@@ -401,7 +401,7 @@ export const ECARTS_CONNUS_BASE: { id: string; raison: string; section: string }
   {
     id: 'r028',
     raison:
-      'A et B lisent suivi_colis (aucun « livré » dans « je n\'ai rien reçu ») : T6 exige livre_non_recu chez les deux ; depuis le point 9 (2026-11-10), la non-réception ne bloque plus T9 ; depuis le tour 3 de la revue adverse (2026-11-17), « Bordeaux » après le code postal n\'est plus retiré comme signature (noms connus seuls) et T9 sort en veto_t9 (exception) ; le fixture attend T6',
+      'A et B lisent suivi_colis (aucun « livré » dans « je n\'ai rien reçu ») : T6 exige livre_non_recu chez les deux ; depuis le point 9 (2026-11-10), la non-réception ne bloque plus T9 ; depuis le tour 3 de la revue adverse (2026-11-17), « Bordeaux » après le code postal n\'est plus retiré comme signature (noms connus seuls) et T9 sort en veto_t9_vocabulaire (exception ; veto_t9 scindé le 2026-11-22) ; le fixture attend T6',
     section: '§4 (n° absent, point 7), §5.3 T6 et T9',
   },
 ];
@@ -992,7 +992,7 @@ describe('lexiques repliés : vetos, négation, « IA » mot entier, preuve de r
       assert.equal(lire(t).remboursementSansRetour, false, t);
     }
   });
-  it('« toujours pas remboursée » reste le signal retour_deja_poste (veto_t9 avant la garde du remboursement)', () => {
+  it('« toujours pas remboursée » reste le signal retour_deja_poste (veto_t9_signal avant la garde du remboursement)', () => {
     const L = lire('Je ne suis toujours pas remboursée');
     assert.equal(L.signaux.has('retour_deja_poste'), true);
     assert.equal(L.remboursementSansRetour, true);
@@ -1546,13 +1546,19 @@ describe('point 9 : T9 dès que le service n\'est pas sûr (§4 point 7)', () =>
   it('precision_divergente : un seul classifieur déclare un manque (r159) : T9', () => {
     t9(router(entreeDe('r159').entree), 'objet_de_la_demande');
   });
-  it('precision_divergente : le manque déclaré devient la variante', () => {
+  // Réécrit (décision de Simon du 2026-11-22) : A = B retractation avec un seul manque n'est plus un doute, r054 garde T3 ; la variante se lit sur une
+  // divergence joignable (B suivi_colis).
+  it('precision_divergente : le manque déclaré devient la variante (A ≠ B joignable) ; A = B : la route continue, T3 de r054', () => {
     t9(
       avec('r054', (e) => {
         e.A = { ...e.A!, precisionRequise: { manque: 'produit_concerne' } };
+        e.B = { ...e.B!, intention: 'suivi_colis' };
       }),
       'produit_concerne',
     );
+    const s = avec('r054', (e) => { e.A = { ...e.A!, precisionRequise: { manque: 'produit_concerne' } }; });
+    assert.equal(s.codeMessage, 'T3');
+    assert.deepEqual(s.diagnostic.concordance, ['precision_divergente']);
   });
   it('manques_differents : deux manques déclarés, une lecture joignable (r160, B suivi_colis) : T9, la règle nomme le doute', () => {
     const s = avec('r160', (e) => {
@@ -1606,12 +1612,12 @@ describe('point 9 : T9 dès que le service n\'est pas sûr (§4 point 7)', () =>
     assert.equal(s.motif, 'veto_sante');
     assert.equal(s.urgente, true);
   });
-  it('deux familles du §2.1, même admises (auto-erreur et non-réception) : message mixte, exception veto_t9', () => {
+  it('deux familles du §2.1, même admises (auto-erreur et non-réception) : message mixte, exception veto_t9_signal', () => {
     const s = avec('r064', (e) =>
       texte(e, "Bonjour, je me suis trompée et je n'ai pas reçu ma commande #15644, est-elle bien partie ?", ['ma commande #15644, est-elle bien partie']),
     );
     assert.equal(s.route, 'exception');
-    assert.equal(s.motif, 'veto_t9');
+    assert.equal(s.motif, 'veto_t9_signal');
   });
   it('veto_defaut : la reprise ne peut pas le lever, exception', () => {
     const s = avec('r064', (e) =>
@@ -1637,12 +1643,18 @@ describe('point 9 : T9 dès que le service n\'est pas sûr (§4 point 7)', () =>
     assert.equal(s.route, 'exception');
     assert.equal(s.motif, 't9_pas_premier_envoi');
   });
-  it('A = B livre_non_recu, un seul déclare un manque : exception (T6 et T7 interdits après T9, C11)', () => {
+  // Réécrit (décision de Simon du 2026-11-22) : A = B livre_non_recu avec un seul manque n'est plus un doute ; la route est celle de A = B sans manque
+  // (jamais T9 : T6 et T7 restent interdits après T9, C11).
+  it('A = B livre_non_recu, un seul déclare un manque : la route de A = B sans manque, jamais T9', () => {
     const s = avec('r168', (e) => {
       e.B = { ...e.B!, precisionRequise: null };
     });
-    assert.equal(s.route, 'exception');
-    assert.equal(s.motif, 'precision_divergente');
+    const sans = avec('r168', (e) => {
+      for (const k of ['A', 'B'] as const) e[k] = { ...e[k]!, precisionRequise: null };
+    });
+    assert.deepEqual([s.route, s.codeMessage, s.motif], [sans.route, sans.codeMessage, sans.motif]);
+    assert.notEqual(s.codeMessage, 'T9');
+    assert.deepEqual(s.diagnostic.concordance, ['precision_divergente']);
   });
   it('erreur_preparation sans n° : exception numero_absent (T4 interdit après T9, C11)', () => {
     const s = avec('r139', (e) => {
@@ -1743,12 +1755,13 @@ describe('revue du point 9 : doutes sans reprise possible, jamais T9', () => {
     });
   }
   // Constat 4 : jamais demander un n° déjà donné.
-  it('manque numero_commande déclaré alors que le n° est retenu (r064) : exception precision_numero_deja_donne', () => {
+  // Réécrit (décision de Simon du 2026-11-22) : A = B, un seul manque numero_commande et le n° retenu : la route de r064 (T1), jamais T9.
+  it('manque numero_commande déclaré par A seul alors que le n° est retenu (r064) : la route de r064, jamais T9', () => {
     const s = avec('r064', (e) => {
       e.A = { ...e.A!, precisionRequise: { manque: 'numero_commande' } };
     });
     assert.equal(s.diagnostic.numeroRetenu, '#15644');
-    exceptionSansT9(s, 'precision_numero_deja_donne');
+    assert.deepEqual([s.route, s.codeMessage], [router(entreeDe('r064').entree).route, 'T1']);
   });
   it('deux manques numero_commande alors que le n° est retenu (r156) : exception precision_numero_deja_donne', () => {
     const s = avec('r156', (e) => {
@@ -1762,13 +1775,15 @@ describe('revue du point 9 : doutes sans reprise possible, jamais T9', () => {
     for (const k of ['A', 'B'] as const) e[k] = { ...e[k]!, numero: null, passages: ['ma commande est-elle bien partie'] };
     e.numerosConnusBase = ['15644'];
   };
-  it('un manque numero_commande déclaré, n° connu en base (R4, PA11) : exception precision_numero_deja_donne', () => {
+  // Réécrit (décision de Simon du 2026-11-22) : un seul manque, A = B : la route continue avec le n° connu en base (R4), comme sans manque, jamais T9.
+  it('un manque numero_commande déclaré par A seul, n° connu en base (R4, PA11) : la route sans manque, jamais T9', () => {
     const s = avec('r064', (e) => {
       sansNumero(e);
       e.A = { ...e.A!, precisionRequise: { manque: 'numero_commande' } };
     });
-    exceptionSansT9(s, 'precision_numero_deja_donne');
-    assert.equal(s.regle, 'R4, §4 bis.1');
+    const sans = avec('r064', sansNumero);
+    assert.deepEqual([s.route, s.codeMessage, s.motif], [sans.route, sans.codeMessage, sans.motif]);
+    assert.notEqual(s.codeMessage, 'T9');
   });
   it('deux manques numero_commande déclarés, n° connu en base (R4) : exception precision_numero_deja_donne', () => {
     const s = avec('r064', (e) => {
@@ -1950,12 +1965,12 @@ describe('point 9 : une demande de remboursement sans retour n\'appelle jamais T
       remboursement(avec('r054', (e) => enLangue(e, t, langue, passage)));
     });
   }
-  it('de : le vocabulaire allemand du remboursement est déjà le signal retour_deja_poste (veto_t9), jamais T9', () => {
+  it('de : le vocabulaire allemand du remboursement est déjà le signal retour_deja_poste (veto_t9_signal), jamais T9', () => {
     const t = 'Guten Tag, bitte erstatten Sie mir die Versandkosten für meine Bestellung #18860, danke schön';
     assert.equal(langueDetectee(t), 'de');
     const s = avec('r054', (e) => enLangue(e, t, 'de', 'bitte erstatten Sie mir die'));
     assert.equal(s.route, 'exception');
-    assert.equal(s.motif, 'veto_t9');
+    assert.equal(s.motif, 'veto_t9_signal');
   });
   it('P7 : santé et remboursement : veto_sante urgente, la santé reste en tête des gardes', () => {
     const s = avec('r054', (e) => {
@@ -2848,10 +2863,18 @@ describe('langues comprises fr, en, es, it, de : preuve positive et concordance 
     const s = avec('r064', (e) => enLangue(e, t, 'en'));
     assert.equal(s.route, 'exception');
   });
-  it('anglais : une référence temporelle n’est pas vérifiée par R5 : exception', () => {
+  // Réécrit (décision de Simon du 2026-11-22) : un suivi au n° écrit sans autre commande active ne retient plus la date ; avec une autre commande
+  // active, R5 ne peut toujours pas vérifier la date étrangère.
+  it('anglais : une référence temporelle n’est pas vérifiée par R5 : exception si une autre commande est active, sinon la route de r064', () => {
     const t = 'Hello, where is my order #15644 please? I placed it on Monday';
-    const s = avec('r064', (e) => enLangue(e, t, 'en'));
+    const s = avec('r064', (e) => {
+      enLangue(e, t, 'en');
+      e.autresCommandes = [{ numero: '#15000', etat: 90, colise: false, creeeIlYaJours: 40, expedieeIlYaJours: 38, livreeIlYaJours: 36 }];
+    });
     assert.equal(s.motif, 'reference_temporelle_non_verifiee');
+    const seule = avec('r064', (e) => { enLangue(e, t, 'en'); e.autresCommandes = []; });
+    assert.notEqual(seule.motif, 'reference_temporelle_non_verifiee');
+    assert.equal(seule.codeMessage, 'T1');
   });
   it('allemand : « ß » et trémas sont repliés', () => {
     assert.equal(plier('Straße Grüße'), 'strase gruse');

@@ -25,7 +25,10 @@ import {
   manqueParLignesDeValeur, moteurEnvoiDeValeur, plafondActionDeValeur, positionDeValeur, renvoiSurManqueDeValeur,
 } from '../core/gestes-positions.ts';
 import { appliquerValeurs } from '../core/valeurs.ts';
-import { lireValeursUtilisables } from './valeurs-lecture.ts';
+import { CLES_MARCHE, CLE_SUITE_PIECES, CLE_VALIDATION_TEXTES, fluxCoupesDeLignes, suitePiecesDeValeur, validationTextesDeValeur } from '../core/flux.ts';
+import { CODES_NOUVEAUX } from '../core/catalogue-modeles.ts';
+import { lireLignesValeurs, lireValeursUtilisables } from './valeurs-lecture.ts';
+import { valeurUtilisable } from '../core/valeurs.ts';
 
 export const cleJournalModele = (code: CodeModele): string => `modele_${code}`;
 export const MOTIF_ENREGISTREMENT = 'enregistrement';
@@ -116,7 +119,7 @@ export async function modelesEffectifs(db: Pick<Db, 'select'>, dossier: URL = DO
 // la valeur déjà lue par l'appelant (une seule lecture par passage : l'empreinte et la décision voient la même) ; absente, lue ici.
 export async function empreinteConfiguration(
   db: Pick<Db, 'select'>, dossier: URL = DOSSIER_MODELES, piecesOuvertes?: boolean, manqueOuvert?: boolean, renvoiSurManque?: boolean, moteurEnvoi?: boolean, brouillons?: readonly string[],
-  reponses?: ReglagesRouteur['reglagesReponses'],
+  reponses?: ReglagesRouteur['reglagesReponses'], parcours?: Pick<ReglagesRouteur, 'fluxCoupes' | 'suitePiecesSansValidation' | 'valeursRenseignees'>,
 ): Promise<string> {
   const modeles = await modelesEffectifs(db, dossier);
   const cles = FLUX.map((f) => `mode_${f}`);
@@ -125,7 +128,7 @@ export async function empreinteConfiguration(
   return configurationEnTexte(modeles.map((m) => [m.code, m.empreinte]), [...cles.map((c): [string, string] => [c, modes.get(c) ?? '']), reglageLecturePieces(piecesOuvertes ?? await lecturePiecesOuverte(db)),
     ...reglageManqueParLignes(manqueOuvert ?? await manqueParLignesOuvert(db)), ...reglageRenvoiSurManque(renvoiSurManque ?? await renvoiSurManqueOuvert(db)),
     ...reglageMoteurEnvoi(moteurEnvoi ?? await moteurEnvoiOuvert(db)), ...reglageBrouillonsOuverts(brouillons ?? await brouillonsOuverts(db)),
-    ...reglagesDesReponses(reponses ?? await reglagesReponsesLus(db))]);
+    ...reglagesDesReponses(reponses ?? await reglagesReponsesLus(db)), ...reglagesDesParcours(parcours ?? {}), ...reglageValidationTextes(await validationTextesRequise(db))]);
 }
 
 // `moteur_envoi` (lot V4) : lu OUVERT seulement si `moteur_actif` vaut `oui` ET `moteur_envoi` vaut `envoi` (sans l'interrupteur, le réglage n'a aucun effet). Le passage réel
@@ -156,6 +159,9 @@ export const reglageBrouillonsOuverts = (ouverts: readonly string[]): [string, s
 // Réglages qui changent la décision du routeur (vague 3), lus ICI et nulle part ailleurs : le passage réel (jobs/passage.ts main) et l'ombre (jobs/ombre-humain.ts)
 // appellent cette seule fonction, pour que l'ombre route comme le passage (R10B-OMBRE-REGLAGE). Valeur inconnue d'une position de réponse : la lecture lève (jamais une
 // position supposée). `constat_lu_futurlog` n'y figure pas : le routeur ne le lit pas (seul l'exécuteur, store/constats-lus.ts).
+// Flux manquants et parcours autonomes (Simon, 2026-11-22) : `fluxCoupes` (interrupteurs marche/arrêt de l'écran des flux, core/flux.ts),
+// `suitePiecesSansValidation` (absent : ouverte), `valeursRenseignees` (valeurs proposées utilisables, en listes, lues pour les conditions du moteur).
+// Optionnels : un appelant (test, outil) qui ne les donne pas garde le comportement d'avant.
 export interface ReglagesRouteur {
   piecesOuvertes: boolean;
   manqueParLignes: boolean;
@@ -163,15 +169,50 @@ export interface ReglagesRouteur {
   moteurEnvoi: boolean;
   brouillonsOuverts: readonly string[];
   reglagesReponses: { reponseReclamation: boolean; clotureFormule: boolean };
+  fluxCoupes?: readonly string[];
+  suitePiecesSansValidation?: boolean;
+  valeursRenseignees?: Readonly<Record<string, readonly string[]>>;
 }
-export async function lireReglagesDuRouteur(db: Pick<Db, 'select'>): Promise<ReglagesRouteur> {
+export async function lireReglagesDuRouteur(db: Pick<Db, 'select'>, maintenant: Date = new Date()): Promise<ReglagesRouteur> {
   const piecesOuvertes = await lecturePiecesOuverte(db);
   const manqueParLignes = await manqueParLignesOuvert(db);
   const renvoiSurManque = await renvoiSurManqueOuvert(db);
   const moteurEnvoi = await moteurEnvoiOuvert(db);
   const brouillons = await brouillonsOuverts(db);
-  return { piecesOuvertes, manqueParLignes, renvoiSurManque, moteurEnvoi, brouillonsOuverts: brouillons, reglagesReponses: await reglagesReponsesLus(db) };
+  return {
+    piecesOuvertes, manqueParLignes, renvoiSurManque, moteurEnvoi, brouillonsOuverts: brouillons, reglagesReponses: await reglagesReponsesLus(db),
+    fluxCoupes: await fluxCoupes(db), suitePiecesSansValidation: await suitePiecesOuverte(db), valeursRenseignees: await valeursRenseignees(db, maintenant),
+  };
 }
+// Interrupteurs marche/arrêt des flux (clés `marche_<flux>`) : flux coupés, triés. Valeur inconnue : la lecture lève (jamais une position supposée).
+export async function fluxCoupes(db: Pick<Db, 'select'>): Promise<string[]> {
+  return fluxCoupesDeLignes(await db.select({ cle: parametres.cle, valeur: parametres.valeur }).from(parametres).where(inArray(parametres.cle, [...CLES_MARCHE])));
+}
+// Suite sans validation après des pièces lues conformes : absente = ouverte ; valeur inconnue : la lecture lève.
+export async function suitePiecesOuverte(db: Pick<Db, 'select'>): Promise<boolean> {
+  return suitePiecesDeValeur((await requeteParametre(db, CLE_SUITE_PIECES))[0]?.valeur ?? null);
+}
+// Valeurs renseignées pour les conditions du moteur (Contexte.valeursRenseignees) : valeurs proposées utilisables (core/valeurs.ts valeurUtilisable), en
+// listes de chaînes : un texte, des textes, ou les titres des produits (repli : le handle). Une valeur de fichier n'y entre pas.
+export async function valeursRenseignees(db: Pick<Db, 'select'>, maintenant: Date): Promise<Record<string, string[]>> {
+  const out: Record<string, string[]> = {};
+  for (const l of await lireLignesValeurs(db)) {
+    if (!valeurUtilisable(l, maintenant)) continue;
+    const v = l.valeur;
+    const liste = typeof v === 'string' ? [v] : (v as unknown[]).map((x) => (typeof x === 'string' ? x : (x as { titre?: string | null; handle?: string }).titre ?? (x as { handle?: string }).handle ?? ''));
+    const propres = liste.map((x) => x.replace(/\s+/g, ' ').trim()).filter((x) => x !== '');
+    if (propres.length > 0) out[l.cle] = propres;
+  }
+  return out;
+}
+// Entrées de l'empreinte pour ces réglages : seulement quand ils diffèrent du défaut ou portent une valeur (sinon rien : l'empreinte d'avant reste).
+export const reglagesDesParcours = (r: Pick<ReglagesRouteur, 'fluxCoupes' | 'suitePiecesSansValidation' | 'valeursRenseignees'>): [string, string][] => [
+  ...((r.fluxCoupes ?? []).length > 0 ? [['flux_coupes', [...r.fluxCoupes!].sort().join(',')] as [string, string]] : []),
+  ...(r.suitePiecesSansValidation === true ? [[CLE_SUITE_PIECES, 'oui'] as [string, string]] : []),
+  ...(r.valeursRenseignees !== undefined && Object.keys(r.valeursRenseignees).length > 0
+    ? [['valeurs_renseignees', createHash('sha256').update(JSON.stringify(Object.keys(r.valeursRenseignees).sort().map((k) => [k, r.valeursRenseignees![k]]))).digest('hex').slice(0, 16)] as [string, string]]
+    : []),
+];
 // Positions de réponse (deux positions : `auto` ouvre, absent ou `coupe` ferme ; valeur inconnue : la lecture lève, jamais une position supposée).
 export async function reglagesReponsesLus(db: Pick<Db, 'select'>): Promise<ReglagesRouteur['reglagesReponses']> {
   const position = async (cle: string): Promise<boolean> => deuxPositionsDeValeur(cle, (await requeteParametre(db, cle))[0]?.valeur ?? null) === 'auto';
@@ -179,9 +220,9 @@ export async function reglagesReponsesLus(db: Pick<Db, 'select'>): Promise<Regla
 }
 // Entrées de la version de l'ombre pour les réglages de décision : seulement ouverts (fermés, rien : l'empreinte d'avant reste inchangée). `moteur_envoi` n'y entre pas :
 // il ne change que la date d'envoi, jamais la route ni l'étape, et l'ombre n'écrit jamais de date.
-export const reglagesDeDecision = (r: Pick<ReglagesRouteur, 'manqueParLignes' | 'renvoiSurManque' | 'brouillonsOuverts' | 'reglagesReponses'>): [string, string][] => [
+export const reglagesDeDecision = (r: Pick<ReglagesRouteur, 'manqueParLignes' | 'renvoiSurManque' | 'brouillonsOuverts' | 'reglagesReponses' | 'fluxCoupes' | 'suitePiecesSansValidation' | 'valeursRenseignees'>): [string, string][] => [
   ...reglageManqueParLignes(r.manqueParLignes), ...reglageRenvoiSurManque(r.renvoiSurManque), ...reglageBrouillonsOuverts(r.brouillonsOuverts),
-  ...reglagesDesReponses(r.reglagesReponses),
+  ...reglagesDesReponses(r.reglagesReponses), ...reglagesDesParcours(r),
 ];
 // Positions de réponse ouvertes (`reponse_reclamation_en_cours`, `cloture_sur_remerciement`) : UNE liste pour l'empreinte du passage (empreinteConfiguration) et la version de l'ombre
 // (reglagesDeDecision) ; fermées, rien (l'empreinte d'avant reste inchangée). PASSAGE-EMPREINTE-REPONSES.
@@ -243,9 +284,23 @@ export function requeteCodesValides(db: Pick<Db, 'select'>) {
   return db.select({ code: modelesVersions.code }).from(modelesVersions)
     .where(and(eq(modelesVersions.active, true), sql`${modelesVersions.valideePar} is not null`)).orderBy(asc(modelesVersions.code));
 }
+// Simon, 2026-11-22 (« les textes servent tels quels, ils valident et personnalisent plus tard ») : par défaut, la porte H8 ne bloque plus. Un code
+// dont le texte existe (fichier de templates/ ou version active en base) vaut validé : tous les codes envoyables, les fiches du moteur et les codes
+// nouveaux du registre. Le marqueur {A_RENSEIGNER:...} reste un arrêt (codesIncomplets) : un texte incomplet ne part jamais. Le réglage
+// `validation_textes_requise` à `oui` rétablit l'ancienne porte (seule une version active validée par une personne), journalisé (journal_reglages).
 export async function codesValides(db: Pick<Db, 'select'>): Promise<Set<string>> {
-  return new Set((await requeteCodesValides(db)).map((l) => l.code));
+  if (await validationTextesRequise(db)) return new Set((await requeteCodesValides(db)).map((l) => l.code));
+  return new Set<string>([...CODES_ENVOYABLES, ...CATALOGUE.map((f) => f.code), ...CODES_NOUVEAUX]);
 }
+// `validation_textes_requise` : absent ou `non` = non requise ; valeur inconnue : requise (jamais une porte supposée ouverte sur une valeur illisible).
+export async function validationTextesRequise(db: Pick<Db, 'select'>): Promise<boolean> {
+  try {
+    return validationTextesDeValeur((await requeteParametre(db, CLE_VALIDATION_TEXTES))[0]?.valeur ?? null);
+  } catch {
+    return true;
+  }
+}
+export const reglageValidationTextes = (requise: boolean): [string, string][] => (requise ? [[CLE_VALIDATION_TEXTES, 'oui']] : []);
 
 // Réglage du moteur dans l'empreinte de l'ombre : rien quand il est coupé (version d'avant inchangée), sinon `ouvert` et les codes validés (ils changent la
 // route du jour d'un choix du moteur). Le passage réel n'appelle jamais le moteur : son empreinte (empreinteConfiguration) ne le lit pas.

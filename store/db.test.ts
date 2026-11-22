@@ -6,7 +6,7 @@ import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 import {
   PLAFOND_ENVOIS_DEFAUT, demarrerPassage, deverrouiller, erreurCourte, exigerTables, fusionnerObservation, hacherDemandeur, interrupteurDeValeur, ligneDecision,
-  normaliserUrl, plafondDeValeur, reglagesDeLignes, requeteAutreCas, requeteDecision, requeteEchec, requeteEnvoisDuFil, requeteEnvoisRecents,
+  normaliserUrl, plafondDeValeur, reglagesDeLignes, reglagesOuverts, requeteAutreCas, requeteDecision, requeteEchec, requeteEnvoisDuFil, requeteEnvoisRecents,
   requeteModeCron, requeteModesFlux, requeteNumerosDuDemandeur, requeteReglagesAvantEcriture, requeteTicketsF1, resumerEnvoisDuFil,
   resumerTicketsF1, verrouiller, requeteAnnulerEnvoi, requeteEnvoisAReconcilier, requeteEnvoisDus, requeteIssueEnvoi, requeteIssueTicket,
   requeteMarquerPrevu, requeteRendrePlanifie, requeteDecisionsSansLigne, requeteEnvoisEnAttente, requeteTicketsAReconcilier, requeteTicketsCreesSansEmail, requetePlanifierEnvoi, requeteReporterEnvoi, requeteReserverTicket,
@@ -371,10 +371,18 @@ describe('réglages par flux, mode du cron et relecture avant écriture (phase 2
     assert.doesNotMatch(q.sql, /like/i);
   });
 
-  it('relecture avant écriture : une requête sur les quatre clés du flux ; flux inconnu refusé avant la requête', () => {
+  it('relecture avant écriture : une requête sur les cinq clés du flux (marche ou arrêt compris, 2026-11-22) ; flux inconnu refusé avant la requête', () => {
     const q = requeteReglagesAvantEcriture(db, 'flux_4').toSQL();
-    assert.match(q.sql, /^select "cle", "valeur" from "parametres" where "parametres"\."cle" in \(\$1, \$2, \$3, \$4\)$/);
-    assert.deepEqual(q.params, ['interrupteur_arret', 'envoi_actif', 'mode_flux_4', 'disjoncteur_flux_4']);
+    assert.match(q.sql, /^select "cle", "valeur" from "parametres" where "parametres"\."cle" in \(\$1, \$2, \$3, \$4, \$5\)$/);
+    assert.deepEqual(q.params, ['interrupteur_arret', 'envoi_actif', 'mode_flux_4', 'disjoncteur_flux_4', 'marche_flux_4']);
+    // Flux coupé : relu ici, il ferme l'écriture (reglagesOuverts) ; absent ou « marche » : rien ne change ; autre valeur : lève.
+    const ouverts = [{ cle: 'envoi_actif', valeur: 'oui' }, { cle: 'mode_flux_4', valeur: 'envoi' }];
+    assert.equal(reglagesOuverts(reglagesDeLignes('flux_4', ouverts)), true);
+    assert.equal(reglagesOuverts(reglagesDeLignes('flux_4', [...ouverts, { cle: 'marche_flux_4', valeur: 'marche' }])), true);
+    assert.equal(reglagesDeLignes('flux_4', [...ouverts, { cle: 'marche_flux_4', valeur: 'arret' }]).fluxCoupe, true);
+    assert.equal(reglagesOuverts(reglagesDeLignes('flux_4', [...ouverts, { cle: 'marche_flux_4', valeur: 'arret' }])), false);
+    assert.equal(reglagesOuverts(reglagesDeLignes('flux_4', [...ouverts, { cle: 'marche_flux_1', valeur: 'arret' }])), true, 'un autre flux coupé ne ferme pas celui-ci');
+    assert.throws(() => reglagesDeLignes('flux_4', [{ cle: 'marche_flux_4', valeur: 'Arret' }]), /valeur inconnue/);
     for (const f of ['flux_9', 'flux_1_C', 'modele_brow_x', '']) {
       assert.throws(() => requeteReglagesAvantEcriture(db, f), /^Error: flux inconnu$/, f);
       assert.throws(() => reglagesDeLignes(f, []), /^Error: flux inconnu$/, f);

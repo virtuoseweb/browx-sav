@@ -120,7 +120,7 @@ Source : documentation technique Futurlog (`futurlog.com/en/documentation-api-te
   (`Reference`, `Type` = `order` …). Retourne le n° du ticket : à stocker.
 - **Relance** : `POST /v2/Support/ReplySupportRequest/{merchantCode}` (`TicketId`, `Message`). Une réponse rouvre un ticket résolu ;
   un ticket clos est refusé.
-- **Pas de lecture de ticket** dans la doc, **pas de webhook** : tout est en interrogation (pull). Conséquences :
+- **Pas de lecture de ticket** dans la doc, **pas de webhook** : tout est en interrogation (pull ; lecture par le portail : §6 bis). Conséquences :
   l'état « ticket déjà ouvert » vient uniquement de notre base (source de vérité, à sauvegarder) ;
   les réponses de Futurlog sont lues dans Gmail si elles arrivent par e-mail **[à vérifier : où arrivent-elles ?]**.
 - **Droits** : l'utilisateur authentifié doit avoir accès au support dans MyFuturLog ; un compte d'intégration technique
@@ -130,6 +130,26 @@ Source : documentation technique Futurlog (`futurlog.com/en/documentation-api-te
   Vérifier que `OrderNumber` Futurlog = n° Shopify avec ou sans `#`.
 - **Test** : un appel de création crée un vrai ticket chez Futurlog. Pendant la construction, un seul ticket de test clairement
   libellé, avec l'accord de Simon, ou un environnement de test demandé à Futurlog. Les lectures (`GetShipments`) ne demandent rien.
+
+### 6 bis. Lecture des tickets par le portail MyFuturLog (2026-11-22)
+
+- **Aucune lecture dans l'API officielle** : huit chemins candidats, en v1 et en v2, répondent 404 (vérifié le 2026-11-22). L'API crée et relance,
+  elle ne lit pas.
+- **Lecture par l'interface du portail, non documentée** : relevée le 2026-11-22 dans une session connectée (formes seulement, aucune valeur).
+  Trois chemins : `POST /api/User/LogIn` (connexion, cookie de session), `POST /api/SupportRequest/GetAllSupportRequests` (liste paginée, 10 par
+  page), `GET /api/SupportRequest/GetById?supportRequestId=<n°>` (détail), avec les en-têtes `MerchantId` et `IsTest: false`. Lecture seule : aucune
+  réponse, aucun ticket créé par ce chemin (`connectors/futurlog-portail.ts`).
+- **Corps de la connexion à confirmer au premier essai réel** : `{ Login, Password }` est une hypothèse (`corpsConnexion`, seul endroit à changer).
+  L'ordre par défaut de la liste et le format exact des dates (`CreatedAt` sans fuseau lu en UTC) sont aussi des hypothèses ouvertes.
+- **Ce qui est gardé** (migration 0061, `tickets_portail`) : n° du ticket, statut normalisé, commande liée si elle est unique, dates, nombre de
+  messages, date et auteur (Futurlog ou nous) du dernier message public, empreinte de ce message. Jamais l'objet, la description, le corps d'un
+  message ni l'objet `User` (seul `IsLogisticProvider` est lu).
+- **Effet** : la fiche du dossier montre la ligne « Ticket Futurlog n° X » (Détails techniques) ; une dernière réponse de Futurlog postérieure au
+  ticket vaut « Futurlog a répondu » pour la réclamation (`store/db.ts`, `mailDepuis`), comme un e-mail de Futurlog. Le relevé ne décide rien et
+  n'envoie rien.
+- **Garde-fous** : coupé par défaut (`portail_futurlog_actif`, administration) ; une connexion par passage, au plus 5 pages et 30 détails (seuls
+  les tickets dont la date de mise à jour a changé sont relus) ; une panne ne fait jamais échouer le passage (compte et alerte interne, une par
+  code et par jour, `jobs/portail-futurlog.ts`). Variables `FUTURLOG_PORTAIL_*` dans `.env.example`.
 
 Dédoublonnage : un seul ticket par (n° de commande, motif), clé unique dans la base locale, vérifiée avant l'appel. Le motif distingue ce
 ticket d'une réclamation « erreur de préparation » sur la même commande (`flux-erreur-produit.md`).

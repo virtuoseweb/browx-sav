@@ -4142,7 +4142,7 @@
     "codeMessage": null,
     "actions": [],
     "urgente": false,
-    "motif": "veto_t9",
+    "motif": "veto_t9_vocabulaire",
     "regle": "§5.3 T9",
     "prenom": null,
     "variante": null,

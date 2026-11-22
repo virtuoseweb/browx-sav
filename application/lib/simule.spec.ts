@@ -99,7 +99,7 @@ describe('ce que le service aurait fait', () => {
     const cas: [string, string, string, string][] = [
       ['piece_jointe_inattendue', 'exception', 'exception', 'sensible'], ['menace', 'exception', 'exception', 'sensible'], ['signal_evenement_transporteur', 'exception', 'exception', 'sensible'], ['retrait_en_difficulte', 'exception', 'exception', 'sensible'],
       ['intention_autre_sav_sans_flux', 'exception', 'exception', 'sans_modele'], ['intention_hors_perimetre_sans_flux', 'exception', 'exception', 'sans_modele'],
-      ['precision_divergente', 'exception', 'exception', 'information_manquante'], ['veto_t9', 'exception', 'exception', 'information_manquante'],
+      ['precision_divergente', 'exception', 'exception', 'information_manquante'], ['veto_t9_signal', 'exception', 'exception', 'information_manquante'], ['veto_t9_vocabulaire', 'exception', 'exception', 'information_manquante'],
       ['reference_temporelle_non_verifiee', 'exception', 'exception', 'information_manquante'], ['historique_colisage_insuffisant', 'exception', 'exception', 'information_manquante'],
       ['mixed', 'exception', 'exception', 'lecture_incertaine'], ['preuve_invalide', 'exception', 'exception', 'lecture_incertaine'], ['divergence_ab', 'exception', 'exception', 'lecture_incertaine'],
       ['manques_differents', 'exception', 'exception', 'lecture_incertaine'], ['classification_absente', 'exception', 'exception', 'lecture_en_echec'], ['fil_humain', 'exception', 'exception', 'reprise'],
@@ -156,6 +156,19 @@ describe('lot 6 : partenariat (T18) fait patienter, produit défectueux (T16) r�
     assert.equal(genreSimule(dec({ code: 'T18', motif: 'partenariat_reponse_attente', aujourdhui: 'exception' })), 'laisse');
     assert.equal(lu({ d: [t18] }).cause, 'attente');
     assert.equal(lu({ d: [t16] }).issue, 'seul');
+  });
+});
+
+describe('flux manquants (Simon, 2026-11-22) : démarchage sans réponse', () => {
+  it('démarchage_sans_reponse (aucune_action) compte traité seul, sans réponse à envoyer, jamais « laissé »', () => {
+    const d = dec({ route: 'aucune_action', aujourdhui: 'aucune_action', code: null, motif: 'demarchage_sans_reponse' });
+    assert.equal(genreSimule(d), 'rien');
+    assert.equal(raisonDeLaDecision(d), null);
+    assert.equal(phraseSimulee(d), SIMULE.ligne.rien);
+    const l = lu({ d: [d] });
+    assert.deepEqual([l.issue, l.sansReponse], ['seul', true]);
+    // L'ancien motif d'exception reste une demande laissée (« autre ») : seule la sortie aucune_action compte traitée.
+    assert.equal(genreSimule(dec({ route: 'exception', aujourdhui: 'exception', code: null, motif: 'demarchage_commercial' })), 'laisse');
   });
 });
 

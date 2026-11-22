@@ -11,14 +11,15 @@ import { z } from 'zod';
 import { contenuUtilisateur, executerStructure, MODELE_B } from './classifieurs.ts';
 import type { ResultatStructure } from './classifieurs.ts';
 import type { ClassifierClient, ClassifyOptions } from './classify.ts';
-import { CATALOGUE, fichesSourcees } from './route/catalogue.ts';
+import { couperFlux } from './flux.ts';
+import { CATALOGUE, ficheRendueParLExecuteur, fichesSourcees, modeleDeFiche } from './route/catalogue.ts';
 import type { FicheModele } from './route/catalogue.ts';
 import { conditionVraie } from './route/conditions.ts';
 import { valeurDe } from './route/sources.ts';
 import { plier } from './route/texte.ts';
 import { dateEnvoi, recuLeDe } from './route/calendrier.ts';
-import { MODELES, VARIANTE_MOTEUR, brouillonFerme } from './route/types.ts';
-import type { Entree, FaitsReprise, Sortie } from './route/types.ts';
+import { VARIANTE_MOTEUR, brouillonFerme } from './route/types.ts';
+import type { CodeMessage, Entree, FaitsReprise, Sortie } from './route/types.ts';
 import { PLAFOND_APPELS_PASSAGE } from './sous-categorie.ts';
 
 // Confiances : copie de celles du juge (core/juge-concordance.ts CONFIANCES, égalité testée dans core/moteur.test.ts). Pas d'import : le juge, qui ne
@@ -142,6 +143,9 @@ export interface ParametresDecision {
 }
 
 const avecEtape = (s: Sortie, etape: string): Sortie => ({ ...s, diagnostic: { ...s.diagnostic, etape } });
+// Code de la sortie : Sortie.codeMessage est un CodeMessage (codes que le routeur émet) ; un code nouveau du registre (T33, T59…) y passe comme le font
+// déjà les gestes de jobs/actions.ts (« un code nouveau, hors de CodeMessage »). Sa route du jour reste l'exception (ci-dessous) : aucune planification.
+const codeDeSortie = (c: FicheModele['code']): CodeMessage => c as unknown as CodeMessage;
 
 // Tranche 3b : valeurs des variables d'une fiche, tirées par le code de leur source (core/route/sources.ts), jamais de l'IA. `absente` : la première
 // variable, autre que le prénom, dont la source ne rend rien (le choix est alors refusé : moteur_variable_absente). Le prénom absent donne « Bonjour, ».
@@ -156,7 +160,12 @@ export function variablesDe(f: Pick<FicheModele, 'variables'>, entree: Entree, f
 }
 
 // Décision du moteur après une reprise. Sans reprise : la sortie passe, inchangée, sans appel.
+// Interrupteur marche/arrêt par flux : un choix du moteur sur un flux coupé n'est jamais une route du jour (core/flux.ts couperFlux).
 export async function deciderMoteur(p: ParametresDecision): Promise<Sortie> {
+  return couperFlux(await deciderMoteurSansInterrupteur(p), p.entree.contexte.fluxCoupes);
+}
+
+async function deciderMoteurSansInterrupteur(p: ParametresDecision): Promise<Sortie> {
   const { sortie, entree, budget } = p;
   const faits = sortie.diagnostic.reprise;
   if (faits === undefined || sortie.route !== 'exception') return sortie;
@@ -201,7 +210,7 @@ export async function deciderMoteur(p: ParametresDecision): Promise<Sortie> {
   if (p.incomplets?.has(fiche.code) === true) {
     p.compter('moteur_valeur_a_renseigner');
     return {
-      ...sortie, route: fiche.routeChoisie, routeAujourdhui: 'exception', modele: MODELES[fiche.code], codeMessage: fiche.code, actions: [], urgente: false,
+      ...sortie, route: fiche.routeChoisie, routeAujourdhui: 'exception', modele: modeleDeFiche(fiche.code), codeMessage: codeDeSortie(fiche.code), actions: [], urgente: false,
       motif: fiche.motifChoisi, regle: fiche.regleChoisie, prenom: null, variante: null, envoiAuPlusTot: null,
       diagnostic: { ...sortie.diagnostic, etape: 'moteur_valeur_a_renseigner' },
     };
@@ -213,14 +222,16 @@ export async function deciderMoteur(p: ParametresDecision): Promise<Sortie> {
   }
   p.compter('moteur_choix');
   // Porte H8 et brouillons : un code non validé (ombre seulement) ou un brouillon de Brow.X non ouvert (`brouillons_ouverts`) n'est jamais une route du jour.
-  const ouvertAujourdhui = p.valides.has(fiche.code) && !brouillonFerme(fiche.code, entree.contexte.brouillonsOuverts ?? []);
+  // Code nouveau du registre (flux manquants, Simon, 2026-11-22, « fais en sorte qu'ils traitent vraiment ») : route du jour quand l'exécuteur sait le rendre
+  // (ficheRendueParLExecuteur : jobs/actions.ts planifie et rend un choix du moteur sur un code nouveau, estChoixMoteurNouveau) ; sinon route idéale seule.
+  const ouvertAujourdhui = p.valides.has(fiche.code) && !brouillonFerme(fiche.code, entree.contexte.brouillonsOuverts ?? []) && ficheRendueParLExecuteur(fiche);
   const maintenant = new Date(entree.contexte.maintenant);
   return {
     ...sortie,
     route: fiche.routeChoisie,
     routeAujourdhui: ouvertAujourdhui ? fiche.routeChoisie : 'exception',
-    modele: MODELES[fiche.code],
-    codeMessage: fiche.code,
+    modele: modeleDeFiche(fiche.code),
+    codeMessage: codeDeSortie(fiche.code),
     actions: [],
     urgente: false,
     motif: fiche.motifChoisi,

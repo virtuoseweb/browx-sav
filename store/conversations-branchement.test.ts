@@ -517,7 +517,10 @@ describe('conversations branchées (lot 3, suites de 3b et 3c) sur base jetable'
     await base.sql`truncate conversations, etapes_conversation, envois, decisions, dossiers_fils, dossiers, fils, modeles_versions restart identity cascade`;
     const nonValidee = await relancePrete();
     await base.sql`delete from modeles_versions`;
+    // Porte H8 exigée (validation_textes_requise = oui) : depuis le 2026-11-22 (Simon), absente, le texte de templates/ vaut validé.
+    await base.sql`insert into parametres (cle, valeur) values ('validation_textes_requise', 'oui')`;
     assert.equal(await depot().marquerPrevu(nonValidee.r, 'e'), 'relance_hors_echeance', 'H8 : texte de la relance non validé à l\'appel');
+    await base.sql`delete from parametres where cle = 'validation_textes_requise'`;
     await base.sql`truncate conversations, etapes_conversation, envois, decisions, dossiers_fils, dossiers, fils, modeles_versions restart identity cascade`;
     const horsDossier = await relancePrete();
     await base.sql`update envois set dossier_id = null where id = ${horsDossier.r}`;

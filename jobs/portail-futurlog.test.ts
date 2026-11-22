@@ -1,0 +1,99 @@
+// Relevé du portail MyFuturLog par le job (jobs/portail-futurlog.ts releverPortail), sur base jetable locale (SAV_TEST_DATABASE_URL, migrations
+// appliquées) et le faux portail partagé (connectors/faux-portail.test.ts) : coupé par défaut (aucun appel), panne comptée et alertée sans jamais
+// lever, idempotence (deux relevés identiques : mêmes lignes, aucun détail relu), bornes de pages et de détails, aucun texte libre en base.
+// Données synthétiques ; aucun appel réseau réel.
+import assert from 'node:assert/strict';
+import { after, before, beforeEach, describe, it } from 'node:test';
+import { ouvrir } from '../store/db.ts';
+import type { Base } from '../store/db.ts';
+import { configDe, elementPortail, fauxPortail, messagePortail, SENTINELLES } from '../connectors/faux-portail.test.ts';
+import { BORNES_PORTAIL, configPortailDeEnv, releverPortail } from './portail-futurlog.ts';
+
+const BRUTE = process.env.SAV_TEST_DATABASE_URL;
+const URL_BASE = BRUTE && /^postgres(ql)?:\/\/[^/]*@(localhost|127\.0\.0\.1)(:\d+)?\//.test(BRUTE) ? BRUTE : undefined;
+const T = new Date('2026-11-22T10:00:00Z');
+const muet = () => {};
+
+describe('relevé du portail MyFuturLog par le job, sur base jetable', { skip: URL_BASE ? false : 'SAV_TEST_DATABASE_URL absente ou non locale' }, () => {
+  let base: Base;
+  before(() => { base = ouvrir(URL_BASE!); });
+  after(async () => { await base?.fermer(); });
+  beforeEach(async () => {
+    await base.sql`truncate tickets_portail, alertes, journal_reglages, parametres restart identity cascade`;
+  });
+  const ouvrirPortail = () => base.sql`insert into parametres (cle, valeur) values ('portail_futurlog_actif', 'oui')`;
+  const lignes = async () => base.sql`select * from tickets_portail order by ticket_futurlog`;
+
+  it('coupé par défaut (clé absente, puis « non ») : aucun appel au portail, aucune ligne, aucun compte', async () => {
+    const p = fauxPortail({ liste: [elementPortail(106613)] });
+    assert.deepEqual(await releverPortail(base.db, configDe(p.fetch), T, muet), {});
+    await base.sql`insert into parametres (cle, valeur) values ('portail_futurlog_actif', 'non')`;
+    assert.deepEqual(await releverPortail(base.db, configDe(p.fetch), T, muet), {});
+    assert.equal(p.appels.length, 0);
+    assert.equal((await lignes()).length, 0);
+  });
+
+  it('panne : connexion refusée, configuration absente, session expirée : comptée, une alerte par code et par jour, jamais levée ; réglage illisible : coupé', async () => {
+    await ouvrirPortail();
+    const refus = fauxPortail({ connexion: () => new Response('', { status: 401 }) });
+    assert.deepEqual(await releverPortail(base.db, configDe(refus.fetch), T, muet), { portail_futurlog_echec_connexion_refusee: 1, portail_futurlog_alerte: 1 });
+    assert.deepEqual(await releverPortail(base.db, configDe(refus.fetch), T, muet), { portail_futurlog_echec_connexion_refusee: 1 }, 'une alerte par jour');
+    assert.equal(refus.appels.length, 2, 'une seule tentative de connexion par relevé');
+    assert.deepEqual(await releverPortail(base.db, null, T, muet), { portail_futurlog_echec_config_absente: 1, portail_futurlog_alerte: 1 });
+    await base.sql`update parametres set valeur = 'zzz' where cle = 'portail_futurlog_actif'`;
+    // Valeur illisible : lue coupée (sens sûr), aucun appel.
+    assert.deepEqual(await releverPortail(base.db, configDe(refus.fetch), T, muet), {});
+    assert.equal(refus.appels.length, 2);
+    const alertes = await base.sql`select type, detail from alertes order by id`;
+    assert.deepEqual(alertes.map((a) => a.detail), ['portail_futurlog connexion_refusee', 'portail_futurlog config_absente']);
+    // Session expirée en cours de liste : le relevé s'arrête, compte la panne, ne lève pas.
+    await base.sql`update parametres set valeur = 'oui' where cle = 'portail_futurlog_actif'`;
+    const expire = fauxPortail({ liste: Array.from({ length: 15 }, (_, i) => elementPortail(106600 + i)), expireApres: 1 });
+    const c = await releverPortail(base.db, configDe(expire.fetch), T, muet);
+    assert.equal(c.portail_futurlog_echec_session_expiree, 1);
+    assert.equal((await lignes()).length, 0, 'aucune ligne écrite avant la panne de liste');
+  });
+
+  it('idempotence : deux relevés identiques, mêmes lignes, détails lus une seule fois ; un UpdatedAt changé fait relire ce seul ticket', async () => {
+    await ouvrirPortail();
+    const liste = [elementPortail(106613), elementPortail(106614, { Status: 'pending', LinkedReferences: [] })];
+    const details = { 106613: elementPortail(106613, { SupportRequestMessages: { SupportRequestMessages: [messagePortail(1, '2026-11-21T09:00:00Z', true)], TotalRequestMessages: 2 } }) };
+    const p = fauxPortail({ liste, details });
+    const c1 = await releverPortail(base.db, configDe(p.fetch), T, muet);
+    assert.equal(c1.portail_futurlog_details, 2);
+    const avant = JSON.stringify(await lignes());
+    const c2 = await releverPortail(base.db, configDe(p.fetch), T, muet);
+    assert.equal(c2.portail_futurlog_details, undefined, 'aucun détail relu : UpdatedAt inchangé');
+    assert.equal(JSON.stringify(await lignes()), avant, 'mêmes lignes');
+    assert.equal((await lignes()).length, 2);
+    const [l] = await lignes();
+    assert.equal(l!.dernier_auteur, 'futurlog');
+    assert.equal(l!.statut, 'en_cours');
+    assert.equal(l!.commande, '#15400');
+    const q = fauxPortail({ liste: [elementPortail(106613, { UpdatedAt: '2026-11-22T08:00:00Z' }), liste[1]!], details });
+    const c3 = await releverPortail(base.db, configDe(q.fetch), T, muet);
+    assert.equal(c3.portail_futurlog_details, 1);
+    assert.deepEqual(q.appels.filter((a) => a.chemin.startsWith('/api/SupportRequest/GetById')).map((a) => a.chemin), ['/api/SupportRequest/GetById?supportRequestId=106613']);
+    // Aucun texte libre ni donnée de personne en base, ni dans les appels sortants autres que la connexion.
+    const tout = JSON.stringify(await lignes());
+    for (const s of SENTINELLES) assert.ok(!tout.includes(s), s);
+    assert.ok(p.appels.every((a) => a.methode === 'GET' || a.chemin === '/api/User/LogIn' || a.chemin === '/api/SupportRequest/GetAllSupportRequests'), 'lecture seule');
+  });
+
+  it(`bornes : au plus ${BORNES_PORTAIL.pages} pages de liste et ${BORNES_PORTAIL.details} détails par relevé ; le reste compté reporté`, async () => {
+    await ouvrirPortail();
+    const p = fauxPortail({ liste: Array.from({ length: 60 }, (_, i) => elementPortail(107000 + i)) });
+    const c = await releverPortail(base.db, configDe(p.fetch), T, muet);
+    assert.equal(p.appels.filter((a) => a.chemin === '/api/SupportRequest/GetAllSupportRequests').length, BORNES_PORTAIL.pages);
+    assert.equal(c.portail_futurlog_details, BORNES_PORTAIL.details);
+    assert.equal(c.portail_futurlog_listes, 50);
+    assert.equal(c.portail_futurlog_reportes, 10 + (50 - BORNES_PORTAIL.details));
+    assert.equal((await lignes()).length, 50);
+  });
+
+  it('configuration lue dans l’environnement : absente, vide ou au modèle : null (aucune connexion)', () => {
+    assert.equal(configPortailDeEnv({}), null);
+    assert.equal(configPortailDeEnv({ FUTURLOG_PORTAIL_LOGIN: 'x', FUTURLOG_PORTAIL_MOT_DE_PASSE: 'REMPLACER_MOI', FUTURLOG_PORTAIL_MARCHAND_ID: '1' }), null);
+    assert.equal(configPortailDeEnv({ FUTURLOG_PORTAIL_LOGIN: 'x', FUTURLOG_PORTAIL_MOT_DE_PASSE: 'y', FUTURLOG_PORTAIL_MARCHAND_ID: '1' })?.baseUrl, 'https://my.futurlog.com');
+  });
+});

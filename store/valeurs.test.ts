@@ -39,7 +39,8 @@ describe('migration 0051 : fichier et journal', () => {
     assert.deepEqual(listeDe('valeurs_proposees_origine'), [...ORIGINES_VALEUR]);
     assert.deepEqual(listeDe('valeurs_proposees_confiance'), [...CONFIANCES_VALEUR]);
     assert.deepEqual(listeDe('valeurs_proposees_peremption'), [...MOTIFS_PEREMPTION]);
-    assert.deepEqual(listeDe('alertes_type'), [...TYPES_ALERTE]);
+    // 0051 reconstruit la liste de son temps ; 0061 y ajoute `portail_futurlog_en_echec` (store/migration-0061.test.ts).
+    assert.deepEqual(listeDe('alertes_type'), TYPES_ALERTE.filter((t) => t !== 'portail_futurlog_en_echec'));
     assert.ok(TYPES_ALERTE.includes('valeur_perimee'));
   });
   it('additive hormis le CHECK remplacé ; aucune colonne interdite ; retour arrière écrit', () => {

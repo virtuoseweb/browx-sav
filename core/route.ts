@@ -19,7 +19,8 @@ import {
 import {
   FORMULES_CLOTURE, langueDetectee, langueHorsListe, lire, MOTS_COMMERCIAUX, partenariatEcrit, partenariatPositif, plusieursCommandesEvoquees, preuveDemandeRetour,
   champCommandeNeutre, propositionPartenariat, sansRaisonT13, vocabulaireFerme, VOCABULAIRE_T13, VOCABULAIRE_T13_EN, VOCABULAIRE_T16, VOCABULAIRE_T18, VOCABULAIRE_T9, voixEntreprise,
-  delaiDemande, motExpress, paysTiersDouaneEcrit, questionBoutique, questionDouane, questionObtention, vetosFaq,
+  delaiDemande, motExpress, paysTiersDouaneEcrit, questionBoutique, questionDouane, questionObtention, vetosFaq, motsDeReprise, nomsRenseignesEcrits,
+  offreDeServiceSeule,
 } from './route/lexiques.ts';
 import type { Familles } from './route/lexiques.ts';
 import {
@@ -36,6 +37,7 @@ import {
 import { lienSuiviConforme } from './route/lien-suivi.ts';
 import { contexteDesPieces, estCodeOuvrablePiece, issueDesPieces, vetoPieceNonDemandee } from './route/pieces.ts';
 import { compterMots, jetons, motif, plier, contient, positions } from './route/texte.ts';
+import { couperFlux } from './flux.ts';
 import { INTENTIONS, MESSAGES_ATTENTE, MODELES, brouillonFerme, NATURE_APRES_T9, PAYS_UE, SIGNAUX, SOUS_TYPES_LUS } from './route/types.ts';
 import type {
   AutreCommande,
@@ -253,7 +255,7 @@ const BLOQUE_PAR: Record<'suivi' | 'T3' | 'T4' | 'T6' | 'T7' | 'T13' | 'T16' | '
 // Point 9 (§4 point 7) : un doute ne mène à T9 que si la reprise peut aboutir. C11 interdit T4, T6 et T7 après T9 :
 // seules ces intentions restent joignables, et seules leurs familles propres du §2.1 peuvent être levées par la reprise.
 // Lot 2 (2026-11-16, docs/routage.md §4 point 7) : point_relais et facture n'y entrent pas (un point relais déclenche
-// evenement_transporteur et veto_t9 ; une auto-erreur sur une facture ne se répare pas en renvoyant la facture) ; facture n'y
+// evenement_transporteur et veto_t9_signal ; une auto-erreur sur une facture ne se répare pas en renvoyant la facture) ; facture n'y
 // entrera qu'avec un T14 branché. Le veto levable de la branche des familles reste limité à suivi_colis et retractation.
 const JOIGNABLES_APRES_T9: readonly Intention[] = ['suivi_colis', 'retractation'];
 const FAMILLES_ADMISES_T9: readonly string[] = ['autoErreur', 'nonReception'];
@@ -511,7 +513,12 @@ export function remerciementSeul(m: { texte: string; imagesEnLigneKo: readonly n
   return !/\?/.test(corps) && plier(texteSousCitation(m.texte)) === '' && FORMULES_CLOTURE.includes(plier(corps));
 }
 
+// Interrupteur marche/arrêt par flux (Simon, 2026-11-22) : appliqué à toute sortie du routeur, en un seul point (core/flux.ts couperFlux).
 export function router(e: Entree): Sortie {
+  return couperFlux(routerSansInterrupteur(e), e.contexte.fluxCoupes);
+}
+
+function routerSansInterrupteur(e: Entree): Sortie {
   const maintenant = new Date(e.contexte.maintenant);
   const diag: Diagnostic = {
     etape: 'entree',
@@ -717,6 +724,46 @@ export function router(e: Entree): Sortie {
     return s;
   }
 
+  // Suite d'un dossier dont les pièces sont admises : F2 puis T5 (flux 3), F3 seul (flux 4). Une seule règle pour la validation par une personne (R11 c,
+  // état VALIDE_HUMAIN) et, point C (Simon, 2026-11-22), pour les pièces demandées lues conformes quand Contexte.suitePiecesSansValidation est vrai :
+  // mêmes gardes (ticket déjà ouvert, commande déjà traitée, état relu, livré pour F3), seule la règle écrite change (une clé du graphe chacune).
+  // Ni renvoi ni remboursement ici : ils suivent la réponse de Futurlog au ticket (constat lu, gestes de jobs/actions.ts sous leur position H13).
+  function suiteDuDossier(flux: 'flux_3' | 'flux_4', parPieces: boolean): Sortie {
+    // La décision porte la commande du dossier, comme celle des pièces rattachées : sans elle, la dernière décision du routeur n'a plus de n° et un renvoi (constat lu de
+    // Futurlog, clic d'une personne) ne peut plus être préparé après T5 (store/gestes.ts preparerRenvoiReel : sans_commande).
+    diag.numeroRetenu = e.fil.numeroDossier;
+    if (flux === 'flux_3') {
+      if (e.fil.dossierDejaTicket) return exception('dossier_deja_ticket', '§5.3 F2');
+      const cmdDossier = e.commandes[e.fil.numeroDossier ?? ''];
+      // Revue adverse du 2026-11-17, tour 2 : une commande annulée, remboursée, avec un retour ou un article remboursé a déjà été traitée par
+      // l'équipe ; aucun ticket. Commande non lue ici : l'exécuteur la relit dans Shopify juste avant le ticket (jobs/actions.ts) et refuse aussi.
+      if (cmdDossier !== undefined && commandeDejaTraitee(cmdDossier)) return exception('commande_deja_traitee', '§5.3 F2 (déjà traitée)');
+      return avecEnvoi({
+        route: 'flux_3',
+        codeMessage: 'T5',
+        motif: 'dossier_valide_f2_t5',
+        regle: parPieces ? 'R2.2, C10 (pièces lues conformes, 2026-11-22)' : 'R11 c, C10',
+        actions: ['F2'],
+        prenom: cmdDossier === undefined ? null : prenomPour(cmdDossier, premiereVoie(cmdDossier)),
+      });
+    }
+    if (e.fil.dossierDejaTicket) return exception('dossier_deja_ticket', '§5.3 F3');
+    const cmd = e.commandes[e.fil.numeroDossier ?? ''];
+    if (!cmd || !cmd.etatRelu) return exception('etat_non_relu', 'R14 a, §5.3 F3');
+    if (commandeDejaTraitee(cmd)) return exception('commande_deja_traitee', '§5.3 F3 (déjà traitée)');
+    if (cmd.etat !== 90) return exception('f3_exige_statut_livre', '§5.3 F3');
+    // Rupture 9 (D-F6, h12/auto-futurlog.md) : F3 seul, aucun e-mail à l'ouverture du ticket (docs/flux-livre-non-recu.md §3) ; T8 suit la
+    // décision favorable de Futurlog, sur le clic d'une personne (étape 9). Le motif garde son nom : store/validations.ts et store/journal-jour.ts le lisent.
+    // envoiAuPlusTot à l'instant de la décision : jobs/actions.ts planifierDecision n'ouvre rien sans lui.
+    return fin({
+      route: 'flux_4',
+      motif: 'dossier_valide_f3_t8',
+      regle: parPieces ? 'R2.2, flux 4 étape 7 (pièces lues conformes, 2026-11-22)' : 'R11 c, flux 4 étape 7',
+      actions: ['F3'],
+      envoiAuPlusTot: maintenant.toISOString(),
+    });
+  }
+
   // =============== Étape 1 : pré-filtres et exclusions ===============
   diag.etape = 'pre_filtre';
   if (e.contexte.rebondNotreEnvoi) {
@@ -755,39 +802,7 @@ export function router(e: Entree): Sortie {
     diag.etape = 'dossier_valide';
     if (!e.fil.validationHumaine || dossier === null) return exception('validation_incomplete', 'R11 c');
     if (e.fil.messageHumainPosterieurAValidation) return exception('envoi_a_faire_a_la_main', 'R11 c, C4');
-    // La décision porte la commande du dossier, comme celle des pièces rattachées : sans elle, la dernière décision du routeur n'a plus de n° et un renvoi (constat lu de
-    // Futurlog, clic d'une personne) ne peut plus être préparé après T5 (store/gestes.ts preparerRenvoiReel : sans_commande).
-    diag.numeroRetenu = e.fil.numeroDossier;
-    if (dossier === 'flux_3') {
-      if (e.fil.dossierDejaTicket) return exception('dossier_deja_ticket', '§5.3 F2');
-      const cmdDossier = e.commandes[e.fil.numeroDossier ?? ''];
-      // Revue adverse du 2026-11-17, tour 2 : une commande annulée, remboursée, avec un retour ou un article remboursé a déjà été traitée par
-      // l'équipe ; aucun ticket. Commande non lue ici : l'exécuteur la relit dans Shopify juste avant le ticket (jobs/actions.ts) et refuse aussi.
-      if (cmdDossier !== undefined && commandeDejaTraitee(cmdDossier)) return exception('commande_deja_traitee', '§5.3 F2 (déjà traitée)');
-      return avecEnvoi({
-        route: 'flux_3',
-        codeMessage: 'T5',
-        motif: 'dossier_valide_f2_t5',
-        regle: 'R11 c, C10',
-        actions: ['F2'],
-        prenom: cmdDossier === undefined ? null : prenomPour(cmdDossier, premiereVoie(cmdDossier)),
-      });
-    }
-    if (e.fil.dossierDejaTicket) return exception('dossier_deja_ticket', '§5.3 F3');
-    const cmd = e.commandes[e.fil.numeroDossier ?? ''];
-    if (!cmd || !cmd.etatRelu) return exception('etat_non_relu', 'R14 a, §5.3 F3');
-    if (commandeDejaTraitee(cmd)) return exception('commande_deja_traitee', '§5.3 F3 (déjà traitée)');
-    if (cmd.etat !== 90) return exception('f3_exige_statut_livre', '§5.3 F3');
-    // Rupture 9 (D-F6, h12/auto-futurlog.md) : F3 seul, aucun e-mail à l'ouverture du ticket (docs/flux-livre-non-recu.md §3) ; T8 suit la
-    // décision favorable de Futurlog, sur le clic d'une personne (étape 9). Le motif garde son nom : store/validations.ts et store/journal-jour.ts le lisent.
-    // envoiAuPlusTot à l'instant de la décision : jobs/actions.ts planifierDecision n'ouvre rien sans lui.
-    return fin({
-      route: 'flux_4',
-      motif: 'dossier_valide_f3_t8',
-      regle: 'R11 c, flux 4 étape 7',
-      actions: ['F3'],
-      envoiAuPlusTot: maintenant.toISOString(),
-    });
+    return suiteDuDossier(dossier, false);
   }
 
   // Pièce jointe : jamais sans_demande ni CLOS (R2.2).
@@ -818,6 +833,10 @@ export function router(e: Entree): Sortie {
         }
         if (issue.issue === 'pieces_non_conformes') return exception('pieces_non_conformes', 'R2.2 pièces lues non conformes');
         diag.sousRaisonPieces = 'lues_conformes';
+        // Point C (Simon, 2026-11-22) : pièces lues conformes, réglage ouvert, dossier du même flux que l'attente : la suite complète, sans fiche.
+        const fluxAttente = e.fil.etat === 'JUSTIFICATIFS_DEMANDES' ? 'flux_3' : 'flux_4';
+        if (e.contexte.suitePiecesSansValidation === true && dossier === fluxAttente)
+          return suiteDuDossier(fluxAttente, true);
       }
       diag.numeroRetenu = e.fil.numeroDossier; // la fiche de validation exige la commande du dossier (store/validations.ts)
       return fin({
@@ -910,6 +929,23 @@ export function router(e: Entree): Sortie {
   // (Simon, 2026-11-10). Chaque langue exige une preuve positive : sans elle, ou hors liste, le détecteur ne concorde pas.
   if (!repriseFlux4 && langue === 'incertaine') return exception('langue_non_confirmee', '§2 étape 1');
 
+  // N° stricts du texte (étape 3, R5), fonction pure : lue par la concordance des n° de A et B (décision de Simon du 2026-11-22) et par l'étape 3.
+  // Textes distincts séparés par une ligne vide (revue adverse du 2026-11-17, tour 2) : un retour à la ligne simple ne borne plus une phrase de
+  // l'extracteur, la ligne vide si. `contexteNumeros` : le message entier, lu par la garde d'autre commande du n° annoncé (numerosAnnonces).
+  function extraireNumeros(): { contexteNumeros: string; strictObjet: string[]; forts: Set<string>; faibles: Set<string> } {
+    const origine = enPrecision && e.fil.messageOrigine ? [e.fil.messageOrigine] : [];
+    const messagesSepares = e.messages.map((m) => m.texte);
+    const contexteNumeros = [e.objet, ...origine, ...messagesSepares].join('\n\n');
+    const strictCorps = numerosStricts([...origine, ...messagesSepares].join('\n\n'), contexteNumeros);
+    const strictObjet = numerosStricts(e.objet, contexteNumeros);
+    const forts = new Set<string>([...strictCorps, ...(objetNotification ? [] : strictObjet)]);
+    const faibles = new Set<string>(objetNotification ? strictObjet.filter((n) => !forts.has(n)) : []);
+    if (numeroForce !== null) forts.add(chiffres(numeroForce));
+    return { contexteNumeros, strictObjet, forts, faibles };
+  }
+  // Concordances levées par la décision de Simon du 2026-11-22 (trace au diagnostic `concordance`, absent quand aucune ne joue).
+  const concordance: string[] = [];
+
   // =============== Étape 4 et 5 : classification et concordance ===============
   let intention: Intention;
   let sousType: string | null = null;
@@ -933,20 +969,37 @@ export function router(e: Entree): Sortie {
     const langueAttendue = langue === 'indetermine' ? 'fr' : langue;
     if (A.langue !== langueAttendue || B.langue !== langueAttendue) return exception('langue_non_concordante', '§2 étape 1');
     lectureValidee = true;
+    // Décision de Simon du 2026-11-22 (docs/decisions-delegation.md) : une lecture autre_sav contre hors_perimetre (dans les deux sens) n'est plus une
+    // divergence ; la lecture retenue est autre_sav (table, reprise du moteur, vetos de vetosFaq). Le partenariat déclaré par le formulaire (T18,
+    // A = B hors_perimetre exigé) garde sa règle : sous cette catégorie, la paire reste divergence_ab.
+    const partenariatDeclare = e.canal === 'formulaire' && e.categorie !== null && plier(e.categorie) === plier(CATEGORIE_PARTENARIAT);
+    const paireAutreSav = A.intention !== B.intention && !partenariatDeclare &&
+      [A.intention, B.intention].every((i) => i === 'autre_sav' || i === 'hors_perimetre');
+    const iA: Intention = paireAutreSav ? 'autre_sav' : A.intention;
+    const iB: Intention = paireAutreSav ? 'autre_sav' : B.intention;
+    if (paireAutreSav) concordance.push('autre_sav_hors_perimetre');
     // Point 9 (§4 point 7) : un doute sur la lecture (A ≠ B, un seul manque déclaré) mène à T9 si une lecture est joignable
     // après T9 ; sinon il reste une exception. Le bloc T9 plus bas garde les contrôles du §4 point 4.
-    const joignable = JOIGNABLES_APRES_T9.includes(A.intention) || JOIGNABLES_APRES_T9.includes(B.intention);
+    const joignable = JOIGNABLES_APRES_T9.includes(iA) || JOIGNABLES_APRES_T9.includes(iB);
     const unSeulManque = A.precisionRequise ?? B.precisionRequise;
     // Une lecture livre_non_recu dans une divergence reste à l'équipe (liste du point 9), quels que soient les manques : si elle
     // est juste, la reprise mène à T6 ou T7, interdits après T9 (C11).
-    if (A.intention !== B.intention && (A.intention === 'livre_non_recu' || B.intention === 'livre_non_recu'))
+    if (iA !== iB && (iA === 'livre_non_recu' || iB === 'livre_non_recu'))
       return exception('divergence_livre_non_recu', '§2 étape 5, §4 point 7, C11');
     // Constat 7 généralisé : ne vise que les divergences qui mèneraient à T9 (une lecture joignable, ou le même manque
     // déclaré) ; sans lecture joignable, les motifs plus bas restent. Ancien candidat T9 : la lecture d'urgence de R9 tourne.
     const memeManque = deuxManques && A.precisionRequise!.manque === B.precisionRequise!.manque;
-    if (A.intention !== B.intention && (joignable || memeManque) && !(admiseT9(A.intention) && admiseT9(B.intention)))
+    if (iA !== iB && (joignable || memeManque) && !(admiseT9(iA) && admiseT9(iB)))
       return exception('divergence_non_joignable', '§2 étape 5, §4 point 7, C11', { lecture: true });
-    if ((A.precisionRequise === null) !== (B.precisionRequise === null)) {
+    // Décision de Simon du 2026-11-22 : A et B retiennent la même intention et le même sous-type lu, un seul déclare une précision requise : ce n'est
+    // plus un doute, la route continue comme si aucune précision n'était requise ; les gardes de faits du flux (n°, état Futurlog, identité) décident.
+    // sans_demande garde le motif d'avant (sa suite peut être une clôture silencieuse, jamais sur une lecture qui demandait une précision). Une demande
+    // d'argent (lexique du remboursement) aussi : sa garde (remboursement_demande) n'est que sur le chemin de T9, et « remboursée des frais » lu
+    // A = B retractation mènerait à T3 (défaut connu hors T9, tasks/todo.md, suites du lot 2).
+    const unSeulDeclare = (A.precisionRequise === null) !== (B.precisionRequise === null);
+    const precisionLevee = unSeulDeclare && iA === iB && iA !== 'sans_demande' && !L.remboursement && sousTypeLu(A.sousType) === sousTypeLu(B.sousType);
+    if (precisionLevee) concordance.push('precision_divergente');
+    if (unSeulDeclare && !precisionLevee) {
       if (!joignable) return exception('precision_divergente', '§4 point 7');
       manqueT9 = unSeulManque!.manque;
       doute = 'precision_divergente';
@@ -962,14 +1015,14 @@ export function router(e: Entree): Sortie {
         doute = 'manques_differents';
       }
     } else {
-      if (A.intention !== B.intention || sousTypeLu(A.sousType) !== sousTypeLu(B.sousType)) {
+      if (iA !== iB || sousTypeLu(A.sousType) !== sousTypeLu(B.sousType)) {
         // A = B livre_non_recu, sous-types lus différents : même motif que la divergence d'intention plus haut.
-        if (A.intention === 'livre_non_recu')
+        if (iA === 'livre_non_recu')
           return exception('divergence_livre_non_recu', '§2 étape 5, §4 point 7, C11');
         if (!joignable) return exception('divergence_ab', '§2 étape 5, §4 point 7');
         manqueT9 = 'objet_de_la_demande';
         doute = 'divergence_ab';
-      } else if (A.precisionRequise !== null) {
+      } else if (A.precisionRequise !== null && B.precisionRequise !== null) {
         // A et B retiennent livre_non_recu avec un manque déclaré (precision_requise, §2 étape 5) : mêmes manques exigés ;
         // « T6 prime » ne vise que `numero_commande` (§4) ; tout autre manque mènerait à T9, dont la reprise ne joint ni T6 ni T7 (C11).
         if (A.precisionRequise.manque !== B.precisionRequise!.manque) return exception('manques_differents_livre_non_recu', '§4 point 1');
@@ -982,9 +1035,16 @@ export function router(e: Entree): Sortie {
     // l'extracteur strict décide seul du n° d'action (R5).
     const nA = numeroDuSchema(A.numero);
     const nB = numeroDuSchema(B.numero);
-    if ((nA === null) !== (nB === null) || (nA !== null && chiffres(nA) !== chiffres(nB!)))
-      return exception('divergence_numero_ab', '§2 étape 5');
-    intention = A.intention;
+    if (nA !== null && nB !== null && chiffres(nA) !== chiffres(nB)) return exception('divergence_numero_ab', '§2 étape 5');
+    // Décision de Simon du 2026-11-22 : un seul classifieur cite un n° et l'extracteur strict du routeur (R5) retient exactement ce n° (un seul n°
+    // strict, fort ou faible) : ce n'est plus une divergence. Lecture pure, sans écrire le diagnostic : l'ordre des sorties plus bas ne change pas.
+    if ((nA === null) !== (nB === null)) {
+      const { forts: f, faibles: fa } = extraireNumeros();
+      const stricts = [...f, ...fa];
+      if (stricts.length !== 1 || chiffres(stricts[0]!) !== chiffres((nA ?? nB)!)) return exception('divergence_numero_ab', '§2 étape 5');
+      concordance.push('numero_un_seul');
+    }
+    intention = iA;
     sousType = sousTypeLu(A.sousType);
     articlesCites = [...A.articlesCites, ...B.articlesCites];
     passagesAB = [...A.passages, ...B.passages];
@@ -1001,28 +1061,21 @@ export function router(e: Entree): Sortie {
       }
     }
   }
+  if (concordance.length > 0) diag.concordance = [...concordance];
 
   // --- N° de commande (étape 3, R5) ---
   diag.etape = 'numero';
   const brutNumeros = [e.objet, ...(enPrecision && e.fil.messageOrigine ? [e.fil.messageOrigine] : []), texteReponse].join('\n');
-  // Textes distincts séparés par une ligne vide (revue adverse du 2026-11-17, tour 2) : un retour à la ligne simple ne borne plus une phrase de
-  // l'extracteur, la ligne vide si. `contexteNumeros` : le message entier, lu par la garde d'autre commande du n° annoncé (numerosAnnonces).
-  const messagesSepares = e.messages.map((m) => m.texte);
-  const contexteNumeros = [e.objet, ...(enPrecision && e.fil.messageOrigine ? [e.fil.messageOrigine] : []), ...messagesSepares].join('\n\n');
-  const strictCorps = numerosStricts(
-    [...(enPrecision && e.fil.messageOrigine ? [e.fil.messageOrigine] : []), ...messagesSepares].join('\n\n'),
-    contexteNumeros,
-  );
-  const strictObjet = numerosStricts(e.objet, contexteNumeros);
-  const forts = new Set<string>([...strictCorps, ...(objetNotification ? [] : strictObjet)]);
-  const faibles = new Set<string>(objetNotification ? strictObjet.filter((n) => !forts.has(n)) : []);
-  if (numeroForce !== null) forts.add(chiffres(numeroForce));
+  const { contexteNumeros, strictObjet, forts, faibles } = extraireNumeros();
   diag.numerosStricts = [...forts, ...faibles];
   if (forts.size + faibles.size >= 2) return exception('deux_numeros', '§2 étape 3, R5');
   let numeroRetenu: string | null = forts.size === 1 ? formaterNumero([...forts][0]!) : faibles.size === 1 ? formaterNumero([...faibles][0]!) : null;
   let numeroFaible = forts.size === 0 && faibles.size === 1;
   if (!repriseFlux4 && e.A !== null) {
-    const nSchema = numeroDuSchema(e.A.numero) === null ? null : chiffres(e.A.numero!);
+    // N° du schéma : celui de A, ou celui de B quand A n'en cite aucun (décision de Simon du 2026-11-22 : la concordance plus haut a vérifié que le n°
+    // d'un seul classifieur est celui de l'extracteur strict). Aucun des deux et un n° retenu par le code : l'écart reste.
+    const schema = numeroDuSchema(e.A.numero) ?? numeroDuSchema(e.B?.numero ?? null);
+    const nSchema = schema === null ? null : chiffres(schema);
     const nCode = numeroRetenu === null ? null : chiffres(numeroRetenu);
     if (nSchema !== nCode) return exception('ecart_numero_schema_code', 'R5');
   }
@@ -1174,9 +1227,25 @@ export function router(e: Entree): Sortie {
   const candidatT12 = (intention === 'point_relais' || intention === 'suivi_colis') && etatDuNumero === 70;
   if (candidatT12) sansPointRelais = true;
   if (intention === 'point_relais' && candidatT12) pointRelaisAGarder = true;
+  // T59 (flux manquants, 2026-11-22) : en reprise seulement (moteur ouvert), un changement de point relais sur une commande à l'état 25 ou 30 ne lit pas le
+  // mot « point relais » comme un événement du transporteur (même levée que T12) ; un signal de A ou B reste bloquant. Moteur coupé : rien ne change.
+  if (intention === 'point_relais' && e.moteurActif === true && (etatDuNumero === 25 || etatDuNumero === 30)) sansPointRelais = true;
   // T13 : une annulation ou une modification sur une commande à un état de ETATS_COLIS_TROP_TARD continue vers la table (vetos, signaux, R5, R6,
   // identité, puis la ligne du §3.1) ; sans n° ou à un autre état (1, 25, 70, 90), l'exception d'avant, urgence R9 comprise.
   const candidatT13 = (intention === 'annulation' || intention === 'modification') && etatDuNumero !== undefined && ETATS_COLIS_TROP_TARD.includes(etatDuNumero);
+  // Démarchage d'une prestation (Simon, 2026-11-22 : « le démarchage commercial devient aucune réponse », arbitrage 1 de docs/plan-autonomie-90.md) :
+  // lu hors_perimetre par A et B, offre de service d'une entreprise sans mot de distribution ni de revente (lexiques.ts offreDeServiceSeule), premier
+  // message, sans aucun n° (fort, faible, non ancré ou de la base), sans commande de l'expéditrice avant le message, sans famille, signal, sous-type ni
+  // urgence, expéditeur authentifié : aucune réponse, rien pour l'équipe. Tout autre cas : la suite d'avant (T18, son exception demarchage_commercial).
+  if (
+    intention === 'hors_perimetre' && offreDeServiceSeule(texteT18) && numeroRetenu === null && !numeroFaible && forts.size + faibles.size === 0 &&
+    nonAncres.length === 0 && e.numerosConnusBase.length === 0 && famillesActives.length === 0 && !livreNonRecu && signauxEffectifs().size === 0 &&
+    sousType === null && e.expediteur.authentifie && !e.expediteur.replyToDifferent && e.fil.etat === 'NOUVEAU' && e.fil.messagesSortants === 0 &&
+    e.fil.modeleDejaEnvoye === null && !(PREFIXES_REPONSE.test(e.objet) && !objetNotification) && !clienteACommandeAvantLeMessage() && !urgenceR9(false)
+  ) {
+    diag.etape = 'table';
+    return aucuneAction('demarchage_sans_reponse', '§3.1 hors périmètre, démarchage (Simon, 2026-11-22)');
+  }
   if (aucuneIntentionAction.includes(intention) && !(intention === 'point_relais' && candidatT12) && !candidatT13 && !candidatT18) {
     // Moteur de conversation (lot 3, tranche 2, G1 à G3) : interrupteur ouvert et premier message seulement, la sortie n'est plus rendue ici. Toutes les
     // gardes qui suivent sont jouées (vetos, signaux, sous-type, R5, R6, identité) ; si aucune ne refuse, la même exception sort avec diagnostic.reprise
@@ -1199,6 +1268,8 @@ export function router(e: Entree): Sortie {
       familles: [...famillesActives, ...(livreNonRecu ? ['livreNonRecu'] : [])], signaux: [...signauxEffectifs()].sort(), sousType, citationPresente,
       objetDeReponse: PREFIXES_REPONSE.test(e.objet) && !objetNotification, commandeAvantMessage: clienteACommandeAvantLeMessage(),
       remboursement: L.remboursement, identiteConfirmee, vetosTexte: vetosFaq(texteFaq), paysTiersListe: paysTiersDouaneEcrit(texteFaq), prenom,
+      // Flux manquants (2026-11-22) : mots lus et noms renseignés écrits, en codes (core/route/lexiques.ts) ; lus par les fiches nouvelles du catalogue.
+      motsLus: motsDeReprise(texteFaq), nomsRenseignesEcrits: nomsRenseignesEcrits(texteFaq, e.contexte.valeursRenseignees),
     };
     enReprise = false;
     return exception(`intention_${intention}_sans_flux`, '§3.1');
@@ -1294,9 +1365,16 @@ export function router(e: Entree): Sortie {
 
   // R5 : cohérence temporelle, « dernière commande », fenêtre d'âge d'un n° faible.
   // Une référence temporelle étrangère n'est pas vérifiable par R5 : exception plutôt qu'une commande peut-être fausse.
-  if (L.referenceTemporelleEtrangere) return exception('reference_temporelle_non_verifiee', 'R5, §2 étape 1');
+  // Décision de Simon du 2026-11-22 : R5 lit la date pour retrouver la BONNE commande. Pour un suivi (ou un point relais) dont le n° est écrit par la
+  // cliente, sans aucune autre commande active (seules des annulées), la date ne peut désigner aucune autre commande : une date étrangère non vérifiable
+  // ne retient plus la réponse, sauf une livraison écrite (famille « livré » : l'état annoncé pourrait contredire ce que la cliente voit), et une date
+  // de COMMANDE incompatible non plus. La réponse reste celle des faits Futurlog du n° ; aucun modèle de suivi ne cite la date de la cliente.
+  const sansAutreCommandeActive = e.autresCommandes.every((a) => a.etat === 6);
+  const dateSansEnjeu = (intention === 'suivi_colis' || intention === 'point_relais') && numeroEcrit && sansAutreCommandeActive;
+  if (L.referenceTemporelleEtrangere && !(dateSansEnjeu && !familles.livre)) return exception('reference_temporelle_non_verifiee', 'R5, §2 étape 1');
   const refs = referencesTemporelles(uniteBrute, partiesParis(maintenant).jourSemaine);
   for (const r of refs) {
+    if (dateSansEnjeu && r.evenement === 'commande') continue;
     const plage: [number, number] | null =
       r.evenement === 'commande'
         ? cmd.creeeIlYaJours !== null
@@ -1659,8 +1737,9 @@ export function router(e: Entree): Sortie {
     if (sousTypeR8 === 'portail_en_echec') return exception('sous_type_portail_en_echec', 'R8 parcours_deja_tente, §5.3 T9');
     if (sousTypeR8 !== undefined) return exception(`sous_type_${sousTypeR8}`, 'R8 veto par les données, §5.3 T9');
     const bloquantes = famillesActives.filter((f) => !FAMILLES_ADMISES_T9.includes(f));
+    // Décision de Simon du 2026-11-22 : deux motifs pour mesurer les deux origines de veto_t9 (familles ou signaux ici, vocabulaire fermé plus bas).
     if (bloquantes.length > 0 || famillesActives.length > 1 || livreNonRecu || signauxEffectifs().size > 0)
-      return exception('veto_t9', '§5.3 T9');
+      return exception('veto_t9_signal', '§5.3 T9');
     // Liste du point 9 (Simon, 2026-11-06) : une demande de remboursement reste à l'équipe, jamais T9 (lot 2, 2026-11-16). Après la santé
     // et les vetos, pour toutes les T9 (deux manques, doute, numero_absent) ; exception() recalcule l'urgence R9 (t9Candidat), comme pour
     // urgence_prime_sur_precision. Exemption (revue du lot 2) : un verbe de retour du produit ET une lecture `retractation` de A ou de B,
@@ -1684,7 +1763,7 @@ export function router(e: Entree): Sortie {
     // (« rembouser », « recréditer », « montant », « reintegro »), une autre langue, un lieu : la demande reste à l'équipe, jamais une question.
     // Placée après les autres contrôles : leur motif (urgence, remboursement, reprise impossible) reste celui de la décision. Sous la garde de lecture
     // (texte masqué, autre écriture, en-tête de la boutique), fin() change déjà tout envoi en l'exception de la base, dont le motif reste.
-    if (!(gardeDeLecture && motifDeLaBase !== null) && !vocabulaireFerme(texteLu, VOCABULAIRE_T9, nomsAdmis())) return exception('veto_t9', '§5.3 T9');
+    if (!(gardeDeLecture && motifDeLaBase !== null) && !vocabulaireFerme(texteLu, VOCABULAIRE_T9, nomsAdmis())) return exception('veto_t9_vocabulaire', '§5.3 T9');
     const cmdT9 = numeroRetenu === null ? undefined : e.commandes[numeroRetenu];
     return avecEnvoi({
       route: 'modele_brow_x',

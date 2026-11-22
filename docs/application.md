@@ -436,7 +436,12 @@ conditions, niveaux, options et sorties à chaque étape.
   depuis le 2026-11-19, délai de relance de la cliente (équipe) et interrupteur `echeances_actives` (administration).
   Chaque réglage est validé par le code et journalisé (qui, quand, avant, après). Ne sont PAS réglables dans l'application : les horaires
   (fixes, §5), les délais et seuils autres que le délai de relance ci-dessus (jours ouvrés, seuils du disjoncteur) et l'activation d'une branche : ils restent dans le code,
-  avec leurs tests, car ce sont des garde-fous. Le canvas affiche ces réglages, il ne les édite pas.
+  avec leurs tests, car ce sont des garde-fous. Le canvas affiche ces réglages, il ne les édite pas (sauf la marche des flux, ci-dessous).
+- **Marche et arrêt des flux (Simon, 2026-11-22)** : seul réglage éditable du canvas, un interrupteur par flux au-dessus des étapes (bouton de rôle
+  `switch`, cible de 44 px, état écrit « En marche » ou « Arrêté », `components/interrupteurs-flux.tsx`). Action serveur
+  `app/(app)/canvas/commandes-flux.ts` (session et rôle relus, `changerReglage` du magasin, journal avec l'auteur) ; couper : toute l'équipe ;
+  remettre en marche : administration. Réglages garde une ligne qui renvoie vers le canvas. Le canvas reste réservé à l'administration
+  (`exigerAdmin`) : l'équipe ne voit pas l'interrupteur tant que ce choix n'est pas revu.
 - **Non éditable** : les garde-fous (vetos, doublons, preuves, idempotence, fenêtre d'envoi, liste fermée d'actions). Une nouvelle
   branche ou un nouveau flux passe par le code, avec ses tests.
 

@@ -58,7 +58,8 @@
 //                               EN_ATTENTE_NUMERO_COMMANDE, T4 avec la commande du dossier JUSTIFICATIFS_DEMANDES (flux_3), T7 avec la commande
 //                               ATTESTATION_ATTENDUE (flux_4) ; numeroDossier et dossier suivent. HUMAIN et VALIDE_HUMAIN priment (etatDAttente)
 // contexte.reclamations         lot L2 (D-C4) : réclamations ouvertes des n° cités ou connus (EtatStocke.reclamations) ; absentes : aucune
-// contexte.brouillonsOuverts   lot V4 : réglage `brouillons_ouverts` (ParametresEntree.brouillonsOuverts) ; absent ou vide : T19 à T22 fermés (core/route/types.ts brouillonFerme)
+// contexte.brouillonsOuverts   lot V4 : réglage `brouillons_ouverts` (ParametresEntree.brouillonsOuverts, lu par store/modeles.ts : absent en base = T19 à T22 ouverts) ; vide : fermés (brouillonFerme)
+// contexte.fluxCoupes, suitePiecesSansValidation, valeursRenseignees   Simon, 2026-11-22 : ParametresEntree.parcours (interrupteurs des flux, suite des pièces, valeurs renseignées)
 // contexte.renvoiSurManque      lot V2 : réglage `renvoi_sur_manque_lignes` ouvert (ParametresEntree.renvoiSurManque) ; absent : fermé, T4 comme avant
 // contexte.reponseReclamationActive, contexte.clotureFormuleActive : réglages `reponse_reclamation_en_cours` et `cloture_sur_remerciement`
 //                               (ParametresEntree.reglages) ; la clôture exige aussi la conversation au repos. Absents : coupés
@@ -1081,6 +1082,9 @@ export interface ParametresEntree {
   renvoiSurManque?: boolean;
   // Lot V4 : codes de T19 à T22 ouverts (`brouillons_ouverts`), lus par jobs/passage.ts ; absent : tous fermés (core/route/types.ts brouillonFerme).
   brouillonsOuverts?: readonly string[];
+  // Flux manquants et parcours autonomes (Simon, 2026-11-22, store/modeles.ts lireReglagesDuRouteur) : flux coupés, suite sans validation après des pièces
+  // lues conformes, valeurs renseignées des conditions du moteur. Absent : contexte d'avant (aucune clé posée).
+  parcours?: { fluxCoupes?: readonly string[]; suitePiecesSansValidation?: boolean; valeursRenseignees?: Readonly<Record<string, readonly string[]>> };
 }
 
 // Entrées lues dans l'état stocké du service (envois et tickets réels, plafond) par jobs/passage.ts ; le rejeu ne lit pas l'état.
@@ -1296,6 +1300,9 @@ export function construireEntree(p: ParametresEntree): Entree {
       }),
       ...(p.renvoiSurManque === true ? { renvoiSurManque: true } : {}),
       ...(p.brouillonsOuverts === undefined || p.brouillonsOuverts.length === 0 ? {} : { brouillonsOuverts: p.brouillonsOuverts }),
+      ...(p.parcours?.fluxCoupes === undefined || p.parcours.fluxCoupes.length === 0 ? {} : { fluxCoupes: p.parcours.fluxCoupes }),
+      ...(p.parcours?.suitePiecesSansValidation === true ? { suitePiecesSansValidation: true } : {}),
+      ...(p.parcours?.valeursRenseignees === undefined || Object.keys(p.parcours.valeursRenseignees).length === 0 ? {} : { valeursRenseignees: p.parcours.valeursRenseignees }),
     },
     canal: f.canal,
     categorie: f.categorie,

@@ -1,0 +1,221 @@
+// Lecture des tickets du support Futurlog par le portail MyFuturLog (lecture seule). L'API officielle n'a aucune lecture de ticket (huit chemins
+// candidats en v1 et v2 répondent 404, vérifié le 2026-11-22) ; le portail, lui, a une interface de données NON DOCUMENTÉE, relevée le 2026-11-22
+// dans une session connectée (formes seulement, aucune valeur). Trois chemins seulement : connexion, liste, détail (le contrôle de session
+// IsAuthenticated existe mais n'est pas utilisé : une session refusée en cours de route se lit sur la réponse). Aucun réessai sur la connexion (un mot de passe refusé ne se rejoue pas), aucune écriture (ni réponse, ni ticket nouveau).
+// Rien de ce qui sort d'ici ne porte un texte libre : ni l'objet, ni la description, ni le corps d'un message (données de clientes), ni l'objet
+// `User` d'un message (e-mail, nom, champs de mot de passe) dont seul le booléen `IsLogisticProvider` est lu. Le cookie de session reste dans
+// l'objet Session : jamais dans un message d'erreur ni un journal ; le mot de passe n'entre jamais dans une URL.
+import { createHash } from 'node:crypto';
+import { normaliserNumero } from './futurlog.ts';
+
+const DELAI_MAX_APPEL_MS = 15_000;
+export const URL_PORTAIL_DEFAUT = 'https://my.futurlog.com';
+export const LIMITE_PAGE_PORTAIL = 10; // corps de liste relevé le 2026-11-22 (Limit: 10)
+
+export interface ConfigPortail {
+  baseUrl: string; // https://my.futurlog.com
+  login: string;
+  motDePasse: string;
+  marchandId: string; // identifiant numérique du marchand (en-tête MerchantId)
+  fetch?: typeof fetch; // injectable pour les tests ; sinon le fetch global
+}
+
+// Codes courts seulement : `connexion_refusee` (pas de cookie de session, ou `Error` dans la réponse), `session_expiree` (401, 403 ou redirection en
+// cours de route), `reseau`, `delai`, `forme_inattendue`, `refus` (`Error` non nul sur une lecture), `HTTP_<n>`, `config_invalide`.
+export class ErreurPortail extends Error {
+  code: string;
+  constructor(code: string) {
+    super(`portail Futurlog : ${code}`);
+    this.name = 'ErreurPortail';
+    this.code = code;
+  }
+}
+
+// Statut normalisé : `open` en cours chez Futurlog, `pending` en attente de notre réponse, `hold` en attente côté Futurlog (tiers), `solved` et
+// `closed` résolu ; toute autre valeur : `autre`, jamais une exception.
+export const STATUTS_PORTAIL = ['en_cours', 'attente_nous', 'attente_futurlog', 'resolu', 'autre'] as const;
+export type StatutPortail = (typeof STATUTS_PORTAIL)[number];
+const STATUT_DE: Readonly<Record<string, StatutPortail>> = { open: 'en_cours', pending: 'attente_nous', hold: 'attente_futurlog', solved: 'resolu', closed: 'resolu' };
+
+export interface TicketPortail {
+  ticket: string; // Id du ticket Futurlog, en chiffres
+  statut: StatutPortail;
+  statutBrut: string; // valeur reçue bornée à un code sûr (/^[a-z_]{1,20}$/), sinon `illisible`
+  commande: string | null; // n° de commande lié ('#15400'), seulement s'il est unique parmi les références de type `order`
+  creeLe: Date;
+  majLe: Date; // UpdatedAt : un changement fait relire le détail
+  messages: number; // TotalRequestMessages
+}
+
+export interface DernierMessagePortail {
+  le: Date;
+  auteur: 'futurlog' | 'marchand'; // User.IsLogisticProvider
+  empreinte: string; // sha256 de l'Id et de la date du message, jamais du corps
+}
+
+export interface DetailPortail extends TicketPortail {
+  dernierMessage: DernierMessagePortail | null; // dernier message public ; null : aucun
+}
+
+export interface Session {
+  cookie: string; // « nom=valeur; nom2=valeur2 », jamais journalisé
+}
+
+// Corps de la connexion. NON RELEVÉ le 2026-11-22 : hypothèse `{ Login, Password }`, à confirmer au premier essai réel (le seul endroit à changer).
+export function corpsConnexion(login: string, motDePasse: string): Record<string, string> {
+  return { Login: login, Password: motDePasse };
+}
+
+const estObjet = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+const forme = (): ErreurPortail => new ErreurPortail('forme_inattendue');
+
+function base(config: ConfigPortail): string {
+  const b = config.baseUrl.replace(/\/+$/, '');
+  if (!/^https?:\/\/[A-Za-z0-9.-]+(:\d+)?$/.test(b) || !/^\d{1,12}$/.test(config.marchandId)) throw new ErreurPortail('config_invalide');
+  return b;
+}
+
+// Date reçue : ISO 8601 avec ou sans fuseau. Sans fuseau, lue en UTC (HYPOTHÈSE à confirmer au premier essai réel : le format exact de CreatedAt
+// n'a pas été relevé). Illisible : forme inattendue, jamais une date inventée.
+const DATE_ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,7})?(Z|[+-]\d{2}:?\d{2})?$/;
+export function datePortail(v: unknown): Date {
+  if (typeof v !== 'string' || !DATE_ISO.test(v)) throw forme();
+  const avecFuseau = /(Z|[+-]\d{2}:?\d{2})$/.test(v) ? v : `${v}Z`;
+  // Plus de trois décimales (format .NET) : tronquées à la milliseconde.
+  const d = new Date(avecFuseau.replace(/(\.\d{3})\d+/, '$1'));
+  if (Number.isNaN(d.getTime())) throw forme();
+  return d;
+}
+
+function entierPositif(v: unknown): number {
+  if (typeof v !== 'number' || !Number.isSafeInteger(v) || v < 0) throw forme();
+  return v;
+}
+
+function statutDe(v: unknown): { statut: StatutPortail; statutBrut: string } {
+  const brut = typeof v === 'string' && /^[a-z_]{1,20}$/.test(v.trim().toLowerCase()) ? v.trim().toLowerCase() : 'illisible';
+  return { statut: Object.hasOwn(STATUT_DE, brut) ? STATUT_DE[brut]! : 'autre', statutBrut: brut };
+}
+
+function commandeDe(v: unknown): string | null {
+  if (v === null || v === undefined) return null;
+  if (!Array.isArray(v)) throw forme();
+  const numeros = new Set<string>();
+  for (const r of v) {
+    if (!estObjet(r)) throw forme();
+    if (r.Type !== 'order' || typeof r.Label !== 'string') continue;
+    const n = normaliserNumero(r.Label);
+    if (n !== null && /^#[A-Z0-9-]{1,20}$/.test(n)) numeros.add(n); // libellé hors forme : ignoré (jamais gardé en base)
+  }
+  return numeros.size === 1 ? [...numeros][0]! : null; // deux commandes liées : aucune retenue (jamais un rattachement deviné)
+}
+
+// Un élément de la liste ou du détail, champ par champ : Subject, Description et tout texte libre ne sont jamais lus.
+export function ticketDe(brut: unknown): TicketPortail {
+  if (!estObjet(brut)) throw forme();
+  const id = entierPositif(brut.Id);
+  if (id === 0) throw forme();
+  const msgs = brut.SupportRequestMessages;
+  if (!estObjet(msgs)) throw forme();
+  return {
+    ticket: String(id), ...statutDe(brut.Status), commande: commandeDe(brut.LinkedReferences),
+    creeLe: datePortail(brut.CreatedAt), majLe: datePortail(brut.UpdatedAt), messages: entierPositif(msgs.TotalRequestMessages),
+  };
+}
+
+// Détail : le ticket et son dernier message public (date la plus récente, puis Id). Du message, seuls Id, CreatedAt, Public et User.IsLogisticProvider
+// sont lus ; le corps, les pièces et le reste de `User` jamais.
+export function detailDe(brut: unknown): DetailPortail {
+  const t = ticketDe(brut);
+  const liste = (brut as { SupportRequestMessages: Record<string, unknown> }).SupportRequestMessages.SupportRequestMessages;
+  if (liste !== null && liste !== undefined && !Array.isArray(liste)) throw forme();
+  let dernier: { id: number; le: Date; auteur: 'futurlog' | 'marchand' } | null = null;
+  for (const m of liste ?? []) {
+    if (!estObjet(m) || !estObjet(m.User) || typeof m.User.IsLogisticProvider !== 'boolean') throw forme();
+    if (m.Public === false) continue;
+    const x = { id: entierPositif(m.Id), le: datePortail(m.CreatedAt), auteur: m.User.IsLogisticProvider ? 'futurlog' as const : 'marchand' as const };
+    if (dernier === null || x.le.getTime() > dernier.le.getTime() || (x.le.getTime() === dernier.le.getTime() && x.id > dernier.id)) dernier = x;
+  }
+  return {
+    ...t,
+    dernierMessage: dernier === null ? null : {
+      le: dernier.le, auteur: dernier.auteur, empreinte: createHash('sha256').update(`${t.ticket}:${dernier.id}:${dernier.le.toISOString()}`).digest('hex'),
+    },
+  };
+}
+
+async function appeler(config: ConfigPortail, url: string, init: RequestInit): Promise<Response> {
+  const f = config.fetch ?? globalThis.fetch;
+  try {
+    return await f(url, { ...init, redirect: 'manual', signal: AbortSignal.timeout(DELAI_MAX_APPEL_MS) });
+  } catch (e) {
+    throw new ErreurPortail(e instanceof Error && (e.name === 'TimeoutError' || e.name === 'AbortError') ? 'delai' : 'reseau');
+  }
+}
+
+async function json(res: Response): Promise<unknown> {
+  try {
+    return await res.json();
+  } catch {
+    throw forme();
+  }
+}
+
+// Connexion : une seule tentative. Cookie de session lu sur Set-Cookie (nom=valeur seuls) ; sans cookie, ou `Error` non nul : connexion refusée.
+export async function ouvrirSession(config: ConfigPortail): Promise<Session> {
+  const url = `${base(config)}/api/User/LogIn`;
+  const res = await appeler(config, url, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(corpsConnexion(config.login, config.motDePasse)),
+  });
+  if (res.status === 401 || res.status === 403) throw new ErreurPortail('connexion_refusee');
+  if (!res.ok) throw new ErreurPortail(`HTTP_${res.status}`);
+  const corps = await res.json().catch(() => null);
+  if (estObjet(corps) && corps.Error !== undefined && corps.Error !== null) throw new ErreurPortail('connexion_refusee');
+  const paires = res.headers.getSetCookie().map((c) => c.split(';')[0]!.trim()).filter((c) => /^[^=\s]+=[^\s]+$/.test(c));
+  if (paires.length === 0) throw new ErreurPortail('connexion_refusee');
+  return { cookie: paires.join('; ') };
+}
+
+function entetes(config: ConfigPortail, s: Session, avecCorps: boolean): Record<string, string> {
+  return { ...(avecCorps ? { 'Content-Type': 'application/json' } : {}), Accept: 'application/json', MerchantId: config.marchandId, IsTest: 'false', Cookie: s.cookie };
+}
+
+// Lecture de données : 401, 403 ou redirection (page de connexion) : session expirée ; `Error` non nul : refus ; sinon `Data`.
+async function lireDonnees(config: ConfigPortail, url: string, init: RequestInit): Promise<unknown> {
+  const res = await appeler(config, url, init);
+  if (res.status === 401 || res.status === 403 || (res.status >= 300 && res.status < 400)) throw new ErreurPortail('session_expiree');
+  if (!res.ok) throw new ErreurPortail(`HTTP_${res.status}`);
+  const corps = await json(res);
+  if (!estObjet(corps)) throw forme();
+  if (corps.Error !== undefined && corps.Error !== null) throw new ErreurPortail('refus');
+  if (!estObjet(corps.Data)) throw forme();
+  return corps.Data;
+}
+
+// Liste paginée, au plus `pagesMax` pages de LIMITE_PAGE_PORTAIL tickets, dans l'ordre rendu par le portail (ordre par défaut INCONNU : hypothèse
+// ouverte, les plus récents d'abord n'est pas vérifié). Arrêt sur une page courte ou au total. `reportes` : tickets annoncés (TotalRequests) non lus.
+export async function listerTickets(config: ConfigPortail, s: Session, pagesMax: number): Promise<{ tickets: TicketPortail[]; total: number; reportes: number }> {
+  const url = `${base(config)}/api/SupportRequest/GetAllSupportRequests`;
+  const tickets: TicketPortail[] = [];
+  let total = 0;
+  for (let page = 1; page <= pagesMax; page++) {
+    const data = await lireDonnees(config, url, {
+      method: 'POST', headers: entetes(config, s, true),
+      body: JSON.stringify({ Keywords: null, Limit: LIMITE_PAGE_PORTAIL, Page: page, Reference: null, SortOrder: null, Status: 'all', Subject: null }),
+    }) as Record<string, unknown>;
+    if (!Array.isArray(data.SupportRequests)) throw forme();
+    total = entierPositif(data.TotalRequests);
+    for (const t of data.SupportRequests) tickets.push(ticketDe(t));
+    if (data.SupportRequests.length < LIMITE_PAGE_PORTAIL || tickets.length >= total) break;
+  }
+  const uniques = [...new Map(tickets.map((t) => [t.ticket, t])).values()]; // une page décalée entre deux lectures peut répéter un ticket
+  return { tickets: uniques, total, reportes: Math.max(0, total - uniques.length) };
+}
+
+export async function lireTicket(config: ConfigPortail, s: Session, ticket: string): Promise<DetailPortail> {
+  if (!/^\d{1,12}$/.test(ticket)) throw new ErreurPortail('config_invalide');
+  const data = await lireDonnees(config, `${base(config)}/api/SupportRequest/GetById?supportRequestId=${ticket}`, { method: 'GET', headers: entetes(config, s, false) });
+  const d = detailDe(data);
+  if (d.ticket !== ticket) throw forme();
+  return d;
+}

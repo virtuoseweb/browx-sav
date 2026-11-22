@@ -61,6 +61,7 @@ describe('migrations 0041 et 0042 sur base jetable : usage moteur, validation hu
   it('validerVersion : version active non validée -> validée (journal), une seconde fois inchangée ; codesValides ne lit que l\'active validée ; inactive ou inconnue refusée', async () => {
     await base.sql`truncate modeles_versions, journal_reglages restart identity cascade`;
     const ligne = { code: 'T21', contenu: T21, empreinte: empreinteModele(T21), auteur: 'equipe@exemple.test' };
+    await base.sql`insert into parametres (cle, valeur) values ('validation_textes_requise', 'oui') on conflict (cle) do update set valeur = 'oui'`; // porte H8 exigée : depuis le 2026-11-22, absente, un texte de templates/ vaut validé (Simon)
     const [ancienne] = await base.db.insert(s.modelesVersions).values({ ...ligne, active: false }).returning();
     const [active] = await base.db.insert(s.modelesVersions).values({ ...ligne, active: true }).returning();
     assert.deepEqual([...await codesValides(base.db)], []);

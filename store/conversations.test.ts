@@ -193,6 +193,7 @@ describe('conversations (tranche 3c) sur base jetable', { skip: URL_BASE ? false
 
   it('relance non validée (porte H8) : aucune relance, l\'équipe reprend', async () => {
     const d = await dossier();
+    await base.sql`insert into parametres (cle, valeur) values ('validation_textes_requise', 'oui') on conflict (cle) do update set valeur = 'oui'`; // porte H8 exigée : depuis le 2026-11-22, absente, un texte de templates/ vaut validé (Simon)
     await poserConversation(base.db, d.id, question(T0), null);
     const b = await jouerEcheances(base.db, plus(10));
     assert.deepEqual([b.relances, b.equipe], [0, 1]);
@@ -564,6 +565,7 @@ describe('conversations (tranche 3c) sur base jetable', { skip: URL_BASE ? false
   it('lot L4, P10-ECHEANCE-A-TRAITER : la conversation rendue à l\'équipe par l\'échéance (sans réponse, relance non validée, garde) écrit une ligne à traiter, une fois ; une réponse ailleurs ou sans passage : aucune', async () => {
     const p = await passageL4();
     const t9 = await dossier({ commande: '#15404', hache: 'h-t9' });
+    await base.sql`insert into parametres (cle, valeur) values ('validation_textes_requise', 'oui') on conflict (cle) do update set valeur = 'oui'`; // porte H8 exigée : depuis le 2026-11-22, absente, un texte de templates/ vaut validé (Simon)
     await questionEnvoyee(t9, 'T9', T0, p.id, '#15404');
     const t4 = await dossier({ commande: '#15405' });
     await questionEnvoyee(t4, 'T4', T0, p.id, '#15405'); // T24 non validée : relance_non_validee

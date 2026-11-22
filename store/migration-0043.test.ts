@@ -57,6 +57,7 @@ describe('migration 0043 et catalogue H10 sur base jetable', { skip: URL_BASE ? 
 
   it('H11 : un enregistrement par l\'équipe est validé (validee_par = auteur, instant posé) ; journal modele_<code> ; le code devient choisissable', async () => {
     await base.sql`truncate modeles_versions, journal_reglages restart identity cascade`;
+    await base.sql`insert into parametres (cle, valeur) values ('validation_textes_requise', 'oui') on conflict (cle) do update set valeur = 'oui'`; // porte H8 exigée : depuis le 2026-11-22, absente, un texte de templates/ vaut validé (Simon)
     const t21 = lireMd(fichierDuModele('T21'));
     const nouveau = t21.replace('Merci pour votre message', 'Merci beaucoup pour votre message');
     const r = await enregistrerModele(base.db, { auteur: ' Cindy@Exemple.test ', code: 'T21', contenu: nouveau, attendue: empreinteModele(t21) });
@@ -74,6 +75,14 @@ describe('migration 0043 et catalogue H10 sur base jetable', { skip: URL_BASE ? 
 
   it('une version non validée n\'est jamais choisie : codesValides l\'ignore, et le moteur hors ombre ne la rend pas admissible', async () => {
     await base.sql`truncate modeles_versions, journal_reglages restart identity cascade`;
+    // Porte H8 non exigée (clé absente, décision de Simon du 2026-11-22) : tout texte de templates/ vaut validé, codes nouveaux compris ; exigée : seule l'active validée.
+    await base.sql`delete from parametres where cle = 'validation_textes_requise'`;
+    const parDefaut = await codesValides(base.db);
+    assert.ok(['T1', 'T21', 'T27', 'T66', 'T33', 'T71'].every((c) => parDefaut.has(c)), JSON.stringify([...parDefaut]));
+    await base.sql`insert into parametres (cle, valeur) values ('validation_textes_requise', 'zzz')`;
+    assert.deepEqual([...await codesValides(base.db)], [], 'valeur illisible : exigée (jamais une porte supposée ouverte)');
+    await base.sql`delete from parametres where cle = 'validation_textes_requise'`;
+    await base.sql`insert into parametres (cle, valeur) values ('validation_textes_requise', 'oui') on conflict (cle) do update set valeur = 'oui'`; // porte H8 exigée : depuis le 2026-11-22, absente, un texte de templates/ vaut validé (Simon)
     const t21 = lireMd(fichierDuModele('T21'));
     await base.db.insert(s.modelesVersions).values({ code: 'T21', contenu: t21, empreinte: empreinteModele(t21), auteur: EQUIPE, active: true });
     const valides = await codesValides(base.db);

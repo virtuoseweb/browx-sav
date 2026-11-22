@@ -4,8 +4,23 @@
 import type { CodeCondition } from './catalogue.ts';
 import type { Entree, FaitsReprise } from './types.ts';
 import { STATUTS_PAYES } from './statuts-financiers.ts';
+import { valeurDe } from './sources.ts';
+import { plier } from './texte.ts';
 
 type Predicat = (e: Entree, f: FaitsReprise) => boolean;
+
+// Commande ancrée, identité confirmée, état relu, non annulée : la commande que lisent les conditions de commande des fiches nouvelles (2026-11-22).
+const commandeLue = (e: Entree, f: FaitsReprise) => {
+  const c = typeof f.numeroRetenu === 'string' && f.numeroFaible === false && f.identiteConfirmee === true ? e.commandes[f.numeroRetenu] : undefined;
+  return c !== undefined && c.etatRelu === true && c.annulee === false ? c : null;
+};
+const motLu = (f: FaitsReprise, mot: string): boolean | null => (Array.isArray(f.motsLus) ? f.motsLus.includes(mot) : null);
+const nomEcrit = (f: FaitsReprise, nom: string): boolean => Array.isArray(f.nomsRenseignesEcrits) && f.nomsRenseignesEcrits.includes(nom);
+// Valeur renseignée (Contexte.valeursRenseignees) : liste non vide de chaînes non vides ; sinon null.
+const valeur = (e: Entree, nom: string): readonly string[] | null => {
+  const v = e.contexte.valeursRenseignees?.[nom];
+  return Array.isArray(v) && v.length > 0 && v.every((x) => typeof x === 'string' && x.trim() !== '') ? v : null;
+};
 
 export const PREDICATS: Readonly<Record<CodeCondition, Predicat>> = {
   aucun_numero: (_e, f) => f.numeroRetenu === null && !f.numeroFaible && f.numerosStricts === 0 && f.numerosNonAncres === 0,
@@ -31,6 +46,57 @@ export const PREDICATS: Readonly<Record<CodeCondition, Predicat>> = {
     const s = typeof f.numeroRetenu === 'string' && f.numeroFaible === false && f.identiteConfirmee === true ? e.commandes[f.numeroRetenu]?.statutFinancier : null;
     return typeof s === 'string' && STATUTS_PAYES.includes(s);
   },
+  // --- Flux manquants (Simon, 2026-11-22), conditions de fait du registre H10 (docs/decisions-delegation.md, core/catalogue-modeles.ts) ---
+  // Voie 1 de R13 (« même adresse que la commande, expéditeur authentifié, sans Reply-To différent », core/preparation.ts gesteDeDecision) : n° fort ancré.
+  identite_voie1: (e, f) => {
+    const c = commandeLue(e, f);
+    return c !== null && c.emailIdentique === true && e.expediteur.authentifie === true && e.expediteur.replyToDifferent === false;
+  },
+  // T59 : aucun signal, sauf `verifications_deja_faites` que le mot « point relais » lève (SIG_VERIFICATIONS) et qui n'a pas de sens avant l'expédition ;
+  // les signaux bloquants du suivi (événement du transporteur, autre commande, santé) ont déjà arrêté le routeur.
+  aucun_signal_hors_verifications: (_e, f) => Array.isArray(f.signaux) && f.signaux.every((x) => x === 'verifications_deja_faites'),
+  // T51 : commande livrée (état Futurlog 90, tous ses colis).
+  commande_livree: (e, f) => {
+    const c = commandeLue(e, f);
+    return c !== null && c.etat === 90 && c.etatsColis.length > 0 && c.etatsColis.every((x) => x === 90);
+  },
+  // T59 : état Futurlog 25 ou 30 (avant remise au transporteur), tous les colis, aucune expédition Shopify.
+  commande_avant_remise: (e, f) => {
+    const c = commandeLue(e, f);
+    return c !== null && [25, 30].includes(c.etat) && c.etatsColis.every((x) => x === 25 || x === 30) && c.fulfillment === 'UNFULFILLED';
+  },
+  // T59 : livraison Mondial Relay (CarrierCode MRE, docs/flux-livre-non-recu.md §5 ; même préfixe que la branche livre_non_recu_mondial_relay).
+  mondial_relay: (e, f) => {
+    const c = commandeLue(e, f);
+    return c !== null && typeof c.carrierCode === 'string' && c.carrierCode.startsWith('MRE');
+  },
+  // T51 : pays de livraison de la table fermée des pays tiers (PAYS_LIVRAISON, réglage pays_tiers_douane) ; pays absent ou non listé : faux.
+  pays_livraison_tiers: (e, f) => valeurDe('pays_livraison_ancre', e, f) !== null,
+  // Aucun mot de paiement fait, de montant ni de plainte (refus `paiement_ou_plainte` de vetosFaq, sans les autres refus de la FAQ).
+  sans_paiement_ni_plainte: (_e, f) => Array.isArray(f.vetosTexte) && !f.vetosTexte.includes('paiement_ou_plainte'),
+  // T33, T76 : aucun mot de douane ni d'express.
+  sans_douane_ni_express: (_e, f) => motLu(f, 'douane') === false && motLu(f, 'express') === false,
+  // T51 : le message parle de douane.
+  douane_ecrite: (_e, f) => motLu(f, 'douane') === true,
+  // T36, T37 : le message parle de formation.
+  formation_ecrite: (_e, f) => motLu(f, 'formation') === true,
+  // T37 : aucun mot de partenariat, de tarif professionnel ni de revente.
+  sans_partenariat_ni_revente: (_e, f) => motLu(f, 'partenariat_revente') === false,
+  // T33 : un des noms renseignés du pays livré est écrit (noms_reconnus_zone_livree).
+  zone_livree_ecrite: (_e, f) => nomEcrit(f, 'noms_reconnus_zone_livree'),
+  // T76 : un nom renseigné de la zone principale ou de ses îles est écrit.
+  zone_ou_iles_ecrite: (_e, f) => nomEcrit(f, 'noms_reconnus_zone_principale') || nomEcrit(f, 'noms_reconnus_iles'),
+  // T39 : une ligne de la commande porte un produit de gamme_video (titre du catalogue, comparé replié et entier).
+  commande_porte_gamme_video: (e, f) => {
+    const c = commandeLue(e, f);
+    const titres = valeur(e, 'gamme_video');
+    if (c === null || titres === null || !Array.isArray(c.lignes)) return false;
+    const voulus = new Set(titres.map((t) => plier(t).trim()));
+    return c.lignes.some((l) => typeof l === 'string' && voulus.has(plier(l).trim()));
+  },
+  // T69 remplace T70 une fois ses gammes renseignées (registre H10) : l'une ou l'autre, jamais les deux. Valeurs non posées : les deux faux.
+  gammes_distribution_renseignees: (e) => valeur(e, 'gammes_distribution_ouvertes') !== null,
+  gammes_distribution_vides: (e) => e.contexte.valeursRenseignees !== undefined && e.contexte.valeursRenseignees !== null && valeur(e, 'gammes_distribution_ouvertes') === null,
 };
 
 // Faits de forme attendue (posés par le routeur) : sinon, aucune condition n'est évaluable.

@@ -64,7 +64,7 @@ les noms. Privilégier un accès restreint : app Shopify « Brow.X SAV » limit�
 accordée ; chaque action dépend de sa position dans l'application et de sa preuve du premier appel, H13), clé Claude
 dédiée avec plafond de dépense, boîte Workspace dédiée (lecture, étiquettes, envoi : l'autonomie exige l'envoi).
 Futurlog : clé API + identifiant, en-têtes `X-FuturLog-Login` / `X-FuturLog-Key` (jamais le mode où la clé est dans l'URL) ;
-l'utilisateur doit avoir accès au support dans MyFuturLog. La « session » (cookie) n'est plus nécessaire.
+l'utilisateur doit avoir accès au support dans MyFuturLog. L'API n'a pas besoin de session ; la lecture des tickets par le portail MyFuturLog (identifiant et mot de passe du portail, `FUTURLOG_PORTAIL_*`) ouvre une session (cookie) à chaque passage, jamais gardée.
 
 ## Preuve
 
@@ -79,7 +79,7 @@ Une leçon nouvelle tient ici en une ligne (20 au plus) ; la retirer dès qu'un 
 - Ce projet est aussi une étude de cas réelle en production : séparer `core` (commun à tout e-commerce) des connecteurs Brow.X, mesurer avant/après dès le premier jour, journaliser par cas avec export anonymisable (`docs/architecture.md`).
 - Futurlog : le format du login API varie selon le compte (`myriam.bendjillali`, ou l'e-mail pour la boîte SAV), et chaque utilisateur a sa propre clé ; une méthode refusée répond `E_METHOD_NOT_ALLOWED`, une paire fausse `E_UNKNOWN_USER_OR_KEY`.
 - Messages pour Brow.X : une seule question à la fois, phrases courtes, sans détail technique (demande de Cindy, 2026-10-29).
-- L'API Futurlog crée et relance des tickets mais ne les lit pas et n'a pas de webhook : la base locale est la source de vérité des tickets ouverts.
+- L'API Futurlog crée et relance des tickets mais ne les lit pas et n'a pas de webhook : la base locale reste la source de vérité des tickets ouverts par le service ; leur état chez Futurlog se lit au portail MyFuturLog (interface non documentée, `docs/flux-ou-est-mon-colis.md` §6 bis).
 - Lexiques : une alternative `a|b` vaut pour un seul jeton (« does not|do not work » est faux) ; les lexiques étrangers s'appliquent à tout message, donc aucune entrée ne doit être un mot français une fois repliée (« pain », « blister », « dont », « leer* » → « l'erreur »).
 - Un document d'équipe (mode d'emploi) se vérifie phrase par phrase contre le code, pas contre son ancien texte (41 écarts trouvés le 2026-11-13) ; toute variable lue par l'application figure dans `application/.env.example`.
 - Shopify : un horodatage de filtre (`created_at`, `updated_at`) va entre apostrophes (`horodatageRecherche`), sinon l'heure est ignorée et la fenêtre s'élargit à la veille (ventes comptées presque deux fois jusqu'au 2026-11-15) ; comparer un agrégat à `ordersCount` avant de l'afficher.

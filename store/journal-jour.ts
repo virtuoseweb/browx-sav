@@ -516,6 +516,7 @@ const LIBELLE_ALERTE: Readonly<Record<string, string>> = {
   passage_manquant: 'tournée manquante',
   controle_en_echec: 'contrôle en échec',
   envoi_en_attente: 'réponse en attente d’envoi',
+  portail_futurlog_en_echec: 'lecture des tickets Futurlog en échec',
 };
 
 // --- Fenêtre « depuis le dernier rapport » (jobs/recapitulatif.ts) ---

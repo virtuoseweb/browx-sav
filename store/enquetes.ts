@@ -120,15 +120,23 @@ export type IssueRattachement = 'rattache' | 'rattache_equipe' | 'rattache_const
 // quand même : la réponse de Futurlog reste à lire par une personne. `ctx` : passage et version du routeur de l'exception.
 // Lot V3a : un constat lu (`erreur_reconnue`, `adresse_modifiee`) ouvert (`constatLuOuvert`) n'écrit aucune exception (issue `rattache_constat`) ; fermé ou en ombre, il écrit
 // l'exception habituelle et `ctx.compter` reçoit `constat_lu_aurait_<statut>` (ce que le réglage aurait fait, mesuré avant l'ouverture).
+// Dossier d'un n° de ticket Futurlog : celui des tickets créés par le service qui portent ce n° ; aucun : inconnu ; deux dossiers : ambigu.
+// Partagé par les e-mails Futurlog (ci-dessous) et le relevé du portail (store/tickets-portail.ts).
+export async function dossierDuTicketFuturlog(db: Pick<Db, 'selectDistinct'>, ticket: string): Promise<number | 'ticket_inconnu' | 'ticket_ambigu'> {
+  const lus = await db.selectDistinct({ dossierId: tickets.dossierId }).from(tickets)
+    .where(and(eq(tickets.ticketFuturlog, ticket), isNotNull(tickets.dossierId)));
+  if (lus.length === 0) return 'ticket_inconnu';
+  if (lus.length > 1) return 'ticket_ambigu';
+  return lus[0]!.dossierId!;
+}
+
 export async function rattacherMailFuturlog(
   db: Db, m: { ticket: string; statut: StatutMailFuturlog; section?: SectionLue; messageGmail: string; recuLe: number },
   ctx: { passageId: number; versionRouteur: string; compter?: (nom: string) => void },
 ): Promise<IssueRattachement> {
-  const lus = await db.selectDistinct({ dossierId: tickets.dossierId }).from(tickets)
-    .where(and(eq(tickets.ticketFuturlog, m.ticket), isNotNull(tickets.dossierId)));
-  if (lus.length === 0) return 'ticket_inconnu';
-  if (lus.length > 1) return 'ticket_ambigu';
-  const dossierId = lus[0]!.dossierId!;
+  const lu = await dossierDuTicketFuturlog(db, m.ticket);
+  if (typeof lu === 'string') return lu;
+  const dossierId = lu;
   // CONVERSATION-EVENEMENT-FUTURLOG : un mail « resolue » neuf lève la réclamation ouverte de la conversation du dossier, dans la même transaction
   // (store/conversations.ts mailFuturlogResolu, clé unique `mail_futurlog:<id>`). Le contenu du mail n'est jamais lu comme une issue : l'équipe reprend.
   let aurait: string | null = null;

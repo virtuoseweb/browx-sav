@@ -17,6 +17,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import * as routeur from '../route.ts';
 import { GRAPHE, NOEUDS, SORTIES, cleDeSortie, MOTIFS_DU_GRAPHE, REGLES_DU_GRAPHE } from './graphe.ts';
 import { CATALOGUE } from './catalogue.ts';
+import { CODES_NOUVEAUX } from '../catalogue-modeles.ts';
 import { MODELES, ROUTES, SIGNAUX, SOUS_TYPES_LUS } from './types.ts';
 
 const lire = (chemin: string) => readFileSync(new URL(chemin, import.meta.url), 'utf8');
@@ -271,12 +272,15 @@ describe('graphe du routeur : couverture dans les deux sens', () => {
     for (const { source } of AUTRES) for (const k of clesDuSource(source)) code.add(k);
     const fiches = new Set(CATALOGUE.map((f) => cleDeSortie({ route: f.routeChoisie, code: f.code, motif: f.motifChoisi, regle: f.regleChoisie })));
     const moteur = clesDuGraphe(NOEUDS.filter((n) => n.moteur === true).flatMap((n) => n.sorties));
-    assert.equal(moteur.size, 1, 'T15 libre seul');
+    // T15 libre (lot V4) et les dix fiches des flux manquants (2026-11-22) : chaque fiche du catalogue que le routeur n'émet pas a son nœud, et lui seul.
+    assert.equal(moteur.size, CATALOGUE.filter((f) => !code.has(cleDeSortie({ route: f.routeChoisie, code: f.code, motif: f.motifChoisi, regle: f.regleChoisie }))).length);
+    assert.equal(moteur.size, 11, 'T15 libre et T33, T36, T37, T39, T51, T59, T69, T70, T71, T76');
     assert.deepEqual(ecart(moteur, fiches), [], 'nœud moteur sans fiche');
     assert.deepEqual(ecart(fiches, new Set([...code, ...moteur])), [], 'fiche sans nœud');
     for (const k of moteur) assert.ok(!code.has(k), `${k} : un nœud moteur est émis par le routeur`);
     // Le motif propre du moteur ne figure dans aucun appel du routeur (la provenance d'une ligne en dépend, jobs/actions.ts).
     assert.ok(!SOURCE_ROUTE.includes('question_produit_libre'));
+    for (const f of CATALOGUE.filter((x) => (CODES_NOUVEAUX as readonly string[]).includes(x.code))) assert.ok(!SOURCE_ROUTE.includes(`'${f.motifChoisi}'`), f.motifChoisi);
   });
 
   it('une sortie n\'a qu\'un nœud (une clé de base, un compteur)', () => {
@@ -303,7 +307,9 @@ describe('graphe du routeur : couverture dans les deux sens', () => {
       assert.ok(n.sorties.length > 0, n.id);
       for (const s of n.sorties) {
         assert.ok((ROUTES as readonly string[]).includes(s.route), s.motif);
-        if (s.code !== null) assert.ok(s.code in MODELES && s.route !== 'exception' && s.route !== 'aucune_action', s.motif);
+        // Flux manquants (2026-11-22) : un nœud « moteur » peut porter un code nouveau du registre (CODES_NOUVEAUX), jamais un nœud du routeur.
+        const codeConnu = s.code !== null && (s.code in MODELES || (n.moteur === true && (CODES_NOUVEAUX as readonly string[]).includes(s.code)));
+        if (s.code !== null) assert.ok(codeConnu && s.route !== 'exception' && s.route !== 'aucune_action', s.motif);
       }
     }
   });

@@ -6,11 +6,12 @@
 // codesValides) ; rien dans core/route.ts.
 // Les clés de sortie (route, motif, règle) sont celles des branches lexicales de core/route.ts : aucune clé nouvelle au graphe (core/route/graphe.ts).
 // Le champ s'appelle `code` (jamais celui des sorties du routeur) : core/route/graphe.test.ts lit les émissions du routeur dans tout core/route/.
-import { MODELES_CATALOGUE } from '../catalogue-modeles.ts';
-import type { ModeleCatalogue } from '../catalogue-modeles.ts';
+import { CODES_NOUVEAUX, MODELES_CATALOGUE } from '../catalogue-modeles.ts';
+import type { CodeNouveau, ModeleCatalogue } from '../catalogue-modeles.ts';
 import { REPONSES_RETIREES } from '../valeurs.ts';
 import { DESCRIPTION_SOURCE, estSource, SOURCES } from './sources.ts';
 import type { SourceVariable } from './sources.ts';
+import { MODELES } from './types.ts';
 import type { CodeMessage, Intention, Route } from './types.ts';
 
 // Interrupteur du moteur (Réglages, admin seul dans les deux sens) : seul `oui` ouvre ; absent ou toute autre valeur : coupé.
@@ -25,6 +26,10 @@ export const CONDITIONS = [
   'aucun_numero', 'aucune_famille', 'aucun_signal', 'sans_sous_type', 'expediteur_authentifie', 'sans_reply_to_different', 'sans_citation',
   'premier_message', 'aucune_commande_avant_message', 'historique_lu', 'aucun_remboursement', 'identite_confirmee', 'commande_ancree',
   'aucun_veto_texte', 'pays_tiers_liste', 'commande_payee',
+  // Flux manquants (Simon, 2026-11-22) : conditions de fait du registre H10, chacune un prédicat de core/route/conditions.ts.
+  'identite_voie1', 'aucun_signal_hors_verifications', 'commande_livree', 'commande_avant_remise', 'mondial_relay', 'pays_livraison_tiers', 'sans_paiement_ni_plainte', 'sans_douane_ni_express',
+  'douane_ecrite', 'formation_ecrite', 'sans_partenariat_ni_revente', 'zone_livree_ecrite', 'zone_ou_iles_ecrite', 'commande_porte_gamme_video',
+  'gammes_distribution_renseignees', 'gammes_distribution_vides',
 ] as const;
 export type CodeCondition = (typeof CONDITIONS)[number];
 
@@ -39,8 +44,25 @@ export const SOURCE_DE_VARIABLE: Readonly<Record<string, SourceVariable>> = {
 };
 export const fichesSourcees = (f: Pick<FicheModele, 'variables'>): boolean => Object.values(f.variables).every((source) => estSource(source));
 
+// Code d'une fiche : un code du routeur (T15, T19 à T22) ou, depuis le 2026-11-22, un code nouveau du registre H10 (core/catalogue-modeles.ts). Un code
+// nouveau choisi par le moteur sort en route idéale seulement (route du jour : exception, core/moteur.ts) tant que l'exécuteur ne le rend pas.
+export type CodeFiche = CodeMessage | CodeNouveau;
+export const estCodeNouveauFiche = (c: string): c is CodeNouveau => (CODES_NOUVEAUX as readonly string[]).includes(c);
+// Code nouveau que l'exécuteur sait rendre (jobs/actions.ts, rendreNouveauDe) : ses variables se relisent à l'envoi (prénom relu dans Shopify, n° de la
+// ligne). Une autre variable (T51 : pays de livraison) n'est pas gardée sur la ligne d'envoi : la fiche reste une route idéale (suite SOURCE-PAYS-ENVOI).
+const VARIABLES_RELUES_A_L_ENVOI: readonly string[] = ['prenom', 'numero_commande'];
+export const ficheRendueParLExecuteur = (f: Pick<FicheModele, 'code' | 'variables'>): boolean =>
+  !estCodeNouveauFiche(f.code) || Object.keys(f.variables).every((v) => VARIABLES_RELUES_A_L_ENVOI.includes(v));
+// Gabarit d'une fiche (Sortie.modele) : MODELES pour un code du routeur, le fichier du registre sans « .fr.md » pour un code nouveau.
+export function modeleDeFiche(c: CodeFiche): string {
+  if (!estCodeNouveauFiche(c)) return MODELES[c];
+  const m = MODELES_CATALOGUE.find((x) => x.code === c);
+  if (m === undefined) throw new Error(`catalogue : ${c} sans entrée au registre`);
+  return m.fichier.replace(/\.fr\.md$/, '');
+}
+
 export interface FicheModele {
-  code: CodeMessage;
+  code: CodeFiche;
   role: 'reponse' | 'question' | 'relance' | 'accuse';
   description: string; // ce que dit le modèle, montré à l'IA avec le code (jamais le texte du modèle)
   etapesEntree: readonly EtapeConversation[];
@@ -65,6 +87,21 @@ const FAQ: readonly CodeCondition[] = [
   'aucun_numero', 'aucune_famille', 'aucun_signal', 'sans_sous_type', 'expediteur_authentifie', 'sans_citation', 'premier_message', 'aucun_remboursement',
   'aucun_veto_texte',
 ];
+// Flux manquants (2026-11-22). Socle d'une réponse d'information du registre (« premier envoi du fil ; un seul sujet ; aucun signal de santé, d'allergie,
+// de défaut, de remboursement ni de réclamation ; expéditeur authentifié, ni réponse automatique, ni rebond » : les exclusions sont jouées avant) :
+// les conditions de la FAQ SANS `aucun_veto_texte` (ses refus « chiffre », « possessif », « plusieurs questions », « hors orientation » interdiraient
+// une commande, un pays ou une formation que ces fiches lisent), avec le seul refus de paiement ou de plainte.
+const INFO: readonly CodeCondition[] = [
+  'aucune_famille', 'aucun_signal', 'sans_sous_type', 'expediteur_authentifie', 'sans_reply_to_different', 'sans_citation', 'premier_message',
+  'aucun_remboursement', 'sans_paiement_ni_plainte',
+];
+// Sans commande : aucun n° et aucune commande de l'expéditrice avant le message, historique lu (échec fermé).
+const SANS_COMMANDE: readonly CodeCondition[] = ['aucun_numero', 'aucune_commande_avant_message', 'historique_lu'];
+// Avec commande : n° fort ancré, identité confirmée par la voie 1 (registre : « en voie 2 ou 3, la demande va à l'équipe »).
+const AVEC_COMMANDE: readonly CodeCondition[] = ['commande_ancree', 'identite_confirmee', 'identite_voie1'];
+const fiche = (f: Omit<FicheModele, 'etapesEntree' | 'operations' | 'routeChoisie' | 'atteignable'>): FicheModele =>
+  ({ ...f, etapesEntree: ['initiale'], operations: [], routeChoisie: 'modele_brow_x', atteignable: true });
+const REGLE = (code: string) => `§3.1 moteur, ${code} (flux manquants, 2026-11-22)`;
 
 export const CATALOGUE: readonly FicheModele[] = [
   // Lot V4 (D-V4) : T15 entre au catalogue pour une question libre sur un produit (sans formulaire : le routeur ne la lit que par la catégorie du formulaire,
@@ -100,6 +137,65 @@ export const CATALOGUE: readonly FicheModele[] = [
     variables: {}, operations: [], processusAttendu: ['information_produit', 'redirection', 'autre'],
     routeChoisie: 'modele_brow_x', motifChoisi: 'orientation_commande_site', regleChoisie: '§3.1 autre_sav, T22 (lot 12, 2026-11-17)', atteignable: true, porteNumeroLienOuPrenom: false,
   },
+  // --- Flux manquants (Simon, 2026-11-22, « construis tous les flux manquants ») : textes de templates/ tels quels, conditions du registre H10 en
+  // prédicats. Une fiche dont le texte garde un {A_RENSEIGNER:…} ne part jamais (H10 : moteur_valeur_a_renseigner) ; une fiche dont une condition lit une
+  // valeur de condition (noms à reconnaître, produits) n'est admissible qu'avec cette valeur posée (Contexte.valeursRenseignees). Motifs propres, jamais
+  // émis par le routeur (nœuds « moteur » de core/route/graphe.ts).
+  fiche({
+    code: 'T33', role: 'reponse', description: 'livraison dans un pays précis : oui, nous livrons ce pays (sans prix ni délai)', intentions: ['autre_sav'],
+    conditions: [...INFO, ...SANS_COMMANDE, 'sans_douane_ni_express', 'zone_livree_ecrite'], variables: {},
+    processusAttendu: ['information_produit', 'autre'], motifChoisi: 'livraison_zone_oui', regleChoisie: REGLE('T33'), porteNumeroLienOuPrenom: false,
+  }),
+  fiche({
+    code: 'T76', role: 'reponse', description: 'livraison vers une zone et ses îles : zones desservies, frais et délai indicatif', intentions: ['autre_sav'],
+    conditions: [...INFO, ...SANS_COMMANDE, 'sans_douane_ni_express', 'zone_ou_iles_ecrite'], variables: {},
+    processusAttendu: ['information_produit', 'autre'], motifChoisi: 'livraison_zone_et_iles', regleChoisie: REGLE('T76'), porteNumeroLienOuPrenom: false,
+  }),
+  fiche({
+    code: 'T36', role: 'question', description: 'accès à une formation achetée, aucune commande trouvée : demande du n° de commande', intentions: ['autre_sav'],
+    conditions: [...INFO, ...SANS_COMMANDE, 'formation_ecrite'], variables: {},
+    processusAttendu: ['demande_precision', 'information_produit'], motifChoisi: 'formation_commande_introuvable', regleChoisie: REGLE('T36'), porteNumeroLienOuPrenom: false,
+  }),
+  fiche({
+    code: 'T37', role: 'reponse', description: 'comment se former à une technique : orientation vers un organisme de formation', intentions: ['autre_sav'],
+    conditions: [...INFO, ...SANS_COMMANDE, 'formation_ecrite', 'sans_partenariat_ni_revente'], variables: {},
+    processusAttendu: ['information_produit', 'redirection', 'autre'], motifChoisi: 'orientation_formation', regleChoisie: REGLE('T37'), porteNumeroLienOuPrenom: false,
+  }),
+  fiche({
+    code: 'T39', role: 'reponse', description: 'question d\'usage d\'un produit commandé : vidéo du protocole de sa gamme', intentions: ['autre_sav'],
+    conditions: [...INFO, ...AVEC_COMMANDE, 'commande_porte_gamme_video'], variables: { prenom: 'prenom_voie1' },
+    processusAttendu: ['information_produit', 'autre'], motifChoisi: 'faq_usage_video', regleChoisie: REGLE('T39'), porteNumeroLienOuPrenom: true,
+  }),
+  // T51 : la cliente parle de frais de douane payés ; le refus de paiement de la FAQ n'y est pas (« payé » est l'objet même de la demande).
+  fiche({
+    code: 'T51', role: 'reponse', description: 'frais de douane payés à la livraison hors Union européenne : ils restent à la charge du destinataire', intentions: ['autre_sav'],
+    conditions: ['aucune_famille', 'aucun_signal', 'sans_sous_type', 'expediteur_authentifie', 'sans_reply_to_different', 'sans_citation', 'premier_message',
+      'aucun_remboursement', ...AVEC_COMMANDE, 'commande_livree', 'pays_livraison_tiers', 'douane_ecrite'],
+    variables: { prenom: 'prenom_voie1', pays_livraison: 'pays_livraison_ancre' },
+    processusAttendu: ['information_produit', 'autre'], motifChoisi: 'douane_a_charge_destinataire', regleChoisie: REGLE('T51'), porteNumeroLienOuPrenom: true,
+  }),
+  fiche({
+    code: 'T59', role: 'reponse', description: 'changer de point relais Mondial Relay avant l\'expédition : plus modifiable, livraison au point indiqué', intentions: ['point_relais'],
+    conditions: ['aucune_famille', 'aucun_signal_hors_verifications', 'sans_sous_type', 'expediteur_authentifie', 'sans_reply_to_different', 'sans_citation',
+      'premier_message', 'aucun_remboursement', 'sans_paiement_ni_plainte', ...AVEC_COMMANDE, 'commande_avant_remise', 'mondial_relay'],
+    variables: { prenom: 'prenom_voie1', numero_commande: 'numero_commande_ancre' },
+    processusAttendu: ['point_relais', 'modification_commande'], motifChoisi: 'point_relais_non_modifiable', regleChoisie: REGLE('T59'), porteNumeroLienOuPrenom: true,
+  }),
+  fiche({
+    code: 'T69', role: 'question', description: 'demande de distribution ou de revente : gammes ouvertes, présentation du projet demandée', intentions: ['hors_perimetre'],
+    conditions: [...INFO, 'aucun_numero', 'gammes_distribution_renseignees'], variables: {},
+    processusAttendu: ['redirection', 'autre'], motifChoisi: 'distribution_gammes', regleChoisie: REGLE('T69'), porteNumeroLienOuPrenom: false,
+  }),
+  fiche({
+    code: 'T70', role: 'question', description: 'demande de distribution ou de revente : informations sur l\'activité et le projet demandées', intentions: ['hors_perimetre'],
+    conditions: [...INFO, 'aucun_numero', 'gammes_distribution_vides'], variables: {},
+    processusAttendu: ['redirection', 'autre'], motifChoisi: 'distribution_infos', regleChoisie: REGLE('T70'), porteNumeroLienOuPrenom: false,
+  }),
+  fiche({
+    code: 'T71', role: 'question', description: 'tarifs professionnels ou achat en gros d\'une structure qui forme ou exerce, sans revente : présentation demandée', intentions: ['hors_perimetre'],
+    conditions: [...INFO, 'aucun_numero'], variables: {},
+    processusAttendu: ['redirection', 'autre'], motifChoisi: 'partenariat_infos', regleChoisie: REGLE('T71'), porteNumeroLienOuPrenom: false,
+  }),
 ];
 
 // --- Catalogue H10 (tranche 3a) : les autres modèles, présents mais non admissibles ---

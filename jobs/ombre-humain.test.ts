@@ -885,6 +885,10 @@ describe('ombre : réponse tirée de la base de connaissance', () => {
 const FERMES: ReglagesRouteur = {
   piecesOuvertes: false, manqueParLignes: false, renvoiSurManque: false, moteurEnvoi: false, brouillonsOuverts: [], reglagesReponses: { reponseReclamation: false, clotureFormule: false },
 };
+// Défauts lus en base vide depuis le 2026-11-22 (Simon) : brouillons T19 à T22 ouverts, suite après pièces ouverte, aucun flux coupé, aucune valeur.
+const DEFAUTS: ReglagesRouteur = {
+  ...FERMES, piecesOuvertes: true, brouillonsOuverts: ['T19', 'T20', 'T21', 'T22'], fluxCoupes: [], suitePiecesSansValidation: true, valeursRenseignees: {},
+};
 describe('ombre : réglages de décision de la vague 3 (R10B-OMBRE-REGLAGE)', () => {
   const AUTH = { 'authentication-results': 'mx.google.com; dmarc=pass (p=NONE) header.from=exemple.test' };
   const manque: SortieClassifieur = { ...nonRecu, intention: 'erreur_preparation', numero: '15400', passages: ['il manque un produit dans ma commande'] };
@@ -950,10 +954,13 @@ describe('ombre : réglages de décision de la vague 3 (R10B-OMBRE-REGLAGE)', ()
     assert.equal(versions[0]![0], true);
   });
 
-  it('parametresDesReglages : les quatre réglages de décision, tels que lus (moteur_envoi reste hors des paramètres)', () => {
-    const r: ReglagesRouteur = { piecesOuvertes: true, manqueParLignes: true, renvoiSurManque: true, moteurEnvoi: true, brouillonsOuverts: ['T21'], reglagesReponses: { reponseReclamation: true, clotureFormule: true } };
-    assert.deepEqual(parametresDesReglages(r), { reglagesReponses: { reponseReclamation: true, clotureFormule: true }, manqueParLignes: true, renvoiSurManque: true, brouillonsOuverts: ['T21'] });
-    assert.deepEqual(parametresDesReglages(FERMES), { reglagesReponses: { reponseReclamation: false, clotureFormule: false }, manqueParLignes: false, renvoiSurManque: false, brouillonsOuverts: [] });
+  it('parametresDesReglages : les quatre réglages de décision et les parcours (flux coupés, suite des pièces, valeurs), tels que lus (moteur_envoi reste hors des paramètres)', () => {
+    const r: ReglagesRouteur = { piecesOuvertes: true, manqueParLignes: true, renvoiSurManque: true, moteurEnvoi: true, brouillonsOuverts: ['T21'], reglagesReponses: { reponseReclamation: true, clotureFormule: true },
+      fluxCoupes: ['flux_2'], suitePiecesSansValidation: true, valeursRenseignees: { gamme_video: ['Gamme fictive'] } };
+    assert.deepEqual(parametresDesReglages(r), { reglagesReponses: { reponseReclamation: true, clotureFormule: true }, manqueParLignes: true, renvoiSurManque: true, brouillonsOuverts: ['T21'],
+      parcours: { fluxCoupes: ['flux_2'], suitePiecesSansValidation: true, valeursRenseignees: { gamme_video: ['Gamme fictive'] } } });
+    assert.deepEqual(parametresDesReglages(FERMES), { reglagesReponses: { reponseReclamation: false, clotureFormule: false }, manqueParLignes: false, renvoiSurManque: false, brouillonsOuverts: [],
+      parcours: { fluxCoupes: [], suitePiecesSansValidation: false, valeursRenseignees: {} } });
     for (const un of [{ reglagesReponses: { reponseReclamation: true, clotureFormule: false } }, { reglagesReponses: { reponseReclamation: false, clotureFormule: true } }]) {
       assert.notDeepEqual(parametresDesReglages({ ...FERMES, ...un }), parametresDesReglages(FERMES));
     }
@@ -1042,7 +1049,8 @@ describe('route d\'ombre sur Postgres (depsReelles, vrai stockage)', { skip: URL
     assert.deepEqual((await base.sql`select decision_id, source, intention, sous_categorie from sous_categories`).map((x) => [x.decision_id, x.source, x.sous_categorie]), [[id, 'ombre', null]]);
     assert.deepEqual((await base.sql`select decision_id, essais from essais_ombre`).map((e) => [e.decision_id, e.essais]), [[id, 1]], 'une tentative notée');
     const [l] = await base.db.select().from(routesOmbre);
-    const version = versionDuRouteur(undefined, await empreinteOmbre(base.db));
+    // Version de l'ombre : réglages de décision lus comme le passage (défauts du 2026-11-22 compris : brouillons ouverts, suite après pièces ouverte).
+    const version = versionDuRouteur(undefined, await empreinteOmbre(base.db, undefined, undefined, false, await lireReglagesDuRouteur(base.db)));
     assert.deepEqual([l!.decisionId, l!.route, l!.codeMessage, l!.memeMessage, l!.versionOmbre, l!.versionDecision, l!.reponseEquipeGmailId], [id, 'modele_brow_x', 'T6', true, version, 'routeur-reel', 'a-e1']);
     const [p] = await base.sql`select statut, comptes from passages where id = ${l!.passageId}`;
     assert.equal(p!.statut, 'reussi');
@@ -1266,16 +1274,18 @@ describe('route d\'ombre sur Postgres (depsReelles, vrai stockage)', { skip: URL
       await base.sql`truncate appels_ia, reponses_base, connaissance_versions, connaissance_entrees, connaissance_questions restart identity cascade`;
     }
   });
-  it('moteur : un marqueur dans le texte actif de T21 (base) le rend incomplet ; sans version, aucun incomplet', async () => {
+  it('moteur : un marqueur dans le texte actif de T21 (base) le rend incomplet ; sans version, seules les fiches dont le fichier garde une valeur à renseigner (T33, T37, T39, T69, T76)', async () => {
     try {
       await base.sql`insert into parametres (cle, valeur) values ('moteur_actif', 'oui')`;
       const lire = () => depsReelles(base, BOITE, async () => { throw new Error('jamais lu'); }, () => {}).moteur!();
-      assert.deepEqual([...((await lire()).incomplets ?? ['absent'])], [], 'fichiers seuls : aucun incomplet');
+      // Flux manquants (2026-11-22) : textes de templates/ tels quels, valeurs {A_RENSEIGNER:…} non inventées ; ces fiches restent « valeur à renseigner », jamais envoyées.
+      const FICHIERS_INCOMPLETS = ['T33', 'T37', 'T39', 'T69', 'T76'];
+      assert.deepEqual([...((await lire()).incomplets ?? ['absent'])].sort(), FICHIERS_INCOMPLETS, 'fichiers seuls : les fiches aux valeurs à renseigner');
       const md = readFileSync(join(RACINE, 'templates', 'client-boutique-physique.fr.md'), 'utf8').replace('L’équipe Brow.X Professionnel ✨', '{A_RENSEIGNER:essai}\nL’équipe Brow.X Professionnel ✨');
       assert.ok(md.includes('{A_RENSEIGNER:essai}'));
       await base.sql`delete from modeles_versions where code = 'T21'`;
       await base.sql`insert into modeles_versions (code, contenu, empreinte, auteur, active) values ('T21', ${md}, ${'0'.repeat(64)}, 'essai@exemple.test', true)`;
-      assert.deepEqual([...((await lire()).incomplets ?? [])], ['T21']);
+      assert.deepEqual([...((await lire()).incomplets ?? [])].sort(), [...FICHIERS_INCOMPLETS, 'T21'].sort());
     } finally {
       await base.sql`delete from modeles_versions where code = 'T21'`;
     }
@@ -1391,12 +1401,17 @@ describe('route d\'ombre sur Postgres (depsReelles, vrai stockage)', { skip: URL
     ['renvois_valeur_max_jour_centimes', '10000'], ['renvois_max_par_demandeur_90_jours', '2'], ['moteur_actif', 'oui'], ['moteur_envoi', 'envoi'],
     ['brouillons_ouverts', 'T21,T22'], ['reponse_reclamation_en_cours', 'auto'], ['cloture_sur_remerciement', 'auto'], ['lecture_pieces_active', 'non'],
   ];
-  it('lireReglagesDuRouteur : tout fermé en base vide ; chaque réglage posé est lu ; une position illisible lève (jamais une position supposée)', async () => {
-    assert.deepEqual(await lireReglagesDuRouteur(base.db), { ...FERMES, piecesOuvertes: true });
+  it('lireReglagesDuRouteur : base vide = défauts (fermés, sauf ce que Simon a ouvert le 2026-11-22) ; chaque réglage posé est lu ; une position illisible lève (jamais une position supposée)', async () => {
+    assert.deepEqual(await lireReglagesDuRouteur(base.db), DEFAUTS);
     for (const [cle, valeur] of OUVERTS) await base.db.insert(s.parametres).values({ cle, valeur });
     assert.deepEqual(await lireReglagesDuRouteur(base.db), {
       piecesOuvertes: false, manqueParLignes: true, renvoiSurManque: true, moteurEnvoi: true, brouillonsOuverts: ['T21', 'T22'], reglagesReponses: { reponseReclamation: true, clotureFormule: true },
+      fluxCoupes: [], suitePiecesSansValidation: true, valeursRenseignees: {},
     });
+    // Flux coupé et suite après pièces fermée : lus.
+    await base.db.insert(s.parametres).values([{ cle: 'marche_flux_3', valeur: 'arret' }, { cle: 'suite_pieces_sans_validation', valeur: 'non' }]);
+    const lus = await lireReglagesDuRouteur(base.db);
+    assert.deepEqual([lus.fluxCoupes, lus.suitePiecesSansValidation], [['flux_3'], false]);
     await base.sql`update parametres set valeur = 'peut-etre' where cle = 'cloture_sur_remerciement'`;
     await assert.rejects(lireReglagesDuRouteur(base.db), /deux positions : valeur inconnue/);
   });
@@ -1418,9 +1433,10 @@ describe('route d\'ombre sur Postgres (depsReelles, vrai stockage)', { skip: URL
     const HORS = ['routes_ombre', 'essais_ombre', 'passages', 'sous_categories', 'simulations', 'appels_ia', 'gestes', 'parametres'];
     // 1. Fermé (défaut) : commande_incomplete_r10, version d'avant.
     assert.equal((await lancer()).issue, 'fait');
-    const fermee = versionDuRouteur(undefined, await empreinteOmbre(base.db, true, undefined, false, { ...FERMES, piecesOuvertes: true }));
+    const fermee = versionDuRouteur(undefined, await empreinteOmbre(base.db, true, undefined, false, DEFAUTS));
     assert.deepEqual(await simu(), [['exception', null, 'commande_incomplete_r10', fermee]]);
-    assert.equal(fermee, versionDuRouteur(undefined, await empreinteOmbre(base.db)), 'tout fermé : la version d\'avant');
+    // Depuis le 2026-11-22, les défauts ne sont plus « tout fermé » (brouillons ouverts, suite après pièces ouverte) : leur version diffère de celle d'avant.
+    assert.notEqual(fermee, versionDuRouteur(undefined, await empreinteOmbre(base.db)), 'défauts du 2026-11-22 : une version neuve');
     // 2. Manque ouvert par l'administration, par le verbe du magasin : T4, nouvelle version, cible reprise.
     await base.sql`delete from essais_ombre`;
     const { changerReglage } = await import('../store/reglages.ts');

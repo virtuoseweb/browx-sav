@@ -7,6 +7,7 @@ import postgres from 'postgres';
 import { estCodeRelance } from '../core/conversation.ts';
 import { hmac } from '../core/hachage.ts';
 import { ecritureProtegee } from '../core/gestes-positions.ts';
+import { FLUX, cleMarche, fluxDeDecision, marcheDeValeur } from '../core/flux.ts';
 import { MESSAGES_ATTENTE, ROUTES, VARIANTE_MOTEUR } from '../core/route/types.ts';
 import type { Contexte, Entree, EtatFil, ReclamationLue, Sortie, SortieClassifieur } from '../core/route/types.ts';
 import { ticketSansReponseSql } from './conversations.ts';
@@ -191,38 +192,9 @@ export async function lirePlafondEnvois(db: Db): Promise<number> {
 // Absent = position sûre : flux en ombre, cron en ombre, envoi coupé, disjoncteur fermé. Valeur inconnue : erreur, jamais une
 // position supposée. Clés : `mode_cron`, `envoi_actif`, `mode_<flux>` et `disjoncteur_<flux>` (`mode_flux_1`, `disjoncteur_flux_4`).
 
-// Flux d'une route : préfixe flux_N (flux_1_A2 et flux_1_C donnent flux_1). Route hors flux (modele_brow_x, exception,
-// aucune_action) : null ; fluxDeDecision lui donne un flux d'après le code du message.
-export function fluxDeRoute(route: string): string | null {
-  return /^(flux_\d+)(?:_|$)/.exec(route)?.[1] ?? null;
-}
-
-// Flux d'une décision d'envoi quand sa route n'en porte pas (modele_brow_x : T6, e-mail A du flux 4 ; T9, demande de précision,
-// tous flux). Tranché par la décision G1 de Simon du 2026-11-16 (docs/propositions-brow-x.md section G, ex-« décision à confirmer par Simon ») :
-// ce qui retient un envoi, c'est le réglage (ombre par défaut) et l'interrupteur général, pas le modèle. T9 n'a pas de flux : clé 'precision'
-// (mode_precision, disjoncteur_precision), réglée à part.
-export const FLUX_DU_CODE: Readonly<Record<string, string>> = {
-  T1: 'flux_1', T2: 'flux_1', T3: 'flux_2', T4: 'flux_3', T5: 'flux_3', T6: 'flux_4', T7: 'flux_4', T8: 'flux_4', T9: 'precision',
-  // T10 à T12 (cas A, B et point relais du flux 1, branchés le 2026-11-15) : sans flux, leur mode effectif serait l'ombre pour toujours et
-  // aucun brouillon ne serait créé. Ouverts le 2026-11-16 (aucune liste fermée, décision G1) : retenus comme T1 par mode_cron, mode_flux_1
-  // et envoi_actif ; l'état et le lien de suivi sont relus à l'exécution (jobs/actions.ts, suiviPermis).
-  T10: 'flux_1', T11: 'flux_1', T12: 'flux_1',
-  // Lot 1 (2026-11-16) : déclarés, jamais émis par le routeur dans ce lot. T13 (commande trop avancée) lit les mêmes faits que T10 à T12 : flux 1.
-  // T15, T16, T18 : politiques que Brow.X peut ouvrir séparément (le flux 3 est l'erreur de produit, pas le produit défectueux). Clés absentes en
-  // base (mode_question_produit, mode_produit_defectueux, mode_partenariat) : ombre (modeDeValeur).
-  T13: 'flux_1', T15: 'question_produit', T16: 'produit_defectueux', T18: 'partenariat',
-  // Lot 12 (2026-11-17) : T19 lit les mêmes faits que T11 (flux 1) ; T20 à T22 sont des réponses de FAQ sans commande lue : question_produit, ombre si absent.
-  T19: 'flux_1', T20: 'question_produit', T21: 'question_produit', T22: 'question_produit',
-};
-
-// Route d'abord, sinon le code du message, mais seulement pour une route modele_brow_x : exception et aucune_action restent sans flux.
-export function fluxDeDecision(sortie: { route: string; codeMessage?: string | null }): string | null {
-  const parRoute = fluxDeRoute(sortie.route);
-  if (parRoute !== null) return parRoute;
-  return sortie.route === 'modele_brow_x' && sortie.codeMessage ? FLUX_DU_CODE[sortie.codeMessage] ?? null : null;
-}
-
-export const FLUX = [...new Set([...ROUTES.map(fluxDeRoute).filter((f) => f !== null), ...Object.values(FLUX_DU_CODE)])];
+// Flux d'une route et d'une décision, FLUX_DU_CODE et FLUX : source unique dans core/flux.ts (le routeur les lit pour l'interrupteur marche/arrêt
+// de chaque flux), réexportés ici pour leurs lecteurs.
+export { FLUX, FLUX_DU_CODE, fluxDeDecision, fluxDeRoute } from '../core/flux.ts';
 
 export function modeDeValeur(cle: string, valeur: string | null): ModePassage {
   if (valeur === null) return 'ombre';
@@ -232,11 +204,12 @@ export function modeDeValeur(cle: string, valeur: string | null): ModePassage {
 
 // Plafond : le plus bas du mode du passage et du mode du flux (ordre de MODES_PASSAGE) ; décision sans flux : ombre ; flux absent
 // de la table : ombre. Décision bloquée aujourd'hui (routeAujourdhui différente de la route : un brouillon de Brow.X (T19 à T22) que `brouillons_ouverts` ne nomme pas, core/route/types.ts brouillonFerme, ou CLOS) : au plus brouillon, jamais envoi.
+// Flux coupé par son interrupteur (diagnostic.fluxCoupe, core/flux.ts couperFlux) : ombre, ni brouillon ni envoi.
 export function modeEffectif(
-  passage: ModePassage, sortie: { route: string; routeAujourdhui: string; codeMessage?: string | null }, modesFlux: Record<string, ModePassage>,
+  passage: ModePassage, sortie: { route: string; routeAujourdhui: string; codeMessage?: string | null; diagnostic?: { fluxCoupe?: string } }, modesFlux: Record<string, ModePassage>,
 ): ModePassage {
   const flux = fluxDeDecision(sortie);
-  if (flux === null) return 'ombre';
+  if (flux === null || sortie.diagnostic?.fluxCoupe !== undefined) return 'ombre';
   const plafonds = [passage, modesFlux[flux] ?? 'ombre'];
   if (sortie.routeAujourdhui !== sortie.route) plafonds.push('brouillon');
   return MODES_PASSAGE[Math.min(...plafonds.map((m) => MODES_PASSAGE.indexOf(m)))]!;
@@ -274,11 +247,12 @@ export interface ReglagesEcriture {
   envoiActif: boolean; // envoi_actif : 'oui' seul l'ouvre
   modeFlux: ModePassage; // mode_<flux>
   disjoncteurOuvert: boolean; // disjoncteur_<flux> : 'ouvert' coupe le flux
+  fluxCoupe?: true; // marche_<flux> = 'arret' (interrupteur de l'écran des flux, core/flux.ts) ; absent : en marche
 }
 
 // Mode envoi de bout en bout : arrêt coupé, envoi actif, flux en envoi, disjoncteur fermé. Lu par jobs/actions.ts avant toute écriture externe
 // et par la fiche de validation de l'application (le ticket ne part pas tant que c'est faux).
-export const reglagesOuverts = (r: ReglagesEcriture): boolean => !r.arret && r.envoiActif && r.modeFlux === 'envoi' && !r.disjoncteurOuvert;
+export const reglagesOuverts = (r: ReglagesEcriture): boolean => !r.arret && r.envoiActif && r.modeFlux === 'envoi' && !r.disjoncteurOuvert && r.fluxCoupe !== true;
 
 function cleDeFlux(flux: string): string {
   if (!FLUX.includes(flux)) throw new Error('flux inconnu');
@@ -289,7 +263,7 @@ function cleDeFlux(flux: string): string {
 export function requeteReglagesAvantEcriture(db: Pick<Db, 'select'>, flux: string) {
   const f = cleDeFlux(flux);
   return db.select({ cle: parametres.cle, valeur: parametres.valeur }).from(parametres)
-    .where(inArray(parametres.cle, [CLE_INTERRUPTEUR, CLE_ENVOI_ACTIF, `mode_${f}`, `disjoncteur_${f}`]));
+    .where(inArray(parametres.cle, [CLE_INTERRUPTEUR, CLE_ENVOI_ACTIF, `mode_${f}`, `disjoncteur_${f}`, cleMarche(f)]));
 }
 
 
@@ -305,6 +279,7 @@ export function reglagesDeLignes(flux: string, lignes: { cle: string; valeur: st
     envoiActif: envoi === 'oui',
     modeFlux: modeDeValeur(`mode_${f}`, par.get(`mode_${f}`) ?? null),
     disjoncteurOuvert: disjoncteur === 'ouvert',
+    ...(marcheDeValeur(cleMarche(f), par.get(cleMarche(f)) ?? null) === 'arret' ? { fluxCoupe: true as const } : {}),
   };
 }
 
@@ -708,11 +683,13 @@ export async function ticketF1(db: Db, commandes: string[]): Promise<TicketF1> {
 // commande : le plus récent (cree_le, puis id) fait foi. `mailDepuis` : un mail Futurlog du même ticket (même dossier, même n° Futurlog) reçu après la
 // création, d'un statut autre que `recue` (l'accusé de Futurlog ne dit rien du fond). `t66Envoye` : une T66 de la commande planifiée, prévue, envoyée
 // ou ambiguë depuis la création du ticket (une T66 par réclamation), autre que l'envoi `saufEnvoi` (la ligne qui se relit elle-même à l'appel).
+// Relevé du portail MyFuturLog (migration 0061) : `mailDepuis` est vrai aussi quand le dernier message public du même n° de ticket, lu au portail, est
+// de Futurlog et postérieur à la création (Futurlog a répondu depuis notre dernier message). Aucune autre règle ne lit le portail.
 export function requeteReclamationsOuvertes(db: Pick<Db, 'select'>, commandes: string[], saufEnvoi?: number) {
   const sauf = saufEnvoi === undefined ? sqlBrut`` : sqlBrut` and "e"."id" <> ${saufEnvoi}`;
   return db.select({
     commande: tickets.commande, code: tickets.codeAction,
-    mailDepuis: sqlBrut<boolean>`exists (select 1 from "mails_futurlog" "m" where "m"."dossier_id" = "tickets"."dossier_id" and "m"."ticket_futurlog" = "tickets"."ticket_futurlog" and "m"."recu_le" > "tickets"."cree_le" and "m"."statut" <> 'recue')`,
+    mailDepuis: sqlBrut<boolean>`(exists (select 1 from "mails_futurlog" "m" where "m"."dossier_id" = "tickets"."dossier_id" and "m"."ticket_futurlog" = "tickets"."ticket_futurlog" and "m"."recu_le" > "tickets"."cree_le" and "m"."statut" <> 'recue') or exists (select 1 from "tickets_portail" "p" where "p"."ticket_futurlog" = "tickets"."ticket_futurlog" and "p"."dernier_auteur" = 'futurlog' and "p"."dernier_message_le" > "tickets"."cree_le"))`,
     t66Envoye: sqlBrut<boolean>`exists (select 1 from "envois" "e" where "e"."commande" = "tickets"."commande" and "e"."code_message" = 'T66' and "e"."statut" in ('planifie', 'prevu', 'envoye', 'ambigu') and coalesce("e"."envoye_le", "e"."cree_le") >= "tickets"."cree_le"${sauf})`,
   }).from(tickets)
     .where(and(inArray(tickets.commande, commandes), inArray(tickets.codeAction, ['F1', 'F2', 'F3']), eq(tickets.statut, 'cree'), sqlBrut.raw(ticketSansReponseSql('tickets'))))
