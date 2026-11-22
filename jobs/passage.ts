@@ -1779,7 +1779,7 @@ export async function main(argv: string[], env: Record<string, string | undefine
       // (aucun passage, jamais une position supposée).
       const reglages = await lireReglagesDuRouteur(base.db);
       const { piecesOuvertes, manqueParLignes, renvoiSurManque, moteurEnvoi, brouillonsOuverts } = reglages;
-      const versionRouteur = versionDuRouteur(undefined, await empreinteConfiguration(base.db, undefined, piecesOuvertes, manqueParLignes, renvoiSurManque, moteurEnvoi, brouillonsOuverts));
+      const versionRouteur = versionDuRouteur(undefined, await empreinteConfiguration(base.db, undefined, piecesOuvertes, manqueParLignes, renvoiSurManque, moteurEnvoi, brouillonsOuverts, reglages.reglagesReponses));
       const plan = planDuPassage(choix, mode, rejeu);
       const passageId = await demarrerPassage(base.db, mode, planifie, plan.marqueur);
       // Lot V4 : moteur du passage réel (hors rejeu : le rejeu ne planifie rien). Codes validés, valeurs à renseigner et plafond mensuel lus une fois ; plafond illisible :

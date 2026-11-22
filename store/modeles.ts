@@ -116,6 +116,7 @@ export async function modelesEffectifs(db: Pick<Db, 'select'>, dossier: URL = DO
 // la valeur déjà lue par l'appelant (une seule lecture par passage : l'empreinte et la décision voient la même) ; absente, lue ici.
 export async function empreinteConfiguration(
   db: Pick<Db, 'select'>, dossier: URL = DOSSIER_MODELES, piecesOuvertes?: boolean, manqueOuvert?: boolean, renvoiSurManque?: boolean, moteurEnvoi?: boolean, brouillons?: readonly string[],
+  reponses?: ReglagesRouteur['reglagesReponses'],
 ): Promise<string> {
   const modeles = await modelesEffectifs(db, dossier);
   const cles = FLUX.map((f) => `mode_${f}`);
@@ -123,7 +124,8 @@ export async function empreinteConfiguration(
     .map((l) => [l.cle, l.valeur]));
   return configurationEnTexte(modeles.map((m) => [m.code, m.empreinte]), [...cles.map((c): [string, string] => [c, modes.get(c) ?? '']), reglageLecturePieces(piecesOuvertes ?? await lecturePiecesOuverte(db)),
     ...reglageManqueParLignes(manqueOuvert ?? await manqueParLignesOuvert(db)), ...reglageRenvoiSurManque(renvoiSurManque ?? await renvoiSurManqueOuvert(db)),
-    ...reglageMoteurEnvoi(moteurEnvoi ?? await moteurEnvoiOuvert(db)), ...reglageBrouillonsOuverts(brouillons ?? await brouillonsOuverts(db))]);
+    ...reglageMoteurEnvoi(moteurEnvoi ?? await moteurEnvoiOuvert(db)), ...reglageBrouillonsOuverts(brouillons ?? await brouillonsOuverts(db)),
+    ...reglagesDesReponses(reponses ?? await reglagesReponsesLus(db))]);
 }
 
 // `moteur_envoi` (lot V4) : lu OUVERT seulement si `moteur_actif` vaut `oui` ET `moteur_envoi` vaut `envoi` (sans l'interrupteur, le réglage n'a aucun effet). Le passage réel
@@ -168,18 +170,24 @@ export async function lireReglagesDuRouteur(db: Pick<Db, 'select'>): Promise<Reg
   const renvoiSurManque = await renvoiSurManqueOuvert(db);
   const moteurEnvoi = await moteurEnvoiOuvert(db);
   const brouillons = await brouillonsOuverts(db);
+  return { piecesOuvertes, manqueParLignes, renvoiSurManque, moteurEnvoi, brouillonsOuverts: brouillons, reglagesReponses: await reglagesReponsesLus(db) };
+}
+// Positions de réponse (deux positions : `auto` ouvre, absent ou `coupe` ferme ; valeur inconnue : la lecture lève, jamais une position supposée).
+export async function reglagesReponsesLus(db: Pick<Db, 'select'>): Promise<ReglagesRouteur['reglagesReponses']> {
   const position = async (cle: string): Promise<boolean> => deuxPositionsDeValeur(cle, (await requeteParametre(db, cle))[0]?.valeur ?? null) === 'auto';
-  return {
-    piecesOuvertes, manqueParLignes, renvoiSurManque, moteurEnvoi, brouillonsOuverts: brouillons,
-    reglagesReponses: { reponseReclamation: await position(CLE_REPONSE_RECLAMATION), clotureFormule: await position(CLE_CLOTURE_FORMULE) },
-  };
+  return { reponseReclamation: await position(CLE_REPONSE_RECLAMATION), clotureFormule: await position(CLE_CLOTURE_FORMULE) };
 }
 // Entrées de la version de l'ombre pour les réglages de décision : seulement ouverts (fermés, rien : l'empreinte d'avant reste inchangée). `moteur_envoi` n'y entre pas :
 // il ne change que la date d'envoi, jamais la route ni l'étape, et l'ombre n'écrit jamais de date.
 export const reglagesDeDecision = (r: Pick<ReglagesRouteur, 'manqueParLignes' | 'renvoiSurManque' | 'brouillonsOuverts' | 'reglagesReponses'>): [string, string][] => [
   ...reglageManqueParLignes(r.manqueParLignes), ...reglageRenvoiSurManque(r.renvoiSurManque), ...reglageBrouillonsOuverts(r.brouillonsOuverts),
-  ...(r.reglagesReponses.reponseReclamation ? [[CLE_REPONSE_RECLAMATION, 'auto'] as [string, string]] : []),
-  ...(r.reglagesReponses.clotureFormule ? [[CLE_CLOTURE_FORMULE, 'auto'] as [string, string]] : []),
+  ...reglagesDesReponses(r.reglagesReponses),
+];
+// Positions de réponse ouvertes (`reponse_reclamation_en_cours`, `cloture_sur_remerciement`) : UNE liste pour l'empreinte du passage (empreinteConfiguration) et la version de l'ombre
+// (reglagesDeDecision) ; fermées, rien (l'empreinte d'avant reste inchangée). PASSAGE-EMPREINTE-REPONSES.
+export const reglagesDesReponses = (r: ReglagesRouteur['reglagesReponses']): [string, string][] => [
+  ...(r.reponseReclamation ? [[CLE_REPONSE_RECLAMATION, 'auto'] as [string, string]] : []),
+  ...(r.clotureFormule ? [[CLE_CLOTURE_FORMULE, 'auto'] as [string, string]] : []),
 ];
 
 // `manque_prouve_par_lignes` (lot R10b) : change T4 d'une commande au manque prouvé, donc la version. Fermé (défaut) : rien, l'empreinte d'avant reste

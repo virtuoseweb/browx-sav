@@ -116,7 +116,7 @@ Phase 7, état (lot L5a, 2026-11-12) : modèles versionnés en base, page `/mode
 - **Empreinte du modèle rendu** : à l'envoi, colonne additive `envois.modele_empreinte`, posée dans le même UPDATE que l'intention `prevu`
   (choix le plus simple ; une ligne rendue `planifie` par une limite de Gmail la garde jusqu'au `prevu` suivant). À la décision, par le champ
   existant `decisions.version_routeur` : `versionDuRouteur` (`jobs/passage.ts`) inclut l'empreinte des 14 modèles effectifs et des réglages
-  `mode_<flux>` (`empreinteConfiguration`), calculée une fois par passage après les migrations ; changer un modèle ou un mode change la version
+  `mode_<flux>` (`empreinteConfiguration`, qui reçoit aussi les réglages de décision ouverts, dont les positions `reponse_reclamation_en_cours` et `cloture_sur_remerciement` ; fermés, rien n'est ajouté), calculée une fois par passage après les migrations ; changer un modèle ou un mode change la version
   enregistrée (`deja_decide` ne dépend pas de la version : aucun fil n'est redécidé). La version est calculée au début du passage : le texte
   réellement rendu se lit dans `brouillons.modele_empreinte`, `tickets_simules.modele_empreinte` et `tickets.modele_empreinte` (F1 réel,
   remplacée à la reprise d'un ticket `echec`), écrits avec la ligne.

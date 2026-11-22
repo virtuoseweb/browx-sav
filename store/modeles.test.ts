@@ -428,10 +428,12 @@ describe('version du routeur : modèles effectifs et réglages de mode compris',
     // `manque_prouve_par_lignes` (R10b : absent, `non` ou valeur inconnue : fermé, rien dans l'empreinte ; `oui` : ouvert, une entrée de plus).
     // Sixième lecture (lot V2) : `renvoi_sur_manque_lignes` et `geste_renvoi` en une requête (lignes { cle, valeur }) ; ouvert seulement si le premier vaut
     // `oui` ET que le renvoi n'est pas coupé (position `confirme` ou `auto`) ; absent, coupé, valeur inconnue : fermé, rien dans l'empreinte.
+    // Neuvième et dixième lectures (PASSAGE-EMPREINTE-REPONSES) : `reponse_reclamation_en_cours` puis `cloture_sur_remerciement` (deux positions : `auto` ouvre, absent ou `coupe`
+    // ferme, valeur inconnue : la lecture lève) ; ouvertes, une entrée de plus chacune, fermées l'empreinte d'avant.
     // Septième et huitième lectures (lot V4) : `moteur_actif` et `moteur_envoi` (lignes { cle, valeur }), puis `brouillons_ouverts` ; ouverts seulement sous `oui` et
     // `envoi` (moteur), ou sous une liste canonique de codes de T19 à T22 ; absents, vides, valeur inconnue : fermés, rien dans l'empreinte.
-    const baseDe = (pieces: unknown[], manque: unknown[] = [], renvoi: unknown[] = [], moteur: unknown[] = [], brouillons: unknown[] = []) => {
-      const lectures: unknown[][] = [[], [], [], pieces, manque, renvoi, moteur, brouillons];
+    const baseDe = (pieces: unknown[], manque: unknown[] = [], renvoi: unknown[] = [], moteur: unknown[] = [], brouillons: unknown[] = [], reclamation: unknown[] = [], merci: unknown[] = []) => {
+      const lectures: unknown[][] = [[], [], [], pieces, manque, renvoi, moteur, brouillons, reclamation, merci];
       let i = 0;
       const lire = () => {
         const lignes = lectures[i++]!;
@@ -497,6 +499,18 @@ describe('version du routeur : modèles effectifs et réglages de mode compris',
     assert.notEqual(moteurOuvert, attendu);
     assert.notEqual(brouillonsT19T20, attendu);
     assert.notEqual(brouillonsT19T20, configurationEnTexte(modelesFichiers, [...modesVides, ['lecture_pieces_active', 'ouverte'], ['brouillons_ouverts', 'T19']]));
+    // PASSAGE-EMPREINTE-REPONSES : fermées (absentes, `coupe`) l'empreinte est celle d'avant ; chaque position ouverte la change, l'une sans l'autre, et les deux donnent
+    // une quatrième ; la même liste que la version de l'ombre (reglagesDesReponses) ; valeur déjà lue par l'appelant : aucune lecture de plus.
+    for (const ferme of [[], [{ valeur: 'coupe' }]]) assert.equal(await empreinteConfiguration(baseDe([], [], [], [], [], ferme, ferme)), attendu);
+    const reclamationOuverte = configurationEnTexte(modelesFichiers, [...modesVides, ['lecture_pieces_active', 'ouverte'], ['reponse_reclamation_en_cours', 'auto']]);
+    const merciOuvert = configurationEnTexte(modelesFichiers, [...modesVides, ['lecture_pieces_active', 'ouverte'], ['cloture_sur_remerciement', 'auto']]);
+    const lesDeux = configurationEnTexte(modelesFichiers, [...modesVides, ['lecture_pieces_active', 'ouverte'], ['reponse_reclamation_en_cours', 'auto'], ['cloture_sur_remerciement', 'auto']]);
+    assert.equal(await empreinteConfiguration(baseDe([], [], [], [], [], [{ valeur: 'auto' }])), reclamationOuverte);
+    assert.equal(await empreinteConfiguration(baseDe([], [], [], [], [], [], [{ valeur: 'auto' }])), merciOuvert);
+    assert.equal(await empreinteConfiguration(baseDe([], [], [], [], [], [{ valeur: 'auto' }], [{ valeur: 'auto' }])), lesDeux);
+    assert.equal(new Set([attendu, reclamationOuverte, merciOuvert, lesDeux]).size, 4, 'quatre empreintes distinctes');
+    assert.equal(await empreinteConfiguration(baseDe([], [], [], [], []), undefined, undefined, undefined, undefined, undefined, undefined, { reponseReclamation: true, clotureFormule: false }), reclamationOuverte, 'valeur déjà lue : aucune lecture');
+    await assert.rejects(empreinteConfiguration(baseDe([], [], [], [], [], [{ valeur: 'peut-etre' }])), /valeur inconnue/, 'une position inconnue lève, jamais une position supposée');
     // Valeurs déjà lues par l'appelant : aucune lecture de plus.
     assert.equal(await empreinteConfiguration(baseDe([], [], [], [], []), undefined, undefined, undefined, undefined, true), moteurOuvert);
     assert.equal(await empreinteConfiguration(baseDe([], [], [], [], []), undefined, undefined, undefined, undefined, undefined, ['T19', 'T20']), brouillonsT19T20);
@@ -514,7 +528,7 @@ describe('version du routeur : modèles effectifs et réglages de mode compris',
     // R10B-OMBRE-REGLAGE : tous les réglages de décision (pièces, manque, renvoi, moteur_envoi, brouillons, positions de réponse) sont lus par UNE fonction partagée avec
     // l'ombre, une seule fois, avant la version, et ces mêmes valeurs règlent le passage ; main ne lit plus aucun d'eux directement.
     const lecture = main.indexOf('const reglages = await lireReglagesDuRouteur(base.db);');
-    const version = main.indexOf('const versionRouteur = versionDuRouteur(undefined, await empreinteConfiguration(base.db, undefined, piecesOuvertes, manqueParLignes, renvoiSurManque, moteurEnvoi, brouillonsOuverts));');
+    const version = main.indexOf('const versionRouteur = versionDuRouteur(undefined, await empreinteConfiguration(base.db, undefined, piecesOuvertes, manqueParLignes, renvoiSurManque, moteurEnvoi, brouillonsOuverts, reglages.reglagesReponses));');
     assert.ok(version > main.indexOf('await appliquerMigrations(base.db);'));
     assert.ok(lecture > 0 && lecture < version);
     assert.equal((main.match(/lireReglagesDuRouteur\(/g) ?? []).length, 1);
