@@ -35,10 +35,10 @@
 }
 @media (max-width: 600px) {
   .md-texte { min-height: 260px; }
-  .md-boutons .bouton, .md-enregistrer, .md-version form .bouton { width: 100%; min-height: 44px; }
-  .md-lien { display: inline-flex; align-items: center; min-height: 44px; }
-  .md-editeur .rg-case { min-height: 44px; align-items: center; }
-  summary { min-height: 44px; display: flex; align-items: center; }
+  .md-boutons .bouton, .md-enregistrer, .md-version form .bouton { width: 100%; min-height: var(--cible-tactile); }
+  .md-lien { display: inline-flex; align-items: center; min-height: var(--cible-tactile); }
+  .md-editeur .rg-case { min-height: var(--cible-tactile); align-items: center; }
+  summary { min-height: var(--cible-tactile); display: flex; align-items: center; }
 }
 
 /* Lot L13 : à 320 px, ni le marqueur de la version active (auteur et date, `nowrap` du marqueur), ni le chemin du fichier du dépôt, ni l'empreinte ne doivent
@@ -96,11 +96,11 @@
 @media (max-width: 600px) {
   .rt-carte { padding: var(--e-4); }
   .rt-texte { min-height: 260px; }
-  .rt-ajout { min-height: 44px; }
+  .rt-ajout { min-height: var(--cible-tactile); }
   /* Parcours réel (2026-11-18, défaut 6) : champs des valeurs à renseigner à 44 px au téléphone (docs/design.md §8), comme les boutons. */
-  .rt-valeurs .champ { height: 44px; }
-  .rt-actions .bouton { flex: 1 1 100%; min-height: 44px; }
-  .rt-case { min-height: 44px; align-items: center; }
+  .rt-valeurs .champ { height: var(--cible-tactile); }
+  .rt-actions .bouton { flex: 1 1 100%; min-height: var(--cible-tactile); }
+  .rt-case { min-height: var(--cible-tactile); align-items: center; }
 }
 
 /* Réponses enregistrées par l'équipe (lot « Répondre ») : titre, auteur et date, texte, puis renommer et supprimer ; colonne unique sur téléphone. */
@@ -111,7 +111,7 @@
 .rt-equipe-actions { display: grid; gap: var(--e-3); }
 .rt-equipe-nom { flex: 1 1 240px; }
 @media (max-width: 600px) {
-  .rt-equipe-ligne .bouton, .rt-equipe-ligne .champ { min-height: 44px; }
+  .rt-equipe-ligne .bouton, .rt-equipe-ligne .champ { min-height: var(--cible-tactile); }
 }
 
 /* Catalogue H10 (tranche 3a) : filtre « Toutes / À compléter », compteur, et sous chaque réponse incomplète la liste de ce qu'il manque. */
@@ -120,7 +120,7 @@
 .ct-ligne { display: grid; gap: var(--e-1); }
 .ct-validation { max-width: 760px; display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-2) var(--e-4); }
 @media (max-width: 600px) {
-  .ct-validation .bouton { flex: 1 1 100%; min-height: 44px; }
+  .ct-validation .bouton { flex: 1 1 100%; min-height: var(--cible-tactile); }
 }
 /* « Partir d'une réponse enregistrée » (H12 c) : une ligne choix + bouton au-dessus du texte ; au téléphone, l'un sous l'autre. */
 .rt-depart { display: grid; gap: var(--e-1); margin-bottom: var(--e-3); }

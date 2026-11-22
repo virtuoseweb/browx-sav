@@ -74,7 +74,7 @@
   .canvas-etape::before { left: 11px; top: 24px; }
   .canvas-rang { width: 24px; height: 24px; }
   .canvas-noeuds { grid-template-columns: minmax(0, 1fr); }
-  .canvas-noeud-titre.canvas-lien, .canvas-sortie-lien, .canvas-sorties summary, .canvas-filtre-noeud a, .canvas-bande-repliee > summary { min-height: 44px; display: flex; align-items: center; }
-  .canvas-modele .canvas-lien { min-height: 44px; }
-  .canvas-filtre-noeud a { min-width: 44px; }
+  .canvas-noeud-titre.canvas-lien, .canvas-sortie-lien, .canvas-sorties summary, .canvas-filtre-noeud a, .canvas-bande-repliee > summary { min-height: var(--cible-tactile); display: flex; align-items: center; }
+  .canvas-modele .canvas-lien { min-height: var(--cible-tactile); }
+  .canvas-filtre-noeud a { min-width: var(--cible-tactile); }
 }

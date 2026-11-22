@@ -42,11 +42,11 @@
   .kc-tableau td { display: block; height: auto; padding: 0; border: 0; min-width: 0; max-width: none; }
   .kc-tableau .kc-question, .kc-tableau .kc-extrait { min-width: 0; max-width: none; }
   .kc-question-attente { grid-template-columns: minmax(0, 1fr); }
-  .kc-question-attente > .bouton { grid-column: 1; grid-row: auto; justify-self: stretch; min-height: 44px; }
-  .kc-formulaire .champ { min-height: 44px; }
-  .kc-formulaire .bouton, .kc-geste .bouton, .kc-ecarter > summary { min-height: 44px; }
+  .kc-question-attente > .bouton { grid-column: 1; grid-row: auto; justify-self: stretch; min-height: var(--cible-tactile); }
+  .kc-formulaire .champ { min-height: var(--cible-tactile); }
+  .kc-formulaire .bouton, .kc-geste .bouton, .kc-ecarter > summary { min-height: var(--cible-tactile); }
   .kc-mesures { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   /* Parcours réel du lot K/V (défaut 6) : liens de question et de source à 44 px de haut au doigt (docs/design.md), jamais 18 px. */
-  .kc-recent > a, .kc-tableau .kc-question a { display: flex; align-items: center; min-height: 44px; }
-  .kc-sources a { display: inline-flex; align-items: center; min-height: 44px; }
+  .kc-recent > a, .kc-tableau .kc-question a { display: flex; align-items: center; min-height: var(--cible-tactile); }
+  .kc-sources a { display: inline-flex; align-items: center; min-height: var(--cible-tactile); }
 }

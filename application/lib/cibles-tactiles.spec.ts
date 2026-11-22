@@ -3,7 +3,7 @@
 // l'équipe (liste des demandes, demande, vue cliente, Réglages) sont relevés dans le source (AST TypeScript), et chacun doit être couvert par une règle
 // du téléphone. La mesure en pixels est celle du parcours navigateur du lot (captures de nav-v5) ; cette spec garde la règle, pas la géométrie.
 // Mutants attendus (chacun fait échouer ce fichier) : jeton `--cible-tactile` à 40px ; règle commune retirée de globals.css ou privée de `.champ` ;
-// règle locale d'une classe d'action retirée (`.rg-lien` par exemple) ; `min-height: 32px` ajouté sur un lien ou un bouton sous 600 px.
+// règle locale d'une classe d'action retirée (`.rg-lien` par exemple) ; littéral `44px` réintroduit dans une feuille ; `min-height: 32px` ajouté sur un lien ou un bouton sous 600 px.
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -227,6 +227,33 @@ describe('cibles tactiles de 44 px sous 600 px (docs/design.md §8)', () => {
       return fautifs.length > 0 && visee ? [`${r.selecteur} { ${fautifs.map((p) => `${p}: ${r.decls.get(p)}`).join('; ')} }`] : [];
     });
     assert.deepEqual(petits, []);
+  });
+
+  it('aucune feuille ne garde de littéral 44px : toute cible passe par var(--cible-tactile), seul le jeton de :root porte la valeur', () => {
+    const litteraux = FEUILLES.flatMap((f) => readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').split('\n')
+      .flatMap((ligne, i) => (/\b44px\b/.test(ligne) && !/^\s*--cible-tactile:\s*44px;\s*$/.test(ligne) ? [`${f.replace(RACINE, '')}:${i + 1} ${ligne.trim().slice(0, 80)}`] : [])));
+    assert.deepEqual(litteraux, []);
+  });
+
+  // Revue adverse de la vague 7 : les règles locales passent par le jeton ; une redéfinition de --cible-tactile (sous .contenu, sur une classe, dans un @media ou un
+  // style en ligne) réduirait toutes les cibles sans qu'aucun autre test échoue. Le jeton n'est déclaré qu'une fois : :root de globals.css, sans media.
+  it('--cible-tactile n\'est déclaré qu\'une fois, dans :root de globals.css hors media : aucune autre règle, feuille ni style en ligne ne le redéfinit', () => {
+    const declarations = REGLES.filter((r) => r.decls.has('--cible-tactile')).map((r) => `${r.feuille.replace(RACINE, '')} ${r.media} ${r.selecteur}`.replace(/\s+/g, ' '));
+    assert.deepEqual(declarations, ['app/globals.css :root']);
+    const brutes = FEUILLES.flatMap((f) => [...readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/--cible-tactile\s*:/g)].map(() => f.replace(RACINE, '')));
+    assert.deepEqual(brutes, ['app/globals.css'], 'déclaration hors du lecteur de règles');
+    const sources = (d: string, sortie: string[] = []): string[] => {
+      for (const nom of readdirSync(d)) {
+        const chemin = join(d, nom);
+        if (nom === 'node_modules' || nom === '.next') continue;
+        if (statSync(chemin).isDirectory()) sources(chemin, sortie);
+        else if (/\.(tsx|ts)$/.test(nom) && !/\.spec\.ts$/.test(nom)) sortie.push(chemin);
+      }
+      return sortie;
+    };
+    const enLigne = [...sources(join(RACINE, 'app')), ...sources(join(RACINE, 'components')), ...sources(join(RACINE, 'lib'))]
+      .filter((f) => readFileSync(f, 'utf8').replace(/var\(--cible-tactile\)/g, '').includes('--cible-tactile'));
+    assert.deepEqual(enLigne.map((f) => f.replace(RACINE, '')), [], 'jeton nommé hors de var() dans un source (style en ligne)');
   });
 
   it('le lien étiré fc-lien-carte garde une cible d\'au moins 44 px : son ::after couvre la carte, et la carte a la hauteur du jeton', () => {

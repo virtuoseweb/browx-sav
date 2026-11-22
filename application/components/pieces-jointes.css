@@ -10,5 +10,5 @@
 @media (max-width: 640px) {
   .pj-ligne { align-items: flex-start; }
   .pj-actions { flex-basis: 100%; }
-  .pj-lien { min-height: 44px; display: inline-flex; align-items: center; }
+  .pj-lien { min-height: var(--cible-tactile); display: inline-flex; align-items: center; }
 }

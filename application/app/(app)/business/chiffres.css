@@ -114,8 +114,8 @@
   .cf-cartes { grid-template-columns: minmax(0, 1fr); }
   .cf-fraicheur { flex-direction: column; }
   .cf-actualiser { justify-items: start; }
-  .cf-champ input, .cf-champ select { height: 44px; }
-  .cf-form .bouton, .cf-navigation .bouton { min-height: 44px; }
+  .cf-champ input, .cf-champ select { height: var(--cible-tactile); }
+  .cf-form .bouton, .cf-navigation .bouton { min-height: var(--cible-tactile); }
   .cf-barres-liste .cf-barre { grid-template-columns: minmax(0, 1fr) 10ch; }
 }
 
@@ -146,4 +146,4 @@
 .cf-qui tbody:not(:last-child) tr:last-child > * { border-bottom: 1px solid var(--hairline); }
 .cf-qui th[scope='row'] { font-weight: 400; color: var(--ink); text-transform: none; font-family: inherit; font-size: 14px; background: transparent; white-space: normal; }
 @media (max-width: 720px) { .cf-relances { grid-template-columns: minmax(0, 1fr); } }
-@media (max-width: 600px) { .cf-relance .cf-groupe-actions .bouton { flex: 1 1 auto; min-height: 44px; } }
+@media (max-width: 600px) { .cf-relance .cf-groupe-actions .bouton { flex: 1 1 auto; min-height: var(--cible-tactile); } }

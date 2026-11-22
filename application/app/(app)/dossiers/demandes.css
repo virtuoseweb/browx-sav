@@ -113,12 +113,12 @@
 .dm-demander .recherche-form .champ { flex: 1 1 auto; min-width: 0; height: 40px; }
 .dm-demander .recherche-form .bouton { height: 40px; flex: none; }
 @media (max-width: 600px) {
-  .dm-demander .recherche-form .champ, .dm-demander .recherche-form .bouton { height: 44px; }
+  .dm-demander .recherche-form .champ, .dm-demander .recherche-form .bouton { height: var(--cible-tactile); }
 }
 /* Téléphone : les liens de texte de l'en-tête (« Voir sa fiche »), de la colonne « Ce que j'ai vérifié » (« Voir la commande ») et le n° de commande d'une
    autre demande de la cliente font 44 px de haut (docs/design.md §8), sans toucher au lien étendu à la carte (clientes.css). */
 @media (max-width: 600px) {
-  .dm-phrase a, .dm-fait a, .dm-autres .fc-demande-corps a:not(.fc-lien-carte) { display: inline-flex; align-items: center; min-height: 44px; }
+  .dm-phrase a, .dm-fait a, .dm-autres .fc-demande-corps a:not(.fc-lien-carte) { display: inline-flex; align-items: center; min-height: var(--cible-tactile); }
 }
 
 /* Notification (docs/design.md §7) : en bas à droite, niveau 4, au-dessus du contenu mais sous la barre et ses panneaux. */
@@ -140,7 +140,7 @@
 /* Détails techniques (administration) : replié sous la page, filet en haut. */
 .dm-details { border-top: 1px solid var(--hairline); padding-top: var(--e-4); }
 .dm-details-resume {
-  list-style: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-2); min-height: 44px; cursor: pointer; border-radius: var(--r-sm); color: var(--body);
+  list-style: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-2); min-height: var(--cible-tactile); cursor: pointer; border-radius: var(--r-sm); color: var(--body);
 }
 .dm-details-resume::-webkit-details-marker { display: none; }
 .dm-details-resume::before {
@@ -199,12 +199,12 @@
   .dm-liste-outils { align-items: stretch; }
   .dm-sujet { width: 100%; }
   .dm-sujet-champ { flex: 1 1 200px; }
-  .dm-sujet .champ { flex: 1 1 160px; min-height: 44px; }
+  .dm-sujet .champ { flex: 1 1 160px; min-height: var(--cible-tactile); }
   /* Contrôle segmenté sur UNE rangée au téléphone : trois colonnes égales, libellé centré sur deux lignes si besoin, cible de 44 px. Sélecteur
      préfixé par la barre d'outils : il passe devant la règle commune de globals.css (même media, chargée avant ou après selon le paquet). */
   .dm-liste-outils .segmente { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; }
   .dm-liste-outils .segmente a {
-    height: auto; min-height: 44px; min-width: 0; padding: var(--e-1) var(--e-2); flex-wrap: wrap; justify-content: center; align-content: center;
+    height: auto; min-height: var(--cible-tactile); min-width: 0; padding: var(--e-1) var(--e-2); flex-wrap: wrap; justify-content: center; align-content: center;
     text-align: center; font-size: 12px; line-height: 16px; letter-spacing: 0; /* lot U8 : caption (§3), 13 px sortait de l'échelle */
   }
   .dm-liste-outils .dm-compte { margin-left: var(--e-1); }
@@ -243,7 +243,7 @@
 }
 .dc-demande a {
   display: grid; grid-template-columns: 136px 128px minmax(0, 1fr) auto; grid-template-areas: 'quand commande sujet etat'; align-items: center; gap: var(--e-4);
-  min-height: 44px; padding: var(--e-2) var(--e-3) var(--e-2) 36px; border-radius: var(--r-sm); color: var(--ink); transition: background-color 120ms;
+  min-height: var(--cible-tactile); padding: var(--e-2) var(--e-3) var(--e-2) 36px; border-radius: var(--r-sm); color: var(--ink); transition: background-color 120ms;
 }
 .dc-demande a:visited { color: var(--ink); }
 .dc-demande a:hover { background: var(--canvas-soft-2); }
@@ -279,7 +279,7 @@
   /* Rangées « Affichage », « Trier par » et « Demandes non réglées » du téléphone (docs/design.md §7) : liens de 44 px en body-sm, une colonne
      égale par choix, sur une seule rangée (deux ou trois choix), libellé sur plusieurs lignes si besoin ; jamais un choix seul à côté d'une case vide. */
   .dm-options .segmente { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); width: 100%; }
-  .dm-options .segmente a { height: auto; min-height: 44px; min-width: 0; padding: var(--e-1) var(--e-2); justify-content: center; text-align: center; }
+  .dm-options .segmente a { height: auto; min-height: var(--cible-tactile); min-width: 0; padding: var(--e-1) var(--e-2); justify-content: center; text-align: center; }
 }
 
 /* Cartes « Le service aurait… » (lot ombre expliquée) : sous la conversation, une carte par réponse de l'équipe ; le texte rendu en retrait comme nos réponses. */
@@ -298,14 +298,14 @@
 .dm-service-avis form { display: grid; gap: var(--e-2); }
 .dm-service-boutons { display: flex; flex-wrap: wrap; gap: var(--e-2); align-items: center; }
 .dm-service-corriger { display: grid; gap: var(--e-2); }
-.dm-service-corriger summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; }
+.dm-service-corriger summary { cursor: pointer; min-height: var(--cible-tactile); display: flex; align-items: center; }
 /* Choix déjà donné : visible sans lire la phrase (aria-pressed sur « C'est juste », data-choisi sur « À corriger »). */
 .dm-service-boutons .bouton[aria-pressed='true'], .dm-service-corriger[data-choisi] > summary { box-shadow: inset 0 0 0 2px var(--ink); font-weight: 500; }
 .dm-service-corriger[data-choisi] > summary { padding: 0 var(--e-2); border-radius: var(--r-sm); width: fit-content; }
 .dm-service-comparaison { margin: 0; display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--e-1) var(--e-3); }
 .dm-service-comparaison dt { font-weight: 500; }
 .dm-service-comparaison dd { margin: 0; }
-.dm-lien-carte { display: inline-flex; align-items: center; min-height: 44px; }
+.dm-lien-carte { display: inline-flex; align-items: center; min-height: var(--cible-tactile); }
 
 /* Fiche de validation d'une réclamation Futurlog (components/fiche-validation.tsx) : même carte que le formulaire Répondre ; pièces en liste,
    une case par pièce, la raison d'une pièce écartée en clair ; cibles de 44 px sur téléphone. */
@@ -314,7 +314,7 @@
 .dm-fiche-groupe { display: grid; gap: var(--e-3); margin: 0; padding: 0; border: 0; min-width: 0; }
 .dm-fiche-pieces { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--e-2); }
 .dm-fiche-pieces li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--e-2); }
-.dm-fiche-case { display: inline-flex; align-items: center; gap: var(--e-2); min-height: 44px; }
+.dm-fiche-case { display: inline-flex; align-items: center; gap: var(--e-2); min-height: var(--cible-tactile); }
 .dm-fiche-case input { width: 18px; height: 18px; flex: none; }
 
 /* Réclamation Futurlog ouverte (vue-equipe.tsx ReclamationsAReglerEquipe) : la case et le bouton « Réclamation réglée », pour toute l'équipe. */
@@ -323,6 +323,6 @@
 .dm-case { display: flex; align-items: flex-start; gap: var(--e-2); cursor: pointer; color: var(--ink); }
 .dm-case input { width: 16px; height: 16px; margin: 2px 0 0; flex: none; accent-color: var(--ink); }
 @media (max-width: 767px) {
-  .dm-case { min-height: 44px; align-items: center; }
+  .dm-case { min-height: var(--cible-tactile); align-items: center; }
   .dm-case input { width: 20px; height: 20px; margin: 0; }
 }

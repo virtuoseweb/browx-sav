@@ -77,12 +77,12 @@
 @media (max-width: 600px) {
   .aj-demande { grid-template-columns: minmax(0, 1fr); row-gap: var(--e-2); }
   .aj-action { align-items: stretch; }
-  .aj-action .bouton { width: 100%; height: 44px; }
+  .aj-action .bouton { width: 100%; height: var(--cible-tactile); }
   .aj-voir-toutes { justify-self: stretch; }
-  .aj-voir-toutes a { display: flex; align-items: center; justify-content: center; min-height: 44px; }
+  .aj-voir-toutes a { display: flex; align-items: center; justify-content: center; min-height: var(--cible-tactile); }
   .aj-repere { flex-direction: column; gap: 0; padding-bottom: var(--e-1); }
-  .aj-repere-lien { display: inline-flex; align-items: center; min-height: 44px; }
+  .aj-repere-lien { display: inline-flex; align-items: center; min-height: var(--cible-tactile); }
   .aj-colis { justify-items: start; }
   .aj-colis-liste { justify-content: flex-start; max-width: none; }
-  .aj-colis-liste a, .aj-colis-autres { display: inline-flex; align-items: center; min-height: 44px; }
+  .aj-colis-liste a, .aj-colis-autres { display: inline-flex; align-items: center; min-height: var(--cible-tactile); }
 }

@@ -395,11 +395,18 @@ const MOTIFS_HISTORIQUES: Record<string, string> = {
   intention_produit_defectueux_sans_flux: 'Produit défectueux, sans traitement automatique',
 };
 
+// Décisions écrites hors du routeur par jobs/passage.ts (exceptionHorsRouteur), absentes du graphe : libellé d'administration de chacune.
+const MOTIFS_PASSAGE: Record<string, string> = {
+  formulaire_non_conforme: 'Formulaire hors du contrat V1',
+  lecture_impossible: 'Lecture en échec à plusieurs passages de suite',
+  doublon_non_authentifie: 'Doublon d\'un expéditeur non authentifié',
+};
+
 // Libellé d'un motif, ou null hors des tables (le code s'affiche alors seul).
 export const libelleMotif = (motif: string): string | null =>
   (Object.hasOwn(MOTIFS, motif) ? MOTIFS[motif]!
     : Object.hasOwn(MOTIFS_ECRITURE, motif) ? MOTIFS_ECRITURE[motif]!
-      : Object.hasOwn(MOTIFS_HISTORIQUES, motif) ? MOTIFS_HISTORIQUES[motif]! : motDeFamille(motif)?.admin ?? null);
+      : Object.hasOwn(MOTIFS_HISTORIQUES, motif) ? MOTIFS_HISTORIQUES[motif]! : Object.hasOwn(MOTIFS_PASSAGE, motif) ? MOTIFS_PASSAGE[motif]! : motDeFamille(motif)?.admin ?? null);
 export const libelleIntention = (i: string): string | null => (Object.hasOwn(LIBELLE_INTENTION, i) ? LIBELLE_INTENTION[i as Intention] : null);
 
 // Libellé repris au milieu d'une phrase (« bloqué : modèle T2 », « B : hors SAV ») : seule l'initiale baisse, les codes et les noms

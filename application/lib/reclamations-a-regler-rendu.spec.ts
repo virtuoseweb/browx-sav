@@ -70,6 +70,12 @@ describe('réclamations Futurlog ouvertes, page de la demande', () => {
     const html = rendre([ticket({ codeAction: 'F7', gesteEnCours: true }), ticket({ id: 8, codeAction: 'F1' })]);
     assert.ok(html.includes('data-reclamation-reglee="8"') && !html.includes('data-reclamation-reglee="7"'), html);
   });
+  it('F2-REGLABLE-RENVOI-EN-COURS : un F2 dont le renvoi est en cours n\'a pas le bouton ; renvoi conclu, il le garde ; l\'autre réclamation garde le sien', () => {
+    assert.equal(rendre([ticket({ codeAction: 'F2', gesteEnCours: true })]), '');
+    assert.ok(decoder(rendre([ticket({ codeAction: 'F2', gesteEnCours: false })])).includes('data-reclamation-reglee="7"'));
+    const html = rendre([ticket({ codeAction: 'F2', gesteEnCours: true }), ticket({ id: 8, codeAction: 'F3' })]);
+    assert.ok(html.includes('data-reclamation-reglee="8"') && !html.includes('data-reclamation-reglee="7"'), html);
+  });
   it('ticket levé, F4 ou aucun ticket : rien', () => {
     assert.equal(rendre([ticket({ statut: 'leve' })]), '');
     assert.equal(rendre([ticket({ codeAction: 'F4' })]), '');

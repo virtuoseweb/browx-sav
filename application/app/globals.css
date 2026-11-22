@@ -398,7 +398,7 @@ td.td-court .rangee { flex-wrap: nowrap; }
 .resultats ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
 .resultats-vide { margin: 0; padding: var(--e-2); }
 .resultat {
-  display: grid; gap: 2px; padding: var(--e-2); border-radius: var(--r-sm); color: var(--ink); min-height: 44px; align-content: center;
+  display: grid; gap: 2px; padding: var(--e-2); border-radius: var(--r-sm); color: var(--ink); min-height: var(--cible-tactile); align-content: center;
   transition: background-color 120ms;
 }
 .resultat:hover, .resultat:focus-visible { background: var(--canvas-soft-2); }
@@ -410,7 +410,7 @@ td.td-court .rangee { flex-wrap: nowrap; }
 .dossier-conversation { display: grid; gap: var(--e-6); min-width: 0; align-content: start; }
 .panneau { background: var(--canvas); border-radius: var(--r-md); box-shadow: var(--o-1); min-width: 0; }
 .panneau-resume {
-  display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-1) var(--e-3); min-height: 44px; padding: var(--e-2) var(--e-4);
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-1) var(--e-3); min-height: var(--cible-tactile); padding: var(--e-2) var(--e-4);
   cursor: pointer; list-style: none; border-radius: var(--r-md);
 }
 .panneau-resume::-webkit-details-marker { display: none; }
@@ -521,9 +521,9 @@ td.td-court .rangee { flex-wrap: nowrap; }
   }
   .barre-etat, .barre-compte { display: none; }
   .barre-droite { gap: var(--e-2); }
-  .bouton.barre-tel { display: inline-flex; min-height: 44px; min-width: 44px; }
+  .bouton.barre-tel { display: inline-flex; min-height: var(--cible-tactile); min-width: var(--cible-tactile); }
   /* Lot U8 : le nom du service mène à Aujourd'hui, cible de 44 px comme les boutons de la barre. */
-  .nom-service { display: inline-flex; align-items: center; min-height: 44px; justify-self: start; }
+  .nom-service { display: inline-flex; align-items: center; min-height: var(--cible-tactile); justify-self: start; }
   .coquille-corps { grid-template-columns: minmax(0, 1fr); }
   .menu { display: none; }
   /* align-self: stretch, pas start (règle du bureau) : un élément fixe aligné en haut prend la hauteur de son contenu, puis remonte
@@ -535,22 +535,22 @@ td.td-court .rangee { flex-wrap: nowrap; }
   .menu-compte { display: grid; }
   .menu-groupe a { height: 48px; }
   .etat-menu .etat-bouton { min-height: 48px; }
-  .etat-pause .bouton { min-height: 44px; }
-  .case { min-height: 44px; align-items: center; }
+  .etat-pause .bouton { min-height: var(--cible-tactile); }
+  .case { min-height: var(--cible-tactile); align-items: center; }
   .case input { margin: 0; }
   .contenu { padding: var(--e-4) var(--gouttiere) var(--e-8); gap: var(--e-4); }
   .cartes-mesure { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: var(--e-3); }
   .carte-synthese { padding: var(--e-4); }
 
-  .bouton, .onglet, .filtre-case { min-height: 44px; }
-  .segmente a { height: 44px; min-width: 44px; justify-content: center; }
+  .bouton, .onglet, .filtre-case { min-height: var(--cible-tactile); }
+  .segmente a { height: var(--cible-tactile); min-width: var(--cible-tactile); justify-content: center; }
   /* Liens des lignes empilées, des cartes, des en-têtes de section et du fil d'Ariane : cible de 44 × 44 px au moins. */
-  .empilable td a, .carte a, .entete-section a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
+  .empilable td a, .carte a, .entete-section a { display: inline-flex; align-items: center; min-height: var(--cible-tactile); min-width: var(--cible-tactile); }
   /* Liens d'une liste dans une cellule (« n° 1, n° 2 ») : la largeur de la cible suit le texte, sinon la virgule s'écarte de 20 px ; la hauteur reste de 44 px. */
   .empilable td a.code { min-width: 0; }
   /* Fil d'Ariane : cible de 44 px par le padding, sans hauteur de mise en page (la marge négative la rend) ; le h1 remonte de 24 px. */
-  .ariane a { display: inline-flex; align-items: center; min-width: 44px; padding-block: var(--e-3); margin-block: calc(-1 * var(--e-3)); }
-  .champ-filtre { min-height: 44px; width: 100%; }
+  .ariane a { display: inline-flex; align-items: center; min-width: var(--cible-tactile); padding-block: var(--e-3); margin-block: calc(-1 * var(--e-3)); }
+  .champ-filtre { min-height: var(--cible-tactile); width: 100%; }
   /* Règle commune des cibles tactiles (jeton --cible-tactile, gardée par lib/cibles-tactiles.spec.ts) : :where() garde la spécificité d'une classe, une règle de page
      plus précise la remplace. Les liens du texte courant restent en ligne : min-height n'y a pas d'effet. */
   .contenu :where(.bouton, .onglet, .filtre-case, .lien-bouton, .champ, .champ-filtre, summary, select, textarea, input:not([type='hidden'], [type='checkbox'], [type='radio'])) { min-height: var(--cible-tactile); }
@@ -574,20 +574,20 @@ td.td-court .rangee { flex-wrap: nowrap; }
     content: attr(data-libelle); color: var(--body); font-family: var(--police-mono); font-size: 12px; line-height: 16px; letter-spacing: 0;
     text-transform: uppercase;
   }
-  .empilable.tableau-decisions td.td-dossier a { min-height: 44px; }
+  .empilable.tableau-decisions td.td-dossier a { min-height: var(--cible-tactile); }
   .td-fil { display: inline; }
   .identifiant { overflow-wrap: anywhere; min-width: 0; }
 }
 /* Téléphone, vue client et dossier : recherche et formulaires à 44 px, une colonne ; au rail, l'heure passe au-dessus du contenu. */
 @media (max-width: 600px) {
   /* Lot U8 : `.recherche-page .recherche-champ` (40 px, deux classes) battait cette règle d'une classe : la recherche de Clientes restait à 40 px. */
-  .recherche-champ, .recherche .bouton, .recherche-page .recherche-champ, .recherche-page .bouton { height: 44px; }
+  .recherche-champ, .recherche .bouton, .recherche-page .recherche-champ, .recherche-page .bouton { height: var(--cible-tactile); }
   .deux { grid-template-columns: minmax(0, 1fr); }
-  .formulaire .bouton, .form-ligne .bouton { min-height: 44px; justify-self: stretch; }
+  .formulaire .bouton, .form-ligne .bouton { min-height: var(--cible-tactile); justify-self: stretch; }
   .form-ligne .bouton { flex: 1 1 auto; }
-  .formulaire .champ { min-height: 44px; }
+  .formulaire .champ { min-height: var(--cible-tactile); }
   .paires-ligne { grid-template-columns: minmax(0, 1fr); }
-  .lien-bouton { min-height: 44px; }
+  .lien-bouton { min-height: var(--cible-tactile); }
   .etape { grid-template-columns: 12px minmax(0, 1fr); column-gap: var(--e-3); }
   .etape::before { left: 5px; }
   .noeud { grid-column: 1; grid-row: 1; }
@@ -780,7 +780,7 @@ td.td-court .rangee { flex-wrap: nowrap; }
 .chronologie { list-style: none; margin: 0; padding: var(--e-3) var(--e-4); }
 .chronologie .heure { font-size: 12px; }
 @media (max-width: 600px) {
-  .onglets-soulignes .onglet { min-height: 44px; }
+  .onglets-soulignes .onglet { min-height: var(--cible-tactile); }
 }
 
 /* ==========================================================================================================================================
@@ -814,7 +814,7 @@ td.td-court .rangee { flex-wrap: nowrap; }
 .champ-aide .fort { color: var(--ink); }
 .champ-gestes { list-style: none; margin: 0; gap: 2px; }
 .champ-geste {
-  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: var(--e-3); min-height: 44px; padding: var(--e-2);
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: var(--e-3); min-height: var(--cible-tactile); padding: var(--e-2);
   border-radius: var(--r-sm); color: var(--ink); cursor: pointer; transition: background-color 120ms;
 }
 .champ-geste[aria-selected='true'] { background: var(--canvas-soft-2); }
@@ -858,7 +858,7 @@ td.td-court .rangee { flex-wrap: nowrap; }
   .touche { display: none; }
   .bouton.champ-envoyer { display: inline-grid; flex: none; justify-items: center; }
   .agent-compositeur { padding-left: var(--e-3); }
-  .agent-compositeur-champ, .agent-compositeur .bouton { height: 44px; }
+  .agent-compositeur-champ, .agent-compositeur .bouton { height: var(--cible-tactile); }
   .agent-exemples li { flex: 1 1 100%; }
   .bouton.agent-exemple { width: 100%; justify-content: flex-start; text-align: left; height: auto; padding-block: var(--e-2); }
 }

@@ -30,10 +30,13 @@ export async function reglerReclamation(db: Db, d: { auteur: string; dossierId: 
   if (!d.verifie) throw new RefusReglage('verification_requise');
   return db.transaction(async (tx) => {
     // Ticket verrouillé : deux clics ne lèvent et ne journalisent qu'une fois.
-    const [t] = await tx.select({ id: tickets.id, gesteEnCours: gesteDuTicketEnCoursSql }).from(tickets)
+    const [t] = await tx.select({ id: tickets.id }).from(tickets)
       .where(and(eq(tickets.id, d.ticketId), eq(tickets.dossierId, d.dossierId), eq(tickets.statut, 'cree'), inArray(tickets.codeAction, [...CODES_REGLABLES]))).for('update');
     if (t === undefined) return 'plus_ouvert';
-    if (t.gesteEnCours) return 'geste_en_cours';
+    // Revue adverse de la vague 7 : la garde du geste se relit dans une instruction À PART, après le verrou. Sous READ COMMITTED, un sous-select de l'instruction
+    // qui a attendu le verrou garde l'instantané d'avant l'attente : il ne voyait pas le renvoi préparé par le constat lu qui tenait le ticket (store/constats-lus.ts).
+    const [g] = await tx.select({ gesteEnCours: gesteDuTicketEnCoursSql }).from(tickets).where(eq(tickets.id, t.id));
+    if (g?.gesteEnCours !== false) return 'geste_en_cours';
     const leves = await leverReclamation(tx, { dossierId: d.dossierId, ids: [t.id], detail: 'constat_equipe', le: new Date() });
     if (leves.length === 0) return 'plus_ouvert';
     await tx.insert(journalReglages).values({ auteur, cle: CLE_RECLAMATION_REGLEE, avant: 'cree', apres: 'leve', motif: `ticket ${t.id}` });

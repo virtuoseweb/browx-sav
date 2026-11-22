@@ -7,10 +7,15 @@ import { CONVERSATION_INITIALE, apresEnvoi } from '../core/conversation.ts';
 import type { EtatConversation } from '../core/conversation.ts';
 import { lireConversation, poserConversation } from './conversations.ts';
 import { ouvrir } from './db.ts';
-import { requeteCloreInactifs } from './dossiers.ts';
+import { closEnSql, estClos, requeteCloreInactifs, requeteDossiersDuFil } from './dossiers.ts';
+import { rattacherMailFuturlog } from './enquetes.ts';
 import { RefusReglage } from './reglages.ts';
 import { CODES_REGLABLES, reglerReclamation, suivreReclamationsLivrees } from './suivi-reclamation.ts';
 import { requeteTicketsDes } from './vue-client.ts';
+import { eq } from 'drizzle-orm';
+import { PREPARE_PAR_CONSTAT_LU } from '../core/gestes.ts';
+import { preparerRenvoiReel } from './gestes.ts';
+import { dossiers, tickets } from './schema.ts';
 
 const URL_BASE = process.env.SAV_TEST_DATABASE_URL;
 const locale = URL_BASE !== undefined && ['localhost', '127.0.0.1'].includes(new URL(URL_BASE).hostname);
@@ -143,6 +148,139 @@ describe('« Réclamation réglée » sur base jetable', { skip: locale ? false 
     await base.sql`update gestes set type = 'annulation', voie = 'ticket_f6', etat = 'sans_objet', etape = null, detail = 'repris', sans_objet_le = now() where id = ${g!.id}`;
     assert.equal(await reglerReclamation(base.db, { auteur: EQUIPE, dossierId: d, ticketId: f6, verifie: true }), 'leve');
     assert.deepEqual({ ...await ligne(f6) }, { statut: 'leve', detail: 'constat_equipe' });
+  });
+
+  // F2-REGLABLE-RENVOI-EN-COURS (lot L-F2-RENVOI, vague 7 ; décision par délégation, à vérifier par Simon) : même garde pour le F2 et le renvoi RÉEL de la même commande et
+  // du même dossier (a_confirmer, confirmé, en attente de Futurlog, ambigu). Renvoi conclu : la garde se lève. La levée du F2 par le renvoi expédié passe par T48 partie
+  // (store/conversations.ts, `renvoi_expedie`, prouvée par store/conversations-levee.test.ts) ; leveeDuGesteConclu ne lève rien pour un renvoi (core/gestes.test.ts). Ici `fait` est
+  // posé en SQL, sans T48 : seul le clic est éprouvé.
+  it('F2-REGLABLE-RENVOI-EN-COURS : F2 dont le renvoi est ouvert : refus `geste_en_cours`, F2 `cree`, ticket lu `gesteEnCours` ; renvoi conclu (sans T48) : le clic lève ; témoins hors garde', async () => {
+    assert.ok((CODES_REGLABLES as readonly string[]).includes('F2'));
+    const d = await dossier();
+    const t = await ticket(d, 'F2', 'cree', '#29120', '300111');
+    const [x] = await base.sql`select decision_id from tickets where id = ${t}`;
+    const renvoi = async (commande: string, simule: boolean) => (await base.sql`insert into gestes (dossier_id, decision_id, fil_id, message_gmail, commande, type, voie, simule, etat, etape, position, confirme_par, confirme_le,
+      lignes, prepare_par, prepare_le)
+      values (${d}, ${x!.decision_id}, 'a2a2a2a2a2a2a2a2', 'm0', ${commande}, 'renvoi', 'ordercreate', ${simule}, ${simule ? 'a_confirmer' : 'confirme'}, ${simule ? null : 'ordercreate'},
+      ${simule ? 'ombre' : 'confirme'}, ${simule ? null : EQUIPE}, ${simule ? null : new Date().toISOString()}::timestamptz, '[{"sku":"SKU1","quantite":1}]'::jsonb,
+      ${simule ? null : EQUIPE}, ${simule ? null : new Date().toISOString()}::timestamptz) returning id`)[0]!.id as number;
+    // Un état à la fois, avec les traces que le CHECK gestes_traces exige.
+    const poser = (id: number, etat: string) => base.sql`update gestes set etat = ${etat},
+      etape = ${etat === 'attente_futurlog' ? 'attente_expedition_renvoi' : etat === 'confirme' || etat === 'a_confirmer' || etat === 'ambigu' ? 'ordercreate' : null},
+      detail = ${etat === 'ambigu' ? 'ordercreate_ambigu' : null},
+      confirme_par = ${etat === 'a_confirmer' ? null : EQUIPE}, confirme_le = ${etat === 'a_confirmer' ? null : new Date().toISOString()}::timestamptz,
+      ticket_id = ${etat === 'attente_futurlog' ? t : null}, fait_le = ${etat === 'fait' ? new Date().toISOString() : null}::timestamptz where id = ${id}`;
+    const lu = async () => (await requeteTicketsDes(base.db, [d])).map((r) => r.gesteEnCours);
+    // Témoins : renvoi simulé (ombre) de la même commande, puis renvoi réel d'une autre commande : aucun ne retient le clic.
+    await renvoi('#29120', true);
+    assert.deepEqual(await lu(), [false], 'renvoi simulé seul : rien en cours');
+    const g = await renvoi('#29121', false);
+    assert.deepEqual(await lu(), [false], 'renvoi réel d\'une autre commande : rien en cours');
+    await base.sql`update gestes set commande = '#29120' where id = ${g}`;
+    assert.deepEqual(await lu(), [true]);
+    // Chaque état ouvert refuse, rien n'est écrit (ticket `cree`, réclamation ouverte, journal vide).
+    for (const etat of ['confirme', 'a_confirmer', 'attente_futurlog', 'ambigu']) {
+      await poser(g, etat);
+      assert.deepEqual(await lu(), [true], etat);
+      assert.equal(await reglerReclamation(base.db, { auteur: EQUIPE, dossierId: d, ticketId: t, verifie: true }), 'geste_en_cours', etat);
+      assert.deepEqual({ ...await ligne(t) }, { statut: 'cree', detail: null }, etat);
+    }
+    assert.notEqual((await lireConversation(base.db, d))?.etat.reclamationDepuis, null);
+    assert.equal((await base.sql`select count(*)::int as n from journal_reglages`)[0]!.n, 0);
+    // Un geste d'un autre type (annulation) ne retient pas un F2 (témoin de la clause de type).
+    await base.sql`update gestes set type = 'annulation', voie = 'ticket_f6', etat = 'confirme', etape = 'annulation_shopify_main', lignes = null, prepare_par = null, prepare_le = null where id = ${g}`;
+    assert.deepEqual(await lu(), [false], 'une annulation ouverte ne retient pas un F2');
+    await base.sql`update gestes set type = 'renvoi', voie = 'ordercreate', lignes = '[{"sku":"SKU1","quantite":1}]'::jsonb, prepare_par = ${EQUIPE}, prepare_le = now() where id = ${g}`;
+    await poser(g, 'attente_futurlog');
+    assert.deepEqual(await lu(), [true]);
+    // Renvoi conclu : plus rien en cours, le clic lève.
+    await poser(g, 'fait');
+    assert.deepEqual(await lu(), [false]);
+    assert.deepEqual({ ...await ligne(t) }, { statut: 'cree', detail: null }, 'précondition du décor : F2 encore `cree` avant le clic');
+    assert.equal(await reglerReclamation(base.db, { auteur: EQUIPE, dossierId: d, ticketId: t, verifie: true }), 'leve');
+    assert.deepEqual({ ...await ligne(t) }, { statut: 'leve', detail: 'constat_equipe' });
+  });
+
+  // Revue adverse de la vague 7 : la clause « même dossier » de la garde a son témoin. Un renvoi réel ouvert de la même commande dans un AUTRE dossier ne retient pas le F2.
+  it('F2-REGLABLE-RENVOI-EN-COURS : un renvoi réel ouvert de la même commande dans un autre dossier ne retient pas le F2 (`gesteEnCours` faux, le clic lève)', async () => {
+    const d = await dossier();
+    const t = await ticket(d, 'F2', 'cree', '#29122', '300121');
+    const [x] = await base.sql`select decision_id from tickets where id = ${t}`;
+    const [autre] = await base.sql`insert into dossiers (commande, etat, maj_le) values ('#29122', 'AUTO', now()) returning id`;
+    await base.sql`insert into gestes (dossier_id, decision_id, fil_id, message_gmail, commande, type, voie, simule, etat, etape, position, confirme_par, confirme_le, lignes, prepare_par, prepare_le)
+      values (${autre!.id}, ${x!.decision_id}, 'a2a2a2a2a2a2a2a2', 'm0', '#29122', 'renvoi', 'ordercreate', false, 'confirme', 'ordercreate', 'confirme', ${EQUIPE}, now(),
+      '[{"sku":"SKU1","quantite":1}]'::jsonb, ${EQUIPE}, now())`;
+    assert.deepEqual((await requeteTicketsDes(base.db, [d])).map((r) => r.gesteEnCours), [false], 'renvoi d\'un autre dossier : rien en cours');
+    assert.equal(await reglerReclamation(base.db, { auteur: EQUIPE, dossierId: d, ticketId: t, verifie: true }), 'leve');
+  });
+
+  // Revue adverse de la vague 7 (course) : le constat lu (store/constats-lus.ts appliquerUn) verrouille le ticket F2 puis prépare le renvoi réel dans la même transaction.
+  // Un clic « Réclamation réglée » parti pendant ce verrou attend, puis doit voir le renvoi validé entre-temps : la garde se relit APRÈS le verrou, dans une
+  // instruction à part (sous READ COMMITTED, un sous-select de l'instruction qui attend garde l'instantané d'avant l'attente). Deux connexions (pool à 1 chacune).
+  it('F2-REGLABLE-RENVOI-EN-COURS : clic pendant le verrou du constat lu qui prépare le renvoi : refus `geste_en_cours`, F2 `cree`, réclamation ouverte, jamais clos à J+31', async () => {
+    const d = await dossier();
+    await base.sql`insert into parametres (cle, valeur) values ('geste_renvoi', 'confirme')`;
+    const [x] = await base.sql`insert into decisions (passage_id, fil_id, message_gmail, version_routeur, route, route_aujourdhui, actions, motif, regle, urgente, dossier_id, numero_retenu, demandeur_hache)
+      values (${passage}, 'a2a2a2a2a2a2a2a2', 'm300131', 'v', 'flux_1_C', 'flux_1_C', '["F2"]'::jsonb, 'colis_immobile', 'x', false, ${d}, '#29131', 'h0') returning id`;
+    const [tk] = await base.sql`insert into tickets (passage_id, decision_id, commande, code_action, statut, dossier_id, ticket_futurlog, cree_le)
+      values (${passage}, ${x!.id}, '#29131', 'F2', 'cree', ${d}, '300131', ${ancien.toISOString()}::timestamptz) returning id`;
+    const t = tk!.id as number;
+    const autre = ouvrir(URL_BASE!);
+    const sonde = ouvrir(URL_BASE!); // troisième connexion : `autre` tient sa seule poignée dans la transaction
+    try {
+      let libere!: () => void; const verrou = new Promise<void>((ok) => { libere = ok; });
+      let pret!: () => void; const tenu = new Promise<void>((ok) => { pret = ok; });
+      let prep: unknown;
+      const ecrivain = autre.db.transaction(async (tx) => {
+        await tx.select({ id: tickets.id }).from(tickets).where(eq(tickets.id, t)).for('update', { of: tickets });
+        prep = await preparerRenvoiReel(tx, { dossierId: d, auteur: PREPARE_PAR_CONSTAT_LU, constat: 'futurlog_reconnait_erreur', lignes: [{ sku: 'SKU1', quantite: 1 }] }, new Date());
+        pret(); await verrou;
+      });
+      await tenu;
+      const clic = reglerReclamation(base.db, { auteur: EQUIPE, dossierId: d, ticketId: t, verifie: true });
+      // Le clic attend le verrou du ticket (session en attente de verrou), jamais un délai fixe.
+      let attend = false;
+      for (let i = 0; i < 200 && !attend; i++) {
+        attend = (await sonde.sql`select count(*)::int as n from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`)[0]!.n > 0;
+        if (!attend) await new Promise((ok) => setTimeout(ok, 25));
+      }
+      assert.ok(attend, 'le clic n\'a pas attendu le verrou du ticket');
+      libere(); await ecrivain;
+      assert.equal((prep as { ok: boolean }).ok, true, JSON.stringify(prep));
+      assert.equal(await clic, 'geste_en_cours');
+    } finally { await autre.fermer(); await sonde.fermer(); }
+    assert.deepEqual({ ...await ligne(t) }, { statut: 'cree', detail: null });
+    assert.notEqual((await lireConversation(base.db, d))?.etat.reclamationDepuis, null);
+    assert.equal((await base.sql`select count(*)::int as n from journal_reglages`)[0]!.n, 0);
+    await requeteCloreInactifs(base.db, new Date(Date.now() + 31 * 86_400_000));
+    assert.equal((await base.sql`select clos_le from dossiers where id = ${d}`)[0]!.clos_le, null);
+  });
+
+  // CLOTURE-GESTE-OUVERT (revue adverse de la vague 7, décision par délégation, à vérifier par Simon) : un « resolue » de Futurlog (commentaire, vrai rattacherMailFuturlog)
+  // lève la réclamation d'un F2 ; le renvoi réel encore ouvert retient la clôture par l'inactivité (requeteCloreInactifs, closEnSql, estClos par la vraie lecture).
+  // Témoins : renvoi simulé, puis renvoi conclu : clos.
+  it('CLOTURE-GESTE-OUVERT : réclamation levée par un « resolue », renvoi réel ouvert : jamais clos à l\'inactivité ; renvoi simulé ou conclu : clos', async () => {
+    for (const cas of ['reel', 'simule', 'conclu'] as const) {
+      await base.sql`truncate gestes, conversations, etapes_conversation, envois, tickets, mails_futurlog, decisions, dossiers_fils, dossiers, fils, journal_reglages restart identity cascade`;
+      const d = await dossier();
+      const t = await ticket(d, 'F2', 'cree', '#29150', '300150');
+      const [x] = await base.sql`select decision_id from tickets where id = ${t}`;
+      const simule = cas === 'simule';
+      await base.sql`insert into gestes (dossier_id, decision_id, fil_id, message_gmail, commande, type, voie, simule, etat, etape, position, confirme_par, confirme_le, lignes, prepare_par, prepare_le, fait_le)
+        values (${d}, ${x!.decision_id}, 'a2a2a2a2a2a2a2a2', 'm0', '#29150', 'renvoi', 'ordercreate', ${simule}, ${cas === 'conclu' ? 'fait' : simule ? 'a_confirmer' : 'confirme'},
+        ${cas === 'reel' ? 'ordercreate' : null}, ${simule ? 'ombre' : 'confirme'}, ${simule ? null : EQUIPE}, ${simule ? null : new Date().toISOString()}::timestamptz,
+        '[{"sku":"SKU1","quantite":1}]'::jsonb, ${simule ? null : EQUIPE}, ${simule ? null : new Date().toISOString()}::timestamptz, ${cas === 'conclu' ? new Date().toISOString() : null}::timestamptz)`;
+      assert.equal(await rattacherMailFuturlog(base.db, { ticket: '300150', statut: 'resolue', section: 'commentaire', messageGmail: `gm-${cas}`, recuLe: ancien.getTime() + 86_400_000 },
+        { passageId: passage, versionRouteur: 'v' }), 'rattache_equipe', cas);
+      assert.equal((await lireConversation(base.db, d))?.etat.reclamationDepuis, null, `${cas} : réclamation levée par le « resolue »`);
+      const maintenant = new Date();
+      const [lu] = await requeteDossiersDuFil(base.db, 'a2a2a2a2a2a2a2a2');
+      const [vu] = await base.db.select({ clos: closEnSql(maintenant) }).from(dossiers).where(eq(dossiers.id, d));
+      await requeteCloreInactifs(base.db, maintenant);
+      const clos = (await base.sql`select clos_le from dossiers where id = ${d}`)[0]!.clos_le !== null;
+      const attendu = cas !== 'reel';
+      assert.deepEqual([clos, vu!.clos, estClos(lu!, maintenant)], [attendu, attendu, attendu], cas);
+    }
   });
 
   it('F7-REGLABLE-GESTE-OUVERT : un F1 n\'est jamais lu `gesteEnCours`, même avec un geste d\'adresse ouvert sur sa commande', async () => {

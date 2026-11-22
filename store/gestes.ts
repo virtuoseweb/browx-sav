@@ -26,8 +26,11 @@ type Ecrivain = Pick<Db, 'select' | 'insert' | 'update'>;
 // (ETATS_OUVERTS_GESTE : à confirmer, confirmé, en attente de Futurlog, ambigu). Ce F7 se lève avec l'issue du geste (jobs/actions.ts) : « Réclamation réglée »
 // le refuse (store/suivi-reclamation.ts) et la page le cache, sinon le dossier se clorait à J+31 pendant que le geste attend Futurlog. Lu sur la ligne "tickets".
 // Corrections de la vague 6 : même garde pour le F6 et le geste d'annulation (F6 réglable une fois l'annulation conclue). Un geste d'un autre type ne retient pas.
-export const gesteDuTicketEnCoursSql = sql<boolean>`("tickets"."code_action" in ('F6', 'F7') and exists (select 1 from "gestes" "gad" where "gad"."dossier_id" = "tickets"."dossier_id"
-  and "gad"."commande" = "tickets"."commande" and "gad"."type" = (case "tickets"."code_action" when 'F6' then 'annulation' else 'adresse' end) and not "gad"."simule"
+// Vague 7 (F2-REGLABLE-RENVOI-EN-COURS, décision par délégation, à vérifier par Simon) : même garde pour le F2 et le renvoi réel de la même commande (type `renvoi`).
+// Renvoi `fait` (expédié) : T48 planifiée ; T48 partie lève les F1, F2 et F3 `cree` de la commande (store/conversations.ts, `renvoi_expedie`). leveeDuGesteConclu ne lève rien
+// pour un renvoi : dans les autres issues (sans objet, échec, refusé), ou tant que T48 n'est pas partie, le F2 reste `cree` et se règle par le clic.
+export const gesteDuTicketEnCoursSql = sql<boolean>`("tickets"."code_action" in ('F2', 'F6', 'F7') and exists (select 1 from "gestes" "gad" where "gad"."dossier_id" = "tickets"."dossier_id"
+  and "gad"."commande" = "tickets"."commande" and "gad"."type" = (case "tickets"."code_action" when 'F2' then 'renvoi' when 'F6' then 'annulation' else 'adresse' end) and not "gad"."simule"
   and "gad"."etat" in (${sql.raw(ETATS_OUVERTS_GESTE.map((e) => `'${e}'`).join(', '))})))`;
 
 export interface NouveauGeste {

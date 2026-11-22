@@ -36,7 +36,10 @@ describe('clôture : N jours sans message, ou un état CLOS', () => {
     assert.equal(estClos(dossierLu({ majLe: t(5), closLe: t(5) }), t(6)), true);
     // G13 (H10 c) : une attente de Futurlog n'est jamais close par l'inactivité, même à J+31 ; clos_le seul la ferme.
     assert.equal(estClos(dossierLu({ majLe: t(0), attenteFuturlog: true }), t(31)), false);
-    assert.equal(estClos(dossierLu({ majLe: t(0), attenteFuturlog: true, closLe: t(40) }), t(41)), true);
+    assert.equal(estClos(dossierLu({ majLe: t(0), attenteFuturlog: true, closLe: t(40) }), t(41)), true);    // CLOTURE-GESTE-OUVERT (revue adverse de la vague 7) : un geste réel ouvert du dossier n'est jamais clos par l'inactivité ; clos_le seul le ferme.
+    assert.equal(estClos(dossierLu({ majLe: t(0), gesteOuvert: true }), t(31)), false);
+    assert.equal(estClos(dossierLu({ majLe: t(0), gesteOuvert: false }), t(31)), true);
+    assert.equal(estClos(dossierLu({ majLe: t(0), gesteOuvert: true, closLe: t(40) }), t(41)), true);
   });
 
   it('flux inconnu (null) d\'un côté ou de l\'autre : compatible ; sinon identiques', () => {
@@ -377,7 +380,7 @@ describe('requêtes du dépôt réel', () => {
 
   it('clôture des inactifs : seulement les dossiers ouverts sans réclamation Futurlog ouverte ni fiche de remboursement réelle ouverte (G13, ATTENTE-FUTURLOG-TICKET-CLOTURE : conversation, ou ticket cree, prevu ou ambigu sans « resolue » de son numéro après lui), comparés par la colonne à la limite de N jours, datée de l\'échéance', () => {
     const q = requeteCloreInactifs(db, t(40)).toSQL();
-    assert.match(q.sql, /^update "dossiers" set "clos_le" = "dossiers"\."maj_le" \+ make_interval\(days => \$1\) where \("dossiers"\."clos_le" is null and "dossiers"\."maj_le" <= \$2 and not \(exists \(select 1 from "conversations" "cro" where "cro"\."dossier_id" = "dossiers"\."id" and "cro"\."reclamation_depuis" is not null\) or exists \(select 1 from "tickets" "tro" where "tro"\."dossier_id" = "dossiers"\."id" and \("tro"\."statut" in \('cree', 'prevu', 'ambigu'\) and not exists \(select 1 from \(select "mts"\."statut", "mts"\."recu_le" from "mails_futurlog" "mts" where "mts"\."dossier_id" = "tro"\."dossier_id" and "mts"\."ticket_futurlog" = "tro"\."ticket_futurlog" order by "mts"\."recu_le" desc, "mts"\."id" desc limit 1\) "dts" where "dts"\."statut" = 'resolue' and "dts"\."recu_le" > "tro"\."cree_le"\)\)\)\) and not exists \(select 1 from "fiches_remboursement" "fro" where "fro"\."dossier_id" = "dossiers"\."id" and not "fro"\."simulee" and "fro"\."etat" in \('a_valider', 'a_faire_shopify'\)\)\)$/, 'H9 tranche 5 : ni fiche de remboursement réelle ouverte (registre, « Fin d\'attente »)');
+    assert.match(q.sql, /^update "dossiers" set "clos_le" = "dossiers"\."maj_le" \+ make_interval\(days => \$1\) where \("dossiers"\."clos_le" is null and "dossiers"\."maj_le" <= \$2 and not \(exists \(select 1 from "conversations" "cro" where "cro"\."dossier_id" = "dossiers"\."id" and "cro"\."reclamation_depuis" is not null\) or exists \(select 1 from "tickets" "tro" where "tro"\."dossier_id" = "dossiers"\."id" and \("tro"\."statut" in \('cree', 'prevu', 'ambigu'\) and not exists \(select 1 from \(select "mts"\."statut", "mts"\."recu_le" from "mails_futurlog" "mts" where "mts"\."dossier_id" = "tro"\."dossier_id" and "mts"\."ticket_futurlog" = "tro"\."ticket_futurlog" order by "mts"\."recu_le" desc, "mts"\."id" desc limit 1\) "dts" where "dts"\."statut" = 'resolue' and "dts"\."recu_le" > "tro"\."cree_le"\)\)\)\) and not exists \(select 1 from "fiches_remboursement" "fro" where "fro"\."dossier_id" = "dossiers"\."id" and not "fro"\."simulee" and "fro"\."etat" in \('a_valider', 'a_faire_shopify'\)\) and not exists \(select 1 from "gestes" "gro" where "gro"\."dossier_id" = "dossiers"\."id" and not "gro"\."simule" and "gro"\."etat" in \('a_confirmer', 'confirme', 'attente_futurlog', 'ambigu'\)\)\)$/, 'H9 tranche 5 : ni fiche de remboursement réelle ouverte (registre, « Fin d\'attente ») ; vague 7 : ni geste réel ouvert');
     assert.deepEqual(q.params, [30, t(10).toISOString()]);
   });
 

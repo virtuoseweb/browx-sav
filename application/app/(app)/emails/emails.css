@@ -34,10 +34,10 @@
   .carte.em-etapes { padding: var(--e-4); }
   .em-etape { gap: var(--e-3); padding-bottom: var(--e-6); }
   .em-champ { flex: 1 1 100%; }
-  .em-choix .bouton, .em-action .bouton { width: 100%; min-height: 44px; }
+  .em-choix .bouton, .em-action .bouton { width: 100%; min-height: var(--cible-tactile); }
   /* Cibles de 44 px au téléphone (comme reglages.css) : le choix du groupe et le lien vers les rapports. */
-  .em-choix .champ { min-height: 44px; }
-  .em-lien { display: inline-flex; align-items: center; min-height: 44px; }
+  .em-choix .champ { min-height: var(--cible-tactile); }
+  .em-lien { display: inline-flex; align-items: center; min-height: var(--cible-tactile); }
 }
 
 /* Paniers abandonnés (proposition n° 9) : une carte « compte seul » sous les étapes, même largeur, aucune action. */

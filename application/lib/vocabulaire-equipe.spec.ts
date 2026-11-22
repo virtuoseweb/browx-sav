@@ -20,6 +20,7 @@ import {
 import { PERIODES_DERNIERE } from '../../connectors/shopify.ts';
 import { trouverMotsInterdits } from './mots-equipe.ts';
 import * as V from './vocabulaire-equipe.ts';
+import { raisonExacte } from './vocabulaire-categories.ts';
 
 const trier = (a: readonly string[]) => [...a].sort();
 const cles = (o: object) => trier(Object.keys(o));
@@ -217,7 +218,7 @@ export function motifsHorsActions(sources: Readonly<Record<string, string>>): { 
   }
   return { motifs: [...motifs], inconnus };
 }
-const NOMS_HORS_ACTIONS = ['jobs/echeances.ts', ...readdirSync(new URL('../../store/', import.meta.url)).filter((f) => f.endsWith('.ts') && !/\.(test|spec)\.ts$/.test(f) && !f.startsWith('schema')).map((f) => `store/${f}`)];
+const NOMS_HORS_ACTIONS = ['jobs/echeances.ts', 'jobs/passage.ts', ...readdirSync(new URL('../../store/', import.meta.url)).filter((f) => f.endsWith('.ts') && !/\.(test|spec)\.ts$/.test(f) && !f.startsWith('schema')).map((f) => `store/${f}`)];
 const HORS = motifsHorsActions(Object.fromEntries(NOMS_HORS_ACTIONS.map((n) => [n, readFileSync(new URL(`../../${n}`, import.meta.url), 'utf8')])));
 
 describe('motifs : chaque motif de libelles.ts est traduit ou réservé, jamais les deux', () => {
@@ -254,12 +255,13 @@ describe('motifs : chaque motif de libelles.ts est traduit ou réservé, jamais 
   it('chaque motif écrit par jobs/echeances.ts et store/*.ts a son mot d\'équipe propre et son libellé (MOTIFS-EXECUTEUR-HORS-ACTIONS)', () => {
     assert.deepEqual(HORS.inconnus, [], 'expression de motif que motifsHorsActions ne connaît pas : l\'ajouter au relevé');
     // Ancres : chaque fichier relevé doit contribuer (retirer jobs/echeances.ts ou un store du relevé fait échouer ce test).
-    for (const m of ['echeance_sans_reponse', 'reclamation_colis_livre', 'adresse_client_invalide', 'mail_futurlog_a_lire', 'envoi_annule_fil_repris', 'constat_lu_impossible', 'constat_lu_sans_lignes', 'constat_lu_deja_ouvert', 'constat_lu_position_coupee', 'constat_lu_renvoi_prepare']) {
+    for (const m of ['echeance_sans_reponse', 'reclamation_colis_livre', 'adresse_client_invalide', 'mail_futurlog_a_lire', 'envoi_annule_fil_repris', 'constat_lu_impossible', 'constat_lu_sans_lignes', 'constat_lu_deja_ouvert', 'constat_lu_position_coupee', 'constat_lu_renvoi_prepare', 'formulaire_non_conforme', 'lecture_impossible', 'doublon_non_authentifie', 'piece_jointe_inattendue', 'pieces_non_lues']) {
       assert.ok(HORS.motifs.includes(m), `${m} non relevé`);
     }
-    assert.ok(NOMS_HORS_ACTIONS.includes('jobs/echeances.ts') && NOMS_HORS_ACTIONS.includes('store/constats-lus.ts') && NOMS_HORS_ACTIONS.length >= 40, NOMS_HORS_ACTIONS.length.toString());
-    assert.deepEqual(HORS.motifs.filter((m) => V.motifEquipe(m) === null || V.motifEquipe(m) === V.PHRASES.motifALire), [], 'motif écrit sans mot d\'équipe propre');
-    assert.deepEqual(HORS.motifs.filter((m) => V.MOTIFS_RESERVES_ADMIN.includes(m)), [], 'motif écrit gardé au repli');
+    assert.ok(NOMS_HORS_ACTIONS.includes('jobs/echeances.ts') && NOMS_HORS_ACTIONS.includes('jobs/passage.ts') && NOMS_HORS_ACTIONS.includes('store/constats-lus.ts') && NOMS_HORS_ACTIONS.length >= 40, NOMS_HORS_ACTIONS.length.toString());
+    // Revue adverse de la vague 7 : le mot se juge sur le chemin de l'écran (raisonExacte, qui lit FIXES avant motifEquipe), jamais sur motifEquipe seul : un motif de la
+    // réserve sans mot fixe rend « Demande à lire » à l'écran et échoue ici ; piece_jointe_inattendue, réservé, a son mot fixe.
+    assert.deepEqual(HORS.motifs.filter((m) => raisonExacte(m) === null || raisonExacte(m) === V.PHRASES.motifALire), [], 'motif écrit sans mot d\'équipe propre à l\'écran');
     assert.deepEqual(HORS.motifs.filter((m) => libelleMotif(m) === null), [], 'motif écrit sans libellé d\'administration');
   });
   it('le relevé hors actions : un motif neuf sans mot est relevé puis refusé, une expression inconnue fait échouer (mutants : relevé tolérant)', () => {

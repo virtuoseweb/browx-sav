@@ -139,24 +139,24 @@ a.rg-seg:hover { background: var(--canvas-soft-2); color: var(--ink); }
 }
 @media (max-width: 600px) {
   .rg-tete-haut > .rg-geste, .rg-tete-haut > .rg-geste > summary { width: 100%; justify-items: stretch; }
-  .rg-lecture li { min-height: 44px; }
+  .rg-lecture li { min-height: var(--cible-tactile); }
   .rg-nav { display: none; }
   .rg-sommaire { display: block; background: var(--canvas); border-radius: var(--r-md); box-shadow: var(--o-1); }
-  .rg-sommaire > summary { display: flex; align-items: center; min-height: 44px; padding: 0 var(--e-4); cursor: pointer; font-weight: 500; border-radius: var(--r-md); }
+  .rg-sommaire > summary { display: flex; align-items: center; min-height: var(--cible-tactile); padding: 0 var(--e-4); cursor: pointer; font-weight: 500; border-radius: var(--r-md); }
   .rg-sommaire ul { padding: 0 var(--e-2) var(--e-2); }
-  .rg-sommaire a { min-height: 44px; }
+  .rg-sommaire a { min-height: var(--cible-tactile); }
   .rg-rangee, .rg-sous { grid-template-columns: minmax(0, 1fr); }
   .rg-rangee { padding: var(--e-4); }
   .rg-rangee-geste, .rg-sous-geste, .rg-gestes, .rg-geste { justify-items: stretch; max-width: none; }
   .rg-positions { display: grid; grid-auto-flow: row; grid-template-columns: repeat(var(--n, 3), minmax(0, 1fr)); width: 100%; }
-  .rg-seg { min-height: 44px; white-space: normal; text-align: center; padding: 0 var(--e-2); }
-  .rg-geste > summary.bouton, .rg-confirmation .bouton, .rg-conf .bouton, .rg-rangee-geste > .bouton, .rg-replie > summary.bouton { width: 100%; min-height: 44px; justify-content: center; }
+  .rg-seg { min-height: var(--cible-tactile); white-space: normal; text-align: center; padding: 0 var(--e-2); }
+  .rg-geste > summary.bouton, .rg-confirmation .bouton, .rg-conf .bouton, .rg-rangee-geste > .bouton, .rg-replie > summary.bouton { width: 100%; min-height: var(--cible-tactile); justify-content: center; }
   .rg-replie > summary { justify-self: stretch; }
   .rg-conf-actions { display: grid; grid-template-columns: minmax(0, 1fr); width: 100%; }
   .rg-confirmation { width: 100%; }
-  .rg-case { min-height: 44px; align-items: center; }
+  .rg-case { min-height: var(--cible-tactile); align-items: center; }
   .rg-case input { width: 20px; height: 20px; margin: 0; }
   .rg-admin > summary { padding: 0 var(--e-4); }
   .rg-admin > .rg-section { padding: var(--e-4); }
-  .rg-lien { display: inline-flex; align-items: center; min-height: 44px; }
+  .rg-lien { display: inline-flex; align-items: center; min-height: var(--cible-tactile); }
 }

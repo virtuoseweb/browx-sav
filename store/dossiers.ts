@@ -24,6 +24,7 @@ import type { Db, DecisionEntree } from './db.ts';
 import { decisions, dossiers, dossiersFils, fils } from './schema.ts';
 import { conversations } from './schema-conversations.ts';
 import { ETAPES, auReposPourFormule, rattacherTardif } from '../core/conversation.ts';
+import { ETATS_OUVERTS_GESTE } from '../core/gestes.ts';
 import type { DossierClos, Etape, EtatConversation, LectureReponse } from '../core/conversation.ts';
 import { lireConversation, lireReponseEnBase, ticketSansReponseSql } from './conversations.ts';
 
@@ -45,6 +46,9 @@ export interface DossierLu {
   // H9, tranche 5 (revue argent) : une fiche de remboursement RÉELLE du dossier attend encore un geste (à valider, ou validée à faire dans Shopify) :
   // Brow.X doit de l'argent, jamais de clôture par l'inactivité (registre, « Fin d'attente »). Absent : faux, comme attenteFuturlog.
   ficheRemboursementOuverte?: boolean;
+  // Revue adverse de la vague 7 (CLOTURE-GESTE-OUVERT, décision par délégation, à vérifier par Simon) : un geste RÉEL du dossier (annulation, renvoi, adresse) n'est
+  // pas conclu (ETATS_OUVERTS_GESTE) : Brow.X doit encore un colis ou un geste, jamais de clôture par l'inactivité. Absent : faux, comme attenteFuturlog.
+  gesteOuvert?: boolean;
 }
 
 // Ce que le rattachement sait d'une décision : jamais un texte, seulement le haché, le n° retenu, le flux et l'état du fil.
@@ -59,7 +63,7 @@ export interface Evenement {
 }
 
 export function estClos(d: DossierLu, maintenant: Date): boolean {
-  return d.closLe !== null || (d.attenteFuturlog !== true && d.ficheRemboursementOuverte !== true && d.majLe.getTime() <= maintenant.getTime() - JOURS_CLOTURE_DOSSIER * JOUR_MS);
+  return d.closLe !== null || (d.attenteFuturlog !== true && d.ficheRemboursementOuverte !== true && d.gesteOuvert !== true && d.majLe.getTime() <= maintenant.getTime() - JOURS_CLOTURE_DOSSIER * JOUR_MS);
 }
 
 // Dossier courant d'un fil parmi tous ceux où il est lié : règle unique du rattachement ; requeteDecision (store/db.ts) la redit en SQL.
@@ -164,27 +168,31 @@ const attenteFuturlogSql = reclamationOuverteDe(dossiers.id);
 // attenteFuturlog). Une fiche d'essai (simulee) ne retient rien.
 export const ficheRemboursementOuverteDe = (dossierId: SQL | AnyColumn): SQL<boolean> => sqlBrut<boolean>`exists (select 1 from "fiches_remboursement" "fro" where "fro"."dossier_id" = ${dossierId} and not "fro"."simulee" and "fro"."etat" in ('a_valider', 'a_faire_shopify'))`;
 const ficheOuverteSql = ficheRemboursementOuverteDe(dossiers.id);
+// CLOTURE-GESTE-OUVERT (revue adverse de la vague 7, à vérifier par Simon) : un geste réel du dossier encore ouvert. Sans lui, un mail « resolue » de Futurlog levait la
+// réclamation et le dossier se close à J+31 pendant que le renvoi attendait encore (mesuré). Un geste simulé (ombre) ne retient rien.
+export const gesteReelOuvertDe = (dossierId: SQL | AnyColumn): SQL<boolean> => sqlBrut<boolean>`exists (select 1 from "gestes" "gro" where "gro"."dossier_id" = ${dossierId} and not "gro"."simule" and "gro"."etat" in (${sqlBrut.raw(ETATS_OUVERTS_GESTE.map((e) => `'${e}'`).join(', '))}))`;
+const gesteOuvertSql = gesteReelOuvertDe(dossiers.id);
 
 // La règle d'estClos en SQL, pour un lecteur qui trie ou filtre les dossiers clos : closDuDemandeur (ci-dessous), la liste des demandes de
 // l'application (application/lib/demandes-base.ts closeEnBase) et, depuis G13-LECTURES (2026-11-19), la vue client (store/vue-client.ts), la relecture
 // des fils (store/dernier-auteur.ts) et l'aperçu des campagnes (store/campagnes.ts). `id` et les colonnes du dossier lu (alias d'une requête brute compris).
 export function closEnSql(maintenant: Date, c: { id: SQL | AnyColumn; closLe: SQL | AnyColumn; majLe: SQL | AnyColumn } = dossiers): SQL<boolean> {
   const borne = new Date(maintenant.getTime() - JOURS_CLOTURE_DOSSIER * JOUR_MS);
-  return sqlBrut<boolean>`(${c.closLe} is not null or (${c.majLe} <= ${borne.toISOString()}::timestamptz and not ${reclamationOuverteDe(c.id)} and not ${ficheRemboursementOuverteDe(c.id)}))`;
+  return sqlBrut<boolean>`(${c.closLe} is not null or (${c.majLe} <= ${borne.toISOString()}::timestamptz and not ${reclamationOuverteDe(c.id)} and not ${ficheRemboursementOuverteDe(c.id)} and not ${gesteReelOuvertDe(c.id)}))`;
 }
 export { attenteFuturlogSql };
 
 const colonnes = {
   id: dossiers.id, demandeurHache: dossiers.demandeurHache, commande: dossiers.commande, flux: dossiers.flux, etat: dossiers.etat,
   ouvertLe: dossiers.ouvertLe, majLe: dossiers.majLe, closLe: dossiers.closLe, attenteFuturlog: attenteFuturlogSql,
-  ficheRemboursementOuverte: ficheOuverteSql,
+  ficheRemboursementOuverte: ficheOuverteSql, gesteOuvert: gesteOuvertSql,
 };
 
 export function requeteCloreInactifs(db: Pick<Db, 'update'>, maintenant: Date) {
   const limite = new Date(maintenant.getTime() - JOURS_CLOTURE_DOSSIER * JOUR_MS);
   // Comparaison par les colonnes (jamais une Date interpolée dans du SQL brut) ; la clôture est datée de l'échéance, pas de la découverte.
   return db.update(dossiers).set({ closLe: sqlBrut`${dossiers.majLe} + make_interval(days => ${JOURS_CLOTURE_DOSSIER})` })
-    .where(and(isNull(dossiers.closLe), lte(dossiers.majLe, limite), sqlBrut`not ${attenteFuturlogSql}`, sqlBrut`not ${ficheOuverteSql}`));
+    .where(and(isNull(dossiers.closLe), lte(dossiers.majLe, limite), sqlBrut`not ${attenteFuturlogSql}`, sqlBrut`not ${ficheOuverteSql}`, sqlBrut`not ${gesteOuvertSql}`));
 }
 
 // RATTACHEMENT-TARDIF-LECTURE (lot C, 2026-11-19) : le lien `rattache_a` dans les deux sens, lu par la page de la demande. `suiteDe` : la demande

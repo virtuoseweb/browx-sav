@@ -27,11 +27,11 @@
   .carnet thead tr::before { content: 'Trier par'; flex: 1 1 100%; color: var(--body); } /* seul sur sa ligne : les trois liens tiennent sur la suivante */
   .carnet thead th { display: block; padding: 0; background: transparent; border: 0; font-family: inherit; font-size: 14px; line-height: 20px; letter-spacing: -0.28px; text-transform: none; }
   .carnet thead th:not(.th-tri) { display: none; }
-  .carnet thead .th-tri a { min-height: 44px; }
+  .carnet thead .th-tri a { min-height: var(--cible-tactile); }
   .carnet thead .th-tri[aria-sort] a { font-weight: 500; }
   .carnet tr {
     position: relative; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--e-1) var(--e-3); padding: var(--e-3) var(--e-4);
-    background: var(--canvas); border-radius: var(--r-md); box-shadow: var(--o-1); min-height: 44px;
+    background: var(--canvas); border-radius: var(--r-md); box-shadow: var(--o-1); min-height: var(--cible-tactile);
   }
   .carnet tbody tr:hover { background: var(--canvas-soft-2); }
   .carnet td, .carnet td.nombre { display: block; height: auto; padding: 0; border: 0; text-align: left; white-space: nowrap; color: var(--body); }
@@ -118,7 +118,7 @@
 /* Téléphone : chaque carte de commande et chaque ligne de demande est une cible entière (le lien s'étend à la carte), au lieu du lien de
    44 px imposé à `.carte a` (globals.css), qui doublait la hauteur des lignes. */
 @media (max-width: 600px) {
-  .fc-commandes tr, .fc-demande { position: relative; min-height: 44px; }
+  .fc-commandes tr, .fc-demande { position: relative; min-height: var(--cible-tactile); }
   .fc-demande { grid-template-columns: minmax(0, 1fr); } /* téléphone : le marqueur au-dessus, le sujet sur toute la largeur */
   .fc-carte .fc-demande-corps a.fc-lien-carte, .fc-commandes a.fc-lien-carte { display: inline; min-height: 0; min-width: 0; }
   .fc-lien-carte::after { content: ''; position: absolute; inset: 0; border-radius: var(--r-md); }
@@ -131,4 +131,4 @@
 .fc-details > summary { cursor: pointer; min-height: 32px; display: flex; align-items: center; }
 .fc-details[open] > summary { margin-bottom: var(--e-3); }
 /* Lot U8 : au téléphone, le titre repliable fait 44 px (cible tactile, docs/design.md §8). */
-@media (max-width: 600px) { .fc-details > summary { min-height: 44px; } }
+@media (max-width: 600px) { .fc-details > summary { min-height: var(--cible-tactile); } }

@@ -411,6 +411,10 @@ export const MOTIFS_EQUIPE: Record<string, string> = {
   // Lecture des pièces par l'IA (R2.2 ; pièce non demandée lue, G4) : non conformes, non lues ou étape interne, toujours à regarder par l'équipe.
   pieces_non_conformes: 'Pièces lues : ne correspondent pas à la demande', pieces_non_lues: PHOTOS,
   pieces_a_lire: PHOTOS,
+  // MOTIFS-PASSAGE-HORS-RELEVE : motifs écrits en littéraux par jobs/passage.ts hors du routeur (relevés par vocabulaire-equipe.spec.ts), chacun avec son mot propre ;
+  // piece_jointe_inattendue a le sien dans raisonExacte (vocabulaire-categories.ts FIXES, le chemin de l'écran) et reste dans la réserve.
+  formulaire_non_conforme: 'Formulaire de contact pas conforme, à lire', lecture_impossible: LECTURE_EN_ECHEC,
+  doublon_non_authentifie: 'Message en double, expéditeur à vérifier',
   // Catégorie du formulaire (inconnue, incompatible).
   categorie_inconnue: FORMULAIRE, categorie_incompatible: FORMULAIRE,
   // Envoi incertain (confirmé ou non).
