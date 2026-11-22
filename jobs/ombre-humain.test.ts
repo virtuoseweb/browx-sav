@@ -518,7 +518,7 @@ describe('executerOmbre sur doublures (vrai executerPassage en rejeu)', () => {
   });
 
   it('h (doublure). observer : fusion depuis l\'observation existante, rien d\'autre que la lecture', async () => {
-    const ancienne: Observation = { commande: '#15400', etat: 30, colise: true, premiereVue: new Date('2026-11-01T00:00:00Z'), derniereVue: new Date('2026-11-05T00:00:00Z'), etatDepuis: new Date('2026-11-01T00:00:00Z'), coliseDepuis: new Date('2026-11-01T00:00:00Z') };
+    const ancienne: Observation = { commande: '#15400', etat: 30, colise: true, premiereVue: new Date('2026-11-01T00:00:00Z'), derniereVue: new Date('2026-11-05T00:00:00Z'), etatDepuis: new Date('2026-11-01T00:00:00Z'), coliseDepuis: new Date('2026-11-01T00:00:00Z'), etatAvantVuLe: null, livreeVueLe: null };
     const st = stockageOmbre({ lireObservations: async () => [ancienne], ecrire: async () => { throw new Error('écriture'); }, ecrireSimulation: async () => { throw new Error('écriture'); } }, { cibles: [], versionOmbre: 'v', source: 'chaine', reponses: new Map(), rang: RANG_1, rangsDuFil: 1, ecrites: { n: 0, simulations: 0 } });
     const p = await st.observer([{ commande: '#15400', etat: 40, colise: true }], MAINTENANT);
     assert.deepEqual(p.get('#15400')!.ancienne, ancienne);
@@ -995,7 +995,7 @@ describe('ombre : délais de relance illisibles (revue du lot A)', () => {
 describe('route d\'ombre sur Postgres (depsReelles, vrai stockage)', { skip: URL_BASE ? false : 'SAV_TEST_DATABASE_URL absente ou non locale' }, () => {
   let base: Base;
   let passageReel = 0;
-  const ANCIENNE: Observation = { commande: '#15400', etat: 30, colise: true, premiereVue: new Date('2026-11-01T00:00:00Z'), derniereVue: new Date('2026-11-05T00:00:00Z'), etatDepuis: new Date('2026-11-01T00:00:00Z'), coliseDepuis: new Date('2026-11-01T00:00:00Z') };
+  const ANCIENNE: Observation = { commande: '#15400', etat: 30, colise: true, premiereVue: new Date('2026-11-01T00:00:00Z'), derniereVue: new Date('2026-11-05T00:00:00Z'), etatDepuis: new Date('2026-11-01T00:00:00Z'), coliseDepuis: new Date('2026-11-01T00:00:00Z'), etatAvantVuLe: null, livreeVueLe: null };
 
   // Lignes de chaque table publique (hors journal de migration), JSON trié : l'état complet hors routes_ombre et passages.
   async function etat(sauf: string[] = []): Promise<Record<string, string>> {

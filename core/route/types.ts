@@ -256,7 +256,8 @@ export interface CommandeLue {
   commandeIncomplete: boolean; // Futurlog : incomplète ou stock insuffisant (R10)
   articleRecuEgalLigneCommandee: boolean; // R10, veto par les données (faux : un manque pur prouvé par les lignes, réglage `manque_prouve_par_lignes`, R10b)
   // Lot R10b : lignes commandées absentes des colis de Futurlog (jobs/entree.ts manquePur, calculé même réglage coupé) ; null : pas de manque pur prouvable.
-  // livreeLe : date de livraison de Shopify (deliveredAt, ISO), null si non livrée ou illisible. Jamais lus par le routeur avant le lot V2.
+  // livreeLe : date de livraison (ISO) : Shopify deliveredAt s'il existe, sinon la borne basse de nos observations (jobs/entree.ts livraisonBornee,
+  // observations_colis.etat_avant_vu_le) ; null si non livrée, illisible ou sans borne sûre. Jamais lus par le routeur avant le lot V2.
   manque?: { sku: string; quantite: number }[] | null;
   livreeLe?: string | null;
   lignes: string[] | null; // OrderLines (libellés) ; null = non lues

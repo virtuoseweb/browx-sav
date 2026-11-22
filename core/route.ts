@@ -186,11 +186,13 @@ const LIEU_ADRESSE_CONTACT: readonly RegExp[] = [
 // `lexiqueAdresse`) : mêmes listes et même pliage que la sortie `changement_adresse_ou_relais` ci-dessous, jamais recopiées. Ne change aucune sortie.
 // Lot V2 (T64, registre H9 e-mail 10) : conditions de FAIT d'un manque renvoyable seul, lues sur la commande et la date du premier message de la demande.
 // Manque pur prouvé par les lignes, pays de livraison dans l'Union (liste fermée), date de livraison Shopify lisible et au plus 2 jours ouvrés avant le
-// message (Paris, fériés compris). Sans date, hors Union ou livraison postérieure au message : faux, la demande reste sur T4. Source unique du routeur
+// message (Paris, fériés compris). Sans date, hors Union ou livraison postérieure à l'instant du message (même le même jour) : faux, la demande reste sur T4. Source unique du routeur
 // et de la préparation du renvoi (core/preparation.ts renvoiDeDecision).
 export const RENVOI_MANQUE_JOURS_OUVRES_MAX = 2;
 export function manqueRenvoyable(c: CommandeLue, premierMessageLe: string | null): boolean {
   if (c.manque == null || c.manque.length === 0 || c.pays == null || !PAYS_UE.includes(c.pays) || c.livreeLe == null || premierMessageLe === null) return false;
+  // Revue adverse : une livraison le même jour mais après le message donne 0 jour ouvré, pas null ; la cliente a écrit avant la livraison, rien ne se prouve.
+  if (Date.parse(c.livreeLe) > Date.parse(premierMessageLe)) return false;
   const jours = joursOuvresEntreInstants(new Date(c.livreeLe), new Date(premierMessageLe));
   return jours !== null && jours <= RENVOI_MANQUE_JOURS_OUVRES_MAX;
 }

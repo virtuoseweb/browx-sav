@@ -87,6 +87,18 @@ describe('T64 : renvoi sur manque prouvé par les lignes (routeur)', () => {
     renvoi(decider({ ouvert: true, c: { livreeLe: '2026-11-10T07:00:00Z' } }).s);
     t4(decider({ ouvert: true, c: { livreeLe: '2026-11-12T07:00:00Z' } }).s);
   });
+  it('revue adverse : livrée le même jour mais après le message (Shopify 18 h, message 9 h) : T4 ; à l\'instant du message : renvoi', () => {
+    // Message le mardi 10 à 9 h de Paris (8 h UTC) : joursOuvresEntreInstants rend 0, pas null ; la cliente a écrit avant la livraison.
+    assert.equal(joursOuvresEntreInstants(new Date('2026-11-10T17:00:00Z'), new Date('2026-11-10T08:00:00Z')), 0);
+    const apres = decider({ ouvert: true, c: { livreeLe: '2026-11-10T17:00:00Z' } });
+    t4(apres.s);
+    assert.equal(renvoiDeDecision(apres.e, { ...apres.s, motif: 'article_manquant_renvoi' }), null, 'la préparation relit la même condition');
+    t4(decider({ ouvert: true, c: { livreeLe: '2026-11-10T08:00:01Z' } }).s);
+    const egal = decider({ ouvert: true, c: { livreeLe: '2026-11-10T08:00:00Z' } });
+    renvoi(egal.s);
+    assert.notEqual(renvoiDeDecision(egal.e, egal.s), null, 'témoin de la préparation');
+    assert.notEqual(renvoiDeDecision({ ...apres.e, commandes: egal.e.commandes }, { ...apres.s, motif: 'article_manquant_renvoi' }), null, 'témoin : même sortie forcée, livraison à l\'instant du message');
+  });
   it('hors Union européenne, pays absent ou illisible : T4', () => {
     t4(decider({ ouvert: true, c: { pays: 'CH' } }).s);
     t4(decider({ ouvert: true, c: { pays: null } }).s);

@@ -87,6 +87,7 @@ import type { ReclamationLue } from '../core/route/types.ts';
 import type { FilGmail, MessageGmail } from '../connectors/gmail.ts';
 import type { ExpeditionFuturlog, LigneFuturlog } from '../connectors/futurlog.ts';
 import type { CommandeShopify } from '../connectors/shopify.ts';
+import { ETAT_LIVRE } from '../core/suivi-reclamation.ts';
 import { citationDeLaBoutique, enteteDeCitationA, estPiedDeMessagerie, normaliserEspaces, stripQuoted } from '../core/anonymize.ts';
 import { PIECE_MIN_KO, partNonLatine, remerciementSeul } from '../core/route.ts';
 import { CONVERSATION_INITIALE, RELANCE_DE, apresEnvoi, apresReponse, auReposPourFormule, conversationLue, echeancesSimulees, repriseDuNumero } from '../core/conversation.ts';
@@ -862,6 +863,8 @@ export interface LecturesCommande {
   manqueParLignes: boolean; // réglage `manque_prouve_par_lignes` (R10b) : les lignes prouvent un manque pur ; coupé par défaut (question 19)
   erreurs: ReadonlySet<string> | null; // n° en erreur selon GetOrderErrors, lu une fois par passage ; null = non lu ou forme inconnue (R10)
   observation: PaireObservation | null;
+  // Date du premier message de l'unité (ISO), celle que lit manqueRenvoyable (core/route.ts) : sans elle, la borne de livraison déduite de l'observation n'est pas posée.
+  premierMessageLe?: string | null;
   demandeur: string;
   autresLues: boolean; // l'historique Shopify du demandeur a été lu en entier (R6)
   casEnregistre: boolean; // un autre fil a une décision sur ce n° depuis 60 jours (R11 f), lu en base
@@ -903,10 +906,28 @@ export interface LecturesCommande {
 //                            réussie qui ne contient pas ce n°
 // articleRecuEgalLigneCommandee  vrai (prudent) sauf si le réglage `manque_prouve_par_lignes` vaut oui ET que les lignes prouvent un manque pur (manquePur) :
 //                            l'article reçu n'est toujours pas extrait par A et B, le manque prouvé le remplace (R10b, question 19 ouverte)
-// manque                     manquePur ; livreeLe : Shopify deliveredAt (toutes les expéditions livrées, la plus tardive), null sinon
-//                            (ne remplit pas livreeIlYaJours)
+// manque                     manquePur ; livreeLe : Shopify deliveredAt (toutes les expéditions non annulées livrées, la plus tardive) s'il existe ; sinon,
+//                            si l'état observé est livré (90) et qu'une borne basse existe (observation.nouvelle.etatAvantVuLe : dernière vue avant le
+//                            changement d'état), cette borne basse, à condition que l'entrée courante en 90 soit la première (livreeVueLe = etatDepuis :
+//                            après 90, autre, 90, la livraison a déjà été vue avant la borne) et que le premier message de l'unité soit au plus tôt à la
+//                            première vue de l'état livré (etatDepuis) ; null sinon (ne remplit pas livreeIlYaJours).
+//                            Prudent seulement si Futurlog passe à 90 sans retard (non mesuré, suivi T64-LAG-FUTURLOG) : la livraison est alors dans
+//                            ]borne basse, etatDepuis] et compter depuis la borne basse surestime le délai ; un retard de Futurlog la place avant la borne
+//                            et peut ouvrir T64 à tort. Un message antérieur à etatDepuis pourrait précéder la livraison réelle : pas de borne.
+//                            Mesure du 2026-11-22 : Shopify ne date que les colis UPS (environ 15 %).
 // casEnregistre              lu en base sur les n° extraits des autres fils (R11 f), ou n° cité par un autre fil du passage
 // emailIdentique             e-mail de la commande égal à l'adresse du demandeur
+export function livraisonBornee(obs: PaireObservation | null, etatLu: number | undefined, premierMessageLe: string | null): string | null {
+  if (obs === null || etatLu !== ETAT_LIVRE || obs.nouvelle.etat !== ETAT_LIVRE) return null;
+  const borne = obs.nouvelle.etatAvantVuLe;
+  if (!borne || premierMessageLe === null) return null;
+  // Revue adverse : un 90 déjà vu avant l'entrée courante (90, autre, 90) date la livraison avant la borne ; aucune borne, T4.
+  if (obs.nouvelle.livreeVueLe?.getTime() !== obs.nouvelle.etatDepuis.getTime()) return null;
+  const message = Date.parse(premierMessageLe);
+  if (Number.isNaN(message) || message < obs.nouvelle.etatDepuis.getTime()) return null;
+  return borne.toISOString();
+}
+
 export function commandeLue(l: LecturesCommande): CommandeLue {
   const exp = l.expeditions?.length === 1 ? l.expeditions[0]! : null;
   const f = etatFuturlog(l.expeditions);
@@ -959,7 +980,7 @@ export function commandeLue(l: LecturesCommande): CommandeLue {
     commandeIncomplete: l.erreurs === null || l.erreurs.has(l.numero),
     articleRecuEgalLigneCommandee: !(l.manqueParLignes && manque !== null),
     manque,
-    livreeLe: s.livraisonLe ?? null,
+    livreeLe: s.livraisonLe ?? livraisonBornee(obs, f?.etat, l.premierMessageLe ?? null),
     lignes: s.lignes,
     casEnregistre: l.casEnregistre,
     emailIdentique: s.email !== null && l.demandeur !== '' && s.email === l.demandeur,

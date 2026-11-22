@@ -524,6 +524,13 @@ export interface Observation {
   derniereVue: Date;
   etatDepuis: Date; // première vue de l'état courant : immobileJO se compte depuis cet instant
   coliseDepuis: Date | null; // première vue colisée de suite : ageColisageMinJO se compte depuis cet instant
+  // Dernière vue de la commande dans l'état précédent (migration 0060) : le DERNIER changement d'état, vers l'état courant, a eu lieu dans l'intervalle
+  // ]etatAvantVuLe, etatDepuis]. Ne dit rien des entrées antérieures dans le même état (90, autre, 90) : voir livreeVueLe.
+  // Null à la première vue (aucun état précédent vu) et pour les lignes d'avant la migration.
+  etatAvantVuLe: Date | null;
+  // Première vue en état livré (90), jamais réécrite (migration 0060, revue adverse). Ligne d'avant la migration déjà en 90 ou dont l'état a changé depuis
+  // sa première vue (etatAvantVuLe nul, historique inconnu) : sa première vue, comme si elle avait pu être livrée dès ce moment (prudent).
+  livreeVueLe: Date | null;
 }
 
 export interface VueColis {
@@ -532,15 +539,28 @@ export interface VueColis {
   colise: boolean;
 }
 
+const ETAT_LIVRE_OBSERVE = 90;
+
+// Ligne d'avant la migration 0060 (livreeVueLe et etatAvantVuLe nuls) : déjà en 90, ou état changé depuis sa première vue sans borne connue, elle a pu être
+// livrée avant ; sa première vue sert de première vue en 90 (prudent : la borne ne sera jamais posée pour elle).
+function livreeDejaVue(ancienne: Observation): Date | null {
+  if (ancienne.livreeVueLe) return ancienne.livreeVueLe;
+  const historiqueInconnu = !ancienne.etatAvantVuLe && ancienne.etatDepuis.getTime() > ancienne.premiereVue.getTime();
+  return ancienne.etat === ETAT_LIVRE_OBSERVE || historiqueInconnu ? ancienne.premiereVue : null;
+}
+
 export function fusionnerObservation(ancienne: Observation | null, vue: VueColis, instant: Date): Observation {
+  const livreeMaintenant = vue.etat === ETAT_LIVRE_OBSERVE ? instant : null;
   if (!ancienne) {
-    return { ...vue, premiereVue: instant, derniereVue: instant, etatDepuis: instant, coliseDepuis: vue.colise ? instant : null };
+    return { ...vue, premiereVue: instant, derniereVue: instant, etatDepuis: instant, coliseDepuis: vue.colise ? instant : null, etatAvantVuLe: null, livreeVueLe: livreeMaintenant };
   }
   return {
     ...vue,
     premiereVue: ancienne.premiereVue,
     derniereVue: instant,
     etatDepuis: ancienne.etat === vue.etat ? ancienne.etatDepuis : instant,
+    etatAvantVuLe: ancienne.etat === vue.etat ? ancienne.etatAvantVuLe ?? null : ancienne.derniereVue,
+    livreeVueLe: livreeDejaVue(ancienne) ?? livreeMaintenant,
     coliseDepuis: !vue.colise ? null : ancienne.colise && ancienne.coliseDepuis ? ancienne.coliseDepuis : instant,
   };
 }

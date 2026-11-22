@@ -250,7 +250,7 @@ describe('lecture seule par construction', () => {
   });
 });
 
-// R10a : GetOrderErrors, lecture seule. Le champ du n° n'est pas connu : toutes les valeurs texte ou entières sont lues (formes fictives).
+// R10a : GetOrderErrors, lecture seule. Forme réelle : OrderNumber (voir plus bas) ; repli : toutes les valeurs texte ou entières sont lues (formes fictives).
 describe('erreursDeReponse (R10a)', () => {
   it('[] : ensemble vide (aucune erreur), distinct de null', () => {
     const e = erreursDeReponse([]);
@@ -283,6 +283,23 @@ describe('erreursDeReponse (R10a)', () => {
     assert.equal(erreursDeReponse([{ Code: 'E_X' }]), null);
     assert.equal(erreursDeReponse([{ x: '#15432' }, { Code: 'E_X' }]), null, 'même si un autre élément en donne un');
     assert.deepEqual([...erreursDeReponse([{ OrderRef: 'BX-15432', Numero: '15432', Code: 'E_X' }])!], ['#15432'], 'le n° est retenu, le code est ignoré');
+  });
+  // Forme réelle mesurée le 2026-11-22 : OrderNumber d'abord ; ErrorLabel et ErrorCode ne font plus entrer de faux numéros.
+  it('forme réelle : OrderNumber seul est lu, ni ErrorLabel ni ErrorCode', () => {
+    const reel = (OrderNumber: unknown, ErrorLabel = 'Point relais non renseigné', ErrorCode = 'E_NO_PICKUP_POINT_NUMBER') => ({ OrderNumber, Brand: '', ErrorCode, ErrorLabel });
+    assert.deepEqual([...erreursDeReponse([reel('15432'), reel(15433)])!].sort(), ['#15432', '#15433']);
+    assert.deepEqual([...erreursDeReponse([reel('15432', 'Colis 99999 refusé, code 12345', 'E_1234567')])!], ['#15432'], 'faux numéros écartés');
+    assert.deepEqual([...erreursDeReponse([reel(' #15434 ')])!], ['#15434']);
+    assert.deepEqual([...erreursDeReponse([reel('BX-15435')])!], ['#15435'], 'préfixe : la suite est retenue');
+  });
+  it('OrderNumber présent mais illisible : null, jamais un repli sur les autres champs', () => {
+    for (const v of ['', 'abc', '123', '12345678', null, 12.5, {}, ['15432']]) {
+      assert.equal(erreursDeReponse([{ OrderNumber: v, ErrorLabel: 'Commande 15432 en erreur' }]), null, JSON.stringify(v));
+    }
+    assert.equal(erreursDeReponse([{ OrderNumber: '15432', ErrorLabel: 'x' }, { OrderNumber: 'abc', ErrorLabel: 'Commande 15432' }]), null, 'un seul élément illisible suffit');
+  });
+  it('mélange : un élément sans OrderNumber garde la sur-inclusion en repli', () => {
+    assert.deepEqual([...erreursDeReponse([{ OrderNumber: '15432', ErrorLabel: 'x' }, { Numero: 15433 }])!].sort(), ['#15432', '#15433']);
   });
   it('un objet ou une valeur qui n\'est pas un tableau : null', () => {
     for (const corps of [{ Data: [] }, 'x', 3, null, undefined]) assert.equal(erreursDeReponse(corps), null);

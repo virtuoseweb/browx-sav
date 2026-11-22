@@ -217,7 +217,21 @@ describe('commande par nom', () => {
     assert.equal(await lire(Array.from({ length: 5 }, () => ({ deliveredAt: '2026-11-04T10:00:00Z' }))), null, 'liste peut-être tronquée');
     const { fetch, appels } = fauxFetch([reponseOrders([noeud()])]);
     await commandeParNom(config(fetch), JETON, '#15400');
-    assert.match(corpsGraphql(appels[0]!).query, /fulfillments\(first: 5\) \{ deliveredAt \}/);
+    assert.match(corpsGraphql(appels[0]!).query, /fulfillments\(first: 5\) \{ status displayStatus deliveredAt \}/);
+  });
+
+  // Mesure du 2026-11-22 : des commandes ont des expéditions annulées sans date (status CANCELLED, displayStatus CANCELED) qui rendaient null à tort.
+  it('livraisonLe : les expéditions annulées sont ignorées, la plus tardive des autres compte ; aucune active : null', async () => {
+    const lire = async (fulfillments: unknown) => (await commandeParNom(config(fauxFetch([reponseOrders([noeud({ fulfillments })])]).fetch), JETON, '#15400'))?.livraisonLe;
+    const annulee = { status: 'CANCELLED', displayStatus: 'CANCELED', deliveredAt: null };
+    const livree = (d: string) => ({ status: 'SUCCESS', displayStatus: 'DELIVERED', deliveredAt: d });
+    assert.equal(await lire([annulee, livree('2026-11-04T10:00:00Z'), annulee]), '2026-11-04T10:00:00Z');
+    assert.equal(await lire([livree('2026-11-04T10:00:00Z'), annulee, livree('2026-11-06T08:00:00Z')]), '2026-11-06T08:00:00Z');
+    assert.equal(await lire([{ status: 'CANCELLED', deliveredAt: null }, livree('2026-11-04T10:00:00Z')]), '2026-11-04T10:00:00Z', 'status seul');
+    assert.equal(await lire([{ displayStatus: 'CANCELED', deliveredAt: null }, livree('2026-11-04T10:00:00Z')]), '2026-11-04T10:00:00Z', 'displayStatus seul');
+    assert.equal(await lire([annulee, annulee]), null, 'aucune expédition active');
+    assert.equal(await lire([annulee, { status: 'SUCCESS', displayStatus: 'FULFILLED', deliveredAt: null }]), null, 'une active non livrée : pas de date');
+    assert.equal(await lire([annulee, { deliveredAt: null }]), null, 'statut absent : non ignorée');
   });
 
   it('nom hostile : refusé avant tout appel', async () => {

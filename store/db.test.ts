@@ -145,12 +145,58 @@ describe('observations de colis', () => {
     assert.deepEqual(o.coliseDepuis, t(4));
   });
 
+  // Migration 0060 : etatAvantVuLe = dernière vue dans l'état précédent, posée au changement d'état.
+  it('etatAvantVuLe : nul à la première vue', () => {
+    assert.equal(fusionnerObservation(null, { commande: '#15400', etat: 60, colise: true }, t(2)).etatAvantVuLe, null);
+  });
+  it('etatAvantVuLe : au changement d\'état, l\'ancienne dernière vue ; maintenu tant que l\'état ne change pas', () => {
+    let o = fusionnerObservation(null, { commande: '#15400', etat: 60, colise: true }, t(2));
+    o = fusionnerObservation(o, { commande: '#15400', etat: 60, colise: true }, t(3));
+    o = fusionnerObservation(o, { commande: '#15400', etat: 90, colise: true }, t(6));
+    assert.deepEqual([o.etatAvantVuLe, o.etatDepuis], [t(3), t(6)]);
+    o = fusionnerObservation(o, { commande: '#15400', etat: 90, colise: true }, t(7));
+    o = fusionnerObservation(o, { commande: '#15400', etat: 90, colise: true }, t(8));
+    assert.deepEqual([o.etatAvantVuLe, o.etatDepuis, o.derniereVue], [t(3), t(6), t(8)], 'conservée');
+  });
+  // Revue adverse : l'ancien titre (« la borne est la dernière vue de l'état quitté ») figeait comme attendu une borne postérieure à une livraison déjà vue.
+  // etatAvantVuLe reste la dernière vue de l'état quitté ; livreeVueLe, première vue en 90, n'est jamais réécrite et dit que le 90 courant n'est pas le premier.
+  it('retour d\'état 90, autre, 90 : etatAvantVuLe suit l\'état quitté, livreeVueLe garde la première vue en 90', () => {
+    let o = fusionnerObservation(null, { commande: '#1', etat: 60, colise: true }, t(2));
+    assert.equal(o.livreeVueLe, null);
+    o = fusionnerObservation(o, { commande: '#1', etat: 90, colise: true }, t(4));
+    assert.deepEqual([o.livreeVueLe, o.etatDepuis], [t(4), t(4)]);
+    o = fusionnerObservation(o, { commande: '#1', etat: 90, colise: true }, t(5));
+    o = fusionnerObservation(o, { commande: '#1', etat: 60, colise: true }, t(6));
+    assert.deepEqual([o.etatAvantVuLe, o.livreeVueLe], [t(5), t(4)]);
+    o = fusionnerObservation(o, { commande: '#1', etat: 90, colise: true }, t(7));
+    assert.deepEqual([o.etatAvantVuLe, o.livreeVueLe, o.etatDepuis], [t(6), t(4), t(7)], 'jamais réécrite au retour en 90');
+  });
+  it('livreeVueLe : posée à la première vue si elle est livrée, nulle sinon', () => {
+    assert.deepEqual(fusionnerObservation(null, { commande: '#1', etat: 90, colise: false }, t(2)).livreeVueLe, t(2));
+    assert.equal(fusionnerObservation(null, { commande: '#1', etat: 70, colise: false }, t(2)).livreeVueLe, null);
+  });
+  it('etatAvantVuLe : une ligne d\'avant la migration (champ nul) le reste tant que l\'état ne change pas', () => {
+    const avant: Observation = { commande: '#1', etat: 90, colise: false, premiereVue: t(2), derniereVue: t(3), etatDepuis: t(2), coliseDepuis: null, etatAvantVuLe: null, livreeVueLe: null };
+    assert.equal(fusionnerObservation(avant, { commande: '#1', etat: 90, colise: false }, t(4)).etatAvantVuLe, null);
+  });
+  it('livreeVueLe d\'une ligne d\'avant la migration : déjà en 90, ou état changé depuis la première vue (historique inconnu) : sa première vue ; sinon nulle', () => {
+    const avant = (p: Partial<Observation>): Observation => ({ commande: '#1', etat: 60, colise: false, premiereVue: t(2), derniereVue: t(5), etatDepuis: t(2), coliseDepuis: null, etatAvantVuLe: null, livreeVueLe: null, ...p });
+    assert.deepEqual(fusionnerObservation(avant({ etat: 90, etatDepuis: t(3) }), { commande: '#1', etat: 90, colise: false }, t(6)).livreeVueLe, t(2), 'en 90');
+    assert.deepEqual(fusionnerObservation(avant({ etat: 90 }), { commande: '#1', etat: 60, colise: false }, t(6)).livreeVueLe, t(2), 'en 90 depuis sa première vue, puis sortie de 90 : déjà livrée');
+    assert.deepEqual(fusionnerObservation(avant({ etatDepuis: t(4) }), { commande: '#1', etat: 90, colise: false }, t(6)).livreeVueLe, t(2), 'état changé : peut-être déjà 90');
+    assert.deepEqual(fusionnerObservation(avant({}), { commande: '#1', etat: 90, colise: false }, t(6)).livreeVueLe, t(6), 'toujours 60 depuis la première vue : historique connu');
+    assert.equal(fusionnerObservation(avant({}), { commande: '#1', etat: 60, colise: false }, t(6)).livreeVueLe, null);
+    const nouvelle = avant({ etatDepuis: t(4), etatAvantVuLe: t(3) });
+    assert.equal(fusionnerObservation(nouvelle, { commande: '#1', etat: 60, colise: false }, t(6)).livreeVueLe, null, 'ligne écrite après la migration : son historique est connu');
+  });
+
   it('l\'upsert remplace tout sauf la clé', () => {
     const o = fusionnerObservation(null, { commande: '#15400', etat: 30, colise: true }, t(2));
     const { commande: _c, ...set } = o;
     const q = db.insert(observationsColis).values(o).onConflictDoUpdate({ target: observationsColis.commande, set }).toSQL();
     assert.match(q.sql, /on conflict \("commande"\) do update set/);
     assert.ok(q.sql.includes('"etat_depuis" = $'));
+    assert.ok(q.sql.includes('"etat_avant_vu_le" = $'));
   });
 });
 

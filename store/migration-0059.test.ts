@@ -33,9 +33,9 @@ describe('migration 0059 : fichier, journal et schéma', () => {
     assert.match(retourArriere.at(-1)!, new RegExp(`^DELETE FROM "drizzle"\\."__drizzle_migrations" WHERE "created_at" = ${QUAND};$`));
     assert.ok(retourArriere.some((l) => /ADD CONSTRAINT "etapes_conversation_evenement" CHECK .*paiement_recu\):/.test(l)), 'ancien CHECK rétabli');
   });
-  it('journal : idx 59 à la suite de 0058, date croissante, dernière', () => {
+  it('journal : idx 59 à la suite de 0058, date croissante (0060 : lot mesures réelles, à la suite)', () => {
     const i = JOURNAL.findIndex((x) => x.tag === '0059_trop_tard_evenement');
-    assert.deepEqual([JOURNAL[i - 1]!.tag, JOURNAL[i]!.idx, JOURNAL[i]!.when, i], ['0058_constats_lus', 59, QUAND, JOURNAL.length - 1]);
+    assert.deepEqual([JOURNAL[i - 1]!.tag, JOURNAL[i]!.idx, JOURNAL[i]!.when, i], ['0058_constats_lus', 59, QUAND, 59]);
     assert.ok(JOURNAL[i]!.when > JOURNAL[i - 1]!.when);
   });
 });

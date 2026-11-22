@@ -64,7 +64,7 @@ export interface CommandeShopify {
   pays?: string | null; // shippingAddress.countryCodeV2 (CountryCode, nullable), deux lettres majuscules
   titresLignes?: string[] | null; // LineItem.title (« titre du produit au moment de la commande ») ; null = plus de 50 lignes
   titresLivraison?: string[] | null; // ShippingLine.title des lignes non retirées ; null = plus de 5 lignes
-  livraisonLe?: string | null; // Fulfillment.deliveredAt (lot R10b) : la plus tardive, seulement si toutes les expéditions (5 au plus) sont livrées ; null sinon ou illisible
+  livraisonLe?: string | null; // Fulfillment.deliveredAt (lot R10b) : la plus tardive, seulement si toutes les expéditions non annulées (5 au plus lues) sont livrées ; null sinon, sans expédition active ou illisible
   remboursementsLe?: string[] | null; // Refund.createdAt (nullable) ; null = 5 remboursements lus ou plus (liste peut-être tronquée) ou date illisible
 }
 
@@ -253,7 +253,7 @@ fragment ChampsCommande on Order {
   shippingAddress { zip company countryCodeV2 }
   returns(first: 10) { nodes { status } }
   refunds(first: 5) { createdAt }
-  fulfillments(first: 5) { deliveredAt }
+  fulfillments(first: 5) { status displayStatus deliveredAt }
   shippingLines(first: 5) { nodes { title } pageInfo { hasNextPage } }
   lineItems(first: 50) { nodes { name title quantity currentQuantity } pageInfo { hasNextPage } }
 }`;
@@ -370,8 +370,11 @@ function lecturesAjoutees(brut: Record<string, unknown>, adresse: Record<string,
   }
   let livraisonLe: string | null = null;
   if (Array.isArray(brut.fulfillments) && brut.fulfillments.length > 0 && brut.fulfillments.length < 5) {
-    const d = brut.fulfillments.map((f) => (estObjet(f) ? texte(f.deliveredAt) : null));
-    if (d.every((x): x is string => x !== null && !Number.isNaN(Date.parse(x)))) livraisonLe = d.reduce((a, b) => (Date.parse(a) >= Date.parse(b) ? a : b));
+    // Expéditions annulées (FulfillmentStatus CANCELLED, FulfillmentDisplayStatus CANCELED : deux orthographes de la documentation Admin GraphQL) :
+    // sans date, elles rendaient null à tort (7 commandes sur 45 mesurées le 2026-11-22). Un statut absent ou inconnu ne l'ignore pas (prudent).
+    const actives = brut.fulfillments.filter((f) => !(estObjet(f) && (f.status === 'CANCELLED' || f.displayStatus === 'CANCELED')));
+    const d = actives.map((f) => (estObjet(f) ? texte(f.deliveredAt) : null));
+    if (d.length > 0 && d.every((x): x is string => x !== null && !Number.isNaN(Date.parse(x)))) livraisonLe = d.reduce((a, b) => (Date.parse(a) >= Date.parse(b) ? a : b));
   }
   return {
     statutFinancier: statut !== null && (STATUTS_FINANCIERS as readonly string[]).includes(statut) ? statut : null,

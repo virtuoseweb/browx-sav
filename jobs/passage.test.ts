@@ -3031,3 +3031,39 @@ describe('pièce non demandée : A et B lisent le texte ; la pièce, seulement p
     }
   });
 });
+
+// Mesure du 2026-11-22 : livreeLe borné par les observations, câblage du passage (commandeLue reçoit l'observation de la commande et la date du premier message).
+// Manque pur prouvé par les lignes, R10 lu sans erreur, voie 1, France, Futurlog 90 ; Shopify ne date pas la livraison. La sortie est celle du vrai routeur.
+describe('executerPassage : livreeLe borné par l\'observation (T64)', () => {
+  const erreurPreparation: SortieClassifieur = { ...suivi, intention: 'erreur_preparation', passages: ['il manque un article dans ma commande 15400'] };
+  const MANQUE: ExpeditionFuturlog = {
+    numero: '#15400', etat: 'Livrée', codeEtat: 90, lignesCommande: [{ codeProduit: 'P1', quantite: 2 }, { codeProduit: 'P2', quantite: 1 }],
+    colis: [{ transporteur: 'CPR_STD', numeroSuivi: 'S1', urlSuivi: null, dateExpedition: '2026-11-03', etat: null, codeEtat: 90, lignes: [{ codeProduit: 'P1', quantite: 2 }] }],
+  };
+  const AR = 'mx.google.com; dmarc=pass (p=NONE) header.from=exemple.test';
+  const t = (jour: number, heure = 10) => new Date(Date.UTC(2026, 10, jour, heure));
+  // Passages précédents joués par la vraie fusion : état 60 vu jusqu'à `derniereVue60`, état 90 vu pour la première fois le lundi 9.
+  async function decision(derniereVue60: Date, messageLe: string): Promise<string> {
+    const f = faux({ client: { id: 'client', messages: [msg({ id: 'c1', date: messageLe, texte: 'Bonjour, il manque un article dans ma commande 15400. Merci', entetes: { 'authentication-results': AR } })] } }, { classifier: () => ok(erreurPreparation) });
+    f.sources.lireExpeditions = async () => [MANQUE];
+    f.sources.commandeParNom = async () => ({ ...commande, pays: 'FR' });
+    f.sources.commandesDuClient = async () => [{ ...commande, pays: 'FR' }];
+    f.sources.lireErreursCommandes = async () => new Set();
+    f.stockage.observer = async (vues, instant) => new Map<string, PaireObservation>(vues.map((v) => {
+      const a = fusionnerObservation(null, { ...v, etat: 60 }, t(5));
+      const b = fusionnerObservation(a, { ...v, etat: 60 }, derniereVue60);
+      const ancienne = fusionnerObservation(b, v, t(9));
+      return [v.commande, { ancienne: b, nouvelle: fusionnerObservation(ancienne, v, instant) }];
+    }));
+    await executerPassage(f.sources, f.stockage, parametres(f, { manqueParLignes: true, renvoiSurManque: true }));
+    return f.enregistres.map((e) => `${e.d.sortie.route}:${e.d.sortie.codeMessage ?? '-'}:${e.d.sortie.motif}`).join(',');
+  }
+
+  it('borne le vendredi 6 : message le mardi 10 (2 jours ouvrés) : T64 ; borne le jeudi 5 (3 jours ouvrés) : T4 (mutant : premierMessageLe non transmis)', async () => {
+    assert.equal(await decision(t(6), '2026-11-10T07:00:00Z'), 'flux_3:-:article_manquant_renvoi');
+    assert.equal(await decision(t(5, 11), '2026-11-10T07:00:00Z'), 'flux_3:T4:erreur_preparation_justificatifs');
+  });
+  it('message reçu avant la première vue de l\'état livré (lundi 9, 10 h) : pas de borne, T4', async () => {
+    assert.equal(await decision(t(6), '2026-11-09T08:00:00Z'), 'flux_3:T4:erreur_preparation_justificatifs');
+  });
+});

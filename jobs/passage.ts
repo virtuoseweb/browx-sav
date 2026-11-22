@@ -703,7 +703,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
       if (s === null) continue; // introuvable : le routeur sort en exception numero_introuvable s'il retient ce n°
       const casEnregistre = rejeu === null && await stockage.autreCasSurCommande(f.filId, numero, fenetre);
       commandes[numero] = commandeLue({
-        numero, shopify: s, expeditions: index.get(numero), erreurs, manqueParLignes: p.manqueParLignes === true, observation: observations.get(numero) ?? null, demandeur: f.demandeur,
+        numero, shopify: s, expeditions: index.get(numero), erreurs, manqueParLignes: p.manqueParLignes === true, observation: observations.get(numero) ?? null, premierMessageLe: f.messages[0]?.recuLe ?? null, demandeur: f.demandeur,
         autresLues, casEnregistre, maintenant,
       });
     }
@@ -1577,6 +1577,7 @@ export function stockageReel(db: Db): Stockage {
           set: {
             etat: sqlBrut`excluded.etat`, colise: sqlBrut`excluded.colise`, premiereVue: sqlBrut`excluded.premiere_vue`,
             derniereVue: sqlBrut`excluded.derniere_vue`, etatDepuis: sqlBrut`excluded.etat_depuis`, coliseDepuis: sqlBrut`excluded.colise_depuis`,
+            etatAvantVuLe: sqlBrut`excluded.etat_avant_vu_le`, livreeVueLe: sqlBrut`excluded.livree_vue_le`,
           },
         });
       }

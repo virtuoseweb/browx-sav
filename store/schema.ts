@@ -176,6 +176,13 @@ export const observationsColis = pgTable('observations_colis', {
   derniereVue: instant('derniere_vue').notNull(),
   etatDepuis: instant('etat_depuis').notNull(),
   coliseDepuis: instant('colise_depuis'),
+  // Migration 0060 : dernière vue de la commande dans l'état PRÉCÉDENT, posée quand l'état change (borne basse du changement d'état : le changement
+  // a eu lieu entre cette date et `etatDepuis`), conservée tant que l'état ne change pas ; null à la première vue et avant la migration.
+  etatAvantVuLe: instant('etat_avant_vu_le'),
+  // Migration 0060 (revue adverse) : première vue de la commande en état livré (90), posée une seule fois et jamais réécrite. Un 90 courant plus récent
+  // (etatDepuis postérieur) dit que la commande est déjà sortie de 90 une fois : la borne basse de etatAvantVuLe ne date plus la livraison. Pour une ligne
+  // d'avant la migration dont l'état a changé ou qui est déjà livrée, historique inconnu : sa première vue (prudent, store/db.ts fusionnerObservation).
+  livreeVueLe: instant('livree_vue_le'),
 });
 
 // Écriture avant appel (docs/architecture.md §8). Seul écrivain aujourd'hui : jobs/ticket-essai.ts (type « ticket_test_F1 »,

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import type { FilGmail, MessageGmail } from '../connectors/gmail.ts';
 import type { ExpeditionFuturlog } from '../connectors/futurlog.ts';
 import type { CommandeShopify } from '../connectors/shopify.ts';
-import { router } from '../core/route.ts';
+import { manqueRenvoyable, router } from '../core/route.ts';
 import type { SortieClassifieur } from '../core/route/types.ts';
 import { fusionnerObservation } from '../store/db.ts';
 import {
@@ -1078,5 +1078,109 @@ describe('R10b : manque pur prouvé par les lignes', () => {
     assert.deepEqual([c.livreeLe, c.livreeIlYaJours], ['2026-11-06T08:00:00Z', null]);
     assert.equal(lue({ manqueParLignes: true }).livreeLe, null);
     assert.equal(lue({ manqueParLignes: true, livraisonLe: null }).livreeLe, null);
+  });
+
+  // Mesure du 2026-11-22 : Shopify ne date que les colis UPS. Pour les autres, la livraison est bornée par nos observations : elle a eu lieu entre la dernière
+  // vue de l'état précédent (etatAvantVuLe) et la première vue de l'état livré (etatDepuis). La borne basse sert de date : le délai est surestimé si Futurlog passe
+  // à 90 sans retard (non mesuré, suivi T64-LAG-FUTURLOG) et si la commande entre en 90 pour la première fois (sinon aucune borne).
+  describe('livreeLe borné par les observations (T64 par la borne)', () => {
+    const vue = (etat: number) => ({ commande: '#15400', etat, colise: false });
+    // Vendredi 6 : dernière vue en « En cours de livraison » (60) ; lundi 9 10 h UTC : première vue livrée (90). Lundi 9 et mardi 10 sont les jours ouvrés suivants, le 11 est férié.
+    const VENDREDI = new Date('2026-11-06T10:00:00Z');
+    const LUNDI = new Date('2026-11-09T10:00:00Z');
+    const observation = (vues: [number, Date][]) => {
+      type Obs = ReturnType<typeof fusionnerObservation>;
+      let courante: Obs | null = null as Obs | null;
+      let precedente: Obs | null = null as Obs | null;
+      for (const [etat, instant] of vues) {
+        precedente = courante;
+        courante = fusionnerObservation(courante, vue(etat), instant);
+      }
+      return { ancienne: precedente, nouvelle: courante! };
+    };
+    const SUITE_90: [number, Date][] = [[60, new Date('2026-11-05T10:00:00Z')], [60, VENDREDI], [90, LUNDI]];
+    const borne = (p: { vues?: [number, Date][]; message?: string | null; livraisonLe?: string | null; expeditions?: ExpeditionFuturlog[] } = {}) =>
+      commandeLue(lectures({
+        expeditions: p.expeditions ?? [MANQUE], erreurs: AUCUNE, manqueParLignes: true, observation: observation(p.vues ?? SUITE_90),
+        premierMessageLe: p.message === undefined ? '2026-11-10T09:00:00Z' : p.message,
+        shopify: shopify({ statutExpedition: 'FULFILLED', pays: 'FR', ...(p.livraisonLe === undefined ? {} : { livraisonLe: p.livraisonLe }) }),
+      }));
+    const decider = (c: ReturnType<typeof commandeLue>, messageLe: string) => {
+      const f = retenu(fil(msg({ date: messageLe, entetes: { 'authentication-results': AR_GMAIL('exemple.test') } })));
+      return router(construireEntree({ ...base(f), renvoiSurManque: true, A: erreurPreparation, B: erreurPreparation, commandes: { '#15400': c } }));
+    };
+    const t64 = (s: ReturnType<typeof decider>) => assert.deepEqual([s.route, s.motif, s.codeMessage], ['flux_3', 'article_manquant_renvoi', null], `${s.motif} ${s.regle}`);
+    const t4 = (s: ReturnType<typeof decider>) => assert.deepEqual([s.route, s.codeMessage], ['flux_3', 'T4'], `${s.motif} ${s.regle}`);
+
+    it('fusionnerObservation + commandeLue : la borne basse est la dernière vue de l\'état précédent', () => {
+      const c = borne();
+      assert.equal(c.livreeLe, VENDREDI.toISOString());
+      assert.equal(c.livreeIlYaJours, null);
+    });
+    it('Shopify date la livraison : sa date prime sur la borne', () => {
+      assert.equal(borne({ livraisonLe: '2026-11-09T07:00:00Z' }).livreeLe, '2026-11-09T07:00:00Z');
+    });
+    it('route : message mardi 10 (2 jours ouvrés après la borne) : T64 ; jeudi 12 (3 jours ouvrés, le 11 férié) : T4', () => {
+      const mardi = '2026-11-10T09:00:00Z';
+      t64(decider(borne({ message: mardi }), mardi));
+      const jeudi = '2026-11-12T09:00:00Z';
+      t4(decider(borne({ message: jeudi }), jeudi));
+    });
+    it('route : sans borne basse (livrée dès la première vue) : null, T4 comme avant', () => {
+      const mardi = '2026-11-10T09:00:00Z';
+      const c = borne({ vues: [[90, LUNDI]], message: mardi });
+      assert.equal(c.livreeLe, null);
+      t4(decider(c, mardi));
+      assert.equal(borne({ vues: [[90, LUNDI], [90, new Date('2026-11-10T08:00:00Z')]], message: mardi }).livreeLe, null, 'état inchangé depuis la première vue : toujours sans borne');
+    });
+    it('route : sans observation ou sans date de message : null', () => {
+      const mardi = '2026-11-10T09:00:00Z';
+      assert.equal(commandeLue(lectures({ expeditions: [MANQUE], erreurs: AUCUNE, premierMessageLe: mardi, observation: null })).livreeLe, null);
+      assert.equal(borne({ message: null }).livreeLe, null);
+      assert.equal(borne({ message: 'pas une date' }).livreeLe, null);
+    });
+    it('message antérieur à la première vue de l\'état livré : null (la livraison réelle pourrait suivre le message), égal : borne posée', () => {
+      assert.equal(borne({ message: '2026-11-09T09:59:00Z' }).livreeLe, null);
+      assert.equal(borne({ message: LUNDI.toISOString() }).livreeLe, VENDREDI.toISOString());
+      const avant = '2026-11-09T09:00:00Z';
+      t4(decider(borne({ message: avant }), avant));
+    });
+    it('état observé autre que livré, ou Futurlog relu autre que 90 : null', () => {
+      assert.equal(borne({ vues: [[40, VENDREDI], [60, LUNDI]] }).livreeLe, null);
+      assert.equal(borne({ expeditions: [expedition({ codeEtat: 60, etat: 'En cours de livraison' })] }).livreeLe, null);
+    });
+    // Revue adverse du lot « mesures réelles » : l'attente précédente (livreeLe = dernière vue de l'état quitté) était fausse. Après 90, autre, 90, la livraison
+    // a été vue dès la première entrée en 90 : une borne prise au retour la placerait après une livraison déjà vue et sous-estimerait le délai. Aucune borne, T4.
+    it('retour d\'état 90, autre, 90 : aucune borne (livraison déjà vue avant), T4', () => {
+      const lundi2 = new Date('2026-11-09T16:00:00Z');
+      const mardi = '2026-11-10T09:00:00Z';
+      const c = borne({ vues: [[60, VENDREDI], [90, LUNDI], [60, lundi2], [90, new Date('2026-11-10T08:00:00Z')]], message: mardi });
+      assert.equal(c.livreeLe, null);
+      t4(decider(c, mardi));
+      // Séquence de la sonde (un colis) : 60 lun. 23, 90 mar. 24, 60 mer. 25, 90 jeu. 26, message ven. 27 : 3 jours ouvrés réels depuis la première vue de 90.
+      const rebond = borne({ vues: [[60, new Date('2026-11-23T08:00:00Z')], [90, new Date('2026-11-24T08:00:00Z')], [60, new Date('2026-11-25T08:00:00Z')], [90, new Date('2026-11-26T08:00:00Z')]], message: '2026-11-27T09:00:00Z' });
+      assert.equal(rebond.livreeLe, null);
+    });
+    it('deux colis, par vueDeExpeditions et fusionnerObservation : 60/60, 90/90, 90/90, 90/0, 90/90 ne pose aucune borne ; sans le 90/0, borne posée', () => {
+      const deux = (a: number, b: number) => exp90([colis90([ligne('P1', 2)], { codeEtat: a }), colis90([], { codeEtat: b, numeroSuivi: 'S2' })]);
+      const suivre = (suite: [[number, number], string][]) => {
+        type Obs = ReturnType<typeof fusionnerObservation>;
+        let o: Obs | null = null as Obs | null;
+        let p: Obs | null = null as Obs | null;
+        for (const [[a, b], le] of suite) { p = o; o = fusionnerObservation(o, vueDeExpeditions('#15400', [deux(a, b)])!, new Date(le)); }
+        return { ancienne: p, nouvelle: o! };
+      };
+      const lire = (obs: ReturnType<typeof suivre>, msgLe: string) => commandeLue(lectures({
+        expeditions: [deux(90, 90)], erreurs: AUCUNE, manqueParLignes: true, observation: obs, premierMessageLe: msgLe,
+        shopify: shopify({ statutExpedition: 'FULFILLED', pays: 'FR' }),
+      }));
+      const msgLe = '2026-11-06T09:00:00Z';
+      const rebond = lire(suivre([[[60, 60], '2026-10-30T10:00:00Z'], [[90, 90], '2026-11-02T10:00:00Z'], [[90, 90], '2026-11-03T10:00:00Z'], [[90, 0], '2026-11-04T10:00:00Z'], [[90, 90], '2026-11-05T10:00:00Z']]), msgLe);
+      assert.deepEqual(rebond.manque, [{ sku: 'P2', quantite: 1 }]);
+      assert.equal(rebond.livreeLe, null);
+      assert.equal(manqueRenvoyable(rebond, msgLe), false);
+      const droit = lire(suivre([[[60, 60], '2026-11-04T10:00:00Z'], [[90, 90], '2026-11-05T10:00:00Z']]), msgLe);
+      assert.equal(droit.livreeLe, '2026-11-04T10:00:00.000Z', 'témoin : première entrée en 90, borne posée');
+    });
   });
 });

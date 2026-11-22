@@ -177,22 +177,31 @@ export async function lireExpeditions(config: ConfigFuturlog, depuisUtc: Date): 
   return normaliserReponse(await lire(config, url));
 }
 
-// GetOrderErrors (lecture seule). Le nom du champ qui porte le n° de commande n'est pas connu : on lit toutes les valeurs texte ou entières de
-// chaque élément et on retient comme candidates TOUTES les suites de 4 à 7 chiffres délimitées par des non-chiffres, normalisées en `#NNNN`
-// (« BX-15432 » donne #15432, « 10023 » donne #10023 : le code produit d'un élément est lui aussi retenu). La sur-inclusion est le sens prudent : une
-// commande de trop est tenue pour incomplète, jamais l'inverse (lire « BX-15432 » comme une commande absente la laissait passer pour complète). Un
-// élément qui ne donne aucune candidate rend `null` (forme inconnue : le service tient alors toutes les commandes pour incomplètes). `[]` rend un
-// ensemble vide : aucune erreur. Le chemin et la forme réels restent à mesurer (tasks/todo.md, FUTURLOG-GETORDERERRORS-URL).
+// GetOrderErrors (lecture seule). Forme réelle mesurée le 2026-11-22 : { Data: [ { OrderNumber: "NNNNN", Brand: "", ErrorCode: "E_…", ErrorLabel: "…" } ], LogId }.
+// Quand l'élément est un objet qui porte `OrderNumber` (texte ou entier), seul ce champ est lu : ErrorLabel ou ErrorCode ne font plus entrer de faux numéros.
+// Un OrderNumber présent mais illisible (ni texte ni entier, ou sans suite de 4 à 7 chiffres) rend `null` (forme inconnue). Pour toute autre forme
+// d'élément, le repli garde la sur-inclusion : on lit toutes les valeurs texte ou entières et on retient TOUTES les suites de 4 à 7 chiffres délimitées
+// par des non-chiffres, normalisées en `#NNNN` (« BX-15432 » donne #15432). La sur-inclusion est le sens prudent : une commande de trop est tenue pour
+// incomplète, jamais l'inverse. Un élément du repli sans candidate rend `null`. `[]` rend un ensemble vide : aucune erreur.
 const SUITE_DE_CHIFFRES = /(?<!\d)\d{4,7}(?!\d)/g;
+function suitesDe(v: unknown): string[] {
+  const brut = typeof v === 'string' ? v : typeof v === 'number' && Number.isInteger(v) ? String(v) : null;
+  return brut?.match(SUITE_DE_CHIFFRES) ?? [];
+}
 export function erreursDeReponse(corps: unknown): ReadonlySet<string> | null {
   if (!Array.isArray(corps)) return null;
   const numeros = new Set<string>();
   for (const element of corps) {
+    if (estObjet(element) && 'OrderNumber' in element) {
+      const suites = suitesDe(element.OrderNumber);
+      if (suites.length === 0) return null;
+      for (const suite of suites) numeros.add(`#${suite}`);
+      continue;
+    }
     const valeurs: unknown[] = estObjet(element) ? Object.values(element) : [element];
     let trouve = false;
     for (const v of valeurs) {
-      const brut = typeof v === 'string' ? v : typeof v === 'number' && Number.isInteger(v) ? String(v) : null;
-      for (const suite of brut?.match(SUITE_DE_CHIFFRES) ?? []) {
+      for (const suite of suitesDe(v)) {
         numeros.add(`#${suite}`);
         trouve = true;
       }
@@ -204,7 +213,7 @@ export function erreursDeReponse(corps: unknown): ReadonlySet<string> | null {
 
 // Commandes en erreur selon Futurlog. Même transport que lireExpeditions. Toute erreur (réseau, HTTP, forme, refus métier) rend `null`,
 // sauf un refus d'accès (ErreurAuthFuturlog), relancé comme pour les expéditions. Chemin de la méthode : même schéma que GetShipments, sans
-// date (non mesuré, suivi FUTURLOG-GETORDERERRORS-URL) ; un chemin faux donne une erreur HTTP, donc `null`, donc l'exception prudente.
+// date ; confirmé par un appel réel le 2026-11-22 (HTTP 200). Un chemin faux donnerait une erreur HTTP, donc `null`, donc l'exception prudente.
 export async function lireErreursCommandes(config: ConfigFuturlog): Promise<ReadonlySet<string> | null> {
   const base = config.baseUrl.replace(/\/+$/, '');
   try {
