@@ -6,7 +6,7 @@
 // dossier, simulés à part) ; chaque clic est une mise à jour conditionnelle sur l'état attendu : un double clic ou deux personnes n'écrivent qu'une fois,
 // la seconde lit qui l'a fait.
 import { and, asc, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
-import { CONSTATS_CLIC, ETAPES_REPRENABLES, ETATS_OUVERTS_GESTE, conclureRenvoi, etapeInitiale, plafondsPermis } from '../core/gestes.ts';
+import { CONSTATS_CLIC, ETAPES_REPRENABLES, ETATS_OUVERTS_GESTE, conclureRenvoi, etapeInitiale, leveeDuGesteConclu, plafondsPermis } from '../core/gestes.ts';
 import type { ConstatGeste, ConstatRenvoi, EtapeGeste, EtatGeste, LigneRenvoi, PlafondsGeste, PositionFiche, TypeGeste, VoieGeste } from '../core/gestes.ts';
 import { CLES_GESTES, CLE_RENVOI_APRES_PERTE, positionDeValeur, renvoiApresPerteDeValeur } from '../core/gestes-positions.ts';
 import type { MOTIFS_ATTENTE } from '../core/gestes.ts';
@@ -14,6 +14,8 @@ type MotifAttente = (typeof MOTIFS_ATTENTE)[number];
 import type { Db } from './db.ts';
 import { gestes } from './schema-gestes.ts';
 import { decisions, dossiers, intentionsAction, tickets } from './schema.ts';
+import { leverReclamation } from './conversations.ts';
+import type { DetailLevee } from './conversations.ts';
 import { etatFilVerrouille, requeteParametre, requeteReserverTicket } from './db.ts';
 import { PREFIXES_EXECUTEUR } from './tableau.ts';
 
@@ -23,8 +25,10 @@ type Ecrivain = Pick<Db, 'select' | 'insert' | 'update'>;
 // F7-REGLABLE-GESTE-OUVERT (corrections de la vague 5) : un ticket F7 dont le geste d'adresse RÉEL de la même commande et du même dossier n'est pas conclu
 // (ETATS_OUVERTS_GESTE : à confirmer, confirmé, en attente de Futurlog, ambigu). Ce F7 se lève avec l'issue du geste (jobs/actions.ts) : « Réclamation réglée »
 // le refuse (store/suivi-reclamation.ts) et la page le cache, sinon le dossier se clorait à J+31 pendant que le geste attend Futurlog. Lu sur la ligne "tickets".
-export const gesteAdresseEnCoursSql = sql<boolean>`("tickets"."code_action" = 'F7' and exists (select 1 from "gestes" "gad" where "gad"."dossier_id" = "tickets"."dossier_id"
-  and "gad"."commande" = "tickets"."commande" and "gad"."type" = 'adresse' and not "gad"."simule" and "gad"."etat" in (${sql.raw(ETATS_OUVERTS_GESTE.map((e) => `'${e}'`).join(', '))})))`;
+// Corrections de la vague 6 : même garde pour le F6 et le geste d'annulation (F6 réglable une fois l'annulation conclue). Un geste d'un autre type ne retient pas.
+export const gesteDuTicketEnCoursSql = sql<boolean>`("tickets"."code_action" in ('F6', 'F7') and exists (select 1 from "gestes" "gad" where "gad"."dossier_id" = "tickets"."dossier_id"
+  and "gad"."commande" = "tickets"."commande" and "gad"."type" = (case "tickets"."code_action" when 'F6' then 'annulation' else 'adresse' end) and not "gad"."simule"
+  and "gad"."etat" in (${sql.raw(ETATS_OUVERTS_GESTE.map((e) => `'${e}'`).join(', '))})))`;
 
 export interface NouveauGeste {
   dossierId: number;
@@ -196,7 +200,7 @@ export async function classerGesteSansObjet(db: Ecrivain, id: number, auteur: st
 // (`attente_futurlog`) sans constat ; les trois traces ensemble (CHECK gestes_constat_traces). L'exécuteur en tire la suite au passage suivant.
 // H13 : plus aucun constat fermé par le code (« Futurlog a fait le changement » d'une adresse mène à l'attente du transporteur, puis T58 rendue en entier).
 // H13, fin : `renvoi_cree_main` n'est jamais un constat de clic (CONSTATS_CLIC) : il ne s'écrit que par noterRenvoiMain, avec le n° du renvoi.
-export async function constaterGeste(db: Ecrivain, id: number, auteur: string, constat: ConstatGeste, maintenant: Date = new Date()): Promise<IssueClic> {
+export async function constaterGeste(db: Ecrivain & Pick<Db, 'transaction'>, id: number, auteur: string, constat: ConstatGeste, maintenant: Date = new Date()): Promise<IssueClic> {
   if (!auteurValide(auteur)) return { ok: false, code: 'auteur' };
   if (!(CONSTATS_CLIC as readonly string[]).includes(constat)) return { ok: false, code: 'constat' };
   const r = await db.update(gestes).set({ constat, constatPar: auteur, constatLe: maintenant })
@@ -205,15 +209,33 @@ export async function constaterGeste(db: Ecrivain, id: number, auteur: string, c
   // Revue H13 (M10) : « Je reprends la main » aussi sur une étape qui attend autre chose qu'un clic (core/gestes.ts ETAPES_REPRENABLES) : la fiche se
   // clôt tout de suite (sans_objet, `repris`, auteur et heure gardés). Conditionnelle sur l'étape relue : si le passage a avancé entre-temps, rien.
   if (constat === 'repris') {
-    const p = await db.update(gestes).set({ etat: 'sans_objet', etape: null, detail: 'repris', sansObjetLe: maintenant, constat, constatPar: auteur, constatLe: maintenant })
-      .where(and(eq(gestes.id, id), eq(gestes.etat, 'confirme'), inArray(gestes.etape, [...ETAPES_REPRENABLES]), isNull(gestes.constat), eq(gestes.simule, false)))
-      .returning({ id: gestes.id });
-    if (p[0] !== undefined) return { ok: true, geste: (await lireGeste(db, id))! };
+    // F7-SANS-OBJET-NON-LEVE (lot L1) et corrections de la vague 6 : un geste repris tout de suite lève son ticket selon la règle unique leveeDuGesteConclu (core/gestes.ts),
+    // sur l'étape relue sous verrou avant la clôture (toutes les étapes reprenables d'une annulation ou d'une adresse suivent la réponse « fait » de Futurlog). La clôture et
+    // la levée s'écrivent ensemble.
+    const repris = await db.transaction(async (tx) => {
+      const [avant] = await tx.select({ etape: gestes.etape }).from(gestes).where(eq(gestes.id, id)).for('update');
+      const p = await tx.update(gestes).set({ etat: 'sans_objet', etape: null, detail: 'repris', sansObjetLe: maintenant, constat, constatPar: auteur, constatLe: maintenant })
+        .where(and(eq(gestes.id, id), eq(gestes.etat, 'confirme'), inArray(gestes.etape, [...ETAPES_REPRENABLES]), isNull(gestes.constat), eq(gestes.simule, false)))
+        .returning({ id: gestes.id, type: gestes.type, dossierId: gestes.dossierId, commande: gestes.commande });
+      if (p[0] === undefined) return false;
+      const levee = leveeDuGesteConclu(p[0].type as TypeGeste, 'sans_objet', (avant?.etape ?? null) as EtapeGeste | null);
+      if (levee !== null) await leverTicketsDuGeste(tx, p[0], levee.code, levee.detail, maintenant);
+      return true;
+    });
+    if (repris) return { ok: true, geste: (await lireGeste(db, id))! };
   }
   const [g] = await db.select({ simule: gestes.simule, etat: gestes.etat, etape: gestes.etape, constat: gestes.constat, constatPar: gestes.constatPar, constatLe: gestes.constatLe }).from(gestes).where(eq(gestes.id, id));
   if (g === undefined) return { ok: false, code: 'introuvable' };
   if (g.simule) return { ok: false, code: 'simule' };
   return { ok: false, code: 'deja', etat: g.etat as EtatGeste, par: g.constatPar, le: g.constatLe };
+}
+
+// Levée des tickets `cree` d'un code (F6 ou F7) de la commande et du dossier d'un geste conclu, dans la transaction de l'issue (jobs/actions.ts) ou du constat
+// direct (constaterGeste), selon leveeDuGesteConclu (core/gestes.ts). Seuls ces tickets : un autre code ou une autre commande du dossier reste ouvert. Aucun appel dehors, aucun e-mail.
+export async function leverTicketsDuGeste(tx: Ecrivain, g: { dossierId: number; commande: string }, code: 'F6' | 'F7', detail: DetailLevee, le: Date = new Date()): Promise<number[]> {
+  const ouverts = await tx.select({ id: tickets.id }).from(tickets)
+    .where(and(eq(tickets.dossierId, g.dossierId), eq(tickets.commande, g.commande), eq(tickets.codeAction, code), eq(tickets.statut, 'cree')));
+  return leverReclamation(tx, { dossierId: g.dossierId, ids: ouverts.map((t) => t.id), detail, le });
 }
 
 // Menu « À confirmer » et Aujourd'hui (lot F) : fiches RÉELLES qui attendent un clic (jamais une fiche d'essai, qui n'attend personne). H13 : aucune

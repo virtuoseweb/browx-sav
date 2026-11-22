@@ -56,7 +56,7 @@ aussi dans le dossier ce qu'il faut pour la saisir : référence et quantité ma
 d'origine (unité Futurlog = le lot, §2), n° de commande d'origine (l'adresse s'y lit, le service ne la recopie pas).
 Le ticket Futurlog et l'e-mail n° 4 partent dès la validation humaine (3 bis), sans seconde action (décision de Simon, 2026-10-29).
 
-**Limite (revue adverse du 2026-11-17, `VALIDATION-FICHE-INATTEIGNABLE`, `tasks/todo.md`)** : en production la fiche ne s'ouvre pas. Le routeur ne rend `pieces_rattachees` que pour une conversation à l'état `JUSTIFICATIFS_DEMANDES` ou `ATTESTATION_ATTENDUE`, et le passage ne pose jamais ces états (`jobs/entree.ts`, `etatApresEnvoi` : `NOUVEAU` ou `AUTO` seulement) ; F2 et F3 ne partent donc pas, et le parcours décrit ici n'est prouvé qu'à partir d'une validation posée par le test.
+**Historique (revue adverse du 2026-11-17, corrigé le 2026-11-22, `VALIDATION-FICHE-INATTEIGNABLE` fermé)** : la revue avait relevé que la fiche ne s'ouvrait pas, le routeur ne rendant `pieces_rattachees` qu'à l'état `JUSTIFICATIFS_DEMANDES` ou `ATTESTATION_ATTENDUE`. Le passage pose désormais ces états : `etatDAttente` (`jobs/entree.ts`) rend `JUSTIFICATIFS_DEMANDES` quand le dernier envoi du fil est T4 et `ATTESTATION_ATTENDUE` quand c'est T7, avec la commande du dossier, et `construireEntree` les place dans l'état du fil.
 
 La validation se fait dans l'application, bloc « Réclamation Futurlog à valider » de la page de la demande (`components/fiche-validation.tsx`,
 `lib/validation-dossier.ts`, migration 0038 `validations_dossier`, 2026-11-17). Elle s'ouvre seulement quand la dernière décision du routeur

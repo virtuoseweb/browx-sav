@@ -14,7 +14,7 @@ import type { Db } from './db.ts';
 import { RefusReglage, exigerAuteur } from './reglages.ts';
 import { decisions, journalReglages, observationsColis, tickets } from './schema.ts';
 import { reglerExceptionsDuTicket } from './traitement.ts';
-import { gesteAdresseEnCoursSql } from './gestes.ts';
+import { gesteDuTicketEnCoursSql } from './gestes.ts';
 
 export const CLE_RECLAMATION_REGLEE = 'reclamation_reglee'; // journal_reglages : avant `cree`, après `leve`, motif `ticket <id>`
 // Tickets dont une personne constate la fin (core/suivi-reclamation.ts) : réexport pour les appelants du magasin.
@@ -22,14 +22,15 @@ export { CODES_REGLABLES };
 // Exceptions écrites sur un ticket (clé `ticket:<id>:…`) que « Réclamation réglée » règle avec lui.
 export const MOTIFS_DU_TICKET: readonly string[] = ['mail_futurlog_a_lire', 'reclamation_colis_livre', ...MOTIFS_CONSTAT_LU_EXCEPTION]; // + constats lus que le service n'a pas pu faire (V3a)
 
-// F7-REGLABLE-GESTE-OUVERT (corrections de la vague 5) : un F7 dont le geste d'adresse réel n'est pas conclu (store/gestes.ts gesteAdresseEnCoursSql) se lève
+// F7-REGLABLE-GESTE-OUVERT (corrections de la vague 5) : un F7 dont le geste d'adresse réel n'est pas conclu (store/gestes.ts gesteDuTicketEnCoursSql) se lève
 // avec l'issue de ce geste (jobs/actions.ts) : le clic est refusé (`geste_en_cours`), rien n'est écrit, la réclamation reste ouverte (dossier jamais clos à J+31).
+// Corrections de la vague 6 : même règle pour un F6 et son geste d'annulation.
 export async function reglerReclamation(db: Db, d: { auteur: string; dossierId: number; ticketId: number; verifie: boolean }): Promise<'leve' | 'plus_ouvert' | 'geste_en_cours'> {
   const auteur = exigerAuteur(d.auteur);
   if (!d.verifie) throw new RefusReglage('verification_requise');
   return db.transaction(async (tx) => {
     // Ticket verrouillé : deux clics ne lèvent et ne journalisent qu'une fois.
-    const [t] = await tx.select({ id: tickets.id, gesteEnCours: gesteAdresseEnCoursSql }).from(tickets)
+    const [t] = await tx.select({ id: tickets.id, gesteEnCours: gesteDuTicketEnCoursSql }).from(tickets)
       .where(and(eq(tickets.id, d.ticketId), eq(tickets.dossierId, d.dossierId), eq(tickets.statut, 'cree'), inArray(tickets.codeAction, [...CODES_REGLABLES]))).for('update');
     if (t === undefined) return 'plus_ouvert';
     if (t.gesteEnCours) return 'geste_en_cours';
@@ -49,7 +50,8 @@ export async function reglerReclamation(db: Db, d: { auteur: string; dossierId: 
 //  - `lever` : leverReclamation (`colis_livre`), sans e-mail ; la date d'inactivité du dossier part de la levée (clos trente jours plus tard) ;
 //  - `exception` : `reclamation_colis_livre` sur le fil de la décision du ticket, clé `ticket:<id>:colis_livre` (préfixe de l'exécuteur, une seule fois).
 // Rien n'est écrit dehors. Une position illisible vaut `equipe` (jamais une levée sur une valeur douteuse). « T2 parti » : l'envoi T2 de la décision
-// qui a ouvert le ticket (planifié avant le ticket, donc jamais comparé à sa date). « À lire » : la règle de store/vue-client.ts `mailsALire`.
+// qui a ouvert le ticket (planifié avant le ticket, donc jamais comparé à sa date). « À lire » : tout mail de Futurlog du ticket reçu après lui, hors accusé `recue`. Corrections de la vague 6 : sans clause « mail consommé » (celle de
+// store/vue-client.ts `mailsALire`) : un constat lu ne vaut que sur F2 ou F7 (core/futurlog-mail.ts statutRetenu), un F1 ne reçoit jamais de décision `aucune_action`.
 const cleColisLivre = (ticketId: number): string => `ticket:${ticketId}:colis_livre`;
 export async function suivreReclamationsLivrees(db: Db, ctx: { passageId: number; versionRouteur: string }): Promise<{ leves: number; exceptions: number }> {
   const candidats = await db.select({ id: tickets.id }).from(tickets)

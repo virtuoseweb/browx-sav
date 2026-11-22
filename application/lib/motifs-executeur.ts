@@ -133,6 +133,8 @@ const motsGeste = (c: string, [a, e]: readonly [string, string]): [string, MotDe
 
 // Renvoi donné à la main non conforme, annulation conclue, remboursement : mots d'équipe déjà complets (la fin dit quoi faire).
 const COMPLETS: Record<string, string> = {
+  // Rebond de notre envoi (jobs/echeances.ts et store/rebonds.ts le relèvent depuis MOTIFS-EXECUTEUR-HORS-ACTIONS) : la ligne était au repli « Demande à lire ».
+  adresse_client_invalide: 'Notre message à la cliente est revenu, adresse invalide : à vous de la joindre autrement',
   geste_renvoi_main_non_conforme_introuvable: 'Renvoi donné introuvable dans Shopify : numéro redemandé',
   geste_renvoi_main_non_conforme_meme_commande: 'Numéro de la commande d’origine donné : numéro redemandé',
   geste_renvoi_main_non_conforme_annulee: 'Renvoi donné annulé dans Shopify : numéro redemandé',

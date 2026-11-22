@@ -429,8 +429,8 @@ async function resteUnTicketOuvert(tx: Lecteur, dossierId: number): Promise<bool
 // Seuls des tickets `cree` de CE dossier passent à `leve`, avec leur cause (`detail`) et l'instant ; un ticket levé ne compte plus comme réclamation
 // ouverte (ticketSansReponseSql ne lit que `cree`, `prevu`, `ambigu`). La date d'inactivité du dossier (maj_le, lue par requeteCloreInactifs) part de
 // la levée, jamais d'avant (défaut 8 : un F1 de plus de 30 jours ne se clôt pas au passage de sa levée). Aucun appel à Futurlog, aucun e-mail.
-// `annulation_faite` : lot V5, ticket F6 d'un geste d'annulation fait ; `annulation_trop_tard` : revue de la vague 4, Futurlog a répondu « trop tard » (T13 ou exception du geste) ; `adresse_faite` et `adresse_trop_tard` : V5-F7-NON-LEVE, ticket F7 d'un geste d'adresse conclu (T58 planifiée, ou Futurlog a répondu « trop tard »).
-export const DETAILS_LEVEE = ['colis_livre', 'renvoi_expedie', 'annulation_faite', 'annulation_trop_tard', 'adresse_faite', 'adresse_trop_tard', 'constat_equipe'] as const;
+// `annulation_faite` : lot V5, ticket F6 d'un geste d'annulation fait ; `annulation_trop_tard` : revue de la vague 4, Futurlog a répondu « trop tard » (T13 ou exception du geste) ; `adresse_faite` et `adresse_trop_tard` : V5-F7-NON-LEVE, ticket F7 d'un geste d'adresse conclu (T58 planifiée, ou Futurlog a répondu « trop tard ») ; `adresse_sans_objet` : F7-SANS-OBJET-NON-LEVE, geste d'adresse conclu sans objet (écart relu, « Je reprends la main »).
+export const DETAILS_LEVEE = ['colis_livre', 'renvoi_expedie', 'annulation_faite', 'annulation_trop_tard', 'adresse_faite', 'adresse_trop_tard', 'adresse_sans_objet', 'annulation_sans_objet', 'constat_equipe'] as const;
 export type DetailLevee = (typeof DETAILS_LEVEE)[number];
 export async function leverTickets(tx: Ecrivain, d: { dossierId: number; ids: readonly number[]; detail: DetailLevee; le: Date }): Promise<{ leves: number[]; reste: boolean }> {
   const leves = d.ids.length === 0 ? [] : (await tx.update(tickets).set({ statut: 'leve', detail: d.detail, resultatLe: d.le })

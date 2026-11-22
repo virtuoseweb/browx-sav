@@ -484,3 +484,57 @@ describe('jamais deux réponses, dérogation bornée : après une réponse d\'at
     assert.equal(v.lignes[0]!.detail, 'reponse_deja_partie');
   });
 });
+
+// --- Après F3 (lot C, suivi C-ENVOI-MANUEL-F3, vérifié au lot L2 du 2026-11-22) ---
+// Livré non reçu : T6 (n° de commande demandé), T7 (attestation demandée), la cliente envoie l'attestation, le ticket F3 part SANS e-mail à la cliente (aucune T8 automatique,
+// docs/application.md §3) ; la décision de Futurlog arrive plus tard dans un autre fil et l'équipe écrit T8 elle-même. Le passage doit envoyer ce message manuel : nos T6 et T7 sont
+// AVANT le dernier message de la cliente, ce ne sont pas des « réponses déjà parties » à lui. Le décor reprend l'état du fil que le parcours « P4 complet »
+// (jobs/parcours/validations.test.ts) prouve en base, avec le vrai résumé des envois du fil (resumerEnvoisDuFil) et le vrai contrôle (controlerFilManuel).
+describe('envoi manuel de T8 après F3 : T6 et T7 sont avant le message de la cliente, aucune T8 automatique', () => {
+  const sav = (id: string, messageId: string, date: string) => message({ id, de: BOITE, labelIds: ['SENT'], date, entetes: { 'message-id': messageId } });
+  const nosT6T7 = () => resumerEnvoisDuFil([
+    { codeMessage: 'T6', statut: 'envoye', le: new Date('2026-11-10T06:30:00Z'), messageId: '<sav-t6@boite.test>', gmailMessageId: 'a6' },
+    { codeMessage: 'T7', statut: 'envoye', le: new Date('2026-11-10T07:30:00Z'), messageId: '<sav-t7@boite.test>', gmailMessageId: 'a7' },
+  ]).nos;
+  const filApresF3 = (plus: MessageGmail[] = []): FilGmail => ({
+    id: FIL,
+    messages: [
+      message({ id: 'c0', date: '2026-11-10T06:00:00Z' }), sav('a6', '<sav-t6@boite.test>', '2026-11-10T06:30:00Z'),
+      message({ id: 'c1', date: '2026-11-10T07:00:00Z' }), sav('a7', '<sav-t7@boite.test>', '2026-11-10T07:30:00Z'),
+      { ...message({ id: 'c2', date: '2026-11-10T08:00:00Z' }), piecesJointes: true }, ...plus,
+    ],
+  });
+
+  it('contrôle : le dernier message de la cliente est retenu, T6 et T7 d\'avant ne comptent pas comme réponse partie', () => {
+    for (const m of [null, 'c2']) {
+      const c = controlerFilManuel(filApresF3(), BOITE, nosEnvois(nosT6T7()), hacherDemandeur(CLIENTE)!, m);
+      assert.ok(c.ok, `${m} : ${c.ok ? '' : c.raison}`);
+      if (c.ok) assert.deepEqual([c.messageGmail, c.destinataire], ['c2', CLIENTE]);
+    }
+  });
+
+  it('passage : la ligne manuelle (T8 écrite par l\'équipe) sur le dernier message de la cliente est envoyée, intention prevu avant l\'appel, brouillon supprimé', async () => {
+    const w = monde({ lignes: [{ messageGmail: 'c2' }] });
+    w.fil = filApresF3();
+    w.nos = nosT6T7();
+    await w.ecriture.traiterManuels();
+    assert.deepEqual([w.envoyes.length, w.envoyes[0]?.destinataire, w.statutALEnvoi, etat(w), w.supprimes, w.exceptions.length], [1, CLIENTE, 'prevu', 'envoye', ['b1'], 0]);
+  });
+
+  it('refus : une T8 automatique est déjà partie après l\'attestation, ou l\'équipe a déjà répondu : rien n\'est envoyé, exception nommée', async () => {
+    for (const [nom, plus, nos, detail] of [
+      ['T8 automatique partie', [sav('a8', '<sav-t8@boite.test>', '2026-11-10T08:30:00Z')], resumerEnvoisDuFil([
+        { codeMessage: 'T6', statut: 'envoye', le: new Date('2026-11-10T06:30:00Z'), messageId: '<sav-t6@boite.test>', gmailMessageId: 'a6' },
+        { codeMessage: 'T7', statut: 'envoye', le: new Date('2026-11-10T07:30:00Z'), messageId: '<sav-t7@boite.test>', gmailMessageId: 'a7' },
+        { codeMessage: 'T8', statut: 'envoye', le: new Date('2026-11-10T08:30:00Z'), messageId: '<sav-t8@boite.test>', gmailMessageId: 'a8' },
+      ]).nos, 'reponse_deja_partie'],
+      ['l\'équipe a déjà répondu', [sav('e1', '<sav-manuel@boite.test>', '2026-11-10T08:30:00Z')], nosT6T7(), 'nouveau_message'],
+    ] as const) {
+      const w = monde({ lignes: [{ messageGmail: 'c2' }] });
+      w.fil = filApresF3([...plus]);
+      w.nos = nos;
+      await w.ecriture.traiterManuels();
+      assert.deepEqual([w.envoyes.length, etat(w), w.lignes[0]!.detail, w.exceptions.length], [0, 'annule', detail, 1], nom);
+    }
+  });
+});

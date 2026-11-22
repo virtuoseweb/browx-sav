@@ -316,6 +316,48 @@ describe('fiches de geste (lot A) sur base jetable', { skip: URL_BASE ? false : 
     assert.equal((await lireGeste(base.db, e))!.constat, null);
   });
 
+  // F7-SANS-OBJET-NON-LEVE (lot L1) : « Je reprends la main » conclu tout de suite par le chemin direct de constaterGeste (étape reprenable, rien en attente de
+  // Futurlog) lève le F7 `cree` de la commande du geste, `adresse_sans_objet`, dans la même transaction ; un F7 d'une autre commande, un F6 de la même commande
+  // et le F7 d'un geste d'annulation restent ouverts.
+  it('F7-SANS-OBJET-NON-LEVE : « repris » par le chemin direct lève seulement le F7 `cree` de la commande du geste (adresse_sans_objet)', async () => {
+    const d = await dossier();
+    const id = await enAttente(d);
+    await base.sql`update gestes set etat = 'confirme', etape = 'attente_transporteur' where id = ${id}`;
+    const ajout = async (commande: string, code: string) => (await base.sql`insert into tickets (passage_id, decision_id, commande, code_action, dossier_id, statut) values (${d.passageId}, ${d.decisionId}, ${commande}, ${code}, ${d.dossierId}, 'cree') returning id`)[0]!.id as number;
+    const autreCommande = await ajout('#99999', 'F7');
+    const autreCode = await ajout('#15432', 'F6');
+    const r = await constaterGeste(base.db, id, MYRIAM, 'repris');
+    assert.equal(r.ok, true);
+    assert.deepEqual([(await lireGeste(base.db, id))!.etat, (await lireGeste(base.db, id))!.detail], ['sans_objet', 'repris']);
+    const lignes = (await base.sql`select commande, code_action, statut, detail from tickets order by id`).map((t) => `${t.commande}:${t.code_action}:${t.statut}:${t.detail}`);
+    assert.deepEqual(lignes, ['#15432:F7:leve:adresse_sans_objet', '#99999:F7:cree:null', '#15432:F6:cree:null']);
+    assert.ok(autreCommande > 0 && autreCode > 0);
+  });
+  // Corrections de la vague 6 (décision par délégation, à vérifier par Simon) : « Je reprends la main » sur une annulation à l'étape Shopify faite à la main
+  // (Futurlog a déjà annulé) lève le F6 de sa commande (`annulation_sans_objet`) ; sans cette levée, le F6 restait `cree` pour toujours (aucun clic, dossier
+  // jamais clos). Le F7 de la même commande, le F6 d'une autre commande restent ouverts : un geste d'annulation ne lève jamais un F7.
+  it('vague 6 : « repris » direct d\'une annulation (Shopify à la main) lève seulement le F6 `cree` de sa commande (annulation_sans_objet), jamais un F7', async () => {
+    const d = await dossier();
+    const { id } = await creerGeste(base.db, geste(d, { type: 'annulation', voie: 'ticket_f6' }));
+    assert.equal((await confirmerGeste(base.db, id, MYRIAM)).ok, true);
+    await base.sql`insert into tickets (passage_id, decision_id, commande, code_action, dossier_id, statut) values (${d.passageId}, ${d.decisionId}, '#15432', 'F6', ${d.dossierId}, 'cree'),
+      (${d.passageId}, ${d.decisionId}, '#15432', 'F7', ${d.dossierId}, 'cree'), (${d.passageId}, ${d.decisionId}, '#99999', 'F6', ${d.dossierId}, 'cree')`;
+    await base.sql`update gestes set etat = 'confirme', etape = 'annulation_shopify_main' where id = ${id}`;
+    assert.equal((await constaterGeste(base.db, id, MYRIAM, 'repris')).ok, true);
+    assert.deepEqual((await base.sql`select commande, code_action, statut, detail from tickets order by id`).map((t) => `${t.commande}:${t.code_action}:${t.statut}:${t.detail}`),
+      ['#15432:F6:leve:annulation_sans_objet', '#15432:F7:cree:null', '#99999:F6:cree:null']);
+  });
+  it('vague 6 : « repris » direct d\'un renvoi ne lève aucun ticket (ni F6 ni F7 de sa commande)', async () => {
+    const d = await dossier();
+    const { id } = await creerGeste(base.db, geste(d, { type: 'renvoi', voie: 'ordercreate', lignes: [{ sku: 'SKU-1', quantite: 1 }], prepare: { par: MYRIAM, le: new Date() } }));
+    assert.equal((await confirmerGeste(base.db, id, MYRIAM)).ok, true);
+    await base.sql`update gestes set etat = 'confirme', etape = 'attente_expedition_renvoi' where id = ${id}`;
+    await base.sql`insert into tickets (passage_id, decision_id, commande, code_action, dossier_id, statut) values (${d.passageId}, ${d.decisionId}, '#15432', 'F7', ${d.dossierId}, 'cree'), (${d.passageId}, ${d.decisionId}, '#15432', 'F6', ${d.dossierId}, 'cree')`;
+    assert.equal((await constaterGeste(base.db, id, MYRIAM, 'repris')).ok, true);
+    assert.deepEqual([(await lireGeste(base.db, id))!.etat, (await lireGeste(base.db, id))!.detail], ['sans_objet', 'repris']);
+    assert.deepEqual((await base.sql`select code_action, statut, detail from tickets order by id`).map((t) => `${t.code_action}:${t.statut}:${t.detail}`), ['F7:cree:null', 'F6:cree:null']);
+  });
+
   it('nombre à confirmer : fiches réelles à confirmer seulement (ni simulées, ni confirmées, ni closes) ; H13 : aucune preuve ne retire une fiche du compte', async () => {
     assert.equal(await nombreAConfirmer(base.db), 0);
     const adresse = { type: 'adresse', voie: 'ticket_f7', empreinteAdresse: EMPREINTE, paysGarde: 'FR' } as const;

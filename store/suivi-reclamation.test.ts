@@ -123,6 +123,28 @@ describe('« Réclamation réglée » sur base jetable', { skip: locale ? false 
     assert.deepEqual({ ...await ligne(t) }, { statut: 'leve', detail: 'constat_equipe' });
   });
 
+  // Corrections de la vague 6 (décision par délégation, à vérifier par Simon) : le F6 d'une annulation conclue sans levée (reprise avant la réponse de Futurlog,
+  // échec de l'annulation dans Shopify) restait `cree` pour toujours : aucun clic, dossier jamais clos. F6 rejoint les tickets réglables, avec la même garde que F7 :
+  // refusé tant que le geste d'annulation réel de la même commande est ouvert. Un geste d'un autre type ne retient pas : l'annulation ne retient pas un F7, l'adresse un F6.
+  it('vague 6 : F6 réglable une fois l\'annulation conclue ; refus `geste_en_cours` tant qu\'elle est ouverte ; un geste d\'un autre type ne retient pas', async () => {
+    assert.ok((CODES_REGLABLES as readonly string[]).includes('F6'));
+    const d = await dossier();
+    const f6 = await ticket(d, 'F6', 'cree', '#29111', '300101');
+    const f7 = await ticket(d, 'F7', 'cree', '#29111', '300102');
+    const [x] = await base.sql`select decision_id from tickets where id = ${f6}`;
+    const [g] = await base.sql`insert into gestes (dossier_id, decision_id, fil_id, message_gmail, commande, type, voie, simule, etat, etape, position, confirme_par, confirme_le, ticket_id)
+      values (${d}, ${x!.decision_id}, 'a2a2a2a2a2a2a2a2', 'm0', '#29111', 'annulation', 'ticket_f6', false, 'attente_futurlog', 'attente_constat_f6', 'confirme', ${EQUIPE}, now(), ${f6}) returning id`;
+    assert.deepEqual((await requeteTicketsDes(base.db, [d])).map((r) => [r.codeAction, r.gesteEnCours]), [['F6', true], ['F7', false]]);
+    assert.equal(await reglerReclamation(base.db, { auteur: EQUIPE, dossierId: d, ticketId: f6, verifie: true }), 'geste_en_cours');
+    assert.deepEqual({ ...await ligne(f6) }, { statut: 'cree', detail: null });
+    assert.equal(await reglerReclamation(base.db, { auteur: EQUIPE, dossierId: d, ticketId: f7, verifie: true }), 'leve', 'une annulation ouverte ne retient pas un F7');
+    await base.sql`update gestes set type = 'adresse', voie = 'ticket_f7', etape = 'attente_constat_f7' where id = ${g!.id}`;
+    assert.deepEqual((await requeteTicketsDes(base.db, [d])).map((r) => [r.codeAction, r.gesteEnCours]), [['F6', false], ['F7', true]], 'un geste d\'adresse ne retient pas un F6, il retient son F7');
+    await base.sql`update gestes set type = 'annulation', voie = 'ticket_f6', etat = 'sans_objet', etape = null, detail = 'repris', sans_objet_le = now() where id = ${g!.id}`;
+    assert.equal(await reglerReclamation(base.db, { auteur: EQUIPE, dossierId: d, ticketId: f6, verifie: true }), 'leve');
+    assert.deepEqual({ ...await ligne(f6) }, { statut: 'leve', detail: 'constat_equipe' });
+  });
+
   it('F7-REGLABLE-GESTE-OUVERT : un F1 n\'est jamais lu `gesteEnCours`, même avec un geste d\'adresse ouvert sur sa commande', async () => {
     const d = await dossier();
     const t = await ticket(d, 'F1', 'cree', '#29110', '300091');
@@ -147,6 +169,50 @@ describe('« Réclamation réglée » sur base jetable', { skip: locale ? false 
     await mail(d, '300099', 'autre', 2, 'g6'); // autre ticket
     const [l] = await requeteTicketsDes(base.db, [d]);
     assert.deepEqual([l!.id, l!.mailsALire], [t, 2]);
+  });
+  // V3A-MAILS-A-LIRE-CONSOMMES (lot L1, décision par délégation) : un mail dont le constat est fait par le service (décision `aucune_action` de clé
+  // `ticket:<id>:mail:<id du mail>`, store/constats-lus.ts) n'est plus « à lire ». Une exception sur le mail (le constat n'a pas pu être fait), la décision d'un
+  // autre ticket ou d'un autre mail le laissent à lire.
+  async function mailEtDecision(dossierId: number, n: string, statut: string, g: string, decision: ((mailId: number) => { cle: string; route: string }) | null): Promise<number> {
+    const [m] = await base.sql`insert into mails_futurlog (ticket_futurlog, dossier_id, statut, recu_le, message_gmail)
+      values (${n}, ${dossierId}, ${statut}, ${new Date(ancien.getTime() + 2 * 86_400_000).toISOString()}::timestamptz, ${g}) returning id`;
+    if (decision !== null) {
+      const { cle, route } = decision(m!.id as number);
+      await base.sql`insert into decisions (passage_id, fil_id, message_gmail, version_routeur, route, route_aujourdhui, actions, motif, regle, urgente, dossier_id)
+        values (${passage}, 'a2a2a2a2a2a2a2a2', ${cle}, 'v', ${route}, ${route}, '[]'::jsonb, 'constat_lu_adresse_constatee', 'x', false, ${dossierId})`;
+    }
+    return m!.id as number;
+  }
+  it('V3A-MAILS-A-LIRE-CONSOMMES : fiche du dossier, `mailsALire` ne compte pas un mail dont le constat est fait par le service (exception, autre ticket, autre mail : compté)', async () => {
+    const d = await dossier();
+    const t = await ticket(d, 'F7', 'cree', '#29101', '300041');
+    await mailEtDecision(d, '300041', 'adresse_modifiee', 'v1', (id) => ({ cle: `ticket:${t}:mail:${id}`, route: 'aucune_action' })); // constat fait : consommé
+    await mailEtDecision(d, '300041', 'adresse_modifiee', 'v2', (id) => ({ cle: `ticket:${t}:mail:${id}`, route: 'exception' })); // constat impossible : à lire
+    await mailEtDecision(d, '300041', 'adresse_modifiee', 'v3', (id) => ({ cle: `ticket:${t + 100}:mail:${id}`, route: 'aucune_action' })); // décision d'un autre ticket : à lire
+    await mailEtDecision(d, '300041', 'adresse_modifiee', 'v4', (id) => ({ cle: `ticket:${t}:mail:${id + 100}`, route: 'aucune_action' })); // décision d'un autre mail : à lire
+    await mailEtDecision(d, '300041', 'adresse_modifiee', 'v5', null); // pas encore lu par le service : à lire
+    await mailEtDecision(d, '300041', 'erreur_reconnue', 'v6', (id) => ({ cle: `ticket:${t}:mail:${id}`, route: 'aucune_action' })); // second constat fait : consommé
+    const [l] = await requeteTicketsDes(base.db, [d]);
+    assert.deepEqual([l!.id, l!.mailsALire, l!.mailsTraites], [t, 4, 2]);
+  });
+  // Corrections de la vague 6 (revue adverse de L1) : la levée par colis livré ne lit que des F1, et un F1 ne reçoit jamais de décision `aucune_action` par le
+  // vrai constat lu (store/constats-lus.test.ts) : la clause « mail consommé » ajoutée par L1 était sans effet atteignable, elle est retirée. Ici : un mail à lire,
+  // même rattaché avec son exception `mail_futurlog_a_lire` (ce qu'écrit le vrai rattachement), retient toujours la levée.
+  it('colis livré : une réponse de Futurlog à lire retient la levée, avec ou sans son exception `mail_futurlog_a_lire` ; témoin sans mail : levé', async () => {
+    const d = await dossier();
+    const t = await ticket(d, 'F1', 'cree', '#29101', '300051');
+    await base.sql`insert into envois (passage_id, decision_id, fil_id, message_gmail, code_message, modele, message_id, statut, dossier_id, au_plus_tot)
+      select ${passage}, decision_id, 'a2a2a2a2a2a2a2a2', 'm300051', 'T2', 'T2', '<T2.300051@exemple.test>', 'envoye', ${d}, now() from tickets where id = ${t}`;
+    const vu = new Date(ancien.getTime() + 5 * 86_400_000).toISOString();
+    await base.sql`insert into observations_colis (commande, etat, colise, premiere_vue, derniere_vue, etat_depuis) values ('#29101', 90, true, ${vu}::timestamptz, ${vu}::timestamptz, ${vu}::timestamptz)`;
+    await base.sql`insert into parametres (cle, valeur) values ('suivi_reclamation_livre', 'lever')`;
+    const m = await mailEtDecision(d, '300051', 'adresse_modifiee', 'w1', (id) => ({ cle: `ticket:${t}:mail:${id}`, route: 'exception' }));
+    assert.deepEqual(await suivreReclamationsLivrees(base.db, CTX), { leves: 0, exceptions: 0 }, 'mail à lire, exception écrite : rien');
+    await base.sql`delete from decisions where message_gmail = ${`ticket:${t}:mail:${m}`}`;
+    assert.deepEqual(await suivreReclamationsLivrees(base.db, CTX), { leves: 0, exceptions: 0 }, 'mail à lire, pas encore lu : rien');
+    await base.sql`delete from mails_futurlog where id = ${m}`;
+    assert.deepEqual(await suivreReclamationsLivrees(base.db, CTX), { leves: 1, exceptions: 0 }, 'aucun mail : levé');
+    assert.deepEqual({ ...await ligne(t) }, { statut: 'leve', detail: 'colis_livre' });
   });
   // Lot B : colis livré pendant une réclamation, par la vraie fonction du passage (store/suivi-reclamation.ts). Décor en SQL : ticket F1, T2 envoyée sur
   // sa décision, colis relu à 90 après le ticket ; la valeur illisible du réglage est posée en SQL (aucun écran ne l'écrit : c'est le cas à tester).

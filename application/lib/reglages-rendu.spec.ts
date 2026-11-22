@@ -564,4 +564,18 @@ describe('revue de la page Réglages : rendu', () => {
     const html = rendreLectures({ ...(await lectures({})), r: null }, 'equipe');
     assert.match(html, /<div class="etat-vide"><p>[^<]+<\/p><a class="bouton bouton-secondaire" href="\/reglages">Réessayer<\/a><\/div>/);
   });
+
+  // L5-NAVIGATEUR-EQUIPE : mesuré à 375 px puis à 1 280 px dans un navigateur, `.rg-champ .champ { height: 40px }` écrasait `rows={4}` : le champ des phrases
+  // de Futurlog (une par ligne, 10 au plus) et celui des adresses de l'équipe ne montraient qu'une ligne et demie. Une règle plus précise rend la hauteur au champ.
+  it('un champ de plusieurs lignes d’une rangée garde sa hauteur de saisie (règle plus précise que la hauteur d’un champ d’une ligne)', () => {
+    const css = readFileSync(new URL('../app/(app)/reglages/reglages.css', import.meta.url), 'utf8');
+    const regle = css.match(/\.rg-champ textarea\.champ\s*\{([^}]*)\}/);
+    assert.ok(regle !== null, 'règle `.rg-champ textarea.champ` absente de reglages.css');
+    assert.match(regle[1]!, /height:\s*auto/);
+    assert.match(regle[1]!, /min-height:\s*120px/);
+    for (const f of ['rangees.tsx', 'formulaire-phrases.tsx']) {
+      const source = readFileSync(new URL(`../app/(app)/reglages/${f}`, import.meta.url), 'utf8');
+      for (const m of source.matchAll(/<textarea[^>]*className="([^"]*)"/g)) assert.match(m[1]!, /(^| )champ( |$)/, `${f} : un textarea hors de la classe champ`);
+    }
+  });
 });

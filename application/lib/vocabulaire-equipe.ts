@@ -524,7 +524,7 @@ export const MOTIFS_EQUIPE: Record<string, string> = {
 // Motifs sans équivalent d'équipe dans le §4 : réservés à l'administration, l'équipe voit `PHRASES.motifALire`. Liste explicite (le test de
 // couverture compare MOTIFS_EQUIPE et cette liste aux clés de libelles.ts) ; un lot qui écrit le texte d'un motif le déplace dans MOTIFS_EQUIPE.
 export const MOTIFS_RESERVES_ADMIN: readonly string[] = [
-  'adresse_client_invalide', 'exclusion_reponse_automatique', 'exclusion_rebond_autre', 'exclusion_no_reply', 'exclusion_futurlog',
+  'exclusion_reponse_automatique', 'exclusion_rebond_autre', 'exclusion_no_reply', 'exclusion_futurlog',
   'exclusion_notification', 'exclusion_liste_diffusion', 'exclusion_spam', 'adresse_brow_x_reprise_humaine', 'fil_humain', 'fil_clos_rouvert',
   'brouillon_caduc_deja_repondu', 'texte_masque', 'consigne_ia', 'menace', 'ecriture_non_latine', 'langue_non_confirmee', 'validation_incomplete',
   'envoi_a_faire_a_la_main', 'dossier_deja_ticket', 'dossier_valide_f2_t5', 'etat_non_relu', 'f3_exige_statut_livre', 'dossier_valide_f3_t8',
@@ -909,6 +909,8 @@ export const DEMANDE = {
   // Réclamation Futurlog ouverte (revue de l'intégration, 2026-11-21) : visible et réglable par toute l'équipe, sur la page de la demande.
   reclamationTitre: (numero: string | null) => (numero === null ? 'Réclamation Futurlog' : `Réclamation Futurlog n° ${numero}`),
   reponsesFuturlogALire: (n: number) => (n === 1 ? 'Futurlog a répondu : lisez sa réponse dans Gmail.' : `Futurlog a répondu ${n} fois : lisez ses réponses dans Gmail.`),
+  // Corrections de la vague 6 : réponse de Futurlog déjà prise en compte par le service (constat lu : renvoi préparé, adresse constatée), aucune autre à lire.
+  reponsesFuturlogTraitees: (n: number) => (n === 1 ? 'Futurlog a répondu et le service a pris sa réponse en compte. Elle reste lisible dans Gmail.' : `Futurlog a répondu ${n} fois et le service a pris ses réponses en compte. Elles restent lisibles dans Gmail.`),
   reclamationSansReponse: 'Futurlog n’a pas encore répondu. Si c’est réglé autrement (colis livré, par exemple), vous pouvez le dire ici.',
   caseReclamationReglee: 'J’ai lu la réponse de Futurlog et la demande est réglée',
   boutonReclamationReglee: 'Réclamation réglée',

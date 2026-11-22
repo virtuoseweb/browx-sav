@@ -2,7 +2,7 @@
 // mot d'équipe, ou est explicitement réservée à l'administration (`null` ou liste de réserve) ; aucun mot d'équipe ne contient un mot interdit.
 // Les clés viennent des SOURCES (types du routeur, schéma, catégories, tables exportées de libelles.ts), jamais du fichier d'équipe lui-même.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { INTENTIONS, ROUTES } from '../../core/route/types.ts';
 import { MOTIFS_DU_GRAPHE } from '../../core/route/graphe.ts';
@@ -174,6 +174,52 @@ function motifsEmis(): { motifs: string[]; inconnus: string[] } {
 
 const EMIS = motifsEmis();
 
+// Relevé des motifs de DÉCISION écrits hors de jobs/actions.ts (MOTIFS-EXECUTEUR-HORS-ACTIONS) : jobs/echeances.ts et tout store/*.ts (hors tests), par les trois
+// constructeurs de sortie hors routeur (`exceptionHorsRouteur`, `aucuneActionHorsRouteur`) et l'assistant local `exception(` de store/constats-lus.ts. Le premier argument
+// doit être un littéral, une constante `const NOM = '…'` de ces fichiers, un ternaire de littéraux ou `motifDuRefus(…)` (ses retours littéraux) ; toute autre expression
+// (variable, gabarit) fait ÉCHOUER le test, comme pour actions.ts. Les motifs des tables de journal (journal_reglages.motif) ne sont pas des motifs de décision.
+const sansCommentaires = (texte: string): string => texte.replace(/^\s*\/\/.*$/gm, '');
+function premierArgument(texte: string, debut: number): string {
+  let profondeur = 0; let guillemet: string | null = null;
+  for (let i = debut; i < texte.length; i++) {
+    const c = texte[i]!;
+    if (guillemet !== null) { if (c === '\\') i++; else if (c === guillemet) guillemet = null; continue; }
+    if (c === '\'' || c === '"' || c === '`') guillemet = c;
+    else if (c === '(' || c === '[' || c === '{') profondeur++;
+    else if (c === ')' || c === ']' || c === '}') { if (profondeur === 0) return texte.slice(debut, i).trim(); profondeur--; }
+    else if (c === ',' && profondeur === 0) return texte.slice(debut, i).trim();
+  }
+  return texte.slice(debut).trim();
+}
+export function motifsHorsActions(sources: Readonly<Record<string, string>>): { motifs: string[]; inconnus: string[] } {
+  const motifs = new Set<string>(); const inconnus: string[] = [];
+  const textes = Object.entries(sources).map(([nom, brut]) => [nom, sansCommentaires(brut)] as const);
+  const constantes = new Map<string, string>();
+  for (const [, t] of textes) for (const m of t.matchAll(/\bconst ([A-Z][A-Z0-9_]*)(?: *: *string)? = '([a-z0-9_]+)'/g)) constantes.set(m[1]!, m[2]!);
+  const retoursDe = (t: string, nom: string): string[] => {
+    const f = new RegExp(`function ${nom}\\([^)]*\\)[^{]*\\{([\\s\\S]*?)\\n\\}`).exec(t);
+    return f === null ? [] : [...f[1]!.matchAll(/return '([a-z0-9_]+)'/g)].map((m) => m[1]!);
+  };
+  for (const [nom, t] of textes) {
+    for (const m of t.matchAll(/(?<!\w)(?<![^.]\.)(exceptionHorsRouteur|aucuneActionHorsRouteur|exception)\(/g)) {
+      const debut = m.index! + m[0].length;
+      if (m[1] === 'exception' && !/const exception = async \(motif: string\)/.test(t)) continue; // `exception(` n'est l'assistant des motifs que là où il est défini
+      const arg = premierArgument(t, debut);
+      const litt = /^'([a-z0-9_]+)'$/.exec(arg);
+      const refus = /^(\w+)\([^()]*\)$/.exec(arg);
+      if (litt !== null) motifs.add(litt[1]!);
+      else if (constantes.has(arg)) motifs.add(constantes.get(arg)!);
+      else if (arg === 'motif' && m[1] !== 'exception' && /async \(motif: string\)/.test(t)) continue; // paramètre de l'assistant local, ses appels sont relevés à part
+      else if (refus !== null && retoursDe(t, refus[1]!).length > 0) for (const r of retoursDe(t, refus[1]!)) motifs.add(r);
+      else if (arg.includes(' ? ') && litteraux(arg.slice(arg.indexOf(' ? '))).length === 2 && /^ \? '[a-z0-9_]+' : '[a-z0-9_]+'$/.test(arg.slice(arg.indexOf(' ? ')))) for (const l of litteraux(arg.slice(arg.indexOf(' ? ')))) motifs.add(l);
+      else inconnus.push(`${nom} : ${m[1]}(${arg})`);
+    }
+  }
+  return { motifs: [...motifs], inconnus };
+}
+const NOMS_HORS_ACTIONS = ['jobs/echeances.ts', ...readdirSync(new URL('../../store/', import.meta.url)).filter((f) => f.endsWith('.ts') && !/\.(test|spec)\.ts$/.test(f) && !f.startsWith('schema')).map((f) => `store/${f}`)];
+const HORS = motifsHorsActions(Object.fromEntries(NOMS_HORS_ACTIONS.map((n) => [n, readFileSync(new URL(`../../${n}`, import.meta.url), 'utf8')])));
+
 describe('motifs : chaque motif de libelles.ts est traduit ou réservé, jamais les deux', () => {
   // Hors du graphe : motifs de l'exécuteur (lots L14, 3 et 5) et motifs que le routeur n'émet plus (garde calendaire de T10, produit défectueux sans
   // flux avant le lot 6 : décisions en base).
@@ -186,7 +232,7 @@ describe('motifs : chaque motif de libelles.ts est traduit ou réservé, jamais 
     ...MOTIFS_CONSTAT_LU,
     'commande_en_preparation_trop_ancienne', 'intention_produit_defectueux_sans_flux',
     // Revue de la vague 3 : motifs de l'exécuteur traduits en mots d'équipe (MOTIFS_EQUIPE), faute de quoi l'équipe lisait « Demande à lire ».
-    ...MOTIFS_EXECUTEUR_EQUIPE, ...EMIS.motifs,
+    ...MOTIFS_EXECUTEUR_EQUIPE, ...EMIS.motifs, ...HORS.motifs,
   ];
   it('les motifs du graphe sont exactement ceux de libelles.ts', () => {
     assert.deepEqual(trier(MOTIFS_LIBELLES), trier(MOTIFS_DU_GRAPHE));
@@ -204,6 +250,28 @@ describe('motifs : chaque motif de libelles.ts est traduit ou réservé, jamais 
     assert.deepEqual(EMIS.motifs.filter((m) => V.motifEquipe(m) === null || V.motifEquipe(m) === V.PHRASES.motifALire), [], 'motif écrit sans mot d\'équipe propre');
     assert.deepEqual(EMIS.motifs.filter((m) => V.MOTIFS_RESERVES_ADMIN.includes(m)), [], 'motif écrit gardé au repli');
     assert.deepEqual(EMIS.motifs.filter((m) => libelleMotif(m) === null), [], 'motif écrit sans libellé d\'administration');
+  });
+  it('chaque motif écrit par jobs/echeances.ts et store/*.ts a son mot d\'équipe propre et son libellé (MOTIFS-EXECUTEUR-HORS-ACTIONS)', () => {
+    assert.deepEqual(HORS.inconnus, [], 'expression de motif que motifsHorsActions ne connaît pas : l\'ajouter au relevé');
+    // Ancres : chaque fichier relevé doit contribuer (retirer jobs/echeances.ts ou un store du relevé fait échouer ce test).
+    for (const m of ['echeance_sans_reponse', 'reclamation_colis_livre', 'adresse_client_invalide', 'mail_futurlog_a_lire', 'envoi_annule_fil_repris', 'constat_lu_impossible', 'constat_lu_sans_lignes', 'constat_lu_deja_ouvert', 'constat_lu_position_coupee', 'constat_lu_renvoi_prepare']) {
+      assert.ok(HORS.motifs.includes(m), `${m} non relevé`);
+    }
+    assert.ok(NOMS_HORS_ACTIONS.includes('jobs/echeances.ts') && NOMS_HORS_ACTIONS.includes('store/constats-lus.ts') && NOMS_HORS_ACTIONS.length >= 40, NOMS_HORS_ACTIONS.length.toString());
+    assert.deepEqual(HORS.motifs.filter((m) => V.motifEquipe(m) === null || V.motifEquipe(m) === V.PHRASES.motifALire), [], 'motif écrit sans mot d\'équipe propre');
+    assert.deepEqual(HORS.motifs.filter((m) => V.MOTIFS_RESERVES_ADMIN.includes(m)), [], 'motif écrit gardé au repli');
+    assert.deepEqual(HORS.motifs.filter((m) => libelleMotif(m) === null), [], 'motif écrit sans libellé d\'administration');
+  });
+  it('le relevé hors actions : un motif neuf sans mot est relevé puis refusé, une expression inconnue fait échouer (mutants : relevé tolérant)', () => {
+    const neuf = motifsHorsActions({ 'jobs/echeances.ts': 'const MOTIF_NEUF = \'motif_sans_mot_xyz\';\nexceptionHorsRouteur(MOTIF_NEUF, \'R\');', 'store/x.ts': 'exceptionHorsRouteur(\'autre_sans_mot_xyz\', \'R\'); aucuneActionHorsRouteur(a ? \'un_a\' : \'un_b\', \'R\');' });
+    assert.deepEqual(neuf.inconnus, []);
+    assert.deepEqual(neuf.motifs.sort(), ['autre_sans_mot_xyz', 'motif_sans_mot_xyz', 'un_a', 'un_b']);
+    assert.deepEqual(neuf.motifs.filter((m) => V.motifEquipe(m) === null), ['autre_sans_mot_xyz', 'motif_sans_mot_xyz', 'un_a', 'un_b'].sort(), 'le contrôle de mot refuse un motif inconnu');
+    const inconnu = motifsHorsActions({ 'store/y.ts': 'exceptionHorsRouteur(`gabarit_${x}`, \'R\'); exceptionHorsRouteur(variable, \'R\'); exceptionHorsRouteur(CONSTANTE_INCONNUE, \'R\');' });
+    assert.equal(inconnu.inconnus.length, 3);
+    assert.deepEqual(inconnu.motifs, []);
+    assert.deepEqual(motifsHorsActions({ 'store/s.ts': 'x({ ...exceptionHorsRouteur(\'par_etalement\', \'R\'), urgente: true }); o.exception(\'methode\');' }).motifs, ['par_etalement'], 'un appel étalé (...) est relevé, une méthode `.exception(` ne l\'est pas');
+    assert.deepEqual(motifsHorsActions({ 'store/z.ts': '// exceptionHorsRouteur(\'dans_un_commentaire\', \'R\')' }).motifs, []);
   });
   it('les familles ouvertes (texte non rendu, adresse refusée) ont un mot par préfixe', () => {
     for (const m of ['envoi_annule_rendu:variable_manquante:prenom', 'envoi_annule_destinataire_refuse:destinataire_propre_adresse']) {

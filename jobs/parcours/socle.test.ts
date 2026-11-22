@@ -10,7 +10,7 @@ import { RefusReglage, changerReglage } from '../../store/reglages.ts';
 import { SANS_FILTRE, requeteFile, suiteEnBase } from '../../store/tableau.ts';
 import { DEPS_PASSAGE_REELLES } from '../passage.ts';
 import {
-  BOITE, EXCEPTIONS_PREVUES, JOUR_MS, SUITES_PARCOURS, calendrierDePhase, aucunTodoDevenuVert, bilanFinal, verifierBilan, baseDuHarnais, classement, commande, creneauSuivant, defautsSansHorloge, expedition, invariants, monde, passer, photo, poser,
+  BOITE, EXCEPTIONS_PREVUES, JOUR_MS, MOTIFS_PREVUS_VALIDATIONS, SUITES_PARCOURS, calendrierDePhase, aucunTodoDevenuVert, bilanFinal, verifierBilan, baseDuHarnais, classement, commande, creneauSuivant, defautsSansHorloge, expedition, invariants, monde, passer, photo, poser,
   regler, relecturesManquantes, toutAutomatique, viderViolationsFetch,
 } from './harnais.test.ts';
 import type { BaseHarnais, Cas, Monde } from './harnais.test.ts';
@@ -434,14 +434,17 @@ describe('socle des parcours sur base jetable', { skip: locale ? false : 'SAV_TE
     // V5-F7-NON-LEVE : un F7 `cree` dont le geste d'adresse est conclu (`fait`, `trop_tard`) n'a plus de voie de levée : nommé ; sans geste conclu (ou geste d'une autre
     // commande), il reste levé par le clic d'équipe : le bilan se tait (une réclamation ouverte l'explique).
     const [d0] = await h.sql`select id from decisions where fil_id = ${c.fil} order by id limit 1`;
-    const geste = (etat: string, commandeGeste: string) => h.sql`insert into gestes (dossier_id, decision_id, fil_id, message_gmail, commande, type, simule, voie, etat, etape, position, confirme_par, confirme_le, fait_le, constat, constat_par, constat_le)
-      values (${v0!.dossier_id}, ${d0!.id}, ${c.fil}, 'm-socle', ${commandeGeste}, 'adresse', false, 'ticket_f7', ${etat}, null, 'confirme', 'myriam@exemple.test', now(), ${etat === 'fait' ? iso(instant) : null},
+    const geste = (etat: string, commandeGeste: string, detail = 'repris') => h.sql`insert into gestes (dossier_id, decision_id, fil_id, message_gmail, commande, type, simule, voie, etat, etape, position, confirme_par, confirme_le, fait_le, sans_objet_le, detail, constat, constat_par, constat_le)
+      values (${v0!.dossier_id}, ${d0!.id}, ${c.fil}, 'm-socle', ${commandeGeste}, 'adresse', false, 'ticket_f7', ${etat}, null, 'confirme', 'myriam@exemple.test', now(), ${etat === 'fait' ? iso(instant) : null}, ${etat === 'sans_objet' ? iso(instant) : null}, ${etat === 'sans_objet' ? detail : null},
         ${etat === 'trop_tard' ? 'futurlog_trop_tard' : null}, ${etat === 'trop_tard' ? 'myriam@exemple.test' : null}, ${etat === 'trop_tard' ? iso(instant) : null})`;
     const retirerGeste = () => h.sql`delete from gestes where fil_id = ${c.fil}`;
     const codeTicket = (code: string) => h.sql`update tickets set code_action = ${code} where id = ${t0!.id}`;
-    for (const etat of ['fait', 'trop_tard']) {
-      await modifie(async () => { await codeTicket('F7'); await geste(etat, '#16191'); }, async () => { await retirerGeste(); await codeTicket('F1'); }, ['etape_oubliee:ticket_sans_levee:F7']);
+    // Vague 6 : un geste d'adresse sans objet après la réponse « fait » de Futurlog (`colis_parti`, seulement depuis l'attente du transporteur) doit avoir levé son F7 :
+    // nommé. Repris (`repris`, peut-être avant la réponse de Futurlog) : le F7 reste réglable par le clic, la réclamation ouverte l'explique : le bilan se tait.
+    for (const [etat, detail] of [['fait', 'repris'], ['trop_tard', 'repris'], ['sans_objet', 'colis_parti']] as const) {
+      await modifie(async () => { await codeTicket('F7'); await geste(etat, '#16191', detail); }, async () => { await retirerGeste(); await codeTicket('F1'); }, ['etape_oubliee:ticket_sans_levee:F7']);
     }
+    await modifie(async () => { await codeTicket('F7'); await geste('sans_objet', '#16191', 'repris'); }, async () => { await retirerGeste(); await codeTicket('F1'); }, []);
     await modifie(async () => { await codeTicket('F7'); await geste('fait', '#16192'); }, async () => { await retirerGeste(); await codeTicket('F1'); }, []);
     await modifie(async () => { await codeTicket('F7'); }, () => codeTicket('F1'), []);
     // 3. Conversation : une attente de la cliente sans échéance, une étape d'attente sans personne à attendre, l'équipe sans rien à lire : nommées ; une attente de la
@@ -461,6 +464,9 @@ describe('socle des parcours sur base jetable', { skip: locale ? false : 'SAV_TE
     assert.equal((await passer(h, ambigu)).code, 0);
     assert.deepEqual(await bilanFinal(h, m, { instant }), [], 'l\'exception d\'un autre monde n\'est pas la sienne');
     assert.ok(!EXCEPTIONS_PREVUES.includes('ecriture_ambigue_jamais_de_renvoi'), 'un motif qui doit rester vu : jamais dans la liste globale');
+    // H0-BILAN-EXCEPTIONS-NON-LUES : ces deux motifs ne sont prévus que par le fichier de parcours qui les provoque (validations), jamais par la liste globale.
+    for (const motif of MOTIFS_PREVUS_VALIDATIONS) assert.ok(!EXCEPTIONS_PREVUES.includes(motif), `${motif} : déclaré par validations seul, jamais dans la liste globale`);
+    assert.deepEqual([...MOTIFS_PREVUS_VALIDATIONS], ['geste_renvoi_non_transmis', 'ticket_ouvert_email_a_faire']);
     assert.deepEqual(await bilanFinal(h, ambigu, { instant: new Date() }), ['exception_inattendue:ecriture_ambigue_jamais_de_renvoi']);
     assert.deepEqual(await bilanFinal(h, ambigu, { instant: new Date(), exceptions: ['ecriture_ambigue_jamais_de_renvoi'] }), []);
     // Un ticket ouvert dont la réclamation n'est pas ouverte reste une suite prévue quand une exception à traiter attend sur un fil du dossier.
@@ -484,7 +490,7 @@ describe('socle des parcours sur base jetable', { skip: locale ? false : 'SAV_TE
     assert.ok(jouant.length >= 6, jouant.join(' ; '));
     for (const f of jouant) {
       const source = readFileSync(new URL(f, dossier), 'utf8');
-      const bilan = source.indexOf('  bilanFinalDesPhases();');
+      const bilan = source.indexOf('  bilanFinalDesPhases('); // avec ou sans motifs déclarés par le fichier
       const dernier = source.indexOf('  aucunTodoDevenuVert();');
       assert.ok(bilan > 0 && dernier > bilan, `${f} : bilanFinalDesPhases() absent ou après aucunTodoDevenuVert()`);
     }

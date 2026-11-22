@@ -49,9 +49,21 @@ describe('réclamations Futurlog ouvertes, page de la demande', () => {
     assert.ok(html.includes(DEMANDE.reclamationSansReponse));
     assert.ok(html.includes('data-reclamation-reglee="7"'));
   });
-  it('V5-F7-NON-LEVE : un F7 `cree` (adresse sans geste) porte le bouton « Réclamation réglée » ; F6 non (levé par son geste)', () => {
+  it('V5-F7-NON-LEVE : un F7 `cree` (adresse sans geste) porte le bouton « Réclamation réglée »', () => {
     assert.ok(decoder(rendre([ticket({ codeAction: 'F7' })])).includes('data-reclamation-reglee="7"'));
-    assert.equal(rendre([ticket({ codeAction: 'F6' })]), '');
+  });
+  it('vague 6 : un F6 `cree` dont l\'annulation est conclue porte le bouton ; pendant l\'annulation (geste en cours), non', () => {
+    assert.ok(decoder(rendre([ticket({ codeAction: 'F6' })])).includes('data-reclamation-reglee="7"'));
+    assert.equal(rendre([ticket({ codeAction: 'F6', gesteEnCours: true })]), '');
+  });
+  it('vague 6 : réponse de Futurlog prise en compte par le service (aucune à lire) : ni « pas encore répondu » ni « à lire »', () => {
+    const html = decoder(rendre([ticket({ codeAction: 'F2', mailsTraites: 1 })]));
+    assert.ok(html.includes(DEMANDE.reponsesFuturlogTraitees(1)), html);
+    assert.ok(!html.includes(DEMANDE.reclamationSansReponse), html);
+    assert.ok(decoder(rendre([ticket({ mailsTraites: 2 })])).includes(DEMANDE.reponsesFuturlogTraitees(2)));
+    const aLire = decoder(rendre([ticket({ mailsALire: 1, mailsTraites: 1 })]));
+    assert.ok(aLire.includes(DEMANDE.reponsesFuturlogALire(1)) && !aLire.includes(DEMANDE.reponsesFuturlogTraitees(1)), 'une réponse à lire passe d\'abord');
+    assert.notEqual(DEMANDE.reponsesFuturlogTraitees(1), DEMANDE.reponsesFuturlogTraitees(2));
   });
   it('F7-REGLABLE-GESTE-OUVERT : un F7 dont le changement d\'adresse est en cours n\'a pas le bouton (il se règle avec son geste) ; l\'autre réclamation garde le sien', () => {
     assert.equal(rendre([ticket({ codeAction: 'F7', gesteEnCours: true })]), '');

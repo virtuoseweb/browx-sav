@@ -1097,6 +1097,57 @@ describe('F1 puis T2 (faux routeur : T2 non bloqué)', () => {
     assert.equal(x.ecriture.comptes.ticket_rendu_impossible, 1);
   });
 
+  // L2-COUVERTURE-PARCOURS (suivi L5-F1-ETAT-CHANGE) : la relecture d'exécution du F1 (ouvrirTicket, code === 'F1') par la voie réelle planifier → ouvrirTicket.
+  // Chaque refus : aucun appel creerTicket, aucune ligne tickets, aucun e-mail T2, une exception nommée ; la commande est relue d'abord, le suivi seulement si elle est saine.
+  it('relecture F1 : commande annulée, remboursée, avec retour ou absente de Shopify, état Futurlog changé ou absent, lectures en échec : aucun ticket, exception nommée ; accès refusé : arrêt ; témoin sain', async () => {
+    const motifsDe = (w: Monde): string[] => w.exceptions.map((e) => e.motif);
+    const sansEcriture = (w: Monde): [number, number, number] => [w.ticketsCrees.length, w.tickets.length, w.envois.length];
+    for (const [nom, faits, motif] of [
+      ['annulée', { annulee: true }, 'ticket_commande_deja_traitee'],
+      ['remboursée', { remboursement: true }, 'ticket_commande_deja_traitee'],
+      ['retour', { retourExistant: true }, 'ticket_commande_deja_traitee'],
+      ['absente de Shopify', null, 'ticket_commande_deja_traitee'],
+      ['illisible', new Error('coupure'), 'ticket_commande_illisible'],
+    ] as const) {
+      const w = monde();
+      const c = decisionF1(w, 'f1');
+      if (faits === null) w.faitsShopify.delete('#15400');
+      else w.faitsShopify.set('#15400', faits);
+      await w.planifier(c);
+      assert.deepEqual([sansEcriture(w), motifsDe(w), w.shopifyLus, w.suivisLus], [[0, 0, 0], [motif], ['#15400'], []], `commande ${nom} : le suivi n'est pas relu`);
+      assert.ok(!w.appels.includes('creerTicket'), nom);
+    }
+    const decide = suiviDe([expedition])!;
+    for (const [nom, suivi, motif] of [
+      ['passé à 55', { ...decide, etats: [55, 55] }, 'ticket_etat_change'],
+      ['sans l\'état du colis', { ...decide, etats: [40] }, 'ticket_etat_change'],
+      ['absent de Futurlog', null, 'ticket_etat_change'],
+      ['illisible', new ErreurFuturlog(503, 'indisponible', 'HTTP_503'), 'ticket_suivi_illisible'],
+    ] as Array<[string, SuiviRelu | Error | null, string]>) {
+      const w = monde();
+      const c = decisionF1(w, 'f1');
+      if (suivi === null) w.suivis.delete('#15400');
+      else w.suivis.set('#15400', suivi);
+      await w.planifier(c);
+      assert.deepEqual([sansEcriture(w), motifsDe(w), w.shopifyLus, w.suivisLus], [[0, 0, 0], [motif], ['#15400'], ['#15400']], `suivi ${nom}`);
+      assert.ok(!w.appels.includes('creerTicket'), nom);
+    }
+    // Accès refusé : l'erreur remonte (arrêt du passage), rien n'est créé.
+    const a = monde();
+    const ca = decisionF1(a, 'f1');
+    a.faitsShopify.set('#15400', new ErreurAuthShopify(401, 'jeton refusé'));
+    await assert.rejects(a.planifier(ca), ErreurAuthShopify);
+    const b = monde();
+    const cb = decisionF1(b, 'f1');
+    b.suivis.set('#15400', new ErreurAuthFuturlog(401, 'clé refusée', 'HTTP_401'));
+    await assert.rejects(b.planifier(cb), ErreurAuthFuturlog);
+    assert.deepEqual([sansEcriture(a), sansEcriture(b)], [[0, 0, 0], [0, 0, 0]]);
+    // Témoin : mêmes faits sains, le ticket part (la relecture ne bloque pas le cas nominal).
+    const t = monde();
+    await t.planifier(decisionF1(t, 'f1'));
+    assert.deepEqual([t.shopifyLus, t.suivisLus, t.tickets.map((x) => x.statut), motifsDe(t)], [['#15400'], ['#15400'], ['cree'], []]);
+  });
+
   it('F1 n\'est jamais ouvert hors mode envoi ni en rejeu', async () => {
     const w = monde();
     await w.ecriture.apresDecision(decisionF1(w, 'f1', { mode: 'brouillon' }));

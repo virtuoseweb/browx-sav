@@ -18,4 +18,5 @@ export function suiteDuSuivi(f: {
 
 // Tickets dont une personne constate la fin (« Réclamation réglée », store/suivi-reclamation.ts) : les réclamations (F1 colis, F2 erreur de
 // préparation, F3 livré non reçu) et le F7 d'une modification d'adresse sans geste (V5-F7-NON-LEVE), seulement quand elles sont `cree`. Ici, sans base : la page de la demande la lit aussi.
-export const CODES_REGLABLES = ['F1', 'F2', 'F3', 'F7'] as const;
+// Corrections de la vague 6 : F6 aussi, une fois l'annulation conclue sans levée (garde « geste en cours » de store/gestes.ts gesteDuTicketEnCoursSql).
+export const CODES_REGLABLES = ['F1', 'F2', 'F3', 'F6', 'F7'] as const;

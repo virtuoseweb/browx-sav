@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { FLUX } from '../../store/db.ts';
 import * as H from './harnais.test.ts';
 import {
-  JOUR_MS, aucunTodoDevenuVert, bilanFinalDesPhases, baseDuHarnais, classement, commande, expedition, monde, phase, photo, poser, toutAutomatique,
+  JOUR_MS, MOTIFS_PREVUS_VALIDATIONS, aucunTodoDevenuVert, bilanFinalDesPhases, baseDuHarnais, classement, commande, expedition, monde, phase, photo, poser, toutAutomatique,
 } from './harnais.test.ts';
 import type { BaseHarnais, Cas, Monde, Phase } from './harnais.test.ts';
 import { RefusReglage, changerReglage } from '../../store/reglages.ts';
@@ -844,6 +844,6 @@ describe('parcours des validations sur base jetable', { skip: locale ? false : '
     assert.deepEqual(await etatF2(m, c, ticket), apres);
     assert.deepEqual(c.p.manquements, []);
   });
-  bilanFinalDesPhases();
+  bilanFinalDesPhases(MOTIFS_PREVUS_VALIDATIONS);
   aucunTodoDevenuVert();
 });

@@ -12,7 +12,7 @@ import { and, asc, count, desc, eq, gte, inArray, isNotNull, like, lte, max, not
 import type { CodeAction, CodeMessage, EtatFil } from '../core/route/types.ts';
 import { formaterNumero } from '../core/route/numero.ts';
 import { hacherDemandeur } from './db.ts';
-import { gesteAdresseEnCoursSql } from './gestes.ts';
+import { gesteDuTicketEnCoursSql } from './gestes.ts';
 import type { Db } from './db.ts';
 import { closEnSql, estClos } from './dossiers.ts';
 import type { DossierLu } from './dossiers.ts';
@@ -37,9 +37,11 @@ export interface LigneBrouillon {
 }
 export interface LigneTicket {
   id: number; dossierId: number; decisionId: number; commande: string; codeAction: CodeAction; statut: string; detail: string | null; ticketFuturlog: string | null; creeLe: Date;
-  // Lot A2 : e-mails de Futurlog reçus sur ce ticket depuis sa création, hors accusés de réception (`recue`) : réponses à lire dans Gmail. Absent : 0.
+  // Lot A2 : e-mails de Futurlog reçus sur ce ticket depuis sa création, hors accusés de réception (`recue`) et hors mails dont le constat est fait par le service (V3A-MAILS-A-LIRE-CONSOMMES : décision `aucune_action` `ticket:<id>:mail:<id>`) : réponses à lire dans Gmail. Absent : 0.
   mailsALire?: number;
-  // F7-REGLABLE-GESTE-OUVERT : F7 dont le geste d'adresse réel n'est pas conclu (gesteAdresseEnCoursSql) : la page cache « Réclamation réglée ». Absent : false.
+  // Corrections de la vague 6 : les mêmes mails dont le constat est fait par le service (réponse prise en compte : la page ne dit pas « pas encore répondu »). Absent : 0.
+  mailsTraites?: number;
+  // F7-REGLABLE-GESTE-OUVERT : F7 (vague 6 : ou F6) dont le geste réel n'est pas conclu (gesteDuTicketEnCoursSql) : la page cache « Réclamation réglée ». Absent : false.
   gesteEnCours?: boolean;
 }
 // Envoi manuel (lot L6) : qui, quand, statut, motif d'annulation ; jamais le texte (il n'est pas en base), ni l'empreinte, ni le Message-ID.
@@ -131,7 +133,7 @@ export type ElementChronologie =
   | { genre: 'envoi'; le: Date; id: number; decisionId: number; filId: string; codeMessage: CodeMessage; modele: string; statut: string; detail: string | null }
   | { genre: 'brouillon'; le: Date; id: number; decisionId: number; filId: string; codeMessage: CodeMessage; modele: string; statut: string; detail: string | null }
   | { genre: 'envoi_manuel'; le: Date; id: number; filId: string; messageGmail: string; auteur: string; statut: string; detail: string | null; annulePar: string | null }
-  | { genre: 'ticket'; le: Date; id: number; decisionId: number; commande: string; codeAction: CodeAction; statut: string; detail: string | null; ticketFuturlog: string | null; mailsALire?: number; gesteEnCours?: boolean }
+  | { genre: 'ticket'; le: Date; id: number; decisionId: number; commande: string; codeAction: CodeAction; statut: string; detail: string | null; ticketFuturlog: string | null; mailsALire?: number; mailsTraites?: number; gesteEnCours?: boolean }
   | { genre: 'alerte'; le: Date; id: number; type: string; flux: string | null; detail: string }
   | { genre: 'campagne'; le: Date; id: number; filId: string; type: string; auteur: string; issue: string | null };
 
@@ -319,7 +321,7 @@ export async function dossier(l: LecteurClient, id: number): Promise<VueDossier 
     })),
     ...tcks.map((x): ElementChronologie => ({
       genre: 'ticket', le: x.creeLe, id: x.id, decisionId: x.decisionId, commande: x.commande, codeAction: x.codeAction, statut: x.statut, detail: x.detail, ticketFuturlog: x.ticketFuturlog,
-      mailsALire: x.mailsALire ?? 0, gesteEnCours: x.gesteEnCours ?? false,
+      mailsALire: x.mailsALire ?? 0, mailsTraites: x.mailsTraites ?? 0, gesteEnCours: x.gesteEnCours ?? false,
     })),
     ...alertesLiees.map((x): ElementChronologie => ({ genre: 'alerte', le: x.creeLe, id: x.id, type: x.type, flux: x.flux, detail: x.detail })),
     ...camps.map((x): ElementChronologie => ({ genre: 'campagne', le: x.creeLe, id: x.campagneId, filId: x.filId, type: x.type, auteur: x.auteur, issue: x.issue })),
@@ -398,8 +400,9 @@ export function requeteTicketsDes(db: Pick<Db, 'select'>, ids: number[]) {
   return db.select({
     id: tickets.id, dossierId: tickets.dossierId, decisionId: tickets.decisionId, commande: tickets.commande, codeAction: tickets.codeAction, statut: tickets.statut, detail: tickets.detail,
     ticketFuturlog: tickets.ticketFuturlog, creeLe: tickets.creeLe,
-    mailsALire: sqlBrut<number>`(select count(*) from "mails_futurlog" "mfl" where "mfl"."dossier_id" = "tickets"."dossier_id" and "mfl"."ticket_futurlog" = "tickets"."ticket_futurlog" and "mfl"."statut" <> 'recue' and "mfl"."recu_le" > "tickets"."cree_le")`.mapWith(Number),
-    gesteEnCours: gesteAdresseEnCoursSql,
+    mailsALire: sqlBrut<number>`(select count(*) from "mails_futurlog" "mfl" where "mfl"."dossier_id" = "tickets"."dossier_id" and "mfl"."ticket_futurlog" = "tickets"."ticket_futurlog" and "mfl"."statut" <> 'recue' and "mfl"."recu_le" > "tickets"."cree_le" and not exists (select 1 from "decisions" "dmc" where "dmc"."message_gmail" = 'ticket:' || "tickets"."id" || ':mail:' || "mfl"."id" and "dmc"."route" = 'aucune_action'))`.mapWith(Number),
+    mailsTraites: sqlBrut<number>`(select count(*) from "mails_futurlog" "mfl" where "mfl"."dossier_id" = "tickets"."dossier_id" and "mfl"."ticket_futurlog" = "tickets"."ticket_futurlog" and "mfl"."statut" <> 'recue' and "mfl"."recu_le" > "tickets"."cree_le" and exists (select 1 from "decisions" "dmc" where "dmc"."message_gmail" = 'ticket:' || "tickets"."id" || ':mail:' || "mfl"."id" and "dmc"."route" = 'aucune_action'))`.mapWith(Number),
+    gesteEnCours: gesteDuTicketEnCoursSql,
   }).from(tickets).where(inArray(tickets.dossierId, ids)).orderBy(asc(tickets.creeLe), asc(tickets.id));
 }
 

@@ -576,6 +576,16 @@ describe('lot L14 : jamais deux réponses par dossier, sans blocage à tort', { 
     await base.sql`update decisions set numeros_extraits = array['#15400'] where fil_id = ${B}`;
     assert.deepEqual(await filsReprisSansNumero(base.db, env!.id, depuis), [], 'B cite un n° : hors de cette règle');
   });
+  // Mutant du filtre `fil_humain` : une décision de la même cliente, sans n°, qui n'est PAS une reprise (autre motif) n'est le frère de personne.
+  it('S4 reprise : une décision sans n° de la même cliente dont le motif n\'est pas fil_humain n\'est pas lue', async () => {
+    const { filsReprisSansNumero } = await import('../store/relance-fil.ts');
+    await decor();
+    const [env] = await base.sql`select id from envois where fil_id = ${A}`;
+    const [d] = await base.sql`select motif, numeros_extraits, demandeur_hache from decisions where fil_id = ${B}`;
+    assert.notEqual(d!.motif, 'fil_humain', 'témoin : la décision de B n\'est pas une reprise');
+    await base.sql`update decisions set numeros_extraits = '{}' where fil_id = ${B}`;
+    assert.deepEqual(await filsReprisSansNumero(base.db, env!.id, new Date(Date.now() - 60 * 86_400_000)), [], 'B sans n° mais hors reprise : non lu');
+  });
 });
 
 // S4 (lot S4, ordre du passage) : un fil que l'équipe a déjà repris (HUMAIN) est décidé `fil_humain` AVANT le calcul du n° retenu (core/route.ts, étape 2) :
@@ -657,8 +667,8 @@ describe('lot S4 reprise : un fil repris sans n° retient les réponses automati
   let h: Awaited<ReturnType<typeof H4.baseDuHarnais>>;
   let m: ReturnType<typeof H4.monde>;
   let p: ReturnType<typeof H4.phase>;
-  const S_B = '5b7b00000000bb07', S_A = '5b7a00000000aa07', V_B = '5b6b00000000bb06', V_A = '5b6a00000000aa06', R_B = '5b1b00000000bb01', R_A = '5b1a00000000aa01', W_B = '5b2b00000000bb02', W_A = '5b2a00000000aa02', Z_B = '5b3b00000000bb03', Y_C = '5b4c00000000cc04';
-  const CLIENTE_R = 's4r-un@exemple.test', CLIENTE_W = 's4r-deux@exemple.test', CLIENTE_Z = 's4r-trois@exemple.test', CLIENTE_Y = 's4r-quatre@exemple.test', CLIENTE_V = 's4r-six@exemple.test', CLIENTE_S = 's4r-sept@exemple.test';
+  const S_B = '5b7b00000000bb07', S_A = '5b7a00000000aa07', V_B = '5b6b00000000bb06', V_A = '5b6a00000000aa06', R_B = '5b1b00000000bb01', R_A = '5b1a00000000aa01', W_B = '5b2b00000000bb02', W_A = '5b2a00000000aa02', Z_B = '5b3b00000000bb03', Y_C = '5b4c00000000cc04', D_B = '5b8b00000000bb08', D_A = '5b8a00000000aa08';
+  const CLIENTE_R = 's4r-un@exemple.test', CLIENTE_W = 's4r-deux@exemple.test', CLIENTE_Z = 's4r-trois@exemple.test', CLIENTE_Y = 's4r-quatre@exemple.test', CLIENTE_V = 's4r-six@exemple.test', CLIENTE_S = 's4r-sept@exemple.test', CLIENTE_D = 's4r-huit@exemple.test';
   const demande = (fil: string, cliente: string, id: string, numero: string, jours = 6) => {
     const texte = `Bonjour, où est ma commande ${numero} ? Merci`;
     H4.poser(m, {
@@ -679,6 +689,15 @@ describe('lot S4 reprise : un fil repris sans n° retient les réponses automati
       labelIds: ['SENT'], a: [{ nom: '', adresse: cliente }],
     });
   };
+  // Fil repris par un BROUILLON seul de l'équipe (DRAFT adressé à la cliente, jamais envoyé) : le brouillon est de la boîte SAV, donc de l'équipe (jobs/entree.ts, deLEquipe).
+  const brouillonSeul = async (fil: string, cliente: string, id: string) => {
+    m.ecrireMessage(fil, H4.message({ id: `${id}1`, de: cliente, date: new Date(), texte: 'Je relance, je n\'ai toujours rien reçu, merci' }));
+    await h.horloge.avancer(3_600_000);
+    m.ecrireMessage(fil, {
+      ...H4.message({ id: `${id}2`, de: H4.BOITE, nom: 'SAV', date: new Date(), texte: 'Bonjour, nous regardons cela.', entetes: { 'message-id': `<brouillon-${id}@exemple.test>` } }),
+      labelIds: ['DRAFT'], a: [{ nom: '', adresse: cliente }],
+    });
+  };
   const envoyes = (fil: string) => m.envoyes.map((e) => e.filId).filter((f) => f === fil);
   const vivants = async (fil: string) => (await h.sql`select code_message, statut from envois where fil_id = ${fil} and statut <> 'annule'`).map((r) => `${r.code_message}:${r.statut}`);
   const exceptions = async (fil: string) => (await h.sql`select motif from decisions where fil_id = ${fil} and route = 'exception' order by id`).map((r) => r.motif);
@@ -693,6 +712,7 @@ describe('lot S4 reprise : un fil repris sans n° retient les réponses automati
     await repris(R_B, CLIENTE_R, 's4rb');
     await repris(W_B, CLIENTE_W, 's4wb');
     await repris(Z_B, CLIENTE_Z, 's4zb');
+    await brouillonSeul(D_B, CLIENTE_D, 's4db');
     // Cliente V : le fil repris cite la commande 29306, son autre fil la 29307.
     commandeSeule(CLIENTE_V, '29306');
     await repris(V_B, CLIENTE_V, 's4vb', 'Bonjour, ma commande 29306 n\'est toujours pas arrivée');
@@ -706,6 +726,7 @@ describe('lot S4 reprise : un fil repris sans n° retient les réponses automati
     demande(R_A, CLIENTE_R, 's4ra1', '29301');
     demande(Y_C, CLIENTE_Y, 's4yc1', '29304');
     demande(V_A, CLIENTE_V, 's4va1', '29307');
+    demande(D_A, CLIENTE_D, 's4da1', '29309');
     await p.passer(11);
   });
   after(async () => {
@@ -731,6 +752,17 @@ describe('lot S4 reprise : un fil repris sans n° retient les réponses automati
     assert.deepEqual(envoyes(S_A), [], 'rien ne part sur S_A : l\'équipe a déjà répondu à cette cliente');
     assert.deepEqual(await vivants(S_A), [], 'aucun envoi vivant sur S_A');
     assert.deepEqual((await h.sql`select code_message, statut, detail from envois where fil_id = ${S_A}`).map((r) => `${r.code_message}:${r.statut}:${r.detail}`), ['T2:annule:reponse_equipe_autre_conversation']);
+  });
+
+  // S4-REPRISE-BROUILLON-SEUL-NON-PROUVE : un fil dont l'équipe n'a laissé qu'un brouillon est bien décidé `fil_humain` sans n° (le brouillon est de la boîte SAV),
+  // donc atteignable ; la réponse automatique de la même cliente sur un autre fil est retenue (motif existant du brouillon de l'équipe, comme sur un fil du dossier).
+  it('S4 reprise brouillon seul : le fil au brouillon de l\'équipe est décidé fil_humain, la réponse automatique de la même cliente sur un autre fil est retenue (motif du brouillon)', async () => {
+    assert.deepEqual((await h.sql`select motif from decisions where fil_id = ${D_B} and motif = 'fil_humain'`).length, 1, 'D_B repris par un brouillon seul');
+    assert.deepEqual(envoyes(D_B), [], 'rien ne part sur D_B');
+    assert.deepEqual(envoyes(D_A), [], 'rien ne part sur D_A : l\'équipe prépare déjà une réponse à cette cliente');
+    assert.deepEqual(await vivants(D_A), []);
+    assert.deepEqual((await h.sql`select code_message, statut, detail from envois where fil_id = ${D_A}`).map((r) => `${r.code_message}:${r.statut}:${r.detail}`), ['T2:annule:brouillon_equipe_autre_fil']);
+    assert.deepEqual(await exceptions(D_A), ['ticket_ouvert_email_a_faire'], 'rendue à l\'équipe');
   });
 
   it('S4 reprise témoin : une AUTRE cliente (jamais reprise) n\'est pas retenue, bien que d\'autres fils repris existent ; la réponse part', async () => {

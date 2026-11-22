@@ -962,7 +962,7 @@ export function formulaire(p: { id: string; cliente: string; date: Date; categor
 //     à l'état final d'au moins un monde, mesuré le 2026-11-21). Un motif neuf est une rupture, pas un bruit : l'ajouter ici est une décision à justifier.
 export const EXCEPTIONS_PREVUES: readonly string[] = [
   // défaut de production : tout passe par l'équipe (D0), ou une position coupée
-  'intention_modification_sans_flux', 'intention_annulation_sans_flux', 'geste_saisie_adresse_attendue', 'geste_renvoi_non_transmis', 'geste_renvoi_manque_lignes_invalides',
+  'intention_modification_sans_flux', 'intention_annulation_sans_flux', 'geste_saisie_adresse_attendue', 'geste_renvoi_manque_lignes_invalides',
   'commande_incomplete_r10', 'piece_jointe_inattendue', 'boutique_physique',
   // geste trop tard : Futurlog a déjà expédié ou préparé, l'annulation ne se fait plus, la cliente n'est pas prévenue par le service (P5 trop tard, V5-T13-TROP-TARD)
   'geste_trop_tard',
@@ -974,8 +974,12 @@ export const EXCEPTIONS_PREVUES: readonly string[] = [
   // T66 : au défaut (reponse_reclamation_en_cours absent) la réponse décidée reste à l'équipe ; une porte relue à l'appel se ferme entre la planification et l'envoi (porteT66, jobs/parcours/conversation.test.ts)
   'reclamation_en_cours', 'envoi_annule_reponse_reclamation_coupee', 'envoi_annule_reponse_reclamation_non_validee', 'envoi_annule_reclamation_mail_futurlog_recu',
   // Futurlog et tickets : réponse à lire, e-mail à faire, commande déjà traitée, colis livré, adresse invalide (rebond)
-  'mail_futurlog_a_lire', 'constat_lu_impossible', 'ticket_ouvert_email_a_faire', 'ticket_commande_deja_traitee', 'reclamation_colis_livre', 'adresse_client_invalide',
+  'mail_futurlog_a_lire', 'constat_lu_impossible', 'ticket_commande_deja_traitee', 'reclamation_colis_livre', 'adresse_client_invalide',
 ];
+// H0-BILAN-EXCEPTIONS-NON-LUES (relu motif par motif au lot L2, 2026-11-22, en retirant chacun de la liste puis en jouant les huit fichiers de parcours) : ces deux motifs ne sont
+// observés à l'état final que par jobs/parcours/validations.test.ts ; ils sont déclarés par ce seul fichier
+// (`bilanFinalDesPhases(MOTIFS_PREVUS_VALIDATIONS)`), plus par la liste globale : dans un autre fichier, ils redeviennent une rupture.
+export const MOTIFS_PREVUS_VALIDATIONS: readonly string[] = ['geste_renvoi_non_transmis', 'ticket_ouvert_email_a_faire'];
 const phasesDuFichier: { h: BaseHarnais; m: Monde }[] = [];
 
 // Fiche de validation ouverte sur le dernier état d'un fil du dossier : ce que l'écran du dossier montre à l'équipe (store/validations.ts), donc une suite prévue.
@@ -1001,9 +1005,11 @@ export async function bilanFinal(h: BaseHarnais, m: Monde, o: { exceptions?: rea
   // Revue de la vague 4 : un ticket `cree` doit avoir une voie de levée réelle ; une réclamation ouverte ne suffit pas. Le F6 d'une annulation conclue (geste `fait`
   // ou `trop_tard`, Futurlog a répondu) n'en a plus aucune : il se lève dans la transaction de l'issue du geste, sinon le dossier ne se clôt jamais.
   // V5-F7-NON-LEVE : même règle pour le F7 d'un geste d'adresse conclu (`fait` ou `trop_tard`). Un F7 sans geste conclu reste levé par le clic d'équipe.
+  // Vague 6 : un geste conclu `sans_objet` ne lève son ticket que depuis une étape qui suit la réponse « fait » de Futurlog (core/gestes.ts leveeDuGesteConclu) ; l'étape
+  // n'est plus lisible une fois le geste clos, seul `colis_parti` (né de l'attente du transporteur) le prouve : ce F7 est nommé. Repris ou autre écart : réglable par le clic.
   for (const t of await h.sql`select t.code_action, t.statut, t.dossier_id, c.reclamation_depuis is not null as reclamation,
       exists (select 1 from gestes g where g.dossier_id = t.dossier_id and g.commande = t.commande and g.type = 'annulation' and g.etat in ('fait', 'trop_tard')) as annulation_conclue,
-      exists (select 1 from gestes g where g.dossier_id = t.dossier_id and g.commande = t.commande and g.type = 'adresse' and g.etat in ('fait', 'trop_tard')) as adresse_conclue
+      exists (select 1 from gestes g where g.dossier_id = t.dossier_id and g.commande = t.commande and g.type = 'adresse' and (g.etat in ('fait', 'trop_tard') or (g.etat = 'sans_objet' and g.detail = 'colis_parti'))) as adresse_conclue
     from tickets t left join conversations c on c.dossier_id = t.dossier_id
     where t.commande = any(${commandes}) and t.statut in ('prevu', 'cree')`) {
     if (t.statut === 'prevu') k.push(`etape_oubliee:ticket_prevu:${t.code_action}`);
@@ -1034,8 +1040,8 @@ export async function verifierBilan(phases: readonly { h: BaseHarnais; m: Monde 
   for (const [m, h] of mondes) manquements.push(...(await bilanFinal(h, m, { exceptions })).map((x) => `${[...m.fils.keys()][0]} : ${x}`));
   assert.deepEqual(manquements, []);
 }
-export function bilanFinalDesPhases(): void {
-  it('bilan final : à l\'état final de chaque monde, aucune étape oubliée (envoi, ticket, conversation) ni exception imprévue', () => verifierBilan(phasesDuFichier));
+export function bilanFinalDesPhases(exceptionsDuFichier: readonly string[] = []): void {
+  it('bilan final : à l\'état final de chaque monde, aucune étape oubliée (envoi, ticket, conversation) ni exception imprévue', () => verifierBilan(phasesDuFichier, exceptionsDuFichier));
 }
 
 // Phase d'un fichier (D-H6) : un monde, ses passages planifiés, les invariants relus après CHAQUE passage.

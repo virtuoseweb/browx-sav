@@ -599,6 +599,73 @@ describe('parcours des gestes sur base jetable', { skip: locale ? false : 'SAV_T
     });
   });
 
+  // L2-COUVERTURE-PARCOURS (suivi T13-PARCOURS-30) : T13 à l'état 30, seul état de `suiviPermis('T13')` (jobs/actions.ts) que les parcours ne jouaient pas (40 et 55 le sont ci-dessus).
+  // « Colisée » (etatFuturlog) = au moins un colis, chacun avec son n° de suivi et sans ShippingDate : Futurlog a déjà préparé le colis, l'annulation ne se fait plus, T13 répond.
+  // Un colis à 30 SANS n° de suivi n'est pas colisé : T13 (« trop tard, colisée ») serait faux, aucune ligne T13. Mesuré tel quel (corrections de la vague 6) : le suivi
+  // relu le conclut pourtant « trop tard » (core/gestes.ts constatDuSuivi : un colis, même sans n°, vaut trop tard), le geste passe `trop_tard`, le F6 est levé
+  // `annulation_trop_tard` et l'équipe reçoit `geste_trop_tard`, alors que core/route.ts dit qu'à 30 non colisé un ticket Futurlog annule encore. Sens métier à trancher
+  // par Simon : suivi T13-30-COLIS-SANS-SUIVI (tasks/todo.md) ; ce test fige le comportement actuel, pas la règle.
+  describe('A : tout automatique, Futurlog trop tard à l\'état 30 : colisée, T13 ; non colisée, exception sans T13', () => {
+    let p: Phase;
+    const cas: Cas[] = [];
+    const etapes: Record<string, unknown> = {};
+    const etat = async (c: Cas) => ({
+      g: (await gesteDe(c.commande!.numero)).map((g) => `${g.etat}:${g.etape ?? '-'}`), f: await fichesDe(c.commande!.numero), e: await envoisDu(c.fil), t: await ticketsDe(c.commande!.numero),
+      aTraiter: (await photo(h)).aTraiter.filter((a) => a.filId === c.fil).map((a) => a.motif),
+      suite: (await h.sql`select e.sujet, e.code_modele from etapes_conversation e join dossiers_fils f on f.dossier_id = e.dossier_id where f.fil_id = ${c.fil} and e.sujet like 'trop_tard:%'`).map((x) => `${x.sujet}:${x.code_modele}`),
+    });
+    const colis30 = (m: Monde, numero: string, numeroSuivi: string | null): void => {
+      const e = m.expeditions.find((x) => x.numero === numero)!;
+      e.colis = [{ transporteur: 'CPR_STD', numeroSuivi, urlSuivi: null, dateExpedition: null, etat: null, codeEtat: 30, lignes: null }];
+      e.codeEtat = 30;
+    };
+    before(async () => {
+      // Après la course des adresses (fin 2027) : l'horloge ne recule jamais ; plein hiver, créneaux du harnais ouverts.
+      await h.horloge.aller(new Date('2028-01-10T06:00:00Z'));
+      assert.deepEqual((await H.toutAutomatique(h)).manquantes, []);
+      p = phase(h, monde(h, { permis: ['envoyer', 'creerTicket', 'annuler', 'rembourser'] }));
+      cas.push(annulation('t4', '19071'), annulation('t4', '19072'));
+      for (const c of cas) {
+        H.boutiqueGestes(p.m, c.commande!.numero);
+        poser(p.m, c);
+      }
+      await p.passer(11);
+      etapes.f6 = await etat(cas[0]!);
+      colis30(p.m, '#19071', 'S19071');
+      colis30(p.m, '#19072', null);
+      await p.passer(16);
+      etapes.fin = [await etat(cas[0]!), await etat(cas[1]!)];
+      const avant = p.m.journalAppels.length;
+      await p.passer(11);
+      etapes.second = { cas: [await etat(cas[0]!), await etat(cas[1]!)], ecritures: p.m.journalAppels.slice(avant).filter((x) => ['envoyer', 'creerTicket', 'annuler', 'rembourser'].includes(x.outil)).length };
+    });
+    it('I : invariants de chaque passage, aucun orderCancel ni refundCreate', () => {
+      assert.deepEqual(p.manquements, []);
+      assert.ok(!p.m.journalAppels.some((x) => ['annuler', 'rembourser', 'creerRenvoi'].includes(x.outil)));
+    });
+    it('colisée à 30 : F6 et T54 partis, puis colis colisé relu : geste trop_tard, T13 envoyée une fois, F6 levé, la conversation prend trop_tard:<geste>, rien à traiter', () => {
+      assert.deepEqual((etapes.f6 as Record<string, unknown>).e, ['T54:envoye']);
+      const [colisee] = etapes.fin as Record<string, unknown>[];
+      assert.deepEqual(colisee!.g, ['trop_tard:-']);
+      assert.deepEqual(colisee!.e, ['T54:envoye', 'T13:envoye']);
+      assert.deepEqual(colisee!.t, ['F6:leve']);
+      assert.deepEqual(colisee!.f, [], 'aucune fiche de remboursement');
+      assert.deepEqual((colisee!.suite as string[]).map((x) => x.replace(/:\d+:/, ':id:')), ['trop_tard:id:T13']);
+      assert.deepEqual(colisee!.aTraiter, [], 'aucune exception du geste : la cliente a sa réponse');
+    });
+    it('30 sans n° de suivi (non colisée) : geste trop_tard, exception geste_trop_tard à traiter, T54 seule : aucune ligne T13, aucun événement de suite', () => {
+      const [, non] = etapes.fin as Record<string, unknown>[];
+      assert.deepEqual(non!.g, ['trop_tard:-']);
+      assert.deepEqual(non!.e, ['T54:envoye'], 'aucune T13, pas même annulée');
+      assert.deepEqual(non!.suite, []);
+      assert.deepEqual(non!.aTraiter, ['geste_trop_tard'], 'une seule exception : celle du geste, à traiter par l\'équipe');
+    });
+    it('le second passage n\'écrit rien et ne renvoie rien', () => {
+      assert.equal((etapes.second as Record<string, unknown>).ecritures, 0);
+      assert.deepEqual((etapes.second as Record<string, unknown>).cas, etapes.fin);
+    });
+  });
+
   bilanFinalDesPhases();
   aucunTodoDevenuVert();
 

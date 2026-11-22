@@ -6,7 +6,7 @@ import { describe, it } from 'node:test';
 import {
   CONSTATS_CLIC, CONSTATS_GESTE, ETAPES_GESTE, ETATS_GESTE, ETATS_OUVERTS_GESTE, VOIES_GESTE, articlesRenvoyes, conclureGeste, conclureRenvoi, constatDuSuivi,
   PHRASE_CONSTAT_LU, effetReel, etapeInitiale, etapeParUnePersonne, etapeSuivante, gestePermis, lignesDuRenvoi, plafondsPermis, porteReponseGeste, preparationReelle,
-  nomTransporteur, renvoiMainConforme, PREPARE_PAR_CONSTAT_LU, PREPARE_PAR_SERVICE, articlesManquants, reponseDuRenvoi,
+  nomTransporteur, renvoiMainConforme, leveeDuGesteConclu, PREPARE_PAR_CONSTAT_LU, PREPARE_PAR_SERVICE, articlesManquants, reponseDuRenvoi,
 } from './gestes.ts';
 import type { LigneOrigine } from './gestes.ts';
 import type { EntreeConclusion, EtatReglages, FaitsShopifyGeste, PorteReponse, ReglagesPorte, RelectureGeste } from './gestes.ts';
@@ -649,5 +649,33 @@ describe('revue H13 : T54 à l’état 1 (l’annulation passe par la demande F6
     assert.doesNotMatch(corps, /pr[ée]paration/i, corps);
     const { MODELES_CATALOGUE } = await import('./catalogue-modeles.ts');
     assert.match(MODELES_CATALOGUE.find((m) => m.code === 'T54')!.conditionsDeFait[0]!, /^État Futurlog 1, 25 ou 30/);
+  });
+});
+
+// Corrections de la vague 6 (décision par délégation, à vérifier par Simon) : levée du ticket F6 ou F7 d'un geste conclu. `fait` et `trop_tard` lèvent toujours ;
+// `sans_objet` lève seulement depuis une étape qui suit la réponse « fait » de Futurlog (annulation : orderCancel ou Shopify à la main ; adresse : attente du
+// transporteur) ; avant cette réponse, le ticket reste ouvert et se règle par le clic « Réclamation réglée ». Un renvoi ne lève jamais rien ; un geste d'annulation ne
+// lève jamais un F7, un geste d'adresse jamais un F6.
+describe('levée du ticket d\'un geste conclu (vague 6)', () => {
+  it('fait, trop tard, sans objet après ou avant la réponse de Futurlog, renvoi, autres états', () => {
+    const l = (type: 'annulation' | 'adresse' | 'renvoi', etat: (typeof ETATS_GESTE)[number], etape: (typeof ETAPES_GESTE)[number] | null) => {
+      const r = leveeDuGesteConclu(type, etat, etape);
+      return r === null ? '-' : `${r.code}:${r.detail}`;
+    };
+    assert.equal(l('annulation', 'fait', 'ordercancel_job'), 'F6:annulation_faite');
+    assert.equal(l('annulation', 'trop_tard', 'attente_constat_f6'), 'F6:annulation_trop_tard');
+    assert.equal(l('adresse', 'fait', 'attente_transporteur'), 'F7:adresse_faite');
+    assert.equal(l('adresse', 'trop_tard', 'attente_constat_f7'), 'F7:adresse_trop_tard');
+    for (const etape of ['ordercancel_apres_f6', 'ordercancel_job', 'annulation_shopify_main'] as const) assert.equal(l('annulation', 'sans_objet', etape), 'F6:annulation_sans_objet', etape);
+    assert.equal(l('adresse', 'sans_objet', 'attente_transporteur'), 'F7:adresse_sans_objet');
+    for (const etape of ['ticket_f6', 'attente_constat_f6', null] as const) assert.equal(l('annulation', 'sans_objet', etape), '-', String(etape));
+    for (const etape of ['ticket_f7', 'attente_constat_f7', null] as const) assert.equal(l('adresse', 'sans_objet', etape), '-', String(etape));
+    assert.equal(l('annulation', 'sans_objet', 'attente_transporteur'), '-', 'étape d\'un autre type');
+    assert.equal(l('adresse', 'sans_objet', 'annulation_shopify_main'), '-', 'étape d\'un autre type');
+    for (const etat of ETATS_GESTE) for (const etape of [...ETAPES_GESTE, null]) assert.equal(l('renvoi', etat, etape), '-', `renvoi ${etat} ${etape}`);
+    for (const etat of ['a_confirmer', 'confirme', 'attente_futurlog', 'refuse', 'echec', 'ambigu'] as const) {
+      assert.equal(l('annulation', etat, 'annulation_shopify_main'), '-', etat);
+      assert.equal(l('adresse', etat, 'attente_transporteur'), '-', etat);
+    }
   });
 });

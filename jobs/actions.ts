@@ -54,7 +54,7 @@
 // invalide), jamais un repli vers le fichier. L'empreinte du contenu rendu est posée avec l'intention `prevu` (envois.modele_empreinte).
 import { estCodeNouveau, fichierDuModele, fichierMessage, lirePiece, rendreMessageDe, rendreNouveauDe, rendreTicketDe, sourceFichiers, ErreurModele } from '../core/modeles.ts';
 import type { CodeNouveau } from '../core/catalogue-modeles.ts';
-import { CLES_GESTES, PREPARE_PAR_SERVICE, articlesManquants, articlesRenvoyes, conclureRenvoi, constatDuSuivi, etapeInitiale, etapeSuivante, gestePermis, lignesDuRenvoi, nomTransporteur, porteReponseGeste, positionDeValeur, preparationReelle, renvoiMainConforme, reponseDuRenvoi } from '../core/gestes.ts';
+import { CLES_GESTES, PREPARE_PAR_SERVICE, articlesManquants, articlesRenvoyes, conclureRenvoi, constatDuSuivi, etapeInitiale, etapeSuivante, gestePermis, leveeDuGesteConclu, lignesDuRenvoi, nomTransporteur, porteReponseGeste, positionDeValeur, preparationReelle, renvoiMainConforme, reponseDuRenvoi } from '../core/gestes.ts';
 import type { ConstatGeste, DetailClos, EtapeGeste, EtatGeste, FaitsFuturlogGeste, FaitsShopifyGeste, FilRelu, IssueEtape, LigneRenvoi, PlafondsGeste, PorteReponse, PositionGeste, PositionFiche, Preuves, Suite, TypeGeste } from '../core/gestes.ts';
 import { CLE_RELANCE_CLIENTE, CLE_REPONSE_RECLAMATION, deuxPositionsDeValeur } from '../core/gestes-positions.ts';
 import { estCodeRelance } from '../core/conversation.ts';
@@ -67,7 +67,7 @@ import type { LectureMontants, MontantsLus, RefusRemboursement, RegleRembourseme
 import { ErreurArgumentEcriture, annulerCommande, centimesDe, chercherRenvoi, creerRenvoi, lireCommandeGeste, lireRemboursement, lireResultatAnnulation, rembourser } from '../connectors/shopify-ecriture.ts';
 import type { AdresseLue, AnnulationLancee, CommandeGeste, DemandeRemboursement, DemandeRenvoi, IssueEcriture, RemboursementRelu, ResultatAnnulation } from '../connectors/shopify-ecriture.ts';
 import {
-  avancerGeste, debutJourParis, gestesAExecuter, gestesDesFils, intentionGeste, noterResultatIntention, preparerGesteReel, rejeterRenvoiMain, rendreGesteAConfirmer, reserverIntentionGeste,
+  avancerGeste, debutJourParis, gestesAExecuter, gestesDesFils, intentionGeste, leverTicketsDuGeste, noterResultatIntention, preparerGesteReel, rejeterRenvoiMain, rendreGesteAConfirmer, reserverIntentionGeste,
   reserverIntentionRenvoi, reserverTicketGeste, resultatIntention, ticketDuGeste,
 } from '../store/gestes.ts';
 import type { GesteAExecuter, IssueCreation as IssueCreationGeste, ReservationRenvoi, ReservationTicketGeste } from '../store/gestes.ts';
@@ -109,7 +109,7 @@ import { MANUEL_ORPHELIN_MINUTES, requeteAnnulerParPassage, requeteManuelEnAtten
 import type { IssueManuel } from '../store/envois-manuels.ts';
 import { faitsFreresDeLEnvoi, faitsFreresDuManuel, filsReprisSansNumero, motifFreres } from '../store/relance-fil.ts';
 import type { FaitsFreres } from '../store/relance-fil.ts';
-import { echeancesOuvertes, gelerSiConversation, leverReclamation, libererEnvoi, lireConversation, produireEnvoi, produireTicket, reserverEnvoi } from '../store/conversations.ts';
+import { echeancesOuvertes, gelerSiConversation, libererEnvoi, lireConversation, produireEnvoi, produireTicket, reserverEnvoi } from '../store/conversations.ts';
 import type { RefusReservation } from '../store/conversations.ts';
 import { appliquerConstatsLus } from '../store/constats-lus.ts';
 import type { BilanConstatsLus } from '../store/constats-lus.ts';
@@ -1309,13 +1309,16 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     if (dansGmail !== null) return annuler(dansGmail);
     // S4-HUMAIN-SANS-NUMERO-DECISION (décision par délégation, docs/decisions-delegation.md) : un fil repris par l'équipe sans n°, rattaché ou non au dossier de ce fil
     // (lot S4 ; la règle du dossier ne compte que les réponses postérieures au message de la cliente), l'équipe a répondu à cette cliente : si un tel fil de la MÊME cliente (même demandeur) a reçu un message de l'équipe dans la fenêtre
-    // des envois récents (FENETRE_JOURS, celle de R4), la réponse automatique est retenue et rendue à l'équipe, motif propre. Un brouillon seul ne retient pas.
+    // des envois récents (FENETRE_JOURS, celle de R4), la réponse automatique est retenue et rendue à l'équipe, motif propre. Un brouillon seul de l'équipe retient aussi (motif du brouillon).
     // Frère introuvable (404) : ignoré ; autre lecture en échec : la ligne attend (relue au passage suivant).
     const depuisFenetre = new Date(maintenant.getTime() - FENETRE_JOURS * JOUR_MS);
     const reprisSansNumero = await o.depot.filsReprisSansNumero?.(l.id, depuisFenetre) ?? [];
     const dansReprise = await freresDansGmail(reprisSansNumero, depuisFenetre, l.filId, 'envoi');
     if (dansReprise === 'attendre') return;
     if (dansReprise === 'reponse_deja_partie_autre_fil') return annuler('reponse_equipe_autre_conversation');
+    // S4-REPRISE-BROUILLON-SEUL-NON-PROUVE (décision par délégation, docs/decisions-delegation.md) : un fil repris par un brouillon seul de l'équipe est décidé `fil_humain`
+    // (le brouillon est de la boîte SAV) ; l'équipe prépare déjà une réponse à cette cliente : même retenue, motif du brouillon de l'équipe (comme sur un fil du dossier).
+    if (dansReprise === 'brouillon_equipe_autre_fil') return annuler('brouillon_equipe_autre_fil');
     // C16 : l'intention est écrite AVANT l'appel, avec la réservation de la conversation ; un refus de la conversation annule avec exception
     // (`envoi_annule_conversation_<refus>`), la ligne étant restée `planifie`.
     const prevu = await o.depot.marquerPrevu(l.id, empreinteTexte(rendu.corps), rendu.empreinteModele, geste?.evenement ? { evenement: geste.evenement } : undefined);
@@ -2802,16 +2805,13 @@ export function depotGestesReel(db: Db, passageId: number, versionRouteur: strin
         const change = await avancerGeste(tx, i.geste.id, i.geste, i.apres, new Date());
         // Lot V5 (P5-F6) : une annulation faite (cancelledAt relu) règle le ticket F6 qui l'a demandée ; sans cette levée, le ticket restait `cree` pour toujours
         // (réclamation ouverte, dossier jamais clos à J+31). Seul le F6 de la commande du geste, dans la même transaction que l'issue ; aucun appel dehors.
-        if (change && (i.apres.etat === 'fait' || i.apres.etat === 'trop_tard')) {
+        if (change) {
           const [ge] = await tx.select({ type: tableGestes.type, dossierId: tableGestes.dossierId, commande: tableGestes.commande }).from(tableGestes).where(eq(tableGestes.id, i.geste.id));
           // V5-F7-NON-LEVE (décision par délégation) : le F7 d'un geste d'adresse conclu (`fait` : T58 planifiée ; `trop_tard`) se lève de la même façon, avec son propre détail.
-          const levee = ge?.type === 'annulation' ? { code: 'F6', faite: 'annulation_faite', tropTard: 'annulation_trop_tard' } as const
-            : ge?.type === 'adresse' ? { code: 'F7', faite: 'adresse_faite', tropTard: 'adresse_trop_tard' } as const : null;
-          if (ge !== undefined && levee !== null) {
-            const ouverts = await tx.select({ id: tableTickets.id }).from(tableTickets)
-              .where(and(eq(tableTickets.dossierId, ge.dossierId), eq(tableTickets.commande, ge.commande), eq(tableTickets.codeAction, levee.code), eq(tableTickets.statut, 'cree')));
-            await leverReclamation(tx, { dossierId: ge.dossierId, ids: ouverts.map((t) => t.id), detail: i.apres.etat === 'fait' ? levee.faite : levee.tropTard, le: new Date() });
-          }
+          // F7-SANS-OBJET-NON-LEVE (lot L1) et corrections de la vague 6 (idem) : un geste conclu `sans_objet` lève son ticket seulement depuis une étape qui suit la réponse
+          // « fait » de Futurlog (étape relue AVANT l'issue, `i.geste.etape`) ; avant, le ticket reste ouvert pour le clic. Règle unique : core/gestes.ts leveeDuGesteConclu.
+          const levee = ge === undefined ? null : leveeDuGesteConclu(ge.type as TypeGeste, i.apres.etat, i.geste.etape);
+          if (ge !== undefined && levee !== null) await leverTicketsDuGeste(tx, ge, levee.code, levee.detail, new Date());
         }
         if (i.exception !== undefined) await ecrireDecision(tx, decisionException(i.exception, passageId, versionRouteur));
         if (change && i.reponse !== undefined) {

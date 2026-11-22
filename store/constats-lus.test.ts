@@ -12,7 +12,8 @@ const { appliquerConstatsLus, constatLuOuvert } = await import('./constats-lus.t
 const { constaterGeste, preparerRenvoiReel } = await import('./gestes.ts');
 const { PREPARE_PAR_CONSTAT_LU, reponseDuRenvoi } = await import('../core/gestes.ts');
 const { MOTIFS_CONSTAT_LU } = await import('../core/futurlog-mail.ts');
-const { reglerReclamation } = await import('./suivi-reclamation.ts');
+const { reglerReclamation, suivreReclamationsLivrees } = await import('./suivi-reclamation.ts');
+const { requeteTicketsDes } = await import('./vue-client.ts');
 
 const URL_BASE = process.env.SAV_TEST_DATABASE_URL;
 const FIL = 'f2f2f2f2f2f2f2f2';
@@ -24,13 +25,13 @@ describe('lot V3a : constats lus de Futurlog (Postgres jetable)', { skip: URL_BA
   before(() => { base = ouvrir(URL_BASE!); });
   after(async () => { await base?.fermer(); });
   beforeEach(async () => {
-    await base.sql`truncate passages, fils, decisions, envois, envois_manuels, tickets, dossiers, dossiers_fils, parametres, mails_futurlog, gestes, validations_dossier restart identity cascade`;
+    await base.sql`truncate passages, fils, decisions, envois, envois_manuels, tickets, dossiers, dossiers_fils, parametres, mails_futurlog, gestes, validations_dossier, observations_colis restart identity cascade`;
   });
 
   const regler = (cle: string, valeur: string) => base.sql`insert into parametres (cle, valeur) values (${cle}, ${valeur}) on conflict (cle) do update set valeur = excluded.valeur`;
   const ouvrirLeConstat = async () => { await regler('constat_lu_futurlog', 'oui'); await regler('mode_cron', 'envoi'); };
   // Dossier du ticket (F2 par défaut, F7 sinon), avec la décision du routeur que lit le renvoi (n° retenu et demandeur) et, pour F2, la fiche de validation.
-  async function decor(code: 'F2' | 'F7' = 'F2', o: { validation?: boolean; accuse?: boolean } = {}) {
+  async function decor(code: 'F1' | 'F2' | 'F7' = 'F2', o: { validation?: boolean; accuse?: boolean } = {}) {
     const [p] = await base.sql`insert into passages (statut, mode) values ('reussi', 'envoi') returning id`;
     const [d] = await base.sql`insert into dossiers (flux, commande) values ('flux_1', '#14967') returning id`;
     await base.sql`insert into fils (id, etat, dernier_message) values (${FIL}, 'NOUVEAU', 'm0')`;
@@ -115,6 +116,28 @@ describe('lot V3a : constats lus de Futurlog (Postgres jetable)', { skip: URL_BA
     });
   });
 
+  // Corrections de la vague 6 (revue adverse de L1) : un constat lu ne vaut que sur F2 (erreur reconnue) ou F7 (adresse modifiée). Sur un F1, par le vrai
+  // rattachement et la vraie application, chaque mail donne une exception à lire, jamais une décision `aucune_action` : la levée par colis livré (qui ne lit que des
+  // F1) n'a donc aucun mail « consommé » à écarter, et le mail reste à lire pour elle.
+  it('vague 6 : ticket F1, constat ouvert, mails « erreur reconnue » et « adresse modifiée » : exceptions à lire, aucune décision aucune_action ; colis livré : rien levé', async () => {
+    const { dossierId, ticketId } = await decor('F1');
+    await ouvrirLeConstat();
+    await regler('suivi_reclamation_livre', 'lever');
+    await rattacherMailFuturlog(base.db, { ...mail('f1a', 'erreur_reconnue'), recuLe: T0 + 60_000 }, await ctx());
+    await rattacherMailFuturlog(base.db, { ...mail('f1b', 'adresse_modifiee'), recuLe: T0 + 120_000 }, await ctx());
+    await appliquerConstatsLus(base.db, await ctx());
+    const lues = await decisionsLues();
+    assert.ok(lues.length >= 2, JSON.stringify(lues));
+    assert.deepEqual([...new Set(lues.map((l) => l.route))], ['exception'], JSON.stringify(lues));
+    assert.equal((await base.sql`select count(*)::int as n from decisions where route = 'aucune_action'`)[0]!.n, 0);
+    assert.deepEqual((await requeteTicketsDes(base.db, [dossierId])).map((t) => [t.id, t.mailsALire, t.mailsTraites]), [[ticketId, 2, 0]]);
+    await base.sql`insert into envois (passage_id, decision_id, fil_id, message_gmail, code_message, modele, message_id, statut, dossier_id, au_plus_tot)
+      select passage_id, decision_id, ${FIL}, 'mT2', 'T2', 'T2', '<T2.f1@exemple.test>', 'envoye', dossier_id, now() from tickets where id = ${ticketId}`;
+    const vu = new Date(T0 + 3 * 86_400_000).toISOString();
+    await base.sql`insert into observations_colis (commande, etat, colise, premiere_vue, derniere_vue, etat_depuis) values ('#14967', 90, true, ${vu}::timestamptz, ${vu}::timestamptz, ${vu}::timestamptz)`;
+    assert.deepEqual(await suivreReclamationsLivrees(base.db, await ctx()), { leves: 0, exceptions: 0 }, 'réponses de Futurlog à lire : rien');
+  });
+
   describe('application : renvoi (ticket F2)', () => {
     it('ouvert : renvoi préparé par le service du constat (T47, pas T64), lignes de la fiche de validation, mail consommé par une décision aucune_action ; relu : rien de plus', async () => {
       const { dossierId, ticketId } = await decor();
@@ -130,6 +153,8 @@ describe('lot V3a : constats lus de Futurlog (Postgres jetable)', { skip: URL_BA
       assert.deepEqual(await decisionsLues(), [{ message_gmail: `ticket:${ticketId}:mail:${m!.id}`, motif: 'constat_lu_renvoi_prepare', route: 'aucune_action' }]);
       assert.deepEqual(await appliquerConstatsLus(base.db, await ctx()), nombres());
       assert.equal((await base.sql`select count(*)::int as n from gestes`)[0]!.n, 1);
+      // Vague 6 (revue adverse de L1) : la fiche ne dit pas « pas encore répondu » : le mail est compté traité par le service, plus à lire.
+      assert.deepEqual((await requeteTicketsDes(base.db, [dossierId])).map((t) => [t.id, t.statut, t.mailsALire, t.mailsTraites]), [[ticketId, 'cree', 0, 1]]);
     });
     it('erreur_reconnue lue sur le PREMIER mail du ticket (l\'accusé qui peut reprendre le texte de la cliente) : exception constat_lu_impossible, aucun renvoi ; sur un mail postérieur : renvoi', async () => {
       const { dossierId, ticketId } = await decor('F2', { accuse: false });

@@ -405,6 +405,25 @@ const APPELS: readonly EtapeGeste[] = ['ordercancel_apres_f6', 'ticket_f6', 'tic
 // Revue H13 (M10) : étapes `confirme` où une personne peut dire « Je reprends la main » (TABLE `repris`). Jamais une étape d'appel ni orderCancel
 // lancé (`ordercancel_job`) : une annulation demandée à Shopify ne se reprend pas, son issue est relue.
 export const ETAPES_REPRENABLES = ['annulation_shopify_main', 'attente_transporteur', 'renvoi_shopify_main', 'attente_expedition_renvoi'] as const satisfies readonly EtapeGeste[];
+// Levée du ticket F6 ou F7 d'un geste conclu (corrections de la vague 6, décision par délégation, à vérifier par Simon ; docs/decisions-delegation.md), règle unique
+// lue par l'issue du passage (jobs/actions.ts depot.issue) et par « Je reprends la main » conclu tout de suite (store/gestes.ts constaterGeste). `fait` et `trop_tard`
+// lèvent toujours (Futurlog a répondu). `sans_objet` lève seulement depuis une étape qui suit la réponse « fait » de Futurlog (ETAPES_APRES_FUTURLOG) : avant cette
+// réponse, Futurlog a reçu la demande et peut encore agir ; le ticket reste ouvert et se règle par le clic « Réclamation réglée » (F6 et F7 réglables une fois le geste
+// conclu). Un geste d'annulation ne lève que son F6, un geste d'adresse que son F7, un renvoi rien.
+export const ETAPES_APRES_FUTURLOG: Readonly<Record<'annulation' | 'adresse', readonly EtapeGeste[]>> = {
+  annulation: ['ordercancel_apres_f6', 'ordercancel_job', 'annulation_shopify_main'],
+  adresse: ['attente_transporteur'],
+};
+export type LeveeDuGeste =
+  | { code: 'F6'; detail: 'annulation_faite' | 'annulation_trop_tard' | 'annulation_sans_objet' }
+  | { code: 'F7'; detail: 'adresse_faite' | 'adresse_trop_tard' | 'adresse_sans_objet' };
+export function leveeDuGesteConclu(type: TypeGeste, etat: EtatGeste, etapeAvant: EtapeGeste | null): LeveeDuGeste | null {
+  if (type !== 'annulation' && type !== 'adresse') return null;
+  const issue = etat === 'fait' ? 'faite' : etat === 'trop_tard' ? 'trop_tard'
+    : etat === 'sans_objet' && etapeAvant !== null && ETAPES_APRES_FUTURLOG[type].includes(etapeAvant) ? 'sans_objet' : null;
+  if (issue === null) return null;
+  return type === 'annulation' ? { code: 'F6', detail: `annulation_${issue}` } : { code: 'F7', detail: issue === 'faite' ? 'adresse_faite' : `adresse_${issue}` };
+}
 const TABLE: Partial<Record<EtapeGeste, Partial<Record<IssueEtape, Suite>>>> = {
   ordercancel_apres_f6: {
     accepte: { etape: 'ordercancel_job', etat: 'confirme' },

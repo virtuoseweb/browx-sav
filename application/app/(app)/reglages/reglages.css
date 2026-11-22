@@ -116,6 +116,7 @@ a.rg-seg:hover { background: var(--canvas-soft-2); color: var(--ink); }
 .rg-confirmation-arret { background: var(--error-soft); color: var(--error-deep); }
 .rg-champ { display: grid; gap: var(--e-1); width: 100%; }
 .rg-champ .champ { height: 40px; width: 100%; }
+.rg-champ textarea.champ { height: auto; min-height: 120px; padding: var(--e-3); line-height: 1.5; resize: vertical; }
 .rg-etiquette { color: var(--body); }
 
 /* Administration : repliée, carte de 8 px. */

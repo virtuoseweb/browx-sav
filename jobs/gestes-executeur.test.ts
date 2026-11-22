@@ -25,6 +25,7 @@ const { ErreurAuthShopify } = await import('../connectors/shopify.ts');
 const { creerEcriture, depotReel, depotGestesReel, ecritureReelle, empreinteAdresse } = await import('./actions.ts');
 const { creerGeste, confirmerGeste, noterRenvoiMain, preparerRenvoiReel } = await import('../store/gestes.ts');
 const { validerFiche, lireFiche } = await import('../store/remboursements.ts');
+const { reglerReclamation } = await import('../store/suivi-reclamation.ts');
 const { modesDesFiches } = await import('../application/lib/gestes-page.ts');
 const { entreeReprise } = await import('../core/banc-reprise.ts');
 const { router } = await import('../core/route.ts');
@@ -501,6 +502,76 @@ describe('exécuteur des gestes de H12 b (lot D) sur base jetable', { skip: URL_
     await ecriture('envoi').traiterGestes();
     assert.deepEqual((await base.sql`select commande, statut, detail from tickets order by id`).map((t) => `${t.commande}:${t.statut}:${t.detail}`), ['#15432:leve:adresse_trop_tard', '#99999:cree:null']);
     assert.ok(autre);
+  });
+
+  // F7-SANS-OBJET-NON-LEVE (lot L1, décision par délégation) : un geste d'adresse conclu `sans_objet` lève le F7 `cree` de sa commande (`adresse_sans_objet`), sans e-mail ;
+  // l'exception du geste reste à traiter. Écart relu (colis remis) et « Je reprends la main » lu au passage.
+  it('F7 : geste d\'adresse sans objet par écart relu (colis remis, 40) : seul le F7 de la commande du geste est levé (adresse_sans_objet), exception gardée, aucun e-mail', async () => {
+    await reglages({ geste_adresse: 'confirme', envoi_manuel_actif: 'oui' });
+    suivi = { etats: [1], colise: false, colis: [] };
+    const id = await fiche();
+    await ecriture().traiterGestes();
+    await base.sql`update gestes set constat = 'futurlog_fait', constat_par = ${MYRIAM}, constat_le = now() where id = ${id}`;
+    await ecriture().traiterGestes();
+    assert.equal(await gesteA(id), 'confirme:attente_transporteur');
+    await base.sql`insert into tickets (passage_id, decision_id, commande, code_action, dossier_id, statut) values (${passageId}, ${decisionId}, '#99999', 'F7', ${dossierId}, 'cree'), (${passageId}, ${decisionId}, '#15432', 'F6', ${dossierId}, 'cree')`;
+    assert.deepEqual(await ticketsAvecDetail(), ['F7:cree:null', 'F7:cree:null', 'F6:cree:null']);
+    suivi = { etats: [40], colise: true, colis: [{ numeroSuivi: 'X1', url: null, dateExpedition: null, transporteur: 'CPR_72A' }] };
+    await ecriture('envoi').traiterGestes();
+    assert.equal((await geste(id)).etat, 'sans_objet');
+    assert.deepEqual(await ticketsAvecDetail(), ['F7:leve:adresse_sans_objet', 'F7:cree:null', 'F6:cree:null'], 'F7 de la commande levé ; autre commande et autre code intacts');
+    assert.deepEqual((await exceptions()).map((x) => x.split('=')[1]), ['geste_colis_parti']);
+    assert.deepEqual(await lignesEnvois(), [], 'aucun e-mail');
+  });
+  // Corrections de la vague 6 (décision par délégation, à vérifier par Simon) : « Je reprends la main » pendant que la demande attend Futurlog (attente_constat_f7) ne
+  // lève PAS le F7 : Futurlog a reçu la demande et n'a pas répondu ; le ticket reste ouvert, la demande ne se clôt pas à J+31, et le clic « Réclamation réglée »,
+  // refusé tant que le geste attend, est permis une fois le geste conclu.
+  it('F7 : « Je reprends la main » lu au passage (demande à Futurlog en attente) : geste sans objet `repris`, F7 laissé `cree`, réglable ensuite par le clic', async () => {
+    await reglages({ geste_adresse: 'confirme', envoi_manuel_actif: 'oui' });
+    const id = await fiche();
+    await ecriture().traiterGestes();
+    assert.deepEqual(await ticketsAvecDetail(), ['F7:cree:null']);
+    const [t] = await base.sql`select id from tickets`;
+    assert.equal(await reglerReclamation(base.db, { auteur: MYRIAM, dossierId, ticketId: t!.id as number, verifie: true }), 'geste_en_cours', 'geste en attente de Futurlog : clic refusé');
+    await base.sql`update gestes set constat = 'repris', constat_par = ${MYRIAM}, constat_le = now() where id = ${id}`;
+    await ecriture('envoi').traiterGestes();
+    assert.deepEqual([(await geste(id)).etat, (await geste(id)).detail], ['sans_objet', 'repris']);
+    assert.deepEqual(await ticketsAvecDetail(), ['F7:cree:null'], 'Futurlog n\'a pas répondu : aucune levée');
+    assert.equal(await reglerReclamation(base.db, { auteur: MYRIAM, dossierId, ticketId: t!.id as number, verifie: true }), 'leve');
+    assert.deepEqual(await ticketsAvecDetail(), ['F7:leve:constat_equipe']);
+  });
+
+  it('vague 6 : « Je reprends la main » sur une annulation en attente de Futurlog : F6 et F7 de la commande laissés `cree` ; le F6 se règle ensuite par le clic', async () => {
+    await reglages(OUVERT_CONFIRME);
+    decorH13();
+    const id = await annulation();
+    await ecriture('ombre').traiterGestes();
+    assert.equal(await gesteA(id), 'attente_futurlog:attente_constat_f6');
+    await base.sql`insert into tickets (passage_id, decision_id, commande, code_action, dossier_id, statut) values (${passageId}, ${decisionId}, '#15432', 'F7', ${dossierId}, 'cree')`;
+    assert.deepEqual(await ticketsAvecDetail(), ['F6:cree:null', 'F7:cree:null']);
+    const [f6] = await base.sql`select id from tickets where code_action = 'F6'`;
+    assert.equal(await reglerReclamation(base.db, { auteur: MYRIAM, dossierId, ticketId: f6!.id as number, verifie: true }), 'geste_en_cours', 'annulation en attente : clic refusé');
+    await base.sql`update gestes set constat = 'repris', constat_par = ${MYRIAM}, constat_le = now() where id = ${id}`;
+    await ecriture('ombre').traiterGestes();
+    assert.equal((await geste(id)).etat, 'sans_objet');
+    assert.deepEqual(await ticketsAvecDetail(), ['F6:cree:null', 'F7:cree:null'], 'Futurlog n\'a pas répondu ; un geste d\'annulation ne lève jamais un F7');
+    assert.equal(await reglerReclamation(base.db, { auteur: MYRIAM, dossierId, ticketId: f6!.id as number, verifie: true }), 'leve', 'geste conclu : le clic lève le F6');
+    assert.deepEqual(await ticketsAvecDetail(), ['F6:leve:constat_equipe', 'F7:cree:null']);
+  });
+
+  it('vague 6 : annulation conclue sans objet après la réponse « fait » de Futurlog (écart relu à orderCancel) : F6 levé (annulation_sans_objet), F7 de la commande intact', async () => {
+    await reglages(OUVERT_CONFIRME);
+    decorH13();
+    const id = await annulation();
+    await jusquAAnnulation(id, 'ombre');
+    await base.sql`insert into tickets (passage_id, decision_id, commande, code_action, dossier_id, statut) values (${passageId}, ${decisionId}, '#15432', 'F7', ${dossierId}, 'cree')`;
+    const envoisAvant = await lignesEnvois();
+    commande = null;
+    await ecriture('ombre').traiterGestes();
+    assert.deepEqual([(await geste(id)).etat, (await geste(id)).detail], ['sans_objet', 'commande_introuvable']);
+    assert.deepEqual(await ticketsAvecDetail(), ['F6:leve:annulation_sans_objet', 'F7:cree:null']);
+    assert.equal(appels.filter((a) => a === 'annuler').length, 0, 'aucun orderCancel');
+    assert.deepEqual(await lignesEnvois(), envoisAvant, 'aucun e-mail de plus');
   });
 
   // Revue du lot D, S1 ; H13 : constat au cas nominal (état 1, aucun colis) ou code transporteur inconnu : aucune T58 planifiée, la fiche attend le
