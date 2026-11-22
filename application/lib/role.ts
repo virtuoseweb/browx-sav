@@ -8,6 +8,7 @@
 // Session et redirection sont des dépendances : `auth.ts` (next-auth) et `next/navigation` ne se chargent pas sous node --test. Les vraies
 // sont importées à l'appel, côté serveur seulement.
 import { cache } from 'react';
+import { NOM_CAMPAGNES } from './noms-ecrans.ts';
 import { roleDe } from '../../store/reglages.ts';
 import type { Role } from '../../store/reglages.ts';
 import { NAVIGATION } from './vocabulaire-equipe.ts';
@@ -94,7 +95,7 @@ export const ESPACE_SIMON: GroupeMenu = {
     { href: '/alertes', libelle: 'Alertes', compteur: 'alertes' },
     { href: '/passages', libelle: 'Passages' },
     { href: '/canvas', libelle: 'Canvas' },
-    { href: '/campagnes', libelle: 'Relances SAV' },
+    { href: '/campagnes', libelle: NOM_CAMPAGNES },
     { href: '/couts-ia', libelle: 'Coûts IA' },
     { href: '/mise-en-service', libelle: 'Mise en service' },
   ],

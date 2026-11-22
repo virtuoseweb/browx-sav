@@ -29,7 +29,7 @@ S’il dit « Connexion impossible : erreur de configuration ou de Google », r�
 
 ## 3. Les repères de l’écran
 
-**À gauche**, les entrées : Aujourd’hui, Demandes, À confirmer, Clientes, Mes chiffres, E-mails clientes, Ce que le service sait, Réglages. À côté de « À confirmer », un nombre dit combien de remboursements et d’actions attendent votre clic (rien quand il n’y en a aucun).
+**À gauche**, les entrées : Aujourd’hui, Demandes, À confirmer, Clientes, Mes chiffres, E-mails clientes, Ce que le service sait, Réglages. À côté de « À confirmer », un nombre dit combien de remboursements et d’actions attendent votre clic (rien quand il n’y en a aucun). Un « ? » en rouge veut dire que le service n’a pas pu compter : ouvrez « À confirmer » pour voir ce qui attend, et prévenez Simon si le « ? » reste. « 1 ? » veut dire : au moins 1 chose attend, le reste n’a pas pu être compté.
 
 **En haut**, sur un grand écran : une zone pour chercher, une phrase qui dit ce que fait le service, et le bouton « Compte » (votre adresse, « Se déconnecter »).
 Sur un écran plus étroit, la phrase passe en haut du menu de gauche.
@@ -310,11 +310,12 @@ La page liste les clientes de la boutique, lues dans Shopify.
 - Six onglets, avec leur nombre : Toutes, Fidèles, Grands comptes, À relancer, Nouvelles, Pros.
 - Si l’onglet Pros affiche 0, dites à Simon quelle étiquette vous utilisez dans Shopify.
 - Le filtre « Dernière commande » restreint la liste. Cliquez un titre de colonne pour trier.
+  Quand vous arrivez depuis E-mails clientes ou Relances, la liste peut aussi être réduite par « Au moins N commandes », écrit au-dessus du tableau avec un lien « Retirer ». Ce filtre reste quand vous cliquez « Filtrer » ou changez le tri, et le titre au-dessus de la liste reprend le nom du groupe, par exemple « Fidèles qui ralentissent ».
 - La dernière colonne, « Demandes », donne l’état des demandes envoyées depuis l’adresse de la cliente, par exemple « 1 à vous de répondre, 1 en cours, 1 réglée » ; « aucune » sans demande ; « inconnu » pour une cliente sans adresse e-mail.
   Sa fiche compte aussi ses autres adresses : une phrase sous le tableau le rappelle. Pour ne garder que celles qui ont plusieurs demandes non réglées, utilisez Demandes, « Par cliente ».
 - La liste montre 25 clientes par page ; vous pouvez choisir 50 ou 100. « Page X sur Y » dit où vous êtes ; « Première », « Précédente », « Suivante » et « Dernière » font changer de page.
-- « Préparer un e-mail » mène à E-mails clientes avec le groupe de l’onglet ouvert.
-  Le filtre « Dernière commande » n’est pas repris : l’e-mail vise tout l’onglet.
+- « Préparer un e-mail » mène à E-mails clientes avec le groupe que la liste montre, filtres compris (le groupe affiché dans le titre).
+  Si vos filtres ne forment pas un groupe, par exemple Fidèles avec « Dernière commande : il y a moins de 30 jours », le bouton mène à tout l’onglet, et une phrase sous le bouton le dit : l’e-mail ira à toutes les clientes de l’onglet, sans vos filtres.
 - Sous la liste, « À vous de répondre, par cliente » ouvre Demandes rangées par cliente : les demandes qui attendent votre réponse, y compris celles d’une cliente sans compte Shopify.
 
 ### La fiche d’une cliente

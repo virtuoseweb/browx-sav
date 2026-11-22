@@ -388,7 +388,7 @@ lit pas (plafond non vérifié). Une fiche réelle ouverte retient sa demande : 
 (`tasks/todo.md`, REMBOURSEMENT-FICHE-TRANSACTION-ENVOI).
 Écrans : page `/remboursements` (équipe et administration ; sections à valider, à faire dans Shopify, essais ; états vide et illisible), bloc
 « Remboursements » de la page d'une demande, lien sur Aujourd'hui (fiches réelles à valider), attente « Un geste de votre équipe »
-(`store/attentes.ts`, `dossiersEnAttente`), entrée de menu « Remboursements » avec le nombre de fiches à valider, fiches de la cliente sur sa fiche
+(`store/attentes.ts`, `dossiersEnAttente`), entrée de menu « À confirmer » (D7, H12 b : remboursements à valider et actions à confirmer) avec leur nombre, fiches de la cliente sur sa fiche
 (`components/suivi-cliente.tsx`, `fichesDesDossiers`). Composant pur `components/fiche-remboursement.tsx`. Actions serveur
 `app/(app)/remboursements/commandes-remboursement.ts` : « Je valide ce remboursement » (case de confirmation), « Je refuse » (motif de 3 à 500
 caractères), « Je l'ai fait dans Shopify », « Remettre à valider » (`annulerValidation` : fiche validée remise à valider, qui l'avait validée gardé au

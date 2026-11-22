@@ -22,13 +22,13 @@ export function Courbe(p: CourbeProps) {
         <span className="graph-description" id={`${p.id}-description`}>{p.description}</span>
       </figcaption>
       <div className="graph-defile" tabIndex={0} role="group" aria-labelledby={`${p.id}-titre`}>
-        <svg className="graph-svg graph-svg-large" viewBox={`0 0 ${m.largeur} ${m.hauteur}`} role="img" aria-labelledby={`${p.id}-titre ${p.id}-description ${p.id}-alt`}>
+        <svg className="graph-svg graph-svg-large" width={m.largeur} viewBox={`0 0 ${m.largeur} ${m.hauteur}`} role="img" aria-labelledby={`${p.id}-titre ${p.id}-description ${p.id}-alt`}>
           <desc id={`${p.id}-alt`}>{m.texteAlternatif}</desc>
           {m.bandes.map((b) => b.segments.map((g, i) => <path key={`${b.libelle}-${i}`} className="graph-bande" d={g.d}><title>{b.libelle}</title></path>))}
           {m.ticks.map((t) => (
             <g key={t.valeur}>
               {t.valeur !== 0 && <line className="graph-grille" x1={zone.x} x2={zone.x + zone.largeur} y1={t.y} y2={t.y} />}
-              <text className="graph-texte-fin" x={zone.x - 8} y={t.y + 4} textAnchor="end">{t.texte}</text>
+              <text x={zone.x - 8} y={t.y + 4} textAnchor="end">{t.texte}</text>
             </g>
           ))}
           <line className="graph-base" x1={zone.x} x2={zone.x + zone.largeur} y1={m.yZero} y2={m.yZero} />

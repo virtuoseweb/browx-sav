@@ -19,13 +19,13 @@ export function BarresMensuelles(p: BarresMensuellesProps) {
         <span className="graph-description" id={`${p.id}-description`}>{p.description}</span>
       </figcaption>
       <div className="graph-defile" tabIndex={0} role="group" aria-labelledby={`${p.id}-titre`}>
-        <svg className="graph-svg graph-svg-large" viewBox={`0 0 ${m.largeur} ${m.hauteur}`} role="img" aria-labelledby={`${p.id}-titre ${p.id}-description ${p.id}-alt`}>
+        <svg className="graph-svg graph-svg-large" width={m.largeur} viewBox={`0 0 ${m.largeur} ${m.hauteur}`} role="img" aria-labelledby={`${p.id}-titre ${p.id}-description ${p.id}-alt`}>
           <desc id={`${p.id}-alt`}>{m.texteAlternatif}</desc>
           <Motifs id={p.id} />
           {m.ticks.map((t) => (
             <g key={t.valeur}>
               {t.valeur !== 0 && <line className="graph-grille" x1={zone.x} x2={zone.x + zone.largeur} y1={t.y} y2={t.y} />}
-              <text className="graph-texte-fin" x={zone.x - 8} y={t.y + 4} textAnchor="end">{t.texte}</text>
+              <text x={zone.x - 8} y={t.y + 4} textAnchor="end">{t.texte}</text>
             </g>
           ))}
           <line className="graph-base" x1={zone.x} x2={zone.x + zone.largeur} y1={m.yZero} y2={m.yZero} />
@@ -38,7 +38,7 @@ export function BarresMensuelles(p: BarresMensuellesProps) {
                     <title>{`${mo.libelle}, ${b.role === 'reference' ? p.legende.reference : p.legende.courante} : ${b.texte}`}</title>
                   </path>
                 ))}
-                {mo.donneeAbsente && <text className="graph-texte-fin" x={mo.xCentre} y={m.yZero - 6} textAnchor="middle">–</text>}
+                {mo.donneeAbsente && <text x={mo.xCentre} y={m.yZero - 6} textAnchor="middle">–</text>}
                 {mo.etiquetteValeur && <text className="graph-texte-fort" x={mo.etiquetteValeur.x} y={mo.etiquetteValeur.y} textAnchor="middle">{mo.etiquetteValeur.texte}</text>}
               </>
             );

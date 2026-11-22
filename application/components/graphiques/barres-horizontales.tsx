@@ -21,7 +21,7 @@ export function BarresHorizontales(p: BarresHorizontalesProps) {
         <span className="graph-description" id={`${p.id}-description`}>{p.description}</span>
       </figcaption>
       <div className="graph-defile" tabIndex={0} role="group" aria-labelledby={`${p.id}-titre`}>
-        <svg className="graph-svg graph-svg-large" viewBox={`0 0 ${m.largeur} ${m.hauteur}`} role="img" aria-labelledby={`${p.id}-titre ${p.id}-description ${p.id}-alt`}>
+        <svg className="graph-svg graph-svg-large" width={m.largeur} viewBox={`0 0 ${m.largeur} ${m.hauteur}`} role="img" aria-labelledby={`${p.id}-titre ${p.id}-description ${p.id}-alt`}>
           <desc id={`${p.id}-alt`}>{m.texteAlternatif}</desc>
           <Motifs id={p.id} />
           <line className="graph-base" x1={m.xBarres} x2={m.xBarres} y1={0} y2={m.hauteur} />
@@ -36,7 +36,8 @@ export function BarresHorizontales(p: BarresHorizontalesProps) {
                 {[l.courante, l.reference].map((b, k) => b && (
                   <g key={k}>
                     {b.largeur > 0 && <rect x={m.xBarres} y={b.y} width={b.largeur} height={b.hauteur} rx={2} fill={fondMotif(p.id, b.motif, b.teinte)} className={b.motif === 'hachure' ? 'graph-barre-reference' : undefined} />}
-                    <text className={k === 0 ? 'graph-texte-fort' : 'graph-texte-fin'} x={m.xValeur} y={b.y + b.hauteur - 1}>{b.texte}</text>
+                    {/* Deux valeurs empilées à 12 px : la première monte d'un cran, la seconde se pose sur le bas de sa barre (3 px d'écart entre les chiffres). */}
+                    <text className={k === 0 ? 'graph-texte-fort' : undefined} x={m.xValeur} y={k === 0 ? b.y + b.hauteur - 2 : b.y + b.hauteur}>{b.texte}</text>
                   </g>
                 ))}
               </>

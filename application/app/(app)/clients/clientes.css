@@ -125,6 +125,10 @@
   .fc-commandes tbody tr:hover, .fc-demande:hover { background: var(--canvas-soft-2); }
   .carnet-filtres .filtre { flex: 1 1 160px; }
   .carnet-filtres .bouton { flex: none; }
+  /* Filtres dits en clair (« Au moins 2 commandes. Retirer ») : une ligne entière au-dessus du choix, qui garde sa largeur (la valeur choisie
+     n'est plus coupée) ; « Retirer » reste dans la phrase, cible de 44 px de haut (docs/design.md, Téléphone). */
+  .carnet-filtres p.filtre { flex-basis: 100%; display: block; margin: 0; }
+  .carnet-filtres p.filtre a { display: inline-flex; align-items: center; min-height: var(--cible-tactile); }
 }
 
 /* Détails techniques (administration seulement). */

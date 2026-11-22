@@ -116,11 +116,11 @@ describe('menu par rôle', () => {
     assert.deepEqual(m[0]!.entrees.filter((e) => e.compteur !== undefined).map((e) => [e.href, e.compteur]), [['/remboursements', 'remboursements'], ['/connaissance', 'connaissance']],
       'deux compteurs pour l\'équipe : « À confirmer », remboursements à valider et actions à confirmer (lot C, D7), les informations à vérifier (lot K5)');
   });
-  it('administration : les mêmes, puis « Espace Simon » (File, Exceptions, Alertes, Passages, Canvas, Relances SAV, Coûts IA, Mise en service)', () => {
+  it('administration : les mêmes, puis « Espace Simon » (File, Exceptions, Alertes, Passages, Canvas, Campagnes SAV, Coûts IA, Mise en service)', () => {
     const [commun, espace] = menuDe('admin');
     assert.deepEqual(commun, menuDe('equipe')[0]);
     assert.equal(espace!.titre, 'Espace Simon');
-    assert.deepEqual(espace!.entrees.map((e) => e.libelle), ['File', 'Exceptions', 'Alertes', 'Passages', 'Canvas', 'Relances SAV', 'Coûts IA', 'Mise en service']);
+    assert.deepEqual(espace!.entrees.map((e) => e.libelle), ['File', 'Exceptions', 'Alertes', 'Passages', 'Canvas', 'Campagnes SAV', 'Coûts IA', 'Mise en service']);
   });
   it('les mots du menu de l\'équipe sont propres', () => {
     for (const e of menuDe('equipe')[0]!.entrees) assert.deepEqual(trouverMotsInterdits(e.libelle), [], e.libelle);

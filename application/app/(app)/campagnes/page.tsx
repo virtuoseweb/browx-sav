@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { base } from '../../../lib/base.ts';
 import { exigerAdmin } from '../../../lib/role.ts';
+import { NOM_CAMPAGNES } from '../../../lib/noms-ecrans.ts';
 import { EnTete, EtatVide, Section, StatutMarqueur, dateParis } from '../../../lib/affichage.tsx';
 import { TYPE_CAMPAGNE, statutCampagneAffiche } from '../../../lib/libelles.ts';
 import { Issues } from './issues.tsx';
@@ -10,7 +11,7 @@ import { requeteCampagnes } from '../../../../store/campagnes.ts';
 import './campagnes.css';
 
 export const dynamic = 'force-dynamic';
-export const metadata = { title: 'Campagnes · SAV Brow.X' };
+export const metadata = { title: `${NOM_CAMPAGNES} · SAV Brow.X` };
 
 const LIGNES = 50;
 
@@ -20,7 +21,7 @@ export default async function Campagnes() {
   return (
     <>
       <EnTete
-        titre="Campagnes"
+        titre={NOM_CAMPAGNES}
         phrase="Un message de l'équipe ou une relance du flux, sur une sélection de dossiers existants. Chaque dossier reçoit dans son propre fil, jamais deux réponses."
       />
       <Section titre={`${liste.length} campagne${liste.length > 1 ? 's' : ''}`} id="titre-campagnes"

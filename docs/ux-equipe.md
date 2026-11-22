@@ -36,8 +36,8 @@ autre demande SAV). Dans un titre, le sujet passe en minuscule initiale (« Cami
 
 ## 2. Navigation par rôle
 
-Le rôle vient de `roleDe(adresse, autorisee, ADRESSES_ADMIN)` (`store/reglages.ts`). Aujourd'hui le layout ne le calcule pas et
-`GROUPES` (`components/navigation.tsx`) est une constante sans filtre. Le layout calcule le rôle et le passe à la coquille. Hypothèse :
+Le rôle vient de `roleDe(adresse, autorisee, ADRESSES_ADMIN)` (`store/reglages.ts`). Le layout le calcule (`roleCourant()`,
+`lib/role.ts`) et passe à la coquille le menu de ce rôle (`menuDe(role)`) ; `components/navigation.tsx` ne filtre rien. Hypothèse :
 Myriam et Cindy ont le rôle `equipe`. La liste des adresses admin reste à trancher par Simon.
 
 ### Équipe : huit entrées, un seul groupe sans intitulé
@@ -46,7 +46,7 @@ Myriam et Cindy ont le rôle `equipe`. La liste des adresses admin reste à tran
 |---|---|---|---|
 | Aujourd'hui | `/`, `/journal` | ce qui attend votre réponse, la journée du service, un chiffre utile ; le journal du jour (§3.1 bis), sans entrée à lui : « Aujourd'hui » reste active sur `/journal` | Tableau de bord, Exceptions |
 | Demandes | `/dossiers`, `/dossiers/[id]` | toutes les conversations, filtrées par état et par sujet | Dossiers, File (pour l'équipe) |
-| À confirmer | `/remboursements` | ce qui attend un clic : actions préparées par le service (annulation, changement d'adresse, renvoi ; H12 b, lot F, D7), puis fiches de feu vert des remboursements ; compteur = remboursements à valider + actions à confirmer (`compteurRemboursements`) | « Remboursements » (D7, 2026-11-20) ; lien seul depuis Aujourd'hui |
+| À confirmer | `/remboursements` | ce qui attend un clic : actions préparées par le service (annulation, changement d'adresse, renvoi ; H12 b, lot F, D7), puis fiches de feu vert des remboursements ; compteur = remboursements à valider + actions à confirmer (`compteurRemboursements` ; une lecture en échec : « ? » en rouge, précédé du compte connu, jamais « rien ») | « Remboursements » (D7, 2026-11-20) ; lien seul depuis Aujourd'hui |
 | Clientes | `/clients`, `/clients/shopify/[id]`, `/commandes/[numero]` | carnet, fiche, commande | Clients, fiche par empreinte |
 | Mes chiffres | `/business` | période au choix, comparaison dite, cartes par sujet, à regarder ; pages Ventes, Produits, Clientèle, SAV, Relances | Business |
 | E-mails clientes | `/emails` (nouvelle) | préparer un envoi groupé dans Shopify Email | rien (manque) |
@@ -59,8 +59,8 @@ l'activation reste à l'administration quand le sujet est en réponse automatiqu
 
 ### Administration : les huit entrées, plus « Espace Simon »
 
-Espace Simon : File `/file`, Exceptions `/exceptions`, Alertes `/alertes`, Passages `/passages`, Canvas `/canvas`, Relances SAV
-`/campagnes`, Coûts IA `/couts-ia`, Mise en service `/mise-en-service` (§3.9 bis). Ces pages gardent leur vocabulaire technique. Dans les pages de l'équipe, l'administration voit en plus le bloc
+Espace Simon : File `/file`, Exceptions `/exceptions`, Alertes `/alertes`, Passages `/passages`, Canvas `/canvas`, Campagnes SAV `/campagnes`,
+Coûts IA `/couts-ia`, Mise en service `/mise-en-service` (§3.9 bis). Un seul nom pour l'écran des campagnes (`NOM_CAMPAGNES`, `lib/noms-ecrans.ts`) : menu, titre, onglet, fil d'Ariane, lien des dossiers ; « Relances » seul est l'entrée de Mes chiffres (marketing), sans rapport. Ces pages gardent leur vocabulaire technique. Dans les pages de l'équipe, l'administration voit en plus le bloc
 « Détails techniques » (classé A et B, motif, règle, modèle, fil, empreinte, « Relancer le flux »).
 
 **Garde serveur.** Masquer une entrée du menu ne protège rien.
@@ -377,10 +377,16 @@ Au téléphone : en-tête, « En bref », conversation, Répondre, puis « Ce qu
   Grands comptes (`grands_comptes`), À relancer (`a_risque` : au moins 2 commandes, la dernière il y a plus de 6 mois), Nouvelles
   (`nouveaux`), Pros (`pros`, étiquette `pro` à confirmer, question 2 du §7).
 - Filtre « Dernière commande » sur `PERIODES_DERNIERE` [existe].
+- Filtres d'arrivée (vague 8, `components/carnet-equipe.tsx`) : venus d'E-mails clientes ou de Qui relancer par l'adresse (`cnb`, `cmin`, `dmin`),
+  dits en clair au-dessus du tableau (« Au moins 2 commandes. ») avec un lien « Retirer », gardés au clic sur « Filtrer » ; au téléphone, la
+  phrase prend une ligne entière et « Retirer » fait 44 px de haut. Quand l'état est un groupe d'e-mail, le titre de la section prend son nom.
 - Lignes : nom, nombre de commandes, montant total, dernière commande. Aucune empreinte.
 - Au téléphone : cartes, 25 par page par défaut (50 ou 100 au choix), boutons de 44 px.
 
-**Actions.** Ouvrir la fiche. Sur un groupe : « Préparer un e-mail à ce groupe » vers `/emails?groupe=…`.
+**Actions.** Ouvrir la fiche. « Préparer un e-mail » vers `/emails?groupe=…` : le groupe que la liste montre, filtres compris
+(`hrefPreparerEmail`, `lib/business.ts`) ; si les filtres ne forment aucun groupe, l'onglet entier, et une phrase sous le bouton le dit
+(« L’e-mail ira à toutes les clientes de l’onglet « Fidèles », sans les filtres choisis ici. »). Le bouton n'est jamais retiré (décision de la
+vague 8, `docs/decisions-delegation.md`, à vérifier par Simon).
 
 **Données.** `lireSegment`, `lireComptesSegments` (`lib/lecture-directe.ts`), `lireEtatListe` (`lib/business.ts`) [existe].
 
@@ -609,7 +615,7 @@ La signature est ajoutée à l'envoi.                [Enregistrer]  Annuler
 
 **But.** Garder à Simon tous les écrans techniques, sans qu'ils encombrent l'équipe.
 
-**Contenu.** Pages inchangées, vocabulaire technique conservé : File, Exceptions, Alertes, Passages, Canvas, Relances SAV (Campagnes),
+**Contenu.** Pages inchangées, vocabulaire technique conservé : File, Exceptions, Alertes, Passages, Canvas, Campagnes SAV,
 plus les sections techniques de Réglages et de Réponses types. Trois ajouts seulement :
 - la garde `exigerAdmin()` ;
 - le groupe « Espace Simon » du menu ;
@@ -632,7 +638,7 @@ Espace Simon
   Alertes                   2
   Passages
   Canvas
-  Relances SAV
+  Campagnes SAV
   Coûts IA
   Mise en service
 ```
@@ -728,7 +734,7 @@ Fichiers relevés par `rg -l` dans `wt-l15/application` (préfixe `app/(app)/` o
 | Dossiers, Dossier n° X | Demandes ; « Camille E., suivi de colis » | `components/navigation.tsx`, `components/recherche.tsx`, `dossiers/(liste)/page.tsx`, `dossiers/[id]/page.tsx` |
 | Clients, Client 0edcfaac9016 | Clientes ; nom, ou « Cliente sans compte Shopify » | `components/navigation.tsx`, `clients/(liste)/page.tsx`, `clients/[empreinte]/page.tsx` |
 | Business | Mes chiffres | `components/navigation.tsx`, `business/page.tsx` |
-| Campagnes, cibles, issues | masqué (Relances SAV, Espace Simon) | `components/navigation.tsx`, `campagnes/*` |
+| Campagnes, cibles, issues | masqué (Campagnes SAV, Espace Simon) | `components/navigation.tsx`, `campagnes/*` |
 | Modèles, Modèle T1 à T15, F1 | Réponses types ; nom du texte | `components/navigation.tsx`, `lib/modeles.ts`, `modeles/(liste)/page.tsx`, `modeles/[code]/page.tsx`, `dossiers/[id]/page.tsx` |
 | Moteur, Canvas, Passages, Alertes | masqués | `components/navigation.tsx` |
 | Arrêt : non · Envoi réel : coupé · Mode : ombre | phrase d'état (§2) | `lib/etat-service.ts`, `components/etat-service.tsx` |

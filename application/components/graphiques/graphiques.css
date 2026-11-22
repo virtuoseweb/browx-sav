@@ -6,12 +6,13 @@
 .graph-defile { overflow-x: auto; }
 .graph-defile:focus-visible { outline: 2px solid var(--link-deep); outline-offset: 2px; }
 .graph-svg { display: block; width: 100%; height: auto; overflow: visible; }
-/* Petit écran : le dessin garde une taille lisible et défile en travers plutôt que de rétrécir son texte. */
-.graph-svg-large { min-width: 560px; }
+/* Graphique large : le SVG porte sa largeur de dessin (attribut `width`, égal au viewBox) ; il s'élargit au cadre mais ne descend jamais sous
+   cette largeur, le texte reste donc à 12 px au moins et le cadre défile en travers au téléphone. Ancien plancher de 560 px : graduations
+   rendues à 9,3 px (vague 8). */
+.graph-svg-large { width: auto; min-width: 100%; max-width: none; }
 .graph-svg-fixe { width: auto; max-width: none; }
 .graph-svg text { font-family: var(--police); font-size: 12px; fill: var(--body); font-variant-numeric: tabular-nums; }
 .graph-svg .graph-texte-fort { fill: var(--ink); font-weight: 500; }
-.graph-svg .graph-texte-fin { font-size: 11px; }
 .graph-grille { stroke: var(--mute); stroke-width: 1; stroke-dasharray: 1 5; }
 .graph-base { stroke: var(--mute); stroke-width: 1; }
 .graph-bande { fill: var(--link); fill-opacity: 0.1; }

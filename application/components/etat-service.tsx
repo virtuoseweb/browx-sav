@@ -14,9 +14,7 @@ import { base } from '../lib/base.ts';
 import { Marqueur } from '../lib/affichage.tsx';
 import { jetonDeclencheur } from '../lib/declencheur.ts';
 import { DELAI_PASSAGE_MS, departPrevu } from '../lib/envoi-manuel.ts';
-import { FAMILLE_SUJET, compteurAffiche, compteurConnaissance, compteurRemboursements, marquesEtat, phraseEtat } from '../lib/etat-service.ts';
-import { nombreAValider } from '../../store/remboursements.ts';
-import { nombreAConfirmer } from '../../store/gestes.ts';
+import { FAMILLE_SUJET, compteurAffiche, compteurConnaissance, marquesEtat, phraseEtat } from '../lib/etat-service.ts';
 import { compterAVerifier } from '../../store/connaissance.ts';
 import type { Compteurs, EtatSujet } from '../lib/etat-service.ts';
 import type { Famille } from '../lib/libelles.ts';
@@ -84,18 +82,6 @@ export async function EtatService({ variante, role }: { variante: 'barre' | 'men
         </details>
       )}
     </PanneauEtat>
-  );
-}
-
-// Compteur de « À confirmer » (D7 ; remboursements à valider et actions à confirmer ; équipe et administration) : lecture en échec, aucune pastille (jamais une page cassée).
-export async function CompteurRemboursements() {
-  const [n, g] = await Promise.all([nombreAValider(base().db).catch(() => null), nombreAConfirmer(base().db).catch(() => null)]);
-  const c = compteurRemboursements(n, g);
-  if (c === null) return null;
-  return (
-    <span className={`compteur ${c.famille}`} title={c.libelle} data-compteur="remboursements">
-      <span aria-hidden="true">{c.texte}</span><span className="masque">{c.libelle}</span>
-    </span>
   );
 }
 

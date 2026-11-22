@@ -109,8 +109,10 @@ Pas de 64, 100 ni 9999 px dans l'application. Seul cercle permis : la pastille d
   - L'état, le champ et les compteurs sont lus par le layout : ils datent du dernier chargement complet de la page, pas de la navigation interne.
 - **Menu latéral** : 240 px, collant sous la barre, défile seul ; lignes de 32 px en `body-sm`, rayon 6 px ; ligne active en `ink`, graisse
   500, avec un indicateur d'encre de 2 px à gauche (sans rayon), inactive en `body`. **Équipe** : huit entrées (Aujourd'hui, Demandes,
-  Remboursements, Clientes, Mes chiffres, E-mails clientes, Ce que le service sait, Réglages) en un seul groupe **sans intitulé** ;
-  Remboursements et Ce que le service sait portent leur compteur (à valider, à vérifier). **Administration** : les mêmes, puis un groupe
+  À confirmer, Clientes, Mes chiffres, E-mails clientes, Ce que le service sait, Réglages) en un seul groupe **sans intitulé** ;
+  À confirmer (route `/remboursements` ; remboursements à valider et actions à confirmer) et Ce que le service sait (informations à vérifier)
+  portent leur compteur, absent à zéro, « ? » en `etat-echec` si la lecture échoue ; pour À confirmer, si une seule des deux lectures échoue,
+  le compte connu suivi de « ? » (« 1 ? » : au moins 1, le reste non compté), dit en mots pour les lecteurs d'écran. **Administration** : les mêmes, puis un groupe
   intitulé « Espace Simon » (`caption` en `body`), seul groupe titré, dont les lignes portent les compteurs : à droite de la ligne
   (exceptions urgentes sur 7 jours, alertes non acquittées), `caption`, chiffres tabulaires, famille `etat-echec` ou `etat-attention`,
   absent à zéro, « ? » en échec si la lecture échoue.
@@ -163,6 +165,9 @@ Composants serveur minces de `components/graphiques/`, calculs dans `lib/graphiq
   table équivalente (`TableDonnees`), mêmes nombres que le dessin ; une valeur absente s'écrit « – », jamais 0.
   Le cadre défilant d'une figure large (`graph-defile`, atteignable au clavier : `tabIndex` 0) porte `role="group"` et pour nom accessible le titre du graphique (`aria-labelledby` vers `<id>-titre`) :
   barres mensuelles, barres horizontales, courbe et carte de chaleur.
+  Texte du dessin à 12 px au moins (taille du dessin, sans taille plus fine) ; au bureau le dessin s'élargit à son cadre et son texte grandit
+  (18 à 20 px mesurés) ; un graphique large porte sa largeur propre (attribut `width`, égal au viewBox) et ne
+  descend jamais dessous (`.graph-svg-large`) : au téléphone le cadre défile au lieu de réduire le texte (`application/lib/plancher-texte.spec.ts`).
 - **Barres mensuelles** : deux barres par mois (courante pleine, référence hachurée), 4 px d'arrondi au sommet, valeur sur la dernière barre.
   Un mois sans donnée n'a pas de barre (page SAV : avant la première demande).
 - **Barres horizontales** : barre de 8 px par ligne de 32 px, libellé tronqué à 36 caractères (texte complet en titre), valeur à droite,

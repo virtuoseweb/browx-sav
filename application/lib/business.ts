@@ -354,6 +354,19 @@ export function hrefClientesDuGroupe(g: Groupe): string | null {
   return hrefListe({ ...lireEtatListe({}), segment: g.segment, filtres: g.filtres });
 }
 
+// Le groupe d'e-mail que la liste montre, s'il y en a un : même segment et mêmes filtres (nombre de commandes, montant, dernière commande), rien
+// de plus ni de moins. Sert à intituler la section de Clientes et à transmettre le groupe complet à « Préparer un e-mail ».
+const FILTRES_DU_GROUPE = ['commandesMin', 'commandesExactes', 'depenseMin', 'derniere'] as const;
+export function groupeDeEtat(e: EtatListe): Groupe | null {
+  return GROUPES_EMAIL.find((g) => g.segment === e.segment && FILTRES_DU_GROUPE.every((k) => g.filtres[k] === e.filtres[k])) ?? null;
+}
+// « Préparer un e-mail » (écart 1 de la vague 8, docs/decisions-delegation.md) : le groupe que la liste montre ; sans groupe qui corresponde,
+// l'onglet entier (`sansFiltres`, que l'écran dit sous le bouton), jamais un groupe voisin et jamais de bouton retiré.
+export function hrefPreparerEmail(e: EtatListe): { href: string; sansFiltres: boolean } {
+  const g = groupeDeEtat(e);
+  return g !== null ? { href: hrefEmails(g), sansFiltres: false } : { href: hrefEmails(groupeDeListe(e.segment)), sansFiltres: true };
+}
+
 // Nom du groupe pour l'équipe : « À relancer », « Nouvelles sans 2e achat », « Pros sans commande depuis 90 jours ».
 export function nomGroupe(g: Groupe): string {
   const propre = GROUPES_EMAIL_EQUIPE[g.cle];

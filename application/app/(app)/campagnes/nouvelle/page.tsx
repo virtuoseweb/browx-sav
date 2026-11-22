@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { auth, autorisee } from '../../../../auth.ts';
 import { base } from '../../../../lib/base.ts';
 import { exigerAdmin } from '../../../../lib/role.ts';
+import { NOM_CAMPAGNES } from '../../../../lib/noms-ecrans.ts';
 import { APERCU_MAX, CIBLES_MAX, apercuDe, codeCritere } from '../../../../lib/campagnes.ts';
 import type { Apercu } from '../../../../lib/campagnes.ts';
 import { EnTete, EtatVide, Section, Vide } from '../../../../lib/affichage.tsx';
@@ -111,7 +112,7 @@ export default async function NouvelleCampagne({ searchParams }: { searchParams:
   return (
     <>
       <EnTete
-        ariane={[{ href: '/campagnes', libelle: 'Campagnes' }]}
+        ariane={[{ href: '/campagnes', libelle: NOM_CAMPAGNES }]}
         titre="Nouvelle campagne"
         phrase={`Une campagne agit sur des dossiers existants, chacun dans son propre fil avec la cliente. Jamais un envoi hors fil. Au plus ${CIBLES_MAX} cibles.`}
       />

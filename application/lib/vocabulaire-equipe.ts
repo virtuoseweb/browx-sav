@@ -1095,6 +1095,9 @@ export const FICHE_CLIENTE = {
   commandesPlusAnciennes: 'Seules ses commandes les plus récentes sont lues.',
   commandesExactes: (n: number) => (n === 1 ? 'Seulement celles qui ont commandé une seule fois.' : `Seulement celles qui ont commandé ${n} fois.`),
   retirerFiltre: 'Retirer',
+  commandesMin: (n: number) => `Au moins ${n} commande${n > 1 ? 's' : ''}.`,
+  depenseMin: (n: number) => `Au moins ${n.toLocaleString('fr-FR')}\u00a0€ dépensés.`,
+  preparerSansFiltres: (onglet: string) => `L’e-mail ira à toutes les clientes de l’onglet « ${onglet} », sans les filtres choisis ici.`,
   // État de ses demandes (spec « états et filtres », lot C : lib/fiche-cliente.ts phraseDemandes, carnet de l'équipe).
   // Une seule demande : « 1 demande, réglée. » ; plusieurs : « 4 demandes pour 8 commandes : 1 à vous de répondre, 1 en cours, 2 réglées. »
   etatUneDemande: { aVous: 'à vous de répondre', enCours: 'en cours', reglee: 'réglée', autre: 'autre demande' },

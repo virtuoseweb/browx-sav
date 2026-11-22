@@ -433,7 +433,9 @@ describe('P · périodes de dernière commande de la page Clientes', () => {
     }
   });
   it('la page Clientes remplit ses deux listes déroulantes avec ces libellés, sans copie locale', () => {
-    const page = readFileSync(new URL('../app/(app)/clients/(liste)/page.tsx', import.meta.url), 'utf8');
+    // Le sélecteur de l'équipe vit dans components/carnet-equipe.tsx, celui de l'administration dans la page.
+    const page = readFileSync(new URL('../app/(app)/clients/(liste)/page.tsx', import.meta.url), 'utf8')
+      + readFileSync(new URL('../components/carnet-equipe.tsx', import.meta.url), 'utf8');
     assert.match(page, /PERIODES_DERNIERE_LIBELLES/);
     assert.doesNotMatch(page, /const PERIODES\b/);
     assert.equal(page.match(/Object\.entries\(PERIODES_DERNIERE_LIBELLES\)\.map/g)?.length, 2, 'les deux sélecteurs « Dernière commande »');

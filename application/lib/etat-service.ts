@@ -44,20 +44,26 @@ export function compteurAffiche(c: Compteurs, de: 'urgentes' | 'alertes'): { tex
     : { texte: String(n), libelle: `${n} alerte${s} non acquittée${s}`, famille: 'etat-attention' };
 }
 
-// REMBOURSEMENTS-ECRAN-ALLEGE (lot C) : compteur de l'entrée « Remboursements » du menu, équipe et administration : fiches réelles à valider (la même
-// lecture que le lien d'Aujourd'hui, store/remboursements.ts nombreAValider). Lecture en échec (null) : aucune pastille, la page n'en souffre pas ; 0 : rien.
-// D7 (H12 b, lot F) : l'entrée devient « À confirmer » et compte aussi les actions réelles à confirmer (store/gestes.ts nombreAConfirmer) ; `gestes`
-// absent : remboursements seuls ; une des deux lectures en échec : aucune pastille (jamais un compte faux par défaut).
+// REMBOURSEMENTS-ECRAN-ALLEGE (lot C) : compteur de l'entrée « À confirmer » du menu, équipe et administration : remboursements à valider (la même
+// lecture que le lien d'Aujourd'hui, store/remboursements.ts nombreAValider) et actions réelles à confirmer (store/gestes.ts nombreAConfirmer, D7).
+// `gestes` absent : remboursements seuls. Une lecture en échec (null ou illisible) ne ressemble jamais à « rien à confirmer » : « ? » en famille
+// échec, précédé du compte connu quand l'autre lecture a réussi, avec une phrase en mots (comme compteurConnaissance). Tout est lu : zéro, rien.
+const PARTIE_ILLISIBLE = { remboursements: 'les remboursements à valider n’ont pas pu être comptés', gestes: 'les actions à confirmer n’ont pas pu être comptées' };
 export function compteurRemboursements(n: number | null, gestes: number | null = 0): { texte: string; libelle: string; famille: Famille } | null {
-  if (n === null || gestes === null || !Number.isFinite(n) || !Number.isFinite(gestes)) return null;
-  const r = Math.max(0, n);
-  const g = Math.max(0, gestes);
-  if (r + g <= 0) return null;
+  const lu = (v: number | null): number | null => (v !== null && Number.isFinite(v) ? Math.max(0, v) : null);
+  const r = lu(n);
+  const g = lu(gestes);
   const parties = [
-    ...(r > 0 ? [`${r} remboursement${r > 1 ? 's' : ''} à valider`] : []),
-    ...(g > 0 ? [`${g} action${g > 1 ? 's' : ''} à confirmer`] : []),
+    ...(r !== null && r > 0 ? [`${r} remboursement${r > 1 ? 's' : ''} à valider`] : []),
+    ...(g !== null && g > 0 ? [`${g} action${g > 1 ? 's' : ''} à confirmer`] : []),
   ];
-  return { texte: String(r + g), libelle: parties.join(' et '), famille: 'etat-attention' };
+  const connu = (r ?? 0) + (g ?? 0);
+  if (r === null || g === null) {
+    if (connu <= 0) return { texte: '?', libelle: 'Le nombre de choses à confirmer n’a pas pu être affiché', famille: 'etat-echec' };
+    return { texte: `${connu} ?`, libelle: `${parties.join(' et ')} ; ${r === null ? PARTIE_ILLISIBLE.remboursements : PARTIE_ILLISIBLE.gestes}`, famille: 'etat-echec' };
+  }
+  if (connu <= 0) return null;
+  return { texte: String(connu), libelle: parties.join(' et '), famille: 'etat-attention' };
 }
 
 // Ce que le service sait (lot K5) : informations À vérifier ; absent à zéro, « ? » si la lecture échoue (docs/design.md §7, Menu latéral).

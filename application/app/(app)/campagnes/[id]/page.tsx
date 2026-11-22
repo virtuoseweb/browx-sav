@@ -7,6 +7,7 @@ import { notFound } from 'next/navigation';
 import { auth, autorisee } from '../../../../auth.ts';
 import { base } from '../../../../lib/base.ts';
 import { exigerAdmin } from '../../../../lib/role.ts';
+import { NOM_CAMPAGNES } from '../../../../lib/noms-ecrans.ts';
 import { ID_CAMPAGNE } from '../../../../lib/campagnes.ts';
 import { EnTete, Marqueur, Section, StatutMarqueur, Vide, dateParis } from '../../../../lib/affichage.tsx';
 import { LIBELLE_ROUTE, TYPE_CAMPAGNE, issueCampagne, libelleFlux, libelleMotif, statutCampagneAffiche } from '../../../../lib/libelles.ts';
@@ -73,7 +74,7 @@ export default async function Campagne({ params, searchParams }: {
   return (
     <>
       <EnTete
-        ariane={[{ href: '/campagnes', libelle: 'Campagnes' }]}
+        ariane={[{ href: '/campagnes', libelle: NOM_CAMPAGNES }]}
         titre={`Campagne n°\u00a0${c.id}`}
         marqueurs={<StatutMarqueur s={statutCampagneAffiche(c.statut, messagesEnAttente(suivi))} />}
       />

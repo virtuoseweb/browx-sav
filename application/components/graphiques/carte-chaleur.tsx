@@ -26,13 +26,13 @@ export function CarteChaleur(p: CarteChaleurProps) {
         <svg className="graph-svg graph-svg-fixe" width={m.largeur} viewBox={`0 0 ${m.largeur} ${m.hauteur}`} role="img" aria-labelledby={`${p.id}-titre ${p.id}-description ${p.id}-alt`}>
           <desc id={`${p.id}-alt`}>{m.texteAlternatif}</desc>
           <Motifs id={p.id} />
-          <text className="graph-texte-fin" x={m.xTaille + 56} y={18} textAnchor="end">Clientes</text>
-          {m.enTetes.map((h) => <text key={h.libelle} className="graph-texte-fin" x={h.x} y={18} textAnchor="middle">{h.libelle}</text>)}
+          <text x={m.xTaille + 56} y={18} textAnchor="end">Clientes</text>
+          {m.enTetes.map((h) => <text key={h.libelle} x={h.x} y={18} textAnchor="middle">{h.libelle}</text>)}
           {m.lignes.map((l) => (
             <g key={l.cle} className={l.petite ? 'graph-petite' : undefined}>
               <text className="graph-texte-fort" x={m.xLibelle} y={l.y + 15}>{l.libelle}</text>
-              {l.mention && <text className="graph-texte-fin" x={m.xLibelle} y={l.y + 28}>{l.mention}</text>}
-              <text className="graph-texte-fin" x={m.xTaille + 56} y={l.y + 20} textAnchor="end">{l.tailleTexte}</text>
+              {l.mention && <text x={m.xLibelle} y={l.y + 28}>{l.mention}</text>}
+              <text x={m.xTaille + 56} y={l.y + 20} textAnchor="end">{l.tailleTexte}</text>
               {l.cellules.map((c, j) => (
                 <g key={j}>
                   <rect x={c.x + 1} y={c.y + 1} width={c.largeur - 2} height={c.hauteur - 2} rx={2} fill={c.hachuree ? `url(#${p.id}-hachure)` : c.fond} className={c.hachuree ? 'graph-cellule-hachuree' : undefined} />

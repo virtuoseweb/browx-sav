@@ -18,6 +18,7 @@ import { lireBilanSimule, lireSimuleesDeLaVue } from '../../../../lib/simule-bas
 import { BilanSimuleVue } from '../../../../components/demandes-simulees.tsx';
 import { libelleFlux, statut } from '../../../../lib/libelles.ts';
 import { roleCourant } from '../../../../lib/role.ts';
+import { NOM_CAMPAGNES } from '../../../../lib/noms-ecrans.ts';
 import { DEMANDES, SIMULE } from '../../../../lib/vocabulaire-equipe.ts';
 import { ETATS_FIL } from '../../../../../store/schema.ts';
 import { LIMITE_LISTE, filtreDossiers, lecteurSql, listeDossiers, pageDeListe } from '../../../../../store/vue-client.ts';
@@ -76,7 +77,7 @@ async function ListeTechnique({ r, maintenant }: { r: Recherche; maintenant: Dat
         </form>
         <p className="secondaire marge-nulle">
           {page === 1 && !suivante ? `${liste.length} dossier${liste.length > 1 ? 's' : ''}` : liste.length === 0 ? `Page ${page}` : `Dossiers ${premier} à ${premier + liste.length - 1}`}.
-          {' '}Ouverts d&apos;abord. Un dossier est clos par son état ou après 30 jours sans message. Agir sur une sélection : <Link href="/campagnes">campagnes</Link>.
+          {' '}Ouverts d&apos;abord. Un dossier est clos par son état ou après 30 jours sans message. Agir sur une sélection : <Link href="/campagnes">{NOM_CAMPAGNES}</Link>.
         </p>
         {liste.length === 0
           ? <EtatVide variante="ligne">{page === 1 ? 'Aucun dossier pour ces filtres.' : 'Aucun dossier sur cette page.'}</EtatVide>

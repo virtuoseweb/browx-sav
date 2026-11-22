@@ -259,17 +259,24 @@ describe('textes de l\'équipe écrits en fonctions (hors du balayage des chaîn
 });
 
 describe('compteur « Remboursements » du menu (lot C)', () => {
-  it('n à valider : la pastille et son libellé ; 0 ou lecture en échec : aucune pastille', () => {
+  it('n à valider : la pastille et son libellé ; 0 : aucune pastille ; lecture en échec : « ? »', () => {
     assert.deepEqual(compteurRemboursements(3), { texte: '3', libelle: '3 remboursements à valider', famille: 'etat-attention' });
     assert.equal(compteurRemboursements(1)?.libelle, '1 remboursement à valider');
     assert.equal(compteurRemboursements(0), null);
-    assert.equal(compteurRemboursements(null), null, 'lecture en échec : rien, jamais une page cassée');
+    assert.deepEqual(compteurRemboursements(null), { texte: '?', libelle: 'Le nombre de choses à confirmer n’a pas pu être affiché', famille: 'etat-echec' }, 'lecture en échec : « ? », jamais « rien à confirmer »');
   });
-  it('D7 (H12 b, lot F) : « À confirmer » compte les remboursements à valider ET les actions à confirmer ; une lecture en échec : aucune pastille', () => {
+  it('D7 (H12 b, lot F) : « À confirmer » compte les remboursements à valider ET les actions à confirmer ; à zéro, aucune pastille', () => {
     assert.deepEqual(compteurRemboursements(2, 1), { texte: '3', libelle: '2 remboursements à valider et 1 action à confirmer', famille: 'etat-attention' });
     assert.equal(compteurRemboursements(0, 2)?.libelle, '2 actions à confirmer');
     assert.equal(compteurRemboursements(0, 0), null);
-    assert.equal(compteurRemboursements(1, null), null);
-    assert.equal(compteurRemboursements(null, 4), null);
+  });
+  it('une lecture sur deux en échec : le compte connu suivi de « ? », dit en mots ; les deux : « ? » seul', () => {
+    assert.deepEqual(compteurRemboursements(1, null), { texte: '1 ?', libelle: '1 remboursement à valider ; les actions à confirmer n’ont pas pu être comptées', famille: 'etat-echec' });
+    assert.deepEqual(compteurRemboursements(null, 4), { texte: '4 ?', libelle: '4 actions à confirmer ; les remboursements à valider n’ont pas pu être comptés', famille: 'etat-echec' });
+    assert.deepEqual(compteurRemboursements(2, null)?.texte, '2 ?');
+    assert.deepEqual(compteurRemboursements(0, null), { texte: '?', libelle: 'Le nombre de choses à confirmer n’a pas pu être affiché', famille: 'etat-echec' }, 'rien de connu : « ? » seul');
+    assert.deepEqual(compteurRemboursements(null, null)?.texte, '?');
+    assert.equal(compteurRemboursements(Number.NaN, 0)?.famille, 'etat-echec', 'compte illisible : « ? », jamais un zéro supposé');
+    for (const c of [compteurRemboursements(null), compteurRemboursements(1, null), compteurRemboursements(null, 4)]) assert.deepEqual(trouverMotsInterdits(c!.libelle), [], c!.libelle);
   });
 });
