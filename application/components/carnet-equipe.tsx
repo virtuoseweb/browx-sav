@@ -45,10 +45,18 @@ export function FiltreEquipe({ etat }: { etat: EtatListe }) {
 // Section du carnet : le nom et la définition du groupe d'e-mail quand l'état en est un, sinon ceux du segment. « Préparer un e-mail » reprend le
 // groupe entier ; sans groupe qui corresponde, il mène à tout l'onglet et une phrase le dit sous le bouton (lib/business.ts, hrefPreparerEmail).
 // Le seuil des grands comptes suit « au-dessus du seuil », au début de la définition du segment comme de celle d'un groupe qui la reprend.
+const titreDuCarnet = (etat: EtatListe): string => {
+  const g = groupeDeEtat(etat);
+  return g !== null ? nomGroupe(g) : SEGMENTS_EQUIPE[etat.segment]?.titre ?? FICHE_CLIENTE.titreCarnet;
+};
+// Légende masquée du tableau (lecteurs d'écran) : le même nom que le titre visible de la section, jamais celui du seul onglet.
+export function LegendeCarnet({ etat }: { etat: EtatListe }) {
+  return <caption className="masque">Clientes du groupe {titreDuCarnet(etat)}, triées par en-tête</caption>;
+}
 export function CadreCarnet({ etat, emailsPrete, children }: { etat: EtatListe; emailsPrete: boolean; children?: ReactNode }) {
   const g = groupeDeEtat(etat);
   const segment = SEGMENTS_EQUIPE[etat.segment];
-  const titre = g !== null ? nomGroupe(g) : segment?.titre ?? FICHE_CLIENTE.titreCarnet;
+  const titre = titreDuCarnet(etat);
   const definition = g !== null ? definitionGroupe(g) : segment?.definition;
   const preparer = emailsPrete ? hrefPreparerEmail(etat) : null;
   return (

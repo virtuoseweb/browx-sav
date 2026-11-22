@@ -25,7 +25,7 @@ import { lireComptesSegments, lireNomsClients, lireSegmentPage } from '../../../
 import type { NomDeClient } from '../../../../lib/lecture-directe.ts';
 import { LIBELLES_SEGMENT } from '../../../../lib/libelles.ts';
 import { avecIdentites } from '../../../../lib/noms-clients.ts';
-import { CadreCarnet } from '../../../../components/carnet-equipe.tsx';
+import { CadreCarnet, LegendeCarnet } from '../../../../components/carnet-equipe.tsx';
 import { Pagination } from '../../../../components/pagination-liste.tsx';
 import { TAILLE_PAGE_DEFAUT } from '../../../../lib/pages-liste.ts';
 import { LISTES, totalGroupe, totalSegment } from '../../../../lib/vocabulaire-listes.ts';
@@ -93,7 +93,7 @@ async function Carnet({ etat }: { etat: EtatListe }) {
       {titre}
       <div className="tableau-cadre">
         <table className="carnet" data-source="shopify" data-segment={etat.segment}>
-          <caption className="masque">Clientes du groupe {SEGMENTS_EQUIPE[etat.segment]?.titre}, triées par en-tête</caption>
+          <LegendeCarnet etat={etat} />
           <thead>
             <tr>
               <th>Cliente</th>

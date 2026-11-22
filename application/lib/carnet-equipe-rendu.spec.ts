@@ -31,7 +31,7 @@ registerHooks({
 });
 
 type Props = { etat: EtatListe; emailsPrete: boolean; children?: ReactNode };
-const mod = await import(new URL('../components/carnet-equipe.tsx', import.meta.url).href) as { CadreCarnet: ComponentType<Props>; FiltreEquipe: ComponentType<{ etat: EtatListe }> };
+const mod = await import(new URL('../components/carnet-equipe.tsx', import.meta.url).href) as { CadreCarnet: ComponentType<Props>; FiltreEquipe: ComponentType<{ etat: EtatListe }>; LegendeCarnet: ComponentType<{ etat: EtatListe }> };
 
 const etatDe = (href: string): EtatListe => lireEtatListe(Object.fromEntries(new URL(href, 'http://x').searchParams));
 const rendre = (href: string, emailsPrete = true): string => renderToStaticMarkup(createElement(mod.CadreCarnet, { etat: etatDe(href), emailsPrete }));
@@ -135,5 +135,26 @@ describe('section et « Préparer un e-mail » : le groupe complet', () => {
     const html = rendre('/clients', false);
     assert.equal(lienEmails(html), null);
     assert.doesNotMatch(html, /data-preparer-/);
+  });
+});
+
+// Parcours navigateur de la vague 8 : la légende masquée du tableau (lue par les lecteurs d'écran) disait « groupe Toutes » sous le titre visible
+// « Fidèles qui ralentissent ». Elle prend le même nom que le titre de la section.
+describe('légende du tableau des clientes : le même nom que le titre de la section', () => {
+  const legende = (href: string): string => renderToStaticMarkup(createElement('table', null, createElement(mod.LegendeCarnet, { etat: etatDe(href) })));
+  it('état d\'un groupe d\'e-mail : le nom du groupe, jamais celui du seul onglet', () => {
+    for (const g of GROUPES_EMAIL) {
+      const href = hrefClientesDuGroupe(g);
+      if (href === null) continue;
+      const html = legende(href);
+      const titre = /<h2[^>]*>([^<]*)<\/h2>/.exec(rendre(href))?.[1];
+      assert.ok(titre, href);
+      assert.equal(html, `<table><caption class="masque">Clientes du groupe ${titre}, triées par en-tête</caption></table>`, href);
+    }
+  });
+  it('sans groupe : le titre de l\'onglet', () => {
+    const href = '/clients?cmin=5';
+    const titre = /<h2[^>]*>([^<]*)<\/h2>/.exec(rendre(href))?.[1];
+    assert.equal(legende(href), `<table><caption class="masque">Clientes du groupe ${titre}, triées par en-tête</caption></table>`);
   });
 });
