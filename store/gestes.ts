@@ -93,6 +93,9 @@ export interface GesteLu {
   prepareLe: Date | null;
   creeLe: Date;
   faitLe: Date | null;
+  // Revue de la vague 4 : T13 du geste d'annulation « trop tard » (ligne `envois` de la décision du geste, code T13) ; la fiche ne dit plus « la demande vous
+  // revient » quand la cliente a reçu, ou va recevoir seule, « commande trop avancée ». Absente (lectures d'avant) : null.
+  reponseT13?: 'planifiee' | 'envoyee' | null;
 }
 const colonnes = {
   id: gestes.id, dossierId: gestes.dossierId, decisionId: gestes.decisionId, filId: gestes.filId, messageGmail: gestes.messageGmail, commande: gestes.commande,
@@ -102,6 +105,8 @@ const colonnes = {
   constatLe: gestes.constatLe, ticketId: gestes.ticketId,
   commandeRenvoi: gestes.commandeRenvoi, detail: gestes.detail, valeurCentimes: gestes.valeurCentimes, preparePar: gestes.preparePar, prepareLe: gestes.prepareLe,
   creeLe: gestes.creeLe, faitLe: gestes.faitLe,
+  reponseT13: sql<'planifiee' | 'envoyee' | null>`(select case when e.statut = 'envoye' then 'envoyee' when e.statut in ('planifie', 'prevu') then 'planifiee' end
+    from envois e where e.fil_id = "gestes"."fil_id" and e.decision_id = "gestes"."decision_id" and e.code_message = 'T13' limit 1)`, // colonnes qualifiées : non qualifiées, elles liraient e.*
 };
 const lu = (r: Record<string, unknown>): GesteLu => r as unknown as GesteLu;
 

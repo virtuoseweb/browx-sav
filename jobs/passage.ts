@@ -35,7 +35,6 @@
 import { echeancesOuvertes } from '../store/conversations.ts';
 import { jouerEcheances } from './echeances.ts';
 import type { PassageEcheances } from './echeances.ts';
-import { CLE_CLOTURE_FORMULE, CLE_REPONSE_RECLAMATION, deuxPositionsDeValeur } from '../core/gestes-positions.ts';
 import { lireReponse } from '../core/conversation.ts';
 import type { EtatConversation } from '../core/conversation.ts';
 import { createHash } from 'node:crypto';
@@ -81,7 +80,7 @@ import { cleErreurLecture, hacherId, mapLimite } from '../eval/extract.ts';
 import {
   clorePassage as clorePassageDuMagasin, compterEchec, deverrouiller, demarrerPassage, enregistrerDecision, envoisDuFil, envoisRecents, ecrireEtatFil, erreurCourte,
   etatDuFil, fusionnerObservation, hacherDemandeur, lireCurseur, lireInterrupteur, lireModeCron, lireModesFlux, modeEffectif, numerosDuDemandeur, ouvrir,
-  reclamationsOuvertes, requeteAutreCas, requeteParametre, requetePassagesPlanifies, ticketF1, verrouiller,
+  reclamationsOuvertes, requeteAutreCas, requetePassagesPlanifies, ticketF1, verrouiller,
 } from '../store/db.ts';
 import type { BilanPassage, Db, DecisionEntree, EnvoiLu, EnvoisDuFil, EtatDuFil, Observation, TicketF1, VueColis } from '../store/db.ts';
 import { conversationDuFil, enregistrerEtRattacher } from '../store/dossiers.ts';
@@ -91,7 +90,8 @@ import type { IdentiteClient, SourcesIdentite } from './identite.ts';
 import { garderEtatsFuturlog, lignesEtatsFuturlog } from '../store/etats-futurlog.ts';
 import type { LigneEtatFuturlog } from '../store/etats-futurlog.ts';
 import { appliquerMigrations } from '../store/migrer.ts';
-import { brouillonsOuverts as lireBrouillonsOuverts, codesIncomplets, codesValides, empreinteConfiguration, lecturePiecesOuverte, manqueParLignesOuvert, moteurEnvoiOuvert, renvoiSurManqueOuvert } from '../store/modeles.ts';
+import { codesIncomplets, codesValides, empreinteConfiguration, lireReglagesDuRouteur } from '../store/modeles.ts';
+import type { ReglagesRouteur } from '../store/modeles.ts';
 import { MESSAGE_FIL_VIDE, MODES_PASSAGE, ecartes as ecartesTable, observationsColis } from '../store/schema.ts';
 import type { AuteurMessage, ModePassage, StatutEnvoiManuel } from '../store/schema.ts';
 import {
@@ -475,6 +475,11 @@ export interface ParametresPassage {
   // Lot V4 (`brouillons_ouverts`, store/modeles.ts brouillonsOuverts, lu une fois par passage par main, il entre dans l'empreinte) : codes de T19 à T22 ouverts
   // (Contexte.brouillonsOuverts, core/route.ts). Absent : tous fermés.
   brouillonsOuverts?: readonly string[];
+}
+// Les réglages de décision lus (store/modeles.ts lireReglagesDuRouteur) rendus en paramètres de executerPassage : UNE définition pour main et pour l'ombre (R10B-OMBRE-REGLAGE),
+// pour que l'ombre route comme le passage. `moteurEnvoi` n'y figure pas : il règle le moteur propre à chacun (moteurDuPassage ici, `ombre` vrai sans date pour l'ombre).
+export function parametresDesReglages(r: ReglagesRouteur): Pick<ParametresPassage, 'reglagesReponses' | 'manqueParLignes' | 'renvoiSurManque' | 'brouillonsOuverts'> {
+  return { reglagesReponses: r.reglagesReponses, manqueParLignes: r.manqueParLignes, renvoiSurManque: r.renvoiSurManque, brouillonsOuverts: r.brouillonsOuverts };
 }
 // Lot V4 : moteur du passage réel. Lu une fois par passage par main : `moteurEnvoi` = `moteur_actif` oui ET `moteur_envoi` `envoi` (store/modeles.ts moteurEnvoiOuvert).
 // Fermé : aucun moteur (routeur d'avant, aucun appel). Ouvert : l'IA choisit parmi les modèles validés (`ombre` faux), le choix reçoit une date d'envoi (`envoi` vrai).
@@ -985,6 +990,15 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
     const numerosExtraits = f === null ? [] : [...new Set([...sortie.diagnostic.numerosStricts.map(formaterNumero), ...numerosCites(f, sansAB ? null : A, sansAB ? null : B)])].sort();
     // Rejeu chaîné : dit avant l'écriture de la ligne si la décision a lu un fait modifiable (l'ombre en tire `faits_non_dates`).
     if (rejeu !== null) p.faitsLus?.(id, entree !== null && faitsModifiablesLus(entree));
+    // Lot S4 : un fil repris par l'équipe (fil_humain) est décidé avant le calcul du n° retenu : sans n° dans sa décision, il ouvrirait un dossier à part et ne serait
+    // jamais le frère du fil de la même commande, dont la réponse partirait malgré celle de l'équipe. Son dossier se choisit sur le n° qu'il cite seul, sinon sur
+    // le seul n° connu de la cliente (R4 : base, et fils de ce passage cités par la même cliente). Plusieurs n°, ou aucun : un dossier à part, comme avant.
+    let numeroDeRattachement: string | null = null;
+    if (f !== null && rejeu === null && sortie.motif === 'fil_humain' && sortie.diagnostic.numeroRetenu === null && f.demandeur !== '') {
+      const cites = numerosCites(f, null, null);
+      const connus = [...new Set([...(entree?.numerosConnusBase ?? []), ...citations.filter((o) => o.f.filId !== id && o.f.demandeur === f.demandeur).flatMap((o) => o.numeros)])];
+      numeroDeRattachement = cites.length === 1 ? cites[0]! : cites.length === 0 && connus.length === 1 ? connus[0]! : null;
+    }
     const decisionId = await stockage.enregistrer(
       {
         passageId: p.passageId, filId: id, messageGmail, versionRouteur, sortie, A, B, tokens,
@@ -994,6 +1008,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
       // État du dossier : celui que le routeur a vu (AUTO après un envoi du fil), pas celui, plus pauvre, écrit pour le fil.
       {
         maintenant, eluFilId: elus.get(id) ?? filDeLaLignePlanifiee(sortie, entree), etatDossier: entree?.fil.etat ?? etatLu,
+        numeroDeRattachement,
         historyId: f === null || rejeu !== null ? null : lusHistoryIds.get(id) ?? null, clientConnu: clientsConnus.get(id) ?? null,
         identite: identites.get(id) ?? null,
         categorieFormulaire: f !== null && f.canal === 'formulaire' ? categorieCanonique(f.categorie) : null,
@@ -1759,16 +1774,12 @@ export async function main(argv: string[], env: Record<string, string | undefine
       const modesFlux = await lireModesFlux(base.db);
       // Une seule version pour tout le passage, modèles et modes compris, lue après les migrations (table modeles_versions, 0013).
       // Lecture des pièces par l'IA : lue une seule fois par passage, cette valeur entre dans l'empreinte et règle le passage.
-      const piecesOuvertes = await lecturePiecesOuverte(base.db);
-      const manqueParLignes = await manqueParLignesOuvert(base.db);
-      const renvoiSurManque = await renvoiSurManqueOuvert(base.db);
-      // Lot V4 : `moteur_envoi` (avec `moteur_actif`) et `brouillons_ouverts`, lus une fois par passage ; ils entrent dans l'empreinte (la décision change).
-      const moteurEnvoi = await moteurEnvoiOuvert(base.db);
-      const brouillonsOuverts = await lireBrouillonsOuverts(base.db);
+      // Réglages de décision (pièces, manque par lignes, renvoi sur manque, moteur_envoi, brouillons, positions de réponse) : une seule lecture, la même fonction que l'ombre
+      // (store/modeles.ts lireReglagesDuRouteur, R10B-OMBRE-REGLAGE) ; ils entrent dans l'empreinte (la décision change) ; valeur inconnue d'une position : la lecture lève
+      // (aucun passage, jamais une position supposée).
+      const reglages = await lireReglagesDuRouteur(base.db);
+      const { piecesOuvertes, manqueParLignes, renvoiSurManque, moteurEnvoi, brouillonsOuverts } = reglages;
       const versionRouteur = versionDuRouteur(undefined, await empreinteConfiguration(base.db, undefined, piecesOuvertes, manqueParLignes, renvoiSurManque, moteurEnvoi, brouillonsOuverts));
-      // Lot L5 : réglages de la conversation lus une fois par passage ; valeur inconnue : la lecture lève (aucun passage, jamais une position supposée).
-      const position = async (cle: string): Promise<boolean> => deuxPositionsDeValeur(cle, (await requeteParametre(base.db, cle))[0]?.valeur ?? null) === 'auto';
-      const reglagesReponses = { reponseReclamation: await position(CLE_REPONSE_RECLAMATION), clotureFormule: await position(CLE_CLOTURE_FORMULE) };
       const plan = planDuPassage(choix, mode, rejeu);
       const passageId = await demarrerPassage(base.db, mode, planifie, plan.marqueur);
       // Lot V4 : moteur du passage réel (hors rejeu : le rejeu ne planifie rien). Codes validés, valeurs à renseigner et plafond mensuel lus une fois ; plafond illisible :
@@ -1818,7 +1829,7 @@ export async function main(argv: string[], env: Record<string, string | undefine
         apresVerrou = () => proposerApresVerrou(base.db, passageId, suite);
         const bilan = await executerPassage(sources, stockageReel(base.db), {
           boite: config.SAV_MAILBOX, maintenant, curseur, passageId, passage, versionRouteur, mode, modesFlux, apresDecision, rejeu, filsManuels, fil: filCible,
-          reglagesReponses, manqueParLignes, renvoiSurManque, brouillonsOuverts, moteur,
+          ...parametresDesReglages(reglages), moteur,
           sousCategories: rejeu === null ? (c) => executerSousCategories(depotSousCategoriesReel(base.db), claudeEnquete, c) : undefined,
           lecturePieces: { active: piecesOuvertes, ecrireAppel: (a) => enregistrerAppel(base.db, { usage: 'pieces', modele: a.modele, jetons: a.jetons, passageId }) },
           fils: ciblesCampagne, enquetes,

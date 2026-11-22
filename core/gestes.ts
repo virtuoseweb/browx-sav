@@ -652,6 +652,10 @@ function effetDeBase(action: ActionReglee, e: EtatReglages): { code: CodeEffet; 
   if (action === 'adresse') {
     return r('auto', `Vous saisissez la nouvelle adresse dans Shopify ; le service voit la saisie et prévient Futurlog, ${e.plafondJour} par jour au plus (aujourd’hui : ${e.aujourdhui}). La cliente est prévenue dès que vous dites, ou que Futurlog écrit, que l’adresse est changée ; tant qu’elle n’est pas saisie, la fiche attend.`);
   }
+  // Revue de la vague 4 : en automatique, un « trop tard » de Futurlog fait partir seule T13 (jobs/actions.ts reponseTropTard) ; la carte le nomme.
+  if (action === 'annulation') {
+    return r('auto', `Le service agit seul, ${e.plafondJour} par jour au plus (aujourd’hui : ${e.aujourdhui}). Si Futurlog dit que c’est trop tard, la cliente reçoit seule la réponse « commande trop avancée » selon où en est la commande chez Futurlog ; sinon, la demande vous revient.`);
+  }
   return r('auto', `Le service agit seul, ${e.plafondJour} par jour au plus (aujourd’hui : ${e.aujourdhui}).`);
 }
 

@@ -9,7 +9,8 @@
 // ni verrou, ni écriture, ni appel externe. Verrou du passage tenu seulement le temps d'ouvrir la ligne `passages` (marqueur `rejeu` posé à
 // l'ouverture) : le calcul tourne sans lui, pour ne jamais retarder un passage `manuels`, `fil` ou `campagne` de l'équipe.
 import { enregistrerAppel, journaliserCoutsDuPassage, lireCouts } from '../store/appels-ia.ts';
-import { codesIncomplets, codesValides, lecturePiecesOuverte, moteurOuvert } from '../store/modeles.ts';
+import { codesIncomplets, codesValides, lecturePiecesOuverte, lireReglagesDuRouteur, moteurOuvert } from '../store/modeles.ts';
+import type { ReglagesRouteur } from '../store/modeles.ts';
 import { CATALOGUE } from '../core/route/catalogue.ts';
 import { stripQuoted } from '../core/anonymize.ts';
 import { compteurBase, MODELE_REPONSE_BASE, PLAFOND_BASE_OMBRE, traiterParLaBase } from '../core/connaissance-reponse.ts';
@@ -54,7 +55,7 @@ import type { FaitsEcheanceSimulee } from './entree.ts';
 import type { EtatSimule, PaireObservation } from './entree.ts';
 import { rangsDuFil } from './ombre-rangs.ts';
 import type { RangFil } from './ombre-rangs.ts';
-import { creneauParis, executerPassage, lireConfig, sourcesReelles, versionDuRouteur } from './passage.ts';
+import { creneauParis, executerPassage, lireConfig, parametresDesReglages, sourcesReelles, versionDuRouteur } from './passage.ts';
 import type { Sources, Stockage } from './passage.ts';
 
 export const OMBRE_JOURS = OMBRE_JOURS_CHAINE; // fenêtre de la chaîne : un échec passager est retenté (au plus ESSAIS_OMBRE_MAX fois) tant que la décision y reste
@@ -314,7 +315,11 @@ export interface DepsOmbre extends EcrivainOmbre {
   compterCibles?(o: { jours: number; version: string }): Promise<number>; // cibles éligibles sans plafond
   // Version de l'ombre : la valeur de l'interrupteur des pièces et, moteur ouvert, les codes validés y entrent (lus une fois par exécution).
   // Base ouverte (lot K4) : l'interrupteur et la version de la réponse tirée de la base y entrent.
-  version(piecesOuvertes?: boolean, moteur?: { ouvert: boolean; valides: ReadonlySet<string>; incomplets?: ReadonlySet<string> }, base?: boolean): Promise<string>;
+  // `reglages` (R10B-OMBRE-REGLAGE) : posé seulement si `reglages()` l'est ; absent, les trois arguments d'avant, rien de plus.
+  version(piecesOuvertes?: boolean, moteur?: { ouvert: boolean; valides: ReadonlySet<string>; incomplets?: ReadonlySet<string> }, base?: boolean, reglages?: ReglagesRouteur): Promise<string>;
+  // Réglages de décision du passage (store/modeles.ts lireReglagesDuRouteur, la fonction même de main) lus UNE fois par exécution : ils règlent chaque simulation et la version.
+  // Absent : routeur d'avant (réglages fermés), interrupteur des pièces lu par `lecturePieces`. Lecture seule : l'ombre n'écrit rien dehors.
+  reglages?(): Promise<ReglagesRouteur>;
   noterEssais(decisionIds: number[]): Promise<void>;
   verrouillerOmbre(): Promise<boolean>;
   deverrouillerOmbre(): Promise<boolean>;
@@ -363,7 +368,8 @@ export async function executerOmbre(d: DepsOmbre, o: OptionsOmbre): Promise<Issu
 
 async function executerOmbreVerrouillee(d: DepsOmbre, o: OptionsResolues, sortie: (issue: IssueOmbre['issue'], journal: string) => IssueOmbre): Promise<IssueOmbre> {
   // Interrupteur des pièces lu une seule fois par exécution : il entre dans la version et règle chaque appel d'executerPassage.
-  const piecesActives = (await d.lecturePieces?.()) === true;
+  const reglages = await d.reglages?.();
+  const piecesActives = reglages === undefined ? (await d.lecturePieces?.()) === true : reglages.piecesOuvertes;
   const lecteurMoteur = await d.moteur?.();
   // Plafond mensuel atteint au départ : l'exécution tourne moteur coupé, sous la version du moteur coupé (ses simulations sont justes pour cette
   // version). Jamais une version « ouvert » remplie de sorties sans moteur : (fil, rang, version) est unique, elles ne seraient jamais refaites.
@@ -373,9 +379,11 @@ async function executerOmbreVerrouillee(d: DepsOmbre, o: OptionsResolues, sortie
   const lecteurBase = await d.connaissance?.();
   const baseLue = lecteurBase?.ouvert === true && !lecteurBase.plafondMensuelAtteint && d.depotBase !== undefined ? lecteurBase : undefined;
   const moteurVersion = moteurLu === undefined ? undefined : { ouvert: true, valides: moteurLu.valides, ...(moteurLu.incomplets ? { incomplets: moteurLu.incomplets } : {}) };
-  const versionOmbre = baseLue === undefined
-    ? (moteurVersion === undefined ? await d.version(piecesActives) : await d.version(piecesActives, moteurVersion))
-    : await d.version(piecesActives, moteurVersion, true);
+  const versionOmbre = reglages !== undefined
+    ? await d.version(piecesActives, moteurVersion, baseLue !== undefined, reglages)
+    : baseLue === undefined
+      ? (moteurVersion === undefined ? await d.version(piecesActives) : await d.version(piecesActives, moteurVersion))
+      : await d.version(piecesActives, moteurVersion, true);
   const cibles = (await d.cibles({ jours: o.jours, limite: o.max, version: versionOmbre })).slice(0, o.max);
   if (cibles.length === 0) return sortie('aucune_cible', 'aucune cible');
   // Le plafond (o.max) laisse de côté les cibles éligibles en plus : comptées, jamais passées sous silence (reprises à une exécution suivante).
@@ -489,6 +497,8 @@ async function executerOmbreVerrouillee(d: DepsOmbre, o: OptionsResolues, sortie
         const r = await executerPassage(sourcesOmbre(base, [cible], reponses, rang), stockage, {
           boite: d.boite, maintenant, curseur: null, passageId, passage: creneauParis(maintenant), versionRouteur: versionOmbre, mode: 'ombre',
           modesFlux: {}, rejeu: 1, plafond: 1, journal: d.journal, etatSimule: precedent, faitsLus: (filId, lus) => faitsLus.set(filId, lus),
+          // Mêmes réglages de décision que le passage (R10B-OMBRE-REGLAGE) ; `moteur_envoi` ne change que la date d'envoi, que l'ombre ne pose jamais (moteur `ombre`, sans `envoi`).
+          ...(reglages === undefined ? {} : parametresDesReglages(reglages)),
           lecturePieces: {
             active: piecesActives, cache: cachePieces, budget: budgetPieces, ...(ecrirePiece ? { ecrireAppel: (a: AppelPiece) => ecrirePiece(a, passageId) } : {}),
           },
@@ -554,7 +564,8 @@ export function depsReelles(base: Base, boite: string, sources: () => Promise<So
     rangsOuverts: (filId, version) => rangsOuverts(db, filId, version),
     fermerRangOuvert: (filId, version, rang, reponse) => fermerRangOuvert(db, filId, version, rang, reponse),
     compterCibles: (o) => compterCiblesOmbre(db, o),
-    version: async (piecesOuvertes, moteur, baseOuverte) => versionDuRouteur(undefined, await empreinteOmbre(db, piecesOuvertes, moteur, baseOuverte === true)),
+    version: async (piecesOuvertes, moteur, baseOuverte, reglages) => versionDuRouteur(undefined, await empreinteOmbre(db, piecesOuvertes, moteur, baseOuverte === true, reglages)),
+    reglages: () => lireReglagesDuRouteur(db),
     noterEssais: (ids) => noterEssais(db, ids),
     verrouillerOmbre: () => verrouillerOmbre(db),
     deverrouillerOmbre: () => deverrouillerOmbre(db),

@@ -16,6 +16,7 @@ const { preparerEnvoiManuel, depotEnvoiManuelReel } = await import('../applicati
 const { controlerRelance, depotRelanceReel } = await import('../application/lib/relance-fil.ts');
 const { requeteReserverEnvoiManuel, requeteLierBrouillonManuel } = await import('../store/envois-manuels.ts');
 const { creerEcriture, depotReel, depotManuelReel } = await import('./actions.ts');
+const H4 = await import('./parcours/harnais.test.ts');
 
 const URL_BASE = process.env.SAV_TEST_DATABASE_URL;
 const BOITE = 'sav@boite.test';
@@ -228,8 +229,6 @@ describe('lot L14 : jamais deux réponses par dossier, sans blocage à tort', { 
     assert.equal(e.comptes.manuel_lecture_autre_fil_en_echec, 1, JSON.stringify(e.comptes));
     assert.deepEqual((await base.sql`select statut from envois_manuels`).map((r) => r.statut), ['planifie']);
   });
-
-  it('S4 ordre du passage : un fil humain jamais décidé n\'est pas rattaché au dossier (obstacle nommé, voir le rapport L14)', { todo: 'fil_humain décidé sans n° retenu : nouveau dossier, B n\'est jamais un frère de A' }, () => {});
 
   it('CR2 date POSTÉRIEURE : automatique de A `ambigu`, réellement parti à 9 h (après b1, 8 h 20), réconcilié : l\'automatique de B est annulé', async () => {
     const { passageId, dossierId } = await decor({ autoA: 'ambigu' });
@@ -561,5 +560,75 @@ describe('lot L14 : jamais deux réponses par dossier, sans blocage à tort', { 
       values (${db!.passage_id}, ${db!.id}, null, ${B}, 'b1', 'T3', 'x', '<auto-b@boite.test>', 'ambigu', ${H}, '#15400', '2026-11-12T09:00:00Z')`;
     const g = await lireFaitsFreres(base.db, A, d2, null);
     assert.deepEqual([(g as any).ambigus, g.autos], [[d1], ['ambigu']]);
+  });
+});
+
+// S4 (lot S4, ordre du passage) : un fil que l'équipe a déjà repris (HUMAIN) est décidé `fil_humain` AVANT le calcul du n° retenu (core/route.ts, étape 2) :
+// sa décision n'avait aucun n° et le rattachement ouvrait un dossier à part. Sa réponse de l'équipe, partie dans Gmail, n'était donc jamais lue comme celle
+// d'un fil frère, et le fil de la même commande recevait une seconde réponse. Preuve par le vrai passage (vrai main, vrai stockage, faux Gmail et faux
+// Shopify du harnais, aucun appel dehors), jamais par des lignes écrites à la main. Le harnais remplace Date et fetch : ce bloc est le dernier du fichier.
+describe('lot S4 : un fil repris par l\'équipe est le frère de l\'autre fil de la même commande (vrai passage)', { skip: URL_BASE === undefined || !['localhost', '127.0.0.1'].includes(new URL(URL_BASE).hostname) ? 'SAV_TEST_DATABASE_URL absente ou non locale' : false }, () => {
+  let h: Awaited<ReturnType<typeof H4.baseDuHarnais>>;
+  let m: ReturnType<typeof H4.monde>;
+  let p: ReturnType<typeof H4.phase>;
+  const FIL_A = '5a4a00000000aa01', FIL_B = '5a4b00000000bb01', FIL_C = '5a4c00000000cc01', FIL_D = '5a4d00000000dd01', FIL_E = '5a4e00000000ee01', FIL_F = '5a4f00000000ff01';
+  const demande = (fil: string, cliente: string, id: string, numero: string) => {
+    const texte = `Bonjour, où est ma commande ${numero} ? Merci`;
+    H4.poser(m, {
+      fil, cliente, id, texte, sortie: H4.classement({ intention: 'suivi_colis', numero, passages: [texte] }),
+      commande: H4.commande(`#${numero}`, cliente), expedition: H4.expedition(`#${numero}`, 40, { expedieLe: new Date(Date.now() - 6 * H4.JOUR_MS) }),
+    });
+  };
+  // Le second fil de la cliente ne cite aucun n° ; l'équipe y répond dans Gmail une heure après (Message-ID inconnu du journal : fil repris).
+  const repris = async (fil: string, cliente: string, id: string, texte = 'Je relance, je n\'ai toujours rien reçu, merci') => {
+    m.ecrireMessage(fil, H4.message({ id: `${id}1`, de: cliente, date: new Date(), texte }));
+    await h.horloge.avancer(3_600_000);
+    m.ecrireMessage(fil, {
+      ...H4.message({ id: `${id}2`, de: H4.BOITE, nom: 'SAV', date: new Date(), texte: 'Bonjour, nous regardons cela.', entetes: { 'message-id': `<equipe-${id}@exemple.test>` } }),
+      labelIds: ['SENT'], a: [{ nom: '', adresse: cliente }],
+    });
+  };
+  const dossiersDe = async (...fils: string[]) => (await h.sql`select fil_id, dossier_id from dossiers_fils where fil_id in ${h.sql(fils)} order by fil_id`).map((r) => `${r.fil_id}:${r.dossier_id}`);
+  before(async () => {
+    h = await H4.baseDuHarnais(URL_BASE!);
+    await h.sql`truncate passages, fils, decisions, envois, envois_manuels, tickets, dossiers, dossiers_fils, parametres, campagnes, campagnes_cibles, journal_reglages restart identity cascade`;
+    await h.horloge.aller(new Date('2026-12-01T06:00:00Z'));
+    assert.deepEqual((await H4.toutAutomatique(h)).manquantes, []);
+    m = H4.monde(h, { permis: ['envoyer', 'creerTicket'] });
+    // Cliente 1 : A cite la commande 29201, B (repris par l'équipe) ne cite rien. Cliente 2 : C cite la commande 29202 dans le même passage (un n° d'une autre
+    // cliente ne rend pas celui de B ambigu). Cliente 4 : E cite 29203 et F (repris) cite la même commande.
+    demande(FIL_A, 's4-un@exemple.test', 's4a1', '29201');
+    await repris(FIL_B, 's4-un@exemple.test', 's4b');
+    demande(FIL_C, 's4-deux@exemple.test', 's4c1', '29202');
+    demande(FIL_E, 's4-quatre@exemple.test', 's4e1', '29203');
+    await repris(FIL_F, 's4-quatre@exemple.test', 's4f', 'Bonjour, ma commande 29203 n\'est toujours pas arrivée');
+    p = H4.phase(h, m);
+    await p.passer(11);
+    // Passage suivant : C a déjà son dossier ; le fil repris d'une autre cliente (D) ne cite rien et ne connaît aucun n° : un dossier à part.
+    await repris(FIL_D, 's4-trois@exemple.test', 's4d');
+    await p.passer(11);
+  });
+  after(async () => {
+    await h?.fermer();
+  });
+
+  it('S4 ordre du passage : le fil repris est décidé fil_humain, rejoint le dossier du fil de la même cliente, et rien ne part sur ce dernier', async () => {
+    assert.deepEqual(p.manquements, []);
+    assert.deepEqual((await h.sql`select motif from decisions where fil_id = ${FIL_B} order by id`).map((r) => r.motif), ['fil_humain'], 'B : repris par l\'équipe avant la lecture du n°');
+    assert.deepEqual(m.envoyes.map((e) => e.filId).filter((f) => f === FIL_A), [], 'aucune réponse sur A : l\'équipe a déjà répondu à la cliente sur B');
+    assert.deepEqual((await h.sql`select code_message, statut from envois where fil_id = ${FIL_A} and statut <> 'annule'`).map((r) => `${r.code_message}:${r.statut}`), [], 'aucun envoi vivant sur A');
+    const dossiers = await dossiersDe(FIL_A, FIL_B);
+    assert.equal(new Set(dossiers.map((x) => x.split(':')[1])).size, 1, `un seul dossier pour les deux fils : ${dossiers.join(' ')}`);
+  });
+
+  it('S4 n° cité : le fil repris qui cite seul la commande rejoint le dossier du fil de cette commande', async () => {
+    const dossiers = await dossiersDe(FIL_E, FIL_F);
+    assert.equal(new Set(dossiers.map((x) => x.split(':')[1])).size, 1, `un seul dossier pour les deux fils : ${dossiers.join(' ')}`);
+  });
+
+  it('S4 témoin : le fil repris d\'une AUTRE cliente, sans aucun n° connu, n\'est le frère de personne ; la réponse sur C part (aucun blocage à tort)', async () => {
+    const dossiers = await dossiersDe(FIL_C, FIL_D);
+    assert.equal(new Set(dossiers.map((x) => x.split(':')[1])).size, 2, `deux dossiers : ${dossiers.join(' ')}`);
+    assert.deepEqual(m.envoyes.map((e) => e.filId).filter((f) => f === FIL_C), [FIL_C], 'T2 envoyée sur C');
   });
 });

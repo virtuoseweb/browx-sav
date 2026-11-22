@@ -269,6 +269,9 @@ export interface ContexteRattachement {
   maintenant: Date;
   etatDossier?: EtatFil; // état que le routeur a vu pour le fil (AUTO après un envoi) ; absent : l'état écrit pour le fil
   eluFilId: string | null; // fil élu du groupe de doublons du passage, null si ce fil est seul ou est l'élu
+  // Lot S4 : n° de rattachement d'un fil décidé AVANT le calcul du n° retenu (fil_humain, R11 a : core/route.ts, étape 2), donc sans n° dans sa décision. Il ne sert
+  // qu'à choisir le dossier (règle 4 de choisirDossier), jamais écrit dans la décision. Absent ou null : la décision garde son n° retenu, ou aucun.
+  numeroDeRattachement?: string | null;
   historyId?: string | null; // historyId Gmail de la lecture complète (threads.get), gardé avec l'état du fil (lecture incrémentale) ; absent : null
   // Lot L16 : commandes Shopify trouvées pour le demandeur (lues par le passage pour le routeur) ; null ou absent : non lu. Écrit sur la décision
   // dans la même transaction, y compris à la redécision d'un message (l'upsert de store/db.ts ne connaît pas cette colonne).
@@ -284,8 +287,8 @@ export interface ContexteRattachement {
   reponse?: { lire: (etat: EtatConversation) => LectureReponse; langue: string | null; le: Date; reprise?: boolean };
 }
 
-export const evenementDeDecision = (d: DecisionEntree, decisionId: number, etat: EtatFil, eluFilId: string | null): Evenement => ({
-  filId: d.filId, decisionId, demandeurHache: d.demandeurHache, commande: d.sortie.diagnostic.numeroRetenu, flux: fluxDeDecision(d.sortie), etat, eluFilId,
+export const evenementDeDecision = (d: DecisionEntree, decisionId: number, etat: EtatFil, eluFilId: string | null, numeroDeRattachement: string | null = null): Evenement => ({
+  filId: d.filId, decisionId, demandeurHache: d.demandeurHache, commande: d.sortie.diagnostic.numeroRetenu ?? numeroDeRattachement, flux: fluxDeDecision(d.sortie), etat, eluFilId,
 });
 
 // Décision, état du fil, dossier et liens dans UNE transaction : jamais une décision sans dossier (le fil décidé n'est pas relu au
@@ -303,7 +306,7 @@ export async function enregistrerEtRattacher(db: Db, d: DecisionEntree, etat: Et
       categorieFormulaire: r.categorieFormulaire ?? null,
     }).where(eq(decisions.id, ligne!.id));
     await ecrireEtatFilRequete(tx, d.filId, etat, d.messageGmail, r.historyId ?? null);
-    const { dossierId } = await rattacher(depotDossiers(tx), evenementDeDecision(d, ligne!.id, r.etatDossier ?? etat, r.eluFilId), ligne!.dossierId, r.maintenant);
+    const { dossierId } = await rattacher(depotDossiers(tx), evenementDeDecision(d, ligne!.id, r.etatDossier ?? etat, r.eluFilId, r.numeroDeRattachement ?? null), ligne!.dossierId, r.maintenant);
     if (r.reponse !== undefined) {
       const { lire, langue, le, reprise } = r.reponse;
       await lireReponseEnBase(tx, dossierId, { messageGmail: d.messageGmail, langue, le, lire, reprise: reprise === true });

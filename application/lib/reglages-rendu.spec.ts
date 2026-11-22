@@ -8,7 +8,7 @@ import { describe, it } from 'node:test';
 import { ACTIONS_CARTES, CLE_ACTION, carteAction } from './actions-reglages.ts';
 import type { CodeCarte } from './actions-reglages.ts';
 import { trouverMotsInterdits } from './mots-equipe.ts';
-import { I, champ, decoder, formulaires, lectures, rangee, rendre, rendreLectures, typo } from './reglages-vue-fixture.ts';
+import { I, champ, decoder, formulaires, lectures, rangee, rendre, rendreCorps, rendreLectures, typo } from './reglages-vue-fixture.ts';
 import { CLES_REGLABLES, sensDuChangement } from '../../store/reglages.ts';
 import { extraire } from '../../scripts/verifier-mots-equipe.ts';
 
@@ -212,13 +212,31 @@ describe('rendu par rôle sur trois jeux de lectures', () => {
     assert.match(refus, /id="limites"[\s\S]*?role="alert"[^>]*>Seul Simon peut faire ce changement\.</);
     assert.equal(compter(refus, 'role="alert"'), 1);
   });
-  it('constat 22 : une phrase Futurlog refusée nomme la règle (chiffre, longueur, doublon, 10 au plus) et dit que la saisie est perdue', async () => {
+  it('constat 22 : une phrase Futurlog refusée nomme la règle (chiffre, longueur, doublon, 10 au plus) et ne promet plus une saisie perdue (elle revient par l’action, voir le test suivant)', async () => {
     const liste = decoder(rangee(await rendre('admin', {}, { refus: 'valeur_invalide', a: 'formules-futurlog-recue' }), 'formules-futurlog-recue'));
-    assert.match(liste, /role="alert"[^>]*>Refusé, rien n’a changé\s:\schaque phrase fait de 6 à 120 caractères, sans chiffre, une seule fois\s;\s10 phrases au plus\. Votre saisie n’est pas gardée\s:\srecopiez-la\.</);
+    assert.match(liste, /role="alert"[^>]*>Refusé, rien n’a changé\s:\schaque phrase fait de 6 à 120 caractères, sans chiffre, une seule fois\s;\s10 phrases au plus\.</);
     const sep = decoder(rangee(await rendre('admin', {}, { refus: 'valeur_invalide', a: 'separateur-futurlog' }), 'separateur-futurlog'));
-    assert.match(sep, /role="alert"[^>]*>Refusé, rien n’a changé\s:\sune seule ligne de 6 à 120 caractères, sans chiffre\. Votre saisie n’est pas gardée\s:\srecopiez-la\.</);
+    assert.match(sep, /role="alert"[^>]*>Refusé, rien n’a changé\s:\sune seule ligne de 6 à 120 caractères, sans chiffre\.</);
     // Ailleurs, le refus générique reste.
     assert.doesNotMatch(await rendre('admin', {}, { refus: 'valeur_invalide', a: 'remboursements-par-jour' }), /recopiez-la/);
+    assert.doesNotMatch(liste + sep, /recopiez|pas gardée/);
+  });
+  it('SAISIE-PHRASES-PERDUE : le formulaire des phrases rend la saisie refusée telle que postée, la case cochée, le message en alerte et reste ouvert ; sans état, fermé et sans message', async () => {
+    const ancre = 'formules-futurlog-recue';
+    const saisie = 'Phrase fictive 2026 & <i>x</i>\nSeconde phrase fictive';
+    const refuse = rendreCorps({ essai: 1, refus: 'valeur_invalide', texte: 'Refusé, rien n’a changé : test.', saisie, panneau: true }, ancre);
+    assert.match(refuse, /<details class="rg-geste" data-champ="formules-futurlog-recue" open="">/);
+    assert.match(refuse, /role="alert"[^>]*data-retour="valeur_invalide">Refusé, rien n’a changé\s:\stest\. Votre saisie est gardée dans le champ\.</);
+    assert.match(refuse, />Phrase fictive 2026 &amp; &lt;i&gt;x&lt;\/i&gt;\nSeconde phrase fictive<\/textarea>/);
+    assert.match(refuse, /<input(?=[^>]*name="panneau")(?=[^>]*checked="")[^>]*>/);
+    const neuf = rendreCorps(null, ancre);
+    assert.doesNotMatch(neuf, /open=""|role="alert"|checked=""/);
+    assert.match(neuf, /<textarea[^>]*><\/textarea>/);
+    // Le séparateur est une ligne simple : la valeur revient dans l'input.
+    assert.match(rendreCorps({ essai: 1, refus: 'valeur_invalide', texte: 'Refusé.', saisie: 'Ligne 12', panneau: false }, 'separateur-futurlog'), /<input id="champ-separateur-futurlog"[^>]*value="Ligne 12"/);
+    // Dans la page : les trois rangées montent le même formulaire (ancre postée, jamais la clé, case du panneau exigée).
+    const page = await rendre('admin', {});
+    for (const a of ['formules-futurlog-recue', 'formules-futurlog-resolue', 'separateur-futurlog']) assert.match(rangee(page, a), /<details class="rg-geste" data-champ="[^"]+">[\s\S]*name="a" value="[^"]+"/, a);
   });
 });
 

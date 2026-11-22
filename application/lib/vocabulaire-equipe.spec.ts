@@ -9,13 +9,13 @@ import { MOTIFS_DU_GRAPHE } from '../../core/route/graphe.ts';
 import { MOTIFS_CONSTAT_LU } from '../../core/futurlog-mail.ts';
 import {
   ETATS_FIL, MODES_PASSAGE, STATUTS_BROUILLON, STATUTS_CAMPAGNE, STATUTS_ENVOI, STATUTS_ENVOI_MANUEL, STATUTS_PASSAGE, STATUTS_TICKET,
-  TYPES_ALERTE, TYPES_CAMPAGNE,
+  RAISONS_ECART, TYPES_ALERTE, TYPES_CAMPAGNE,
 } from '../../store/schema.ts';
 import { CATEGORIES_VUE } from '../../store/categories.ts';
 import { FLUX } from '../../store/db.ts';
 import {
   EXPEDITION_SHOPIFY, ISSUE_TRAITEMENT, LIBELLE_CLIENT, LIBELLE_EXCLUSION, LIBELLE_INTENTION, LIBELLE_RAISON_ECART, LIBELLE_ROUTE, LIBELLES_SEGMENT,
-  MOTIFS_LIBELLES, REFUS_TRAITEMENT, libelleFlux, libelleMotif, libellePalier, libelleRfm,
+  MOTIFS_EXECUTEUR, MOTIFS_LIBELLES, REFUS_TRAITEMENT, libelleFlux, libelleMotif, libellePalier, libelleRfm,
 } from './libelles.ts';
 import { PERIODES_DERNIERE } from '../../connectors/shopify.ts';
 import { trouverMotsInterdits } from './mots-equipe.ts';
@@ -96,6 +96,84 @@ const MOTIFS_EXECUTEUR_EQUIPE = [
   'envoi_annule_reclamation_deja_repondue',
 ];
 
+// Relevé de TOUS les motifs que jobs/actions.ts peut écrire (V4-MOTIFS-EQUIPE-RESTE) : littéraux, listes fermées tirées de leur source, familles ouvertes (préfixe).
+// Une expression passée à annuler / exceptionGeste / exceptionLigne / lever que ce relevé ne connaît pas fait ÉCHOUER le test : c'est la garantie « aucun motif sans mot ».
+const SOURCE_ACTIONS = readFileSync(new URL('../../jobs/actions.ts', import.meta.url), 'utf8').replace(/^\s*\/\/.*$/gm, '');
+const lireSource = (chemin: string): string => readFileSync(new URL(`../../${chemin}`, import.meta.url), 'utf8').replace(/^\s*\/\/.*$/gm, '');
+const segmentDe = (de: string, a: string): string => SOURCE_ACTIONS.slice(SOURCE_ACTIONS.indexOf(`async function ${de}(`), SOURCE_ACTIONS.indexOf(`async function ${a}(`));
+const litteraux = (texte: string): string[] => [...texte.matchAll(/'([a-z0-9_]+)'/g)].map((m) => m[1]!);
+const unions = (texte: string): string[] => litteraux(texte);
+function motifsEmis(): { motifs: string[]; inconnus: string[] } {
+  const motifs = new Set<string>();
+  const inconnus: string[] = [];
+  const auto = segmentDe('executerUn', 'executerDus');
+  const manuel = segmentDe('executerUnManuel', 'traiterManuels');
+  const reportsLus = [...auto.matchAll(/reporter\('([a-z_]+)'\)/g)].map((m) => m[1]!);
+  const basesLues = [...(/async function rendreBase[\s\S]*?\n  }\n/.exec(SOURCE_ACTIONS)?.[0] ?? '').matchAll(/return '([a-z_]+)'/g)].map((m) => m[1]!).filter((r) => r !== 'rendu');
+  const frereRetours = [...(/export function motifFreres[\s\S]*?\n}\n/.exec(lireSource('store/relance-fil.ts'))?.[0] ?? '').matchAll(/return '([a-z_]+)'/g)].map((m) => m[1]!);
+  const signes = unions(/export type SigneFrere = ([^;]+);/.exec(lireSource('jobs/freres-gmail.ts'))?.[1] ?? '');
+  const tardifs = unions(/gardeTemporelle\([\s\S]*?\): ([^{]+) \{/.exec(SOURCE_ACTIONS)?.[1] ?? '');
+  const permis = unions(/motif: ('etat_change' \| 'lien_suivi_change')/.exec(SOURCE_ACTIONS)?.[1] ?? '');
+  const portesT66 = unions(/porteT66\?\([^)]*\): Promise<null \| ([^>]+)>/.exec(SOURCE_ACTIONS)?.[1] ?? '');
+  const portesRelance = unions(/porteRelance\?\([^)]*\): Promise<null \| ([^>]+)>/.exec(SOURCE_ACTIONS)?.[1] ?? '');
+  const refusConversation = ['gelee', 'deux_questions', 'relance_hors_echeance', 'sujet_pris'];
+  assert.ok(reportsLus.length === 4 && basesLues.length >= 6 && frereRetours.length >= 4 && signes.length === 2 && tardifs.length === 3 && permis.length === 2 && portesT66.length === 5 && portesRelance.length === 2, 'relevé des listes fermées');
+  // Expressions variables connues, avec les valeurs qu'elles peuvent prendre.
+  const variables: Record<string, string[]> = {
+    'permis.motif': permis, tardif: tardifs, motifFrere: frereRetours, dansGmail: signes, m: [...portesT66, ...portesRelance], 'c.raison': [],
+    '`reports_${raison}`': reportsLus.map((r) => `reports_${r}`),
+    '`fil_${analyse.raison}`': RAISONS_ECART.map((r) => `fil_${r}`),
+    '`base_${b}`': [...basesLues.map((r) => `base_${r}`), 'base_position'],
+    '`conversation_${prevu.replace(/^conversation_/, \'\')`': refusConversation.map((r) => `conversation_${r}`),
+    '`destinataire_refuse:${e instanceof ErreurGmail ? e.code : \'inconnu\'}`': [],
+    '`rendu:${e.detail}`': [],
+  };
+  const lire = (texte: string, prefixe: (r: string) => string): void => {
+    for (const m of texte.matchAll(/\bannuler\('([a-z0-9_:]+)'\)/g)) motifs.add(prefixe(m[1]!));
+    for (const m of texte.matchAll(/\bannuler\(([^'][^)]*(?:\([^)]*\))?[^)]*)\)/g)) {
+      const e = m[1]!.trim();
+      if (e === 'detail' || e === 'l.id, detail') continue; // définition de la fonction, appel de depot.annuler (ligne du routeur sans exception)
+      const valeurs = variables[e.startsWith('`conversation_${prevu') ? '`conversation_${prevu.replace(/^conversation_/, \'\')`' : e];
+      if (valeurs === undefined) inconnus.push(`annuler(${e})`);
+      else for (const v of valeurs) motifs.add(prefixe(v));
+    }
+  };
+  lire(auto, (r) => (r === 't1_apres_enlevement' ? r : `envoi_annule_${r}`));
+  for (const m of auto.matchAll(/'(rendu:[a-z_]+)'/g)) motifs.add(`envoi_annule_${m[1]}`);
+  // manuel : `manuel_<raison avant « : »>` ; les raisons de controlerFilManuel (jobs/envoi-manuel.ts) sont relevées dans sa source.
+  const raisonsManuel = [...lireSource('jobs/envoi-manuel.ts').matchAll(/refus\('([a-z_]+)'\)/g)].map((m) => m[1]!);
+  const lireManuel = (texte: string): void => {
+    for (const m of texte.matchAll(/\bannuler\('([a-z0-9_:]+)'\)/g)) motifs.add(`manuel_${m[1]!.split(':')[0]}`);
+    for (const m of texte.matchAll(/\bannuler\(([^'][^)]*(?:\([^)]*\))?[^)]*)\)/g)) {
+      const e = m[1]!.trim();
+      if (e === 'detail') continue;
+      if (e === 'c.raison') for (const r of [...raisonsManuel, 'destinataire_refuse', ...RAISONS_ECART.map((x) => `fil_${x}`)]) motifs.add(`manuel_${r}`);
+      else if (e === 'motifFrere') for (const r of frereRetours) motifs.add(`manuel_${r}`);
+      else if (e === 'dansGmail') for (const r of signes) motifs.add(`manuel_${r}`);
+      else inconnus.push(`annuler manuel (${e})`);
+    }
+    for (const m of texte.matchAll(/exceptionManuelle\(\w+, '([a-z0-9_]+)'/g)) motifs.add(`manuel_${m[1]}`);
+  };
+  lireManuel(manuel);
+  // Motifs directs : lever, exceptionLigne, exceptionGeste, clore (motif unique ou conditionnel), exceptionFiche, ticketSansEmail.
+  for (const m of SOURCE_ACTIONS.matchAll(/\blever\(\{[^;]*?motif: ([^,}]+)/g)) for (const l of litteraux(m[1]!)) motifs.add(l);
+  for (const m of SOURCE_ACTIONS.matchAll(/ticketSansEmail\(\w+, ('[a-z0-9_]+')(?:, \{ motif: ('[a-z_]+') \})?/g)) { motifs.add(m[1]!.slice(1, -1)); if (m[2]) motifs.add(m[2].slice(1, -1)); }
+  for (const m of SOURCE_ACTIONS.matchAll(/exceptionLigne\(\w+, '([a-z0-9_]+)'/g)) motifs.add(m[1]!);
+  for (const m of SOURCE_ACTIONS.matchAll(/(?:exceptionGeste\(\w+|clore\(\w+, \w+), ([^),]+)/g)) {
+    const e = m[1]!.trim();
+    const l = litteraux(e.includes(' ? ') ? e.slice(e.indexOf(' ? ')) : e);
+    if (l.length > 0 && !e.includes('`')) for (const x of l) motifs.add(`geste_${x}`);
+    else if (!['motif', 'sans_objet', 'detail'].includes(e) && !e.startsWith('`renvoi_main_non_conforme_') && !e.startsWith('`fiche_')) inconnus.push(`geste (${e})`);
+  }
+  for (const m of SOURCE_ACTIONS.matchAll(/exceptionFiche\(\w+, '([a-z_]+)'/g)) motifs.add(`remboursement_${m[1]}`);
+  for (const m of SOURCE_ACTIONS.matchAll(/\{ motif: '([a-z0-9_]+)' \}/g)) motifs.add(m[1]!);
+  // Motifs de gestes et de remboursement listés par libelles.ts (un par clé de MOTIFS_ECRITURE) : leurs gabarits (`fiche_${conflit}`, `renvoi_main_non_conforme_${ecart}`, motif variable) n'ont pas de liste dans la source.
+  for (const m of MOTIFS_EXECUTEUR) motifs.add(m);
+  return { motifs: [...motifs], inconnus };
+}
+
+const EMIS = motifsEmis();
+
 describe('motifs : chaque motif de libelles.ts est traduit ou réservé, jamais les deux', () => {
   // Hors du graphe : motifs de l'exécuteur (lots L14, 3 et 5) et motifs que le routeur n'émet plus (garde calendaire de T10, produit défectueux sans
   // flux avant le lot 6 : décisions en base).
@@ -108,7 +186,7 @@ describe('motifs : chaque motif de libelles.ts est traduit ou réservé, jamais 
     ...MOTIFS_CONSTAT_LU,
     'commande_en_preparation_trop_ancienne', 'intention_produit_defectueux_sans_flux',
     // Revue de la vague 3 : motifs de l'exécuteur traduits en mots d'équipe (MOTIFS_EQUIPE), faute de quoi l'équipe lisait « Demande à lire ».
-    ...MOTIFS_EXECUTEUR_EQUIPE,
+    ...MOTIFS_EXECUTEUR_EQUIPE, ...EMIS.motifs,
   ];
   it('les motifs du graphe sont exactement ceux de libelles.ts', () => {
     assert.deepEqual(trier(MOTIFS_LIBELLES), trier(MOTIFS_DU_GRAPHE));
@@ -118,17 +196,22 @@ describe('motifs : chaque motif de libelles.ts est traduit ou réservé, jamais 
     const reserves = [...V.MOTIFS_RESERVES_ADMIN];
     assert.deepEqual(equipe.filter((k) => reserves.includes(k)), [], 'une clé ne peut pas être traduite ET réservée');
     assert.equal(new Set(reserves).size, reserves.length, 'doublon dans la réserve');
-    assert.deepEqual(trier([...equipe, ...reserves]), trier([...MOTIFS_LIBELLES, ...ecriture]));
+    assert.deepEqual(trier([...equipe, ...reserves]), trier([...new Set([...MOTIFS_LIBELLES, ...ecriture])]));
   });
-  it('chaque motif levé par jobs/actions.ts (lever, exceptionGeste, portes de T66) a son mot d\'équipe propre, jamais le repli (mutant : retirer une entrée casse ce test)', () => {
-    const source = readFileSync(new URL('../../jobs/actions.ts', import.meta.url), 'utf8').replace(/^\s*\/\/.*$/gm, '');
-    const levés = [...source.matchAll(/\blever\(\{[^;]*?motif: '([a-z0-9_]+)'/g)].map((m) => m[1]!);
-    const gestes = [...source.matchAll(/exceptionGeste\(\w+, '([a-z0-9_]+)'/g)].map((m) => `geste_${m[1]}`);
-    const portesT66 = [...(/porteT66\?\([^)]*\): Promise<null \| ([^>]+)>/.exec(source)?.[1] ?? '').matchAll(/'([a-z_]+)'/g)].map((m) => `envoi_annule_${m[1]}`);
-    const motifs = [...new Set([...levés, ...gestes, ...portesT66])];
-    assert.ok(levés.length >= 6 && gestes.length >= 6 && portesT66.length === 5, `relevé de la source : ${levés.length} levés, ${gestes.length} de gestes, ${portesT66.length} portes`);
-    assert.deepEqual(motifs.filter((m) => !Object.hasOwn(V.MOTIFS_EQUIPE, m) && !V.MOTIFS_RESERVES_ADMIN.includes(m)), [], 'motif levé sans mot d\'équipe ni réserve');
-    assert.deepEqual(motifs.filter((m) => V.MOTIFS_RESERVES_ADMIN.includes(m)), [], 'motif levé gardé au repli');
+  it('chaque motif que jobs/actions.ts peut écrire a son mot d\'équipe propre et son libellé, jamais le repli ni la réserve (mutant : retirer une entrée casse ce test)', () => {
+    assert.deepEqual(EMIS.inconnus, [], 'expression de motif que le relevé ne connaît pas : l\'ajouter à motifsEmis');
+    assert.ok(EMIS.motifs.length >= 150, `relevé de la source : ${EMIS.motifs.length} motifs`);
+    assert.deepEqual(EMIS.motifs.filter((m) => V.motifEquipe(m) === null || V.motifEquipe(m) === V.PHRASES.motifALire), [], 'motif écrit sans mot d\'équipe propre');
+    assert.deepEqual(EMIS.motifs.filter((m) => V.MOTIFS_RESERVES_ADMIN.includes(m)), [], 'motif écrit gardé au repli');
+    assert.deepEqual(EMIS.motifs.filter((m) => libelleMotif(m) === null), [], 'motif écrit sans libellé d\'administration');
+  });
+  it('les familles ouvertes (texte non rendu, adresse refusée) ont un mot par préfixe', () => {
+    for (const m of ['envoi_annule_rendu:variable_manquante:prenom', 'envoi_annule_destinataire_refuse:destinataire_propre_adresse']) {
+      assert.notEqual(V.motifEquipe(m), null, m);
+      assert.notEqual(V.motifEquipe(m), V.PHRASES.motifALire, m);
+      assert.notEqual(libelleMotif(m), null, m);
+    }
+    assert.equal(V.motifEquipe('envoi_annule_inventé:x'), null);
   });
   it('les motifs hors graphe (non exportés par libelles.ts) y sont bien connus', () => {
     for (const m of ecriture) assert.notEqual(libelleMotif(m), null, m);

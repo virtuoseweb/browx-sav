@@ -56,8 +56,8 @@ export const etapesConversation = pgTable('etapes_conversation', {
   unique('etapes_conversation_evenement_unique').on(t.dossierId, t.evenement),
   uniqueIndex('etapes_conversation_sujet_unique').on(t.dossierId, t.sujet)
     .where(sql`${t.sujet} is not null and ${t.codeModele} is not null and ${t.issue} in ('prevu', 'envoye')`),
-  check('etapes_conversation_sujet', sql`${t.sujet} is null or ${t.sujet} ~ '^(message|echeance|mail_futurlog|feu_vert|retour_stock|renvoi_cree|renvoi_expedie|perte_marquee|modification_confirmee|paiement_recu):[^[:space:]]{1,120}$'`),
-  check('etapes_conversation_evenement', sql`${t.evenement} ~ '^(message|echeance|mail_futurlog|feu_vert|retour_stock|renvoi_cree|renvoi_expedie|perte_marquee|modification_confirmee|paiement_recu):[^[:space:]]{1,120}$'`),
+  check('etapes_conversation_sujet', sql`${t.sujet} is null or ${t.sujet} ~ '^(message|echeance|mail_futurlog|feu_vert|retour_stock|renvoi_cree|renvoi_expedie|perte_marquee|modification_confirmee|paiement_recu|trop_tard):[^[:space:]]{1,120}$'`),
+  check('etapes_conversation_evenement', sql`${t.evenement} ~ '^(message|echeance|mail_futurlog|feu_vert|retour_stock|renvoi_cree|renvoi_expedie|perte_marquee|modification_confirmee|paiement_recu|trop_tard):[^[:space:]]{1,120}$'`),
   check('etapes_conversation_source', sql`${t.source} in (${liste(SOURCES_ETAPE)})`),
   check('etapes_conversation_issue', sql`${t.issue} in (${liste(ISSUES_ETAPE)})`),
   check('etapes_conversation_lecture', sql`${t.lecture} is null or ${t.lecture} in (${liste(LECTURES)})`),

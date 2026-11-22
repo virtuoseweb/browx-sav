@@ -11,6 +11,8 @@ import { jetonDeclencheur, lancerPassage } from '../../../lib/declencheur.ts';
 import { eurosEnCentimes } from '../../../lib/actions-reglages.ts';
 import { CLES_MAIL_FUTURLOG } from '../../../../core/futurlog-mail.ts';
 import { ancreDeCle, cleDeAncre, sectionDeCle } from './inventaire.ts';
+import { texteDuRefus } from './refus-reglage.ts';
+import type { EtatSaisie } from './refus-reglage.ts';
 import { RefusReglage, brouillonsCanoniques, changerReglage, destinatairesCanoniques, journaliserLancement, noterIssueLancement, roleDe } from '../../../../store/reglages.ts';
 import type { IssueLancement, Role } from '../../../../store/reglages.ts';
 
@@ -35,12 +37,12 @@ const retour = (cle: string, q: string): string => {
   return ancre === null ? `/reglages?${q}=${encodeURIComponent(cle)}` : `/reglages?${q}=${encodeURIComponent(ancre)}${fragmentDe(cle, ancre)}`;
 };
 
-export async function changer(f: FormData): Promise<void> {
+// Le geste commun : relit la session, juge par le magasin, rend la cible de la redirection (jamais la saisie) et, en cas de refus, la clé et le code.
+async function appliquer(f: FormData): Promise<{ cible: string; cle: string; refus: string | null }> {
   const { adresse, role } = await membre();
   // Les formulaires de la page postent l'ancre (`a`) ; une ancre inconnue ne devient jamais une clé (le magasin refuse : cle_inconnue).
   const a = champ(f, 'a');
   const cle = a !== '' ? cleDeAncre(a) ?? `ancre:${a}` : champ(f, 'cle');
-  let cible: string;
   try {
     // Destinataires des alertes : la saisie (une adresse par ligne) est mise sous la forme canonique que lit le moteur avant la validation du magasin.
     // H13 : un plafond d'argent se saisit en euros (champ `euros`), converti ici en centimes ; le magasin juge la valeur (lib/actions-reglages.ts).
@@ -56,14 +58,30 @@ export async function changer(f: FormData): Promise<void> {
       panneau: champ(f, 'panneau') === 'oui', mesure: null,
       equipe: adressesAutorisees(process.env.ADRESSES_AUTORISEES), // alertes_destinataires : adresses de l'équipe seulement (store/reglages.ts)
     });
-    cible = retour(cle, issue.issue === 'change' ? 'fait' : 'inchange');
+    return { cible: retour(cle, issue.issue === 'change' ? 'fait' : 'inchange'), cle, refus: null };
   } catch (e) {
     if (!(e instanceof RefusReglage)) throw e;
     const ancre = ancreDeCle(cle);
-    cible = ancre === null ? `/reglages?refus=${e.code}` : `/reglages?refus=${e.code}&a=${encodeURIComponent(ancre)}${fragmentDe(cle, ancre)}`;
+    return { cible: ancre === null ? `/reglages?refus=${e.code}` : `/reglages?refus=${e.code}&a=${encodeURIComponent(ancre)}${fragmentDe(cle, ancre)}`, cle, refus: e.code };
   }
+}
+
+export async function changer(f: FormData): Promise<void> {
+  const { cible } = await appliquer(f);
   revalidatePath('/', 'layout'); // la barre d'état et les pastilles du menu (layout) se relisent : sans cela, elles gardent l'état d'avant jusqu'au rechargement (lot L13)
   redirect(cible); // hors du try : redirect lève NEXT_REDIRECT
+}
+
+// SAISIE-PHRASES-PERDUE : même geste pour les phrases de Futurlog, rendu à `useActionState` (formulaire client). Un refus ne redirige pas : l'état rend le
+// texte posté, la case du panneau et la phrase du refus, le formulaire reste ouvert (rien dans l'URL ni dans un cookie). Un changement fait ou inchangé
+// redirige comme `changer` ; une clé qui n'est pas une phrase de Futurlog garde la redirection de `changer`, refus compris.
+export async function changerPhrases(etat: EtatSaisie, f: FormData): Promise<EtatSaisie> {
+  const { cible, cle, refus } = await appliquer(f);
+  if (refus !== null && CLES_MAIL_FUTURLOG.includes(cle)) {
+    return { essai: (etat?.essai ?? 0) + 1, refus, texte: texteDuRefus(refus, cle), saisie: champ(f, 'valeur'), panneau: champ(f, 'panneau') === 'oui' };
+  }
+  revalidatePath('/', 'layout');
+  redirect(cible);
 }
 
 export async function lancer(f: FormData): Promise<void> {

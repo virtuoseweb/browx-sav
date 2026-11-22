@@ -47,7 +47,9 @@ registerHooks({
   },
 });
 
-const { changer } = await import('../app/(app)/reglages/commandes-reglages.ts');
+const { changer, changerPhrases } = await import('../app/(app)/reglages/commandes-reglages.ts');
+// Rendu réel du formulaire des phrases (même banc que reglages-rendu.spec.ts) : l'état rendu par l'action est remonté dans le vrai composant.
+const { CorpsPhrases, rendreCorps } = await import('./reglages-vue-fixture.ts');
 const { faitsReglages } = await import('./gestes-page.ts');
 const { carteAction } = await import('./actions-reglages.ts');
 const { reglagesAffiches } = await import('../../store/reglages.ts');
@@ -292,5 +294,46 @@ describe('réglages des actions par l’action serveur, sur base jetable', { ski
     assert.equal(await issue(changer(formulaire({ cle: 'disjoncteur_gestes', valeur: 'ferme', confirme: 'oui' }))), '/reglages?refus=verification_requise');
     assert.equal(await issue(changer(formulaire({ cle: 'disjoncteur_gestes', valeur: 'ferme', confirme: 'oui', verifie: 'oui' }))), '/reglages?fait=disjoncteur_gestes');
     assert.equal(await valeur('disjoncteur_gestes'), 'ferme');
+  });
+  // SAISIE-PHRASES-PERDUE : la saisie refusée revient dans le formulaire (useActionState), jamais par l'URL ; aucune redirection sur un refus.
+  it('SAISIE-PHRASES-PERDUE : une phrase refusée revient dans le formulaire, case du panneau comprise, sans redirection, sans écriture ni journal ; fait et inchangé redirigent sans le texte', async () => {
+    const a = ancreDeCle('formules_futurlog_resolue')!;
+    const saisie = 'Phrase fictive 2026 avec un chiffre\r\nAutre phrase de test fictive & <b>balise</b>';
+    const avant = (await journal()).length;
+    // Refus du magasin (chiffre dans la phrase) : un état, pas une redirection ; le texte est rendu tel que posté (retours de ligne compris).
+    const etat = await changerPhrases(null, formulaire({ a, valeur: saisie, confirme: 'oui', panneau: 'oui' }));
+    assert.ok(etat !== null);
+    assert.deepEqual({ refus: etat.refus, saisie: etat.saisie, panneau: etat.panneau, essai: etat.essai }, { refus: 'valeur_invalide', saisie, panneau: true, essai: 1 });
+    assert.match(etat.texte, /^Refusé, rien n’a changé/);
+    assert.doesNotMatch(etat.texte, /recopiez|pas gardée/);
+    assert.equal(await valeur('formules_futurlog_resolue'), null);
+    assert.equal((await journal()).length, avant, 'un refus ne journalise rien');
+    // Le vrai formulaire, monté avec cet état : alerte, saisie intacte, case cochée, formulaire ouvert, essai suivant compté.
+    const html = rendreCorps(etat, a);
+    assert.match(html, /<details class="rg-geste" data-champ="formules-futurlog-resolue" open="">/);
+    assert.match(html, /role="alert"[^>]*data-retour="valeur_invalide">Refusé, rien n’a changé[^<]*Votre saisie est gardée dans le champ\.</);
+    assert.match(html, /<textarea[^>]*>Phrase fictive 2026 avec un chiffre\r?\nAutre phrase de test fictive &amp; &lt;b&gt;balise&lt;\/b&gt;<\/textarea>/);
+    assert.match(html, /<input(?=[^>]*name="panneau")(?=[^>]*checked="")[^>]*>/);
+    const second = await changerPhrases(etat, formulaire({ a, valeur: 'Phrase fictive sans chiffre ici', confirme: 'oui' }));
+    assert.deepEqual({ refus: second?.refus, panneau: second?.panneau, essai: second?.essai }, { refus: 'panneau_requis', panneau: false, essai: 2 });
+    // Un refus de droit (l'équipe) revient aussi dans le formulaire, saisie gardée.
+    courante = MYRIAM;
+    const droit = await changerPhrases(null, formulaire({ a, valeur: 'Phrase fictive sans chiffre ici', confirme: 'oui', panneau: 'oui' }));
+    assert.equal(droit?.refus, 'reserve_admin');
+    assert.equal(droit?.saisie, 'Phrase fictive sans chiffre ici');
+    courante = SIMON;
+    // Séparateur : même chemin.
+    const sep = await changerPhrases(null, formulaire({ a: ancreDeCle('futurlog_separateur_historique')!, valeur: 'Ligne 123', confirme: 'oui', panneau: 'oui' }));
+    assert.equal(sep?.refus, 'valeur_invalide');
+    assert.match(sep!.texte, /une seule ligne/);
+    // Fait : redirection par ancre, le texte saisi n'est jamais dans l'URL ; inchangé : idem.
+    const ok = 'Phrase fictive sans chiffre ici';
+    const urlFait = await cible(changerPhrases(null, formulaire({ a, valeur: ok, confirme: 'oui', panneau: 'oui' })));
+    assert.equal(urlFait, '/reglages?fait=formules-futurlog-resolue#r-formules-futurlog-resolue');
+    assert.doesNotMatch(urlFait, /Phrase|fictive/i);
+    assert.equal(await valeur('formules_futurlog_resolue'), ok);
+    assert.match(await cible(changerPhrases(null, formulaire({ a, valeur: ok, confirme: 'oui', panneau: 'oui' }))), /^\/reglages\?inchange=formules-futurlog-resolue#/);
+    // Une clé qui n'est pas une phrase de Futurlog garde la redirection du refus (rien n'est rendu comme état).
+    assert.equal(await issue(changerPhrases(null, formulaire({ a: 'renvoi', valeur: 'auto', confirme: 'oui' }))), '/reglages?refus=panneau_requis');
   });
 });

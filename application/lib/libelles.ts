@@ -2,6 +2,7 @@
 // routeur (core/route/graphe.ts), statuts de chaque entité avec leur famille d'état. Une seule source : lib/affichage.tsx les rend, le
 // code reste au second rang ou en `title`. Une valeur hors de ces tables (motif de l'exécuteur des envois, version antérieure du routeur)
 // s'affiche par son code : jamais un libellé deviné. Couverture vérifiée par lib/libelles.spec.ts, comme core/route/graphe.test.ts.
+import { MOTIFS_EXECUTEUR_MOTS, motDeFamille } from './motifs-executeur.ts';
 import type { Intention, Route } from '../../core/route/types.ts';
 import type {
   ModePassage, StatutBrouillon, StatutCampagne, StatutEnvoi, StatutEnvoiManuel, StatutPassage, StatutTicket, TypeAlerte, TypeCampagne,
@@ -378,6 +379,8 @@ const MOTIFS_ECRITURE: Record<string, string> = {
   // Lot L4 (jobs/echeances.ts) : échéance d'une conversation passée sans réponse de la cliente, rendue à l'équipe.
   echeance_sans_reponse: 'Échéance passée sans réponse de la cliente',
   // Revue H13 (M8) : exceptions levées par l'exécuteur (« Action close » : rien n'est fait) des actions et du remboursement (jobs/actions.ts exceptionGeste, exceptionFiche), en mots d'équipe.
+  // V4-MOTIFS-EQUIPE-RESTE : le reste des motifs de l'exécuteur (lib/motifs-executeur.ts) ; les libellés ci-dessus et ceux de MOTIFS_ACTIONS priment.
+  ...Object.fromEntries(Object.entries(MOTIFS_EXECUTEUR_MOTS).filter(([k]) => !Object.hasOwn(MOTIFS, k)).map(([k, m]) => [k, m.admin])),
   ...MOTIFS_ACTIONS(),
 };
 
@@ -396,7 +399,7 @@ const MOTIFS_HISTORIQUES: Record<string, string> = {
 export const libelleMotif = (motif: string): string | null =>
   (Object.hasOwn(MOTIFS, motif) ? MOTIFS[motif]!
     : Object.hasOwn(MOTIFS_ECRITURE, motif) ? MOTIFS_ECRITURE[motif]!
-      : Object.hasOwn(MOTIFS_HISTORIQUES, motif) ? MOTIFS_HISTORIQUES[motif]! : null);
+      : Object.hasOwn(MOTIFS_HISTORIQUES, motif) ? MOTIFS_HISTORIQUES[motif]! : motDeFamille(motif)?.admin ?? null);
 export const libelleIntention = (i: string): string | null => (Object.hasOwn(LIBELLE_INTENTION, i) ? LIBELLE_INTENTION[i as Intention] : null);
 
 // Libellé repris au milieu d'une phrase (« bloqué : modèle T2 », « B : hors SAV ») : seule l'initiale baisse, les codes et les noms

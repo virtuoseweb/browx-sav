@@ -157,7 +157,8 @@ describe('passage : moteur de conversation', () => {
     const source = readFileSync(new URL('./passage.ts', import.meta.url), 'utf8');
     const corpsMain = source.slice(source.indexOf('async function main('));
     assert.ok(corpsMain.includes('executerPassage('), 'main appelle executerPassage');
-    assert.match(corpsMain, /moteurEnvoiOuvert\(base\.db\)/);
+    assert.match(corpsMain, /lireReglagesDuRouteur\(base\.db\)/, 'moteur_envoi est lu par la fonction partagée avec l\'ombre');
+    assert.match(readFileSync(new URL('../store/modeles.ts', import.meta.url), 'utf8'), /moteurEnvoi = await moteurEnvoiOuvert\(db\)/);
     assert.match(corpsMain, /moteurDuPassage\(/);
     assert.equal(/\bombre\s*:\s*true/.test(corpsMain), false, 'main ne passe jamais un moteur en ombre');
     const omb = readFileSync(new URL('./ombre-humain.ts', import.meta.url), 'utf8');

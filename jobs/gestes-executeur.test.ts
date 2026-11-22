@@ -121,6 +121,8 @@ describe('exécuteur des gestes de H12 b (lot D) sur base jetable', { skip: URL_
     decisionId = x!.id as number;
   });
 
+  // Commande relue dans Shopify avant l'envoi de T13 (V5-T13-TROP-TARD) ; absente par défaut, comme avant.
+  let commandeRelue: { prenom: string | null; creeeLe: string | null; annulee: boolean; remboursement: boolean; retourExistant: boolean; articleRembourse: boolean; statutExpedition: string } | null = null;
   const reglages = async (r: Record<string, string>) => {
     for (const [cle, valeur] of Object.entries(r)) await base.sql`insert into parametres (cle, valeur) values (${cle}, ${valeur}) on conflict (cle) do update set valeur = excluded.valeur`;
   };
@@ -155,7 +157,7 @@ describe('exécuteur des gestes de H12 b (lot D) sur base jetable', { skip: URL_
           messages.push({ message: q.corps ?? q.texte ?? JSON.stringify(q), destinataire: q.destinataire, repondA: q.messageIdClient });
           return { id: `env${messages.length}`, threadId: FIL };
         },
-        async commandeShopify() { appels.push('commandeShopify'); return null; },
+        async commandeShopify() { appels.push('commandeShopify'); return commandeRelue; },
         async suivi(n: string) { appels.push('suivi'); return n in suivis ? suivis[n] : suivi; },
         async creerTicket(d: any) {
           appels.push('ticket');
@@ -659,6 +661,174 @@ describe('exécuteur des gestes de H12 b (lot D) sur base jetable', { skip: URL_
       await ecriture('envoi').traiterGestes();
       assert.equal(appels.filter((a) => a === 'rembourser').length, 0, nom);
       assert.deepEqual(await fichesR(), [`a_valider:annulation_avant_expedition:${id}:3000:-:false:-`], nom);
+    }
+  });
+
+  // V5-T13-TROP-TARD (h12/auto-validations.md D-V5 « T13 après F6 ») : « trop tard » chez Futurlog après F6 et T54. T13 (code du routeur) est la réponse du geste
+  // d'annulation, sous SA porte : planifiée seulement si la porte est ouverte à l'instant et si le suivi relu l'admet (30 colisée, 40, 55, 60).
+  const COLIS_40 = [{ numeroSuivi: 'X1', url: null, dateExpedition: '2026-11-19', transporteur: 'CPR_72A' }];
+  async function jusquAF6(position: 'auto' | 'confirme'): Promise<number> {
+    await reglages(position === 'auto' ? OUVERT_AUTO : OUVERT_CONFIRME);
+    decorH13();
+    commandeRelue = { prenom: null, creeeLe: null, annulee: false, remboursement: false, retourExistant: false, articleRembourse: false, statutExpedition: 'UNFULFILLED' };
+    const id = await annulation(position === 'auto');
+    await ecriture('envoi').traiterGestes();
+    assert.equal(await gesteA(id), 'attente_futurlog:attente_constat_f6');
+    assert.deepEqual(await lignesEnvois(), ['T54:envoye:-']);
+    return id;
+  }
+  it('T13 trop tard à 40, annulation automatique : planifiée sans exception, jamais vue de dus() (une ligne T13 du routeur, si), envoyée sous la porte du geste avec l\'événement trop_tard', async () => {
+    const id = await jusquAF6('auto');
+    suivi = { etats: [40, 40], colise: true, colis: COLIS_40 };
+    plafondEnvois = 0; // la porte est ouverte, mais aucun envoi n'est permis ce passage : la ligne reste planifiée
+    await ecriture('envoi').traiterGestes();
+    assert.equal(await gesteA(id), 'trop_tard:-');
+    assert.deepEqual(await lignesEnvois(), ['T54:envoye:-', 'T13:planifie:-']);
+    assert.deepEqual(await exceptionsH13(), [], 'T13 planifiée : aucune exception du geste');
+    const [h13] = await base.sql`select decision_id from envois where code_message = 'T13'`;
+    assert.equal(h13!.decision_id, decisionId, 'la ligne porte la décision du geste, jamais une décision T13 du routeur');
+    // Une ligne T13 du routeur (décision de code T13), sur un autre fil, reste vue de dus() : seule la ligne du geste en est exclue.
+    const FIL3 = 'f0000000000000c3';
+    await base.sql`insert into fils (id, etat, dernier_message) values (${FIL3}, 'AUTO', 'm9')`;
+    const [d3] = await base.sql`insert into decisions (passage_id, fil_id, message_gmail, version_routeur, route, route_aujourdhui, actions, motif, regle, urgente, dossier_id, demandeur_hache, code_message, decide_le)
+      values (${passageId}, ${FIL3}, 'm9', 'v', 'modele_brow_x', 'modele_brow_x', '[]'::jsonb, 'commande_trop_avancee', '§3.1', false, ${dossierId}, ${H}, 'T13', now()) returning id`;
+    await base.sql`insert into envois (passage_id, decision_id, fil_id, message_gmail, code_message, modele, message_id, statut, au_plus_tot, dossier_id, demandeur_hache, commande)
+      values (${passageId}, ${d3!.id}, ${FIL3}, 'm9', 'T13', 'client-trop-tard.fr.md', '<routeur-t13@exemple.test>', 'planifie', ${HORLOGE.toISOString()}::timestamptz, ${dossierId}, ${H}, '#15432')`;
+    const dus = await depotReel(base.db, passageId, 'v').dus(new Date(HORLOGE.getTime() + 60_000));
+    assert.deepEqual(dus.map((l) => [l.codeMessage, l.filId]), [['T13', FIL3]], 'executerDus ne voit que la T13 du routeur');
+    const reponses = await depotGestesReel(base.db, passageId, 'v').reponsesDues(new Date(HORLOGE.getTime() + 60_000));
+    assert.deepEqual(reponses.map((r) => [r.ligne.codeMessage, r.ligne.filId, r.geste?.id]), [['T13', FIL, id]], 'reponsesDues ne voit que la T13 du geste, avec son geste');
+    await base.sql`delete from envois where fil_id = ${FIL3}`;
+    plafondEnvois = 60;
+    messages.length = 0;
+    const e = ecriture('envoi');
+    await e.traiterGestes();
+    await e.traiterGestes();
+    assert.deepEqual(await lignesEnvois(), ['T54:envoye:-', 'T13:envoye:-']);
+    assert.deepEqual(messages.map((m) => m.destinataire), [CLIENTE], 'une seule T13, à la cliente');
+    assert.equal((await (await import('../store/gestes.ts')).lireGeste(base.db, id))!.reponseT13, 'envoyee', 'la fiche lit la T13 partie');
+    assert.deepEqual((await base.sql`select code_modele, sujet from etapes_conversation where code_modele = 'T13'`).map((r) => `${r.code_modele}:${r.sujet}`), [`T13:trop_tard:${id}`]);
+    assert.deepEqual(await exceptionsH13(), []);
+  });
+  it('T13 trop tard à 40, annulation à confirmer (défaut) : aucune ligne T13, l\'exception d\'aujourd\'hui, une seule fois', async () => {
+    const id = await jusquAF6('confirme');
+    suivi = { etats: [40, 40], colise: true, colis: COLIS_40 };
+    const e = ecriture('envoi');
+    await e.traiterGestes();
+    await e.traiterGestes();
+    assert.equal(await gesteA(id), 'trop_tard:-');
+    assert.deepEqual(await lignesEnvois(), ['T54:envoye:-'], 'aucune ligne T13, pas même annulée');
+    assert.deepEqual(await exceptionsH13(), ['geste_trop_tard']);
+  });
+  for (const [nom, etats, colise] of [['état 35', [35, 35], false], ['colis à 70', [70, 70], true], ['colis à 90', [90, 90], true]] as const) {
+    it(`T13 trop tard, ${nom} relu, annulation automatique : le suivi n'admet pas T13, l'exception d'aujourd'hui, aucune ligne T13`, async () => {
+      const id = await jusquAF6('auto');
+      suivi = { etats: [...etats], colise, colis: COLIS_40 };
+      await ecriture('envoi').traiterGestes();
+      assert.equal(await gesteA(id), 'trop_tard:-');
+      assert.deepEqual(await lignesEnvois(), ['T54:envoye:-']);
+      assert.deepEqual(await exceptionsH13(), ['geste_trop_tard']);
+    });
+  }
+  it('T13 trop tard cliqué par une personne (« Futurlog dit que c\'est trop tard »), annulation automatique : T13 envoyée une fois sans exception ; à confirmer : exception seule', async () => {
+    for (const [position, attendu] of [['auto', ['T54:envoye:-', 'T13:envoye:-']], ['confirme', ['T54:envoye:-']]] as const) {
+      await base.sql`truncate gestes, tickets, fiches_remboursement, envois, intentions_action, etapes_conversation, parametres restart identity cascade`;
+      await base.sql`delete from decisions where route = 'exception' and message_gmail ~ '^geste:'`;
+      appels = [];
+      messages.length = 0;
+      suivi = { etats: [1], colise: false, colis: [] };
+      const id = await jusquAF6(position);
+      await base.sql`update gestes set constat = 'futurlog_trop_tard', constat_par = ${MYRIAM}, constat_le = now() where id = ${id}`;
+      suivi = { etats: [40, 40], colise: true, colis: COLIS_40 };
+      await ecriture('envoi').traiterGestes();
+      assert.equal(await gesteA(id), 'trop_tard:-', position);
+      assert.deepEqual(await lignesEnvois(), [...attendu], position);
+      assert.deepEqual(await exceptionsH13(), position === 'auto' ? [] : ['geste_trop_tard'], position);
+    }
+  });
+  // Revue de la vague 4 : la T13 d'un geste ne laisse jamais le geste sans suite visible. Porte refermée après la planification (autre motif que l'arrêt) :
+  // la ligne est annulée avec l'exception du geste ; arrêt : elle attend, sans exception. T13 du routeur déjà sur le fil : conflit, l'exception du geste.
+  it('T13 trop tard planifiée, puis annulation repassée à « à confirmer » : la ligne est annulée avec l\'exception geste_trop_tard, rien ne part ; arrêt : elle attend', async () => {
+    const id = await jusquAF6('auto');
+    suivi = { etats: [40, 40], colise: true, colis: COLIS_40 };
+    plafondEnvois = 0;
+    await ecriture('envoi').traiterGestes();
+    assert.deepEqual(await lignesEnvois(), ['T54:envoye:-', 'T13:planifie:-']);
+    const { lireGeste } = await import('../store/gestes.ts');
+    assert.equal((await lireGeste(base.db, id))!.reponseT13, 'planifiee', 'la fiche lit la T13 du geste');
+    plafondEnvois = 60;
+    messages.length = 0;
+    await reglages({ interrupteur_arret: 'oui' });
+    await ecriture('envoi').traiterGestes();
+    assert.deepEqual(await lignesEnvois(), ['T54:envoye:-', 'T13:planifie:-'], 'arrêt : la ligne attend');
+    assert.deepEqual(await exceptionsH13(), [], 'arrêt : aucune exception');
+    await reglages({ interrupteur_arret: 'non', geste_annulation: 'confirme' });
+    const e = ecriture('envoi');
+    await e.traiterGestes();
+    await e.traiterGestes();
+    assert.equal(await gesteA(id), 'trop_tard:-');
+    assert.deepEqual(await lignesEnvois(), ['T54:envoye:-', 'T13:annule:-']);
+    assert.deepEqual(await exceptionsH13(), ['geste_trop_tard'], 'une seule exception, celle du geste');
+    assert.deepEqual(messages, [], 'rien ne part');
+    assert.equal((await lireGeste(base.db, id))!.reponseT13, null, 'annulée : la demande revient à l\'équipe');
+  });
+  // Mutant relevé par la vérification de la vague 4 : `p.motif !== 'arret'` seul annulerait avec exception une T13 dont la porte est fermée parce que le passage
+  // tourne hors envoi (mode_passage, ici le mode du passage donné à creerEcriture) ; elle doit attendre, sans exception, puis partir une fois au retour en envoi.
+  it('T13 trop tard planifiée, puis passage hors envoi (ombre) avant l\'envoi : la ligne reste planifiée, ni exception ni annulation ; au retour en envoi, T13 part une seule fois', async () => {
+    const id = await jusquAF6('auto');
+    suivi = { etats: [40, 40], colise: true, colis: COLIS_40 };
+    plafondEnvois = 0;
+    await ecriture('envoi').traiterGestes();
+    assert.deepEqual(await lignesEnvois(), ['T54:envoye:-', 'T13:planifie:-']);
+    plafondEnvois = 60;
+    messages.length = 0;
+    await reglages({ mode_cron: 'ombre' });
+    const e = ecriture('ombre');
+    await e.traiterGestes();
+    await e.traiterGestes();
+    assert.deepEqual(await lignesEnvois(), ['T54:envoye:-', 'T13:planifie:-'], 'passage hors envoi : la ligne attend');
+    assert.deepEqual(await exceptionsH13(), [], 'aucune exception');
+    assert.deepEqual(await exceptionsEnvoi(), [], 'aucune annulation avec exception d\'envoi');
+    assert.equal(messages.length, 0, 'rien ne part hors envoi');
+    await reglages({ mode_cron: 'envoi' });
+    const r = ecriture('envoi');
+    await r.traiterGestes();
+    await r.traiterGestes();
+    assert.deepEqual(await lignesEnvois(), ['T54:envoye:-', 'T13:envoye:-']);
+    assert.deepEqual(messages.map((m) => m.destinataire), [CLIENTE], 'une seule T13, à la cliente');
+    assert.deepEqual(await exceptionsH13(), [], 'toujours aucune exception');
+    assert.equal(await gesteA(id), 'trop_tard:-');
+  });
+  it('T13 trop tard alors qu\'une T13 du routeur est déjà partie sur le même fil : aucune seconde réponse, l\'exception geste_trop_tard', async () => {
+    const id = await jusquAF6('auto');
+    const [d] = await base.sql`insert into decisions (passage_id, fil_id, message_gmail, version_routeur, route, route_aujourdhui, actions, motif, regle, urgente, dossier_id, demandeur_hache, code_message, decide_le)
+      values (${passageId}, ${FIL}, 'm8', 'v', 'modele_brow_x', 'modele_brow_x', '[]'::jsonb, 'commande_trop_avancee', '§3.1', false, ${dossierId}, ${H}, 'T13', now()) returning id`;
+    await base.sql`insert into envois (passage_id, decision_id, fil_id, message_gmail, code_message, modele, message_id, statut, au_plus_tot, dossier_id, demandeur_hache, commande)
+      values (${passageId}, ${d!.id}, ${FIL}, 'm8', 'T13', 'client-trop-tard.fr.md', '<routeur-t13-meme-fil@exemple.test>', 'envoye', ${HORLOGE.toISOString()}::timestamptz, ${dossierId}, ${H}, '#15432')`;
+    suivi = { etats: [40, 40], colise: true, colis: COLIS_40 };
+    messages.length = 0;
+    const e = ecriture('envoi');
+    await e.traiterGestes();
+    await e.traiterGestes();
+    assert.equal(await gesteA(id), 'trop_tard:-');
+    assert.deepEqual(await lignesEnvois(), ['T54:envoye:-', 'T13:envoye:-'], 'la ligne du routeur, inchangée');
+    assert.deepEqual(await exceptionsH13(), ['geste_trop_tard']);
+    assert.deepEqual(messages, [], 'jamais deux réponses');
+    const { lireGeste } = await import('../store/gestes.ts');
+    assert.equal((await lireGeste(base.db, id))!.reponseT13, null, 'la T13 du routeur n\'est pas celle du geste');
+  });
+  it('T13 trop tard : le ticket F6 de la commande est levé (annulation_trop_tard), que T13 soit planifiée ou que l\'exception soit posée', async () => {
+    for (const position of ['auto', 'confirme'] as const) {
+      await base.sql`truncate gestes, tickets, fiches_remboursement, envois, intentions_action, etapes_conversation, parametres restart identity cascade`;
+      await base.sql`delete from decisions where route = 'exception' and message_gmail ~ '^geste:'`;
+      appels = [];
+      messages.length = 0;
+      suivi = { etats: [1], colise: false, colis: [] };
+      await jusquAF6(position);
+      assert.deepEqual((await tickets()).map((t) => t.split(':').slice(0, 2).join(':')), ['F6:cree'], position);
+      suivi = { etats: [40, 40], colise: true, colis: COLIS_40 };
+      await ecriture('envoi').traiterGestes();
+      assert.deepEqual((await base.sql`select code_action, statut, detail from tickets order by id`).map((t) => `${t.code_action}:${t.statut}:${t.detail}`), ['F6:leve:annulation_trop_tard'], position);
     }
   });
 

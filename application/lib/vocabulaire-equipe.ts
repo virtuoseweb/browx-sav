@@ -11,6 +11,7 @@
 //
 // Lot U0 : aucun import exécutable (le module sera importé par des composants client, un import de store/ tirerait la base dans le bundle).
 // Un lot suivant qui découvre une clé manquante l'ajoute EN FIN DE FICHIER seulement, comme pour lib/libelles.ts pendant L14 et L16.
+import { MOTIFS_EXECUTEUR_MOTS, MOTS_EQUIPE_COMPLETS, motDeFamille } from './motifs-executeur.ts';
 import type { Intention, Route } from '../../core/route/types.ts';
 import type { ETATS_FIL, StatutBrouillon, StatutEnvoi, StatutEnvoiManuel, StatutPassage, StatutTicket, TypeAlerte, TypeCampagne, StatutCampagne, ModePassage } from '../../store/schema.ts';
 import type { CodeRefus as CodeRefusReglage, CodeRefusMain } from '../../store/reglages.ts';
@@ -393,6 +394,9 @@ const ENVOI = 'Envoi non confirmé : vérifiez dans Gmail';
 const BROUILLON_EQUIPE = 'Un brouillon attend dans Gmail pour cette cliente';
 
 export const MOTIFS_EQUIPE: Record<string, string> = {
+  // V4-MOTIFS-EQUIPE-RESTE : le reste des motifs de l'exécuteur de jobs/actions.ts (lib/motifs-executeur.ts), mot par mot.
+  ...Object.fromEntries(Object.entries(MOTIFS_EXECUTEUR_MOTS).map(([k, m]) => [k, m.equipe])),
+  ...MOTS_EQUIPE_COMPLETS,
   // Lectures en désaccord, Classification manquante, Classification sans appui.
   divergence_ab: PAS_COMPRIS, divergence_livre_non_recu: PAS_COMPRIS, divergence_non_joignable: PAS_COMPRIS,
   classification_absente: LECTURE_EN_ECHEC, preuve_invalide: PAS_COMPRIS,
@@ -535,7 +539,7 @@ export const MOTIFS_RESERVES_ADMIN: readonly string[] = [
   'identite_non_confirmee', 'ecart_parcel_lines_autre_intention', 'suivi_90_ambigu',
   'trente_non_colise_sans_ligne', 'colisee_en_attente', 'commande_en_preparation', 'colis_en_acheminement', 'colis_au_point_relais', 'colis_immobile_reclamation', 'preuve_transporteur_absente',
   'historique_colisage_insuffisant', 'historique_insuffisant', 'mouvement_recent_cas_b', 'etat_sans_ligne', 'intention_sans_ligne',
-  'parcel_lines_inconnues', 'ecriture_futurlog_ambigue', 't1_apres_enlevement', 't1_report_jour_non_ouvre', 'retractation_retour',
+  'parcel_lines_inconnues', 't1_report_jour_non_ouvre', 'retractation_retour',
   'retractation_commande_1_annulation', 'retractation_hors_etat_90', 'aucune_preuve_de_retour', 'retour_ou_remboursement_existant',
   'erreur_preparation_justificatifs', 'article_manquant_renvoi', 'erreur_preparation_hors_90', 'colis_multiples_c8', 'commande_incomplete_r10', 'article_hors_commande',
   'lignes_non_lues', 'livre_non_recu_verifications', 'livre_non_recu_mondial_relay', 'attestation_dpd_incomplete',
@@ -552,6 +556,8 @@ export const MOTIFS_RESERVES_ADMIN: readonly string[] = [
 // Mot d'équipe d'un motif : son équivalent, ou le repli générique pour un motif réservé ; `null` pour un code inconnu (jamais deviné).
 export function motifEquipe(motif: string): string | null {
   if (Object.hasOwn(MOTIFS_EQUIPE, motif)) return MOTIFS_EQUIPE[motif]!;
+  const famille = motDeFamille(motif);
+  if (famille !== null) return famille.equipe;
   return MOTIFS_RESERVES_ADMIN.includes(motif) ? PHRASES.motifALire : null;
 }
 
@@ -1247,9 +1253,10 @@ export const REGLAGES_EQUIPE = {
   // Lot 3 : délai avant la relance unique de la cliente (une question restée sans réponse). Aujourd'hui, la relance n'est que simulée.
   relance: 'Relance de la cliente',
   // Revue de l'intégration (constat 22) : refus d'une phrase Futurlog (core/futurlog-mail.ts phraseValide, FORMULES_MAX ; un doublon replié est refusé
-  // par validerReglage). La page recharge : la saisie n'est pas gardée, d'où « recopiez-la » (suite SAISIE-PHRASES-PERDUE).
-  refusFormulesFuturlog: 'Refusé, rien n’a changé : chaque phrase fait de 6 à 120 caractères, sans chiffre, une seule fois ; 10 phrases au plus. Votre saisie n’est pas gardée : recopiez-la.',
-  refusSeparateurFuturlog: 'Refusé, rien n’a changé : une seule ligne de 6 à 120 caractères, sans chiffre. Votre saisie n’est pas gardée : recopiez-la.',
+  // par validerReglage). La saisie refusée revient dans le formulaire (changerPhrases, useActionState) : le texte « saisieGardeeFuturlog » s'y ajoute.
+  refusFormulesFuturlog: 'Refusé, rien n’a changé : chaque phrase fait de 6 à 120 caractères, sans chiffre, une seule fois ; 10 phrases au plus.',
+  refusSeparateurFuturlog: 'Refusé, rien n’a changé : une seule ligne de 6 à 120 caractères, sans chiffre.',
+  saisieGardeeFuturlog: 'Votre saisie est gardée dans le champ.',
   relancePhrase: 'Quand une cliente ne répond pas à une question, le service la relancera une seule fois, après ce délai. La relance elle-même est le réglage « Relance unique de la cliente », coupée tant que Simon ne l’ouvre pas.',
   relanceJours: (n: number) => `${n} jour${n > 1 ? 's' : ''} ouvré${n > 1 ? 's' : ''}`,
   parDefaut: '(par défaut)',
@@ -2146,6 +2153,11 @@ export const GESTE = {
     annulation: 'Futurlog dit que c’est trop tard : la commande part. La demande vous revient.',
     adresse: 'Futurlog dit que c’est trop tard : le colis part à l’adresse d’origine. Remettez-la dans Shopify. La demande vous revient.',
     renvoi: 'Trop tard. La demande vous revient.',
+  },
+  // Revue de la vague 4 : annulation automatique, T13 planifiée ou partie (store/gestes.ts reponseT13) : rien ne revient à l'équipe.
+  tropTardReponse: {
+    planifiee: 'Futurlog dit que c’est trop tard : la commande part. La réponse « commande trop avancée » part seule à la cliente.',
+    envoyee: 'Futurlog dit que c’est trop tard : la commande part. La cliente a reçu la réponse « commande trop avancée ».',
   },
   refusePar: (par: string, le: string) => `Refusé par ${par}, ${le}`,
   motifDit: (m: string) => `Motif : ${m}`,

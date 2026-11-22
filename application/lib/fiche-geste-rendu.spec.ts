@@ -144,6 +144,21 @@ describe('revue du lot D : la fiche dit ce qui se passe vraiment', () => {
       assert.ok(!texte(rendre(props(g))).includes(GESTE.jeMEnOccupe), g.etat);
     }
   });
+  it('annulation trop tard : « la demande vous revient » seulement sans T13 ; T13 planifiée ou partie, la phrase dit la réponse « commande trop avancée »', () => {
+    const tt = { type: 'annulation' as const, voie: 'ticket_f6' as const, etape: null, etat: 'trop_tard' as const, constat: 'futurlog_trop_tard' };
+    const sans = texte(rendre(props(geste(tt))));
+    assert.ok(sans.includes(GESTE.tropTard.annulation));
+    assert.match(sans, /La demande vous revient/);
+    for (const t13 of ['planifiee', 'envoyee'] as const) {
+      const html = rendre(props(geste({ ...tt, reponseT13: t13 })));
+      assert.ok(texte(html).includes(GESTE.tropTardReponse[t13]), t13);
+      assert.doesNotMatch(texte(html), /La demande vous revient/, t13);
+      assert.match(html, new RegExp(`data-trop-tard="${t13}"`), t13);
+    }
+    assert.match(GESTE.tropTardReponse.envoyee, /a reçu/);
+    // Une adresse trop tard n'a jamais de T13 : la phrase d'origine, même si une valeur traîne.
+    assert.ok(texte(rendre(props(geste({ etat: 'trop_tard', etape: null, reponseT13: 'envoyee' })))).includes(GESTE.tropTard.adresse));
+  });
   it('« Plus lieu d’être » du service : une phrase par cause ; une adresse confirmée puis close dit de la remettre, sauf si elle n’a pas changé', () => {
     const phrases = new Set<string>();
     for (const [detail, phrase] of Object.entries(GESTE.plusPossibleDe)) {

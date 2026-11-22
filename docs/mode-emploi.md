@@ -247,7 +247,7 @@ Une fiche confirmée dit « Je m’en occupe » seulement si le service peut le 
 
 Quand le bouton manque, une phrase dit pourquoi : action coupée dans Réglages, service en pause ou vos envois depuis l’application coupés. **Je refuse** (avec un motif) et **Plus lieu d’être** restent toujours possibles : rien ne part.
 Une annulation confirmée commence chez Futurlog. Quand Futurlog a annulé, il reste à annuler la commande dans Shopify : tant que Simon n’a pas vérifié que le service sait le faire sans rembourser, la fiche vous le demande (« Annulez la commande dans Shopify, sans rembourser », avec le lien) et le service relit Shopify à chaque créneau pour passer seul à la suite. Le remboursement a toujours sa propre fiche.
-Réglée « Automatique » par Simon, une action se fait sans clic, dans la limite d’un nombre par jour ; la fiche dit « Lancé par le service ». Si l’automatique ne joue plus (Simon l’a remis « À confirmer », le plafond du jour est atteint, une pause), la fiche le dit et attend votre clic, comme une fiche à confirmer.
+Réglée « Automatique » par Simon, une action se fait sans clic, dans la limite d’un nombre par jour ; la fiche dit « Lancé par le service ». Pour une annulation en « Automatique », si Futurlog dit que c’est trop tard, la cliente peut recevoir seule la réponse « commande trop avancée », sans votre clic, selon où en est la commande chez Futurlog ; la fiche le dit alors et rien ne vous revient. Sinon (la commande est trop avancée pour cette réponse, Simon a remis l’annulation « À confirmer » entre-temps, envois coupés, ou la cliente a déjà reçu cette réponse), la demande vous revient. Si l’automatique ne joue plus (Simon l’a remis « À confirmer », le plafond du jour est atteint, une pause), la fiche le dit et attend votre clic, comme une fiche à confirmer.
 Une annulation faite par le service se termine par un remboursement (ci-dessous) ; la fiche montre la réponse prévue pour la cliente, avec le montant, qui partira seule une fois le remboursement fait, si vos envois depuis l’application sont ouverts (sinon la demande vous revient).
 
 ### Remboursement à valider
@@ -296,6 +296,8 @@ L’application le voit en deux temps.
 Vous pouvez cliquer « C’est réglé » avant la tournée pour la retirer tout de suite.
 
 Si la cliente écrit de nouveau, le service ne lui répond pas : ses messages vous arrivent, et la demande revient dans « À vous de répondre » à la tournée suivante.
+
+Votre réponse vaut pour toutes les conversations de cette cliente sur la même commande : si elle a écrit deux fois, dans deux conversations, le service ne répond plus seul à l’autre non plus, et ses relances prévues sont annulées.
 
 Dès que vous avez répondu dans Gmail, « Envoyer » est refusé tout de suite, sans attendre la tournée : « Une réponse a été écrite dans Gmail depuis son dernier message : rien ne part. Relisez la conversation dans Gmail. »
 

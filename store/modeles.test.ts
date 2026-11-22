@@ -511,30 +511,24 @@ describe('version du routeur : modèles effectifs et réglages de mode compris',
     const p = readFileSync(new URL('../jobs/passage.ts', import.meta.url), 'utf8');
     const main = p.slice(p.indexOf('async function main('));
     assert.equal((main.match(/versionDuRouteur\(/g) ?? []).length, 1);
-    const lecture = main.indexOf('const piecesOuvertes = await lecturePiecesOuverte(base.db);');
+    // R10B-OMBRE-REGLAGE : tous les réglages de décision (pièces, manque, renvoi, moteur_envoi, brouillons, positions de réponse) sont lus par UNE fonction partagée avec
+    // l'ombre, une seule fois, avant la version, et ces mêmes valeurs règlent le passage ; main ne lit plus aucun d'eux directement.
+    const lecture = main.indexOf('const reglages = await lireReglagesDuRouteur(base.db);');
     const version = main.indexOf('const versionRouteur = versionDuRouteur(undefined, await empreinteConfiguration(base.db, undefined, piecesOuvertes, manqueParLignes, renvoiSurManque, moteurEnvoi, brouillonsOuverts));');
     assert.ok(version > main.indexOf('await appliquerMigrations(base.db);'));
-    // Lecture des pièces : lue une seule fois, avant la version, et cette même valeur règle le passage.
     assert.ok(lecture > 0 && lecture < version);
-    assert.equal((main.match(/lecturePiecesOuverte\(/g) ?? []).length, 1);
+    assert.equal((main.match(/lireReglagesDuRouteur\(/g) ?? []).length, 1);
+    for (const direct of ['lecturePiecesOuverte(', 'manqueParLignesOuvert(', 'renvoiSurManqueOuvert(', 'moteurEnvoiOuvert(', 'lireBrouillonsOuverts(', 'deuxPositionsDeValeur(']) {
+      assert.equal(main.includes(direct), false, `main ne lit plus ${direct} directement`);
+    }
     assert.match(main, /lecturePieces: \{ active: piecesOuvertes,/);
-    // R10b : `manque_prouve_par_lignes` lu une seule fois, avant la version, et cette même valeur règle le passage.
-    const manque = main.indexOf('const manqueParLignes = await manqueParLignesOuvert(base.db);');
-    assert.ok(manque > 0 && manque < version);
-    assert.equal((main.match(/manqueParLignesOuvert\(/g) ?? []).length, 1);
-    assert.match(main, /reglagesReponses, manqueParLignes,/);
-    // V2 : `renvoi_sur_manque_lignes` (avec la position du renvoi) lu une seule fois, avant la version, et cette même valeur règle le passage.
-    const renvoiLu = main.indexOf('const renvoiSurManque = await renvoiSurManqueOuvert(base.db);');
-    assert.ok(renvoiLu > 0 && renvoiLu < version);
-    assert.equal((main.match(/renvoiSurManqueOuvert\(/g) ?? []).length, 1);
-    assert.match(main, /reglagesReponses, manqueParLignes, renvoiSurManque,/);
-    // V4 : `moteur_envoi` et `brouillons_ouverts` lus une seule fois chacun, avant la version, et ces mêmes valeurs règlent le passage.
-    const moteurLu = main.indexOf('const moteurEnvoi = await moteurEnvoiOuvert(base.db);');
-    const brouillonsLus = main.indexOf('const brouillonsOuverts = await lireBrouillonsOuverts(base.db);');
-    assert.ok(moteurLu > 0 && moteurLu < version && brouillonsLus > 0 && brouillonsLus < version);
-    assert.equal((main.match(/moteurEnvoiOuvert\(/g) ?? []).length, 1);
-    assert.equal((main.match(/lireBrouillonsOuverts\(/g) ?? []).length, 1);
-    assert.match(main, /renvoiSurManque, brouillonsOuverts, moteur,/);
+    assert.match(main, /\.\.\.parametresDesReglages\(reglages\), moteur,/);
+    // La fonction partagée lit chaque réglage une seule fois.
+    const m = readFileSync(new URL('./modeles.ts', import.meta.url), 'utf8');
+    const corps = m.slice(m.indexOf('export async function lireReglagesDuRouteur('), m.indexOf('export const reglagesDeDecision'));
+    for (const lu of ['lecturePiecesOuverte(db)', 'manqueParLignesOuvert(db)', 'renvoiSurManqueOuvert(db)', 'moteurEnvoiOuvert(db)', 'brouillonsOuverts(db)', 'position(CLE_REPONSE_RECLAMATION)', 'position(CLE_CLOTURE_FORMULE)']) {
+      assert.equal(corps.split(lu).length - 1, 1, lu);
+    }
   });
 });
 

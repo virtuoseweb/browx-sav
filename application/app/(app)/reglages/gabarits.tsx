@@ -115,10 +115,10 @@ export function Panneau({ ancre, valeur, effet, oui, action, protege, verifie, a
   );
 }
 
-export function Case({ name, texte }: { name: string; texte: string }) {
+export function Case({ name, texte, coche }: { name: string; texte: string; coche?: boolean }) {
   return (
     <label className="rg-case">
-      <input type="checkbox" name={name} value="oui" required />
+      <input type="checkbox" name={name} value="oui" required defaultChecked={coche === true ? true : undefined} />
       <span>{typo(texte)}</span>
     </label>
   );

@@ -11,10 +11,9 @@ import { MODELES_AGENT, etatEnvois } from '../../../lib/journal-reglages.ts';
 import { MODE_PASSAGE } from '../../../lib/libelles.ts';
 import { texteSurPourEquipe } from '../../../lib/mots-equipe.ts';
 import {
-  ETAT_SUJET_EQUIPE, FAIT_REGLAGE_AUTRE, FAIT_REGLAGE_EQUIPE, INCHANGE_REGLAGE, MODELE_EQUIPE, PHRASES as PHRASES_EQUIPE, REFUS_INCONNU, REFUS_REGLAGE, REGLAGES_EQUIPE,
+  ETAT_SUJET_EQUIPE, FAIT_REGLAGE_AUTRE, FAIT_REGLAGE_EQUIPE, INCHANGE_REGLAGE, MODELE_EQUIPE, PHRASES as PHRASES_EQUIPE, REGLAGES_EQUIPE,
 } from '../../../lib/vocabulaire-equipe.ts';
 import { dollars } from '../../../lib/vocabulaire-couts.ts';
-import { CLE_SEPARATEUR, CLES_MAIL_FUTURLOG } from '../../../../core/futurlog-mail.ts';
 import { CLES_PLAFONDS_BASE } from '../../../../core/gestes-positions.ts';
 import type { PerimetreRemboursement } from '../../../../core/gestes-positions.ts';
 import { euros } from '../../../../core/remboursement.ts';
@@ -23,6 +22,9 @@ import type { ReglageAffiche, Role } from '../../../../store/reglages.ts';
 import { MODELES_AGENT_BASE, MODES_PASSAGE } from '../../../../store/schema.ts';
 import { Case, ChampValeur, Etat, GesteConfirme, ILLISIBLE_REGLAGE, MessageReglage, Panneau, Positions, Rangee, SousRangee, idPanneau, typo } from './gabarits.tsx';
 import type { Action } from './gabarits.tsx';
+import { texteDuRefus } from './refus-reglage.ts';
+import { FormulairePhrases } from './formulaire-phrases.tsx';
+import type { ActionPhrases } from './formulaire-phrases.tsx';
 import {
   baisseEquipe, cleDeAncre, entree, equipeVoitRangee, familleEffet, gesteEquipeVu, phraseArretActions, protege, reponsesSeules, retenueDuReglage, sansEffetParDependance, sousRangees,
 } from './inventaire.ts';
@@ -35,6 +37,7 @@ export interface Contexte {
   q: Retour; // retour d'un changement (?fait, ?inchange, ?refus&a) : rendu dans la rangée qu'il touche
   role: Role;
   action: Action;
+  phrases: ActionPhrases; // phrases de Futurlog : action à état (formulaire-phrases.tsx), la saisie refusée revient dans le formulaire
   etat: PhraseEtat;
   cartes: ReadonlyMap<string, CarteAction>; // par clé de position
   usage: UsageAgent | null;
@@ -59,14 +62,7 @@ export function RetourRangee({ q, ancre, role }: { q: Retour; ancre: string; rol
   const [refus, fait, inchange] = [un(q, 'refus'), un(q, 'fait'), un(q, 'inchange')];
   if ((refus !== null ? un(q, 'a') : fait ?? inchange) !== ancre) return null;
   const cle = cleDeAncre(ancre);
-  if (refus === 'valeur_invalide' && cle !== null && CLES_MAIL_FUTURLOG.includes(cle)) {
-    const t = cle === CLE_SEPARATEUR ? REGLAGES_EQUIPE.refusSeparateurFuturlog : REGLAGES_EQUIPE.refusFormulesFuturlog;
-    return <MessageReglage texte={t} famille="etat-echec" alerte code={refus} />;
-  }
-  if (refus !== null) {
-    const t = Object.hasOwn(REFUS_REGLAGE, refus) ? REFUS_REGLAGE[refus as keyof typeof REFUS_REGLAGE] : REFUS_INCONNU;
-    return <MessageReglage texte={texteSurPourEquipe(t, REFUS_INCONNU)} famille="etat-echec" alerte code={refus} />;
-  }
+  if (refus !== null) return <MessageReglage texte={texteDuRefus(refus, cle)} famille="etat-echec" alerte code={refus} />;
   if (fait !== null) {
     const nom = cle === null ? '' : entree(cle)?.libelle ?? '';
     const t = role === 'admin' ? `Enregistré et journalisé : ${nom}.` : texteSurPourEquipe((cle === null ? undefined : FAIT_REGLAGE_EQUIPE[cle]) ?? FAIT_REGLAGE_AUTRE, FAIT_REGLAGE_AUTRE);
@@ -413,29 +409,15 @@ function Phrases({ e, c }: { e: Entree; c: Contexte }) {
   const n = v === null ? null : v === '' ? 0 : v.split('\n').length;
   const separateur = e.cle === 'futurlog_separateur_historique';
   const mot = n === null ? ILLISIBLE_REGLAGE : n === 0 ? 'Vide' : separateur ? 'Posé' : `${n} phrase${n > 1 ? 's' : ''}`;
-  const id = `champ-${e.ancre}`;
   const phrase = v === null ? undefined : e.phrases?.[v === '' ? '' : '*'];
   return (
     <Rangee ancre={e.ancre} titre={e.libelle} titreInfobulle={infobulle(e, c)} retour={retourDe(e, c)}
       etat={<Etat famille={n === null ? 'etat-echec' : n === 0 ? 'etat-clos' : 'etat-attention'} mot={mot} />}
       controle={c.role === 'admin' ? (
-        <details className="rg-geste" data-champ={e.ancre}>
-          <summary className="bouton bouton-secondaire"><span className="rg-geste-ferme">Changer</span><span className="rg-geste-ouvert">{REGLAGES_EQUIPE.annuler}</span></summary>
-          <form action={c.action} className="rg-confirmation rg-conf-protege">
-            <input type="hidden" name="a" value={e.ancre} />
-            <input type="hidden" name="confirme" value="oui" />
-            <p className="rg-conf-titre">{`${e.libelle}\u00a0: ce qui change`}</p>
-            <label className="rg-champ" htmlFor={id}>
-              <span className="rg-etiquette">{separateur ? 'Une ligne, de 6 à 120 caractères, sans chiffre (vide : aucune)' : 'Une phrase par ligne, 10 au plus, de 6 à 120 caractères, sans chiffre (vide : aucune)'}</span>
-              {separateur
-                ? <input id={id} className="champ" name="valeur" spellCheck={false} autoComplete="off" defaultValue={v ?? ''} />
-                : <textarea id={id} className="champ" name="valeur" rows={4} spellCheck={false} autoComplete="off" defaultValue={v ?? ''} />}
-            </label>
-            <p className="marge-nulle" data-effet>{typo(e.effets?.['*'] ?? '')}</p>
-            <Case name="panneau" texte="J’ai relevé ces phrases sur de vrais e-mails de Futurlog, sans texte d’une cliente." />
-            <button type="submit" className="bouton bouton-secondaire">Enregistrer</button>
-          </form>
-        </details>
+        <FormulairePhrases action={c.phrases} p={{
+          ancre: e.ancre, libelle: e.libelle, separateur, valeur: v, effet: typo(e.effets?.['*'] ?? ''), caseTexte: 'J’ai relevé ces phrases sur de vrais e-mails de Futurlog, sans texte d’une cliente.',
+          consigne: separateur ? 'Une ligne, de 6 à 120 caractères, sans chiffre (vide : aucune)' : 'Une phrase par ligne, 10 au plus, de 6 à 120 caractères, sans chiffre (vide : aucune)',
+        }} />
       ) : null}>
       {phrase !== undefined && <p className="marge-nulle secondaire">{typo(phrase)}</p>}
     </Rangee>

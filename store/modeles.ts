@@ -17,12 +17,12 @@ import {
 import type { CodeModele } from '../core/modeles.ts';
 import { CATALOGUE, CLE_MOTEUR, moteurOuvertDeValeur } from '../core/route/catalogue.ts';
 import { CLE_LECTURE_PIECES, lectureOuverte } from '../core/route/pieces.ts';
-import { FLUX } from './db.ts';
+import { FLUX, requeteParametre } from './db.ts';
 import type { Db } from './db.ts';
 import { journalReglages, modelesVersions, parametres } from './schema.ts';
 import {
-  CLES_GESTES, CLE_BROUILLONS_OUVERTS, CLE_MANQUE_PAR_LIGNES, CLE_MOTEUR_ENVOI, CLE_RENVOI_SUR_MANQUE, brouillonsOuvertsDeValeur, manqueParLignesDeValeur, moteurEnvoiDeValeur, plafondActionDeValeur, positionDeValeur,
-  renvoiSurManqueDeValeur,
+  CLES_GESTES, CLE_BROUILLONS_OUVERTS, CLE_CLOTURE_FORMULE, CLE_MANQUE_PAR_LIGNES, CLE_MOTEUR_ENVOI, CLE_RENVOI_SUR_MANQUE, CLE_REPONSE_RECLAMATION, brouillonsOuvertsDeValeur, deuxPositionsDeValeur,
+  manqueParLignesDeValeur, moteurEnvoiDeValeur, plafondActionDeValeur, positionDeValeur, renvoiSurManqueDeValeur,
 } from '../core/gestes-positions.ts';
 import { appliquerValeurs } from '../core/valeurs.ts';
 import { lireValeursUtilisables } from './valeurs-lecture.ts';
@@ -150,6 +150,37 @@ export async function brouillonsOuverts(db: Pick<Db, 'select'>): Promise<readonl
   }
 }
 export const reglageBrouillonsOuverts = (ouverts: readonly string[]): [string, string][] => (ouverts.length > 0 ? [[CLE_BROUILLONS_OUVERTS, ouverts.join(',')]] : []);
+
+// Réglages qui changent la décision du routeur (vague 3), lus ICI et nulle part ailleurs : le passage réel (jobs/passage.ts main) et l'ombre (jobs/ombre-humain.ts)
+// appellent cette seule fonction, pour que l'ombre route comme le passage (R10B-OMBRE-REGLAGE). Valeur inconnue d'une position de réponse : la lecture lève (jamais une
+// position supposée). `constat_lu_futurlog` n'y figure pas : le routeur ne le lit pas (seul l'exécuteur, store/constats-lus.ts).
+export interface ReglagesRouteur {
+  piecesOuvertes: boolean;
+  manqueParLignes: boolean;
+  renvoiSurManque: boolean;
+  moteurEnvoi: boolean;
+  brouillonsOuverts: readonly string[];
+  reglagesReponses: { reponseReclamation: boolean; clotureFormule: boolean };
+}
+export async function lireReglagesDuRouteur(db: Pick<Db, 'select'>): Promise<ReglagesRouteur> {
+  const piecesOuvertes = await lecturePiecesOuverte(db);
+  const manqueParLignes = await manqueParLignesOuvert(db);
+  const renvoiSurManque = await renvoiSurManqueOuvert(db);
+  const moteurEnvoi = await moteurEnvoiOuvert(db);
+  const brouillons = await brouillonsOuverts(db);
+  const position = async (cle: string): Promise<boolean> => deuxPositionsDeValeur(cle, (await requeteParametre(db, cle))[0]?.valeur ?? null) === 'auto';
+  return {
+    piecesOuvertes, manqueParLignes, renvoiSurManque, moteurEnvoi, brouillonsOuverts: brouillons,
+    reglagesReponses: { reponseReclamation: await position(CLE_REPONSE_RECLAMATION), clotureFormule: await position(CLE_CLOTURE_FORMULE) },
+  };
+}
+// Entrées de la version de l'ombre pour les réglages de décision : seulement ouverts (fermés, rien : l'empreinte d'avant reste inchangée). `moteur_envoi` n'y entre pas :
+// il ne change que la date d'envoi, jamais la route ni l'étape, et l'ombre n'écrit jamais de date.
+export const reglagesDeDecision = (r: Pick<ReglagesRouteur, 'manqueParLignes' | 'renvoiSurManque' | 'brouillonsOuverts' | 'reglagesReponses'>): [string, string][] => [
+  ...reglageManqueParLignes(r.manqueParLignes), ...reglageRenvoiSurManque(r.renvoiSurManque), ...reglageBrouillonsOuverts(r.brouillonsOuverts),
+  ...(r.reglagesReponses.reponseReclamation ? [[CLE_REPONSE_RECLAMATION, 'auto'] as [string, string]] : []),
+  ...(r.reglagesReponses.clotureFormule ? [[CLE_CLOTURE_FORMULE, 'auto'] as [string, string]] : []),
+];
 
 // `manque_prouve_par_lignes` (lot R10b) : change T4 d'une commande au manque prouvé, donc la version. Fermé (défaut) : rien, l'empreinte d'avant reste
 // inchangée. Lu une fois par passage (jobs/passage.ts, main) ; absent, `non` ou valeur illisible : fermé, jamais une erreur.

@@ -281,7 +281,13 @@ function Suite({ g, clic, reponse, lienShopify, retour, quand, actions, suiteAnn
     const fait = suite === null ? GESTE.fait[g.type] : GESTE.faitAnnulationDe[suite];
     return <>{confirme}<p className={suite === null ? 'marge-nulle' : 'message-etat etat-attention marge-nulle'} data-fait={suite ?? 'ordinaire'}>{fait(quand(g.faitLe ?? g.creeLe))}</p></>;
   }
-  if (g.etat === 'trop_tard') return <>{confirme}<p className="message-etat etat-attention">{GESTE.tropTard[g.type]}</p>{g.type === 'adresse' && <LienShopify lien={lienShopify} />}</>;
+  if (g.etat === 'trop_tard') {
+    const t13 = g.type === 'annulation' && (g.reponseT13 === 'planifiee' || g.reponseT13 === 'envoyee') ? g.reponseT13 : null;
+    return (
+      <>{confirme}<p className={`message-etat ${t13 === null ? 'etat-attention' : 'etat-envoi'}`} data-trop-tard={t13 ?? 'equipe'}>{t13 === null ? GESTE.tropTard[g.type] : GESTE.tropTardReponse[t13]}</p>
+        {g.type === 'adresse' && <LienShopify lien={lienShopify} />}</>
+    );
+  }
   if (g.etat === 'refuse') {
     return (
       <>

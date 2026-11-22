@@ -32,10 +32,12 @@ registerHooks({
 const DOSSIER = new URL('../app/(app)/reglages/', import.meta.url);
 export const I = await import(new URL('inventaire.ts', DOSSIER).href) as typeof import('../app/(app)/reglages/inventaire.ts');
 export const { VueReglages } = await import(new URL('vue.tsx', DOSSIER).href) as { VueReglages: ComponentType<Record<string, unknown>> };
+export const { CorpsPhrases } = await import(new URL('formulaire-phrases.tsx', DOSSIER).href) as typeof import('../app/(app)/reglages/formulaire-phrases.tsx');
 // Typographie appliquée au rendu (insécables) : les phrases du code se comparent après elle.
 export const { typo } = await import(new URL('gabarits.tsx', DOSSIER).href) as { typo: (t: string) => string };
 
 const action = async () => {};
+const actionPhrases = async () => null;
 const lu = <T>(f: () => T) => { try { return { valeur: f() }; } catch (e) { return { illisible: String(e) }; } };
 
 export const FAITS: FaitsReglages = { aujourdhui: {}, versionApi: { valeur: '2026-10', le: null }, plafondIa: 'ok', appelsBaseDuJour: 0 };
@@ -64,7 +66,7 @@ export async function lectures(valeurs: Record<string, string>, faits: FaitsRegl
 export type Lectures = Awaited<ReturnType<typeof lectures>>;
 
 export const rendreLectures = (l: Lectures | (Omit<Lectures, 'r'> & { r: null }), role: 'equipe' | 'admin', q: Record<string, string> = {}): string =>
-  renderToStaticMarkup(createElement(VueReglages, { l, role, q, changer: action, lancer: action }));
+  renderToStaticMarkup(createElement(VueReglages, { l, role, q, changer: action, changerPhrases: actionPhrases, lancer: action }));
 export const rendre = async (role: 'equipe' | 'admin', valeurs: Record<string, string>, q: Record<string, string> = {}): Promise<string> =>
   rendreLectures(await lectures(valeurs), role, q);
 
@@ -83,3 +85,11 @@ export const formulaires = (html: string): string[] => [...html.matchAll(/<form[
 export const champ = (form: string, nom: string): string | null =>
   new RegExp(`name="${nom}"(?: [^>]*)? value="([^"]*)"|value="([^"]*)" name="${nom}"`).exec(form)?.slice(1).find((x) => x !== undefined) ?? null;
 export const decoder = (t: string): string => t.replace(/&#x27;/g, '\'').replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>');
+
+// Corps du formulaire des phrases monté avec un état d'action (celui que rend `changerPhrases`) : rendu réel, hors page.
+export const rendreCorps = (etat: Parameters<typeof CorpsPhrases>[0]['etat'], ancre: string): string => {
+  const entree = I.entree(I.cleDeAncre(ancre)!)!;
+  return renderToStaticMarkup(createElement(CorpsPhrases, {
+    p: { ancre, libelle: entree.libelle, separateur: ancre === 'separateur-futurlog', valeur: '', effet: '', caseTexte: 'Case du panneau', consigne: 'Consigne' }, etat, action: () => {}, enCours: false,
+  }));
+};

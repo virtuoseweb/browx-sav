@@ -32,9 +32,9 @@ describe('migration 0058 : fichier, journal et schéma', () => {
     assert.match(retourArriere.at(-1)!, new RegExp(`^DELETE FROM "drizzle"\\."__drizzle_migrations" WHERE "created_at" = ${QUAND};$`));
     assert.ok(retourArriere.some((l) => /ADD CONSTRAINT "mails_futurlog_statut" CHECK \("statut" in \('recue', 'mise_a_jour', 'resolue', 'autre'\)\);$/.test(l)), 'ancien CHECK rétabli');
   });
-  it('journal : idx 58 à la suite de 0057, date croissante, dernière', () => {
+  it('journal : idx 58 à la suite de 0057, date croissante (0059 : lot V5, à la suite)', () => {
     const i = JOURNAL.findIndex((x) => x.tag === '0058_constats_lus');
-    assert.deepEqual([JOURNAL[i - 1]!.tag, JOURNAL[i]!.idx, JOURNAL[i]!.when, i], ['0057_juge_v2', 58, QUAND, JOURNAL.length - 1]);
+    assert.deepEqual([JOURNAL[i - 1]!.tag, JOURNAL[i]!.idx, JOURNAL[i]!.when, i], ['0057_juge_v2', 58, QUAND, 58]);
   });
   it('schéma drizzle : le CHECK existe sous le même nom', () => {
     assert.ok(getTableConfig(mailsFuturlog).checks.some((c) => c.name === 'mails_futurlog_statut'));

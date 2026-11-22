@@ -303,7 +303,7 @@ export const rendreAuService = (etat: EtatConversation): EtatConversation =>
   auRepos({ ...etat, gelee: false }, etat.etape === 'close' ? 'close' : 'initiale');
 
 // --- Événements internes à clé unique (registre, regleEvenements) ---
-export const TYPES_EVENEMENT = ['message', 'echeance', 'mail_futurlog', 'feu_vert', 'retour_stock', 'renvoi_cree', 'renvoi_expedie', 'perte_marquee', 'modification_confirmee', 'paiement_recu'] as const;
+export const TYPES_EVENEMENT = ['message', 'echeance', 'mail_futurlog', 'feu_vert', 'retour_stock', 'renvoi_cree', 'renvoi_expedie', 'perte_marquee', 'modification_confirmee', 'paiement_recu', 'trop_tard'] as const;
 export type TypeEvenement = (typeof TYPES_EVENEMENT)[number];
 // Clé d'unicité (dossier_id, evenement) de etapes_conversation : un même événement ne produit jamais deux lignes, donc jamais deux e-mails.
 export function cleEvenement(type: TypeEvenement, ref: string): string {
@@ -322,12 +322,12 @@ export function sujetEnvoi(dernierMessageCliente: string | null, evenement: stri
 }
 
 // D10 (H12 b, décision par délégation du 2026-11-20, docs/decisions-delegation.md) : un e-mail de SUITE annoncé prend comme sujet la clé de son
-// événement (`feu_vert:<fiche>`, `mail_futurlog:<ticket>`, `renvoi_cree:<geste>`, `renvoi_expedie:<n° du renvoi>`, `modification_confirmee:<geste>`),
+// événement (`feu_vert:<fiche>`, `mail_futurlog:<ticket>`, `renvoi_cree:<geste>`, `renvoi_expedie:<n° du renvoi>`, `modification_confirmee:<geste>`, `trop_tard:<geste>` : T13 après une annulation que Futurlog dit trop tard),
 // et non le dernier message de la cliente, SEULEMENT si l'e-mail précédent du dossier l'annonçait : rôle `attente` ou `confirmation` au catalogue, attente
 // de Futurlog ou d'un événement. Sinon (aucun e-mail précédent, rôle `reponse`, attente de la cliente), null : la règle de sujetEnvoi s'applique et le
 // second e-mail rend `sujet_pris`. Une fois par événement : l'index unique (dossier, sujet) de 0045 refuse le second envoi du même événement.
 // Amende la règle « une réponse à un message exclut un envoi d'événement sur le même sujet » pour la seule suite annoncée.
-export const TYPES_SUITE: readonly TypeEvenement[] = ['mail_futurlog', 'feu_vert', 'renvoi_cree', 'renvoi_expedie', 'modification_confirmee'];
+export const TYPES_SUITE: readonly TypeEvenement[] = ['mail_futurlog', 'feu_vert', 'renvoi_cree', 'renvoi_expedie', 'modification_confirmee', 'trop_tard'];
 // Lot V5 (P4b) : T2 et T5, e-mails du routeur (absents du catalogue des modèles nouveaux), annoncent une suite : le ticket F1 ou F2 est ouvert chez
 // Futurlog et la cliente est prévenue qu'on revient vers elle. Un renvoi (T47, T64, T48) peut donc suivre sur le même message. T66 (simple accusé), T8
 // (issue déjà donnée) et les autres modèles du routeur n'annoncent rien : liste fermée.

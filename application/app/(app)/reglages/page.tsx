@@ -5,7 +5,7 @@
 import { auth } from '../../../auth.ts';
 import { roleCourant } from '../../../lib/role.ts';
 import { NAVIGATION } from '../../../lib/vocabulaire-equipe.ts';
-import { changer, lancer } from './commandes-reglages.ts';
+import { changer, changerPhrases, lancer } from './commandes-reglages.ts';
 import { lireReglagesPage } from './lecture.ts';
 import type { Retour } from './sections.tsx';
 import { VueReglages } from './vue.tsx';
@@ -18,5 +18,5 @@ export default async function Reglages({ searchParams }: { searchParams: Promise
   const [session, lu, q] = await Promise.all([auth(), roleCourant(), searchParams]);
   const role = lu === 'admin' ? 'admin' : 'equipe';
   const l = await lireReglagesPage(session?.user?.email ?? '', role);
-  return <VueReglages l={l} role={role} q={q} changer={changer} lancer={lancer} />;
+  return <VueReglages l={l} role={role} q={q} changer={changer} changerPhrases={changerPhrases} lancer={lancer} />;
 }

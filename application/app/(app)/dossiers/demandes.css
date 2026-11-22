@@ -116,6 +116,11 @@
 @media (max-width: 600px) {
   .dm-demander .recherche-form .champ, .dm-demander .recherche-form .bouton { height: 44px; }
 }
+/* Téléphone : les liens de texte de l'en-tête (« Voir sa fiche »), de la colonne « Ce que j'ai vérifié » (« Voir la commande ») et le n° de commande d'une
+   autre demande de la cliente font 44 px de haut (docs/design.md §8), sans toucher au lien étendu à la carte (clientes.css). */
+@media (max-width: 600px) {
+  .dm-phrase a, .dm-fait a, .dm-autres .fc-demande-corps a:not(.fc-lien-carte) { display: inline-flex; align-items: center; min-height: 44px; }
+}
 
 /* Notification (docs/design.md §7) : en bas à droite, niveau 4, au-dessus du contenu mais sous la barre et ses panneaux. */
 .notification {

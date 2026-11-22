@@ -4,9 +4,13 @@
 // actions serveur (lot H0-GESTES-CLICS, livré) ; plus aucun todo GESTES. Sur base locale jetable : SAV_TEST_DATABASE_URL.
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { eq } from 'drizzle-orm';
 import * as H from './harnais.test.ts';
 import { JOUR_MS, aucunTodoDevenuVert, bilanFinalDesPhases, baseDuHarnais, classement, commande, monde, phase, photo, poser } from './harnais.test.ts';
 import type { BaseHarnais, Cas, Monde, Phase } from './harnais.test.ts';
+import { groupeEnBase } from '../../application/lib/demandes-base.ts';
+import { dossiers as tableDossiers } from '../../store/schema.ts';
+import { marquerTraitee } from '../../store/traitement.ts';
 
 process.env.SAV_CLE_HACHAGE = 'cle-de-test-fictive-de-32-caracteres-au-moins';
 const URL_BASE = process.env.SAV_TEST_DATABASE_URL;
@@ -173,6 +177,105 @@ describe('parcours des gestes sur base jetable', { skip: locale ? false : 'SAV_T
 
   // Invariant 3 sur un geste : T54 part en issue ambiguë (erreur réseau après l'ajout au fil) ; jamais rejouée, exception à traiter ; la suite du geste
   // continue (T53 au même message, code distinct, permise par l'invariant 1).
+  // V5-T13-TROP-TARD : T13 répond à « trop tard chez Futurlog » après F6 et T54, sous la porte de l'annulation. Par défaut (annulation « à confirmer », aucun texte vu
+  // par une personne) la porte est fermée : l'exception d'aujourd'hui, AUCUNE ligne T13 dans `envois`. En automatique : T13 une fois (états 40 et 55 relus), aucune
+  // exception, l'événement `trop_tard:<geste>` pris par la conversation ; aux états 35, 70, 90 (parcours A ci-dessus) l'exception reste.
+  describe('D1, trop tard par défaut (annulation à confirmer) : exception, aucune ligne T13', () => {
+    let p: Phase;
+    let c: Cas;
+    const etapes: Record<string, unknown> = {};
+    const etat = async (c: Cas) => ({
+      g: (await gesteDe(c.commande!.numero)).map((g) => `${g.etat}:${g.etape ?? '-'}`), f: await fichesDe(c.commande!.numero), e: await envoisDu(c.fil), t: await ticketsDe(c.commande!.numero),
+      x: (await h.sql`select motif from decisions where fil_id = ${c.fil} and route = 'exception' order by id`).map((d) => d.motif),
+      aTraiter: (await photo(h)).aTraiter.filter((a) => a.filId === c.fil).map((a) => a.motif),
+      suite: (await h.sql`select e.sujet, e.code_modele from etapes_conversation e join dossiers_fils f on f.dossier_id = e.dossier_id where f.fil_id = ${c.fil} and e.sujet like 'trop_tard:%'`).map((x) => `${x.sujet}:${x.code_modele}`),
+    });
+    before(async () => {
+      assert.deepEqual((await H.regler(h, { mode_cron: 'envoi', envoi_manuel_actif: 'oui' })).manquantes, []);
+      p = phase(h, monde(h, { permis: ['envoyer', 'creerTicket', 'annuler', 'rembourser'] }));
+      c = annulation('d3', '19047');
+      H.boutiqueGestes(p.m, '#19047');
+      poser(p.m, c);
+      await p.passer(11);
+      const [g] = await gesteDe('#19047');
+      await H.cliquer(h, p.m, 'confirmerAction', { id: String(g!.id), confirme: 'oui', retour: '/remboursements' });
+      await p.dispatchs();
+      etapes.f6 = await etat(c);
+      Object.assign(p.m.expeditions.find((x) => x.numero === '#19047')!, H.expedition('#19047', 40, { expedieLe: new Date() }));
+      await p.passer(16);
+      etapes.fin = await etat(c);
+      const avant = p.m.journalAppels.length;
+      await p.passer(11);
+      etapes.second = { cas: await etat(c), ecritures: p.m.journalAppels.slice(avant).filter((x) => ['envoyer', 'creerTicket', 'annuler', 'rembourser'].includes(x.outil)).length };
+    });
+    it('I : invariants de chaque passage, aucun orderCancel ni refundCreate', () => {
+      assert.deepEqual(p.manquements, []);
+      assert.ok(!p.m.journalAppels.some((x) => ['annuler', 'rembourser', 'creerRenvoi'].includes(x.outil)));
+    });
+    it('P5 trop tard par défaut : T54 partie après le clic, puis colis à 40 : geste trop_tard, une exception, aucune ligne T13 dans envois, aucun événement de suite', () => {
+      assert.deepEqual((etapes.f6 as Record<string, unknown>).g, ['attente_futurlog:attente_constat_f6']);
+      assert.deepEqual((etapes.f6 as Record<string, unknown>).e, ['T54:envoye']);
+      const f = etapes.fin as Record<string, unknown>;
+      assert.deepEqual(f.g, ['trop_tard:-']);
+      assert.deepEqual(f.e, ['T54:envoye'], 'aucune ligne T13, pas même annulée');
+      assert.deepEqual(f.x, ['intention_annulation_sans_flux', 'geste_trop_tard']);
+      assert.deepEqual(f.aTraiter, ['geste_trop_tard']);
+      assert.deepEqual(f.suite, []);
+      assert.equal((etapes.second as Record<string, unknown>).ecritures, 0);
+      assert.deepEqual((etapes.second as Record<string, unknown>).cas, etapes.fin);
+    });
+  });
+
+  // Revue de la vague 4 (D1) : « trop tard » par défaut, jusqu'à J+31. L'annulation à confirmer laisse l'exception geste_trop_tard sans T13 ; le dossier se clôt
+  // à J+31 (store/dossiers.ts requeteCloreInactifs) mais la demande reste « À vous » (groupeDemande : une exception en attente passe avant « close »), la durée seule ne
+  // la règle pas. Le groupe est lu par groupeEnBase de application/lib/demandes-base.ts (la concordance avec groupeDemande est gardée par demandes-base.spec.ts),
+  // sur la base du harnais, avec l'horloge du harnais ; la marque « traitée » par le vrai marquerTraitee la fait passer à « Réglées ».
+  describe('D1, trop tard par défaut, jusqu\'à J+31 : dossier clos, demande « À vous » tant que geste_trop_tard n\'est pas traitée', () => {
+    let p: Phase;
+    let c: Cas;
+    const etapes: Record<string, unknown> = {};
+    const groupe = async (dossierId: number) => (await h.db.select({ g: groupeEnBase(h.horloge.maintenant()) }).from(tableDossiers).where(eq(tableDossiers.id, dossierId)))[0]!.g;
+    const dossierDe = async (fil: string) => (await h.sql`select o.id, o.clos_le is not null as clos from dossiers o join dossiers_fils f on f.dossier_id = o.id where f.fil_id = ${fil}`)[0]!;
+    before(async () => {
+      assert.deepEqual((await H.regler(h, { mode_cron: 'envoi', envoi_manuel_actif: 'oui' })).manquantes, []);
+      p = phase(h, monde(h, { permis: ['envoyer', 'creerTicket', 'annuler', 'rembourser'] }));
+      c = annulation('d4', '19051');
+      H.boutiqueGestes(p.m, '#19051');
+      poser(p.m, c);
+      await p.passer(11);
+      const [g] = await gesteDe('#19051');
+      await H.cliquer(h, p.m, 'confirmerAction', { id: String(g!.id), confirme: 'oui', retour: '/remboursements' });
+      await p.dispatchs();
+      Object.assign(p.m.expeditions.find((x) => x.numero === '#19051')!, H.expedition('#19051', 40, { expedieLe: new Date() }));
+      await p.passer(16);
+      const [d0] = [await dossierDe(c.fil)];
+      etapes.avant = { clos: d0!.clos, groupe: await groupe(d0!.id as number), g: (await gesteDe('#19051')).map((g) => `${g.etat}:${g.etape ?? '-'}`), x: (await h.sql`select motif from decisions where fil_id = ${c.fil} and route = 'exception' order by id`).map((d) => d.motif) };
+      // J+31 : une autre cliente écrit, cloreInactifs s'exécute au rattachement.
+      await h.horloge.avancer(31 * JOUR_MS);
+      const autre = 'Bonjour, où est ma commande 19052 ? Merci';
+      poser(p.m, { fil: 'a4e5000000019052', cliente: 'gestes-d4-autre@exemple.test', id: 'gd419052', texte: autre, sortie: classement({ intention: 'suivi_colis', numero: '19052', passages: [autre] }),
+        commande: commande('#19052', 'gestes-d4-autre@exemple.test'), expedition: H.expedition('#19052', 40, { expedieLe: new Date(Date.now() - 6 * JOUR_MS) }) });
+      await p.passer(11);
+      const d1 = await dossierDe(c.fil);
+      etapes.apres = { clos: d1.clos, groupe: await groupe(d1.id as number), aTraiter: (await photo(h)).aTraiter.filter((a) => a.filId === c.fil).map((a) => a.motif), envois: await envoisDu(c.fil) };
+      const [ex] = await h.sql`select id from decisions where fil_id = ${c.fil} and motif = 'geste_trop_tard'`;
+      etapes.traitee = await marquerTraitee(h.db, { auteur: H.EQUIPE, decisionId: ex!.id as number });
+      etapes.regle = { clos: (await dossierDe(c.fil)).clos, groupe: await groupe(d1.id as number), aTraiter: (await photo(h)).aTraiter.filter((a) => a.filId === c.fil).map((a) => a.motif) };
+    });
+    it('I : invariants de chaque passage, aucun orderCancel ni refundCreate', () => {
+      assert.deepEqual(p.manquements, []);
+      assert.ok(!p.m.journalAppels.some((x) => ['annuler', 'rembourser', 'creerRenvoi'].includes(x.outil)));
+    });
+    it('avant J+31 : geste trop_tard, exception geste_trop_tard, dossier ouvert, demande « À vous »', () => {
+      assert.deepEqual(etapes.avant, { clos: false, groupe: 'aVous', g: ['trop_tard:-'], x: ['intention_annulation_sans_flux', 'geste_trop_tard'] });
+    });
+    it('à J+31 : le dossier est clos mais la demande reste « À vous » et l\'exception à traiter, aucune T13 ; traitée par une personne, elle passe à « Réglées »', () => {
+      assert.deepEqual(etapes.apres, { clos: true, groupe: 'aVous', aTraiter: ['geste_trop_tard'], envois: ['T54:envoye'] });
+      assert.equal(etapes.traitee, 'fait');
+      assert.deepEqual(etapes.regle, { clos: true, groupe: 'reglees', aTraiter: [] });
+    });
+  });
+
   describe('A, issue ambiguë sur T54', () => {
     let p: Phase;
     let p5: Cas;
@@ -325,11 +428,74 @@ describe('parcours des gestes sur base jetable', { skip: locale ? false : 'SAV_T
         assert.deepEqual(e.f, [], 'aucune fiche de remboursement');
         assert.deepEqual(e.x, ['intention_annulation_sans_flux', 'geste_trop_tard'], 'la décision du routeur, puis une seule exception du geste');
         assert.deepEqual(e.aTraiter, ['geste_trop_tard'], 'visible de l\'équipe, une fois');
+        assert.deepEqual(e.t, ['F6:leve'], 'Futurlog a répondu : le F6 est levé (annulation_trop_tard), l\'exception reste à traiter');
       }
     });
     it('P5 trop tard : le second passage n\'écrit rien et ne rouvre rien', () => {
       assert.deepEqual((etapes.second as Record<string, unknown>).ecritures, 0);
       assert.deepEqual((etapes.second as Record<string, unknown>).cas, etapes.fin);
+    });
+  });
+
+  describe('A : tout automatique, Futurlog trop tard et T13 (états 40 et 55)', () => {
+    let p: Phase;
+    const cas: Cas[] = [];
+    const etapes: Record<string, unknown> = {};
+        const etat = async (c: Cas) => ({
+      g: (await gesteDe(c.commande!.numero)).map((g) => `${g.etat}:${g.etape ?? '-'}`), f: await fichesDe(c.commande!.numero), e: await envoisDu(c.fil), t: await ticketsDe(c.commande!.numero),
+      x: (await h.sql`select motif from decisions where fil_id = ${c.fil} and route = 'exception' order by id`).map((d) => d.motif),
+      aTraiter: (await photo(h)).aTraiter.filter((a) => a.filId === c.fil).map((a) => a.motif),
+      suite: (await h.sql`select e.sujet, e.code_modele from etapes_conversation e join dossiers_fils f on f.dossier_id = e.dossier_id where f.fil_id = ${c.fil} and e.sujet like 'trop_tard:%'`).map((x) => `${x.sujet}:${x.code_modele}`),
+    });
+    before(async () => {
+      assert.deepEqual((await H.toutAutomatique(h)).manquantes, []);
+      p = phase(h, monde(h, { permis: ['envoyer', 'creerTicket', 'annuler', 'rembourser'] }));
+      cas.push(annulation('t3', '19048'), annulation('t3', '19049'));
+      for (const c of cas) {
+        H.boutiqueGestes(p.m, c.commande!.numero);
+        poser(p.m, c);
+      }
+      await p.passer(11);
+      etapes.f6 = await etat(cas[0]!);
+      Object.assign(p.m.expeditions.find((x) => x.numero === '#19048')!, H.expedition('#19048', 40, { expedieLe: new Date() }));
+      Object.assign(p.m.expeditions.find((x) => x.numero === '#19049')!, H.expedition('#19049', 55));
+      await p.passer(16);
+      etapes.fin = [await etat(cas[0]!), await etat(cas[1]!)];
+      const avant = p.m.journalAppels.length;
+      await p.passer(11);
+      etapes.second = { cas: [await etat(cas[0]!), await etat(cas[1]!)], ecritures: p.m.journalAppels.slice(avant).filter((x) => ['envoyer', 'creerTicket', 'annuler', 'rembourser'].includes(x.outil)).length };
+      // Clôture : une autre cliente écrit 31 jours après T13 (cloreInactifs au rattachement, store/dossiers.ts).
+      await h.horloge.avancer(31 * JOUR_MS);
+      const autre = `Bonjour, où est ma commande 19050 ? Merci`;
+      poser(p.m, { fil: 'a3e5000000019050', cliente: 'gestes-t3-autre@exemple.test', id: 'gt319050', texte: autre, sortie: classement({ intention: 'suivi_colis', numero: '19050', passages: [autre] }),
+        commande: commande('#19050', 'gestes-t3-autre@exemple.test'), expedition: H.expedition('#19050', 40, { expedieLe: new Date(Date.now() - 6 * JOUR_MS) }) });
+      await p.passer(11);
+      etapes.clos = await h.sql`select o.clos_le is not null as clos, c.reclamation_depuis is null as sans_reclamation from dossiers o join dossiers_fils f on f.dossier_id = o.id
+        left join conversations c on c.dossier_id = o.id where f.fil_id = any(${cas.map((c) => c.fil)}) order by f.fil_id`;
+    });
+    it('I : invariants de chaque passage, aucun orderCancel ni refundCreate', () => {
+      assert.deepEqual(p.manquements, []);
+      assert.ok(!p.m.journalAppels.some((x) => ['annuler', 'rembourser', 'creerRenvoi'].includes(x.outil)));
+    });
+    it('P5 trop tard, T13 : F6 et T54 partis, puis colis à 40 ou 55 : geste trop_tard, T13 envoyée une fois, aucune exception du geste, la conversation prend trop_tard:<geste>', () => {
+      assert.deepEqual((etapes.f6 as Record<string, unknown>).e, ['T54:envoye']);
+      for (const e of etapes.fin as Record<string, unknown>[]) {
+        assert.deepEqual(e.g, ['trop_tard:-']);
+        assert.deepEqual(e.e, ['T54:envoye', 'T13:envoye']);
+        assert.deepEqual(e.f, [], 'aucune fiche de remboursement');
+        assert.deepEqual(e.x, ['intention_annulation_sans_flux'], 'aucune exception du geste : la cliente a sa réponse');
+        assert.deepEqual(e.aTraiter, [], 'rien à traiter pour l\'équipe');
+        assert.deepEqual(e.t, ['F6:leve'], 'Futurlog a répondu : le F6 est levé (annulation_trop_tard)');
+        assert.deepEqual((e.suite as string[]).map((x) => x.replace(/:\d+:/, ':id:')), ['trop_tard:id:T13'], 'sujet de la réponse = événement de suite annoncé par T54');
+      }
+      assert.equal(p.m.envoyes.filter((x) => cas.some((c) => c.fil === x.filId)).length, 4, 'T54 et T13 pour chacune des deux clientes, rien d\'autre');
+    });
+    it('P5 trop tard, T13 : le second passage n\'écrit rien et ne renvoie rien', () => {
+      assert.deepEqual((etapes.second as Record<string, unknown>).ecritures, 0);
+      assert.deepEqual((etapes.second as Record<string, unknown>).cas, etapes.fin);
+    });
+    it('P5 trop tard, T13 : réclamation levée, les deux dossiers clos à J+31 de T13 après le message d\'une autre cliente', () => {
+      assert.deepEqual((etapes.clos as { clos: boolean; sans_reclamation: boolean }[]).map((x) => [x.clos, x.sans_reclamation]), [[true, true], [true, true]]);
     });
   });
 

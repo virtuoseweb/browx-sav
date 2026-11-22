@@ -594,6 +594,14 @@ describe('effetReel (H13 §3.3) : la phrase de la page dit ce qui se passe vraim
     assert.match(effetReel('reponse_base', { ...OUVERT, ...IA, position: 'auto', plafondJour: 10, plafondsBase: { parPassage: 5, parJour: 30 }, aujourdhui: 0, appelsBaseJour: 30 }).phrase, /30 rédactions sur 30/);
     assert.equal(code('reponse_base', { ...IA, position: 'auto', plafondJour: 10, plafondsBase: { parPassage: 5, parJour: 30 }, aujourdhui: 0, appelsBaseJour: 29 }), 'auto');
   });
+  it('revue de la vague 4 : annulation automatique, la phrase nomme la réponse « commande trop avancée » qui part seule après un « trop tard » ; à confirmer : non', () => {
+    const auto = effetReel('annulation', { ...OUVERT, position: 'auto', plafondJour: 5, aujourdhui: 1 });
+    assert.equal(auto.code, 'auto');
+    assert.match(auto.phrase, /5 par jour au plus \(aujourd’hui : 1\)/);
+    assert.match(auto.phrase, /Si Futurlog dit que c’est trop tard, la cliente reçoit seule la réponse « commande trop avancée » selon où en est la commande chez Futurlog ; sinon, la demande vous revient\./);
+    assert.doesNotMatch(effetReel('annulation', { ...OUVERT, position: 'confirme' }).phrase, /commande trop avancée/);
+    assert.doesNotMatch(effetReel('adresse', { ...OUVERT, position: 'auto', plafondJour: 5 }).phrase, /commande trop avancée/);
+  });
   it('H13, fin (§3.2 f) : réponse tirée de la base : plafond mensuel de dépense IA absent, atteint ou illisible = rien seul ; 80 % : seule', () => {
     for (const plafondIa of ['aucun', 'atteint', null, undefined] as const) {
       assert.equal(code('reponse_base', { position: 'auto', plafondJour: 30, plafondIa }), 'auto_sans_plafond_ia', String(plafondIa));

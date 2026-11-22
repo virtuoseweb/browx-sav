@@ -2,6 +2,7 @@
 // renderToStaticMarkup sur des lectures fixes (lib/reglages-rendu.spec.ts). Ce qui part seul (tête) et chaque rangée partagent les mêmes cartes.
 import { ACTIONS_CARTES, CLE_ACTION, carteAction } from '../../../lib/actions-reglages.ts';
 import { NAVIGATION } from '../../../lib/vocabulaire-equipe.ts';
+import type { ActionPhrases } from './formulaire-phrases.tsx';
 import type { Action } from './gabarits.tsx';
 import { PHRASE_ILLISIBLE, PHRASE_PAUSE, entree, partSeul, phraseDeTete, reponsesSeules } from './inventaire.ts';
 import type { LecturesReglages } from './lecture.ts';
@@ -9,7 +10,7 @@ import type { Contexte } from './rangees.tsx';
 import { SectionAdministration, SectionLimites, SectionPrepare, SectionSeul, SectionTextes, Sommaire, Tete } from './sections.tsx';
 import type { Retour } from './sections.tsx';
 
-export function VueReglages({ l, role, q, changer, lancer }: { l: LecturesReglages; role: 'equipe' | 'admin'; q: Retour; changer: Action; lancer: Action }) {
+export function VueReglages({ l, role, q, changer, changerPhrases, lancer }: { l: LecturesReglages; role: 'equipe' | 'admin'; q: Retour; changer: Action; changerPhrases: ActionPhrases; lancer: Action }) {
   if (l.r === null) {
     return (
       <div className="rg-page" data-vue="illisible">
@@ -24,7 +25,7 @@ export function VueReglages({ l, role, q, changer, lancer }: { l: LecturesReglag
   const part = pause ? [] : partSeul(l.etat.sujets, ACTIONS_CARTES.map((a) => ({
     action: a, libelle: entree(CLE_ACTION[a])?.libelle ?? a, ancre: entree(CLE_ACTION[a])?.ancre ?? a, code: cartes.get(CLE_ACTION[a])!.effet.code,
   })), reponsesSeules(r, undefined, l.relanceValidee === true, l.reclamationValidee === true));
-  const c: Contexte = { r, q, role, action: changer, etat: l.etat, cartes, usage: l.usage, depenseMois: l.depenseMois, relanceValidee: l.relanceValidee === true, reclamationValidee: l.reclamationValidee === true };
+  const c: Contexte = { r, q, role, action: changer, phrases: changerPhrases, etat: l.etat, cartes, usage: l.usage, depenseMois: l.depenseMois, relanceValidee: l.relanceValidee === true, reclamationValidee: l.reclamationValidee === true };
   return (
     <div className="rg-page" data-vue={role}>
       <Tete titre={NAVIGATION.reglages} phrase={pause ? PHRASE_PAUSE : phraseDeTete(part)} part={part} pause={pause}

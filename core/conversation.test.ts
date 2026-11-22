@@ -332,6 +332,9 @@ describe('échéances simulées (RELANCE-SIMULEE)', () => {
 describe('D10 : sujet d\'un e-mail de suite annoncé (sujetDeSuite)', () => {
   it('précédent « attente » de Futurlog (T54) ou « confirmation » d\'un événement (T53) : la clé de l\'événement', () => {
     assert.equal(sujetDeSuite('T54', 'modification_confirmee:7'), 'modification_confirmee:7');
+    assert.equal(sujetDeSuite('T54', 'trop_tard:7'), 'trop_tard:7', 'V5-T13-TROP-TARD : T13 après T54, sujet = événement de suite');
+    assert.equal(sujetDeSuite(null, 'trop_tard:7'), null);
+    assert.equal(sujetDeSuite('T57', 'trop_tard:7'), null, 'un e-mail qui n\'annonçait rien ne donne pas son sujet');
     assert.equal(sujetDeSuite('T53', 'feu_vert:12'), 'feu_vert:12');
     assert.equal(sujetDeSuite('T66', 'mail_futurlog:3'), null, 'accusé de réception : rien n\'est annoncé');
   });
@@ -349,7 +352,7 @@ describe('D10 : sujet d\'un e-mail de suite annoncé (sujetDeSuite)', () => {
     assert.equal(sujetDeSuite('T999', 'feu_vert:7'), null);
   });
   it('types de suite fermés : un message, une échéance, un événement inconnu ou sans référence ne deviennent jamais un sujet de suite', () => {
-    assert.deepEqual([...TYPES_SUITE], ['mail_futurlog', 'feu_vert', 'renvoi_cree', 'renvoi_expedie', 'modification_confirmee']);
+    assert.deepEqual([...TYPES_SUITE], ['mail_futurlog', 'feu_vert', 'renvoi_cree', 'renvoi_expedie', 'modification_confirmee', 'trop_tard']);
     assert.equal(sujetDeSuite('T54', 'message:m1'), null);
     assert.equal(sujetDeSuite('T54', 'echeance:x'), null);
     assert.equal(sujetDeSuite('T54', 'inconnu:1'), null);

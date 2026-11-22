@@ -23,6 +23,8 @@ import { decoderMontants } from '../connectors/shopify.ts';
 import { deverrouiller, ouvrir, verrouiller } from '../store/db.ts';
 import type { Base, BilanPassage, Observation } from '../store/db.ts';
 import { empreinteOmbre } from '../store/ombre-humain.ts';
+import { lireReglagesDuRouteur } from '../store/modeles.ts';
+import type { ReglagesRouteur } from '../store/modeles.ts';
 import type { LigneOmbre } from '../store/ombre-humain.ts';
 import type { LigneSimulation } from '../store/simulations.ts';
 import * as s from '../store/schema.ts';
@@ -37,7 +39,7 @@ import { CLE_FILS_REJOUES, OMBRE_FILS_DEPART, OMBRE_FILS_MAX, simulationsDeFils 
 import { etatsSimules } from '../store/simulations.ts';
 import { ETAT_SIMULE_VIDE } from './entree.ts';
 import type { EtatSimule } from './entree.ts';
-import { versionDuRouteur } from './passage.ts';
+import { parametresDesReglages, versionDuRouteur } from './passage.ts';
 import type { Sources } from './passage.ts';
 
 process.env.SAV_CLE_HACHAGE = 'cle-de-test-fictive-de-32-caracteres-au-moins';
@@ -878,6 +880,104 @@ describe('ombre : réponse tirée de la base de connaissance', () => {
 
 // --- Sur Postgres jetable ---
 
+// R10B-OMBRE-REGLAGE (= V2- = V4-) : l'ombre lit les réglages de décision du passage par la MÊME fonction (store/modeles.ts lireReglagesDuRouteur, jobs/passage.ts
+// parametresDesReglages) et route comme lui ; vrai executerOmbre, vrai executerPassage, vraies décisions du routeur ; seuls les systèmes externes sont doublés.
+const FERMES: ReglagesRouteur = {
+  piecesOuvertes: false, manqueParLignes: false, renvoiSurManque: false, moteurEnvoi: false, brouillonsOuverts: [], reglagesReponses: { reponseReclamation: false, clotureFormule: false },
+};
+describe('ombre : réglages de décision de la vague 3 (R10B-OMBRE-REGLAGE)', () => {
+  const AUTH = { 'authentication-results': 'mx.google.com; dmarc=pass (p=NONE) header.from=exemple.test' };
+  const manque: SortieClassifieur = { ...nonRecu, intention: 'erreur_preparation', numero: '15400', passages: ['il manque un produit dans ma commande'] };
+  // Un manque pur dans les lignes de Futurlog (deux unités commandées, une dans le colis), commande livrée en France la veille, voie 1 : fermé = commande_incomplete_r10,
+  // `manque_prouve_par_lignes` = T4, avec `renvoi_sur_manque_lignes` = T64 (article_manquant_renvoi).
+  function monterManque(reglages: ReglagesRouteur | undefined) {
+    const fil: FilGmail = { id: 'm', messages: [{ ...msg({ id: 'm-c1', texte: 'Bonjour, il manque un produit dans ma commande 15400.' }), entetes: { 'message-id': '<m-c1@exemple.test>', ...AUTH } }, equipe('m-e1')] };
+    const f = faux([cible('m')], { m: fil }, { classifier: () => ok(manque) });
+    f.src.sources.lireExpeditions = async () => [{
+      numero: '#15400', etat: 'Livrée', codeEtat: 90, lignesCommande: [{ codeProduit: 'PF0001', quantite: 2 }],
+      colis: [{ transporteur: 'CPR_STD', numeroSuivi: 'S1', urlSuivi: null, dateExpedition: '2026-11-03', etat: null, codeEtat: 90, lignes: [{ codeProduit: 'PF0001', quantite: 1 }] }],
+    }];
+    f.src.sources.lireErreursCommandes = async () => new Set<string>();
+    f.src.sources.commandeParNom = async (nom) => (nom === '#15400' ? { ...commande, pays: 'FR', livraisonLe: '2026-11-09T09:00:00Z' } : null);
+    if (reglages !== undefined) f.deps.reglages = async () => reglages;
+    return f;
+  }
+  const vue = (f: Faux) => f.simulations.map((x) => [x.route, x.codeMessage, x.motif]);
+
+  it('absent ou tout fermé : le routeur d\'avant (commande_incomplete_r10), version sans argument de plus', async () => {
+    for (const reglages of [undefined, FERMES]) {
+      const f = monterManque(reglages);
+      const versions: unknown[][] = [];
+      f.deps.version = async (...a: unknown[]) => { versions.push(a); return 'routeur-ombre'; };
+      assert.equal((await executerOmbre(f.deps, CHAINE)).issue, 'fait');
+      assert.deepEqual(vue(f), [['exception', null, 'commande_incomplete_r10']]);
+      assert.equal(versions[0]!.length, reglages === undefined ? 1 : 4, 'sans `reglages`, les arguments d\'avant');
+    }
+  });
+
+  it('manque_prouve_par_lignes ouvert : T4 ; avec renvoi_sur_manque_lignes : article_manquant_renvoi ; renvoi seul : T4 jamais, la commande reste incomplète (manque non prouvé)', async () => {
+    const lire = async (r: Partial<ReglagesRouteur>) => { const f = monterManque({ ...FERMES, ...r }); await executerOmbre(f.deps, CHAINE); return vue(f); };
+    assert.deepEqual(await lire({ manqueParLignes: true }), [['flux_3', 'T4', 'erreur_preparation_justificatifs']]);
+    assert.deepEqual(await lire({ manqueParLignes: true, renvoiSurManque: true }), [['flux_3', null, 'article_manquant_renvoi']]);
+    assert.deepEqual(await lire({ renvoiSurManque: true }), [['exception', null, 'commande_incomplete_r10']]);
+  });
+
+  it('brouillons_ouverts : T21 choisi par le moteur est route du jour seulement si son code est ouvert (fermé par défaut)', async () => {
+    const lire = async (ouverts: string[]) => {
+      const fil: FilGmail = { id: 'b', messages: [{ ...msg({ id: 'b-c1', texte: 'Bonjour, avez-vous un magasin où je peux venir acheter vos produits directement ?', objet: 'Question' }), entetes: { 'message-id': '<b-c1@exemple.test>', ...AUTH } }, equipe('b-e1')] };
+      const f = faux([cible('b')], { b: fil }, { classifier: () => ok({ ...nonRecu, intention: 'autre_sav', passages: ['avez-vous un magasin'] }) });
+      f.src.sources.choisirModele = (message, liste) => choisirModele({ messages: { async create() {
+        return { stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify({ modele: 'T21', citations: ['avez-vous un magasin'], confiance: 'haute' }) }], usage: { input_tokens: 10, output_tokens: 5 } };
+      } } }, message, liste, { maxAttempts: 1, sleep: async () => {} });
+      f.deps.moteur = async () => ({ ouvert: true, valides: new Set(['T21']), plafondMensuelAtteint: false });
+      f.deps.reglages = async () => ({ ...FERMES, brouillonsOuverts: ouverts });
+      await executerOmbre(f.deps, CHAINE);
+      return f.simulations.map((x) => [x.route, x.routeAujourdhui, x.codeMessage, x.etape]);
+    };
+    assert.deepEqual(await lire([]), [['modele_brow_x', 'exception', 'T21', 'moteur_choix']]);
+    assert.deepEqual(await lire(['T21']), [['modele_brow_x', 'modele_brow_x', 'T21', 'moteur_choix']]);
+    assert.deepEqual(await lire(['T20']), [['modele_brow_x', 'exception', 'T21', 'moteur_choix']], 'un autre code ouvert n\'ouvre pas T21');
+  });
+
+  it('interrupteur des pièces : lu par `reglages` (une fois), jamais par `lecturePieces` quand `reglages` est posé ; il règle la version', async () => {
+    const f = monterManque({ ...FERMES, piecesOuvertes: true });
+    const lus: string[] = [];
+    f.deps.lecturePieces = async () => { lus.push('pieces'); return false; };
+    const versions: unknown[][] = [];
+    f.deps.version = async (...a: unknown[]) => { versions.push(a); return 'routeur-ombre'; };
+    await executerOmbre(f.deps, CHAINE);
+    assert.deepEqual(lus, []);
+    assert.equal(versions[0]![0], true);
+  });
+
+  it('parametresDesReglages : les quatre réglages de décision, tels que lus (moteur_envoi reste hors des paramètres)', () => {
+    const r: ReglagesRouteur = { piecesOuvertes: true, manqueParLignes: true, renvoiSurManque: true, moteurEnvoi: true, brouillonsOuverts: ['T21'], reglagesReponses: { reponseReclamation: true, clotureFormule: true } };
+    assert.deepEqual(parametresDesReglages(r), { reglagesReponses: { reponseReclamation: true, clotureFormule: true }, manqueParLignes: true, renvoiSurManque: true, brouillonsOuverts: ['T21'] });
+    assert.deepEqual(parametresDesReglages(FERMES), { reglagesReponses: { reponseReclamation: false, clotureFormule: false }, manqueParLignes: false, renvoiSurManque: false, brouillonsOuverts: [] });
+    for (const un of [{ reglagesReponses: { reponseReclamation: true, clotureFormule: false } }, { reglagesReponses: { reponseReclamation: false, clotureFormule: true } }]) {
+      assert.notDeepEqual(parametresDesReglages({ ...FERMES, ...un }), parametresDesReglages(FERMES));
+    }
+  });
+
+  it('empreinteOmbre : chaque réglage ouvert change la version, tout fermé laisse l\'empreinte d\'avant ; moteur_envoi n\'y entre pas (il ne change que la date d\'envoi)', async () => {
+    const baseDe = { select: () => {
+      const fin = Object.assign(Promise.resolve([]), { orderBy: async () => [], groupBy: async () => [] });
+      return { from: () => ({ where: () => fin }) };
+    } } as never;
+    const v = (r?: ReglagesRouteur) => empreinteOmbre(baseDe, false, undefined, false, r);
+    const avant = await v();
+    assert.equal(await v(FERMES), avant, 'tout fermé : l\'empreinte d\'avant');
+    const ouvertures: Partial<ReglagesRouteur>[] = [
+      { manqueParLignes: true }, { renvoiSurManque: true }, { brouillonsOuverts: ['T21'] }, { brouillonsOuverts: ['T20', 'T21'] },
+      { reglagesReponses: { reponseReclamation: true, clotureFormule: false } }, { reglagesReponses: { reponseReclamation: false, clotureFormule: true } },
+    ];
+    const versions = new Set<string>([avant]);
+    for (const o of ouvertures) versions.add(await v({ ...FERMES, ...o }));
+    assert.equal(versions.size, ouvertures.length + 1, 'sept versions distinctes');
+    assert.equal(await v({ ...FERMES, moteurEnvoi: true }), avant);
+  });
+});
+
 const BRUTE = process.env.SAV_TEST_DATABASE_URL;
 const URL_BASE = BRUTE && /^postgres(ql)?:\/\/[^/]*@(localhost|127\.0\.0\.1)(:\d+)?\//.test(BRUTE) ? BRUTE : undefined;
 const RACINE = fileURLToPath(new URL('..', import.meta.url));
@@ -1283,5 +1383,62 @@ describe('route d\'ombre sur Postgres (depsReelles, vrai stockage)', { skip: URL
         rmSync(dossier, { recursive: true, force: true });
       }
     })();
+  });
+
+  // R10B-OMBRE-REGLAGE : la lecture réelle (la fonction même de main) et l'ombre de bout en bout sur le vrai stockage, réglages posés en base.
+  const OUVERTS: [string, string][] = [
+    ['manque_prouve_par_lignes', 'oui'], ['renvoi_sur_manque_lignes', 'oui'], ['geste_renvoi', 'confirme'], ['renvois_max_par_jour', '5'],
+    ['renvois_valeur_max_jour_centimes', '10000'], ['renvois_max_par_demandeur_90_jours', '2'], ['moteur_actif', 'oui'], ['moteur_envoi', 'envoi'],
+    ['brouillons_ouverts', 'T21,T22'], ['reponse_reclamation_en_cours', 'auto'], ['cloture_sur_remerciement', 'auto'], ['lecture_pieces_active', 'non'],
+  ];
+  it('lireReglagesDuRouteur : tout fermé en base vide ; chaque réglage posé est lu ; une position illisible lève (jamais une position supposée)', async () => {
+    assert.deepEqual(await lireReglagesDuRouteur(base.db), { ...FERMES, piecesOuvertes: true });
+    for (const [cle, valeur] of OUVERTS) await base.db.insert(s.parametres).values({ cle, valeur });
+    assert.deepEqual(await lireReglagesDuRouteur(base.db), {
+      piecesOuvertes: false, manqueParLignes: true, renvoiSurManque: true, moteurEnvoi: true, brouillonsOuverts: ['T21', 'T22'], reglagesReponses: { reponseReclamation: true, clotureFormule: true },
+    });
+    await base.sql`update parametres set valeur = 'peut-etre' where cle = 'cloture_sur_remerciement'`;
+    await assert.rejects(lireReglagesDuRouteur(base.db), /deux positions : valeur inconnue/);
+  });
+
+  it('ombre sur base réelle, réglages ouverts en base : la simulation route comme le passage (T4, puis T64), sous une version qui change ; aucune écriture dehors', async () => {
+    const id = await decisionReelle('m', 'm-c1');
+    await base.db.insert(s.parametres).values({ cle: 'ombre_humain_active', valeur: 'oui' });
+    const AUTH = { 'authentication-results': 'mx.google.com; dmarc=pass (p=NONE) header.from=exemple.test' };
+    const fil: FilGmail = { id: 'm', messages: [{ ...msg({ id: 'm-c1', texte: 'Bonjour, il manque un produit dans ma commande 15400.' }), entetes: { 'message-id': '<m-c1@exemple.test>', ...AUTH } }, equipe('m-e1')] };
+    const src = sourcesFaux({ m: fil }, () => ok({ ...nonRecu, intention: 'erreur_preparation', numero: '15400', passages: ['il manque un produit dans ma commande'] }));
+    src.sources.lireExpeditions = async () => [{
+      numero: '#15400', etat: 'Livrée', codeEtat: 90, lignesCommande: [{ codeProduit: 'PF0001', quantite: 2 }],
+      colis: [{ transporteur: 'CPR_STD', numeroSuivi: 'S1', urlSuivi: null, dateExpedition: '2026-11-03', etat: null, codeEtat: 90, lignes: [{ codeProduit: 'PF0001', quantite: 1 }] }],
+    }];
+    src.sources.lireErreursCommandes = async () => new Set<string>();
+    src.sources.commandeParNom = async (nom) => (nom === '#15400' ? { ...commande, pays: 'FR', livraisonLe: '2026-11-09T09:00:00Z' } : null);
+    const lancer = () => executerOmbre({ ...depsReelles(base, BOITE, async () => src.sources, () => {}), maintenant: () => MAINTENANT }, CHAINE);
+    const simu = async () => (await base.sql`select route, code_message, motif, version_ombre from simulations order by id`).map((x) => [x.route, x.code_message, x.motif, x.version_ombre as string]);
+    const HORS = ['routes_ombre', 'essais_ombre', 'passages', 'sous_categories', 'simulations', 'appels_ia', 'gestes', 'parametres'];
+    // 1. Fermé (défaut) : commande_incomplete_r10, version d'avant.
+    assert.equal((await lancer()).issue, 'fait');
+    const fermee = versionDuRouteur(undefined, await empreinteOmbre(base.db, true, undefined, false, { ...FERMES, piecesOuvertes: true }));
+    assert.deepEqual(await simu(), [['exception', null, 'commande_incomplete_r10', fermee]]);
+    assert.equal(fermee, versionDuRouteur(undefined, await empreinteOmbre(base.db)), 'tout fermé : la version d\'avant');
+    // 2. Manque ouvert par l'administration, par le verbe du magasin : T4, nouvelle version, cible reprise.
+    await base.sql`delete from essais_ombre`;
+    const { changerReglage } = await import('../store/reglages.ts');
+    await changerReglage(base.db, { auteur: 'admin@browx.example', role: 'admin', cle: 'manque_prouve_par_lignes', valeur: 'oui', confirme: true, panneau: true, verifie: true });
+    const avant = await etat(HORS);
+    assert.equal((await lancer()).issue, 'fait');
+    assert.deepEqual(await etat(HORS), avant, 'aucune autre table écrite');
+    const rows = await simu();
+    assert.deepEqual(rows.map((x) => x.slice(0, 3)), [['exception', null, 'commande_incomplete_r10'], ['flux_3', 'T4', 'erreur_preparation_justificatifs']]);
+    assert.notEqual(rows[0]![3], rows[1]![3]);
+    // 3. Renvoi sur manque ouvert (position du renvoi non coupée, trois plafonds posés) : T64 ; la fiche de geste née est simulée, jamais exécutable.
+    await base.sql`delete from essais_ombre`;
+    for (const [cle, valeur] of OUVERTS.filter(([c]) => ['renvoi_sur_manque_lignes', 'geste_renvoi', 'renvois_max_par_jour', 'renvois_valeur_max_jour_centimes', 'renvois_max_par_demandeur_90_jours'].includes(c))) await base.db.insert(s.parametres).values({ cle, valeur });
+    assert.equal((await lancer()).issue, 'fait');
+    assert.deepEqual((await simu()).map((x) => x[2]).sort(), ['article_manquant_renvoi', 'commande_incomplete_r10', 'erreur_preparation_justificatifs']);
+    const { gestesAExecuter } = await import('../store/gestes.ts');
+    assert.deepEqual(await gestesAExecuter(base.db), [], 'jamais lue par l\'exécuteur');
+    assert.deepEqual(Object.keys(src.appels).filter((m) => !['listerFils', 'lireFil', 'lireExpeditions', 'commandeParNom', 'commandesDuClient', 'classifier', 'suiviDeCommande'].includes(m)), [], 'lectures seulement');
+    assert.ok(id > 0);
   });
 });

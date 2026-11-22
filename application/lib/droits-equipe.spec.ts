@@ -31,7 +31,18 @@ describe('droits de l\'équipe (lot L15)', () => {
     assert.match(corps(s, 'leverEnvoi'), /role/);
   });
   it('l\'arrêt, les modes et les disjoncteurs : changer() passe toujours par changerReglage (sens de sûreté, droit admin vérifié par le magasin)', () => {
-    assert.match(corps(lire('reglages/commandes-reglages.ts'), 'changer'), /changerReglage\(base\(\)\.db, \{\s*auteur: adresse, role,/);
+    const src = lire('reglages/commandes-reglages.ts');
+    // Le geste commun (`appliquer`) relit la session et appelle le magasin ; `changer` et `changerPhrases` (formulaire à état) n'ont que lui pour écrire.
+    // `appliquer` n'est pas exportée : une fonction exportée d'un fichier « use server » serait une action postable.
+    assert.doesNotMatch(src, /export (async )?function appliquer/);
+    const geste = src.slice(src.indexOf('async function appliquer('), src.indexOf('export async function changer('));
+    assert.ok(geste.length > 100);
+    assert.match(geste, /await membre\(\)/);
+    assert.match(geste, /changerReglage\(base\(\)\.db, \{\s*auteur: adresse, role,/);
+    for (const nom of ['changer', 'changerPhrases']) {
+      assert.match(corps(src, nom), /await appliquer\(f\)/, nom);
+      assert.doesNotMatch(corps(src, nom), /changerReglage\(/, nom);
+    }
   });
 });
 

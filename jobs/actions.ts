@@ -392,6 +392,9 @@ export interface IssueGeste {
   ticket?: { id: number; issue: IssueTicket };
   exception?: ExceptionEnvoi;
   reponse?: LigneEnvoi;
+  // Revue de la vague 4 : exception écrite dans la même transaction si la réponse ne se planifie pas (une ligne du même fil et du même code, non reprenable,
+  // existe déjà : T13 du routeur partie, prévue ou ambiguë). Jamais deux réponses, jamais un geste sans suite visible.
+  exceptionSiNonPlanifiee?: ExceptionEnvoi;
 }
 export interface ReponseGesteDue {
   ligne: LigneDue; // codeMessage : un code nouveau (T54, T58), hors de CodeMessage ; rendu par rendreNouveauDe
@@ -461,7 +464,7 @@ export interface OutilsGestes {
 }
 
 // Réponses d'un geste : modèle, clic qui vaut « texte vu » (§8.8 : le clic du geste pour T54, le constat pour T58) et événement de suite (D10).
-interface ReponseDeGeste { code: CodeNouveau; vu: 'confirme' | 'constat' | 'remboursement' | 'renvoi'; evenement: (geste: number) => string | null }
+interface ReponseDeGeste { code: CodeNouveau | 'T13'; vu: 'confirme' | 'constat' | 'remboursement' | 'renvoi'; evenement: (geste: number) => string | null }
 const REPONSES_GESTE: Readonly<Record<string, ReponseDeGeste>> = {
   'ticket_f6:accepte': { code: 'T54', vu: 'confirme', evenement: () => null },
   'attente_constat_f7:futurlog_fait': { code: 'T58', vu: 'constat', evenement: (id) => `modification_confirmee:${id}` },
@@ -476,10 +479,16 @@ const REPONSES_RENVOI: readonly [string, ReponseDeGeste & { type: TypeGeste }][]
   ['T64', { code: 'T64', vu: 'renvoi', evenement: (id) => `renvoi_cree:${id}`, type: 'renvoi' }], // lot V2 : même suite que T47, pour le renvoi préparé par le service
   ['T48', { code: 'T48', vu: 'renvoi', evenement: (id) => `renvoi_expedie:${id}`, type: 'renvoi' }],
 ];
+// T13 « trop tard » après F6 (V5-T13-TROP-TARD, h12/auto-validations.md D-V5) : T13 est un code du routeur (CodeMessage), pas un code nouveau ; sa ligne de geste se
+// reconnaît à la décision qui la porte (celle du geste, jamais une décision T13 du routeur). Jamais de « texte vu » : la fiche ne montre pas ce texte, donc seule la
+// position automatique de l'annulation l'envoie (porteDe(..., false)) ; suite annoncée par T54 : événement `trop_tard:<geste>` (migration 0059).
+const REPONSE_T13_TROP_TARD: ReponseDeGeste & { type: TypeGeste } = { code: 'T13', vu: 'constat', evenement: (id) => `trop_tard:${id}`, type: 'annulation' };
+export const estT13DeGeste = (l: { codeMessage: string; codeDecision?: string | null }): boolean => l.codeMessage === 'T13' && l.codeDecision !== 'T13';
 const REPONSE_PAR_CODE: ReadonlyMap<string, ReponseDeGeste & { type: TypeGeste }> = new Map([
   ['T54', { ...REPONSES_GESTE['ticket_f6:accepte']!, type: 'annulation' as const }],
   ['T58', { ...REPONSES_GESTE['attente_constat_f7:futurlog_fait']!, type: 'adresse' as const }],
   ['T53', { ...REPONSE_T53, type: 'annulation' as const }],
+  ['T13', REPONSE_T13_TROP_TARD],
   ...REPONSES_RENVOI,
 ]);
 
@@ -1060,7 +1069,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
   // `geste` (H12 b, lot D) : réponse d'un geste (code nouveau, rendu par rendreNouveauDe), sous la porte du geste (core/gestes.ts porteReponseGeste) à
   // la place des réglages d'un flux, avec la clé de son événement (D10). Tous les autres contrôles restent : fenêtre, fil relu, destinataire, prénom,
   // frères, réservation de la conversation, intention avant l'appel.
-  async function executerUn(l: LigneDue, instant: Date, geste?: { code: CodeNouveau; evenement: string | null; porte: () => Promise<PorteReponse>; variables?: Record<string, string> }): Promise<void> {
+  async function executerUn(l: LigneDue, instant: Date, geste?: { code: CodeNouveau | 'T13'; evenement: string | null; porte: () => Promise<PorteReponse>; variables?: Record<string, string>; siFermee?: ExceptionEnvoi }): Promise<void> {
     const code = l.codeMessage;
     const estBase = (code as string) === 'BASE'; // K8 : réponse tirée de la base, relue par son id ci-dessous
     // Annulation sans envoi : exception du fil, sauf `nouveau_message` d'une ligne du routeur (le message arrivé fait revoir le fil au passage suivant).
@@ -1203,7 +1212,9 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
         const b = await rendreBase(l, prenom, message);
         if (typeof b === 'string') return annuler(`base_${b}`);
         rendu = b;
-      } else rendu = geste !== undefined
+      } else rendu = geste !== undefined && geste.code === 'T13'
+        ? rendreMessageDe('T13', await modeles('T13'), { prenom, numero_commande: l.commande, variante: null, transporteur: null, colis: 0, lien_suivi: null })
+        : geste !== undefined && geste.code !== 'T13'
         ? rendreNouveauDe(geste.code, await modeles(geste.code), { prenom, numero_commande: l.commande, transporteur: transporteurNomme, ...geste.variables })
         : relance ? rendreNouveauDe(code as unknown as CodeNouveau, await modeles(code as unknown as CodeNouveau), { prenom, numero_commande: l.commande }) // défaut 7
         : rendreMessageDe(code, await modeles(code), {
@@ -1222,6 +1233,15 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       const p = await geste.porte();
       if (!p.ouverte) {
         if (p.motif === 'arret') coupe = true;
+        // Revue de la vague 4 : une réponse sans « texte vu » (T13 d'un geste) ne repartira que si la porte se rouvre seule ; fermée pour un autre motif que
+        // l'arrêt ou un passage hors envoi, elle est annulée avec l'exception du geste, tout de suite (jamais l'attente muette jusqu'à envoi_perime).
+        if (geste.siFermee !== undefined && p.motif !== 'arret' && p.motif !== 'mode_passage') {
+          await o.depot.annulerEtException(l.id, `porte_${p.motif}`, geste.siFermee);
+          compter('exception_envoi');
+          compter('envoi_annule');
+          journal(`fil ${hacherId(l.filId)} : envoi ${code} annulé (porte_${p.motif})`);
+          return;
+        }
         return void compter(`reponse_geste_porte_${p.motif}`);
       }
     } else {
@@ -1532,10 +1552,17 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
   }, vu);
 
   // Ligne `envois` d'une réponse de geste : même forme qu'une ligne du routeur ; le code (nouveau) est hors de CodeMessage, la colonne n'a pas de CHECK.
-  const ligneReponse = (g: GesteAExecuter, code: CodeNouveau, transporteur: string | null, passageId: number): LigneEnvoi => ({
+  const ligneReponse = (g: GesteAExecuter, code: CodeNouveau | 'T13', transporteur: string | null, passageId: number): LigneEnvoi => ({
     passageId, decisionId: g.decisionId, filId: g.filId, messageGmail: g.messageGmail, codeMessage: code as unknown as CodeMessage, modele: fichierDuModele(code),
     messageId: nouveauMessageId(o.boite), demandeurHache: g.demandeurHache, commande: g.commande, auPlusTot: o.outils.horloge(), transporteur, colis: null, prenomHache: null,
   });
+  // V5-T13-TROP-TARD : « trop tard » chez Futurlog après la demande d'annulation F6. T13 est planifiée seulement si la porte de l'annulation est ouverte à
+  // l'instant (position automatique, envoi réel, arrêt levé…) ET si le suivi relu l'admet (30 colisée, 40, 55, 60 : suiviPermis, comme le routeur) ; sinon
+  // l'exception d'aujourd'hui, une seule fois (jamais les deux). Aucune ligne `envois` quand la porte est fermée.
+  const portePourTropTard = (r: ReglagesGeste): boolean => porteDe(r, false).ouverte;
+  const reponseTropTard = (g: Gestes, geste: GesteAExecuter, r: ReglagesGeste, s: SuiviRelu | null): { reponse: LigneEnvoi; exceptionSiNonPlanifiee: ExceptionEnvoi } | null =>
+    geste.type === 'annulation' && portePourTropTard(r) && s !== null && suiviPermis('T13', s).ok
+      ? { reponse: ligneReponse(geste, 'T13', null, g.passageId), exceptionSiNonPlanifiee: exceptionGeste(geste, 'trop_tard') } : null;
 
   // Faits relus juste avant l'appel (§8.2) : fil (Gmail, état en base, conversation), suivi Futurlog, commande Shopify. null : une lecture a échoué, le
   // geste attend le passage suivant ; un refus d'accès est relancé. 'introuvable' : commande absente de Shopify.
@@ -1680,9 +1707,11 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       if (constat === null) return void compter('geste_attente_futurlog');
       const suite = etapeSuivante(etape, constat);
       compter(`geste_constat_suivi_${constat}`);
+      const t13 = suite.etat === 'trop_tard' ? reponseTropTard(g, geste, r, s) : null;
+      if (t13 !== null) compter('geste_trop_tard_t13_planifiee');
       return issueGeste(g, geste, {
         apres: constat === 'futurlog_trop_tard' ? { ...suite, constatService: constat } : suite,
-        ...(suite.etat === 'trop_tard' ? { exception: exceptionGeste(geste, 'trop_tard') } : {}),
+        ...(suite.etat === 'trop_tard' ? (t13 !== null ? t13 : { exception: exceptionGeste(geste, 'trop_tard') }) : {}),
       });
     }
     // 2. Constat d'une personne sur la réponse de Futurlog (FORMULES vide) : aucune écriture dehors, la suite et sa réponse planifiée.
@@ -1712,9 +1741,21 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
         if (transporteur === null || nomTransporteur(transporteur) === null) return issueGeste(g, geste, { apres: suite });
         suite = etapeSuivante('attente_transporteur', 'transporteur_connu');
       }
+      // V5-T13-TROP-TARD : « Futurlog dit que c'est trop tard » cliqué par une personne : T13 sous la même porte, le suivi relu seulement si la porte est ouverte.
+      let t13: { reponse: LigneEnvoi; exceptionSiNonPlanifiee: ExceptionEnvoi } | null = null;
+      if (suite.etat === 'trop_tard' && etape === 'attente_constat_f6' && portePourTropTard(r)) {
+        try {
+          t13 = reponseTropTard(g, geste, r, await o.outils.suivi(geste.commande));
+        } catch (e) {
+          if (e instanceof ErreurAuthFuturlog) throw e;
+          return void compter('geste_lecture_suivi_en_echec');
+        }
+        if (t13 !== null) compter('geste_trop_tard_t13_planifiee');
+      }
       return issueGeste(g, geste, {
         apres: suite,
-        ...(suite.etat === 'trop_tard' ? { exception: exceptionGeste(geste, 'trop_tard') } : {}),
+        ...(suite.etat === 'trop_tard' && t13 === null ? { exception: exceptionGeste(geste, 'trop_tard') } : {}),
+        ...(t13 !== null ? t13 : {}),
         ...(reponse === undefined ? {} : { reponse: ligneReponse(geste, reponse.code, transporteur, g.passageId) }),
       });
     }
@@ -2247,6 +2288,14 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
         await executerUn(ligne, instant, { code: d.code, evenement: d.evenement(geste.id), porte: async () => porteDe(await g.depot.reglages('renvoi'), vuRenvoi), variables });
         continue;
       }
+      if (d.code === 'T13') {
+        // V5-T13-TROP-TARD : jamais de « texte vu » (la fiche ne montre pas ce texte) ; la porte de l'annulation, relue ici, décide seule (automatique mesuré).
+        await executerUn(ligne, instant, {
+          code: d.code, evenement: d.evenement(geste.id), porte: async () => porteDe(await g.depot.reglages(geste.type), false),
+          siFermee: exceptionGeste({ id: geste.id, filId: ligne.filId, demandeurHache: ligne.demandeurHache }, 'trop_tard'),
+        });
+        continue;
+      }
       const vu = d.vu === 'confirme' ? geste.confirmePar !== null : geste.constatPar !== null;
       await executerUn(ligne, instant, { code: d.code, evenement: d.evenement(geste.id), porte: async () => porteDe(await g.depot.reglages(geste.type), vu) });
     }
@@ -2504,7 +2553,7 @@ export function depotReel(db: Db, passageId: number, versionRouteur: string): De
     // Réponses d'un geste (codes nouveaux, H12 b) exclues : traiterGestes seul les envoie, sous la porte du geste (executerUn les annulerait, flux_inconnu).
     async dus(maintenant) {
       // Lot L5 : les relances de la cliente (T24, T27, codes nouveaux) passent par executerUn (flux de leur question, porteRelance).
-      return (await requeteEnvoisDus(db, maintenant)).filter((l) => !estCodeNouveau(l.codeMessage) || estCodeRelance(l.codeMessage)).map((l) => ({ ...l, auPlusTot: l.auPlusTot! })) as LigneDue[];
+      return (await requeteEnvoisDus(db, maintenant)).filter((l) => (!estCodeNouveau(l.codeMessage) || estCodeRelance(l.codeMessage)) && !estT13DeGeste(l)).map((l) => ({ ...l, auPlusTot: l.auPlusTot! })) as LigneDue[];
     },
     reglages: (flux) => reglagesAvantEcriture(db, flux),
     async nosDuFil(filId) {
@@ -2740,22 +2789,25 @@ export function depotGestesReel(db: Db, passageId: number, versionRouteur: strin
         const change = await avancerGeste(tx, i.geste.id, i.geste, i.apres, new Date());
         // Lot V5 (P5-F6) : une annulation faite (cancelledAt relu) règle le ticket F6 qui l'a demandée ; sans cette levée, le ticket restait `cree` pour toujours
         // (réclamation ouverte, dossier jamais clos à J+31). Seul le F6 de la commande du geste, dans la même transaction que l'issue ; aucun appel dehors.
-        if (change && i.apres.etat === 'fait') {
+        if (change && (i.apres.etat === 'fait' || i.apres.etat === 'trop_tard')) {
           const [ge] = await tx.select({ type: tableGestes.type, dossierId: tableGestes.dossierId, commande: tableGestes.commande }).from(tableGestes).where(eq(tableGestes.id, i.geste.id));
           if (ge?.type === 'annulation') {
             const ouverts = await tx.select({ id: tableTickets.id }).from(tableTickets)
               .where(and(eq(tableTickets.dossierId, ge.dossierId), eq(tableTickets.commande, ge.commande), eq(tableTickets.codeAction, 'F6'), eq(tableTickets.statut, 'cree')));
-            await leverReclamation(tx, { dossierId: ge.dossierId, ids: ouverts.map((t) => t.id), detail: 'annulation_faite', le: new Date() });
+            await leverReclamation(tx, { dossierId: ge.dossierId, ids: ouverts.map((t) => t.id), detail: i.apres.etat === 'fait' ? 'annulation_faite' : 'annulation_trop_tard', le: new Date() });
           }
         }
         if (i.exception !== undefined) await ecrireDecision(tx, decisionException(i.exception, passageId, versionRouteur));
-        if (change && i.reponse !== undefined) await requetePlanifierEnvoi(tx, i.reponse);
+        if (change && i.reponse !== undefined) {
+          const planifiee = await requetePlanifierEnvoi(tx, i.reponse);
+          if (planifiee.length === 0 && i.exceptionSiNonPlanifiee !== undefined) await ecrireDecision(tx, decisionException(i.exceptionSiNonPlanifiee, passageId, versionRouteur));
+        }
         return change;
       });
     },
     async reponsesDues(maintenant) {
       // Une relance (code nouveau) n'est pas la réponse d'un geste : sans ce filtre, elle serait annulée `reponse_sans_geste` avec une exception.
-      const lignes = (await requeteEnvoisDus(db, maintenant)).filter((l) => estCodeNouveau(l.codeMessage) && !estCodeRelance(l.codeMessage)).map((l) => ({ ...l, auPlusTot: l.auPlusTot! })) as LigneDue[];
+      const lignes = (await requeteEnvoisDus(db, maintenant)).filter((l) => (estCodeNouveau(l.codeMessage) && !estCodeRelance(l.codeMessage)) || estT13DeGeste(l)).map((l) => ({ ...l, auPlusTot: l.auPlusTot! })) as LigneDue[];
       const gestes = await gestesDesFils(db, [...new Set(lignes.map((l) => l.filId))]);
       return lignes.map((ligne) => {
         const type = REPONSE_PAR_CODE.get(ligne.codeMessage)?.type;
