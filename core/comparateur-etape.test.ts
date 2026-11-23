@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
   actionsDeLEquipe, actionsDuService, comparerEtape, comparerEtapeEnCode, comparerParIa, contenuComparateur, etapeApresIa, serviceMuet, STATUTS_ETAPE,
-  CAUSES_ETAPE, SYSTEME_COMPARATEUR,
+  CAUSES_ETAPE, SYSTEME_COMPARATEUR, sousMasque,
 } from './comparateur-etape.ts';
 import type { EtapeComparee, ServiceEtape, SortieComparateur } from './comparateur-etape.ts';
 import { GESTES_EQUIPE, PROCESSUS_EQUIPE } from './juge-concordance.ts';
@@ -71,6 +71,17 @@ describe('comparateur par étape : décision en code', () => {
       assert.deepEqual([e.statut, e.cause, e.rougeMasque], ['non_mesurable', 'fait_masque', true], JSON.stringify(faitsMasques));
     }
     assert.equal(enCode(service({ faitsMasques: ['expedition_non_datee'] }), juge(), 'T1').etape.statut, 'vert');
+  });
+
+  it('masque d\'expédition sur un flux qui ne lit aucune expédition (T15, question produit) : le rouge reste rouge ; tout autre masque, des masques non relevés ou un autre flux le cachent', () => {
+    const j = juge({ processus: 'remboursement', gestes: ['remboursement_fait'] });
+    const rouge = enCode(service(), j).etape;
+    assert.equal(rouge.statut, 'rouge');
+    const statut = (codeMessage: string, faitsMasques: string[] | null) => sousMasque(rouge, service({ codeMessage, faitsMasques })).statut;
+    assert.equal(statut('T15', ['futurlog_non_date', 'futurlog_posterieur', 'expedition_non_datee']), 'rouge');
+    assert.equal(statut('T15', ['futurlog_non_date', 'commande_posterieure']), 'non_mesurable');
+    assert.equal(statut('T15', null), 'non_mesurable');
+    assert.equal(statut('T1', ['futurlog_non_date']), 'non_mesurable');
   });
 
   it('le code ne tranche pas : divergence bénigne, réponse à côté face à un texte libre, modèle appris sans issue connue → repli ; sinon jamais', () => {

@@ -18,8 +18,9 @@ import type { ClassifyOptions, ClassifierClient } from './classify.ts';
 import { executerStructure, MODELE_B } from './classifieurs.ts';
 import type { ResultatStructure } from './classifieurs.ts';
 import type { SortieJuge } from './juge-concordance.ts';
+import { FLUX_DU_CODE } from './flux.ts';
 
-export const VERSION_COMPARATEUR = 'comparateur-1';
+export const VERSION_COMPARATEUR = 'comparateur-2'; // 2 (2026-11-23) : un masque d'expédition ne cache plus un rouge d'un flux qui ne lit aucune expédition
 export const MODELE_COMPARATEUR = MODELE_B; // Sonnet 5.5, comme le juge
 export const TEXTE_MAX_COMPARATEUR = 6000;
 
@@ -101,9 +102,20 @@ const etape = (statut: StatutEtape, cause: CauseEtape | null, as: ActionMesuree[
 });
 
 // Un rouge qui a lu un fait masqué (ou dont les masques ne sont pas relevés) n'est jamais rouge : non mesurable, compté à part.
+// Exception mesurée au rejeu ref1 (2026-11-23) : 9 désaccords sur 10 étaient la réponse d'attente d'une question produit (T15), écartés pour un état
+// d'expédition que cette réponse ne lit jamais (aucun n° de commande). Pour un code d'un flux qui ne lit aucune expédition, les masques d'expédition
+// ne comptent pas ; tout autre masque (commande postérieure, remboursement non daté…) et des masques non relevés (null) cachent toujours le rouge.
+const MASQUES_EXPEDITION: ReadonlySet<string> = new Set(['futurlog_non_date', 'futurlog_posterieur', 'expedition_non_datee']);
+const FLUX_SANS_EXPEDITION: ReadonlySet<string> = new Set(['question_produit', 'partenariat', 'facture', 'professionnel', 'formation', 'code_promo_fidelite', 'frais_retour', 'livraison_avant_achat']);
+const masquesQuiComptent = (s: ServiceEtape): readonly string[] | null => {
+  if (s.faitsMasques === null) return null;
+  const flux = s.route === 'modele_brow_x' && s.codeMessage !== null ? FLUX_DU_CODE[s.codeMessage] ?? null : null;
+  return flux !== null && FLUX_SANS_EXPEDITION.has(flux) ? s.faitsMasques.filter((m) => !MASQUES_EXPEDITION.has(m)) : s.faitsMasques;
+};
 export function sousMasque(e: EtapeComparee, s: ServiceEtape): EtapeComparee {
   if (e.statut !== 'rouge') return e;
-  if (s.faitsMasques !== null && s.faitsMasques.length === 0) return e;
+  const masques = masquesQuiComptent(s);
+  if (masques !== null && masques.length === 0) return e;
   return { ...e, statut: 'non_mesurable', cause: 'fait_masque', memeFinalite: null, resolutionCorrecte: null, rougeMasque: true };
 }
 
