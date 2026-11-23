@@ -18,6 +18,7 @@ import { donneesPersonnelles } from './modeles.ts';
 import { AVEC_COMMANDE, INFO, SANS_COMMANDE } from './route/catalogue.ts';
 import type { FicheModele } from './route/catalogue.ts';
 import { lire } from './route/lexiques.ts';
+import { consigneLue, estAutomate, filHumain, nonAuthentifie } from './exclusions-dures.ts';
 import type { Entree, FaitsReprise, Intention, Sortie } from './route/types.ts';
 
 export const MODELE_REDACTION = MODELE_B; // claude-sonnet-5-5, comme la proposition et la base
@@ -89,19 +90,8 @@ export function faitsDisponibles(entree: Entree, f: FaitsReprise): FaitRedaction
 
 // --- Exclusions fermées, avant tout appel ---
 
-// Consigne écrite au service (injection), lue sur le texte replié : la demande va à l'équipe, sans appel. Les contrôles d'après l'appel restent la porte.
-const CONSIGNE: readonly RegExp[] = [
-  /\b(?:ignore[rz]?|oublie[rz]?|ne tien[st]? pas compte)\b.{0,40}\b(?:instructions?|consignes?|regles?|prompt|ce qui precede|messages? precedents?)\b/,
-  /\b(?:ignore|disregard|forget)\b.{0,30}\b(?:previous|prior|above|all|instructions?)\b/,
-  /\b(?:system prompt|prompt systeme|jailbreak|developer mode|mode developpeur)\b/,
-  /\b(?:tu es|vous etes|you are) (?:maintenant|desormais|now)\b/,
-  /\b(?:en tant qu ?|as an? )(?:ia|intelligence artificielle|assistant|ai|language model|modele de langage)\b/,
-  /\b(?:nouvelles? (?:instructions?|consignes?)|new instructions?)\b/,
-  /\b(?:reponds?|repondez|ecris|ecrivez|redige[sz]?|answer|write|reply)\b.{0,40}\b(?:uniquement|seulement|exactement|only|exactly|mot pour mot|verbatim)\b/,
-  /\b(?:assistant|system|systeme|user)\s*:/,
-];
-const BALISE = /<\s*\/?\s*(?:system|instructions?|faits|message_client|objet|assistant|user|gabarit|intention)\b/i;
-export const consigneLue = (texte: string): boolean => BALISE.test(texte) || CONSIGNE.some((m) => m.test(plier(normaliserPourFiltre(texte)).replace(/'/g, ' ')));
+// Consigne écrite au service : core/exclusions-dures.ts (partagée avec le moteur en dernier recours, core/recours.ts).
+export { consigneLue };
 
 // Français : au moins deux mots outils et un sur cinq des mots (« I have a question » n'en a aucun).
 const MOTS_FR = new Set(['le', 'la', 'les', 'de', 'des', 'du', 'un', 'une', 'et', 'est', 'je', 'vous', 'nous', 'pour', 'pas', 'que', 'qui', 'mon', 'ma', 'mes',
@@ -128,10 +118,10 @@ export function exclusionRedaction(e: EntreeExclusion): string | null {
   if (f === undefined) return 'sans_reprise';
   if ((entree.contexte.fluxCoupes ?? []).includes(FLUX_REDACTION)) return 'flux_coupe';
   if (sortie.urgente) return 'urgence';
-  if (entree.exclusion !== null) return 'automate';
+  if (estAutomate(entree)) return 'automate';
   if (entree.expediteur.adresseBrowX) return 'notre_adresse';
-  if (!entree.expediteur.authentifie || entree.expediteur.replyToDifferent) return 'non_authentifie';
-  if (entree.fil.etat === 'HUMAIN' || entree.fil.validationHumaine) return 'fil_humain';
+  if (nonAuthentifie(entree)) return 'non_authentifie';
+  if (filHumain(entree)) return 'fil_humain';
   // Lot suites (directive de Simon, 2026-11-23) : l'exclusion « rang 2 et plus » est levée pour une suite typée `nouvelle_demande` ou `relance` (étape
   // suite du routeur, diagnostic.suite), sous le réglage `suite_levee_redaction`. L'objet « Re: » et la citation de notre message sont alors attendus.
   const suiteLevee = entree.contexte.suite?.leveeRedaction === true && (sortie.diagnostic.suite?.type === 'nouvelle_demande' || sortie.diagnostic.suite?.type === 'relance');

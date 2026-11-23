@@ -29,6 +29,7 @@ import { CLES_POSITION, CLES_PREUVES_LISTE, CLE_REMBOURSEMENT_PERIMETRE, CLE_REN
 import { CLE_ECHEANCES } from '../../store/conversations.ts';
 import { CODES_RELANCE } from '../../core/conversation.ts';
 import { choisirModele } from '../../core/moteur.ts';
+import { choisirRecours } from '../../core/recours.ts';
 import { empreinteModele } from '../../core/modeles.ts';
 import type { CodeModele } from '../../core/modeles.ts';
 import { contenuActif } from '../../store/modeles.ts';
@@ -412,6 +413,8 @@ export function monde(h: BaseHarnais, s: Scenario): Monde {
     }),
     // Lot V4 : le choix du moteur passe par le même faux client de Claude (permis `claude` requis) ; main ne l'appelle que sous `moteur_actif` et `moteur_envoi`.
     choisirModele: (message, liste) => choisirModele(claude, message, liste, { maxAttempts: 1, sleep: async () => {} }),
+    // Moteur en dernier recours (lot 1) : même source que sourcesReelles ; seule l'ombre la consomme (main ne passe jamais le recours).
+    choisirRecours: choisirRecours(claude, { maxAttempts: 1, sleep: async () => {} }),
     ...(s.lecturePieces === true ? {
       async lirePiece(messageId: string, attachmentId: string) {
         noter('lirePieceLecture', messageId);

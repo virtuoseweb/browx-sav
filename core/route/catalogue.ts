@@ -37,6 +37,22 @@ export const CONDITIONS = [
 ] as const;
 export type CodeCondition = (typeof CONDITIONS)[number];
 
+// Moteur en dernier recours (lot 1, 2026-11-23, core/recours.ts) : chaque condition est un FAIT (vérifié par le code, gardé en recours : livrée, payée,
+// identité, pays, commande ancrée…) ou une PRUDENCE (retirée en recours : le constat du routeur est transmis à l'IA en codes et une citation ancrée est
+// exigée). Un Record, pas deux listes : tsc refuse une condition nouvelle sans genre. Hors recours, toutes les conditions jouent (parité stricte).
+export const GENRE_CONDITION: Readonly<Record<CodeCondition, 'fait' | 'prudence'>> = {
+  aucun_numero: 'fait', aucune_famille: 'prudence', aucun_signal: 'prudence', sans_sous_type: 'fait', expediteur_authentifie: 'fait',
+  sans_reply_to_different: 'fait', sans_citation: 'prudence', premier_message: 'prudence', aucune_commande_avant_message: 'fait', historique_lu: 'fait',
+  aucun_remboursement: 'fait', identite_confirmee: 'fait', commande_ancree: 'fait', aucun_veto_texte: 'prudence', pays_tiers_liste: 'fait', commande_payee: 'fait',
+  identite_voie1: 'fait', aucun_signal_hors_verifications: 'fait', commande_livree: 'fait', commande_avant_remise: 'fait', mondial_relay: 'fait',
+  pays_livraison_tiers: 'fait', sans_paiement_ni_plainte: 'fait', sans_douane_ni_express: 'fait', douane_ecrite: 'fait', formation_ecrite: 'fait',
+  sans_partenariat_ni_revente: 'fait', zone_livree_ecrite: 'fait', zone_ou_iles_ecrite: 'fait', commande_porte_gamme_video: 'fait',
+  gammes_distribution_renseignees: 'fait', gammes_distribution_vides: 'fait', table_donne_T10: 'fait', table_donne_T11: 'fait', table_donne_T12: 'fait',
+  table_donne_T13: 'fait', numero_cite_introuvable: 'fait',
+};
+export const CONDITIONS_PRUDENCE: readonly CodeCondition[] = CONDITIONS.filter((c) => GENRE_CONDITION[c] === 'prudence');
+export const CONDITIONS_FAIT: readonly CodeCondition[] = CONDITIONS.filter((c) => GENRE_CONDITION[c] === 'fait');
+
 // Sources de variables (tranche 3b, core/route/sources.ts) : le code tire chaque valeur de l'entrée et des faits de reprise ; l'IA n'en fournit aucune.
 // Une variable dont la source n'est pas dans ce registre rend la fiche non admissible (core/moteur.ts admissibles).
 export const SOURCES_VARIABLES: readonly string[] = SOURCES;

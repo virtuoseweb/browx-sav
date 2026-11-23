@@ -362,6 +362,7 @@ function Choix({ e, c }: { e: Entree; c: Contexte }) {
   const valeurs = e.cle === 'mode_cron'
     ? MODES_PASSAGE.map((m) => ({ valeur: m, mot: MODE_PASSAGE[m].libelle.replace(/^./, (x) => x.toLocaleUpperCase('fr-FR')) }))
     : e.cle === 'moteur_levees' ? [{ valeur: '', mot: 'Aucune' }, { valeur: LEVEES_TOUTES, mot: 'Toutes' }]
+    : e.cle === 'recours_motifs' ? [{ valeur: '', mot: 'Toutes (hors exclusions dures)' }]
     : MODELES_AGENT_BASE.map((m) => ({ valeur: m, mot: MODELES_AGENT[m] ?? m }));
   return (
     <Rangee ancre={e.ancre} titre={e.libelle} titreInfobulle={e.cle} retour={retourDe(e, c)}

@@ -13,6 +13,7 @@ import { after, before, beforeEach, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import type { ResultatClassifieur } from '../core/classifieurs.ts';
 import { choisirModele, MODELE_MOTEUR } from '../core/moteur.ts';
+import { choisirRecours, VERSION_RECOURS } from '../core/recours.ts';
 import { DEFAUT_BASE_PAR_JOUR } from '../core/connaissance-reponse.ts';
 import type { CandidateBase, LigneBase } from '../core/connaissance-reponse.ts';
 import { ficheApprise } from '../core/redaction.ts';
@@ -35,7 +36,7 @@ import { routesOmbre } from '../store/schema-ombre.ts';
 import { CLE_PLAFOND_COUT, enregistrerAppel } from '../store/appels-ia.ts';
 import { creerInformation } from '../store/connaissance.ts';
 import {
-  MARQUEUR_OMBRE, depsReelles, executerOmbre, lectureFuturlogUnique, lireOptionsOmbre, stockageOmbre,
+  MARQUEUR_OMBRE, REJEU_COMPLET_MARQUE, depsReelles, executerOmbre, lectureFuturlogUnique, lireOptionsOmbre, stockageOmbre,
 } from './ombre-humain.ts';
 import type { CibleOmbre, DepsOmbre, OptionsOmbre } from './ombre-humain.ts';
 import { CLE_FILS_REJOUES, OMBRE_FILS_DEPART, OMBRE_FILS_MAX, simulationsDeFils } from '../store/ombre-fils.ts';
@@ -566,6 +567,30 @@ describe('executerOmbre sur doublures (vrai executerPassage en rejeu)', () => {
     }
     assert.throws(() => lireOptionsOmbre(['--rattrapage', '3', '--max', '3'], { GITHUB_EVENT_NAME: 'schedule' }), /rattrapage refusé/);
     assert.throws(() => lireOptionsOmbre(['--rattrapage', '3', '--max', '3'], { GITHUB_ACTIONS: 'true' }), /rattrapage refusé/);
+  });
+
+  it('options : rejeu complet, étiquette stricte exigée, bornes du rattrapage, refusé au cron et sur GitHub, jamais avec --rattrapage', () => {
+    assert.deepEqual(lireOptionsOmbre(['--rejeu-complet', '--etiquette', 'ref-1'], {}), { jours: 30, max: 50, maxSimulations: 100, source: 'rattrapage', etiquette: 'ref-1' });
+    assert.deepEqual(lireOptionsOmbre(['--rejeu-complet', '--etiquette=rec', '--max', '5', '--depuis-jours', '7'], {}), { jours: 7, max: 5, maxSimulations: 10, source: 'rattrapage', etiquette: 'rec' });
+    for (const argv of [['--rejeu-complet'], ['--rejeu-complet', '--etiquette', ''], ['--rejeu-complet', '--etiquette', 'Ref'], ['--rejeu-complet', '--etiquette', 'a b'],
+      ['--rejeu-complet', '--etiquette', 'a'.repeat(25)], ['--rejeu-complet', '--etiquette', '-x'], ['--etiquette', 'ref'], ['--rejeu-complet', '--etiquette', 'ref', '--rattrapage', '3', '--max', '3'],
+      ['--rejeu-complet', '--etiquette', 'ref', '--max', '51']]) {
+      assert.throws(() => lireOptionsOmbre(argv, {}), /ombre : /, argv.join(' '));
+    }
+    assert.throws(() => lireOptionsOmbre(['--rejeu-complet', '--etiquette', 'ref'], { GITHUB_EVENT_NAME: 'schedule' }), /rejeu complet refusé/);
+    assert.throws(() => lireOptionsOmbre(['--rejeu-complet', '--etiquette', 'ref'], { GITHUB_ACTIONS: 'true' }), /rejeu complet refusé/);
+  });
+
+  it('rejeu complet sur doublures : sans marque de base jetable (lecteur absent, faux ou en échec), refusé avant toute lecture, tout verrou et tout appel', async () => {
+    const COMPLET: OptionsOmbre = { jours: 30, max: 5, maxSimulations: 10, source: 'rattrapage', etiquette: 'ref' };
+    for (const marque of [undefined, async () => false, async () => { throw new Error('panne'); }]) {
+      const f = faux([cible('a')], { a: repondu('a') });
+      const r = await executerOmbre({ ...f.deps, ...(marque === undefined ? {} : { baseJetable: marque }) }, COMPLET);
+      assert.equal(r.issue, 'rejeu_complet_refuse');
+      assert.deepEqual([f.demarres.length, f.lignes.length, f.simulations.length, f.essais.length, Object.keys(f.src.appels).length], [0, 0, 0, 0, 0]);
+      assert.deepEqual(f.ordre.filter((x) => ['verrouOmbre', 'verrouiller', 'cibles', 'demarrer'].includes(x)), [], f.ordre.join(' '));
+      assert.ok(f.ordre.includes('arret'), 'témoin : la doublure note ses lectures');
+    }
   });
 });
 
@@ -1135,6 +1160,64 @@ describe('ombre : délais de relance illisibles (revue du lot A)', () => {
   });
 });
 
+// Étanchéité de l'ombre (Simon, 2026-11-23 : « éviter toute triche de l'IA, elle ne doit jamais voir la suite du fil ») : un mot repère placé dans les
+// réponses de l'équipe, et cité par la cliente au rang 2, n'apparaît dans AUCUNE entrée d'un appel d'IA du service (A, B, suite, moteur, recours, pièces) ni
+// dans aucune ligne écrite. Témoin : le même mot dans le message de la cliente est bien capté (la capture n'est pas muette). Vrai executerOmbre et vrai
+// executerPassage en rejeu ; seuls les systèmes externes sont doublés.
+describe('ombre : étanchéité, aucun texte de l\'équipe vers le service', () => {
+  const SENT = 'ZORGLUBSENTINELLE';
+  const MAGASIN = 'Bonjour, avez-vous un magasin où je peux venir acheter vos produits directement, sans passer par internet ?';
+  const AUTH = { 'authentication-results': 'mx.google.com; dmarc=pass (p=NONE) header.from=exemple.test' };
+  const cliente = (id: string, date: string, texte: string): MessageGmail => ({ ...msg({ id, date, texte, objet: 'Question' }), entetes: { 'message-id': `<${id}@exemple.test>`, ...AUTH } });
+  const sav = (id: string, date: string, texte: string): MessageGmail => msg({ id, de: BOITE, date, texte, objet: 'Re: Question' });
+  const filAvec = (dansCliente: boolean): FilGmail => ({ id: 'x', messages: [
+    cliente('x-c1', '2026-11-09T07:00:00Z', dansCliente ? `${MAGASIN} ${SENT}` : MAGASIN),
+    sav('x-e1', '2026-11-09T08:00:00Z', `Bonjour, nous n'avons pas de boutique physique, référence ${SENT}.`),
+    cliente('x-c2', '2026-11-10T07:00:00Z', `Merci ! Et livrez-vous en Suisse ?\n\nLe 9 nov. 2026, SAV a écrit :\n> Bonjour, nous n'avons pas de boutique physique, référence ${SENT}.`),
+    sav('x-e2', '2026-11-10T08:00:00Z', `Oui, nous livrons en Suisse. ${SENT}`),
+  ] });
+  const json = (texte: string) => ({ stop_reason: 'end_turn', content: [{ type: 'text', text: texte }], usage: { input_tokens: 1, output_tokens: 1 } });
+
+  async function jouer(dansCliente: boolean, moteurOuvert: boolean): Promise<{ capte: string; ecrit: string; appels: string[] }> {
+    const capte: unknown[] = [];
+    const appels: string[] = [];
+    const ecrit: unknown[] = [];
+    for (const rangs of [{}, { rangsFaits: [1], etats: [[1, ETAT_SIMULE_VIDE]] as [number, EtatSimule | null][] }]) {
+      const f = faux([cible('x')], { x: filAvec(dansCliente) }, rangs);
+      const classe = (e: unknown): ResultatClassifieur => { capte.push(e); appels.push('classifieur'); return ok({ ...nonRecu, intention: 'autre_sav', passages: ['avez-vous un magasin'] }); };
+      f.src.sources.classifierA = async (e) => classe(e);
+      f.src.sources.classifierB = async (e) => classe(e);
+      f.src.sources.classifierSuite = async (e) => { capte.push(e); appels.push('suite'); return { ok: false, modele: 'faux', usage, erreur: { motif: 'refus', detail: 'doublure', transitoire: false, fatale: false } }; };
+      f.src.sources.choisirModele = (message, liste) => choisirModele({ messages: { async create(p: unknown) { capte.push(p); appels.push('moteur'); return json(JSON.stringify({ modele: 'passer_equipe', citations: ['avez-vous un magasin'], confiance: 'haute' })); } } } as never, message, liste, { maxAttempts: 1, sleep: async () => {} });
+      f.src.sources.choisirRecours = choisirRecours({ messages: { async create(p: unknown) { capte.push(p); appels.push('recours'); return json(JSON.stringify({ decision: 'equipe', codes: [], action: 'aucune', raison_equipe: 'hors_liste', citations: ['avez-vous un magasin'], confiance: 'haute' })); } } } as never, { maxAttempts: 1, sleep: async () => {} });
+      f.src.sources.clientPieces = { messages: { async create(p: unknown) { capte.push(p); appels.push('pieces'); return json('{}'); }, async countTokens() { return { input_tokens: 0 }; } } } as never;
+      const deps: DepsOmbre = {
+        ...f.deps,
+        moteur: async () => ({ ouvert: moteurOuvert, valides: new Set<string>(), plafondMensuelAtteint: false }),
+        recours: async () => ({ ouvert: true, maxJour: 60, motifs: [], plafondMensuelAtteint: false, appelsJour: 0 }),
+      };
+      const r = await executerOmbre(deps, CHAINE);
+      assert.equal(r.issue, 'fait', JSON.stringify(r.comptes));
+      assert.deepEqual(f.simulations.map((x) => x.rang), 'rangsFaits' in rangs ? [2] : [1, 2], 'rangs 1 et 2 simulés (le rang 2 avec la citation de l\'équipe), puis le rang 2 seul');
+      ecrit.push(f.simulations, f.lignes);
+    }
+    return { capte: JSON.stringify(capte), ecrit: JSON.stringify(ecrit), appels };
+  }
+
+  it('mot repère des réponses de l\'équipe (et de sa citation au rang 2) absent de toute entrée d\'IA et de toute ligne ; témoin capté', async () => {
+    // Moteur ouvert (il appelle l'IA, le recours se tait), puis moteur coupé (le recours appelle l'IA) : les deux chemins d'appel sont lus.
+    for (const [moteurOuvert, attendu] of [[true, 'moteur'], [false, 'recours']] as const) {
+      const r = await jouer(false, moteurOuvert);
+      assert.ok(r.appels.includes('classifieur') && r.appels.includes(attendu), r.appels.join(' '));
+      assert.ok(r.capte.includes('avez-vous un magasin'), 'la capture lit bien les entrées');
+      assert.ok(!r.capte.includes(SENT), `aucune entrée d'IA ne porte un texte de l'équipe (${attendu})`);
+      assert.ok(!r.ecrit.includes(SENT), 'aucune ligne écrite ne porte un texte de l\'équipe');
+      const temoin = await jouer(true, moteurOuvert);
+      assert.ok(temoin.capte.includes(SENT), 'témoin : le mot dans le message de la cliente est capté');
+    }
+  });
+});
+
 describe('route d\'ombre sur Postgres (depsReelles, vrai stockage)', { skip: URL_BASE ? false : 'SAV_TEST_DATABASE_URL absente ou non locale' }, () => {
   let base: Base;
   let passageReel = 0;
@@ -1165,6 +1248,9 @@ describe('route d\'ombre sur Postgres (depsReelles, vrai stockage)', { skip: URL
     const [p] = await base.db.insert(s.passages).values({ statut: 'reussi', mode: 'ombre', comptes: {} }).returning();
     passageReel = p!.id;
     await base.db.insert(s.observationsColis).values(ANCIENNE);
+    // Recours en dernier ressort (lot 1) : absent = actif ; coupé ici, explicitement, pour les cas qui ne le mesurent pas (leurs sources n'ont pas de
+    // choisirRecours). Les cas du recours le rouvrent (suppression de la ligne).
+    await base.db.insert(s.parametres).values({ cle: 'recours_actif', valeur: 'non' });
   });
   after(async () => { await base?.fermer(); });
 
@@ -1657,5 +1743,89 @@ describe('route d\'ombre sur Postgres (depsReelles, vrai stockage)', { skip: URL
     assert.deepEqual(await gestesAExecuter(base.db), [], 'jamais lue par l\'exécuteur');
     assert.deepEqual(Object.keys(src.appels).filter((m) => !['listerFils', 'lireFil', 'lireExpeditions', 'commandeParNom', 'commandesDuClient', 'classifier', 'suiviDeCommande'].includes(m)), [], 'lectures seulement');
     assert.ok(id > 0);
+  });
+
+  // Moteur en dernier recours (lot 1) par la vraie lecture des réglages, le vrai écrivain d'appels et la vraie version ; seul le client Claude est doublé.
+  it('recours ouvert (réglage absent) : modèle choisi en ombre, appel `recours` au passage d\'ombre, version propre ; plafond du jour atteint : arrêt ; sans source : échec', async () => {
+    await base.sql`delete from parametres where cle = 'recours_actif'`;
+    await base.db.insert(s.parametres).values({ cle: 'ombre_humain_active', valeur: 'oui' });
+    await base.sql`truncate appels_ia, simulations restart identity cascade`;
+    const AUTH = { 'authentication-results': 'mx.google.com; dmarc=pass (p=NONE) header.from=exemple.test' };
+    const MAGASIN = 'Bonjour, avez-vous un magasin où je peux venir acheter vos produits directement, sans passer par internet ?';
+    const filDe = (id: string): FilGmail => ({ id, messages: [{ ...msg({ id: `${id}-c1`, texte: MAGASIN, objet: 'Question' }), entetes: { 'message-id': `<${id}-c1@exemple.test>`, ...AUTH } }, equipe(`${id}-e1`)] });
+    const autre = ok({ ...nonRecu, intention: 'autre_sav', passages: ['avez-vous un magasin'] });
+    const src = sourcesFaux({ r1: filDe('r1'), r2: filDe('r2') }, () => autre);
+    const appelsIa: unknown[] = [];
+    src.sources.choisirRecours = choisirRecours({ messages: { async create(params: unknown) {
+      appelsIa.push(params);
+      return { stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify({ decision: 'modele', codes: ['T21'], action: 'aucune', raison_equipe: 'aucune', citations: ['avez-vous un magasin'], confiance: 'haute' }) }], usage: { input_tokens: 120, output_tokens: 30 } };
+    } } } as never, { maxAttempts: 1, sleep: async () => {} });
+    const lancer = () => executerOmbre({ ...depsReelles(base, BOITE, async () => src.sources, () => {}), maintenant: () => MAINTENANT }, CHAINE);
+    const id1 = await decisionReelle('r1', 'r1-c1');
+    const r = await lancer();
+    assert.equal(r.issue, 'fait');
+    assert.equal(appelsIa.length, 1, 'un appel du recours');
+    const [sim] = await base.sql`select decision_id, route, route_aujourdhui, code_message, etape, version_ombre, passage_id from simulations`;
+    assert.deepEqual([sim!.decision_id, sim!.route, sim!.route_aujourdhui, sim!.code_message, sim!.etape], [id1, 'modele_brow_x', 'exception', 'T21', 'recours_modele']);
+    const reglages = await lireReglagesDuRouteur(base.db);
+    const avecRecours = versionDuRouteur(undefined, await empreinteOmbre(base.db, undefined, undefined, false, reglages, { version: VERSION_RECOURS, motifs: [] }));
+    assert.equal(sim!.version_ombre, avecRecours);
+    assert.notEqual(avecRecours, versionDuRouteur(undefined, await empreinteOmbre(base.db, undefined, undefined, false, reglages)), 'recours coupé : une autre version');
+    assert.notEqual(avecRecours, versionDuRouteur(undefined, await empreinteOmbre(base.db, undefined, undefined, false, reglages, { version: VERSION_RECOURS, motifs: ['intention_autre_sav_sans_flux'] })), 'liste blanche : une autre version');
+    assert.deepEqual((await base.sql`select usage, passage_id from appels_ia where usage = 'recours'`).map((x) => [x.usage, x.passage_id]), [['recours', sim!.passage_id]]);
+    assert.equal(r.comptes.appels_recours, 1);
+    // Plafond du jour (recours_max_jour = 1, un appel déjà écrit aujourd'hui) : l'exécution s'arrête avant la cible, aucune tentative, aucune simulation.
+    await base.db.insert(s.parametres).values({ cle: 'recours_max_jour', valeur: '1' });
+    const id2 = await decisionReelle('r2', 'r2-c1');
+    const r2 = await lancer();
+    assert.equal(r2.comptes.recours_budget_epuise, 1);
+    assert.deepEqual([appelsIa.length, (await base.sql`select count(*)::int as n from simulations`)[0]!.n], [1, 1]);
+    assert.deepEqual((await base.sql`select decision_id from essais_ombre where decision_id = ${id2}`).length, 0, 'aucune tentative notée');
+    // Recours ouvert sans source d'appel : l'exécution échoue, aucune simulation sous la version « recours ouvert ».
+    await base.sql`delete from parametres where cle = 'recours_max_jour'`;
+    delete src.sources.choisirRecours;
+    assert.equal((await lancer()).issue, 'echec');
+    assert.equal((await base.sql`select count(*)::int as n from simulations`)[0]!.n, 1);
+    // Coupé (`non`) : aucune source requise, version d'avant.
+    await base.db.insert(s.parametres).values({ cle: 'recours_actif', valeur: 'non' });
+    assert.equal((await lancer()).issue, 'fait');
+    assert.deepEqual((await base.sql`select version_ombre from simulations where decision_id = ${id2}`).map((x) => x.version_ombre), [versionDuRouteur(undefined, await empreinteOmbre(base.db, undefined, undefined, false, reglages))]);
+  });
+
+  it('rejeu complet : refusé sur une base sans la marque positive (production), avant toute écriture ; marqué, version étiquetée, essais ignorés et jamais notés', async () => {
+    const id = await decisionReelle('a', 'a-c1');
+    await base.db.insert(s.parametres).values({ cle: 'ombre_humain_active', valeur: 'oui' });
+    await base.sql`truncate simulations restart identity cascade`;
+    // Cible épuisée pour la chaîne : trois essais, le dernier à l'instant.
+    await base.sql`insert into essais_ombre (decision_id, essais, derniere_tentative) values (${id}, 3, now())`;
+    const src = sourcesFaux({ a: repondu('a') });
+    const lancer = (o: OptionsOmbre) => executerOmbre({ ...depsReelles(base, BOITE, async () => src.sources, () => {}), maintenant: () => MAINTENANT }, o);
+    const complet = (etiquette: string): OptionsOmbre => ({ jours: 30, max: 5, maxSimulations: 10, source: 'rattrapage', etiquette });
+    const TABLES = ['routes_ombre', 'essais_ombre', 'passages', 'simulations', 'appels_ia'];
+    for (const marque of [null, 'non', 'peut-etre']) {
+      await base.sql`delete from parametres where cle = ${REJEU_COMPLET_MARQUE}`;
+      if (marque !== null) await base.db.insert(s.parametres).values({ cle: REJEU_COMPLET_MARQUE, valeur: marque });
+      const avant = await etat(TABLES);
+      assert.equal((await lancer(complet('ref'))).issue, 'rejeu_complet_refuse', String(marque));
+      assert.deepEqual(await etat(TABLES), avant, 'rien écrit');
+    }
+    assert.deepEqual(src.appels, {}, 'aucune lecture externe');
+    assert.equal((await lancer(CHAINE)).issue, 'aucune_cible', 'la chaîne ne la reprend plus');
+    await base.sql`update parametres set valeur = 'oui' where cle = ${REJEU_COMPLET_MARQUE}`;
+    assert.equal((await lancer(complet('ref'))).issue, 'fait');
+    const [v] = await base.sql`select version_ombre from simulations`;
+    assert.match(v!.version_ombre as string, /~ref$/);
+    assert.deepEqual((await base.sql`select essais from essais_ombre where decision_id = ${id}`).map((x) => x.essais), [3], 'aucune tentative notée');
+    assert.equal((await lancer(complet('ref'))).issue, 'aucune_cible', 'même étiquette : déjà simulée');
+    assert.equal((await lancer(complet('rec'))).issue, 'fait', 'autre étiquette : lignes neuves');
+    assert.deepEqual((await base.sql`select version_ombre from simulations order by id`).map((x) => (x.version_ombre as string).split('~')[1]), ['ref', 'rec']);
+  });
+
+  it('marque du rejeu complet : hors des réglages de l\'application, posée par aucune migration', async () => {
+    const { CLES_REGLABLES } = await import('../store/reglages.ts');
+    assert.ok(!CLES_REGLABLES.includes(REJEU_COMPLET_MARQUE));
+    const dossier = fileURLToPath(new URL('../store/migrations/', import.meta.url));
+    const { readdirSync } = await import('node:fs');
+    for (const f of readdirSync(dossier).filter((x) => x.endsWith('.sql'))) assert.ok(!readFileSync(join(dossier, f), 'utf8').includes(REJEU_COMPLET_MARQUE), f);
   });
 });

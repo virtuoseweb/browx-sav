@@ -67,6 +67,10 @@ Mise en service par mesure (rejeu puis ombre, critères chiffrés fixés avant),
   UN message complet par raison d'écrire (la cliente a écrit, Futurlog a répondu au ticket, un événement du dossier) ; sans raison nouvelle, aucun message (hors la relance unique H7) ;
   un message peut fusionner deux modèles (une salutation, les deux corps, une signature) ; jamais deux fois le même modèle dans un dossier ; gel dès qu'une personne écrit.
   Les suites (rang 2 et plus) sont traitées par le service sous `suite_active`, en ombre tant que `suite_envoi` (administration) est fermé (`docs/decisions-delegation.md`).
+  Amendé le 2026-11-23 au soir (Simon, moteur en dernier recours, lot 1 : « ok lance le lot 1 ») : quand ni les règles ni le moteur ne traitent une exception, l'IA choisit
+  EN OMBRE, sur un dossier en codes, un modèle de la liste admissible, deux modèles fusionnés, une action « à confirmer » ou l'équipe avec sa raison (`core/recours.ts`) ;
+  un appel au plus par message, exclusions dures fermées en code et comptées à part (`core/exclusions-dures.ts`), route du jour toujours l'exception, aucun envoi, aucun geste.
+  En ombre seulement, un fil repris par l'équipe est joué comme si personne n'avait répondu (le rejeu est coupé avant sa réponse) ; en réel, le gel reste entier (`docs/decisions-delegation.md`).
 
 ## Secrets
 

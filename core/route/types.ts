@@ -367,6 +367,9 @@ export interface Entree {
   // ou faux : le routeur rend EXACTEMENT les sorties d'avant (fixtures/routage/sorties-reference.json). Vrai : une sortie `intention_*_sans_flux` d'un
   // premier message passe toutes les gardes, puis rend la même exception avec `diagnostic.reprise` (core/moteur.ts choisit ensuite, ou non).
   moteurActif?: boolean;
+  // Moteur en dernier recours (lot 1, core/recours.ts) : posé par le passage sous ParametresPassage.recours (ombre seule) ; le routeur ajoute alors aux
+  // exceptions rendues après la lecture de l'intention les faits en codes (Diagnostic.constatRecours). Absent : sorties d'avant, à l'identique.
+  constatRecours?: boolean;
   // Étape « suite » : type de la suite lu par le classifieur de suite (core/classifieurs.ts, vérifié par core/suite.ts suiteDeLIa), posé par le passage
   // après le motif interne `suite_a_classer`. Absent : le routeur lit les règles seules ; sans type sûr, il demande la lecture (suite_a_classer).
   lectureSuite?: LectureSuite;
@@ -439,6 +442,18 @@ export interface Diagnostic {
   // Fusion (directive de Simon du 2026-11-23 après-midi, « UN message complet ») : deux modèles admissibles pour un message mêlé de deux demandes, rendus en
   // UN message (core/fusion.ts) ; `codeMessage` porte le premier, ce champ les deux. En ombre seulement (route du jour : exception).
   fusion?: { codes: [CodeMessage, CodeMessage]; intentions: [Intention, Intention] };
+  // Moteur en dernier recours (lot 1) : faits en codes d'une exception (Entree.constatRecours), et ce que le recours a proposé (core/recours.ts). En ombre
+  // seulement : la route du jour reste l'exception.
+  constatRecours?: FaitsReprise;
+  recours?: TraceRecours;
+}
+
+// Trace du recours, en codes (jamais de texte) : décision de l'IA, codes choisis, action proposée « à confirmer », raison du passage à l'équipe, refus.
+export interface TraceRecours {
+  decision: 'modele' | 'fusion' | 'action' | 'equipe' | 'refus';
+  codes: string[];
+  action: string | null;
+  raison: string | null;
 }
 
 export interface Sortie {

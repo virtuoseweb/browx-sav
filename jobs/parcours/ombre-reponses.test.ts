@@ -143,7 +143,7 @@ describe('positions de réponse : version du passage, T66 au passage et à l\'om
       await remettreAZero(h);
       await toutAutomatique(h, { ...OUVERTES, lecture_pieces_active: 'non' });
       await validerT66(h);
-      await h.sql`insert into parametres (cle, valeur) values ('ombre_humain_active', 'oui') on conflict (cle) do update set valeur = 'oui'`;
+      await h.sql`insert into parametres (cle, valeur) values ('ombre_humain_active', 'oui'), ('recours_actif', 'non') on conflict (cle) do update set valeur = excluded.valeur`;
       // Aucune écriture permise : un appel d'écriture de l'ombre ou du passage serait refusé et noté dans m.violations.
       // Ce monde n'est pas rendu à bilanFinalDesPhases : son fil repris par l'équipe porte une exception `fil_humain` voulue (la cible de l'ombre). Passage et invariants sont joués ici.
       m = monde(h, {});
@@ -234,7 +234,7 @@ describe('positions de réponse : version du passage, T66 au passage et à l\'om
         await remettreAZero(h);
         await toutAutomatique(h, { ...OUVERTES, lecture_pieces_active: 'non' });
         await validerT66(h);
-        await h.sql`insert into parametres (cle, valeur) values ('ombre_humain_active', 'oui') on conflict (cle) do update set valeur = 'oui'`;
+        await h.sql`insert into parametres (cle, valeur) values ('ombre_humain_active', 'oui'), ('recours_actif', 'non') on conflict (cle) do update set valeur = excluded.valeur`;
         let m: Monde | undefined = undefined;
         // A puis B, appelés dans cet ordre (`rang` : 1 pour A, 2 pour B) : au rang 2 de l'ombre seulement, A, B ou les deux rendent 29698, que la cliente n'a jamais écrit.
         const classer = (e: { texte: string }) => {
@@ -289,7 +289,7 @@ describe('positions de réponse : version du passage, T66 au passage et à l\'om
       await remettreAZero(h);
       await toutAutomatique(h, { reponse_reclamation_en_cours: 'coupe', cloture_sur_remerciement: 'coupe', lecture_pieces_active: 'non' });
       await validerT66(h);
-      await h.sql`insert into parametres (cle, valeur) values ('ombre_humain_active', 'oui') on conflict (cle) do update set valeur = 'oui'`;
+      await h.sql`insert into parametres (cle, valeur) values ('ombre_humain_active', 'oui'), ('recours_actif', 'non') on conflict (cle) do update set valeur = excluded.valeur`;
       const m = monde(h, {});
       const fil = 'e0c20000000000c2';
       const cliente = 'ombre-ferme@exemple.test';

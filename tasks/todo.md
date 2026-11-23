@@ -1,5 +1,19 @@
 # Suivi · Brow.X SAV
 
+## Moteur en dernier recours, lot 1 (RECOURS, Simon, 2026-11-23)
+
+- [x] **Fait, en ombre seulement** (non commité ; décision : `docs/decisions-delegation.md`, « Moteur en dernier recours ») : `core/recours.ts`, `core/exclusions-dures.ts` (liste fermée partagée avec la voie C), partition FAIT / PRUDENCE des conditions (`core/route/catalogue.ts`), mode recours de `admissibles` (`core/moteur.ts`), constat du routeur sur toute exception (`Entree.constatRecours`, parité stricte coupé), branchement unique `jobs/passage.ts` après le moteur, ombre (`jobs/ombre-humain.ts` : réglages lus une fois, budget, version), migration `0064_recours_usage`, option `--rejeu-complet --etiquette <x>` refusée sans marque de base jetable, test sentinelle d'étanchéité, parcours `jobs/parcours/recours.test.ts`.
+- [ ] **Non fait, suites nommées** :
+  - `RECOURS-MIGRATION` : appliquer 0064 en production avec le déploiement ; sans elle, l'ombre échoue à écrire la ligne `recours` (comptée, jamais levée) et le plafond du jour du recours lit zéro.
+  - `RECOURS-PROPOSITIONS-INVENTAIRE` : `core/proposition-isolement.test.ts` rouge : la phrase « Les propositions du dernier recours… » de `application/app/(app)/reglages/inventaire.ts` (`recours_envoi`) cite le mot réservé à la table `propositions` ; reformuler (« Les choix du dernier recours… »). Fichier de l'autre lot, non réécrit ici.
+  - `RECOURS-REJEU-FIL` : rejeu par fil entier (r1, r2, r3 avec l'état créé par le service) et comparateur sens et actions : lot suivant (conception §4, directives de Simon).
+  - `RECOURS-MESURE-300` : rejeu complet de 300 messages sur une branche Neon jetable marquée `rejeu_complet_base_jetable = oui` (pose à la main, jamais en production), étiquettes `ref` puis `recours`.
+  - `RECOURS-ENVOI` : `recours_envoi = envoi` n'a aucun effet (main ne passe jamais le recours) ; critères de mesure avant toute ouverture.
+  - `RECOURS-ACTIONS` : une action choisie (annulation, adresse, renvoi) reste une trace « à confirmer » sans geste préparé (lot 3).
+  - `RECOURS-PLAFONDS-ARGENT` : `argent_hors_plafond` exclut toute demande d'argent lue ; l'argent sous plafond réglé n'est pas encore ouvert.
+  - `RECOURS-DISJONCTEUR-JOUR` : le disjoncteur vaut par exécution (budget neuf à chaque exécution), pas sur la journée.
+  - `RECOURS-PRESEANCE-VOIE-C` : décision à prendre. Moteur ouvert sans admissible (`moteur_aucun_admissible`), le recours passe AVANT la voie C et la base de connaissance et réécrit l'étape (`recours_*`) : `ETAPES_REDACTION` (`core/redaction.ts`) et `ETAPES_REPRISE` (`core/connaissance-reponse.ts`) ne les admettent plus sur ce chemin (sauf T15 pour la base). Recours ouvert, la mesure de la voie C perd ces cas. Les parcours coupent l'un ou l'autre : la combinaison des défauts de production n'est pas jouée.
+
 ## Actions A : le service traite un dossier de bout en bout (2026-11-23)
 
 - [x] **A1, premier clic vaut preuve** (non commité ; décision : `docs/decisions-delegation.md`, « Premier clic vaut preuve ») : annulation, remboursement et renvoi cliqués appelés sans preuve, preuve posée par le premier appel relu conforme, écart sans preuve ni rejeu ; parcours `jobs/parcours/gestes.test.ts` et `jobs/parcours/premier-clic.test.ts`.

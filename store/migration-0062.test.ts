@@ -36,7 +36,7 @@ describe('migration 0062 : fichier, journal et schéma', () => {
     assert.deepEqual(listeDe('modeles_appris_socle'), [...SOCLES]);
     assert.deepEqual(listeDe('redactions_issue'), [...ISSUES_REDACTION]);
     assert.deepEqual(listeDe('redactions_juge'), [...VERDICTS_JUGE]);
-    assert.deepEqual(listeDe('appels_ia_usage'), USAGES_IA.filter((u) => u !== 'suite')); // 0063 ajoute `suite`
+    assert.deepEqual(listeDe('appels_ia_usage'), USAGES_IA.filter((u) => u !== 'suite' && u !== 'recours')); // 0063 ajoute `suite`, 0064 `recours`
   });
   it('additive hormis le CHECK des usages ; aucune insertion dans parametres (absent = ombre active, envoi fermé) ; aucune colonne de texte de cliente', () => {
     assert.doesNotMatch(montee, /\b(RENAME|UPDATE|DELETE|INSERT|TRUNCATE)\b|DROP (TABLE|COLUMN)/i);

@@ -75,6 +75,8 @@ describe('réglages de l\'application : clés et valeurs', () => {
       'suite_active', 'suite_envoi', 'suite_tours_max', 'suite_levee_moteur', 'suite_levee_redaction', 'suite_fusion_active',
       // Actions A (2026-11-23) : lecture de la réponse de Futurlog aux tickets F1 et F3, en ombre.
       'constat_futurlog_actif',
+      // Recours en dernier ressort (lot 1, 2026-11-23, core/recours-reglages.ts) : en ombre (absent = actif), envoi sans effet, plafond du jour, motifs.
+      'recours_actif', 'recours_envoi', 'recours_max_jour', 'recours_motifs',
     ]);
     assert.ok(FLUX.includes('precision') && FLUX.includes('flux_4'));
   });
@@ -325,6 +327,12 @@ describe('sens de sûreté : ce qui arrête est permis à tous, ce qui peut fair
       ...['suite_active', 'suite_levee_moteur', 'suite_levee_redaction', 'suite_fusion_active', 'constat_futurlog_actif'].flatMap((c): [string, string | null, string, 'arret' | 'depart'][] => [[c, null, 'non', 'arret'], [c, 'non', 'oui', 'depart']]),
       ['suite_envoi', null, 'envoi', 'depart'], ['suite_envoi', 'envoi', 'ombre', 'arret'],
       ['suite_tours_max', null, '5', 'arret'], ['suite_tours_max', null, '7', 'depart'], ['suite_tours_max', 'x', '1', 'depart'],
+      // Recours (lot 1) : couper, revenir à l'ombre, baisser le plafond du jour (défaut 60), retirer des motifs = arrêt ; l'inverse = départ (administration).
+      ['recours_actif', null, 'non', 'arret'], ['recours_actif', 'non', 'oui', 'depart'],
+      ['recours_envoi', null, 'envoi', 'depart'], ['recours_envoi', 'envoi', 'ombre', 'arret'],
+      ['recours_max_jour', null, '59', 'arret'], ['recours_max_jour', null, '61', 'depart'], ['recours_max_jour', 'x', '1', 'depart'],
+      ['recours_motifs', null, 'aucune_action', 'arret'], ['recours_motifs', 'aucune_action,mixed', 'mixed', 'arret'], ['recours_motifs', 'mixed', 'aucune_action,mixed', 'depart'],
+      ['recours_motifs', 'mixed', '', 'depart'], ['recours_motifs', 'x y', 'mixed', 'depart'],
     ];
     for (const f of FLUX) {
       cas.push([`mode_${f}`, 'envoi', 'ombre', 'arret'], [`mode_${f}`, null, 'brouillon', 'depart'], [`mode_${f}`, null, 'envoi', 'depart']);

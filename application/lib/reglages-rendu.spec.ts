@@ -50,7 +50,8 @@ describe('inventaire des réglages : une place par clé, aucune orpheline', () =
     // Moteur partout (Simon, 2026-11-23) : + moteur_levees = 83. Voie C (Simon, 2026-11-23) : + redaction_ombre_active, redaction_envoi, redaction_max_jour, modeles_appris_actifs, modeles_appris_max = 88.
     // Lot suites (Simon, 2026-11-23) : + suite_active, suite_envoi, suite_tours_max, suite_levee_moteur, suite_levee_redaction, suite_fusion_active = 94.
     // Actions A (2026-11-23) : + constat_futurlog_actif (lecture des réponses de Futurlog, en essai) = 95.
-    assert.equal(cles.length, 95);
+    // Recours en dernier ressort (lot 1, 2026-11-23) : + recours_actif, recours_envoi, recours_max_jour, recours_motifs = 99.
+    assert.equal(cles.length, 99);
     assert.equal(new Set(INVENTAIRE.map((e) => e.ancre)).size, INVENTAIRE.length, 'ancres uniques');
     for (const k of [...HORS_PAGE, ...CLES_JOURNAL]) assert.ok(!cles.includes(k), k);
     for (const e of INVENTAIRE) {
@@ -387,7 +388,7 @@ describe('revue de la page Réglages : rendu', () => {
     assert.match(absente, /Ouvert<\/span><span class="caption secondaire">\(par défaut\)/);
     assert.match(coupee, /rg-seg-courant" aria-current="true">Coupé</);
     // Voie C (2026-11-23) : seul `redaction_envoi` est sans effet (lot R6, chemin d'envoi non construit) ; sa rangée le dit.
-    assert.deepEqual(I.REGLAGES_SANS_EFFET, ['redaction_envoi']);
+    assert.deepEqual(I.REGLAGES_SANS_EFFET, ['redaction_envoi', 'recours_envoi']);
     assert.deepEqual(I.reponsesSeules(lus(OUVERT), undefined, true, true).map((x) => x.ancre), ['relance-de-la-cliente', 'reponse-sur-la-reclamation']);
     const tete = /<header[\s\S]*?<\/header>/.exec(equipe)![0];
     assert.match(tete, /relance-de-la-cliente/);

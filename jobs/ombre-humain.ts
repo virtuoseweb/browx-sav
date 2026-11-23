@@ -8,7 +8,7 @@
 // Aucune influence sur la décision réelle, les envois, l'écran, le disjoncteur ni le curseur. Interrupteur ombre_humain_active absent ou ≠ 'oui' :
 // ni verrou, ni écriture, ni appel externe. Verrou du passage tenu seulement le temps d'ouvrir la ligne `passages` (marqueur `rejeu` posé à
 // l'ouverture) : le calcul tourne sans lui, pour ne jamais retarder un passage `manuels`, `fil` ou `campagne` de l'équipe.
-import { appelsMoteurDuJour, enregistrerAppel, journaliserCoutsDuPassage, lireCouts } from '../store/appels-ia.ts';
+import { appelsMoteurDuJour, appelsRecoursDuJour, enregistrerAppel, journaliserCoutsDuPassage, lireCouts } from '../store/appels-ia.ts';
 import { codesIncomplets, codesValides, lecturePiecesOuverte, lireReglagesDuRouteur, moteurOuvert } from '../store/modeles.ts';
 import type { ReglagesRouteur } from '../store/modeles.ts';
 import { CATALOGUE } from '../core/route/catalogue.ts';
@@ -18,6 +18,9 @@ import type { DepotBase } from '../core/connaissance-reponse.ts';
 import { appelsReponseBaseDuJour, depotBase, lirePlafondsBase, lireReglagesConnaissance } from '../store/connaissance.ts';
 import { budgetMoteurNeuf, moteurActif } from '../core/moteur.ts';
 import type { ChoixMoteur } from '../core/moteur.ts';
+import { budgetRecoursNeuf, recoursPossible, VERSION_RECOURS } from '../core/recours.ts';
+import type { SortieRecours } from '../core/recours.ts';
+import { CLE_RECOURS_ACTIF, CLE_RECOURS_MAX_JOUR, CLE_RECOURS_MOTIFS, CLES_RECOURS, recoursActifDeValeur, recoursMaxJourDeValeur, recoursMotifsDeValeur } from '../core/recours-reglages.ts';
 import { compteurRedaction, FLUX_REDACTION, traiterRedaction } from '../core/redaction.ts';
 import type { DepotRedaction } from '../core/redaction.ts';
 import type { FicheModele } from '../core/route/catalogue.ts';
@@ -33,8 +36,8 @@ import type { LectureMontants, MontantsLus, RegleRemboursement } from '../core/r
 import { creerFicheSimulee } from '../store/remboursements.ts';
 import type { TypeGeste, VoieGeste } from '../core/gestes.ts';
 import { creerGeste } from '../store/gestes.ts';
-import { decisions } from '../store/schema.ts';
-import { eq } from 'drizzle-orm';
+import { decisions, parametres } from '../store/schema.ts';
+import { eq, inArray } from 'drizzle-orm';
 import { exigerCleHachage } from '../core/hachage.ts';
 import { hacherId } from '../eval/extract.ts';
 import {
@@ -97,6 +100,9 @@ export interface OptionsOmbre {
   max: number | null; // fils par exécution
   maxSimulations: number | null; // simulations (rangs) par exécution
   source: SourceOmbre;
+  // Rejeu complet (--rejeu-complet --etiquette <x>, lot 1 du recours) : étiquette ajoutée à la version de l'ombre (des lignes neuves pour chaque cible),
+  // essais et espacement ignorés. Refusé sur GitHub et, en code, sur toute base sans la marque REJEU_COMPLET_MARQUE (executerOmbre).
+  etiquette?: string;
 }
 type OptionsResolues = Omit<OptionsOmbre, 'max' | 'maxSimulations'> & { max: number; maxSimulations: number };
 
@@ -111,7 +117,27 @@ function valeur(argv: string[], nom: string): string | undefined {
   if (i < 0) return undefined;
   return argv[i]!.includes('=') ? argv[i]!.slice(nom.length + 1) : argv[i + 1] ?? '';
 }
+// Marque positive d'une base jetable, posée à la main sur la branche de mesure (jamais par une migration, hors CLES_REGLABLES : l'application ne
+// l'écrit pas). Absente, illisible ou autre valeur : le rejeu complet est refusé (production fermée par défaut).
+export const REJEU_COMPLET_MARQUE = 'rejeu_complet_base_jetable';
+const ETIQUETTE = /^[a-z0-9][a-z0-9-]{0,23}$/;
 export function lireOptionsOmbre(argv: string[], env: Record<string, string | undefined>): OptionsOmbre {
+  const complet = argv.includes('--rejeu-complet');
+  const etiquette = valeur(argv, '--etiquette');
+  if (complet || etiquette !== undefined) {
+    if (!complet) throw new Error('ombre : --etiquette sans --rejeu-complet');
+    if (env.GITHUB_EVENT_NAME === 'schedule' || env.GITHUB_ACTIONS === 'true') throw new Error('ombre : rejeu complet refusé hors lancement manuel local');
+    if (etiquette === undefined || !ETIQUETTE.test(etiquette)) throw new Error('ombre : --etiquette requise (a à z, 0 à 9, tiret ; 1 à 24 caractères)');
+    if (valeur(argv, '--rattrapage') !== undefined) throw new Error('ombre : --rejeu-complet et --rattrapage ensemble');
+    const depuis = valeur(argv, '--depuis-jours');
+    const max = valeur(argv, '--max');
+    const simulations = valeur(argv, '--max-simulations');
+    const fils = max === undefined ? RATTRAPAGE_MAX_FILS : entier(max, 1, RATTRAPAGE_MAX_FILS, '--max');
+    return {
+      jours: depuis === undefined ? RATTRAPAGE_MAX_JOURS : entier(depuis, 1, RATTRAPAGE_MAX_JOURS, '--depuis-jours'), max: fils, source: 'rattrapage', etiquette,
+      maxSimulations: simulations === undefined ? Math.min(2 * fils, RATTRAPAGE_MAX_SIMULATIONS) : entier(simulations, 1, RATTRAPAGE_MAX_SIMULATIONS, '--max-simulations'),
+    };
+  }
   const rattrapage = valeur(argv, '--rattrapage');
   if (rattrapage === undefined) {
     const depuis = valeur(argv, '--depuis-jours');
@@ -317,6 +343,11 @@ export interface DepsOmbre extends EcrivainOmbre {
   // aucun appel. Elle n'agit que moteur ouvert (ses étapes) ; ni elle ni les modèles appris n'entrent dans la version de l'ombre (limite nommée, tasks/todo.md).
   redaction?(): Promise<{ ouvert: boolean; plafondMensuelAtteint: boolean; appelsJour: number; plafondJour: number; purgees?: number }>;
   depotRedaction?(passageId: number): DepotRedaction;
+  // Moteur en dernier recours (lot 1, core/recours.ts) : `recours_actif` (absent = ouvert), `recours_max_jour`, `recours_motifs`, plafond mensuel et appels du
+  // jour (usage `recours`) lus une fois par exécution. Absent ou coupé : aucun recours passé à executerPassage, version inchangée. Chaque appel écrit sa
+  // ligne appels_ia (usage `recours`). Réglage illisible : lève (l'exécution s'arrête sans appel) ; plafond mensuel ou appels du jour illisibles : atteints.
+  recours?(): Promise<{ ouvert: boolean; maxJour: number; motifs: string[]; plafondMensuelAtteint: boolean; appelsJour: number }>;
+  ecrireAppelRecours?(r: ResultatStructure<SortieRecours>, passageId: number): Promise<boolean>;
   // Fiches des modèles appris actifs (R5), ajoutées au catalogue du moteur de l'ombre, lues une fois par exécution.
   appris?(): Promise<FicheModele[]>;
   // RELANCE-SIMULEE-DELAI : délais de relance et de fin d'attente réglés par l'équipe (store/conversations.ts lireDelais), lus une fois par exécution ;
@@ -326,17 +357,20 @@ export interface DepsOmbre extends EcrivainOmbre {
   tablePresente(): Promise<boolean>;
   ombreOuverte(): Promise<boolean>;
   filsParPassage(): Promise<number>; // réglage ombre_fils_par_passage (mode chaîne) ; lève si illisible ou si la lecture échoue
-  cibles(o: { jours: number; limite: number; version: string }): Promise<CibleOmbre[]>;
+  cibles(o: { jours: number; limite: number; version: string; complet?: boolean }): Promise<CibleOmbre[]>;
+  // Rejeu complet : vrai seulement si la base porte la marque REJEU_COMPLET_MARQUE = `oui`. Absente (doublure) : refusé.
+  baseJetable?(): Promise<boolean>;
   rangsSimules(filId: string, version: string): Promise<Set<number>>;
   // États laissés par les rangs déjà écrits du fil à cette version (null : ligne sans état) : un rang > 1 n'est rejoué que dans l'état du rang précédent.
   etatsSimules(filId: string, version: string): Promise<Map<number, EtatSimule | null>>;
   rangsOuverts?(filId: string, version: string): Promise<Map<number, Date>>; // lignes ouvertes (rang > 1 sans réponse) : rang -> instant du calcul
   fermerRangOuvert?(filId: string, version: string, rang: number, reponse: ReponseEquipe & { le: Date }): Promise<boolean>;
-  compterCibles?(o: { jours: number; version: string }): Promise<number>; // cibles éligibles sans plafond
+  compterCibles?(o: { jours: number; version: string; complet?: boolean }): Promise<number>; // cibles éligibles sans plafond
   // Version de l'ombre : la valeur de l'interrupteur des pièces et, moteur ouvert, les codes validés y entrent (lus une fois par exécution).
   // Base ouverte (lot K4) : l'interrupteur et la version de la réponse tirée de la base y entrent.
   // `reglages` (R10B-OMBRE-REGLAGE) : posé seulement si `reglages()` l'est ; absent, les trois arguments d'avant, rien de plus.
-  version(piecesOuvertes?: boolean, moteur?: { ouvert: boolean; valides: ReadonlySet<string>; incomplets?: ReadonlySet<string> }, base?: boolean, reglages?: ReglagesRouteur): Promise<string>;
+  // `recours` : posé seulement recours ouvert (sa version et ses motifs entrent dans la version) ; absent, les arguments d'avant.
+  version(piecesOuvertes?: boolean, moteur?: { ouvert: boolean; valides: ReadonlySet<string>; incomplets?: ReadonlySet<string> }, base?: boolean, reglages?: ReglagesRouteur, recours?: { version: string; motifs: readonly string[] }): Promise<string>;
   // Réglages de décision du passage (store/modeles.ts lireReglagesDuRouteur, la fonction même de main) lus UNE fois par exécution : ils règlent chaque simulation et la version.
   // Absent : routeur d'avant (réglages fermés), interrupteur des pièces lu par `lecturePieces`. Lecture seule : l'ombre n'écrit rien dehors.
   reglages?(): Promise<ReglagesRouteur>;
@@ -352,7 +386,7 @@ export interface DepsOmbre extends EcrivainOmbre {
   journal(ligne: string): void;
 }
 export interface IssueOmbre {
-  issue: 'arret' | 'table_absente' | 'coupe' | 'ombre_en_cours' | 'aucune_cible' | 'verrou_tenu' | 'fait' | 'echec';
+  issue: 'arret' | 'table_absente' | 'coupe' | 'ombre_en_cours' | 'aucune_cible' | 'verrou_tenu' | 'fait' | 'echec' | 'rejeu_complet_refuse';
   passageId: number | null;
   comptes: Record<string, number>;
 }
@@ -364,6 +398,10 @@ export async function executerOmbre(d: DepsOmbre, o: OptionsOmbre): Promise<Issu
   };
   // Chemin coupé : lectures seules, avant tout verrou, toute écriture et tout appel externe.
   if (await d.arretActif()) return sortie('arret', "interrupteur d'arrêt actif, rien");
+  // Rejeu complet : jamais sur la base de production (marque positive absente), avant tout verrou, toute écriture et tout appel externe.
+  if (o.etiquette !== undefined && !(await (d.baseJetable?.() ?? Promise.resolve(false)).catch(() => false))) {
+    return sortie('rejeu_complet_refuse', `rejeu complet refusé : marque ${REJEU_COMPLET_MARQUE} absente (base de production ou non marquée), rien`);
+  }
   if (!(await d.tablePresente())) return sortie('table_absente', 'table routes_ombre absente (migration 0023 pas encore appliquée), rien');
   if (!(await d.ombreOuverte())) return sortie('coupe', 'interrupteur ombre_humain_active coupé, rien');
   // Chaîne : le nombre de conversations est celui du réglage. Illisible ou lecture en échec : l'exécution s'arrête avant tout verrou, toute écriture et
@@ -405,15 +443,23 @@ async function executerOmbreVerrouillee(d: DepsOmbre, o: OptionsResolues, sortie
   const fluxVoieCCoupe = reglages?.fluxCoupes?.includes(FLUX_REDACTION) === true;
   const appris = moteurLu === undefined ? undefined : fluxVoieCCoupe ? [] : await d.appris?.();
   const moteurVersion = moteurLu === undefined ? undefined : { ouvert: true, valides: moteurLu.valides, ...(moteurLu.incomplets ? { incomplets: moteurLu.incomplets } : {}) };
-  const versionOmbre = reglages !== undefined
+  // Recours (lot 1) : comme le moteur, plafond mensuel atteint au départ = exécution sous la version « recours coupé », sans appel.
+  const lecteurRecours = await d.recours?.();
+  const recoursLu = lecteurRecours?.ouvert === true && !lecteurRecours.plafondMensuelAtteint ? lecteurRecours : undefined;
+  const versionCalculee = recoursLu !== undefined
+    ? await d.version(piecesActives, moteurVersion, baseLue !== undefined, reglages, { version: VERSION_RECOURS, motifs: recoursLu.motifs })
+    : reglages !== undefined
     ? await d.version(piecesActives, moteurVersion, baseLue !== undefined, reglages)
     : baseLue === undefined
       ? (moteurVersion === undefined ? await d.version(piecesActives) : await d.version(piecesActives, moteurVersion))
       : await d.version(piecesActives, moteurVersion, true);
-  const cibles = (await d.cibles({ jours: o.jours, limite: o.max, version: versionOmbre })).slice(0, o.max);
+  // Rejeu complet : l'étiquette entre dans la version (lignes neuves, jamais mêlées à la chaîne) ; essais et espacement ignorés, aucune tentative notée.
+  const complet = o.etiquette !== undefined;
+  const versionOmbre = complet ? `${versionCalculee}~${o.etiquette}` : versionCalculee;
+  const cibles = (await d.cibles({ jours: o.jours, limite: o.max, version: versionOmbre, ...(complet ? { complet } : {}) })).slice(0, o.max);
   if (cibles.length === 0) return sortie('aucune_cible', 'aucune cible');
   // Le plafond (o.max) laisse de côté les cibles éligibles en plus : comptées, jamais passées sous silence (reprises à une exécution suivante).
-  const eligibles = d.compterCibles === undefined ? cibles.length : await d.compterCibles({ jours: o.jours, version: versionOmbre });
+  const eligibles = d.compterCibles === undefined ? cibles.length : await d.compterCibles({ jours: o.jours, version: versionOmbre, ...(complet ? { complet } : {}) });
   const decompteCibles = { cibles_eligibles: Math.max(eligibles, cibles.length), cibles_laissees: Math.max(0, eligibles - cibles.length), cibles_elargies: cibles.filter((c) => c.etendue === true).length };
   // Verrou le temps d'ouvrir la ligne (demarrerPassage passe en échec les passages `en_cours` : sûr seulement sous le verrou), puis rendu.
   if (!(await d.verrouiller())) return sortie('verrou_tenu', 'un passage tient le verrou, rien (retenté au prochain lancement)');
@@ -434,6 +480,7 @@ async function executerOmbreVerrouillee(d: DepsOmbre, o: OptionsResolues, sortie
   if (lecteurRedaction?.purgees !== undefined && lecteurRedaction.purgees !== 0) comptes[lecteurRedaction.purgees < 0 ? 'redaction_purge_en_echec' : 'redactions_purgees'] = Math.abs(lecteurRedaction.purgees);
   if (redactionLue !== undefined && moteurLu === undefined) comptes.redaction_sans_moteur = 1;
   if (appris !== undefined) comptes.modeles_appris_actifs = appris.length;
+  if (lecteurRecours?.ouvert === true && recoursLu === undefined) comptes.recours_plafond_mensuel = 1;
   const compteurDeRedaction = redactionLue === undefined || moteurLu === undefined ? null : compteurRedaction(redactionLue.appelsJour, redactionLue.plafondJour);
   const compteurDeBase = baseLue === undefined ? null : compteurBase(PLAFOND_BASE_OMBRE, baseLue.appelsJour, baseLue.plafondJour);
   let delais: Delais | undefined; // lu dans le try ci-dessous : une lecture en échec clôt le passage en échec, jamais `en_cours` sans bilan
@@ -464,6 +511,11 @@ async function executerOmbreVerrouillee(d: DepsOmbre, o: OptionsResolues, sortie
     // Moteur : un budget pour toute l'exécution (plafond d'appels, arrêt sur erreur fatale, plafond mensuel lu au départ).
     const budgetMoteur = budgetMoteurNeuf(false, moteurLu?.appelsJour);
     const ecrireMoteur = d.ecrireAppelMoteur;
+    // Recours : un budget pour toute l'exécution (plafond par exécution, `recours_max_jour` moins les appels du jour, disjoncteur). Recours ouvert sans
+    // source d'appel : l'exécution échoue avant toute simulation (jamais une version « recours ouvert » remplie de sorties sans recours).
+    const budgetRecours = budgetRecoursNeuf({ maxJour: recoursLu?.maxJour, appelsDuJour: recoursLu?.appelsJour });
+    const ecrireRecours = d.ecrireAppelRecours;
+    if (recoursLu !== undefined && base.choisirRecours === undefined) throw new Error('ombre : recours ouvert sans source d\'appel');
     const clientBase = base.clientPieces; // même client Claude que les pièces (clé du service) ; absent : aucun appel, compté
     if (compteurDeBase !== null && clientBase === undefined) comptes.base_sans_client = 1;
     if (compteurDeRedaction !== null && clientBase === undefined) comptes.redaction_sans_client = 1;
@@ -477,9 +529,14 @@ async function executerOmbreVerrouillee(d: DepsOmbre, o: OptionsResolues, sortie
         d.journal('ombre fil_humain : budget du moteur épuisé, simulations suivantes reportées');
         break;
       }
+      if (recoursLu !== undefined && !recoursPossible(budgetRecours)) {
+        comptes.recours_budget_epuise = 1;
+        d.journal('ombre fil_humain : budget du recours épuisé, simulations suivantes reportées');
+        break;
+      }
       // Une seule lecture du fil par cible : tous ses rangs sont tirés de ce fil (Gmail n'est jamais relu par rang).
       let lu: FilGmail | null = null;
-      await d.noterEssais([cible.decisionId]); // juste avant son calcul : un plantage la compte, une cible jamais atteinte ne compte rien
+      if (!complet) await d.noterEssais([cible.decisionId]); // juste avant son calcul : un plantage la compte, une cible jamais atteinte ne compte rien
       try {
         lu = await base.lireFil(cible.filId);
       } catch {
@@ -518,6 +575,11 @@ async function executerOmbreVerrouillee(d: DepsOmbre, o: OptionsResolues, sortie
         if (moteurLu !== undefined && !moteurActif(true, budgetMoteur)) {
           comptes.moteur_budget_epuise = 1;
           d.journal('ombre fil_humain : budget du moteur épuisé, simulations suivantes reportées');
+          break simulations;
+        }
+        if (recoursLu !== undefined && !recoursPossible(budgetRecours)) {
+          comptes.recours_budget_epuise = 1;
+          d.journal('ombre fil_humain : budget du recours épuisé, simulations suivantes reportées');
           break simulations;
         }
         restantes -= 1;
@@ -562,13 +624,21 @@ async function executerOmbreVerrouillee(d: DepsOmbre, o: OptionsResolues, sortie
               ...(ecrireMoteur ? { ecrireAppel: (x: ResultatStructure<ChoixMoteur>) => ecrireMoteur(x, passageId) } : {}),
             },
           }),
+          // Recours en ombre : `ombre` vrai (fil_humain n'exclut pas : le rejeu est coupé avant la réponse de l'équipe), route du jour toujours exception.
+          ...(recoursLu === undefined ? {} : {
+            recours: {
+              valides: moteurLu?.valides ?? new Set<string>(), ombre: true, budget: budgetRecours, motifsSouples: recoursLu.motifs,
+              ...(appris === undefined || appris.length === 0 ? {} : { appris }),
+              ...(ecrireRecours ? { ecrireAppel: (x: ResultatStructure<SortieRecours>) => ecrireRecours(x, passageId) } : {}),
+            },
+          }),
         });
         reussi &&= r.reussi;
         // Comptes cumulés, sauf les valeurs d'état de la lecture Futurlog unique (même lecture à chaque appel) : gardées une fois.
         for (const [cle, n] of Object.entries(r.comptes)) comptes[cle] = ETATS_UNIQUES.has(cle) ? Math.max(comptes[cle] ?? 0, n) : (comptes[cle] ?? 0) + n;
         // Erreur fatale de lecture (clé, droit, modèle) : l'exécution échoue et aucune simulation suivante ne rappelle l'API.
         // Erreur fatale du moteur (clé, droit, modèle) : l'exécution échoue, comme pour les pièces ; l'arrêt de la boucle se fait au tour suivant.
-        if (budgetMoteur.arrete) reussi = false;
+        if (budgetMoteur.arrete || budgetRecours.arrete) reussi = false;
         if (budgetPieces.arrete) {
           reussi = false;
           d.journal('ombre fil_humain : lecture des pièces arrêtée (erreur fatale), simulations suivantes abandonnées');
@@ -598,6 +668,7 @@ export function depsReelles(base: Base, boite: string, sources: () => Promise<So
     boite,
     arretActif: () => lireInterrupteur(db),
     tablePresente: () => tableOmbrePresente(db),
+    baseJetable: async () => (await db.select({ valeur: parametres.valeur }).from(parametres).where(eq(parametres.cle, REJEU_COMPLET_MARQUE)))[0]?.valeur === 'oui',
     ombreOuverte: () => lireInterrupteurOmbre(db),
     filsParPassage: () => lireOmbreFils(db),
     cibles: (o) => requeteCiblesOmbre(db, o),
@@ -606,7 +677,7 @@ export function depsReelles(base: Base, boite: string, sources: () => Promise<So
     rangsOuverts: (filId, version) => rangsOuverts(db, filId, version),
     fermerRangOuvert: (filId, version, rang, reponse) => fermerRangOuvert(db, filId, version, rang, reponse),
     compterCibles: (o) => compterCiblesOmbre(db, o),
-    version: async (piecesOuvertes, moteur, baseOuverte, reglages) => versionDuRouteur(undefined, await empreinteOmbre(db, piecesOuvertes, moteur, baseOuverte === true, reglages)),
+    version: async (piecesOuvertes, moteur, baseOuverte, reglages, recours) => versionDuRouteur(undefined, await empreinteOmbre(db, piecesOuvertes, moteur, baseOuverte === true, reglages, recours)),
     reglages: () => lireReglagesDuRouteur(db),
     noterEssais: (ids) => noterEssais(db, ids),
     verrouillerOmbre: () => verrouillerOmbre(db),
@@ -669,6 +740,18 @@ export function depsReelles(base: Base, boite: string, sources: () => Promise<So
     depotRedaction: (passageId) => depotRedaction(db, (usage, modele, jetons) => enregistrerAppel(db, { usage, modele, jetons, passageId })),
     // `modeles_appris_actifs` = non : aucun modèle appris au catalogue (réglage relu à chaque exécution).
     appris: async () => ((await tablesRedactionPresentes(db)) && (await lireReglagesRedaction(db)).apprisActifs ? fichesApprises(db) : []),
+    // Recours (lot 1) : réglages relus (illisible : lève, l'exécution échoue sans appel) ; plafond mensuel ou appels du jour illisibles : atteints.
+    recours: async () => {
+      const lignes = await db.select({ cle: parametres.cle, valeur: parametres.valeur }).from(parametres).where(inArray(parametres.cle, [...CLES_RECOURS]));
+      const v = (c: string): string | null => lignes.find((l) => l.cle === c)?.valeur ?? null;
+      const maxJour = recoursMaxJourDeValeur(v(CLE_RECOURS_MAX_JOUR));
+      const motifs = recoursMotifsDeValeur(v(CLE_RECOURS_MOTIFS));
+      if (!recoursActifDeValeur(v(CLE_RECOURS_ACTIF))) return { ouvert: false, maxJour, motifs, plafondMensuelAtteint: true, appelsJour: 0 };
+      const atteint = await lireCouts(db, new Date()).then((c) => c.etat === 'atteint', () => true);
+      const appelsJour = await appelsRecoursDuJour(db, new Date()).catch(() => Number.NaN);
+      return { ouvert: true, maxJour, motifs, plafondMensuelAtteint: atteint, appelsJour };
+    },
+    ecrireAppelRecours: (r, passageId) => enregistrerAppel(db, { usage: 'recours', modele: r.modele, jetons: r.usage, passageId }),
     maintenant: () => new Date(),
     journal,
   };

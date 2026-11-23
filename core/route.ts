@@ -531,6 +531,12 @@ export function remerciementSeul(m: { texte: string; imagesEnLigneKo: readonly n
 }
 
 // Interrupteur marche/arrêt par flux (Simon, 2026-11-22) : appliqué à toute sortie du routeur, en un seul point (core/flux.ts couperFlux).
+// Moteur en dernier recours (lot 1) : faits en codes d'une exception, ceux de la reprise du moteur s'il y en a une, sinon le constat posé sous
+// Entree.constatRecours. Null : l'exception est née avant que l'intention soit lue (aucun fait n'est inventé : le recours la laisse à l'équipe).
+export function faitsPourRecours(sortie: Sortie): FaitsReprise | null {
+  return sortie.diagnostic.reprise ?? sortie.diagnostic.constatRecours ?? null;
+}
+
 export function router(e: Entree): Sortie {
   return couperFlux(routerSansInterrupteur(e), e.contexte.fluxCoupes);
 }
@@ -671,6 +677,10 @@ function routerSansInterrupteur(e: Entree): Sortie {
   // Reprise du moteur (lot 3, tranche 2) : vraie tant que la reprise court ; toujours fausse interrupteur coupé. L'exception d'origine se relit sur
   // l'intention concordante (même gabarit que la sortie d'aujourd'hui, une seule clé au graphe).
   let enReprise = false;
+  // Moteur en dernier recours (lot 1, core/recours.ts) : faits en codes posés sur une exception rendue APRÈS le point où ils existent (constatPret, posé
+  // à la définition de faitsDeReprise), seulement si l'entrée le demande (Entree.constatRecours, posé par le passage sous ParametresPassage.recours).
+  // Absent : aucune clé posée, sorties identiques (core/route-parite-recours.test.ts). Avant ce point (intention inconnue), aucun fait : jamais inventé.
+  let constatPret = false;
   // Moteur partout (Simon, 2026-11-23) : levée en attente. Au point de levée, l'exception d'origine (motif, règle) et le diagnostic d'alors sont gardés ;
   // la chaîne continue. Toute sortie terminale (fin) rend cette exception, diagnostic restauré ; un modèle de CODES_TABLE_LEVEE y ajoute la reprise
   // (codeTable). Ouverte seulement moteur actif, levée listée (Contexte.leveesMoteur), premier message, hors garde de lecture, sans urgence R9, sans
@@ -803,6 +813,9 @@ function routerSansInterrupteur(e: Entree): Sortie {
   // Un point relais qui ne mène pas à T12 garde son motif d'avant le branchement (docs/routage.md §4.1) : ombre et catégories inchangées.
   let pointRelaisAGarder = false;
   function exception(motifCode: string, regle: string, opts: { urgente?: boolean; lecture?: boolean } = {}): Sortie {
+    if (e.constatRecours === true && constatPret && diag.reprise === undefined) {
+      diag.constatRecours = faitsDeReprise(pointRelaisAGarder ? 'intention_point_relais_sans_flux' : motifCode, diag.identiteConfirmee, null);
+    }
     if (pointRelaisAGarder) return fin({ route: 'exception', motif: 'intention_point_relais_sans_flux', regle: '§3.1', urgente: urgenceR9(false) });
     return fin({
       route: 'exception',
@@ -1395,6 +1408,17 @@ function routerSansInterrupteur(e: Entree): Sortie {
       return dernier === null || !Number.isFinite(creee) || creee <= dernier;
     });
   };
+  // Faits de reprise, en codes (aussi ceux d'une levée du moteur partout : `exceptionOrigine` est alors le motif levé). Définis ici, dès que tout ce
+  // qu'ils lisent existe : une exception rendue après ce point peut porter le constat du recours (Entree.constatRecours).
+  const faitsDeReprise = (exceptionOrigine: string, identiteConfirmee: boolean | null, prenom: string | null): FaitsReprise => ({
+    exceptionOrigine, intention, numeroRetenu, numeroFaible, numerosStricts: forts.size + faibles.size, numerosNonAncres: nonAncres.length,
+    familles: [...famillesActives, ...(livreNonRecu ? ['livreNonRecu'] : [])], signaux: [...signauxEffectifs()].sort(), sousType, citationPresente,
+    objetDeReponse: PREFIXES_REPONSE.test(e.objet) && !objetNotification, commandeAvantMessage: clienteACommandeAvantLeMessage(),
+    remboursement: L.remboursement, identiteConfirmee, vetosTexte: vetosFaq(texteFaq), paysTiersListe: paysTiersDouaneEcrit(texteFaq), prenom,
+    // Flux manquants (2026-11-22) : mots lus et noms renseignés écrits, en codes (core/route/lexiques.ts) ; lus par les fiches nouvelles du catalogue.
+    motsLus: motsDeReprise(texteFaq), nomsRenseignesEcrits: nomsRenseignesEcrits(texteFaq, e.contexte.valeursRenseignees),
+  });
+  constatPret = true;
   if (
     intention === 'autre_sav' && numeroRetenu === null && !numeroFaible && forts.size + faibles.size === 0 && nonAncres.length === 0 &&
     famillesActives.length === 0 && !livreNonRecu && signauxEffectifs().size === 0 && sousType === null && e.expediteur.authentifie && !citationPresente &&
@@ -1464,15 +1488,6 @@ function routerSansInterrupteur(e: Entree): Sortie {
   }
   // Point de remise de la reprise : l'exception d'origine, sa règle et son étape, avec les faits en codes. Jamais un modèle ici.
   // Tranche 3b : `prenom` est celui de prenomPour (voie 1 de R13, cité dans le message ou le nom affiché), seule source du prénom d'un modèle du moteur.
-  // Faits de reprise, en codes (aussi ceux d'une levée du moteur partout : `exceptionOrigine` est alors le motif levé).
-  const faitsDeReprise = (exceptionOrigine: string, identiteConfirmee: boolean | null, prenom: string | null): FaitsReprise => ({
-    exceptionOrigine, intention, numeroRetenu, numeroFaible, numerosStricts: forts.size + faibles.size, numerosNonAncres: nonAncres.length,
-    familles: [...famillesActives, ...(livreNonRecu ? ['livreNonRecu'] : [])], signaux: [...signauxEffectifs()].sort(), sousType, citationPresente,
-    objetDeReponse: PREFIXES_REPONSE.test(e.objet) && !objetNotification, commandeAvantMessage: clienteACommandeAvantLeMessage(),
-    remboursement: L.remboursement, identiteConfirmee, vetosTexte: vetosFaq(texteFaq), paysTiersListe: paysTiersDouaneEcrit(texteFaq), prenom,
-    // Flux manquants (2026-11-22) : mots lus et noms renseignés écrits, en codes (core/route/lexiques.ts) ; lus par les fiches nouvelles du catalogue.
-    motsLus: motsDeReprise(texteFaq), nomsRenseignesEcrits: nomsRenseignesEcrits(texteFaq, e.contexte.valeursRenseignees),
-  });
   const remise = (identiteConfirmee: boolean | null, prenom: string | null = null): Sortie => {
     diag.etape = 'table';
     diag.reprise = faitsDeReprise(`intention_${intention}_sans_flux`, identiteConfirmee, prenom);

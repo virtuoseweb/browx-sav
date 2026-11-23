@@ -153,6 +153,10 @@ export const LIBELLES_CONNAISSANCE: Record<string, string> = {
   connaissance_recherche_active: 'Ce que le service sait : recherche sur internet',
   connaissance_recherches_par_execution: 'Questions cherchées sur internet par exécution',
   connaissance_ombre_active: 'Ce que le service sait : mesure en ombre des réponses',
+  recours_actif: 'Dernier recours de l’IA (essai)',
+  recours_envoi: 'Envoi des réponses du dernier recours',
+  recours_max_jour: 'Appels du dernier recours par jour',
+  recours_motifs: 'Demandes regardées par le dernier recours',
   redaction_ombre_active: 'Réponses rédigées par le service (essai)',
   redaction_envoi: 'Envoi des réponses rédigées par le service',
   redaction_max_jour: 'Réponses rédigées en essai par jour',
@@ -195,6 +199,10 @@ function valeur(cle: string, v: string): string {
   if (Object.hasOwn(LIBELLES_PLAFONDS, cle)) return v === 'aucun' ? 'aucun plafond' : !/^\d+$/.test(v) ? v : PLAFONDS_ARGENT.has(cle) ? centimes(v) : `${v}${SUFFIXE_PLAFOND[cle] ?? ''}`;
   if (Object.hasOwn(LIBELLES_PREUVES, cle)) return v === 'oui' ? 'prouvé' : v === 'non' ? 'non prouvé' : v;
   if (cle === 'moteur_envoi') return MOTEUR_ENVOI_JOURNAL[v] ?? v;
+  if (cle === 'recours_actif') return v === 'oui' ? 'ouvert' : v === 'non' ? 'coupé' : v;
+  if (cle === 'recours_envoi') return v === 'envoi' ? 'il répond seul' : v === 'ombre' ? 'j’observe' : v;
+  if (cle === 'recours_max_jour') return /^\d+$/.test(v) ? `${v} par jour` : v;
+  if (cle === 'recours_motifs') return v === '' ? 'toutes' : `${v.split(',').length} motif${v.includes(',') ? 's' : ''}`;
   if (cle === 'redaction_ombre_active') return v === 'oui' ? 'ouverte' : v === 'non' ? 'coupée' : v;
   if (cle === 'redaction_envoi') return v === 'envoi' ? 'il répond seul' : v === 'ombre' ? 'j’observe' : v;
   if (cle === 'redaction_max_jour') return /^\d+$/.test(v) ? `${v} par jour` : v;

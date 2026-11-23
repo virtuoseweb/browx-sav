@@ -65,6 +65,8 @@ import { budgetNeuf, lirePiecesDuFil } from '../core/lecture-pieces.ts';
 import { budgetMoteurNeuf, choisirModele, deciderMoteur, moteurActif } from '../core/moteur.ts';
 import { CATALOGUE } from '../core/route/catalogue.ts';
 import type { BudgetMoteur, ChoisirModele, ChoixMoteur, ParametresDecision } from '../core/moteur.ts';
+import { choisirRecours, deciderRecours } from '../core/recours.ts';
+import type { BudgetRecours, ChoisirRecours, SortieRecours } from '../core/recours.ts';
 import type { AppelPiece, BudgetPieces, ClientPieces, DescriptionPiece } from '../core/lecture-pieces.ts';
 import { contexteDesPieces, contexteLecture } from '../core/route/pieces.ts';
 import type { CodesPiece, LecturePieces } from '../core/route/pieces.ts';
@@ -326,6 +328,8 @@ export interface Sources extends SourcesIdentite {
   // Moteur de conversation (lot 3, tranche 2, core/moteur.ts) : choix d'un modèle parmi les admissibles, appelé seulement si ParametresPassage.moteur
   // est passé (jamais par main : seule l'ombre le passe). Absent : aucune reprise possible.
   choisirModele?: ChoisirModele;
+  // Moteur en dernier recours (lot 1, core/recours.ts) : appelé seulement si ParametresPassage.recours est passé (jamais par main : seule l'ombre le passe).
+  choisirRecours?: ChoisirRecours;
   // Lecture des pièces par l'IA (core/lecture-pieces.ts) : contenu d'une pièce (Gmail, GET seul, borné à `max` octets) et client Claude. Optionnels :
   // absents, une pièce à lire devient pieces_non_lues (raison `arret`), jamais une décision sans lecture.
   lirePiece?(messageId: string, attachmentId: string, max: number): Promise<Uint8Array>;
@@ -443,6 +447,10 @@ export interface ParametresPassage {
   // date d'envoi (jobs/actions.ts le relit avant de le planifier et avant l'envoi) ; `budget` : partagé par l'exécution (plafond, arrêt).
   // `appris` (voie C, lot R5) : fiches des modèles appris actifs, posées par l'ombre seule ; jamais une route du jour (core/moteur.ts).
   moteur?: { valides: ReadonlySet<string>; incomplets?: ReadonlySet<string>; ombre: boolean; envoi?: boolean; budget: BudgetMoteur; ecrireAppel?: (r: ResultatStructure<ChoixMoteur>) => Promise<unknown>; appris?: ParametresDecision['appris'] };
+  // Moteur en dernier recours (lot 1, EN OMBRE, core/recours.ts) : posé par l'ombre seule (jobs/ombre-humain.ts), JAMAIS par main (test de source,
+  // jobs/passage-recours.test.ts). Absent : Entree.constatRecours n'est pas posé (parité stricte des sorties), aucun appel. Tenté sur une exception
+  // après le moteur, un appel d'IA au plus par message ; la route du jour reste `exception`. `ombre` : fil_humain n'exclut pas (rejeu coupé avant l'équipe).
+  recours?: { valides: ReadonlySet<string>; ombre: boolean; budget: BudgetRecours; ecrireAppel?: (r: ResultatStructure<SortieRecours>) => Promise<unknown>; motifsSouples?: readonly string[]; appris?: ParametresDecision['appris'] };
   apresDecision?: (c: ContexteDecision) => Promise<void>;
   // Réponse tirée de la base de connaissance, EN OMBRE (H12 d, conception `connaissance.md` §5.4) : posée par l'ombre seule (jobs/ombre-humain.ts,
   // interrupteur connaissance_ombre_active), JAMAIS par main (test de source, jobs/passage-connaissance.test.ts). Appelée après le moteur avec la
@@ -1226,6 +1234,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
         if (moteurActif(true, p.moteur.budget)) entree = { ...entree, moteurActif: true };
         else compter('moteur_plafond_routage');
       }
+      if (p.recours !== undefined && sources.choisirRecours !== undefined) entree = { ...entree, constatRecours: true };
       sortie = router(entree);
       // Lot suites : une suite non lue à la préparation (rare : la branche n'était pas atteinte sans A et B) est lue ici, une fois.
       if (sortie.motif === 'suite_a_classer') {
@@ -1261,6 +1270,15 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
         sortie, entree, message: { objet: objetClassifieur(x.f), texte: texteClassifieur(x.f) }, valides: m.valides, ombre: m.ombre, envoi: m.envoi === true, budget: m.budget, ...(m.incomplets ? { incomplets: m.incomplets } : {}),
         ...(m.appris === undefined ? {} : { appris: m.appris }),
         choisir: sources.choisirModele, compter, ...(m.ecrireAppel ? { ecrireAppel: m.ecrireAppel } : {}),
+      });
+    }
+    // Dernier recours (lot 1) : une exception restée sans modèle (moteur absent, ou sa liste vide) ; exclusions dures avant tout appel.
+    if (!nonAuthentifie && p.recours !== undefined && sources.choisirRecours !== undefined) {
+      const r = p.recours;
+      sortie = await deciderRecours({
+        sortie, entree, message: { objet: objetClassifieur(x.f), texte: texteClassifieur(x.f) }, valides: r.valides, ombre: r.ombre, budget: r.budget,
+        choisir: sources.choisirRecours, compter, ...(r.ecrireAppel ? { ecrireAppel: r.ecrireAppel } : {}),
+        ...(r.motifsSouples === undefined ? {} : { motifsSouples: r.motifsSouples }), ...(r.appris === undefined ? {} : { appris: r.appris }),
       });
     }
     if (!nonAuthentifie && p.connaissance !== undefined) {
@@ -1736,6 +1754,7 @@ export async function sourcesReelles(c: Config): Promise<Sources> {
     classifierB: (e) => classifieurB(claude, e),
     classifierSuite: (e) => classifieurSuite(claude, e),
     choisirModele: (message, liste) => choisirModele(claude, message, liste),
+    choisirRecours: choisirRecours(claude),
     suiviDeCommande: (numero, signal) => suiviDeCommande(shopify, jeton, numero, { essais: 1, signal }),
     montantsDeCommande: (numero) => montantsDeCommande(shopify, jeton, numero, { essais: 2 }),
     lirePiece: (messageId, attachmentId, max) => getAttachment(gmail, messageId, attachmentId, max),

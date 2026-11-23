@@ -13,9 +13,10 @@
 # Voie C (2026-11-23, préfixe vc, suite complète rejouée) : 114 fichiers, 2055 tests passés (fichiers neufs store/migration-0062.test.ts 11 et jobs/parcours/redaction.test.ts 13, treize situations en ombre ; jobs/ombre-humain.test.ts 78).
 # Actions A, premier clic vaut preuve (2026-11-23, préfixe aa, fichiers ciblés seulement, suite complète non rejouée ; MIN_TOTAL 2092 = 2073 + 19 des planchers relevés) : jobs/gestes-executeur.test.ts 102, fichiers neufs jobs/parcours/premier-clic.test.ts 6 et jobs/parcours/reponse-futurlog.test.ts 7.
 # Suites S0 à S3 (2026-11-23, préfixe su, suite complète rejouée) : 116 fichiers, 2073 tests passés, somme des planchers = MIN_TOTAL = 2073 (fichiers neufs store/migration-0063.test.ts 6 et jobs/parcours/suites.test.ts 12 ; jobs/parcours/socle.test.ts 31).
+# Moteur en dernier recours, lot 1 (2026-11-23, préfixe rc_ci_recours, suite complète rejouée : 120 fichiers, 2107 tests passés = MIN_TOTAL) : fichiers neufs store/migration-0064.test.ts 4 et jobs/parcours/recours.test.ts 5 ; jobs/ombre-humain.test.ts 84 (recours par la vraie lecture, rejeu complet et sa garde de production, marque hors réglages).
 set -u
 
-MIN_TOTAL=2092
+MIN_TOTAL=2107
 # Plancher de tests passés PAR FICHIER, un pour chaque fichier trouvé (mesure du 2026-11-16, Postgres.app 18) ; un fichier sans plancher fait échouer le script.
 # Ajouter un fichier sur base = ajouter sa ligne ici (le message d'échec donne le nombre mesuré) et remonter MIN_TOTAL.
 plancher_de() {
@@ -58,7 +59,7 @@ plancher_de() {
     jobs/main-fil.test.ts) echo 12 ;;
     jobs/juge-ombre.test.ts) echo 6 ;;
     jobs/observations-colis-base.test.ts) echo 4 ;;
-    jobs/ombre-humain.test.ts) echo 78 ;;
+    jobs/ombre-humain.test.ts) echo 84 ;;
     jobs/gestes-executeur.test.ts) echo 102 ;;
     jobs/reponse-base-auto.test.ts) echo 9 ;;
     jobs/connaissance-fiches.test.ts) echo 6 ;;
@@ -78,6 +79,7 @@ plancher_de() {
     jobs/parcours/ombre-reponses.test.ts) echo 12 ;;
     jobs/parcours/produit-defectueux.test.ts) echo 27 ;;
     jobs/parcours/rebond.test.ts) echo 9 ;;
+    jobs/parcours/recours.test.ts) echo 5 ;;
     jobs/parcours/redaction.test.ts) echo 13 ;;
     jobs/parcours/suites.test.ts) echo 12 ;;
     jobs/parcours/socle.test.ts) echo 31 ;;
@@ -119,6 +121,7 @@ plancher_de() {
     store/migration-0061.test.ts) echo 8 ;;
     store/migration-0062.test.ts) echo 11 ;;
     store/migration-0063.test.ts) echo 6 ;;
+    store/migration-0064.test.ts) echo 4 ;;
     store/constats-lus.test.ts) echo 22 ;;
     store/juge-lignes.test.ts) echo 10 ;;
     store/ombre-humain.test.ts) echo 30 ;;

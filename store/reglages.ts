@@ -35,6 +35,9 @@ import {
   redactionMaxJourDeValeur, redactionOmbreDeValeur,
 } from '../core/redaction-reglages.ts';
 import {
+  CLE_RECOURS_ACTIF, CLE_RECOURS_ENVOI, CLE_RECOURS_MAX_JOUR, CLE_RECOURS_MOTIFS, recoursActifDeValeur, recoursEnvoiDeValeur, recoursMaxJourDeValeur, recoursMotifsDeValeur,
+} from '../core/recours-reglages.ts';
+import {
   CLE_SUITE_ACTIVE, CLE_SUITE_ENVOI, CLE_SUITE_FUSION, CLE_SUITE_LEVEE_MOTEUR, CLE_SUITE_LEVEE_REDACTION, CLE_SUITE_TOURS_MAX, CLES_SUITE, ouvertDeValeurSuite,
   suiteEnvoiDeValeur, suiteToursMaxDeValeur,
 } from '../core/suite.ts';
@@ -168,7 +171,10 @@ export const CLES_REGLABLES: readonly string[] = [
   CLE_REDACTION_OMBRE, CLE_REDACTION_ENVOI, CLE_REDACTION_MAX_JOUR, CLE_APPRIS_ACTIFS, CLE_APPRIS_MAX, ...CLES_SUITE,
   // Actions A (2026-11-23, core/futurlog-constat.ts) : lecture de la réponse de Futurlog aux tickets F1 et F3, en ombre (absente = active).
   CLE_CONSTAT_FUTURLOG,
+  // Recours en dernier ressort (lot 1, 2026-11-23, core/recours-reglages.ts) : en ombre (absent = actif), envoi réservé et sans effet, plafond du jour, motifs.
+  CLE_RECOURS_ACTIF, CLE_RECOURS_ENVOI, CLE_RECOURS_MAX_JOUR, CLE_RECOURS_MOTIFS,
 ];
+export { CLE_RECOURS_ACTIF, CLE_RECOURS_ENVOI, CLE_RECOURS_MAX_JOUR, CLE_RECOURS_MOTIFS };
 // Lot suites (Simon, 2026-11-23, core/suite.ts) : étape suite (absente = active en ombre), envoi (`ombre` ; `envoi` : administration, panneau), plafond de
 // réponses par fil (baisser : équipe ; monter : administration), levées du moteur et de la rédaction, fusion ; couper : équipe ; rouvrir : administration.
 const CLES_SUITE_INTERRUPTEURS: readonly string[] = [CLE_SUITE_ACTIVE, CLE_SUITE_LEVEE_MOTEUR, CLE_SUITE_LEVEE_REDACTION, CLE_SUITE_FUSION];
@@ -218,6 +224,10 @@ export function valeurEffective(cle: string, brute: string | null): string {
   if (CLES_INTERRUPTEURS_OMBRE.includes(cle)) return ouvertDeValeurSuite(brute) ? 'oui' : 'non';
   if (cle === CLE_SUITE_ENVOI) return suiteEnvoiDeValeur(brute);
   if (cle === CLE_SUITE_TOURS_MAX) return String(suiteToursMaxDeValeur(brute));
+  if (cle === CLE_RECOURS_ACTIF) return recoursActifDeValeur(brute) ? 'oui' : 'non';
+  if (cle === CLE_RECOURS_ENVOI) return recoursEnvoiDeValeur(brute);
+  if (cle === CLE_RECOURS_MAX_JOUR) return String(recoursMaxJourDeValeur(brute));
+  if (cle === CLE_RECOURS_MOTIFS) return recoursMotifsDeValeur(brute).join(',');
   if (cle === CLE_REDACTION_OMBRE) return redactionOmbreDeValeur(brute) ? 'oui' : 'non';
   if (cle === CLE_REDACTION_ENVOI) return redactionEnvoiDeValeur(brute);
   if (cle === CLE_REDACTION_MAX_JOUR) return String(redactionMaxJourDeValeur(brute));
@@ -324,6 +334,25 @@ export function sensDuChangement(cle: string, avant: string | null, apres: strin
   if (cle === CLE_SUITE_TOURS_MAX) {
     try {
       return Number(apres) < suiteToursMaxDeValeur(avant) ? 'arret' : 'depart'; // baisser : l'équipe ; monter (ou égal) : l'administration
+    } catch {
+      return 'depart';
+    }
+  }
+  if (cle === CLE_RECOURS_ACTIF) return apres === 'oui' ? 'depart' : 'arret'; // couper le recours : toute l'équipe ; le rouvrir : administration
+  if (cle === CLE_RECOURS_ENVOI) return apres === 'envoi' ? 'depart' : 'arret'; // `envoi` : administration, panneau (sans effet dans le lot 1)
+  if (cle === CLE_RECOURS_MAX_JOUR) {
+    try {
+      return Number(apres) < recoursMaxJourDeValeur(avant) ? 'arret' : 'depart';
+    } catch {
+      return 'depart';
+    }
+  }
+  if (cle === CLE_RECOURS_MOTIFS) {
+    // Liste vide = tous les motifs : passer d'une liste à « tous » ajoute des motifs (départ) ; n'en retirer que des existants : arrêt.
+    try {
+      const a = recoursMotifsDeValeur(avant);
+      const b = recoursMotifsDeValeur(apres);
+      return b.length > 0 && (a.length === 0 || b.every((c) => a.includes(c))) ? 'arret' : 'depart';
     } catch {
       return 'depart';
     }

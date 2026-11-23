@@ -124,8 +124,26 @@ export function estAdresseBrowX(adresse: string, boite: string): boolean {
   return a === b || (!WEBMAILS.has(domaine(b)) && domaine(a) === domaine(b));
 }
 
-// Message de l'équipe : adresse Brow.X, ou envoyé depuis la boîte (libellé SENT), alias d'un autre domaine compris.
-const deLEquipe = (m: MessageGmail, boite: string): boolean => estAdresseBrowX(m.de.adresse, boite) || m.labelIds.includes('SENT');
+// Message de NOTRE côté : adresse Brow.X, ou envoyé depuis la boîte (libellé SENT), alias d'un autre domaine compris.
+export const deNotreCoteBrut = (m: MessageGmail, boite: string): boolean => estAdresseBrowX(m.de.adresse, boite) || m.labelIds.includes('SENT');
+
+// Accusé de réception AUTOMATIQUE de notre côté (directive de Simon, 2026-11-23 : « le message auto était juste pour répondre rapidement au client mais le
+// vrai travail commence et il est à faire ») : un message de notre côté qui porte un en-tête de réponse automatique (liste fermée, eval/extract.ts
+// estReponseAutomatique : Auto-Submitted autre que « no », X-Autoreply, X-Autorespond, Precedence auto_reply, objet de réponse automatique), ou dont le
+// texte contient une phrase d'accusé réglée par l'administration (`accuses_automatiques`, une par ligne, vide par défaut : aucune phrase réelle dans le
+// code). Ce n'est PAS « l'équipe a écrit » : ni gel `fil_humain`, ni message sortant compté, ni réponse de l'équipe au sens du rejeu. Un brouillon n'en
+// est jamais un. Inchangé : un message automatique ou un rebond venant de l'EXTÉRIEUR n'est jamais une demande (candidats d'analyserFil).
+export function estAccuseAutomatique(m: MessageGmail, boite: string, phrases: readonly string[] = []): boolean {
+  if (!deNotreCoteBrut(m, boite) || m.labelIds.includes('DRAFT')) return false;
+  if (estReponseAutomatique(m)) return true;
+  if (phrases.length === 0) return false;
+  const t = plierAccuse(m.texte);
+  return phrases.some((p) => { const x = plierAccuse(p); return x !== '' && t.includes(x); });
+}
+const plierAccuse = (t: string): string => t.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+
+// Message de l'équipe : de notre côté, hors accusé de réception automatique (estAccuseAutomatique).
+const deLEquipe = (m: MessageGmail, boite: string, phrases: readonly string[] = []): boolean => deNotreCoteBrut(m, boite) && !estAccuseAutomatique(m, boite, phrases);
 
 // Nos envois (table envois : prevu, envoye, ambigu) : un message sortant dont le Message-ID, ou l'id Gmail rendu à l'envoi, y figure
 // est NOTRE envoi, pas une intervention humaine (§2 étape 2 : seul un message sortant dont le Message-ID n'est pas au journal prouve
@@ -496,14 +514,17 @@ function texteDuMessage(m: MessageGmail, boite: string): TexteDuMessage {
 
 const EXCLUSIONS_TRANSMISES: readonly string[] = ['futurlog', 'notification', 'liste_diffusion'];
 
-export function analyserFil(fil: FilGmail, boite: string, nos: NosEnvois = SANS_NOS_ENVOIS): AnalyseFil {
+// `accuses` : phrases d'accusé réglées (`accuses_automatiques`) ; absent : en-têtes seuls.
+export function analyserFil(fil: FilGmail, boite: string, nos: NosEnvois = SANS_NOS_ENVOIS, accuses: readonly string[] = []): AnalyseFil {
   const ms = fil.messages;
   if (ms.length === 0) return { type: 'ecarte', raison: 'vide' };
-  const equipe = ms.map((m) => deLEquipe(m, boite));
-  if (equipe.every(Boolean)) return { type: 'ecarte', raison: 'propre_adresse' };
+  if (ms.every((m) => deNotreCoteBrut(m, boite))) return { type: 'ecarte', raison: 'propre_adresse' };
+  // Accusé automatique de notre côté : ni l'équipe, ni une demande (directive de Simon, 2026-11-23).
+  const accuse = ms.map((m) => estAccuseAutomatique(m, boite, accuses));
+  const equipe = ms.map((m, i) => !accuse[i] && deLEquipe(m, boite, accuses));
   // Rebonds et réponses automatiques ne sont pas des demandes : ils ne forment jamais l'unité. Notifications, listes et
   // messages Futurlog non plus, tant qu'il reste un autre message client ; sinon le fil est jugé sur eux (exclusion).
-  const candidats = ms.map((m, i) => !equipe[i] && !estRebond(m) && !estReponseAutomatique(m));
+  const candidats = ms.map((m, i) => !equipe[i] && !accuse[i] && !deNotreCoteBrut(m, boite) && !estRebond(m) && !estReponseAutomatique(m));
   const demandes = candidats.map((x, i) => x && exclusionDuMessage(ms[i]!) === null);
   const clients = demandes.includes(true) ? demandes : candidats;
   const c = clients.lastIndexOf(true);
@@ -648,13 +669,14 @@ export function lireMailFuturlog(m: MessageGmail, r: ReglagesMailFuturlog = SANS
 // brouillons de test sont retirés avant (sansNosBrouillons) ; un brouillon de l'équipe coupe comme un message de l'équipe.
 export const SUFFIXE_REJEU = '-rejeu'; // version des décisions d'un rejeu (jobs/passage.ts, jobs/rapport.ts)
 
-export function couperAvantReponse(fil: FilGmail, boite: string): FilGmail {
+// Un accusé de réception automatique de notre côté ne coupe pas : il n'est pas la réponse de l'équipe (estAccuseAutomatique, directive du 2026-11-23).
+export function couperAvantReponse(fil: FilGmail, boite: string, accuses: readonly string[] = []): FilGmail {
   const ms = fil.messages;
   // Même choix qu'analyserFil : une notification, une liste ou un message Futurlog n'est la demande qu'à défaut d'autre message.
-  const candidat = (m: MessageGmail): boolean => !deLEquipe(m, boite) && !estRebond(m) && !estReponseAutomatique(m);
+  const candidat = (m: MessageGmail): boolean => !deNotreCoteBrut(m, boite) && !estRebond(m) && !estReponseAutomatique(m);
   const vraie = ms.findIndex((m) => candidat(m) && exclusionDuMessage(m) === null);
   const demande = vraie >= 0 ? vraie : ms.findIndex(candidat);
-  const reponse = demande < 0 ? -1 : ms.findIndex((m, i) => i > demande && deLEquipe(m, boite));
+  const reponse = demande < 0 ? -1 : ms.findIndex((m, i) => i > demande && deLEquipe(m, boite, accuses));
   return reponse < 0 ? fil : { ...fil, messages: ms.slice(0, reponse) };
 }
 

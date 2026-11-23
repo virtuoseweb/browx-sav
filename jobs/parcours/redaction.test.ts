@@ -58,6 +58,8 @@ describe('voie C de bout en bout en ombre : chaque situation', { skip: locale ? 
     await h.horloge.aller(new Date(Math.max(Date.parse('2026-12-01T06:00:00Z'), Date.UTC(maintenant.getUTCFullYear(), maintenant.getUTCMonth(), maintenant.getUTCDate() + 1, 6))));
     // L'ombre elle-même s'ouvre en base (réglage hors application, comme dans les autres parcours) ; tout le reste par le verbe de l'application.
     await h.sql`insert into parametres (cle, valeur) values ('ombre_humain_active', 'oui')`;
+    // Recours en dernier ressort (lot 1, absent = actif) : coupé ici, ce parcours mesure la voie C seule (jobs/parcours/recours.test.ts le mesure).
+    await h.sql`insert into parametres (cle, valeur) values ('recours_actif', 'non')`;
     const { manquantes } = await regler(h, { moteur_actif: 'oui', lecture_pieces_active: 'non', ...s.reglages });
     assert.deepEqual(manquantes, [], 'chaque réglage existe dans l\'application');
     const appels: string[] = [];

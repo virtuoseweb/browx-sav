@@ -270,3 +270,9 @@ export async function appelsMoteurDuJour(db: Pick<Db, 'execute'>, maintenant: Da
     and le >= date_trunc('day', ${maintenant.toISOString()}::timestamptz at time zone 'Europe/Paris') at time zone 'Europe/Paris'`) as unknown as { n: number }[];
   return l?.n ?? 0;
 }
+// Moteur en dernier recours (lot 1, core/recours.ts) : appels du recours depuis minuit (Paris), bornés par `recours_max_jour` ; même règle que le moteur.
+export async function appelsRecoursDuJour(db: Pick<Db, 'execute'>, maintenant: Date): Promise<number> {
+  const [l] = await db.execute(sql`select count(*)::int as n from appels_ia where usage = 'recours'
+    and le >= date_trunc('day', ${maintenant.toISOString()}::timestamptz at time zone 'Europe/Paris') at time zone 'Europe/Paris'`) as unknown as { n: number }[];
+  return l?.n ?? 0;
+}

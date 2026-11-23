@@ -1,0 +1,140 @@
+// Moteur en dernier recours (lot 1, core/recours.ts) : point d'appel d'executerPassage, EN OMBRE. Chemin réel : préparation, routage final avec le
+// constat, pièces, deciderMoteur, puis deciderRecours, puis decider. Doublures : Gmail, Shopify, Futurlog, classifieurs, client de Claude (aucun réseau).
+// Preuves : un appel d'IA au plus par message (moteur OU recours) ; recours absent ou source absente = décision identique, aucun appel ; la route du
+// jour reste `exception` ; un fil gelé par l'équipe est joué en rejeu (ombre) ; main ne passe jamais le recours.
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import type { FilGmail, MessageGmail } from '../connectors/gmail.ts';
+import type { ResultatClassifieur } from '../core/classifieurs.ts';
+import { budgetMoteurNeuf, choisirModele } from '../core/moteur.ts';
+import { budgetRecoursNeuf, choisirRecours } from '../core/recours.ts';
+import type { SortieClassifieur } from '../core/route/types.ts';
+import { fusionnerObservation, resumerEnvoisDuFil, resumerTicketsF1 } from '../store/db.ts';
+import type { DecisionEntree } from '../store/db.ts';
+import type { PaireObservation } from './entree.ts';
+import { executerPassage } from './passage.ts';
+import type { ParametresPassage, Sources, Stockage } from './passage.ts';
+
+process.env.SAV_CLE_HACHAGE = 'cle-de-test-fictive-de-32-caracteres-au-moins';
+const BOITE = 'sav@browx.example';
+const MAINTENANT = new Date('2026-11-10T10:00:00Z');
+const BOUTIQUE = 'Bonjour, avez-vous un magasin où je peux venir acheter vos produits directement, sans passer par internet ?\n\nCamille';
+const CITE = 'avez-vous un magasin';
+const usage = { inputTokens: 100, outputTokens: 20, cacheCreationTokens: 0, cacheReadTokens: 0 };
+
+const msg = (id: string, texte: string): MessageGmail => ({
+  id, labelIds: [], date: Date.parse('2026-11-10T07:00:00Z'), entetes: { 'authentication-results': 'mx.google.com; dmarc=pass (p=NONE) header.from=exemple.test' },
+  de: { nom: 'Cliente Test', adresse: 'cliente@exemple.test' }, repondreA: null, a: [], objet: 'Question', texte, piecesJointes: false,
+});
+const classe: SortieClassifieur = {
+  intention: 'autre_sav', sousType: null, numero: null, langue: 'fr', mixed: false, precisionRequise: null, instructionDetectee: false,
+  signaux: [], articlesCites: [], passages: [CITE], raisonSociale: null,
+};
+const client = (texte: () => string, appels: { n: number }) => ({ messages: { async create() {
+  appels.n += 1;
+  return { stop_reason: 'end_turn', content: [{ type: 'text', text: texte() }], usage: { input_tokens: 1, output_tokens: 1 } };
+} } });
+
+interface Options { moteur?: ParametresPassage['moteur']; recours?: ParametresPassage['recours']; source?: boolean; etat?: 'HUMAIN'; rejeu?: number }
+
+async function lancer(o: Options = {}) {
+  const fils: Record<string, FilGmail> = { f: { id: 'f', messages: [msg('f1', BOUTIQUE)] } };
+  const enregistres: DecisionEntree[] = [];
+  const classif: ResultatClassifieur = { ok: true, modele: 'faux', sortie: classe, usage };
+  const appelsMoteur = { n: 0 };
+  const appelsRecours = { n: 0 };
+  const ecrits: unknown[] = [];
+  const sources: Sources = {
+    listerFils: async () => Object.keys(fils).map((id) => ({ id, historyId: null })),
+    lireFil: async (id) => fils[id]!,
+    lireExpeditions: async () => [],
+    commandeParNom: async () => null,
+    commandesDuClient: async () => [],
+    classifierA: async () => classif,
+    classifierB: async () => classif,
+  };
+  // Le moteur rend la main (passer_equipe) ; le recours choisit T21 en citant le message.
+  sources.choisirModele = (message, liste) => choisirModele(client(() => JSON.stringify({ modele: 'passer_equipe', citations: [CITE], confiance: 'haute' }), appelsMoteur), message, liste, { maxAttempts: 1, sleep: async () => {} });
+  if (o.source !== false) {
+    sources.choisirRecours = choisirRecours(client(() => JSON.stringify({ decision: 'modele', codes: ['T21'], action: 'aucune', raison_equipe: 'aucune', citations: [CITE], confiance: 'haute' }), appelsRecours), { maxAttempts: 1, sleep: async () => {} });
+  }
+  const stockage: Stockage = {
+    etatDuFil: async () => (o.etat === undefined ? null : { etat: o.etat, ancre: null, compteurs: {}, majLe: MAINTENANT } as never),
+    ecrireEtat: async () => {},
+    compterEchec: async () => 1,
+    numerosDuDemandeur: async () => [],
+    autreCasSurCommande: async () => false,
+    envoisDuFil: async () => resumerEnvoisDuFil([]),
+    envoisRecents: async () => [],
+    ticketF1: async () => resumerTicketsF1([]),
+    observer: async (vues, instant) => new Map<string, PaireObservation>(vues.map((v) => [v.commande, { ancienne: null, nouvelle: fusionnerObservation(null, v, instant) }])),
+    enregistrer: async (d) => { enregistres.push(d); return enregistres.length; },
+  };
+  const recours = o.recours === undefined ? undefined : { ...o.recours, ecrireAppel: async (r: unknown) => { ecrits.push(r); } };
+  const bilan = await executerPassage(sources, stockage, {
+    boite: BOITE, maintenant: MAINTENANT, curseur: '2026-11-09T15:00:00.000Z', passageId: 7, passage: '11h', versionRouteur: 'routeur-test', journal: () => {},
+    ...(o.moteur ? { moteur: o.moteur } : {}), ...(recours ? { recours } : {}), ...(o.rejeu === undefined ? {} : { rejeu: o.rejeu }),
+  });
+  return { bilan, d: enregistres[0]!, n: enregistres.length, appelsMoteur: appelsMoteur.n, appelsRecours: appelsRecours.n, ecrits };
+}
+
+const recoursOmbre = (): NonNullable<ParametresPassage['recours']> => ({ valides: new Set<string>(), ombre: true, budget: budgetRecoursNeuf() });
+const vue = (d: DecisionEntree) => JSON.stringify(d.sortie);
+
+describe('passage : moteur en dernier recours (ombre)', () => {
+  it('sans moteur : une exception avec constat reçoit un appel de recours, modèle choisi, route du jour exception', async () => {
+    const r = await lancer({ recours: recoursOmbre() });
+    assert.equal(r.n, 1);
+    assert.deepEqual([r.appelsMoteur, r.appelsRecours, r.ecrits.length], [0, 1, 1]);
+    const s = r.d.sortie;
+    assert.deepEqual([s.route, s.routeAujourdhui, s.codeMessage, s.diagnostic.etape, s.diagnostic.recours?.decision], ['modele_brow_x', 'exception', 'T21', 'recours_modele', 'modele']);
+    assert.equal(r.bilan.comptes.appels_recours, 1);
+  });
+
+  it('un appel au plus par message : le moteur a appelé l\'IA (moteur_passe), le recours ne rappelle pas', async () => {
+    const r = await lancer({ moteur: { valides: new Set<string>(), ombre: true, budget: budgetMoteurNeuf() }, recours: recoursOmbre() });
+    assert.deepEqual([r.appelsMoteur, r.appelsRecours], [1, 0]);
+    assert.equal(r.d.sortie.diagnostic.etape, 'moteur_passe');
+    assert.equal(r.bilan.comptes.appels_recours, undefined);
+  });
+
+  it('moteur sans admissible (aucun appel du moteur) : le recours, qui retire les conditions de prudence, appelle une fois', async () => {
+    const r = await lancer({ moteur: { valides: new Set<string>(), ombre: false, budget: budgetMoteurNeuf() }, recours: recoursOmbre() });
+    assert.deepEqual([r.appelsMoteur, r.appelsRecours], [0, 1]);
+    assert.equal(r.bilan.comptes.moteur_aucun_admissible, 1);
+    assert.equal(r.d.sortie.diagnostic.etape, 'recours_modele');
+    assert.equal(r.d.sortie.routeAujourdhui, 'exception');
+  });
+
+  it('coupé : recours absent, ou source absente, = décision identique à la référence, aucun appel, aucun constat', async () => {
+    const ref = await lancer({ source: false });
+    const sansRecours = await lancer();
+    const sansSource = await lancer({ recours: recoursOmbre(), source: false });
+    for (const r of [ref, sansRecours, sansSource]) {
+      assert.equal(r.appelsRecours, 0);
+      assert.equal(r.d.sortie.diagnostic.constatRecours, undefined);
+      assert.equal(vue(r.d), vue(ref.d));
+    }
+    assert.equal(ref.d.sortie.route, 'exception');
+  });
+
+  it('fil gelé par l\'équipe : passage ordinaire = gel, aucun appel ; rejeu (ombre) = message joué comme si personne n\'avait répondu', async () => {
+    const reelOuvert = { ...recoursOmbre(), ombre: false, valides: new Set(['T15', 'T20', 'T21', 'T22']) };
+    assert.equal((await lancer({ recours: reelOuvert })).appelsRecours, 1, 'témoin : le même fil sans gel appelle le recours');
+    const reel = await lancer({ recours: reelOuvert, etat: 'HUMAIN' });
+    assert.equal(reel.appelsRecours, 0);
+    const rejeu = await lancer({ recours: recoursOmbre(), etat: 'HUMAIN', rejeu: 30 });
+    assert.equal(rejeu.appelsRecours, 1);
+    assert.equal(rejeu.d.sortie.diagnostic.etape, 'recours_modele');
+    assert.equal(rejeu.bilan.comptes.recours_exclu_fil_humain, undefined);
+  });
+
+  it('main ne passe jamais le recours ; seul jobs/ombre-humain.ts peut le poser', () => {
+    const source = readFileSync(new URL('./passage.ts', import.meta.url), 'utf8');
+    const corpsMain = source.slice(source.indexOf('async function main('));
+    assert.ok(corpsMain.includes('executerPassage('), 'main appelle executerPassage');
+    assert.equal(/\brecours\s*:/.test(corpsMain), false);
+    assert.equal(/budgetRecoursNeuf/.test(source), false, 'passage.ts ne fabrique aucun budget de recours');
+  });
+});

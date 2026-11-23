@@ -369,6 +369,26 @@ const ADMINISTRATION: Entree[] = [
     ouiNon('Les modèles de « Appris par le service » sont essayés en observation comme les autres réponses types. Rien ne part.', 'Aucun modèle appris n’est plus essayé ; ils restent dans « Appris par le service ».')),
   { cle: 'modeles_appris_max', ancre: 'modeles-appris-par-sujet', section: 'administration', groupe: 'Mesure', libelle: 'Modèles appris par sujet', genre: 'nombre', equipeVoit: false,
     bornes: { min: 1, max: 20 }, unite: 'au plus', phrases: { '*': 'Au-delà, le service n’apprend plus de nouveau modèle pour ce sujet ; il renforce ceux qui existent.' } },
+  // Recours en dernier ressort (lot 1, 2026-11-23, core/recours-reglages.ts) : quand ni les règles ni le moteur ne traitent une demande, l'IA choisit en essai un
+  // modèle, deux modèles fusionnés, une action préparée ou l'équipe, avec une raison (absent = actif). L'envoi (`recours_envoi`) n'a aucun effet dans ce lot (REGLAGES_SANS_EFFET).
+  interrupteurAdmin('recours_actif', 'recours-en-essai', 'Mesure', 'Dernier recours de l’IA (essai)',
+    ouiNon('Quand les règles et le choix de l’IA laissent une demande à l’équipe, l’IA propose en essai une réponse type, une action préparée ou l’équipe avec sa raison. Rien ne part.', 'Les demandes laissées par les règles vont à l’équipe, comme avant.')),
+  {
+    cle: 'recours_envoi', ancre: 'recours-envoi', section: 'administration', groupe: 'Mesure', libelle: 'Envoi des réponses du dernier recours',
+    genre: 'deux_positions', equipeVoit: false, valeurs: ['ombre', 'envoi'], mots: { ombre: 'J’observe', envoi: 'Il répond seul' },
+    phrases: {
+      ombre: 'Les choix du dernier recours sont seulement mesurés contre vos réponses ; aucune ne part.',
+      envoi: 'Une réponse type choisie par le dernier recours partirait seule, après la mesure.',
+    },
+    effets: { ombre: 'Plus aucune réponse du dernier recours ne partira seule.', envoi: 'Les réponses types choisies par le dernier recours pourront partir seules, sans date promise ni geste d’argent.' },
+  },
+  { cle: 'recours_max_jour', ancre: 'recours-par-jour', section: 'administration', groupe: 'Mesure', libelle: 'Appels du dernier recours par jour', genre: 'nombre', equipeVoit: false,
+    bornes: { min: 1, max: 500 }, unite: 'au plus', phrases: { '*': 'Au-delà, les demandes vont à l’équipe sans appel avant le lendemain.' } },
+  { cle: 'recours_motifs', ancre: 'recours-motifs', section: 'administration', groupe: 'Mesure', libelle: 'Demandes regardées par le dernier recours', genre: 'choix', equipeVoit: false,
+    effets: {
+      '': 'Le dernier recours regarde toutes les demandes laissées à l’équipe, sauf celles qui restent toujours à l’équipe (santé, menace, paiement contesté, message automatique, consigne).',
+      '*': 'Le dernier recours ne regarde que les motifs listés.',
+    } },
   // Lot suites (Simon, 2026-11-23, core/suite.ts) : les messages suivants d'une conversation (après un e-mail du service), lus par le service en essai (absent =
   // actif). L'envoi (`suite_envoi`) reste fermé par défaut ; `envoi` : administration, panneau. L'interrupteur d'un sujet (écran des flux) coupe aussi ses suites.
   interrupteurAdmin('suite_active', 'messages-suivants', 'Mesure', 'Réponses aux messages suivants (essai)',
@@ -633,7 +653,8 @@ export interface PartSeul { ancre: string; nom: string; quoi: string; groupe: st
 // cloture_sur_remerciement (routeur, jobs/passage.ts) branchés. Intégration de la vague 2 (2026-11-21) : reponse_reclamation_en_cours est lu (jobs/passage.ts,
 // jobs/entree.ts, porteT66) ; il sort d'ici pour la liste juste dessous.
 // Voie C : `redaction_envoi` n'est lu par aucun envoi (lot R6, `tenterRedaction`, non construit).
-export const REGLAGES_SANS_EFFET: readonly string[] = ['redaction_envoi'];
+// Recours (lot 1) : `recours_envoi` n'est lu par aucun envoi (main ne passe jamais le recours, jobs/passage-recours.test.ts).
+export const REGLAGES_SANS_EFFET: readonly string[] = ['redaction_envoi', 'recours_envoi'];
 // Revue de la vague 3 : réglages dont l'effet suppose d'autres réglages ouverts (lus comme le passage les lit : store/modeles.ts, jobs/ombre-humain.ts). Une dépendance fermée
 // alors que le réglage est ouvert : la rangée le dit (« Sans effet »), au lieu d'affirmer un effet qui n'a pas lieu. `ouvert` : la valeur du réglage qui l'ouvre.
 const DEPENDANCES: Readonly<Record<string, { ouvert: string | null; exige: readonly { ok: (r: Readonly<Record<string, { effective: string | null }>>) => boolean; phrase: string }[] }>> = {

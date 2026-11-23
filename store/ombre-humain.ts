@@ -15,6 +15,7 @@ import { MOTIF_VERSION_REJEU, PREFIXES_EXECUTEUR, decisionDeLExecuteur } from '.
 import { MESSAGES_ATTENTE } from '../core/route/types.ts';
 import { VERSION_REPONSE_BASE } from '../core/connaissance-controle.ts';
 import { CLE_CONNAISSANCE_EN_OMBRE } from './connaissance-reglages.ts';
+import { CLE_RECOURS_ACTIF } from '../core/recours-reglages.ts';
 
 type Lecture = Pick<Db, 'select'>;
 
@@ -66,12 +67,15 @@ export const OMBRE_JOURS_CHAINE = 3;
 // Moteur de conversation (lot 3, tranche 2) : interrupteur ouvert, sa valeur et les codes validés y entrent ; coupé, rien (empreinte d'avant).
 // Réponse tirée de la base (H12 d) : interrupteur ouvert, sa valeur et VERSION_REPONSE_BASE y entrent ; coupé, rien (empreinte d'avant). Le contenu
 // de la base n'y entre pas : chaque ligne reponses_base porte l'empreinte de ses informations.
-export async function empreinteOmbre(db: Pick<Db, 'select'>, piecesOuvertes?: boolean, moteur?: { ouvert: boolean; valides: ReadonlySet<string>; incomplets?: ReadonlySet<string> }, base = false, reglages?: ReglagesRouteur): Promise<string> {
+// `recours` (lot 1, core/recours.ts) : posé seulement s'il est branché sur l'exécution (réglage ouvert, plafond mensuel non atteint) ; sa version et sa liste
+// blanche de motifs y entrent (la version est passée par le job : ce module, lu par l'application, n'importe pas le routeur). Absent : empreinte d'avant.
+export async function empreinteOmbre(db: Pick<Db, 'select'>, piecesOuvertes?: boolean, moteur?: { ouvert: boolean; valides: ReadonlySet<string>; incomplets?: ReadonlySet<string> }, base = false, reglages?: ReglagesRouteur, recours?: { version: string; motifs: readonly string[] }): Promise<string> {
   return configurationEnTexte((await modelesEffectifs(db)).map((m) => [m.code, m.empreinte]), [
     reglageLecturePieces(piecesOuvertes ?? await lecturePiecesOuverte(db)), ...reglagesMoteur(moteur?.ouvert ?? false, moteur?.valides ?? new Set(), moteur?.incomplets),
     ...(base ? [[CLE_CONNAISSANCE_EN_OMBRE, `ouverte ${VERSION_REPONSE_BASE}`] as [string, string]] : []),
     // Réglages de décision de la vague 3 (R10B-OMBRE-REGLAGE) : les mêmes que ceux du passage (lireReglagesDuRouteur), ouverts seulement ; absents, rien.
     ...(reglages === undefined ? [] : reglagesDeDecision(reglages)),
+    ...(recours === undefined ? [] : [[CLE_RECOURS_ACTIF, `ouvert ${recours.version} motifs=${recours.motifs.length === 0 ? 'tous' : [...recours.motifs].sort().join(',')}`] as [string, string]]),
   ]);
 }
 
@@ -102,16 +106,19 @@ const filDevenuHumain = sql`exists (select 1 from ${fils} as "fh" where "fh"."id
 // décision récente, à simuler pour `version` (asimuler), tentés moins de ESSAIS_OMBRE_MAX fois tant qu'aucune simulation n'existe (une cible sans issue
 // cède sa place), et pas depuis ESPACEMENT_ESSAIS_H heures ; les moins tentées d'abord, puis les plus anciennes, au plus `limite`. Un fil déjà simulé
 // n'est plus limité en nombre d'essais (un nouveau rang peut arriver des semaines après), seulement espacé.
-function conditionCibles(o: { jours: number; version: string }) {
+// `complet` (rejeu complet, jobs/ombre-humain.ts --rejeu-complet, base jetable seulement) : essais et espacement ignorés, sous une version étiquetée.
+function conditionCibles(o: { jours: number; version: string; complet?: boolean }) {
   return and(
     not(decisionDeLExecuteur), not(like(decisions.versionRouteur, '%-rejeu')), not(like(decisions.versionRouteur, '%+fil:%')),
     or(and(eq(decisions.motif, 'fil_humain'), eq(decisions.route, 'exception')), and(filDevenuHumain, sansFluxReel)),
     premiereDuFil, activiteRecente(o.jours), asimuler(o.version),
-    or(isNull(essaisOmbre.essais), lt(essaisOmbre.essais, ESSAIS_OMBRE_MAX), dejaSimule),
-    or(isNull(essaisOmbre.derniereTentative), lt(essaisOmbre.derniereTentative, sql`now() - make_interval(hours => ${ESPACEMENT_ESSAIS_H}::int)`)),
+    ...(o.complet === true ? [] : [
+      or(isNull(essaisOmbre.essais), lt(essaisOmbre.essais, ESSAIS_OMBRE_MAX), dejaSimule),
+      or(isNull(essaisOmbre.derniereTentative), lt(essaisOmbre.derniereTentative, sql`now() - make_interval(hours => ${ESPACEMENT_ESSAIS_H}::int)`)),
+    ]),
   );
 }
-export function requeteCiblesOmbre(db: Lecture, o: { jours: number; limite: number; version: string }) {
+export function requeteCiblesOmbre(db: Lecture, o: { jours: number; limite: number; version: string; complet?: boolean }) {
   return db.select({
     decisionId: decisions.id, filId: decisions.filId, messageGmail: decisions.messageGmail, versionRouteur: decisions.versionRouteur,
     etendue: sql<boolean>`not (${decisions.motif} = 'fil_humain' and ${decisions.route} = 'exception')`.mapWith(Boolean),
@@ -123,7 +130,7 @@ export function requeteCiblesOmbre(db: Lecture, o: { jours: number; limite: numb
     .limit(o.limite);
 }
 // Cibles éligibles, sans plafond : le plafond de l'exécution (`limite`) laisse de côté la différence, que le passage compte (jobs/ombre-humain.ts).
-export async function compterCiblesOmbre(db: Lecture, o: { jours: number; version: string }): Promise<number> {
+export async function compterCiblesOmbre(db: Lecture, o: { jours: number; version: string; complet?: boolean }): Promise<number> {
   const [l] = await db.select({ n: sql<number>`count(*)::int` }).from(decisions).leftJoin(essaisOmbre, eq(essaisOmbre.decisionId, decisions.id)).where(conditionCibles(o));
   return l?.n ?? 0;
 }

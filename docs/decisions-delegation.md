@@ -986,3 +986,18 @@ Textes de `templates/` repris tels quels, aucune valeur `{A_RENSEIGNER}` invent�
   4. Réglage `constat_futurlog_actif` (page Réglages, Mesure) : absent = actif ; couper : équipe ; rouvrir : administration ; journalisé.
 - **Écart au brief** : aucun message client ni action préparée par constat. T67 (perte, choix réexpédition ou remboursement) n'est pas un code du routeur et son registre exige une perte marquée par une personne ; T8 (litige accepté) suit le clic d'une personne sur F3 ; le choix de la cliente appartient au lot B. Pas de réglage d'envoi : il n'aurait rien commandé (suite `A2-ENVOI`).
 - **Messages du registre jamais émis (A3)** : aucun branché. T28 contredit la décision D-F6 (F3 seul, aucun e-mail à l'ouverture du ticket : deux messages pour une même raison) ; les autres exigent un fait non lu aujourd'hui (retours `GetReturns`, date de remboursement, choix de la cliente, photo ou vidéo jugée) ou une question d'information que le routeur ne classe pas encore (suite `A3-MODELES`).
+
+## Moteur en dernier recours, lot 1 (Simon, 2026-11-23) : à vérifier par Simon
+
+- **Décision (verbatim)** : « ok lance le lot 1 » ; en simulation, « les exclusions dures ou l'équipe a déjà écrit ne devrait pas rougir car on cherche à tester comme le système aurait tourné » ; « éviter toute triche de l'IA (elle ne doit jamais voir la suite du fil) ».
+- **Ce qui est fait, en ombre seulement** (`core/recours.ts`, `core/exclusions-dures.ts`, `jobs/passage.ts`, `jobs/ombre-humain.ts`) :
+  1. Point d'appel unique, après le moteur, sur une exception dont l'étape est ouverte (aucune, non `moteur_*`, ou `moteur_aucun_admissible`) : un appel d'IA au plus par message. Jamais sur une décision prise à la préparation, jamais pour un doublon non authentifié.
+  2. Exclusions dures, liste fermée en code, comptées à part (`recours_exclu_<code>`), ni succès ni échec : automate, rebond, notre adresse, non authentifié, fil repris (en réel seulement), doublon non authentifié, texte masqué, consigne, pièces, santé, menace ou litige, paiement contesté, argent hors plafond.
+  3. Le service voit un dossier en CODES (faits du routeur), jamais un texte de Futurlog ni de l'équipe ; sortie stricte : `modele`, `fusion`, `action`, `equipe` ; codes de la liste admissible seulement, citations ancrées, confiance haute ; jamais deux fois le même modèle.
+  4. Conditions de PRUDENCE (famille, signal, citation, premier message, veto texte) retirées en recours ; conditions de FAIT gardées. Identité douteuse : fiches sans donnée de commande, aucune action.
+  5. Route du jour : toujours `exception` (`main` ne passe jamais le recours, test de source). Action choisie : trace « à confirmer », aucun geste.
+  6. Budget par exécution (20 appels) et par jour (`recours_max_jour`, 60) ; disjoncteur : 3 pannes d'API de suite, ou plus de 20 % de refus sur 20 appels ; coût en `appels_ia` (usage `recours`, migration 0064).
+  7. Version de l'ombre : recours ouvert, sa version et sa liste blanche y entrent. Rejeu complet (`--rejeu-complet --etiquette <x>`) refusé en code sur toute base sans la marque `rejeu_complet_base_jetable = oui` (hors réglages de l'application, posée par aucune migration).
+- **Réglages** : `recours_actif` (absent = ouvert en ombre ; couper : équipe), `recours_envoi` (sans effet), `recours_max_jour`, `recours_motifs` (liste blanche, vide = tous hors exclusions dures).
+- **Inchangé** : aucun envoi ouvert, aucune position d'action changée, gel entier en réel.
+

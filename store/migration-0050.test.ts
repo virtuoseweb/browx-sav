@@ -40,7 +40,7 @@ const LU = '2026-11-19T10:00:00.000Z';
 
 describe('migration 0050 : fichier et journal', () => {
   it('listes des CHECK égales aux constantes TypeScript', () => {
-    assert.deepEqual(listeDe('appels_ia_usage'), USAGES_IA.filter((u) => u !== 'redaction' && u !== 'juge_redaction' && u !== 'suite')); // 0062 ajoute les deux usages de la voie C, 0063 `suite`
+    assert.deepEqual(listeDe('appels_ia_usage'), USAGES_IA.filter((u) => u !== 'redaction' && u !== 'juge_redaction' && u !== 'suite' && u !== 'recours')); // 0062 ajoute les deux usages de la voie C, 0063 `suite`, 0064 `recours`
     assert.deepEqual(listeDe('envois_manuels_origine'), [...ORIGINES_ENVOI_MANUEL]);
     assert.deepEqual(listeDe('connaissance_entrees_etat'), [...ETATS_INFORMATION]);
     assert.deepEqual(listeDe('connaissance_entrees_origine'), [...ORIGINES_INFORMATION]);

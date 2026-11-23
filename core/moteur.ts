@@ -12,7 +12,8 @@ import { contenuUtilisateur, executerStructure, MODELE_B } from './classifieurs.
 import type { ResultatStructure } from './classifieurs.ts';
 import type { ClassifierClient, ClassifyOptions } from './classify.ts';
 import { couperFlux } from './flux.ts';
-import { CATALOGUE, ficheRendueParLExecuteur, fichesSourcees, modeleDeFiche } from './route/catalogue.ts';
+import { CATALOGUE, ficheRendueParLExecuteur, fichesSourcees, GENRE_CONDITION, modeleDeFiche } from './route/catalogue.ts';
+import { memeModele } from './suite.ts';
 import type { FicheModele } from './route/catalogue.ts';
 import { conditionVraie } from './route/conditions.ts';
 import { vetoPieceNonDemandee } from './route/pieces.ts';
@@ -62,8 +63,12 @@ export function moteurActif(ouvert: boolean, b: BudgetMoteur): boolean {
 // l'élargir). `valides` : codes dont la version active est validée par une personne (porte H8, store/modeles.ts codesValides). Hors ombre, un code
 // non validé n'est pas admissible ; en ombre, il l'est (la sortie dit alors « exception » pour aujourd'hui).
 // `catalogue` : CATALOGUE en production ; un autre seulement pour éprouver une garde qu'aucune fiche réelle n'exerce (variable sans source).
-export function admissibles(entree: Entree, faits: FaitsReprise | undefined, valides: ReadonlySet<string>, ombre: boolean, catalogue: readonly FicheModele[] = CATALOGUE): FicheModele[] {
+// `recours` (moteur en dernier recours, core/recours.ts, lot 1) : les conditions de PRUDENCE (GENRE_CONDITION) sont retirées, les conditions de FAIT restent ;
+// `premier_message` est remplacé par un fait : le code n'est ni le dernier modèle parti dans le fil, ni un envoi récent du demandeur (jamais deux fois le
+// même modèle). Faux (défaut) : la liste d'avant, à l'identique (core/route-parite-recours.test.ts).
+export function admissibles(entree: Entree, faits: FaitsReprise | undefined, valides: ReadonlySet<string>, ombre: boolean, catalogue: readonly FicheModele[] = CATALOGUE, recours = false): FicheModele[] {
   if (faits === undefined) return [];
+  const envoyes = recours ? [...entree.historiqueEnvois.map((h) => h.modele), ...(entree.fil.modeleDejaEnvoye === null ? [] : [entree.fil.modeleDejaEnvoye])] : [];
   // Moteur partout (2026-11-23) : après une levée, seules les fiches de cette levée ; sans levée, jamais elles. Derrière une pièce non demandée lue
   // neutre (`pieceNeutre`), seuls les codes que la pièce laisse passer (core/route/pieces.ts vetoPieceNonDemandee, G4 : la pièce ne choisit jamais).
   const levee = typeof faits.levee === 'string' ? faits.levee : null;
@@ -77,7 +82,8 @@ export function admissibles(entree: Entree, faits: FaitsReprise | undefined, val
     f.operations.length === 0 &&
     fichesSourcees(f) &&
     (ombre || valides.has(f.code)) &&
-    f.conditions.every((c) => conditionVraie(c, entree, faits)));
+    (recours ? !memeModele(f.code, envoyes) : true) &&
+    f.conditions.every((c) => (recours && GENRE_CONDITION[c] === 'prudence') || conditionVraie(c, entree, faits)));
 }
 
 export interface ChoixMoteur {
