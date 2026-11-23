@@ -153,6 +153,11 @@ export const LIBELLES_CONNAISSANCE: Record<string, string> = {
   connaissance_recherche_active: 'Ce que le service sait : recherche sur internet',
   connaissance_recherches_par_execution: 'Questions cherchées sur internet par exécution',
   connaissance_ombre_active: 'Ce que le service sait : mesure en ombre des réponses',
+  redaction_ombre_active: 'Réponses rédigées par le service (essai)',
+  redaction_envoi: 'Envoi des réponses rédigées par le service',
+  redaction_max_jour: 'Réponses rédigées en essai par jour',
+  modeles_appris_actifs: 'Modèles appris proposés au service (essai)',
+  modeles_appris_max: 'Modèles appris par sujet',
   connaissance_boite_active: 'Ce que le service sait : réponses passées de l’équipe',
   geste_reponse_base: 'Réponse tirée de ce que le service sait',
 };
@@ -183,6 +188,11 @@ function valeur(cle: string, v: string): string {
   if (Object.hasOwn(LIBELLES_PLAFONDS, cle)) return v === 'aucun' ? 'aucun plafond' : !/^\d+$/.test(v) ? v : PLAFONDS_ARGENT.has(cle) ? centimes(v) : `${v}${SUFFIXE_PLAFOND[cle] ?? ''}`;
   if (Object.hasOwn(LIBELLES_PREUVES, cle)) return v === 'oui' ? 'prouvé' : v === 'non' ? 'non prouvé' : v;
   if (cle === 'moteur_envoi') return MOTEUR_ENVOI_JOURNAL[v] ?? v;
+  if (cle === 'redaction_ombre_active') return v === 'oui' ? 'ouverte' : v === 'non' ? 'coupée' : v;
+  if (cle === 'redaction_envoi') return v === 'envoi' ? 'il répond seul' : v === 'ombre' ? 'j’observe' : v;
+  if (cle === 'redaction_max_jour') return /^\d+$/.test(v) ? `${v} par jour` : v;
+  if (cle === 'modeles_appris_actifs') return v === 'oui' ? 'proposés' : v === 'non' ? 'retirés' : v;
+  if (cle === 'modeles_appris_max') return /^\d+$/.test(v) ? `${v} par sujet` : v;
   if (cle === 'brouillons_ouverts') return v === '' ? 'aucun' : v.split(',').join(', '); // codes de modèles, jamais une donnée de cliente
   if (cle === 'moteur_levees') return v === '' ? 'aucune' : `${v.split(',').length} levée${v.includes(',') ? 's' : ''}`;
   if (cle === 'remboursement_perimetre') return PERIMETRE_JOURNAL[v] ?? v;

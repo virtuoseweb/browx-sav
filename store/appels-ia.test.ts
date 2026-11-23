@@ -155,7 +155,7 @@ describe('coûts IA sur base réelle', { skip: URL_BASE ? false : 'SAV_TEST_DATA
     const [l] = await lignes();
     assert.deepEqual([l!.usage, l!.modele, l!.jetons_entree, l!.jetons_cache_ecriture, l!.jetons_cache_lecture, l!.jetons_sortie, l!.version_tarif], ['agent', 'claude-sonnet-5-5', 1000, 200, 4000, 50, VERSION_TARIF]);
     assert.ok(Math.abs((l!.cout as number) - coutUsd('claude-sonnet-5-5', jetons)) < 1e-9);
-    assert.equal(await enregistrerAppel(base.db, { usage: 'autre', modele: 'claude-opus-5-5', jetons }, () => {}), false);
+    assert.equal(await enregistrerAppel(base.db, { usage: 'autre', modele: 'claude-fable-5-2', jetons }, () => {}), false);
     assert.equal(await enregistrerAppel(base.db, { usage: 'autre', modele: 'claude-sonnet-5-5', jetons: SANS }), true);
     assert.equal((await lignes()).length, 1);
   });

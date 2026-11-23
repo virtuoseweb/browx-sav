@@ -102,14 +102,14 @@ const FAQ: readonly CodeCondition[] = [
 // de défaut, de remboursement ni de réclamation ; expéditeur authentifié, ni réponse automatique, ni rebond » : les exclusions sont jouées avant) :
 // les conditions de la FAQ SANS `aucun_veto_texte` (ses refus « chiffre », « possessif », « plusieurs questions », « hors orientation » interdiraient
 // une commande, un pays ou une formation que ces fiches lisent), avec le seul refus de paiement ou de plainte.
-const INFO: readonly CodeCondition[] = [
+export const INFO: readonly CodeCondition[] = [
   'aucune_famille', 'aucun_signal', 'sans_sous_type', 'expediteur_authentifie', 'sans_reply_to_different', 'sans_citation', 'premier_message',
   'aucun_remboursement', 'sans_paiement_ni_plainte',
 ];
 // Sans commande : aucun n° et aucune commande de l'expéditrice avant le message, historique lu (échec fermé).
-const SANS_COMMANDE: readonly CodeCondition[] = ['aucun_numero', 'aucune_commande_avant_message', 'historique_lu'];
+export const SANS_COMMANDE: readonly CodeCondition[] = ['aucun_numero', 'aucune_commande_avant_message', 'historique_lu'];
 // Avec commande : n° fort ancré, identité confirmée par la voie 1 (registre : « en voie 2 ou 3, la demande va à l'équipe »).
-const AVEC_COMMANDE: readonly CodeCondition[] = ['commande_ancree', 'identite_confirmee', 'identite_voie1'];
+export const AVEC_COMMANDE: readonly CodeCondition[] = ['commande_ancree', 'identite_confirmee', 'identite_voie1'];
 const fiche = (f: Omit<FicheModele, 'etapesEntree' | 'operations' | 'routeChoisie' | 'atteignable'>): FicheModele =>
   ({ ...f, etapesEntree: ['initiale'], operations: [], routeChoisie: 'modele_brow_x', atteignable: true });
 const REGLE = (code: string) => `§3.1 moteur, ${code} (flux manquants, 2026-11-22)`;

@@ -1,5 +1,30 @@
 # Suivi · Brow.X SAV
 
+## Voie C : rédaction en gabarit et modèles appris (VOIE-C, décision de Simon du 2026-11-23)
+
+- [x] **Fait, en ombre seulement** (non commité ; décision et critères figés : `docs/decisions-delegation.md`, « Voie C ») :
+  - R0 : amendement daté dans `AGENTS.md` (garde-fous) et `docs/agent-ia.md`.
+  - R1 : `core/redaction.ts` (exclusions fermées avant tout appel, rédacteur Sonnet 5.5 sans outil, contrôles de code, juge `claude-opus-5-5` qui ne peut que refuser, dédoublonnage, plafond, fiche du moteur), prix d'Opus 5.5 dans `core/prix-claude.ts`, jeu d'injection de 42 messages (`core/redaction-injection.test.ts`).
+  - R2 : migration `0062_redaction_modeles_appris` (tables `redactions`, `modeles_appris`, usages `redaction` et `juge_redaction`), `store/redactions.ts`, branchement dans `jobs/ombre-humain.ts`, réglages `redaction_ombre_active` (absent = actif), `redaction_envoi` (défaut `ombre`, administration et panneau), `redaction_max_jour` (30), purge à 90 jours à chaque exécution d'ombre.
+  - R4 : modèle appris actif dès sa naissance, dédoublonné, 5 au plus par sujet ; section « Appris par le service » dans Réponses types (Corriger, Couper ; `components/modeles-appris.tsx`, `app/(app)/modeles/commandes-appris.ts`).
+  - R5 : modèles appris actifs au catalogue du moteur de l'ombre (`ParametresDecision.appris`), jamais une route du jour ; réemploi compté.
+  - Réglages (demande de Simon : « tout régable ») : `redaction_ombre_active`, `redaction_envoi`, `redaction_max_jour`, `modeles_appris_actifs` (absent = oui), `modeles_appris_max` (1 à 20, défaut 5), tous dans la page Réglages et le journal ; le flux `question_produit` de l'écran des flux (`marche_question_produit`) coupe la rédaction (`flux_coupe`) et retire les modèles appris du choix.
+  - Parcours `jobs/parcours/redaction.test.ts` (13 situations de bout en bout en ombre, vrai passage, vraie ombre, vraie base, réglages par le verbe de l'application).
+- [ ] **Non fait, suites nommées** :
+  - `VOIE-C-MIGRATION` : appliquer la migration 0062 en production (`node --env-file=.env store/migrer.ts`) avec le déploiement du code ; sans elle, la rédaction reste coupée (tables absentes : `tablesRedactionPresentes`). Renuméroter si un autre lot a pris 0062.
+  - `VOIE-C-INERTE-SANS-MOTEUR` : la rédaction ne se déclenche qu'aux étapes `moteur_aucun_admissible` et `moteur_passe` ; tant que `moteur_actif` reste coupé (défaut), elle ne fait rien (compté `redaction_sans_moteur`).
+  - `VOIE-C-VERSION` : ni la rédaction ni les modèles appris n'entrent dans la version de l'ombre ; une simulation déjà écrite n'est pas rejouée quand un modèle naît. À trancher avant toute mesure de concordance des modèles appris.
+  - `VOIE-C-CARTE` (R3) : la carte « Simulé » ne lit pas la ligne `redactions` ; un choix `A<n>` du moteur y apparaît comme modèle illisible (`application/lib/modeles-cartes.ts` ne lit pas `modeles_appris`).
+  - `VOIE-C-ENVOI` (R6, non construit) : `tenterRedaction`, index « jamais deux réponses » par message, critère des 30 cas par sujet sans divergence grave ; `redaction_envoi` est sans effet (`REGLAGES_SANS_EFFET`).
+  - `VOIE-C-MESURE-JUGE` : critère 7 (50 couples jugés, 90 % d'accord) et critère 3 (30 cartes, 90 % justes) à mesurer en ombre réelle ; aucun appel réel n'a été fait.
+  - `VOIE-C-DROITS-PREUVE` : les actions Corriger et Couper (`commandes-appris.ts`) relisent la session, mais aucun test ne les appelle sans session (patron `registerHooks` des autres actions).
+  - `VOIE-C-CORRECTION-NOMS` : `controlerCorrection` n'a aucun nom de cliente à comparer ; un nom tapé par l'équipe hors de la salutation passerait (la base refuse e-mail, lien, téléphone et cinq chiffres).
+  - `VOIE-C-REGLAGE-EQUIPE` : `redaction_ombre_active`, `modeles_appris_actifs`, `redaction_max_jour` et `modeles_appris_max` permettent à l'équipe de couper ou baisser (`sensDuChangement`), mais leurs rangées ne sont montrées qu'à l'administration (`equipeVoit: false`, même choix que `portail_futurlog_actif`) : l'équipe ne peut pas agir depuis l'écran aujourd'hui.
+  - `VOIE-C-FLUX-PAR-SUJET` : la voie C suit un seul flux de l'écran des flux (`question_produit`, choisi parce que la rédaction répond aux demandes sans flux, surtout des questions) ; un interrupteur par sujet ou un flux propre « Rédaction » reste à trancher par Simon.
+  - `VOIE-C-PARCOURS-EXCLUSIONS` : le parcours ne joue que santé (retenue par le veto du routeur), remboursement, consigne (texte et classifieur), message mêlé et langue ; automate, notre adresse, identité douteuse, pièces, réclamation, rang 2 et plus, divergence A/B et non authentifié ne sont prouvés que par `core/redaction.test.ts`.
+  - `VOIE-C-PARCOURS-DISJONCTEUR` : le disjoncteur (3 pannes de suite) et le plafond de 5 rédactions par passage ne sont prouvés que par `core/redaction.test.ts` (vrai `traiterRedaction`, client doublé, dépôt en mémoire), pas par le parcours sur base.
+  - `VOIE-C-GARDE-MOTEUR` : la garde `!appris` d'`ouvertAujourdhui` (core/moteur.ts) est doublée par `valides` (un code `A<n>` n'est jamais validé) ; aucun test ne la tue seule.
+
 ## Moteur partout (MOTEUR-OUVERTURE, décision de Simon du 2026-11-23)
 
 - [x] **Fait, en ombre seulement** (non commité ; aucun défaut de production changé ; détail dans `docs/decisions-delegation.md`, section « Moteur partout ») :

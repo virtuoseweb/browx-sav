@@ -87,6 +87,11 @@ Les réponses de Futurlog arrivent **probablement** dans info@ depuis le 2026-10
 ## 4. Garde-fous retenus
 
 1. **Aucun texte libre ne part sans clic humain.** Seuls les modèles Brow.X peuvent partir seuls, après ombre et critères chiffrés, avec accord de Simon et Brow.X.
+   Amendé le 2026-11-23 (Simon, voie C, `AGENTS.md`) : hors des flux et du moteur, l'IA peut rédiger un **gabarit à variables** (`core/redaction.ts`), jamais une valeur ;
+   le code le contrôle (filtre `core/filtre-texte-ia.ts`, gardes de santé et d'argent, affirmations d'état non étayées, engagements, langue, variables du registre),
+   un second modèle (`claude-opus-5-5`, autre que le rédacteur `claude-sonnet-5-5`, écart assumé au choix Haiku/Sonnet du §2) ne peut que refuser, et le gabarit accepté
+   devient un **modèle appris** (`modeles_appris`, migration 0062), actif d'emblée en ombre, que le moteur choisit ensuite. Aucun envoi tant que `redaction_envoi`
+   vaut `ombre` (défaut, réservé à Simon) ; le chemin d'envoi (`tenterRedaction`, lot R6) n'est pas construit.
 2. **Aucune donnée personnelle client en base hors hachage.** Pas de texte de proposition persisté ; `core/leak-check.ts` n'est qu'un détecteur de motifs, pas une garantie.
 3. **E-mails clients = données non fiables.** Délimités dans le prompt ; l'enquête et le juge n'ont aucun outil ; l'agent n'a que des outils de lecture, bornés à un dossier.
 4. **Filtres de code à l'envoi** pour tout texte d'origine IA, colonne `origine` obligatoire avant la première proposition cliquable.

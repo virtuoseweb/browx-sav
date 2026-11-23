@@ -1,0 +1,48 @@
+// Voie C : lecture des trois réglages (absent = ombre active, envoi fermé, 30 par jour ; seul « non » coupe ; valeur abîmée : coupe ou lève), copie de la
+// clé d'envoi dans core/gestes-positions.ts égale à l'original, `envoi` protégé (administration et panneau), sens des changements (couper : l'équipe).
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import * as G from './gestes-positions.ts';
+import {
+  CLE_APPRIS_ACTIFS, CLE_APPRIS_MAX, CLE_REDACTION_ENVOI, CLE_REDACTION_MAX_JOUR, CLE_REDACTION_OMBRE, DEFAUT_APPRIS_MAX, DEFAUT_REDACTION_JOUR, apprisActifsDeValeur,
+  apprisMaxDeValeur, redactionEnvoiDeValeur, redactionMaxJourDeValeur, redactionOmbreDeValeur,
+} from './redaction-reglages.ts';
+import { APPRIS_PAR_INTENTION_MAX, DEFAUT_REDACTION_MAX_JOUR } from './redaction.ts';
+import { sensDuChangement } from '../store/reglages.ts';
+
+describe('réglages de la voie C', () => {
+  it('ombre : absente ou « oui » = active ; « non » ou valeur abîmée = coupée', () => {
+    assert.deepEqual([null, 'oui', 'non', 'Oui', ''].map(redactionOmbreDeValeur), [true, true, false, false, false]);
+  });
+  it('envoi : absent = ombre ; « envoi » lu ; valeur inconnue : lève (jamais ouvert par défaut)', () => {
+    assert.equal(redactionEnvoiDeValeur(null), 'ombre');
+    assert.equal(redactionEnvoiDeValeur('envoi'), 'envoi');
+    assert.throws(() => redactionEnvoiDeValeur('auto'), /redaction_envoi/);
+  });
+  it('par jour : absent = 30, 1 à 100 ; 0, 101 ou illisible : lève', () => {
+    assert.equal(DEFAUT_REDACTION_JOUR, DEFAUT_REDACTION_MAX_JOUR);
+    assert.deepEqual([null, '1', '30', '100'].map(redactionMaxJourDeValeur), [30, 1, 30, 100]);
+    for (const v of ['0', '101', '05', 'trente', '-1']) assert.throws(() => redactionMaxJourDeValeur(v), /redaction_max_jour/, v);
+  });
+  it('modèles appris : proposés par défaut (seul « non » les retire) ; 5 par sujet par défaut, 1 à 20', () => {
+    assert.deepEqual([null, 'oui', 'non', 'x'].map(apprisActifsDeValeur), [true, true, false, false]);
+    assert.equal(DEFAUT_APPRIS_MAX, APPRIS_PAR_INTENTION_MAX);
+    assert.deepEqual([null, '1', '20'].map(apprisMaxDeValeur), [5, 1, 20]);
+    for (const v of ['0', '21', '05', 'cinq']) assert.throws(() => apprisMaxDeValeur(v), /modeles_appris_max/, v);
+    assert.equal(sensDuChangement(CLE_APPRIS_ACTIFS, null, 'non'), 'arret');
+    assert.equal(sensDuChangement(CLE_APPRIS_MAX, null, '8'), 'depart');
+  });
+  it('clé d\'envoi copiée dans gestes-positions égale ; « envoi » protégé, « ombre » non', () => {
+    assert.equal(G.CLE_REDACTION_ENVOI, CLE_REDACTION_ENVOI);
+    assert.equal(G.ecritureProtegee(CLE_REDACTION_ENVOI, 'envoi'), true);
+    assert.equal(G.ecritureProtegee(CLE_REDACTION_ENVOI, 'ombre'), false);
+  });
+  it('sens : couper, revenir à l\'ombre ou baisser = arrêt (équipe) ; rouvrir, envoyer ou monter = départ (administration)', () => {
+    assert.equal(sensDuChangement(CLE_REDACTION_OMBRE, 'oui', 'non'), 'arret');
+    assert.equal(sensDuChangement(CLE_REDACTION_OMBRE, 'non', 'oui'), 'depart');
+    assert.equal(sensDuChangement(CLE_REDACTION_ENVOI, 'ombre', 'envoi'), 'depart');
+    assert.equal(sensDuChangement(CLE_REDACTION_ENVOI, 'envoi', 'ombre'), 'arret');
+    assert.equal(sensDuChangement(CLE_REDACTION_MAX_JOUR, '30', '10'), 'arret');
+    assert.equal(sensDuChangement(CLE_REDACTION_MAX_JOUR, '30', '50'), 'depart');
+  });
+});

@@ -330,7 +330,7 @@ test('client : la clé du fichier part dans la requête, pas celle du shell', as
 });
 
 test('coût : table de prix et ratios de cache', () => {
-  assert.deepEqual(Object.keys(PRICES).sort(), ['claude-haiku-5-5', 'claude-sonnet-5-5']);
+  assert.deepEqual(Object.keys(PRICES).sort(), ['claude-haiku-5-5', 'claude-opus-5-5', 'claude-sonnet-5-5']); // Opus 5.5 : juge de la voie C
   const u = { ...emptyUsage(), inputTokens: 1_000_000, outputTokens: 1_000_000 };
   assert.equal(costUsd('claude-haiku-5-5', u), 0.6);
   assert.equal(costUsd('claude-sonnet-5-5', u), 12);

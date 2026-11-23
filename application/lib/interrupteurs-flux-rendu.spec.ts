@@ -9,6 +9,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import './reglages-vue-fixture.ts';
 import { libelleFlux } from './libelles.ts';
 import { FLUX } from '../../core/flux.ts';
+import { FLUX_REDACTION } from '../../core/redaction.ts';
 
 const { InterrupteursFlux } = await import(new URL('../components/interrupteurs-flux.tsx', import.meta.url).href) as typeof import('../components/interrupteurs-flux.tsx');
 const action = () => {};
@@ -22,6 +23,14 @@ const decoder = (h: string) => h.replace(/<[^>]+>/g, ' ').replace(/&#x27;|&apos;
 
 describe('interrupteurs marche/arrêt des flux : rendu', () => {
   const tous = Object.fromEntries(FLUX.map((f) => [f, 'marche' as const]));
+
+  it('voie C : la carte du flux suivi par la rédaction dit que l’arrêter coupe aussi la rédaction et les modèles appris, et elle seule', async () => {
+    const { EFFET_EN_PLUS } = await import(new URL('../components/interrupteurs-flux.tsx', import.meta.url).href) as typeof import('../components/interrupteurs-flux.tsx');
+    assert.deepEqual(Object.keys(EFFET_EN_PLUS), [FLUX_REDACTION]);
+    const html = rendre(tous, false);
+    assert.match(decoder(carte(html, FLUX_REDACTION)), /coupe aussi les réponses rédigées par le service en essai et retire les modèles appris/);
+    assert.equal(decoder(html).split('modèles appris').length - 1, 1);
+  });
 
   it('un interrupteur par flux : role switch, aria-checked, nom du flux, état en toutes lettres, position inverse postée', () => {
     const html = rendre({ ...tous, flux_2: 'arret' }, true);

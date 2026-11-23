@@ -158,7 +158,7 @@ const POSE = /(?<![\p{L}])(?:pose|poser|posez|laisser agir|laissez agir|temps d'
 // Envoi, arrivée, disponibilité : une durée près de ces mots est un délai promis (AGENTS.md), même si le nombre figure ailleurs dans la base.
 const ENVOI = /(?<![\p{L}])(?:livr|expedi|envoi|envoy|recev|recu|delai|arriv|parvien|parvenu|colis|stock|disponib|reassort|reappro|retour)\p{L}*/u;
 // Gestes et promesses d'argent ou d'échange : jamais dans une réponse tirée de la base (l'argent reste à une personne, AGENTS.md).
-const COMMERCIAL_BASE = /(?<![\p{L}])(?:garanti\p{L}*|sans frais|echang\p{L}*|renvo\p{L}*|remplac\p{L}*|retourn\p{L}*|rembours\p{L}*|gratuit\p{L}*|offert\p{L}*|geste commercial)(?![\p{L}])/u;
+export const COMMERCIAL_BASE = /(?<![\p{L}])(?:garanti\p{L}*|sans frais|echang\p{L}*|renvo\p{L}*|remplac\p{L}*|retourn\p{L}*|rembours\p{L}*|gratuit\p{L}*|offert\p{L}*|geste commercial)(?![\p{L}])/u;
 // Nombres écrits en lettres (« un », « une » exceptés) : confrontés à la base comme les chiffres (garde 4).
 const NOMBRES_MOTS = /(?<![\p{L}])(?:zero|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|onze|douze|treize|quatorze|quinze|seize|vingts?|trente|quarante|cinquante|soixante|septante|huitante|octante|nonante|cents?|milles?|milliers?|millions?|dizaines?|douzaines?|vingtaines?|trentaines?|quarantaines?|cinquantaines?|centaines?)(?![\p{L}])/gu;
 const NOMBRES = /\d+(?:[.,]\d+)?/g;

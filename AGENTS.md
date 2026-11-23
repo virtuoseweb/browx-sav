@@ -56,6 +56,12 @@ Mise en service par mesure (rejeu puis ombre, critères chiffrés fixés avant),
   Position automatique, plafonds d'argent et preuves du premier appel : administration seule (Simon), journalisés, derrière un panneau qui nomme l'effet. Invariants : relecture avant chaque appel,
   un seul appel réservé avant, issue ambiguë jamais rejouée, jamais deux réponses, aucune date promise, aucune adresse en base, interrupteur, journal, une annulation ne rembourse jamais,
   remboursement automatique plafonné et jamais deux fois. Configuration de production : aucune écriture externe (prouvé par test).
+  Amendé le 2026-11-23 (Simon, voie C : « C et les textes écrits deviennent un texte de modèle enregistré réutiliser ensuite au futur dans un flux correspondant »,
+  remplace pour ce seul cas « aucun texte généré par l'IA envoyé sans le clic » et « seuls les modèles écrits par Brow.X partent seuls ») : quand ni les flux ni le moteur
+  ne savent répondre, l'IA rédige un GABARIT à variables (jamais une valeur, jamais un texte libre), contrôlé et rempli par le code, vu par un second modèle qui ne peut que refuser ;
+  chaque gabarit accepté devient un « modèle appris » que le moteur choisit ensuite comme un modèle de la liste, et que l'équipe corrige ou coupe dans « Réponses types ».
+  Exclusions fermées en code avant tout appel (santé, litige, menace, paiement, argent, fil repris, message mêlé, identité douteuse, pièces, réclamation, rang 2 et plus, automate).
+  En ombre d'abord : l'envoi (`redaction_envoi`) reste fermé, réservé à Simon, ouvert seulement après 30 cas par intention sans divergence grave (`docs/decisions-delegation.md`).
 
 ## Secrets
 

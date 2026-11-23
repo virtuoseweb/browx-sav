@@ -156,12 +156,18 @@ export interface ParametresDecision {
   choisir: ChoisirModele;
   compter(cle: string, n?: number): void;
   ecrireAppel?(r: ResultatStructure<ChoixMoteur>): Promise<unknown>;
+  // Voie C, lot R5 (2026-11-23) : fiches des modèles appris actifs (core/redaction.ts ficheApprise), lues une fois par exécution d'ombre et ajoutées au
+  // catalogue. Absent : CATALOGUE seul (passage réel, tests d'avant le lot). Un code appris n'est jamais une route du jour (codeAppris ci-dessous).
+  appris?: readonly FicheModele[];
 }
 
 const avecEtape = (s: Sortie, etape: string): Sortie => ({ ...s, diagnostic: { ...s.diagnostic, etape } });
 // Code de la sortie : Sortie.codeMessage est un CodeMessage (codes que le routeur émet) ; un code nouveau du registre (T33, T59…) y passe comme le font
 // déjà les gestes de jobs/actions.ts (« un code nouveau, hors de CodeMessage »). Sa route du jour reste l'exception (ci-dessous) : aucune planification.
 const codeDeSortie = (c: FicheModele['code']): CodeMessage => c as unknown as CodeMessage;
+// Code d'un modèle appris (A<n>, voie C) : hors registre, sans gabarit de fichier ; copie de core/redaction.ts estCodeAppris (pas d'import : la rédaction,
+// qui appelle l'IA pour écrire, n'entre pas dans la version du routeur).
+const codeAppris = (c: string): boolean => /^A\d{1,6}$/.test(c);
 
 // Tranche 3b : valeurs des variables d'une fiche, tirées par le code de leur source (core/route/sources.ts), jamais de l'IA. `absente` : la première
 // variable, autre que le prénom, dont la source ne rend rien (le choix est alors refusé : moteur_variable_absente). Le prénom absent donne « Bonjour, ».
@@ -186,7 +192,7 @@ async function deciderMoteurSansInterrupteur(p: ParametresDecision): Promise<Sor
   const faits = sortie.diagnostic.reprise;
   if (faits === undefined || sortie.route !== 'exception') return sortie;
   // Une urgence R9 (santé, annulation à un état précoce…) reste à l'équipe : aucune liste, aucun appel.
-  const liste = sortie.urgente ? [] : admissibles(entree, faits, p.valides, p.ombre);
+  const liste = sortie.urgente ? [] : admissibles(entree, faits, p.valides, p.ombre, p.appris === undefined || p.appris.length === 0 ? CATALOGUE : [...CATALOGUE, ...p.appris]);
   if (liste.length === 0) {
     p.compter('moteur_aucun_admissible');
     return avecEtape(sortie, 'moteur_aucun_admissible');
@@ -226,7 +232,7 @@ async function deciderMoteurSansInterrupteur(p: ParametresDecision): Promise<Sor
   if (p.incomplets?.has(fiche.code) === true) {
     p.compter('moteur_valeur_a_renseigner');
     return {
-      ...sortie, route: fiche.routeChoisie, routeAujourdhui: 'exception', modele: modeleDeFiche(fiche.code), codeMessage: codeDeSortie(fiche.code), actions: [], urgente: false,
+      ...sortie, route: fiche.routeChoisie, routeAujourdhui: 'exception', modele: codeAppris(fiche.code) ? `appris_${fiche.code}` : modeleDeFiche(fiche.code), codeMessage: codeDeSortie(fiche.code), actions: [], urgente: false,
       motif: fiche.motifChoisi, regle: fiche.regleChoisie, prenom: null, variante: null, envoiAuPlusTot: null,
       diagnostic: { ...sortie.diagnostic, etape: 'moteur_valeur_a_renseigner' },
     };
@@ -241,13 +247,14 @@ async function deciderMoteurSansInterrupteur(p: ParametresDecision): Promise<Sor
   // Code nouveau du registre (flux manquants, Simon, 2026-11-22, « fais en sorte qu'ils traitent vraiment ») : route du jour quand l'exécuteur sait le rendre
   // (ficheRendueParLExecuteur : jobs/actions.ts planifie et rend un choix du moteur sur un code nouveau, estChoixMoteurNouveau) ; sinon route idéale seule.
   // Moteur partout : un choix après une levée n'est jamais une route du jour dans ce lot (mesure en ombre d'abord, suite MOTEUR-LEVEES-ENVOI).
-  const ouvertAujourdhui = faits.levee === undefined && p.valides.has(fiche.code) && !brouillonFerme(fiche.code, entree.contexte.brouillonsOuverts ?? []) && ficheRendueParLExecuteur(fiche);
+  const appris = codeAppris(fiche.code);
+  const ouvertAujourdhui = !appris && faits.levee === undefined && p.valides.has(fiche.code) && !brouillonFerme(fiche.code, entree.contexte.brouillonsOuverts ?? []) && ficheRendueParLExecuteur(fiche);
   const maintenant = new Date(entree.contexte.maintenant);
   return {
     ...sortie,
     route: fiche.routeChoisie,
     routeAujourdhui: ouvertAujourdhui ? fiche.routeChoisie : 'exception',
-    modele: modeleDeFiche(fiche.code),
+    modele: appris ? `appris_${fiche.code}` : modeleDeFiche(fiche.code),
     codeMessage: codeDeSortie(fiche.code),
     actions: [],
     urgente: false,

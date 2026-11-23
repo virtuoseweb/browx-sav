@@ -41,6 +41,8 @@ export const LIBELLE_USAGE: Record<string, string> = {
   moteur: 'Choix d’un modèle par l’IA (mesure)',
   connaissance: 'Recherche sur internet (ce que le service sait)',
   reponse_base: 'Réponse tirée de ce que le service sait',
+  redaction: 'Réponse rédigée par le service (essai)',
+  juge_redaction: 'Relecture d’une réponse rédigée (essai)',
   enquete: 'Enquête et proposition de réponse',
   agent: 'Agent SAV',
   juge: 'Juge de concordance',

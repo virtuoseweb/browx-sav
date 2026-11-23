@@ -69,6 +69,8 @@ describe('réglages de l\'application : clés et valeurs', () => {
       ...FLUX.map((f) => `marche_${f}`), 'suite_pieces_sans_validation', 'validation_textes_requise',
       // Moteur partout (Simon, 2026-11-23) : levées de garde ouvertes au moteur (absent = aucune) ; ajouter = administration, retirer = toute l'équipe.
       'moteur_levees',
+      // Voie C (Simon, 2026-11-23) : mesure de la rédaction en ombre (absente = active), envoi (`ombre` ; `envoi` : Simon, panneau), plafond du jour.
+      'redaction_ombre_active', 'redaction_envoi', 'redaction_max_jour', 'modeles_appris_actifs', 'modeles_appris_max',
     ]);
     assert.ok(FLUX.includes('precision') && FLUX.includes('flux_4'));
   });
@@ -310,6 +312,11 @@ describe('sens de sûreté : ce qui arrête est permis à tous, ce qui peut fair
       // Moteur partout : une levée ajoutée = départ, retirer ou vider = arrêt, avant illisible = départ.
       ['moteur_levees', null, 'piece_neutre', 'depart'], ['moteur_levees', 'piece_neutre', 'piece_neutre,veto_famille', 'depart'], ['moteur_levees', 'piece_neutre,veto_famille', 'veto_famille', 'arret'],
       ['moteur_levees', 'piece_neutre', '', 'arret'], ['moteur_levees', null, '', 'arret'], ['moteur_levees', 'x', '', 'depart'],
+      // Voie C : couper la mesure, revenir à l'ombre, baisser le plafond = arrêt ; l'inverse = départ.
+      ['redaction_ombre_active', null, 'non', 'arret'], ['redaction_ombre_active', 'non', 'oui', 'depart'],
+      ['redaction_envoi', null, 'envoi', 'depart'], ['redaction_envoi', 'envoi', 'ombre', 'arret'],
+      ['redaction_max_jour', null, '29', 'arret'], ['redaction_max_jour', null, '31', 'depart'], ['redaction_max_jour', 'x', '1', 'depart'],
+      ['modeles_appris_actifs', null, 'non', 'arret'], ['modeles_appris_actifs', 'non', 'oui', 'depart'], ['modeles_appris_max', null, '3', 'arret'], ['modeles_appris_max', null, '8', 'depart'],
     ];
     for (const f of FLUX) {
       cas.push([`mode_${f}`, 'envoi', 'ombre', 'arret'], [`mode_${f}`, null, 'brouillon', 'depart'], [`mode_${f}`, null, 'envoi', 'depart']);

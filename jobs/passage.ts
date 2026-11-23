@@ -59,7 +59,7 @@ import { executerSousCategories } from '../core/sous-categorie.ts';
 import { budgetNeuf, lirePiecesDuFil } from '../core/lecture-pieces.ts';
 import { budgetMoteurNeuf, choisirModele, deciderMoteur, moteurActif } from '../core/moteur.ts';
 import { CATALOGUE } from '../core/route/catalogue.ts';
-import type { BudgetMoteur, ChoisirModele, ChoixMoteur } from '../core/moteur.ts';
+import type { BudgetMoteur, ChoisirModele, ChoixMoteur, ParametresDecision } from '../core/moteur.ts';
 import type { AppelPiece, BudgetPieces, ClientPieces, DescriptionPiece } from '../core/lecture-pieces.ts';
 import { contexteDesPieces, contexteLecture } from '../core/route/pieces.ts';
 import type { CodesPiece, LecturePieces } from '../core/route/pieces.ts';
@@ -430,12 +430,17 @@ export interface ParametresPassage {
   // `moteur_envoi` = `envoi` (moteurDuPassage : `ombre` faux, `envoi` vrai). Absent : le routeur rend les sorties d'avant la tranche (Entree.moteurActif absent), aucun appel.
   // `valides` : codes validés (porte H8) ; `ombre` : un code non validé reste admissible (route du jour : exception) ; `envoi` : un choix validé et ouvert reçoit une
   // date d'envoi (jobs/actions.ts le relit avant de le planifier et avant l'envoi) ; `budget` : partagé par l'exécution (plafond, arrêt).
-  moteur?: { valides: ReadonlySet<string>; incomplets?: ReadonlySet<string>; ombre: boolean; envoi?: boolean; budget: BudgetMoteur; ecrireAppel?: (r: ResultatStructure<ChoixMoteur>) => Promise<unknown> };
+  // `appris` (voie C, lot R5) : fiches des modèles appris actifs, posées par l'ombre seule ; jamais une route du jour (core/moteur.ts).
+  moteur?: { valides: ReadonlySet<string>; incomplets?: ReadonlySet<string>; ombre: boolean; envoi?: boolean; budget: BudgetMoteur; ecrireAppel?: (r: ResultatStructure<ChoixMoteur>) => Promise<unknown>; appris?: ParametresDecision['appris'] };
   apresDecision?: (c: ContexteDecision) => Promise<void>;
   // Réponse tirée de la base de connaissance, EN OMBRE (H12 d, conception `connaissance.md` §5.4) : posée par l'ombre seule (jobs/ombre-humain.ts,
   // interrupteur connaissance_ombre_active), JAMAIS par main (test de source, jobs/passage-connaissance.test.ts). Appelée après le moteur avec la
   // sortie finale, qu'elle ne modifie jamais (ni route, ni étape) ; son résultat va dans sa propre table. Une panne est comptée, jamais levée.
   connaissance?: (c: { filId: string; sortie: Readonly<Sortie>; message: { objet: string; texte: string }; noms: string[] }) => Promise<void>;
+  // Voie C (2026-11-23, core/redaction.ts), EN OMBRE : posée par l'ombre seule (jobs/ombre-humain.ts, `redaction_ombre_active`), JAMAIS par main (test de
+  // source, jobs/ombre-redaction.test.ts). Appelée après le moteur avec copies de la sortie finale et de l'entrée, qu'elle ne modifie jamais ; son résultat
+  // va dans ses propres tables (redactions, modeles_appris). Une panne est comptée, jamais levée.
+  redaction?: (c: { filId: string; sortie: Readonly<Sortie>; entree: Readonly<Entree>; message: { objet: string; texte: string }; noms: string[] }) => Promise<void>;
   // Fils qui ont un envoi manuel en attente (lot L6, store/envois-manuels.ts), lus APRÈS le traitement des envois manuels du passage : le routeur
   // ne les décide pas dans ce passage (jamais deux réponses), et le curseur ne dépasse pas leur dernier message (un fil dont la ligne est ensuite
   // annulée est relu au passage suivant, jamais perdu). Absent ou vide : aucun fil sauté (toujours absent en rejeu). Lot L7a : la valeur est le statut
@@ -1174,6 +1179,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
       const m = p.moteur;
       sortie = await deciderMoteur({
         sortie, entree, message: { objet: objetClassifieur(x.f), texte: texteClassifieur(x.f) }, valides: m.valides, ombre: m.ombre, envoi: m.envoi === true, budget: m.budget, ...(m.incomplets ? { incomplets: m.incomplets } : {}),
+        ...(m.appris === undefined ? {} : { appris: m.appris }),
         choisir: sources.choisirModele, compter, ...(m.ecrireAppel ? { ecrireAppel: m.ecrireAppel } : {}),
       });
     }
@@ -1185,6 +1191,16 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
         await p.connaissance({ filId: x.f.filId, sortie: structuredClone(sortie), message: { objet: objetClassifieur(x.f), texte }, noms });
       } catch {
         compter('base_en_echec');
+      }
+    }
+    if (!nonAuthentifie && p.redaction !== undefined) {
+      const texte = texteClassifieur(x.f);
+      const shopify = [...Object.values(x.lectures.commandes), ...x.lectures.historique].map((c) => c.prenom);
+      const noms = [x.f.expediteur.nomAffichage, ...shopify, ...nomsDesFormules(texte)].filter((n): n is string => typeof n === 'string' && n !== '');
+      try {
+        await p.redaction({ filId: x.f.filId, sortie: structuredClone(sortie), entree: structuredClone(entree), message: { objet: objetClassifieur(x.f), texte }, noms });
+      } catch {
+        compter('redaction_en_echec');
       }
     }
     if (nonAuthentifie) {

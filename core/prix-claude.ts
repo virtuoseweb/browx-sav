@@ -16,6 +16,9 @@ export const PRIX_RECHERCHE_WEB_USD = 0.01;
 export const PRICES: Record<string, PrixModele> = {
   'claude-haiku-5-5': { input: 0.1, output: 0.5, cacheWrite: 0.125, cacheRead: 0.01 },
   'claude-sonnet-5-5': { input: 2, output: 10, cacheWrite: 2.5, cacheRead: 0.1 },
+  // Juge du second avis de la voie C (core/redaction.ts MODELE_JUGE_REDACTION, 2026-11-23) : tarif du skill claude-api relu le 2026-11-23 (4 $ et 20 $ ;
+  // lecture de cache 0,20 $, soit 0,05 fois l'entrée ; écriture 5 minutes 1,25 fois l'entrée).
+  'claude-opus-5-5': { input: 4, output: 20, cacheWrite: 5, cacheRead: 0.2 },
 };
 
 // Quatre compteurs facturés séparément : `inputTokens` est l'entrée HORS cache (le champ input_tokens de l'API).

@@ -18,6 +18,10 @@ import type { DepotBase } from '../core/connaissance-reponse.ts';
 import { appelsReponseBaseDuJour, depotBase, lirePlafondsBase, lireReglagesConnaissance } from '../store/connaissance.ts';
 import { budgetMoteurNeuf, moteurActif } from '../core/moteur.ts';
 import type { ChoixMoteur } from '../core/moteur.ts';
+import { compteurRedaction, FLUX_REDACTION, traiterRedaction } from '../core/redaction.ts';
+import type { DepotRedaction } from '../core/redaction.ts';
+import type { FicheModele } from '../core/route/catalogue.ts';
+import { appelsRedactionDuJour, depotRedaction, fichesApprises, lireReglagesRedaction, purgerRedactions, tablesRedactionPresentes } from '../store/redactions.ts';
 import type { ResultatStructure } from '../core/classifieurs.ts';
 import { budgetNeuf } from '../core/lecture-pieces.ts';
 import type { AppelPiece } from '../core/lecture-pieces.ts';
@@ -300,6 +304,13 @@ export interface DepsOmbre extends EcrivainOmbre {
   // plafondJour (H13, fin, §4) : réglage `reponse_base_max_par_jour` relu (absent : 30) ; absent du dépôt : le défaut.
   connaissance?(): Promise<{ ouvert: boolean; plafondMensuelAtteint: boolean; appelsJour: number; plafondJour?: number }>;
   depotBase?(passageId: number): DepotBase;
+  // Voie C (Simon, 2026-11-23, core/redaction.ts) : rédaction d'un gabarit en ombre, quand le moteur n'a rien d'admissible ou passe. Réglage
+  // `redaction_ombre_active` (absent : ouvert), plafond mensuel, rédactions du jour et `redaction_max_jour` lus une fois par exécution. Absente ou coupée :
+  // aucun appel. Elle n'agit que moteur ouvert (ses étapes) ; ni elle ni les modèles appris n'entrent dans la version de l'ombre (limite nommée, tasks/todo.md).
+  redaction?(): Promise<{ ouvert: boolean; plafondMensuelAtteint: boolean; appelsJour: number; plafondJour: number; purgees?: number }>;
+  depotRedaction?(passageId: number): DepotRedaction;
+  // Fiches des modèles appris actifs (R5), ajoutées au catalogue du moteur de l'ombre, lues une fois par exécution.
+  appris?(): Promise<FicheModele[]>;
   // RELANCE-SIMULEE-DELAI : délais de relance et de fin d'attente réglés par l'équipe (store/conversations.ts lireDelais), lus une fois par exécution ;
   // absents : délais par défaut du registre.
   delais?(): Promise<Delais>;
@@ -379,6 +390,12 @@ async function executerOmbreVerrouillee(d: DepsOmbre, o: OptionsResolues, sortie
   // Base de connaissance : comme le moteur, plafond mensuel atteint au départ = exécution sous la version « base coupée », sans appel.
   const lecteurBase = await d.connaissance?.();
   const baseLue = lecteurBase?.ouvert === true && !lecteurBase.plafondMensuelAtteint && d.depotBase !== undefined ? lecteurBase : undefined;
+  const lecteurRedaction = await d.redaction?.();
+  const redactionLue = lecteurRedaction?.ouvert === true && !lecteurRedaction.plafondMensuelAtteint && d.depotRedaction !== undefined ? lecteurRedaction : undefined;
+  // Flux de la voie C coupé sur l'écran des flux (`marche_question_produit`) : aucun modèle appris au catalogue ; la rédaction s'exclut d'elle-même
+  // (core/redaction.ts exclusionRedaction, `flux_coupe`, lue sur l'entrée de chaque simulation).
+  const fluxVoieCCoupe = reglages?.fluxCoupes?.includes(FLUX_REDACTION) === true;
+  const appris = moteurLu === undefined ? undefined : fluxVoieCCoupe ? [] : await d.appris?.();
   const moteurVersion = moteurLu === undefined ? undefined : { ouvert: true, valides: moteurLu.valides, ...(moteurLu.incomplets ? { incomplets: moteurLu.incomplets } : {}) };
   const versionOmbre = reglages !== undefined
     ? await d.version(piecesActives, moteurVersion, baseLue !== undefined, reglages)
@@ -405,6 +422,11 @@ async function executerOmbreVerrouillee(d: DepsOmbre, o: OptionsResolues, sortie
   // Base sans moteur : la reprise (diagnostic.reprise) n'est jamais tranchée, peu de demandes admissibles ; compté, jamais caché.
   if (baseLue !== undefined && moteurLu === undefined) comptes.base_sans_moteur = 1;
   const compterBase = (cle: string): void => { comptes[cle] = (comptes[cle] ?? 0) + 1; };
+  if (lecteurRedaction?.ouvert === true && redactionLue === undefined) comptes.redaction_plafond_mensuel = 1;
+  if (lecteurRedaction?.purgees !== undefined && lecteurRedaction.purgees !== 0) comptes[lecteurRedaction.purgees < 0 ? 'redaction_purge_en_echec' : 'redactions_purgees'] = Math.abs(lecteurRedaction.purgees);
+  if (redactionLue !== undefined && moteurLu === undefined) comptes.redaction_sans_moteur = 1;
+  if (appris !== undefined) comptes.modeles_appris_actifs = appris.length;
+  const compteurDeRedaction = redactionLue === undefined || moteurLu === undefined ? null : compteurRedaction(redactionLue.appelsJour, redactionLue.plafondJour);
   const compteurDeBase = baseLue === undefined ? null : compteurBase(PLAFOND_BASE_OMBRE, baseLue.appelsJour, baseLue.plafondJour);
   let delais: Delais | undefined; // lu dans le try ci-dessous : une lecture en échec clôt le passage en échec, jamais `en_cours` sans bilan
   // RESERVATION-REFUS-OMBRE : chaque envoi simulé que reserverEnvoi refuserait (deux_questions, conversation_gelee, relance_hors_echeance) est compté.
@@ -436,6 +458,7 @@ async function executerOmbreVerrouillee(d: DepsOmbre, o: OptionsResolues, sortie
     const ecrireMoteur = d.ecrireAppelMoteur;
     const clientBase = base.clientPieces; // même client Claude que les pièces (clé du service) ; absent : aucun appel, compté
     if (compteurDeBase !== null && clientBase === undefined) comptes.base_sans_client = 1;
+    if (compteurDeRedaction !== null && clientBase === undefined) comptes.redaction_sans_client = 1;
     let reussi = true;
     let restantes = o.maxSimulations;
     simulations: for (const cible of cibles) {
@@ -515,9 +538,18 @@ async function executerOmbreVerrouillee(d: DepsOmbre, o: OptionsResolues, sortie
               }, compteurDeBase, compterBase);
             },
           }),
+          ...(compteurDeRedaction === null || clientBase === undefined ? {} : {
+            redaction: async (c: { filId: string; sortie: Readonly<Sortie>; entree: Readonly<Entree>; message: { objet: string; texte: string }; noms: string[] }) => {
+              await traiterRedaction(d.depotRedaction!(passageId), clientBase, {
+                sortie: c.sortie, entree: c.entree, message: c.message, texte: stripQuoted(c.message.texte), noms: c.noms,
+                simulation: { filId: c.filId, rang: rang.rang, versionOmbre },
+              }, compteurDeRedaction, compterBase);
+            },
+          }),
           ...(moteurLu === undefined ? {} : {
             moteur: {
               valides: moteurLu.valides, ombre: true, budget: budgetMoteur, ...(moteurLu.incomplets ? { incomplets: moteurLu.incomplets } : {}),
+              ...(appris === undefined || appris.length === 0 ? {} : { appris }),
               ...(ecrireMoteur ? { ecrireAppel: (x: ResultatStructure<ChoixMoteur>) => ecrireMoteur(x, passageId) } : {}),
             },
           }),
@@ -615,6 +647,19 @@ export function depsReelles(base: Base, boite: string, sources: () => Promise<So
       };
     },
     depotBase: (passageId) => depotBase(db, (jetons) => enregistrerAppel(db, { usage: 'reponse_base', modele: MODELE_REPONSE_BASE, jetons, passageId })),
+    // Voie C : réglage relu (illisible : lève, l'exécution échoue sans appel) ; plafond mensuel illisible tenu pour atteint, comme le moteur.
+    redaction: async () => {
+      const r = await lireReglagesRedaction(db);
+      if (!(await tablesRedactionPresentes(db))) return { ouvert: false, plafondMensuelAtteint: true, appelsJour: 0, plafondJour: r.maxJour };
+      // Purge à 90 jours des lignes sans modèle né (même réglage coupé) ; une panne ne bloque rien, elle est comptée.
+      const purgees = await purgerRedactions(db, new Date()).catch(() => -1);
+      if (!r.ombre) return { ouvert: false, plafondMensuelAtteint: true, appelsJour: 0, plafondJour: r.maxJour, purgees };
+      const atteint = await lireCouts(db, new Date()).then((c) => c.etat === 'atteint', () => true);
+      return { ouvert: true, plafondMensuelAtteint: atteint, appelsJour: atteint ? 0 : await appelsRedactionDuJour(db, new Date()), plafondJour: r.maxJour, purgees };
+    },
+    depotRedaction: (passageId) => depotRedaction(db, (usage, modele, jetons) => enregistrerAppel(db, { usage, modele, jetons, passageId })),
+    // `modeles_appris_actifs` = non : aucun modèle appris au catalogue (réglage relu à chaque exécution).
+    appris: async () => ((await tablesRedactionPresentes(db)) && (await lireReglagesRedaction(db)).apprisActifs ? fichesApprises(db) : []),
     maintenant: () => new Date(),
     journal,
   };

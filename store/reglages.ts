@@ -30,6 +30,10 @@ import { CLE_PLAFOND_COUT } from './appels-ia.ts';
 import { CLE_LECTURE_PIECES, lectureOuverte } from '../core/route/pieces.ts';
 import { CLE_FILS_REJOUES, ombreFilsDeValeur } from './ombre-fils.ts';
 import {
+  CLE_APPRIS_ACTIFS, CLE_APPRIS_MAX, CLE_REDACTION_ENVOI, CLE_REDACTION_MAX_JOUR, CLE_REDACTION_OMBRE, apprisActifsDeValeur, apprisMaxDeValeur, redactionEnvoiDeValeur,
+  redactionMaxJourDeValeur, redactionOmbreDeValeur,
+} from '../core/redaction-reglages.ts';
+import {
   CLES_CONNAISSANCE, CLES_CONNAISSANCE_ADMIN, CLE_GESTE_REPONSE_BASE as CLE_GESTE_BASE, CLE_RECHERCHES_PAR_EXECUTION as CLE_RECHERCHES_EXEC,
   ouvertDeValeur, positionGesteDeValeur, recherchesParExecutionDeValeur,
 } from './connaissance-reglages.ts';
@@ -155,7 +159,11 @@ export const CLES_REGLABLES: readonly string[] = [
   CLE_GESTE_REMBOURSEMENT, ...CLES_PLAFONDS, ...CLES_PREUVES_LISTE, CLE_DISJONCTEUR_GESTES, CLE_RENVOI_APRES_PERTE, ...CLES_PLAFONDS_BASE, CLE_REMBOURSEMENT_PERIMETRE,
   ...CLES_MAIL_FUTURLOG, CLE_SUIVI_LIVRE, CLE_MANQUE_PAR_LIGNES, CLE_RENVOI_SUR_MANQUE, CLE_CONSTAT_LU_FUTURLOG, CLE_MOTEUR_ENVOI, CLE_BROUILLONS_OUVERTS,
   CLE_PORTAIL_FUTURLOG, ...CLES_MARCHE, CLE_SUITE_PIECES, CLE_VALIDATION_TEXTES, CLE_MOTEUR_LEVEES,
+  CLE_REDACTION_OMBRE, CLE_REDACTION_ENVOI, CLE_REDACTION_MAX_JOUR, CLE_APPRIS_ACTIFS, CLE_APPRIS_MAX,
 ];
+// Voie C (Simon, 2026-11-23, core/redaction-reglages.ts) : mesure en ombre de la rédaction (absente = active ; couper : équipe ; rouvrir : administration),
+// envoi (`ombre` par défaut ; `envoi` : administration, panneau, sans effet dans ce lot) et plafond du jour (baisser : équipe ; monter : administration).
+export { CLE_REDACTION_OMBRE, CLE_REDACTION_ENVOI, CLE_REDACTION_MAX_JOUR, CLE_APPRIS_ACTIFS, CLE_APPRIS_MAX };
 // Lot V4 : `moteur_envoi` (ombre par défaut, `envoi` : administration, panneau) et `brouillons_ouverts` (liste de codes T19 à T22 : ajouter un code
 // = administration, panneau ; en retirer, ou vider la liste = arrêt, toute l'équipe) ; une clé de réglage chacune, jamais un code en dur.
 export { CLE_MOTEUR_ENVOI, CLE_BROUILLONS_OUVERTS };
@@ -194,6 +202,11 @@ export function valeurEffective(cle: string, brute: string | null): string {
   if (estCleAgent(cle)) return valeurAgent(cle, brute);
   if (cle === CLE_ENQUETE || cle === CLE_PROPOSITION || cle === CLE_SOUS_CATEGORIE || cle === CLE_MOTEUR || cle === CLE_VALEURS_RELECTURE || cle === CLE_JUGE) return brute === 'oui' ? 'oui' : 'non';
   if (cle === CLE_PORTAIL_FUTURLOG) return brute === null || brute === 'oui' ? 'oui' : 'non';
+  if (cle === CLE_REDACTION_OMBRE) return redactionOmbreDeValeur(brute) ? 'oui' : 'non';
+  if (cle === CLE_REDACTION_ENVOI) return redactionEnvoiDeValeur(brute);
+  if (cle === CLE_REDACTION_MAX_JOUR) return String(redactionMaxJourDeValeur(brute));
+  if (cle === CLE_APPRIS_ACTIFS) return apprisActifsDeValeur(brute) ? 'oui' : 'non';
+  if (cle === CLE_APPRIS_MAX) return String(apprisMaxDeValeur(brute));
   if (cle === CLE_ECHEANCES) return echeancesOuvertesDeValeur(brute) ? 'oui' : 'non';
   if (cle === CLE_GESTE_BASE) return positionGesteDeValeur(brute);
   if (estCleGeste(cle)) return positionDeValeur(cle, brute);
@@ -290,6 +303,23 @@ export function sensDuChangement(cle: string, avant: string | null, apres: strin
   }
   if (CLES_DEUX_POSITIONS.includes(cle)) return apres === 'coupe' ? 'arret' : 'depart'; // l'équipe coupe ; `auto` : administration, panneau renforcé
   if (cle === CLE_FIN_ATTENTE) return apres === 'equipe' ? 'arret' : 'depart'; // rendre à l'équipe : arrêt ; `clore` (la conversation se ferme seule) : administration
+  if (cle === CLE_REDACTION_OMBRE) return apres === 'oui' ? 'depart' : 'arret'; // couper la mesure : toute l'équipe ; la rouvrir : administration
+  if (cle === CLE_REDACTION_ENVOI) return apres === 'envoi' ? 'depart' : 'arret'; // `envoi` : réservé à Simon (administration, panneau)
+  if (cle === CLE_REDACTION_MAX_JOUR) {
+    try {
+      return Number(apres) < redactionMaxJourDeValeur(avant) ? 'arret' : 'depart';
+    } catch {
+      return 'depart';
+    }
+  }
+  if (cle === CLE_APPRIS_ACTIFS) return apres === 'oui' ? 'depart' : 'arret'; // retirer les modèles appris du choix du moteur : l'équipe ; les remettre : administration
+  if (cle === CLE_APPRIS_MAX) {
+    try {
+      return Number(apres) < apprisMaxDeValeur(avant) ? 'arret' : 'depart';
+    } catch {
+      return 'depart';
+    }
+  }
   if (cle === CLE_MOTEUR_ENVOI) return apres === 'envoi' ? 'depart' : 'arret'; // `envoi` : le moteur fait partir un modèle seul (administration, panneau) ; `ombre` : arrêt
   if (cle === CLE_BROUILLONS_OUVERTS) return sensBrouillonsOuverts(avant, apres);
   if (cle === CLE_MOTEUR_LEVEES) return sensLevees(avant, apres);

@@ -47,8 +47,8 @@ describe('inventaire des réglages : une place par clé, aucune orpheline', () =
     assert.deepEqual([...cles].sort(), [...new Set([...CLES_REGLABLES.filter((k) => !CLES_MARCHE.includes(k)), ...CLES_HORS_LISTE])].sort());
     assert.equal(cles.length, CLES_REGLABLES.length - CLES_MARCHE.length + 1, 'réglables hors marche des flux + 1 hors liste (le plafond de dépense)');
     // 78 d'avant + le portail MyFuturLog + la suite après des pièces lues conformes + la validation des textes exigée (Simon, 2026-11-22) + le plafond de dépense = 82.
-    // Moteur partout (Simon, 2026-11-23) : + moteur_levees = 83.
-    assert.equal(cles.length, 83);
+    // Moteur partout (Simon, 2026-11-23) : + moteur_levees = 83. Voie C (Simon, 2026-11-23) : + redaction_ombre_active, redaction_envoi, redaction_max_jour, modeles_appris_actifs, modeles_appris_max = 88.
+    assert.equal(cles.length, 88);
     assert.equal(new Set(INVENTAIRE.map((e) => e.ancre)).size, INVENTAIRE.length, 'ancres uniques');
     for (const k of [...HORS_PAGE, ...CLES_JOURNAL]) assert.ok(!cles.includes(k), k);
     for (const e of INVENTAIRE) {
@@ -378,7 +378,14 @@ describe('revue de la page Réglages : rendu', () => {
     // Lot L5 : la relance et le « Merci » seul sont lus par le moteur. Lot V4 : la réponse sur une réclamation n'est plus retenue par une règle « texte à valider »
     // (MESSAGES_OMBRE_SEULE retiré, H13) : elle est lue (jobs/passage.ts, porteT66), part seule sous sa position et compte dans la tête, comme la relance.
     // Aucun réglage « non lu » (REGLAGES_SANS_EFFET vide) : aucune rangée ne dit « Sans effet pour l’instant ».
-    assert.deepEqual(I.REGLAGES_SANS_EFFET, []);
+    // Voie C : `redaction_ombre_active` absent = ouverte en ombre (arbitrage 4 de Simon) ; la rangée de Simon le dit, jamais « coupé » ; posée à `non`, l'inverse.
+    const rangeeC = (html: string) => { const i = html.indexOf('data-r="redaction-en-essai"'); return decoder(html.slice(i, html.indexOf('data-r="', i + 10))); };
+    const [absente, coupee] = [rangeeC(await rendre('admin', {})), rangeeC(await rendre('admin', { redaction_ombre_active: 'non' }))];
+    assert.match(absente, /rg-seg-courant" aria-current="true">Ouvert</);
+    assert.match(absente, /Ouvert<\/span><span class="caption secondaire">\(par défaut\)/);
+    assert.match(coupee, /rg-seg-courant" aria-current="true">Coupé</);
+    // Voie C (2026-11-23) : seul `redaction_envoi` est sans effet (lot R6, chemin d'envoi non construit) ; sa rangée le dit.
+    assert.deepEqual(I.REGLAGES_SANS_EFFET, ['redaction_envoi']);
     assert.deepEqual(I.reponsesSeules(lus(OUVERT), undefined, true, true).map((x) => x.ancre), ['relance-de-la-cliente', 'reponse-sur-la-reclamation']);
     const tete = /<header[\s\S]*?<\/header>/.exec(equipe)![0];
     assert.match(tete, /relance-de-la-cliente/);

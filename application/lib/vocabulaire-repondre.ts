@@ -85,3 +85,26 @@ export const REPONSES_EQUIPE = {
   supprimee: 'Réponse supprimée.',
   introuvable: 'Cette réponse n’existe plus. Rechargez la page.',
 };
+
+// Voie C (Simon, 2026-11-23) : section « Appris par le service » de Réponses types (components/modeles-appris.tsx). Mots simples, sans code.
+export const APPRIS_EQUIPE = {
+  titre: 'Appris par le service',
+  intro: 'Quand aucune réponse type ne convenait, le service a écrit un modèle, vérifié avant d’être gardé. Pour l’instant, il est seulement essayé en observation : rien ne part. Vous pouvez le corriger ou le couper.',
+  vide: 'Aucun modèle appris pour l’instant.',
+  etat: { actif: 'Essayé en observation', appris: 'Appris', coupe: 'Coupé' } as Record<string, string>,
+  socle: { avec_commande: 'Quand la commande est retrouvée', sans_commande: 'Sans commande' } as Record<string, string>,
+  sujetInconnu: 'Autre sujet',
+  compte: (ecrit: number, repris: number) => `Écrit ${ecrit} fois, repris ${repris} fois`,
+  texte: 'Texte du modèle',
+  corriger: 'Corriger',
+  couper: 'Couper',
+  confirmerCoupe: 'Je confirme : le service ne l’utilisera plus.',
+  aide: 'Gardez « Bonjour {prenom}, » au début. Ni date, ni montant, ni lien, ni coordonnées, ni promesse.',
+  retours: {
+    corrige: 'Modèle corrigé.',
+    coupe: 'Modèle coupé : le service ne l’utilisera plus.',
+    refuse: 'Ce texte n’est pas accepté. Gardez « Bonjour {prenom}, » au début, sans date, montant, lien, coordonnées ni promesse.',
+    perime: 'Ce modèle a changé entre-temps. Rechargez la page.',
+    introuvable: 'Ce modèle n’existe plus ou est déjà coupé. Rechargez la page.',
+  } as Record<string, string>,
+};

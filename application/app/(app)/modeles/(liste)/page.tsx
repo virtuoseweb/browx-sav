@@ -20,6 +20,9 @@ import { REPONDRE, REPONSES_EQUIPE, libelleVariable } from '../../../../lib/voca
 import { listerReponses } from '../../../../../store/reponses-equipe.ts';
 import type { ReponseEquipe } from '../../../../../store/reponses-equipe.ts';
 import { renommer, supprimer } from '../commandes-reponses-equipe.ts';
+import { corriger, couper } from '../commandes-appris.ts';
+import { ModelesAppris } from '../../../../components/modeles-appris.tsx';
+import { listerAppris } from '../../../../../store/redactions.ts';
 import { CODES_MODELE, empreinteModele, estCodeTicket, fichierDuModele, lireMd } from '../../../../../core/modeles.ts';
 import type { CodeModele } from '../../../../../core/modeles.ts';
 import { FLUX_DU_CODE } from '../../../../../store/db.ts';
@@ -138,6 +141,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
   ]);
   // Lot V (H12 a) : valeurs proposées ; base sans la table 0051 (migration pas encore jouée) : aucune ligne, la page reste celle d'avant.
   const lignesValeurs = await lireLignesValeurs(db).catch(() => null);
+  // Voie C : modèles appris ; base sans la table 0062 (migration pas encore jouée) : la section n'est pas montrée.
+  const appris = await listerAppris(db).catch(() => null);
   const maintenant = new Date();
   const contenuDe = new Map(actives.map((a) => [a.code, a.contenu]));
   const versionDe = new Map(modeles.map((m) => [m.code as string, m.version]));
@@ -166,6 +171,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
       {lignesValeurs === null
         ? <p className="rg-message rt-message etat-echec marge-nulle" role="status" data-valeurs-illisibles="">{VALEURS_EQUIPE.lectureEnPanne}</p>
         : <ValeursManquantes vides={valeursVides(new Set(lignesValeurs.map((l) => l.cle)), marqueursActifs)} retour={retourValeur} />}
+      {appris !== null && <ModelesAppris modeles={appris} retour={typeof recherche.appris === 'string' ? recherche.appris : null} corriger={corriger} couper={couper} />}
       <ReponsesEquipe reponses={reponses} courante={session?.user?.email ?? ''} retour={typeof recherche.reponse === 'string' ? recherche.reponse : null} />
       {role === 'admin' && <DetailsTechniques modeles={modeles} />}
     </>

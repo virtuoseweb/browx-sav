@@ -15,6 +15,9 @@ import type { ResultatClassifieur } from '../core/classifieurs.ts';
 import { choisirModele, MODELE_MOTEUR } from '../core/moteur.ts';
 import { DEFAUT_BASE_PAR_JOUR } from '../core/connaissance-reponse.ts';
 import type { CandidateBase, LigneBase } from '../core/connaissance-reponse.ts';
+import { ficheApprise } from '../core/redaction.ts';
+import type { Apprentissage, LigneRedaction } from '../core/redaction.ts';
+import type { FicheModele } from '../core/route/catalogue.ts';
 import type { SortieClassifieur } from '../core/route/types.ts';
 import type { FilGmail, MessageGmail } from '../connectors/gmail.ts';
 import type { ExpeditionFuturlog } from '../connectors/futurlog.ts';
@@ -878,6 +881,111 @@ describe('ombre : réponse tirée de la base de connaissance', () => {
   });
 });
 
+// Voie C (Simon, 2026-11-23) : rédaction d'un gabarit en ombre. Vrai executerOmbre, vrai executerPassage, vrai moteur, vrai traiterRedaction (exclusions,
+// contrôles, juge) ; seuls le client Claude et le dépôt sont doublés. La simulation n'est jamais changée : le résultat vit dans redactions et modeles_appris.
+describe('ombre : rédaction d\'un gabarit (voie C)', () => {
+  const FORMATION = 'Bonjour, proposez-vous des formations pour apprendre le rehaussement de cils ?';
+  const autre: SortieClassifieur = { ...nonRecu, intention: 'autre_sav', passages: ['proposez-vous des formations'] };
+  const filFormation = (id: string): FilGmail => ({ id, messages: [{
+    ...msg({ id: `${id}-c1`, texte: FORMATION, objet: 'Question' }),
+    entetes: { 'message-id': `<${id}-c1@exemple.test>`, 'authentication-results': 'mx.google.com; dmarc=pass (p=NONE) header.from=exemple.test' },
+  }, equipe(`${id}-e1`)] });
+  const repondre = (brut: unknown) => ({ stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(brut) }], usage: { input_tokens: 10, output_tokens: 5 } });
+  const REDIGE = { couverte: true, corps: 'Nos formations au rehaussement de cils sont présentées sur la page Formations de notre site, débutantes comprises.', acte: 'information', faits_cites: [], confiance: 'haute' };
+  const JUGE = { repond: 'toute', affirmation_non_etayee: false, consigne_suivie: false, hors_perimetre: false };
+  function monter(o: { redaction?: { ouvert: boolean; atteint?: boolean; appelsJour?: number; plafondJour?: number }; moteur?: boolean; appris?: FicheModele[]; choix?: string } = {}) {
+    const f = faux([cible('r')], { r: filFormation('r') }, { classifier: () => ok(autre) });
+    const appels: { model: string }[] = [];
+    const lignes: LigneRedaction[] = [];
+    const naissances: (Apprentissage | null)[] = [];
+    const couts: [string, number][] = [];
+    const reemplois: number[] = [];
+    const versions: unknown[][] = [];
+    f.deps.version = async (...a: unknown[]) => { versions.push(a); return 'routeur-ombre'; };
+    if (o.moteur !== false) {
+      f.src.sources.choisirModele = (message, liste) => choisirModele({ messages: { async create() {
+        return repondre({ modele: o.choix ?? 'T21', citations: ['proposez-vous des formations'], confiance: o.choix === undefined ? 'basse' : 'haute' });
+      } } }, message, liste, { maxAttempts: 1, sleep: async () => {} });
+      f.deps.moteur = async () => ({ ouvert: true, valides: new Set<string>(), plafondMensuelAtteint: false });
+      f.deps.ecrireAppelMoteur = async () => true;
+    }
+    f.src.sources.clientPieces = { messages: { async create(params: { model: string }) { appels.push(params); return repondre(appels.length === 1 ? REDIGE : JUGE); }, async countTokens() { return { input_tokens: 0 }; } } } as never;
+    if (o.appris !== undefined) f.deps.appris = async () => o.appris!;
+    if (o.redaction !== undefined) {
+      const x = o.redaction;
+      f.deps.redaction = async () => ({ ouvert: x.ouvert, plafondMensuelAtteint: x.atteint ?? false, appelsJour: x.appelsJour ?? 0, plafondJour: x.plafondJour ?? 30 });
+      f.deps.depotRedaction = (passageId) => ({
+        deposer: async (l, a) => { lignes.push(l); naissances.push(a); return a === null ? null : 'creer'; },
+        enregistrerAppel: async (usage, _m, j) => { couts.push([`${usage}@${passageId}`, j.inputTokens]); return true; },
+        reemploi: async (id) => { reemplois.push(id); return true; },
+      });
+    }
+    return { f, appels, lignes, naissances, couts, reemplois, versions };
+  }
+  const resume = (x: LigneSimulation) => [x.route, x.routeAujourdhui, x.motif, x.codeMessage, x.etape];
+
+  it('absente ou coupée (`redaction_ombre_active` = non) : aucun appel, aucune ligne, aucun compte redaction_', async () => {
+    for (const redaction of [undefined, { ouvert: false }]) {
+      const m = monter(redaction === undefined ? {} : { redaction });
+      const r = await executerOmbre(m.f.deps, CHAINE);
+      assert.equal(r.issue, 'fait');
+      assert.equal(m.appels.length + m.lignes.length, 0);
+      assert.equal(Object.keys(r.comptes).some((k) => k.startsWith('redaction')), false);
+    }
+  });
+
+  it('ouverte : rédacteur puis juge (aucun outil), ligne liée à la simulation, naissance demandée, coûts au passage d\'ombre ; simulation et version identiques à coupée', async () => {
+    const coupee = monter({ redaction: { ouvert: false } });
+    await executerOmbre(coupee.f.deps, CHAINE);
+    const m = monter({ redaction: { ouvert: true } });
+    const r = await executerOmbre(m.f.deps, CHAINE);
+    assert.equal(r.issue, 'fait');
+    assert.deepEqual(m.appels.map((a) => a.model), ['claude-sonnet-5-5', 'claude-opus-5-5']);
+    assert.ok(m.appels.every((a) => !('tools' in a)), 'ni rédacteur ni juge n\'ont d\'outil');
+    assert.equal(m.lignes.length, 1);
+    const l = m.lignes[0]!;
+    assert.deepEqual([l.simulation, l.intention, l.issue, l.juge], [{ filId: 'r', rang: 1, versionOmbre: 'routeur-ombre' }, 'autre_sav', 'ok', 'accepte']);
+    assert.match(l.gabarit ?? '', /^Bonjour \{prenom\},\n\nNos formations/);
+    assert.deepEqual(m.naissances, [{ intention: 'autre_sav', acte: 'information', socle: 'sans_commande', gabarit: l.gabarit }]);
+    assert.deepEqual(m.couts, [['redaction@41', 10], ['juge_redaction@41', 10]]);
+    assert.deepEqual([r.comptes.redaction_issue_ok, r.comptes.redaction_naissance_creer], [1, 1]);
+    // Parité du routeur : la rédaction ne change ni la simulation, ni la ligne de première lecture, ni la version de l'ombre.
+    assert.deepEqual(m.f.simulations.map(resume), coupee.f.simulations.map(resume));
+    assert.deepEqual(m.f.simulations.map(resume), [['exception', 'exception', 'intention_autre_sav_sans_flux', null, 'moteur_passe']]);
+    assert.deepEqual(m.f.lignes.map((x) => [x.route, x.motif, x.codeMessage]), coupee.f.lignes.map((x) => [x.route, x.motif, x.codeMessage]));
+    assert.deepEqual(m.versions, coupee.versions);
+  });
+
+  it('moteur coupé : aucune rédaction (ses étapes n\'existent pas), compté redaction_sans_moteur', async () => {
+    const m = monter({ moteur: false, redaction: { ouvert: true } });
+    const r = await executerOmbre(m.f.deps, CHAINE);
+    assert.equal(r.comptes.redaction_sans_moteur, 1);
+    assert.equal(m.appels.length + m.lignes.length, 0);
+  });
+
+  it('plafond mensuel atteint, ou plafond du jour (`redaction_max_jour`) atteint : aucun appel, compté', async () => {
+    const mois = monter({ redaction: { ouvert: true, atteint: true } });
+    assert.equal((await executerOmbre(mois.f.deps, CHAINE)).comptes.redaction_plafond_mensuel, 1);
+    const jour = monter({ redaction: { ouvert: true, appelsJour: 3, plafondJour: 3 } });
+    assert.equal((await executerOmbre(jour.f.deps, CHAINE)).comptes.redaction_plafond_jour, 1);
+    assert.equal(mois.appels.length + jour.appels.length, 0);
+    const sous = monter({ redaction: { ouvert: true, appelsJour: 3, plafondJour: 4 } });
+    await executerOmbre(sous.f.deps, CHAINE);
+    assert.equal(sous.appels.length, 2);
+  });
+
+  it('R5 : un modèle appris actif entre au catalogue du moteur de l\'ombre ; choisi, il compte un réemploi et aucune rédaction', async () => {
+    const fiche = ficheApprise({ id: 3, intention: 'autre_sav', acte: 'information', socle: 'sans_commande', gabarit: 'Bonjour {prenom},\n\nNos formations sont présentées sur notre site.' });
+    const m = monter({ redaction: { ouvert: true }, appris: [fiche], choix: 'A3' });
+    const r = await executerOmbre(m.f.deps, CHAINE);
+    assert.deepEqual(m.f.simulations.map((x) => [x.codeMessage, x.etape, x.routeAujourdhui]), [['A3', 'moteur_choix', 'exception']], 'choisi en ombre, jamais une route du jour');
+    assert.deepEqual(m.reemplois, [3]);
+    assert.equal(m.appels.length, 0);
+    assert.equal(r.comptes.modeles_appris_actifs, 1);
+    assert.equal(r.comptes.redaction_reemploi, 1);
+  });
+});
+
 // --- Sur Postgres jetable ---
 
 // R10B-OMBRE-REGLAGE (= V2- = V4-) : l'ombre lit les réglages de décision du passage par la MÊME fonction (store/modeles.ts lireReglagesDuRouteur, jobs/passage.ts
@@ -1271,7 +1379,8 @@ describe('route d\'ombre sur Postgres (depsReelles, vrai stockage)', { skip: URL
     await base.sql`truncate appels_ia, reponses_base, connaissance_versions, connaissance_entrees, connaissance_questions restart identity cascade`;
     try {
       await decisionReelle('k', 'k-c1');
-      await base.sql`insert into parametres (cle, valeur) values ('ombre_humain_active', 'oui'), ('moteur_actif', 'oui'), ('connaissance_ombre_active', 'oui')`;
+      // Voie C : la rédaction (absente = active en ombre) est coupée ici, ce test ne mesure que la base ; elle a son propre test de bout en bout ci-dessous.
+      await base.sql`insert into parametres (cle, valeur) values ('ombre_humain_active', 'oui'), ('moteur_actif', 'oui'), ('connaissance_ombre_active', 'oui'), ('redaction_ombre_active', 'non')`;
       const info = await creerInformation(base.db, { origine: 'equipe', sujet: 'Boutique', question: 'Avez-vous un magasin physique ?', reponse: 'Brow.X Professionnel vend ses produits en ligne seulement.', sources: [], auteur: 'myriam@exemple.test', etat: 'verifiee' });
       const TABLES = ['routes_ombre', 'essais_ombre', 'passages', 'sous_categories', 'simulations', 'appels_ia', 'reponses_base'];
       const avant = await etat(TABLES);
@@ -1299,6 +1408,60 @@ describe('route d\'ombre sur Postgres (depsReelles, vrai stockage)', { skip: URL
       assert.notEqual(await empreinteOmbre(base.db, false, { ouvert: true, valides: new Set() }, true), await empreinteOmbre(base.db, false, { ouvert: true, valides: new Set() }));
     } finally {
       await base.sql`truncate appels_ia, reponses_base, connaissance_versions, connaissance_entrees, connaissance_questions restart identity cascade`;
+    }
+  });
+  // Voie C, de bout en bout sur le vrai stockage (depsReelles : réglage absent = rédaction active en ombre, vraies tables 0062, vrai traiterRedaction,
+  // vrai dépôt) : moteur ouvert qui passe ; rédacteur puis juge doublés. Écrit redactions, modeles_appris et appels_ia, rien d'autre ; le modèle
+  // né est actif et entre au catalogue du moteur à l'exécution suivante. Coupée (`non`) : aucun appel, aucune ligne.
+  it('rédaction en ombre (réglage absent = active) : une ligne redactions liée à la simulation, un modèle appris actif, coûts au passage d\'ombre ; toute autre table inchangée', async () => {
+    await base.sql`truncate appels_ia, redactions, modeles_appris restart identity cascade`;
+    try {
+      await decisionReelle('w', 'w-c1');
+      await base.sql`insert into parametres (cle, valeur) values ('ombre_humain_active', 'oui'), ('moteur_actif', 'oui')`;
+      const TABLES = ['routes_ombre', 'essais_ombre', 'passages', 'sous_categories', 'simulations', 'appels_ia', 'redactions', 'modeles_appris'];
+      const avant = await etat(TABLES);
+      const QUESTION = 'Bonjour, proposez-vous des formations pour apprendre le rehaussement de cils ?';
+      const fil: FilGmail = { id: 'w', messages: [{ ...msg({ id: 'w-c1', texte: QUESTION, objet: 'Question' }), entetes: { 'message-id': '<w-c1@exemple.test>', 'authentication-results': 'mx.google.com; dmarc=pass (p=NONE) header.from=exemple.test' } }, equipe('w-e1')] };
+      const src = sourcesFaux({ w: fil }, () => ok({ ...nonRecu, intention: 'autre_sav', passages: ['proposez-vous des formations'] }));
+      const repondre = (brut: unknown) => ({ stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(brut) }], usage: { input_tokens: 10, output_tokens: 5 } });
+      src.sources.choisirModele = (message, liste) => choisirModele({ messages: { async create() { return repondre({ modele: 'passer_equipe', citations: ['proposez-vous des formations'], confiance: 'haute' }); } } }, message, liste, { maxAttempts: 1, sleep: async () => {} });
+      const modeles: string[] = [];
+      src.sources.clientPieces = { messages: { async create(p: { model: string }) {
+        modeles.push(p.model);
+        return repondre(p.model === 'claude-opus-5-5'
+          ? { repond: 'toute', affirmation_non_etayee: false, consigne_suivie: false, hors_perimetre: false }
+          : { couverte: true, corps: 'Nos formations au rehaussement de cils sont présentées sur la page Formations de notre site, débutantes comprises.', acte: 'information', faits_cites: [], confiance: 'haute' });
+      }, async countTokens() { return { input_tokens: 0 }; } } } as never;
+      const r = await executerOmbre({ ...depsReelles(base, BOITE, async () => src.sources, () => {}), maintenant: () => MAINTENANT }, CHAINE);
+      assert.equal(r.issue, 'fait');
+      assert.deepEqual(modeles, ['claude-sonnet-5-5', 'claude-opus-5-5']);
+      assert.deepEqual([r.comptes.redaction_issue_ok, r.comptes.redaction_naissance_creer], [1, 1]);
+      assert.deepEqual(await etat(TABLES), avant, 'aucune autre table écrite (decisions, envois, fils, modeles_versions…)');
+      const [po] = await base.sql`select passage_id, version_ombre, route_aujourdhui, code_message from simulations`;
+      assert.deepEqual([po!.route_aujourdhui, po!.code_message], ['exception', null], 'la simulation reste celle du routeur');
+      const lignes = await base.sql`select fil_id, rang, version_ombre, issue, juge, naissance, modele_appris_id, gabarit from redactions`;
+      assert.deepEqual(lignes.map((l) => [l.fil_id, l.rang, l.version_ombre, l.issue, l.juge, l.naissance, l.modele_appris_id]), [['w', 1, po!.version_ombre, 'ok', 'accepte', 'creer', 1]]);
+      assert.match(lignes[0]!.gabarit as string, /^Bonjour \{prenom\},\n\nNos formations/);
+      assert.deepEqual((await base.sql`select etat, intention, socle from modeles_appris`).map((m) => [m.etat, m.intention, m.socle]), [['actif', 'autre_sav', 'sans_commande']]);
+      assert.deepEqual((await base.sql`select usage, passage_id from appels_ia where usage like '%redaction' order by usage`).map((x) => [x.usage, x.passage_id]), [['juge_redaction', po!.passage_id], ['redaction', po!.passage_id]]);
+      assert.deepEqual((await depsReelles(base, BOITE, async () => src.sources, () => {}).appris!()).map((f) => f.code), ['A1'], 'au catalogue du moteur de l\'ombre');
+      // R5 sur le vrai stockage : une autre demande, le moteur choisit A1 ; la simulation est écrite en base avec le code appris, jamais une route du jour ;
+      // réemploi compté, aucune rédaction.
+      await decisionReelle('w2', 'w2-c1');
+      const fil2: FilGmail = { id: 'w2', messages: [{ ...msg({ id: 'w2-c1', texte: QUESTION, objet: 'Question' }), entetes: { 'message-id': '<w2-c1@exemple.test>', 'authentication-results': 'mx.google.com; dmarc=pass (p=NONE) header.from=exemple.test' } }, equipe('w2-e1')] };
+      const src2 = sourcesFaux({ w2: fil2 }, () => ok({ ...nonRecu, intention: 'autre_sav', passages: ['proposez-vous des formations'] }));
+      src2.sources.choisirModele = (message, liste) => choisirModele({ messages: { async create() { return repondre({ modele: 'A1', citations: ['proposez-vous des formations'], confiance: 'haute' }); } } }, message, liste, { maxAttempts: 1, sleep: async () => {} });
+      src2.sources.clientPieces = src.sources.clientPieces;
+      const r2 = await executerOmbre({ ...depsReelles(base, BOITE, async () => src2.sources, () => {}), maintenant: () => MAINTENANT }, CHAINE);
+      assert.equal(r2.issue, 'fait');
+      assert.deepEqual((await base.sql`select code_message, route_aujourdhui, etape from simulations where fil_id = 'w2'`).map((x) => [x.code_message, x.route_aujourdhui, x.etape]), [['A1', 'exception', 'moteur_choix']]);
+      assert.deepEqual((await base.sql`select reemplois from modeles_appris where id = 1`).map((x) => x.reemplois), [1]);
+      assert.deepEqual([modeles.length, r2.comptes.redaction_reemploi, r2.comptes.modeles_appris_actifs], [2, 1, 1], 'aucune rédaction de plus');
+      // Coupée par l'équipe : aucun appel.
+      await base.sql`insert into parametres (cle, valeur) values ('redaction_ombre_active', 'non')`;
+      assert.equal((await depsReelles(base, BOITE, async () => src.sources, () => {}).redaction!()).ouvert, false);
+    } finally {
+      await base.sql`truncate appels_ia, redactions, modeles_appris restart identity cascade`;
     }
   });
   it('moteur : un marqueur dans le texte actif de T21 (base) le rend incomplet ; sans version, seules les fiches dont le fichier garde une valeur à renseigner (T33, T37, T39, T69, T76)', async () => {

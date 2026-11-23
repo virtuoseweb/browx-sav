@@ -13,6 +13,10 @@ export interface ProprietesInterrupteurs {
 }
 
 const ETAT: Record<PositionMarche, string> = { marche: 'En marche', arret: 'Arrêté' };
+// Effet de l'arrêt en plus du flux lui-même (voie C, 2026-11-23 : core/redaction.ts FLUX_REDACTION, égalité vérifiée par lib/interrupteurs-flux-rendu.spec.ts).
+export const EFFET_EN_PLUS: Readonly<Record<string, string>> = {
+  question_produit: 'L’arrêter coupe aussi les réponses rédigées par le service en essai et retire les modèles appris du choix.',
+};
 
 export function InterrupteursFlux({ marche, admin, action, message = null }: ProprietesInterrupteurs) {
   return (
@@ -41,6 +45,7 @@ export function InterrupteursFlux({ marche, admin, action, message = null }: Pro
                   {!enMarche && !admin && position !== null ? ' · remise en marche par l’administration' : ''}
                 </span>
               </form>
+              {EFFET_EN_PLUS[flux] !== undefined && <p className="caption marge-nulle">{EFFET_EN_PLUS[flux]}</p>}
               {message !== null && message.flux === flux && <p className="caption interrupteur-message" role="status">{message.texte}</p>}
             </li>
           );

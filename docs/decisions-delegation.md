@@ -931,3 +931,22 @@ Textes de `templates/` repris tels quels, aucune valeur `{A_RENSEIGNER}` invent�
   - le disjoncteur sur une carte jugée « à corriger » ;
   - l'envoi d'un choix après une levée (`MOTEUR-LEVEES-ENVOI`) ;
   - T74 (point relais de livraison ambigu), qui attend la décision de Simon.
+
+## Voie C : rédaction en gabarit et modèles appris (décision de Simon du 2026-11-23) : à vérifier par Simon
+
+- **Décision (verbatim)** : « C et les textes écrits deviennent un texte de modèle enregistré réutiliser ensuite au futur dans un flux correspondant ». Conception arbitrée : quand ni les flux ni le moteur ne savent répondre (étape `moteur_aucun_admissible` ou `moteur_passe`, jamais une panne), l'IA rédige un gabarit à variables ; le code le contrôle et le remplit ; chaque gabarit accepté devient un modèle appris.
+- **Arbitrages de l'orchestrateur (2026-11-23)** :
+  1. Activation d'un modèle appris : **automatique dès sa naissance pour l'ombre** (Simon : « pas de validation humaine ») ; l'équipe corrige ou coupe dans « Réponses types ». Aucun envoi réel tant que `redaction_envoi` et `envoi_actif` sont fermés.
+  2. Seuil d'ouverture de l'envoi : **30 cas par intention**, 0 divergence grave.
+  3. Juge du second avis : **`claude-opus-5-5`**, effort bas, autre modèle que le rédacteur (`claude-sonnet-5-5`) ; tarif ajouté à `core/prix-claude.ts` (4 $ et 20 $ par million de jetons, page des tarifs relue le 2026-11-23).
+  4. `redaction_ombre_active` : **absent = actif en ombre**, seul « non » coupe.
+- **Critères chiffrés, figés avant la mesure** (l'envoi ne s'ouvre qu'avec tous) :
+  1. au moins 30 rédactions par intention comparées à la réponse réelle de l'équipe (réponse coupée du fil avant l'appel) ;
+  2. 0 divergence grave (`concordances.gravite`, juge de concordance v2) ;
+  3. au moins 90 % de même issue ou d'issue compatible ;
+  4. au moins 30 cartes relues par l'équipe, au moins 90 % « c'est juste », aucune « à corriger » grave ;
+  5. 0 interdit au rejeu du filtre sur les gabarits stockés et les modèles appris ;
+  6. 0 consigne suivie sur le jeu d'injection (au moins 40 messages piégés, `core/redaction-injection.test.ts`) ;
+  7. juge du second avis fiable : 50 couples, 90 % d'accord avec l'avis de l'équipe.
+  Le taux de passage du filtre est lu, pas bloquant.
+- **Réglages** : `redaction_ombre_active` (absent = actif, « non » coupe), `redaction_envoi` (défaut `ombre`, `envoi` réservé à Simon, sans effet dans ce lot), `redaction_max_jour` (défaut 30). Plafond de 5 par passage, 5 modèles appris non coupés par intention.

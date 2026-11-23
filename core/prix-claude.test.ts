@@ -12,7 +12,9 @@ describe('prix Claude', () => {
   it('tarifs par million de jetons : Haiku 5.5 et Sonnet 5.5 (page officielle du 2026-11-15)', () => {
     assert.deepEqual(PRICES['claude-haiku-5-5'], { input: 0.1, output: 0.5, cacheWrite: 0.125, cacheRead: 0.01 });
     assert.deepEqual(PRICES['claude-sonnet-5-5'], { input: 2, output: 10, cacheWrite: 2.5, cacheRead: 0.1 });
-    assert.deepEqual(Object.keys(PRICES).sort(), ['claude-haiku-5-5', 'claude-sonnet-5-5']);
+    // Voie C (2026-11-23) : le juge du second avis, Opus 5.5 (lecture de cache 0,05 fois l'entrée).
+    assert.deepEqual(PRICES['claude-opus-5-5'], { input: 4, output: 20, cacheWrite: 5, cacheRead: 0.2 });
+    assert.deepEqual(Object.keys(PRICES).sort(), ['claude-haiku-5-5', 'claude-opus-5-5', 'claude-sonnet-5-5']);
     assert.equal(VERSION_TARIF, '2026-11-19');
     assert.equal(PRIX_RECHERCHE_WEB_USD, 0.01); // 10 $ par 1 000 recherches (page officielle de l'outil web_search, relue le 2026-11-19)
   });
@@ -28,7 +30,7 @@ describe('prix Claude', () => {
   });
 
   it('modèle sans prix : lève ; les noms hérités de Object ne sont pas des modèles', () => {
-    assert.throws(() => coutUsd('claude-opus-5-5', U), /sans prix connu/);
+    assert.throws(() => coutUsd('claude-fable-5-2', U), /sans prix connu/);
     for (const m of ['__proto__', 'constructor', 'toString', '']) {
       assert.equal(modeleConnu(m), false, m);
       assert.throws(() => coutUsd(m, U), m);
