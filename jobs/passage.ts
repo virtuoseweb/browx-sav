@@ -49,7 +49,7 @@ import type { LectureSuite, SortieClassifieurSuite } from '../core/suite.ts';
 import { stripQuoted } from '../core/anonymize.ts';
 import type { EntreeA, EntreeB, ResultatClassifieur, ResultatStructure, UsageClassifieur } from '../core/classifieurs.ts';
 import { exigerCleHachage } from '../core/hachage.ts';
-import { REGLE_DOUBLON_PLANIFIE, categorieCanonique, categorieCompatible, router, sousRaisons } from '../core/route.ts';
+import { REGLE_DOUBLON_PLANIFIE, categorieCanonique, categorieCompatible, faitsPourRecours, router, sousRaisons } from '../core/route.ts';
 import { controlerFaitsIA } from '../core/faits.ts';
 import type { Fait } from '../core/faits.ts';
 import { memeJourParis, partiesParis } from '../core/route/calendrier.ts';
@@ -63,14 +63,14 @@ import { ErreurAuthShopify, ErreurShopify, FENETRE_JOURS, clientParNomExact, cli
 import type { CommandeShopify, MontantsShopify, SuiviShopify } from '../connectors/shopify.ts';
 import { executerEnquetes } from '../core/enquete.ts';
 import { executerSousCategories } from '../core/sous-categorie.ts';
-import { budgetNeuf, lirePiecesDuFil } from '../core/lecture-pieces.ts';
+import { budgetNeuf, lirePiecesDuFil, MODELE_PIECES_RECOURS } from '../core/lecture-pieces.ts';
 import { budgetMoteurNeuf, choisirModele, deciderMoteur, moteurActif } from '../core/moteur.ts';
 import { CATALOGUE } from '../core/route/catalogue.ts';
 import type { BudgetMoteur, ChoisirModele, ChoixMoteur, ParametresDecision } from '../core/moteur.ts';
 import { DECISIONS_RECOURS, choisirRecours, deciderRecours } from '../core/recours.ts';
 import type { BudgetRecours, ChoisirRecours, SortieRecours } from '../core/recours.ts';
 import type { AppelPiece, BudgetPieces, ClientPieces, DescriptionPiece } from '../core/lecture-pieces.ts';
-import { contexteDesPieces, contexteLecture } from '../core/route/pieces.ts';
+import { contexteDesPieces, contexteLecture, REGLE_LECTURE_RECOURS } from '../core/route/pieces.ts';
 import type { CodesPiece, LecturePieces } from '../core/route/pieces.ts';
 import type { CandidatSousCategorie } from '../core/sous-categorie.ts';
 import { estIntentionADetailler, motifADetaillerSiLisible } from '../core/sous-categorie-codes.ts';
@@ -801,6 +801,8 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
   let arrete = false; // après un arrêt, les autres fils en cours ne lancent plus aucune lecture
   // Lecture des pièces par l'IA : posée sur chaque entrée quand l'interrupteur est ouvert (lu une fois par passage), absente sinon.
   const lectureOuverte = p.lecturePieces?.active === true;
+  // Constat du recours demandé au routeur (ombre seule : ParametresPassage.recours n'est jamais posé par main).
+  const constatDemande = p.recours !== undefined && sources.choisirRecours !== undefined;
   const avecLecture = (e: Entree): Entree => (lectureOuverte ? { ...e, lecturePieces: true } : e);
   const budgetPieces = p.lecturePieces?.budget ?? budgetNeuf();
   const lecturePiecesDeps: DepsLecturePassage = {
@@ -1033,9 +1035,12 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
       // pièce lue), le fil est décidé ici, hors `classe` : il n'entre ni dans les candidats, ni dans les élus, ni dans les citations des doublons
       // (une décision d'un autre fil ne change pas) ; la sortie est piece_jointe_inattendue, sa sous-raison dit ce que le texte aurait donné.
       if (sans.motif === 'piece_jointe_inattendue') {
-        const entreeTexte = avecLecture(construireEntree({
+        const entreeTexte0 = avecLecture(construireEntree({
           ...base, commandes: lectures.commandes, autresCommandes: lectures.autres, A, B, doublons: { autresFils: 0, elu: true }, stocke: apres,
         }));
+        // PIECES-SANS-OBJET (2026-11-23) : recours posé (ombre seule, jamais main) : le constat est demandé dès ici, pour que la pièce derrière un texte en
+        // exception à faits soit lue (Haiku) et, lue sans objet, que le fil entre dans `classe` (moteur, base, recours). Sans recours : l'entrée d'avant.
+        const entreeTexte = constatDemande ? { ...entreeTexte0, constatRecours: true } : entreeTexte0;
         // Seul le diagnostic du texte (route et motif que le texte aurait donnés, A et B lus) est repris du second routage : route, motif, règle,
         // urgence et actions restent celles du premier (A et B non lus). L'urgence R9 relit les commandes, dont celles que les n° de A et B ont fait
         // lire : une commande à l'état 1 venue du n° de A rendrait la décision urgente alors que la mesure compare à la version d'avant.
@@ -1050,7 +1055,8 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
         if (lue.motif === 'pieces_a_lire') {
           const r = await lireEnSerie(() => routerAvecPieces(entreeTexte, lue, f!.piecesDecrites ?? [], lecturePiecesDeps));
           if (r === null) return { type: 'ignore', compte: 'pieces_reportees', dejaCompte: true };
-          if (r.entree.pieces !== undefined && r.sortie.motif !== 'piece_jointe_inattendue' && r.sortie.motif !== 'consigne_ia') {
+          const sansObjet = r.sortie.motif === 'piece_jointe_inattendue' && faitsPourRecours(r.sortie)?.pieceNeutre === true;
+          if (r.entree.pieces !== undefined && ((r.sortie.motif !== 'piece_jointe_inattendue' && r.sortie.motif !== 'consigne_ia') || sansObjet)) {
             return { type: 'classe', f, rang, A, B, tokens, lectures, connus, stocke: apres, pieces: r.entree.pieces, ...suiteDeBase(base) };
           }
           ({ entree: entreeLue, sortie: lue } = r);
@@ -1438,8 +1444,10 @@ export async function routerAvecPieces(
     lecture = { lues: [], nonLue: 'arret' };
   } else {
     const ecrire = d.ecrireAppel;
+    // PIECES-SANS-OBJET : lecture demandée pour le recours (ombre seule) : Haiku ; toute autre lecture : le modèle d'avant.
     const r = await lirePiecesDuFil(pieces, ctx, d.budget, {
       lireOctets: d.lireOctets, client: d.client, compter: d.compter, ...(d.cache ? { cache: d.cache } : {}),
+      ...(sortie.regle === REGLE_LECTURE_RECOURS ? { modele: MODELE_PIECES_RECOURS } : {}),
       ecrireAppel: async (a) => (ecrire ? ecrire(a) : false),
     });
     if (r.type === 'reporte') return null;

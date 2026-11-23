@@ -12,13 +12,16 @@
 import { createHash } from 'node:crypto';
 import Anthropic from '@anthropic-ai/sdk';
 import { z } from 'zod';
-import { MODELE_B } from './classifieurs.ts';
+import { MODELE_A, MODELE_B } from './classifieurs.ts';
 import type { UsageClassifieur } from './classifieurs.ts';
 import { ETATS_LUS, FORMULAIRES, OUI_NON_INCERTAIN, TYPES_PIECE, formulaireAttendu } from './route/pieces.ts';
 import type { CodesPiece, ContextePieces, DescriptionPiece, FormatPiece, LecturePieces, PieceLue, RaisonNonLue } from './route/pieces.ts';
 export type { DescriptionPiece } from './route/pieces.ts';
 
 export const MODELE_PIECES = MODELE_B; // Sonnet 5.5 : la lecture d'une image ou d'un PDF demande le modèle le plus capable des deux
+// PIECES-SANS-OBJET (2026-11-23) : lecture d'une pièce non demandée pour le seul recours, en ombre (core/route/pieces.ts REGLE_LECTURE_RECOURS) : Haiku 5.5,
+// décision de Simon (« haiku est suffisant pour ça »). Même requête (image ou PDF, effort bas, sortie au schéma) ; G4 et les pièces demandées gardent MODELE_PIECES.
+export const MODELE_PIECES_RECOURS = MODELE_A;
 export const MAX_TOKENS_PIECE = 1024; // la réflexion adaptative consomme max_tokens avant le JSON (patron de core/sous-categorie.ts)
 export const TAILLE_MAX_OCTETS = 5 * 1024 * 1024; // plafond Futurlog (CreateSupportRequest), sous les 10 Mo base64 de Claude
 export const PIECES_MAX_PAR_FIL = 5;
@@ -170,9 +173,9 @@ export function messagesPiece(octets: Uint8Array, format: FormatPiece, c: Contex
   return [{ role: 'user', content: [blocPiece(octets, format), { type: 'text', text: consignePiece(c) }] }];
 }
 
-export function parametresPiece(octets: Uint8Array, format: FormatPiece, c: ContexteLecture): Record<string, unknown> {
+export function parametresPiece(octets: Uint8Array, format: FormatPiece, c: ContexteLecture, modele: string = MODELE_PIECES): Record<string, unknown> {
   return {
-    model: MODELE_PIECES,
+    model: modele,
     max_tokens: MAX_TOKENS_PIECE,
     system: [{ type: 'text', text: SYSTEME_PIECE, cache_control: { type: 'ephemeral' } }],
     messages: messagesPiece(octets, format, c),
@@ -204,8 +207,8 @@ export const estFataleLecture = (e: unknown): boolean =>
   e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError || e instanceof Anthropic.NotFoundError;
 
 // Un réessai sur une panne passagère ; l'usage est toujours rendu. Un PDF passe d'abord par countTokens (gratuit) : refusé au-delà de PDF_JETONS_MAX.
-export async function lireUnePiece(client: ClientPieces, octets: Uint8Array, format: FormatPiece, c: ContexteLecture, delaiMs = DELAI_APPEL_MS): Promise<ResultatPiece> {
-  const params = parametresPiece(octets, format, c);
+export async function lireUnePiece(client: ClientPieces, octets: Uint8Array, format: FormatPiece, c: ContexteLecture, delaiMs = DELAI_APPEL_MS, modele: string = MODELE_PIECES): Promise<ResultatPiece> {
+  const params = parametresPiece(octets, format, c, modele);
   const options = () => ({ timeout: delaiMs, signal: AbortSignal.timeout(delaiMs + 5000) });
   const echec = (e: unknown): ResultatPiece => ({ ok: false, motif: 'api', passagere: estPassagere(e), fatale: estFataleLecture(e), usage: USAGE_NUL });
   if (format === 'pdf') {
@@ -265,12 +268,14 @@ export interface DepsPieces {
   delaiAppelMs?: number;
   budgetMs?: number;
   plafondPassage?: number;
+  modele?: string; // MODELE_PIECES par défaut ; MODELE_PIECES_RECOURS pour la lecture demandée par le recours
 }
 
 export type IssueLecture = { type: 'lu'; lecture: LecturePieces } | { type: 'reporte' };
 
-const cleCache = (p: DescriptionPiece, c: ContexteLecture, octets: Uint8Array): string =>
-  createHash('sha256').update(`${p.messageId}\n${p.cle}\n${c.intention}\n${c.carrierCode ?? ''}\n${c.prenom ?? ''}\n`).update(octets).digest('hex');
+// Le modèle entre dans la clé seulement s'il n'est pas celui d'avant (les clés existantes restent stables) : une lecture Haiku n'est jamais servie à G4.
+const cleCache = (p: DescriptionPiece, c: ContexteLecture, octets: Uint8Array, modele: string): string =>
+  createHash('sha256').update(`${p.messageId}\n${p.cle}\n${c.intention}\n${c.carrierCode ?? ''}\n${c.prenom ?? ''}\n${modele === MODELE_PIECES ? '' : `${modele}\n`}`).update(octets).digest('hex');
 
 // Lit les pièces d'un fil, une par une. Ne lève jamais (sauf une panne passagère, rendue `reporte` : la décision attend le passage suivant).
 // Les comptes sont des codes : `pieces_lues`, `pieces_non_lues_<raison>`, `pieces_jetons_<nature>`, `pieces_appels`.
@@ -298,7 +303,8 @@ export async function lirePiecesDuFil(pieces: readonly DescriptionPiece[], c: Co
     const format = octets.byteLength > TAILLE_MAX_OCTETS ? null : formatDe(octets);
     if (octets.byteLength > TAILLE_MAX_OCTETS) { nonLire('taille'); break; }
     if (format === null) { nonLire('format'); break; }
-    const cle = d.cache ? cleCache(p, c, octets) : null;
+    const modele = d.modele ?? MODELE_PIECES;
+    const cle = d.cache ? cleCache(p, c, octets, modele) : null;
     const enCache = cle === null ? undefined : d.cache!.get(cle);
     if (enCache !== undefined) {
       d.compter('pieces_cache');
@@ -309,7 +315,7 @@ export async function lirePiecesDuFil(pieces: readonly DescriptionPiece[], c: Co
     b.appels += 1;
     let r: ResultatPiece;
     try {
-      r = await lireUnePiece(d.client, octets, format, c, d.delaiAppelMs);
+      r = await lireUnePiece(d.client, octets, format, c, d.delaiAppelMs, modele);
     } catch {
       r = { ok: false, motif: 'api', passagere: false, fatale: false, usage: USAGE_NUL };
     }
@@ -319,7 +325,7 @@ export async function lirePiecesDuFil(pieces: readonly DescriptionPiece[], c: Co
     }
     // Ligne appels_ia en échec (l'écrivain rend faux, ou lève) : les jetons de l'appel restent dans les comptes du passage
     // (pieces_cout_en_echec_jetons_*), d'où store/appels-ia.ts (appelsDesComptes) tire la ligne manquante : la dépense ne disparaît jamais.
-    const ecrite = await d.ecrireAppel({ modele: MODELE_PIECES, jetons: r.usage }).catch(() => false);
+    const ecrite = await d.ecrireAppel({ modele, jetons: r.usage }).catch(() => false);
     if (!ecrite) {
       d.compter('pieces_cout_en_echec');
       for (const [nature, n] of [['entree', r.usage.inputTokens], ['cache_ecriture', r.usage.cacheCreationTokens], ['cache_lecture', r.usage.cacheReadTokens], ['sortie', r.usage.outputTokens]] as const) {

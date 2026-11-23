@@ -760,15 +760,30 @@ function routerSansInterrupteur(e: Entree): Sortie {
       // pas du code jouent ici (vetoPieceSansCode), ceux du code dans core/moteur.ts admissibles (vetoPieceNonDemandee par fiche). Levée fermée : rien.
       const repriseDerrierePiece = p.route === 'exception' && diag.reprise !== undefined && e.moteurActif === true &&
         (e.contexte.leveesMoteur ?? []).includes('piece_neutre');
+      // PIECES-SANS-OBJET (2026-11-23) : texte en exception à faits, sans reprise, constat du recours demandé (ombre seule, Entree.constatRecours) : la
+      // pièce est lue (Haiku, REGLE_LECTURE_RECOURS) ; lue sans aucun veto indépendant du code (vetoPieceSansCode), le constat du TEXTE sort marqué
+      // `pieceNeutre` (le recours ne garde que les codes que la pièce laisse passer, vetoPieceNonDemandee par fiche). Sans constat demandé : rien ne change.
+      const constatTexte = diag.constatRecours;
+      const constatDerrierePiece = p.route === 'exception' && !repriseDerrierePiece && diag.reprise === undefined && e.constatRecours === true &&
+        constatTexte !== undefined;
       let veto: string | null = 'non_lue';
-      if (lisible && (p.route !== 'exception' || repriseDerrierePiece)) {
+      if (lisible && (p.route !== 'exception' || repriseDerrierePiece || constatDerrierePiece)) {
         if (e.pieces === undefined) {
-          if (repriseDerrierePiece || estCodeOuvrablePiece(texteInattendu.codeMessage)) {
+          if (repriseDerrierePiece || constatDerrierePiece || estCodeOuvrablePiece(texteInattendu.codeMessage)) {
             gardeDeLecture = false;
-            const s = exception('pieces_a_lire', 'R2.2 lecture de la pièce non demandée', { urgente: urgencePiece });
+            // Règle écrite en littéral (graphe du routeur) ; égale à REGLE_LECTURE_RECOURS (core/recours.test.ts), que le passage relit pour le modèle.
+            const s = constatDerrierePiece
+              ? exception('pieces_a_lire', 'R2.2 lecture de la pièce non demandée, recours', { urgente: urgencePiece })
+              : exception('pieces_a_lire', 'R2.2 lecture de la pièce non demandée', { urgente: urgencePiece });
             return { ...s, diagnostic: sansReprise({ ...s.diagnostic, texteInattendu }) };
           }
-        } else veto = repriseDerrierePiece ? vetoPieceSansCode(e.pieces) : vetoPieceNonDemandee(e.pieces, texteInattendu.codeMessage);
+        } else veto = repriseDerrierePiece || constatDerrierePiece ? vetoPieceSansCode(e.pieces) : vetoPieceNonDemandee(e.pieces, texteInattendu.codeMessage);
+      }
+      if (veto === null && constatDerrierePiece) {
+        gardeDeLecture = false;
+        const rendue = exception('piece_jointe_inattendue', 'R2.2, §4 ligne X', { urgente: urgencePiece });
+        return { ...rendue, diagnostic: { ...diagPiece, sansClassifieur: diag.sansClassifieur, texteInattendu, sousRaisonPieces: 'inattendues_neutres',
+          constatRecours: { ...constatTexte!, pieceNeutre: true } } };
       }
       if (veto === null && repriseDerrierePiece) {
         gardeDeLecture = false;

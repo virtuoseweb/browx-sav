@@ -121,6 +121,10 @@ const REDONDANTES: Readonly<Record<string, readonly TypePiece[]>> = {
   T6: ['capture_ecran', 'facture', 'photo_colis_etiquette'],
   T7: ['attestation', 'piece_identite'],
 };
+// PIECES-SANS-OBJET (2026-11-23) : règle de la lecture demandée pour le recours (pièce non demandée derrière un texte en exception à faits, ombre
+// seule). Le passage lit alors avec MODELE_PIECES_RECOURS (core/lecture-pieces.ts, Haiku : décision de Simon), jamais avec le modèle de G4.
+export const REGLE_LECTURE_RECOURS = 'R2.2 lecture de la pièce non demandée, recours';
+
 export const VETOS_PIECE = ['consigne', 'code', 'redondante', 'type', 'defaut', 'contradiction'] as const;
 export type VetoPiece = (typeof VETOS_PIECE)[number] | `non_lue_${RaisonNonLue}`;
 

@@ -5,7 +5,9 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { entreeReprise } from './banc-reprise.ts';
 import type { OptionsReprise } from './banc-reprise.ts';
-import { argentConditionnelSeul, EXCLUSIONS_DURES, PIECE_EN_LIGNE_KO } from './exclusions-dures.ts';
+import { argentConditionnelSeul, EXCLUSIONS_DURES, exclusionDure, PIECE_EN_LIGNE_KO, pieceLueSansObjet } from './exclusions-dures.ts';
+import { CODES_OUVRABLES_PIECE, REGLE_LECTURE_RECOURS } from './route/pieces.ts';
+import type { CodesPiece, LecturePieces } from './route/pieces.ts';
 import { CLE_RECOURS_ENVOI as CLE_RECOURS_ENVOI_COPIE } from './gestes-positions.ts';
 import { CLE_RECOURS_ENVOI, DEFAUT_RECOURS_JOUR, MOTIFS_DURS } from './recours-reglages.ts';
 import { admissibles } from './moteur.ts';
@@ -380,5 +382,106 @@ describe('un appel au plus par message', () => {
     const { entree, sortie } = cas(BOUTIQUE);
     const s = await deciderRecours({ sortie: { ...sortie, route: 'modele_brow_x' }, entree, message: { objet: '', texte: BOUTIQUE }, valides: new Set(), ombre: true, budget: budgetRecoursNeuf(), choisir, compter: () => {} });
     assert.equal(s.route, 'modele_brow_x');
+  });
+});
+
+// PIECES-SANS-OBJET (2026-11-23) : une pièce jointe que la demande n'exige pas ne ferme plus le recours si, LUE, elle est sans objet (aucun veto
+// indépendant du code) ; non lue, lue en échec, ou qui porte la demande (produit, défaut, document, consigne) : fermé comme avant. Chemin réel : router()
+// avec le constat et la lecture posée, puis deciderRecours() sur un client doublé.
+describe('pièce non demandée lue sans objet : le recours reste ouvert, sous les vetos de la pièce', () => {
+  const CAPTURE: CodesPiece = {
+    type_piece: 'capture_ecran', produit_visible: false, instruction_detectee: false, defaut_visible: 'non', etiquette_lisible: 'sans_objet',
+    code_barres_concorde: 'sans_objet', attestation_formulaire: 'sans_objet', attestation_remplie: 'sans_objet', attestation_signee: 'sans_objet', nom_concordant: 'sans_objet',
+  };
+  const lue = (codes: Partial<CodesPiece>[], nonLue: LecturePieces['nonLue'] = null): LecturePieces =>
+    ({ lues: codes.map((c, i) => ({ rang: i + 1, format: 'jpeg' as const, codes: { ...CAPTURE, ...c } })), nonLue });
+  const avecPiece = (l: LecturePieces | undefined, plus?: (e: Entree) => void): OptionsReprise => ({ entree: (e) => {
+    e.piecesJointes = 1;
+    e.lecturePieces = true;
+    if (l !== undefined) e.pieces = l;
+    plus?.(e);
+  } });
+
+  it('capture lue sans objet : constat marqué pieceNeutre, un appel, liste bornée aux codes que la pièce laisse passer, modèle choisi', async () => {
+    const r = await decider(BOUTIQUE, rep({}), { opts: avecPiece(lue([{}])) });
+    assert.equal(r.avant.motif, 'piece_jointe_inattendue');
+    assert.equal(r.avant.diagnostic.sousRaisonPieces, 'inattendues_neutres');
+    assert.equal(r.avant.diagnostic.constatRecours?.pieceNeutre, true);
+    assert.equal(r.appels.length, 1, JSON.stringify(r.comptes));
+    assert.equal(r.comptes.recours_exclusion_dure, undefined);
+    assert.deepEqual([r.s.diagnostic.etape, r.s.codeMessage, r.s.routeAujourdhui], ['recours_modele', 'T21', 'exception']);
+    const bloc = /<modeles_admissibles>([\s\S]*?)<\/modeles_admissibles>/.exec(JSON.stringify(r.appels[0]).replace(/\\n/g, '\n'))![1]!;
+    const proposes = [...bloc.matchAll(/^- (\w+) \(/gm)].map((m) => m[1]!);
+    assert.ok(proposes.includes('T21'), proposes.join(','));
+    for (const c of proposes) assert.ok((CODES_OUVRABLES_PIECE as readonly string[]).includes(c), c);
+  });
+
+  it('un code que la pièce rendrait redondant sort de la liste (T6 et une capture) ; sans pieceNeutre la liste ne serait pas filtrée', () => {
+    const { entree, sortie } = cas(BOUTIQUE, avecPiece(lue([{}])));
+    const f = sortie.diagnostic.constatRecours!;
+    const avec = admissibles(entree, f, new Set(), true, undefined, true).map((x) => x.code);
+    const sans = admissibles(entree, { ...f, pieceNeutre: false }, new Set(), true, undefined, true).map((x) => x.code);
+    for (const c of avec) assert.ok((CODES_OUVRABLES_PIECE as readonly string[]).includes(c), c);
+    assert.ok(avec.every((c) => sans.includes(c)));
+  });
+
+  const gardes: [string, OptionsReprise, string][] = [
+    ['photo du produit (produit en main)', avecPiece(lue([{ type_piece: 'photo_produit', produit_visible: true }])), 'pieces_rattachees'],
+    ['photo d\'un produit abîmé', avecPiece(lue([{ type_piece: 'photo_produit', produit_visible: true, defaut_visible: 'oui' }])), 'pieces_rattachees'],
+    ['défaut incertain sur une capture', avecPiece(lue([{ defaut_visible: 'incertain' }])), 'pieces_rattachees'],
+    ['pièce d\'identité', avecPiece(lue([{ type_piece: 'piece_identite' }])), 'pieces_rattachees'],
+    ['attestation', avecPiece(lue([{ type_piece: 'attestation' }])), 'pieces_rattachees'],
+    ['type autre', avecPiece(lue([{ type_piece: 'autre' }])), 'pieces_rattachees'],
+    ['illisible', avecPiece(lue([{ type_piece: 'illisible' }])), 'pieces_rattachees'],
+    ['une capture neutre et une photo du produit', avecPiece(lue([{}, { type_piece: 'photo_produit', produit_visible: true }])), 'pieces_rattachees'],
+    ['lecture en échec (échec du modèle)', avecPiece(lue([], 'echec_modele')), 'pieces_rattachees'],
+    ['une pièce lue, une non lue (format)', avecPiece(lue([{}], 'format')), 'pieces_rattachees'],
+    ['aucune pièce lue', avecPiece(lue([])), 'pieces_rattachees'],
+    ['pièce jointe non lue (lecture coupée)', avecPiece(undefined, (e) => { e.lecturePieces = false; }), 'pieces_rattachees'],
+    ['capture neutre et image en ligne au-dessus du seuil', avecPiece(lue([{}]), (e) => { e.imagesEnLigneKo = [PIECE_EN_LIGNE_KO + 10]; }), 'pieces_rattachees'],
+    ['consigne lue dans la pièce', avecPiece(lue([{ instruction_detectee: true }])), 'consigne_ia'],
+  ];
+  for (const [nom, opts, code] of gardes) {
+    it(`gardé : ${nom} : aucun appel, recours_exclu_${code}`, async () => {
+      const r = await decider(BOUTIQUE, rep({}), { opts });
+      assert.equal(r.appels.length, 0, JSON.stringify(r.comptes));
+      assert.equal(r.comptes[`recours_exclu_${code}`], 1, JSON.stringify(r.comptes));
+      assert.deepEqual(r.s, r.avant);
+    });
+  }
+
+  it('condition positive relue par le code : sans le marqueur pieceNeutre, avec une pièce demandée par l\'état du fil, ou sous un motif de pièce, fermé', () => {
+    const { entree, sortie } = cas(BOUTIQUE, avecPiece(lue([{}])));
+    assert.equal(pieceLueSansObjet(entree, sortie), true);
+    const texte = BOUTIQUE;
+    const sansMarqueur = { ...sortie, diagnostic: { ...sortie.diagnostic, constatRecours: { ...sortie.diagnostic.constatRecours!, pieceNeutre: false } } };
+    assert.equal(exclusionDure({ entree, sortie: sansMarqueur, texte, ombre: true }), 'pieces_rattachees');
+    for (const motif of ['pieces_rattachees', 'pieces_a_lire', 'pieces_non_lues']) {
+      assert.equal(exclusionDure({ entree, sortie: { ...sortie, motif }, texte, ombre: true }), 'pieces_rattachees', motif);
+    }
+    const demandees = { ...entree, fil: { ...entree.fil, etat: 'JUSTIFICATIFS_DEMANDES' as const } };
+    assert.equal(exclusionDure({ entree: demandees, sortie, texte, ombre: true }), 'pieces_rattachees');
+    assert.equal(exclusionDure({ entree, sortie, texte, ombre: true }), null, 'témoin');
+    // Marqueur posé mais pièces relues par le code : un veto ou une image en ligne au-dessus du seuil ferment quand même.
+    const produit = { ...entree, pieces: lue([{ type_piece: 'photo_produit', produit_visible: true }]) };
+    assert.equal(exclusionDure({ entree: produit, sortie, texte, ombre: true }), 'pieces_rattachees');
+    assert.equal(exclusionDure({ entree: { ...entree, pieces: lue([{}], 'refus') }, sortie, texte, ombre: true }), 'pieces_rattachees');
+    assert.equal(exclusionDure({ entree: { ...entree, imagesEnLigneKo: [PIECE_EN_LIGNE_KO + 1] }, sortie, texte, ombre: true }), 'pieces_rattachees');
+  });
+
+  it('la voie C garde son exclusion des pièces sur le même fil libéré', () => {
+    const { entree, sortie } = cas(BOUTIQUE, avecPiece(lue([{}])));
+    const commeReprise = { ...sortie, diagnostic: { ...sortie.diagnostic, etape: 'moteur_aucun_admissible', reprise: sortie.diagnostic.constatRecours } };
+    assert.notEqual(exclusionRedaction({ sortie: commeReprise, entree, texte: BOUTIQUE }), null);
+    assert.notEqual(exclusionRedaction({ sortie, entree, texte: BOUTIQUE }), null);
+  });
+
+  it('sans constat demandé (main) : aucune lecture demandée, la sortie d\'avant (exception de la pièce, sans constat)', () => {
+    const entree = entreeReprise(BOUTIQUE, { moteur: undefined, entree: (e) => { RE(e); e.piecesJointes = 1; e.lecturePieces = true; } });
+    const s = router(entree);
+    assert.equal(s.motif, 'piece_jointe_inattendue');
+    assert.equal(s.diagnostic.constatRecours, undefined);
+    const avecConstat = router({ ...entree, constatRecours: true });
+    assert.deepEqual([avecConstat.motif, avecConstat.regle], ['pieces_a_lire', REGLE_LECTURE_RECOURS]);
   });
 });

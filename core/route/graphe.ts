@@ -179,6 +179,11 @@ export const GRAPHE: readonly Etape[] = [
         condition: 'Pièce non demandée, texte menant à un code ouvrable : lue par l\'IA, puis routée',
         sorties: [x('pieces_a_lire', 'R2.2 lecture de la pièce non demandée')],
       },
+      {
+        id: 'piece-inattendue-a-lire-recours',
+        condition: 'Pièce non demandée, texte en exception, recours en ombre : lue puis routée',
+        sorties: [x('pieces_a_lire', 'R2.2 lecture de la pièce non demandée, recours')],
+      },
       { id: 'piece-inattendue-consigne', condition: 'Consigne lue dans une pièce non demandée', sorties: [x('consigne_ia', 'R2.1, R2.2 consigne lue dans une pièce non demandée')], gardeFou: 'veto' },
       {
         id: 'piece-inattendue',

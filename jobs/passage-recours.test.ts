@@ -36,10 +36,26 @@ const client = (texte: () => string, appels: { n: number }) => ({ messages: { as
   return { stop_reason: 'end_turn', content: [{ type: 'text', text: texte() }], usage: { input_tokens: 1, output_tokens: 1 } };
 } } });
 
-interface Options { moteur?: ParametresPassage['moteur']; recours?: ParametresPassage['recours']; source?: boolean; etat?: 'HUMAIN'; rejeu?: number; base?: boolean; redaction?: boolean; reponseRecours?: object }
+interface Options {
+  moteur?: ParametresPassage['moteur']; recours?: ParametresPassage['recours']; source?: boolean; etat?: 'HUMAIN'; rejeu?: number; base?: boolean; redaction?: boolean; reponseRecours?: object;
+  // Pièce non demandée jointe au message : codes rendus par la doublure du lecteur (ou une erreur), lecture ouverte ou coupée.
+  piece?: { codes: object | Error; lecture?: boolean; texte?: string };
+}
+
+const JPEG = Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0x11, 0x22, 0x33]);
+export const CODES_CAPTURE = {
+  type_piece: 'capture_ecran', produit_visible: false, instruction_detectee: false, defaut_visible: 'non', etiquette_lisible: 'sans_objet',
+  code_barres_concorde: 'sans_objet', attestation_formulaire: 'sans_objet', attestation_remplie: 'sans_objet', attestation_signee: 'sans_objet', nom_concordant: 'sans_objet',
+};
+export const CODES_PHOTO_PRODUIT = { ...CODES_CAPTURE, type_piece: 'photo_produit', produit_visible: true, defaut_visible: 'oui' };
 
 async function lancer(o: Options = {}) {
-  const fils: Record<string, FilGmail> = { f: { id: 'f', messages: [msg('f1', BOUTIQUE)] } };
+  const premier: MessageGmail = o.piece === undefined ? msg('f1', BOUTIQUE) : {
+    ...msg('f1', o.piece.texte ?? BOUTIQUE), piecesJointes: true,
+    pieces: [{ cle: '1', nom: 'capture.jpg', type: 'image/jpeg', taille: JPEG.length, attachmentId: 'att_f', enLigne: false, emailJoint: false }],
+  } as MessageGmail;
+  const fils: Record<string, FilGmail> = { f: { id: 'f', messages: [premier] } };
+  const lecturesPieces = { n: 0, modeles: [] as string[] };
   const enregistres: DecisionEntree[] = [];
   const classif: ResultatClassifieur = { ok: true, modele: 'faux', sortie: classe, usage };
   const appelsMoteur = { n: 0 };
@@ -54,6 +70,19 @@ async function lancer(o: Options = {}) {
     classifierA: async () => classif,
     classifierB: async () => classif,
   };
+  if (o.piece !== undefined) {
+    const codes = o.piece.codes;
+    sources.lirePiece = async () => JPEG;
+    sources.clientPieces = { messages: {
+      async create(params: { model: string }) {
+        lecturesPieces.n += 1;
+        lecturesPieces.modeles.push(params.model);
+        if (codes instanceof Error) throw codes;
+        return { stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(codes) }], usage: { input_tokens: 1500, output_tokens: 80 } };
+      },
+      async countTokens() { return { input_tokens: 10 }; },
+    } };
+  }
   // Le moteur rend la main (passer_equipe) ; le recours choisit T21 en citant le message.
   sources.choisirModele = (message, liste) => choisirModele(client(() => JSON.stringify({ modele: 'passer_equipe', citations: [CITE], confiance: 'haute' }), appelsMoteur), message, liste, { maxAttempts: 1, sleep: async () => {} });
   if (o.source !== false) {
@@ -75,7 +104,8 @@ async function lancer(o: Options = {}) {
   // Préséance base, recours, voie C : chaque crochet note son passage (ordre et étape de la sortie reçue).
   const ordre: string[] = [];
   const recoursSource = sources.choisirRecours;
-  if (recoursSource !== undefined) sources.choisirRecours = async (...a) => { ordre.push('recours'); return recoursSource(...a); };
+  const listes: string[][] = [];
+  if (recoursSource !== undefined) sources.choisirRecours = async (...a) => { ordre.push('recours'); listes.push(a[0].liste.map((x) => x.fiche.code)); return recoursSource(...a); };
   const crochets = {
     ...(o.base === undefined ? {} : { connaissance: async (c: { sortie: { diagnostic: { etape?: string } } }) => { ordre.push(`base:${c.sortie.diagnostic.etape}`); return o.base; } }),
     ...(o.redaction === undefined ? {} : { redaction: async (c: { sortie: { diagnostic: { etape?: string } } }) => { ordre.push(`redaction:${c.sortie.diagnostic.etape}`); } }),
@@ -83,8 +113,9 @@ async function lancer(o: Options = {}) {
   const bilan = await executerPassage(sources, stockage, {
     boite: BOITE, maintenant: MAINTENANT, curseur: '2026-11-09T15:00:00.000Z', passageId: 7, passage: '11h', versionRouteur: 'routeur-test', journal: () => {},
     ...(o.moteur ? { moteur: o.moteur } : {}), ...(recours ? { recours } : {}), ...(o.rejeu === undefined ? {} : { rejeu: o.rejeu }), ...crochets,
+    ...(o.piece === undefined ? {} : { lecturePieces: { active: o.piece.lecture ?? true } }),
   });
-  return { bilan, d: enregistres[0]!, n: enregistres.length, appelsMoteur: appelsMoteur.n, appelsRecours: appelsRecours.n, ecrits, ordre };
+  return { bilan, d: enregistres[0]!, n: enregistres.length, appelsMoteur: appelsMoteur.n, appelsRecours: appelsRecours.n, ecrits, ordre, lecturesPieces: lecturesPieces.n, modelesPieces: lecturesPieces.modeles, listes };
 }
 
 const recoursOmbre = (): NonNullable<ParametresPassage['recours']> => ({ valides: new Set<string>(), ombre: true, budget: budgetRecoursNeuf() });
@@ -175,5 +206,45 @@ describe('passage : préséance base, recours, voie C (ombre)', () => {
   it('recours absent : base puis voie C, comme avant', async () => {
     const r = await lancer({ moteur: moteurSansAdmissible(), base: false, redaction: true, source: false });
     assert.deepEqual(r.ordre, ['base:moteur_aucun_admissible', 'redaction:moteur_aucun_admissible']);
+  });
+});
+
+// PIECES-SANS-OBJET (2026-11-23) : une pièce non demandée lue « sans objet » ne ferme plus le recours ; une pièce qui porte la demande, non lue ou
+// lue en échec, le garde fermé. Texte en exception à faits (question boutique, intention sans flux) : seul le recours peut y répondre. Chemin réel de
+// l'ombre : préparation (lecture de la pièce), classe, routage final avec le constat, deciderRecours, decider.
+describe('passage : pièce non demandée et recours (ombre)', () => {
+  it('capture lue sans objet : lue une fois par Haiku, le fil entre en classe, le recours répond (T21), route du jour exception, pièce signalée', async () => {
+    const r = await lancer({ recours: recoursOmbre(), piece: { codes: CODES_CAPTURE } });
+    assert.equal(r.n, 1);
+    assert.deepEqual([r.lecturesPieces, r.appelsRecours], [1, 1]);
+    assert.deepEqual(r.modelesPieces, ['claude-haiku-5-5']);
+    const s = r.d.sortie;
+    assert.deepEqual([s.diagnostic.etape, s.codeMessage, s.routeAujourdhui, s.diagnostic.sousRaisonPieces], ['recours_modele', 'T21', 'exception', 'inattendues_neutres']);
+    assert.ok(r.listes[0]!.includes('T21'));
+    for (const c of r.listes[0]!) assert.ok(['T1', 'T2', 'T3', 'T6', 'T7', 'T10', 'T11', 'T12', 'T15', 'T19', 'T20', 'T21', 'T22'].includes(c), c);
+    assert.deepEqual([r.bilan.comptes.pieces_appels, r.bilan.comptes.recours_exclusion_dure], [1, undefined]);
+  });
+
+  it('même message avec la photo d\'un produit abîmé : lue, aucun appel de recours, reste à l\'équipe (veto compté)', async () => {
+    const r = await lancer({ recours: recoursOmbre(), piece: { codes: CODES_PHOTO_PRODUIT } });
+    assert.deepEqual([r.lecturesPieces, r.appelsRecours], [1, 0]);
+    const s = r.d.sortie;
+    assert.deepEqual([s.route, s.motif, s.diagnostic.sousRaisonPieces], ['exception', 'piece_jointe_inattendue', 'veto_defaut']);
+    assert.equal(r.bilan.comptes.appels_recours, undefined);
+  });
+
+  it('lecture en échec (requête refusée) ou lecture coupée : fermé, aucun appel de recours', async () => {
+    const refus = Object.assign(new Error('requête refusée'), { status: 400 });
+    for (const piece of [{ codes: refus }, { codes: CODES_CAPTURE, lecture: false }]) {
+      const r = await lancer({ recours: recoursOmbre(), piece });
+      assert.equal(r.appelsRecours, 0);
+      assert.deepEqual([r.d.sortie.route, r.d.sortie.motif], ['exception', 'piece_jointe_inattendue']);
+    }
+  });
+
+  it('sans recours (chemin de main) : la pièce n\'est pas lue, la décision d\'avant', async () => {
+    const r = await lancer({ piece: { codes: CODES_CAPTURE } });
+    assert.deepEqual([r.lecturesPieces, r.appelsRecours, r.d.sortie.motif, r.d.sortie.diagnostic.etape], [0, 0, 'piece_jointe_inattendue', 'piece_jointe']);
+    assert.equal(r.d.sortie.diagnostic.constatRecours, undefined);
   });
 });

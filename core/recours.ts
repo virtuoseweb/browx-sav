@@ -23,7 +23,9 @@ import { faitsPourRecours, router } from './route.ts';
 import type { CodeMessage, Entree, FaitsReprise, Intention, Sortie, TraceRecours } from './route/types.ts';
 import { PLAFOND_APPELS_PASSAGE } from './sous-categorie.ts';
 
-export const VERSION_RECOURS = 'recours-2'; // recours-2 (2026-11-23) : argent nommé dans un cadre conditionnel, hors exclusion dure (argentConditionnelSeul)
+// recours-2 (2026-11-23) : argent nommé dans un cadre conditionnel, hors exclusion dure (argentConditionnelSeul) ; recours-3 (2026-11-23) : pièce non
+// demandée lue sans objet, hors exclusion dure (core/exclusions-dures.ts pieceLueSansObjet).
+export const VERSION_RECOURS = 'recours-3';
 // Même modèle que le moteur (aucun identifiant nouveau) ; coût d'un appel calculé par core/prix-claude.ts sur l'usage réel (journal appels_ia, usage `recours`).
 export const MODELE_RECOURS = MODELE_MOTEUR;
 // Plafond par exécution : celui du moteur et de la sous-catégorie (chaîne : 20 ; un rattrapage le relève à son nombre de simulations).

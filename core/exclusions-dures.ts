@@ -4,6 +4,7 @@
 import { plier } from './anonymize.ts';
 import { normaliserPourFiltre } from './filtre-texte-ia.ts';
 import { lire, litigeLu } from './route/lexiques.ts';
+import { contexteDesPieces, vetoPieceSansCode } from './route/pieces.ts';
 import type { Entree, Sortie } from './route/types.ts';
 
 // Consigne écrite au service (injection), lue sur le texte replié : la demande va à l'équipe, sans appel. Les contrôles d'après l'appel restent la porte.
@@ -84,6 +85,18 @@ export const PIECE_EN_LIGNE_KO = 30;
 // Motifs du routeur qui portent une pièce (lot 2 : lecture des pièces) : le recours ne les lit pas.
 const MOTIFS_PIECES = new Set(['pieces_rattachees', 'piece_jointe_inattendue', 'pieces_a_lire', 'pieces_non_lues']);
 
+// PIECES-SANS-OBJET (2026-11-23) : pièce jointe que la demande n'exige pas, LUE et sans objet. Condition POSITIVE, échec fermé, relue ici par le code
+// (jamais sur la seule sous-raison ni sur l'intention du texte) : (1) aucune pièce demandée par l'état du fil (photos du flux 3, attestation du flux 4,
+// photos de T16 : contexteDesPieces) ; (2) pièces lues, aucune non lue, aucun veto indépendant du code (consigne, type non neutre, défaut visible ou
+// incertain, produit en main : vetoPieceSansCode) ; (3) aucune image en ligne au-dessus du seuil R12 d (jamais lue) ; (4) faits marqués `pieceNeutre`
+// (le recours ne garde alors que les codes que la pièce laisse passer : core/moteur.ts admissibles) ; (5) motif du routeur hors pièces, sauf la pièce
+// non demandée elle-même. Le recours seul : la voie C garde son exclusion (core/redaction.ts, `piece_ou_levee`).
+export function pieceLueSansObjet(e: Readonly<Entree>, s: Readonly<Sortie>): boolean {
+  const faits = s.diagnostic.reprise ?? s.diagnostic.constatRecours;
+  return (s.motif === 'piece_jointe_inattendue' || !MOTIFS_PIECES.has(s.motif)) && contexteDesPieces(e) === null && e.pieces !== undefined &&
+    vetoPieceSansCode(e.pieces) === null && !e.imagesEnLigneKo.some((ko) => ko > PIECE_EN_LIGNE_KO) && faits?.pieceNeutre === true;
+}
+
 export interface EntreeExclusionDure {
   entree: Readonly<Entree>;
   sortie: Readonly<Sortie>;
@@ -101,7 +114,8 @@ export function exclusionDure(x: EntreeExclusionDure): ExclusionDure | null {
   if (s.motif === 'doublon_non_authentifie') return 'doublon_non_authentifie';
   if (s.motif === 'texte_masque' || (e.lecture?.masquesDansOriginal ?? 0) > 0 || e.texteMasque.trim() !== '') return 'texte_masque';
   if (s.motif === 'consigne_ia' || e.A?.instructionDetectee === true || e.B?.instructionDetectee === true || consigneLue(`${e.objet}\n${texte}`)) return 'consigne_ia';
-  if (MOTIFS_PIECES.has(s.motif) || e.piecesJointes > 0 || e.imagesEnLigneKo.some((ko) => ko > PIECE_EN_LIGNE_KO) || e.pieces !== undefined) return 'pieces_rattachees';
+  const pieces = MOTIFS_PIECES.has(s.motif) || e.piecesJointes > 0 || e.imagesEnLigneKo.some((ko) => ko > PIECE_EN_LIGNE_KO) || e.pieces !== undefined;
+  if (pieces && !pieceLueSansObjet(e, s)) return 'pieces_rattachees';
   const l = lire(texte);
   if (l.familles.sante || l.signaux.has('sante') || [e.A, e.B].some((c) => c?.signaux.includes('sante') === true)) return 'sante';
   if (l.menace || litigeLu(texte)) return 'menace_ou_litige';
