@@ -17,9 +17,10 @@
 # Accusé, préséance, rejeu R1 et portail (2026-11-23, préfixe ag, suite complète rejouée : 121 fichiers, 2112 tests passés = MIN_TOTAL ; migrations 0065 et 0066 appliquées sur chaque base) : fichier neuf store/migration-0066.test.ts 2 ; jobs/ombre-humain.test.ts 86 (état Futurlog à la date borné par l'état d'avant vu) ; jobs/portail-futurlog.test.ts 8 (relecture après 0066, pages au-delà du total annoncé).
 # Faits de la demande (2026-11-23, préfixe fd, suite complète rejouée : 122 fichiers, 2115 tests passés = MIN_TOTAL) : fichier neuf store/migration-0067.test.ts 2 ; jobs/identite-passage.test.ts 5 (commande retrouvée par e-mail du corps, n° de suivi et téléphone de signature, aucune valeur écrite).
 # Suivi du service, lot S1 (2026-11-23, préfixe s1, suite complète rejouée : 123 fichiers, 2120 tests passés = MIN_TOTAL) : fichier neuf application/lib/suivi-base.spec.ts 5.
+# Rejeu par fil entier, lots R2 et R3 (2026-11-23, préfixe r23b, suite complète rejouée : 125 fichiers, 2138 tests passés = MIN_TOTAL ; migration 0068 appliquée sur chaque base) : fichiers neufs scripts/rapport-rejeu-fil.test.ts 9 (verdicts par le vrai juge, contrôle, service muet jamais vert, vrai stockage) et store/migration-0068.test.ts 9.
 set -u
 
-MIN_TOTAL=2120
+MIN_TOTAL=2138
 # Plancher de tests passés PAR FICHIER, un pour chaque fichier trouvé (mesure du 2026-11-16, Postgres.app 18) ; un fichier sans plancher fait échouer le script.
 # Ajouter un fichier sur base = ajouter sa ligne ici (le message d'échec donne le nombre mesuré) et remonter MIN_TOTAL.
 plancher_de() {
@@ -96,6 +97,7 @@ plancher_de() {
     jobs/ventes-isolement.test.ts) echo 25 ;;
     jobs/ventes.test.ts) echo 42 ;;
     jobs/verrou-planifie.test.ts) echo 3 ;;
+    scripts/rapport-rejeu-fil.test.ts) echo 9 ;;
     scripts/rattraper-dates-messages.test.ts) echo 4 ;;
     store/agent.test.ts) echo 7 ;;
     store/appels-ia.test.ts) echo 19 ;;
@@ -128,6 +130,7 @@ plancher_de() {
     store/migration-0064.test.ts) echo 4 ;;
     store/migration-0066.test.ts) echo 2 ;;
     store/migration-0067.test.ts) echo 2 ;;
+    store/migration-0068.test.ts) echo 9 ;;
     store/constats-lus.test.ts) echo 22 ;;
     store/juge-lignes.test.ts) echo 10 ;;
     store/ombre-humain.test.ts) echo 30 ;;

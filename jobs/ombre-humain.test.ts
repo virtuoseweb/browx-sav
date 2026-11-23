@@ -242,8 +242,10 @@ describe('executerOmbre sur doublures (vrai executerPassage en rejeu)', () => {
     const apres = faux([cible('a')], { a: repondu('a') }, { observations: [obs('2026-11-10T09:00:00Z', '2026-11-10T08:00:00Z')] });
     const ra = await executerOmbre(apres.deps, CHAINE);
     assert.deepEqual([ra.comptes.ombre_fait_masque_futurlog_posterieur, ra.comptes.ombre_rangs_faits_masques], [1, 1]);
+    assert.deepEqual(apres.simulations.map((x) => [x.faitsMasques, x.exclusionDure]), [[['futurlog_posterieur'], undefined]], 'lot R3 : masques du rang écrits avec la simulation ; route non exception : aucune exclusion dure');
     const avant = faux([cible('a')], { a: repondu('a') }, { observations: [obs('2026-11-05T09:00:00Z')] });
     const rb = await executerOmbre(avant.deps, CHAINE);
+    assert.deepEqual(avant.simulations.map((x) => x.faitsMasques), [[]], 'aucun fait masqué : liste vide écrite (relevé fait), jamais null');
     assert.equal(rb.comptes.ombre_fait_masque_futurlog_posterieur, undefined, 'état daté avant le message : gardé');
     // Première vue après le message sans état précédent vu (le passage qui a traité le message) : gardé et noté non daté, jamais retiré.
     const premiere = faux([cible('a')], { a: repondu('a') }, { observations: [obs('2026-11-10T09:00:00Z')] });
@@ -648,6 +650,7 @@ describe('ombre : lecture des pièces', () => {
     assert.equal(r.issue, 'fait');
     assert.equal(m.appels.length + m.lignes.length, 0);
     assert.deepEqual(m.f.simulations.map((x) => [x.route, x.motif]), [['exception', 'piece_jointe_inattendue']]);
+    assert.deepEqual(m.f.simulations.map((x) => x.exclusionDure), ['non_authentifie'], 'lot R3 : exclusion dure de l\'exception écrite en code, la première qui s\'applique (fixture sans en-tête d\'authentification) ; le comparateur la met de côté');
     // Mesure (R2.2) : A et B lisent le TEXTE de la pièce non demandée, une fois chacun, comme le passage ; la simulation devient comparable
     // (lectures écrites, sansClassifieur faux, urgente inchangée) et la route d'ombre garde le motif.
     assert.equal(m.f.src.appels.classifier, 2, 'A et B appelés une fois chacun');
@@ -1310,6 +1313,7 @@ describe('route d\'ombre sur Postgres (depsReelles, vrai stockage)', { skip: URL
     assert.deepEqual((await base.sql`select usage, passage_id from appels_ia order by usage`).map((x) => [x.usage, x.passage_id]), [['tri_A', po!.passage_id], ['tri_B', po!.passage_id]], 'coût IA de l\'ombre écrit pour son passage');
     assert.deepEqual((await base.sql`select rang, decision_id, route from simulations`).map((x) => [x.rang, x.decision_id, x.route]), [[1, id, 'modele_brow_x']], 'une simulation de rang 1, sur la décision lue');
     assert.deepEqual((await base.sql`select texte_inattendu from simulations`).map((x) => x.texte_inattendu), [null], 'fil sans pièce : la colonne reste nulle (écrivain réel, vraie contrainte)');
+    assert.deepEqual((await base.sql`select faits_masques, exclusion_dure from simulations`).map((x) => [x.faits_masques, x.exclusion_dure]), [[['futurlog_non_date'], null]], 'lot R3 : masques du rang écrits par le vrai stockage (état Futurlog sans état d\'avant vu : non daté) ; route non exception : aucune exclusion dure');
     // Seule autre écriture permise : l'intention lue par la route d'ombre, recopiée pour l'affichage (jamais lue par le routeur).
     assert.deepEqual((await base.sql`select decision_id, source, intention, sous_categorie from sous_categories`).map((x) => [x.decision_id, x.source, x.sous_categorie]), [[id, 'ombre', null]]);
     assert.deepEqual((await base.sql`select decision_id, essais from essais_ombre`).map((e) => [e.decision_id, e.essais]), [[id, 1]], 'une tentative notée');

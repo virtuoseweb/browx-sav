@@ -15,7 +15,12 @@ const IDENTIFIANTS = /routes_ombre|routesOmbre|essais_ombre|essaisOmbre|noterEss
 export const MODULES_OMBRE = new Set(['store/schema-ombre.ts', 'store/ombre-humain.ts', 'jobs/ombre-humain.ts', 'scripts/mesure-ombre.ts']);
 export const MODULES_SIMULATION = ['store/schema-simulations.ts', 'store/simulations.ts', 'store/revue-simulations.ts', 'store/mesure-simulations.ts', 'store/ecarts.ts', 'jobs/ombre-rangs.ts',
   // Juge v2 (H12 e, lots J1 et J3) : table de gravité et mesure du juge, lues par le script, le job du juge et la page de mesure seulement.
-  'store/gravite.ts', 'store/mesure-juge.ts'];
+  'store/gravite.ts', 'store/mesure-juge.ts',
+  // Rejeu par fil entier (lots R2 et R3, 2026-11-23) : comparateur, verdict du fil, tables de mesure ; lus par la seule phase de comparaison.
+  'core/comparateur-etape.ts', 'core/verdict-fil.ts', 'store/schema-mesure.ts', 'store/mesure-fil.ts'];
+// Phase de comparaison du rejeu : le service (l'ombre, le passage) n'atteint jamais ses modules ni le juge (il ne voit jamais la réponse de l'équipe).
+export const MODULES_COMPARAISON = ['core/comparateur-etape.ts', 'core/verdict-fil.ts', 'store/schema-mesure.ts', 'store/mesure-fil.ts', 'scripts/rapport-rejeu-fil.ts',
+  'scripts/juge-concordance.ts', 'core/juge-concordance.ts', 'store/gravite.ts'];
 const IGNORES = new Set(['node_modules', 'migrations', '.next', 'coverage', '.claude']);
 
 function fichiersScannes(racine: string): string[] {
@@ -77,14 +82,14 @@ describe('route d\'ombre : isolement', () => {
     }
     for (const f of version) {
       const specs = [...readFileSync(`${RACINE}/${f}`, 'utf8').matchAll(SPECIFICATEUR)].map((m) => (m[1] ?? m[2] ?? m[3])!);
-      assert.deepEqual(specs.filter((x) => /(schema-simulations|\/simulations|revue-simulations|mesure-simulations|\/ecarts|ombre-rangs|\/gravite|mesure-juge|juge-ombre)(\.ts)?$/.test(x)), [], f);
+      assert.deepEqual(specs.filter((x) => /(schema-simulations|\/simulations|revue-simulations|mesure-simulations|\/ecarts|ombre-rangs|\/gravite|mesure-juge|juge-ombre|comparateur-etape|verdict-fil|schema-mesure|mesure-fil|rapport-rejeu-fil)(\.ts)?$/.test(x)), [], f);
     }
   });
 
   it('la garde des simulations voit un import glissé dans un fichier décisif (elle ne lit pas à vide)', () => {
     const f = 'jobs/passage.ts';
     const specs = [...`import { x } from '../store/simulations.ts';`.matchAll(SPECIFICATEUR)].map((m) => (m[1] ?? m[2] ?? m[3])!);
-    assert.deepEqual(specs.filter((x) => /(schema-simulations|\/simulations|revue-simulations|mesure-simulations|\/ecarts|ombre-rangs|\/gravite|mesure-juge|juge-ombre)(\.ts)?$/.test(x)), ['../store/simulations.ts'], f);
+    assert.deepEqual(specs.filter((x) => /(schema-simulations|\/simulations|revue-simulations|mesure-simulations|\/ecarts|ombre-rangs|\/gravite|mesure-juge|juge-ombre|comparateur-etape|verdict-fil|schema-mesure|mesure-fil|rapport-rejeu-fil)(\.ts)?$/.test(x)), ['../store/simulations.ts'], f);
   });
 
   it('ni le moteur ni l\'envoi ne portent le graphe des simulations : seuls l\'ombre, le juge, l\'avis et la page de mesure y mènent', () => {
@@ -95,6 +100,19 @@ describe('route d\'ombre : isolement', () => {
       const g = grapheSansPassage([racine]);
       for (const m of MODULES_SIMULATION) assert.ok(!g.has(m), `${racine} atteint ${m} : ${g.get(m)?.join(' → ')}`);
     }
+  });
+
+  it('rejeu par fil : ni l\'ombre (phase 1) ni le passage n\'atteignent le comparateur, le verdict, les tables de mesure ni le juge', () => {
+    for (const m of MODULES_COMPARAISON) assert.ok(statSync(`${RACINE}/${m}`).isFile(), `${m} existe`);
+    // Le passage (arrêt du graphe) : ses fichiers décisifs sont lus par la garde des simulations ci-dessus, motifs du rejeu compris.
+    for (const racine of ['jobs/ombre-humain.ts', 'store/ombre-humain.ts', 'jobs/actions.ts', 'jobs/disjoncteur.ts']) {
+      const g = grapheSansPassage([racine]);
+      assert.ok(g.has('store/db.ts') || racine === 'jobs/disjoncteur.ts', `${racine} : graphe réel`);
+      for (const m of MODULES_COMPARAISON) assert.ok(!g.has(m), `${racine} atteint ${m} : ${g.get(m)?.join(' → ')}`);
+    }
+    // Témoin : la garde voit un import glissé (elle ne lit pas à vide).
+    const g = grapheSansPassage(['jobs/ombre-humain.ts'], (c) => (c === 'jobs/ombre-humain.ts' ? `import { x } from '../core/comparateur-etape.ts';` : readFileSync(`${RACINE}/${c}`, 'utf8')));
+    assert.ok(g.has('core/comparateur-etape.ts'));
   });
 
   // Compensation de la garde IA-5 (core/proposition-isolement.test.ts) : l'ombre appelle le passage en bibliothèque, sans `enquetes` (test g de

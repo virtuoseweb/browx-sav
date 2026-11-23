@@ -27,6 +27,16 @@ export const TYPES_SUITE_BASE = ['remerciement', 'reponse_attendue', 'relance', 
 export const SOURCES_SUITE_BASE = ['regle', 'ia'] as const;
 export const ISSUES_SUITE_BASE = ['traitee', 'sans_action', 'equipe'] as const;
 export type SourceSimulation = (typeof SOURCES_SIMULATION)[number];
+// Lot R3 (migration 0068) : copies de core/faits-a-la-date.ts CODES_MASQUE et de core/exclusions-dures.ts EXCLUSIONS_DURES (égalité testée dans
+// store/migration-0068.test.ts ; l'application lit ce schéma sans importer les fichiers du service).
+export const CODES_MASQUE_BASE = [
+  'commande_posterieure', 'remboursement_non_date', 'article_rembourse_non_date', 'statut_financier_non_date', 'retours_non_dates',
+  'expedition_non_datee', 'futurlog_non_date', 'futurlog_posterieur',
+] as const;
+export const EXCLUSIONS_DURES_BASE = [
+  'automate', 'rebond', 'notre_adresse', 'non_authentifie', 'fil_humain', 'doublon_non_authentifie', 'texte_masque', 'consigne_ia', 'pieces_rattachees',
+  'sante', 'menace_ou_litige', 'paiement_conteste', 'argent_hors_plafond',
+] as const;
 export const RANG_MAX = 8; // réponses de l'équipe simulées par fil ; les suivantes sont comptées, jamais simulées
 
 export const VERDICTS_AVIS = ['juste', 'a_corriger'] as const;
@@ -108,6 +118,11 @@ export const simulations = pgTable('simulations', {
   suiteType: text('suite_type'),
   suiteSource: text('suite_source'),
   suiteIssue: text('suite_issue'),
+  // Migration 0068 (lot R3, rejeu par fil entier) : codes des faits masqués « à la date » du message lus par cette décision (core/faits-a-la-date.ts ; vide :
+  // aucun ; null : ligne d'avant 0068, lue comme masquée par le comparateur) et exclusion dure lue sur une exception (core/exclusions-dures.ts, en ombre ;
+  // null : aucune). Codes seulement. Un rouge qui a lu un fait masqué n'est jamais rouge (core/comparateur-etape.ts).
+  faitsMasques: text('faits_masques').array(),
+  exclusionDure: text('exclusion_dure'),
   calculeLe: instant('calcule_le').notNull().defaultNow(),
 }, (t) => [
   check('simulations_texte_inattendu', sql`${t.texteInattendu} is null or coalesce(${t.motif} = 'piece_jointe_inattendue' and jsonb_typeof(${t.texteInattendu}) = 'object' and jsonb_typeof(${t.texteInattendu}->'lu') = 'boolean' and (${t.texteInattendu} - array['route', 'motif', 'lu']) = '{}'::jsonb and ${t.texteInattendu}->>'route' in (${liste(ROUTES)}) and ${t.texteInattendu}->>'motif' ~ '^[A-Za-z0-9_.:-]{1,200}$', false)`),
@@ -120,6 +135,8 @@ export const simulations = pgTable('simulations', {
   check('simulations_contexte', sql`${t.contexteEquipeRetire} = (${t.rang} > 1)`),
   check('simulations_reponse_courte', sql`char_length(${t.reponseEquipeGmailId}) <= 100`),
   check('simulations_suite', sql`coalesce((${t.suiteType} is null and ${t.suiteSource} is null and ${t.suiteIssue} is null) or (${t.suiteType} in (${liste(TYPES_SUITE_BASE)}) and ${t.suiteSource} in (${liste(SOURCES_SUITE_BASE)}) and ${t.suiteIssue} in (${liste(ISSUES_SUITE_BASE)}) and ${t.rang} > 1), false)`),
+  check('simulations_faits_masques', sql`${t.faitsMasques} is null or (cardinality(${t.faitsMasques}) <= 8 and ${t.faitsMasques} <@ array[${liste(CODES_MASQUE_BASE)}]::text[])`),
+  check('simulations_exclusion_dure', sql`${t.exclusionDure} is null or (${t.exclusionDure} in (${liste(EXCLUSIONS_DURES_BASE)}) and ${t.route} = 'exception')`),
   check('simulations_codes', sql`char_length(${t.motif}) <= 200 and char_length(${t.regle}) <= 200 and char_length(${t.etape}) <= 200`),
   check('simulations_faits', sql`cardinality(${t.signaux}) <= 20 and cardinality(${t.familles}) <= 20 and array_to_string(${t.signaux} || ${t.familles}, ',') ~ '^[A-Za-z0-9_:.,-]*$'`),
   uniqueIndex('simulations_fil_rang_version').on(t.filId, t.rang, t.versionOmbre),

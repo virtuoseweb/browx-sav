@@ -60,6 +60,7 @@ import type { FilGmail, MessageGmail } from '../connectors/gmail.ts';
 import { analyserFil, etatApresRang, etatSimuleLu, faitsNonDates, numerosCites } from './entree.ts';
 import { sourcesALaDate } from './rejeu-fil.ts';
 import type { CodeMasque } from '../core/faits-a-la-date.ts';
+import { exclusionDure } from '../core/exclusions-dures.ts';
 import type { FaitsEcheanceSimulee } from './entree.ts';
 import type { EtatSimule, PaireObservation } from './entree.ts';
 import { rangsDuFil } from './ombre-rangs.ts';
@@ -209,6 +210,9 @@ export interface ContexteOmbre {
   etatPrecedent?: EtatSimule | null;
   // Lot R1 : fils dont la base de connaissance a proposé une réponse à ce rang (crochet `connaissance` d'executerPassage, appelé avant la décision).
   baseRepondue?: Set<string>;
+  // Lot R3 (migration 0068) : faits masqués à la date du message lus par la décision de ce rang (rempli par les sources à la date avant l'écriture), écrits
+  // en codes sur la simulation. Absent (doublure) : colonne non écrite.
+  faitsMasques?: ReadonlySet<CodeMasque>;
   etatsSimules?: Map<number, EtatSimule | null>;
   faitsLus?: ReadonlyMap<string, boolean>;
   maintenant?: Date;
@@ -281,6 +285,9 @@ export function stockageOmbre(e: EcrivainOmbre, c: ContexteOmbre): Stockage {
       const etatApres = etatApresRang(c.etatPrecedent ?? null, d.sortie, messageLe ?? c.maintenant ?? new Date(), c.echeances, {
         projection: 'cible', base: c.baseRepondue?.has(d.filId) === true, geste: geste?.type ?? null,
       });
+      // Lot R3 : exclusion dure lue sur une exception (en ombre : fil_humain n'en est pas une), écrite en code ; le comparateur la compte à part (mis de côté).
+      const dure = d.sortie.route !== 'exception' || d.entree == null ? null
+        : exclusionDure({ entree: d.entree, sortie: d.sortie, texte: stripQuoted(d.entree.messages.map((m) => m.texte).join('\n\n')), ombre: true });
       const simulee = await e.ecrireSimulation({
         decisionId: cible.decisionId, filId: d.filId, rang: c.rang.rang, rangsDuFil: c.rangsDuFil, messageGmail: d.messageGmail, messageLe,
         reponseEquipeGmailId: reponse.id, reponseEquipeLe: reponse.le, contexteEquipeRetire: c.rang.contexteEquipeRetire, versionOmbre: c.versionOmbre,
@@ -295,6 +302,8 @@ export function stockageOmbre(e: EcrivainOmbre, c: ContexteOmbre): Stockage {
         etatSimule: etatApres, faitsNonDates: faitsNonDates(c.faitsLus?.get(d.filId) ?? true, messageLe, c.maintenant ?? new Date()),
         // Lot suites (migration 0063) : la lecture de la suite, en codes ; seulement au rang > 1 (contrainte `simulations_suite`).
         ...(diag.suite !== undefined && c.rang.rang > 1 ? { suiteType: diag.suite.type, suiteSource: diag.suite.source, suiteIssue: diag.suite.issue } : {}),
+        ...(c.faitsMasques === undefined ? {} : { faitsMasques: [...c.faitsMasques].sort() }),
+        ...(dure === null ? {} : { exclusionDure: dure }),
       });
       if (simulee) c.ecrites.simulations += 1;
       c.etatsSimules?.set(c.rang.rang, etatApres);
@@ -595,11 +604,12 @@ async function executerOmbreVerrouillee(d: DepsOmbre, o: OptionsResolues, sortie
         decomptes.rangs_neufs += 1;
         const faitsLus = new Map<string, boolean>();
         const baseRepondue = new Set<string>();
-        const stockage = stockageOmbre(d, { cibles: [cible], versionOmbre, source: o.source, reponses, rang, rangsDuFil: rangs.length, ecrites, etatPrecedent: precedent, etatsSimules: etats, faitsLus, maintenant, baseRepondue,
+        // Lot R1 : faits lus « à la date » du dernier message de la cliente de ce rang (core/faits-a-la-date.ts) ; les faits masqués sont comptés par code et,
+        // lot R3, écrits sur la simulation (le set est rempli par les lectures, avant l'écriture de la ligne).
+        const masques = new Set<CodeMasque>();
+        const stockage = stockageOmbre(d, { cibles: [cible], versionOmbre, source: o.source, reponses, rang, rangsDuFil: rangs.length, ecrites, etatPrecedent: precedent, etatsSimules: etats, faitsLus, maintenant, baseRepondue, faitsMasques: masques,
           echeances: { relanceValidee: (code) => moteurLu?.valides.has(code) === true, garde: true, ...(delais === undefined ? {} : { delais }), refus }, fiche, geste,
           ...(base.montantsDeCommande === undefined ? {} : { montants: { lire: base.montantsDeCommande, budget: budgetMontants, compter: compterMontants } }) });
-        // Lot R1 : faits lus « à la date » du dernier message de la cliente de ce rang (core/faits-a-la-date.ts) ; les faits masqués sont comptés par code.
-        const masques = new Set<CodeMasque>();
         const t = new Date(Math.max(...rang.fil.messages.map((m) => m.date)));
         const sourcesDuRang = Number.isFinite(t.getTime()) ? sourcesALaDate(base, t, (cs) => d.lireObservations(cs), (m) => masques.add(m)) : base;
         const r = await executerPassage(sourcesOmbre(sourcesDuRang, [cible], reponses, rang), stockage, {

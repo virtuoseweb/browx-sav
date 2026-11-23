@@ -1,5 +1,20 @@
 # Suivi · Brow.X SAV
 
+## Rejeu par fil entier, comparateur et mesure, lots R2 et R3 (2026-11-23)
+
+- [x] **Fait, en ombre seulement** (non commité ; aucun envoi ouvert, aucun défaut d'envoi changé) :
+  - R2 : `core/comparateur-etape.ts` (à chaque étape, ce que le service aurait fait contre ce que l'équipe a fait, en code d'abord par `store/gravite.ts`, repli d'IA Sonnet seulement si le code ne tranche pas ; service muet jamais vert ni confié au repli ; exception = bloqué, exclusion dure = mis de côté, juge en échec = panne, rouge sous fait masqué = non mesurable compté à part) et `core/verdict-fil.ts` (rupture à la première étape non verte, chaîne divergente après elle, contrôle de 20 % tiré par HMAC).
+  - R3 : migration `0068_mesure_rejeu_fil` (`simulations.faits_masques` et `exclusion_dure` écrits par l'ombre, tables `executions_mesure` et `verdicts_fil`, vue `etapes_mesurees` sans les fils de contrôle), `store/schema-mesure.ts`, `store/mesure-fil.ts`, `scripts/rapport-rejeu-fil.ts` (phase 2 après `jobs/ombre-humain.ts --rejeu-complet --etiquette <x>` : juge aveugle `evaluer` inchangé, comparaison, rapport en codes et empreintes ; gardes avant tout client : base marquée, interrupteur, plafond mensuel ; coût sous l'usage `juge` d'`appels_ia`). `R1-FAITS-MASQUES-COLONNE` réglé.
+  - Tests : `scripts/rapport-rejeu-fil.test.ts` (vrai juge et vrai `evaluer`, vrai stockage sur base), `store/migration-0068.test.ts`, `core/comparateur-etape.test.ts`, `core/verdict-fil.test.ts`, garde `jobs/ombre-isolement.test.ts` (ni l'ombre ni le moteur n'atteignent le comparateur ni le juge).
+- [ ] **Non fait, suites nommées** :
+  - `REJEU-FIL-PREMIER-PASSAGE` : aucun rejeu réel joué (aucune base distante dans ce lot) ; commande dans le rapport du lot, sur une branche jetable marquée `rejeu_complet_base_jetable = oui`.
+  - `COMPARATEUR-CALIBRAGE-50` : le comparateur (règles de code et repli) n'est pas calibré contre 50 revues de l'équipe ; ses verts et ses rouges sont une hypothèse jusque-là.
+  - `REJEU-FIL-GRANULARITE-MASQUES` : un fait masqué rend non mesurable tout rouge de l'étape, quel que soit le fait que le rouge a lu (pas de lien entre le fait masqué et la cause).
+  - `REJEU-FIL-EXCLUSION-APPROCHEE` : l'exclusion dure de l'ombre se lit sur le texte des messages du rang (`stripQuoted`), pas sur l'unité exacte que lit la voie C ; le motif `fil_humain` n'est jamais une exclusion en ombre.
+  - `REJEU-FIL-POPULATION` : la population est celle des fils simulés sous l'étiquette (cibles de l'ombre, plafonds par exécution), pas tous les fils de la fenêtre ; les fils non simulés ne sont pas comptés dans le rapport.
+  - `REJEU-FIL-SENTINELLE-CHAINEE` : « le service ne voit jamais la réponse de l'équipe » repose sur deux tests composés (phase 1 : `jobs/ombre-humain.test.ts` étanchéité ; phase 2 : `scripts/rapport-rejeu-fil.test.ts` sur des lignes posées par le test) ; aucun test ne chaîne `executerOmbre` puis `mesurerFils` sur le même fil.
+  - `REJEU-FIL-RANG-OUVERT` : un rang intermédiaire sans réponse de l'équipe (hors le dernier) rend l'étape non jugée (non mesurable), jamais rejugée.
+
 ## Faits de la demande, chemins d'identité, n° au titre des tickets Futurlog (2026-11-23)
 
 - [x] **Fait, en ombre seulement** (non commité) :
@@ -32,7 +47,7 @@
   - `ACCUSES-AUTO-COLLEGUE` : un message automatique de notre côté (absence d'un collègue, en-tête Auto-Submitted) n'annule plus un envoi planifié, comme `analyserFil` (déjà dans `estAccuseAutomatique`) ; deux tests de `jobs/actions.test.ts` réécrits en ce sens.
   - `ACCUSES-CONNAISSANCE-BOITE` : `jobs/connaissance-boite.ts` apprend encore des paires dont la « réponse » peut être l'accusé (`deNotreCote`).
   - `R1-MIGRATION-0065` : non appliquée ni prouvée sur base (aucune base locale dans ce lot) ; à jouer avec `tests-base-ci.sh` puis au déploiement.
-  - `R1-FAITS-MASQUES-COLONNE` : les masques sont comptés par code dans le bilan de l'exécution (`ombre_fait_masque_*`), pas encore écrits par simulation (`simulations.faits_masques`) ; `faits_non_dates` garde sa règle d'avant (un jour).
+  - ~~`R1-FAITS-MASQUES-COLONNE`~~ (réglé aux lots R2 et R3, colonne `simulations.faits_masques`) : les masques sont comptés par code dans le bilan de l'exécution (`ombre_fait_masque_*`), pas encore écrits par simulation (`simulations.faits_masques`) ; `faits_non_dates` garde sa règle d'avant (un jour).
   - `R1-EXPEDITIONS-NON-DATEES` : le statut d'expédition Shopify est gardé et noté (`expedition_non_datee`) faute de `createdAt` des expéditions dans la requête du connecteur (changement à prouver par un vrai appel de lecture).
   - `R1-HORLOGE-PAR-RANG` : le passage rejoué tourne toujours à l'heure du calcul (`maintenant`) ; `t` des faits est la date du dernier message de la cliente du rang, pas le créneau suivant.
   - `R1-ETANCHEITE-NGRAMME` : une cliente qui recolle la réponse de l'équipe sans « > » ni en-tête de transfert la ferait lire au service ; le masquage par n-gramme de la conception (`filPourService`) n'est pas fait.
