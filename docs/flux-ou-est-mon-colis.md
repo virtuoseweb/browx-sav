@@ -139,7 +139,7 @@ Source : documentation technique Futurlog (`futurlog.com/en/documentation-api-te
   Trois chemins : `POST /api/User/LogIn` (connexion, cookie de session), `POST /api/SupportRequest/GetAllSupportRequests` (liste paginée, 10 par
   page), `GET /api/SupportRequest/GetById?supportRequestId=<n°>` (détail), avec les en-têtes `MerchantId` et `IsTest: false`. Lecture seule : aucune
   réponse, aucun ticket créé par ce chemin (`connectors/futurlog-portail.ts`).
-- **Corps de la connexion à confirmer au premier essai réel** : `{ Login, Password }` est une hypothèse (`corpsConnexion`, seul endroit à changer).
+- **Corps de la connexion** : `{ Email, Password, Remember: false }` (`corpsConnexion`), lu le 2026-11-23 dans le code public du portail après un premier essai réel refusé avec `{ Login, Password }`.
   L'ordre par défaut de la liste et le format exact des dates (`CreatedAt` sans fuseau lu en UTC) sont aussi des hypothèses ouvertes.
 - **Ce qui est gardé** (migration 0061, `tickets_portail`) : n° du ticket, statut normalisé, commande liée si elle est unique, dates, nombre de
   messages, date et auteur (Futurlog ou nous) du dernier message public, empreinte de ce message. Jamais l'objet, la description, le corps d'un

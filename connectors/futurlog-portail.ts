@@ -64,9 +64,10 @@ export interface Session {
   cookie: string; // « nom=valeur; nom2=valeur2 », jamais journalisé
 }
 
-// Corps de la connexion. NON RELEVÉ le 2026-11-22 : hypothèse `{ Login, Password }`, à confirmer au premier essai réel (le seul endroit à changer).
-export function corpsConnexion(login: string, motDePasse: string): Record<string, string> {
-  return { Login: login, Password: motDePasse };
+// Corps de la connexion : `{ Email, Password, Remember }`, lu le 2026-11-23 dans le code public du portail (formulaire de connexion, onSubmit) après un
+// premier essai réel refusé avec `{ Login, Password }`. `Remember` faux : la session ne sert qu'à ce passage.
+export function corpsConnexion(login: string, motDePasse: string): Record<string, string | boolean> {
+  return { Email: login, Password: motDePasse, Remember: false };
 }
 
 const estObjet = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);

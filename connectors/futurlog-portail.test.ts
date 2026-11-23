@@ -20,7 +20,7 @@ describe('portail MyFuturLog : connexion', () => {
     assert.equal(s.cookie, 'session=abc123; autre=xyz');
     assert.deepEqual(p.appels.map((a) => [a.methode, a.chemin]), [['POST', '/api/User/LogIn']]);
     assert.deepEqual(p.appels[0]!.corps, corpsConnexion('equipe@exemple.test', 'MotDePasseSentinelle'));
-    assert.deepEqual(corpsConnexion('a', 'b'), { Login: 'a', Password: 'b' });
+    assert.deepEqual(corpsConnexion('a', 'b'), { Email: 'a', Password: 'b', Remember: false });
   });
   it('sans cookie de session, avec `Error`, ou 401 : connexion_refusee, une seule tentative ; le mot de passe ne sort jamais', async () => {
     for (const r of [
