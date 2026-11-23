@@ -87,7 +87,9 @@ describe('etatApresRang : ce que le service aurait laissé après un rang', () =
     let e: EtatSimule = ETAT_SIMULE_VIDE;
     for (let i = 0; i < 30; i += 1) e = etatApresRang(e, envoie, LE);
     assert.equal(e.envois.length, 20);
-    assert.equal(e.messagesSortants, 30);
+    // Lot R1 : le compte est borné comme la contrainte et le lecteur (20) ; avant, 30 rendait l'état illisible au rang suivant (rang sauté en silence).
+    assert.equal(e.messagesSortants, 20);
+    assert.deepEqual(etatSimuleLu(JSON.stringify(e)), e);
   });
 });
 
@@ -157,5 +159,46 @@ describe('fait modifiable non daté', () => {
     const calcul = new Date('2026-11-20T07:00:00Z');
     assert.equal(faitsNonDates(false, new Date('2026-11-01T00:00:00Z'), calcul), false);
     assert.equal(faitsNonDates(true, null, calcul), true);
+  });
+});
+
+// Lot R1 (rejeu par fil entier) : l'état porté d'un rang au suivant ne perd plus d'étape (A<n>, BASE, fusion, tickets F2 à F5, gestes) et l'enchaînement
+// de l'ombre porte la route cible (le service ne paraît plus muet quand le moteur ou le recours choisit, route du jour toujours l'exception).
+describe('lot R1 : état porté sans perte et projection de la route cible', () => {
+  const choixMoteur = { route: 'modele_brow_x' as const, routeAujourdhui: 'exception' as const, codeMessage: 'T21' as const, actions: [] };
+  it('projection : route du jour par défaut (muet), route cible pour l\'enchaînement de l\'ombre', () => {
+    assert.equal(envoiSimule(choixMoteur), false);
+    assert.equal(envoiSimule(choixMoteur, 'cible'), true);
+    assert.equal(envoiSimule({ ...choixMoteur, route: 'exception' }, 'cible'), false, 'une exception visée n\'envoie rien');
+    assert.deepEqual(etatApresRang(null, choixMoteur, LE).envois, [], 'défaut inchangé : la production lit la route du jour');
+    const r = etatApresRang(null, choixMoteur, LE, undefined, { projection: 'cible' });
+    assert.deepEqual([r.modeleDejaEnvoye, r.messagesSortants, r.envois.map((x) => x.code)], ['T21', 1, ['T21']]);
+  });
+  it('modèle appris, fusion, réponse de la base : codes gardés et relus à l\'identique (avant : état lu nul, rang suivant sauté)', () => {
+    const appris = etatApresRang(null, { ...choixMoteur, codeMessage: 'A12' as never }, LE, undefined, { projection: 'cible' });
+    assert.equal(appris.modeleDejaEnvoye, 'A12');
+    const fusion = etatApresRang(appris, { ...choixMoteur, codeMessage: 'T21', diagnostic: { fusion: { codes: ['T21', 'T22'], intentions: ['autre_sav', 'autre_sav'] } } } as never, LE, undefined, { projection: 'cible' });
+    assert.deepEqual([fusion.messagesSortants, fusion.envois.map((x) => x.code)], [2, ['A12', 'T21', 'T22']], 'une fusion : un message, deux modèles');
+    const base = etatApresRang(fusion, { route: 'exception', routeAujourdhui: 'exception', codeMessage: null, actions: [] }, LE, undefined, { projection: 'cible', base: true });
+    assert.deepEqual([base.modeleDejaEnvoye, base.messagesSortants], ['BASE', 3]);
+    for (const e of [appris, fusion, base]) assert.deepEqual(etatSimuleLu(JSON.stringify(e)), e);
+  });
+  it('tickets F1 à F5 (commande, instant) et gestes préparés : portés au rang suivant et relus', () => {
+    const r1 = etatApresRang(null, { route: 'flux_3', routeAujourdhui: 'exception', codeMessage: null, actions: ['F3'], diagnostic: { numeroRetenu: '#15400' } } as never, LE, undefined, { projection: 'cible', geste: 'renvoi' });
+    assert.deepEqual([r1.tickets, r1.gestes], [[{ code: 'F3', commande: '#15400', le: LE.toISOString() }], [{ type: 'renvoi', le: LE.toISOString() }]]);
+    const r2 = etatApresRang(r1, { route: 'exception', routeAujourdhui: 'exception', codeMessage: null, actions: ['F1'] }, LE, undefined, { projection: 'cible' });
+    assert.deepEqual(r2.tickets!.map((t) => t.code), ['F3', 'F1']);
+    assert.equal(r2.ticketF1, 'confirme');
+    assert.deepEqual(r2.gestes, r1.gestes);
+    assert.deepEqual(etatSimuleLu(JSON.stringify(r2)), r2);
+  });
+  it('lecteur : une forme inattendue des champs neufs reste refusée (jamais devinée)', () => {
+    const ok: EtatSimule = { modeleDejaEnvoye: 'BASE', messagesSortants: 1, envois: [{ code: 'BASE', le: LE.toISOString() }], ticketF1: null };
+    for (const mauvais of [
+      { ...ok, modeleDejaEnvoye: 'X1' }, { ...ok, envois: [{ code: 'Z9', le: LE.toISOString() }] },
+      { ...ok, tickets: [{ code: 'F9', commande: null, le: LE.toISOString() }] }, { ...ok, tickets: [{ code: 'F2', commande: 3, le: LE.toISOString() }] },
+      { ...ok, gestes: [{ type: 'remboursement', le: LE.toISOString() }] }, { ...ok, gestes: 'renvoi' },
+    ]) assert.equal(etatSimuleLu(mauvais), null, JSON.stringify(mauvais));
+    assert.deepEqual(etatSimuleLu(ok), ok);
   });
 });

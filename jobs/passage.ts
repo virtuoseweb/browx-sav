@@ -65,7 +65,7 @@ import { budgetNeuf, lirePiecesDuFil } from '../core/lecture-pieces.ts';
 import { budgetMoteurNeuf, choisirModele, deciderMoteur, moteurActif } from '../core/moteur.ts';
 import { CATALOGUE } from '../core/route/catalogue.ts';
 import type { BudgetMoteur, ChoisirModele, ChoixMoteur, ParametresDecision } from '../core/moteur.ts';
-import { choisirRecours, deciderRecours } from '../core/recours.ts';
+import { DECISIONS_RECOURS, choisirRecours, deciderRecours } from '../core/recours.ts';
 import type { BudgetRecours, ChoisirRecours, SortieRecours } from '../core/recours.ts';
 import type { AppelPiece, BudgetPieces, ClientPieces, DescriptionPiece } from '../core/lecture-pieces.ts';
 import { contexteDesPieces, contexteLecture } from '../core/route/pieces.ts';
@@ -453,12 +453,14 @@ export interface ParametresPassage {
   recours?: { valides: ReadonlySet<string>; ombre: boolean; budget: BudgetRecours; ecrireAppel?: (r: ResultatStructure<SortieRecours>) => Promise<unknown>; motifsSouples?: readonly string[]; appris?: ParametresDecision['appris'] };
   apresDecision?: (c: ContexteDecision) => Promise<void>;
   // Réponse tirée de la base de connaissance, EN OMBRE (H12 d, conception `connaissance.md` §5.4) : posée par l'ombre seule (jobs/ombre-humain.ts,
-  // interrupteur connaissance_ombre_active), JAMAIS par main (test de source, jobs/passage-connaissance.test.ts). Appelée après le moteur avec la
-  // sortie finale, qu'elle ne modifie jamais (ni route, ni étape) ; son résultat va dans sa propre table. Une panne est comptée, jamais levée.
-  connaissance?: (c: { filId: string; sortie: Readonly<Sortie>; message: { objet: string; texte: string }; noms: string[] }) => Promise<void>;
+  // interrupteur connaissance_ombre_active), JAMAIS par main (test de source, jobs/passage-connaissance.test.ts). Appelée après le moteur, AVANT le recours
+  // (préséance base, recours, voie C : Simon, 2026-11-23), avec la sortie du moteur, qu'elle ne modifie jamais (ni route, ni étape) ; son résultat va dans sa
+  // propre table. Rend vrai quand la base a proposé une réponse (le recours et la voie C ne sont alors pas tentés). Une panne est comptée, jamais levée.
+  connaissance?: (c: { filId: string; sortie: Readonly<Sortie>; message: { objet: string; texte: string }; noms: string[] }) => Promise<boolean | void>;
   // Voie C (2026-11-23, core/redaction.ts), EN OMBRE : posée par l'ombre seule (jobs/ombre-humain.ts, `redaction_ombre_active`), JAMAIS par main (test de
-  // source, jobs/ombre-redaction.test.ts). Appelée après le moteur avec copies de la sortie finale et de l'entrée, qu'elle ne modifie jamais ; son résultat
-  // va dans ses propres tables (redactions, modeles_appris). Une panne est comptée, jamais levée.
+  // source, jobs/ombre-redaction.test.ts). Appelée en dernier (préséance base, recours, voie C), seulement si la base n'a rien proposé et si le recours n'a
+  // rien décidé (DECISIONS_RECOURS), avec copies de la sortie d'AVANT le recours (son étape moteur, ETAPES_REDACTION) et de l'entrée, qu'elle ne modifie
+  // jamais ; son résultat va dans ses propres tables (redactions, modeles_appris). Une panne est comptée, jamais levée.
   redaction?: (c: { filId: string; sortie: Readonly<Sortie>; entree: Readonly<Entree>; message: { objet: string; texte: string }; noms: string[] }) => Promise<void>;
   // Fils qui ont un envoi manuel en attente (lot L6, store/envois-manuels.ts), lus APRÈS le traitement des envois manuels du passage : le routeur
   // ne les décide pas dans ce passage (jamais deux réponses), et le curseur ne dépasse pas leur dernier message (un fil dont la ligne est ensuite
@@ -1272,8 +1274,26 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
         choisir: sources.choisirModele, compter, ...(m.ecrireAppel ? { ecrireAppel: m.ecrireAppel } : {}),
       });
     }
-    // Dernier recours (lot 1) : une exception restée sans modèle (moteur absent, ou sa liste vide) ; exclusions dures avant tout appel.
-    if (!nonAuthentifie && p.recours !== undefined && sources.choisirRecours !== undefined) {
+    // Préséance quand le moteur n'a rien d'admissible (Simon, 2026-11-23) : base de connaissance, puis dernier recours, puis voie C. La base lit la sortie du
+    // moteur ; si elle propose une réponse, ni recours ni voie C. Le recours ne décide que sur une exception restée sans modèle (exclusions dures avant
+    // tout appel). La voie C n'est tentée que si le recours n'a rien décidé (refus, erreur, exclusion, rien d'admissible : DECISIONS_RECOURS), sur la
+    // sortie d'avant le recours.
+    const texteBase = texteClassifieur(x.f);
+    const nomsBase = (): string[] => {
+      const shopify = [...Object.values(x.lectures.commandes), ...x.lectures.historique].map((c) => c.prenom);
+      return [x.f.expediteur.nomAffichage, ...shopify, ...nomsDesFormules(texteBase)].filter((n): n is string => typeof n === 'string' && n !== '');
+    };
+    let baseARepondu = false;
+    if (!nonAuthentifie && p.connaissance !== undefined) {
+      try {
+        baseARepondu = (await p.connaissance({ filId: x.f.filId, sortie: structuredClone(sortie), message: { objet: objetClassifieur(x.f), texte: texteBase }, noms: nomsBase() })) === true;
+      } catch {
+        compter('base_en_echec');
+      }
+    }
+    if (baseARepondu) compter('preseance_base');
+    const avantRecours = sortie;
+    if (!baseARepondu && !nonAuthentifie && p.recours !== undefined && sources.choisirRecours !== undefined) {
       const r = p.recours;
       sortie = await deciderRecours({
         sortie, entree, message: { objet: objetClassifieur(x.f), texte: texteClassifieur(x.f) }, valides: r.valides, ombre: r.ombre, budget: r.budget,
@@ -1281,22 +1301,11 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
         ...(r.motifsSouples === undefined ? {} : { motifsSouples: r.motifsSouples }), ...(r.appris === undefined ? {} : { appris: r.appris }),
       });
     }
-    if (!nonAuthentifie && p.connaissance !== undefined) {
-      const texte = texteClassifieur(x.f);
-      const shopify = [...Object.values(x.lectures.commandes), ...x.lectures.historique].map((c) => c.prenom);
-      const noms = [x.f.expediteur.nomAffichage, ...shopify, ...nomsDesFormules(texte)].filter((n): n is string => typeof n === 'string' && n !== '');
+    const recoursADecide = DECISIONS_RECOURS.has(sortie.diagnostic.etape ?? '');
+    if (recoursADecide) compter('preseance_recours');
+    if (!baseARepondu && !recoursADecide && !nonAuthentifie && p.redaction !== undefined) {
       try {
-        await p.connaissance({ filId: x.f.filId, sortie: structuredClone(sortie), message: { objet: objetClassifieur(x.f), texte }, noms });
-      } catch {
-        compter('base_en_echec');
-      }
-    }
-    if (!nonAuthentifie && p.redaction !== undefined) {
-      const texte = texteClassifieur(x.f);
-      const shopify = [...Object.values(x.lectures.commandes), ...x.lectures.historique].map((c) => c.prenom);
-      const noms = [x.f.expediteur.nomAffichage, ...shopify, ...nomsDesFormules(texte)].filter((n): n is string => typeof n === 'string' && n !== '');
-      try {
-        await p.redaction({ filId: x.f.filId, sortie: structuredClone(sortie), entree: structuredClone(entree), message: { objet: objetClassifieur(x.f), texte }, noms });
+        await p.redaction({ filId: x.f.filId, sortie: structuredClone(avantRecours), entree: structuredClone(entree), message: { objet: objetClassifieur(x.f), texte: texteBase }, noms: nomsBase() });
       } catch {
         compter('redaction_en_echec');
       }

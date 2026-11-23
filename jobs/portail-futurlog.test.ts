@@ -3,6 +3,7 @@
 // identifiants aucun appel ni alerte, marchand découvert à la connexion, panne comptée et alertée sans jamais lever, idempotence (deux relevés identiques : mêmes lignes, aucun détail relu), bornes de pages et de détails, aucun texte libre en base.
 // Données synthétiques ; aucun appel réseau réel.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { after, before, beforeEach, describe, it } from 'node:test';
 import { ouvrir } from '../store/db.ts';
 import type { Base } from '../store/db.ts';
@@ -118,15 +119,30 @@ describe('relevé du portail MyFuturLog par le job, sur base jetable', { skip: U
     assert.ok(p.appels.every((a) => a.methode === 'GET' || a.chemin === '/api/User/LogIn' || a.chemin === '/api/SupportRequest/GetAllSupportRequests'), 'lecture seule');
   });
 
-  it(`bornes : au plus ${BORNES_PORTAIL.pages} pages de liste et ${BORNES_PORTAIL.details} détails par relevé ; le reste compté reporté`, async () => {
+  it(`bornes : au plus ${BORNES_PORTAIL.pages} pages de liste (jamais bornées par le total annoncé) et ${BORNES_PORTAIL.details} détails par relevé ; le reste compté reporté`, async () => {
     await ouvrirPortail();
-    const p = fauxPortail({ liste: Array.from({ length: BORNES_PORTAIL.pages * 10 + 10 }, (_, i) => elementPortail(107000 + i)) });
+    const p = fauxPortail({ liste: Array.from({ length: BORNES_PORTAIL.pages * 10 + 10 }, (_, i) => elementPortail(107000 + i)), totalAnnonce: 49 });
     const c = await releverPortail(base.db, configDe(p.fetch), T, muet);
     assert.equal(p.appels.filter((a) => a.chemin === '/api/SupportRequest/GetAllSupportRequests').length, BORNES_PORTAIL.pages);
     assert.equal(c.portail_futurlog_details, BORNES_PORTAIL.details);
     assert.equal(c.portail_futurlog_listes, BORNES_PORTAIL.pages * 10);
-    assert.equal(c.portail_futurlog_reportes, 10 + (BORNES_PORTAIL.pages * 10 - BORNES_PORTAIL.details));
+    assert.equal(c.portail_futurlog_reportes, BORNES_PORTAIL.pages * 10 - BORNES_PORTAIL.details);
+    assert.equal(c.portail_futurlog_pages_restantes_inconnues, 1);
     assert.equal((await lignes()).length, BORNES_PORTAIL.pages * 10);
+  });
+
+  it('migration 0066 : `detail_maj_le` remis à null, le relevé suivant relit le détail et corrige l\'auteur (agent Futurlog lu `marchand` avant)', async () => {
+    await ouvrirPortail();
+    const ancien = { SupportRequestMessages: [messagePortail(1, '2026-11-21T09:00:00Z', false)], TotalRequestMessages: 1 };
+    const p = fauxPortail({ liste: [elementPortail(106613)], details: { 106613: elementPortail(106613, { SupportRequestMessages: ancien }) } });
+    await releverPortail(base.db, configDe(p.fetch), T, muet);
+    assert.equal((await lignes())[0]!.dernier_auteur, 'marchand');
+    const agent = { SupportRequestMessages: [messagePortail(1, '2026-11-21T09:00:00Z', true)], TotalRequestMessages: 1 };
+    const q = fauxPortail({ liste: [elementPortail(106613)], details: { 106613: elementPortail(106613, { SupportRequestMessages: agent }) } });
+    assert.equal((await releverPortail(base.db, configDe(q.fetch), T, muet)).portail_futurlog_details, undefined, 'UpdatedAt inchangé : pas relu');
+    await base.sql.unsafe(readFileSync(new URL('../store/migrations/0066_portail_auteur_relire.sql', import.meta.url), 'utf8'));
+    assert.equal((await releverPortail(base.db, configDe(q.fetch), T, muet)).portail_futurlog_details, 1);
+    assert.equal((await lignes())[0]!.dernier_auteur, 'futurlog');
   });
 
   it('configuration lue dans l’environnement : identifiant ou mot de passe absent, vide ou au modèle : null (aucune connexion) ; marchand facultatif', () => {

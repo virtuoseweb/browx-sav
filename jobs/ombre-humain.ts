@@ -58,6 +58,8 @@ import { borne200, codesBornes, ecrireSimulation, etatsSimules, fermerRangOuvert
 import type { LigneSimulation } from '../store/simulations.ts';
 import type { FilGmail, MessageGmail } from '../connectors/gmail.ts';
 import { analyserFil, etatApresRang, etatSimuleLu, faitsNonDates, numerosCites } from './entree.ts';
+import { sourcesALaDate } from './rejeu-fil.ts';
+import type { CodeMasque } from '../core/faits-a-la-date.ts';
 import type { FaitsEcheanceSimulee } from './entree.ts';
 import type { EtatSimule, PaireObservation } from './entree.ts';
 import { rangsDuFil } from './ombre-rangs.ts';
@@ -205,6 +207,8 @@ export interface ContexteOmbre {
   // Rejeu chaîné (lot 3, tranche 1) : état laissé par le rang précédent (null : rang 1), états des rangs du fil (mis à jour à chaque écriture), décisions qui
   // ont lu un fait modifiable (posé par executerPassage, par fil) et instant du calcul. Absents (doublure de test) : rang sans état précédent, faits non lus = lus.
   etatPrecedent?: EtatSimule | null;
+  // Lot R1 : fils dont la base de connaissance a proposé une réponse à ce rang (crochet `connaissance` d'executerPassage, appelé avant la décision).
+  baseRepondue?: Set<string>;
   etatsSimules?: Map<number, EtatSimule | null>;
   faitsLus?: ReadonlyMap<string, boolean>;
   maintenant?: Date;
@@ -270,7 +274,13 @@ export function stockageOmbre(e: EcrivainOmbre, c: ContexteOmbre): Stockage {
       const message = c.rang.fil.messages.find((m) => m.id === d.messageGmail);
       const messageLe = message === undefined ? null : new Date(message.date);
       // Ce que le service aurait laissé après ce rang (jamais lu dans les réponses de l'équipe) et fait modifiable non daté : voir jobs/entree.ts.
-      const etatApres = etatApresRang(c.etatPrecedent ?? null, d.sortie, messageLe ?? c.maintenant ?? new Date(), c.echeances);
+      // Lot R1 : l'enchaînement porte la ROUTE CIBLE (« comme le système aurait tourné », décision 1 de la conception du rejeu), la réponse proposée par la
+      // base de connaissance (envoi BASE) et le geste préparé simulé ; un choix du moteur ou du recours n'est donc plus un rang muet.
+      const geste = gesteDeRang(d.entree, d.sortie, d.A?.intention ?? null, d.B?.intention ?? null);
+      const g = e.creerGesteSimule === undefined ? null : geste;
+      const etatApres = etatApresRang(c.etatPrecedent ?? null, d.sortie, messageLe ?? c.maintenant ?? new Date(), c.echeances, {
+        projection: 'cible', base: c.baseRepondue?.has(d.filId) === true, geste: geste?.type ?? null,
+      });
       const simulee = await e.ecrireSimulation({
         decisionId: cible.decisionId, filId: d.filId, rang: c.rang.rang, rangsDuFil: c.rangsDuFil, messageGmail: d.messageGmail, messageLe,
         reponseEquipeGmailId: reponse.id, reponseEquipeLe: reponse.le, contexteEquipeRetire: c.rang.contexteEquipeRetire, versionOmbre: c.versionOmbre,
@@ -297,7 +307,6 @@ export function stockageOmbre(e: EcrivainOmbre, c: ContexteOmbre): Stockage {
       }
       // H12 b, lot E : un geste que le service aurait préparé devient une fiche SIMULÉE (aucun effet dehors), comptée à part ; un échec d'écriture ne
       // change jamais la simulation (compté, sans cause).
-      const g = e.creerGesteSimule === undefined ? null : gesteDeRang(d.entree, d.sortie, d.A?.intention ?? null, d.B?.intention ?? null);
       if (g !== null) c.geste?.(await e.creerGesteSimule!({ decisionId: cible.decisionId, filId: d.filId, messageGmail: d.messageGmail, ...g }).catch(() => 'echec' as const));
       // Rang 1 : la ligne de la première lecture (routes_ombre) comme avant, premier calcul gagnant. MOTEUR-ROUTES-OMBRE : un choix du moteur (étape
       // moteur_*) n'y entre jamais ; la ligne garde la sortie du routeur seul (l'exception d'origine de la reprise), le choix ne vit que dans la simulation.
@@ -585,10 +594,15 @@ async function executerOmbreVerrouillee(d: DepsOmbre, o: OptionsResolues, sortie
         restantes -= 1;
         decomptes.rangs_neufs += 1;
         const faitsLus = new Map<string, boolean>();
-        const stockage = stockageOmbre(d, { cibles: [cible], versionOmbre, source: o.source, reponses, rang, rangsDuFil: rangs.length, ecrites, etatPrecedent: precedent, etatsSimules: etats, faitsLus, maintenant,
+        const baseRepondue = new Set<string>();
+        const stockage = stockageOmbre(d, { cibles: [cible], versionOmbre, source: o.source, reponses, rang, rangsDuFil: rangs.length, ecrites, etatPrecedent: precedent, etatsSimules: etats, faitsLus, maintenant, baseRepondue,
           echeances: { relanceValidee: (code) => moteurLu?.valides.has(code) === true, garde: true, ...(delais === undefined ? {} : { delais }), refus }, fiche, geste,
           ...(base.montantsDeCommande === undefined ? {} : { montants: { lire: base.montantsDeCommande, budget: budgetMontants, compter: compterMontants } }) });
-        const r = await executerPassage(sourcesOmbre(base, [cible], reponses, rang), stockage, {
+        // Lot R1 : faits lus « à la date » du dernier message de la cliente de ce rang (core/faits-a-la-date.ts) ; les faits masqués sont comptés par code.
+        const masques = new Set<CodeMasque>();
+        const t = new Date(Math.max(...rang.fil.messages.map((m) => m.date)));
+        const sourcesDuRang = Number.isFinite(t.getTime()) ? sourcesALaDate(base, t, (cs) => d.lireObservations(cs), (m) => masques.add(m)) : base;
+        const r = await executerPassage(sourcesOmbre(sourcesDuRang, [cible], reponses, rang), stockage, {
           boite: d.boite, maintenant, curseur: null, passageId, passage: creneauParis(maintenant), versionRouteur: versionOmbre, mode: 'ombre',
           modesFlux: {}, rejeu: 1, plafond: 1, journal: d.journal, etatSimule: precedent, faitsLus: (filId, lus) => faitsLus.set(filId, lus),
           ...(rang.anterieurs === undefined ? {} : { numerosConnusRejeu: numerosAnterieurs(rang.anterieurs, cible.filId, d.boite) }),
@@ -598,8 +612,9 @@ async function executerOmbreVerrouillee(d: DepsOmbre, o: OptionsResolues, sortie
             active: piecesActives, cache: cachePieces, budget: budgetPieces, ...(ecrirePiece ? { ecrireAppel: (a: AppelPiece) => ecrirePiece(a, passageId) } : {}),
           },
           ...(compteurDeBase === null || clientBase === undefined ? {} : {
+            // Rend vrai quand la base a proposé une réponse (issue `ok`) : préséance base, recours, voie C (jobs/passage.ts).
             connaissance: async (c: { filId: string; sortie: Readonly<Sortie>; message: { objet: string; texte: string }; noms: string[] }) => {
-              await traiterParLaBase(d.depotBase!(passageId), clientBase, {
+              const issue = await traiterParLaBase(d.depotBase!(passageId), clientBase, {
                 chemin: 'ombre', jeu: 'confirme', message: c.message, noms: c.noms,
                 admissibilite: {
                   chemin: 'ombre', codeMessage: c.sortie.codeMessage ?? null, motif: c.sortie.motif, urgente: c.sortie.urgente,
@@ -607,6 +622,9 @@ async function executerOmbreVerrouillee(d: DepsOmbre, o: OptionsResolues, sortie
                 },
                 simulation: { filId: c.filId, rang: rang.rang, versionOmbre },
               }, compteurDeBase, compterBase);
+              const repondu = issue.etat === 'ecrit' && issue.issue === 'ok';
+              if (repondu) baseRepondue.add(c.filId);
+              return repondu;
             },
           }),
           ...(compteurDeRedaction === null || clientBase === undefined ? {} : {
@@ -634,6 +652,8 @@ async function executerOmbreVerrouillee(d: DepsOmbre, o: OptionsResolues, sortie
           }),
         });
         reussi &&= r.reussi;
+        for (const m of masques) comptes[`ombre_fait_masque_${m}`] = (comptes[`ombre_fait_masque_${m}`] ?? 0) + 1;
+        if (masques.size > 0) comptes.ombre_rangs_faits_masques = (comptes.ombre_rangs_faits_masques ?? 0) + 1;
         // Comptes cumulés, sauf les valeurs d'état de la lecture Futurlog unique (même lecture à chaque appel) : gardées une fois.
         for (const [cle, n] of Object.entries(r.comptes)) comptes[cle] = ETATS_UNIQUES.has(cle) ? Math.max(comptes[cle] ?? 0, n) : (comptes[cle] ?? 0) + n;
         // Erreur fatale de lecture (clé, droit, modèle) : l'exécution échoue et aucune simulation suivante ne rappelle l'API.

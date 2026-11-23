@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { describe, it } from 'node:test';
-import { ErreurPortail, apercu, corpsConnexion, datePortail, detailDe, lireTicket, listerTickets, ouvrirSession, ticketDe } from './futurlog-portail.ts';
+import { CHAMPS_AUTEUR_FUTURLOG, ErreurPortail, apercu, auteurDuMessage, corpsConnexion, datePortail, detailDe, lireTicket, listerTickets, ouvrirSession, ticketDe } from './futurlog-portail.ts';
 import { SENTINELLES, configDe, elementPortail, fauxPortail, messagePortail } from './faux-portail.test.ts';
 
 const code = (c: string) => (e: unknown): boolean => { assert.ok(e instanceof ErreurPortail, String(e)); assert.equal(e.code, c); return true; };
@@ -58,7 +58,7 @@ describe('portail MyFuturLog : liste et détail', () => {
     const s = await ouvrirSession(c);
     const l = await listerTickets(c, s, 5);
     assert.equal(l.tickets.length, 23);
-    assert.deepEqual([l.total, l.reportes], [23, 0]);
+    assert.deepEqual([l.total, l.suiteInconnue], [23, false]);
     const pages = p.appels.filter((a) => a.chemin === '/api/SupportRequest/GetAllSupportRequests');
     assert.deepEqual(pages.map((a) => (a.corps as { Page: number }).Page), [1, 2, 3]);
     assert.deepEqual(pages[0]!.corps, { Keywords: null, Limit: 10, Page: 1, Reference: null, SortOrder: null, Status: 'all', Subject: null });
@@ -68,12 +68,27 @@ describe('portail MyFuturLog : liste et détail', () => {
     });
     sansSentinelle(l);
   });
-  it('bornée à N pages : le reste est compté reporté, jamais lu', async () => {
+  it('bornée à N pages : arrêt à la borne sur une page pleine, suite inconnue, jamais lue', async () => {
     const p = fauxPortail({ liste: Array.from({ length: 75 }, (_, i) => elementPortail(107000 + i)) });
     const c = configDe(p.fetch);
     const l = await listerTickets(c, await ouvrirSession(c), 5);
-    assert.deepEqual([l.tickets.length, l.total, l.reportes], [50, 75, 25]);
+    assert.deepEqual([l.tickets.length, l.total, l.suiteInconnue], [50, 75, true]);
     assert.equal(p.appels.filter((a) => a.chemin.startsWith('/api/SupportRequest/GetAll')).length, 5);
+  });
+  it('total annoncé faux (49 pour 500, mesure du 2026-11-23) : la pagination continue jusqu\'à la page courte, le total ne borne rien', async () => {
+    const p = fauxPortail({ liste: Array.from({ length: 503 }, (_, i) => elementPortail(108000 + i)), totalAnnonce: 49 });
+    const c = configDe(p.fetch);
+    const l = await listerTickets(c, await ouvrirSession(c), 60);
+    assert.deepEqual([l.tickets.length, l.total, l.suiteInconnue], [503, 49, false]);
+    assert.equal(p.appels.filter((a) => a.chemin.startsWith('/api/SupportRequest/GetAll')).length, 51);
+    // Page pleine exactement à la fin : une page vide arrête aussi, sans suite inconnue.
+    const q = fauxPortail({ liste: Array.from({ length: 30 }, (_, i) => elementPortail(109000 + i)), totalAnnonce: 10 });
+    const lq = await listerTickets(configDe(q.fetch), await ouvrirSession(configDe(q.fetch)), 60);
+    assert.deepEqual([lq.tickets.length, lq.suiteInconnue, q.appels.filter((a) => a.chemin.startsWith('/api/SupportRequest/GetAll')).length], [30, false, 4]);
+    // Dernière page de 9 : courte, arrêt sans page de plus.
+    const r = fauxPortail({ liste: Array.from({ length: 19 }, (_, i) => elementPortail(110000 + i)), totalAnnonce: 5 });
+    await listerTickets(configDe(r.fetch), await ouvrirSession(configDe(r.fetch)), 60);
+    assert.equal(r.appels.filter((a) => a.chemin.startsWith('/api/SupportRequest/GetAll')).length, 2);
   });
   it('statuts : open, pending, hold, solved, closed normalisés ; inconnu ou illisible : autre, jamais une exception', () => {
     const st = (Status: unknown) => { const t = ticketDe(elementPortail(1, { Status })); return [t.statut, t.statutBrut]; };
@@ -109,7 +124,7 @@ describe('portail MyFuturLog : liste et détail', () => {
     assert.equal(datePortail('2026-11-21T10:00:00.1234567Z').toISOString(), '2026-11-21T10:00:00.123Z');
     assert.throws(() => datePortail('21/11/2026'), code('forme_inattendue'));
   });
-  it('détail : dernier message public par date puis Id ; auteur par IsLogisticProvider ; empreinte sans le corps ; rien de User', async () => {
+  it('détail : dernier message public par date puis Id ; auteur Futurlog par IsSuperAdmin et IsExtendedOperationsUser (IsLogisticProvider faux) ; empreinte sans le corps ; rien de User', async () => {
     const d = elementPortail(106613, {
       Status: 'pending',
       SupportRequestMessages: { TotalRequestMessages: 3, OlderMessagesCursor: null, SupportRequestMessages: [
@@ -136,6 +151,29 @@ describe('portail MyFuturLog : liste et détail', () => {
     sansSentinelle(lu);
     assert.equal(detailDe(elementPortail(5)).dernierMessage, null, 'aucun message : null');
     assert.throws(() => detailDe(elementPortail(5, { SupportRequestMessages: { TotalRequestMessages: 1, SupportRequestMessages: [{ Id: 1, CreatedAt: '2026-11-21T08:00:00Z' }] } })), code('forme_inattendue'), 'User absent');
+  });
+  it('auteur : chacun des trois champs à true suffit ; tous faux ou absents sauf un faux : marchand ; IsAdmin, e-mail et nom jamais lus', () => {
+    const a = (User: unknown) => auteurDuMessage({ Id: 1, User });
+    assert.deepEqual([...CHAMPS_AUTEUR_FUTURLOG], ['IsLogisticProvider', 'IsExtendedOperationsUser', 'IsSuperAdmin']);
+    for (const c of CHAMPS_AUTEUR_FUTURLOG) {
+      const tousFaux = Object.fromEntries(CHAMPS_AUTEUR_FUTURLOG.map((x) => [x, false]));
+      assert.equal(a({ ...tousFaux, [c]: true, IsAdmin: false }), 'futurlog', `${c} seul`);
+      assert.equal(a({ [c]: true }), 'futurlog', `${c} seul présent`);
+      assert.equal(a({ [c]: false }), 'marchand', `${c} seul présent, faux`);
+    }
+    // Compte de la boutique tel que relevé : IsAdmin vrai ne fait pas un agent Futurlog ; e-mail et nom d'un domaine Futurlog ne comptent pas.
+    assert.equal(a({ IsLogisticProvider: false, IsSuperAdmin: false, IsExtendedOperationsUser: false, IsAdmin: true, Email: 'agent@futurlog.example', Name: 'Futurlog' }), 'marchand');
+  });
+  it('auteur, forme inattendue : champ présent non booléen, aucun des trois champs, User absent ou non objet ; aucune valeur dans l\'erreur', () => {
+    for (const User of [
+      { IsLogisticProvider: false, IsSuperAdmin: 'true' }, { IsExtendedOperationsUser: 1 }, { IsLogisticProvider: null, IsSuperAdmin: false },
+      { IsAdmin: true, Email: 'cliente.sentinelle@exemple.test' }, {}, null, 'NomSentinelle', undefined,
+    ]) {
+      const e = (() => { try { auteurDuMessage({ Id: 1, User }); return null; } catch (x) { return x; } })();
+      assert.ok(code('forme_inattendue')(e), JSON.stringify(User));
+      sansSentinelle((e as ErreurPortail).message);
+      sansSentinelle((e as ErreurPortail).lieu);
+    }
   });
   it('session expirée en cours de route (redirection, puis 401) : session_expiree, aucune reconnexion', async () => {
     const p = fauxPortail({ liste: [elementPortail(106613), elementPortail(106614)], expireApres: 1 });

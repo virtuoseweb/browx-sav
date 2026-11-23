@@ -236,6 +236,21 @@ describe('executerOmbre sur doublures (vrai executerPassage en rejeu)', () => {
     assert.deepEqual(f.ordre.slice(f.ordre.indexOf('demarrer')), ['demarrer', 'deverrouiller', 'sources', ...Array(6).fill('essais'), 'clore', 'deverrouOmbre']);
   });
 
+  it('lot R1 : faits lus à la date du message rejoué ; un état Futurlog né après le message est retiré, un fait non daté est noté (comptes par code)', async () => {
+    const obs = (etatDepuis: string, etatAvantVuLe: string | null = null): Observation => ({ commande: '#15400', etat: 40, colise: true, premiereVue: new Date('2026-11-03T00:00:00Z'), derniereVue: new Date('2026-11-12T00:00:00Z'), etatDepuis: new Date(etatDepuis), coliseDepuis: null, etatAvantVuLe: etatAvantVuLe === null ? null : new Date(etatAvantVuLe), livreeVueLe: null });
+    // Ancien état encore vu après le message (etatAvantVuLe) : l'état courant est né après lui, retiré.
+    const apres = faux([cible('a')], { a: repondu('a') }, { observations: [obs('2026-11-10T09:00:00Z', '2026-11-10T08:00:00Z')] });
+    const ra = await executerOmbre(apres.deps, CHAINE);
+    assert.deepEqual([ra.comptes.ombre_fait_masque_futurlog_posterieur, ra.comptes.ombre_rangs_faits_masques], [1, 1]);
+    const avant = faux([cible('a')], { a: repondu('a') }, { observations: [obs('2026-11-05T09:00:00Z')] });
+    const rb = await executerOmbre(avant.deps, CHAINE);
+    assert.equal(rb.comptes.ombre_fait_masque_futurlog_posterieur, undefined, 'état daté avant le message : gardé');
+    // Première vue après le message sans état précédent vu (le passage qui a traité le message) : gardé et noté non daté, jamais retiré.
+    const premiere = faux([cible('a')], { a: repondu('a') }, { observations: [obs('2026-11-10T09:00:00Z')] });
+    const rc = await executerOmbre(premiere.deps, CHAINE);
+    assert.deepEqual([rc.comptes.ombre_fait_masque_futurlog_posterieur, rc.comptes.ombre_fait_masque_futurlog_non_date], [undefined, 1]);
+  });
+
   it('e1. comptes du passage d\'ombre : cumulés sur les six appels (décisions, appels, tokens), sauf la lecture Futurlog unique (gardée une fois)', async () => {
     const ids = ['k1', 'k2', 'k3', 'k4', 'k5', 'k6'];
     const f = faux(ids.map((id) => cible(id)), Object.fromEntries(ids.map((id) => [id, repondu(id)])));
@@ -862,9 +877,24 @@ describe('ombre : réponse tirée de la base de connaissance', () => {
     assert.deepEqual([l.chemin, l.jeu, l.issue, l.simulation, l.entrees], ['ombre', 'confirme', 'ok', { filId: 'k', rang: 1, versionOmbre: 'routeur-ombre' }, [7]]);
     assert.match(l.gabarit ?? '', /^Bonjour \{prenom\},\n\nBrow\.X Professionnel vend ses produits en ligne seulement\.$/);
     assert.equal(r.comptes.base_issue_ok, 1);
+    assert.equal(r.comptes.preseance_base, 1, 'réponse proposée : préséance de la base (ni recours ni voie C ensuite)');
+    // Lot R1 : la réponse proposée par la base est portée au rang suivant (envoi BASE), jamais un rang muet.
+    assert.deepEqual([m.f.simulations[0]!.etatSimule?.modeleDejaEnvoye, m.f.simulations[0]!.etatSimule?.messagesSortants], ['BASE', 1]);
+    assert.deepEqual([coupee.f.simulations[0]!.etatSimule?.modeleDejaEnvoye, coupee.f.simulations[0]!.etatSimule?.messagesSortants], [null, 0]);
     assert.deepEqual(m.f.simulations.map(resume), coupee.f.simulations.map(resume));
     assert.deepEqual(m.f.simulations.map(resume), [['exception', 'exception', 'intention_autre_sav_sans_flux', null, 'moteur_passe']]);
     assert.deepEqual(m.f.lignes.map((x) => [x.route, x.motif]), coupee.f.lignes.map((x) => [x.route, x.motif]));
+  });
+
+  it('lot R1 : un choix du moteur en ombre (route du jour exception) est porté au rang suivant par la route cible, jamais un rang muet', async () => {
+    const m = monter();
+    m.f.src.sources.choisirModele = (message, liste) => choisirModele({ messages: { async create() {
+      return repondre({ modele: 'T21', citations: ['avez-vous un magasin'], confiance: 'haute' });
+    } } }, message, liste, { maxAttempts: 1, sleep: async () => {} });
+    await executerOmbre(m.f.deps, CHAINE);
+    const x = m.f.simulations[0]!;
+    assert.deepEqual([x.route, x.routeAujourdhui, x.codeMessage], ['modele_brow_x', 'exception', 'T21']);
+    assert.deepEqual([x.etatSimule?.modeleDejaEnvoye, x.etatSimule?.messagesSortants, x.etatSimule?.envois.map((e) => e.code)], ['T21', 1, ['T21']]);
   });
 
   it('plafond mensuel atteint au départ : aucun appel, version sans la base, compté', async () => {
@@ -1174,6 +1204,8 @@ describe('ombre : étanchéité, aucun texte de l\'équipe vers le service', () 
     cliente('x-c1', '2026-11-09T07:00:00Z', dansCliente ? `${MAGASIN} ${SENT}` : MAGASIN),
     sav('x-e1', '2026-11-09T08:00:00Z', `Bonjour, nous n'avons pas de boutique physique, référence ${SENT}.`),
     cliente('x-c2', '2026-11-10T07:00:00Z', `Merci ! Et livrez-vous en Suisse ?\n\nLe 9 nov. 2026, SAV a écrit :\n> Bonjour, nous n'avons pas de boutique physique, référence ${SENT}.`),
+    // Lot R1 : bloc transféré par la cliente (réponse de l'équipe reprise dans un « message transféré »), au rang 2 aussi.
+    cliente('x-c2b', '2026-11-10T07:30:00Z', `Je vous renvoie votre message.\n\n---------- Forwarded message ---------\nDe : SAV <${BOITE}>\nDate : lun. 9 nov. 2026\nObjet : Re: Question\nÀ : <cliente@exemple.test>\n\nBonjour, nous n'avons pas de boutique physique, référence ${SENT}.`),
     sav('x-e2', '2026-11-10T08:00:00Z', `Oui, nous livrons en Suisse. ${SENT}`),
   ] });
   const json = (texte: string) => ({ stop_reason: 'end_turn', content: [{ type: 'text', text: texte }], usage: { input_tokens: 1, output_tokens: 1 } });
@@ -1190,11 +1222,20 @@ describe('ombre : étanchéité, aucun texte de l\'équipe vers le service', () 
       f.src.sources.classifierSuite = async (e) => { capte.push(e); appels.push('suite'); return { ok: false, modele: 'faux', usage, erreur: { motif: 'refus', detail: 'doublure', transitoire: false, fatale: false } }; };
       f.src.sources.choisirModele = (message, liste) => choisirModele({ messages: { async create(p: unknown) { capte.push(p); appels.push('moteur'); return json(JSON.stringify({ modele: 'passer_equipe', citations: ['avez-vous un magasin'], confiance: 'haute' })); } } } as never, message, liste, { maxAttempts: 1, sleep: async () => {} });
       f.src.sources.choisirRecours = choisirRecours({ messages: { async create(p: unknown) { capte.push(p); appels.push('recours'); return json(JSON.stringify({ decision: 'equipe', codes: [], action: 'aucune', raison_equipe: 'hors_liste', citations: ['avez-vous un magasin'], confiance: 'haute' })); } } } as never, { maxAttempts: 1, sleep: async () => {} });
-      f.src.sources.clientPieces = { messages: { async create(p: unknown) { capte.push(p); appels.push('pieces'); return json('{}'); }, async countTokens() { return { input_tokens: 0 }; } } } as never;
+      // Même client Claude pour les pièces, la base de connaissance et la voie C (clé du service) : toute requête de l'un d'eux est captée.
+      f.src.sources.clientPieces = { messages: { async create(p: unknown) { capte.push(p); appels.push('claude_service'); return json('{}'); }, async countTokens() { return { input_tokens: 0 }; } } } as never;
       const deps: DepsOmbre = {
         ...f.deps,
         moteur: async () => ({ ouvert: moteurOuvert, valides: new Set<string>(), plafondMensuelAtteint: false }),
         recours: async () => ({ ouvert: true, maxJour: 60, motifs: [], plafondMensuelAtteint: false, appelsJour: 0 }),
+        // Lot R1 : base de connaissance et voie C ouvertes aussi ; leurs candidates, lignes et requêtes sont captées.
+        connaissance: async () => ({ ouvert: true, plafondMensuelAtteint: false, appelsJour: 0 }),
+        depotBase: () => ({
+          titres: async () => [], candidates: async (q: unknown) => { capte.push(q); appels.push('base'); return [{ id: 7, question: 'Boutique ?', reponse: 'En ligne seulement.', sujet: 'Boutique', produitTitre: null, sources: [], empreinte: 'e7' }]; },
+          noterQuestion: async (q: unknown) => { capte.push(q); return 1; }, ecrire: async (l: unknown) => { ecrit.push(l); return 99; }, enregistrerAppel: async () => true,
+        }) as never,
+        redaction: async () => ({ ouvert: true, plafondMensuelAtteint: false, appelsJour: 0, plafondJour: 30 }),
+        depotRedaction: () => ({ deposer: async (l: unknown) => { ecrit.push(l); appels.push('redaction'); return null; }, enregistrerAppel: async () => true, reemploi: async () => true }) as never,
       };
       const r = await executerOmbre(deps, CHAINE);
       assert.equal(r.issue, 'fait', JSON.stringify(r.comptes));
@@ -1209,6 +1250,8 @@ describe('ombre : étanchéité, aucun texte de l\'équipe vers le service', () 
     for (const [moteurOuvert, attendu] of [[true, 'moteur'], [false, 'recours']] as const) {
       const r = await jouer(false, moteurOuvert);
       assert.ok(r.appels.includes('classifieur') && r.appels.includes(attendu), r.appels.join(' '));
+      // Lot R1 : la base de connaissance (candidates puis appel) et la voie C ont bien lu ce rang (sinon le test serait muet pour elles).
+      if (moteurOuvert) assert.ok(['base', 'claude_service', 'redaction'].every((x) => r.appels.includes(x)), r.appels.join(' '));
       assert.ok(r.capte.includes('avez-vous un magasin'), 'la capture lit bien les entrées');
       assert.ok(!r.capte.includes(SENT), `aucune entrée d'IA ne porte un texte de l'équipe (${attendu})`);
       assert.ok(!r.ecrit.includes(SENT), 'aucune ligne écrite ne porte un texte de l\'équipe');

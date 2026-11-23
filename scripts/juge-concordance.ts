@@ -25,8 +25,8 @@ import { CODES_MODELE, empreinteModele, estCodeTicket, ficheCatalogue } from '..
 import type { CodeModele } from '../core/modeles.ts';
 import type { ClassifyOptions } from '../core/classify.ts';
 import type { EntreeJuge, ResultatJuge, SortieJuge, Verdict } from '../core/juge-concordance.ts';
-import { analyserFil, lireMailFuturlog, objetClassifieur, retirerCitationFinale, texteClassifieur } from '../jobs/entree.ts';
-import { deNotreCote, rangsDuFil } from '../jobs/ombre-rangs.ts';
+import { analyserFil, deLEquipe, lireMailFuturlog, objetClassifieur, retirerCitationFinale, texteClassifieur } from '../jobs/entree.ts';
+import { rangsDuFil } from '../jobs/ombre-rangs.ts';
 import { costUsd, createClient, emptyUsage } from '../eval/classify-run.ts';
 import { FAMILY_INTENT, SEUIL_CODE, codeDeReponse, gabaritsDeCodes, labelReply, loadTemplates } from '../eval/team-label.ts';
 import type { Family, GabaritCode, TemplateBody } from '../eval/team-label.ts';
@@ -139,7 +139,7 @@ export async function evaluer(d: DepsJuge, o: { max: number; ecrire?: boolean })
     const iDecide = ligne.reponseEquipeGmailId === null ? fil.messages.findIndex((m) => m.id === ligne.messageGmail) : -1;
     const reponse = ligne.reponseEquipeGmailId !== null
       ? fil.messages.find((m) => m.id === ligne.reponseEquipeGmailId)
-      : iDecide < 0 ? undefined : fil.messages.slice(iDecide + 1).find((m) => deNotreCote(m, d.boite));
+      : iDecide < 0 ? undefined : fil.messages.slice(iDecide + 1).find((m) => deLEquipe(m, d.boite)); // un accusé automatique n'est jamais la réponse de l'équipe
     if (reponse === undefined) { bilan.exclues.sans_reponse_equipe++; continue; }
     // La demande : pour une simulation, le fil que le routeur a lu pour ce rang (sans les réponses précédentes de l'équipe) ; pour une décision réelle, le
     // fil coupé juste après le message décidé (un envoi du service avant lui ferme l'unité précédente : nos envois ne rendent pas le fil humain). Extrait

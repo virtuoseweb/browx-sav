@@ -16,7 +16,11 @@ export function elementPortail(id: number, o: Record<string, unknown> = {}): Rec
 export function messagePortail(id: number, le: string, futurlog: boolean, o: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     Id: id, Body: 'CORPS-SENTINELLE', CreatedAt: le, Public: true, Attachments: [{ FileName: 'NomSentinelle.pdf', ContentUrl: null, ContentBase64: null }],
-    User: { Id: 9, IsLogisticProvider: futurlog, Email: 'cliente.sentinelle@exemple.test', Name: 'NomSentinelle', Password: 'MotDePasseSentinelle' }, ...o,
+    // Forme relevée le 2026-11-23 : IsLogisticProvider faux pour tous ; agent Futurlog = IsSuperAdmin et IsExtendedOperationsUser vrais ; IsAdmin vrai des deux côtés.
+    User: {
+      Id: 9, IsLogisticProvider: false, IsSuperAdmin: futurlog, IsExtendedOperationsUser: futurlog, IsAdmin: true,
+      Email: 'cliente.sentinelle@exemple.test', Name: 'NomSentinelle', Password: 'MotDePasseSentinelle',
+    }, ...o,
   };
 }
 
@@ -24,9 +28,9 @@ export interface FauxPortail {
   fetch: typeof fetch;
   appels: { chemin: string; methode: string; corps: unknown; entetes: Record<string, string> }[];
 }
-// `liste` : tous les éléments ; `details` : élément de détail par Id ; `connexion` et `apres` : réponses forcées.
+// `liste` : tous les éléments ; `totalAnnonce` : TotalRequests rendu (faux, comme au portail réel) ; `details` : élément de détail par Id ; `connexion` et `apres` : réponses forcées.
 export function fauxPortail(o: {
-  liste?: Record<string, unknown>[]; details?: Record<number, Record<string, unknown>>; connexion?: () => Response; expireApres?: number; reponse?: (chemin: string) => Response | null;
+  liste?: Record<string, unknown>[]; totalAnnonce?: number; details?: Record<number, Record<string, unknown>>; connexion?: () => Response; expireApres?: number; reponse?: (chemin: string) => Response | null;
   marchands?: Record<string, unknown>[]; // GET /api/Merchant/GetAll?isTest=false (tableau nu, forme relevée le 2026-11-23)
 } = {}): FauxPortail {
   const appels: FauxPortail['appels'] = [];
@@ -55,7 +59,7 @@ export function fauxPortail(o: {
       const tous = o.liste ?? [];
       const page = (corps as { Page: number; Limit: number }).Page;
       const lim = (corps as { Limit: number }).Limit;
-      return Response.json({ Data: { SupportRequests: tous.slice((page - 1) * lim, page * lim), TotalRequests: tous.length, TotalRequestsOpen: 0, TotalRequestsPending: 0, TotalRequestsHold: 0, TotalRequestsClosed: 0 }, Error: null, ErrorParams: [] });
+      return Response.json({ Data: { SupportRequests: tous.slice((page - 1) * lim, page * lim), TotalRequests: o.totalAnnonce ?? tous.length, TotalRequestsOpen: 0, TotalRequestsPending: 0, TotalRequestsHold: 0, TotalRequestsClosed: 0 }, Error: null, ErrorParams: [] });
     }
     if (url.pathname === '/api/SupportRequest/GetById') {
       const id = Number(url.searchParams.get('supportRequestId'));

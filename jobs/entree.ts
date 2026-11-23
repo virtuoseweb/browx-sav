@@ -129,21 +129,31 @@ export const deNotreCoteBrut = (m: MessageGmail, boite: string): boolean => estA
 
 // Accusé de réception AUTOMATIQUE de notre côté (directive de Simon, 2026-11-23 : « le message auto était juste pour répondre rapidement au client mais le
 // vrai travail commence et il est à faire ») : un message de notre côté qui porte un en-tête de réponse automatique (liste fermée, eval/extract.ts
-// estReponseAutomatique : Auto-Submitted autre que « no », X-Autoreply, X-Autorespond, Precedence auto_reply, objet de réponse automatique), ou dont le
-// texte contient une phrase d'accusé réglée par l'administration (`accuses_automatiques`, une par ligne, vide par défaut : aucune phrase réelle dans le
-// code). Ce n'est PAS « l'équipe a écrit » : ni gel `fil_humain`, ni message sortant compté, ni réponse de l'équipe au sens du rejeu. Un brouillon n'en
-// est jamais un. Inchangé : un message automatique ou un rebond venant de l'EXTÉRIEUR n'est jamais une demande (candidats d'analyserFil).
-export function estAccuseAutomatique(m: MessageGmail, boite: string, phrases: readonly string[] = []): boolean {
+// estReponseAutomatique : Auto-Submitted autre que « no », X-Autoreply, X-Autorespond, Precedence auto_reply, objet de réponse automatique), ou dont la
+// partie ÉCRITE (citations retirées, stripQuoted : une vraie réponse de l'équipe qui cite l'accusé reste l'équipe) contient TOUTES les phrases d'accusé
+// (ACCUSES_PAR_DEFAUT, réglage `accuses_automatiques` non encore lu en base : ACCUSES-REGLAGE-NON-LU, tasks/todo.md). Ce n'est PAS « l'équipe a écrit » :
+// ni gel `fil_humain`, ni message sortant compté, ni réponse de l'équipe au sens du rejeu, ni annulation `nouveau_message` d'un envoi planifié. Un
+// brouillon n'en est jamais un. Inchangé : un message automatique ou un rebond venant de l'EXTÉRIEUR n'est jamais une demande (candidats d'analyserFil),
+// et n'est jamais un accusé (il ne vient pas de notre adresse).
+// Phrases exactes de l'accusé réel de la boutique (2026-11-23). Comparées pliées (accents, casse) et SANS aucun séparateur : une espace fine
+// insécable ou l'espace avant le point (« ouvrés . ») donnent la même forme. Une signature humaine qui porte les horaires reste l'équipe.
+// Mesure du 2026-11-23 sur 289 envois réels de la boîte : les 144 accusés portent tous l'en-tête de réponse automatique (reconnus sans phrase) ; l'ancienne
+// phrase « réponse sous 2 jours ouvrés » n'en reconnaissait aucun et la phrase des horaires seule marquait à tort 2 réponses humaines. Les phrases ne sont
+// donc qu'un filet (accusé sans en-tête) : texte exact de l'accusé, et TOUTES doivent être présentes.
+export const ACCUSES_PAR_DEFAUT: readonly string[] = ['Nous avons bien reçu votre message et notre équipe vous répondra dans les meilleurs délais', 'Nous nous efforçons de répondre à toutes les demandes sous 2 jours ouvrés'];
+export function estAccuseAutomatique(m: MessageGmail, boite: string, phrases: readonly string[] = ACCUSES_PAR_DEFAUT): boolean {
   if (!deNotreCoteBrut(m, boite) || m.labelIds.includes('DRAFT')) return false;
   if (estReponseAutomatique(m)) return true;
   if (phrases.length === 0) return false;
-  const t = plierAccuse(m.texte);
-  return phrases.some((p) => { const x = plierAccuse(p); return x !== '' && t.includes(x); });
+  const t = plierAccuse(stripQuoted(normaliserEspaces(m.texte)));
+  const plis = phrases.map(plierAccuse).filter((x) => x !== '');
+  return plis.length > 0 && plis.every((x) => t.includes(x));
 }
-const plierAccuse = (t: string): string => t.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+const plierAccuse = (t: string): string => t.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
 
 // Message de l'équipe : de notre côté, hors accusé de réception automatique (estAccuseAutomatique).
-const deLEquipe = (m: MessageGmail, boite: string, phrases: readonly string[] = []): boolean => deNotreCoteBrut(m, boite) && !estAccuseAutomatique(m, boite, phrases);
+export const deLEquipe = (m: MessageGmail, boite: string, phrases: readonly string[] = ACCUSES_PAR_DEFAUT): boolean =>
+  deNotreCoteBrut(m, boite) && !estAccuseAutomatique(m, boite, phrases);
 
 // Nos envois (table envois : prevu, envoye, ambigu) : un message sortant dont le Message-ID, ou l'id Gmail rendu à l'envoi, y figure
 // est NOTRE envoi, pas une intervention humaine (§2 étape 2 : seul un message sortant dont le Message-ID n'est pas au journal prouve
@@ -192,7 +202,7 @@ export function rebondApresNotreEnvoi(fil: FilGmail, nos: Pick<NosEnvois, 'messa
   const apres = ms.slice(dernierEnvoi + 1);
   const rebond = apres.findIndex((m) => estRebond(m) && !estNotreEnvoi(m, nos));
   if (rebond < 0) return null;
-  const suivi = apres.slice(rebond + 1).some((m) => !estRebond(m) && !estReponseAutomatique(m) && !deLEquipe(m, boite));
+  const suivi = apres.slice(rebond + 1).some((m) => !estRebond(m) && !estReponseAutomatique(m) && !deNotreCoteBrut(m, boite));
   return suivi ? null : apres[rebond]!.id;
 }
 
@@ -209,13 +219,15 @@ export const estNotreAttente = (m: MessageGmail, nos: NosEnvois): boolean => nos
 // d'un message hors équipe, ou Reply-To d'un formulaire) ; un transfert, une note interne ou un message boîte vers boîte : `inconnu`.
 // Expéditeur illisible, date absente ou fil vide : `inconnu`. Les adresses ne sont comparées qu'en mémoire, jamais écrites.
 export function auteurDuDernierMessage(fil: FilGmail, boite: string, nos: NosEnvois): { auteur: AuteurMessage; le: Date | null } {
-  const ms = fil.messages.filter((x) => !x.labelIds.includes('DRAFT') && !(estReponseAutomatique(x) && !estRebond(x) && !estNotreEnvoi(x, nos)));
+  // Un accusé de réception automatique de notre côté (estAccuseAutomatique, phrases comprises) n'est pas un message non plus.
+  const ms = fil.messages.filter((x) => !x.labelIds.includes('DRAFT') && !(estReponseAutomatique(x) && !estRebond(x) && !estNotreEnvoi(x, nos))
+    && !(estAccuseAutomatique(x, boite) && !estNotreEnvoi(x, nos)));
   const m = ms.at(-1);
   if (m === undefined) return { auteur: 'inconnu', le: null };
   const le = Number.isFinite(m.date) && m.date > 0 ? new Date(m.date) : null;
   if (estNotreEnvoi(m, nos)) return { auteur: 'service', le };
   if (deLEquipe(m, boite)) {
-    const clientes = new Set(ms.filter((x) => !deLEquipe(x, boite) && !estRebond(x))
+    const clientes = new Set(ms.filter((x) => !deNotreCoteBrut(x, boite) && !estRebond(x))
       .map((x) => (estFormulaire(x) ? x.repondreA?.adresse ?? '' : x.de.adresse).trim().toLowerCase()).filter((a) => a !== '' && !estAdresseBrowX(a, boite)));
     return { auteur: m.a.some((d) => clientes.has(d.adresse.trim().toLowerCase())) ? 'equipe' : 'inconnu', le };
   }
@@ -514,14 +526,16 @@ function texteDuMessage(m: MessageGmail, boite: string): TexteDuMessage {
 
 const EXCLUSIONS_TRANSMISES: readonly string[] = ['futurlog', 'notification', 'liste_diffusion'];
 
-// `accuses` : phrases d'accusé réglées (`accuses_automatiques`) ; absent : en-têtes seuls.
-export function analyserFil(fil: FilGmail, boite: string, nos: NosEnvois = SANS_NOS_ENVOIS, accuses: readonly string[] = []): AnalyseFil {
+// `accuses` : phrases d'accusé (ACCUSES_PAR_DEFAUT) ; liste vide : en-têtes seuls.
+export function analyserFil(fil: FilGmail, boite: string, nos: NosEnvois = SANS_NOS_ENVOIS, accuses: readonly string[] = ACCUSES_PAR_DEFAUT): AnalyseFil {
   const ms = fil.messages;
   if (ms.length === 0) return { type: 'ecarte', raison: 'vide' };
   if (ms.every((m) => deNotreCoteBrut(m, boite))) return { type: 'ecarte', raison: 'propre_adresse' };
   // Accusé automatique de notre côté : ni l'équipe, ni une demande (directive de Simon, 2026-11-23).
-  const accuse = ms.map((m) => estAccuseAutomatique(m, boite, accuses));
-  const equipe = ms.map((m, i) => !accuse[i] && deLEquipe(m, boite, accuses));
+  // Un de NOS envois (Message-ID ou id Gmail au journal) n'est jamais un accusé, même si son texte porte une phrase d'accusé (modèle réglé par l'équipe ou
+  // appris) : il reste un message sortant qui borne l'unité (jamais deux réponses).
+  const accuse = ms.map((m) => !estNotreEnvoi(m, nos) && estAccuseAutomatique(m, boite, accuses));
+  const equipe = ms.map((m, i) => !accuse[i] && deNotreCoteBrut(m, boite));
   // Rebonds et réponses automatiques ne sont pas des demandes : ils ne forment jamais l'unité. Notifications, listes et
   // messages Futurlog non plus, tant qu'il reste un autre message client ; sinon le fil est jugé sur eux (exclusion).
   const candidats = ms.map((m, i) => !equipe[i] && !accuse[i] && !deNotreCoteBrut(m, boite) && !estRebond(m) && !estReponseAutomatique(m));
@@ -597,7 +611,8 @@ export function analyserFil(fil: FilGmail, boite: string, nos: NosEnvois = SANS_
 // (remerciementSeul, même texte lu que le routeur, citation retirée, images en ligne comprises) ; alors la réponse part sur le dernier d'entre eux.
 // Sinon null : l'appelant annule (`nouveau_message`), comme avant. Aucun message de cliente après : null (rien à déplacer).
 export function dernierRemerciementSeul(apres: readonly MessageGmail[], boite: string): MessageGmail | null {
-  const demandes = apres.filter((m) => !estRebond(m) && !estReponseAutomatique(m) && exclusionDuMessage(m) === null);
+  // Un message de notre côté (accusé automatique compris) n'est jamais un message de la cliente.
+  const demandes = apres.filter((m) => !deNotreCoteBrut(m, boite) && !estRebond(m) && !estReponseAutomatique(m) && exclusionDuMessage(m) === null);
   if (demandes.length === 0) return null;
   const seuls = demandes.every((m) => remerciementSeul({
     texte: texteDuMessage(m, boite).texte,
@@ -670,7 +685,7 @@ export function lireMailFuturlog(m: MessageGmail, r: ReglagesMailFuturlog = SANS
 export const SUFFIXE_REJEU = '-rejeu'; // version des décisions d'un rejeu (jobs/passage.ts, jobs/rapport.ts)
 
 // Un accusé de réception automatique de notre côté ne coupe pas : il n'est pas la réponse de l'équipe (estAccuseAutomatique, directive du 2026-11-23).
-export function couperAvantReponse(fil: FilGmail, boite: string, accuses: readonly string[] = []): FilGmail {
+export function couperAvantReponse(fil: FilGmail, boite: string, accuses: readonly string[] = ACCUSES_PAR_DEFAUT): FilGmail {
   const ms = fil.messages;
   // Même choix qu'analyserFil : une notification, une liste ou un message Futurlog n'est la demande qu'à défaut d'autre message.
   const candidat = (m: MessageGmail): boolean => !deNotreCoteBrut(m, boite) && !estRebond(m) && !estReponseAutomatique(m);
@@ -1152,21 +1167,37 @@ export const SANS_ETAT_STOCKE: EtatStocke = {
 // de la décision simulée du rang précédent. Codes et instants seulement. Écart à la conception : champ frère de `rejeu` (qui reste un nombre de jours),
 // et non `rejeu.etatSimule`.
 export interface EtatSimule {
-  modeleDejaEnvoye: string | null; // code du dernier envoi simulé : T9, T15, T18 y portent l'attente (le routeur la lit par ce code)
+  modeleDejaEnvoye: string | null; // code du dernier envoi simulé (T<n>, modèle appris A<n>, réponse de la base BASE) : T9, T15, T18 y portent l'attente
   messagesSortants: number; // nos envois simulés avant le rang suivant (le fil d'un rang > 1 est lu sans les messages de l'équipe : 0 sans cet état)
-  envois: { code: string; le: string }[]; // envois simulés, instant ISO (le message auquel le service aurait répondu)
+  envois: { code: string; le: string }[]; // envois simulés (T<n>, A<n>, BASE ; une fusion y met ses deux codes), instant ISO
   ticketF1: 'confirme' | null; // une réclamation F1 simulée (jamais lue dans Futurlog)
+  // Lot R1 (rejeu par fil entier) : tickets Futurlog simulés F1 à F5 (commande retenue, instant) et gestes préparés simulés (type, instant). Absents : aucun.
+  // L'état porte les tickets, pas `tickets_simules` (cette table exige une décision et n'a qu'un écrivain).
+  tickets?: { code: CodeTicketSimule; commande: string | null; le: string }[];
+  gestes?: { type: TypeGesteSimule; le: string }[];
   // Tranche 3c : état de conversation simulé (core/conversation.ts), rejoué rang par rang ; absent = état initial. Il ne change pas la route du rang
   // suivant (le routeur ne le lit pas encore) : il mesure ce que le moteur de conversation aurait attendu (cliente, Futurlog, équipe).
   conversation?: EtatConversation;
 }
+export const CODES_TICKET_SIMULE = ['F1', 'F2', 'F3', 'F4', 'F5'] as const;
+export type CodeTicketSimule = (typeof CODES_TICKET_SIMULE)[number];
+export const TYPES_GESTE_SIMULE = ['annulation', 'adresse', 'renvoi'] as const; // copie de core/gestes-positions.ts TYPES_GESTE (fichier non décisif)
+export type TypeGesteSimule = (typeof TYPES_GESTE_SIMULE)[number];
 export const ETAT_SIMULE_VIDE: EtatSimule = { modeleDejaEnvoye: null, messagesSortants: 0, envois: [], ticketF1: null };
 const ENVOIS_SIMULES_MAX = 20;
+// Code d'un envoi simulé : modèle du registre (T<n>), modèle appris (A<n>, voie C) ou réponse tirée de la base de connaissance (BASE). Même forme dans la
+// contrainte `simulations_etat_simule` (migration 0065).
+export const CODE_ENVOI_SIMULE = /^(T\d{1,2}|A\d{1,6}|BASE)$/;
 
 // Un envoi simulé n'existe que si la route PERMISE AUJOURD'HUI envoie un modèle : une route prévue mais pas encore ouverte (routeAujourdhui = exception)
-// n'envoie rien, comme genreSimule (application/lib/simule.ts).
-export const envoiSimule = (s: Pick<Sortie, 'routeAujourdhui' | 'codeMessage'>): boolean =>
-  s.routeAujourdhui !== 'exception' && s.routeAujourdhui !== 'aucune_action' && s.codeMessage !== null;
+// n'envoie rien, comme genreSimule (application/lib/simule.ts). Projection `cible` (lot R1, décision 1 de la conception du rejeu, Simon : « comme le
+// système aurait tourné ») : la ROUTE visée compte, même si la route du jour reste l'exception (choix du moteur ou du recours en ombre). Seul l'enchaînement
+// des rangs de l'ombre la passe ; la production (repriseParSuite, jobs/passage.ts) garde la route du jour.
+export type Projection = 'jour' | 'cible';
+export const envoiSimule = (s: Pick<Sortie, 'routeAujourdhui' | 'codeMessage'> & { route?: Sortie['route'] }, projection: Projection = 'jour'): boolean => {
+  const route = projection === 'cible' ? s.route ?? s.routeAujourdhui : s.routeAujourdhui;
+  return route !== 'exception' && route !== 'aucune_action' && s.codeMessage !== null;
+};
 
 // Conversation simulée d'un rang : RELANCE-SIMULEE d'abord, les échéances tombées avant ce message de la cliente sont jouées (core/conversation.ts
 // echeancesSimulees : une relance unique si son code est validé, porte H8, puis la fin d'attente ; `garde` : l'équipe reprend au lieu de clore) ; puis
@@ -1182,37 +1213,56 @@ const ECHEANCES_FERMEES: FaitsEcheanceSimulee = { relanceValidee: () => false, g
 // Lot suites (directive de Simon du 2026-11-23 : « jamais deux questions de suite » n'est plus un motif de rendre la main) : le routeur a lu la suite et
 // l'a traitée (Diagnostic.suite, issue `traitee`) et la route du jour envoie : l'attente de la cliente se termine sans attente, comme la reprise du n°
 // (D-C2), et le modèle de la raison nouvelle peut poser sa question. Étape suite coupée : jamais (parité). La production lit la même règle (jobs/passage.ts).
-export const repriseParSuite = (s: Pick<Sortie, 'routeAujourdhui' | 'codeMessage'> & { diagnostic?: Pick<Sortie['diagnostic'], 'suite'> }): boolean =>
-  envoiSimule(s) && s.diagnostic?.suite?.issue === 'traitee';
-function conversationApresRang(avant: EtatSimule | null, sortie: Pick<Sortie, 'routeAujourdhui' | 'codeMessage' | 'actions'> & { diagnostic?: Pick<Sortie['diagnostic'], 'suite'> }, le: Date, f: FaitsEcheanceSimulee): EtatConversation {
+export const repriseParSuite = (s: Pick<Sortie, 'routeAujourdhui' | 'codeMessage'> & { route?: Sortie['route']; diagnostic?: Pick<Sortie['diagnostic'], 'suite'> }, projection: Projection = 'jour'): boolean =>
+  envoiSimule(s, projection) && s.diagnostic?.suite?.issue === 'traitee';
+type SortieRang = Pick<Sortie, 'routeAujourdhui' | 'codeMessage' | 'actions'> & { route?: Sortie['route']; diagnostic?: Partial<Pick<Sortie['diagnostic'], 'suite' | 'fusion' | 'numeroRetenu'>> };
+// Lot R1 : ce que le rang a produit hors de la sortie du routeur. `projection` : voir envoiSimule ; `base` : la base de connaissance a proposé une réponse
+// (envoi BASE, seulement si aucun modèle n'est envoyé) ; `geste` : geste préparé simulé (core/preparation.ts gesteDeDecision). Absent : rien de plus.
+export interface ProduitDuRang { projection?: Projection; base?: boolean; geste?: TypeGesteSimule | null }
+const codesEnvoyes = (sortie: SortieRang, o: ProduitDuRang): string[] => {
+  if (envoiSimule(sortie, o.projection)) {
+    const fusion = sortie.diagnostic?.fusion?.codes;
+    return fusion === undefined ? [sortie.codeMessage!] : [...new Set([sortie.codeMessage!, ...fusion])];
+  }
+  return o.base === true ? ['BASE'] : [];
+};
+function conversationApresRang(avant: EtatSimule | null, sortie: SortieRang, le: Date, f: FaitsEcheanceSimulee, o: ProduitDuRang): EtatConversation {
   let c = CONVERSATION_INITIALE;
+  const codes = codesEnvoyes(sortie, o);
   if (avant !== null) {
     const depart = avant.conversation ?? CONVERSATION_INITIALE;
     const code = depart.modeleAttendu === null ? undefined : RELANCE_DE[depart.modeleAttendu];
     const ech = echeancesSimulees(depart, le, { relanceValidee: code !== undefined && f.relanceValidee(code), garde: f.garde }, f.delais);
-    c = apresReponse(ech.etat, 'autre', le, null, repriseDuNumero(ech.etat, envoiSimule(sortie)) || repriseParSuite(sortie));
+    c = apresReponse(ech.etat, 'autre', le, null, repriseDuNumero(ech.etat, codes.length > 0) || repriseParSuite(sortie, o.projection));
   }
   const produire = (code: string): void => {
     const r = apresEnvoi(c, code, le, f.delais);
     if ('refus' in r) f.refus?.(r.refus, code); else c = r.etat;
   };
-  if (envoiSimule(sortie)) produire(sortie.codeMessage!);
+  for (const code of codes) produire(code);
   if (sortie.actions.includes('F1')) produire('F1');
   return c;
 }
 const estInitiale = (c: EtatConversation): boolean => JSON.stringify(c) === JSON.stringify(CONVERSATION_INITIALE);
 
 // `f` : porte H8 des codes de relance et garde de fin d'attente ; absent : aucune relance validée et l'équipe reprend (jamais une clôture supposée).
-export function etatApresRang(avant: EtatSimule | null, sortie: Pick<Sortie, 'routeAujourdhui' | 'codeMessage' | 'actions'> & { diagnostic?: Pick<Sortie['diagnostic'], 'suite'> }, le: Date, f: FaitsEcheanceSimulee = ECHEANCES_FERMEES): EtatSimule {
+// `o` (lot R1) : projection de la route cible, réponse de la base, geste préparé ; absent : comportement d'avant (route du jour, ni base ni geste).
+export function etatApresRang(avant: EtatSimule | null, sortie: SortieRang, le: Date, f: FaitsEcheanceSimulee = ECHEANCES_FERMEES, o: ProduitDuRang = {}): EtatSimule {
   const base = avant ?? ETAT_SIMULE_VIDE;
-  const envoie = envoiSimule(sortie);
-  const conversation = conversationApresRang(avant, sortie, le, f);
+  const codes = codesEnvoyes(sortie, o);
+  const conversation = conversationApresRang(avant, sortie, le, f, o);
+  const instant = le.toISOString();
+  const tickets = [...(base.tickets ?? []), ...CODES_TICKET_SIMULE.filter((t) => sortie.actions.includes(t))
+    .map((code) => ({ code, commande: sortie.diagnostic?.numeroRetenu ?? null, le: instant }))].slice(-ENVOIS_SIMULES_MAX);
+  const gestes = [...(base.gestes ?? []), ...(o.geste == null ? [] : [{ type: o.geste, le: instant }])].slice(-ENVOIS_SIMULES_MAX);
   return {
     ...(estInitiale(conversation) ? {} : { conversation }),
-    modeleDejaEnvoye: envoie ? sortie.codeMessage : base.modeleDejaEnvoye,
-    messagesSortants: base.messagesSortants + (envoie ? 1 : 0),
-    envois: envoie ? [...base.envois, { code: sortie.codeMessage!, le: le.toISOString() }].slice(-ENVOIS_SIMULES_MAX) : base.envois,
+    modeleDejaEnvoye: codes.length > 0 ? codes[0]! : base.modeleDejaEnvoye,
+    messagesSortants: Math.min(ENVOIS_SIMULES_MAX, base.messagesSortants + (codes.length > 0 ? 1 : 0)),
+    envois: codes.length > 0 ? [...base.envois, ...codes.map((code) => ({ code, le: instant }))].slice(-ENVOIS_SIMULES_MAX) : base.envois,
     ticketF1: sortie.actions.includes('F1') ? 'confirme' : base.ticketF1,
+    ...(tickets.length === 0 ? {} : { tickets }),
+    ...(gestes.length === 0 ? {} : { gestes }),
   };
 }
 
@@ -1227,16 +1277,39 @@ export function etatSimuleLu(brut: unknown): EtatSimule | null {
   for (const x of o.envois) {
     if (typeof x !== 'object' || x === null) return null;
     const e = x as Record<string, unknown>;
-    if (typeof e.code !== 'string' || !/^T\d{1,2}$/.test(e.code) || typeof e.le !== 'string' || Number.isNaN(Date.parse(e.le))) return null;
-    envois.push({ code: e.code, le: e.le });
+    if (typeof e.code !== 'string' || !CODE_ENVOI_SIMULE.test(e.code) || !instantLu(e.le)) return null;
+    envois.push({ code: e.code, le: e.le as string });
   }
-  if (o.modeleDejaEnvoye !== null && (typeof o.modeleDejaEnvoye !== 'string' || !/^T\d{1,2}$/.test(o.modeleDejaEnvoye))) return null;
+  if (o.modeleDejaEnvoye !== null && (typeof o.modeleDejaEnvoye !== 'string' || !CODE_ENVOI_SIMULE.test(o.modeleDejaEnvoye))) return null;
   if (typeof o.messagesSortants !== 'number' || !Number.isInteger(o.messagesSortants) || o.messagesSortants < 0 || o.messagesSortants > ENVOIS_SIMULES_MAX) return null;
   if (o.ticketF1 !== null && o.ticketF1 !== 'confirme') return null;
+  const tickets: NonNullable<EtatSimule['tickets']> = [];
+  if (o.tickets !== undefined) {
+    if (!Array.isArray(o.tickets) || o.tickets.length > ENVOIS_SIMULES_MAX) return null;
+    for (const x of o.tickets as unknown[]) {
+      const t = (typeof x === 'object' && x !== null ? x : {}) as Record<string, unknown>;
+      if (!(CODES_TICKET_SIMULE as readonly unknown[]).includes(t.code) || !instantLu(t.le)) return null;
+      if (t.commande !== null && (typeof t.commande !== 'string' || t.commande.length > 40)) return null;
+      tickets.push({ code: t.code as CodeTicketSimule, commande: t.commande as string | null, le: t.le as string });
+    }
+  }
+  const gestes: NonNullable<EtatSimule['gestes']> = [];
+  if (o.gestes !== undefined) {
+    if (!Array.isArray(o.gestes) || o.gestes.length > ENVOIS_SIMULES_MAX) return null;
+    for (const x of o.gestes as unknown[]) {
+      const g = (typeof x === 'object' && x !== null ? x : {}) as Record<string, unknown>;
+      if (!(TYPES_GESTE_SIMULE as readonly unknown[]).includes(g.type) || !instantLu(g.le)) return null;
+      gestes.push({ type: g.type as TypeGesteSimule, le: g.le as string });
+    }
+  }
   const conversation = o.conversation === undefined ? undefined : conversationLue(o.conversation);
   if (conversation === null) return null; // présente mais illisible : aucun état deviné
-  return { ...(conversation === undefined ? {} : { conversation }), modeleDejaEnvoye: o.modeleDejaEnvoye as string | null, messagesSortants: o.messagesSortants, envois, ticketF1: o.ticketF1 };
+  return {
+    ...(conversation === undefined ? {} : { conversation }), modeleDejaEnvoye: o.modeleDejaEnvoye as string | null, messagesSortants: o.messagesSortants, envois, ticketF1: o.ticketF1,
+    ...(o.tickets === undefined ? {} : { tickets }), ...(o.gestes === undefined ? {} : { gestes }),
+  };
 }
+const instantLu = (v: unknown): boolean => typeof v === 'string' && !Number.isNaN(Date.parse(v));
 
 // OMBRE-T66-RECLAMATION-ABSENTE : le rejeu lit la réclamation comme le passage la lit (même forme `ReclamationLue`, même routeur), mais dans l'état simulé :
 // le ticket F1 simulé n'existe pas en base (l'ombre ne lit jamais les tickets réels). Il porte sur la seule commande lue du fil ; plusieurs numéros lus :

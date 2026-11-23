@@ -36,7 +36,7 @@ const client = (texte: () => string, appels: { n: number }) => ({ messages: { as
   return { stop_reason: 'end_turn', content: [{ type: 'text', text: texte() }], usage: { input_tokens: 1, output_tokens: 1 } };
 } } });
 
-interface Options { moteur?: ParametresPassage['moteur']; recours?: ParametresPassage['recours']; source?: boolean; etat?: 'HUMAIN'; rejeu?: number }
+interface Options { moteur?: ParametresPassage['moteur']; recours?: ParametresPassage['recours']; source?: boolean; etat?: 'HUMAIN'; rejeu?: number; base?: boolean; redaction?: boolean; reponseRecours?: object }
 
 async function lancer(o: Options = {}) {
   const fils: Record<string, FilGmail> = { f: { id: 'f', messages: [msg('f1', BOUTIQUE)] } };
@@ -57,7 +57,7 @@ async function lancer(o: Options = {}) {
   // Le moteur rend la main (passer_equipe) ; le recours choisit T21 en citant le message.
   sources.choisirModele = (message, liste) => choisirModele(client(() => JSON.stringify({ modele: 'passer_equipe', citations: [CITE], confiance: 'haute' }), appelsMoteur), message, liste, { maxAttempts: 1, sleep: async () => {} });
   if (o.source !== false) {
-    sources.choisirRecours = choisirRecours(client(() => JSON.stringify({ decision: 'modele', codes: ['T21'], action: 'aucune', raison_equipe: 'aucune', citations: [CITE], confiance: 'haute' }), appelsRecours), { maxAttempts: 1, sleep: async () => {} });
+    sources.choisirRecours = choisirRecours(client(() => JSON.stringify(o.reponseRecours ?? { decision: 'modele', codes: ['T21'], action: 'aucune', raison_equipe: 'aucune', citations: [CITE], confiance: 'haute' }), appelsRecours), { maxAttempts: 1, sleep: async () => {} });
   }
   const stockage: Stockage = {
     etatDuFil: async () => (o.etat === undefined ? null : { etat: o.etat, ancre: null, compteurs: {}, majLe: MAINTENANT } as never),
@@ -72,11 +72,19 @@ async function lancer(o: Options = {}) {
     enregistrer: async (d) => { enregistres.push(d); return enregistres.length; },
   };
   const recours = o.recours === undefined ? undefined : { ...o.recours, ecrireAppel: async (r: unknown) => { ecrits.push(r); } };
+  // Préséance base, recours, voie C : chaque crochet note son passage (ordre et étape de la sortie reçue).
+  const ordre: string[] = [];
+  const recoursSource = sources.choisirRecours;
+  if (recoursSource !== undefined) sources.choisirRecours = async (...a) => { ordre.push('recours'); return recoursSource(...a); };
+  const crochets = {
+    ...(o.base === undefined ? {} : { connaissance: async (c: { sortie: { diagnostic: { etape?: string } } }) => { ordre.push(`base:${c.sortie.diagnostic.etape}`); return o.base; } }),
+    ...(o.redaction === undefined ? {} : { redaction: async (c: { sortie: { diagnostic: { etape?: string } } }) => { ordre.push(`redaction:${c.sortie.diagnostic.etape}`); } }),
+  };
   const bilan = await executerPassage(sources, stockage, {
     boite: BOITE, maintenant: MAINTENANT, curseur: '2026-11-09T15:00:00.000Z', passageId: 7, passage: '11h', versionRouteur: 'routeur-test', journal: () => {},
-    ...(o.moteur ? { moteur: o.moteur } : {}), ...(recours ? { recours } : {}), ...(o.rejeu === undefined ? {} : { rejeu: o.rejeu }),
+    ...(o.moteur ? { moteur: o.moteur } : {}), ...(recours ? { recours } : {}), ...(o.rejeu === undefined ? {} : { rejeu: o.rejeu }), ...crochets,
   });
-  return { bilan, d: enregistres[0]!, n: enregistres.length, appelsMoteur: appelsMoteur.n, appelsRecours: appelsRecours.n, ecrits };
+  return { bilan, d: enregistres[0]!, n: enregistres.length, appelsMoteur: appelsMoteur.n, appelsRecours: appelsRecours.n, ecrits, ordre };
 }
 
 const recoursOmbre = (): NonNullable<ParametresPassage['recours']> => ({ valides: new Set<string>(), ombre: true, budget: budgetRecoursNeuf() });
@@ -136,5 +144,36 @@ describe('passage : moteur en dernier recours (ombre)', () => {
     assert.ok(corpsMain.includes('executerPassage('), 'main appelle executerPassage');
     assert.equal(/\brecours\s*:/.test(corpsMain), false);
     assert.equal(/budgetRecoursNeuf/.test(source), false, 'passage.ts ne fabrique aucun budget de recours');
+  });
+});
+
+// RECOURS-PRESEANCE-VOIE-C (Simon, 2026-11-23) : quand le moteur n'a rien d'admissible, base de connaissance, puis recours, puis voie C.
+describe('passage : préséance base, recours, voie C (ombre)', () => {
+  const moteurSansAdmissible = (): NonNullable<ParametresPassage['moteur']> => ({ valides: new Set<string>(), ombre: false, budget: budgetMoteurNeuf() });
+  it('la base propose une réponse : ni recours (aucun appel) ni voie C ; la décision reste celle du moteur', async () => {
+    const r = await lancer({ moteur: moteurSansAdmissible(), recours: recoursOmbre(), base: true, redaction: true });
+    assert.deepEqual(r.ordre, ['base:moteur_aucun_admissible']);
+    assert.deepEqual([r.appelsRecours, r.d.sortie.diagnostic.etape, r.bilan.comptes.preseance_base], [0, 'moteur_aucun_admissible', 1]);
+  });
+  it('la base ne propose rien : le recours est appelé APRÈS elle ; il décide (modèle) : la voie C n\'est pas tentée', async () => {
+    const r = await lancer({ moteur: moteurSansAdmissible(), recours: recoursOmbre(), base: false, redaction: true });
+    assert.deepEqual(r.ordre, ['base:moteur_aucun_admissible', 'recours']);
+    assert.deepEqual([r.appelsRecours, r.d.sortie.diagnostic.etape, r.bilan.comptes.preseance_recours], [1, 'recours_modele', 1]);
+  });
+  it('le recours décide l\'équipe : décision aussi, la voie C n\'est pas tentée', async () => {
+    const r = await lancer({ moteur: moteurSansAdmissible(), recours: recoursOmbre(), base: false, redaction: true,
+      reponseRecours: { decision: 'equipe', codes: [], action: 'aucune', raison_equipe: 'hors_catalogue', citations: [CITE], confiance: 'haute' } });
+    assert.equal(r.d.sortie.diagnostic.etape, 'recours_equipe');
+    assert.deepEqual(r.ordre, ['base:moteur_aucun_admissible', 'recours']);
+  });
+  it('le recours refuse (code hors liste) : la voie C est tentée en dernier, sur la sortie d\'AVANT le recours (étape du moteur)', async () => {
+    const r = await lancer({ moteur: moteurSansAdmissible(), recours: recoursOmbre(), base: false, redaction: true,
+      reponseRecours: { decision: 'modele', codes: ['T99'], action: 'aucune', raison_equipe: 'aucune', citations: [CITE], confiance: 'haute' } });
+    assert.equal(r.d.sortie.diagnostic.etape, 'recours_refus');
+    assert.deepEqual(r.ordre, ['base:moteur_aucun_admissible', 'recours', 'redaction:moteur_aucun_admissible']);
+  });
+  it('recours absent : base puis voie C, comme avant', async () => {
+    const r = await lancer({ moteur: moteurSansAdmissible(), base: false, redaction: true, source: false });
+    assert.deepEqual(r.ordre, ['base:moteur_aucun_admissible', 'redaction:moteur_aucun_admissible']);
   });
 });

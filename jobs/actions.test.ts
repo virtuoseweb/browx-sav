@@ -812,6 +812,20 @@ describe('fil relu (C4) : un message arrivé après la décision annule l\'envoi
     }
   });
 
+  it('accusé automatique de la boutique arrivé après la décision : rien d\'annulé, l\'envoi part (directive de Simon, 2026-11-23)', async () => {
+    const accuse = { ...message({ id: 'acc1', de: BOITE, labelIds: ['SENT'], date: '2026-11-10T07:01:00Z' }), texte: 'Nous avons bien reçu votre message et notre équipe vous répondra dans les meilleurs délais. Nous nous efforçons de répondre à toutes les demandes sous 2 jours ouvrés .' };
+    const w = monde();
+    w.prenoms.set('#15400', 'Camille');
+    const l = await planifie(w, 'f1', 'T6', { fil: filClient('f1', [accuse]) });
+    await w.ecriture.executerDus();
+    assert.deepEqual([l.statut, w.envoyes.length], ['envoye', 1]);
+    // Non masqué : un message de la cliente arrivé après l'accusé annule toujours.
+    const v = monde();
+    const m = await planifie(v, 'f1', 'T6', { fil: filClient('f1', [accuse, message({ id: 'f1-c2', date: '2026-11-10T09:20:00Z' })]) });
+    await v.ecriture.executerDus();
+    assert.deepEqual([m.statut, m.detail, v.envoyes.length], ['annule', 'nouveau_message', 0]);
+  });
+
   it('un message de nos propres envois, après le message client, ne l\'annule pas (reconnu par Message-ID dans envois)', async () => {
     const w = monde();
     w.prenoms.set('#15400', 'Camille');
@@ -2046,7 +2060,9 @@ describe('fil relu à l\'envoi : réponse automatique et nos messages ne compten
     assert.deepEqual([exceptionDe(w, l)?.motif, exceptionDe(w, l)?.filId], ['envoi_annule_rebond', 'f1']);
   });
 
-  it('message automatique d\'un collègue de l\'équipe (absence, label SENT ou adresse Brow.X) : annulé comme un message d\'équipe (le fil devient humain à l\'analyse), jamais envoyé', async () => {
+  // Directive de Simon (2026-11-23) : un message AUTOMATIQUE de notre côté (en-tête de réponse automatique, jobs/entree.ts estAccuseAutomatique) n'est pas
+  // une réponse de l'équipe ; analyserFil ne gèle plus le fil, l'envoi ne l'annule plus (avant : annulé comme un message d'équipe).
+  it('message automatique d\'un collègue de l\'équipe (absence, label SENT ou adresse Brow.X) : pas une réponse de l\'équipe, l\'envoi part', async () => {
     for (const plus of [
       message({ id: 'f1-abs', de: 'collegue@boite.test', labelIds: ['SENT'], entetes: { 'message-id': '<abs@boite.test>', 'auto-submitted': 'auto-replied' } }),
       message({ id: 'f1-abs2', de: BOITE, entetes: { 'message-id': '<abs2@boite.test>', 'auto-submitted': 'auto-replied' } }),
@@ -2054,16 +2070,21 @@ describe('fil relu à l\'envoi : réponse automatique et nos messages ne compten
       const w = monde();
       const l = await planifie(w, 'f1', 'T6', { fil: filClient('f1', [plus]) });
       await w.ecriture.executerDus();
-      assert.deepEqual([l.statut, l.detail, w.envoyes.length], ['annule', 'nouveau_message', 0], plus.id);
+      assert.deepEqual([l.statut, w.envoyes.length], ['envoye', 1], plus.id);
     }
   });
 
-  it('label SENT seul (alias hors domaine de la boîte) avec Auto-Submitted : message de l\'équipe, annulé, jamais envoyé', async () => {
+  it('label SENT seul (alias hors domaine de la boîte) avec Auto-Submitted : automatique de notre côté, l\'envoi part ; sans l\'en-tête, annulé', async () => {
     const w = monde();
     const plus = message({ id: 'f1-alias', de: 'alias@autre-domaine.test', labelIds: ['SENT'], entetes: { 'message-id': '<alias@autre-domaine.test>', 'auto-submitted': 'auto-replied' } });
     const l = await planifie(w, 'f1', 'T6', { fil: filClient('f1', [plus]) });
     await w.ecriture.executerDus();
-    assert.deepEqual([l.statut, l.detail, w.envoyes.length, w.exceptions.length], ['annule', 'nouveau_message', 0, 0]);
+    assert.deepEqual([l.statut, w.envoyes.length, w.exceptions.length], ['envoye', 1, 0]);
+    const v = monde();
+    const humain = message({ id: 'f1-alias', de: 'alias@autre-domaine.test', labelIds: ['SENT'], entetes: { 'message-id': '<alias@autre-domaine.test>' } });
+    const m = await planifie(v, 'f1', 'T6', { fil: filClient('f1', [humain]) });
+    await v.ecriture.executerDus();
+    assert.deepEqual([m.statut, m.detail, v.envoyes.length, v.exceptions.length], ['annule', 'nouveau_message', 0, 0]);
   });
 
   it('notification d\'un transporteur (no-reply, sans Auto-Submitted) arrivée après la décision : même filtre qu\'analyserFil, elle ne compte pas, l\'envoi part', async () => {

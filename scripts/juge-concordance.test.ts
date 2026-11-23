@@ -403,6 +403,17 @@ describe('juge de concordance : simulations par rang, décisions réelles, écri
     assert.equal(b.jugees[0]!.reponseEquipeLe?.toISOString(), '2026-11-10T08:00:00.000Z');
   });
 
+  it('décision réelle : un accusé automatique de la boutique n\'est jamais la réponse jugée, la vraie réponse de l\'équipe l\'est', async () => {
+    const claude = clientFaux([fiche('suivi_info', 'suivi_colis')]);
+    const d1 = ligne(1, { cible: { genre: 'decision', id: 1 }, rang: null, reponseEquipeGmailId: null });
+    const f = fil('fil1');
+    const accuse = msg('fil1-a', BOITE, '2026-11-10T07:01:00Z', 'Nous avons bien reçu votre message et notre équipe vous répondra dans les meilleurs délais. Nous nous efforçons de répondre à toutes les demandes sous 2 jours ouvrés .');
+    const b = await evaluer(deps([d1], { fil1: { ...f, messages: [f.messages[0]!, accuse, f.messages[1]!] } }, claude), { max: 5 });
+    assert.equal(b.jugees.length, 1);
+    assert.ok(texteEnvoye(claude.params[0]).includes(PHRASE_EQUIPE));
+    assert.equal(b.jugees[0]!.reponseEquipeLe?.toISOString(), '2026-11-10T08:00:00.000Z');
+  });
+
   it('écart calculé en code et gardé sur la ligne jugée : exception laissée alors que l\'équipe a suivi un flux = automatisable ; ticket sans modèle contre suivi = ticket en trop', async () => {
     const claude = clientFaux([fiche('suivi_info', 'suivi_colis'), fiche('suivi_info', 'suivi_colis')]);
     const exc = ligne(1, { intentionA: 'suivi_colis', intentionB: 'suivi_colis' });

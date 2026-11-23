@@ -143,7 +143,10 @@ Source : documentation technique Futurlog (`futurlog.com/en/documentation-api-te
   L'ordre par défaut de la liste et le format exact des dates (`CreatedAt` sans fuseau lu en UTC) sont aussi des hypothèses ouvertes.
 - **Ce qui est gardé** (migration 0061, `tickets_portail`) : n° du ticket, statut normalisé, commande liée si elle est unique, dates, nombre de
   messages, date et auteur (Futurlog ou nous) du dernier message public, empreinte de ce message. Jamais l'objet, la description, le corps d'un
-  message ni l'objet `User` (seul `IsLogisticProvider` est lu).
+  message ni l'objet `User` (seuls trois booléens sont lus : auteur Futurlog si `IsLogisticProvider`, `IsExtendedOperationsUser` ou `IsSuperAdmin` vaut
+  true ; mesure du 2026-11-23 sur 2 353 messages : `IsLogisticProvider` est faux pour tous, `IsAdmin` vrai des deux côtés ; migration 0066 : détails relus).
+- **Pagination** : `TotalRequests` est faux (49 annoncés pour au moins 500 tickets rendus, 2026-11-23) ; la liste s'arrête sur une page courte ou vide, ou
+  à 60 pages (compte `portail_futurlog_pages_restantes_inconnues`), jamais sur le total ; 30 détails au plus par passage, le reste aux passages suivants.
 - **Effet** : la fiche du dossier montre la ligne « Ticket Futurlog n° X » (Détails techniques) ; une dernière réponse de Futurlog postérieure au
   ticket vaut « Futurlog a répondu » pour la réclamation (`store/db.ts`, `mailDepuis`), comme un e-mail de Futurlog. Le relevé ne décide rien et
   n'envoie rien.

@@ -249,6 +249,9 @@ export interface ParametresRecours {
 }
 
 // Le moteur a déjà appelé l'IA pour ce message (un appel au plus par message) ; seule sa liste vide laisse place au recours.
+// Étapes où le recours a DÉCIDÉ (un modèle, une action, l'équipe avec sa raison) : la voie C n'est alors pas tentée (préséance base, recours, voie C,
+// jobs/passage.ts). Un refus, une erreur ou une sortie inchangée ne sont pas des décisions.
+export const DECISIONS_RECOURS: ReadonlySet<string> = new Set(['recours_modele', 'recours_action', 'recours_equipe']);
 export const etapeOuverteAuRecours = (etape: string | undefined): boolean => etape === undefined || !etape.startsWith('moteur_') || etape === 'moteur_aucun_admissible';
 
 const avec = (s: Sortie, etape: string, trace: TraceRecours): Sortie => ({ ...s, diagnostic: { ...s.diagnostic, etape, recours: trace } });

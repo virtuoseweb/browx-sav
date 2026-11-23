@@ -124,7 +124,7 @@ import type { ReglagesEnvoiManuel } from '../store/db.ts';
 import { controlerFilManuel } from './envoi-manuel.ts';
 import { relireFreres } from './freres-gmail.ts';
 import type { SigneFrere } from './freres-gmail.ts';
-import { analyserFil, dernierRemerciementSeul, derniereDate, estAdresseBrowX, estNotreEnvoi, etatFuturlog, exceptionHorsRouteur, joursOuvresDepuis, joursOuvresDepuisDate, nosEnvois } from './entree.ts';
+import { analyserFil, deLEquipe, deNotreCoteBrut, dernierRemerciementSeul, derniereDate, estAdresseBrowX, estNotreEnvoi, etatFuturlog, exceptionHorsRouteur, joursOuvresDepuis, joursOuvresDepuisDate, nosEnvois } from './entree.ts';
 import { COMMANDE_EN_PREPARATION_MAX_JO, ETATS_COLIS_TROP_TARD, IMMOBILE_N_JO, RECENT_N_JO } from '../core/route.ts';
 import { numeroDuCas, rendreTicketSimule, variablesMessage } from './brouillons.ts';
 import type { ContexteDecision } from './passage.ts';
@@ -640,6 +640,16 @@ export interface Ecriture {
   // Lot L5 (défaut 2) : `relances: false` au début du passage : une relance de la cliente ne part qu'après les décisions du passage (fin), jamais avant
   // qu'un message arrivé entre-temps soit décidé. Absent : toutes les lignes dues.
   executerDus(o?: { relances?: boolean }): Promise<void>;
+}
+
+// Relecture du fil d'un geste confirmé (`apres` : messages postérieurs au message du geste, hors nos envois ; null : message introuvable, fermé comme un
+// message arrivé après). Un accusé de réception automatique de la boutique (estAccuseAutomatique) n'est ni un message de la cliente ni une réponse de
+// l'équipe : il n'arrête rien (directive de Simon, 2026-11-23).
+export function messagesApresGeste(apres: readonly FilGmail['messages'][number][] | null, boite: string): Pick<FilRelu, 'messageClienteApres' | 'reponseEquipeApres'> {
+  return {
+    messageClienteApres: apres === null || apres.some((m) => !deNotreCoteBrut(m, boite)),
+    reponseEquipeApres: apres !== null && apres.some((m) => deLEquipe(m, boite)),
+  };
 }
 
 export function creerEcriture(o: OptionsEcriture): Ecriture {
@@ -1165,8 +1175,10 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     const message = fil.messages[i]!;
     const nos = nosEnvois(await o.depot.nosDuFil(l.filId));
     const depuis = fil.messages.slice(i + 1).filter((m) => !estNotreEnvoi(m, nos));
-    // L'équipe d'abord, comme analyserFil (deLEquipe) : un message de l'équipe, même automatique (absence d'un collègue), rend le fil humain.
-    if (depuis.some((m) => estAdresseBrowX(m.de.adresse, o.boite) || m.labelIds.includes('SENT'))) return annuler('nouveau_message');
+    // L'équipe d'abord, comme analyserFil (deLEquipe) : un message de l'équipe, même automatique (absence d'un collègue), rend le fil humain. Un accusé
+    // de réception automatique de la boutique (estAccuseAutomatique) n'en est pas un : il n'annule rien (directive de Simon, 2026-11-23) ; un vrai
+    // message de la cliente arrivé avec lui annule toujours, plus bas (analyserFil ne prend jamais l'accusé pour son dernier message).
+    if (depuis.some((m) => deLEquipe(m, o.boite))) return annuler('nouveau_message');
     // Lot V5 (décision 13) : la réponse d'un geste (le geste est déjà fait dehors, rien ne la rend caduque qu'un vrai message) répond au DERNIER message de la cliente
     // quand chacun de ses messages postérieurs est un remerciement seul (jobs/entree.ts dernierRemerciementSeul) ; sinon le message décidé reste la cible et
     // tout autre message annule (`nouveau_message`). Une ligne du routeur garde la règle d'avant : le message arrivé fait revoir le fil.
@@ -1645,11 +1657,8 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     const i = fil.messages.findIndex((m) => m.id === geste.messageGmail);
     const nos = nosEnvois(await o.depot.nosDuFil(geste.filId));
     const apres = i < 0 ? null : fil.messages.slice(i + 1).filter((m) => !estNotreEnvoi(m, nos));
-    const deLEquipe = (m: FilGmail['messages'][number]): boolean => estAdresseBrowX(m.de.adresse, o.boite) || m.labelIds.includes('SENT');
     const filRelu: FilRelu = {
-      // Message introuvable : fermé, comme un message arrivé après.
-      messageClienteApres: apres === null || apres.some((m) => !deLEquipe(m)),
-      reponseEquipeApres: apres !== null && apres.some(deLEquipe),
+      ...messagesApresGeste(apres, o.boite),
       humain: (await o.depot.etatFil?.(geste.filId)) === 'HUMAIN',
       gele: await g.depot.conversationGelee(geste.dossierId),
     };

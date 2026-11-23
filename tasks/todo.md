@@ -1,5 +1,25 @@
 # Suivi · Brow.X SAV
 
+## Accusé automatique, préséance base-recours-voie C, rejeu lot R1 (2026-11-23)
+
+- [x] **Fait, en ombre seulement** (non commité) :
+  - Accusé automatique de la boutique (`jobs/entree.ts` `ACCUSES_PAR_DEFAUT`, `estAccuseAutomatique` : en-tête de réponse automatique, ou TOUTES les phrases exactes de l'accusé sur la partie écrite, pliées sans séparateur ; une signature humaine portant les horaires reste l'équipe) : ni gel, ni message sortant, ni réponse de l'équipe au rejeu (`couperAvantReponse`, `jobs/ombre-rangs.ts`, `scripts/juge-concordance.ts`), ni annulation `nouveau_message` (`jobs/actions.ts`, `jobs/envoi-manuel.ts`, relecture d'un geste). Tests : `jobs/accuse-automatique.test.ts`.
+  - Préséance quand le moteur n'a rien d'admissible : base de connaissance, puis recours, puis voie C (`jobs/passage.ts`, `DECISIONS_RECOURS` de `core/recours.ts`). Tests : `jobs/passage-recours.test.ts`.
+  - Rejeu R1 : `EtatSimule` étendu (A<n>, BASE, fusion, tickets F1 à F5, gestes ; migration `0065_etat_simule_r1`), projection de la route cible dans l'enchaînement de l'ombre, faits lus à la date du message (`core/faits-a-la-date.ts`, `jobs/rejeu-fil.ts`) ; état Futurlog retiré seulement si l'état d'avant a été vu à la date du message ou après (`etat_avant_vu_le`, `derniere_vue`), sinon gardé et noté non daté (la première vue suit presque toujours le message : régression mesurée sur base le 2026-11-23, corrigée), sentinelle d'étanchéité étendue à la base, à la voie C et à un bloc transféré.
+  - Portail MyFuturLog (mesure du 2026-11-23) : auteur `futurlog` si `IsLogisticProvider`, `IsExtendedOperationsUser` ou `IsSuperAdmin` vaut true (`auteurDuMessage`, champ présent non booléen ou aucun des trois : forme inattendue) ; pagination arrêtée sur page courte ou vide ou à 60 pages, jamais sur `TotalRequests` (faux), compte `portail_futurlog_pages_restantes_inconnues` ; migration `0066_portail_auteur_relire` (`detail_maj_le` à null : tous les détails relus, 30 par passage). Tests : `connectors/futurlog-portail.test.ts`, `store/migration-0066.test.ts`.
+- [ ] **Non fait, suites nommées** :
+  - `ACCUSES-REGLAGE-NON-LU` : les phrases d'accusé sont une constante (`ACCUSES_PAR_DEFAUT`) ; le réglage `accuses_automatiques` n'est ni lu en base ni réglable dans l'application.
+  - `ACCUSES-AUTO-COLLEGUE` : un message automatique de notre côté (absence d'un collègue, en-tête Auto-Submitted) n'annule plus un envoi planifié, comme `analyserFil` (déjà dans `estAccuseAutomatique`) ; deux tests de `jobs/actions.test.ts` réécrits en ce sens.
+  - `ACCUSES-CONNAISSANCE-BOITE` : `jobs/connaissance-boite.ts` apprend encore des paires dont la « réponse » peut être l'accusé (`deNotreCote`).
+  - `R1-MIGRATION-0065` : non appliquée ni prouvée sur base (aucune base locale dans ce lot) ; à jouer avec `tests-base-ci.sh` puis au déploiement.
+  - `R1-FAITS-MASQUES-COLONNE` : les masques sont comptés par code dans le bilan de l'exécution (`ombre_fait_masque_*`), pas encore écrits par simulation (`simulations.faits_masques`) ; `faits_non_dates` garde sa règle d'avant (un jour).
+  - `R1-EXPEDITIONS-NON-DATEES` : le statut d'expédition Shopify est gardé et noté (`expedition_non_datee`) faute de `createdAt` des expéditions dans la requête du connecteur (changement à prouver par un vrai appel de lecture).
+  - `R1-HORLOGE-PAR-RANG` : le passage rejoué tourne toujours à l'heure du calcul (`maintenant`) ; `t` des faits est la date du dernier message de la cliente du rang, pas le créneau suivant.
+  - `R1-ETANCHEITE-NGRAMME` : une cliente qui recolle la réponse de l'équipe sans « > » ni en-tête de transfert la ferait lire au service ; le masquage par n-gramme de la conception (`filPourService`) n'est pas fait.
+  - `R1-VERSION-OMBRE` : `jobs/ombre-humain.ts`, `jobs/rejeu-fil.ts` et `core/faits-a-la-date.ts` sont hors de `fichiersDeVersion` ; la version de l'ombre change cette fois parce que `jobs/entree.ts` a changé, pas pour eux seuls.
+  - `R1-SUIVI-ET-MONTANTS` : `suiviDeCommande`, `montantsDeCommande` et les lectures d'identité ne sont pas encore lus à la date.
+  - `PORTAIL-0066-BASE` : migration 0066 et tests base du relevé (`jobs/portail-futurlog.test.ts` : bornes à 60 pages, relecture après 0066) écrits mais non joués (aucune base locale dans ce lot) ; à jouer avec `tests-base-ci.sh` puis au déploiement. Rattrapage : au moins 500 tickets à 30 détails par passage, soit environ 17 passages avant que tous les auteurs soient corrigés.
+
 ## Moteur en dernier recours, lot 1 (RECOURS, Simon, 2026-11-23)
 
 - [x] **Fait, en ombre seulement** (non commité ; décision : `docs/decisions-delegation.md`, « Moteur en dernier recours ») : `core/recours.ts`, `core/exclusions-dures.ts` (liste fermée partagée avec la voie C), partition FAIT / PRUDENCE des conditions (`core/route/catalogue.ts`), mode recours de `admissibles` (`core/moteur.ts`), constat du routeur sur toute exception (`Entree.constatRecours`, parité stricte coupé), branchement unique `jobs/passage.ts` après le moteur, ombre (`jobs/ombre-humain.ts` : réglages lus une fois, budget, version), migration `0064_recours_usage`, option `--rejeu-complet --etiquette <x>` refusée sans marque de base jetable, test sentinelle d'étanchéité, parcours `jobs/parcours/recours.test.ts`.
@@ -12,7 +32,6 @@
   - `RECOURS-ACTIONS` : une action choisie (annulation, adresse, renvoi) reste une trace « à confirmer » sans geste préparé (lot 3).
   - `RECOURS-PLAFONDS-ARGENT` : `argent_hors_plafond` exclut toute demande d'argent lue ; l'argent sous plafond réglé n'est pas encore ouvert.
   - `RECOURS-DISJONCTEUR-JOUR` : le disjoncteur vaut par exécution (budget neuf à chaque exécution), pas sur la journée.
-  - `RECOURS-PRESEANCE-VOIE-C` : décision à prendre. Moteur ouvert sans admissible (`moteur_aucun_admissible`), le recours passe AVANT la voie C et la base de connaissance et réécrit l'étape (`recours_*`) : `ETAPES_REDACTION` (`core/redaction.ts`) et `ETAPES_REPRISE` (`core/connaissance-reponse.ts`) ne les admettent plus sur ce chemin (sauf T15 pour la base). Recours ouvert, la mesure de la voie C perd ces cas. Les parcours coupent l'un ou l'autre : la combinaison des défauts de production n'est pas jouée.
 
 ## Actions A : le service traite un dossier de bout en bout (2026-11-23)
 

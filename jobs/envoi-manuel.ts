@@ -11,7 +11,7 @@ import { ErreurGmail } from '../connectors/gmail.ts';
 import type { FilGmail, MessageGmail } from '../connectors/gmail.ts';
 import { estFormulaire, estRebond } from '../eval/extract.ts';
 import { hacherDemandeur } from '../store/db.ts';
-import { analyserFil, estAdresseBrowX, estNotreAttente, estNotreEnvoi } from './entree.ts';
+import { analyserFil, deLEquipe, estAdresseBrowX, estNotreAttente, estNotreEnvoi } from './entree.ts';
 import type { NosEnvois } from './entree.ts';
 
 export type FilManuel =
@@ -38,8 +38,9 @@ export function controlerFilManuel(
   // Jamais deux réponses à la même cliente : un envoi de notre part après ce message, NOS ENVOIS AUTOMATIQUES COMPRIS (nosDuFil), est déjà
   // une réponse (relecture du lot L6 : sans cela, une réponse automatique partie entre-temps laissait partir le message manuel aussi).
   if (depuis.some((m) => estNotreEnvoi(m, nos))) return refus('reponse_deja_partie');
-  // L'équipe ensuite, comme analyserFil (deLEquipe) : un message de l'équipe, même automatique, rend le fil humain.
-  if (depuis.some((m) => estAdresseBrowX(m.de.adresse, boite) || m.labelIds.includes('SENT'))) return refus('nouveau_message');
+  // L'équipe ensuite, comme analyserFil (deLEquipe) : un message de l'équipe, même automatique, rend le fil humain ; un accusé de réception automatique
+  // de la boutique (estAccuseAutomatique) n'en est pas un, il n'arrête rien (directive de Simon, 2026-11-23).
+  if (depuis.some((m) => deLEquipe(m, boite))) return refus('nouveau_message');
   let destinataire: string;
   try {
     destinataire = destinataireDe(message, boite, estFormulaire(message), (a) => estAdresseBrowX(a, boite));

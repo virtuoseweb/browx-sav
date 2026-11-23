@@ -3,7 +3,7 @@
 // dans une session connectée (formes seulement, aucune valeur). Trois chemins seulement : connexion, liste, détail (le contrôle de session
 // IsAuthenticated existe mais n'est pas utilisé : une session refusée en cours de route se lit sur la réponse). Aucun réessai sur la connexion (un mot de passe refusé ne se rejoue pas), aucune écriture (ni réponse, ni ticket nouveau).
 // Rien de ce qui sort d'ici ne porte un texte libre : ni l'objet, ni la description, ni le corps d'un message (données de clientes), ni l'objet
-// `User` d'un message (e-mail, nom, champs de mot de passe) dont seul le booléen `IsLogisticProvider` est lu. Le cookie de session reste dans
+// `User` d'un message (e-mail, nom, champs de mot de passe) dont seuls trois booléens sont lus (CHAMPS_AUTEUR_FUTURLOG). Le cookie de session reste dans
 // l'objet Session : jamais dans un message d'erreur ni un journal ; le mot de passe n'entre jamais dans une URL.
 import { createHash } from 'node:crypto';
 import { normaliserNumero } from './futurlog.ts';
@@ -67,7 +67,7 @@ export interface TicketPortail {
 
 export interface DernierMessagePortail {
   le: Date;
-  auteur: 'futurlog' | 'marchand'; // User.IsLogisticProvider
+  auteur: 'futurlog' | 'marchand'; // auteurDuMessage : un des CHAMPS_AUTEUR_FUTURLOG à true
   empreinte: string; // sha256 de l'Id et de la date du message, jamais du corps
 }
 
@@ -143,8 +143,28 @@ export function ticketDe(brut: unknown): TicketPortail {
   };
 }
 
-// Détail : le ticket et son dernier message public (date la plus récente, puis Id). Du message, seuls Id, CreatedAt, Public et User.IsLogisticProvider
-// sont lus ; le corps, les pièces et le reste de `User` jamais.
+// Auteur d'un message (mesure du 2026-11-23 sur 2 353 messages réels : `IsLogisticProvider` vaut false pour TOUS les auteurs, agents Futurlog compris ;
+// les agents Futurlog portent `IsSuperAdmin` et `IsExtendedOperationsUser` à true, les comptes de la boutique les deux à false ; `IsAdmin` vaut true des deux
+// côtés, jamais lu). `futurlog` si l'un des trois champs vaut true, sinon `marchand`. Un champ présent non booléen, ou aucun des trois présent : forme
+// inattendue (jamais un auteur deviné). Ni e-mail, ni nom, ni autre champ de `User` n'est lu.
+export const CHAMPS_AUTEUR_FUTURLOG = ['IsLogisticProvider', 'IsExtendedOperationsUser', 'IsSuperAdmin'] as const;
+export function auteurDuMessage(m: Record<string, unknown>): 'futurlog' | 'marchand' {
+  const u = m.User;
+  if (!estObjet(u)) throw forme(`detail.message.User(message=${apercu(m)})`, u);
+  let present = false;
+  let futurlog = false;
+  for (const c of CHAMPS_AUTEUR_FUTURLOG) {
+    if (u[c] === undefined) continue;
+    if (typeof u[c] !== 'boolean') throw forme(`detail.message.User.${c}`, u[c]);
+    present = true;
+    futurlog ||= u[c] === true;
+  }
+  if (!present) throw forme(`detail.message.User(champs_auteur_absents)`);
+  return futurlog ? 'futurlog' : 'marchand';
+}
+
+// Détail : le ticket et son dernier message public (date la plus récente, puis Id). Du message, seuls Id, CreatedAt, Public et les champs d'auteur de
+// `User` (auteurDuMessage) sont lus ; le corps, les pièces et le reste de `User` jamais.
 export function detailDe(brut: unknown): DetailPortail {
   const t = ticketDe(brut);
   const liste = (brut as { SupportRequestMessages: Record<string, unknown> }).SupportRequestMessages.SupportRequestMessages;
@@ -152,9 +172,9 @@ export function detailDe(brut: unknown): DetailPortail {
   let dernier: { id: number; le: Date; auteur: 'futurlog' | 'marchand' } | null = null;
   for (const m of liste ?? []) {
     if (!estObjet(m)) throw forme('detail.message', m);
-    if (!estObjet(m.User) || typeof m.User.IsLogisticProvider !== 'boolean') throw forme(`detail.message.User(message=${apercu(m)})`, estObjet(m.User) ? m.User.IsLogisticProvider : m.User);
+    const auteur = auteurDuMessage(m);
     if (m.Public === false) continue;
-    const x = { id: entierPositif(m.Id, 'detail.message.Id'), le: datePortail(m.CreatedAt, 'detail.message.CreatedAt'), auteur: m.User.IsLogisticProvider ? 'futurlog' as const : 'marchand' as const };
+    const x = { id: entierPositif(m.Id, 'detail.message.Id'), le: datePortail(m.CreatedAt, 'detail.message.CreatedAt'), auteur };
     if (dernier === null || x.le.getTime() > dernier.le.getTime() || (x.le.getTime() === dernier.le.getTime() && x.id > dernier.id)) dernier = x;
   }
   return {
@@ -240,11 +260,14 @@ async function lireDonnees(config: ConfigPortail, url: string, init: RequestInit
 }
 
 // Liste paginée, au plus `pagesMax` pages de LIMITE_PAGE_PORTAIL tickets, dans l'ordre rendu par le portail (ordre par défaut INCONNU : hypothèse
-// ouverte, les plus récents d'abord n'est pas vérifié). Arrêt sur une page courte ou au total. `reportes` : tickets annoncés (TotalRequests) non lus.
-export async function listerTickets(config: ConfigPortail, s: Session, pagesMax: number): Promise<{ tickets: TicketPortail[]; total: number; reportes: number }> {
+// ouverte, les plus récents d'abord n'est pas vérifié). Arrêt sur une page courte ou vide, ou à `pagesMax`, JAMAIS sur le total : `TotalRequests`
+// annonçait 49 quand le portail rendait au moins 500 tickets (mesure du 2026-11-23), il est lu (forme) mais ne borne rien. `suiteInconnue` : arrêt à
+// `pagesMax` sur une page pleine, le nombre de pages restantes est inconnu.
+export async function listerTickets(config: ConfigPortail, s: Session, pagesMax: number): Promise<{ tickets: TicketPortail[]; total: number; suiteInconnue: boolean }> {
   const url = `${base(config)}/api/SupportRequest/GetAllSupportRequests`;
   const tickets: TicketPortail[] = [];
   let total = 0;
+  let suiteInconnue = false;
   for (let page = 1; page <= pagesMax; page++) {
     const data = await lireDonnees(config, url, {
       method: 'POST', headers: entetes(config, s, true),
@@ -253,10 +276,11 @@ export async function listerTickets(config: ConfigPortail, s: Session, pagesMax:
     if (!Array.isArray(data.SupportRequests)) throw forme(`liste.SupportRequests(data=${apercu(data)})`, data.SupportRequests);
     total = entierPositif(data.TotalRequests, `liste.TotalRequests(data=${apercu(data)})`);
     for (const t of data.SupportRequests) tickets.push(ticketDe(t));
-    if (data.SupportRequests.length < LIMITE_PAGE_PORTAIL || tickets.length >= total) break;
+    if (data.SupportRequests.length < LIMITE_PAGE_PORTAIL) break;
+    if (page === pagesMax) suiteInconnue = true;
   }
   const uniques = [...new Map(tickets.map((t) => [t.ticket, t])).values()]; // une page décalée entre deux lectures peut répéter un ticket
-  return { tickets: uniques, total, reportes: Math.max(0, total - uniques.length) };
+  return { tickets: uniques, total, suiteInconnue };
 }
 
 export async function lireTicket(config: ConfigPortail, s: Session, ticket: string): Promise<DetailPortail> {

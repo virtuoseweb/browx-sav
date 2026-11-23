@@ -6,7 +6,8 @@
 // (store/tickets-portail.ts), que lisent la fiche du dossier et le signal « Futurlog a répondu » des réclamations (store/db.ts mailDepuis).
 // Une panne (connexion refusée, forme inattendue, délai, session expirée) ne fait JAMAIS échouer le passage : compte `portail_futurlog_echec_<code>`
 // et alerte interne `portail_futurlog_en_echec`. Au plus une connexion par passage ; au plus BORNES_PORTAIL.pages pages de liste et
-// BORNES_PORTAIL.details détails (seulement les tickets dont UpdatedAt a changé depuis le dernier détail lu) ; le reste est compté reporté.
+// BORNES_PORTAIL.details détails (seulement les tickets dont UpdatedAt a changé depuis le dernier détail lu, ou jamais lus en détail) ; le reste
+// est compté reporté et se rattrape aux passages suivants. Arrêt à BORNES_PORTAIL.pages sur une page pleine : `portail_futurlog_pages_restantes_inconnues`.
 // Journal : comptes et codes seulement.
 import { ErreurPortail, URL_PORTAIL_DEFAUT, decouvrirMarchand, lireTicket, listerTickets, ouvrirSession } from '../connectors/futurlog-portail.ts';
 import type { ConfigPortail, DernierMessagePortail } from '../connectors/futurlog-portail.ts';
@@ -15,8 +16,8 @@ import type { Db } from '../store/db.ts';
 import { CLE_PORTAIL_FUTURLOG, valeurEffective } from '../store/reglages.ts';
 import { alerterPortail, detailsLus, rattachementDuTicket, requeteEcrireReleve } from '../store/tickets-portail.ts';
 
-// 20 pages de 10 : au premier relevé réel (2026-11-23) le compte portait 60 tickets, plus que les 5 pages d'alors (50 lus).
-export const BORNES_PORTAIL = { pages: 20, details: 30 } as const;
+// 60 pages de 10 : le portail rend au moins 500 tickets (mesure du 2026-11-23, TotalRequests en annonçait 49). Les détails restent plafonnés par passage.
+export const BORNES_PORTAIL = { pages: 60, details: 30 } as const;
 // Variables du portail passées au job du passage (.github/workflows/passage.yml), hors de la liste exigée par lireConfig.
 export const VARIABLES_PORTAIL = ['FUTURLOG_PORTAIL_URL', 'FUTURLOG_PORTAIL_LOGIN', 'FUTURLOG_PORTAIL_MOT_DE_PASSE', 'FUTURLOG_PORTAIL_MARCHAND_ID'] as const;
 
@@ -77,7 +78,7 @@ export async function releverPortail(
     }
     const liste = await listerTickets(config, session, BORNES_PORTAIL.pages);
     compter('portail_futurlog_listes', liste.tickets.length);
-    if (liste.reportes > 0) compter('portail_futurlog_reportes', liste.reportes);
+    if (liste.suiteInconnue) compter('portail_futurlog_pages_restantes_inconnues');
     const lus = await detailsLus(db, liste.tickets.map((t) => t.ticket));
     let details = 0;
     for (const t of liste.tickets) {

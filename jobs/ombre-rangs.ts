@@ -13,7 +13,7 @@
 import type { FilGmail, MessageGmail } from '../connectors/gmail.ts';
 import { estRebond, estReponseAutomatique } from '../eval/extract.ts';
 import { RANG_MAX } from '../store/schema-simulations.ts';
-import { couperAvantReponse, estAdresseBrowX } from './entree.ts';
+import { ACCUSES_PAR_DEFAUT, couperAvantReponse, deLEquipe, estAdresseBrowX } from './entree.ts';
 
 export interface RangFil {
   rang: number;
@@ -29,14 +29,16 @@ export interface RangsDuFil {
   horsRang: number; // réponses de l'équipe au-delà de RANG_MAX, comptées et jamais simulées
 }
 
-// Même définition que jobs/entree.ts (deLEquipe, non exportée) : adresse Brow.X ou message envoyé depuis la boîte ; un brouillon de l'équipe
-// coupe comme un message de l'équipe (couperAvantReponse).
+// Notre côté (jobs/entree.ts deNotreCoteBrut) : adresse Brow.X ou message envoyé depuis la boîte. Jamais lu par le service dans un rang (ni réponse de
+// l'équipe, ni accusé). Les BORNES des rangs sont les réponses de l'équipe (deLEquipe) : un accusé de réception automatique de la boutique n'en est pas
+// une (directive de Simon, 2026-11-23) ; il ne fait ni rang ni demande, et la comparaison se fait contre la vraie réponse de l'équipe. Un brouillon de
+// l'équipe coupe comme un message de l'équipe (couperAvantReponse).
 export const deNotreCote = (m: MessageGmail, boite: string): boolean => estAdresseBrowX(m.de.adresse, boite) || m.labelIds.includes('SENT');
 
 const identifiant = (id: string): string | null => (id.length <= 100 ? id : null);
 
-export function rangsDuFil(lu: FilGmail, boite: string): RangsDuFil {
-  const coupe = couperAvantReponse(lu, boite);
+export function rangsDuFil(lu: FilGmail, boite: string, accuses: readonly string[] = ACCUSES_PAR_DEFAUT): RangsDuFil {
+  const coupe = couperAvantReponse(lu, boite, accuses);
   const ms = lu.messages;
   // Aucune réponse de l'équipe après la demande : le fil est celui d'une conversation ouverte par l'équipe (R11 a). Rang 1 quand même, sans réponse :
   // le routeur dit fil_humain, la ligne est écrite une fois et la cible n'est plus retentée.
@@ -56,6 +58,7 @@ export function rangsDuFil(lu: FilGmail, boite: string): RangsDuFil {
       if (!estRebond(m) && !estReponseAutomatique(m)) demandeDepuis = true;
       continue;
     }
+    if (!deLEquipe(m, boite, accuses)) continue; // accusé automatique : ni rang ni demande
     if (!demandeDepuis) continue;
     demandeDepuis = false;
     if (rangs.length >= RANG_MAX) { horsRang += 1; continue; }
