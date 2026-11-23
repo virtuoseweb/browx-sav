@@ -9,7 +9,7 @@ Bonjour {prenom},
 
 Merci pour votre message.
 
-Le remboursement de votre commande n° {numero_commande} a bien été effectué de notre côté, sur le moyen de paiement utilisé lors de l’achat. Il apparaît ensuite sur votre compte selon les délais de votre banque, en général [à personnaliser : délai habituel d’apparition d’un remboursement sur le compte].
+Le remboursement de votre commande n° {numero_commande} a bien été effectué de notre côté, sur le moyen de paiement utilisé lors de l’achat. Il apparaît ensuite sur votre compte selon les délais de votre banque, en général dans les 5 à 10 jours ouvrés.
 
 Nous restons à votre disposition pour toute question.
 
@@ -25,13 +25,13 @@ L’équipe Brow.X Professionnel ✨
 
 Aucune.
 
-Marqueurs « à personnaliser » du texte : « délai habituel d’apparition d’un remboursement sur le compte ».
+Marqueurs « à personnaliser » du texte : aucun. Délai indicatif de 5 à 10 jours ouvrés, celui de la page publique des retours (docs/flux-retractation.md §2), jamais une date promise ; modifiable dans l’application.
 
 ## Conditions de fait
 
 - Commande ancrée par la voie 1 seule, relue, non annulée
 - Remboursement lu dans Shopify et statut financier « remboursée » (REFUNDED) : commande entièrement remboursée
-- Suivi d’un retour ou d’un remboursement, rétractation, annulation, ou demande d’argent écrite ; aucune date ni aucun montant écrit
+- Suivi d’un retour ou d’un remboursement, rétractation, annulation, ou demande d’argent écrite ; aucune date ni aucun montant écrit (délai bancaire indicatif seulement)
 
 ## Statut
 

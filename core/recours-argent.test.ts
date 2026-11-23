@@ -8,11 +8,12 @@ import { describe, it } from 'node:test';
 import { entreeReprise, NUMERO } from './banc-reprise.ts';
 import type { OptionsReprise } from './banc-reprise.ts';
 import { fluxDeDecision } from './flux.ts';
-import { fichierDuModele, lireMd, rendreMessageDe, rendreNouveauDe } from './modeles.ts';
+import { fichierDuModele, LIEN_PORTAIL, lireMd, rendreMessageDe, rendreNouveauDe } from './modeles.ts';
+import { marqueursAPersonnaliser } from './a-personnaliser.ts';
 import type { CodeNouveau } from './modeles.ts';
 import { variablesDe } from './moteur.ts';
 import { ficheDeDecision, gesteDeDecision } from './preparation.ts';
-import { budgetRecoursNeuf, choisirRecours, deciderRecours } from './recours.ts';
+import { budgetRecoursNeuf, choisirRecours, deciderRecours, listeRecours, urgenceRecours } from './recours.ts';
 import { CATALOGUE } from './route/catalogue.ts';
 import { MESSAGES_ATTENTE } from './route/types.ts';
 import { faitsPourRecours, router } from './route.ts';
@@ -29,7 +30,7 @@ const EN_PREPARATION = { etat: 25, etatsColis: [], fulfillment: 'UNFULFILLED' as
 const EN_ROUTE = {}; // banc : état 40, expédiée, mouvement récent
 
 interface Issue { entree: Entree; avant: Sortie; s: Sortie; liste: string[]; actions: string[]; comptes: Record<string, number>; appels: number }
-async function jouer(texte: string, o: OptionsReprise, code: string | null, citation = texte.slice(9, 45), action: string | null = null): Promise<Issue> {
+async function jouer(texte: string, o: OptionsReprise, code: string | null, citation = texte.slice(9, 45), action: string | null = null, codesAction: string[] = []): Promise<Issue> {
   const entree = entreeReprise(texte, { moteur: undefined, ...o, entree: (e) => { e.objet = 'Re: Ma commande'; o.entree?.(e); } });
   entree.constatRecours = true;
   const avant = router(entree);
@@ -37,7 +38,7 @@ async function jouer(texte: string, o: OptionsReprise, code: string | null, cita
   let actions: string[] = [];
   let appels = 0;
   const brut = action !== null
-    ? { decision: 'action', codes: [], action, raison_equipe: 'aucune', citations: [citation], confiance: 'haute' }
+    ? { decision: 'action', codes: codesAction, action, raison_equipe: 'aucune', citations: [citation], confiance: 'haute' }
     : code === null
     ? { decision: 'equipe', codes: [], action: 'aucune', raison_equipe: 'doute', citations: [citation], confiance: 'haute' }
     : { decision: 'modele', codes: [code], action: 'aucune', raison_equipe: 'aucune', citations: [citation], confiance: 'haute' };
@@ -96,13 +97,15 @@ describe('famille 1 : suivi du colis et remboursement au conditionnel : T10, T11
 
 describe('famille 2 : remboursement demandé après réception', () => {
   const TEXTE = 'Bonjour, j\'ai bien reçu ma commande #15432 mais je voudrais être remboursée.';
-  it('livrée depuis 10 jours : T110 (modalités de retour) et T111 montrés ; T110 rendu : 14 jours, frais par zone, frais initiaux, marqueur', async () => {
+  it('livrée depuis 10 jours : T110 (modalités de retour) et T111 montrés ; T110 rendu : 14 jours, frais par zone (outre-mer 25 €), frais initiaux, lien du portail', async () => {
     const r = await jouer(TEXTE, opts('autre_sav', LIVREE(10)), 'T110');
     assert.deepEqual(r.liste, ['T110', 'T111']);
     ombre(r, 'T110');
     assert.equal(fluxDeDecision(r.s), 'remboursement_annulation');
     const t = texteDe(r);
-    for (const m of [/14 jours à compter de la réception/, /inutilisé, dans son état et son emballage d’origine/, /5,99 €/, /7,99 €/, /25 €/, /frais d’expédition initiaux ne sont pas remboursés/, /contrôlés et votre remboursement est ensuite traité/, /\[à personnaliser : frais de retour depuis l’outre-mer\]/]) assert.match(t, m);
+    for (const m of [/14 jours à compter de la réception/, /inutilisé, dans son état et son emballage d’origine/, /5,99 €/, /7,99 €/, /25 €/, /frais d’expédition initiaux ne sont pas remboursés/, /contrôlés et votre remboursement est ensuite traité/, /hors de l’Union européenne et en outre-mer, 25 €/]) assert.match(t, m);
+    assert.ok(t.includes(`rendez-vous sur notre portail de retour : ${LIEN_PORTAIL}`), 'T110 donne le lien du portail (même constante que T3)');
+    assert.deepEqual(marqueursAPersonnaliser(t), [], 'plus aucun marqueur dans T110');
     assert.deepEqual(ficheDeDecision(r.entree, r.avant)?.regle, 'sans_regle');
   });
   it('livrée depuis 20 jours (ou date inconnue) : jamais T110, l\'accusé T111 seul (jamais « délai dépassé »)', async () => {
@@ -120,22 +123,65 @@ describe('famille 2 : remboursement demandé après réception', () => {
   });
 });
 
-describe('famille 3 : annulation avant expédition', () => {
-  it('urgence R9 (la commande peut partir) : aucun modèle, l\'annulation « à confirmer » choisie et préparée pour un clic ; route du jour : l\'exception', async () => {
-    const r = await jouer('Bonjour, je souhaite annuler ma commande #15432 svp', opts('annulation', EN_PREPARATION), null, undefined, 'annulation');
+describe('famille 3 : annulation avant expédition (2026-11-23 : l\'urgence R9 est une priorité, plus un refus de répondre)', () => {
+  const ANNULER = 'Bonjour, je souhaite annuler ma commande #15432 svp';
+  // Ce que l'ombre fait de la sortie : la ligne simulée (route, code, urgence) et le geste simulé, calculé sur la sortie FINALE (jobs/ombre-humain.ts gesteDeRang).
+  const accuseEtAnnulation = (r: Issue, decision: 'modele' | 'action'): void => {
     assert.equal(r.avant.motif, 'intention_annulation_sans_flux');
     assert.equal(r.avant.urgente, true);
-    assert.deepEqual(r.liste, [], 'urgence : jamais un modèle');
+    assert.deepEqual(r.liste, ['T112'], 'sous urgence : l\'accusé T112 seul');
     assert.ok(r.actions.includes('annulation'), r.actions.join(','));
-    assert.deepEqual([r.s.diagnostic.etape, r.s.route, r.s.routeAujourdhui, r.s.actions], ['recours_action', 'exception', 'exception', []]);
-    assert.deepEqual(r.s.diagnostic.recours, { decision: 'action', codes: [], action: 'annulation', raison: null });
-    assert.deepEqual(gesteDeDecision(r.entree, r.avant, 'annulation', 'annulation'), { commande: NUMERO, type: 'annulation', voie: 'ticket_f6' });
+    assert.deepEqual([r.s.diagnostic.etape, r.s.codeMessage, r.s.route, r.s.routeAujourdhui, r.s.envoiAuPlusTot, r.s.actions, r.s.urgente],
+      ['recours_modele', 'T112', 'modele_brow_x', 'exception', null, [], true], 'T112 en ombre, dossier toujours urgent');
+    assert.deepEqual(r.s.diagnostic.recours, { decision, codes: ['T112'], action: decision === 'action' ? 'annulation' : null, raison: null, origine: { motif: 'intention_annulation_sans_flux', regle: r.avant.regle } });
+    assert.ok(MESSAGES_ATTENTE.includes('T112'), 'après l\'accusé, la demande reste à l\'équipe');
+    assert.deepEqual(gesteDeDecision(r.entree, r.s, 'annulation', 'annulation'), { commande: NUMERO, type: 'annulation', voie: 'ticket_f6' }, 'annulation « à confirmer » préparée sur la sortie finale');
+    const t = texteDe(r);
+    assert.match(t, /Votre demande d’annulation de la commande n° #15432 a bien été reçue/);
+    assert.doesNotMatch(t, /rembours/i, 'une annulation ne promet jamais un remboursement');
+  };
+  it('modèle T112 choisi : accusé envoyé en ombre, annulation préparée « à confirmer », dossier urgent', async () => {
+    accuseEtAnnulation(await jouer(ANNULER, opts('annulation', EN_PREPARATION), 'T112'), 'modele');
   });
-  it('annulation avant expédition AVEC remboursement écrit : même action proposable, mais aucun geste préparé (core/gestes.ts remboursement_mele : une annulation ne rembourse jamais)', async () => {
-    const r = await jouer('Bonjour, je souhaite annuler ma commande #15432 et être remboursée.', opts('annulation', EN_PREPARATION), null, undefined, 'annulation');
-    assert.deepEqual([r.s.diagnostic.etape, r.s.route], ['recours_action', 'exception']);
-    assert.equal(gesteDeDecision(r.entree, r.avant, 'annulation', 'annulation'), null);
-    assert.deepEqual(ficheDeDecision(r.entree, r.avant)?.regle, 'sans_regle', 'la demande d\'argent reste une fiche à valider par une personne');
+  it('action « annulation » accompagnée de T112 : même issue (le code joint est la réponse, l\'action n\'est jamais exécutée ici)', async () => {
+    accuseEtAnnulation(await jouer(ANNULER, opts('annulation', EN_PREPARATION), null, undefined, 'annulation', ['T112']), 'action');
+  });
+  it('action seule : comme avant, l\'exception urgente reste et l\'annulation est préparée', async () => {
+    const r = await jouer(ANNULER, opts('annulation', EN_PREPARATION), null, undefined, 'annulation');
+    assert.deepEqual([r.s.diagnostic.etape, r.s.route, r.s.routeAujourdhui, r.s.actions, r.s.urgente], ['recours_action', 'exception', 'exception', [], true]);
+    assert.deepEqual(r.s.diagnostic.recours, { decision: 'action', codes: [], action: 'annulation', raison: null });
+    assert.deepEqual(gesteDeDecision(r.entree, r.s, 'annulation', 'annulation'), { commande: NUMERO, type: 'annulation', voie: 'ticket_f6' });
+  });
+  it('urgenceRecours : ouverte pour la seule exception d\'annulation lue comme annulation ; tout autre motif, intention ou santé sous urgence : fermée', async () => {
+    const r = await jouer(ANNULER, opts('annulation', EN_PREPARATION), 'T112');
+    const f = faitsPourRecours(r.avant)!;
+    assert.equal(urgenceRecours(r.avant, r.entree, f), 'annulation');
+    assert.equal(urgenceRecours({ ...r.avant, urgente: false }, r.entree, f), 'aucune');
+    assert.equal(urgenceRecours({ ...r.avant, motif: 'intention_modification_sans_flux' }, r.entree, f), 'fermee');
+    assert.equal(urgenceRecours({ ...r.avant, motif: 'urgence_prime_sur_precision' }, r.entree, f), 'fermee');
+    assert.equal(urgenceRecours(r.avant, r.entree, { ...f, intention: 'retractation' }), 'fermee');
+    assert.equal(urgenceRecours(r.avant, r.entree, { ...f, signaux: ['sante'] }), 'fermee');
+    assert.deepEqual(listeRecours(r.entree, f, new Set(), true, 'fermee'), []);
+    assert.deepEqual(listeRecours(r.entree, f, new Set(), true, true), [], 'l\'ancien drapeau booléen ferme toujours');
+  });
+  it('un colis déjà né (état 25, colis 25) : urgence gardée, jamais T112 (l\'annulation n\'est plus préparable)', async () => {
+    const r = await jouer(ANNULER, opts('annulation', { ...EN_PREPARATION, etatsColis: [25] }), 'T112');
+    assert.equal(r.avant.urgente, true);
+    assert.deepEqual(r.liste, []);
+  });
+  it('modification d\'adresse urgente : comportement d\'avant, aucun modèle, l\'action proposée seule, la sortie reste l\'exception urgente', async () => {
+    const r = await jouer('Bonjour, je souhaite modifier l\'adresse de livraison de ma commande #15432 svp', opts('modification', EN_PREPARATION), null, undefined, 'modification_adresse');
+    assert.equal(r.avant.motif, 'intention_modification_sans_flux');
+    assert.equal(r.avant.urgente, true);
+    assert.deepEqual(r.liste, [], 'modification : jamais un modèle sous urgence');
+    assert.deepEqual([r.s.diagnostic.etape, r.s.route, r.s.urgente], ['recours_action', 'exception', true]);
+  });
+  it('annulation avant expédition AVEC remboursement écrit : T112 répond, la fiche de remboursement « sans règle » est préparée ; aucun geste d\'annulation (remboursement_mele)', async () => {
+    const r = await jouer('Bonjour, je souhaite annuler ma commande #15432 et être remboursée.', opts('annulation', EN_PREPARATION), 'T112');
+    assert.deepEqual(r.liste, ['T112']);
+    assert.deepEqual([r.s.diagnostic.etape, r.s.codeMessage, r.s.routeAujourdhui, r.s.urgente], ['recours_modele', 'T112', 'exception', true]);
+    assert.equal(gesteDeDecision(r.entree, r.s, 'annulation', 'annulation'), null, 'une annulation ne rembourse jamais : core/gestes.ts remboursement_mele');
+    assert.deepEqual(ficheDeDecision(r.entree, r.s)?.regle, 'sans_regle', 'la demande d\'argent reste une fiche à valider par une personne');
   });
   it('rétractation sur une commande pas encore partie (sans urgence écrite) : T112 (demande reçue) choisi, réponse d\'attente qui ne promet aucun remboursement', async () => {
     const r = await jouer('Bonjour, je souhaite me rétracter pour ma commande #15432.', opts('retractation', EN_PREPARATION), 'T112');
@@ -162,6 +208,8 @@ describe('famille 4 : annulation après expédition', () => {
     const t = texteDe(r);
     assert.match(t, /déjà été expédiée : nous ne pouvons malheureusement plus l’annuler/);
     assert.match(t, /Dès sa réception, vous disposez d’un délai de rétractation de 14 jours/);
+    assert.ok(t.includes(`rendez-vous sur notre portail de retour : ${LIEN_PORTAIL}`), 'T113 donne le lien du portail');
+    assert.match(t, /hors de l’Union européenne et en outre-mer, 25 €/);
     assert.equal(gesteDeDecision(r.entree, r.avant, 'annulation', 'annulation'), null, 'aucun geste d\'annulation sur une commande partie');
   });
 });
@@ -185,13 +233,15 @@ describe('famille 6 : suivi d\'un retour ou d\'un remboursement', () => {
     assert.ok(MESSAGES_ATTENTE.includes('T115'));
     assert.match(texteDe(r), /après la réception du colis dans notre entrepôt et le contrôle des produits/);
   });
-  it('commande entièrement remboursée : T114, sans date ni montant (délai de banque à personnaliser) ; remboursement partiel : jamais T114', async () => {
+  it('commande entièrement remboursée : T114, sans date ni montant (délai indicatif de 5 à 10 jours ouvrés) ; remboursement partiel : jamais T114', async () => {
     const r = await jouer('Bonjour, toujours pas reçu mon remboursement pour la commande #15432.', opts('suivi_retour', { ...LIVREE(12), retourExistant: true, remboursement: true, statutFinancier: 'REFUNDED' }), 'T114');
     assert.deepEqual(r.liste, ['T111', 'T114']);
     ombre(r, 'T114');
     const t = texteDe(r);
-    assert.match(t, /\[à personnaliser : délai habituel d’apparition d’un remboursement sur le compte\]/);
-    assert.doesNotMatch(t, /\d+,\d\d ?€|\d{1,2} (?:jours|novembre|décembre)/, 'aucun montant, aucune date');
+    assert.match(t, /selon les délais de votre banque, en général dans les 5 à 10 jours ouvrés\./);
+    assert.deepEqual(marqueursAPersonnaliser(t), [], 'plus aucun marqueur dans T114');
+    // Délai indicatif seulement (page publique des retours) : aucun montant, aucune date calendaire, aucune promesse (« sous », « au plus tard », « garanti »).
+    assert.doesNotMatch(t, /\d+,\d\d ?€|\d{1,2} (?:janvier|février|mars|avril|mai|juin|juillet|août|septembre|octobre|novembre|décembre)|\bsous \d|au plus tard|garanti/i, 'aucun montant, aucune date');
     const partiel = await jouer('Bonjour, toujours pas reçu mon remboursement pour la commande #15432.', opts('suivi_retour', { ...LIVREE(12), remboursement: true, statutFinancier: 'PARTIALLY_REFUNDED' }), 'T111');
     assert.deepEqual(partiel.liste, ['T111']);
   });

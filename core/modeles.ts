@@ -359,7 +359,8 @@ function rendreNouveauInterne(code: CodeNouveau, md: string, vars: Variables, ap
   const gabarit = blocUnique(md, fichier);
   const brut = objetDuModele(md);
   if (estTicketNouveau(code) && brut === null) throw new ErreurModele('modele_illisible', [fichier]);
-  const [corps, objet = null] = remplir(brut === null ? [gabarit] : [gabarit, brut], vars, apercu);
+  // {lien_portail} : constante fournie au rendu, comme rendreMessageInterne la fournit à T3 (jamais une valeur de l'appelant ni de l'IA).
+  const [corps, objet = null] = remplir(brut === null ? [gabarit] : [gabarit, brut], { ...vars, lien_portail: LIEN_PORTAIL }, apercu);
   return borner({ code, fichier, empreinteModele: empreinteModele(md), objet, corps: corps!, pieces: [], ...aRenseignerDe(apercu, [gabarit, brut ?? '']) });
 }
 
@@ -407,7 +408,7 @@ export const EXEMPLE_NOUVEAU: Variables = {
   date_remboursement: '3 novembre 2026', montant_geste: '5,00 €', code_promo: 'CODE-EXEMPLE', numero_commande_renvoi: '#10002', articles_renvoyes: '1 × produit A',
   pays_livraison: 'la Suisse', articles_manquants: '1 × produit A', tarif_reexpedition: '9,90 €', montant_complement: '4,50 €', transporteur: 'le transporteur',
   commandes_concernees: 'votre commande n° #10001', retour_colis: 'dès le retour du colis à notre entrepôt', lien_bordereau: 'https://exemple.invalid/bordereau',
-  interlocuteurs: 'le transporteur et notre logisticien', nom_kit: 'kit fictif', nom_lot: 'lot fictif',
+  interlocuteurs: 'le transporteur et notre logisticien', nom_kit: 'kit fictif', nom_lot: 'lot fictif', lien_portail: LIEN_PORTAIL,
 };
 export const TAILLE_MAX_MODELE = 20_000;
 

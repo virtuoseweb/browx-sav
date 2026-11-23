@@ -26,8 +26,9 @@ import { PLAFOND_APPELS_PASSAGE } from './sous-categorie.ts';
 // recours-2 (2026-11-23) : argent nommé dans un cadre conditionnel, hors exclusion dure (argentConditionnelSeul) ; recours-3 (2026-11-23) : pièce non
 // demandée lue sans objet, hors exclusion dure (core/exclusions-dures.ts pieceLueSansObjet) ; recours-4 (ouvarg, 2026-11-23) : une DEMANDE d'argent,
 // une annulation, une rétractation ou le suivi d'un retour ne sont plus exclus (fiches T110 à T116 sur les faits ; T10 à T12 sous la levée
-// `argent_conditionnel` du routeur) ; le renvoi n'est jamais proposé à qui écrit un mot d'argent.
-export const VERSION_RECOURS = 'recours-4';
+// `argent_conditionnel` du routeur) ; le renvoi n'est jamais proposé à qui écrit un mot d'argent. recours-5 (2026-11-23) : sous urgence R9, une annulation
+// d'une commande pas encore partie reçoit l'accusé T112 (urgenceRecours) ; une action accompagnée d'un code rend ce code ; le dossier reste urgent.
+export const VERSION_RECOURS = 'recours-5';
 // Même modèle que le moteur (aucun identifiant nouveau) ; coût d'un appel calculé par core/prix-claude.ts sur l'usage réel (journal appels_ia, usage `recours`).
 export const MODELE_RECOURS = MODELE_MOTEUR;
 // Plafond par exécution : celui du moteur et de la sous-catégorie (chaîne : 20 ; un rattrapage le relève à son nombre de simulations).
@@ -83,9 +84,24 @@ export interface FicheRecours {
   intention: Intention;
   faits: FaitsReprise;
 }
+// Urgence R9 (Simon, 2026-11-23, « annulation avant expédition : réponse et action préparée ») : l'urgence est un signal de PRIORITÉ, plus un refus de
+// répondre, pour la seule annulation d'une commande pas encore partie. `annulation` : la liste se réduit aux accusés de CODES_SOUS_URGENCE (T112, « demande
+// reçue », l'équipe confirme), l'annulation reste préparée « à confirmer » par le routeur (core/preparation.ts gesteDeDecision) et la sortie garde
+// `urgente`. Toute autre urgence (modification de commande, rétractation pressée, santé, message mêlé, commande colisée) : `fermee`, jamais un modèle.
+export const CODES_SOUS_URGENCE: readonly string[] = ['T112'];
+export type UrgenceRecours = 'aucune' | 'annulation' | 'fermee';
+export function urgenceRecours(sortie: Sortie, entree: Entree, faits: FaitsReprise): UrgenceRecours {
+  if (!sortie.urgente) return 'aucune';
+  if (sortie.motif !== 'intention_annulation_sans_flux' || faits.intention !== 'annulation') return 'fermee';
+  if (faits.familles.includes('sante') || faits.signaux.includes('sante')) return 'fermee';
+  const c = typeof faits.numeroRetenu === 'string' ? entree.commandes[faits.numeroRetenu] : undefined;
+  // Commande colisée (ou un colis déjà né) : l'annulation n'est plus préparable (core/gestes.ts etat_futurlog) ; l'accusé promettrait une confirmation vide.
+  return c !== undefined && c.colise === false && c.etatsColis.length === 0 ? 'annulation' : 'fermee';
+}
 // Intentions lues : celle des faits, et celle de B si elle diffère ou si le message est mêlé (fusion de deux demandes). Toujours bâtie par le code.
-export function listeRecours(entree: Entree, faits: FaitsReprise, valides: ReadonlySet<string>, ombre: boolean, urgente: boolean, catalogue: readonly FicheModele[] = CATALOGUE): FicheRecours[] {
-  if (urgente) return []; // urgence R9 : jamais un modèle, une action « à confirmer » seulement
+export function listeRecours(entree: Entree, faits: FaitsReprise, valides: ReadonlySet<string>, ombre: boolean, urgente: boolean | UrgenceRecours, catalogue: readonly FicheModele[] = CATALOGUE): FicheRecours[] {
+  if (urgente === true || urgente === 'fermee') return []; // urgence R9 : jamais un modèle, une action « à confirmer » seulement
+  const sousUrgence = urgente === 'annulation';
   const intentions = [...new Set([faits.intention, ...(entree.B !== null && entree.B.intention !== faits.intention ? [entree.B.intention] : []),
     ...(entree.A !== null && entree.A.intention !== faits.intention ? [entree.A.intention] : [])])];
   const vus = new Set<string>();
@@ -93,7 +109,7 @@ export function listeRecours(entree: Entree, faits: FaitsReprise, valides: Reado
   for (const intention of intentions) {
     const f = { ...faits, intention };
     for (const fiche of admissibles(entree, f, valides, ombre, catalogue, true)) {
-      if (vus.has(fiche.code) || (identiteDouteuse(faits) && !sansDonneeDeCommande(fiche))) continue;
+      if (vus.has(fiche.code) || (identiteDouteuse(faits) && !sansDonneeDeCommande(fiche)) || (sousUrgence && !CODES_SOUS_URGENCE.includes(fiche.code))) continue;
       vus.add(fiche.code);
       r.push({ fiche, intention, faits: f });
     }
@@ -295,7 +311,8 @@ export async function deciderRecours(p: ParametresRecours): Promise<Sortie> {
   const plainteHorsCadre = restes !== null && restes.some((r) => vetosFaq(r).includes('paiement_ou_plainte'));
   const ouvertes = !argentNomme ? demandes : demandes.map((f) => (!INTENTIONS_SANS_ARGENT.has(f.intention) ? f
     : { ...f, remboursement: false, vetosTexte: plainteHorsCadre ? f.vetosTexte : f.vetosTexte.filter((v) => v !== 'paiement_ou_plainte') }));
-  const liste = unir(ouvertes.map((f) => listeRecours(entree, f, p.valides, p.ombre, sortie.urgente, catalogue)));
+  // Message mêlé (`mixed`) : l'urgence reste fermée (urgenceRecours lit le motif de la sortie).
+  const liste = unir(ouvertes.map((f) => listeRecours(entree, f, p.valides, p.ombre, urgenceRecours(sortie, entree, f), catalogue)));
   // Ouvarg (2026-11-23) : une demande d'argent écrite (texte ou objet, fautes et langues comprises) n'ouvre jamais le renvoi : la cliente demande l'argent,
   // un renvoi ferait deux paiements (même garde que core/route.ts renvoiContredit). L'annulation reste proposable, « à confirmer » : elle ne rembourse jamais.
   const argentEcrit = lire(texte).remboursement || lire(entree.objet).remboursement;
@@ -354,13 +371,15 @@ export async function deciderRecours(p: ParametresRecours): Promise<Sortie> {
     p.compter(`recours_equipe_${c.raison_equipe}`);
     return avec(sortie, 'recours_equipe', { decision: 'equipe', codes: [], action: null, raison: c.raison_equipe });
   }
-  if (c.decision === 'action') {
+  if (c.decision === 'action' && fiches.length === 0) {
     // Lot 1 : action proposée « à confirmer », jamais préparée ni exécutée ; la sortie reste l'exception (mesure seulement).
     p.compter('recours_action');
     p.compter(`recours_action_${c.action}`);
     return avec(sortie, 'recours_action', { decision: 'action', codes, action: c.action, raison: null });
   }
-  // Modèle ou fusion : variables tirées par le code de leur source, jamais de l'IA ; une variable sans valeur refuse le choix.
+  // Modèle, fusion, ou action accompagnée d'un code (« codes = [un code qui accompagne l'action] », SYSTEME_RECOURS : 2026-11-23, T112 avec l'annulation) :
+  // le code est la réponse ; l'action n'est jamais exécutée ici, le geste naît de l'exception du routeur (trace.origine, core/preparation.ts).
+  // Variables tirées par le code de leur source, jamais de l'IA ; une variable sans valeur refuse le choix.
   const valeurs: Record<string, string>[] = [];
   for (const x of fiches) {
     const v = variablesDe(x.fiche, entree, x.faits);
@@ -368,7 +387,7 @@ export async function deciderRecours(p: ParametresRecours): Promise<Sortie> {
     valeurs.push(v.valeurs);
   }
   const premiere = fiches[0]!;
-  const trace: TraceRecours = { decision: c.decision, codes, action: null, raison: null };
+  const trace: TraceRecours = { decision: c.decision, codes, action: c.decision === 'action' ? c.action : null, raison: null, origine: { motif: sortie.motif, regle: sortie.regle } };
   p.compter(`recours_${c.decision}`);
   return {
     ...sortie,
@@ -377,7 +396,8 @@ export async function deciderRecours(p: ParametresRecours): Promise<Sortie> {
     modele: /^A\d{1,6}$/.test(premiere.fiche.code) ? `appris_${premiere.fiche.code}` : modeleDeFiche(premiere.fiche.code),
     codeMessage: premiere.fiche.code as unknown as CodeMessage,
     actions: [],
-    urgente: false,
+    // Urgence R9 gardée (signal de priorité dans la file) : seule une annulation avant expédition atteint ici une sortie urgente (urgenceRecours).
+    urgente: sortie.urgente,
     motif: premiere.fiche.motifChoisi,
     regle: premiere.fiche.regleChoisie,
     prenom: valeurs[0]!.prenom ?? null,

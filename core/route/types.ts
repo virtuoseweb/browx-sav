@@ -479,6 +479,9 @@ export interface TraceRecours {
   codes: string[];
   action: string | null;
   raison: string | null;
+  // Exception du routeur que la sortie du recours remplace (motif, règle), posée seulement quand le recours rend un modèle : la préparation d'un geste
+  // (core/preparation.ts sortieDuRouteurSeul) la relit, pour qu'un accusé choisi n'efface jamais l'annulation « à confirmer » du routeur.
+  origine?: { motif: string; regle: string };
 }
 
 export interface Sortie {

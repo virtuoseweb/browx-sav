@@ -14,7 +14,13 @@ import type { Entree, Sortie } from './route/types.ts';
 
 // MOTEUR-ROUTES-OMBRE : sortie d'un rang sans le choix du moteur. Une étape moteur_* dont la route n'est plus l'exception (choix, valeur à renseigner)
 // redevient l'exception d'origine de la reprise (motif, règle §3.1, aucun code) : celle que le routeur rendait seul.
+// Recours (2026-11-23) : un modèle choisi en dernier recours (étape recours_modele) redevient de même l'exception qu'il remplaçait (trace.origine) : l'accusé
+// T112 d'une annulation avant expédition laisse naître l'annulation « à confirmer », comme sur la sortie du routeur seul.
 export function sortieDuRouteurSeul(s: Sortie): Sortie {
+  const o = s.diagnostic.recours?.origine;
+  if (s.diagnostic.etape === 'recours_modele' && s.route !== 'exception' && o !== undefined) {
+    return { ...s, route: 'exception', routeAujourdhui: 'exception', codeMessage: null, modele: null, motif: o.motif, regle: o.regle, prenom: null, actions: [] };
+  }
   const r = s.diagnostic.reprise;
   if (!s.diagnostic.etape.startsWith('moteur_') || s.route === 'exception' || r === undefined) return s;
   return { ...s, route: 'exception', routeAujourdhui: 'exception', codeMessage: null, modele: null, motif: r.exceptionOrigine, regle: '§3.1', prenom: null, actions: [] };

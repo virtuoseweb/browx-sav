@@ -1212,8 +1212,8 @@ export type TypeGesteSimule = (typeof TYPES_GESTE_SIMULE)[number];
 export const ETAT_SIMULE_VIDE: EtatSimule = { modeleDejaEnvoye: null, messagesSortants: 0, envois: [], ticketF1: null };
 const ENVOIS_SIMULES_MAX = 20;
 // Code d'un envoi simulé : modèle du registre (T<n>), modèle appris (A<n>, voie C) ou réponse tirée de la base de connaissance (BASE). Même forme dans la
-// contrainte `simulations_etat_simule` (migration 0065).
-export const CODE_ENVOI_SIMULE = /^(T\d{1,2}|A\d{1,6}|BASE)$/;
+// contrainte `simulations_etat_simule` (migrations 0065 puis 0070 : codes à trois chiffres).
+export const CODE_ENVOI_SIMULE = /^(T\d{1,3}|A\d{1,6}|BASE)$/;
 
 // Un envoi simulé n'existe que si la route PERMISE AUJOURD'HUI envoie un modèle : une route prévue mais pas encore ouverte (routeAujourdhui = exception)
 // n'envoie rien, comme genreSimule (application/lib/simule.ts). Projection `cible` (lot R1, décision 1 de la conception du rejeu, Simon : « comme le

@@ -151,7 +151,7 @@ describe('décision : modèle, fusion, action, équipe ; jamais une route du jou
     assert.equal(r.appels[0].model, MODELE_RECOURS);
     assert.deepEqual([r.s.route, r.s.routeAujourdhui, r.s.codeMessage, r.s.motif, r.s.variante, r.s.envoiAuPlusTot, r.s.diagnostic.etape],
       ['modele_brow_x', 'exception', 'T21', 'boutique_physique', null, null, 'recours_modele']);
-    assert.deepEqual(r.s.diagnostic.recours, { decision: 'modele', codes: ['T21'], action: null, raison: null });
+    assert.deepEqual(r.s.diagnostic.recours, { decision: 'modele', codes: ['T21'], action: null, raison: null, origine: { motif: 'intention_autre_sav_sans_flux', regle: r.avant.regle } });
     assert.equal(r.comptes.recours_modele, 1);
     // Liste et dossier en codes dans le contenu envoyé ; l'énumération du schéma est celle du code.
     const contenu = r.appels[0].messages[0].content as string;

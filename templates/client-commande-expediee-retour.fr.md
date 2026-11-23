@@ -9,9 +9,9 @@ Bonjour {prenom},
 
 Merci pour votre message.
 
-Votre commande n° {numero_commande} a déjà été expédiée : nous ne pouvons malheureusement plus l’annuler. Dès sa réception, vous disposez d’un délai de rétractation de 14 jours pour nous la retourner, si l’article est inutilisé, dans son état et son emballage d’origine. Pour l’effectuer, rendez-vous sur le portail de retour de notre site.
+Votre commande n° {numero_commande} a déjà été expédiée : nous ne pouvons malheureusement plus l’annuler. Dès sa réception, vous disposez d’un délai de rétractation de 14 jours pour nous la retourner, si l’article est inutilisé, dans son état et son emballage d’origine. Pour l’effectuer, rendez-vous sur notre portail de retour : {lien_portail}
 
-Les frais de retour sont à votre charge et dépendent du pays : en France métropolitaine, 5,99 € ; dans l’Union européenne, 7,99 € ; hors de l’Union européenne, 25 € ; en outre-mer, [à personnaliser : frais de retour depuis l’outre-mer]. Ils sont déduits du montant remboursé. Les frais d’expédition initiaux ne sont pas remboursés.
+Les frais de retour sont à votre charge et dépendent du pays : en France métropolitaine, 5,99 € ; dans l’Union européenne, 7,99 € ; hors de l’Union européenne et en outre-mer, 25 €. Ils sont déduits du montant remboursé. Les frais d’expédition initiaux ne sont pas remboursés.
 
 Dès réception de votre colis dans notre entrepôt, les produits sont contrôlés et votre remboursement est ensuite traité.
 
@@ -24,12 +24,13 @@ L’équipe Brow.X Professionnel ✨
 
 {prenom} : prénom retenu par le routeur après contrôle d’identité (R13 d) ; absent ou douteux : « Bonjour, » (core/modeles.ts, repli de remplir).
 {numero_commande} : n° de la commande ancrée par la voie 1 (source numero_commande_voie1), relu à l’envoi.
+{lien_portail} : adresse du portail de retour (constante LIEN_PORTAIL de core/modeles.ts, la même que T3 ; docs/flux-retractation.md §5), fournie par le rendu, jamais par l’IA.
 
 ## Valeurs à renseigner (H10)
 
 Aucune.
 
-Marqueurs « à personnaliser » du texte : « frais de retour depuis l’outre-mer ».
+Marqueurs « à personnaliser » du texte : aucun. Frais depuis l’outre-mer : 25 €, déduits de la page publique d’expédition (« International et DOM-TOM : 25 € »), à confirmer par Brow.X, modifiables dans l’application.
 
 ## Conditions de fait
 

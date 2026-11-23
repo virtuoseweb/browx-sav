@@ -7,7 +7,7 @@ import { describe, it } from 'node:test';
 import { marqueursAPersonnaliser, porteUnMarqueur } from './a-personnaliser.ts';
 import { entreeReprise } from './banc-reprise.ts';
 import type { OptionsReprise } from './banc-reprise.ts';
-import { DOSSIER_MODELES, ErreurModele, fichierDuModele, rendreExemple, rendreNouveauDe, validerModele } from './modeles.ts';
+import { DOSSIER_MODELES, ErreurModele, fichierDuModele, LIEN_PORTAIL, rendreExemple, rendreNouveauDe, validerModele } from './modeles.ts';
 import { readFileSync } from 'node:fs';
 import { admissibles, budgetMoteurNeuf, choisirModele, deciderMoteur } from './moteur.ts';
 import type { ParametresDecision } from './moteur.ts';
@@ -127,7 +127,12 @@ describe('marqueur « à personnaliser » : ombre et simulation au vert, envoi r
     refus('[x]');
     refus('[à personnaliser : délai');
     refus('[à personnaliser : [délai]]');
-    assert.ok(rendreExemple('T99' as CodeNouveau, md('T99')).corps.includes('[à personnaliser : frais de retour depuis l’outre-mer]'));
+    assert.ok(rendreExemple('T86' as CodeNouveau, md('T86')).corps.includes('[à personnaliser : lien ou mode d’accès au guide numérique]'));
+    // Correction du 2026-11-23 : T99 n'a plus de marqueur (outre-mer : 25 €, page d'expédition) et donne le lien du portail, comme T3.
+    const t99 = rendreNouveauDe('T99' as CodeNouveau, md('T99'), { prenom: 'Camille' }).corps;
+    assert.deepEqual(marqueursAPersonnaliser(t99), []);
+    assert.match(t99, /hors de l’Union européenne et en outre-mer, 25 €/);
+    assert.ok(t99.includes(`rendez-vous sur notre portail de retour : ${LIEN_PORTAIL}`), t99);
   });
   it('n° de TVA : mot-clé et chiffres exigés, la valeur n\'est jamais gardée (booléen)', () => {
     assert.deepEqual(['TVA FR 12 345678901', 'VAT BE0123456789', 'SIRET 123 456 789 00012', 'TVA', 'commande du 12/11/2026 n° 15432'].map(numeroTvaEcrit),

@@ -597,9 +597,9 @@ export const MODELES_CATALOGUE: readonly ModeleCatalogue[] = [
   },
   {
     code: "T99", nomRegistre: "FRAIS_RETOUR_PAR_ZONE", nom: "Frais de retour par zone", famille: "remboursement", role: "reponse", fichier: "client-frais-retour-par-zone.fr.md",
-    variables: ["prenom"],
+    variables: ["prenom", "lien_portail"],
     valeurs: [],
-    conditionsDeFait: ["Aucun n° de commande ; aucune demande de retour posée (une demande de retour va à la rétractation, T3)", "Le message demande ce que coûte un retour", "Montants décidés le 2026-11-23 : France 5,99 €, Union européenne 7,99 €, hors Union européenne 25 € ; outre-mer à trancher par Brow.X", "Premier message du fil, aucun signal, ni paiement ni plainte"],
+    conditionsDeFait: ["Aucun n° de commande ; aucune demande de retour posée (une demande de retour va à la rétractation, T3)", "Le message demande ce que coûte un retour", "Montants décidés le 2026-11-23 : France 5,99 €, Union européenne 7,99 €, hors Union européenne et outre-mer 25 € (outre-mer déduit de la page d’expédition, à confirmer par Brow.X)", "Premier message du fil, aucun signal, ni paiement ni plainte"],
     statut: "actif_ombre", manques: [], feuVertEquipe: false, etapeApres: "close", attenteDe: "aucune",
   },
   {
@@ -612,7 +612,7 @@ export const MODELES_CATALOGUE: readonly ModeleCatalogue[] = [
   // --- Argent, annulation et retour (ouvarg, Simon, 2026-11-23) : T110 à T116 (plage T110 à T119 réservée à ce lot). ---
   {
     code: "T110", nomRegistre: "RETOUR_DANS_LE_DELAI", nom: "Rétractation d’une commande livrée : modalités de retour", famille: "remboursement", role: "reponse", fichier: "client-retour-dans-le-delai.fr.md",
-    variables: ["prenom", "numero_commande"],
+    variables: ["prenom", "numero_commande", "lien_portail"],
     valeurs: [],
     conditionsDeFait: ["Commande ancrée par la voie 1 seule (même adresse que la commande, expéditeur authentifié, sans Reply-To différent), relue, non annulée", "Demande de remboursement, d’avoir ou de geste écrite, ou rétractation ou annulation lue", "Commande livrée (état 90, tous les colis) au plus 14 jours avant le message : date Shopify, sinon borne basse de nos observations", "Aucun retour ni remboursement déjà fait ; aucun défaut, erreur de produit, non-réception ni sous-type lu", "Remboursement préparé pour un clic de l’équipe après réception et contrôle du retour, jamais par ce modèle"],
     statut: "actif_ombre", manques: [], feuVertEquipe: false, etapeApres: "close", attenteDe: "aucune",
@@ -633,7 +633,7 @@ export const MODELES_CATALOGUE: readonly ModeleCatalogue[] = [
   },
   {
     code: "T113", nomRegistre: "COMMANDE_EXPEDIEE_RETOUR_APRES_RECEPTION", nom: "Commande déjà partie : retour possible après réception", famille: "commande", role: "reponse", fichier: "client-commande-expediee-retour.fr.md",
-    variables: ["prenom", "numero_commande"],
+    variables: ["prenom", "numero_commande", "lien_portail"],
     valeurs: [],
     conditionsDeFait: ["Commande ancrée par la voie 1 seule (même adresse que la commande, expéditeur authentifié, sans Reply-To différent), relue, non annulée", "Annulation ou rétractation lue, ou demande d’argent écrite", "Commande remise au transporteur, en route ou au point relais (40, 55, 60 ou 70, tous les colis), pas encore livrée", "Aucun retour ni remboursement déjà fait ; aucun défaut, erreur de produit, non-réception ni sous-type lu"],
     statut: "actif_ombre", manques: [], feuVertEquipe: false, etapeApres: "close", attenteDe: "aucune",
@@ -642,7 +642,7 @@ export const MODELES_CATALOGUE: readonly ModeleCatalogue[] = [
     code: "T114", nomRegistre: "REMBOURSEMENT_DEJA_EFFECTUE", nom: "Où en est mon remboursement : commande remboursée", famille: "remboursement", role: "reponse", fichier: "client-remboursement-deja-effectue.fr.md",
     variables: ["prenom", "numero_commande"],
     valeurs: [],
-    conditionsDeFait: ["Commande ancrée par la voie 1 seule (même adresse que la commande, expéditeur authentifié, sans Reply-To différent), relue, non annulée", "Suivi d’un retour ou d’un remboursement, rétractation, annulation, ou demande d’argent écrite", "Remboursement lu dans Shopify et statut financier « remboursée » (REFUNDED) : commande entièrement remboursée", "Aucune date ni aucun montant écrit ; délai bancaire à personnaliser par Brow.X"],
+    conditionsDeFait: ["Commande ancrée par la voie 1 seule (même adresse que la commande, expéditeur authentifié, sans Reply-To différent), relue, non annulée", "Suivi d’un retour ou d’un remboursement, rétractation, annulation, ou demande d’argent écrite", "Remboursement lu dans Shopify et statut financier « remboursée » (REFUNDED) : commande entièrement remboursée", "Aucune date ni aucun montant écrit ; délai bancaire indicatif de 5 à 10 jours ouvrés (page publique des retours)"],
     statut: "actif_ombre", manques: [], feuVertEquipe: false, etapeApres: "close", attenteDe: "aucune",
   },
   {

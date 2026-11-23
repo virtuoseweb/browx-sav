@@ -808,6 +808,69 @@ describe('ombre : moteur de conversation', () => {
   });
 });
 
+// Annulation avant expédition (Simon, 2026-11-23 : « réponse et action préparée, au lieu de l'équipe seule ») : vrai executerOmbre, vrai executerPassage, vrai
+// routeur, vrai deciderRecours et vrai stockage d'ombre (simulation, geste simulé, ligne de rang 1) ; seuls Gmail, Shopify, Futurlog, les classifieurs et le
+// client Claude sont doublés. Sous urgence R9, une annulation d'une commande pas encore partie reçoit l'accusé T112 (en ombre), le dossier reste urgent et
+// l'annulation est préparée « à confirmer » (geste simulé) ; une commande expédiée reçoit T113 sans geste ; une modification d'adresse garde son chemin.
+describe('ombre : annulation avant expédition sous urgence R9 (accusé T112 et annulation préparée)', () => {
+  const AUTH = { 'authentication-results': 'mx.google.com; dmarc=pass (p=NONE) header.from=exemple.test' };
+  const EN_PREPARATION: ExpeditionFuturlog = { numero: '#15400', etat: 'En préparation', codeEtat: 25, lignesCommande: null, colis: [] };
+  function jouerOmbre(texte: string, intention: SortieClassifieur['intention'], citation: string, reponse: object, o: { expedition?: ExpeditionFuturlog; expediee?: boolean } = {}) {
+    const fil: FilGmail = { id: 'z', messages: [{ ...msg({ id: 'z-c1', texte, objet: 'Ma commande' }), entetes: { 'message-id': '<z-c1@exemple.test>', ...AUTH } }, equipe('z-e1')] };
+    const f = faux([cible('z')], { z: fil }, { classifier: () => ok({ ...nonRecu, intention, numero: '15400', passages: [citation] }) });
+    f.src.sources.lireExpeditions = async () => [o.expedition ?? EN_PREPARATION];
+    f.src.sources.commandeParNom = async (nom) => (nom === '#15400' ? { ...commande, statutExpedition: o.expediee ? 'FULFILLED' : 'UNFULFILLED', statutFinancier: 'PAID' } : null);
+    const listes: { codes: string[]; actions: string[] }[] = [];
+    const recours = choisirRecours({ messages: { async create() {
+      return { stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(reponse) }], usage: { input_tokens: 10, output_tokens: 5 } };
+    } } } as never, { maxAttempts: 1, sleep: async () => {} });
+    f.src.sources.choisirRecours = async (c) => { listes.push({ codes: c.liste.map((x) => x.fiche.code), actions: [...c.actions] }); return recours(c); };
+    const gestes: unknown[] = [];
+    const deps: DepsOmbre = {
+      ...f.deps,
+      recours: async () => ({ ouvert: true, maxJour: 60, motifs: [], plafondMensuelAtteint: false, appelsJour: 0 }),
+      creerGesteSimule: async (g) => { gestes.push({ commande: g.commande, type: g.type, voie: g.voie }); return 'creee'; },
+    };
+    return { f, deps, listes, gestes };
+  }
+  const modele = (code: string, citation: string) => ({ decision: 'modele', codes: [code], action: 'aucune', raison_equipe: 'aucune', citations: [citation], confiance: 'haute' });
+
+  it('annulation, commande en préparation (25, aucun colis, non expédiée) : T112 simulé, dossier urgent, annulation « à confirmer » préparée ; rang 1 = l\'exception du routeur', async () => {
+    const CITE = 'je souhaite annuler ma commande';
+    const j = jouerOmbre('Bonjour, je souhaite annuler ma commande #15400 svp', 'annulation', CITE, modele('T112', CITE));
+    const r = await executerOmbre(j.deps, CHAINE);
+    assert.equal(r.issue, 'fait', JSON.stringify(r.comptes));
+    assert.deepEqual(j.listes.map((x) => x.codes), [['T112']], 'sous urgence : l\'accusé T112 seul');
+    assert.ok(j.listes[0]!.actions.includes('annulation'), 'l\'annulation reste proposable');
+    assert.deepEqual(j.f.simulations.map((x) => [x.route, x.routeAujourdhui, x.codeMessage, x.urgente, x.etape, x.motif, x.flux]),
+      [['modele_brow_x', 'exception', 'T112', true, 'recours_modele', 'annulation_avant_expedition_recue', 'remboursement_annulation']]);
+    assert.deepEqual(j.gestes, [{ commande: '#15400', type: 'annulation', voie: 'ticket_f6' }], 'annulation préparée « à confirmer » (geste simulé)');
+    assert.deepEqual(j.f.lignes.map((x) => [x.route, x.codeMessage, x.motif]), [['exception', null, 'intention_annulation_sans_flux']], 'rang 1 : la sortie du routeur seul');
+  });
+  it('annulation et remboursement, commande expédiée (40) : T113 simulé, jamais T112, aucune action proposée ni geste', async () => {
+    const CITE = 'je souhaite annuler ma commande';
+    const j = jouerOmbre('Bonjour, je souhaite annuler ma commande #15400 et être remboursée.', 'annulation', CITE, modele('T113', CITE), { expedition, expediee: true });
+    const r = await executerOmbre(j.deps, CHAINE);
+    assert.equal(r.issue, 'fait', JSON.stringify(r.comptes));
+    assert.deepEqual(j.listes, [{ codes: ['T111', 'T113'], actions: [] }]);
+    assert.deepEqual(j.f.simulations.map((x) => [x.route, x.routeAujourdhui, x.codeMessage, x.urgente, x.etape]), [['modele_brow_x', 'exception', 'T113', false, 'recours_modele']]);
+    assert.deepEqual(j.gestes, []);
+  });
+  it('modification d\'adresse urgente (état 1, sans colis) : comportement d\'avant, aucun modèle montré, l\'exception urgente reste, le geste d\'adresse est préparé', async () => {
+    const CITE = 'je me suis trompée d\'adresse de livraison';
+    const j = jouerOmbre('Bonjour, je me suis trompée d\'adresse de livraison pour ma commande #15400, pouvez-vous la modifier ? Merci.', 'modification', CITE,
+      { decision: 'action', codes: [], action: 'modification_adresse', raison_equipe: 'aucune', citations: [CITE], confiance: 'haute' },
+      { expedition: { ...EN_PREPARATION, etat: 'Reçue', codeEtat: 1 } });
+    const r = await executerOmbre(j.deps, CHAINE);
+    assert.equal(r.issue, 'fait', JSON.stringify(r.comptes));
+    assert.deepEqual(j.listes.map((x) => x.codes), [[]], 'modification : jamais un modèle sous urgence');
+    assert.ok(j.listes[0]!.actions.includes('modification_adresse'));
+    assert.deepEqual(j.f.simulations.map((x) => [x.route, x.routeAujourdhui, x.codeMessage, x.urgente, x.etape, x.motif]),
+      [['exception', 'exception', null, true, 'recours_action', 'intention_modification_sans_flux']]);
+    assert.deepEqual(j.gestes, [{ commande: '#15400', type: 'adresse', voie: 'ticket_f7' }]);
+  });
+});
+
 // Lot K4 (H12 d) : réponse tirée de la base de connaissance, en ombre. Vrai executerOmbre, vrai executerPassage, vrai moteur et vrai traiterParLaBase ;
 // seuls le client Claude et le dépôt sont doublés. La simulation n'est jamais réécrite : le résultat vit dans reponses_base.
 describe('ombre : réponse tirée de la base de connaissance', () => {
