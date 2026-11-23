@@ -64,7 +64,7 @@ export const SUIVI = {
     total: (jours: number, n: number): string => `Sur les ${jours} derniers jours, ${n} demande${s(n)}.`,
     comme: (comme: number, comparees: number): string => (comparees === 0
       ? 'Aucune n’est encore comparée à ce qu’a fait votre équipe.'
-      : `Le service a fait comme votre équipe pour ${comme} des ${comparees} comparée${s(comparees)}.`),
+      : `Le service a fait comme votre équipe pour ${comme} sur ${comparees} comparée${s(comparees)}.`),
     attend: (n: number): string => `${n} attend${n > 1 ? 'ent' : ''} une personne.`,
     bloque: (n: number): string => `${n} laissée${s(n)} : il manque quelque chose.`,
     panne: (n: number): string => `${n} n’${n > 1 ? 'ont' : 'a'} pas pu tourner.`,
@@ -88,6 +88,71 @@ export const SUIVI = {
   videFiltre: 'Aucune demande pour ces filtres.',
   retirerFiltres: 'Retirer les filtres',
   illisible: 'Le suivi n’a pas pu être lu. Rechargez la page.',
+} as const;
+
+// « Ce qui manque » (lot S2, §6) : sous la synthèse, replié ; ouvert par la carte « Il manque quelque chose » (filtre État posé, ancre #ce-qui-manque).
+export const MANQUES = {
+  titre: 'Ce qui manque',
+  resume: (aMain: number, aFournir: number): string => [
+    aMain === 0 ? null : `${aMain} demande${s(aMain)} à traiter à la main`,
+    aFournir === 0 ? null : `${aFournir} chose${s(aFournir)} à fournir au service`,
+  ].filter((x) => x !== null).join(', ') || 'Rien ne bloque le service sur cette période',
+  vide: 'Rien ne bloque le service sur cette période, et aucune demande ne vous attend.',
+  aLaMainTitre: 'À faire à la main maintenant',
+  aLaMainPhrase: (n: number): string => (n === 1 ? 'Une demande vous attend.' : `${n} demandes vous attendent.`),
+  aLaMainLigne: (sujet: string, k: number): string => `${sujet}, à l’étape ${k}`,
+  aLaMainVide: 'Aucune demande ne vous attend.',
+  voirAMain: 'Voir les demandes à traiter',
+  ouvrir: 'Ouvrir',
+  aFournirTitre: 'À fournir pour que le service y arrive seul',
+  aFournirVide: 'Rien à fournir : le service ne s’est arrêté sur aucun manque.',
+  note: 'Une demande peut compter dans deux lignes : les nombres ne s’additionnent pas.',
+  demandes: (n: number): string => `${n} demande${s(n)}`,
+  genres: {
+    valeur: 'Valeur à renseigner',
+    reponse_a_valider: 'Réponse type à relire et valider',
+    reponse_a_ecrire: 'Réponse type à écrire',
+    reponse_fermee: 'Réponse pas encore ouverte au service',
+    lecture: 'Message mal lu',
+    panne: 'Lecture ou accès en panne',
+  },
+  objets: {
+    lecture: 'les deux lectures du message ne s’accordent pas, ou la lecture a échoué',
+    panne: 'le service n’a pas pu lire la demande ou agir',
+  },
+  dans: (nom: string): string => `dans « ${nom} »`,
+  nommee: (nom: string): string => `« ${nom} »`,
+  nomApprise: 'une réponse apprise par le service',
+  nomBase: 'la réponse tirée de vos informations',
+  nomInconnu: 'la réponse choisie par le service',
+  actions: {
+    renseigner: 'Renseigner',
+    relire: 'Relire la réponse',
+    exemple: 'Voir un exemple',
+    reglages: 'Ouvrir dans Réglages',
+  },
+  pourSimon: 'À signaler à Simon',
+  simonOuvre: 'Simon peut l’ouvrir',
+  aideEcrire: 'Depuis la demande, enregistrez la réponse de votre équipe comme réponse type.',
+} as const;
+
+// Boucle de jugement d'une étape (lot S2, §4) : « C'est juste » garde l'exemple, « À corriger » enregistre ce que vous auriez fait à la place, proposé
+// et en attente de rejeu ; rien n'agit avant.
+export const CORRECTION = {
+  champTexte: 'Ce que vous auriez fait à la place',
+  aideTexte: 'Facultatif, 1 000 caractères au plus. Sans nom ni coordonnées de la cliente, sans lien ni n° de commande.',
+  exempleGarde: 'Gardé comme exemple : le service doit continuer à faire ainsi.',
+  enregistree: 'Votre correction est enregistrée.',
+  etats: { rejeu_prevu: 'En attente de rejeu', gardee: 'Gardée, sans effet ici' },
+  propose: 'Ce que le service propose de changer',
+  preferer: (nom: string): string => `Préférer « ${nom} » dans ce cas.`,
+  exclure: (nom: string): string => `Ne plus proposer « ${nom} » dans ce cas.`,
+  laisser: 'Vous laisser la demande dans ce cas.',
+  attente: 'Rien ne change tant qu’un rejeu n’a pas montré que votre correction règle ce cas sans défaire un exemple que vous avez gardé.',
+  limites: 'Une correction ne peut ni ouvrir l’envoi, ni lever un plafond de remboursement, ni changer ce qui est mis de côté par sécurité : cela reste à Simon.',
+  securite: 'Cette étape est mise de côté par sécurité : le service ne la traite jamais seul. Votre correction est gardée pour Simon, elle ne change rien ici.',
+  votreTexte: 'Votre texte',
+  autres: (n: number): string => (n === 1 ? 'Une autre correction en attente de rejeu.' : `${n} autres corrections en attente de rejeu.`),
 } as const;
 
 // Frise de la page d'une demande (§3) : une étape par réponse de l'équipe, son verdict d'abord, son détail replié sauf l'étape de rupture.

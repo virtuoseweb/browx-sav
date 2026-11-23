@@ -10,8 +10,8 @@ import type { Db } from './db.ts';
 import { exigerAuteur } from './reglages.ts';
 import { RefusReglage } from './reglages.ts';
 import { brouillons, decisions, dossiers, envois, tickets } from './schema.ts';
-import { ATTENDUS, NOTE_MAX, MOTIF_NOTE_INTERDIT, avisSimulations, concordances, simulations, VERDICTS_AVIS } from './schema-simulations.ts';
-import type { Attendu, CauseGravite, Ecart, GraviteJuge, VerdictAvis } from './schema-simulations.ts';
+import { ATTENDUS, NOTE_MAX, MOTIF_NOTE_INTERDIT, TEXTE_CONSIGNE_MAX, avisSimulations, casReference, concordances, consignes, simulations, VERDICTS_AVIS } from './schema-simulations.ts';
+import type { Attendu, CauseGravite, Ecart, EtatConsigne, GardeConsigne, GraviteJuge, SensConsigne, VerdictAvis } from './schema-simulations.ts';
 import { PREFIXES_EXECUTEUR } from './tableau.ts';
 
 type Lecture = Pick<Db, 'select'>;
@@ -206,7 +206,7 @@ export async function lireCartes(db: Lecture, filIds: readonly string[]): Promis
 
 // --- Avis de l'équipe ---
 
-export const CODES_REFUS_AVIS = ['auteur_invalide', 'cible_invalide', 'verdict_invalide', 'attendu_invalide', 'note_invalide', 'cible_inconnue'] as const;
+export const CODES_REFUS_AVIS = ['auteur_invalide', 'cible_invalide', 'verdict_invalide', 'attendu_invalide', 'note_invalide', 'texte_invalide', 'cible_inconnue'] as const;
 export type CodeRefusAvis = (typeof CODES_REFUS_AVIS)[number];
 // Code court seulement : l'application le traduit en mots (jamais le texte d'une erreur).
 export class RefusAvis extends Error {
@@ -224,6 +224,7 @@ export interface NouvelAvis {
   verdict: string;
   attendu?: string | null;
   note?: string | null;
+  texte?: string | null; // lot S2 : « Ce que vous auriez fait à la place » (« À corriger » seulement), écrit dans `consignes`
 }
 const ID_MAX = 2_147_483_647;
 const MOTIF_NOTE = new RegExp(MOTIF_NOTE_INTERDIT, 'i');
@@ -249,26 +250,100 @@ export function avisValide(a: NouvelAvis): { auteur: string; cible: Cible; verdi
   return { auteur, cible: a.cible, verdict, attendu: a.attendu as Attendu, note: note === '' ? null : note };
 }
 
+// Lot S2 : texte de la correction, mêmes refus que la note (NFKC, sans casse) sur 1 000 caractères ; les retours à la ligne de la personne sont gardés, les
+// espaces répétées repliées. Vide : null (la correction garde alors seulement ce qu'il aurait fallu faire).
+export function texteConsigneValide(brut: string | null | undefined): string | null {
+  const t = (brut ?? '').normalize('NFKC').replace(/\r\n?/g, '\n').replace(/[^\S\n]+/g, ' ').replace(/ ?\n ?/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+  if (t.length > TEXTE_CONSIGNE_MAX || MOTIF_NOTE.test(t)) throw new RefusAvis('texte_invalide');
+  return t === '' ? null : t;
+}
+
+// --- Correction de l'équipe : la proposition fermée (lot S2 du Suivi du service) ---
+
+// Étapes mises de côté par sécurité : motifs du routeur des exclusions dures (core/exclusions-dures.ts EXCLUSIONS_DURES, qui lit le texte et ne laisse en
+// base que le motif) et de l'argent (remboursement, rétractation : plafonds H13, administration seule). Liste fermée recopiée ici, sans import de core (ce
+// module est lu par l'application) ; un motif inconnu n'y entre pas, mais une correction n'agit de toute façon qu'après sa preuve par rejeu.
+export const MOTIF_SECURITE = /^(consigne_ia|texte_masque|reponse_automatique|adresse_client_invalide|doublon_non_authentifie|non_authentifie|notre_adresse|automate|rebond\w*|menace|litige\w*|sante|veto_sante|veto_famille|paiement\w*|remboursement\w*|retour_ou_remboursement|retractation_\w+|aucune_preuve_de_retour|defaut_decision_demandee|pieces_rattachees|piece_jointe_inattendue|pieces_a_lire|pieces_non_lues|photos_produit_recues)$/;
+
+export interface SortieCorrigee { route: string; code: string | null; motif: string }
+export interface PropositionCorrection { garde: GardeConsigne; sens: SensConsigne | null; code: string | null; etat: Extract<EtatConsigne, 'rejeu_prevu' | 'gardee'> }
+
+// Ce que la correction propose de changer, en codes : jamais un texte, jamais un réglage. Étape de sécurité : aucune proposition (la correction est gardée,
+// la demande reste à l'équipe). Sinon : « laisser » rend la main à l'équipe ici ; « rien » ne propose plus la réponse que le service avait choisie (ou rend
+// la main s'il n'en avait pas) ; une réponse ou une réclamation de la liste fermée est préférée ici. Aucun sens n'ouvre un envoi, ne change une position
+// d'action ni ne lève un plafond : la position de chaque action reste celle réglée par l'administration (H13).
+export function propositionDeCorrection(sortie: SortieCorrigee, attendu: Attendu): PropositionCorrection {
+  if (MOTIF_SECURITE.test(sortie.motif)) return { garde: 'securite', sens: null, code: null, etat: 'gardee' };
+  if (attendu === 'laisser') return { garde: 'aucune', sens: 'laisser', code: null, etat: 'rejeu_prevu' };
+  if (attendu === 'rien') {
+    return sortie.code !== null && /^(T[1-9][0-9]{0,2}|A[1-9][0-9]{0,8}|BASE)$/.test(sortie.code)
+      ? { garde: 'aucune', sens: 'exclure', code: sortie.code, etat: 'rejeu_prevu' }
+      : { garde: 'aucune', sens: 'laisser', code: null, etat: 'rejeu_prevu' };
+  }
+  return { garde: 'aucune', sens: 'preferer', code: attendu, etat: 'rejeu_prevu' };
+}
+
 export type IssueAvis = 'cree' | 'modifie';
 
 // Un avis par personne et par cible, modifiable : le second envoi de la même personne remplace le premier (verdict, ce qu'il aurait fallu faire, note).
+// Lot S2 : dans la même transaction, « À corriger » écrit (ou remplace) la consigne de la personne, proposition fermée comprise, à l'état « rejeu prévu » ou
+// « gardée », et désactive son exemple ; « C'est juste » écrit (ou réactive) son exemple, codes de la sortie relus de la cible, et retire sa consigne. Rien
+// d'autre : ni réglage, ni position, ni plafond, ni envoi (prouvé par store/consignes.test.ts, comptes de ces tables inchangés).
 export async function ecrireAvis(db: Db, brut: NouvelAvis): Promise<IssueAvis> {
   const a = avisValide(brut);
+  const texte = a.verdict === 'a_corriger' ? texteConsigneValide(brut.texte) : null;
   const colonne = a.cible.genre === 'decision' ? avisSimulations.decisionId : avisSimulations.simulationId;
-  const existe = a.cible.genre === 'decision'
-    ? await db.select({ id: decisions.id }).from(decisions).where(eq(decisions.id, a.cible.id))
-    : await db.select({ id: simulations.id }).from(simulations).where(eq(simulations.id, a.cible.id));
-  if (existe.length === 0) throw new RefusAvis('cible_inconnue');
+  const [sortie] = a.cible.genre === 'decision'
+    ? await db.select({ route: decisions.route, code: decisions.codeMessage, motif: decisions.motif, actions: decisions.actions }).from(decisions).where(eq(decisions.id, a.cible.id))
+    : await db.select({ route: simulations.route, code: simulations.codeMessage, motif: simulations.motif, actions: simulations.actions }).from(simulations).where(eq(simulations.id, a.cible.id));
+  if (sortie === undefined) throw new RefusAvis('cible_inconnue');
+  const cible = { decisionId: a.cible.genre === 'decision' ? a.cible.id : null, simulationId: a.cible.genre === 'simulation' ? a.cible.id : null };
+  const consigneDeLaPersonne = and(a.cible.genre === 'decision' ? eq(consignes.decisionId, a.cible.id) : eq(consignes.simulationId, a.cible.id), eq(consignes.auteur, a.auteur));
+  const exempleDeLaPersonne = and(a.cible.genre === 'decision' ? eq(casReference.decisionId, a.cible.id) : eq(casReference.simulationId, a.cible.id), eq(casReference.auteur, a.auteur));
   return db.transaction(async (tx) => {
     const lignes = await tx.update(avisSimulations).set({ verdict: a.verdict, attendu: a.attendu, note: a.note, modifieLe: sql`now()` })
       .where(and(eq(colonne, a.cible.id), eq(avisSimulations.auteur, a.auteur))).returning({ id: avisSimulations.id });
-    if (lignes.length > 0) return 'modifie' as const;
-    await tx.insert(avisSimulations).values({
-      decisionId: a.cible.genre === 'decision' ? a.cible.id : null, simulationId: a.cible.genre === 'simulation' ? a.cible.id : null,
-      auteur: a.auteur, verdict: a.verdict, attendu: a.attendu, note: a.note,
-    });
-    return 'cree' as const;
+    if (lignes.length === 0) await tx.insert(avisSimulations).values({ ...cible, auteur: a.auteur, verdict: a.verdict, attendu: a.attendu, note: a.note });
+    if (a.verdict === 'juste') {
+      await tx.update(consignes).set({ etat: 'retiree', modifieLe: sql`now()` }).where(consigneDeLaPersonne);
+      const codes = { route: sortie.route, code: sortie.code, actions: [...sortie.actions] as string[], actif: true };
+      const r = await tx.update(casReference).set({ ...codes, modifieLe: sql`now()` }).where(exempleDeLaPersonne).returning({ id: casReference.id });
+      if (r.length === 0) await tx.insert(casReference).values({ ...cible, auteur: a.auteur, ...codes });
+    } else {
+      await tx.update(casReference).set({ actif: false, modifieLe: sql`now()` }).where(exempleDeLaPersonne);
+      const p = propositionDeCorrection(sortie, a.attendu!);
+      const valeurs = { attendu: a.attendu!, texte, sens: p.sens, code: p.code, garde: p.garde, etat: p.etat };
+      const c = await tx.update(consignes).set({ ...valeurs, modifieLe: sql`now()` }).where(consigneDeLaPersonne).returning({ id: consignes.id });
+      if (c.length === 0) await tx.insert(consignes).values({ ...cible, auteur: a.auteur, ...valeurs });
+    }
+    return lignes.length > 0 ? 'modifie' as const : 'cree' as const;
   });
+}
+
+// Corrections et exemples des cartes d'une demande, toutes personnes : l'état de chaque consigne (rien au-delà de « rejeu prévu » dans ce lot) et les
+// exemples. Le texte d'une consigne n'est rendu qu'à son auteur (la page le relit pour préremplir le champ).
+export interface ConsigneLue { auteur: string; attendu: Attendu; texte: string | null; sens: SensConsigne | null; code: string | null; garde: GardeConsigne; etat: EtatConsigne; modifieLe: Date }
+export interface CorrectionsLues { consignes: ConsigneLue[]; exemples: { auteur: string; actif: boolean }[] }
+
+export async function lireCorrections(db: Lecture, cibles: readonly Cible[]): Promise<Map<string, CorrectionsLues>> {
+  const idsD = cibles.filter((c) => c.genre === 'decision').map((c) => c.id);
+  const idsS = cibles.filter((c) => c.genre === 'simulation').map((c) => c.id);
+  const m = new Map<string, CorrectionsLues>();
+  if (idsD.length === 0 && idsS.length === 0) return m;
+  const [lc, lr] = await Promise.all([
+    db.select().from(consignes).where(or(idsD.length === 0 ? undefined : inArray(consignes.decisionId, idsD), idsS.length === 0 ? undefined : inArray(consignes.simulationId, idsS)))
+      .orderBy(asc(consignes.creeLe), asc(consignes.id)),
+    db.select({ decisionId: casReference.decisionId, simulationId: casReference.simulationId, auteur: casReference.auteur, actif: casReference.actif }).from(casReference)
+      .where(or(idsD.length === 0 ? undefined : inArray(casReference.decisionId, idsD), idsS.length === 0 ? undefined : inArray(casReference.simulationId, idsS))),
+  ]);
+  const de = (x: { decisionId: number | null; simulationId: number | null }): CorrectionsLues => {
+    const k = cleDeCible(x.decisionId !== null ? { genre: 'decision', id: x.decisionId } : { genre: 'simulation', id: x.simulationId! });
+    if (!m.has(k)) m.set(k, { consignes: [], exemples: [] });
+    return m.get(k)!;
+  };
+  for (const c of lc) de(c).consignes.push({ auteur: c.auteur, attendu: c.attendu, texte: c.texte, sens: c.sens, code: c.code, garde: c.garde, etat: c.etat, modifieLe: c.modifieLe });
+  for (const r of lr) de(r).exemples.push({ auteur: r.auteur, actif: r.actif });
+  return m;
 }
 
 // --- Lecture pour la page de mesure et les scripts ---

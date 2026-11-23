@@ -143,7 +143,7 @@ describe('synthèse et tri', () => {
     assert.equal(s.comparees, 4, 'comme ×2, différente, proche ; ni laissée, ni pas comparée, ni mise de côté');
     assert.equal(s.apresDifference, 1);
     assert.equal(Object.values(s.parEtat).reduce((a, b) => a + b, 0), s.total, 'chaque demande est comptée une fois');
-    assert.equal(phraseSynthese(s), 'Sur les 30 derniers jours, 8 demandes. Le service a fait comme votre équipe pour 2 des 4 comparées. 1 laissée : il manque quelque chose. 1 mise de côté par sécurité. 2 pas encore comparées.');
+    assert.equal(phraseSynthese(s), 'Sur les 30 derniers jours, 8 demandes. Le service a fait comme votre équipe pour 2 sur 4 comparées. 1 laissée : il manque quelque chose. 1 mise de côté par sécurité. 2 pas encore comparées.');
   });
   it('sans comparaison : la phrase le dit, jamais « 0 des 0 »', () => {
     assert.match(phraseSynthese(synthese([lect([{}])], 7)), /^Sur les 7 derniers jours, 1 demande\. Aucune n’est encore comparée/);

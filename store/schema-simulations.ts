@@ -166,6 +166,71 @@ export const avisSimulations = pgTable('avis_simulations', {
   uniqueIndex('avis_simulation_auteur').on(t.simulationId, t.auteur).where(sql`${t.simulationId} is not null`),
 ]);
 
+// --- Correction et exemple de l'équipe (lot S2 du Suivi du service, migration 0069) ---
+// « À corriger » écrit une consigne : ce que la personne aurait fait à la place (texte libre court, mêmes refus que la note) et la proposition FERMÉE qui
+// en découle, calculée en code (store/revue-simulations.ts propositionDeCorrection) : préférer un code du catalogue ici, ne plus proposer le code du service
+// ici, ou laisser la demande à l'équipe. Aucune colonne pour ouvrir un envoi, changer une position d'action, lever un plafond d'argent ou toucher une
+// exclusion dure : une étape mise de côté par sécurité (motifs fermés MOTIF_SECURITE) ne produit AUCUNE proposition (`garde = 'securite'`, état `gardee`).
+// États de ce lot : `rejeu_prevu` (proposée, n'agit pas tant que le rejeu ne l'a pas prouvée sans régression : lot suivant, qui élargira la liste),
+// `gardee`, `retiree` (la même personne a ensuite dit « C'est juste »). L'application ne peut écrire aucun autre état (contrainte `consignes_etat`).
+// « C'est juste » écrit un cas de référence : les codes de la sortie validée (route, réponse, actions), jamais un texte ; désactivé si la même personne
+// passe ensuite à « À corriger ». Ni le routeur, ni un envoi, ni le moteur ne lisent ces tables (garde de source, store/consignes-isolement.test.ts).
+export const TEXTE_CONSIGNE_MAX = 1000;
+export const SENS_CONSIGNE = ['preferer', 'exclure', 'laisser'] as const;
+export type SensConsigne = (typeof SENS_CONSIGNE)[number];
+export const GARDES_CONSIGNE = ['aucune', 'securite'] as const;
+export type GardeConsigne = (typeof GARDES_CONSIGNE)[number];
+export const ETATS_CONSIGNE = ['rejeu_prevu', 'gardee', 'retiree'] as const;
+export type EtatConsigne = (typeof ETATS_CONSIGNE)[number];
+// Code visé par une proposition : une réponse type ou une réclamation du catalogue (préférer : liste fermée ATTENDUS, vérifiée en code), ou le code
+// que le service avait choisi (ne plus proposer : aussi un modèle appris A<n> ou la réponse tirée de la base). Forme seulement en contrainte.
+export const FORMAT_CODE_CONSIGNE = '^(T[1-9][0-9]{0,2}|F[1-9]|A[1-9][0-9]{0,8}|BASE)$';
+
+export const consignes = pgTable('consignes', {
+  id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
+  decisionId: integer('decision_id').references(() => decisions.id),
+  simulationId: integer('simulation_id').references(() => simulations.id),
+  auteur: text('auteur').notNull(), // adresse du membre connecté, relue de la session
+  attendu: text('attendu').$type<Attendu>().notNull(), // ce qu'il aurait fallu faire (liste fermée de l'avis)
+  // « Ce que vous auriez fait à la place », facultatif. Colonne « consigne » : aucune colonne de migration ne s'appelle « texte » (store/db.test.ts).
+  texte: text('consigne'),
+  sens: text('sens').$type<SensConsigne>(),
+  code: text('code'),
+  garde: text('garde').$type<GardeConsigne>().notNull(),
+  etat: text('etat').$type<EtatConsigne>().notNull(),
+  creeLe: instant('cree_le').notNull().defaultNow(),
+  modifieLe: instant('modifie_le').notNull().defaultNow(),
+}, (t) => [
+  check('consignes_cible', sql`(${t.decisionId} is null) <> (${t.simulationId} is null)`),
+  check('consignes_auteur', sql`char_length(${t.auteur}) between 3 and 200`),
+  check('consignes_attendu', sql`${t.attendu} in (${liste(ATTENDUS)})`),
+  check('consignes_texte', sql`${t.texte} is null or (char_length(btrim(${t.texte})) between 1 and ${sql.raw(String(TEXTE_CONSIGNE_MAX))} and normalize(${t.texte}, NFKC) !~* ${sql.raw(`'${MOTIF_NOTE_INTERDIT}'`)})`),
+  check('consignes_etat', sql`${t.etat} in (${liste(ETATS_CONSIGNE)}) and ${t.garde} in (${liste(GARDES_CONSIGNE)})`),
+  // coalesce(…, false) : sans lui, un sens ou un code nul rend le calcul NULL et la contrainte passerait (« préférer » sans code).
+  check('consignes_proposition', sql`coalesce((${t.garde} = 'securite' and ${t.sens} is null and ${t.code} is null and ${t.etat} in ('gardee', 'retiree')) or (${t.garde} = 'aucune' and ${t.etat} in ('rejeu_prevu', 'retiree') and ((${t.sens} = 'laisser' and ${t.code} is null) or (${t.sens} in ('preferer', 'exclure') and ${t.code} ~ ${sql.raw(`'${FORMAT_CODE_CONSIGNE}'`)}))), false)`),
+  uniqueIndex('consignes_decision_auteur').on(t.decisionId, t.auteur).where(sql`${t.decisionId} is not null`),
+  uniqueIndex('consignes_simulation_auteur').on(t.simulationId, t.auteur).where(sql`${t.simulationId} is not null`),
+]);
+
+export const casReference = pgTable('cas_reference', {
+  id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
+  decisionId: integer('decision_id').references(() => decisions.id),
+  simulationId: integer('simulation_id').references(() => simulations.id),
+  auteur: text('auteur').notNull(),
+  route: text('route').notNull(), // codes de la sortie validée, relus de la cible au moment de l'avis
+  code: text('code'),
+  actions: text('actions').array().notNull(),
+  actif: boolean('actif').notNull().default(true),
+  creeLe: instant('cree_le').notNull().defaultNow(),
+  modifieLe: instant('modifie_le').notNull().defaultNow(),
+}, (t) => [
+  check('cas_reference_cible', sql`(${t.decisionId} is null) <> (${t.simulationId} is null)`),
+  check('cas_reference_auteur', sql`char_length(${t.auteur}) between 3 and 200`),
+  check('cas_reference_codes', sql`${t.route} ~ '^[a-z0-9_]{1,40}$' and (${t.code} is null or ${t.code} ~ '^[A-Z]{1,4}[0-9]{0,9}$') and cardinality(${t.actions}) <= 10 and array_to_string(${t.actions}, ',') ~ '^[A-Za-z0-9_,]*$'`),
+  uniqueIndex('cas_reference_decision_auteur').on(t.decisionId, t.auteur).where(sql`${t.decisionId} is not null`),
+  uniqueIndex('cas_reference_simulation_auteur').on(t.simulationId, t.auteur).where(sql`${t.simulationId} is not null`),
+]);
+
 // --- Concordance selon le juge (scripts/juge-concordance.ts --ecrire) ---
 
 // Copies des listes fermées de core/juge-concordance.ts (l'application lit ce schéma et n'embarque pas le SDK Anthropic) ; un test vérifie l'égalité.

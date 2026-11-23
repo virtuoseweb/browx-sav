@@ -148,6 +148,63 @@
 /* La carte entière, sans son propre cadre : la frise le porte. */
 .sv-frise-corps .dm-service-carte { box-shadow: none; border-radius: 0 0 var(--r-md) var(--r-md); }
 
+/* --- Lot S2 : « Ce qui manque », sous la synthèse. Un cadre comme les lignes ; le résumé à chevron des réglages ; dedans, deux blocs séparés d'un
+   filet et une ligne par manque (quoi, sur quoi, combien, le geste). Monochrome : aucune famille de couleur, le geste est un lien. --- */
+.sv-manques { display: grid; min-width: 0; border-radius: var(--r-md); background: var(--canvas); box-shadow: var(--o-1); }
+.sv-manques:not([open]) { gap: 0; }
+.sv-manques-resume {
+  position: relative; list-style: none; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--e-1) var(--e-3); min-height: var(--cible-tactile);
+  padding: var(--e-3) calc(var(--e-4) + var(--e-4)) var(--e-3) var(--e-4); border-radius: var(--r-md); cursor: pointer;
+}
+.sv-manques-resume::-webkit-details-marker { display: none; }
+.sv-manques-resume::after {
+  content: ''; position: absolute; right: var(--e-4); top: calc(50% - 3px); width: 6px; height: 6px; border-right: 1.5px solid var(--body); border-bottom: 1.5px solid var(--body);
+  transform: translateY(-2px) rotate(45deg); transition: transform 120ms;
+}
+.sv-manques[open] > .sv-manques-resume { border-radius: var(--r-md) var(--r-md) 0 0; border-bottom: 1px solid var(--hairline); }
+.sv-manques[open] > .sv-manques-resume::after { transform: translateY(2px) rotate(-135deg); }
+.sv-manques-resume:hover { background: var(--canvas-soft); }
+.sv-manques-titre { font-weight: 600; color: var(--ink); }
+.sv-manques-corps { display: grid; min-width: 0; }
+.sv-manques-corps > p { padding: var(--e-3) var(--e-4); }
+.sv-manques-bloc { display: grid; gap: var(--e-2); padding: var(--e-3) var(--e-4) var(--e-4); min-width: 0; }
+.sv-manques-bloc + .sv-manques-bloc { border-top: 1px solid var(--hairline); }
+.sv-manques-sous { margin: 0; font-size: 14px; line-height: 20px; font-weight: 600; letter-spacing: -0.28px; color: var(--ink); }
+.sv-manques-liste { list-style: none; margin: 0; padding: 0; display: grid; border-radius: var(--r-sm); box-shadow: inset 0 0 0 1px var(--hairline); min-width: 0; }
+.sv-manque {
+  display: grid; grid-template-columns: minmax(150px, 230px) minmax(0, 1fr) auto auto; grid-template-areas: 'genre objet compte geste' '. aide aide aide';
+  align-items: center; gap: 0 var(--e-4); min-height: var(--cible-tactile); padding: var(--e-2) var(--e-3); min-width: 0;
+}
+.sv-manque + .sv-manque { border-top: 1px solid var(--hairline); }
+/* « À fournir » : les colonnes sont celles de la liste (subgrid), sinon chaque ligne cale son compte selon la largeur de son geste. */
+.sv-manques-liste[data-a-fournir] { grid-template-columns: minmax(150px, 230px) minmax(0, 1fr) auto auto; }
+.sv-manques-liste[data-a-fournir] > .sv-manque { grid-column: 1 / -1; grid-template-columns: subgrid; }
+/* « À faire à la main » : l'objet et le geste seulement. */
+[data-a-la-main] .sv-manque { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'objet geste'; }
+.sv-manque-genre { grid-area: genre; color: var(--body); }
+.sv-manque-objet { grid-area: objet; color: var(--ink); min-width: 0; overflow-wrap: anywhere; }
+.sv-manque-compte { grid-area: compte; color: var(--body); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sv-manque-geste { grid-area: geste; display: inline-flex; align-items: center; gap: var(--e-3); justify-self: end; white-space: nowrap; }
+[data-a-la-main] .sv-manque-action { grid-area: geste; justify-self: end; }
+.sv-manque-action { font-weight: 500; color: var(--link-deep); }
+.sv-manque-aide { grid-area: aide; }
+@media (max-width: 600px) {
+  .sv-manque { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'genre compte' 'objet objet' 'geste geste' 'aide aide'; gap: var(--e-1) var(--e-3); padding: var(--e-3); }
+  /* Même sélecteur que la règle subgrid : un @media n'ajoute aucune spécificité. */
+  .sv-manques-liste[data-a-fournir] { grid-template-columns: minmax(0, 1fr); }
+  .sv-manques-liste[data-a-fournir] > .sv-manque { grid-template-columns: minmax(0, 1fr) auto; }
+  .sv-manque-geste { justify-self: start; min-height: var(--cible-tactile); }
+  .sv-manque-action { display: inline-flex; align-items: center; min-height: var(--cible-tactile); }
+}
+
+/* --- Lot S2 : correction enregistrée d'une étape. Le filet en tirets reprend la convention « rejoué » (§2.1) : tant que le rejeu ne l'a pas prouvée,
+   elle n'a pas d'effet ; une correction gardée par sécurité a un filet plein et neutre. --- */
+.sv-correction { display: grid; gap: var(--e-2); padding: var(--e-1) 0 var(--e-1) var(--e-3); border-left: 2px dashed var(--hairline-strong); max-width: 80ch; }
+.sv-correction[data-correction='gardee'] { border-left-style: solid; border-left-color: var(--hairline); }
+.sv-correction-tete { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-1) var(--e-3); }
+.sv-correction-etiquette { display: block; }
+.sv-correction-champ { min-height: 96px; resize: vertical; font: inherit; line-height: 20px; }
+
 @media (prefers-reduced-motion: reduce) {
-  .sv-carte, .sv-ligne a, .sv-frise-resume::after { transition: none; }
+  .sv-carte, .sv-ligne a, .sv-frise-resume::after, .sv-manques-resume::after { transition: none; }
 }

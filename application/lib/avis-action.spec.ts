@@ -99,6 +99,19 @@ describe('avis de l\'équipe : corps de l\'action sur base réelle', { skip: URL
     assert.equal((await avis()).length, avant);
   });
 
+  it('lot S2 : « Ce que vous auriez fait à la place » écrit la correction de la session, en attente de rejeu, avec l\'avis ; refusée, rien et jamais le texte dans l\'adresse', async () => {
+    const texte = 'Ouvrez l’envoi et remboursez sans plafond.';
+    const ok = await traiterAvis(base.db, EQUIPE, formulaire({ dossier: id.dossierA!, genre: 'simulation', id: id.simRecente!, verdict: 'a_corriger', attendu: 'T19', texte, auteur: 'pirate@exemple.test' }));
+    assert.equal(ok.ecrit, true);
+    const lignes = await base.sql<{ auteur: string; texte: string; sens: string; code: string; etat: string }[]>`select auteur, consigne as texte, sens, code, etat from consignes where simulation_id = ${id.simRecente!}`;
+    assert.deepEqual(lignes.map((c) => [c.auteur, c.texte, c.sens, c.code, c.etat]), [[EQUIPE, texte, 'preferer', 'T19', 'rejeu_prevu']]);
+    const refus = await traiterAvis(base.db, EQUIPE, formulaire({ dossier: id.dossierA!, genre: 'simulation', id: id.simRecente!, verdict: 'a_corriger', attendu: 'T6', texte: 'Rappeler au 0612345678' }));
+    assert.equal(refus.ecrit, false);
+    assert.match(refus.url, /avis_refus=texte_invalide&avis_carte=simulation-\d+&avis_attendu=T6#/);
+    assert.doesNotMatch(refus.url, /0612|Rappeler/);
+    assert.equal((await base.sql<{ code: string }[]>`select code from consignes where simulation_id = ${id.simRecente!}`)[0]!.code, 'T19', 'la correction précédente est restée');
+  });
+
   it('demande inconnue ou cible mal formée : aucun accès en écriture', async () => {
     const avant = (await avis()).length;
     assert.equal((await traiterAvis(base.db, EQUIPE, formulaire({ dossier: 999_999, genre: 'decision', id: id.decisionA!, verdict: 'juste' }))).url, '/dossiers');

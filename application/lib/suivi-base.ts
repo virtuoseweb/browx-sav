@@ -14,6 +14,8 @@ import { PAR_PAGE, conditionSujet, dateDemandeEnBase, routeurSql, sourceDateEnBa
 import type { SourceDate } from './demandes-base.ts';
 import { conditionCibles, deLaDemande, lireCiblesAVerifier, parcoursSuiviEnBase, simuleeEnBase } from './simule-base.ts';
 import { decisionSimuleeLue } from './simule.ts';
+import { manquesDe } from './manques.ts';
+import type { Manques } from './manques.ts';
 import { PERIODE_PAR_DEFAUT, dansFenetre, debutFenetre, garderHorsEtat, lireSuivi, synthese, trierSuivi } from './suivi.ts';
 import type { FaitsEtape, FiltreSuivi, LectureSuivi, Periode, SyntheseSuivi } from './suivi.ts';
 
@@ -76,7 +78,8 @@ export interface LigneSuivi {
 }
 
 // `total` : toutes les demandes de la fenêtre et du sujet (hors cibles « À vérifier », hors autres filtres) : la pastille de l'onglet.
-export interface LectureSuiviPage { lignes: LigneSuivi[]; suivante: boolean; synthese: SyntheseSuivi; debut: Date; total: number | null }
+// `manques` (lot S2) : « Ce qui manque », sur les mêmes demandes que la synthèse (fenêtre et filtres hors État), jamais sur la page.
+export interface LectureSuiviPage { lignes: LigneSuivi[]; suivante: boolean; synthese: SyntheseSuivi; manques: Manques; debut: Date; total: number | null }
 
 // Toutes les demandes de la fenêtre, avec leurs étapes lues (aucun filtre d'état ni de mode : appliqués en code).
 export async function lireFenetreSuivi(db: Pick<Db, 'select'>, sujet: string | null, debut: Date, options: { cibles?: Parameters<typeof conditionCibles>[0] } = {}): Promise<LigneSuivi[]> {
@@ -95,7 +98,7 @@ export async function lireSuiviDeLaVue(db: Pick<Db, 'select'>, sujet: string | n
   const gardees = trierSuivi(filtre.etat === null ? horsEtat : horsEtat.filter((x) => x.lecture.pire === filtre.etat), filtre.ordre);
   const premier = (page - 1) * PAR_PAGE;
   return {
-    lignes: gardees.slice(premier, premier + PAR_PAGE), suivante: gardees.length > premier + PAR_PAGE, synthese: synthese(horsEtat.map((x) => x.lecture), filtre.periode), debut,
+    lignes: gardees.slice(premier, premier + PAR_PAGE), suivante: gardees.length > premier + PAR_PAGE, synthese: synthese(horsEtat.map((x) => x.lecture), filtre.periode), manques: manquesDe(horsEtat), debut,
     total: verifier ? null : toutes.length,
   };
 }

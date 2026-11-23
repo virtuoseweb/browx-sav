@@ -26,7 +26,8 @@ import { lireRattachements } from '../../../../../store/dossiers.ts';
 import { DOSSIER_MODELES_APP } from '../../../../lib/dossier-modeles.ts';
 import { modelesDesCartes } from '../../../../lib/modeles-cartes.ts';
 import { retourAvis } from '../../../../lib/simulation-carte.ts';
-import { lireCartes } from '../../../../../store/revue-simulations.ts';
+import { correctionVue } from '../../../../lib/correction-vue.ts';
+import { cleDeCible, lireCartes, lireCorrections } from '../../../../../store/revue-simulations.ts';
 import { lireCartesAVerifier } from '../../../../lib/simule-base.ts';
 import { etatsFuturlogDe } from '../../../../../store/etats-futurlog.ts';
 import { etatsMain } from '../../../../../store/reglages.ts';
@@ -243,9 +244,11 @@ export default async function Demande({ params, searchParams }: { params: Promis
   const echantillon = echantillonDe(await lireCartesAVerifier(db, new Date()).catch(() => []));
   // Lot S1 : verdict de chaque étape de la frise, par la même règle que la liste du Suivi du service (lib/suivi.ts).
   const suivis = suiviDesCartes(lues);
+  // Lot S2 : correction et exemple de la personne connectée sur chaque étape (relus après rechargement) ; lecture en échec : la carte sans eux.
+  const corrections = await lireCorrections(db, lues.map((c) => c.cible)).catch(() => new Map());
   const cartes = lues.map((c, i) => {
     const dejaLu = filDejaLu({ id: c.cible.genre === 'decision' ? c.cible.id : -1, le: c.le, filId: c.filId }, decisionsLues);
-    const v = { ...carteVue(c, modeles, adresse, dejaLu, echantillon), suivi: suivis[i]! };
+    const v = { ...carteVue(c, modeles, adresse, dejaLu, echantillon), suivi: suivis[i]!, correction: correctionVue(corrections.get(cleDeCible(c.cible)), adresse) };
     return i === lues.length - 1 ? v : { ...v, manque: null };
   });
   const laisseeParLaCarte = cartes.length > 0 && cartes[cartes.length - 1]!.manque !== null;

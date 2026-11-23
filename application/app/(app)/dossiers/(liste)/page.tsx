@@ -18,6 +18,7 @@ import { compterSuivi, lireSuiviDeLaVue } from '../../../../lib/suivi-base.ts';
 import { ETATS_ETAPE, ETAPES_FILTRE, FILTRE_SUIVI_DEFAUT, MODES_FILTRE, ORDRES, PERIODES, filtreActif, lireFiltreSuivi } from '../../../../lib/suivi.ts';
 import { SyntheseSuiviVue } from '../../../../components/suivi-liste.tsx';
 import type { LiensCartes } from '../../../../components/suivi-liste.tsx';
+import { CeQuiManque } from '../../../../components/ce-qui-manque.tsx';
 import { SUIVI } from '../../../../lib/vocabulaire-suivi.ts';
 import { libelleFlux, statut } from '../../../../lib/libelles.ts';
 import { roleCourant } from '../../../../lib/role.ts';
@@ -312,8 +313,13 @@ export default async function Demandes({ searchParams }: { searchParams: Promise
             ? <EtatVide variante="ligne">{SUIVI.illisible}</EtatVide>
             : (
               <>
+                {/* Lot S2 : la carte « Il manque quelque chose » pose le filtre et mène à « Ce qui manque », alors ouvert. */}
                 {!verifier && <SyntheseSuiviVue s={suivi.synthese} etat={filtreSuivi.etat} liens={Object.fromEntries((['comme_equipe', 'different', 'attend', 'bloque'] as const).map((e) => [e,
-                  hrefDemandes({ ...etat, suivi: { ...filtreSuivi, etat: filtreSuivi.etat === e ? null : e }, page: 1 })])) as LiensCartes} />}
+                  `${hrefDemandes({ ...etat, suivi: { ...filtreSuivi, etat: filtreSuivi.etat === e ? null : e }, page: 1 })}${e === 'bloque' && filtreSuivi.etat !== e ? '#ce-qui-manque' : ''}`])) as LiensCartes} />}
+                {!verifier && suivi.synthese.total > 0 && (
+                  <CeQuiManque m={suivi.manques} admin={role === 'admin'} ouvert={filtreSuivi.etat === 'bloque' || filtreSuivi.etat === 'attend'}
+                    lienAMain={hrefDemandes({ ...etat, suivi: { ...filtreSuivi, etat: 'attend' }, page: 1 })} />
+                )}
                 {suivi.lignes.length === 0
                   ? (
                     <EtatVide variante="ligne" action={filtreActif(filtreSuivi) || sujet !== null

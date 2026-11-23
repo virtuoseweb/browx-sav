@@ -8,11 +8,13 @@ import type { ReactNode } from 'react';
 import { CARTE, REFUS_AVIS, REFUS_AVIS_INCONNU, AVIS_ISSUES, TYPES_EQUIPE } from '../lib/vocabulaire-simulations.ts';
 import type { CarteVue, Geste, RetourAvis, SegmentRendu } from '../lib/simulation-carte.ts';
 import { quand, quandCourt } from '../lib/demandes.ts';
-import { Section } from '../lib/affichage.tsx';
+import { Marqueur, Section } from '../lib/affichage.tsx';
 import { indexRupture } from '../lib/suivi.ts';
-import { FRISE } from '../lib/vocabulaire-suivi.ts';
+import { CORRECTION, FRISE } from '../lib/vocabulaire-suivi.ts';
+import { CORRECTION_VIDE } from '../lib/correction-vue.ts';
+import type { CorrectionVue } from '../lib/correction-vue.ts';
 import { EtapeFrise } from './frise-etapes.tsx';
-import { CODES_REPONSE_ATTENDUE, CODES_TICKET_ATTENDU } from '../../store/schema-simulations.ts';
+import { CODES_REPONSE_ATTENDUE, CODES_TICKET_ATTENDU, TEXTE_CONSIGNE_MAX } from '../../store/schema-simulations.ts';
 import { donnerAvis } from '../app/(app)/dossiers/[id]/commandes-avis.ts';
 
 function Segments({ segments }: { segments: SegmentRendu[] }) {
@@ -46,22 +48,50 @@ const Liste = ({ titre, lignes }: { titre: string; lignes: string[] }) => (ligne
   </div>
 ));
 
+// Lot S2 : la correction enregistrée de la personne, et où elle en est. Marqueur neutre (famille « ombre ») : un état d'attente, pas un verdict ; seul le
+// rejeu (lot suivant) pourra la faire agir. Une étape mise de côté par sécurité ne propose rien : la phrase le dit.
+function Correction({ corr }: { corr: CorrectionVue }) {
+  if (corr.etat === null) return null;
+  return (
+    <div className="sv-correction" data-correction={corr.etat}>
+      <p className="sv-correction-tete marge-nulle">
+        <span className="fort">{CORRECTION.enregistree}</span>
+        <Marqueur famille={corr.etat === 'gardee' ? 'etat-clos' : 'etat-ombre'}>{CORRECTION.etats[corr.etat]}</Marqueur>
+      </p>
+      {corr.etat === 'gardee'
+        ? <p className="secondaire marge-nulle">{CORRECTION.securite}</p>
+        : (
+          <>
+            {corr.proposition !== null && (
+              <p className="marge-nulle"><span className="caption secondaire sv-correction-etiquette">{CORRECTION.propose}</span>{corr.proposition}</p>
+            )}
+            <p className="caption secondaire marge-nulle">{CORRECTION.attente} {CORRECTION.limites}</p>
+          </>
+        )}
+    </div>
+  );
+}
+
 // Le message de la dernière action d'avis est rendu DANS la carte visée, au-dessus de « Votre avis » (ancre avis-<carte>, sous la barre collante) ; un
-// refus de correction rouvre la correction avec ce qu'il aurait fallu faire (liste fermée, relu de l'adresse), jamais la note.
+// refus de correction rouvre la correction avec ce qu'il aurait fallu faire (liste fermée, relu de l'adresse), jamais le texte.
 function Avis({ c, dossierId, retour }: { c: CarteVue; dossierId: number; retour: RetourAvis }) {
   const mon = c.avis.mon;
   const ici = retour.carte === c.cle;
   const refus = ici && retour.refus !== null ? (Object.hasOwn(REFUS_AVIS, retour.refus) ? REFUS_AVIS[retour.refus]! : REFUS_AVIS_INCONNU) : null;
   const issue = ici && refus === null && retour.issue !== null && Object.hasOwn(AVIS_ISSUES, retour.issue) ? AVIS_ISSUES[retour.issue]! : null;
-  const correctionRefusee = refus !== null && (retour.refus === 'attendu_invalide' || retour.refus === 'note_invalide');
   const juste = mon?.verdict === 'juste';
+  const corr = c.correction ?? CORRECTION_VIDE;
+  const correctionRefusee = refus !== null && (retour.refus === 'attendu_invalide' || retour.refus === 'note_invalide' || retour.refus === 'texte_invalide');
   return (
     <div className="dm-service-avis" id={`avis-${c.cle}`} data-avis={mon?.verdict ?? 'aucun'}>
       {refus !== null && <p className="message-etat etat-attention" role="alert">{refus}</p>}
       {issue !== null && <p className="message-etat etat-envoi" role="status">{issue}</p>}
       <h4 className="dm-etiquette">{CARTE.avis}</h4>
       {mon !== null && <p className="secondaire marge-nulle">{CARTE.avisVotre[mon.verdict]} {CARTE.modifiable}</p>}
+      {juste && corr.exemple && <p className="caption secondaire marge-nulle" data-exemple-garde="">{CORRECTION.exempleGarde}</p>}
+      {mon?.verdict === 'a_corriger' && corr.etat !== null && <Correction corr={corr} />}
       {c.avis.autres > 0 && <p className="caption secondaire marge-nulle">{CARTE.autresAvis(c.avis.autres)}</p>}
+      {corr.autres > 0 && <p className="caption secondaire marge-nulle" data-autres-corrections="">{CORRECTION.autres(corr.autres)}</p>}
       <form action={donnerAvis}>
         <input type="hidden" name="dossier" value={dossierId} />
         <input type="hidden" name="genre" value={c.genre} />
@@ -72,15 +102,19 @@ function Avis({ c, dossierId, retour }: { c: CarteVue; dossierId: number; retour
         <details className="dm-service-corriger" open={mon?.verdict === 'a_corriger' || correctionRefusee} data-choisi={mon?.verdict === 'a_corriger' ? '' : undefined}>
           <summary>{CARTE.aCorriger}</summary>
           <label className="champ-etiquete"><span className="caption-mono secondaire">{CARTE.quAuraitIlFallu}</span>
-            <select name="attendu" className="champ" defaultValue={(correctionRefusee ? retour.attendu : null) ?? mon?.attendu ?? ''}>
+            {/* required : « À corriger » sans choix est arrêté par le navigateur, le texte saisi reste ; « C'est juste » a formNoValidate. */}
+            <select name="attendu" className="champ" required defaultValue={(correctionRefusee ? retour.attendu : null) ?? mon?.attendu ?? ''}>
               <option value="">{CARTE.choisir}</option>
               <optgroup label={CARTE.groupeReponses}>{CODES_REPONSE_ATTENDUE.map((k) => <option key={k} value={k}>{TYPES_EQUIPE[k]}</option>)}</optgroup>
               <optgroup label={CARTE.groupeReclamations}>{CODES_TICKET_ATTENDU.map((k) => <option key={k} value={k}>{TYPES_EQUIPE[k]}</option>)}</optgroup>
               <optgroup label={CARTE.groupeAutre}><option value="laisser">{TYPES_EQUIPE.laisser}</option><option value="rien">{TYPES_EQUIPE.rien}</option></optgroup>
             </select>
           </label>
-          <label className="champ-etiquete"><span className="caption-mono secondaire">{CARTE.noteLibelle}</span>
-            <input type="text" name="note" className="champ" maxLength={280} defaultValue={mon?.note ?? ''} autoComplete="off" />
+          {/* Lot S2 : la phrase de 280 caractères devient « Ce que vous auriez fait à la place » (consigne, 1 000 caractères) ; une ancienne note la préremplit. */}
+          <label className="champ-etiquete"><span className="caption-mono secondaire">{CORRECTION.champTexte}</span>
+            <textarea name="texte" className="champ sv-correction-champ" rows={4} maxLength={TEXTE_CONSIGNE_MAX} defaultValue={corr.texte ?? mon?.note ?? ''}
+              autoComplete="off" aria-describedby={`aide-texte-${c.cle}`} />
+            <span className="caption secondaire" id={`aide-texte-${c.cle}`}>{CORRECTION.aideTexte}</span>
           </label>
           <div className="dm-service-boutons">
             <button type="submit" name="verdict" value="a_corriger" className="bouton bouton-secondaire">{CARTE.envoyerCorrection}</button>

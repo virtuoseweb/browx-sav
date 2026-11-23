@@ -37,6 +37,9 @@ d'application) sont tranchés au §8. Aucun logo ni marque de tiers dans l'appli
 | `warning` | `#f5a623` | icône et bordure d'attention |
 | `warning-deep` | `#ab570a` | texte d'attention |
 | `warning-soft` | `#ffefcf` | fond d'attention |
+| `success` | `#1f9d55` | pastille et filet de succès, jamais du texte (3,49:1 sur blanc) |
+| `success-deep` | `#0a6b2b` | texte de succès (5,72:1 sur `success-soft`) |
+| `success-soft` | `#ddf3e4` | fond de succès |
 | `selection` | `#171717` sur `#f2f2f2` | sélection de texte |
 
 Dégradé de l'écran de connexion, un seul objet, ordre fixe : `#007cf0` → `#00dfd8`, `#7928ca` → `#ff0080`, `#ff4d4d` → `#f9cb28`.
@@ -191,6 +194,7 @@ Composants propres aux pages SAV et Relances (`app/(app)/business/chiffres.css`)
 | envoi, envoyé, réussi | `ink` sur `canvas-soft-2` | mode de flux, envoi parti |
 | exception, ambigu, attention | `warning-deep` sur `warning-soft` | motif d'exception, issue ambiguë |
 | échec, disjoncteur ouvert, arrêt | `error-deep` sur `error-soft` | refus, interrupteur d'arrêt |
+| succès (`.etat-succes`) | `success-deep` sur `success-soft`, pastille `success` | « Comme votre équipe » du Suivi du service ; toujours avec le glyphe ✓ et le mot, jamais la couleur seule |
 | annulé, clos | `body` sur `canvas-soft` | envoi annulé, dossier clos |
 
 ## 8. Arbitrages (manques du guide)

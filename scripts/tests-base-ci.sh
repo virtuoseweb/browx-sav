@@ -18,9 +18,11 @@
 # Faits de la demande (2026-11-23, préfixe fd, suite complète rejouée : 122 fichiers, 2115 tests passés = MIN_TOTAL) : fichier neuf store/migration-0067.test.ts 2 ; jobs/identite-passage.test.ts 5 (commande retrouvée par e-mail du corps, n° de suivi et téléphone de signature, aucune valeur écrite).
 # Suivi du service, lot S1 (2026-11-23, préfixe s1, suite complète rejouée : 123 fichiers, 2120 tests passés = MIN_TOTAL) : fichier neuf application/lib/suivi-base.spec.ts 5.
 # Rejeu par fil entier, lots R2 et R3 (2026-11-23, préfixe r23b, suite complète rejouée : 125 fichiers, 2138 tests passés = MIN_TOTAL ; migration 0068 appliquée sur chaque base) : fichiers neufs scripts/rapport-rejeu-fil.test.ts 9 (verdicts par le vrai juge, contrôle, service muet jamais vert, vrai stockage) et store/migration-0068.test.ts 9.
+# Suivi du service, lot S2 (2026-11-23, préfixe s2, fichiers ciblés seulement, suite complète non rejouée ; MIN_TOTAL 2132 = 2120 + 12) : fichiers neufs store/consignes.test.ts 8 et store/migration-0069.test.ts 3 ; application/lib/avis-action.spec.ts 6 (correction écrite par l'action, refus sans texte dans l'adresse).
+# Fusion R2, R3 et S2 : MIN_TOTAL 2150 = 2138 + 12.
 set -u
 
-MIN_TOTAL=2138
+MIN_TOTAL=2150
 # Plancher de tests passés PAR FICHIER, un pour chaque fichier trouvé (mesure du 2026-11-16, Postgres.app 18) ; un fichier sans plancher fait échouer le script.
 # Ajouter un fichier sur base = ajouter sa ligne ici (le message d'échec donne le nombre mesuré) et remonter MIN_TOTAL.
 plancher_de() {
@@ -31,7 +33,7 @@ plancher_de() {
     application/lib/chiffres-sav-lecture.spec.ts) echo 23 ;;
     application/lib/contrats-chiffres.spec.ts) echo 54 ;;
     application/lib/echanges-base.spec.ts) echo 8 ;;
-    application/lib/avis-action.spec.ts) echo 5 ;;
+    application/lib/avis-action.spec.ts) echo 6 ;;
     application/lib/categorie-jamais-perdue.spec.ts) echo 4 ;;
     application/lib/demandes-base.spec.ts) echo 13 ;;
     application/lib/droits-geste.spec.ts) echo 13 ;;
@@ -104,6 +106,7 @@ plancher_de() {
     store/campagnes.test.ts) echo 17 ;;
     store/categories.test.ts) echo 22 ;;
     store/chiffres-reglages.test.ts) echo 30 ;;
+    store/consignes.test.ts) echo 8 ;;
     store/conversations.test.ts) echo 32 ;;
     store/conversations-branchement.test.ts) echo 26 ;;
     store/conversations-levee.test.ts) echo 4 ;;
@@ -131,6 +134,7 @@ plancher_de() {
     store/migration-0066.test.ts) echo 2 ;;
     store/migration-0067.test.ts) echo 2 ;;
     store/migration-0068.test.ts) echo 9 ;;
+    store/migration-0069.test.ts) echo 3 ;;
     store/constats-lus.test.ts) echo 22 ;;
     store/juge-lignes.test.ts) echo 10 ;;
     store/ombre-humain.test.ts) echo 30 ;;

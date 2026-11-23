@@ -32,7 +32,8 @@ export async function traiterAvis(db: Db, auteur: string, f: FormData): Promise<
   if (!cartes.some((c) => cleDeCible(c.cible) === cleDeCible(cible))) return { url: retour('avis_refus=cible_inconnue'), dossierId, ecrit: false };
   const attendu = champ(f, 'attendu');
   try {
-    const issue = await ecrireAvis(db, { auteur, cible, verdict: champ(f, 'verdict'), attendu: attendu || null, note: champ(f, 'note') });
+    // Lot S2 : « Ce que vous auriez fait à la place » (`texte`) écrit la consigne de la personne, avec l'avis, dans la même transaction (store/revue-simulations.ts).
+    const issue = await ecrireAvis(db, { auteur, cible, verdict: champ(f, 'verdict'), attendu: attendu || null, note: champ(f, 'note'), texte: champ(f, 'texte') });
     return { url: retour(`avis=${issue}&avis_carte=${carte}`, `avis-${carte}`), dossierId, ecrit: true };
   } catch (e) {
     if (!(e instanceof RefusAvis)) throw e;

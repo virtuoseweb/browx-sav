@@ -284,6 +284,7 @@ export const REFUS_AVIS: Record<string, string> = {
   verdict_invalide: 'Choisissez « C’est juste » ou « À corriger ».',
   attendu_invalide: 'Dites ce qu’il aurait fallu faire.',
   note_invalide: 'La phrase est trop longue ou contient des coordonnées, un lien ou un numéro (commande, téléphone, code postal).',
+  texte_invalide: 'Votre texte n’a pas été enregistré : il dépasse 1 000 caractères ou contient une adresse, un lien ou un numéro (commande, téléphone, code postal). Réécrivez-le sans ces éléments.',
   non_autorise: 'Votre session n’a pas ce droit.',
 };
 export const REFUS_AVIS_INCONNU = 'Avis refusé. Réessayez dans une minute.';

@@ -484,6 +484,13 @@
       "when": 1798800000000,
       "tag": "0068_mesure_rejeu_fil",
       "breakpoints": true
+    },
+    {
+      "idx": 69,
+      "version": "7",
+      "when": 1798900000000,
+      "tag": "0069_consignes_cas_reference",
+      "breakpoints": true
     }
   ]
 }

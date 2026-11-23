@@ -19,9 +19,12 @@ export type LiensCartes = Record<'comme_equipe' | 'different' | 'attend' | 'bloq
 
 // Quatre cartes, deux par rangée au téléphone. Les demandes mises de côté sont dans la phrase, dans aucune carte.
 export function SyntheseSuiviVue({ s, liens, etat }: { s: SyntheseSuivi; liens: LiensCartes; etat: EtatEtape | null }) {
+  // Aucune demande sur la fenêtre et les filtres : l'état vide de la liste le dit, une seule fois ; jamais « 0 demande » au-dessus, ni quatre cartes
+  // à zéro, ni « sur 0 comparée » (reste du lot S1).
+  if (s.total === 0) return null;
   const p = s.parEtat;
   const cartes: { cle: keyof LiensCartes; titre: string; valeur: number; sous: string | null }[] = [
-    { cle: 'comme_equipe', titre: SUIVI.cartes.comme, valeur: p.comme_equipe, sous: SUIVI.cartes.commeSous(s.comparees) },
+    { cle: 'comme_equipe', titre: SUIVI.cartes.comme, valeur: p.comme_equipe, sous: s.comparees > 0 ? SUIVI.cartes.commeSous(s.comparees) : null },
     { cle: 'different', titre: SUIVI.cartes.different, valeur: p.different, sous: s.apresDifference > 0 ? SUIVI.cartes.differentSous(s.apresDifference) : null },
     { cle: 'attend', titre: SUIVI.cartes.attend, valeur: p.attend, sous: null },
     { cle: 'bloque', titre: SUIVI.cartes.bloque, valeur: p.bloque, sous: p.bloque > 0 ? SUIVI.cartes.bloqueSous : null },

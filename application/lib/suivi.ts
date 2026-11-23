@@ -73,8 +73,8 @@ export function etatPropre(f: FaitsEtape): { etat: EtatEtape; source: SourceEtat
   return { etat: 'pas_compare', source: 'service', arret: null };
 }
 
-// Ce qui manque quand le service laisse l'étape (mêmes causes que lib/simule.ts lireParcours) ; null s'il agit.
-function causeArret(d: DecisionSimulee): CauseArret | null {
+// Ce qui manque quand le service laisse l'étape (mêmes causes que lib/simule.ts lireParcours) ; null s'il agit. Lu aussi par « Ce qui manque » (lib/manques.ts).
+export function causeArret(d: DecisionSimulee): CauseArret | null {
   const g = genreSimule(d);
   if (g === 'attente') return 'attente';
   if (g === 'laisse') return d.moteur === 'valeur' ? 'valeurARenseigner' : d.moteur === 'nonValide' ? 'moteurNonValide' : raisonDeLaDecision(d);
