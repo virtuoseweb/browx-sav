@@ -31,6 +31,9 @@ describe('interrupteurs marche/arrêt des flux : rendu', () => {
     assert.match(decoder(carte(html, FLUX_REDACTION)), /coupe aussi les réponses rédigées par le service en essai et retire les modèles appris/);
     assert.equal(decoder(html).split('modèles appris').length - 1, 1);
   });
+  it('lot suites (Simon, 2026-11-23) : l’écran dit qu’un flux arrêté coupe aussi les messages suivants de ses conversations', () => {
+    assert.match(decoder(rendre(tous, false)), /ses demandes vont à l’équipe, les messages suivants de ses conversations aussi/);
+  });
 
   it('un interrupteur par flux : role switch, aria-checked, nom du flux, état en toutes lettres, position inverse postée', () => {
     const html = rendre({ ...tous, flux_2: 'arret' }, true);

@@ -1,0 +1,252 @@
+// Lot suites (S1 à S3, 2026-11-23) : étape suite du routeur (core/route.ts, core/suite.ts). Chemin réel : jobs/entree.ts analyserFil puis
+// construireEntree (réglages par `parcours.suite`, lecture du classifieur par `lectureSuite`), puis router. Données fictives (.test, .example, n° inventés).
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import type { FilGmail, MessageGmail } from '../connectors/gmail.ts';
+import { ETAT_SIMULE_VIDE, SANS_ETAT_STOCKE, analyserFil, construireEntree, etatApresRang, nosEnvois } from '../jobs/entree.ts';
+import { CONVERSATION_INITIALE } from './conversation.ts';
+import type { EtatStocke, FilAnalyse, ParametresEntree } from '../jobs/entree.ts';
+import { router } from './route.ts';
+import type { CommandeLue, ReclamationLue, Sortie, SortieClassifieur } from './route.ts';
+import type { LectureSuite, ReglagesSuite } from './suite.ts';
+
+const BOITE = 'sav@browx.example';
+const CLIENTE = 'cliente@exemple.test';
+const NUMERO = '#15400';
+const MAINTENANT = new Date('2026-11-10T10:00:00Z');
+const AR = 'mx.google.com;\r\n dkim=pass header.i=@exemple.test header.s=s1 header.b=AbCd;\r\n spf=pass smtp.mailfrom=cliente@exemple.test;\r\n ' +
+  'dmarc=pass (p=NONE) header.from=exemple.test';
+export const SUITE: ReglagesSuite = { envoi: 'ombre', toursMax: 6, leveeMoteur: true, leveeRedaction: true, fusion: true };
+
+let n = 0;
+function msg(p: { id?: string; de?: string; texte: string; date?: string; pj?: boolean }): MessageGmail {
+  const de = p.de ?? CLIENTE;
+  return {
+    id: p.id ?? `su${++n}`, labelIds: [], date: Date.parse(p.date ?? '2026-11-10T08:00:00Z'), entetes: de === CLIENTE ? { 'authentication-results': AR } : {},
+    de: { nom: de === CLIENTE ? 'Camille Fictive' : '', adresse: de }, repondreA: null, a: [], objet: 'Re: Votre commande', texte: p.texte, piecesJointes: p.pj ?? false,
+  };
+}
+function filDe(texte: string, avant?: string): FilAnalyse {
+  const f: FilGmail = { id: 'fil-suite', messages: [
+    ...(avant === undefined ? [] : [msg({ id: 'c0', texte: avant, date: '2026-11-04T08:00:00Z' })]),
+    msg({ id: 'nous', de: BOITE, date: '2026-11-05T08:00:00Z', texte: 'Notre réponse.' }), msg({ texte }),
+  ] };
+  const a = analyserFil(f, BOITE, nosEnvois({ messageIds: [], gmailIds: ['nous'] }));
+  assert.equal(a.type, 'retenu');
+  return (a as { fil: FilAnalyse }).fil;
+}
+export const classe = (intention: SortieClassifieur['intention'], passage: string, p: Partial<SortieClassifieur> = {}): SortieClassifieur => ({
+  intention, sousType: null, numero: '15400', langue: 'fr', mixed: false, precisionRequise: null, instructionDetectee: false, signaux: [], articlesCites: [],
+  passages: [passage], raisonSociale: null, ...p,
+});
+function commande(p: Partial<CommandeLue> = {}): CommandeLue {
+  return {
+    numero: NUMERO, etat: 40, etatsColis: [40], carrierCode: 'CHR_STD', colise: false, ageColisageMinJO: null, ageColisageMaxJO: null,
+    immobileJO: 2, changementEtatDate: true, colisSuivi: [], preuveTransporteur: true, creeeIlYaJours: 6, creeeIlYaJO: 4, expedieeIlYaJours: 5,
+    livreeIlYaJours: null, etatRelu: true, ecartParcelOrderLines: false, fulfillment: 'FULFILLED', retourExistant: false, remboursement: false,
+    annulee: false, articleRembourse: false, commandeIncomplete: false, articleRecuEgalLigneCommandee: false, lignes: null, casEnregistre: false,
+    emailIdentique: true, codePostal: null, raisonSociale: null, prenom: 'Camille', ...p,
+  };
+}
+interface Cas extends Partial<Omit<ParametresEntree, 'stocke'>> {
+  stocke?: Partial<EtatStocke>; texte: string; avant?: string; suite?: ReglagesSuite | null; lecture?: LectureSuite; ab?: SortieClassifieur | null;
+  reclamation?: ReclamationLue; cmd?: Partial<CommandeLue>; pj?: boolean;
+}
+export function decider(o: Cas): Sortie {
+  const { stocke, texte, avant, suite = SUITE, lecture, ab = null, reclamation, cmd, ...reste } = o;
+  return router(construireEntree({
+    fil: filDe(texte, avant), maintenant: MAINTENANT, passage: '11h', rang: 1, A: ab, B: ab, commandes: { [NUMERO]: commande(cmd) }, autresCommandes: [],
+    doublons: { autresFils: 0, elu: true }, numerosConnusBase: ['15400'], ...reste,
+    ...(suite === null ? {} : { parcours: { ...reste.parcours, suite } }), ...(lecture === undefined ? {} : { lectureSuite: lecture }),
+    stocke: { ...SANS_ETAT_STOCKE, modeleDejaEnvoye: 'T2', ...(reclamation === undefined ? {} : { reclamations: { [NUMERO]: reclamation } }), ...stocke },
+  }));
+}
+export const cle = (s: Sortie): string => `${s.route}>${s.routeAujourdhui}/${s.codeMessage ?? '-'}/${s.motif}`;
+
+const R = 'Bonjour, toujours rien reçu pour ma commande, où en est ma demande ?';
+const abR = classe('suivi_colis', 'toujours rien reçu pour ma commande', { numero: null });
+const N = 'Pouvez-vous me dire où se trouve mon colis 15400 ?';
+const abN = classe('suivi_colis', 'où se trouve mon colis 15400');
+const F1: ReclamationLue = { code: 'F1', mailDepuis: false, t66Envoye: false };
+const NOUVELLE: LectureSuite = { type: 'nouvelle_demande', source: 'ia' };
+const IMMOBILE = { immobileJO: 9 };
+const OUVERT = { reponseReclamation: true, clotureFormule: false };
+
+describe('étape suite : réglage coupé, sorties d\'avant à l\'identique (parité)', () => {
+  const CAS: Cas[] = [
+    { texte: 'Merci beaucoup !' }, { texte: R, ab: abR }, { texte: R, ab: abR, reclamation: F1 }, { texte: R, ab: abR, cmd: { remboursement: true } },
+    { texte: N, ab: abN, cmd: IMMOBILE }, { texte: N, ab: abN, cmd: IMMOBILE, stocke: { modeleDejaEnvoye: 'T10' } },
+    { texte: 'Le colis est arrivé chez la voisine, que dois-je faire pour la facture ?' }, { texte: 'Voici les photos.', pj: true },
+    { texte: 'Mon avocat vous écrira.', ab: abR },
+  ];
+  it('`parcours.suite` absent : aucune lecture de suite au diagnostic, et la même sortie qu\'avec une lecture du classifieur posée (ignorée)', () => {
+    for (const c of CAS) {
+      const sans = decider({ ...c, suite: null });
+      assert.equal(sans.diagnostic.suite, undefined, c.texte);
+      assert.notEqual(sans.motif.startsWith('suite_'), true, c.texte);
+      assert.deepEqual(decider({ ...c, suite: null, lecture: NOUVELLE }), sans, `lecture ignorée sans réglage : ${c.texte}`);
+    }
+  });
+  it('la suite vue sans le réglage rend la main comme avant (reponse_apres_modele), avec le réglage elle est traitée', () => {
+    assert.equal(cle(decider({ texte: N, ab: abN, cmd: IMMOBILE, suite: null })), 'exception>exception/-/reponse_apres_modele');
+    assert.equal(cle(decider({ texte: R, ab: abR, suite: null })), 'exception>exception/-/reponse_apres_modele');
+  });
+});
+
+describe('étape suite : chaque type', () => {
+  it('remerciement : rien à faire (clôture de formule, ou attente gardée), lu par la règle, jamais par l\'IA', () => {
+    const s = decider({ texte: 'Merci beaucoup !' });
+    assert.equal(s.route, 'aucune_action');
+    assert.deepEqual(s.diagnostic.suite, { type: 'remerciement', source: 'regle', issue: 'sans_action' });
+    // La règle prime sur une lecture contraire du classifieur.
+    assert.deepEqual(decider({ texte: 'Merci beaucoup !', lecture: NOUVELLE }).diagnostic.suite?.type, 'remerciement');
+  });
+  it('type inconnu (ni règle ni lecture) : motif interne suite_a_classer, jamais une route ; lecture `autre` : la main rendue comme avant', () => {
+    const t = 'Le colis est arrivé chez la voisine, que dois-je faire pour la facture ?';
+    assert.equal(cle(decider({ texte: t })), 'exception>exception/-/suite_a_classer');
+    const autre = decider({ texte: t, lecture: { type: 'autre', source: 'ia' } });
+    assert.equal(cle(autre), 'exception>exception/-/reponse_apres_modele');
+    assert.deepEqual(autre.diagnostic.suite, { type: 'autre', source: 'ia', issue: 'equipe' });
+  });
+  it('nouvelle demande : routage ordinaire sur la suite seule ; en ombre, la route du jour reste l\'exception ; `suite_envoi` à envoi, elle part', () => {
+    const ombre = decider({ texte: N, lecture: NOUVELLE, ab: abN, cmd: IMMOBILE, stocke: { modeleDejaEnvoye: 'T10' } });
+    assert.equal(cle(ombre), 'flux_1_C>exception/T2/colis_immobile_reclamation');
+    assert.deepEqual(ombre.diagnostic.suite, { type: 'nouvelle_demande', source: 'ia', issue: 'traitee' });
+    const envoi = decider({ texte: N, lecture: NOUVELLE, ab: abN, cmd: IMMOBILE, stocke: { modeleDejaEnvoye: 'T10' }, suite: { ...SUITE, envoi: 'envoi' } });
+    assert.equal(cle(envoi), 'flux_1_C>flux_1_C/T2/colis_immobile_reclamation');
+  });
+  it('invariant 2 : le modèle déjà envoyé dans le dossier n\'est jamais renvoyé (suite_meme_modele), même `suite_envoi` ouvert', () => {
+    for (const envoi of ['ombre', 'envoi'] as const) {
+      assert.equal(cle(decider({ texte: N, lecture: NOUVELLE, ab: abN, cmd: IMMOBILE, suite: { ...SUITE, envoi } })), 'exception>exception/-/suite_meme_modele');
+    }
+    // Historique du demandeur (autre fil) : même garde.
+    const hist = decider({ texte: N, lecture: NOUVELLE, ab: abN, cmd: IMMOBILE, stocke: { modeleDejaEnvoye: 'T10', historiqueEnvois: [{ modele: 'T2', ilYaJours: 3, numero: NUMERO } as never] } });
+    assert.equal(hist.motif, 'suite_meme_modele');
+  });
+  it('relance avec réclamation ouverte : T66 (table état du dossier) ; Futurlog a répondu : l\'équipe ; commande remboursée : l\'équipe', () => {
+    const t66 = decider({ texte: R, ab: abR, reclamation: F1, reglages: OUVERT });
+    assert.deepEqual([t66.codeMessage, t66.motif, t66.diagnostic.suite?.type], ['T66', 'reclamation_en_cours', 'relance']);
+    assert.notEqual(decider({ texte: R, ab: abR, reclamation: { ...F1, mailDepuis: true }, reglages: OUVERT }).codeMessage, 'T66');
+    assert.equal(cle(decider({ texte: R, ab: abR, cmd: { remboursement: true } })), 'exception>exception/-/suite_relance_rembourse');
+  });
+  it('relance sans réclamation : routage ordinaire, l\'état d\'aujourd\'hui décide (même modèle refusé)', () => {
+    assert.equal(decider({ texte: R, ab: abR, cmd: IMMOBILE }).motif, 'suite_meme_modele');
+    assert.equal(decider({ texte: R, ab: abR, cmd: IMMOBILE, stocke: { modeleDejaEnvoye: 'T10' } }).codeMessage, 'T2');
+  });
+});
+
+describe('plafond `suite_tours_max` (directive 4 : garde-fou des relances sans élément nouveau)', () => {
+  it('relance au plafond : l\'équipe ; nouvelle demande au même nombre de réponses : traitée (raison nouvelle, modèle différent)', () => {
+    const plein = { modeleDejaEnvoye: 'T10' as const, messagesSortants: 6 };
+    // messagesSortants vient du fil analysé : on le pose sur la sortie de filDe.
+    const fil = { ...filDe(R), messagesSortants: 6 };
+    assert.equal(decider({ texte: R, ab: abR, cmd: IMMOBILE, stocke: { modeleDejaEnvoye: plein.modeleDejaEnvoye }, fil }).motif, 'suite_plafond_tours');
+    const filN = { ...filDe(N), messagesSortants: 6 };
+    assert.equal(decider({ texte: N, ab: abN, lecture: NOUVELLE, cmd: IMMOBILE, stocke: { modeleDejaEnvoye: 'T10' }, fil: filN }).codeMessage, 'T2');
+    assert.equal(decider({ texte: R, ab: abR, cmd: IMMOBILE, stocke: { modeleDejaEnvoye: 'T10' }, fil: { ...filDe(R), messagesSortants: 5 } }).codeMessage, 'T2');
+    assert.equal(decider({ texte: R, ab: abR, cmd: IMMOBILE, stocke: { modeleDejaEnvoye: 'T10' }, fil: { ...filDe(R), messagesSortants: 5 }, suite: { ...SUITE, toursMax: 5 } }).motif, 'suite_plafond_tours');
+  });
+});
+
+describe('étape suite : ce qui reste à l\'équipe', () => {
+  it('menace lue sur la suite seule ; une menace du premier message n\'est pas relue sur un « merci »', () => {
+    assert.equal(decider({ texte: 'Mon avocat vous écrira.', ab: abR }).motif, 'menace');
+    assert.equal(decider({ texte: 'Merci beaucoup !', avant: 'Ma commande 15400 : mon avocat vous écrira.' }).route, 'aucune_action');
+  });
+  it('« huile d\'avocat » n\'est pas une menace (S0)', () => {
+    assert.notEqual(decider({ texte: 'Votre baume à l\'huile d\'avocat est-il vegan ?', lecture: NOUVELLE, ab: classe('autre_sav', 'baume à l\'huile d\'avocat', { numero: null }) }).motif, 'menace');
+  });
+  it('fil repris par une personne : gel, quelle que soit la suite', () => {
+    const f = decider({ texte: N, lecture: NOUVELLE, ab: abN, cmd: IMMOBILE, stocke: { modeleDejaEnvoye: 'T10' }, fil: { ...filDe(N), humain: true } });
+    assert.equal(f.route, 'exception');
+    assert.notEqual(f.diagnostic.suite?.issue, 'traitee');
+  });
+  it('consigne lue (instruction détectée) : l\'équipe', () => {
+    const s = decider({ texte: N, lecture: NOUVELLE, ab: classe('suivi_colis', 'où se trouve mon colis 15400', { instructionDetectee: true }), cmd: IMMOBILE, stocke: { modeleDejaEnvoye: 'T10' } });
+    assert.equal(s.route, 'exception');
+  });
+  it('flux coupé (`marche_<flux>`) : la suite de ce flux est coupée aussi', () => {
+    const ouvert = { ...SUITE, envoi: 'envoi' as const };
+    const s = decider({ texte: N, lecture: NOUVELLE, ab: abN, cmd: IMMOBILE, stocke: { modeleDejaEnvoye: 'T10' }, suite: ouvert, parcours: { fluxCoupes: ['flux_1'] } });
+    assert.deepEqual([s.route, s.routeAujourdhui, s.diagnostic.fluxCoupe], ['flux_1_C', 'exception', 'flux_1']);
+  });
+});
+
+// Fusion (directive de Simon du 2026-11-23) : un message mêlé de deux demandes reconnues par A et B, chacune routée seule vers un modèle distinct sans
+// action : UN message composé, en ombre (exception aujourd'hui, codes au diagnostic). Sinon : `mixed`, tout le message à l'équipe, comme avant.
+describe('fusion de deux demandes en un message', () => {
+  const M = 'Où en est mon colis 15400 ? Je souhaite aussi retourner les produits de la commande.';
+  const LIVRE = { etat: 90, etatsColis: [90], livreeIlYaJours: 2 };
+  const lnr = classe('livre_non_recu', 'Où en est mon colis 15400', { mixed: true });
+  const ret = classe('retractation', 'Je souhaite aussi retourner les produits', { mixed: true });
+  const deux = (o: Partial<Cas> = {}) => decider({ texte: M, ab: lnr, B: ret, lecture: NOUVELLE, cmd: LIVRE, ...o });
+  it('deux modèles distincts sans action : fusion en ombre (T7 et T3), route du jour exception', () => {
+    const s = deux();
+    assert.equal(cle(s), 'exception>exception/-/fusion_deux_demandes');
+    assert.deepEqual(s.diagnostic.fusion, { codes: ['T7', 'T3'], intentions: ['livre_non_recu', 'retractation'] });
+    assert.deepEqual(s.actions, []);
+  });
+  it('réglage de fusion coupé, ou étape suite coupée : `mixed` comme avant (parité)', () => {
+    const coupe = deux({ suite: { ...SUITE, fusion: false } });
+    assert.equal(coupe.motif, 'mixed');
+    assert.equal(coupe.diagnostic.fusion, undefined);
+    const sansSuite = deux({ suite: null, lecture: undefined });
+    assert.equal(sansSuite.motif, 'reponse_apres_modele', 'sans étape suite, la réponse après un modèle rend la main avant la classification');
+    assert.equal(sansSuite.diagnostic.fusion, undefined);
+  });
+  it('une partie qui rend la main (exception), la même lecture, un flux coupé ou un modèle déjà parti : tout le message à l\'équipe (`mixed`)', () => {
+    const suivi = classe('suivi_colis', 'Où en est mon colis 15400', { mixed: true });
+    assert.equal(deux({ ab: suivi }).motif, 'mixed', 'suivi en état 90 : exception pour cette partie');
+    assert.equal(deux({ ab: ret }).motif, 'mixed', 'A = B : une seule demande lue');
+    assert.equal(deux({ parcours: { fluxCoupes: ['flux_2'] } }).motif, 'mixed', 'flux de la rétractation coupé');
+    assert.equal(deux({ stocke: { modeleDejaEnvoye: 'T3' } }).motif, 'mixed', 'T3 déjà parti dans le dossier : invariant 2');
+  });
+  it('consigne lue dans un message mêlé : l\'équipe, jamais une fusion', () => {
+    assert.equal(deux({ B: { ...ret, instructionDetectee: true } }).motif, 'consigne_ia');
+  });
+});
+
+// Directive de Simon du 2026-11-23 : « jamais deux questions de suite » n'est plus un motif de rendre la main quand le routeur a lu et traité la suite.
+// Chemin réel de l'état simulé (jobs/entree.ts etatApresRang, le même que l'ombre) ; refus compté comme RESERVATION-REFUS-OMBRE.
+describe('conversation : une question de la raison nouvelle après une attente de la cliente', () => {
+  const AVANT = {
+    ...ETAT_SIMULE_VIDE, modeleDejaEnvoye: 'T16', messagesSortants: 1, envois: [{ code: 'T16', le: '2026-11-05T08:00:00.000Z' }],
+    conversation: { ...CONVERSATION_INITIALE, etape: 'attente_pieces' as const, attenteDe: 'cliente' as const, modeleAttendu: 'T16', demandeLe: '2026-11-05T08:00:00.000Z', echeanceLe: '2026-11-20T08:00:00.000Z' },
+  };
+  const T9 = { routeAujourdhui: 'modele_brow_x' as const, codeMessage: 'T9' as const, actions: [] };
+  const jouer = (sortie: Parameters<typeof etatApresRang>[1]) => {
+    const refus: string[] = [];
+    const etat = etatApresRang(AVANT, sortie, MAINTENANT, { relanceValidee: () => false, garde: true, refus: (m) => refus.push(m) });
+    return { refus, attendu: etat.conversation?.modeleAttendu ?? null };
+  };
+  it('suite traitée et envoyée : la question part (T9 attendu), aucun refus', () => {
+    assert.deepEqual(jouer({ ...T9, diagnostic: { suite: { type: 'nouvelle_demande', source: 'ia', issue: 'traitee' } } }), { refus: [], attendu: 'T9' });
+  });
+  it('sans étape suite (parité) ou suite rendue à l\'équipe : refus deux_questions comme avant', () => {
+    assert.deepEqual(jouer(T9), { refus: ['deux_questions'], attendu: null });
+    assert.deepEqual(jouer({ ...T9, diagnostic: { suite: { type: 'autre', source: 'ia', issue: 'equipe' } } }), { refus: ['deux_questions'], attendu: null });
+  });
+});
+
+// Réponse attendue : le flux reprend (n° donné dans un texte que la règle retenait) ; pièces annoncées sans pièce : l'attente continue. Étape coupée :
+// les sorties d'avant (reponse_hors_cadre, reponse_attendue_sans_piece).
+describe('réponse attendue : le flux reprend', () => {
+  const ATTENDUE: LectureSuite = { type: 'reponse_attendue', source: 'ia' };
+  const apresT6 = { modeleDejaEnvoye: 'T6', conversation: { attente: { modele: 'T6', commande: null }, auRepos: false } };
+  const T = 'Bonjour, désolée pour le retard de ma réponse, voici le numéro que vous m’avez demandé dans votre dernier message : la commande 15400, passée au début du mois de novembre pour le salon de coiffure de ma sœur.';
+  const abT = classe('livre_non_recu', 'la commande 15400', { numero: '15400' });
+  it('après T6, n° donné dans un long texte : lu « réponse attendue », la reprise du n° continue (plus reponse_hors_cadre) ; coupée : reponse_hors_cadre', () => {
+    const lu = decider({ texte: T, ab: abT, lecture: ATTENDUE, stocke: apresT6, cmd: { etat: 90, etatsColis: [90], livreeIlYaJours: 2 } });
+    // Texte de plus de 25 mots (R3) : la reprise d'avant le retenait ; lu « réponse attendue », le flux 4 reprend sur le n° donné, en ombre.
+    assert.equal(cle(lu), 'flux_4>exception/T7/livre_non_recu_verifications');
+    assert.equal(lu.diagnostic.suite?.type, 'reponse_attendue');
+    assert.equal(decider({ texte: T, ab: abT, suite: null, stocke: apresT6, cmd: { etat: 90, etatsColis: [90], livreeIlYaJours: 2 } }).motif, 'reponse_hors_cadre');
+    assert.equal(decider({ texte: T, ab: abT, lecture: { type: 'autre', source: 'ia' }, stocke: apresT6, cmd: { etat: 90, etatsColis: [90], livreeIlYaJours: 2 } }).motif, 'reponse_hors_cadre');
+  });
+  it('après T4, pièces annoncées sans pièce : l\'attente continue (suite_attente_continue, en ombre) ; coupée : reponse_attendue_sans_piece', () => {
+    const apresT4 = { modeleDejaEnvoye: 'T4', conversation: { attente: { modele: 'T4', commande: NUMERO }, auRepos: false } };
+    const P = 'Je vous envoie les photos demain matin, je ne suis pas chez moi ce soir.';
+    assert.equal(cle(decider({ texte: P, lecture: ATTENDUE, stocke: apresT4 })), 'aucune_action>exception/-/suite_attente_continue');
+    assert.equal(decider({ texte: P, suite: null, stocke: apresT4 }).motif, 'reponse_attendue_sans_piece');
+  });
+});

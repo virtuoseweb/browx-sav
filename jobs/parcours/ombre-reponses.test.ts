@@ -152,7 +152,9 @@ describe('positions de réponse : version du passage, T66 au passage et à l\'om
       await h.horloge.avancer(1_800_000);
       equipe(m, fil, cliente, 'e1');
       await h.horloge.avancer(1_800_000);
-      suite(m, fil, '29602');
+      // S0 (lot suites, 2026-11-23) : le rang 2 se lit sur la suite seule, comme le passage de référence (`suite(m, fil)`) : le classifieur ne voit
+      // plus le premier message recollé, donc pas son n° ; le n° reste connu par les messages d'avant (numerosConnusRejeu).
+      suite(m, fil);
       await h.horloge.avancer(1_800_000);
       equipe(m, fil, cliente, 'e2');
       await h.horloge.aller(creneauSuivant(new Date(), 11));
@@ -295,7 +297,9 @@ describe('positions de réponse : version du passage, T66 au passage et à l\'om
       await h.horloge.avancer(1_800_000);
       equipe(m, fil, cliente, 'e1');
       await h.horloge.avancer(1_800_000);
-      suite(m, fil, '29604');
+      // S0 (lot suites, 2026-11-23) : le rang 2 se lit sur la suite seule, comme le passage de référence (`suite(m, fil)`) : le classifieur ne voit
+      // plus le premier message recollé, donc pas son n° ; le n° reste connu par les messages d'avant (numerosConnusRejeu).
+      suite(m, fil);
       await h.horloge.avancer(1_800_000);
       equipe(m, fil, cliente, 'e2');
       await h.horloge.aller(creneauSuivant(new Date(), 11));

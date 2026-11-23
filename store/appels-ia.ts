@@ -85,6 +85,7 @@ export function appelsDesComptes(comptes: Readonly<Record<string, number>>): App
     ...a_('enquete', MODELE_ENQUETE_COUTS, jetonsDes(comptes, 'enquete_jetons')),
     ...a_('enquete', MODELE_ENQUETE_COUTS, jetonsDes(comptes, 'proposition_jetons')),
     ...a_('pieces', MODELE_PIECES_COUTS, jetonsDes(comptes, 'pieces_cout_en_echec_jetons')),
+    ...a_('suite', MODELE_TRI_B, jetonsDes(comptes, 'jetons_suite')), // lot suites : classifieur de suite, même modèle que B
   ];
 }
 

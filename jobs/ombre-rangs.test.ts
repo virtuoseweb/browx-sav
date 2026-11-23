@@ -34,7 +34,8 @@ describe('rangsDuFil', () => {
     const { rangs, horsRang } = rangsDuFil(lu, BOITE);
     assert.equal(horsRang, 0);
     assert.deepEqual(rangs.map((r) => [r.rang, r.reponseId, r.contexteEquipeRetire, r.ouvert ?? false]), [[1, 'e1', false, false], [2, null, true, true]]);
-    assert.deepEqual(ids(rangs[1]!.fil), ['c1', 'c2', 'c3']);
+    assert.deepEqual(ids(rangs[1]!.fil), ['c2', 'c3']); // S0 : la suite seule (c1 est dans anterieurs)
+    assert.deepEqual(rangs[1]!.anterieurs!.map((m) => m.id), ['c1']);
     assert.equal(rangs[1]!.reponseLe, null);
   });
 
@@ -53,15 +54,32 @@ describe('rangsDuFil', () => {
     assert.deepEqual([rangs.length, horsRang, rangs.some((r) => r.ouvert === true)], [RANG_MAX, 1, false]);
   });
 
-  it('trois échanges : trois rangs, dernier message de la cliente distinct à chaque rang, aucun message de l\'équipe dans les rangs 2 et 3, tous ceux de la cliente gardés', () => {
+  it('trois échanges : trois rangs, dernier message de la cliente distinct à chaque rang, aucun message de l\'équipe dans les rangs 2 et 3, la suite seule (S0), les messages d\'avant à part', () => {
     const lu = fil(c('c1'), e('e1'), c('c2'), e('e2'), c('c3'), e('e3'));
     const { rangs } = rangsDuFil(lu, BOITE);
     assert.deepEqual(rangs.map((r) => r.rang), [1, 2, 3]);
     assert.deepEqual(rangs.map((r) => r.reponseId), ['e1', 'e2', 'e3']);
-    assert.deepEqual(rangs.map((r) => ids(r.fil)), [['c1'], ['c1', 'c2'], ['c1', 'c2', 'c3']]);
+    assert.deepEqual(rangs.map((r) => ids(r.fil)), [['c1'], ['c2'], ['c3']]);
+    assert.deepEqual(rangs.map((r) => (r.anterieurs === undefined ? null : ids({ id: 'f1', messages: r.anterieurs }))), [null, ['c1'], ['c1', 'c2']]);
     assert.deepEqual(rangs.map((r) => r.contexteEquipeRetire), [false, true, true]);
     for (const r of rangs) assert.ok(!r.fil.messages.some((m) => deNotreCote(m, BOITE)), `rang ${r.rang} sans message de l'équipe`);
     assert.deepEqual(rangs.map((r) => r.fil.messages.at(-1)!.id), ['c1', 'c2', 'c3'], 'message décidé distinct par rang');
+  });
+
+  // S0 (lot suites, 2026-11-23) : un rang > 1 se juge sur la SUITE seule, comme un vrai passage (unité R1 = messages de la cliente après notre dernier
+  // message). Avant le correctif, le fil d'un rang k ôtait les messages de l'équipe sans couper : analyserFil n'y trouvait aucun message de l'équipe
+  // (t = -1) et l'unité lue recollait le premier message à la suite (menace, mixed, pièces du rang 1 jugés de nouveau).
+  it('S0 : l\'unité lue d\'un rang 2 est la suite seule, jamais le premier message recollé ; les n° des messages d\'avant restent connus', async () => {
+    const { analyserFil } = await import('./entree.ts');
+    const lu = fil(c('c1', { texte: 'Bonjour, ma commande 15400 : mon avocat vous écrira.' }), e('e1'), c('c2', { objet: 'Re: Ma commande', texte: 'Merci beaucoup !' }), e('e2'));
+    const { rangs } = rangsDuFil(lu, BOITE);
+    const a = analyserFil(rangs[1]!.fil, BOITE);
+    assert.equal(a.type, 'retenu');
+    if (a.type !== 'retenu') return;
+    assert.deepEqual(a.fil.messages.map((m) => m.texte), ['Merci beaucoup !'], 'suite seule');
+    assert.equal(a.fil.objet, 'Re: Ma commande');
+    assert.deepEqual(rangs[1]!.anterieurs!.map((m) => m.id), ['c1'], 'messages de la cliente d\'avant la réponse précédente, gardés à part (n° connus)');
+    assert.equal(rangs[0]!.anterieurs, undefined);
   });
 
   it('deux réponses de suite sans message de la cliente entre elles : un seul rang (même simulation, jamais en double)', () => {

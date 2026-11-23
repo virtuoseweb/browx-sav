@@ -118,6 +118,15 @@ const MOTIFS: Record<string, string> = {
   moins_de_3_mots: 'Message trop court',
   reponse_attendue_sans_piece: 'Pièces attendues, réponse sans pièce',
   reponse_apres_modele: 'Réponse à un de nos messages',
+  // Lot suites (2026-11-23, core/suite.ts) : message suivant d'une conversation, lu par le service ; suite_a_classer est une étape interne.
+  suite_a_classer: 'Message suivant : étape interne',
+  suite_remerciement: 'Message suivant : un merci, rien à faire',
+  suite_remerciement_en_attente: 'Message suivant : un merci, l’attente continue',
+  suite_attente_continue: 'Message suivant : pièces annoncées',
+  suite_meme_modele: 'Message suivant : même réponse déjà envoyée',
+  suite_plafond_tours: 'Message suivant : relance au plafond',
+  suite_relance_rembourse: 'Message suivant : relance, déjà remboursé',
+  fusion_deux_demandes: 'Deux demandes : une seule réponse (essai)',
   // Réclamation ouverte (série 5, T66) : point d'avancement envoyé une fois, ou la demande revient à l'équipe.
   reclamation_en_cours: 'Réclamation en cours : point d’avancement',
   reclamation_deja_repondue: 'Réclamation déjà répondue une fois',

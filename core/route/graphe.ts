@@ -227,6 +227,20 @@ export const GRAPHE: readonly Etape[] = [
         sorties: [x('reponse_apres_modele', '§4 ligne réponse après un autre modèle')],
         aussi: 'après T2, T5, T8 ou T66 : seulement après l\'identité, sans réclamation pour ce n°',
       },
+      // Étape suite (lot suites, Simon, 2026-11-23, core/suite.ts) : réglage `suite_active` ; coupé, aucun de ces nœuds ne sort.
+      { id: 'suite-a-classer', condition: 'Suite : type à lire par le classifieur de suite (motif interne)', sorties: [x('suite_a_classer', 'suite, lecture de la suite')] },
+      {
+        id: 'suite-remerciement', condition: 'Suite : remerciement, rien à faire', sorties: [rien('suite_remerciement', 'suite, remerciement')],
+      },
+      {
+        id: 'suite-remerciement-attente', condition: 'Suite : remerciement pendant une attente, l\'attente continue',
+        sorties: [rien('suite_remerciement_en_attente', 'suite, remerciement (attente)')],
+        aussi: 'pièces attendues, réponse sans pièce lue « remerciement »',
+      },
+      { id: 'suite-attente-continue', condition: 'Suite : pièces annoncées, l\'attente continue', sorties: [rien('suite_attente_continue', 'suite, pièces annoncées (attente)')] },
+      { id: 'suite-relance-rembourse', condition: 'Suite : relance, commande déjà remboursée (T44 inactif)', sorties: [x('suite_relance_rembourse', 'suite, relance (table état du dossier)')] },
+      { id: 'suite-meme-modele', condition: 'Suite : ce modèle est déjà parti dans ce dossier', sorties: [x('suite_meme_modele', 'suite, invariant 2')], gardeFou: 'idempotence' },
+      { id: 'suite-plafond', condition: 'Suite : relance au plafond de réponses du fil (suite_tours_max)', sorties: [x('suite_plafond_tours', 'suite, invariant 4')], gardeFou: 'idempotence' },
     ],
   },
   {
@@ -239,6 +253,7 @@ export const GRAPHE: readonly Etape[] = [
       { id: 'intention-inconnue', condition: 'Intention hors de la liste', sorties: [x('intention_inconnue', '§2 étape 4')], gardeFou: 'liste_fermee' },
       { id: 'preuve-invalide', condition: 'Passages cités absents du message', sorties: [x('preuve_invalide', '§2 étape 4')], gardeFou: 'preuve' },
       { id: 'mixed', condition: 'Message mixte', sorties: [x('mixed', '§2 étape 7, R1')] },
+      { id: 'fusion', condition: 'Deux demandes, deux modèles distincts sans action : un message (ombre)', sorties: [x('fusion_deux_demandes', 'fusion, directive du 2026-11-23')] },
       { id: 'langue-ab', condition: 'Langue de A ou B différente du détecteur', sorties: [x('langue_non_concordante', '§2 étape 1')] },
       {
         id: 'divergence-lnr',

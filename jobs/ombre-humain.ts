@@ -53,11 +53,17 @@ import { ecrireIntentionOmbre } from '../store/sous-categories.ts';
 import type { SourceOmbre } from '../store/schema-ombre.ts';
 import { borne200, codesBornes, ecrireSimulation, etatsSimules, fermerRangOuvert, motifTexteBorne, rangsOuverts, rangsSimules } from '../store/simulations.ts';
 import type { LigneSimulation } from '../store/simulations.ts';
-import type { FilGmail } from '../connectors/gmail.ts';
-import { etatApresRang, etatSimuleLu, faitsNonDates } from './entree.ts';
+import type { FilGmail, MessageGmail } from '../connectors/gmail.ts';
+import { analyserFil, etatApresRang, etatSimuleLu, faitsNonDates, numerosCites } from './entree.ts';
 import type { FaitsEcheanceSimulee } from './entree.ts';
 import type { EtatSimule, PaireObservation } from './entree.ts';
 import { rangsDuFil } from './ombre-rangs.ts';
+
+// S0 (lot suites) : n° cités par la cliente avant la suite d'un rang > 1 (extracteur strict, comme numerosCites), jamais son texte. Fil illisible : aucun.
+function numerosAnterieurs(anterieurs: MessageGmail[], filId: string, boite: string): string[] {
+  const a = analyserFil({ id: filId, messages: anterieurs }, boite);
+  return a.type === 'retenu' ? numerosCites(a.fil, null, null) : [];
+}
 import type { RangFil } from './ombre-rangs.ts';
 import { creneauParis, executerPassage, lireConfig, parametresDesReglages, sourcesReelles, versionDuRouteur } from './passage.ts';
 import type { Sources, Stockage } from './passage.ts';
@@ -251,6 +257,8 @@ export function stockageOmbre(e: EcrivainOmbre, c: ContexteOmbre): Stockage {
         texteInattendu: d.sortie.motif === 'piece_jointe_inattendue' && diag.texteInattendu !== undefined
           ? { route: diag.texteInattendu.route, motif: motifTexteBorne(diag.texteInattendu.motif), lu: diag.texteInattendu.lu } : null,
         etatSimule: etatApres, faitsNonDates: faitsNonDates(c.faitsLus?.get(d.filId) ?? true, messageLe, c.maintenant ?? new Date()),
+        // Lot suites (migration 0063) : la lecture de la suite, en codes ; seulement au rang > 1 (contrainte `simulations_suite`).
+        ...(diag.suite !== undefined && c.rang.rang > 1 ? { suiteType: diag.suite.type, suiteSource: diag.suite.source, suiteIssue: diag.suite.issue } : {}),
       });
       if (simulee) c.ecrites.simulations += 1;
       c.etatsSimules?.set(c.rang.rang, etatApres);
@@ -521,6 +529,7 @@ async function executerOmbreVerrouillee(d: DepsOmbre, o: OptionsResolues, sortie
         const r = await executerPassage(sourcesOmbre(base, [cible], reponses, rang), stockage, {
           boite: d.boite, maintenant, curseur: null, passageId, passage: creneauParis(maintenant), versionRouteur: versionOmbre, mode: 'ombre',
           modesFlux: {}, rejeu: 1, plafond: 1, journal: d.journal, etatSimule: precedent, faitsLus: (filId, lus) => faitsLus.set(filId, lus),
+          ...(rang.anterieurs === undefined ? {} : { numerosConnusRejeu: numerosAnterieurs(rang.anterieurs, cible.filId, d.boite) }),
           // Mêmes réglages de décision que le passage (R10B-OMBRE-REGLAGE) ; `moteur_envoi` ne change que la date d'envoi, que l'ombre ne pose jamais (moteur `ombre`, sans `envoi`).
           ...(reglages === undefined ? {} : parametresDesReglages(reglages)),
           lecturePieces: {

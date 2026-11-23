@@ -3,9 +3,11 @@
 //
 // Rang 1 : le fil coupé avant la première réponse de l'équipe, exactement `couperAvantReponse` (jobs/entree.ts).
 // Rang k > 1 : le routeur ne simule pas un fil déjà repris par l'équipe (tout message de l'équipe pose HUMAIN, jobs/entree.ts analyserFil). Le fil lu
-// est donc celui d'avant la k-ième réponse, SANS les messages de l'équipe : le routeur voit tous les messages de la cliente jusqu'à cette réponse
-// (un n° de commande donné plus tôt reste lu), mais jamais ce que l'équipe a écrit avant. Chaque simulation le dit (`contexteEquipeRetire`) et la
-// carte l'annonce : « simulé sans vos réponses précédentes ».
+// est donc celui d'avant la k-ième réponse, SANS les messages de l'équipe, et réduit à la SUITE : les messages de la cliente écrits après la réponse
+// précédente (S0, lot suites, 2026-11-23 : avant, tous ses messages depuis le début étaient lus, et l'unité recollait le premier message à la suite ;
+// un vrai passage ne lit que les messages après notre dernier message, R1). Les messages d'avant (`anterieurs`) ne sont plus lus comme texte : l'ombre
+// n'en tire que les n° cités, rendus comme n° connus de la cliente (R4), ce qu'un vrai passage lit en base. Chaque simulation le dit
+// (`contexteEquipeRetire`) et la carte l'annonce : « simulé sans vos réponses précédentes ».
 // Une réponse de l'équipe ne fait un rang que si la cliente a écrit (un message qui compte comme demande) depuis la réponse précédente : deux
 // réponses de suite donnent la même simulation, une seule est faite. Au-delà de RANG_MAX, les réponses sont comptées, jamais simulées.
 import type { FilGmail, MessageGmail } from '../connectors/gmail.ts';
@@ -20,6 +22,7 @@ export interface RangFil {
   contexteEquipeRetire: boolean;
   ouvert?: true; // la cliente a écrit après la dernière réponse de l'équipe : aucune réponse associée (pas encore)
   fil: FilGmail; // le fil que le routeur lit pour ce rang
+  anterieurs?: MessageGmail[]; // rang > 1 : messages de la cliente d'avant la réponse précédente (n° connus seulement, jamais lus comme texte)
 }
 export interface RangsDuFil {
   rangs: RangFil[];
@@ -42,6 +45,11 @@ export function rangsDuFil(lu: FilGmail, boite: string): RangsDuFil {
   const rangs: RangFil[] = [{ rang: 1, reponseId: identifiant(premiere.id), reponseLe: new Date(premiere.date), contexteEquipeRetire: false, fil: coupe }];
   let horsRang = 0;
   let demandeDepuis = false; // la cliente a écrit depuis la réponse précédente
+  let debut = coupe.messages.length + 1; // premier message après la réponse précédente
+  const suite = (fin: number) => ({
+    fil: { ...lu, messages: ms.slice(debut, fin).filter((x) => !deNotreCote(x, boite)) },
+    anterieurs: ms.slice(0, debut).filter((x) => !deNotreCote(x, boite)),
+  });
   for (let i = coupe.messages.length + 1; i < ms.length; i++) {
     const m = ms[i]!;
     if (!deNotreCote(m, boite)) {
@@ -51,16 +59,14 @@ export function rangsDuFil(lu: FilGmail, boite: string): RangsDuFil {
     if (!demandeDepuis) continue;
     demandeDepuis = false;
     if (rangs.length >= RANG_MAX) { horsRang += 1; continue; }
-    rangs.push({
-      rang: rangs.length + 1, reponseId: identifiant(m.id), reponseLe: new Date(m.date), contexteEquipeRetire: true,
-      fil: { ...lu, messages: ms.slice(0, i).filter((x) => !deNotreCote(x, boite)) },
-    });
+    rangs.push({ rang: rangs.length + 1, reponseId: identifiant(m.id), reponseLe: new Date(m.date), contexteEquipeRetire: true, ...suite(i) });
+    debut = i + 1;
   }
   // Rang ouvert : la cliente a écrit après la dernière réponse de l'équipe. Le fil lu est celui sans les messages de l'équipe, jusqu'à ce dernier message ;
   // aucune réponse associée (rang ≥ 2 puisqu'une réponse précède : `simulations_contexte`). Au-delà de RANG_MAX il est compté comme les réponses.
   if (demandeDepuis) {
     if (rangs.length >= RANG_MAX) horsRang += 1;
-    else rangs.push({ rang: rangs.length + 1, reponseId: null, reponseLe: null, contexteEquipeRetire: true, ouvert: true, fil: { ...lu, messages: ms.filter((x) => !deNotreCote(x, boite)) } });
+    else rangs.push({ rang: rangs.length + 1, reponseId: null, reponseLe: null, contexteEquipeRetire: true, ouvert: true, ...suite(ms.length) });
   }
   return { rangs, horsRang };
 }

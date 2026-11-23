@@ -997,6 +997,7 @@ const FERMES: ReglagesRouteur = {
 const DEFAUTS: ReglagesRouteur = {
   ...FERMES, piecesOuvertes: true, brouillonsOuverts: ['T19', 'T20', 'T21', 'T22'], fluxCoupes: [], suitePiecesSansValidation: true, valeursRenseignees: {},
   leveesMoteur: [], // moteur partout (2026-11-23) : absent = aucune levée
+  suite: { envoi: 'ombre', toursMax: 6, leveeMoteur: true, leveeRedaction: true, fusion: true }, // lot suites (2026-11-23) : absent = actif en ombre
 };
 describe('ombre : réglages de décision de la vague 3 (R10B-OMBRE-REGLAGE)', () => {
   const AUTH = { 'authentication-results': 'mx.google.com; dmarc=pass (p=NONE) header.from=exemple.test' };
@@ -1596,8 +1597,13 @@ describe('route d\'ombre sur Postgres (depsReelles, vrai stockage)', { skip: URL
     for (const [cle, valeur] of OUVERTS) await base.db.insert(s.parametres).values({ cle, valeur });
     assert.deepEqual(await lireReglagesDuRouteur(base.db), {
       piecesOuvertes: false, manqueParLignes: true, renvoiSurManque: true, moteurEnvoi: true, brouillonsOuverts: ['T21', 'T22'], reglagesReponses: { reponseReclamation: true, clotureFormule: true },
-      fluxCoupes: [], suitePiecesSansValidation: true, valeursRenseignees: {}, leveesMoteur: [],
+      fluxCoupes: [], suitePiecesSansValidation: true, valeursRenseignees: {}, leveesMoteur: [], suite: DEFAUTS.suite,
     });
+    // Lot suites : `suite_active` coupé : null (sorties d'avant) ; `suite_envoi` illisible : ombre (jamais un envoi supposé).
+    await base.db.insert(s.parametres).values({ cle: 'suite_envoi', valeur: 'tout' });
+    assert.equal((await lireReglagesDuRouteur(base.db)).suite!.envoi, 'ombre');
+    await base.db.insert(s.parametres).values({ cle: 'suite_active', valeur: 'non' });
+    assert.equal((await lireReglagesDuRouteur(base.db)).suite, null);
     // Moteur partout : levées posées lues ; une valeur illisible est lue fermée (aucune levée), jamais supposée ouverte.
     await base.db.insert(s.parametres).values({ cle: 'moteur_levees', valeur: 'numero_introuvable,piece_neutre' });
     assert.deepEqual((await lireReglagesDuRouteur(base.db)).leveesMoteur, ['numero_introuvable', 'piece_neutre']);

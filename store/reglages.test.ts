@@ -71,6 +71,8 @@ describe('réglages de l\'application : clés et valeurs', () => {
       'moteur_levees',
       // Voie C (Simon, 2026-11-23) : mesure de la rédaction en ombre (absente = active), envoi (`ombre` ; `envoi` : Simon, panneau), plafond du jour.
       'redaction_ombre_active', 'redaction_envoi', 'redaction_max_jour', 'modeles_appris_actifs', 'modeles_appris_max',
+      // Lot suites (Simon, 2026-11-23) : étape suite (absente = active en ombre), envoi (`ombre` ; `envoi` : administration, panneau), plafond, levées, fusion.
+      'suite_active', 'suite_envoi', 'suite_tours_max', 'suite_levee_moteur', 'suite_levee_redaction', 'suite_fusion_active',
     ]);
     assert.ok(FLUX.includes('precision') && FLUX.includes('flux_4'));
   });
@@ -317,6 +319,10 @@ describe('sens de sûreté : ce qui arrête est permis à tous, ce qui peut fair
       ['redaction_envoi', null, 'envoi', 'depart'], ['redaction_envoi', 'envoi', 'ombre', 'arret'],
       ['redaction_max_jour', null, '29', 'arret'], ['redaction_max_jour', null, '31', 'depart'], ['redaction_max_jour', 'x', '1', 'depart'],
       ['modeles_appris_actifs', null, 'non', 'arret'], ['modeles_appris_actifs', 'non', 'oui', 'depart'], ['modeles_appris_max', null, '3', 'arret'], ['modeles_appris_max', null, '8', 'depart'],
+      // Lot suites : couper une étape, revenir à l'ombre, baisser le plafond = arrêt ; l'inverse = départ.
+      ...['suite_active', 'suite_levee_moteur', 'suite_levee_redaction', 'suite_fusion_active'].flatMap((c): [string, string | null, string, 'arret' | 'depart'][] => [[c, null, 'non', 'arret'], [c, 'non', 'oui', 'depart']]),
+      ['suite_envoi', null, 'envoi', 'depart'], ['suite_envoi', 'envoi', 'ombre', 'arret'],
+      ['suite_tours_max', null, '5', 'arret'], ['suite_tours_max', null, '7', 'depart'], ['suite_tours_max', 'x', '1', 'depart'],
     ];
     for (const f of FLUX) {
       cas.push([`mode_${f}`, 'envoi', 'ombre', 'arret'], [`mode_${f}`, null, 'brouillon', 'depart'], [`mode_${f}`, null, 'envoi', 'depart']);

@@ -24,7 +24,7 @@ export function InterrupteursFlux({ marche, admin, action, message = null }: Pro
       <div className="entete-section">
         <h2 className="display-sm" id="interrupteurs">Marche et arrêt des flux</h2>
       </div>
-      <p className="secondaire marge-nulle">Un flux arrêté ne prépare plus rien : ses demandes vont à l&apos;équipe, la réponse calculée reste visible en ombre. Arrêter : toute l&apos;équipe. Remettre en marche : administration.</p>
+      <p className="secondaire marge-nulle">Un flux arrêté ne prépare plus rien : ses demandes vont à l&apos;équipe, les messages suivants de ses conversations aussi, la réponse calculée reste visible en ombre. Arrêter : toute l&apos;équipe. Remettre en marche : administration.</p>
       <ul className="interrupteurs">
         {Object.entries(marche).map(([flux, position]) => {
           const nom = libelleFlux(flux);

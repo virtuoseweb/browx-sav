@@ -37,7 +37,10 @@ import {
 import { lienSuiviConforme } from './route/lien-suivi.ts';
 import { contexteDesPieces, estCodeOuvrablePiece, issueDesPieces, vetoPieceNonDemandee, vetoPieceSansCode } from './route/pieces.ts';
 import { compterMots, jetons, motif, plier, contient, positions } from './route/texte.ts';
-import { couperFlux, FLUX_DU_CODE } from './flux.ts';
+import { couperFlux, FLUX_DU_CODE, fluxDeDecision } from './flux.ts';
+import { CONVERSATION_INITIALE, lireReponse } from './conversation.ts';
+import { decisionRelance, memeModele, plafondAtteint, typeParRegle } from './suite.ts';
+import type { IssueSuite, SourceSuite, TypeSuite } from './suite.ts';
 import { CODES_TABLE_LEVEE, INTENTIONS, MESSAGES_ATTENTE, MODELES, brouillonFerme, NATURE_APRES_T9, PAYS_UE, SIGNAUX, SOUS_TYPES_LUS } from './route/types.ts';
 import type {
   AutreCommande,
@@ -434,13 +437,19 @@ function passagesValides(c: SortieClassifieur, parties: string[]): boolean {
 // Parties de l'unité où une citation doit se trouver (R1, R12 a) : l'objet sans préfixe (hors formulaire et notification), le message
 // d'origine en attente de précision, les messages.
 function partiesDeLUnite(e: Entree, objetSansPrefixe: string, objetNotification: boolean): string[] {
-  const objetDansUnite = e.canal !== 'formulaire' && objetSansPrefixe.trim() !== '' && !objetNotification;
+  // Étape suite : une nouvelle demande se lit sur la suite seule ; l'objet « Re: … » est celui de la première demande (S3, lot suites).
+  const objetDansUnite = e.canal !== 'formulaire' && objetSansPrefixe.trim() !== '' && !objetNotification && !nouvelleDemandeDeSuite(e);
   return [
     ...(objetDansUnite ? [objetSansPrefixe] : []),
     ...(e.fil.etat === 'EN_ATTENTE_PRECISION' && e.fil.messageOrigine ? [e.fil.messageOrigine] : []),
     ...e.messages.map((m) => m.texte),
   ];
 }
+
+// Étape suite (lot suites, core/suite.ts) : la suite d'une conversation où le service a déjà écrit (un envoi du fil, ou un modèle déjà envoyé), réglages posés.
+export const estSuite = (e: Entree): boolean => e.contexte.suite !== undefined && (e.fil.messagesSortants >= 1 || e.fil.modeleDejaEnvoye !== null);
+// Une suite typée `nouvelle_demande` par le classifieur de suite (jamais par règle : aucune règle ne la rend) : routage ordinaire sur la suite seule.
+const nouvelleDemandeDeSuite = (e: Entree): boolean => estSuite(e) && e.lectureSuite?.type === 'nouvelle_demande';
 
 // Sous-raison d'une preuve invalide, pour le seul compteur du passage (jamais de texte client) : code fermé.
 function sousRaisonPreuve(c: SortieClassifieur, parties: string[]): string | null {
@@ -526,6 +535,22 @@ export function router(e: Entree): Sortie {
   return couperFlux(routerSansInterrupteur(e), e.contexte.fluxCoupes);
 }
 
+// Chaque demande routée seule (A = B = sa lecture, sans `mixed`), flux coupés compris : admissible si elle donne un modèle, sans action ni urgence ni
+// variante, et les deux modèles diffèrent. Le même modèle déjà parti dans le dossier est refusé par la garde de la suite (invariant 2) de chaque routage.
+function fusionDeDeuxDemandes(e: Entree, A: SortieClassifieur, B: SortieClassifieur): NonNullable<Diagnostic['fusion']> | null {
+  const seule = (c: SortieClassifieur): Sortie => {
+    const lu = { ...c, mixed: false };
+    return couperFlux(routerSansInterrupteur({ ...e, A: lu, B: { ...lu } }), e.contexte.fluxCoupes);
+  };
+  const a = seule(A);
+  const b = seule(B);
+  const admissible = (x: Sortie): boolean =>
+    x.route !== 'exception' && x.route !== 'aucune_action' && x.codeMessage !== null && x.actions.length === 0 && !x.urgente && x.variante === null &&
+    !(e.contexte.fluxCoupes ?? []).includes(fluxDeDecision(x) ?? ''); // flux coupé, même quand la route du jour est déjà l'exception (ombre)
+  if (!admissible(a) || !admissible(b) || a.codeMessage === b.codeMessage) return null;
+  return { codes: [a.codeMessage!, b.codeMessage!], intentions: [A.intention, B.intention] };
+}
+
 function routerSansInterrupteur(e: Entree): Sortie {
   const maintenant = new Date(e.contexte.maintenant);
   const diag: Diagnostic = {
@@ -561,6 +586,26 @@ function routerSansInterrupteur(e: Entree): Sortie {
         : (e.lecture?.sousEnteteBoutique ?? 0) > 0 ? 'moins_de_3_mots'
           : null;
   let gardeDeLecture = false; // posée à l'étape où la base lisait ces vetos : les sorties d'avant (exclusions, état du fil) sont celles de la base
+  // --- Étape suite (lot suites, Simon, 2026-11-23, core/suite.ts) ---
+  // `enSuite` : réglages posés (suite_active) et le service a déjà écrit dans ce fil. Type : règle d'abord (remerciement, clôture, relance ; jamais avec une
+  // pièce), puis la lecture du classifieur de suite (Entree.lectureSuite), sinon inconnu (le routeur demande la lecture : suite_a_classer, motif interne).
+  // `parSuite` : la sortie a été OUVERTE par l'étape suite (une sortie qui rendait la main sur le seul rang) ; elle seule reçoit les gardes de la suite
+  // (même modèle, plafond de tours) et reste en ombre tant que `suite_envoi` n'est pas `envoi`. Une reprise qui existait déjà (T7 après T6, T5 après T4…)
+  // ne change jamais : réglage coupé ou non, ses sorties sont celles d'avant.
+  const S = e.contexte.suite;
+  const enSuite = estSuite(e);
+  const texteSuite = stripQuoted(texteReponse);
+  const typeRegle: TypeSuite | null = !enSuite || e.piecesJointes > 0 || e.imagesEnLigneKo.some((ko) => ko > PIECE_MIN_KO) ? null
+    : typeParRegle(lireReponse(CONVERSATION_INITIALE, { texte: texteSuite, pieces: 0 }), texteSuite);
+  const lectureSuite: { type: TypeSuite; source: SourceSuite } | null = !enSuite ? null
+    : typeRegle !== null ? { type: typeRegle, source: 'regle' } : e.lectureSuite ?? null;
+  const typeSuite: TypeSuite | null = lectureSuite?.type ?? null;
+  let parSuite = false;
+  // Directive de Simon (2026-11-23) : l'exclusion « rang 2 et plus » du moteur est levée pour une suite typée `nouvelle_demande` ou `relance`, sous le
+  // réglage `suite_levee_moteur`. Les autres gardes du moteur (levées listées, urgence, réclamation, lecture de la base) restent.
+  const suiteLeveeMoteur = enSuite && S?.leveeMoteur === true && (typeSuite === 'nouvelle_demande' || typeSuite === 'relance');
+  // Une nouvelle demande de suite se route comme un premier message pour les réponses de FAQ (T15, T20 à T22) : leur garde de rang ne joue plus.
+  const suiteNouvelle = enSuite && typeSuite === 'nouvelle_demande';
   // Un objet de notification sort de l'unité classée (R12 a), mais ses vetos restent lus : « Order confirmation #20014 -
   // I have an allergic reaction » ne doit pas perdre sa plainte.
   const texteLu = objetNotification && objetSansPrefixe.trim() !== '' ? `${uniteBrute}\n${objetSansPrefixe}` : uniteBrute;
@@ -632,7 +677,7 @@ function routerSansInterrupteur(e: Entree): Sortie {
   // réclamation lue, hors reprise d'une intention sans flux, une seule par message.
   let levee: { code: LeveeMoteur; origine: string; regleOrigine: string; diag: Diagnostic } | null = null;
   const premierDuFil = (): boolean =>
-    e.fil.etat === 'NOUVEAU' && e.fil.messagesSortants === 0 && e.fil.modeleDejaEnvoye === null && !(PREFIXES_REPONSE.test(e.objet) && !objetNotification);
+    (e.fil.etat === 'NOUVEAU' && e.fil.messagesSortants === 0 && e.fil.modeleDejaEnvoye === null && !(PREFIXES_REPONSE.test(e.objet) && !objetNotification)) || suiteLeveeMoteur;
   function leveeOuverte(code: LeveeMoteur): boolean {
     return e.moteurActif === true && (e.contexte.leveesMoteur ?? []).includes(code) && levee === null && !enReprise && !pointRelaisAGarder &&
       !reclamationLue && !suiteReclamation && premierDuFil() && !(gardeDeLecture && motifDeLaBase !== null) && !urgenceR9(false);
@@ -646,6 +691,20 @@ function routerSansInterrupteur(e: Entree): Sortie {
   let reclamationLue = false;
   const reclamationDe = (n: string | null): ReclamationLue | undefined => (n === null ? undefined : e.contexte.reclamations?.[n]);
   function fin(p: Fin): Sortie {
+    // Étape suite : gardes de la sortie ouverte par la suite (invariants 2 et 4 de core/suite.ts), puis ombre tant que `suite_envoi` n'est pas `envoi`.
+    // Le flag est retiré avant l'exception rendue (une seule passe).
+    if (parSuite && S !== undefined && p.route !== 'exception' && levee === null) {
+      const envoyes = [...e.historiqueEnvois.map((h) => h.modele), ...(e.fil.modeleDejaEnvoye === null ? [] : [e.fil.modeleDejaEnvoye])];
+      if (p.codeMessage != null && memeModele(p.codeMessage, envoyes)) { parSuite = false; return exception('suite_meme_modele', 'suite, invariant 2'); }
+      // Directive de Simon (2026-11-23, 4) : le plafond ne coupe plus un dossier qui a une raison nouvelle et un modèle différent (réponse attendue,
+      // nouvelle demande) ; il reste le garde-fou d'une boucle de relances sans élément nouveau.
+      if (p.codeMessage != null && typeSuite === 'relance' && plafondAtteint(e.fil.messagesSortants, S.toursMax)) { parSuite = false; return exception('suite_plafond_tours', 'suite, invariant 4'); }
+      if (S.envoi !== 'envoi') p = { ...p, routeAujourdhui: 'exception' };
+    }
+    if (lectureSuite !== null) {
+      const issue: IssueSuite = p.route === 'exception' ? 'equipe' : p.route === 'aucune_action' ? 'sans_action' : 'traitee';
+      diag.suite = { type: lectureSuite.type, source: lectureSuite.source, issue };
+    }
     // Moteur partout : une levée en attente rend toujours l'exception d'origine, avec le diagnostic du point de levée. La reprise n'est posée que si la
     // chaîne a abouti à un modèle de CODES_TABLE_LEVEE, sans action ni variante ; toute autre sortie (exception, T9, clôture, refus d'envoi) : rien.
     if (levee !== null) {
@@ -826,8 +885,13 @@ function routerSansInterrupteur(e: Entree): Sortie {
     // une résolution, une autre intention ou un échange demandé : l'équipe lit.
     const autresNumeros = numerosStricts(parties.join('\n\n')).filter((n) => formaterNumero(n) !== numero);
     const autresSignaux = [...signauxEffectifs()].filter((sg) => sg !== 'defaut');
-    if (L.resolution || L.autreIntentionProuvee || famillesActives.some((f) => f !== 'defaut') || autresSignaux.length > 0 || autresNumeros.length > 0)
-      return exception('texte_a_lire_pieces', 'R12 e, R2.2', { lecture: autresNumeros.length > 0 });
+    if (L.resolution || L.autreIntentionProuvee || famillesActives.some((f) => f !== 'defaut') || autresSignaux.length > 0 || autresNumeros.length > 0) {
+      // Étape suite : même règle que les pièces de T4 et T7 (texte qui ne fait que décrire, lu par le classifieur de suite).
+      if (!enSuite || autresNumeros.length > 0 || L.resolution) return exception('texte_a_lire_pieces', 'R12 e, R2.2', { lecture: autresNumeros.length > 0 });
+      if (typeSuite === null) return exception('suite_a_classer', 'suite, lecture de la suite');
+      if (typeSuite !== 'reponse_attendue') return exception('texte_a_lire_pieces', 'R12 e, R2.2', { lecture: false });
+      parSuite = true;
+    }
     const coupe = e.contexte.fluxCoupes?.includes(FLUX_DU_CODE.T16!) === true;
     if (coupe) diag.fluxCoupe = FLUX_DU_CODE.T16!;
     if (coupe || e.contexte.suitePiecesSansValidation !== true || e.lecturePieces !== true || e.piecesJointes === 0) return exception('photos_produit_recues', 'T16, R2.2');
@@ -876,7 +940,8 @@ function routerSansInterrupteur(e: Entree): Sortie {
   gardeDeLecture = true;
   if (e.texteMasque.trim() !== '') return exception('texte_masque', 'R2.1');
   if (L.ia) return exception('consigne_ia', 'R2.1');
-  if (L.menace) return exception('menace', '§2 étape 1');
+  // S0 (lot suites) : dans une suite, la menace se lit sur la suite seule, citation retirée (l'objet « Re: » et le premier message ne sont pas relus).
+  if (enSuite ? lire(texteSuite).menace : L.menace) return exception('menace', '§2 étape 1');
   // Langues comprises (§2 étape 1) : une écriture non latine n'est lue par aucun lexique. Dans un fil d'attente, la réponse
   // seule doit être dans une langue comprise : le détecteur de l'étape 1 lit aussi le message d'origine et la reprise R3 le saute.
   if (ecritureNonLatine(uniteBrute) || ecritureNonLatine(e.objet)) return exception('ecriture_non_latine', '§2 étape 1');
@@ -904,7 +969,15 @@ function routerSansInterrupteur(e: Entree): Sortie {
         L.signaux.size > 0 ||
         autresNumeros.length > 0 ||
         L.familles.annulMod;
-      if (texteALire) return exception('texte_a_lire_pieces', 'R12 e, R2.2', { lecture: autresNumeros.length > 0 });
+      if (texteALire) {
+        // Étape suite : un texte qui ne fait que décrire les pièces (réponse attendue, lue par le classifieur de suite) laisse la lecture des pièces
+        // continuer ; jamais un autre n°, une résolution, ni la santé (R9).
+        if (!enSuite || autresNumeros.length > 0 || L.resolution || familles.sante || L.signaux.has('sante'))
+          return exception('texte_a_lire_pieces', 'R12 e, R2.2', { lecture: autresNumeros.length > 0 });
+        if (typeSuite === null) return exception('suite_a_classer', 'suite, lecture de la suite');
+        if (typeSuite !== 'reponse_attendue') return exception('texte_a_lire_pieces', 'R12 e, R2.2', { lecture: false });
+        parSuite = true;
+      }
       // Lecture ouverte (consigne du 2026-11-15) : les pièces jointes que le flux a demandées sont lues (pieces_a_lire, motif interne : le passage
       // lit puis route de nouveau). La lecture ne fait que retenir la sortie d'avant : non conforme, non lue ou consigne lue = exception.
       const demande = e.lecturePieces === true && e.piecesJointes > 0 ? contexteDesPieces(e) : null;
@@ -956,7 +1029,11 @@ function routerSansInterrupteur(e: Entree): Sortie {
   const uniteFormule = enPrecision ? texteReponse : mercisSousRe ? texteReponse : uniteBrute;
   if (FORMULES_CLOTURE.includes(plier(uniteFormule)) || mercisSousRe) {
     diag.etape = 'cloture';
-    if (attente.includes(e.fil.etat)) return exception('formule_seule_en_attente', 'R3, R2.3');
+    if (attente.includes(e.fil.etat)) {
+      // Étape suite, arbitrage 1 de l'orchestrateur (2026-11-23) : un « merci » pendant une attente de la cliente n'appelle rien ; l'attente et son échéance continuent.
+      if (enSuite && e.fil.etat !== 'EN_ATTENTE_PRECISION') { parSuite = true; return aucuneAction('suite_remerciement_en_attente', 'suite, remerciement (attente)'); }
+      return exception('formule_seule_en_attente', 'R3, R2.3');
+    }
     // R12 c : le « ? » est effacé par plier() ; il se lit sur le texte brut.
     if (/\?/.test(uniteFormule)) return exception('formule_avec_marqueur', 'R12 c');
     if (e.fil.messagesSortants >= 1 || premierMessageSurNotification) return clos('cloture_formule', 'R2.3');
@@ -984,7 +1061,13 @@ function routerSansInterrupteur(e: Entree): Sortie {
         autreFamille ||
         L.signaux.size > 0 ||
         compterMots(texteReponse) > MOTS_MAX_REPRISE;
-      if (bloque) return exception(L.resolution ? 'resolu_probable' : 'reponse_hors_cadre', 'R3');
+      if (bloque && (L.resolution || !enSuite || nus.length !== 1)) return exception(L.resolution ? 'resolu_probable' : 'reponse_hors_cadre', 'R3');
+      // Étape suite : un seul n° nu dans un texte que la règle retenait ; le classifieur de suite dit s'il répond à notre demande de n° (le flux reprend).
+      if (bloque) {
+        if (typeSuite === null) return exception('suite_a_classer', 'suite, lecture de la suite');
+        if (typeSuite !== 'reponse_attendue') return exception('reponse_hors_cadre', 'R3');
+        parSuite = true;
+      }
       numeroForce = formaterNumero(nus[0]!);
     }
     repriseFlux4 = true;
@@ -1001,13 +1084,35 @@ function routerSansInterrupteur(e: Entree): Sortie {
   } else if (e.fil.etat === 'JUSTIFICATIFS_DEMANDES' || e.fil.etat === 'ATTESTATION_ATTENDUE') {
     // R3, C11 : après T4 seul T5 est permis, après T7 seul T8 ; sans pièce, aucune reclassification.
     diag.etape = 'r3_pieces';
-    return exception('reponse_attendue_sans_piece', 'R3, C11, §4 ligne réponse après un autre modèle');
+    // Étape suite : la cliente écrit sans les pièces attendues. Remerciement ou annonce des pièces : rien à faire, l'attente continue ; nouvelle demande :
+    // routage ordinaire sur la suite seule ; relance ou autre : l'équipe (elle croit peut-être les avoir envoyées).
+    if (!enSuite) return exception('reponse_attendue_sans_piece', 'R3, C11, §4 ligne réponse après un autre modèle');
+    if (typeSuite === null) return exception('suite_a_classer', 'suite, lecture de la suite');
+    if (typeSuite === 'remerciement') { parSuite = true; return aucuneAction('suite_remerciement_en_attente', 'suite, remerciement (attente)'); }
+    if (typeSuite === 'reponse_attendue') { parSuite = true; return aucuneAction('suite_attente_continue', 'suite, pièces annoncées (attente)'); }
+    if (typeSuite !== 'nouvelle_demande') return exception('reponse_attendue_sans_piece', 'R3, C11, §4 ligne réponse après un autre modèle');
+    parSuite = true;
   } else if (e.fil.etat === 'AUTO' && e.fil.modeleDejaEnvoye !== null) {
     diag.etape = 'reponse_apres_modele';
     // Série 5, T66 : après un modèle de réclamation, avec une réclamation lue, la lecture continue jusqu'à l'identité (reponseReclamation).
-    if (!MODELES_RECLAMATION.includes(e.fil.modeleDejaEnvoye) || Object.keys(e.contexte.reclamations ?? {}).length === 0)
-      return exception('reponse_apres_modele', '§4 ligne réponse après un autre modèle');
-    suiteReclamation = true;
+    const reclamationOuverte = MODELES_RECLAMATION.includes(e.fil.modeleDejaEnvoye) && Object.keys(e.contexte.reclamations ?? {}).length > 0;
+    // Réclamation ouverte (série 5, T66) : la reprise d'avant, à l'identique, réglage ouvert ou non (T66, ou reclamation_ouverte_autre_demande) ; elle
+    // garde ses propres réglages (reponse_reclamation_en_cours) et n'est jamais une sortie de l'étape suite.
+    if (reclamationOuverte) suiteReclamation = true;
+    else if (!enSuite) return exception('reponse_apres_modele', '§4 ligne réponse après un autre modèle');
+    else {
+      // Étape suite (S3) : le rang n'est plus une raison de rendre la main.
+      if (typeSuite === null) return exception('suite_a_classer', 'suite, lecture de la suite');
+      if (typeSuite === 'remerciement') { parSuite = true; return aucuneAction('suite_remerciement', 'suite, remerciement'); }
+      if (typeSuite === 'autre') return exception('reponse_apres_modele', '§4 ligne réponse après un autre modèle');
+      {
+        if (typeSuite === 'relance') {
+          const r = decisionRelance({ reclamation: null, rembourse: Object.values(e.commandes).some((c) => c.remboursement) });
+          if ('equipe' in r) return exception('suite_relance_rembourse', 'suite, relance (table état du dossier)');
+        }
+        parSuite = true; // nouvelle demande, relance sans réclamation, réponse attendue en texte libre : routage ordinaire sur la suite
+      }
+    }
   } else if (compterMots(uniteBrute) < 3) {
     diag.etape = 'moins_de_3_mots';
     return exception('moins_de_3_mots', 'R2.5');
@@ -1052,7 +1157,17 @@ function routerSansInterrupteur(e: Entree): Sortie {
       return exception('intention_inconnue', '§2 étape 4');
     if (!passagesValides(A, parties) || !passagesValides(B, parties)) return exception('preuve_invalide', '§2 étape 4');
     if (A.instructionDetectee || B.instructionDetectee) return exception('consigne_ia', 'R2.1');
-    if (A.mixed || B.mixed) return exception('mixed', '§2 étape 7, R1');
+    if (A.mixed || B.mixed) {
+      // Fusion (directive de Simon du 2026-11-23, core/fusion.ts) : un message mêlé de deux demandes reconnues par A et B, dont CHACUNE, routée seule, donne
+      // un modèle sans action ni urgence, deux modèles distincts : UN message composé, en ombre (exception aujourd'hui, codes au diagnostic). Toute autre
+      // forme (une partie réservée, une exception, le même modèle) : tout le message à l'équipe, comme avant. Réglage `suite_fusion_active`.
+      const fusion = S?.fusion === true && A.intention !== B.intention ? fusionDeDeuxDemandes(e, A, B) : null;
+      if (fusion !== null) {
+        diag.fusion = fusion;
+        return exception('fusion_deux_demandes', 'fusion, directive du 2026-11-23');
+      }
+      return exception('mixed', '§2 étape 7, R1');
+    }
     // A = B = détecteur ; en deçà de 4 mots, le détecteur ne tranche pas et seul le français passe.
     const langueAttendue = langue === 'indetermine' ? 'fr' : langue;
     if (A.langue !== langueAttendue || B.langue !== langueAttendue) return exception('langue_non_concordante', '§2 étape 1');
@@ -1283,7 +1398,7 @@ function routerSansInterrupteur(e: Entree): Sortie {
   if (
     intention === 'autre_sav' && numeroRetenu === null && !numeroFaible && forts.size + faibles.size === 0 && nonAncres.length === 0 &&
     famillesActives.length === 0 && !livreNonRecu && signauxEffectifs().size === 0 && sousType === null && e.expediteur.authentifie && !citationPresente &&
-    e.fil.etat === 'NOUVEAU' && e.fil.messagesSortants === 0 && !(PREFIXES_REPONSE.test(e.objet) && !objetNotification)
+    ((e.fil.etat === 'NOUVEAU' && e.fil.messagesSortants === 0 && !(PREFIXES_REPONSE.test(e.objet) && !objetNotification)) || suiteNouvelle)
   ) {
     if (!e.expediteur.replyToDifferent && !clienteACommandeAvantLeMessage() && questionDouane(texteFaq, nomsAdmis())) {
       diag.etape = 'table';
@@ -1305,7 +1420,7 @@ function routerSansInterrupteur(e: Entree): Sortie {
   if (
     intention === 'autre_sav' && e.canal === 'formulaire' && e.categorie !== null && plier(e.categorie) === plier(CATEGORIE_QUESTION_PRODUIT) &&
     forts.size + faibles.size === 0 && nonAncres.length === 0 && famillesActives.length === 0 && !livreNonRecu && signauxEffectifs().size === 0 &&
-    sousType === null && e.expediteur.authentifie && e.fil.etat === 'NOUVEAU' && e.fil.messagesSortants === 0
+    sousType === null && e.expediteur.authentifie && ((e.fil.etat === 'NOUVEAU' && e.fil.messagesSortants === 0) || suiteNouvelle)
   ) {
     diag.etape = 'table';
     return avecEnvoi({ route: 'modele_brow_x', codeMessage: 'T15', motif: 'question_produit_attente', regle: '§3.1 question produit, T15 (2026-11-16)' });
@@ -1338,7 +1453,7 @@ function routerSansInterrupteur(e: Entree): Sortie {
     // Moteur de conversation (lot 3, tranche 2, G1 à G3) : interrupteur ouvert et premier message seulement, la sortie n'est plus rendue ici. Toutes les
     // gardes qui suivent sont jouées (vetos, signaux, sous-type, R5, R6, identité) ; si aucune ne refuse, la même exception sort avec diagnostic.reprise
     // (points de remise plus bas). Interrupteur coupé ou absent : la ligne d'aujourd'hui, à l'identique.
-    const premierMessage = e.fil.etat === 'NOUVEAU' && e.fil.messagesSortants === 0 && e.fil.modeleDejaEnvoye === null && !(PREFIXES_REPONSE.test(e.objet) && !objetNotification);
+    const premierMessage = premierDuFil(); // suite typée comprise sous `suite_levee_moteur` (premierDuFil)
     // Sous la garde de lecture de la base (texte masqué, en-tête de la boutique, écriture non latine) : jamais de reprise, aucune route automatique (R2).
     if (e.moteurActif === true && premierMessage && !(gardeDeLecture && motifDeLaBase !== null)) {
       enReprise = true;
@@ -1949,8 +2064,12 @@ function routerSansInterrupteur(e: Entree): Sortie {
     // C11, §5.3 T9 : après T9, jamais un message de nature « demande » (NATURE_APRES_T9, core/route/types.ts, source unique : T4, T6, T7, T16) ;
     // les réponses de la route reprise restent permises, une fois : T1, T3, F1 puis T2, et T10, T11, T12 (suivi, branchés le 2026-11-15 : la reprise
     // d'un suivi dont le n° manquait aboutit à la ligne A, B ou point relais). T9 a sa garde propre (seconde_t9_interdite).
-    if ((e.fil.etat === 'EN_ATTENTE_PRECISION' || e.fil.modeleDejaEnvoye === 'T9') && code !== 'T9' && NATURE_APRES_T9[code] === 'demande')
-      return exception('seconde_demande', 'C11, §5.3 T9');
+    // Étape suite (directive de Simon du 2026-11-23 après-midi : « jamais deux questions » n'est plus une raison de rendre la main) : la demande qui débloque
+    // le dossier part, sous les gardes de la suite (même modèle, plafond), en ombre tant que `suite_envoi` n'est pas `envoi`.
+    if ((e.fil.etat === 'EN_ATTENTE_PRECISION' || e.fil.modeleDejaEnvoye === 'T9') && code !== 'T9' && NATURE_APRES_T9[code] === 'demande') {
+      if (!enSuite) return exception('seconde_demande', 'C11, §5.3 T9');
+      parSuite = true;
+    }
     // T66 : route du jour ouverte seulement par le réglage `reponse_reclamation_en_cours` à `auto` (D-C4), coupé par défaut.
     const bloqueAujourdhui = brouillonFerme(code, e.contexte.brouillonsOuverts ?? []) || (code === 'T66' && e.contexte.reponseReclamationActive !== true);
     const recuLe = recuLeDe(e.messages, maintenant);

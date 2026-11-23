@@ -950,3 +950,17 @@ Textes de `templates/` repris tels quels, aucune valeur `{A_RENSEIGNER}` invent�
   7. juge du second avis fiable : 50 couples, 90 % d'accord avec l'avis de l'équipe.
   Le taux de passage du filtre est lu, pas bloquant.
 - **Réglages** : `redaction_ombre_active` (absent = actif, « non » coupe), `redaction_envoi` (défaut `ombre`, `envoi` réservé à Simon, sans effet dans ce lot), `redaction_max_jour` (défaut 30). Plafond de 5 par passage, 5 modèles appris non coupés par intention.
+
+## Suites des conversations, S0 à S3 (directives de Simon du 2026-11-23) : à vérifier par Simon
+
+- **Décision (verbatim)** : « il faut assouplir les règles » ; « S'est pas jamais deux questions s'est surtout jamais 2 messages alors que l'on pourrait en envoyer un complet et pas de nouveau message tant qu'on a aucune raison de le faire » ; « on peut fusionner 2 modèles (nouveau modèle qui pose les 2 questions pour débloquer on le fait) » ; « s'est juste que s'est traité du même coup en 1 seul message ».
+- **Ce qui est fait, en ombre seulement** (`suite_envoi` fermé, `envoi_actif`, `mode_cron`, `moteur_envoi`, `redaction_envoi` inchangés) :
+  1. S0 : l'ombre juge la suite seule (citation retirée), la menace est lue sur la suite seule, « avocat » borné (l'huile d'avocat n'est plus une menace).
+  2. S1 : `core/suite.ts` (types fermés, règles, réglages), migration `0063_suites_mesure` (trois colonnes de codes sur `simulations`, usage `suite` dans `appels_ia`).
+  3. S2 : classifieur de suite (`core/suite-classifieur.ts`), même modèle que B, aucun outil, sortie fermée, citations vérifiées par le code ; toute sortie douteuse devient `autre` (l'équipe).
+  4. S3 : routeur. Merci : rien à faire. Réponse attendue : le flux reprend. Relance : table état du dossier, le même modèle n'est jamais renvoyé. Nouvelle demande : routage ordinaire. `suite_tours_max` (6) ne coupe plus qu'une relance sans élément nouveau.
+  5. « Jamais deux questions de suite » n'est plus un motif de rendre la main quand le routeur a traité la suite (`repriseParSuite`, ombre et production).
+  6. Fusion : un message mêlé de deux demandes lues par A et B, chacune avec un modèle distinct sans action, reçoit en ombre un seul message (`fusion_deux_demandes`, `core/fusion.ts`) ; une partie qui rend la main envoie tout le message à l'équipe (`mixed`).
+- **Restent à l'équipe** : fil repris (HUMAIN), santé, menace réelle, consigne lue, message mêlé non séparable, action réservée ; aucune position d'action, aucun plafond d'argent, aucune preuve changés.
+- **Réglages** (page Réglages, journal) : `suite_active`, `suite_envoi` (`envoi` : administration, panneau), `suite_tours_max`, `suite_levee_moteur`, `suite_levee_redaction`, `suite_fusion_active` ; absents = actifs en ombre, envoi fermé. `marche_<flux>` coupe aussi les suites de ce flux.
+- **Hors lot** (consigne du coordinateur) : santé par la base de connaissance, bouton de remboursement, frais de retour ; S4 à S6 (`tasks/todo.md`).

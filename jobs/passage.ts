@@ -42,6 +42,11 @@ import { createHash } from 'node:crypto';
 import { appendFileSync, readdirSync, readFileSync } from 'node:fs';
 import { inArray, sql as sqlBrut } from 'drizzle-orm';
 import { classifieurA, classifieurB } from '../core/classifieurs.ts';
+import { classifieurSuite } from '../core/suite-classifieur.ts';
+import type { EntreeSuite } from '../core/suite-classifieur.ts';
+import { suiteDeLIa } from '../core/suite.ts';
+import type { LectureSuite, SortieClassifieurSuite } from '../core/suite.ts';
+import { stripQuoted } from '../core/anonymize.ts';
 import type { EntreeA, EntreeB, ResultatClassifieur, ResultatStructure, UsageClassifieur } from '../core/classifieurs.ts';
 import { exigerCleHachage } from '../core/hachage.ts';
 import { REGLE_DOUBLON_PLANIFIE, categorieCanonique, router, sousRaisons } from '../core/route.ts';
@@ -98,10 +103,10 @@ import { MESSAGE_FIL_VIDE, MODES_PASSAGE, ecartes as ecartesTable, observationsC
 import type { AuteurMessage, ModePassage, StatutEnvoiManuel } from '../store/schema.ts';
 import {
   SANS_ETAT_STOCKE, SUFFIXE_REJEU, analyserFil, auteurDuDernierMessage, autreCommande, calculerDoublons, commandeLue, construireEntree, couperAvantReponse,
-  deuxJoursOuvresAvant, elusDesDoublons, envoiSimule, etatStockeDeSimule, exceptionHorsRouteur, faitsModifiablesLus, groupesDoublons, historiqueDesEnvois, lireMailFuturlog, nosEnvois, rebondApresNotreEnvoi,
+  deuxJoursOuvresAvant, elusDesDoublons, envoiSimule, etatStockeDeSimule, repriseParSuite, exceptionHorsRouteur, faitsModifiablesLus, groupesDoublons, historiqueDesEnvois, lireMailFuturlog, nosEnvois, rebondApresNotreEnvoi,
   numerosCites, objetClassifieur, texteClassifieur, texteUnite, vueDeExpeditions,
 } from './entree.ts';
-import type { CandidatDoublon, Ecart, EtatSimule, EtatStocke, FilAnalyse, MailFuturlog, PaireObservation } from './entree.ts';
+import type { CandidatDoublon, Ecart, EtatSimule, EtatStocke, FilAnalyse, MailFuturlog, PaireObservation, ParametresEntree } from './entree.ts';
 import { brouillonsReels, sansNosBrouillons } from './brouillons.ts';
 import { diffuserAlertes, diffusionReelle, ecritureReelle } from './actions.ts';
 import { requeteFilsManuelsEnAttente } from '../store/envois-manuels.ts';
@@ -309,6 +314,9 @@ export interface Sources extends SourcesIdentite {
   commandesDuClient(email: string, maintenant: Date): Promise<CommandeShopify[]>;
   classifierA(e: EntreeA): Promise<ResultatClassifieur>;
   classifierB(e: EntreeB): Promise<ResultatClassifieur>;
+  // Lot suites (S2) : type d'une suite que la règle ne tranche pas (core/suite-classifieur.ts). Absent : la suite se route comme avant (réglage coupé pour ce
+  // fil), jamais une lecture supposée.
+  classifierSuite?(e: EntreeSuite): Promise<ResultatStructure<SortieClassifieurSuite>>;
   // Lot IA-2 : statut d'expédition et suivis d'une commande pour l'enquête (connectors/shopify.ts, suiviDeCommande). Optionnel : absent, le
   // fait Shopify de l'enquête vaut « indisponible ». Une seule requête, sans réessai, coupée par `signal` (délai de l'enquête).
   suiviDeCommande?(numero: string, signal: AbortSignal): Promise<SuiviShopify | null>;
@@ -425,6 +433,9 @@ export interface ParametresPassage {
   // Rejeu chaîné (lot 3, tranche 1), lus SEULEMENT si `rejeu` n'est pas null : état que le service aurait laissé après le rang précédent du fil (null : rang 1,
   // fil lu comme avant) ; `faitsLus` reçoit, pour chaque décision, si elle a lu un fait modifiable (faitsModifiablesLus). Un passage réel les ignore.
   etatSimule?: EtatSimule | null;
+  // S0 (lot suites, 2026-11-23) : n° cités par la cliente AVANT la suite simulée (jobs/ombre-rangs.ts `anterieurs`), rendus comme ses n° connus (R4), ce
+  // qu'un passage réel lit en base (numerosDuDemandeur). Lu seulement en rejeu ; absent : aucun.
+  numerosConnusRejeu?: string[];
   faitsLus?: (filId: string, lus: boolean) => void;
   // Moteur de conversation : posé par l'ombre (jobs/ombre-humain.ts : `ombre` vrai, jamais d'envoi) et, lot V4, par main seulement sous `moteur_actif` ET
   // `moteur_envoi` = `envoi` (moteurDuPassage : `ombre` faux, `envoi` vrai). Absent : le routeur rend les sorties d'avant la tranche (Entree.moteurActif absent), aucun appel.
@@ -494,7 +505,7 @@ export interface ParametresPassage {
 export function parametresDesReglages(r: ReglagesRouteur): Pick<ParametresPassage, 'reglagesReponses' | 'manqueParLignes' | 'renvoiSurManque' | 'brouillonsOuverts' | 'parcours'> {
   return {
     reglagesReponses: r.reglagesReponses, manqueParLignes: r.manqueParLignes, renvoiSurManque: r.renvoiSurManque, brouillonsOuverts: r.brouillonsOuverts,
-    parcours: { fluxCoupes: r.fluxCoupes ?? [], suitePiecesSansValidation: r.suitePiecesSansValidation === true, valeursRenseignees: r.valeursRenseignees ?? {}, ...((r.leveesMoteur ?? []).length > 0 ? { leveesMoteur: r.leveesMoteur } : {}) },
+    parcours: { fluxCoupes: r.fluxCoupes ?? [], suitePiecesSansValidation: r.suitePiecesSansValidation === true, valeursRenseignees: r.valeursRenseignees ?? {}, ...((r.leveesMoteur ?? []).length > 0 ? { leveesMoteur: r.leveesMoteur } : {}), ...(r.suite ? { suite: r.suite } : {}) },
   };
 }
 // Lot V4 : moteur du passage réel. Lu une fois par passage par main : `moteurEnvoi` = `moteur_actif` oui ET `moteur_envoi` `envoi` (store/modeles.ts moteurEnvoiOuvert).
@@ -519,6 +530,15 @@ export interface BilanExecution {
   sousCategories?: () => Promise<Record<string, number>>; // sous-catégories de « Autre » préparées, lancées par classerApresEnvois
 }
 
+// Lot suites : ce que la préparation a lu de la suite, reposé au routage final.
+function parcoursSansSuite(p: NonNullable<ParametresEntree['parcours']>): NonNullable<ParametresEntree['parcours']> {
+  const { suite: _retire, ...reste } = p;
+  return reste;
+}
+function suiteDeBase(b: Pick<ParametresEntree, 'lectureSuite' | 'parcours'>): { lectureSuite?: LectureSuite; sansSuite?: true } {
+  if (b.lectureSuite !== undefined) return { lectureSuite: b.lectureSuite };
+  return b.parcours !== undefined && b.parcours.suite === undefined ? { sansSuite: true } : {};
+}
 type Prepare =
   | { type: 'ignore'; compte: string; dejaCompte?: boolean } // dejaCompte : compte déjà posé (pieces_reportees, par la lecture des pièces)
   | { type: 'echec'; id: string; f: FilAnalyse | null }
@@ -527,6 +547,8 @@ type Prepare =
       type: 'classe'; f: FilAnalyse; rang: number; A: SortieClassifieur | null; B: SortieClassifieur | null;
       tokens: { entree: number; sortie: number }; lectures: Lectures; connus: string[]; stocke: EtatStocke;
       pieces?: LecturePieces; // pièce non demandée lue sans veto (G4) : codes reposés sur l'entrée du routage avec doublons, jamais relus
+      lectureSuite?: LectureSuite; // lot suites : type lu une fois à la préparation, reposé au routage final (jamais un second appel)
+      sansSuite?: true; // lot suites : la lecture a échoué ou manque, le fil est routé sans l'étape suite jusqu'au bout
     };
 
 interface Lectures {
@@ -575,11 +597,45 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
   const compter = (cle: string, n = 1): void => {
     comptes[cle] = (comptes[cle] ?? 0) + n;
   };
-  const compterJetons = (nom: 'A' | 'B', u: UsageClassifieur): void => {
+  const compterJetons = (nom: 'A' | 'B' | 'suite', u: UsageClassifieur): void => {
     for (const [nature, n] of [['entree', u.inputTokens], ['cache_ecriture', u.cacheCreationTokens], ['cache_lecture', u.cacheReadTokens], ['sortie', u.outputTokens]] as const) {
       if (n > 0) compter(`jetons_${nom}_${nature}`, n);
     }
   };
+  // Lot suites (S2, 2026-11-23) : `suite_a_classer` (motif interne du routeur, jamais une décision) demande le type de la suite au classifieur de suite,
+  // une fois par fil ; la sortie vérifiée (core/suite.ts suiteDeLIa) est posée sur l'entrée (lectureSuite) et le fil est routé de nouveau. Sans
+  // classifieur, ou sur un échec définitif : le fil est routé sans l'étape suite (sorties d'avant à l'identique, aucune lecture supposée). Panne
+  // passagère : 'reporte' (relu au passage suivant). Erreur fatale : arrêt du passage, comme A et B.
+  async function routerAvecSuite(entree: Entree, sortie: Sortie, f: FilAnalyse, routerFn: (e: Entree) => Sortie): Promise<{ entree: Entree; sortie: Sortie } | 'reporte'> {
+    if (sortie.motif !== 'suite_a_classer') return { entree, sortie };
+    const sansSuite = (): { entree: Entree; sortie: Sortie } => {
+      const { suite: _retire, ...contexte } = entree.contexte;
+      const e2: Entree = { ...entree, contexte };
+      return { entree: e2, sortie: routerFn(e2) };
+    };
+    if (sources.classifierSuite === undefined) {
+      compter('suite_sans_classifieur');
+      return sansSuite();
+    }
+    const texte = stripQuoted(entree.messages.map((m) => m.texte).join('\n'));
+    const etat = entree.fil.etat;
+    const attendu: EntreeSuite['contexte']['attendu'] = etat.includes('NUMERO') ? 'numero' : etat.includes('PIECE') ? 'pieces' : etat.includes('PRECISION') ? 'precision'
+      : entree.fil.modeleDejaEnvoye !== null ? 'reponse' : 'aucun';
+    const r = await sources.classifierSuite({ objet: objetClassifieur(f), texte, contexte: { dernierModele: entree.fil.modeleDejaEnvoye, attendu } });
+    compter('appels_classifieur_suite');
+    compterJetons('suite', r.usage);
+    if (!r.ok) {
+      if (r.erreur.fatale) throw new ErreurArret(`classifieur_suite_${r.erreur.motif}`);
+      if (r.erreur.transitoire) return 'reporte';
+      compter(`echec_classifieur_suite_${r.erreur.motif}`);
+      return sansSuite();
+    }
+    const lectureSuite: LectureSuite = { type: suiteDeLIa(r.sortie, texte), source: 'ia' };
+    compter(`suite_lue_${lectureSuite.type}`);
+    const e2: Entree = { ...entree, lectureSuite };
+    const s2 = routerFn(e2);
+    return s2.motif === 'suite_a_classer' ? sansSuite() : { entree: e2, sortie: s2 };
+  }
   // Rejeu : version distincte (un passage ordinaire du même message ne la remplace pas), ni état du fil, ni échecs, ni R4 ni
   // R11 f, ni envois ni tickets lus en base (SANS_ETAT_STOCKE) ; Futurlog, Shopify et maintenant restent ceux d'aujourd'hui
   // (docs/architecture.md §12).
@@ -785,7 +841,8 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
       }
       f = a.fil;
       // Rejeu chaîné : le fil d'un rang > 1 est lu sans les messages de l'équipe, donc sans nos envois ; ceux que le service aurait faits viennent de l'état.
-      if (rejeu !== null && p.etatSimule != null) f = { ...f, messagesSortants: p.etatSimule.messagesSortants };
+      // S0 : le fil d'un rang > 1 est la suite seule (jobs/ombre-rangs.ts), sans aucun message de l'équipe : c'est une réponse dans le fil, comme au passage réel.
+      if (rejeu !== null && p.etatSimule != null) f = { ...f, messagesSortants: p.etatSimule.messagesSortants, ...(f.canal === 'email' ? { canal: 'reponse_dans_fil' as const } : {}) };
       // Mode `fil` : jamais deux réponses. Refus nommé avant toute autre lecture (blocages en base, et notre envoi déjà dans le fil après le dernier
       // message de la cliente) ; puis la décision déjà prise sur ce message est ignorée (re-décision).
       if (cibles !== null) {
@@ -821,7 +878,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
       if (f.formulaireNonConforme) compter(`sousraison_formulaire_non_conforme_${f.causeFormulaire ?? 'inconnue'}`);
       if (f.formulaireNonConforme) return { type: 'decide', f, sortie: exceptionHorsRouteur('formulaire_non_conforme', '§2 étape 1, V1'), entree: null };
       const hache = hacherDemandeur(f.demandeur);
-      const connus = hache === null || rejeu !== null ? [] : await stockage.numerosDuDemandeur(hache, fenetre, f.dernierMessage);
+      const connus = rejeu !== null ? [...(p.numerosConnusRejeu ?? [])] : hache === null ? [] : await stockage.numerosDuDemandeur(hache, fenetre, f.dernierMessage);
       // Migration 0038 : validation de l'équipe, retenue seulement si elle porte sur le message décidé (message_vu) ; un message plus récent la périme
       // et le fil est décidé comme tout autre. Sa commande est lue (le routeur relit son état, F3 exige 90, et le prénom de T5 ou T8).
       const lueValidation = rejeu === null && stockage.validationDuFil ? await stockage.validationDuFil(f.filId) : null;
@@ -853,7 +910,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
           // routage, sans A ni B, sur cet état), relues après A et B sur tous les n° lus.
           conversation, reclamations: stockage.reclamationsOuvertes ? await stockage.reclamationsOuvertes(aLire) : {},
         };
-      let base = {
+      let base: Omit<ParametresEntree, 'A' | 'B' | 'doublons' | 'stocke'> = {
         fil: f, maintenant, passage: p.passage, rang, commandes: lectures.commandes, autresCommandes: lectures.autres, historiqueLu: lectures.autresLues, numerosConnusBase: connus,
         ...(p.reglagesReponses === undefined ? {} : { reglages: p.reglagesReponses }), ...(p.renvoiSurManque === true ? { renvoiSurManque: true } : {}),
         ...(p.brouillonsOuverts === undefined ? {} : { brouillonsOuverts: p.brouillonsOuverts }),
@@ -870,6 +927,17 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
         base = { ...base, commandes: lectures.commandes, autresCommandes: lectures.autres };
         entreeSans = avecLecture(construireEntree({ ...base, A: null, B: null, doublons: { autresFils: 0, elu: true }, stocke: avant }));
         sans = premierRoutage(entreeSans);
+      }
+      // Lot suites : type de la suite lu (une fois), porté par `base` jusqu'au routage final.
+      if (sans.motif === 'suite_a_classer') {
+        const lu = await routerAvecSuite(entreeSans, sans, f, premierRoutage);
+        if (lu === 'reporte') return { type: 'ignore', compte: 'suite_reportee' };
+        ({ entree: entreeSans, sortie: sans } = lu);
+        if (entreeSans.lectureSuite !== undefined) base = { ...base, lectureSuite: entreeSans.lectureSuite };
+        else if (entreeSans.contexte.suite === undefined && base.parcours !== undefined) {
+          const { suite: _retire, ...parcours } = base.parcours;
+          base = { ...base, parcours };
+        }
       }
       // Exception : pièce non demandée (R2.2, mesure), même arrêtée avant la classification (« Merci », « voir photo », moins de 3 mots) : A et B lisent
       // son texte comme celui de tout autre fil, sinon le fil resterait « non comparable » en ombre (docs/routage.md, 3 ter).
@@ -934,7 +1002,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
           const r = await lireEnSerie(() => routerAvecPieces(entreeTexte, lue, f!.piecesDecrites ?? [], lecturePiecesDeps));
           if (r === null) return { type: 'ignore', compte: 'pieces_reportees', dejaCompte: true };
           if (r.entree.pieces !== undefined && r.sortie.motif !== 'piece_jointe_inattendue' && r.sortie.motif !== 'consigne_ia') {
-            return { type: 'classe', f, rang, A, B, tokens, lectures, connus, stocke: apres, pieces: r.entree.pieces };
+            return { type: 'classe', f, rang, A, B, tokens, lectures, connus, stocke: apres, pieces: r.entree.pieces, ...suiteDeBase(base) };
           }
           ({ entree: entreeLue, sortie: lue } = r);
         }
@@ -956,7 +1024,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
         const lu = lue.diagnostic.texteInattendu?.lu === true;
         return { type: 'decide', f, sortie, entree: entreeLue, A: lu ? A : null, B: lu ? B : null, tokens };
       }
-      return { type: 'classe', f, rang, A, B, tokens, lectures, connus, stocke: apres };
+      return { type: 'classe', f, rang, A, B, tokens, lectures, connus, stocke: apres, ...suiteDeBase(base) };
     } catch (e) {
       if (estArret(e)) {
         arrete = true;
@@ -1043,7 +1111,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
           // jobs/entree.ts etatDAttente) et la route du jour envoie (envoiSimule, comme l'ombre). La conversation repart sans attente, T7 peut suivre.
           reponse: {
             lire: (c: EtatConversation) => lireReponse(c, { texte: texteUnite(f), pieces: f.piecesJointes }), langue: A?.langue ?? B?.langue ?? null, le: new Date(f.recuLe),
-            reprise: entree?.fil.etat === 'EN_ATTENTE_NUMERO_COMMANDE' && envoiSimule(sortie),
+            reprise: (entree?.fil.etat === 'EN_ATTENTE_NUMERO_COMMANDE' && envoiSimule(sortie)) || repriseParSuite(sortie),
           },
         }),
       },
@@ -1148,7 +1216,8 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
         numerosConnusBase: [...new Set([...x.connus, ...duDemandeur])].sort(), stocke: x.stocke,
         ...(p.reglagesReponses === undefined ? {} : { reglages: p.reglagesReponses }), ...(p.renvoiSurManque === true ? { renvoiSurManque: true } : {}),
         ...(p.brouillonsOuverts === undefined ? {} : { brouillonsOuverts: p.brouillonsOuverts }),
-        ...(p.parcours === undefined ? {} : { parcours: p.parcours }),
+        ...(p.parcours === undefined ? {} : { parcours: x.sansSuite ? parcoursSansSuite(p.parcours) : p.parcours }),
+        ...(x.lectureSuite === undefined ? {} : { lectureSuite: x.lectureSuite }),
       }));
       if (x.pieces !== undefined) entree = { ...entree, pieces: x.pieces }; // G4 : codes lus à la préparation, jamais relus
       // Moteur (lot 3, tranche 2) : interrupteur et budget lus au routage final seulement ; absent, l'entrée d'avant (aucune clé posée).
@@ -1158,7 +1227,18 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
         else compter('moteur_plafond_routage');
       }
       sortie = router(entree);
+      // Lot suites : une suite non lue à la préparation (rare : la branche n'était pas atteinte sans A et B) est lue ici, une fois.
+      if (sortie.motif === 'suite_a_classer') {
+        const lu = await routerAvecSuite(entree, sortie, x.f, router);
+        if (lu === 'reporte') {
+          issues.set(x.f.filId, 'suite_reportee');
+          compter('suite_reportee');
+          continue;
+        }
+        ({ entree, sortie } = lu);
+      }
     } catch (e) {
+      if (estArret(e)) throw e;
       journal(`fil ${hacherId(x.f.filId)} : routage en échec (${cleErreurLecture(e)})`);
       await echouer(x.f.filId, x.f);
       continue;
@@ -1654,6 +1734,7 @@ export async function sourcesReelles(c: Config): Promise<Sources> {
     clientParNom: (nom) => clientParNomExact(shopify, jeton, nom),
     classifierA: (e) => classifieurA(claude, e),
     classifierB: (e) => classifieurB(claude, e),
+    classifierSuite: (e) => classifieurSuite(claude, e),
     choisirModele: (message, liste) => choisirModele(claude, message, liste),
     suiviDeCommande: (numero, signal) => suiviDeCommande(shopify, jeton, numero, { essais: 1, signal }),
     montantsDeCommande: (numero) => montantsDeCommande(shopify, jeton, numero, { essais: 2 }),

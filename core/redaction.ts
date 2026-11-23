@@ -132,7 +132,10 @@ export function exclusionRedaction(e: EntreeExclusion): string | null {
   if (entree.expediteur.adresseBrowX) return 'notre_adresse';
   if (!entree.expediteur.authentifie || entree.expediteur.replyToDifferent) return 'non_authentifie';
   if (entree.fil.etat === 'HUMAIN' || entree.fil.validationHumaine) return 'fil_humain';
-  if (entree.fil.messagesSortants > 0 || entree.fil.modeleDejaEnvoye !== null || f.objetDeReponse || f.citationPresente) return 'rang';
+  // Lot suites (directive de Simon, 2026-11-23) : l'exclusion « rang 2 et plus » est levée pour une suite typée `nouvelle_demande` ou `relance` (étape
+  // suite du routeur, diagnostic.suite), sous le réglage `suite_levee_redaction`. L'objet « Re: » et la citation de notre message sont alors attendus.
+  const suiteLevee = entree.contexte.suite?.leveeRedaction === true && (sortie.diagnostic.suite?.type === 'nouvelle_demande' || sortie.diagnostic.suite?.type === 'relance');
+  if (!suiteLevee && (entree.fil.messagesSortants > 0 || entree.fil.modeleDejaEnvoye !== null || f.objetDeReponse || f.citationPresente)) return 'rang';
   if (entree.fil.dossier !== null || entree.fil.dossierDejaTicket || entree.fil.numeroDossier !== null) return 'reclamation';
   if (entree.A === null || entree.B === null) return 'classifieur';
   if (entree.A.intention !== entree.B.intention || entree.A.intention !== f.intention) return 'divergence_ab';

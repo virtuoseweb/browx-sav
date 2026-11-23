@@ -85,6 +85,7 @@
 // corroboration                 false (prudent) : R13 c non lu
 import type { DescriptionPiece } from '../core/route/pieces.ts';
 import type { ReclamationLue } from '../core/route/types.ts';
+import type { LectureSuite, ReglagesSuite } from '../core/suite.ts';
 import type { FilGmail, MessageGmail } from '../connectors/gmail.ts';
 import type { ExpeditionFuturlog, LigneFuturlog } from '../connectors/futurlog.ts';
 import type { CommandeShopify } from '../connectors/shopify.ts';
@@ -1084,7 +1085,9 @@ export interface ParametresEntree {
   brouillonsOuverts?: readonly string[];
   // Flux manquants et parcours autonomes (Simon, 2026-11-22, store/modeles.ts lireReglagesDuRouteur) : flux coupés, suite sans validation après des pièces
   // lues conformes, valeurs renseignées des conditions du moteur. Absent : contexte d'avant (aucune clé posée).
-  parcours?: { fluxCoupes?: readonly string[]; suitePiecesSansValidation?: boolean; valeursRenseignees?: Readonly<Record<string, readonly string[]>>; leveesMoteur?: readonly string[] };
+  parcours?: { fluxCoupes?: readonly string[]; suitePiecesSansValidation?: boolean; valeursRenseignees?: Readonly<Record<string, readonly string[]>>; leveesMoteur?: readonly string[]; suite?: ReglagesSuite };
+  // Suites : type lu par le classifieur de suite (core/suite.ts suiteDeLIa), porté jusqu'au routage final ; absent : la règle seule.
+  lectureSuite?: LectureSuite;
 }
 
 // Entrées lues dans l'état stocké du service (envois et tickets réels, plafond) par jobs/passage.ts ; le rejeu ne lit pas l'état.
@@ -1149,13 +1152,18 @@ export const envoiSimule = (s: Pick<Sortie, 'routeAujourdhui' | 'codeMessage'>):
 // lu en base) n'a pas d'équivalent simulé.
 export interface FaitsEcheanceSimulee { relanceValidee: (code: string) => boolean; garde: boolean; delais?: Delais; refus?: (motif: RefusEnvoi, code: string) => void }
 const ECHEANCES_FERMEES: FaitsEcheanceSimulee = { relanceValidee: () => false, garde: true };
-function conversationApresRang(avant: EtatSimule | null, sortie: Pick<Sortie, 'routeAujourdhui' | 'codeMessage' | 'actions'>, le: Date, f: FaitsEcheanceSimulee): EtatConversation {
+// Lot suites (directive de Simon du 2026-11-23 : « jamais deux questions de suite » n'est plus un motif de rendre la main) : le routeur a lu la suite et
+// l'a traitée (Diagnostic.suite, issue `traitee`) et la route du jour envoie : l'attente de la cliente se termine sans attente, comme la reprise du n°
+// (D-C2), et le modèle de la raison nouvelle peut poser sa question. Étape suite coupée : jamais (parité). La production lit la même règle (jobs/passage.ts).
+export const repriseParSuite = (s: Pick<Sortie, 'routeAujourdhui' | 'codeMessage'> & { diagnostic?: Pick<Sortie['diagnostic'], 'suite'> }): boolean =>
+  envoiSimule(s) && s.diagnostic?.suite?.issue === 'traitee';
+function conversationApresRang(avant: EtatSimule | null, sortie: Pick<Sortie, 'routeAujourdhui' | 'codeMessage' | 'actions'> & { diagnostic?: Pick<Sortie['diagnostic'], 'suite'> }, le: Date, f: FaitsEcheanceSimulee): EtatConversation {
   let c = CONVERSATION_INITIALE;
   if (avant !== null) {
     const depart = avant.conversation ?? CONVERSATION_INITIALE;
     const code = depart.modeleAttendu === null ? undefined : RELANCE_DE[depart.modeleAttendu];
     const ech = echeancesSimulees(depart, le, { relanceValidee: code !== undefined && f.relanceValidee(code), garde: f.garde }, f.delais);
-    c = apresReponse(ech.etat, 'autre', le, null, repriseDuNumero(ech.etat, envoiSimule(sortie)));
+    c = apresReponse(ech.etat, 'autre', le, null, repriseDuNumero(ech.etat, envoiSimule(sortie)) || repriseParSuite(sortie));
   }
   const produire = (code: string): void => {
     const r = apresEnvoi(c, code, le, f.delais);
@@ -1168,7 +1176,7 @@ function conversationApresRang(avant: EtatSimule | null, sortie: Pick<Sortie, 'r
 const estInitiale = (c: EtatConversation): boolean => JSON.stringify(c) === JSON.stringify(CONVERSATION_INITIALE);
 
 // `f` : porte H8 des codes de relance et garde de fin d'attente ; absent : aucune relance validée et l'équipe reprend (jamais une clôture supposée).
-export function etatApresRang(avant: EtatSimule | null, sortie: Pick<Sortie, 'routeAujourdhui' | 'codeMessage' | 'actions'>, le: Date, f: FaitsEcheanceSimulee = ECHEANCES_FERMEES): EtatSimule {
+export function etatApresRang(avant: EtatSimule | null, sortie: Pick<Sortie, 'routeAujourdhui' | 'codeMessage' | 'actions'> & { diagnostic?: Pick<Sortie['diagnostic'], 'suite'> }, le: Date, f: FaitsEcheanceSimulee = ECHEANCES_FERMEES): EtatSimule {
   const base = avant ?? ETAT_SIMULE_VIDE;
   const envoie = envoiSimule(sortie);
   const conversation = conversationApresRang(avant, sortie, le, f);
@@ -1307,6 +1315,7 @@ export function construireEntree(p: ParametresEntree): Entree {
       ...(p.parcours?.suitePiecesSansValidation === true ? { suitePiecesSansValidation: true } : {}),
       ...(p.parcours?.valeursRenseignees === undefined || Object.keys(p.parcours.valeursRenseignees).length === 0 ? {} : { valeursRenseignees: p.parcours.valeursRenseignees }),
       ...(p.parcours?.leveesMoteur === undefined || p.parcours.leveesMoteur.length === 0 ? {} : { leveesMoteur: p.parcours.leveesMoteur }),
+      ...(p.parcours?.suite ? { suite: p.parcours.suite } : {}),
     },
     canal: f.canal,
     categorie: f.categorie,
@@ -1342,6 +1351,7 @@ export function construireEntree(p: ParametresEntree): Entree {
     historiqueEnvois: p.stocke.historiqueEnvois,
     doublons: p.doublons,
     corroboration: false,
+    ...(p.lectureSuite === undefined ? {} : { lectureSuite: p.lectureSuite }),
   };
 }
 

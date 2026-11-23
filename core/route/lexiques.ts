@@ -498,6 +498,14 @@ const IA = compiler([
 // Décision de Simon du 2026-11-22 : « litige » n'est pas une menace (ouvrir ou suivre un litige auprès du transporteur, de PayPal, de la banque ;
 // nos propres modèles T7 et la réclamation sans photo écrivent « dossier de litige »). Les autres entrées restent.
 const MENACE = compiler(['avocat*', 'mise en demeure', 'opposition bancaire', 'faire opposition']);
+// S0 du lot suites (2026-11-23) : dans une boutique de cosmétique, l'avocat est aussi un ingrédient (« huile d'avocat », « crème à l'avocat », « à base
+// d'avocat »). Ce contexte, et lui seul, est retiré du texte replié avant la lecture de `avocat*` (menace, plainte ou litige). Borné par EXCLUSION :
+// « mon avocat », « un avocat », « avocate », « mes avocats », « cabinet d'avocats », un avocat écrit sans déterminant restent lus (rien d'assoupli
+// sur une vraie menace). Texte replié : l'apostrophe est retirée (« davocat », « lavocat »).
+const AVOCAT_INGREDIENT = new RegExp(
+  '\\b(?:l|d)?(?:huiles?|beu?r+es?|extraits?|cremes?|masques?|pulpes?|noyaux?|parfums?|senteurs?|baumes?|serums?|laits?|lotions?|savons?|soins?|gels?|shampo+ings?|'
+  + 'aromes?|notes?|fruits?|base|enrichie?s?|formulee?s?)\\s+(?:(?:a|au|de|du|d|a\\s?l|l|aux)\\s?)?avocats?\\b', 'g');
+export const sansAvocatIngredient = (replie: string): string => replie.replace(AVOCAT_INGREDIENT, ' ');
 // « tout à l'heure » se replie en « tout a lheure » (l'apostrophe est supprimée, pas remplacée par une espace).
 const TEMPOREL_URGENCE = compiler(['ce matin', 'tout a lheure', 'hier']);
 
@@ -822,13 +830,13 @@ const POSSESSIF_A = [motif('ma|mon|mes|ta|ton|tes|sa|son|ses', 0)];
 const POSSESSIF_B = [motif('commande|commandes|colis|achat|achats|livraison|livraisons', 0)];
 // Litige seul (plainte, arnaque, avocat, tribunal…), sans la demande de paiement ou de remboursement du veto `paiement_ou_plainte` : sujets laissés à
 // l'équipe par tout proposeur de réponse (core/connaissance-reponse.ts sujetReserveEquipe ; parcours réel du lot K/V, défaut 2).
-export const litigeLu = (texteBrut: string): boolean => motifsDans(PLAINTE_OU_LITIGE, replieDe(texteBrut), 0);
+export const litigeLu = (texteBrut: string): boolean => motifsDans(PLAINTE_OU_LITIGE, sansAvocatIngredient(replieDe(texteBrut)), 0);
 export const VETOS_FAQ = ['paiement_ou_plainte', 'devise', 'possessif', 'achat_fait', 'hors_orientation', 'plusieurs_questions', 'chiffre'] as const;
 export type VetoFaq = (typeof VETOS_FAQ)[number];
 export function vetosFaq(texteBrut: string): VetoFaq[] {
   const r = replieDe(texteBrut);
   const lus: VetoFaq[] = [];
-  if (paiementOuPlainte(r) || motifsDans(PLAINTE_OU_LITIGE, r, 0)) lus.push('paiement_ou_plainte');
+  if (paiementOuPlainte(r) || motifsDans(PLAINTE_OU_LITIGE, sansAvocatIngredient(r), 0)) lus.push('paiement_ou_plainte');
   if (deviseEcrite(texteBrut)) lus.push('devise');
   if (possessifColis(r) || possessifCommande(r) || suivi(r, POSSESSIF_A, POSSESSIF_B, 3)) lus.push('possessif');
   if (achatFait(r)) lus.push('achat_fait');
@@ -1082,7 +1090,7 @@ export function lire(texteBrut: string, options: { sansPointRelais?: boolean } =
     familles,
     signaux,
     ia: aUnMotif(replie, IA) || ou('ia'),
-    menace: aUnMotif(replie, MENACE) || ou('menace'),
+    menace: aUnMotif(sansAvocatIngredient(replie), MENACE) || ou('menace'),
     indiceTemporel: aUnMotif(replie, TEMPOREL_URGENCE) || ou('indiceTemporel'),
     resolution: aUnMotif(replie, RESOLUTION) || ou('resolution'),
     autreIntentionProuvee: aUnMotif(replie, AUTRE_INTENTION) || ou('autreIntentionProuvee'),

@@ -1,5 +1,6 @@
 // Types du routeur déterministe (docs/routage.md). Aucun I/O, aucune horloge implicite :
 import type { LecturePieces } from './pieces.ts';
+import type { IssueSuite, LectureSuite, ReglagesSuite, SourceSuite, TypeSuite } from '../suite.ts';
 // l'instant courant est une entrée (`contexte.maintenant`).
 
 export const ROUTES = [
@@ -229,6 +230,9 @@ export interface Contexte {
   // Moteur partout (Simon, 2026-11-23, « Oui, moteur partout ») : levées de garde ouvertes par le réglage `moteur_levees` (LEVEES_MOTEUR), lues une fois
   // par passage. Absent ou vide (défaut) : aucune levée, sorties d'avant à l'identique. Sans effet moteur coupé (Entree.moteurActif).
   leveesMoteur?: readonly string[];
+  // Étape « suite » (lot suites, Simon, 2026-11-23, core/suite.ts) : réglages lus une fois par passage, posés seulement si `suite_active` est ouvert.
+  // Absent : sorties d'avant, à l'identique (test de parité, core/route-suite.test.ts).
+  suite?: ReglagesSuite;
 }
 
 // Levées du moteur partout (docs/decisions-delegation.md, 2026-11-23) : une garde de texte qu'on peut lever note son exception et la chaîne continue ;
@@ -363,6 +367,9 @@ export interface Entree {
   // ou faux : le routeur rend EXACTEMENT les sorties d'avant (fixtures/routage/sorties-reference.json). Vrai : une sortie `intention_*_sans_flux` d'un
   // premier message passe toutes les gardes, puis rend la même exception avec `diagnostic.reprise` (core/moteur.ts choisit ensuite, ou non).
   moteurActif?: boolean;
+  // Étape « suite » : type de la suite lu par le classifieur de suite (core/classifieurs.ts, vérifié par core/suite.ts suiteDeLIa), posé par le passage
+  // après le motif interne `suite_a_classer`. Absent : le routeur lit les règles seules ; sans type sûr, il demande la lecture (suite_a_classer).
+  lectureSuite?: LectureSuite;
 }
 
 // Faits d'une reprise (lot 3, tranche 2) : des codes seulement, jamais un texte de la cliente. Lus par core/route/conditions.ts.
@@ -427,6 +434,11 @@ export interface Diagnostic {
   reprise?: FaitsReprise;
   // Flux coupé par son interrupteur marche/arrêt (core/flux.ts couperFlux, Contexte.fluxCoupes) : la route calculée reste, la route du jour est l'exception.
   fluxCoupe?: string;
+  // Étape « suite » (Contexte.suite posé) : type lu, sa source et l'issue (mesure : colonnes suite_* de simulations, migration 0063). Absent : pas une suite.
+  suite?: { type: TypeSuite; source: SourceSuite; issue: IssueSuite };
+  // Fusion (directive de Simon du 2026-11-23 après-midi, « UN message complet ») : deux modèles admissibles pour un message mêlé de deux demandes, rendus en
+  // UN message (core/fusion.ts) ; `codeMessage` porte le premier, ce champ les deux. En ombre seulement (route du jour : exception).
+  fusion?: { codes: [CodeMessage, CodeMessage]; intentions: [Intention, Intention] };
 }
 
 export interface Sortie {

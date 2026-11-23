@@ -34,6 +34,10 @@ import {
   redactionMaxJourDeValeur, redactionOmbreDeValeur,
 } from '../core/redaction-reglages.ts';
 import {
+  CLE_SUITE_ACTIVE, CLE_SUITE_ENVOI, CLE_SUITE_FUSION, CLE_SUITE_LEVEE_MOTEUR, CLE_SUITE_LEVEE_REDACTION, CLE_SUITE_TOURS_MAX, CLES_SUITE, ouvertDeValeurSuite,
+  suiteEnvoiDeValeur, suiteToursMaxDeValeur,
+} from '../core/suite.ts';
+import {
   CLES_CONNAISSANCE, CLES_CONNAISSANCE_ADMIN, CLE_GESTE_REPONSE_BASE as CLE_GESTE_BASE, CLE_RECHERCHES_PAR_EXECUTION as CLE_RECHERCHES_EXEC,
   ouvertDeValeur, positionGesteDeValeur, recherchesParExecutionDeValeur,
 } from './connaissance-reglages.ts';
@@ -159,8 +163,11 @@ export const CLES_REGLABLES: readonly string[] = [
   CLE_GESTE_REMBOURSEMENT, ...CLES_PLAFONDS, ...CLES_PREUVES_LISTE, CLE_DISJONCTEUR_GESTES, CLE_RENVOI_APRES_PERTE, ...CLES_PLAFONDS_BASE, CLE_REMBOURSEMENT_PERIMETRE,
   ...CLES_MAIL_FUTURLOG, CLE_SUIVI_LIVRE, CLE_MANQUE_PAR_LIGNES, CLE_RENVOI_SUR_MANQUE, CLE_CONSTAT_LU_FUTURLOG, CLE_MOTEUR_ENVOI, CLE_BROUILLONS_OUVERTS,
   CLE_PORTAIL_FUTURLOG, ...CLES_MARCHE, CLE_SUITE_PIECES, CLE_VALIDATION_TEXTES, CLE_MOTEUR_LEVEES,
-  CLE_REDACTION_OMBRE, CLE_REDACTION_ENVOI, CLE_REDACTION_MAX_JOUR, CLE_APPRIS_ACTIFS, CLE_APPRIS_MAX,
+  CLE_REDACTION_OMBRE, CLE_REDACTION_ENVOI, CLE_REDACTION_MAX_JOUR, CLE_APPRIS_ACTIFS, CLE_APPRIS_MAX, ...CLES_SUITE,
 ];
+// Lot suites (Simon, 2026-11-23, core/suite.ts) : étape suite (absente = active en ombre), envoi (`ombre` ; `envoi` : administration, panneau), plafond de
+// réponses par fil (baisser : équipe ; monter : administration), levées du moteur et de la rédaction, fusion ; couper : équipe ; rouvrir : administration.
+const CLES_SUITE_INTERRUPTEURS: readonly string[] = [CLE_SUITE_ACTIVE, CLE_SUITE_LEVEE_MOTEUR, CLE_SUITE_LEVEE_REDACTION, CLE_SUITE_FUSION];
 // Voie C (Simon, 2026-11-23, core/redaction-reglages.ts) : mesure en ombre de la rédaction (absente = active ; couper : équipe ; rouvrir : administration),
 // envoi (`ombre` par défaut ; `envoi` : administration, panneau, sans effet dans ce lot) et plafond du jour (baisser : équipe ; monter : administration).
 export { CLE_REDACTION_OMBRE, CLE_REDACTION_ENVOI, CLE_REDACTION_MAX_JOUR, CLE_APPRIS_ACTIFS, CLE_APPRIS_MAX };
@@ -202,6 +209,9 @@ export function valeurEffective(cle: string, brute: string | null): string {
   if (estCleAgent(cle)) return valeurAgent(cle, brute);
   if (cle === CLE_ENQUETE || cle === CLE_PROPOSITION || cle === CLE_SOUS_CATEGORIE || cle === CLE_MOTEUR || cle === CLE_VALEURS_RELECTURE || cle === CLE_JUGE) return brute === 'oui' ? 'oui' : 'non';
   if (cle === CLE_PORTAIL_FUTURLOG) return brute === null || brute === 'oui' ? 'oui' : 'non';
+  if (CLES_SUITE_INTERRUPTEURS.includes(cle)) return ouvertDeValeurSuite(brute) ? 'oui' : 'non';
+  if (cle === CLE_SUITE_ENVOI) return suiteEnvoiDeValeur(brute);
+  if (cle === CLE_SUITE_TOURS_MAX) return String(suiteToursMaxDeValeur(brute));
   if (cle === CLE_REDACTION_OMBRE) return redactionOmbreDeValeur(brute) ? 'oui' : 'non';
   if (cle === CLE_REDACTION_ENVOI) return redactionEnvoiDeValeur(brute);
   if (cle === CLE_REDACTION_MAX_JOUR) return String(redactionMaxJourDeValeur(brute));
@@ -303,6 +313,15 @@ export function sensDuChangement(cle: string, avant: string | null, apres: strin
   }
   if (CLES_DEUX_POSITIONS.includes(cle)) return apres === 'coupe' ? 'arret' : 'depart'; // l'équipe coupe ; `auto` : administration, panneau renforcé
   if (cle === CLE_FIN_ATTENTE) return apres === 'equipe' ? 'arret' : 'depart'; // rendre à l'équipe : arrêt ; `clore` (la conversation se ferme seule) : administration
+  if (CLES_SUITE_INTERRUPTEURS.includes(cle)) return apres === 'oui' ? 'depart' : 'arret'; // couper : toute l'équipe ; rouvrir : administration
+  if (cle === CLE_SUITE_ENVOI) return apres === 'envoi' ? 'depart' : 'arret'; // `envoi` : administration, panneau (ecritureProtegee)
+  if (cle === CLE_SUITE_TOURS_MAX) {
+    try {
+      return Number(apres) < suiteToursMaxDeValeur(avant) ? 'arret' : 'depart'; // baisser : l'équipe ; monter (ou égal) : l'administration
+    } catch {
+      return 'depart';
+    }
+  }
   if (cle === CLE_REDACTION_OMBRE) return apres === 'oui' ? 'depart' : 'arret'; // couper la mesure : toute l'équipe ; la rouvrir : administration
   if (cle === CLE_REDACTION_ENVOI) return apres === 'envoi' ? 'depart' : 'arret'; // `envoi` : réservé à Simon (administration, panneau)
   if (cle === CLE_REDACTION_MAX_JOUR) {

@@ -369,6 +369,27 @@ const ADMINISTRATION: Entree[] = [
     ouiNon('Les modèles de « Appris par le service » sont essayés en observation comme les autres réponses types. Rien ne part.', 'Aucun modèle appris n’est plus essayé ; ils restent dans « Appris par le service ».')),
   { cle: 'modeles_appris_max', ancre: 'modeles-appris-par-sujet', section: 'administration', groupe: 'Mesure', libelle: 'Modèles appris par sujet', genre: 'nombre', equipeVoit: false,
     bornes: { min: 1, max: 20 }, unite: 'au plus', phrases: { '*': 'Au-delà, le service n’apprend plus de nouveau modèle pour ce sujet ; il renforce ceux qui existent.' } },
+  // Lot suites (Simon, 2026-11-23, core/suite.ts) : les messages suivants d'une conversation (après un e-mail du service), lus par le service en essai (absent =
+  // actif). L'envoi (`suite_envoi`) reste fermé par défaut ; `envoi` : administration, panneau. L'interrupteur d'un sujet (écran des flux) coupe aussi ses suites.
+  interrupteurAdmin('suite_active', 'messages-suivants', 'Mesure', 'Réponses aux messages suivants (essai)',
+    ouiNon('Quand une cliente répond après un e-mail du service, le service lit son message (merci, réponse attendue, relance, nouvelle demande) et prépare la suite en essai. Rien ne part.', 'Les messages suivants vont à l’équipe, comme avant.')),
+  {
+    cle: 'suite_envoi', ancre: 'messages-suivants-envoi', section: 'administration', groupe: 'Mesure', libelle: 'Envoi des réponses aux messages suivants',
+    genre: 'deux_positions', equipeVoit: false, valeurs: ['ombre', 'envoi'], mots: { ombre: 'J’observe', envoi: 'Il répond seul' },
+    phrases: {
+      ombre: 'Les réponses aux messages suivants sont seulement mesurées contre vos réponses ; aucune ne part.',
+      envoi: 'La réponse préparée pour un message suivant partirait seule, si le sujet est en envoi et les envois du service ouverts.',
+    },
+    effets: { ombre: 'Plus aucune réponse à un message suivant ne partira seule.', envoi: 'Les réponses aux messages suivants pourront partir seules : jamais deux fois le même modèle, jamais deux réponses au même message.' },
+  },
+  { cle: 'suite_tours_max', ancre: 'messages-suivants-plafond', section: 'administration', groupe: 'Mesure', libelle: 'Réponses du service par conversation', genre: 'nombre', equipeVoit: false,
+    bornes: { min: 1, max: 20 }, unite: 'au plus', phrases: { '*': 'Au-delà, une relance sans élément nouveau revient à l’équipe. Une nouvelle demande, avec un autre modèle, continue.' } },
+  interrupteurAdmin('suite_levee_moteur', 'messages-suivants-moteur', 'Mesure', 'Choix de l’IA sur les messages suivants (essai)',
+    ouiNon('Le choix de l’IA regarde aussi, en essai, une nouvelle demande ou une relance reçue après un e-mail du service.', 'Le choix de l’IA ne regarde que le premier message, comme avant.')),
+  interrupteurAdmin('suite_levee_redaction', 'messages-suivants-redaction', 'Mesure', 'Réponses rédigées sur les messages suivants (essai)',
+    ouiNon('Le service rédige aussi, en essai, un modèle pour une nouvelle demande reçue après un e-mail du service.', 'Le service ne rédige que pour le premier message, comme avant.')),
+  interrupteurAdmin('suite_fusion_active', 'deux-demandes-un-message', 'Mesure', 'Deux demandes dans un message : une seule réponse (essai)',
+    ouiNon('Un message qui contient deux demandes, chacune avec sa réponse type, reçoit en essai un seul e-mail qui répond aux deux. Rien ne part.', 'Un message qui contient deux demandes va à l’équipe, comme avant.')),
   interrupteurAdmin('echeances_actives', 'relances-jouees', 'Mesure', LIBELLE_ECHEANCES,
     ouiNon('Les échéances des conversations sont jouées à chaque passage, sans aucun envoi.', 'Les échéances ne sont plus jouées.')),
   interrupteurAdmin('connaissance_fiches_actives', 'fiches-produits', 'Base et valeurs', LIBELLES_CONNAISSANCE.connaissance_fiches_actives ?? 'Fiches produits',
@@ -649,6 +670,7 @@ const QUOI_REPONSE: Readonly<Record<string, { quoi: string; exige: readonly stri
   reponse_reclamation_en_cours: { quoi: 'les réponses sur une réclamation en cours', exige: ['envoi_actif'], texte: 'reclamation' },
   moteur_envoi: { quoi: 'les réponses types choisies par l’IA', exige: ['envoi_actif', 'moteur_actif'], actif: (v) => v === 'envoi' },
   brouillons_ouverts: { quoi: 'les brouillons de la marque ouverts', exige: ['envoi_actif'], actif: brouillonPartSeul },
+  suite_envoi: { quoi: 'les réponses aux messages suivants', exige: ['envoi_actif', 'suite_active'], actif: (v) => v === 'envoi' },
 };
 export function reponsesSeules(r: Readonly<Record<string, { effective: string | null }>>, sansEffet: readonly string[] = REGLAGES_SANS_EFFET,
   relanceValidee = false, reclamationValidee = false): PartSeul[] {

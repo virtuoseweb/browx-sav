@@ -176,6 +176,8 @@ export function constatLuDeValeur(brute: string | null): boolean {
 export const CLE_MOTEUR_ENVOI = 'moteur_envoi';
 // Voie C : copie de core/redaction-reglages.ts CLE_REDACTION_ENVOI (ce module reste sans import ; égalité testée dans core/redaction-reglages.test.ts).
 export const CLE_REDACTION_ENVOI = 'redaction_envoi';
+// Lot suites : copie de core/suite.ts CLE_SUITE_ENVOI (égalité testée dans core/suite.test.ts).
+export const CLE_SUITE_ENVOI = 'suite_envoi';
 export const POSITIONS_MOTEUR_ENVOI = ['ombre', 'envoi'] as const;
 export type PositionMoteurEnvoi = (typeof POSITIONS_MOTEUR_ENVOI)[number];
 export function moteurEnvoiDeValeur(brute: string | null): PositionMoteurEnvoi {
@@ -233,6 +235,7 @@ export function ecritureProtegee(cle: string, valeur: string): boolean {
     || cle === CLE_MANQUE_PAR_LIGNES || cle === CLE_RENVOI_SUR_MANQUE || cle === CLE_CONSTAT_LU_FUTURLOG
     || (cle === CLE_MOTEUR_ENVOI && valeur === 'envoi')
     || (cle === CLE_REDACTION_ENVOI && valeur === 'envoi') // voie C : réservé à Simon, panneau (core/redaction-reglages.ts)
+    || (cle === CLE_SUITE_ENVOI && valeur === 'envoi') // lot suites : les suites répondent seules, administration, panneau (core/suite.ts)
     || (cle === CLE_BROUILLONS_OUVERTS && valeur !== '') // retirer un code reste un arrêt : changerReglage le juge d'après l'avant (store/reglages.ts)
     || ((CLES_POSITION.includes(cle) || CLES_DEUX_POSITIONS.includes(cle)) && valeur === 'auto')
     || (cle === CLE_SUIVI_LIVRE && valeur === 'lever');

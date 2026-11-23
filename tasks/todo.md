@@ -1,5 +1,24 @@
 # Suivi · Brow.X SAV
 
+## Suites des conversations (SUITES, S0 à S3, directives de Simon du 2026-11-23)
+
+- [x] **Fait, en ombre seulement** (non commité ; décision : `docs/decisions-delegation.md`, « Suites des conversations ») : S0 (suite seule, menace sur la suite seule, avocat borné), S1 (`core/suite.ts`, migration 0063), S2 (classifieur de suite, jeu d'injection, jeu d'or synthétique), S3 (routeur, fusion `fusion_deux_demandes`, reprise de la conversation par la suite), six réglages dans la page Réglages, parcours `jobs/parcours/suites.test.ts`.
+- [ ] **Non fait, suites nommées** :
+  - `SUITES-MIGRATION` : appliquer 0063 en production avec le déploiement ; renuméroter si un autre lot l'a prise.
+  - `SUITES-S4` : événement Futurlog (réponse au ticket, e-mail ou portail) comme raison d'écrire ; aujourd'hui une relance après une réponse de Futurlog reste à l'équipe. Parcours « message après réponse de Futurlog permis » non joué.
+  - `SUITES-S5` : envoi des suites (`suite_envoi` = `envoi`), critères de mesure avant ouverture ; `SUITES-S6` : écrans (carte « Simulé » de la suite, mesure par type).
+  - `SUITES-ENVOI-COMPOSE` : l'envoi d'un message fusionné n'existe pas (le routeur trace les deux codes, `Diagnostic.fusion`, non stocké en base ; `core/fusion.ts composerMessage` n'est appelé par aucun envoi).
+  - `SUITES-MELE-SEPARATION` : seul le cas « deux demandes reconnues par A et B, deux modèles distincts sans action » est traité ; un mêlé de trois demandes, une partie sans modèle (voie C) ou lue par un seul classifieur reste `mixed`.
+  - `SUITES-OMBRE-REMERCIEMENT` : en ombre, un merci lu de la suite donne `aucune_action` avec la route du jour `exception` : l'équipe le voit encore à traiter.
+  - `SUITES-EQUIPE-ATTENTE` : une question après une attente déjà rendue à l'équipe (`attenteDe = equipe`) reste refusée `deux_questions`.
+  - `SUITES-T44` : relance sur une commande déjà remboursée : l'équipe (T44 inactif, date du remboursement sans source).
+  - `SUITES-MENACE-DATA` : les huit cas menace réels n'ont pas été relus (lecture de `data/` interdite au lot).
+  - `SUITES-FUSION-GARDES` : les gardes « deux modèles distincts », « sans action » et « sans urgence » de la fusion ne sont atteintes par aucun couple de lectures construit (trois mutants survivants) ; le parcours ne joue pas une partie réservée (santé, menace, action), seulement une partie qui rend la main.
+  - `SUITES-JAMAIS-DEUX-REPONSES` : `jobs/jamais-deux-reponses-freres.test.ts` n'est pas étendu ; seul le parcours vérifie un seul envoi par fil, envoi des suites fermé. À faire avant d'ouvrir `suite_envoi` : une suite traitée en `envoi` ne donne qu'une réponse par message.
+  - `SUITES-RESERVATION-REELLE` : `repriseParSuite` est branché dans `jobs/passage.ts` (lecture de la réponse) mais aucun test ne l'atteint (envoi fermé) ; `store/conversations.ts reserverEnvoi` refuse toujours `deux_questions` quand l'attente est déjà à l'équipe. À prouver avant d'ouvrir `suite_envoi`.
+  - `SUITES-PARCOURS-FLUX` : le parcours ne joue que le suivi (T11) et le message mêlé ; livré non reçu, erreur de produit, produit défectueux, annulation, modification d'adresse, rétractation, information produit et précision T9 ne sont joués qu'en unitaire (route) ou pas du tout ; 3e et 4e tours, plafond et flux coupé : unitaires seulement ; portail muet, réponse de Futurlog, commande remboursée : non joués.
+  - `SUITES-CLASSIFIEUR-REEL` : classifieur jamais appelé en réel ; jeu d'or et d'injection synthétiques seulement.
+
 ## Voie C : rédaction en gabarit et modèles appris (VOIE-C, décision de Simon du 2026-11-23)
 
 - [x] **Fait, en ombre seulement** (non commité ; décision et critères figés : `docs/decisions-delegation.md`, « Voie C ») :

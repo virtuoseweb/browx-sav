@@ -29,6 +29,8 @@ import { CLES_MARCHE, CLE_SUITE_PIECES, CLE_VALIDATION_TEXTES, fluxCoupesDeLigne
 import { CODES_NOUVEAUX } from '../core/catalogue-modeles.ts';
 import { lireLignesValeurs, lireValeursUtilisables } from './valeurs-lecture.ts';
 import { valeurUtilisable } from '../core/valeurs.ts';
+import { CLES_SUITE, reglagesSuiteDeValeurs } from '../core/suite.ts';
+import type { ReglagesSuite } from '../core/suite.ts';
 
 export const cleJournalModele = (code: CodeModele): string => `modele_${code}`;
 export const MOTIF_ENREGISTREMENT = 'enregistrement';
@@ -178,6 +180,8 @@ export interface ReglagesRouteur {
   suitePiecesSansValidation?: boolean;
   valeursRenseignees?: Readonly<Record<string, readonly string[]>>;
   leveesMoteur?: readonly string[];
+  // Suites (lot suites, 2026-11-23) : réglages de l'étape suite (core/suite.ts) ; null : `suite_active` coupé (sorties d'avant).
+  suite?: ReglagesSuite | null;
 }
 export async function lireReglagesDuRouteur(db: Pick<Db, 'select'>, maintenant: Date = new Date()): Promise<ReglagesRouteur> {
   const piecesOuvertes = await lecturePiecesOuverte(db);
@@ -188,8 +192,19 @@ export async function lireReglagesDuRouteur(db: Pick<Db, 'select'>, maintenant: 
   return {
     piecesOuvertes, manqueParLignes, renvoiSurManque, moteurEnvoi, brouillonsOuverts: brouillons, reglagesReponses: await reglagesReponsesLus(db),
     fluxCoupes: await fluxCoupes(db), suitePiecesSansValidation: await suitePiecesOuverte(db), valeursRenseignees: await valeursRenseignees(db, maintenant),
-    leveesMoteur: await leveesMoteurLues(db),
+    leveesMoteur: await leveesMoteurLues(db), suite: await reglagesSuiteLus(db),
   };
+}
+// Réglages des suites : les six clés lues en une requête (core/suite.ts reglagesSuiteDeValeurs). `suite_active` absent = actif en ombre ; lecture en
+// échec : coupé (jamais une étape supposée ouverte).
+export async function reglagesSuiteLus(db: Pick<Db, 'select'>): Promise<ReglagesSuite | null> {
+  try {
+    const lignes = await db.select({ cle: parametres.cle, valeur: parametres.valeur }).from(parametres).where(inArray(parametres.cle, [...CLES_SUITE]));
+    const m = new Map(lignes.map((l) => [l.cle, l.valeur]));
+    return reglagesSuiteDeValeurs((cle) => m.get(cle) ?? null);
+  } catch {
+    return null;
+  }
 }
 // Moteur partout (2026-11-23) : levées ouvertes par `moteur_levees` (Contexte.leveesMoteur). Absent ou vide : aucune ; valeur illisible : aucune
 // (fermé, jamais une levée supposée ouverte).

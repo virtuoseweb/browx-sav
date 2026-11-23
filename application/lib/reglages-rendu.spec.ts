@@ -48,7 +48,8 @@ describe('inventaire des réglages : une place par clé, aucune orpheline', () =
     assert.equal(cles.length, CLES_REGLABLES.length - CLES_MARCHE.length + 1, 'réglables hors marche des flux + 1 hors liste (le plafond de dépense)');
     // 78 d'avant + le portail MyFuturLog + la suite après des pièces lues conformes + la validation des textes exigée (Simon, 2026-11-22) + le plafond de dépense = 82.
     // Moteur partout (Simon, 2026-11-23) : + moteur_levees = 83. Voie C (Simon, 2026-11-23) : + redaction_ombre_active, redaction_envoi, redaction_max_jour, modeles_appris_actifs, modeles_appris_max = 88.
-    assert.equal(cles.length, 88);
+    // Lot suites (Simon, 2026-11-23) : + suite_active, suite_envoi, suite_tours_max, suite_levee_moteur, suite_levee_redaction, suite_fusion_active = 94.
+    assert.equal(cles.length, 94);
     assert.equal(new Set(INVENTAIRE.map((e) => e.ancre)).size, INVENTAIRE.length, 'ancres uniques');
     for (const k of [...HORS_PAGE, ...CLES_JOURNAL]) assert.ok(!cles.includes(k), k);
     for (const e of INVENTAIRE) {

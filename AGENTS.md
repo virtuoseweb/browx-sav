@@ -62,6 +62,11 @@ Mise en service par mesure (rejeu puis ombre, critères chiffrés fixés avant),
   chaque gabarit accepté devient un « modèle appris » que le moteur choisit ensuite comme un modèle de la liste, et que l'équipe corrige ou coupe dans « Réponses types ».
   Exclusions fermées en code avant tout appel (santé, litige, menace, paiement, argent, fil repris, message mêlé, identité douteuse, pièces, réclamation, rang 2 et plus, automate).
   En ombre d'abord : l'envoi (`redaction_envoi`) reste fermé, réservé à Simon, ouvert seulement après 30 cas par intention sans divergence grave (`docs/decisions-delegation.md`).
+  Amendé le 2026-11-23 après-midi (Simon, lot suites : « S'est pas jamais deux questions s'est surtout jamais 2 messages alors que l'on pourrait en envoyer un complet
+  et pas de nouveau message tant qu'on a aucune raison de le faire », « on peut fusionner 2 modèles », remplace « une seule question à la fois » et précise « jamais deux réponses ») :
+  UN message complet par raison d'écrire (la cliente a écrit, Futurlog a répondu au ticket, un événement du dossier) ; sans raison nouvelle, aucun message (hors la relance unique H7) ;
+  un message peut fusionner deux modèles (une salutation, les deux corps, une signature) ; jamais deux fois le même modèle dans un dossier ; gel dès qu'une personne écrit.
+  Les suites (rang 2 et plus) sont traitées par le service sous `suite_active`, en ombre tant que `suite_envoi` (administration) est fermé (`docs/decisions-delegation.md`).
 
 ## Secrets
 

@@ -538,6 +538,9 @@ export const MOTIFS_RESERVES_ADMIN: readonly string[] = [
   'envoi_a_faire_a_la_main', 'dossier_deja_ticket', 'dossier_valide_f2_t5', 'etat_non_relu', 'f3_exige_statut_livre', 'dossier_valide_f3_t8',
   'piece_jointe_inattendue', 'formule_seule_en_attente', 'formule_avec_marqueur', 'cloture_formule', 'premier_message_non_clos',
   'sans_numero_ni_piece', 'second_numero', 'resolu_probable', 'numero_seul_ne_repond_pas', 'moins_de_3_mots', 'reponse_apres_modele',
+  // Lot suites (2026-11-23) : messages suivants et fusion, en essai ; l'équipe voit la phrase des motifs à lire.
+  'suite_a_classer', 'suite_remerciement', 'suite_remerciement_en_attente', 'suite_attente_continue', 'suite_meme_modele', 'suite_plafond_tours',
+  'suite_relance_rembourse', 'fusion_deux_demandes',
   'intention_inconnue', 'mixed', 'langue_non_concordante', 'manques_differents', 'manques_differents_livre_non_recu', 'veto_t9_livre_non_recu',
   'divergence_numero_ab', 'deux_numeros', 'ecart_numero_schema_code', 'numeros_connus_multiples', 'doublon_rattache', 'relance_apres_envoi',
   'numero_introuvable', 'precision_numero_deja_donne', 'veto_sante', 'sous_type_article_en_trop', 'sous_type_colis_vide', 'veto_t9_signal', 'veto_t9_vocabulaire',

@@ -22,6 +22,10 @@ const liste = (valeurs: readonly string[]) => sql.raw(valeurs.map((v) => `'${v}'
 // `chaine` : calculée par le pas du workflow ; `rattrapage` : lancement manuel borné (jobs/ombre-humain.ts --rattrapage). Même liste que SOURCES_OMBRE
 // (store/schema-ombre.ts, recopiée : l'application ne doit pas atteindre ce fichier-là ; un test vérifie l'égalité).
 export const SOURCES_SIMULATION = ['chaine', 'rattrapage'] as const;
+// Lot suites (migration 0063) : copies de core/suite.ts TYPES_SUITE, SOURCES_SUITE, ISSUES_SUITE (égalité testée dans store/migration-0063.test.ts).
+export const TYPES_SUITE_BASE = ['remerciement', 'reponse_attendue', 'relance', 'nouvelle_demande', 'autre'] as const;
+export const SOURCES_SUITE_BASE = ['regle', 'ia'] as const;
+export const ISSUES_SUITE_BASE = ['traitee', 'sans_action', 'equipe'] as const;
 export type SourceSimulation = (typeof SOURCES_SIMULATION)[number];
 export const RANG_MAX = 8; // réponses de l'équipe simulées par fil ; les suivantes sont comptées, jamais simulées
 
@@ -95,6 +99,11 @@ export const simulations = pgTable('simulations', {
   // La décision du rang a lu un fait modifiable (commande, état Futurlog) et le message précède le calcul de plus d'un jour : le fait n'est pas daté,
   // le rang ne compte jamais « seul » (arbitrage 8 de docs/plan-autonomie-90.md). Null : ligne d'avant la migration, lue comme non datée.
   faitsNonDates: boolean('faits_non_dates'),
+  // Migration 0063 (lot suites, 2026-11-23) : lecture de la suite par le routeur (Diagnostic.suite) : type, source (règle ou IA), issue. Codes seulement ;
+  // null au rang 1, pour une ligne d'avant 0063 ou l'étape coupée (contrainte `simulations_suite` : les trois ensemble, rang > 1).
+  suiteType: text('suite_type'),
+  suiteSource: text('suite_source'),
+  suiteIssue: text('suite_issue'),
   calculeLe: instant('calcule_le').notNull().defaultNow(),
 }, (t) => [
   check('simulations_texte_inattendu', sql`${t.texteInattendu} is null or coalesce(${t.motif} = 'piece_jointe_inattendue' and jsonb_typeof(${t.texteInattendu}) = 'object' and jsonb_typeof(${t.texteInattendu}->'lu') = 'boolean' and (${t.texteInattendu} - array['route', 'motif', 'lu']) = '{}'::jsonb and ${t.texteInattendu}->>'route' in (${liste(ROUTES)}) and ${t.texteInattendu}->>'motif' ~ '^[A-Za-z0-9_.:-]{1,200}$', false)`),
@@ -106,6 +115,7 @@ export const simulations = pgTable('simulations', {
   check('simulations_rangs_du_fil', sql`${t.rangsDuFil} between ${t.rang} and ${sql.raw(String(RANG_MAX))}`),
   check('simulations_contexte', sql`${t.contexteEquipeRetire} = (${t.rang} > 1)`),
   check('simulations_reponse_courte', sql`char_length(${t.reponseEquipeGmailId}) <= 100`),
+  check('simulations_suite', sql`coalesce((${t.suiteType} is null and ${t.suiteSource} is null and ${t.suiteIssue} is null) or (${t.suiteType} in (${liste(TYPES_SUITE_BASE)}) and ${t.suiteSource} in (${liste(SOURCES_SUITE_BASE)}) and ${t.suiteIssue} in (${liste(ISSUES_SUITE_BASE)}) and ${t.rang} > 1), false)`),
   check('simulations_codes', sql`char_length(${t.motif}) <= 200 and char_length(${t.regle}) <= 200 and char_length(${t.etape}) <= 200`),
   check('simulations_faits', sql`cardinality(${t.signaux}) <= 20 and cardinality(${t.familles}) <= 20 and array_to_string(${t.signaux} || ${t.familles}, ',') ~ '^[A-Za-z0-9_:.,-]*$'`),
   uniqueIndex('simulations_fil_rang_version').on(t.filId, t.rang, t.versionOmbre),

@@ -43,6 +43,7 @@ export const LIBELLE_USAGE: Record<string, string> = {
   reponse_base: 'Réponse tirée de ce que le service sait',
   redaction: 'Réponse rédigée par le service (essai)',
   juge_redaction: 'Relecture d’une réponse rédigée (essai)',
+  suite: 'Lecture d’un message suivant (essai)',
   enquete: 'Enquête et proposition de réponse',
   agent: 'Agent SAV',
   juge: 'Juge de concordance',

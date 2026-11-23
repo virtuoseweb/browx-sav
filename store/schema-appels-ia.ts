@@ -14,7 +14,7 @@ const liste = (valeurs: readonly string[]) => sql.raw(valeurs.map((v) => `'${v}'
 // moteur : choix d'un modèle par le moteur de conversation en ombre (core/moteur.ts, lot 3 tranche 2, migration 0041), une ligne par appel.
 // connaissance : recherche web de la base de connaissance, hors passage (core/connaissance-recherche.ts, migration 0050), une ligne par requête avec
 // ses recherches facturées ; reponse_base : rédaction d'une réponse tirée de la base (core/connaissance-reponse.ts), une ligne par appel.
-export const USAGES_IA = ['tri_A', 'tri_B', 'sous_categorie', 'enquete', 'agent', 'juge', 'evaluation', 'autre', 'pieces', 'moteur', 'connaissance', 'reponse_base', 'redaction', 'juge_redaction'] as const;
+export const USAGES_IA = ['tri_A', 'tri_B', 'sous_categorie', 'enquete', 'agent', 'juge', 'evaluation', 'autre', 'pieces', 'moteur', 'connaissance', 'reponse_base', 'redaction', 'juge_redaction', 'suite'] as const;
 export type UsageIA = (typeof USAGES_IA)[number];
 
 export const appelsIa = pgTable('appels_ia', {

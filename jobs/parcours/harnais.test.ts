@@ -19,6 +19,8 @@ import type { DemandeTicket } from '../../connectors/futurlog-support.ts';
 import { sansNosBrouillons } from '../../connectors/gmail-brouillons.ts';
 import type { EntreeA, ResultatClassifieur } from '../../core/classifieurs.ts';
 import type { SortieClassifieur } from '../../core/route/types.ts';
+import type { EntreeSuite } from '../../core/suite-classifieur.ts';
+import type { SortieClassifieurSuite } from '../../core/suite.ts';
 import { ouvrir } from '../../store/db.ts';
 import type { Db } from '../../store/db.ts';
 import { RefusReglage, changerPlafondCout, changerReglage } from '../../store/reglages.ts';
@@ -245,6 +247,9 @@ export interface Scenario {
   // PRODUIT-DEFECTUEUX-SUITE : la lecture des pièces par l'IA passe par ce même faux Claude (`clientPieces`), les octets par le faux Gmail (`lirePiece`).
   // Absent : aucune des deux sources, comme avant (les parcours existants gardent leurs pièces non lues).
   lecturePieces?: boolean;
+  // Lot suites (2026-11-23) : faux classifieur de suite (core/suite-classifieur.ts), appelé par le passage quand la règle ne tranche pas le type d'un
+  // message suivant ; null = appel non prévu (violation). Absent : aucune source, le passage garde la sortie d'avant (repli de parité).
+  classerSuite?(e: EntreeSuite): SortieClassifieurSuite | null;
 }
 
 export interface Monde {
@@ -397,6 +402,14 @@ export function monde(h: BaseHarnais, s: Scenario): Monde {
     },
     classifierA: classer,
     classifierB: classer,
+    ...(s.classerSuite === undefined ? {} : {
+      classifierSuite: async (e: EntreeSuite) => {
+        noter('classifierSuite', e.contexte.dernierModele ?? '-');
+        const sortie = s.classerSuite!(e);
+        if (sortie === null) return refuser(`classifierSuite:${e.objet}`);
+        return { ok: true as const, modele: 'faux-classifieur-suite', sortie, usage };
+      },
+    }),
     // Lot V4 : le choix du moteur passe par le même faux client de Claude (permis `claude` requis) ; main ne l'appelle que sous `moteur_actif` et `moteur_envoi`.
     choisirModele: (message, liste) => choisirModele(claude, message, liste, { maxAttempts: 1, sleep: async () => {} }),
     ...(s.lecturePieces === true ? {
