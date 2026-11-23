@@ -5,7 +5,7 @@
 // Administration : l'ancienne liste (filtres flux et état, tableau des dossiers) reste entière dans les Détails techniques, rendus pour elle seule.
 import Link from 'next/link';
 import { base } from '../../../../lib/base.ts';
-import { AttentesNommees, LignesSimuleesNommees, ListeDemandesNommees, TableDossiersNommes } from '../../../../components/dossiers-nommes.tsx';
+import { AttentesNommees, LignesSuiviNommees, ListeDemandesNommees, TableDossiersNommes } from '../../../../components/dossiers-nommes.tsx';
 import { EtatVide } from '../../../../lib/affichage.tsx';
 import { clientesDesDossiers, compterDemandes, lireAttentesDuService, lireDemandes, lireDemandesParCliente, requeteNumerosCites, sujetsDesDossiers, traitementsDesDemandes } from '../../../../lib/demandes-base.ts';
 import { nomDuLien } from '../../../../lib/journal.ts';
@@ -14,8 +14,11 @@ import type { EtatListe } from '../../../../lib/demandes-clientes.ts';
 import { SEUILS_NON_REGLEES } from '../../../../lib/demandes-etat.ts';
 import { DemandesParCliente } from '../../../../components/demandes-par-cliente.tsx';
 import { GROUPE_DE_VUE, SUJETS_FILTRE, VUES, VUE_PAR_DEFAUT, VUE_SIMULE, estVueGroupe, libelleSujet, libelleVue, lireSujet, lireVue, sujetAffiche } from '../../../../lib/demandes.ts';
-import { lireBilanSimule, lireSimuleesDeLaVue } from '../../../../lib/simule-base.ts';
-import { BilanSimuleVue } from '../../../../components/demandes-simulees.tsx';
+import { compterSuivi, lireSuiviDeLaVue } from '../../../../lib/suivi-base.ts';
+import { ETATS_ETAPE, ETAPES_FILTRE, FILTRE_SUIVI_DEFAUT, MODES_FILTRE, ORDRES, PERIODES, filtreActif, lireFiltreSuivi } from '../../../../lib/suivi.ts';
+import { SyntheseSuiviVue } from '../../../../components/suivi-liste.tsx';
+import type { LiensCartes } from '../../../../components/suivi-liste.tsx';
+import { SUIVI } from '../../../../lib/vocabulaire-suivi.ts';
 import { libelleFlux, statut } from '../../../../lib/libelles.ts';
 import { roleCourant } from '../../../../lib/role.ts';
 import { NOM_CAMPAGNES } from '../../../../lib/noms-ecrans.ts';
@@ -24,6 +27,7 @@ import { ETATS_FIL } from '../../../../../store/schema.ts';
 import { LIMITE_LISTE, filtreDossiers, lecteurSql, listeDossiers, pageDeListe } from '../../../../../store/vue-client.ts';
 import type { FiltreDossiers } from '../../../../../store/vue-client.ts';
 import '../demandes.css';
+import '../suivi.css';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: DEMANDES.ongletNavigateur };
@@ -121,23 +125,27 @@ export default async function Demandes({ searchParams }: { searchParams: Promise
   const simule = vue === VUE_SIMULE;
   const page = affichage === 'clientes' && !simule ? 1 : pageDeListe(r.page);
   const verifier = simule && lireVerifier(r); // filtre « À vérifier » : propre à l'onglet Simulé (JUGE-A-VERIFIER)
-  const etat: EtatListe = { vue, sujet, affichage, tri, nonReglees, verifier };
+  // Lot S1 : « Suivi du service » (ancien onglet Simulé, même adresse `vue=simule`) : période, mode, état, étapes et ordre, écrits seulement dans cet onglet.
+  const filtreSuivi = lireFiltreSuivi(r);
+  const etat: EtatListe = { vue, sujet, affichage, tri, nonReglees, verifier, suivi: filtreSuivi };
   const groupe = estVueGroupe(vue) ? GROUPE_DE_VUE[vue] : GROUPE_DE_VUE['a-vous'];
   const maintenant = new Date();
   const { db } = base();
-  const [liste, parCliente, comptes, role, bilanSimule, simulees, attentes] = await Promise.all([
+  const [liste, parCliente, comptes, role, compteSuivi, suivi, attentes] = await Promise.all([
     !simule && affichage === 'demandes' ? lireDemandes(db, groupe, sujet, maintenant, page, tri, filtres) : null,
     !simule && affichage === 'clientes' ? lireDemandesParCliente(db, groupe, sujet, maintenant, tri, filtres) : null,
     compterDemandes(db, sujet, maintenant, filtres), roleCourant(),
-    // Le compte de l'onglet « Simulé » : une lecture en échec ne fait jamais tomber les quatre autres onglets (pastille absente).
-    lireBilanSimule(db, sujet).catch(() => null),
-    // Filtre « À vérifier » : les cibles viennent de la mesure du juge (une seule source), une lecture en échec dit « illisible » comme la liste.
-    simule ? lireSimuleesDeLaVue(db, sujet, page, verifier, maintenant).catch(() => null) : null,
+    // Pastille de l'onglet « Suivi du service » : les demandes de la fenêtre (30 jours hors de l'onglet, sa période dedans) ; dans l'onglet sans « À vérifier »,
+    // le total vient de la lecture de la liste. Une lecture en échec ne fait jamais tomber les autres onglets (pastille absente).
+    simule && !verifier ? null : compterSuivi(db, sujet, maintenant, simule ? filtreSuivi.periode : undefined).catch(() => null),
+    // Filtre « À vérifier » : les cibles viennent de la mesure du juge (une seule source), une lecture en échec dit « illisible », jamais une liste vide.
+    simule ? lireSuiviDeLaVue(db, sujet, filtreSuivi, page, verifier, maintenant).catch(() => null) : null,
     // VUE-ATTENTES-CONVERSATION : onglet « En attente » seulement ; une lecture en échec est dite, la liste reste. ATTENTES-ONGLET-COHERENCE : la
     // cliente par la lecture de l'onglet (lireAttentesDuService), sous les mêmes filtres (Sujet, « Demandes non réglées »).
     vue === 'attente' ? lireAttentesDuService(db, maintenant, sujet, filtres).catch(() => null) : Promise.resolve(undefined),
   ]);
-  const lues = simule ? (simulees?.lignes ?? []) : (liste?.lignes ?? parCliente?.segment ?? []);
+  const lues = simule ? (suivi?.lignes ?? []) : (liste?.lignes ?? parCliente?.segment ?? []);
+  const pastilleSuivi = compteSuivi ?? suivi?.total ?? null;
   // Lignes listées par le bloc : jamais « Réponse de la cliente », déjà listée dessous (components/attentes-conversation.tsx, cadre `onglet`).
   const idsAttentes = [...new Set((attentes ?? []).filter((x) => x.attenteDe !== 'cliente').map((x) => x.dossierId))];
   const [cites, traitements, libellesAttentes, clientesAttentes, citesAttentes] = await Promise.all([
@@ -165,11 +173,12 @@ export default async function Demandes({ searchParams }: { searchParams: Promise
           {/* « Autres demandes » : ce qu'aucune règle des quatre autres ne prend, jamais caché ; l'onglet s'affiche dès qu'il n'est pas vide. */}
           {VUES.filter((v) => v !== 'autres' || comptes.autre > 0 || vue === 'autres').map((v) => (
             <Link key={v} href={hrefDemandes({ ...etat, vue: v })} aria-current={v === vue ? 'page' : undefined} data-vue={v}>
-              {libelleVue(v)}{estVueGroupe(v) ? <span className="dm-compte">{comptes[GROUPE_DE_VUE[v]]}</span> : bilanSimule !== null && <span className="dm-compte">{bilanSimule.total}</span>}
+              {libelleVue(v)}{estVueGroupe(v) ? <span className="dm-compte">{comptes[GROUPE_DE_VUE[v]]}</span> : pastilleSuivi !== null && <span className="dm-compte">{pastilleSuivi}</span>}
             </Link>
           ))}
         </nav>
-        <form className="dm-sujet" method="get" aria-label={DEMANDES.sujet}>
+        {/* Suivi du service : le sujet passe dans le formulaire des réglages (un seul « Afficher »). */}
+        {!simule && <form className="dm-sujet" method="get" aria-label={DEMANDES.sujet}>
           {vue !== VUE_PAR_DEFAUT && <input type="hidden" name="vue" value={vue} />}
           {affichage !== 'demandes' && <input type="hidden" name="affichage" value={affichage} />}
           {tri !== 'recentes' && <input type="hidden" name="tri" value={tri} />}
@@ -183,7 +192,7 @@ export default async function Demandes({ searchParams }: { searchParams: Promise
             </select>
           </label>
           <button type="submit" className="bouton bouton-secondaire">{DEMANDES.afficher}</button>
-        </form>
+        </form>}
       </div>
 
       {!simule && <div className="dm-options">
@@ -219,8 +228,69 @@ export default async function Demandes({ searchParams }: { searchParams: Promise
         </div>
       </div>}
 
+      {/* Réglages du Suivi : ouverts sur ordinateur (le résumé est masqué par suivi.css), repliés au téléphone sous un résumé des choix en cours. */}
       {simule && (
+        <details className="sv-reglages" data-reglages-suivi>
+          <summary className="sv-reglages-resume">
+            <span className="sv-reglages-titre">{SUIVI.reglages}</span>
+            <span className="caption secondaire">{[SUIVI.periodes[filtreSuivi.periode], SUIVI.modes[filtreSuivi.mode], SUIVI.ordres[filtreSuivi.ordre],
+              filtreSuivi.etat === null ? null : SUIVI.etats[filtreSuivi.etat], filtreSuivi.etape === 'toutes' ? null : SUIVI.etapes[filtreSuivi.etape], sujet === null ? null : libelleSujet(sujet),
+              verifier ? SIMULE.aVerifier : null].filter((x) => x !== null).join(' · ')}</span>
+          </summary>
+          <div className="sv-reglages-corps">
+        <form className="dm-sujet" method="get" aria-label={SUIVI.reglages}>
+          <input type="hidden" name="vue" value={vue} />
+          {verifier && <input type="hidden" name="verifier" value="1" />}
+          {filtreSuivi.periode !== FILTRE_SUIVI_DEFAUT.periode && <input type="hidden" name="periode" value={filtreSuivi.periode} />}
+          {filtreSuivi.mode !== FILTRE_SUIVI_DEFAUT.mode && <input type="hidden" name="mode" value={filtreSuivi.mode} />}
+          {filtreSuivi.ordre !== FILTRE_SUIVI_DEFAUT.ordre && <input type="hidden" name="ordre" value={filtreSuivi.ordre} />}
+          <label className="dm-sujet-champ">
+            <span className="dm-etiquette">{SUIVI.etat}</span>
+            <select name="etat" defaultValue={filtreSuivi.etat ?? ''} className="champ champ-filtre">
+              <option value="">{SUIVI.tousEtats}</option>
+              {ETATS_ETAPE.map((e) => <option key={e} value={e}>{SUIVI.etats[e]}</option>)}
+            </select>
+          </label>
+          <label className="dm-sujet-champ">
+            <span className="dm-etiquette">{SUIVI.etape}</span>
+            <select name="etape" defaultValue={filtreSuivi.etape} className="champ champ-filtre">
+              {ETAPES_FILTRE.map((e) => <option key={e} value={e}>{SUIVI.etapes[e]}</option>)}
+            </select>
+          </label>
+          <label className="dm-sujet-champ">
+            <span className="dm-etiquette">{DEMANDES.sujet}</span>
+            <select name="sujet" defaultValue={sujet ?? ''} className="champ champ-filtre">
+              <option value="">{DEMANDES.tousSujets}</option>
+              {SUJETS_FILTRE.map((s) => <option key={s} value={s}>{libelleSujet(s)}</option>)}
+            </select>
+          </label>
+          <button type="submit" className="bouton bouton-secondaire">{DEMANDES.afficher}</button>
+        </form>
         <div className="dm-options">
+          <div className="dm-option">
+            <span className="dm-etiquette" id="sv-periode">{SUIVI.periode}</span>
+            <nav className="segmente" aria-labelledby="sv-periode">
+              {PERIODES.map((j) => (
+                <Link key={j} href={hrefDemandes({ ...etat, suivi: { ...filtreSuivi, periode: j }, page: 1 })} aria-current={j === filtreSuivi.periode ? 'page' : undefined} data-periode={j}>{SUIVI.periodes[j]}</Link>
+              ))}
+            </nav>
+          </div>
+          <div className="dm-option">
+            <span className="dm-etiquette" id="sv-mode">{SUIVI.mode}</span>
+            <nav className="segmente" aria-labelledby="sv-mode">
+              {MODES_FILTRE.map((m) => (
+                <Link key={m} href={hrefDemandes({ ...etat, suivi: { ...filtreSuivi, mode: m }, page: 1 })} aria-current={m === filtreSuivi.mode ? 'page' : undefined} data-mode-filtre={m}>{SUIVI.modes[m]}</Link>
+              ))}
+            </nav>
+          </div>
+          <div className="dm-option">
+            <span className="dm-etiquette" id="sv-ordre">{SUIVI.ordre}</span>
+            <nav className="segmente" aria-labelledby="sv-ordre">
+              {ORDRES.map((o) => (
+                <Link key={o} href={hrefDemandes({ ...etat, suivi: { ...filtreSuivi, ordre: o }, page: 1 })} aria-current={o === filtreSuivi.ordre ? 'page' : undefined} data-ordre={o}>{SUIVI.ordres[o]}</Link>
+              ))}
+            </nav>
+          </div>
           <div className="dm-option">
             <span className="dm-etiquette" id="dm-verifier">{SIMULE.filtre}</span>
             <nav className="segmente" aria-labelledby="dm-verifier">
@@ -230,25 +300,37 @@ export default async function Demandes({ searchParams }: { searchParams: Promise
             {verifier && <p className="dm-option-aide caption" data-explication-verifier>{SIMULE.aVerifierExplication}</p>}
           </div>
         </div>
+          </div>
+        </details>
       )}
 
-      <p className="dm-explication caption" data-explication-vue={vue}>{simule ? SIMULE.explication : DEMANDES.explications[groupe]}</p>
+      <p className="dm-explication caption" data-explication-vue={vue}>{simule ? SUIVI.explication : DEMANDES.explications[groupe]}</p>
 
       {simule ? (
-        <section className="section" aria-label={SIMULE.region}>
-          {bilanSimule !== null && !verifier && <BilanSimuleVue bilan={bilanSimule} />}
-          {simulees === null
-            ? <EtatVide variante="ligne" data-simule-illisible>{SIMULE.illisible}</EtatVide>
-            : simulees.lignes.length === 0
-            ? <EtatVide variante="ligne">{phraseVideSimule(verifier, sujet)}</EtatVide>
-            : <LignesSimuleesNommees lignes={simulees.lignes} cites={cites} maintenant={maintenant} />}
-          {(page > 1 || simulees?.suivante) && (
-            <nav className="pagination" aria-label={DEMANDES.pagination}>
-              {page > 1 && <Link className="bouton bouton-secondaire" href={hrefDemandes({ ...etat, page: page - 1 })}>{DEMANDES.pagePrecedente}</Link>}
-              <span className="caption secondaire">{DEMANDES.page(page)}</span>
-              {simulees?.suivante && <Link className="bouton bouton-secondaire" href={hrefDemandes({ ...etat, page: page + 1 })}>{DEMANDES.pageSuivante}</Link>}
-            </nav>
-          )}
+        <section className="section" aria-label={SUIVI.region}>
+          {suivi === null
+            ? <EtatVide variante="ligne">{SUIVI.illisible}</EtatVide>
+            : (
+              <>
+                {!verifier && <SyntheseSuiviVue s={suivi.synthese} etat={filtreSuivi.etat} liens={Object.fromEntries((['comme_equipe', 'different', 'attend', 'bloque'] as const).map((e) => [e,
+                  hrefDemandes({ ...etat, suivi: { ...filtreSuivi, etat: filtreSuivi.etat === e ? null : e }, page: 1 })])) as LiensCartes} />}
+                {suivi.lignes.length === 0
+                  ? (
+                    <EtatVide variante="ligne" action={filtreActif(filtreSuivi) || sujet !== null
+                      ? <Link className="bouton bouton-secondaire" href={hrefDemandes({ ...etat, sujet: null, suivi: { ...FILTRE_SUIVI_DEFAUT, periode: filtreSuivi.periode }, page: 1 })}>{SUIVI.retirerFiltres}</Link> : undefined}>
+                      {verifier ? phraseVideSimule(verifier, sujet) : filtreActif(filtreSuivi) || sujet !== null ? SUIVI.videFiltre : SUIVI.vide(filtreSuivi.periode)}
+                    </EtatVide>
+                  )
+                  : <LignesSuiviNommees lignes={suivi.lignes} cites={cites} maintenant={maintenant} debut={suivi.debut} legende={SUIVI.legende(SUIVI.ordres[filtreSuivi.ordre])} />}
+                {(page > 1 || suivi.suivante) && (
+                  <nav className="pagination" aria-label={DEMANDES.pagination}>
+                    {page > 1 && <Link className="bouton bouton-secondaire" href={hrefDemandes({ ...etat, page: page - 1 })}>{DEMANDES.pagePrecedente}</Link>}
+                    <span className="caption secondaire">{DEMANDES.page(page)}</span>
+                    {suivi.suivante && <Link className="bouton bouton-secondaire" href={hrefDemandes({ ...etat, page: page + 1 })}>{DEMANDES.pageSuivante}</Link>}
+                  </nav>
+                )}
+              </>
+            )}
         </section>
       ) : null}
 

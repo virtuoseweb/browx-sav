@@ -8,6 +8,8 @@
 //   3. l'empreinte de l'adresse ;
 //   4. à défaut d'adresse lisible, la demande seule (jamais toutes les demandes sans adresse réunies en une « cliente »).
 // Préfixes « s: », « e: », « d: » : un identifiant ne croise jamais une empreinte. La clé ne quitte pas le serveur (ni attribut, ni clé React).
+import { parametresSuivi } from './suivi.ts';
+import type { FiltreSuivi } from './suivi.ts';
 import { hrefFicheCliente } from './liaison-demande.ts';
 import type { Vue } from './demandes.ts';
 import { DEMANDES, SIMULE } from './vocabulaire-equipe.ts';
@@ -53,7 +55,8 @@ export const libelleTri = (tri: Tri, vue: Vue): string =>
 // Filtre « À vérifier » de l'onglet Simulé (JUGE-A-VERIFIER) : `verifier=1` seul l'active ; il n'existe que dans cet onglet.
 export const lireVerifier = (r: Recherche): boolean => seule(r.verifier) === '1';
 
-export interface EtatListe { vue: Vue; sujet: string | null; affichage: Affichage; tri: Tri; nonReglees?: SeuilNonReglees | null; page?: number; verifier?: boolean }
+// `suivi` : période, mode, état, étapes et ordre de l'onglet « Suivi du service » (lib/suivi.ts), écrits seulement dans cet onglet.
+export interface EtatListe { vue: Vue; sujet: string | null; affichage: Affichage; tri: Tri; nonReglees?: SeuilNonReglees | null; page?: number; verifier?: boolean; suivi?: FiltreSuivi }
 // Adresse de la liste : seules les valeurs autres que le défaut s'écrivent (`/dossiers` reste `/dossiers`) ; segment, sujet, affichage et tri se
 // suivent d'un contrôle à l'autre.
 export function hrefDemandes(e: EtatListe): string {
@@ -63,6 +66,7 @@ export function hrefDemandes(e: EtatListe): string {
   if (e.nonReglees != null) p.set('nonreglees', String(e.nonReglees));
   if (e.affichage !== AFFICHAGE_PAR_DEFAUT) p.set('affichage', e.affichage);
   if (e.vue === 'simule' && e.verifier === true) p.set('verifier', '1'); // propre à l'onglet Simulé : un autre onglet ne le garde pas
+  if (e.vue === 'simule' && e.suivi !== undefined) for (const [k, v] of parametresSuivi(e.suivi)) p.set(k, v);
   if (e.tri !== TRI_PAR_DEFAUT && trisDe(e.affichage).includes(e.tri)) p.set('tri', e.tri); // un tri propre à Par cliente ne suit pas vers Par demande
   if ((e.page ?? 1) > 1) p.set('page', String(e.page));
   const q = p.toString();

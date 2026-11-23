@@ -1763,7 +1763,7 @@ export const ECHANGES = {
 // lib/vocabulaire-categories.ts.
 const minuscule = (t: string): string => `${t.charAt(0).toLocaleLowerCase('fr-FR')}${t.slice(1)}`;
 export const SIMULE = {
-  libelle: 'Simulé',
+  libelle: 'Suivi du service', // lot S1 : l'onglet « Simulé » devient « Suivi du service » (même adresse, vue=simule), lib/vocabulaire-suivi.ts
   // Filtre « À vérifier » (JUGE-A-VERIFIER) : les demandes où une étape attend un avis de l'équipe ; la liste est tirée du juge, jamais d'un hasard.
   filtre: 'Voir', // jamais « Afficher » : c'est le bouton du filtre Sujet, juste à côté
   toutes: 'Toutes',

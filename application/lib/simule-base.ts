@@ -31,7 +31,7 @@ const enDate = (v: unknown): Date => (v instanceof Date ? v : new Date(String(v)
 // Une décision appartient à la demande par son dossier, ou, si elle n'en a pas (passages du 10/11 d'avant la création des dossiers : 51 décisions orphelines,
 // dont 10 sur des fils rattachés depuis), par un fil de la demande. La page du dossier lit déjà les cartes par fil (store/revue-simulations.ts lireCartes) ;
 // sans cela l'onglet disait « pas encore simulée » une demande que sa page montrait lue et simulée (diagnostic du 2026-11-16).
-const deLaDemande = (x: string): string =>
+export const deLaDemande = (x: string): string =>
   `("${x}"."dossier_id" = "dossiers"."id" or ("${x}"."dossier_id" is null and "${x}"."fil_id" in (select "dfx"."fil_id" from "dossiers_fils" "dfx" where "dfx"."dossier_id" = "dossiers"."id")))`;
 const motifsSansLecture = ['fil_humain', ...MOTIFS_SANS_LECTURE].map((m) => `'${m}'`).join(', ');
 
@@ -39,7 +39,20 @@ const motifsSansLecture = ['fil_humain', ...MOTIFS_SANS_LECTURE].map((m) => `'${
 // « répondu autrement »), sinon la ligne de l'onglet dirait « traitée seule de bout en bout » sur une étape que la page de la demande donne à vérifier.
 const ECART_JUGE = (x: string): string => `case when "${x}"."gravite" = 'divergence_grave' and "${x}"."ecart" = 'concordant' then 'autre_reponse' else "${x}"."ecart" end`;
 
-const PARCOURS = `(with
+// Faits du Suivi du service (lot S1, lib/suivi-base.ts) : ajoutés à chaque étape seulement quand `suivi` est vrai, sous la clé `suivi` (date de rattachement,
+// dernier jugement, avis, effets réels) ; lireParcours les ignore. Sans `suivi`, la requête est EXACTEMENT celle d'avant (le `group by 1` des comptes reste valide).
+const AVIS_SQL = (col: string, id: string): string =>
+  `'juste', (select count(*) from "avis_simulations" "avj" where "avj"."${col}" = ${id} and "avj"."verdict" = 'juste'), 'corriger', (select count(*) from "avis_simulations" "avc" where "avc"."${col}" = ${id} and "avc"."verdict" = 'a_corriger')`;
+const JUGE_SQL = (col: string, id: string): string =>
+  `'juge', (select jsonb_build_object('gravite', "cg"."gravite", 'cause', "cg"."cause_gravite", 'processus', "cg"."processus_equipe") from "concordances" "cg" where "cg"."${col}" = ${id} order by "cg"."juge_le" desc, "cg"."id" desc limit 1)`;
+const SUIVI_SIMULATION = `, 'suivi', jsonb_build_object('le', coalesce("sm"."message_le", "dsm"."decide_le"), ${JUGE_SQL('simulation_id', '"sm"."id"')}, ${AVIS_SQL('simulation_id', '"sm"."id"')})`;
+const SUIVI_DECISION = `, 'suivi', jsonb_build_object('le', "dl"."decide_le", 'passage', (select "pm"."mode" from "passages" "pm" where "pm"."id" = "dl"."passage_id"),
+       ${JUGE_SQL('decision_id', '"dl"."id"')}, ${AVIS_SQL('decision_id', '"dl"."id"')},
+       'envois', coalesce((select jsonb_agg("ev"."statut") from "envois" "ev" where "ev"."decision_id" = "dl"."id"), '[]'::jsonb),
+       'tickets', coalesce((select jsonb_agg("tv"."statut") from "tickets" "tv" where "tv"."decision_id" = "dl"."id"), '[]'::jsonb),
+       'gestes', coalesce((select jsonb_agg("gv"."etat") from "gestes" "gv" where "gv"."decision_id" = "dl"."id"), '[]'::jsonb))`;
+
+const parcoursSql = (suivi: boolean): string => `(with
  "fl" as (select "dr"."fil_id", row_number() over (order by min("dr"."decide_le"), "dr"."fil_id") as "f"
    from "decisions" "dr" where ${deLaDemande('dr')} and ${routeurSql('dr')} group by "dr"."fil_id"),
  "vd" as (select "sv0"."version_ombre" as "v" from "simulations" "sv0" join "decisions" "dv0" on "dv0"."id" = "sv0"."decision_id" where ${deLaDemande('dv0')}
@@ -48,7 +61,7 @@ const PARCOURS = `(with
      ("sm"."rang" = 1 and "sm"."reponse_equipe_le" is null and not ("dsm"."motif" = 'fil_humain' and "dsm"."route" = 'exception')) as "masquee",
      jsonb_build_object('source', 'simulation', 'route', "sm"."route", 'aujourdhui', "sm"."route_aujourdhui", 'motif', "sm"."motif", 'regle', "sm"."regle", 'code', "sm"."code_message", 'actions', "sm"."actions",
        'chaine', ("sm"."etat_simule" is not null), 'faitsNonDates', coalesce("sm"."faits_non_dates", true), 'etape', "sm"."etape",
-       'ecart', (select ${ECART_JUGE('cs')} from "concordances" "cs" where "cs"."simulation_id" = "sm"."id" order by "cs"."juge_le" desc, "cs"."id" desc limit 1)) as "d"
+       'ecart', (select ${ECART_JUGE('cs')} from "concordances" "cs" where "cs"."simulation_id" = "sm"."id" order by "cs"."juge_le" desc, "cs"."id" desc limit 1)${suivi ? SUIVI_SIMULATION : ''}) as "d"
    from "simulations" "sm" join "decisions" "dsm" on "dsm"."id" = "sm"."decision_id"
    where ${deLaDemande('dsm')} and "sm"."version_ombre" = (select "v" from "vd")
    order by "sm"."fil_id", "sm"."rang", "sm"."calcule_le" desc, "sm"."id" desc),
@@ -56,7 +69,7 @@ const PARCOURS = `(with
  "lu" as (select distinct on ("dl"."fil_id") "dl"."fil_id", "dl"."decide_le",
      jsonb_build_object('source', 'decision', 'route', "dl"."route", 'aujourdhui', "dl"."route_aujourdhui", 'motif', "dl"."motif", 'regle', "dl"."regle", 'code', "dl"."code_message", 'actions', "dl"."actions",
        'chaine', true, 'faitsNonDates', false,
-       'ecart', (select ${ECART_JUGE('cd')} from "concordances" "cd" where "cd"."decision_id" = "dl"."id" order by "cd"."juge_le" desc, "cd"."id" desc limit 1)) as "d"
+       'ecart', (select ${ECART_JUGE('cd')} from "concordances" "cd" where "cd"."decision_id" = "dl"."id" order by "cd"."juge_le" desc, "cd"."id" desc limit 1)${suivi ? SUIVI_DECISION : ''}) as "d"
    from "decisions" "dl" where ${deLaDemande('dl')} and ${routeurSql('dl')} and "dl"."motif" not in (${motifsSansLecture})
      and "dl"."fil_id" not in (select "sv"."fil_id" from "sv")
      and not (exists (select 1 from "simulations" "sz" where "sz"."fil_id" = "dl"."fil_id" and "sz"."version_ombre" <> (select "v" from "vd"))
@@ -75,7 +88,8 @@ select jsonb_build_object(
      or exists (select 1 from "sv" join "fils" "fo" on "fo"."id" = "sv"."fil_id" where "sv"."fil_id" = "fl"."fil_id" and "sv"."rang" > 1
        and "sv"."reponse_equipe_le" is null and "fo"."dernier_message_le" > coalesce("sv"."message_le", "sv"."calcule_le"))
  ) order by "fl"."f") from "fl"), '[]'::jsonb)))`;
-export const parcoursEnBase = sql.raw(PARCOURS) as SQL<unknown>;
+export const parcoursEnBase = sql.raw(parcoursSql(false)) as SQL<unknown>;
+export const parcoursSuiviEnBase = sql.raw(parcoursSql(true)) as SQL<unknown>;
 
 export const simuleeEnBase = sql<boolean>`(not ${exclueEnBase} and exists (select 1 from "decisions" "dpo" where ${sql.raw(deLaDemande('dpo'))} and ${sql.raw(routeurSql('dpo'))}))`;
 
@@ -123,7 +137,7 @@ export async function lireCiblesAVerifier(db: Pick<Db, 'select'>, maintenant: Da
 
 // Une demande est listée quand l'une de ses étapes (simulation ou décision, rattachée comme partout par deLaDemande) est une des cibles. Liste vide : aucune demande
 // (jamais toute la liste). Les identifiants sont des entiers lus en base, écrits en littéral : aucun texte libre ne passe.
-function conditionCibles(cibles: readonly Cible[]): SQL {
+export function conditionCibles(cibles: readonly Cible[]): SQL {
   const ids = (genre: Cible['genre']): string => `array[${cibles.filter((c) => c.genre === genre && Number.isSafeInteger(c.id)).map((c) => c.id).join(',')}]::int[]`;
   if (cibles.length === 0) return sql`false`;
   return sql.raw(`(exists (select 1 from "simulations" "fvs" join "decisions" "fvd" on "fvd"."id" = "fvs"."decision_id" where "fvs"."id" = any(${ids('simulation')}) and ${deLaDemande('fvd')})

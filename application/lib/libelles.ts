@@ -10,7 +10,7 @@ import type {
 import type { ETATS_FIL } from '../../store/schema.ts';
 
 // Familles des États du SAV (docs/design.md §7) : la couleur ne porte jamais l'information seule, le libellé est toujours écrit.
-export type Famille = 'etat-ombre' | 'etat-brouillon' | 'etat-envoi' | 'etat-attention' | 'etat-echec' | 'etat-clos';
+export type Famille = 'etat-ombre' | 'etat-brouillon' | 'etat-envoi' | 'etat-attention' | 'etat-echec' | 'etat-clos' | 'etat-succes';
 export interface Statut { libelle: string; famille: Famille }
 export type EtatDossier = (typeof ETATS_FIL)[number];
 

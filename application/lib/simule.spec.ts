@@ -69,7 +69,7 @@ describe('vue « Simulé » : non exclusive', () => {
     assert.deepEqual(Object.keys(GROUPE_DE_VUE).sort(), ['a-vous', 'attente', 'autres', 'reglees', 'traitees']);
     assert.equal(estVueGroupe('simule'), false);
     assert.equal(estVueGroupe('traitees'), true);
-    assert.equal(libelleVue('simule'), 'Simulé');
+    assert.equal(libelleVue('simule'), 'Suivi du service');
     assert.equal(lireVue({ vue: 'simule' }), 'simule');
     assert.deepEqual(VUES_GROUPES.map(libelleVue), ['À vous de répondre', 'En attente de la cliente', 'Traitées par le service', 'Réglées', 'Autres demandes']);
   });

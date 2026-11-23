@@ -150,7 +150,11 @@ describe('conclusions de la mesure du juge', () => {
       assert.doesNotMatch(source, /[^.\w]conclusions\(/, `${f} : aucun appel direct à conclusions()`);
     }
     const liste = readFileSync(new URL('../app/(app)/dossiers/(liste)/page.tsx', import.meta.url), 'utf8');
-    assert.match(liste, /lireSimuleesDeLaVue\(db, sujet, page, verifier, maintenant\)/, 'filtre « À vérifier » : les cibles passent par lireSimuleesDeLaVue');
+    // Lot S1 : l'onglet « Suivi du service » lit sa liste par lireSuiviDeLaVue, qui passe les cibles de « À vérifier » (lib/suivi-base.ts) ; aucune lecture sans elles.
+    assert.match(liste, /lireSuiviDeLaVue\(db, sujet, filtreSuivi, page, verifier, maintenant\)/, 'filtre « À vérifier » : les cibles passent par lireSuiviDeLaVue');
+    assert.doesNotMatch(liste, /lireFenetreSuivi\(/, 'jamais une lecture de la fenêtre sans les cibles');
+    const suiviBase = readFileSync(new URL('./suivi-base.ts', import.meta.url), 'utf8');
+    assert.match(suiviBase, /verifier \? \{ cibles: await lireCiblesAVerifier\(db, maintenant\) \}/, 'les cibles viennent de la mesure du juge, une seule source');
     assert.doesNotMatch(liste, /lireLignesSimulees\(/, 'jamais une lecture de la liste sans les cibles');
     assert.match(liste, /phraseVideSimule\(verifier, sujet\)/, 'liste vide : la phrase qui nomme le sujet sous « À vérifier »');
   });

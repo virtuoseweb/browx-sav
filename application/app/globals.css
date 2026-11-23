@@ -19,6 +19,11 @@
   --warning: #f5a623;
   --warning-deep: #ab570a;
   --warning-soft: #ffefcf;
+  /* Famille succès (arbitrage du 2026-11-23, écran Suivi du service) : pastille et filet en --success (non textuel, 3,49:1), texte en --success-deep
+     (5,72:1 sur --success-soft), fond --success-soft. Jamais la couleur seule : glyphe et mot l'accompagnent. */
+  --success: #1f9d55;
+  --success-deep: #0a6b2b;
+  --success-soft: #ddf3e4;
   --selection-bg: #f2f2f2;
   --degrade: linear-gradient(90deg, #007cf0, #00dfd8, #7928ca, #ff0080, #ff4d4d, #f9cb28);
 
@@ -305,6 +310,8 @@ td.nombre, th.nombre { text-align: right; }
 .etat-attention { color: var(--warning-deep); background: var(--warning-soft); }
 .etat-echec { color: var(--error-deep); background: var(--error-soft); }
 .etat-clos { color: var(--body); background: var(--canvas-soft); }
+.etat-succes { color: var(--success-deep); background: var(--success-soft); }
+.etat-succes .pastille { background: var(--success); }
 
 /* Chargement (§8) : squelette canvas-soft-2 vers hairline, 1,2 s ; immobile si prefers-reduced-motion (règle plus bas) */
 .squelette-pile { display: grid; gap: var(--e-2); }

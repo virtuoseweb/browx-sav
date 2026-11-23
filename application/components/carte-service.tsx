@@ -7,8 +7,11 @@ import 'server-only';
 import type { ReactNode } from 'react';
 import { CARTE, REFUS_AVIS, REFUS_AVIS_INCONNU, AVIS_ISSUES, TYPES_EQUIPE } from '../lib/vocabulaire-simulations.ts';
 import type { CarteVue, Geste, RetourAvis, SegmentRendu } from '../lib/simulation-carte.ts';
-import { quand } from '../lib/demandes.ts';
+import { quand, quandCourt } from '../lib/demandes.ts';
 import { Section } from '../lib/affichage.tsx';
+import { indexRupture } from '../lib/suivi.ts';
+import { FRISE } from '../lib/vocabulaire-suivi.ts';
+import { EtapeFrise } from './frise-etapes.tsx';
 import { CODES_REPONSE_ATTENDUE, CODES_TICKET_ATTENDU } from '../../store/schema-simulations.ts';
 import { donnerAvis } from '../app/(app)/dossiers/[id]/commandes-avis.ts';
 
@@ -138,13 +141,24 @@ function Carte({ c, dossierId, maintenant, retour, reponse }: { c: CarteVue; dos
 // `retour` : la dernière action d'avis (lib/simulation-carte.ts retourAvis), rendue dans la carte visée.
 // `reponseSimulee` : le bouton « Voir la réponse que le service aurait écrite » (lot L3), sous la carte la plus récente ; la page ne le donne que si la décision simulée de la demande
 // (lib/simule-base.ts, la règle de l'onglet « Simulé ») est une demande laissée à l'équipe.
+// Lot S1 : les cartes deviennent une frise, une étape par carte, son verdict en tête (lib/suivi.ts, posé par la page dans `c.suivi`). Ouvertes : l'étape à
+// regarder (la première des pires), celle que vise le retour d'un avis (son ancre est dedans), et toutes quand aucune carte n'a de verdict.
 export function CartesService({ cartes, dossierId, maintenant, retour, reponseSimulee = null }: { cartes: CarteVue[]; dossierId: number; maintenant: Date; retour: RetourAvis; reponseSimulee?: ReactNode }): ReactNode {
   if (cartes.length === 0) return null;
+  const avecVerdict = cartes.every((c) => c.suivi !== undefined);
+  const rupture = avecVerdict ? indexRupture(cartes.map((c) => c.suivi!)) : null;
   return (
-    <Section titre={CARTE.titre} id="service">
+    <Section titre={FRISE.titre} id="service" action={<span className="caption secondaire">{FRISE.etapes(cartes.length)}</span>}>
       <div className="dm-service">
-        <p className="secondaire marge-nulle">{CARTE.introduction}</p>
-        {cartes.map((c, i) => <Carte key={c.cle} c={c} dossierId={dossierId} maintenant={maintenant} retour={retour} reponse={i === cartes.length - 1 ? reponseSimulee : null} />)}
+        <p className="secondaire marge-nulle">{FRISE.introduction}</p>
+        <ol className="sv-frise">
+          {cartes.map((c, i) => (
+            <EtapeFrise key={c.cle} cle={c.cle} titre={c.rangPhrase ?? FRISE.arrivee} quand={quandCourt(c.le, maintenant)} suivi={c.suivi ?? null}
+              ouverte={!avecVerdict || cartes.length === 1 || i === rupture || retour.carte === c.cle}>
+              <Carte c={c} dossierId={dossierId} maintenant={maintenant} retour={retour} reponse={i === cartes.length - 1 ? reponseSimulee : null} />
+            </EtapeFrise>
+          ))}
+        </ol>
       </div>
     </Section>
   );

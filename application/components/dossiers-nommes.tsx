@@ -16,6 +16,8 @@ import { avecIdentites, regrouper } from '../lib/noms-clients.ts';
 import type { NomsClients } from '../lib/noms-clients.ts';
 import { DEMANDES } from '../lib/vocabulaire-equipe.ts';
 import { LignesSimulees } from './demandes-simulees.tsx';
+import { LignesSuivi } from './suivi-liste.tsx';
+import type { LigneSuivi } from '../lib/suivi-base.ts';
 import { AttentesConversation } from './attentes-conversation.tsx';
 import type { DossierEnAttente } from '../../store/attentes.ts';
 import type { LigneSimulee } from '../lib/simule-base.ts';
@@ -125,6 +127,27 @@ export function LignesSimuleesNommees({ lignes, cites, maintenant }: PropsSimule
   return (
     <Suspense fallback={<LignesSimulees lignes={lignes} maintenant={maintenant} />}>
       <LignesSimuleesAvecNoms lignes={lignes} cites={cites} maintenant={maintenant} />
+    </Suspense>
+  );
+}
+
+// Onglet « Suivi du service » (lot S1) : même lecture des noms que les autres onglets ; rendu d'abord sans nom.
+type PropsSuivi = { lignes: LigneSuivi[]; cites: Map<number, string[]>; maintenant: Date; legende: string; debut: Date };
+
+async function LignesSuiviAvecNoms({ lignes, cites, ...p }: PropsSuivi) {
+  const { noms, panne } = await lireNomsDesDemandes(lignes, cites);
+  return (
+    <>
+      {panne !== null && <SourceIndisponible source="Shopify" lecture={panne} role="equipe" />}
+      <LignesSuivi lignes={lignes} noms={noms} {...p} />
+    </>
+  );
+}
+
+export function LignesSuiviNommees({ lignes, cites, ...p }: PropsSuivi) {
+  return (
+    <Suspense fallback={<LignesSuivi lignes={lignes} {...p} />}>
+      <LignesSuiviAvecNoms lignes={lignes} cites={cites} {...p} />
     </Suspense>
   );
 }

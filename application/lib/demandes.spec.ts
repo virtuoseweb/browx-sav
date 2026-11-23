@@ -28,7 +28,7 @@ describe('vue et sujet de l\'URL', () => {
     assert.equal(lireVue({ vue: ['reglees', 'attente'] }), 'reglees');
     assert.equal(lireVue({ vue: '<script>' }), 'a-vous');
     assert.equal(lireVue({ vue: 'service' }), 'traitees', 'l\'ancien lien « Le service s\'en occupe » mène à « Traitées par le service », jamais en silence à « À vous de répondre »');
-    assert.deepEqual(VUES.map(libelleVue), ['À vous de répondre', 'En attente de la cliente', 'Traitées par le service', 'Réglées', 'Autres demandes', 'Simulé']);
+    assert.deepEqual(VUES.map(libelleVue), ['À vous de répondre', 'En attente de la cliente', 'Traitées par le service', 'Réglées', 'Autres demandes', 'Suivi du service']);
     assert.equal(lireVue({ vue: 'simule' }), 'simule');
   });
   it('sujet : liste fermée, sinon aucun filtre', () => {

@@ -11,6 +11,8 @@ import { auth } from '../../../../auth.ts';
 import { base } from '../../../../lib/base.ts';
 import { CartesService } from '../../../../components/carte-service.tsx';
 import { carteVue, echantillonDe } from '../../../../lib/simulation-carte.ts';
+import { suiviDesCartes } from '../../../../lib/suivi.ts';
+import '../suivi.css';
 import { exceptionsATraiter } from '../../../../lib/conversation.ts';
 import { jetonDeclencheur } from '../../../../lib/declencheur.ts';
 import { faitsDeLaDemande, marquesDesDecisions, traitementsDesDemandes } from '../../../../lib/demandes-base.ts';
@@ -239,9 +241,11 @@ export default async function Demande({ params, searchParams }: { params: Promis
   // et seulement si CETTE carte est une demande laissée : la raison est la sienne (son motif, son fil), jamais celle d'une autre conversation de la demande.
   // Étapes de l'échantillon de la semaine (même source que le filtre « À vérifier ») : marquées tant qu'aucun avis n'est donné ; lecture en échec : aucune marque.
   const echantillon = echantillonDe(await lireCartesAVerifier(db, new Date()).catch(() => []));
+  // Lot S1 : verdict de chaque étape de la frise, par la même règle que la liste du Suivi du service (lib/suivi.ts).
+  const suivis = suiviDesCartes(lues);
   const cartes = lues.map((c, i) => {
     const dejaLu = filDejaLu({ id: c.cible.genre === 'decision' ? c.cible.id : -1, le: c.le, filId: c.filId }, decisionsLues);
-    const v = carteVue(c, modeles, adresse, dejaLu, echantillon);
+    const v = { ...carteVue(c, modeles, adresse, dejaLu, echantillon), suivi: suivis[i]! };
     return i === lues.length - 1 ? v : { ...v, manque: null };
   });
   const laisseeParLaCarte = cartes.length > 0 && cartes[cartes.length - 1]!.manque !== null;

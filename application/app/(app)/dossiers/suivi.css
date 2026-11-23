@@ -1,0 +1,153 @@
+/* Suivi du service (lot S1, conception de l'écran de suivi §2, §3, §8) : synthèse, lignes à bande d'étapes, frise de la page d'une demande.
+   Jetons de globals.css seulement (couleurs nommées, --e-*, --r-*, --o-*). Préfixe sv-. Un seul élément porte la couleur : la case d'étape ;
+   le reste est monochrome. Le mode se lit au filet gauche de la ligne (plein : fait par le service ; tirets : rejoué), jamais à une couleur. */
+
+/* --- Couleur d'un état : une case de la bande, un nœud de la frise --- */
+.sv-case, .sv-frise-noeud { color: var(--body); background: var(--canvas-soft-2); }
+[data-etat='comme_equipe']:is(.sv-case, .sv-frise-noeud) { color: var(--success-deep); background: var(--success-soft); }
+[data-etat='fait']:is(.sv-case, .sv-frise-noeud) { color: var(--ink); background: var(--canvas-soft-2); box-shadow: inset 0 0 0 1px var(--hairline-strong); }
+[data-etat='proche']:is(.sv-case, .sv-frise-noeud), [data-etat='bloque']:is(.sv-case, .sv-frise-noeud) { color: var(--warning-deep); background: var(--warning-soft); }
+[data-etat='different']:is(.sv-case, .sv-frise-noeud) { color: var(--error-deep); background: var(--error-soft); }
+[data-etat='panne']:is(.sv-case, .sv-frise-noeud) { color: var(--error-deep); background: var(--canvas); box-shadow: inset 0 0 0 1px var(--error); }
+[data-etat='attend']:is(.sv-case, .sv-frise-noeud) { color: var(--link-deep); background: var(--link-soft); }
+[data-etat='mis_de_cote']:is(.sv-case, .sv-frise-noeud) { color: var(--body); background: var(--canvas-soft); box-shadow: inset 0 0 0 1px var(--hairline); }
+[data-etat='pas_compare']:is(.sv-case, .sv-frise-noeud) { color: var(--mute); background: var(--canvas-soft-2); }
+/* Après une différence : hachure en hairline-strong (une hachure claire sur blanc ne se voit pas), glyphe en corps. */
+[data-etat='suite_difference']:is(.sv-case, .sv-frise-noeud) {
+  color: var(--body); background: repeating-linear-gradient(135deg, var(--hairline-strong) 0 1px, var(--canvas) 1px 4px); box-shadow: inset 0 0 0 1px var(--hairline-strong);
+}
+
+/* --- Réglages de la vue : repliés au téléphone sous un résumé des choix en cours ; sur ordinateur, toujours ouverts et sans résumé
+   (seulement si le navigateur sait ouvrir un <details> fermé par ::details-content ; sinon le résumé reste, un clic ouvre). --- */
+.sv-reglages { min-width: 0; }
+.sv-reglages-corps { display: grid; gap: var(--e-3); padding-top: var(--e-3); min-width: 0; }
+.sv-reglages-resume {
+  list-style: none; display: flex; align-items: center; gap: var(--e-3); min-height: var(--cible-tactile);
+  padding: var(--e-2) var(--e-4); border-radius: var(--r-md); background: var(--canvas); box-shadow: var(--o-1); cursor: pointer;
+}
+/* Le résumé des choix se replie sur lui-même ; le chevron reste sur la rangée du titre. */
+.sv-reglages-resume > .caption { flex: 1 1 auto; min-width: 0; }
+.sv-reglages-resume::-webkit-details-marker { display: none; }
+.sv-reglages-resume::after {
+  content: ''; width: 6px; height: 6px; margin-left: auto; border-right: 1.5px solid var(--body); border-bottom: 1.5px solid var(--body);
+  transform: translateY(-2px) rotate(45deg); transition: transform 120ms; flex: none;
+}
+.sv-reglages[open] > .sv-reglages-resume::after { transform: translateY(2px) rotate(-135deg); }
+.sv-reglages-titre { font-weight: 500; color: var(--ink); white-space: nowrap; }
+@supports selector(::details-content) {
+  @media (min-width: 601px) {
+    .sv-reglages > .sv-reglages-resume { display: none; }
+    .sv-reglages::details-content { content-visibility: visible; }
+    .sv-reglages-corps { padding-top: 0; }
+  }
+}
+
+/* --- Bande d'étapes : cases de 14 px, rayon 4 px, à la ligne au-delà de la largeur (jamais un défilement caché) --- */
+.sv-bande { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 3px; min-width: 0; }
+.sv-bande-vide { display: block; width: 14px; height: 14px; border-radius: var(--r-xs); box-shadow: inset 0 0 0 1px var(--hairline); }
+.sv-case { position: relative; display: grid; place-items: center; width: 14px; height: 14px; border-radius: var(--r-xs); flex: none; }
+.sv-case[data-hors-periode] { opacity: 0.55; }
+.sv-glyphe { display: block; width: 10px; height: 10px; flex: none; }
+
+/* --- Synthèse : une phrase, puis quatre cartes de mesure qui posent le filtre État --- */
+.sv-synthese { display: grid; gap: var(--e-3); }
+.sv-phrase-synthese { color: var(--ink); max-width: 80ch; }
+.sv-cartes { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--e-3); }
+.sv-carte {
+  display: grid; gap: var(--e-1); align-content: start; min-height: 96px; height: 100%; padding: var(--e-3) var(--e-4); border-radius: var(--r-md);
+  background: var(--canvas); box-shadow: var(--o-1); color: var(--ink); transition: background-color 120ms;
+}
+.sv-carte:visited { color: var(--ink); }
+.sv-carte:hover { background: var(--canvas-soft); }
+/* Filtre posé par cette carte : un filet d'encre, comme un segment choisi. */
+.sv-carte[aria-current='true'] { box-shadow: inset 0 0 0 2px var(--ink); }
+.sv-carte-titre { display: flex; align-items: center; gap: var(--e-2); font-size: 14px; line-height: 20px; font-weight: 500; letter-spacing: -0.28px; color: var(--body); }
+/* Pastille de la famille de la carte : la même teinte que les cases qu'elle compte. */
+.sv-carte-titre::before { content: ''; width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--mute); }
+.sv-carte[data-etat='comme_equipe'] .sv-carte-titre::before { background: var(--success); }
+.sv-carte[data-etat='different'] .sv-carte-titre::before { background: var(--error); }
+.sv-carte[data-etat='attend'] .sv-carte-titre::before { background: var(--link); }
+.sv-carte[data-etat='bloque'] .sv-carte-titre::before { background: var(--warning); }
+.sv-carte-valeur { font-size: 24px; line-height: 32px; font-weight: 600; letter-spacing: -0.96px; font-variant-numeric: tabular-nums; }
+.sv-carte-sous { font-size: 12px; line-height: 16px; color: var(--body); }
+
+/* --- Lignes : une demande par ligne, le lien couvre toute la ligne --- */
+.sv-lignes { list-style: none; margin: 0; padding: 0; border-radius: var(--r-md); background: var(--canvas); box-shadow: var(--o-1); }
+.sv-ligne { position: relative; }
+.sv-ligne + .sv-ligne { border-top: 1px solid var(--hairline); }
+/* Filet du mode, en retrait du haut et du bas : il ne suit jamais l'arrondi du cadre. */
+.sv-ligne::before { content: ''; position: absolute; left: 0; top: var(--e-2); bottom: var(--e-2); border-left: 2px dashed var(--hairline-strong); pointer-events: none; }
+.sv-ligne[data-mode='reel']::before { border-left-style: solid; border-left-color: var(--ink); }
+.sv-ligne a {
+  display: grid; grid-template-columns: minmax(96px, 150px) minmax(96px, 170px) 64px max-content minmax(0, 1fr) auto;
+  grid-template-areas: 'nom sujet mode bande phrase quand' '. . . . detail detail';
+  align-items: center; gap: var(--e-1) var(--e-4); min-height: 48px; padding: var(--e-2) var(--e-4) var(--e-2) calc(var(--e-4) + var(--e-1));
+  color: var(--ink); transition: background-color 120ms;
+}
+.sv-ligne a:visited { color: var(--ink); }
+.sv-ligne a:hover { background: var(--canvas-soft-2); }
+.sv-ligne:first-child a { border-radius: var(--r-md) var(--r-md) 0 0; }
+.sv-ligne:last-child a { border-radius: 0 0 var(--r-md) var(--r-md); }
+.sv-ligne:only-child a { border-radius: var(--r-md); }
+.sv-nom { grid-area: nom; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.sv-sujet { grid-area: sujet; color: var(--body); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+/* Marqueur de mode : neutre (le mode n'est pas un état), même hauteur que les marqueurs d'état. */
+.sv-mode {
+  grid-area: mode; justify-self: start; display: inline-flex; align-items: center; height: 20px; padding: 0 var(--e-2); border-radius: var(--r-sm);
+  background: var(--canvas-soft); box-shadow: inset 0 0 0 1px var(--hairline); color: var(--body); font-size: 12px; line-height: 16px; font-weight: 500;
+}
+.sv-ligne .sv-bande { grid-area: bande; max-width: 152px; }
+.sv-phrase { grid-area: phrase; min-width: 0; overflow-wrap: anywhere; }
+.sv-quand { grid-area: quand; justify-self: end; color: var(--body); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sv-detail { grid-area: detail; font-size: 12px; line-height: 16px; color: var(--body); min-width: 0; overflow-wrap: anywhere; }
+
+/* Tablette et téléphone : une carte de trois ou quatre rangées par demande, la bande en pleine largeur. */
+@media (max-width: 1099px) {
+  .sv-ligne a {
+    grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'nom quand' 'sujet mode' 'bande bande' 'phrase phrase' 'detail detail';
+    gap: var(--e-1) var(--e-3); min-height: 64px; padding: var(--e-3) var(--e-4) var(--e-3) calc(var(--e-4) + var(--e-1));
+  }
+  .sv-mode { justify-self: end; }
+  .sv-ligne .sv-bande { max-width: none; margin-top: var(--e-1); }
+  .sv-quand { font-size: 12px; line-height: 16px; }
+}
+@media (max-width: 600px) {
+  .sv-cartes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sv-carte { min-height: var(--cible-tactile); padding: var(--e-3); }
+}
+
+/* --- Frise de la page d'une demande : un rail, un nœud de 20 px par étape, le détail replié --- */
+.sv-frise { list-style: none; margin: 0; padding: 0; display: grid; }
+.sv-frise-etape { position: relative; display: grid; grid-template-columns: 20px minmax(0, 1fr); column-gap: var(--e-3); padding-bottom: var(--e-3); min-width: 0; }
+.sv-frise-etape:not(:last-child)::after {
+  content: ''; position: absolute; left: 9.5px; top: 30px; bottom: 0; width: 1px; background: var(--hairline); pointer-events: none;
+}
+.sv-frise-noeud {
+  grid-column: 1; display: grid; place-items: center; width: 20px; height: 20px; margin-top: 12px; border-radius: var(--r-xs);
+}
+.sv-frise-noeud .sv-glyphe { width: 12px; height: 12px; }
+.sv-frise-details { grid-column: 2; display: grid; min-width: 0; border-radius: var(--r-md); background: var(--canvas); box-shadow: var(--o-1); }
+/* Fermé, le contenu replié reste un élément de grille : aucun écart sous le résumé. */
+.sv-frise-details:not([open]) { gap: 0; }
+.sv-frise-resume {
+  position: relative; list-style: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-1) var(--e-3); min-height: var(--cible-tactile);
+  padding: var(--e-2) calc(var(--e-4) + var(--e-4)) var(--e-2) var(--e-4); border-radius: var(--r-md); cursor: pointer;
+}
+.sv-frise-resume::-webkit-details-marker { display: none; }
+/* Chevron hors du flux : quand le résumé passe à la ligne (téléphone), il ne tombe jamais seul sur une rangée. */
+.sv-frise-resume::after {
+  content: ''; position: absolute; right: var(--e-4); top: calc(50% - 3px); width: 6px; height: 6px; border-right: 1.5px solid var(--body); border-bottom: 1.5px solid var(--body);
+  transform: translateY(-2px) rotate(45deg); transition: transform 120ms;
+}
+/* Borné au résumé de l'étape : les <details> de la carte (« À corriger ») ne sont pas touchés. */
+.sv-frise-details[open] > .sv-frise-resume { border-radius: var(--r-md) var(--r-md) 0 0; border-bottom: 1px solid var(--hairline); }
+.sv-frise-details[open] > .sv-frise-resume::after { transform: translateY(2px) rotate(-135deg); }
+.sv-frise-resume:hover { background: var(--canvas-soft); }
+.sv-frise-titre { font-weight: 500; color: var(--ink); }
+.sv-frise-quand { font-variant-numeric: tabular-nums; }
+/* La carte entière, sans son propre cadre : la frise le porte. */
+.sv-frise-corps .dm-service-carte { box-shadow: none; border-radius: 0 0 var(--r-md) var(--r-md); }
+
+@media (prefers-reduced-motion: reduce) {
+  .sv-carte, .sv-ligne a, .sv-frise-resume::after { transition: none; }
+}

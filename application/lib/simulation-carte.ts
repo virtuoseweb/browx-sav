@@ -8,6 +8,7 @@
 import { LIEN_PORTAIL } from '../../core/modeles.ts';
 import { estJourOuvre } from '../../core/route/calendrier.ts';
 import type { AvisLu, CarteLue } from '../../store/revue-simulations.ts';
+import type { EtatEtape, SourceEtat } from './suivi.ts';
 import { FAMILLE_ETRANGERE, SIGNAL, libelleIntention } from './libelles.ts';
 import { decouperBloc, objetDe, segmentsDe } from './modeles.ts';
 import { raisonLaissee } from './demandes.ts';
@@ -56,6 +57,9 @@ export interface CarteVue {
   comparaison: { equipe: string; service: string; ecart: string; controle: string | null } | null;
   reponseLe: Date | null; // simulation : date de la réponse de l'équipe en face (la carte se place avant elle)
   avis: { mon: AvisVue | null; autres: number };
+  // Lot S1 (frise de la page d'une demande) : verdict de l'étape, posé par la page (lib/suivi.ts suiviDesCartes, la même règle que la liste du Suivi).
+  // Absent : l'étape se lit « pas encore comparée », jamais rouge par défaut.
+  suivi?: { etat: EtatEtape; source: SourceEtat };
 }
 
 // Variables lues par la carte : seulement celles que la base garde. Le reste reste « non lu ».
