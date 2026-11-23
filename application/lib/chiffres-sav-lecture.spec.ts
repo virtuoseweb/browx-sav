@@ -457,6 +457,7 @@ describe('mode d\'envoi du service sur base réelle (§H.5)', { skip: URL_BASE ?
       flux_1: true, flux_2: true, flux_3: true, flux_4: true, precision: true, question_produit: true, produit_defectueux: true, partenariat: true,
       // Flux manquants (2026-11-23) : six flux nouveaux, chacun porte au moins un code du moteur.
       livraison_avant_achat: true, facture: true, professionnel: true, formation: true, code_promo_fidelite: true, frais_retour: true,
+      remboursement_annulation: true, // argent, annulation et retour (2026-11-23)
     };
     assert.deepEqual(Object.keys(attendu).sort(), [...FLUX].sort());
     for (const [f, ouvert] of Object.entries(attendu)) {

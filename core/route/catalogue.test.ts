@@ -5,7 +5,7 @@ import { describe, it } from 'node:test';
 import { PROCESSUS_EQUIPE } from '../juge-concordance.ts';
 import { DOSSIER_MODELES, fichierDuModele } from '../modeles.ts';
 import { FORMAT_CODE_MODELE_BASE } from '../../store/schema.ts';
-import { CATALOGUE, CLE_MOTEUR, CONDITIONS, ETAPES_CONVERSATION, estCodeNouveauFiche, moteurOuvertDeValeur, SOURCES_VARIABLES } from './catalogue.ts';
+import { CATALOGUE, CLE_MOTEUR, CODES_ARGENT, CONDITIONS, ETAPES_CONVERSATION, estCodeNouveauFiche, moteurOuvertDeValeur, SOURCES_VARIABLES } from './catalogue.ts';
 import { conditionVraie, PREDICATS } from './conditions.ts';
 import { NOEUDS } from './graphe.ts';
 import { BROUILLONS_BROWX, INTENTIONS } from './types.ts';
@@ -21,10 +21,17 @@ describe('catalogue du moteur : fiches fermées et cohérentes', () => {
   it('T15 (lot V4), T19 à T22, les flux manquants (2026-11-22), puis le moteur partout (2026-11-23), codes uniques ; T19 déclaré mais inatteignable (il exige suivi_colis, jamais « sans flux »)', () => {
     assert.deepEqual(CATALOGUE.map((f) => f.code), ['T15', 'T19', 'T20', 'T21', 'T22', 'T33', 'T76', 'T36', 'T37', 'T39', 'T51', 'T59', 'T69', 'T70', 'T71', 'T10', 'T11', 'T12', 'T13', 'T23',
       // Flux manquants (2026-11-23) : treize fiches de plus.
-      'T86', 'T101', 'T91', 'T14', 'T92', 'T93', 'T94', 'T68', 'T95', 'T96', 'T98', 'T100', 'T99']);
+      'T86', 'T101', 'T91', 'T14', 'T92', 'T93', 'T94', 'T68', 'T95', 'T96', 'T98', 'T100', 'T99',
+      // Argent, annulation et retour (ouvarg, 2026-11-23) : sept fiches de plus.
+      'T110', 'T111', 'T112', 'T113', 'T114', 'T115', 'T116',
+
+      // Questions produit (2026-11-23) : neuf fiches de plus, à la place de l'attente T15.
+      'T120', 'T121', 'T122', 'T123', 'T124', 'T125', 'T126', 'T127', 'T128']);
     // Fiches de levée : seulement sous leur levée, jamais une reprise sans levée ; les autres fiches, jamais après une levée.
     assert.deepEqual(CATALOGUE.filter((f) => f.levees !== undefined).map((f) => [f.code, [...f.levees!]]),
-      [['T10', ['veto_famille']], ['T11', ['veto_famille']], ['T12', ['veto_famille']], ['T13', ['veto_famille', 'vocabulaire_t13']], ['T23', ['numero_introuvable']]]);
+      // Ouvarg : T10 à T12 aussi sous la levée du recours `argent_conditionnel` (argent au conditionnel, jamais un réglage).
+      [['T10', ['veto_famille', 'argent_conditionnel']], ['T11', ['veto_famille', 'argent_conditionnel']], ['T12', ['veto_famille', 'argent_conditionnel']],
+        ['T13', ['veto_famille', 'vocabulaire_t13']], ['T23', ['numero_introuvable']]]);
     assert.equal(new Set(CATALOGUE.map((f) => f.code)).size, CATALOGUE.length);
     assert.equal(CATALOGUE.find((f) => f.code === 'T19')!.atteignable, false);
     assert.deepEqual(CATALOGUE.filter((f) => !f.atteignable).map((f) => f.code), ['T19']);
@@ -36,10 +43,14 @@ describe('catalogue du moteur : fiches fermées et cohérentes', () => {
       assert.ok(f.etapesEntree.length > 0 && f.etapesEntree.every((x) => (ETAPES_CONVERSATION as readonly string[]).includes(x)));
       assert.ok(f.intentions.length > 0 && f.intentions.every((x) => INTENTIONS.includes(x)));
       assert.ok(f.conditions.length > 0 && f.conditions.every((x) => (CONDITIONS as readonly string[]).includes(x)));
-      assert.ok(f.conditions.includes('aucun_remboursement'), 'veto remboursement commun');
+      // Ouvarg (2026-11-23) : veto remboursement commun, sauf les fiches de l'argent, qui exigent à la place une demande d'argent ou de retour lue.
+      assert.equal(f.conditions.includes('aucun_remboursement'), !CODES_ARGENT.includes(f.code), 'veto remboursement commun, hors fiches de l\'argent');
+      assert.equal(f.conditions.includes('demande_argent_ou_retour'), CODES_ARGENT.includes(f.code));
       for (const [nom, source] of Object.entries(f.variables)) assert.ok(SOURCES_VARIABLES.includes(source), `${nom} sans source`);
+      // Identité : ancrée et confirmée ; pour les fiches de l'argent, la voie 1 seule (registre H10), qui révèle le n° par sa propre source.
       if (f.porteNumeroLienOuPrenom || Object.keys(f.variables).some((v) => /numero|lien|prenom/.test(v)))
-        assert.ok(f.conditions.includes('identite_confirmee') && f.conditions.includes('commande_ancree'));
+        assert.ok(CODES_ARGENT.includes(f.code) ? f.conditions.includes('commande_voie1') && f.variables.numero_commande === 'numero_commande_voie1'
+          : f.conditions.includes('identite_confirmee') && f.conditions.includes('commande_ancree'));
       assert.deepEqual(f.operations, []);
       assert.ok(f.processusAttendu.length > 0 && f.processusAttendu.every((p) => (PROCESSUS_EQUIPE as readonly string[]).includes(p)));
       assert.ok(f.description.length > 10);
@@ -70,6 +81,9 @@ const cmd = (p: Record<string, unknown> = {}, ctx: Record<string, unknown> = {})
   commandes: { '#15432': { etatRelu: true, annulee: false, emailIdentique: true, etat: 90, etatsColis: [90], fulfillment: 'FULFILLED', carrierCode: 'MRE_STD', pays: 'CH', lignes: ['Brow.X Pro - Gamme fictive'], ...p } },
 }) as unknown as Entree;
 const ctx = (valeurs: Record<string, string[]> | undefined) => (e: Entree): Entree => ({ ...e, contexte: { valeursRenseignees: valeurs } }) as unknown as Entree;
+// Ouvarg : commande #15432 livrée le `livreeLe`, message de l'unité reçu le `recu` (null : date de livraison non lue).
+const livre = (livreeLe: string | null, recu: string) => (e: Entree): Entree =>
+  cmd({ livreeLe })({ ...e, messages: [{ texte: 'x', recuLe: recu }] } as unknown as Entree);
 // Commande #15432 de l'entrée avec un statut financier lu (undefined : non lu).
 const payee = (statut: string | null | undefined) => (e: Entree): Entree =>
   ({ ...e, commandes: { '#15432': statut === undefined ? {} : { statutFinancier: statut } } }) as unknown as Entree;
@@ -104,11 +118,31 @@ describe('conditions : vrai, faux, non évaluable (faux)', () => {
     code_refuse_ecrit: [{ motsLus: ['code_refuse'] }, null],
     frais_retour_ecrit: [{ motsLus: ['frais_retour'] }, null],
     appel_demande: [{ motsLus: ['appel'] }, null],
+    // Questions produit (2026-11-23) : sujet lu ; repli T15 quand aucun sujet (la formation compte comme sujet : T128).
+    sujet_protocole: [{ motsLus: ['sujet_protocole'] }, null],
+    sujet_temps_pose: [{ motsLus: ['sujet_temps_pose'] }, null],
+    sujet_echec: [{ motsLus: ['sujet_echec'] }, null],
+    sujet_gamme: [{ motsLus: ['sujet_gamme'] }, null],
+    sujet_composition: [{ motsLus: ['sujet_composition'] }, null],
+    sujet_compatibilite: [{ motsLus: ['sujet_compatibilite'] }, null],
+    sujet_conservation: [{ motsLus: ['sujet_conservation'] }, null],
+    sujet_disponibilite: [{ motsLus: ['sujet_disponibilite'] }, null],
+    sans_sujet_produit: [{ motsLus: ['appel', 'guide'] }, null],
     sans_douane: [{ motsLus: ['formation'] }, null],
     tva_numero_absent: [{ motsLus: ['formation'] }, null],
     sans_distribution_revente: [{ motsLus: ['formation'] }, null],
     sans_code_refuse: [{ motsLus: ['formation'] }, null],
     sans_facture_correction: [{ motsLus: ['facture'] }, null], cliente_connue: [{ commandeAvantMessage: true }, null],
+    // Ouvarg (2026-11-23) : commande de la voie 1 (identité confirmée ou pas encore lue, jamais infirmée), faits de la commande relus.
+    demande_argent_ou_retour: [{ remboursement: true }, null],
+    commande_voie1: [{ ...ANCRE, identiteConfirmee: null }, cmd()],
+    non_expediee: [ANCRE, cmd({ etat: 25, etatsColis: [], fulfillment: 'UNFULFILLED' })],
+    expediee_non_livree: [ANCRE, cmd({ etat: 60, etatsColis: [55, 60] })],
+    livree_dans_14_jours: [ANCRE, livre('2026-10-27T09:00:00+01:00', '2026-11-10T09:00:00+01:00')],
+    sans_retour_ni_remboursement: [ANCRE, cmd({ retourExistant: false, remboursement: false, articleRembourse: false })],
+    commande_remboursee: [ANCRE, cmd({ retourExistant: true, remboursement: true, articleRembourse: false, statutFinancier: 'REFUNDED' })],
+    retour_enregistre: [ANCRE, cmd({ retourExistant: true, remboursement: false, articleRembourse: false })],
+    sans_defaut_ni_erreur: [{ familles: ['annulMod'] }, null],
   };
   const faux: Record<string, [Partial<FaitsReprise>, ((e: Entree) => Entree) | null][]> = {
     aucun_numero: [[{ numeroRetenu: '#15432' }, null], [{ numeroFaible: true }, null], [{ numerosStricts: 1 }, null], [{ numerosNonAncres: 1 }, null]],
@@ -177,6 +211,16 @@ describe('conditions : vrai, faux, non évaluable (faux)', () => {
     code_refuse_ecrit: [[{ motsLus: ['formation'] }, null], [{ motsLus: undefined }, null]],
     frais_retour_ecrit: [[{ motsLus: ['formation'] }, null], [{ motsLus: undefined }, null]],
     appel_demande: [[{ motsLus: ['formation'] }, null], [{ motsLus: undefined }, null]],
+    // Questions produit (2026-11-23) : un autre sujet ne vaut pas celui de la fiche.
+    sujet_protocole: [[{ motsLus: ['sujet_temps_pose', 'formation'] }, null], [{ motsLus: undefined }, null]],
+    sujet_temps_pose: [[{ motsLus: ['sujet_echec', 'formation'] }, null], [{ motsLus: undefined }, null]],
+    sujet_echec: [[{ motsLus: ['sujet_gamme', 'formation'] }, null], [{ motsLus: undefined }, null]],
+    sujet_gamme: [[{ motsLus: ['sujet_composition', 'formation'] }, null], [{ motsLus: undefined }, null]],
+    sujet_composition: [[{ motsLus: ['sujet_compatibilite', 'formation'] }, null], [{ motsLus: undefined }, null]],
+    sujet_compatibilite: [[{ motsLus: ['sujet_conservation', 'formation'] }, null], [{ motsLus: undefined }, null]],
+    sujet_conservation: [[{ motsLus: ['sujet_disponibilite', 'formation'] }, null], [{ motsLus: undefined }, null]],
+    sujet_disponibilite: [[{ motsLus: ['sujet_protocole', 'formation'] }, null], [{ motsLus: undefined }, null]],
+    sans_sujet_produit: [[{ motsLus: ['appel', 'sujet_temps_pose'] }, null], [{ motsLus: ['formation'] }, null], [{ motsLus: undefined }, null]],
     sans_douane: [[{ motsLus: ['douane'] }, null], [{ motsLus: undefined }, null]],
     tva_numero_absent: [[{ motsLus: ['tva_numero'] }, null], [{ motsLus: undefined }, null]],
     sans_distribution_revente: [[{ motsLus: ['distribution_revente'] }, null], [{ motsLus: undefined }, null]],
@@ -184,6 +228,21 @@ describe('conditions : vrai, faux, non évaluable (faux)', () => {
     sans_facture_correction: [[{ motsLus: ['facture', 'facture_correction'] }, null], [{ motsLus: ['facture', 'tva_numero'] }, null], [{ motsLus: undefined }, null]],
     // Cliente connue : une commande avant le message ET l'historique lu ; non lu, la commande « avant » est supposée (échec fermé) : jamais connue.
     cliente_connue: [[{ commandeAvantMessage: false }, null], [{ commandeAvantMessage: true }, (e) => ({ ...e, historiqueLu: false }) as unknown as Entree]],
+    // Ouvarg : suivi pur sans argent ; identité infirmée, autre voie, annulée, non relue ; bornes de chaque état ; 14 jours et un jour de plus.
+    demande_argent_ou_retour: [[{ remboursement: false, intention: 'suivi_colis' }, null], [{ remboursement: false }, null]],
+    commande_voie1: [[{ ...ANCRE, identiteConfirmee: false }, cmd()], [ANCRE, cmd({ emailIdentique: false })], [ANCRE, cmd({ annulee: true })], [ANCRE, cmd({ etatRelu: false })],
+      [{ ...ANCRE, numeroFaible: true }, cmd()], [ANCRE, (e) => cmd()({ ...e, expediteur: { ...e.expediteur, replyToDifferent: true } })]],
+    non_expediee: [[ANCRE, cmd({ etat: 25, etatsColis: [], fulfillment: 'FULFILLED' })], [ANCRE, cmd({ etat: 30, etatsColis: [30, 40], fulfillment: 'UNFULFILLED' })], [ANCRE, cmd({ etat: 40, etatsColis: [40], fulfillment: 'UNFULFILLED' })]],
+    expediee_non_livree: [[ANCRE, cmd()], [ANCRE, cmd({ etat: 60, etatsColis: [60, 90] })], [ANCRE, cmd({ etat: 30, etatsColis: [30] })], [ANCRE, cmd({ etat: 60, etatsColis: [] })]],
+    livree_dans_14_jours: [[ANCRE, livre('2026-10-26T08:59:00+01:00', '2026-11-10T09:00:00+01:00')], [ANCRE, livre(null, '2026-11-10T09:00:00+01:00')],
+      [ANCRE, livre('2026-11-11T09:00:00+01:00', '2026-11-10T09:00:00+01:00')], [ANCRE, livre('illisible', '2026-11-10T09:00:00+01:00')],
+      [ANCRE, (e) => cmd({ etat: 70, etatsColis: [70], livreeLe: '2026-11-01T09:00:00+01:00' })({ ...e, messages: [{ texte: 'x', recuLe: '2026-11-10T09:00:00+01:00' }] } as unknown as Entree)]],
+    sans_retour_ni_remboursement: [[ANCRE, cmd({ retourExistant: true, remboursement: false, articleRembourse: false })], [ANCRE, cmd({ retourExistant: false, remboursement: true, articleRembourse: false })],
+      [ANCRE, cmd({ retourExistant: false, remboursement: false, articleRembourse: true })]],
+    commande_remboursee: [[ANCRE, cmd({ remboursement: true, statutFinancier: 'PARTIALLY_REFUNDED' })], [ANCRE, cmd({ remboursement: false, statutFinancier: 'REFUNDED' })]],
+    retour_enregistre: [[ANCRE, cmd({ retourExistant: true, remboursement: true, articleRembourse: false })], [ANCRE, cmd({ retourExistant: false, remboursement: false, articleRembourse: false })],
+      [ANCRE, cmd({ retourExistant: true, remboursement: false, articleRembourse: true })]],
+    sans_defaut_ni_erreur: [[{ familles: ['defaut'] }, null], [{ familles: ['livreNonRecu'] }, null], [{ familles: ['envoiErrone'] }, null], [{ sousType: 'colis_vide' }, null]],
   };
   it('chaque condition du catalogue a un prédicat, un cas vrai et au moins un cas faux', () => {
     assert.deepEqual(Object.keys(PREDICATS).sort(), [...CONDITIONS].sort());

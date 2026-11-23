@@ -1,5 +1,32 @@
 # Suivi · Brow.X SAV
 
+## Questions produit, réponses à la place de l'attente T15 (QUESTIONS-PRODUIT-1123, Simon, 2026-11-23)
+
+- [x] **Fait, en ombre seulement** (aucun envoi ouvert, aucun défaut changé, aucune migration) : T120 à T128 (`templates/client-question-*.fr.md`, registre `core/catalogue-modeles.ts`, flux `question_produit`) : protocole, temps de pose, résultat décevant, choix de gamme, composition, compatibilité, conservation, disponibilité, formation ; matière relevée dans la boîte quand elle existe, marqueur « [à personnaliser : …] » pour ce qui dépend du produit. Sujet lu par `core/route/lexiques.ts` (`SUJETS_PRODUIT`). Question libre : fiches du moteur, la fiche T15 ne reste admissible que sans sujet (`sans_sujet_produit`). Formulaire « Question sur un produit » : la T15 de la table sort toujours ; moteur actif et sujet lu, les faits sont joints (`diagnostic.repriseQuestionProduit`) et le moteur peut la remplacer ; tout refus rend la T15 inchangée (`moteur_repli_t15_*`). Tests : `core/questions-produit.test.ts`, `jobs/passage-questions-produit.test.ts`.
+- [ ] **Suites nommées** :
+  - `QP-LIBRE-REPLI-T15` : sur la question libre (courriel), un refus du moteur alors qu'un sujet est lu rend l'exception d'origine, plus l'accusé T15 (la fiche T15 est retirée de la liste). Décider si la T15 doit y rester en repli comme sur le formulaire.
+  - `QP-MARQUEUR-ENVOI` : chaque texte porte un marqueur ; une fois validé (porte H8) et `moteur_envoi` ouvert, il remplace la T15, puis l'envoi réel le refuse (`envoi_non_planifie_a_personnaliser`) : la cliente n'a ni réponse ni accusé, l'équipe a l'exception. Remplacer les marqueurs avant de valider, ou garder la T15 tant qu'un marqueur reste.
+  - `QP-BASE-ET-T15` : la réponse tirée de la base (K8, `tenterBase`) ne remplace que la T15 ; une question à sujet reçoit désormais T120 à T128 et ne la tente plus. Les parcours M et N de `jobs/parcours/information.test.ts` ont changé de texte pour cette raison (question sans sujet).
+  - `QP-BASE-FICHES-GENERALES` : la base sait déjà porter une fiche sans produit (`connaissance_entrees`, origine `equipe`, `produit_id` nul, trouvée par la recherche plein texte de `candidates`, `verifiee` exigée en automatique) ; aucune fiche générale n'est écrite (protocole, temps de pose, conservation…). À saisir par l'équipe ou à semer depuis ces modèles.
+  - `QP-LEXIQUE-MESURE` : lexiques étroits, mesurés sur des phrases synthétiques seulement ; à rejouer sur les 9 fils réels de ref1 et ref2 (beaucoup de « résultat décevant » tombent sous la famille défaut et restent à l'équipe).
+  - `QP-CODES-PARALLELES` : un autre lot ajoute T110 à T119 ; les attendus en dur réalignés ici (111 codes, 91 modèles, 114 fichiers, 107 textes client, 104 codes d'équipe, 34 nœuds moteur) se recalculent à la fusion.
+## Argent, annulation et retour en ombre (OUVARG, décision de Simon du 2026-11-23)
+
+- [x] **Fait, en ombre seulement** (aucun plafond, aucun envoi, aucun défaut d'envoi, aucune action automatique changés ; aucune migration) :
+  - Exclusion dure `argent_hors_plafond` levée (`core/exclusions-dures.ts`) ; le code reste au CHECK de 0068 comme code historique. Restent fermés : santé, menace ou litige, paiement contesté, consigne, texte masqué, non authentifié, pièces ; voie C ferme toujours l'argent.
+  - T10 à T12 sur un remboursement au conditionnel (`argentConditionnelSeul`) : levée `argent_conditionnel`, le recours peut choisir le modèle de la table ; demande directe, impératif, faute, second mot d'argent, argent dans l'objet, annulation, rétractation, suivi d'un retour : jamais cette levée.
+  - Fiches T110 à T116 (flux `remboursement_annulation`, `templates/client-*.fr.md`) : délai de 14 jours, frais de retour par zone, frais initiaux non remboursés, remboursement après réception et contrôle ; T111, T112, T115 dans `MESSAGES_ATTENTE`. Marqueurs : « frais de retour depuis l'outre-mer » (T110, T113), « délai habituel d'apparition d'un remboursement sur le compte » (T114).
+  - Argent jamais seul : fiche de remboursement « sans règle » préparée sur une demande (pas sur un conditionnel), annulation « à confirmer », renvoi jamais proposé avec un mot d'argent (`recours-4`).
+  - Tests : `core/recours-argent.test.ts` (bout en bout par famille), `core/recours.test.ts`, `core/route/catalogue.test.ts` ; sept mutants tués.
+- [ ] **Suites nommées** (`OUVARG-RESTE`) :
+  - `OUVARG-AB-DIVERGENTS` : A et B en désaccord sur l'argent, ou A absent : aucun fait (`recours_sans_faits`), à l'équipe.
+  - `OUVARG-URGENCE-ANNULATION` : annulation avant expédition = urgence R9, jamais un modèle (T112 n'est atteint que par une rétractation) ; accusé T112 sous urgence à trancher par Simon.
+  - `OUVARG-GESTE-ARGENT` : `core/gestes.ts remboursement_mele` non assoupli : une annulation avec remboursement écrit n'a pas de geste préparé.
+  - `OUVARG-T1` : le veto remboursement de T1 reste fermé (hors décision).
+  - `OUVARG-OUTREMER-BANQUE` : valeurs des deux marqueurs à personnaliser.
+  - `OUVARG-REJEU` : mesurer T110 à T116 au rejeu ref1 avant toute ouverture d'envoi ; `FM-CATEGORIE-OMBRE` vaut aussi pour ce flux.
+  - `OUVARG-PLAGE` : T110 à T116 pris ici ; T120 à T139 réservés à l'autre lot (fusion : comptes de codes, de flux et de clés à additionner).
+
 ## Flux manquants, lot du 2026-11-23 (FLUX-MANQUANTS-1123, directives de Simon du 2026-11-23)
 
 - [x] **Fait, en ombre seulement** (aucun envoi ouvert, aucun défaut d'envoi changé, aucune écriture Shopify ni Futurlog) :

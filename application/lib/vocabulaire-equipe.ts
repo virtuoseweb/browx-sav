@@ -164,6 +164,8 @@ export const FLUX_EQUIPE: Record<string, string> = {
   formation: 'Formation',
   code_promo_fidelite: 'Code promo et fidélité',
   frais_retour: 'Frais de retour',
+  // Argent, annulation et retour (2026-11-23).
+  remboursement_annulation: 'Remboursement et annulation',
 };
 
 // Catégories d'e-mail de la vue (store/categories.ts, CATEGORIES_VUE). Les e-mails ignorés ne s'affichent pas pour l'équipe : leur mot sert
@@ -192,6 +194,7 @@ export const CATEGORIES_EQUIPE: Record<string, string> = {
   sav_formation: 'Formation',
   sav_code_promo_fidelite: 'Code promo et fidélité',
   sav_frais_retour: 'Frais de retour',
+  sav_remboursement_annulation: 'Remboursement et annulation',
 };
 
 // --- États (ce que vit la cliente) ---
@@ -583,6 +586,12 @@ export const MOTIFS_RESERVES_ADMIN: readonly string[] = [
   // Flux manquants, lot du 2026-11-23.
   'guide_numerique', 'appel_telephonique_refuse', 'livraison_frais_et_delai', 'facture_espace_client', 'facture_informations_demandees', 'facture_a_refaire', 'professionnel_prix_du_site',
   'partenariat_programme_complet', 'partenariat_message_transmis', 'formation_produits_separes', 'code_promo_refuse', 'code_promo_demande', 'frais_retour_par_zone',
+  // Questions produit (2026-11-23).
+  'question_produit_protocole', 'question_produit_temps_de_pose', 'question_produit_resultat_decevant', 'question_produit_choix_gamme', 'question_produit_composition',
+  'question_produit_compatibilite', 'question_produit_conservation', 'question_produit_disponibilite', 'question_produit_formation',
+  // Argent, annulation et retour (2026-11-23) : T110 à T116.
+  'retour_dans_le_delai', 'demande_argent_transmise', 'annulation_avant_expedition_recue', 'commande_expediee_retour_apres_reception', 'remboursement_deja_effectue',
+  'retour_enregistre_en_attente', 'numero_demande_argent',
   // Moteur partout (2026-11-23) : T23 choisi par le moteur après la levée numero_introuvable.
   'commande_introuvable_numero',
 ];
@@ -701,6 +710,7 @@ export const SUJETS_COMPLEMENT: Record<string, string> = {
   formation: 'aux questions sur les formations',
   code_promo_fidelite: 'aux demandes de code promo',
   frais_retour: 'aux questions sur les frais de retour',
+  remboursement_annulation: 'aux demandes de remboursement et d’annulation',
 };
 // Phrases composées d'après les modes lus (U1, lib/etat-service.ts) : des fonctions, pas des gabarits à accolades. `sujets` : compléments joints
 // par « , » et « et » (« au suivi de colis et aux erreurs de produit ») ; lib/etat-service.spec.ts vérifie les phrases produites.

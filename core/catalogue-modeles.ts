@@ -609,9 +609,76 @@ export const MODELES_CATALOGUE: readonly ModeleCatalogue[] = [
     conditionsDeFait: ["Aucun n° de commande", "Le message demande un appel, un rappel ou une visio (analyse de la boîte, point 14 : refusé, renvoi au guide, à la fiche, à la formation)", "Premier message du fil, aucun signal (une question de santé reste à l’équipe, exclusions dures), ni paiement ni plainte"],
     statut: "actif_ombre", manques: [], feuVertEquipe: false, etapeApres: "close", attenteDe: "aucune",
   },
+  // --- Argent, annulation et retour (ouvarg, Simon, 2026-11-23) : T110 à T116 (plage T110 à T119 réservée à ce lot). ---
+  {
+    code: "T110", nomRegistre: "RETOUR_DANS_LE_DELAI", nom: "Rétractation d’une commande livrée : modalités de retour", famille: "remboursement", role: "reponse", fichier: "client-retour-dans-le-delai.fr.md",
+    variables: ["prenom", "numero_commande"],
+    valeurs: [],
+    conditionsDeFait: ["Commande ancrée par la voie 1 seule (même adresse que la commande, expéditeur authentifié, sans Reply-To différent), relue, non annulée", "Demande de remboursement, d’avoir ou de geste écrite, ou rétractation ou annulation lue", "Commande livrée (état 90, tous les colis) au plus 14 jours avant le message : date Shopify, sinon borne basse de nos observations", "Aucun retour ni remboursement déjà fait ; aucun défaut, erreur de produit, non-réception ni sous-type lu", "Remboursement préparé pour un clic de l’équipe après réception et contrôle du retour, jamais par ce modèle"],
+    statut: "actif_ombre", manques: [], feuVertEquipe: false, etapeApres: "close", attenteDe: "aucune",
+  },
+  {
+    code: "T111", nomRegistre: "DEMANDE_ARGENT_TRANSMISE", nom: "Demande d’argent ou de retour transmise à l’équipe", famille: "remboursement", role: "accuse", fichier: "client-demande-argent-transmise.fr.md",
+    variables: ["prenom", "numero_commande"],
+    valeurs: [],
+    conditionsDeFait: ["Commande ancrée par la voie 1 seule (même adresse que la commande, expéditeur authentifié, sans Reply-To différent), relue, non annulée", "Demande de remboursement, d’avoir ou de geste écrite, ou rétractation, annulation ou suivi d’un retour lu", "Aucune règle des autres modèles de la famille ne répond (délai de rétractation inconnu ou dépassé, colis en route, geste demandé)", "Après l’envoi, la demande reste à l’équipe (réponse d’attente) ; une fiche de remboursement « sans règle » est préparée pour son clic"],
+    statut: "actif_ombre", manques: [], feuVertEquipe: false, etapeApres: "equipe", attenteDe: "equipe",
+  },
+  {
+    code: "T112", nomRegistre: "ANNULATION_AVANT_EXPEDITION_RECUE", nom: "Annulation d’une commande pas encore partie : demande reçue", famille: "commande", role: "accuse", fichier: "client-annulation-avant-expedition-recue.fr.md",
+    variables: ["prenom", "numero_commande"],
+    valeurs: [],
+    conditionsDeFait: ["Commande ancrée par la voie 1 seule (même adresse que la commande, expéditeur authentifié, sans Reply-To différent), relue, non annulée", "Annulation ou rétractation lue, ou demande d’argent écrite", "État Futurlog 1, 25 ou 30 (tous les colis), aucune expédition Shopify", "Aucun retour ni remboursement déjà fait", "L’annulation est préparée « à confirmer » par l’équipe (geste d’annulation) ; une annulation ne rembourse jamais seule ; après l’envoi, la demande reste à l’équipe"],
+    statut: "actif_ombre", manques: [], feuVertEquipe: false, etapeApres: "equipe", attenteDe: "equipe",
+  },
+  {
+    code: "T113", nomRegistre: "COMMANDE_EXPEDIEE_RETOUR_APRES_RECEPTION", nom: "Commande déjà partie : retour possible après réception", famille: "commande", role: "reponse", fichier: "client-commande-expediee-retour.fr.md",
+    variables: ["prenom", "numero_commande"],
+    valeurs: [],
+    conditionsDeFait: ["Commande ancrée par la voie 1 seule (même adresse que la commande, expéditeur authentifié, sans Reply-To différent), relue, non annulée", "Annulation ou rétractation lue, ou demande d’argent écrite", "Commande remise au transporteur, en route ou au point relais (40, 55, 60 ou 70, tous les colis), pas encore livrée", "Aucun retour ni remboursement déjà fait ; aucun défaut, erreur de produit, non-réception ni sous-type lu"],
+    statut: "actif_ombre", manques: [], feuVertEquipe: false, etapeApres: "close", attenteDe: "aucune",
+  },
+  {
+    code: "T114", nomRegistre: "REMBOURSEMENT_DEJA_EFFECTUE", nom: "Où en est mon remboursement : commande remboursée", famille: "remboursement", role: "reponse", fichier: "client-remboursement-deja-effectue.fr.md",
+    variables: ["prenom", "numero_commande"],
+    valeurs: [],
+    conditionsDeFait: ["Commande ancrée par la voie 1 seule (même adresse que la commande, expéditeur authentifié, sans Reply-To différent), relue, non annulée", "Suivi d’un retour ou d’un remboursement, rétractation, annulation, ou demande d’argent écrite", "Remboursement lu dans Shopify et statut financier « remboursée » (REFUNDED) : commande entièrement remboursée", "Aucune date ni aucun montant écrit ; délai bancaire à personnaliser par Brow.X"],
+    statut: "actif_ombre", manques: [], feuVertEquipe: false, etapeApres: "close", attenteDe: "aucune",
+  },
+  {
+    code: "T115", nomRegistre: "RETOUR_ENREGISTRE_EN_ATTENTE", nom: "Retour enregistré : remboursement après contrôle", famille: "remboursement", role: "accuse", fichier: "client-retour-enregistre-en-attente.fr.md",
+    variables: ["prenom", "numero_commande"],
+    valeurs: [],
+    conditionsDeFait: ["Commande ancrée par la voie 1 seule (même adresse que la commande, expéditeur authentifié, sans Reply-To différent), relue, non annulée", "Suivi d’un retour, rétractation, ou demande d’argent écrite", "Retour enregistré dans Shopify, aucun remboursement encore (commande ni article)", "Après l’envoi, la demande reste à l’équipe (réponse d’attente) : elle rembourse après réception et contrôle"],
+    statut: "actif_ombre", manques: [], feuVertEquipe: false, etapeApres: "equipe", attenteDe: "equipe",
+  },
+  {
+    code: "T116", nomRegistre: "NUMERO_DEMANDE_ARGENT", nom: "Demande d’argent ou de retour sans numéro : numéro demandé", famille: "remboursement", role: "question", fichier: "client-numero-demande-argent.fr.md",
+    variables: ["prenom"],
+    valeurs: [],
+    conditionsDeFait: ["Aucun n° de commande dans le message", "Demande de remboursement, d’avoir ou de geste écrite, ou rétractation, annulation ou suivi d’un retour lu", "Expéditeur authentifié, sans Reply-To différent ; une seule question, ouverte"],
+    statut: "actif_ombre", manques: [], feuVertEquipe: false, etapeApres: "attente_numero", attenteDe: "cliente",
+  },
+  // --- Questions produit (Simon, 2026-11-23 : « même si les réponses sont inventées […] on personnalisera plus tard ») : T120 à T128, réponses à la place de
+  // l'attente T15 quand le sujet est lu (core/route/lexiques.ts SUJETS_PRODUIT). Plage T120 à T139 réservée à cette famille. ---
+  ...([
+    ["T120", "QUESTION_PROTOCOLE", "Question produit : mode d’emploi ou protocole", "client-question-protocole.fr.md", "Le message demande le mode d’emploi, le protocole ou les étapes d’utilisation d’un produit"],
+    ["T121", "QUESTION_TEMPS_DE_POSE", "Question produit : temps de pose", "client-question-temps-de-pose.fr.md", "Le message demande un temps de pose (combien de temps laisser poser, durée de pose)"],
+    ["T122", "QUESTION_RESULTAT_DECEVANT", "Question produit : résultat décevant ou échec de pose", "client-question-resultat-decevant.fr.md", "Le message décrit un résultat décevant ou une pose qui n’a pas tenu, sans défaut du produit, sans réaction ni santé"],
+    ["T123", "QUESTION_CHOIX_GAMME", "Question produit : choix d’une gamme ou par quoi commencer", "client-question-choix-gamme.fr.md", "Le message demande quelle gamme ou quel kit choisir, par quoi commencer, ou la différence entre deux gammes"],
+    ["T124", "QUESTION_COMPOSITION", "Question produit : composition ou ingrédients", "client-question-composition.fr.md", "Le message demande la composition, les ingrédients ou la formule d’un produit, sans allergie ni réaction (santé : l’équipe)"],
+    ["T125", "QUESTION_COMPATIBILITE", "Question produit : compatibilité entre produits", "client-question-compatibilite.fr.md", "Le message demande si deux produits sont compatibles, peuvent être mélangés ou utilisés ensemble"],
+    ["T126", "QUESTION_CONSERVATION", "Question produit : conservation après ouverture", "client-question-conservation.fr.md", "Le message demande comment conserver un produit, combien de temps après ouverture ou sa date de péremption"],
+    ["T127", "QUESTION_DISPONIBILITE", "Question produit : disponibilité ou retour en stock", "client-question-disponibilite.fr.md", "Le message demande si un produit est disponible, en rupture ou quand il revient en stock (aucune date donnée)"],
+    ["T128", "QUESTION_FORMATION", "Question produit : formation nécessaire ou proposée", "client-question-formation-academie.fr.md", "Le message parle d’une formation (nécessaire, proposée, en ligne, certificat), sans mot de partenariat ni de revente"],
+  ] as const).map(([code, nomRegistre, nom, fichier, sujet]): ModeleCatalogue => ({
+    code, nomRegistre, nom, famille: "produits", role: "reponse", fichier, variables: ["prenom"], valeurs: [],
+    conditionsDeFait: ["Aucun n° de commande", sujet, "Premier message du fil, aucun signal, aucune famille (santé, allergie, défaut : l’équipe), ni paiement ni plainte", "Un marqueur « à personnaliser » porte ce qui dépend du produit : jamais envoyé en réel tant qu’il reste"],
+    statut: "actif_ombre", manques: [], feuVertEquipe: false, etapeApres: "close", attenteDe: "aucune",
+  })),
 ];
 
 // Codes nouveaux (hors routeur) : T14, F6, F7, T23 à T85 sauf T66. T18 à T22 et T66 (lot conversation L2, D-C4) sont des codes du routeur
 // (core/route/types.ts MODELES) ; le registre hors dépôt h9/catalogue.json garde T66 parmi les nouveaux (écart à reporter par son propriétaire).
-export const CODES_NOUVEAUX = ["T23", "T24", "T25", "T26", "T27", "T28", "T29", "T30", "T31", "T32", "T33", "T34", "T35", "T36", "T37", "T38", "T39", "T40", "T41", "T42", "T43", "T44", "T45", "T46", "T47", "T48", "T49", "T50", "T51", "T52", "T53", "T54", "T55", "T56", "T57", "T58", "T59", "T60", "T61", "T62", "T63", "T64", "T65", "T67", "T68", "T69", "T70", "T71", "T14", "T72", "T73", "T74", "T75", "T76", "T77", "T78", "T79", "T80", "T81", "T82", "T83", "T84", "T85", "F6", "F7", "T86", "T91", "T92", "T93", "T94", "T95", "T96", "T98", "T100", "T99", "T101"] as const;
+export const CODES_NOUVEAUX = ["T23", "T24", "T25", "T26", "T27", "T28", "T29", "T30", "T31", "T32", "T33", "T34", "T35", "T36", "T37", "T38", "T39", "T40", "T41", "T42", "T43", "T44", "T45", "T46", "T47", "T48", "T49", "T50", "T51", "T52", "T53", "T54", "T55", "T56", "T57", "T58", "T59", "T60", "T61", "T62", "T63", "T64", "T65", "T67", "T68", "T69", "T70", "T71", "T14", "T72", "T73", "T74", "T75", "T76", "T77", "T78", "T79", "T80", "T81", "T82", "T83", "T84", "T85", "F6", "F7", "T86", "T91", "T92", "T93", "T94", "T95", "T96", "T98", "T100", "T99", "T101", "T110", "T111", "T112", "T113", "T114", "T115", "T116", "T120", "T121", "T122", "T123", "T124", "T125", "T126", "T127", "T128"] as const;
 export type CodeNouveau = (typeof CODES_NOUVEAUX)[number];

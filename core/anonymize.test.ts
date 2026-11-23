@@ -435,12 +435,27 @@ test('filet : les modèles client de templates/ gardent leur sens (aucun masquag
     'client-frais-retour-par-zone.fr.md': [
       ['en France métropolitaine, 5,99 € ; dans l’Union européenne, 7,99 € ; hors de l’Union européenne', 'en [NOM] métropolitaine, 5,99 € ; dans l’[NOM] européenne, 7,99 € ; hors de l’[NOM] européenne'],
     ],
+    // Argent, annulation et retour (ouvarg, 2026-11-23) : T110 et T113 reprennent la phrase des frais de retour par zone, même excès épinglé.
+    'client-retour-dans-le-delai.fr.md': [
+      ['en France métropolitaine, 5,99 € ; dans l’Union européenne, 7,99 € ; hors de l’Union européenne', 'en [NOM] métropolitaine, 5,99 € ; dans l’[NOM] européenne, 7,99 € ; hors de l’[NOM] européenne'],
+    ],
+    'client-commande-expediee-retour.fr.md': [
+      ['en France métropolitaine, 5,99 € ; dans l’Union européenne, 7,99 € ; hors de l’Union européenne', 'en [NOM] métropolitaine, 5,99 € ; dans l’[NOM] européenne, 7,99 € ; hors de l’[NOM] européenne'],
+    ],
     'client-livraison-frais-delai.fr.md': [
       ['en France métropolitaine, 7,99 €', 'en [NOM] métropolitaine, 7,99 €'], ['dans l’Union européenne, 14,99 € ; en Suisse, 13,99 CHF ; au Royaume-Uni, 15,90 GBP',
         'dans l’[NOM] européenne, 14,99 € ; en Suisse, 13,99 [NOM] ; au [NOM], 15,90 [NOM]'],
       ['d’achat en France métropolitaine et dans l’Union européenne, et dès 150 CHF', 'd’achat en [NOM] métropolitaine et dans l’[NOM] européenne, et dès 150 [NOM]'],
       ['hors de l’Union européenne, des frais', 'hors de l’[NOM] européenne, des frais'],
     ],
+    // Questions produit (2026-11-23) : noms de gamme et de marque (« Pure K », « Wavina », « Thinkific »…) et adresses (vidéo, académie) deviennent [NOM] et
+    // [URL] ; épinglés de même (suite ANONYMISEUR-FAUX-POSITIFS-H10).
+    'client-question-protocole.fr.md': [["Le mode d’emploi de chaque produit figure dans la rubrique d’utilisation de sa fiche sur notre site. Pour la gamme Pure K, la vidéo du protocole complet est disponible ici : https://youtu.be/v2m0xmS-Trg ; le guide Pure K numérique est offert à l’achat.", "Le mode d’emploi de chaque produit figure dans la rubrique d’utilisation de sa fiche sur notre site. Pour la gamme [NOM] [NOM], la vidéo du protocole complet est disponible ici : [URL] ; le guide [NOM] [NOM] numérique est offert à l’achat."]],
+    'client-question-temps-de-pose.fr.md': [["À titre d’exemple, pour le Brow Lift Pure K : étape 1, 6 à 8 minutes ; étape 2, 3 à 4 minutes.", "À titre d’exemple, pour le Brow [NOM] [NOM] [NOM] : étape 1, 6 à 8 minutes ; étape 2, 3 à 4 minutes."]],
+    'client-question-resultat-decevant.fr.md': [["Quelques repères : un sachet ouvert se conserve deux semaines au plus, bien refermé ; une teinture se prépare avec un ratio 1:1 avec l’oxydant. Pour la gamme Pure K, la vidéo du protocole est disponible ici : https://youtu.be/v2m0xmS-Trg", "Quelques repères : un sachet ouvert se conserve deux semaines au plus, bien refermé ; une teinture se prépare avec un ratio 1:1 avec l’oxydant. Pour la gamme [NOM] [NOM], la vidéo du protocole est disponible ici : [URL]"]],
+    'client-question-choix-gamme.fr.md': [["Nous recommandons en priorité le système Pure K : sans poudre, en unidoses, il est simple à préparer et à doser. Pour débuter, le kit découverte réunit l’essentiel pour vos premières poses.", "Nous recommandons en priorité le système [NOM] [NOM] : sans poudre, en unidoses, il est simple à préparer et à doser. Pour débuter, le kit découverte réunit l’essentiel pour vos premières poses."], ["Pour la courbure, les pads Wavina donnent une courbure douce ; les Anime Pads conviennent aussi. Le kit ne contient pas les pads : ils s’achètent à part.", "Pour la courbure, les pads [NOM] donnent une courbure douce ; les [NOM] [NOM] conviennent aussi. Le kit ne contient pas les pads : ils s’achètent à part."]],
+    'client-question-conservation.fr.md': [["Un sachet ouvert se conserve deux semaines au plus, à condition d’être bien refermé. Les unidoses de la gamme Pure K sont à usage unique. Conservez vos produits fermés, à l’abri de la chaleur et de la lumière.", "Un sachet ouvert se conserve deux semaines au plus, à condition d’être bien refermé. Les unidoses de la gamme [NOM] [NOM] sont à usage unique. Conservez vos produits fermés, à l’abri de la chaleur et de la lumière."]],
+    'client-question-formation-academie.fr.md': [["Nos produits s’adressent à des professionnelles et demandent une formation préalable à leur technique. Nous vous recommandons la Brow Renaissance Academy, qui propose des formations à nos techniques : https://browrenaissanceacademy.com/fr", "Nos produits s’adressent à des professionnelles et demandent une formation préalable à leur technique. Nous vous recommandons la Brow [NOM] [NOM], qui propose des formations à nos techniques : [URL]"], ["Les formations en ligne sont suivies sur la plateforme Thinkific, avec un accès en général limité à un an après l’achat. Un certificat digital vous est envoyé après l’achat du kit expert.", "Les formations en ligne sont suivies sur la plateforme [NOM], avec un accès en général limité à un an après l’achat. Un certificat digital vous est envoyé après l’achat du kit expert."]],
   };
   for (const f of fichiers) {
     const bloc = /```\n([\s\S]*?)```/.exec(readFileSync(new URL(f, dossier), 'utf8'));

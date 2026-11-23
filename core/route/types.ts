@@ -87,7 +87,9 @@ export function brouillonFerme(code: string, ouverts: readonly string[]): boolea
 // « nous revenons vers vous si elle correspond à nos projets ») y entre au lot 6 (2026-11-16) : même mécanisme, aucune règle propre.
 // Flux manquants (2026-11-23) : T93 (facture à refaire) et T95 (partenaire déjà cliente, message transmis), codes nouveaux du moteur, y entrent : même
 // mécanisme (le type s'élargit aux codes nouveaux : ce ne sont pas des codes que le routeur émet).
-export const MESSAGES_ATTENTE: readonly string[] = ['T15', 'T18', 'T93', 'T95'];
+// Argent, annulation et retour (ouvarg, Simon, 2026-11-23) : T111 (demande transmise), T112 (annulation reçue, commande non partie) et T115 (retour
+// enregistré, remboursement après contrôle) disent « nous revenons vers vous » : même mécanisme.
+export const MESSAGES_ATTENTE: readonly string[] = ['T15', 'T18', 'T93', 'T95', 'T111', 'T112', 'T115'];
 
 // Sous-types que le routeur lit (R8, §3.1). La concordance du §2 étape 5 ne compare qu'eux : tout autre sous-type, chaîne libre du
 // classifieur (« produit_manquant » ou « article_manquant »), est ignoré (Simon, 2026-11-11).
@@ -249,6 +251,12 @@ export interface Contexte {
 // Jamais : consigne, santé, menace, fil humain, mixte, preuve invalide, divergences, R5, R6, identité, rang 2 et plus, signaux de R8.
 export const LEVEES_MOTEUR = ['veto_famille', 'vocabulaire_t13', 'numero_introuvable', 'piece_neutre'] as const;
 export type LeveeMoteur = (typeof LEVEES_MOTEUR)[number];
+// Argent au conditionnel (ouvarg, Simon, 2026-11-23 : « Rouvrir T10 à T12 aux messages qui mentionnent un remboursement au conditionnel ») : levée du
+// recours SEUL, jamais un réglage (absente de LEVEES_MOTEUR et de `moteur_levees`). Posée par le routeur sur le constat du recours (Entree.constatRecours,
+// ombre seule) quand le veto remboursement de T10, T11 ou T12 ne tient qu'à un mot d'argent dans un cadre conditionnel fermé
+// (core/exclusions-dures.ts argentConditionnelSeul) ; la sortie réelle reste l'exception d'avant. Ouvre les seules fiches T10 à T12 (core/route/catalogue.ts).
+export const LEVEE_ARGENT_CONDITIONNEL = 'argent_conditionnel';
+export type LeveeFiche = LeveeMoteur | typeof LEVEE_ARGENT_CONDITIONNEL;
 // Moteur partout (Simon, 2026-11-23) : levées ouvertes (Contexte.leveesMoteur), administration seule pour en ajouter. Absent ou vide (défaut de la
 // conception) : aucune levée. Valeur : codes de LEVEES_MOTEUR triés, séparés par des virgules, sans doublon ; toute autre valeur lève (le lecteur du
 // passage la lit alors fermée, store/modeles.ts leveesMoteurLues).
@@ -448,6 +456,10 @@ export interface Diagnostic {
   concordance?: string[];
   // Reprise par le moteur de conversation (Entree.moteurActif vrai seulement) : toutes les gardes sont passées, la sortie reste l'exception d'origine.
   reprise?: FaitsReprise;
+  // Questions produit (2026-11-23) : T15 du formulaire rendue par la table, moteur actif, avec un sujet de question produit lu (core/route/lexiques.ts
+  // SUJETS_PRODUIT) : faits en codes pour que le moteur choisisse une réponse T120 à T128 à la place de l'attente. La sortie reste T15 ; tout refus la
+  // garde (core/moteur.ts). Absent : moteur coupé, ou aucun sujet lu (sorties identiques à celles d'avant).
+  repriseQuestionProduit?: FaitsReprise;
   // Flux coupé par son interrupteur marche/arrêt (core/flux.ts couperFlux, Contexte.fluxCoupes) : la route calculée reste, la route du jour est l'exception.
   fluxCoupe?: string;
   // Étape « suite » (Contexte.suite posé) : type lu, sa source et l'issue (mesure : colonnes suite_* de simulations, migration 0063). Absent : pas une suite.

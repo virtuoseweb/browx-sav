@@ -4,6 +4,7 @@
 //    une annulation ou une modification d'adresse (core/gestes.ts conclureGeste). Le renvoi naît d'un constat d'une personne, jamais d'un message.
 //  - ficheDeDecision : un remboursement conclu dû (core/remboursement.ts conclureRemboursement), voie 1 seule, jamais sur le flux 2.
 // Identité : voie 1 seule (même adresse que la commande, expéditeur authentifié, sans Reply-To différent, n° fort). Commande lue par le routeur.
+import { argentConditionnelSeul } from './exclusions-dures.ts';
 import { conclureGeste } from './gestes.ts';
 import type { TypeGeste, VoieGeste } from './gestes.ts';
 import { conclureRemboursement } from './remboursement.ts';
@@ -73,8 +74,12 @@ export function ficheDeDecision(entree: Entree | null | undefined, s: Sortie): {
     if (c.annulee || c.remboursement || c.articleRembourse || c.retourExistant) return null;
     return { commande: numero, regle: 'produit_endommage', montants: { dejaRembourse: 0 } };
   }
+  // Ouvarg (2026-11-23) : un mot d'argent seulement au conditionnel (« sinon je demanderai un remboursement », core/exclusions-dures.ts) n'est pas une
+  // demande : aucune fiche (le suivi reçoit T10 à T12 en ombre, jamais une fiche de remboursement à côté).
+  const texte = entree.messages.map((m) => m.texte).join('\n');
+  if (argentConditionnelSeul(entree, texte)) return null;
   const conclusion = conclureRemboursement({
-    texte: entree.messages.map((m) => m.texte).join('\n'), numero,
+    texte, numero,
     voie1: c !== undefined && c.emailIdentique && entree.expediteur.authentifie && !entree.expediteur.replyToDifferent,
     commande: c === undefined ? null : { annulee: c.annulee, remboursement: c.remboursement, articleRembourse: c.articleRembourse, etat: c.etat, colise: c.colise, fulfillment: c.fulfillment },
   });

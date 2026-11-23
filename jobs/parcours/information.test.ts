@@ -405,7 +405,8 @@ describe('parcours d\'information sur base jetable', { skip: locale ? false : 'S
   // jamais par SQL. Le faux client de Claude répond deux fois : au choix du moteur (T15, parmi les admissibles) puis à la rédaction de la base (K8, BASE
   // à la place de T15). Ce test prouve le câblage de bout en bout (décision du moteur, date d'envoi, exécuteur, remplacement par BASE, un seul envoi), pas le jugement de l'IA.
   describe('M : P9b, le moteur choisit T15 (moteur_envoi = envoi), puis BASE, un seul envoi', () => {
-    const TEXTE = 'Bonjour, combien de temps faut-il laisser poser la teinture avant de rincer ? Merci';
+    // Questions produit (2026-11-23) : une question sans sujet de T120 à T128 (un « temps de pose » a désormais sa réponse T121, T15 n'est plus admissible).
+    const TEXTE = 'Bonjour, la teinture fictive convient-elle aux sourcils très clairs ? Merci';
     // Aucune durée ni délai dans la phrase : la garde 6 de la réponse tirée de la base (core/connaissance-reponse.ts, temps_de_pose) refuse un temps de pose chiffré, le filtre du texte rendu un délai.
     const PHRASE_TEINTURE = 'Le mode d’emploi fictif de la teinture donne la marche à suivre pour la pose.';
     const fil = 'b9f000000000b9b9';
@@ -427,8 +428,8 @@ describe('parcours d\'information sur base jetable', { skip: locale ? false : 'S
       m = monde(h, {
         permis: ['envoyer', 'creerTicket', 'claude'],
         claude: (requete) => requete.includes('modeles_admissibles')
-          ? { modele: 'T15', citations: ['combien de temps faut-il laisser poser la teinture avant de rincer'], confiance: 'haute' }
-          : { couverte: true, phrases: [{ contenu: PHRASE_TEINTURE, informations: [info.id] }], question_reformulee: 'Temps de pose de la teinture ?', citations: ['combien de temps faut-il laisser poser la teinture'], confiance: 'haute' },
+          ? { modele: 'T15', citations: ['la teinture fictive convient-elle aux sourcils très clairs'], confiance: 'haute' }
+          : { couverte: true, phrases: [{ contenu: PHRASE_TEINTURE, informations: [info.id] }], question_reformulee: 'Teinture et sourcils clairs ?', citations: ['la teinture fictive convient-elle aux sourcils très clairs'], confiance: 'haute' },
       });
       p = phase(h, m);
       poser(m, { fil, cliente: 'info-b9@exemple.test', id: 'ib9', texte: TEXTE, objet: 'Une question', sortie: classement({ intention: 'autre_sav', numero: null, passages: [TEXTE] }) });
@@ -454,7 +455,8 @@ describe('parcours d\'information sur base jetable', { skip: locale ? false : 'S
   // Lot V4 : couper `moteur_envoi` entre la planification et l'envoi. La ligne née d'un choix du moteur (variante « moteur ») s'arrête (moteur_coupe, exception à traiter) ;
   // la ligne du routeur (T15, `question_produit_attente`), planifiée dans le même passage, part toujours : le réglage ne la concerne pas.
   describe('N : moteur_envoi coupé après la planification', () => {
-    const TEXTE_M = 'Bonjour, combien de temps faut-il laisser poser le shampoing avant de rincer ? Merci';
+    // Questions produit (2026-11-23) : sans sujet de T120 à T128, la T15 libre reste admissible.
+    const TEXTE_M = 'Bonjour, le shampoing fictif est-il adapté aux cils fins ? Merci';
     const TEXTE_R = 'Ce flacon convient-il aux peaux sensibles ?';
     const filM = 'b9f000000000c9c9';
     const filR = 'b9f000000000c9d9';
@@ -473,7 +475,7 @@ describe('parcours d\'information sur base jetable', { skip: locale ? false : 'S
       m = monde(h, {
         permis: ['envoyer', 'creerTicket', 'claude'],
         claude: (requete) => requete.includes('modeles_admissibles')
-          ? { modele: 'T15', citations: [requete.includes('pinceau') ? 'le pinceau est-il lavable' : 'combien de temps faut-il laisser poser le shampoing avant de rincer'], confiance: 'haute' }
+          ? { modele: 'T15', citations: [requete.includes('pinceau') ? 'le pinceau est-il lavable' : 'le shampoing fictif est-il adapté aux cils fins'], confiance: 'haute' }
           : requete.includes('pinceau')
             ? { couverte: true, phrases: [{ contenu: PHRASE_B, informations: [infoB.id] }], question_reformulee: 'Pinceau lavable ?', citations: ['le pinceau est-il lavable'], confiance: 'haute' }
             : { couverte: false, phrases: [], question_reformulee: 'Question produit ?', citations: ['convient-il aux peaux sensibles'], confiance: 'haute' },

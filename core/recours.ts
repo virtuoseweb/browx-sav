@@ -17,15 +17,17 @@ import { exclusionDure, INTENTIONS_SANS_ARGENT, resteHorsArgentConditionnel } fr
 import { admissibles, citationAncree, CONFIANCE_REQUISE, CONFIANCES, MODELE_MOTEUR, variablesDe } from './moteur.ts';
 import type { Confiance } from './moteur.ts';
 import { CATALOGUE, modeleDeFiche } from './route/catalogue.ts';
-import { vetosFaq } from './route/lexiques.ts';
+import { lire, vetosFaq } from './route/lexiques.ts';
 import type { FicheModele } from './route/catalogue.ts';
 import { faitsPourRecours, router } from './route.ts';
 import type { CodeMessage, Entree, FaitsReprise, Intention, Sortie, TraceRecours } from './route/types.ts';
 import { PLAFOND_APPELS_PASSAGE } from './sous-categorie.ts';
 
 // recours-2 (2026-11-23) : argent nommé dans un cadre conditionnel, hors exclusion dure (argentConditionnelSeul) ; recours-3 (2026-11-23) : pièce non
-// demandée lue sans objet, hors exclusion dure (core/exclusions-dures.ts pieceLueSansObjet).
-export const VERSION_RECOURS = 'recours-3';
+// demandée lue sans objet, hors exclusion dure (core/exclusions-dures.ts pieceLueSansObjet) ; recours-4 (ouvarg, 2026-11-23) : une DEMANDE d'argent,
+// une annulation, une rétractation ou le suivi d'un retour ne sont plus exclus (fiches T110 à T116 sur les faits ; T10 à T12 sous la levée
+// `argent_conditionnel` du routeur) ; le renvoi n'est jamais proposé à qui écrit un mot d'argent.
+export const VERSION_RECOURS = 'recours-4';
 // Même modèle que le moteur (aucun identifiant nouveau) ; coût d'un appel calculé par core/prix-claude.ts sur l'usage réel (journal appels_ia, usage `recours`).
 export const MODELE_RECOURS = MODELE_MOTEUR;
 // Plafond par exécution : celui du moteur et de la sous-catégorie (chaîne : 20 ; un rattrapage le relève à son nombre de simulations).
@@ -38,8 +40,9 @@ export const FENETRE_REFUS = 20;
 export const TAUX_REFUS_MAX = 0.2;
 
 export const DECISIONS = ['modele', 'fusion', 'action', 'equipe'] as const;
-// Actions proposées, jamais exécutées au lot 1 (« à confirmer » par une personne ; préparation réelle au lot 3). Le remboursement n'y est pas : toute
-// DEMANDE d'argent est une exclusion dure (core/exclusions-dures.ts, `argent_hors_plafond`) ; l'argent nommé dans un cadre conditionnel ne l'est pas.
+// Actions proposées, jamais exécutées au lot 1 (« à confirmer » par une personne ; préparation réelle au lot 3). Le remboursement n'y est pas : une
+// demande d'argent reçoit un modèle (accusé ou modalités, T110 à T116) et la fiche de remboursement est préparée hors du recours, pour un clic
+// (core/preparation.ts ficheDeDecision, positions H13) ; le renvoi n'est jamais proposé à qui écrit un mot d'argent (deux paiements).
 export const ACTIONS_RECOURS = ['annulation', 'modification_adresse', 'renvoi'] as const;
 export type ActionRecours = (typeof ACTIONS_RECOURS)[number];
 export const RAISONS_EQUIPE = ['hors_catalogue', 'plusieurs_demandes', 'information_manquante', 'geste_commercial', 'reclamation', 'doute'] as const;
@@ -293,7 +296,10 @@ export async function deciderRecours(p: ParametresRecours): Promise<Sortie> {
   const ouvertes = !argentNomme ? demandes : demandes.map((f) => (!INTENTIONS_SANS_ARGENT.has(f.intention) ? f
     : { ...f, remboursement: false, vetosTexte: plainteHorsCadre ? f.vetosTexte : f.vetosTexte.filter((v) => v !== 'paiement_ou_plainte') }));
   const liste = unir(ouvertes.map((f) => listeRecours(entree, f, p.valides, p.ombre, sortie.urgente, catalogue)));
-  const actions = argentNomme ? [] : [...new Set(demandes.flatMap((f) => actionsAdmissibles(entree, f)))];
+  // Ouvarg (2026-11-23) : une demande d'argent écrite (texte ou objet, fautes et langues comprises) n'ouvre jamais le renvoi : la cliente demande l'argent,
+  // un renvoi ferait deux paiements (même garde que core/route.ts renvoiContredit). L'annulation reste proposable, « à confirmer » : elle ne rembourse jamais.
+  const argentEcrit = lire(texte).remboursement || lire(entree.objet).remboursement;
+  const actions = argentNomme ? [] : [...new Set(demandes.flatMap((f) => actionsAdmissibles(entree, f)))].filter((a) => !(argentEcrit && a === 'renvoi'));
   if (liste.length === 0 && actions.length === 0) {
     p.compter('recours_aucun_admissible');
     return sortie;

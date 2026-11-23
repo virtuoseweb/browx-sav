@@ -70,13 +70,15 @@ describe('liste admissible : le code, jamais l\'IA', () => {
       const { entree, sortie } = repris(texte, o);
       return admissibles(entree, sortie.diagnostic.reprise, new Set(), true).map((f) => f.code);
     };
-    assert.deepEqual(codes('Bonjour, je voudrais être remboursée, avez-vous un magasin pour vos produits ?', {}), []);
+    // Ouvarg (2026-11-23) : la demande d'argent écarte les fiches de FAQ (aucun_remboursement) ; seule T116 (n° de commande demandé) lui répond.
+    assert.deepEqual(codes('Bonjour, je voudrais être remboursée, avez-vous un magasin pour vos produits ?', {}), ['T116']);
     assert.deepEqual(codes(BOUTIQUE, { entree: (e) => { e.expediteur.authentifie = false; } }), []);
     assert.deepEqual(codes(BOUTIQUE, { entree: (e) => { e.expediteur.replyToDifferent = true; } }), ['T15', 'T21', 'T22']);
     assert.deepEqual(codes(BOUTIQUE, { entree: (e) => { e.historiqueLu = false; } }), ['T15', 'T21']);
     assert.deepEqual(codes(BOUTIQUE, { entree: (e) => { e.autresCommandes = [{ numero: '#15000', etat: 90, colise: false, creeeIlYaJours: 20, expedieeIlYaJours: null, livreeIlYaJours: 10, creeeLe: '2026-10-21T09:00:00+02:00' }]; } }), ['T15', 'T21']);
     assert.deepEqual(codes(BOUTIQUE, { intention: 'facture' }), []);
-    assert.deepEqual(codes(BOUTIQUE, { intention: 'suivi_retour' }), []);
+    // Ouvarg : un suivi de retour lu sans n° reçoit la seule question du n° de commande (T116), jamais une fiche de FAQ.
+    assert.deepEqual(codes(BOUTIQUE, { intention: 'suivi_retour' }), ['T116']);
   });
   it('G5 : un n° cité (identité confirmée ou non) : aucun modèle admissible', () => {
     const texte = 'Bonjour, je voudrais savoir si la commande 15432 contient bien un catalogue papier.';
@@ -376,7 +378,7 @@ describe('tranche 3b : variables remplies par le code', async () => {
   const AVEC = 'Bonjour, ici Camille : je voudrais savoir si la commande 15432 contient bien un catalogue papier.';
   const colis = [{ numeroSuivi: 'XY123', url: 'https://colisprive.com/moncolis/pages/detailColis.aspx?numColis=XY123' }];
   it('registre : prénom, n° de commande, n° sans « # », lien de suivi ; chaque variable de fiche nomme une source du registre', () => {
-    assert.deepEqual([...SOURCES_VARIABLES].sort(), ['lien_suivi_conforme', 'numero_commande_ancre', 'order_number_ancre', 'pays_livraison_ancre', 'prenom_voie1']);
+    assert.deepEqual([...SOURCES_VARIABLES].sort(), ['lien_suivi_conforme', 'numero_commande_ancre', 'numero_commande_voie1', 'order_number_ancre', 'pays_livraison_ancre', 'prenom_voie1']);
     for (const s of Object.values(SOURCE_DE_VARIABLE)) assert.ok(SOURCES_VARIABLES.includes(s));
     for (const f of CATALOGUE) assert.ok(fichesSourcees(f), f.code);
     assert.equal(fichesSourcees({ variables: { pays_livraison: 'pays_shopify' } }), false, 'source hors registre : fiche non admissible');

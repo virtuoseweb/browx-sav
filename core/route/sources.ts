@@ -8,9 +8,9 @@
 // catalogue, tranche 6 ; LineItem.title est lu par le connecteur mais un titre de ligne n'est pas « le produit dont parle la cliente »), phrases fixes
 // qui dépendent d'un fait absent de l'entrée (nombre d'articles manquants, type du ticket ouvert, commandes citées au pluriel, objet d'un remboursement).
 import { lienSuiviConforme } from './lien-suivi.ts';
-import type { Entree, FaitsReprise } from './types.ts';
+import type { CommandeLue, Entree, FaitsReprise } from './types.ts';
 
-export const SOURCES = ['prenom_voie1', 'numero_commande_ancre', 'order_number_ancre', 'lien_suivi_conforme', 'pays_livraison_ancre'] as const;
+export const SOURCES = ['prenom_voie1', 'numero_commande_ancre', 'order_number_ancre', 'lien_suivi_conforme', 'pays_livraison_ancre', 'numero_commande_voie1'] as const;
 
 // Noms des pays de livraison avec leur article (gabarits T51, T52 : « à destination de {pays_livraison} »). Table fermée, celle du réglage
 // pays_tiers_douane du registre (docs/decisions-delegation.md : « contient la Suisse ; l'équipe ajoute d'autres pays ») : un code absent ne donne
@@ -28,7 +28,18 @@ export const DESCRIPTION_SOURCE: Readonly<Record<SourceVariable, string>> = {
   order_number_ancre: 'le même n°, sans « # » (tickets Futurlog)',
   lien_suivi_conforme: 'lien de suivi de la commande ancrée, validé par core/route/lien-suivi.ts (hôte de la liste fermée, un seul lien)',
   pays_livraison_ancre: 'pays de l\'adresse de livraison de la commande ancrée (countryCodeV2), nom avec article de la table fermée PAYS_LIVRAISON',
+  numero_commande_voie1: 'n° de la commande ancrée (R5), relue, non annulée, voie 1 de R13 (même adresse, expéditeur authentifié, sans Reply-To différent), identité jamais infirmée',
 };
+
+// Argent, annulation et retour (ouvarg, 2026-11-23) : commande de la voie 1 SEULE (registre H10 : « Identité par la voie 1 seule : même adresse que la
+// commande, expéditeur authentifié, sans Reply-To différent ; en voie 2 ou 3, la demande va à l'équipe »). Une exception rendue avant la lecture de
+// l'identité (R13) porte identiteConfirmee null : la voie 1 la prouve ici (même lecture que core/recours.ts commandeAncree) ; un refus (false) ferme.
+export function commandeVoie1(e: Entree, f: FaitsReprise): CommandeLue | null {
+  const n = f.identiteConfirmee !== false && f.numeroFaible === false && typeof f.numeroRetenu === 'string' && /^#\d{4,7}$/.test(f.numeroRetenu) ? f.numeroRetenu : null;
+  const c = n === null ? undefined : e.commandes[n];
+  if (c === undefined || c.etatRelu !== true || c.annulee !== false) return null;
+  return c.emailIdentique === true && e.expediteur.authentifie === true && e.expediteur.replyToDifferent === false ? c : null;
+}
 
 // Commande ancrée et identité confirmée : condition commune à toute source qui révèle une donnée de la commande (règle 3 de la conception).
 const ancree = (f: FaitsReprise): string | null =>
@@ -48,6 +59,7 @@ export function valeurDe(source: string, e: Entree, f: FaitsReprise | undefined)
         const l = lienSuiviConforme(e.commandes[n]?.colisSuivi);
         return l.ok ? l.lien : null;
       }
+      case 'numero_commande_voie1': return commandeVoie1(e, f) === null ? null : f.numeroRetenu;
       case 'pays_livraison_ancre': {
         const n = ancree(f);
         return n === null ? null : nomDuPays(e.commandes[n]?.pays);

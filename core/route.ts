@@ -20,7 +20,7 @@ import {
   FORMULES_CLOTURE, langueDetectee, langueHorsListe, lire, MOTS_COMMERCIAUX, partenariatEcrit, partenariatPositif, plusieursCommandesEvoquees, preuveDemandeRetour,
   champCommandeNeutre, propositionPartenariat, sansRaisonT13, vocabulaireFerme, VOCABULAIRE_T13, VOCABULAIRE_T13_EN, VOCABULAIRE_T16, VOCABULAIRE_T18, VOCABULAIRE_T9, voixEntreprise,
   delaiDemande, motExpress, paysTiersDouaneEcrit, questionBoutique, questionDouane, questionObtention, vetosFaq, motsDeReprise, nomsRenseignesEcrits,
-  offreDeServiceSeule,
+  offreDeServiceSeule, sujetProduitEcrit,
 } from './route/lexiques.ts';
 import type { Familles } from './route/lexiques.ts';
 import {
@@ -41,7 +41,8 @@ import { couperFlux, FLUX_DU_CODE, fluxDeDecision } from './flux.ts';
 import { CONVERSATION_INITIALE, lireReponse } from './conversation.ts';
 import { decisionRelance, memeModele, plafondAtteint, typeParRegle } from './suite.ts';
 import type { IssueSuite, SourceSuite, TypeSuite } from './suite.ts';
-import { CODES_TABLE_LEVEE, INTENTIONS, MESSAGES_ATTENTE, MODELES, brouillonFerme, NATURE_APRES_T9, PAYS_UE, SIGNAUX, SOUS_TYPES_LUS } from './route/types.ts';
+import { argentConditionnelSeul } from './exclusions-dures.ts';
+import { CODES_TABLE_LEVEE, INTENTIONS, LEVEE_ARGENT_CONDITIONNEL, MESSAGES_ATTENTE, MODELES, brouillonFerme, NATURE_APRES_T9, PAYS_UE, SIGNAUX, SOUS_TYPES_LUS } from './route/types.ts';
 import type {
   AutreCommande,
   CodeAction,
@@ -1422,6 +1423,17 @@ function routerSansInterrupteur(e: Entree): Sortie {
   // reste à l'équipe.
   const texteFaq = stripQuoted(texteT18);
   const citationPresente = texteFaq !== texteT18;
+  // Argent au conditionnel (ouvarg, Simon, 2026-11-23) : veto remboursement de T10, T11 (T19 compris) et T12 (revue du 2026-11-17). Sortie inchangée :
+  // l'exception d'avant le modèle. Sur le constat du recours seulement (Entree.constatRecours, ombre), quand chaque mot d'argent est dans un cadre
+  // conditionnel fermé (core/exclusions-dures.ts argentConditionnelSeul : A = B sur suivi ou point relais, rien dans l'objet ni hors du cadre), le constat
+  // porte le code de la table (codeTable) et la levée `argent_conditionnel`, sans mot d'argent : le recours peut choisir ce modèle, en ombre.
+  // `s` : la sortie d'exception déjà rendue (appel littéral, lu par le graphe) ; `motifCode` : son motif attendu (un point relais gardé le change).
+  function vetoArgent(code: 'T10' | 'T11' | 'T12', motifCode: string, s: Sortie): Sortie {
+    const c = s.diagnostic.constatRecours;
+    if (e.constatRecours === true && c !== undefined && s.motif === motifCode && argentConditionnelSeul(e, texteLu))
+      s.diagnostic.constatRecours = { ...c, remboursement: false, levee: LEVEE_ARGENT_CONDITIONNEL, codeTable: code };
+    return s;
+  }
   const clienteACommandeAvantLeMessage = (): boolean => {
     if (e.historiqueLu === false) return true;
     const dates = e.messages.map((m) => Date.parse(m.recuLe)).filter(Number.isFinite);
@@ -1471,6 +1483,8 @@ function routerSansInterrupteur(e: Entree): Sortie {
     sousType === null && e.expediteur.authentifie && ((e.fil.etat === 'NOUVEAU' && e.fil.messagesSortants === 0) || suiteNouvelle)
   ) {
     diag.etape = 'table';
+    // Questions produit (2026-11-23) : moteur actif et sujet lu, les faits sont joints ; le moteur peut répondre (T120 à T128), la T15 reste le repli.
+    if (e.moteurActif === true && sujetProduitEcrit(texteFaq)) diag.repriseQuestionProduit = faitsDeReprise('question_produit_attente', null, null);
     return avecEnvoi({ route: 'modele_brow_x', codeMessage: 'T15', motif: 'question_produit_attente', regle: '§3.1 question produit, T15 (2026-11-16)' });
   }
   // T12 : un point relais lu sur une commande à l'état 70 continue vers la table ; tout autre cas garde l'exception d'avant.
@@ -1767,7 +1781,7 @@ function routerSansInterrupteur(e: Entree): Sortie {
         if (cmd.commandeIncomplete) return exception('commande_en_preparation_incomplete', '§3.1 A, R10');
         if (!(voie1 || voie2 || voie3)) return exception('identite_non_confirmee', 'R13 c, C7 (T10 divulgue le n°)');
         // Veto remboursement (revue du 2026-11-17) : une demande de remboursement ne reçoit jamais T10 ; la sortie est celle d'avant le modèle.
-        if (L.remboursement) return exception(etat === 30 ? 'trente_non_colise_sans_ligne' : 'etat_sans_ligne', '§3.1 règle générale');
+        if (L.remboursement) return vetoArgent('T10', etat === 30 ? 'trente_non_colise_sans_ligne' : 'etat_sans_ligne', exception(etat === 30 ? 'trente_non_colise_sans_ligne' : 'etat_sans_ligne', '§3.1 règle générale'));
         return avecEnvoi({ route: 'modele_brow_x', codeMessage: 'T10', motif: 'commande_en_preparation', regle: '§3.1 A, T10 (2026-11-15)', prenom });
       }
       // T12 (état 70) : tous les colis à 70 ; identité comme T10 ; le lien doit être conforme (core/route/lien-suivi.ts).
@@ -1781,7 +1795,7 @@ function routerSansInterrupteur(e: Entree): Sortie {
         if (!lien.ok && lien.refus === 'lien_suivi_absent') return exception('lien_suivi_absent', '§3.1 suivi 70, T12 (lien de suivi, 2026-11-15)');
         if (!lien.ok) return exception('lien_suivi_non_conforme', '§3.1 suivi 70, T12 (lien de suivi, 2026-11-15)');
         // Veto remboursement (revue du 2026-11-17) : sortie d'avant T12.
-        if (L.remboursement) return intention === 'point_relais' ? exception('intention_point_relais_sans_flux', '§3.1') : exception('etat_sans_ligne', '§3.1 règle générale');
+        if (L.remboursement) return intention === 'point_relais' ? vetoArgent('T12', 'intention_point_relais_sans_flux', exception('intention_point_relais_sans_flux', '§3.1')) : vetoArgent('T12', 'etat_sans_ligne', exception('etat_sans_ligne', '§3.1 règle générale'));
         return avecEnvoi({ route: 'modele_brow_x', codeMessage: 'T12', motif: 'colis_au_point_relais', regle: '§3.1 suivi 70, T12 (2026-11-15)', prenom });
       }
       if (intention === 'point_relais') return exception('intention_point_relais_sans_flux', '§3.1');
@@ -1817,7 +1831,7 @@ function routerSansInterrupteur(e: Entree): Sortie {
           if (!lien.ok && lien.refus === 'lien_suivi_absent') return exception('lien_suivi_absent', '§3.1 B, T11 (lien de suivi, 2026-11-15)');
           if (!lien.ok) return exception('lien_suivi_non_conforme', '§3.1 B, T11 (lien de suivi, 2026-11-15)');
           // Veto remboursement (revue du 2026-11-17) : ni T11 ni T19 ; la sortie est celle d'avant T11 (« ni T11 ni la ligne C »).
-          if (L.remboursement) return exception('mouvement_recent_cas_b', '§3.1 suivi 40/55/60 récent');
+          if (L.remboursement) return vetoArgent('T11', 'mouvement_recent_cas_b', exception('mouvement_recent_cas_b', '§3.1 suivi 40/55/60 récent'));
           // T19 (lot 12) : mêmes conditions que T11, plus un mot de délai ; un mot d'express (24 h, chrono, livraison rapide…) garde T11.
           // Limite : « payé » ou « prioritaire » ne sont pas dans EXPRESS (liste fermée de la spécification), à élargir sur décision.
           if (delaiDemande(texteLu) && !motExpress(texteLu))

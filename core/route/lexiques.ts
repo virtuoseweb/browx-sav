@@ -872,8 +872,41 @@ export function motsDeReprise(texteBrut: string): string[] {
   if (motifsDans(MOTS_CODE_REFUSE, r, 0)) lus.push('code_refuse');
   if (motifsDans(['retour*', 'renvoi*', 'renvoyer', 'return*'], r) && motifsDans(['frais', 'cout*', 'payant*', 'gratuit*', 'combien', 'prix', 'fee|fees', 'cost*'], r)) lus.push('frais_retour');
   if (motifsDans(MOTS_APPEL, r, 0)) lus.push('appel'); // élision 0 : « m'appeler » se replie en « mapeler »
+  // Questions produit (2026-11-23) : sujet d'une question sur un produit, lu par les fiches T120 à T128 et par la fiche T15 (repli seulement quand aucun
+  // sujet n'est lu). La formation (T128) reprend le mot `formation` lu plus haut.
+  for (const [code, mots] of SUJETS_LEXIQUES) if (motifsDans(mots, r, 0)) lus.push(code);
+  if (motifsDans(['combien de temps|minutes'], r) && motifsDans(['pose|poser|posee|poses|pause', 'laisser', 'agir', 'appliqu*'], r, 0) && !lus.includes('sujet_temps_pose')) lus.push('sujet_temps_pose');
   return lus;
 }
+// Questions produit (2026-11-23) : lexiques étroits, un sujet par code (T120 à T127). Une alternative « a|b » vaut pour un seul jeton ; les formes élidées
+// se replient collées (« d'emploi » → « demploi », « l'utiliser » → « lutiliser »).
+const SUJETS_LEXIQUES: readonly (readonly [string, string[]])[] = [
+  ['sujet_protocole', [
+    'protocole*', 'mode demploi|dutilisation', 'mode d emploi|utilisation', 'comment utiliser|lutiliser|appliquer|lappliquer|proceder', 'comment sutilise|sapplique',
+    'comment ca sutilise|sapplique', 'comment faire la pose', 'etapes de pose|application', 'etapes du protocole', 'how to use',
+  ]],
+  ['sujet_temps_pose', ['temps de pose|pause', 'duree de pose|pause', 'temps dapplication', 'laisser poser|agir', 'combien de minutes']],
+  ['sujet_echec', [
+    'pas tenu|tenue', 'tient pas', 'tiens pas', 'na pas pris|prise', 'pas pris|prise', 'rien pris', 'resultat decevant*', 'decu|decue|decevant*', 'pas de resultat',
+    'aucun resultat', 'pose ratee|rate', 'echec*', 'trop frise*|boucle*', 'pas assez frise*|boucle*|courbe*|recourbe*',
+  ]],
+  ['sujet_gamme', [
+    'quelle gamme|formule', 'quel kit|produit', 'quels produits|kits', 'par quoi commencer', 'pour debuter', 'debutant*', 'difference entre|avec', 'la difference',
+    'choisir entre', 'me conseiller', 'me conseillez|conseilleriez', 'vous conseillez|conseilleriez', 'kit decouverte',
+  ]],
+  ['sujet_composition', [
+    'composition*', 'ingredient*', 'inci', 'vegan*', 'cruelty free', 'paraben*', 'ammoniaque', 'formule du|de|des', 'contient il|elle|ils|elles', 'sans peroxyde|parfum',
+  ]],
+  ['sujet_compatibilite', ['compatible*', 'compatibilit*', 'melanger', 'utiliser avec', 'autre marque', 'associer', 'combiner', 'en meme temps que']],
+  ['sujet_conservation', ['conserv*', 'perime*', 'peremption', 'apres ouverture', 'une fois ouvert*', 'se garde', 'shelf life', 'sachet|tube|flacon ouvert*']],
+  ['sujet_disponibilite', [
+    'rupture*', 'en stock', 'reassort*', 'restock*', 'back in stock', 'out of stock', 'plus|pas|nouveau disponible*', 'indisponible*', 'sera disponible*',
+    'disponible quand', 'revient|reviendra en stock', 'de retour en stock',
+  ]],
+];
+// Codes de sujet d'une question produit : un seul lu suffit pour qu'une fiche de la famille T120 à T128 réponde à la place de l'attente T15.
+export const SUJETS_PRODUIT: readonly string[] = [...SUJETS_LEXIQUES.map(([c]) => c), 'formation'];
+export const sujetProduitEcrit = (texteBrut: string): boolean => motsDeReprise(texteBrut).some((m) => SUJETS_PRODUIT.includes(m));
 // Guide d'utilisation numérique (« article manquant » qui n'en est pas un : guides et livrets PDF, analyse Futurlog et boîte, point 7).
 const MOTS_GUIDE = ['guide*', 'livret*', 'notice*', 'pdf', 'ebook*', 'e book*'];
 // Livraison avant achat : frais, délai, pays livrés.

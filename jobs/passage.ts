@@ -1311,7 +1311,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
     } else if (sortie.motif === 'pieces_a_lire') sortie = repliPiecesALire(entree);
     // Reprise (diagnostic.reprise, toutes les gardes passées) : le moteur choisit un modèle admissible ou rend la main. Jamais pour un doublon non
     // authentifié (sa sortie est remplacée plus bas).
-    if (!nonAuthentifie && p.moteur !== undefined && sources.choisirModele !== undefined && sortie.diagnostic.reprise !== undefined) {
+    if (!nonAuthentifie && p.moteur !== undefined && sources.choisirModele !== undefined && (sortie.diagnostic.reprise !== undefined || sortie.diagnostic.repriseQuestionProduit !== undefined)) {
       const m = p.moteur;
       sortie = await deciderMoteur({
         sortie, entree, message: { objet: objetClassifieur(x.f), texte: texteClassifieur(x.f) }, valides: m.valides, ombre: m.ombre, envoi: m.envoi === true, budget: m.budget, ...(m.incomplets ? { incomplets: m.incomplets } : {}),

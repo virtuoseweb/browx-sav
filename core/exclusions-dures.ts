@@ -70,9 +70,13 @@ export function resteHorsArgentConditionnel(e: Pick<Entree, 'A' | 'B' | 'objet' 
 }
 export const argentConditionnelSeul = (e: Pick<Entree, 'A' | 'B' | 'objet' | 'messages' | 'fil'>, texte: string): boolean => resteHorsArgentConditionnel(e, texte) !== null;
 
-// Liste fermée du moteur en dernier recours, dans l'ordre de lecture. `argent_hors_plafond` : toute DEMANDE de remboursement ou d'argent reste à l'équipe
-// (le recours n'a aucune action de remboursement et ne reçoit aucun plafond H13, lus en base par jobs/actions.ts : au-delà d'un plafond inconnu, fermé) ;
-// l'argent seulement nommé dans un cadre conditionnel (argentConditionnelSeul) n'est pas une demande. Suite RECOURS-PLAFONDS-ARGENT.
+// Liste fermée du moteur en dernier recours, dans l'ordre de lecture. `argent_hors_plafond` : code HISTORIQUE, plus jamais rendu depuis ouvarg (Simon,
+// 2026-11-23 : « Tous ça ne doit pas rester fermé » : demande directe, impératif, faute, second mot d'argent, argent dans l'objet, annulation,
+// rétractation, suivi d'un retour). Une demande d'argent reçoit en ombre un modèle choisi sur les FAITS (core/route/catalogue.ts T110 à T116) ; l'argent,
+// l'annulation et le renvoi restent des actions préparées pour un clic de l'équipe (core/preparation.ts, plafonds H13 lus par jobs/actions.ts), le
+// recours n'en exécute aucune et ne propose jamais le renvoi à qui parle d'argent (core/recours.ts). Gardé dans la liste : des lignes de simulation déjà
+// écrites le portent, et le CHECK de la base (store/schema-simulations.ts, migration 0068) en est la copie. Santé, menace ou litige, paiement contesté,
+// consigne, texte masqué, non authentifié et pièces restent fermés.
 export const EXCLUSIONS_DURES = [
   'automate', 'rebond', 'notre_adresse', 'non_authentifie', 'fil_humain', 'doublon_non_authentifie', 'texte_masque', 'consigne_ia', 'pieces_rattachees',
   'sante', 'menace_ou_litige', 'paiement_conteste', 'argent_hors_plafond',
@@ -120,6 +124,5 @@ export function exclusionDure(x: EntreeExclusionDure): ExclusionDure | null {
   if (l.familles.sante || l.signaux.has('sante') || [e.A, e.B].some((c) => c?.signaux.includes('sante') === true)) return 'sante';
   if (l.menace || litigeLu(texte)) return 'menace_ou_litige';
   if (paiementConteste(texte)) return 'paiement_conteste';
-  if (l.remboursement && !argentConditionnelSeul(e, texte)) return 'argent_hors_plafond';
   return null;
 }

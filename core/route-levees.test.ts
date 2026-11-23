@@ -212,7 +212,8 @@ describe('levée piece_neutre : une reprise derrière une pièce non demandée l
   it('code non ouvrable à une pièce (T36, T37) : admissible sans pièce, jamais derrière une pièce neutre (mutant : filtre pieceNeutre retiré)', () => {
     const FORMATION = 'Bonjour, proposez-vous des formations pour apprendre la technique du rehaussement de cils ?';
     const sans = entreeReprise(FORMATION, { entree: ouvertes() });
-    assert.deepEqual(codesAdmis(sans), ['T36', 'T37'], 'témoin');
+    // Questions produit (2026-11-23) : T128 (formation proposée) s'ajoute sans pièce ; derrière la pièce neutre, rien de plus.
+    assert.deepEqual(codesAdmis(sans), ['T36', 'T37', 'T128'], 'témoin');
     const avec = entreeReprise(FORMATION, { entree: (e) => { e.contexte.leveesMoteur = TOUTES; e.piecesJointes = 1; e.lecturePieces = true; e.pieces = lues(piece()); } });
     assert.equal(router(avec).diagnostic.reprise?.pieceNeutre, true);
     assert.deepEqual(codesAdmis(avec), []);

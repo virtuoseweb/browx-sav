@@ -35,6 +35,13 @@ export const FLUX_DU_CODE: Readonly<Record<string, string>> = {
   // le sien ; déplacements à trancher par Simon, tasks/todo.md FLUX-DEPLACEMENTS). Conseil d'utilisation : question_produit, comme T15 et T39.
   T86: 'question_produit', T101: 'question_produit', T91: 'livraison_avant_achat', T14: 'facture', T92: 'facture', T93: 'facture',
   T94: 'professionnel', T68: 'partenariat', T95: 'partenariat', T96: 'formation', T98: 'code_promo_fidelite', T100: 'code_promo_fidelite', T99: 'frais_retour',
+  // Questions produit (2026-11-23) : réponses à la place de l'attente T15, même flux qu'elle (aucun flux nouveau, aucun code existant déplacé).
+  T120: 'question_produit', T121: 'question_produit', T122: 'question_produit', T123: 'question_produit', T124: 'question_produit', T125: 'question_produit',
+  T126: 'question_produit', T127: 'question_produit', T128: 'question_produit',
+  // Argent, annulation et retour (ouvarg, Simon, 2026-11-23) : un flux nouveau, `remboursement_annulation`, pour les seuls codes nouveaux T110 à T116 ;
+  // clés `mode_remboursement_annulation` et `marche_remboursement_annulation` absentes en base : ombre et marche, rien ne s'ouvre (aucun défaut changé).
+  T110: 'remboursement_annulation', T111: 'remboursement_annulation', T112: 'remboursement_annulation', T113: 'remboursement_annulation',
+  T114: 'remboursement_annulation', T115: 'remboursement_annulation', T116: 'remboursement_annulation',
 };
 
 // Route d'abord, sinon le code du message, mais seulement pour une route modele_brow_x : exception et aucune_action restent sans flux.

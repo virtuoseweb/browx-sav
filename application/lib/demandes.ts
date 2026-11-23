@@ -84,6 +84,7 @@ export const FLUX_SUJET: Readonly<Record<string, string>> = {
   // Flux manquants (2026-11-23) : avant achat (livraison, professionnelle, formation, code promo, frais de retour) = question avant achat ; facture = facture.
   livraison_avant_achat: SUJET_QUESTION, facture: 'facture', professionnel: SUJET_QUESTION, formation: SUJET_QUESTION, code_promo_fidelite: SUJET_QUESTION,
   frais_retour: SUJET_QUESTION,
+  // Argent, annulation et retour (2026-11-23) : remboursement_annulation absent exprès, le sujet est l'intention retenue (annulation, rétractation, suivi d'un retour).
 };
 export const intentionRetenue = (a: string | null, b: string | null): string | null => a ?? b;
 export function cleSujet(flux: string | null, intention: string | null): string | null {

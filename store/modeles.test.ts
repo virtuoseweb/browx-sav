@@ -447,7 +447,8 @@ describe('version du routeur : modèles effectifs et réglages de mode compris',
     const modelesFichiers = CODES_ENVOYABLES.map((c): [string, string] => [c, empreinteModele(lireMd(c.startsWith('F') ? FICHIERS_TICKETS[c as 'F1'] : fichierMessage(c as 'T1')))]);
     // Flux manquants (2026-11-23) : six flux nouveaux, leurs modes entrent dans l'empreinte.
     const modesSeuls = ['flux_1', 'flux_2', 'flux_3', 'flux_4', 'precision', 'question_produit', 'produit_defectueux', 'partenariat',
-      'livraison_avant_achat', 'facture', 'professionnel', 'formation', 'code_promo_fidelite', 'frais_retour'].map((f): [string, string] => [`mode_${f}`, '']);
+      'livraison_avant_achat', 'facture', 'professionnel', 'formation', 'code_promo_fidelite', 'frais_retour',
+      'remboursement_annulation'].map((f): [string, string] => [`mode_${f}`, '']);
     const modesVides: [string, string][] = [...modesSeuls, ['brouillons_ouverts', 'T19,T20,T21,T22']];
     const attendu = configurationEnTexte(modelesFichiers, [...modesVides, ['lecture_pieces_active', 'ouverte']]);
     assert.equal(await empreinteConfiguration(baseDe([])), attendu);

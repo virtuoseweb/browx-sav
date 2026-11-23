@@ -52,7 +52,8 @@ describe('inventaire des réglages : une place par clé, aucune orpheline', () =
     // Actions A (2026-11-23) : + constat_futurlog_actif (lecture des réponses de Futurlog, en essai) = 95.
     // Recours en dernier ressort (lot 1, 2026-11-23) : + recours_actif, recours_envoi, recours_max_jour, recours_motifs = 99.
     // Flux manquants (2026-11-23) : six flux nouveaux, chacun mode_<flux> et disjoncteur_<flux> (marche_<flux> sur l'écran des flux) = 111.
-    assert.equal(cles.length, 111);
+    // Argent, annulation et retour (2026-11-23) : flux remboursement_annulation, mode et disjoncteur = 113.
+    assert.equal(cles.length, 113);
     assert.equal(new Set(INVENTAIRE.map((e) => e.ancre)).size, INVENTAIRE.length, 'ancres uniques');
     for (const k of [...HORS_PAGE, ...CLES_JOURNAL]) assert.ok(!cles.includes(k), k);
     for (const e of INVENTAIRE) {

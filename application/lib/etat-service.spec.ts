@@ -202,6 +202,7 @@ describe('« je réponds seule » confirmé contre le moteur (store/db.ts modeEf
     formation: { route: 'modele_brow_x', routeAujourdhui: 'modele_brow_x', codeMessage: 'T96' },
     code_promo_fidelite: { route: 'modele_brow_x', routeAujourdhui: 'modele_brow_x', codeMessage: 'T100' },
     frais_retour: { route: 'modele_brow_x', routeAujourdhui: 'modele_brow_x', codeMessage: 'T99' },
+    remboursement_annulation: { route: 'modele_brow_x', routeAujourdhui: 'modele_brow_x', codeMessage: 'T110' }, // argent (2026-11-23)
   };
   it('chaque sujet du moteur a sa sortie de référence', () => assert.deepEqual([...FLUX].sort(), Object.keys(SORTIE).sort()));
 

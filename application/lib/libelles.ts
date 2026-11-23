@@ -293,6 +293,24 @@ const MOTIFS: Record<string, string> = {
   code_promo_refuse: 'Code promo refusé : code et panier demandés',
   code_promo_demande: 'Code promo demandé : refus poli',
   frais_retour_par_zone: 'Frais de retour par zone',
+  // Questions produit (2026-11-23) : fiches du moteur T120 à T128, à la place de l'attente T15.
+  question_produit_protocole: 'Question produit : mode d\'emploi ou protocole',
+  question_produit_temps_de_pose: 'Question produit : temps de pose',
+  question_produit_resultat_decevant: 'Question produit : résultat décevant',
+  question_produit_choix_gamme: 'Question produit : choix d\'une gamme',
+  question_produit_composition: 'Question produit : composition',
+  question_produit_compatibilite: 'Question produit : compatibilité',
+  question_produit_conservation: 'Question produit : conservation',
+  question_produit_disponibilite: 'Question produit : disponibilité',
+  question_produit_formation: 'Question produit : formation',
+  // Argent, annulation et retour (2026-11-23) : fiches du moteur T110 à T116, en ombre.
+  retour_dans_le_delai: 'Retour dans le délai de 14 jours : modalités envoyées',
+  demande_argent_transmise: 'Demande d\'argent : transmise à l\'équipe',
+  annulation_avant_expedition_recue: 'Annulation avant expédition : demande reçue',
+  commande_expediee_retour_apres_reception: 'Annulation trop tard : retour après réception',
+  remboursement_deja_effectue: 'Remboursement déjà effectué',
+  retour_enregistre_en_attente: 'Retour enregistré : remboursement après contrôle',
+  numero_demande_argent: 'Demande d\'argent : n° de commande demandé',
   partenariat_avec_commande: 'Partenariat avec un n° de commande',
   // Familles : signal qui bloque l'action, famille de mots étrangère à l'intention, intention sans flux automatique
   ...Object.fromEntries(Object.entries(SIGNAL).map(([k, v]) => [`signal_${k}`, v])),
@@ -466,6 +484,8 @@ const FLUX_NOMMES: Record<string, string> = {
   precision: 'Précision', question_produit: 'Question produit', produit_defectueux: 'Produit défectueux', partenariat: 'Partenariat',
   // Flux manquants (2026-11-23).
   livraison_avant_achat: 'Livraison avant achat', facture: 'Facture', professionnel: 'Professionnelle', formation: 'Formation', code_promo_fidelite: 'Code promo et fidélité', frais_retour: 'Frais de retour',
+  // Argent, annulation et retour (2026-11-23).
+  remboursement_annulation: 'Remboursement et annulation',
 };
 export const libelleFlux = (f: string): string => (Object.hasOwn(FLUX_NOMMES, f) ? FLUX_NOMMES[f]! : /^flux_\d+$/.test(f) ? f.replace('flux_', 'Flux ') : f);
 
@@ -666,6 +686,8 @@ const LIBELLE_SAV: Record<string, string> = {
   question_produit: 'Question produit', produit_defectueux: 'Produit défectueux', partenariat: 'Partenariat',
   // Flux manquants (2026-11-23).
   livraison_avant_achat: 'Livraison avant achat', facture: 'Facture', professionnel: 'Professionnelle', formation: 'Formation', code_promo_fidelite: 'Code promo et fidélité', frais_retour: 'Frais de retour',
+  // Argent, annulation et retour (2026-11-23).
+  remboursement_annulation: 'Remboursement et annulation',
 };
 const CATEGORIES_FIXES: Record<string, Statut> = {
   spam: { libelle: 'Spam', famille: 'etat-clos' },

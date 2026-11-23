@@ -11,8 +11,8 @@ import type { CodeNouveau, ModeleCatalogue } from '../catalogue-modeles.ts';
 import { REPONSES_RETIREES } from '../valeurs.ts';
 import { DESCRIPTION_SOURCE, estSource, SOURCES } from './sources.ts';
 import type { SourceVariable } from './sources.ts';
-import { CLE_MOTEUR_LEVEES, LEVEES_TOUTES, leveesMoteurDeValeur, MODELES } from './types.ts';
-import type { CodeMessage, Intention, LeveeMoteur, Route } from './types.ts';
+import { CLE_MOTEUR_LEVEES, LEVEE_ARGENT_CONDITIONNEL, LEVEES_TOUTES, leveesMoteurDeValeur, MODELES } from './types.ts';
+import type { CodeMessage, Intention, LeveeFiche, Route } from './types.ts';
 
 // Interrupteur du moteur (Réglages, admin seul dans les deux sens) : seul `oui` ouvre ; absent ou toute autre valeur : coupé.
 export const CLE_MOTEUR = 'moteur_actif';
@@ -36,6 +36,11 @@ export const CONDITIONS = [
   'table_donne_T10', 'table_donne_T11', 'table_donne_T12', 'table_donne_T13', 'numero_cite_introuvable',
   // Flux manquants, lot du 2026-11-23 : mots lus (FaitsReprise.motsLus, core/route/lexiques.ts motsDeReprise) et cliente connue.
   'guide_ecrit', 'livraison_ecrite', 'sans_douane', 'facture_ecrite', 'facture_correction_ecrite', 'sans_facture_correction', 'tva_numero_ecrit', 'tva_numero_absent', 'professionnel_ecrit', 'partenariat_ecrit', 'sans_distribution_revente', 'cliente_connue', 'produits_formation_ecrits', 'code_promo_ecrit', 'code_refuse_ecrit', 'sans_code_refuse', 'frais_retour_ecrit', 'appel_demande',
+  // Argent, annulation et retour (ouvarg, Simon, 2026-11-23) : faits de la commande de la voie 1 (core/route/sources.ts commandeVoie1) et de la demande.
+  'demande_argent_ou_retour', 'commande_voie1', 'non_expediee', 'expediee_non_livree', 'livree_dans_14_jours', 'sans_retour_ni_remboursement',
+  'commande_remboursee', 'retour_enregistre', 'sans_defaut_ni_erreur',
+  // Questions produit (2026-11-23) : sujet lu (core/route/lexiques.ts SUJETS_PRODUIT) ; repli T15 quand aucun sujet n'est lu.
+  'sujet_protocole', 'sujet_temps_pose', 'sujet_echec', 'sujet_gamme', 'sujet_composition', 'sujet_compatibilite', 'sujet_conservation', 'sujet_disponibilite', 'sans_sujet_produit',
 ] as const;
 export type CodeCondition = (typeof CONDITIONS)[number];
 
@@ -51,7 +56,11 @@ export const GENRE_CONDITION: Readonly<Record<CodeCondition, 'fait' | 'prudence'
   sans_partenariat_ni_revente: 'fait', zone_livree_ecrite: 'fait', zone_ou_iles_ecrite: 'fait', commande_porte_gamme_video: 'fait',
   gammes_distribution_renseignees: 'fait', gammes_distribution_vides: 'fait', table_donne_T10: 'fait', table_donne_T11: 'fait', table_donne_T12: 'fait',
   table_donne_T13: 'fait', numero_cite_introuvable: 'fait',
+  demande_argent_ou_retour: 'fait', commande_voie1: 'fait', non_expediee: 'fait', expediee_non_livree: 'fait', livree_dans_14_jours: 'fait',
+  sans_retour_ni_remboursement: 'fait', commande_remboursee: 'fait', retour_enregistre: 'fait', sans_defaut_ni_erreur: 'fait',
   guide_ecrit: 'fait', livraison_ecrite: 'fait', sans_douane: 'fait', facture_ecrite: 'fait', facture_correction_ecrite: 'fait', sans_facture_correction: 'fait', tva_numero_ecrit: 'fait', tva_numero_absent: 'fait', professionnel_ecrit: 'fait', partenariat_ecrit: 'fait', sans_distribution_revente: 'fait', cliente_connue: 'fait', produits_formation_ecrits: 'fait', code_promo_ecrit: 'fait', code_refuse_ecrit: 'fait', sans_code_refuse: 'fait', frais_retour_ecrit: 'fait', appel_demande: 'fait',
+  sujet_protocole: 'fait', sujet_temps_pose: 'fait', sujet_echec: 'fait', sujet_gamme: 'fait', sujet_composition: 'fait', sujet_compatibilite: 'fait',
+  sujet_conservation: 'fait', sujet_disponibilite: 'fait', sans_sujet_produit: 'fait',
 };
 export const CONDITIONS_PRUDENCE: readonly CodeCondition[] = CONDITIONS.filter((c) => GENRE_CONDITION[c] === 'prudence');
 export const CONDITIONS_FAIT: readonly CodeCondition[] = CONDITIONS.filter((c) => GENRE_CONDITION[c] === 'fait');
@@ -107,7 +116,8 @@ export interface FicheModele {
   porteNumeroLienOuPrenom: boolean;
   // Moteur partout (2026-11-23) : levées (LEVEES_MOTEUR) sous lesquelles la fiche est admissible, et elles seules. Absent : fiche d'une reprise sans levée
   // (intention sans flux) ; jamais proposée après une levée.
-  levees?: readonly LeveeMoteur[];
+  // Argent au conditionnel (ouvarg) : `argent_conditionnel`, levée du recours seul (core/route/types.ts LEVEE_ARGENT_CONDITIONNEL), jamais un réglage.
+  levees?: readonly LeveeFiche[];
 }
 
 // Conditions communes des réponses de FAQ, recopiées des branches T20 à T22 de core/route.ts SANS leur déclencheur lexical ni leur vocabulaire fermé
@@ -133,12 +143,26 @@ const fiche = (f: Omit<FicheModele, 'etapesEntree' | 'operations' | 'routeChoisi
   ({ ...f, etapesEntree: ['initiale'], operations: [], routeChoisie: 'modele_brow_x', atteignable: true });
 const REGLE = (code: string) => `§3.1 moteur, ${code} (flux manquants, 2026-11-22)`;
 const REGLE2 = (code: string) => `§3.1 moteur, ${code} (flux manquants, 2026-11-23)`;
+const REGLE_QP = (code: string) => `§3.1 moteur, ${code} (questions produit, 2026-11-23)`;
 // Facture (flux manquants, 2026-11-23) : le socle d'une réponse d'information SANS le refus de paiement (« facture » est un mot de paiement de
 // vetosFaq : il est ici l'objet même de la demande, comme « payé » pour T51), avec une commande ancrée par la voie 1 et le mot « facture ».
 const FACTURE: readonly CodeCondition[] = [
   'aucune_famille', 'aucun_signal', 'sans_sous_type', 'expediteur_authentifie', 'sans_reply_to_different', 'sans_citation', 'premier_message',
   'aucun_remboursement', ...AVEC_COMMANDE, 'facture_ecrite',
 ];
+
+// Argent, annulation et retour (ouvarg, 2026-11-23) : socle commun des fiches T110 à T115 (prudences retirées en recours ; voie 1 seule ; une demande
+// d'argent écrite ou une intention de rétractation, d'annulation ou de suivi d'un retour). Plainte, litige, menace, paiement contesté et santé sont des
+// exclusions dures jouées avant (core/exclusions-dures.ts) ; le suivi pur sans argent n'y entre pas (demande_argent_ou_retour).
+const ARGENT: readonly CodeCondition[] = [
+  'premier_message', 'sans_citation', 'aucun_signal', 'expediteur_authentifie', 'sans_reply_to_different', 'commande_voie1', 'demande_argent_ou_retour',
+];
+// Fiches de l'argent : seules fiches du catalogue SANS le veto `aucun_remboursement` (elles répondent à la demande d'argent) ; leur identité est la voie 1
+// seule (`commande_voie1`), à la place de identite_confirmee et commande_ancree (core/route/catalogue.test.ts).
+export const CODES_ARGENT: readonly string[] = ['T110', 'T111', 'T112', 'T113', 'T114', 'T115', 'T116'];
+const VARIABLES_ARGENT: Readonly<Record<string, string>> = { prenom: 'prenom_voie1', numero_commande: 'numero_commande_voie1' };
+const INTENTIONS_ARGENT_ACCUSE: readonly Intention[] = ['suivi_colis', 'point_relais', 'livre_non_recu', 'retractation', 'annulation', 'autre_sav', 'suivi_retour'];
+const REGLE3 = (code: string) => `§3.1 moteur, ${code} (argent, annulation et retour, 2026-11-23)`;
 
 // T23 : les intentions dont une commande est l'objet (jamais un message sans demande, hors périmètre ni facture).
 const INTENTIONS_T23: readonly Intention[] = ['suivi_colis', 'point_relais', 'livre_non_recu', 'retractation', 'erreur_preparation', 'produit_defectueux', 'annulation', 'modification'];
@@ -148,7 +172,8 @@ export const CATALOGUE: readonly FicheModele[] = [
   // le passage la planifie comme T15, et tenterBase (jobs/actions.ts) peut la remplacer par la réponse tirée de la base en position automatique.
   {
     code: 'T15', role: 'accuse', description: 'question libre sur un produit de la marque, sans commande : accusé de réception, l\'équipe répondra', etapesEntree: ['initiale'],
-    intentions: ['autre_sav'], conditions: [...FAQ], variables: {}, operations: [], processusAttendu: ['information_produit', 'autre'],
+    // Questions produit (2026-11-23) : T15 n'est plus que le repli, quand aucun sujet de T120 à T128 n'est lu (sans_sujet_produit).
+    intentions: ['autre_sav'], conditions: [...FAQ, 'sans_sujet_produit'], variables: {}, operations: [], processusAttendu: ['information_produit', 'autre'],
     routeChoisie: 'modele_brow_x', motifChoisi: 'question_produit_libre', regleChoisie: '§3.1 question produit libre, T15 (lot V4)', atteignable: true, porteNumeroLienOuPrenom: false,
   },
   {
@@ -243,21 +268,21 @@ export const CATALOGUE: readonly FicheModele[] = [
     intentions: ['suivi_colis'], conditions: ['table_donne_T10', 'premier_message', 'identite_confirmee', 'commande_ancree', 'aucun_remboursement'],
     variables: { prenom: 'prenom_voie1', numero_commande: 'numero_commande_ancre' }, operations: [], processusAttendu: ['suivi_info'],
     routeChoisie: 'modele_brow_x', motifChoisi: 'commande_en_preparation', regleChoisie: '§3.1 A, T10 (2026-11-15)', atteignable: true, porteNumeroLienOuPrenom: true,
-    levees: ['veto_famille'],
+    levees: ['veto_famille', LEVEE_ARGENT_CONDITIONNEL],
   },
   {
     code: 'T11', role: 'reponse', description: 'colis remis au transporteur, en chemin vers la cliente, avec le lien de suivi (sans date)', etapesEntree: ['initiale'],
     intentions: ['suivi_colis'], conditions: ['table_donne_T11', 'premier_message', 'identite_confirmee', 'commande_ancree', 'aucun_remboursement'],
     variables: { prenom: 'prenom_voie1', numero_commande: 'numero_commande_ancre', lien_suivi: 'lien_suivi_conforme' }, operations: [], processusAttendu: ['suivi_info'],
     routeChoisie: 'modele_brow_x', motifChoisi: 'colis_en_acheminement', regleChoisie: '§3.1 B, T11 (2026-11-15)', atteignable: true, porteNumeroLienOuPrenom: true,
-    levees: ['veto_famille'],
+    levees: ['veto_famille', LEVEE_ARGENT_CONDITIONNEL],
   },
   {
     code: 'T12', role: 'reponse', description: 'colis arrivé au point relais : lien de suivi pour le retrait', etapesEntree: ['initiale'],
     intentions: ['suivi_colis', 'point_relais'], conditions: ['table_donne_T12', 'premier_message', 'identite_confirmee', 'commande_ancree', 'aucun_remboursement'],
     variables: { prenom: 'prenom_voie1', numero_commande: 'numero_commande_ancre', lien_suivi: 'lien_suivi_conforme' }, operations: [], processusAttendu: ['suivi_info', 'point_relais'],
     routeChoisie: 'modele_brow_x', motifChoisi: 'colis_au_point_relais', regleChoisie: '§3.1 suivi 70, T12 (2026-11-15)', atteignable: true, porteNumeroLienOuPrenom: true,
-    levees: ['veto_famille'],
+    levees: ['veto_famille', LEVEE_ARGENT_CONDITIONNEL],
   },
   {
     code: 'T13', role: 'reponse', description: 'annulation ou modification demandée trop tard : la commande est déjà partie ou prête à partir', etapesEntree: ['initiale'],
@@ -343,6 +368,65 @@ export const CATALOGUE: readonly FicheModele[] = [
     conditions: [...INFO, 'aucun_numero', 'frais_retour_ecrit'], variables: {},
     processusAttendu: ['information_produit', 'retour_retractation', 'autre'], motifChoisi: 'frais_retour_par_zone', regleChoisie: REGLE2('T99'), porteNumeroLienOuPrenom: false,
   }),
+  // --- Argent, annulation et retour (ouvarg, Simon, 2026-11-23 : « Tous ça ne doit pas rester fermé ») : une demande de remboursement, d'avoir ou de
+  // geste, une annulation, une rétractation, le suivi d'un retour ou d'un remboursement reçoivent le modèle que les FAITS de la commande permettent
+  // (expédiée ou non, livrée depuis quand, retour enregistré, remboursement fait). Aucune fiche ne déclenche d'opération : l'argent, l'annulation et le
+  // renvoi restent des actions préparées pour un clic de l'équipe (core/preparation.ts gesteDeDecision, ficheDeDecision ; positions H13). Un accusé
+  // (T111, T112, T115) est une réponse d'attente (MESSAGES_ATTENTE) : la demande reste à l'équipe. Aucun montant, aucune date promise.
+  fiche({
+    code: 'T110', role: 'reponse', description: 'rétractation ou remboursement d\'une commande livrée depuis 14 jours au plus : retour par le portail, frais de retour, remboursement après réception et contrôle', intentions: ['retractation', 'annulation', 'autre_sav'],
+    conditions: [...ARGENT, 'livree_dans_14_jours', 'sans_retour_ni_remboursement', 'sans_defaut_ni_erreur'], variables: VARIABLES_ARGENT,
+    processusAttendu: ['retour_retractation', 'remboursement'], motifChoisi: 'retour_dans_le_delai', regleChoisie: REGLE3('T110'), porteNumeroLienOuPrenom: true,
+  }),
+  fiche({
+    code: 'T111', role: 'accuse', description: 'demande de remboursement, d\'avoir, de geste, d\'annulation ou de retour : transmise à l\'équipe, qui revient vers la cliente', intentions: [...INTENTIONS_ARGENT_ACCUSE],
+    conditions: [...ARGENT], variables: VARIABLES_ARGENT,
+    processusAttendu: ['remboursement', 'retour_retractation', 'annulation', 'autre'], motifChoisi: 'demande_argent_transmise', regleChoisie: REGLE3('T111'), porteNumeroLienOuPrenom: true,
+  }),
+  fiche({
+    code: 'T112', role: 'accuse', description: 'annulation d\'une commande pas encore expédiée : demande reçue, l\'équipe s\'en occupe et la confirme', intentions: ['annulation', 'retractation'],
+    conditions: [...ARGENT, 'non_expediee', 'sans_retour_ni_remboursement'], variables: VARIABLES_ARGENT,
+    processusAttendu: ['annulation'], motifChoisi: 'annulation_avant_expedition_recue', regleChoisie: REGLE3('T112'), porteNumeroLienOuPrenom: true,
+  }),
+  fiche({
+    code: 'T113', role: 'reponse', description: 'annulation ou rétractation d\'une commande déjà expédiée, pas encore livrée : plus annulable, retour possible après réception (14 jours, portail, frais)', intentions: ['annulation', 'retractation', 'autre_sav'],
+    conditions: [...ARGENT, 'expediee_non_livree', 'sans_retour_ni_remboursement', 'sans_defaut_ni_erreur'], variables: VARIABLES_ARGENT,
+    processusAttendu: ['annulation', 'retour_retractation'], motifChoisi: 'commande_expediee_retour_apres_reception', regleChoisie: REGLE3('T113'), porteNumeroLienOuPrenom: true,
+  }),
+  fiche({
+    code: 'T114', role: 'reponse', description: 'suivi d\'un remboursement déjà fait : commande entièrement remboursée, délai de la banque (sans date ni montant)', intentions: ['suivi_retour', 'retractation', 'annulation', 'autre_sav'],
+    conditions: [...ARGENT, 'commande_remboursee'], variables: VARIABLES_ARGENT,
+    processusAttendu: ['remboursement', 'suivi_info'], motifChoisi: 'remboursement_deja_effectue', regleChoisie: REGLE3('T114'), porteNumeroLienOuPrenom: true,
+  }),
+  fiche({
+    code: 'T115', role: 'accuse', description: 'suivi d\'un retour enregistré, pas encore remboursé : remboursement après réception et contrôle, l\'équipe revient vers la cliente', intentions: ['suivi_retour', 'retractation', 'autre_sav'],
+    conditions: [...ARGENT, 'retour_enregistre'], variables: VARIABLES_ARGENT,
+    processusAttendu: ['retour_retractation', 'remboursement', 'suivi_info'], motifChoisi: 'retour_enregistre_en_attente', regleChoisie: REGLE3('T115'), porteNumeroLienOuPrenom: true,
+  }),
+  fiche({
+    code: 'T116', role: 'question', description: 'demande de remboursement, d\'annulation ou de retour sans numéro de commande : numéro de la confirmation demandé', intentions: ['retractation', 'annulation', 'suivi_retour', 'autre_sav'],
+    conditions: ['premier_message', 'sans_citation', 'aucun_signal', 'expediteur_authentifie', 'sans_reply_to_different', 'aucun_numero', 'demande_argent_ou_retour'], variables: {},
+    processusAttendu: ['demande_precision', 'remboursement', 'retour_retractation'], motifChoisi: 'numero_demande_argent', regleChoisie: REGLE3('T116'), porteNumeroLienOuPrenom: false,
+  }),
+  // --- Questions produit (Simon, 2026-11-23 : « même si les réponses sont inventées […] on personnalisera plus tard ») : T120 à T128 répondent à une question
+  // sur un produit à la place de l'attente T15, sur le socle d'une réponse d'information et sans n° (une cliente connue garde la fiche : la question porte
+  // sur un produit déjà reçu, core/sous-categorie.ts). Ce qui dépend du produit est un marqueur « [à personnaliser : …] » (ombre au vert, envoi réel refusé).
+  // Sur le chemin du formulaire, la T15 du routeur reste la sortie tant que le moteur ne choisit pas l'une d'elles (core/moteur.ts, repli T15).
+  ...([
+    ['T120', 'sujet_protocole', 'mode d\'emploi ou protocole d\'un produit : fiche produit (rubrique d\'utilisation), vidéo du protocole Pure K, guide numérique', 'question_produit_protocole'],
+    ['T121', 'sujet_temps_pose', 'temps de pose d\'un produit : indicatif, selon la nature du poil, fiche produit ; exemple du Brow Lift Pure K', 'question_produit_temps_de_pose'],
+    ['T122', 'sujet_echec', 'résultat décevant ou pose qui n\'a pas tenu, sans défaut du produit : causes possibles et repères du protocole', 'question_produit_resultat_decevant'],
+    ['T123', 'sujet_gamme', 'quelle gamme ou quel kit choisir, par quoi commencer : système Pure K, kit découverte, pads vendus à part', 'question_produit_choix_gamme'],
+    ['T124', 'sujet_composition', 'composition ou ingrédients d\'un produit : emballage et fiche produit', 'question_produit_composition'],
+    ['T125', 'sujet_compatibilite', 'compatibilité entre produits : protocoles conçus avec les produits d\'une même gamme', 'question_produit_compatibilite'],
+    ['T126', 'sujet_conservation', 'conservation d\'un produit après ouverture : sachet ouvert deux semaines au plus, unidoses à usage unique', 'question_produit_conservation'],
+    ['T127', 'sujet_disponibilite', 'produit en rupture ou retour en stock : aucune date donnée, disponibilité sur la fiche', 'question_produit_disponibilite'],
+    ['T128', 'formation_ecrite', 'formation nécessaire ou proposée : Brow Renaissance Academy, formation en ligne, certificat après le kit expert', 'question_produit_formation'],
+  ] as const).map(([code, sujet, description, motif]) => fiche({
+    code, role: 'reponse', description, intentions: ['autre_sav'],
+    conditions: [...INFO, 'aucun_numero', sujet, ...(code === 'T128' ? ['sans_partenariat_ni_revente' as const] : [])], variables: {},
+    processusAttendu: ['information_produit', 'autre'], motifChoisi: motif, regleChoisie: REGLE_QP(code), porteNumeroLienOuPrenom: false,
+  })),
 ];
 
 // --- Catalogue H10 (tranche 3a) : les autres modèles, présents mais non admissibles ---

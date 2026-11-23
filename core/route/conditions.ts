@@ -4,10 +4,17 @@
 import type { CodeCondition } from './catalogue.ts';
 import type { Entree, FaitsReprise } from './types.ts';
 import { STATUTS_PAYES } from './statuts-financiers.ts';
-import { valeurDe } from './sources.ts';
+import { commandeVoie1, valeurDe } from './sources.ts';
 import { plier } from './texte.ts';
+import { SUJETS_PRODUIT } from './lexiques.ts';
 
 type Predicat = (e: Entree, f: FaitsReprise) => boolean;
+
+// Argent, annulation et retour (ouvarg) : intentions qui portent une demande de rétractation, d'annulation ou de suivi d'un retour ; délai légal de
+// rétractation (14 jours à compter de la réception, politique publiée) ; familles d'une réclamation (core/route/lexiques.ts Familles, plus livreNonRecu).
+const INTENTIONS_ARGENT: readonly string[] = ['retractation', 'annulation', 'suivi_retour'];
+export const DELAI_RETRACTATION_JOURS = 14;
+const FAMILLES_RECLAMATION: readonly string[] = ['defaut', 'envoiErrone', 'autoErreur', 'sante', 'nonReception', 'livreNonRecu'];
 
 // Commande ancrée, identité confirmée, état relu, non annulée : la commande que lisent les conditions de commande des fiches nouvelles (2026-11-22).
 const commandeLue = (e: Entree, f: FaitsReprise) => {
@@ -124,6 +131,60 @@ export const PREDICATS: Readonly<Record<CodeCondition, Predicat>> = {
   sans_code_refuse: (_e, f) => motLu(f, 'code_refuse') === false,
   frais_retour_ecrit: (_e, f) => motLu(f, 'frais_retour') === true,
   appel_demande: (_e, f) => motLu(f, 'appel') === true,
+  // --- Questions produit (2026-11-23) : sujet lu (core/route/lexiques.ts SUJETS_PRODUIT), un code par fiche T120 à T127 ; T128 lit `formation_ecrite`.
+  sujet_protocole: (_e, f) => motLu(f, 'sujet_protocole') === true,
+  sujet_temps_pose: (_e, f) => motLu(f, 'sujet_temps_pose') === true,
+  sujet_echec: (_e, f) => motLu(f, 'sujet_echec') === true,
+  sujet_gamme: (_e, f) => motLu(f, 'sujet_gamme') === true,
+  sujet_composition: (_e, f) => motLu(f, 'sujet_composition') === true,
+  sujet_compatibilite: (_e, f) => motLu(f, 'sujet_compatibilite') === true,
+  sujet_conservation: (_e, f) => motLu(f, 'sujet_conservation') === true,
+  sujet_disponibilite: (_e, f) => motLu(f, 'sujet_disponibilite') === true,
+  // Repli T15 : aucun sujet de question produit lu (mots absents des faits : faux, échec fermé comme les autres conditions de mots).
+  sans_sujet_produit: (_e, f) => Array.isArray(f.motsLus) && !f.motsLus.some((m) => SUJETS_PRODUIT.includes(m)),
+  // --- Argent, annulation et retour (ouvarg, Simon, 2026-11-23 : « Tous ça ne doit pas rester fermé ») : faits relus par le code, jamais le texte. ---
+  // Une demande d'argent écrite (lexique du remboursement : remboursement, avoir, bon d'achat, geste commercial, fautes et langues comprises), ou une
+  // intention de rétractation, d'annulation ou de suivi d'un retour lue par A et B.
+  demande_argent_ou_retour: (_e, f) => f.remboursement === true || INTENTIONS_ARGENT.includes(f.intention),
+  // Commande de la voie 1 seule (core/route/sources.ts commandeVoie1) : relue, non annulée.
+  commande_voie1: (e, f) => commandeVoie1(e, f) !== null,
+  // Pas encore partie : états Futurlog 1, 25 ou 30 (tous les colis), aucune expédition Shopify (mêmes faits que l'action d'annulation, core/recours.ts).
+  non_expediee: (e, f) => {
+    const c = commandeVoie1(e, f);
+    return c !== null && [1, 25, 30].includes(c.etat) && c.etatsColis.every((x) => [1, 25, 30].includes(x)) && c.fulfillment === 'UNFULFILLED';
+  },
+  // Partie, pas encore livrée : remise au transporteur, en route ou au point relais (40, 55, 60, 70), tous les colis.
+  expediee_non_livree: (e, f) => {
+    const c = commandeVoie1(e, f);
+    return c !== null && [40, 55, 60, 70].includes(c.etat) && c.etatsColis.length > 0 && c.etatsColis.every((x) => [40, 55, 60, 70].includes(x));
+  },
+  // Livrée (90, tous les colis) au plus 14 jours avant le dernier message de l'unité. Date de livraison : Shopify deliveredAt, sinon la borne BASSE de nos
+  // observations (jobs/entree.ts livraisonBornee : la livraison réelle est postérieure) : compter depuis elle surestime l'écart, donc « dans le délai »
+  // n'est jamais affirmé à tort. Date absente ou illisible, livraison après le message : faux (la demande va à l'accusé T111, jamais « délai dépassé »).
+  livree_dans_14_jours: (e, f) => {
+    const c = commandeVoie1(e, f);
+    if (c === null || c.etat !== 90 || c.etatsColis.length === 0 || !c.etatsColis.every((x) => x === 90) || typeof c.livreeLe !== 'string') return false;
+    const livree = Date.parse(c.livreeLe);
+    const message = Math.max(...e.messages.map((m) => Date.parse(m.recuLe)));
+    return Number.isFinite(livree) && Number.isFinite(message) && message >= livree && message - livree <= DELAI_RETRACTATION_JOURS * 86_400_000;
+  },
+  // Aucun retour ni remboursement (commande ou article) déjà fait sur la commande.
+  sans_retour_ni_remboursement: (e, f) => {
+    const c = commandeVoie1(e, f);
+    return c !== null && c.retourExistant === false && c.remboursement === false && c.articleRembourse === false;
+  },
+  // Commande entièrement remboursée : un remboursement lu ET le statut financier Shopify REFUNDED (un remboursement partiel, des frais seuls, n'y suffit pas).
+  commande_remboursee: (e, f) => {
+    const c = commandeVoie1(e, f);
+    return c !== null && c.remboursement === true && c.statutFinancier === 'REFUNDED';
+  },
+  // Retour enregistré dans Shopify, aucun remboursement encore (commande ni article).
+  retour_enregistre: (e, f) => {
+    const c = commandeVoie1(e, f);
+    return c !== null && c.retourExistant === true && c.remboursement === false && c.articleRembourse === false;
+  },
+  // Aucune famille de défaut, d'erreur de produit, de non-réception ni de santé, aucun sous-type : un produit abîmé ou faux suit ses flux (photos).
+  sans_defaut_ni_erreur: (_e, f) => Array.isArray(f.familles) && !f.familles.some((x) => FAMILLES_RECLAMATION.includes(x)) && f.sousType === null,
 };
 
 // Faits de forme attendue (posés par le routeur) : sinon, aucune condition n'est évaluable.

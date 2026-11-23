@@ -195,18 +195,28 @@ export async function deciderMoteur(p: ParametresDecision): Promise<Sortie> {
 
 async function deciderMoteurSansInterrupteur(p: ParametresDecision): Promise<Sortie> {
   const { sortie, entree, budget } = p;
-  const faits = sortie.diagnostic.reprise;
-  if (faits === undefined || sortie.route !== 'exception') return sortie;
+  // Questions produit (2026-11-23) : T15 du formulaire avec un sujet lu (diagnostic.repriseQuestionProduit). Le moteur choisit parmi les fiches admissibles
+  // autres que T15 ; tout refus (liste vide, plafond, panne, passer_equipe, citation, confiance, valeur à renseigner, variable absente, route du jour
+  // fermée hors ombre) rend la T15 du routeur INCHANGÉE (étape comprise), comptée `moteur_repli_t15_<raison>`.
+  const repliT15 = sortie.route === 'modele_brow_x' && sortie.codeMessage === 'T15' && sortie.diagnostic.repriseQuestionProduit !== undefined;
+  const faits = repliT15 ? sortie.diagnostic.repriseQuestionProduit : sortie.diagnostic.reprise;
+  if (faits === undefined || (sortie.route !== 'exception' && !repliT15)) return sortie;
+  const refus = (etape: string): Sortie => {
+    if (!repliT15) return avecEtape(sortie, etape);
+    p.compter(`moteur_repli_t15_${etape}`);
+    return sortie;
+  };
   // Une urgence R9 (santé, annulation à un état précoce…) reste à l'équipe : aucune liste, aucun appel.
-  const liste = sortie.urgente ? [] : admissibles(entree, faits, p.valides, p.ombre, p.appris === undefined || p.appris.length === 0 ? CATALOGUE : [...CATALOGUE, ...p.appris]);
+  const tous = sortie.urgente ? [] : admissibles(entree, faits, p.valides, p.ombre, p.appris === undefined || p.appris.length === 0 ? CATALOGUE : [...CATALOGUE, ...p.appris]);
+  const liste = repliT15 ? tous.filter((f) => f.code !== 'T15') : tous;
   if (liste.length === 0) {
     p.compter('moteur_aucun_admissible');
-    return avecEtape(sortie, 'moteur_aucun_admissible');
+    return refus('moteur_aucun_admissible');
   }
   // Plafond atteint entre le routage et ici (une exécution partagée) : aucun appel, la sortie d'aujourd'hui.
   if (!moteurActif(true, budget)) {
     p.compter('moteur_plafond');
-    return avecEtape(sortie, 'moteur_plafond');
+    return refus('moteur_plafond');
   }
   budget.appels += 1;
   p.compter('appels_moteur');
@@ -215,7 +225,7 @@ async function deciderMoteurSansInterrupteur(p: ParametresDecision): Promise<Sor
     r = await p.choisir(p.message, liste);
   } catch {
     p.compter('moteur_erreur_exception');
-    return avecEtape(sortie, 'moteur_erreur');
+    return refus('moteur_erreur');
   }
   if (p.ecrireAppel) await p.ecrireAppel(r).catch(() => false);
   if (!r.ok) {
@@ -224,7 +234,7 @@ async function deciderMoteurSansInterrupteur(p: ParametresDecision): Promise<Sor
     // malformée après relance : l'IA n'a pas su rendre un choix, refus (moteur_passe).
     const etape = r.erreur.motif === 'api' ? 'moteur_erreur' : 'moteur_passe';
     p.compter(`${etape}_${r.erreur.motif}`);
-    return avecEtape(sortie, etape);
+    return refus(etape);
   }
   const c = r.sortie;
   const fiche = liste.find((f) => f.code === c.modele);
@@ -232,11 +242,12 @@ async function deciderMoteurSansInterrupteur(p: ParametresDecision): Promise<Sor
   const raison = c.modele === PASSER_EQUIPE ? 'equipe' : fiche === undefined ? 'hors_liste' : !citationsLues ? 'citation' : c.confiance !== CONFIANCE_REQUISE ? 'confiance' : null;
   if (raison !== null || fiche === undefined) {
     p.compter(`moteur_passe_${raison ?? 'hors_liste'}`);
-    return avecEtape(sortie, 'moteur_passe');
+    return refus('moteur_passe');
   }
   // Modèle prêt, valeur à renseigner (H10) : le choix est gardé (code, motif) pour la mesure, la route du jour reste l'exception, aucune planification.
   if (p.incomplets?.has(fiche.code) === true) {
     p.compter('moteur_valeur_a_renseigner');
+    if (repliT15) return refus('moteur_valeur_a_renseigner');
     return {
       ...sortie, route: fiche.routeChoisie, routeAujourdhui: 'exception', modele: codeAppris(fiche.code) ? `appris_${fiche.code}` : modeleDeFiche(fiche.code), codeMessage: codeDeSortie(fiche.code), actions: [], urgente: false,
       motif: fiche.motifChoisi, regle: fiche.regleChoisie, prenom: null, variante: null, envoiAuPlusTot: null,
@@ -246,15 +257,17 @@ async function deciderMoteurSansInterrupteur(p: ParametresDecision): Promise<Sor
   const vars = variablesDe(fiche, entree, faits);
   if (vars.absente !== null) {
     p.compter('moteur_variable_absente');
-    return avecEtape(sortie, 'moteur_variable_absente');
+    return refus('moteur_variable_absente');
   }
-  p.compter('moteur_choix');
   // Porte H8 et brouillons : un code non validé (ombre seulement) ou un brouillon de Brow.X non ouvert (`brouillons_ouverts`) n'est jamais une route du jour.
   // Code nouveau du registre (flux manquants, Simon, 2026-11-22, « fais en sorte qu'ils traitent vraiment ») : route du jour quand l'exécuteur sait le rendre
   // (ficheRendueParLExecuteur : jobs/actions.ts planifie et rend un choix du moteur sur un code nouveau, estChoixMoteurNouveau) ; sinon route idéale seule.
   // Moteur partout : un choix après une levée n'est jamais une route du jour dans ce lot (mesure en ombre d'abord, suite MOTEUR-LEVEES-ENVOI).
   const appris = codeAppris(fiche.code);
   const ouvertAujourdhui = !appris && faits.levee === undefined && p.valides.has(fiche.code) && !brouillonFerme(fiche.code, entree.contexte.brouillonsOuverts ?? []) && ficheRendueParLExecuteur(fiche);
+  // Repli T15 hors ombre : une réponse qui ne partirait pas aujourd'hui ne prend jamais la place d'une T15 qui, elle, partirait.
+  if (repliT15 && !p.ombre && !ouvertAujourdhui) return refus('moteur_route_du_jour_fermee');
+  p.compter('moteur_choix');
   const maintenant = new Date(entree.contexte.maintenant);
   return {
     ...sortie,
