@@ -111,7 +111,13 @@ describe('parcours des gestes sur base jetable', { skip: locale ? false : 'SAV_T
     });
   });
 
-  describe('D1, envois depuis l\'application ouverts (envoi_manuel_actif=oui) : chaque étape de P5 et P8 passe par un clic', () => {
+  // Premier clic vaut preuve (Simon, 2026-11-23) : preuves du premier appel absentes, un clic fait l'appel, et le premier appel réussi ET relu conforme pose
+  // la preuve (store/reglages.ts poserPreuveDuPremierClic, journal : l'auteur du clic). L'automatique sans clic et l'écart relu : jobs/parcours/premier-clic.test.ts
+  // (base propre : ajoutés ici, ils poussaient l'horloge du fichier après le passage à l'heure d'été, hors créneau).
+  const preuves = async () => (await h.sql`select cle, valeur from parametres where cle like 'preuve_%' order by cle`).map((x) => `${x.cle}=${x.valeur}`);
+  const journalPreuves = async () => (await h.sql`select auteur, cle, avant, apres from journal_reglages where motif = 'premier_clic' order by id`).map((j) => `${j.auteur}:${j.cle}:${j.avant ?? '-'}>${j.apres}`);
+
+  describe('premier clic vaut preuve (envoi_manuel_actif=oui, preuves absentes) : chaque étape de P5 et P8 passe par un clic, le service annule et rembourse, les preuves sont posées', () => {
     let p: Phase;
     let p5: Cas;
     const clics: string[] = [];
@@ -121,7 +127,7 @@ describe('parcours des gestes sur base jetable', { skip: locale ? false : 'SAV_T
     const etat = async () => ({ g: (await gesteDe('#19016')).map((g) => `${g.etat}:${g.etape ?? '-'}`), f: await fichesDe('#19016'), e: await envoisDu(p5.fil), t: await ticketsDe('#19016') });
     before(async () => {
       assert.deepEqual((await H.regler(h, { envoi_manuel_actif: 'oui' })).manquantes, []);
-      p = phase(h, monde(h, { permis: ['envoyer', 'creerTicket'] }));
+      p = phase(h, monde(h, { permis: ['envoyer', 'creerTicket', 'annuler', 'rembourser'] }));
       p5 = annulation('d2', '19016');
       H.boutiqueGestes(p.m, '#19016');
       poser(p.m, p5);
@@ -131,28 +137,22 @@ describe('parcours des gestes sur base jetable', { skip: locale ? false : 'SAV_T
       dispatchsDuClic = [...p.m.dispatchs];
       lances = await p.dispatchs();
       etapes.clic = { ...await etat(), passage: (await h.sql`select planifie from passages where id = ${lances[0]?.passageId ?? 0}`)[0]?.planifie };
-      // Futurlog annule (état 6) ; preuve d'orderCancel absente : l'étape passe à une personne, qui annule dans Shopify (fait du monde).
+      etapes.preuvesAvant = await preuves();
+      // Futurlog annule (état 6) ; preuve d'orderCancel absente, mais le geste a été cliqué : le service annule dans Shopify, relit, pose la preuve.
       etatFuturlog(p.m, '#19016', 6);
       await p.passer(16);
       etapes.etat6 = await etat();
-      p.m.boutique.get('#19016')!.annulee = true;
-      await p.passer(11);
-      etapes.annulee = await etat();
+      etapes.preuvesAnnulation = await preuves();
       const [f] = await h.sql`select id from fiches_remboursement where commande = '#19016' and not simulee`;
       clics.push(await H.cliquer(h, p.m, 'validerRemboursement', { id: String(f!.id), confirme: 'oui', retour: '/remboursements' }));
+      await p.dispatchs();
       await p.passer(16);
       etapes.validee = await etat();
-      // Preuve de refundCreate absente : la personne rembourse dans Shopify (fait du monde), puis « Je l'ai fait dans Shopify ».
-      p.m.boutique.get('#19016')!.rembourseCentimes = 3000;
-      clics.push(await H.cliquer(h, p.m, 'remboursementFait', { id: String(f!.id), retour: '/remboursements' }));
-      await p.dispatchs();
-      etapes.faite = await etat();
       await p.passer(11); // second passage sans entrée
       etapes.fin = await etat();
     });
-    it('I : invariants de chaque passage, dont les passages lancés ; jamais un orderCancel ni un refundCreate du service', () => {
+    it('I : invariants de chaque passage, dont les passages lancés', () => {
       assert.deepEqual(p.manquements, []);
-      assert.ok(!p.m.journalAppels.some((x) => ['annuler', 'rembourser', 'creerRenvoi'].includes(x.outil)));
     });
     it('S0-11 : un clic de geste par l\'action serveur laisse un dispatch manuels, que la phase joue par le vrai main (passage non planifié), puis retire', () => {
       assert.equal(clics[0], '/remboursements?action=confirme');
@@ -160,17 +160,20 @@ describe('parcours des gestes sur base jetable', { skip: locale ? false : 'SAV_T
       assert.equal(lances.length, 1);
       assert.deepEqual(etapes.clic, { g: ['attente_futurlog:attente_constat_f6'], f: [], e: ['T54:envoye'], t: ['F6:cree'], passage: false });
     });
-    it('P5 confirmé : F6 et T54 par le passage lancé ; état 6 relu, preuve absente : « Annulez dans Shopify » ; cancelledAt relu : fait, fiche à valider', () => {
-      assert.deepEqual(etapes.etat6, { g: ['confirme:annulation_shopify_main'], f: [], e: ['T54:envoye'], t: ['F6:cree'] });
-      assert.deepEqual(etapes.annulee, { g: ['fait:-'], f: ['a_valider:annulation_avant_expedition:3000:false:-'], e: ['T54:envoye'], t: ['F6:leve'] });
+    it('P5 D : cliqué sans preuve, état 6 relu, orderCancel du service une fois, relu conforme : preuve d\'orderCancel posée, journalisée au nom de la personne qui a cliqué', async () => {
+      assert.deepEqual(etapes.preuvesAvant, []);
+      assert.deepEqual(etapes.etat6, { g: ['fait:-'], f: ['a_valider:annulation_avant_expedition:3000:false:-'], e: ['T54:envoye'], t: ['F6:leve'] });
+      assert.deepEqual(etapes.preuvesAnnulation, ['preuve_ordercancel_sans_remboursement=oui']);
+      assert.equal(p.m.journalAppels.filter((x) => x.outil === 'annuler' && x.objet === '#19016').length, 1);
     });
-    it('P8 D : validerRemboursement relu sur la boutique fictive (« validee », jamais « non relue ») ; preuve absente : à faire dans Shopify ; « Je l\'ai fait » relu : T53 une fois', () => {
-      assert.equal(clics[1], '/remboursements?remboursement=validee');
-      assert.deepEqual(etapes.validee, { g: ['fait:-'], f: ['a_faire_shopify:annulation_avant_expedition:3000:false:-'], e: ['T54:envoye'], t: ['F6:leve'] });
-      assert.equal(clics[2], '/remboursements?remboursement=faite');
-      assert.deepEqual(etapes.faite, { g: ['fait:-'], f: ['faite:annulation_avant_expedition:3000:false:-'], e: ['T54:envoye', 'T53:envoye'], t: ['F6:leve'] });
-      assert.deepEqual(etapes.fin, etapes.faite, 'le second passage n\'écrit rien');
-      assert.equal(p.m.envoyes.filter((x) => x.filId === p5.fil).length, 2);
+    it('P8 D : cliqué sans preuve, « Je valide » relu, refundCreate du service une fois, relu au montant : preuve posée, T53 une fois ; le second passage n\'écrit rien', async () => {
+      assert.equal(clics[1], '/remboursements?remboursement=validee_service');
+      assert.deepEqual(etapes.validee, { g: ['fait:-'], f: ['faite:annulation_avant_expedition:3000:true:-'], e: ['T54:envoye', 'T53:envoye'], t: ['F6:leve'] });
+      assert.deepEqual(etapes.fin, etapes.validee, 'le second passage n\'écrit rien');
+      assert.equal(p.m.journalAppels.filter((x) => x.outil === 'rembourser' && x.objet === '#19016').length, 1);
+      assert.equal(p.m.boutique.get('#19016')!.rembourseCentimes, 3000);
+      assert.deepEqual(await preuves(), ['preuve_ordercancel_sans_remboursement=oui', 'preuve_refundcreate=oui']);
+      assert.deepEqual(await journalPreuves(), [`${H.EQUIPE}:preuve_ordercancel_sans_remboursement:->oui`, `${H.EQUIPE}:preuve_refundcreate:->oui`]);
       assert.match(p.m.envoyes.at(-1)!.texte, /30,00/, 'T53 porte la somme relue');
     });
   });

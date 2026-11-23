@@ -73,6 +73,8 @@ describe('réglages de l\'application : clés et valeurs', () => {
       'redaction_ombre_active', 'redaction_envoi', 'redaction_max_jour', 'modeles_appris_actifs', 'modeles_appris_max',
       // Lot suites (Simon, 2026-11-23) : étape suite (absente = active en ombre), envoi (`ombre` ; `envoi` : administration, panneau), plafond, levées, fusion.
       'suite_active', 'suite_envoi', 'suite_tours_max', 'suite_levee_moteur', 'suite_levee_redaction', 'suite_fusion_active',
+      // Actions A (2026-11-23) : lecture de la réponse de Futurlog aux tickets F1 et F3, en ombre.
+      'constat_futurlog_actif',
     ]);
     assert.ok(FLUX.includes('precision') && FLUX.includes('flux_4'));
   });
@@ -320,7 +322,7 @@ describe('sens de sûreté : ce qui arrête est permis à tous, ce qui peut fair
       ['redaction_max_jour', null, '29', 'arret'], ['redaction_max_jour', null, '31', 'depart'], ['redaction_max_jour', 'x', '1', 'depart'],
       ['modeles_appris_actifs', null, 'non', 'arret'], ['modeles_appris_actifs', 'non', 'oui', 'depart'], ['modeles_appris_max', null, '3', 'arret'], ['modeles_appris_max', null, '8', 'depart'],
       // Lot suites : couper une étape, revenir à l'ombre, baisser le plafond = arrêt ; l'inverse = départ.
-      ...['suite_active', 'suite_levee_moteur', 'suite_levee_redaction', 'suite_fusion_active'].flatMap((c): [string, string | null, string, 'arret' | 'depart'][] => [[c, null, 'non', 'arret'], [c, 'non', 'oui', 'depart']]),
+      ...['suite_active', 'suite_levee_moteur', 'suite_levee_redaction', 'suite_fusion_active', 'constat_futurlog_actif'].flatMap((c): [string, string | null, string, 'arret' | 'depart'][] => [[c, null, 'non', 'arret'], [c, 'non', 'oui', 'depart']]),
       ['suite_envoi', null, 'envoi', 'depart'], ['suite_envoi', 'envoi', 'ombre', 'arret'],
       ['suite_tours_max', null, '5', 'arret'], ['suite_tours_max', null, '7', 'depart'], ['suite_tours_max', 'x', '1', 'depart'],
     ];
@@ -695,6 +697,14 @@ describe('H13 : écriture protégée hors de la page Réglages (store/db.ts requ
       if (f.startsWith('store/migrations/')) for (const c of cles) assert.ok(!texte.includes(c), `${f} cite ${c}`);
       assert.doesNotMatch(texte, ecriture, f);
     }
+    // Premier clic vaut preuve (Simon, 2026-11-23) : seule exception, l'exécuteur pose une preuve absente par store/reglages.ts poserPreuveDuPremierClic
+    // (« oui » seulement, jamais par-dessus un « non » de l'administration, journalisé avec l'auteur du clic), et nulle part ailleurs.
+    assert.deepEqual(fichiers.filter((f) => readFileSync(new URL(f, racine), 'utf8').includes('poserPreuveDuPremierClic')), ['jobs/actions.ts']);
+    const ecrivain = readFileSync(new URL('store/reglages.ts', racine), 'utf8');
+    const corps = /export async function poserPreuveDuPremierClic[\s\S]*?\n}\n/.exec(ecrivain)![0];
+    assert.match(corps, /if \(ligne !== undefined\) return 'retiree';/);
+    assert.match(corps, /ecrireReglage\(tx, cle, 'oui'\)/);
+    assert.doesNotMatch(corps, /'non'|'auto'/);
   });
 });
 

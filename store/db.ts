@@ -967,7 +967,7 @@ export function requeteRendreAlertes(db: Pick<Db, 'update'>, ids: number[]) {
 
 // Garde à l'exécution (H13, correction 9) : preuves du premier appel, plafonds d'argent et de nombre, position automatique d'une action ne s'écrivent
 // jamais ici (script, job, migration, test) : seul changerReglage (store/reglages.ts) les écrit, rôle admin, panneau coché et journal dans la même
-// transaction. Lève avant toute requête.
+// transaction ; une preuve absente est aussi posée par poserPreuveDuPremierClic (premier appel cliqué, réussi et relu conforme). Lève avant toute requête.
 export function requeteEcrireParametre(db: Pick<Db, 'insert'>, cle: string, valeur: string) {
   if (ecritureProtegee(cle, valeur)) throw new Error(`parametre protégé : ${cle} s'écrit seulement par la page Réglages (administration)`);
   return db.insert(parametres).values({ cle, valeur }).onConflictDoUpdate({ target: parametres.cle, set: { valeur, majLe: sqlBrut`now()` } });

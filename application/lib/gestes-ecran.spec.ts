@@ -107,8 +107,16 @@ describe('qui rembourse une fiche (H13 §5 : la fiche dit si son clic fait parti
   const LIEE = { gesteId: 7, regle: 'annulation_avant_expedition' };
   const PROD = lu({ geste_remboursement: 'confirme', envoi_actif: 'non', mode_cron: 'ombre', disjoncteur_gestes: 'ferme', preuve_refundcreate: 'non', remboursement_auto_max_centimes: 'aucun', remboursement_auto_max_jour_centimes: 'aucun' });
   const M = { arret: false, actif: true };
-  it('production actuelle (aucune preuve) : une personne rembourse dans Shopify, jamais le service', () => {
-    assert.equal(modeRemboursement(LIEE, PROD, M, '2026-04'), 'personne');
+  it('production actuelle (aucune preuve, envois depuis l’application fermés) : une personne rembourse dans Shopify, jamais le service', () => {
+    assert.equal(modeRemboursement(LIEE, PROD, { ...M, actif: false }, '2026-04'), 'personne');
+  });
+  // Premier clic vaut preuve (Simon, 2026-11-23) : sans preuve, « Je valide » fait le premier remboursement ; jamais seul sans clic.
+  it('premier clic vaut preuve : sans preuve, à confirmer et envois ouverts, le clic fait rembourser le service ; automatique sans preuve, jamais seul', () => {
+    assert.equal(modeRemboursement(LIEE, PROD, M, '2026-04'), 'service_au_clic');
+    const auto = { ...PROD, ...lu({ geste_remboursement: 'auto', envoi_actif: 'oui', mode_cron: 'envoi', remboursement_auto_max_centimes: '5000', remboursement_auto_max_jour_centimes: '9000' }) };
+    assert.equal(modeRemboursement(LIEE, auto, { ...M, actif: false }, '2026-04'), 'personne', 'automatique sans preuve ni clic');
+    assert.equal(modeRemboursement(LIEE, { ...auto, ...lu({ preuve_refundcreate: 'oui' }) }, { ...M, actif: false }, '2026-04'), 'service_seul');
+    assert.equal(modeRemboursement({ ...LIEE, valideePar: 'myriam@exemple.test' }, auto, M, '2026-04'), 'service_au_clic', 'automatique cliquée : jugée à confirmer');
   });
   it('preuve posée, envois depuis l’application ouverts, fiche liée à une annulation du service : le clic « Je valide » fait rembourser le service', () => {
     const r = { ...PROD, ...lu({ preuve_refundcreate: 'oui' }) };
@@ -196,22 +204,27 @@ describe('qui rembourse une fiche (H13 §5 : la fiche dit si son clic fait parti
 describe('revue H13 (M12) : la suite d’une annulation suit les réglages', () => {
   const lu = (o: Record<string, string>) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, { effective: v }]));
   const M = { arret: false, actif: true };
-  it('production actuelle (aucun réglage posé : valeurs effectives par défaut, aucune preuve) : une personne annule et rembourse dans Shopify', () => {
+  it('production actuelle (aucun réglage posé : valeurs effectives par défaut, aucune preuve) : le clic fait annuler le service (premier clic vaut preuve), une personne rembourse', () => {
     // Forme de store/reglages.ts reglagesAffiches : clé absente = valeur effective du moteur (positionDeValeur : remboursement « confirmé »).
     const defauts = lu({ geste_annulation: 'confirme', geste_remboursement: 'confirme', preuve_ordercancel_sans_remboursement: 'non', preuve_refundcreate: 'non', envoi_actif: 'non', mode_cron: 'ombre' });
-    assert.deepEqual(suiteAnnulation(defauts, M, null), { annulation: 'personne', remboursement: 'personne' });
+    assert.deepEqual(suiteAnnulation(defauts, M, null), { annulation: 'service', remboursement: 'personne' });
     // Réglage illisible (effective null) : comme l'exécuteur (position null = coupé), le remboursement est dit coupé.
-    assert.deepEqual(suiteAnnulation({ geste_remboursement: { effective: null } }, M, '2026-04'), { annulation: 'personne', remboursement: 'coupe' });
+    assert.deepEqual(suiteAnnulation({ geste_remboursement: { effective: null } }, M, '2026-04'), { annulation: 'service', remboursement: 'coupe' });
+    assert.equal(suiteAnnulation(lu({ geste_annulation: 'auto' }), M, '2026-04').annulation, 'personne', 'automatique sans preuve : une personne annule');
+    assert.equal(suiteAnnulation(lu({ geste_annulation: 'auto', preuve_ordercancel_sans_remboursement: 'oui' }), M, '2026-04').annulation, 'service');
     assert.deepEqual(suiteAnnulation(lu({ geste_remboursement: 'coupe', preuve_ordercancel_sans_remboursement: 'oui' }), M, '2026-04'), { annulation: 'service', remboursement: 'coupe' });
   });
-  it('remboursement à confirmer : par une personne sans preuve ; au clic avec la preuve ; seul en automatique ouvert', () => {
+  it('remboursement à confirmer : au clic, avec ou sans preuve (premier clic vaut preuve) ; seul en automatique ouvert avec la preuve', () => {
     const base = lu({ geste_remboursement: 'confirme', mode_cron: 'envoi', envoi_actif: 'oui', disjoncteur_gestes: 'ferme' });
-    assert.equal(suiteAnnulation(base, M, '2026-04').remboursement, 'personne');
+    assert.equal(suiteAnnulation(base, M, '2026-04').remboursement, 'service_au_clic');
+    assert.equal(suiteAnnulation(base, { ...M, actif: false }, '2026-04').remboursement, 'personne', 'envois coupés');
     assert.equal(suiteAnnulation({ ...base, ...lu({ preuve_refundcreate: 'oui' }) }, M, '2026-04').remboursement, 'service_au_clic');
     assert.equal(suiteAnnulation({ ...base, ...lu({ preuve_refundcreate: 'oui' }) }, M, '2025-10').remboursement, 'personne', 'version d’API');
     const auto = { ...base, ...lu({ preuve_refundcreate: 'oui', geste_remboursement: 'auto', remboursement_auto_max_centimes: '5000', remboursement_auto_max_jour_centimes: '9000' }) };
     assert.equal(suiteAnnulation(auto, M, '2026-04').remboursement, 'service_seul');
-    assert.equal(suiteAnnulation(lu({ preuve_ordercancel_sans_remboursement: 'non' }), M, '2026-04').annulation, 'personne');
+    assert.equal(suiteAnnulation({ ...auto, ...lu({ preuve_refundcreate: 'non' }) }, M, '2026-04').remboursement, 'service_au_clic', 'automatique sans preuve : jamais seul, attend le clic');
+    assert.equal(suiteAnnulation({ ...auto, ...lu({ preuve_refundcreate: 'non' }) }, { ...M, actif: false }, '2026-04').remboursement, 'personne', 'automatique sans preuve, envois coupés');
+    assert.equal(suiteAnnulation(lu({ geste_annulation: 'auto', preuve_ordercancel_sans_remboursement: 'non' }), M, '2026-04').annulation, 'personne');
   });
 });
 

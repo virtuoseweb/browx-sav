@@ -2,7 +2,8 @@
 // tranchées par délégation (docs/decisions-delegation.md, « H12 b »).
 // - conclureGeste : une demande donne-t-elle un geste, lequel et par quelle voie (sinon un motif court : la demande reste à l'équipe) ;
 // - gestePermis : relecture juste avant CHAQUE appel (faits Futurlog et Shopify, fil, porte de la réponse) ; tout écart arrête ; une étape Shopify
-//   dont la preuve du premier appel manque est faite par une personne (`sans_preuve`, H13), jamais fermée ;
+//   dont la preuve du premier appel manque est faite par une personne (`sans_preuve`, H13), jamais fermée, sauf après le clic d'une personne : premier
+//   clic vaut preuve (Simon, 2026-11-23), le premier appel réussi et relu conforme pose la preuve ;
 // - etapeSuivante : déroulé d'un geste, issue par issue ; une issue inconnue rend `ambigu` et n'a jamais d'étape suivante (jamais rejouée) ;
 // - plafondsPermis : plafonds de la position automatique (vides = automatique refusé ; à confirmer permis, D5) ;
 // - porteReponseGeste : une seule porte pour la réponse d'un geste ; fermée, le geste lui-même n'est pas exécuté (gestePermis, `porte_fermee`) ;
@@ -46,7 +47,7 @@ export const MESURES_GESTE = ['accord', 'desaccord', 'inconnu'] as const;
 export const REPONSES_VUES = ['T32', 'T47', 'T48', 'T53', 'T54', 'T58'] as const;
 // `valeur_inconnue` (migration 0054) : renvoi automatique dont la valeur relue n'est pas lisible en euros (plafondsPermis).
 export const MOTIFS_ATTENTE = ['plafond_vide', 'plafond_atteint', 'envoi_coupe', 'valeur_inconnue'] as const;
-// Étapes faites par une personne (H13, V3) quand la preuve du premier appel manque : `annulation_shopify_main` (« Annulez dans Shopify, sans
+// Étapes faites par une personne (H13, V3) quand la preuve du premier appel manque et que personne n'a cliqué (premier clic vaut preuve) : `annulation_shopify_main` (« Annulez dans Shopify, sans
 // rembourser », le passage relit cancelledAt), `renvoi_shopify_main` (la personne crée la commande de renvoi et donne son n°) ; attentes relues par le
 // passage : `attente_transporteur` (T58 dès qu'un colis porte un transporteur connu), `attente_expedition_renvoi` (T48 dès que le renvoi est expédié).
 export const ETAPES_GESTE = [
@@ -69,9 +70,17 @@ export const PREUVE_DE_L_ETAPE: Readonly<Partial<Record<EtapeGeste, PreuvePremie
   ordercancel_apres_f6: 'ordercancel',
   ordercreate: 'ordercreate',
 };
-export function etapeParUnePersonne(etape: EtapeGeste, preuves: Preuves): boolean {
+// Premier clic vaut preuve (Simon, 2026-11-23, « c bon le test clic suffit ») : une fiche confirmée par le clic d'une personne (`confirmePar`) fait l'appel même
+// sans preuve posée ; le premier appel réussi et relu conforme POSE la preuve (jobs/actions.ts, store/reglages.ts poserPreuveDuPremierClic). Sans clic (position
+// automatique), la preuve reste exigée : l'étape passe à une personne.
+export function etapeParUnePersonne(etape: EtapeGeste, preuves: Preuves, clicHumain = false): boolean {
   const p = PREUVE_DE_L_ETAPE[etape];
-  return p !== undefined && !preuves[p];
+  return p !== undefined && !preuves[p] && !clicHumain;
+}
+// Preuve que posera l'appel de cette étape s'il réussit et que sa relecture est conforme : seulement un appel décidé par un clic, preuve absente.
+export function preuveAPoser(etape: EtapeGeste, preuves: Preuves, clicHumain: boolean): PreuvePremierAppel | null {
+  const p = PREUVE_DE_L_ETAPE[etape];
+  return p !== undefined && !preuves[p] && clicHumain ? p : null;
 }
 
 // ---------- conclusion (§5) ----------
@@ -287,6 +296,7 @@ export interface RelectureGeste {
   adresse?: { empreinteGardee: string | null; empreinteRelue: string | null; paysGarde: string | null; paysRelu: string | null };
   renvoi?: { stockSuffisant: boolean; renvoiTrouve: boolean; rechercheSure: boolean; lignesRemboursees: boolean };
   preuves: Preuves; // réglages `preuve_*` relus à l'instant (core/gestes-positions.ts), jamais une constante
+  clicHumain?: boolean; // fiche confirmée par le clic d'une personne (`confirmePar`) : la preuve absente ne retient pas l'appel (premier clic vaut preuve)
 }
 export type MotifRelecture =
   | 'porte_fermee' | 'etape_hors_geste' | 'sans_preuve' | 'nouveau_message' | 'reponse_equipe' | 'fil_humain' | 'conversation_gelee'
@@ -311,8 +321,8 @@ function shopifyAnnulable(s: FaitsShopifyGeste): Permission | null {
 export function gestePermis(r: RelectureGeste): Permission {
   if (!r.porte.ouverte) return non('porte_fermee');
   if (!ETAPES_DU_TYPE[r.type].includes(r.etape)) return non('etape_hors_geste');
-  // Preuve absente : le service ne fait pas l'appel, l'étape passe à une personne (etapeSuivante, issue `sans_preuve`).
-  if (etapeParUnePersonne(r.etape, r.preuves)) return non('sans_preuve');
+  // Preuve absente sans clic d'une personne : le service ne fait pas l'appel, l'étape passe à une personne (etapeSuivante, issue `sans_preuve`).
+  if (etapeParUnePersonne(r.etape, r.preuves, r.clicHumain === true)) return non('sans_preuve');
   if (PREMIERS_APPELS.includes(r.etape)) {
     if (r.fil.messageClienteApres) return non('nouveau_message');
     if (r.fil.reponseEquipeApres) return non('reponse_equipe');
@@ -382,7 +392,7 @@ export function constatDuSuivi(f: FaitsFuturlogGeste): 'futurlog_fait' | 'futurl
 }
 
 // ---------- déroulé (§5, §8.1, §8.4) ----------
-// `sans_preuve` : preuve du premier appel absente, l'étape Shopify passe à une personne ; `shopify_annule` : cancelledAt relu après l'annulation faite
+// `sans_preuve` : preuve du premier appel absente et aucun clic, l'étape Shopify passe à une personne ; `shopify_annule` : cancelledAt relu après l'annulation faite
 // par une personne ; `renvoi_cree` : n° de la commande de renvoi donné par une personne puis relu ; `transporteur_connu`, `colis_parti`,
 // `renvoi_expedie` : faits relus par le passage.
 export type IssueEtape =
@@ -595,20 +605,19 @@ function effetDeBase(action: ActionReglee, e: EtatReglages): { code: CodeEffet; 
         ? 'En ombre, le service ne prépare plus de nouvelle fiche ; une fiche déjà préparée agit encore au clic d’une personne.'
         : 'En ombre, le service ne prépare plus de nouvelle fiche ; une fiche déjà préparée n’agit pas tant que les envois depuis l’application sont coupés.');
     }
-    // Remboursement : sans la preuve du premier appel ou avec une version d'API non permise, le service ne rembourse jamais (remboursementPermis) ;
-    // porte « à confirmer » fermée (envois depuis l'application coupés) : « Je valide » reste possible, la personne rembourse elle-même (revue de H13).
-    if (remb && (e.preuve !== true || e.versionApiPermise !== true || !porte.ouverte)) {
+    // Remboursement : avec une version d'API non permise, le service ne rembourse jamais (remboursementPermis) ; porte « à confirmer » fermée (envois depuis
+    // l'application coupés) : « Je valide » reste possible, la personne rembourse elle-même (revue de H13). Premier clic vaut preuve (Simon, 2026-11-23) : sans
+    // preuve posée, le clic d'une personne fait le premier appel, qui pose la preuve s'il réussit et que la relecture est conforme.
+    if (remb && (e.versionApiPermise !== true || !porte.ouverte)) {
       return r('a_vous_dans_shopify', 'Préparé ; après votre validation, vous remboursez vous-même dans Shopify.');
     }
     if (!porte.ouverte) return r('clic_impossible', 'Préparé ; le clic est impossible tant que les envois depuis l’application sont coupés.');
-    if (renvoi && e.preuve !== true) {
-      return r('a_vous_dans_shopify', 'Préparé quand vous dites que Futurlog reconnaît l’erreur ; après votre clic, vous créez la commande de renvoi dans Shopify et donnez son numéro, puis le service prévient la cliente.');
-    }
-    if (renvoi) return r('apres_clic', 'Préparé quand vous dites que Futurlog reconnaît l’erreur ; le service crée le renvoi dans les minutes qui suivent votre clic, puis prévient la cliente.');
+    const premier = (remb || renvoi) && e.preuve !== true ? ' Le premier appel, réussi et relu conforme, vaut preuve du premier appel.' : '';
+    if (renvoi) return r('apres_clic', `Préparé quand vous dites que Futurlog reconnaît l’erreur ; le service crée le renvoi dans les minutes qui suivent votre clic, puis prévient la cliente.${premier}`);
     if (remb && e.perimetre === 'fiches_a_montant') {
-      return r('apres_clic', 'Préparé ; après votre validation, le service rembourse à la tournée suivante, une seule fois, toute fiche dont le montant est ferme et relu dans Shopify, même hors de ses annulations.');
+      return r('apres_clic', `Préparé ; après votre validation, le service rembourse à la tournée suivante, une seule fois, toute fiche dont le montant est ferme et relu dans Shopify, même hors de ses annulations.${premier}`);
     }
-    if (remb) return r('apres_clic', 'Préparé ; après votre validation, le service rembourse à la tournée suivante, une seule fois.');
+    if (remb) return r('apres_clic', `Préparé ; après votre validation, le service rembourse à la tournée suivante, une seule fois.${premier}`);
     return r('apres_clic', 'Préparé ; le service agit dans les minutes qui suivent votre clic.');
   }
   if (!porte.ouverte) {

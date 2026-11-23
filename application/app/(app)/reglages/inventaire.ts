@@ -373,6 +373,10 @@ const ADMINISTRATION: Entree[] = [
   // actif). L'envoi (`suite_envoi`) reste fermé par défaut ; `envoi` : administration, panneau. L'interrupteur d'un sujet (écran des flux) coupe aussi ses suites.
   interrupteurAdmin('suite_active', 'messages-suivants', 'Mesure', 'Réponses aux messages suivants (essai)',
     ouiNon('Quand une cliente répond après un e-mail du service, le service lit son message (merci, réponse attendue, relance, nouvelle demande) et prépare la suite en essai. Rien ne part.', 'Les messages suivants vont à l’équipe, comme avant.')),
+  // Actions A (2026-11-23, core/futurlog-constat.ts) : lecture de la réponse de Futurlog aux tickets F1 et F3 (colis perdu, retrouvé, livré avec preuve…), en essai
+  // (absent = actif). Aucun envoi derrière : la réponse reste à lire par l'équipe.
+  interrupteurAdmin('constat_futurlog_actif', 'reponse-futurlog-lue', 'Mesure', 'Lecture des réponses de Futurlog (essai)',
+    ouiNon('Quand Futurlog répond à une réclamation de colis, le service reconnaît sa réponse (colis perdu, retrouvé, livré avec preuve, renvoyé, adresse à corriger, documents demandés, enquête en cours) et la compte en essai. Rien ne part ; vous lisez toujours la réponse.', 'Les réponses de Futurlog ne sont plus reconnues ; vous les lisez comme avant.')),
   {
     cle: 'suite_envoi', ancre: 'messages-suivants-envoi', section: 'administration', groupe: 'Mesure', libelle: 'Envoi des réponses aux messages suivants',
     genre: 'deux_positions', equipeVoit: false, valeurs: ['ombre', 'envoi'], mots: { ombre: 'J’observe', envoi: 'Il répond seul' },

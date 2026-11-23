@@ -1,5 +1,20 @@
 # Suivi · Brow.X SAV
 
+## Actions A : le service traite un dossier de bout en bout (2026-11-23)
+
+- [x] **A1, premier clic vaut preuve** (non commité ; décision : `docs/decisions-delegation.md`, « Premier clic vaut preuve ») : annulation, remboursement et renvoi cliqués appelés sans preuve, preuve posée par le premier appel relu conforme, écart sans preuve ni rejeu ; parcours `jobs/parcours/gestes.test.ts` et `jobs/parcours/premier-clic.test.ts`.
+- [ ] **Non fait, suites nommées** :
+  - `A1-MIN-TOTAL` : `scripts/tests-base-ci.sh` : planchers et `MIN_TOTAL` (2092) remontés par addition ; suite base complète non rejouée (total réel à mesurer).
+  - `A1-RENVOI-PARCOURS` : le renvoi cliqué sans preuve (orderCreate, relecture, preuve) est prouvé sur l'exécuteur (`jobs/gestes-executeur.test.ts`), pas par un parcours de bout en bout.
+  - `A1-ALERTE-ECART` : un écart relu donne une exception à traiter (ou urgente pour le renvoi) ; aucune alerte e-mail propre au premier appel.
+- [x] **A2, lecture de la réponse de Futurlog, en ombre** (décision : « Lecture de la réponse de Futurlog aux tickets F1 et F3 ») : `core/futurlog-constat.ts`, réglage `constat_futurlog_actif`, parcours `jobs/parcours/reponse-futurlog.test.ts`.
+  - `A2-ENVOI` : aucun message ni action par constat. À faire : T67 sur perte confirmée (code du routeur, rendu, CHECK des étapes, invariant « jamais deux fois »), fiche `perte_choix` et renvoi sous `renvoi_apres_perte` après le choix de la cliente (lot B), T8 sur F3 accepté ; colis retrouvé, livré avec preuve, retour à l'expéditeur, adresse, pièces : un modèle par constat à décider avec Brow.X ; réglage d'envoi (`ombre`/`envoi`) avec ce lot.
+  - `A2-LEXIQUES-REELS` : lexiques fictifs ; à compléter sur des réponses réelles de Futurlog (lecture de `data/` interdite à ce lot), jeu d'or à constituer.
+  - `A2-SEPARATEUR` : sans séparateur réglé (défaut), rien n'est lu : la mesure reste à zéro tant que Simon ne le pose pas.
+  - `A2-GARDE-TICKET` : le filtre F1/F3 n'est atteint par aucun test (mutant survivant) : jouer une réponse lexicale sur un ticket F2 ou F6.
+  - `A2-PORTAIL` : `tickets_portail` (relevé MyFuturLog) n'est pas lu par le classifieur.
+- [ ] **A3, modèles du registre jamais émis** (`A3-MODELES`) : aucun branché. T28 contredit D-F6 (F3 sans e-mail à l'ouverture) ; T41 à T45 et T55 exigent les retours (`GetReturns`) ou la date du remboursement ; T29, T30, T31, T49, T50, T61, T62, T73 exigent une photo ou une vidéo jugée ; T52, T55, T61, T67 un choix de la cliente (lot B) ; T34, T35, T38, T40, T68, T74, T75, T77 à T85 une question d'information non classée ; T46, T56, T57, T60, T65 un fait d'argent ou de transport non lu.
+
 ## Suites des conversations (SUITES, S0 à S3, directives de Simon du 2026-11-23)
 
 - [x] **Fait, en ombre seulement** (non commité ; décision : `docs/decisions-delegation.md`, « Suites des conversations ») : S0 (suite seule, menace sur la suite seule, avocat borné), S1 (`core/suite.ts`, migration 0063), S2 (classifieur de suite, jeu d'injection, jeu d'or synthétique), S3 (routeur, fusion `fusion_deux_demandes`, reprise de la conversation par la suite), six réglages dans la page Réglages, parcours `jobs/parcours/suites.test.ts`.

@@ -73,8 +73,11 @@ export function modeRemboursement(
   if ((f.detail ?? null) !== null) return 'rendue';
   const lie = f.gesteId !== null;
   if (!ficheDansLePerimetre(perimetreAffiche(r), f) || !(f.filConnu ?? lie)) return 'personne';
-  if (!REGLES_EXECUTABLES.includes(f.regle as RegleRemboursement) || v('preuve_refundcreate') !== 'oui' || !versionApiPermise(versionApi)) return 'personne';
+  if (!REGLES_EXECUTABLES.includes(f.regle as RegleRemboursement) || !versionApiPermise(versionApi)) return 'personne';
   if (f.montantProposeCentimes === null) return 'personne'; // montant absent : l'exécuteur la rend à une personne
+  // Premier clic vaut preuve (Simon, 2026-11-23) : sans preuve posée, « Je valide » fait le premier remboursement (position « à confirmer ») ; le service ne
+  // rembourse seul (automatique, sans clic) qu'avec la preuve posée (core/remboursement.ts remboursementPermis).
+  const preuve = v('preuve_refundcreate') === 'oui';
   const position = v('geste_remboursement');
   if (position !== 'coupe' && position !== 'confirme' && position !== 'auto') return 'personne';
   const mode = v('mode_cron');
@@ -89,10 +92,10 @@ export function modeRemboursement(
     : plafondRemboursement(f.montantProposeCentimes, plafonds, 0) === null;
   const vu = (f.valideePar ?? null) !== null;
   const seul = cheminRemboursement(position, false, porte);
-  if (!vu && seul.ouverte && seul.position === 'auto' && dansLesPlafonds) return 'service_seul';
+  if (preuve && !vu && seul.ouverte && seul.position === 'auto' && dansLesPlafonds) return 'service_seul';
   const clic = cheminRemboursement(position, true, porte);
   if (clic.ouverte && clic.position === 'confirme') return 'service_au_clic';
-  if (clic.ouverte && clic.position === 'auto' && dansLesPlafonds) return 'service_seul';
+  if (preuve && clic.ouverte && clic.position === 'auto' && dansLesPlafonds) return 'service_seul';
   return 'personne';
 }
 // PD-REMBOURSEMENT-AUTO (2026-11-23) : la fiche dit « bloqué : limite non fixée » quand la position est automatique, que la fiche serait remboursée
@@ -111,8 +114,9 @@ export function plafondNonFixe(
   const fixe = (k: string): boolean => { const x = v(k); return x !== null && x !== 'aucun' && /^\d+$/.test(x); };
   return !fixe('remboursement_auto_max_centimes') || !fixe('remboursement_auto_max_jour_centimes');
 }
-// Revue H13 (M12) : « Ce que je vais faire » d'une annulation suit les réglages lus à l'affichage : qui annule dans Shopify (preuve du premier
-// orderCancel posée : le service ; absente : une personne), et qui rembourse (position du remboursement, même règle que la fiche de remboursement).
+// Revue H13 (M12) : « Ce que je vais faire » d'une annulation suit les réglages lus à l'affichage : qui annule dans Shopify, et qui rembourse (position du
+// remboursement, même règle que la fiche de remboursement). Premier clic vaut preuve (Simon, 2026-11-23) : une fiche cliquée est annulée par le service même
+// sans preuve posée ; seule l'annulation automatique sans clic attend la preuve, sinon une personne annule dans Shopify.
 export interface SuiteAnnulation { annulation: 'service' | 'personne'; remboursement: 'coupe' | Exclude<ModeRemboursement, 'rendue'> }
 export function suiteAnnulation(
   r: Readonly<Record<string, { effective: string | null } | undefined>>, m: { arret: boolean; actif: boolean }, versionApi: string | null,
@@ -120,7 +124,7 @@ export function suiteAnnulation(
   const position = r.geste_remboursement?.effective ?? null;
   const mode = modeRemboursement({ gesteId: 0, regle: 'annulation_avant_expedition' }, r, m, versionApi);
   return {
-    annulation: r[CLES_PREUVES.ordercancel]?.effective === 'oui' ? 'service' : 'personne',
+    annulation: r[CLES_PREUVES.ordercancel]?.effective === 'oui' || (r.geste_annulation?.effective ?? 'confirme') !== 'auto' ? 'service' : 'personne',
     remboursement: position === null || position === 'coupe' ? 'coupe' : mode === 'rendue' ? 'personne' : mode,
   };
 }

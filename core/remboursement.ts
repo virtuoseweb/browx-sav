@@ -2,7 +2,7 @@
 // version 1 » et « Série 4 · Règles d'argent, e-mail 19 »). Fonctions PURES : liste fermée des règles de montant, calcul du montant proposé en
 // centimes, conclusion « un remboursement est dû » sur des faits en codes, contrôle du motif de refus. H13 (2026-11-20) : le remboursement a sa propre
 // position (`geste_remboursement`, core/gestes-positions.ts ; absente = validation par une personne, comportement d'avant) ; le service ne rembourse
-// lui-même que si `remboursementPermis` (ci-dessous) l'accepte : preuve du premier appel posée, version d'API, relecture juste avant, plafonds, et une
+// lui-même que si `remboursementPermis` (ci-dessous) l'accepte : preuve du premier appel posée (ou « Je valide » cliqué : premier clic vaut preuve), version d'API, relecture juste avant, plafonds, et une
 // fiche dans le périmètre réglé (`remboursement_perimetre`, défaut : née d'une annulation faite par le service). Aucun appel d'écriture dans ce module.
 // Isolement : ce module n'est importé ni par core/route.ts ni par core/moteur.ts (il n'entre pas dans la version du routeur, jobs/passage.ts
 // fichiersDeVersion) ; il lit seulement le lexique (core/route/lexiques.ts lire) pour la demande de remboursement.
@@ -323,11 +323,12 @@ export type RefusRemboursement =
 export type PermissionRemboursement = { permis: true; centimes: number; gateway: string; parentId: string } | { permis: false; code: RefusRemboursement };
 
 // Relecture juste avant refundCreate (§5.3) : tout écart arrête, la fiche reste à une personne avec le code. Ordre : réglages, fiche, faits relus,
-// plafonds (automatique seulement). La position « confirmé » sans preuve n'appelle jamais : la personne rembourse dans Shopify (comportement d'avant).
+// plafonds (automatique seulement). Premier clic vaut preuve (Simon, 2026-11-23) : en position « confirmé », « Je valide » cliqué fait l'appel même sans preuve
+// posée (le premier remboursement réussi, hausse relue égale au montant, la pose : jobs/actions.ts) ; sans clic, ou en automatique, la preuve reste exigée.
 export function remboursementPermis(e: EntreeRemboursement): PermissionRemboursement {
   const non = (code: RefusRemboursement): PermissionRemboursement => ({ permis: false, code });
   if (e.position === 'coupe') return non('position_coupee');
-  if (!e.preuve) return non('sans_preuve');
+  if (!e.preuve && !(e.position === 'confirme' && e.clicDonne)) return non('sans_preuve');
   if (!versionApiPermise(e.versionApi)) return non('version_api');
   const f = e.fiche;
   if (f.etat !== 'a_valider' && f.etat !== 'a_faire_shopify') return non('etat_fiche');

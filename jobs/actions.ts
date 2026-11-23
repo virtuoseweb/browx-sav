@@ -54,8 +54,10 @@
 // invalide), jamais un repli vers le fichier. L'empreinte du contenu rendu est posée avec l'intention `prevu` (envois.modele_empreinte).
 import { estCodeNouveau, fichierDuModele, fichierMessage, lirePiece, rendreMessageDe, rendreNouveauDe, rendreTicketDe, sourceFichiers, ErreurModele } from '../core/modeles.ts';
 import type { CodeNouveau } from '../core/catalogue-modeles.ts';
-import { CLES_GESTES, PREPARE_PAR_SERVICE, articlesManquants, articlesRenvoyes, conclureRenvoi, constatDuSuivi, etapeInitiale, etapeSuivante, gestePermis, leveeDuGesteConclu, lignesDuRenvoi, nomTransporteur, porteReponseGeste, positionDeValeur, preparationReelle, renvoiMainConforme, reponseDuRenvoi } from '../core/gestes.ts';
-import type { ConstatGeste, DetailClos, EtapeGeste, EtatGeste, FaitsFuturlogGeste, FaitsShopifyGeste, FilRelu, IssueEtape, LigneRenvoi, PlafondsGeste, PorteReponse, PositionGeste, PositionFiche, Preuves, Suite, TypeGeste } from '../core/gestes.ts';
+import { CLES_GESTES, PREPARE_PAR_SERVICE, articlesManquants, articlesRenvoyes, conclureRenvoi, constatDuSuivi, etapeInitiale, etapeSuivante, gestePermis, leveeDuGesteConclu, lignesDuRenvoi, nomTransporteur, porteReponseGeste, positionDeValeur, preparationReelle, preuveAPoser, renvoiMainConforme, reponseDuRenvoi } from '../core/gestes.ts';
+import type { ConstatGeste, DetailClos, EtapeGeste, EtatGeste, FaitsFuturlogGeste, FaitsShopifyGeste, FilRelu, IssueEtape, LigneRenvoi, PlafondsGeste, PorteReponse, PositionGeste, PositionFiche, PreuvePremierAppel, Preuves, Suite, TypeGeste } from '../core/gestes.ts';
+import { poserPreuveDuPremierClic } from '../store/reglages.ts';
+import type { IssuePreuveClic } from '../store/reglages.ts';
 import { CLE_RELANCE_CLIENTE, CLE_REPONSE_RECLAMATION, deuxPositionsDeValeur } from '../core/gestes-positions.ts';
 import { estCodeRelance } from '../core/conversation.ts';
 import { CLES_PREUVES, CLE_DISJONCTEUR_GESTES, CLE_GESTE_REMBOURSEMENT, CLE_REMBOURSEMENT_PERIMETRE, disjoncteurGestesOuvert, perimetreRemboursementDeValeur, plafondActionDeValeur, preuveDeValeur } from '../core/gestes-positions.ts';
@@ -459,6 +461,9 @@ export interface DepotGestes {
   // Lot V3a (h12/auto-validations.md D-V3a) : constats lus dans les e-mails de Futurlog (store/constats-lus.ts appliquerConstatsLus) : renvoi préparé ou constat d'adresse posé par le
   // service à la place d'une personne, sous `constat_lu_futurlog` = `oui` et `mode_cron` = `envoi` ; sinon exception `mail_futurlog_a_lire`. Toujours posée par depotGestesReel ; absente : rien.
   appliquerConstatsLus?(): Promise<BilanConstatsLus>;
+  // Premier clic vaut preuve (Simon, 2026-11-23) : preuve du premier appel posée après un appel décidé par un clic, réussi et relu conforme (store/reglages.ts
+  // poserPreuveDuPremierClic : `oui` sur une clé absente seulement, journal avec l'auteur du clic).
+  poserPreuve(preuve: PreuvePremierAppel, auteur: string): Promise<IssuePreuveClic>;
 }
 export interface OutilsGestes {
   commande(numero: string): Promise<CommandeGeste | null>; // lecture Shopify du geste (connectors/shopify-ecriture.ts lireCommandeGeste)
@@ -1677,6 +1682,19 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     };
   }
 
+  // Premier clic vaut preuve (Simon, 2026-11-23) : après un appel décidé par le clic d'une personne, réussi et relu conforme, la preuve du premier appel est
+  // posée avec l'auteur du clic. Sans auteur (aucun clic) : rien. Une erreur d'écriture n'annule rien de ce qui est fait : la preuve reste absente, le clic
+  // suivant refera un premier appel.
+  async function poserPreuveDuClic(g: Gestes, preuve: PreuvePremierAppel, auteur: string | null): Promise<void> {
+    if (auteur === null) return;
+    try {
+      const i = await g.depot.poserPreuve(preuve, auteur);
+      compter(`preuve_${preuve}_${i}`);
+      if (i === 'posee') journal(`preuve du premier appel ${preuve} posée au clic d'une personne`);
+    } catch {
+      compter(`preuve_${preuve}_non_posee`);
+    }
+  }
   async function issueGeste(g: Gestes, geste: GesteAExecuter, i: Omit<IssueGeste, 'geste'>): Promise<void> {
     const change = await g.depot.issue({ ...i, geste: { id: geste.id, etat: geste.etat, etape: geste.etape } });
     if (i.exception !== undefined) {
@@ -1877,8 +1895,9 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       } : {}),
       ...(renvoi === null ? {} : { renvoi: renvoi.relu }),
       preuves: r.preuves,
+      clicHumain: geste.confirmePar !== null, // premier clic vaut preuve : une fiche cliquée appelle même sans preuve posée
     });
-    // Preuve du premier appel absente (H13) : l'étape Shopify passe à une personne, rien n'est appelé.
+    // Preuve du premier appel absente, sans clic (H13, position automatique) : l'étape Shopify passe à une personne, rien n'est appelé.
     if (!permis.permis) {
       const motif = permis.motif;
       if (motif === 'sans_preuve') return issueGeste(g, geste, { apres: etapeSuivante(etape, 'sans_preuve') });
@@ -1934,6 +1953,30 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     if (issue.issue === 'ok') {
       await g.depot.noterResultat(geste.id, 'ordercreate', issue.valeur.numero);
       compter('geste_renvoi_cree');
+      // Premier clic vaut preuve : premier orderCreate décidé par un clic, preuve absente ; le renvoi créé est relu (même contrôle qu'un renvoi donné par une
+      // personne : existe, non annulé, 0,00, même client, articles). Conforme : preuve posée. Écart ou lecture en échec : AUCUNE preuve, rien rejoué, geste
+      // `ambigu` avec son n°, exception urgente, aucune T47 (une personne vérifie le renvoi dans Shopify).
+      if (preuveAPoser('ordercreate', r.preuves, geste.confirmePar !== null) !== null) {
+        const numero = issue.valeur.numero;
+        let ecart: string | null;
+        try {
+          const cree = await g.outils.commande(numero);
+          ecart = renvoiMainConforme({ numero: commande.numero, client: commande.client },
+            cree === null ? null : { numero: cree.numero, annulee: cree.annulee, totalPaye: cree.totalPaye, client: cree.client, skus: (cree.lignes ?? []).map((l) => l.sku) },
+            geste.lignes ?? []);
+        } catch (e) {
+          if (e instanceof ErreurAuthShopify) throw e;
+          ecart = 'lecture';
+        }
+        if (ecart !== null) {
+          compter(`geste_renvoi_relu_${ecart}`);
+          journal(`geste ${geste.id} (fil ${hacherId(geste.filId)}) : premier orderCreate relu non conforme (${ecart}), preuve non posée, jamais rejoué`);
+          return issueGeste(g, geste, {
+            apres: { etape: null, etat: 'ambigu', detail: 'ordercreate_ambigu', commandeRenvoi: numero }, exception: exceptionGeste(geste, 'renvoi_relu_non_conforme', true),
+          });
+        }
+        await poserPreuveDuClic(g, 'ordercreate', geste.confirmePar);
+      }
       return issueGeste(g, geste, { apres: { ...etapeSuivante('ordercreate', 'accepte'), commandeRenvoi: issue.valeur.numero }, reponse: ligneReponse(geste, reponseDuRenvoi(geste), null, g.passageId) });
     }
     await g.depot.noterResultat(geste.id, 'ordercreate', issue.issue === 'refuse' ? 'refuse' : 'ambigu');
@@ -2088,6 +2131,9 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     const deja = centimesDe(c.dejaRembourse);
     const suite = apresAnnulation(c.financier);
     const motif = deja === null || deja > 0 ? 'rembourse_par_annulation' : suite === 'paiement_libere' ? 'paiement_libere' : suite === 'equipe' ? 'statut_financier_inattendu' : null;
+    // Premier clic vaut preuve : orderCancel fait par le SERVICE (job relu), commande relue annulée sans rien remboursé (payée, ou paiement libéré) : la preuve
+    // d'orderCancel sans remboursement est posée avec l'auteur du clic. Une annulation faite à la main (`shopify_annule`) ou un écart d'argent ne pose rien.
+    if (issue === 'job_fini' && c.annulee && (motif === null || motif === 'paiement_libere')) await poserPreuveDuClic(g, 'ordercancel', geste.confirmePar);
     // Revue H13 (M8) : l'issue « fait » porte ce qui suit l'annulation (`detail`), pour que la fiche dise vrai : remboursé par effet de bord,
     // paiement libéré, statut inattendu, ou remboursement à faire à la main (position coupée, lue AVANT d'écrire l'issue).
     if (motif !== null) {
@@ -2270,6 +2316,8 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     await g.depot.issueRemboursement(f.id, { statut: 'fait', refundId: issue.valeur.refundId, differenceCentimes: hausse }, 'rembourse_en_cours',
       hausse === permis.centimes ? undefined : exceptionFiche(f, 'montant_different', true));
     compter('remboursement_fait');
+    // Premier clic vaut preuve : remboursement fait au clic « Je valide » sans preuve posée, hausse relue égale au montant : preuve de refundCreate posée.
+    if (!r.preuve && hausse === permis.centimes) await poserPreuveDuClic(g, 'refundcreate', f.valideePar);
   }
 
   async function traiterRemboursements(g: Gestes): Promise<void> {
@@ -2839,6 +2887,7 @@ export function depotGestesReel(db: Db, passageId: number, versionRouteur: strin
   return {
     suivreReclamations: () => suivreReclamationsLivrees(db, { passageId, versionRouteur }),
     appliquerConstatsLus: () => appliquerConstatsLus(db, { passageId, versionRouteur }),
+    poserPreuve: (preuve, auteur) => poserPreuveDuPremierClic(db, preuve, auteur),
     aExecuter: () => gestesAExecuter(db),
     async reglages(type) {
       const [p] = await requeteParametre(db, CLES_GESTES[type]);

@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import {
   CONSTATS_CLIC, CONSTATS_GESTE, ETAPES_GESTE, ETATS_GESTE, ETATS_OUVERTS_GESTE, VOIES_GESTE, articlesRenvoyes, conclureGeste, conclureRenvoi, constatDuSuivi,
-  PHRASE_CONSTAT_LU, effetReel, etapeInitiale, etapeParUnePersonne, etapeSuivante, gestePermis, lignesDuRenvoi, plafondsPermis, porteReponseGeste, preparationReelle,
+  PHRASE_CONSTAT_LU, effetReel, etapeInitiale, etapeParUnePersonne, preuveAPoser, etapeSuivante, gestePermis, lignesDuRenvoi, plafondsPermis, porteReponseGeste, preparationReelle,
   nomTransporteur, renvoiMainConforme, leveeDuGesteConclu, PREPARE_PAR_CONSTAT_LU, PREPARE_PAR_SERVICE, articlesManquants, reponseDuRenvoi,
 } from './gestes.ts';
 import type { LigneOrigine } from './gestes.ts';
@@ -426,6 +426,21 @@ describe('preuves du premier appel (H13 V3) : réglages, jamais une fermeture', 
     for (const e of ETAPES_GESTE) assert.equal(etapeParUnePersonne(e, TOUTES), false, e);
     assert.deepEqual(ETAPES_GESTE.filter((e) => etapeParUnePersonne(e, AUCUNE_PREUVE)), ['ordercancel_apres_f6', 'ordercreate']);
   });
+  it('premier clic vaut preuve (Simon, 2026-11-23) : fiche cliquée, preuve absente : permis, et la preuve à poser est nommée ; sans clic : `sans_preuve` comme avant', () => {
+    const r6 = { etape: 'ordercancel_apres_f6' as const, futurlog: { etat: 6, colis: false } };
+    assert.equal(permis(relecture({ ...r6, preuves: AUCUNE_PREUVE, clicHumain: true })), 'permis');
+    assert.equal(permis(relecture({ ...r6, preuves: AUCUNE_PREUVE, clicHumain: false })), 'sans_preuve');
+    const rc = { type: 'renvoi' as const, etape: 'ordercreate' as const, renvoi: { stockSuffisant: true, renvoiTrouve: false, rechercheSure: true, lignesRemboursees: false } };
+    assert.equal(permis(relecture({ ...rc, preuves: AUCUNE_PREUVE, clicHumain: true })), 'permis');
+    // Le clic ne lève que la preuve : les autres relectures arrêtent toujours.
+    assert.equal(permis(relecture({ ...rc, preuves: AUCUNE_PREUVE, clicHumain: true, renvoi: { ...rc.renvoi, stockSuffisant: false } })), 'stock');
+    assert.equal(permis(relecture({ ...r6, preuves: AUCUNE_PREUVE, clicHumain: true, futurlog: { etat: 1, colis: false } })), 'etat_change');
+    assert.equal(preuveAPoser('ordercancel_apres_f6', AUCUNE_PREUVE, true), 'ordercancel');
+    assert.equal(preuveAPoser('ordercreate', AUCUNE_PREUVE, true), 'ordercreate');
+    assert.equal(preuveAPoser('ordercreate', AUCUNE_PREUVE, false), null, 'sans clic : rien à poser (aucun appel)');
+    assert.equal(preuveAPoser('ordercreate', TOUTES, true), null, 'déjà posée');
+    assert.equal(preuveAPoser('ticket_f6', AUCUNE_PREUVE, true), null, 'F6 et F7 ne dépendent d\'aucune preuve');
+  });
   it('étape faite par une personne : orderCancel → annulation dans Shopify à la main ; orderCreate → renvoi créé à la main, puis expédition', () => {
     assert.deepEqual(etapeSuivante('ordercancel_apres_f6', 'sans_preuve'), { etape: 'annulation_shopify_main', etat: 'confirme' });
     assert.deepEqual(etapeSuivante('annulation_shopify_main', 'shopify_annule'), { etape: null, etat: 'fait' });
@@ -540,10 +555,12 @@ describe('effetReel (H13 §3.3) : la phrase de la page dit ce qui se passe vraim
     assert.equal(code('annulation', { position: 'confirme', modeCron: 'ombre' }), 'ombre');
     assert.equal(code('reponse_base', { position: 'confirme', modeCron: 'ombre' }), 'apres_clic');
   });
-  it('à confirmer : clic impossible sans envoi depuis l’application ; remboursement sans preuve = à vous dans Shopify', () => {
+  it('à confirmer : clic impossible sans envoi depuis l’application ; remboursement sans preuve : le clic fait le premier appel (premier clic vaut preuve)', () => {
     assert.equal(code('renvoi', { position: 'confirme' }), 'apres_clic');
     assert.equal(code('renvoi', { position: 'confirme', envoiManuelActif: false }), 'clic_impossible');
-    assert.equal(code('remboursement', { position: 'confirme', preuve: false }), 'a_vous_dans_shopify');
+    assert.equal(code('remboursement', { position: 'confirme', preuve: false }), 'apres_clic');
+    assert.match(effetReel('remboursement', { ...OUVERT, position: 'confirme', preuve: false }).phrase, /premier appel, réussi et relu conforme, vaut preuve/);
+    assert.doesNotMatch(effetReel('remboursement', { ...OUVERT, position: 'confirme' }).phrase, /vaut preuve/, 'preuve posée : rien de plus');
     assert.equal(code('remboursement', { position: 'confirme' }), 'apres_clic');
     // Revue de H13 : remboursement, envois depuis l'application coupés : « Je valide » reste possible, la personne rembourse (rembourserUne : porte fermée) ;
     // version d'API non permise : jamais le service ; « à la tournée suivante », jamais « dans les minutes ».
@@ -611,8 +628,9 @@ describe('effetReel (H13 §3.3) : la phrase de la page dit ce qui se passe vraim
     assert.equal(code('reponse_base', { position: 'auto', plafondJour: null, plafondIa: 'ok' }), 'auto_sans_plafond', 'plafond propre à l\'automatique absent');
     assert.equal(code('remboursement', { position: 'auto', plafondIa: 'aucun' }), 'auto', 'le plafond IA ne lit que la base');
   });
-  it('H13, fin : renvoi : preuve absente = la personne crée la commande dans Shopify ; plafonds incomplets = rien seul ; né du constat, même en ombre', () => {
-    assert.equal(code('renvoi', { position: 'confirme', preuve: false }), 'a_vous_dans_shopify');
+  it('H13, fin : renvoi : preuve absente = le clic fait le premier appel ; plafonds incomplets = rien seul ; né du constat, même en ombre', () => {
+    assert.equal(code('renvoi', { position: 'confirme', preuve: false }), 'apres_clic');
+    assert.match(effetReel('renvoi', { ...OUVERT, position: 'confirme', preuve: false }).phrase, /vaut preuve du premier appel/);
     assert.equal(code('renvoi', { position: 'confirme', modeCron: 'ombre' }), 'apres_clic', 'la fiche naît d’un constat, pas du passage');
     assert.equal(code('renvoi', { position: 'auto', preuve: false }), 'auto_sans_preuve');
     assert.equal(code('renvoi', { position: 'auto', plafondsRenvoiComplets: false }), 'auto_sans_plafond');

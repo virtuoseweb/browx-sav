@@ -56,9 +56,10 @@ export function deuxPositionsDeValeur(cle: string, brute: string | null): Positi
 // H13, fin : plus aucune position automatique refusée par le code. Chaque action que l'administration met en automatique a son exécuteur
 // (jobs/actions.ts : annulation, adresse, renvoi, remboursement, réponse tirée de la base) ; ce qui la retient encore est un réglage visible.
 
-// Preuves du premier appel réel (S-6) : réglages d'ADMINISTRATION, absents = non acquis. Simon les pose lui-même dans /reglages après son premier appel
-// sur la boutique de développement ; jamais un test sur une vraie base, ni un script, ni une migration (store/db.ts requeteEcrireParametre les refuse).
-// Absente, l'étape Shopify correspondante est faite par une personne sur la fiche ; posée, le service la fait.
+// Preuves du premier appel réel (S-6) : réglages d'ADMINISTRATION, absents = non acquis. Simon les pose dans /reglages, ou le premier appel du service
+// décidé par un clic, réussi et relu conforme, les pose (premier clic vaut preuve, Simon 2026-11-23 : store/reglages.ts poserPreuveDuPremierClic, jamais
+// par-dessus un « non ») ; jamais un test sur une vraie base, ni un script, ni une migration (store/db.ts requeteEcrireParametre les refuse).
+// Absente et sans clic, l'étape Shopify correspondante est faite par une personne sur la fiche ; posée, le service la fait aussi en automatique.
 export const CLES_PREUVES = {
   ordercancel: 'preuve_ordercancel_sans_remboursement',
   ordercreate: 'preuve_ordercreate_jeton',

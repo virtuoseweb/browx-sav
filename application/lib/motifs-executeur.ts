@@ -143,6 +143,7 @@ const COMPLETS: Record<string, string> = {
   geste_renvoi_main_non_conforme_sans_client: 'Commande d’origine sans compte client : vérifiez le renvoi',
   geste_renvoi_main_non_conforme_client: 'Renvoi donné pour une autre cliente : numéro redemandé',
   geste_renvoi_main_non_conforme_articles: 'Renvoi donné sans les articles demandés : numéro redemandé',
+  geste_renvoi_relu_non_conforme: 'Renvoi du service non conforme : vérifiez dans Shopify', // premier renvoi du service (premier clic vaut preuve) relu non conforme
   geste_rembourse_par_annulation: 'Annulée, mais Shopify indique un remboursement : vérifiez',
   geste_paiement_libere: 'Annulée, paiement non encaissé : rien à rembourser',
   geste_statut_financier_inattendu: 'Annulée, paiement illisible : regardez le remboursement',

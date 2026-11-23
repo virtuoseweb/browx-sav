@@ -8,6 +8,8 @@ import type { DepotEnquete, DossierAEnqueter, SortieEnquete } from '../core/enqu
 import { CLE_INTERRUPTEUR, MODELE_ENQUETE } from '../core/enquete.ts';
 import { CLE_SEPARATEUR, STATUTS_CONSTAT, STATUTS_FORMULE, cleFormules, formulesDeValeur, separateurDeValeur, statutRetenu } from '../core/futurlog-mail.ts';
 import type { FormulesFuturlog, ReglagesMailFuturlog, SectionLue, StatutMailFuturlog } from '../core/futurlog-mail.ts';
+import { CLE_CONSTAT_FUTURLOG, TICKETS_CONSTAT_FUTURLOG, constatFuturlogOuvertDeValeur } from '../core/futurlog-constat.ts';
+import type { ConstatFuturlog } from '../core/futurlog-constat.ts';
 import { exceptionHorsRouteur } from '../jobs/entree.ts';
 import { constatLuOuvert } from './constats-lus.ts';
 import { ecrireDecision, requeteParametre } from './db.ts';
@@ -131,7 +133,7 @@ export async function dossierDuTicketFuturlog(db: Pick<Db, 'selectDistinct'>, ti
 }
 
 export async function rattacherMailFuturlog(
-  db: Db, m: { ticket: string; statut: StatutMailFuturlog; section?: SectionLue; messageGmail: string; recuLe: number },
+  db: Db, m: { ticket: string; statut: StatutMailFuturlog; section?: SectionLue; messageGmail: string; recuLe: number; constat?: Exclude<ConstatFuturlog, 'autre'> },
   ctx: { passageId: number; versionRouteur: string; compter?: (nom: string) => void },
 ): Promise<IssueRattachement> {
   const lu = await dossierDuTicketFuturlog(db, m.ticket);
@@ -153,6 +155,15 @@ export async function rattacherMailFuturlog(
     if (ecrits.length === 0) return 'deja_rattache' as const;
     if (statut === 'resolue') await mailFuturlogResolu(tx, dossierId, ecrits[0]!.id, new Date(m.recuLe));
     if (statut === 'recue' || t === undefined) return 'rattache' as const;
+    // Actions A, lecture de la réponse Futurlog (core/futurlog-constat.ts), en ombre seulement : sur un ticket F1 ou F3, hors premier mail du ticket (l'accusé
+    // recopie le texte du ticket créé par le service), le constat reconnu est compté `constat_futurlog_aurait_<constat>` ; rien d'autre ne change, la réponse
+    // reste à lire par l'équipe (exception ci-dessous). Aucun envoi ni action n'existe encore pour ces constats (suite A2-ENVOI).
+    if (m.constat !== undefined && (TICKETS_CONSTAT_FUTURLOG as readonly string[]).includes(t.codeAction)
+      && constatFuturlogOuvertDeValeur((await requeteParametre(tx, CLE_CONSTAT_FUTURLOG))[0]?.valeur ?? null)) {
+      const [anterieur] = await tx.select({ id: mailsFuturlog.id }).from(mailsFuturlog)
+        .where(and(eq(mailsFuturlog.ticketFuturlog, m.ticket), eq(mailsFuturlog.dossierId, dossierId), sql`${mailsFuturlog.id} <> ${ecrits[0]!.id}`)).limit(1);
+      if (anterieur !== undefined) aurait = `constat_futurlog_aurait_${m.constat}`;
+    }
     if ((STATUTS_CONSTAT as readonly string[]).includes(statut)) {
       if (await constatLuOuvert(tx)) return 'rattache_constat' as const;
       aurait = `constat_lu_aurait_${statut}`;

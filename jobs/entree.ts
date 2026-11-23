@@ -95,6 +95,8 @@ import { PIECE_MIN_KO, partNonLatine, remerciementSeul } from '../core/route.ts'
 import { CONVERSATION_INITIALE, RELANCE_DE, apresEnvoi, apresReponse, auReposPourFormule, conversationLue, echeancesSimulees, repriseDuNumero } from '../core/conversation.ts';
 import type { Delais, EtatConversation, RefusEnvoi } from '../core/conversation.ts';
 import { SANS_REGLAGE, lireCorpsFuturlog } from '../core/futurlog-mail.ts';
+import { constatDuCorps } from '../core/futurlog-constat.ts';
+import type { ConstatFuturlog } from '../core/futurlog-constat.ts';
 import type { ReglagesMailFuturlog, SectionLue, StatutMailFuturlog } from '../core/futurlog-mail.ts';
 import { estJourOuvre, partiesParis } from '../core/route/calendrier.ts';
 import { chiffres, formaterNumero, numerosStricts } from '../core/route/numero.ts';
@@ -624,7 +626,7 @@ export const DOMAINE_FUTURLOG = 'futurlog.zendesk.com';
 // `section` (lot A2) : où la formule a été cherchée ; le magasin en tire le statut retenu selon le code du ticket (statutRetenu : F2 et F7 restent
 // `autre` tant que le séparateur de l'historique n'est pas réglé).
 export type MailFuturlog =
-  | { type: 'lu'; ticket: string; statut: StatutMailFuturlog; section: SectionLue; messageGmail: string; recuLe: number }
+  | { type: 'lu'; ticket: string; statut: StatutMailFuturlog; section: SectionLue; messageGmail: string; recuLe: number; constat?: Exclude<ConstatFuturlog, 'autre'> }
   | { type: 'ecarte'; raison: 'non_authentifie' | 'sans_marqueur' | 'sans_ticket' | 'ticket_ambigu' };
 
 // null : le message ne vient pas du domaine Futurlog (il n'est pas un e-mail de suivi de ticket). `r` : formules et séparateur réglés (store/enquetes.ts
@@ -633,7 +635,10 @@ export function lireMailFuturlog(m: MessageGmail, r: ReglagesMailFuturlog = SANS
   if (domaineDe(m.de.adresse) !== DOMAINE_FUTURLOG) return null;
   if (!authentifieParGoogle(m, DOMAINE_FUTURLOG)) return { type: 'ecarte', raison: 'non_authentifie' };
   const l = lireCorpsFuturlog(m.texte, r);
-  return l.type === 'ecarte' ? l : { type: 'lu', ticket: l.ticket, statut: l.statut, section: l.section, messageGmail: m.id, recuLe: m.date };
+  if (l.type === 'ecarte') return l;
+  // Actions A, lecture de la réponse Futurlog (core/futurlog-constat.ts) : constat du dernier commentaire, porté seulement s'il est reconnu (le corps n'est jamais gardé).
+  const constat = constatDuCorps(m.texte, r.separateur);
+  return { type: 'lu', ticket: l.ticket, statut: l.statut, section: l.section, messageGmail: m.id, recuLe: m.date, ...(constat !== null && constat !== 'autre' ? { constat } : {}) };
 }
 
 // Rejeu (jobs/passage.ts --rejeu) : le fil tel qu'au moment du message de la cliente, coupé avant le premier message de

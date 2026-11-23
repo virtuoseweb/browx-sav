@@ -159,6 +159,7 @@ export const LIBELLES_CONNAISSANCE: Record<string, string> = {
   modeles_appris_actifs: 'Modèles appris proposés au service (essai)',
   modeles_appris_max: 'Modèles appris par sujet',
   suite_active: 'Réponses aux messages suivants (essai)',
+  constat_futurlog_actif: 'Lecture des réponses de Futurlog (essai)',
   suite_envoi: 'Envoi des réponses aux messages suivants',
   suite_tours_max: 'Réponses du service par conversation',
   suite_levee_moteur: 'Choix de l’IA sur les messages suivants (essai)',
@@ -199,7 +200,7 @@ function valeur(cle: string, v: string): string {
   if (cle === 'redaction_max_jour') return /^\d+$/.test(v) ? `${v} par jour` : v;
   if (cle === 'modeles_appris_actifs') return v === 'oui' ? 'proposés' : v === 'non' ? 'retirés' : v;
   if (cle === 'modeles_appris_max') return /^\d+$/.test(v) ? `${v} par sujet` : v;
-  if (cle === 'suite_active' || cle === 'suite_levee_moteur' || cle === 'suite_levee_redaction' || cle === 'suite_fusion_active') return v === 'oui' ? 'ouvert' : v === 'non' ? 'coupé' : v;
+  if (cle === 'constat_futurlog_actif' || cle === 'suite_active' || cle === 'suite_levee_moteur' || cle === 'suite_levee_redaction' || cle === 'suite_fusion_active') return v === 'oui' ? 'ouvert' : v === 'non' ? 'coupé' : v;
   if (cle === 'suite_envoi') return v === 'envoi' ? 'il répond seul' : v === 'ombre' ? 'j’observe' : v;
   if (cle === 'suite_tours_max') return /^\d+$/.test(v) ? `${v} au plus` : v;
   if (cle === 'brouillons_ouverts') return v === '' ? 'aucun' : v.split(',').join(', '); // codes de modèles, jamais une donnée de cliente
@@ -231,6 +232,8 @@ function issue(motif: string | null): string | null {
   const mesure = /^panneau;mesure:(\d+)\/(\d+)\/(\d+)$/.exec(motif);
   if (mesure !== null) return `panneau confirmé, mesure : ${mesure[1]} jugées, ${mesure[2]} accords, ${mesure[3]} désaccord${mesure[3] === '0' || mesure[3] === '1' ? '' : 's'} grave${mesure[3] === '0' || mesure[3] === '1' ? '' : 's'}`;
   if (motif === 'demande') return 'issue non notée';
+  // Premier clic vaut preuve (store/reglages.ts MOTIF_PREMIER_CLIC) : preuve posée par le premier appel du service, réussi et relu conforme.
+  if (motif === 'premier_clic') return 'premier appel du service réussi et relu conforme, au clic';
   if (motif === MOTIF_RETOUR_FICHIER) return 'retour au fichier du dépôt';
   const version = /^retour_version_(\d+)$/.exec(motif)?.[1];
   if (version !== undefined) return `retour à une version antérieure (n° ${version})`;

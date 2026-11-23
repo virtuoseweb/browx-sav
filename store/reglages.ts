@@ -7,6 +7,7 @@
 // disjoncteur ouvert, plafond baissé) est permis à toute adresse autorisée ; ce qui peut faire partir des envois (tout le reste) est réservé
 // au rôle admin (ADRESSES_ADMIN). Fermer un disjoncteur exige en plus la case « jeu d'or et 20 actions en ombre vérifiés » (docs/routage.md
 // §8.4), notée dans le journal comme --accord-simon de jobs/disjoncteur.ts. Toute modification exige une confirmation explicite.
+import { CLE_CONSTAT_FUTURLOG } from '../core/futurlog-constat.ts';
 import { CLES_MARCHE, CLE_SUITE_PIECES, CLE_VALIDATION_TEXTES, marcheDeValeur, suitePiecesDeValeur, validationTextesDeValeur } from '../core/flux.ts';
 import { CLE_ECHEANCES, CLES_DELAIS, delaisDeValeurs, echeancesOuvertesDeValeur } from './conversations.ts';
 import { CLE_SEPARATEUR, CLES_MAIL_FUTURLOG, formulesDeValeur, separateurDeValeur } from '../core/futurlog-mail.ts';
@@ -42,11 +43,12 @@ import {
   ouvertDeValeur, positionGesteDeValeur, recherchesParExecutionDeValeur,
 } from './connaissance-reglages.ts';
 import {
-  CLES_DEUX_POSITIONS, CLES_GESTES, CLES_GESTES_LISTE, CLES_PLAFONDS, CLES_PLAFONDS_BASE, CLES_PREUVES_LISTE, CLE_CLOTURE_FORMULE, CLE_DISJONCTEUR_GESTES, CLE_GESTE_REMBOURSEMENT,
+  CLES_DEUX_POSITIONS, CLES_GESTES, CLES_GESTES_LISTE, CLES_PLAFONDS, CLES_PLAFONDS_BASE, CLES_PREUVES, CLES_PREUVES_LISTE, CLE_CLOTURE_FORMULE, CLE_DISJONCTEUR_GESTES, CLE_GESTE_REMBOURSEMENT,
   CLE_BROUILLONS_OUVERTS, CLE_MOTEUR_ENVOI, brouillonsOuvertsDeValeur, moteurEnvoiDeValeur,
   CLE_CONSTAT_LU_FUTURLOG, CLE_MANQUE_PAR_LIGNES, CLE_RELANCE_CLIENTE, CLE_RENVOI_SUR_MANQUE, CLE_REMBOURSEMENT_PERIMETRE, CLE_RENVOI_APRES_PERTE, CLE_REPONSE_RECLAMATION, CLE_SUIVI_LIVRE, deuxPositionsDeValeur, disjoncteurGestesOuvert, ecritureProtegee, perimetreRemboursementDeValeur, plafondActionDeValeur, plafondBaseDeValeur, positionDeValeur,
   constatLuDeValeur, manqueParLignesDeValeur, preuveDeValeur, renvoiApresPerteDeValeur, renvoiSurManqueDeValeur, suiviLivreDeValeur,
 } from '../core/gestes-positions.ts';
+import type { PreuvePremierAppel } from '../core/gestes-positions.ts';
 
 export type Role = 'equipe' | 'admin';
 export type Sens = 'arret' | 'depart';
@@ -164,10 +166,14 @@ export const CLES_REGLABLES: readonly string[] = [
   ...CLES_MAIL_FUTURLOG, CLE_SUIVI_LIVRE, CLE_MANQUE_PAR_LIGNES, CLE_RENVOI_SUR_MANQUE, CLE_CONSTAT_LU_FUTURLOG, CLE_MOTEUR_ENVOI, CLE_BROUILLONS_OUVERTS,
   CLE_PORTAIL_FUTURLOG, ...CLES_MARCHE, CLE_SUITE_PIECES, CLE_VALIDATION_TEXTES, CLE_MOTEUR_LEVEES,
   CLE_REDACTION_OMBRE, CLE_REDACTION_ENVOI, CLE_REDACTION_MAX_JOUR, CLE_APPRIS_ACTIFS, CLE_APPRIS_MAX, ...CLES_SUITE,
+  // Actions A (2026-11-23, core/futurlog-constat.ts) : lecture de la réponse de Futurlog aux tickets F1 et F3, en ombre (absente = active).
+  CLE_CONSTAT_FUTURLOG,
 ];
 // Lot suites (Simon, 2026-11-23, core/suite.ts) : étape suite (absente = active en ombre), envoi (`ombre` ; `envoi` : administration, panneau), plafond de
 // réponses par fil (baisser : équipe ; monter : administration), levées du moteur et de la rédaction, fusion ; couper : équipe ; rouvrir : administration.
 const CLES_SUITE_INTERRUPTEURS: readonly string[] = [CLE_SUITE_ACTIVE, CLE_SUITE_LEVEE_MOTEUR, CLE_SUITE_LEVEE_REDACTION, CLE_SUITE_FUSION];
+// Actions A : même règle (absent = actif ; couper : équipe ; rouvrir : administration). Mesure seule : aucun envoi derrière ce réglage.
+const CLES_INTERRUPTEURS_OMBRE: readonly string[] = [...CLES_SUITE_INTERRUPTEURS, CLE_CONSTAT_FUTURLOG];
 // Voie C (Simon, 2026-11-23, core/redaction-reglages.ts) : mesure en ombre de la rédaction (absente = active ; couper : équipe ; rouvrir : administration),
 // envoi (`ombre` par défaut ; `envoi` : administration, panneau, sans effet dans ce lot) et plafond du jour (baisser : équipe ; monter : administration).
 export { CLE_REDACTION_OMBRE, CLE_REDACTION_ENVOI, CLE_REDACTION_MAX_JOUR, CLE_APPRIS_ACTIFS, CLE_APPRIS_MAX };
@@ -209,7 +215,7 @@ export function valeurEffective(cle: string, brute: string | null): string {
   if (estCleAgent(cle)) return valeurAgent(cle, brute);
   if (cle === CLE_ENQUETE || cle === CLE_PROPOSITION || cle === CLE_SOUS_CATEGORIE || cle === CLE_MOTEUR || cle === CLE_VALEURS_RELECTURE || cle === CLE_JUGE) return brute === 'oui' ? 'oui' : 'non';
   if (cle === CLE_PORTAIL_FUTURLOG) return brute === null || brute === 'oui' ? 'oui' : 'non';
-  if (CLES_SUITE_INTERRUPTEURS.includes(cle)) return ouvertDeValeurSuite(brute) ? 'oui' : 'non';
+  if (CLES_INTERRUPTEURS_OMBRE.includes(cle)) return ouvertDeValeurSuite(brute) ? 'oui' : 'non';
   if (cle === CLE_SUITE_ENVOI) return suiteEnvoiDeValeur(brute);
   if (cle === CLE_SUITE_TOURS_MAX) return String(suiteToursMaxDeValeur(brute));
   if (cle === CLE_REDACTION_OMBRE) return redactionOmbreDeValeur(brute) ? 'oui' : 'non';
@@ -313,7 +319,7 @@ export function sensDuChangement(cle: string, avant: string | null, apres: strin
   }
   if (CLES_DEUX_POSITIONS.includes(cle)) return apres === 'coupe' ? 'arret' : 'depart'; // l'équipe coupe ; `auto` : administration, panneau renforcé
   if (cle === CLE_FIN_ATTENTE) return apres === 'equipe' ? 'arret' : 'depart'; // rendre à l'équipe : arrêt ; `clore` (la conversation se ferme seule) : administration
-  if (CLES_SUITE_INTERRUPTEURS.includes(cle)) return apres === 'oui' ? 'depart' : 'arret'; // couper : toute l'équipe ; rouvrir : administration
+  if (CLES_INTERRUPTEURS_OMBRE.includes(cle)) return apres === 'oui' ? 'depart' : 'arret'; // couper : toute l'équipe ; rouvrir : administration
   if (cle === CLE_SUITE_ENVOI) return apres === 'envoi' ? 'depart' : 'arret'; // `envoi` : administration, panneau (ecritureProtegee)
   if (cle === CLE_SUITE_TOURS_MAX) {
     try {
@@ -391,6 +397,26 @@ export function motifPanneau(apres: string, mesure: DemandeReglage['mesure']): s
 // changerReglage seul, dans sa transaction, après le rôle, la case et le panneau.
 function ecrireReglage(tx: Pick<Db, 'insert'>, cle: string, valeur: string) {
   return tx.insert(parametres).values({ cle, valeur }).onConflictDoUpdate({ target: parametres.cle, set: { valeur, majLe: sql`now()` } });
+}
+
+// Premier clic vaut preuve (Simon, 2026-11-23, « c bon le test clic suffit ») : le premier appel d'une action (orderCancel sans remboursement, orderCreate,
+// refundCreate) fait par le service au clic d'une personne, réussi et relu conforme (jobs/actions.ts), pose la preuve du premier appel. Second écrivain des
+// preuves, à côté de changerReglage : il n'écrit que `oui`, et seulement sur une clé ABSENTE ; une preuve retirée par l'administration (`non`) ou illisible
+// n'est jamais écrasée (`retiree`). Verrou de la clé et ligne de journal (auteur = la personne du clic, motif `premier_clic`) dans la même transaction.
+export const MOTIF_PREMIER_CLIC = 'premier_clic';
+export type IssuePreuveClic = 'posee' | 'deja' | 'retiree';
+export async function poserPreuveDuPremierClic(db: Db, preuve: PreuvePremierAppel, auteur: string): Promise<IssuePreuveClic> {
+  const cle = CLES_PREUVES[preuve];
+  const a = exigerAuteur(auteur);
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`browx-sav:reglage:${cle}`}))`);
+    const [ligne] = await requeteParametre(tx, cle);
+    if (ligne?.valeur === 'oui') return 'deja';
+    if (ligne !== undefined) return 'retiree';
+    await ecrireReglage(tx, cle, 'oui');
+    await tx.insert(journalReglages).values({ auteur: a, cle, avant: null, apres: 'oui', motif: MOTIF_PREMIER_CLIC });
+    return 'posee';
+  });
 }
 
 export function exigerAuteur(auteur: string): string {

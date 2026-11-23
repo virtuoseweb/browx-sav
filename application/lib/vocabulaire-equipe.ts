@@ -509,6 +509,7 @@ export const MOTIFS_EQUIPE: Record<string, string> = {
   geste_ordercancel_ambigu: 'Annulation sans réponse sûre : vérifiez dans Shopify',
   geste_ordercreate_refuse: 'Shopify a refusé le renvoi : créez-le à la main',
   geste_ordercreate_ambigu: 'Renvoi sans réponse sûre : cherchez-le dans Shopify',
+  geste_renvoi_relu_non_conforme: 'Renvoi du service non conforme : vérifiez dans Shopify',
   geste_remboursement_a_faire: 'Annulée, remboursement coupé : à faire dans Shopify',
   geste_ticket_ouvert_suite_a_faire: 'Demande à Futurlog envoyée, la suite est à faire',
   ticket_ouvert_email_a_faire: 'Réclamation ouverte chez Futurlog, e-mail à la cliente à faire',

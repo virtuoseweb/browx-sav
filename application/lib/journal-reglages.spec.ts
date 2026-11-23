@@ -26,6 +26,8 @@ describe('journal des réglages', () => {
     assert.equal(phraseJournal({ cle: 'geste_annulation', avant: 'confirme', apres: 'auto', motif: 'panneau;mesure:40/38/0' }).motif, 'panneau confirmé, mesure : 40 jugées, 38 accords, 0 désaccord grave');
     assert.equal(phraseJournal({ cle: 'geste_annulation', avant: 'confirme', apres: 'auto', motif: 'panneau;aucune_mesure' }).motif, 'panneau confirmé, aucune mesure affichée');
     assert.equal(phraseJournal({ cle: 'preuve_refundcreate', avant: null, apres: 'oui', motif: 'panneau' }).motif, 'panneau confirmé');
+    // Premier clic vaut preuve : la ligne posée par store/reglages.ts poserPreuveDuPremierClic se lit en clair.
+    assert.equal(phraseJournal({ cle: 'preuve_refundcreate', avant: null, apres: 'oui', motif: 'premier_clic' }).motif, 'premier appel du service réussi et relu conforme, au clic');
   });
   it('lot L3 : réponses de la conversation, fin d\u2019attente et son délai en clair, « automatique » et « la demande se termine » compris', () => {
     for (const cle of ['relance_cliente', 'reponse_reclamation_en_cours', 'cloture_sur_remerciement', 'cloture_apres_relance_jours_ouvres', 'fin_attente_sans_reponse']) {

@@ -130,10 +130,10 @@ describe('automatique : proposé pour chaque action (H13, fin)', () => {
     assert.equal(carteAction('reponse_base', await reglages({ ...tout, reponse_base_max_par_jour: '0' }), { ...FAITS, plafondIa: 'ok' }).effet.code, 'illisible', 'limite hors bornes : illisible, rien ne part seul');
     assert.equal(carteAction('reponse_base', await reglages(tout), { ...FAITS, plafondIa: 'ok', aujourdhui: { reponse_base: 30 } }).effet.code, 'auto_plafond_atteint');
   });
-  it('H13, fin : renvoi « à confirmer » : sans preuve, une personne le crée dans Shopify ; preuve posée, le service le crée après le clic ; aucune fermeture en dur', async () => {
+  it('H13, fin : renvoi « à confirmer » : sans preuve, le service le crée après le clic et le premier appel relu conforme vaut preuve ; aucune fermeture en dur', async () => {
     const sans = carteAction('renvoi', await reglages({ geste_renvoi: 'confirme', mode_cron: 'envoi', envoi_manuel_actif: 'oui' }), FAITS);
-    assert.equal(sans.effet.code, 'a_vous_dans_shopify');
-    assert.match(sans.effetEquipe, /vous le créez dans Shopify et donnez son numéro/);
+    assert.equal(sans.effet.code, 'apres_clic');
+    assert.match(sans.effet.phrase, /vaut preuve du premier appel/);
     const avec = carteAction('renvoi', await reglages({ geste_renvoi: 'confirme', mode_cron: 'envoi', envoi_manuel_actif: 'oui', preuve_ordercreate_jeton: 'oui' }), FAITS);
     assert.equal(avec.effet.code, 'apres_clic');
     assert.match(avec.complements.join(' '), /perte confirmée par Futurlog : fermé/);
@@ -351,12 +351,12 @@ describe('lot V3a : constat lu de Futurlog, la carte du renvoi et celle de l’a
 
 describe('revue de la page Réglages : phrases tirées du code, jamais recopiées', () => {
   const AUTO = { geste_remboursement: 'auto', envoi_actif: 'oui', mode_cron: 'envoi', remboursement_auto_max_centimes: '5000', remboursement_auto_max_jour_centimes: '20000', preuve_refundcreate: 'oui' };
-  it('panneau « À confirmer » : l’effet de effetReel en position confirmée (renvoi sans preuve : la personne crée le renvoi dans Shopify)', async () => {
+  it('panneau « À confirmer » : l’effet de effetReel en position confirmée (renvoi sans preuve : le service le crée au clic, premier appel vaut preuve)', async () => {
     const r = await reglages({ geste_renvoi: 'coupe', mode_cron: 'envoi', envoi_manuel_actif: 'oui' });
     const c = carteAction('renvoi', r, FAITS);
     assert.equal(c.effetSiConfirme, effetReel('renvoi', { position: 'confirme', arret: false, envoiActif: false, envoiManuelActif: true, modeCron: 'envoi', disjoncteurOuvert: false,
       plafondJour: null, preuve: false, plafondsRenvoiComplets: false, plafondsRenvoiManquants: ['jour', 'valeur', 'cliente'], aujourdhui: 0 }).phrase);
-    assert.match(c.effetSiConfirme!, /vous créez la commande de renvoi dans Shopify/);
+    assert.match(c.effetSiConfirme!, /le service crée le renvoi .* vaut preuve du premier appel/);
     assert.doesNotMatch(c.effetSiConfirme!, /puis le service agit/);
     const remb = carteAction('remboursement', await reglages({ mode_cron: 'envoi' }), FAITS);
     assert.match(remb.effetSiConfirme!, /vous remboursez vous-même dans Shopify/);

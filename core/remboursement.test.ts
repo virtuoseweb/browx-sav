@@ -257,9 +257,15 @@ describe('H13 : remboursement par le service (refundCreate), règles pures', () 
   it('cas nominal automatique : permis, montant, passerelle et transaction parente rendus', () => {
     assert.deepEqual(remboursementPermis(OK), { permis: true, centimes: 2990, gateway: 'shopify_payments', parentId: 'gid://shopify/OrderTransaction/1' });
   });
-  it('production actuelle (position par défaut à confirmer, aucune preuve, aucun plafond) : jamais permis', () => {
-    assert.equal(code({ position: 'confirme', preuve: false, clicDonne: true, plafonds: { parRemboursementCentimes: null, parJourCentimes: null } }), 'sans_preuve');
+  it('production actuelle (position par défaut à confirmer, aucune preuve, aucun plafond) : sans clic jamais permis ; premier clic vaut preuve (Simon, 2026-11-23)', () => {
+    assert.equal(code({ position: 'confirme', preuve: false, clicDonne: false, plafonds: { parRemboursementCentimes: null, parJourCentimes: null } }), 'sans_preuve');
     assert.equal(code({ position: 'auto', preuve: false, plafonds: { parRemboursementCentimes: null, parJourCentimes: null } }), 'sans_preuve');
+    assert.equal(code({ position: 'auto', preuve: false, clicDonne: true }), 'sans_preuve', 'automatique : la preuve reste exigée, même cliquée');
+    // « Je valide » cliqué, preuve absente : le clic fait l'appel ; les autres gardes restent (version d'API, périmètre, relecture).
+    assert.equal(code({ position: 'confirme', preuve: false, clicDonne: true, plafonds: { parRemboursementCentimes: null, parJourCentimes: null } }), 'permis');
+    assert.equal(code({ position: 'confirme', preuve: false, clicDonne: true, versionApi: null }), 'version_api');
+    assert.equal(code({ position: 'confirme', preuve: false, clicDonne: true, fiche: { gesteId: null } }), 'hors_annulation_du_service');
+    assert.equal(code({ position: 'confirme', preuve: false, clicDonne: true, relu: { suggereCentimes: 1 } }), 'montant_change');
     assert.equal(code({ position: 'coupe' }), 'position_coupee');
   });
   it('réglages et fiche : chaque refus nommé', () => {

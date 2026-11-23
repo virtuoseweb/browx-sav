@@ -312,6 +312,7 @@ function MOTIFS_ACTIONS(): Record<string, string> {
     geste_ordercancel_refuse: 'Shopify a refusé l\'annulation : à vous', geste_ordercancel_ambigu: 'Annulation sans réponse sûre : vérifiez dans Shopify',
     geste_ordercancel_echec: 'L\'annulation dans Shopify n\'a pas abouti : à vous',
     geste_ordercreate_refuse: 'Shopify a refusé le renvoi : créez-le à la main', geste_ordercreate_ambigu: 'Renvoi sans réponse sûre : cherchez-le dans Shopify',
+    geste_renvoi_relu_non_conforme: 'Renvoi du service non conforme : vérifiez dans Shopify',
     geste_lignes_hors_commande: `${rien} : articles absents de la commande d'origine`,
     geste_renvoi_non_transmis: 'Renvoi pas expédié par Futurlog : voir MyFuturLog',
     // Lot V5 : changement d'adresse automatique, la nouvelle adresse n'est pas encore saisie dans Shopify ; rien n'est demandé à Futurlog avant.
