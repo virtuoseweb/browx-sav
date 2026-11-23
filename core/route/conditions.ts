@@ -104,6 +104,26 @@ export const PREDICATS: Readonly<Record<CodeCondition, Predicat>> = {
   numero_cite_introuvable: (e, f) =>
     f.numeroIntrouvable === true && typeof f.numeroRetenu === 'string' && f.numeroFaible === false && e.commandes[f.numeroRetenu] === undefined,
   gammes_distribution_vides: (e) => e.contexte.valeursRenseignees !== undefined && e.contexte.valeursRenseignees !== null && valeur(e, 'gammes_distribution_ouvertes') === null,
+  // --- Flux manquants, lot du 2026-11-23 : mots lus (core/route/lexiques.ts motsDeReprise), un mot absent des faits vaut faux (motLu null). ---
+  guide_ecrit: (_e, f) => motLu(f, 'guide') === true,
+  livraison_ecrite: (_e, f) => motLu(f, 'livraison') === true,
+  sans_douane: (_e, f) => motLu(f, 'douane') === false,
+  facture_ecrite: (_e, f) => motLu(f, 'facture') === true,
+  facture_correction_ecrite: (_e, f) => motLu(f, 'facture_correction') === true,
+  sans_facture_correction: (_e, f) => motLu(f, 'facture_correction') === false && motLu(f, 'tva_numero') === false,
+  tva_numero_ecrit: (_e, f) => motLu(f, 'tva_numero') === true,
+  tva_numero_absent: (_e, f) => motLu(f, 'tva_numero') === false,
+  professionnel_ecrit: (_e, f) => motLu(f, 'professionnel') === true,
+  partenariat_ecrit: (_e, f) => motLu(f, 'partenariat') === true,
+  sans_distribution_revente: (_e, f) => motLu(f, 'distribution_revente') === false,
+  // Cliente connue : une commande de l'expéditrice avant le message, historique lu (T95, partenaire en place).
+  cliente_connue: (e, f) => f.commandeAvantMessage === true && e.historiqueLu !== false, // historique non lu : la commande « avant » est supposée (échec fermé), jamais une cliente connue
+  produits_formation_ecrits: (_e, f) => motLu(f, 'produits_formation') === true,
+  code_promo_ecrit: (_e, f) => motLu(f, 'code_promo') === true,
+  code_refuse_ecrit: (_e, f) => motLu(f, 'code_refuse') === true,
+  sans_code_refuse: (_e, f) => motLu(f, 'code_refuse') === false,
+  frais_retour_ecrit: (_e, f) => motLu(f, 'frais_retour') === true,
+  appel_demande: (_e, f) => motLu(f, 'appel') === true,
 };
 
 // Faits de forme attendue (posés par le routeur) : sinon, aucune condition n'est évaluable.

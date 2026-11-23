@@ -10,6 +10,7 @@ import { CRLF, base64Lignes, encoderEntete, nomSur, objetDeReponse } from './gma
 import type { PieceBrouillon } from './gmail-brouillons.ts';
 import { ADRESSE, destinataireDe, nouveauMessageId } from './gmail-adresses.ts';
 import { ErreurGmail, codeErreur, retryAfterBrutMs } from './gmail.ts';
+import { porteUnMarqueur } from '../core/a-personnaliser.ts';
 import type { FilGmail, MessageGmail } from './gmail.ts';
 
 const API = 'https://gmail.googleapis.com/gmail/v1/users/me';
@@ -42,6 +43,9 @@ export function construireMimeEnvoi(boite: string, d: DemandeEnvoi, frontiere = 
   if (d.destinataire.toLowerCase() === boite.toLowerCase()) throw new ErreurGmail(0, 'destinataire : notre propre adresse', 'destinataire_propre_adresse');
   if (!/^<[^<>\s]+>$/.test(d.messageId)) throw new ErreurGmail(0, 'Message-ID invalide', 'message_id_invalide');
   if (!/^<[^<>\s]+>$/.test(d.messageIdClient)) throw new ErreurGmail(0, 'Message-ID du client illisible', 'message_id_invalide');
+  // Dernière barrière (Simon, 2026-11-23) : un texte qui porte encore un marqueur « à personnaliser » (modèle ou message de l'équipe) ne part jamais,
+  // refus certain avant tout appel (jobs/actions.ts le compte comme un refus : rien n'est parti).
+  if (porteUnMarqueur(d.texte)) throw new ErreurGmail(0, 'texte à personnaliser', 'texte_a_personnaliser');
   const tete = [
     `From: ${boite}`,
     `To: ${d.destinataire}`,

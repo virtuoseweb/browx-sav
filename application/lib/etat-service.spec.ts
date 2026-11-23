@@ -195,6 +195,13 @@ describe('« je réponds seule » confirmé contre le moteur (store/db.ts modeEf
     question_produit: { route: 'modele_brow_x', routeAujourdhui: 'modele_brow_x', codeMessage: 'T15' },
     produit_defectueux: { route: 'modele_brow_x', routeAujourdhui: 'modele_brow_x', codeMessage: 'T16' },
     partenariat: { route: 'modele_brow_x', routeAujourdhui: 'modele_brow_x', codeMessage: 'T18' },
+    // Flux manquants (2026-11-23) : un code de référence par flux nouveau.
+    livraison_avant_achat: { route: 'modele_brow_x', routeAujourdhui: 'modele_brow_x', codeMessage: 'T91' },
+    facture: { route: 'modele_brow_x', routeAujourdhui: 'modele_brow_x', codeMessage: 'T14' },
+    professionnel: { route: 'modele_brow_x', routeAujourdhui: 'modele_brow_x', codeMessage: 'T94' },
+    formation: { route: 'modele_brow_x', routeAujourdhui: 'modele_brow_x', codeMessage: 'T96' },
+    code_promo_fidelite: { route: 'modele_brow_x', routeAujourdhui: 'modele_brow_x', codeMessage: 'T100' },
+    frais_retour: { route: 'modele_brow_x', routeAujourdhui: 'modele_brow_x', codeMessage: 'T99' },
   };
   it('chaque sujet du moteur a sa sortie de référence', () => assert.deepEqual([...FLUX].sort(), Object.keys(SORTIE).sort()));
 

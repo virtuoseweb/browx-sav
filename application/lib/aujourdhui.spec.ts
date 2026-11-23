@@ -225,7 +225,7 @@ describe('mots et typographie de l’équipe', () => {
 // « J'ai répondu seule » (lot 5, 2026-11-16) : une réponse d'attente (MESSAGES_ATTENTE, T15, T18 au lot 6) rend la demande à l'équipe, elle n'est pas comptée.
 describe('répondu seule : la réponse d\'attente n\'est pas une réponse', () => {
   it('T15 et T18 hors du compte, les autres modèles dedans (T16 compris : la demande de photos attend la cliente)', () => {
-    assert.deepEqual([...CODES_HORS_REPONDU_SEULE], ['T15', 'T18']);
+    assert.deepEqual([...CODES_HORS_REPONDU_SEULE], ['T15', 'T18', 'T93', 'T95']); // T93 et T95 : flux manquants (2026-11-23)
     assert.equal(compteCommeReponduSeule('T15'), false);
     assert.equal(compteCommeReponduSeule('T18'), false);
     for (const c of ['T1', 'T6', 'T13', 'T16']) assert.equal(compteCommeReponduSeule(c), true, c);

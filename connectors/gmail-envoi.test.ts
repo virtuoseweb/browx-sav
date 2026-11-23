@@ -97,6 +97,13 @@ describe('MIME de l\'envoi', () => {
     assert.doesNotMatch(corps!, /TEST|BROUILLON|NE PAS ENVOYER/);
   });
 
+  // Flux manquants (Simon, 2026-11-23) : dernière ligne avant Gmail, un texte qui porte encore un marqueur n'est jamais construit (rien n'est appelé).
+  it('marqueur « à personnaliser », forme tapée à la main ou {A_RENSEIGNER} : refusé texte_a_personnaliser ; un crochet ordinaire passe', () => {
+    for (const texte of ['Bonjour,\n\nDélai : [à personnaliser : délai par zone].', 'Bonjour,\n\n[a personnaliser]', 'Bonjour,\n\n[valeur fictive]', 'Bonjour,\n\n{A_RENSEIGNER:zone}'])
+      assert.throws(() => construireMimeEnvoi(BOITE, demande({ texte })), (e: ErreurGmail) => e.code === 'texte_a_personnaliser', texte);
+    assert.equal(base64Parties(construireMimeEnvoi(BOITE, demande({ texte: 'Bonjour,\n\nVotre commande [n° 1] part.' })))[0], 'Bonjour,\n\nVotre commande [n° 1] part.');
+  });
+
   it('pièces jointes du modèle en multipart/mixed, nom assaini', () => {
     const mime = construireMimeEnvoi(BOITE, demande({ pieces: [{ nom: 'attestation 1.pdf', type: 'application/pdf', contenu: Buffer.from('%PDF-1.4 x') }] }), 'FRONT');
     assert.match(mime, /Content-Type: multipart\/mixed; boundary="FRONT"/);

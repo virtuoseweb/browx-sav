@@ -23,16 +23,17 @@ const remplacer = (md: string, valeurs: Record<string, string>): string =>
   md.replace(/\{A_RENSEIGNER:([a-z_]+)\}/g, (m, n: string) => valeurs[n] ?? m);
 
 describe('catalogue H10 : codes, fichiers, données', () => {
-  it('71 modèles, codes uniques à la forme T<n> ou F<n> ; T18 à T22 et T66 du routeur, les 65 autres nouveaux (T14, F6, F7, T23 à T85 sauf T66) ; aucun nouveau dans MODELES', () => {
-    assert.equal(MODELES_CATALOGUE.length, 71);
+  // Flux manquants (2026-11-23) : onze codes nouveaux de plus (T86, T91 à T96, T98 à T101) ; T87 à T90 et T97 non livrés (tasks/todo.md).
+  it('82 modèles, codes uniques à la forme T<n> ou F<n> ; T18 à T22 et T66 du routeur, les 76 autres nouveaux (T14, F6, F7, T23 à T85 sauf T66, T86, T91 à T96, T98 à T101) ; aucun nouveau dans MODELES', () => {
+    assert.equal(MODELES_CATALOGUE.length, 82);
     const codes = MODELES_CATALOGUE.map((m) => m.code);
-    assert.equal(new Set(codes).size, 71);
+    assert.equal(new Set(codes).size, 82);
     for (const c of codes) assert.match(c, FORMAT_CODE_MODELE, c);
     for (const c of CODES_MODELE) assert.match(c, FORMAT_CODE_MODELE, c);
     assert.deepEqual(codes.filter((c) => Object.hasOwn(MODELES, c)).sort(), ['T18', 'T19', 'T20', 'T21', 'T22', 'T66']);
-    assert.equal(CODES_NOUVEAUX.length, 65);
+    assert.equal(CODES_NOUVEAUX.length, 76);
     for (const c of CODES_NOUVEAUX) assert.ok(!Object.hasOwn(MODELES, c) && estCodeModele(c) && estCodeNouveau(c), c);
-    assert.ok(!estCodeModele('T86') && !estCodeModele('T17') && !estCodeModele('F8'));
+    assert.ok(!estCodeModele('T87') && !estCodeModele('T97') && !estCodeModele('T17') && !estCodeModele('F8'));
   });
 
   it('chaque modèle : nom pour l\'équipe, famille connue, fichier existant, variables du texte = variables déclarées, marqueurs du texte = valeurs « texte »', () => {
@@ -50,9 +51,11 @@ describe('catalogue H10 : codes, fichiers, données', () => {
 
   it('le texte de T14 suit le registre H9 ; chaque gabarit a un texte non vide', () => {
     // Le texte de T14 a reçu l'apostrophe typographique du registre ; T18 à T22 sont inchangés ; la concordance au caractère près est prouvée hors dépôt
-    // par l'aller-retour gabarits → JSON → final/valider_h10.py (rapport de la tranche 3a).
+    // par l'aller-retour gabarits → JSON → final/valider_h10.py (rapport de la tranche 3a). Réécrit le 2026-11-23 (Simon) : « disponible dans votre espace
+    // client », plus aucune pièce jointe annoncée.
     const t14 = bloc(lireMd('client-facture.fr.md'));
     assert.ok(t14.includes('d’informations complémentaires') && !t14.includes("d'informations"));
+    assert.ok(t14.includes('disponible dans votre espace client') && !t14.includes('pièce jointe'));
     for (const m of MODELES_CATALOGUE) assert.ok(bloc(lireMd(m.fichier)).length > 40, m.code);
   });
 });
@@ -132,7 +135,7 @@ describe('fichiers de templates/ : un fichier par code, aucun en trop', () => {
   it('chaque fichier client-*.fr.md ou futurlog-*.md a un code, sauf les trois textes sans code antérieurs', () => {
     const fichiers = new Set(CODES_MODELE.map(fichierDuModele));
     const md = readdirSync(DOSSIER_MODELES).filter((f) => f.endsWith('.md'));
-    assert.equal(md.length, 94);
+    assert.equal(md.length, 105); // 94, puis onze fichiers des flux manquants (2026-11-23)
     for (const f of md) if (!SANS_CODE.includes(f)) assert.ok(fichiers.has(f), f);
   });
 });

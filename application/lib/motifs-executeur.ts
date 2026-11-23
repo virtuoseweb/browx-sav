@@ -67,7 +67,7 @@ const motsManuel = (r: string, [a, e]: readonly [string, string]): [string, MotD
   `manuel_${r}`, { admin: `Message annulé : ${a}`, equipe: `Votre message n’est pas parti, ${e} : à vous de le relire` },
 ];
 
-// Détails d'un texte de réponse non rendu (`envoi_annule_rendu:<détail>`, jobs/actions.ts) : six détails posés par l'exécuteur ; les autres (ErreurModele.detail :
+// Détails d'un texte de réponse non rendu (`envoi_annule_rendu:<détail>`, jobs/actions.ts) : sept détails posés par l'exécuteur ; les autres (ErreurModele.detail :
 // code et noms de variables, jamais connus d'avance) tombent sur la famille `FAMILLES_MOTIFS`.
 const RENDUS: Record<string, readonly [string, string]> = {
   'rendu:transporteur_inconnu': ['le transporteur du colis n\'est pas connu', 'le transporteur n’est pas connu'],
@@ -76,6 +76,7 @@ const RENDUS: Record<string, readonly [string, string]> = {
   'rendu:articles_inconnus': ['les articles du renvoi manquent', 'les articles du renvoi ne sont pas connus'],
   'rendu:lien_suivi_change': ['le lien de suivi du renvoi n\'est pas conforme', 'le lien de suivi du renvoi n’est pas valable'],
   'rendu:pays_change': ['le pays de livraison relu n\'est plus celui de la réponse', 'l’adresse de livraison a changé'],
+  'rendu:a_personnaliser': ['un marqueur « à personnaliser » reste dans le texte', 'la réponse type est encore à personnaliser'],
 };
 
 // Autres motifs, un par clé (la clé est le motif écrit tel quel).

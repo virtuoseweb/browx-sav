@@ -81,6 +81,9 @@ export const FLUX_SUJET: Readonly<Record<string, string>> = {
   flux_1: 'suivi_colis', flux_2: 'retractation', flux_3: 'erreur_preparation', flux_4: 'livre_non_recu', precision: 'precision',
   // Lot 1 (2026-11-16) : question produit = question avant achat ; partenariat = hors périmètre (rangé sous « Autre », filtre compris).
   question_produit: SUJET_QUESTION, produit_defectueux: 'produit_defectueux', partenariat: 'hors_perimetre',
+  // Flux manquants (2026-11-23) : avant achat (livraison, professionnelle, formation, code promo, frais de retour) = question avant achat ; facture = facture.
+  livraison_avant_achat: SUJET_QUESTION, facture: 'facture', professionnel: SUJET_QUESTION, formation: SUJET_QUESTION, code_promo_fidelite: SUJET_QUESTION,
+  frais_retour: SUJET_QUESTION,
 };
 export const intentionRetenue = (a: string | null, b: string | null): string | null => a ?? b;
 export function cleSujet(flux: string | null, intention: string | null): string | null {

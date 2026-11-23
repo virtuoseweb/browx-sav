@@ -388,8 +388,8 @@ export const MODELES_CATALOGUE: readonly ModeleCatalogue[] = [
     code: "T68", nomRegistre: "PARTENARIAT_COMPLET", nom: "Partenariat : programme complet", famille: "partenariat", role: "reponse", fichier: "client-partenariat-complet.fr.md",
     variables: ["prenom"],
     valeurs: [],
-    conditionsDeFait: ["mêmes conditions que T18", "programme_partenariat_complet = oui"],
-    statut: "inactif_reglage", manques: ["programme_partenariat_complet = vide (interrupteur)"], feuVertEquipe: false, etapeApres: "close", attenteDe: "aucune",
+    conditionsDeFait: ["Moteur (flux manquants, 2026-11-23) : aucun n° ni commande de l’expéditrice avant le message", "le message parle d’un partenariat, d’une collaboration ou d’ambassadrice, sans distribution ni revente", "premier message du fil, aucun signal, ni paiement ni plainte", "pratique observée de l’équipe : « programme complet » ; le routeur garde T18 tant que programme_partenariat_complet est vide"],
+    statut: "actif_ombre", manques: [], feuVertEquipe: false, etapeApres: "close", attenteDe: "aucune",
   },
   {
     code: "T69", nomRegistre: "DISTRIBUTION_GAMMES", nom: "Distribution : gammes ouvertes", famille: "partenariat", role: "question", fichier: "client-distribution-gammes.fr.md",
@@ -416,8 +416,8 @@ export const MODELES_CATALOGUE: readonly ModeleCatalogue[] = [
     code: "T14", nomRegistre: "FACTURE", nom: "Facture d’une commande", famille: "commande", role: "reponse", fichier: "client-facture.fr.md",
     variables: ["prenom", "numero_commande"],
     valeurs: [],
-    conditionsDeFait: ["source_facture renseignée", "identité confirmée et commande ancrée", "A et B lisent une demande de facture sans modification (ni raison sociale, ni n° de TVA, ni montant contesté)", "le n° de commande lu dans le PDF égale celui de la commande ancrée", "premier message du fil ou réponse à un modèle du service"],
-    statut: "inactif_connecteur", manques: ["source du PDF (Simple Invoice) non sondée"], feuVertEquipe: false, etapeApres: "close", attenteDe: "aucune",
+    conditionsDeFait: ["Commande ancrée par la voie 1", "le message demande une facture sans correction (ni société, ni TVA, ni raison sociale ; sinon T92 ou T93)", "premier message du fil, aucun remboursement, aucun signal", "texte réécrit le 2026-11-23 (Simon) : la facture est disponible dans l’espace client, aucune pièce jointe"],
+    statut: "actif_ombre", manques: [], feuVertEquipe: false, etapeApres: "close", attenteDe: "aucune",
   },
   {
     code: "T72", nomRegistre: "RELANCE_CHOIX", nom: "Rappel : choix attendu", famille: "relances", role: "relance", fichier: "client-relance-choix.fr.md",
@@ -531,9 +531,87 @@ export const MODELES_CATALOGUE: readonly ModeleCatalogue[] = [
     conditionsDeFait: ["État Futurlog 1 relu juste avant le ticket", "Adresse mise à jour dans Shopify et relue (orderUpdate)", "Ticket ouvert par CreateSupportRequest, un seul par commande, LinkedEntities = la commande", "Identité par la voie 1 seule : même adresse que la commande, expéditeur authentifié, sans Reply-To différent (core/route.ts:1616-1618) ; en voie 2 ou 3, la demande va à l’équipe"],
     statut: "inactif_connecteur", manques: ["orderUpdate non codé : l’équipe change l’adresse dans Shopify puis confirme dans « À confirmer » ; premier ticket réel réservé à Simon"], feuVertEquipe: false, etapeApres: "reclamation_ouverte", attenteDe: "futurlog",
   },
+  // --- Flux manquants, lot du 2026-11-23 (Simon) : T86, T91 à T96, T98 à T101 (T97, T87 à T90 non livrés : tasks/todo.md FLUX-MANQUANTS-RESTE). ---
+  {
+    code: "T86", nomRegistre: "GUIDE_NUMERIQUE", nom: "Guide d’utilisation numérique", famille: "produits", role: "reponse", fichier: "client-guide-numerique.fr.md",
+    variables: ["prenom", "numero_commande"],
+    valeurs: [],
+    conditionsDeFait: ["Commande ancrée par la voie 1, livrée (état 90, tous les colis)", "Le message parle du guide, du livret, de la notice ou du PDF (« article manquant » qui n’en est pas un)", "Premier message du fil, aucun signal, aucune famille, ni paiement ni plainte"],
+    statut: "actif_ombre", manques: [], feuVertEquipe: false, etapeApres: "close", attenteDe: "aucune",
+  },
+  {
+    code: "T91", nomRegistre: "LIVRAISON_FRAIS_DELAI", nom: "Avant achat : frais et délai de livraison", famille: "livraison", role: "reponse", fichier: "client-livraison-frais-delai.fr.md",
+    variables: ["prenom"],
+    valeurs: [],
+    conditionsDeFait: ["Aucun n° ni commande de l’expéditrice avant le message (historique lu)", "Le message parle de livraison, de frais de port ou de délai, sans mot de douane", "Premier message du fil, aucun signal, aucune famille, ni paiement ni plainte"],
+    statut: "actif_ombre", manques: [], feuVertEquipe: false, etapeApres: "close", attenteDe: "aucune",
+  },
+  {
+    code: "T92", nomRegistre: "FACTURE_INFORMATIONS", nom: "Facture au nom d’une société : informations demandées", famille: "commande", role: "question", fichier: "client-facture-informations.fr.md",
+    variables: ["prenom", "numero_commande"],
+    valeurs: [],
+    conditionsDeFait: ["Commande ancrée par la voie 1", "Le message demande une facture au nom d’une société, avec TVA, raison sociale ou correction, sans n° de TVA écrit", "Premier message du fil, aucun remboursement, aucun signal"],
+    statut: "actif_ombre", manques: [], feuVertEquipe: false, etapeApres: "attente_information", attenteDe: "cliente",
+  },
+  {
+    code: "T93", nomRegistre: "FACTURE_A_REFAIRE", nom: "Facture à refaire : demande prise en compte", famille: "commande", role: "accuse", fichier: "client-facture-a-refaire.fr.md",
+    variables: ["prenom", "numero_commande"],
+    valeurs: [],
+    conditionsDeFait: ["Commande ancrée par la voie 1", "Le message demande une facture et porte un n° de TVA ou de SIRET (booléen lu, la valeur n’est jamais gardée)", "Premier message du fil, aucun remboursement, aucun signal", "Après l’envoi, la demande reste à l’équipe (exception d’attente) : elle refait la facture et la joint"],
+    statut: "actif_ombre", manques: [], feuVertEquipe: false, etapeApres: "equipe", attenteDe: "equipe",
+  },
+  {
+    code: "T94", nomRegistre: "PROFESSIONNEL_PRIX_DU_SITE", nom: "Professionnelle : prix du site et commande en ligne", famille: "partenariat", role: "reponse", fichier: "client-professionnel-prix-du-site.fr.md",
+    variables: ["prenom"],
+    valeurs: [],
+    conditionsDeFait: ["Aucun n° de commande", "Le message vient d’une professionnelle (salon, institut, esthéticienne, compte pro)", "Aucun mot de partenariat, de tarif, de remise, de gros, de revente ni de distribution (sinon T71, T69, T70 ou l’équipe)", "Premier message du fil, aucun signal, ni paiement ni plainte"],
+    statut: "actif_ombre", manques: [], feuVertEquipe: false, etapeApres: "close", attenteDe: "aucune",
+  },
+  {
+    code: "T95", nomRegistre: "PARTENARIAT_MESSAGE_TRANSMIS", nom: "Partenaire en place : message transmis", famille: "partenariat", role: "accuse", fichier: "client-partenariat-message-transmis.fr.md",
+    variables: ["prenom"],
+    valeurs: [],
+    conditionsDeFait: ["Aucun n° de commande ; l’expéditrice a déjà commandé (cliente connue, historique lu)", "Le message parle d’un partenariat, d’une collaboration ou d’ambassadrice", "Premier message du fil, aucun signal, ni paiement ni plainte", "Après l’envoi, la demande reste à l’équipe (exception d’attente) : décisions de fond (commande offerte, contrat, code) à l’équipe seule"],
+    statut: "actif_ombre", manques: [], feuVertEquipe: false, etapeApres: "equipe", attenteDe: "equipe",
+  },
+  {
+    code: "T96", nomRegistre: "FORMATION_PRODUITS_SEPARES", nom: "Formation : produits achetés séparément", famille: "formation", role: "reponse", fichier: "client-formation-produits-separes.fr.md",
+    variables: ["prenom"],
+    valeurs: [],
+    conditionsDeFait: ["Aucun n° ni commande de l’expéditrice avant le message", "Le message parle de formation et demande si les produits sont fournis, inclus ou compris", "Aucun mot de partenariat ni de revente ; premier message, aucun signal"],
+    statut: "actif_ombre", manques: [], feuVertEquipe: false, etapeApres: "close", attenteDe: "aucune",
+  },
+  {
+    code: "T98", nomRegistre: "CODE_PROMO_REFUSE", nom: "Code promotionnel refusé", famille: "produits", role: "question", fichier: "client-code-promo-refuse.fr.md",
+    variables: ["prenom"],
+    valeurs: [],
+    conditionsDeFait: ["Aucun n° de commande", "Le message parle d’un code promotionnel qui ne fonctionne pas, refusé ou expiré", "Aucun code n’est créé ni offert par le service (Simon, 2026-11-23) ; un geste d’excuse reste une proposition à l’équipe", "Premier message du fil, aucun signal, ni paiement ni plainte"],
+    statut: "actif_ombre", manques: [], feuVertEquipe: false, etapeApres: "attente_information", attenteDe: "cliente",
+  },
+  {
+    code: "T100", nomRegistre: "CODE_PROMO_DEMANDE", nom: "Demande d’un code de réduction", famille: "produits", role: "reponse", fichier: "client-code-promo-demande.fr.md",
+    variables: ["prenom"],
+    valeurs: [],
+    conditionsDeFait: ["Aucun n° de commande", "Le message demande un code promotionnel ou de réduction, sans dire qu’un code est refusé", "Refus poli par défaut : aucun code créé sur demande (Simon, 2026-11-23)", "Premier message du fil, aucun signal, ni paiement ni plainte"],
+    statut: "actif_ombre", manques: [], feuVertEquipe: false, etapeApres: "close", attenteDe: "aucune",
+  },
+  {
+    code: "T99", nomRegistre: "FRAIS_RETOUR_PAR_ZONE", nom: "Frais de retour par zone", famille: "remboursement", role: "reponse", fichier: "client-frais-retour-par-zone.fr.md",
+    variables: ["prenom"],
+    valeurs: [],
+    conditionsDeFait: ["Aucun n° de commande ; aucune demande de retour posée (une demande de retour va à la rétractation, T3)", "Le message demande ce que coûte un retour", "Montants décidés le 2026-11-23 : France 5,99 €, Union européenne 7,99 €, hors Union européenne 25 € ; outre-mer à trancher par Brow.X", "Premier message du fil, aucun signal, ni paiement ni plainte"],
+    statut: "actif_ombre", manques: [], feuVertEquipe: false, etapeApres: "close", attenteDe: "aucune",
+  },
+  {
+    code: "T101", nomRegistre: "APPEL_TELEPHONIQUE", nom: "Demande d’appel : réponse par e-mail", famille: "produits", role: "reponse", fichier: "client-appel-telephonique.fr.md",
+    variables: ["prenom"],
+    valeurs: [],
+    conditionsDeFait: ["Aucun n° de commande", "Le message demande un appel, un rappel ou une visio (analyse de la boîte, point 14 : refusé, renvoi au guide, à la fiche, à la formation)", "Premier message du fil, aucun signal (une question de santé reste à l’équipe, exclusions dures), ni paiement ni plainte"],
+    statut: "actif_ombre", manques: [], feuVertEquipe: false, etapeApres: "close", attenteDe: "aucune",
+  },
 ];
 
 // Codes nouveaux (hors routeur) : T14, F6, F7, T23 à T85 sauf T66. T18 à T22 et T66 (lot conversation L2, D-C4) sont des codes du routeur
 // (core/route/types.ts MODELES) ; le registre hors dépôt h9/catalogue.json garde T66 parmi les nouveaux (écart à reporter par son propriétaire).
-export const CODES_NOUVEAUX = ["T23", "T24", "T25", "T26", "T27", "T28", "T29", "T30", "T31", "T32", "T33", "T34", "T35", "T36", "T37", "T38", "T39", "T40", "T41", "T42", "T43", "T44", "T45", "T46", "T47", "T48", "T49", "T50", "T51", "T52", "T53", "T54", "T55", "T56", "T57", "T58", "T59", "T60", "T61", "T62", "T63", "T64", "T65", "T67", "T68", "T69", "T70", "T71", "T14", "T72", "T73", "T74", "T75", "T76", "T77", "T78", "T79", "T80", "T81", "T82", "T83", "T84", "T85", "F6", "F7"] as const;
+export const CODES_NOUVEAUX = ["T23", "T24", "T25", "T26", "T27", "T28", "T29", "T30", "T31", "T32", "T33", "T34", "T35", "T36", "T37", "T38", "T39", "T40", "T41", "T42", "T43", "T44", "T45", "T46", "T47", "T48", "T49", "T50", "T51", "T52", "T53", "T54", "T55", "T56", "T57", "T58", "T59", "T60", "T61", "T62", "T63", "T64", "T65", "T67", "T68", "T69", "T70", "T71", "T14", "T72", "T73", "T74", "T75", "T76", "T77", "T78", "T79", "T80", "T81", "T82", "T83", "T84", "T85", "F6", "F7", "T86", "T91", "T92", "T93", "T94", "T95", "T96", "T98", "T100", "T99", "T101"] as const;
 export type CodeNouveau = (typeof CODES_NOUVEAUX)[number];

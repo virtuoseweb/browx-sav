@@ -34,6 +34,8 @@ export const CONDITIONS = [
   'gammes_distribution_renseignees', 'gammes_distribution_vides',
   // Moteur partout (Simon, 2026-11-23) : la table aurait donné ce code sans la garde levée (FaitsReprise.codeTable) ; n° cité introuvable (T23).
   'table_donne_T10', 'table_donne_T11', 'table_donne_T12', 'table_donne_T13', 'numero_cite_introuvable',
+  // Flux manquants, lot du 2026-11-23 : mots lus (FaitsReprise.motsLus, core/route/lexiques.ts motsDeReprise) et cliente connue.
+  'guide_ecrit', 'livraison_ecrite', 'sans_douane', 'facture_ecrite', 'facture_correction_ecrite', 'sans_facture_correction', 'tva_numero_ecrit', 'tva_numero_absent', 'professionnel_ecrit', 'partenariat_ecrit', 'sans_distribution_revente', 'cliente_connue', 'produits_formation_ecrits', 'code_promo_ecrit', 'code_refuse_ecrit', 'sans_code_refuse', 'frais_retour_ecrit', 'appel_demande',
 ] as const;
 export type CodeCondition = (typeof CONDITIONS)[number];
 
@@ -49,6 +51,7 @@ export const GENRE_CONDITION: Readonly<Record<CodeCondition, 'fait' | 'prudence'
   sans_partenariat_ni_revente: 'fait', zone_livree_ecrite: 'fait', zone_ou_iles_ecrite: 'fait', commande_porte_gamme_video: 'fait',
   gammes_distribution_renseignees: 'fait', gammes_distribution_vides: 'fait', table_donne_T10: 'fait', table_donne_T11: 'fait', table_donne_T12: 'fait',
   table_donne_T13: 'fait', numero_cite_introuvable: 'fait',
+  guide_ecrit: 'fait', livraison_ecrite: 'fait', sans_douane: 'fait', facture_ecrite: 'fait', facture_correction_ecrite: 'fait', sans_facture_correction: 'fait', tva_numero_ecrit: 'fait', tva_numero_absent: 'fait', professionnel_ecrit: 'fait', partenariat_ecrit: 'fait', sans_distribution_revente: 'fait', cliente_connue: 'fait', produits_formation_ecrits: 'fait', code_promo_ecrit: 'fait', code_refuse_ecrit: 'fait', sans_code_refuse: 'fait', frais_retour_ecrit: 'fait', appel_demande: 'fait',
 };
 export const CONDITIONS_PRUDENCE: readonly CodeCondition[] = CONDITIONS.filter((c) => GENRE_CONDITION[c] === 'prudence');
 export const CONDITIONS_FAIT: readonly CodeCondition[] = CONDITIONS.filter((c) => GENRE_CONDITION[c] === 'fait');
@@ -129,6 +132,13 @@ export const AVEC_COMMANDE: readonly CodeCondition[] = ['commande_ancree', 'iden
 const fiche = (f: Omit<FicheModele, 'etapesEntree' | 'operations' | 'routeChoisie' | 'atteignable'>): FicheModele =>
   ({ ...f, etapesEntree: ['initiale'], operations: [], routeChoisie: 'modele_brow_x', atteignable: true });
 const REGLE = (code: string) => `§3.1 moteur, ${code} (flux manquants, 2026-11-22)`;
+const REGLE2 = (code: string) => `§3.1 moteur, ${code} (flux manquants, 2026-11-23)`;
+// Facture (flux manquants, 2026-11-23) : le socle d'une réponse d'information SANS le refus de paiement (« facture » est un mot de paiement de
+// vetosFaq : il est ici l'objet même de la demande, comme « payé » pour T51), avec une commande ancrée par la voie 1 et le mot « facture ».
+const FACTURE: readonly CodeCondition[] = [
+  'aucune_famille', 'aucun_signal', 'sans_sous_type', 'expediteur_authentifie', 'sans_reply_to_different', 'sans_citation', 'premier_message',
+  'aucun_remboursement', ...AVEC_COMMANDE, 'facture_ecrite',
+];
 
 // T23 : les intentions dont une commande est l'objet (jamais un message sans demande, hors périmètre ni facture).
 const INTENTIONS_T23: readonly Intention[] = ['suivi_colis', 'point_relais', 'livre_non_recu', 'retractation', 'erreur_preparation', 'produit_defectueux', 'annulation', 'modification'];
@@ -263,6 +273,75 @@ export const CATALOGUE: readonly FicheModele[] = [
       'historique_lu', 'aucun_remboursement', 'aucun_signal', 'sans_sous_type'],
     variables: {}, processusAttendu: ['demande_precision'], motifChoisi: 'commande_introuvable_numero', regleChoisie: '§2 étape 3, moteur, T23 (2026-11-23)',
     porteNumeroLienOuPrenom: false, levees: ['numero_introuvable'],
+  }),
+  // --- Flux manquants, lot du 2026-11-23 (Simon : « même les partenariats devraient avoir un flux et tout devrait être identifiable facilement depuis
+  // notre app ») : conseil d'utilisation (T86, T101), livraison avant achat (T91), facture (T14 réécrit, T92, T93), professionnel (T94), partenariat
+  // (T68, T95), formation (T96), code promo (T98, T100), frais de retour (T99). Valeur inconnue : marqueur visible « [à personnaliser : …] » dans le texte
+  // (core/a-personnaliser.ts), qui ne bloque ni l'ombre ni la simulation et que l'envoi réel refuse. Motifs propres, nœuds « moteur » du graphe.
+  fiche({
+    code: 'T86', role: 'reponse', description: 'guide d\'utilisation d\'un produit commandé et livré : c\'est un guide numérique, pas un livret dans le colis', intentions: ['autre_sav', 'erreur_preparation'],
+    conditions: [...INFO, ...AVEC_COMMANDE, 'commande_livree', 'guide_ecrit'], variables: { prenom: 'prenom_voie1', numero_commande: 'numero_commande_ancre' },
+    processusAttendu: ['information_produit', 'autre'], motifChoisi: 'guide_numerique', regleChoisie: REGLE2('T86'), porteNumeroLienOuPrenom: true,
+  }),
+  fiche({
+    code: 'T101', role: 'reponse', description: 'demande d\'un appel téléphonique : pas d\'assistance par téléphone, réponse par e-mail, fiche produit et formation', intentions: ['autre_sav'],
+    conditions: [...INFO, 'aucun_numero', 'appel_demande'], variables: {},
+    processusAttendu: ['information_produit', 'redirection', 'autre'], motifChoisi: 'appel_telephonique_refuse', regleChoisie: REGLE2('T101'), porteNumeroLienOuPrenom: false,
+  }),
+  fiche({
+    code: 'T91', role: 'reponse', description: 'avant achat : frais de livraison par zone (page publique) et délai selon le transporteur, sans date', intentions: ['autre_sav'],
+    conditions: [...INFO, ...SANS_COMMANDE, 'livraison_ecrite', 'sans_douane'], variables: {},
+    processusAttendu: ['information_produit', 'autre'], motifChoisi: 'livraison_frais_et_delai', regleChoisie: REGLE2('T91'), porteNumeroLienOuPrenom: false,
+  }),
+  fiche({
+    code: 'T14', role: 'reponse', description: 'facture d\'une commande, sans correction : disponible dans l\'espace client du site', intentions: ['facture'],
+    conditions: [...FACTURE, 'sans_facture_correction'], variables: { prenom: 'prenom_voie1', numero_commande: 'numero_commande_ancre' },
+    processusAttendu: ['facture', 'autre'], motifChoisi: 'facture_espace_client', regleChoisie: REGLE2('T14'), porteNumeroLienOuPrenom: true,
+  }),
+  fiche({
+    code: 'T92', role: 'question', description: 'facture à établir au nom d\'une société, sans n° de TVA écrit : nom, adresse de facturation et n° de TVA demandés en un message', intentions: ['facture'],
+    conditions: [...FACTURE, 'facture_correction_ecrite', 'tva_numero_absent'], variables: { prenom: 'prenom_voie1', numero_commande: 'numero_commande_ancre' },
+    processusAttendu: ['facture', 'demande_precision'], motifChoisi: 'facture_informations_demandees', regleChoisie: REGLE2('T92'), porteNumeroLienOuPrenom: true,
+  }),
+  fiche({
+    code: 'T93', role: 'accuse', description: 'facture à refaire avec un n° de TVA écrit : demande prise en compte, l\'équipe refait la facture', intentions: ['facture'],
+    conditions: [...FACTURE, 'tva_numero_ecrit'], variables: { prenom: 'prenom_voie1', numero_commande: 'numero_commande_ancre' },
+    processusAttendu: ['facture', 'autre'], motifChoisi: 'facture_a_refaire', regleChoisie: REGLE2('T93'), porteNumeroLienOuPrenom: true,
+  }),
+  fiche({
+    code: 'T94', role: 'reponse', description: 'professionnelle (salon, institut) qui demande comment commander : les prix du site sont déjà professionnels', intentions: ['autre_sav', 'hors_perimetre'],
+    conditions: [...INFO, 'aucun_numero', 'professionnel_ecrit', 'sans_partenariat_ni_revente'], variables: {},
+    processusAttendu: ['information_produit', 'redirection', 'autre'], motifChoisi: 'professionnel_prix_du_site', regleChoisie: REGLE2('T94'), porteNumeroLienOuPrenom: false,
+  }),
+  fiche({
+    code: 'T68', role: 'reponse', description: 'proposition de partenariat ou de collaboration, sans commande : programme actuellement complet, coordonnées gardées', intentions: ['hors_perimetre', 'autre_sav'],
+    conditions: [...INFO, ...SANS_COMMANDE, 'partenariat_ecrit', 'sans_distribution_revente'], variables: {},
+    processusAttendu: ['redirection', 'autre'], motifChoisi: 'partenariat_programme_complet', regleChoisie: REGLE2('T68'), porteNumeroLienOuPrenom: false,
+  }),
+  fiche({
+    code: 'T95', role: 'accuse', description: 'message d\'une partenaire déjà cliente (ambassadrice) : transmis à l\'équipe des partenariats', intentions: ['hors_perimetre', 'autre_sav'],
+    conditions: [...INFO, 'aucun_numero', 'cliente_connue', 'partenariat_ecrit'], variables: {},
+    processusAttendu: ['redirection', 'autre'], motifChoisi: 'partenariat_message_transmis', regleChoisie: REGLE2('T95'), porteNumeroLienOuPrenom: false,
+  }),
+  fiche({
+    code: 'T96', role: 'reponse', description: 'formation : les produits ne sont pas fournis avec la formation, ils s\'achètent sur le site', intentions: ['autre_sav'],
+    conditions: [...INFO, ...SANS_COMMANDE, 'formation_ecrite', 'produits_formation_ecrits', 'sans_partenariat_ni_revente'], variables: {},
+    processusAttendu: ['information_produit', 'autre'], motifChoisi: 'formation_produits_separes', regleChoisie: REGLE2('T96'), porteNumeroLienOuPrenom: false,
+  }),
+  fiche({
+    code: 'T98', role: 'question', description: 'code promotionnel refusé au panier : règles des codes, code utilisé et panier demandés (aucun code créé)', intentions: ['autre_sav'],
+    conditions: [...INFO, 'aucun_numero', 'code_promo_ecrit', 'code_refuse_ecrit'], variables: {},
+    processusAttendu: ['information_produit', 'demande_precision', 'autre'], motifChoisi: 'code_promo_refuse', regleChoisie: REGLE2('T98'), porteNumeroLienOuPrenom: false,
+  }),
+  fiche({
+    code: 'T100', role: 'reponse', description: 'demande d\'un code de réduction : aucun code créé sur demande, codes des opérations commerciales seulement', intentions: ['autre_sav'],
+    conditions: [...INFO, 'aucun_numero', 'code_promo_ecrit', 'sans_code_refuse'], variables: {},
+    processusAttendu: ['information_produit', 'autre'], motifChoisi: 'code_promo_demande', regleChoisie: REGLE2('T100'), porteNumeroLienOuPrenom: false,
+  }),
+  fiche({
+    code: 'T99', role: 'reponse', description: 'combien coûte un retour : frais par zone (France, Union européenne, hors Union européenne) et portail de retour', intentions: ['autre_sav'],
+    conditions: [...INFO, 'aucun_numero', 'frais_retour_ecrit'], variables: {},
+    processusAttendu: ['information_produit', 'retour_retractation', 'autre'], motifChoisi: 'frais_retour_par_zone', regleChoisie: REGLE2('T99'), porteNumeroLienOuPrenom: false,
   }),
 ];
 

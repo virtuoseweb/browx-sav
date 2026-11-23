@@ -28,10 +28,12 @@ Aucune.
 
 ## Conditions de fait
 
-- mêmes conditions que T18
-- programme_partenariat_complet = oui
+- Moteur (flux manquants, 2026-11-23) : aucun n° ni commande de l’expéditrice avant le message
+- le message parle d’un partenariat, d’une collaboration ou d’ambassadrice, sans distribution ni revente
+- premier message du fil, aucun signal, ni paiement ni plainte
+- le routeur garde T18 tant que programme_partenariat_complet est vide
 
 ## Statut
 
-`inactif_reglage` ; manques : programme_partenariat_complet = vide (interrupteur).
-État après envoi : étape `close`, attente de `aucune`. 
+`actif_ombre` (pratique observée de l’équipe : « programme complet »).
+État après envoi : étape `close`, attente de `aucune`.

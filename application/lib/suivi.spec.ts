@@ -13,6 +13,7 @@ import ts from 'typescript';
 import { hrefDemandes } from './demandes-clientes.ts';
 import { trouverMotsInterdits } from './mots-equipe.ts';
 import type { DecisionSimulee } from './simule.ts';
+import { decisionSimuleeLue } from './simule.ts';
 import type { CarteVue } from './simulation-carte.ts';
 import {
   ETATS_ETAPE, FILTRE_SUIVI_DEFAUT, MOTIFS_MIS_DE_COTE, dansFenetre, debutFenetre, etapesSuivies, etatPropre, garderHorsEtat, indexRupture, lireFiltreSuivi, lireSuivi,
@@ -71,6 +72,15 @@ describe('état d’une étape : une ligne par cas', () => {
     ['réel : issue ambiguë', etape({ mode: 'reel', decision: dec({ source: 'decision' }), envois: ['ambigu'] }), 'panne'],
   ];
   for (const [nom, f, attendu] of cas) it(`${nom} : ${attendu}`, () => assert.equal(etatPropre(f).etat, attendu));
+
+  // Flux manquants (Simon, 2026-11-23) : un texte qui porte « [à personnaliser : …] » est un choix du moteur (moteur_choix), jamais une valeur à
+  // renseigner : comparé comme l'équipe, il est vert ; seule l'étape moteur_valeur_a_renseigner (marqueur {A_RENSEIGNER}) reste « bloquée ».
+  it('marqueur « à personnaliser » : moteur_choix, vert à la comparaison ; {A_RENSEIGNER} : bloquée', () => {
+    const lu = (etape: string, aujourdhui: string) => decisionSimuleeLue({ source: 'simulation', route: 'modele_brow_x', aujourdhui, motif: 'livraison_frais_et_delai', code: 'T91', actions: [], etape })!;
+    assert.equal(etatPropre(etape({ decision: lu('moteur_choix', 'modele_brow_x'), gravite: 'meme_issue' })).etat, 'comme_equipe');
+    assert.equal(lu('moteur_choix', 'modele_brow_x').moteur, undefined);
+    assert.equal(etatPropre(etape({ decision: lu('moteur_valeur_a_renseigner', 'exception') })).etat, 'bloque');
+  });
 
   it('jamais rouge par défaut : sans comparaison ni avis, aucune étape n’est « pas comme votre équipe »', () => {
     for (const d of [dec(), dec({ code: null, actions: ['F2'] }), dec({ aujourdhui: 'aucune_action', code: null })]) assert.equal(etatPropre(etape({ decision: d })).etat, 'pas_compare');

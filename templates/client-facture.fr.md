@@ -9,7 +9,7 @@ Bonjour {prenom},
 
 Merci pour votre message ! 💗
 
-Vous trouverez en pièce jointe la facture correspondant à votre commande n° {numero_commande}.
+La facture de votre commande n° {numero_commande} est disponible dans votre espace client, sur notre site, dans le détail de la commande.
 
 Nous restons à votre disposition si vous avez besoin d’informations complémentaires.
 
@@ -25,4 +25,5 @@ L’équipe Brow.X Professionnel ✨
 
 ## Statut
 
-Non branché : aucune source du PDF de facture ; une demande de facture reste à l'équipe. Aucun code T14 dans `core/route/types.ts` (tranché au lot 1, 2026-11-16, `docs/routage.md` §10 question 37) : le texte annonce une pièce jointe que le service ne sait pas joindre. Signature G2.
+`actif_ombre`. Réécrit le 2026-11-23 (Simon, flux manquants) : « disponible dans votre espace client » ; plus de pièce jointe annoncée. Une facture au nom d’une société ou à corriger va à T92 (informations demandées) ou T93 (facture à refaire, à l’équipe).
+État après envoi : étape `close`, attente de `aucune`. Signature G2.

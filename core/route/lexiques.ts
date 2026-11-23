@@ -857,8 +857,52 @@ export function motsDeReprise(texteBrut: string): string[] {
   if (motifsDans(EXPRESS, r)) lus.push('express');
   if (motifsDans(MOTS_FORMATION, r, 0)) lus.push('formation');
   if (motifsDans(MOTS_PARTENARIAT_REVENTE, r, 0)) lus.push('partenariat_revente');
+  // Flux manquants, lot du 2026-11-23 (conseil, livraison avant achat, facture, professionnel, partenariat, formation, code promo, frais de retour) :
+  // mots de la partie écrite, rendus en codes, lus par les fiches T14, T68, T86, T91 à T96, T98 à T101 (core/route/catalogue.ts).
+  if (motifsDans(MOTS_GUIDE, r)) lus.push('guide');
+  if (motifsDans(MOTS_LIVRAISON, r)) lus.push('livraison');
+  if (motifsDans(MOTS_FACTURE, r)) lus.push('facture');
+  if (motifsDans(MOTS_FACTURE_CORRECTION, r, 0)) lus.push('facture_correction');
+  if (numeroTvaEcrit(texteBrut)) lus.push('tva_numero');
+  if (motifsDans(MOTS_PROFESSIONNEL, r)) lus.push('professionnel');
+  if (partenariatEcrit(texteBrut)) lus.push('partenariat');
+  if (aUnMotif(plier(texteBrut), PISTE_DISTRIBUTION) || motifsDans(['dropship*', 'drop shipping'], r)) lus.push('distribution_revente');
+  if (motifsDans(['fourni*', 'inclu*', 'compris'], r) && motifsDans(['produit*', 'kit*', 'materiel*'], r)) lus.push('produits_formation');
+  if (motifsDans(MOTS_CODE_PROMO, r)) lus.push('code_promo');
+  if (motifsDans(MOTS_CODE_REFUSE, r, 0)) lus.push('code_refuse');
+  if (motifsDans(['retour*', 'renvoi*', 'renvoyer', 'return*'], r) && motifsDans(['frais', 'cout*', 'payant*', 'gratuit*', 'combien', 'prix', 'fee|fees', 'cost*'], r)) lus.push('frais_retour');
+  if (motifsDans(MOTS_APPEL, r, 0)) lus.push('appel'); // élision 0 : « m'appeler » se replie en « mapeler »
   return lus;
 }
+// Guide d'utilisation numérique (« article manquant » qui n'en est pas un : guides et livrets PDF, analyse Futurlog et boîte, point 7).
+const MOTS_GUIDE = ['guide*', 'livret*', 'notice*', 'pdf', 'ebook*', 'e book*'];
+// Livraison avant achat : frais, délai, pays livrés.
+const MOTS_LIVRAISON = ['livr*', 'frais de port', 'frais d envoi', 'frais denvoi', 'expedi*', 'delai*', 'shipping', 'envio*', 'spedizion*', 'versand*'];
+// Facture ; correction ou mention à ajouter (n° de TVA, raison sociale, adresse de facturation).
+const MOTS_FACTURE = ['factur*', 'invoice*', 'rechnung*', 'fattur*'];
+const MOTS_FACTURE_CORRECTION = [
+  'tva', 'intracom*', 'raison sociale', 'siret', 'siren', 'societe', 'entreprise', 'adresse de facturation', 'corrig*', 'correct*', 'modifi*', 'refaire', 'erreur*', 'vat',
+];
+// N° de TVA intracommunautaire ou SIRET écrit : un mot de TVA (TVA, VAT, intracom…, SIRET, SIREN) et un identifiant d'au moins 8 chiffres ; un booléen, la valeur
+// n'est jamais gardée (aucune donnée personnelle en base).
+export function numeroTvaEcrit(texteBrut: string): boolean {
+  const t = texteBrut.normalize('NFKC').toUpperCase().replace(/(?<=\d)[ .](?=\d)/g, '');
+  if (!/\b(?:TVA|VAT|INTRACOM\w*|SIRET|SIREN|IVA|UST)\b/.test(t)) return false;
+  return /\b(?:[A-Z]{2} ?)?[0-9A-Z]{0,2}\d{8,14}\b/.test(t);
+}
+// Professionnelle (salon, institut, esthéticienne, compte pro) ; jamais « professionnel » seul : c'est le nom de la marque.
+const MOTS_PROFESSIONNEL = ['salon*', 'institut*', 'esthetici*', 'compte pro*', 'prix pro*', 'mon activite', 'ma structure', 'auto entrepreneu*', 'autoentrepreneu*', 'prothesiste*', 'lash artist*', 'brow artist*'];
+// Code promotionnel ; refusé au panier.
+const MOTS_CODE_PROMO = [
+  'code promo*', 'code de reduction', 'code reduc*', 'code promotionnel*', 'coupon*', 'bon de reduction', 'code de bienvenue', 'code bienvenue', 'code avantage',
+  'code vip', 'promo code', 'discount code', 'codigo de descuento', 'codice sconto', 'gutschein*', 'rabattcode*',
+];
+const MOTS_CODE_REFUSE = [
+  'marche pas', 'fonctionne pas', 'passe pas', 'accepte pas', 'pas accepte*', 'refus*', 'invalide*', 'expire*', 'applique pas', 'pas applique*', 'pas pris en compte',
+  'doesnt work', 'not working', 'invalid',
+];
+// Demande d'un appel ou d'un rendez-vous téléphonique (analyse Futurlog et boîte, point 14 : refusée, renvoi au guide, à la vidéo, à la formation).
+const MOTS_APPEL = ['appel*', 'appeler', 'telephon*', 'rappeler', 'me rappeler', 'visio*', 'numero de telephone'];
 // Noms renseignés écrits (FaitsReprise.nomsRenseignesEcrits) : pour chaque valeur `noms_reconnus_*` de Contexte.valeursRenseignees, vraie si l'un de ses
 // noms, replié, est écrit comme une suite de mots entiers (« belgique » ne se lit pas dans « belgiques »). Aucun extracteur libre : seuls les noms renseignés.
 export function nomsRenseignesEcrits(texteBrut: string, valeurs: Readonly<Record<string, readonly string[]>> | undefined): string[] {

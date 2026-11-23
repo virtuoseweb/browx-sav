@@ -532,8 +532,9 @@ describe('juge de concordance : simulations par rang, décisions réelles, écri
 });
 
 describe('juge v2 : code de l\'équipe, gravité, version (H12 e, lot J1e)', () => {
-  it('CODES_EQUIPE : 84 réponses à la cliente ; T14 et T18 présents ; T17 et les tickets F1 à F7 absents', () => {
-    assert.equal(CODES_EQUIPE.length, 84);
+  // Flux manquants (2026-11-23) : onze codes nouveaux de plus (T86, T91 à T96, T98 à T101).
+  it('CODES_EQUIPE : 95 réponses à la cliente ; T14 et T18 présents ; T17 et les tickets F1 à F7 absents', () => {
+    assert.equal(CODES_EQUIPE.length, 95);
     for (const c of ['T14', 'T18', 'T1', 'T22']) assert.ok((CODES_EQUIPE as readonly string[]).includes(c), c);
     for (const c of ['T17', 'F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7']) assert.ok(!(CODES_EQUIPE as readonly string[]).includes(c), c);
     assert.ok(CODES_EQUIPE.every((c) => CODES_MODELE.includes(c)));

@@ -279,6 +279,20 @@ const MOTIFS: Record<string, string> = {
   distribution_gammes: 'Distribution : gammes ouvertes, projet demandé',
   distribution_infos: 'Distribution : activité et projet demandés',
   partenariat_infos: 'Tarifs professionnels : présentation demandée',
+  // Flux manquants, lot du 2026-11-23 : fiches du moteur (T14, T68, T86, T91 à T96, T98 à T101).
+  guide_numerique: 'Guide d\'utilisation : guide numérique',
+  appel_telephonique_refuse: 'Demande d\'appel : réponse par e-mail',
+  livraison_frais_et_delai: 'Avant achat : frais et délai de livraison',
+  facture_espace_client: 'Facture : disponible dans l\'espace client',
+  facture_informations_demandees: 'Facture de société : informations demandées',
+  facture_a_refaire: 'Facture à refaire : demande prise en compte',
+  professionnel_prix_du_site: 'Professionnelle : prix du site déjà professionnels',
+  partenariat_programme_complet: 'Partenariat : programme complet',
+  partenariat_message_transmis: 'Partenaire cliente : message transmis',
+  formation_produits_separes: 'Formation : produits achetés séparément',
+  code_promo_refuse: 'Code promo refusé : code et panier demandés',
+  code_promo_demande: 'Code promo demandé : refus poli',
+  frais_retour_par_zone: 'Frais de retour par zone',
   partenariat_avec_commande: 'Partenariat avec un n° de commande',
   // Familles : signal qui bloque l'action, famille de mots étrangère à l'intention, intention sans flux automatique
   ...Object.fromEntries(Object.entries(SIGNAL).map(([k, v]) => [`signal_${k}`, v])),
@@ -354,6 +368,7 @@ const MOTIFS_ECRITURE: Record<string, string> = {
   planification_interrompue: 'Planification de la réponse interrompue : réponse à faire à la main',
   envoi_refuse_brouillon_ferme: 'Réponse refusée à la planification : réponse type fermée (brouillons ouverts)',
   envoi_non_planifie_rendu: 'Réponse non planifiée : texte non rendu',
+  envoi_non_planifie_a_personnaliser: 'Réponse non planifiée : marqueur « à personnaliser » encore dans le texte',
   envoi_non_replanifie: 'Réponse non replanifiée : ligne déjà prise ou partie',
   envoi_annule_fil_repris: 'Réponse annulée : conversation reprise par une personne',
   envoi_annule_reponse_reclamation_coupee: 'Réponse annulée : réponse aux réclamations coupée depuis la planification',
@@ -447,7 +462,11 @@ export const minusculeInitiale = (t: string): string => (t === '' || NOMS_PROPRE
 
 // Flux d'envoi (store/db.ts FLUX) : « Flux 1 », « Précision » ; une valeur inconnue garde son code.
 // Flux du lot 1 (2026-11-16, store/db.ts FLUX_DU_CODE) : leur nom, jamais la clé à tiret bas.
-const FLUX_NOMMES: Record<string, string> = { precision: 'Précision', question_produit: 'Question produit', produit_defectueux: 'Produit défectueux', partenariat: 'Partenariat' };
+const FLUX_NOMMES: Record<string, string> = {
+  precision: 'Précision', question_produit: 'Question produit', produit_defectueux: 'Produit défectueux', partenariat: 'Partenariat',
+  // Flux manquants (2026-11-23).
+  livraison_avant_achat: 'Livraison avant achat', facture: 'Facture', professionnel: 'Professionnelle', formation: 'Formation', code_promo_fidelite: 'Code promo et fidélité', frais_retour: 'Frais de retour',
+};
 export const libelleFlux = (f: string): string => (Object.hasOwn(FLUX_NOMMES, f) ? FLUX_NOMMES[f]! : /^flux_\d+$/.test(f) ? f.replace('flux_', 'Flux ') : f);
 
 // Réponse d'une décision : le modèle quand elle en porte un (« Modèle T1 »), sinon la route en clair.
@@ -645,6 +664,8 @@ export const REFUS_TRAITEMENT: Record<string, string> = {
 const LIBELLE_SAV: Record<string, string> = {
   flux_1: 'Suivi de colis', flux_2: 'Rétractation', flux_3: 'Erreur de produit', flux_4: 'Livré non reçu', precision: 'Précision demandée',
   question_produit: 'Question produit', produit_defectueux: 'Produit défectueux', partenariat: 'Partenariat',
+  // Flux manquants (2026-11-23).
+  livraison_avant_achat: 'Livraison avant achat', facture: 'Facture', professionnel: 'Professionnelle', formation: 'Formation', code_promo_fidelite: 'Code promo et fidélité', frais_retour: 'Frais de retour',
 };
 const CATEGORIES_FIXES: Record<string, Statut> = {
   spam: { libelle: 'Spam', famille: 'etat-clos' },

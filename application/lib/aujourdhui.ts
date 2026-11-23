@@ -136,11 +136,11 @@ export function phraseJournee(j: Journee): string | null {
 // « J'ai répondu seule » (lot 5, 2026-11-16) : une réponse d'attente (MESSAGES_ATTENTE, T15) n'est pas une réponse, la demande revient à l'équipe ;
 // elle n'est jamais comptée. Seule lecture de base de ce fichier : la requête est construite ici (testée par lib/aujourdhui.spec.ts), le composant
 // (components/aujourdhui.tsx, compterJournee) l'exécute. Clientes à qui le service a répondu seul : une par adresse (empreinte), sinon par demande.
-export const CODES_HORS_REPONDU_SEULE: readonly CodeMessage[] = MESSAGES_ATTENTE;
+export const CODES_HORS_REPONDU_SEULE: readonly string[] = MESSAGES_ATTENTE;
 export const compteCommeReponduSeule = (codeMessage: string): boolean => !(CODES_HORS_REPONDU_SEULE as readonly string[]).includes(codeMessage);
 export function requeteReponduesSeule(db: Pick<PgDatabase<PgQueryResultHKT>, 'select'>, depuis: Date) {
   return db.select({ n: sql<number>`count(distinct coalesce(${envois.demandeurHache}, 'd' || ${envois.dossierId}::text, 'e' || ${envois.id}::text))`.mapWith(Number) })
-    .from(envois).where(and(eq(envois.statut, 'envoye'), gte(envois.envoyeLe, depuis), not(inArray(envois.codeMessage, [...CODES_HORS_REPONDU_SEULE]))));
+    .from(envois).where(and(eq(envois.statut, 'envoye'), gte(envois.envoyeLe, depuis), not(inArray(envois.codeMessage, [...CODES_HORS_REPONDU_SEULE] as CodeMessage[]))));
 }
 
 // « J'ai répondu seule à 9 clientes. » N'est rendue que si au moins un sujet est en réponse automatique (docs/ux-equipe.md §2, défaut 2) :

@@ -8,6 +8,7 @@ import { CODES_NOUVEAUX, MODELES_CATALOGUE } from '../../core/catalogue-modeles.
 import type { ModeleCatalogue, ValeurARenseigner } from '../../core/catalogue-modeles.ts';
 import type { CodeMessage } from '../../core/route/types.ts';
 import { LIEN_MAX, VALEUR_MAX, aConfirmer, valeurUtilisable } from '../../core/valeurs.ts';
+import { MARQUEUR_PERSONNALISER } from '../../core/a-personnaliser.ts';
 import type { LigneValeur } from '../../core/valeurs.ts';
 
 const ERREURS: Record<string, string> = {
@@ -184,7 +185,8 @@ export function segmentsDe(texte: string): Segment[] {
 export const texteDe = (s: readonly Segment[]): string =>
   s.map((x) => ('variable' in x ? `{${x.variable}}` : 'marqueur' in x ? `{A_RENSEIGNER:${x.marqueur}}` : x.texte)).join('');
 // Accolade ou crochet tapé dans le texte : refusé avant l'envoi (une variable ne se tape pas, §3.8 bis).
-export const signesTapes = (s: readonly Segment[]): boolean => s.some((x) => 'texte' in x && /[{}[\]]|```/.test(x.texte));
+// Seul le marqueur « [à personnaliser : …] » de forme exacte (core/a-personnaliser.ts) est permis : il se garde ou se remplace, jamais il n'est envoyé.
+export const signesTapes = (s: readonly Segment[]): boolean => s.some((x) => 'texte' in x && /[{}[\]]|```/.test(x.texte.replace(MARQUEUR_PERSONNALISER, '')));
 export const libelleVariable = (nom: string): string => (Object.hasOwn(VARIABLES_EQUIPE, nom) ? VARIABLES_EQUIPE[nom]! : nom.replace(/_/g, ' '));
 
 // Objet de l'e-mail (ligne « Objet : `…` ») ; null : réponse dans la conversation de la cliente (« Re: <objet d'origine> ») ou absent.

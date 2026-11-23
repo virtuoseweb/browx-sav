@@ -1,4 +1,5 @@
 import { describe, it } from 'node:test';
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { ErreurGmail } from '../connectors/gmail.ts';
 import type { FilGmail, MessageGmail } from '../connectors/gmail.ts';
@@ -443,6 +444,52 @@ describe('flux manquants : fiche nouvelle choisie par le moteur, planifiée, env
     await w.ecriture.executerDus();
     assert.deepEqual([l.statut, l.detail, w.envoyes.length, exceptionDe(w, l)?.motif], ['annule', 'flux_coupe', 0, 'envoi_annule_flux_coupe']);
   });
+});
+
+// Flux manquants (Simon, 2026-11-23) : un texte qui porte encore « [à personnaliser : …] » n'est JAMAIS envoyé en réel (le marqueur ne bloque que
+// l'envoi : l'ombre et la simulation le comptent). Chemin réel : vrai planificateur, vrai exécuteur, vrai connecteur (envoyerMessage sur un faux fetch).
+describe('flux manquants (2026-11-23) : marqueur « à personnaliser » jamais envoyé ; T93 et T95 rendent la demande à l\'équipe', () => {
+  const OUVERTS: [string, string][] = [...MOTEUR_EN_ENVOI, ['mode_livraison_avant_achat', 'envoi'], ['mode_professionnel', 'envoi'], ['mode_partenariat', 'envoi']];
+  const choix = (code: string, motif: string, numero: string | null = null): Sortie => sortie(code as CodeMessage, { route: 'modele_brow_x', routeAujourdhui: 'modele_brow_x',
+    variante: VARIANTE_MOTEUR, motif, diagnostic: { ...diagnostic(numero), etape: 'moteur_choix' } });
+  it('T91 (marqueur du délai) : jamais planifiée, exception envoi_non_planifie_a_personnaliser ; témoin T94 sans marqueur : planifiée et envoyée une fois', async () => {
+    const w = monde({ params: OUVERTS });
+    w.fils.fp = filClient('fp');
+    await w.planifier(contexte('fp', choix('T91', 'livraison_frais_et_delai')));
+    assert.deepEqual(w.envois.filter((e) => e.filId === 'fp'), []);
+    assert.equal(w.ecriture.comptes.envoi_non_planifie_a_personnaliser, 1);
+    assert.deepEqual(w.exceptions.map((e) => e.motif), ['envoi_non_planifie_a_personnaliser']);
+    w.fils.ft = filClient('ft');
+    await w.planifier(contexte('ft', choix('T94', 'professionnel_prix_du_site')));
+    await w.ecriture.executerDus();
+    assert.deepEqual(w.envois.map((e) => [e.filId, e.codeMessage, e.statut]), [['ft', 'T94', 'envoye']]);
+    assert.equal(w.envoyes.length, 1);
+    assert.ok(w.envoyes[0]!.texte.includes('déjà nos tarifs professionnels') && !w.envoyes[0]!.texte.includes('['));
+  });
+  it('marqueur remis dans le texte actif entre la planification et l\'envoi : annulée rendu:a_personnaliser, rien ne part', async () => {
+    const w = monde({ params: OUVERTS });
+    w.fils.fx = filClient('fx');
+    await w.planifier(contexte('fx', choix('T94', 'professionnel_prix_du_site')));
+    const l = w.envois.find((e) => e.filId === 'fx')!;
+    assert.equal(l.statut, 'planifie');
+    const md = readFileSync(new URL('../templates/client-professionnel-prix-du-site.fr.md', import.meta.url), 'utf8')
+      .replace('Vous pouvez passer commande', '[à personnaliser : lien de la page professionnelle] Vous pouvez passer commande');
+    w.ecriture = creerEcriture({ depot: w.depot, outils: w.outils, boite: BOITE, plafond: PLAFOND_ENVOIS_DEFAUT, passageMode: 'envoi', journal: () => {}, modeles: async () => md });
+    await w.ecriture.executerDus();
+    assert.deepEqual([l.statut, l.detail, w.envoyes.length], ['annule', 'rendu:a_personnaliser', 0]);
+  });
+  for (const [code, motif] of [['T93', 'facture_a_refaire'], ['T95', 'partenariat_message_transmis']] as const) {
+    it(`${code} parti (réponse d'attente) : exception reponse_attente_suite_equipe à la clé attente:, la demande reste à l'équipe`, async () => {
+      const w = monde({ params: [...OUVERTS, ['mode_facture', 'envoi']] });
+      w.fils.fa = filClient('fa');
+      await w.planifier(contexte('fa', choix(code, motif, code === 'T93' ? '#15400' : null)));
+      const l = w.envois.find((e) => e.filId === 'fa');
+      assert.ok(l !== undefined, `${code} planifiée (${JSON.stringify(w.exceptions.map((e) => e.motif))})`);
+      await w.ecriture.executerDus();
+      assert.equal(l.statut, 'envoye');
+      assert.equal(w.exceptions.find((e) => e.cle === `attente:${l.messageId}`)?.motif, 'reponse_attente_suite_equipe');
+    });
+  }
 });
 
 describe('lot V4 : brouillons de la marque (T19 à T22), ouverts par défaut depuis le 2026-11-22 (Simon), relus à la planification et avant l\'envoi (`brouillons_ouverts`)', () => {

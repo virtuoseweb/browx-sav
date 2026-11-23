@@ -52,7 +52,7 @@
 // Modèles (lot L5a) : le contenu est relu à chaque rendu par la source `modeles` (version active en base, sinon fichier : store/modeles.ts),
 // à la planification comme juste avant l'envoi ; une version en base invalide lève ErreurModele (rendu impossible, comme un fichier
 // invalide), jamais un repli vers le fichier. L'empreinte du contenu rendu est posée avec l'intention `prevu` (envois.modele_empreinte).
-import { estCodeNouveau, fichierDuModele, fichierMessage, lirePiece, rendreMessageDe, rendreNouveauDe, rendreTicketDe, sourceFichiers, ErreurModele } from '../core/modeles.ts';
+import { estCodeNouveau, fichierDuModele, fichierMessage, lirePiece, refuserAPersonnaliser, rendreMessageDe, rendreNouveauDe, rendreTicketDe, sourceFichiers, ErreurModele } from '../core/modeles.ts';
 import type { CodeNouveau } from '../core/catalogue-modeles.ts';
 import { CLES_GESTES, PREPARE_PAR_SERVICE, articlesManquants, articlesRenvoyes, conclureRenvoi, constatDuSuivi, etapeInitiale, etapeSuivante, gestePermis, leveeDuGesteConclu, lignesDuRenvoi, nomTransporteur, porteReponseGeste, positionDeValeur, preparationReelle, preuveAPoser, renvoiMainConforme, reponseDuRenvoi } from '../core/gestes.ts';
 import type { ConstatGeste, DetailClos, EtapeGeste, EtatGeste, FaitsFuturlogGeste, FaitsShopifyGeste, FilRelu, IssueEtape, LigneRenvoi, PlafondsGeste, PorteReponse, PositionGeste, PositionFiche, PreuvePremierAppel, Preuves, Suite, TypeGeste } from '../core/gestes.ts';
@@ -980,8 +980,15 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
         })
         : rendreMessageDe(code, await modeles(code), variablesMessage(c));
       rendu.pieces.forEach(lirePiece);
+      // Marqueur « à personnaliser » encore dans le texte (Simon, 2026-11-23) : jamais planifié en envoi réel, exception nommée (l'ombre l'a compté).
+      refuserAPersonnaliser(rendu);
     } catch (e) {
       if (!(e instanceof ErreurModele)) throw e;
+      if (e.code === 'a_personnaliser') {
+        compter('envoi_non_planifie_a_personnaliser');
+        await lever({ cle: `decision:${c.decisionId}`, filId: c.filId, motif: 'envoi_non_planifie_a_personnaliser', demandeurHache: c.demandeurHache });
+        return;
+      }
       compter('envoi_non_planifie_rendu');
       await lever({ cle: `decision:${c.decisionId}`, filId: c.filId, motif: 'envoi_non_planifie_rendu', demandeurHache: c.demandeurHache });
       return;
@@ -1285,6 +1292,8 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
         : rendreMessageDe(code, await modeles(code), {
           prenom, numero_commande: l.commande, variante: l.variante, transporteur: l.transporteur, colis: l.colis ?? 0, lien_suivi: lienSuivi,
         });
+      // Texte actif relu à l'instant : un marqueur « à personnaliser » remis depuis la planification n'est jamais envoyé (rendu:a_personnaliser).
+      refuserAPersonnaliser(rendu);
       pieces = rendu.pieces.map((p) => ({ nom: p.nom, type: p.type, contenu: lirePiece(p) }));
     } catch (e) {
       if (!(e instanceof ErreurModele)) throw e;

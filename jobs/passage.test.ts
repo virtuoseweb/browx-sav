@@ -1339,7 +1339,9 @@ describe('mode effectif par flux (phase 2) : plafond du passage, mode_<flux> en 
   }
 
   it('aucun réglage : flux en ombre, aucun brouillon même au plafond brouillon ou envoi', async () => {
-    assert.deepEqual(OMBRE, { flux_1: 'ombre', flux_2: 'ombre', flux_3: 'ombre', flux_4: 'ombre', precision: 'ombre', question_produit: 'ombre', produit_defectueux: 'ombre', partenariat: 'ombre' });
+    assert.deepEqual(OMBRE, { flux_1: 'ombre', flux_2: 'ombre', flux_3: 'ombre', flux_4: 'ombre', precision: 'ombre', question_produit: 'ombre', produit_defectueux: 'ombre', partenariat: 'ombre',
+      // Flux manquants (2026-11-23).
+      livraison_avant_achat: 'ombre', facture: 'ombre', professionnel: 'ombre', formation: 'ombre', code_promo_fidelite: 'ombre', frais_retour: 'ombre' });
     for (const mode of ['brouillon', 'envoi'] as const) assert.deepEqual(await passe(mode, []), { modes: ['ombre'], brouillons: [] }, mode);
   });
 
@@ -1390,7 +1392,8 @@ describe('mode effectif par flux (phase 2) : plafond du passage, mode_<flux> en 
 
   it('flux d\'une route : préfixe flux_N ; FLUX couvre les flux du routeur', () => {
     // question_produit (T15), produit_defectueux (T16), partenariat (T18) : lot 1, 2026-11-16, déclarés et réglables à part, jamais émis dans ce lot.
-    assert.deepEqual(FLUX, ['flux_1', 'flux_2', 'flux_3', 'flux_4', 'precision', 'question_produit', 'produit_defectueux', 'partenariat']);
+    // Flux manquants (2026-11-23) : six flux nouveaux, portés par les codes du moteur.
+    assert.deepEqual(FLUX, ['flux_1', 'flux_2', 'flux_3', 'flux_4', 'precision', 'question_produit', 'produit_defectueux', 'partenariat', 'livraison_avant_achat', 'facture', 'professionnel', 'formation', 'code_promo_fidelite', 'frais_retour']);
     const attendu: Record<string, string | null> = {
       flux_1_A2: 'flux_1', flux_1_C: 'flux_1', flux_2: 'flux_2', flux_3: 'flux_3', flux_4: 'flux_4',
       modele_brow_x: null, exception: null, aucune_action: null,
@@ -1410,6 +1413,9 @@ describe('mode effectif par flux (phase 2) : plafond du passage, mode_<flux> en 
       // Flux manquants (Simon, 2026-11-22) : fiches du moteur dans les flux existants (aucun flux nouveau).
       T33: 'question_produit', T76: 'question_produit', T36: 'question_produit', T37: 'question_produit', T39: 'question_produit', T51: 'question_produit',
       T59: 'flux_1', T69: 'partenariat', T70: 'partenariat', T71: 'partenariat',
+      // Flux manquants, lot du 2026-11-23 : six flux nouveaux.
+      T86: 'question_produit', T101: 'question_produit', T91: 'livraison_avant_achat', T14: 'facture', T92: 'facture', T93: 'facture',
+      T94: 'professionnel', T68: 'partenariat', T95: 'partenariat', T96: 'formation', T98: 'code_promo_fidelite', T100: 'code_promo_fidelite', T99: 'frais_retour',
     });
     // Interrupteur marche/arrêt : un flux coupé (diagnostic.fluxCoupe) est en ombre, quel que soit son mode (ni brouillon ni envoi).
     assert.equal(modeEffectif('envoi', { route: 'modele_brow_x', routeAujourdhui: 'exception', codeMessage: 'T6', diagnostic: { fluxCoupe: 'flux_4' } }, { ...OMBRE, flux_4: 'envoi' }), 'ombre');

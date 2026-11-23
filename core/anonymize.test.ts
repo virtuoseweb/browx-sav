@@ -425,11 +425,22 @@ test('filet : les modèles client de templates/ gardent leur sens (aucun masquag
   assert.ok(fichiers.length >= 10);
   // Faux positifs connus du filet sur des textes du catalogue H10 (tranche 3a), masqués par excès (sens sûr pour un corpus) : « d’ici quelques jours »
   // et « La taille S » deviennent [NOM]. Épinglés ici (le masquage exact est vérifié) ; correction du filet : suite ANONYMISEUR-FAUX-POSITIFS-H10.
-  const EXCES: Record<string, [string, string]> = {
-    'client-conseil-difference-tailles-pads.fr.md': ['La taille S convient', 'La taille [NOM] convient'],
-    'client-express-frais-rembourses.fr.md': ['d’ici quelques jours', 'd’ici [NOM] [NOM]'],
-    'client-produit-endommage-rembourse.fr.md': ['d’ici quelques jours', 'd’ici [NOM] [NOM]'],
-    'client-remboursement-effectue.fr.md': ['d’ici quelques jours', 'd’ici [NOM] [NOM]'],
+  // Flux manquants (2026-11-23) : noms de pays et de zones après une préposition (« en France », « l’Union européenne », « au Royaume-Uni ») et
+  // devises (« CHF », « GBP ») deviennent [NOM] ; épinglés de même (même suite). Plusieurs paires par fichier, chacune exacte.
+  const EXCES: Record<string, [string, string][]> = {
+    'client-conseil-difference-tailles-pads.fr.md': [['La taille S convient', 'La taille [NOM] convient']],
+    'client-express-frais-rembourses.fr.md': [['d’ici quelques jours', 'd’ici [NOM] [NOM]']],
+    'client-produit-endommage-rembourse.fr.md': [['d’ici quelques jours', 'd’ici [NOM] [NOM]']],
+    'client-remboursement-effectue.fr.md': [['d’ici quelques jours', 'd’ici [NOM] [NOM]']],
+    'client-frais-retour-par-zone.fr.md': [
+      ['en France métropolitaine, 5,99 € ; dans l’Union européenne, 7,99 € ; hors de l’Union européenne', 'en [NOM] métropolitaine, 5,99 € ; dans l’[NOM] européenne, 7,99 € ; hors de l’[NOM] européenne'],
+    ],
+    'client-livraison-frais-delai.fr.md': [
+      ['en France métropolitaine, 7,99 €', 'en [NOM] métropolitaine, 7,99 €'], ['dans l’Union européenne, 14,99 € ; en Suisse, 13,99 CHF ; au Royaume-Uni, 15,90 GBP',
+        'dans l’[NOM] européenne, 14,99 € ; en Suisse, 13,99 [NOM] ; au [NOM], 15,90 [NOM]'],
+      ['d’achat en France métropolitaine et dans l’Union européenne, et dès 150 CHF', 'd’achat en [NOM] métropolitaine et dans l’[NOM] européenne, et dès 150 [NOM]'],
+      ['hors de l’Union européenne, des frais', 'hors de l’[NOM] européenne, des frais'],
+    ],
   };
   for (const f of fichiers) {
     const bloc = /```\n([\s\S]*?)```/.exec(readFileSync(new URL(f, dossier), 'utf8'));
@@ -441,8 +452,8 @@ test('filet : les modèles client de templates/ gardent leur sens (aucun masquag
     const net = stripSignature(stripQuoted(normaliserEspaces(sansSignature)));
     const exces = EXCES[f];
     if (exces !== undefined) {
-      assert.ok(net.includes(exces[0]), f);
-      assert.equal(anonymize(net, []), net.replace(exces[0], exces[1]), f);
+      for (const [avant] of exces) assert.ok(net.includes(avant), `${f} : ${avant}`);
+      assert.equal(anonymize(net, []), exces.reduce((t, [avant, apres]) => t.replace(avant, apres), net), f);
       continue;
     }
     assert.equal(anonymize(net, []), net, f);

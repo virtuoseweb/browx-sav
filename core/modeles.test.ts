@@ -222,8 +222,8 @@ describe('contenu fourni (versions en base, lot L5a) : même parseur que le fich
     assert.deepEqual(donneesPersonnelles('Belle journée, 14 jours, 5,99 € et 2026'), []);
   });
 
-  it('validerModele : les 91 fichiers actuels passent (signature ✨ comprise, valeurs à renseigner déclarées) ; un contenu invalide, vide ou trop long est refusé ; T3 dans ses deux variantes', () => {
-    assert.equal(CODES_MODELE.length, 91);
+  it('validerModele : les 102 fichiers actuels passent (signature ✨ comprise, valeurs à renseigner déclarées) ; un contenu invalide, vide ou trop long est refusé ; T3 dans ses deux variantes', () => {
+    assert.equal(CODES_MODELE.length, 102); // 91, puis onze codes des flux manquants (2026-11-23)
     assert.deepEqual([...CODES_MODELE], [...Object.keys(MODELES), ...CODES_TICKET, ...CODES_NOUVEAUX]);
     for (const code of CODES_MODELE) assert.equal(validerModele(code, lireMd(fichierDuModele(code))), lireMd(fichierDuModele(code)), code);
     assert.throws(() => validerModele('T1', ''), erreur('texte_trop_long', ['contenu']));

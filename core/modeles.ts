@@ -11,6 +11,7 @@ import { readFileSync } from 'node:fs';
 import { CODES_NOUVEAUX, MODELES_CATALOGUE } from './catalogue-modeles.ts';
 import type { CodeNouveau } from './catalogue-modeles.ts';
 import { FORMAT_LIEN_SUIVI } from './route/lien-suivi.ts';
+import { MARQUEUR_PERSONNALISER, porteUnMarqueur } from './a-personnaliser.ts';
 import { MODELES } from './route/types.ts';
 import type { CodeMessage } from './route/types.ts';
 
@@ -73,7 +74,8 @@ export const empreinteModele = (contenu: string): string => createHash('sha256')
 
 export type CodeErreurModele =
   | 'variable_manquante' | 'variable_invalide' | 'modele_illisible' | 'piece_refusee' | 'piece_alteree' | 'texte_trop_long'
-  | 'donnee_personnelle' | 'signature_absente' | 'valeur_a_renseigner' | 'marqueur_inconnu' | 'valeur_effacee' | 'lien_non_https' | 'balise_html' | 'date_promise';
+  | 'donnee_personnelle' | 'signature_absente' | 'valeur_a_renseigner' | 'marqueur_inconnu' | 'valeur_effacee' | 'lien_non_https' | 'balise_html' | 'date_promise'
+  | 'a_personnaliser';
 
 // Signature des modèles clients (décision G2 de Simon, 2026-11-16, docs/propositions-brow-x.md section G) : dernière ligne non vide du bloc de
 // chaque message, U+2728 seul (jamais U+FE0F), apostrophe typographique U+2019. Les tickets Futurlog (prestataire) n'en ont pas.
@@ -230,9 +232,16 @@ function remplir(gabarits: string[], vars: Variables, apercu = false): string[] 
     return (FORMATS[n] !== undefined && !FORMATS[n]!.test(v)) || (!LIBRES.has(n) && /[{}[\]\n]/.test(v));
   });
   if (invalides.length > 0) throw new ErreurModele('variable_invalide', invalides);
-  // Le modèle lui-même ne garde aucun crochet ni accolade hors des variables (C12).
-  if (textes.some((t) => /[{}[\]]/.test(t.replace(/\{[a-z_]+\}/g, '')))) throw new ErreurModele('modele_illisible', ['residu']);
+  // Le modèle lui-même ne garde aucun crochet ni accolade hors des variables (C12), sauf le marqueur « [à personnaliser : …] » de forme exacte
+  // (core/a-personnaliser.ts) : rendu tel quel, il ne bloque ni l'ombre ni la simulation ; l'envoi réel le refuse (refuserAPersonnaliser).
+  if (textes.some((t) => /[{}[\]]/.test(t.replace(/\{[a-z_]+\}/g, '').replace(MARQUEUR_PERSONNALISER, '')))) throw new ErreurModele('modele_illisible', ['residu']);
   return textes.map((t) => t.replace(/\{([a-z_]+)\}/g, (_m, n: string) => vars[n]!.trim()));
+}
+
+// Garde de l'envoi réel (Simon, 2026-11-23) : un texte rendu qui porte encore un marqueur « à personnaliser » (ou toute forme voisine, porteUnMarqueur)
+// n'est jamais envoyé à une cliente. Appelée par jobs/actions.ts à la planification et juste avant l'appel ; jamais par l'ombre ni l'aperçu.
+export function refuserAPersonnaliser(r: Pick<Rendu, 'corps' | 'objet'>): void {
+  if (porteUnMarqueur(`${r.corps}\n${r.objet ?? ''}`)) throw new ErreurModele('a_personnaliser');
 }
 
 function borner(r: Rendu): Rendu {

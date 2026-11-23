@@ -19,7 +19,9 @@ describe('catalogue du moteur : fiches fermées et cohérentes', () => {
   // Réécrit le 2026-11-22 (flux manquants) : l'ancienne liste fermée T15, T19 à T22 reçoit dix codes nouveaux du registre H10.
   // Réécrit le 2026-11-23 (moteur partout) : T10 à T13 (fiches de levée, clés de la table) et T23 (n° introuvable) s'ajoutent.
   it('T15 (lot V4), T19 à T22, les flux manquants (2026-11-22), puis le moteur partout (2026-11-23), codes uniques ; T19 déclaré mais inatteignable (il exige suivi_colis, jamais « sans flux »)', () => {
-    assert.deepEqual(CATALOGUE.map((f) => f.code), ['T15', 'T19', 'T20', 'T21', 'T22', 'T33', 'T76', 'T36', 'T37', 'T39', 'T51', 'T59', 'T69', 'T70', 'T71', 'T10', 'T11', 'T12', 'T13', 'T23']);
+    assert.deepEqual(CATALOGUE.map((f) => f.code), ['T15', 'T19', 'T20', 'T21', 'T22', 'T33', 'T76', 'T36', 'T37', 'T39', 'T51', 'T59', 'T69', 'T70', 'T71', 'T10', 'T11', 'T12', 'T13', 'T23',
+      // Flux manquants (2026-11-23) : treize fiches de plus.
+      'T86', 'T101', 'T91', 'T14', 'T92', 'T93', 'T94', 'T68', 'T95', 'T96', 'T98', 'T100', 'T99']);
     // Fiches de levée : seulement sous leur levée, jamais une reprise sans levée ; les autres fiches, jamais après une levée.
     assert.deepEqual(CATALOGUE.filter((f) => f.levees !== undefined).map((f) => [f.code, [...f.levees!]]),
       [['T10', ['veto_famille']], ['T11', ['veto_famille']], ['T12', ['veto_famille']], ['T13', ['veto_famille', 'vocabulaire_t13']], ['T23', ['numero_introuvable']]]);
@@ -89,6 +91,24 @@ describe('conditions : vrai, faux, non évaluable (faux)', () => {
     table_donne_T10: [{ codeTable: 'T10' }, null], table_donne_T11: [{ codeTable: 'T11' }, null], table_donne_T12: [{ codeTable: 'T12' }, null],
     table_donne_T13: [{ codeTable: 'T13' }, null],
     numero_cite_introuvable: [{ numeroRetenu: '#15499', numeroIntrouvable: true }, (e) => ({ ...e, commandes: {} }) as unknown as Entree],
+    // Flux manquants (2026-11-23) : un mot lu (core/route/lexiques.ts motsDeReprise) ; absent ou non lu : faux.
+    guide_ecrit: [{ motsLus: ['guide'] }, null],
+    livraison_ecrite: [{ motsLus: ['livraison'] }, null],
+    facture_ecrite: [{ motsLus: ['facture'] }, null],
+    facture_correction_ecrite: [{ motsLus: ['facture_correction'] }, null],
+    tva_numero_ecrit: [{ motsLus: ['tva_numero'] }, null],
+    professionnel_ecrit: [{ motsLus: ['professionnel'] }, null],
+    partenariat_ecrit: [{ motsLus: ['partenariat'] }, null],
+    produits_formation_ecrits: [{ motsLus: ['produits_formation'] }, null],
+    code_promo_ecrit: [{ motsLus: ['code_promo'] }, null],
+    code_refuse_ecrit: [{ motsLus: ['code_refuse'] }, null],
+    frais_retour_ecrit: [{ motsLus: ['frais_retour'] }, null],
+    appel_demande: [{ motsLus: ['appel'] }, null],
+    sans_douane: [{ motsLus: ['formation'] }, null],
+    tva_numero_absent: [{ motsLus: ['formation'] }, null],
+    sans_distribution_revente: [{ motsLus: ['formation'] }, null],
+    sans_code_refuse: [{ motsLus: ['formation'] }, null],
+    sans_facture_correction: [{ motsLus: ['facture'] }, null], cliente_connue: [{ commandeAvantMessage: true }, null],
   };
   const faux: Record<string, [Partial<FaitsReprise>, ((e: Entree) => Entree) | null][]> = {
     aucun_numero: [[{ numeroRetenu: '#15432' }, null], [{ numeroFaible: true }, null], [{ numerosStricts: 1 }, null], [{ numerosNonAncres: 1 }, null]],
@@ -144,6 +164,26 @@ describe('conditions : vrai, faux, non évaluable (faux)', () => {
       [{ numeroRetenu: '#15499', numeroIntrouvable: true, numeroFaible: true }, (e) => ({ ...e, commandes: {} }) as unknown as Entree],
       [{ numeroRetenu: null, numeroIntrouvable: true }, (e) => ({ ...e, commandes: {} }) as unknown as Entree],
       [{ numeroRetenu: '#15432', numeroIntrouvable: true }, cmd()]],
+    // Flux manquants (2026-11-23).
+    guide_ecrit: [[{ motsLus: ['formation'] }, null], [{ motsLus: undefined }, null]],
+    livraison_ecrite: [[{ motsLus: ['formation'] }, null], [{ motsLus: undefined }, null]],
+    facture_ecrite: [[{ motsLus: ['formation'] }, null], [{ motsLus: undefined }, null]],
+    facture_correction_ecrite: [[{ motsLus: ['formation'] }, null], [{ motsLus: undefined }, null]],
+    tva_numero_ecrit: [[{ motsLus: ['formation'] }, null], [{ motsLus: undefined }, null]],
+    professionnel_ecrit: [[{ motsLus: ['formation'] }, null], [{ motsLus: undefined }, null]],
+    partenariat_ecrit: [[{ motsLus: ['formation'] }, null], [{ motsLus: undefined }, null]],
+    produits_formation_ecrits: [[{ motsLus: ['formation'] }, null], [{ motsLus: undefined }, null]],
+    code_promo_ecrit: [[{ motsLus: ['formation'] }, null], [{ motsLus: undefined }, null]],
+    code_refuse_ecrit: [[{ motsLus: ['formation'] }, null], [{ motsLus: undefined }, null]],
+    frais_retour_ecrit: [[{ motsLus: ['formation'] }, null], [{ motsLus: undefined }, null]],
+    appel_demande: [[{ motsLus: ['formation'] }, null], [{ motsLus: undefined }, null]],
+    sans_douane: [[{ motsLus: ['douane'] }, null], [{ motsLus: undefined }, null]],
+    tva_numero_absent: [[{ motsLus: ['tva_numero'] }, null], [{ motsLus: undefined }, null]],
+    sans_distribution_revente: [[{ motsLus: ['distribution_revente'] }, null], [{ motsLus: undefined }, null]],
+    sans_code_refuse: [[{ motsLus: ['code_refuse'] }, null], [{ motsLus: undefined }, null]],
+    sans_facture_correction: [[{ motsLus: ['facture', 'facture_correction'] }, null], [{ motsLus: ['facture', 'tva_numero'] }, null], [{ motsLus: undefined }, null]],
+    // Cliente connue : une commande avant le message ET l'historique lu ; non lu, la commande « avant » est supposée (échec fermé) : jamais connue.
+    cliente_connue: [[{ commandeAvantMessage: false }, null], [{ commandeAvantMessage: true }, (e) => ({ ...e, historiqueLu: false }) as unknown as Entree]],
   };
   it('chaque condition du catalogue a un prédicat, un cas vrai et au moins un cas faux', () => {
     assert.deepEqual(Object.keys(PREDICATS).sort(), [...CONDITIONS].sort());
@@ -169,7 +209,8 @@ describe('catalogue H10 : chaque modèle du registre est une fiche admissible ou
     const { FICHES_NON_ADMISSIBLES, MANQUE_CONDITIONS } = await import('./catalogue.ts');
     const admis = new Set<string>(CATALOGUE.map((f) => f.code));
     const non = new Map(FICHES_NON_ADMISSIBLES.map((f) => [f.code, f.manques]));
-    assert.equal(FICHES_NON_ADMISSIBLES.length, 56); // T23 au CATALOGUE depuis le 2026-11-23 (moteur partout)
+    // T23 au CATALOGUE depuis le 2026-11-23 (moteur partout) ; flux manquants (2026-11-23) : T14 et T68 y entrent, les onze codes nouveaux aussi.
+    assert.equal(FICHES_NON_ADMISSIBLES.length, 54);
     for (const m of MODELES_CATALOGUE) {
       assert.ok(admis.has(m.code) !== non.has(m.code), m.code);
       if (non.has(m.code)) assert.ok(non.get(m.code)!.includes(MANQUE_CONDITIONS), m.code);

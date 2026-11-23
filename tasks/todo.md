@@ -1,8 +1,31 @@
 # Suivi · Brow.X SAV
 
+## Flux manquants, lot du 2026-11-23 (FLUX-MANQUANTS-1123, directives de Simon du 2026-11-23)
+
+- [x] **Fait, en ombre seulement** (aucun envoi ouvert, aucun défaut d'envoi changé, aucune écriture Shopify ni Futurlog) :
+  - Fiches du moteur et textes (`templates/`, registre `core/catalogue-modeles.ts`) : T86 guide numérique, T101 demande d'appel (réponse par e-mail), T91 frais et délai de livraison avant achat, T14 réécrit (« disponible dans votre espace client »), T92 facture de société (informations demandées), T93 facture à refaire (accusé, équipe), T94 professionnelle (prix du site), T68 partenariat « programme complet » au moteur, T95 partenaire déjà cliente (accusé, équipe), T96 formation (produits achetés séparément), T98 code promo refusé, T100 demande de code (refus poli, aucun code créé), T99 frais de retour par zone (France 5,99 €, UE 7,99 €, hors UE 25 €).
+  - Six flux nouveaux (`core/flux.ts`) : `livraison_avant_achat`, `facture`, `professionnel`, `formation`, `code_promo_fidelite`, `frais_retour` ; chacun `marche_`, `mode_`, `disjoncteur_`, catégorie `sav_<flux>` et filtre « flux » de la File (par route et code, même en ombre).
+  - Marqueur visible « [à personnaliser : …] » (`core/a-personnaliser.ts`) : accepté par le rendu et l'enregistrement, ne bloque ni l'ombre ni la simulation (moteur_choix) ; en envoi réel, refusé à la planification (`envoi_non_planifie_a_personnaliser`), à l'exécution (`rendu:a_personnaliser`) et dans le connecteur Gmail (`texte_a_personnaliser`). Marqueurs posés : T91 « délai indicatif de livraison par zone », T86 « lien ou mode d'accès au guide numérique », T99 « frais de retour depuis l'outre-mer ».
+  - T93 et T95 entrent dans `MESSAGES_ATTENTE` : après l'envoi, la demande reste à l'équipe.
+  - Tests : `core/moteur-flux-manquants-suite.test.ts`, `jobs/actions.test.ts` (marqueur jamais envoyé, témoin envoyé une fois, T93 et T95 en attente ; quatre mutants tués), `connectors/gmail-envoi.test.ts`, `application/lib/suivi.spec.ts`.
+- [ ] **Non fait, suites nommées** (`FLUX-MANQUANTS-RESTE`) :
+  - `FM-MODIFICATION-COMMANDE` : T88, T89, F8, type de geste « contenu », CHECK des migrations 0052 et 0053, `orderEdit` ; branches du routeur T59, T60, T90 (parité des 178 scénarios à régénérer).
+  - `FM-ANNULATION-T90`, `FM-STOCK-T97` (`inventoryPolicy`), `FM-COLIS-REVENU-T55` (GetReturns, historique des états), `FM-T87`.
+  - `FM-DEMARCHAGE-INTERRUPTEUR` : `aucune_action` n'a pas de flux ; changer `fluxDeDecision` toucherait catégories et dossiers.
+  - `FLUX-DEPLACEMENTS` : ranger les codes existants dans les flux nouveaux (T51, T33, T76 en livraison avant achat, T36 et T37 en formation, T69 à T71 en professionnel…), décision de Simon.
+  - `FM-A-RENSEIGNER-CONVERSION` : convertir les {A_RENSEIGNER} existants (T33, T76, T37 avec Brow Renaissance Academy) en valeurs ou en marqueurs « à personnaliser ».
+  - `FM-MANQUES-PANNEAU` : brancher les marqueurs « à personnaliser » sur le panneau « Ce qui manque » et une liste de mise en service.
+  - `FM-FACTURE-ACTION` : facture à refaire préparée pour un clic (type de geste à créer).
+  - `FM-T68-T18` : cohérence du texte T68 (moteur) avec la réponse d'attente T18 du routeur.
+  - `FM-RETOUR-OUTREMER` : montant des frais de retour depuis l'outre-mer (marqueur de T99).
+  - `FM-SOUS-CATEGORIES` : sous-catégories IA formation, livraison avant achat, disponibilité, code promo (CHECK `sous_categories_ia`, migration réservée 0070 non utilisée) ; les catégories `sav_<flux>` suffisent pour le filtre.
+  - `FM-GUIDE-FLUX3` : « pas trouvé le guide dans le colis » est un signal du routeur (colis reçu sans contenu) et une lecture « erreur de préparation » part au flux 3 : T86 n'y est jamais choisie.
+  - `FM-CODE-PROMO-VETO` : « mon code ne fonctionne pas » (veto_defaut) et « refusé » (signal) ne vont jamais à T98 ; l'équipe les reçoit.
+  - `FM-CATEGORIE-OMBRE` : en ombre, un choix du moteur a la catégorie « À vous de répondre » (route du jour exception) ; trouvé par le filtre « flux », pas par la catégorie, tant que l'envoi n'est pas ouvert.
+
 ## Rejeu par fil entier, comparateur et mesure, lots R2 et R3 (2026-11-23)
 
-- [x] **Fait, en ombre seulement** (non commité ; aucun envoi ouvert, aucun défaut d'envoi changé) :
+- [x] **Fait, en ombre seulement** (aucun envoi ouvert, aucun défaut d'envoi changé) :
   - R2 : `core/comparateur-etape.ts` (à chaque étape, ce que le service aurait fait contre ce que l'équipe a fait, en code d'abord par `store/gravite.ts`, repli d'IA Sonnet seulement si le code ne tranche pas ; service muet jamais vert ni confié au repli ; exception = bloqué, exclusion dure = mis de côté, juge en échec = panne, rouge sous fait masqué = non mesurable compté à part) et `core/verdict-fil.ts` (rupture à la première étape non verte, chaîne divergente après elle, contrôle de 20 % tiré par HMAC).
   - R3 : migration `0068_mesure_rejeu_fil` (`simulations.faits_masques` et `exclusion_dure` écrits par l'ombre, tables `executions_mesure` et `verdicts_fil`, vue `etapes_mesurees` sans les fils de contrôle), `store/schema-mesure.ts`, `store/mesure-fil.ts`, `scripts/rapport-rejeu-fil.ts` (phase 2 après `jobs/ombre-humain.ts --rejeu-complet --etiquette <x>` : juge aveugle `evaluer` inchangé, comparaison, rapport en codes et empreintes ; gardes avant tout client : base marquée, interrupteur, plafond mensuel ; coût sous l'usage `juge` d'`appels_ia`). `R1-FAITS-MASQUES-COLONNE` réglé.
   - Tests : `scripts/rapport-rejeu-fil.test.ts` (vrai juge et vrai `evaluer`, vrai stockage sur base), `store/migration-0068.test.ts`, `core/comparateur-etape.test.ts`, `core/verdict-fil.test.ts`, garde `jobs/ombre-isolement.test.ts` (ni l'ombre ni le moteur n'atteignent le comparateur ni le juge).

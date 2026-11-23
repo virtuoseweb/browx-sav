@@ -92,7 +92,7 @@ const MOTIFS_EXECUTEUR_EQUIPE = [
   'preparation_impossible_annulation', 'preparation_impossible_adresse', 'geste_saisie_adresse_attendue', 'geste_renvoi_manque_position_coupee', 'geste_renvoi_manque_sans_lignes',
   'geste_renvoi_manque_lignes_invalides', 'geste_renvoi_manque_sans_dossier', 'geste_renvoi_manque_deja_ouvert', 'geste_trop_tard', 'geste_colis_parti', 'geste_renvoi_non_transmis',
   'geste_ordercancel_echec', 'geste_ordercancel_refuse', 'geste_ordercancel_ambigu', 'geste_ordercreate_refuse', 'geste_ordercreate_ambigu', 'geste_remboursement_a_faire',
-  'geste_ticket_ouvert_suite_a_faire', 'ticket_ouvert_email_a_faire', 'planification_en_echec', 'planification_interrompue', 'envoi_non_planifie_rendu', 'envoi_non_replanifie',
+  'geste_ticket_ouvert_suite_a_faire', 'ticket_ouvert_email_a_faire', 'planification_en_echec', 'planification_interrompue', 'envoi_non_planifie_rendu', 'envoi_non_planifie_a_personnaliser', 'envoi_non_replanifie',
   'envoi_refuse_brouillon_ferme', 'envoi_annule_fil_repris', 'envoi_annule_reponse_reclamation_coupee', 'envoi_annule_reponse_reclamation_non_validee', 'envoi_annule_reclamation_mail_futurlog_recu', 'envoi_annule_reclamation_close',
   'envoi_annule_reclamation_deja_repondue', 'fiche_produit_endommage_impossible',
 ];

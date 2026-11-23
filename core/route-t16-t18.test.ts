@@ -80,7 +80,7 @@ const SANS_NUMERO = { numero: null };
 describe('codes T16 et T18', () => {
   it('ouverts (hors BROUILLONS_BROWX) ; T16 est une demande (jamais après T9), T18 une réponse d\'attente', () => {
     assert.ok(!BROUILLONS_BROWX.includes('T16') && !BROUILLONS_BROWX.includes('T18'));
-    assert.deepEqual(MESSAGES_ATTENTE, ['T15', 'T18']);
+    assert.deepEqual(MESSAGES_ATTENTE, ['T15', 'T18', 'T93', 'T95']); // T93 et T95 : flux manquants (2026-11-23)
     assert.equal(NATURE_APRES_T9.T16, 'demande');
     assert.equal(MODELES.T16, 'client-produit-defectueux-photos');
     assert.equal(MODELES.T18, 'client-partenariat-attente');

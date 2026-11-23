@@ -157,6 +157,13 @@ export const FLUX_EQUIPE: Record<string, string> = {
   question_produit: 'Question produit',
   produit_defectueux: 'Produit défectueux',
   partenariat: 'Partenariat',
+  // Flux manquants (2026-11-23) : chacun son interrupteur sur l'écran des flux et sa catégorie filtrable.
+  livraison_avant_achat: 'Livraison avant achat',
+  facture: 'Facture',
+  professionnel: 'Professionnelle',
+  formation: 'Formation',
+  code_promo_fidelite: 'Code promo et fidélité',
+  frais_retour: 'Frais de retour',
 };
 
 // Catégories d'e-mail de la vue (store/categories.ts, CATEGORIES_VUE). Les e-mails ignorés ne s'affichent pas pour l'équipe : leur mot sert
@@ -179,6 +186,12 @@ export const CATEGORIES_EQUIPE: Record<string, string> = {
   sav_question_produit: 'Question produit',
   sav_produit_defectueux: 'Produit défectueux',
   sav_partenariat: 'Partenariat',
+  sav_livraison_avant_achat: 'Livraison avant achat',
+  sav_facture: 'Facture',
+  sav_professionnel: 'Professionnelle',
+  sav_formation: 'Formation',
+  sav_code_promo_fidelite: 'Code promo et fidélité',
+  sav_frais_retour: 'Frais de retour',
 };
 
 // --- États (ce que vit la cliente) ---
@@ -516,6 +529,7 @@ export const MOTIFS_EQUIPE: Record<string, string> = {
   planification_en_echec: 'Réponse non préparée, un incident est survenu : à vous de répondre',
   planification_interrompue: 'Préparation de la réponse interrompue : à vous de répondre',
   envoi_non_planifie_rendu: 'Réponse non préparée, le texte n’a pas pu être rempli : à vous de répondre',
+  envoi_non_planifie_a_personnaliser: 'Réponse type encore à personnaliser, rien n’est parti : à vous de répondre',
   envoi_non_replanifie: 'Réponse non préparée de nouveau : à vous de répondre',
   envoi_refuse_brouillon_ferme: 'Cette réponse type est fermée, rien n’est parti : à vous de répondre',
   envoi_annule_fil_repris: 'Conversation reprise par une personne, rien n’est parti : à vous',
@@ -566,6 +580,9 @@ export const MOTIFS_RESERVES_ADMIN: readonly string[] = [
   // Flux manquants (Simon, 2026-11-22) : fiches du moteur et démarchage sans réponse.
   'livraison_zone_oui', 'livraison_zone_et_iles', 'formation_commande_introuvable', 'orientation_formation', 'faq_usage_video',
   'douane_a_charge_destinataire', 'point_relais_non_modifiable', 'demarchage_sans_reponse', 'distribution_gammes', 'distribution_infos', 'partenariat_infos',
+  // Flux manquants, lot du 2026-11-23.
+  'guide_numerique', 'appel_telephonique_refuse', 'livraison_frais_et_delai', 'facture_espace_client', 'facture_informations_demandees', 'facture_a_refaire', 'professionnel_prix_du_site',
+  'partenariat_programme_complet', 'partenariat_message_transmis', 'formation_produits_separes', 'code_promo_refuse', 'code_promo_demande', 'frais_retour_par_zone',
   // Moteur partout (2026-11-23) : T23 choisi par le moteur après la levée numero_introuvable.
   'commande_introuvable_numero',
 ];
@@ -677,6 +694,13 @@ export const SUJETS_COMPLEMENT: Record<string, string> = {
   question_produit: 'aux questions sur les produits',
   produit_defectueux: 'aux produits défectueux',
   partenariat: 'aux demandes de partenariat',
+  // Flux manquants (2026-11-23).
+  livraison_avant_achat: 'aux questions de livraison avant achat',
+  facture: 'aux demandes de facture',
+  professionnel: 'aux professionnelles qui veulent commander',
+  formation: 'aux questions sur les formations',
+  code_promo_fidelite: 'aux demandes de code promo',
+  frais_retour: 'aux questions sur les frais de retour',
 };
 // Phrases composées d'après les modes lus (U1, lib/etat-service.ts) : des fonctions, pas des gabarits à accolades. `sujets` : compléments joints
 // par « , » et « et » (« au suivi de colis et aux erreurs de produit ») ; lib/etat-service.spec.ts vérifie les phrases produites.

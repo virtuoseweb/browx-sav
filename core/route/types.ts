@@ -85,7 +85,9 @@ export function brouillonFerme(code: string, ouverts: readonly string[]): boolea
 // n'est pas refusé par cet envoi (jobs/envoi-manuel.ts, controlerFilManuel), l'onglet Simulé le compte « aurait fait patienter », jamais « aurait
 // répondu seul » (application/lib/simule.ts), et « répondu seule » l'exclut (application/lib/aujourdhui.ts). Source unique. T18 (partenariat,
 // « nous revenons vers vous si elle correspond à nos projets ») y entre au lot 6 (2026-11-16) : même mécanisme, aucune règle propre.
-export const MESSAGES_ATTENTE: readonly CodeMessage[] = ['T15', 'T18'];
+// Flux manquants (2026-11-23) : T93 (facture à refaire) et T95 (partenaire déjà cliente, message transmis), codes nouveaux du moteur, y entrent : même
+// mécanisme (le type s'élargit aux codes nouveaux : ce ne sont pas des codes que le routeur émet).
+export const MESSAGES_ATTENTE: readonly string[] = ['T15', 'T18', 'T93', 'T95'];
 
 // Sous-types que le routeur lit (R8, §3.1). La concordance du §2 étape 5 ne compare qu'eux : tout autre sous-type, chaîne libre du
 // classifieur (« produit_manquant » ou « article_manquant »), est ignoré (Simon, 2026-11-11).

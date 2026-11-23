@@ -366,8 +366,10 @@ describe('réglages par flux, mode du cron et relecture avant écriture (phase 2
 
   it('modes des flux : une requête par clés exactes (jamais LIKE, `_` y serait un joker)', () => {
     const q = requeteModesFlux(db).toSQL();
-    assert.match(q.sql, /from "parametres" where "parametres"\."cle" in \(\$1, \$2, \$3, \$4, \$5, \$6, \$7, \$8\)$/);
-    assert.deepEqual(q.params, ['mode_flux_1', 'mode_flux_2', 'mode_flux_3', 'mode_flux_4', 'mode_precision', 'mode_question_produit', 'mode_produit_defectueux', 'mode_partenariat']);
+    // Flux manquants (2026-11-23) : six clés de plus.
+    assert.match(q.sql, /from "parametres" where "parametres"\."cle" in \(\$1, \$2, \$3, \$4, \$5, \$6, \$7, \$8, \$9, \$10, \$11, \$12, \$13, \$14\)$/);
+    assert.deepEqual(q.params, ['mode_flux_1', 'mode_flux_2', 'mode_flux_3', 'mode_flux_4', 'mode_precision', 'mode_question_produit', 'mode_produit_defectueux', 'mode_partenariat',
+      'mode_livraison_avant_achat', 'mode_facture', 'mode_professionnel', 'mode_formation', 'mode_code_promo_fidelite', 'mode_frais_retour']);
     assert.doesNotMatch(q.sql, /like/i);
   });
 

@@ -29,6 +29,12 @@ export const FLUX_DU_CODE: Readonly<Record<string, string>> = {
   // Livraison, formation, usage, douane : informations comme T20 à T22 ; point relais non modifiable : flux 1 comme T12 ; distribution et partenariat : comme T18.
   T33: 'question_produit', T76: 'question_produit', T36: 'question_produit', T37: 'question_produit', T39: 'question_produit', T51: 'question_produit',
   T59: 'flux_1', T69: 'partenariat', T70: 'partenariat', T71: 'partenariat',
+  // Flux manquants, lot du 2026-11-23 (Simon : « même les partenariats devraient avoir un flux et tout devrait être identifiable facilement depuis notre
+  // app ») : un flux par sujet, chacun avec son interrupteur `marche_<flux>` sur l'écran des flux, son mode et son disjoncteur (absents en base : marche
+  // et ombre, rien ne s'ouvre). Seuls des codes NOUVEAUX y entrent : aucun code existant ne change de flux (son mode_* réglé en production resterait
+  // le sien ; déplacements à trancher par Simon, tasks/todo.md FLUX-DEPLACEMENTS). Conseil d'utilisation : question_produit, comme T15 et T39.
+  T86: 'question_produit', T101: 'question_produit', T91: 'livraison_avant_achat', T14: 'facture', T92: 'facture', T93: 'facture',
+  T94: 'professionnel', T68: 'partenariat', T95: 'partenariat', T96: 'formation', T98: 'code_promo_fidelite', T100: 'code_promo_fidelite', T99: 'frais_retour',
 };
 
 // Route d'abord, sinon le code du message, mais seulement pour une route modele_brow_x : exception et aucune_action restent sans flux.

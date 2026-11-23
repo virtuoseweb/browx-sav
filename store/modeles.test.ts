@@ -139,7 +139,7 @@ describe('modèles versionnés : codes et migration 0013', () => {
 describe('enregistrer une version : validée par le parseur avant la base, puis transaction et journal', () => {
   it('refus avant toute base : code inconnu, auteur illisible, contenu que le parseur refuse (détail lisible : code et noms)', async () => {
     const d = { auteur: 'equipe@exemple.test', code: 'T1', contenu: T1_MODIFIE, attendue: empreinteModele(T1) };
-    await assert.rejects(enregistrerModele(sansBase, { ...d, code: 'T86' }), refus('code_inconnu'));
+    await assert.rejects(enregistrerModele(sansBase, { ...d, code: 'T87' }), refus('code_inconnu')); // T86 existe depuis les flux manquants (2026-11-23)
     await assert.rejects(enregistrerModele(sansBase, { ...d, code: 'T17' }), refus('code_inconnu'));
     await assert.rejects(enregistrerModele(sansBase, { ...d, code: 'modele_T1' }), refus('code_inconnu'));
     await assert.rejects(enregistrerModele(sansBase, { ...d, auteur: 'pas une adresse' }), refus('auteur_invalide'));
@@ -445,7 +445,9 @@ describe('version du routeur : modèles effectifs et réglages de mode compris',
       return { select: lire } as unknown as Db;
     };
     const modelesFichiers = CODES_ENVOYABLES.map((c): [string, string] => [c, empreinteModele(lireMd(c.startsWith('F') ? FICHIERS_TICKETS[c as 'F1'] : fichierMessage(c as 'T1')))]);
-    const modesSeuls = ['flux_1', 'flux_2', 'flux_3', 'flux_4', 'precision', 'question_produit', 'produit_defectueux', 'partenariat'].map((f): [string, string] => [`mode_${f}`, '']);
+    // Flux manquants (2026-11-23) : six flux nouveaux, leurs modes entrent dans l'empreinte.
+    const modesSeuls = ['flux_1', 'flux_2', 'flux_3', 'flux_4', 'precision', 'question_produit', 'produit_defectueux', 'partenariat',
+      'livraison_avant_achat', 'facture', 'professionnel', 'formation', 'code_promo_fidelite', 'frais_retour'].map((f): [string, string] => [`mode_${f}`, '']);
     const modesVides: [string, string][] = [...modesSeuls, ['brouillons_ouverts', 'T19,T20,T21,T22']];
     const attendu = configurationEnTexte(modelesFichiers, [...modesVides, ['lecture_pieces_active', 'ouverte']]);
     assert.equal(await empreinteConfiguration(baseDe([])), attendu);

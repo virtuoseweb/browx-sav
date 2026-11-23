@@ -32,10 +32,10 @@ describe('chargeur des modèles des cartes (chemin de la page)', { skip: URL_BAS
   after(async () => { await base?.fermer(); });
 
   it('T10, T11, T12 lus depuis templates/ : la carte rend le texte, jamais « modèle illisible » ; T1 et F1 par contenuActif ; code inconnu : null', async () => {
-    const cartes = [carte('T10'), carte('T11'), carte('T12'), carte('T1', ['F1']), carte('T99')];
+    const cartes = [carte('T10'), carte('T11'), carte('T12'), carte('T1', ['F1']), carte('T199')];
     const modeles = await modelesDesCartes(base.db, cartes, TEMPLATES);
     for (const k of ['T10', 'T11', 'T12', 'T1', 'F1']) assert.equal(typeof modeles[k], 'string', k);
-    assert.equal(modeles.T99, null);
+    assert.equal(modeles.T199, null);
     const v = carteVue(carte('T11'), modeles, 'moi@exemple.test');
     assert.equal(v.gestes[0]!.illisible, false);
     assert.match(v.gestes[0]!.texte!.corps.map((s) => ('texte' in s ? s.texte : s.valeur ?? '')).join(''), /Bonne nouvelle/);
