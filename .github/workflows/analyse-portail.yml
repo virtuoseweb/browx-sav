@@ -1,0 +1,34 @@
+# Analyse ponctuelle des tickets du portail MyFuturLog (scripts/analyse-portail.ts) : LECTURE SEULE, à la main seulement, aucune écriture en base ni au portail.
+# Le journal ne porte que des codes, des compteurs et des jours.
+name: Analyse du portail Futurlog
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: analyse-portail
+  cancel-in-progress: false
+
+jobs:
+  analyse:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '25.9.0'
+          cache: npm
+      - run: npm ci
+      - name: Tickets du portail
+        run: node scripts/analyse-portail.ts 200
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          FUTURLOG_PORTAIL_URL: ${{ secrets.FUTURLOG_PORTAIL_URL }}
+          FUTURLOG_PORTAIL_LOGIN: ${{ secrets.FUTURLOG_PORTAIL_LOGIN }}
+          FUTURLOG_PORTAIL_MOT_DE_PASSE: ${{ secrets.FUTURLOG_PORTAIL_MOT_DE_PASSE }}
+          FUTURLOG_PORTAIL_MARCHAND_ID: ${{ secrets.FUTURLOG_PORTAIL_MARCHAND_ID }}
+          FUTURLOG_MERCHANT_CODE: ${{ secrets.FUTURLOG_MERCHANT_CODE }}
