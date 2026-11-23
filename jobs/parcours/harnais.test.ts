@@ -242,6 +242,9 @@ export interface Scenario {
   ambigu?: { envoyer?: number }; // n premiers envois : erreur réseau APRÈS l'ajout du message au fil
   // Faux Claude (permis `claude` requis) : réponse JSON rendue pour chaque `messages.create`, tirée de la requête ; toute autre propriété lue est une violation.
   claude?(requete: string): unknown;
+  // PRODUIT-DEFECTUEUX-SUITE : la lecture des pièces par l'IA passe par ce même faux Claude (`clientPieces`), les octets par le faux Gmail (`lirePiece`).
+  // Absent : aucune des deux sources, comme avant (les parcours existants gardent leurs pièces non lues).
+  lecturePieces?: boolean;
 }
 
 export interface Monde {
@@ -396,6 +399,15 @@ export function monde(h: BaseHarnais, s: Scenario): Monde {
     classifierB: classer,
     // Lot V4 : le choix du moteur passe par le même faux client de Claude (permis `claude` requis) ; main ne l'appelle que sous `moteur_actif` et `moteur_envoi`.
     choisirModele: (message, liste) => choisirModele(claude, message, liste, { maxAttempts: 1, sleep: async () => {} }),
+    ...(s.lecturePieces === true ? {
+      async lirePiece(messageId: string, attachmentId: string) {
+        noter('lirePieceLecture', messageId);
+        const o = octets.get(`${messageId}/${attachmentId}`);
+        if (o === undefined) throw new Error(`harnais : pièce inconnue ${messageId}`);
+        return o;
+      },
+      clientPieces: claude,
+    } : {}),
   };
   // Relecture de la réservation par la seconde connexion, avant l'appel : exactement une ligne `prevu` de ce Message-ID.
   const reservationEnvoi = async (messageId: string): Promise<void> => {
@@ -985,7 +997,10 @@ const phasesDuFichier: { h: BaseHarnais; m: Monde }[] = [];
 // Fiche de validation ouverte sur le dernier état d'un fil du dossier : ce que l'écran du dossier montre à l'équipe (store/validations.ts), donc une suite prévue.
 async function ficheOuverteDuDossier(h: BaseHarnais, dossierId: number, fils: string[]): Promise<boolean> {
   for (const f of fils) if (ficheDeDecision(await derniereDecisionDuFil(h.db, dossierId, f)) !== null) return true;
-  return false;
+  // PRODUIT-DEFECTUEUX-SUITE (2026-11-23) : une fiche de remboursement réelle encore ouverte (à valider, à faire dans Shopify) est aussi une suite nommée,
+  // visible dans « Remboursements » ; une fiche d'essai, faite ou refusée n'en est pas une.
+  const [r] = await h.sql`select count(*)::int as n from fiches_remboursement where dossier_id = ${dossierId} and not simulee and etat in ('a_valider', 'a_faire_shopify')`;
+  return (r!.n as number) > 0;
 }
 export async function bilanFinal(h: BaseHarnais, m: Monde, o: { exceptions?: readonly string[]; instant?: Date } = {}): Promise<string[]> {
   const fils = [...m.fils.keys()];

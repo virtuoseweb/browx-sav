@@ -1,12 +1,13 @@
 // Relevé du portail MyFuturLog par le job (jobs/portail-futurlog.ts releverPortail), sur base jetable locale (SAV_TEST_DATABASE_URL, migrations
-// appliquées) et le faux portail partagé (connectors/faux-portail.test.ts) : coupé par défaut (aucun appel), panne comptée et alertée sans jamais
-// lever, idempotence (deux relevés identiques : mêmes lignes, aucun détail relu), bornes de pages et de détails, aucun texte libre en base.
+// appliquées) et le faux portail partagé (connectors/faux-portail.test.ts) : actif par défaut (Simon, 2026-11-23 : seul « non » coupe), sans
+// identifiants aucun appel ni alerte, marchand découvert à la connexion, panne comptée et alertée sans jamais lever, idempotence (deux relevés identiques : mêmes lignes, aucun détail relu), bornes de pages et de détails, aucun texte libre en base.
 // Données synthétiques ; aucun appel réseau réel.
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, describe, it } from 'node:test';
 import { ouvrir } from '../store/db.ts';
 import type { Base } from '../store/db.ts';
 import { configDe, elementPortail, fauxPortail, messagePortail, SENTINELLES } from '../connectors/faux-portail.test.ts';
+import { valeurEffective } from '../store/reglages.ts';
 import { BORNES_PORTAIL, configPortailDeEnv, releverPortail } from './portail-futurlog.ts';
 
 const BRUTE = process.env.SAV_TEST_DATABASE_URL;
@@ -24,13 +25,50 @@ describe('relevé du portail MyFuturLog par le job, sur base jetable', { skip: U
   const ouvrirPortail = () => base.sql`insert into parametres (cle, valeur) values ('portail_futurlog_actif', 'oui')`;
   const lignes = async () => base.sql`select * from tickets_portail order by ticket_futurlog`;
 
-  it('coupé par défaut (clé absente, puis « non ») : aucun appel au portail, aucune ligne, aucun compte', async () => {
+  // Réécrit le 2026-11-23 (Simon : relevé actif par défaut) : avant, « coupé par défaut (clé absente, puis « non ») ».
+  it('actif par défaut : clé absente, le relevé se connecte et écrit ; « non » coupe : aucun appel ; valeur illisible : coupé', async () => {
+    assert.equal(valeurEffective('portail_futurlog_actif', null), 'oui');
+    assert.equal(valeurEffective('portail_futurlog_actif', 'non'), 'non');
+    assert.equal(valeurEffective('portail_futurlog_actif', 'zzz'), 'non');
     const p = fauxPortail({ liste: [elementPortail(106613)] });
-    assert.deepEqual(await releverPortail(base.db, configDe(p.fetch), T, muet), {});
+    const c = await releverPortail(base.db, configDe(p.fetch), T, muet);
+    assert.equal(c.portail_futurlog_connexion, 1);
+    assert.equal((await lignes()).length, 1);
+    const appels = p.appels.length;
     await base.sql`insert into parametres (cle, valeur) values ('portail_futurlog_actif', 'non')`;
     assert.deepEqual(await releverPortail(base.db, configDe(p.fetch), T, muet), {});
-    assert.equal(p.appels.length, 0);
-    assert.equal((await lignes()).length, 0);
+    assert.equal(p.appels.length, appels, 'coupé : aucun appel de plus');
+  });
+
+  it('sans identifiant ou sans mot de passe dans l’environnement : aucun appel, aucune alerte, un compte portail_sans_identifiants', async () => {
+    let appels = 0;
+    const espion = (async () => { appels++; return new Response('', { status: 500 }); }) as typeof fetch;
+    for (const env of [{}, { FUTURLOG_PORTAIL_LOGIN: 'x' }, { FUTURLOG_PORTAIL_MOT_DE_PASSE: 'y', FUTURLOG_PORTAIL_MARCHAND_ID: '1' }]) {
+      assert.deepEqual(await releverPortail(base.db, configPortailDeEnv(env, espion), T, muet), { portail_sans_identifiants: 1 });
+    }
+    assert.equal(appels, 0);
+    assert.equal((await base.sql`select count(*)::int as n from alertes`)[0]!.n, 0);
+  });
+
+  it('marchand absent : découvert après la connexion (GET /api/Merchant/GetAll?isTest=false), par le code du marchand ou l’unique marchand ; sinon marchand_introuvable, compté et alerté, jamais levé', async () => {
+    const sansMarchand = (f: typeof fetch, code: string | null = null) => configPortailDeEnv({ FUTURLOG_PORTAIL_URL: 'https://portail.exemple.test', FUTURLOG_PORTAIL_LOGIN: 'x', FUTURLOG_PORTAIL_MOT_DE_PASSE: 'y', ...(code ? { FUTURLOG_MERCHANT_CODE: code } : {}) }, f);
+    const unique = fauxPortail({ liste: [elementPortail(106613)], marchands: [{ Id: 4242, Name: 'Marchand fictif' }] });
+    const c1 = await releverPortail(base.db, sansMarchand(unique.fetch), T, muet);
+    assert.equal(c1.portail_futurlog_marchand_decouvert, 1);
+    assert.equal(c1.portail_futurlog_listes, 1);
+    assert.deepEqual(unique.appels.slice(0, 2).map((a) => a.chemin), ['/api/User/LogIn', '/api/Merchant/GetAll?isTest=false']);
+    assert.ok(unique.appels.slice(2).every((a) => a.entetes.MerchantId === '4242'), 'les lectures portent le marchand découvert');
+    const parCode = fauxPortail({ liste: [elementPortail(106614)], marchands: [{ Id: 11, Code: 'AUTRE' }, { Id: 4243, Code: 'BRW' }] });
+    const c2 = await releverPortail(base.db, sansMarchand(parCode.fetch, 'BRW'), T, muet);
+    assert.equal(c2.portail_futurlog_marchand_decouvert, 1);
+    assert.ok(parCode.appels.slice(2).every((a) => a.entetes.MerchantId === '4243'));
+    for (const [marchands, code] of [[[{ Id: 11 }, { Id: 12 }], null], [[{ Id: 11, Code: 'AUTRE' }], 'BRW'], [[], null], [[{ Id: 'x' }], null]] as const) {
+      const p = fauxPortail({ liste: [elementPortail(106615)], marchands: marchands as unknown as Record<string, unknown>[] });
+      const c = await releverPortail(base.db, sansMarchand(p.fetch, code), T, muet);
+      assert.equal(c.portail_futurlog_echec_marchand_introuvable, 1, JSON.stringify(marchands));
+      assert.equal(p.appels.filter((a) => a.chemin.startsWith('/api/SupportRequest')).length, 0, 'aucune lecture de tickets sans marchand sûr');
+    }
+    assert.deepEqual((await base.sql`select detail from alertes order by id`).map((a) => a.detail), ['portail_futurlog marchand_introuvable'], 'une alerte par code et par jour');
   });
 
   it('panne : connexion refusée, configuration absente, session expirée : comptée, une alerte par code et par jour, jamais levée ; réglage illisible : coupé', async () => {
@@ -39,13 +77,13 @@ describe('relevé du portail MyFuturLog par le job, sur base jetable', { skip: U
     assert.deepEqual(await releverPortail(base.db, configDe(refus.fetch), T, muet), { portail_futurlog_echec_connexion_refusee: 1, portail_futurlog_alerte: 1 });
     assert.deepEqual(await releverPortail(base.db, configDe(refus.fetch), T, muet), { portail_futurlog_echec_connexion_refusee: 1 }, 'une alerte par jour');
     assert.equal(refus.appels.length, 2, 'une seule tentative de connexion par relevé');
-    assert.deepEqual(await releverPortail(base.db, null, T, muet), { portail_futurlog_echec_config_absente: 1, portail_futurlog_alerte: 1 });
+    assert.deepEqual(await releverPortail(base.db, null, T, muet), { portail_sans_identifiants: 1 }, 'sans identifiants : ni panne ni alerte');
     await base.sql`update parametres set valeur = 'zzz' where cle = 'portail_futurlog_actif'`;
     // Valeur illisible : lue coupée (sens sûr), aucun appel.
     assert.deepEqual(await releverPortail(base.db, configDe(refus.fetch), T, muet), {});
     assert.equal(refus.appels.length, 2);
     const alertes = await base.sql`select type, detail from alertes order by id`;
-    assert.deepEqual(alertes.map((a) => a.detail), ['portail_futurlog connexion_refusee', 'portail_futurlog config_absente']);
+    assert.deepEqual(alertes.map((a) => a.detail), ['portail_futurlog connexion_refusee']);
     // Session expirée en cours de liste : le relevé s'arrête, compte la panne, ne lève pas.
     await base.sql`update parametres set valeur = 'oui' where cle = 'portail_futurlog_actif'`;
     const expire = fauxPortail({ liste: Array.from({ length: 15 }, (_, i) => elementPortail(106600 + i)), expireApres: 1 });
@@ -91,8 +129,10 @@ describe('relevé du portail MyFuturLog par le job, sur base jetable', { skip: U
     assert.equal((await lignes()).length, 50);
   });
 
-  it('configuration lue dans l’environnement : absente, vide ou au modèle : null (aucune connexion)', () => {
+  it('configuration lue dans l’environnement : identifiant ou mot de passe absent, vide ou au modèle : null (aucune connexion) ; marchand facultatif', () => {
     assert.equal(configPortailDeEnv({}), null);
+    assert.equal(configPortailDeEnv({ FUTURLOG_PORTAIL_LOGIN: 'x', FUTURLOG_PORTAIL_MOT_DE_PASSE: 'y' })?.marchandId, null);
+    assert.equal(configPortailDeEnv({ FUTURLOG_PORTAIL_LOGIN: 'x', FUTURLOG_PORTAIL_MOT_DE_PASSE: 'y', FUTURLOG_PORTAIL_MARCHAND_ID: 'REMPLACER_ID_MARCHAND' })?.marchandId, null);
     assert.equal(configPortailDeEnv({ FUTURLOG_PORTAIL_LOGIN: 'x', FUTURLOG_PORTAIL_MOT_DE_PASSE: 'REMPLACER_MOI', FUTURLOG_PORTAIL_MARCHAND_ID: '1' }), null);
     assert.equal(configPortailDeEnv({ FUTURLOG_PORTAIL_LOGIN: 'x', FUTURLOG_PORTAIL_MOT_DE_PASSE: 'y', FUTURLOG_PORTAIL_MARCHAND_ID: '1' })?.baseUrl, 'https://my.futurlog.com');
   });

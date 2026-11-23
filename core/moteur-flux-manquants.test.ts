@@ -107,7 +107,7 @@ describe('flux manquants : fiches nouvelles admissibles sur leurs faits, et seul
   });
 });
 
-describe('flux manquants : un code nouveau rendu par l\'exécuteur devient la route du jour (Simon, 2026-11-22) ; T51 (pays non relu à l\'envoi) reste une route idéale', () => {
+describe('flux manquants : un code nouveau rendu par l\'exécuteur devient la route du jour (Simon, 2026-11-22) ; T51 aussi depuis que le pays est relu à l\'envoi (SOURCE-PAYS-ENVOI, 2026-11-23)', () => {
   it('T59 choisi, validé, envoi ouvert : route du jour modele_brow_x, date d\'envoi posée, variables tirées par le code', async () => {
     const t = 'Bonjour, je voudrais changer le point relais de ma commande #15432, il est trop loin pour moi.';
     const PR = { etat: 30, etatsColis: [30], carrierCode: 'MRE_24R', fulfillment: 'UNFULFILLED' as const, expedieeIlYaJours: null };
@@ -119,10 +119,12 @@ describe('flux manquants : un code nouveau rendu par l\'exécuteur devient la ro
     const coupe = await decider(t, 'T59', { entree: { intention: 'point_relais', a: n, b: n, commande: PR, entree: (e) => { e.contexte.fluxCoupes = ['flux_1']; } }, valides: new Set(['T59']), ombre: false, envoi: true });
     assert.deepEqual([coupe.route, coupe.routeAujourdhui, coupe.codeMessage, coupe.envoiAuPlusTot, coupe.diagnostic.fluxCoupe], ['modele_brow_x', 'exception', 'T59', null, 'flux_1']);
   });
-  it('T51 : pays tiré de la table fermée ; T33 incomplet : valeur à renseigner, aucune route', async () => {
+  // Réécrit le 2026-11-23 (SOURCE-PAYS-ENVOI) : T51 était une route idéale seule (pays non relu à l'envoi) ; le pays est relu par jobs/actions.ts.
+  it('T51 : pays tiré de la table fermée, route du jour (pays relu à l\'envoi) ; T33 incomplet : valeur à renseigner, aucune route', async () => {
     const t51 = 'Bonjour, j\'ai dû payer des frais de douane à la livraison de ma commande #15432, est-ce normal ?';
     const s51 = await decider(t51, 'T51', { entree: { a: n, b: n, commande: LIVREE_CH }, valides: new Set(['T51']), ombre: false, envoi: true });
-    assert.deepEqual([s51.route, s51.routeAujourdhui, s51.codeMessage, s51.envoiAuPlusTot], ['modele_brow_x', 'exception', 'T51', null]);
+    assert.deepEqual([s51.route, s51.routeAujourdhui, s51.codeMessage], ['modele_brow_x', 'modele_brow_x', 'T51']);
+    assert.notEqual(s51.envoiAuPlusTot, null);
     const t33 = 'Bonjour, livrez-vous en Belgique ? Merci.';
     const s33 = await decider(t33, 'T33', { entree: { entree: avecValeurs() }, incomplets: new Set(['T33']) });
     assert.deepEqual([s33.route, s33.routeAujourdhui, s33.codeMessage, s33.diagnostic.etape], ['modele_brow_x', 'exception', 'T33', 'moteur_valeur_a_renseigner']);

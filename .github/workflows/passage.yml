@@ -98,7 +98,7 @@ jobs:
           SHOPIFY_CLIENT_SECRET: ${{ secrets.SHOPIFY_CLIENT_SECRET }}
           SHOPIFY_API_VERSION: ${{ secrets.SHOPIFY_API_VERSION }}
           SAV_CLE_HACHAGE: ${{ secrets.SAV_CLE_HACHAGE }}
-          # Portail MyFuturLog (lecture des tickets, jobs/portail-futurlog.ts) : facultatives, lues seulement si portail_futurlog_actif = oui en base.
+          # Portail MyFuturLog (lecture des tickets, jobs/portail-futurlog.ts) : facultatives ; relevé actif par défaut (seul portail_futurlog_actif = non le coupe), aucun appel sans identifiant ni mot de passe.
           FUTURLOG_PORTAIL_URL: ${{ secrets.FUTURLOG_PORTAIL_URL }}
           FUTURLOG_PORTAIL_LOGIN: ${{ secrets.FUTURLOG_PORTAIL_LOGIN }}
           FUTURLOG_PORTAIL_MOT_DE_PASSE: ${{ secrets.FUTURLOG_PORTAIL_MOT_DE_PASSE }}

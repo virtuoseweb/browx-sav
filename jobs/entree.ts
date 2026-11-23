@@ -1271,6 +1271,9 @@ export function etatDAttente(
   if (a.commande === null) return null;
   if (a.modele === 'T4') return { etat: 'JUSTIFICATIFS_DEMANDES', numero: a.commande, dossier: 'flux_3' };
   if (a.modele === 'T7') return { etat: 'ATTESTATION_ATTENDUE', numero: a.commande, dossier: 'flux_4' };
+  // PRODUIT-DEFECTUEUX-SUITE (2026-11-23) : T16 garde l'état AUTO (aucun état de fil nouveau) ; la commande de l'attente devient le n° du dossier, que
+  // la lecture des photos et la fiche du remboursement exigent (core/route/pieces.ts photosDeT16Attendues). Aucun dossier flux_3 ni flux_4.
+  if (a.modele === 'T16') return { etat: 'AUTO', numero: a.commande, dossier: null };
   return null;
 }
 

@@ -1,12 +1,14 @@
 // Relevé des tickets Futurlog au portail MyFuturLog, appelé par le passage (jobs/passage.ts executerPassage, juste après les lectures Futurlog), dans
-// les modes planifié, courant, ombre, brouillon et envoi ; jamais en `manuels`, `fil`, `campagne` ni en rejeu. Coupé par défaut : sans
-// `portail_futurlog_actif` à « oui » (administration), ni connexion ni appel. Le relevé ne décide rien et n'envoie rien : il écrit `tickets_portail`
+// les modes planifié, courant, ombre, brouillon et envoi ; jamais en `manuels`, `fil`, `campagne` ni en rejeu. Actif par défaut (Simon, 2026-11-23) :
+// seul `portail_futurlog_actif` à « non » (ou illisible) le coupe, ni connexion ni appel. Sans identifiant ou sans mot de passe dans l'environnement :
+// aucun appel, aucune alerte, un compte `portail_sans_identifiants` (les tests et la CI n'ont pas ces variables). Marchand absent : découvert
+// après la connexion (connectors/futurlog-portail.ts decouvrirMarchand). Le relevé ne décide rien et n'envoie rien : il écrit `tickets_portail`
 // (store/tickets-portail.ts), que lisent la fiche du dossier et le signal « Futurlog a répondu » des réclamations (store/db.ts mailDepuis).
 // Une panne (connexion refusée, forme inattendue, délai, session expirée) ne fait JAMAIS échouer le passage : compte `portail_futurlog_echec_<code>`
 // et alerte interne `portail_futurlog_en_echec`. Au plus une connexion par passage ; au plus BORNES_PORTAIL.pages pages de liste et
 // BORNES_PORTAIL.details détails (seulement les tickets dont UpdatedAt a changé depuis le dernier détail lu) ; le reste est compté reporté.
 // Journal : comptes et codes seulement.
-import { ErreurPortail, URL_PORTAIL_DEFAUT, lireTicket, listerTickets, ouvrirSession } from '../connectors/futurlog-portail.ts';
+import { ErreurPortail, URL_PORTAIL_DEFAUT, decouvrirMarchand, lireTicket, listerTickets, ouvrirSession } from '../connectors/futurlog-portail.ts';
 import type { ConfigPortail, DernierMessagePortail } from '../connectors/futurlog-portail.ts';
 import { requeteParametre } from '../store/db.ts';
 import type { Db } from '../store/db.ts';
@@ -18,7 +20,7 @@ export const BORNES_PORTAIL = { pages: 5, details: 30 } as const;
 export const VARIABLES_PORTAIL = ['FUTURLOG_PORTAIL_URL', 'FUTURLOG_PORTAIL_LOGIN', 'FUTURLOG_PORTAIL_MOT_DE_PASSE', 'FUTURLOG_PORTAIL_MARCHAND_ID'] as const;
 
 // Variables du portail, lues à part de la configuration du passage (jobs/passage.ts lireConfig) : leur absence n'arrête jamais un passage.
-// Absente, vide ou au modèle (REMPLACER_) : null.
+// Absente, vide ou au modèle (REMPLACER_) : non lue. Sans identifiant ou sans mot de passe : null. Marchand facultatif (découvert à la connexion).
 export function configPortailDeEnv(env: Record<string, string | undefined>, f?: typeof fetch): ConfigPortail | null {
   const lu = (k: string): string | null => {
     const v = env[k]?.trim();
@@ -27,8 +29,8 @@ export function configPortailDeEnv(env: Record<string, string | undefined>, f?: 
   const login = lu('FUTURLOG_PORTAIL_LOGIN');
   const motDePasse = lu('FUTURLOG_PORTAIL_MOT_DE_PASSE');
   const marchandId = lu('FUTURLOG_PORTAIL_MARCHAND_ID');
-  if (login === null || motDePasse === null || marchandId === null) return null;
-  return { baseUrl: lu('FUTURLOG_PORTAIL_URL') ?? URL_PORTAIL_DEFAUT, login, motDePasse, marchandId, ...(f ? { fetch: f } : {}) };
+  if (login === null || motDePasse === null) return null;
+  return { baseUrl: lu('FUTURLOG_PORTAIL_URL') ?? URL_PORTAIL_DEFAUT, login, motDePasse, marchandId, codeMarchand: lu('FUTURLOG_MERCHANT_CODE'), ...(f ? { fetch: f } : {}) };
 }
 
 export async function portailOuvert(db: Pick<Db, 'select'>): Promise<boolean> {
@@ -62,12 +64,16 @@ export async function releverPortail(
     return comptes;
   }
   if (config === null) {
-    await panne('config_absente');
+    compter('portail_sans_identifiants'); // ni appel, ni alerte : l'absence d'identifiants n'est pas une panne
     return comptes;
   }
   try {
     const session = await ouvrirSession(config);
     compter('portail_futurlog_connexion');
+    if (config.marchandId === null) {
+      config = { ...config, marchandId: await decouvrirMarchand(config, session) };
+      compter('portail_futurlog_marchand_decouvert');
+    }
     const liste = await listerTickets(config, session, BORNES_PORTAIL.pages);
     compter('portail_futurlog_listes', liste.tickets.length);
     if (liste.reportes > 0) compter('portail_futurlog_reportes', liste.reportes);

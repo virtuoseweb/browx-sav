@@ -124,8 +124,10 @@ const estCleMarche = (cle: string): boolean => CLES_MARCHE.includes(cle);
 export const CLE_VALEURS_RELECTURE = 'valeurs_relecture_active';
 // Juge de l'ombre (H12 e, lot J1, jobs/juge-ombre.ts) : seul `oui` ouvre, réservé à l'administration dans les deux sens, il fait travailler l'IA.
 export const CLE_JUGE = 'juge_actif';
-// Relevé des tickets Futurlog au portail MyFuturLog (jobs/portail-futurlog.ts) : seul `oui` ouvre, réservé à l'administration dans les deux sens (il
-// se connecte au portail avec un mot de passe, par une interface non documentée). Coupé : ni connexion, ni appel. Il ne décide rien et n'envoie rien.
+// Relevé des tickets Futurlog au portail MyFuturLog (jobs/portail-futurlog.ts), réservé à l'administration dans les deux sens (il se connecte au
+// portail avec un mot de passe, par une interface non documentée). Actif par défaut (Simon, 2026-11-23) : absent ou `oui` ouvre, seul `non` coupe ;
+// toute autre valeur (illisible) coupe, comme les autres interrupteurs prudents (une valeur abîmée ne rouvre jamais une connexion). Coupé : ni
+// connexion, ni appel. Il ne décide rien et n'envoie rien. Sans identifiants dans l'environnement, aucun appel (jobs/portail-futurlog.ts).
 export const CLE_PORTAIL_FUTURLOG = 'portail_futurlog_actif';
 // Actions du service (H12 b, H13 ; core/gestes-positions.ts) : une position par action (annulation, modification d'adresse, renvoi, remboursement),
 // absente = défaut de la clé (annulation et remboursement : `confirme` ; le reste : coupé). L'équipe coupe ; « préparé puis confirmé » est réservé à
@@ -186,7 +188,8 @@ export function valeurEffective(cle: string, brute: string | null): string {
   if (cle === CLE_SUITE_PIECES) return suitePiecesDeValeur(brute) ? 'oui' : 'non';
   if (cle === CLE_VALIDATION_TEXTES) return validationTextesDeValeur(brute) ? 'oui' : 'non';
   if (estCleAgent(cle)) return valeurAgent(cle, brute);
-  if (cle === CLE_ENQUETE || cle === CLE_PROPOSITION || cle === CLE_SOUS_CATEGORIE || cle === CLE_MOTEUR || cle === CLE_VALEURS_RELECTURE || cle === CLE_JUGE || cle === CLE_PORTAIL_FUTURLOG) return brute === 'oui' ? 'oui' : 'non';
+  if (cle === CLE_ENQUETE || cle === CLE_PROPOSITION || cle === CLE_SOUS_CATEGORIE || cle === CLE_MOTEUR || cle === CLE_VALEURS_RELECTURE || cle === CLE_JUGE) return brute === 'oui' ? 'oui' : 'non';
+  if (cle === CLE_PORTAIL_FUTURLOG) return brute === null || brute === 'oui' ? 'oui' : 'non';
   if (cle === CLE_ECHEANCES) return echeancesOuvertesDeValeur(brute) ? 'oui' : 'non';
   if (cle === CLE_GESTE_BASE) return positionGesteDeValeur(brute);
   if (estCleGeste(cle)) return positionDeValeur(cle, brute);

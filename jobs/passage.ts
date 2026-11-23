@@ -454,7 +454,7 @@ export interface ParametresPassage {
   // Lot IA-5 : `noms` = prénom et nom réels connus pour un fil lu dans ce passage (nom d'affichage, prénoms Shopify, formules du texte), en
   // mémoire seulement, pour le filtre du proposeur (core/proposition.ts) ; jamais stockés ni envoyés au modèle.
   enquetes?: (outils: OutilsDuPassage) => Promise<Record<string, number>>;
-  // Relevé des tickets au portail MyFuturLog (jobs/portail-futurlog.ts releverPortail, coupé par défaut) : appelé après les lectures Futurlog, avant les
+  // Relevé des tickets au portail MyFuturLog (jobs/portail-futurlog.ts releverPortail, actif par défaut, sans appel sans identifiants) : appelé après les lectures Futurlog, avant les
   // décisions, jamais en rejeu ni pour un fil ou une campagne ; ses comptes rejoignent ceux du passage ; il ne lève jamais.
   portail?: () => Promise<Record<string, number>>;
   // Sous-catégorie de « Autre » (vue seulement, core/sous-categorie.ts) : les décisions du passage sans intention de SAV (fil repris par l'équipe,

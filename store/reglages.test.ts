@@ -63,7 +63,7 @@ describe('réglages de l\'application : clés et valeurs', () => {
       'constat_lu_futurlog',
       // Lot V4 : choix de l'IA envoyé seul (`ombre` par défaut, `envoi` : administration, panneau) et brouillons de la marque ouverts (ajouter : administration, panneau ; retirer : équipe).
       'moteur_envoi', 'brouillons_ouverts',
-      // Relevé des tickets Futurlog au portail MyFuturLog (migration 0061), coupé par défaut, administration dans les deux sens.
+      // Relevé des tickets Futurlog au portail MyFuturLog (migration 0061), actif par défaut depuis le 2026-11-23 (seul « non » coupe), administration dans les deux sens.
       'portail_futurlog_actif',
       // Simon, 2026-11-22 : interrupteur marche/arrêt de chaque flux (écran des flux), suite sans validation après des pièces lues conformes, porte H8 réglable.
       ...FLUX.map((f) => `marche_${f}`), 'suite_pieces_sans_validation', 'validation_textes_requise',

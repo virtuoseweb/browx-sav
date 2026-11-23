@@ -49,8 +49,12 @@ export const fichesSourcees = (f: Pick<FicheModele, 'variables'>): boolean => Ob
 export type CodeFiche = CodeMessage | CodeNouveau;
 export const estCodeNouveauFiche = (c: string): c is CodeNouveau => (CODES_NOUVEAUX as readonly string[]).includes(c);
 // Code nouveau que l'exécuteur sait rendre (jobs/actions.ts, rendreNouveauDe) : ses variables se relisent à l'envoi (prénom relu dans Shopify, n° de la
-// ligne). Une autre variable (T51 : pays de livraison) n'est pas gardée sur la ligne d'envoi : la fiche reste une route idéale (suite SOURCE-PAYS-ENVOI).
-const VARIABLES_RELUES_A_L_ENVOI: readonly string[] = ['prenom', 'numero_commande'];
+// ligne). SOURCE-PAYS-ENVOI (2026-11-23) : le pays de livraison (T51) est relu dans Shopify à l'envoi (countryCodeV2 de la même lecture que le prénom,
+// nom de la table fermée PAYS_LIVRAISON), jamais gardé sur la ligne ; pays hors table ou changé : annulation avec exception (rendu:pays_change).
+// Toute autre variable n'est pas relue : la fiche reste une route idéale.
+const VARIABLES_RELUES_A_L_ENVOI: readonly string[] = ['prenom', 'numero_commande', 'pays_livraison'];
+// Fiche dont le rendu demande le pays de livraison (lecture Shopify à l'envoi, même pour une ligne sans prénom).
+export const ficheDemandeLePays = (code: string): boolean => CATALOGUE.some((f) => f.code === code && Object.hasOwn(f.variables, 'pays_livraison'));
 export const ficheRendueParLExecuteur = (f: Pick<FicheModele, 'code' | 'variables'>): boolean =>
   !estCodeNouveauFiche(f.code) || Object.keys(f.variables).every((v) => VARIABLES_RELUES_A_L_ENVOI.includes(v));
 // Gabarit d'une fiche (Sortie.modele) : MODELES pour un code du routeur, le fichier du registre sans « .fr.md » pour un code nouveau.

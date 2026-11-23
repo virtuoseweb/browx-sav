@@ -255,6 +255,8 @@ const MOTIFS: Record<string, string> = {
   // Produit défectueux (T16) et partenariat (T18), lot 6 : demande de photos, réponse d'attente, et les cas laissés à l'équipe
   produit_defectueux_photos: 'Produit défectueux : demande de photos',
   photos_produit_recues: 'Photos du produit défectueux reçues',
+  // PRODUIT-DEFECTUEUX-SUITE (2026-11-23) : photos lues conformes après T16, fiche de remboursement préparée (la fiche qui ne naît pas : plus bas, exécuteur).
+  photos_defaut_visibles: 'Photos du produit défectueux lues : remboursement préparé',
   defaut_decision_demandee: 'Produit défectueux, retour ou remboursement demandé',
   defaut_non_visible: 'Dommage du produit non affirmé, photos non demandées',
   produit_defectueux_non_livre: 'Produit défectueux, commande non livrée',
@@ -391,6 +393,7 @@ const MOTIFS_ECRITURE: Record<string, string> = {
   // Lot V5 (jobs/actions.ts, preparer) : l'annulation ou le changement d'adresse demandé n'a pas pu être préparé ; la cliente n'a reçu aucune réponse.
   preparation_impossible_annulation: 'Annulation impossible à préparer : répondez à la cliente',
   preparation_impossible_adresse: 'Changement d’adresse impossible à préparer : répondez à la cliente',
+  fiche_produit_endommage_impossible: 'Produit endommagé, remboursement impossible à préparer : répondez à la cliente',
   // Lot L4 (jobs/echeances.ts) : échéance d'une conversation passée sans réponse de la cliente, rendue à l'équipe.
   echeance_sans_reponse: 'Échéance passée sans réponse de la cliente',
   // Revue H13 (M8) : exceptions levées par l'exécuteur (« Action close » : rien n'est fait) des actions et du remboursement (jobs/actions.ts exceptionGeste, exceptionFiche), en mots d'équipe.

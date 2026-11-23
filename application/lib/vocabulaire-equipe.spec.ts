@@ -94,7 +94,7 @@ const MOTIFS_EXECUTEUR_EQUIPE = [
   'geste_ordercancel_echec', 'geste_ordercancel_refuse', 'geste_ordercancel_ambigu', 'geste_ordercreate_refuse', 'geste_ordercreate_ambigu', 'geste_remboursement_a_faire',
   'geste_ticket_ouvert_suite_a_faire', 'ticket_ouvert_email_a_faire', 'planification_en_echec', 'planification_interrompue', 'envoi_non_planifie_rendu', 'envoi_non_replanifie',
   'envoi_refuse_brouillon_ferme', 'envoi_annule_fil_repris', 'envoi_annule_reponse_reclamation_coupee', 'envoi_annule_reponse_reclamation_non_validee', 'envoi_annule_reclamation_mail_futurlog_recu', 'envoi_annule_reclamation_close',
-  'envoi_annule_reclamation_deja_repondue',
+  'envoi_annule_reclamation_deja_repondue', 'fiche_produit_endommage_impossible',
 ];
 
 // Relevé de TOUS les motifs que jobs/actions.ts peut écrire (V4-MOTIFS-EQUIPE-RESTE) : littéraux, listes fermées tirées de leur source, familles ouvertes (préfixe).

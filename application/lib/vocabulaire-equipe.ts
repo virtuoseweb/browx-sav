@@ -463,6 +463,7 @@ export const MOTIFS_EQUIPE: Record<string, string> = {
   reponse_attente_suite_equipe: 'Réponse d\'attente envoyée : à vous de répondre à la cliente',
   // Lot 6 (2026-11-16) : produit défectueux (T16) et partenariat (T18) que le service laisse à l'équipe.
   photos_produit_recues: 'Photos du produit défectueux reçues : à regarder',
+  photos_defaut_visibles: 'Photos du produit défectueux lues, défaut visible : remboursement à confirmer',
   defaut_decision_demandee: 'Produit défectueux, retour ou remboursement demandé : à votre équipe de décider',
   defaut_non_visible: 'Produit défectueux, dommage non affirmé (usage, doute, emballage) : à regarder',
   produit_defectueux_non_livre: 'Produit défectueux, commande pas encore livrée : à vérifier',
@@ -493,6 +494,7 @@ export const MOTIFS_EQUIPE: Record<string, string> = {
   // (annulations de détail, motifs de geste et de remboursement non listés ici) garde le repli : suite V4-MOTIFS-EQUIPE-RESTE.
   preparation_impossible_annulation: 'Annulation impossible à préparer : à vous de répondre à la cliente',
   preparation_impossible_adresse: 'Changement d’adresse impossible à préparer : à vous de répondre à la cliente',
+  fiche_produit_endommage_impossible: 'Produit endommagé, remboursement impossible à préparer : à vous de répondre à la cliente',
   geste_saisie_adresse_attendue: 'Adresse à saisir dans Shopify : la cliente attend',
   geste_renvoi_manque_position_coupee: 'Article manquant prouvé, renvoi coupé : à vous de répondre à la cliente',
   geste_renvoi_manque_sans_lignes: 'Article manquant prouvé, articles pas lisibles : à vous de répondre à la cliente',

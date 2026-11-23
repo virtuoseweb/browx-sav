@@ -60,7 +60,7 @@ import { CLE_RELANCE_CLIENTE, CLE_REPONSE_RECLAMATION, deuxPositionsDeValeur } f
 import { estCodeRelance } from '../core/conversation.ts';
 import { CLES_PREUVES, CLE_DISJONCTEUR_GESTES, CLE_GESTE_REMBOURSEMENT, CLE_REMBOURSEMENT_PERIMETRE, disjoncteurGestesOuvert, perimetreRemboursementDeValeur, plafondActionDeValeur, preuveDeValeur } from '../core/gestes-positions.ts';
 import type { PerimetreRemboursement } from '../core/gestes-positions.ts';
-import { gesteDeDecision, ficheDeDecision, renvoiDeDecision } from '../core/preparation.ts';
+import { gesteDeDecision, ficheDeDecision, MOTIF_PHOTOS_DEFAUT_VISIBLES, renvoiDeDecision } from '../core/preparation.ts';
 import { apresAnnulation, cheminRemboursement, euros, ficheDansLePerimetre, montantShopify, montantsPourFiche, REFUS_PLAFOND_DURABLES, remboursementPermis } from '../core/remboursement.ts';
 import type { CheminRemboursement } from '../core/remboursement.ts';
 import type { LectureMontants, MontantsLus, RefusRemboursement, RegleRemboursement } from '../core/remboursement.ts';
@@ -81,6 +81,8 @@ import { ENLEVEMENT_AU_PLUS_TARD_MIN, envoiPermis, prochainEnvoiManuel, memeJour
 import { BROUILLONS_BROWX, MESSAGES_ATTENTE, brouillonFerme } from '../core/route/types.ts';
 import type { CodeAction, CodeMessage } from '../core/route/types.ts';
 import { lienSuiviConforme } from '../core/route/lien-suivi.ts';
+import { ficheDemandeLePays } from '../core/route/catalogue.ts';
+import { nomDuPays } from '../core/route/sources.ts';
 import { hmac } from '../core/hachage.ts';
 import { empreinteTexte, lireBrouillon, sansNosBrouillons, supprimerBrouillonManuel, texteDuManuel } from '../connectors/gmail-brouillons.ts';
 import type { BrouillonLu } from '../connectors/gmail-brouillons.ts';
@@ -519,6 +521,7 @@ export interface CommandeRelue {
   retourExistant: boolean; // un retour Shopify, quel que soit son statut
   articleRembourse: boolean; // une ligne dont des unités sont remboursées ou retirées (T16, revue du lot 6 ; même définition que le routeur)
   statutExpedition: string; // displayFulfillmentStatus (C9 : « colisée » suppose UNFULFILLED)
+  pays?: string | null; // shippingAddress.countryCodeV2 relu (T51, SOURCE-PAYS-ENVOI) ; jamais gardé en base
 }
 
 // --- Suivi relu à l'exécution (T10 à T13 ; lot 3 du 2026-11-16, docs/routage.md §10 q.37 ; T13 : revue du lot 5) ---
@@ -945,7 +948,9 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     const nouveau = code !== null && estMoteur && estCodeNouveau(code);
     if (code !== null) try {
       const rendu = nouveau
-        ? rendreNouveauDe(code as unknown as CodeNouveau, await modeles(code as unknown as CodeNouveau), { prenom: variablesMessage(c).prenom ?? null, numero_commande: variablesMessage(c).numero_commande ?? null })
+        ? rendreNouveauDe(code as unknown as CodeNouveau, await modeles(code as unknown as CodeNouveau), {
+          prenom: variablesMessage(c).prenom ?? null, numero_commande: variablesMessage(c).numero_commande ?? null, pays_livraison: nomDuPays(c.commande?.pays),
+        })
         : rendreMessageDe(code, await modeles(code), variablesMessage(c));
       rendu.pieces.forEach(lirePiece);
     } catch (e) {
@@ -1165,8 +1170,10 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     let statutShopify: string | null = null; // statut d'expédition Shopify relu (T13, C9)
     try {
       let prenom: string | null = null;
-      // Une seule lecture Shopify par ligne : le prénom si la décision en a un, la date de création pour T10, les faits de T13 et de T16.
-      if (l.prenomPresent || code === 'T10' || code === 'T13' || code === 'T16') {
+      let paysLivraison: string | null = null; // T51 : pays relu dans la même lecture (SOURCE-PAYS-ENVOI), nom de la table fermée
+      const avecPays = estChoixMoteurNouveau(l) && ficheDemandeLePays(code);
+      // Une seule lecture Shopify par ligne : le prénom si la décision en a un, la date de création pour T10, les faits de T13 et de T16, le pays de T51.
+      if (l.prenomPresent || avecPays || code === 'T10' || code === 'T13' || code === 'T16') {
         let lue: Awaited<ReturnType<OutilsEcriture['commandeShopify']>>;
         try {
           lue = l.commande === null ? null : await o.outils.commandeShopify(l.commande);
@@ -1177,6 +1184,9 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
         }
         prenom = lue?.prenom ?? null;
         creeeLe = lue?.creeeLe ?? null;
+        paysLivraison = nomDuPays(lue?.pays);
+        // Pays hors de la table fermée à l'instant (adresse changée depuis la décision, commande absente) : jamais « à destination de » faux.
+        if (avecPays && paysLivraison === null) return annuler('rendu:pays_change');
         // T13 (revue du lot 5) : commande absente, annulée, remboursée ou avec un retour depuis la décision : « plus en mesure de l'annuler » serait
         // faux (même règle que le routeur, commande_deja_traitee et commande_annulee). Échec fermé.
         if (code === 'T13' && (lue === null || lue.annulee || lue.remboursement || lue.retourExistant)) return annuler('commande_deja_traitee');
@@ -1230,7 +1240,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
         ? rendreNouveauDe(geste.code, await modeles(geste.code), { prenom, numero_commande: l.commande, transporteur: transporteurNomme, ...geste.variables })
         : relance ? rendreNouveauDe(code as unknown as CodeNouveau, await modeles(code as unknown as CodeNouveau), { prenom, numero_commande: l.commande }) // défaut 7
         // Flux manquants : choix du moteur sur un code nouveau, texte actif relu, prénom relu dans Shopify ; un marqueur restant refuse le rendu.
-        : estChoixMoteurNouveau(l) ? rendreNouveauDe(code as unknown as CodeNouveau, await modeles(code as unknown as CodeNouveau), { prenom, numero_commande: l.commande })
+        : estChoixMoteurNouveau(l) ? rendreNouveauDe(code as unknown as CodeNouveau, await modeles(code as unknown as CodeNouveau), { prenom, numero_commande: l.commande, pays_livraison: paysLivraison })
         : rendreMessageDe(code, await modeles(code), {
           prenom, numero_commande: l.commande, variante: l.variante, transporteur: l.transporteur, colis: l.colis ?? 0, lien_suivi: lienSuivi,
         });
@@ -2408,8 +2418,18 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
         if (res === 'sans_dossier') await impossible('sans_dossier');
       } else if (gd !== null) compter('preparation_position_coupee');
       if (fd !== null) {
+        // PRODUIT-DEFECTUEUX-SUITE : la décision des photos conformes n'a ni réponse ni exception ; une fiche qui ne naît pas (position coupée, dossier
+        // absent, fiche déjà ouverte) ne doit pas disparaître en silence : une exception de l'équipe, une par message.
+        const photos = c.sortie.motif === MOTIF_PHOTOS_DEFAUT_VISIBLES;
+        const sansFiche = async (raison: string): Promise<void> => {
+          compter(`preparation_fiche_produit_endommage_${raison}`);
+          await lever({ cle: `fiche:photos:${c.messageGmail}`, filId: c.filId, motif: 'fiche_produit_endommage_impossible', regle: '§8 H13, série 4 (produit endommagé)', demandeurHache: c.demandeurHache });
+        };
         const rr = await g.depot.reglagesRemboursement();
-        if (rr.position === null || rr.position === 'coupe') return void compter('preparation_remboursement_coupe');
+        if (rr.position === null || rr.position === 'coupe') {
+          compter('preparation_remboursement_coupe');
+          return photos ? sansFiche('position_coupee') : undefined;
+        }
         let lecture: LectureMontants | null = null;
         try {
           lecture = await g.outils.montants(fd.commande);
@@ -2419,6 +2439,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
         }
         const res = await g.depot.preparerFiche({ decisionId: c.decisionId, commande: fd.commande, regle: fd.regle, montants: montantsPourFiche(lecture, fd.montants.dejaRembourse ?? null) });
         compter(`preparation_remboursement_${res}`);
+        if (photos && res !== 'creee') await sansFiche(res);
       }
     } catch (e) {
       if (e instanceof ErreurAuthShopify) throw e;
@@ -2981,7 +3002,7 @@ export interface ConnecteursEcriture {
 export function commandeRelueDe(c: NonNullable<Awaited<ReturnType<typeof commandeParNom>>>): CommandeRelue {
   return {
     prenom: c.prenom, creeeLe: c.creeeLe, annulee: c.annuleeLe !== null, remboursement: c.remboursement, retourExistant: c.statutsRetours.length > 0,
-    articleRembourse: c.articleRembourse, statutExpedition: c.statutExpedition,
+    articleRembourse: c.articleRembourse, statutExpedition: c.statutExpedition, pays: c.pays ?? null,
   };
 }
 

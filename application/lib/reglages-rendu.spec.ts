@@ -584,3 +584,18 @@ describe('revue de la page Réglages : rendu', () => {
     }
   });
 });
+
+// Simon, 2026-11-23 : relevé du portail MyFuturLog actif par défaut ; seul « non » coupe, une valeur illisible coupe aussi (store/reglages.ts valeurEffective).
+describe('portail MyFuturLog : état rendu sur la page', () => {
+  it('absent : « Ouvert (par défaut) », le geste propose de couper ; « non » et illisible : « Coupé », le geste propose d’ouvrir', async () => {
+    const texte = async (v: Record<string, string>) => decoder(rangee(await rendre('admin', v), 'portail-myfuturlog')).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+    const absent = await texte({});
+    assert.match(absent, /Ouvert \(par défaut\)/);
+    assert.match(absent, /Oui, couper/);
+    for (const v of ['non', 'zzz']) {
+      const t = await texte({ portail_futurlog_actif: v });
+      assert.doesNotMatch(t, /Ouvert \(par défaut\)/, v);
+      assert.match(t, /Oui, ouvrir/, v);
+    }
+  });
+});

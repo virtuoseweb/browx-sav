@@ -27,6 +27,7 @@ export interface FauxPortail {
 // `liste` : tous les éléments ; `details` : élément de détail par Id ; `connexion` et `apres` : réponses forcées.
 export function fauxPortail(o: {
   liste?: Record<string, unknown>[]; details?: Record<number, Record<string, unknown>>; connexion?: () => Response; expireApres?: number; reponse?: (chemin: string) => Response | null;
+  marchands?: Record<string, unknown>[]; // GET /api/Merchant/GetAll?isTest=false (forme supposée, non relevée)
 } = {}): FauxPortail {
   const appels: FauxPortail['appels'] = [];
   let lectures = 0;
@@ -44,6 +45,12 @@ export function fauxPortail(o: {
     if (entetes.Cookie !== 'session=abc123; autre=xyz') return new Response('', { status: 401 });
     lectures++;
     if (o.expireApres !== undefined && lectures > o.expireApres) return new Response('', { status: 302, headers: { Location: '/login' } });
+    if (url.pathname === '/api/Merchant/GetAll') {
+      if (url.searchParams.get('isTest') !== 'false' || (init?.method ?? 'GET') !== 'GET') return new Response('', { status: 400 });
+      return Response.json({ Data: o.marchands ?? [], Error: null });
+    }
+    // Une lecture de tickets sans marchand est refusée, comme une session sans en-tête MerchantId.
+    if (!/^\d+$/.test(entetes.MerchantId ?? '')) return new Response('', { status: 400 });
     if (url.pathname === '/api/SupportRequest/GetAllSupportRequests') {
       const tous = o.liste ?? [];
       const page = (corps as { Page: number; Limit: number }).Page;

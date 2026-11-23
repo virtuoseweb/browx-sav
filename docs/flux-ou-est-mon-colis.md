@@ -147,7 +147,11 @@ Source : documentation technique Futurlog (`futurlog.com/en/documentation-api-te
 - **Effet** : la fiche du dossier montre la ligne « Ticket Futurlog n° X » (Détails techniques) ; une dernière réponse de Futurlog postérieure au
   ticket vaut « Futurlog a répondu » pour la réclamation (`store/db.ts`, `mailDepuis`), comme un e-mail de Futurlog. Le relevé ne décide rien et
   n'envoie rien.
-- **Garde-fous** : coupé par défaut (`portail_futurlog_actif`, administration) ; une connexion par passage, au plus 5 pages et 30 détails (seuls
+- **Garde-fous** : actif par défaut depuis le 2026-11-23 (décision de Simon ; `portail_futurlog_actif`, administration : seul « non » coupe, une
+  valeur illisible coupe aussi) ; sans `FUTURLOG_PORTAIL_LOGIN` ou sans `FUTURLOG_PORTAIL_MOT_DE_PASSE`, aucun appel, aucune alerte, un compte
+  `portail_sans_identifiants` ; `FUTURLOG_PORTAIL_MARCHAND_ID` facultatif : absent, le marchand est découvert après la connexion par
+  `GET /api/Merchant/GetAll?isTest=false` (forme supposée `{ Data: [{ Id, Code }], Error }`, non relevée) : celui dont `Code` égale
+  `FUTURLOG_MERCHANT_CODE`, sinon l'unique marchand, sinon `marchand_introuvable` (compté, alerté, passage jamais en échec) ; une connexion par passage, au plus 5 pages et 30 détails (seuls
   les tickets dont la date de mise à jour a changé sont relus) ; une panne ne fait jamais échouer le passage (compte et alerte interne, une par
   code et par jour, `jobs/portail-futurlog.ts`). Variables `FUTURLOG_PORTAIL_*` dans `.env.example`.
 

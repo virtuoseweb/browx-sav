@@ -58,11 +58,21 @@ export function renvoiDeDecision(entree: Entree | null | undefined, s: Sortie): 
 // par l'appelant (lecture Shopify des montants, sous budget en ombre).
 // Flux 2 (rétractation avec retour, D-F7 de h12/auto-futurlog.md) : aucune fiche. Le remboursement ne vient qu'après réception et contrôle du colis,
 // à la main (docs/flux-retractation.md §4 bis), et une fiche ouverte bloquerait la clôture du dossier (store/dossiers.ts).
+// PRODUIT-DEFECTUEUX-SUITE (2026-11-23) : photos lues conformes après T16 (motif `photos_defaut_visibles`, route du jour aucune_action : un flux coupé ou
+// une sortie retenue n'en fait jamais naître) : fiche `produit_endommage` (registre, série 4 : « Photos, puis fiche de la ligne et clic »), sans
+// demande d'argent écrite. Faits RELUS sur l'entrée, comme renvoiDeDecision : commande ancrée, voie 1, ni annulée, ni remboursée, ni retournée.
+export const MOTIF_PHOTOS_DEFAUT_VISIBLES = 'photos_defaut_visibles';
 export function ficheDeDecision(entree: Entree | null | undefined, s: Sortie): { commande: string; regle: RegleRemboursement; montants: MontantsLus } | null {
   if (s.route === 'flux_2') return null;
   if (entree === null || entree === undefined) return null;
   const numero = s.diagnostic.numeroRetenu;
   const c = numero === null ? undefined : entree.commandes[numero];
+  if (s.motif === MOTIF_PHOTOS_DEFAUT_VISIBLES) {
+    if (s.routeAujourdhui !== 'aucune_action' || numero === null || c === undefined || s.diagnostic.numeroFaible) return null;
+    if (!(c.emailIdentique && entree.expediteur.authentifie && !entree.expediteur.replyToDifferent)) return null;
+    if (c.annulee || c.remboursement || c.articleRembourse || c.retourExistant) return null;
+    return { commande: numero, regle: 'produit_endommage', montants: { dejaRembourse: 0 } };
+  }
   const conclusion = conclureRemboursement({
     texte: entree.messages.map((m) => m.texte).join('\n'), numero,
     voie1: c !== undefined && c.emailIdentique && entree.expediteur.authentifie && !entree.expediteur.replyToDifferent,

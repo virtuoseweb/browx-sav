@@ -16,6 +16,9 @@ export const SOURCES = ['prenom_voie1', 'numero_commande_ancre', 'order_number_a
 // pays_tiers_douane du registre (docs/decisions-delegation.md : « contient la Suisse ; l'équipe ajoute d'autres pays ») : un code absent ne donne
 // aucune valeur, la demande va à l'équipe. Étendre la table suit l'écran du réglage (suite PAYS-TIERS-REGLAGE).
 export const PAYS_LIVRAISON: Readonly<Record<string, string>> = { CH: 'la Suisse' };
+// Nom avec article d'un code pays (countryCodeV2) de la table fermée ; null hors table. Partagé par le routeur et l'exécuteur, qui relit le pays à l'envoi
+// (SOURCE-PAYS-ENVOI, 2026-11-23 : aucun pays gardé sur la ligne d'envoi, aucune adresse en base).
+export const nomDuPays = (code: unknown): string | null => typeof code === 'string' && Object.hasOwn(PAYS_LIVRAISON, code) ? PAYS_LIVRAISON[code]! : null;
 export type SourceVariable = (typeof SOURCES)[number];
 
 // Ce que dit chaque source, en clair (documentation et rapport).
@@ -47,8 +50,7 @@ export function valeurDe(source: string, e: Entree, f: FaitsReprise | undefined)
       }
       case 'pays_livraison_ancre': {
         const n = ancree(f);
-        const code = n === null ? null : e.commandes[n]?.pays;
-        return typeof code === 'string' && Object.hasOwn(PAYS_LIVRAISON, code) ? PAYS_LIVRAISON[code]! : null;
+        return n === null ? null : nomDuPays(e.commandes[n]?.pays);
       }
 
       default: return null;

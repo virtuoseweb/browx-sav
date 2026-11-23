@@ -118,6 +118,7 @@ export type ContexteLecture = ContextePieces;
 const ATTENDU: Record<ContexteLecture['intention'], string> = {
   erreur_preparation: "photo du produit reçu par erreur, avec son étiquette ou son code-barres lisible (flux erreur de produit)",
   livre_non_recu: "attestation de non-réception remplie et signée par la cliente ; une pièce d'identité peut l'accompagner (flux livré non reçu)",
+  produit_defectueux: "photo du produit reçu sur laquelle le défaut est visible, et au besoin son étiquette ou son numéro de lot (flux produit défectueux)",
   non_demandee: "aucune pièce n'était demandée : décris-la seulement",
 };
 const LIBELLE_FORMULAIRE: Record<string, string> = {

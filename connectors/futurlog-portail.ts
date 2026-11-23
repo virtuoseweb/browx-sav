@@ -16,12 +16,15 @@ export interface ConfigPortail {
   baseUrl: string; // https://my.futurlog.com
   login: string;
   motDePasse: string;
-  marchandId: string; // identifiant numérique du marchand (en-tête MerchantId)
+  // Identifiant numérique du marchand (en-tête MerchantId). null : découvert après la connexion (decouvrirMarchand, GET /api/Merchant/GetAll).
+  marchandId: string | null;
+  codeMarchand?: string | null; // FUTURLOG_MERCHANT_CODE : choisit le marchand découvert par son code, s'il y en a un
   fetch?: typeof fetch; // injectable pour les tests ; sinon le fetch global
 }
 
 // Codes courts seulement : `connexion_refusee` (pas de cookie de session, ou `Error` dans la réponse), `session_expiree` (401, 403 ou redirection en
-// cours de route), `reseau`, `delai`, `forme_inattendue`, `refus` (`Error` non nul sur une lecture), `HTTP_<n>`, `config_invalide`.
+// cours de route), `reseau`, `delai`, `forme_inattendue`, `refus` (`Error` non nul sur une lecture), `HTTP_<n>`, `config_invalide`,
+// `marchand_introuvable` (découverte du marchand sans réponse sûre).
 export class ErreurPortail extends Error {
   code: string;
   constructor(code: string) {
@@ -71,7 +74,7 @@ const forme = (): ErreurPortail => new ErreurPortail('forme_inattendue');
 
 function base(config: ConfigPortail): string {
   const b = config.baseUrl.replace(/\/+$/, '');
-  if (!/^https?:\/\/[A-Za-z0-9.-]+(:\d+)?$/.test(b) || !/^\d{1,12}$/.test(config.marchandId)) throw new ErreurPortail('config_invalide');
+  if (!/^https?:\/\/[A-Za-z0-9.-]+(:\d+)?$/.test(b) || (config.marchandId !== null && !/^\d{1,12}$/.test(config.marchandId))) throw new ErreurPortail('config_invalide');
   return b;
 }
 
@@ -177,7 +180,29 @@ export async function ouvrirSession(config: ConfigPortail): Promise<Session> {
 }
 
 function entetes(config: ConfigPortail, s: Session, avecCorps: boolean): Record<string, string> {
+  if (config.marchandId === null) throw new ErreurPortail('marchand_introuvable'); // jamais une lecture sans marchand : decouvrirMarchand d'abord
   return { ...(avecCorps ? { 'Content-Type': 'application/json' } : {}), Accept: 'application/json', MerchantId: config.marchandId, IsTest: 'false', Cookie: s.cookie };
+}
+
+// Marchand du compte, quand FUTURLOG_PORTAIL_MARCHAND_ID est absent (Simon, 2026-11-23) : `GET /api/Merchant/GetAll?isTest=false` après la connexion.
+// FORME NON RELEVÉE (hypothèse : `{ Data: [{ Id, Code, ... }], Error }`). Choix : le marchand dont le code (`Code`) égale FUTURLOG_MERCHANT_CODE si un
+// code est donné et que les marchands en portent un ; sinon l'unique marchand ; sinon `marchand_introuvable` (jamais un marchand deviné). Rend l'Id.
+export async function decouvrirMarchand(config: ConfigPortail, s: Session): Promise<string> {
+  const res = await appeler(config, `${base(config)}/api/Merchant/GetAll?isTest=false`, { method: 'GET', headers: { Accept: 'application/json', IsTest: 'false', Cookie: s.cookie } });
+  if (res.status === 401 || res.status === 403 || (res.status >= 300 && res.status < 400)) throw new ErreurPortail('session_expiree');
+  if (!res.ok) throw new ErreurPortail(`HTTP_${res.status}`);
+  const corps = await json(res);
+  if (!estObjet(corps)) throw forme();
+  if (corps.Error !== undefined && corps.Error !== null) throw new ErreurPortail('refus');
+  if (!Array.isArray(corps.Data)) throw forme();
+  const marchands = corps.Data.filter(estObjet);
+  const code = config.codeMarchand?.trim() || null;
+  const avecCode = marchands.filter((m) => typeof m.Code === 'string');
+  const retenus = code !== null && avecCode.length > 0 ? avecCode.filter((m) => m.Code === code) : marchands;
+  if (retenus.length !== 1) throw new ErreurPortail('marchand_introuvable');
+  const id = String(retenus[0]!.Id ?? '');
+  if (!/^\d{1,12}$/.test(id)) throw new ErreurPortail('marchand_introuvable');
+  return id;
 }
 
 // Lecture de données : 401, 403 ou redirection (page de connexion) : session expirée ; `Error` non nul : refus ; sinon `Data`.

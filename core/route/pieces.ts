@@ -76,10 +76,14 @@ export interface LecturePieces {
 // flux 4 (attestation, ATTESTATION_ATTENDUE). Transporteur et prénom : la commande du dossier. null : aucune pièce demandée, rien n'est lu.
 // `non_demandee` (décision G4 de Simon, 2026-11-16) : une pièce jointe hors attente, lue avec une consigne neutre (la décrire seulement), sans
 // transporteur ni prénom ; elle ne décide jamais seule (vetoPieceNonDemandee).
-export interface ContextePieces { intention: 'erreur_preparation' | 'livre_non_recu' | 'non_demandee'; carrierCode: string | null; prenom: string | null }
-export type ContextePiecesDemandees = ContextePieces & { intention: 'erreur_preparation' | 'livre_non_recu' };
+// `produit_defectueux` (PRODUIT-DEFECTUEUX-SUITE, 2026-11-23) : photos demandées par T16, dernier envoi du fil, avec la commande de l'attente
+// (jobs/entree.ts etatDAttente : la conversation du dossier garde T16 et sa commande ; sans elle, rien n'est demandé au sens de la lecture).
+export interface ContextePieces { intention: 'erreur_preparation' | 'livre_non_recu' | 'produit_defectueux' | 'non_demandee'; carrierCode: string | null; prenom: string | null }
+export type ContextePiecesDemandees = ContextePieces & { intention: 'erreur_preparation' | 'livre_non_recu' | 'produit_defectueux' };
+export const photosDeT16Attendues = (e: Entree): boolean => e.fil.etat === 'AUTO' && e.fil.modeleDejaEnvoye === 'T16' && e.fil.numeroDossier !== null;
 export function contexteDesPieces(e: Entree): ContextePiecesDemandees | null {
-  const intention = e.fil.etat === 'JUSTIFICATIFS_DEMANDES' ? 'erreur_preparation' : e.fil.etat === 'ATTESTATION_ATTENDUE' ? 'livre_non_recu' : null;
+  const intention = e.fil.etat === 'JUSTIFICATIFS_DEMANDES' ? 'erreur_preparation' : e.fil.etat === 'ATTESTATION_ATTENDUE' ? 'livre_non_recu'
+    : photosDeT16Attendues(e) ? 'produit_defectueux' : null;
   if (intention === null) return null;
   const cmd = e.fil.numeroDossier === null ? undefined : e.commandes[e.fil.numeroDossier];
   return { intention, carrierCode: cmd?.carrierCode ?? null, prenom: cmd?.prenom ?? null };
@@ -165,6 +169,9 @@ export function issueDesPieces(l: LecturePieces, intention: ContextePiecesDemand
   if (codes.some((c) => c.instruction_detectee)) return { issue: 'consigne_ia', sousRaison: 'piece' };
   const conforme = ((): boolean => {
     const photo = codes.some((c) => c.type_piece === 'photo_produit' && c.produit_visible);
+    // T16 (PRODUIT-DEFECTUEUX-SUITE) : une photo du produit sur laquelle le défaut est lu visible (`oui` seul : `incertain` ou `non` ne prouve rien).
+    // Le produit n'est pas comparé à la commande (T16 n'en nomme aucun, aucune référence n'est transmise au modèle) : limite nommée.
+    if (intention === 'produit_defectueux') return codes.some((c) => c.type_piece === 'photo_produit' && c.produit_visible && c.defaut_visible === 'oui');
     if (intention === 'erreur_preparation') {
       // Photo du produit reçu, et étiquette lisible (sur cette photo ou une autre). Le code-barres attendu n'est pas transmis au modèle
       // (GetProductInfo non lu par le passage) : `code_barres_concorde` n'est donc jamais retenu comme preuve.

@@ -37,7 +37,7 @@ import {
 import { lienSuiviConforme } from './route/lien-suivi.ts';
 import { contexteDesPieces, estCodeOuvrablePiece, issueDesPieces, vetoPieceNonDemandee } from './route/pieces.ts';
 import { compterMots, jetons, motif, plier, contient, positions } from './route/texte.ts';
-import { couperFlux } from './flux.ts';
+import { couperFlux, FLUX_DU_CODE } from './flux.ts';
 import { INTENTIONS, MESSAGES_ATTENTE, MODELES, brouillonFerme, NATURE_APRES_T9, PAYS_UE, SIGNAUX, SOUS_TYPES_LUS } from './route/types.ts';
 import type {
   AutreCommande,
@@ -764,6 +764,49 @@ function routerSansInterrupteur(e: Entree): Sortie {
     });
   }
 
+  // PRODUIT-DEFECTUEUX-SUITE (Simon, 2026-11-22 : « construis tous les flux manquants », « pas de validation humaine ») : photos reçues après T16.
+  // Registre (docs/decisions-delegation.md, série 4, « Produit endommagé (51) ») : photos, puis fiche de la ligne et clic. Photos lues conformes (un
+  // défaut lu visible sur une photo du produit) : aucune exception, la décision porte la suite écrite, une fiche de remboursement `produit_endommage`
+  // préparée par l'exécuteur (core/preparation.ts ficheDeDecision) sous la position réglée du remboursement (H13) ; rien n'est envoyé à la cliente ici.
+  // Tout le reste (texte à lire, santé, commande changée, voie 2 ou 3, photo sans défaut visible, illisible, non lue) : l'équipe. Une seconde demande
+  // (vidéo T31 ou nouvelle photo) n'est pas faite : H7 (G11, deux_questions) la refuse après une pièce reçue, et l'index (fil, modèle) refuse une T16 bis.
+  function suiteDesPhotosT16(): Sortie {
+    const numero = e.fil.numeroDossier;
+    const cmd = numero === null ? undefined : e.commandes[numero];
+    if (numero === null || cmd === undefined) return exception('photos_produit_recues', 'T16, R2.2');
+    diag.numeroRetenu = numero;
+    // Santé d'abord (allergie, brûlure, réaction) : toujours l'équipe, urgente (R9), quel que soit le contenu des photos.
+    if (familles.sante || signauxEffectifs().has('sante')) return exception('veto_sante', 'R2.2, T16 (santé)');
+    // Texte à lire (patron de R12 e) : le défaut redit par la cliente est attendu (T16 demande une description) ; tout autre famille, signal, n°,
+    // une résolution, une autre intention ou un échange demandé : l'équipe lit.
+    const autresNumeros = numerosStricts(parties.join('\n\n')).filter((n) => formaterNumero(n) !== numero);
+    const autresSignaux = [...signauxEffectifs()].filter((sg) => sg !== 'defaut');
+    if (L.resolution || L.autreIntentionProuvee || famillesActives.some((f) => f !== 'defaut') || autresSignaux.length > 0 || autresNumeros.length > 0)
+      return exception('texte_a_lire_pieces', 'R12 e, R2.2', { lecture: autresNumeros.length > 0 });
+    const coupe = e.contexte.fluxCoupes?.includes(FLUX_DU_CODE.T16!) === true;
+    if (coupe) diag.fluxCoupe = FLUX_DU_CODE.T16!;
+    if (coupe || e.contexte.suitePiecesSansValidation !== true || e.lecturePieces !== true || e.piecesJointes === 0) return exception('photos_produit_recues', 'T16, R2.2');
+    if (e.pieces === undefined) return exception('pieces_a_lire', 'R2.2 lecture des pièces demandées');
+    const issue = issueDesPieces(e.pieces, 'produit_defectueux', null);
+    if (issue.issue === 'consigne_ia') {
+      diag.sousRaisonPieces = 'piece';
+      return exception('consigne_ia', 'R2.1, R2.2 consigne lue dans une pièce');
+    }
+    if (issue.issue === 'pieces_non_lues') {
+      diag.sousRaisonPieces = issue.sousRaison;
+      return exception('pieces_non_lues', 'R2.2 pièce non lue');
+    }
+    if (issue.issue === 'pieces_non_conformes') return exception('pieces_non_conformes', 'R2.2 pièces lues non conformes');
+    diag.sousRaisonPieces = 'lues_conformes';
+    // Faits relus avant la suite (ceux de T16, lus de nouveau) : livrée (tous colis à 90), rien de déjà traité, voie 1 (registre : toute promesse
+    // d'argent exige la voie 1 ; T63 l'exige aussi).
+    if (!cmd.etatRelu || cmd.etat !== 90 || cmd.etatsColis.length === 0 || !cmd.etatsColis.every((c) => c === 90))
+      return exception('produit_defectueux_non_livre', 'R2.2, T16 (commande non livrée)');
+    if (commandeDejaTraitee(cmd)) return exception('commande_deja_traitee', 'R2.2, T16 (déjà traitée)');
+    if (!premiereVoie(cmd)) return exception('identite_non_confirmee', 'R2.2, T16 (voie 1)');
+    return aucuneAction('photos_defaut_visibles', 'R2.2, T16 (photos lues conformes, 2026-11-23)');
+  }
+
   // =============== Étape 1 : pré-filtres et exclusions ===============
   diag.etape = 'pre_filtre';
   if (e.contexte.rebondNotreEnvoi) {
@@ -849,9 +892,9 @@ function routerSansInterrupteur(e: Entree): Sortie {
     // Pièce que le flux n'a pas demandée : le TEXTE du message suit le chemin ordinaire (A et B le lisent) ; la garde de fin() rend
     // piece_jointe_inattendue et note la route du texte (`texteInattendu`), sauf G4 (2026-11-16) : lecture ouverte et texte menant à un code de
     // CODES_OUVRABLES_PIECE, la pièce est lue (pieces_a_lire) et, sans veto, la route du texte passe (vetoPieceNonDemandee).
-    // T16 (lot 6, 2026-11-16) : des pièces après notre demande de photos sont la réponse attendue, pas une pièce inattendue. Elles vont à l'équipe,
-    // qui les regarde et décide ; aucune décision automatique ne suit (pas de flux après T16, pièces non lues par l'IA).
-    if (e.fil.etat === 'AUTO' && e.fil.modeleDejaEnvoye === 'T16') return exception('photos_produit_recues', 'T16, R2.2');
+    // T16 (lot 6, 2026-11-16) : des pièces après notre demande de photos sont la réponse attendue, pas une pièce inattendue. Sans lecture possible
+    // (commande de l'attente inconnue, lecture ou suite coupée, flux coupé, image en ligne seule), elles vont à l'équipe (photos_produit_recues).
+    if (e.fil.etat === 'AUTO' && e.fil.modeleDejaEnvoye === 'T16') return suiteDesPhotosT16();
     pieceInattendue = true;
     urgencePiece = urgenceR9(false, true);
     diagPiece = { ...diag, etape: 'piece_jointe', numerosStricts: [], numeroRetenu: null, signaux: [...L.signaux] };

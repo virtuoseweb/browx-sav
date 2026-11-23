@@ -161,9 +161,11 @@ describe('portail MyFuturLog : garde de source', () => {
     const importeurs = sources('').filter((f) => f !== 'connectors/futurlog-portail.ts' && /(from|import\()\s*['"][^'"]*futurlog-portail(\.ts)?['"]/.test(readFileSync(new URL(f, racine), 'utf8')));
     assert.deepEqual(importeurs, ['jobs/portail-futurlog.ts']);
   });
-  it('lecture seule : trois chemins permis, aucune réponse ni création, aucun Create, Update ni Delete hors des noms de date', () => {
+  // Réécrit le 2026-11-23 : un quatrième chemin, en lecture (GET), pour découvrir le marchand (Simon : FUTURLOG_PORTAIL_MARCHAND_ID facultatif).
+  it('lecture seule : quatre chemins permis, aucune réponse ni création, aucun Create, Update ni Delete hors des noms de date', () => {
     const src = readFileSync(new URL('./futurlog-portail.ts', import.meta.url), 'utf8');
-    assert.deepEqual([...new Set([...src.matchAll(/\/api\/[A-Za-z/]+/g)].map((m) => m[0]))].sort(), ['/api/SupportRequest/GetAllSupportRequests', '/api/SupportRequest/GetById', '/api/User/LogIn']);
+    assert.deepEqual([...new Set([...src.matchAll(/\/api\/[A-Za-z/]+/g)].map((m) => m[0]))].sort(), ['/api/Merchant/GetAll', '/api/SupportRequest/GetAllSupportRequests', '/api/SupportRequest/GetById', '/api/User/LogIn']);
+    assert.match(src, /\/api\/Merchant\/GetAll\?isTest=false`, \{ method: 'GET'/, 'découverte du marchand : GET seul');
     assert.doesNotMatch(src, /ReplySupportRequest/);
     assert.doesNotMatch(src.replace(/CreatedAt|UpdatedAt/g, ''), /Create|Update|Delete/);
     assert.doesNotMatch(src, /method: '(PUT|PATCH|DELETE)'/);

@@ -160,7 +160,20 @@ export const GRAPHE: readonly Etape[] = [
       // Point C (Simon, 2026-11-22) : réglage de suite ouvert, pièces lues conformes : la suite du dossier validé, gardes du dossier comprises.
       { id: 'pieces-conformes-f2-t5', condition: 'Pièces lues conformes, suite ouverte : F2 et T5', sorties: [envoi('flux_3', 'T5', 'dossier_valide_f2_t5', 'R2.2, C10 (pièces lues conformes, 2026-11-22)')], branche: 'dossier_f2' },
       { id: 'pieces-conformes-f3', condition: 'Pièces lues conformes, suite ouverte : F3 seul', sorties: [envoi('flux_4', null, 'dossier_valide_f3_t8', 'R2.2, flux 4 étape 7 (pièces lues conformes, 2026-11-22)')], branche: 'dossier_f3' },
-      { id: 'photos-produit', condition: 'Photos reçues après T16 : à l\'équipe, aucune décision automatique', sorties: [x('photos_produit_recues', 'T16, R2.2')], branche: 'produit_defectueux' },
+      {
+        id: 'photos-produit', condition: 'Photos après T16, non lues (commande inconnue, réglage coupé) : à l\'équipe',
+        sorties: [x('photos_produit_recues', 'T16, R2.2')], branche: 'produit_defectueux',
+        aussi: 'photos après T16 lues : texte à lire (texte_a_lire_pieces), pièces non lues, consigne ou non conformes (mêmes nœuds que les pièces attendues)',
+      },
+      // PRODUIT-DEFECTUEUX-SUITE (2026-11-23) : photos après T16, lues par l'IA ; défaut visible : fiche de remboursement préparée par l'exécuteur.
+      { id: 'photos-sante', condition: 'Photos après T16 : santé lue (allergie, brûlure, réaction)', sorties: [x('veto_sante', 'R2.2, T16 (santé)')], gardeFou: 'veto', branche: 'produit_defectueux' },
+      { id: 'photos-non-livre', condition: 'Photos après T16 : commande plus livrée ou état non relu', sorties: [x('produit_defectueux_non_livre', 'R2.2, T16 (commande non livrée)')], branche: 'produit_defectueux' },
+      { id: 'photos-deja-traitee', condition: 'Photos après T16 : commande annulée, remboursée ou retournée', sorties: [x('commande_deja_traitee', 'R2.2, T16 (déjà traitée)')], branche: 'produit_defectueux' },
+      { id: 'photos-voie', condition: 'Photos après T16 : identité hors voie 1', sorties: [x('identite_non_confirmee', 'R2.2, T16 (voie 1)')], gardeFou: 'preuve', branche: 'produit_defectueux' },
+      {
+        id: 'photos-defaut-visibles', condition: 'Photos après T16, défaut visible : fiche de remboursement du produit',
+        sorties: [rien('photos_defaut_visibles', 'R2.2, T16 (photos lues conformes, 2026-11-23)')], branche: 'produit_defectueux',
+      },
       {
         id: 'piece-inattendue-a-lire',
         condition: 'Pièce non demandée, texte menant à un code ouvrable : lue par l\'IA, puis routée',

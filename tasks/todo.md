@@ -1,5 +1,22 @@
 # Suivi · Brow.X SAV
 
+## Produit défectueux de bout en bout, pays de l'envoi, portail actif (2026-11-23, décisions de Simon du 2026-11-22 et du 2026-11-23)
+
+- [x] **Fait** (non commité) :
+  - `PRODUIT-DEFECTUEUX-SUITE` : photos de la réponse à T16 lues (`suiteDesPhotosT16`, `core/route.ts` ; contexte `produit_defectueux`, `core/route/pieces.ts`, `core/lecture-pieces.ts` ; attente T16, `jobs/entree.ts`). Conformes : `aucune_action` `photos_defaut_visibles` et fiche de remboursement `produit_endommage` (`core/preparation.ts`, `jobs/actions.ts`) ; santé `veto_sante` ; texte à lire, non conformes, non lues, non livrée, déjà traitée, voie 2 : l'équipe ; fiche qui ne naît pas : `fiche_produit_endommage_impossible`. Graphe, libellés, `docs/routage.md`, `docs/decisions-delegation.md`.
+  - `SOURCE-PAYS-ENVOI` : pays relu dans Shopify à l'envoi (`CommandeRelue.pays`, `nomDuPays`), jamais gardé ; `pays_livraison` relu à l'envoi (`core/route/catalogue.ts`) : T51 route du jour sous `moteur_actif` et `moteur_envoi` ; pays changé : `envoi_annule_rendu:pays_change`.
+  - Portail MyFuturLog actif par défaut (page Réglages : « Ouvert (par défaut) », `application/lib/reglages-rendu.spec.ts`) : absent ou `oui` ouvre, `non` ou illisible coupe ; sans identifiants : `portail_sans_identifiants`, ni appel ni alerte ; marchand découvert (`decouvrirMarchand`, `GET /api/Merchant/GetAll?isTest=false`, forme supposée).
+  - Tests : `core/route-produit-defectueux-suite.test.ts` 16 ; `jobs/parcours/produit-defectueux.test.ts` 18 (vrai `main`, dont une seule relance T24 puis l'équipe) ; `jobs/portail-futurlog.test.ts` 7. Réécrits pour la nouvelle règle : T51 de `core/moteur-flux-manquants.test.ts` (route idéale, devenue route du jour), « coupé par défaut » de `jobs/portail-futurlog.test.ts`, garde de source du connecteur (quatre chemins, le quatrième en GET), bilan du harnais (une fiche de remboursement réelle ouverte est une suite nommée).
+- **Mesures** : voir le rapport du lot ; `versionDuRouteur()` `routeur-d91994c1eb31` avant, `routeur-0280dc9100ec` après.
+- [ ] **Non fait, suites nommées** :
+  - `PD-SECONDE-DEMANDE` : une seule demande de vidéo ou de nouvelle photo, puis l'équipe : non construite (H7 G11 `deux_questions`, index (fil, modèle), T31 sans chemin d'envoi du routeur). Le cas va à l'équipe.
+  - `PD-FICHE-EXISTE` : la garde « fiche déjà ouverte » de `jobs/actions.ts` (`res !== 'creee'`) n'est atteinte par aucun parcours (la commande est déjà traitée avant) ; mutant survivant.
+  - `PD-OMBRE` : l'ombre ne mesure pas la suite (attente simulée sans commande) ; les 21 cas d'ombre s'arrêtent avant T16, cette suite seule n'en traite aucun.
+  - `PD-MONTANT` : prix de la ligne non lu, la fiche ne propose aucun montant ; produit des photos non comparé à la commande ; T63 après la fiche non construite ; renvoi après un produit abîmé non construit (S-R3).
+  - `PD-REMBOURSEMENT-AUTO` : la fiche `produit_endommage` attend toujours une personne, même en position automatique : `REGLES_EXECUTABLES` (`core/remboursement.ts:35`) ne contient que l'annulation avant expédition et le montant est nul (prix de la ligne non lu). Fermeture en dur contraire à H13, à trancher par Simon.
+  - `PAYS-TABLE` : `PAYS_LIVRAISON` ne contient que la Suisse ; le mutant « pays en dur » est équivalent tant que la table n'a qu'un pays.
+  - `PORTAIL-MARCHAND-FORME` : forme de `GET /api/Merchant/GetAll` supposée, à relever au premier essai réel (avec `PORTAIL-PREMIER-ESSAI`).
+
 ## Flux manquants, flux moins retenus, interrupteurs par flux, portail MyFuturLog (2026-11-23, décisions de Simon du 2026-11-22)
 
 - [x] **Fait** (non commité ; trois lots non commités intégrés, rien jeté) :
@@ -12,8 +29,7 @@
 - [ ] **Non fait, suites nommées** :
   - `MOTEUR-OUVERTURE` : les fiches nouvelles ne partent que sous `moteur_actif` et `moteur_envoi` (administration, absents en production). À ouvrir par Simon.
   - `CANVAS-EQUIPE` : `/canvas` reste réservé à l'administration ; l'équipe ne voit donc pas l'interrupteur qu'elle a le droit de couper.
-  - `SOURCE-PAYS-ENVOI` : T51 reste en exception (`pays_livraison` non gardé sur la ligne d'envoi).
-  - `PRODUIT-DEFECTUEUX-SUITE` : la suite sans validation ne couvre pas le produit défectueux (photos non lues).
+  - `SOURCE-PAYS-ENVOI` et `PRODUIT-DEFECTUEUX-SUITE` : faits le 2026-11-23 (bloc ci-dessus).
   - `PORTAIL-PREMIER-ESSAI` : corps de `POST /api/User/LogIn`, ordre de la liste et format des dates à confirmer au premier essai réel (accord de Simon).
   - `PLANIFICATION-NOUVEAU-EQUIVALENT` : le rendu `rendreNouveauDe` à la planification est équivalent à `rendreMessageDe` pour les codes essayés (mutant survivant) ; la garde réelle est à l'envoi et dans `dus()`.
 - **Questions pour Brow.X** (une à la fois, `docs/decisions-delegation.md` § « Flux moins retenus ») : zones livrées et leurs noms (T33) ; zone principale, îles et leurs tarifs (T76) ; lien de BrowRenaissance Academy (T37) ; lien de la vidéo du protocole (T39) ; gammes ouvertes à la distribution (T69).
