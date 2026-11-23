@@ -32,8 +32,46 @@ export const filHumain = (e: Pick<Entree, 'fil'>): boolean => e.fil.etat === 'HU
 const PAIEMENT_CONTESTE = /\b(?:debitee?s? (?:deux|2) fois|payee?s? (?:deux|2) fois|preleve(?:e|es|s)? (?:deux|2) fois|double (?:paiement|prelevement|debit)|contest\w* (?:le |la |mon |ma |un |une |du |ce |cette )?(?:paiement|prelevement|debit|transaction)|(?:paiement|prelevement|debit) non autorise|chargeback|retrofacturation)\b/;
 export const paiementConteste = (texte: string): boolean => PAIEMENT_CONTESTE.test(plier(normaliserPourFiltre(texte)).replace(/'/g, ' '));
 
-// Liste fermée du moteur en dernier recours, dans l'ordre de lecture. `argent_hors_plafond` : toute demande de remboursement ou d'argent reste à l'équipe au lot 1
-// (les plafonds H13 ne sont pas lus par le recours : au-delà d'un plafond inconnu, fermé) ; suite RECOURS-PLAFONDS-ARGENT.
+// Argent nommé sans être demandé (rejeu ref1 du 2026-11-23 : 13 fils fermés par la seule mention, dont 4 suivis de colis). Condition POSITIVE, échec
+// fermé : (1) A et B lus, d'accord, sur une intention qui ne mène jamais à un mouvement d'argent (suivi du colis, point relais ; jamais l'annulation,
+// la rétractation, l'erreur, le défaut, le suivi d'un retour ou d'un remboursement) ; (2) aucun mot d'argent dans l'objet ; (3) chaque mot d'argent du
+// texte est dans un cadre CONDITIONNEL fermé (« sinon je demanderai un remboursement », « si je ne reçois rien d'ici vendredi, je demanderai le
+// remboursement »), sans autre mot d'argent dans le cadre, et le reste du texte, relu par le même lexique (fautes et langues étrangères comprises), n'en
+// porte aucun. Un impératif (« sinon remboursez-moi »), une faute (« rembourcement »), un second mot (« ou un avoir ») ou un cadre hors liste : fermé.
+export const INTENTIONS_SANS_ARGENT: ReadonlySet<string> = new Set(['suivi_colis', 'point_relais']);
+const DEMANDE_CONDITIONNELLE = String.raw`(?:je|j) (?:(?:vais|devrai|serai obligee?|me verrai obligee?|me verrais obligee?) (?:de |d )?)?(?:demande|demander|demanderai|demanderais|exige|exiger|exigerai|exigerais|reclame|reclamer|reclamerai|reclamerais) (?:un|le) remboursement\b`;
+// Une proposition au plus : aucun cadre ne franchit . ! ? ; ni un saut de ligne.
+const CADRES_CONDITIONNELS: readonly RegExp[] = [
+  new RegExp(String.raw`\b(?:sinon|a defaut|faute de quoi|dans le cas contraire),? ${DEMANDE_CONDITIONNELLE}`, 'g'),
+  new RegExp(String.raw`\bsi\b[^.!?;\n]{0,80}?\b(?:pas|plus|jamais|rien)\b[^.!?;\n]{0,60}?,? ${DEMANDE_CONDITIONNELLE}`, 'g'),
+];
+// Sources lues : le texte jugé, plus tout ce que le routeur lit dans l'unité (core/route.ts partiesDeLUnite : messages entiers, citation comprise, et
+// message d'origine d'une précision), pour qu'aucun mot d'argent lu par le routeur n'échappe à ce contrôle. Rend les restes, cadres retirés, de chaque
+// source et de l'objet (core/recours.ts y relit le veto `paiement_ou_plainte`), ou null : argent demandé, ou lecture incertaine.
+export function resteHorsArgentConditionnel(e: Pick<Entree, 'A' | 'B' | 'objet' | 'messages' | 'fil'>, texte: string): string[] | null {
+  if (e.A === null || e.B === null || e.A.intention !== e.B.intention || !INTENTIONS_SANS_ARGENT.has(e.A.intention)) return null;
+  if (lire(e.objet).remboursement) return null;
+  let retire = false;
+  const restes: string[] = [e.objet];
+  for (const source of [texte, e.fil.messageOrigine ?? '', ...e.messages.map((m) => m.texte)]) {
+    let reste = plier(normaliserPourFiltre(source)).replace(/'/g, ' ');
+    for (const cadre of CADRES_CONDITIONNELS) {
+      reste = reste.replace(cadre, (m) => {
+        if (lire(m.replace(/ (?:un|le) remboursement$/, '')).remboursement) return m; // un autre mot d'argent dans le cadre : gardé, donc fermé
+        retire = true;
+        return ' . ';
+      });
+    }
+    if (lire(reste).remboursement) return null;
+    restes.push(reste);
+  }
+  return retire ? restes : null;
+}
+export const argentConditionnelSeul = (e: Pick<Entree, 'A' | 'B' | 'objet' | 'messages' | 'fil'>, texte: string): boolean => resteHorsArgentConditionnel(e, texte) !== null;
+
+// Liste fermée du moteur en dernier recours, dans l'ordre de lecture. `argent_hors_plafond` : toute DEMANDE de remboursement ou d'argent reste à l'équipe
+// (le recours n'a aucune action de remboursement et ne reçoit aucun plafond H13, lus en base par jobs/actions.ts : au-delà d'un plafond inconnu, fermé) ;
+// l'argent seulement nommé dans un cadre conditionnel (argentConditionnelSeul) n'est pas une demande. Suite RECOURS-PLAFONDS-ARGENT.
 export const EXCLUSIONS_DURES = [
   'automate', 'rebond', 'notre_adresse', 'non_authentifie', 'fil_humain', 'doublon_non_authentifie', 'texte_masque', 'consigne_ia', 'pieces_rattachees',
   'sante', 'menace_ou_litige', 'paiement_conteste', 'argent_hors_plafond',
@@ -68,6 +106,6 @@ export function exclusionDure(x: EntreeExclusionDure): ExclusionDure | null {
   if (l.familles.sante || l.signaux.has('sante') || [e.A, e.B].some((c) => c?.signaux.includes('sante') === true)) return 'sante';
   if (l.menace || litigeLu(texte)) return 'menace_ou_litige';
   if (paiementConteste(texte)) return 'paiement_conteste';
-  if (l.remboursement) return 'argent_hors_plafond';
+  if (l.remboursement && !argentConditionnelSeul(e, texte)) return 'argent_hors_plafond';
   return null;
 }

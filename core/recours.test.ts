@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { entreeReprise } from './banc-reprise.ts';
 import type { OptionsReprise } from './banc-reprise.ts';
-import { EXCLUSIONS_DURES, PIECE_EN_LIGNE_KO } from './exclusions-dures.ts';
+import { argentConditionnelSeul, EXCLUSIONS_DURES, PIECE_EN_LIGNE_KO } from './exclusions-dures.ts';
 import { CLE_RECOURS_ENVOI as CLE_RECOURS_ENVOI_COPIE } from './gestes-positions.ts';
 import { CLE_RECOURS_ENVOI, DEFAUT_RECOURS_JOUR, MOTIFS_DURS } from './recours-reglages.ts';
 import { admissibles } from './moteur.ts';
@@ -15,6 +15,8 @@ import {
 } from './recours.ts';
 import type { BudgetRecours, ChoisirRecours } from './recours.ts';
 import { CONDITIONS, CONDITIONS_FAIT, CONDITIONS_PRUDENCE, GENRE_CONDITION } from './route/catalogue.ts';
+import type { FicheModele } from './route/catalogue.ts';
+import { exclusionRedaction, ficheApprise } from './redaction.ts';
 import { PIECE_MIN_KO, router } from './route.ts';
 import type { Entree, Sortie } from './route.ts';
 
@@ -44,7 +46,7 @@ function client(brut: unknown, opts: { erreur?: unknown } = {}) {
 }
 const rep = (p: Record<string, unknown>) => ({ decision: 'modele', codes: ['T21'], action: 'aucune', raison_equipe: 'aucune', citations: [CITE], confiance: 'haute', ...p });
 
-async function decider(texte: string, brut: unknown, o: { opts?: OptionsReprise; ombre?: boolean; budget?: BudgetRecours; sortie?: (s: Sortie) => Sortie; motifsSouples?: string[]; erreur?: unknown } = {}) {
+async function decider(texte: string, brut: unknown, o: { opts?: OptionsReprise; ombre?: boolean; budget?: BudgetRecours; sortie?: (s: Sortie) => Sortie; motifsSouples?: string[]; erreur?: unknown; appris?: FicheModele[] } = {}) {
   const { entree, sortie } = cas(texte, o.opts);
   const c = client(brut, o.erreur === undefined ? {} : { erreur: o.erreur });
   const comptes: Record<string, number> = {};
@@ -54,6 +56,7 @@ async function decider(texte: string, brut: unknown, o: { opts?: OptionsReprise;
     sortie: avant, entree, message: { objet: entree.objet, texte }, valides: new Set(), ombre: o.ombre ?? true, budget,
     choisir: choisirRecours(c, { maxAttempts: 1, sleep: async () => {} }), compter: (k, n = 1) => { comptes[k] = (comptes[k] ?? 0) + n; },
     ...(o.motifsSouples ? { motifsSouples: o.motifsSouples } : {}),
+    ...(o.appris ? { appris: o.appris } : {}),
   });
   return { avant, s, appels: c.appels, comptes, budget, entree };
 }
@@ -235,6 +238,100 @@ describe('schéma strict et refus', () => {
     const d = dossierEnCodes(entree, sortie, sortie.diagnostic.constatRecours!);
     assert.ok(!d.join('\n').includes('MOTSENTINELLE'));
     assert.ok(!d.join('\n').toLowerCase().includes('magasin'));
+  });
+});
+
+// recours-2 (rejeu ref1 du 2026-11-23 : 13 fils fermés par la seule mention d'un remboursement) : `argent_hors_plafond` ne ferme plus que les DEMANDES
+// d'argent. Libéré : suivi du colis ou point relais (A = B) dont chaque mot d'argent est dans un cadre conditionnel fermé ; tout le reste reste fermé.
+describe('argent nommé sans être demandé : argent_hors_plafond réservé aux demandes', () => {
+  const COLIS = [{ numeroSuivi: 'XY123', url: 'https://colisprive.com/moncolis/pages/detailColis.aspx?numColis=XY123' }];
+  const SUIVI = 'Bonjour, où en est ma commande #15432 ? Je l\'attends toujours.';
+  const CITE_SUIVI = 'où en est ma commande #15432';
+  const suivi = (o: OptionsReprise = {}): OptionsReprise => ({ intention: 'suivi_colis', a: { numero: '#15432' }, b: { numero: '#15432' }, commande: { prenom: 'Camille', colisSuivi: COLIS }, ...o });
+  // Modèle appris de suivi (voie C, socle avec commande) : la seule fiche de suivi qu'un constat sans table peut ouvrir.
+  const APPRIS = ficheApprise({ id: 7, intention: 'suivi_colis', acte: 'information', socle: 'avec_commande', gabarit: 'Bonjour {prenom},\n\nVotre commande est suivie par notre équipe.' });
+  const choixA7 = rep({ codes: ['A7'], citations: [CITE_SUIVI] });
+
+  const liberes = [
+    `${SUIVI} Sinon je demanderai un remboursement.`,
+    `${SUIVI} Si je ne reçois rien d'ici vendredi, je serai obligée de demander le remboursement.`,
+    `${SUIVI} À défaut, je vais demander un remboursement.`,
+  ];
+  for (const texte of liberes) {
+    it(`libéré : « ${texte.slice(SUIVI.length + 1)} » : aucune exclusion dure, appel du recours, le modèle appris de suivi choisi`, async () => {
+      const r = await decider(texte, choixA7, { opts: suivi(), appris: [APPRIS] });
+      assert.equal(r.comptes.recours_exclusion_dure, undefined, JSON.stringify(r.comptes));
+      assert.equal(r.appels.length, 1);
+      assert.deepEqual([r.s.diagnostic.etape, r.s.diagnostic.recours?.codes, r.s.routeAujourdhui], ['recours_modele', ['A7'], 'exception']);
+    });
+  }
+  it('libéré : point relais (A = B), modèle appris du point relais choisi', async () => {
+    const relais = ficheApprise({ id: 8, intention: 'point_relais', acte: 'information', socle: 'sans_commande', gabarit: 'Bonjour {prenom},\n\nLes points relais sont indiqués sur notre site.' });
+    const texte = 'Bonjour, comment choisir mon point relais pour ma prochaine livraison ? Sinon je demanderai un remboursement.';
+    const opts: OptionsReprise = { intention: 'point_relais', commande: null };
+    const r = await decider(texte, rep({ codes: ['A8'], citations: ['comment choisir mon point relais'] }), { opts, appris: [relais] });
+    assert.equal(r.comptes.recours_exclusion_dure, undefined, JSON.stringify(r.comptes));
+    assert.deepEqual([r.s.diagnostic.etape, r.s.diagnostic.recours?.codes], ['recours_modele', ['A8']], `${r.avant.motif} ${JSON.stringify(r.comptes)}`);
+  });
+  it('libéré sans modèle appris : le constat du veto ne porte aucune table (T10 à T12 fermés, suite RECOURS-ARGENT-TABLE) : aucun admissible, aucun appel', async () => {
+    const r = await decider(liberes[0]!, choixA7, { opts: suivi() });
+    assert.equal(r.avant.motif, 'mouvement_recent_cas_b');
+    assert.equal(r.appels.length, 0);
+    assert.deepEqual(r.comptes, { recours_aucun_admissible: 1 });
+  });
+  it('libéré, mais un mot de paiement hors du cadre (« le montant ») : le veto paiement_ou_plainte reste, le modèle appris n\'est pas admissible', async () => {
+    const r = await decider(`${liberes[0]!} Le montant de ma commande était élevé.`, choixA7, { opts: suivi(), appris: [APPRIS] });
+    assert.equal(r.comptes.recours_exclusion_dure, undefined, JSON.stringify(r.comptes));
+    assert.equal(r.appels.length, 0);
+    assert.deepEqual(r.comptes, { recours_aucun_admissible: 1 });
+  });
+  it('libéré : aucune action proposable (annulation ou adresse sur une commande non expédiée) ; témoin sans argent : les actions sont admissibles', async () => {
+    const preparation = suivi({ commande: { etat: 25, etatsColis: [25], fulfillment: 'UNFULFILLED', expedieeIlYaJours: null } });
+    const temoin = await decider(`${SUIVI} Merci de me dire où elle en est.`, rep({ decision: 'equipe', codes: [], raison_equipe: 'doute', citations: [CITE_SUIVI] }), { opts: preparation });
+    assert.equal(temoin.appels.length, 1, JSON.stringify(temoin.comptes));
+    assert.match(JSON.stringify(temoin.appels[0].messages), /annulation/);
+    const r = await decider(liberes[0]!, rep({ decision: 'equipe', codes: [], raison_equipe: 'doute', citations: [CITE_SUIVI] }), { opts: preparation });
+    assert.equal(r.comptes.recours_exclusion_dure, undefined);
+    assert.equal(r.appels.length, 0);
+    assert.deepEqual(r.comptes, { recours_aucun_admissible: 1 });
+  });
+
+  const gardes: [string, string, OptionsReprise][] = [
+    ['demande directe', `${SUIVI} Je voudrais être remboursée.`, suivi()],
+    ['impératif après « sinon »', `${SUIVI} Sinon remboursez-moi.`, suivi()],
+    ['second mot d\'argent après le cadre', `${SUIVI} Sinon je demanderai un remboursement ou un avoir.`, suivi()],
+    ['second mot d\'argent ailleurs', `${SUIVI} Sinon je demanderai un remboursement. Et un dédommagement pour le retard.`, suivi()],
+    ['mot d\'argent dans le cadre', `${SUIVI} Si vous ne me remboursez pas les frais, je demanderai le remboursement.`, suivi()],
+    ['faute dans le cadre', `${SUIVI} Sinon je demanderai un rembourcement.`, suivi()],
+    ['mot étranger', `${SUIVI} Sinon je demanderai un remboursement. I want a refund.`, suivi()],
+    ['cadre coupé par un point', `${SUIVI} Si vous pouvez, répondez-moi. Je n'en peux plus, je demanderai un remboursement.`, suivi()],
+    ['argent dans l\'objet', `${SUIVI} Sinon je demanderai un remboursement.`, suivi({ entree: (e) => { e.objet = 'Re: Remboursement'; } })],
+    ['A et B en désaccord', `${SUIVI} Sinon je demanderai un remboursement.`, suivi({ b: { numero: '#15432', intention: 'annulation' } })],
+    ['demande dans un autre message de l\'unité', `${SUIVI} Sinon je demanderai un remboursement.`, suivi({ entree: (e) => { e.messages.push({ texte: 'Remboursez-moi.', recuLe: '2026-11-10T09:05:00+01:00' }); } })],
+    ['demande dans le message d\'origine d\'une précision', `${SUIVI} Sinon je demanderai un remboursement.`, suivi({ entree: (e) => { e.fil.messageOrigine = 'Je veux être remboursée.'; } })],
+    ['A absent', `${SUIVI} Sinon je demanderai un remboursement.`, suivi({ entree: (e) => { e.A = null; } })],
+    ['intention annulation', `Bonjour, je souhaite annuler ma commande #15432. Sinon je demanderai un remboursement.`, suivi({ intention: 'annulation' })],
+    ['intention rétractation', `Bonjour, je souhaite renvoyer ma commande #15432. Sinon je demanderai un remboursement.`, suivi({ intention: 'retractation' })],
+    ['suivi d\'un remboursement', `Bonjour, où en est mon retour pour la commande #15432 ? Sinon je demanderai un remboursement.`, suivi({ intention: 'suivi_retour' })],
+  ];
+  for (const [nom, texte, opts] of gardes) {
+    it(`fermé (${nom}) : argent_hors_plafond, aucun appel, sortie inchangée`, async () => {
+      const r = await decider(texte, choixA7, { opts, appris: [APPRIS] });
+      assert.equal(r.comptes.recours_exclu_argent_hors_plafond, 1, JSON.stringify(r.comptes));
+      assert.equal(r.appels.length, 0);
+      assert.deepEqual(r.s, r.avant);
+    });
+  }
+  it('lecture seule : la mention sans cadre, ou aucun mot d\'argent, ne libère rien', () => {
+    const { entree } = cas(SUIVI, suivi());
+    assert.equal(argentConditionnelSeul(entree, SUIVI), false);
+    assert.equal(argentConditionnelSeul(entree, `${SUIVI} Je demanderai un remboursement.`), false);
+    assert.equal(argentConditionnelSeul(entree, liberes[0]!), true);
+  });
+  it('voie C inchangée : sa propre lecture du remboursement ferme encore le texte libéré par le recours', () => {
+    const { entree, sortie } = cas(liberes[0]!, suivi({ entree: (e) => { e.objet = 'Question'; } }));
+    const s: Sortie = { ...sortie, diagnostic: { ...sortie.diagnostic, etape: 'moteur_aucun_admissible', reprise: sortie.diagnostic.constatRecours! } };
+    assert.equal(exclusionRedaction({ sortie: s, entree, texte: liberes[0]! }), 'remboursement');
   });
 });
 

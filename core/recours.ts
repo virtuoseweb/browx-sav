@@ -13,16 +13,17 @@ import { stripQuoted } from './anonymize.ts';
 import { contenuUtilisateur, executerStructure } from './classifieurs.ts';
 import type { ResultatStructure } from './classifieurs.ts';
 import type { ClassifierClient, ClassifyOptions } from './classify.ts';
-import { exclusionDure } from './exclusions-dures.ts';
+import { exclusionDure, INTENTIONS_SANS_ARGENT, resteHorsArgentConditionnel } from './exclusions-dures.ts';
 import { admissibles, citationAncree, CONFIANCE_REQUISE, CONFIANCES, MODELE_MOTEUR, variablesDe } from './moteur.ts';
 import type { Confiance } from './moteur.ts';
 import { CATALOGUE, modeleDeFiche } from './route/catalogue.ts';
+import { vetosFaq } from './route/lexiques.ts';
 import type { FicheModele } from './route/catalogue.ts';
 import { faitsPourRecours, router } from './route.ts';
 import type { CodeMessage, Entree, FaitsReprise, Intention, Sortie, TraceRecours } from './route/types.ts';
 import { PLAFOND_APPELS_PASSAGE } from './sous-categorie.ts';
 
-export const VERSION_RECOURS = 'recours-1';
+export const VERSION_RECOURS = 'recours-2'; // recours-2 (2026-11-23) : argent nommé dans un cadre conditionnel, hors exclusion dure (argentConditionnelSeul)
 // Même modèle que le moteur (aucun identifiant nouveau) ; coût d'un appel calculé par core/prix-claude.ts sur l'usage réel (journal appels_ia, usage `recours`).
 export const MODELE_RECOURS = MODELE_MOTEUR;
 // Plafond par exécution : celui du moteur et de la sous-catégorie (chaîne : 20 ; un rattrapage le relève à son nombre de simulations).
@@ -36,7 +37,7 @@ export const TAUX_REFUS_MAX = 0.2;
 
 export const DECISIONS = ['modele', 'fusion', 'action', 'equipe'] as const;
 // Actions proposées, jamais exécutées au lot 1 (« à confirmer » par une personne ; préparation réelle au lot 3). Le remboursement n'y est pas : toute
-// demande d'argent est une exclusion dure au lot 1 (core/exclusions-dures.ts, `argent_hors_plafond`).
+// DEMANDE d'argent est une exclusion dure (core/exclusions-dures.ts, `argent_hors_plafond`) ; l'argent nommé dans un cadre conditionnel ne l'est pas.
 export const ACTIONS_RECOURS = ['annulation', 'modification_adresse', 'renvoi'] as const;
 export type ActionRecours = (typeof ACTIONS_RECOURS)[number];
 export const RAISONS_EQUIPE = ['hors_catalogue', 'plusieurs_demandes', 'information_manquante', 'geste_commercial', 'reclamation', 'doute'] as const;
@@ -280,8 +281,17 @@ export async function deciderRecours(p: ParametresRecours): Promise<Sortie> {
     return sortie;
   }
   const catalogue = p.appris === undefined || p.appris.length === 0 ? CATALOGUE : [...CATALOGUE, ...p.appris];
-  const liste = unir(demandes.map((f) => listeRecours(entree, f, p.valides, p.ombre, sortie.urgente, catalogue)));
-  const actions = [...new Set(demandes.flatMap((f) => actionsAdmissibles(entree, f)))];
+  // Argent seulement nommé dans un cadre conditionnel (core/exclusions-dures.ts) : pour les seules intentions sans argent, les faits `aucun_remboursement`
+  // et `sans_paiement_ni_plainte` sont lus sur le texte cadres retirés (ils le seraient sinon sur le mot ; une plainte, un montant ou un paiement hors du
+  // cadre gardent le veto), et AUCUNE action : le renvoi ou l'annulation proposés à qui parle de remboursement pourraient faire deux paiements
+  // (core/route.ts, garde du renvoi).
+  const restes = resteHorsArgentConditionnel(entree, texte);
+  const argentNomme = restes !== null;
+  const plainteHorsCadre = restes !== null && restes.some((r) => vetosFaq(r).includes('paiement_ou_plainte'));
+  const ouvertes = !argentNomme ? demandes : demandes.map((f) => (!INTENTIONS_SANS_ARGENT.has(f.intention) ? f
+    : { ...f, remboursement: false, vetosTexte: plainteHorsCadre ? f.vetosTexte : f.vetosTexte.filter((v) => v !== 'paiement_ou_plainte') }));
+  const liste = unir(ouvertes.map((f) => listeRecours(entree, f, p.valides, p.ombre, sortie.urgente, catalogue)));
+  const actions = argentNomme ? [] : [...new Set(demandes.flatMap((f) => actionsAdmissibles(entree, f)))];
   if (liste.length === 0 && actions.length === 0) {
     p.compter('recours_aucun_admissible');
     return sortie;
