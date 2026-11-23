@@ -40,15 +40,16 @@ try {
   };
   const ids: number[] = [];
   let total = 0;
-  for (let page = 1; page <= 40 && ids.length < MAX; page++) {
+  for (let page = 1; page <= 60 && ids.length < MAX; page++) {
     const d = await lire(`${base}/api/SupportRequest/GetAllSupportRequests`, { method: 'POST', body: JSON.stringify({ Keywords: null, Limit: 10, Page: page, Reference: null, SortOrder: null, Status: 'all', Subject: null }) });
     const l = Array.isArray(d.SupportRequests) ? d.SupportRequests.filter(estObjet) : [];
     total = Number(d.TotalRequests ?? 0);
     for (const t of l) if (typeof t.Id === 'number' && !ids.includes(t.Id)) ids.push(t.Id);
     if (l.length < 10) break;
   }
-  console.log(`PORTAIL\ttickets annoncés ${total}\tlus ${ids.length}`);
+  console.log(`PORTAIL\ttickets annoncés ${total}\tlus ${ids.length}\tplafond ${MAX}`);
   let cles = false;
+  const auteurs = new Map<string, { rang: number; n: number; profil: string; domaine: string }>();
   for (const id of ids.slice(0, MAX)) {
     try {
       const t = await lire(`${base}/api/SupportRequest/GetById?supportRequestId=${id}`, { method: 'GET' });
@@ -61,7 +62,14 @@ try {
         console.log(`CLES_TICKET\t${Object.keys(t).join(',')}`);
         const m0 = (Array.isArray(enveloppe.SupportRequestMessages) ? enveloppe.SupportRequestMessages.filter(estObjet) : [])[0];
         if (m0) console.log(`CLES_MESSAGE\t${Object.keys(m0).join(',')}`);
+        if (m0 && estObjet(m0.User)) console.log(`CLES_AUTEUR\t${Object.entries(m0.User).map(([k, v]) => `${k}:${v === null ? 'null' : typeof v}`).join(',')}`);
         cles = true;
+      }
+      for (const m of Array.isArray(enveloppe.SupportRequestMessages) ? enveloppe.SupportRequestMessages.filter(estObjet) : []) {
+        const u = estObjet(m.User) ? m.User : {};
+        const a = String(m.AuthorId ?? 'aucun');
+        if (!auteurs.has(a)) auteurs.set(a, { rang: auteurs.size + 1, n: 0, profil: Object.entries(u).filter(([, v]) => typeof v === 'boolean' || typeof v === 'number' || v === null).map(([k, v]) => `${k}=${typeof v === 'number' ? 'nombre' : v}`).join(','), domaine: typeof u.Email === 'string' ? (/futurlog/i.test(u.Email) ? 'domaine_futurlog' : 'autre_domaine') : 'sans_email' });
+        auteurs.get(a)!.n++;
       }
       const cree = Date.parse(String(t.CreatedAt));
       const premierF = messages.find((m) => m.futurlog);
@@ -77,6 +85,7 @@ try {
       console.log(`ECHEC\t${e instanceof ErreurPortail ? e.code.slice(0, 40) : (e as Error).name}`);
     }
   }
+  for (const a of auteurs.values()) console.log(`AUTEUR\t${a.rang}\t${a.n} messages\t${a.domaine}\t${a.profil}`);
 } catch (e) {
   console.log(`ARRET\t${e instanceof ErreurPortail ? e.code.slice(0, 60) : (e as Error).name}`);
   process.exit(1);

@@ -24,7 +24,7 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Tickets du portail
-        run: node scripts/analyse-portail.ts 200
+        run: node scripts/analyse-portail.ts 500
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           FUTURLOG_PORTAIL_URL: ${{ secrets.FUTURLOG_PORTAIL_URL }}
