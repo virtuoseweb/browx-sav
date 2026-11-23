@@ -1607,6 +1607,8 @@ describe('mode ombre par construction', () => {
     'suiviDeCommande', 'SuiviShopify',
     // Lot « identité de la cliente » : lectures du client Shopify (par les commandes de l'adresse, par le nom exact), query seule.
     'clientsDesCommandes', 'clientParNomExact',
+    // Lot « faits de la demande » : client unique d'un téléphone écrit (listerClients puis clientParId, query seule : connectors/shopify-telephone.test.ts).
+    'clientParTelephone',
     // Lot D : lecture des montants d'une commande pour la fiche de remboursement d'ombre (query seule, REQUETE_MONTANTS).
     'montantsDeCommande', 'MontantsShopify',
     // jobs/brouillons.ts : filtre de nos brouillons de test à la lecture, et extension du mode brouillon (manuel, sans envoi).

@@ -156,7 +156,7 @@ export const decisions = pgTable('decisions', {
   // vue, l'enquête et la réponse proposée : jamais le routeur ni un envoi automatique.
   clientShopifyId: text('client_shopify_id'),
   commandesRetrouvees: text('commandes_retrouvees').array(),
-  retrouvePar: text('retrouve_par').$type<'adresse' | 'nom' | 'commande'>(),
+  retrouvePar: text('retrouve_par').$type<CheminIdentite>(), // chemin de rattachement (jobs/identite.ts), contrainte decisions_retrouve_par (migration 0067)
   categorieFormulaire: text('categorie_formulaire'),
 }, (t) => [
   unique('decisions_message_version').on(t.messageGmail, t.versionRouteur),
@@ -204,6 +204,10 @@ export const intentionsAction = pgTable('intentions_action', {
 // jobs/ticket-essai.ts (tickets_test). Aucun texte client : identifiants, codes, empreintes, dates.
 // envoye : brouillon disparu de Gmail et retrouvé envoyé (jobs/nettoyer.ts) ; incident, jamais supprimé, compté jusqu'à son
 // acquittement (`detail` 'acquitte', posé par `jobs/nettoyer.ts --acquitter <id>`, statut inchangé).
+// Chemins de rattachement de la cliente (jobs/identite.ts, lot « faits de la demande ») : liste fermée de la contrainte decisions_retrouve_par (migration 0067).
+export const CHEMINS_IDENTITE = ['adresse', 'suivi', 'commande', 'email_cite', 'telephone', 'nom'] as const;
+export type CheminIdentite = (typeof CHEMINS_IDENTITE)[number];
+
 export const STATUTS_BROUILLON = ['cree', 'variable_manquante', 'erreur', 'supprime', 'envoye'] as const;
 export type StatutBrouillon = (typeof STATUTS_BROUILLON)[number];
 

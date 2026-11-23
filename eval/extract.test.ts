@@ -130,7 +130,7 @@ test('le contrôle de fuite attrape un enregistrement non anonymisé', () => {
 
 test('parserFormulaire : valeur sur la ligne suivante ou sur la même ligne', () => {
   const f = parserFormulaire('Nom:\nAda Fictive\nE-mail:\na@b.invalid\nMessage: bonjour\nsuite');
-  assert.deepEqual(f, { nom: 'Ada Fictive', categorie: null, commande: null, message: 'bonjour\nsuite' });
+  assert.deepEqual(f, { nom: 'Ada Fictive', categorie: null, commande: null, message: 'bonjour\nsuite', email: 'a@b.invalid', telephone: null, pays: null });
   const g = parserFormulaire('Nom:\nAda Fictive\nE-mail:\na@b.invalid\nNuméro De Commande #:\n#12345\nMessage:\nbonjour');
   assert.equal(g?.commande, '#12345');
   assert.equal(parserFormulaire('texte libre sans champs'), null);

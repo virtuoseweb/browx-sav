@@ -1,5 +1,25 @@
 # Suivi · Brow.X SAV
 
+## Faits de la demande, chemins d'identité, n° au titre des tickets Futurlog (2026-11-23)
+
+- [x] **Fait, en ombre seulement** (non commité) :
+  - Formulaire Shopify : e-mail du corps, téléphone et indicatif rendus en mémoire (`eval/extract.ts`) ; n° bouche-trou (0, 0000, 12345, suites d'un même chiffre, `core/faits.ts numeroBoucheTrou`) = aucune commande ; écart e-mail du corps / Reply-To et écart catégorie du formulaire / classifieur comptés (`formulaire_email_ecart`, `categorie_formulaire_ecart`), le classifieur l'emporte.
+  - Faits sur tout le fil côté cliente, signature comprise, chacun avec sa source (`core/faits.ts extraireFaits`) ; faits lus par le classifieur A (Haiku, `MODELE_A`, champ facultatif `faits` de la sortie structurée), contrôlés par le code (extrait présent dans le texte, valeur dans l'extrait), écart avec la lecture déterministe compté (`faits_ia_*`).
+  - Commande retrouvée sans n° : adresse, suivi (colis Futurlog), commande, e-mail cité, téléphone (`connectors/shopify.ts clientParTelephone`), nom ; arrêt au premier résultat unique, jamais de choix ; chemin gardé (`retrouve_par`, migration `0067_identite_chemins`) et dit dans le dossier.
+  - Concordance d'identité mesurée (`concordanceIdentite` : identique, concordante, proche, différente ; sous-raison `concordance_<niveau>`), aucune garde relâchée (R13 c, C7).
+  - Ticket Futurlog : le titre porte toujours le n° lié (préfixe, 200 caractères, autre n° refusé avant l'appel) ; au portail, n° lu au titre seulement sans référence order, écart compté.
+- [ ] **Non fait, suites nommées** :
+  - `FAITS-QUESTION-GROUPEE` : partie 5, besoin de faits par flux et UNE question groupée (modèle par flux) qui ne redemande rien de déjà donné.
+  - `FAITS-ROUTEUR-COMMANDE-RETROUVEE` : le routeur ne lit pas la commande retrouvée (invariant de `jobs/identite-passage.test.ts`) ; branchement par la voie R4 à décider.
+  - `CONCORDANCE-PROCHE-REPONSE` : réponse à l'adresse de la commande pour le niveau « proche » (relecture de l'e-mail à l'envoi, aucune adresse en base) et action préparée « corriger l'e-mail de la commande ».
+  - `CONCORDANCE-VILLE-TELEPHONE` : ville et téléphone de la commande non lus, donc absents du niveau « concordante ».
+  - `CONCORDANCE-AFFICHAGE` : niveau de concordance non affiché dans le dossier.
+  - `FORMULAIRE-COPIES-PASSAGES` : copies du formulaire sans n° reçues sur des passages différents non fusionnées (règle 4 de `store/dossiers`) ; même passage : un seul dossier.
+  - `IDENTITE-TELEPHONE-ACCES-SHOPIFY` : chemin « telephone » prouvé par faux seulement ; le téléphone est une donnée client protégée chez Shopify : la recherche « phone: » et `clientParId` restent à vérifier par un appel réel en lecture (accès aux données protégées de l'app).
+  - `FAITS-IA-JETONS` : `faits` (20 au plus) s'ajoute à la sortie de A sous `MAX_TOKENS_CLASSIFIEUR` 4096 ; mesurer en ombre les échecs `tronque` de A avant et après.
+  - `FAITS-IA-UNITE` : les faits du classifieur ne couvrent que l'unité du message ; tout le fil reste au code.
+  - `FAITS-MESURE-OMBRE` : part des messages sans commande retenue (78 % avant) à remesurer en production après déploiement (version du routeur inchangée : le diagnostic `concordanceIdentite` n'apparaît qu'avec `emailProche`).
+
 ## Accusé automatique, préséance base-recours-voie C, rejeu lot R1 (2026-11-23)
 
 - [x] **Fait, en ombre seulement** (non commité) :

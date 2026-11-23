@@ -6,7 +6,7 @@
 // `User` d'un message (e-mail, nom, champs de mot de passe) dont seuls trois booléens sont lus (CHAMPS_AUTEUR_FUTURLOG). Le cookie de session reste dans
 // l'objet Session : jamais dans un message d'erreur ni un journal ; le mot de passe n'entre jamais dans une URL.
 import { createHash } from 'node:crypto';
-import { normaliserNumero } from './futurlog.ts';
+import { normaliserNumero, numerosDuTitre } from './futurlog.ts';
 
 const DELAI_MAX_APPEL_MS = 15_000;
 export const URL_PORTAIL_DEFAUT = 'https://my.futurlog.com';
@@ -59,7 +59,10 @@ export interface TicketPortail {
   ticket: string; // Id du ticket Futurlog, en chiffres
   statut: StatutPortail;
   statutBrut: string; // valeur reçue bornée à un code sûr (/^[a-z_]{1,20}$/), sinon `illisible`
-  commande: string | null; // n° de commande lié ('#15400'), seulement s'il est unique parmi les références de type `order`
+  commande: string | null; // n° de commande lié ('#15400'), seulement s'il est unique parmi les références de type `order` ; à défaut, celui du titre (commandeDuTitre)
+  // Lot du 2026-11-23 (98 tickets réels sur 444 sans référence liée, n° dans le titre) : 'titre' : aucune référence `order`, le n° vient du titre (un seul) ;
+  // 'ecart' : la référence liée et le titre se contredisent (la référence l'emporte). Absent : aucun des deux cas.
+  commandeDuTitre?: 'titre' | 'ecart';
   creeLe: Date;
   majLe: Date; // UpdatedAt : un changement fait relire le détail
   messages: number; // TotalRequestMessages
@@ -129,15 +132,25 @@ function commandeDe(v: unknown): string | null {
   return numeros.size === 1 ? [...numeros][0]! : null; // deux commandes liées : aucune retenue (jamais un rattachement deviné)
 }
 
-// Un élément de la liste ou du détail, champ par champ : Subject, Description et tout texte libre ne sont jamais lus.
+// Une référence de type `order` est liée (même illisible, ou deux) : le titre ne la remplace jamais.
+const aUneReferenceOrder = (v: unknown): boolean => Array.isArray(v) && v.some((r) => estObjet(r) && r.Type === 'order');
+
+// Un élément de la liste ou du détail, champ par champ : Description et tout texte libre ne sont jamais lus ; Subject n'est lu QUE pour en extraire les n° de
+// commande (numerosDuTitre, formes sûres), jamais gardé, journalisé ni stocké. Sans référence `order` liée : un seul n° au titre est retenu, plusieurs aucun.
+// Référence liée et titre en désaccord : la référence l'emporte, l'écart est marqué (compté par jobs/portail-futurlog.ts).
 export function ticketDe(brut: unknown): TicketPortail {
   if (!estObjet(brut)) throw forme('ticket', brut);
   const id = entierPositif(brut.Id, 'ticket.Id');
   if (id === 0) throw forme('ticket.Id', 0);
   const msgs = brut.SupportRequestMessages;
   if (!estObjet(msgs)) throw forme(`ticket.SupportRequestMessages(ticket=${apercu(brut)})`, msgs);
+  const liee = commandeDe(brut.LinkedReferences);
+  const titre = typeof brut.Subject === 'string' ? numerosDuTitre(brut.Subject) : [];
+  const duTitre = liee === null && !aUneReferenceOrder(brut.LinkedReferences) && titre.length === 1 ? titre[0]! : null;
+  const ecart = liee !== null && titre.length > 0 && !titre.includes(liee);
   return {
-    ticket: String(id), ...statutDe(brut.Status), commande: commandeDe(brut.LinkedReferences),
+    ticket: String(id), ...statutDe(brut.Status), commande: liee ?? duTitre,
+    ...(duTitre !== null ? { commandeDuTitre: 'titre' as const } : ecart ? { commandeDuTitre: 'ecart' as const } : {}),
     creeLe: datePortail(brut.CreatedAt, 'ticket.CreatedAt'), majLe: datePortail(brut.UpdatedAt, 'ticket.UpdatedAt'),
     messages: entierPositif(msgs.TotalRequestMessages, `ticket.TotalRequestMessages(messages=${apercu(msgs)})`),
   };

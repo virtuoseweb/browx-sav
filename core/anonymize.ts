@@ -74,7 +74,7 @@ function remplacerUrls(texte: string): string {
 // « x (at) y.com », « x [at] y.com », « x @ y.com » : ramenés à la forme normale avant masquage.
 const AROBASE_MASQUEE_RE = /[ \t]*[([][ \t]*(?:at|arobase)[ \t]*[)\]][ \t]*|(?<=[\p{L}\p{N}._%+\-])[ \t]+@[ \t]+(?=[\p{L}\p{N}\-]+\.)|(?<=[\p{L}\p{N}._%+\-])@[ \t]+(?=[\p{L}\p{N}\-]+\.)|(?<=[\p{L}\p{N}._%+\-])[ \t]+@(?=[\p{L}\p{N}\-]+\.)/giu;
 
-const EMAIL_RE = /[\p{L}\p{N}._%+\-]+@[\p{L}\p{N}\-]+(?:\.[\p{L}\p{N}\-]+)+/gu;
+export const EMAIL_RE = /[\p{L}\p{N}._%+\-]+@[\p{L}\p{N}\-]+(?:\.[\p{L}\p{N}\-]+)+/gu;
 
 const IBAN_RE =
   /(?<![\p{L}\p{N}])[A-Za-z]{2}\d{2}(?:[  ]?[A-Za-z0-9]{4}){3,7}(?:[  ]?[A-Za-z0-9]{1,4})?(?![\p{L}\p{N}])/gu;
@@ -98,12 +98,12 @@ const COMMANDE_CONTEXTE_RE = new RegExp(
   'gu',
 );
 
-const TEL_INTERNATIONAL_RE = /(?<![\p{L}\p{N}])(?:\+|00)[ \t]?\d{1,3}(?:[\s.\-()/]{0,4}\d){6,12}(?!\d)/gu;
-const TEL_FR_RE = /(?<![\p{L}\p{N}])0[1-9](?:[ .\-/]?\d{2}){4}(?!\d)/gu;
+export const TEL_INTERNATIONAL_RE = /(?<![\p{L}\p{N}])(?:\+|00)[ \t]?\d{1,3}(?:[\s.\-()/]{0,4}\d){6,12}(?!\d)/gu;
+export const TEL_FR_RE = /(?<![\p{L}\p{N}])0[1-9](?:[ .\-/]?\d{2}){4}(?!\d)/gu;
 const TEL_GROUPES_RE = /(?<![\p{L}\p{N}])\d{2,4}(?:[ \t.\-/]{1,4}\d{2,4}){2,5}(?![\p{L}\p{N}])/gu;
 
 const CP_RE = /(?<!\d)\d{5}(?!\d)/g;
-const SUIVI_RE = /(?<![\p{L}\p{N}[])(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{8,}(?![\p{L}\p{N}\]])/gu;
+export const SUIVI_RE = /(?<![\p{L}\p{N}[])(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{8,}(?![\p{L}\p{N}\]])/gu;
 
 // ---------- adresses postales ----------
 

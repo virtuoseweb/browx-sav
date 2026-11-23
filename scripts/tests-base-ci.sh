@@ -15,9 +15,10 @@
 # Suites S0 à S3 (2026-11-23, préfixe su, suite complète rejouée) : 116 fichiers, 2073 tests passés, somme des planchers = MIN_TOTAL = 2073 (fichiers neufs store/migration-0063.test.ts 6 et jobs/parcours/suites.test.ts 12 ; jobs/parcours/socle.test.ts 31).
 # Moteur en dernier recours, lot 1 (2026-11-23, préfixe rc_ci_recours, suite complète rejouée : 120 fichiers, 2107 tests passés = MIN_TOTAL) : fichiers neufs store/migration-0064.test.ts 4 et jobs/parcours/recours.test.ts 5 ; jobs/ombre-humain.test.ts 84 (recours par la vraie lecture, rejeu complet et sa garde de production, marque hors réglages).
 # Accusé, préséance, rejeu R1 et portail (2026-11-23, préfixe ag, suite complète rejouée : 121 fichiers, 2112 tests passés = MIN_TOTAL ; migrations 0065 et 0066 appliquées sur chaque base) : fichier neuf store/migration-0066.test.ts 2 ; jobs/ombre-humain.test.ts 86 (état Futurlog à la date borné par l'état d'avant vu) ; jobs/portail-futurlog.test.ts 8 (relecture après 0066, pages au-delà du total annoncé).
+# Faits de la demande (2026-11-23, préfixe fd, suite complète rejouée : 122 fichiers, 2115 tests passés = MIN_TOTAL) : fichier neuf store/migration-0067.test.ts 2 ; jobs/identite-passage.test.ts 5 (commande retrouvée par e-mail du corps, n° de suivi et téléphone de signature, aucune valeur écrite).
 set -u
 
-MIN_TOTAL=2112
+MIN_TOTAL=2115
 # Plancher de tests passés PAR FICHIER, un pour chaque fichier trouvé (mesure du 2026-11-16, Postgres.app 18) ; un fichier sans plancher fait échouer le script.
 # Ajouter un fichier sur base = ajouter sa ligne ici (le message d'échec donne le nombre mesuré) et remonter MIN_TOTAL.
 plancher_de() {
@@ -54,7 +55,7 @@ plancher_de() {
     application/lib/valeur-vide-base.spec.ts) echo 3 ;;
     jobs/dernier-auteur.test.ts) echo 6 ;;
     jobs/ecartes.test.ts) echo 2 ;;
-    jobs/identite-passage.test.ts) echo 4 ;;
+    jobs/identite-passage.test.ts) echo 5 ;;
     jobs/jamais-deux-reponses-freres.test.ts) echo 48 ;;
     jobs/jamais-deux-reponses.test.ts) echo 19 ;;
     jobs/main-fil.test.ts) echo 12 ;;
@@ -124,6 +125,7 @@ plancher_de() {
     store/migration-0063.test.ts) echo 6 ;;
     store/migration-0064.test.ts) echo 4 ;;
     store/migration-0066.test.ts) echo 2 ;;
+    store/migration-0067.test.ts) echo 2 ;;
     store/constats-lus.test.ts) echo 22 ;;
     store/juge-lignes.test.ts) echo 10 ;;
     store/ombre-humain.test.ts) echo 30 ;;

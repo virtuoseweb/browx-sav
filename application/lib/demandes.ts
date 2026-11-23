@@ -311,7 +311,8 @@ export interface EntreesVerifiees {
   // Lot « identité de la cliente » : les n° ne sont pas cités, ils ont été retrouvés (decisions.commandes_retrouvees) par l'adresse e-mail de la
   // cliente ou, à confirmer, par son nom. Le fait Shopify le dit, et la commande retrouvée par le nom n'est pas jugée « d'une autre adresse ».
   // 'commande' : le n° cité porte une autre adresse mais le nom concorde (jobs/identite.ts) ; la commande citée est la sienne.
-  retrouvee?: 'adresse' | 'nom' | 'commande' | null;
+  // Autres chemins (lot « faits de la demande ») : 'suivi', 'email_cite', 'telephone' ; la commande retrouvée ainsi n'est pas jugée « d'une autre adresse ».
+  retrouvee?: 'adresse' | 'nom' | 'commande' | 'suivi' | 'email_cite' | 'telephone' | null;
 }
 
 export function faitsVerifies(e: EntreesVerifiees, maintenant: Date): FaitsCommande[] {
@@ -322,7 +323,7 @@ export function faitsVerifies(e: EntreesVerifiees, maintenant: Date): FaitsComma
       if (fiche.commande === null) return { commande: numero, faits: [{ texte: DEMANDE.commandeIntrouvable(numero), source: 'shopify' as const, alerte: true }] };
       // La commande d'une autre adresse : rien d'autre n'en est dit (ce n'est pas la sienne).
       // Rattachée par le n° cité et le même nom (retrouvee = 'commande') : c'est la sienne, passée avec une autre adresse.
-      if (!fiche.duClient && e.retrouvee !== 'nom' && e.retrouvee !== 'commande') return { commande: numero, faits: [{ texte: DEMANDE.commandeAutreAdresse(numero), source: 'shopify' as const, alerte: true }] };
+      if (!fiche.duClient && (e.retrouvee == null || e.retrouvee === 'adresse')) return { commande: numero, faits: [{ texte: DEMANDE.commandeAutreAdresse(numero), source: 'shopify' as const, alerte: true }] };
       const c = fiche.commande;
       // Date avec heure (Shopify, created_at) : son jour à Paris ; sans heure, le jour tel quel.
       const le = /T\d/.test(c.creeeLe) && !Number.isNaN(Date.parse(c.creeeLe)) ? jour(new Date(c.creeeLe), maintenant) : jourIso(c.creeeLe, maintenant);
@@ -330,6 +331,8 @@ export function faitsVerifies(e: EntreesVerifiees, maintenant: Date): FaitsComma
       if (le !== null) {
         const texte = !fiche.duClient && e.retrouvee === 'commande' ? IDENTITE.autreAdresseMemeNom(numero, le, etat)
           : e.retrouvee === 'adresse' ? IDENTITE.retrouveeAdresse(numero, le, etat) : e.retrouvee === 'nom' ? IDENTITE.retrouveeNom(numero, le, etat)
+          : e.retrouvee === 'suivi' ? IDENTITE.retrouveeSuivi(numero, le, etat) : e.retrouvee === 'email_cite' ? IDENTITE.retrouveeEmailCite(numero, le, etat)
+          : e.retrouvee === 'telephone' ? IDENTITE.retrouveeTelephone(numero, le, etat)
           : etat === null ? DEMANDE.commandeSansEtat(numero, le) : DEMANDE.commande(numero, le, etat);
         faits.push({ texte, source: 'shopify' });
       }

@@ -296,6 +296,13 @@ const COMPATIBLES_NORMALISES = new Map(
   Object.entries(COMPATIBLES).flatMap(([k, v]) => [k, ...TRADUCTIONS[k]!].map((l) => [plier(l), v] as const)),
 );
 
+// Lot « faits de la demande » (2026-11-23) : la catégorie choisie dans le formulaire est-elle compatible avec l'intention lue par le classifieur ?
+// null : libellé hors du jeu fermé. Sert le compteur d'écart du passage (le classifieur l'emporte, la garde du §3.2 reste celle du routeur).
+export function categorieCompatible(categorie: string, intention: Intention): boolean | null {
+  const compat = COMPATIBLES_NORMALISES.get(plier(categorie));
+  return compat === undefined ? null : compat === 'toutes' || compat.includes(intention);
+}
+
 // Libellé français du jeu fermé pour un libellé du formulaire (dans une des cinq langues) ; hors liste : null. Jamais un texte libre :
 // sert à garder la catégorie du formulaire en base (lot « identité de la cliente »), sans effet sur le routage.
 const CANONIQUES = new Map(
@@ -492,6 +499,8 @@ export function sousRaisons(e: Entree, sortie: Sortie): string[] {
   if (sortie.motif === 'piece_jointe_inattendue' && sortie.diagnostic.texteInattendu !== undefined) codes.push(`texte_${sortie.diagnostic.texteInattendu.motif}`);
   // Lecture des pièces demandées (2026-11-15) : raison d'une pièce non lue, consigne lue dans une pièce, pièces lues conformes (codes fermés).
   if (sortie.diagnostic.sousRaisonPieces !== undefined) codes.push(sortie.diagnostic.sousRaisonPieces);
+  // Lot « faits de la demande » : niveau de concordance d'une identité non confirmée (`sousraison_identite_non_confirmee_concordance_<niveau>`).
+  if (sortie.motif === 'identite_non_confirmee' && sortie.diagnostic.concordanceIdentite !== undefined) codes.push(`concordance_${sortie.diagnostic.concordanceIdentite}`);
   return codes;
 }
 
@@ -1694,6 +1703,13 @@ function routerSansInterrupteur(e: Entree): Sortie {
   const corrobore = !(voie1 || voie2 || voie3) && e.corroboration;
   const confirmee = voie1 || voie2 || voie3 || e.corroboration;
   diag.identiteConfirmee = confirmee;
+  // Lot « faits de la demande » : niveau de concordance (mesure). « Proche » : e-mail à une faute de frappe près, prénom de la commande lu dans le texte ou
+  // le nom affiché, n° écrit par la cliente. Sans effet sur la sortie : la réponse à l'adresse de la commande n'est pas construite (tasks/todo.md).
+  if (cmd.emailProche !== undefined) {
+    const prenomLu = cmd.prenom !== null && plier(cmd.prenom) !== '' &&
+      (jetons(plier(uniteBrute)).includes(plier(cmd.prenom)) || (e.expediteur.nomAffichage !== null && jetons(plier(e.expediteur.nomAffichage)).includes(plier(cmd.prenom))));
+    diag.concordanceIdentite = voie1 ? 'identique' : voie2 || voie3 ? 'concordante' : cmd.emailProche && prenomLu && numeroEcrit ? 'proche' : 'differente';
+  }
   if (!confirmee) {
     return exception('identite_non_confirmee', 'R13 c, §4 ligne rétractation identité non confirmée', {
       lecture: intention === 'retractation',

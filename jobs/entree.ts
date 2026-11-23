@@ -104,6 +104,8 @@ import type {
   AutreCommande, Canal, CommandeLue, Contexte, Entree, EtatFil, Exclusion, Expediteur, Message, Sortie, SortieClassifieur,
 } from '../core/route/types.ts';
 import { estFormulaire, estRebond, estReponseAutomatique, exclusionDuMessage, parserFormulaire } from '../eval/extract.ts';
+import { emailProche, extraireFaits, numeroBoucheTrou } from '../core/faits.ts';
+import type { Fait, MessageCliente } from '../core/faits.ts';
 import type { EnvoiLu, Observation, VueColis } from '../store/db.ts';
 import type { AuteurMessage, RaisonEcart } from '../store/schema.ts';
 
@@ -279,8 +281,23 @@ export interface FilAnalyse {
   // Nom lu dans le message : champ « Nom » du formulaire, sinon nom de l'en-tête From ; jamais une adresse. En mémoire seulement : sert à la
   // recherche de secours du client Shopify (jobs/passage.ts), jamais écrit, jamais journalisé.
   nomLu?: string | null;
+  // Lot « faits de la demande » (core/faits.ts) : faits lus sur TOUS les messages de la cliente du fil (formulaire, texte, signature, en-tête), en
+  // mémoire seulement : jamais journalisés, jamais écrits (seuls des comptes et le chemin de rattachement vont en base). Absent : fil construit hors analyserFil.
+  faits?: Fait[];
+  formulaireLu?: LectureFormulaire | null;
   humain: boolean;
   messagesSortants: number;
+}
+
+// Lot « faits de la demande » : ce que le formulaire dit de la demande, en codes (aucune valeur). `ecartEmail` : l'e-mail du corps diffère du Reply-To
+// (faute de frappe ou autre adresse : signal compté, jamais une décision) ; `boucheTrou` : champ n° rempli d'une valeur bouche-trou.
+export interface LectureFormulaire { ecartEmail: boolean; boucheTrou: boolean }
+function lectureFormulaire(m: MessageGmail): LectureFormulaire | null {
+  const f = parserFormulaire(m.texte);
+  if (f === null) return null;
+  const corps = f.email?.trim().toLowerCase() ?? '';
+  const replyTo = m.repondreA?.adresse.trim().toLowerCase() ?? '';
+  return { ecartEmail: corps !== '' && replyTo !== '' && corps !== replyTo, boucheTrou: f.commande !== null && numeroBoucheTrou(f.commande) };
 }
 
 // Un nom lisible : au moins une lettre, pas d'adresse, pas de chiffre d'identifiant ; sinon null.
@@ -517,7 +534,8 @@ function texteDuMessage(m: MessageGmail, boite: string): TexteDuMessage {
   if (!estFormulaire(m)) return { ...lireTexteMessage(m, boite), illisible: false, nonConforme: false, cause: null };
   const f = parserFormulaire(m.texte);
   if (!f) return { texte: '', illisible: true, nonConforme: false, cause: null, ...masque };
-  const champs = `${f.commande ? `Commande : ${f.commande}\n` : ''}${f.message}`;
+  // N° bouche-trou (« 0000 », « 12345 » : core/faits.ts numeroBoucheTrou) : aucune commande, le champ n'est pas remis devant le message.
+  const champs = `${f.commande && !numeroBoucheTrou(f.commande) ? `Commande : ${f.commande}\n` : ''}${f.message}`;
   const texte = nettoyer(champs);
   const cause = causeFormulaireNonConforme(m.texte);
   // Même garde qu'un e-mail libre : lettres non latines que la base lisait dans le champ Message et que les formes du 2026-11-15 retirent.
@@ -599,6 +617,13 @@ export function analyserFil(fil: FilGmail, boite: string, nos: NosEnvois = SANS_
         nomAffichage: formulaire ? null : premier.de.nom || null,
       },
       nomLu: nomPlausible(formulaire ? parserFormulaire(premier.texte)?.nom : premier.de.nom),
+      faits: extraireFaits(ms.flatMap((m, i): MessageCliente[] => {
+        if (!clients[i]) return [];
+        if (!estFormulaire(m)) return [{ texte: lireTexteMessage(m, boite).texte, formulaire: null, nomEnTete: nomPlausible(m.de.nom) }];
+        const lu = parserFormulaire(m.texte);
+        return lu === null ? [] : [{ texte: lu.message, formulaire: lu, nomEnTete: null }];
+      })),
+      formulaireLu: formulaire ? lectureFormulaire(premier) : null,
       humain: ms.some((m, i) => equipe[i] && !estNotreEnvoi(m, nos)), // nos propres envois ne sont pas une reprise humaine
       messagesSortants: equipe.slice(0, c).filter(Boolean).length,
     },
@@ -1028,6 +1053,7 @@ export function commandeLue(l: LecturesCommande): CommandeLue {
     lignes: s.lignes,
     casEnregistre: l.casEnregistre,
     emailIdentique: s.email !== null && l.demandeur !== '' && s.email === l.demandeur,
+    emailProche: s.email !== null && l.demandeur !== '' && emailProche(s.email, l.demandeur),
     codePostal: s.codePostal,
     raisonSociale: s.raisonSociale,
     prenom: s.prenom,

@@ -82,6 +82,7 @@ describe('numerosLivraisonAffichables : jamais la commande d\'une autre personne
     assert.deepEqual(numerosLivraisonAffichables(['#2'], autre, 'adresse'), []);
     assert.deepEqual(numerosLivraisonAffichables(['#2'], autre, 'nom'), ['#2']);
     assert.deepEqual(numerosLivraisonAffichables(['#2'], autre, 'commande'), ['#2']);
+    for (const par of ['suivi', 'email_cite', 'telephone'] as const) assert.deepEqual(numerosLivraisonAffichables(['#2'], autre, par), ['#2'], par);
   });
   it('Shopify non lu, fiche absente ou commande introuvable : aucun bloc', () => {
     assert.deepEqual(numerosLivraisonAffichables(['#1'], null, 'commande'), []);

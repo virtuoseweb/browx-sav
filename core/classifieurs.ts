@@ -9,6 +9,8 @@ import { z } from 'zod';
 import { isFatal } from './classify.ts';
 import type { ClassifierClient, ClassifyOptions } from './classify.ts';
 import { INTENTIONS, MANQUES, SIGNAUX } from './route/types.ts';
+import { TYPES_FAIT_IA } from './faits.ts';
+import type { FaitIA } from './faits.ts';
 import type { Intention, SortieClassifieur } from './route/types.ts';
 
 // La spec ne désigne pas A : le moins cher (Haiku 5.5) ne reçoit pas la catégorie, le plus capable (Sonnet 5.5)
@@ -57,6 +59,11 @@ export type ResultatClassifieur = ResultatStructure<SortieClassifieur>;
 // Schéma snake_case de fixtures/routage/classifications.json, plus raison_sociale (R5, C7).
 // Le SDK range enum et bornes dans la description du schéma sans les imposer au serveur :
 // la validation zod côté client fait foi. L'ordre de l'enum des intentions suit celui du prompt.
+// Lot « faits de la demande » (Simon, 2026-11-23 : « haiku je précise car il est suffisant pour ça ») : A seul (MODELE_A, Haiku) rend les faits lus
+// dans le message, dans le même appel. Facultatif : une sortie sans `faits` reste valide (annotations figées, réponses d'avant le lot). Contrôlés par le
+// code (core/faits.ts controlerFaitsIA : extrait recopié du message, valeur lue dans l'extrait) avant tout usage.
+const SCHEMA_FAITS = z.array(z.object({ type: z.enum(TYPES_FAIT_IA), valeur: z.string(), extrait: z.string() })).max(20);
+
 function construireSchema(ordre: readonly Intention[]) {
   return z.object({
     intention: z.enum(ordre as [Intention, ...Intention[]]),
@@ -147,7 +154,7 @@ const ORDRE_A: readonly Intention[] = INTENTIONS;
 // Ordre inverse pour B : la position dans la liste ne doit pas orienter les deux choix de la même façon.
 const ORDRE_B: readonly Intention[] = [...INTENTIONS].reverse();
 
-const SCHEMA_A = construireSchema(ORDRE_A);
+const SCHEMA_A = construireSchema(ORDRE_A).extend({ faits: SCHEMA_FAITS.optional() });
 const SCHEMA_B = construireSchema(ORDRE_B);
 
 const listeSignaux = (): string => SIGNAUX.map((s) => `- ${s} : ${SIGNAUX_DEFINIS[s]}`).join('\n');
@@ -177,6 +184,7 @@ export const SYSTEME_A = [
   "- articles_cites : les produits ou articles nommés par le client, recopiés tels qu'écrits (liste vide si aucun).",
   "- passages : de 1 à 3 extraits de l'objet ou du message du client, recopiés mot pour mot (mêmes caractères, mêmes accents, d'au moins 3 mots chacun), qui justifient l'intention et chaque signal déclaré. Rien de reformulé.",
   "- raison_sociale : le nom de la société du client s'il le donne, recopié tel quel, sinon null.",
+  `- faits : les informations que le client donne lui-même, dans le message ou sa signature, en toute langue (liste vide si aucune). Pour chacune : type (${TYPES_FAIT_IA.join(', ')}), valeur telle qu'écrite, extrait recopié mot pour mot du message qui la contient (quelques mots autour). Un numéro de suivi n'est pas un numéro de commande. N'invente rien, ne complète rien : un fait absent du texte n'est pas rendu.`,
 ].join('\n');
 
 export const SYSTEME_B = [
@@ -230,8 +238,10 @@ const videEnNull = (valeur: string | null): string | null => {
 };
 
 // Le numéro est rendu tel que cité : la comparaison au numéro du code passe par chiffres() (core/route/numero.ts).
-function versSortie(brut: z.infer<SchemaClassifieur>): SortieClassifieur {
+function versSortie(brut: z.infer<SchemaClassifieur> & { faits?: FaitIA[] }): SortieClassifieur {
+  const faits = brut.faits;
   return {
+    ...(faits === undefined ? {} : { faits }),
     intention: brut.intention,
     sousType: videEnNull(brut.sous_type),
     numero: videEnNull(brut.numero),

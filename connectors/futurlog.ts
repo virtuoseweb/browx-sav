@@ -76,6 +76,24 @@ export function normaliserNumero(brut: string): string | null {
   return sans === '' || /\s/.test(sans) ? null : `#${sans.toUpperCase()}`;
 }
 
+// N° de commande d'un titre de ticket (Simon, 2026-11-23 : « on a dans le titre des tickets existant lorsque sa concerne une commande le numéro de commande
+// dans le titre ») : formes sûres seulement, 4 à 7 chiffres délimités, après « commande », « order », « cmd » (avec ou sans « n° »), après « # », ou en
+// tête de titre suivis d'un tiret (« 15400 - Où est le colis ? », templates/futurlog-ticket-reclamation.md). Un nombre nu ailleurs (SKU, quantité) n'est
+// jamais lu. Rend les n° normalisés ('#15400'), sans doublon ; le titre n'est jamais gardé.
+const NUMERO_TITRE = /(?:\b(?:commande|order|cmd)\s*(?:n\s*[°º.o]?\s*|#\s*)?|#\s*|^\s*)(\d{4,7})(?!\d)/giu;
+export function numerosDuTitre(titre: string): string[] {
+  const vus = new Set<string>();
+  for (const m of titre.matchAll(NUMERO_TITRE)) {
+    const debut = m.index!;
+    const enTete = titre.slice(0, debut).trim() === '' && !/^\s*#/.test(m[0]) && !/[a-z]/i.test(m[0]);
+    // En tête sans marqueur : seulement « 15400 - … » (le tiret est exigé).
+    if (enTete && !/^\s*[-–—:]/.test(titre.slice(debut + m[0].length))) continue;
+    const n = normaliserNumero(m[1]!);
+    if (n !== null) vus.add(n);
+  }
+  return [...vus];
+}
+
 function lignes(brut: unknown, champQuantite: string, logId: number | null): LigneFuturlog[] | null {
   if (brut === undefined || brut === null) return null;
   if (!Array.isArray(brut)) throw forme(200, logId);

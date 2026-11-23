@@ -20,6 +20,10 @@ export const IDENTITE = {
   // Carte « Ce que le service a décidé » : aucun n° dans le message, une seule commande retrouvée par l'adresse (decisions.retrouve_par = 'adresse').
   carteRetrouveeAdresse: (numero: string) => `Commande retrouvée par l’adresse e-mail : n° ${numero}.`,
   retrouveeNom: (numero: string, jour: string, etat: string | null) => `Commande retrouvée par son nom, à confirmer : ${numero} du ${jour}${etat === null ? '' : `, ${etat}`}`,
+  // Lot « faits de la demande » : commande retrouvée par un autre lien que l'adresse (jobs/identite.ts, retrouvePar), chemin affiché dans le dossier.
+  retrouveeSuivi: (numero: string, jour: string, etat: string | null) => `Commande retrouvée par le n° de suivi donné dans le message : ${numero} du ${jour}${etat === null ? '' : `, ${etat}`}`,
+  retrouveeEmailCite: (numero: string, jour: string, etat: string | null) => `Commande retrouvée par l’adresse e-mail écrite dans le message, à confirmer : ${numero} du ${jour}${etat === null ? '' : `, ${etat}`}`,
+  retrouveeTelephone: (numero: string, jour: string, etat: string | null) => `Commande retrouvée par le téléphone écrit dans le message, à confirmer : ${numero} du ${jour}${etat === null ? '' : `, ${etat}`}`,
   // Commande citée passée avec une autre adresse e-mail, au même nom (jobs/identite.ts, retrouvePar = 'commande') : c'est bien la sienne.
   autreAdresseMemeNom: (numero: string, jour: string, etat: string | null) => `Commande ${numero} du ${jour}${etat === null ? '' : `, ${etat}`}, passée avec une autre adresse e-mail à son nom`,
 } as const;

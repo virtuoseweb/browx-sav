@@ -105,6 +105,19 @@ describe('portail MyFuturLog : liste et détail', () => {
     assert.equal(cmd([]), null);
     assert.equal(cmd(null), null);
   });
+  it('commande du titre (lot du 2026-11-23) : sans référence `order`, un seul n° au titre retenu ; plusieurs ou aucun : null ; désaccord : la référence l\'emporte, écart marqué', () => {
+    const t = (Subject: unknown, LinkedReferences: unknown) => ticketDe(elementPortail(1, { Subject, LinkedReferences }));
+    assert.deepEqual([t('15400 - Où est le colis ?', []).commande, t('15400 - Où est le colis ?', []).commandeDuTitre], ['#15400', 'titre']);
+    assert.equal(t('Commande n° 15400 – SKU 12345', null).commande, '#15400');
+    assert.equal(t('Commande 15400 et commande 15401', []).commande, null);
+    assert.equal(t('SKU 12345 manquant', []).commande, null);
+    assert.equal(t(null, []).commande, null);
+    assert.equal(t('15400 - colis', [{ Id: 1, Label: '15400', Type: 'order' }, { Id: 2, Label: '15401', Type: 'order' }]).commande, null, 'deux références liées : le titre ne tranche pas');
+    const ecart = t('Commande n° 15401', [{ Id: 1, Label: '15400', Type: 'order' }]);
+    assert.deepEqual([ecart.commande, ecart.commandeDuTitre], ['#15400', 'ecart']);
+    assert.equal('commandeDuTitre' in t('Commande n° 15400', [{ Id: 1, Label: '15400', Type: 'order' }]), false);
+    assert.ok(!JSON.stringify(t('15400 - SUJET-SENTINELLE', [])).includes('SENTINELLE'), 'le titre n\'est jamais gardé');
+  });
   it('forme inattendue : Id absent, date illisible, liste non tableau, Data absente : forme_inattendue', async () => {
     for (const x of [{ Id: undefined }, { Id: 0 }, { CreatedAt: 'hier' }, { UpdatedAt: '2026-13-45' }, { SupportRequestMessages: null }, { LinkedReferences: 'x' }]) {
       assert.throws(() => ticketDe(elementPortail(1, x)), code('forme_inattendue'), JSON.stringify(x));

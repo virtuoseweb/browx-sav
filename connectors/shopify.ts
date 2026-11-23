@@ -947,6 +947,29 @@ export async function clientParNomExact(config: ConfigShopify, jeton: string, no
   return fiche === null ? null : { id: fiche.client.id, numeros: fiche.commandes.slice(0, COMMANDES_RETROUVEES_MAX).map((c) => c.numero) };
 }
 
+// ---------- client retrouvé par son téléphone (lot « faits de la demande », 2026-11-23) ----------
+
+const chiffresTel = (t: string): string => t.replace(/\D/g, '');
+// Même téléphone : mêmes chiffres, ou mêmes 9 derniers chiffres (indicatif écrit d'un côté, 0 national de l'autre). Au moins 9 chiffres.
+export function memeTelephone(a: string | null, b: string | null): boolean {
+  const x = chiffresTel(a ?? '');
+  const y = chiffresTel(b ?? '');
+  return x.length >= 9 && y.length >= 9 && (x === y || x.slice(-9) === y.slice(-9));
+}
+
+// Le téléphone écrit par la cliente est cherché parmi les clients (recherche « phone: », rechercheClients). Retenu seulement si la page ne porte qu'UN
+// client et que sa fiche (seule lecture qui rend le téléphone, donnée protégée) porte ce même numéro ; sinon null (rien n'est deviné). Le téléphone ne
+// sert que de variable de recherche : jamais gardé, jamais journalisé.
+export async function clientParTelephone(config: ConfigShopify, jeton: string, telephone: string): Promise<{ id: string; numeros: string[] } | null> {
+  const recherche = rechercheClients(telephone);
+  if (recherche === null || !recherche.startsWith('phone:')) return null;
+  const page = await listerClients(config, jeton, { recherche });
+  if (page.suivant !== null || page.clients.length !== 1) return null;
+  const fiche = await clientParId(config, jeton, page.clients[0]!.id);
+  if (fiche === null || !memeTelephone(fiche.client.telephone, telephone)) return null;
+  return { id: fiche.client.id, numeros: fiche.commandes.slice(0, COMMANDES_RETROUVEES_MAX).map((c) => c.numero) };
+}
+
 // ---------- segments de clients et ventes (CRM business, lot L17) ----------
 // Sonde en lecture du 2026-11-13 (API 2026-10) : customerSegmentMembers(first, sortKey, reverse, query en ShopifyQL de segment) rend un
 // totalCount exact ; l'id d'un membre est gid://shopify/CustomerSegmentMember/N où N est l'id du Customer ; champs lus : numberOfOrders,

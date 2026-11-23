@@ -107,13 +107,18 @@ test('conversion : précision requise, signaux, langue hors format', async () =>
   assert.deepEqual(r.sortie.articlesCites, ['le sérum']);
 });
 
-test('annotations figées : le schéma LLM porte les clés de l\'annotation plus raison_sociale', async () => {
+test('annotations figées : le schéma LLM porte les clés de l\'annotation plus raison_sociale (et, pour A seul, les faits facultatifs)', async () => {
   const fixtures = JSON.parse(readFileSync(new URL('../fixtures/routage/classifications.json', import.meta.url), 'utf8'));
   const { client, appels } = faussClient([succes()]);
   await classifieurA(client, entreeA, sansPause);
-  const proprietes = Object.keys(appels[0].output_config.format.schema.properties).sort();
+  const schema = appels[0].output_config.format.schema;
+  const proprietes = Object.keys(schema.properties).sort();
   const cles = Object.keys(fixtures[0].A).sort();
-  assert.deepEqual(proprietes, [...cles, 'raison_sociale'].sort());
+  assert.deepEqual(proprietes, [...cles, 'faits', 'raison_sociale'].sort());
+  assert.ok(!(schema.required ?? []).includes('faits'), 'faits facultatif : une sortie sans faits reste valide');
+  const { client: cb, appels: ab } = faussClient([succes()]);
+  await classifieurB(cb, entreeB, sansPause);
+  assert.deepEqual(Object.keys(ab[0].output_config.format.schema.properties).sort(), [...cles, 'raison_sociale'].sort());
   // Chaque annotation figée (hors passages vides, pas de preuve) passe la validation locale du classifieur A.
   for (const f of fixtures) {
     if (f.A.passages.length === 0) continue;
@@ -318,4 +323,27 @@ test('erreurs API : passagère réessayée puis transitoire ; configuration fata
     assert.equal(f.erreur.fatale, true);
     assert.equal(f.erreur.transitoire, false);
   }
+});
+
+// Lot « faits de la demande » (Simon, 2026-11-23 : Haiku suffit) : A rend les faits dans le même appel ; B ne les porte pas.
+test('faits : A les rend tels quels (non contrôlés), sortie sans faits valide, type hors liste refusé', async () => {
+  const faits = [{ type: 'telephone', valeur: '06 00 00 00 01', extrait: 'mon tel 06 00 00 00 01' }];
+  const { client } = faussClient([succes({ ...sortieBrute, faits })]);
+  const r = await classifieurA(client, entreeA, sansPause);
+  assert.equal(r.ok, true);
+  if (r.ok) assert.deepEqual(r.sortie.faits, faits);
+  const { client: c2 } = faussClient([succes()]);
+  const r2 = await classifieurA(c2, entreeA, sansPause);
+  assert.equal(r2.ok, true);
+  if (r2.ok) assert.equal('faits' in r2.sortie, false);
+  const { client: c3 } = faussClient([succes({ ...sortieBrute, faits: [{ type: 'iban', valeur: 'x', extrait: 'x' }] })]);
+  const r3 = await classifieurA(c3, entreeA, sansPause);
+  assert.equal(r3.ok, false);
+  if (!r3.ok) assert.equal(r3.erreur.motif, 'hors_schema');
+  assert.match(SYSTEME_A, /- faits : /);
+  assert.doesNotMatch(SYSTEME_B, /- faits : /);
+  // B ignore un champ faits rendu par erreur : sa sortie n'en porte jamais.
+  const { client: c4 } = faussClient([succes({ ...sortieBrute, faits })]);
+  const r4 = await classifieurB(c4, entreeB, sansPause);
+  if (r4.ok) assert.equal('faits' in r4.sortie, false);
 });

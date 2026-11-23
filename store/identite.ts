@@ -1,6 +1,7 @@
 // Identité de la cliente gardée avec les décisions (lot « identité de la cliente », colonnes de migrations/0026_identite_client.sql) : lecture
 // pour l'application. Aucune donnée personnelle : un identifiant Shopify, des n° de commande, un libellé de catégorie du jeu fermé.
 // Valeur la plus récente d'abord : une décision sans identité (Shopify indisponible ce jour-là) n'efface pas celle d'avant.
+import type { CheminIdentite } from './schema.ts';
 import { and, desc, eq, inArray, isNotNull } from 'drizzle-orm';
 import type { Db } from './db.ts';
 import { decisions } from './schema.ts';
@@ -8,13 +9,13 @@ import { decisions } from './schema.ts';
 export interface IdentiteLue {
   clientShopifyId: string | null; // jamais deux clients : null quand l'adresse en donnait plusieurs
   commandes: string[]; // commandes récentes retrouvées, distinctes des n° cités, la plus récente d'abord
-  retrouvePar: 'adresse' | 'nom' | 'commande'; // 'nom' : à confirmer ; 'commande' : n° cité et nom concordant (jobs/identite.ts)
+  retrouvePar: CheminIdentite; // 'nom' : à confirmer ; 'commande' : n° cité et nom concordant (jobs/identite.ts)
 }
 
 type Lecture = Pick<Db, 'selectDistinctOn'>;
 
 const colonnes = { cle: decisions.demandeurHache, dossier: decisions.dossierId, id: decisions.clientShopifyId, commandes: decisions.commandesRetrouvees, par: decisions.retrouvePar };
-const lue = (l: { id: string | null; commandes: string[] | null; par: 'adresse' | 'nom' | 'commande' | null }): IdentiteLue | null =>
+const lue = (l: { id: string | null; commandes: string[] | null; par: CheminIdentite | null }): IdentiteLue | null =>
   l.par === null ? null : { clientShopifyId: l.id, commandes: l.commandes ?? [], retrouvePar: l.par };
 
 // Par empreinte du demandeur (une seule requête pour toute une page de liste).

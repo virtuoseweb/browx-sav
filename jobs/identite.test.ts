@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { ErreurAuthShopify, ErreurShopify } from '../connectors/shopify.ts';
 import { categorieCanonique } from '../core/route.ts';
-import { identifierClient, memeNom, NOMS_MAX_PAR_PASSAGE } from './identite.ts';
+import { commandeDuSuivi, identifierClient, memeNom, NOMS_MAX_PAR_PASSAGE, pistesDesFaits } from './identite.ts';
 import { nomPlausible } from './entree.ts';
 
 const cmd = (n: string) => ({ numero: n }) as never;
@@ -103,6 +103,62 @@ describe('identifierClient : rattachement par le n° cité (autre adresse que la
     assert.equal(memeNom('Exemple', 'Exemple'), false);
     assert.equal(memeNom('Jean Exemple', 'Jean Exemple Autre'), false);
     assert.equal(memeNom(null, 'Jean Exemple'), false);
+  });
+});
+
+describe('identifierClient : chemins du lot « faits de la demande » (plus sûr d\'abord, arrêt au premier résultat unique)', () => {
+  const colis = (numero: string, suivi: string) => ({ numero, etat: null, codeEtat: 30, colis: [{ transporteur: null, numeroSuivi: suivi, urlSuivi: null, dateExpedition: null, etat: null, codeEtat: 30, lignes: null }], lignesCommande: null });
+
+  it('suivi : le n° de suivi cité désigne une seule commande lue chez Futurlog ⇒ « suivi », sans requête ; deux commandes ⇒ null', async () => {
+    const exp = [colis('#15400', 'XY12345678FR'), colis('#15401', 'ZZ00000000FR')];
+    assert.equal(commandeDuSuivi(['xy 12345678 fr'], exp), '#15400');
+    assert.equal(commandeDuSuivi(['XY12345678FR', 'ZZ00000000FR'], exp), null, 'deux commandes : aucun choix');
+    assert.equal(commandeDuSuivi(['AB99999999FR'], exp), null);
+    let appels = 0;
+    const s = { clientParNom: async () => { appels++; return { id: '9', numeros: ['#1'] }; } };
+    const r = await identifierClient(s, { demandeur: D, nomLu: 'Ada Fictive' }, [], true, [], donnee, { restant: 5 }, { commandeDuSuivi: '#15400' });
+    assert.deepEqual(r, { clientShopifyId: null, commandesRetrouvees: ['#15400'], retrouvePar: 'suivi' });
+    assert.equal(appels, 0, 'le suivi passe avant le nom');
+  });
+
+  it('email_cite : une seule adresse écrite a des commandes ⇒ « email_cite », client unique de cette adresse ; deux adresses avec commandes ⇒ null', async () => {
+    const parEmail: Record<string, string[]> = { 'autre@exemple.invalid': ['#15402'], 'troisieme@exemple.invalid': ['#15403'] };
+    let telephone = 0;
+    const s = {
+      commandesParEmail: async (e: string) => (parEmail[e] ?? []).map(cmd),
+      clientsDesCommandes: async (n: string[]) => n.map((numero) => ({ numero, email: 'autre@exemple.invalid', clientId: '21' })),
+      clientParTelephone: async () => { telephone++; return { id: '31', numeros: ['#15404'] }; },
+    };
+    const r = await identifierClient(s, { demandeur: D }, [], true, [], donnee, { restant: 5 }, { emails: [D, 'Autre@Exemple.invalid', 'vide@exemple.invalid'] });
+    assert.deepEqual(r, { clientShopifyId: '21', commandesRetrouvees: ['#15402'], retrouvePar: 'email_cite' });
+    assert.equal(await identifierClient(s, { demandeur: D }, [], true, [], donnee, { restant: 5 }, { emails: ['autre@exemple.invalid', 'troisieme@exemple.invalid'], telephones: ['+33600000009'] }), null);
+    assert.equal(telephone, 0, 'deux adresses avec commandes : arrêt, aucun chemin suivant essayé');
+  });
+
+  it('telephone : un seul téléphone écrit, un seul client ⇒ « telephone » ; deux téléphones différents ⇒ pas de recherche ; le budget du passage borne tout', async () => {
+    const vus: string[] = [];
+    const s = { clientParTelephone: async (t: string) => { vus.push(t); return { id: '31', numeros: ['#15404'] }; } };
+    assert.deepEqual(await identifierClient(s, { demandeur: D }, [], true, [], donnee, { restant: 1 }, { telephones: ['+33600000007'] }),
+      { clientShopifyId: '31', commandesRetrouvees: ['#15404'], retrouvePar: 'telephone' });
+    assert.equal(await identifierClient(s, { demandeur: D }, [], true, [], donnee, { restant: 5 }, { telephones: ['+33600000007', '+33600000008'] }), null);
+    assert.equal(await identifierClient(s, { demandeur: D }, [], true, [], donnee, { restant: 0 }, { telephones: ['+33600000007'] }), null);
+    assert.deepEqual(vus, ['+33600000007']);
+  });
+
+  it('ordre : l\'adresse du demandeur passe avant tout ; aucune piste ⇒ comportement d\'avant (nom)', async () => {
+    let appels = 0;
+    const s = { commandesParEmail: async () => { appels++; return [cmd('#9')]; }, clientParNom: async () => ({ id: '9', numeros: ['#8'] }) };
+    assert.equal((await identifierClient(s, { demandeur: D }, [cmd('#2')], true, [], donnee, { restant: 5 }, { emails: ['autre@exemple.invalid'], commandeDuSuivi: '#3' }))!.retrouvePar, 'adresse');
+    assert.equal(appels, 0);
+    assert.equal((await identifierClient(s, { demandeur: D, nomLu: 'Ada Fictive' }, [], true, [], donnee, { restant: 5 }))!.retrouvePar, 'nom');
+  });
+
+  it('pistesDesFaits : téléphone écrit sous deux formes compté une fois ; suivi relié aux expéditions lues', () => {
+    const p = pistesDesFaits([
+      { type: 'telephone', valeur: '0600000007', source: 'texte', message: 0 }, { type: 'telephone', valeur: '+33600000007', source: 'formulaire', message: 0 },
+      { type: 'email', valeur: 'autre@exemple.invalid', source: 'signature', message: 0 }, { type: 'numero_suivi', valeur: 'XY12345678FR', source: 'ia', message: 0 },
+    ], [colis('#15400', 'XY12345678FR')]);
+    assert.deepEqual(p, { emails: ['autre@exemple.invalid'], telephones: ['0600000007'], commandeDuSuivi: '#15400' });
   });
 });
 

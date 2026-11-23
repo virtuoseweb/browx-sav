@@ -126,6 +126,7 @@ export const NATURE_APRES_T9: Readonly<Record<CodeMessage, 'demande' | 'reponse'
 };
 
 // Sortie d'un classifieur (A ou B), après validation de forme par l'appelant.
+import type { FaitIA } from '../faits.ts';
 export interface SortieClassifieur {
   intention: Intention;
   sousType: string | null;
@@ -139,6 +140,8 @@ export interface SortieClassifieur {
   passages: string[];
   // Sortie vérifiée du schéma (R5, C7) : raison sociale, sous-chaîne du texte client ; absente = non déclarée.
   raisonSociale?: string | null;
+  // Lot « faits de la demande » : faits rendus par A (core/classifieurs.ts), NON contrôlés ; le routeur ne les lit pas. Contrôle : core/faits.ts.
+  faits?: FaitIA[];
 }
 
 // Pays de l'Union européenne (codes ISO 3166-1 alpha-2, la Grèce est GR), liste fermée : condition de T64 (`core/catalogue-modeles.ts`, registre H9, e-mail 10).
@@ -306,6 +309,10 @@ export interface CommandeLue {
   lignes: string[] | null; // OrderLines (libellés) ; null = non lues
   casEnregistre: boolean; // R11 f : autre cas déjà enregistré sur la commande
   emailIdentique: boolean;
+  // Lot « faits de la demande » (concordance d'identité) : e-mail de la commande à une faute de frappe près de celui du demandeur (core/faits.ts
+  // emailProche), calculé par le passage (jobs/entree.ts commandeLue) ; le routeur n'en reçoit que ce booléen, jamais l'adresse. Absent : non calculé
+  // (scénarios figés) : aucun niveau de concordance n'est écrit au diagnostic, sorties d'avant à l'identique.
+  emailProche?: boolean;
   codePostal: string | null;
   raisonSociale: string | null;
   prenom: string | null;
@@ -418,6 +425,10 @@ export interface Diagnostic {
   familles: string[];
   signaux: string[];
   identiteConfirmee: boolean | null;
+  // Lot « faits de la demande » : niveau de concordance de l'identité, posé quand la commande lue porte emailProche (passage réel), en codes :
+  // identique (voie 1), concordante (voies 2 ou 3 de R13, inchangées), proche (faute de frappe de l'e-mail, prénom de la commande lu, n° écrit), differente.
+  // Mesure seulement : proche et differente restent l'exception identite_non_confirmee (aucune garde de divulgation relâchée, R13 c, C7).
+  concordanceIdentite?: 'identique' | 'concordante' | 'proche' | 'differente';
   // Garde de lecture élargie (2026-11-15, core/route.ts, `motifDeLaBase`) : route et motif que la règle aurait rendus sur le texte récupéré,
   // gardés pour la mesure en ombre (sousRaisons) ; la sortie, elle, reste l'exception de la base. Absent : garde non jouée.
   lectureElargie?: { route: Route; motif: string };

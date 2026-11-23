@@ -4,7 +4,7 @@
 // Authentification par en-têtes (mode 2). Réponses toujours en HTTP 200 : succès = absence d'Error ; LogId gardé.
 // Aucun réessai : la doc prévient que deux appels créent deux tickets. Une issue inconnue (coupure, 5xx, n° absent) est
 // « ticket_ambigu » : vérifier dans MyFuturLog, jamais rejouer.
-import { ErreurAuthFuturlog, ErreurFuturlog } from './futurlog.ts';
+import { ErreurAuthFuturlog, ErreurFuturlog, numerosDuTitre } from './futurlog.ts';
 import type { ConfigFuturlog } from './futurlog.ts';
 
 const DELAI_MAX_APPEL_MS = 30_000;
@@ -19,7 +19,7 @@ export interface PieceTicket {
 }
 
 export interface DemandeTicket {
-  sujet: string; // Subject, 200 caractères au plus
+  sujet: string; // Subject, 200 caractères au plus ; le n° de la commande y est ajouté s'il manque (sujetAvecCommande)
   message: string; // Message, 10 000 caractères au plus
   commande: string; // '#15400' ; liée sans « # » (LinkedEntities, Type order)
   pieces: PieceTicket[]; // 3 au plus, 5 Mo chacune
@@ -67,16 +67,28 @@ async function ecrire(config: ConfigFuturlog, methode: string, corps: unknown): 
   return { data: r.Data, logId };
 }
 
+// Titre envoyé (Simon, 2026-11-23 : « les tickets futurlog créer dans le titre doivent tjr inclure le numéro de commande en lien ») : le n° de la commande
+// liée y figure TOUJOURS, une seule fois. Lu par numerosDuTitre (formes sûres de connectors/futurlog.ts) : déjà présent, le titre part tel quel ; absent, il
+// est préfixé « Commande n° 15400 : » (style des objets des modèles F*, templates/futurlog-*.md), tronqué à SUJET_MAX ; un AUTRE n° dans le titre : refus.
+const SUJET_MAX = 200;
+export function sujetAvecCommande(sujet: string, commande: string): string {
+  const lus = numerosDuTitre(sujet);
+  if (lus.some((n) => n !== commande)) throw refus('sujet_autre_commande');
+  if (lus.includes(commande)) return sujet;
+  return `Commande n° ${commande.slice(1)} : ${sujet.trim()}`.slice(0, SUJET_MAX).trimEnd();
+}
+
 // Crée un ticket ; rend son n° (Data, long) et le LogId. Sans n° lisible : ticket_ambigu (le ticket existe peut-être).
 export async function creerTicket(config: ConfigFuturlog, d: DemandeTicket): Promise<{ ticket: string; logId: number | null }> {
   if (d.sujet.trim() === '') throw refus('sujet_vide');
-  if (d.sujet.length > 200) throw refus('sujet_trop_long');
+  if (d.sujet.length > SUJET_MAX) throw refus('sujet_trop_long');
   if (d.message.trim() === '') throw refus('message_vide');
   if (d.message.length > 10_000) throw refus('message_trop_long');
   if (!/^#\d{5}$/.test(d.commande)) throw refus('commande_invalide');
+  const sujet = sujetAvecCommande(d.sujet, d.commande);
   controlerPieces(d.pieces);
   const { data, logId } = await ecrire(config, 'CreateSupportRequest', {
-    Subject: d.sujet,
+    Subject: sujet,
     Message: d.message,
     ...(d.pieces.length > 0 ? { Attachments: pieces(d.pieces) } : {}),
     LinkedEntities: [{ Reference: d.commande.slice(1), Type: 'order' }],

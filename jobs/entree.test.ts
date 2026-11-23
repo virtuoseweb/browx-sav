@@ -192,6 +192,33 @@ describe('analyserFil : formulaire Shopify', () => {
     assert.equal(texteUnite(f).includes('Prénom Fictif'), false);
   });
 
+  it('faits de la demande : n° bouche-trou absent du texte et des n° cités, écart e-mail du corps / Reply-To compté, faits en mémoire', () => {
+    const avec = (commande: string, email = CLIENTE) => retenu(fil(form(FORMULAIRE.replace('Numéro de commande: 15400', `Numéro de commande: ${commande}`).replace('E-mail: cliente@exemple.test', `E-mail: ${email}`))));
+    for (const n of ['0000', '00000', '12345', '11111']) {
+      const f = avec(n);
+      assert.equal(f.messages[0]!.texte, 'Bonjour, ma commande est-elle partie ?', n);
+      assert.deepEqual(numerosCites(f, null, null), [], n);
+      assert.equal(f.formulaireLu?.boucheTrou, true, n);
+    }
+    const juste = avec('15400');
+    assert.deepEqual(juste.formulaireLu, { ecartEmail: false, boucheTrou: false });
+    assert.equal(avec('15400', 'cliente@exemple.tset').formulaireLu?.ecartEmail, true);
+    assert.deepEqual(juste.faits?.map((x) => `${x.type}:${x.source}`), ['numero_commande:formulaire', 'email:formulaire', 'nom:formulaire']);
+  });
+
+  it('faits de la demande : tout le fil de la cliente, message avant la réponse de l\'équipe et signature compris', () => {
+    const f = retenu(fil(
+      msg({ id: 'a', texte: 'Bonjour, mon colis n\'arrive pas.\n\nCordialement,\nCliente Test\n06 00 00 00 06' }),
+      msg({ id: 'b', de: BOITE, date: '2026-11-09T10:00:00Z', texte: 'Pouvez-vous nous donner votre n° ?' }),
+      msg({ id: 'c', date: '2026-11-09T11:00:00Z', texte: 'C\'est la commande 15400.' }),
+    ));
+    assert.equal(f.messages.length, 1, 'l\'unité reste le dernier message (R1)');
+    assert.deepEqual(f.faits?.filter((x) => x.type !== 'numero_suivi').map((x) => `${x.type}:${x.valeur}:${x.source}:${x.message}`), [
+      'nom:Cliente Test:en_tete:0', 'telephone:0600000006:signature:0', 'numero_commande:15400:texte:1', // rang parmi les messages de la cliente
+    ]);
+    assert.equal(f.formulaireLu, null);
+  });
+
   it('R11 b : un formulaire au Reply-To Brow.X (la boîte, ou une autre adresse de son domaine) porte adresseBrowX ; une boîte sur un webmail ne rend pas tout son domaine Brow.X', () => {
     const deReplyTo = (adresse: string, boite = BOITE) => analyserFil(fil(msg({ de: 'mailer@shopify.com', objet: 'Nouveau message de client le 09/11/2026', texte: FORMULAIRE, repondreA: { nom: '', adresse } })), boite);
     for (const a of [BOITE, 'commercial@browx.example', 'Commercial@BROWX.example']) {
@@ -576,6 +603,12 @@ describe('elusDesDoublons : l\'élu de chaque fil qui n\'est pas lui-même l\'é
   it('un groupe : le plus récent est l\'élu ; ni l\'élu ni un fil seul n\'ont d\'entrée', () => {
     const e = elusDesDoublons([c('a', { recuLe: 1 }), c('b', { recuLe: 2 }), c('c', { intention: 'retractation', recuLe: 3 }), c('d', { demandeur: '', recuLe: 4 })]);
     assert.deepEqual([...e], [['a', 'b']]);
+  });
+
+  it('lot « faits de la demande » : formulaire envoyé quatre fois dans un même passage (sans n°, bouche-trou retiré) : un seul élu, trois rattachés à son dossier', () => {
+    const copies = ['f1', 'f2', 'f3', 'f4'].map((id, i) => c(id, { numero: null, recuLe: i + 1 }));
+    assert.deepEqual([...elusDesDoublons(copies)], [['f1', 'f4'], ['f2', 'f4'], ['f3', 'f4']]);
+    assert.deepEqual([...calculerDoublons(copies).values()].filter((d) => d.elu).length, 1);
   });
 
   it('groupe mixte : l\'élu est l\'authentifié le plus récent, comme calculerDoublons ; sans authentifié, le plus récent du groupe', () => {

@@ -35,11 +35,11 @@ export function transporteurShopifyAffichable(nom: string | null): string | null
 export function numerosLivraisonAffichables(
   numeros: readonly string[],
   fiches: readonly { numero: string; commande: unknown; duClient: boolean }[] | null,
-  retrouvee: 'adresse' | 'nom' | 'commande' | null | undefined,
+  retrouvee: 'adresse' | 'nom' | 'commande' | 'suivi' | 'email_cite' | 'telephone' | null | undefined,
 ): string[] {
   if (fiches === null) return [];
   return numeros.filter((n) => {
     const f = fiches.find((x) => x.numero === n);
-    return f !== undefined && f.commande !== null && (f.duClient || retrouvee === 'nom' || retrouvee === 'commande');
+    return f !== undefined && f.commande !== null && (f.duClient || (retrouvee != null && retrouvee !== 'adresse'));
   });
 }

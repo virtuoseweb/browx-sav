@@ -147,6 +147,48 @@ describe('identité de la cliente au passage (Postgres réel jetable)', { skip: 
     assert.deepEqual(await empreintesDuClientShopify(base.db, '999'), []);
   });
 
+  // Lot « faits de la demande » : chemins de rattachement par les faits du fil, sur le vrai passage et la vraie contrainte decisions_retrouve_par (0067).
+  it('faits de la demande : e-mail du corps ≠ Reply-To ⇒ « email_cite » ; n° de suivi d\'un colis lu ⇒ « suivi » ; téléphone ⇒ « telephone » ; aucune valeur au journal ni en base ; décisions inchangées', async () => {
+    const corps = message('c1', 'Boutique <mailer@shopify.com>', 'Nouveau message de client',
+      'Nom: Ada Fictive\nE-mail: vraie@exemple.test\nTelephone: 06 00 00 00 11\nNuméro De Commande #: 0000\nQuel Est Le Sujet De Votre Demande ?: Livraison / Suivi de colis\nMessage: Bonjour, où en est mon colis ? Merci de me répondre rapidement.',
+      [{ name: 'Reply-To', value: 'Ada Fictive <vriae@exemple.test>' }]);
+    const fils: Record<string, unknown> = {
+      corps: { id: 'corps', historyId: '1', messages: [corps] },
+      suivi: { id: 'suivi', historyId: '1', messages: [message('s1', 'suivi@exemple.test', 'Mon colis', 'Bonjour, mon colis XY12345678FR ne bouge plus, pouvez-vous regarder ? Merci.')] },
+      tel: { id: 'tel', historyId: '1', messages: [message('p1', 'tel@exemple.test', 'Mon colis', 'Bonjour, où en est mon colis ? Merci.\n\nCordialement\n06 00 00 00 12')] },
+    };
+    const expedition = { numero: '#15700', etat: 'Expédiée', codeEtat: 40, colis: [{ transporteur: 'MRE_24R', numeroSuivi: 'XY12345678FR', urlSuivi: null, dateExpedition: '2026-11-10', etat: null, codeEtat: 40, lignes: null }], lignesCommande: null };
+    const telephones: string[] = [];
+    const sources = {
+      ...avecIdentite,
+      listerFils: async () => Object.keys(fils).map((id) => ({ id, historyId: '1' })),
+      lireFil: async (id: string) => decoderFil(fils[id] as never),
+      lireExpeditions: async () => [expedition],
+      async commandesDuClient(email: string) { return email === 'vraie@exemple.test' ? [commande('#15600')] : []; },
+      async clientsDesCommandes(numeros: string[]) { return numeros.map((numero) => ({ numero, email: 'vraie@exemple.test', clientId: '808' })); },
+      async clientParTelephone(t: string) { telephones.push(t); return t === '0600000012' ? { id: '909', numeros: ['#15800'] } : null; },
+    };
+    const journal: string[] = [];
+    const [p] = await base.sql`insert into passages (statut, mode) values ('en_cours', 'ombre') returning id`;
+    const bilan = await executerPassage(sources as never, stockageReel(base.db), {
+      boite: BOITE, maintenant: HORLOGE, curseur: null, passageId: p!.id, passage: null, versionRouteur: 'v', rejeu: null, journal: (l: string) => { journal.push(l); },
+    }) as { comptes?: Record<string, number> };
+    const l = Object.fromEntries((await lignes()).map((x) => [x.fil_id, x]));
+    assert.deepEqual([l.corps!.retrouve_par, l.corps!.client_shopify_id, l.corps!.commandes_retrouvees], ['email_cite', '808', ['#15600']]);
+    assert.deepEqual([l.suivi!.retrouve_par, l.suivi!.commandes_retrouvees], ['suivi', ['#15700']]);
+    assert.deepEqual([l.tel!.retrouve_par, l.tel!.client_shopify_id, l.tel!.commandes_retrouvees], ['telephone', '909', ['#15800']]);
+    assert.deepEqual(telephones, ['0600000012'], 'seul le fil sans autre chemin cherche le téléphone');
+    // Aucune valeur cherchée n'est écrite : ni au journal, ni dans les lignes de décision, de fil ou de dossier.
+    const ecrit = JSON.stringify([journal, await base.sql`select * from decisions`, await base.sql`select * from fils`, await base.sql`select * from dossiers`, await base.sql`select comptes from passages`]);
+    for (const v of ['vraie@exemple.test', '0600000011', '06 00 00 00 11', '0600000012', '06 00 00 00 12', 'XY12345678FR', 'Ada Fictive']) assert.ok(!ecrit.includes(v), v);
+    // Les mêmes fils sans aucune source de rattachement : même route, même motif, même règle (le routeur ne lit pas l'identité).
+    const avec = (await lignes()).map((x) => `${x.fil_id}:${x.route}:${x.motif}:${x.regle}`);
+    await base.sql`truncate passages, fils, decisions, ecartes, dossiers, dossiers_fils restart identity cascade`;
+    await passer({ ...sources, commandesDuClient: async () => [], clientsDesCommandes: undefined, clientParTelephone: undefined, lireExpeditions: async () => [] });
+    assert.deepEqual((await lignes()).map((x) => `${x.fil_id}:${x.route}:${x.motif}:${x.regle}`), avec);
+    void bilan;
+  });
+
   it('aucun changement de décision : même route, même motif, même règle sans les sources d\'identité', async () => {
     await passer(avecIdentite);
     const avec = (await lignes()).map((x) => `${x.fil_id}:${x.route}:${x.motif}:${x.regle}`);

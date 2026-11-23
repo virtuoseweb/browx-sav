@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
-import { creerTicket, repondreTicket } from './futurlog-support.ts';
+import { creerTicket, repondreTicket, sujetAvecCommande } from './futurlog-support.ts';
 import type { DemandeTicket, PieceTicket } from './futurlog-support.ts';
 import { ErreurAuthFuturlog, ErreurFuturlog } from './futurlog.ts';
 import type { ConfigFuturlog } from './futurlog.ts';
@@ -41,7 +41,7 @@ describe('CreateSupportRequest', () => {
     assert.equal(h['X-FuturLog-Key'], CLE);
     assert.ok(!a.url.includes(CLE) && !a.url.includes(LOGIN));
     assert.deepEqual(JSON.parse(String(a.init.body)), {
-      Subject: 'Sujet', Message: 'Message',
+      Subject: 'Commande n° 15400 : Sujet', Message: 'Message',
       Attachments: [{ FileName: 'attestation.pdf', ContentBase64: 'AQID' }],
       LinkedEntities: [{ Reference: '15400', Type: 'order' }],
     });
@@ -127,5 +127,31 @@ describe('isolement des écritures Futurlog', () => {
     assert.match(source, /\/v2\/Support\/\$\{methode\}\//);
     const methodes = [...source.matchAll(/ecrire\(config, '([A-Za-z]+)'/g)].map((m) => m[1]);
     assert.deepEqual(methodes.sort(), ['CreateSupportRequest', 'ReplySupportRequest']);
+  });
+});
+
+// Simon, 2026-11-23 : « les tickets futurlog créer dans le titre doivent tjr inclure le numéro de commande en lien ». Faux fetch seulement.
+describe('titre du ticket : le n° de la commande liée toujours présent, une seule fois', () => {
+  const corpsEnvoye = async (sujet: string): Promise<{ Subject: string } | null> => {
+    const { fetch, appels } = fauxFetch([json({ Data: 1, LogId: 1 })]);
+    await creerTicket(config(fetch), { ...demande, sujet });
+    return appels.length === 0 ? null : JSON.parse(String(appels[0]!.init.body));
+  };
+  it('titre sans n° : préfixé ; titre avec le n° (forme des modèles F*) : inchangé', async () => {
+    assert.equal((await corpsEnvoye('Où est le colis ?'))!.Subject, 'Commande n° 15400 : Où est le colis ?');
+    for (const t of ['Réclamation livraison – Colis livré non reçu – Commande n° 15400', '15400 - Où est le colis ?', 'Réclamation – Erreur de préparation – Commande n°15400 – SKU 12345']) {
+      assert.equal((await corpsEnvoye(t))!.Subject, t);
+    }
+    assert.equal(sujetAvecCommande('Commande n° 15400 : x', '#15400'), 'Commande n° 15400 : x', 'jamais deux fois');
+  });
+  it('titre portant un AUTRE n° : refus avant l\'appel, code sujet_autre_commande', async () => {
+    const { fetch, appels } = fauxFetch([json({ Data: 1 })]);
+    await assert.rejects(creerTicket(config(fetch), { ...demande, sujet: 'Commande n° 15401 : colis' }), (e: unknown) => e instanceof ErreurFuturlog && e.code === 'sujet_autre_commande');
+    assert.equal(appels.length, 0);
+  });
+  it('troncature à 200 caractères après le préfixe', async () => {
+    const s = (await corpsEnvoye('x'.repeat(200)))!.Subject;
+    assert.equal(s.length, 200);
+    assert.ok(s.startsWith('Commande n° 15400 : xxx'));
   });
 });

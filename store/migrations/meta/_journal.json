@@ -470,6 +470,13 @@
       "when": 1798600000000,
       "tag": "0066_portail_auteur_relire",
       "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1798700000000,
+      "tag": "0067_identite_chemins",
+      "breakpoints": true
     }
   ]
 }

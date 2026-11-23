@@ -13,17 +13,24 @@ import { anonymiserPrecis, appliquerFilet, collectNames, normaliserEspaces, plie
 import { ajouter, CATEGORIES, compteursVides, scan } from '../core/leak-check.ts';
 import type { Compteurs } from '../core/leak-check.ts';
 import type { Exclusion, ExtractionSummary, Source, ThreadRecord } from '../core/types.ts';
+import { numeroBoucheTrou } from '../core/faits.ts';
 import { diagnostiquer, resumeDiagnostic } from './diagnostic.ts';
 import type { Diagnostic, EntreeDiagnostic, PropreAdresse, TextesAvantFilet } from './diagnostic.ts';
 
 // ---------- formulaire Shopify ----------
 
+// E-mail, téléphone et indicatif de pays du corps (lot « faits de la demande », 2026-11-23) : en mémoire seulement, jamais journalisés ni stockés
+// (core/faits.ts n'en garde que la source ; jobs/identite.ts les cherche dans Shopify). N° bouche-trou : core/faits.ts numeroBoucheTrou.
 export interface Formulaire {
   nom: string | null;
   categorie: string | null;
   commande: string | null;
   message: string;
+  email: string | null;
+  telephone: string | null;
+  pays: string | null;
 }
+
 
 const CHAMPS: Array<[string, RegExp]> = [
   ['pays', /^(indicatif|prefisso|codigo de pais|country code|prefijo)/],
@@ -54,7 +61,10 @@ export function parserFormulaire(corps: string): Formulaire | null {
   }
   if (!valeurs.email || !valeurs.message) return null;
   const val = (k: string): string => (valeurs[k] ?? []).join('\n').trim();
-  return { nom: val('nom') || null, categorie: val('categorie') || null, commande: val('commande') || null, message: val('message') };
+  return {
+    nom: val('nom') || null, categorie: val('categorie') || null, commande: val('commande') || null, message: val('message'),
+    email: val('email') || null, telephone: val('telephone') || null, pays: val('pays') || null,
+  };
 }
 
 // ---------- classement des exclusions ----------
@@ -187,7 +197,7 @@ export function construireFil(fil: FilGmail, ctx: Contexte): Resultat {
     source,
     formCategory: categorie ? categorie.apres : null,
     subject: objet ? objet.apres : '',
-    orderInField: !!formulaire?.commande && /\d{4,6}/.test(formulaire.commande),
+    orderInField: !!formulaire?.commande && /\d{4,6}/.test(formulaire.commande) && !numeroBoucheTrou(formulaire.commande),
     labels: libelles.map((l) => l.apres),
     customerText: client.apres,
     followUps: externes.slice(1).filter((m) => !estRebond(m) && !estReponseAutomatique(m)).length,

@@ -125,6 +125,17 @@ describe('« Ce que j\'ai vérifié » : commande retrouvée', () => {
     const [meme] = faitsVerifies({ ...base, retrouvee: 'commande' }, MAINTENANT);
     assert.match(meme!.faits[0]!.texte, /^Commande #15300 du /);
   });
+  it('lot « faits de la demande » : le chemin suivi (n° de suivi, adresse écrite, téléphone) est dit, la commande n\'est pas écartée comme « d\'une autre adresse »', () => {
+    const autre = { ...base, shopify: [{ ...base.shopify![0]!, duClient: false }] };
+    for (const [par, motif] of [
+      ['suivi', /^Commande retrouvée par le n° de suivi donné dans le message : #15300 du /],
+      ['email_cite', /^Commande retrouvée par l’adresse e-mail écrite dans le message, à confirmer : #15300 du /],
+      ['telephone', /^Commande retrouvée par le téléphone écrit dans le message, à confirmer : #15300 du /],
+    ] as const) {
+      const [c] = faitsVerifies({ ...autre, retrouvee: par }, MAINTENANT);
+      assert.match(c!.faits[0]!.texte, motif, par);
+    }
+  });
 });
 
 describe('sujet d\'une demande : la catégorie du formulaire quand rien de mieux', () => {

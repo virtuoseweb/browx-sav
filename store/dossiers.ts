@@ -16,6 +16,7 @@
 // Clôture : un fil à l'état CLOS clôt son dossier (sans producteur aujourd'hui : CLOS_ACTIF de core/route.ts vaut false, le passage ne
 // transmet jamais CLOS) ; un dossier sans message depuis JOURS_CLOTURE_DOSSIER jours est clos au
 // rattachement suivant (cloreInactifs). Un fil qui reprend après la clôture de son dossier en ouvre un autre.
+import type { CheminIdentite } from './schema.ts';
 import { and, eq, isNull, lte, sql as sqlBrut } from 'drizzle-orm';
 import type { AnyColumn, SQL } from 'drizzle-orm';
 import type { EtatFil } from '../core/route/types.ts';
@@ -286,7 +287,7 @@ export interface ContexteRattachement {
   clientConnu?: boolean | null;
   // Lot « identité de la cliente » : client Shopify et commandes retrouvées (jobs/identite.ts), libellé canonique de la catégorie du formulaire.
   // Écrits sur la décision comme clientConnu ; absents : null. Ne modifient jamais la décision du routeur (déjà calculée).
-  identite?: { clientShopifyId: string | null; commandesRetrouvees: string[]; retrouvePar: 'adresse' | 'nom' | 'commande' } | null;
+  identite?: { clientShopifyId: string | null; commandesRetrouvees: string[]; retrouvePar: CheminIdentite } | null;
   categorieFormulaire?: string | null;
   // LECTURE-REPONSE-BRANCHEMENT (G14) : le message de la cliente lu dans l'état de la conversation de son dossier (core/conversation.ts lireReponse),
   // dans cette transaction (store/conversations.ts lireReponseEnBase). `lire` garde le texte en mémoire, jamais écrit ; `langue` : celle du

@@ -49,7 +49,9 @@ import type { LectureSuite, SortieClassifieurSuite } from '../core/suite.ts';
 import { stripQuoted } from '../core/anonymize.ts';
 import type { EntreeA, EntreeB, ResultatClassifieur, ResultatStructure, UsageClassifieur } from '../core/classifieurs.ts';
 import { exigerCleHachage } from '../core/hachage.ts';
-import { REGLE_DOUBLON_PLANIFIE, categorieCanonique, router, sousRaisons } from '../core/route.ts';
+import { REGLE_DOUBLON_PLANIFIE, categorieCanonique, categorieCompatible, router, sousRaisons } from '../core/route.ts';
+import { controlerFaitsIA } from '../core/faits.ts';
+import type { Fait } from '../core/faits.ts';
 import { memeJourParis, partiesParis } from '../core/route/calendrier.ts';
 import { formaterNumero } from '../core/route/numero.ts';
 import type { AutreCommande, CommandeLue, Entree, EtatFil, Sortie, SortieClassifieur } from '../core/route/types.ts';
@@ -57,7 +59,7 @@ import { ErreurGmail, accessToken, getAttachment, getThread, listThreads } from 
 import type { FilGmail, FilListe } from '../connectors/gmail.ts';
 import { ErreurAuthFuturlog, indexerParNumero, lireErreursCommandes, lireExpeditions } from '../connectors/futurlog.ts';
 import type { ExpeditionFuturlog } from '../connectors/futurlog.ts';
-import { ErreurAuthShopify, ErreurShopify, FENETRE_JOURS, clientParNomExact, clientsDesCommandes, commandeParNom, commandesDuClient, montantsDeCommande, obtenirJeton, suiviDeCommande } from '../connectors/shopify.ts';
+import { ErreurAuthShopify, ErreurShopify, FENETRE_JOURS, clientParNomExact, clientParTelephone, clientsDesCommandes, commandeParNom, commandesDuClient, montantsDeCommande, obtenirJeton, suiviDeCommande } from '../connectors/shopify.ts';
 import type { CommandeShopify, MontantsShopify, SuiviShopify } from '../connectors/shopify.ts';
 import { executerEnquetes } from '../core/enquete.ts';
 import { executerSousCategories } from '../core/sous-categorie.ts';
@@ -94,7 +96,7 @@ import type { BilanPassage, Db, DecisionEntree, EnvoiLu, EnvoisDuFil, EtatDuFil,
 import { MOTIFS_EQUIPE } from '../store/categories.ts';
 import { conversationDuFil, enregistrerEtRattacher } from '../store/dossiers.ts';
 import type { ContexteRattachement } from '../store/dossiers.ts';
-import { NOMS_MAX_PAR_PASSAGE, identifierClient } from './identite.ts';
+import { NOMS_MAX_PAR_PASSAGE, identifierClient, pistesDesFaits } from './identite.ts';
 import type { IdentiteClient, SourcesIdentite } from './identite.ts';
 import { garderEtatsFuturlog, lignesEtatsFuturlog } from '../store/etats-futurlog.ts';
 import type { LigneEtatFuturlog } from '../store/etats-futurlog.ts';
@@ -816,6 +818,16 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
   const auteurs = new Map<string, ReturnType<typeof auteurDuDernierMessage>>(); // lot E1 : par fil lu
   const candidatsSousCategories: CandidatSousCategorie[] = []; // décisions du passage à détailler, remplies par decider
   const identites = new Map<string, IdentiteClient>(); // identité de la cliente, par fil (absent : rien de sûr)
+  const faitsIA = new Map<string, Fait[]>(); // faits de A retenus par le contrôle, par fil, en mémoire seulement
+  // Lot « faits de la demande » : chemins de rattachement (jobs/identite.ts) ; les commandes d'une adresse citée passent par la même lecture que l'historique.
+  // Mesure d'ombre (avant/après du lot) : demande sans n° cité dont une seule commande est retrouvée, par chemin ; plusieurs : aucune n'est choisie.
+  const compterRetrouvee = (identite: IdentiteClient, cites: string[]): void => {
+    if (cites.length > 0) return;
+    const n = identite.commandesRetrouvees.length;
+    if (n === 1) compter(`commande_retrouvee_${identite.retrouvePar}`);
+    else if (n > 1) compter('commandes_retrouvees_plusieurs');
+  };
+  const sourcesIdentite: SourcesIdentite = { ...sources, commandesParEmail: (email) => sources.commandesDuClient(email, maintenant) };
   const budgetNoms = { restant: NOMS_MAX_PAR_PASSAGE };
   const clientsConnus = new Map<string, boolean | null>(); // lot L16 : par fil, lu par decider (absent : décision sans lecture, null)
   async function preparer(id: string, rang: number): Promise<Prepare> {
@@ -884,6 +896,9 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
         return { type: 'ignore', compte: manuel === 'ambigu' ? 'message_manuel_incertain' : 'message_manuel_en_attente' };
       }
       if (f.formulaireIllisible) compter('formulaire_illisible');
+      // Lot « faits de la demande » : signaux du formulaire, comptés (aucune valeur journalisée).
+      if (f.formulaireLu?.ecartEmail === true) compter('formulaire_email_ecart');
+      if (f.formulaireLu?.boucheTrou === true) compter('formulaire_numero_bouche_trou');
       // Libellé inconnu ou catégorie absente (§2 étape 1, V1) : exception avant toute lecture, sans classifieur.
       if (f.formulaireNonConforme) compter(`sousraison_formulaire_non_conforme_${f.causeFormulaire ?? 'inconnue'}`);
       if (f.formulaireNonConforme) return { type: 'decide', f, sortie: exceptionHorsRouteur('formulaire_non_conforme', '§2 étape 1, V1'), entree: null };
@@ -905,8 +920,11 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
       clientsConnus.set(f.filId, lectures.autresLues ? lectures.historique.length > 0 : null);
       // Identité de la cliente (client Shopify, commandes retrouvées) : écrite avec la décision, jamais lue par le routeur ni par les étapes suivantes.
       if (rejeu === null) {
-        const identite = await identifierClient(sources, f, lectures.historique, lectures.autresLues, lectures.cites, estArret, budgetNoms);
-        if (identite !== null) identites.set(f.filId, identite);
+        const identite = await identifierClient(sourcesIdentite, f, lectures.historique, lectures.autresLues, lectures.cites, estArret, budgetNoms, pistesDesFaits(f.faits ?? [], expeditions));
+        if (identite !== null) {
+          identites.set(f.filId, identite);
+          compterRetrouvee(identite, lectures.cites);
+        }
       }
       // Un envoi à l'issue inconnue décide à l'étape 2, sans classifieur (C16).
       // C14 non alimenté ici (plafondParPassage null, voulu) : le rang du fil compte les fils écartés, déjà décidés ou en exception, et
@@ -970,6 +988,27 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
       for (const [nom, r] of [['A', rA], ['B', rB]] as const) if (!r.ok) compter(`echec_classifieur_${nom}_${r.erreur.motif}${r.erreur.champ ? `_${r.erreur.champ}` : ''}`);
       const A = rA.ok ? rA.sortie : null;
       const B = rB.ok ? rB.sortie : null;
+      // Lot « faits de la demande » : la catégorie du formulaire est un indice, l'intention lue l'emporte ; l'écart est compté (garde du §3.2 inchangée).
+      if (A !== null && f.canal === 'formulaire' && f.categorie !== null && categorieCompatible(f.categorie, A.intention) === false) compter('categorie_formulaire_ecart');
+      // Faits rendus par A (Haiku, même appel), contrôlés contre le texte de l'unité et la lecture déterministe (second avis) : comptes seulement.
+      const controle = controlerFaitsIA(A?.faits, f.messages.map((m) => m.texte), f.faits ?? []);
+      faitsIA.set(f.filId, controle.retenus);
+      if (controle.retenus.length > 0) compter('faits_ia_retenus', controle.retenus.length);
+      if (controle.rejetes > 0) compter('faits_ia_rejetes', controle.rejetes);
+      if (A?.faits !== undefined && controle.ecarts > 0) compter('faits_ia_ecart', controle.ecarts); // second avis seulement quand A a rendu le champ
+      // Faits de l'IA qui ouvrent un chemin que le code n'avait pas : une seconde recherche, seulement si la première n'a rien rattaché (budget partagé).
+      if (rejeu === null && !identites.has(f.filId) && controle.retenus.length > 0) {
+        const avantIA = pistesDesFaits(f.faits ?? [], expeditions);
+        const avecIA = pistesDesFaits([...(f.faits ?? []), ...controle.retenus], expeditions);
+        if (JSON.stringify(avantIA) !== JSON.stringify(avecIA)) {
+          const identite = await identifierClient(sourcesIdentite, f, lectures.historique, lectures.autresLues, lectures.cites, estArret, budgetNoms, avecIA);
+          if (identite !== null) {
+            identites.set(f.filId, identite);
+            compter('identite_par_faits_ia');
+            compterRetrouvee(identite, lectures.cites);
+          }
+        }
+      }
       const nouveaux = numerosCites(f, A, B).filter((n) => !lectures.cites.includes(n));
       if (nouveaux.length > 0) lectures = await lire(f, nouveaux, lectures);
       const tokens = {
@@ -1759,6 +1798,7 @@ export async function sourcesReelles(c: Config): Promise<Sources> {
     commandesDuClient: (email, maintenant) => commandesDuClient(shopify, jeton, email, maintenant),
     clientsDesCommandes: (numeros) => clientsDesCommandes(shopify, jeton, numeros),
     clientParNom: (nom) => clientParNomExact(shopify, jeton, nom),
+    clientParTelephone: (telephone) => clientParTelephone(shopify, jeton, telephone),
     classifierA: (e) => classifieurA(claude, e),
     classifierB: (e) => classifieurB(claude, e),
     classifierSuite: (e) => classifieurSuite(claude, e),

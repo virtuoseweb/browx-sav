@@ -79,6 +79,11 @@ export async function releverPortail(
     const liste = await listerTickets(config, session, BORNES_PORTAIL.pages);
     compter('portail_futurlog_listes', liste.tickets.length);
     if (liste.suiteInconnue) compter('portail_futurlog_pages_restantes_inconnues');
+    // N° de commande lu au titre faute de référence liée, ou titre en désaccord avec la référence (connectors/futurlog-portail.ts ticketDe) : comptes seulement.
+    const duTitre = liste.tickets.filter((t) => t.commandeDuTitre === 'titre').length;
+    const ecarts = liste.tickets.filter((t) => t.commandeDuTitre === 'ecart').length;
+    if (duTitre > 0) compter('portail_futurlog_commande_du_titre', duTitre);
+    if (ecarts > 0) compter('portail_futurlog_ecart_titre', ecarts);
     const lus = await detailsLus(db, liste.tickets.map((t) => t.ticket));
     let details = 0;
     for (const t of liste.tickets) {
