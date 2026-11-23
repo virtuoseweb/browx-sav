@@ -25,13 +25,28 @@ export interface ConfigPortail {
 // Codes courts seulement : `connexion_refusee` (pas de cookie de session, ou `Error` dans la réponse), `session_expiree` (401, 403 ou redirection en
 // cours de route), `reseau`, `delai`, `forme_inattendue`, `refus` (`Error` non nul sur une lecture), `HTTP_<n>`, `config_invalide`,
 // `marchand_introuvable` (découverte du marchand sans réponse sûre).
+// `lieu` (forme inattendue seulement) : où la forme diffère et ce qui a été reçu, sans aucune valeur (voir `apercu`). Va au journal, jamais en base.
 export class ErreurPortail extends Error {
   code: string;
-  constructor(code: string) {
+  lieu: string | null;
+  constructor(code: string, lieu: string | null = null) {
     super(`portail Futurlog : ${code}`);
     this.name = 'ErreurPortail';
     this.code = code;
+    this.lieu = lieu;
   }
+}
+
+// Description d'une valeur reçue sans son contenu : type ; pour un objet, ses clés (noms de champs de l'interface, au plus 30) ; pour un tableau, sa
+// taille et l'aperçu du premier élément ; pour un texte, sa longueur et sa silhouette (chiffres en 9, lettres en a, 30 caractères au plus).
+export function apercu(v: unknown, profondeur = 0): string {
+  if (v === null) return 'null';
+  if (v === undefined) return 'absent';
+  if (Array.isArray(v)) return `tableau(${v.length})${v.length > 0 && profondeur < 1 ? `[${apercu(v[0], profondeur + 1)}]` : ''}`;
+  if (typeof v === 'object') return `objet{${Object.keys(v).filter((k) => /^[A-Za-z_][A-Za-z0-9_]{0,39}$/.test(k)).slice(0, 30).join(',')}}`;
+  if (typeof v === 'string') return `texte(${v.length}):${v.slice(0, 30).replace(/\d/g, '9').replace(/\p{L}/gu, 'a')}`;
+  if (typeof v === 'number') return Number.isInteger(v) ? 'entier' : 'nombre';
+  return typeof v;
 }
 
 // Statut normalisé : `open` en cours chez Futurlog, `pending` en attente de notre réponse, `hold` en attente côté Futurlog (tiers), `solved` et
@@ -71,7 +86,7 @@ export function corpsConnexion(login: string, motDePasse: string): Record<string
 }
 
 const estObjet = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
-const forme = (): ErreurPortail => new ErreurPortail('forme_inattendue');
+const forme = (lieu: string, v?: unknown): ErreurPortail => new ErreurPortail('forme_inattendue', `${lieu}=${apercu(v)}`);
 
 function base(config: ConfigPortail): string {
   const b = config.baseUrl.replace(/\/+$/, '');
@@ -82,17 +97,17 @@ function base(config: ConfigPortail): string {
 // Date reçue : ISO 8601 avec ou sans fuseau. Sans fuseau, lue en UTC (HYPOTHÈSE à confirmer au premier essai réel : le format exact de CreatedAt
 // n'a pas été relevé). Illisible : forme inattendue, jamais une date inventée.
 const DATE_ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,7})?(Z|[+-]\d{2}:?\d{2})?$/;
-export function datePortail(v: unknown): Date {
-  if (typeof v !== 'string' || !DATE_ISO.test(v)) throw forme();
+export function datePortail(v: unknown, lieu = 'date'): Date {
+  if (typeof v !== 'string' || !DATE_ISO.test(v)) throw forme(lieu, v);
   const avecFuseau = /(Z|[+-]\d{2}:?\d{2})$/.test(v) ? v : `${v}Z`;
   // Plus de trois décimales (format .NET) : tronquées à la milliseconde.
   const d = new Date(avecFuseau.replace(/(\.\d{3})\d+/, '$1'));
-  if (Number.isNaN(d.getTime())) throw forme();
+  if (Number.isNaN(d.getTime())) throw forme(lieu, v);
   return d;
 }
 
-function entierPositif(v: unknown): number {
-  if (typeof v !== 'number' || !Number.isSafeInteger(v) || v < 0) throw forme();
+function entierPositif(v: unknown, lieu: string): number {
+  if (typeof v !== 'number' || !Number.isSafeInteger(v) || v < 0) throw forme(lieu, v);
   return v;
 }
 
@@ -103,10 +118,10 @@ function statutDe(v: unknown): { statut: StatutPortail; statutBrut: string } {
 
 function commandeDe(v: unknown): string | null {
   if (v === null || v === undefined) return null;
-  if (!Array.isArray(v)) throw forme();
+  if (!Array.isArray(v)) throw forme('ticket.LinkedReferences', v);
   const numeros = new Set<string>();
   for (const r of v) {
-    if (!estObjet(r)) throw forme();
+    if (!estObjet(r)) throw forme('ticket.LinkedReferences[]', r);
     if (r.Type !== 'order' || typeof r.Label !== 'string') continue;
     const n = normaliserNumero(r.Label);
     if (n !== null && /^#[A-Z0-9-]{1,20}$/.test(n)) numeros.add(n); // libellé hors forme : ignoré (jamais gardé en base)
@@ -116,14 +131,15 @@ function commandeDe(v: unknown): string | null {
 
 // Un élément de la liste ou du détail, champ par champ : Subject, Description et tout texte libre ne sont jamais lus.
 export function ticketDe(brut: unknown): TicketPortail {
-  if (!estObjet(brut)) throw forme();
-  const id = entierPositif(brut.Id);
-  if (id === 0) throw forme();
+  if (!estObjet(brut)) throw forme('ticket', brut);
+  const id = entierPositif(brut.Id, 'ticket.Id');
+  if (id === 0) throw forme('ticket.Id', 0);
   const msgs = brut.SupportRequestMessages;
-  if (!estObjet(msgs)) throw forme();
+  if (!estObjet(msgs)) throw forme(`ticket.SupportRequestMessages(ticket=${apercu(brut)})`, msgs);
   return {
     ticket: String(id), ...statutDe(brut.Status), commande: commandeDe(brut.LinkedReferences),
-    creeLe: datePortail(brut.CreatedAt), majLe: datePortail(brut.UpdatedAt), messages: entierPositif(msgs.TotalRequestMessages),
+    creeLe: datePortail(brut.CreatedAt, 'ticket.CreatedAt'), majLe: datePortail(brut.UpdatedAt, 'ticket.UpdatedAt'),
+    messages: entierPositif(msgs.TotalRequestMessages, `ticket.TotalRequestMessages(messages=${apercu(msgs)})`),
   };
 }
 
@@ -132,12 +148,13 @@ export function ticketDe(brut: unknown): TicketPortail {
 export function detailDe(brut: unknown): DetailPortail {
   const t = ticketDe(brut);
   const liste = (brut as { SupportRequestMessages: Record<string, unknown> }).SupportRequestMessages.SupportRequestMessages;
-  if (liste !== null && liste !== undefined && !Array.isArray(liste)) throw forme();
+  if (liste !== null && liste !== undefined && !Array.isArray(liste)) throw forme('detail.messages', liste);
   let dernier: { id: number; le: Date; auteur: 'futurlog' | 'marchand' } | null = null;
   for (const m of liste ?? []) {
-    if (!estObjet(m) || !estObjet(m.User) || typeof m.User.IsLogisticProvider !== 'boolean') throw forme();
+    if (!estObjet(m)) throw forme('detail.message', m);
+    if (!estObjet(m.User) || typeof m.User.IsLogisticProvider !== 'boolean') throw forme(`detail.message.User(message=${apercu(m)})`, estObjet(m.User) ? m.User.IsLogisticProvider : m.User);
     if (m.Public === false) continue;
-    const x = { id: entierPositif(m.Id), le: datePortail(m.CreatedAt), auteur: m.User.IsLogisticProvider ? 'futurlog' as const : 'marchand' as const };
+    const x = { id: entierPositif(m.Id, 'detail.message.Id'), le: datePortail(m.CreatedAt, 'detail.message.CreatedAt'), auteur: m.User.IsLogisticProvider ? 'futurlog' as const : 'marchand' as const };
     if (dernier === null || x.le.getTime() > dernier.le.getTime() || (x.le.getTime() === dernier.le.getTime() && x.id > dernier.id)) dernier = x;
   }
   return {
@@ -157,11 +174,11 @@ async function appeler(config: ConfigPortail, url: string, init: RequestInit): P
   }
 }
 
-async function json(res: Response): Promise<unknown> {
+async function json(res: Response, lieu: string): Promise<unknown> {
   try {
     return await res.json();
   } catch {
-    throw forme();
+    throw new ErreurPortail('forme_inattendue', `${lieu}=pas_du_json(${(res.headers.get('content-type') ?? 'sans_type').split(';')[0]!.slice(0, 40)})`);
   }
 }
 
@@ -192,10 +209,10 @@ export async function decouvrirMarchand(config: ConfigPortail, s: Session): Prom
   const res = await appeler(config, `${base(config)}/api/Merchant/GetAll?isTest=false`, { method: 'GET', headers: { Accept: 'application/json', IsTest: 'false', Cookie: s.cookie } });
   if (res.status === 401 || res.status === 403 || (res.status >= 300 && res.status < 400)) throw new ErreurPortail('session_expiree');
   if (!res.ok) throw new ErreurPortail(`HTTP_${res.status}`);
-  const corps = await json(res);
-  if (!estObjet(corps)) throw forme();
+  const corps = await json(res, 'marchands');
+  if (!estObjet(corps)) throw forme('marchands', corps);
   if (corps.Error !== undefined && corps.Error !== null) throw new ErreurPortail('refus');
-  if (!Array.isArray(corps.Data)) throw forme();
+  if (!Array.isArray(corps.Data)) throw forme(`marchands.Data(racine=${apercu(corps)})`, corps.Data);
   const marchands = corps.Data.filter(estObjet);
   const code = config.codeMarchand?.trim() || null;
   const avecCode = marchands.filter((m) => typeof m.Code === 'string');
@@ -207,14 +224,14 @@ export async function decouvrirMarchand(config: ConfigPortail, s: Session): Prom
 }
 
 // Lecture de données : 401, 403 ou redirection (page de connexion) : session expirée ; `Error` non nul : refus ; sinon `Data`.
-async function lireDonnees(config: ConfigPortail, url: string, init: RequestInit): Promise<unknown> {
+async function lireDonnees(config: ConfigPortail, url: string, init: RequestInit, lieu: string): Promise<unknown> {
   const res = await appeler(config, url, init);
   if (res.status === 401 || res.status === 403 || (res.status >= 300 && res.status < 400)) throw new ErreurPortail('session_expiree');
   if (!res.ok) throw new ErreurPortail(`HTTP_${res.status}`);
-  const corps = await json(res);
-  if (!estObjet(corps)) throw forme();
+  const corps = await json(res, lieu);
+  if (!estObjet(corps)) throw forme(lieu, corps);
   if (corps.Error !== undefined && corps.Error !== null) throw new ErreurPortail('refus');
-  if (!estObjet(corps.Data)) throw forme();
+  if (!estObjet(corps.Data)) throw forme(`${lieu}.Data(racine=${apercu(corps)})`, corps.Data);
   return corps.Data;
 }
 
@@ -228,9 +245,9 @@ export async function listerTickets(config: ConfigPortail, s: Session, pagesMax:
     const data = await lireDonnees(config, url, {
       method: 'POST', headers: entetes(config, s, true),
       body: JSON.stringify({ Keywords: null, Limit: LIMITE_PAGE_PORTAIL, Page: page, Reference: null, SortOrder: null, Status: 'all', Subject: null }),
-    }) as Record<string, unknown>;
-    if (!Array.isArray(data.SupportRequests)) throw forme();
-    total = entierPositif(data.TotalRequests);
+    }, 'liste') as Record<string, unknown>;
+    if (!Array.isArray(data.SupportRequests)) throw forme(`liste.SupportRequests(data=${apercu(data)})`, data.SupportRequests);
+    total = entierPositif(data.TotalRequests, `liste.TotalRequests(data=${apercu(data)})`);
     for (const t of data.SupportRequests) tickets.push(ticketDe(t));
     if (data.SupportRequests.length < LIMITE_PAGE_PORTAIL || tickets.length >= total) break;
   }
@@ -240,8 +257,8 @@ export async function listerTickets(config: ConfigPortail, s: Session, pagesMax:
 
 export async function lireTicket(config: ConfigPortail, s: Session, ticket: string): Promise<DetailPortail> {
   if (!/^\d{1,12}$/.test(ticket)) throw new ErreurPortail('config_invalide');
-  const data = await lireDonnees(config, `${base(config)}/api/SupportRequest/GetById?supportRequestId=${ticket}`, { method: 'GET', headers: entetes(config, s, false) });
+  const data = await lireDonnees(config, `${base(config)}/api/SupportRequest/GetById?supportRequestId=${ticket}`, { method: 'GET', headers: entetes(config, s, false) }, 'detail');
   const d = detailDe(data);
-  if (d.ticket !== ticket) throw forme();
+  if (d.ticket !== ticket) throw forme('detail.Id_different');
   return d;
 }

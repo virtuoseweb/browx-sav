@@ -99,7 +99,9 @@ export async function releverPortail(
     }
     journal(`portail Futurlog : ${JSON.stringify(comptes)}`);
   } catch (e) {
-    // Les tickets déjà écrits le restent ; aucune reconnexion dans ce passage.
+    // Les tickets déjà écrits le restent ; aucune reconnexion dans ce passage. Forme inattendue : le lieu (noms de champs et types, aucune valeur)
+    // et les comptes déjà faits vont au journal pour corriger le connecteur.
+    if (e instanceof ErreurPortail && e.lieu !== null) journal(`portail Futurlog : forme inattendue à ${e.lieu.slice(0, 600)} ; comptes ${JSON.stringify(comptes)}`);
     await panne(codeDe(e));
   }
   return comptes;

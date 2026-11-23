@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { describe, it } from 'node:test';
-import { ErreurPortail, corpsConnexion, datePortail, detailDe, lireTicket, listerTickets, ouvrirSession, ticketDe } from './futurlog-portail.ts';
+import { ErreurPortail, apercu, corpsConnexion, datePortail, detailDe, lireTicket, listerTickets, ouvrirSession, ticketDe } from './futurlog-portail.ts';
 import { SENTINELLES, configDe, elementPortail, fauxPortail, messagePortail } from './faux-portail.test.ts';
 
 const code = (c: string) => (e: unknown): boolean => { assert.ok(e instanceof ErreurPortail, String(e)); assert.equal(e.code, c); return true; };
@@ -145,6 +145,25 @@ describe('portail MyFuturLog : liste et détail', () => {
     await assert.rejects(lireTicket(c, s, '106613'), code('session_expiree'));
     await assert.rejects(lireTicket(c, { cookie: 'session=perime' }, '106613'), code('session_expiree'));
     assert.equal(p.appels.filter((a) => a.chemin === '/api/User/LogIn').length, 1);
+  });
+});
+
+describe('portail MyFuturLog : lieu d\'une forme inattendue', () => {
+  it('aperçu : type, clés et silhouette, jamais une valeur', () => {
+    assert.equal(apercu(null), 'null');
+    assert.equal(apercu(undefined), 'absent');
+    assert.equal(apercu(12), 'entier');
+    assert.equal(apercu('23/11/2026 Sentinelle'), 'texte(21):99/99/9999 aaaaaaaaaa');
+    assert.equal(apercu({ Id: 4, Nom: 'Sentinelle', 'clé avec espace': 1 }), 'objet{Id,Nom}');
+    assert.equal(apercu([{ Id: 4, Nom: 'Sentinelle' }, 2]), 'tableau(2)[objet{Id,Nom}]');
+    assert.ok(!apercu({ a: ['Sentinelle'], b: 'Sentinelle' }).includes('Sentinelle'));
+  });
+  it('une date hors format nomme son champ et sa silhouette', () => {
+    assert.throws(() => ticketDe({ Id: 7, Status: 'open', LinkedReferences: null, CreatedAt: '23/11/2026 10:00', UpdatedAt: '2026-11-23T10:00:00', SupportRequestMessages: { TotalRequestMessages: 1 } }),
+      (e: unknown) => e instanceof ErreurPortail && e.code === 'forme_inattendue' && e.lieu === 'ticket.CreatedAt=texte(16):99/99/9999 99:99');
+  });
+  it('un identifiant en texte nomme son champ', () => {
+    assert.throws(() => ticketDe({ Id: '7' }), (e: unknown) => e instanceof ErreurPortail && e.lieu === 'ticket.Id=texte(1):9');
   });
 });
 
