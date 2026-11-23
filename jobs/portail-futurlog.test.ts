@@ -120,13 +120,13 @@ describe('relevé du portail MyFuturLog par le job, sur base jetable', { skip: U
 
   it(`bornes : au plus ${BORNES_PORTAIL.pages} pages de liste et ${BORNES_PORTAIL.details} détails par relevé ; le reste compté reporté`, async () => {
     await ouvrirPortail();
-    const p = fauxPortail({ liste: Array.from({ length: 60 }, (_, i) => elementPortail(107000 + i)) });
+    const p = fauxPortail({ liste: Array.from({ length: BORNES_PORTAIL.pages * 10 + 10 }, (_, i) => elementPortail(107000 + i)) });
     const c = await releverPortail(base.db, configDe(p.fetch), T, muet);
     assert.equal(p.appels.filter((a) => a.chemin === '/api/SupportRequest/GetAllSupportRequests').length, BORNES_PORTAIL.pages);
     assert.equal(c.portail_futurlog_details, BORNES_PORTAIL.details);
-    assert.equal(c.portail_futurlog_listes, 50);
-    assert.equal(c.portail_futurlog_reportes, 10 + (50 - BORNES_PORTAIL.details));
-    assert.equal((await lignes()).length, 50);
+    assert.equal(c.portail_futurlog_listes, BORNES_PORTAIL.pages * 10);
+    assert.equal(c.portail_futurlog_reportes, 10 + (BORNES_PORTAIL.pages * 10 - BORNES_PORTAIL.details));
+    assert.equal((await lignes()).length, BORNES_PORTAIL.pages * 10);
   });
 
   it('configuration lue dans l’environnement : identifiant ou mot de passe absent, vide ou au modèle : null (aucune connexion) ; marchand facultatif', () => {

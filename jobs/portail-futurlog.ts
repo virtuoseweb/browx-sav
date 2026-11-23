@@ -15,7 +15,8 @@ import type { Db } from '../store/db.ts';
 import { CLE_PORTAIL_FUTURLOG, valeurEffective } from '../store/reglages.ts';
 import { alerterPortail, detailsLus, rattachementDuTicket, requeteEcrireReleve } from '../store/tickets-portail.ts';
 
-export const BORNES_PORTAIL = { pages: 5, details: 30 } as const;
+// 20 pages de 10 : le premier relevé réel (2026-11-23) annonçait 73 tickets, dont 23 hors des 5 pages d'alors, jamais lus.
+export const BORNES_PORTAIL = { pages: 20, details: 30 } as const;
 // Variables du portail passées au job du passage (.github/workflows/passage.yml), hors de la liste exigée par lireConfig.
 export const VARIABLES_PORTAIL = ['FUTURLOG_PORTAIL_URL', 'FUTURLOG_PORTAIL_LOGIN', 'FUTURLOG_PORTAIL_MOT_DE_PASSE', 'FUTURLOG_PORTAIL_MARCHAND_ID'] as const;
 
