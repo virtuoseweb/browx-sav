@@ -203,17 +203,21 @@ function entetes(config: ConfigPortail, s: Session, avecCorps: boolean): Record<
 }
 
 // Marchand du compte, quand FUTURLOG_PORTAIL_MARCHAND_ID est absent (Simon, 2026-11-23) : `GET /api/Merchant/GetAll?isTest=false` après la connexion.
-// FORME NON RELEVÉE (hypothèse : `{ Data: [{ Id, Code, ... }], Error }`). Choix : le marchand dont le code (`Code`) égale FUTURLOG_MERCHANT_CODE si un
+// Choix : le marchand dont le code (`Code`) égale FUTURLOG_MERCHANT_CODE si un
 // code est donné et que les marchands en portent un ; sinon l'unique marchand ; sinon `marchand_introuvable` (jamais un marchand deviné). Rend l'Id.
 export async function decouvrirMarchand(config: ConfigPortail, s: Session): Promise<string> {
   const res = await appeler(config, `${base(config)}/api/Merchant/GetAll?isTest=false`, { method: 'GET', headers: { Accept: 'application/json', IsTest: 'false', Cookie: s.cookie } });
   if (res.status === 401 || res.status === 403 || (res.status >= 300 && res.status < 400)) throw new ErreurPortail('session_expiree');
   if (!res.ok) throw new ErreurPortail(`HTTP_${res.status}`);
   const corps = await json(res, 'marchands');
-  if (!estObjet(corps)) throw forme('marchands', corps);
-  if (corps.Error !== undefined && corps.Error !== null) throw new ErreurPortail('refus');
-  if (!Array.isArray(corps.Data)) throw forme(`marchands.Data(racine=${apercu(corps)})`, corps.Data);
-  const marchands = corps.Data.filter(estObjet);
+  // Forme relevée le 2026-11-23 (premier relevé réel) : un tableau nu `[{ Id, Code, ... }]`. L'enveloppe `{ Data, Error }` reste acceptée.
+  let liste: unknown = corps;
+  if (estObjet(corps)) {
+    if (corps.Error !== undefined && corps.Error !== null) throw new ErreurPortail('refus');
+    liste = corps.Data;
+  }
+  if (!Array.isArray(liste)) throw forme('marchands', corps);
+  const marchands = liste.filter(estObjet);
   const code = config.codeMarchand?.trim() || null;
   const avecCode = marchands.filter((m) => typeof m.Code === 'string');
   const retenus = code !== null && avecCode.length > 0 ? avecCode.filter((m) => m.Code === code) : marchands;
