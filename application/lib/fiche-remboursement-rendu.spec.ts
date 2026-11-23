@@ -295,3 +295,44 @@ describe('vues : liste, bloc d’une demande, lien d’Aujourd’hui', () => {
     for (const n of [1, 2, null]) assert.deepEqual(trouverMotsInterdits(texte(lien(n))), []);
   });
 });
+
+// PD-REMBOURSEMENT-AUTO (2026-11-23) : la fiche dit en une ligne si elle sera remboursée automatiquement, si elle attend une confirmation, ou si elle
+// est bloquée faute de limite ; même règle que l'exécuteur (lib/gestes-ecran.ts modeRemboursement et plafondNonFixe).
+describe('état du remboursement d’une fiche ouverte', () => {
+  const etat = (html: string): string | null => /data-etat-remboursement="([a-z]+)"/.exec(html)?.[1] ?? null;
+  const pe = fiche({ regle: 'produit_endommage', montantProposeCentimes: 2500 });
+  it('service seul : « Sera remboursé automatiquement » ; à confirmer ou une personne : « Attend une confirmation » ; limite absente : « Bloqué »', () => {
+    const auto = rendre(props(pe, { mode: 'service_seul' }));
+    assert.equal(etat(auto), 'auto');
+    assert.ok(texte(auto).includes(REMBOURSEMENT.etatDuRemboursement.auto));
+    for (const mode of ['service_au_clic', 'personne'] as const) {
+      const h = rendre(props(pe, { mode }));
+      assert.equal(etat(h), 'confirmation', mode);
+      assert.ok(texte(h).includes(REMBOURSEMENT.etatDuRemboursement.confirmation), mode);
+    }
+    const bloque = rendre(props(pe, { mode: 'service_au_clic', plafondNonFixe: true }));
+    assert.equal(etat(bloque), 'bloque');
+    assert.ok(texte(bloque).includes(REMBOURSEMENT.etatDuRemboursement.bloque));
+    assert.ok(!texte(bloque).includes(REMBOURSEMENT.etatDuRemboursement.auto));
+  });
+  it('validée : même ligne ; fiche close, en cours, d’essai : aucune ligne ; fiche rendue : jamais « Bloqué »', () => {
+    assert.equal(etat(rendre(props(fiche({ ...pe, etat: 'a_faire_shopify', valideePar: 'myriam@exemple.test', valideeLe: T }), { mode: 'service_seul' }))), 'auto');
+    for (const e of ['faite', 'refusee', 'sans_objet', 'rembourse_en_cours', 'ambigu'] as const) assert.equal(etat(rendre(props(fiche({ ...pe, etat: e, faiteLe: T, refuseeLe: T, sansObjetLe: T }), { mode: 'service_seul' }))), null, e);
+    assert.equal(etat(rendre(props(fiche({ ...pe, simulee: true }), { mode: 'service_seul' }))), null);
+    assert.equal(etat(rendre(props(pe, { mode: 'rendue', rendue: 'a_la_main_plafond_vide', plafondNonFixe: true }))), 'confirmation');
+    assert.equal(etat(rendre(props({ ...pe, montantProposeCentimes: null }, { mode: 'service_seul' }))), 'confirmation', 'sans montant, jamais « automatiquement »');
+  });
+  it('phrases sans mot interdit ; raison de la commande annulée depuis la fiche nommée', () => {
+    for (const t of Object.values(REMBOURSEMENT.etatDuRemboursement)) assert.deepEqual(trouverMotsInterdits(t).map((m) => m.mot), [], t);
+    assert.ok(REMBOURSEMENT.rendueDe.a_la_main_commande_annulee !== undefined);
+    assert.ok(texte(rendre(props(pe, { mode: 'rendue', rendue: 'a_la_main_commande_annulee' }))).includes(REMBOURSEMENT.rendueDe.a_la_main_commande_annulee!));
+  });
+});
+describe('PD-REMBOURSEMENT-AUTO, câblage des deux pages (lecture de source : les pages ne sont pas rendues ici)', () => {
+  it('Remboursements et dossier passent à la fiche le plafondNonFixe lu par modesDesFiches', () => {
+    for (const chemin of ['../app/(app)/remboursements/page.tsx', '../app/(app)/dossiers/[id]/page.tsx']) {
+      const src = readFileSync(new URL(chemin, import.meta.url), 'utf8');
+      assert.match(src, /plafondNonFixe=\{modes\.get\(f\.id\)\?\.plafondNonFixe \?\? false\}/, chemin);
+    }
+  });
+});

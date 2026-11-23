@@ -155,6 +155,7 @@ const COMPLETS: Record<string, string> = {
   remboursement_regle_non_executable: 'Remboursement à faire à la main : cas pas pris en charge par le service',
   remboursement_montant_absent: 'Remboursement à faire à la main : montant pas fixé',
   remboursement_non_annulee: 'Remboursement à faire à la main : commande pas annulée',
+  remboursement_commande_annulee: 'Remboursement à faire à la main : commande annulée depuis la fiche',
   remboursement_non_payee: 'Remboursement à faire à la main : commande pas payée',
   remboursement_non_remboursable: 'Remboursement à faire à la main : paiement non remboursable',
   remboursement_devise: 'Remboursement à faire à la main : monnaie inattendue',

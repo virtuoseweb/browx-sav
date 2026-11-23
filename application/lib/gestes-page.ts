@@ -3,9 +3,9 @@ import 'server-only';
 // clic de chaque fiche (lib/gestes-ecran.ts clicPermis, la même que l'action serveur), réponse à la cliente rendue depuis la version active du modèle
 // (comme l'exécuteur), et, pour une fiche de remboursement née d'une annulation du service, la réponse T53 et qui rembourse (H13).
 import { DOSSIER_MODELES_APP } from './dossier-modeles.ts';
-import { clicDeFiche, modeRemboursement, parLeService, reglagesClicDe, rendreReponseGeste, reponseDeFiche, suiteAnnulation } from './gestes-ecran.ts';
+import { clicDeFiche, modeRemboursement, parLeService, plafondNonFixe, reglagesClicDe, rendreReponseGeste, reponseDeFiche, suiteAnnulation } from './gestes-ecran.ts';
 import type { ClicPermis, ModeRemboursement, ReglagesClic, ReponseRendue, SuiteAnnulation } from './gestes-ecran.ts';
-import { euros } from '../../core/remboursement.ts';
+import { CONFIRMATION_DE_REGLE, euros } from '../../core/remboursement.ts';
 import type { TypeGeste } from '../../core/gestes.ts';
 import type { Db } from '../../store/db.ts';
 import { reglagesEnvoiManuel } from '../../store/db.ts';
@@ -69,9 +69,11 @@ export async function reponsesT53(db: Lecteur, fiches: readonly FicheLue[], mode
   const source = (code: string) => contenuActif(db, code as never, DOSSIER_MODELES_APP);
   const gestes = await gestesDesFiches(db, fiches);
   for (const f of fiches) {
-    if (f.simulee || f.regle !== 'annulation_avant_expedition' || (f.etat !== 'a_faire_shopify' && f.etat !== 'a_valider')) continue;
+    // Confirmation de la règle (core/remboursement.ts CONFIRMATION_DE_REGLE : T53 pour une annulation, T63 pour un produit endommagé), jamais T53 partout.
+    const code = CONFIRMATION_DE_REGLE[f.regle];
+    if (f.simulee || code === undefined || (f.etat !== 'a_faire_shopify' && f.etat !== 'a_valider')) continue;
     if ((gestes.get(f.id) ?? null) === null && !parLeService(modes?.get(f.id)?.mode ?? 'personne')) continue;
-    m.set(f.id, await rendreReponseGeste({ code: 'T53', quand: 'remboursement' }, f.commande, source, f.montantProposeCentimes === null ? null : euros(f.montantProposeCentimes)));
+    m.set(f.id, await rendreReponseGeste({ code, quand: 'remboursement' }, f.commande, source, f.montantProposeCentimes === null ? null : euros(f.montantProposeCentimes)));
   }
   return m;
 }
@@ -97,7 +99,7 @@ export async function lireVersionApi(db: Lecteur): Promise<{ valeur: string | nu
 
 // Qui rembourse chaque fiche réelle (lib/gestes-ecran.ts modeRemboursement), réglages relus une fois ; lecture en échec : « une personne » (le texte
 // d'avant H13, qui ne promet aucun remboursement par le service).
-export interface ModeDeFiche { mode: ModeRemboursement; detail: string | null }
+export interface ModeDeFiche { mode: ModeRemboursement; detail: string | null; plafondNonFixe?: boolean }
 export async function modesDesFiches(db: Pick<Db, 'select' | 'execute'>, fiches: readonly FicheLue[]): Promise<Map<number, ModeDeFiche>> {
   const m = new Map<number, ModeDeFiche>();
   try {
@@ -109,7 +111,8 @@ export async function modesDesFiches(db: Pick<Db, 'select' | 'execute'>, fiches:
       // `detail` d'une fiche ouverte : rendue à une personne ; sur une fiche close ou en cours, c'est l'issue du service (lue par la fiche elle-même).
       const ouverte = f.etat === 'a_valider' || f.etat === 'a_faire_shopify';
       const detail = ouverte ? s?.detail ?? null : null;
-      m.set(f.id, { mode: modeRemboursement({ gesteId: s?.gesteId ?? null, regle: f.regle, detail, montantProposeCentimes: f.montantProposeCentimes, valideePar: f.valideePar, filConnu: c.filConnu }, r, e, version?.valeur ?? null), detail });
+      const lue = { gesteId: s?.gesteId ?? null, regle: f.regle, detail, montantProposeCentimes: f.montantProposeCentimes, valideePar: f.valideePar, filConnu: c.filConnu };
+      m.set(f.id, { mode: modeRemboursement(lue, r, e, version?.valeur ?? null), detail, plafondNonFixe: ouverte && plafondNonFixe(lue, r, version?.valeur ?? null) });
     }
   } catch {
     for (const f of fiches) m.set(f.id, { mode: 'personne', detail: null });

@@ -3,7 +3,7 @@
 // (position « à confirmer », pas de pause, envois depuis l'application ouverts) et si l'étape a une suite (H13 : aucune preuve ne ferme plus un clic).
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { NUMERO_RENVOI_A_VENIR, clicDeFiche, clicPermis, modeRemboursement, porteAutoOuverte, porteEnCours, reglagesClicDe, rendreReponseGeste, reponseDeFiche, suiteAnnulation } from './gestes-ecran.ts';
+import { NUMERO_RENVOI_A_VENIR, clicDeFiche, clicPermis, modeRemboursement, plafondNonFixe, porteAutoOuverte, porteEnCours, reglagesClicDe, rendreReponseGeste, reponseDeFiche, suiteAnnulation } from './gestes-ecran.ts';
 import type { ReglagesClic } from './gestes-ecran.ts';
 import { sourceFichiers } from '../../core/modeles.ts';
 
@@ -160,6 +160,31 @@ describe('qui rembourse une fiche (H13 §5 : la fiche dit si son clic fait parti
     assert.equal(modeRemboursement({ ...seule, filConnu: false }, large, { ...M, actif: false }, '2026-04'), 'personne', 'conversation ambiguë : une personne');
     assert.equal(modeRemboursement({ ...seule, regle: 'perte_choix' }, large, { ...M, actif: false }, '2026-04'), 'personne', 'règle non exécutable');
     assert.equal(modeRemboursement({ ...LIEE, montantProposeCentimes: 3000 }, r, { ...M, actif: false }, '2026-04'), 'service_seul', 'fiche liée : comme avant le réglage');
+  });
+  // PD-REMBOURSEMENT-AUTO (2026-11-23) : produit endommagé, même règle que l'exécuteur (REGLES_EXECUTABLES), et « bloqué : limite non fixée ».
+  it('produit endommagé : défauts = une personne ; automatique, valeur large, deux limites : service seul ; une limite absente : bloqué', () => {
+    const r = { ...PROD, ...lu({ preuve_refundcreate: 'oui', geste_remboursement: 'auto', envoi_actif: 'oui', mode_cron: 'envoi', remboursement_auto_max_centimes: '5000', remboursement_auto_max_jour_centimes: '9000', remboursement_perimetre: 'fiches_a_montant' }) };
+    const pe = { gesteId: null, regle: 'produit_endommage', montantProposeCentimes: 2500, filConnu: true };
+    assert.equal(modeRemboursement(pe, PROD, M, '2026-04'), 'personne', 'production : jamais le service');
+    assert.equal(modeRemboursement(pe, { ...r, ...lu({ geste_remboursement: 'confirme' }) }, { ...M, actif: false }, '2026-04'), 'personne', 'position par défaut, envois coupés : une personne');
+    assert.equal(modeRemboursement(pe, { ...r, ...lu({ remboursement_perimetre: 'annulations_du_service' }) }, { ...M, actif: false }, '2026-04'), 'personne', 'périmètre par défaut');
+    assert.equal(modeRemboursement(pe, r, { ...M, actif: false }, '2026-04'), 'service_seul');
+    assert.equal(modeRemboursement({ ...pe, montantProposeCentimes: null }, r, { ...M, actif: false }, '2026-04'), 'personne', 'ligne non déductible : aucun montant');
+    assert.equal(modeRemboursement({ ...pe, montantProposeCentimes: 6000 }, r, { ...M, actif: false }, '2026-04'), 'personne', 'au-dessus de la limite, envois coupés');
+    assert.equal(modeRemboursement({ ...pe, montantProposeCentimes: 6000 }, r, M, '2026-04'), 'service_au_clic', 'au-dessus de la limite : attend « Je valide »');
+    assert.equal(plafondNonFixe(pe, r, '2026-04'), false);
+    for (const k of ['remboursement_auto_max_centimes', 'remboursement_auto_max_jour_centimes']) {
+      const sans = { ...r, ...lu({ [k]: 'aucun' }) };
+      assert.equal(plafondNonFixe(pe, sans, '2026-04'), true, k);
+      assert.equal(plafondNonFixe(pe, { ...r, [k]: { effective: null } }, '2026-04'), true, `${k} absent`);
+      assert.notEqual(modeRemboursement(pe, sans, { ...M, actif: false }, '2026-04'), 'service_seul', `${k} : jamais seul sans limite`);
+    }
+    const sans = { ...r, ...lu({ remboursement_auto_max_centimes: 'aucun' }) };
+    assert.equal(plafondNonFixe(pe, { ...sans, ...lu({ geste_remboursement: 'confirme' }) }, '2026-04'), false, 'à confirmer : aucune limite jugée');
+    assert.equal(plafondNonFixe({ ...pe, regle: 'erreur_produit_gardee' }, sans, '2026-04'), false, 'règle non exécutable : une personne, pas « bloqué »');
+    assert.equal(plafondNonFixe({ ...pe, detail: 'a_la_main_plafond_vide' }, sans, '2026-04'), false, 'rendue : la raison est déjà dite');
+    assert.equal(plafondNonFixe({ ...pe, montantProposeCentimes: null }, sans, '2026-04'), false);
+    assert.equal(plafondNonFixe(pe, { ...sans, ...lu({ preuve_refundcreate: 'non' }) }, '2026-04'), false);
   });
   it('reglagesClicDe : une valeur illisible n’ouvre jamais la porte automatique', () => {
     const c = reglagesClicDe('annulation', { geste_annulation: { effective: 'auto' }, envoi_actif: { effective: 'oui' }, mode_cron: { effective: null }, disjoncteur_gestes: { effective: null }, gestes_max_par_jour: { effective: '3' } }, M);

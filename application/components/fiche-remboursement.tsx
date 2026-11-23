@@ -54,13 +54,26 @@ export interface PropsFicheRemboursement {
   // le service seul. Quand le service rembourse, aucune marche à suivre ni « Je l'ai fait dans Shopify » : jamais deux remboursements.
   mode?: ModeRemboursement;
   rendue?: string | null; // code laissé par le service quand il rend la fiche à une personne (mode `rendue`)
+  // PD-REMBOURSEMENT-AUTO : position automatique mais une limite de remboursement manque (lib/gestes-ecran.ts plafondNonFixe) : « Bloqué ».
+  plafondNonFixe?: boolean;
+}
+
+// État du remboursement d'une fiche ouverte, en une ligne (PD-REMBOURSEMENT-AUTO, 2026-11-23) : le service la remboursera seul, elle attend une
+// confirmation (« Je valide » ou « Je l'ai fait dans Shopify »), ou elle est bloquée parce qu'une limite n'est pas fixée. Même règle que l'exécuteur.
+export type EtatDuRemboursement = 'auto' | 'confirmation' | 'bloque';
+export function etatDuRemboursement(f: Pick<FicheLue, 'etat' | 'simulee' | 'montantProposeCentimes'>, mode: ModeRemboursement, plafondNonFixe: boolean): EtatDuRemboursement | null {
+  if (f.simulee || (f.etat !== 'a_valider' && f.etat !== 'a_faire_shopify')) return null;
+  if (mode === 'service_seul' && f.montantProposeCentimes !== null) return 'auto';
+  if (plafondNonFixe && mode !== 'rendue') return 'bloque';
+  return 'confirmation';
 }
 
 // REMBOURSEMENTS-ECRAN-ALLEGE (lot C) : une fiche se lit d'un coup d'œil, la commande en titre (display-sm), son état, pourquoi en une phrase, le
 // montant, puis une seule action principale. Le calcul, ce qui est déjà remboursé, les manques et la source se déplient sous « Le détail du calcul » ;
 // le refus se déplie derrière « Je refuse » ; les gestes rares (annuler ma validation, plus lieu d'être) derrière leur propre bouton.
-export function FicheRemboursement({ f, lienShopify, retour, quand, actions, lienDemande = false, moi = '', admin = false, reponseApres = null, mode = 'personne', rendue = null }: PropsFicheRemboursement) {
+export function FicheRemboursement({ f, lienShopify, retour, quand, actions, lienDemande = false, moi = '', admin = false, reponseApres = null, mode = 'personne', rendue = null, plafondNonFixe = false }: PropsFicheRemboursement) {
   const regle = REMBOURSEMENT.regles[f.regle];
+  const etatRemb = etatDuRemboursement(f, mode, plafondNonFixe);
   const montant = f.montantProposeCentimes === null ? null : euros(f.montantProposeCentimes);
   const idTitre = `titre-remboursement-${f.id}`;
   return (
@@ -71,6 +84,7 @@ export function FicheRemboursement({ f, lienShopify, retour, quand, actions, lie
       </div>
       <p className="marge-nulle" data-pourquoi>{regle.pourquoi}</p>
       <p className="marge-nulle" data-montant={f.montantProposeCentimes ?? ''}><span className="dm-etiquette">{REMBOURSEMENT.montant} : </span><span className="fort">{montant ?? (f.simulee ? REMBOURSEMENT.montantEssai : REMBOURSEMENT.montantAFixer)}</span></p>
+      {etatRemb !== null && <p className={`marge-nulle fort${etatRemb === 'bloque' ? ' message-etat etat-attention' : ''}`} data-etat-remboursement={etatRemb}>{REMBOURSEMENT.etatDuRemboursement[etatRemb]}</p>}
       {lienDemande && <Link href={`/dossiers/${f.dossierId}`} className="caption">{REMBOURSEMENT.voirDemande}</Link>}
       {f.simulee ? <p className="caption secondaire marge-nulle">{REMBOURSEMENT.aideEssais}</p> : <Gestes f={f} lienShopify={lienShopify} retour={retour} quand={quand} actions={actions} montant={montant} moi={moi} admin={admin} reponseApres={reponseApres} mode={mode} rendue={rendue} />}
       <details className="dm-details" data-detail-calcul>

@@ -51,7 +51,7 @@ export default async function PageAConfirmer({ searchParams }: { searchParams: P
   const fiche = (f: FicheLue) => (
     <li key={`r${f.id}`}>
       <FicheRemboursement f={f} lienShopify={lien(f.commande)} retour="/remboursements" quand={(d) => quand(d, maintenant)} actions={ACTIONS} lienDemande moi={moi}
-        admin={role === 'admin'} reponseApres={t53.get(f.id) ?? null} mode={modes.get(f.id)?.mode ?? 'personne'} rendue={modes.get(f.id)?.detail ?? null} />
+        admin={role === 'admin'} reponseApres={t53.get(f.id) ?? null} mode={modes.get(f.id)?.mode ?? 'personne'} rendue={modes.get(f.id)?.detail ?? null} plafondNonFixe={modes.get(f.id)?.plafondNonFixe ?? false} />
     </li>
   );
   const parId = new Map((gestes ?? []).map((x) => [x.g.id, x]));

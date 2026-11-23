@@ -134,7 +134,7 @@ function Remboursements({ fiches, dossierId, retour, maintenant, moi, admin, t53
     <BlocRemboursementsDemande fiches={fiches} retour={retour} fiche={(f) => (
       <li key={f.id}>
         <FicheRemboursement f={f} lienShopify={adresseShopify(handle, { type: 'commande_numero', numero: f.commande })} retour={`/dossiers/${dossierId}`}
-          quand={(d) => quand(d, maintenant)} actions={{ valider: validerRemboursement, refuser: refuserRemboursement, faite: remboursementFait, annuler: annulerValidationRemboursement, sansObjet: remboursementSansObjet }} moi={moi} admin={admin} reponseApres={t53.get(f.id) ?? null} mode={modes.get(f.id)?.mode ?? 'personne'} rendue={modes.get(f.id)?.detail ?? null} />
+          quand={(d) => quand(d, maintenant)} actions={{ valider: validerRemboursement, refuser: refuserRemboursement, faite: remboursementFait, annuler: annulerValidationRemboursement, sansObjet: remboursementSansObjet }} moi={moi} admin={admin} reponseApres={t53.get(f.id) ?? null} mode={modes.get(f.id)?.mode ?? 'personne'} rendue={modes.get(f.id)?.detail ?? null} plafondNonFixe={modes.get(f.id)?.plafondNonFixe ?? false} />
       </li>
     )} />
   );

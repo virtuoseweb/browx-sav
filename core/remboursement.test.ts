@@ -236,10 +236,11 @@ describe('H13 : remboursement par le service (refundCreate), règles pures', () 
     assert.equal(apresAnnulation('PAID'), 'fiche');
     for (const s of ['AUTHORIZED', 'PARTIALLY_REFUNDED', 'PENDING', null]) assert.equal(apresAnnulation(s), 'equipe', String(s));
   });
-  it('états : en cours et ambigu tiennent la commande ; seule l\'annulation avant expédition est exécutable', () => {
+  // Réécrit le 2026-11-23 (PD-REMBOURSEMENT-AUTO, H13) : le produit endommagé est exécutable (montant calculé par le code, core/remboursement-ligne.test.ts).
+  it('états : en cours et ambigu tiennent la commande ; annulation avant expédition et produit endommagé sont exécutables', () => {
     assert.ok(ETATS_FICHE.includes('rembourse_en_cours') && ETATS_FICHE.includes('ambigu'));
     assert.deepEqual([...ETATS_TENANT_LA_COMMANDE], ['a_valider', 'a_faire_shopify', 'rembourse_en_cours', 'ambigu']);
-    assert.deepEqual([...REGLES_EXECUTABLES], ['annulation_avant_expedition']);
+    assert.deepEqual([...REGLES_EXECUTABLES], ['annulation_avant_expedition', 'produit_endommage']);
   });
 
   const OK: EntreeRemboursement = {

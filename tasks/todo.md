@@ -1,5 +1,20 @@
 # Suivi · Brow.X SAV
 
+## Remboursement par règle, fin de la fermeture en dur (PD-REMBOURSEMENT-AUTO, H13, 2026-11-23)
+
+- [x] **Fait** (non commité ; aucun défaut changé, aucun plafond fixé) :
+  - `REGLES_EXECUTABLES` (`core/remboursement.ts`) : annulation avant expédition et `produit_endommage`. Montant d'une règle de ligne calculé par le code (`prixLigneUnique` : une ligne, quantité 1, taxes incluses), recalculé depuis Shopify juste avant l'appel (`jobs/actions.ts` `rembourserUne`) ; écart, commande annulée, déjà remboursée, suggéré plus petit : rien, `a_la_main_<raison>`. Flux coupé : `remboursement_flux_coupe`. Confirmation T63 une fois après le remboursement du service (`CONFIRMATION_DE_REGLE`, `store/remboursements.ts`).
+  - Écran : fiche et page Remboursements disent « Sera remboursé automatiquement », « Attend une confirmation », « Bloqué : aucune limite… » (`plafondNonFixe`, `lib/gestes-ecran.ts`, `modesDesFiches`).
+  - Restées à confirmer (raisons dans `core/remboursement.ts` et `docs/decisions-delegation.md`) : perte, point relais, non retiré revenu, rétractation refusée, erreur de produit gardée, express en retard, sans règle.
+  - Tests : `core/remboursement-ligne.test.ts` (neuf), `jobs/gestes-executeur.test.ts` 96 (fetch bouchonné, mode par le vrai chargeur), `jobs/parcours/produit-defectueux.test.ts` 27, specs écran. Réécrits pour la nouvelle règle : « états… exécutables » de `core/remboursement.test.ts`, `application/lib/actions-reglages.spec.ts`, parcours C et E de `produit-defectueux.test.ts` (fiche remboursée puis T63), montants du harnais (lignes de la commande).
+- **Mesures** : `versionDuRouteur()` `routeur-0280dc9100ec` avant, `routeur-07178486818f` après ; racine 4604 pass ; application 1962 pass ; CI base (préfixe `ra`) 2022 pass sur 112 fichiers, rc 0, `MIN_TOTAL` 2022.
+- [ ] **Non fait, suites nommées** :
+  - `PD-FICHE-EXISTE` : quatre parcours réels essayés (argent avant T16, nouveau fil après fiche refusée, argent entre T16 et photos, seconde photo) : la garde reste inatteignable, chaque fois une garde plus haute arrête avant.
+  - `PD-SECONDE-DEMANDE` : non construite, car elle touche « jamais deux réponses » : il faudrait que G11 (`deux_questions`) admette une seconde question après une pièce reçue, que l'index unique des envois (fil, modèle) admette une seconde T16, et donner à T31 un chemin d'envoi depuis le routeur.
+  - `PD-PREUVE-REFUND-LIVREE` : la preuve du premier `refundCreate` vient d'une commande annulée ; une commande livrée (remboursement de ligne) n'a jamais été appelée.
+  - `PD-PAGE-RENDU` : le câblage `plafondNonFixe` des deux pages n'est gardé que par lecture de source, pas par rendu de la page.
+  - `DOCS-REMBOURSEMENT-ANCIENS` : phrases d'avant H13 (« le service ne rembourse jamais ») encore dans `docs/flux-ou-est-mon-colis.md:179`, `docs/livrables-et-jalons.md:58`, `docs/plan-autonomie-90.md:59`, `docs/flux-retractation.md:74`, `docs/decisions-delegation.md:153` (e-mail 19) ; hors du périmètre de ce lot, non corrigées.
+
 ## Produit défectueux de bout en bout, pays de l'envoi, portail actif (2026-11-23, décisions de Simon du 2026-11-22 et du 2026-11-23)
 
 - [x] **Fait** (non commité) :
@@ -12,8 +27,8 @@
   - `PD-SECONDE-DEMANDE` : une seule demande de vidéo ou de nouvelle photo, puis l'équipe : non construite (H7 G11 `deux_questions`, index (fil, modèle), T31 sans chemin d'envoi du routeur). Le cas va à l'équipe.
   - `PD-FICHE-EXISTE` : la garde « fiche déjà ouverte » de `jobs/actions.ts` (`res !== 'creee'`) n'est atteinte par aucun parcours (la commande est déjà traitée avant) ; mutant survivant.
   - `PD-OMBRE` : l'ombre ne mesure pas la suite (attente simulée sans commande) ; les 21 cas d'ombre s'arrêtent avant T16, cette suite seule n'en traite aucun.
-  - `PD-MONTANT` : prix de la ligne non lu, la fiche ne propose aucun montant ; produit des photos non comparé à la commande ; T63 après la fiche non construite ; renvoi après un produit abîmé non construit (S-R3).
-  - `PD-REMBOURSEMENT-AUTO` : la fiche `produit_endommage` attend toujours une personne, même en position automatique : `REGLES_EXECUTABLES` (`core/remboursement.ts:35`) ne contient que l'annulation avant expédition et le montant est nul (prix de la ligne non lu). Fermeture en dur contraire à H13, à trancher par Simon.
+  - `PD-MONTANT` : prix de la ligne et T63 faits le 2026-11-23 (commande à un seul article) ; reste : produit des photos non comparé à la commande, commande à plusieurs articles sans montant, renvoi après un produit abîmé non construit (S-R3).
+  - ~~`PD-REMBOURSEMENT-AUTO`~~ fait le 2026-11-23 (bloc au-dessus). Avant : la fiche `produit_endommage` attendait toujours une personne, même en position automatique : `REGLES_EXECUTABLES` (`core/remboursement.ts:35`) ne contient que l'annulation avant expédition et le montant est nul (prix de la ligne non lu). Fermeture en dur contraire à H13, à trancher par Simon.
   - `PAYS-TABLE` : `PAYS_LIVRAISON` ne contient que la Suisse ; le mutant « pays en dur » est équivalent tant que la table n'a qu'un pays.
   - `PORTAIL-MARCHAND-FORME` : forme de `GET /api/Merchant/GetAll` supposée, à relever au premier essai réel (avec `PORTAIL-PREMIER-ESSAI`).
 

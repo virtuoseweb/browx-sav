@@ -8,7 +8,8 @@
 import { articlesManquants, articlesRenvoyes, etapeSuivante, porteReponseGeste, reponseDuRenvoi } from '../../core/gestes.ts';
 import type { EtapeGeste, LigneRenvoi, MotifPorte, PositionGeste, ReglagesPorte, TypeGeste } from '../../core/gestes.ts';
 import { ErreurModele, rendreNouveauDe } from '../../core/modeles.ts';
-import { cheminRemboursement, ficheDansLePerimetre, plafondRemboursement, versionApiPermise } from '../../core/remboursement.ts';
+import { cheminRemboursement, ficheDansLePerimetre, plafondRemboursement, REGLES_EXECUTABLES, versionApiPermise } from '../../core/remboursement.ts';
+import type { RegleRemboursement } from '../../core/remboursement.ts';
 import { CLES_PREUVES, CLE_REMBOURSEMENT_PERIMETRE, perimetreRemboursementDeValeur } from '../../core/gestes-positions.ts';
 import type { PerimetreRemboursement } from '../../core/gestes-positions.ts';
 
@@ -72,7 +73,7 @@ export function modeRemboursement(
   if ((f.detail ?? null) !== null) return 'rendue';
   const lie = f.gesteId !== null;
   if (!ficheDansLePerimetre(perimetreAffiche(r), f) || !(f.filConnu ?? lie)) return 'personne';
-  if (f.regle !== 'annulation_avant_expedition' || v('preuve_refundcreate') !== 'oui' || !versionApiPermise(versionApi)) return 'personne';
+  if (!REGLES_EXECUTABLES.includes(f.regle as RegleRemboursement) || v('preuve_refundcreate') !== 'oui' || !versionApiPermise(versionApi)) return 'personne';
   if (f.montantProposeCentimes === null) return 'personne'; // montant absent : l'exécuteur la rend à une personne
   const position = v('geste_remboursement');
   if (position !== 'coupe' && position !== 'confirme' && position !== 'auto') return 'personne';
@@ -93,6 +94,22 @@ export function modeRemboursement(
   if (clic.ouverte && clic.position === 'confirme') return 'service_au_clic';
   if (clic.ouverte && clic.position === 'auto' && dansLesPlafonds) return 'service_seul';
   return 'personne';
+}
+// PD-REMBOURSEMENT-AUTO (2026-11-23) : la fiche dit « bloqué : limite non fixée » quand la position est automatique, que la fiche serait remboursée
+// par le service (règle exécutable, preuve, version d'API, périmètre, conversation sûre, montant ferme), mais qu'une des deux limites (par remboursement,
+// par jour) manque : un plafond absent n'est jamais l'infini (core/remboursement.ts plafondRemboursement, `plafond_vide`), le service ne rembourse
+// pas seul. Même lecture des réglages que modeRemboursement. La fiche rendue (`rendue`) dit déjà pourquoi.
+export function plafondNonFixe(
+  f: { gesteId: number | null; regle: string; detail?: string | null; montantProposeCentimes?: number | null; filConnu?: boolean },
+  r: Readonly<Record<string, { effective: string | null } | undefined>>, versionApi: string | null,
+): boolean {
+  const v = (k: string): string | null => r[k]?.effective ?? null;
+  if ((f.detail ?? null) !== null || v('geste_remboursement') !== 'auto') return false;
+  if (!ficheDansLePerimetre(perimetreAffiche(r), f) || !(f.filConnu ?? f.gesteId !== null)) return false;
+  if (!REGLES_EXECUTABLES.includes(f.regle as RegleRemboursement) || v('preuve_refundcreate') !== 'oui' || !versionApiPermise(versionApi)) return false;
+  if (f.montantProposeCentimes === null) return false;
+  const fixe = (k: string): boolean => { const x = v(k); return x !== null && x !== 'aucun' && /^\d+$/.test(x); };
+  return !fixe('remboursement_auto_max_centimes') || !fixe('remboursement_auto_max_jour_centimes');
 }
 // Revue H13 (M12) : « Ce que je vais faire » d'une annulation suit les réglages lus à l'affichage : qui annule dans Shopify (preuve du premier
 // orderCancel posée : le service ; absente : une personne), et qui rembourse (position du remboursement, même règle que la fiche de remboursement).
@@ -179,7 +196,7 @@ export function clicDeFiche(
 // sur la fiche de remboursement et part seule quand le remboursement est relu dans Shopify (lot X, lib/gestes-page.ts reponsesT53) ; renvoi : T47 au
 // clic (T64 pour le renvoi préparé par le service, lot V2) ; changement d'adresse : T58, montrée pendant l'attente de Futurlog, rendue quand le transporteur est connu (jobs/actions.ts relireTransporteur).
 export type QuandPart = 'clic' | 'constat' | 'remboursement';
-export interface ReponseAttendue { code: 'T54' | 'T58' | 'T47' | 'T64' | 'T53'; quand: QuandPart }
+export interface ReponseAttendue { code: 'T54' | 'T58' | 'T47' | 'T64' | 'T53' | 'T63'; quand: QuandPart }
 export function reponseDeFiche(
   g: { type: TypeGeste; voie: string; etat: string; constat: string | null; simule: boolean; etape?: EtapeGeste | null; confirmePar?: string | null; preparePar?: string | null },
 ): ReponseAttendue | null {

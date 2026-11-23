@@ -495,9 +495,13 @@ export function monde(h: BaseHarnais, s: Scenario): Monde {
     },
     async montants(numero) {
       const a = article('montants', numero);
+      // Lignes de la commande fictive (une par nom, quantité 1), dont la somme fait le sous-total : une commande à plusieurs articles n'a pas de prix de ligne déductible.
+      const noms = commandes.get(numero)?.lignes ?? ['Produit fictif'];
+      const sous = a.totalCentimes - a.portCentimes;
+      const part = Math.floor(sous / noms.length);
       return {
         devise: 'EUR', devisePaiement: 'EUR', devisesLues: ['EUR'], taxesIncluses: true, statutFinancier: relu(a).statutFinancier, totalPaye: a.totalCentimes, sousTotal: a.totalCentimes - a.portCentimes,
-        remises: 0, taxes: 0, dejaRembourse: a.rembourseCentimes, port: a.portCentimes, remboursements: a.rembourseCentimes === 0 ? [] : [{ montant: a.rembourseCentimes }], lignes: [{ total: a.totalCentimes - a.portCentimes }],
+        remises: 0, taxes: 0, dejaRembourse: a.rembourseCentimes, port: a.portCentimes, remboursements: a.rembourseCentimes === 0 ? [] : [{ montant: a.rembourseCentimes }], lignes: noms.map((_, i) => ({ total: i === 0 ? sous - part * (noms.length - 1) : part, quantite: 1 })),
       } satisfies LectureMontants;
     },
     async resultatAnnulation(resultat) {

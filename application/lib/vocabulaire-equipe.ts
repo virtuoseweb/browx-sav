@@ -463,7 +463,7 @@ export const MOTIFS_EQUIPE: Record<string, string> = {
   reponse_attente_suite_equipe: 'Réponse d\'attente envoyée : à vous de répondre à la cliente',
   // Lot 6 (2026-11-16) : produit défectueux (T16) et partenariat (T18) que le service laisse à l'équipe.
   photos_produit_recues: 'Photos du produit défectueux reçues : à regarder',
-  photos_defaut_visibles: 'Photos du produit défectueux lues, défaut visible : remboursement à confirmer',
+  photos_defaut_visibles: 'Photos du produit défectueux lues, défaut visible : remboursement préparé',
   defaut_decision_demandee: 'Produit défectueux, retour ou remboursement demandé : à votre équipe de décider',
   defaut_non_visible: 'Produit défectueux, dommage non affirmé (usage, doute, emballage) : à regarder',
   produit_defectueux_non_livre: 'Produit défectueux, commande pas encore livrée : à vérifier',
@@ -1919,6 +1919,12 @@ export const REMBOURSEMENT = {
   sansLien: 'Cherchez la commande par son numéro dans Shopify.',
   fait: 'Je l’ai fait dans Shopify',
   rienNePart: 'Valider ne rembourse rien : c’est vous qui remboursez dans Shopify.',
+  // PD-REMBOURSEMENT-AUTO : état du remboursement d'une fiche ouverte, en une ligne (components/fiche-remboursement.tsx etatDuRemboursement).
+  etatDuRemboursement: {
+    auto: 'Sera remboursé automatiquement',
+    confirmation: 'Attend une confirmation',
+    bloque: 'Bloqué : aucune limite de remboursement fixée dans Réglages, le service ne rembourse pas seul',
+  },
   // H13 : le service rembourse lui-même une fiche née de son annulation, quand Simon a posé la preuve et les plafonds (lib/gestes-ecran.ts modeRemboursement).
   serviceAuClic: (montant: string) => `Après votre clic, le service rembourse ${montant} dans Shopify, une seule fois, sans rien faire d’autre. Juste avant, il relit la commande : au moindre écart, rien n’est remboursé et la fiche vous revient.`,
   serviceSeul: (montant: string) => `Le service rembourse ${montant} dans Shopify seul, une seule fois, au prochain créneau ou dès que la limite du jour le permet. Juste avant, il relit la commande : au moindre écart, la fiche vous revient. Vous pouvez le refuser ou le clore avant.`,
@@ -1936,7 +1942,8 @@ export const REMBOURSEMENT = {
     a_la_main_non_remboursable: 'Shopify ne permet pas de la rembourser',
     a_la_main_devise: 'la cliente a payé dans une autre devise que l’euro',
     a_la_main_montant_absent: 'le montant n’a pas pu être fixé',
-    a_la_main_regle_non_executable: 'ce remboursement n’est pas une annulation avant expédition',
+    a_la_main_regle_non_executable: 'ce cas de remboursement n’est pas pris en charge par le service',
+    a_la_main_commande_annulee: 'la commande a été annulée dans Shopify depuis la fiche',
     a_la_main_plafond_vide: 'aucune limite de remboursement n’est posée pour le service',
     a_la_main_plafond_depasse: 'le montant dépasse la limite de remboursement fixée pour le service',
   } as Readonly<Record<string, string>>,

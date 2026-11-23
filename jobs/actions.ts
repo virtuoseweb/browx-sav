@@ -61,7 +61,7 @@ import { estCodeRelance } from '../core/conversation.ts';
 import { CLES_PREUVES, CLE_DISJONCTEUR_GESTES, CLE_GESTE_REMBOURSEMENT, CLE_REMBOURSEMENT_PERIMETRE, disjoncteurGestesOuvert, perimetreRemboursementDeValeur, plafondActionDeValeur, preuveDeValeur } from '../core/gestes-positions.ts';
 import type { PerimetreRemboursement } from '../core/gestes-positions.ts';
 import { gesteDeDecision, ficheDeDecision, MOTIF_PHOTOS_DEFAUT_VISIBLES, renvoiDeDecision } from '../core/preparation.ts';
-import { apresAnnulation, cheminRemboursement, euros, ficheDansLePerimetre, montantShopify, montantsPourFiche, REFUS_PLAFOND_DURABLES, remboursementPermis } from '../core/remboursement.ts';
+import { apresAnnulation, cheminRemboursement, CONFIRMATION_DE_REGLE, euros, FLUX_DE_REGLE, ficheDansLePerimetre, montantPropose, montantShopify, montantsPourFiche, REFUS_PLAFOND_DURABLES, remboursementPermis } from '../core/remboursement.ts';
 import type { CheminRemboursement } from '../core/remboursement.ts';
 import type { LectureMontants, MontantsLus, RefusRemboursement, RegleRemboursement } from '../core/remboursement.ts';
 import { ErreurArgumentEcriture, annulerCommande, centimesDe, chercherRenvoi, creerRenvoi, lireCommandeGeste, lireRemboursement, lireResultatAnnulation, rembourser } from '../connectors/shopify-ecriture.ts';
@@ -126,7 +126,8 @@ import { analyserFil, dernierRemerciementSeul, derniereDate, estAdresseBrowX, es
 import { COMMANDE_EN_PREPARATION_MAX_JO, ETATS_COLIS_TROP_TARD, IMMOBILE_N_JO, RECENT_N_JO } from '../core/route.ts';
 import { numeroDuCas, rendreTicketSimule, variablesMessage } from './brouillons.ts';
 import type { ContexteDecision } from './passage.ts';
-import { brouillonsOuverts, codesValides, manqueParLignesOuvert, moteurEnvoiOuvert, renvoiSurManqueOuvert, sourceModelesReelle } from '../store/modeles.ts';
+import { FLUX } from '../core/flux.ts';
+import { brouillonsOuverts, codesValides, fluxCoupes, manqueParLignesOuvert, moteurEnvoiOuvert, renvoiSurManqueOuvert, sourceModelesReelle } from '../store/modeles.ts';
 import { compteurBase, corpsReponseBase, empreinteEntrees, gardesEnvoiBase, sujetReserveEquipe, traiterParLaBase } from '../core/connaissance-reponse.ts';
 import type { CandidateBase, CompteurBase, DepotBase } from '../core/connaissance-reponse.ts';
 import { MODELE_REPONSE_BASE } from '../core/connaissance-reponse.ts';
@@ -387,6 +388,9 @@ export interface ReglagesRemboursement {
   plafondJour: number | null; // remboursement_auto_max_jour_centimes
   versionApi: string | null; // passages.version_api_shopify relue sur la ligne du passage (correction 7), jamais l'environnement
   perimetre: PerimetreRemboursement; // remboursement_perimetre (H13) ; illisible : le défaut étroit (annulations du service)
+  // Flux coupés par leur interrupteur (`marche_<flux>`, écran des flux) ; illisible : tous coupés. Une fiche dont la règle appartient à un flux coupé
+  // (core/remboursement.ts FLUX_DE_REGLE) n'est jamais remboursée par le service. Absent (doublure) : aucun flux coupé.
+  fluxCoupes?: readonly string[];
 }
 // Issue d'une étape, écrite en UNE transaction : ligne ticket, état du geste, exception du fil, réponse planifiée. Rend vrai si le geste a changé
 // (faux : il n'était plus à l'état relu ; le ticket et l'exception sont écrits quand même, la réponse non).
@@ -437,7 +441,7 @@ export interface DepotGestes {
   fichesARembourser(): Promise<FicheAExecuter[]>;
   fichesSansReponse(): Promise<FicheAExecuter[]>;
   ficheDuGeste(gesteId: number): Promise<FicheAExecuter | null>;
-  ficheSansGesteDuFil(filId: string): Promise<FicheAExecuter | null>; // T53 d'une fiche sans geste remboursée par le service (périmètre réglé, H13)
+  ficheSansGesteDuFil(filId: string, code: 'T53' | 'T63'): Promise<FicheAExecuter | null>; // T53 ou T63 d'une fiche sans geste remboursée par le service (périmètre réglé, H13)
   sommeDuJour(maintenant: Date): Promise<number>;
   // `decisionConversation` : conversation sûre d'une fiche sans annulation du service, figée à la réservation (migration 0056) ; null sinon.
   reserverRemboursement(id: number, plafondJour: number | null, maintenant: Date, decisionConversation: number | null): Promise<IssueReservation>;
@@ -477,6 +481,9 @@ const REPONSES_GESTE: Readonly<Record<string, ReponseDeGeste>> = {
 // T53 (H13, H12-T53-PLANIFICATION) : annulation remboursée ; elle part sur le fil du geste d'annulation lié à la fiche, sous la porte du remboursement
 // (« texte vu » : la fiche validée par une personne, ou « Je l'ai fait dans Shopify ») ; montant = hausse relue, jamais le montant proposé.
 const REPONSE_T53: ReponseDeGeste = { code: 'T53', vu: 'remboursement', evenement: (id) => `feu_vert:${id}` };
+// T63 (PD-REMBOURSEMENT-AUTO, 2026-11-23) : produit endommagé remboursé par le service (fiche sans geste, conversation sûre) ; même porte, même montant
+// (hausse relue) et même suite que T53, jamais T53 (« annulée » serait faux). Toujours lue sur la fiche du fil, jamais sur un geste d'annulation.
+const REPONSE_T63: ReponseDeGeste = { code: 'T63', vu: 'remboursement', evenement: (id) => `feu_vert:${id}` };
 // T47 et T48 (H13, fin) : renvoi créé, renvoi expédié. « Texte vu » : le clic « Créer le renvoi » sur la fiche qui montre T47, ou le n° d'un renvoi créé à
 // la main (`renvoi_cree_main`, la fiche montre T47 avec le champ) ; sinon la porte automatique. Variables calculées à l'envoi (envoyerReponsesGestes).
 const REPONSES_RENVOI: readonly [string, ReponseDeGeste & { type: TypeGeste }][] = [
@@ -498,6 +505,7 @@ const REPONSE_PAR_CODE: ReadonlyMap<string, ReponseDeGeste & { type: TypeGeste }
   ['T54', { ...REPONSES_GESTE['ticket_f6:accepte']!, type: 'annulation' as const }],
   ['T58', { ...REPONSES_GESTE['attente_constat_f7:futurlog_fait']!, type: 'adresse' as const }],
   ['T53', { ...REPONSE_T53, type: 'annulation' as const }],
+  ['T63', { ...REPONSE_T63, type: 'annulation' as const }],
   ['T13', REPONSE_T13_TROP_TARD],
   ...REPONSES_RENVOI,
 ]);
@@ -1224,7 +1232,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       // (aucun colis à l'état 1, code inconnu) n'est jamais rendue : annulation avec exception, jamais le code brut à la cliente.
       const transporteurNomme = geste === undefined ? null : nomTransporteur(l.transporteur);
       if (geste !== undefined && geste.code === 'T58' && transporteurNomme === null) return annuler('rendu:transporteur_inconnu');
-      if (geste !== undefined && geste.code === 'T53' && geste.variables?.montant_rembourse === undefined) return annuler('rendu:montant_inconnu');
+      if (geste !== undefined && (geste.code === 'T53' || geste.code === 'T63') && geste.variables?.montant_rembourse === undefined) return annuler('rendu:montant_inconnu');
       // H13, fin : T47 et T48 jamais rendues sans le n° du renvoi (ni T47 sans ses articles, ni T48 sans un lien de suivi conforme).
       if (geste !== undefined && (geste.code === 'T47' || geste.code === 'T48' || geste.code === 'T64') && geste.variables?.numero_commande_renvoi === undefined) return annuler('rendu:renvoi_inconnu');
       if (geste !== undefined && geste.code === 'T47' && geste.variables?.articles_renvoyes === undefined) return annuler('rendu:articles_inconnus');
@@ -2133,6 +2141,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
   // Refus de core/remboursement.ts remboursementPermis lus dans les faits (relecture Shopify) ou dans la fiche : jamais levés par un passage suivant.
   const REFUS_RENDUS_A_UNE_PERSONNE: ReadonlySet<RefusRemboursement> = new Set<RefusRemboursement>([
     'regle_non_executable', 'montant_absent', 'non_annulee', 'non_payee', 'non_remboursable', 'devise', 'deja_rembourse', 'montant_change', 'plusieurs_paiements',
+    'commande_annulee',
   ]);
 
   async function relireRemboursement(g: Gestes, f: FicheAExecuter): Promise<RemboursementRelu | null> {
@@ -2148,6 +2157,10 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
   async function rembourserUne(g: Gestes, r: ReglagesRemboursement, f: FicheAExecuter): Promise<void> {
     // Périmètre réglé, lu AVANT toute lecture dehors (la même règle juge encore dans remboursementPermis) ; une issue inconnue est toujours relue.
     if (f.etat !== 'ambigu' && !ficheDansLePerimetre(r.perimetre, f)) return void compter('remboursement_hors_annulation_du_service');
+    // Interrupteur du flux de la règle (produit endommagé : flux produit_defectueux) : coupé, le service ne rembourse pas ; la fiche attend (une personne
+    // peut la rembourser dans Shopify). Une issue inconnue reste relue : la relecture n'écrit rien dehors.
+    const fluxDeLaRegle = FLUX_DE_REGLE[f.regle];
+    if (f.etat !== 'ambigu' && fluxDeLaRegle !== undefined && (r.fluxCoupes ?? []).includes(fluxDeLaRegle)) return void compter('remboursement_flux_coupe');
     // Issue inconnue d'un passage précédent : relue, jamais rejouée. Avant le test de la conversation : la relecture n'en a pas besoin, et la
     // conversation d'une fiche réservée est figée à la réservation (migration 0056), un second fil rattaché ensuite ne la rend plus muette.
     if (f.etat === 'ambigu') {
@@ -2163,6 +2176,20 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     if (!chemin.ouverte) return void compter(`remboursement_porte_${chemin.motif}`);
     const relu = await relireRemboursement(g, f);
     if (relu === null) return void compter('remboursement_commande_introuvable');
+    // Règle de ligne (produit endommagé) : le montant est recalculé juste avant l'appel, par la même règle qu'à la création de la fiche, sur les montants
+    // relus dans Shopify (jamais sur le message de la cliente) ; lecture en échec : aucun appel, la fiche est relue au passage suivant.
+    let montantRecalculeCentimes: number | null = null;
+    if (f.regle !== 'annulation_avant_expedition') {
+      let lecture: LectureMontants | null;
+      try {
+        lecture = await g.outils.montants(f.commande);
+      } catch (e) {
+        if (e instanceof ErreurAuthShopify) throw e;
+        return void compter('remboursement_lecture_montants_en_echec');
+      }
+      if (lecture === null) return void compter('remboursement_commande_introuvable');
+      montantRecalculeCentimes = montantPropose(f.regle, montantsPourFiche(lecture, f.dejaRembourseCentimes)).centimes;
+    }
     const position = chemin.position;
     const permis = remboursementPermis({
       position, perimetre: r.perimetre, preuve: r.preuve, versionApi: r.versionApi, clicDonne: vu,
@@ -2172,7 +2199,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       },
       relu: {
         annulee: relu.annulee, statutFinancier: relu.statutFinancier, remboursable: relu.remboursable, devisePaiement: relu.devisePaiement,
-        dejaRembourseCentimes: relu.dejaRembourseCentimes, suggereCentimes: relu.suggereCentimes, transactions: relu.transactions,
+        dejaRembourseCentimes: relu.dejaRembourseCentimes, suggereCentimes: relu.suggereCentimes, transactions: relu.transactions, montantRecalculeCentimes,
       },
       plafonds: { parRemboursementCentimes: r.plafondUnite, parJourCentimes: r.plafondJour },
       sommeDuJourCentimes: await g.depot.sommeDuJour(o.outils.horloge()),
@@ -2246,14 +2273,16 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     }
     // T53 (H12-T53-PLANIFICATION) : une fiche née d'une annulation du service, faite (par une personne ou le service) avec une hausse relue, et
     // aucune T53 sur le fil : la réponse est planifiée ; elle part sous la porte du remboursement (envoyerReponsesGestes).
+    // PD-REMBOURSEMENT-AUTO : la confirmation suit la règle (T53 pour une annulation, T63 pour un produit endommagé), jamais un texte faux.
     for (const f of await g.depot.fichesSansReponse()) {
-      if (f.filId === null || f.decisionId === null || f.messageGmail === null) continue;
+      const confirmation = CONFIRMATION_DE_REGLE[f.regle];
+      if (f.filId === null || f.decisionId === null || f.messageGmail === null || confirmation === undefined) continue;
       await g.depot.planifierReponse({
-        passageId: g.passageId, decisionId: f.decisionId, filId: f.filId, messageGmail: f.messageGmail, codeMessage: 'T53' as unknown as CodeMessage,
-        modele: fichierDuModele('T53'), messageId: nouveauMessageId(o.boite), demandeurHache: f.demandeurHache, commande: f.commande, auPlusTot: o.outils.horloge(),
+        passageId: g.passageId, decisionId: f.decisionId, filId: f.filId, messageGmail: f.messageGmail, codeMessage: confirmation as unknown as CodeMessage,
+        modele: fichierDuModele(confirmation), messageId: nouveauMessageId(o.boite), demandeurHache: f.demandeurHache, commande: f.commande, auPlusTot: o.outils.horloge(),
         transporteur: null, colis: null, prenomHache: null,
       });
-      compter('reponse_t53_planifiee');
+      compter(`reponse_${confirmation.toLowerCase()}_planifiee`);
     }
   }
 
@@ -2267,8 +2296,16 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
         break;
       }
       const d = REPONSE_PAR_CODE.get(ligne.codeMessage);
-      // T53 d'une fiche sans geste (périmètre réglé, H13) : la fiche remboursée par le service dont ce fil est la conversation sûre.
-      const ficheSeule = geste === null && d?.vu === 'remboursement' ? await g.depot.ficheSansGesteDuFil(ligne.filId) : null;
+      // T53 ou T63 d'une fiche sans geste (périmètre réglé, H13) : la fiche remboursée par le service dont ce fil est la conversation sûre. T63 n'est
+      // jamais lue sur un geste d'annulation du fil (une annulation se confirme par T53).
+      const confirmationSeule = d?.vu === 'remboursement' && (d.code === 'T53' || d.code === 'T63') && (geste === null || d.code === 'T63') ? d.code : null;
+      const ficheSeule = confirmationSeule === null ? null : await g.depot.ficheSansGesteDuFil(ligne.filId, confirmationSeule);
+      if (ficheSeule === null && d?.code === 'T63') {
+        await o.depot.annulerEtException(ligne.id, 'reponse_sans_geste', exceptionLigne({ ...ligne, actions: [] }, 'envoi_annule_reponse_sans_geste'));
+        compter('exception_envoi');
+        compter('reponse_geste_sans_geste');
+        continue;
+      }
       if (ficheSeule !== null) {
         const f = ficheSeule;
         const montant = f.etat === 'faite' && f.differenceRelueCentimes !== null && f.differenceRelueCentimes > 0 ? euros(f.differenceRelueCentimes) : undefined;
@@ -2916,12 +2953,13 @@ export function depotGestesReel(db: Db, passageId: number, versionRouteur: strin
         plafondJour: await lu('remboursement_auto_max_jour_centimes', (v) => plafondActionDeValeur('remboursement_auto_max_jour_centimes', v), null),
         versionApi: p?.v ?? null,
         perimetre: await lu(CLE_REMBOURSEMENT_PERIMETRE, perimetreRemboursementDeValeur, 'annulations_du_service' as PerimetreRemboursement),
+        fluxCoupes: await fluxCoupes(db).catch(() => [...FLUX]),
       };
     },
     fichesARembourser: () => fichesARembourser(db),
     fichesSansReponse: () => fichesFaitesSansReponse(db),
     ficheDuGeste: (id) => ficheDuGeste(db, id),
-    ficheSansGesteDuFil: (filId) => ficheSansGesteDuFil(db, filId),
+    ficheSansGesteDuFil: (filId, code) => ficheSansGesteDuFil(db, filId, code),
     sommeDuJour: (maintenant) => sommeServiceDuJour(db, debutJourParis(maintenant)),
     reserverRemboursement: (id, plafondJour, maintenant, decisionConversation) => reserverRemboursement(db, {
       id, plafondJourCentimes: plafondJour, debutJour: debutJourParis(maintenant), maintenant, decisionConversation,

@@ -1380,6 +1380,97 @@ describe('exécuteur des gestes de H12 b (lot D) sur base jetable', { skip: URL_
     assert.equal((await base.sql`select count(*)::int n from envois where code_message = 'T53' and fil_id = ${FIL}`)[0]!.n, 1, 'une seule T53 planifiée, sur la seule conversation');
     assert.ok(id > 0);
   });
+  // PD-REMBOURSEMENT-AUTO (2026-11-23) : fiche produit_endommage (prix de la ligne, commande non annulée), par le vrai branchement et un fetch bouchonné.
+  // Défaut du périmètre : aucune requête Shopify ; valeur large : montants relus juste avant, UNE mutation refundCreate au prix de la ligne (25.00), T63
+  // planifiée sur la conversation, jamais T53 ; passages suivants : rien. Commande modifiée entre-temps (second article) : aucune mutation.
+  it('PD-REMBOURSEMENT-AUTO, vrai branchement et fetch bouchonné : produit endommagé, un seul refundCreate au prix de la ligne, T63 ; défaut et commande modifiée : rien', async () => {
+    await reglages(OUVERT_AUTO);
+    await base.sql`update passages set version_api_shopify = '2026-10' where id = ${passageId}`;
+    await base.sql`insert into fiches_remboursement (dossier_id, commande, regle, simulee, montant_propose_centimes, total_paye_centimes, deja_rembourse_centimes, manques, etat)
+      values (${dossierId}, '#15432', 'produit_endommage', false, 2500, 3000, 0, '[]'::jsonb, 'a_valider')`;
+    let rembourseHttp = 0;
+    let lignes = 1;
+    const requetes: string[] = [];
+    const corpsMutations: string[] = [];
+    const origine = globalThis.fetch;
+    globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      const u = String(url instanceof Request ? url.url : url);
+      const corps = typeof init?.body === 'string' ? init.body : String(init?.body ?? '');
+      const j = (x: unknown) => new Response(JSON.stringify(x), { status: 200, headers: { 'content-type': 'application/json' } });
+      if (/oauth2\.googleapis\.com\/token/.test(u)) return j({ access_token: 'jeton-gmail-fictif', expires_in: 3600 });
+      if (/\/admin\/oauth\/access_token/.test(u)) return j({ access_token: 'jeton-shopify-fictif', expires_in: 86399 });
+      requetes.push(`${init?.method ?? 'GET'} ${u}${/mutation/.test(corps) ? ' MUTATION' : ''}`);
+      const graphql = /boutique-fictive\.myshopify\.com\/admin\/api\/[0-9-]+\/graphql\.json$/.test(u);
+      const m = (c: number) => ({ shopMoney: { amount: (c / 100).toFixed(2), currencyCode: 'EUR' } });
+      if (graphql && /refundCreate/.test(corps)) {
+        corpsMutations.push(corps);
+        rembourseHttp += 2500;
+        return j({ data: { refundCreate: { refund: { id: 'gid://shopify/Refund/89', totalRefundedSet: m(2500) }, userErrors: [] } } });
+      }
+      if (graphql && /MontantsCommande/.test(corps)) {
+        const parLigne = Math.floor(2500 / lignes);
+        return j({ data: { orders: { nodes: [{
+          name: '#15432', currencyCode: 'EUR', presentmentCurrencyCode: 'EUR', taxesIncluded: true, displayFinancialStatus: rembourseHttp > 0 ? 'PARTIALLY_REFUNDED' : 'PAID',
+          totalPriceSet: m(3000), subtotalPriceSet: m(2500), totalDiscountsSet: m(0), totalTaxSet: m(417), totalRefundedSet: m(rembourseHttp),
+          shippingLines: { nodes: [{ title: 'Livraison fictive', discountedPriceSet: m(500) }], pageInfo: { hasNextPage: false } },
+          refunds: rembourseHttp > 0 ? [{ createdAt: '2026-11-19T13:00:00Z', totalRefundedSet: m(rembourseHttp) }] : [],
+          lineItems: { nodes: Array.from({ length: lignes }, (_, i) => ({ title: `Produit fictif ${i}`, quantity: 1, discountedTotalSet: m(i === 0 ? 2500 - parLigne * (lignes - 1) : parLigne) })), pageInfo: { hasNextPage: false } },
+        }] } } });
+      }
+      if (graphql && /RemboursementRelu/.test(corps)) {
+        return j({ data: { orders: { nodes: [{
+          id: 'gid://shopify/Order/1', name: '#15432', cancelledAt: null, displayFinancialStatus: rembourseHttp > 0 ? 'PARTIALLY_REFUNDED' : 'PAID', refundable: true,
+          presentmentCurrencyCode: 'EUR', totalRefundedSet: m(rembourseHttp),
+          suggestedRefund: { amountSet: m(3000 - rembourseHttp), suggestedTransactions: [{ gateway: 'shopify_payments', kind: 'SUGGESTED_REFUND', parentTransaction: { id: TRANSACTION }, amountSet: m(3000 - rembourseHttp), maximumRefundableSet: m(3000 - rembourseHttp) }] },
+        }] } } });
+      }
+      return new Response('{}', { status: 400 });
+    }) as typeof fetch;
+    const acces = {
+      boite: BOITE, refreshToken: 'r-fictif', clientId: 'c-fictif', clientSecret: 's-fictif',
+      futurlog: { baseUrl: 'https://futurlog.invalid', merchantCode: 'M', login: 'l', apiKey: 'k' },
+      shopify: { handle: 'boutique-fictive', clientId: 'c', clientSecret: 's', version: '2026-10' },
+    };
+    const mutations = () => requetes.filter((r) => r.endsWith('MUTATION'));
+    const passer = async (n: number) => { for (let i = 0; i < n; i++) await (await ecritureReelle(base.db, acces as any, 'envoi', { passageId, versionRouteur: 'v' })).traiterGestes(); };
+    let modifiee: string[] = [];
+    try {
+      await passer(2);
+      assert.deepEqual(requetes.filter((r) => /myshopify/.test(r)), [], 'périmètre par défaut : aucune requête Shopify');
+      await reglages({ remboursement_perimetre: 'fiches_a_montant' });
+      // L'écran, par le vrai chargeur de la page : « Sera remboursé automatiquement » ; une limite retirée : « Bloqué » (jamais seul).
+      await reglages({ mode_cron: 'envoi' }); // le passage de ce test tourne en envoi ; l'écran lit le mode réglé
+      const [pe] = await base.sql`select id from fiches_remboursement where regle = 'produit_endommage'`;
+      const mode = async () => (await modesDesFiches(base.db, [(await lireFiche(base.db, pe!.id as number))!])).get(pe!.id as number)!;
+      assert.deepEqual(await mode(), { mode: 'service_seul', detail: null, plafondNonFixe: false });
+      await reglages({ remboursement_auto_max_jour_centimes: 'aucun' });
+      assert.equal((await mode()).plafondNonFixe, true);
+      assert.notEqual((await mode()).mode, 'service_seul');
+      await reglages({ remboursement_auto_max_jour_centimes: '10000' });
+      // Commande modifiée depuis la fiche (un second article) : la ligne ne se déduit plus, le montant recalculé diffère : aucune mutation, rendue.
+      lignes = 2;
+      await passer(1);
+      modifiee = [...mutations()];
+      const [rendue] = await base.sql`select etat, detail from fiches_remboursement where regle = 'produit_endommage'`;
+      assert.deepEqual({ ...rendue }, { etat: 'a_valider', detail: 'a_la_main_montant_change' });
+      // Une personne remet la fiche (nouvelle fiche, même commande) : le service la rembourse une fois, au prix de la ligne.
+      await base.sql`update fiches_remboursement set etat = 'sans_objet', sans_objet_par = ${MYRIAM}, sans_objet_le = now() where regle = 'produit_endommage'`;
+      await base.sql`delete from fiches_remboursement where regle = 'produit_endommage'`;
+      await base.sql`insert into fiches_remboursement (dossier_id, commande, regle, simulee, montant_propose_centimes, total_paye_centimes, deja_rembourse_centimes, manques, etat)
+        values (${dossierId}, '#15432', 'produit_endommage', false, 2500, 3000, 0, '[]'::jsonb, 'a_valider')`;
+      lignes = 1;
+      await passer(3);
+    } finally {
+      globalThis.fetch = origine;
+    }
+    assert.deepEqual(modifiee, [], 'commande modifiée : aucune mutation');
+    assert.equal(mutations().length, 1, JSON.stringify(requetes));
+    const v = JSON.parse(corpsMutations[0]!) as { variables: { input: { transactions: { amount: string; kind: string }[]; refundLineItems?: unknown } } };
+    assert.deepEqual(v.variables.input.transactions.map((t) => [t.amount, t.kind]), [['25.00', 'REFUND']], 'prix de la ligne, jamais le total');
+    assert.deepEqual(await fichesR(), ['faite:produit_endommage:-:2500:2500:true:gid://shopify/Refund/89']);
+    const envois = await base.sql`select code_message from envois where fil_id = ${FIL} and code_message in ('T53', 'T63')`;
+    assert.deepEqual(envois.map((e) => e.code_message), ['T63'], 'T63 planifiée une fois, jamais T53');
+  });
   it('H13, preuve d\'orderCancel absente : l\'étape passe à une personne (« Annulez dans Shopify »), aucun appel ; cancelledAt relu ensuite : fait, fiche rattachée', async () => {
     const { preuve_ordercancel_sans_remboursement: _p, ...sansPreuve } = OUVERT_CONFIRME;
     await reglages(sansPreuve);

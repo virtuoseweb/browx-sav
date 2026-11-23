@@ -5,7 +5,7 @@
 // une mise à jour conditionnelle sur l'état attendu : un double clic ou deux personnes en même temps n'écrivent qu'une fois, la seconde lit qui l'a fait.
 import { and, asc, desc, eq, inArray, or, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
-import { constatRelecture, ETATS_OUVERTS, ETATS_TENANT_LA_COMMANDE, montantPropose, motifRefus } from '../core/remboursement.ts';
+import { CODES_CONFIRMATION, CONFIRMATION_DE_REGLE, constatRelecture, ETATS_OUVERTS, ETATS_TENANT_LA_COMMANDE, montantPropose, motifRefus, REGLES_EXECUTABLES } from '../core/remboursement.ts';
 import type { EtatFiche, Manque, MontantsLus, RegleRemboursement } from '../core/remboursement.ts';
 import type { Db } from './db.ts';
 import { decisions, journalReglages } from './schema.ts';
@@ -462,11 +462,19 @@ type LecteurSql = Pick<Db, 'execute'>;
 // rembourserait deux fois pour un seul message, au montant de la première : les deux fiches restent à une personne.
 export const PREFIXES_CLES_EXECUTEUR = ['envoi', 'ticket', 'decision', 'manuel', 'attente', 'geste'] as const;
 const CLE_EXECUTEUR = sql.raw(`'^(${PREFIXES_CLES_EXECUTEUR.join('|')}):'`);
+// Listes SQL tirées des constantes du cœur (jamais recopiées) : règles exécutables, codes de confirmation, code de confirmation de chaque règle.
+const litteral = (v: string): string => {
+  if (!/^[a-z0-9_]{1,60}$/i.test(v)) throw new Error(`littéral SQL refusé : ${v}`);
+  return `'${v}'`;
+};
+export const SQL_REGLES_EXECUTABLES = sql.raw(`(${REGLES_EXECUTABLES.map(litteral).join(', ')})`);
+const SQL_CODES_CONFIRMATION = sql.raw(`(${CODES_CONFIRMATION.map(litteral).join(', ')})`);
+const SQL_CONFIRMATION_DE_LA_FICHE = sql.raw(`(case f.regle ${Object.entries(CONFIRMATION_DE_REGLE).map(([r, c]) => `when ${litteral(r)} then ${litteral(c!)}`).join(' ')} end)`);
 const FIL_DE_FICHE = sql`left join lateral (
       select u.fil_id from (
         select min(df.fil_id) as fil_id from dossiers_fils df where df.dossier_id = f.dossier_id and f.geste_id is null and f.decision_conversation_id is null having count(*) = 1
       ) u
-      where f.faite_par_service or (not exists (select 1 from envois e where e.fil_id = u.fil_id and e.code_message = 'T53')
+      where f.faite_par_service or (not exists (select 1 from envois e where e.fil_id = u.fil_id and e.code_message in ${SQL_CODES_CONFIRMATION})
         and not exists (select 1 from fiches_remboursement o
           left join gestes og on og.id = o.geste_id
           left join decisions od on od.id = o.decision_conversation_id
@@ -495,7 +503,7 @@ async function fichesAvecGeste(db: LecteurSql, condition: ReturnType<typeof sql>
 // Une fiche ouverte qui porte un `detail` a été rendue à une personne (rendreFicheAUnePersonne, ou refus sûr de refundCreate) : le service ne la
 // reprend plus jamais, une personne la rembourse dans Shopify (« Je l'ai fait » rendu par l'écran, lib/gestes-ecran.ts modeRemboursement).
 export function fichesARembourser(db: LecteurSql): Promise<FicheAExecuter[]> {
-  return fichesAvecGeste(db, sql`(f.etat = 'ambigu' or (f.etat in ('a_valider', 'a_faire_shopify') and f.detail is null)) and f.regle in ('annulation_avant_expedition')`);
+  return fichesAvecGeste(db, sql`(f.etat = 'ambigu' or (f.etat in ('a_valider', 'a_faire_shopify') and f.detail is null)) and f.regle in ${SQL_REGLES_EXECUTABLES}`);
 }
 // Revue de H13 : la relecture juste avant refundCreate refuse pour une raison qui ne passera pas seule (montant changé, plusieurs paiements, déjà
 // remboursé, devise…) : la fiche est rendue à une personne, marquée par son code (`a_la_main_<code>`), jamais retentée par le service.
@@ -517,14 +525,16 @@ export function fichesRembourseEnCours(db: LecteurSql): Promise<FicheAExecuter[]
 export function fichesFaitesSansReponse(db: LecteurSql): Promise<FicheAExecuter[]> {
   return fichesAvecGeste(db, sql`f.etat = 'faite' and f.difference_relue_centimes > 0
     and (f.geste_id is not null or (f.faite_par_service and dd.id is not null))
-    and not exists (select 1 from envois e where e.fil_id = coalesce(g.fil_id, dd.fil_id) and e.code_message = 'T53')`);
+    and f.regle in ${SQL_REGLES_EXECUTABLES}
+    and not exists (select 1 from envois e where e.fil_id = coalesce(g.fil_id, dd.fil_id) and e.code_message = ${SQL_CONFIRMATION_DE_LA_FICHE})`);
 }
 export async function ficheDuGeste(db: LecteurSql, gesteId: number): Promise<FicheAExecuter | null> {
   return (await fichesAvecGeste(db, sql`f.geste_id = ${gesteId}`))[0] ?? null;
 }
 // T53 d'une fiche sans geste (H13, périmètre réglé) : la fiche remboursée par le service dont la conversation sûre est ce fil.
-export async function ficheSansGesteDuFil(db: LecteurSql, filId: string): Promise<FicheAExecuter | null> {
-  return (await fichesAvecGeste(db, sql`f.geste_id is null and f.faite_par_service and dd.fil_id = ${filId}`))[0] ?? null;
+// `code` : la confirmation de la ligne (T53 ou T63) ; seule une fiche dont la règle se confirme par ce code répond (jamais T53 pour un produit endommagé).
+export async function ficheSansGesteDuFil(db: LecteurSql, filId: string, code: 'T53' | 'T63' = 'T53'): Promise<FicheAExecuter | null> {
+  return (await fichesAvecGeste(db, sql`f.geste_id is null and f.faite_par_service and dd.fil_id = ${filId} and ${SQL_CONFIRMATION_DE_LA_FICHE} = ${code}`))[0] ?? null;
 }
 // Écran (lib/gestes-page.ts modesDesFiches) : même définition que l'exécuteur. `filConnu` : la réponse à la cliente a une conversation sûre.
 export async function filsConnusDesFiches(db: LecteurSql, ids: readonly number[]): Promise<Map<number, { filConnu: boolean }>> {

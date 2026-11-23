@@ -326,7 +326,7 @@ function MOTIFS_ACTIONS(): Record<string, string> {
     remboursement_relecture_absente: 'Remboursement non relu : vérifiez dans Shopify',
     remboursement_montant_different: 'Montant remboursé différent : vérifiez dans Shopify',
     remboursement_regle_non_executable: 'Remboursement à faire à la main : règle non prise en charge', remboursement_montant_absent: 'Remboursement à faire à la main : montant pas fixé',
-    remboursement_non_annulee: 'Remboursement à faire à la main : commande pas annulée', remboursement_non_payee: 'Remboursement à faire à la main : commande pas payée',
+    remboursement_non_annulee: 'Remboursement à faire à la main : commande pas annulée', remboursement_commande_annulee: 'Remboursement à faire à la main : commande annulée', remboursement_non_payee: 'Remboursement à faire à la main : commande pas payée',
     remboursement_non_remboursable: 'Remboursement à faire à la main : paiement non remboursable', remboursement_devise: 'Remboursement à faire à la main : devise inattendue',
     remboursement_deja_rembourse: 'Remboursement à faire à la main : déjà en partie remboursée', remboursement_montant_change: 'Remboursement à faire à la main : le montant a changé',
     remboursement_plusieurs_paiements: 'Remboursement à faire à la main : plusieurs paiements',

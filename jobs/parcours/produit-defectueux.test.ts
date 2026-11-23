@@ -1,14 +1,15 @@
 // Parcours « produit défectueux » (PRODUIT-DEFECTUEUX-SUITE, Simon, 2026-11-22 : « construis tous les flux manquants », « pas de validation humaine »),
 // même harnais que les autres parcours : le vrai main, le vrai stockage, une base locale jetable (SAV_TEST_DATABASE_URL). Tout automatique : T16 part
 // (photos demandées), puis la cliente répond avec une photo fictive, lue par le faux Claude (lecture des pièces). Trois suites :
-//   C, photos conformes (produit visible, défaut visible) : décision photos_defaut_visibles, aucun envoi, fiche de remboursement produit_endommage
-//      préparée (registre série 4 : « Photos, puis fiche de la ligne et clic »), jamais remboursée par le service (REGLES_EXECUTABLES) ;
+//   C, photos conformes (produit visible, défaut visible) : décision photos_defaut_visibles, fiche de remboursement produit_endommage (registre série 4 :
+//      « Photos, puis fiche de la ligne et clic ») au prix payé de la ligne ; en tout automatique (position automatique, deux limites, preuve,
+//      périmètre large), le service la rembourse une fois et T63 part une fois (PD-REMBOURSEMENT-AUTO, 2026-11-23) ; défauts : jamais ;
 //   N, défaut non visible : pieces_non_conformes, l'équipe ; aucune seconde demande (H7 G11, index (fil, modèle)) ;
 //   S, santé dans la réponse : veto_sante, urgente, même photos conformes.
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  JOUR_MS, aucunTodoDevenuVert, baseDuHarnais, boutiqueGestes, bilanFinalDesPhases, classement, commande, expedition, message, monde, phase, poser, regler, toutAutomatique,
+  JOUR_MS, aucunTodoDevenuVert, baseDuHarnais, boutiqueGestes, bilanFinalDesPhases, classement, cliquer, commande, expedition, message, monde, phase, poser, regler, toutAutomatique,
 } from './harnais.test.ts';
 import { validerTexteEnVigueur } from '../../store/modeles.ts';
 import { empreinteModele, fichierDuModele, lireMd } from '../../core/modeles.ts';
@@ -33,7 +34,8 @@ const fichesDe = async (h: BaseHarnais, numero: string) => [...await h.sql`selec
   where commande = ${numero} order by id`].map((x) => ({ ...x }));
 
 // Demande initiale (produit cassé, commande livrée à 90, voie 1), puis réponse de la cliente avec une photo, deux heures après T16.
-async function parcours(h: BaseHarnais, ph: string, numero: string, reponse: string, lu: CodesPiece): Promise<{ p: Phase; c: Cas; appelsClaude: () => number }> {
+interface Options { lignes?: string[]; texte?: string; avantPhotos?: (p: Phase) => Promise<void> }
+async function parcours(h: BaseHarnais, ph: string, numero: string, reponse: string, lu: CodesPiece, o: Options = {}): Promise<{ p: Phase; c: Cas; appelsClaude: () => number }> {
   let appels = 0;
   const m = monde(h, {
     permis: ['envoyer', 'creerTicket', 'claude', 'rembourser'], lecturePieces: true,
@@ -44,14 +46,15 @@ async function parcours(h: BaseHarnais, ph: string, numero: string, reponse: str
   });
   const p = phase(h, m);
   const cliente = `defectueux-${ph}@exemple.test`;
-  const texte = `Bonjour, j'ai reçu ma commande ${numero} et le flacon est cassé. Merci`;
+  const texte = o.texte ?? `Bonjour, j'ai reçu ma commande ${numero} et le flacon est cassé. Merci`;
   const c: Cas = {
     fil: `${ph}d0000000000c001`, cliente, id: `pd${ph}1`, texte, sortie: classement({ intention: 'produit_defectueux', numero, passages: [texte] }),
-    commande: commande(`#${numero}`, cliente), expedition: expedition(`#${numero}`, 90, { expedieLe: new Date(Date.now() - 6 * JOUR_MS) }),
+    commande: commande(`#${numero}`, cliente, o.lignes === undefined ? {} : { lignes: o.lignes }), expedition: expedition(`#${numero}`, 90, { expedieLe: new Date(Date.now() - 6 * JOUR_MS) }),
   };
   poser(m, c);
   boutiqueGestes(m, `#${numero}`, { expedition: 'FULFILLED' });
   await p.passer(11);
+  await o.avantPhotos?.(p);
   await h.horloge.avancer(2 * 3_600_000);
   m.classements.push({ texte: reponse, sortie: classement({ intention: 'produit_defectueux', numero, passages: [reponse] }) });
   m.ecrireMessage(c.fil, message({ id: `pd${ph}2`, de: cliente, date: new Date(), texte: reponse, objet: 'Re: Ma commande', piecesJointes: true }));
@@ -78,10 +81,11 @@ describe('parcours produit défectueux sur base jetable', { skip: locale ? false
     before(async () => {
       r = await parcours(h, 'c1', '29301', 'Voici les photos demandées.', codes());
     });
-    it('I : invariants de chaque passage ; T16 partie une seule fois, aucune autre réponse', async () => {
+    // Réécrit le 2026-11-23 (PD-REMBOURSEMENT-AUTO) : en tout automatique, T63 suit le remboursement fait par le service, une seule fois.
+    it('I : invariants de chaque passage ; T16 puis T63, chacune une seule fois', async () => {
       assert.deepEqual(manquantes, []);
       assert.deepEqual(r.p.manquements, []);
-      assert.deepEqual(await envoisDu(h, r.c.fil), [{ code_message: 'T16', statut: 'envoye' }]);
+      assert.deepEqual(await envoisDu(h, r.c.fil), [{ code_message: 'T16', statut: 'envoye' }, { code_message: 'T63', statut: 'envoye' }]);
       assert.deepEqual(r.p.m.tickets, []);
     });
     it('PD C : pièce lue une fois par le faux Claude, décision photos_defaut_visibles sans message', async () => {
@@ -92,9 +96,25 @@ describe('parcours produit défectueux sur base jetable', { skip: locale ? false
         code_message: null,
       });
     });
-    it('PD C : une fiche de remboursement produit_endommage réelle, à valider, sans montant (prix de la ligne non lu), jamais faite par le service', async () => {
-      assert.deepEqual(await fichesDe(h, '#29301'), [{ commande: '#29301', regle: 'produit_endommage', simulee: false, etat: 'a_valider', montant_propose_centimes: null }]);
-      assert.equal(r.p.m.journalAppels.some((a) => a.outil === 'rembourser'), false);
+    // Réécrit le 2026-11-23 (PD-REMBOURSEMENT-AUTO) : avant, « sans montant, jamais faite par le service » (fermeture en dur levée, H13).
+    it('PD C : fiche produit_endommage au prix payé de la ligne (25,00 €, jamais le total ni le port), remboursée une fois par le service, T63 dit le montant relu', async () => {
+      assert.deepEqual(await fichesDe(h, '#29301'), [{ commande: '#29301', regle: 'produit_endommage', simulee: false, etat: 'faite', montant_propose_centimes: 2500 }]);
+      assert.equal(r.p.m.journalAppels.filter((a) => a.outil === 'rembourser').length, 1);
+      assert.equal(r.p.m.boutique.get('#29301')!.rembourseCentimes, 2500);
+      const [f] = await h.sql`select faite_par_service, difference_relue_centimes from fiches_remboursement where commande = '#29301'`;
+      assert.deepEqual({ ...f }, { faite_par_service: true, difference_relue_centimes: 2500 });
+      const t63 = r.p.m.envoyes.filter((e) => e.filId === r.c.fil && /produit endommagé/.test(e.texte));
+      assert.equal(t63.length, 1);
+      assert.match(t63[0]!.texte, /25,00\s€/);
+      assert.doesNotMatch(t63[0]!.texte, /annulée/);
+    });
+    it('PD C : passages suivants : jamais un second remboursement ni une seconde T63 (même commande, même ligne)', async () => {
+      await r.p.passer(16);
+      await h.horloge.avancer(JOUR_MS);
+      await r.p.passer(11);
+      assert.deepEqual(r.p.manquements, []);
+      assert.equal(r.p.m.journalAppels.filter((a) => a.outil === 'rembourser').length, 1);
+      assert.equal((await envoisDu(h, r.c.fil)).filter((e) => e.code_message === 'T63').length, 1);
     });
   });
 
@@ -165,9 +185,11 @@ describe('parcours produit défectueux sur base jetable', { skip: locale ? false
     it('PD E : une seule fiche, aucune réponse de plus ; la seconde décision est à l\'équipe (photos_produit_recues)', async () => {
       assert.deepEqual(r.p.manquements, []);
       assert.equal((await fichesDe(h, '#29305')).length, 1);
-      assert.deepEqual(await envoisDu(h, r.c.fil), [{ code_message: 'T16', statut: 'envoye' }]);
+      assert.equal(r.p.m.journalAppels.filter((a) => a.outil === 'rembourser').length, 1, 'un seul remboursement');
+      assert.deepEqual(await envoisDu(h, r.c.fil), [{ code_message: 'T16', statut: 'envoye' }, { code_message: 'T63', statut: 'envoye' }]);
       const d = await decisionsDu(h, r.c.fil);
-      assert.deepEqual({ route: d.at(-1)!.route, motif: d.at(-1)!.motif }, { route: 'exception', motif: 'photos_produit_recues' });
+      // Réécrit le 2026-11-23 : la conversation est close par T63 (remboursement fait) ; la seconde photo est une pièce non demandée, toujours l'équipe.
+      assert.deepEqual({ route: d.at(-1)!.route, motif: d.at(-1)!.motif }, { route: 'exception', motif: 'piece_jointe_inattendue' });
     });
   });
 
@@ -278,6 +300,165 @@ describe('parcours produit défectueux sur base jetable', { skip: locale ? false
     });
   });
 
-  bilanFinalDesPhases(['veto_sante', 'pieces_non_conformes', 'fiche_produit_endommage_impossible', 'photos_produit_recues', 'commande_deja_traitee', 'piece_jointe_inattendue', 'envoi_annule_rendu:pays_change']);
+  // PD-REMBOURSEMENT-AUTO (2026-11-23) : chaque réglage qui retient le remboursement automatique, par le vrai main et le vrai stockage.
+  const remboursements = (r: Awaited<ReturnType<typeof parcours>>): number => r.p.m.journalAppels.filter((a) => a.outil === 'rembourser').length;
+  const ficheDe = async (numero: string) => (await h.sql`select id, etat, montant_propose_centimes, manques, detail, faite_par_service from fiches_remboursement
+    where commande = ${numero} and not simulee`).map((x) => ({ ...x }))[0];
+  // Une fiche laissée au service serait relue par les mondes suivants (qui ne connaissent pas sa commande) : une fois l'état relevé, elle est marquée
+  // rendue à une personne (`detail`, comme store/remboursements.ts rendreFicheAUnePersonne) ; elle reste ouverte, le service ne la reprend plus.
+  const clore = async (numero: string): Promise<void> => void await h.sql`update fiches_remboursement set detail = 'parcours_rendue_a_une_personne'
+    where commande = ${numero} and etat in ('a_valider', 'a_faire_shopify') and detail is null`;
+
+  describe('P : périmètre par défaut (annulations du service seulement) : fiche au montant, jamais remboursée par le service, aucune T63', () => {
+    let r: Awaited<ReturnType<typeof parcours>>;
+    before(async () => {
+      await toutAutomatique(h, { remboursement_perimetre: 'annulations_du_service' });
+      r = await parcours(h, 'p1', '29311', 'Voici les photos demandées.', codes());
+      f = await ficheDe('#29311');
+      await clore('#29311');
+      await toutAutomatique(h);
+    });
+    let f: Awaited<ReturnType<typeof ficheDe>>;
+    it('PD P : fiche à valider à 25,00 €, aucun refundCreate, seule T16', async () => {
+      assert.deepEqual(r.p.manquements, []);
+      assert.deepEqual({ ...f, id: 0 }, { id: 0, etat: 'a_valider', montant_propose_centimes: 2500, manques: [], detail: null, faite_par_service: false });
+      assert.equal(remboursements(r), 0);
+      assert.deepEqual(await envoisDu(h, r.c.fil), [{ code_message: 'T16', statut: 'envoye' }]);
+    });
+  });
+
+  describe('Q : position par défaut (validé par une personne) : rien sans « Je valide » ; après le clic, un remboursement et T63', () => {
+    let r: Awaited<ReturnType<typeof parcours>>;
+    let avantClic = -1;
+    before(async () => {
+      await toutAutomatique(h, { geste_remboursement: 'confirme' });
+      r = await parcours(h, 'q1', '29312', 'Voici les photos demandées.', codes());
+      avantClic = remboursements(r);
+      const f = await ficheDe('#29312');
+      await cliquer(h, r.p.m, 'validerRemboursement', { id: String(f!.id), confirme: 'oui', retour: '/remboursements' });
+      await r.p.passer(16);
+      await h.horloge.avancer(JOUR_MS);
+      await r.p.passer(11);
+      await toutAutomatique(h);
+    });
+    it('PD Q : aucun refundCreate avant le clic ; après, un seul, la fiche faite par le service, T63 une fois', async () => {
+      assert.deepEqual(r.p.manquements, []);
+      assert.equal(avantClic, 0);
+      assert.equal(remboursements(r), 1);
+      assert.equal((await ficheDe('#29312'))!.etat, 'faite');
+      assert.deepEqual(await envoisDu(h, r.c.fil), [{ code_message: 'T16', statut: 'envoye' }, { code_message: 'T63', statut: 'envoye' }]);
+    });
+  });
+
+  describe('B : une limite absente (par remboursement ou par jour) : jamais d\'exécution seule', () => {
+    for (const [ph, numero, cle] of [['b1', '29313', 'remboursement_auto_max_centimes'], ['b2', '29314', 'remboursement_auto_max_jour_centimes']] as const) {
+      let r: Awaited<ReturnType<typeof parcours>>;
+      before(async () => {
+        // Envois depuis l'application coupés : aucune porte « à confirmer » ne s'ouvre au clic, la fiche revient à une personne.
+        await toutAutomatique(h, { [cle]: 'aucun', envoi_manuel_actif: 'non' });
+        r = await parcours(h, ph, numero, 'Voici les photos demandées.', codes());
+        f = await ficheDe(`#${numero}`);
+        await clore(`#${numero}`);
+        await toutAutomatique(h);
+      });
+      let f: Awaited<ReturnType<typeof ficheDe>>;
+      it(`PD B ${cle} : aucun refundCreate, fiche rendue à une personne (a_la_main_plafond_vide), seule T16`, async () => {
+        assert.deepEqual(r.p.manquements, []);
+        assert.equal(remboursements(r), 0);
+        assert.deepEqual({ etat: f!.etat, detail: f!.detail, montant: f!.montant_propose_centimes }, { etat: 'a_valider', detail: 'a_la_main_plafond_vide', montant: 2500 });
+        assert.deepEqual(await envoisDu(h, r.c.fil), [{ code_message: 'T16', statut: 'envoye' }]);
+      });
+    }
+  });
+
+  describe('D : montant au-dessus de la limite par remboursement : à confirmer, jamais seul', () => {
+    let r: Awaited<ReturnType<typeof parcours>>;
+    before(async () => {
+      await toutAutomatique(h, { remboursement_auto_max_centimes: '2499' });
+      r = await parcours(h, 'd1', '29315', 'Voici les photos demandées.', codes());
+      f = await ficheDe('#29315');
+      await clore('#29315');
+      await toutAutomatique(h);
+    });
+    let f: Awaited<ReturnType<typeof ficheDe>>;
+    it('PD D : aucun refundCreate, la fiche attend « Je valide » (envois depuis l\'application ouverts), seule T16', async () => {
+      assert.deepEqual(r.p.manquements, []);
+      assert.equal(remboursements(r), 0);
+      assert.deepEqual({ etat: f!.etat, detail: f!.detail }, { etat: 'a_valider', detail: null });
+      assert.deepEqual(await envoisDu(h, r.c.fil), [{ code_message: 'T16', statut: 'envoye' }]);
+    });
+  });
+
+  describe('M : commande à deux articles : la ligne en cause ne se déduit pas, aucun montant, une personne', () => {
+    let r: Awaited<ReturnType<typeof parcours>>;
+    before(async () => {
+      r = await parcours(h, 'm1', '29316', 'Voici les photos demandées.', codes(), { lignes: ['Produit fictif', 'Second produit fictif'] });
+      f = await ficheDe('#29316');
+      await clore('#29316');
+    });
+    let f: Awaited<ReturnType<typeof ficheDe>>;
+    it('PD M : fiche sans montant (manque prix_ligne), aucun refundCreate, aucune T63', async () => {
+      assert.deepEqual(r.p.manquements, []);
+      assert.equal(f!.montant_propose_centimes, null);
+      assert.ok((f!.manques as string[]).includes('prix_ligne'), JSON.stringify(f));
+      assert.equal(remboursements(r), 0);
+      assert.deepEqual(await envoisDu(h, r.c.fil), [{ code_message: 'T16', statut: 'envoye' }]);
+    });
+  });
+
+  describe('F : flux produit défectueux coupé après la fiche : rien remboursé ; remis en marche après un remboursement fait dans Shopify : relu, rien', () => {
+    let r: Awaited<ReturnType<typeof parcours>>;
+    let pendantCoupure: { appels: number; etat: unknown } = { appels: -1, etat: null };
+    before(async () => {
+      // La fiche naît et attend (montant au-dessus de la limite, « Je valide » permis) ; puis le flux est coupé et la limite relevée : rien.
+      await toutAutomatique(h, { remboursement_auto_max_centimes: '2499' });
+      r = await parcours(h, 'f1', '29317', 'Voici les photos demandées.', codes());
+      await regler(h, { marche_produit_defectueux: 'arret', remboursement_auto_max_centimes: '5000' });
+      await r.p.passer(16);
+      pendantCoupure = { appels: remboursements(r), etat: (await ficheDe('#29317'))?.etat ?? null };
+      // Une personne rembourse 10,00 € dans Shopify pendant la coupure : la commande a changé depuis la fiche.
+      r.p.m.boutique.get('#29317')!.rembourseCentimes = 1000;
+      await regler(h, { marche_produit_defectueux: 'marche' });
+      await h.horloge.avancer(JOUR_MS);
+      await r.p.passer(11);
+      f = await ficheDe('#29317');
+      await clore('#29317');
+    });
+    let f: Awaited<ReturnType<typeof ficheDe>>;
+    it('PD F : coupé : fiche à valider, aucun refundCreate ; relu après la remise en marche : remboursée en partie, rendue à une personne, toujours aucun refundCreate ni T63', async () => {
+      assert.deepEqual(r.p.manquements, []);
+      assert.deepEqual(pendantCoupure, { appels: 0, etat: 'a_valider' });
+      assert.equal(remboursements(r), 0);
+      assert.equal(f!.detail, 'a_la_main_non_payee', 'remboursée en partie : statut PARTIALLY_REFUNDED relu, rien');
+      assert.deepEqual(await envoisDu(h, r.c.fil), [{ code_message: 'T16', statut: 'envoye' }]);
+    });
+  });
+
+  // PD-FICHE-EXISTE : essai d'un parcours qui atteindrait la garde « fiche déjà ouverte » (jobs/actions.ts, res !== 'creee') : une demande d'argent entre
+  // T16 et les photos ouvrirait une fiche sans_regle avant celle des photos. Le routeur ferme l'attente de T16 dès ce message (reponse_apres_modele) : les
+  // photos ne sont plus la suite de T16, aucune fiche ne naît, jamais deux. La garde reste une défense qu'aucun parcours n'atteint (tasks/todo.md).
+  describe('G : demande d\'argent entre T16 et les photos : l\'équipe, aucune fiche, aucun remboursement', () => {
+    let r: Awaited<ReturnType<typeof parcours>>;
+    before(async () => {
+      r = await parcours(h, 'g1', '29318', 'Voici les photos demandées.', codes(), { avantPhotos: async (p) => {
+        const t = 'Je souhaite être remboursée de ce flacon.';
+        p.m.classements.push({ texte: t, sortie: classement({ intention: 'produit_defectueux', numero: '29318', passages: [t] }) });
+        p.m.ecrireMessage('g1d0000000000c001', message({ id: 'pdg1x', de: 'defectueux-g1@exemple.test', date: new Date(), texte: t, objet: 'Re: Ma commande' }));
+        await h.horloge.avancer(3_600_000);
+        await p.passer(16);
+        await h.horloge.avancer(JOUR_MS);
+        await p.passer(11);
+      } });
+    });
+    it('PD G : reponse_apres_modele puis photos_produit_recues ; aucune fiche, aucun refundCreate, seule T16', async () => {
+      assert.deepEqual(r.p.manquements, []);
+      assert.deepEqual((await decisionsDu(h, r.c.fil)).map((d) => d.motif), ['produit_defectueux_photos', 'reponse_apres_modele', 'photos_produit_recues']);
+      assert.deepEqual(await fichesDe(h, '#29318'), []);
+      assert.equal(remboursements(r), 0);
+      assert.deepEqual(await envoisDu(h, r.c.fil), [{ code_message: 'T16', statut: 'envoye' }]);
+    });
+  });
+
+  bilanFinalDesPhases(['reponse_apres_modele', 'remboursement_plafond_vide', 'remboursement_montant_absent', 'remboursement_non_payee', 'veto_sante', 'pieces_non_conformes', 'fiche_produit_endommage_impossible', 'photos_produit_recues', 'commande_deja_traitee', 'piece_jointe_inattendue', 'envoi_annule_rendu:pays_change']);
   aucunTodoDevenuVert();
 });

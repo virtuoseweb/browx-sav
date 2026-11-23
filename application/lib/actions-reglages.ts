@@ -78,16 +78,16 @@ export interface PerimetreCarte {
 }
 // Libellés des deux valeurs (contrôle de Simon, état de la sous-rangée) ; mots de l'équipe, sans « montant ferme ».
 export const MOTS_PERIMETRE: Readonly<Record<PerimetreRemboursement, string>> = { annulations_du_service: 'Annulations du service', fiches_a_montant: 'Aussi les autres fiches' };
-// Ce que couvre chaque valeur, en mots de l'administration : la seule règle exécutable (core/remboursement.ts REGLES_EXECUTABLES, vérifiée par
+// Ce que couvre chaque valeur, en mots de l'administration : les règles exécutables (core/remboursement.ts REGLES_EXECUTABLES, vérifiée par
 // lib/actions-reglages.spec.ts) et la conversation sûre de l'exécuteur (store/remboursements.ts FIL_DE_FICHE).
 // Le titre de la sous-rangée (« Fiches remboursées par le service ») n'est pas répété dans la phrase.
 export const PHRASES_PERIMETRE: Readonly<Record<PerimetreRemboursement, string>> = {
   annulations_du_service: 'Seulement celles nées d’une annulation qu’il a faite lui-même ; les autres se remboursent à la main dans Shopify.',
-  fiches_a_montant: 'Aussi celles qui ne viennent pas d’une de ses annulations, si la commande est annulée avant l’expédition (seule règle au montant ferme) et si la demande tient en une seule conversation avec la cliente, pour lui écrire ; sinon, une personne rembourse dans Shopify.',
+  fiches_a_montant: 'Aussi celles qui ne viennent pas d’une de ses annulations, quand le montant se calcule seul depuis Shopify (commande annulée avant l’expédition, ou produit endommagé d’une commande à un seul article) et si la demande tient en une seule conversation avec la cliente, pour lui écrire ; sinon, une personne rembourse dans Shopify.',
 };
 const PHRASES_PERIMETRE_EQUIPE: Readonly<Record<PerimetreRemboursement, string>> = {
   annulations_du_service: 'Le service rembourse seulement les commandes qu’il a annulées lui-même ; les autres, vous les remboursez dans Shopify.',
-  fiches_a_montant: 'Le service rembourse aussi les autres commandes annulées avant l’expédition, si la demande tient en une seule conversation avec la cliente ; sinon, vous remboursez dans Shopify.',
+  fiches_a_montant: 'Le service rembourse aussi les autres commandes annulées avant l’expédition, et le produit endommagé d’une commande à un seul article, si la demande tient en une seule conversation avec la cliente ; sinon, vous remboursez dans Shopify.',
 };
 const REMBOURSE_LUI_MEME: readonly CodeCarte[] = ['apres_clic', 'auto', 'auto_plafond_atteint'];
 // Sous-rangée du périmètre dans la vue de l'équipe : seulement quand sa phrase existe (le service rembourse lui-même).

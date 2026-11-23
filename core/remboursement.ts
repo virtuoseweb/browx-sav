@@ -31,8 +31,25 @@ export type EtatFiche = (typeof ETATS_FICHE)[number];
 export const ETATS_OUVERTS: readonly EtatFiche[] = ['a_valider', 'a_faire_shopify'];
 // États qui tiennent la place de la commande (index unique fiches_remboursement_ouverte, migration 0053) : ouverts, plus les deux états du service.
 export const ETATS_TENANT_LA_COMMANDE: readonly EtatFiche[] = ['a_valider', 'a_faire_shopify', 'rembourse_en_cours', 'ambigu'];
-// Seule règle que le service peut rembourser lui-même : son montant vient en entier des faits relus (total payé d'une commande annulée non expédiée).
-export const REGLES_EXECUTABLES: readonly RegleRemboursement[] = ['annulation_avant_expedition'];
+// Règles que le service peut rembourser lui-même (H13, « plus aucune fermeture en dur », PD-REMBOURSEMENT-AUTO du 2026-11-23) : celles dont un chemin du
+// code fait naître la fiche sur des faits relus ET dont le montant se calcule en entier par le code depuis Shopify, relu juste avant l'appel :
+//  - annulation avant expédition : total payé d'une commande annulée non expédiée (né d'une annulation, jobs/actions.ts, ou d'une demande lue) ;
+//  - produit endommagé : prix payé de la ligne en cause (né des photos lues conformes, core/preparation.ts ficheDeDecision), seulement quand la ligne
+//    se déduit des faits Shopify (une seule ligne de produit, quantité 1, taxes comprises : prixLigneUnique ci-dessous) ; sinon le prix de la ligne
+//    reste un manque, la fiche n'a pas de montant et attend une personne.
+// Restées à confirmer, et pourquoi (docs/decisions-delegation.md, « Remboursement exécutable par règle ») : perte_choix, point_relais_trop_tard,
+// non_retire_revenu, retractation_refus (aucun chemin ne fait naître leur fiche : choix de la cliente ou retour non relus ; frais de retour du pays non
+// renseignés), erreur_produit_gardee (le produit reçu n'est pas dans Shopify : différence de prix non calculable), express_retard (ligne d'expédition
+// et date de livraison non lues), sans_regle (aucun montant par définition). « Article manquant » n'est pas une règle de remboursement du registre :
+// un manque prouvé mène au renvoi. Être exécutable ne fait rien à soi seul : position, périmètre, preuve du premier appel, plafonds et relecture jugent.
+export const REGLES_EXECUTABLES: readonly RegleRemboursement[] = ['annulation_avant_expedition', 'produit_endommage'];
+// Confirmation à la cliente de chaque règle exécutable (jamais d'argent rendu par le service sans pouvoir le dire, et jamais un texte faux : T53 dit
+// « annulée et remboursée », T63 « remboursement du produit »). Une seule par fil (index des envois).
+export const CONFIRMATION_DE_REGLE: Readonly<Partial<Record<RegleRemboursement, 'T53' | 'T63'>>> = { annulation_avant_expedition: 'T53', produit_endommage: 'T63' };
+export const CODES_CONFIRMATION: readonly ('T53' | 'T63')[] = ['T53', 'T63'];
+// Flux de chaque règle (core/flux.ts FLUX, interrupteur `marche_<flux>`) : coupé, le service ne rembourse pas la fiche. L'annulation n'en a pas : elle suit
+// le geste d'annulation, déjà fait par le service.
+export const FLUX_DE_REGLE: Readonly<Partial<Record<RegleRemboursement, string>>> = { produit_endommage: 'produit_defectueux' };
 
 // Montants lus (centimes). Absent ou null : non lu ; le montant proposé est alors null et le manque est écrit sur la fiche. Lot D (REMBOURSEMENT-MONTANTS-LUS) :
 // total payé, produits, port et déjà remboursé viennent de la lecture dédiée d'une commande (connectors/shopify.ts montantsDeCommande, montantsPourFiche
@@ -172,7 +189,7 @@ export interface LectureMontants {
   dejaRembourse: number | null;
   port: number | null;
   remboursements: readonly { montant: number | null }[] | null;
-  lignes: readonly { total: number | null }[] | null;
+  lignes: readonly { total: number | null; quantite?: number | null }[] | null;
 }
 
 // Statuts financiers où un paiement a été encaissé (core/route/statuts-financiers.ts) ; les autres : aucun montant ferme.
@@ -219,7 +236,19 @@ export function montantsPourFiche(l: LectureMontants | null, dejaConnu: number |
   const raison = incoherenceDe(l);
   const deja = entierLu(l.dejaRembourse) ? l.dejaRembourse : dejaConnu;
   if (raison !== null) return { dejaRembourse: deja, incoherence: raison };
-  return { totalPaye: l.totalPaye, produits: l.sousTotal, portInitial: l.port, dejaRembourse: deja };
+  const ligne = prixLigneUnique(l);
+  return { totalPaye: l.totalPaye, produits: l.sousTotal, portInitial: l.port, dejaRembourse: deja, ...(ligne === null ? {} : { prixLigne: ligne }) };
+}
+
+// Prix payé de LA ligne en cause (règle produit_endommage, registre : « Prix payé de la ligne »), calculé par le code sur une lecture cohérente
+// (incoherenceDe null) : seulement quand la ligne se déduit des faits Shopify, sans rien lire du message de la cliente. Une seule ligne de produit de
+// quantité 1, taxes comprises dans les prix : le prix payé est le sous-total (subtotalPriceSet : lignes après TOUTES les remises, de ligne, de code et
+// de commande ; sans le port). Plusieurs lignes, quantité supérieure à 1 (quelle unité ?), quantité illisible, taxes hors prix : null (manque
+// `prix_ligne`), la fiche attend une personne qui fixe le montant dans Shopify.
+export function prixLigneUnique(l: LectureMontants): number | null {
+  if (incoherenceDe(l) !== null || l.taxesIncluses !== true || l.lignes === null || l.lignes.length !== 1) return null;
+  if (l.lignes[0]!.quantite !== 1 || !entierLu(l.sousTotal) || l.sousTotal <= 0) return null;
+  return l.sousTotal;
 }
 
 // Relecture du déjà remboursé (registre, « Feu vert, version 1 » : « Le service relit la somme remboursée et confirme la différence, jamais le total »).
@@ -280,6 +309,9 @@ export interface EntreeRemboursement {
     dejaRembourseCentimes: number | null; // totalRefundedSet relu
     suggereCentimes: number | null; // suggestedRefund.amountSet
     transactions: readonly { gateway: string | null; parentId: string | null; maxCentimes: number | null }[]; // suggestedTransactions remboursables
+    // Règle de ligne (produit_endommage) : montant recalculé par le code sur les montants relus juste avant l'appel (montantsPourFiche puis
+    // montantPropose, la même règle qu'à la création de la fiche) ; absent ou différent du montant de la fiche : la commande a changé, rien.
+    montantRecalculeCentimes?: number | null;
   };
   plafonds: { parRemboursementCentimes: number | null; parJourCentimes: number | null };
   sommeDuJourCentimes: number; // faites par le service + en cours + ambiguës (correction 13)
@@ -287,7 +319,7 @@ export interface EntreeRemboursement {
 export type RefusRemboursement =
   | 'position_coupee' | 'sans_preuve' | 'version_api' | 'etat_fiche' | 'regle_non_executable' | 'montant_absent' | 'hors_annulation_du_service'
   | 'clic_manquant' | 'non_annulee' | 'non_payee' | 'non_remboursable' | 'devise' | 'deja_rembourse' | 'montant_change' | 'plusieurs_paiements'
-  | 'plafond_vide' | 'plafond_depasse' | 'plafond_atteint';
+  | 'plafond_vide' | 'plafond_depasse' | 'plafond_atteint' | 'commande_annulee';
 export type PermissionRemboursement = { permis: true; centimes: number; gateway: string; parentId: string } | { permis: false; code: RefusRemboursement };
 
 // Relecture juste avant refundCreate (§5.3) : tout écart arrête, la fiche reste à une personne avec le code. Ordre : réglages, fiche, faits relus,
@@ -309,12 +341,17 @@ export function remboursementPermis(e: EntreeRemboursement): PermissionRembourse
   if (e.position === 'auto' && f.gesteId !== null && !f.gesteFait) return non('hors_annulation_du_service');
   if (e.position === 'confirme' && !e.clicDonne) return non('clic_manquant');
   const r = e.relu;
-  if (!r.annulee) return non('non_annulee');
+  if (f.regle === 'annulation_avant_expedition') {
+    // Annulation : la commande est annulée, le montant est le remboursement complet que Shopify suggère (total payé, port compris).
+    if (!r.annulee) return non('non_annulee');
+  } else if (r.annulee) return non('commande_annulee'); // ligne : une commande annulée depuis la fiche n'est plus « une ligne à rembourser »
   if (r.statutFinancier !== 'PAID') return non('non_payee');
   if (!r.remboursable) return non('non_remboursable');
   if (r.devisePaiement !== DEVISE_BOUTIQUE) return non('devise');
   if (f.dejaRembourseCentimes === null || r.dejaRembourseCentimes !== f.dejaRembourseCentimes) return non('deja_rembourse');
-  if (r.suggereCentimes !== montant) return non('montant_change');
+  if (f.regle === 'annulation_avant_expedition') {
+    if (r.suggereCentimes !== montant) return non('montant_change');
+  } else if (r.montantRecalculeCentimes !== montant || r.suggereCentimes === null || r.suggereCentimes < montant) return non('montant_change');
   if (r.transactions.length !== 1) return non('plusieurs_paiements');
   const t = r.transactions[0]!;
   if (t.gateway === null || t.parentId === null || t.maxCentimes === null || montant > t.maxCentimes) return non('plusieurs_paiements');

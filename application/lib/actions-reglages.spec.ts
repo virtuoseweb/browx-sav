@@ -296,9 +296,11 @@ describe('H13 : périmètre du remboursement par le service, sur la carte du rem
     assert.equal(c.effet.code, 'illisible');
     assert.equal(c.perimetre?.valeur, null);
   });
-  it('la phrase de la valeur large nomme la seule règle exécutable ; phrases de l’équipe sans mot interdit', async () => {
-    assert.deepEqual([...REGLES_PERIMETRE_LARGE], ['annulation_avant_expedition'], 'si une règle s’ajoute, PHRASES_PERIMETRE doit la nommer');
+  // Réécrit le 2026-11-23 (PD-REMBOURSEMENT-AUTO) : deux règles exécutables, la phrase les nomme toutes les deux.
+  it('la phrase de la valeur large nomme chaque règle exécutable ; phrases de l’équipe sans mot interdit', async () => {
+    assert.deepEqual([...REGLES_PERIMETRE_LARGE], ['annulation_avant_expedition', 'produit_endommage'], 'si une règle s’ajoute, PHRASES_PERIMETRE doit la nommer');
     assert.match(PHRASES_PERIMETRE.fiches_a_montant, /annulée avant l’expédition/);
+    assert.match(PHRASES_PERIMETRE.fiches_a_montant, /produit endommagé d’une commande à un seul article/);
     for (const p of [{}, { remboursement_perimetre: 'fiches_a_montant' }] as Record<string, string>[]) {
       for (const pos of ['auto', 'confirme'] as const) {
         const c = carteAction('remboursement', await reglages({ ...AUTO, envoi_manuel_actif: 'oui', geste_remboursement: pos, ...p }), VERSION);
