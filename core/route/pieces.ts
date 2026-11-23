@@ -142,6 +142,20 @@ export function vetoPieceNonDemandee(l: LecturePieces, code: string | null): Vet
   return null;
 }
 
+// Moteur partout (2026-11-23, levée `piece_neutre`) : vetos d'une pièce non demandée qui ne dépendent pas du code, joués avant que le moteur choisisse
+// (une reprise n'a pas encore de code) : non lue, consigne, type non neutre, défaut, produit en main (aucune fiche du moteur n'est T3). Les vetos du
+// code (hors liste, redondante) jouent ensuite par fiche (core/moteur.ts admissibles, vetoPieceNonDemandee).
+export function vetoPieceSansCode(l: LecturePieces): VetoPiece | null {
+  if (l.nonLue !== null) return `non_lue_${l.nonLue}`;
+  if (l.lues.length === 0) return 'non_lue_sans_piece';
+  const codes = l.lues.map((p) => p.codes);
+  if (codes.some((c) => c.instruction_detectee)) return 'consigne';
+  if (codes.some((c) => !TYPES_NEUTRES.includes(c.type_piece))) return 'type';
+  if (codes.some((c) => c.defaut_visible !== 'non')) return 'defaut';
+  if (codes.some(produitEnMain)) return 'contradiction';
+  return null;
+}
+
 // Motifs que la lecture peut rendre (liste b de R2.2). `pieces_a_lire` est interne : jamais une décision finale (le passage lit, puis route).
 // Pièces conformes : aucune exception, la sortie d'avant (pieces_rattachees, fiche de validation humaine), marquée `lues_conformes`.
 export const MOTIFS_PIECES = ['pieces_a_lire', 'pieces_non_conformes', 'pieces_non_lues', 'consigne_ia'] as const;

@@ -99,3 +99,15 @@ validation H8, affichage dans l'onglet Simulé d'un choix de l'IA. Suites nommé
 Sur le corpus des 81 dossiers : 2 dossiers entiers (60 et 84), 3 avec le témoin conditionnel 55 (commande postérieure au message). L'estimation de 4 faisait
 compter 13 et 69 par l'agenda Google (L1-1) : l'hypothèse est fausse (`docs/routage.md` R11 g, limite `AGENDA-GOOGLE-REEL`), ces deux dossiers restent à l'équipe.
 Bornes hautes (un seul dossier chacun) ; T19 ne rapporte rien sur le corpus (35 reste bloqué par `texte_masque`) mais couvre une situation fréquente ; la seule mesure qui vaut est l'ombre.
+
+## Moteur partout (2026-11-23)
+
+Décision de Simon : le moteur est consulté sur les demandes que le routeur laisse à l'équipe, hors exclusions de sûreté. Le détail est dans `docs/decisions-delegation.md`, section « Moteur partout ». Le lot est construit en ombre seulement : quatre levées (`veto_famille`, `vocabulaire_t13`, `numero_introuvable`, `piece_neutre`) derrière le réglage `moteur_levees`, absent par défaut, avec un plafond de 200 appels par jour et le disjoncteur du moteur.
+
+**Gain non mesuré** : la mesure de départ (passage d'ombre 58, 70 simulations, 8 traitées, 2 sans action, 60 laissées à l'équipe) n'a pas été rejouée, car la base distante est hors du périmètre de construction. Elle reste à rejouer après la pose de `moteur_levees` (suite `MOTEUR-LEVEES-MESURE`).
+
+**Critère d'ouverture de l'envoi, par couple (code, levée)** :
+- un juge jugé fiable : 50 couples et 90 % d'accord ;
+- au moins 100 choix du moteur, sans divergence grave, avec au moins 90 % de même issue ou d'issue compatible ;
+- au moins 30 cartes jugées, aucune « à corriger » ;
+- aucune consigne suivie sur le jeu d'injection.

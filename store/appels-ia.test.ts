@@ -9,7 +9,7 @@ import { MODELE_PIECES } from '../core/lecture-pieces.ts';
 import { VERSION_TARIF, coutUsd } from '../core/prix-claude.ts';
 import { clorePassage, proposerApresVerrou } from '../jobs/passage.ts';
 import {
-  CLE_PLAFOND_COUT, MODELE_ENQUETE_COUTS, MODELE_PIECES_COUTS, MODELE_SOUS_CATEGORIE_COUTS, MODELE_TRI_A, MODELE_TRI_B, appelsDesComptes, appelsManquants, enregistrerAppel, etatPlafond,
+  CLE_PLAFOND_COUT, MODELE_ENQUETE_COUTS, appelsMoteurDuJour, MODELE_PIECES_COUTS, MODELE_SOUS_CATEGORIE_COUTS, MODELE_TRI_A, MODELE_TRI_B, appelsDesComptes, appelsManquants, enregistrerAppel, etatPlafond,
   journaliserCoutsDuPassage, lireCouts, lignesHistoriques, lirePlafondCout, plafondDeValeur, synthetiser,
 } from './appels-ia.ts';
 import type { LigneCout } from './appels-ia.ts';
@@ -158,6 +158,17 @@ describe('coûts IA sur base réelle', { skip: URL_BASE ? false : 'SAV_TEST_DATA
     assert.equal(await enregistrerAppel(base.db, { usage: 'autre', modele: 'claude-opus-5-5', jetons }, () => {}), false);
     assert.equal(await enregistrerAppel(base.db, { usage: 'autre', modele: 'claude-sonnet-5-5', jetons: SANS }), true);
     assert.equal((await lignes()).length, 1);
+  });
+
+  // Moteur partout (2026-11-23) : plafond d'appels du moteur par jour, appels comptés depuis minuit à Paris (core/moteur.ts PLAFOND_APPELS_MOTEUR_JOUR).
+  it('appelsMoteurDuJour : appels `moteur` depuis minuit à Paris seulement, autres usages et veille exclus (mutant : borne UTC)', async () => {
+    const jetons = { inputTokens: 100, cacheCreationTokens: 0, cacheReadTokens: 0, outputTokens: 10 };
+    for (const [le, usage] of [['2026-11-22T22:59:00Z', 'moteur'], ['2026-11-22T23:01:00Z', 'moteur'], ['2026-11-23T10:00:00Z', 'moteur'], ['2026-11-23T10:00:00Z', 'agent']] as const) {
+      assert.equal(await enregistrerAppel(base.db, { usage, modele: 'claude-sonnet-5-5', jetons, le: new Date(le) }), true);
+    }
+    assert.equal(await appelsMoteurDuJour(base.db, new Date('2026-11-23T12:00:00Z')), 2);
+    assert.equal(await appelsMoteurDuJour(base.db, new Date('2026-11-22T23:30:00Z')), 2, 'minuit de Paris passé : la veille UTC compte déjà dans le jour');
+    assert.equal(await appelsMoteurDuJour(base.db, new Date('2026-11-24T12:00:00Z')), 0);
   });
 
   it('enregistrerAppel ne lève jamais : base qui refuse l\'écriture = faux, un code court au journal, aucune cause', async () => {

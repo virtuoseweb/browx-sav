@@ -47,7 +47,8 @@ describe('inventaire des réglages : une place par clé, aucune orpheline', () =
     assert.deepEqual([...cles].sort(), [...new Set([...CLES_REGLABLES.filter((k) => !CLES_MARCHE.includes(k)), ...CLES_HORS_LISTE])].sort());
     assert.equal(cles.length, CLES_REGLABLES.length - CLES_MARCHE.length + 1, 'réglables hors marche des flux + 1 hors liste (le plafond de dépense)');
     // 78 d'avant + le portail MyFuturLog + la suite après des pièces lues conformes + la validation des textes exigée (Simon, 2026-11-22) + le plafond de dépense = 82.
-    assert.equal(cles.length, 82);
+    // Moteur partout (Simon, 2026-11-23) : + moteur_levees = 83.
+    assert.equal(cles.length, 83);
     assert.equal(new Set(INVENTAIRE.map((e) => e.ancre)).size, INVENTAIRE.length, 'ancres uniques');
     for (const k of [...HORS_PAGE, ...CLES_JOURNAL]) assert.ok(!cles.includes(k), k);
     for (const e of INVENTAIRE) {

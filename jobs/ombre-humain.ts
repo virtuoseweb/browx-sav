@@ -8,7 +8,7 @@
 // Aucune influence sur la décision réelle, les envois, l'écran, le disjoncteur ni le curseur. Interrupteur ombre_humain_active absent ou ≠ 'oui' :
 // ni verrou, ni écriture, ni appel externe. Verrou du passage tenu seulement le temps d'ouvrir la ligne `passages` (marqueur `rejeu` posé à
 // l'ouverture) : le calcul tourne sans lui, pour ne jamais retarder un passage `manuels`, `fil` ou `campagne` de l'équipe.
-import { enregistrerAppel, journaliserCoutsDuPassage, lireCouts } from '../store/appels-ia.ts';
+import { appelsMoteurDuJour, enregistrerAppel, journaliserCoutsDuPassage, lireCouts } from '../store/appels-ia.ts';
 import { codesIncomplets, codesValides, lecturePiecesOuverte, lireReglagesDuRouteur, moteurOuvert } from '../store/modeles.ts';
 import type { ReglagesRouteur } from '../store/modeles.ts';
 import { CATALOGUE } from '../core/route/catalogue.ts';
@@ -292,7 +292,8 @@ export interface DepsOmbre extends EcrivainOmbre {
   ecrireAppelPieces?(a: AppelPiece, passageId: number): Promise<boolean>;
   // Moteur de conversation (lot 3, tranche 2) : interrupteur moteur_actif, codes validés (porte H8) et plafond mensuel lus une fois par exécution.
   // Absent ou coupé : aucun moteur passé à executerPassage (sorties d'avant la tranche). Chaque appel écrit sa ligne appels_ia (usage `moteur`).
-  moteur?(): Promise<{ ouvert: boolean; valides: ReadonlySet<string>; incomplets?: ReadonlySet<string>; plafondMensuelAtteint: boolean }>;
+  // Moteur partout : `appelsJour`, appels du moteur depuis minuit (Paris), bornés par PLAFOND_APPELS_MOTEUR_JOUR (core/moteur.ts) ; absent : aucun plafond du jour.
+  moteur?(): Promise<{ ouvert: boolean; valides: ReadonlySet<string>; incomplets?: ReadonlySet<string>; plafondMensuelAtteint: boolean; appelsJour?: number }>;
   ecrireAppelMoteur?(r: ResultatStructure<ChoixMoteur>, passageId: number): Promise<boolean>;
   // Réponse tirée de la base de connaissance, en ombre (H12 d, lot K4) : interrupteur connaissance_ombre_active, plafond mensuel et appels du jour lus
   // une fois par exécution. Absente ou coupée : aucun appel, version inchangée. Le dépôt écrit reponses_base, la file de questions et appels_ia.
@@ -431,7 +432,7 @@ async function executerOmbreVerrouillee(d: DepsOmbre, o: OptionsResolues, sortie
     const budgetPieces = budgetNeuf();
     const ecrirePiece = d.ecrireAppelPieces;
     // Moteur : un budget pour toute l'exécution (plafond d'appels, arrêt sur erreur fatale, plafond mensuel lu au départ).
-    const budgetMoteur = budgetMoteurNeuf(false);
+    const budgetMoteur = budgetMoteurNeuf(false, moteurLu?.appelsJour);
     const ecrireMoteur = d.ecrireAppelMoteur;
     const clientBase = base.clientPieces; // même client Claude que les pièces (clé du service) ; absent : aucun appel, compté
     if (compteurDeBase !== null && clientBase === undefined) comptes.base_sans_client = 1;
@@ -598,7 +599,9 @@ export function depsReelles(base: Base, boite: string, sources: () => Promise<So
     moteur: async () => {
       if (!(await moteurOuvert(db))) return { ouvert: false, valides: new Set<string>(), plafondMensuelAtteint: true };
       const atteint = await lireCouts(db, new Date()).then((c) => c.etat === 'atteint', () => true);
-      return { ouvert: true, valides: await codesValides(db), incomplets: await codesIncomplets(db, CATALOGUE.map((f) => f.code)), plafondMensuelAtteint: atteint };
+      // Appels du jour illisibles : tenus pour le plafond atteint (aucun appel).
+      const appelsJour = await appelsMoteurDuJour(db, new Date()).catch(() => Number.NaN);
+      return { ouvert: true, valides: await codesValides(db), incomplets: await codesIncomplets(db, CATALOGUE.map((f) => f.code)), plafondMensuelAtteint: atteint, appelsJour };
     },
     ecrireAppelMoteur: (r, passageId) => enregistrerAppel(db, { usage: 'moteur', modele: r.modele, jetons: r.usage, passageId }),
     // Base de connaissance : plafond mensuel illisible tenu pour atteint, comme le moteur ; appels du jour relus en base, plafond du jour réglé

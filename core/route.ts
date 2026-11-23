@@ -35,10 +35,10 @@ import {
   referencesTemporelles,
 } from './route/numero.ts';
 import { lienSuiviConforme } from './route/lien-suivi.ts';
-import { contexteDesPieces, estCodeOuvrablePiece, issueDesPieces, vetoPieceNonDemandee } from './route/pieces.ts';
+import { contexteDesPieces, estCodeOuvrablePiece, issueDesPieces, vetoPieceNonDemandee, vetoPieceSansCode } from './route/pieces.ts';
 import { compterMots, jetons, motif, plier, contient, positions } from './route/texte.ts';
 import { couperFlux, FLUX_DU_CODE } from './flux.ts';
-import { INTENTIONS, MESSAGES_ATTENTE, MODELES, brouillonFerme, NATURE_APRES_T9, PAYS_UE, SIGNAUX, SOUS_TYPES_LUS } from './route/types.ts';
+import { CODES_TABLE_LEVEE, INTENTIONS, MESSAGES_ATTENTE, MODELES, brouillonFerme, NATURE_APRES_T9, PAYS_UE, SIGNAUX, SOUS_TYPES_LUS } from './route/types.ts';
 import type {
   AutreCommande,
   CodeAction,
@@ -46,7 +46,9 @@ import type {
   CommandeLue,
   Diagnostic,
   Entree,
+  FaitsReprise,
   Intention,
+  LeveeMoteur,
   Route,
   Signal,
   Sortie,
@@ -484,6 +486,12 @@ export function sousRaisons(e: Entree, sortie: Sortie): string[] {
   return codes;
 }
 
+// Moteur partout : une consigne lue ou une lecture à faire n'emporte jamais la reprise (le moteur ne voit que la sortie finale d'une pièce neutre).
+function sansReprise(d: Diagnostic): Diagnostic {
+  const { reprise: _r, ...reste } = d;
+  return reste;
+}
+
 function familleEtrangere(f: Familles, propres: readonly (keyof Familles)[], livreNonRecu: boolean): string[] {
   const etrangeres: string[] = [];
   const marques: Record<string, boolean> = {
@@ -618,12 +626,39 @@ function routerSansInterrupteur(e: Entree): Sortie {
   // Reprise du moteur (lot 3, tranche 2) : vraie tant que la reprise court ; toujours fausse interrupteur coupé. L'exception d'origine se relit sur
   // l'intention concordante (même gabarit que la sortie d'aujourd'hui, une seule clé au graphe).
   let enReprise = false;
+  // Moteur partout (Simon, 2026-11-23) : levée en attente. Au point de levée, l'exception d'origine (motif, règle) et le diagnostic d'alors sont gardés ;
+  // la chaîne continue. Toute sortie terminale (fin) rend cette exception, diagnostic restauré ; un modèle de CODES_TABLE_LEVEE y ajoute la reprise
+  // (codeTable). Ouverte seulement moteur actif, levée listée (Contexte.leveesMoteur), premier message, hors garde de lecture, sans urgence R9, sans
+  // réclamation lue, hors reprise d'une intention sans flux, une seule par message.
+  let levee: { code: LeveeMoteur; origine: string; regleOrigine: string; diag: Diagnostic } | null = null;
+  const premierDuFil = (): boolean =>
+    e.fil.etat === 'NOUVEAU' && e.fil.messagesSortants === 0 && e.fil.modeleDejaEnvoye === null && !(PREFIXES_REPONSE.test(e.objet) && !objetNotification);
+  function leveeOuverte(code: LeveeMoteur): boolean {
+    return e.moteurActif === true && (e.contexte.leveesMoteur ?? []).includes(code) && levee === null && !enReprise && !pointRelaisAGarder &&
+      !reclamationLue && !suiteReclamation && premierDuFil() && !(gardeDeLecture && motifDeLaBase !== null) && !urgenceR9(false);
+  }
+  function lever(code: LeveeMoteur, motifLeve: string, regle: string): void {
+    levee = { code, origine: motifLeve, regleOrigine: regle, diag: structuredClone(diag) };
+  }
   let lectureValidee = false; // A et B ont passé les portes de classification (intention connue, preuves, consigne, mixte, langue)
   // Série 5, T66 : `suiteReclamation`, réponse dans le fil d'un modèle de réclamation avec une réclamation lue ; `reclamationLue`, garde de fin().
   let suiteReclamation = false;
   let reclamationLue = false;
   const reclamationDe = (n: string | null): ReclamationLue | undefined => (n === null ? undefined : e.contexte.reclamations?.[n]);
   function fin(p: Fin): Sortie {
+    // Moteur partout : une levée en attente rend toujours l'exception d'origine, avec le diagnostic du point de levée. La reprise n'est posée que si la
+    // chaîne a abouti à un modèle de CODES_TABLE_LEVEE, sans action ni variante ; toute autre sortie (exception, T9, clôture, refus d'envoi) : rien.
+    if (levee !== null) {
+      const l = levee;
+      levee = null;
+      const codeTable = p.route !== 'exception' && (p.actions ?? []).length === 0 && (p.variante ?? null) === null &&
+        (CODES_TABLE_LEVEE as readonly string[]).includes(p.codeMessage ?? '') ? p.codeMessage! : null;
+      for (const k of Object.keys(diag)) delete (diag as unknown as Record<string, unknown>)[k];
+      for (const [k, v] of Object.entries(l.diag)) (diag as unknown as Record<string, unknown>)[k] = v;
+      const motifCode = l.origine; // relais de la sortie d'origine, déjà lue au graphe à son point de levée
+      if (codeTable !== null) diag.reprise = { ...faitsDeReprise(motifCode, true, p.prenom ?? null), levee: l.code, codeTable };
+      return fin({ route: 'exception', motif: motifCode, regle: l.regleOrigine, urgente: false });
+    }
     // Série 5, T66 (D-C4, défaut 5 de la revue) : une réclamation ouverte lue pour ce n° (ou la suite d'un modèle de réclamation dans le même fil),
     // toute sortie autre qu'une exception ou T66 (doublon rattaché, T9, autre modèle) devient une exception : l'équipe lit.
     if (reclamationLue && p.route !== 'exception' && p.codeMessage !== 'T66') {
@@ -643,21 +678,31 @@ function routerSansInterrupteur(e: Entree): Sortie {
       // jamais pour un autre (aucun coût). Codes lus : la route du texte passe si aucun veto (sous-raison inattendues_neutres), consigne_ia pour une
       // consigne lue, sinon piece_jointe_inattendue avec la sous-raison veto_<code>.
       const lisible = e.lecturePieces === true && e.piecesJointes > 0 && !pieceEnLigne && !(gardeDeLecture && motifDeLaBase !== null);
+      // Moteur partout, levée `piece_neutre` : une reprise (intention sans flux ou levée) derrière la pièce la fait lire ; les vetos qui ne dépendent
+      // pas du code jouent ici (vetoPieceSansCode), ceux du code dans core/moteur.ts admissibles (vetoPieceNonDemandee par fiche). Levée fermée : rien.
+      const repriseDerrierePiece = p.route === 'exception' && diag.reprise !== undefined && e.moteurActif === true &&
+        (e.contexte.leveesMoteur ?? []).includes('piece_neutre');
       let veto: string | null = 'non_lue';
-      if (lisible && p.route !== 'exception') {
+      if (lisible && (p.route !== 'exception' || repriseDerrierePiece)) {
         if (e.pieces === undefined) {
-          if (estCodeOuvrablePiece(texteInattendu.codeMessage)) {
+          if (repriseDerrierePiece || estCodeOuvrablePiece(texteInattendu.codeMessage)) {
             gardeDeLecture = false;
             const s = exception('pieces_a_lire', 'R2.2 lecture de la pièce non demandée', { urgente: urgencePiece });
-            return { ...s, diagnostic: { ...s.diagnostic, texteInattendu } };
+            return { ...s, diagnostic: sansReprise({ ...s.diagnostic, texteInattendu }) };
           }
-        } else veto = vetoPieceNonDemandee(e.pieces, texteInattendu.codeMessage);
+        } else veto = repriseDerrierePiece ? vetoPieceSansCode(e.pieces) : vetoPieceNonDemandee(e.pieces, texteInattendu.codeMessage);
+      }
+      if (veto === null && repriseDerrierePiece) {
+        gardeDeLecture = false;
+        const reprise = { ...diag.reprise!, pieceNeutre: true };
+        const rendue = exception('piece_jointe_inattendue', 'R2.2, §4 ligne X', { urgente: urgencePiece });
+        return { ...rendue, diagnostic: { ...diagPiece, sansClassifieur: diag.sansClassifieur, texteInattendu, sousRaisonPieces: 'inattendues_neutres', reprise } };
       }
       if (veto === 'consigne') {
         gardeDeLecture = false;
         diag.sousRaisonPieces = 'piece';
         const s = exception('consigne_ia', 'R2.1, R2.2 consigne lue dans une pièce non demandée', { urgente: urgencePiece });
-        return { ...s, diagnostic: { ...s.diagnostic, texteInattendu } };
+        return { ...s, diagnostic: sansReprise({ ...s.diagnostic, texteInattendu }) };
       }
       if (veto !== null) {
         gardeDeLecture = false;
@@ -1304,16 +1349,18 @@ function routerSansInterrupteur(e: Entree): Sortie {
   }
   // Point de remise de la reprise : l'exception d'origine, sa règle et son étape, avec les faits en codes. Jamais un modèle ici.
   // Tranche 3b : `prenom` est celui de prenomPour (voie 1 de R13, cité dans le message ou le nom affiché), seule source du prénom d'un modèle du moteur.
+  // Faits de reprise, en codes (aussi ceux d'une levée du moteur partout : `exceptionOrigine` est alors le motif levé).
+  const faitsDeReprise = (exceptionOrigine: string, identiteConfirmee: boolean | null, prenom: string | null): FaitsReprise => ({
+    exceptionOrigine, intention, numeroRetenu, numeroFaible, numerosStricts: forts.size + faibles.size, numerosNonAncres: nonAncres.length,
+    familles: [...famillesActives, ...(livreNonRecu ? ['livreNonRecu'] : [])], signaux: [...signauxEffectifs()].sort(), sousType, citationPresente,
+    objetDeReponse: PREFIXES_REPONSE.test(e.objet) && !objetNotification, commandeAvantMessage: clienteACommandeAvantLeMessage(),
+    remboursement: L.remboursement, identiteConfirmee, vetosTexte: vetosFaq(texteFaq), paysTiersListe: paysTiersDouaneEcrit(texteFaq), prenom,
+    // Flux manquants (2026-11-22) : mots lus et noms renseignés écrits, en codes (core/route/lexiques.ts) ; lus par les fiches nouvelles du catalogue.
+    motsLus: motsDeReprise(texteFaq), nomsRenseignesEcrits: nomsRenseignesEcrits(texteFaq, e.contexte.valeursRenseignees),
+  });
   const remise = (identiteConfirmee: boolean | null, prenom: string | null = null): Sortie => {
     diag.etape = 'table';
-    diag.reprise = {
-      exceptionOrigine: `intention_${intention}_sans_flux`, intention, numeroRetenu, numeroFaible, numerosStricts: forts.size + faibles.size, numerosNonAncres: nonAncres.length,
-      familles: [...famillesActives, ...(livreNonRecu ? ['livreNonRecu'] : [])], signaux: [...signauxEffectifs()].sort(), sousType, citationPresente,
-      objetDeReponse: PREFIXES_REPONSE.test(e.objet) && !objetNotification, commandeAvantMessage: clienteACommandeAvantLeMessage(),
-      remboursement: L.remboursement, identiteConfirmee, vetosTexte: vetosFaq(texteFaq), paysTiersListe: paysTiersDouaneEcrit(texteFaq), prenom,
-      // Flux manquants (2026-11-22) : mots lus et noms renseignés écrits, en codes (core/route/lexiques.ts) ; lus par les fiches nouvelles du catalogue.
-      motsLus: motsDeReprise(texteFaq), nomsRenseignesEcrits: nomsRenseignesEcrits(texteFaq, e.contexte.valeursRenseignees),
-    };
+    diag.reprise = faitsDeReprise(`intention_${intention}_sans_flux`, identiteConfirmee, prenom);
     enReprise = false;
     return exception(`intention_${intention}_sans_flux`, '§3.1');
   };
@@ -1337,11 +1384,19 @@ function routerSansInterrupteur(e: Entree): Sortie {
     // Point 9 : une seule famille, propre à une intention joignable après T9, est un doute (T9) ; toute autre famille, ou
     // plusieurs familles (message mixte, §2.1), reste un veto.
     const bloquante = etrangeres.find((f) => !FAMILLES_ADMISES_T9.includes(f));
-    if (bloquante !== undefined || etrangeres.length > 1) return exception(`veto_${bloquante ?? etrangeres[0]}`, '§2.1');
-    // L'unité reclassée garde le message d'origine : la reprise relirait la même intention, sans flux après T9 (C11).
-    if (!JOIGNABLES_APRES_T9.includes(intention)) return exception(`veto_${etrangeres[0]}`, '§2.1, C11');
-    doute = `veto_${etrangeres[0]}`;
-    return demanderPrecision('objet_de_la_demande');
+    // Moteur partout, levée `veto_famille` : une seule famille étrangère, jamais la santé ; la table continue (lever), le moteur jugera son modèle.
+    const familleLevable = etrangeres.length === 1 && etrangeres[0] !== 'sante' && leveeOuverte('veto_famille');
+    if (bloquante !== undefined || etrangeres.length > 1) {
+      if (!familleLevable) return exception(`veto_${bloquante ?? etrangeres[0]}`, '§2.1');
+      lever('veto_famille', `veto_${etrangeres[0]}`, '§2.1');
+    } else if (!JOIGNABLES_APRES_T9.includes(intention)) {
+      // L'unité reclassée garde le message d'origine : la reprise relirait la même intention, sans flux après T9 (C11).
+      if (!familleLevable) return exception(`veto_${etrangeres[0]}`, '§2.1, C11');
+      lever('veto_famille', `veto_${etrangeres[0]}`, '§2.1, C11');
+    } else {
+      doute = `veto_${etrangeres[0]}`;
+      return demanderPrecision('objet_de_la_demande');
+    }
   }
   const signaux = signauxEffectifs();
   const flux = intention === 'suivi_colis' || intention === 'point_relais' ? 'suivi' : intention === 'retractation' ? 'T3' : intention === 'erreur_preparation' ? 'T4'
@@ -1398,7 +1453,12 @@ function routerSansInterrupteur(e: Entree): Sortie {
   // --- Lecture de la commande ---
   diag.etape = 'donnees';
   const cmd: CommandeLue | undefined = e.commandes[numeroRetenu];
-  if (cmd === undefined) return exception('numero_introuvable', '§2 étape 3, §4');
+  if (cmd === undefined) {
+    // Moteur partout, levée `numero_introuvable` : vetos et signaux passés, la reprise propose T23 (aucune donnée de commande n'est révélée).
+    if (leveeOuverte('numero_introuvable'))
+      diag.reprise = { ...faitsDeReprise('numero_introuvable', null, null), levee: 'numero_introuvable', codeTable: null, numeroIntrouvable: true };
+    return exception('numero_introuvable', '§2 étape 3, §4');
+  }
   if (!cmd.etatRelu) return exception('etat_non_relu', 'R14 a');
   // C15 : CarrierCode et StateCode dans les listes connues ; une valeur inconnue est une exception (et une alerte).
   if (cmd.carrierCode !== null && !CARRIER_CONNU.test(cmd.carrierCode)) return exception('code_transporteur_inconnu', 'C15');
@@ -1712,8 +1772,12 @@ function routerSansInterrupteur(e: Entree): Sortie {
       // Revue adverse, tour 3 : « ne », « n' », « plus », « no longer » ne sont plus au vocabulaire ; seule la raison « je n'en ai plus besoin »
       // (« I no longer need it »), écrite telle quelle, est retirée avant le contrôle (lexiques.ts sansRaisonT13).
       // Revue adverse, tour 4 (2026-11-17) : seul le n° retenu est un nombre admis (un second n° écrit nu, un téléphone, une adresse : l'équipe).
-      if (listeT13 === null || !vocabulaireFerme(sansRaisonT13(texteLu), listeT13, nomsAdmis(), new Set([chiffres(numeroRetenu)])))
-        return exception(intention === 'annulation' ? 'intention_annulation_sans_flux' : 'intention_modification_sans_flux', '§3.1');
+      if (listeT13 === null || !vocabulaireFerme(sansRaisonT13(texteLu), listeT13, nomsAdmis(), new Set([chiffres(numeroRetenu)]))) {
+        // Moteur partout, levée `vocabulaire_t13` : un mot hors du vocabulaire fermé (français ou anglais lus) ; jamais une autre langue.
+        if (listeT13 === null || !leveeOuverte('vocabulaire_t13'))
+          return exception(intention === 'annulation' ? 'intention_annulation_sans_flux' : 'intention_modification_sans_flux', '§3.1');
+        lever('vocabulaire_t13', `intention_${intention}_sans_flux`, '§3.1');
+      }
       if (colise) {
         if (cmd.ageColisageMinJO !== null && cmd.ageColisageMinJO > 1) return exception('trop_tard_colis_immobile', '§3.1 trop tard, T13 (ligne C)');
         if (cmd.ageColisageMaxJO === null || cmd.ageColisageMaxJO > 1) return exception('historique_colisage_insuffisant', '§3.1 trop tard, T13 (âge du colisage)');

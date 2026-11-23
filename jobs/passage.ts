@@ -73,7 +73,7 @@ import { SANS_REGLAGE } from '../core/futurlog-mail.ts';
 import type { ReglagesMailFuturlog } from '../core/futurlog-mail.ts';
 import { depotEnqueteReel, lireReglagesFuturlog, rattacherMailFuturlog } from '../store/enquetes.ts';
 import { depotSousCategoriesReel } from '../store/sous-categories.ts';
-import { enregistrerAppel, journaliserCoutsDuPassage, lireCouts } from '../store/appels-ia.ts';
+import { appelsMoteurDuJour, enregistrerAppel, journaliserCoutsDuPassage, lireCouts } from '../store/appels-ia.ts';
 import { ajouterComptesAuPassage, depotPropositionReel } from '../store/propositions.ts';
 import type { IssueRattachement } from '../store/enquetes.ts';
 import { createClient } from '../eval/classify-run.ts';
@@ -482,23 +482,23 @@ export interface ParametresPassage {
   brouillonsOuverts?: readonly string[];
   // Flux manquants et parcours autonomes (Simon, 2026-11-22) : flux coupés, suite sans validation, valeurs renseignées (ParametresEntree.parcours), lus une fois par
   // passage par main (store/modeles.ts lireReglagesDuRouteur), dans l'empreinte. Absent : contexte d'avant.
-  parcours?: { fluxCoupes?: readonly string[]; suitePiecesSansValidation?: boolean; valeursRenseignees?: Readonly<Record<string, readonly string[]>> };
+  parcours?: { fluxCoupes?: readonly string[]; suitePiecesSansValidation?: boolean; valeursRenseignees?: Readonly<Record<string, readonly string[]>>; leveesMoteur?: readonly string[] };
 }
 // Les réglages de décision lus (store/modeles.ts lireReglagesDuRouteur) rendus en paramètres de executerPassage : UNE définition pour main et pour l'ombre (R10B-OMBRE-REGLAGE),
 // pour que l'ombre route comme le passage. `moteurEnvoi` n'y figure pas : il règle le moteur propre à chacun (moteurDuPassage ici, `ombre` vrai sans date pour l'ombre).
 export function parametresDesReglages(r: ReglagesRouteur): Pick<ParametresPassage, 'reglagesReponses' | 'manqueParLignes' | 'renvoiSurManque' | 'brouillonsOuverts' | 'parcours'> {
   return {
     reglagesReponses: r.reglagesReponses, manqueParLignes: r.manqueParLignes, renvoiSurManque: r.renvoiSurManque, brouillonsOuverts: r.brouillonsOuverts,
-    parcours: { fluxCoupes: r.fluxCoupes ?? [], suitePiecesSansValidation: r.suitePiecesSansValidation === true, valeursRenseignees: r.valeursRenseignees ?? {} },
+    parcours: { fluxCoupes: r.fluxCoupes ?? [], suitePiecesSansValidation: r.suitePiecesSansValidation === true, valeursRenseignees: r.valeursRenseignees ?? {}, ...((r.leveesMoteur ?? []).length > 0 ? { leveesMoteur: r.leveesMoteur } : {}) },
   };
 }
 // Lot V4 : moteur du passage réel. Lu une fois par passage par main : `moteurEnvoi` = `moteur_actif` oui ET `moteur_envoi` `envoi` (store/modeles.ts moteurEnvoiOuvert).
 // Fermé : aucun moteur (routeur d'avant, aucun appel). Ouvert : l'IA choisit parmi les modèles validés (`ombre` faux), le choix reçoit une date d'envoi (`envoi` vrai).
 // Le plafond mensuel atteint laisse le moteur ouvert mais sans appel (budget `plafondMensuelAtteint`, compté `moteur_plafond_routage`) : le routeur d'avant décide.
 export function moteurDuPassage(
-  r: { moteurEnvoi: boolean; valides: ReadonlySet<string>; incomplets?: ReadonlySet<string>; plafondMensuelAtteint: boolean },
+  r: { moteurEnvoi: boolean; valides: ReadonlySet<string>; incomplets?: ReadonlySet<string>; plafondMensuelAtteint: boolean; appelsJour?: number },
   ecrireAppel?: (x: ResultatStructure<ChoixMoteur>) => Promise<unknown>,
-  budget: BudgetMoteur = budgetMoteurNeuf(r.plafondMensuelAtteint),
+  budget: BudgetMoteur = budgetMoteurNeuf(r.plafondMensuelAtteint, r.appelsJour),
 ): ParametresPassage['moteur'] | undefined {
   if (!r.moteurEnvoi) return undefined;
   return { valides: r.valides, ...(r.incomplets ? { incomplets: r.incomplets } : {}), ombre: false, envoi: true, budget, ...(ecrireAppel ? { ecrireAppel } : {}) };
@@ -1808,6 +1808,7 @@ export async function main(argv: string[], env: Record<string, string | undefine
       const moteur = rejeu === null && moteurEnvoi ? moteurDuPassage({
         moteurEnvoi, valides: await codesValides(base.db), incomplets: await codesIncomplets(base.db, CATALOGUE.map((f) => f.code)),
         plafondMensuelAtteint: await lireCouts(base.db, new Date()).then((c) => c.etat === 'atteint', () => true),
+        appelsJour: await appelsMoteurDuJour(base.db, new Date()).catch(() => Number.NaN),
       }, (x) => enregistrerAppel(base.db, { usage: 'moteur', modele: x.modele, jetons: x.usage, passageId })) : undefined;
       // Rejeu : marqué dès l'ouverture, pour qu'un passage arrêté en cours (décisions -rejeu déjà en base) le porte aussi.
       let comptes: Record<string, number> = rejeu === null ? { ...plan.marqueur } : { rejeu: 1, jours: rejeu };

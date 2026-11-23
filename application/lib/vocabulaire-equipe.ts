@@ -562,6 +562,8 @@ export const MOTIFS_RESERVES_ADMIN: readonly string[] = [
   // Flux manquants (Simon, 2026-11-22) : fiches du moteur et démarchage sans réponse.
   'livraison_zone_oui', 'livraison_zone_et_iles', 'formation_commande_introuvable', 'orientation_formation', 'faq_usage_video',
   'douane_a_charge_destinataire', 'point_relais_non_modifiable', 'demarchage_sans_reponse', 'distribution_gammes', 'distribution_infos', 'partenariat_infos',
+  // Moteur partout (2026-11-23) : T23 choisi par le moteur après la levée numero_introuvable.
+  'commande_introuvable_numero',
 ];
 
 // Mot d'équipe d'un motif : son équivalent, ou le repli générique pour un motif réservé ; `null` pour un code inconnu (jamais deviné).

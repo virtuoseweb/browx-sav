@@ -96,6 +96,13 @@ export const PREDICATS: Readonly<Record<CodeCondition, Predicat>> = {
   },
   // T69 remplace T70 une fois ses gammes renseignées (registre H10) : l'une ou l'autre, jamais les deux. Valeurs non posées : les deux faux.
   gammes_distribution_renseignees: (e) => valeur(e, 'gammes_distribution_ouvertes') !== null,
+  // --- Moteur partout (2026-11-23) : code que la table aurait donné sans la garde levée ; n° cité introuvable (levée numero_introuvable). ---
+  table_donne_T10: (_e, f) => f.codeTable === 'T10',
+  table_donne_T11: (_e, f) => f.codeTable === 'T11',
+  table_donne_T12: (_e, f) => f.codeTable === 'T12',
+  table_donne_T13: (_e, f) => f.codeTable === 'T13',
+  numero_cite_introuvable: (e, f) =>
+    f.numeroIntrouvable === true && typeof f.numeroRetenu === 'string' && f.numeroFaible === false && e.commandes[f.numeroRetenu] === undefined,
   gammes_distribution_vides: (e) => e.contexte.valeursRenseignees !== undefined && e.contexte.valeursRenseignees !== null && valeur(e, 'gammes_distribution_ouvertes') === null,
 };
 

@@ -11,12 +11,14 @@ import type { CodeNouveau, ModeleCatalogue } from '../catalogue-modeles.ts';
 import { REPONSES_RETIREES } from '../valeurs.ts';
 import { DESCRIPTION_SOURCE, estSource, SOURCES } from './sources.ts';
 import type { SourceVariable } from './sources.ts';
-import { MODELES } from './types.ts';
-import type { CodeMessage, Intention, Route } from './types.ts';
+import { CLE_MOTEUR_LEVEES, LEVEES_TOUTES, leveesMoteurDeValeur, MODELES } from './types.ts';
+import type { CodeMessage, Intention, LeveeMoteur, Route } from './types.ts';
 
 // Interrupteur du moteur (Réglages, admin seul dans les deux sens) : seul `oui` ouvre ; absent ou toute autre valeur : coupé.
 export const CLE_MOTEUR = 'moteur_actif';
 export const moteurOuvertDeValeur = (brute: string | null): boolean => brute === 'oui';
+// Moteur partout : réglage `moteur_levees` (core/route/types.ts, léger pour l'application).
+export { CLE_MOTEUR_LEVEES, LEVEES_TOUTES, leveesMoteurDeValeur };
 
 // Étapes d'une conversation. Tranche 2 : le rang 1 seulement (`initiale`) ; les autres arrivent avec la tranche 3.
 export const ETAPES_CONVERSATION = ['initiale'] as const;
@@ -30,6 +32,8 @@ export const CONDITIONS = [
   'identite_voie1', 'aucun_signal_hors_verifications', 'commande_livree', 'commande_avant_remise', 'mondial_relay', 'pays_livraison_tiers', 'sans_paiement_ni_plainte', 'sans_douane_ni_express',
   'douane_ecrite', 'formation_ecrite', 'sans_partenariat_ni_revente', 'zone_livree_ecrite', 'zone_ou_iles_ecrite', 'commande_porte_gamme_video',
   'gammes_distribution_renseignees', 'gammes_distribution_vides',
+  // Moteur partout (Simon, 2026-11-23) : la table aurait donné ce code sans la garde levée (FaitsReprise.codeTable) ; n° cité introuvable (T23).
+  'table_donne_T10', 'table_donne_T11', 'table_donne_T12', 'table_donne_T13', 'numero_cite_introuvable',
 ] as const;
 export type CodeCondition = (typeof CONDITIONS)[number];
 
@@ -82,6 +86,9 @@ export interface FicheModele {
   // Fiche déclarée mais inatteignable par une reprise (T19 exige suivi_colis, qui ne sort jamais en « sans flux »).
   atteignable: boolean;
   porteNumeroLienOuPrenom: boolean;
+  // Moteur partout (2026-11-23) : levées (LEVEES_MOTEUR) sous lesquelles la fiche est admissible, et elles seules. Absent : fiche d'une reprise sans levée
+  // (intention sans flux) ; jamais proposée après une levée.
+  levees?: readonly LeveeMoteur[];
 }
 
 // Conditions communes des réponses de FAQ, recopiées des branches T20 à T22 de core/route.ts SANS leur déclencheur lexical ni leur vocabulaire fermé
@@ -107,6 +114,8 @@ const fiche = (f: Omit<FicheModele, 'etapesEntree' | 'operations' | 'routeChoisi
   ({ ...f, etapesEntree: ['initiale'], operations: [], routeChoisie: 'modele_brow_x', atteignable: true });
 const REGLE = (code: string) => `§3.1 moteur, ${code} (flux manquants, 2026-11-22)`;
 
+// T23 : les intentions dont une commande est l'objet (jamais un message sans demande, hors périmètre ni facture).
+const INTENTIONS_T23: readonly Intention[] = ['suivi_colis', 'point_relais', 'livre_non_recu', 'retractation', 'erreur_preparation', 'produit_defectueux', 'annulation', 'modification'];
 export const CATALOGUE: readonly FicheModele[] = [
   // Lot V4 (D-V4) : T15 entre au catalogue pour une question libre sur un produit (sans formulaire : le routeur ne la lit que par la catégorie du formulaire,
   // motif `question_produit_attente`). Motif propre `question_produit_libre`, jamais émis par le routeur (nœud « moteur » du graphe, core/route/graphe.ts) ;
@@ -199,6 +208,45 @@ export const CATALOGUE: readonly FicheModele[] = [
     code: 'T71', role: 'question', description: 'tarifs professionnels ou achat en gros d\'une structure qui forme ou exerce, sans revente : présentation demandée', intentions: ['hors_perimetre'],
     conditions: [...INFO, 'aucun_numero'], variables: {},
     processusAttendu: ['redirection', 'autre'], motifChoisi: 'partenariat_infos', regleChoisie: REGLE('T71'), porteNumeroLienOuPrenom: false,
+  }),
+  // --- Moteur partout (Simon, 2026-11-23, « Oui, moteur partout ») : une garde de texte levée (core/route.ts lever), la table a donné ce code ; l'IA juge
+  // s'il répond à toute la demande (la famille, le mot hors vocabulaire restent lus par elle). Clés de sortie : celles de la branche du routeur (nœuds
+  // existants du graphe). Faits relus avant l'envoi par l'exécuteur (jobs/actions.ts suiviPermis) ; route du jour : exception (core/moteur.ts), mesure d'abord.
+  {
+    code: 'T10', role: 'reponse', description: 'commande encore en préparation : elle partira très prochainement (sans date)', etapesEntree: ['initiale'],
+    intentions: ['suivi_colis'], conditions: ['table_donne_T10', 'premier_message', 'identite_confirmee', 'commande_ancree', 'aucun_remboursement'],
+    variables: { prenom: 'prenom_voie1', numero_commande: 'numero_commande_ancre' }, operations: [], processusAttendu: ['suivi_info'],
+    routeChoisie: 'modele_brow_x', motifChoisi: 'commande_en_preparation', regleChoisie: '§3.1 A, T10 (2026-11-15)', atteignable: true, porteNumeroLienOuPrenom: true,
+    levees: ['veto_famille'],
+  },
+  {
+    code: 'T11', role: 'reponse', description: 'colis remis au transporteur, en chemin vers la cliente, avec le lien de suivi (sans date)', etapesEntree: ['initiale'],
+    intentions: ['suivi_colis'], conditions: ['table_donne_T11', 'premier_message', 'identite_confirmee', 'commande_ancree', 'aucun_remboursement'],
+    variables: { prenom: 'prenom_voie1', numero_commande: 'numero_commande_ancre', lien_suivi: 'lien_suivi_conforme' }, operations: [], processusAttendu: ['suivi_info'],
+    routeChoisie: 'modele_brow_x', motifChoisi: 'colis_en_acheminement', regleChoisie: '§3.1 B, T11 (2026-11-15)', atteignable: true, porteNumeroLienOuPrenom: true,
+    levees: ['veto_famille'],
+  },
+  {
+    code: 'T12', role: 'reponse', description: 'colis arrivé au point relais : lien de suivi pour le retrait', etapesEntree: ['initiale'],
+    intentions: ['suivi_colis', 'point_relais'], conditions: ['table_donne_T12', 'premier_message', 'identite_confirmee', 'commande_ancree', 'aucun_remboursement'],
+    variables: { prenom: 'prenom_voie1', numero_commande: 'numero_commande_ancre', lien_suivi: 'lien_suivi_conforme' }, operations: [], processusAttendu: ['suivi_info', 'point_relais'],
+    routeChoisie: 'modele_brow_x', motifChoisi: 'colis_au_point_relais', regleChoisie: '§3.1 suivi 70, T12 (2026-11-15)', atteignable: true, porteNumeroLienOuPrenom: true,
+    levees: ['veto_famille'],
+  },
+  {
+    code: 'T13', role: 'reponse', description: 'annulation ou modification demandée trop tard : la commande est déjà partie ou prête à partir', etapesEntree: ['initiale'],
+    intentions: ['annulation', 'modification'], conditions: ['table_donne_T13', 'premier_message', 'identite_confirmee', 'commande_ancree', 'aucun_remboursement'],
+    variables: { prenom: 'prenom_voie1', numero_commande: 'numero_commande_ancre' }, operations: [], processusAttendu: ['annulation', 'modification_commande'],
+    routeChoisie: 'modele_brow_x', motifChoisi: 'commande_trop_avancee', regleChoisie: '§3.1 trop tard, T13 (2026-11-16)', atteignable: true, porteNumeroLienOuPrenom: true,
+    levees: ['veto_famille', 'vocabulaire_t13'],
+  },
+  // T23 : n° cité introuvable dans Shopify, aucune commande de l'expéditrice ; rien de la commande n'est révélé (aucune variable que le prénom, absent ici).
+  fiche({
+    code: 'T23', role: 'question', description: 'aucune commande trouvée avec le numéro indiqué : demande du numéro de la confirmation', intentions: [...INTENTIONS_T23],
+    conditions: ['numero_cite_introuvable', 'premier_message', 'expediteur_authentifie', 'sans_reply_to_different', 'sans_citation', 'aucune_commande_avant_message',
+      'historique_lu', 'aucun_remboursement', 'aucun_signal', 'sans_sous_type'],
+    variables: {}, processusAttendu: ['demande_precision'], motifChoisi: 'commande_introuvable_numero', regleChoisie: '§2 étape 3, moteur, T23 (2026-11-23)',
+    porteNumeroLienOuPrenom: false, levees: ['numero_introuvable'],
   }),
 ];
 

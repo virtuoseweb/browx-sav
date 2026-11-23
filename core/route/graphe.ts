@@ -352,6 +352,7 @@ export const GRAPHE: readonly Etape[] = [
       { id: 'moteur-t59', condition: 'point_relais : Mondial Relay, état 25 ou 30 : T59', moteur: true, sorties: [envoi('modele_brow_x', 'T59', 'point_relais_non_modifiable', '§3.1 moteur, T59 (flux manquants, 2026-11-22)')] },
       { id: 'moteur-t69', condition: 'hors_perimetre : distribution, gammes renseignées : T69', moteur: true, sorties: [envoi('modele_brow_x', 'T69', 'distribution_gammes', '§3.1 moteur, T69 (flux manquants, 2026-11-22)')] },
       { id: 'moteur-t70', condition: 'hors_perimetre : distribution, gammes non renseignées : T70', moteur: true, sorties: [envoi('modele_brow_x', 'T70', 'distribution_infos', '§3.1 moteur, T70 (flux manquants, 2026-11-22)')] },
+      { id: 'moteur-t23', condition: 'n° cité introuvable, levée du moteur partout : T23', moteur: true, sorties: [envoi('modele_brow_x', 'T23', 'commande_introuvable_numero', '§2 étape 3, moteur, T23 (2026-11-23)')] },
       { id: 'moteur-t71', condition: 'hors_perimetre : tarifs pro d\'une structure qui forme : T71', moteur: true, sorties: [envoi('modele_brow_x', 'T71', 'partenariat_infos', '§3.1 moteur, T71 (flux manquants, 2026-11-22)')] },
       { id: 'demarchage-sans-reponse', condition: 'hors_perimetre : offre de service, sans commande', sorties: [rien('demarchage_sans_reponse', '§3.1 hors périmètre, démarchage (Simon, 2026-11-22)')] },
       { id: 'intention-sans-flux', condition: 'Intention sans flux automatique', sorties: INTENTIONS_SANS_FLUX.map((i) => x(`intention_${i}_sans_flux`, '§3.1')) },

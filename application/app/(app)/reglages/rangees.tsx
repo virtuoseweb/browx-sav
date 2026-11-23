@@ -20,6 +20,7 @@ import { euros } from '../../../../core/remboursement.ts';
 import { sensDuChangement } from '../../../../store/reglages.ts';
 import type { ReglageAffiche, Role } from '../../../../store/reglages.ts';
 import { MODELES_AGENT_BASE, MODES_PASSAGE } from '../../../../store/schema.ts';
+import { LEVEES_TOUTES } from '../../../../core/route/types.ts';
 import { Case, ChampValeur, Etat, GesteConfirme, ILLISIBLE_REGLAGE, MessageReglage, Panneau, Positions, Rangee, SousRangee, idPanneau, typo } from './gabarits.tsx';
 import type { Action } from './gabarits.tsx';
 import { texteDuRefus } from './refus-reglage.ts';
@@ -360,6 +361,7 @@ function Choix({ e, c }: { e: Entree; c: Contexte }) {
   const v = c.r[e.cle]!.effective;
   const valeurs = e.cle === 'mode_cron'
     ? MODES_PASSAGE.map((m) => ({ valeur: m, mot: MODE_PASSAGE[m].libelle.replace(/^./, (x) => x.toLocaleUpperCase('fr-FR')) }))
+    : e.cle === 'moteur_levees' ? [{ valeur: '', mot: 'Aucune' }, { valeur: LEVEES_TOUTES, mot: 'Toutes' }]
     : MODELES_AGENT_BASE.map((m) => ({ valeur: m, mot: MODELES_AGENT[m] ?? m }));
   return (
     <Rangee ancre={e.ancre} titre={e.libelle} titreInfobulle={e.cle} retour={retourDe(e, c)}

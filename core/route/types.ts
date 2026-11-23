@@ -226,7 +226,34 @@ export interface Contexte {
   // Flux coupés par l'interrupteur marche/arrêt de l'écran des flux (clés `marche_<flux>`, core/flux.ts), lus une fois par passage. Absent ou vide :
   // aucun flux coupé. Un flux coupé garde sa route calculée (ombre, mesure) ; sa route du jour devient l'exception (couperFlux).
   fluxCoupes?: readonly string[];
+  // Moteur partout (Simon, 2026-11-23, « Oui, moteur partout ») : levées de garde ouvertes par le réglage `moteur_levees` (LEVEES_MOTEUR), lues une fois
+  // par passage. Absent ou vide (défaut) : aucune levée, sorties d'avant à l'identique. Sans effet moteur coupé (Entree.moteurActif).
+  leveesMoteur?: readonly string[];
 }
+
+// Levées du moteur partout (docs/decisions-delegation.md, 2026-11-23) : une garde de texte qu'on peut lever note son exception et la chaîne continue ;
+// si la table aboutit à un code de CODES_TABLE_LEVEE, l'exception d'origine sort avec `diagnostic.reprise.codeTable` (le moteur juge si ce modèle répond).
+//  - `veto_famille` : une seule famille étrangère du §2.1, hors santé (core/route.ts, vetos) ;
+//  - `vocabulaire_t13` : vocabulaire fermé de T13 (et « modification de contenu ») ;
+//  - `numero_introuvable` : n° cité absent de Shopify, fiche T23 (aucune donnée de commande révélée) ;
+//  - `piece_neutre` : une reprise derrière une pièce non demandée lue neutre (G4) garde sa reprise.
+// Jamais : consigne, santé, menace, fil humain, mixte, preuve invalide, divergences, R5, R6, identité, rang 2 et plus, signaux de R8.
+export const LEVEES_MOTEUR = ['veto_famille', 'vocabulaire_t13', 'numero_introuvable', 'piece_neutre'] as const;
+export type LeveeMoteur = (typeof LEVEES_MOTEUR)[number];
+// Moteur partout (Simon, 2026-11-23) : levées ouvertes (Contexte.leveesMoteur), administration seule pour en ajouter. Absent ou vide (défaut de la
+// conception) : aucune levée. Valeur : codes de LEVEES_MOTEUR triés, séparés par des virgules, sans doublon ; toute autre valeur lève (le lecteur du
+// passage la lit alors fermée, store/modeles.ts leveesMoteurLues).
+export const CLE_MOTEUR_LEVEES = 'moteur_levees';
+export const LEVEES_TOUTES = [...LEVEES_MOTEUR].sort().join(',');
+export function leveesMoteurDeValeur(brute: string | null): string[] {
+  if (brute === null || brute === '') return [];
+  const canonique = [...new Set(brute.split(','))].sort();
+  if (canonique.join(',') !== brute || !canonique.every((c) => (LEVEES_MOTEUR as readonly string[]).includes(c))) throw new Error(`${CLE_MOTEUR_LEVEES} : valeur inconnue`);
+  return canonique;
+}
+// Codes de la table qu'une levée peut proposer : ceux que l'exécuteur relit dans Futurlog avant l'envoi (jobs/actions.ts suiviPermis), sans action.
+// T19 (délai) n'y est pas : sa fiche du catalogue exige un message sans famille ; la table d'un délai y passe par T11 si le mot de délai manque.
+export const CODES_TABLE_LEVEE = ['T10', 'T11', 'T12', 'T13'] as const;
 
 // Réclamation Futurlog ouverte (ticket au statut créé, sans réponse) d'une commande : `mailDepuis`, un mail de fond de Futurlog rattaché au ticket
 // après sa création (D-C5) ; `t66Envoye`, une T66 déjà planifiée, prévue, envoyée ou ambiguë pour cette réclamation, depuis la création de son ticket (store/db.ts reclamationsOuvertes, lot L4).
@@ -363,6 +390,13 @@ export interface FaitsReprise {
   // d'avant le lot, les conditions qui les lisent valent FAUX.
   motsLus?: string[];
   nomsRenseignesEcrits?: string[];
+  // Moteur partout (2026-11-23) : levée jouée (LEVEES_MOTEUR, hors `piece_neutre`) ; code que la table aurait donné sans la garde levée
+  // (CODES_TABLE_LEVEE) ; n° cité introuvable (levée `numero_introuvable`) ; pièce non demandée lue neutre (levée `piece_neutre`). Absents : reprise
+  // d'avant le lot (intention sans flux), aucune fiche de levée n'est admissible.
+  levee?: string;
+  codeTable?: string | null;
+  numeroIntrouvable?: boolean;
+  pieceNeutre?: boolean;
 }
 
 export interface Diagnostic {

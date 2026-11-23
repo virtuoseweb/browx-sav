@@ -67,6 +67,8 @@ describe('réglages de l\'application : clés et valeurs', () => {
       'portail_futurlog_actif',
       // Simon, 2026-11-22 : interrupteur marche/arrêt de chaque flux (écran des flux), suite sans validation après des pièces lues conformes, porte H8 réglable.
       ...FLUX.map((f) => `marche_${f}`), 'suite_pieces_sans_validation', 'validation_textes_requise',
+      // Moteur partout (Simon, 2026-11-23) : levées de garde ouvertes au moteur (absent = aucune) ; ajouter = administration, retirer = toute l'équipe.
+      'moteur_levees',
     ]);
     assert.ok(FLUX.includes('precision') && FLUX.includes('flux_4'));
   });
@@ -305,6 +307,9 @@ describe('sens de sûreté : ce qui arrête est permis à tous, ce qui peut fair
       ...FLUX.flatMap((f): [string, string | null, string, 'arret' | 'depart'][] => [[`marche_${f}`, null, 'arret', 'arret'], [`marche_${f}`, 'arret', 'marche', 'depart']]),
       ['suite_pieces_sans_validation', null, 'non', 'arret'], ['suite_pieces_sans_validation', 'non', 'oui', 'depart'],
       ['validation_textes_requise', null, 'oui', 'arret'], ['validation_textes_requise', 'oui', 'non', 'depart'],
+      // Moteur partout : une levée ajoutée = départ, retirer ou vider = arrêt, avant illisible = départ.
+      ['moteur_levees', null, 'piece_neutre', 'depart'], ['moteur_levees', 'piece_neutre', 'piece_neutre,veto_famille', 'depart'], ['moteur_levees', 'piece_neutre,veto_famille', 'veto_famille', 'arret'],
+      ['moteur_levees', 'piece_neutre', '', 'arret'], ['moteur_levees', null, '', 'arret'], ['moteur_levees', 'x', '', 'depart'],
     ];
     for (const f of FLUX) {
       cas.push([`mode_${f}`, 'envoi', 'ombre', 'arret'], [`mode_${f}`, null, 'brouillon', 'depart'], [`mode_${f}`, null, 'envoi', 'depart']);

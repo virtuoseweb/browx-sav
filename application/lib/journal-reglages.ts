@@ -84,6 +84,7 @@ export function libelleCleJournal(cle: string): string | null {
   if (cle === 'renvoi_sur_manque_lignes') return LIBELLE_RENVOI_SUR_MANQUE;
   if (cle === 'constat_lu_futurlog') return LIBELLE_CONSTAT_LU;
   if (cle === 'moteur_envoi') return LIBELLE_MOTEUR_ENVOI;
+  if (cle === 'moteur_levees') return 'Moteur sur les demandes laissées à l’équipe';
   if (cle === 'brouillons_ouverts') return LIBELLE_BROUILLONS_OUVERTS;
   if (cle === 'remboursement_perimetre') return LIBELLE_REMBOURSEMENT_PERIMETRE;
   if (Object.hasOwn(LIBELLES_CONNAISSANCE, cle)) return LIBELLES_CONNAISSANCE[cle]!;
@@ -183,6 +184,7 @@ function valeur(cle: string, v: string): string {
   if (Object.hasOwn(LIBELLES_PREUVES, cle)) return v === 'oui' ? 'prouvé' : v === 'non' ? 'non prouvé' : v;
   if (cle === 'moteur_envoi') return MOTEUR_ENVOI_JOURNAL[v] ?? v;
   if (cle === 'brouillons_ouverts') return v === '' ? 'aucun' : v.split(',').join(', '); // codes de modèles, jamais une donnée de cliente
+  if (cle === 'moteur_levees') return v === '' ? 'aucune' : `${v.split(',').length} levée${v.includes(',') ? 's' : ''}`;
   if (cle === 'remboursement_perimetre') return PERIMETRE_JOURNAL[v] ?? v;
   if (cle === 'relance_delai_jours_ouvres' || cle === 'cloture_apres_relance_jours_ouvres') return jours(v);
   if (cle === 'relance_cliente' || cle === 'reponse_reclamation_en_cours' || cle === 'cloture_sur_remerciement') return DEUX_POSITIONS_JOURNAL[v] ?? v;

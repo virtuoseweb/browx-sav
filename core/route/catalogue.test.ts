@@ -17,8 +17,12 @@ describe('catalogue du moteur : fiches fermées et cohérentes', () => {
     assert.deepEqual([null, '', 'non', 'OUI', 'oui ', 'oui'].map(moteurOuvertDeValeur), [false, false, false, false, false, true]);
   });
   // Réécrit le 2026-11-22 (flux manquants) : l'ancienne liste fermée T15, T19 à T22 reçoit dix codes nouveaux du registre H10.
-  it('T15 (lot V4), T19 à T22, puis les flux manquants (2026-11-22), codes uniques ; T19 déclaré mais inatteignable (il exige suivi_colis, jamais « sans flux »)', () => {
-    assert.deepEqual(CATALOGUE.map((f) => f.code), ['T15', 'T19', 'T20', 'T21', 'T22', 'T33', 'T76', 'T36', 'T37', 'T39', 'T51', 'T59', 'T69', 'T70', 'T71']);
+  // Réécrit le 2026-11-23 (moteur partout) : T10 à T13 (fiches de levée, clés de la table) et T23 (n° introuvable) s'ajoutent.
+  it('T15 (lot V4), T19 à T22, les flux manquants (2026-11-22), puis le moteur partout (2026-11-23), codes uniques ; T19 déclaré mais inatteignable (il exige suivi_colis, jamais « sans flux »)', () => {
+    assert.deepEqual(CATALOGUE.map((f) => f.code), ['T15', 'T19', 'T20', 'T21', 'T22', 'T33', 'T76', 'T36', 'T37', 'T39', 'T51', 'T59', 'T69', 'T70', 'T71', 'T10', 'T11', 'T12', 'T13', 'T23']);
+    // Fiches de levée : seulement sous leur levée, jamais une reprise sans levée ; les autres fiches, jamais après une levée.
+    assert.deepEqual(CATALOGUE.filter((f) => f.levees !== undefined).map((f) => [f.code, [...f.levees!]]),
+      [['T10', ['veto_famille']], ['T11', ['veto_famille']], ['T12', ['veto_famille']], ['T13', ['veto_famille', 'vocabulaire_t13']], ['T23', ['numero_introuvable']]]);
     assert.equal(new Set(CATALOGUE.map((f) => f.code)).size, CATALOGUE.length);
     assert.equal(CATALOGUE.find((f) => f.code === 'T19')!.atteignable, false);
     assert.deepEqual(CATALOGUE.filter((f) => !f.atteignable).map((f) => f.code), ['T19']);
@@ -41,7 +45,8 @@ describe('catalogue du moteur : fiches fermées et cohérentes', () => {
       assert.ok(noeud !== undefined, `${f.code} : clé hors du graphe`);
       // Brouillons non validés par Brow.X : fermés par défaut (BROUILLONS_BROWX, double verrou avec la porte H8) ; T15 est un modèle ouvert du routeur.
       // Codes nouveaux (2026-11-22) : hors des brouillons, fermés autrement (route du jour toujours exception, core/moteur.ts, prouvé dans core/moteur-flux-manquants.test.ts).
-      assert.equal(BROUILLONS_BROWX.includes(f.code as never), f.code !== 'T15' && !estCodeNouveauFiche(f.code));
+      // Moteur partout (2026-11-23) : T10 à T13 de levée sont des modèles du routeur (jamais des brouillons), route du jour exception (core/moteur.ts).
+      assert.equal(BROUILLONS_BROWX.includes(f.code as never), f.code !== 'T15' && !estCodeNouveauFiche(f.code) && f.levees === undefined);
     });
   }
 });
@@ -81,6 +86,9 @@ describe('conditions : vrai, faux, non évaluable (faux)', () => {
     zone_ou_iles_ecrite: [{ nomsRenseignesEcrits: ['noms_reconnus_iles'] }, null],
     commande_porte_gamme_video: [ANCRE, cmd({}, { valeursRenseignees: { gamme_video: ['brow.x pro - GAMME fictive'] } })],
     gammes_distribution_renseignees: [{}, ctx({ gammes_distribution_ouvertes: ['Gamme A'] })], gammes_distribution_vides: [{}, ctx({})],
+    table_donne_T10: [{ codeTable: 'T10' }, null], table_donne_T11: [{ codeTable: 'T11' }, null], table_donne_T12: [{ codeTable: 'T12' }, null],
+    table_donne_T13: [{ codeTable: 'T13' }, null],
+    numero_cite_introuvable: [{ numeroRetenu: '#15499', numeroIntrouvable: true }, (e) => ({ ...e, commandes: {} }) as unknown as Entree],
   };
   const faux: Record<string, [Partial<FaitsReprise>, ((e: Entree) => Entree) | null][]> = {
     aucun_numero: [[{ numeroRetenu: '#15432' }, null], [{ numeroFaible: true }, null], [{ numerosStricts: 1 }, null], [{ numerosNonAncres: 1 }, null]],
@@ -127,6 +135,15 @@ describe('conditions : vrai, faux, non évaluable (faux)', () => {
       [ANCRE, cmd({}, { valeursRenseignees: { gamme_video: [] } })], [{ ...ANCRE, identiteConfirmee: false }, cmd({}, { valeursRenseignees: { gamme_video: ['Brow.X Pro - Gamme fictive'] } })]],
     gammes_distribution_renseignees: [[{}, ctx({})], [{}, ctx(undefined)], [{}, ctx({ gammes_distribution_ouvertes: [' '] })]],
     gammes_distribution_vides: [[{}, ctx({ gammes_distribution_ouvertes: ['Gamme A'] })], [{}, ctx(undefined)]],
+    table_donne_T10: [[{ codeTable: 'T11' }, null], [{ codeTable: null }, null], [{}, null]],
+    table_donne_T11: [[{ codeTable: 'T10' }, null], [{}, null]],
+    table_donne_T12: [[{ codeTable: 'T11' }, null], [{}, null]],
+    table_donne_T13: [[{ codeTable: 'T12' }, null], [{}, null]],
+    // Faux : fait absent, n° faible, n° absent, ou commande lue pour ce n° (le fait ne suffit pas : la commande est relue dans l'entrée).
+    numero_cite_introuvable: [[{ numeroRetenu: '#15499' }, (e) => ({ ...e, commandes: {} }) as unknown as Entree],
+      [{ numeroRetenu: '#15499', numeroIntrouvable: true, numeroFaible: true }, (e) => ({ ...e, commandes: {} }) as unknown as Entree],
+      [{ numeroRetenu: null, numeroIntrouvable: true }, (e) => ({ ...e, commandes: {} }) as unknown as Entree],
+      [{ numeroRetenu: '#15432', numeroIntrouvable: true }, cmd()]],
   };
   it('chaque condition du catalogue a un prédicat, un cas vrai et au moins un cas faux', () => {
     assert.deepEqual(Object.keys(PREDICATS).sort(), [...CONDITIONS].sort());
@@ -152,7 +169,7 @@ describe('catalogue H10 : chaque modèle du registre est une fiche admissible ou
     const { FICHES_NON_ADMISSIBLES, MANQUE_CONDITIONS } = await import('./catalogue.ts');
     const admis = new Set<string>(CATALOGUE.map((f) => f.code));
     const non = new Map(FICHES_NON_ADMISSIBLES.map((f) => [f.code, f.manques]));
-    assert.equal(FICHES_NON_ADMISSIBLES.length, 57);
+    assert.equal(FICHES_NON_ADMISSIBLES.length, 56); // T23 au CATALOGUE depuis le 2026-11-23 (moteur partout)
     for (const m of MODELES_CATALOGUE) {
       assert.ok(admis.has(m.code) !== non.has(m.code), m.code);
       if (non.has(m.code)) assert.ok(non.get(m.code)!.includes(MANQUE_CONDITIONS), m.code);

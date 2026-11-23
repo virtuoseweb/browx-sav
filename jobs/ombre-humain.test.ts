@@ -888,6 +888,7 @@ const FERMES: ReglagesRouteur = {
 // Défauts lus en base vide depuis le 2026-11-22 (Simon) : brouillons T19 à T22 ouverts, suite après pièces ouverte, aucun flux coupé, aucune valeur.
 const DEFAUTS: ReglagesRouteur = {
   ...FERMES, piecesOuvertes: true, brouillonsOuverts: ['T19', 'T20', 'T21', 'T22'], fluxCoupes: [], suitePiecesSansValidation: true, valeursRenseignees: {},
+  leveesMoteur: [], // moteur partout (2026-11-23) : absent = aucune levée
 };
 describe('ombre : réglages de décision de la vague 3 (R10B-OMBRE-REGLAGE)', () => {
   const AUTH = { 'authentication-results': 'mx.google.com; dmarc=pass (p=NONE) header.from=exemple.test' };
@@ -943,6 +944,31 @@ describe('ombre : réglages de décision de la vague 3 (R10B-OMBRE-REGLAGE)', ()
     assert.deepEqual(await lire(['T20']), [['modele_brow_x', 'exception', 'T21', 'moteur_choix']], 'un autre code ouvert n\'ouvre pas T21');
   });
 
+  // Moteur partout (2026-11-23) : réglage `moteur_levees` lu par `reglages`, passé au routeur par le vrai passage (parametresDesReglages, entree.ts) ;
+  // n° cité introuvable : T23 choisi par le moteur dans la simulation, jamais une route du jour ; levée fermée : exception d'origine, aucun appel.
+  it('moteur_levees : numero_introuvable levé, T23 en simulation (route du jour exception), l\'exception d\'origine en ligne ; fermé : aucun appel (mutant : plomberie retirée)', async () => {
+    const lire = async (levees: string[]) => {
+      const fil: FilGmail = { id: 'n', messages: [{ ...msg({ id: 'n-c1', texte: 'Bonjour, où en est ma commande #15999 ? Je n\'ai aucune nouvelle depuis dix jours.', objet: 'Ma commande' }), entetes: { 'message-id': '<n-c1@exemple.test>', ...AUTH } }, equipe('n-e1')] };
+      const f = faux([cible('n')], { n: fil }, { classifier: () => ok({ ...nonRecu, intention: 'suivi_colis', numero: '15999', passages: ['où en est ma commande'] }) });
+      const appels: unknown[] = [];
+      f.src.sources.choisirModele = (message, liste) => choisirModele({ messages: { async create() {
+        appels.push(liste);
+        return { stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify({ modele: 'T23', citations: ['où en est ma commande'], confiance: 'haute' }) }], usage: { input_tokens: 10, output_tokens: 5 } };
+      } } }, message, liste, { maxAttempts: 1, sleep: async () => {} });
+      f.deps.moteur = async () => ({ ouvert: true, valides: new Set(['T23']), plafondMensuelAtteint: false });
+      f.deps.reglages = async () => ({ ...FERMES, leveesMoteur: levees });
+      await executerOmbre(f.deps, CHAINE);
+      return { appels: appels.length, sims: f.simulations.map((x) => [x.route, x.routeAujourdhui, x.codeMessage, x.motif, x.etape]), lignes: f.lignes.map((x) => [x.route, x.motif]) };
+    };
+    const ouvert = await lire(['numero_introuvable']);
+    assert.equal(ouvert.appels, 1);
+    assert.deepEqual(ouvert.sims, [['modele_brow_x', 'exception', 'T23', 'commande_introuvable_numero', 'moteur_choix']]);
+    assert.deepEqual(ouvert.lignes, [['exception', 'numero_introuvable']]);
+    const ferme = await lire([]);
+    assert.equal(ferme.appels, 0);
+    assert.deepEqual(ferme.sims.map((x) => [x[0], x[3]]), [['exception', 'numero_introuvable']]);
+  });
+
   it('interrupteur des pièces : lu par `reglages` (une fois), jamais par `lecturePieces` quand `reglages` est posé ; il règle la version', async () => {
     const f = monterManque({ ...FERMES, piecesOuvertes: true });
     const lus: string[] = [];
@@ -977,10 +1003,11 @@ describe('ombre : réglages de décision de la vague 3 (R10B-OMBRE-REGLAGE)', ()
     const ouvertures: Partial<ReglagesRouteur>[] = [
       { manqueParLignes: true }, { renvoiSurManque: true }, { brouillonsOuverts: ['T21'] }, { brouillonsOuverts: ['T20', 'T21'] },
       { reglagesReponses: { reponseReclamation: true, clotureFormule: false } }, { reglagesReponses: { reponseReclamation: false, clotureFormule: true } },
+      { leveesMoteur: ['piece_neutre'] }, { leveesMoteur: ['numero_introuvable', 'piece_neutre'] }, // moteur partout (2026-11-23)
     ];
     const versions = new Set<string>([avant]);
     for (const o of ouvertures) versions.add(await v({ ...FERMES, ...o }));
-    assert.equal(versions.size, ouvertures.length + 1, 'sept versions distinctes');
+    assert.equal(versions.size, ouvertures.length + 1, 'neuf versions distinctes');
     assert.equal(await v({ ...FERMES, moteurEnvoi: true }), avant);
   });
 });
@@ -1406,8 +1433,13 @@ describe('route d\'ombre sur Postgres (depsReelles, vrai stockage)', { skip: URL
     for (const [cle, valeur] of OUVERTS) await base.db.insert(s.parametres).values({ cle, valeur });
     assert.deepEqual(await lireReglagesDuRouteur(base.db), {
       piecesOuvertes: false, manqueParLignes: true, renvoiSurManque: true, moteurEnvoi: true, brouillonsOuverts: ['T21', 'T22'], reglagesReponses: { reponseReclamation: true, clotureFormule: true },
-      fluxCoupes: [], suitePiecesSansValidation: true, valeursRenseignees: {},
+      fluxCoupes: [], suitePiecesSansValidation: true, valeursRenseignees: {}, leveesMoteur: [],
     });
+    // Moteur partout : levées posées lues ; une valeur illisible est lue fermée (aucune levée), jamais supposée ouverte.
+    await base.db.insert(s.parametres).values({ cle: 'moteur_levees', valeur: 'numero_introuvable,piece_neutre' });
+    assert.deepEqual((await lireReglagesDuRouteur(base.db)).leveesMoteur, ['numero_introuvable', 'piece_neutre']);
+    await base.sql`update parametres set valeur = 'tout' where cle = 'moteur_levees'`;
+    assert.deepEqual((await lireReglagesDuRouteur(base.db)).leveesMoteur, []);
     // Flux coupé et suite après pièces fermée : lus.
     await base.db.insert(s.parametres).values([{ cle: 'marche_flux_3', valeur: 'arret' }, { cle: 'suite_pieces_sans_validation', valeur: 'non' }]);
     const lus = await lireReglagesDuRouteur(base.db);

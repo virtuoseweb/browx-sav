@@ -153,6 +153,11 @@ function monde(o: { plafond?: number; passageMode?: 'ombre' | 'brouillon' | 'env
     // Le vrai reglagesDeLignes lit les lignes de la table : la doublure ne recopie aucune règle de décision.
     reglages: async (flux) => reglagesDeLignes(flux, [...params].map(([cle, valeur]) => ({ cle, valeur }))),
     // Lot V4 : positions du moteur et des brouillons relues à chaque appel, par les vrais lecteurs (même règle que store/modeles.ts : `moteur_actif` ET `moteur_envoi`).
+    // Moteur partout (2026-11-23) : le disjoncteur écrit la même clé que depotReel (requeteEcrireParametre(moteur_envoi, ombre)).
+    async disjoncterMoteur() {
+      appels.push('disjoncterMoteur');
+      params.set('moteur_envoi', 'ombre');
+    },
     async portesMoteur() {
       appels.push('portesMoteur');
       return {
@@ -2219,6 +2224,38 @@ describe('T10, T11, T12 à l\'exécution : suivi relu, lien passé au rendu', ()
     await annulee('T11', { ...SUIVI_CONFORME.T11, etats: [25] }, 'etat_change'); // revenue en préparation (incohérence)
   });
 
+  // Moteur partout (2026-11-23), disjoncteur du moteur : un choix du moteur (T11 après une garde levée) contredit par la relecture coupe tout envoi du
+  // moteur (`moteur_envoi` en ombre) ; la ligne suivante du moteur est annulée `moteur_coupe`. Une ligne du routeur annulée ne coupe rien.
+  it('disjoncteur du moteur : T11 du moteur annulé etat_change, moteur_envoi passe en ombre, la ligne moteur suivante annulée moteur_coupe (mutant : disjoncteur retiré)', async () => {
+    const w = monde({ params: MOTEUR_EN_ENVOI });
+    w.fils.f = filClient('f');
+    w.suivis.set(COMMANDE, SUIVI_CONFORME.T11);
+    w.creations.set(COMMANDE, CREEE_LE);
+    const commande = { carrierCode: 'CHR_STD', etatsColis: [40], colisSuivi: COLIS_SUIVI };
+    await w.planifier(contexte('f', choixMoteur('T11', { motif: 'veto_retractation', diagnostic: { ...diagnostic(COMMANDE), etape: 'moteur_choix' } }), { commande: commande as unknown as ContexteDecision['commande'] }));
+    const l = w.envois.find((e) => e.filId === 'f');
+    assert.ok(l, 'T11 du moteur planifié');
+    assert.equal(l.variante, VARIANTE_MOTEUR);
+    w.fils.fm = filClient('fm');
+    await w.planifier(contexte('fm', choixMoteur()));
+    const suivante = w.envois.find((e) => e.filId === 'fm')!;
+    w.suivis.set(COMMANDE, { ...SUIVI_CONFORME.T11, etats: [90, 90] });
+    await w.ecriture.executerDus();
+    assert.deepEqual([l.statut, l.detail, w.envoyes.length], ['annule', 'etat_change', 0]);
+    assert.equal(w.params.get('moteur_envoi'), 'ombre');
+    assert.equal(w.ecriture.comptes.moteur_disjoncte, 1);
+    assert.deepEqual([suivante.statut, suivante.detail], ['annule', 'moteur_coupe']);
+  });
+  it('témoin du disjoncteur : une ligne du routeur annulée etat_change ne coupe pas le moteur', async () => {
+    const w = monde({ params: MOTEUR_EN_ENVOI });
+    const l = await planifieSuivi(w, 'f', 'T11');
+    w.suivis.set(COMMANDE, { ...SUIVI_CONFORME.T11, etats: [90, 90] });
+    await w.ecriture.executerDus();
+    assert.deepEqual([l.statut, l.detail], ['annule', 'etat_change']);
+    assert.equal(w.params.get('moteur_envoi'), 'envoi');
+    assert.equal(w.ecriture.comptes.moteur_disjoncte, undefined);
+    assert.equal(w.appels.includes('disjoncterMoteur'), false);
+  });
   it('commande absente de la relecture, ou suivie sans aucun colis : etat_change (un tableau vide ne vaut pas « tous à 70 »)', async () => {
     await annulee('T12', null, 'etat_change');
     await annulee('T10', null, 'etat_change');

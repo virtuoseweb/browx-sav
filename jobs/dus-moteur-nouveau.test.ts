@@ -40,4 +40,17 @@ describe('fiche nouvelle choisie par le moteur : portée par l’exécuteur des 
     const reponses = await depotGestesReel(base.db, passageId, 'v').reponsesDues(apres);
     assert.deepEqual(reponses.map((r) => [r.ligne.codeMessage, r.ligne.filId]), [['T36', 'f0000000000000a2']]);
   });
+
+  // Moteur partout (2026-11-23) : le disjoncteur du vrai dépôt repasse `moteur_envoi` en ombre (une clé non protégée en ce sens), relue telle quelle.
+  it('disjoncterMoteur (vrai dépôt) : moteur_envoi passe de envoi à ombre ; lu fermé par la vraie porte (mutant : mauvaise clé)', async () => {
+    await base.sql`delete from parametres where cle in ('moteur_envoi', 'moteur_actif')`;
+    await base.sql`insert into parametres (cle, valeur) values ('moteur_actif', 'oui'), ('moteur_envoi', 'envoi')`;
+    const depot = depotReel(base.db, passageId, 'v');
+    assert.equal((await depot.portesMoteur!()).moteurEnvoi, true);
+    await depot.disjoncterMoteur!();
+    const [l] = await base.sql`select valeur from parametres where cle = 'moteur_envoi'`;
+    assert.equal(l!.valeur, 'ombre');
+    assert.equal((await depot.portesMoteur!()).moteurEnvoi, false);
+    await base.sql`delete from parametres where cle in ('moteur_envoi', 'moteur_actif')`;
+  });
 });

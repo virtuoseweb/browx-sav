@@ -15,6 +15,7 @@ import { couperFlux } from './flux.ts';
 import { CATALOGUE, ficheRendueParLExecuteur, fichesSourcees, modeleDeFiche } from './route/catalogue.ts';
 import type { FicheModele } from './route/catalogue.ts';
 import { conditionVraie } from './route/conditions.ts';
+import { vetoPieceNonDemandee } from './route/pieces.ts';
 import { valeurDe } from './route/sources.ts';
 import { plier } from './route/texte.ts';
 import { dateEnvoi, recuLeDe } from './route/calendrier.ts';
@@ -40,12 +41,21 @@ export interface BudgetMoteur {
   appels: number;
   arrete: boolean; // erreur fatale (clé, droit, modèle) : plus aucun appel
   plafondMensuelAtteint: boolean; // plafond de dépense du mois (store/appels-ia.ts, etatPlafond) lu au départ de l'exécution
+  // Moteur partout (2026-11-23) : appels encore permis aujourd'hui (PLAFOND_APPELS_MOTEUR_JOUR moins les appels du jour, lus en base au départ de
+  // l'exécution, store/appels-ia.ts appelsMoteurDuJour). Absent : aucun plafond du jour (tests d'avant le lot).
+  restantJour?: number;
 }
-export const budgetMoteurNeuf = (plafondMensuelAtteint = false): BudgetMoteur => ({ appels: 0, arrete: false, plafondMensuelAtteint });
+export const budgetMoteurNeuf = (plafondMensuelAtteint = false, appelsDuJour?: number): BudgetMoteur => ({
+  appels: 0, arrete: false, plafondMensuelAtteint,
+  ...(appelsDuJour === undefined ? {} : { restantJour: Math.max(0, PLAFOND_APPELS_MOTEUR_JOUR - (Number.isFinite(appelsDuJour) ? appelsDuJour : PLAFOND_APPELS_MOTEUR_JOUR)) }),
+});
+// Plafond d'appels du moteur par jour (Paris), toutes exécutions confondues (ombre et passage) : valeur de départ prudente, à recaler sur la mesure.
+// Le moteur partout ouvre plus de demandes au moteur ; le plafond par exécution (PLAFOND_APPELS_MOTEUR) ne borne pas une journée de rattrapages.
+export const PLAFOND_APPELS_MOTEUR_JOUR = 200;
 
 // G16 : interrupteur ouvert ET budget restant. Faux : le routeur rend la sortie d'aujourd'hui (Entree.moteurActif), aucun appel.
 export function moteurActif(ouvert: boolean, b: BudgetMoteur): boolean {
-  return ouvert === true && !b.arrete && !b.plafondMensuelAtteint && b.appels < PLAFOND_APPELS_MOTEUR;
+  return ouvert === true && !b.arrete && !b.plafondMensuelAtteint && b.appels < PLAFOND_APPELS_MOTEUR && b.appels < (b.restantJour ?? Infinity);
 }
 
 // Liste admissible : calculée sur l'entrée et les faits en codes, JAMAIS sur le texte de la cliente (une consigne écrite dans le message ne peut pas
@@ -54,7 +64,13 @@ export function moteurActif(ouvert: boolean, b: BudgetMoteur): boolean {
 // `catalogue` : CATALOGUE en production ; un autre seulement pour éprouver une garde qu'aucune fiche réelle n'exerce (variable sans source).
 export function admissibles(entree: Entree, faits: FaitsReprise | undefined, valides: ReadonlySet<string>, ombre: boolean, catalogue: readonly FicheModele[] = CATALOGUE): FicheModele[] {
   if (faits === undefined) return [];
+  // Moteur partout (2026-11-23) : après une levée, seules les fiches de cette levée ; sans levée, jamais elles. Derrière une pièce non demandée lue
+  // neutre (`pieceNeutre`), seuls les codes que la pièce laisse passer (core/route/pieces.ts vetoPieceNonDemandee, G4 : la pièce ne choisit jamais).
+  const levee = typeof faits.levee === 'string' ? faits.levee : null;
+  const pieces = entree.pieces;
   return catalogue.filter((f) =>
+    (levee === null ? f.levees === undefined : (f.levees ?? []).some((l) => l === levee)) &&
+    (faits.pieceNeutre !== true || (pieces !== undefined && vetoPieceNonDemandee(pieces, f.code) === null)) &&
     f.atteignable &&
     f.etapesEntree.includes('initiale') &&
     f.intentions.includes(faits.intention) &&
@@ -224,7 +240,8 @@ async function deciderMoteurSansInterrupteur(p: ParametresDecision): Promise<Sor
   // Porte H8 et brouillons : un code non validé (ombre seulement) ou un brouillon de Brow.X non ouvert (`brouillons_ouverts`) n'est jamais une route du jour.
   // Code nouveau du registre (flux manquants, Simon, 2026-11-22, « fais en sorte qu'ils traitent vraiment ») : route du jour quand l'exécuteur sait le rendre
   // (ficheRendueParLExecuteur : jobs/actions.ts planifie et rend un choix du moteur sur un code nouveau, estChoixMoteurNouveau) ; sinon route idéale seule.
-  const ouvertAujourdhui = p.valides.has(fiche.code) && !brouillonFerme(fiche.code, entree.contexte.brouillonsOuverts ?? []) && ficheRendueParLExecuteur(fiche);
+  // Moteur partout : un choix après une levée n'est jamais une route du jour dans ce lot (mesure en ombre d'abord, suite MOTEUR-LEVEES-ENVOI).
+  const ouvertAujourdhui = faits.levee === undefined && p.valides.has(fiche.code) && !brouillonFerme(fiche.code, entree.contexte.brouillonsOuverts ?? []) && ficheRendueParLExecuteur(fiche);
   const maintenant = new Date(entree.contexte.maintenant);
   return {
     ...sortie,

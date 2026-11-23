@@ -1,5 +1,22 @@
 # Suivi · Brow.X SAV
 
+## Moteur partout (MOTEUR-OUVERTURE, décision de Simon du 2026-11-23)
+
+- [x] **Fait, en ombre seulement** (non commité ; aucun défaut de production changé ; détail dans `docs/decisions-delegation.md`, section « Moteur partout ») :
+  - Levées du routeur : `veto_famille`, `vocabulaire_t13`, `numero_introuvable`, `piece_neutre`. L'exception d'origine sort toujours ; le moteur reçoit seulement les fiches de la levée (T10 à T13 et T23 nouvelle, ou T15 et T19 à T22 derrière une pièce neutre). Un choix après une levée n'est jamais une route du jour.
+  - Réglage `moteur_levees`, absent par défaut, réservé à l'administration pour ajouter, dans la version de l'ombre. Plafond de 200 appels du moteur par jour (Paris). Disjoncteur : une ligne du moteur annulée `etat_change` ou `lien_suivi_change` repasse `moteur_envoi` en `ombre`. T23 tire son issue de sa fiche (`store/gravite.ts`).
+  - Tests : `core/route-levees.test.ts` et `core/moteur-levees-reglage.test.ts` (nouveaux) ; ajouts dans `jobs/actions.test.ts`, `jobs/ombre-humain.test.ts` (T23 par le vrai `executerOmbre`), `jobs/dus-moteur-nouveau.test.ts` et `store/appels-ia.test.ts` (sur base), `store/gravite.test.ts`, `store/reglages.test.ts`.
+- **Mesures** (2026-11-23) : `versionDuRouteur()` `routeur-07178486818f` avant, `routeur-2207575e2227` après ; racine `node --test` 4647 sur 4647, rc 0 ; application `npm test` 1962 sur 1962, rc 0 ; `tsc` racine et application rc 0 ; CI base (préfixe `mp`) 2025 sur 112 fichiers, rc 0, `MIN_TOTAL` 2025 (un second tour a échoué une fois sur `jobs/ventes-actualiser.test.ts`, test de délai non touché, vert aux deux autres tours), aucune base `mp_` restante. Mutants tués : urgence R9, premier message, une seule famille, filtre des levées, filtre de la pièce neutre, route du jour après levée, disjoncteur (deux), repli d'issue T23, plomberie du réglage (deux). Survivants équivalents : `!== 'sante'` (la santé s'arrête plus loin par son signal) et le contrôle actions et variante de `codeTable` (aucune sortie T10 à T13 n'en porte).
+- [ ] **Non fait, suites nommées** :
+  - `MOTEUR-LEVEES-MESURE` : rejouer l'ombre avec `moteur_levees` posé et comparer à la mesure de départ (passage 58 : 8 traitées, 2 sans action, 60 laissées sur 70). Deux points sont à construire :
+    - la levée n'est pas gardée en base. T10 à T13 et T23 à l'étape `moteur_choix` l'identifient, mais pas T15 et T19 à T22 derrière une pièce neutre, ni laquelle des deux levées a donné T13 ;
+    - T23 manque à `CODES_REPONSE_ATTENDUE`, ce qui demande une migration, et le juge ne connaît que T1 à T9.
+  - `MOTEUR-LEVEES-ENVOI` : l'envoi d'un choix après une levée, après le critère de `docs/plan-autonomie-90.md`.
+  - `MOTEUR-T23-ATTENTE` : l'exécuteur ne pose pas l'état `attente_numero` après T23.
+  - `MOTEUR-DISJONCTEUR-CARTE` : couper aussi le moteur sur une carte jugée « à corriger ». Une alerte du disjoncteur demande un type d'alerte, donc une migration (CHECK).
+  - `MOTEUR-PARCOURS-LEVEES` : le parcours de bout en bout de la conception (`jobs/parcours/moteur-levees.test.ts`) et le jeu d'injection par motif levé ne sont pas écrits.
+  - `MOTEUR-T74` : point relais de livraison ambigu, en attente de la décision de Simon.
+
 ## Remboursement par règle, fin de la fermeture en dur (PD-REMBOURSEMENT-AUTO, H13, 2026-11-23)
 
 - [x] **Fait** (non commité ; aucun défaut changé, aucun plafond fixé) :

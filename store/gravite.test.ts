@@ -187,3 +187,15 @@ describe('écart v1 et gravité v2 : couples où ils se contredisent', () => {
     }
   });
 });
+
+// Moteur partout (2026-11-23) : T23 (levée numero_introuvable) tire son issue de sa fiche ; un code nouveau hors levée reste non comparable.
+describe('moteur partout : issue d\'un code né d\'une levée', () => {
+  const lu = (codeMessage: string): ServiceLu => ({ route: 'modele_brow_x', codeMessage, actions: [], geste: null, issueBase: null, sansClassifieur: false });
+  it('T23 : question, processus demande_precision, tiré de processusAttendu (mutant : repli retiré, T23 inconnue)', () => {
+    assert.deepEqual(issueService(lu('T23')), { classe: 'question', code: 'T23', theme: 'sans_objet', processus: ['demande_precision'], gestes: [] });
+  });
+  it('T11 inchangé (table du routeur) ; une fiche nouvelle sans levée (T36) reste inconnue, comme avant le lot', () => {
+    assert.deepEqual(issueService(lu('T11')), { classe: 'information', code: 'T11', theme: 'sans_objet', processus: ['suivi_info'], gestes: [] });
+    assert.equal(issueService(lu('T36')).classe, 'inconnue');
+  });
+});

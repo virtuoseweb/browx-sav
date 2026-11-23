@@ -261,3 +261,11 @@ export async function lireCouts(db: Pick<Db, 'execute'>, maintenant: Date): Prom
   const plafond = await lirePlafondCout(db);
   return { synthese, plafond, etat: etatPlafond(synthese.mois.haut, plafond), maintenant };
 }
+
+// Moteur partout (2026-11-23) : appels du moteur depuis minuit (Paris), toutes exécutions confondues ; lu au départ d'une exécution (core/moteur.ts
+// budgetMoteurNeuf, PLAFOND_APPELS_MOTEUR_JOUR). Même requête que la réponse tirée de la base (store/connaissance.ts appelsReponseBaseDuJour).
+export async function appelsMoteurDuJour(db: Pick<Db, 'execute'>, maintenant: Date): Promise<number> {
+  const [l] = await db.execute(sql`select count(*)::int as n from appels_ia where usage = 'moteur'
+    and le >= date_trunc('day', ${maintenant.toISOString()}::timestamptz at time zone 'Europe/Paris') at time zone 'Europe/Paris'`) as unknown as { n: number }[];
+  return l?.n ?? 0;
+}

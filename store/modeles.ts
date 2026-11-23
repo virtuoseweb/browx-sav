@@ -15,9 +15,9 @@ import {
   CODES_ENVOYABLES, DOSSIER_MODELES, estCodeNouveau, marqueursDe, ErreurModele, empreinteModele, estCodeModele, fichierDuModele, lireMd, texteEnvoye, validerModele, valeursEffacees,
 } from '../core/modeles.ts';
 import type { CodeModele } from '../core/modeles.ts';
-import { CATALOGUE, CLE_MOTEUR, moteurOuvertDeValeur } from '../core/route/catalogue.ts';
+import { CATALOGUE, CLE_MOTEUR, CLE_MOTEUR_LEVEES, leveesMoteurDeValeur, moteurOuvertDeValeur } from '../core/route/catalogue.ts';
 import { CLE_LECTURE_PIECES, lectureOuverte } from '../core/route/pieces.ts';
-import { FLUX, requeteParametre } from './db.ts';
+import { FLUX, requeteEcrireParametre, requeteParametre } from './db.ts';
 import type { Db } from './db.ts';
 import { journalReglages, modelesVersions, parametres } from './schema.ts';
 import {
@@ -119,7 +119,7 @@ export async function modelesEffectifs(db: Pick<Db, 'select'>, dossier: URL = DO
 // la valeur déjà lue par l'appelant (une seule lecture par passage : l'empreinte et la décision voient la même) ; absente, lue ici.
 export async function empreinteConfiguration(
   db: Pick<Db, 'select'>, dossier: URL = DOSSIER_MODELES, piecesOuvertes?: boolean, manqueOuvert?: boolean, renvoiSurManque?: boolean, moteurEnvoi?: boolean, brouillons?: readonly string[],
-  reponses?: ReglagesRouteur['reglagesReponses'], parcours?: Pick<ReglagesRouteur, 'fluxCoupes' | 'suitePiecesSansValidation' | 'valeursRenseignees'>,
+  reponses?: ReglagesRouteur['reglagesReponses'], parcours?: Pick<ReglagesRouteur, 'fluxCoupes' | 'suitePiecesSansValidation' | 'valeursRenseignees' | 'leveesMoteur'>,
 ): Promise<string> {
   const modeles = await modelesEffectifs(db, dossier);
   const cles = FLUX.map((f) => `mode_${f}`);
@@ -142,6 +142,11 @@ export async function moteurEnvoiOuvert(db: Pick<Db, 'select'>): Promise<boolean
   } catch {
     return false;
   }
+}
+// Disjoncteur du moteur (moteur partout, 2026-11-23, jobs/actions.ts) : repasse `moteur_envoi` en `ombre`, un arrêt seulement (jamais `envoi`, que seule
+// la page Réglages écrit). Réouverture : administration, panneau.
+export async function couperMoteurEnvoi(db: Pick<Db, 'insert'>): Promise<void> {
+  await requeteEcrireParametre(db, CLE_MOTEUR_ENVOI, 'ombre');
 }
 export const reglageMoteurEnvoi = (ouvert: boolean): [string, string][] => (ouvert ? [[CLE_MOTEUR_ENVOI, 'envoi']] : []);
 
@@ -172,6 +177,7 @@ export interface ReglagesRouteur {
   fluxCoupes?: readonly string[];
   suitePiecesSansValidation?: boolean;
   valeursRenseignees?: Readonly<Record<string, readonly string[]>>;
+  leveesMoteur?: readonly string[];
 }
 export async function lireReglagesDuRouteur(db: Pick<Db, 'select'>, maintenant: Date = new Date()): Promise<ReglagesRouteur> {
   const piecesOuvertes = await lecturePiecesOuverte(db);
@@ -182,7 +188,17 @@ export async function lireReglagesDuRouteur(db: Pick<Db, 'select'>, maintenant: 
   return {
     piecesOuvertes, manqueParLignes, renvoiSurManque, moteurEnvoi, brouillonsOuverts: brouillons, reglagesReponses: await reglagesReponsesLus(db),
     fluxCoupes: await fluxCoupes(db), suitePiecesSansValidation: await suitePiecesOuverte(db), valeursRenseignees: await valeursRenseignees(db, maintenant),
+    leveesMoteur: await leveesMoteurLues(db),
   };
+}
+// Moteur partout (2026-11-23) : levées ouvertes par `moteur_levees` (Contexte.leveesMoteur). Absent ou vide : aucune ; valeur illisible : aucune
+// (fermé, jamais une levée supposée ouverte).
+export async function leveesMoteurLues(db: Pick<Db, 'select'>): Promise<string[]> {
+  try {
+    return leveesMoteurDeValeur((await requeteParametre(db, CLE_MOTEUR_LEVEES))[0]?.valeur ?? null);
+  } catch {
+    return [];
+  }
 }
 // Interrupteurs marche/arrêt des flux (clés `marche_<flux>`) : flux coupés, triés. Valeur inconnue : la lecture lève (jamais une position supposée).
 export async function fluxCoupes(db: Pick<Db, 'select'>): Promise<string[]> {
@@ -206,9 +222,10 @@ export async function valeursRenseignees(db: Pick<Db, 'select'>, maintenant: Dat
   return out;
 }
 // Entrées de l'empreinte pour ces réglages : seulement quand ils diffèrent du défaut ou portent une valeur (sinon rien : l'empreinte d'avant reste).
-export const reglagesDesParcours = (r: Pick<ReglagesRouteur, 'fluxCoupes' | 'suitePiecesSansValidation' | 'valeursRenseignees'>): [string, string][] => [
+export const reglagesDesParcours = (r: Pick<ReglagesRouteur, 'fluxCoupes' | 'suitePiecesSansValidation' | 'valeursRenseignees' | 'leveesMoteur'>): [string, string][] => [
   ...((r.fluxCoupes ?? []).length > 0 ? [['flux_coupes', [...r.fluxCoupes!].sort().join(',')] as [string, string]] : []),
   ...(r.suitePiecesSansValidation === true ? [[CLE_SUITE_PIECES, 'oui'] as [string, string]] : []),
+  ...((r.leveesMoteur ?? []).length > 0 ? [[CLE_MOTEUR_LEVEES, [...r.leveesMoteur!].sort().join(',')] as [string, string]] : []),
   ...(r.valeursRenseignees !== undefined && Object.keys(r.valeursRenseignees).length > 0
     ? [['valeurs_renseignees', createHash('sha256').update(JSON.stringify(Object.keys(r.valeursRenseignees).sort().map((k) => [k, r.valeursRenseignees![k]]))).digest('hex').slice(0, 16)] as [string, string]]
     : []),
@@ -220,7 +237,7 @@ export async function reglagesReponsesLus(db: Pick<Db, 'select'>): Promise<Regla
 }
 // Entrées de la version de l'ombre pour les réglages de décision : seulement ouverts (fermés, rien : l'empreinte d'avant reste inchangée). `moteur_envoi` n'y entre pas :
 // il ne change que la date d'envoi, jamais la route ni l'étape, et l'ombre n'écrit jamais de date.
-export const reglagesDeDecision = (r: Pick<ReglagesRouteur, 'manqueParLignes' | 'renvoiSurManque' | 'brouillonsOuverts' | 'reglagesReponses' | 'fluxCoupes' | 'suitePiecesSansValidation' | 'valeursRenseignees'>): [string, string][] => [
+export const reglagesDeDecision = (r: Pick<ReglagesRouteur, 'manqueParLignes' | 'renvoiSurManque' | 'brouillonsOuverts' | 'reglagesReponses' | 'fluxCoupes' | 'suitePiecesSansValidation' | 'valeursRenseignees' | 'leveesMoteur'>): [string, string][] => [
   ...reglageManqueParLignes(r.manqueParLignes), ...reglageRenvoiSurManque(r.renvoiSurManque), ...reglageBrouillonsOuverts(r.brouillonsOuverts),
   ...reglagesDesReponses(r.reglagesReponses), ...reglagesDesParcours(r),
 ];

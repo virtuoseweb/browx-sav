@@ -1084,7 +1084,7 @@ export interface ParametresEntree {
   brouillonsOuverts?: readonly string[];
   // Flux manquants et parcours autonomes (Simon, 2026-11-22, store/modeles.ts lireReglagesDuRouteur) : flux coupés, suite sans validation après des pièces
   // lues conformes, valeurs renseignées des conditions du moteur. Absent : contexte d'avant (aucune clé posée).
-  parcours?: { fluxCoupes?: readonly string[]; suitePiecesSansValidation?: boolean; valeursRenseignees?: Readonly<Record<string, readonly string[]>> };
+  parcours?: { fluxCoupes?: readonly string[]; suitePiecesSansValidation?: boolean; valeursRenseignees?: Readonly<Record<string, readonly string[]>>; leveesMoteur?: readonly string[] };
 }
 
 // Entrées lues dans l'état stocké du service (envois et tickets réels, plafond) par jobs/passage.ts ; le rejeu ne lit pas l'état.
@@ -1306,6 +1306,7 @@ export function construireEntree(p: ParametresEntree): Entree {
       ...(p.parcours?.fluxCoupes === undefined || p.parcours.fluxCoupes.length === 0 ? {} : { fluxCoupes: p.parcours.fluxCoupes }),
       ...(p.parcours?.suitePiecesSansValidation === true ? { suitePiecesSansValidation: true } : {}),
       ...(p.parcours?.valeursRenseignees === undefined || Object.keys(p.parcours.valeursRenseignees).length === 0 ? {} : { valeursRenseignees: p.parcours.valeursRenseignees }),
+      ...(p.parcours?.leveesMoteur === undefined || p.parcours.leveesMoteur.length === 0 ? {} : { leveesMoteur: p.parcours.leveesMoteur }),
     },
     canal: f.canal,
     categorie: f.categorie,

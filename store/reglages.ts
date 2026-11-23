@@ -21,6 +21,7 @@ import { dossiersFils, envois, fils, journalReglages, parametres, tickets } from
 import { exceptionHorsRouteur } from '../jobs/entree.ts';
 import { ecrireDecision } from './db.ts';
 import type { EtatFil } from '../core/route/types.ts';
+import { CLE_MOTEUR_LEVEES, leveesMoteurDeValeur } from '../core/route/types.ts';
 import { lireBlocagesRelance } from './relance-fil.ts';
 import { gelerDossier, libererEnvoi, rendreDossier } from './conversations.ts';
 import { DETAIL_LEVEE, requeteLeverManuelAmbigu } from './envois-manuels.ts';
@@ -93,6 +94,9 @@ export { CLE_FILS_REJOUES };
 // fait travailler l'IA). Ouvert, il ne joue qu'en ombre (jobs/ombre-humain.ts) : aucun passage réel ne l'appelle. Recopiée ici pour ne pas charger le
 // routeur dans l'application ; store/reglages.test.ts vérifie l'égalité.
 export const CLE_MOTEUR = 'moteur_actif';
+// Moteur partout (Simon, 2026-11-23, core/route/types.ts) : levées ouvertes au moteur, liste de codes ; absent ou vide = aucune (défaut). Ajouter une levée :
+// administration (elle fait travailler l'IA sur des demandes de plus) ; en retirer, ou vider la liste : toute l'équipe (arrêt).
+export { CLE_MOTEUR_LEVEES };
 // Job d'échéance des conversations (store/conversations.ts CLE_ECHEANCES) : seul `oui` ouvre, réservé à l'administration dans les deux sens. Ouvert,
 // aucun e-mail ne part (relance journalisée en ombre).
 export { CLE_ECHEANCES };
@@ -150,7 +154,7 @@ export const CLES_REGLABLES: readonly string[] = [
   CLE_LECTURE_PIECES, CLE_FILS_REJOUES, CLE_MOTEUR, CLE_ECHEANCES, CLE_DELAI_RELANCE, CLE_DELAI_CLOTURE, CLE_FIN_ATTENTE, ...CLES_DEUX_POSITIONS, ...CLES_CONNAISSANCE, CLE_VALEURS_RELECTURE, CLE_JUGE, ...CLES_GESTES_LISTE,
   CLE_GESTE_REMBOURSEMENT, ...CLES_PLAFONDS, ...CLES_PREUVES_LISTE, CLE_DISJONCTEUR_GESTES, CLE_RENVOI_APRES_PERTE, ...CLES_PLAFONDS_BASE, CLE_REMBOURSEMENT_PERIMETRE,
   ...CLES_MAIL_FUTURLOG, CLE_SUIVI_LIVRE, CLE_MANQUE_PAR_LIGNES, CLE_RENVOI_SUR_MANQUE, CLE_CONSTAT_LU_FUTURLOG, CLE_MOTEUR_ENVOI, CLE_BROUILLONS_OUVERTS,
-  CLE_PORTAIL_FUTURLOG, ...CLES_MARCHE, CLE_SUITE_PIECES, CLE_VALIDATION_TEXTES,
+  CLE_PORTAIL_FUTURLOG, ...CLES_MARCHE, CLE_SUITE_PIECES, CLE_VALIDATION_TEXTES, CLE_MOTEUR_LEVEES,
 ];
 // Lot V4 : `moteur_envoi` (ombre par défaut, `envoi` : administration, panneau) et `brouillons_ouverts` (liste de codes T19 à T22 : ajouter un code
 // = administration, panneau ; en retirer, ou vider la liste = arrêt, toute l'équipe) ; une clé de réglage chacune, jamais un code en dur.
@@ -206,6 +210,7 @@ export function valeurEffective(cle: string, brute: string | null): string {
   if (cle === CLE_SUIVI_LIVRE) return suiviLivreDeValeur(brute);
   if (cle === CLE_MOTEUR_ENVOI) return moteurEnvoiDeValeur(brute);
   if (cle === CLE_BROUILLONS_OUVERTS) return brouillonsOuvertsDeValeur(brute).join(',');
+  if (cle === CLE_MOTEUR_LEVEES) return leveesMoteurDeValeur(brute).join(',');
   if (cle === CLE_RECHERCHES_EXEC) return String(recherchesParExecutionDeValeur(brute));
   if ((CLES_CONNAISSANCE_ADMIN as readonly string[]).includes(cle)) return ouvertDeValeur(brute) ? 'oui' : 'non';
   if (CLES_DEUX_POSITIONS.includes(cle)) return deuxPositionsDeValeur(cle, brute);
@@ -251,6 +256,16 @@ function sensBrouillonsOuverts(avant: string | null, apres: string): Sens {
   }
 }
 
+// Levées du moteur : arrêt seulement si aucune levée n'est ajoutée ; un avant illisible rend tout changement départ (réservé).
+function sensLevees(avant: string | null, apres: string): Sens {
+  try {
+    const avantListe = leveesMoteurDeValeur(avant);
+    return leveesMoteurDeValeur(apres).every((c) => avantListe.includes(c)) ? 'arret' : 'depart';
+  } catch {
+    return 'depart';
+  }
+}
+
 // Jugé sur la valeur cible ; le plafond se compare à l'avant (absent : 60 ; illisible : départ, réservé).
 export function sensDuChangement(cle: string, avant: string | null, apres: string): Sens {
   if (CLES_MAIL_FUTURLOG.includes(cle)) return 'depart'; // lot A2 : administration dans les deux sens, panneau (ecritureProtegee)
@@ -277,6 +292,7 @@ export function sensDuChangement(cle: string, avant: string | null, apres: strin
   if (cle === CLE_FIN_ATTENTE) return apres === 'equipe' ? 'arret' : 'depart'; // rendre à l'équipe : arrêt ; `clore` (la conversation se ferme seule) : administration
   if (cle === CLE_MOTEUR_ENVOI) return apres === 'envoi' ? 'depart' : 'arret'; // `envoi` : le moteur fait partir un modèle seul (administration, panneau) ; `ombre` : arrêt
   if (cle === CLE_BROUILLONS_OUVERTS) return sensBrouillonsOuverts(avant, apres);
+  if (cle === CLE_MOTEUR_LEVEES) return sensLevees(avant, apres);
   if (cle === CLE_SUIVI_LIVRE) return apres === 'equipe' ? 'arret' : 'depart'; // rendre à l'équipe : arrêt ; `lever` (le service lève seul) : administration, panneau
   // Permis à l'équipe dans les deux sens : un délai ne fait partir aucun e-mail seul (la relance dépend de `relance_cliente`).
   if (cle === CLE_DELAI_RELANCE || cle === CLE_DELAI_CLOTURE) return 'arret';

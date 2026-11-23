@@ -192,6 +192,8 @@ const MOTIFS: Record<string, string> = {
   livraison_zone_oui: 'Livraison dans une zone : réponse type',
   livraison_zone_et_iles: 'Livraison vers une zone et ses îles : réponse type',
   formation_commande_introuvable: 'Formation achetée, commande introuvable : n° demandé',
+  // Moteur partout (Simon, 2026-11-23) : T23, n° cité introuvable (levée numero_introuvable), choisi par le moteur en ombre.
+  commande_introuvable_numero: 'N° de commande introuvable : n° redemandé',
   orientation_formation: 'Se former à une technique : réponse type',
   faq_usage_video: 'Usage d\'un produit commandé : vidéo du protocole',
   douane_a_charge_destinataire: 'Douane payée à la livraison : réponse type',

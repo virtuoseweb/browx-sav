@@ -343,6 +343,13 @@ const ADMINISTRATION: Entree[] = [
     phrases: { '*': `Valeur habituelle : ${OMBRE_FILS_DEPART}. Après un changement de règles, la monter (jusqu’à ${OMBRE_FILS_MAX}) pour tout rejouer, puis la remettre à ${OMBRE_FILS_DEPART}. Chaque conversation coûte environ ${SIMULATIONS_PAR_FIL} appels d’IA.` } },
   interrupteurAdmin('moteur_actif', 'moteur-de-conversation', 'Mesure', 'Moteur de conversation',
     ouiNon('Le moteur de conversation tourne dans le passage (appels d’IA avec la clé du projet).', 'Le moteur de conversation ne tourne plus.')),
+  // Moteur partout (Simon, 2026-11-23) : demandes que le routeur laissait à l'équipe et que le moteur regarde aussi, en ombre. Aucune (défaut) ou toutes ;
+  // en ajouter : administration ; tout retirer : arrêt. Un choix fait ainsi ne part jamais seul (mesure d'abord).
+  { cle: 'moteur_levees', ancre: 'moteur-partout', section: 'administration', groupe: 'Mesure', libelle: 'Moteur sur les demandes laissées à l’équipe', genre: 'choix', equipeVoit: false,
+    effets: {
+      '': 'Le moteur ne regarde que les demandes sans sujet connu, comme avant.',
+      '*': 'Le moteur regarde aussi, en ombre, des demandes que les règles laissaient à l’équipe (un mot d’un autre sujet, un mot hors liste, un n° introuvable, une pièce jointe sans enjeu). Rien ne part seul : la mesure d’abord.',
+    } },
   interrupteurAdmin('echeances_actives', 'relances-jouees', 'Mesure', LIBELLE_ECHEANCES,
     ouiNon('Les échéances des conversations sont jouées à chaque passage, sans aucun envoi.', 'Les échéances ne sont plus jouées.')),
   interrupteurAdmin('connaissance_fiches_actives', 'fiches-produits', 'Base et valeurs', LIBELLES_CONNAISSANCE.connaissance_fiches_actives ?? 'Fiches produits',

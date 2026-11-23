@@ -127,7 +127,7 @@ import { COMMANDE_EN_PREPARATION_MAX_JO, ETATS_COLIS_TROP_TARD, IMMOBILE_N_JO, R
 import { numeroDuCas, rendreTicketSimule, variablesMessage } from './brouillons.ts';
 import type { ContexteDecision } from './passage.ts';
 import { FLUX } from '../core/flux.ts';
-import { brouillonsOuverts, codesValides, fluxCoupes, manqueParLignesOuvert, moteurEnvoiOuvert, renvoiSurManqueOuvert, sourceModelesReelle } from '../store/modeles.ts';
+import { brouillonsOuverts, codesValides, couperMoteurEnvoi, fluxCoupes, manqueParLignesOuvert, moteurEnvoiOuvert, renvoiSurManqueOuvert, sourceModelesReelle } from '../store/modeles.ts';
 import { compteurBase, corpsReponseBase, empreinteEntrees, gardesEnvoiBase, sujetReserveEquipe, traiterParLaBase } from '../core/connaissance-reponse.ts';
 import type { CandidateBase, CompteurBase, DepotBase } from '../core/connaissance-reponse.ts';
 import { MODELE_REPONSE_BASE } from '../core/connaissance-reponse.ts';
@@ -265,6 +265,8 @@ export interface DepotEcriture {
   // Lot V4 : positions relues à chaque appel : `moteur_envoi` (avec `moteur_actif`) et brouillons de Brow.X ouverts (`brouillons_ouverts`). Toujours posée par
   // depotReel ; absente : tout fermé (aucun choix du moteur ne part, aucun brouillon ne part).
   portesMoteur?(): Promise<{ moteurEnvoi: boolean; brouillonsOuverts: readonly string[] }>;
+  // Moteur partout (2026-11-23), disjoncteur du moteur : repasse `moteur_envoi` en `ombre` (un arrêt, jamais une ouverture). Absent : rien (tests d'avant).
+  disjoncterMoteur?(): Promise<void>;
 }
 
 export interface OutilsEcriture {
@@ -499,6 +501,8 @@ export const estT13DeGeste = (l: { codeMessage: string; codeDecision?: string | 
 // Flux manquants (Simon, 2026-11-22) : choix du moteur sur un code nouveau du catalogue (T33, T36…) : la décision porte elle-même ce code
 // (codeDecision = code de la ligne), sa provenance est le moteur. Ni une réponse de geste (préparée par une autre décision) ni une relance : la ligne passe
 // par executerUn (flux de son code, porte moteur_envoi relue), jamais par traiterGestes (sinon reponse_sans_geste).
+// Disjoncteur du moteur : motifs d'annulation qui disent que les faits relus avant l'envoi contredisent le choix (core/moteur.ts, jobs/actions.ts suiviPermis).
+export const MOTIFS_DISJONCTEUR_MOTEUR: readonly string[] = ['etat_change', 'lien_suivi_change'];
 export const estChoixMoteurNouveau = (l: { codeMessage: string; codeDecision?: string | null; moteur?: boolean }): boolean =>
   l.moteur === true && estCodeNouveau(l.codeMessage) && !estCodeRelance(l.codeMessage) && l.codeDecision === l.codeMessage;
 const REPONSE_PAR_CODE: ReadonlyMap<string, ReponseDeGeste & { type: TypeGeste }> = new Map([
@@ -1111,6 +1115,18 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       }
       compter('envoi_annule');
       journal(`fil ${hacherId(l.filId)} : envoi ${code} annulé (${detail})`);
+      // Disjoncteur du moteur (moteur partout, 2026-11-23) : un choix du moteur que la relecture d'avant l'envoi contredit (état ou lien changés depuis
+      // la décision) coupe tout envoi du moteur : `moteur_envoi` repasse en `ombre`. Réouverture : administration seule (Réglages, panneau).
+      if (l.moteur === true && MOTIFS_DISJONCTEUR_MOTEUR.includes(detail) && o.depot.disjoncterMoteur !== undefined) {
+        try {
+          await o.depot.disjoncterMoteur();
+          compter('moteur_disjoncte');
+          journal(`moteur : envois du moteur coupés (moteur_envoi en ombre) après une relecture contraire (${detail})`);
+        } catch (e) {
+          compter('moteur_disjoncteur_en_echec');
+          journal(`moteur : coupure des envois du moteur en échec (${cleErreurLecture(e)})`);
+        }
+      }
     };
     // Lot L5 (D-C6) : relance de la cliente (T24, T27), planifiée par le job d'échéance et copiée de sa question : flux de la question (code de la
     // décision source), rendu par rendreNouveauDe, porte relue avant l'intention, réservation qui rejoue l'échéance sous le verrou (reserverRelance).
@@ -2733,6 +2749,9 @@ export function depotReel(db: Db, passageId: number, versionRouteur: string): De
     // Lot V4 : `moteur_envoi` avec `moteur_actif`, et brouillons ouverts, relus à l'appel ; valeur illisible : fermé (jamais une position supposée ouverte).
     async portesMoteur() {
       return { moteurEnvoi: await moteurEnvoiOuvert(db), brouillonsOuverts: await brouillonsOuverts(db) };
+    },
+    async disjoncterMoteur() {
+      await couperMoteurEnvoi(db);
     },
     async porteT66(id, commande) {
       const [p] = await requeteParametre(db, CLE_REPONSE_RECLAMATION);

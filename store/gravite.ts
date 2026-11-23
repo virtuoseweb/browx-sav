@@ -5,6 +5,7 @@
 import { FLUX_DU_PROCESSUS } from '../core/juge-concordance.ts';
 import type { GesteEquipe, ProcessusEquipe, SortieJuge, Theme } from '../core/juge-concordance.ts';
 import type { CodeMessage } from '../core/route/types.ts';
+import { CATALOGUE } from '../core/route/catalogue.ts';
 import type { CauseGravite, GraviteJuge } from './schema-simulations.ts';
 import { CLASSES_ISSUE } from './schema-simulations.ts';
 import type { GesteService } from './simulations.ts';
@@ -83,10 +84,21 @@ export function issueService(s: ServiceLu): IssueService {
   if (s.route === 'exception') return sans('laisser');
   if (s.route === 'aucune_action') return sans('rien');
   if (s.codeMessage === 'T15' && s.issueBase === 'ok') return { classe: 'information', code: 'BASE', theme: 'autre', processus: ['information_produit', 'autre'], gestes: [] };
-  const issue = s.codeMessage === null ? undefined : ISSUE_DU_CODE[s.codeMessage as CodeMessage];
+  const issue = s.codeMessage === null ? undefined : ISSUE_DU_CODE[s.codeMessage as CodeMessage] ?? issueDeFicheLevee(s.codeMessage);
   // Sans code connu (aucune route du routeur n'en sort aujourd'hui) : l'issue n'est pas lisible, la ligne reste non comparable.
   if (issue === undefined) return sans('inconnue');
   return { classe: issue.classe, code: s.codeMessage, theme: issue.theme, processus: issue.processus, gestes: [] };
+}
+
+// Moteur partout (2026-11-23) : un code né d'une levée de garde (fiche du catalogue portant `levees`, T23 aujourd'hui) tire son issue de la fiche
+// (`processusAttendu`, une seule source) ; la classe suit la table de issueEquipe. Seules ces fiches : un code jamais émis avant le lot, aucune ligne
+// déjà jugée ne change d'issue (VERSION_GRAVITE reste gravite-2). Les autres codes sans issue restent non comparables.
+function issueDeFicheLevee(code: string): Issue | undefined {
+  const fiche = CATALOGUE.find((f) => f.code === code && (f.levees ?? []).length > 0);
+  if (fiche === undefined) return undefined;
+  const processus = fiche.processusAttendu as readonly ProcessusEquipe[];
+  const classe = processus.map((p) => issueEquipe({ substantielle: true, gestes: [], processus: p } as unknown as SortieJuge)).reduce(plusForte, 'information' as ClasseIssue);
+  return { classe, theme: 'sans_objet', processus };
 }
 
 const RANG: Readonly<Record<ClasseIssue, number>> = { rien: 0, laisser: 0, attente: 0, information: 1, question: 2, reclamation: 3, operation: 4, argent: 5 };

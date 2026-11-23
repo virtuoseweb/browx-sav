@@ -914,3 +914,20 @@ Textes de `templates/` repris tels quels, aucune valeur `{A_RENSEIGNER}` invent�
 - **Restées à confirmer, et pourquoi** : perte (choix de la cliente non relu), point relais trop tard et non retiré revenu (retour non relu), rétractation refusée (frais de retour par pays non renseignés), erreur de produit gardée (produit reçu absent de Shopify), express en retard (ligne d'expédition et date non lues), sans règle. « Article manquant » est un renvoi, pas une règle de remboursement.
 - **Écran** : la fiche et la page Remboursements disent « Sera remboursé automatiquement », « Attend une confirmation » ou « Bloqué : aucune limite de remboursement fixée dans Réglages ».
 - **Non établi** : la preuve du premier `refundCreate` a été obtenue sur une commande annulée, jamais sur une commande livrée (suivi `PD-PREUVE-REFUND-LIVREE`).
+
+## Moteur partout (décision de Simon du 2026-11-23, « Oui, moteur partout ») : à vérifier par Simon
+
+- **Ce qui change** : quatre gardes du routeur peuvent être levées pour le moteur (`core/route.ts` `lever`, `Contexte.leveesMoteur`). La sortie du routeur ne change pas : l'exception d'origine sort toujours, et le moteur reçoit en plus les faits de la levée (`diagnostic.reprise.levee`, `codeTable`). La liste du moteur ne contient que les fiches de cette levée (`core/route/catalogue.ts` `levees`). La parité est prouvée : `core/route-parite-moteur.test.ts` est inchangé et vert, et `core/route-levees.test.ts` vérifie que la référence reste identique hors `reprise`.
+  - `veto_famille` : une seule famille étrangère, jamais la santé. Le moteur ne peut choisir que le code que la table aurait donné (T10, T11, T12, T13), sans action ni variante.
+  - `vocabulaire_t13` : annulation ou modification d'une commande trop avancée, hors du vocabulaire de T13 (français et anglais). Seul T13.
+  - `numero_introuvable` : n° fort cité, absent de Shopify, et aucune commande de l'expéditrice avant le message. Seul T23 (demande de précision du n°), fiche nouvelle.
+  - `piece_neutre` : pièce non demandée lue neutre (aucune consigne, type neutre, aucun défaut, rien qui contredise le produit en main). La reprise de l'intention sans flux reste possible, codes T15 et T19 à T22.
+- **Jamais levé** : consigne, santé, menace, fil humain, message mixte, preuve invalide, divergences (A/B, livré non reçu, précision), R5 et R6, identité, rang 2 et plus, `signal_evenement_transporteur`, `signal_verifications_deja_faites`. Aucune levée au second message, sous une urgence R9, avec un point relais à garder ou avec une réclamation ouverte.
+- **Réglage `moteur_levees`** : liste triée des levées. Absent ou vide : aucune levée, comme avant le lot. Ajouter une levée est réservé à l'administration, sans panneau : un choix après une levée n'est jamais une route du jour dans ce lot, donc rien ne part. Retirer une levée est un arrêt, ouvert à toute l'équipe. Le réglage entre dans la version de l'ombre. **Valeur à poser par Simon pour mesurer** : `numero_introuvable,piece_neutre,veto_famille,vocabulaire_t13` (« Toutes » dans Réglages, section Mesure).
+- **Plafond d'appels du moteur par jour** : 200 appels, toutes exécutions confondues, comptés en base depuis minuit à Paris (`appels_ia`, usage `moteur`). Valeur de départ prudente, à recaler sur la mesure. Compte illisible : aucun appel.
+- **Disjoncteur du moteur** : une ligne du moteur annulée par la relecture d'avant l'envoi (`etat_change`, `lien_suivi_change`) repasse `moteur_envoi` en `ombre`. Les lignes suivantes du moteur sont annulées `moteur_coupe`. La réouverture est réservée à l'administration, avec le panneau.
+- **Défauts inchangés** : `envoi_actif`, `mode_cron` et `moteur_envoi` restent fermés.
+- **Non fait** :
+  - le disjoncteur sur une carte jugée « à corriger » ;
+  - l'envoi d'un choix après une levée (`MOTEUR-LEVEES-ENVOI`) ;
+  - T74 (point relais de livraison ambigu), qui attend la décision de Simon.
