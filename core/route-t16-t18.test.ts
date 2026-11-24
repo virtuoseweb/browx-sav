@@ -80,7 +80,7 @@ const SANS_NUMERO = { numero: null };
 describe('codes T16 et T18', () => {
   it('ouverts (hors BROUILLONS_BROWX) ; T16 est une demande (jamais après T9), T18 une réponse d\'attente', () => {
     assert.ok(!BROUILLONS_BROWX.includes('T16') && !BROUILLONS_BROWX.includes('T18'));
-    assert.deepEqual(MESSAGES_ATTENTE, ['T15', 'T18', 'T93', 'T95', 'T111', 'T112', 'T115']); // T93 et T95 : flux manquants ; T111, T112, T115 : accusés de l'argent (ouvarg, 2026-11-23)
+    assert.deepEqual(MESSAGES_ATTENTE, ['T15', 'T18', 'T93', 'T95', 'T111', 'T112', 'T115', 'T140', 'T141', 'T142', 'T143']); // T140 à T143 : accusés des signalements (2026-11-24) ; T93 et T95 : flux manquants ; T111, T112, T115 : accusés de l'argent (ouvarg, 2026-11-23)
     assert.equal(NATURE_APRES_T9.T16, 'demande');
     assert.equal(MODELES.T16, 'client-produit-defectueux-photos');
     assert.equal(MODELES.T18, 'client-partenariat-attente');
@@ -135,8 +135,10 @@ describe('T16 : reste à l\'équipe', () => {
     assert.equal(motifDe(s), x('veto_sante'));
     assert.equal(s.urgente, true);
   });
-  it('menace : menace', () => {
-    assert.equal(motifDe(decider({}, { texte: `${DEFAUT} Sans réponse, je contacte mon avocat.` })), x('menace'));
+  it('menace : plus d\'exception `menace` (signalements, 2026-11-24) ; la chaîne continue et le signalement est posé', () => {
+    const s = decider({}, { texte: `${DEFAUT} Sans réponse, je contacte mon avocat.` });
+    assert.notEqual(motifDe(s), x('menace'));
+    assert.equal(s.diagnostic.signalement, 'menace');
   });
   it('remboursement, échange, retour demandés, ou catégorie Retour / Remboursement : defaut_decision_demandee', () => {
     for (const fin of ['Je voudrais être remboursée.', 'Puis-je l\'échanger ?', 'Dois-je vous le retourner ?']) {

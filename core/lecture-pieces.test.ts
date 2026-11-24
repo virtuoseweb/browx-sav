@@ -234,10 +234,10 @@ describe('lecture d\'un fil : plafonds, coûts, report, arrêt', () => {
     assert.equal(r3.type === 'lu' && r3.lecture.nonLue, 'echec_modele');
     assert.equal(b2.arrete, false);
   });
-  it('plafonds : 10 pièces par passage, 2 minutes au total ; au-delà, pieces_non_lues sans appel', async () => {
+  it('plafonds : PIECES_MAX_PAR_PASSAGE pièces par passage (500 depuis le 2026-11-24), BUDGET_PASSAGE_MS au total ; au-delà, pieces_non_lues sans appel', async () => {
     const b = budgetNeuf();
     const c = client(() => reponse(CODES));
-    for (let f = 0; f < 3; f++) await lirePiecesDuFil([1, 2, 3, 4].map((i) => desc(10 * f + i)), CTX, b, deps(c).d);
+    for (let f = 0; f < PIECES_MAX_PAR_PASSAGE / 4; f++) await lirePiecesDuFil([1, 2, 3, 4].map((i) => desc(10 * f + i)), CTX, b, deps(c).d);
     assert.equal(c.appels.length, PIECES_MAX_PAR_PASSAGE);
     const r = await lirePiecesDuFil([desc(99)], CTX, b, deps(c).d);
     assert.equal(r.type === 'lu' && r.lecture.nonLue, 'plafond');

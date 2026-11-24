@@ -1,5 +1,5 @@
 {
- "genere": "routeur du 2026-11-17 avant la tranche 2 du lot 3 : arbre de travail, PAS le commit 8e46d0d ; il comprend le veto remboursement de T1, T10, T11, T12 (lot voisin non commité, tasks/todo.md), dont les six entrées « remboursement » ajoutées à la revue de la tranche 2",
+ "genere": "routeur du 2026-11-17 avant la tranche 2 du lot 3 : arbre de travail, PAS le commit 8e46d0d ; il comprend le veto remboursement de T1, T10, T11, T12 (lot voisin non commité, tasks/todo.md), dont les six entrées « remboursement » ajoutées à la revue de la tranche 2 ; régénéré le 2026-11-24 (signalements : exception « menace » retirée de l'étape 1, diagnostic.signalement posé)",
  "scenarios": [
   {
    "id": "r001",
@@ -6456,22 +6456,25 @@
     "codeMessage": null,
     "actions": [],
     "urgente": false,
-    "motif": "menace",
-    "regle": "§2 étape 1",
+    "motif": "historique_colisage_insuffisant",
+    "regle": "§3.1 âge du colisage",
     "prenom": null,
     "variante": null,
     "envoiAuPlusTot": null,
     "diagnostic": {
-     "etape": "lecture_deterministe",
-     "sansClassifieur": true,
-     "numerosStricts": [],
-     "numeroRetenu": null,
+     "etape": "table",
+     "sansClassifieur": false,
+     "numerosStricts": [
+      "18412"
+     ],
+     "numeroRetenu": "#18412",
      "numeroFaible": false,
      "familles": [
       "demande"
      ],
      "signaux": [],
-     "identiteConfirmee": null
+     "identiteConfirmee": true,
+     "signalement": "paiement_conteste"
     }
    }
   },
@@ -24154,22 +24157,25 @@
     "codeMessage": null,
     "actions": [],
     "urgente": true,
-    "motif": "menace",
-    "regle": "§2 étape 1",
+    "motif": "urgence_prime_sur_precision",
+    "regle": "§4 point 4, R9",
     "prenom": null,
     "variante": null,
     "envoiAuPlusTot": null,
     "diagnostic": {
-     "etape": "lecture_deterministe",
-     "sansClassifieur": true,
-     "numerosStricts": [],
-     "numeroRetenu": null,
+     "etape": "t9",
+     "sansClassifieur": false,
+     "numerosStricts": [
+      "15442"
+     ],
+     "numeroRetenu": "#15442",
      "numeroFaible": false,
      "familles": [
       "demande"
      ],
      "signaux": [],
-     "identiteConfirmee": null
+     "identiteConfirmee": null,
+     "signalement": "paiement_conteste"
     }
    }
   },
@@ -25563,7 +25569,8 @@
      "numeroFaible": false,
      "familles": [],
      "signaux": [],
-     "identiteConfirmee": null
+     "identiteConfirmee": null,
+     "signalement": "montant"
     }
    }
   },

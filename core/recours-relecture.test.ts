@@ -45,7 +45,7 @@ const listeVue = (appel: any): string[] => {
 const dossierVu = (appel: any): string => { const t = JSON.stringify(appel.messages); return t.slice(t.indexOf('<dossier>'), t.indexOf('</dossier>')); };
 
 describe('recours-6 : faits relus pour une exception née avant leur lecture', () => {
-  it('version recours-7', () => assert.equal(VERSION_RECOURS, 'recours-7'));
+  it('version recours-8 (signalements, 2026-11-24)', () => assert.equal(VERSION_RECOURS, 'recours-8'));
 
   it('divergence_ab (facture contre autre_sav) : sans faits avant ; relue, liste des deux intentions, T21 choisi en ombre', async () => {
     const o: OptionsReprise = { a: { intention: 'facture' }, b: { intention: 'autre_sav' } };

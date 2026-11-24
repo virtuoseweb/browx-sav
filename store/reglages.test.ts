@@ -307,8 +307,8 @@ describe('sens de sûreté : ce qui arrête est permis à tous, ce qui peut fair
       // Lot B : colis livré pendant une réclamation : revenir à `equipe` = arrêt ; `lever` = départ (administration, panneau).
       ['suivi_reclamation_livre', null, 'equipe', 'arret'], ['suivi_reclamation_livre', 'equipe', 'lever', 'depart'],
       // H13, fin (§4) : plafonds de la réponse tirée de la base : baisser = arrêt (absent : 5 et 30), monter ou garder = départ, avant illisible = départ.
-      ['reponse_base_max_par_passage', null, '4', 'arret'], ['reponse_base_max_par_passage', null, '6', 'depart'], ['reponse_base_max_par_passage', '8', '5', 'arret'],
-      ['reponse_base_max_par_jour', null, '29', 'arret'], ['reponse_base_max_par_jour', null, '31', 'depart'], ['reponse_base_max_par_jour', 'x', '1', 'depart'],
+      ['reponse_base_max_par_passage', null, '499', 'arret'], ['reponse_base_max_par_passage', null, '501', 'depart'], ['reponse_base_max_par_passage', '8', '5', 'arret'],
+      ['reponse_base_max_par_jour', null, '4999', 'arret'], ['reponse_base_max_par_jour', null, '5001', 'depart'], ['reponse_base_max_par_jour', 'x', '1', 'depart'],
       // Relevé du portail MyFuturLog : ouvrir = départ (connexion avec mot de passe), couper = arrêt ; administration dans les deux sens (changerReglage).
       ['portail_futurlog_actif', null, 'oui', 'depart'], ['portail_futurlog_actif', 'oui', 'non', 'arret'],
       // Simon, 2026-11-22 : couper un flux, rendre la suite des pièces à la fiche, exiger la validation des textes = arrêt (toute l'équipe) ; l'inverse = départ.
@@ -321,7 +321,7 @@ describe('sens de sûreté : ce qui arrête est permis à tous, ce qui peut fair
       // Voie C : couper la mesure, revenir à l'ombre, baisser le plafond = arrêt ; l'inverse = départ.
       ['redaction_ombre_active', null, 'non', 'arret'], ['redaction_ombre_active', 'non', 'oui', 'depart'],
       ['redaction_envoi', null, 'envoi', 'depart'], ['redaction_envoi', 'envoi', 'ombre', 'arret'],
-      ['redaction_max_jour', null, '29', 'arret'], ['redaction_max_jour', null, '31', 'depart'], ['redaction_max_jour', 'x', '1', 'depart'],
+      ['redaction_max_jour', null, '4999', 'arret'], ['redaction_max_jour', null, '5001', 'depart'], ['redaction_max_jour', 'x', '1', 'depart'],
       ['modeles_appris_actifs', null, 'non', 'arret'], ['modeles_appris_actifs', 'non', 'oui', 'depart'], ['modeles_appris_max', null, '3', 'arret'], ['modeles_appris_max', null, '8', 'depart'],
       // Lot suites : couper une étape, revenir à l'ombre, baisser le plafond = arrêt ; l'inverse = départ.
       ...['suite_active', 'suite_levee_moteur', 'suite_levee_redaction', 'suite_fusion_active', 'constat_futurlog_actif'].flatMap((c): [string, string | null, string, 'arret' | 'depart'][] => [[c, null, 'non', 'arret'], [c, 'non', 'oui', 'depart']]),
@@ -330,7 +330,7 @@ describe('sens de sûreté : ce qui arrête est permis à tous, ce qui peut fair
       // Recours (lot 1) : couper, revenir à l'ombre, baisser le plafond du jour (défaut 60), retirer des motifs = arrêt ; l'inverse = départ (administration).
       ['recours_actif', null, 'non', 'arret'], ['recours_actif', 'non', 'oui', 'depart'],
       ['recours_envoi', null, 'envoi', 'depart'], ['recours_envoi', 'envoi', 'ombre', 'arret'],
-      ['recours_max_jour', null, '59', 'arret'], ['recours_max_jour', null, '61', 'depart'], ['recours_max_jour', 'x', '1', 'depart'],
+      ['recours_max_jour', null, '4999', 'arret'], ['recours_max_jour', null, '5001', 'depart'], ['recours_max_jour', 'x', '1', 'depart'],
       ['recours_motifs', null, 'aucune_action', 'arret'], ['recours_motifs', 'aucune_action,mixed', 'mixed', 'arret'], ['recours_motifs', 'mixed', 'aucune_action,mixed', 'depart'],
       ['recours_motifs', 'mixed', '', 'depart'], ['recours_motifs', 'x y', 'mixed', 'depart'],
     ];
@@ -652,17 +652,17 @@ describe('H13 : positions des actions, plafonds, preuves et disjoncteur (réglag
       assert.equal((await changerReglage(coupe.base, { ...d, role: 'equipe', cle, valeur: 'coupe' })).issue, 'change', `${cle} : l'équipe coupe`);
     }
   });
-  it('H13, fin (§4) : plafonds de la réponse tirée de la base : absents = 5 et 30 ; bornes ; baisser = équipe, monter = administration ; sans panneau, journalisés', async () => {
-    assert.deepEqual([valeurEffective('reponse_base_max_par_passage', null), valeurEffective('reponse_base_max_par_jour', null)], ['5', '30']);
-    assert.equal(validerReglage('reponse_base_max_par_jour', '100'), '100');
-    for (const [cle, v] of [['reponse_base_max_par_passage', '21'], ['reponse_base_max_par_jour', '101'], ['reponse_base_max_par_jour', '0'], ['reponse_base_max_par_jour', 'aucun'], ['reponse_base_max_par_passage', '05']] as const) {
+  it('H13, fin (§4) : plafonds de la réponse tirée de la base : absents = 500 et 5000 (PLAFONDS-LEVES, 2026-11-24 ; anciens 5 et 30) ; bornes 1000 et 10000 ; baisser = équipe, monter = administration ; sans panneau, journalisés', async () => {
+    assert.deepEqual([valeurEffective('reponse_base_max_par_passage', null), valeurEffective('reponse_base_max_par_jour', null)], ['500', '5000']);
+    assert.equal(validerReglage('reponse_base_max_par_jour', '10000'), '10000');
+    for (const [cle, v] of [['reponse_base_max_par_passage', '1001'], ['reponse_base_max_par_jour', '10001'], ['reponse_base_max_par_jour', '0'], ['reponse_base_max_par_jour', 'aucun'], ['reponse_base_max_par_passage', '05']] as const) {
       assert.throws(() => validerReglage(cle, v), refus('valeur_invalide'), `${cle}=${v}`);
     }
     const baisse = baseFactice(null);
     assert.equal((await changerReglage(baisse.base, { ...d, role: 'equipe', cle: 'reponse_base_max_par_jour', valeur: '10' })).issue, 'change', 'baisser : l\'équipe');
     assert.deepEqual([ligneJournal(baisse.insertions)!.avant, ligneJournal(baisse.insertions)!.apres, ligneJournal(baisse.insertions)!.motif], [null, '10', null]);
     await assert.rejects(changerReglage(baseFactice('10').base, { ...d, role: 'equipe', cle: 'reponse_base_max_par_jour', valeur: '40' }), refus('reserve_admin'), 'monter : administration');
-    await assert.rejects(changerReglage(baseFactice(null).base, { ...d, role: 'equipe', cle: 'reponse_base_max_par_passage', valeur: '6' }), refus('reserve_admin'));
+    await assert.rejects(changerReglage(baseFactice(null).base, { ...d, role: 'equipe', cle: 'reponse_base_max_par_passage', valeur: '501' }), refus('reserve_admin'));
     await assert.rejects(changerReglage(baseFactice('x').base, { ...d, role: 'equipe', cle: 'reponse_base_max_par_passage', valeur: '1' }), refus('reserve_admin'), 'avant illisible : réservé');
     const monte = baseFactice('10');
     assert.equal((await changerReglage(monte.base, { ...d, role: 'admin', cle: 'reponse_base_max_par_jour', valeur: '40' })).issue, 'change', 'administration sans panneau');

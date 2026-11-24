@@ -364,7 +364,7 @@ const ADMINISTRATION: Entree[] = [
     effets: { ombre: 'Plus aucun modèle écrit par le service ne partira seul.', envoi: 'Les modèles écrits par le service pourront partir seuls, sans date promise ni geste d’argent.' },
   },
   { cle: 'redaction_max_jour', ancre: 'redactions-par-jour', section: 'administration', groupe: 'Mesure', libelle: 'Réponses rédigées en essai par jour', genre: 'nombre', equipeVoit: false,
-    bornes: { min: 1, max: 100 }, unite: 'au plus', phrases: { '*': 'Au-delà, le service n’écrit plus de modèle avant le lendemain.' } },
+    bornes: { min: 1, max: 10000 }, unite: 'au plus', phrases: { '*': 'Au-delà, le service n’écrit plus de modèle avant le lendemain.' } },
   interrupteurAdmin('modeles_appris_actifs', 'modeles-appris-choisis', 'Mesure', 'Modèles appris proposés au service (essai)',
     ouiNon('Les modèles de « Appris par le service » sont essayés en observation comme les autres réponses types. Rien ne part.', 'Aucun modèle appris n’est plus essayé ; ils restent dans « Appris par le service ».')),
   { cle: 'modeles_appris_max', ancre: 'modeles-appris-par-sujet', section: 'administration', groupe: 'Mesure', libelle: 'Modèles appris par sujet', genre: 'nombre', equipeVoit: false,
@@ -383,10 +383,10 @@ const ADMINISTRATION: Entree[] = [
     effets: { ombre: 'Plus aucune réponse du dernier recours ne partira seule.', envoi: 'Les réponses types choisies par le dernier recours pourront partir seules, sans date promise ni geste d’argent.' },
   },
   { cle: 'recours_max_jour', ancre: 'recours-par-jour', section: 'administration', groupe: 'Mesure', libelle: 'Appels du dernier recours par jour', genre: 'nombre', equipeVoit: false,
-    bornes: { min: 1, max: 500 }, unite: 'au plus', phrases: { '*': 'Au-delà, les demandes vont à l’équipe sans appel avant le lendemain.' } },
+    bornes: { min: 1, max: 10000 }, unite: 'au plus', phrases: { '*': 'Au-delà, les demandes vont à l’équipe sans appel avant le lendemain.' } },
   { cle: 'recours_motifs', ancre: 'recours-motifs', section: 'administration', groupe: 'Mesure', libelle: 'Demandes regardées par le dernier recours', genre: 'choix', equipeVoit: false,
     effets: {
-      '': 'Le dernier recours regarde toutes les demandes laissées à l’équipe, sauf celles qui restent toujours à l’équipe (santé, menace, paiement contesté, message automatique, consigne).',
+      '': 'Le dernier recours regarde toutes les demandes laissées à l’équipe, sauf celles qui restent toujours à l’équipe (santé, message automatique, consigne).',
       '*': 'Le dernier recours ne regarde que les motifs listés.',
     } },
   // Lot suites (Simon, 2026-11-23, core/suite.ts) : les messages suivants d'une conversation (après un e-mail du service), lus par le service en essai (absent =

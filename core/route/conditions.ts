@@ -79,7 +79,8 @@ export const PREDICATS: Readonly<Record<CodeCondition, Predicat>> = {
   },
   // T51 : pays de livraison de la table fermée des pays tiers (PAYS_LIVRAISON, réglage pays_tiers_douane) ; pays absent ou non listé : faux.
   pays_livraison_tiers: (e, f) => valeurDe('pays_livraison_ancre', e, f) !== null,
-  // Aucun mot de paiement fait, de montant ni de plainte (refus `paiement_ou_plainte` de vetosFaq, sans les autres refus de la FAQ).
+  // Aucun mot de paiement fait ni de montant (refus `paiement_ou_plainte` de vetosFaq, sans les autres refus de la FAQ). Depuis les signalements
+  // (2026-11-24), la plainte, le litige et la menace sont lus par le refus `plainte`, que cette condition ne lit pas : ils ne ferment plus la fiche.
   sans_paiement_ni_plainte: (_e, f) => Array.isArray(f.vetosTexte) && !f.vetosTexte.includes('paiement_ou_plainte'),
   // T33, T76 : aucun mot de douane ni d'express.
   sans_douane_ni_express: (_e, f) => motLu(f, 'douane') === false && motLu(f, 'express') === false,
@@ -141,6 +142,11 @@ export const PREDICATS: Readonly<Record<CodeCondition, Predicat>> = {
   sujet_conservation: (_e, f) => motLu(f, 'sujet_conservation') === true,
   sujet_disponibilite: (_e, f) => motLu(f, 'sujet_disponibilite') === true,
   // Repli T15 : aucun sujet de question produit lu (mots absents des faits : faux, échec fermé comme les autres conditions de mots).
+  // Signalements (2026-11-24) : type lu dans la partie écrite (core/route/lexiques.ts signalementLu), rendu en code dans FaitsReprise.motsLus.
+  signalement_plainte: (_e, f) => motLu(f, 'signalement_plainte') === true,
+  signalement_menace: (_e, f) => motLu(f, 'signalement_menace') === true,
+  signalement_paiement_conteste: (_e, f) => motLu(f, 'signalement_paiement_conteste') === true,
+  signalement_montant: (_e, f) => motLu(f, 'signalement_montant') === true,
   sans_sujet_produit: (_e, f) => Array.isArray(f.motsLus) && !f.motsLus.some((m) => SUJETS_PRODUIT.includes(m)),
   // --- Argent, annulation et retour (ouvarg, Simon, 2026-11-23 : « Tous ça ne doit pas rester fermé ») : faits relus par le code, jamais le texte. ---
   // Une demande d'argent écrite (lexique du remboursement : remboursement, avoir, bon d'achat, geste commercial, fautes et langues comprises), ou une

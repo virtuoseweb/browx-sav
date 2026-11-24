@@ -234,12 +234,18 @@ describe('2026-11-22, point 6 : « litige » n\'est pas une menace', () => {
       assert.notEqual(decider(t, { a: { numero: '15432' }, b: { numero: '15432' } }).motif, 'menace', t);
     }
   });
-  it('une vraie menace sort toujours en menace (avocat, mise en demeure, opposition bancaire)', () => {
-    for (const t of [
-      'Bonjour, mon avocat va vous contacter pour ma commande #15432.',
-      'Bonjour, ceci est une mise en demeure pour ma commande #15432.',
-      'Bonjour, je vais faire opposition bancaire pour ma commande #15432.',
-    ]) assert.equal(decider(t, { a: { numero: '15432' }, b: { numero: '15432' } }).motif, 'menace', t);
+  // Signalements (Simon, 2026-11-24) : une vraie menace n'arrête plus le routeur (plus d'exception `menace`) ; elle est lue et posée au diagnostic
+  // (`signalement`), le passage marque le dossier urgent et fusionne l'accusé (core/signalement.ts).
+  it('une vraie menace est lue comme signalement, jamais une exception `menace` (avocat, mise en demeure ; opposition bancaire : paiement contesté)', () => {
+    for (const [t, attendu] of [
+      ['Bonjour, mon avocat va vous contacter pour ma commande #15432.', 'menace'],
+      ['Bonjour, ceci est une mise en demeure pour ma commande #15432.', 'menace'],
+      ['Bonjour, je vais faire opposition bancaire pour ma commande #15432.', 'paiement_conteste'],
+    ] as const) {
+      const s = decider(t, { a: { numero: '15432' }, b: { numero: '15432' } });
+      assert.notEqual(s.motif, 'menace', t);
+      assert.equal(s.diagnostic.signalement, attendu, t);
+    }
   });
 });
 

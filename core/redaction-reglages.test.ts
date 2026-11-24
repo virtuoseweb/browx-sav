@@ -19,10 +19,10 @@ describe('réglages de la voie C', () => {
     assert.equal(redactionEnvoiDeValeur('envoi'), 'envoi');
     assert.throws(() => redactionEnvoiDeValeur('auto'), /redaction_envoi/);
   });
-  it('par jour : absent = 30, 1 à 100 ; 0, 101 ou illisible : lève', () => {
+  it('par jour : absent = 5000 (PLAFONDS-LEVES, 2026-11-24 ; ancien 30), 1 à 10000 ; 0, 10001 ou illisible : lève', () => {
     assert.equal(DEFAUT_REDACTION_JOUR, DEFAUT_REDACTION_MAX_JOUR);
-    assert.deepEqual([null, '1', '30', '100'].map(redactionMaxJourDeValeur), [30, 1, 30, 100]);
-    for (const v of ['0', '101', '05', 'trente', '-1']) assert.throws(() => redactionMaxJourDeValeur(v), /redaction_max_jour/, v);
+    assert.deepEqual([null, '1', '30', '10000'].map(redactionMaxJourDeValeur), [5000, 1, 30, 10000]);
+    for (const v of ['0', '10001', '05', 'trente', '-1']) assert.throws(() => redactionMaxJourDeValeur(v), /redaction_max_jour/, v);
   });
   it('modèles appris : proposés par défaut (seul « non » les retire) ; 5 par sujet par défaut, 1 à 20', () => {
     assert.deepEqual([null, 'oui', 'non', 'x'].map(apprisActifsDeValeur), [true, true, false, false]);

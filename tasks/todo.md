@@ -1,5 +1,15 @@
 # Suivi · Brow.X SAV
 
+## Signalements et plafonds levés (SIGNALEMENTS-1124, décisions de Simon du 2026-11-24)
+
+- [x] **Fait, en ombre seulement** (non commité ; route du jour toujours l'exception, aucun envoi ouvert) : plainte, menace, paiement contesté et montant cité suivent la chaîne ordinaire ; réponse de fond fusionnée avec l'accusé T140 à T143, dossier urgent (`core/signalement.ts`, `jobs/passage.ts`) ; exception `menace` du routeur et exclusions dures `menace_ou_litige`, `paiement_conteste` du recours levées (`recours-8`) ; plafonds d'appels et de lecture levés (`PLAFONDS-LEVES`). Détail et inventaire : `docs/decisions-delegation.md` « Signalements ».
+- [ ] `PLAFONDS-APRES-LIVRAISON` : à la livraison du système, refixer les plafonds d'appels et de lecture levés le 2026-11-24 (valeurs d'avant et d'après : `docs/decisions-delegation.md`) ; rechercher `PLAFONDS-LEVES` dans le code.
+- [ ] `GESTE-COMMERCIAL-MONTANTS` : sous `mode_cron=envoi`, un suivi qui cite « un geste commercial » (sans montant) appelle la lecture des montants (`violation:montants` du harnais de parcours) ; observé aussi sur fb2e08d, antérieur aux signalements. À comprendre avant l'envoi réel.
+- [ ] `SIGNALEMENT-FLUX` : T140 à T143 sont rangés dans `remboursement_annulation` ; un flux propre (`signalement`, interrupteur et mode) reste à créer sur décision. Effet à trancher par Simon avant l'envoi réel : la route du jour d'un signalement est l'exception (brief du 2026-11-24), donc sous `mode_cron=envoi` la décision plafonne au brouillon Gmail (`store/db.ts modeEffectif`) et ses tickets (F1) sont simulés, jamais créés ; seul l'humain envoie.
+- [ ] `VOIEC-GARDES-REF7` (rejeu ref7, consigne du 2026-11-24 « trop de blocages ») : fait dans ce lot : voie C ouverte à l'urgence, au paiement, à la plainte, au litige, à la menace et au remboursement, juge réécrit (`hors_perimetre`). Reste, non fait faute de pouvoir le prouver proprement dans ce lot : gardes `langue` (25), `identite` (22 : ne fermer que les gabarits qui citent une donnée de commande), `famille` (21), `signal` (9), `piece_ou_levee` (13 : `pieceNeutre`), consignes du rédacteur et de la base contre l'abstention (`issue_non_couverte` 21 et 31), base : refus `paiement_ou_plainte` et réserve `litige` (`base_motif_refuse_puis_veto_paiement_ou_plainte` 12), compteur par garde restante, tests de bout en bout (identité douteuse et question générale, urgence et suivi, pièce neutre et question sans modèle).
+- [ ] `SIGNALEMENT-MEDIATEUR` : T141 porte le marqueur « [à personnaliser : médiateur] » : nom et coordonnées du médiateur de la consommation de Brow.X à renseigner par l'équipe.
+- [ ] `SIGNALEMENT-REJEU` : mesurer au prochain rejeu complet les comptes `signalement_*` et les fusions, et relire les accusés envoyés en ombre contre les réponses de l'équipe.
+
 ## Voie C et base élargies en ombre (VOIEC-BASE-1124, rejeu ref6, 2026-11-24)
 
 - [x] **Fait, en ombre seulement** (non commité ; route du jour toujours l'exception, `redaction_envoi` fermé) :
@@ -8,7 +18,7 @@
   - Base : motifs admis en ombre (`MOTIFS_BASE_OMBRE`), vetos `possessif`, `achat_fait` et « facture » levés en ombre, 24 fiches générales (`core/connaissance-generales.ts`, 4 marqueurs) semées « À vérifier » par `jobs/connaissance-generales.ts`, lues en ombre seulement.
   - Compteurs : `redaction_non_tentee_<raison>`, `redaction_ouverture_<x>`, `redaction_levee_<x>`, `redaction_reemploi_recours`, `modeles_appris_relus`, `base_motif_refuse_<x>`, `base_veto_leve_<x>`, `base_candidates_proposees_ombre`.
 - [ ] `VOIEC-FICHES-A-SEMER` : `node --env-file=<env> jobs/connaissance-generales.ts --appliquer` sur la branche jetable avant le prochain `--rejeu-complet` ; en production seulement après accord de Simon.
-- [ ] `VOIEC-PAIEMENT-FACTURE` : décision à relire par Simon. Le veto paiement est levé, en ombre, quand seul le mot « facture » le déclenche ; tout autre mot de paiement (« montant ») le garde, paiement contesté reste une exclusion dure.
+- [ ] `VOIEC-PAIEMENT-FACTURE` : décision à relire par Simon. Le veto paiement est levé, en ombre, quand seul le mot « facture » le déclenche ; tout autre mot de paiement (« montant ») le garde ; paiement contesté n’est plus une exclusion dure du recours depuis le 2026-11-24 (SIGNALEMENTS-1124) ; la voie C lève aussi tout autre mot de paiement (`redaction_levee_paiement`).
 - [ ] `VOIEC-SOCLE-SANS-COMMANDE` : un modèle appris `sans_commande` exige aucune commande avant le message ; les professionnelles qui ont déjà commandé n'y entrent jamais. À mesurer au rejeu.
 - [ ] `VOIEC-DIVERGENCE-DOUBLE` : A et B tous deux différents de l'intention relue restent fermés ; à compter (`redaction_exclue_divergence`).
 - [ ] `VOIEC-PLAFOND-REJEU-NON-TESTE` : le plafond de 250 appels du rejeu complet (`PLAFOND_REDACTION_REJEU`, `PLAFOND_BASE_REJEU`, `jobs/ombre-humain.ts`) n'a pas de test ; l'exécution `--rejeu-complet` exige une base jetable marquée.

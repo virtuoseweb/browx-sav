@@ -21,9 +21,11 @@
 # Suivi du service, lot S2 (2026-11-23, préfixe s2, fichiers ciblés seulement, suite complète non rejouée ; MIN_TOTAL 2132 = 2120 + 12) : fichiers neufs store/consignes.test.ts 8 et store/migration-0069.test.ts 3 ; application/lib/avis-action.spec.ts 6 (correction écrite par l'action, refus sans texte dans l'adresse).
 # Fusion R2, R3 et S2 : MIN_TOTAL 2150 = 2138 + 12.
 # Voie C et base élargies en ombre (2026-11-24, préfixe vc, suite complète rejouée : 127 fichiers, 2181 tests passés = MIN_TOTAL) : jobs/ombre-humain.test.ts 117.
+# Signalements et plafonds levés (2026-11-24, préfixe pa, suite complète rejouée) : jobs/ombre-humain.test.ts 123 (+6, describe des signalements), jobs/parcours/redaction.test.ts 14
+# (+1, remboursement levé) ; MIN_TOTAL 2188 = 2181 + 7.
 set -u
 
-MIN_TOTAL=2181
+MIN_TOTAL=2188
 # Plancher de tests passés PAR FICHIER, un pour chaque fichier trouvé (mesure du 2026-11-16, Postgres.app 18) ; un fichier sans plancher fait échouer le script.
 # Ajouter un fichier sur base = ajouter sa ligne ici (le message d'échec donne le nombre mesuré) et remonter MIN_TOTAL.
 plancher_de() {
@@ -67,7 +69,7 @@ plancher_de() {
     jobs/main-fil.test.ts) echo 12 ;;
     jobs/juge-ombre.test.ts) echo 6 ;;
     jobs/observations-colis-base.test.ts) echo 4 ;;
-    jobs/ombre-humain.test.ts) echo 117 ;;
+    jobs/ombre-humain.test.ts) echo 123 ;;
     jobs/gestes-executeur.test.ts) echo 102 ;;
     jobs/reponse-base-auto.test.ts) echo 9 ;;
     jobs/connaissance-fiches.test.ts) echo 6 ;;
@@ -88,7 +90,7 @@ plancher_de() {
     jobs/parcours/produit-defectueux.test.ts) echo 27 ;;
     jobs/parcours/rebond.test.ts) echo 9 ;;
     jobs/parcours/recours.test.ts) echo 5 ;;
-    jobs/parcours/redaction.test.ts) echo 13 ;;
+    jobs/parcours/redaction.test.ts) echo 14 ;;
     jobs/parcours/suites.test.ts) echo 12 ;;
     jobs/parcours/socle.test.ts) echo 31 ;;
     jobs/parcours/validations.test.ts) echo 45 ;;

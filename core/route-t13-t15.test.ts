@@ -71,7 +71,7 @@ const COLISE: Partial<CommandeLue> = { etat: 30, etatsColis: [30], colise: true,
 describe('codes T13 et T15', () => {
   it('T13 et T15 ouverts (hors BROUILLONS_BROWX), T15 message d\'attente (T18 l\'est aussi depuis le lot 6), T14 jamais un code', () => {
     assert.ok(!BROUILLONS_BROWX.includes('T13') && !BROUILLONS_BROWX.includes('T15'));
-    assert.deepEqual(MESSAGES_ATTENTE, ['T15', 'T18', 'T93', 'T95', 'T111', 'T112', 'T115']); // T93 et T95 : flux manquants ; T111, T112, T115 : accusés de l'argent (ouvarg, 2026-11-23)
+    assert.deepEqual(MESSAGES_ATTENTE, ['T15', 'T18', 'T93', 'T95', 'T111', 'T112', 'T115', 'T140', 'T141', 'T142', 'T143']); // T140 à T143 : accusés des signalements (2026-11-24) ; T93 et T95 : flux manquants ; T111, T112, T115 : accusés de l'argent (ouvarg, 2026-11-23)
     assert.ok(!('T14' in MODELES));
     assert.equal(MODELES.T13, 'client-commande-trop-avancee');
     assert.equal(MODELES.T15, 'client-question-produit');

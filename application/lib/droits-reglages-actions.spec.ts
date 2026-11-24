@@ -170,7 +170,7 @@ describe('réglages des actions par l’action serveur, sur base jetable', { ski
     // Plafonds de la base (§4) : l'administration les monte sans panneau renforcé.
     assert.equal(await issue(changer(formulaire({ cle: 'reponse_base_max_par_jour', valeur: '40', confirme: 'oui' }))), '/reglages?fait=reponse_base_max_par_jour');
     assert.equal(await valeur('reponse_base_max_par_jour'), '40');
-    assert.equal(await issue(changer(formulaire({ cle: 'reponse_base_max_par_passage', valeur: '21', confirme: 'oui' }))), '/reglages?refus=valeur_invalide');
+    assert.equal(await issue(changer(formulaire({ cle: 'reponse_base_max_par_passage', valeur: '1001', confirme: 'oui' }))), '/reglages?refus=valeur_invalide'); // borne 1000 depuis le 2026-11-24 (PLAFONDS-LEVES)
     assert.equal(await issue(changer(formulaire({ cle: 'geste_adresse', valeur: 'auto', confirme: 'oui', panneau: 'oui' }))), '/reglages?fait=geste_adresse');
     assert.equal(await issue(changer(formulaire({ cle: 'geste_renvoi', valeur: 'auto', confirme: 'oui' }))), '/reglages?refus=panneau_requis', 'renvoi : panneau exigé');
     assert.equal(await issue(changer(formulaire({ cle: 'geste_renvoi', valeur: 'auto', confirme: 'oui', panneau: 'oui' }))), '/reglages?fait=geste_renvoi');
@@ -209,7 +209,8 @@ describe('réglages des actions par l’action serveur, sur base jetable', { ski
     }
     const carte = async () => carteAction('reponse_base', await reglagesAffiches(reelle!.db), (await faitsReglages(reelle!.db, new Date()))!);
     assert.equal((await carte()).effet.code, 'auto', 'témoin : aucune rédaction du jour, le service répond seul');
-    for (let i = 0; i < 30; i++) await reelle!.sql`insert into appels_ia (usage, modele, jetons_entree, jetons_sortie, cout_usd, version_tarif) values ('reponse_base', 'm', 1, 1, 0, 'v')`;
+    // Limite du jour de la base : 5000 par défaut depuis le 2026-11-24 (PLAFONDS-LEVES ; 30 avant).
+    await reelle!.sql`insert into appels_ia (usage, modele, jetons_entree, jetons_sortie, cout_usd, version_tarif) select 'reponse_base', 'm', 1, 1, 0, 'v' from generate_series(1, 5000)`;
     const c = await carte();
     assert.equal(c.effet.code, 'auto_plafond_atteint', c.effet.phrase);
     assert.doesNotMatch(c.effetEquipe, /répond seul/);
@@ -248,7 +249,7 @@ describe('réglages des actions par l’action serveur, sur base jetable', { ski
   it('l’équipe ne monte jamais (automatique, plafond, preuve), même panneau coché ; elle coupe', async () => {
     courante = MYRIAM;
     // H13, fin (§4) : plafonds de la base : l'équipe les baisse, jamais ne les monte.
-    assert.equal(await issue(changer(formulaire({ cle: 'reponse_base_max_par_jour', valeur: '31', confirme: 'oui' }))), '/reglages?refus=reserve_admin');
+    assert.equal(await issue(changer(formulaire({ cle: 'reponse_base_max_par_jour', valeur: '5001', confirme: 'oui' }))), '/reglages?refus=reserve_admin'); // au-dessus du défaut 5000 (2026-11-24)
     assert.equal(await issue(changer(formulaire({ cle: 'reponse_base_max_par_jour', valeur: '12', confirme: 'oui' }))), '/reglages?fait=reponse_base_max_par_jour');
     assert.equal(await valeur('reponse_base_max_par_jour'), '12');
     await reelle!.sql`delete from parametres where cle = 'reponse_base_max_par_jour'`;

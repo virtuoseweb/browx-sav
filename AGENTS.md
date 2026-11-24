@@ -71,6 +71,12 @@ Mise en service par mesure (rejeu puis ombre, critères chiffrés fixés avant),
   EN OMBRE, sur un dossier en codes, un modèle de la liste admissible, deux modèles fusionnés, une action « à confirmer » ou l'équipe avec sa raison (`core/recours.ts`) ;
   un appel au plus par message, exclusions dures fermées en code et comptées à part (`core/exclusions-dures.ts`), route du jour toujours l'exception, aucun envoi, aucun geste.
   En ombre seulement, un fil repris par l'équipe est joué comme si personne n'avait répondu (le rejeu est coupé avant sa réponse) ; en réel, le gel reste entier (`docs/decisions-delegation.md`).
+  Amendé le 2026-11-24 (Simon, signalements : « Il y a trop de blocage qui empêche le service de bien tourner. Lorsqu'il y a plainte/menace le système doit répondre convenablement.
+  On ne doit pas bloquer un montant cité, un paiement contesté ou une plainte, c'est normal de pouvoir y répondre. », remplace les exclusions fermées « litige, menace, paiement, argent,
+  réclamation » de la voie C et du recours et le veto « paiement ou plainte » du 2026-11-17 pour la plainte) : le message suit la chaîne ordinaire, la réponse de fond est fusionnée
+  avec un accusé (T140 à T143), le dossier est urgent et signalé à l'équipe, la route du jour reste l'exception ; la voie C peut rédiger pour une plainte, une menace, un litige, un paiement,
+  une demande de remboursement ou une urgence (gabarit contrôlé, juge) ; santé, consigne, texte masqué, pièces, non authentifié, automates et dossier Futurlog ouvert restent fermés,
+  le remboursement reste validé par une personne (`docs/decisions-delegation.md`, `core/signalement.ts`).
 
 ## Secrets
 

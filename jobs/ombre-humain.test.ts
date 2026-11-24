@@ -2444,19 +2444,22 @@ describe('ombre : voie C après le recours, modèle appris réutilisé dans le m
     assert.deepEqual(m.nes, []);
   });
 
-  it('même demande, mais un autre mot de paiement (« le montant ») : le veto ne tient plus au seul mot « facture », voie C exclue `paiement`, rien n\'apprend ; paiement contesté : exclusion dure', async () => {
+  it('même demande, mais un autre mot de paiement (« le montant ») : le veto ne tient plus au seul mot « facture », voie C ouverte (`paiement` levé, signalements 2026-11-24), gabarit rédigé ; paiement contesté : plus une exclusion dure, levé aussi', async () => {
     const texte = 'Bonjour, comment obtenir une facture au nom de mon institut avec le montant détaillé ?';
     const m = monter({ fils: { v1: fil('v1', texte) }, ordre: ['v1'], lectures: { v1: ['facture', 'autre_sav'] } });
     const r = await executerOmbre(m.f.deps, CHAINE);
     assert.equal(r.comptes.redaction_levee_paiement_facture, undefined, JSON.stringify(r.comptes));
-    assert.equal(r.comptes.redaction_exclue_paiement, 1, JSON.stringify(r.comptes));
-    assert.deepEqual(m.appelsClaude, []);
-    assert.deepEqual(m.nes, []);
+    assert.equal(r.comptes.redaction_exclue_paiement, undefined, JSON.stringify(r.comptes));
+    assert.equal(r.comptes.redaction_levee_paiement, 1, JSON.stringify(r.comptes));
+    assert.equal(r.comptes.redaction_issue_ok, 1, JSON.stringify(r.comptes));
+    assert.deepEqual(m.appelsClaude, ['redaction', 'juge']);
     const conteste = monter({ fils: { v1: fil('v1', 'Bonjour, je conteste le paiement de ma facture, comment obtenir une facture au nom de mon institut ?') }, ordre: ['v1'], lectures: { v1: ['facture', 'autre_sav'] } });
     const r2 = await executerOmbre(conteste.f.deps, CHAINE);
-    assert.equal(r2.comptes.redaction_exclue_dure_paiement_conteste, 1, JSON.stringify(r2.comptes));
-    assert.deepEqual(conteste.appelsClaude, []);
-    assert.deepEqual(conteste.nes, []);
+    assert.equal(r2.comptes.redaction_exclue_dure_paiement_conteste, undefined, JSON.stringify(r2.comptes));
+    assert.equal(r2.comptes.redaction_exclue_paiement, undefined, JSON.stringify(r2.comptes));
+    assert.equal(r2.comptes.redaction_levee_paiement, 1, JSON.stringify(r2.comptes));
+    assert.equal(r2.comptes.signalement_paiement_conteste, 1);
+    assert.deepEqual(conteste.appelsClaude, ['redaction', 'juge']);
   });
 
   it('base non couverte (recours absent) : la voie C est tentée après la base, ouverture `recours_sans_decision`, gabarit rédigé', async () => {
@@ -2498,5 +2501,109 @@ describe('ombre : voie C après le recours, modèle appris réutilisé dans le m
     assert.equal(r.comptes.base_issue_ok, 1, JSON.stringify(r.comptes));
     assert.equal(m.ecritesBase.length, 1);
     assert.equal(r.comptes.aujourdhui_exception, 1);
+  });
+});
+
+// Signalements (Simon, 2026-11-24 : « Lorsqu'il y a plainte/menace le système doit répondre convenablement. On ne doit pas bloquer un montant cité, un
+// paiement contesté ou une plainte ») : vrai executerOmbre, vrai executerPassage, vrai routeur, vrai deciderRecours (client Claude doublé), vrai stockage
+// d'ombre ; seuls Gmail, Shopify, Futurlog, les classifieurs et le client Claude sont doublés. Avant : exception `menace` à l'étape 1 du routeur, exclusions
+// dures `menace_ou_litige` et `paiement_conteste` du recours. Après : la chaîne normale répond, l'accusé du signalement (T140 à T143) est fusionné en tête,
+// le dossier est urgent et la route du jour reste l'exception (l'équipe est signalée). La santé reste fermée.
+describe('ombre : plainte, menace, paiement contesté et montant cités reçoivent une réponse (signalements, 2026-11-24)', () => {
+  const AUTH = { 'authentication-results': 'mx.google.com; dmarc=pass (p=NONE) header.from=exemple.test' };
+  const EN_TRANSIT: ExpeditionFuturlog = { ...expedition, colis: [{ ...expedition.colis[0]!, dateExpedition: '2026-11-09', urlSuivi: 'https://colisprive.com/moncolis/pages/detailColis.aspx?numColis=S1' }] };
+  type Etat = 'transit' | 'manque' | 'aucun';
+  function jouer(texte: string, intention: SortieClassifieur['intention'], citation: string, etat: Etat, reponse?: object) {
+    const fil: FilGmail = { id: 'z', messages: [{ ...msg({ id: 'z-c1', texte, objet: 'Ma commande' }), entetes: { 'message-id': '<z-c1@exemple.test>', ...AUTH } }, equipe('z-e1')] };
+    const f = faux([cible('z')], { z: fil }, { classifier: () => ok({ ...nonRecu, intention, numero: '15400', passages: [citation] }) });
+    if (etat === 'transit') f.src.sources.lireExpeditions = async () => [EN_TRANSIT];
+    if (etat === 'manque') {
+      // Patron monterManque : deux unités commandées, une dans le colis, livrée en France ; `manque_prouve_par_lignes` ouvert = T4.
+      f.src.sources.lireExpeditions = async () => [{ numero: '#15400', etat: 'Livrée', codeEtat: 90, lignesCommande: [{ codeProduit: 'PF0001', quantite: 2 }],
+        colis: [{ transporteur: 'CPR_STD', numeroSuivi: 'S1', urlSuivi: null, dateExpedition: '2026-11-03', etat: null, codeEtat: 90, lignes: [{ codeProduit: 'PF0001', quantite: 1 }] }] }];
+      f.src.sources.lireErreursCommandes = async () => new Set<string>();
+      f.src.sources.commandeParNom = async (nom) => (nom === '#15400' ? { ...commande, pays: 'FR', livraisonLe: '2026-11-09T09:00:00Z' } : null);
+      f.deps.reglages = async () => ({ ...FERMES, manqueParLignes: true });
+    }
+    const listes: string[][] = [];
+    const appels: unknown[] = [];
+    const recours = choisirRecours({ messages: { async create() {
+      appels.push(1);
+      return { stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(reponse ?? {}) }], usage: { input_tokens: 10, output_tokens: 5 } };
+    } } } as never, { maxAttempts: 1, sleep: async () => {} });
+    f.src.sources.choisirRecours = async (c) => { listes.push(c.liste.map((x) => x.fiche.code)); return recours(c); };
+    const deps: DepsOmbre = { ...f.deps, recours: async () => ({ ouvert: true, maxJour: 60, motifs: [], plafondMensuelAtteint: false, appelsJour: 0 }), creerGesteSimule: async () => 'creee' };
+    return { f, deps, listes, appels };
+  }
+  const modele = (code: string, citation: string) => ({ decision: 'modele', codes: [code], action: 'aucune', raison_equipe: 'aucune', citations: [citation], confiance: 'haute' });
+  const vue = (f: Faux) => f.simulations.map((x) => [x.route, x.routeAujourdhui, x.codeMessage, x.urgente, x.etape, x.motif]);
+  const envoyes = (f: Faux) => f.simulations.map((x) => (x.etatSimule as EtatSimule | null)?.envois?.map((e) => e.code) ?? null);
+
+  it('plainte sur un colis en retard (en acheminement) : T11 avec l\'accusé de plainte T140 en tête, urgent, l\'équipe signalée (avant : la plainte passait sans signalement ni accusé)', async () => {
+    const j = jouer('Bonjour, ma commande #15400 n\'est toujours pas arrivée, c\'est inadmissible, je suis très mécontente. Où est mon colis ?', 'suivi_colis', 'Où est mon colis ?', 'transit');
+    const r = await executerOmbre(j.deps, CHAINE);
+    assert.equal(r.issue, 'fait', JSON.stringify(r.comptes));
+    assert.deepEqual(vue(j.f), [['modele_brow_x', 'exception', 'T11', true, 'table', 'colis_en_acheminement']]);
+    assert.deepEqual(envoyes(j.f), [['T11', 'T140']], 'un seul message : la réponse de fond et l\'accusé fusionnés');
+    assert.equal(r.comptes.signalement_plainte, 1, JSON.stringify(r.comptes));
+    assert.equal(r.comptes.signalement_accuse_fusionne, 1);
+    assert.deepEqual(j.appels, [], 'la règle répond : aucun appel au recours');
+  });
+
+  it('menace d\'avis négatif avec une erreur de préparation prouvée : T4 du flux 3 avec l\'accusé de menace T141, urgent', async () => {
+    const j = jouer('Bonjour, il manque un produit dans ma commande #15400. Si rien n\'est fait je laisse un avis négatif partout.', 'erreur_preparation', 'il manque un produit dans ma commande #15400', 'manque');
+    const r = await executerOmbre(j.deps, CHAINE);
+    assert.equal(r.issue, 'fait', JSON.stringify(r.comptes));
+    assert.deepEqual(vue(j.f), [['flux_3', 'exception', 'T4', true, 'table', 'erreur_preparation_justificatifs']]);
+    assert.deepEqual(envoyes(j.f), [['T4', 'T141']]);
+    assert.equal(r.comptes.signalement_menace, 1, JSON.stringify(r.comptes));
+    assert.equal(r.comptes.signalement_accuse_fusionne, 1);
+  });
+
+  it('paiement contesté (double débit contesté, opposition bancaire) : le recours n\'est plus exclu, il propose T142 et le choisit ; aucune action proposée (avant : `recours_exclu_paiement_conteste` et `recours_exclu_menace_ou_litige`)', async () => {
+   for (const [texte, CITE] of [
+     ['Bonjour, j\'ai été débitée deux fois pour la commande #15400, je conteste le paiement.', 'je conteste le paiement'],
+     ['Bonjour, je vais faire opposition auprès de ma banque pour la commande #15400.', 'je vais faire opposition auprès de ma banque'],
+   ] as const) {
+    const j = jouer(texte, 'autre_sav', CITE, 'aucun', modele('T142', CITE));
+    const r = await executerOmbre(j.deps, CHAINE);
+    assert.equal(r.issue, 'fait', JSON.stringify(r.comptes));
+    assert.equal(r.comptes.recours_exclusion_dure, undefined, JSON.stringify(r.comptes));
+    assert.equal(j.listes.length, 1);
+    assert.ok(j.listes[0]!.includes('T142'), JSON.stringify(j.listes));
+    assert.deepEqual(vue(j.f), [['modele_brow_x', 'exception', 'T142', true, 'recours_modele', 'paiement_conteste_accuse']]);
+    assert.deepEqual(envoyes(j.f), [['T142']], 'l\'accusé déjà choisi n\'est pas fusionné une seconde fois');
+    assert.equal(r.comptes.signalement_paiement_conteste, 1);
+    assert.equal(r.comptes.signalement_accuse_seul, 1);
+    assert.deepEqual(j.f.simulations[0]!.actions, [], 'une demande d\'argent n\'ouvre aucune action');
+   }
+  });
+
+  it('montant cité avec une demande de suivi : T11 avec l\'accusé de montant T143, urgent', async () => {
+    const j = jouer('Bonjour, j\'ai payé 89 € pour la commande #15400 et je n\'ai toujours rien reçu. Où est mon colis ?', 'suivi_colis', 'Où est mon colis ?', 'transit');
+    const r = await executerOmbre(j.deps, CHAINE);
+    assert.equal(r.issue, 'fait', JSON.stringify(r.comptes));
+    assert.deepEqual(vue(j.f), [['modele_brow_x', 'exception', 'T11', true, 'table', 'colis_en_acheminement']]);
+    assert.deepEqual(envoyes(j.f), [['T11', 'T143']]);
+    assert.equal(r.comptes.signalement_montant, 1, JSON.stringify(r.comptes));
+  });
+
+  it('demande directe de remboursement : le recours propose T111 et le choisit, aucune action de remboursement (validée par une personne)', async () => {
+    const CITE = 'je veux être remboursée de ma commande #15400';
+    const j = jouer('Bonjour, je veux être remboursée de ma commande #15400.', 'autre_sav', CITE, 'aucun', modele('T111', CITE));
+    const r = await executerOmbre(j.deps, CHAINE);
+    assert.equal(r.issue, 'fait', JSON.stringify(r.comptes));
+    assert.ok(j.listes[0]!.includes('T111'), JSON.stringify(j.listes));
+    assert.deepEqual(vue(j.f), [['modele_brow_x', 'exception', 'T111', false, 'recours_modele', 'demande_argent_transmise']]);
+    assert.deepEqual(j.f.simulations[0]!.actions, []);
+  });
+
+  it('santé (réaction allergique) avec une plainte : reste fermée, aucun appel au recours, aucun accusé', async () => {
+    const j = jouer('Bonjour, j\'ai une réaction allergique après la pose, c\'est inadmissible, commande #15400. Où est mon colis ?', 'suivi_colis', 'Où est mon colis ?', 'transit', modele('T140', 'Où est mon colis ?'));
+    const r = await executerOmbre(j.deps, CHAINE);
+    assert.deepEqual(vue(j.f), [['exception', 'exception', null, true, 'vetos', 'veto_sante']]);
+    assert.equal(r.comptes.recours_exclu_sante, 1, JSON.stringify(r.comptes));
+    assert.deepEqual(j.appels, []);
+    assert.deepEqual(envoyes(j.f), [[]]);
   });
 });

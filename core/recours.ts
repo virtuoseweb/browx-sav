@@ -36,13 +36,17 @@ import { PLAFOND_APPELS_PASSAGE } from './sous-categorie.ts';
 // sur les faits que la table établit) ; décision `cloture` d'un message sans demande ; n° faible ancré par l'e-mail de la commande (ancrerParEmail) ;
 // `aucun_numero` prudence pour une fiche qui ne révèle ni ne demande rien ; `moyenne` admise pour les accusés d'argent ; pièce neutre et preuve invalide
 // relues ; compteurs fins des sorties restantes.
-export const VERSION_RECOURS = 'recours-7';
+// recours-8 (2026-11-24, signalements, Simon : « On ne doit pas bloquer un montant cité, un paiement contesté ou une plainte ») : menace, litige et paiement
+// contesté ne sont plus des exclusions dures ; accusés T140 à T143 au catalogue (conditions signalement_<type>) ; la plainte sort du refus
+// `paiement_ou_plainte` (refus `plainte`, jamais lu par une condition) ; l'accusé, l'urgence et la route du jour sont posés après la chaîne
+// (core/signalement.ts). Une demande d'argent n'ouvre toujours pas le renvoi ; santé, consigne, pièces, non authentifié, automate restent fermés.
+export const VERSION_RECOURS = 'recours-8';
 // Même modèle que le moteur (aucun identifiant nouveau) ; coût d'un appel calculé par core/prix-claude.ts sur l'usage réel (journal appels_ia, usage `recours`).
 export const MODELE_RECOURS = MODELE_MOTEUR;
-// Plafond par exécution : celui du moteur et de la sous-catégorie (chaîne : 20 ; un rattrapage le relève à son nombre de simulations).
+// Plafond par exécution : celui du moteur et de la sous-catégorie (chaîne : 500 depuis PLAFONDS-LEVES ; un rattrapage le relève à son nombre de simulations).
 export const PLAFOND_APPELS_RECOURS = PLAFOND_APPELS_PASSAGE;
-// Plafond par jour (Paris), toutes exécutions confondues : réglage `recours_max_jour`, défaut 60.
-export const DEFAUT_RECOURS_MAX_JOUR = 60;
+// Plafond par jour (Paris), toutes exécutions confondues : réglage `recours_max_jour`, défaut 5000 (PLAFONDS-LEVES, 2026-11-24 ; ancien : 60).
+export const DEFAUT_RECOURS_MAX_JOUR = 5000; // PLAFONDS-LEVES (2026-11-24, ancien : 60)
 // Disjoncteur : 3 pannes d'API de suite, ou plus de 20 % de refus (`hors_liste`, `citation`) sur les 20 derniers appels.
 export const ECHECS_API_MAX = 3;
 export const FENETRE_REFUS = 20;

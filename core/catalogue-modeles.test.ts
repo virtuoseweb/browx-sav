@@ -25,14 +25,14 @@ const remplacer = (md: string, valeurs: Record<string, string>): string =>
 describe('catalogue H10 : codes, fichiers, données', () => {
   // Flux manquants (2026-11-23) : onze codes nouveaux de plus (T86, T91 à T96, T98 à T101) ; T87 à T90 et T97 non livrés (tasks/todo.md).
   // Questions produit (2026-11-23) : neuf de plus (T120 à T128) ; argent : sept de plus (T110 à T116).
-  it('98 modèles, codes uniques à la forme T<n> ou F<n> ; T18 à T22 et T66 du routeur, les 92 autres nouveaux (T14, F6, F7, T23 à T92 sauf T66, T86, T98 à T96, T98 à T101, T110 à T116, T120 à T128) ; aucun nouveau dans MODELES', () => {
-    assert.equal(MODELES_CATALOGUE.length, 98);
+  it('102 modèles, codes uniques à la forme T<n> ou F<n> ; T18 à T22 et T66 du routeur, les 96 autres nouveaux (T14, F6, F7, T23 à T92 sauf T66, T86, T98 à T96, T98 à T101, T110 à T116, T120 à T128, T140 à T143) ; aucun nouveau dans MODELES', () => {
+    assert.equal(MODELES_CATALOGUE.length, 102); // signalements (2026-11-24) : T140 à T143
     const codes = MODELES_CATALOGUE.map((m) => m.code);
-    assert.equal(new Set(codes).size, 98);
+    assert.equal(new Set(codes).size, 102);
     for (const c of codes) assert.match(c, FORMAT_CODE_MODELE, c);
     for (const c of CODES_MODELE) assert.match(c, FORMAT_CODE_MODELE, c);
     assert.deepEqual(codes.filter((c) => Object.hasOwn(MODELES, c)).sort(), ['T18', 'T19', 'T20', 'T21', 'T22', 'T66']);
-    assert.equal(CODES_NOUVEAUX.length, 92);
+    assert.equal(CODES_NOUVEAUX.length, 96);
     for (const c of CODES_NOUVEAUX) assert.ok(!Object.hasOwn(MODELES, c) && estCodeModele(c) && estCodeNouveau(c), c);
     assert.ok(!estCodeModele('T87') && !estCodeModele('T97') && !estCodeModele('T17') && !estCodeModele('F8'));
   });
@@ -136,7 +136,7 @@ describe('fichiers de templates/ : un fichier par code, aucun en trop', () => {
   it('chaque fichier client-*.fr.md ou futurlog-*.md a un code, sauf les trois textes sans code antérieurs', () => {
     const fichiers = new Set(CODES_MODELE.map(fichierDuModele));
     const md = readdirSync(DOSSIER_MODELES).filter((f) => f.endsWith('.md'));
-    assert.equal(md.length, 121); // 94, puis onze fichiers des flux manquants, puis neuf des questions produit et sept de l'argent (2026-11-23)
+    assert.equal(md.length, 125); // signalements (2026-11-24) : quatre de plus ; 94, puis onze fichiers des flux manquants, puis neuf des questions produit et sept de l'argent (2026-11-23)
     for (const f of md) if (!SANS_CODE.includes(f)) assert.ok(fichiers.has(f), f);
   });
 });

@@ -89,7 +89,8 @@ export function brouillonFerme(code: string, ouverts: readonly string[]): boolea
 // mécanisme (le type s'élargit aux codes nouveaux : ce ne sont pas des codes que le routeur émet).
 // Argent, annulation et retour (ouvarg, Simon, 2026-11-23) : T111 (demande transmise), T112 (annulation reçue, commande non partie) et T115 (retour
 // enregistré, remboursement après contrôle) disent « nous revenons vers vous » : même mécanisme.
-export const MESSAGES_ATTENTE: readonly string[] = ['T15', 'T18', 'T93', 'T95', 'T111', 'T112', 'T115'];
+// Signalements (2026-11-24) : les accusés T140 à T143 laissent le dossier suivi par l'équipe : même mécanisme.
+export const MESSAGES_ATTENTE: readonly string[] = ['T15', 'T18', 'T93', 'T95', 'T111', 'T112', 'T115', 'T140', 'T141', 'T142', 'T143'];
 
 // Sous-types que le routeur lit (R8, §3.1). La concordance du §2 étape 5 ne compare qu'eux : tout autre sous-type, chaîne libre du
 // classifieur (« produit_manquant » ou « article_manquant »), est ignoré (Simon, 2026-11-11).
@@ -482,6 +483,9 @@ export interface Diagnostic {
   // seulement : la route du jour reste l'exception.
   constatRecours?: FaitsReprise;
   recours?: TraceRecours;
+  // Signalements (Simon, 2026-11-24) : plainte, menace, montant cité ou paiement contesté lus dans le message (core/route/lexiques.ts signalementLu).
+  // Jamais une raison de ne pas répondre ; core/signalement.ts en tire l'urgence, l'accusé (T140 à T143) et la route du jour (exception). Absent : aucun.
+  signalement?: 'paiement_conteste' | 'menace' | 'montant' | 'plainte';
 }
 
 // Trace du recours, en codes (jamais de texte) : décision de l'IA, codes choisis, action proposée « à confirmer », raison du passage à l'équipe, refus.

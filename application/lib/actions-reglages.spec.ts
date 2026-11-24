@@ -126,9 +126,10 @@ describe('automatique : proposé pour chaque action (H13, fin)', () => {
     assert.match(c.effetEquipe, /répond seul aux questions sur un produit, 12 par jour au plus \(aujourd’hui : 2\)/);
     assert.match(c.complements.join(' '), /4 par tournée et 12 par jour au plus/);
     const defauts = carteAction('reponse_base', await reglages(tout), { ...FAITS, plafondIa: 'quatre_vingts' });
-    assert.match(defauts.effet.phrase, /30 par jour au plus et 5 par tournée au plus/);
+    // Défauts levés le 2026-11-24 (PLAFONDS-LEVES : base 5000 par jour et 500 par tournée) : la plus basse des limites du jour est l'automatique (50).
+    assert.match(defauts.effet.phrase, /50 par jour au plus et 500 par tournée au plus/);
     assert.equal(carteAction('reponse_base', await reglages({ ...tout, reponse_base_max_par_jour: '0' }), { ...FAITS, plafondIa: 'ok' }).effet.code, 'illisible', 'limite hors bornes : illisible, rien ne part seul');
-    assert.equal(carteAction('reponse_base', await reglages(tout), { ...FAITS, plafondIa: 'ok', aujourdhui: { reponse_base: 30 } }).effet.code, 'auto_plafond_atteint');
+    assert.equal(carteAction('reponse_base', await reglages(tout), { ...FAITS, plafondIa: 'ok', aujourdhui: { reponse_base: 50 } }).effet.code, 'auto_plafond_atteint'); // 50 : limite automatique, la plus basse depuis le 2026-11-24
   });
   it('H13, fin : renvoi « à confirmer » : sans preuve, le service le crée après le clic et le premier appel relu conforme vaut preuve ; aucune fermeture en dur', async () => {
     const sans = carteAction('renvoi', await reglages({ geste_renvoi: 'confirme', mode_cron: 'envoi', envoi_manuel_actif: 'oui' }), FAITS);

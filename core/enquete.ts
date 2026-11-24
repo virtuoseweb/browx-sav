@@ -18,8 +18,9 @@ import type { UsageFacture } from './prix-claude.ts';
 export const MODELE_ENQUETE = 'claude-sonnet-5-5';
 export const VERSION_ENQUETE = 'enquete-1'; // entre dans l'empreinte : changer le prompt ou les faits relance les enquêtes
 export const MAX_TOKENS_ENQUETE = 4096;
-export const PLAFOND_APPELS_PASSAGE = 10;
-export const PLAFOND_APPELS_JOUR = 40; // ≈ 11 fils par jour ouvré, au plus 19 (docs/agent-ia.md §4.7)
+// PLAFONDS-LEVES (2026-11-24, anciens : 10 et 40).
+export const PLAFOND_APPELS_PASSAGE = 500;
+export const PLAFOND_APPELS_JOUR = 5000; // ≈ 11 fils par jour ouvré, au plus 19 (docs/agent-ia.md §4.7)
 export const DOSSIERS_LUS_MAX = 20;
 export const ECHECS_DE_SUITE_MAX = 3;
 export const TEXTE_MAX = 6000;

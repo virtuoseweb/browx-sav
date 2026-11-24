@@ -27,8 +27,8 @@ export const MODELE_REPONSE_BASE = MODELE_B;
 // Plafonds de la réponse tirée de la base : réglages visibles (core/gestes-positions.ts plafondBaseDeValeur, H13, fin) ; ces défauts valent quand la
 // clé est absente, lus par le même lecteur que la phrase d'effet réel de la page Réglages (core/gestes.ts effetReel).
 export { DEFAUT_BASE_PAR_JOUR, DEFAUT_BASE_PAR_PASSAGE };
-export const PLAFOND_BASE_OMBRE = 20; // par exécution d'ombre
-export const PLAFOND_BASE_REJEU = 250; // rejeu complet (base jetable seule) : par exécution et par jour, à la place de 20 et du réglage
+export const PLAFOND_BASE_OMBRE = 500; // par exécution d'ombre (PLAFONDS-LEVES, 2026-11-24 ; ancien : 20)
+export const PLAFOND_BASE_REJEU = 5000; // rejeu complet (base jetable seule) : par exécution et par jour, à la place de 20 et du réglage
 export const ECHECS_BASE_MAX = 3;
 export const DELAI_REPONSE_BASE_MS = 45_000;
 export const CANDIDATES_MAX = 8;

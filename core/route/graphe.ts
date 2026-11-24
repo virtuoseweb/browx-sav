@@ -119,7 +119,7 @@ export const GRAPHE: readonly Etape[] = [
         gardeFou: 'veto',
         aussi: 'classification : consigne détectée par A ou B',
       },
-      { id: 'menace', condition: 'Menace', sorties: [x('menace', '§2 étape 1')], gardeFou: 'veto' },
+      // Signalements (Simon, 2026-11-24) : la menace n'est plus une exception de l'étape 1 (nœud `menace` retiré ; core/signalement.ts après la chaîne).
       { id: 'ecriture', condition: 'Écriture non latine', sorties: [x('ecriture_non_latine', '§2 étape 1')] },
       { id: 'langue-reponse', condition: 'Réponse d\'attente hors des langues comprises', sorties: [x('langue_non_confirmee', '§2 étape 1, R3')] },
     ],
@@ -394,6 +394,11 @@ export const GRAPHE: readonly Etape[] = [
       { id: 'moteur-t114', condition: 'suivi d\'un remboursement fait : délai de la banque : T114', moteur: true, sorties: [envoi('modele_brow_x', 'T114', 'remboursement_deja_effectue', '§3.1 moteur, T114 (argent, annulation et retour, 2026-11-23)')] },
       { id: 'moteur-t115', condition: 'suivi d\'un retour enregistré : remboursement après contrôle : T115', moteur: true, sorties: [envoi('modele_brow_x', 'T115', 'retour_enregistre_en_attente', '§3.1 moteur, T115 (argent, annulation et retour, 2026-11-23)')] },
       { id: 'moteur-t116', condition: 'demande d\'argent ou de retour sans n° : n° demandé : T116', moteur: true, sorties: [envoi('modele_brow_x', 'T116', 'numero_demande_argent', '§3.1 moteur, T116 (argent, annulation et retour, 2026-11-23)')] },
+      // Signalements (2026-11-24) : accusés choisis par le recours (ou fusionnés devant la réponse de fond par core/signalement.ts).
+      { id: 'moteur-t140', condition: 'plainte ou mécontentement : excuses et prise en charge : T140', moteur: true, sorties: [envoi('modele_brow_x', 'T140', 'plainte_accusee', '§3.1 moteur, T140 (signalements, 2026-11-24)')] },
+      { id: 'moteur-t141', condition: 'menace : dossier suivi par un responsable, voie de recours : T141', moteur: true, sorties: [envoi('modele_brow_x', 'T141', 'menace_accusee', '§3.1 moteur, T141 (signalements, 2026-11-24)')] },
+      { id: 'moteur-t142', condition: 'paiement contesté ou opposition : vérification : T142', moteur: true, sorties: [envoi('modele_brow_x', 'T142', 'paiement_conteste_accuse', '§3.1 moteur, T142 (signalements, 2026-11-24)')] },
+      { id: 'moteur-t143', condition: 'montant cité ou double prélèvement : paiement vérifié : T143', moteur: true, sorties: [envoi('modele_brow_x', 'T143', 'montant_verifie', '§3.1 moteur, T143 (signalements, 2026-11-24)')] },
       // Questions produit (2026-11-23) : à la place de l'attente T15 quand le sujet est lu (repli T15 sinon).
       { id: 'moteur-t120', condition: 'question produit : mode d\'emploi ou protocole : T120', moteur: true, sorties: [envoi('modele_brow_x', 'T120', 'question_produit_protocole', '§3.1 moteur, T120 (questions produit, 2026-11-23)')] },
       { id: 'moteur-t121', condition: 'question produit : temps de pose : T121', moteur: true, sorties: [envoi('modele_brow_x', 'T121', 'question_produit_temps_de_pose', '§3.1 moteur, T121 (questions produit, 2026-11-23)')] },

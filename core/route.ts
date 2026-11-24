@@ -20,7 +20,7 @@ import {
   FORMULES_CLOTURE, langueDetectee, langueHorsListe, lire, MOTS_COMMERCIAUX, partenariatEcrit, partenariatPositif, plusieursCommandesEvoquees, preuveDemandeRetour,
   champCommandeNeutre, propositionPartenariat, sansRaisonT13, vocabulaireFerme, VOCABULAIRE_T13, VOCABULAIRE_T13_EN, VOCABULAIRE_T16, VOCABULAIRE_T18, VOCABULAIRE_T9, voixEntreprise,
   delaiDemande, motExpress, paysTiersDouaneEcrit, questionBoutique, questionDouane, questionObtention, vetosFaq, motsDeReprise, nomsRenseignesEcrits,
-  offreDeServiceSeule, sujetProduitEcrit,
+  offreDeServiceSeule, sujetProduitEcrit, signalementLu,
 } from './route/lexiques.ts';
 import type { Familles } from './route/lexiques.ts';
 import {
@@ -626,6 +626,10 @@ function routerSansInterrupteur(e: Entree): Sortie {
   // I have an allergic reaction » ne doit pas perdre sa plainte.
   const texteLu = objetNotification && objetSansPrefixe.trim() !== '' ? `${uniteBrute}\n${objetSansPrefixe}` : uniteBrute;
   const L = lire(texteLu);
+  // Signalements (Simon, 2026-11-24) : plainte, menace, montant cité ou paiement contesté, lus comme la menace d'avant (dans une suite, sur la suite
+  // seule). Plus jamais une sortie : le type est posé au diagnostic de TOUTE sortie (fin), et core/signalement.ts en tire l'urgence, l'accusé et la
+  // route du jour (exception) après la chaîne (moteur, base, recours).
+  const signalement = signalementLu(enSuite ? texteSuite : texteLu);
   let lectureSans: ReturnType<typeof lire> | null = null;
   const Lsans = (): ReturnType<typeof lire> => (lectureSans ??= lire(texteLu, { sansPointRelais: true }));
   const langue = langueDetectee(uniteBrute);
@@ -870,6 +874,7 @@ function routerSansInterrupteur(e: Entree): Sortie {
       return exception(`intention_${intention}_sans_flux`, '§3.1');
     }
     diag.signaux = [...signauxEffectifs()];
+    if (signalement !== null) diag.signalement = signalement;
     return {
       route: p.route,
       routeAujourdhui: p.routeAujourdhui ?? p.route,
@@ -1028,8 +1033,8 @@ function routerSansInterrupteur(e: Entree): Sortie {
   gardeDeLecture = true;
   if (e.texteMasque.trim() !== '') return exception('texte_masque', 'R2.1');
   if (L.ia) return exception('consigne_ia', 'R2.1');
-  // S0 (lot suites) : dans une suite, la menace se lit sur la suite seule, citation retirée (l'objet « Re: » et le premier message ne sont pas relus).
-  if (enSuite ? lire(texteSuite).menace : L.menace) return exception('menace', '§2 étape 1');
+  // Signalements (Simon, 2026-11-24) : la menace (avocat, mise en demeure, opposition) n'est plus une exception de l'étape 1 : le message suit la chaîne,
+  // le signalement est posé au diagnostic (const signalement, plus haut) et traité après la chaîne (core/signalement.ts). Motif `menace` historique.
   // Langues comprises (§2 étape 1) : une écriture non latine n'est lue par aucun lexique. Dans un fil d'attente, la réponse
   // seule doit être dans une langue comprise : le détecteur de l'étape 1 lit aussi le message d'origine et la reprise R3 le saute.
   if (ecritureNonLatine(uniteBrute) || ecritureNonLatine(e.objet)) return exception('ecriture_non_latine', '§2 étape 1');

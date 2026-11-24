@@ -13,7 +13,7 @@ import { ErreurShopify } from '../connectors/shopify.ts';
 import type { ResultatClassifieur } from '../core/classifieurs.ts';
 import type { Entree, EtatFil, Sortie, SortieClassifieur } from '../core/route/types.ts';
 import { REGLE_DOUBLON_PLANIFIE, router } from '../core/route.ts';
-import { budgetNeuf } from '../core/lecture-pieces.ts';
+import { budgetNeuf, PIECES_MAX_PAR_PASSAGE } from '../core/lecture-pieces.ts';
 import {
   ENVOIS_LUS, ENVOIS_RECENTS, FLUX, FLUX_DU_CODE, fluxDeDecision, fluxDeRoute, fusionnerObservation, hacherDemandeur, lireModeCron, modeDeValeur, modeEffectif, modesFluxDeLignes,
   resumerEnvoisDuFil, resumerTicketsF1,
@@ -184,7 +184,7 @@ describe('lireConfig', () => {
 
 describe('choisirFils : plafond par passage', () => {
   it('au-delà du plafond, les plus anciens d\'abord', () => {
-    assert.equal(PLAFOND_FILS, 60);
+    assert.equal(PLAFOND_FILS, 500); // PLAFONDS-LEVES (2026-11-24, ancien 60)
     assert.deepEqual(choisirFils(['r5', 'r4', 'r3', 'r2', 'r1'], 2), { retenus: ['r2', 'r1'], plafondAtteint: true });
     assert.deepEqual(choisirFils(['r2', 'r1'], 2), { retenus: ['r2', 'r1'], plafondAtteint: false });
   });
@@ -1424,6 +1424,7 @@ describe('mode effectif par flux (phase 2) : plafond du passage, mode_<flux> en 
       // Argent, annulation et retour (ouvarg, 2026-11-23).
       T110: 'remboursement_annulation', T111: 'remboursement_annulation', T112: 'remboursement_annulation', T113: 'remboursement_annulation',
       T114: 'remboursement_annulation', T115: 'remboursement_annulation', T116: 'remboursement_annulation',
+      T140: 'remboursement_annulation', T141: 'remboursement_annulation', T142: 'remboursement_annulation', T143: 'remboursement_annulation',
     });
     // Interrupteur marche/arrêt : un flux coupé (diagnostic.fluxCoupe) est en ombre, quel que soit son mode (ni brouillon ni envoi).
     assert.equal(modeEffectif('envoi', { route: 'modele_brow_x', routeAujourdhui: 'exception', codeMessage: 'T6', diagnostic: { fluxCoupe: 'flux_4' } }, { ...OMBRE, flux_4: 'envoi' }), 'ombre');
@@ -2626,7 +2627,7 @@ describe('routerAvecPieces (fil en attente des pièces demandées)', () => {
   });
   it('budget partagé (ombre) : deux fils de 2 pièces avec un plafond de 3, le second s\'arrête au plafond ; erreur fatale : un seul appel puis arret', async () => {
     const budget = budgetNeuf();
-    budget.appels = 8; // 8 pièces déjà lues dans l'exécution : il en reste 2 sous PIECES_MAX_PAR_PASSAGE (10)
+    budget.appels = PIECES_MAX_PAR_PASSAGE - 2; // pièces déjà lues dans l'exécution : il en reste 2 sous PIECES_MAX_PAR_PASSAGE (500 depuis le 2026-11-24)
     const m = deps(() => conforme, budget);
     const { e, s } = routerAttente('JUSTIFICATIFS_DEMANDES');
     assert.equal((await passageModule.routerAvecPieces(e, s, pieces, m.d))!.sortie.motif, 'pieces_rattachees');

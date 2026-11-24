@@ -129,15 +129,15 @@ describe('positions et clés des actions (H12 f, H13)', () => {
     assert.deepEqual([positions.constatLuDeValeur(null), positions.constatLuDeValeur('non'), positions.constatLuDeValeur('oui')], [false, false, true], 'V3a : fermé par défaut');
     assert.throws(() => positions.constatLuDeValeur('Oui'), /inconnue/);
   });
-  it('H13, fin (§4) : plafonds de la réponse tirée de la base, réglages visibles : absents = défauts 5 et 30 (jamais null), bornes, illisible lève', () => {
-    assert.deepEqual([DEFAUT_BASE_PAR_PASSAGE, DEFAUT_BASE_PAR_JOUR], [5, 30]);
+  it('H13, fin (§4) : plafonds de la réponse tirée de la base, réglages visibles : absents = défauts 500 et 5000 (PLAFONDS-LEVES, 2026-11-24 ; anciens 5 et 30, jamais null), bornes 1000 et 10000, illisible lève', () => {
+    assert.deepEqual([DEFAUT_BASE_PAR_PASSAGE, DEFAUT_BASE_PAR_JOUR], [500, 5000]); // PLAFONDS-LEVES (2026-11-24, anciens : 5 et 30)
     assert.deepEqual([PASSAGE_REPONSE, JOUR_REPONSE], [DEFAUT_BASE_PAR_PASSAGE, DEFAUT_BASE_PAR_JOUR], 'core/connaissance-reponse.ts réexporte les mêmes');
     assert.equal(compteurBase(1, 0).plafondJour, DEFAUT_BASE_PAR_JOUR);
     assert.deepEqual([...CLES_PLAFONDS_BASE], ['reponse_base_max_par_passage', 'reponse_base_max_par_jour']);
-    assert.deepEqual(CLES_PLAFONDS_BASE.map((c) => plafondBaseDeValeur(c, null)), [5, 30]);
-    assert.deepEqual([plafondBaseDeValeur('reponse_base_max_par_passage', '20'), plafondBaseDeValeur('reponse_base_max_par_jour', '100')], [20, 100]);
-    assert.throws(() => plafondBaseDeValeur('reponse_base_max_par_passage', '21'), /hors bornes/);
-    assert.throws(() => plafondBaseDeValeur('reponse_base_max_par_jour', '101'), /hors bornes/);
+    assert.deepEqual(CLES_PLAFONDS_BASE.map((c) => plafondBaseDeValeur(c, null)), [500, 5000]);
+    assert.deepEqual([plafondBaseDeValeur('reponse_base_max_par_passage', '1000'), plafondBaseDeValeur('reponse_base_max_par_jour', '10000')], [1000, 10000]);
+    assert.throws(() => plafondBaseDeValeur('reponse_base_max_par_passage', '1001'), /hors bornes/);
+    assert.throws(() => plafondBaseDeValeur('reponse_base_max_par_jour', '10001'), /hors bornes/);
     for (const v of ['0', 'aucun', '05', ' 5', '1.5', '']) for (const c of CLES_PLAFONDS_BASE) assert.throws(() => plafondBaseDeValeur(c, v), /plafond de la base/, `${c} ${v}`);
     assert.throws(() => plafondBaseDeValeur('reponse_base_auto_max_jour', '5'), /clé inconnue/, 'le plafond propre à l\'automatique garde son lecteur (absent = rien seul)');
     // Ni plafonds d'argent ni écriture protégée : elles font travailler l'IA, sans écriture dehors (aucun panneau).
@@ -599,7 +599,7 @@ describe('effetReel (H13 §3.3) : la phrase de la page dit ce qui se passe vraim
   it('phrases : euros pour le remboursement ; base bornée par ses plafonds réglés (défauts 30 par jour et 5 par passage)', () => {
     assert.match(effetReel('remboursement', { ...OUVERT, position: 'auto', plafondJour: 10000, aujourdhui: 1250 }).phrase, /50,00 € par remboursement et 100,00 € par jour.*12,50 €/);
     const IA = { plafondIa: 'ok' as const };
-    assert.match(effetReel('reponse_base', { ...OUVERT, ...IA, position: 'auto', plafondJour: 30 }).phrase, /30 par jour au plus et 5 par tournée au plus/);
+    assert.match(effetReel('reponse_base', { ...OUVERT, ...IA, position: 'auto', plafondJour: 30 }).phrase, /30 par jour au plus et 500 par tournée au plus/);
     // H13, fin (§3.2 f, §4) : l'effectif est le plus petit du plafond propre à l'automatique et du plafond du jour réglé ; le plafond par passage lu.
     assert.match(effetReel('reponse_base', { ...OUVERT, ...IA, position: 'auto', plafondJour: 80, plafondsBase: { parPassage: 12, parJour: 40 } }).phrase, /40 par jour au plus et 12 par tournée au plus/);
     assert.match(effetReel('reponse_base', { ...OUVERT, ...IA, position: 'auto', plafondJour: 8, plafondsBase: { parPassage: 12, parJour: 40 } }).phrase, /8 par jour au plus/);

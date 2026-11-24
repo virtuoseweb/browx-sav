@@ -62,9 +62,9 @@ describe('motif et règle du canvas', () => {
   });
 
   it('origine=routeur : lue, recopiée, passée au filtre ; toute autre valeur ignorée', () => {
-    const p = lireParametresFile({ motif: 'menace', origine: 'routeur' });
+    const p = lireParametresFile({ motif: 'categorie_inconnue', origine: 'routeur' });
     assert.equal(p.routeur, true);
-    assert.equal(chaineFile(p), 'periode=7j&motif=menace&origine=routeur');
+    assert.equal(chaineFile(p), 'periode=7j&motif=categorie_inconnue&origine=routeur');
     assert.equal(filtresDe(p, new Date('2026-11-12T10:00:00Z')).routeur, true);
     assert.equal(lireParametresFile({ origine: 'executeur' }).routeur, false);
   });

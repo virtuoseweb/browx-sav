@@ -16,13 +16,15 @@ import { SOUS_CATEGORIES_IA } from './sous-categorie-codes.ts';
 import type { SousCategorieIa } from './sous-categorie-codes.ts';
 
 export const MODELE_SOUS_CATEGORIE = MODELE_A; // Haiku 5.5
-export const PLAFOND_APPELS_PASSAGE = 20;
+// PLAFONDS-LEVES (Simon, 2026-11-24 : « il faut lever les plafonds », « pour la prod jusqu'au système livré on doit pas être limité ») : jusqu'à la
+// livraison du système, garde-fou très haut contre une boucle folle seulement (ancien : 20 ; suite PLAFONDS-APRES-LIVRAISON, tasks/todo.md).
+export const PLAFOND_APPELS_PASSAGE = 500;
 // Marge pour la réflexion adaptative des modèles 5.5 (elle consomme max_tokens avant le JSON), sans les 4096 des classifieurs du routeur.
 export const MAX_TOKENS_SOUS_CATEGORIE = 1024;
 export const TEXTE_MAX = 4000;
 export const OBJET_MAX = 300;
 export const DELAI_APPEL_MS = 30_000;
-export const BUDGET_PASSAGE_MS = 2 * 60_000;
+export const BUDGET_PASSAGE_MS = 5 * 60_000; // PLAFONDS-LEVES (ancien : 2 min), sous le délai du job (20 min, .github/workflows/passage.yml)
 
 // --- Appel ---
 

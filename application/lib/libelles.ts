@@ -86,7 +86,6 @@ const MOTIFS: Record<string, string> = {
   // Sûreté du texte
   texte_masque: 'Texte caché dans le message',
   consigne_ia: 'Consigne adressée à une IA',
-  menace: 'Menace',
   ecriture_non_latine: 'Écriture non latine',
   langue_non_confirmee: 'Langue non comprise',
   // Dossiers validés par l'équipe
@@ -312,6 +311,11 @@ const MOTIFS: Record<string, string> = {
   retour_enregistre_en_attente: 'Retour enregistré : remboursement après contrôle',
   numero_demande_argent: 'Demande d\'argent : n° de commande demandé',
   partenariat_avec_commande: 'Partenariat avec un n° de commande',
+  // Signalements (2026-11-24) : accusés T140 à T143, en ombre.
+  plainte_accusee: 'Plainte : accusé de réception',
+  menace_accusee: 'Menace d\'avis ou de recours : accusé de réception',
+  paiement_conteste_accuse: 'Paiement contesté : vérification en cours',
+  montant_verifie: 'Montant cité : contrôle du paiement',
   // Familles : signal qui bloque l'action, famille de mots étrangère à l'intention, intention sans flux automatique
   ...Object.fromEntries(Object.entries(SIGNAL).map(([k, v]) => [`signal_${k}`, v])),
   ...Object.fromEntries(Object.entries(FAMILLE_ETRANGERE).map(([k, v]) => [`veto_${k}`, `Le message parle aussi de ${v}`])),

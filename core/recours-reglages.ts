@@ -4,7 +4,7 @@
 //    abîmée ne relance jamais un appel). Couper : toute l'équipe ; rouvrir : administration.
 //  - `recours_envoi` : `ombre` (défaut) ou `envoi`. `envoi` est réservé à l'administration (panneau) ; dans ce lot il n'a AUCUN effet : `main` ne passe
 //    jamais le recours (test de source, jobs/passage-recours.test.ts) et la route du jour d'un choix du recours reste l'exception. Revenir à `ombre` : arrêt.
-//  - `recours_max_jour` : appels du recours par jour (Paris), 1 à 500, défaut 60 ; baisser : l'équipe ; monter : administration.
+//  - `recours_max_jour` : appels du recours par jour (Paris), 1 à 10000, défaut 5000 (PLAFONDS-LEVES, 2026-11-24 ; avant : 1 à 500, défaut 60) ; baisser : l'équipe ; monter : administration.
 //  - `recours_motifs` : liste souple des motifs d'exception sur lesquels le recours est tenté, codes séparés par des virgules ; absente ou vide = tous
 //    les motifs hors exclusions dures (core/recours.ts EXCLUSIONS_DURES, jamais réglables : un code dur y est refusé). Retirer un motif : arrêt (équipe) ;
 //    en ajouter un : départ (administration).
@@ -13,7 +13,7 @@ export const CLE_RECOURS_ENVOI = 'recours_envoi';
 export const CLE_RECOURS_MAX_JOUR = 'recours_max_jour';
 export const CLE_RECOURS_MOTIFS = 'recours_motifs';
 export const CLES_RECOURS = [CLE_RECOURS_ACTIF, CLE_RECOURS_ENVOI, CLE_RECOURS_MAX_JOUR, CLE_RECOURS_MOTIFS] as const;
-export const DEFAUT_RECOURS_JOUR = 60;
+export const DEFAUT_RECOURS_JOUR = 5000; // PLAFONDS-LEVES (2026-11-24, ancien : 60)
 export const POSITIONS_RECOURS_ENVOI = ['ombre', 'envoi'] as const;
 export type PositionRecoursEnvoi = (typeof POSITIONS_RECOURS_ENVOI)[number];
 // Codes de motif durs, jamais réglables : copie de core/recours.ts EXCLUSIONS_DURES (ce module reste sans import ; égalité testée dans core/recours.test.ts).
@@ -32,7 +32,7 @@ export function recoursEnvoiDeValeur(brute: string | null): PositionRecoursEnvoi
 
 export function recoursMaxJourDeValeur(brute: string | null): number {
   if (brute === null) return DEFAUT_RECOURS_JOUR;
-  if (!/^(?:[1-9]\d?|[1-4]\d\d|500)$/.test(brute)) throw new Error(`${CLE_RECOURS_MAX_JOUR} : valeur inconnue`);
+  if (!/^(?:[1-9]\d{0,3}|10000)$/.test(brute)) throw new Error(`${CLE_RECOURS_MAX_JOUR} : valeur inconnue`);
   return Number(brute);
 }
 

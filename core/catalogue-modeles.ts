@@ -659,6 +659,18 @@ export const MODELES_CATALOGUE: readonly ModeleCatalogue[] = [
     conditionsDeFait: ["Aucun n° de commande dans le message", "Demande de remboursement, d’avoir ou de geste écrite, ou rétractation, annulation ou suivi d’un retour lu", "Expéditeur authentifié, sans Reply-To différent ; une seule question, ouverte"],
     statut: "actif_ombre", manques: [], feuVertEquipe: false, etapeApres: "attente_numero", attenteDe: "cliente",
   },
+  // --- Signalements (Simon, 2026-11-24 : « On ne doit pas bloquer un montant cité, un paiement contesté ou une plainte ») : T140 à T143 (plage T140 à T149),
+  // accusés fusionnés devant la réponse de fond (core/signalement.ts) ou choisis par le recours. Après l'envoi, la demande reste suivie par l'équipe. ---
+  ...([
+    ["T140", "ACCUSE_PLAINTE", "Plainte ou mécontentement : excuses et prise en charge", "client-accuse-plainte.fr.md", "Plainte ou mécontentement écrit (inadmissible, mécontente, arnaque, plainte…)", "reclamation"],
+    ["T141", "ACCUSE_MENACE", "Menace (avis, avocat, association) : demande suivie par un responsable", "client-accuse-menace.fr.md", "Menace écrite : avis négatif, avocat, mise en demeure, association de consommateurs, signalement, tribunal, réseaux sociaux", "reclamation"],
+    ["T142", "ACCUSE_PAIEMENT_CONTESTE", "Paiement contesté ou opposition bancaire : vérification", "client-accuse-paiement-conteste.fr.md", "Paiement contesté, opposition bancaire, rétrofacturation ou litige ouvert auprès de PayPal ou de la banque", "remboursement"],
+    ["T143", "ACCUSE_MONTANT", "Montant cité ou double prélèvement : paiement vérifié", "client-accuse-montant.fr.md", "Montant écrit (€, euros, CHF) ou double prélèvement supposé (débitée deux fois, double paiement)", "remboursement"],
+  ] as const).map(([code, nomRegistre, nom, fichier, signal, famille]): ModeleCatalogue => ({
+    code, nomRegistre, nom, famille, role: "accuse", fichier, variables: ["prenom"], valeurs: [],
+    conditionsDeFait: [signal, "Expéditeur authentifié, sans Reply-To différent ; aucune donnée de commande révélée", "Jamais deux fois dans un dossier ; aucune date promise, aucun montant, aucune faute reconnue, aucun code promo", "Santé, consigne, pièces et automates restent fermés avant (exclusions d’avant)"],
+    statut: "actif_ombre", manques: [], feuVertEquipe: false, etapeApres: "equipe", attenteDe: "equipe",
+  })),
   // --- Questions produit (Simon, 2026-11-23 : « même si les réponses sont inventées […] on personnalisera plus tard ») : T120 à T128, réponses à la place de
   // l'attente T15 quand le sujet est lu (core/route/lexiques.ts SUJETS_PRODUIT). Plage T120 à T139 réservée à cette famille. ---
   ...([
@@ -680,5 +692,5 @@ export const MODELES_CATALOGUE: readonly ModeleCatalogue[] = [
 
 // Codes nouveaux (hors routeur) : T14, F6, F7, T23 à T85 sauf T66. T18 à T22 et T66 (lot conversation L2, D-C4) sont des codes du routeur
 // (core/route/types.ts MODELES) ; le registre hors dépôt h9/catalogue.json garde T66 parmi les nouveaux (écart à reporter par son propriétaire).
-export const CODES_NOUVEAUX = ["T23", "T24", "T25", "T26", "T27", "T28", "T29", "T30", "T31", "T32", "T33", "T34", "T35", "T36", "T37", "T38", "T39", "T40", "T41", "T42", "T43", "T44", "T45", "T46", "T47", "T48", "T49", "T50", "T51", "T52", "T53", "T54", "T55", "T56", "T57", "T58", "T59", "T60", "T61", "T62", "T63", "T64", "T65", "T67", "T68", "T69", "T70", "T71", "T14", "T72", "T73", "T74", "T75", "T76", "T77", "T78", "T79", "T80", "T81", "T82", "T83", "T84", "T85", "F6", "F7", "T86", "T91", "T92", "T93", "T94", "T95", "T96", "T98", "T100", "T99", "T101", "T110", "T111", "T112", "T113", "T114", "T115", "T116", "T120", "T121", "T122", "T123", "T124", "T125", "T126", "T127", "T128"] as const;
+export const CODES_NOUVEAUX = ["T23", "T24", "T25", "T26", "T27", "T28", "T29", "T30", "T31", "T32", "T33", "T34", "T35", "T36", "T37", "T38", "T39", "T40", "T41", "T42", "T43", "T44", "T45", "T46", "T47", "T48", "T49", "T50", "T51", "T52", "T53", "T54", "T55", "T56", "T57", "T58", "T59", "T60", "T61", "T62", "T63", "T64", "T65", "T67", "T68", "T69", "T70", "T71", "T14", "T72", "T73", "T74", "T75", "T76", "T77", "T78", "T79", "T80", "T81", "T82", "T83", "T84", "T85", "F6", "F7", "T86", "T91", "T92", "T93", "T94", "T95", "T96", "T98", "T100", "T99", "T101", "T110", "T111", "T112", "T113", "T114", "T115", "T116", "T120", "T121", "T122", "T123", "T124", "T125", "T126", "T127", "T128", "T140", "T141", "T142", "T143"] as const;
 export type CodeNouveau = (typeof CODES_NOUVEAUX)[number];

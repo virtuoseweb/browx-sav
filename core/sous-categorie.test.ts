@@ -166,13 +166,13 @@ describe('fin de passage', () => {
     assert.equal(f.appels.length, 1);
   });
 
-  it('plafond par passage : au plus PLAFOND_APPELS_PASSAGE appels, le reste attend, compté', async () => {
-    assert.equal(PLAFOND_APPELS_PASSAGE, 20);
-    const f = faux(Array.from({ length: 30 }, () => reponse('autre')));
+  it('plafond par passage : au plus PLAFOND_APPELS_PASSAGE appels (500 depuis le 2026-11-24, PLAFONDS-LEVES ; ancien 20), le reste attend, compté', async () => {
+    assert.equal(PLAFOND_APPELS_PASSAGE, 500);
+    const f = faux(Array.from({ length: PLAFOND_APPELS_PASSAGE + 10 }, () => reponse('autre')));
     const { d, ecrites } = depot();
-    const comptes = await executerSousCategories(d, f.client, Array.from({ length: 25 }, (_, i) => cand(i + 1)));
-    assert.equal(f.appels.length, 20);
-    assert.equal(ecrites.length, 20);
+    const comptes = await executerSousCategories(d, f.client, Array.from({ length: PLAFOND_APPELS_PASSAGE + 5 }, (_, i) => cand(i + 1)));
+    assert.equal(f.appels.length, PLAFOND_APPELS_PASSAGE);
+    assert.equal(ecrites.length, PLAFOND_APPELS_PASSAGE);
     assert.equal(comptes.sous_categorie_plafond_atteint, 1);
     const f2 = faux(Array.from({ length: 5 }, () => reponse('autre')));
     const c2 = await executerSousCategories(depot().d, f2.client, Array.from({ length: 5 }, (_, i) => cand(i + 1)), { plafond: 2 });

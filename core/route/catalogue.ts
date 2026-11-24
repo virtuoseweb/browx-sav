@@ -41,6 +41,8 @@ export const CONDITIONS = [
   'commande_remboursee', 'retour_enregistre', 'sans_defaut_ni_erreur',
   // Questions produit (2026-11-23) : sujet lu (core/route/lexiques.ts SUJETS_PRODUIT) ; repli T15 quand aucun sujet n'est lu.
   'sujet_protocole', 'sujet_temps_pose', 'sujet_echec', 'sujet_gamme', 'sujet_composition', 'sujet_compatibilite', 'sujet_conservation', 'sujet_disponibilite', 'sans_sujet_produit',
+  // Signalements (Simon, 2026-11-24) : type lu (core/route/lexiques.ts signalementLu, FaitsReprise.motsLus), un code par accusé T140 à T143.
+  'signalement_plainte', 'signalement_menace', 'signalement_paiement_conteste', 'signalement_montant',
 ] as const;
 export type CodeCondition = (typeof CONDITIONS)[number];
 
@@ -61,6 +63,7 @@ export const GENRE_CONDITION: Readonly<Record<CodeCondition, 'fait' | 'prudence'
   guide_ecrit: 'fait', livraison_ecrite: 'fait', sans_douane: 'fait', facture_ecrite: 'fait', facture_correction_ecrite: 'fait', sans_facture_correction: 'fait', tva_numero_ecrit: 'fait', tva_numero_absent: 'fait', professionnel_ecrit: 'fait', partenariat_ecrit: 'fait', sans_distribution_revente: 'fait', cliente_connue: 'fait', produits_formation_ecrits: 'fait', code_promo_ecrit: 'fait', code_refuse_ecrit: 'fait', sans_code_refuse: 'fait', frais_retour_ecrit: 'fait', appel_demande: 'fait',
   sujet_protocole: 'fait', sujet_temps_pose: 'fait', sujet_echec: 'fait', sujet_gamme: 'fait', sujet_composition: 'fait', sujet_compatibilite: 'fait',
   sujet_conservation: 'fait', sujet_disponibilite: 'fait', sans_sujet_produit: 'fait',
+  signalement_plainte: 'fait', signalement_menace: 'fait', signalement_paiement_conteste: 'fait', signalement_montant: 'fait',
 };
 export const CONDITIONS_PRUDENCE: readonly CodeCondition[] = CONDITIONS.filter((c) => GENRE_CONDITION[c] === 'prudence');
 export const CONDITIONS_FAIT: readonly CodeCondition[] = CONDITIONS.filter((c) => GENRE_CONDITION[c] === 'fait');
@@ -164,6 +167,11 @@ const VARIABLES_ARGENT: Readonly<Record<string, string>> = { prenom: 'prenom_voi
 const INTENTIONS_ARGENT_ACCUSE: readonly Intention[] = ['suivi_colis', 'point_relais', 'livre_non_recu', 'retractation', 'annulation', 'autre_sav', 'suivi_retour'];
 const REGLE3 = (code: string) => `§3.1 moteur, ${code} (argent, annulation et retour, 2026-11-23)`;
 
+// Signalements (2026-11-24) : toute intention qui porte une demande (jamais un message sans demande).
+const INTENTIONS_SIGNALEMENT: readonly Intention[] = [
+  'suivi_colis', 'livre_non_recu', 'retractation', 'erreur_preparation', 'produit_defectueux', 'annulation', 'modification', 'facture', 'point_relais', 'autre_sav',
+  'hors_perimetre', 'suivi_retour',
+];
 // T23 : les intentions dont une commande est l'objet (jamais un message sans demande, hors périmètre ni facture).
 const INTENTIONS_T23: readonly Intention[] = ['suivi_colis', 'point_relais', 'livre_non_recu', 'retractation', 'erreur_preparation', 'produit_defectueux', 'annulation', 'modification'];
 export const CATALOGUE: readonly FicheModele[] = [
@@ -408,6 +416,19 @@ export const CATALOGUE: readonly FicheModele[] = [
     conditions: ['premier_message', 'sans_citation', 'aucun_signal', 'expediteur_authentifie', 'sans_reply_to_different', 'aucun_numero', 'demande_argent_ou_retour'], variables: {},
     processusAttendu: ['demande_precision', 'remboursement', 'retour_retractation'], motifChoisi: 'numero_demande_argent', regleChoisie: REGLE3('T116'), porteNumeroLienOuPrenom: false,
   }),
+  // --- Signalements (Simon, 2026-11-24 : « On ne doit pas bloquer un montant cité, un paiement contesté ou une plainte ») : T140 à T143 (plage T140 à
+  // T149). Accusés sans donnée de commande (une identité douteuse les garde), pour toute intention qui porte une demande, sous le seul fait du
+  // signalement lu ; jamais deux fois dans un dossier (admissibles). Le passage les fusionne aussi devant la réponse de fond (core/signalement.ts).
+  ...([
+    ['T140', 'signalement_plainte', 'plainte ou mécontentement : excuses sobres, dossier pris en charge, ce que l\'équipe vérifie', 'plainte_accusee', ['autre', 'suivi_info']],
+    ['T141', 'signalement_menace', 'menace (avis, avocat, association, signalement) : ton calme, dossier suivi par un responsable, voie de recours', 'menace_accusee', ['autre']],
+    ['T142', 'signalement_paiement_conteste', 'paiement contesté ou opposition bancaire : ce que la cliente peut attendre, ce que l\'équipe vérifie, n° de commande demandé s\'il manque', 'paiement_conteste_accuse', ['remboursement', 'autre']],
+    ['T143', 'signalement_montant', 'montant cité ou double prélèvement supposé : paiement vérifié, réponse après contrôle', 'montant_verifie', ['remboursement', 'autre']],
+  ] as const).map(([code, condition, description, motif, processus]) => fiche({
+    code, role: 'accuse', description, intentions: INTENTIONS_SIGNALEMENT,
+    conditions: ['expediteur_authentifie', 'sans_reply_to_different', condition], variables: {},
+    processusAttendu: processus, motifChoisi: motif, regleChoisie: `§3.1 moteur, ${code} (signalements, 2026-11-24)`, porteNumeroLienOuPrenom: false,
+  })),
   // --- Questions produit (Simon, 2026-11-23 : « même si les réponses sont inventées […] on personnalisera plus tard ») : T120 à T128 répondent à une question
   // sur un produit à la place de l'attente T15, sur le socle d'une réponse d'information et sans n° (une cliente connue garde la fiche : la question porte
   // sur un produit déjà reçu, core/sous-categorie.ts). Ce qui dépend du produit est un marqueur « [à personnaliser : …] » (ombre au vert, envoi réel refusé).

@@ -277,7 +277,7 @@ describe('graphe du routeur : couverture dans les deux sens', () => {
     // T23 (moteur partout, 2026-11-23) ; T10 à T13 de levée reprennent les clés de la table, émises par le routeur : aucun nœud moteur.
     // Flux manquants (2026-11-23) : treize nœuds de plus (T14, T68, T86, T91 à T96, T98 à T101).
     // Questions produit (2026-11-23) : neuf nœuds de plus (T120 à T128) ; argent : sept de plus (T110 à T116).
-    assert.equal(moteur.size, 41, 'T15 libre et T23, T33, T36, T37, T39, T51, T59, T69, T70, T71, T76, puis T14, T68, T86, T91 à T96, T98 à T101, puis T110 à T116 et T120 à T128');
+    assert.equal(moteur.size, 45, 'T15 libre et T23, T33, T36, T37, T39, T51, T59, T69, T70, T71, T76, puis T14, T68, T86, T91 à T96, T98 à T101, puis T110 à T116 et T120 à T128, puis T140 à T143 (signalements, 2026-11-24)');
     assert.deepEqual(ecart(moteur, fiches), [], 'nœud moteur sans fiche');
     assert.deepEqual(ecart(fiches, new Set([...code, ...moteur])), [], 'fiche sans nœud');
     for (const k of moteur) assert.ok(!code.has(k), `${k} : un nœud moteur est émis par le routeur`);
@@ -334,10 +334,11 @@ describe('le test ne peut pas être contourné', () => {
   });
 
   it('mutant : une règle changée, une route changée, un nœud retiré sont vus', () => {
-    assert.equal(ecart(clesDuSource(SOURCE_ROUTE.replace("'menace', '§2 étape 1'", "'menace', '§2 étape 9'")), graphe).length, 1);
+    // Ancre `categorie_inconnue` depuis le 2026-11-24 (l'exception `menace` n'est plus émise).
+    assert.equal(ecart(clesDuSource(SOURCE_ROUTE.replace("'categorie_inconnue', '§2 étape 1, §3.2 jeu fermé'", "'categorie_inconnue', '§2 étape 9, §3.2 jeu fermé'")), graphe).length, 1);
     assert.equal(ecart(clesDuSource(SOURCE_ROUTE.replace("route: 'flux_2',", "route: 'flux_3',")), graphe).length, 1);
-    const sansMenace = clesDuGraphe(SORTIES.filter((s) => s.motif !== 'menace'));
-    assert.deepEqual(ecart(clesDuSource(SOURCE_ROUTE), sansMenace).length, 1);
+    const sansNoeud = clesDuGraphe(SORTIES.filter((s) => s.motif !== 'categorie_inconnue'));
+    assert.deepEqual(ecart(clesDuSource(SOURCE_ROUTE), sansNoeud).length, 1);
   });
 
   it('extraction fermée : une forme inconnue fait échouer au lieu d\'être ignorée', () => {

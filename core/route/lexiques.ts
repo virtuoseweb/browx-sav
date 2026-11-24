@@ -831,12 +831,19 @@ const POSSESSIF_B = [motif('commande|commandes|colis|achat|achats|livraison|livr
 // Litige seul (plainte, arnaque, avocat, tribunal…), sans la demande de paiement ou de remboursement du veto `paiement_ou_plainte` : sujets laissés à
 // l'équipe par tout proposeur de réponse (core/connaissance-reponse.ts sujetReserveEquipe ; parcours réel du lot K/V, défaut 2).
 export const litigeLu = (texteBrut: string): boolean => motifsDans(PLAINTE_OU_LITIGE, sansAvocatIngredient(replieDe(texteBrut)), 0);
-export const VETOS_FAQ = ['paiement_ou_plainte', 'devise', 'possessif', 'achat_fait', 'hors_orientation', 'plusieurs_questions', 'chiffre'] as const;
+// Refus `paiement_ou_plainte` depuis le 2026-11-24 : PAIEMENT_OU_PLAINTE sans les mots de plainte (avis, exigence, réclamation), lus par `plainte`.
+const PLAINTE_FAQ = ['avis', 'exige*', 'reclamation*'];
+const PAIEMENT_FAIT = PAIEMENT_OU_PLAINTE.filter((m) => !PLAINTE_FAQ.includes(m));
+export const VETOS_FAQ = ['paiement_ou_plainte', 'plainte', 'devise', 'possessif', 'achat_fait', 'hors_orientation', 'plusieurs_questions', 'chiffre'] as const;
 export type VetoFaq = (typeof VETOS_FAQ)[number];
 export function vetosFaq(texteBrut: string): VetoFaq[] {
   const r = replieDe(texteBrut);
   const lus: VetoFaq[] = [];
-  if (paiementOuPlainte(r) || motifsDans(PLAINTE_OU_LITIGE, sansAvocatIngredient(r), 0)) lus.push('paiement_ou_plainte');
+  // Signalements (Simon, 2026-11-24 : « On ne doit pas bloquer un montant cité, un paiement contesté ou une plainte ») : la plainte, le litige et la
+  // menace sortent du refus `paiement_ou_plainte` (qui ne garde que le paiement fait et le montant, des FAITS) vers le refus `plainte`, que ni la condition
+  // `sans_paiement_ni_plainte` ni le recours ne lisent. Le nom `paiement_ou_plainte` est gardé (codes déjà écrits en ombre).
+  if (motifsDans(PAIEMENT_FAIT, r, 0)) lus.push('paiement_ou_plainte');
+  if (motifsDans([...PLAINTE_OU_LITIGE, ...PLAINTE_FAQ], sansAvocatIngredient(r), 0)) lus.push('plainte');
   if (deviseEcrite(texteBrut)) lus.push('devise');
   if (possessifColis(r) || possessifCommande(r) || suivi(r, POSSESSIF_A, POSSESSIF_B, 3)) lus.push('possessif');
   if (achatFait(r)) lus.push('achat_fait');
@@ -844,6 +851,42 @@ export function vetosFaq(texteBrut: string): VetoFaq[] {
   if (nbInterrogations(texteBrut) > 1) lus.push('plusieurs_questions');
   if (/\p{Nd}/u.test(texteBrut.normalize('NFKC'))) lus.push('chiffre');
   return lus;
+}
+
+// --- Signalements (Simon, 2026-11-24, docs/decisions-delegation.md « Signalements ») ---
+// « Lorsqu'il y a plainte/menace le système doit répondre convenablement. On ne doit pas bloquer un montant cité, un paiement contesté ou une plainte. »
+// Un signalement n'est plus une raison de ne pas répondre : le message suit la chaîne ordinaire, la réponse de fond est précédée de l'accusé du
+// signalement (core/signalement.ts, T140 à T143), le dossier est urgent et la route du jour reste l'exception (l'équipe est prévenue). Un type par
+// message, dans l'ordre : paiement contesté, menace, montant cité (ou double prélèvement supposé), plainte. Le mot « litige » seul n'en est pas un
+// (décision du 2026-11-22) ; un litige ouvert auprès de PayPal ou de la banque est un paiement contesté. Texte replié (apostrophe retirée).
+export const SIGNALEMENTS = ['paiement_conteste', 'menace', 'montant', 'plainte'] as const;
+export type Signalement = (typeof SIGNALEMENTS)[number];
+const PAIEMENT_CONTESTE_SIGNALE = [
+  'contest* le|la|mon|ma|un|une|du|ce|cette paiement|prelevement|debit|transaction|achat', 'paiement|prelevement|debit non autorise*', 'chargeback',
+  'retrofacturation', 'opposition bancaire', 'faire|ferai|fait|faite|ferais opposition', 'litige paypal|bancaire', 'reclamation paypal|bancaire',
+];
+const LITIGE_PAIEMENT = /\blitige\b[^.!?\n]{0,40}\b(?:paypal|banque|bancaire|carte)\b|\b(?:paypal|banque)\b[^.!?\n]{0,40}\blitige\b/;
+const MENACE_SIGNALEE = [
+  'mise en demeure', 'tribunal*', 'justice', 'huissier*', 'porter|porterai|porterais|porte|deposer|deposerai|deposerais plainte', 'avis negatif|negatifs',
+  'mauvais|mauvaise|mauvaises avis|note|notes|commentaire|commentaires', 'trustpilot', 'association* de|des consommateur*', 'ufc', 'dgccrf',
+  'signalconso', 'signal conso', 'reseaux sociaux', 'mediateur*', 'lawyer*',
+];
+const DOUBLE_PRELEVEMENT = [
+  'debite|debitee|debites|debitees deux|2 fois', 'paye|payee|payes|payees deux|2 fois', 'preleve|prelevee|preleves|prelevees deux|2 fois',
+  'facture|facturee deux|2 fois', 'double paiement|prelevement|debit|facturation',
+];
+const MONTANT_CITE = /\d+(?:[.,]\d{1,2})?\s?(?:€|eur\b|euros?\b|chf\b|francs?\b)|€\s?\d/i;
+const PLAINTE_SIGNALEE = [
+  'plainte*', 'plaindre', 'inadmissible*', 'inacceptable*', 'scandal*', 'honteu*', 'mecontent*', 'insatisf*', 'arnaque*', 'arnaqu*', 'escroc*',
+  'escroquerie*', 'lamentable*', 'deplorable*', 'pas serieux|serieuse|professionnel|professionnelle', 'fraud*', 'scam*',
+];
+export function signalementLu(texteBrut: string): Signalement | null {
+  const r = sansAvocatIngredient(replieDe(texteBrut));
+  if (motifsDans(PAIEMENT_CONTESTE_SIGNALE, r, 0) || LITIGE_PAIEMENT.test(r)) return 'paiement_conteste';
+  if (lire(texteBrut).menace || motifsDans(MENACE_SIGNALEE, r, 0)) return 'menace';
+  if (motifsDans(DOUBLE_PRELEVEMENT, r, 0) || MONTANT_CITE.test(texteBrut.normalize('NFKC'))) return 'montant';
+  if (motifsDans(PLAINTE_SIGNALEE, r, 0)) return 'plainte';
+  return null;
 }
 // Flux manquants (Simon, 2026-11-22) : mots de la partie écrite que lisent les fiches nouvelles du moteur, rendus en codes (FaitsReprise.motsLus),
 // jamais le texte. `douane` (MOTS_DOUANE de T20), `express` (EXPRESS de T19), `formation` (formation, cours), `partenariat_revente` (le reste de
@@ -876,6 +919,9 @@ export function motsDeReprise(texteBrut: string): string[] {
   // sujet n'est lu). La formation (T128) reprend le mot `formation` lu plus haut.
   for (const [code, mots] of SUJETS_LEXIQUES) if (motifsDans(mots, r, 0)) lus.push(code);
   if (motifsDans(['combien de temps|minutes'], r) && motifsDans(['pose|poser|posee|poses|pause', 'laisser', 'agir', 'appliqu*'], r, 0) && !lus.includes('sujet_temps_pose')) lus.push('sujet_temps_pose');
+  // Signalements (2026-11-24) : le type lu, en code, pour les accusés T140 à T143 (conditions signalement_<type>).
+  const s = signalementLu(texteBrut);
+  if (s !== null) lus.push(`signalement_${s}`);
   return lus;
 }
 // Questions produit (2026-11-23) : lexiques étroits, un sujet par code (T120 à T127). Une alternative « a|b » vaut pour un seul jeton ; les formes élidées

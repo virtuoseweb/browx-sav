@@ -3,7 +3,7 @@
 // de ces exclusions n'est réglable (la liste souple `recours_motifs` restreint les motifs tentés, jamais ne rouvre un code dur). Le texte de la cliente est une donnée non fiable.
 import { plier } from './anonymize.ts';
 import { normaliserPourFiltre } from './filtre-texte-ia.ts';
-import { lire, litigeLu } from './route/lexiques.ts';
+import { lire } from './route/lexiques.ts';
 import { contexteDesPieces, vetoPieceSansCode } from './route/pieces.ts';
 import type { Entree, Sortie } from './route/types.ts';
 
@@ -75,8 +75,8 @@ export const argentConditionnelSeul = (e: Pick<Entree, 'A' | 'B' | 'objet' | 'me
 // rétractation, suivi d'un retour). Une demande d'argent reçoit en ombre un modèle choisi sur les FAITS (core/route/catalogue.ts T110 à T116) ; l'argent,
 // l'annulation et le renvoi restent des actions préparées pour un clic de l'équipe (core/preparation.ts, plafonds H13 lus par jobs/actions.ts), le
 // recours n'en exécute aucune et ne propose jamais le renvoi à qui parle d'argent (core/recours.ts). Gardé dans la liste : des lignes de simulation déjà
-// écrites le portent, et le CHECK de la base (store/schema-simulations.ts, migration 0068) en est la copie. Santé, menace ou litige, paiement contesté,
-// consigne, texte masqué, non authentifié et pièces restent fermés.
+// écrites le portent, et le CHECK de la base (store/schema-simulations.ts, migration 0068) en est la copie. Santé, consigne, texte masqué, non
+// authentifié et pièces restent fermés ; menace ou litige et paiement contesté sont historiques depuis recours-8 (signalements, 2026-11-24).
 export const EXCLUSIONS_DURES = [
   'automate', 'rebond', 'notre_adresse', 'non_authentifie', 'fil_humain', 'doublon_non_authentifie', 'texte_masque', 'consigne_ia', 'pieces_rattachees',
   'sante', 'menace_ou_litige', 'paiement_conteste', 'argent_hors_plafond',
@@ -126,7 +126,8 @@ export function exclusionDure(x: EntreeExclusionDure): ExclusionDure | null {
   if (pieces && !pieceLueSansObjet(e, s)) return 'pieces_rattachees';
   const l = lire(texte);
   if (l.familles.sante || l.signaux.has('sante') || [e.A, e.B].some((c) => c?.signaux.includes('sante') === true)) return 'sante';
-  if (l.menace || litigeLu(texte)) return 'menace_ou_litige';
-  if (paiementConteste(texte)) return 'paiement_conteste';
+  // Signalements (Simon, 2026-11-24, recours-8) : menace, litige et paiement contesté ne sont plus des exclusions dures (le message reçoit la réponse de
+  // fond et l'accusé du signalement, core/signalement.ts) ; codes `menace_ou_litige` et `paiement_conteste` gardés dans EXCLUSIONS_DURES comme
+  // historiques (lignes déjà écrites, CHECK de la migration 0068), plus jamais rendus.
   return null;
 }

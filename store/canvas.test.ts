@@ -27,7 +27,7 @@ describe('compteurs par sortie', () => {
 
   it('chaque ligne va à son nœud ; une clé inconnue reste visible hors du graphe ; nœuds et reste font le total', () => {
     const lignes: CompteSortie[] = [
-      { route: 'exception', codeMessage: null, motif: 'menace', regle: '§2 étape 1', n: 3, executeur: false },
+      { route: 'exception', codeMessage: null, motif: 'categorie_inconnue', regle: '§2 étape 1, §3.2 jeu fermé', n: 3, executeur: false }, // `menace` n'est plus un nœud (2026-11-24)
       { route: 'modele_brow_x', codeMessage: 'T9', motif: 't9_precision', regle: '§4 T9, §5.3 T9', n: 2, executeur: false },
       { route: 'modele_brow_x', codeMessage: 'T9', motif: 't9_precision', regle: '§4 point 7 (divergence_ab), §5.3 T9', n: 5, executeur: false },
       { route: 'aucune_action', codeMessage: null, motif: 'doublon_rattache', regle: REGLE_DOUBLON_PLANIFIE, n: 1, executeur: false },
@@ -36,16 +36,16 @@ describe('compteurs par sortie', () => {
       { route: 'exception', codeMessage: null, motif: 'lecture_impossible', regle: '§2 étape 6 : 3 passages en échec de suite', n: 2, executeur: false },
       { route: 'exception', codeMessage: null, motif: 'ecriture_futurlog_ambigue', regle: '§6 processus coupé', n: 7, executeur: true },
       // Même motif que le routeur, autre route : une autre clé, donc hors du graphe (jamais comptée dans un nœud qui ne l'émet pas).
-      { route: 'flux_2', codeMessage: 'T3', motif: 'menace', regle: '§2 étape 1', n: 1, executeur: false },
+      { route: 'flux_2', codeMessage: 'T3', motif: 'categorie_inconnue', regle: '§2 étape 1, §3.2 jeu fermé', n: 1, executeur: false },
     ];
     const c = compteursDeLignes(lignes);
-    assert.equal(c.parNoeud.get('menace'), 3);
+    assert.equal(c.parNoeud.get('categorie-inconnue'), 3);
     assert.equal(c.parNoeud.get('t9-precision'), 7, 'les huit règles de T9 font un nœud');
     assert.equal(c.parSortie.get(cleDeSortie({ route: 'modele_brow_x', code: 'T9', motif: 't9_precision', regle: '§4 point 7 (divergence_ab), §5.3 T9' })), 5);
     assert.equal(c.parNoeud.get('doublon-planifie'), 1);
     assert.equal(c.parNoeud.get('doublon-fil'), 0, 'même motif, autre règle : autre nœud');
     assert.equal(c.parNoeud.get('signal'), 4);
-    assert.deepEqual(c.horsGraphe.map((l) => [l.motif, l.n]), [['ecriture_futurlog_ambigue', 7], ['lecture_impossible', 2], ['menace', 1]]);
+    assert.deepEqual(c.horsGraphe.map((l) => [l.motif, l.n]), [['ecriture_futurlog_ambigue', 7], ['lecture_impossible', 2], ['categorie_inconnue', 1]]);
     const somme = [...c.parNoeud.values()].reduce((a, b) => a + b, 0) + c.horsGraphe.reduce((a, l) => a + l.n, 0);
     assert.equal(c.total, 25);
     assert.equal(somme, c.total);
@@ -94,7 +94,7 @@ describe('vue par flux', () => {
     assert.deepEqual(fluxDuNoeud(noeud('suivi-preuve')), ['flux_1']);
     assert.deepEqual(fluxDuNoeud(noeud('t6')), ['flux_4'], 'T6 par modele_brow_x : flux du code');
     assert.deepEqual(fluxDuNoeud(noeud('pieces-rattachees')).sort(), ['flux_3', 'flux_4']);
-    assert.deepEqual(fluxDuNoeud(noeud('menace')), []);
+    assert.deepEqual(fluxDuNoeud(noeud('categorie-inconnue')), []);
     // Flux déclarés au lot 1 (2026-11-16 : T15, T16, T18), sans nœud tant qu'aucune règle ne les émet : liste exacte, réduite par le lot qui les branche
     // (lot 5 : T15, nœud question-produit ; lot 6 : T16 et T18, nœuds defaut-t16 et partenariat-t18).
     const nonEmis: string[] = [];

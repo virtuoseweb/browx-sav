@@ -566,7 +566,8 @@ describe('routeur : invariants sur les 178 scénarios', () => {
     }
     // 39 depuis le 2026-11-10 : r151 (anglais) n'est plus arrêté par la langue avant les classifieurs. 36 depuis le 2026-11-15 : trois scénarios
     // de pièce jointe non demandée lisent le texte (A et B), la décision restant piece_jointe_inattendue (core/route-pieces.test.ts).
-    assert.ok(compte >= 36, `trop peu de scénarios décidés sans classifieur (${compte})`);
+    // 34 depuis le 2026-11-24 (signalements) : r044 et r164 ne sortent plus en `menace` avant les classifieurs, ils lisent A et B.
+    assert.ok(compte >= 34, `trop peu de scénarios décidés sans classifieur (${compte})`);
   });
 
   it('les décisions qui lisent A et B changent quand on les brouille (la sonde distingue)', () => {
@@ -2264,7 +2265,7 @@ describe('docs/routage.md §4.1 : chaque motif d\'exception littéral du routeur
   const table = section.split('\n').filter((l) => l.startsWith('| ')).join('\n');
   it('sonde de vide : l\'extraction trouve les motifs témoins, la section existe', () => {
     assert.ok(debut >= 0 && section.length > 1000);
-    for (const t of ['menace', 'precision_numero_deja_donne', 'resolu_probable', 'reponse_hors_cadre', 'brouillon_t1_a_16h'])
+    for (const t of ['consigne_ia', 'precision_numero_deja_donne', 'resolu_probable', 'reponse_hors_cadre', 'brouillon_t1_a_16h']) // `menace` n'est plus émis depuis le 2026-11-24
       assert.ok(motifs.has(t), t);
     assert.ok(motifs.size > 90, String(motifs.size));
   });
@@ -3036,8 +3037,9 @@ describe('revue : sonde de brouillage, passages valides (la décision ne tient p
 // r002, r028 et r161 en sortent le 2026-11-10 (point 9) : urgence, T9 et santé relèvent désormais du §4 qu'ils citent.
 // r020 en sort le 2026-11-16 (lot 4, décision 8) : la faute de frappe vers une commande livrée est prise par R6, §12 a (chiffres voisins).
 // r051 et r144 en sortent le 2026-11-16 (lot 6, T16) : produit_defectueux ne sort plus avant les vetos, la santé est prise par le §2.1 qu'ils citent.
+// r044 y entre le 2026-11-24 (signalements) : sa menace n'est plus une exception de l'étape 1 (§2) ; il reste une exception, par l'âge du colisage (§3.1).
 const REGLES_DIVERGENTES = [
-  'r003', 'r008', 'r022', 'r023', 'r052', 'r053', 'r055', 'r056', 'r057', 'r058', 'r068', 'r075',
+  'r003', 'r008', 'r022', 'r023', 'r044', 'r052', 'r053', 'r055', 'r056', 'r057', 'r058', 'r068', 'r075',
   'r076', 'r092', 'r111', 'r129', 'r142', 'r158', 'r170',
 ];
 const SECTIONS = /§\s?\d+(?:\.\d+)?|\bR\d+(?:\.\d+)?[a-z]?\b|\bC\d+\b/g;

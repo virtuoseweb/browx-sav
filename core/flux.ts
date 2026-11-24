@@ -42,6 +42,9 @@ export const FLUX_DU_CODE: Readonly<Record<string, string>> = {
   // clés `mode_remboursement_annulation` et `marche_remboursement_annulation` absentes en base : ombre et marche, rien ne s'ouvre (aucun défaut changé).
   T110: 'remboursement_annulation', T111: 'remboursement_annulation', T112: 'remboursement_annulation', T113: 'remboursement_annulation',
   T114: 'remboursement_annulation', T115: 'remboursement_annulation', T116: 'remboursement_annulation',
+  // Signalements (Simon, 2026-11-24) : accusés T140 à T143 rangés dans un flux existant (aucune clé de mode nouvelle). Seuls, ils ne partent que choisis
+  // par le recours (en ombre) ; fusionnés, la décision garde le flux de sa réponse de fond. Un flux propre est une suite (SIGNALEMENT-FLUX, tasks/todo.md).
+  T140: 'remboursement_annulation', T141: 'remboursement_annulation', T142: 'remboursement_annulation', T143: 'remboursement_annulation',
 };
 
 // Route d'abord, sinon le code du message, mais seulement pour une route modele_brow_x : exception et aucune_action restent sans flux.

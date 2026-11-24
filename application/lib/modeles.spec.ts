@@ -11,7 +11,7 @@ describe('page /modeles : refus lisibles', () => {
     assert.equal(messageRefus('modele_invalide', 'modele_illisible:residu'), `${messageRefus('modele_invalide', 'modele_illisible').slice(0, -1)} : crochet ou accolade.`);
     assert.equal(messageRefus('version_inconnue', null), 'Version introuvable pour ce modèle.');
     assert.match(messageRefus('version_changee', null), /^Refusé : ce modèle a changé depuis l’ouverture de la page.*Rien n’a été écrit/);
-    assert.equal(Object.keys(NOM_MODELE).length, 118); // 91, puis onze codes des flux manquants, puis neuf des questions produit et sept de l'argent (2026-11-23)
+    assert.equal(Object.keys(NOM_MODELE).length, 122); // signalements (2026-11-24) : T140 à T143 ; 91, puis onze codes des flux manquants, puis neuf des questions produit et sept de l'argent (2026-11-23)
     // Lot V6 : BASE est nommé pour l'équipe (MODELE_EQUIPE) mais n'est pas un modèle de la page : aucune entrée ni faux modèle « BASE ».
     assert.equal(NOM_MODELE.BASE, undefined);
     for (const c of CODES_EQUIPE) assert.ok(NOM_MODELE[c] !== undefined && NOM_MODELE[c] !== '', c);

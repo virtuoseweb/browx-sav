@@ -1,0 +1,39 @@
+// Signalements (Simon, 2026-11-24, verbatim : « Il y a trop de blocage qui empêche le service de bien tourner. Lorsqu'il y a plainte/menace le système
+// doit répondre convenablement. On ne doit pas bloquer un montant cité, un paiement contesté ou une plainte, c'est normal de pouvoir y répondre. »).
+// Le routeur lit le signalement (core/route/lexiques.ts signalementLu) et le pose au diagnostic de toute sortie, sans jamais s'y arrêter. Ce module, UN
+// point unique joué par le passage après toute la chaîne (routeur, moteur, base, recours ; jobs/passage.ts, avant la décision), en tire :
+//  - l'urgence : le dossier est marqué urgent et signalé à l'équipe ;
+//  - la route du jour : l'exception (l'équipe lit ; en ombre, la route simulée reste la réponse de fond) ;
+//  - l'accusé : la réponse de fond est fusionnée avec l'accusé du signalement (T140 à T143, accusé d'abord : core/fusion.ts), sauf s'il est déjà parti
+//    dans le dossier (jamais deux fois le même modèle), si la réponse est déjà l'accusé ou si la sortie porte déjà une fusion de deux demandes (compté).
+// `codeMessage` reste la réponse de fond (son flux et ses actions), `diagnostic.fusion` porte les deux codes. Feuille sans base ni appel d'IA.
+// Ce qui reste fermé ne change pas : santé, non authentifié, automate, rebond, notre adresse, consigne, texte masqué, pièces (exclusions et vetos d'avant).
+import { memeModele } from './suite.ts';
+import type { CodeMessage, Entree, Intention, Sortie } from './route/types.ts';
+
+export type Signalement = NonNullable<Sortie['diagnostic']['signalement']>;
+// Accusé de chaque signalement : (a) plainte ou mécontentement, (b) menace (avis, avocat, association, signalement), (c) paiement contesté ou opposition
+// bancaire, (d) montant cité ou double prélèvement supposé. La demande directe de remboursement garde T111 (accusé et fiche « sans règle »).
+export const ACCUSES_SIGNALEMENT: Readonly<Record<Signalement, string>> = { plainte: 'T140', menace: 'T141', paiement_conteste: 'T142', montant: 'T143' };
+export const CODES_SIGNALEMENT: readonly string[] = Object.values(ACCUSES_SIGNALEMENT);
+
+export function traiterSignalement(sortie: Sortie, entree: Entree | null, compter: (cle: string) => void = () => {}): Sortie {
+  const s = sortie.diagnostic.signalement;
+  if (s === undefined) return sortie;
+  compter(`signalement_${s}`);
+  const accuse = ACCUSES_SIGNALEMENT[s];
+  const code = sortie.codeMessage;
+  let diagnostic = sortie.diagnostic;
+  if (sortie.route !== 'exception' && sortie.route !== 'aucune_action' && code !== null && !CODES_SIGNALEMENT.includes(code)) {
+    const envoyes = entree === null ? [] : [...entree.historiqueEnvois.map((h) => h.modele), ...(entree.fil.modeleDejaEnvoye === null ? [] : [entree.fil.modeleDejaEnvoye])];
+    if (memeModele(accuse, envoyes)) compter('signalement_accuse_deja_envoye');
+    else if (diagnostic.fusion !== undefined) compter('signalement_accuse_fusion_pleine');
+    else {
+      const intention: Intention = entree?.A?.intention ?? entree?.B?.intention ?? 'autre_sav';
+      diagnostic = { ...diagnostic, fusion: { codes: [accuse as unknown as CodeMessage, code], intentions: [intention, intention] } };
+      compter('signalement_accuse_fusionne');
+    }
+  } else if (code !== null && CODES_SIGNALEMENT.includes(code)) compter('signalement_accuse_seul');
+  else compter(`signalement_sans_reponse_${sortie.route === 'exception' ? 'exception' : 'cloture'}`);
+  return { ...sortie, routeAujourdhui: 'exception', urgente: true, diagnostic };
+}

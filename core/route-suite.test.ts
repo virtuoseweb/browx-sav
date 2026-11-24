@@ -149,9 +149,13 @@ describe('plafond `suite_tours_max` (directive 4 : garde-fou des relances sans �
 });
 
 describe('étape suite : ce qui reste à l\'équipe', () => {
-  it('menace lue sur la suite seule ; une menace du premier message n\'est pas relue sur un « merci »', () => {
-    assert.equal(decider({ texte: 'Mon avocat vous écrira.', ab: abR }).motif, 'menace');
-    assert.equal(decider({ texte: 'Merci beaucoup !', avant: 'Ma commande 15400 : mon avocat vous écrira.' }).route, 'aucune_action');
+  it('menace lue sur la suite seule (signalement, 2026-11-24 : plus d\'exception `menace`) ; une menace du premier message n\'est pas relue sur un « merci »', () => {
+    const s = decider({ texte: 'Mon avocat vous écrira.', ab: abR });
+    assert.notEqual(s.motif, 'menace');
+    assert.equal(s.diagnostic.signalement, 'menace');
+    const merci = decider({ texte: 'Merci beaucoup !', avant: 'Ma commande 15400 : mon avocat vous écrira.' });
+    assert.equal(merci.route, 'aucune_action');
+    assert.equal(merci.diagnostic.signalement, undefined);
   });
   it('« huile d\'avocat » n\'est pas une menace (S0)', () => {
     assert.notEqual(decider({ texte: 'Votre baume à l\'huile d\'avocat est-il vegan ?', lecture: NOUVELLE, ab: classe('autre_sav', 'baume à l\'huile d\'avocat', { numero: null }) }).motif, 'menace');

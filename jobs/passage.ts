@@ -68,6 +68,7 @@ import { budgetMoteurNeuf, choisirModele, deciderMoteur, moteurActif } from '../
 import { CATALOGUE } from '../core/route/catalogue.ts';
 import type { BudgetMoteur, ChoisirModele, ChoixMoteur, ParametresDecision } from '../core/moteur.ts';
 import { DECISIONS_RECOURS, choisirRecours, deciderRecours } from '../core/recours.ts';
+import { traiterSignalement } from '../core/signalement.ts';
 import type { BudgetRecours, ChoisirRecours, SortieRecours } from '../core/recours.ts';
 import type { AppelPiece, BudgetPieces, ClientPieces, DescriptionPiece } from '../core/lecture-pieces.ts';
 import { contexteDesPieces, contexteLecture, REGLE_LECTURE_RECOURS } from '../core/route/pieces.ts';
@@ -125,7 +126,7 @@ import { FIL_GMAIL, motifRefusRelance, reponseApresDernierMessage } from './rela
 import { controleAvantEnvoi, controlesDeFin, depotDisjoncteurReel } from './disjoncteur.ts';
 import type { Ecriture } from './actions.ts';
 
-export const PLAFOND_FILS = 60; // fils lus par passage : borne le coût des classifieurs (≈ 11 fils par jour ouvré en M1)
+export const PLAFOND_FILS = 500; // PLAFONDS-LEVES (2026-11-24, ancien : 60). // fils lus par passage : borne le coût des classifieurs (≈ 11 fils par jour ouvré en M1)
 export const CONCURRENCE = 3;
 // Passages de suite en échec pour un même fil avant l'exception lecture_impossible : le fil cesse alors de bloquer le curseur.
 export const ECHECS_MAX = 3;
@@ -1372,6 +1373,8 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
       await decider(x.f.filId, x.f, exception, null, x.A, x.B, x.tokens);
       continue;
     }
+    // Signalements (Simon, 2026-11-24) : après toute la chaîne, un point unique (core/signalement.ts) : urgence, accusé fusionné, route du jour exception.
+    sortie = traiterSignalement(sortie, entree, compter);
     await decider(x.f.filId, x.f, sortie, entree, x.A, x.B, x.tokens);
   }
 

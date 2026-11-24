@@ -11,7 +11,7 @@ const noeud = (id: string) => NOEUDS.find((n) => n.id === id)!;
 
 describe('lien d\'un nœud vers la file', () => {
   it('un motif et une règle : les deux ; un motif émis par un autre nœud : avec sa règle', () => {
-    assert.deepEqual(filtreDuNoeud(noeud('menace')), { motif: 'menace', regle: '§2 étape 1', route: 'exception' });
+    assert.deepEqual(filtreDuNoeud(noeud('categorie-inconnue')), { motif: 'categorie_inconnue', regle: '§2 étape 1, §3.2 jeu fermé', route: 'exception' }); // `menace` n'est plus un nœud (2026-11-24)
     assert.deepEqual(filtreDuNoeud(noeud('doublon-planifie')), { motif: 'doublon_rattache', regle: REGLE_DOUBLON_PLANIFIE, route: 'aucune_action' });
   });
 

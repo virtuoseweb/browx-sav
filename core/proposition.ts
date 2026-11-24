@@ -26,8 +26,9 @@ import type { CodeMessage } from './route/types.ts';
 export const MODELE_PROPOSITION = MODELE_ENQUETE;
 export const VERSION_PROPOSITION = 'proposition-1'; // entre dans l'empreinte : changer le prompt ou le filtre relance les propositions
 export const MAX_TOKENS_PROPOSITION = 4096;
-export const PLAFOND_PROPOSITIONS_PASSAGE = 5;
-export const PLAFOND_PROPOSITIONS_JOUR = 30; // ≈ 11 fils par jour ouvré, au plus 19 (docs/agent-ia.md §4.7)
+// PLAFONDS-LEVES (2026-11-24, anciens : 5 et 30).
+export const PLAFOND_PROPOSITIONS_PASSAGE = 500;
+export const PLAFOND_PROPOSITIONS_JOUR = 5000; // ≈ 11 fils par jour ouvré, au plus 19 (docs/agent-ia.md §4.7)
 export const ECHECS_DE_SUITE_MAX = 3;
 export const DELAI_PROPOSITION_MS = 45_000;
 export const BUDGET_PROPOSITIONS_MS = 2 * 60_000;

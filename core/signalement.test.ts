@@ -1,0 +1,69 @@
+// Signalements (Simon, 2026-11-24) : lecture (core/route/lexiques.ts signalementLu) et effet sur la sortie (core/signalement.ts traiterSignalement).
+// Le parcours de bout en bout est prouvé dans jobs/ombre-humain.test.ts (« signalements, 2026-11-24 »).
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { signalementLu } from './route/lexiques.ts';
+import { traiterSignalement } from './signalement.ts';
+import type { Entree, Sortie } from './route/types.ts';
+
+describe('signalementLu', () => {
+  it('lit les quatre signalements, dans l\'ordre paiement contesté, menace, montant, plainte', () => {
+    assert.equal(signalementLu('Je conteste le paiement de ma commande.'), 'paiement_conteste');
+    assert.equal(signalementLu('Je vais faire opposition auprès de ma banque.'), 'paiement_conteste');
+    assert.equal(signalementLu('Sinon je laisse un avis négatif sur Trustpilot.'), 'menace');
+    assert.equal(signalementLu('Mon avocat est prévenu.'), 'menace');
+    assert.equal(signalementLu('Je vais saisir l\'association de consommateurs.'), 'menace');
+    assert.equal(signalementLu('J\'ai payé 89 € et rien reçu.'), 'montant');
+    assert.equal(signalementLu('J\'ai été prélevée deux fois.'), 'montant');
+    assert.equal(signalementLu('C\'est inadmissible, je suis très mécontente.'), 'plainte');
+    assert.equal(signalementLu('J\'ai payé 89 €, c\'est inadmissible.'), 'montant', 'le montant prime sur la plainte');
+  });
+  it('rien pour un message ordinaire, « litige avec le transporteur », un ingrédient « avocat » ou « que choisir »', () => {
+    assert.equal(signalementLu('Bonjour, où est mon colis ?'), null);
+    assert.equal(signalementLu('Il y a un litige avec le transporteur.'), null);
+    assert.equal(signalementLu('La crème à l\'avocat est-elle disponible ?'), null);
+    assert.equal(signalementLu('Que choisir entre les deux kits ?'), null);
+  });
+});
+
+describe('traiterSignalement', () => {
+  const sortie = (p: Partial<Sortie> & { signalement?: string; fusion?: unknown }): Sortie => ({
+    route: 'modele_brow_x', routeAujourdhui: 'modele_brow_x', codeMessage: 'T11', urgente: false, actions: [], envoiAuPlusTot: null, ...p,
+    diagnostic: { ...(p.signalement === undefined ? {} : { signalement: p.signalement }), ...(p.fusion === undefined ? {} : { fusion: p.fusion }) },
+  }) as unknown as Sortie;
+  const entree = (envoyes: string[]): Entree => ({ historiqueEnvois: envoyes.map((modele) => ({ modele })), fil: { modeleDejaEnvoye: null }, A: { intention: 'suivi_colis' }, B: null }) as unknown as Entree;
+  const jouer = (s: Sortie, e: Entree | null) => { const c: string[] = []; return { r: traiterSignalement(s, e, (k) => c.push(k)), c }; };
+
+  it('sans signalement : sortie inchangée, rien compté', () => {
+    const s = sortie({});
+    const { r, c } = jouer(s, entree([]));
+    assert.equal(r, s);
+    assert.deepEqual(c, []);
+  });
+  it('réponse de fond : accusé fusionné en tête, urgent, route du jour exception, code de fond gardé', () => {
+    const { r, c } = jouer(sortie({ signalement: 'plainte' }), entree([]));
+    assert.deepEqual([r.route, r.routeAujourdhui, r.codeMessage, r.urgente], ['modele_brow_x', 'exception', 'T11', true]);
+    assert.deepEqual(r.diagnostic.fusion, { codes: ['T140', 'T11'], intentions: ['suivi_colis', 'suivi_colis'] });
+    assert.deepEqual(c, ['signalement_plainte', 'signalement_accuse_fusionne']);
+  });
+  it('accusé déjà envoyé dans le dossier : jamais deux fois, pas de fusion, toujours urgent', () => {
+    const { r, c } = jouer(sortie({ signalement: 'menace' }), entree(['T141']));
+    assert.equal(r.diagnostic.fusion, undefined);
+    assert.equal(r.urgente, true);
+    assert.deepEqual(c, ['signalement_menace', 'signalement_accuse_deja_envoye']);
+  });
+  it('fusion déjà posée (deux demandes) : gardée, comptée pleine', () => {
+    const fusion = { codes: ['T11', 'T21'], intentions: ['suivi_colis', 'question_produit'] };
+    const { r, c } = jouer(sortie({ signalement: 'montant', fusion }), entree([]));
+    assert.deepEqual(r.diagnostic.fusion, fusion);
+    assert.deepEqual(c, ['signalement_montant', 'signalement_accuse_fusion_pleine']);
+  });
+  it('l\'accusé choisi seul (recours) : aucune fusion ; exception sans code : urgent, compté sans réponse', () => {
+    const seul = jouer(sortie({ signalement: 'paiement_conteste', codeMessage: 'T142' as never }), entree([]));
+    assert.equal(seul.r.diagnostic.fusion, undefined);
+    assert.deepEqual(seul.c, ['signalement_paiement_conteste', 'signalement_accuse_seul']);
+    const exc = jouer(sortie({ signalement: 'plainte', route: 'exception', routeAujourdhui: 'exception', codeMessage: null }), entree([]));
+    assert.deepEqual([exc.r.urgente, exc.r.routeAujourdhui, exc.r.diagnostic.fusion], [true, 'exception', undefined]);
+    assert.deepEqual(exc.c, ['signalement_plainte', 'signalement_sans_reponse_exception']);
+  });
+});

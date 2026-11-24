@@ -5,6 +5,7 @@ import { describe, it } from 'node:test';
 import { PROCESSUS_EQUIPE } from '../juge-concordance.ts';
 import { DOSSIER_MODELES, fichierDuModele } from '../modeles.ts';
 import { FORMAT_CODE_MODELE_BASE } from '../../store/schema.ts';
+import { CODES_SIGNALEMENT } from '../signalement.ts';
 import { CATALOGUE, CLE_MOTEUR, CODES_ARGENT, CONDITIONS, ETAPES_CONVERSATION, estCodeNouveauFiche, moteurOuvertDeValeur, SOURCES_VARIABLES } from './catalogue.ts';
 import { conditionVraie, PREDICATS } from './conditions.ts';
 import { NOEUDS } from './graphe.ts';
@@ -24,7 +25,8 @@ describe('catalogue du moteur : fiches fermées et cohérentes', () => {
       'T86', 'T101', 'T91', 'T14', 'T92', 'T93', 'T94', 'T68', 'T95', 'T96', 'T98', 'T100', 'T99',
       // Argent, annulation et retour (ouvarg, 2026-11-23) : sept fiches de plus.
       'T110', 'T111', 'T112', 'T113', 'T114', 'T115', 'T116',
-
+      // Signalements (2026-11-24) : quatre accusés de plus.
+      'T140', 'T141', 'T142', 'T143',
       // Questions produit (2026-11-23) : neuf fiches de plus, à la place de l'attente T15.
       'T120', 'T121', 'T122', 'T123', 'T124', 'T125', 'T126', 'T127', 'T128']);
     // Fiches de levée : seulement sous leur levée, jamais une reprise sans levée ; les autres fiches, jamais après une levée.
@@ -45,7 +47,8 @@ describe('catalogue du moteur : fiches fermées et cohérentes', () => {
       assert.ok(f.intentions.length > 0 && f.intentions.every((x) => INTENTIONS.includes(x)));
       assert.ok(f.conditions.length > 0 && f.conditions.every((x) => (CONDITIONS as readonly string[]).includes(x)));
       // Ouvarg (2026-11-23) : veto remboursement commun, sauf les fiches de l'argent, qui exigent à la place une demande d'argent ou de retour lue.
-      assert.equal(f.conditions.includes('aucun_remboursement'), !CODES_ARGENT.includes(f.code), 'veto remboursement commun, hors fiches de l\'argent');
+      // Signalements (2026-11-24) : les accusés T140 à T143 répondent aussi à qui parle d'argent (montant cité, paiement contesté) : pas de veto remboursement.
+      assert.equal(f.conditions.includes('aucun_remboursement'), !CODES_ARGENT.includes(f.code) && !CODES_SIGNALEMENT.includes(f.code), 'veto remboursement commun, hors fiches de l\'argent et accusés des signalements');
       assert.equal(f.conditions.includes('demande_argent_ou_retour'), CODES_ARGENT.includes(f.code));
       for (const [nom, source] of Object.entries(f.variables)) assert.ok(SOURCES_VARIABLES.includes(source), `${nom} sans source`);
       // Identité : ancrée et confirmée ; pour les fiches de l'argent, la voie 1 seule (registre H10), qui révèle le n° par sa propre source.
@@ -129,6 +132,10 @@ describe('conditions : vrai, faux, non évaluable (faux)', () => {
     sujet_conservation: [{ motsLus: ['sujet_conservation'] }, null],
     sujet_disponibilite: [{ motsLus: ['sujet_disponibilite'] }, null],
     sans_sujet_produit: [{ motsLus: ['appel', 'guide'] }, null],
+    signalement_plainte: [{ motsLus: ['signalement_plainte'] }, null],
+    signalement_menace: [{ motsLus: ['signalement_menace'] }, null],
+    signalement_paiement_conteste: [{ motsLus: ['signalement_paiement_conteste'] }, null],
+    signalement_montant: [{ motsLus: ['signalement_montant'] }, null],
     sans_douane: [{ motsLus: ['formation'] }, null],
     tva_numero_absent: [{ motsLus: ['formation'] }, null],
     sans_distribution_revente: [{ motsLus: ['formation'] }, null],
@@ -222,6 +229,10 @@ describe('conditions : vrai, faux, non évaluable (faux)', () => {
     sujet_conservation: [[{ motsLus: ['sujet_disponibilite', 'formation'] }, null], [{ motsLus: undefined }, null]],
     sujet_disponibilite: [[{ motsLus: ['sujet_protocole', 'formation'] }, null], [{ motsLus: undefined }, null]],
     sans_sujet_produit: [[{ motsLus: ['appel', 'sujet_temps_pose'] }, null], [{ motsLus: ['formation'] }, null], [{ motsLus: undefined }, null]],
+    signalement_plainte: [[{ motsLus: ['signalement_menace'] }, null], [{ motsLus: [] }, null], [{ motsLus: undefined }, null]],
+    signalement_menace: [[{ motsLus: ['signalement_plainte'] }, null], [{ motsLus: [] }, null], [{ motsLus: undefined }, null]],
+    signalement_paiement_conteste: [[{ motsLus: ['signalement_montant'] }, null], [{ motsLus: [] }, null], [{ motsLus: undefined }, null]],
+    signalement_montant: [[{ motsLus: ['signalement_paiement_conteste'] }, null], [{ motsLus: [] }, null], [{ motsLus: undefined }, null]],
     sans_douane: [[{ motsLus: ['douane'] }, null], [{ motsLus: undefined }, null]],
     tva_numero_absent: [[{ motsLus: ['tva_numero'] }, null], [{ motsLus: undefined }, null]],
     sans_distribution_revente: [[{ motsLus: ['distribution_revente'] }, null], [{ motsLus: undefined }, null]],

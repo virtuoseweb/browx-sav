@@ -52,7 +52,7 @@ export const budgetMoteurNeuf = (plafondMensuelAtteint = false, appelsDuJour?: n
 });
 // Plafond d'appels du moteur par jour (Paris), toutes exécutions confondues (ombre et passage) : valeur de départ prudente, à recaler sur la mesure.
 // Le moteur partout ouvre plus de demandes au moteur ; le plafond par exécution (PLAFOND_APPELS_MOTEUR) ne borne pas une journée de rattrapages.
-export const PLAFOND_APPELS_MOTEUR_JOUR = 200;
+export const PLAFOND_APPELS_MOTEUR_JOUR = 5000; // PLAFONDS-LEVES (2026-11-24, ancien : 200), garde-fou contre une boucle folle
 
 // G16 : interrupteur ouvert ET budget restant. Faux : le routeur rend la sortie d'aujourd'hui (Entree.moteurActif), aucun appel.
 export function moteurActif(ouvert: boolean, b: BudgetMoteur): boolean {

@@ -79,18 +79,19 @@ export function preuveDeValeur(brute: string | null): boolean {
 // Plafonds de la réponse tirée de la base (H13, fin, §4) : réglages visibles de /reglages, lus par le passage (core/connaissance-reponse.ts), l'ombre et
 // l'application. Absents = ces DÉFAUTS (jamais « rien » ni l'infini : l'IA ne fait que rédiger, elle n'écrit rien dehors) ; illisibles : lèvent. Le
 // sens diffère de PLAFONDS ci-dessous, où absent veut dire « rien d'automatique » : jamais plafondActionDeValeur pour eux.
-export const DEFAUT_BASE_PAR_PASSAGE = 5;
-export const DEFAUT_BASE_PAR_JOUR = 30;
+// PLAFONDS-LEVES (2026-11-24, anciens : 5 par passage, 30 par jour, bornes 20 et 100) : jusqu'à la livraison du système.
+export const DEFAUT_BASE_PAR_PASSAGE = 500;
+export const DEFAUT_BASE_PAR_JOUR = 5000;
 export const PLAFONDS_BASE: Readonly<Record<string, { min: number; max: number; defaut: number }>> = {
-  reponse_base_max_par_passage: { min: 1, max: 20, defaut: DEFAUT_BASE_PAR_PASSAGE },
-  reponse_base_max_par_jour: { min: 1, max: 100, defaut: DEFAUT_BASE_PAR_JOUR },
+  reponse_base_max_par_passage: { min: 1, max: 1000, defaut: DEFAUT_BASE_PAR_PASSAGE },
+  reponse_base_max_par_jour: { min: 1, max: 10000, defaut: DEFAUT_BASE_PAR_JOUR },
 };
 export const CLES_PLAFONDS_BASE: readonly string[] = Object.keys(PLAFONDS_BASE);
 export function plafondBaseDeValeur(cle: string, brute: string | null): number {
   const b = PLAFONDS_BASE[cle];
   if (b === undefined) throw new Error('plafond de la base : clé inconnue');
   if (brute === null) return b.defaut;
-  if (!/^[1-9]\d{0,2}$/.test(brute)) throw new Error('plafond de la base : valeur inconnue');
+  if (!/^[1-9]\d{0,4}$/.test(brute)) throw new Error('plafond de la base : valeur inconnue'); // 5 chiffres (PLAFONDS-LEVES, bornes 1000 et 10000)
   const n = Number(brute);
   if (n < b.min || n > b.max) throw new Error('plafond de la base : hors bornes');
   return n;

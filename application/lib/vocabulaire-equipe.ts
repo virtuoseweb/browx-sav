@@ -552,7 +552,7 @@ export const MOTIFS_EQUIPE: Record<string, string> = {
 export const MOTIFS_RESERVES_ADMIN: readonly string[] = [
   'exclusion_reponse_automatique', 'exclusion_rebond_autre', 'exclusion_no_reply', 'exclusion_futurlog',
   'exclusion_notification', 'exclusion_liste_diffusion', 'exclusion_spam', 'adresse_brow_x_reprise_humaine', 'fil_humain', 'fil_clos_rouvert',
-  'brouillon_caduc_deja_repondu', 'texte_masque', 'consigne_ia', 'menace', 'ecriture_non_latine', 'langue_non_confirmee', 'validation_incomplete',
+  'brouillon_caduc_deja_repondu', 'texte_masque', 'consigne_ia', 'ecriture_non_latine', 'langue_non_confirmee', 'validation_incomplete',
   'envoi_a_faire_a_la_main', 'dossier_deja_ticket', 'dossier_valide_f2_t5', 'etat_non_relu', 'f3_exige_statut_livre', 'dossier_valide_f3_t8',
   'piece_jointe_inattendue', 'formule_seule_en_attente', 'formule_avec_marqueur', 'cloture_formule', 'premier_message_non_clos',
   'sans_numero_ni_piece', 'second_numero', 'resolu_probable', 'numero_seul_ne_repond_pas', 'moins_de_3_mots', 'reponse_apres_modele',
@@ -592,6 +592,8 @@ export const MOTIFS_RESERVES_ADMIN: readonly string[] = [
   // Argent, annulation et retour (2026-11-23) : T110 à T116.
   'retour_dans_le_delai', 'demande_argent_transmise', 'annulation_avant_expedition_recue', 'commande_expediee_retour_apres_reception', 'remboursement_deja_effectue',
   'retour_enregistre_en_attente', 'numero_demande_argent',
+  // Signalements (2026-11-24) : T140 à T143.
+  'plainte_accusee', 'menace_accusee', 'paiement_conteste_accuse', 'montant_verifie',
   // Moteur partout (2026-11-23) : T23 choisi par le moteur après la levée numero_introuvable.
   'commande_introuvable_numero',
 ];
