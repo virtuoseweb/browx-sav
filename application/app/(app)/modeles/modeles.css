@@ -118,6 +118,9 @@
 .ct-filtre { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-2) var(--e-4); margin-bottom: var(--e-4); }
 .ct-manques { margin: var(--e-1) 0 0; padding-left: var(--e-6); display: grid; gap: var(--e-1); font-size: 14px; line-height: 20px; color: var(--body); }
 .ct-ligne { display: grid; gap: var(--e-1); }
+/* Marqueurs à personnaliser d'un modèle appris (voie C) : la liste imbriquée dans une ligne de .rt-liste ne reprend pas son filet entre lignes. */
+.rt-equipe-ligne .ct-manques li + li { border-top: 0; }
+.rt-equipe-ligne [data-ne-part-pas] { margin-top: var(--e-1); }
 .ct-validation { max-width: 760px; display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-2) var(--e-4); }
 @media (max-width: 600px) {
   .ct-validation .bouton { flex: 1 1 100%; min-height: var(--cible-tactile); }

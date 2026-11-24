@@ -99,6 +99,15 @@ export const APPRIS_EQUIPE = {
   corriger: 'Corriger',
   couper: 'Couper',
   confirmerCoupe: 'Je confirme : le service ne l’utilisera plus.',
+  // Modèles à personnaliser (voie C, core/a-personnaliser.ts) : le fond que le service ne connaissait pas est une case à remplir par l'équipe.
+  filtreNom: 'Afficher',
+  filtreTous: 'Tous',
+  filtreAPersonnaliser: 'À personnaliser',
+  compteurAPersonnaliser: (n: number) => (n === 0 ? 'Aucun modèle à personnaliser.' : `${n} modèle${n > 1 ? 's' : ''} à personnaliser.`),
+  aucunAPersonnaliser: 'Aucun modèle à personnaliser.',
+  etiquetteAPersonnaliser: 'À personnaliser',
+  marqueursIntro: 'À remplir dans le texte :',
+  nePartPas: 'Ce modèle ne peut pas partir tant qu’une case à personnaliser reste dans le texte. Remplacez chaque case par votre texte, puis Corriger.',
   aide: 'Gardez « Bonjour {prenom}, » au début. Ni date, ni montant, ni lien, ni coordonnées, ni promesse.',
   retours: {
     corrige: 'Modèle corrigé.',

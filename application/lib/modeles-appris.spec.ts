@@ -27,8 +27,9 @@ registerHooks({
   },
 });
 type Vu = { id: number; etat: string; intention: string; socle: string; gabarit: string; version: number; occurrences: number; reemplois: number };
-type Props = { modeles: Vu[]; retour: string | null; corriger: (f: FormData) => void; couper: (f: FormData) => void };
-const { ModelesAppris } = await import(new URL('../components/modeles-appris.tsx', import.meta.url).href) as { ModelesAppris: ComponentType<Props> };
+type Props = { modeles: Vu[]; retour: string | null; corriger: (f: FormData) => void; couper: (f: FormData) => void; filtre?: 'tous' | 'a_personnaliser' };
+const { ModelesAppris, libellesAPersonnaliser } = await import(new URL('../components/modeles-appris.tsx', import.meta.url).href) as
+  { ModelesAppris: ComponentType<Props>; libellesAPersonnaliser: (g: string) => string[] };
 const rien = (): void => {};
 const rendre = (modeles: Vu[], retour: string | null = null): string => renderToStaticMarkup(createElement(ModelesAppris, { modeles, retour, corriger: rien, couper: rien }));
 const visible = (html: string): string => html.replace(/<textarea[\s\S]*?<\/textarea>|<script[\s\S]*?<\/script>/g, ' ').replace(/<[^>]+>/g, '\n').replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, '&');
@@ -74,6 +75,36 @@ describe('section « Appris par le service »', () => {
   it('retours : connus dits une fois, inconnu jamais rendu', () => {
     for (const r of Object.keys(APPRIS_EQUIPE.retours)) assert.ok(rendre(MODELES, r).includes(`data-retour-appris="${r}"`), r);
     assert.doesNotMatch(rendre(MODELES, '<script>'), /data-retour-appris/);
+  });
+  it('modèles à personnaliser (gabarit à marqueurs accepté par la voie C) : compte en tête, étiquette, libellés à remplir, phrase de non-départ ; coupé jamais compté', () => {
+    const G3 = gabarit('Nos formations au rehaussement de cils durent [à personnaliser : durée de la formation]. Notre équipe vous indique le programme et [à personnaliser : lieu des sessions] dès qu’elles sont ouvertes.', ['sans_commande']);
+    assert.deepEqual(libellesAPersonnaliser(G3), ['durée de la formation', 'lieu des sessions']);
+    const avec: Vu[] = [...MODELES, { id: 3, etat: 'appris', intention: 'hors_perimetre', socle: 'sans_commande', gabarit: G3, version: 1, occurrences: 1, reemplois: 0 },
+      { id: 4, etat: 'coupe', intention: 'hors_perimetre', socle: 'sans_commande', gabarit: G3, version: 1, occurrences: 1, reemplois: 0 }];
+    const html = rendre(avec);
+    assert.match(html, /data-a-personnaliser-total="1"/);
+    assert.ok(visible(html).includes(APPRIS_EQUIPE.compteurAPersonnaliser(1)));
+    const ligne = (id: number): string => /<li[^>]*data-modele-appris="(\d+)"[\s\S]*?(?=<li[^>]*data-modele-appris=|<\/ul><\/section>)/g[Symbol.matchAll](html).find((m) => m[1] === String(id))![0];
+    const l3 = ligne(3);
+    assert.match(l3, /data-a-personnaliser="oui"/);
+    assert.ok(visible(l3).includes(APPRIS_EQUIPE.etiquetteAPersonnaliser) && visible(l3).includes(APPRIS_EQUIPE.nePartPas));
+    assert.match(l3, /<li>durée de la formation<\/li><li>lieu des sessions<\/li>/);
+    assert.match(l3, /<span class="rt-a-renseigner" data-a-personnaliser="true">durée de la formation<\/span>/, 'marqueur surligné dans le texte, son libellé seul');
+    assert.doesNotMatch(visible(l3).replace(/<textarea[\s\S]*?<\/textarea>/g, ''), /\[à personnaliser/, 'jamais le crochet brut hors du champ à corriger');
+    for (const id of [1, 2, 4]) {
+      assert.match(ligne(id), /data-a-personnaliser="non"/, String(id));
+      assert.ok(!visible(ligne(id)).includes(APPRIS_EQUIPE.nePartPas), String(id));
+    }
+  });
+  it('filtre « À personnaliser » : seules les lignes à personnaliser ; sans aucune, la phrase dite ; filtre inconnu = tous', () => {
+    const G3 = gabarit('Nos formations durent [à personnaliser : durée de la formation]. Notre équipe vous indique le programme dès qu’il est prêt.', ['sans_commande']);
+    const avec: Vu[] = [...MODELES, { id: 3, etat: 'appris', intention: 'hors_perimetre', socle: 'sans_commande', gabarit: G3, version: 1, occurrences: 1, reemplois: 0 }];
+    const filtre = renderToStaticMarkup(createElement(ModelesAppris, { modeles: avec, retour: null, corriger: rien, couper: rien, filtre: 'a_personnaliser' }));
+    assert.deepEqual([...filtre.matchAll(/data-modele-appris="(\d+)"/g)].map((m) => m[1]), ['3']);
+    assert.match(filtre, /aria-current="page" href="\/modeles\?appris-voir=a-personnaliser#titre-appris"/);
+    const aucun = renderToStaticMarkup(createElement(ModelesAppris, { modeles: MODELES, retour: null, corriger: rien, couper: rien, filtre: 'a_personnaliser' }));
+    assert.ok(aucun.includes('data-vide-filtre') && aucun.includes(APPRIS_EQUIPE.aucunAPersonnaliser));
+    assert.deepEqual([...rendre(avec).matchAll(/data-modele-appris="(\d+)"/g)].map((m) => m[1]), ['1', '2', '3']);
   });
   it('aucun mot interdit de l’équipe (rendu et vocabulaire)', () => {
     assert.deepEqual(trouverMotsInterdits(visible(rendre(MODELES, 'refuse'))), []);

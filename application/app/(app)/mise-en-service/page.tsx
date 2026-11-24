@@ -2,6 +2,7 @@
 // vues, part jugée juste par l'équipe, liste « À corriger » avec liens vers la demande, seuils (100 par flux, 300 pour une écriture externe) et borne 3/n,
 // les versions du routeur jamais mélangées. Puis les écarts avec ce que l'équipe a vraiment fait (juge aveugle, store/ecarts.ts) : concordance et justesse
 // par flux, type de réponse et règle, écarts fréquents, évolution par version, export Markdown en codes. Lecture seule de la base : aucune écriture ici.
+// En tête, la mesure par conversation entière (rejeu par fil, migration 0068 : components/mesure-fil.tsx, lib/mesure-fil-base.ts), comptes seulement.
 import 'server-only';
 import Link from 'next/link';
 import { Fragment } from 'react';
@@ -20,6 +21,9 @@ import { RAISONS_SIMULEES, raisonSimulee } from '../../../lib/vocabulaire-catego
 import type { Comparaison, Comptes, MesureEcarts, MiseEnService } from '../../../../store/mesure-simulations.ts';
 import { lireLignesMesure } from '../../../../store/revue-simulations.ts';
 import { ECARTS } from '../../../../store/schema-simulations.ts';
+import { MesureParFil } from '../../../components/mesure-fil.tsx';
+import { lectureMesureFil } from '../../../lib/mesure-fil-base.ts';
+import type { LectureMesureFil } from '../../../lib/mesure-fil-base.ts';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Mise en service · SAV Brow.X' };
@@ -256,7 +260,9 @@ export default async function MiseEnService() {
   } catch {
     lues = null;
   }
-  if (lues === null) return (<><EnTete titre={M.titre} phrase={M.phrase} /><EtatVide>{M.indisponible}</EtatVide></>);
+  // Mesure par conversation entière (rejeu par fil) : lecture à part, jamais levée (table absente ou vide : état vide).
+  const parFil: LectureMesureFil = await lectureMesureFil(base().db);
+  if (lues === null) return (<><EnTete titre={M.titre} phrase={M.phrase} /><EtatVide>{M.indisponible}</EtatVide><MesureParFil lecture={parFil} /></>);
   const m = miseEnService(lues);
   const c = comparaison(lues, m.versions);
   const arrets = await lirePremiersArrets(base().db).catch(() => null);
@@ -265,6 +271,7 @@ export default async function MiseEnService() {
     <>
       <EnTete titre={M.titre} phrase={M.phrase} actions={<a href="/mise-en-service/export" className="bouton bouton-secondaire" data-export="markdown">{M.exporter}</a>} />
       <p className="caption" data-mise-en-service="version">{M.versionCourante(m.versions)}</p>
+      <MesureParFil lecture={parFil} />
       <Section titre={M.tableau} id="mes-tableau">
         <TableauMiseEnService m={m} />
         <p className="caption secondaire">{M.seuils}</p>

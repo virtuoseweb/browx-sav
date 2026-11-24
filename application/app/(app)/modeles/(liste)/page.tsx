@@ -171,7 +171,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
       {lignesValeurs === null
         ? <p className="rg-message rt-message etat-echec marge-nulle" role="status" data-valeurs-illisibles="">{VALEURS_EQUIPE.lectureEnPanne}</p>
         : <ValeursManquantes vides={valeursVides(new Set(lignesValeurs.map((l) => l.cle)), marqueursActifs)} retour={retourValeur} />}
-      {appris !== null && <ModelesAppris modeles={appris} retour={typeof recherche.appris === 'string' ? recherche.appris : null} corriger={corriger} couper={couper} />}
+      {appris !== null && <ModelesAppris modeles={appris} retour={typeof recherche.appris === 'string' ? recherche.appris : null} corriger={corriger} couper={couper}
+        filtre={recherche['appris-voir'] === 'a-personnaliser' ? 'a_personnaliser' : 'tous'} />}
       <ReponsesEquipe reponses={reponses} courante={session?.user?.email ?? ''} retour={typeof recherche.reponse === 'string' ? recherche.reponse : null} />
       {role === 'admin' && <DetailsTechniques modeles={modeles} />}
     </>

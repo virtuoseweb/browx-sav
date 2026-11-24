@@ -148,8 +148,10 @@ describe('voie C de bout en bout en ombre : chaque situation', { skip: locale ? 
 
   const FAMILLES: [string, unknown][] = [
     ['faits', redige(CORPS, { faits_cites: ['commande_livree'] })],
-    ['acte', redige('Pouvez-vous préciser votre demande ?', { acte: 'information' })],
-    ['variable', redige('Bonjour {prenom}, nos formations sont ouvertes.')],
+    // VOIEC-NORMALISATION-1124 : un seul « ? » sous `information` est relu `question_precision` par le code, et la salutation doublée en tête est retirée :
+    // restent refusés deux questions et `{prenom}` au milieu du corps.
+    ['acte', redige('Pouvez-vous préciser votre demande ? Quel produit est concerné ?', { acte: 'question_precision' })],
+    ['variable', redige('Nos formations sont ouvertes, {prenom}, à toutes les professionnelles.')],
     ['filtre', redige('Nos formations sont présentées sur https://exemple.test/formations.')],
     ['sante', redige('Nos formations abordent les allergies et les réactions de la peau.')],
     ['commercial', redige('Nos formations sont garanties satisfaites ou un échange vous est proposé.')],

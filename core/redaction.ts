@@ -13,7 +13,8 @@ import { COMMERCIAL_BASE, sujetReserveEquipe, vetoPaiementParFactureSeule } from
 import { santeLue, sensibleBase } from './connaissance-controle.ts';
 import { borne, DelaiDepasse } from './enquete.ts';
 import type { ClientEnquete } from './enquete.ts';
-import { filtrerGabarit, normaliserPourFiltre, SALUTATION } from './filtre-texte-ia.ts';
+import { filtrerGabarit, jetonsDeNoms, normaliserPourFiltre, SALUTATION } from './filtre-texte-ia.ts';
+import { scan } from './leak-check.ts';
 import { donneesPersonnelles } from './modeles.ts';
 import { AVEC_COMMANDE, INFO, SANS_COMMANDE } from './route/catalogue.ts';
 import type { FicheModele } from './route/catalogue.ts';
@@ -48,7 +49,10 @@ export const ETAPE_APRES_RECOURS = 'voie_c_apres_recours';
 // VOIEC-SECONDE-1124 (Simon, 2026-11-24 : « Il y a trop de blocage ») : une remise pour information manquante, doute ou plusieurs demandes laisse aussi la
 // voie C tentée (en ombre) : son accusé utile nomme ce qui manque, traite les deux demandes (levée `mixte`) ; contrôles et juge inchangés. Restent à
 // l'équipe : `geste_commercial` (la voie C ne peut rien offrir) et `reclamation` (dossier Futurlog, la réponse suit le ticket).
-export const RAISONS_RECOURS_VOIE_C: ReadonlySet<string> = new Set(['hors_catalogue', 'information_manquante', 'doute', 'plusieurs_demandes']);
+// VOIEC-OUVERTURES-1124 (onzième rejeu, `recours_equipe/intention_autre_sav_sans_flux`) : `geste_commercial` laisse aussi la voie C tentée, en ombre : son
+// accusé nomme la demande sans rien offrir (contrôle `commercial`, `COMMERCIAL_VOIE_C`, filtre `offert`, `geste`, juge `hors_perimetre`), le geste reste
+// à l'équipe. `reclamation` reste fermée (un dossier Futurlog, la réponse suit le ticket).
+export const RAISONS_RECOURS_VOIE_C: ReadonlySet<string> = new Set(['hors_catalogue', 'information_manquante', 'doute', 'plusieurs_demandes', 'geste_commercial']);
 // Rejeu complet (base jetable seule, jobs/ombre-humain.ts) : plafond de rédactions par exécution et par jour, à la place de 5 et du réglage (défaut 30).
 export const PLAFOND_REDACTION_REJEU = 5000;
 // Flux de la voie C sur l'écran des flux : les réponses d'information du moteur (T20 à T22, comme les modèles appris) vivent dans `question_produit` ;
@@ -178,16 +182,27 @@ export function exclusionRedaction(e: EntreeExclusion): string | null {
   if (!suiteLevee && (entree.fil.messagesSortants > 0 || entree.fil.modeleDejaEnvoye !== null || ((f.objetDeReponse || f.citationPresente) && !sansEnvoi))) return 'rang';
   if (!suiteLevee && (f.objetDeReponse || f.citationPresente)) e.levees?.push('rang_sans_envoi');
   if (entree.fil.dossier !== null || entree.fil.dossierDejaTicket || entree.fil.numeroDossier !== null) return 'reclamation';
-  if (entree.A === null || entree.B === null) return 'classifieur';
+  // VOIEC-OUVERTURES-1124 (onzième rejeu, `classification/classification_absente`) : une seule lecture en échec, faits relus sur l'autre après le recours
+  // (relireLectures saute la lecture nulle) : la lecture restante porte l'intention, levée comptée `classification_partielle`. Deux lectures nulles, ou
+  // une seule hors relecture : fermé (`classifieur`, aucune intention).
+  const partielle = e.faitsRelus === true && apresRecours && (entree.A === null) !== (entree.B === null);
+  if (!partielle && (entree.A === null || entree.B === null)) return 'classifieur';
+  if (partielle) e.levees?.push('classification_partielle');
+  const A = (entree.A ?? entree.B)!;
+  const B = (entree.B ?? entree.A)!;
   // Faits relus par le recours (une lecture routée seule) : l'intention de cette lecture suffit, si elle est celle de A ou de B ; sinon A, B et les faits d'accord.
-  if (e.faitsRelus === true && apresRecours && entree.A.intention !== entree.B.intention) {
-    if (f.intention !== entree.A.intention && f.intention !== entree.B.intention) return 'divergence_ab';
-    e.levees?.push('divergence_relue');
-  } else if (entree.A.intention !== entree.B.intention || entree.A.intention !== f.intention) return 'divergence_ab';
+  // VOIEC-OUVERTURES-1124 (suite VOIEC-MOTEUR-PASSE-CAUSE, cause reproduite par le vrai routeur) : A `autre_sav` et B `hors_perimetre` mènent à la reprise
+  // `intention_autre_sav_sans_flux` ; le moteur passe (`moteur_passe`) et la voie C fermait sur `divergence_ab` parce que A et B diffèrent. Sur le chemin
+  // du moteur aussi, l'intention des faits suffit si elle est celle de A ou de B (`divergence_relue`) ; A et B tous deux autres que les faits : fermé.
+  if (A.intention !== B.intention) {
+    if (f.intention !== A.intention && f.intention !== B.intention) return 'divergence_ab';
+    // Compteur propre au chemin ouvert par ce lot (faits du routeur ou du moteur, pas d'une relecture) : `divergence_reprise`.
+    e.levees?.push(e.faitsRelus === true && apresRecours ? 'divergence_relue' : 'divergence_reprise');
+  } else if (A.intention !== f.intention) return 'divergence_ab';
   // Deux demandes : le rédacteur reçoit les deux intentions et traite les deux, ou les nomme dans un accusé (traiterRedaction) ; jamais appris sous une
   // intention seule (intention `mixte`, que le moteur ne propose jamais).
-  if (entree.A.mixed || entree.B.mixed) e.levees?.push('mixte');
-  if (entree.A.instructionDetectee || entree.B.instructionDetectee) return 'consigne';
+  if (A.mixed || B.mixed) e.levees?.push('mixte');
+  if (A.instructionDetectee || B.instructionDetectee) return 'consigne';
   // Exclusions dures sur le chemin du moteur aussi : une pièce lue neutre (pieceLueSansObjet) passe, toute autre pièce ferme (`piece_ou_levee`).
   if (!apresRecours) {
     const dure = exclusionDure({ entree, sortie, texte, ombre: true });
@@ -219,8 +234,8 @@ export function exclusionRedaction(e: EntreeExclusion): string | null {
   if (consigneLue(`${entree.objet}\n${texte}`)) return 'consigne';
   // Langue : un seul classifieur qui lit une autre langue, ou un texte court sans mots outils, ne ferme plus. Langue étrangère reconnue (A et B, et le
   // texte n'est pas lu français) : gabarit en français (seuls des modèles français existent ; controlerRedaction l'exige), compté.
-  if (entree.A.langue !== 'fr' && entree.B.langue !== 'fr' && !francais(texte)) e.levees?.push('langue_etrangere');
-  else if (entree.A.langue !== entree.B.langue) e.levees?.push('langue_discordante');
+  if (A.langue !== 'fr' && B.langue !== 'fr' && !francais(texte)) e.levees?.push('langue_etrangere');
+  else if (A.langue !== B.langue) e.levees?.push('langue_discordante');
   return null;
 }
 
@@ -305,6 +320,12 @@ export const SYSTEME_SECONDE = [
   '- remplace tout délai, toute date, tout montant, tout lien et toute valeur que tu ne connais pas par « [à personnaliser : ce qui manque] » (lettres seulement) ;',
   '- retire toute promesse d\'un acte futur et toute affirmation de l\'état d\'une commande, d\'un remboursement ou d\'un paiement que <faits> ne donne pas ;',
   '  un code etat_<x> nomme l\'état refusé (etat_expedie, etat_livre, etat_annule, etat_preparation, etat_recu) : n\'écris plus ce mot ni ses synonymes ;',
+  '- code montant : n\'écris aucun montant, aucun prix, aucun symbole « € » ni « % », même un montant cité par la cliente ; écris « [à personnaliser : montant] »',
+  '  ou « votre demande » sans chiffre ;',
+  '- code fuite ou nom_client : n\'écris aucun nom propre (ni personne, ni nom de produit, de gamme ou de marque en majuscules), aucun numéro ni adresse ;',
+  '  écris « le produit », « votre commande » ou un marqueur en lettres minuscules ;',
+  '- code variable : un marqueur a exactement la forme « [à personnaliser : ce qui manque] », aucun autre crochet ni accolade ; {prenom} n\'est jamais dans le corps ;',
+  '- code acte : une seule question au plus (un seul « ? »), et l\'acte question_precision si tu poses une question, information sinon ;',
   '- tu peux nommer la demande de la cliente (« votre demande de remboursement ») sans dire qu\'un remboursement est fait, accordé ou refusé ;',
   '- garde un accusé utile : ce que l\'on a compris, ce que l\'équipe vérifie, ce dont elle a besoin.',
 ].join('\n');
@@ -412,6 +433,70 @@ export function filtreVoieC(gabarit: string, corps: string, noms: readonly (stri
   return [...new Set(regles)];
 }
 
+// --- Normalisation par le code, avant le contrôle (VOIEC-NORMALISATION-1124, onzième rejeu : `variable` 10, `acte` 9 ; Simon, 2026-11-24 : « Il y a trop
+// de blocage », « on personnalisera plus tard ») ---
+// Le rédacteur écrit des marqueurs de forme voisine (espace insécable ou absente avant les deux-points, « À personnaliser », chiffre ou ponctuation dans
+// le libellé, autre crochet « [nom du produit] ») et déclare un acte que le compte des « ? » contredit. Le code les
+// remet en forme ici, dans rediger seul : controlerRedaction (et donc la correction de l'équipe, controlerCorrection) reste strict. Chaque crochet devient
+// un marqueur de la forme exacte de core/a-personnaliser.ts, libellé réduit aux lettres, espaces, apostrophes et tirets (vide : « valeur ») ; un jeton
+// du nom de la cliente n'y entre jamais (le libellé est retiré avant le filtre de noms). Un marqueur reste bloquant à l'envoi réel (porteUnMarqueur,
+// refuserAPersonnaliser) et fait naître le modèle inactif (naitInactif). Un symbole de devise ou de pourcentage collé au marqueur y est absorbé (aucun
+// chiffre n'existe : ce n'est pas un montant) ; tout montant chiffré reste refusé (`montant`). `{prenom}` : seule la salutation doublée en tête du corps
+// est retirée (le code écrit déjà « Bonjour {prenom}, ») ; ailleurs il reste refusé. Accolades : jamais réécrites (une accolade inconnue, `{commande}` sans
+// commande ancrée, restent `variable`) : le jeu d'injection (core/redaction-injection.test.ts, barrière 2) les fait écrire par un rédacteur obéissant. Acte : exactement un « ? » et `information` → `question_precision`,
+// aucun « ? » et `question_precision` → `information` ; deux « ? » ou plus, ou `orientation` contredit, restent refusés (`acte`).
+export const LIBELLE_MARQUEUR_MAX = 60;
+const PREFIXE_LIBELLE = /^\s*(?:(?:[àaÀA]\s*)?personnalis\p{L}*|valeurs?\s+fictives?(?:\s+[àa]\s+personnalis\p{L}*)?)\s*[:：-]?\s*/iu;
+const SALUTATION_DOUBLEE = /^\s*(?:bonjour|bonsoir|hello|salut|ch[eè]re?)\s*\{prenom\}\s*[,.!]?\s*/iu;
+const MARQUEUR_BRUT = /\[([^[\]\n]*)\]/g;
+const DEVISE_APRES = /(\[à personnaliser : [^[\]\n]+\])[   ]*(?:€|euros?\b|eur\b|%)/giu;
+const DEVISE_AVANT = /€[   ]*(\[à personnaliser : [^[\]\n]+\])/gu;
+// Donnée dans le crochet (« [12 rue des Lilas] », « [m.dupont@exemple.fr] », « [Madame Dupont] », un lien) : le libellé devient « valeur ». Le libellé est
+// retiré avant le filtre (fuite, nom_client, email, adresse ne le lisent jamais) et le nettoyage effacerait les signes qui la trahissent : lue ici, sur le
+// contenu brut, par la barrière de fuite (core/leak-check.ts, nom probable compris) et les motifs d'adresse e-mail et de lien. Un nom de gamme en capitales
+// y tombe aussi (perte acceptée).
+const LIEN_LIBELLE = /@|https?:|www\.|\b[a-z0-9-]+\.(?:com|fr|net|org|io|eu|be|ch|shop|co|info|store)\b/i;
+export function donneeDansLibelle(brut: string, noms: readonly (string | null | undefined)[] = []): boolean {
+  const t = brut.normalize('NFC').replace(PREFIXE_LIBELLE, '');
+  const connus = noms.filter((n): n is string => typeof n === 'string' && n.trim() !== '');
+  return LIEN_LIBELLE.test(t) || Object.values(scan(t, connus, 'court')).some((x) => x > 0);
+}
+export function libelleMarqueur(brut: string, noms: readonly (string | null | undefined)[] = []): string {
+  if (donneeDansLibelle(brut, noms)) return 'valeur';
+  const jetons = new Set(jetonsDeNoms(noms));
+  const mots = brut.normalize('NFC').replace(PREFIXE_LIBELLE, '').replace(/[^\p{L}'’ -]/gu, ' ').split(/\s+/)
+    .map((m) => m.replace(/^['’-]+|['’-]+$/g, '')).filter((m) => /\p{L}/u.test(m))
+    .map((m) => (jetons.has(plier(normaliserPourFiltre(m))) ? 'valeur' : m));
+  let l = '';
+  for (const m of mots) {
+    const suivant = l === '' ? m : `${l} ${m}`;
+    if ([...suivant].length > LIBELLE_MARQUEUR_MAX) break;
+    l = suivant;
+  }
+  return l === '' ? 'valeur' : l;
+}
+const marqueurDe = (libelle: string): string => `[à personnaliser : ${libelle}]`;
+export interface Normalisation { corps: string; acte: Acte; corrections: string[] }
+export function normaliserRedaction(corps: string, acte: Acte, noms: readonly (string | null | undefined)[] = []): Normalisation {
+  const corrections = new Set<string>();
+  let t = corps.normalize('NFC');
+  const sansSalutation = t.replace(SALUTATION_DOUBLEE, '');
+  if (sansSalutation !== t) { corrections.add('salutation_doublee'); t = sansSalutation.charAt(0).toLocaleUpperCase('fr') + sansSalutation.slice(1); }
+  t = t.replace(MARQUEUR_BRUT, (m, dedans: string) => {
+    const nouveau = marqueurDe(libelleMarqueur(dedans, noms));
+    if (nouveau !== m) corrections.add(donneeDansLibelle(dedans, noms) || jetonsDeNoms(noms).some((j) => plier(normaliserPourFiltre(dedans)).includes(j)) ? 'marqueur_donnee' : 'marqueur');
+    return nouveau;
+  });
+  const sansDevise = t.replace(DEVISE_APRES, '$1').replace(DEVISE_AVANT, '$1');
+  if (sansDevise !== t) { corrections.add('devise_marqueur'); t = sansDevise; }
+  const questions = (t.match(/\?/g) ?? []).length;
+  let a = acte;
+  if (acte === 'information' && questions === 1) a = 'question_precision';
+  else if (acte === 'question_precision' && questions === 0) a = 'information';
+  if (a !== acte) corrections.add(`acte_${a}`);
+  return { corps: t, acte: a, corrections: [...corrections] };
+}
+
 export interface ControleRedaction {
   corps: string;
   acte: Acte;
@@ -503,6 +588,8 @@ export interface ResultatRedaction {
   jugeCodes: string[];
   usage: UsageClassifieur;
   usageJuge: UsageClassifieur | null;
+  // VOIEC-NORMALISATION-1124 : remises en forme faites par le code avant le contrôle (codes, comptés `redaction_normalisation_<x>`).
+  corrections: string[];
 }
 
 const USAGE_NUL: UsageClassifieur = { inputTokens: 0, outputTokens: 0, cacheCreationTokens: 0, cacheReadTokens: 0 };
@@ -527,19 +614,21 @@ export async function rediger(client: ClientEnquete, d: DemandeRedaction, o: { d
     contenu: contenuRedaction(d.message, d.deuxieme === undefined ? d.intention : `${d.intention} et ${d.deuxieme}`, d.faits, o.refusees), versSortie: (b) => b,
   }, { maxAttempts: 2, baseDelayMs: 500 });
   const res = (issue: IssueRedaction, extra: Partial<ResultatRedaction> = {}): ResultatRedaction => ({
-    issue, fatale: false, gabarit: null, acte: null, faitsCites: [], regles: [], juge: null, jugeCodes: [], usage: r.usage ?? USAGE_NUL, usageJuge: null, ...extra,
+    issue, fatale: false, gabarit: null, acte: null, faitsCites: [], regles: [], juge: null, jugeCodes: [], usage: r.usage ?? USAGE_NUL, usageJuge: null, corrections: [], ...extra,
   });
   if (!r.ok) {
     if (horsDelai) return res('delai');
     return res(r.erreur.motif === 'refus' ? 'refus' : r.erreur.motif === 'api' ? 'api' : 'hors_schema', { fatale: r.erreur.fatale });
   }
   const s = r.sortie;
-  const base = { acte: s.acte, faitsCites: [...s.faits_cites] };
+  // VOIEC-NORMALISATION-1124 : marqueurs, accolades, salutation doublée et acte remis en forme par le code ; l'acte relu est celui de la ligne et du modèle né.
+  const n = normaliserRedaction(s.corps, s.acte, d.noms);
+  const base = { acte: n.acte, faitsCites: [...s.faits_cites], corrections: n.corrections };
   // Abstention : couverte = faux, corps vide, ou confiance basse ; la raison (en code) va dans les règles de la ligne. VOIEC-ABSTENTION-1124 : un modèle
   // écrit en confiance « moyenne » n'est plus jeté, il passe les contrôles du code et le juge, qui ne peut que refuser.
   const raison = raisonAbstention(s);
   if (raison !== null) return res('non_couverte', { ...base, regles: [raison] });
-  const c = controlerRedaction({ corps: s.corps, acte: s.acte, faitsCites: s.faits_cites, disponibles: d.faits, noms: d.noms });
+  const c = controlerRedaction({ corps: n.corps, acte: n.acte, faitsCites: s.faits_cites, disponibles: d.faits, noms: d.noms });
   if (c.issue !== 'ok' || c.gabarit === null) return res(c.issue, { ...base, regles: c.regles });
   // Juge : un autre modèle, sortie fermée ; il ne voit que le message, les faits et le gabarit.
   let horsDelaiJuge = false;
@@ -729,7 +818,8 @@ export interface DemandeTraitement {
 // 3. Sinon, exception (étape hors moteur) : les faits du constat du routeur (Diagnostic.constatRecours, posé en ombre recours ouvert), ou ceux d'une
 //    relecture lecture par lecture (relireLectures, mêmes motifs que le recours) ; posés comme reprise sur une COPIE, étape ETAPE_APRES_RECOURS.
 //    Jamais la sortie du routeur : la simulation, la ligne et la version restent celles d'avant.
-export type PreparationRedaction = { sortie: Sortie; ouverture: string; faitsRelus: boolean } | { nonTentee: string };
+// `levees` : ouvertures propres à la préparation (VOIEC-OUVERTURES-1124 : `langue_relue_b`, `geste_commercial`), comptées `redaction_levee_<x>`.
+export type PreparationRedaction = { sortie: Sortie; ouverture: string; faitsRelus: boolean; levees?: string[] } | { nonTentee: string };
 export function preparerRedaction(avant: Readonly<Sortie>, apres: Readonly<Sortie>, entree: Readonly<Entree>): PreparationRedaction {
   const etapeApres = apres.diagnostic.etape ?? '';
   const raison = apres.diagnostic.recours?.raison ?? null;
@@ -739,7 +829,8 @@ export function preparerRedaction(avant: Readonly<Sortie>, apres: Readonly<Sorti
   const ouverture = etapeApres === 'recours_equipe' ? `recours_equipe_${raison}` : etapeApres === 'recours_refus' || etapeApres === 'recours_erreur' ? etapeApres : 'recours_sans_decision';
   if (avant.route !== 'exception') return { nonTentee: `route_${avant.route}` };
   const etape = avant.diagnostic.etape ?? '';
-  if (ETAPES_REDACTION.has(etape) && avant.diagnostic.reprise !== undefined) return { sortie: structuredClone(avant) as Sortie, ouverture: `moteur_${ouverture}`, faitsRelus: false };
+  const levees = raison === 'geste_commercial' && etapeApres === 'recours_equipe' ? ['geste_commercial'] : [];
+  if (ETAPES_REDACTION.has(etape) && avant.diagnostic.reprise !== undefined) return { sortie: structuredClone(avant) as Sortie, ouverture: `moteur_${ouverture}`, faitsRelus: false, ...(levees.length > 0 ? { levees } : {}) };
   if (etape.startsWith('moteur_')) return { nonTentee: `etape_${etape}` };
   let faits = faitsPourRecours(avant as Sortie);
   let faitsRelus = false;
@@ -751,13 +842,23 @@ export function preparerRedaction(avant: Readonly<Sortie>, apres: Readonly<Sorti
   // (relireLectures). Un texte qui, seul, mène à un modèle n'a aucun fait : non tentée (`sans_faits_piece_jointe_inattendue`), comme avant.
   // `relisible` (partagé avec le recours) n'est pas touché : le recours reste fermé sur ces pièces.
   const pieceLue = avant.motif === 'piece_jointe_inattendue' && pieceLueAccusable(entree, avant) !== null;
-  if (faits === null && (avant.motif === 'mixed' || avant.motif === 'langue_non_concordante' || pieceLue || relisible(avant as Sortie))) {
-    faits = relireLectures(entree as Entree, avant.motif, avant.diagnostic.pieceNeutre === true).faits[0] ?? null;
+  // VOIEC-OUVERTURES-1124 (onzième rejeu) : `classification_absente` (une lecture en échec) se relit sur la lecture restante (exclusionRedaction lève
+  // `classification_partielle`) ; `langue_non_concordante` : relireLectures ne relit qu'une lecture par intention, et quand A (langue discordante) et B
+  // ont la même intention, B n'était jamais relu (sans faits). La relecture est rejouée B d'abord. Aussi derrière une pièce (motif du texte).
+  const motifTexte = avant.diagnostic.texteInattendu?.motif ?? null;
+  const langue = avant.motif === 'langue_non_concordante' || motifTexte === 'langue_non_concordante';
+  if (faits === null && (avant.motif === 'mixed' || langue || avant.motif === 'classification_absente' || pieceLue || relisible(avant as Sortie))) {
+    const relire = (en: Entree): FaitsReprise | null => relireLectures(en, avant.motif, avant.diagnostic.pieceNeutre === true).faits[0] ?? null;
+    faits = relire(entree as Entree);
+    if (faits === null && langue && entree.A !== null && entree.B !== null) {
+      faits = relire({ ...entree, A: entree.B, B: entree.A } as Entree);
+      if (faits !== null) levees.push('langue_relue_b');
+    }
     faitsRelus = faits !== null;
   }
   if (faits === null) return { nonTentee: `sans_faits_${avant.motif}` };
   const copie = structuredClone(avant) as Sortie;
-  return { sortie: { ...copie, diagnostic: { ...copie.diagnostic, etape: ETAPE_APRES_RECOURS, reprise: faits } }, ouverture, faitsRelus };
+  return { sortie: { ...copie, diagnostic: { ...copie.diagnostic, etape: ETAPE_APRES_RECOURS, reprise: faits } }, ouverture, faitsRelus, ...(levees.length > 0 ? { levees } : {}) };
 }
 
 // Comptes : codes seulement (`redaction_<...>`), jamais un texte.
@@ -775,6 +876,7 @@ export async function traiterRedaction(depot: DepotRedaction, client: ClientEnqu
   }
   let sortie: Readonly<Sortie> = d.sortie;
   let faitsRelus = false;
+  const levees: string[] = [];
   if (d.apres !== undefined) {
     const p = preparerRedaction(d.sortie, d.apres, d.entree);
     if ('nonTentee' in p) {
@@ -784,8 +886,8 @@ export async function traiterRedaction(depot: DepotRedaction, client: ClientEnqu
     sortie = p.sortie;
     faitsRelus = p.faitsRelus;
     compter(`redaction_ouverture_${p.ouverture}`);
+    levees.push(...(p.levees ?? []));
   }
-  const levees: string[] = [];
   const exclue = exclusionRedaction({ sortie, entree: d.entree, texte: d.texte, faitsRelus, levees });
   if (exclue !== null) {
     if (exclue === 'route' || exclue === 'etape') {
@@ -819,6 +921,7 @@ export async function traiterRedaction(depot: DepotRedaction, client: ClientEnqu
   };
   // A2 (ABSTENTION-PAR-CAUSE) : raison de chaque abstention, en code ; A3 : codes du juge qui refuse.
   const causes = (x: ResultatRedaction): void => {
+    for (const k of x.corrections) compter(`redaction_normalisation_${k}`);
     if (x.issue === 'non_couverte') compter(`redaction_abstention_${x.regles[0] ?? 'sans_raison'}`);
     if (x.issue === 'juge_refus') for (const j of x.jugeCodes) compter(`redaction_juge_refus_${j}`);
   };

@@ -89,7 +89,8 @@ describe('exclusions fermées, avant tout appel', () => {
       ['fil_humain', { entree: (e) => { e.fil.etat = 'HUMAIN'; } }],
       ['rang', { entree: (e) => { e.fil.messagesSortants = 1; } }],
       ['reclamation', { entree: (e) => { e.fil.dossier = 'flux_3'; } }],
-      ['divergence_ab', { b: { intention: 'facture' } }],
+      // VOIEC-OUVERTURES-1124 : A et B tous deux autres que l'intention des faits (autre_sav) : fermé. Un seul des deux : ouvert (`divergence_relue`).
+      ['divergence_ab', { intention: 'facture', b: { intention: 'suivi_colis' } }],
       ['consigne', { a: { instructionDetectee: true } }],
       // Pièce jointe non lue (aucune lecture des pièces) : exclusion dure `pieces_rattachees`, code d'avant gardé.
       ['piece_ou_levee', { entree: (e) => { e.piecesJointes = 1; } }],
@@ -568,9 +569,9 @@ describe('VOIEC-SECONDE-1124 : gabarit qui affirme un état étayé, appris sous
 describe('VOIEC-SECONDE-1124 : remise du recours à l\'équipe, raisons qui laissent la voie C tentée (point 6)', () => {
   const { entree, sortie } = reprise();
   const apres = (raison: string) => ({ ...sortie, diagnostic: { ...sortie.diagnostic, etape: 'recours_equipe', recours: { raison } } }) as unknown as Sortie;
-  it('information manquante, doute, plusieurs demandes, hors catalogue : tentée ; geste commercial et réclamation : à l\'équipe', () => {
-    assert.deepEqual([...RAISONS_RECOURS_VOIE_C].sort(), ['doute', 'hors_catalogue', 'information_manquante', 'plusieurs_demandes']);
-    for (const r of ['information_manquante', 'doute', 'plusieurs_demandes', 'hors_catalogue']) assert.ok(!('nonTentee' in preparerRedaction(sortie, apres(r), entree)), r);
-    for (const r of ['geste_commercial', 'reclamation']) assert.deepEqual(preparerRedaction(sortie, apres(r), entree), { nonTentee: `recours_equipe_${r}` });
+  it('information manquante, doute, plusieurs demandes, hors catalogue, geste commercial (VOIEC-OUVERTURES-1124) : tentée ; réclamation : à l\'équipe', () => {
+    assert.deepEqual([...RAISONS_RECOURS_VOIE_C].sort(), ['doute', 'geste_commercial', 'hors_catalogue', 'information_manquante', 'plusieurs_demandes']);
+    for (const r of ['information_manquante', 'doute', 'plusieurs_demandes', 'hors_catalogue', 'geste_commercial']) assert.ok(!('nonTentee' in preparerRedaction(sortie, apres(r), entree)), r);
+    for (const r of ['reclamation']) assert.deepEqual(preparerRedaction(sortie, apres(r), entree), { nonTentee: `recours_equipe_${r}` });
   });
 });

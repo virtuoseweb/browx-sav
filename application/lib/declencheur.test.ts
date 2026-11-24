@@ -10,14 +10,14 @@ const APPEL = /actions\/workflows|\/dispatches\b|workflow_dispatch|api\.github\.
 function sources(): string[] {
   const racine = new URL('../../', import.meta.url);
   const liste: string[] = [];
-  // Tout dossier de premier niveau et les fichiers de la racine, sauf node_modules, .git et data : un nouveau dossier de code est scanné
+  // Tout dossier de premier niveau et les fichiers de la racine, sauf node_modules, .git, data et .claude (worktrees d'agents, ignorés par git : des copies du dépôt, jamais du code livré) : un nouveau dossier de code est scanné
   // d'office, hors sortie de build de Next (application/.next) et hors tests.
   for (const e of readdirSync(racine, { withFileTypes: true })) {
     if (!e.isDirectory()) {
       if (/\.(?:ts|tsx|mts|cts|mjs|cjs|js|jsx)$/.test(e.name) && !/\.(?:test|spec)\.[a-z]+$/.test(e.name)) liste.push(e.name);
       continue;
     }
-    if (['node_modules', '.git', 'data'].includes(e.name)) continue;
+    if (['node_modules', '.git', 'data', '.claude'].includes(e.name)) continue;
     for (const n of readdirSync(new URL(`${e.name}/`, racine), { recursive: true, encoding: 'utf8' })) {
       if (/\.(?:ts|tsx|mts|cts|mjs|cjs|js|jsx)$/.test(n) && !/\.(?:test|spec)\.[a-z]+$/.test(n) && !n.includes('node_modules') && !/(?:^|\/)\.next\//.test(n)) {
         liste.push(`${e.name}/${n}`);
