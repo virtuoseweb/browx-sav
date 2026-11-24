@@ -495,7 +495,9 @@ export interface ParametresPassage {
   // proposerApresVerrou), puis le fil est routé de nouveau. `ecrireAppel` : une ligne appels_ia par appel (usage `pieces`), jamais levé.
   // `cache` et `budget` : ombre, partagés par toutes les simulations d'une exécution (codes par pièce ; plafonds et arrêt sur erreur fatale par
   // exécution, jamais par simulation). Absent : un budget neuf par passage.
-  lecturePieces?: { active: boolean; ecrireAppel?: (a: AppelPiece) => Promise<boolean>; cache?: Map<string, CodesPiece>; budget?: BudgetPieces };
+  // `plafond`, `budgetMs` (PIECES-RECOURS-OUVERTES) : plafond d'appels du budget et durée depuis son premier appel ; absents : PIECES_MAX_PAR_PASSAGE et
+  // BUDGET_PASSAGE_MS (core/lecture-pieces.ts), ceux de main. L'ombre pose les siens (jobs/ombre-humain.ts), son budget valant pour toute l'exécution.
+  lecturePieces?: { active: boolean; ecrireAppel?: (a: AppelPiece) => Promise<boolean>; cache?: Map<string, CodesPiece>; budget?: BudgetPieces; plafond?: number; budgetMs?: number };
   // Lot L5 (L5-PASSAGE-STOCKE) : réglages `reponse_reclamation_en_cours` et `cloture_sur_remerciement` (core/gestes-positions.ts), lus une fois par passage
   // par main, transmis au routeur (route du jour de T66 et de la clôture sur remerciement). Absents : coupés (routeur d'avant).
   reglagesReponses?: { reponseReclamation: boolean; clotureFormule: boolean };
@@ -808,6 +810,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
   const lecturePiecesDeps: DepsLecturePassage = {
     budget: budgetPieces, compter, ...(sources.lirePiece ? { lireOctets: sources.lirePiece } : {}), ...(sources.clientPieces ? { client: sources.clientPieces } : {}),
     ...(p.lecturePieces?.ecrireAppel ? { ecrireAppel: p.lecturePieces.ecrireAppel } : {}), ...(p.lecturePieces?.cache ? { cache: p.lecturePieces.cache } : {}),
+    ...(p.lecturePieces?.plafond === undefined ? {} : { plafond: p.lecturePieces.plafond }), ...(p.lecturePieces?.budgetMs === undefined ? {} : { budgetMs: p.lecturePieces.budgetMs }),
   };
   // Lectures de pièces non demandées faites pendant la préparation (G4) : une à la fois, pour que le plafond et le budget du passage (lus puis
   // incrémentés par lirePiecesDuFil autour d'un appel) ne soient jamais dépassés par des fils préparés en parallèle.
@@ -1053,9 +1056,11 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
         // doublons, les élus et les citations (sans cela, deux fils frères d'une même cliente, l'un avec une capture, l'autre sans, recevraient
         // chacun un modèle) ; il y est routé de nouveau avec les doublons, et la pièce n'y est jamais relue.
         if (lue.motif === 'pieces_a_lire') {
-          const r = await lireEnSerie(() => routerAvecPieces(entreeTexte, lue, f!.piecesDecrites ?? [], lecturePiecesDeps));
+          const r = await lireEnSerie(() => routerAvecPieces(entreeTexte, lue, f!.piecesDecrites ?? [], lecturePiecesDeps, f!.piecesEnLigneDecrites ?? []));
           if (r === null) return { type: 'ignore', compte: 'pieces_reportees', dejaCompte: true };
-          const sansObjet = r.sortie.motif === 'piece_jointe_inattendue' && faitsPourRecours(r.sortie)?.pieceNeutre === true;
+          // PIECES-RECOURS-OUVERTES : sans fait (exception d'avant le constat), le marqueur du diagnostic vaut (core/exclusions-dures.ts pieceLueSansObjet).
+          const faitsLus = faitsPourRecours(r.sortie);
+          const sansObjet = r.sortie.motif === 'piece_jointe_inattendue' && (faitsLus === null ? r.sortie.diagnostic.pieceNeutre === true : faitsLus.pieceNeutre === true);
           if (r.entree.pieces !== undefined && ((r.sortie.motif !== 'piece_jointe_inattendue' && r.sortie.motif !== 'consigne_ia') || sansObjet)) {
             return { type: 'classe', f, rang, A, B, tokens, lectures, connus, stocke: apres, pieces: r.entree.pieces, ...suiteDeBase(base) };
           }
@@ -1245,7 +1250,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
     }
     if (x.type === 'decide') {
       // Fil en attente des pièces demandées : la branche est atteinte sans classifieur, la lecture s'y fait donc aussi (R2.2).
-      const lu = x.entree === null ? { entree: null, sortie: x.sortie } : await routerAvecPieces(x.entree, x.sortie, x.f.piecesDecrites ?? [], lecturePiecesDeps);
+      const lu = x.entree === null ? { entree: null, sortie: x.sortie } : await routerAvecPieces(x.entree, x.sortie, x.f.piecesDecrites ?? [], lecturePiecesDeps, x.f.piecesEnLigneDecrites ?? []);
       if (lu === null) {
         issues.set(x.f.filId, 'pieces_reportees');
         continue;
@@ -1302,7 +1307,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
     // Lecture des pièces (R2.2, 2026-11-15) : pieces_a_lire n'est jamais une décision. Les pièces du fil sont lues (plafonds, coûts), puis le fil
     // est routé une troisième fois avec les codes ; une panne passagère reporte le fil (aucune décision, le curseur n'avance pas).
     if (!nonAuthentifie) {
-      const lu = await routerAvecPieces(entree, sortie, x.f.piecesDecrites ?? [], lecturePiecesDeps);
+      const lu = await routerAvecPieces(entree, sortie, x.f.piecesDecrites ?? [], lecturePiecesDeps, x.f.piecesEnLigneDecrites ?? []);
       if (lu === null) {
         issues.set(x.f.filId, 'pieces_reportees');
         continue;
@@ -1432,12 +1437,18 @@ export interface DepsLecturePassage {
   client?: ClientPieces;
   ecrireAppel?(a: AppelPiece): Promise<boolean>;
   cache?: Map<string, CodesPiece>;
+  plafond?: number;
+  budgetMs?: number;
 }
 export async function routerAvecPieces(
-  entree: Entree, sortie: Sortie, pieces: readonly DescriptionPiece[], d: DepsLecturePassage,
+  entree: Entree, sortie: Sortie, pieces: readonly DescriptionPiece[], d: DepsLecturePassage, enLigne: readonly DescriptionPiece[] = [],
 ): Promise<{ entree: Entree; sortie: Sortie } | null> {
   if (sortie.motif !== 'pieces_a_lire') return { entree, sortie };
-  const ctx = contexteLecture(entree);
+  // PIECES-RECOURS-OUVERTES (ombre seule) : la lecture demandée pour le recours lit aussi les images en ligne lourdes (une image en ligne seule n'a
+  // aucune pièce jointe : contexte d'une pièce non demandée). Toute autre lecture : les seules pièces jointes, comme avant.
+  const pourRecours = sortie.regle === REGLE_LECTURE_RECOURS;
+  const ctx = contexteLecture(entree) ?? (pourRecours && enLigne.length > 0 ? { intention: 'non_demandee' as const, carrierCode: null, prenom: null } : null);
+  const aLire = pourRecours ? [...pieces, ...enLigne] : pieces;
   let lecture: Entree['pieces'];
   if (ctx === null || !d.lireOctets || !d.client) {
     d.compter('pieces_non_lues_arret');
@@ -1445,13 +1456,15 @@ export async function routerAvecPieces(
   } else {
     const ecrire = d.ecrireAppel;
     // PIECES-SANS-OBJET : lecture demandée pour le recours (ombre seule) : Haiku ; toute autre lecture : le modèle d'avant.
-    const r = await lirePiecesDuFil(pieces, ctx, d.budget, {
+    const r = await lirePiecesDuFil(aLire, ctx, d.budget, {
       lireOctets: d.lireOctets, client: d.client, compter: d.compter, ...(d.cache ? { cache: d.cache } : {}),
-      ...(sortie.regle === REGLE_LECTURE_RECOURS ? { modele: MODELE_PIECES_RECOURS } : {}),
+      ...(pourRecours ? { modele: MODELE_PIECES_RECOURS } : {}),
+      ...(d.plafond === undefined ? {} : { plafondPassage: d.plafond }), ...(d.budgetMs === undefined ? {} : { budgetMs: d.budgetMs }),
       ecrireAppel: async (a) => (ecrire ? ecrire(a) : false),
     });
     if (r.type === 'reporte') return null;
-    lecture = r.lecture;
+    lecture = pourRecours && enLigne.length > 0 ? { ...r.lecture, enLigneIncluses: true } : r.lecture;
+    if (pourRecours) d.compter(enLigne.length > 0 ? (pieces.length > 0 ? 'pieces_recours_jointes_et_en_ligne' : 'pieces_recours_en_ligne_seules') : 'pieces_recours_jointes_seules');
   }
   const relue = { ...entree, pieces: lecture };
   const s = router(relue);

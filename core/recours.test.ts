@@ -206,7 +206,8 @@ describe('schéma strict et refus', () => {
     ['code hors liste', { codes: ['T99'] }, 'recours_refus_hors_schema'],
     ['citation absente du texte', { citations: ['je veux un remboursement immédiat'] }, 'recours_refus_citation'],
     ['citation trop courte', { citations: ['un magasin'] }, 'recours_refus_citation'],
-    ['confiance moyenne', { confiance: 'moyenne' }, 'recours_refus_confiance'],
+    ['confiance basse', { confiance: 'basse' }, 'recours_refus_confiance_modele_basse'],
+    ['équipe en confiance moyenne (elle couperait la voie C)', { decision: 'equipe', codes: [], raison_equipe: 'doute', confiance: 'moyenne' }, 'recours_refus_confiance_equipe_moyenne'],
     ['modèle avec une action', { action: 'renvoi' }, 'recours_refus_hors_schema'],
     ['équipe sans raison', { decision: 'equipe', codes: [] }, 'recours_refus_hors_liste'],
   ];
@@ -292,7 +293,8 @@ describe('argent nommé ou demandé : aucune exclusion dure, une liste sur les f
     const r = await decider(liberes[0]!, rep({ decision: 'equipe', codes: [], raison_equipe: 'doute', citations: [CITE_SUIVI] }), { opts: preparation });
     assert.equal(r.comptes.recours_exclusion_dure, undefined);
     assert.equal(r.appels.length, 0);
-    assert.deepEqual(r.comptes, { recours_aucun_admissible: 1 });
+    // Recours-6 : la raison du vide est comptée (suivi sans levée : T10 à T12 ne sont admissibles qu'après une levée).
+    assert.deepEqual(r.comptes, { recours_aucun_admissible: 1, recours_vide_levee: 1 });
   });
   it('sans constat (passage réel) : la sortie du routeur ne porte ni table ni levée ; le constat d\'un mot d\'argent DEMANDÉ non plus', () => {
     const reel = entreeReprise(liberes[0]!, { moteur: undefined, ...suivi(), entree: RE });

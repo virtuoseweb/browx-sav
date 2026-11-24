@@ -710,6 +710,24 @@ function routerSansInterrupteur(e: Entree): Sortie {
   let suiteReclamation = false;
   let reclamationLue = false;
   const reclamationDe = (n: string | null): ReclamationLue | undefined => (n === null ? undefined : e.contexte.reclamations?.[n]);
+  // PIECES-RECOURS-OUVERTES : raison, en code fermé, pour laquelle une pièce non demandée n'a pas été lue (aucun appel tenté). Ordre : interrupteur,
+  // garde de lecture, puis selon la route du texte : hors exception (G4 : en ligne seule, image en ligne lourde, sans code, code hors liste), en
+  // exception (sans recours posé : reprise sans levée, image en ligne, texte en exception ; recours posé : images en ligne non comprises dans la lecture).
+  function raisonNonTentee(route: Route, code: string | null): string {
+    if (e.lecturePieces !== true) return 'lecture_coupee';
+    if (gardeDeLecture && motifDeLaBase !== null) return 'garde_lecture';
+    if (route !== 'exception') {
+      if (e.piecesJointes === 0) return 'en_ligne_seule';
+      if (pieceEnLigne) return 'image_en_ligne';
+      return code === null ? 'route_sans_code' : 'code_hors_liste';
+    }
+    if (e.constatRecours !== true) {
+      if (diag.reprise !== undefined) return 'reprise_levee_fermee';
+      if (e.piecesJointes === 0) return 'en_ligne_seule';
+      return pieceEnLigne ? 'image_en_ligne' : 'texte_en_exception';
+    }
+    return 'en_ligne_non_incluse';
+  }
   function fin(p: Fin): Sortie {
     // Étape suite : gardes de la sortie ouverte par la suite (invariants 2 et 4 de core/suite.ts), puis ombre tant que `suite_envoi` n'est pas `envoi`.
     // Le flag est retiré avant l'exception rendue (une seule passe).
@@ -732,10 +750,14 @@ function routerSansInterrupteur(e: Entree): Sortie {
       levee = null;
       const codeTable = p.route !== 'exception' && (p.actions ?? []).length === 0 && (p.variante ?? null) === null &&
         (CODES_TABLE_LEVEE as readonly string[]).includes(p.codeMessage ?? '') ? p.codeMessage! : null;
+      const identiteLue = diag.identiteConfirmee; // lue par la chaîne après la levée (R13), avant la restauration du diagnostic
       for (const k of Object.keys(diag)) delete (diag as unknown as Record<string, unknown>)[k];
       for (const [k, v] of Object.entries(l.diag)) (diag as unknown as Record<string, unknown>)[k] = v;
       const motifCode = l.origine; // relais de la sortie d'origine, déjà lue au graphe à son point de levée
       if (codeTable !== null) diag.reprise = { ...faitsDeReprise(motifCode, true, p.prenom ?? null), levee: l.code, codeTable };
+      // Recours-6 (2026-11-24) : sans modèle de la table, le constat posé par exception() était effacé avec le diagnostic ; l'exception d'origine (veto
+      // d'une famille levée) le reçoit, sans levée (les fiches d'une levée restent fermées), seulement si l'entrée le demande (ombre, Entree.constatRecours).
+      else if (e.constatRecours === true && constatPret && diag.reprise === undefined) diag.constatRecours = faitsDeReprise(motifCode, identiteLue, null);
       return fin({ route: 'exception', motif: motifCode, regle: l.regleOrigine, urgente: false });
     }
     // Série 5, T66 (D-C4, défaut 5 de la revue) : une réclamation ouverte lue pour ce n° (ou la suite d'un modèle de réclamation dans le même fil),
@@ -756,29 +778,54 @@ function routerSansInterrupteur(e: Entree): Sortie {
       // le motif de la base reste, la règle n'est pas desserrée). Codes absents : pieces_a_lire (interne) pour un code de CODES_OUVRABLES_PIECE,
       // jamais pour un autre (aucun coût). Codes lus : la route du texte passe si aucun veto (sous-raison inattendues_neutres), consigne_ia pour une
       // consigne lue, sinon piece_jointe_inattendue avec la sous-raison veto_<code>.
-      const lisible = e.lecturePieces === true && e.piecesJointes > 0 && !pieceEnLigne && !(gardeDeLecture && motifDeLaBase !== null);
+      // PIECES-RECOURS-OUVERTES (2026-11-24, ombre seule) : recours posé (Entree.constatRecours, jamais en réel), texte en exception : toute pièce non
+      // demandée est lue (Haiku), images en ligne lourdes comprises (le passage les décrit alors, LecturePieces.enLigneIncluses). Rejeu ref4 : 36 cas sur
+      // 68 n'avaient qu'une image en ligne, jamais décrite, donc jamais lue. Les routes du texte hors exception gardent G4 à l'identique.
+      const ouvertRecours = e.constatRecours === true && p.route === 'exception';
+      const enLigneLisible = !pieceEnLigne || (ouvertRecours && (e.pieces === undefined || e.pieces.enLigneIncluses === true));
+      const lisible = e.lecturePieces === true && (e.piecesJointes > 0 || ouvertRecours) && enLigneLisible && !(gardeDeLecture && motifDeLaBase !== null);
       // Moteur partout, levée `piece_neutre` : une reprise (intention sans flux ou levée) derrière la pièce la fait lire ; les vetos qui ne dépendent
-      // pas du code jouent ici (vetoPieceSansCode), ceux du code dans core/moteur.ts admissibles (vetoPieceNonDemandee par fiche). Levée fermée : rien.
-      const repriseDerrierePiece = p.route === 'exception' && diag.reprise !== undefined && e.moteurActif === true &&
+      // pas du code jouent ici (vetoPieceSansCode), ceux du code dans core/moteur.ts admissibles (vetoPieceNonDemandee par fiche). Levée fermée : rien,
+      // sauf recours posé en ombre (PIECES-RECOURS-OUVERTES : la reprise marquée est lue par le moteur ou le recours, jamais par une route du jour).
+      const repriseParLevee = p.route === 'exception' && diag.reprise !== undefined && e.moteurActif === true &&
         (e.contexte.leveesMoteur ?? []).includes('piece_neutre');
+      const repriseParRecours = ouvertRecours && !repriseParLevee && diag.reprise !== undefined;
+      const repriseDerrierePiece = repriseParLevee || repriseParRecours;
       // PIECES-SANS-OBJET (2026-11-23) : texte en exception à faits, sans reprise, constat du recours demandé (ombre seule, Entree.constatRecours) : la
       // pièce est lue (Haiku, REGLE_LECTURE_RECOURS) ; lue sans aucun veto indépendant du code (vetoPieceSansCode), le constat du TEXTE sort marqué
       // `pieceNeutre` (le recours ne garde que les codes que la pièce laisse passer, vetoPieceNonDemandee par fiche). Sans constat demandé : rien ne change.
       const constatTexte = diag.constatRecours;
-      const constatDerrierePiece = p.route === 'exception' && !repriseDerrierePiece && diag.reprise === undefined && e.constatRecours === true &&
-        constatTexte !== undefined;
+      const constatDerrierePiece = ouvertRecours && !repriseDerrierePiece && diag.reprise === undefined && constatTexte !== undefined;
+      // PIECES-RECOURS-OUVERTES : exception d'avant le constat (portes de classification : divergence, preuve invalide, mélange…), recours posé : la pièce
+      // est lue aussi ; lue neutre, la sortie porte Diagnostic.pieceNeutre (aucun fait n'existe ici, le recours dit lui-même s'il en construit).
+      const sansConstatDerrierePiece = ouvertRecours && !repriseDerrierePiece && diag.reprise === undefined && constatTexte === undefined;
+      const pourRecours = repriseParRecours || constatDerrierePiece || sansConstatDerrierePiece;
       let veto: string | null = 'non_lue';
-      if (lisible && (p.route !== 'exception' || repriseDerrierePiece || constatDerrierePiece)) {
+      let tentee = false;
+      if (lisible && (p.route !== 'exception' || repriseDerrierePiece || pourRecours)) {
         if (e.pieces === undefined) {
-          if (repriseDerrierePiece || constatDerrierePiece || estCodeOuvrablePiece(texteInattendu.codeMessage)) {
+          if (repriseDerrierePiece || pourRecours || estCodeOuvrablePiece(texteInattendu.codeMessage)) {
             gardeDeLecture = false;
             // Règle écrite en littéral (graphe du routeur) ; égale à REGLE_LECTURE_RECOURS (core/recours.test.ts), que le passage relit pour le modèle.
-            const s = constatDerrierePiece
+            const s = pourRecours
               ? exception('pieces_a_lire', 'R2.2 lecture de la pièce non demandée, recours', { urgente: urgencePiece })
               : exception('pieces_a_lire', 'R2.2 lecture de la pièce non demandée', { urgente: urgencePiece });
             return { ...s, diagnostic: sansReprise({ ...s.diagnostic, texteInattendu }) };
           }
-        } else veto = repriseDerrierePiece || constatDerrierePiece ? vetoPieceSansCode(e.pieces) : vetoPieceNonDemandee(e.pieces, texteInattendu.codeMessage);
+        } else {
+          tentee = true;
+          veto = repriseDerrierePiece || pourRecours ? vetoPieceSansCode(e.pieces) : vetoPieceNonDemandee(e.pieces, texteInattendu.codeMessage);
+        }
+      }
+      if (veto === null && sansConstatDerrierePiece) {
+        gardeDeLecture = false;
+        const rendue = exception('piece_jointe_inattendue', 'R2.2, §4 ligne X', { urgente: urgencePiece });
+        return { ...rendue, diagnostic: { ...diagPiece, sansClassifieur: diag.sansClassifieur, texteInattendu, sousRaisonPieces: 'inattendues_neutres', pieceNeutre: true } };
+      }
+      if (veto === 'non_lue' && !tentee && e.constatRecours === true) {
+        // Compteur fin d'une lecture jamais tentée (`sousraison_piece_jointe_inattendue_non_tentee_<raison>`), une raison par cas, en codes. Mesure de
+        // l'ombre seule (recours posé) : les sorties de main et de l'ombre sans recours restent celles d'avant (parités).
+        veto = `non_tentee_${raisonNonTentee(p.route, texteInattendu.codeMessage)}`;
       }
       if (veto === null && constatDerrierePiece) {
         gardeDeLecture = false;
@@ -801,7 +848,7 @@ function routerSansInterrupteur(e: Entree): Sortie {
       if (veto !== null) {
         gardeDeLecture = false;
         const rendue = exception('piece_jointe_inattendue', 'R2.2, §4 ligne X', { urgente: urgencePiece });
-        const sousRaison = veto === 'non_lue' ? {} : { sousRaisonPieces: `veto_${veto}` };
+        const sousRaison = veto === 'non_lue' ? {} : { sousRaisonPieces: veto.startsWith('non_tentee_') ? veto : `veto_${veto}` };
         return { ...rendue, diagnostic: { ...diagPiece, sansClassifieur: diag.sansClassifieur, texteInattendu, ...sousRaison } };
       }
       diag.sousRaisonPieces = 'inattendues_neutres'; // aucun veto : la sortie du texte passe, avec les gardes qui suivent

@@ -1939,3 +1939,226 @@ describe('route d\'ombre sur Postgres (depsReelles, vrai stockage)', { skip: URL
     for (const f of readdirSync(dossier).filter((x) => x.endsWith('.sql'))) assert.ok(!readFileSync(join(dossier, f), 'utf8').includes(REJEU_COMPLET_MARQUE), f);
   });
 });
+
+// Recours-6 (2026-11-24) de bout en bout : vrai executerOmbre, vrai executerPassage, vrai routeur et vrai deciderRecours ; seuls Gmail, Shopify, Futurlog et
+// Claude sont doublés. A et B en désaccord (facture contre autre_sav) : l'exception naît avant les faits ; relue, la liste montrée à l'IA porte les fiches des
+// deux intentions ; un choix en confiance `moyenne` d'un modèle d'information est retenu en ombre (jamais une route du jour), une remise à l'équipe non.
+describe('ombre : recours-6, faits relus et seuil de confiance', () => {
+  const MAGASIN = 'Bonjour, avez-vous une boutique physique où je peux venir acheter vos produits directement, sans passer par internet ?';
+  const AUTH = { 'authentication-results': 'mx.google.com; dmarc=pass (p=NONE) header.from=exemple.test' };
+  const json = (texte: string) => ({ stop_reason: 'end_turn', content: [{ type: 'text', text: texte }], usage: { input_tokens: 1, output_tokens: 1 } });
+  async function jouer(reponse: Record<string, unknown>) {
+    const fil: FilGmail = { id: 'r6', messages: [{ ...msg({ id: 'r6-c1', texte: MAGASIN, objet: 'Question' }), entetes: { 'message-id': '<r6-c1@exemple.test>', ...AUTH } }] };
+    const f = faux([cible('r6')], { r6: fil });
+    const lu = (intention: SortieClassifieur['intention']): ResultatClassifieur => ok({ ...nonRecu, intention, passages: ['avez-vous une boutique physique'] });
+    f.src.sources.classifierA = async () => lu('facture');
+    f.src.sources.classifierB = async () => lu('autre_sav');
+    const listes: string[] = [];
+    f.src.sources.choisirRecours = choisirRecours({ messages: { async create(p: unknown) { listes.push(JSON.stringify(p)); return json(JSON.stringify(reponse)); } } } as never, { maxAttempts: 1, sleep: async () => {} });
+    const deps: DepsOmbre = {
+      ...f.deps,
+      moteur: async () => ({ ouvert: false, valides: new Set<string>(), plafondMensuelAtteint: false }),
+      recours: async () => ({ ouvert: true, maxJour: 60, motifs: [], plafondMensuelAtteint: false, appelsJour: 0 }),
+    };
+    const r = await executerOmbre(deps, CHAINE);
+    assert.equal(r.issue, 'fait', JSON.stringify(r.comptes));
+    return { r, f, listes };
+  }
+  const choix = { decision: 'modele', codes: ['T21'], action: 'aucune', raison_equipe: 'aucune', citations: ['avez-vous une boutique physique'], confiance: 'moyenne' };
+
+  it('divergence A et B : faits relus, T21 dans la liste montrée, choisi en confiance moyenne ; simulation recours_modele, jamais une route du jour', async () => {
+    const { r, f, listes } = await jouer(choix);
+    assert.equal(listes.length, 1, JSON.stringify(r.comptes));
+    assert.match(listes[0]!, /exception_du_routeur: divergence_ab/);
+    assert.match(listes[0]!, /- T21 \(/);
+    assert.deepEqual([r.comptes.recours_faits_relus, r.comptes.recours_confiance_moyenne_modele, r.comptes.recours_sans_faits], [1, 1, undefined]);
+    assert.deepEqual(f.simulations.map((x) => [x.route, x.codeMessage, x.etape]), [['modele_brow_x', 'T21', 'recours_modele']]);
+    assert.deepEqual(f.simulations.map((x) => x.routeAujourdhui), ['exception']);
+  });
+  it('même dossier, remise à l\'équipe en confiance moyenne : refus compté `recours_refus_confiance_equipe_moyenne`, la simulation garde l\'exception', async () => {
+    const { r, f } = await jouer({ ...choix, decision: 'equipe', codes: [], raison_equipe: 'doute' });
+    assert.deepEqual([r.comptes.recours_refus_confiance, r.comptes.recours_refus_confiance_equipe_moyenne], [1, 1], JSON.stringify(r.comptes));
+    assert.deepEqual(f.simulations.map((x) => [x.route, x.codeMessage, x.etape]), [['exception', null, 'recours_refus']]);
+  });
+});
+
+// Recours-6, suite du bout en bout (mêmes doublures) : les deux autres ouvertures suivies jusqu'à la simulation, réglages de l'ombre posés comme au rejeu.
+describe('ombre : recours-6, levée sans modèle et n° non ancré', () => {
+  const AUTH = { 'authentication-results': 'mx.google.com; dmarc=pass (p=NONE) header.from=exemple.test' };
+  const json = (texte: string) => ({ stop_reason: 'end_turn', content: [{ type: 'text', text: texte }], usage: { input_tokens: 1, output_tokens: 1 } });
+  function monter(texte: string, lu: SortieClassifieur, reponse: Record<string, unknown>, moteurOuvert: boolean) {
+    const fil: FilGmail = { id: 'r7', messages: [{ ...msg({ id: 'r7-c1', texte, objet: 'Question' }), entetes: { 'message-id': '<r7-c1@exemple.test>', ...AUTH } }] };
+    const f = faux([cible('r7')], { r7: fil }, { classifier: () => ok(lu) });
+    const listes: string[] = [];
+    f.src.sources.choisirRecours = choisirRecours({ messages: { async create(p: unknown) { listes.push(JSON.stringify(p)); return json(JSON.stringify(reponse)); } } } as never, { maxAttempts: 1, sleep: async () => {} });
+    f.src.sources.choisirModele = (message, liste) => choisirModele({ messages: { async create() { return json(JSON.stringify({ modele: 'passer_equipe', citations: ['x'], confiance: 'haute' })); } } } as never, message, liste, { maxAttempts: 1, sleep: async () => {} });
+    f.deps.moteur = async () => ({ ouvert: moteurOuvert, valides: new Set<string>(), plafondMensuelAtteint: false });
+    f.deps.recours = async () => ({ ouvert: true, maxJour: 60, motifs: [], plafondMensuelAtteint: false, appelsJour: 0 });
+    f.deps.reglages = async () => ({ ...FERMES, leveesMoteur: ['veto_famille'] });
+    return { f, listes };
+  }
+
+  it('levée veto_famille puis état non relu (moteur ouvert) : l\'exception d\'origine arrive au recours AVEC ses faits, jamais `recours_sans_faits`', async () => {
+    const texte = 'Bonjour, où en est ma commande #15400 ? Le flacon de la précédente était cassé.';
+    const { f } = monter(texte, { ...nonRecu, intention: 'suivi_colis', numero: '15400', passages: ['où en est ma commande'] }, {}, true);
+    f.src.sources.lireExpeditions = async () => []; // Futurlog ne connaît pas la commande : état non relu après la levée
+    const r = await executerOmbre(f.deps, CHAINE);
+    assert.equal(r.issue, 'fait', JSON.stringify(r.comptes));
+    assert.deepEqual(f.simulations.map((x) => x.motif), ['veto_defaut'], JSON.stringify(r.comptes));
+    assert.equal(r.comptes.recours_sans_faits, undefined, JSON.stringify(r.comptes));
+    assert.ok(Object.keys(r.comptes).some((k) => k.startsWith('recours_vide_') || k === 'appels_recours'), JSON.stringify(r.comptes));
+  });
+
+  it('code postal dans le message (n° non ancré) : T21 dans la liste montrée, simulation recours_modele T21', async () => {
+    const texte = 'Bonjour, avez-vous une boutique physique où je peux venir acheter vos produits directement ? Je suis au 75011.';
+    const choix = { decision: 'modele', codes: ['T21'], action: 'aucune', raison_equipe: 'aucune', citations: ['avez-vous une boutique physique'], confiance: 'haute' };
+    const { f, listes } = monter(texte, { ...nonRecu, intention: 'autre_sav', passages: ['avez-vous une boutique physique'] }, choix, false);
+    const r = await executerOmbre(f.deps, CHAINE);
+    assert.equal(listes.length, 1, JSON.stringify(r.comptes));
+    assert.match(listes[0]!, /- T21 \(/);
+    assert.deepEqual(f.simulations.map((x) => [x.route, x.routeAujourdhui, x.codeMessage, x.etape]), [['modele_brow_x', 'exception', 'T21', 'recours_modele']]);
+  });
+});
+
+// PIECES-RECOURS-OUVERTES (2026-11-24, rejeu ref4 : 61 simulations piece_jointe_inattendue fermées par `pieces_rattachees`, 13 lectures seulement). Vrai
+// executerOmbre, vrai executerPassage, vrai routeur, vraie lecture des pièces (lirePiecesDuFil) et vrai deciderRecours ; seuls Gmail, Shopify, Futurlog, les
+// classifieurs et les clients Claude sont doublés. En ombre, recours posé, texte en exception : la pièce non demandée est lue (Haiku), images en ligne lourdes
+// comprises ; lue neutre, le message poursuit jusqu'au recours. Identité, consigne, illisible, défaut : fermés comme avant.
+import { mock } from 'node:test';
+import { MODELE_PIECES_RECOURS } from '../core/lecture-pieces.ts';
+describe('ombre : pièce non demandée lue pour le recours (PIECES-RECOURS-OUVERTES)', () => {
+  const AUTH = { 'authentication-results': 'mx.google.com; dmarc=pass (p=NONE) header.from=exemple.test' };
+  const BOUTIQUE = 'Bonjour, avez-vous un magasin où je peux venir acheter vos produits directement, sans passer par internet ?';
+  const CITE = 'avez-vous un magasin';
+  const autre: SortieClassifieur = { ...nonRecu, intention: 'autre_sav', passages: [CITE] };
+  const codes = (p: Record<string, unknown> = {}) => ({
+    type_piece: 'capture_ecran', produit_visible: false, instruction_detectee: false, defaut_visible: 'non', etiquette_lisible: 'sans_objet',
+    code_barres_concorde: 'sans_objet', attestation_formulaire: 'sans_objet', attestation_remplie: 'sans_objet', attestation_signee: 'sans_objet',
+    nom_concordant: 'sans_objet', ...p,
+  });
+  type Piece = NonNullable<MessageGmail['pieces']>[number];
+  const JOINTE: Piece = { cle: '2', nom: 'Capture_Canari.png', type: 'image/png', taille: 90_000, attachmentId: 'ANGjdJ_jointe', enLigne: false, emailJoint: false };
+  const EN_LIGNE: Piece = { cle: '3', nom: 'image001.png', type: 'image/png', taille: 80_000, attachmentId: 'ANGjdJ_enligne', enLigne: true, emailJoint: false };
+  const fil = (id: string, pieces: Piece[]): FilGmail => ({ id, messages: [{
+    ...msg({ id: `${id}-c1`, texte: BOUTIQUE, objet: 'Question' }), entetes: { 'message-id': `<${id}-c1@exemple.test>`, ...AUTH },
+    piecesJointes: pieces.some((p) => !p.enLigne), pieces,
+  }, equipe(`${id}-e1`)] });
+  function monter(o: { pieces?: Piece[]; lu?: Record<string, unknown>; ids?: string[]; classifier?: () => ResultatClassifieur; lecture?: boolean; recours?: boolean; tic?: number } = {}) {
+    const ids = o.ids ?? ['r'];
+    const f = faux(ids.map((id) => cible(id)), Object.fromEntries(ids.map((id) => [id, fil(id, o.pieces ?? [JOINTE])])), { classifier: o.classifier ?? (() => ok(autre)) });
+    const lectures: { model: string }[] = [];
+    const octetsLus: string[] = [];
+    f.src.sources.lirePiece = async (_m, attachmentId) => { octetsLus.push(attachmentId); return Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]); };
+    f.src.sources.clientPieces = { messages: {
+      async create(params: { model: string }) {
+        lectures.push(params);
+        if (o.tic !== undefined) mock.timers.tick(o.tic);
+        return { stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(codes(o.lu)) }], usage: { input_tokens: 900, output_tokens: 40 } };
+      },
+      async countTokens() { return { input_tokens: 1 }; },
+    } } as never;
+    const listes: string[][] = [];
+    const recours = choisirRecours({ messages: { async create() {
+      return { stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify({ decision: 'modele', codes: ['T21'], action: 'aucune', raison_equipe: 'aucune', citations: [CITE], confiance: 'haute' }) }], usage: { input_tokens: 10, output_tokens: 5 } };
+    } } } as never, { maxAttempts: 1, sleep: async () => {} });
+    if (o.recours !== false) f.src.sources.choisirRecours = async (c) => { listes.push(c.liste.map((x) => x.fiche.code)); return recours(c); };
+    const deps: DepsOmbre = {
+      ...f.deps, lecturePieces: async () => o.lecture ?? true, ecrireAppelPieces: async () => true,
+      ...(o.recours === false ? {} : { recours: async () => ({ ouvert: true, maxJour: 60, motifs: [], plafondMensuelAtteint: false, appelsJour: 0 }) }),
+    };
+    return { f, deps, lectures, octetsLus, listes };
+  }
+
+  it('reprise sans flux (autre SAV) + capture jointe neutre : lue par Haiku, recours appelé, T21 simulé, aucune exclusion dure', async () => {
+    const m = monter();
+    const r = await executerOmbre(m.deps, CHAINE);
+    assert.equal(r.issue, 'fait', JSON.stringify(r.comptes));
+    assert.deepEqual(m.lectures.map((x) => x.model), [MODELE_PIECES_RECOURS]);
+    assert.equal(r.comptes.pieces_appels, 1);
+    assert.equal(r.comptes.pieces_recours_jointes_seules, 1);
+    assert.equal(r.comptes.recours_exclu_pieces_rattachees, undefined);
+    assert.equal(m.listes.length, 1, 'recours appelé une fois');
+    assert.ok(m.listes[0]!.includes('T21'));
+    assert.deepEqual(m.f.simulations.map((x) => [x.route, x.routeAujourdhui, x.codeMessage, x.etape, x.exclusionDure ?? null]), [['modele_brow_x', 'exception', 'T21', 'recours_modele', null]]);
+    assert.ok(!JSON.stringify([m.f.simulations, m.f.lignes, r.comptes, m.f.journal]).includes('Canari'));
+  });
+
+  it('moteur ouvert sans la levée piece_neutre : la reprise derrière la pièce est lue (Haiku) et marquée, le moteur choisit parmi les codes que la pièce laisse passer', async () => {
+    const m = monter();
+    const choix: string[][] = [];
+    m.f.src.sources.choisirModele = (message, liste) => {
+      choix.push(liste.map((x) => x.code));
+      return choisirModele({ messages: { async create() {
+        return { stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify({ modele: 'T21', citations: [CITE], confiance: 'haute' }) }], usage: { input_tokens: 10, output_tokens: 5 } };
+      } } }, message, liste, { maxAttempts: 1, sleep: async () => {} });
+    };
+    const r = await executerOmbre({ ...m.deps, moteur: async () => ({ ouvert: true, valides: new Set<string>(), plafondMensuelAtteint: false }) }, CHAINE);
+    assert.equal(r.issue, 'fait', JSON.stringify(r.comptes));
+    assert.deepEqual(m.lectures.map((x) => x.model), [MODELE_PIECES_RECOURS]);
+    assert.equal(choix.length, 1, 'moteur appelé une fois');
+    assert.ok(choix[0]!.includes('T21'));
+    assert.deepEqual(m.f.simulations.map((x) => [x.codeMessage, x.exclusionDure ?? null]), [['T21', null]]);
+  });
+
+  it('image en ligne lourde seule (capture collée) : décrite et lue pour le recours, la chaîne continue jusqu\'au recours', async () => {
+    const m = monter({ pieces: [EN_LIGNE] });
+    const r = await executerOmbre(m.deps, CHAINE);
+    assert.deepEqual(m.octetsLus, ['ANGjdJ_enligne']);
+    assert.equal(r.comptes.pieces_recours_en_ligne_seules, 1);
+    assert.equal(r.comptes.sousraison_piece_jointe_inattendue_en_ligne, undefined, 'plus aucune simulation piece_jointe_inattendue');
+    assert.deepEqual(m.f.simulations.map((x) => [x.codeMessage, x.etape, x.exclusionDure ?? null]), [['T21', 'recours_modele', null]]);
+  });
+
+  it('fermés comme avant : pièce d\'identité, illisible, défaut visible, consigne dans la pièce ; lus, jamais au recours', async () => {
+    for (const [lu, exclusion] of [
+      [{ type_piece: 'piece_identite' }, 'pieces_rattachees'], [{ type_piece: 'illisible' }, 'pieces_rattachees'],
+      [{ type_piece: 'photo_produit', produit_visible: true, defaut_visible: 'oui' }, 'pieces_rattachees'], [{ instruction_detectee: true }, 'consigne_ia'],
+    ] as const) {
+      const m = monter({ lu });
+      const r = await executerOmbre(m.deps, CHAINE);
+      assert.equal(m.lectures.length, 1, JSON.stringify(lu));
+      assert.deepEqual(m.listes, [], JSON.stringify(lu));
+      assert.equal(r.comptes.appels_recours, undefined, JSON.stringify(lu));
+      assert.deepEqual(m.f.simulations.map((x) => x.exclusionDure), [exclusion], JSON.stringify(lu));
+    }
+  });
+
+  it('exception d\'avant le constat (porte de classification, ici preuve invalide) : la pièce est lue ; neutre, l\'exclusion pieces_rattachees tombe (le recours n\'a aucun fait)', async () => {
+    let n = 0;
+    const m = monter({ classifier: () => ok(n++ % 2 === 0 ? autre : { ...nonRecu, passages: ['indiqué livré mais je n\'ai rien reçu'] }) });
+    const r = await executerOmbre(m.deps, CHAINE);
+    assert.equal(r.comptes.pieces_appels, 1, JSON.stringify(r.comptes));
+    assert.equal(r.comptes.recours_exclu_pieces_rattachees, undefined);
+    assert.equal(r.comptes.recours_sans_faits, 1);
+    assert.equal(r.comptes.sousraison_piece_jointe_inattendue_inattendues_neutres, 1);
+    assert.equal(r.comptes.sousraison_piece_jointe_inattendue_texte_preuve_invalide, 1, 'le texte s\'arrête avant le constat');
+    assert.deepEqual(m.f.simulations.map((x) => [x.motif, x.exclusionDure ?? null]), [['piece_jointe_inattendue', null]]);
+  });
+
+  it('lecture jamais tentée : une raison par cas, en code (lecture coupée)', async () => {
+    const m = monter({ lecture: false });
+    const r = await executerOmbre(m.deps, CHAINE);
+    assert.equal(m.lectures.length, 0);
+    assert.equal(r.comptes.sousraison_piece_jointe_inattendue_non_tentee_lecture_coupee, 1);
+    assert.deepEqual(m.f.simulations.map((x) => x.exclusionDure), ['pieces_rattachees']);
+  });
+
+  it('plafonds de l\'ombre : 12 fils, 12 lectures (le plafond de 10 du passage n\'affame plus l\'exécution)', async () => {
+    const m = monter({ ids: Array.from({ length: 12 }, (_, i) => `q${i}`) });
+    const r = await executerOmbre(m.deps, { jours: 30, max: 12, maxSimulations: 12, source: 'rattrapage' });
+    assert.equal(r.comptes.pieces_appels, 12, JSON.stringify(r.comptes));
+    assert.equal(r.comptes.pieces_non_lues_plafond, undefined);
+  });
+
+  it('durée de lecture comptée par simulation : 3 minutes par lecture, deux fils, deux lectures (jamais `budget`)', async () => {
+    mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-11-10T10:00:00Z') });
+    try {
+      const m = monter({ ids: ['t1', 't2'], tic: 3 * 60_000 });
+      const r = await executerOmbre(m.deps, { jours: 30, max: 2, maxSimulations: 2, source: 'rattrapage' });
+      assert.equal(r.comptes.pieces_appels, 2, JSON.stringify(r.comptes));
+      assert.equal(r.comptes.pieces_non_lues_budget, undefined);
+    } finally {
+      mock.timers.reset();
+    }
+  });
+});

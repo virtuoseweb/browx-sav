@@ -71,19 +71,32 @@ export function admissibles(entree: Entree, faits: FaitsReprise | undefined, val
   const envoyes = recours ? [...entree.historiqueEnvois.map((h) => h.modele), ...(entree.fil.modeleDejaEnvoye === null ? [] : [entree.fil.modeleDejaEnvoye])] : [];
   // Moteur partout (2026-11-23) : après une levée, seules les fiches de cette levée ; sans levée, jamais elles. Derrière une pièce non demandée lue
   // neutre (`pieceNeutre`), seuls les codes que la pièce laisse passer (core/route/pieces.ts vetoPieceNonDemandee, G4 : la pièce ne choisit jamais).
+  return catalogue.filter((f) => bloqueurFiche(entree, faits, valides, ombre, f, recours, envoyes) === null);
+}
+
+// Recours-6 (2026-11-24) : en recours, `aucun_numero` d'une fiche qui ne DEMANDE rien (rôle autre que `question`) se lit sur les seuls n° de commande
+// (retenu, faible, stricts) : un nombre non ancré (téléphone, code postal, montant) n'empêche plus une réponse d'information, qui ne révèle rien d'une
+// commande (une identité douteuse restreint déjà la liste aux fiches sans donnée de commande, core/recours.ts). Une fiche qui demande le n° (T23, T36,
+// T116) garde le fait entier : jamais redemander un n° que la cliente a peut-être écrit.
+const aucunNumeroDeCommande = (f: FaitsReprise): boolean => f.numeroRetenu === null && !f.numeroFaible && f.numerosStricts === 0;
+
+// Premier filtre qui écarte la fiche (null : admissible). Une seule source pour la liste et pour la raison d'une liste vide (core/recours.ts raisonDuVide).
+export function bloqueurFiche(entree: Entree, faits: FaitsReprise, valides: ReadonlySet<string>, ombre: boolean, f: FicheModele, recours = false,
+  envoyes: readonly string[] = recours ? [...entree.historiqueEnvois.map((h) => h.modele), ...(entree.fil.modeleDejaEnvoye === null ? [] : [entree.fil.modeleDejaEnvoye])] : []): string | null {
   const levee = typeof faits.levee === 'string' ? faits.levee : null;
   const pieces = entree.pieces;
-  return catalogue.filter((f) =>
-    (levee === null ? f.levees === undefined : (f.levees ?? []).some((l) => l === levee)) &&
-    (faits.pieceNeutre !== true || (pieces !== undefined && vetoPieceNonDemandee(pieces, f.code) === null)) &&
-    f.atteignable &&
-    f.etapesEntree.includes('initiale') &&
-    f.intentions.includes(faits.intention) &&
-    f.operations.length === 0 &&
-    fichesSourcees(f) &&
-    (ombre || valides.has(f.code)) &&
-    (recours ? !memeModele(f.code, envoyes) : true) &&
-    f.conditions.every((c) => (recours && GENRE_CONDITION[c] === 'prudence') || conditionVraie(c, entree, faits)));
+  if (!f.intentions.includes(faits.intention)) return 'intention';
+  if (!f.atteignable || !f.etapesEntree.includes('initiale') || f.operations.length > 0 || !fichesSourcees(f)) return 'inatteignable';
+  if (!(levee === null ? f.levees === undefined : (f.levees ?? []).some((l) => l === levee))) return 'levee';
+  if (!(faits.pieceNeutre !== true || (pieces !== undefined && vetoPieceNonDemandee(pieces, f.code) === null))) return 'piece';
+  if (!(ombre || valides.has(f.code))) return 'non_validee';
+  if (recours && memeModele(f.code, envoyes)) return 'deja_envoye';
+  for (const c of f.conditions) {
+    if (recours && GENRE_CONDITION[c] === 'prudence') continue;
+    const vraie = recours && c === 'aucun_numero' && f.role !== 'question' ? aucunNumeroDeCommande(faits) : conditionVraie(c, entree, faits);
+    if (!vraie) return `condition_${c}`;
+  }
+  return null;
 }
 
 export interface ChoixMoteur {

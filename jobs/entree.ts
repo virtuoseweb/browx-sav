@@ -272,6 +272,9 @@ export interface FilAnalyse {
   // d'une réponse sans pièce qui cite l'ancien message (« [image: nom] », objet « Re: Photo nom »). Absent : faux.
   pieceDansLeFil?: boolean;
   piecesDecrites?: DescriptionPiece[]; // pièces de l'unité, sans leur nom (lecture des pièces par l'IA) ; absent : aucune décrite
+  // PIECES-RECOURS-OUVERTES (2026-11-24) : images en ligne de l'unité au-dessus du seuil R12 d (PIECE_MIN_KO), décrites pour la seule lecture demandée par
+  // le recours en ombre (jobs/passage.ts routerAvecPieces, REGLE_LECTURE_RECOURS) ; jamais lues par G4 ni par une pièce demandée. Absent : aucune.
+  piecesEnLigneDecrites?: DescriptionPiece[];
   exclusion: Exclusion | null;
   formulaireIllisible: boolean;
   formulaireNonConforme: boolean;
@@ -603,6 +606,9 @@ export function analyserFil(fil: FilGmail, boite: string, nos: NosEnvois = SANS_
       // Pièces de l'unité décrites pour leur lecture par l'IA (core/lecture-pieces.ts), en mémoire seulement : jamais le nom du fichier.
       // Les images intégrées au corps (en ligne) ne sont pas décrites pour la lecture par l'IA : leur taille va à imagesEnLigneKo (R12 d).
       piecesDecrites: unite.flatMap((m) => (m.pieces ?? []).filter((p) => !p.enLigne).map((p) => ({
+        messageId: m.id, cle: p.cle, type: p.type, taille: p.taille, attachmentId: p.attachmentId, emailJoint: p.emailJoint,
+      }))),
+      piecesEnLigneDecrites: unite.flatMap((m) => (m.pieces ?? []).filter((p) => p.enLigne && p.type.startsWith('image/') && tailleEnLigneKo(p) > PIECE_MIN_KO).map((p) => ({
         messageId: m.id, cle: p.cle, type: p.type, taille: p.taille, attachmentId: p.attachmentId, emailJoint: p.emailJoint,
       }))),
       exclusion,

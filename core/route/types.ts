@@ -428,6 +428,9 @@ export interface FaitsReprise {
 
 export interface Diagnostic {
   etape: string; // dernière étape de la chaîne atteinte
+  // Pièce non demandée lue neutre sur une exception née avant le constat (lot des pièces, ombre) : les faits relus par le recours la portent
+  // (FaitsReprise.pieceNeutre, core/recours.ts relireLectures), pour que admissibles garde le filtre des codes par la pièce.
+  pieceNeutre?: boolean;
   sansClassifieur: boolean; // décidé avant toute lecture de A ou B
   numerosStricts: string[];
   numeroRetenu: string | null;

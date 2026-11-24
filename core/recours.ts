@@ -14,7 +14,7 @@ import { contenuUtilisateur, executerStructure } from './classifieurs.ts';
 import type { ResultatStructure } from './classifieurs.ts';
 import type { ClassifierClient, ClassifyOptions } from './classify.ts';
 import { exclusionDure, INTENTIONS_SANS_ARGENT, resteHorsArgentConditionnel } from './exclusions-dures.ts';
-import { admissibles, citationAncree, CONFIANCE_REQUISE, CONFIANCES, MODELE_MOTEUR, variablesDe } from './moteur.ts';
+import { admissibles, bloqueurFiche, citationAncree, CONFIANCE_REQUISE, CONFIANCES, MODELE_MOTEUR, variablesDe } from './moteur.ts';
 import type { Confiance } from './moteur.ts';
 import { CATALOGUE, modeleDeFiche } from './route/catalogue.ts';
 import { lire, vetosFaq } from './route/lexiques.ts';
@@ -28,7 +28,10 @@ import { PLAFOND_APPELS_PASSAGE } from './sous-categorie.ts';
 // une annulation, une rétractation ou le suivi d'un retour ne sont plus exclus (fiches T110 à T116 sur les faits ; T10 à T12 sous la levée
 // `argent_conditionnel` du routeur) ; le renvoi n'est jamais proposé à qui écrit un mot d'argent. recours-5 (2026-11-23) : sous urgence R9, une annulation
 // d'une commande pas encore partie reçoit l'accusé T112 (urgenceRecours) ; une action accompagnée d'un code rend ce code ; le dossier reste urgent.
-export const VERSION_RECOURS = 'recours-5';
+// recours-6 (2026-11-24) : faits relus lecture par lecture pour une exception née avant leur lecture (relireLectures) ; `aucun_numero` lu sur les seuls
+// n° de commande pour une fiche qui ne demande rien ; fiche sans valeur de variable écartée avant l'appel ; confiance `moyenne` admise pour un modèle
+// d'information (confianceAdmise) ; compteurs par raison (recours_sans_faits_*, recours_vide_*, recours_refus_confiance_*).
+export const VERSION_RECOURS = 'recours-6';
 // Même modèle que le moteur (aucun identifiant nouveau) ; coût d'un appel calculé par core/prix-claude.ts sur l'usage réel (journal appels_ia, usage `recours`).
 export const MODELE_RECOURS = MODELE_MOTEUR;
 // Plafond par exécution : celui du moteur et de la sous-catégorie (chaîne : 20 ; un rattrapage le relève à son nombre de simulations).
@@ -109,27 +112,90 @@ export function listeRecours(entree: Entree, faits: FaitsReprise, valides: Reado
   for (const intention of intentions) {
     const f = { ...faits, intention };
     for (const fiche of admissibles(entree, f, valides, ombre, catalogue, true)) {
-      if (vus.has(fiche.code) || (identiteDouteuse(faits) && !sansDonneeDeCommande(fiche)) || (sousUrgence && !CODES_SOUS_URGENCE.includes(fiche.code))) continue;
+      if (vus.has(fiche.code) || bloqueurRecours(entree, faits, f, fiche, sousUrgence) !== null) continue;
       vus.add(fiche.code);
       r.push({ fiche, intention, faits: f });
     }
   }
   return r;
 }
+// Filtres propres au recours, après ceux du catalogue. Recours-6 : une fiche dont une variable n'a pas de valeur (variablesDe, la même lecture qu'au
+// choix) sort AVANT l'appel ; sinon l'IA la choisissait et le choix était refusé après un appel payé (`recours_refus_variable_absente`).
+function bloqueurRecours(entree: Entree, faits: FaitsReprise, f: FaitsReprise, fiche: FicheModele, sousUrgence: boolean): string | null {
+  if (identiteDouteuse(faits) && !sansDonneeDeCommande(fiche)) return 'identite_douteuse';
+  if (sousUrgence && !CODES_SOUS_URGENCE.includes(fiche.code)) return 'sous_urgence';
+  const v = variablesDe(fiche, entree, f);
+  return v.absente === null ? null : `variable_${v.absente}`;
+}
+// Raison d'une liste vide (recours-6, compteur `recours_vide_<raison>`) : urgence fermée, aucune fiche pour les intentions lues, ou le filtre qui écarte le
+// plus de fiches de ces intentions (à égalité, le premier rencontré), dans l'ordre du catalogue puis du recours.
+export function raisonDuVide(entree: Entree, faits: FaitsReprise, valides: ReadonlySet<string>, ombre: boolean, urgente: boolean | UrgenceRecours, catalogue: readonly FicheModele[] = CATALOGUE): string {
+  if (urgente === true || urgente === 'fermee') return 'urgence';
+  const intentions = [...new Set([faits.intention, ...[entree.B, entree.A].filter((c) => c !== null).map((c) => c!.intention)])];
+  const comptes = new Map<string, number>();
+  for (const intention of intentions) {
+    const f = { ...faits, intention };
+    for (const fiche of catalogue) {
+      if (!fiche.intentions.includes(intention)) continue;
+      const b = bloqueurFiche(entree, f, valides, ombre, fiche, true) ?? bloqueurRecours(entree, faits, f, fiche, urgente === 'annulation');
+      if (b !== null) comptes.set(b, (comptes.get(b) ?? 0) + 1);
+    }
+  }
+  if (comptes.size === 0) return `aucune_fiche_${[...intentions].sort().join('_')}`;
+  return [...comptes.entries()].reduce((a, b) => (b[1] > a[1] ? b : a))[0];
+}
 
-// Message mêlé : chaque lecture (A, puis B) routée seule, sans `mixed`, avec le constat demandé ; une demande qui ne rend pas d'exception à faits ne
-// donne rien (le routeur la traite déjà seule, ou elle naît avant la lecture des faits).
-export function faitsDesDemandes(entree: Entree): FaitsReprise[] {
-  const r: FaitsReprise[] = [];
+// Relecture (recours-6, 2026-11-24, « recours_sans_faits » 65 au quatrième rejeu) : une exception née AVANT la lecture des faits (core/route.ts, avant
+// constatPret : désaccord de A et B, précision demandée par un seul, deux manques menant à T9 puis refusés, catégorie du formulaire incompatible, n° du
+// schéma en écart avec l'extracteur) n'a aucun fait. Chaque lecture (A, puis B) est alors routée SEULE par le vrai routeur (A = B = cette lecture, sans
+// `mixed`, sans précision demandée, constat demandé) : les faits sont ceux que le routeur LIT (commande, expédition, texte), jamais devinés ; une commande
+// introuvable ne donne que les fiches sans commande. L'union des listes des deux intentions est ouverte (listeRecours lit A et B), l'IA choisit ou rend
+// la main. Restent sans faits, chacun compté : preuve invalide, consigne, intention inconnue, langue, deux n°, et tout motif hors de cette liste.
+export const MOTIFS_RELUS: ReadonlySet<string> = new Set([
+  'divergence_ab', 'divergence_non_joignable', 'divergence_livre_non_recu', 'precision_divergente', 'manques_differents', 'manques_differents_livre_non_recu',
+  'veto_t9_livre_non_recu', 'categorie_incompatible', 'divergence_numero_ab', 'ecart_numero_schema_code', 'mixed',
+]);
+// Exceptions de la demande de précision (étape t9, core/route.ts demanderPrecision) : la T9 refusée ne change aucun fait, la relecture sans précision les lit.
+export const ETAPES_RELUES: ReadonlySet<string> = new Set(['t9']);
+export const relisible = (s: Sortie): boolean => MOTIFS_RELUS.has(s.motif) || ETAPES_RELUES.has(s.diagnostic.etape ?? '');
+const MOTIFS_NUMERO: ReadonlySet<string> = new Set(['divergence_numero_ab', 'ecart_numero_schema_code']);
+
+// Une lecture routée seule. N° en écart (divergence_numero_ab, ecart_numero_schema_code) : le n° du schéma est retiré, puis, si l'extracteur strict du
+// routeur en retient exactement un (R5 : « l'extracteur strict décide seul du n° d'action »), la lecture porte celui-là. Catégorie incompatible : la
+// catégorie déclarée est retirée pour cette lecture seulement (le texte et la lecture de A ou B décident ; docs/decisions-delegation.md, recours-6).
+function routerLecture(entree: Entree, c: NonNullable<Entree['A']>, motif: string): Sortie {
+  const lu = { ...c, mixed: false, precisionRequise: null };
+  const base: Entree = { ...entree, constatRecours: true, ...(motif === 'categorie_incompatible' ? { categorie: null } : {}) };
+  if (!MOTIFS_NUMERO.has(motif)) return router({ ...base, A: lu, B: { ...lu } });
+  const sans = { ...lu, numero: null };
+  const s = router({ ...base, A: sans, B: { ...sans } });
+  const stricts = s.diagnostic.numerosStricts;
+  if (s.motif !== 'ecart_numero_schema_code' || stricts.length !== 1) return s;
+  const avec = { ...lu, numero: stricts[0]! };
+  return router({ ...base, A: avec, B: { ...avec } });
+}
+export interface Relecture {
+  faits: FaitsReprise[];
+  // Issue de chaque lecture sans faits (motif de sa sortie, ou `modele` quand la lecture seule rend un modèle) : compteurs du prochain rejeu.
+  sansFaits: string[];
+}
+// Message mêlé, et relecture : chaque lecture (A, puis B) routée seule ; une lecture qui rend une exception à faits donne ses faits.
+// Pièce lue neutre sur l'exception d'origine (Diagnostic.pieceNeutre, contrat du lot des pièces) : recopiée dans chaque fait relu, sinon admissibles ne
+// filtrerait plus les codes par la pièce (une photo qui contredit le modèle).
+export function relireLectures(entree: Entree, motif: string, pieceNeutre = false): Relecture {
+  const r: Relecture = { faits: [], sansFaits: [] };
+  const vues = new Set<string>();
   for (const c of [entree.A, entree.B]) {
-    if (c === null || r.some((f) => f.intention === c.intention)) continue;
-    const lu = { ...c, mixed: false };
-    const s = router({ ...entree, A: lu, B: { ...lu }, constatRecours: true });
+    if (c === null || vues.has(c.intention)) continue;
+    vues.add(c.intention);
+    const s = routerLecture(entree, c, motif);
     const f = s.route === 'exception' ? faitsPourRecours(s) : null;
-    if (f !== null) r.push(f);
+    if (f !== null) r.faits.push(pieceNeutre ? { ...f, pieceNeutre: true } : f);
+    else r.sansFaits.push(s.route === 'exception' ? s.motif : `modele_${s.codeMessage ?? s.route}`);
   }
   return r;
 }
+export const faitsDesDemandes = (entree: Entree): FaitsReprise[] => relireLectures(entree, 'mixed').faits;
 const unir = (listes: FicheRecours[][]): FicheRecours[] => {
   const vus = new Set<string>();
   return listes.flat().filter((x) => (vus.has(x.fiche.code) ? false : (vus.add(x.fiche.code), true)));
@@ -273,6 +339,18 @@ export interface ParametresRecours {
 // Le moteur a déjà appelé l'IA pour ce message (un appel au plus par message) ; seule sa liste vide laisse place au recours.
 // Étapes où le recours a DÉCIDÉ (un modèle, une action, l'équipe avec sa raison) : la voie C n'est alors pas tentée (préséance base, recours, voie C,
 // jobs/passage.ts). Un refus, une erreur ou une sortie inchangée ne sont pas des décisions.
+// Seuil de confiance du recours (recours-6, 2026-11-24 ; docs/decisions-delegation.md) : 28 refus de confiance sur environ 45 appels au quatrième rejeu.
+// `haute` reste exigée pour toute action (avec ou sans code), pour une remise à l'équipe (elle coupe la voie C : DECISIONS_RECOURS), pour un modèle
+// d'argent (T110 à T116 : accusés et modalités de remboursement, d'annulation, de retour) et pour un modèle appris (A<n>, pas encore mesuré). `moyenne`
+// suffit pour un modèle ou une fusion de modèles d'INFORMATION du catalogue : sans action, sans argent, en ombre, chacun sous ses conditions de fait et
+// une citation ancrée. `basse` : toujours refusée. Le moteur garde `haute` seule (CONFIANCE_REQUISE, partagé avec le juge).
+export const CODES_ARGENT_RECOURS: readonly string[] = ['T110', 'T111', 'T112', 'T113', 'T114', 'T115', 'T116'];
+export function confianceAdmise(decision: SortieRecours['decision'], fiches: readonly FicheRecours[], confiance: unknown): boolean {
+  if (confiance === CONFIANCE_REQUISE) return true;
+  if (confiance !== 'moyenne' || (decision !== 'modele' && decision !== 'fusion') || fiches.length === 0) return false;
+  return fiches.every((x) => !CODES_ARGENT_RECOURS.includes(x.fiche.code) && !/^A\d{1,6}$/.test(x.fiche.code));
+}
+
 export const DECISIONS_RECOURS: ReadonlySet<string> = new Set(['recours_modele', 'recours_action', 'recours_equipe']);
 export const etapeOuverteAuRecours = (etape: string | undefined): boolean => etape === undefined || !etape.startsWith('moteur_') || etape === 'moteur_aucun_admissible';
 
@@ -291,11 +369,23 @@ export async function deciderRecours(p: ParametresRecours): Promise<Sortie> {
   }
   // Message mêlé (exception `mixed`, rendue avant toute lecture de faits) : chaque demande est routée seule (règle de fusionDeDeuxDemandes,
   // core/route.ts), et les faits de chacune ouvrent sa liste. Sinon : les faits de l'exception.
-  const demandes = sortie.motif === 'mixed' ? faitsDesDemandes(entree) : [faitsPourRecours(sortie)].filter((f): f is FaitsReprise => f !== null);
+  // Recours-6 : une exception née avant la lecture des faits (MOTIFS_RELUS, ETAPES_RELUES) est relue lecture par lecture (relireLectures).
+  const propres = faitsPourRecours(sortie);
+  const relecture = sortie.motif === 'mixed' || (propres === null && relisible(sortie)) ? relireLectures(entree, sortie.motif, sortie.diagnostic.pieceNeutre === true) : null;
+  const demandes = relecture !== null ? relecture.faits : [propres].filter((f): f is FaitsReprise => f !== null);
   const faits = demandes[0];
   if (faits === undefined) {
     p.compter('recours_sans_faits');
+    // Une clé par cas : motif non relu (`motif_<motif>`), ou issue de chaque lecture relue sans faits (`relue_<motif de sa sortie>`, `relue_modele`).
+    if (relecture === null) p.compter(`recours_sans_faits_motif_${sortie.motif}`);
+    else for (const x of relecture.sansFaits.length === 0 ? ['aucune_lecture'] : relecture.sansFaits) p.compter(`recours_sans_faits_relue_${x}`);
     return sortie;
+  }
+  if (relecture !== null && sortie.motif !== 'mixed') {
+    p.compter('recours_faits_relus');
+    // Une lecture seule qui rend un modèle n'a pas de faits : son intention entre dans la liste par listeRecours (faits de l'autre lecture), son modèle
+    // du routeur n'y entre pas (suite RECOURS-RELUE-MODELE de tasks/todo.md) ; compté pour le prochain rejeu.
+    for (const x of relecture.sansFaits) p.compter(`recours_relue_sans_faits_${x}`);
   }
   if ((p.motifsSouples ?? []).length > 0 && !(p.motifsSouples ?? []).includes(sortie.motif)) {
     p.compter('recours_motif_souple');
@@ -319,6 +409,8 @@ export async function deciderRecours(p: ParametresRecours): Promise<Sortie> {
   const actions = argentNomme ? [] : [...new Set(demandes.flatMap((f) => actionsAdmissibles(entree, f)))].filter((a) => !(argentEcrit && a === 'renvoi'));
   if (liste.length === 0 && actions.length === 0) {
     p.compter('recours_aucun_admissible');
+    // Recours-6 : la raison du vide, lue sur la première demande (urgence, aucune fiche pour les intentions lues, ou le filtre qui écarte le plus de fiches).
+    p.compter(`recours_vide_${argentNomme && ouvertes.length === 0 ? 'argent' : raisonDuVide(entree, ouvertes[0]!, p.valides, p.ombre, urgenceRecours(sortie, entree, ouvertes[0]!), catalogue)}`);
     return sortie;
   }
   if (!recoursPossible(budget)) {
@@ -329,7 +421,7 @@ export async function deciderRecours(p: ParametresRecours): Promise<Sortie> {
   p.compter('appels_recours');
   let r: ResultatStructure<SortieRecours>;
   try {
-    r = await p.choisir({ message: p.message, dossier: dossierEnCodes(entree, sortie, faits), liste, actions });
+    r = await p.choisir({ message: p.message, dossier: [...dossierEnCodes(entree, sortie, faits), ...(relecture !== null && sortie.motif !== 'mixed' ? ['faits_relus: lecture_seule_de_A_et_de_B'] : [])], liste, actions });
   } catch {
     r = { ok: false, modele: MODELE_RECOURS, erreur: { motif: 'api', detail: 'exception', transitoire: true, fatale: false }, usage: { inputTokens: 0, outputTokens: 0, cacheCreationTokens: 0, cacheReadTokens: 0 } };
   }
@@ -364,7 +456,11 @@ export async function deciderRecours(p: ParametresRecours): Promise<Sortie> {
         : c.decision === 'action' ? fiches.length <= 1 && (actions as readonly string[]).includes(c.action) && c.raison_equipe === AUCUNE
           : fiches.length === 0 && c.action === AUCUNE && c.raison_equipe !== AUCUNE;
   if (!coherente) return refus('hors_liste', true);
-  if (c.confiance !== CONFIANCE_REQUISE) return refus('confiance', true);
+  if (!confianceAdmise(c.decision, fiches, c.confiance)) {
+    p.compter(`recours_refus_confiance_${c.decision}_${String(c.confiance)}`);
+    return refus('confiance', true);
+  }
+  if (c.confiance !== CONFIANCE_REQUISE) p.compter(`recours_confiance_${String(c.confiance)}_${c.decision}`);
   noterRefus(budget, false);
   if (c.decision === 'equipe') {
     p.compter('recours_equipe');

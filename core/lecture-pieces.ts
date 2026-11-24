@@ -28,6 +28,10 @@ export const PIECES_MAX_PAR_FIL = 5;
 export const PIECES_MAX_PAR_PASSAGE = 10;
 export const DELAI_APPEL_MS = 30_000;
 export const BUDGET_PASSAGE_MS = 2 * 60_000;
+// PIECES-RECOURS-OUVERTES (2026-11-24) : l'ombre garde UN budget pour toute une exécution (jobs/ombre-humain.ts) ; avec le plafond et la durée du passage,
+// un rejeu complet était affamé après 10 appels ou 2 minutes (ref4 : 3 pièces non lues `budget`). Ombre : plafond par exécution ci-dessous, durée
+// BUDGET_PASSAGE_MS remise à zéro à chaque simulation (une simulation vaut un passage). L'arrêt sur erreur fatale reste partagé. Main : inchangé.
+export const PIECES_MAX_PAR_EXECUTION_OMBRE = 100;
 export const PDF_JETONS_MAX = 20_000;
 export { CLE_LECTURE_PIECES, lectureOuverte } from './route/pieces.ts';
 

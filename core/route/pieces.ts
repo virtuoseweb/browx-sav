@@ -69,6 +69,9 @@ export type RaisonNonLue = (typeof RAISONS_NON_LUE)[number];
 export interface LecturePieces {
   lues: PieceLue[];
   nonLue: RaisonNonLue | null;
+  // PIECES-RECOURS-OUVERTES (2026-11-24, ombre seule) : vrai quand la lecture demandée pour le recours (REGLE_LECTURE_RECOURS) a aussi lu les images
+  // en ligne de l'unité au-dessus du seuil R12 d (capture collée, logo lourd). Absent : aucune image en ligne lue, une image en ligne lourde reste fermée.
+  enLigneIncluses?: boolean;
 }
 
 // Ce que le flux a demandé, déduit de l'état du fil (jamais des classifieurs ni du contenu d'une pièce : le type d'une pièce ne se connaît qu'après

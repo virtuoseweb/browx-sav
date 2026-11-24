@@ -31,6 +31,11 @@ describe('recours ouvert : seul le constat s\'ajoute, sur une exception', () => 
     for (const c of tous) {
       const s = json(router({ ...c.entree, constatRecours: true }));
       const { constatRecours, ...diag } = s.diagnostic;
+      // PIECES-RECOURS-OUVERTES : recours posé, une pièce non demandée jamais lue porte sa raison (mesure de l'ombre), sur piece_jointe_inattendue seule.
+      if (typeof diag.sousRaisonPieces === 'string' && diag.sousRaisonPieces.startsWith('non_tentee_')) {
+        assert.equal(s.motif, 'piece_jointe_inattendue', c.nom);
+        delete diag.sousRaisonPieces;
+      }
       assert.deepStrictEqual({ ...s, diagnostic: diag }, c.sortie, c.nom);
       if (constatRecours !== undefined) {
         poses += 1;

@@ -26,7 +26,7 @@ import type { DepotRedaction } from '../core/redaction.ts';
 import type { FicheModele } from '../core/route/catalogue.ts';
 import { appelsRedactionDuJour, depotRedaction, fichesApprises, lireReglagesRedaction, purgerRedactions, tablesRedactionPresentes } from '../store/redactions.ts';
 import type { ResultatStructure } from '../core/classifieurs.ts';
-import { budgetNeuf } from '../core/lecture-pieces.ts';
+import { budgetNeuf, PIECES_MAX_PAR_EXECUTION_OMBRE } from '../core/lecture-pieces.ts';
 import type { AppelPiece } from '../core/lecture-pieces.ts';
 import type { CodesPiece } from '../core/route/pieces.ts';
 import type { Entree, Sortie } from '../core/route/types.ts';
@@ -612,6 +612,8 @@ async function executerOmbreVerrouillee(d: DepsOmbre, o: OptionsResolues, sortie
           ...(base.montantsDeCommande === undefined ? {} : { montants: { lire: base.montantsDeCommande, budget: budgetMontants, compter: compterMontants } }) });
         const t = new Date(Math.max(...rang.fil.messages.map((m) => m.date)));
         const sourcesDuRang = Number.isFinite(t.getTime()) ? sourcesALaDate(base, t, (cs) => d.lireObservations(cs), (m) => masques.add(m)) : base;
+        // PIECES-RECOURS-OUVERTES : durée de lecture des pièces comptée par simulation (le plafond d'appels et l'arrêt restent ceux de l'exécution).
+        budgetPieces.debutMs = null;
         const r = await executerPassage(sourcesOmbre(sourcesDuRang, [cible], reponses, rang), stockage, {
           boite: d.boite, maintenant, curseur: null, passageId, passage: creneauParis(maintenant), versionRouteur: versionOmbre, mode: 'ombre',
           modesFlux: {}, rejeu: 1, plafond: 1, journal: d.journal, etatSimule: precedent, faitsLus: (filId, lus) => faitsLus.set(filId, lus),
@@ -619,7 +621,7 @@ async function executerOmbreVerrouillee(d: DepsOmbre, o: OptionsResolues, sortie
           // Mêmes réglages de décision que le passage (R10B-OMBRE-REGLAGE) ; `moteur_envoi` ne change que la date d'envoi, que l'ombre ne pose jamais (moteur `ombre`, sans `envoi`).
           ...(reglages === undefined ? {} : parametresDesReglages(reglages)),
           lecturePieces: {
-            active: piecesActives, cache: cachePieces, budget: budgetPieces, ...(ecrirePiece ? { ecrireAppel: (a: AppelPiece) => ecrirePiece(a, passageId) } : {}),
+            active: piecesActives, cache: cachePieces, budget: budgetPieces, plafond: PIECES_MAX_PAR_EXECUTION_OMBRE, ...(ecrirePiece ? { ecrireAppel: (a: AppelPiece) => ecrirePiece(a, passageId) } : {}),
           },
           ...(compteurDeBase === null || clientBase === undefined ? {} : {
             // Rend vrai quand la base a proposé une réponse (issue `ok`) : préséance base, recours, voie C (jobs/passage.ts).

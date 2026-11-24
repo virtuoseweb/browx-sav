@@ -95,10 +95,14 @@ const MOTIFS_PIECES = new Set(['pieces_rattachees', 'piece_jointe_inattendue', '
 // incertain, produit en main : vetoPieceSansCode) ; (3) aucune image en ligne au-dessus du seuil R12 d (jamais lue) ; (4) faits marqués `pieceNeutre`
 // (le recours ne garde alors que les codes que la pièce laisse passer : core/moteur.ts admissibles) ; (5) motif du routeur hors pièces, sauf la pièce
 // non demandée elle-même. Le recours seul : la voie C garde son exclusion (core/redaction.ts, `piece_ou_levee`).
+// PIECES-RECOURS-OUVERTES (2026-11-24, ombre seule) : (3) une image en ligne lourde ne ferme plus si la lecture du recours l'a lue (enLigneIncluses) ;
+// (4) sans aucun fait (exception d'avant le constat), le marqueur du diagnostic `pieceNeutre` tient lieu de marqueur ; dès qu'un fait existe, c'est lui
+// qui doit le porter (le moteur ne filtre les codes par la pièce que sur le fait).
 export function pieceLueSansObjet(e: Readonly<Entree>, s: Readonly<Sortie>): boolean {
   const faits = s.diagnostic.reprise ?? s.diagnostic.constatRecours;
+  const marque = faits === undefined ? s.diagnostic.pieceNeutre === true : faits.pieceNeutre === true;
   return (s.motif === 'piece_jointe_inattendue' || !MOTIFS_PIECES.has(s.motif)) && contexteDesPieces(e) === null && e.pieces !== undefined &&
-    vetoPieceSansCode(e.pieces) === null && !e.imagesEnLigneKo.some((ko) => ko > PIECE_EN_LIGNE_KO) && faits?.pieceNeutre === true;
+    vetoPieceSansCode(e.pieces) === null && (e.pieces.enLigneIncluses === true || !e.imagesEnLigneKo.some((ko) => ko > PIECE_EN_LIGNE_KO)) && marque;
 }
 
 export interface EntreeExclusionDure {
