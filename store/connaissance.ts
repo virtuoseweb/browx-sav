@@ -19,6 +19,7 @@ import {
 import type { PositionGeste } from './connaissance-reglages.ts';
 import { CLES_PLAFONDS_BASE, plafondBaseDeValeur } from '../core/gestes-positions.ts';
 import type { CandidateBase, DepotBase } from '../core/connaissance-reponse.ts';
+import type { FicheGenerale } from '../core/connaissance-generales.ts';
 import type { UsageClassifieur } from '../core/classifieurs.ts';
 import { requetePlanifierEnvoi, violationUnique } from './db.ts';
 import type { Db, LigneEnvoi } from './db.ts';
@@ -160,9 +161,12 @@ export async function lireQuestion(db: Pick<Db, 'select'>, id: number): Promise<
 
 // États des candidates par jeu (§5.4, décision 2) : `confirme` = vérifiées, plus les fiches Shopify À vérifier jamais modifiées par l'équipe (texte
 // publié par Brow.X) ; jamais une recherche web non vérifiée. `auto` = vérifiées seules.
-export interface DemandeCandidates { mots: readonly string[]; produitIds: readonly number[]; jeu: JeuReponse; limite?: number }
+// `ombre` (2026-11-24, posé par core/connaissance-reponse.ts traiterParLaBase au seul chemin `ombre`, jeu `confirme`) : les informations de l'équipe
+// « À vérifier » (origine `equipe`, dont les fiches générales semées par semerFichesGenerales) sont candidates en plus, pour être lues et mesurées en
+// ombre ; jamais en passage, dans l'application, ni pour le jeu `auto` ; jamais une recherche web (injection indirecte possible).
+export interface DemandeCandidates { mots: readonly string[]; produitIds: readonly number[]; jeu: JeuReponse; limite?: number; ombre?: boolean }
 
-const admissibleCandidate = (jeu: JeuReponse): SQL => and(
+const admissibleCandidate = (jeu: JeuReponse, ombre = false): SQL => and(
   eq(connaissanceEntrees.sensible, false),
   sql`${connaissanceEntrees.etat} <> 'ecartee'`,
   isNull(connaissanceEntrees.produitRetireLe),
@@ -171,7 +175,9 @@ const admissibleCandidate = (jeu: JeuReponse): SQL => and(
   jeu === 'auto'
     ? eq(connaissanceEntrees.etat, 'verifiee')
     // Fiche changée dans Shopify sans être relue (écartée puis rétablie) : son texte n'est plus celui que Brow.X publie, jamais candidate.
-    : sql`(${connaissanceEntrees.etat} = 'verifiee' or (${connaissanceEntrees.etat} = 'proposee' and ${connaissanceEntrees.origine} = 'fiche_shopify' and not ${connaissanceEntrees.modifieeParEquipe} and ${connaissanceEntrees.ficheChangeeLe} is null))`,
+    : ombre
+      ? sql`(${connaissanceEntrees.etat} = 'verifiee' or (${connaissanceEntrees.etat} = 'proposee' and ${connaissanceEntrees.origine} = 'fiche_shopify' and not ${connaissanceEntrees.modifieeParEquipe} and ${connaissanceEntrees.ficheChangeeLe} is null) or (${connaissanceEntrees.etat} = 'proposee' and ${connaissanceEntrees.origine} = 'equipe'))`
+      : sql`(${connaissanceEntrees.etat} = 'verifiee' or (${connaissanceEntrees.etat} = 'proposee' and ${connaissanceEntrees.origine} = 'fiche_shopify' and not ${connaissanceEntrees.modifieeParEquipe} and ${connaissanceEntrees.ficheChangeeLe} is null))`,
 )!;
 
 // Parmi ces ids, ceux qui sont encore candidats pour ce jeu (même règle que `candidates`) : relecture d'une réponse déjà prête (lot K6).
@@ -192,7 +198,7 @@ export async function informationsRelues(db: Pick<Db, 'select'>, ids: readonly n
 // Au plus 8 candidates, choisies par le code : d'abord les produits nommés, puis la recherche plein texte classée par rang. Texte complet.
 export async function candidates(db: Pick<Db, 'select'>, d: DemandeCandidates): Promise<Information[]> {
   const limite = Math.min(d.limite ?? 8, 8);
-  const base = admissibleCandidate(d.jeu);
+  const base = admissibleCandidate(d.jeu, d.jeu === 'confirme' && d.ombre === true);
   const nommes = d.produitIds.length === 0 ? [] : await db.select().from(connaissanceEntrees)
     .where(and(base, inArray(connaissanceEntrees.produitId, [...d.produitIds]))).orderBy(desc(connaissanceEntrees.modifieLe)).limit(limite);
   const requete = requeteMots(d.mots);
@@ -293,6 +299,23 @@ export async function creerInformation(db: Db, n: NouvelleInformation): Promise<
     }
     return e!;
   });
+}
+
+// Semis des fiches générales (core/connaissance-generales.ts, 2026-11-24) : chacune créée par creerInformation (contrôles refaits, version 1, `sensible`
+// calculé), origine `equipe`, auteur `service`, donc « À vérifier ». Idempotent : une fiche dont la question existe déjà en origine `equipe`, dans
+// n'importe quel état (vérifiée, modifiée, écartée par l'équipe), n'est jamais recréée ni réécrite. Écrit seulement connaissance_entrees et
+// connaissance_versions ; aucun appel externe. Lancé par jobs/connaissance-generales.ts.
+export async function semerFichesGenerales(db: Db, fiches: readonly FicheGenerale[]): Promise<{ creees: number; existantes: number }> {
+  let creees = 0;
+  let existantes = 0;
+  for (const f of fiches) {
+    const [deja] = await db.select({ id: connaissanceEntrees.id }).from(connaissanceEntrees)
+      .where(and(eq(connaissanceEntrees.origine, 'equipe'), eq(connaissanceEntrees.question, net(f.question)))).limit(1);
+    if (deja) { existantes += 1; continue; }
+    await creerInformation(db, { origine: 'equipe', sujet: f.sujet, question: f.question, reponse: f.reponse, sources: f.sources.map((s) => ({ ...s })), auteur: AUTEUR_SERVICE });
+    creees += 1;
+  }
+  return { creees, existantes };
 }
 
 // Verrou de la ligne et contrôle de ce qui a été vu à l'ouverture : l'empreinte du texte et, quand la page la poste, la version (chaque geste
@@ -633,7 +656,8 @@ export const candidateDe = (e: Information): CandidateBase => ({
 export function depotBase(db: Db, enregistrerAppel: (usage: UsageClassifieur) => Promise<boolean>): DepotBase {
   return {
     titres: () => titresProduits(db),
-    candidates: async (d) => (await candidates(db, d)).map(candidateDe),
+    // Ombre : une information « À vérifier » de l'équipe est marquée (mesure : base_candidates_proposees_ombre).
+    candidates: async (d) => (await candidates(db, d)).map((e) => ({ ...candidateDe(e), ...(d.ombre === true && e.etat === 'proposee' && e.origine === 'equipe' ? { proposee: true } : {}) })),
     noterQuestion: (q) => noterQuestion(db, q),
     ecrire: (l) => ecrireReponseBase(db, l),
     enregistrerAppel,

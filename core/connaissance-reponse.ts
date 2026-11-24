@@ -28,6 +28,7 @@ export const MODELE_REPONSE_BASE = MODELE_B;
 // clé est absente, lus par le même lecteur que la phrase d'effet réel de la page Réglages (core/gestes.ts effetReel).
 export { DEFAUT_BASE_PAR_JOUR, DEFAUT_BASE_PAR_PASSAGE };
 export const PLAFOND_BASE_OMBRE = 20; // par exécution d'ombre
+export const PLAFOND_BASE_REJEU = 250; // rejeu complet (base jetable seule) : par exécution et par jour, à la place de 20 et du réglage
 export const ECHECS_BASE_MAX = 3;
 export const DELAI_REPONSE_BASE_MS = 45_000;
 export const CANDIDATES_MAX = 8;
@@ -56,17 +57,36 @@ const FAMILLES_BLOQUANTES = [
 ] as const;
 const VETOS_BLOQUANTS = ['paiement_ou_plainte', 'devise', 'possessif', 'achat_fait', 'plusieurs_questions'] as const;
 const MOTIF_AUTRE_SAV = 'intention_autre_sav_sans_flux';
-const ETAPES_REPRISE = new Set(['moteur_aucun_admissible', 'moteur_passe']);
+// Ombre seule (2026-11-24, « il faut assouplir les règles » ; rejeu ref6 : `base_inadmissible_motif` 200, aucune réponse rendue) : exceptions du routeur
+// sans modèle (aucun code de message) dont l'intention ne mène ni à de l'argent ni à une réclamation, plus les désaccords de lecture que le recours relit.
+// La reprise du moteur n'est plus exigée (le recours remet aujourd'hui ces exceptions à l'équipe pour « hors catalogue ») ; toutes les gardes de texte
+// qui suivent restent jouées. Rétractation, erreur de préparation, défaut, livré non reçu, annulation, suivi d'un retour : jamais (argent ou réclamation).
+export const MOTIFS_BASE_OMBRE: ReadonlySet<string> = new Set([
+  MOTIF_AUTRE_SAV, 'intention_facture_sans_flux', 'intention_point_relais_sans_flux', 'intention_modification_sans_flux', 'intention_hors_perimetre_sans_flux',
+  'intention_suivi_colis_sans_flux', 'divergence_ab', 'precision_divergente', 'categorie_incompatible',
+]);
+// Vetos de la FAQ levés en ombre seule, comptés (`base_veto_leve_<veto>`) : une réponse d'information générale ne dit rien d'une commande. Le veto
+// `paiement_ou_plainte` n'est levé que s'il ne tient qu'au mot « facture » (relu sans lui : plus de veto) ; plainte, litige, paiement, montant le gardent.
+const VETOS_LEVES_OMBRE: ReadonlySet<string> = new Set(['possessif', 'achat_fait']);
+const sansFacture = (t: string): string => t.replace(/(?<![\p{L}])factur\p{L}*/giu, ' ');
+// Vrai si le veto `paiement_ou_plainte` ne tient qu'au mot « facture » (relu sans lui, plus de veto) : partagé avec la voie C (core/redaction.ts).
+export const vetoPaiementParFactureSeule = (texte: string): boolean =>
+  vetosFaq(texte).includes('paiement_ou_plainte') && !vetosFaq(sansFacture(texte)).includes('paiement_ou_plainte');
 
 // `ok` ou la raison du refus (comptée `base_inadmissible_<raison>`), dans l'ordre de la conception. `demande` n'est pas une famille bloquante :
-// `lire` la pose dès qu'il y a un « ? ».
-export function admissibleBase(e: EntreeAdmissibilite): 'ok' | string {
+// `lire` la pose dès qu'il y a un « ? ». `levees` (ombre) reçoit les vetos levés, comptés par l'appelant si la demande est admise.
+export function admissibleBase(e: EntreeAdmissibilite, levees: string[] = []): 'ok' | string {
   const t15 = e.codeMessage === 'T15';
   const autre = e.motif === MOTIF_AUTRE_SAV;
-  const motifOk = e.chemin === 'ombre' ? t15 || (autre && e.reprise && e.etape !== null && ETAPES_REPRISE.has(e.etape))
+  const motifOk = e.chemin === 'ombre' ? t15 || (e.codeMessage === null && MOTIFS_BASE_OMBRE.has(e.motif))
     : e.chemin === 'passage' ? t15
       : t15 || autre;
   if (!motifOk) return 'motif';
+  return admissibleApresMotif(e, levees);
+}
+
+// Gardes de texte, sans le motif (ombre : aussi relues après un refus de motif, pour le compteur `base_motif_refuse_puis_<raison>`).
+export function admissibleApresMotif(e: EntreeAdmissibilite, levees: string[] = []): 'ok' | string {
   if (e.urgente) return 'urgence';
   const l = lire(e.texte);
   for (const [famille, code] of FAMILLES_BLOQUANTES) if (l.familles[famille]) return code;
@@ -76,7 +96,13 @@ export function admissibleBase(e: EntreeAdmissibilite): 'ok' | string {
   if (l.menace) return 'menace';
   if (sensibleBase(e.texte)) return 'sensible';
   const vetos = vetosFaq(e.texte);
-  for (const v of VETOS_BLOQUANTS) if (vetos.includes(v)) return `veto_${v}`;
+  const ombre = e.chemin === 'ombre';
+  for (const v of VETOS_BLOQUANTS) {
+    if (!vetos.includes(v)) continue;
+    if (ombre && VETOS_LEVES_OMBRE.has(v)) { levees.push(v); continue; }
+    if (ombre && v === 'paiement_ou_plainte' && vetoPaiementParFactureSeule(e.texte)) { levees.push('facture'); continue; }
+    return `veto_${v}`;
+  }
   if (donneesPersonnelles(e.texte).length > 0) return 'commande_citee';
   if ((e.chemin === 'application' || e.chemin === 'passage') && e.premierMessage !== true) return 'pas_premier_message';
   return 'ok';
@@ -115,6 +141,7 @@ export interface CandidateBase {
   produitTitre: string | null;
   sources: Source[];
   empreinte: string;
+  proposee?: boolean; // information de l'équipe « À vérifier », candidate en ombre seule (mesure)
 }
 
 export const SCHEMA_REPONSE_BASE = z.object({
@@ -329,7 +356,7 @@ export interface LigneBase {
 
 export interface DepotBase {
   titres(): Promise<{ produitId: number; titre: string }[]>;
-  candidates(d: { mots: readonly string[]; produitIds: readonly number[]; jeu: JeuReponse; limite: number }): Promise<CandidateBase[]>;
+  candidates(d: { mots: readonly string[]; produitIds: readonly number[]; jeu: JeuReponse; limite: number; ombre?: boolean }): Promise<CandidateBase[]>;
   noterQuestion(q: { question: string; produitId: number | null; origine: OrigineQuestion }): Promise<number>;
   ecrire(l: LigneBase): Promise<number>;
   enregistrerAppel(usage: UsageClassifieur): Promise<boolean>;
@@ -362,18 +389,29 @@ export interface IssueTraitement { etat: 'inadmissible' | 'arret' | 'ecrit'; rai
 export async function traiterParLaBase(
   depot: DepotBase, client: ClientEnquete, d: DemandeBase, c: CompteurBase, compter: (cle: string) => void, o: { delaiMs?: number } = {},
 ): Promise<IssueTraitement> {
-  const raison = admissibleBase(d.admissibilite);
+  const levees: string[] = [];
+  const raison = admissibleBase(d.admissibilite, levees);
   if (raison !== 'ok') {
     compter(`base_inadmissible_${raison}`);
+    // Ombre : motif refusé, détaillé (modèle du routeur, ou motif de l'exception), puis la garde suivante qui aurait refusé (`ok` : seul le motif bloque).
+    if (raison === 'motif' && d.chemin === 'ombre') {
+      const a = d.admissibilite;
+      compter(`base_motif_refuse_${a.codeMessage !== null ? 'modele' : a.motif}`);
+      if (a.codeMessage === null) compter(`base_motif_refuse_puis_${admissibleApresMotif(a)}`);
+    }
     return { etat: 'inadmissible', raison };
   }
+  for (const v of levees) compter(`base_veto_leve_${v}`);
   const arret = arretCompteur(c);
   if (arret !== null) {
     compter(`base_${arret}`);
     return { etat: 'arret', raison: arret, issue: 'plafond' };
   }
   const titres = await depot.titres();
-  const cands = await depot.candidates({ mots: motsPlies(d.message.texte), produitIds: produitsNommes(d.message.texte, titres), jeu: d.jeu, limite: CANDIDATES_MAX });
+  // Ombre : les informations de l'équipe « À vérifier » (dont les fiches générales semées, store/connaissance.ts semerFichesGenerales) sont candidates
+  // en plus, jamais en passage ni dans l'application (jeu inchangé, drapeau posé ici seulement).
+  const cands = await depot.candidates({ mots: motsPlies(d.message.texte), produitIds: produitsNommes(d.message.texte, titres), jeu: d.jeu, limite: CANDIDATES_MAX, ...(d.chemin === 'ombre' ? { ombre: true } : {}) });
+  if (cands.some((x) => x.proposee === true)) compter('base_candidates_proposees_ombre');
   const r = await redigerDepuisBase(client, { ...d.message, candidates: cands, titresCatalogue: titres.map((t) => t.titre), noms: d.noms }, o);
   c.appels += 1;
   c.appelsJour += 1;

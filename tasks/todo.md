@@ -1,5 +1,19 @@
 # Suivi · Brow.X SAV
 
+## Voie C et base élargies en ombre (VOIEC-BASE-1124, rejeu ref6, 2026-11-24)
+
+- [x] **Fait, en ombre seulement** (non commité ; route du jour toujours l'exception, `redaction_envoi` fermé) :
+  - Cause (ref6) : la voie C ne voyait que les étapes du moteur (`moteur_*`) et la sortie d'avant le recours ; le recours « équipe, hors catalogue » la fermait ; le veto `paiement` relisait le mot « facture » ; le moteur relisait `sans_paiement_ni_plainte` et ne voyait jamais un modèle appris né d'une facture ; `deps.appris` n'était lu qu'une fois par exécution. La base refusait tout motif hors t15 et ne lisait que les fiches Shopify.
+  - Ouvert : voie C sur la sortie d'après le recours (`preparerRedaction`, `core/redaction.ts`) quand il rend l'équipe pour `hors_catalogue`, échoue, refuse ou ne décide pas, et après une base non couverte ; exclusions dures rejouées sur ce chemin ; rang levé sans envoi antérieur ; divergence A/B admise si l'intention relue est A ou B ; veto paiement levé s'il ne tient qu'au mot « facture » ; modèles appris relus après chaque naissance ; socle `facture` des modèles appris (`conditionsInfoApprise`). Plafond du rejeu complet : 250 appels (voie C et base).
+  - Base : motifs admis en ombre (`MOTIFS_BASE_OMBRE`), vetos `possessif`, `achat_fait` et « facture » levés en ombre, 24 fiches générales (`core/connaissance-generales.ts`, 4 marqueurs) semées « À vérifier » par `jobs/connaissance-generales.ts`, lues en ombre seulement.
+  - Compteurs : `redaction_non_tentee_<raison>`, `redaction_ouverture_<x>`, `redaction_levee_<x>`, `redaction_reemploi_recours`, `modeles_appris_relus`, `base_motif_refuse_<x>`, `base_veto_leve_<x>`, `base_candidates_proposees_ombre`.
+- [ ] `VOIEC-FICHES-A-SEMER` : `node --env-file=<env> jobs/connaissance-generales.ts --appliquer` sur la branche jetable avant le prochain `--rejeu-complet` ; en production seulement après accord de Simon.
+- [ ] `VOIEC-PAIEMENT-FACTURE` : décision à relire par Simon. Le veto paiement est levé, en ombre, quand seul le mot « facture » le déclenche ; tout autre mot de paiement (« montant ») le garde, paiement contesté reste une exclusion dure.
+- [ ] `VOIEC-SOCLE-SANS-COMMANDE` : un modèle appris `sans_commande` exige aucune commande avant le message ; les professionnelles qui ont déjà commandé n'y entrent jamais. À mesurer au rejeu.
+- [ ] `VOIEC-DIVERGENCE-DOUBLE` : A et B tous deux différents de l'intention relue restent fermés ; à compter (`redaction_exclue_divergence`).
+- [ ] `VOIEC-PLAFOND-REJEU-NON-TESTE` : le plafond de 250 appels du rejeu complet (`PLAFOND_REDACTION_REJEU`, `PLAFOND_BASE_REJEU`, `jobs/ombre-humain.ts`) n'a pas de test ; l'exécution `--rejeu-complet` exige une base jetable marquée.
+- [ ] `BASE-FICHES-A-VERIFIER` : mesure par fiche en ombre avant vérification par l'équipe ; aucune fiche « À vérifier » n'est lue hors ombre ni par le jeu `auto`.
+
 ## Questions produit, réponses à la place de l'attente T15 (QUESTIONS-PRODUIT-1123, Simon, 2026-11-23)
 
 - [x] **Fait, en ombre seulement** (aucun envoi ouvert, aucun défaut changé, aucune migration) : T120 à T128 (`templates/client-question-*.fr.md`, registre `core/catalogue-modeles.ts`, flux `question_produit`) : protocole, temps de pose, résultat décevant, choix de gamme, composition, compatibilité, conservation, disponibilité, formation ; matière relevée dans la boîte quand elle existe, marqueur « [à personnaliser : …] » pour ce qui dépend du produit. Sujet lu par `core/route/lexiques.ts` (`SUJETS_PRODUIT`). Question libre : fiches du moteur, la fiche T15 ne reste admissible que sans sujet (`sans_sujet_produit`). Formulaire « Question sur un produit » : la T15 de la table sort toujours ; moteur actif et sujet lu, les faits sont joints (`diagnostic.repriseQuestionProduit`) et le moteur peut la remplacer ; tout refus rend la T15 inchangée (`moteur_repli_t15_*`). Tests : `core/questions-produit.test.ts`, `jobs/passage-questions-produit.test.ts`.

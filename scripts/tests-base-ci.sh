@@ -20,9 +20,10 @@
 # Rejeu par fil entier, lots R2 et R3 (2026-11-23, préfixe r23b, suite complète rejouée : 125 fichiers, 2138 tests passés = MIN_TOTAL ; migration 0068 appliquée sur chaque base) : fichiers neufs scripts/rapport-rejeu-fil.test.ts 9 (verdicts par le vrai juge, contrôle, service muet jamais vert, vrai stockage) et store/migration-0068.test.ts 9.
 # Suivi du service, lot S2 (2026-11-23, préfixe s2, fichiers ciblés seulement, suite complète non rejouée ; MIN_TOTAL 2132 = 2120 + 12) : fichiers neufs store/consignes.test.ts 8 et store/migration-0069.test.ts 3 ; application/lib/avis-action.spec.ts 6 (correction écrite par l'action, refus sans texte dans l'adresse).
 # Fusion R2, R3 et S2 : MIN_TOTAL 2150 = 2138 + 12.
+# Voie C et base élargies en ombre (2026-11-24, préfixe vc, suite complète rejouée : 127 fichiers, 2181 tests passés = MIN_TOTAL) : jobs/ombre-humain.test.ts 117.
 set -u
 
-MIN_TOTAL=2150
+MIN_TOTAL=2181
 # Plancher de tests passés PAR FICHIER, un pour chaque fichier trouvé (mesure du 2026-11-16, Postgres.app 18) ; un fichier sans plancher fait échouer le script.
 # Ajouter un fichier sur base = ajouter sa ligne ici (le message d'échec donne le nombre mesuré) et remonter MIN_TOTAL.
 plancher_de() {
@@ -66,7 +67,7 @@ plancher_de() {
     jobs/main-fil.test.ts) echo 12 ;;
     jobs/juge-ombre.test.ts) echo 6 ;;
     jobs/observations-colis-base.test.ts) echo 4 ;;
-    jobs/ombre-humain.test.ts) echo 86 ;;
+    jobs/ombre-humain.test.ts) echo 117 ;;
     jobs/gestes-executeur.test.ts) echo 102 ;;
     jobs/reponse-base-auto.test.ts) echo 9 ;;
     jobs/connaissance-fiches.test.ts) echo 6 ;;

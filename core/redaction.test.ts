@@ -27,14 +27,32 @@ describe('exclusions fermées, avant tout appel', () => {
       assert.equal(exclusionRedaction({ sortie, entree, texte: FORMATION }), null, etape);
     }
   });
-  it('étape réelle du moteur : une liste vide (intention facture) donne moteur_aucun_admissible, puis l\'exclusion paiement (le mot « facture »)', async () => {
-    const entree = entreeReprise('Bonjour, pouvez-vous m envoyer la facture de ma dernière commande svp ?', { intention: 'facture' });
-    const s = await deciderMoteur({
-      sortie: router(entree), entree, message: { objet: 'x', texte: '' }, valides: new Set(), ombre: true, envoi: false, budget: budgetMoteurNeuf(),
-      choisir: async () => { throw new Error('jamais appelé'); }, compter: () => {},
-    });
-    assert.equal(s.diagnostic.etape, 'moteur_aucun_admissible');
-    assert.equal(exclusionRedaction({ sortie: s, entree, texte: 'Bonjour, pouvez-vous m envoyer la facture de ma dernière commande svp ?' }), 'paiement');
+  it('étape réelle du moteur : une liste vide (intention facture) donne moteur_aucun_admissible ; veto paiement levé s\'il ne tient qu\'au mot « facture » (2026-11-24), gardé pour « le montant »', async () => {
+    for (const [texte, attendu, levees] of [
+      ['Bonjour, pouvez-vous m envoyer la facture de ma dernière commande svp ?', null, ['paiement_facture']],
+      ['Bonjour, pouvez-vous m envoyer la facture avec le montant de ma dernière commande svp ?', 'paiement', []],
+    ] as const) {
+      const entree = entreeReprise(texte, { intention: 'facture' });
+      const s = await deciderMoteur({
+        sortie: router(entree), entree, message: { objet: 'x', texte: '' }, valides: new Set(), ombre: true, envoi: false, budget: budgetMoteurNeuf(),
+        choisir: async () => { throw new Error('jamais appelé'); }, compter: () => {},
+      });
+      assert.equal(s.diagnostic.etape, 'moteur_aucun_admissible');
+      const l: string[] = [];
+      assert.equal(exclusionRedaction({ sortie: s, entree, texte, levees: l }), attendu, texte);
+      assert.deepEqual(l, levees, texte);
+    }
+  });
+  it('« Re: » sans aucun envoi du service : rang levé (compté `rang_sans_envoi`) ; un envoi du service dans l\'historique : `rang`', () => {
+    // Fait « objet de réponse » posé sur la reprise (le routeur le lit de l'objet ; le bout en bout est dans jobs/ombre-humain.test.ts).
+    const re = (historique: Entree['historiqueEnvois']) => {
+      const { entree, sortie } = reprise(FORMATION, { entree: (e) => { e.historiqueEnvois = historique; } });
+      return { entree, sortie: { ...sortie, diagnostic: { ...sortie.diagnostic, reprise: { ...sortie.diagnostic.reprise!, objetDeReponse: true } } } as Sortie };
+    };
+    const l: string[] = [];
+    assert.equal(exclusionRedaction({ ...re([]), texte: FORMATION, levees: l }), null);
+    assert.deepEqual(l, ['rang_sans_envoi']);
+    assert.equal(exclusionRedaction({ ...re([{ modele: 'T21', ilYaJours: 2 }]), texte: FORMATION, levees: [] }), 'rang');
   });
   it('chaque exclusion refuse, avec son code', () => {
     const cas: [string, OptionsReprise, string?, string?, string?][] = [

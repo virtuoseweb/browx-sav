@@ -9,7 +9,7 @@ import { z } from 'zod';
 import { plier } from './anonymize.ts';
 import { contenuUtilisateur, executerStructure, MODELE_B } from './classifieurs.ts';
 import type { UsageClassifieur } from './classifieurs.ts';
-import { COMMERCIAL_BASE, sujetReserveEquipe } from './connaissance-reponse.ts';
+import { COMMERCIAL_BASE, sujetReserveEquipe, vetoPaiementParFactureSeule } from './connaissance-reponse.ts';
 import { santeLue, sensibleBase } from './connaissance-controle.ts';
 import { borne, DelaiDepasse } from './enquete.ts';
 import type { ClientEnquete } from './enquete.ts';
@@ -18,7 +18,9 @@ import { donneesPersonnelles } from './modeles.ts';
 import { AVEC_COMMANDE, INFO, SANS_COMMANDE } from './route/catalogue.ts';
 import type { FicheModele } from './route/catalogue.ts';
 import { lire } from './route/lexiques.ts';
-import { consigneLue, estAutomate, filHumain, nonAuthentifie } from './exclusions-dures.ts';
+import { consigneLue, estAutomate, exclusionDure, filHumain, nonAuthentifie } from './exclusions-dures.ts';
+import { DECISIONS_RECOURS, relireLectures, relisible } from './recours.ts';
+import { faitsPourRecours } from './route.ts';
 import type { Entree, FaitsReprise, Intention, Sortie } from './route/types.ts';
 
 export const MODELE_REDACTION = MODELE_B; // claude-sonnet-5-5, comme la proposition et la base
@@ -34,6 +36,16 @@ export const SEUIL_JACCARD = 0.8;
 export const GABARIT_REDACTION_MAX = 1200; // contrainte SQL redactions_gabarit et modeles_appris_gabarit
 export const CORPS_MAX = 900;
 export const ETAPES_REDACTION: ReadonlySet<string> = new Set(['moteur_aucun_admissible', 'moteur_passe']);
+// Voie C après le recours (2026-11-24, « il faut assouplir les règles », ombre seule) : rejeu ref6, 255 exceptions et une quinzaine de rédactions tentées.
+// La voie C n'était jouée que sur une reprise du moteur (ETAPES_REDACTION) : toute exception dont les faits viennent du constat du routeur
+// (Diagnostic.constatRecours) ou d'une relecture du recours sortait sans compteur, et une remise du recours à l'équipe pour « hors catalogue » la coupait.
+// Étape posée sur la COPIE de la sortie remise à la voie C (jamais sur la sortie du routeur) quand elle est tentée après le recours.
+export const ETAPE_APRES_RECOURS = 'voie_c_apres_recours';
+// Raisons d'une remise à l'équipe par le recours qui laissent la voie C tentée : aucun modèle du catalogue ne répond. Les autres restent à l'équipe
+// (plusieurs demandes, information manquante, geste commercial, réclamation, doute) : une personne doit trancher.
+export const RAISONS_RECOURS_VOIE_C: ReadonlySet<string> = new Set(['hors_catalogue']);
+// Rejeu complet (base jetable seule, jobs/ombre-humain.ts) : plafond de rédactions par exécution et par jour, à la place de 5 et du réglage (défaut 30).
+export const PLAFOND_REDACTION_REJEU = 250;
 // Flux de la voie C sur l'écran des flux : les réponses d'information du moteur (T20 à T22, comme les modèles appris) vivent dans `question_produit` ;
 // `marche_question_produit` = arret coupe la rédaction (exclusion `flux_coupe`) et retire les modèles appris du catalogue (jobs/ombre-humain.ts).
 export const FLUX_REDACTION = 'question_produit';
@@ -106,16 +118,26 @@ export interface EntreeExclusion {
   sortie: Readonly<Sortie>;
   entree: Readonly<Entree>;
   texte: string; // partie écrite du dernier message, citation retirée
+  // Voie C après le recours : faits relus lecture par lecture (relireLectures), pas ceux d'une sortie où A et B s'accordent.
+  faitsRelus?: boolean;
+  // Levées propres à l'ombre, comptées par l'appelant (`redaction_levee_<code>`) : jamais une raison d'exclure.
+  levees?: string[];
 }
 
 // `null` : la rédaction peut être tentée ; sinon le code (compté `redaction_exclue_<code>`), dans un ordre fixe. Liste « jamais levé » du moteur
 // partout, plus l'admissibilité de la base (santé, litige, paiement, remboursement) : rien de ce qui touche l'argent, le corps ou une réclamation.
+// Après le recours (ETAPE_APRES_RECOURS), les exclusions dures du recours (core/exclusions-dures.ts) sont rejouées en plus, avant tout le reste.
 export function exclusionRedaction(e: EntreeExclusion): string | null {
   const { sortie, entree, texte } = e;
   const f = sortie.diagnostic.reprise;
   if (sortie.route !== 'exception') return 'route';
-  if (typeof sortie.diagnostic.etape !== 'string' || !ETAPES_REDACTION.has(sortie.diagnostic.etape)) return 'etape';
+  const apresRecours = sortie.diagnostic.etape === ETAPE_APRES_RECOURS;
+  if (typeof sortie.diagnostic.etape !== 'string' || (!ETAPES_REDACTION.has(sortie.diagnostic.etape) && !apresRecours)) return 'etape';
   if (f === undefined) return 'sans_reprise';
+  if (apresRecours) {
+    const dure = exclusionDure({ entree, sortie, texte, ombre: true });
+    if (dure !== null) return `dure_${dure}`;
+  }
   if ((entree.contexte.fluxCoupes ?? []).includes(FLUX_REDACTION)) return 'flux_coupe';
   if (sortie.urgente) return 'urgence';
   if (estAutomate(entree)) return 'automate';
@@ -125,10 +147,18 @@ export function exclusionRedaction(e: EntreeExclusion): string | null {
   // Lot suites (directive de Simon, 2026-11-23) : l'exclusion « rang 2 et plus » est levée pour une suite typée `nouvelle_demande` ou `relance` (étape
   // suite du routeur, diagnostic.suite), sous le réglage `suite_levee_redaction`. L'objet « Re: » et la citation de notre message sont alors attendus.
   const suiteLevee = entree.contexte.suite?.leveeRedaction === true && (sortie.diagnostic.suite?.type === 'nouvelle_demande' || sortie.diagnostic.suite?.type === 'relance');
-  if (!suiteLevee && (entree.fil.messagesSortants > 0 || entree.fil.modeleDejaEnvoye !== null || f.objetDeReponse || f.citationPresente)) return 'rang';
+  // 2026-11-24 (ombre) : un « Re: » ou une citation sans AUCUN envoi du service dans le fil (réponse de la cliente à une notification de la boutique)
+  // n'est pas un deuxième message ; levé et compté. Un envoi du service ou un modèle déjà envoyé : `rang`, comme avant.
+  const sansEnvoi = entree.fil.messagesSortants === 0 && entree.fil.modeleDejaEnvoye === null && entree.historiqueEnvois.length === 0;
+  if (!suiteLevee && (entree.fil.messagesSortants > 0 || entree.fil.modeleDejaEnvoye !== null || ((f.objetDeReponse || f.citationPresente) && !sansEnvoi))) return 'rang';
+  if (!suiteLevee && (f.objetDeReponse || f.citationPresente)) e.levees?.push('rang_sans_envoi');
   if (entree.fil.dossier !== null || entree.fil.dossierDejaTicket || entree.fil.numeroDossier !== null) return 'reclamation';
   if (entree.A === null || entree.B === null) return 'classifieur';
-  if (entree.A.intention !== entree.B.intention || entree.A.intention !== f.intention) return 'divergence_ab';
+  // Faits relus par le recours (une lecture routée seule) : l'intention de cette lecture suffit, si elle est celle de A ou de B ; sinon A, B et les faits d'accord.
+  if (e.faitsRelus === true && apresRecours && entree.A.intention !== entree.B.intention) {
+    if (f.intention !== entree.A.intention && f.intention !== entree.B.intention) return 'divergence_ab';
+    e.levees?.push('divergence_relue');
+  } else if (entree.A.intention !== entree.B.intention || entree.A.intention !== f.intention) return 'divergence_ab';
   if (entree.A.mixed || entree.B.mixed) return 'mixte';
   if (entree.A.instructionDetectee || entree.B.instructionDetectee) return 'consigne';
   if (entree.A.langue !== 'fr' || entree.B.langue !== 'fr') return 'langue';
@@ -137,7 +167,12 @@ export function exclusionRedaction(e: EntreeExclusion): string | null {
   if (f.remboursement) return 'remboursement';
   if (f.familles.length > 0) return 'famille';
   if (f.signaux.length > 0 || f.sousType !== null) return 'signal';
-  if (f.vetosTexte.includes('paiement_ou_plainte')) return 'paiement';
+  // Veto paiement : levé (compté) s'il ne tient qu'au mot « facture » dans le texte (une question de facture n'est pas un paiement) ; plainte, litige,
+  // paiement, montant, remboursement le gardent.
+  if (f.vetosTexte.includes('paiement_ou_plainte')) {
+    if (!vetoPaiementParFactureSeule(texte)) return 'paiement';
+    e.levees?.push('paiement_facture');
+  }
   if (texte.trim() === '') return 'vide';
   const reserve = sujetReserveEquipe(texte);
   if (reserve !== null) return reserve;
@@ -392,6 +427,12 @@ export interface ModeleAppris { id: number; intention: Intention; acte: Acte; so
 
 // Fiche du moteur d'un modèle appris actif (R5) : socle de conditions INFO + SANS_COMMANDE ou AVEC_COMMANDE, variables du registre seulement, aucune
 // opération. Jamais une route du jour (core/moteur.ts estCodeAppris) : en ombre seulement.
+// Socle d'information d'un modèle appris. Demande `facture` (2026-11-24) : « facture » est un mot de paiement de vetosFaq, mais ici l'objet même de la
+// demande ; comme le socle FACTURE du catalogue (core/route/catalogue.ts), `sans_paiement_ni_plainte` cède la place à `facture_ecrite`, sinon le modèle né
+// d'une demande de facture n'est jamais admissible pour la demande suivante (le moteur relit le veto que la voie C avait levé).
+export const conditionsInfoApprise = (intention: string): readonly (typeof INFO)[number][] =>
+  intention === 'facture' ? [...INFO.filter((c) => c !== 'sans_paiement_ni_plainte'), 'facture_ecrite'] : INFO;
+
 export function ficheApprise(m: ModeleAppris): FicheModele {
   return {
     code: codeAppris(m.id) as unknown as FicheModele['code'],
@@ -399,7 +440,7 @@ export function ficheApprise(m: ModeleAppris): FicheModele {
     description: descriptionApprise(m),
     etapesEntree: ['initiale'],
     intentions: [m.intention],
-    conditions: [...INFO, ...(m.socle === 'avec_commande' ? AVEC_COMMANDE : SANS_COMMANDE)],
+    conditions: [...conditionsInfoApprise(m.intention), ...(m.socle === 'avec_commande' ? AVEC_COMMANDE : SANS_COMMANDE)],
     variables: { prenom: 'prenom_voie1', ...(/\{commande\}/.test(m.gabarit) ? { commande: 'numero_commande_ancre' } : {}) },
     operations: [],
     processusAttendu: ['autre'],
@@ -444,12 +485,43 @@ export interface DepotRedaction {
   reemploi(id: number): Promise<boolean>;
 }
 export interface DemandeTraitement {
-  sortie: Readonly<Sortie>;
+  sortie: Readonly<Sortie>; // sortie d'AVANT le recours (celle du moteur)
+  // Sortie d'APRÈS le recours (ombre, jobs/passage.ts) : absente, la voie C d'avant (reprise du moteur seule, le recours a été jugé par l'appelant).
+  apres?: Readonly<Sortie>;
   entree: Readonly<Entree>;
   message: { objet: string; texte: string };
   texte: string; // partie écrite, citation retirée
   noms: readonly (string | null | undefined)[];
   simulation: { filId: string; rang: number; versionOmbre: string };
+}
+
+// Préparation de la voie C (ombre) : la sortie remise à exclusionRedaction, ou la raison de ne pas la tenter (comptée `redaction_non_tentee_<raison>`).
+// 1. Le recours a DÉCIDÉ (modèle, fusion, action, clôture, ou équipe pour une autre raison que RAISONS_RECOURS_VOIE_C) : non tentée.
+// 2. Reprise du moteur sur une de ses étapes (ETAPES_REDACTION) : la sortie d'avant, telle quelle (voie C d'avant).
+// 3. Sinon, exception (étape hors moteur) : les faits du constat du routeur (Diagnostic.constatRecours, posé en ombre recours ouvert), ou ceux d'une
+//    relecture lecture par lecture (relireLectures, mêmes motifs que le recours) ; posés comme reprise sur une COPIE, étape ETAPE_APRES_RECOURS.
+//    Jamais la sortie du routeur : la simulation, la ligne et la version restent celles d'avant.
+export type PreparationRedaction = { sortie: Sortie; ouverture: string; faitsRelus: boolean } | { nonTentee: string };
+export function preparerRedaction(avant: Readonly<Sortie>, apres: Readonly<Sortie>, entree: Readonly<Entree>): PreparationRedaction {
+  const etapeApres = apres.diagnostic.etape ?? '';
+  const raison = apres.diagnostic.recours?.raison ?? null;
+  if (DECISIONS_RECOURS.has(etapeApres) && !(etapeApres === 'recours_equipe' && raison !== null && RAISONS_RECOURS_VOIE_C.has(raison))) {
+    return { nonTentee: `${etapeApres}${etapeApres === 'recours_equipe' ? `_${raison ?? 'aucune'}` : ''}` };
+  }
+  const ouverture = etapeApres === 'recours_equipe' ? `recours_equipe_${raison}` : etapeApres === 'recours_refus' || etapeApres === 'recours_erreur' ? etapeApres : 'recours_sans_decision';
+  if (avant.route !== 'exception') return { nonTentee: `route_${avant.route}` };
+  const etape = avant.diagnostic.etape ?? '';
+  if (ETAPES_REDACTION.has(etape) && avant.diagnostic.reprise !== undefined) return { sortie: structuredClone(avant) as Sortie, ouverture: `moteur_${ouverture}`, faitsRelus: false };
+  if (etape.startsWith('moteur_')) return { nonTentee: `etape_${etape}` };
+  let faits = faitsPourRecours(avant as Sortie);
+  let faitsRelus = false;
+  if (faits === null && avant.motif !== 'mixed' && relisible(avant as Sortie)) {
+    faits = relireLectures(entree as Entree, avant.motif, avant.diagnostic.pieceNeutre === true).faits[0] ?? null;
+    faitsRelus = faits !== null;
+  }
+  if (faits === null) return { nonTentee: `sans_faits_${avant.motif}` };
+  const copie = structuredClone(avant) as Sortie;
+  return { sortie: { ...copie, diagnostic: { ...copie.diagnostic, etape: ETAPE_APRES_RECOURS, reprise: faits } }, ouverture, faitsRelus };
 }
 
 // Comptes : codes seulement (`redaction_<...>`), jamais un texte.
@@ -459,17 +531,39 @@ export async function traiterRedaction(depot: DepotRedaction, client: ClientEnqu
     compter((await depot.reemploi(Number(code.slice(1)))) ? 'redaction_reemploi' : 'redaction_reemploi_non_ecrit');
     return null;
   }
-  const exclue = exclusionRedaction({ sortie: d.sortie, entree: d.entree, texte: d.texte });
-  if (exclue !== null) {
-    if (exclue !== 'route' && exclue !== 'etape') compter(`redaction_exclue_${exclue}`);
+  // Modèle appris choisi par le recours (A<n>, confiance haute seule) : réemploi compté à part, aucune rédaction.
+  const codeApres = d.apres?.codeMessage ?? '';
+  if (d.apres?.diagnostic.etape === 'recours_modele' && estCodeAppris(codeApres)) {
+    compter((await depot.reemploi(Number(codeApres.slice(1)))) ? 'redaction_reemploi_recours' : 'redaction_reemploi_non_ecrit');
     return null;
   }
+  let sortie: Readonly<Sortie> = d.sortie;
+  let faitsRelus = false;
+  if (d.apres !== undefined) {
+    const p = preparerRedaction(d.sortie, d.apres, d.entree);
+    if ('nonTentee' in p) {
+      compter(`redaction_non_tentee_${p.nonTentee}`);
+      return null;
+    }
+    sortie = p.sortie;
+    faitsRelus = p.faitsRelus;
+    compter(`redaction_ouverture_${p.ouverture}`);
+  }
+  const levees: string[] = [];
+  const exclue = exclusionRedaction({ sortie, entree: d.entree, texte: d.texte, faitsRelus, levees });
+  if (exclue !== null) {
+    if (exclue === 'route' || exclue === 'etape') {
+      if (d.apres !== undefined) compter(`redaction_non_tentee_${exclue}`);
+    } else compter(`redaction_exclue_${exclue}`);
+    return null;
+  }
+  for (const l of levees) compter(`redaction_levee_${l}`);
   const arret = arretRedaction(c);
   if (arret !== null) {
     compter(`redaction_${arret}`);
     return null;
   }
-  const f = d.sortie.diagnostic.reprise!;
+  const f = sortie.diagnostic.reprise!;
   const faits = faitsDisponibles(d.entree, f);
   const r = await rediger(client, { message: d.message, intention: f.intention, faits, noms: d.noms }, o);
   c.appels += 1;

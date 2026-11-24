@@ -49,8 +49,10 @@ describe('réponse par la base : admissibilité (§5.0, sans routeur)', () => {
     const cas: [Partial<EntreeAdmissibilite>, string][] = [
       [{ codeMessage: 'T1' }, 'motif'],
       [{ chemin: 'passage', codeMessage: null, motif: 'intention_autre_sav_sans_flux' }, 'motif'],
-      [{ chemin: 'ombre', codeMessage: null, motif: 'intention_autre_sav_sans_flux', reprise: false, etape: 'moteur_passe' }, 'motif'],
-      [{ chemin: 'ombre', codeMessage: null, motif: 'intention_autre_sav_sans_flux', reprise: true, etape: 'moteur_choisi' }, 'motif'],
+      // Ombre (2026-11-24) : exception sans modèle dont le motif est dans MOTIFS_BASE_OMBRE ; argent ou réclamation, ou modèle du routeur : refusé.
+      [{ chemin: 'ombre', codeMessage: null, motif: 'intention_retractation_sans_flux' }, 'motif'],
+      [{ chemin: 'ombre', codeMessage: null, motif: 'intention_livre_non_recu_sans_flux' }, 'motif'],
+      [{ chemin: 'ombre', codeMessage: 'T6', motif: 'intention_autre_sav_sans_flux' }, 'motif'],
       [{ urgente: true }, 'urgence'],
       [{ texte: 'Bonjour, le produit reçu est cassé, que faire ?' }, 'defaut'],
       [{ texte: 'Bonjour, j’ai une allergie après la pose, que faire ?' }, 'sante'],

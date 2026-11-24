@@ -13,7 +13,7 @@ import { codesIncomplets, codesValides, lecturePiecesOuverte, lireReglagesDuRout
 import type { ReglagesRouteur } from '../store/modeles.ts';
 import { CATALOGUE } from '../core/route/catalogue.ts';
 import { stripQuoted } from '../core/anonymize.ts';
-import { compteurBase, MODELE_REPONSE_BASE, PLAFOND_BASE_OMBRE, traiterParLaBase } from '../core/connaissance-reponse.ts';
+import { compteurBase, MODELE_REPONSE_BASE, PLAFOND_BASE_OMBRE, PLAFOND_BASE_REJEU, traiterParLaBase } from '../core/connaissance-reponse.ts';
 import type { DepotBase } from '../core/connaissance-reponse.ts';
 import { appelsReponseBaseDuJour, depotBase, lirePlafondsBase, lireReglagesConnaissance } from '../store/connaissance.ts';
 import { budgetMoteurNeuf, moteurActif } from '../core/moteur.ts';
@@ -21,7 +21,7 @@ import type { ChoixMoteur } from '../core/moteur.ts';
 import { budgetRecoursNeuf, recoursPossible, VERSION_RECOURS } from '../core/recours.ts';
 import type { SortieRecours } from '../core/recours.ts';
 import { CLE_RECOURS_ACTIF, CLE_RECOURS_MAX_JOUR, CLE_RECOURS_MOTIFS, CLES_RECOURS, recoursActifDeValeur, recoursMaxJourDeValeur, recoursMotifsDeValeur } from '../core/recours-reglages.ts';
-import { compteurRedaction, FLUX_REDACTION, traiterRedaction } from '../core/redaction.ts';
+import { compteurRedaction, FLUX_REDACTION, PLAFOND_REDACTION_REJEU, traiterRedaction } from '../core/redaction.ts';
 import type { DepotRedaction } from '../core/redaction.ts';
 import type { FicheModele } from '../core/route/catalogue.ts';
 import { appelsRedactionDuJour, depotRedaction, fichesApprises, lireReglagesRedaction, purgerRedactions, tablesRedactionPresentes } from '../store/redactions.ts';
@@ -459,7 +459,10 @@ async function executerOmbreVerrouillee(d: DepsOmbre, o: OptionsResolues, sortie
   // Flux de la voie C coupé sur l'écran des flux (`marche_question_produit`) : aucun modèle appris au catalogue ; la rédaction s'exclut d'elle-même
   // (core/redaction.ts exclusionRedaction, `flux_coupe`, lue sur l'entrée de chaque simulation).
   const fluxVoieCCoupe = reglages?.fluxCoupes?.includes(FLUX_REDACTION) === true;
-  const appris = moteurLu === undefined ? undefined : fluxVoieCCoupe ? [] : await d.appris?.();
+  // Un modèle né pendant l'exécution (voie C, `redaction_naissance_creer`) est relu avant la simulation suivante (2026-11-24 : « réutilisé ensuite », même
+  // rejeu) : le moteur et le recours des simulations suivantes le voient au catalogue.
+  let appris = moteurLu === undefined ? undefined : fluxVoieCCoupe ? [] : await d.appris?.();
+  let apprisPerimes = false;
   const moteurVersion = moteurLu === undefined ? undefined : { ouvert: true, valides: moteurLu.valides, ...(moteurLu.incomplets ? { incomplets: moteurLu.incomplets } : {}) };
   // Recours (lot 1) : comme le moteur, plafond mensuel atteint au départ = exécution sous la version « recours coupé », sans appel.
   const lecteurRecours = await d.recours?.();
@@ -499,8 +502,14 @@ async function executerOmbreVerrouillee(d: DepsOmbre, o: OptionsResolues, sortie
   if (redactionLue !== undefined && moteurLu === undefined) comptes.redaction_sans_moteur = 1;
   if (appris !== undefined) comptes.modeles_appris_actifs = appris.length;
   if (lecteurRecours?.ouvert === true && recoursLu === undefined) comptes.recours_plafond_mensuel = 1;
-  const compteurDeRedaction = redactionLue === undefined || moteurLu === undefined ? null : compteurRedaction(redactionLue.appelsJour, redactionLue.plafondJour);
-  const compteurDeBase = baseLue === undefined ? null : compteurBase(PLAFOND_BASE_OMBRE, baseLue.appelsJour, baseLue.plafondJour);
+  // Rejeu complet (base jetable seule, `complet`) : plafonds de la voie C et de la base relevés à PLAFOND_REDACTION_REJEU et PLAFOND_BASE_REJEU, par exécution
+  // et par jour (la chaîne garde 5 et 20 par exécution, et le réglage du jour) ; le plafond mensuel et le disjoncteur restent.
+  const compteurDeRedaction = redactionLue === undefined || moteurLu === undefined ? null
+    : complet ? compteurRedaction(redactionLue.appelsJour, Math.max(redactionLue.plafondJour, PLAFOND_REDACTION_REJEU), PLAFOND_REDACTION_REJEU)
+      : compteurRedaction(redactionLue.appelsJour, redactionLue.plafondJour);
+  const compteurDeBase = baseLue === undefined ? null
+    : complet ? compteurBase(PLAFOND_BASE_REJEU, baseLue.appelsJour, Math.max(baseLue.plafondJour ?? 0, PLAFOND_BASE_REJEU))
+      : compteurBase(PLAFOND_BASE_OMBRE, baseLue.appelsJour, baseLue.plafondJour);
   let delais: Delais | undefined; // lu dans le try ci-dessous : une lecture en échec clôt le passage en échec, jamais `en_cours` sans bilan
   // RESERVATION-REFUS-OMBRE : chaque envoi simulé que reserverEnvoi refuserait (deux_questions, conversation_gelee, relance_hors_echeance) est compté.
   const refus = (motif: string): void => { comptes[`ombre_refus_reservation_${motif}`] = (comptes[`ombre_refus_reservation_${motif}`] ?? 0) + 1; };
@@ -602,6 +611,12 @@ async function executerOmbreVerrouillee(d: DepsOmbre, o: OptionsResolues, sortie
         }
         restantes -= 1;
         decomptes.rangs_neufs += 1;
+        if (apprisPerimes && d.appris !== undefined) {
+          appris = await d.appris();
+          apprisPerimes = false;
+          comptes.modeles_appris_relus = (comptes.modeles_appris_relus ?? 0) + 1;
+          comptes.modeles_appris_actifs = appris.length;
+        }
         const faitsLus = new Map<string, boolean>();
         const baseRepondue = new Set<string>();
         // Lot R1 : faits lus « à la date » du dernier message de la cliente de ce rang (core/faits-a-la-date.ts) ; les faits masqués sont comptés par code et,
@@ -640,11 +655,14 @@ async function executerOmbreVerrouillee(d: DepsOmbre, o: OptionsResolues, sortie
             },
           }),
           ...(compteurDeRedaction === null || clientBase === undefined ? {} : {
-            redaction: async (c: { filId: string; sortie: Readonly<Sortie>; entree: Readonly<Entree>; message: { objet: string; texte: string }; noms: string[] }) => {
+            redaction: async (c: { filId: string; sortie: Readonly<Sortie>; apres: Readonly<Sortie>; entree: Readonly<Entree>; message: { objet: string; texte: string }; noms: string[] }) => {
               await traiterRedaction(d.depotRedaction!(passageId), clientBase, {
-                sortie: c.sortie, entree: c.entree, message: c.message, texte: stripQuoted(c.message.texte), noms: c.noms,
+                sortie: c.sortie, apres: c.apres, entree: c.entree, message: c.message, texte: stripQuoted(c.message.texte), noms: c.noms,
                 simulation: { filId: c.filId, rang: rang.rang, versionOmbre },
-              }, compteurDeRedaction, compterBase);
+              }, compteurDeRedaction, (cle) => {
+                compterBase(cle);
+                if (cle === 'redaction_naissance_creer' && moteurLu !== undefined && !fluxVoieCCoupe) apprisPerimes = true;
+              });
             },
           }),
           ...(moteurLu === undefined ? {} : {

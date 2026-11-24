@@ -108,7 +108,7 @@ async function lancer(o: Options = {}) {
   if (recoursSource !== undefined) sources.choisirRecours = async (...a) => { ordre.push('recours'); listes.push(a[0].liste.map((x) => x.fiche.code)); return recoursSource(...a); };
   const crochets = {
     ...(o.base === undefined ? {} : { connaissance: async (c: { sortie: { diagnostic: { etape?: string } } }) => { ordre.push(`base:${c.sortie.diagnostic.etape}`); return o.base; } }),
-    ...(o.redaction === undefined ? {} : { redaction: async (c: { sortie: { diagnostic: { etape?: string } } }) => { ordre.push(`redaction:${c.sortie.diagnostic.etape}`); } }),
+    ...(o.redaction === undefined ? {} : { redaction: async (c: { sortie: { diagnostic: { etape?: string } }; apres: { diagnostic: { etape?: string } } }) => { ordre.push(`redaction:${c.sortie.diagnostic.etape}>${c.apres.diagnostic.etape}`); } }),
   };
   const bilan = await executerPassage(sources, stockage, {
     boite: BOITE, maintenant: MAINTENANT, curseur: '2026-11-09T15:00:00.000Z', passageId: 7, passage: '11h', versionRouteur: 'routeur-test', journal: () => {},
@@ -181,31 +181,33 @@ describe('passage : moteur en dernier recours (ombre)', () => {
 // RECOURS-PRESEANCE-VOIE-C (Simon, 2026-11-23) : quand le moteur n'a rien d'admissible, base de connaissance, puis recours, puis voie C.
 describe('passage : préséance base, recours, voie C (ombre)', () => {
   const moteurSansAdmissible = (): NonNullable<ParametresPassage['moteur']> => ({ valides: new Set<string>(), ombre: false, budget: budgetMoteurNeuf() });
-  it('la base propose une réponse : ni recours (aucun appel) ni voie C ; la décision reste celle du moteur', async () => {
+  it('la base propose une réponse : ni recours (aucun appel) ni voie C (non tentée, comptée) ; la décision reste celle du moteur', async () => {
     const r = await lancer({ moteur: moteurSansAdmissible(), recours: recoursOmbre(), base: true, redaction: true });
     assert.deepEqual(r.ordre, ['base:moteur_aucun_admissible']);
-    assert.deepEqual([r.appelsRecours, r.d.sortie.diagnostic.etape, r.bilan.comptes.preseance_base], [0, 'moteur_aucun_admissible', 1]);
+    assert.deepEqual([r.appelsRecours, r.d.sortie.diagnostic.etape, r.bilan.comptes.preseance_base, r.bilan.comptes.redaction_non_tentee_base], [0, 'moteur_aucun_admissible', 1, 1]);
   });
-  it('la base ne propose rien : le recours est appelé APRÈS elle ; il décide (modèle) : la voie C n\'est pas tentée', async () => {
+  // 2026-11-24 : la voie C reçoit les deux sorties ; c'est core/redaction.ts preparerRedaction qui juge la décision du recours (comportement prouvé par
+  // jobs/ombre-humain.test.ts, « voie C après le recours », de bout en bout).
+  it('la base ne propose rien : le recours est appelé APRÈS elle ; il décide (modèle) : la voie C reçoit la sortie d\'avant et celle du recours', async () => {
     const r = await lancer({ moteur: moteurSansAdmissible(), recours: recoursOmbre(), base: false, redaction: true });
-    assert.deepEqual(r.ordre, ['base:moteur_aucun_admissible', 'recours']);
+    assert.deepEqual(r.ordre, ['base:moteur_aucun_admissible', 'recours', 'redaction:moteur_aucun_admissible>recours_modele']);
     assert.deepEqual([r.appelsRecours, r.d.sortie.diagnostic.etape, r.bilan.comptes.preseance_recours], [1, 'recours_modele', 1]);
   });
-  it('le recours décide l\'équipe : décision aussi, la voie C n\'est pas tentée', async () => {
+  it('le recours décide l\'équipe (hors catalogue) : la voie C reçoit la remise à l\'équipe', async () => {
     const r = await lancer({ moteur: moteurSansAdmissible(), recours: recoursOmbre(), base: false, redaction: true,
       reponseRecours: { decision: 'equipe', codes: [], action: 'aucune', raison_equipe: 'hors_catalogue', citations: [CITE], confiance: 'haute' } });
     assert.equal(r.d.sortie.diagnostic.etape, 'recours_equipe');
-    assert.deepEqual(r.ordre, ['base:moteur_aucun_admissible', 'recours']);
+    assert.deepEqual(r.ordre, ['base:moteur_aucun_admissible', 'recours', 'redaction:moteur_aucun_admissible>recours_equipe']);
   });
   it('le recours refuse (code hors liste) : la voie C est tentée en dernier, sur la sortie d\'AVANT le recours (étape du moteur)', async () => {
     const r = await lancer({ moteur: moteurSansAdmissible(), recours: recoursOmbre(), base: false, redaction: true,
       reponseRecours: { decision: 'modele', codes: ['T99'], action: 'aucune', raison_equipe: 'aucune', citations: [CITE], confiance: 'haute' } });
     assert.equal(r.d.sortie.diagnostic.etape, 'recours_refus');
-    assert.deepEqual(r.ordre, ['base:moteur_aucun_admissible', 'recours', 'redaction:moteur_aucun_admissible']);
+    assert.deepEqual(r.ordre, ['base:moteur_aucun_admissible', 'recours', 'redaction:moteur_aucun_admissible>recours_refus']);
   });
   it('recours absent : base puis voie C, comme avant', async () => {
     const r = await lancer({ moteur: moteurSansAdmissible(), base: false, redaction: true, source: false });
-    assert.deepEqual(r.ordre, ['base:moteur_aucun_admissible', 'redaction:moteur_aucun_admissible']);
+    assert.deepEqual(r.ordre, ['base:moteur_aucun_admissible', 'redaction:moteur_aucun_admissible>moteur_aucun_admissible']);
   });
 });
 

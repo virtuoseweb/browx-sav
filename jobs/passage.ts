@@ -460,10 +460,10 @@ export interface ParametresPassage {
   // propre table. Rend vrai quand la base a proposé une réponse (le recours et la voie C ne sont alors pas tentés). Une panne est comptée, jamais levée.
   connaissance?: (c: { filId: string; sortie: Readonly<Sortie>; message: { objet: string; texte: string }; noms: string[] }) => Promise<boolean | void>;
   // Voie C (2026-11-23, core/redaction.ts), EN OMBRE : posée par l'ombre seule (jobs/ombre-humain.ts, `redaction_ombre_active`), JAMAIS par main (test de
-  // source, jobs/ombre-redaction.test.ts). Appelée en dernier (préséance base, recours, voie C), seulement si la base n'a rien proposé et si le recours n'a
-  // rien décidé (DECISIONS_RECOURS), avec copies de la sortie d'AVANT le recours (son étape moteur, ETAPES_REDACTION) et de l'entrée, qu'elle ne modifie
-  // jamais ; son résultat va dans ses propres tables (redactions, modeles_appris). Une panne est comptée, jamais levée.
-  redaction?: (c: { filId: string; sortie: Readonly<Sortie>; entree: Readonly<Entree>; message: { objet: string; texte: string }; noms: string[] }) => Promise<void>;
+  // source, jobs/ombre-redaction.test.ts). Appelée en dernier (préséance base, recours, voie C), seulement si la base n'a rien proposé, avec copies de la
+  // sortie d'AVANT le recours, de celle d'APRÈS (`apres` : la voie C juge elle-même la décision du recours, core/redaction.ts preparerRedaction) et de
+  // l'entrée, qu'elle ne modifie jamais ; son résultat va dans ses propres tables (redactions, modeles_appris). Une panne est comptée, jamais levée.
+  redaction?: (c: { filId: string; sortie: Readonly<Sortie>; apres: Readonly<Sortie>; entree: Readonly<Entree>; message: { objet: string; texte: string }; noms: string[] }) => Promise<void>;
   // Fils qui ont un envoi manuel en attente (lot L6, store/envois-manuels.ts), lus APRÈS le traitement des envois manuels du passage : le routeur
   // ne les décide pas dans ce passage (jamais deux réponses), et le curseur ne dépasse pas leur dernier message (un fil dont la ligne est ensuite
   // annulée est relu au passage suivant, jamais perdu). Absent ou vide : aucun fil sauté (toujours absent en rejeu). Lot L7a : la valeur est le statut
@@ -1353,11 +1353,17 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
     }
     const recoursADecide = DECISIONS_RECOURS.has(sortie.diagnostic.etape ?? '');
     if (recoursADecide) compter('preseance_recours');
-    if (!baseARepondu && !recoursADecide && !nonAuthentifie && p.redaction !== undefined) {
-      try {
-        await p.redaction({ filId: x.f.filId, sortie: structuredClone(avantRecours), entree: structuredClone(entree), message: { objet: objetClassifieur(x.f), texte: texteBase }, noms: nomsBase() });
-      } catch {
-        compter('redaction_en_echec');
+    // Voie C (ombre) : la décision du recours est jugée par core/redaction.ts preparerRedaction (une remise à l'équipe « hors catalogue » la laisse tentée,
+    // toute autre décision la coupe), sur les deux sorties, d'avant et d'après le recours ; chaque non-tentative est comptée.
+    if (p.redaction !== undefined) {
+      if (nonAuthentifie) compter('redaction_non_tentee_non_authentifie');
+      else if (baseARepondu) compter('redaction_non_tentee_base');
+      else {
+        try {
+          await p.redaction({ filId: x.f.filId, sortie: structuredClone(avantRecours), apres: structuredClone(sortie), entree: structuredClone(entree), message: { objet: objetClassifieur(x.f), texte: texteBase }, noms: nomsBase() });
+        } catch {
+          compter('redaction_en_echec');
+        }
       }
     }
     if (nonAuthentifie) {

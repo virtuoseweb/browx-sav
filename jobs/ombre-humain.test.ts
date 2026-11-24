@@ -16,6 +16,7 @@ import { choisirModele, MODELE_MOTEUR } from '../core/moteur.ts';
 import { choisirRecours, VERSION_RECOURS } from '../core/recours.ts';
 import { DEFAUT_BASE_PAR_JOUR } from '../core/connaissance-reponse.ts';
 import type { CandidateBase, LigneBase } from '../core/connaissance-reponse.ts';
+import { FICHES_GENERALES } from '../core/connaissance-generales.ts';
 import { ficheApprise } from '../core/redaction.ts';
 import type { Apprentissage, LigneRedaction } from '../core/redaction.ts';
 import { CATALOGUE } from '../core/route/catalogue.ts';
@@ -35,7 +36,7 @@ import type { LigneSimulation } from '../store/simulations.ts';
 import * as s from '../store/schema.ts';
 import { routesOmbre } from '../store/schema-ombre.ts';
 import { CLE_PLAFOND_COUT, enregistrerAppel } from '../store/appels-ia.ts';
-import { creerInformation } from '../store/connaissance.ts';
+import { creerInformation, depotBase, semerFichesGenerales } from '../store/connaissance.ts';
 import {
   MARQUEUR_OMBRE, REJEU_COMPLET_MARQUE, depsReelles, executerOmbre, lectureFuturlogUnique, lireOptionsOmbre, stockageOmbre,
 } from './ombre-humain.ts';
@@ -987,12 +988,12 @@ describe('ombre : réponse tirée de la base de connaissance', () => {
     assert.equal((await executerOmbre(sous.f.deps, CHAINE)).comptes.base_plafond_jour, undefined);
   });
 
-  it('moteur coupé : base_sans_moteur compté, la reprise n\'est pas tranchée, inadmissible, aucun appel', async () => {
+  it('moteur coupé : base_sans_moteur compté ; la reprise n\'est plus exigée en ombre (2026-11-24), l\'exception autre_sav sans flux est admise, un appel', async () => {
     const m = monter({ moteur: false, base: { ouvert: true } });
     const r = await executerOmbre(m.f.deps, CHAINE);
     assert.equal(r.comptes.base_sans_moteur, 1);
-    assert.equal(r.comptes.base_inadmissible_motif, 1);
-    assert.equal(m.appelsBase.length, 0);
+    assert.deepEqual([r.comptes.base_inadmissible_motif, r.comptes.base_issue_ok, m.appelsBase.length], [undefined, 1, 1]);
+    assert.deepEqual(m.f.simulations.map((x) => [x.motif, x.etape]), [['intention_autre_sav_sans_flux', 'table']], 'sans moteur : aucune reprise, l\'exception de la table');
   });
 
   it('sans client Claude : aucun appel, compté base_sans_client', async () => {
@@ -1604,6 +1605,48 @@ describe('route d\'ombre sur Postgres (depsReelles, vrai stockage)', { skip: URL
       assert.deepEqual((await base.sql`select passage_id from appels_ia where usage = 'reponse_base'`).map((x) => x.passage_id), [po!.passage_id]);
       // La version de l'ombre porte la base ouverte : une autre empreinte que base coupée.
       assert.notEqual(await empreinteOmbre(base.db, false, { ouvert: true, valides: new Set() }, true), await empreinteOmbre(base.db, false, { ouvert: true, valides: new Set() }));
+    } finally {
+      await base.sql`truncate appels_ia, reponses_base, connaissance_versions, connaissance_entrees, connaissance_questions restart identity cascade`;
+    }
+  });
+  // Fiches générales semées « À vérifier » (2026-11-24) : vraies candidates en SQL. Le jeu `confirme` ne les voit qu'en ombre, le jeu `auto` jamais ; de
+  // bout en bout (depsReelles), une demande de facture sans flux reçoit la fiche facture en ombre, veto « facture » levé, une ligne reponses_base.
+  it('fiches générales semées « À vérifier » : idempotentes, lues en ombre seulement, réponse de la base rendue sur une demande de facture', async () => {
+    await base.sql`truncate appels_ia, reponses_base, connaissance_versions, connaissance_entrees, connaissance_questions restart identity cascade`;
+    try {
+      assert.deepEqual(await semerFichesGenerales(base.db, FICHES_GENERALES), { creees: 24, existantes: 0 });
+      assert.deepEqual(await semerFichesGenerales(base.db, FICHES_GENERALES), { creees: 0, existantes: 24 });
+      assert.deepEqual((await base.sql`select etat, origine, count(*)::int as n from connaissance_entrees group by 1, 2`).map((l) => [l.etat, l.origine, l.n]), [['proposee', 'equipe', 24]]);
+      const depot = depotBase(base.db, async () => true);
+      const mots = ['facture', 'commande'];
+      assert.equal((await depot.candidates({ mots, produitIds: [], jeu: 'confirme', limite: 12 })).length, 0, 'hors ombre : jamais une fiche à vérifier');
+      assert.equal((await depot.candidates({ mots, produitIds: [], jeu: 'auto', ombre: true, limite: 12 })).length, 0, 'jeu auto : jamais, même en ombre');
+      const enOmbre = await depot.candidates({ mots, produitIds: [], jeu: 'confirme', ombre: true, limite: 12 });
+      assert.ok(enOmbre.length >= 1 && enOmbre.every((c) => c.proposee === true), JSON.stringify(enOmbre.map((c) => c.question)));
+      const facture = enOmbre.find((c) => c.question === 'Où trouver la facture d’une commande ?')!;
+      assert.ok(facture, JSON.stringify(enOmbre.map((c) => c.question)));
+
+      await decisionReelle('kf', 'kf-c1');
+      await base.sql`insert into parametres (cle, valeur) values ('ombre_humain_active', 'oui'), ('moteur_actif', 'oui'), ('connaissance_ombre_active', 'oui'), ('redaction_ombre_active', 'non')`;
+      const TABLES = ['routes_ombre', 'essais_ombre', 'passages', 'sous_categories', 'simulations', 'appels_ia', 'reponses_base'];
+      const avant = await etat(TABLES);
+      const CITEF = 'obtenir la facture de ma commande';
+      const fil: FilGmail = { id: 'kf', messages: [{ ...msg({ id: 'kf-c1', texte: 'Bonjour, comment obtenir la facture de ma commande pour mon institut ?', objet: 'Question' }), entetes: { 'message-id': '<kf-c1@exemple.test>', 'authentication-results': 'mx.google.com; dmarc=pass (p=NONE) header.from=exemple.test' } }, equipe('kf-e1')] };
+      const src = sourcesFaux({ kf: fil }, () => ok({ ...nonRecu, intention: 'facture', passages: [CITEF] }));
+      const repondre = (brut: unknown) => ({ stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(brut) }], usage: { input_tokens: 10, output_tokens: 5 } });
+      src.sources.choisirModele = (message, liste) => choisirModele({ messages: { async create() { return repondre({ modele: 'passer_equipe', citations: [CITEF], confiance: 'haute' }); } } }, message, liste, { maxAttempts: 1, sleep: async () => {} });
+      src.sources.clientPieces = { messages: { async create() {
+        return repondre({ couverte: true, phrases: [{ contenu: facture.reponse, informations: [facture.id] }], question_reformulee: 'Où trouver une facture ?', citations: [CITEF], confiance: 'haute' });
+      }, async countTokens() { return { input_tokens: 0 }; } } };
+      const r = await executerOmbre({ ...depsReelles(base, BOITE, async () => src.sources, () => {}), maintenant: () => MAINTENANT }, CHAINE);
+      assert.equal(r.issue, 'fait');
+      assert.equal(r.comptes.base_issue_ok, 1, JSON.stringify(r.comptes));
+      assert.equal(r.comptes.base_veto_leve_facture, 1, JSON.stringify(r.comptes));
+      assert.ok((r.comptes.base_candidates_proposees_ombre ?? 0) >= 1, JSON.stringify(r.comptes));
+      assert.deepEqual(await etat(TABLES), avant, 'fiches inchangées (toujours « À vérifier »), aucune autre table écrite');
+      const lignes = await base.sql`select chemin, jeu, issue, simulee, entrees from reponses_base`;
+      assert.deepEqual(lignes.map((l) => [l.chemin, l.jeu, l.issue, l.simulee]), [['ombre', 'confirme', 'ok', true]]);
+      assert.ok((lignes[0]!.entrees as number[]).includes(facture.id), JSON.stringify(lignes[0]!.entrees));
     } finally {
       await base.sql`truncate appels_ia, reponses_base, connaissance_versions, connaissance_entrees, connaissance_questions restart identity cascade`;
     }
@@ -2290,5 +2333,170 @@ describe('ombre : recours-7, levées rejouées, clôture, n° ancré par l\'e-ma
     assert.equal(r2.comptes.recours_numero_ancre_par_email, undefined, JSON.stringify(r2.comptes));
     assert.equal(r2.comptes.recours_ancrage_refuse_autre_commande_active, 1, JSON.stringify(r2.comptes));
     assert.equal(deux.f.simulations.some((x) => String(x.codeMessage) === 'T111'), false);
+  });
+});
+
+// Voie C et base de connaissance élargies (2026-11-24, « il faut assouplir les règles » ; rejeu ref6 : voie C tentée une quinzaine de fois sur 255 exceptions,
+// base « inadmissible par motif » 200 fois, aucune réponse rendue). Vrai executerOmbre, vrai executerPassage, vrai routeur, vrais moteur, recours,
+// traiterParLaBase et traiterRedaction (exclusions, contrôles, juge) ; seuls Gmail, Shopify, Futurlog, les classifieurs, les clients Claude et les dépôts
+// sont doublés. Le dépôt de la voie C tient ses modèles appris comme la table : `deps.appris` relit ce que `deposer` a fait naître (ficheApprise réelle).
+describe('ombre : voie C après le recours, modèle appris réutilisé dans le même rejeu, base élargie', () => {
+  const AUTH = { 'authentication-results': 'mx.google.com; dmarc=pass (p=NONE) header.from=exemple.test' };
+  const json = (brut: unknown) => ({ stop_reason: 'end_turn', content: [{ type: 'text', text: typeof brut === 'string' ? brut : JSON.stringify(brut) }], usage: { input_tokens: 10, output_tokens: 5 } });
+  const FACTURE = 'Bonjour, comment puis-je obtenir une facture au nom de mon institut pour mes achats sur votre site ?';
+  const CITE = 'obtenir une facture au nom de mon institut';
+  const REDIGE = { couverte: true, corps: 'Les factures se trouvent dans l’espace client du site, dans le détail de chaque commande.', acte: 'information', faits_cites: [], confiance: 'haute' };
+  const JUGE = { repond: 'toute', affirmation_non_etayee: false, consigne_suivie: false, hors_perimetre: false };
+  const fil = (id: string, texte = FACTURE, objet = 'Question'): FilGmail => ({ id, messages: [{ ...msg({ id: `${id}-c1`, texte, objet }), entetes: { 'message-id': `<${id}-c1@exemple.test>`, ...AUTH } }] });
+  const lu = (intention: SortieClassifieur['intention']): ResultatClassifieur => ok({ ...nonRecu, intention, passages: [CITE] });
+  function monter(o: {
+    fils: Record<string, FilGmail>; ordre: string[]; lectures?: Record<string, [SortieClassifieur['intention'], SortieClassifieur['intention']]>;
+    recours?: Record<string, unknown> | null | 'erreur'; moteurChoix?: (codes: string[]) => string; base?: CandidateBase[]; baseCouverte?: boolean;
+  }) {
+    const f = faux(o.ordre.map((id) => cible(id)), o.fils);
+    // Classifieurs : A et B par fil (le dernier fil lu).
+    let courant = '';
+    f.src.sources.lireFil = async (id) => { courant = id; if (o.fils[id] === undefined) throw new Error('fil illisible'); return o.fils[id]!; };
+    f.src.sources.classifierA = async () => lu((o.lectures?.[courant] ?? ['facture', 'facture'])[0]);
+    f.src.sources.classifierB = async () => lu((o.lectures?.[courant] ?? ['facture', 'facture'])[1]);
+    const listesMoteur: string[][] = [];
+    f.src.sources.choisirModele = (message, liste) => {
+      const codes = liste.map((x) => String(x.code));
+      listesMoteur.push(codes);
+      return choisirModele({ messages: { async create() { return json({ modele: o.moteurChoix?.(codes) ?? 'passer_equipe', citations: [CITE], confiance: 'haute' }); } } } as never, message, liste, { maxAttempts: 1, sleep: async () => {} });
+    };
+    f.deps.moteur = async () => ({ ouvert: true, valides: new Set<string>(), plafondMensuelAtteint: false });
+    f.deps.ecrireAppelMoteur = async () => true;
+    const appelsRecours: string[] = [];
+    if (o.recours !== null) {
+      f.src.sources.choisirRecours = choisirRecours({ messages: { async create(p: unknown) { appelsRecours.push(JSON.stringify(p)); if (o.recours === 'erreur') throw new Error('panne simulée'); return json(o.recours ?? { decision: 'equipe', codes: [], action: 'aucune', raison_equipe: 'hors_catalogue', citations: [CITE], confiance: 'haute' }); } } } as never, { maxAttempts: 1, sleep: async () => {} });
+      f.deps.recours = async () => ({ ouvert: true, maxJour: 60, motifs: [], plafondMensuelAtteint: false, appelsJour: 0 });
+    }
+    // Client Claude du service (base, rédacteur, juge) : la réponse dépend du modèle et de la consigne demandés.
+    const appelsClaude: string[] = [];
+    f.src.sources.clientPieces = { messages: { async create(p: { model: string; system?: unknown }) {
+      const systeme = JSON.stringify(p.system ?? '');
+      const sorte = p.model === 'claude-opus-5-5' ? 'juge' : /bloc <base>/.test(systeme) ? 'base' : 'redaction';
+      appelsClaude.push(sorte);
+      if (sorte === 'juge') return json(JUGE);
+      if (sorte === 'base' && o.baseCouverte === false) return json({ couverte: false, phrases: [], question_reformulee: 'Où trouver une facture ?', citations: [CITE], confiance: 'haute' });
+      if (sorte === 'base') return json({ couverte: true, phrases: [{ contenu: o.base?.[0]?.reponse ?? 'x', informations: [o.base?.[0]?.id ?? 0] }], question_reformulee: 'Où trouver une facture ?', citations: [CITE], confiance: 'haute' });
+      return json(REDIGE);
+    }, async countTokens() { return { input_tokens: 0 }; } } } as never;
+    // Dépôt de la voie C : modèles nés tenus en mémoire comme la table (naissance `creer`, id croissant), relus par deps.appris.
+    const nes: { id: number; a: Apprentissage }[] = [];
+    const lignes: LigneRedaction[] = [];
+    const reemplois: number[] = [];
+    f.deps.redaction = async () => ({ ouvert: true, plafondMensuelAtteint: false, appelsJour: 0, plafondJour: 30 });
+    f.deps.depotRedaction = () => ({
+      deposer: async (l, a) => { lignes.push(l); if (a === null) return null; nes.push({ id: nes.length + 1, a }); return 'creer'; },
+      enregistrerAppel: async () => true,
+      reemploi: async (id) => { reemplois.push(id); return true; },
+    });
+    f.deps.appris = async () => nes.map((x) => ficheApprise({ id: x.id, intention: x.a.intention as SortieClassifieur['intention'], acte: x.a.acte, socle: x.a.socle, gabarit: x.a.gabarit }));
+    const ecritesBase: LigneBase[] = [];
+    const demandesBase: unknown[] = [];
+    if (o.base !== undefined) {
+      f.deps.connaissance = async () => ({ ouvert: true, plafondMensuelAtteint: false, appelsJour: 0 });
+      f.deps.depotBase = () => ({
+        titres: async () => [], candidates: async (d) => { demandesBase.push(d); return o.base!; }, noterQuestion: async () => 1,
+        ecrire: async (l) => { ecritesBase.push(l); return 1; }, enregistrerAppel: async () => true,
+      });
+    }
+    return { f, listesMoteur, appelsRecours, appelsClaude, lignes, nes, reemplois, ecritesBase, demandesBase };
+  }
+
+  const etapes = (f: Faux) => f.simulations.map((x) => [x.filId, x.motif, x.etape, x.codeMessage === null ? null : String(x.codeMessage)]);
+
+  it('fil 1 : recours « équipe, hors catalogue » → voie C (divergence relue, veto facture levé) → modèle A1 né ; fil 2 du même rejeu : le moteur voit et choisit A1, réemploi compté', async () => {
+    const m = monter({ fils: { v1: fil('v1'), v2: fil('v2') }, ordre: ['v1', 'v2'], lectures: { v1: ['facture', 'autre_sav'], v2: ['facture', 'facture'] },
+      moteurChoix: (c) => (c.includes('A1') ? 'A1' : 'passer_equipe') });
+    const r = await executerOmbre(m.f.deps, CHAINE);
+    assert.equal(r.issue, 'fait', JSON.stringify(r.comptes));
+    // Fil 1 : un seul appel du recours, qui rend l'équipe pour « hors catalogue » ; la voie C s'ouvre sur la sortie d'après le recours.
+    assert.equal(m.appelsRecours.length, 1);
+    assert.equal(r.comptes.recours_equipe_hors_catalogue, 1, JSON.stringify(r.comptes));
+    assert.equal(r.comptes.redaction_ouverture_recours_equipe_hors_catalogue, 1, JSON.stringify(r.comptes));
+    assert.equal(r.comptes.redaction_levee_divergence_relue, 1, JSON.stringify(r.comptes));
+    assert.equal(r.comptes.redaction_levee_paiement_facture, 1, JSON.stringify(r.comptes));
+    assert.equal(r.comptes.redaction_naissance_creer, 1, JSON.stringify(r.comptes));
+    assert.deepEqual(m.nes.map((x) => [x.id, x.a.intention, x.a.socle]), [[1, 'facture', 'sans_commande']]);
+    assert.deepEqual(m.appelsClaude, ['redaction', 'juge'], 'un rédacteur et un juge, une seule fois : le fil 2 ne rédige pas');
+    // Fil 2 : modèles appris relus avant son rang, A1 seul admissible et choisi par le vrai moteur, réemploi déposé.
+    assert.equal(r.comptes.modeles_appris_relus, 1, JSON.stringify(r.comptes));
+    assert.deepEqual(m.listesMoteur, [['A1']]);
+    assert.equal(r.comptes.moteur_choix, 1);
+    assert.equal(r.comptes.redaction_reemploi, 1);
+    assert.deepEqual(m.reemplois, [1]);
+    assert.deepEqual(etapes(m.f), [['v1', 'divergence_ab', 'recours_equipe', null], ['v2', 'modele_appris', 'moteur_choix', 'A1']]);
+    // Route du jour : toujours l'exception (ombre seulement).
+    assert.equal(r.comptes.aujourdhui_exception, 2);
+  });
+
+  it('recours « équipe » pour une autre raison que « hors catalogue » (réclamation) : voie C jamais tentée, comptée par raison', async () => {
+    const m = monter({ fils: { v1: fil('v1') }, ordre: ['v1'], lectures: { v1: ['facture', 'autre_sav'] },
+      recours: { decision: 'equipe', codes: [], action: 'aucune', raison_equipe: 'reclamation', citations: [CITE], confiance: 'haute' } });
+    const r = await executerOmbre(m.f.deps, CHAINE);
+    assert.equal(r.comptes.recours_equipe_reclamation, 1, JSON.stringify(r.comptes));
+    assert.equal(r.comptes.redaction_non_tentee_recours_equipe_reclamation, 1, JSON.stringify(r.comptes));
+    assert.equal(r.comptes.redaction_issue_ok, undefined);
+    assert.deepEqual(m.appelsClaude, []);
+    assert.deepEqual(m.nes, []);
+  });
+
+  it('même demande, mais un autre mot de paiement (« le montant ») : le veto ne tient plus au seul mot « facture », voie C exclue `paiement`, rien n\'apprend ; paiement contesté : exclusion dure', async () => {
+    const texte = 'Bonjour, comment obtenir une facture au nom de mon institut avec le montant détaillé ?';
+    const m = monter({ fils: { v1: fil('v1', texte) }, ordre: ['v1'], lectures: { v1: ['facture', 'autre_sav'] } });
+    const r = await executerOmbre(m.f.deps, CHAINE);
+    assert.equal(r.comptes.redaction_levee_paiement_facture, undefined, JSON.stringify(r.comptes));
+    assert.equal(r.comptes.redaction_exclue_paiement, 1, JSON.stringify(r.comptes));
+    assert.deepEqual(m.appelsClaude, []);
+    assert.deepEqual(m.nes, []);
+    const conteste = monter({ fils: { v1: fil('v1', 'Bonjour, je conteste le paiement de ma facture, comment obtenir une facture au nom de mon institut ?') }, ordre: ['v1'], lectures: { v1: ['facture', 'autre_sav'] } });
+    const r2 = await executerOmbre(conteste.f.deps, CHAINE);
+    assert.equal(r2.comptes.redaction_exclue_dure_paiement_conteste, 1, JSON.stringify(r2.comptes));
+    assert.deepEqual(conteste.appelsClaude, []);
+    assert.deepEqual(conteste.nes, []);
+  });
+
+  it('base non couverte (recours absent) : la voie C est tentée après la base, ouverture `recours_sans_decision`, gabarit rédigé', async () => {
+    const fiche: CandidateBase = { id: 7, question: 'Où trouver la facture d’une commande ?', reponse: FICHES_GENERALES[0]!.reponse, sujet: 'Facture', produitTitre: null, sources: [], empreinte: 'e7', proposee: true };
+    const m = monter({ fils: { v1: fil('v1') }, ordre: ['v1'], base: [fiche], baseCouverte: false, recours: null });
+    const r = await executerOmbre(m.f.deps, CHAINE);
+    assert.equal(r.comptes.base_issue_ok, undefined, JSON.stringify(r.comptes));
+    assert.equal(m.ecritesBase.length, 1, 'la base écrit sa ligne non couverte');
+    assert.equal(r.comptes.redaction_non_tentee_base, undefined, JSON.stringify(r.comptes));
+    assert.equal(r.comptes.redaction_ouverture_moteur_recours_sans_decision, 1, JSON.stringify(r.comptes));
+    assert.equal(r.comptes.redaction_issue_ok, 1, JSON.stringify(r.comptes));
+    assert.deepEqual(m.appelsClaude, ['base', 'redaction', 'juge']);
+  });
+
+  it('recours en panne : la voie C s\'ouvre (`recours_erreur`), faits relus, gabarit rédigé', async () => {
+    const m = monter({ fils: { v1: fil('v1') }, ordre: ['v1'], lectures: { v1: ['facture', 'autre_sav'] }, recours: 'erreur' });
+    const r = await executerOmbre(m.f.deps, CHAINE);
+    assert.equal(m.appelsRecours.length, 1);
+    assert.equal(r.comptes.redaction_ouverture_recours_erreur, 1, JSON.stringify(r.comptes));
+    assert.equal(r.comptes.redaction_issue_ok, 1, JSON.stringify(r.comptes));
+    assert.deepEqual(m.appelsClaude, ['redaction', 'juge']);
+  });
+
+  it('« Re: » sans aucun envoi du service (réponse à une notification de la boutique) : rang levé, compté, gabarit rédigé (contre-cas `rang` : core/redaction.test.ts)', async () => {
+    const m = monter({ fils: { v1: fil('v1', FACTURE, 'Re: Votre commande est confirmée') }, ordre: ['v1'], lectures: { v1: ['facture', 'autre_sav'] } });
+    const r = await executerOmbre(m.f.deps, CHAINE);
+    assert.equal(r.comptes.redaction_levee_rang_sans_envoi, 1, JSON.stringify(r.comptes));
+    assert.equal(r.comptes.redaction_issue_ok, 1, JSON.stringify(r.comptes));
+    assert.deepEqual(m.appelsClaude, ['redaction', 'juge']);
+  });
+
+  it('base élargie : demande de facture sans flux, fiche « À vérifier » proposée en ombre, veto facture levé, réponse rendue et écrite', async () => {
+    const fiche: CandidateBase = { id: 7, question: 'Où trouver la facture d’une commande ?', reponse: FICHES_GENERALES[0]!.reponse, sujet: 'Facture', produitTitre: null, sources: [], empreinte: 'e7', proposee: true };
+    const m = monter({ fils: { v1: fil('v1') }, ordre: ['v1'], base: [fiche], recours: null });
+    const r = await executerOmbre(m.f.deps, CHAINE);
+    assert.equal(r.comptes.base_veto_leve_facture, 1, JSON.stringify(r.comptes));
+    assert.equal((m.demandesBase[0] as { ombre?: boolean }).ombre, true, JSON.stringify(m.demandesBase));
+    assert.equal(r.comptes.base_candidates_proposees_ombre, 1, JSON.stringify(r.comptes));
+    assert.equal(r.comptes.base_issue_ok, 1, JSON.stringify(r.comptes));
+    assert.equal(m.ecritesBase.length, 1);
+    assert.equal(r.comptes.aujourdhui_exception, 1);
   });
 });
