@@ -152,6 +152,17 @@ describe('module Marketing sur Postgres réel jetable', { skip: URL_BASE === und
     assert.equal((await executerMarketing(db, y.d)).simules, 3);
   });
 
+  it('suite M1 (lot M2) : la simulation consomme le quota du jour, comme un envoi réel (rythme réel montré en ombre)', async () => {
+    await regler({ marketing_actif: 'oui', marketing_quota_jour: '2' });
+    const fiches = Array.from({ length: 3 }, (_, i) => fiche(i));
+    await campagnePlanifiee(fiches);
+    const x = dependances(fiches, { envoyer: async () => { throw new Error('ombre'); } });
+    const r = await executerMarketing(db, x.d);
+    assert.deepEqual([r.simules, r.arret], [2, 'quota']);
+    assert.deepEqual(await issues(), { simule: 2, en_attente: 1 });
+    assert.equal(await utilisesDuJour(db, new Date()), 2);
+  });
+
   it('arrêt d\'urgence (interrupteur_arret) : rien n\'est réservé ni lu ni envoyé ; levé, la file reprend', async () => {
     await regler({ marketing_actif: 'oui', marketing_envoi: 'envoi', interrupteur_arret: 'oui' });
     const fiches = [fiche(1)];

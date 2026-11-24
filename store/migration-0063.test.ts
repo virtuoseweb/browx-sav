@@ -31,8 +31,8 @@ describe('migration 0063 : fichier, journal et schéma', () => {
     assert.deepEqual(listeApres('suite_source'), [...SOURCES_SUITE]);
     assert.deepEqual(listeApres('suite_issue'), [...ISSUES_SUITE]);
     assert.deepEqual([[...TYPES_SUITE_BASE], [...SOURCES_SUITE_BASE], [...ISSUES_SUITE_BASE]], [[...TYPES_SUITE], [...SOURCES_SUITE], [...ISSUES_SUITE]]);
-    assert.deepEqual(listeApres('usage'), USAGES_IA.filter((u) => u !== 'recours')); // 0064 ajoute `recours`
-    assert.equal(USAGES_IA.at(-2), 'suite');
+    assert.deepEqual(listeApres('usage'), USAGES_IA.filter((u) => u !== 'recours' && u !== 'marketing_contenu')); // 0064 ajoute `recours`, 0072 `marketing_contenu`
+    assert.equal(USAGES_IA.at(-3), 'suite');
   });
   it('additive hormis le CHECK des usages ; aucune insertion dans parametres ; aucune colonne de texte', () => {
     assert.doesNotMatch(montee, /\b(RENAME|UPDATE|DELETE|INSERT|TRUNCATE)\b|DROP (TABLE|COLUMN)|NOT NULL|DEFAULT/i);

@@ -1,0 +1,11 @@
+/* Atelier de contenu (lot M2) : checklist en liste dense à filets, extrait en cause, boutons de geste. Jetons de globals.css seulement. */
+.cc-checklist { list-style: none; margin: 0; padding: 0; display: grid; }
+.cc-checklist li { display: grid; gap: var(--e-1); padding: var(--e-3) 0; border-bottom: 1px solid var(--hairline); }
+.cc-checklist li:last-child { border-bottom: 0; }
+.cc-extrait { color: var(--error-deep); overflow-wrap: anywhere; }
+.cc-gestes { display: flex; flex-wrap: wrap; gap: var(--e-2); }
+.cc-exigence { display: grid; gap: var(--e-2); margin: 0; min-width: 0; padding: var(--e-3) 0; border: 0; border-bottom: 1px solid var(--hairline); }
+.cc-exigence:last-of-type { border-bottom: 0; }
+.cc-exigence-champs { display: grid; gap: var(--e-2); grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 900px) { .cc-exigence-champs { grid-template-columns: 240px minmax(0, 1fr) 160px; } }
+.cc-export { width: 100%; min-height: 96px; resize: vertical; font: inherit; }

@@ -6,7 +6,7 @@
 // lib/etat-service.ts). Les textes des entrées que l'équipe voit sont en mots d'équipe (lib/mots-equipe.ts, vérifié par reglages-rendu.spec.ts).
 import { CLES_PLAFONDS, CLES_PLAFONDS_BASE, CLES_PREUVES_LISTE, PLAFONDS, PLAFONDS_BASE, ecritureProtegee } from '../../../../core/gestes-positions.ts';
 import { CLES_MAIL_FUTURLOG } from '../../../../core/futurlog-mail.ts';
-import { CLE_JOURNAL_MARKETING, FREQUENCE_MARKETING_MAX, FREQUENCE_MARKETING_MIN, QUOTA_MARKETING_MAX } from '../../../../core/marketing-reglages.ts';
+import { CLE_JOURNAL_CHECKLIST, CLE_JOURNAL_MARKETING, CONTENU_MAX_JOUR_MAX, FREQUENCE_MARKETING_MAX, FREQUENCE_MARKETING_MIN, QUOTA_MARKETING_MAX } from '../../../../core/marketing-reglages.ts';
 import { FLUX, FLUX_DU_CODE } from '../../../../store/db.ts';
 import { JETONS_JOUR_MAX, QUESTIONS_JOUR_MAX } from '../../../../store/agent.ts';
 import { OMBRE_FILS_DEPART, OMBRE_FILS_MAX, OMBRE_FILS_MIN, SIMULATIONS_PAR_FIL } from '../../../../store/ombre-fils.ts';
@@ -549,6 +549,10 @@ const ADMINISTRATION: Entree[] = [
   { cle: 'marketing_frequence_jours', ancre: 'marketing-frequence', section: 'administration', groupe: GROUPE_MARKETING, libelle: LIBELLES_MARKETING.marketing_frequence_jours!, genre: 'nombre',
     equipeVoit: false, bornes: { min: FREQUENCE_MARKETING_MIN, max: FREQUENCE_MARKETING_MAX }, unite: ['jour', 'jours'],
     phrases: { '*': 'Une cliente qui a reçu un e-mail marketing dans ce délai est écartée de la campagne suivante.' } },
+  // Lot M2 (atelier de contenu) : appels à l'agent de contenu par jour de Paris, réservés avant l'appel ; défaut 50.
+  { cle: 'marketing_contenu_max_jour', ancre: 'marketing-contenu-max', section: 'administration', groupe: GROUPE_MARKETING, libelle: LIBELLES_MARKETING.marketing_contenu_max_jour!,
+    genre: 'nombre', equipeVoit: false, bornes: { min: 1, max: CONTENU_MAX_JOUR_MAX }, unite: 'par jour',
+    phrases: { '*': 'Au-delà, l’atelier de contenu n’appelle plus l’agent avant le lendemain (jour de Paris) ; la vérification par le code reste possible.' } },
 ];
 
 function ancreSujet(f: string): string {
@@ -567,7 +571,7 @@ export const HORS_PAGE: readonly string[] = ['chiffres_minutes_par_demande', 'ra
 // Clés du journal des réglages, jamais des réglages de `parametres`.
 export const CLES_JOURNAL: readonly string[] = [
   'passage_lance', 'relance_fil', 'campagne', 'main_prise', 'main_rendue', 'envoi_manuel_leve', 'envoi_automatique_leve', 'ticket_futurlog_leve', 'reclamation_reglee',
-  'remboursement_validation_annulee', 'remboursement_sans_objet', 'exception_traitee', 'alerte_acquittee', CLE_JOURNAL_MARKETING,
+  'remboursement_validation_annulee', 'remboursement_sans_objet', 'exception_traitee', 'alerte_acquittee', CLE_JOURNAL_MARKETING, CLE_JOURNAL_CHECKLIST,
 ];
 
 const PAR_CLE = new Map(INVENTAIRE.map((e) => [e.cle, e]));

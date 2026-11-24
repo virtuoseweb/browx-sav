@@ -8,9 +8,16 @@
 //    envoye, simule (mode ombre, aucun appel), echec (issue inconnue ou refus : jamais rejouée seule), exclu_<raison>. Jamais deux lignes pour la même
 //    cliente dans une campagne (clé unique), donc jamais deux envois.
 //  - `marketing_oppositions` : une empreinte d'adresse désinscrite (lien du pied de l'e-mail, en-tête « un clic »), idempotente (clé primaire).
-// Colonnes nommées pour passer la garde des noms (store/db.test.ts) : `intitule`, `sujet`, `contenu`, jamais `nom`, `objet` ni `corps`.
+// Atelier de contenu (lot M2, migration 0072 ; core/marketing-contenu.ts) : trois tables, aucune donnée de cliente (textes écrits par l'administration
+// ou par l'agent sur son brief, fiches produit lues au moment de l'appel et jamais gardées).
+//  - `marketing_contenus` : un contenu (type, titre, brief, contenu, titre et description SEO, résultat de checklist et sa version, changements de la
+//    dernière revue), statut brouillon → pret, ou archive (jamais supprimé) ; auteur et dates.
+//  - `marketing_checklists` : versions de la checklist, en ajout seul (la version 0 est celle du code, CHECKLIST_DEFAUT, tant qu'aucune n'est écrite).
+//  - `marketing_contenu_appels` : un appel à l'agent, réservé `en_cours` AVANT l'appel sous un verrou du jour (plafond par jour), complété après.
+// Colonnes nommées pour passer la garde des noms (store/db.test.ts) : `intitule`, `sujet`, `contenu`, `titre`, jamais `nom`, `objet`, `texte` ni `corps`.
 import { sql } from 'drizzle-orm';
-import { boolean, check, index, integer, pgTable, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core';
+import { boolean, check, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core';
+import type { Brief, Exigence, ResultatChecklist } from '../core/marketing-contenu.ts';
 
 const instant = (nom: string) => timestamp(nom, { withTimezone: true, mode: 'date' });
 const liste = (valeurs: readonly string[]) => sql.raw(valeurs.map((v) => `'${v}'`).join(', '));
@@ -86,4 +93,75 @@ export const marketingOppositions = pgTable('marketing_oppositions', {
 }, (t) => [
   check('marketing_oppositions_empreinte', sql`${t.empreinte} ~ '^[0-9a-f]{64}$'`),
   check('marketing_oppositions_source', sql`${t.source} in (${liste(SOURCES_OPPOSITION)})`),
+]);
+
+// --- Atelier de contenu (lot M2, migration 0072) ---
+// Recopies de core/marketing-contenu.ts (égalité testée dans store/migration-0072.test.ts).
+export const TYPES_CONTENU_MARKETING = ['article', 'fiche_produit', 'page', 'email'] as const;
+export const STATUTS_CONTENU_MARKETING = ['brouillon', 'pret', 'archive'] as const;
+export type StatutContenuMarketing = (typeof STATUTS_CONTENU_MARKETING)[number];
+export const GESTES_CONTENU_MARKETING = ['ecrire', 'revoir', 'verifier'] as const;
+export const ISSUES_APPEL_CONTENU = ['en_cours', 'ok', 'refus', 'tronque', 'vide', 'json_invalide', 'hors_schema', 'trop_long', 'api', 'interrompu'] as const;
+export type IssueAppelContenu = (typeof ISSUES_APPEL_CONTENU)[number];
+export const TITRE_CONTENU_MAX = 200;
+export const CORPS_CONTENU_MAX = 20_000;
+
+export const marketingContenus = pgTable('marketing_contenus', {
+  id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
+  type: text('type').notNull(),
+  titre: text('titre').notNull(),
+  brief: jsonb('brief').$type<Brief>().notNull(),
+  contenu: text('contenu').notNull().default(''),
+  titreSeo: text('titre_seo'),
+  descriptionSeo: text('description_seo'),
+  resultat: jsonb('resultat').$type<ResultatChecklist>(),
+  checklistVersion: integer('checklist_version'),
+  changements: jsonb('changements').$type<string[]>(),
+  statut: text('statut').$type<StatutContenuMarketing>().notNull().default('brouillon'),
+  auteur: text('auteur').notNull(),
+  creeLe: instant('cree_le').notNull().defaultNow(),
+  modifieLe: instant('modifie_le').notNull().defaultNow(),
+  modifiePar: text('modifie_par').notNull(),
+  pretLe: instant('pret_le'),
+  pretPar: text('pret_par'),
+  archiveLe: instant('archive_le'),
+  archivePar: text('archive_par'),
+}, (t) => [
+  check('marketing_contenus_type', sql`${t.type} in (${liste(TYPES_CONTENU_MARKETING)})`),
+  check('marketing_contenus_statut', sql`${t.statut} in (${liste(STATUTS_CONTENU_MARKETING)})`),
+  check('marketing_contenus_longueurs', sql`char_length(${t.titre}) between 1 and ${sql.raw(String(TITRE_CONTENU_MAX))} and char_length(${t.contenu}) <= ${sql.raw(String(CORPS_CONTENU_MAX))} and (${t.titreSeo} is null or char_length(${t.titreSeo}) <= 200) and (${t.descriptionSeo} is null or char_length(${t.descriptionSeo}) <= 600)`),
+  check('marketing_contenus_brief', sql`jsonb_typeof(${t.brief}) = 'object' and char_length(${t.brief}::text) <= 4000`),
+  check('marketing_contenus_resultat', sql`(${t.resultat} is null) = (${t.checklistVersion} is null) and (${t.checklistVersion} is null or ${t.checklistVersion} >= 0)`),
+  check('marketing_contenus_changements', sql`${t.changements} is null or (jsonb_typeof(${t.changements}) = 'array' and jsonb_array_length(${t.changements}) <= 20)`),
+  check('marketing_contenus_pret', sql`(${t.statut} = 'pret') = (${t.pretLe} is not null)`),
+  check('marketing_contenus_archive', sql`(${t.statut} = 'archive') = (${t.archiveLe} is not null)`),
+  check('marketing_contenus_auteurs', sql`char_length(${t.auteur}) <= 200 and char_length(${t.modifiePar}) <= 200 and (${t.pretPar} is null or char_length(${t.pretPar}) <= 200) and (${t.archivePar} is null or char_length(${t.archivePar}) <= 200)`),
+  index('marketing_contenus_statut_idx').on(t.statut, t.modifieLe),
+]);
+
+export const marketingChecklists = pgTable('marketing_checklists', {
+  version: integer('version').primaryKey(),
+  exigences: jsonb('exigences').$type<Exigence[]>().notNull(),
+  auteur: text('auteur').notNull(),
+  creeLe: instant('cree_le').notNull().defaultNow(),
+}, (t) => [
+  check('marketing_checklists_version', sql`${t.version} >= 1`),
+  check('marketing_checklists_exigences', sql`jsonb_typeof(${t.exigences}) = 'array' and jsonb_array_length(${t.exigences}) between 1 and 40`),
+  check('marketing_checklists_auteur', sql`char_length(${t.auteur}) <= 200`),
+]);
+
+export const marketingContenuAppels = pgTable('marketing_contenu_appels', {
+  id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
+  le: instant('le').notNull().defaultNow(),
+  contenuId: integer('contenu_id').notNull().references(() => marketingContenus.id),
+  geste: text('geste').notNull(),
+  modele: text('modele').notNull(),
+  issue: text('issue').$type<IssueAppelContenu>().notNull().default('en_cours'),
+  auteur: text('auteur').notNull(),
+}, (t) => [
+  check('marketing_contenu_appels_geste', sql`${t.geste} in (${liste(GESTES_CONTENU_MARKETING)})`),
+  check('marketing_contenu_appels_issue', sql`${t.issue} in (${liste(ISSUES_APPEL_CONTENU)})`),
+  check('marketing_contenu_appels_modele', sql`${t.modele} ~ '^claude-[a-z0-9-]{1,60}$'`),
+  check('marketing_contenu_appels_auteur', sql`char_length(${t.auteur}) <= 200`),
+  index('marketing_contenu_appels_le').on(t.le),
 ]);

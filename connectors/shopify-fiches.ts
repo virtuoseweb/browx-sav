@@ -1,6 +1,8 @@
 // Fiches produit Shopify pour la base de connaissance (H12 c, conception `connaissance.md` §4.1). Lecture seule, portée read_products (déjà
 // accordée) ; aucun prix, aucun stock, aucune donnée de cliente. Fichier à part : `jobs/passage.ts` ne l'importe pas, ses retouches ne changent pas
 // la version du routeur. Seuls `graphql`, `noeuds`, `infoPage` et `decoderCompte` viennent de connectors/shopify.ts.
+// Atelier de contenu (lot M2) : lireFichesParIds lit au plus 5 fiches choisies, avec leurs champs SEO (`seo { title description }`, portée
+// read_products), pour le contexte de l'agent ; importé par application/lib/marketing-contenu.ts seulement.
 // Coût : 10 produits × 25 variantes par page, loin sous la limite de 1 000 points par requête ; le coût demandé est rendu à l'appelant.
 import { decoderCompte, ErreurShopify, graphql, infoPage, noeuds, respecterReserve } from './shopify.ts';
 import type { ConfigShopify, CoutRequete } from './shopify.ts';
@@ -32,6 +34,8 @@ export interface FicheProduit {
   description: string; // texte sans HTML (champ `description` de Shopify)
   variantes: string[]; // titres des variantes (« Default Title » retiré par l'appelant)
   declinaisonsTronquees: boolean; // plus de 25 variantes : la réponse le dit
+  // Présents seulement si la requête demande `seo` (lireFichesParIds) : titre et description SEO, null si Shopify n'en a pas.
+  seo?: { titre: string | null; description: string | null };
 }
 
 const forme = (): ErreurShopify => new ErreurShopify(200, 'Shopify : réponse illisible (forme inattendue)', 'forme_inattendue');
@@ -53,6 +57,7 @@ export function decoderFiche(brut: unknown): FicheProduit {
     produitId: Number(m[1]), titre, handle: texte(brut.handle), type: texte(brut.productType), marque: texte(brut.vendor),
     tags: Array.isArray(brut.tags) ? brut.tags.filter((t): t is string => typeof t === 'string') : [], statut: texte(brut.status), majLe: texte(brut.updatedAt),
     urlEnLigne: texte(brut.onlineStoreUrl), description: brut.description.trim(), variantes, declinaisonsTronquees: info.hasNextPage === true,
+    ...('seo' in brut ? { seo: estObjet(brut.seo) ? { titre: texte(brut.seo.title), description: texte(brut.seo.description) } : { titre: null, description: null } } : {}),
   };
 }
 
@@ -82,4 +87,23 @@ export async function lireFichesProduits(
     }
     apres = curseur;
   }
+}
+
+// --- Atelier de contenu (lot M2) : fiches choisies par identifiant, avec leurs champs SEO ---
+
+export const FICHES_PAR_IDS_MAX = 5;
+const REQUETE_FICHES_PAR_IDS = `query FichesChoisies($ids: [ID!]!) {
+  nodes(ids: $ids) {
+    ... on Product { id title handle productType vendor tags status updatedAt onlineStoreUrl description seo { title description }
+      variants(first: ${VARIANTES_PAR_PRODUIT_FICHES}) { nodes { title sku selectedOptions { name value } } pageInfo { hasNextPage } } }
+  }
+}`;
+
+// Au plus 5 identifiants numériques ; un identifiant inconnu de Shopify (nœud nul) est absent du résultat, jamais inventé. Aucun prix, aucun stock.
+export async function lireFichesParIds(config: ConfigShopify, jeton: string, ids: readonly number[]): Promise<FicheProduit[]> {
+  if (ids.length === 0) return [];
+  if (ids.length > FICHES_PAR_IDS_MAX || ids.some((i) => !Number.isSafeInteger(i) || i < 1)) throw new ErreurShopify(0, 'Shopify : identifiants de fiches invalides', 'config_invalide');
+  const data = await graphql(config, jeton, REQUETE_FICHES_PAR_IDS, { ids: ids.map((i) => `gid://shopify/Product/${i}`) });
+  if (!Array.isArray(data.nodes)) throw forme();
+  return data.nodes.filter((n) => n !== null).map(decoderFiche);
 }

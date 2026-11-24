@@ -21,14 +21,14 @@ const usagesDe = (texte: string): string[] => [...(/"usage" in \(([^)]*)\)/.exec
 
 describe('migration 0064 : fichier, journal et schéma', () => {
   it('CHECK égal à USAGES_IA, `recours` en dernier ; seul le CHECK des usages change', () => {
-    assert.deepEqual(usagesDe(montee), [...USAGES_IA]);
-    assert.equal(USAGES_IA.at(-1), 'recours');
+    assert.deepEqual(usagesDe(montee), USAGES_IA.filter((u) => u !== 'marketing_contenu')); // 0072 ajoute `marketing_contenu`
+    assert.equal(USAGES_IA.at(-2), 'recours');
     assert.doesNotMatch(montee, /\b(RENAME|UPDATE|DELETE|INSERT|TRUNCATE|CREATE)\b|DROP (TABLE|COLUMN)|ADD COLUMN/i);
     assert.deepEqual([...montee.matchAll(/DROP CONSTRAINT IF EXISTS "(\w+)"/g)].map((m) => m[1]), ['appels_ia_usage']);
   });
   it('retour arrière écrit : appels retirés, ancien CHECK sans `recours`, journal en dernier', () => {
     assert.equal(RETOUR.length, 4);
-    assert.deepEqual(usagesDe(RETOUR[2]!), USAGES_IA.filter((u) => u !== 'recours'));
+    assert.deepEqual(usagesDe(RETOUR[2]!), USAGES_IA.filter((u) => u !== 'recours' && u !== 'marketing_contenu'));
     assert.equal(RETOUR.at(-1), `DELETE FROM "drizzle"."__drizzle_migrations" WHERE "created_at" = ${QUAND};`);
   });
   it('journal : idx 64 à la suite de 0063, date croissante', () => {

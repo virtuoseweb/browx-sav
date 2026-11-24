@@ -1011,12 +1011,17 @@ export const PERIODES_DERNIERE = {
   entre_90j_365j: 'last_order_date >= -365d AND last_order_date < -90d',
 } as const;
 export type PeriodeDerniere = keyof typeof PERIODES_DERNIERE;
+// Période de la PREMIÈRE commande (filtre, lot M2 : « Nouvelles clientes du mois » = première commande dans les 30 jours) : même attribut que le segment
+// `nouveaux` (`first_order_date`), liste fermée.
+export const PERIODES_PREMIERE = { moins_30j: 'first_order_date >= -30d' } as const;
+export type PeriodePremiere = keyof typeof PERIODES_PREMIERE;
 
 export interface FiltresSegment {
   commandesMin?: number; // entier de 1 à 100 000
   commandesExactes?: number; // entier de 1 à 100 000 : number_of_orders = N (opérateur = documenté, entiers seulement ; lot U6)
   depenseMin?: number; // entier de 1 à 10 000 000
   derniere?: PeriodeDerniere;
+  premiere?: PeriodePremiere;
   abonneesEmail?: true; // seulement les clientes abonnées aux e-mails marketing (email_subscription_status = 'SUBSCRIBED', valeur documentée)
   // A acheté ce produit entre il y a `depuisJours` et il y a `jusquaJours` jours (entiers ; id de 1 à 999 999 999 999 999, jours de 1 à 1 095,
   // depuisJours >= jusquaJours) : products_purchased MATCHES (id = …, date BETWEEN -Nd AND -Md), forme documentée.
@@ -1046,6 +1051,9 @@ export function requeteSegment(segment: Segment, filtres: FiltresSegment = {}): 
     } else if (cle === 'derniere') {
       if (typeof v !== 'string' || !Object.hasOwn(PERIODES_DERNIERE, v)) throw invalide('période');
       conditions.push(PERIODES_DERNIERE[v as PeriodeDerniere]);
+    } else if (cle === 'premiere') {
+      if (typeof v !== 'string' || !Object.hasOwn(PERIODES_PREMIERE, v)) throw invalide('période');
+      conditions.push(PERIODES_PREMIERE[v as PeriodePremiere]);
     } else if (cle === 'abonneesEmail') {
       if (v !== true) throw invalide('filtre');
       conditions.push("email_subscription_status = 'SUBSCRIBED'");

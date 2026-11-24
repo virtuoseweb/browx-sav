@@ -3,20 +3,27 @@
 ## Plafond et activation des modèles appris (VOIEC-APPRIS-PLAFOND-1124, douzième rejeu, 2026-11-24)
 
 - [x] `VOIEC-APPRIS-PLAFOND-1124` : fait, en ombre seulement. Au plafond par sujet, la réponse acceptée est rattachée au modèle non coupé le plus proche de la même classe (`redaction_naissance_renforcer_plafond`) ; les brouillons à marqueurs se regroupent (un marqueur = un mot) ; une correction sans marqueur fait passer un modèle né inactif en observation. Ferme `VOIEC-APPRIS-ACTIVATION`, `VOIEC-APPRIS-ETAT-DEPOT` et `APPRIS-PERSONNALISE-ACTIVATION`.
-- [ ] `VOIEC-APPRIS-PLAFOND-REJEU` : au prochain rejeu, lire `renforcer_plafond`, ce qui reste en `plafond`, le verdict des 15 fils et le regroupement des 78 brouillons.
+- [x] `VOIEC-APPRIS-PLAFOND-REJEU` : treizième rejeu (ref13) : vert 5, écart 33, rouge 3, bloqué 20 (30 au douzième), mis de côté 14, non mesurable 47, non joué 8.
 - [ ] `VOIEC-APPRIS-PLAFOND-PROXIMITE` : aucun seuil de ressemblance au plafond ; sans mot commun, le plus petit id gagne, donc une réponse peut porter un modèle sans rapport.
 - [ ] `APPRIS-RETOUR-ETAT` : le retour après « Corriger » ne nomme pas l'état du modèle (`commandes-appris.ts`).
 - [ ] `FIABILITE-JUGE-DL` : carte « Fiabilité du juge » de `/mise-en-service`, libellés et valeurs décalés (défaut antérieur).
 - [ ] `SUITES-S6` : aucun lecteur de `simulations.suite_type` ; décider la mesure par type de suite avant l'écran.
 - [ ] `VENTES-ACTUALISER-DELAI` : `jobs/ventes-actualiser.test.ts` (test de délai) tombe quand la machine est chargée ; à stabiliser.
 
+## Module Marketing, lot M2 : atelier de contenu (MARKETING-M2, 2026-11-24)
+
+- [x] **Fait** (non commité ; agent et Shopify doublés dans les preuves, aucun appel réseau) : onglet Contenu (article, fiche produit, page, e-mail ; écrire, revoir, vérifier), checklist versionnée et journalisée (17 exigences par défaut, six interdits bloquants), verdicts du code souverains, plafond mensuel et `marketing_contenu_max_jour` (50), usage `marketing_contenu`, migration 0072, export texte et HTML, pont vers une campagne. Suites M1 : « Bonjour, » prouvé, quota consommé par l'ombre prouvé, « nouvelles clientes du mois » = première commande dans les 30 jours. Détail : `docs/application.md` §3 ter, `docs/exploitation.md`.
+- [x] `MARKETING-M2-BASE` : planchers posés dans `scripts/tests-base-ci.sh` (`application/lib/marketing-contenu-base.spec.ts` 9, `jobs/marketing.test.ts` 17, `MIN_TOTAL` 2241).
+- [ ] `MARKETING-M2-LECTURE-BLOG` : lire les articles existants du blog (`read_content` non accordé) ; aujourd'hui le texte se colle.
+- [ ] `MARKETING-M2-PUBLICATION` : publier un contenu prêt dans Shopify (article, fiche, page) ; aujourd'hui copie ou export seulement, aucune écriture.
+- [ ] `MARKETING-M2-AGENT-REEL` : premier appel réel de l'agent de contenu (sortie structurée sur `claude-sonnet-5-5`) jamais fait ; le contrôler sur un brief fictif avant usage.
+
 ## Module Marketing, lot M1 (MARKETING-M1, 2026-11-24)
 
 - [x] **Fait, en ombre** (non commité ; `marketing_actif` coupé et `marketing_envoi` en ombre par défaut, aucun envoi réel ni appel réseau dans le lot) : réglages, migration 0071, cinq listes prédéfinies (critère, clientes, joignables, exclusions par raison), campagnes (`{prenom}` seule variable, aperçu, confirmation recalculée, planifier, arrêter, avancement), désinscription signée (`List-Unsubscribe` un clic, page publique idempotente, `MARKETING_URL_PUBLIQUE`), file `jobs/marketing.ts` et workflow manuel `marketing.yml`. Détail : `docs/application.md` §3 ter, `docs/exploitation.md` §3.8.
 - [ ] `MARKETING-M1-BASE` : ajouter à `scripts/tests-base-ci.sh` les planchers `jobs/marketing.test.ts` 16, `application/lib/desinscription.spec.ts` 5, `store/reglages.test.ts` 56 ; `MIN_TOTAL` 2223 (= 2201 + 22). Suite complète rejouée sur base locale avec ces lignes (copie du script) : 129 fichiers, 2223 passés, code 0 ; reste à poser les lignes dans le script.
 - [ ] `MARKETING-M1-SHOPIFY-REEL` : les listes ne sont pas prouvées contre l'API réelle (lecture de `emailMarketingConsent` jamais faite en direct ; environ 20 appels par liste) ; une lecture réelle avant la première campagne.
-- [ ] `MARKETING-M1-DECISIONS` : à trancher avec Brow.X : désinscription écrite dans Shopify ou locale seulement ; quota consommé par l'ombre ; `{prenom}` retiré quand le prénom est inconnu ou douteux (« Bonjour, ») ; plafond de 900 destinataires par campagne ; rythme du workflow (cron) ; définition de « nouvelles clientes du mois ».
-- [ ] `MARKETING-M2-CONTENU` : onglet Contenu (textes et visuels proposés), non construit.
+- [ ] `MARKETING-M1-DECISIONS` : à trancher avec Brow.X : désinscription écrite dans Shopify ou locale seulement ; quota consommé par l'ombre ; `{prenom}` retiré quand le prénom est inconnu ou douteux (« Bonjour, ») ; plafond de 900 destinataires par campagne ; rythme du workflow (cron) ; définition de « nouvelles clientes du mois » (lot M2 : première commande dans les 30 jours, à confirmer).
 - [ ] `MARKETING-M3-VENTES-ATTRIBUEES` : ventes attribuées à une campagne (commande après envoi), non construit.
 - [ ] `MARKETING-REPONSES-SAV` : une réponse de cliente à un e-mail marketing arrive dans la boîte SAV ; le routeur ne la reconnaît pas encore comme telle.
 

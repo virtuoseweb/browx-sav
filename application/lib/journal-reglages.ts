@@ -8,7 +8,7 @@ import { MODE_PASSAGE, STATUT_ENVOI_MANUEL, TYPE_CAMPAGNE } from './libelles.ts'
 import { NOM_MODELE } from './modeles.ts';
 import { MOTIFS_JOURNAL_VALEUR, estNomValeur } from '../../core/valeurs.ts';
 import { CLE_SEPARATEUR, CLES_MAIL_FUTURLOG } from '../../core/futurlog-mail.ts';
-import { CLE_JOURNAL_MARKETING } from '../../core/marketing-reglages.ts';
+import { CLE_JOURNAL_CHECKLIST, CLE_JOURNAL_MARKETING } from '../../core/marketing-reglages.ts';
 
 export interface LigneJournal { cle: string; avant: string | null; apres: string; motif: string | null }
 
@@ -80,6 +80,7 @@ export const LIBELLES_MARKETING: Record<string, string> = {
   marketing_envoi: 'Envoi des e-mails marketing',
   marketing_quota_jour: 'E-mails marketing par jour',
   marketing_frequence_jours: 'Écart entre deux e-mails marketing à une cliente',
+  marketing_contenu_max_jour: 'Appels à l’atelier de contenu par jour',
 };
 export function libelleCleJournal(cle: string): string | null {
   if (Object.hasOwn(LIBELLES_GESTES, cle)) return LIBELLES_GESTES[cle]!;
@@ -97,6 +98,7 @@ export function libelleCleJournal(cle: string): string | null {
   if (cle === 'remboursement_perimetre') return LIBELLE_REMBOURSEMENT_PERIMETRE;
   if (Object.hasOwn(LIBELLES_MARKETING, cle)) return LIBELLES_MARKETING[cle]!;
   if (cle === CLE_JOURNAL_MARKETING) return 'Campagne marketing';
+  if (cle === CLE_JOURNAL_CHECKLIST) return 'Checklist du contenu marketing';
   if (Object.hasOwn(LIBELLES_CONNAISSANCE, cle)) return LIBELLES_CONNAISSANCE[cle]!;
   if (Object.hasOwn(LIBELLES_CONVERSATION, cle)) return LIBELLES_CONVERSATION[cle]!;
   if (Object.hasOwn(LIBELLES_RECLAMATION, cle)) return LIBELLES_RECLAMATION[cle]!;
@@ -298,6 +300,10 @@ export function phraseJournal(l: LigneJournal): { changement: string; motif: str
     const changement = n === 'arretee' ? `Campagne marketing n° ${id} arrêtée`
       : `Campagne marketing n° ${id} planifiée, ${n} destinataire${n === '1' ? '' : 's'}`;
     return { changement, motif: null, codes };
+  }
+  // Atelier de contenu (lot M2, store/marketing-contenu.ts) : nouvelle version de la checklist (avant et après = numéros de version, motif = nombre d'exigences).
+  if (l.cle === CLE_JOURNAL_CHECKLIST) {
+    return { changement: `Checklist du contenu : version ${l.avant ?? '0'} → ${l.apres}`, motif: l.motif, codes };
   }
   // Revue de l'intégration (constat 21) : un ticket réglé par l'équipe (store/suivi-reclamation.ts, motif `ticket <id>`), en clair.
   if (l.cle === CLE_RECLAMATION_REGLEE) {

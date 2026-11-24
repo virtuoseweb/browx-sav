@@ -31,7 +31,7 @@
 # (+2, pièce lue en voie C sans exclusion dure, pièce d'identité gardée) ; MIN_TOTAL 2201 = 2199 + 2.
 set -u
 
-MIN_TOTAL=2231
+MIN_TOTAL=2241
 # Plancher de tests passés PAR FICHIER, un pour chaque fichier trouvé (mesure du 2026-11-16, Postgres.app 18) ; un fichier sans plancher fait échouer le script.
 # Ajouter un fichier sur base = ajouter sa ligne ici (le message d'échec donne le nombre mesuré) et remonter MIN_TOTAL.
 plancher_de() {
@@ -76,7 +76,8 @@ plancher_de() {
     jobs/juge-ombre.test.ts) echo 6 ;;
     jobs/observations-colis-base.test.ts) echo 4 ;;
     application/lib/mesure-fil-base.spec.ts) echo 4 ;;
-    jobs/marketing.test.ts) echo 16 ;;
+    jobs/marketing.test.ts) echo 17 ;;
+    application/lib/marketing-contenu-base.spec.ts) echo 9 ;;
     application/lib/desinscription.spec.ts) echo 5 ;;
     jobs/ombre-humain.test.ts) echo 135 ;;
     jobs/gestes-executeur.test.ts) echo 102 ;;

@@ -40,6 +40,8 @@ describe('rendu', () => {
   it('prénom sûr seulement ; sinon la variable est retirée avec son espace, jamais « Bonjour , »', () => {
     assert.equal(rendreTexte('Bonjour {prenom},', 'Marie-Anne'), 'Bonjour Marie-Anne,');
     assert.equal(rendreTexte('Bonjour {prenom},', null), 'Bonjour,');
+    assert.equal(rendreTexte('Bonjour {prenom},', '   '), 'Bonjour,', 'prénom blanc : inconnu');
+    assert.equal(rendreTexte('Nos nouveautés pour vous {prenom}', null), 'Nos nouveautés pour vous', 'objet : la variable part avec son espace');
     assert.equal(rendreTexte('Bonjour {prenom},', '<script>'), 'Bonjour,');
     assert.equal(rendreTexte('Bonjour {prenom},', 'x'.repeat(41)), 'Bonjour,');
     assert.equal(prenomSur("  Zoé   d'Arc "), "Zoé d'Arc");

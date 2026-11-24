@@ -53,7 +53,7 @@ import {
 } from '../core/gestes-positions.ts';
 import type { PreuvePremierAppel } from '../core/gestes-positions.ts';
 import {
-  CLE_MARKETING_ACTIF, CLE_MARKETING_ENVOI, CLE_MARKETING_FREQUENCE, CLE_MARKETING_QUOTA, marketingActifValide, marketingEnvoiDeValeur, marketingFrequenceDeValeur,
+  CLE_MARKETING_ACTIF, CLE_MARKETING_CONTENU_MAX, CLE_MARKETING_ENVOI, CLE_MARKETING_FREQUENCE, CLE_MARKETING_QUOTA, marketingActifValide, marketingContenuMaxDeValeur, marketingEnvoiDeValeur, marketingFrequenceDeValeur,
   marketingQuotaDeValeur,
 } from '../core/marketing-reglages.ts';
 
@@ -178,10 +178,10 @@ export const CLES_REGLABLES: readonly string[] = [
   // Recours en dernier ressort (lot 1, 2026-11-23, core/recours-reglages.ts) : en ombre (absent = actif), envoi réservé et sans effet, plafond du jour, motifs.
   CLE_RECOURS_ACTIF, CLE_RECOURS_ENVOI, CLE_RECOURS_MAX_JOUR, CLE_RECOURS_MOTIFS,
   // Module Marketing (lot M1, 2026-11-24, core/marketing-reglages.ts) : module (coupé par défaut, administration), envoi (ombre ; envoi : administration,
-  // panneau), quota du jour (30 au plus) et fréquence par cliente.
-  CLE_MARKETING_ACTIF, CLE_MARKETING_ENVOI, CLE_MARKETING_QUOTA, CLE_MARKETING_FREQUENCE,
+  // panneau), quota du jour (30 au plus) et fréquence par cliente ; lot M2 : appels à l'agent de contenu par jour.
+  CLE_MARKETING_ACTIF, CLE_MARKETING_ENVOI, CLE_MARKETING_QUOTA, CLE_MARKETING_FREQUENCE, CLE_MARKETING_CONTENU_MAX,
 ];
-export { CLE_MARKETING_ACTIF, CLE_MARKETING_ENVOI, CLE_MARKETING_QUOTA, CLE_MARKETING_FREQUENCE };
+export { CLE_MARKETING_ACTIF, CLE_MARKETING_ENVOI, CLE_MARKETING_QUOTA, CLE_MARKETING_FREQUENCE, CLE_MARKETING_CONTENU_MAX };
 export { CLE_RECOURS_ACTIF, CLE_RECOURS_ENVOI, CLE_RECOURS_MAX_JOUR, CLE_RECOURS_MOTIFS };
 // Lot suites (Simon, 2026-11-23, core/suite.ts) : étape suite (absente = active en ombre), envoi (`ombre` ; `envoi` : administration, panneau), plafond de
 // réponses par fil (baisser : équipe ; monter : administration), levées du moteur et de la rédaction, fusion ; couper : équipe ; rouvrir : administration.
@@ -237,6 +237,7 @@ export function valeurEffective(cle: string, brute: string | null): string {
   if (cle === CLE_MARKETING_ENVOI) return marketingEnvoiDeValeur(brute);
   if (cle === CLE_MARKETING_QUOTA) return String(marketingQuotaDeValeur(brute));
   if (cle === CLE_MARKETING_FREQUENCE) return String(marketingFrequenceDeValeur(brute));
+  if (cle === CLE_MARKETING_CONTENU_MAX) return String(marketingContenuMaxDeValeur(brute));
   if (cle === CLE_RECOURS_ENVOI) return recoursEnvoiDeValeur(brute);
   if (cle === CLE_RECOURS_MAX_JOUR) return String(recoursMaxJourDeValeur(brute));
   if (cle === CLE_RECOURS_MOTIFS) return recoursMotifsDeValeur(brute).join(',');
@@ -381,6 +382,13 @@ export function sensDuChangement(cle: string, avant: string | null, apres: strin
   if (cle === CLE_MARKETING_FREQUENCE) {
     try {
       return Number(apres) > marketingFrequenceDeValeur(avant) ? 'arret' : 'depart'; // allonger : l'équipe ; raccourcir (ou égal) : l'administration
+    } catch {
+      return 'depart';
+    }
+  }
+  if (cle === CLE_MARKETING_CONTENU_MAX) {
+    try {
+      return Number(apres) < marketingContenuMaxDeValeur(avant) ? 'arret' : 'depart'; // baisser : l'équipe ; monter (ou égal) : l'administration
     } catch {
       return 'depart';
     }

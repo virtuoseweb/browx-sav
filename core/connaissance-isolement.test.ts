@@ -37,7 +37,8 @@ describe('base de connaissance : isolement', () => {
     const fichiers = sources();
     assert.deepEqual(fichiers.filter((f) => IMPORT('connaissance-recherche').test(lire(f))), ['jobs/connaissance-recherche.ts']);
     assert.deepEqual(fichiers.filter((f) => IMPORT('jobs/connaissance-fiches').test(lire(f)) || IMPORT('\\.\\/connaissance-fiches').test(lire(f))), []);
-    assert.deepEqual(fichiers.filter((f) => IMPORT('shopify-fiches').test(lire(f))), ['jobs/connaissance-fiches.ts']);
+    // Lot M2 : l'atelier de contenu lit au plus 5 fiches choisies (lireFichesParIds), hors du passage et de l'empreinte du routeur.
+    assert.deepEqual(fichiers.filter((f) => IMPORT('shopify-fiches').test(lire(f))), ['jobs/connaissance-fiches.ts', 'application/lib/marketing-contenu.ts']);
   });
 
   it('ni le relevé, ni la recherche, ni leurs connecteurs n’entrent dans l’empreinte du routeur', () => {

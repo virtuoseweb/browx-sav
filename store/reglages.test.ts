@@ -79,6 +79,8 @@ describe('réglages de l\'application : clés et valeurs', () => {
       'recours_actif', 'recours_envoi', 'recours_max_jour', 'recours_motifs',
       // Module Marketing (lot M1, 2026-11-24, core/marketing-reglages.ts) : module coupé par défaut, envoi en ombre, quota de 30 par jour, fréquence de 14 jours.
       'marketing_actif', 'marketing_envoi', 'marketing_quota_jour', 'marketing_frequence_jours',
+      // Lot M2 (atelier de contenu) : appels à l'agent de contenu par jour.
+      'marketing_contenu_max_jour',
     ]);
     assert.ok(FLUX.includes('precision') && FLUX.includes('flux_4'));
   });
@@ -231,6 +233,10 @@ describe('lot L3 (conversation) : trois réglages à deux positions et deux dél
     assert.deepEqual(['marketing_actif', 'marketing_envoi', 'marketing_quota_jour', 'marketing_frequence_jours'].map((c) => valeurEffective(c, null)), ['non', 'ombre', '30', '14']);
     for (const v of ['31', '0', '030', '']) assert.throws(() => validerReglage('marketing_quota_jour', v), refus('valeur_invalide'), v);
     for (const v of ['6', '91', '014']) assert.throws(() => validerReglage('marketing_frequence_jours', v), refus('valeur_invalide'), v);
+    // Lot M2 : appels à l'atelier de contenu, 1 à 200, défaut 50.
+    assert.equal(valeurEffective('marketing_contenu_max_jour', null), '50');
+    assert.equal(validerReglage('marketing_contenu_max_jour', '200'), '200');
+    for (const v of ['0', '201', '050', '', 'x']) assert.throws(() => validerReglage('marketing_contenu_max_jour', v), refus('valeur_invalide'), v);
     for (const v of ['Oui', '', 'auto']) assert.throws(() => validerReglage('marketing_actif', v), refus('valeur_invalide'), v);
     const ouvrir = baseFactice(null);
     await assert.rejects(changerReglage(ouvrir.base, { ...d, role: 'equipe', cle: 'marketing_actif', valeur: 'oui' }), refus('reserve_admin'));
@@ -365,6 +371,7 @@ describe('sens de sûreté : ce qui arrête est permis à tous, ce qui peut fair
       ['marketing_envoi', null, 'envoi', 'depart'], ['marketing_envoi', 'envoi', 'ombre', 'arret'],
       ['marketing_quota_jour', null, '29', 'arret'], ['marketing_quota_jour', '10', '11', 'depart'], ['marketing_quota_jour', 'x', '1', 'depart'],
       ['marketing_frequence_jours', null, '15', 'arret'], ['marketing_frequence_jours', null, '13', 'depart'], ['marketing_frequence_jours', 'x', '90', 'depart'],
+      ['marketing_contenu_max_jour', null, '49', 'arret'], ['marketing_contenu_max_jour', null, '50', 'depart'], ['marketing_contenu_max_jour', 'x', '1', 'depart'],
     ];
     for (const f of FLUX) {
       cas.push([`mode_${f}`, 'envoi', 'ombre', 'arret'], [`mode_${f}`, null, 'brouillon', 'depart'], [`mode_${f}`, null, 'envoi', 'depart']);

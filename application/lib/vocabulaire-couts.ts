@@ -45,6 +45,7 @@ export const LIBELLE_USAGE: Record<string, string> = {
   juge_redaction: 'Relecture d’une réponse rédigée (essai)',
   suite: 'Lecture d’un message suivant (essai)',
   recours: 'Choix de réponse en dernier recours (essai)',
+  marketing_contenu: 'Atelier de contenu (Marketing)',
   enquete: 'Enquête et proposition de réponse',
   agent: 'Agent SAV',
   juge: 'Juge de concordance',

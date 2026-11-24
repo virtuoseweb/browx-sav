@@ -443,7 +443,7 @@ par e-mail viendront plus tard, non construits.
 - Listes prédéfinies (`connectors/shopify-marketing.ts`, ShopifyQL composé par `requeteSegment`) : « À relancer pour un réachat » (deux
   commandes ou plus, la dernière entre 60 et 180 jours), « Une seule commande, jamais revenue » (une commande, il y a 3 à 12 mois),
   « Meilleures clientes » (1 000 € ou plus, une commande dans les 12 mois), « Inactives depuis longtemps » (dernière commande il y a plus d'un an),
-  « Nouvelles clientes du mois » (une seule commande, dans les 30 derniers jours). L'écran montre le critère en clair, le nombre de clientes et
+  « Nouvelles clientes du mois » (première commande dans les 30 derniers jours, `first_order_date >= -30d`, revenue depuis ou non ; lot M2). L'écran montre le critère en clair, le nombre de clientes et
   le nombre joignable ; les exclusions sont comptées par raison : non abonnée aux e-mails (`emailMarketingConsent`), opposition reçue
   (désinscription), dossier SAV ouvert, e-mail reçu depuis moins de `marketing_frequence_jours`, adresse absente ou invalide, adresse de la
   boîte, fiche introuvable à la relecture. Une liste dont Shopify ne rend pas tout est marquée partielle, jamais complétée.
@@ -465,8 +465,42 @@ par e-mail viendront plus tard, non construits.
 - Preuves : `jobs/marketing.test.ts`, `core/marketing.test.ts`, `connectors/shopify-marketing.test.ts`, `store/migration-0071.test.ts`,
   `connectors/gmail-envoi.test.ts` (bloc marketing), `application/lib/desinscription.spec.ts`, `application/lib/role.spec.ts` (menu) ;
   parcours réel sur base jetable (module coupé 404, réglage, listes, refus, brouillon, avancement, arrêt, désinscription).
-- Suites : `MARKETING-M2-CONTENU` (onglet Contenu), `MARKETING-M3-VENTES-ATTRIBUEES` (ventes attribuées à une campagne),
-  `MARKETING-REPONSES-SAV` (réponse d'une cliente à un e-mail marketing dans la boîte SAV), dans `tasks/todo.md`.
+- Suites : `MARKETING-M3-VENTES-ATTRIBUEES` (ventes attribuées à une campagne), `MARKETING-REPONSES-SAV` (réponse d'une cliente à un
+  e-mail marketing dans la boîte SAV), dans `tasks/todo.md`.
+
+**Lot M2, construit : atelier de contenu (Simon, 2026-11-24 : « outil in app inspiré des tool populaires pour écrire article/revoir
+contenu/améliorer le seo/site web avec l'IA et checklist pour le contenu que l'agent IA marketing doit suivre et qu'on peut connecter à son
+crm (shopify) »).** Troisième onglet de `/marketing` (« Contenu »), administration seule, introuvable quand le module est coupé.
+
+- Types : article de blog, fiche produit, page du site (titre, corps, titre SEO, description SEO), e-mail de campagne (objet et corps).
+  Un contenu a un brief court (sujet, public, objectif, mots-clés dont le premier est le principal, au plus 5 produits choisis parmi les
+  fiches relevées par la base de connaissance, liste M1 pour un e-mail). Statuts : brouillon, prêt, archivé (jamais supprimé).
+- Gestes (un formulaire, un bouton par geste ; le formulaire est enregistré d'abord) : « Écrire » depuis le brief et les fiches,
+  « Revoir » un texte collé ou saisi (version améliorée et liste des changements), « Vérifier » (verdicts seuls, aucune réécriture),
+  « Enregistrer » (aucun appel). Corps en texte brut : « ## » pour un intertitre, ligne vide entre paragraphes.
+- Checklist (`/marketing/contenu/checklist`, `core/marketing-contenu.ts` `CHECKLIST_DEFAUT`) : versions en ajout seul (`marketing_checklists`,
+  journal `marketing_checklist`), version 0 = celle du code, marque de cosmétiques professionnels. Chaque exigence : code, libellé, mode
+  « par le code » (contrôle écrit : vouvoiement, sans superlatif, mot-clé dans le titre et le premier paragraphe, titre SEO ≤ 60, description
+  SEO ≤ 155, intertitres, un seul appel à l'action, liens vers les produits cités, santé avec le lexique du routeur, promesse chiffrée,
+  prix et remise, code promo, date de livraison, donnée de cliente) ou « par l'agent » (public professionnel, fidèle aux fiches). Les six
+  interdits restent actifs et bloquants. Trois états affichés : respectée, non respectée (avec l'extrait), non vérifiable.
+- Le code est souverain : les contrôles du code sont recalculés à chaque enregistrement ; un verdict de l'agent ne vaut que pour une
+  exigence « par l'agent », pour le texte qu'il a jugé (empreinte) et si son extrait figure dans le texte. « Prêt » rejoue la checklist
+  courante : une exigence bloquante non respectée ou non vérifiable le refuse. Un texte modifié repasse brouillon.
+- Agent (`lib/marketing-contenu.ts`) : modèle du réglage de l'agent (`claude-sonnet-5-5` par défaut), sortie structurée relue par le code,
+  coût écrit en `appels_ia` (usage `marketing_contenu`). Avant tout appel : clé présente, plafond mensuel des dépenses IA non atteint
+  (atteint ou illisible : aucun appel ; aucun plafond posé : permis), fiches lues dans Shopify (indisponible : aucun appel), réservation du
+  plafond du jour `marketing_contenu_max_jour` (défaut 50, 1 à 200) sous verrou. Brief, fiches et texte collé sont des données entre
+  balises neutralisées ; une instruction injectée ne change ni la checklist ni les verdicts du code.
+- Shopify : lecture seule. Fiches choisies par `nodes(ids:)` avec `seo { title description }` (`read_products`) ; pour un e-mail, la liste M1
+  en clair (nom, critère, nombre d'abonnées), jamais une cliente. Le blog n'est pas lu (`read_content` non accordé) : coller le texte.
+  Aucune publication : copier ou télécharger le texte brut ou le HTML simple (construit et échappé par le code).
+- Pont vers les campagnes : un e-mail prêt ouvre « Nouvelle campagne » préremplie (objet, texte, liste), seulement s'il passe
+  `validerTexteCampagne` ; rien ne part sans planification.
+- Preuves : `core/marketing-contenu.test.ts`, `store/migration-0072.test.ts`, `connectors/shopify-fiches.test.ts`,
+  `application/lib/marketing-contenu-base.spec.ts` (base jetable, agent et Shopify doublés, actions appelées).
+- Suites : `MARKETING-M2-LECTURE-BLOG` (lire les articles du blog, `read_content`), `MARKETING-M2-PUBLICATION` (publier dans Shopify,
+  écriture), dans `tasks/todo.md`.
 
 ## 3 bis. Canvas des flux (Simon, 2026-11-11)
 

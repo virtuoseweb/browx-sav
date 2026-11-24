@@ -1,5 +1,6 @@
 // Module Marketing (lot M1, Simon, 2026-11-24 ; docs/application.md §3 ter) : règles pures, communes à tout e-commerce, sans lecture ni envoi.
-//  - Texte d'une campagne : écrit par l'équipe (jamais par l'IA), seule variable `{prenom}` ; un marqueur « [à personnaliser : …] » restant est refusé
+//  - Texte d'une campagne : écrit par l'équipe, ou repris d'un e-mail « prêt » de l'atelier de contenu (lot M2 : écrit avec l'agent, checklist
+//    respectée, relu et enregistré par l'équipe, jamais envoyé sans planification), seule variable `{prenom}` ; un marqueur « [à personnaliser : …] » restant est refusé
 //    (core/a-personnaliser.ts, même garde que l'envoi) ; sujet sur une ligne.
 //  - Rendu : `{prenom}` remplacé par le prénom Shopify s'il est sûr (lettres, espaces, apostrophe, trait d'union, 40 caractères au plus) ; sinon la
 //    variable est retirée avec l'espace qui la précède (« Bonjour {prenom}, » devient « Bonjour, »), jamais « Bonjour , » ni une valeur inventée.

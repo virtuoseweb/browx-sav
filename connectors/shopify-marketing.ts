@@ -22,8 +22,9 @@ export interface ListeMarketing {
 }
 
 // Les cinq listes du lot M1. Les critères sont ceux de requeteSegment (segments et périodes du connecteur) ; aucune n'invente une donnée que Shopify
-// ne donne pas. « Nouvelles clientes du mois » : Shopify ne filtre la première commande que sur 90 jours (segment `nouveaux`) ; la liste prend donc
-// les clientes à UNE commande passée dans les 30 derniers jours (une seule commande récente : la première), ce qui écarte une nouvelle cliente déjà revenue.
+// ne donne pas. « Nouvelles clientes du mois » (décision par défaut annoncée au client, lot M2) : PREMIÈRE commande dans les 30 derniers jours
+// (`first_order_date`, comme le segment `nouveaux`), qu'elle soit déjà revenue ou non ; avant le lot M2, une seule commande dans les 30 jours écartait
+// une nouvelle cliente déjà revenue.
 export const LISTES_MARKETING: readonly ListeMarketing[] = [
   {
     code: 'reachat', nom: 'À relancer pour un réachat', segment: 'acheteurs', filtres: { commandesMin: 2, derniere: 'entre_60j_180j' },
@@ -46,8 +47,8 @@ export const LISTES_MARKETING: readonly ListeMarketing[] = [
     but: 'Reprendre contact',
   },
   {
-    code: 'nouvelles_mois', nom: 'Nouvelles clientes du mois', segment: 'acheteurs', filtres: { commandesExactes: 1, derniere: 'moins_30j' },
-    critere: 'Une seule commande, passée dans les 30 derniers jours (sa première).',
+    code: 'nouvelles_mois', nom: 'Nouvelles clientes du mois', segment: 'acheteurs', filtres: { premiere: 'moins_30j' },
+    critere: 'Première commande passée dans les 30 derniers jours, revenue depuis ou non.',
     but: 'Accueillir, conseiller l\'usage',
   },
 ];

@@ -1,4 +1,4 @@
-// Éléments communs des pages Marketing (lot M1) : onglets (Listes, Campagnes ; l'atelier de contenu viendra avec MARKETING-M2-CONTENU), bandeau de
+// Éléments communs des pages Marketing (lot M1) : onglets (Listes, Campagnes, Contenu : l'atelier de contenu du lot M2), bandeau de
 // l'état du module (mode, quota, fréquence, pause, adresse publique du lien de désinscription) et avancement d'une campagne. Système existant
 // (globals.css, campagnes.css) : aucune couleur ni taille ici.
 import Link from 'next/link';
@@ -6,11 +6,12 @@ import { Marqueur } from '../../../lib/affichage.tsx';
 import { ISSUES_EN_CLAIR, RAISONS_EN_CLAIR } from '../../../lib/marketing.ts';
 import type { ReglagesCourants } from '../../../lib/marketing.ts';
 
-export function Onglets({ courant }: { courant: 'listes' | 'campagnes' }) {
+export function Onglets({ courant }: { courant: 'listes' | 'campagnes' | 'contenu' }) {
   return (
     <nav className="onglets onglets-soulignes" aria-label="Marketing">
       <Link href="/marketing" className="onglet" aria-current={courant === 'listes' ? 'page' : undefined}>Listes</Link>
       <Link href="/marketing/campagnes" className="onglet" aria-current={courant === 'campagnes' ? 'page' : undefined}>Campagnes</Link>
+      <Link href="/marketing/contenu" className="onglet" aria-current={courant === 'contenu' ? 'page' : undefined}>Contenu</Link>
     </nav>
   );
 }

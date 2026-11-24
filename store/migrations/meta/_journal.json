@@ -505,6 +505,13 @@
       "when": 1799100000000,
       "tag": "0071_marketing",
       "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "7",
+      "when": 1799200000000,
+      "tag": "0072_marketing_contenu",
+      "breakpoints": true
     }
   ]
 }

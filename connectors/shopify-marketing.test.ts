@@ -31,11 +31,21 @@ describe('listes préétablies', () => {
       une_commande: "number_of_orders >= 1 AND number_of_orders = 1 AND last_order_date >= -365d AND last_order_date < -90d AND email_subscription_status = 'SUBSCRIBED'",
       meilleures: "amount_spent >= 1000 AND last_order_date >= -365d AND email_subscription_status = 'SUBSCRIBED'",
       inactives: "number_of_orders >= 1 AND last_order_date < -365d AND email_subscription_status = 'SUBSCRIBED'",
-      nouvelles_mois: "number_of_orders >= 1 AND number_of_orders = 1 AND last_order_date >= -30d AND email_subscription_status = 'SUBSCRIBED'",
+      nouvelles_mois: "number_of_orders >= 1 AND first_order_date >= -30d AND email_subscription_status = 'SUBSCRIBED'",
     });
     for (const l of LISTES_MARKETING) assert.ok(l.critere.length > 20 && l.nom !== '' && !/—/.test(l.critere + l.nom + l.but), l.code);
     assert.equal(listeDeCode('reachat')?.code, 'reachat');
     for (const c of ['', 'tous', '__proto__', 'REACHAT']) assert.equal(listeDeCode(c), null, c);
+  });
+});
+
+describe('« Nouvelles clientes du mois » (suite M1 du lot M2)', () => {
+  it('première commande dans les 30 jours, revenue depuis ou non : first_order_date, jamais « une seule commande »', () => {
+    const l = listeDeCode('nouvelles_mois')!;
+    const q = requeteSegment(l.segment, l.filtres);
+    assert.match(q, /\bfirst_order_date >= -30d\b/);
+    assert.doesNotMatch(q, /number_of_orders = 1|last_order_date/, 'une nouvelle cliente déjà revenue reste dans la liste');
+    assert.throws(() => requeteSegment('acheteurs', { premiere: 'moins_90j' as never }), /période/);
   });
 });
 
