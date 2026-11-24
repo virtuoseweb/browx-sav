@@ -319,10 +319,11 @@ describe('modèles appris : naissance, dédoublonnage, plafond, fiche du moteur'
     assert.deepEqual(deciderNaissance({ intention: 'autre_sav', socle: 'avec_commande', gabarit: G }, [m(3, G)]), { type: 'creer' });
     assert.deepEqual(deciderNaissance({ intention: 'autre_sav', socle: 'sans_commande', gabarit: G }, [m(3, G, { etat: 'coupe' })]), { type: 'coupe', id: 3 });
   });
-  it('plafond : 5 modèles non coupés par intention, le sixième n\'est pas créé ; un coupé ne compte pas', () => {
-    const cinq = Array.from({ length: APPRIS_PAR_INTENTION_MAX }, (_, i) => m(i + 1, `Bonjour {prenom},\n\nTexte appris numéro ${'abcdefgh'[i]} sur un sujet ${'ijklmnop'[i]} tout à fait distinct ${'qrstuvwx'[i]}.`));
+  it('plafond : modèles non coupés par intention, le suivant n\'est pas créé mais renforce le plus proche (VOIEC-APPRIS-PLAFOND-1124) ; un coupé ne compte pas', () => {
+    const cinq = Array.from({ length: APPRIS_PAR_INTENTION_MAX }, (_, i) => m(i + 1, `Bonjour {prenom},\n\nTexte appris numéro ${'abcdefghijklmnopqrstu'[i]} sur un sujet ${'ijklmnopqrstuvwxyzabc'[i]} tout à fait distinct ${'qrstuvwxyzabcdefghijk'[i]}.`));
     const neuf = { intention: 'autre_sav', socle: 'sans_commande' as const, gabarit: 'Bonjour {prenom},\n\nPouvez-vous préciser votre demande ?' };
-    assert.deepEqual(deciderNaissance(neuf, cinq), { type: 'plafond' });
+    assert.deepEqual(deciderNaissance(neuf, cinq), { type: 'renforcer_plafond', id: 1 }, 'aucun mot commun : départage par le plus petit id');
+    assert.deepEqual(deciderNaissance({ ...neuf, socle: 'avec_commande' }, cinq.map((x) => ({ ...x, socle: 'avec_commande' as const })), APPRIS_PAR_INTENTION_MAX), { type: 'renforcer_plafond', id: 1 });
     assert.deepEqual(deciderNaissance(neuf, cinq.map((x, i) => (i === 0 ? { ...x, etat: 'coupe' as const } : x))), { type: 'creer' });
   });
   it('empreinte sans salutation ni variables, socle calculé par le code ; un gabarit qui affirme un état n\'est jamais appris', () => {

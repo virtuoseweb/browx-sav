@@ -1,11 +1,12 @@
 // Voie C (Simon, 2026-11-23, core/redaction.ts, migration 0062) : lectures et écritures des tables `redactions` et `modeles_appris`.
 //  - réglages `redaction_*` (core/redaction-reglages.ts) : une valeur illisible lève (l'ombre s'arrête, jamais ne s'ouvre) ;
-//  - dépôt de l'ombre (`depotRedaction`) : une ligne par simulation, naissance d'un modèle sous verrou par intention (dédoublonnage, plafond de 5) ;
+//  - dépôt de l'ombre (`depotRedaction`) : une ligne par simulation, naissance d'un modèle sous verrou par intention (dédoublonnage, plafond réglable ;
+//    au plafond, le gabarit renforce le modèle le plus proche de sa classe : `renforcer_plafond`) ;
 //  - modèles appris : lecture des actifs (fiches du moteur, R5), liste de la page Réponses types, Couper et Corriger (mêmes contrôles qu'à la naissance) ;
 //  - purge à 90 jours des lignes qui n'ont fait naître aucun modèle (jobs/nettoyer.ts).
 // Aucun texte de cliente : la ligne garde des codes ; un gabarit seulement s'il a tout passé, et la base le refuse s'il porte une donnée personnelle.
 import { and, asc, eq, inArray, isNull, lt, ne, sql } from 'drizzle-orm';
-import { controlerCorrection, deciderNaissance, empreinteGabarit, ficheApprise } from '../core/redaction.ts';
+import { accuseDePiece, controlerCorrection, deciderNaissance, empreinteGabarit, etatApresCorrection, ficheApprise } from '../core/redaction.ts';
 import type { Acte, Apprentissage, DepotFait, DepotRedaction, EtatAppris, LigneRedaction, ModeleAppris, Socle } from '../core/redaction.ts';
 import { VERSION_REDACTION } from '../core/redaction.ts';
 import {
@@ -60,12 +61,13 @@ export async function deposerRedaction(db: Db, l: LigneRedaction, apprendre: App
     }
     if (apprendre === null) return null;
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`browx-sav:modele-appris:${apprendre.intention}`}))`);
-    const existants = await tx.select({ id: modelesAppris.id, intention: modelesAppris.intention, socle: modelesAppris.socle, gabarit: modelesAppris.gabarit, etat: modelesAppris.etat })
+    const existants = await tx.select({ id: modelesAppris.id, intention: modelesAppris.intention, socle: modelesAppris.socle, gabarit: modelesAppris.gabarit, etat: modelesAppris.etat, occurrences: modelesAppris.occurrences })
       .from(modelesAppris).where(eq(modelesAppris.intention, apprendre.intention));
     // Plafond par sujet relu dans la transaction (`modeles_appris_max`, réglable dans l'application) ; illisible : lève, rien n'est appris.
     const n = deciderNaissance(apprendre, existants, (await lireReglagesRedaction(tx)).apprisMax);
     let id: number | null = null;
-    if (n.type === 'renforcer') {
+    // Renforcement, aussi au plafond (VOIEC-APPRIS-PLAFOND-1124 : la simulation porte le code du modèle le plus proche, aucun modèle de plus).
+    if (n.type === 'renforcer' || n.type === 'renforcer_plafond') {
       await tx.update(modelesAppris).set({ occurrences: sql`${modelesAppris.occurrences} + 1` }).where(eq(modelesAppris.id, n.id));
       id = n.id;
     } else if (n.type === 'creer') {
@@ -100,13 +102,20 @@ export async function fichesApprises(db: Pick<Db, 'select'>): Promise<FicheModel
   return l.map((m) => ficheApprise(m as ModeleAppris & { intention: Intention }));
 }
 
-export interface ModeleApprisLu { id: number; etat: EtatAppris; intention: string; acte: Acte; socle: Socle; gabarit: string; version: number; occurrences: number; reemplois: number; modifieLe: Date }
+// Trace d'un accusé de pièce né inactif (VOIEC-APPRIS-ACTIVATION) : une rédaction liée au modèle a cité le fait `piece_recue` (le contrôle n'admet
+// l'accusé qu'avec ce fait cité). Une seule définition, lue par la correction et par la liste de l'écran.
+// Noms écrits en clair : interpolée, la colonne extérieure sortait non qualifiée (« id ») et se lisait comme l'id de la rédaction.
+const tracePiece = sql<boolean>`exists (select 1 from redactions r where r.modele_appris_id = modeles_appris.id and 'piece_recue' = any(r.faits_cites))`;
 
-export function listerAppris(db: Pick<Db, 'select'>): Promise<ModeleApprisLu[]> {
-  return db.select({
+// `pieceNee` : accusé de pièce né inactif (trace en base, ou accusé lu dans le texte) : il reste à l'écart même corrigé, l'écran le dit.
+export interface ModeleApprisLu { id: number; etat: EtatAppris; intention: string; acte: Acte; socle: Socle; gabarit: string; version: number; occurrences: number; reemplois: number; modifieLe: Date; pieceNee: boolean }
+
+export async function listerAppris(db: Pick<Db, 'select'>): Promise<ModeleApprisLu[]> {
+  const l = await db.select({
     id: modelesAppris.id, etat: modelesAppris.etat, intention: modelesAppris.intention, acte: modelesAppris.acte, socle: modelesAppris.socle, gabarit: modelesAppris.gabarit,
-    version: modelesAppris.version, occurrences: modelesAppris.occurrences, reemplois: modelesAppris.reemplois, modifieLe: modelesAppris.modifieLe,
+    version: modelesAppris.version, occurrences: modelesAppris.occurrences, reemplois: modelesAppris.reemplois, modifieLe: modelesAppris.modifieLe, trace: tracePiece,
   }).from(modelesAppris).orderBy(asc(modelesAppris.etat), asc(modelesAppris.intention), asc(modelesAppris.id));
+  return l.map(({ trace, ...m }) => ({ ...m, pieceNee: trace === true || accuseDePiece(m.gabarit) }));
 }
 
 export class RefusAppris extends Error {}
@@ -119,16 +128,22 @@ export async function couperAppris(db: Pick<Db, 'update'>, d: { id: number; aute
 }
 
 // Corriger : nouvelle version après les contrôles de code (core/redaction.ts controlerCorrection) ; version vue exigée (deux corrections croisées : la seconde refusée).
-export async function corrigerAppris(db: Db, d: { id: number; gabarit: string; versionVue: number; auteur: string }): Promise<void> {
-  await db.transaction(async (tx) => {
+// VOIEC-APPRIS-ACTIVATION : l'état suit le texte (core/redaction.ts etatApresCorrection) : un modèle né inactif à cause de ses seuls marqueurs et corrigé
+// sans marqueur devient `actif` (essayé en observation, rien ne part) ; un marqueur ou un accusé de pièce restant le garde `appris`. Trace d'un accusé
+// de pièce né inactif : une rédaction liée au modèle qui a cité le fait `piece_recue` (le contrôle n'admet l'accusé qu'avec ce fait cité). Rend l'état final.
+export async function corrigerAppris(db: Db, d: { id: number; gabarit: string; versionVue: number; auteur: string }): Promise<EtatAppris> {
+  return db.transaction(async (tx) => {
     const [m] = await tx.select().from(modelesAppris).where(eq(modelesAppris.id, d.id)).for('update');
     if (!m || m.etat === 'coupe') throw new RefusAppris('modele_introuvable');
     if (m.version !== d.versionVue) throw new RefusAppris('version_perimee');
     const c = controlerCorrection(m, d.gabarit);
     if (!c.ok) throw new RefusAppris(`texte_refuse:${c.regles.join(',')}`);
+    const [p] = await tx.select({ trace: tracePiece }).from(modelesAppris).where(eq(modelesAppris.id, d.id));
+    const etat = etatApresCorrection(m, c.gabarit, p?.trace === true);
     await tx.update(modelesAppris).set({
-      gabarit: c.gabarit, empreinte: empreinteGabarit(m.intention, m.socle, c.gabarit), version: m.version + 1, modifieLe: new Date(), modifiePar: d.auteur,
+      gabarit: c.gabarit, empreinte: empreinteGabarit(m.intention, m.socle, c.gabarit), version: m.version + 1, etat, modifieLe: new Date(), modifiePar: d.auteur,
     }).where(eq(modelesAppris.id, d.id));
+    return etat;
   });
 }
 

@@ -1,5 +1,15 @@
 # Suivi · Brow.X SAV
 
+## Plafond et activation des modèles appris (VOIEC-APPRIS-PLAFOND-1124, douzième rejeu, 2026-11-24)
+
+- [x] `VOIEC-APPRIS-PLAFOND-1124` : fait, en ombre seulement. Au plafond par sujet, la réponse acceptée est rattachée au modèle non coupé le plus proche de la même classe (`redaction_naissance_renforcer_plafond`) ; les brouillons à marqueurs se regroupent (un marqueur = un mot) ; une correction sans marqueur fait passer un modèle né inactif en observation. Ferme `VOIEC-APPRIS-ACTIVATION`, `VOIEC-APPRIS-ETAT-DEPOT` et `APPRIS-PERSONNALISE-ACTIVATION`.
+- [ ] `VOIEC-APPRIS-PLAFOND-REJEU` : au prochain rejeu, lire `renforcer_plafond`, ce qui reste en `plafond`, le verdict des 15 fils et le regroupement des 78 brouillons.
+- [ ] `VOIEC-APPRIS-PLAFOND-PROXIMITE` : aucun seuil de ressemblance au plafond ; sans mot commun, le plus petit id gagne, donc une réponse peut porter un modèle sans rapport.
+- [ ] `APPRIS-RETOUR-ETAT` : le retour après « Corriger » ne nomme pas l'état du modèle (`commandes-appris.ts`).
+- [ ] `FIABILITE-JUGE-DL` : carte « Fiabilité du juge » de `/mise-en-service`, libellés et valeurs décalés (défaut antérieur).
+- [ ] `SUITES-S6` : aucun lecteur de `simulations.suite_type` ; décider la mesure par type de suite avant l'écran.
+- [ ] `VENTES-ACTUALISER-DELAI` : `jobs/ventes-actualiser.test.ts` (test de délai) tombe quand la machine est chargée ; à stabiliser.
+
 ## Module Marketing, lot M1 (MARKETING-M1, 2026-11-24)
 
 - [x] **Fait, en ombre** (non commité ; `marketing_actif` coupé et `marketing_envoi` en ombre par défaut, aucun envoi réel ni appel réseau dans le lot) : réglages, migration 0071, cinq listes prédéfinies (critère, clientes, joignables, exclusions par raison), campagnes (`{prenom}` seule variable, aperçu, confirmation recalculée, planifier, arrêter, avancement), désinscription signée (`List-Unsubscribe` un clic, page publique idempotente, `MARKETING_URL_PUBLIQUE`), file `jobs/marketing.ts` et workflow manuel `marketing.yml`. Détail : `docs/application.md` §3 ter, `docs/exploitation.md` §3.8.

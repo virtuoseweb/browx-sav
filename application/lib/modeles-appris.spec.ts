@@ -10,7 +10,8 @@ import { createElement } from 'react';
 import type { ComponentType } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import ts from 'typescript';
-import { controlerRedaction } from '../../core/redaction.ts';
+import { controlerRedaction, etatApresCorrection } from '../../core/redaction.ts';
+import { ETAT_APPRIS_EXPLIQUE } from './modeles-appris-etat.ts';
 import { trouverMotsInterdits } from './mots-equipe.ts';
 import { APPRIS_EQUIPE } from './vocabulaire-repondre.ts';
 
@@ -26,7 +27,7 @@ registerHooks({
     return { format: 'module', source: outputText, shortCircuit: true };
   },
 });
-type Vu = { id: number; etat: string; intention: string; socle: string; gabarit: string; version: number; occurrences: number; reemplois: number };
+type Vu = { id: number; etat: string; intention: string; socle: string; gabarit: string; version: number; occurrences: number; reemplois: number; pieceNee?: boolean };
 type Props = { modeles: Vu[]; retour: string | null; corriger: (f: FormData) => void; couper: (f: FormData) => void; filtre?: 'tous' | 'a_personnaliser' };
 const { ModelesAppris, libellesAPersonnaliser } = await import(new URL('../components/modeles-appris.tsx', import.meta.url).href) as
   { ModelesAppris: ComponentType<Props>; libellesAPersonnaliser: (g: string) => string[] };
@@ -106,8 +107,33 @@ describe('section « Appris par le service »', () => {
     assert.ok(aucun.includes('data-vide-filtre') && aucun.includes(APPRIS_EQUIPE.aucunAPersonnaliser));
     assert.deepEqual([...rendre(avec).matchAll(/data-modele-appris="(\d+)"/g)].map((m) => m[1]), ['1', '2', '3']);
   });
+  it('état dit en une phrase sur chaque ligne ; après une correction sans case, le modèle se lit « Essayé en observation » (VOIEC-APPRIS-ACTIVATION)', () => {
+    const MARQUE = gabarit('Nos formations ont lieu [à personnaliser : lieu des sessions] et sont présentées sur la page Formations de notre site.', ['sans_commande']);
+    const PIECE = gabarit('Merci pour votre message. Notre équipe vérifie votre demande avec attention.', ['sans_commande']);
+    const lignes: Vu[] = [...MODELES, { id: 3, etat: 'appris', intention: 'hors_perimetre', socle: 'sans_commande', gabarit: MARQUE, version: 1, occurrences: 1, reemplois: 0 },
+      { id: 4, etat: 'appris', intention: 'hors_perimetre', socle: 'sans_commande', gabarit: PIECE, version: 1, occurrences: 1, reemplois: 0 }];
+    const html = rendre(lignes);
+    const ligne = (id: number): string => /<li[^>]*data-modele-appris="(\d+)"[\s\S]*?(?=<li[^>]*data-modele-appris=|<\/ul><\/section>)/g[Symbol.matchAll](html).find((m) => m[1] === String(id))![0];
+    assert.ok(visible(ligne(1)).includes(ETAT_APPRIS_EXPLIQUE.actif));
+    assert.ok(visible(ligne(3)).includes(ETAT_APPRIS_EXPLIQUE.aRemplir) && visible(ligne(3)).includes(APPRIS_EQUIPE.etat.appris!));
+    assert.ok(visible(ligne(4)).includes(ETAT_APPRIS_EXPLIQUE.piece));
+    // Accusé de pièce né inactif AVEC une case : la phrase de la pièce, jamais la promesse d'un essai (il reste à l'écart même corrigé).
+    const avecPiece = rendre([{ id: 5, etat: 'appris', intention: 'hors_perimetre', socle: 'sans_commande', gabarit: MARQUE, version: 1, occurrences: 1, reemplois: 0, pieceNee: true }]);
+    assert.ok(visible(avecPiece).includes(ETAT_APPRIS_EXPLIQUE.piece) && !visible(avecPiece).includes(ETAT_APPRIS_EXPLIQUE.aRemplir));
+    assert.doesNotMatch(ligne(2), /data-etat-explique/, 'coupé : l\'étiquette suffit');
+    // Correction de l'équipe sans case (état calculé par le vrai code de la correction) : la ligne rendue dit l'état nouveau.
+    const corrige = gabarit('Nos formations ont lieu dans notre centre et sont présentées sur la page Formations de notre site.', ['sans_commande']);
+    const etat = etatApresCorrection({ etat: 'appris', gabarit: MARQUE }, corrige, false);
+    const apres = renderToStaticMarkup(createElement(ModelesAppris, { modeles: [{ ...lignes[2]!, etat, gabarit: corrige, version: 2 }], retour: 'corrige', corriger: rien, couper: rien }));
+    assert.equal(etat, 'actif');
+    assert.ok(visible(apres).includes(APPRIS_EQUIPE.etat.actif!) && visible(apres).includes(ETAT_APPRIS_EXPLIQUE.actif));
+    assert.ok(visible(apres).includes(`${APPRIS_EQUIPE.retours.corrige} ${ETAT_APPRIS_EXPLIQUE.apresCorrection}`), 'le retour dit où lire l\'état');
+    assert.doesNotMatch(apres, /data-a-personnaliser="oui"/);
+    assert.ok(!visible(rendre(MODELES, 'coupe')).includes(ETAT_APPRIS_EXPLIQUE.apresCorrection), 'seulement après une correction');
+  });
   it('aucun mot interdit de l’équipe (rendu et vocabulaire)', () => {
     assert.deepEqual(trouverMotsInterdits(visible(rendre(MODELES, 'refuse'))), []);
+    for (const t of Object.values(ETAT_APPRIS_EXPLIQUE)) assert.deepEqual(trouverMotsInterdits(t), [], t);
     const textes = Object.values(APPRIS_EQUIPE).flatMap((x) => (typeof x === 'string' ? [x] : typeof x === 'function' ? [x(2, 3)] : Object.values(x)));
     for (const t of textes) assert.deepEqual(trouverMotsInterdits(t), [], t);
   });

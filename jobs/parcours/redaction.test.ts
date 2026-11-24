@@ -119,10 +119,12 @@ describe('voie C de bout en bout en ombre : chaque situation', { skip: locale ? 
     assert.deepEqual((await modeles()).map((x) => [x.id, x.occurrences]), [[1, 2]]);
   });
 
-  it('5c. plafond par sujet atteint (`modeles_appris_max` réglé à 1 dans l\'application) : rien n\'est appris de plus', async () => {
+  it('5c. plafond par sujet atteint (`modeles_appris_max` réglé à 1 dans l\'application) : aucun modèle de plus, le plus proche est renforcé et porte la réponse simulée (VOIEC-APPRIS-PLAFOND-1124)', async () => {
     const i = await jouer({ garderAppris: true, redaction: redige(AUTRE), reglages: { modeles_appris_max: '1' } });
-    assert.deepEqual(i.lignes.map((l) => [l.issue, l.naissance, l.modele_appris_id]), [['ok', 'plafond', null]]);
-    assert.equal((await modeles()).length, 1);
+    assert.deepEqual(i.lignes.map((l) => [l.issue, l.naissance, l.modele_appris_id]), [['ok', 'renforcer_plafond', 1]]);
+    assert.deepEqual((await modeles()).map((x) => [x.id, x.occurrences]), [[1, 3]]);
+    assert.deepEqual([i.simulation!.code_message, i.simulation!.route_aujourdhui], ['A1', 'exception']);
+    assert.deepEqual([i.comptes.redaction_naissance_renforcer_plafond, i.comptes.redaction_reponse_simulee, i.comptes.redaction_reponse_sans_modele_plafond], [1, 1, undefined]);
   });
 
   it('5d. retiré du choix par son réglage (`modeles_appris_actifs` = non) : le moteur ne peut pas le choisir', async () => {
@@ -144,6 +146,36 @@ describe('voie C de bout en bout en ombre : chaque situation', { skip: locale ? 
     assert.notEqual(i.simulation!.code_message, 'A1');
     assert.deepEqual(i.lignes.map((l) => [l.issue, l.naissance, l.modele_appris_id]), [['ok', 'coupe', null]]);
     assert.deepEqual((await modeles()).map((x) => [x.id, x.etat]), [[1, 'coupe']]);
+  });
+
+  // VOIEC-APPRIS-PLAFOND-1124 et VOIEC-APPRIS-ACTIVATION : brouillons à marqueurs (nés inactifs), plafond de leur classe, puis correction de l'équipe.
+  const MARQUE1 = 'Nos formations au rehaussement de cils durent [à personnaliser : durée de la formation], et le programme est présenté sur la page Formations de notre site.';
+  const MARQUE2 = 'Les sessions de formation ont lieu [à personnaliser : lieu des sessions] ; notre équipe vous transmet les dates dès leur ouverture.';
+  it('5g. brouillon à marqueurs : né inactif, la simulation porte A1 en ombre, rien envoyé ; le moteur ne peut pas le choisir', async () => {
+    const i = await jouer({ redaction: redige(MARQUE1) });
+    assert.deepEqual(i.lignes.map((l) => [l.issue, l.naissance, l.modele_appris_id]), [['ok', 'creer', 1]]);
+    assert.deepEqual((await modeles()).map((x) => [x.id, x.etat]), [[1, 'appris']]);
+    assert.equal(i.simulation!.code_message, 'A1');
+    assert.equal(i.comptes.redaction_naissance_inactive_marqueur, 1);
+    const choisi = await jouer({ garderAppris: true, moteur: 'A1', redaction: redige(MARQUE1), texte: 'Bonjour, proposez-vous des formations au rehaussement de cils pour débutantes ?' });
+    assert.notEqual(choisi.simulation!.etape, 'moteur_choix', 'un modèle inactif n\'est jamais au catalogue du moteur');
+    assert.deepEqual(choisi.lignes.map((l) => [l.naissance, l.modele_appris_id]), [['renforcer', 1]], 'la voie C le renforce (même texte)');
+  });
+  it('5h. second brouillon distinct au plafond de sa classe (réglé à 1) : renforce le brouillon inactif, réponse simulée A1, rien envoyé', async () => {
+    const i = await jouer({ garderAppris: true, redaction: redige(MARQUE2), reglages: { modeles_appris_max: '1' } });
+    assert.deepEqual(i.lignes.map((l) => [l.issue, l.naissance, l.modele_appris_id]), [['ok', 'renforcer_plafond', 1]]);
+    assert.deepEqual((await modeles()).map((x) => [x.id, x.etat]), [[1, 'appris']]);
+    assert.equal(i.simulation!.code_message, 'A1');
+  });
+  it('5i. corrigé avec un marqueur restant : reste inactif ; corrigé sans marqueur : actif, choisi par le moteur en ombre', async () => {
+    const [m1] = await h.sql`select version from modeles_appris where id = 1`;
+    const encore = 'Bonjour {prenom},\n\nNos formations au rehaussement de cils durent [à personnaliser : nombre de jours], et le programme est présenté sur la page Formations de notre site.';
+    assert.equal(await corrigerAppris(h.db, { id: 1, gabarit: encore, versionVue: m1!.version as number, auteur: 'cindy@exemple.test' }), 'appris');
+    assert.deepEqual((await modeles()).map((x) => [x.id, x.etat]), [[1, 'appris']]);
+    const sans = 'Bonjour {prenom},\n\nNos formations au rehaussement de cils ont lieu dans notre centre, et le programme est présenté sur la page Formations de notre site.';
+    assert.equal(await corrigerAppris(h.db, { id: 1, gabarit: sans, versionVue: (m1!.version as number) + 1, auteur: 'cindy@exemple.test' }), 'actif');
+    const i = await jouer({ garderAppris: true, moteur: 'A1', texte: 'Bonjour, proposez-vous des formations au rehaussement de cils pour débutantes ?' });
+    assert.deepEqual([i.simulation!.code_message, i.simulation!.route_aujourdhui, i.simulation!.etape], ['A1', 'exception', 'moteur_choix']);
   });
 
   const FAMILLES: [string, unknown][] = [

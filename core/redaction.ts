@@ -69,7 +69,8 @@ export type IssueRedaction = (typeof ISSUES_REDACTION)[number];
 export const VERDICTS_JUGE = ['accepte', 'refuse', 'erreur'] as const;
 export type VerdictJuge = (typeof VERDICTS_JUGE)[number];
 export const SOCLES = ['sans_commande', 'avec_commande'] as const;
-// `actif` dès la naissance en ombre (arbitrage 1 du 2026-11-23) ; `appris` réservé à une activation manuelle future ; `coupe` : l'équipe l'a coupé.
+// `actif` dès la naissance en ombre (arbitrage 1 du 2026-11-23) ; `appris` : né inactif (marqueur ou accusé de pièce, naitInactif), activé par une
+// correction de l'équipe sans marqueur (etatApresCorrection) ; `coupe` : l'équipe l'a coupé.
 export const ETATS_APPRIS = ['appris', 'actif', 'coupe'] as const;
 export type EtatAppris = (typeof ETATS_APPRIS)[number];
 export type Socle = (typeof SOCLES)[number];
@@ -646,8 +647,13 @@ export async function rediger(client: ClientEnquete, d: DemandeRedaction, o: { d
 // --- Modèles appris : dédoublonnage, plafond, fiche du moteur ---
 
 // Mots du gabarit plié, salutation et variables retirées : base de l'empreinte et de la similarité.
+// VOIEC-APPRIS-PLAFOND-1124 (douzième rejeu : 78 naissances inactives à marqueurs) : chaque marqueur « [à personnaliser : …] » devient un seul jeton
+// (JETON_MARQUEUR), libellé neutralisé. Avant, ses mots comptaient : deux brouillons identiques sauf « durée de la formation » contre « délai d'accès »
+// tombaient sous 0,8 et naissaient séparés, et les mots fixes « à personnaliser » rapprochaient à tort deux brouillons sans rapport. Ce qui compte est le
+// texte écrit autour : c'est lui que l'équipe personnalise. Un gabarit sans marqueur garde la même empreinte qu'avant.
 export function motsDuGabarit(gabarit: string): string[] {
-  const sans = normaliserPourFiltre(gabarit).replace(SALUTATION, ' ').replace(/\{(?:prenom|commande)\}/g, ' ');
+  const neutre = gabarit.normalize('NFC').replace(MARQUEUR_VOIE_C, ` ${JETON_MARQUEUR} `);
+  const sans = normaliserPourFiltre(neutre).replace(SALUTATION, ' ').replace(/\{(?:prenom|commande)\}/g, ' ');
   return plier(sans).match(/[\p{L}\p{N}]+/gu) ?? [];
 }
 export const empreinteGabarit = (intention: string, socle: Socle, gabarit: string): string =>
@@ -705,11 +711,31 @@ const cleEtat = (gabarit: string): string => (conditionsEtat(gabarit) ?? ['jamai
 // La réponse simulée compte quand même (la simulation porte `A<id>` : jobs/ombre-humain.ts) ; l'équipe le voit « Appris » dans Réponses types.
 export const naitInactif = (gabarit: string, pieceRecue: boolean): boolean => pieceRecue || porteUnMarqueur(gabarit);
 
-export interface ModeleConnu { id: number; intention: string; socle: Socle; gabarit: string; etat: EtatAppris }
-export type Naissance = { type: 'renforcer'; id: number } | { type: 'creer' } | { type: 'plafond' } | { type: 'coupe'; id: number };
+// Accusé de la pièce jointe dans un texte (« nous avons bien reçu votre photo », « la pièce jointe que vous avez envoyée ») : même expression que le
+// contrôle (ACCUSE_DE_LA_PIECE), lue par `search` (l'expression est globale : `test` garderait sa position d'un appel à l'autre).
+export const accuseDePiece = (texte: string): boolean => plie(sansMarqueur(texte)).search(ACCUSE_DE_LA_PIECE) !== -1;
+
+// VOIEC-APPRIS-ACTIVATION (suite APPRIS-PERSONNALISE-ACTIVATION, 2026-11-24) : état d'un modèle appris après une correction acceptée de l'équipe.
+//  - Le nouveau texte porte un marqueur (garde large de l'envoi, porteUnMarqueur) ou un accusé de pièce : `appris` (inactif), même s'il était actif :
+//    il ne peut pas partir, et réemployé il dirait « bien reçu votre photo » à qui n'a rien joint (ferme aussi VOIEC-APPRIS-MARQUEUR-ANCIEN à la correction).
+//  - Né inactif à cause de ses SEULS marqueurs (l'ancien texte en porte, aucun accusé de pièce, aucune trace de pièce en base) et corrigé sans aucun
+//    marqueur : `actif`, essayé en observation comme un modèle né sans marqueur (rien ne part : `redaction_envoi` reste l'interrupteur de l'envoi).
+//  - Accusé de pièce né inactif (`pieceNee` : une de ses rédactions a cité `piece_recue`, ou l'ancien texte accuse une pièce) : reste `appris`, même
+//    corrigé. Choix le plus prudent : aucune condition du moteur ne relit la présence d'une pièce, et le modèle est né d'un dossier à pièce ; l'équipe
+//    peut le couper. Activer ici dépasse le plafond des actifs si besoin : le plafond borne les naissances, pas le travail de l'équipe.
+//  - Sinon l'état ne change pas (un actif corrigé reste actif, un `appris` sans marqueur reste `appris`).
+export function etatApresCorrection(m: { etat: EtatAppris; gabarit: string }, nouveau: string, pieceNee: boolean): EtatAppris {
+  if (m.etat === 'coupe') return 'coupe';
+  if (porteUnMarqueur(nouveau) || accuseDePiece(nouveau)) return 'appris';
+  if (m.etat === 'appris' && !pieceNee && porteUnMarqueur(m.gabarit) && !accuseDePiece(m.gabarit)) return 'actif';
+  return m.etat;
+}
+
+export interface ModeleConnu { id: number; intention: string; socle: Socle; gabarit: string; etat: EtatAppris; occurrences?: number }
+export type Naissance = { type: 'renforcer'; id: number } | { type: 'creer' } | { type: 'plafond' } | { type: 'coupe'; id: number } | { type: 'renforcer_plafond'; id: number };
 
 // Même intention et même socle, puis même empreinte, sinon Jaccard ≥ 0,8 : renforcer au lieu de créer ; un modèle coupé par l'équipe n'est jamais
-// recréé. Au-delà du plafond de modèles non coupés par intention : rien n'est appris. A4 : un gabarit actif ne renforce jamais un modèle inactif (`appris`)
+// recréé. Au-delà du plafond de modèles non coupés par intention : aucun modèle de plus, le gabarit renforce le plus proche (`renforcer_plafond`). A4 : un gabarit actif ne renforce jamais un modèle inactif (`appris`)
 // et inversement (il ne deviendrait jamais actif) ; chaque classe a son propre plafond (les gabarits à marqueurs ne prennent pas les places des actifs).
 export function deciderNaissance(n: { intention: string; socle: Socle; gabarit: string; etat?: 'appris' }, existants: readonly ModeleConnu[], plafond = APPRIS_PAR_INTENTION_MAX): Naissance {
   const inactif = n.etat === 'appris';
@@ -720,7 +746,26 @@ export function deciderNaissance(n: { intention: string; socle: Socle; gabarit: 
   const mots = motsDuGabarit(n.gabarit);
   const proche = memes.find((m) => empreinteGabarit(m.intention, m.socle, m.gabarit) === empreinte) ?? memes.find((m) => jaccard(mots, motsDuGabarit(m.gabarit)) >= SEUIL_JACCARD);
   if (proche !== undefined) return proche.etat === 'coupe' ? { type: 'coupe', id: proche.id } : { type: 'renforcer', id: proche.id };
-  if (existants.filter((m) => m.intention === n.intention && m.etat !== 'coupe' && memeClasse(m)).length >= plafond) return { type: 'plafond' };
+  if (existants.filter((m) => m.intention === n.intention && m.etat !== 'coupe' && memeClasse(m)).length >= plafond) {
+    // VOIEC-APPRIS-PLAFOND-1124 (douzième rejeu : 15 fils bloqués dont la rédaction acceptée tombait au plafond, sans réponse simulée ; Simon : « pour la
+    // prod jusqu'au système livré on doit pas être limité », « on personnalisera plus tard ») : le plafond borne le nombre de modèles que l'équipe aura à
+    // personnaliser, il ne jette plus la réponse. Le gabarit est rattaché au modèle NON COUPÉ le plus proche de la même classe (même intention, même
+    // socle, même état affirmé, même activité) et compté comme renforcement au plafond : la simulation porte son code A<id>. Pourquoi ce choix : même
+    // socle et même état affirmé = mêmes conditions relues par le moteur, donc le texte rendu reste vrai pour ce dossier ; aucun modèle de plus. Un
+    // modèle coupé n'est jamais choisi (l'équipe l'a refusé). Sans candidat de la même classe (autre socle, autre état) : le modèle est créé (voir plus bas).
+    // Départage déterministe : Jaccard, puis occurrences (le plus écrit), puis le plus petit id.
+    let meilleur: { m: ModeleConnu; j: number } | null = null;
+    for (const m of memes) {
+      if (m.etat === 'coupe') continue;
+      const j = jaccard(mots, motsDuGabarit(m.gabarit));
+      if (meilleur === null || j > meilleur.j || (j === meilleur.j && ((m.occurrences ?? 1) > (meilleur.m.occurrences ?? 1)
+        || ((m.occurrences ?? 1) === (meilleur.m.occurrences ?? 1) && m.id < meilleur.m.id)))) meilleur = { m, j };
+    }
+    // Simon, 2026-11-24 : « ce qu'on veut c'est que le modèle auquel cas soit généré ». Sans candidat de la même classe (autre socle, autre état
+    // affirmé, autre activité), le plafond ne ferme rien : le modèle est créé, pour que la réponse existe et que l'équipe puisse la personnaliser.
+    // Le plafond ne sert donc plus qu'à regrouper : `plafond` n'est plus rendu ici (la valeur reste lisible sur les lignes d'avant).
+    return meilleur === null ? { type: 'creer' } : { type: 'renforcer_plafond', id: meilleur.m.id };
+  }
   return { type: 'creer' };
 }
 
@@ -795,7 +840,7 @@ export interface Apprentissage { intention: string; acte: Acte; socle: Socle; ga
 export interface DepotFait { naissance: string; modeleId: number | null }
 export interface DepotRedaction {
   // Écrit la ligne (une par simulation : rien si elle existe déjà) puis, si `apprendre` est posé, fait naître ou renforce un modèle, dans une transaction.
-  // Rend la naissance (`creer`, `renforcer`, `plafond`, `coupe`, `deja_simulee`) et l'id du modèle appris créé, renforcé ou déjà lié à cette simulation
+  // Rend la naissance (`creer`, `renforcer`, `renforcer_plafond`, `plafond`, `coupe`, `deja_simulee`) et l'id du modèle appris créé, renforcé ou déjà lié à cette simulation
   // (VOIEC-GARDES-REF7 : la simulation porte alors la réponse `A<id>`), ou null sans apprentissage.
   deposer(l: LigneRedaction, apprendre: Apprentissage | null): Promise<DepotFait | null>;
   enregistrerAppel(usage: 'redaction' | 'juge_redaction', modele: string, jetons: UsageClassifieur): Promise<boolean>;
@@ -963,8 +1008,9 @@ export async function traiterRedaction(depot: DepotRedaction, client: ClientEnqu
     simulation: d.simulation, intention: f.intention, issue: r.issue, regles: r.regles, acte: r.acte, faitsCites: r.faitsCites, gabarit: r.gabarit, juge: r.juge, jugeCodes: r.jugeCodes,
   }, apprendre);
   if (depose !== null) compter(`redaction_naissance_${depose.naissance}`);
-  // Réponse de la simulation (ombre, VOIEC-GARDES-REF7) : le modèle appris né, renforcé ou déjà lié à cette simulation ; jamais un modèle coupé par
-  // l'équipe ni un gabarit resté sans modèle (plafond, socle), compté.
+  // Réponse de la simulation (ombre, VOIEC-GARDES-REF7) : le modèle appris né, renforcé (aussi au plafond : VOIEC-APPRIS-PLAFOND-1124) ou déjà lié à
+  // cette simulation ; jamais un modèle coupé par l'équipe ni un gabarit resté sans modèle (plafond sans modèle proche de sa classe, socle), compté.
+  // Un modèle inactif (`appris`) porte aussi la réponse : simulation seule, rien ne part (ombre).
   if (r.issue === 'ok') {
     if (depose?.modeleId != null && depose.naissance !== 'coupe' && depose.naissance !== 'plafond') {
       compter('redaction_reponse_simulee');

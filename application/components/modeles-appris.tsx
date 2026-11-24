@@ -3,14 +3,17 @@
 // et Couper. Sans lecture : la page lui passe les lignes et les actions. Rendue seule par lib/modeles-appris.spec.ts.
 // Modèles à personnaliser (voie C, core/a-personnaliser.ts) : compte et filtre en tête, étiquette sur la ligne, et sur la ligne (la « fiche » d'un modèle
 // appris : il n'a pas de page à lui) la liste des marqueurs à remplir et la phrase qui dit qu'il ne part pas tant qu'il en reste un.
+// État en une phrase sur chaque ligne (lib/modeles-appris-etat.ts) : après une correction, l'équipe lit s'il est essayé en observation ou encore à l'écart.
 import Link from 'next/link';
 import { marqueursAPersonnaliser } from '../../core/a-personnaliser.ts';
 import { Marqueur } from '../lib/affichage.tsx';
+import { ETAT_APPRIS_EXPLIQUE, etatApprisExplique } from '../lib/modeles-appris-etat.ts';
 import type { Famille } from '../lib/affichage.tsx';
 import { SUJETS } from '../lib/vocabulaire-equipe.ts';
 import { APPRIS_EQUIPE, libelleVariable } from '../lib/vocabulaire-repondre.ts';
 
-export interface ModeleApprisVu { id: number; etat: string; intention: string; socle: string; gabarit: string; version: number; occurrences: number; reemplois: number }
+// `pieceNee` (store/redactions.ts listerAppris) : accusé de pièce né inactif, qui reste à l'écart même corrigé.
+export interface ModeleApprisVu { id: number; etat: string; intention: string; socle: string; gabarit: string; version: number; occurrences: number; reemplois: number; pieceNee?: boolean }
 type Action = (f: FormData) => void | Promise<void>;
 
 const FAMILLE: Record<string, Famille> = { actif: 'etat-ombre', appris: 'etat-brouillon', coupe: 'etat-clos' };
@@ -57,7 +60,9 @@ export function ModelesAppris({ modeles, retour, corriger, couper, filtre = 'tou
         </div>
       )}
       {retour !== null && Object.hasOwn(APPRIS_EQUIPE.retours, retour) && (
-        <p className={`rg-message marge-nulle ${ok ? 'etat-envoi' : 'etat-attention'}`} role="status" data-retour-appris={retour}>{APPRIS_EQUIPE.retours[retour]}</p>
+        <p className={`rg-message marge-nulle ${ok ? 'etat-envoi' : 'etat-attention'}`} role="status" data-retour-appris={retour}>
+          {APPRIS_EQUIPE.retours[retour]}{retour === 'corrige' && <> {ETAT_APPRIS_EXPLIQUE.apresCorrection}</>}
+        </p>
       )}
       {modeles.length === 0 ? <p className="secondaire marge-nulle" data-vide>{APPRIS_EQUIPE.vide}</p>
         : vus.length === 0 ? <p className="secondaire marge-nulle" data-vide-filtre>{APPRIS_EQUIPE.aucunAPersonnaliser}</p> : (
@@ -72,6 +77,7 @@ export function ModelesAppris({ modeles, retour, corriger, couper, filtre = 'tou
                 </span>
                 <span className="caption secondaire">{APPRIS_EQUIPE.socle[m.socle] ?? ''} · {APPRIS_EQUIPE.compte(m.occurrences, m.reemplois)}</span>
               </div>
+              {etatApprisExplique(m) !== null && <p className="caption marge-nulle" data-etat-explique={m.etat}>{etatApprisExplique(m)}</p>}
               <Texte gabarit={m.gabarit} />
               {aPersonnaliser(m) && (
                 <div className="caption" data-marqueurs={m.id}>

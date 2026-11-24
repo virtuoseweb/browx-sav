@@ -116,8 +116,11 @@ describe('migration 0062 et dépôt réel sur base jetable', { skip: URL_BASE ? 
       const g = `Bonjour {prenom},\n\nPour les ${sujet}, toutes les informations utiles sont réunies sur une page dédiée de notre site.`;
       issues.push((await deposerRedaction(base.db, ligne({ simulation: { filId: `p${i}`, rang: 1, versionOmbre: 'v' }, gabarit: g }), apprendre(g)))?.naissance ?? null);
     }
-    assert.deepEqual(issues, ['creer', 'creer', 'creer', 'creer', 'plafond']);
+    // Au plafond, le 6e renforce le modèle non coupé le plus proche (VOIEC-APPRIS-PLAFOND-1124) : aucun modèle de plus, la simulation porte son code.
+    assert.deepEqual(issues, ['creer', 'creer', 'creer', 'creer', 'renforcer_plafond']);
     assert.equal((await listerAppris(base.db)).length, 5);
+    assert.deepEqual((await base.sql`select naissance, modele_appris_id from redactions where fil_id = 'p4'`).map((r) => [r.naissance, r.modele_appris_id]), [['renforcer_plafond', 3]]);
+    assert.deepEqual((await base.sql`select occurrences from modeles_appris where id = 3`).map((r) => r.occurrences), [2]);
     // Couper : le moteur ne le lit plus, un gabarit identique n'est pas recréé et ne compte plus dans le plafond.
     await couperAppris(base.db, { id: 1, auteur: 'myriam@exemple.test' });
     await assert.rejects(couperAppris(base.db, { id: 1, auteur: 'myriam@exemple.test' }), RefusAppris);
@@ -138,6 +141,33 @@ describe('migration 0062 et dépôt réel sur base jetable', { skip: URL_BASE ? 
       'Bonjour {prenom},\n\nNous vous remboursons intégralement.']) {
       await assert.rejects(corrigerAppris(base.db, { id: 1, gabarit: mauvais, versionVue: 2, auteur: 'cindy@exemple.test' }), /texte_refuse/, mauvais);
     }
+  });
+
+  it('Corriger un brouillon à marqueurs (VOIEC-APPRIS-ACTIVATION) : marqueur restant = inactif, sans marqueur = actif et lu par le moteur ; accusé de pièce né inactif : reste inactif', async () => {
+    const MARQUE = 'Bonjour {prenom},\n\nNos formations durent [à personnaliser : durée de la formation] et sont présentées sur la page Formations de notre site.';
+    const ENCORE = 'Bonjour {prenom},\n\nNos formations durent [à personnaliser : nombre de jours] et sont présentées sur la page Formations de notre site.';
+    const SANS = 'Bonjour {prenom},\n\nNos formations ont lieu dans notre centre et sont présentées sur la page Formations de notre site.';
+    const brouillon = { ...apprendre(MARQUE), etat: 'appris' as const };
+    assert.deepEqual(await deposerRedaction(base.db, ligne({ gabarit: MARQUE }), brouillon), { naissance: 'creer', modeleId: 1 });
+    assert.deepEqual(await fichesApprises(base.db), [], 'né inactif : jamais au catalogue du moteur');
+    assert.equal(await corrigerAppris(base.db, { id: 1, gabarit: ENCORE, versionVue: 1, auteur: 'cindy@exemple.test' }), 'appris');
+    assert.deepEqual(await fichesApprises(base.db), []);
+    assert.equal(await corrigerAppris(base.db, { id: 1, gabarit: SANS, versionVue: 2, auteur: 'cindy@exemple.test' }), 'actif');
+    assert.deepEqual((await base.sql`select etat, version, gabarit from modeles_appris where id = 1`).map((r) => [r.etat, r.version, r.gabarit]), [['actif', 3, SANS]]);
+    assert.deepEqual((await fichesApprises(base.db)).map((f) => f.code), ['A1']);
+    // Un actif corrigé avec un marqueur redevient inactif (il ne pourrait pas partir).
+    assert.equal(await corrigerAppris(base.db, { id: 1, gabarit: ENCORE, versionVue: 3, auteur: 'cindy@exemple.test' }), 'appris');
+    assert.deepEqual(await fichesApprises(base.db), []);
+    // Accusé de pièce né inactif, par le vrai dépôt : la rédaction a cité `piece_recue` (sa trace en base) ; corrigé sans marqueur : reste inactif.
+    // Texte sans accusé reconnu par l'expression du contrôle (« merci pour votre photo ») : seule la trace en base le garde inactif.
+    const PIECE = 'Bonjour {prenom},\n\nMerci pour votre photo, notre équipe la vérifie. Les sessions sont présentées sur la page Formations de [à personnaliser : nom du site].';
+    const n = await deposerRedaction(base.db, ligne({ simulation: { filId: 'pj', rang: 1, versionOmbre: 'v' }, gabarit: PIECE, faitsCites: ['piece_recue'], intention: 'pieces' }), { ...apprendre(PIECE, 'pieces'), etat: 'appris' as const });
+    assert.equal(n?.naissance, 'creer');
+    const SANS_PIECE = 'Bonjour {prenom},\n\nNotre équipe vérifie votre demande. Les sessions sont présentées sur la page Formations de notre site.';
+    assert.equal(await corrigerAppris(base.db, { id: n!.modeleId!, gabarit: SANS_PIECE, versionVue: 1, auteur: 'cindy@exemple.test' }), 'appris');
+    assert.deepEqual((await base.sql`select etat from modeles_appris where id = ${n!.modeleId!}`).map((r) => r.etat), ['appris']);
+    // L'écran le sait (listerAppris.pieceNee) : sa ligne ne promet aucun essai ; le brouillon activé n'est pas une pièce.
+    assert.deepEqual((await listerAppris(base.db)).map((x) => [x.id, x.etat, x.pieceNee]).sort((a, b) => Number(a[0]) - Number(b[0])), [[1, 'appris', false], [n!.modeleId!, 'appris', true]]);
   });
 
   it('réglages : absents = ombre active, envoi fermé, 5000 par jour (PLAFONDS-LEVES, 2026-11-24 ; 30 avant) ; seul « non » coupe ; valeur illisible : lève', async () => {

@@ -111,7 +111,9 @@ describe('A4 : naissance inactive, classe et plafond propres', () => {
     assert.deepEqual(deciderNaissance({ intention: 'autre_sav', socle: 'sans_commande', gabarit: marque, etat: 'appris' }, existants), { type: 'renforcer', id: 1 });
     const pleins: ModeleConnu[] = Array.from({ length: 3 }, (_, i) => ({ id: i + 1, intention: 'autre_sav', socle: 'sans_commande', gabarit: g(`Texte numéro ${'abc'[i]} sans rapport.`), etat: 'appris' }));
     assert.deepEqual(deciderNaissance({ intention: 'autre_sav', socle: 'sans_commande', gabarit: actif }, pleins, 3), { type: 'creer' }, 'les inactifs ne prennent pas les places des actifs');
-    assert.deepEqual(deciderNaissance({ intention: 'autre_sav', socle: 'sans_commande', gabarit: marque, etat: 'appris' }, pleins, 3), { type: 'plafond' });
+    // Au plafond de sa classe, le brouillon renforce le brouillon inactif le plus proche (VOIEC-APPRIS-PLAFOND-1124), jamais un actif.
+    assert.deepEqual(deciderNaissance({ intention: 'autre_sav', socle: 'sans_commande', gabarit: marque, etat: 'appris' }, pleins, 3), { type: 'renforcer_plafond', id: 1 });
+    assert.deepEqual(deciderNaissance({ intention: 'autre_sav', socle: 'sans_commande', gabarit: marque, etat: 'appris' }, [...pleins.map((x) => ({ ...x, etat: 'actif' as const })), ...pleins.map((x) => ({ ...x, id: x.id + 10, socle: 'avec_commande' as const }))], 0), { type: 'creer' }); // Simon, 2026-11-24 : sans modèle de la classe, le plafond ne ferme rien, le modèle est créé
   });
 });
 
