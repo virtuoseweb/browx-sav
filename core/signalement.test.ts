@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { signalementLu } from './route/lexiques.ts';
-import { traiterSignalement } from './signalement.ts';
+import { accuseSeulOmbre, traiterSignalement } from './signalement.ts';
 import type { Entree, Sortie } from './route/types.ts';
 
 describe('signalementLu', () => {
@@ -65,5 +65,31 @@ describe('traiterSignalement', () => {
     const exc = jouer(sortie({ signalement: 'plainte', route: 'exception', routeAujourdhui: 'exception', codeMessage: null }), entree([]));
     assert.deepEqual([exc.r.urgente, exc.r.routeAujourdhui, exc.r.diagnostic.fusion], [true, 'exception', undefined]);
     assert.deepEqual(exc.c, ['signalement_plainte', 'signalement_sans_reponse_exception']);
+  });
+});
+
+// VOIEC-SECONDE-1124 : accusé seul d'une exception signalée, en ombre seulement (jobs/ombre-humain.ts ; parcours dans jobs/ombre-humain.test.ts).
+describe('accuseSeulOmbre', () => {
+  const exc = (signalement?: string, route = 'exception') => ({ route, routeAujourdhui: 'exception', codeMessage: null, urgente: true, actions: [],
+    diagnostic: signalement === undefined ? {} : { signalement } }) as unknown as Sortie;
+  const entree = (p: { envoyes?: string[]; dossier?: boolean; authentifie?: boolean; replyTo?: boolean } = {}): Entree => ({
+    historiqueEnvois: (p.envoyes ?? []).map((modele) => ({ modele })),
+    fil: { modeleDejaEnvoye: null, dossier: p.dossier ? { id: 1 } : null, dossierDejaTicket: false, numeroDossier: null },
+    expediteur: { authentifie: p.authentifie ?? true, replyToDifferent: p.replyTo ?? false },
+  }) as unknown as Entree;
+  it('rend l\'accusé du signalement : T140 plainte, T141 menace, T142 paiement contesté, T143 montant', () => {
+    assert.deepEqual(['plainte', 'menace', 'paiement_conteste', 'montant'].map((s) => accuseSeulOmbre(exc(s), entree(), null)), ['T140', 'T141', 'T142', 'T143']);
+  });
+  it('jamais : sans signalement, hors exception, exclusion dure, dossier Futurlog ouvert, non authentifié, Reply-To différent, accusé déjà parti', () => {
+    assert.equal(accuseSeulOmbre(exc(), entree(), null), null);
+    assert.equal(accuseSeulOmbre(exc('plainte', 'modele_brow_x'), entree(), null), null);
+    for (const dure of ['sante', 'consigne_ia', 'texte_masque', 'pieces_rattachees', 'automate', 'rebond', 'notre_adresse', 'non_authentifie']) {
+      assert.equal(accuseSeulOmbre(exc('plainte'), entree(), dure), null, dure);
+    }
+    assert.equal(accuseSeulOmbre(exc('plainte'), entree({ dossier: true }), null), null);
+    assert.equal(accuseSeulOmbre(exc('plainte'), entree({ authentifie: false }), null), null);
+    assert.equal(accuseSeulOmbre(exc('plainte'), entree({ replyTo: true }), null), null);
+    assert.equal(accuseSeulOmbre(exc('menace'), entree({ envoyes: ['T141'] }), null), null);
+    assert.equal(accuseSeulOmbre(exc('plainte'), null, null), null);
   });
 });

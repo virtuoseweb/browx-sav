@@ -61,6 +61,7 @@ import { analyserFil, etatApresRang, etatSimuleLu, faitsNonDates, numerosCites }
 import { sourcesALaDate } from './rejeu-fil.ts';
 import type { CodeMasque } from '../core/faits-a-la-date.ts';
 import { exclusionDure } from '../core/exclusions-dures.ts';
+import { accuseSeulOmbre } from '../core/signalement.ts';
 import type { FaitsEcheanceSimulee } from './entree.ts';
 import type { EtatSimule, PaireObservation } from './entree.ts';
 import { rangsDuFil } from './ombre-rangs.ts';
@@ -224,6 +225,7 @@ export interface ContexteOmbre {
   // Fiche de remboursement simulée : issue de chaque création (creee, existe, sans_dossier, echec), comptée dans le bilan du passage.
   fiche?: (issue: string) => void;
   geste?: (issue: string) => void; // fiche de geste simulée (H12 b, lot E) : issue de chaque création (creee, existe, sans_dossier, echec)
+  signalement?: (issue: string) => void; // VOIEC-SECONDE-1124 : accusé seul d'une exception signalée, simulé (compté `ombre_signalement_<issue>`)
   // Lot D, REMBOURSEMENT-MONTANTS-LUS : lecture des montants de la commande d'une fiche (Sources.montantsDeCommande : une requête Shopify, au plus
   // deux avec le réessai sur quota de jobs/passage.ts), sous un budget partagé par toute l'exécution (MONTANTS_PAR_EXECUTION) ; chaque issue (lue, introuvable, echec, hors_budget) est comptée. Absent : aucune lecture,
   // la fiche garde le seul déjà remboursé connu du routeur.
@@ -287,14 +289,18 @@ export function stockageOmbre(e: EcrivainOmbre, c: ContexteOmbre): Stockage {
       // VOIEC-GARDES-REF7 (2026-11-24) : une exception à laquelle la base (réponse `BASE`) ou la voie C (modèle appris `A<id>` né ou renforcé) a répondu
       // est simulée comme cette réponse : route CIBLE `modele_brow_x` et son code (le comparateur la juge comme une réponse, plus comme « bloqué »).
       // La route du jour reste l'exception, l'étape et le motif restent ceux de la chaîne ; rien ne part.
-      const reponseSimulee = d.sortie.route !== 'exception' ? null : c.voieCRepondue?.get(d.filId) ?? (c.baseRepondue?.has(d.filId) === true ? 'BASE' : null);
+      // Lot R3 : exclusion dure lue sur une exception (en ombre : fil_humain n'en est pas une), écrite en code ; le comparateur la compte à part (mis de côté).
+      const dure = d.sortie.route !== 'exception' || d.entree == null ? null
+        : exclusionDure({ entree: d.entree, sortie: d.sortie, texte: stripQuoted(d.entree.messages.map((m) => m.texte).join('\n\n')), ombre: true });
+      // VOIEC-SECONDE-1124 : exception signalée restée sans réponse (ni base ni voie C) : l'accusé T140 à T143 seul, en ombre (core/signalement.ts).
+      const repondue = d.sortie.route !== 'exception' ? null : c.voieCRepondue?.get(d.filId) ?? (c.baseRepondue?.has(d.filId) === true ? 'BASE' : null);
+      const accuse = repondue === null && d.sortie.route === 'exception' ? accuseSeulOmbre(d.sortie, d.entree, dure) : null;
+      if (accuse !== null) c.signalement?.('accuse_seul_ombre');
+      const reponseSimulee = repondue ?? accuse;
       const vue: Sortie = reponseSimulee === null ? d.sortie : { ...d.sortie, route: 'modele_brow_x', codeMessage: reponseSimulee as Sortie['codeMessage'] };
       const etatApres = etatApresRang(c.etatPrecedent ?? null, vue, messageLe ?? c.maintenant ?? new Date(), c.echeances, {
         projection: 'cible', base: c.baseRepondue?.has(d.filId) === true, geste: geste?.type ?? null,
       });
-      // Lot R3 : exclusion dure lue sur une exception (en ombre : fil_humain n'en est pas une), écrite en code ; le comparateur la compte à part (mis de côté).
-      const dure = d.sortie.route !== 'exception' || d.entree == null ? null
-        : exclusionDure({ entree: d.entree, sortie: d.sortie, texte: stripQuoted(d.entree.messages.map((m) => m.texte).join('\n\n')), ombre: true });
       const simulee = await e.ecrireSimulation({
         decisionId: cible.decisionId, filId: d.filId, rang: c.rang.rang, rangsDuFil: c.rangsDuFil, messageGmail: d.messageGmail, messageLe,
         reponseEquipeGmailId: reponse.id, reponseEquipeLe: reponse.le, contexteEquipeRetire: c.rang.contexteEquipeRetire, versionOmbre: c.versionOmbre,
@@ -525,6 +531,7 @@ async function executerOmbreVerrouillee(d: DepsOmbre, o: OptionsResolues, sortie
   const fiche = (issue: string): void => { comptes[`ombre_fiche_remboursement_${issue}`] = (comptes[`ombre_fiche_remboursement_${issue}`] ?? 0) + 1; };
   // H12 b, lot E : fiches de geste simulées, comptées à part par issue.
   const geste = (issue: string): void => { comptes[`ombre_fiche_geste_${issue}`] = (comptes[`ombre_fiche_geste_${issue}`] ?? 0) + 1; };
+  const signalement = (issue: string): void => { comptes[`ombre_signalement_${issue}`] = (comptes[`ombre_signalement_${issue}`] ?? 0) + 1; };
   // Lot D : lectures des montants d'une fiche, un budget pour toute l'exécution, comptées par issue (coût mesuré dans le bilan du passage).
   const budgetMontants = { restants: MONTANTS_PAR_EXECUTION };
   const compterMontants = (issue: IssueMontants): void => { comptes[`ombre_montants_${issue}`] = (comptes[`ombre_montants_${issue}`] ?? 0) + 1; };
@@ -632,7 +639,7 @@ async function executerOmbreVerrouillee(d: DepsOmbre, o: OptionsResolues, sortie
         // lot R3, écrits sur la simulation (le set est rempli par les lectures, avant l'écriture de la ligne).
         const masques = new Set<CodeMasque>();
         const stockage = stockageOmbre(d, { cibles: [cible], versionOmbre, source: o.source, reponses, rang, rangsDuFil: rangs.length, ecrites, etatPrecedent: precedent, etatsSimules: etats, faitsLus, maintenant, baseRepondue, voieCRepondue, faitsMasques: masques,
-          echeances: { relanceValidee: (code) => moteurLu?.valides.has(code) === true, garde: true, ...(delais === undefined ? {} : { delais }), refus }, fiche, geste,
+          echeances: { relanceValidee: (code) => moteurLu?.valides.has(code) === true, garde: true, ...(delais === undefined ? {} : { delais }), refus }, fiche, geste, signalement,
           ...(base.montantsDeCommande === undefined ? {} : { montants: { lire: base.montantsDeCommande, budget: budgetMontants, compter: compterMontants } }) });
         const t = new Date(Math.max(...rang.fil.messages.map((m) => m.date)));
         const sourcesDuRang = Number.isFinite(t.getTime()) ? sourcesALaDate(base, t, (cs) => d.lireObservations(cs), (m) => masques.add(m)) : base;

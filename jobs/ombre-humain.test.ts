@@ -2653,6 +2653,17 @@ describe('ombre : plainte, menace, paiement contesté et montant cités reçoive
     assert.deepEqual(j.f.simulations[0]!.actions, []);
   });
 
+  it('VOIEC-SECONDE-1124 : plainte restée en exception (recours sans décision, ni base ni voie C) : la simulation porte l\'accusé T140 seul, la route du jour reste l\'exception (avant : `signalement_sans_reponse_exception`, simulation bloquée)', async () => {
+    const CITE = 'je suis très mécontente de votre service';
+    const j = jouer('Bonjour, c\'est inadmissible, je suis très mécontente de votre service.', 'autre_sav', CITE, 'aucun');
+    const r = await executerOmbre(j.deps, CHAINE);
+    assert.equal(r.issue, 'fait', JSON.stringify(r.comptes));
+    assert.equal(r.comptes.signalement_sans_reponse_exception, 1, JSON.stringify(r.comptes));
+    assert.equal(r.comptes.ombre_signalement_accuse_seul_ombre, 1, JSON.stringify(r.comptes));
+    assert.deepEqual(vue(j.f).map((x) => x.slice(0, 4)), [['modele_brow_x', 'exception', 'T140', true]]);
+    assert.deepEqual(envoyes(j.f), [['T140']]);
+  });
+
   it('santé (réaction allergique) avec une plainte : reste fermée, aucun appel au recours, aucun accusé', async () => {
     const j = jouer('Bonjour, j\'ai une réaction allergique après la pose, c\'est inadmissible, commande #15400. Où est mon colis ?', 'suivi_colis', 'Où est mon colis ?', 'transit', modele('T140', 'Où est mon colis ?'));
     const r = await executerOmbre(j.deps, CHAINE);

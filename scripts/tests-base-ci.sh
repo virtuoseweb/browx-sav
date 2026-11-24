@@ -25,9 +25,11 @@
 # (+1, remboursement levé) ; MIN_TOTAL 2188 = 2181 + 7.
 # Gardes de la voie C et base élargie (VOIEC-GARDES-REF7, 2026-11-24, préfixe vg, suite complète rejouée) : jobs/ombre-humain.test.ts 132 (+9 : sept cas de bout en bout,
 # places réservées aux fiches de l'équipe, livraison sur le vrai stockage), jobs/parcours/redaction.test.ts 15 (+1, deux demandes et langue étrangère ouvertes) ; MIN_TOTAL 2198 = 2188 + 10.
+# Seconde écriture de la voie C (VOIEC-SECONDE-1124, 2026-11-24, NON REJOUÉ sur base : planchers relevés par calcul) : jobs/ombre-humain.test.ts 133 (+1, accusé seul
+# d'une plainte restée en exception, sans base) ; MIN_TOTAL 2199 = 2198 + 1.
 set -u
 
-MIN_TOTAL=2198
+MIN_TOTAL=2199
 # Plancher de tests passés PAR FICHIER, un pour chaque fichier trouvé (mesure du 2026-11-16, Postgres.app 18) ; un fichier sans plancher fait échouer le script.
 # Ajouter un fichier sur base = ajouter sa ligne ici (le message d'échec donne le nombre mesuré) et remonter MIN_TOTAL.
 plancher_de() {
@@ -71,7 +73,7 @@ plancher_de() {
     jobs/main-fil.test.ts) echo 12 ;;
     jobs/juge-ombre.test.ts) echo 6 ;;
     jobs/observations-colis-base.test.ts) echo 4 ;;
-    jobs/ombre-humain.test.ts) echo 132 ;;
+    jobs/ombre-humain.test.ts) echo 133 ;;
     jobs/gestes-executeur.test.ts) echo 102 ;;
     jobs/reponse-base-auto.test.ts) echo 9 ;;
     jobs/connaissance-fiches.test.ts) echo 6 ;;

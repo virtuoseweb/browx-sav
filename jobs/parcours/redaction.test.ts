@@ -12,7 +12,7 @@
 // Données synthétiques seulement.
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { SYSTEME_JUGE, SYSTEME_REDACTION } from '../../core/redaction.ts';
+import { ISSUES_SECONDE_ECRITURE, SYSTEME_JUGE, SYSTEME_REDACTION } from '../../core/redaction.ts';
 import { corrigerAppris, couperAppris } from '../../store/redactions.ts';
 import { depsReelles, executerOmbre } from '../ombre-humain.ts';
 import { BOITE, baseDuHarnais, classement, creneauSuivant, message, monde, passer, poser, regler } from './harnais.test.ts';
@@ -161,7 +161,11 @@ describe('voie C de bout en bout en ombre : chaque situation', { skip: locale ? 
   it('2. refusée par chaque famille de garde du code : une ligne sans gabarit ni modèle, le juge jamais consulté', async () => {
     for (const [issue, sortie] of FAMILLES) {
       const i = await jouer({ redaction: sortie });
-      assert.deepEqual(i.appels, ['moteur', 'redaction'], issue);
+      // VOIEC-SECONDE-1124 : un refus levable par réécriture relance le rédacteur UNE fois (le double rend le même texte : même refus, rien d'appris).
+      const seconde = ISSUES_SECONDE_ECRITURE.has(issue as never);
+      assert.deepEqual(i.appels, seconde ? ['moteur', 'redaction', 'redaction'] : ['moteur', 'redaction'], issue);
+      assert.equal(i.comptes.redaction_seconde_ecriture ?? 0, seconde ? 1 : 0, issue);
+      assert.equal(i.comptes[`redaction_seconde_ecriture_refus_${issue}`] ?? 0, seconde ? 1 : 0, issue);
       assert.deepEqual(i.lignes.map((l) => [l.issue, l.gabarit, l.modele_appris_id]), [[issue, null, null]], issue);
       assert.equal((await modeles()).length, 0, issue);
     }

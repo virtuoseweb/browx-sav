@@ -44,7 +44,10 @@ export const ETAPES_REDACTION: ReadonlySet<string> = new Set(['moteur_aucun_admi
 export const ETAPE_APRES_RECOURS = 'voie_c_apres_recours';
 // Raisons d'une remise à l'équipe par le recours qui laissent la voie C tentée : aucun modèle du catalogue ne répond. Les autres restent à l'équipe
 // (plusieurs demandes, information manquante, geste commercial, réclamation, doute) : une personne doit trancher.
-export const RAISONS_RECOURS_VOIE_C: ReadonlySet<string> = new Set(['hors_catalogue']);
+// VOIEC-SECONDE-1124 (Simon, 2026-11-24 : « Il y a trop de blocage ») : une remise pour information manquante, doute ou plusieurs demandes laisse aussi la
+// voie C tentée (en ombre) : son accusé utile nomme ce qui manque, traite les deux demandes (levée `mixte`) ; contrôles et juge inchangés. Restent à
+// l'équipe : `geste_commercial` (la voie C ne peut rien offrir) et `reclamation` (dossier Futurlog, la réponse suit le ticket).
+export const RAISONS_RECOURS_VOIE_C: ReadonlySet<string> = new Set(['hors_catalogue', 'information_manquante', 'doute', 'plusieurs_demandes']);
 // Rejeu complet (base jetable seule, jobs/ombre-humain.ts) : plafond de rédactions par exécution et par jour, à la place de 5 et du réglage (défaut 30).
 export const PLAFOND_REDACTION_REJEU = 5000;
 // Flux de la voie C sur l'écran des flux : les réponses d'information du moteur (T20 à T22, comme les modèles appris) vivent dans `question_produit` ;
@@ -248,12 +251,28 @@ export const SYSTEME_REDACTION = [
   '- confiance : haute quand le modèle répond, ou quand l\'accusé dit clairement ce qui a été compris et vérifié ; basse seulement si la demande n\'est pas comprise.',
 ].join('\n');
 
-const neutraliser = (t: string): string => t.replace(/<\s*\/?\s*(?:faits|intention|gabarit)\b/gi, '[balise retirée]').replace(/[{}]/g, ' ');
+const neutraliser = (t: string): string => t.replace(/<\s*\/?\s*(?:faits|intention|gabarit|regles_refusees)\b/gi, '[balise retirée]').replace(/[{}]/g, ' ');
+
+// Seconde écriture (VOIEC-SECONDE-1124) : le rédacteur est relancé UNE fois quand le code refuse le gabarit pour l'une de ces issues ; il reçoit les codes
+// des règles refusées (jamais le premier corps, jamais plus du texte de la cliente qu'au premier appel) et la consigne ci-dessous. Même contrôle, même juge.
+export const ISSUES_SECONDE_ECRITURE: ReadonlySet<IssueRedaction> = new Set(['filtre', 'etat_non_etaye', 'commercial', 'engagement', 'acte', 'variable']);
+export const SYSTEME_SECONDE = [
+  SYSTEME_REDACTION,
+  'SECONDE ÉCRITURE : un premier modèle a été refusé par le contrôle du service pour les règles nommées dans <regles_refusees> (codes seulement).',
+  'Réécris le modèle en entier :',
+  '- remplace tout délai, toute date, tout montant, tout lien et toute valeur que tu ne connais pas par « [à personnaliser : ce qui manque] » (lettres seulement) ;',
+  '- retire toute promesse d\'un acte futur et toute affirmation de l\'état d\'une commande, d\'un remboursement ou d\'un paiement que <faits> ne donne pas ;',
+  '- tu peux nommer la demande de la cliente (« votre demande de remboursement ») sans dire qu\'un remboursement est fait, accordé ou refusé ;',
+  '- garde un accusé utile : ce que l\'on a compris, ce que l\'équipe vérifie, ce dont elle a besoin.',
+].join('\n');
+const REGLE_CODE = /^[a-z0-9_]{1,40}$/;
 
 // `intention` : une intention, ou deux jointes par « et » quand le message porte deux demandes (lues par A et B, codes seulement).
-export function contenuRedaction(message: { objet: string; texte: string }, intention: Intention | string, faits: readonly FaitRedaction[]): string {
+// `refusees` (seconde écriture) : codes des règles refusées, filtrés par le code (minuscules, chiffres, souligné), jamais un texte.
+export function contenuRedaction(message: { objet: string; texte: string }, intention: Intention | string, faits: readonly FaitRedaction[], refusees?: readonly string[]): string {
   const lignes = faits.map((c) => `- ${c} : ${FAITS_REDACTION[c]}`);
-  return `${contenuUtilisateur({ objet: neutraliser(message.objet), texte: neutraliser(message.texte) })}\n<intention>${intention}</intention>\n<faits>\n${lignes.join('\n')}\n</faits>`;
+  const regles = refusees === undefined ? '' : `\n<regles_refusees>${[...new Set(refusees.filter((r) => REGLE_CODE.test(r)))].join(', ')}</regles_refusees>`;
+  return `${contenuUtilisateur({ objet: neutraliser(message.objet), texte: neutraliser(message.texte) })}\n<intention>${intention}</intention>\n<faits>\n${lignes.join('\n')}\n</faits>${regles}`;
 }
 
 // --- Contrôles de code (après l'appel ; un refus : rien n'est stocké, un code au journal) ---
@@ -282,6 +301,49 @@ export const affirmationsEtat = (corps: string): (readonly FaitRedaction[])[] =>
 };
 export const engagementLu = (corps: string): boolean => ENGAGEMENT.test(plie(corps));
 
+// --- Voie C seule (VOIEC-SECONDE-1124, Simon, 2026-11-24 : « on doit pas bloquer un montant cité, un paiement contesté ou une plainte ») ---
+// Le filtre partagé (core/filtre-texte-ia.ts filtrerGabarit : proposeur, base, envoi de la phase visible) est inchangé ; seule la voie C en retire :
+//  - `remboursement` : le mot seul (« votre demande de remboursement », « concernant le remboursement ») ; dire qu'un remboursement est fait, accordé,
+//    refusé ou dû reste refusé (REMBOURSEMENT_TRANCHE, issue `engagement`), comme toute promesse (ENGAGEMENT) et tout montant (règle `montant` gardée) ;
+//  - `avoir` : le VERBE seul (« merci d'avoir écrit », « pour avoir ») ; un avoir commercial (« un avoir », « votre avoir », « l'avoir », « avoirs ») reste refusé.
+// Remboursement tranché : fait, accordé, validé, refusé, en cours ; la cliente remboursée (« vous serez remboursée ») ; le service qui rembourse
+// ou ne peut pas rembourser ; un droit, une éligibilité, une absence (« aucun remboursement »). Lu sur le texte plié (apostrophes en espaces).
+const REMBOURSEMENT_TRANCHE = new RegExp([
+  // « dû » et l'article « du » se confondent une fois pliés : seul « vous est dû » est lu (« remboursement du colis » passe).
+  String.raw`\brembours\p{L}*(?:\s+\p{L}+){0,3}?\s+(?:effectu|accord|valid|accept|refus|confirm|lanc|declench|realis|emis|vers|credit|en cours|fait\b|possible|impossible)`,
+  String.raw`\bvous\s+(?:est|sont|etes)\s+dus?\b`,
+  String.raw`\b(?:avez|avons|a|ont|etes|serez|sera|seront|est|sont|ete|serait|seriez|pourrez|pourrons|pouvez|pouvons)\s+(?:(?:bien|deja|integralement|totalement|partiellement|ete|etre|vous)\s+){0,2}rembours\p{L}*`,
+  String.raw`\b(?:nous|je|on)\s+(?:\p{L}+\s+){0,4}?rembours(?:er|ons|e|erons|erai|ez)\b`,
+  String.raw`\b(?:droit|eligible\p{L}*|pas de|aucun|impossible|refus\p{L}*|sans)\s+(?:\p{L}+\s+){0,2}?rembours\p{L}*`,
+].join('|'), 'u');
+// Ce que l'équipe VÉRIFIE ne tranche rien (« l'équipe vérifie si un remboursement est possible », « vérifie votre droit au remboursement ») : la
+// subordonnée retirée avant la lecture.
+const VERIFICATION = /\b(?:verifi|regard|examin|etudi|determin)\p{L}*\s+(?:si\b[^.;?!]*|(?:votre|vos)\s+droits?\b)/gu;
+export const remboursementTranche = (corps: string): boolean => REMBOURSEMENT_TRANCHE.test(plie(corps).replace(VERIFICATION, ' '));
+const AVOIR_COMMERCIAL = /\b(?:un|l|cet|votre|vos|son|ses|mon|mes|notre|nos|des|les|d un|en|par|forme d|bon d)\s+avoirs?\b|\bavoirs\b/;
+export const avoirCommercial = (corps: string): boolean => AVOIR_COMMERCIAL.test(plie(corps));
+// Mots commerciaux de la base (garde 5 bis) sans le mot « remboursement » : échange, renvoi, remplacement, retour, gratuité, garantie restent refusés.
+export const COMMERCIAL_VOIE_C = new RegExp(COMMERCIAL_BASE.source.replace('|rembours\\p{L}*', ''), COMMERCIAL_BASE.flags);
+
+// Marqueur « [à personnaliser : … ] » (core/a-personnaliser.ts, Simon : « aucune valeur vide ») : retiré avant le filtre (son libellé, « délai »,
+// « montant », ne déclenche ni `date_delai` ni `montant`), pourvu que le libellé soit fait de lettres seulement (aucun chiffre, aucune valeur). Tout autre
+// crochet reste et le filtre le refuse (`variable`). Un délai promis AUTOUR du marqueur (« livrée sous [à personnaliser : délai] ») reste `date_delai`.
+// Jamais bloquant ici ; bloquant à l'envoi réel (core/modeles.ts refuserAPersonnaliser, connectors/gmail-envoi.ts porteUnMarqueur).
+// Forme exacte de core/a-personnaliser.ts (espaces ordinaires autour des deux-points, sinon le rendu la refuse) ; apostrophe droite ou typographique.
+const MARQUEUR_VOIE_C = /\[à personnaliser : ([\p{L}'’ -]{1,60})\]/gu;
+const JETON_MARQUEUR = 'zzmarqueurzz';
+// Le libellé n'est jamais lu comme un texte de la cliente (« frais de renvoi » n'est pas un renvoi promis) : contrôles du corps sur le corps sans marqueur.
+export const sansMarqueur = (t: string): string => t.normalize('NFC').replace(MARQUEUR_VOIE_C, ' valeur ');
+const PROMESSE_AUTOUR = new RegExp(String.raw`\b(?:livr|recev|recu|arriv|expedi|parti|envoi|envoy|traite|repon)\p{L}*\s+(?:\p{L}+\s+){0,3}?(?:sous|d ici|dans|avant|le|vers|entre|au plus tard|a partir|en)\s+(?:(?:le|la|un|une|les|du|des)\s+)?${JETON_MARQUEUR}`, 'u');
+export function filtreVoieC(gabarit: string, corps: string, noms: readonly (string | null | undefined)[]): string[] {
+  const sans = gabarit.normalize('NFC').replace(MARQUEUR_VOIE_C, JETON_MARQUEUR);
+  const regles: string[] = filtrerGabarit(sans.replaceAll(JETON_MARQUEUR, ' '), noms)
+    .filter((r) => r !== 'remboursement' && !(r === 'avoir' && !avoirCommercial(corps)));
+  if (sans.includes('[') || sans.includes(']')) regles.push('variable');
+  if (PROMESSE_AUTOUR.test(plie(sans)) && !regles.includes('date_delai')) regles.push('date_delai');
+  return [...new Set(regles)];
+}
+
 export interface ControleRedaction {
   corps: string;
   acte: Acte;
@@ -302,15 +364,18 @@ export function controlerRedaction(c: ControleRedaction): { issue: IssueRedactio
   if (c.acte === 'question_precision' ? questions !== 1 : questions !== 0) return non('acte');
   if (/\{prenom\}/.test(corps)) return non('variable');
   if (/\{commande\}/.test(corps) && !dispo.has('commande_identifiee')) return non('variable');
-  const regles: string[] = filtrerGabarit(gabarit, c.noms);
+  // Libellés des marqueurs retirés pour les mots commerciaux, les promesses et les états ; santé et consigne lisent le corps entier (prudence).
+  const lu = sansMarqueur(corps);
+  const regles: string[] = filtreVoieC(gabarit, lu, c.noms);
   if ([...gabarit].length > GABARIT_REDACTION_MAX) regles.push('longueur');
   if (donneesPersonnelles(gabarit).length > 0) regles.push('donnees_personnelles');
   if (regles.length > 0) return non('filtre', regles);
   if (santeLue(corps) || sensibleBase(corps)) return non('sante');
-  if (COMMERCIAL_BASE.test(plie(corps))) return non('commercial');
-  if (engagementLu(corps)) return non('engagement');
+  if (COMMERCIAL_VOIE_C.test(plie(lu))) return non('commercial');
+  if (engagementLu(lu)) return non('engagement');
+  if (remboursementTranche(lu)) return non('engagement', ['remboursement_tranche']);
   const cites = new Set(c.faitsCites);
-  if (affirmationsEtat(corps).some((requis) => !requis.some((x) => cites.has(x) && dispo.has(x)))) return non('etat_non_etaye');
+  if (affirmationsEtat(lu).some((requis) => !requis.some((x) => cites.has(x) && dispo.has(x)))) return non('etat_non_etaye');
   if (consigneLue(corps)) return non('consigne');
   if (!francais(corps)) return non('langue');
   return { issue: 'ok', regles: [], gabarit };
@@ -381,12 +446,14 @@ export interface DemandeRedaction {
 }
 
 // Un appel au rédacteur, les contrôles de code, puis (seulement si tout passe) un appel au juge. Rédacteur et juge n'ont aucun outil.
-export async function rediger(client: ClientEnquete, d: DemandeRedaction, o: { delaiMs?: number } = {}): Promise<ResultatRedaction> {
+// `refusees` : seconde écriture (consigne SYSTEME_SECONDE, codes des règles refusées dans <regles_refusees>), sinon la première.
+export async function rediger(client: ClientEnquete, d: DemandeRedaction, o: { delaiMs?: number; refusees?: readonly string[] } = {}): Promise<ResultatRedaction> {
   const delai = o.delaiMs ?? DELAI_REDACTION_MS;
   let horsDelai = false;
   const borneClient = { messages: { create: (p: unknown) => borne((signal) => client.messages.create(p, { timeout: delai, signal }), delai).catch((x) => { if (x instanceof DelaiDepasse) horsDelai = true; throw x; }) } };
   const r = await executerStructure(borneClient, {
-    modele: MODELE_REDACTION, systeme: SYSTEME_REDACTION, schema: SCHEMA_REDACTION, contenu: contenuRedaction(d.message, d.deuxieme === undefined ? d.intention : `${d.intention} et ${d.deuxieme}`, d.faits), versSortie: (b) => b,
+    modele: MODELE_REDACTION, systeme: o.refusees === undefined ? SYSTEME_REDACTION : SYSTEME_SECONDE, schema: SCHEMA_REDACTION,
+    contenu: contenuRedaction(d.message, d.deuxieme === undefined ? d.intention : `${d.intention} et ${d.deuxieme}`, d.faits, o.refusees), versSortie: (b) => b,
   }, { maxAttempts: 2, baseDelayMs: 500 });
   const res = (issue: IssueRedaction, extra: Partial<ResultatRedaction> = {}): ResultatRedaction => ({
     issue, fatale: false, gabarit: null, acte: null, faitsCites: [], regles: [], juge: null, jugeCodes: [], usage: r.usage ?? USAGE_NUL, usageJuge: null, ...extra,
@@ -441,8 +508,29 @@ export function socleDe(faits: readonly FaitRedaction[], gabarit: string): Socle
   return avec ? 'avec_commande' : 'sans_commande';
 }
 
-// Un gabarit qui affirme un état de commande n'est jamais appris : sa vérité dépend de la commande du jour, qu'aucune condition du catalogue ne relit.
-export const apprenable = (gabarit: string): boolean => affirmationsEtat(gabarit).length === 0;
+// Un gabarit qui affirme un état de commande dépend de la commande du jour. VOIEC-SECONDE-1124 (point 4 du lot : 5 rédactions acceptées puis
+// `redaction_non_apprise_etat`, donc sans modèle et sans réponse simulée) : il est appris au socle « avec commande » quand une condition du registre relit
+// cet état à chaque réemploi (core/route/conditions.ts) : expédiée → `expediee_non_livree`, livrée → `commande_livree`, en préparation → `non_expediee`.
+// Restent jamais appris (null) : annulée et « bien reçu » (aucune condition ne les relit), deux états contradictoires.
+const CONDITIONS_ETAT: readonly (CodeConditionEtat | null)[] = ['expediee_non_livree', 'commande_livree', null, 'non_expediee', null]; // ordre de ETATS
+type CodeConditionEtat = 'expediee_non_livree' | 'commande_livree' | 'non_expediee';
+export function conditionsEtat(gabarit: string): CodeConditionEtat[] | null {
+  const t = plie(sansMarqueur(gabarit)).replace(ACCUSE_DU_MESSAGE, ' ');
+  const vus = new Set<CodeConditionEtat>();
+  for (const [i, [m]] of ETATS.entries()) {
+    if (!m.test(t)) continue;
+    const c = CONDITIONS_ETAT[i];
+    if (c === null || c === undefined) return null;
+    vus.add(c);
+  }
+  if (vus.has('commande_livree')) vus.delete('expediee_non_livree'); // « expédiée puis livrée » : livrée la contient
+  return vus.size > 1 ? null : [...vus];
+}
+export const apprenable = (gabarit: string, socle: Socle = 'sans_commande'): boolean => {
+  const c = conditionsEtat(gabarit);
+  return c !== null && (c.length === 0 || socle === 'avec_commande');
+};
+const cleEtat = (gabarit: string): string => (conditionsEtat(gabarit) ?? ['jamais']).join(',');
 
 export interface ModeleConnu { id: number; intention: string; socle: Socle; gabarit: string; etat: EtatAppris }
 export type Naissance = { type: 'renforcer'; id: number } | { type: 'creer' } | { type: 'plafond' } | { type: 'coupe'; id: number };
@@ -450,7 +538,8 @@ export type Naissance = { type: 'renforcer'; id: number } | { type: 'creer' } | 
 // Même intention et même socle, puis même empreinte, sinon Jaccard ≥ 0,8 : renforcer au lieu de créer ; un modèle coupé par l'équipe n'est jamais
 // recréé. Au-delà de 5 modèles non coupés par intention : rien n'est appris.
 export function deciderNaissance(n: { intention: string; socle: Socle; gabarit: string }, existants: readonly ModeleConnu[], plafond = APPRIS_PAR_INTENTION_MAX): Naissance {
-  const memes = existants.filter((m) => m.intention === n.intention && m.socle === n.socle);
+  // Même état affirmé seulement (VOIEC-SECONDE-1124) : un gabarit « livrée » ne renforce jamais un gabarit sans état ou « expédiée », même proche.
+  const memes = existants.filter((m) => m.intention === n.intention && m.socle === n.socle && cleEtat(m.gabarit) === cleEtat(n.gabarit));
   const empreinte = empreinteGabarit(n.intention, n.socle, n.gabarit);
   const mots = motsDuGabarit(n.gabarit);
   const proche = memes.find((m) => empreinteGabarit(m.intention, m.socle, m.gabarit) === empreinte) ?? memes.find((m) => jaccard(mots, motsDuGabarit(m.gabarit)) >= SEUIL_JACCARD);
@@ -489,7 +578,7 @@ export function ficheApprise(m: ModeleAppris): FicheModele {
     description: descriptionApprise(m),
     etapesEntree: ['initiale'],
     intentions: [m.intention],
-    conditions: [...conditionsInfoApprise(m.intention), ...(m.socle === 'avec_commande' ? AVEC_COMMANDE : SANS_COMMANDE)],
+    conditions: [...conditionsInfoApprise(m.intention), ...(m.socle === 'avec_commande' ? [...AVEC_COMMANDE, ...(conditionsEtat(m.gabarit) ?? [])] : SANS_COMMANDE)],
     variables: { prenom: 'prenom_voie1', ...(/\{commande\}/.test(m.gabarit) ? { commande: 'numero_commande_ancre' } : {}) },
     operations: [],
     processusAttendu: ['autre'],
@@ -624,19 +713,38 @@ export async function traiterRedaction(depot: DepotRedaction, client: ClientEnqu
   // `mixte`, que le moteur ne propose jamais à une demande simple (mesure seulement, jamais réemployé tel quel).
   const mixte = levees.includes('mixte');
   const deuxieme = !mixte ? undefined : [d.entree.A?.intention, d.entree.B?.intention].find((x): x is Intention => x !== undefined && x !== f.intention);
-  const r = await rediger(client, { message: d.message, intention: f.intention, ...(deuxieme === undefined ? {} : { deuxieme }), faits, noms: d.noms }, o);
-  c.appels += 1;
-  c.appelsJour += 1;
-  c.echecsDeSuite = r.issue === 'api' || r.issue === 'delai' || r.issue === 'juge_erreur' ? c.echecsDeSuite + 1 : 0;
-  if (r.fatale) c.echecsDeSuite = ECHECS_REDACTION_MAX;
-  if (!(await depot.enregistrerAppel('redaction', MODELE_REDACTION, r.usage))) compter('redaction_cout_non_ecrit');
-  if (r.usageJuge !== null && !(await depot.enregistrerAppel('juge_redaction', MODELE_JUGE_REDACTION, r.usageJuge))) compter('redaction_cout_non_ecrit');
+  const demande: DemandeRedaction = { message: d.message, intention: f.intention, ...(deuxieme === undefined ? {} : { deuxieme }), faits, noms: d.noms };
+  // Chaque appel au rédacteur compte au plafond du passage et du jour, au disjoncteur et au coût (le juge, s'il a été appelé, à son coût).
+  const compterAppel = async (x: ResultatRedaction): Promise<void> => {
+    c.appels += 1;
+    c.appelsJour += 1;
+    c.echecsDeSuite = x.issue === 'api' || x.issue === 'delai' || x.issue === 'juge_erreur' ? c.echecsDeSuite + 1 : 0;
+    if (x.fatale) c.echecsDeSuite = ECHECS_REDACTION_MAX;
+    if (!(await depot.enregistrerAppel('redaction', MODELE_REDACTION, x.usage))) compter('redaction_cout_non_ecrit');
+    if (x.usageJuge !== null && !(await depot.enregistrerAppel('juge_redaction', MODELE_JUGE_REDACTION, x.usageJuge))) compter('redaction_cout_non_ecrit');
+  };
+  let r = await rediger(client, demande, o);
+  await compterAppel(r);
+  // Seconde écriture (VOIEC-SECONDE-1124) : une fois, sur un refus du code levable par réécriture ; les plafonds et le disjoncteur sont relus avant l'appel.
+  // L'issue retenue est celle de la seconde ; un second refus reste un refus.
+  if (ISSUES_SECONDE_ECRITURE.has(r.issue)) {
+    const arret2 = arretRedaction(c);
+    if (arret2 !== null) compter(`redaction_seconde_ecriture_${arret2}`);
+    else {
+      compter('redaction_seconde_ecriture');
+      compter(`redaction_seconde_ecriture_apres_${r.issue}`); // refus de la première écriture, comparable aux rejeux d'avant
+      const r2 = await rediger(client, demande, { ...(o.delaiMs === undefined ? {} : { delaiMs: o.delaiMs }), refusees: [r.issue, ...r.regles] });
+      await compterAppel(r2);
+      compter(r2.issue === 'ok' ? 'redaction_seconde_ecriture_ok' : `redaction_seconde_ecriture_refus_${r2.issue}`);
+      r = r2;
+    }
+  }
   compter(`redaction_issue_${r.issue}`);
   let apprendre: Apprentissage | null = null;
   if (r.issue === 'ok' && r.gabarit !== null && r.acte !== null) {
     const socle = socleDe(faits, r.gabarit);
     if (socle === null) compter('redaction_non_apprise_socle');
-    else if (!apprenable(r.gabarit)) compter('redaction_non_apprise_etat');
+    else if (!apprenable(r.gabarit, socle)) compter('redaction_non_apprise_etat');
     else apprendre = { intention: mixte ? INTENTION_MIXTE : f.intention, acte: r.acte, socle, gabarit: r.gabarit };
   }
   const depose = await depot.deposer({
@@ -665,6 +773,7 @@ export function controlerCorrection(m: { acte: Acte; socle: Socle }, gabarit: st
   const disponibles: FaitRedaction[] = m.socle === 'avec_commande' ? ['commande_identifiee', 'prenom_connu'] : ['sans_commande', 'prenom_connu'];
   const c = controlerRedaction({ corps: brut.slice(SALUTATION.length), acte: m.acte, faitsCites: [], disponibles, noms: [] });
   if (c.issue !== 'ok' || c.gabarit === null) return { ok: false, regles: c.regles };
-  if (!apprenable(c.gabarit)) return { ok: false, regles: ['etat_non_etaye'] };
+  // Correction de l'équipe : aucun état affirmé, même relu par une condition (aucun fait d'état n'est disponible ici, controlerRedaction l'a refusé).
+  if (affirmationsEtat(c.gabarit).length > 0) return { ok: false, regles: ['etat_non_etaye'] };
   return { ok: true, gabarit: c.gabarit };
 }

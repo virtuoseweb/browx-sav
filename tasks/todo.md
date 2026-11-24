@@ -1,5 +1,15 @@
 # Suivi · Brow.X SAV
 
+## Seconde écriture de la voie C (VOIEC-SECONDE-1124, neuvième rejeu, 2026-11-24)
+
+- [x] **Fait, en ombre seulement** (non commité ; route du jour inchangée, `redaction_envoi` fermé) : « remboursement » nommé, verbe « avoir » et marqueur « [à personnaliser : … ] » levés dans la voie C seule ; seconde écriture unique sur un refus du code ; gabarit d'état étayé appris sous la condition qui relit l'état ; accusé T140 à T143 seul sur une exception signalée simulée ; recours `information_manquante`, `doute`, `plusieurs_demandes` laissent la voie C tentée. Détail : `docs/decisions-delegation.md` « Seconde écriture de la voie C ».
+- [ ] `VOIEC-SECONDE-REJEU` : mesurer au prochain rejeu complet `redaction_seconde_ecriture_*`, `redaction_issue_*`, `ombre_signalement_accuse_seul_ombre`, et relire les gabarits nés après seconde écriture.
+- [ ] `VOIEC-SECONDE-BASE` : rejouer sur base jetable `scripts/tests-base-ci.sh` (planchers relevés par calcul : `jobs/ombre-humain.test.ts` 133, `MIN_TOTAL` 2199), surtout `jobs/ombre-humain.test.ts`, `jobs/parcours/redaction.test.ts`, `jobs/parcours/recours.test.ts`, `jobs/parcours/information.test.ts`, `application/lib/modeles-appris.spec.ts`.
+- [ ] `VOIEC-MOTEUR-PASSE-CAUSE` : deux fils `moteur_passe/intention_autre_sav_sans_flux` sans rédaction ; la voie C y est tentée par le code, l'exclusion comptée (`redaction_exclue_<x>`) est à relire dans le bilan du rejeu.
+- [ ] `VOIEC-VERSION-REDACTION` : `VERSION_REDACTION` n'entre pas dans la version de l'ombre ; un rejeu sur une base déjà simulée ne rejoue pas les rangs avec les règles nouvelles (base neuve requise).
+- [ ] `VOIEC-ETAT-CORRECTION` : un modèle appris qui affirme un état (livrée, expédiée, en préparation) ne peut pas être corrigé par l'équipe (`controlerCorrection` refuse tout état), seulement coupé ; `descriptionApprise` ne montre pas sa condition d'état.
+- [ ] `VOIEC-ETAT-ANNULEE` : un gabarit « annulée » n'est jamais appris (aucune condition du registre ne relit l'annulation) ; à créer si le rejeu le demande.
+
 ## Signalements et plafonds levés (SIGNALEMENTS-1124, décisions de Simon du 2026-11-24)
 
 - [x] **Fait, en ombre seulement** (non commité ; route du jour toujours l'exception, aucun envoi ouvert) : plainte, menace, paiement contesté et montant cité suivent la chaîne ordinaire ; réponse de fond fusionnée avec l'accusé T140 à T143, dossier urgent (`core/signalement.ts`, `jobs/passage.ts`) ; exception `menace` du routeur et exclusions dures `menace_ou_litige`, `paiement_conteste` du recours levées (`recours-8`) ; plafonds d'appels et de lecture levés (`PLAFONDS-LEVES`). Détail et inventaire : `docs/decisions-delegation.md` « Signalements ».

@@ -17,6 +17,22 @@ export type Signalement = NonNullable<Sortie['diagnostic']['signalement']>;
 export const ACCUSES_SIGNALEMENT: Readonly<Record<Signalement, string>> = { plainte: 'T140', menace: 'T141', paiement_conteste: 'T142', montant: 'T143' };
 export const CODES_SIGNALEMENT: readonly string[] = Object.values(ACCUSES_SIGNALEMENT);
 
+// Accusé seul d'une exception signalée, EN OMBRE SEULEMENT (VOIEC-SECONDE-1124, point 5 : `signalement_sans_reponse_exception` 12 au neuvième rejeu).
+// Cause : traiterSignalement ne fusionne l'accusé que devant une réponse de fond ; une exception sans code n'en a pas, et la simulation restait sans
+// réponse (bloquée) alors que l'accusé T140 à T143 n'exige que le signalement lu, un expéditeur authentifié sans Reply-To différent (fiches du
+// catalogue). Ici, jamais dans le passage réel (jobs/ombre-humain.ts seul, route du jour inchangée) : la simulation porte l'accusé quand aucune autre
+// réponse (base, voie C) n'existe, sauf exclusion dure (`dure`, santé, consigne, texte masqué, pièces, automate, rebond, notre adresse, non
+// authentifié), dossier Futurlog ouvert, ou accusé déjà parti dans le dossier (jamais deux fois le même modèle).
+export function accuseSeulOmbre(sortie: Readonly<Sortie>, entree: Readonly<Entree> | null | undefined, dure: string | null): CodeMessage | null {
+  const s = sortie.diagnostic.signalement;
+  if (s === undefined || sortie.route !== 'exception' || dure !== null || entree == null) return null;
+  if (entree.fil.dossier !== null || entree.fil.dossierDejaTicket || entree.fil.numeroDossier !== null) return null;
+  if (entree.expediteur.authentifie !== true || entree.expediteur.replyToDifferent !== false) return null;
+  const accuse = ACCUSES_SIGNALEMENT[s];
+  const envoyes = [...entree.historiqueEnvois.map((h) => h.modele), ...(entree.fil.modeleDejaEnvoye === null ? [] : [entree.fil.modeleDejaEnvoye])];
+  return memeModele(accuse, envoyes) ? null : accuse as unknown as CodeMessage;
+}
+
 export function traiterSignalement(sortie: Sortie, entree: Entree | null, compter: (cle: string) => void = () => {}): Sortie {
   const s = sortie.diagnostic.signalement;
   if (s === undefined) return sortie;
