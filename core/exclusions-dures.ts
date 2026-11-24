@@ -105,6 +105,27 @@ export function pieceLueSansObjet(e: Readonly<Entree>, s: Readonly<Sortie>): boo
     vetoPieceSansCode(e.pieces) === null && (e.pieces.enLigneIncluses === true || !e.imagesEnLigneKo.some((ko) => ko > PIECE_EN_LIGNE_KO)) && marque;
 }
 
+// VOIEC-PIECE-LUE (Simon, 2026-11-24 : « Il y a trop de blocage », dixième rejeu : 15 des 21 fils mis de côté le sont sur `piece_jointe_inattendue`,
+// veto_contradiction 13, veto_type 11, veto_defaut 4) : pièce non demandée LUE dont un veto indépendant du code a fermé la route (produit en main, type
+// non neutre, défaut visible ou incertain). La VOIE C seule, en ombre, peut alors écrire un accusé (pièce bien reçue, ce que l'équipe vérifie, marqueurs) ;
+// exclusionDure et le recours sont inchangés, la route du jour reste l'exception. Condition POSITIVE relue sur les pièces (jamais sur la seule
+// sous-raison) : motif de la pièce non demandée et sous-raison `veto_<x>` de ces trois vetos ; aucune pièce demandée par l'état du fil ; lecture
+// complète (aucune non lue : taille, format, PDF long, refus du modèle) ; aucune consigne lue ; aucune pièce d'identité ; aucune image en ligne lourde
+// restée non lue ; le veto relu par le code (vetoPieceSansCode) est l'un des trois. Rend le veto, ou null (la pièce ferme comme avant).
+export const VETOS_PIECE_LUE_VOIE_C = ['contradiction', 'type', 'defaut'] as const;
+export type VetoPieceLue = (typeof VETOS_PIECE_LUE_VOIE_C)[number];
+export function pieceLueAccusable(e: Readonly<Entree>, s: Readonly<Sortie>): VetoPieceLue | null {
+  if (s.route !== 'exception' || s.motif !== 'piece_jointe_inattendue') return null;
+  const sous = s.diagnostic.sousRaisonPieces ?? '';
+  if (!VETOS_PIECE_LUE_VOIE_C.some((v) => sous === `veto_${v}`)) return null;
+  const l = e.pieces;
+  if (l === undefined || l.nonLue !== null || l.lues.length === 0 || contexteDesPieces(e) !== null) return null;
+  if (l.lues.some((p) => p.codes.instruction_detectee || p.codes.type_piece === 'piece_identite')) return null;
+  if (l.enLigneIncluses !== true && e.imagesEnLigneKo.some((ko) => ko > PIECE_EN_LIGNE_KO)) return null;
+  const relu = vetoPieceSansCode(l);
+  return (VETOS_PIECE_LUE_VOIE_C as readonly string[]).includes(relu ?? '') ? relu as VetoPieceLue : null;
+}
+
 export interface EntreeExclusionDure {
   entree: Readonly<Entree>;
   sortie: Readonly<Sortie>;

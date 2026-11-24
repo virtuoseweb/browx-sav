@@ -68,6 +68,7 @@ import { budgetMoteurNeuf, choisirModele, deciderMoteur, moteurActif } from '../
 import { CATALOGUE } from '../core/route/catalogue.ts';
 import type { BudgetMoteur, ChoisirModele, ChoixMoteur, ParametresDecision } from '../core/moteur.ts';
 import { DECISIONS_RECOURS, choisirRecours, deciderRecours } from '../core/recours.ts';
+import { pieceLueAccusable } from '../core/exclusions-dures.ts';
 import { traiterSignalement } from '../core/signalement.ts';
 import type { BudgetRecours, ChoisirRecours, SortieRecours } from '../core/recours.ts';
 import type { AppelPiece, BudgetPieces, ClientPieces, DescriptionPiece } from '../core/lecture-pieces.ts';
@@ -1062,7 +1063,11 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
           // PIECES-RECOURS-OUVERTES : sans fait (exception d'avant le constat), le marqueur du diagnostic vaut (core/exclusions-dures.ts pieceLueSansObjet).
           const faitsLus = faitsPourRecours(r.sortie);
           const sansObjet = r.sortie.motif === 'piece_jointe_inattendue' && (faitsLus === null ? r.sortie.diagnostic.pieceNeutre === true : faitsLus.pieceNeutre === true);
-          if (r.entree.pieces !== undefined && ((r.sortie.motif !== 'piece_jointe_inattendue' && r.sortie.motif !== 'consigne_ia') || sansObjet)) {
+          // VOIEC-PIECE-LUE (ombre seule : constat demandé, recours posé) : pièce LUE fermée par un veto de contradiction, de type ou de défaut
+          // (core/exclusions-dures.ts pieceLueAccusable) : le fil entre aussi dans `classe`, pour que la voie C puisse écrire un accusé ; le routeur
+          // y rend la même exception (route du jour inchangée), le recours et la base restent fermés par l'exclusion dure. En réel : rien ne change.
+          const accusable = constatDemande && r.entree.pieces !== undefined && pieceLueAccusable(r.entree, r.sortie) !== null;
+          if (r.entree.pieces !== undefined && ((r.sortie.motif !== 'piece_jointe_inattendue' && r.sortie.motif !== 'consigne_ia') || sansObjet || accusable)) {
             return { type: 'classe', f, rang, A, B, tokens, lectures, connus, stocke: apres, pieces: r.entree.pieces, ...suiteDeBase(base) };
           }
           ({ entree: entreeLue, sortie: lue } = r);

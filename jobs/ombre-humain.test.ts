@@ -2690,7 +2690,7 @@ describe('ombre : VOIEC-GARDES-REF7, gardes ouvertes et base élargie, la simula
   const JOINTE: Piece = { cle: '2', nom: 'Capture_Canari.png', type: 'image/png', taille: 90_000, attachmentId: 'ANGjdJ_jointe', enLigne: false, emailJoint: false };
   function jouer(o: {
     texte: string; cite: string; a?: Partial<SortieClassifieur>; b?: Partial<SortieClassifieur>; de?: string; pieces?: Piece[];
-    base?: CandidateBase[]; baseCouverte?: boolean; corps?: string; recours?: boolean;
+    base?: CandidateBase[]; baseCouverte?: boolean; corps?: string; recours?: boolean; piece?: Record<string, unknown>; faitsCites?: string[];
   }) {
     const fil: FilGmail = { id: 'g', messages: [{
       ...msg({ id: 'g-c1', texte: o.texte, objet: 'Question', ...(o.de === undefined ? {} : { de: o.de }) }), entetes: { 'message-id': '<g-c1@exemple.test>', ...AUTH },
@@ -2716,10 +2716,10 @@ describe('ombre : VOIEC-GARDES-REF7, gardes ouvertes et base élargie, la simula
       appelsClaude.push(sorte);
       contenus.push(JSON.stringify(p.messages ?? ''));
       if (sorte === 'juge') return json(JUGE);
-      if (sorte === 'piece') return { ...json(codesPiece), usage: { input_tokens: 900, output_tokens: 40 } };
+      if (sorte === 'piece') return { ...json({ ...codesPiece, ...o.piece }), usage: { input_tokens: 900, output_tokens: 40 } };
       if (sorte === 'base' && o.baseCouverte === false) return json({ couverte: false, phrases: [], question_reformulee: 'Question générale', citations: [o.cite], confiance: 'haute' });
       if (sorte === 'base') return json({ couverte: true, phrases: [{ contenu: o.base?.[0]?.reponse ?? 'x', informations: [o.base?.[0]?.id ?? 0] }], question_reformulee: 'Question générale', citations: [o.cite], confiance: 'haute' });
-      return json({ couverte: true, corps: o.corps ?? ACCUSE, acte: 'information', faits_cites: [], confiance: 'haute' });
+      return json({ couverte: true, corps: o.corps ?? ACCUSE, acte: 'information', faits_cites: o.faitsCites ?? [], confiance: 'haute' });
     }, async countTokens() { return { input_tokens: 1 }; } } } as never;
     f.src.sources.lirePiece = async () => Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
     const nes: { id: number; a: Apprentissage }[] = [];
@@ -2831,5 +2831,31 @@ describe('ombre : VOIEC-GARDES-REF7, gardes ouvertes et base élargie, la simula
     assert.equal(j.nes.length, 0);
     assert.deepEqual(vue(j.f).map((x) => x[0]), ['exception']);
     assert.deepEqual(envois(j.f), [[]]);
+  });
+
+  // VOIEC-PIECE-LUE (dixième rejeu : 15 des 21 fils mis de côté sur `piece_jointe_inattendue`) : la pièce LUE fermée par un veto de contradiction, de type
+  // ou de défaut ouvre la voie C (accusé de la pièce) ; B2 : la simulation qui porte cette réponse n'est plus écrite « exclusion dure » (mis de côté).
+  const PHOTO = 'Nous avons bien reçu votre photo. L’équipe vérifie la pièce jointe à votre message et votre demande : [à personnaliser : adresse et horaires d’un point de vente].';
+  it('pièce lue, photo du produit (veto_contradiction) : recours fermé, accusé de la voie C né inactif, simulation A1 sans exclusion dure ; route du jour exception', async () => {
+    const texte = 'Bonjour, avez-vous un magasin où je peux venir acheter vos produits directement, sans passer par internet ?';
+    const j = jouer({ texte, cite: 'avez-vous un magasin', pieces: [JOINTE], piece: { type_piece: 'photo_produit', produit_visible: true }, corps: PHOTO, faitsCites: ['piece_recue'] });
+    const r = await executerOmbre(j.deps, CHAINE);
+    assert.equal(r.issue, 'fait', JSON.stringify(r.comptes));
+    assert.equal(r.comptes.recours_exclu_pieces_rattachees, 1, JSON.stringify(r.comptes));
+    assert.equal(j.appelsRecours.length, 0);
+    assert.equal(r.comptes.redaction_levee_piece_lue_contradiction, 1, JSON.stringify(r.comptes));
+    assert.deepEqual(j.nes.map((x) => x.a.etat), ['appris']);
+    assert.deepEqual(vue(j.f), [['modele_brow_x', 'exception', 'A1']]);
+    assert.deepEqual(j.f.simulations.map((x) => [x.motif, x.exclusionDure ?? null]), [['piece_jointe_inattendue', null]]);
+    assert.ok(!JSON.stringify([j.f.simulations, r.comptes]).includes('Canari'));
+  });
+  it('pièce d\'identité lue (veto_type) : voie C jamais appelée, simulation exception mise de côté (pieces_rattachees)', async () => {
+    const texte = 'Bonjour, avez-vous un magasin où je peux venir acheter vos produits directement, sans passer par internet ?';
+    const j = jouer({ texte, cite: 'avez-vous un magasin', pieces: [JOINTE], piece: { type_piece: 'piece_identite' }, corps: PHOTO, faitsCites: ['piece_recue'] });
+    const r = await executerOmbre(j.deps, CHAINE);
+    assert.equal(r.issue, 'fait', JSON.stringify(r.comptes));
+    assert.ok(!j.appelsClaude.includes('redaction'), JSON.stringify(j.appelsClaude));
+    assert.equal(j.nes.length, 0);
+    assert.deepEqual(j.f.simulations.map((x) => [x.route, x.exclusionDure ?? null]), [['exception', 'pieces_rattachees']]);
   });
 });

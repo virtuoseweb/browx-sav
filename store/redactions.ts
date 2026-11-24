@@ -70,8 +70,10 @@ export async function deposerRedaction(db: Db, l: LigneRedaction, apprendre: App
       id = n.id;
     } else if (n.type === 'creer') {
       // Actif dès la naissance (arbitrage 1 de Simon) : le moteur le choisit en ombre ; rien ne part tant que `redaction_envoi` et `envoi_actif` sont fermés.
+      // A4 (VOIEC-ABSTENTION-1124) : gabarit à marqueurs ou accusé de pièce, né `appris` (inactif, jamais lu par fichesApprises : core/redaction.ts naitInactif).
       const [m] = await tx.insert(modelesAppris).values({
         intention: apprendre.intention, acte: apprendre.acte, socle: apprendre.socle, gabarit: apprendre.gabarit, empreinte: empreinteGabarit(apprendre.intention, apprendre.socle, apprendre.gabarit),
+        ...(apprendre.etat === undefined ? {} : { etat: apprendre.etat }),
       }).returning({ id: modelesAppris.id });
       id = m!.id;
     }

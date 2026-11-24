@@ -298,6 +298,10 @@ export function stockageOmbre(e: EcrivainOmbre, c: ContexteOmbre): Stockage {
       if (accuse !== null) c.signalement?.('accuse_seul_ombre');
       const reponseSimulee = repondue ?? accuse;
       const vue: Sortie = reponseSimulee === null ? d.sortie : { ...d.sortie, route: 'modele_brow_x', codeMessage: reponseSimulee as Sortie['codeMessage'] };
+      // VOIEC-PIECE-LUE (B2) : une exclusion dure n'est écrite que sur une simulation restée en exception. La voie C peut répondre malgré
+      // `pieces_rattachees` (pièce lue levée pour elle seule) : la simulation porte alors sa réponse, plus « mis de côté » (core/comparateur-etape.ts),
+      // et le CHECK `simulations_exclusion_dure` (route = exception) refuserait la ligne.
+      const dureEcrite = reponseSimulee === null ? dure : null;
       const etatApres = etatApresRang(c.etatPrecedent ?? null, vue, messageLe ?? c.maintenant ?? new Date(), c.echeances, {
         projection: 'cible', base: c.baseRepondue?.has(d.filId) === true, geste: geste?.type ?? null,
       });
@@ -316,7 +320,7 @@ export function stockageOmbre(e: EcrivainOmbre, c: ContexteOmbre): Stockage {
         // Lot suites (migration 0063) : la lecture de la suite, en codes ; seulement au rang > 1 (contrainte `simulations_suite`).
         ...(diag.suite !== undefined && c.rang.rang > 1 ? { suiteType: diag.suite.type, suiteSource: diag.suite.source, suiteIssue: diag.suite.issue } : {}),
         ...(c.faitsMasques === undefined ? {} : { faitsMasques: [...c.faitsMasques].sort() }),
-        ...(dure === null ? {} : { exclusionDure: dure }),
+        ...(dureEcrite === null ? {} : { exclusionDure: dureEcrite }),
       });
       if (simulee) c.ecrites.simulations += 1;
       c.etatsSimules?.set(c.rang.rang, etatApres);

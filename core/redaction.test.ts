@@ -189,7 +189,7 @@ describe('accusé utile : permis par les contrôles de code, et consignes qui le
     assert.equal(c('L\'équipe reviendra vers vous au sujet des formations.').issue, 'engagement');
   });
   it('consignes : le rédacteur préfère l\'accusé, n\'abstient que pour la santé ou un message sans sens ; le juge ne lit pas un accusé comme « partie »', () => {
-    assert.match(SYSTEME_REDACTION, /ACCUSÉ utile, qui est une réponse couverte/);
+    assert.match(SYSTEME_REDACTION, /MODÈLE À MARQUEURS, qui est une réponse couverte/);
     assert.match(SYSTEME_REDACTION, /couverte = faux et corps vide SEULEMENT si la demande touche la santé/);
     assert.match(SYSTEME_REDACTION, /\[à personnaliser : ce qui manque\]/);
     assert.doesNotMatch(SYSTEME_REDACTION, /répondre à TOUTE la demande/);
@@ -275,14 +275,28 @@ describe('rédaction et juge (client doublé)', () => {
     assert.equal(r.gabarit, null);
     assert.equal(cl.appels.length, 1);
   });
-  it('non couverte, confiance moyenne, hors schéma, refus du modèle : aucun gabarit, un seul appel', async () => {
-    for (const [sortie, issue] of [[redige(CORPS_OK, { couverte: false }), 'non_couverte'], [redige(CORPS_OK, { confiance: 'moyenne' }), 'non_couverte'], [{ ...redige(CORPS_OK), valeur: 'x' }, 'hors_schema']] as const) {
+  it('non couverte (raison en code dans les règles), confiance basse, corps vide, hors schéma : aucun gabarit, aucun juge', async () => {
+    for (const [sortie, issue, regles] of [
+      [redige('', { couverte: false }), 'non_couverte', ['sans_raison']],
+      [redige('', { couverte: false, raison_abstention: 'sante' }), 'non_couverte', ['sante']],
+      [redige('', { couverte: false, raison_abstention: 'Message sans sens' }), 'non_couverte', ['message_sans_sens']],
+      [redige('', { couverte: false, raison_abstention: 'je ne sais pas' }), 'non_couverte', ['autre']],
+      [redige(CORPS_OK, { confiance: 'basse' }), 'non_couverte', ['confiance_basse']],
+      [redige('  '), 'non_couverte', ['corps_vide']],
+      [{ ...redige(CORPS_OK), valeur: 'x' }, 'hors_schema', []],
+    ] as const) {
       const cl = client(sortie, JUGE_OK);
       const r = await rediger(cl, DEMANDE);
-      assert.equal(r.issue, issue);
+      assert.deepEqual([r.issue, r.regles], [issue, regles], JSON.stringify(sortie));
       assert.equal(r.gabarit, null);
       assert.ok(cl.appels.length <= 2 && cl.appels.every((a) => a.model === MODELE_REDACTION));
     }
+  });
+  it('VOIEC-ABSTENTION-1124 : un modèle écrit en confiance « moyenne » n\'est plus jeté, il passe les contrôles et le juge', async () => {
+    const cl = client(redige(CORPS_OK, { confiance: 'moyenne' }), JUGE_OK);
+    const r = await rediger(cl, DEMANDE);
+    assert.equal(r.issue, 'ok');
+    assert.deepEqual(cl.appels.map((a) => a.model), [MODELE_REDACTION, MODELE_JUGE_REDACTION]);
   });
   it('prix : claude-opus-5-5 connu (4 $ et 20 $ par million de jetons)', () => {
     assert.deepEqual(PRICES['claude-opus-5-5'], { input: 4, output: 20, cacheWrite: 5, cacheRead: 0.2 });
@@ -487,10 +501,11 @@ describe('VOIEC-SECONDE-1124 : seconde écriture, une fois, comptée, sous les p
     assert.ok(k.includes('redaction_seconde_ecriture_plafond'), JSON.stringify(k));
     assert.ok(!k.includes('redaction_seconde_ecriture'));
   });
-  it('abstention, refus du juge, santé : jamais de seconde écriture', async () => {
-    assert.deepEqual([...ISSUES_SECONDE_ECRITURE].sort(), ['acte', 'commercial', 'engagement', 'etat_non_etaye', 'filtre', 'variable']);
+  it('abstention permise (santé, message sans sens), refus du juge, santé : jamais de seconde écriture', async () => {
+    assert.deepEqual([...ISSUES_SECONDE_ECRITURE].sort(), ['acte', 'commercial', 'engagement', 'etat_non_etaye', 'filtre', 'non_couverte', 'variable']);
     for (const [cl, attendu] of [
-      [client(redige(CORPS_OK, { couverte: false }), redige(CORPS_OK), JUGE_OK), 1],
+      [client(redige('', { couverte: false, raison_abstention: 'sante' }), redige(CORPS_OK), JUGE_OK), 1],
+      [client(redige('', { couverte: false, raison_abstention: 'message_sans_sens' }), redige(CORPS_OK), JUGE_OK), 1],
       [client(redige(CORPS_OK), { ...JUGE_OK, repond: 'partie' }, redige(CORPS_OK)), 2],
       [client(redige('Nos formations abordent les allergies et les réactions de la peau.'), redige(CORPS_OK), JUGE_OK), 1],
     ] as const) {
