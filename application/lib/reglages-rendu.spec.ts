@@ -53,7 +53,8 @@ describe('inventaire des réglages : une place par clé, aucune orpheline', () =
     // Recours en dernier ressort (lot 1, 2026-11-23) : + recours_actif, recours_envoi, recours_max_jour, recours_motifs = 99.
     // Flux manquants (2026-11-23) : six flux nouveaux, chacun mode_<flux> et disjoncteur_<flux> (marche_<flux> sur l'écran des flux) = 111.
     // Argent, annulation et retour (2026-11-23) : flux remboursement_annulation, mode et disjoncteur = 113.
-    assert.equal(cles.length, 113);
+    // Module Marketing (lot M1, 2026-11-24) : + marketing_actif, marketing_envoi, marketing_quota_jour, marketing_frequence_jours = 117.
+    assert.equal(cles.length, 117);
     assert.equal(new Set(INVENTAIRE.map((e) => e.ancre)).size, INVENTAIRE.length, 'ancres uniques');
     for (const k of [...HORS_PAGE, ...CLES_JOURNAL]) assert.ok(!cles.includes(k), k);
     for (const e of INVENTAIRE) {

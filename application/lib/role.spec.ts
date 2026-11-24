@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { describe, it } from 'node:test';
-import { EMAILS_PRETE, ESPACE_SIMON, destinationAdmin, exigerAdminAvec, menuDe, roleAvec } from './role.ts';
+import { EMAILS_PRETE, ENTREE_MARKETING, ESPACE_SIMON, destinationAdmin, exigerAdminAvec, menuDe, roleAvec } from './role.ts';
 import type { DependancesRole } from './role.ts';
 import { trouverMotsInterdits } from './mots-equipe.ts';
 
@@ -46,7 +46,7 @@ describe('exigerAdmin', () => {
 // La garde est la PREMIÈRE instruction du composant de page (avant tout await de paramètres ou de base). Un segment doté d'un loading.tsx a
 // en plus un layout.tsx gardé, dans le dossier du loading ou au-dessus : la page se rend dans la frontière Suspense du loading, sa
 // redirection part après le squelette (200 et meta refresh) ; celle du layout part avant tout flux (vrai 307).
-const SEGMENTS_ESPACE_SIMON = ['file', 'exceptions', 'alertes', 'passages', 'canvas', 'campagnes', 'couts-ia', 'mise-en-service'];
+const SEGMENTS_ESPACE_SIMON = ['file', 'exceptions', 'alertes', 'passages', 'canvas', 'campagnes', 'couts-ia', 'mise-en-service', 'marketing'];
 const RACINE_APP = new URL('../app/(app)/', import.meta.url);
 const fichiersDe = (segment: string, nom: string): string[] =>
   (readdirSync(new URL(`${segment}/`, RACINE_APP), { recursive: true }) as string[])
@@ -100,7 +100,13 @@ describe('garde de source : chaque page de l\'Espace Simon commence par await ex
     assert.deepEqual(layoutsAuDessus('passages/(liste)/loading.tsx'), ['passages/layout.tsx']);
   });
   it('chaque entrée de l\'Espace Simon du menu est un segment contrôlé', () => {
-    for (const e of ESPACE_SIMON.entrees) assert.ok(SEGMENTS_ESPACE_SIMON.includes(e.href.slice(1)), e.href);
+    for (const e of [...ESPACE_SIMON.entrees, ENTREE_MARKETING]) assert.ok(SEGMENTS_ESPACE_SIMON.includes(e.href.slice(1)), e.href);
+  });
+  it('Marketing (lot M1) : le layout du segment garde l\'administration PUIS rend introuvable un module coupé, avant tout rendu', () => {
+    const source = lire('marketing/layout.tsx').replace(/\/\/.*$/gm, '');
+    assert.match(source, /export default async function \w+\([^)]*\)[^{]*\{\s*await exigerAdmin\(\);\s*if \(!\(await marketingOuvert\(\)\)\) notFound\(\);\s*return children;\s*\}/);
+    for (const p of PAGES_ESPACE_SIMON.filter((x) => x.startsWith('marketing/'))) assert.match(lire(p), /if \(r === null \|\| !r\.actif\) notFound\(\);/, p);
+    assert.ok(PAGES_ESPACE_SIMON.filter((x) => x.startsWith('marketing/')).length >= 4);
   });
 });
 
@@ -121,6 +127,13 @@ describe('menu par rôle', () => {
     assert.deepEqual(commun, menuDe('equipe')[0]);
     assert.equal(espace!.titre, 'Espace Simon');
     assert.deepEqual(espace!.entrees.map((e) => e.libelle), ['File', 'Exceptions', 'Alertes', 'Passages', 'Canvas', 'Campagnes SAV', 'Coûts IA', 'Mise en service']);
+  });
+  it('Marketing (lot M1) : entrée de l\'Espace Simon seulement module ouvert ; jamais pour l\'équipe', () => {
+    assert.deepEqual(menuDe('admin', { marketing: true })[1]!.entrees.map((e) => e.href).at(-1), '/marketing');
+    assert.deepEqual(menuDe('admin', { marketing: false }), menuDe('admin'));
+    assert.ok(!menuDe('admin').some((g) => g.entrees.some((e) => e.href === '/marketing')));
+    assert.deepEqual(menuDe('equipe', { marketing: true }), menuDe('equipe'));
+    assert.ok(!ESPACE_SIMON.entrees.includes(ENTREE_MARKETING), 'la constante partagée reste intacte');
   });
   it('les mots du menu de l\'équipe sont propres', () => {
     for (const e of menuDe('equipe')[0]!.entrees) assert.deepEqual(trouverMotsInterdits(e.libelle), [], e.libelle);

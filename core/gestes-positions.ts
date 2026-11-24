@@ -178,6 +178,8 @@ export function constatLuDeValeur(brute: string | null): boolean {
 export const CLE_MOTEUR_ENVOI = 'moteur_envoi';
 // Voie C : copie de core/redaction-reglages.ts CLE_REDACTION_ENVOI (ce module reste sans import ; égalité testée dans core/redaction-reglages.test.ts).
 export const CLE_REDACTION_ENVOI = 'redaction_envoi';
+// Module Marketing : copie de core/marketing-reglages.ts CLE_MARKETING_ENVOI (sans import ; égalité testée dans core/marketing.test.ts).
+export const CLE_MARKETING_ENVOI = 'marketing_envoi';
 // Lot suites : copie de core/suite.ts CLE_SUITE_ENVOI (égalité testée dans core/suite.test.ts).
 export const CLE_SUITE_ENVOI = 'suite_envoi';
 // Recours : copie de core/recours-reglages.ts CLE_RECOURS_ENVOI (égalité testée dans core/recours.test.ts).
@@ -243,5 +245,6 @@ export function ecritureProtegee(cle: string, valeur: string): boolean {
     || (cle === CLE_SUITE_ENVOI && valeur === 'envoi') // lot suites : les suites répondent seules, administration, panneau (core/suite.ts)
     || (cle === CLE_BROUILLONS_OUVERTS && valeur !== '') // retirer un code reste un arrêt : changerReglage le juge d'après l'avant (store/reglages.ts)
     || ((CLES_POSITION.includes(cle) || CLES_DEUX_POSITIONS.includes(cle)) && valeur === 'auto')
-    || (cle === CLE_SUIVI_LIVRE && valeur === 'lever');
+    || (cle === CLE_SUIVI_LIVRE && valeur === 'lever')
+    || (cle === CLE_MARKETING_ENVOI && valeur === 'envoi'); // module Marketing : e-mails marketing réels, administration, panneau (core/marketing-reglages.ts)
 }

@@ -52,6 +52,10 @@ import {
   constatLuDeValeur, manqueParLignesDeValeur, preuveDeValeur, renvoiApresPerteDeValeur, renvoiSurManqueDeValeur, suiviLivreDeValeur,
 } from '../core/gestes-positions.ts';
 import type { PreuvePremierAppel } from '../core/gestes-positions.ts';
+import {
+  CLE_MARKETING_ACTIF, CLE_MARKETING_ENVOI, CLE_MARKETING_FREQUENCE, CLE_MARKETING_QUOTA, marketingActifValide, marketingEnvoiDeValeur, marketingFrequenceDeValeur,
+  marketingQuotaDeValeur,
+} from '../core/marketing-reglages.ts';
 
 export type Role = 'equipe' | 'admin';
 export type Sens = 'arret' | 'depart';
@@ -173,7 +177,11 @@ export const CLES_REGLABLES: readonly string[] = [
   CLE_CONSTAT_FUTURLOG,
   // Recours en dernier ressort (lot 1, 2026-11-23, core/recours-reglages.ts) : en ombre (absent = actif), envoi réservé et sans effet, plafond du jour, motifs.
   CLE_RECOURS_ACTIF, CLE_RECOURS_ENVOI, CLE_RECOURS_MAX_JOUR, CLE_RECOURS_MOTIFS,
+  // Module Marketing (lot M1, 2026-11-24, core/marketing-reglages.ts) : module (coupé par défaut, administration), envoi (ombre ; envoi : administration,
+  // panneau), quota du jour (30 au plus) et fréquence par cliente.
+  CLE_MARKETING_ACTIF, CLE_MARKETING_ENVOI, CLE_MARKETING_QUOTA, CLE_MARKETING_FREQUENCE,
 ];
+export { CLE_MARKETING_ACTIF, CLE_MARKETING_ENVOI, CLE_MARKETING_QUOTA, CLE_MARKETING_FREQUENCE };
 export { CLE_RECOURS_ACTIF, CLE_RECOURS_ENVOI, CLE_RECOURS_MAX_JOUR, CLE_RECOURS_MOTIFS };
 // Lot suites (Simon, 2026-11-23, core/suite.ts) : étape suite (absente = active en ombre), envoi (`ombre` ; `envoi` : administration, panneau), plafond de
 // réponses par fil (baisser : équipe ; monter : administration), levées du moteur et de la rédaction, fusion ; couper : équipe ; rouvrir : administration.
@@ -225,6 +233,10 @@ export function valeurEffective(cle: string, brute: string | null): string {
   if (cle === CLE_SUITE_ENVOI) return suiteEnvoiDeValeur(brute);
   if (cle === CLE_SUITE_TOURS_MAX) return String(suiteToursMaxDeValeur(brute));
   if (cle === CLE_RECOURS_ACTIF) return recoursActifDeValeur(brute) ? 'oui' : 'non';
+  if (cle === CLE_MARKETING_ACTIF) return marketingActifValide(brute);
+  if (cle === CLE_MARKETING_ENVOI) return marketingEnvoiDeValeur(brute);
+  if (cle === CLE_MARKETING_QUOTA) return String(marketingQuotaDeValeur(brute));
+  if (cle === CLE_MARKETING_FREQUENCE) return String(marketingFrequenceDeValeur(brute));
   if (cle === CLE_RECOURS_ENVOI) return recoursEnvoiDeValeur(brute);
   if (cle === CLE_RECOURS_MAX_JOUR) return String(recoursMaxJourDeValeur(brute));
   if (cle === CLE_RECOURS_MOTIFS) return recoursMotifsDeValeur(brute).join(',');
@@ -353,6 +365,22 @@ export function sensDuChangement(cle: string, avant: string | null, apres: strin
       const a = recoursMotifsDeValeur(avant);
       const b = recoursMotifsDeValeur(apres);
       return b.length > 0 && (a.length === 0 || b.every((c) => a.includes(c))) ? 'arret' : 'depart';
+    } catch {
+      return 'depart';
+    }
+  }
+  if (cle === CLE_MARKETING_ACTIF) return apres === 'oui' ? 'depart' : 'arret'; // administration dans les deux sens (changerReglage)
+  if (cle === CLE_MARKETING_ENVOI) return apres === 'envoi' ? 'depart' : 'arret'; // `envoi` : administration, panneau (ecritureProtegee)
+  if (cle === CLE_MARKETING_QUOTA) {
+    try {
+      return Number(apres) < marketingQuotaDeValeur(avant) ? 'arret' : 'depart'; // baisser : l'équipe ; monter (ou égal) : l'administration
+    } catch {
+      return 'depart';
+    }
+  }
+  if (cle === CLE_MARKETING_FREQUENCE) {
+    try {
+      return Number(apres) > marketingFrequenceDeValeur(avant) ? 'arret' : 'depart'; // allonger : l'équipe ; raccourcir (ou égal) : l'administration
     } catch {
       return 'depart';
     }
@@ -507,7 +535,7 @@ export async function changerReglage(db: Db, d: DemandeReglage): Promise<IssueRe
     const illisible = avantEffectif === null && !(d.cle === 'interrupteur_arret' && apres === 'oui');
     if ((illisible || sensDuChangement(d.cle, avant, apres) === 'depart') && d.role !== 'admin') throw new RefusReglage('reserve_admin');
     // L'enquête par dossier (lot IA-2) appelle Claude : réservée à l'administration dans les deux sens (brief U7), couper compris.
-    if ((d.cle === CLE_ENQUETE || d.cle === CLE_PROPOSITION || d.cle === CLE_SOUS_CATEGORIE || d.cle === CLE_FILS_REJOUES || d.cle === CLE_MOTEUR || d.cle === CLE_ECHEANCES || d.cle === CLE_VALEURS_RELECTURE || d.cle === CLE_JUGE || d.cle === CLE_PORTAIL_FUTURLOG) && d.role !== 'admin') throw new RefusReglage('reserve_admin');
+    if ((d.cle === CLE_ENQUETE || d.cle === CLE_PROPOSITION || d.cle === CLE_SOUS_CATEGORIE || d.cle === CLE_FILS_REJOUES || d.cle === CLE_MOTEUR || d.cle === CLE_ECHEANCES || d.cle === CLE_VALEURS_RELECTURE || d.cle === CLE_JUGE || d.cle === CLE_PORTAIL_FUTURLOG || d.cle === CLE_MARKETING_ACTIF) && d.role !== 'admin') throw new RefusReglage('reserve_admin');
     if (((CLES_CONNAISSANCE_ADMIN as readonly string[]).includes(d.cle) || d.cle === CLE_RECHERCHES_EXEC) && d.role !== 'admin') throw new RefusReglage('reserve_admin');
     // H13 : argent, preuves et position automatique (ecritureProtegee, aussi pour retirer) : administration et panneau renforcé.
     // Lot A2 : formules et séparateur Futurlog (une formule peut lever une réclamation) : administration et panneau, dans les deux sens.

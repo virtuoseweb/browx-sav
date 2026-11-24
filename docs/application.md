@@ -324,8 +324,8 @@ historique.
     pendant le passage `fil`, après un contrôle du disjoncteur (contrôle en échec : aucune décision, passage en échec) ; l'e-mail qu'elle planifie
     part au passage suivant : le passage `fil` n'exécute aucun envoi dû.
   - **Campagnes SAV sur une sélection de dossiers, fait (lot L9, Simon, 2026-11-12)**. Une campagne agit sur des dossiers EXISTANTS, chacun
-    dans son propre fil avec la cliente : jamais un envoi en masse hors fil, jamais une adresse qui n'a pas écrit au SAV. Le module §3 ter
-    (campagnes marketing) reste non construit. Pages `/campagnes` (liste, issues comptées), `/campagnes/nouvelle` (critères et aperçu),
+    dans son propre fil avec la cliente : jamais un envoi en masse hors fil, jamais une adresse qui n'a pas écrit au SAV. Les campagnes marketing
+    (§3 ter) sont un autre écran, `/marketing`. Pages `/campagnes` (liste, issues comptées), `/campagnes/nouvelle` (critères et aperçu),
     `/campagnes/<id>` (cibles, issue, lien vers chaque dossier) ; la chronologie d'un dossier montre ses campagnes. Administration seulement.
     Critères en listes fermées : flux, état (ouvert ou clos), route et motif de la dernière décision, exception, période de dernière activité
     (`dossiers.maj_le` : décision, rattachement ou relance, pas la date du message ; jours de Paris), commande citée. Une valeur hors liste est refusée, jamais ignorée. Fil retenu : celui de la dernière décision, sinon le plus
@@ -431,6 +431,42 @@ commandes et des clients (portée `read_customers`, déjà accordée), campagnes
 des données pour le pilotage. À trancher avant de le construire : base légale des envois marketing (clients professionnels, désinscription
 à chaque envoi), outil d'envoi distinct de la boîte SAV (délivrabilité), `write_customers` seulement si le module écrit des étiquettes,
 hébergement (Vercel Hobby exclut l'usage commercial).
+
+**Lot M1, construit (décision client du 2026-11-24 : « vercel, outil d'envoi gmail avec quota 30 / jour […] campagne marketing avec des
+listes pré établit pertinente pour augmenter les ventes de browx dans un écran différent des clientes SAV »).** Resend ou Amazon et un tarif
+par e-mail viendront plus tard, non construits.
+
+- Réglages (groupe « Marketing », administration seule, journalisés) : `marketing_actif` (défaut non : l'entrée de menu disparaît et toutes
+  les routes `/marketing` répondent « introuvable »), `marketing_envoi` (`ombre` par défaut ; `envoi` derrière le panneau qui nomme l'effet,
+  réservé à Simon), `marketing_quota_jour` (30, maximum 30), `marketing_frequence_jours` (14). `interrupteur_arret` arrête aussi la file.
+  Clés lues par `core/marketing-reglages.ts` ; une valeur abîmée vaut la position sûre (coupé, ombre).
+- Listes prédéfinies (`connectors/shopify-marketing.ts`, ShopifyQL composé par `requeteSegment`) : « À relancer pour un réachat » (deux
+  commandes ou plus, la dernière entre 60 et 180 jours), « Une seule commande, jamais revenue » (une commande, il y a 3 à 12 mois),
+  « Meilleures clientes » (1 000 € ou plus, une commande dans les 12 mois), « Inactives depuis longtemps » (dernière commande il y a plus d'un an),
+  « Nouvelles clientes du mois » (une seule commande, dans les 30 derniers jours). L'écran montre le critère en clair, le nombre de clientes et
+  le nombre joignable ; les exclusions sont comptées par raison : non abonnée aux e-mails (`emailMarketingConsent`), opposition reçue
+  (désinscription), dossier SAV ouvert, e-mail reçu depuis moins de `marketing_frequence_jours`, adresse absente ou invalide, adresse de la
+  boîte, fiche introuvable à la relecture. Une liste dont Shopify ne rend pas tout est marquée partielle, jamais complétée.
+- Campagnes (`/marketing/campagnes`) : objet et texte libres écrits par l'administration, seule variable `{prenom}` (retirée proprement si
+  inconnue), refus de `[à personnaliser]` et de toute autre accolade, aperçu tel qu'il partira (pied et lien de désinscription), confirmation
+  qui exige la case et le nombre de destinataires recalculé par le serveur (« nombre changé » sinon), avec le nombre de jours de quota.
+  Planifier fige les destinataires (une ligne par cliente, unique par campagne) ; Arrêter retire la file. Avancement : envoyés, simulés,
+  en attente, échecs, exclusions par raison. Aucun code promo créé ni offert, aucune date promise : le texte est celui de l'administration.
+- File (`jobs/marketing.ts`, workflow `.github/workflows/marketing.yml` en `workflow_dispatch` seul) : verrou consultatif, jour de Paris, quota
+  du jour compté en base (envois et simulations), relecture de la fiche Shopify au moment d'envoyer (une exclusion nouvelle est notée, jamais
+  envoyée), une ligne réservée `en_cours` avant l'appel, issue inconnue ou ligne périmée = `echec` jamais rejoué, refus passager (429, jeton)
+  rendu en attente. En ombre aucun appel Gmail (issue `simule`). Une campagne jouée en ombre n'est pas rejouée quand l'envoi s'ouvre :
+  en créer une nouvelle.
+- Désinscription : jeton HMAC par destinataire (`SAV_CLE_HACHAGE`), jamais l'adresse dans le lien ; en-têtes `List-Unsubscribe` et
+  `List-Unsubscribe-Post: List-Unsubscribe=One-Click` ; page publique `/desinscription/<jeton>` (lecture seule) et `POST .../confirmer`
+  (un clic : 200 ; formulaire : 303 vers `?fait=1`), idempotente, exclue du proxy d'authentification. URL publique :
+  `MARKETING_URL_PUBLIQUE` (sans elle, rien ne part). L'opposition reste locale (`marketing_oppositions`, empreinte) : le consentement Shopify
+  reste « abonnée », non écrit par le service.
+- Preuves : `jobs/marketing.test.ts`, `core/marketing.test.ts`, `connectors/shopify-marketing.test.ts`, `store/migration-0071.test.ts`,
+  `connectors/gmail-envoi.test.ts` (bloc marketing), `application/lib/desinscription.spec.ts`, `application/lib/role.spec.ts` (menu) ;
+  parcours réel sur base jetable (module coupé 404, réglage, listes, refus, brouillon, avancement, arrêt, désinscription).
+- Suites : `MARKETING-M2-CONTENU` (onglet Contenu), `MARKETING-M3-VENTES-ATTRIBUEES` (ventes attribuées à une campagne),
+  `MARKETING-REPONSES-SAV` (réponse d'une cliente à un e-mail marketing dans la boîte SAV), dans `tasks/todo.md`.
 
 ## 3 bis. Canvas des flux (Simon, 2026-11-11)
 

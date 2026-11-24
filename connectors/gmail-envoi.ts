@@ -1,6 +1,6 @@
 // Envoi Gmail du service : messages.send (POST users/me/messages/send), rien d'autre ; seul module des connecteurs à envoyer
 // (liste blanche, jobs/passage.test.ts), appelé seulement par jobs/actions.ts : réponses aux clients (envoyerMessage) et courrier
-// interne, alertes et récapitulatif (envoyerCourrier). Portée : gmail.modify ou gmail.send.
+// interne, alertes et récapitulatif (envoyerCourrier), e-mail marketing (envoyerMarketing, lot M1). Portée : gmail.modify ou gmail.send.
 // Jamais réessayé : un 5xx, une coupure ou une réponse illisible peut avoir envoyé le message (erreur de code `envoi_ambigu`, jamais
 // rejouée ; jobs/actions.ts la réconcilie en cherchant notre Message-ID dans le fil, trouverEnvoi). Un refus 4xx est certain.
 // Message : From = boîte SAV, To = le demandeur relu dans le fil (destinataireDe), Message-ID choisi par nous (C16), In-Reply-To et
@@ -149,6 +149,45 @@ export function construireMimeCourrier(boite: string, d: Courrier): string {
 
 export async function envoyerCourrier(c: ConfigEnvoi, d: Courrier): Promise<{ id: string }> {
   const { id } = await poster(c, construireMimeCourrier(c.boite, d));
+  return { id };
+}
+
+// --- E-mail marketing (lot M1, 2026-11-24, jobs/marketing.ts par jobs/actions.ts) ---
+// Un message neuf de la boîte SAV vers UNE cliente abonnée, texte seul, hors de tout fil. En-têtes de désinscription (RFC 2369 et RFC 8058) :
+// `List-Unsubscribe` vers l'adresse « un clic » de l'application (https seulement, sans espace ni chevron) et `List-Unsubscribe-Post`. Mêmes barrières
+// que la réponse au client : adresse contrôlée, jamais la boîte elle-même, aucun marqueur « à personnaliser ».
+export interface CourrierMarketing {
+  destinataire: string;
+  sujet: string;
+  texte: string; // corps rendu, pied de désinscription compris
+  desinscription: string; // https://…/desinscription/<jeton>/confirmer
+}
+
+const LIEN_DESINSCRIPTION = /^https:\/\/[^\s<>"',;]+$/;
+
+export function construireMimeMarketing(boite: string, d: CourrierMarketing): string {
+  if (!ADRESSE.test(boite)) throw new ErreurGmail(0, 'boîte SAV invalide', 'boite_invalide');
+  if (!ADRESSE.test(d.destinataire)) throw new ErreurGmail(0, 'destinataire invalide', 'destinataire_invalide');
+  if (d.destinataire.toLowerCase() === boite.toLowerCase()) throw new ErreurGmail(0, 'destinataire : notre propre adresse', 'destinataire_propre_adresse');
+  if (!LIEN_DESINSCRIPTION.test(d.desinscription)) throw new ErreurGmail(0, 'lien de désinscription invalide', 'desinscription_invalide');
+  if (porteUnMarqueur(d.sujet) || porteUnMarqueur(d.texte)) throw new ErreurGmail(0, 'texte à personnaliser', 'texte_a_personnaliser');
+  return [
+    `From: ${boite}`,
+    `To: ${d.destinataire}`,
+    `Subject: ${encoderEntete(entete(d.sujet))}`,
+    `Message-ID: ${nouveauMessageId(boite)}`,
+    `List-Unsubscribe: <${d.desinscription}>`,
+    'List-Unsubscribe-Post: List-Unsubscribe=One-Click',
+    'MIME-Version: 1.0',
+    'Content-Type: text/plain; charset=UTF-8',
+    'Content-Transfer-Encoding: base64',
+    '',
+    base64Lignes(Buffer.from(d.texte, 'utf8')),
+  ].join(CRLF);
+}
+
+export async function envoyerMarketing(c: ConfigEnvoi, d: CourrierMarketing): Promise<{ id: string }> {
+  const { id } = await poster(c, construireMimeMarketing(c.boite, d));
   return { id };
 }
 

@@ -596,6 +596,13 @@ export async function lireSegmentPage(env: Env, d: DemandePage, o: Options & { m
 
 // Nombre exact de clients de chaque segment, une requête chacun : un compteur en échec vaut null (affiché « ? »), jamais 0. Tous en
 // échec : la lecture est indisponible, classée sur la première erreur.
+// Lecture Shopify quelconque d'un module (Marketing, lot M1) : configuration, jeton en cache et délai communs ; le module ne voit que la config et le jeton.
+export async function lireAvecShopify<T>(env: Env, lire: (config: ConfigShopify, jeton: string) => Promise<T>, o: Options = {}): Promise<Lecture<T>> {
+  const config = configShopify(env, o.fetch);
+  if (config === null) return nonConfigure;
+  return borner(() => avecJetonShopify(config, o, (jeton) => lire(config, jeton)), o.delaiMs ?? DELAI_LECTURE_MS);
+}
+
 export async function lireComptesSegments(env: Env, segments: readonly Segment[], o: Options = {}): Promise<Lecture<Partial<Record<Segment, number | null>>>> {
   const config = configShopify(env, o.fetch);
   if (config === null) return nonConfigure;

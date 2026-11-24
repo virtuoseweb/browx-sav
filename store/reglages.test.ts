@@ -77,6 +77,8 @@ describe('réglages de l\'application : clés et valeurs', () => {
       'constat_futurlog_actif',
       // Recours en dernier ressort (lot 1, 2026-11-23, core/recours-reglages.ts) : en ombre (absent = actif), envoi sans effet, plafond du jour, motifs.
       'recours_actif', 'recours_envoi', 'recours_max_jour', 'recours_motifs',
+      // Module Marketing (lot M1, 2026-11-24, core/marketing-reglages.ts) : module coupé par défaut, envoi en ombre, quota de 30 par jour, fréquence de 14 jours.
+      'marketing_actif', 'marketing_envoi', 'marketing_quota_jour', 'marketing_frequence_jours',
     ]);
     assert.ok(FLUX.includes('precision') && FLUX.includes('flux_4'));
   });
@@ -224,6 +226,31 @@ describe('lot L3 (conversation) : trois réglages à deux positions et deux dél
     assert.deepEqual([l.cle, l.avant, l.apres, l.motif], ['suivi_reclamation_livre', null, 'lever', 'panneau']);
     assert.equal((await changerReglage(baseFactice('lever').base, { ...d, role: 'equipe', cle: 'suivi_reclamation_livre', valeur: 'equipe' })).issue, 'change');
   });
+  // Module Marketing (lot M1, 2026-11-24) : module réservé à l'administration dans les deux sens ; envoi réel : administration et panneau ; quota 1 à 30.
+  it('marketing : module coupé par défaut, administration dans les deux sens ; envoi réel avec panneau ; quota borné à 30 ; fréquence de 7 à 90 jours', async () => {
+    assert.deepEqual(['marketing_actif', 'marketing_envoi', 'marketing_quota_jour', 'marketing_frequence_jours'].map((c) => valeurEffective(c, null)), ['non', 'ombre', '30', '14']);
+    for (const v of ['31', '0', '030', '']) assert.throws(() => validerReglage('marketing_quota_jour', v), refus('valeur_invalide'), v);
+    for (const v of ['6', '91', '014']) assert.throws(() => validerReglage('marketing_frequence_jours', v), refus('valeur_invalide'), v);
+    for (const v of ['Oui', '', 'auto']) assert.throws(() => validerReglage('marketing_actif', v), refus('valeur_invalide'), v);
+    const ouvrir = baseFactice(null);
+    await assert.rejects(changerReglage(ouvrir.base, { ...d, role: 'equipe', cle: 'marketing_actif', valeur: 'oui' }), refus('reserve_admin'));
+    const couper = baseFactice('oui');
+    await assert.rejects(changerReglage(couper.base, { ...d, role: 'equipe', cle: 'marketing_actif', valeur: 'non' }), refus('reserve_admin'), 'couper aussi : administration');
+    assert.deepEqual([...ouvrir.insertions, ...couper.insertions], []);
+    assert.equal((await changerReglage(baseFactice(null).base, { ...d, role: 'admin', cle: 'marketing_actif', valeur: 'oui' })).issue, 'change');
+    const eq = baseFactice(null);
+    await assert.rejects(changerReglage(eq.base, { ...d, role: 'equipe', cle: 'marketing_envoi', valeur: 'envoi', panneau: true }), refus('reserve_admin'));
+    const sans = baseFactice(null);
+    await assert.rejects(changerReglage(sans.base, { ...d, role: 'admin', cle: 'marketing_envoi', valeur: 'envoi' }), refus('panneau_requis'));
+    assert.deepEqual([...eq.insertions, ...sans.insertions], []);
+    const avec = baseFactice(null);
+    assert.equal((await changerReglage(avec.base, { ...d, role: 'admin', cle: 'marketing_envoi', valeur: 'envoi', panneau: true })).issue, 'change');
+    const l = ligneJournal(avec.insertions)!;
+    assert.deepEqual([l.cle, l.avant, l.apres, l.motif], ['marketing_envoi', null, 'envoi', 'panneau']);
+    assert.equal((await changerReglage(baseFactice('envoi').base, { ...d, role: 'equipe', cle: 'marketing_envoi', valeur: 'ombre' })).issue, 'change', 'l\'équipe revient à l\'ombre');
+    assert.equal((await changerReglage(baseFactice(null).base, { ...d, role: 'equipe', cle: 'marketing_quota_jour', valeur: '10' })).issue, 'change', 'baisser le quota : l\'équipe');
+    await assert.rejects(changerReglage(baseFactice('10').base, { ...d, role: 'equipe', cle: 'marketing_quota_jour', valeur: '20' }), refus('reserve_admin'));
+  });
 });
 
 describe('sens de sûreté : ce qui arrête est permis à tous, ce qui peut faire partir des envois est réservé', () => {
@@ -333,6 +360,11 @@ describe('sens de sûreté : ce qui arrête est permis à tous, ce qui peut fair
       ['recours_max_jour', null, '4999', 'arret'], ['recours_max_jour', null, '5001', 'depart'], ['recours_max_jour', 'x', '1', 'depart'],
       ['recours_motifs', null, 'aucune_action', 'arret'], ['recours_motifs', 'aucune_action,mixed', 'mixed', 'arret'], ['recours_motifs', 'mixed', 'aucune_action,mixed', 'depart'],
       ['recours_motifs', 'mixed', '', 'depart'], ['recours_motifs', 'x y', 'mixed', 'depart'],
+      // Module Marketing (lot M1) : ouvrir le module, passer à l'envoi, monter le quota, raccourcir la fréquence = départ ; l'inverse = arrêt.
+      ['marketing_actif', null, 'oui', 'depart'], ['marketing_actif', 'oui', 'non', 'arret'],
+      ['marketing_envoi', null, 'envoi', 'depart'], ['marketing_envoi', 'envoi', 'ombre', 'arret'],
+      ['marketing_quota_jour', null, '29', 'arret'], ['marketing_quota_jour', '10', '11', 'depart'], ['marketing_quota_jour', 'x', '1', 'depart'],
+      ['marketing_frequence_jours', null, '15', 'arret'], ['marketing_frequence_jours', null, '13', 'depart'], ['marketing_frequence_jours', 'x', '90', 'depart'],
     ];
     for (const f of FLUX) {
       cas.push([`mode_${f}`, 'envoi', 'ombre', 'arret'], [`mode_${f}`, null, 'brouillon', 'depart'], [`mode_${f}`, null, 'envoi', 'depart']);

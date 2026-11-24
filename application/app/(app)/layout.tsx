@@ -18,6 +18,7 @@ import { CoquilleNavigation } from '../../components/navigation.tsx';
 import { Recherche } from '../../components/recherche.tsx';
 import { agentBoutiqueOuvert } from '../../components/agent-boutique.ts';
 import { menuDe, roleCourant } from '../../lib/role.ts';
+import { marketingOuvert } from '../../lib/marketing.ts';
 
 const attente = <span className="etat-attente" aria-busy="true">État du service…</span>;
 
@@ -29,6 +30,8 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
   const role = await roleCourant();
   if (role === null) redirect('/connexion');
   const session = await auth();
+  // Module Marketing (lot M1) : l'entrée n'apparaît qu'à l'administration, module ouvert (une lecture de `parametres`, base illisible : coupé).
+  const marketing = role === 'admin' && await marketingOuvert();
   const compte = (
     <form action={async () => { 'use server'; await signOut({ redirectTo: '/connexion' }); }}>
       <button type="submit" className="bouton bouton-secondaire">Se déconnecter</button>
@@ -38,7 +41,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
     <CoquilleNavigation
       etat={<Suspense fallback={attente}><EtatService variante="barre" role={role} /></Suspense>}
       etatMenu={<Suspense fallback={attente}><EtatService variante="menu" role={role} /></Suspense>}
-      compte={compte} email={session?.user?.email ?? ''} recherche={<Suspense fallback={<Recherche />}><ChampBarre /></Suspense>} menu={menuDe(role)}
+      compte={compte} email={session?.user?.email ?? ''} recherche={<Suspense fallback={<Recherche />}><ChampBarre /></Suspense>} menu={menuDe(role, { marketing })}
       compteurs={{
         remboursements: <Suspense fallback={null}><CompteurRemboursements /></Suspense>,
         connaissance: <Suspense fallback={null}><CompteurConnaissance /></Suspense>,

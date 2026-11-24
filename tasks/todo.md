@@ -1,5 +1,15 @@
 # Suivi · Brow.X SAV
 
+## Module Marketing, lot M1 (MARKETING-M1, 2026-11-24)
+
+- [x] **Fait, en ombre** (non commité ; `marketing_actif` coupé et `marketing_envoi` en ombre par défaut, aucun envoi réel ni appel réseau dans le lot) : réglages, migration 0071, cinq listes prédéfinies (critère, clientes, joignables, exclusions par raison), campagnes (`{prenom}` seule variable, aperçu, confirmation recalculée, planifier, arrêter, avancement), désinscription signée (`List-Unsubscribe` un clic, page publique idempotente, `MARKETING_URL_PUBLIQUE`), file `jobs/marketing.ts` et workflow manuel `marketing.yml`. Détail : `docs/application.md` §3 ter, `docs/exploitation.md` §3.8.
+- [ ] `MARKETING-M1-BASE` : ajouter à `scripts/tests-base-ci.sh` les planchers `jobs/marketing.test.ts` 16, `application/lib/desinscription.spec.ts` 5, `store/reglages.test.ts` 56 ; `MIN_TOTAL` 2223 (= 2201 + 22). Suite complète rejouée sur base locale avec ces lignes (copie du script) : 129 fichiers, 2223 passés, code 0 ; reste à poser les lignes dans le script.
+- [ ] `MARKETING-M1-SHOPIFY-REEL` : les listes ne sont pas prouvées contre l'API réelle (lecture de `emailMarketingConsent` jamais faite en direct ; environ 20 appels par liste) ; une lecture réelle avant la première campagne.
+- [ ] `MARKETING-M1-DECISIONS` : à trancher avec Brow.X : désinscription écrite dans Shopify ou locale seulement ; quota consommé par l'ombre ; `{prenom}` retiré quand le prénom est inconnu ou douteux (« Bonjour, ») ; plafond de 900 destinataires par campagne ; rythme du workflow (cron) ; définition de « nouvelles clientes du mois ».
+- [ ] `MARKETING-M2-CONTENU` : onglet Contenu (textes et visuels proposés), non construit.
+- [ ] `MARKETING-M3-VENTES-ATTRIBUEES` : ventes attribuées à une campagne (commande après envoi), non construit.
+- [ ] `MARKETING-REPONSES-SAV` : une réponse de cliente à un e-mail marketing arrive dans la boîte SAV ; le routeur ne la reconnaît pas encore comme telle.
+
 ## Normalisation et ouvertures de la voie C (VOIEC-OUVERTURES-1124, onzième rejeu, 2026-11-24)
 
 - [x] **Fait, en ombre seulement** (non commité ; route du jour inchangée, `redaction_envoi` et interrupteurs fermés) : marqueurs de forme voisine et autres crochets remis en forme par le code avant le contrôle (forme exacte, libellé en lettres, toute donnée lue dans le crochet devenue « valeur », devise collée absorbée), salutation doublée retirée, acte relu par le compte des « ? » (une question : `question_precision`, aucune : `information`) ; consigne de seconde écriture pour `montant`, `fuite`, `variable`, `acte` ; voie C ouverte sur `divergence_ab` du chemin du moteur (cause de `VOIEC-MOTEUR-PASSE-CAUSE`), `classification_absente` à une lecture, `langue_non_concordante` de même intention, remise du recours pour `geste_commercial`. Détail : `docs/decisions-delegation.md` « Normalisation et ouvertures de la voie C ».

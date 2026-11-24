@@ -1651,6 +1651,7 @@ describe('mode ombre par construction', () => {
     'disjoncteur.ts': ['accesDiffusion', 'diffuserAlertes', 'diffusionReelle'],
     'veille.ts': ['accesDiffusion', 'diffuserAlertes', 'diffusionReelle'],
     'recapitulatif.ts': ['accesDiffusion', 'dateParis', 'diffuserRecapitulatif', 'diffusionReelle'],
+    'marketing.ts': ['CourrierMarketing', 'expedierMarketing'], // module Marketing (lot M1) : un e-mail par destinataire réservé, jamais en ombre
   };
   const lu = (f: string): string => readFileSync(new URL(`./${f}`, import.meta.url), 'utf8');
   // Import de `module` sous toute forme : statique (apostrophes, guillemets ou accent grave, `import type` compris, import nu) ou dynamique.

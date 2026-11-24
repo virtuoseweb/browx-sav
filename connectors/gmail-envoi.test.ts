@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
-import { construireMimeCourrier, construireMimeEnvoi, destinataireDe, envoyerCourrier, envoyerMessage, nouveauMessageId, trouverEnvoi } from './gmail-envoi.ts';
+import { construireMimeCourrier, construireMimeEnvoi, construireMimeMarketing, destinataireDe, envoyerCourrier, envoyerMarketing, envoyerMessage, nouveauMessageId, trouverEnvoi } from './gmail-envoi.ts';
 import type { ConfigEnvoi, DemandeEnvoi } from './gmail-envoi.ts';
 import { ErreurGmail, codeErreur, estLimiteDeDebitEnvoi, estQuotaJournalier } from './gmail.ts';
 import type { FilGmail, MessageGmail } from './gmail.ts';
@@ -315,5 +315,50 @@ describe('envoi : refus de limite de Google, jamais de réessai dans le connecte
     assert.deepEqual([estQuotaJournalier(quota), estLimiteDeDebitEnvoi(quota)], [true, false], 'quotaExceeded sans « daily » : pas une limite de débit');
     assert.equal(estLimiteDeDebitEnvoi(await refus(400, 'invalidArgument')), false);
     assert.equal(estLimiteDeDebitEnvoi(new Error('x')), false);
+  });
+});
+
+describe('e-mail marketing (lot M1)', () => {
+  const lien = 'https://sav.exemple.test/desinscription/7.0123456789abcdef0123456789abcdef/confirmer';
+  const courrier = { destinataire: CLIENTE, sujet: 'Nouveautés pour vous', texte: 'Bonjour,\n\n--\nPied\nhttps://sav.exemple.test/desinscription/7.x\n', desinscription: lien };
+
+  it('message neuf : From la boîte, To la cliente seule, en-têtes de désinscription en un clic (RFC 8058), aucun fil, texte en base64', () => {
+    const mime = construireMimeMarketing(BOITE, courrier);
+    const { entetes } = lireMime(mime);
+    assert.deepEqual(entetes.slice(0, 2), ['From: sav@boite.test', 'To: cliente@exemple.test']);
+    assert.ok(entetes.includes(`List-Unsubscribe: <${lien}>`));
+    assert.ok(entetes.includes('List-Unsubscribe-Post: List-Unsubscribe=One-Click'));
+    assert.ok(!entetes.some((l) => /^(In-Reply-To|References|Bcc|Cc):/i.test(l)));
+    assert.deepEqual(base64Parties(mime), [courrier.texte]);
+  });
+
+  it('refuse avant tout appel : adresse invalide ou à injection, notre boîte, lien non https ou à injection, marqueur à personnaliser', async () => {
+    const code = (x: Partial<typeof courrier>): string => {
+      try {
+        construireMimeMarketing(BOITE, { ...courrier, ...x });
+      } catch (e) {
+        return (e as ErreurGmail).code;
+      }
+      return 'accepte';
+    };
+    assert.equal(code({ destinataire: 'a@exemple.test\r\nBcc: b@exemple.test' }), 'destinataire_invalide');
+    assert.equal(code({ destinataire: 'SAV@boite.test' }), 'destinataire_propre_adresse');
+    for (const d of ['http://sav.exemple.test/x', 'https://sav.exemple.test/x>\r\nBcc: b@exemple.test', 'mailto:x@exemple.test', '']) assert.equal(code({ desinscription: d }), 'desinscription_invalide', d);
+    assert.equal(code({ texte: 'Code : [à personnaliser : code]' }), 'texte_a_personnaliser');
+    assert.equal(code({ sujet: '[à personnaliser : objet]' }), 'texte_a_personnaliser');
+    const { entetes } = lireMime(construireMimeMarketing(BOITE, { ...courrier, sujet: 'Sujet\r\nBcc: autre@exemple.test' }));
+    assert.ok(!entetes.some((l) => /^Bcc:/i.test(l)));
+    const propre = fauxFetch([json({ id: 'g1' })]);
+    await assert.rejects(envoyerMarketing(config(propre.fetch), { ...courrier, destinataire: BOITE }), (e: ErreurGmail) => e.code === 'destinataire_propre_adresse');
+    assert.equal(propre.appels.length, 0);
+  });
+
+  it('un POST { raw } sans threadId ; 5xx ambigu jamais réessayé', async () => {
+    const ok = fauxFetch([json({ id: 'g9', threadId: 't9' })]);
+    assert.deepEqual(await envoyerMarketing(config(ok.fetch), courrier), { id: 'g9' });
+    assert.deepEqual([ok.appels.length, Object.keys(JSON.parse(String(ok.appels[0]!.init.body)) as object)], [1, ['raw']]);
+    const ambigu = fauxFetch([json({}, 503), json({ id: 'second' })]);
+    await assert.rejects(envoyerMarketing(config(ambigu.fetch), courrier), (e: ErreurGmail) => e.code === 'envoi_ambigu');
+    assert.equal(ambigu.appels.length, 1);
   });
 });

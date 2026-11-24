@@ -6,6 +6,7 @@
 // lib/etat-service.ts). Les textes des entrées que l'équipe voit sont en mots d'équipe (lib/mots-equipe.ts, vérifié par reglages-rendu.spec.ts).
 import { CLES_PLAFONDS, CLES_PLAFONDS_BASE, CLES_PREUVES_LISTE, PLAFONDS, PLAFONDS_BASE, ecritureProtegee } from '../../../../core/gestes-positions.ts';
 import { CLES_MAIL_FUTURLOG } from '../../../../core/futurlog-mail.ts';
+import { CLE_JOURNAL_MARKETING, FREQUENCE_MARKETING_MAX, FREQUENCE_MARKETING_MIN, QUOTA_MARKETING_MAX } from '../../../../core/marketing-reglages.ts';
 import { FLUX, FLUX_DU_CODE } from '../../../../store/db.ts';
 import { JETONS_JOUR_MAX, QUESTIONS_JOUR_MAX } from '../../../../store/agent.ts';
 import { OMBRE_FILS_DEPART, OMBRE_FILS_MAX, OMBRE_FILS_MIN, SIMULATIONS_PAR_FIL } from '../../../../store/ombre-fils.ts';
@@ -15,7 +16,7 @@ import { perimetreVuParLEquipe } from '../../../lib/actions-reglages.ts';
 import type { CarteAction, CodeCarte } from '../../../lib/actions-reglages.ts';
 import {
   LIBELLES_CONNAISSANCE, LIBELLES_PLAFONDS, LIBELLES_PLAFONDS_BASE, LIBELLES_PREUVES, LIBELLE_ECHEANCES, LIBELLE_JUGE, LIBELLE_PORTAIL_FUTURLOG, LIBELLE_OMBRE_FILS, LIBELLE_RELECTURE_VALEURS,
-  LIBELLE_BROUILLONS_OUVERTS, LIBELLE_CONSTAT_LU, LIBELLE_MANQUE_PAR_LIGNES, LIBELLE_MOTEUR_ENVOI, LIBELLE_RENVOI_SUR_MANQUE, LIBELLE_SOUS_CATEGORIE,
+  LIBELLE_BROUILLONS_OUVERTS, LIBELLE_CONSTAT_LU, LIBELLE_MANQUE_PAR_LIGNES, LIBELLE_MOTEUR_ENVOI, LIBELLE_RENVOI_SUR_MANQUE, LIBELLE_SOUS_CATEGORIE, LIBELLES_MARKETING,
 } from '../../../lib/journal-reglages.ts';
 import { FLUX_EQUIPE, REGLAGES_EQUIPE, SUJETS_COMPLEMENT } from '../../../lib/vocabulaire-equipe.ts';
 
@@ -327,6 +328,7 @@ const ANCRES_PREUVES: Readonly<Record<string, string>> = {
   preuve_ordercancel_sans_remboursement: 'preuve-annulation', preuve_ordercreate_jeton: 'preuve-renvoi', preuve_refundcreate: 'preuve-remboursement',
 };
 const GROUPE_FUTURLOG = 'Réponses de Futurlog';
+const GROUPE_MARKETING = 'Marketing';
 const ADMINISTRATION: Entree[] = [
   { cle: 'mode_cron', ancre: 'limite-des-tournees', section: 'administration', groupe: 'Tournées et modèle', libelle: 'Limite de toutes les tournées (mode du passage planifié)', genre: 'choix', equipeVoit: false,
     effets: {
@@ -526,6 +528,27 @@ const ADMINISTRATION: Entree[] = [
     cle, ancre: ANCRES_PREUVES[cle]!, section: 'administration', groupe: 'Premiers appels prouvés', libelle: LIBELLES_PREUVES[cle] ?? cle, genre: 'preuve', equipeVoit: false,
     mots: ouiNon('Prouvé', 'Non prouvé'),
   })),
+  // Module Marketing (lot M1, Simon, 2026-11-24, core/marketing-reglages.ts) : coupé par défaut, administration dans les deux sens ; l'envoi réel (`envoi`)
+  // derrière le panneau (core/gestes-positions.ts ecritureProtegee) ; quota 30 au plus par jour ; l'arrêt du service coupe aussi le marketing.
+  interrupteurAdmin('marketing_actif', 'marketing', GROUPE_MARKETING, LIBELLES_MARKETING.marketing_actif!,
+    ouiNon('L’écran Marketing apparaît dans votre menu : listes de clientes abonnées et campagnes d’e-mails, à part des demandes du SAV.', 'L’écran Marketing disparaît et aucune campagne ne progresse.')),
+  {
+    cle: 'marketing_envoi', ancre: 'marketing-envoi', section: 'administration', groupe: GROUPE_MARKETING, libelle: LIBELLES_MARKETING.marketing_envoi!,
+    genre: 'deux_positions', equipeVoit: false, valeurs: ['ombre', 'envoi'], mots: { ombre: 'J’observe', envoi: 'E-mails réels' },
+    phrases: {
+      ombre: 'Les campagnes planifiées sont seulement simulées : chaque destinataire est compté, aucun e-mail ne part.',
+      envoi: 'Les campagnes planifiées envoient leurs e-mails par la boîte du SAV, dans la limite du quota du jour.',
+    },
+    effets: {
+      ombre: 'Plus aucun e-mail marketing ne partira ; les destinataires suivants seront seulement simulés.',
+      envoi: 'Les e-mails des campagnes planifiées partiront réellement à des clientes abonnées, avec le lien de désinscription, au plus le quota du jour.',
+    },
+  },
+  { cle: 'marketing_quota_jour', ancre: 'marketing-quota', section: 'administration', groupe: GROUPE_MARKETING, libelle: LIBELLES_MARKETING.marketing_quota_jour!, genre: 'nombre', equipeVoit: false,
+    bornes: { min: 1, max: QUOTA_MARKETING_MAX }, unite: 'par jour', phrases: { '*': 'Au-delà, les destinataires attendent le lendemain (jour de Paris). Les simulations comptent aussi.' } },
+  { cle: 'marketing_frequence_jours', ancre: 'marketing-frequence', section: 'administration', groupe: GROUPE_MARKETING, libelle: LIBELLES_MARKETING.marketing_frequence_jours!, genre: 'nombre',
+    equipeVoit: false, bornes: { min: FREQUENCE_MARKETING_MIN, max: FREQUENCE_MARKETING_MAX }, unite: ['jour', 'jours'],
+    phrases: { '*': 'Une cliente qui a reçu un e-mail marketing dans ce délai est écartée de la campagne suivante.' } },
 ];
 
 function ancreSujet(f: string): string {
@@ -544,7 +567,7 @@ export const HORS_PAGE: readonly string[] = ['chiffres_minutes_par_demande', 'ra
 // Clés du journal des réglages, jamais des réglages de `parametres`.
 export const CLES_JOURNAL: readonly string[] = [
   'passage_lance', 'relance_fil', 'campagne', 'main_prise', 'main_rendue', 'envoi_manuel_leve', 'envoi_automatique_leve', 'ticket_futurlog_leve', 'reclamation_reglee',
-  'remboursement_validation_annulee', 'remboursement_sans_objet', 'exception_traitee', 'alerte_acquittee',
+  'remboursement_validation_annulee', 'remboursement_sans_objet', 'exception_traitee', 'alerte_acquittee', CLE_JOURNAL_MARKETING,
 ];
 
 const PAR_CLE = new Map(INVENTAIRE.map((e) => [e.cle, e]));

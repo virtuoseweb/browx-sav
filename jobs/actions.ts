@@ -88,8 +88,8 @@ import { nomDuPays } from '../core/route/sources.ts';
 import { hmac } from '../core/hachage.ts';
 import { empreinteTexte, lireBrouillon, sansNosBrouillons, supprimerBrouillonManuel, texteDuManuel } from '../connectors/gmail-brouillons.ts';
 import type { BrouillonLu } from '../connectors/gmail-brouillons.ts';
-import { envoyerCourrier, envoyerMessage, nouveauMessageId, trouverEnvoi } from '../connectors/gmail-envoi.ts';
-import type { Courrier, DemandeEnvoi } from '../connectors/gmail-envoi.ts';
+import { envoyerCourrier, envoyerMarketing, envoyerMessage, nouveauMessageId, trouverEnvoi } from '../connectors/gmail-envoi.ts';
+import type { ConfigEnvoi, Courrier, CourrierMarketing, DemandeEnvoi } from '../connectors/gmail-envoi.ts';
 import { ErreurGmail, accessToken, estLimiteDeDebitEnvoi, estQuotaJournalier, getAttachment, getThread, reessais } from '../connectors/gmail.ts';
 import type { FilGmail } from '../connectors/gmail.ts';
 import { creerTicket } from '../connectors/futurlog-support.ts';
@@ -3342,3 +3342,8 @@ export function diffusionReelle(db: Db, acces: AccesDiffusion | null): { depot: 
     await envoyerCourrier({ token, boite: acces.boite }, c);
   });
 }
+
+// Module Marketing (lot M1, 2026-11-24) : seul passage vers l'envoi d'un e-mail marketing (le module d'envoi n'est importé que par ce fichier,
+// connectors/gmail-envoi.test.ts). Appelé par jobs/marketing.ts seulement, une fois la ligne réservée `en_cours` ; jamais réessayé ici.
+export type { ConfigEnvoi, CourrierMarketing };
+export const expedierMarketing = (c: ConfigEnvoi, d: CourrierMarketing): Promise<{ id: string }> => envoyerMarketing(c, d);

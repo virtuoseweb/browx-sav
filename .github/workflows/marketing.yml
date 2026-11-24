@@ -1,0 +1,43 @@
+# Module Marketing (lot M1, docs/application.md §3 ter) : file d'envoi des campagnes planifiées (jobs/marketing.ts). Lancement À LA MAIN seulement
+# (workflow_dispatch) : aucun cron tant que Simon n'a pas décidé du rythme. Hors du passage SAV. Coupé par ses réglages en base : `marketing_actif`
+# absent = rien ne bouge ; `marketing_envoi` absent = ombre (chaque destinataire simulé, aucun appel Gmail) ; `interrupteur_arret` arrête aussi le
+# marketing. Quota du jour (30 au plus) compté sous verrou, jour de Paris. L'envoi réel exige MARKETING_URL_PUBLIQUE (lien de désinscription).
+name: Marketing
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Jamais deux files à la fois (la réservation est déjà sous verrou ; ceci évite un doublon de minutes).
+concurrency:
+  group: marketing
+  cancel-in-progress: false
+
+jobs:
+  marketing:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '25.9.0'
+          cache: npm
+      - run: npm ci
+      - name: File d'envoi marketing
+        timeout-minutes: 15
+        run: node jobs/marketing.ts
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          SAV_CLE_HACHAGE: ${{ secrets.SAV_CLE_HACHAGE }}
+          SAV_MAILBOX: ${{ secrets.SAV_MAILBOX }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
+          SHOPIFY_STORE_HANDLE: ${{ secrets.SHOPIFY_STORE_HANDLE }}
+          SHOPIFY_CLIENT_ID: ${{ secrets.SHOPIFY_CLIENT_ID }}
+          SHOPIFY_CLIENT_SECRET: ${{ secrets.SHOPIFY_CLIENT_SECRET }}
+          SHOPIFY_API_VERSION: ${{ secrets.SHOPIFY_API_VERSION }}
+          MARKETING_URL_PUBLIQUE: ${{ vars.MARKETING_URL_PUBLIQUE }}

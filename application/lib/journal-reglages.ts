@@ -8,6 +8,7 @@ import { MODE_PASSAGE, STATUT_ENVOI_MANUEL, TYPE_CAMPAGNE } from './libelles.ts'
 import { NOM_MODELE } from './modeles.ts';
 import { MOTIFS_JOURNAL_VALEUR, estNomValeur } from '../../core/valeurs.ts';
 import { CLE_SEPARATEUR, CLES_MAIL_FUTURLOG } from '../../core/futurlog-mail.ts';
+import { CLE_JOURNAL_MARKETING } from '../../core/marketing-reglages.ts';
 
 export interface LigneJournal { cle: string; avant: string | null; apres: string; motif: string | null }
 
@@ -73,6 +74,13 @@ const PLAFONDS_ARGENT = new Set(['renvois_valeur_max_jour_centimes', 'remboursem
 const SUFFIXE_PLAFOND: Record<string, string> = { renvois_max_par_demandeur_90_jours: ' par cliente', reponse_base_auto_max_jour: ' par jour', gestes_max_par_jour: ' par jour', renvois_max_par_jour: ' par jour' };
 const centimes = (v: string): string => `${new Intl.NumberFormat('fr-FR').format(Math.floor(Number(v) / 100))},${String(Number(v) % 100).padStart(2, '0')} €`;
 const POSITION_ACTION: Record<string, string> = { coupe: 'coupé', confirme: 'à confirmer', auto: 'automatique' };
+// Module Marketing (lot M1, core/marketing-reglages.ts) : réglés par l'administration seule.
+export const LIBELLES_MARKETING: Record<string, string> = {
+  marketing_actif: 'Module Marketing',
+  marketing_envoi: 'Envoi des e-mails marketing',
+  marketing_quota_jour: 'E-mails marketing par jour',
+  marketing_frequence_jours: 'Écart entre deux e-mails marketing à une cliente',
+};
 export function libelleCleJournal(cle: string): string | null {
   if (Object.hasOwn(LIBELLES_GESTES, cle)) return LIBELLES_GESTES[cle]!;
   if (Object.hasOwn(LIBELLES_PLAFONDS, cle)) return LIBELLES_PLAFONDS[cle]!;
@@ -87,6 +95,8 @@ export function libelleCleJournal(cle: string): string | null {
   if (cle === 'moteur_levees') return 'Moteur sur les demandes laissées à l’équipe';
   if (cle === 'brouillons_ouverts') return LIBELLE_BROUILLONS_OUVERTS;
   if (cle === 'remboursement_perimetre') return LIBELLE_REMBOURSEMENT_PERIMETRE;
+  if (Object.hasOwn(LIBELLES_MARKETING, cle)) return LIBELLES_MARKETING[cle]!;
+  if (cle === CLE_JOURNAL_MARKETING) return 'Campagne marketing';
   if (Object.hasOwn(LIBELLES_CONNAISSANCE, cle)) return LIBELLES_CONNAISSANCE[cle]!;
   if (Object.hasOwn(LIBELLES_CONVERSATION, cle)) return LIBELLES_CONVERSATION[cle]!;
   if (Object.hasOwn(LIBELLES_RECLAMATION, cle)) return LIBELLES_RECLAMATION[cle]!;
@@ -211,6 +221,10 @@ function valeur(cle: string, v: string): string {
   if (cle === 'constat_futurlog_actif' || cle === 'suite_active' || cle === 'suite_levee_moteur' || cle === 'suite_levee_redaction' || cle === 'suite_fusion_active') return v === 'oui' ? 'ouvert' : v === 'non' ? 'coupé' : v;
   if (cle === 'suite_envoi') return v === 'envoi' ? 'il répond seul' : v === 'ombre' ? 'j’observe' : v;
   if (cle === 'suite_tours_max') return /^\d+$/.test(v) ? `${v} au plus` : v;
+  if (cle === 'marketing_actif') return v === 'oui' ? 'ouvert' : v === 'non' ? 'coupé' : v;
+  if (cle === 'marketing_envoi') return v === 'envoi' ? 'e-mails réels' : v === 'ombre' ? 'j’observe' : v;
+  if (cle === 'marketing_quota_jour') return /^\d+$/.test(v) ? `${v} par jour` : v;
+  if (cle === 'marketing_frequence_jours') return /^\d+$/.test(v) ? `${v} jours` : v;
   if (cle === 'brouillons_ouverts') return v === '' ? 'aucun' : v.split(',').join(', '); // codes de modèles, jamais une donnée de cliente
   if (cle === 'moteur_levees') return v === '' ? 'aucune' : `${v.split(',').length} levée${v.includes(',') ? 's' : ''}`;
   if (cle === 'remboursement_perimetre') return PERIMETRE_JOURNAL[v] ?? v;
@@ -277,6 +291,13 @@ export function phraseJournal(l: LigneJournal): { changement: string; motif: str
     const changement = l.avant === 'reprise' ? `Campagne n° ${id} reprise${cibles} sans issue`
       : `Campagne n° ${id} : ${Object.hasOwn(TYPE_CAMPAGNE, l.avant ?? '') ? TYPE_CAMPAGNE[l.avant as keyof typeof TYPE_CAMPAGNE].toLowerCase() : l.avant}${cibles}`;
     return { changement, motif: issue(l.motif), codes };
+  }
+  // Module Marketing (store/marketing.ts) : planification (après = `<id>:<destinataires>`) ou arrêt (après = `<id>:arretee`) d'une campagne.
+  if (l.cle === CLE_JOURNAL_MARKETING) {
+    const [id, n] = l.apres.split(':');
+    const changement = n === 'arretee' ? `Campagne marketing n° ${id} arrêtée`
+      : `Campagne marketing n° ${id} planifiée, ${n} destinataire${n === '1' ? '' : 's'}`;
+    return { changement, motif: null, codes };
   }
   // Revue de l'intégration (constat 21) : un ticket réglé par l'équipe (store/suivi-reclamation.ts, motif `ticket <id>`), en clair.
   if (l.cle === CLE_RECLAMATION_REGLEE) {

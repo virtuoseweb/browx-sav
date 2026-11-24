@@ -102,7 +102,10 @@ export const ESPACE_SIMON: GroupeMenu = {
 };
 
 // Équipe : un seul groupe, sans intitulé. Administration : le même, puis l'Espace Simon.
-export function menuDe(role: Role): GroupeMenu[] {
+// Module Marketing (lot M1) : écran à part des demandes du SAV, dans l'Espace Simon, seulement quand `marketing_actif` est ouvert (lu par le layout).
+export const ENTREE_MARKETING: EntreeMenu = { href: '/marketing', libelle: 'Marketing' };
+export function menuDe(role: Role, o: { marketing?: boolean } = {}): GroupeMenu[] {
   const commun: GroupeMenu = { titre: null, entrees: EQUIPE };
-  return role === 'admin' ? [commun, ESPACE_SIMON] : [commun];
+  if (role !== 'admin') return [commun];
+  return [commun, o.marketing === true ? { ...ESPACE_SIMON, entrees: [...ESPACE_SIMON.entrees, ENTREE_MARKETING] } : ESPACE_SIMON];
 }
