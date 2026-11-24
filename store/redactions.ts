@@ -6,7 +6,7 @@
 // Aucun texte de cliente : la ligne garde des codes ; un gabarit seulement s'il a tout passé, et la base le refuse s'il porte une donnée personnelle.
 import { and, asc, eq, inArray, isNull, lt, ne, sql } from 'drizzle-orm';
 import { controlerCorrection, deciderNaissance, empreinteGabarit, ficheApprise } from '../core/redaction.ts';
-import type { Acte, Apprentissage, DepotRedaction, EtatAppris, LigneRedaction, ModeleAppris, Socle } from '../core/redaction.ts';
+import type { Acte, Apprentissage, DepotFait, DepotRedaction, EtatAppris, LigneRedaction, ModeleAppris, Socle } from '../core/redaction.ts';
 import { VERSION_REDACTION } from '../core/redaction.ts';
 import {
   CLE_APPRIS_ACTIFS, CLE_APPRIS_MAX, CLE_REDACTION_ENVOI, CLE_REDACTION_MAX_JOUR, CLE_REDACTION_OMBRE, CLES_REDACTION, apprisActifsDeValeur, apprisMaxDeValeur,
@@ -45,13 +45,19 @@ export async function appelsRedactionDuJour(db: Pick<Db, 'execute'>, maintenant:
 }
 
 // Ligne de la simulation (rien si elle existe : `deja_simulee`), puis naissance sous verrou de l'intention, dans une seule transaction.
-export async function deposerRedaction(db: Db, l: LigneRedaction, apprendre: Apprentissage | null): Promise<string | null> {
+// Rend la naissance et l'id du modèle lié (créé, renforcé, ou déjà lié à la simulation rejouée : `deja_simulee`) ; null sans apprentissage.
+export async function deposerRedaction(db: Db, l: LigneRedaction, apprendre: Apprentissage | null): Promise<DepotFait | null> {
   return db.transaction(async (tx) => {
     const [ligne] = await tx.insert(redactions).values({
       filId: l.simulation.filId, rang: l.simulation.rang, versionOmbre: l.simulation.versionOmbre, intention: l.intention, issue: l.issue, regles: l.regles,
       acte: l.acte, faitsCites: l.faitsCites, gabarit: l.issue === 'ok' ? l.gabarit : null, juge: l.juge, jugeCodes: l.jugeCodes, version: VERSION_REDACTION,
     }).onConflictDoNothing().returning({ id: redactions.id });
-    if (!ligne) return apprendre === null ? null : 'deja_simulee';
+    if (!ligne) {
+      if (apprendre === null) return null;
+      const [deja] = await tx.select({ id: redactions.modeleApprisId }).from(redactions)
+        .where(and(eq(redactions.filId, l.simulation.filId), eq(redactions.rang, l.simulation.rang), eq(redactions.versionOmbre, l.simulation.versionOmbre)));
+      return { naissance: 'deja_simulee', modeleId: deja?.id ?? null };
+    }
     if (apprendre === null) return null;
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`browx-sav:modele-appris:${apprendre.intention}`}))`);
     const existants = await tx.select({ id: modelesAppris.id, intention: modelesAppris.intention, socle: modelesAppris.socle, gabarit: modelesAppris.gabarit, etat: modelesAppris.etat })
@@ -70,7 +76,7 @@ export async function deposerRedaction(db: Db, l: LigneRedaction, apprendre: App
       id = m!.id;
     }
     await tx.update(redactions).set({ naissance: n.type, ...(id === null ? {} : { modeleApprisId: id }) }).where(eq(redactions.id, ligne.id));
-    return n.type;
+    return { naissance: n.type, modeleId: id };
   });
 }
 

@@ -98,9 +98,12 @@ describe('migration 0062 et dépôt réel sur base jetable', { skip: URL_BASE ? 
   });
 
   it('dépôt : une ligne par simulation ; naissance active ; même gabarit ou proche : renforcé ; une 6e intention pleine : plafond ; coupé : jamais recréé', async () => {
-    assert.equal(await deposerRedaction(base.db, ligne(), apprendre()), 'creer');
-    assert.equal(await deposerRedaction(base.db, ligne(), apprendre()), 'deja_simulee', 'la même simulation n\'écrit rien de plus');
-    assert.equal(await deposerRedaction(base.db, ligne({ simulation: { filId: 'f2', rang: 1, versionOmbre: 'routeur-ombre' }, gabarit: G_PROCHE }), apprendre(G_PROCHE)), 'renforcer');
+    // Plafond réglé à 5 pour ce test (défaut 20 depuis VOIEC-GARDES-REF7, 2026-11-24).
+    await base.sql`insert into parametres (cle, valeur) values ('modeles_appris_max', '5')`;
+    assert.deepEqual(await deposerRedaction(base.db, ligne(), apprendre()), { naissance: 'creer', modeleId: 1 });
+    // Simulation rejouée : rien de plus n'est écrit, l'id du modèle déjà lié est rendu (la simulation garde sa réponse A1).
+    assert.deepEqual(await deposerRedaction(base.db, ligne(), apprendre()), { naissance: 'deja_simulee', modeleId: 1 }, 'la même simulation n\'écrit rien de plus');
+    assert.deepEqual(await deposerRedaction(base.db, ligne({ simulation: { filId: 'f2', rang: 1, versionOmbre: 'routeur-ombre' }, gabarit: G_PROCHE }), apprendre(G_PROCHE)), { naissance: 'renforcer', modeleId: 1 });
     const [m] = await base.sql`select etat, occurrences, reemplois, version from modeles_appris`;
     assert.deepEqual({ ...m }, { etat: 'actif', occurrences: 2, reemplois: 0, version: 1 });
     assert.deepEqual((await base.sql`select naissance, modele_appris_id from redactions order by id`).map((r) => [r.naissance, r.modele_appris_id]), [['creer', 1], ['renforcer', 1]]);
@@ -111,14 +114,14 @@ describe('migration 0062 et dépôt réel sur base jetable', { skip: URL_BASE ? 
     const issues: (string | null)[] = [];
     for (const [i, sujet] of distincts.entries()) {
       const g = `Bonjour {prenom},\n\nPour les ${sujet}, toutes les informations utiles sont réunies sur une page dédiée de notre site.`;
-      issues.push(await deposerRedaction(base.db, ligne({ simulation: { filId: `p${i}`, rang: 1, versionOmbre: 'v' }, gabarit: g }), apprendre(g)));
+      issues.push((await deposerRedaction(base.db, ligne({ simulation: { filId: `p${i}`, rang: 1, versionOmbre: 'v' }, gabarit: g }), apprendre(g)))?.naissance ?? null);
     }
     assert.deepEqual(issues, ['creer', 'creer', 'creer', 'creer', 'plafond']);
     assert.equal((await listerAppris(base.db)).length, 5);
     // Couper : le moteur ne le lit plus, un gabarit identique n'est pas recréé et ne compte plus dans le plafond.
     await couperAppris(base.db, { id: 1, auteur: 'myriam@exemple.test' });
     await assert.rejects(couperAppris(base.db, { id: 1, auteur: 'myriam@exemple.test' }), RefusAppris);
-    assert.equal(await deposerRedaction(base.db, ligne({ simulation: { filId: 'c1', rang: 1, versionOmbre: 'v' } }), apprendre()), 'coupe');
+    assert.deepEqual(await deposerRedaction(base.db, ligne({ simulation: { filId: 'c1', rang: 1, versionOmbre: 'v' } }), apprendre()), { naissance: 'coupe', modeleId: null });
     assert.deepEqual((await fichesApprises(base.db)).map((f) => f.code), ['A2', 'A3', 'A4', 'A5']);
     assert.equal(await reemploiAppris(base.db, 1), false, 'un modèle coupé ne compte aucun réemploi');
     assert.equal(await reemploiAppris(base.db, 2), true);
@@ -138,9 +141,9 @@ describe('migration 0062 et dépôt réel sur base jetable', { skip: URL_BASE ? 
   });
 
   it('réglages : absents = ombre active, envoi fermé, 5000 par jour (PLAFONDS-LEVES, 2026-11-24 ; 30 avant) ; seul « non » coupe ; valeur illisible : lève', async () => {
-    assert.deepEqual(await lireReglagesRedaction(base.db), { ombre: true, envoi: 'ombre', maxJour: 5000, apprisActifs: true, apprisMax: 5 });
+    assert.deepEqual(await lireReglagesRedaction(base.db), { ombre: true, envoi: 'ombre', maxJour: 5000, apprisActifs: true, apprisMax: 20 });
     await base.sql`insert into parametres (cle, valeur) values ('redaction_ombre_active', 'non'), ('redaction_max_jour', '5')`;
-    assert.deepEqual(await lireReglagesRedaction(base.db), { ombre: false, envoi: 'ombre', maxJour: 5, apprisActifs: true, apprisMax: 5 });
+    assert.deepEqual(await lireReglagesRedaction(base.db), { ombre: false, envoi: 'ombre', maxJour: 5, apprisActifs: true, apprisMax: 20 });
     await base.sql`insert into parametres (cle, valeur) values ('redaction_envoi', 'peut-etre')`;
     await assert.rejects(lireReglagesRedaction(base.db), /redaction_envoi/);
   });

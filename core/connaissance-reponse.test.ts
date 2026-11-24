@@ -49,9 +49,7 @@ describe('réponse par la base : admissibilité (§5.0, sans routeur)', () => {
     const cas: [Partial<EntreeAdmissibilite>, string][] = [
       [{ codeMessage: 'T1' }, 'motif'],
       [{ chemin: 'passage', codeMessage: null, motif: 'intention_autre_sav_sans_flux' }, 'motif'],
-      // Ombre (2026-11-24) : exception sans modèle dont le motif est dans MOTIFS_BASE_OMBRE ; argent ou réclamation, ou modèle du routeur : refusé.
-      [{ chemin: 'ombre', codeMessage: null, motif: 'intention_retractation_sans_flux' }, 'motif'],
-      [{ chemin: 'ombre', codeMessage: null, motif: 'intention_livre_non_recu_sans_flux' }, 'motif'],
+      // Ombre : un modèle du routeur (autre que T15) reste refusé ; les motifs sans modèle sont ouverts (VOIEC-GARDES-REF7, test suivant).
       [{ chemin: 'ombre', codeMessage: 'T6', motif: 'intention_autre_sav_sans_flux' }, 'motif'],
       [{ urgente: true }, 'urgence'],
       [{ texte: 'Bonjour, le produit reçu est cassé, que faire ?' }, 'defaut'],
@@ -68,6 +66,29 @@ describe('réponse par la base : admissibilité (§5.0, sans routeur)', () => {
       [{ chemin: 'passage', premierMessage: undefined }, 'pas_premier_message'],
     ];
     for (const [f, attendu] of cas) assert.equal(admissibleBase(base(f)), attendu, JSON.stringify(f));
+  });
+
+  // VOIEC-GARDES-REF7 (rejeu ref7 : `base_inadmissible_motif` 150, une seule réponse) : en ombre, toute exception sans modèle est admise (le motif est
+  // compté), et les prudences sont levées et comptées ; santé, cas sensibles, devise et exclusion dure ferment. Hors ombre, rien ne change (test ci-dessus).
+  it('ombre : motifs sans modèle et prudences levés, chacun compté ; santé, sensible et exclusion dure fermés', () => {
+    const ombre = (f: Partial<EntreeAdmissibilite>) => { const l: string[] = []; return [admissibleBase(base({ chemin: 'ombre', codeMessage: null, ...f }), l), l] as const; };
+    for (const [f, levee] of [
+      [{ motif: 'intention_retractation_sans_flux' }, 'motif_intention_retractation_sans_flux'],
+      [{ motif: 'mixed' }, 'motif_mixed'],
+      [{ urgente: true }, 'urgence'],
+      [{ texte: 'Bonjour, le produit reçu est cassé, que faire ?' }, 'defaut'],
+      [{ texte: 'Bonjour, je souhaite un remboursement du kit ?' }, 'remboursement'],
+      [{ texte: 'Bonjour, combien de poses ? Et quelle durée ?' }, 'plusieurs_questions'],
+      [{ texte: 'Bonjour, le kit 123456 permet combien de poses ?' }, 'commande_citee'],
+    ] as [Partial<EntreeAdmissibilite>, string][]) {
+      const [r, l] = ombre(f);
+      assert.equal(r, 'ok', JSON.stringify(f));
+      assert.ok(l.includes(levee), `${JSON.stringify(f)} ${JSON.stringify(l)}`);
+    }
+    assert.equal(ombre({ texte: 'Bonjour, j’ai une allergie après la pose, que faire ?' })[0], 'sante');
+    assert.equal(ombre({ texte: 'Bonjour, peut-on utiliser le kit enceinte ?' })[0], 'sensible');
+    assert.equal(ombre({ dure: 'texte_masque' })[0], 'dure_texte_masque');
+    assert.equal(ombre({ dure: 'reclamation' })[0], 'dure_reclamation');
   });
 });
 

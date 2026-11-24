@@ -210,6 +210,8 @@ export interface ContexteOmbre {
   etatPrecedent?: EtatSimule | null;
   // Lot R1 : fils dont la base de connaissance a proposé une réponse à ce rang (crochet `connaissance` d'executerPassage, appelé avant la décision).
   baseRepondue?: Set<string>;
+  // VOIEC-GARDES-REF7 : fils dont la voie C a fait naître (ou renforcé) un modèle appris à ce rang, et son code (A<id>).
+  voieCRepondue?: ReadonlyMap<string, string>;
   // Lot R3 (migration 0068) : faits masqués à la date du message lus par la décision de ce rang (rempli par les sources à la date avant l'écriture), écrits
   // en codes sur la simulation. Absent (doublure) : colonne non écrite.
   faitsMasques?: ReadonlySet<CodeMasque>;
@@ -282,7 +284,12 @@ export function stockageOmbre(e: EcrivainOmbre, c: ContexteOmbre): Stockage {
       // base de connaissance (envoi BASE) et le geste préparé simulé ; un choix du moteur ou du recours n'est donc plus un rang muet.
       const geste = gesteDeRang(d.entree, d.sortie, d.A?.intention ?? null, d.B?.intention ?? null);
       const g = e.creerGesteSimule === undefined ? null : geste;
-      const etatApres = etatApresRang(c.etatPrecedent ?? null, d.sortie, messageLe ?? c.maintenant ?? new Date(), c.echeances, {
+      // VOIEC-GARDES-REF7 (2026-11-24) : une exception à laquelle la base (réponse `BASE`) ou la voie C (modèle appris `A<id>` né ou renforcé) a répondu
+      // est simulée comme cette réponse : route CIBLE `modele_brow_x` et son code (le comparateur la juge comme une réponse, plus comme « bloqué »).
+      // La route du jour reste l'exception, l'étape et le motif restent ceux de la chaîne ; rien ne part.
+      const reponseSimulee = d.sortie.route !== 'exception' ? null : c.voieCRepondue?.get(d.filId) ?? (c.baseRepondue?.has(d.filId) === true ? 'BASE' : null);
+      const vue: Sortie = reponseSimulee === null ? d.sortie : { ...d.sortie, route: 'modele_brow_x', codeMessage: reponseSimulee as Sortie['codeMessage'] };
+      const etatApres = etatApresRang(c.etatPrecedent ?? null, vue, messageLe ?? c.maintenant ?? new Date(), c.echeances, {
         projection: 'cible', base: c.baseRepondue?.has(d.filId) === true, geste: geste?.type ?? null,
       });
       // Lot R3 : exclusion dure lue sur une exception (en ombre : fil_humain n'en est pas une), écrite en code ; le comparateur la compte à part (mis de côté).
@@ -291,7 +298,7 @@ export function stockageOmbre(e: EcrivainOmbre, c: ContexteOmbre): Stockage {
       const simulee = await e.ecrireSimulation({
         decisionId: cible.decisionId, filId: d.filId, rang: c.rang.rang, rangsDuFil: c.rangsDuFil, messageGmail: d.messageGmail, messageLe,
         reponseEquipeGmailId: reponse.id, reponseEquipeLe: reponse.le, contexteEquipeRetire: c.rang.contexteEquipeRetire, versionOmbre: c.versionOmbre,
-        passageId: d.passageId, route: d.sortie.route, routeAujourdhui: d.sortie.routeAujourdhui, codeMessage: d.sortie.codeMessage, actions: d.sortie.actions,
+        passageId: d.passageId, route: vue.route, routeAujourdhui: d.sortie.routeAujourdhui, codeMessage: vue.codeMessage, actions: d.sortie.actions,
         urgente: d.sortie.urgente, motif: borne200(d.sortie.motif), regle: borne200(d.sortie.regle), flux: fluxDeDecision(d.sortie), intentionA: d.A?.intention ?? null,
         intentionB: d.B?.intention ?? null, numeroRetenu: diag.numeroRetenu, prenomPresent: d.sortie.prenom !== null, variante: d.sortie.variante,
         etape: borne200(diag.etape), signaux: codesBornes(diag.signaux), familles: codesBornes(diag.familles), identiteConfirmee: diag.identiteConfirmee,
@@ -359,7 +366,8 @@ export interface DepsOmbre extends EcrivainOmbre {
   // Voie C (Simon, 2026-11-23, core/redaction.ts) : rédaction d'un gabarit en ombre, quand le moteur n'a rien d'admissible ou passe. Réglage
   // `redaction_ombre_active` (absent : ouvert), plafond mensuel, rédactions du jour et `redaction_max_jour` lus une fois par exécution. Absente ou coupée :
   // aucun appel. Elle n'agit que moteur ouvert (ses étapes) ; ni elle ni les modèles appris n'entrent dans la version de l'ombre (limite nommée, tasks/todo.md).
-  redaction?(): Promise<{ ouvert: boolean; plafondMensuelAtteint: boolean; appelsJour: number; plafondJour: number; purgees?: number }>;
+  // `apprisActifs` = false (`modeles_appris_actifs` = non) : la réponse née de la voie C n'est pas portée par la simulation (absent = portée).
+  redaction?(): Promise<{ ouvert: boolean; plafondMensuelAtteint: boolean; appelsJour: number; plafondJour: number; purgees?: number; apprisActifs?: boolean }>;
   depotRedaction?(passageId: number): DepotRedaction;
   // Moteur en dernier recours (lot 1, core/recours.ts) : `recours_actif` (absent = ouvert), `recours_max_jour`, `recours_motifs`, plafond mensuel et appels du
   // jour (usage `recours`) lus une fois par exécution. Absent ou coupé : aucun recours passé à executerPassage, version inchangée. Chaque appel écrit sa
@@ -619,10 +627,11 @@ async function executerOmbreVerrouillee(d: DepsOmbre, o: OptionsResolues, sortie
         }
         const faitsLus = new Map<string, boolean>();
         const baseRepondue = new Set<string>();
+        const voieCRepondue = new Map<string, string>(); // fil → code du modèle appris (A<id>) né ou renforcé à ce rang par la voie C
         // Lot R1 : faits lus « à la date » du dernier message de la cliente de ce rang (core/faits-a-la-date.ts) ; les faits masqués sont comptés par code et,
         // lot R3, écrits sur la simulation (le set est rempli par les lectures, avant l'écriture de la ligne).
         const masques = new Set<CodeMasque>();
-        const stockage = stockageOmbre(d, { cibles: [cible], versionOmbre, source: o.source, reponses, rang, rangsDuFil: rangs.length, ecrites, etatPrecedent: precedent, etatsSimules: etats, faitsLus, maintenant, baseRepondue, faitsMasques: masques,
+        const stockage = stockageOmbre(d, { cibles: [cible], versionOmbre, source: o.source, reponses, rang, rangsDuFil: rangs.length, ecrites, etatPrecedent: precedent, etatsSimules: etats, faitsLus, maintenant, baseRepondue, voieCRepondue, faitsMasques: masques,
           echeances: { relanceValidee: (code) => moteurLu?.valides.has(code) === true, garde: true, ...(delais === undefined ? {} : { delais }), refus }, fiche, geste,
           ...(base.montantsDeCommande === undefined ? {} : { montants: { lire: base.montantsDeCommande, budget: budgetMontants, compter: compterMontants } }) });
         const t = new Date(Math.max(...rang.fil.messages.map((m) => m.date)));
@@ -640,12 +649,17 @@ async function executerOmbreVerrouillee(d: DepsOmbre, o: OptionsResolues, sortie
           },
           ...(compteurDeBase === null || clientBase === undefined ? {} : {
             // Rend vrai quand la base a proposé une réponse (issue `ok`) : préséance base, recours, voie C (jobs/passage.ts).
-            connaissance: async (c: { filId: string; sortie: Readonly<Sortie>; message: { objet: string; texte: string }; noms: string[] }) => {
+            connaissance: async (c: { filId: string; sortie: Readonly<Sortie>; entree?: Readonly<Entree>; message: { objet: string; texte: string }; noms: string[] }) => {
+              const texte = stripQuoted(c.message.texte);
+              // VOIEC-GARDES-REF7 : fermetures réelles de la base en ombre (le motif n'en est plus une) : exclusion dure, dossier Futurlog déjà ouvert.
+              // Sans entrée (doublure d'avant le lot) : aucune fermeture supposée, mais aucune ouverture non plus (`dure_sans_entree`).
+              const dure = c.entree === undefined ? 'sans_entree' : exclusionDure({ entree: c.entree, sortie: c.sortie, texte, ombre: true })
+                ?? (c.entree.fil.dossier !== null || c.entree.fil.dossierDejaTicket || c.entree.fil.numeroDossier !== null ? 'reclamation' : null);
               const issue = await traiterParLaBase(d.depotBase!(passageId), clientBase, {
                 chemin: 'ombre', jeu: 'confirme', message: c.message, noms: c.noms,
                 admissibilite: {
                   chemin: 'ombre', codeMessage: c.sortie.codeMessage ?? null, motif: c.sortie.motif, urgente: c.sortie.urgente,
-                  etape: c.sortie.diagnostic.etape ?? null, reprise: c.sortie.diagnostic.reprise !== undefined, texte: stripQuoted(c.message.texte),
+                  etape: c.sortie.diagnostic.etape ?? null, reprise: c.sortie.diagnostic.reprise !== undefined, texte, dure,
                 },
                 simulation: { filId: c.filId, rang: rang.rang, versionOmbre },
               }, compteurDeBase, compterBase);
@@ -662,7 +676,7 @@ async function executerOmbreVerrouillee(d: DepsOmbre, o: OptionsResolues, sortie
               }, compteurDeRedaction, (cle) => {
                 compterBase(cle);
                 if (cle === 'redaction_naissance_creer' && moteurLu !== undefined && !fluxVoieCCoupe) apprisPerimes = true;
-              });
+              }, { repondu: (code) => { if (redactionLue?.apprisActifs !== false) voieCRepondue.set(c.filId, code); } });
             },
           }),
           ...(moteurLu === undefined ? {} : {
@@ -785,7 +799,7 @@ export function depsReelles(base: Base, boite: string, sources: () => Promise<So
       const purgees = await purgerRedactions(db, new Date()).catch(() => -1);
       if (!r.ombre) return { ouvert: false, plafondMensuelAtteint: true, appelsJour: 0, plafondJour: r.maxJour, purgees };
       const atteint = await lireCouts(db, new Date()).then((c) => c.etat === 'atteint', () => true);
-      return { ouvert: true, plafondMensuelAtteint: atteint, appelsJour: atteint ? 0 : await appelsRedactionDuJour(db, new Date()), plafondJour: r.maxJour, purgees };
+      return { ouvert: true, plafondMensuelAtteint: atteint, appelsJour: atteint ? 0 : await appelsRedactionDuJour(db, new Date()), plafondJour: r.maxJour, purgees, apprisActifs: r.apprisActifs };
     },
     depotRedaction: (passageId) => depotRedaction(db, (usage, modele, jetons) => enregistrerAppel(db, { usage, modele, jetons, passageId })),
     // `modeles_appris_actifs` = non : aucun modèle appris au catalogue (réglage relu à chaque exécution).

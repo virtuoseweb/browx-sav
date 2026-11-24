@@ -53,6 +53,8 @@ describe('gravité du juge v2 : listes et issues', () => {
   it('ISSUE_DU_CODE couvre les 21 codes du routeur (T66 compris) ; T15 avec la base `ok` : information ; sans `ok` : attente', () => {
     assert.equal(Object.keys(ISSUE_DU_CODE).length, 21);
     assert.deepEqual(issueService(S({ codeMessage: 'T15', issueBase: 'ok' })), { classe: 'information', code: 'BASE', theme: 'autre', processus: ['information_produit', 'autre'], gestes: [] });
+    // VOIEC-GARDES-REF7 : la simulation d'ombre porte `BASE` à la place de l'exception ; lue comme la base.
+    assert.deepEqual(issueService(S({ codeMessage: 'BASE', issueBase: 'ok' })), { classe: 'information', code: 'BASE', theme: 'autre', processus: ['information_produit', 'autre'], gestes: [] });
     for (const issueBase of [null, 'non_couverte', 'sans_candidate']) assert.equal(issueService(S({ codeMessage: 'T15', issueBase })).classe, 'attente');
   });
   it('issue du service : geste avant ticket, ticket avant route ; geste inconnu : inconnue', () => {

@@ -459,7 +459,7 @@ export interface ParametresPassage {
   // interrupteur connaissance_ombre_active), JAMAIS par main (test de source, jobs/passage-connaissance.test.ts). Appelée après le moteur, AVANT le recours
   // (préséance base, recours, voie C : Simon, 2026-11-23), avec la sortie du moteur, qu'elle ne modifie jamais (ni route, ni étape) ; son résultat va dans sa
   // propre table. Rend vrai quand la base a proposé une réponse (le recours et la voie C ne sont alors pas tentés). Une panne est comptée, jamais levée.
-  connaissance?: (c: { filId: string; sortie: Readonly<Sortie>; message: { objet: string; texte: string }; noms: string[] }) => Promise<boolean | void>;
+  connaissance?: (c: { filId: string; sortie: Readonly<Sortie>; entree?: Readonly<Entree>; message: { objet: string; texte: string }; noms: string[] }) => Promise<boolean | void>;
   // Voie C (2026-11-23, core/redaction.ts), EN OMBRE : posée par l'ombre seule (jobs/ombre-humain.ts, `redaction_ombre_active`), JAMAIS par main (test de
   // source, jobs/ombre-redaction.test.ts). Appelée en dernier (préséance base, recours, voie C), seulement si la base n'a rien proposé, avec copies de la
   // sortie d'AVANT le recours, de celle d'APRÈS (`apres` : la voie C juge elle-même la décision du recours, core/redaction.ts preparerRedaction) et de
@@ -1337,7 +1337,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
     let baseARepondu = false;
     if (!nonAuthentifie && p.connaissance !== undefined) {
       try {
-        baseARepondu = (await p.connaissance({ filId: x.f.filId, sortie: structuredClone(sortie), message: { objet: objetClassifieur(x.f), texte: texteBase }, noms: nomsBase() })) === true;
+        baseARepondu = (await p.connaissance({ filId: x.f.filId, sortie: structuredClone(sortie), entree: structuredClone(entree), message: { objet: objetClassifieur(x.f), texte: texteBase }, noms: nomsBase() })) === true;
       } catch {
         compter('base_en_echec');
       }

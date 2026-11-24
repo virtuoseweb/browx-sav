@@ -377,10 +377,13 @@ describe('argent nommé ou demandé : aucune exclusion dure, une liste sur les f
     assert.equal(argentConditionnelSeul(entree, `${SUIVI} Je demanderai un remboursement.`), false);
     assert.equal(argentConditionnelSeul(entree, liberes[0]!), true);
   });
-  it('voie C : elle ferme le texte libéré (levée du constat) ; sans levée, le remboursement est levé et compté depuis les signalements (2026-11-24)', () => {
+  // Réécrit (VOIEC-GARDES-REF7, 2026-11-24) : la levée du constat ne ferme plus la voie C, elle est comptée `levee_routeur` (avant : `piece_ou_levee`).
+  it('voie C : le texte libéré (levée du constat) est ouvert et compté ; sans levée, le remboursement est levé et compté depuis les signalements (2026-11-24)', () => {
     const { entree, sortie } = cas(liberes[0]!, suivi({ entree: (e) => { e.objet = 'Question'; } }));
     const s: Sortie = { ...sortie, diagnostic: { ...sortie.diagnostic, etape: 'moteur_aucun_admissible', reprise: sortie.diagnostic.constatRecours! } };
-    assert.equal(exclusionRedaction({ sortie: s, entree, texte: liberes[0]! }), 'piece_ou_levee');
+    const l1: string[] = [];
+    assert.equal(exclusionRedaction({ sortie: s, entree, texte: liberes[0]!, levees: l1 }), null);
+    assert.ok(l1.includes('levee_routeur'), JSON.stringify(l1));
     const { levee: _l, codeTable: _c, ...sansLevee } = sortie.diagnostic.constatRecours!;
     // Faits d'avant la levée (mot d'argent lu) : la voie C ne ferme plus, la levée `remboursement` est comptée.
     const s2: Sortie = { ...s, diagnostic: { ...s.diagnostic, reprise: { ...sansLevee, remboursement: true } } };
@@ -528,11 +531,15 @@ describe('pièce non demandée lue sans objet : le recours reste ouvert, sous le
     assert.equal(exclusionDure({ entree: { ...entree, imagesEnLigneKo: [PIECE_EN_LIGNE_KO + 1] }, sortie, texte, ombre: true }), 'pieces_rattachees');
   });
 
-  it('la voie C garde son exclusion des pièces sur le même fil libéré', () => {
+  // Réécrit (VOIEC-GARDES-REF7, 2026-11-24) : une pièce lue neutre n'exclut plus la voie C (comptée `piece_neutre`) ; une pièce refusée à la lecture ferme toujours.
+  it('la voie C : pièce lue neutre ouverte et comptée, pièce refusée à la lecture toujours fermée, sur le même fil libéré', () => {
     const { entree, sortie } = cas(BOUTIQUE, avecPiece(lue([{}])));
     const commeReprise = { ...sortie, diagnostic: { ...sortie.diagnostic, etape: 'moteur_aucun_admissible', reprise: sortie.diagnostic.constatRecours } };
-    assert.notEqual(exclusionRedaction({ sortie: commeReprise, entree, texte: BOUTIQUE }), null);
-    assert.notEqual(exclusionRedaction({ sortie, entree, texte: BOUTIQUE }), null);
+    const l: string[] = [];
+    assert.equal(exclusionRedaction({ sortie: commeReprise, entree, texte: BOUTIQUE, levees: l }), null);
+    assert.ok(l.includes('piece_neutre'), JSON.stringify(l));
+    const refus = { ...entree, pieces: lue([{}], 'refus') };
+    assert.equal(exclusionRedaction({ sortie: commeReprise, entree: refus, texte: BOUTIQUE }), 'piece_ou_levee');
   });
 
   it('sans constat demandé (main) : aucune lecture demandée, la sortie d\'avant (exception de la pièce, sans constat)', () => {

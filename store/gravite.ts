@@ -83,7 +83,8 @@ export function issueService(s: ServiceLu): IssueService {
   if (tickets.length > 0) return { ...sans('reclamation'), gestes: ['ticket_transporteur'], processus: [...new Set(tickets.flatMap((t) => PROCESSUS_DU_TICKET[t]!))] };
   if (s.route === 'exception') return sans('laisser');
   if (s.route === 'aucune_action') return sans('rien');
-  if (s.codeMessage === 'T15' && s.issueBase === 'ok') return { classe: 'information', code: 'BASE', theme: 'autre', processus: ['information_produit', 'autre'], gestes: [] };
+  // `BASE` (VOIEC-GARDES-REF7, ombre) : réponse de la base simulée à la place d'une exception (jobs/ombre-humain.ts) ; lue comme la base à la place de T15.
+  if ((s.codeMessage === 'T15' || s.codeMessage === 'BASE') && s.issueBase === 'ok') return { classe: 'information', code: 'BASE', theme: 'autre', processus: ['information_produit', 'autre'], gestes: [] };
   const issue = s.codeMessage === null ? undefined : ISSUE_DU_CODE[s.codeMessage as CodeMessage] ?? issueDeFicheLevee(s.codeMessage);
   // Sans code connu (aucune route du routeur n'en sort aujourd'hui) : l'issue n'est pas lisible, la ligne reste non comparable.
   if (issue === undefined) return sans('inconnue');

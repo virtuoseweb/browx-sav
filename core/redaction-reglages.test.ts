@@ -24,13 +24,14 @@ describe('réglages de la voie C', () => {
     assert.deepEqual([null, '1', '30', '10000'].map(redactionMaxJourDeValeur), [5000, 1, 30, 10000]);
     for (const v of ['0', '10001', '05', 'trente', '-1']) assert.throws(() => redactionMaxJourDeValeur(v), /redaction_max_jour/, v);
   });
-  it('modèles appris : proposés par défaut (seul « non » les retire) ; 5 par sujet par défaut, 1 à 20', () => {
+  it('modèles appris : proposés par défaut (seul « non » les retire) ; 20 par sujet par défaut (5 avant le 2026-11-24), 1 à 20', () => {
     assert.deepEqual([null, 'oui', 'non', 'x'].map(apprisActifsDeValeur), [true, true, false, false]);
     assert.equal(DEFAUT_APPRIS_MAX, APPRIS_PAR_INTENTION_MAX);
-    assert.deepEqual([null, '1', '20'].map(apprisMaxDeValeur), [5, 1, 20]);
+    assert.deepEqual([null, '1', '20'].map(apprisMaxDeValeur), [20, 1, 20]);
     for (const v of ['0', '21', '05', 'cinq']) assert.throws(() => apprisMaxDeValeur(v), /modeles_appris_max/, v);
     assert.equal(sensDuChangement(CLE_APPRIS_ACTIFS, null, 'non'), 'arret');
-    assert.equal(sensDuChangement(CLE_APPRIS_MAX, null, '8'), 'depart');
+    assert.equal(sensDuChangement(CLE_APPRIS_MAX, null, '8'), 'arret', 'défaut 20 : passer à 8 baisse');
+    assert.equal(sensDuChangement(CLE_APPRIS_MAX, '5', '8'), 'depart');
   });
   it('clé d\'envoi copiée dans gestes-positions égale ; « envoi » protégé, « ombre » non', () => {
     assert.equal(G.CLE_REDACTION_ENVOI, CLE_REDACTION_ENVOI);

@@ -7,7 +7,7 @@
 //  - `redaction_max_jour` : rédactions par jour (Paris), 1 à 10000, défaut 5000 (PLAFONDS-LEVES, 2026-11-24 ; avant : 1 à 100, défaut 30) ; baisser : l'équipe ; monter : administration.
 //  - `modeles_appris_actifs` : absent ou `oui` = les modèles appris actifs entrent au catalogue du moteur de l'ombre ; `non` = aucun (valeur abîmée : aucun).
 //    Couper : l'équipe ; rouvrir : administration.
-//  - `modeles_appris_max` : modèles appris non coupés par sujet, 1 à 20, défaut 5 ; baisser : l'équipe ; monter : administration.
+//  - `modeles_appris_max` : modèles appris non coupés par sujet, 1 à 20, défaut 20 (avant le 2026-11-24 : 5) ; baisser : l'équipe ; monter : administration.
 // Flux (écran des flux) : la rédaction et les modèles appris suivent `marche_question_produit` (core/redaction.ts FLUX_REDACTION).
 export const CLE_REDACTION_OMBRE = 'redaction_ombre_active';
 export const CLE_REDACTION_ENVOI = 'redaction_envoi';
@@ -16,7 +16,7 @@ export const CLE_APPRIS_ACTIFS = 'modeles_appris_actifs';
 export const CLE_APPRIS_MAX = 'modeles_appris_max';
 export const CLES_REDACTION = [CLE_REDACTION_OMBRE, CLE_REDACTION_ENVOI, CLE_REDACTION_MAX_JOUR, CLE_APPRIS_ACTIFS, CLE_APPRIS_MAX] as const;
 export const DEFAUT_REDACTION_JOUR = 5000; // PLAFONDS-LEVES (2026-11-24, ancien : 30)
-export const DEFAUT_APPRIS_MAX = 5;
+export const DEFAUT_APPRIS_MAX = 20; // VOIEC-GARDES-REF7 (2026-11-24, « lever les plafonds ») : ancien 5
 export const POSITIONS_REDACTION_ENVOI = ['ombre', 'envoi'] as const;
 export type PositionRedactionEnvoi = (typeof POSITIONS_REDACTION_ENVOI)[number];
 

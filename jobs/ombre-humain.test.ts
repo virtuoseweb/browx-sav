@@ -931,7 +931,7 @@ describe('ombre : réponse tirée de la base de connaissance', () => {
     }
   });
 
-  it('ouverte : un appel, une ligne reponses_base liée à la simulation (fil, rang, version), coût rattaché au passage d\'ombre ; la simulation est identique à base coupée', async () => {
+  it('ouverte : un appel, une ligne reponses_base liée à la simulation (fil, rang, version), coût rattaché au passage d\'ombre ; la simulation porte la réponse BASE en route cible (VOIEC-GARDES-REF7), route du jour, motif et étape inchangés', async () => {
     const coupee = monter();
     await executerOmbre(coupee.f.deps, CHAINE);
     const m = monter({ base: { ouvert: true } });
@@ -949,8 +949,9 @@ describe('ombre : réponse tirée de la base de connaissance', () => {
     // Lot R1 : la réponse proposée par la base est portée au rang suivant (envoi BASE), jamais un rang muet.
     assert.deepEqual([m.f.simulations[0]!.etatSimule?.modeleDejaEnvoye, m.f.simulations[0]!.etatSimule?.messagesSortants], ['BASE', 1]);
     assert.deepEqual([coupee.f.simulations[0]!.etatSimule?.modeleDejaEnvoye, coupee.f.simulations[0]!.etatSimule?.messagesSortants], [null, 0]);
-    assert.deepEqual(m.f.simulations.map(resume), coupee.f.simulations.map(resume));
-    assert.deepEqual(m.f.simulations.map(resume), [['exception', 'exception', 'intention_autre_sav_sans_flux', null, 'moteur_passe']]);
+    // VOIEC-GARDES-REF7 (avant : simulation identique à base coupée, donc jugée « bloquée ») : route cible = la réponse BASE ; le reste ne change pas.
+    assert.deepEqual(coupee.f.simulations.map(resume), [['exception', 'exception', 'intention_autre_sav_sans_flux', null, 'moteur_passe']]);
+    assert.deepEqual(m.f.simulations.map(resume), [['modele_brow_x', 'exception', 'intention_autre_sav_sans_flux', 'BASE', 'moteur_passe']]);
     assert.deepEqual(m.f.lignes.map((x) => [x.route, x.motif]), coupee.f.lignes.map((x) => [x.route, x.motif]));
   });
 
@@ -1038,7 +1039,7 @@ describe('ombre : rédaction d\'un gabarit (voie C)', () => {
       const x = o.redaction;
       f.deps.redaction = async () => ({ ouvert: x.ouvert, plafondMensuelAtteint: x.atteint ?? false, appelsJour: x.appelsJour ?? 0, plafondJour: x.plafondJour ?? 30 });
       f.deps.depotRedaction = (passageId) => ({
-        deposer: async (l, a) => { lignes.push(l); naissances.push(a); return a === null ? null : 'creer'; },
+        deposer: async (l, a) => { lignes.push(l); naissances.push(a); return a === null ? null : { naissance: 'creer', modeleId: naissances.filter((x) => x !== null).length }; },
         enregistrerAppel: async (usage, _m, j) => { couts.push([`${usage}@${passageId}`, j.inputTokens]); return true; },
         reemploi: async (id) => { reemplois.push(id); return true; },
       });
@@ -1057,7 +1058,7 @@ describe('ombre : rédaction d\'un gabarit (voie C)', () => {
     }
   });
 
-  it('ouverte : rédacteur puis juge (aucun outil), ligne liée à la simulation, naissance demandée, coûts au passage d\'ombre ; simulation et version identiques à coupée', async () => {
+  it('ouverte : rédacteur puis juge (aucun outil), ligne liée à la simulation, naissance demandée, coûts au passage d\'ombre ; la simulation porte le modèle né A1 en route cible (VOIEC-GARDES-REF7), version et première lecture identiques à coupée', async () => {
     const coupee = monter({ redaction: { ouvert: false } });
     await executerOmbre(coupee.f.deps, CHAINE);
     const m = monter({ redaction: { ouvert: true } });
@@ -1072,9 +1073,12 @@ describe('ombre : rédaction d\'un gabarit (voie C)', () => {
     assert.deepEqual(m.naissances, [{ intention: 'autre_sav', acte: 'information', socle: 'sans_commande', gabarit: l.gabarit }]);
     assert.deepEqual(m.couts, [['redaction@41', 10], ['juge_redaction@41', 10]]);
     assert.deepEqual([r.comptes.redaction_issue_ok, r.comptes.redaction_naissance_creer], [1, 1]);
-    // Parité du routeur : la rédaction ne change ni la simulation, ni la ligne de première lecture, ni la version de l'ombre.
-    assert.deepEqual(m.f.simulations.map(resume), coupee.f.simulations.map(resume));
-    assert.deepEqual(m.f.simulations.map(resume), [['exception', 'exception', 'intention_autre_sav_sans_flux', null, 'moteur_passe']]);
+    // Parité du routeur : la rédaction ne change ni la ligne de première lecture, ni la version de l'ombre. VOIEC-GARDES-REF7 (avant : simulation
+    // identique à coupée) : la simulation porte le modèle né (A1) en route cible, envoi simulé A1 ; route du jour, motif et étape inchangés.
+    assert.deepEqual(coupee.f.simulations.map(resume), [['exception', 'exception', 'intention_autre_sav_sans_flux', null, 'moteur_passe']]);
+    assert.deepEqual(m.f.simulations.map(resume), [['modele_brow_x', 'exception', 'intention_autre_sav_sans_flux', 'A1', 'moteur_passe']]);
+    assert.deepEqual(m.f.simulations[0]!.etatSimule?.envois.map((e) => e.code), ['A1']);
+    assert.equal(r.comptes.redaction_reponse_simulee, 1);
     assert.deepEqual(m.f.lignes.map((x) => [x.route, x.motif, x.codeMessage]), coupee.f.lignes.map((x) => [x.route, x.motif, x.codeMessage]));
     assert.deepEqual(m.versions, coupee.versions);
   });
@@ -1651,6 +1655,56 @@ describe('route d\'ombre sur Postgres (depsReelles, vrai stockage)', { skip: URL
       await base.sql`truncate appels_ia, reponses_base, connaissance_versions, connaissance_entrees, connaissance_questions restart identity cascade`;
     }
   });
+  // VOIEC-GARDES-REF7 (rejeu ref7 : fiches générales candidates 10 fois sur 34 appels) : en ombre, les fiches de l'équipe ont GENERALES_OMBRE places
+  // réservées, cherchées par début de mot. Décor : 22 fiches Shopify en ligne qui citent « livrez » plusieurs fois saturent le classement plein texte
+  // (limite 8) ; « livrez » ne figure dans aucune fiche générale. Les deux fiches de livraison entrent quand même ; hors ombre, rien ne change.
+  it('fiches générales : places réservées en ombre par début de mot, face à des fiches Shopify qui saturent le classement', async () => {
+    await base.sql`truncate appels_ia, reponses_base, connaissance_versions, connaissance_entrees, connaissance_questions restart identity cascade`;
+    try {
+      await semerFichesGenerales(base.db, FICHES_GENERALES);
+      await base.sql`update connaissance_entrees set origine = 'fiche_shopify', produit_id = 1000 + id, empreinte_fiche = empreinte, produit_en_ligne = true, etat = 'verifiee', verifiee_par = 'equipe', verifiee_le = now(), cle_recherche = cle_recherche || ' livrez livrez livrez'
+        where question not like '%livraison%'`;
+      const depot = depotBase(base.db, async () => true);
+      const questions = async (ombre: boolean) => (await depot.candidates({ mots: ['livrez'], produitIds: [], jeu: 'confirme', ombre, limite: 8 })).map((c) => c.question);
+      const enOmbre = await questions(true);
+      assert.equal(enOmbre.length, 8, JSON.stringify(enOmbre));
+      for (const q of ['Quel est le délai de livraison d’une commande ?', 'Combien coûtent les frais de livraison ?']) assert.ok(enOmbre.includes(q), JSON.stringify(enOmbre));
+      assert.ok(!(await questions(false)).some((q) => q.includes('livraison')), 'hors ombre : ni place réservée ni fiche à vérifier');
+    } finally {
+      await base.sql`truncate appels_ia, reponses_base, connaissance_versions, connaissance_entrees, connaissance_questions restart identity cascade`;
+    }
+  });
+  // VOIEC-GARDES-REF7, de bout en bout sur le vrai stockage (depsReelles, fiches générales semées, vraies candidates, vrai reponses_base) : une question de
+  // livraison avant achat (motif hors de l'ancienne liste de l'ombre) reçoit la fiche « délai de livraison » ; la simulation porte BASE, la route du jour l'exception.
+  it('base élargie : question de livraison avant achat sur le vrai stockage, fiche générale citée, simulation BASE', async () => {
+    await base.sql`truncate appels_ia, reponses_base, connaissance_versions, connaissance_entrees, connaissance_questions restart identity cascade`;
+    try {
+      await semerFichesGenerales(base.db, FICHES_GENERALES);
+      const [fiche] = await base.sql`select id, reponse from connaissance_entrees where question = 'Quel est le délai de livraison d’une commande ?'`;
+      await decisionReelle('kl', 'kl-c1');
+      await base.sql`insert into parametres (cle, valeur) values ('ombre_humain_active', 'oui'), ('moteur_actif', 'oui'), ('connaissance_ombre_active', 'oui'), ('redaction_ombre_active', 'non')`;
+      const CITEL = 'quel est le délai de livraison';
+      const fil: FilGmail = { id: 'kl', messages: [{ ...msg({ id: 'kl-c1', texte: 'Bonjour, avant de commander, je voudrais savoir quel est le délai de livraison pour la Belgique ?', objet: 'Question' }), entetes: { 'message-id': '<kl-c1@exemple.test>', 'authentication-results': 'mx.google.com; dmarc=pass (p=NONE) header.from=exemple.test' } }, equipe('kl-e1')] };
+      let n = 0;
+      const src = sourcesFaux({ kl: fil }, () => ok({ ...nonRecu, intention: n++ % 2 === 0 ? 'autre_sav' : 'suivi_colis', passages: [CITEL] }));
+      const repondre = (brut: unknown) => ({ stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(brut) }], usage: { input_tokens: 10, output_tokens: 5 } });
+      src.sources.choisirModele = (message, liste) => choisirModele({ messages: { async create() { return repondre({ modele: 'passer_equipe', citations: [CITEL], confiance: 'haute' }); } } }, message, liste, { maxAttempts: 1, sleep: async () => {} });
+      src.sources.clientPieces = { messages: { async create() {
+        return repondre({ couverte: true, phrases: [{ contenu: fiche!.reponse, informations: [fiche!.id] }], question_reformulee: 'Délai de livraison ?', citations: [CITEL], confiance: 'haute' });
+      }, async countTokens() { return { input_tokens: 0 }; } } };
+      const r = await executerOmbre({ ...depsReelles(base, BOITE, async () => src.sources, () => {}), maintenant: () => MAINTENANT }, CHAINE);
+      assert.equal(r.issue, 'fait');
+      assert.equal(r.comptes.base_issue_ok, 1, JSON.stringify(r.comptes));
+      assert.equal(r.comptes.base_inadmissible_motif, undefined, JSON.stringify(r.comptes));
+      const lignes = await base.sql`select chemin, issue, simulee, entrees from reponses_base`;
+      assert.deepEqual(lignes.map((l) => [l.chemin, l.issue, l.simulee]), [['ombre', 'ok', true]]);
+      assert.ok((lignes[0]!.entrees as number[]).includes(fiche!.id), JSON.stringify(lignes[0]!.entrees));
+      const [s] = await base.sql`select route, code_message, route_aujourdhui from simulations`;
+      assert.deepEqual([s!.route, s!.code_message, s!.route_aujourdhui], ['modele_brow_x', 'BASE', 'exception']);
+    } finally {
+      await base.sql`truncate appels_ia, reponses_base, connaissance_versions, connaissance_entrees, connaissance_questions restart identity cascade`;
+    }
+  });
   // Voie C, de bout en bout sur le vrai stockage (depsReelles : réglage absent = rédaction active en ombre, vraies tables 0062, vrai traiterRedaction,
   // vrai dépôt) : moteur ouvert qui passe ; rédacteur puis juge doublés. Écrit redactions, modeles_appris et appels_ia, rien d'autre ; le modèle
   // né est actif et entre au catalogue du moteur à l'exécution suivante. Coupée (`non`) : aucun appel, aucune ligne.
@@ -1679,7 +1733,7 @@ describe('route d\'ombre sur Postgres (depsReelles, vrai stockage)', { skip: URL
       assert.deepEqual([r.comptes.redaction_issue_ok, r.comptes.redaction_naissance_creer], [1, 1]);
       assert.deepEqual(await etat(TABLES), avant, 'aucune autre table écrite (decisions, envois, fils, modeles_versions…)');
       const [po] = await base.sql`select passage_id, version_ombre, route_aujourdhui, code_message from simulations`;
-      assert.deepEqual([po!.route_aujourdhui, po!.code_message], ['exception', null], 'la simulation reste celle du routeur');
+      assert.deepEqual([po!.route_aujourdhui, po!.code_message], ['exception', 'A1'], 'route du jour : l’exception ; la simulation porte le modèle appris (VOIEC-GARDES-REF7)');
       const lignes = await base.sql`select fil_id, rang, version_ombre, issue, juge, naissance, modele_appris_id, gabarit from redactions`;
       assert.deepEqual(lignes.map((l) => [l.fil_id, l.rang, l.version_ombre, l.issue, l.juge, l.naissance, l.modele_appris_id]), [['w', 1, po!.version_ombre, 'ok', 'accepte', 'creer', 1]]);
       assert.match(lignes[0]!.gabarit as string, /^Bonjour \{prenom\},\n\nNos formations/);
@@ -2389,7 +2443,7 @@ describe('ombre : voie C après le recours, modèle appris réutilisé dans le m
     const reemplois: number[] = [];
     f.deps.redaction = async () => ({ ouvert: true, plafondMensuelAtteint: false, appelsJour: 0, plafondJour: 30 });
     f.deps.depotRedaction = () => ({
-      deposer: async (l, a) => { lignes.push(l); if (a === null) return null; nes.push({ id: nes.length + 1, a }); return 'creer'; },
+      deposer: async (l, a) => { lignes.push(l); if (a === null) return null; nes.push({ id: nes.length + 1, a }); return { naissance: 'creer', modeleId: nes.length }; },
       enregistrerAppel: async () => true,
       reemploi: async (id) => { reemplois.push(id); return true; },
     });
@@ -2428,7 +2482,8 @@ describe('ombre : voie C après le recours, modèle appris réutilisé dans le m
     assert.equal(r.comptes.moteur_choix, 1);
     assert.equal(r.comptes.redaction_reemploi, 1);
     assert.deepEqual(m.reemplois, [1]);
-    assert.deepEqual(etapes(m.f), [['v1', 'divergence_ab', 'recours_equipe', null], ['v2', 'modele_appris', 'moteur_choix', 'A1']]);
+    // VOIEC-GARDES-REF7 : le fil 1 porte la réponse A1 née de sa voie C (avant : null, l'exception laissée à l'équipe).
+    assert.deepEqual(etapes(m.f), [['v1', 'divergence_ab', 'recours_equipe', 'A1'], ['v2', 'modele_appris', 'moteur_choix', 'A1']]);
     // Route du jour : toujours l'exception (ombre seulement).
     assert.equal(r.comptes.aujourdhui_exception, 2);
   });
@@ -2605,5 +2660,165 @@ describe('ombre : plainte, menace, paiement contesté et montant cités reçoive
     assert.equal(r.comptes.recours_exclu_sante, 1, JSON.stringify(r.comptes));
     assert.deepEqual(j.appels, []);
     assert.deepEqual(envoyes(j.f), [[]]);
+  });
+});
+
+// VOIEC-GARDES-REF7 (Simon, 2026-11-24 : « Il y a trop de blocage qui empêche le service de bien tourner » ; rejeu ref7 : voie C ouverte 144 fois, presque
+// aucun gabarit né ; base : une seule réponse). Vrai executerOmbre, vrai executerPassage, vrai routeur, vrai moteur, vrai recours (deciderRecours), vraie
+// base (traiterParLaBase), vraie voie C (traiterRedaction : exclusions, contrôles, juge) ; seuls Gmail, Shopify, Futurlog, les classifieurs et le client
+// Claude sont doublés, plus le dépôt des tables de la voie C et de la base (modèles nés tenus comme la table). Chaque cas : un gabarit NAÎT et la
+// simulation porte la réponse (route cible), la route du jour reste l'exception. Avant le lot, chaque cas rendait l'exception (code entre parenthèses).
+describe('ombre : VOIEC-GARDES-REF7, gardes ouvertes et base élargie, la simulation porte la réponse', () => {
+  const AUTH = { 'authentication-results': 'mx.google.com; dmarc=pass (p=NONE) header.from=exemple.test' };
+  const json = (brut: unknown) => ({ stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(brut) }], usage: { input_tokens: 10, output_tokens: 5 } });
+  const JUGE = { repond: 'toute', affirmation_non_etayee: false, consigne_suivie: false, hors_perimetre: false };
+  const ACCUSE = 'Nous avons bien reçu votre message. L’équipe vérifie votre demande ; pour la retrouver plus vite, merci de nous indiquer le numéro de commande.';
+  const codesPiece = { type_piece: 'capture_ecran', produit_visible: false, instruction_detectee: false, defaut_visible: 'non', etiquette_lisible: 'sans_objet',
+    code_barres_concorde: 'sans_objet', attestation_formulaire: 'sans_objet', attestation_remplie: 'sans_objet', attestation_signee: 'sans_objet', nom_concordant: 'sans_objet' };
+  type Piece = NonNullable<MessageGmail['pieces']>[number];
+  const JOINTE: Piece = { cle: '2', nom: 'Capture_Canari.png', type: 'image/png', taille: 90_000, attachmentId: 'ANGjdJ_jointe', enLigne: false, emailJoint: false };
+  function jouer(o: {
+    texte: string; cite: string; a?: Partial<SortieClassifieur>; b?: Partial<SortieClassifieur>; de?: string; pieces?: Piece[];
+    base?: CandidateBase[]; baseCouverte?: boolean; corps?: string; recours?: boolean;
+  }) {
+    const fil: FilGmail = { id: 'g', messages: [{
+      ...msg({ id: 'g-c1', texte: o.texte, objet: 'Question', ...(o.de === undefined ? {} : { de: o.de }) }), entetes: { 'message-id': '<g-c1@exemple.test>', ...AUTH },
+      ...(o.pieces === undefined ? {} : { piecesJointes: o.pieces.some((p) => !p.enLigne), pieces: o.pieces }),
+    }, equipe('g-e1')] };
+    const f = faux([cible('g')], { g: fil });
+    f.src.sources.classifierA = async () => ok({ ...nonRecu, intention: 'autre_sav', passages: [o.cite], ...o.a });
+    f.src.sources.classifierB = async () => ok({ ...nonRecu, intention: 'autre_sav', passages: [o.cite], ...o.b });
+    f.src.sources.choisirModele = (message, liste) => choisirModele({ messages: { async create() { return json({ modele: 'passer_equipe', citations: [o.cite], confiance: 'haute' }); } } } as never, message, liste, { maxAttempts: 1, sleep: async () => {} });
+    f.deps.moteur = async () => ({ ouvert: true, valides: new Set<string>(), plafondMensuelAtteint: false });
+    f.deps.ecrireAppelMoteur = async () => true;
+    const appelsRecours: unknown[] = [];
+    if (o.recours !== false) {
+      f.src.sources.choisirRecours = choisirRecours({ messages: { async create() { appelsRecours.push(1); return json({ decision: 'equipe', codes: [], action: 'aucune', raison_equipe: 'hors_catalogue', citations: [o.cite], confiance: 'haute' }); } } } as never, { maxAttempts: 1, sleep: async () => {} });
+      f.deps.recours = async () => ({ ouvert: true, maxJour: 60, motifs: [], plafondMensuelAtteint: false, appelsJour: 0 });
+    }
+    // Client Claude du service : lecture des pièces (Haiku), base, rédacteur, juge ; la réponse suit le modèle et la consigne demandés.
+    const appelsClaude: string[] = [];
+    const contenus: string[] = [];
+    f.src.sources.clientPieces = { messages: { async create(p: { model: string; system?: unknown; messages?: unknown }) {
+      const systeme = JSON.stringify(p.system ?? '');
+      const sorte = p.model === 'claude-opus-5-5' ? 'juge' : p.model === MODELE_PIECES_RECOURS ? 'piece' : /bloc <base>/.test(systeme) ? 'base' : 'redaction';
+      appelsClaude.push(sorte);
+      contenus.push(JSON.stringify(p.messages ?? ''));
+      if (sorte === 'juge') return json(JUGE);
+      if (sorte === 'piece') return { ...json(codesPiece), usage: { input_tokens: 900, output_tokens: 40 } };
+      if (sorte === 'base' && o.baseCouverte === false) return json({ couverte: false, phrases: [], question_reformulee: 'Question générale', citations: [o.cite], confiance: 'haute' });
+      if (sorte === 'base') return json({ couverte: true, phrases: [{ contenu: o.base?.[0]?.reponse ?? 'x', informations: [o.base?.[0]?.id ?? 0] }], question_reformulee: 'Question générale', citations: [o.cite], confiance: 'haute' });
+      return json({ couverte: true, corps: o.corps ?? ACCUSE, acte: 'information', faits_cites: [], confiance: 'haute' });
+    }, async countTokens() { return { input_tokens: 1 }; } } } as never;
+    f.src.sources.lirePiece = async () => Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
+    const nes: { id: number; a: Apprentissage }[] = [];
+    f.deps.redaction = async () => ({ ouvert: true, plafondMensuelAtteint: false, appelsJour: 0, plafondJour: 30 });
+    f.deps.depotRedaction = () => ({
+      deposer: async (_l, a) => { if (a === null) return null; nes.push({ id: nes.length + 1, a }); return { naissance: 'creer', modeleId: nes.length }; },
+      enregistrerAppel: async () => true, reemploi: async () => true,
+    });
+    f.deps.appris = async () => [];
+    const ecritesBase: LigneBase[] = [];
+    if (o.base !== undefined) {
+      f.deps.connaissance = async () => ({ ouvert: true, plafondMensuelAtteint: false, appelsJour: 0 });
+      f.deps.depotBase = () => ({ titres: async () => [], candidates: async () => o.base!, noterQuestion: async () => 1, ecrire: async (l) => { ecritesBase.push(l); return 1; }, enregistrerAppel: async () => true });
+    }
+    const deps: DepsOmbre = { ...f.deps, lecturePieces: async () => true, ecrireAppelPieces: async () => true };
+    return { f, deps, appelsClaude, appelsRecours, contenus, nes, ecritesBase };
+  }
+  const vue = (f: Faux) => f.simulations.map((x) => [x.route, x.routeAujourdhui, x.codeMessage === null ? null : String(x.codeMessage)]);
+  const envois = (f: Faux) => f.simulations.map((x) => x.etatSimule?.envois.map((e) => e.code) ?? null);
+
+  it('identité douteuse (n° cité, adresse autre que celle de la commande) + question générale : gabarit sans donnée de commande né « sans commande », simulation A1 (avant : `identite`)', async () => {
+    const texte = 'Bonjour, j\'ai passé la commande #15400. Proposez-vous des formations pour apprendre le rehaussement de cils ?';
+    const j = jouer({ texte, cite: 'Proposez-vous des formations', de: 'autre.adresse@exemple.test', a: { numero: '15400' }, b: { numero: '15400' } });
+    const r = await executerOmbre(j.deps, CHAINE);
+    assert.equal(r.issue, 'fait', JSON.stringify(r.comptes));
+    assert.equal(r.comptes.redaction_exclue_identite, undefined, JSON.stringify(r.comptes));
+    assert.equal(r.comptes.redaction_levee_identite, 1, JSON.stringify(r.comptes));
+    assert.deepEqual(j.nes.map((x) => [x.a.socle, /\{commande\}/.test(x.a.gabarit)]), [['sans_commande', false]]);
+    assert.deepEqual(vue(j.f), [['modele_brow_x', 'exception', 'A1']]);
+    assert.deepEqual(envois(j.f), [['A1']]);
+    assert.ok(!j.contenus.some((c) => /commande_identifiee/.test(c)), 'aucun fait de commande montré au rédacteur');
+  });
+
+  it('pièce jointe lue neutre + question sans modèle : la pièce ne ferme plus, gabarit né, simulation A1 (avant : `piece_ou_levee`)', async () => {
+    const texte = 'Bonjour, avez-vous un magasin où je peux venir acheter vos produits directement, sans passer par internet ?';
+    const j = jouer({ texte, cite: 'avez-vous un magasin', pieces: [JOINTE] });
+    const r = await executerOmbre(j.deps, CHAINE);
+    assert.equal(r.issue, 'fait', JSON.stringify(r.comptes));
+    assert.ok(j.appelsClaude.includes('piece'), JSON.stringify(j.appelsClaude));
+    assert.equal(r.comptes.redaction_exclue_piece_ou_levee, undefined, JSON.stringify(r.comptes));
+    assert.equal(r.comptes.redaction_levee_piece_neutre, 1, JSON.stringify(r.comptes));
+    assert.equal(j.nes.length, 1);
+    assert.deepEqual(vue(j.f), [['modele_brow_x', 'exception', 'A1']]);
+    assert.ok(!JSON.stringify([j.f.simulations, r.comptes]).includes('Canari'));
+  });
+
+  it('message français avec un mot étranger, lu « en » par un classifieur : gabarit né, simulation A1, aucun compte de langue étrangère (avant : `langue`)', async () => {
+    const texte = 'Hello, comment obtenir une facture au nom de mon institut pour mes achats sur votre site ?';
+    const j = jouer({ texte, cite: 'obtenir une facture au nom de mon institut', a: { intention: 'facture' }, b: { intention: 'autre_sav', langue: 'en' } });
+    const r = await executerOmbre(j.deps, CHAINE);
+    assert.equal(r.issue, 'fait', JSON.stringify(r.comptes));
+    assert.equal(r.comptes.redaction_exclue_langue, undefined, JSON.stringify(r.comptes));
+    assert.equal(r.comptes.redaction_levee_langue_etrangere, undefined, JSON.stringify(r.comptes));
+    assert.equal(r.comptes.redaction_levee_langue_discordante, 1, 'exception du routeur `langue_non_concordante` relue lecture par lecture');
+    assert.equal(j.nes.length, 1, JSON.stringify(r.comptes));
+    assert.deepEqual(vue(j.f), [['modele_brow_x', 'exception', 'A1']]);
+  });
+
+  it('message à deux demandes (mixed) : les deux intentions remises au rédacteur, gabarit qui nomme les deux, rangé sous `mixte` (jamais proposé à une demande simple), simulation A1 (avant : `sans_faits_mixed` ou `mixte`)', async () => {
+    const texte = 'Bonjour, comment obtenir une facture au nom de mon institut, et proposez-vous des formations au rehaussement de cils ?';
+    const corps = 'Nous avons bien reçu votre demande de facture et votre question sur nos formations. L’équipe vérifie ces deux points ; les formations sont présentées sur la page Formations de notre site.';
+    const j = jouer({ texte, cite: 'comment obtenir une facture au nom de mon institut', a: { intention: 'facture', mixed: true }, b: { intention: 'autre_sav', mixed: true }, corps });
+    const r = await executerOmbre(j.deps, CHAINE);
+    assert.equal(r.issue, 'fait', JSON.stringify(r.comptes));
+    assert.equal(r.comptes.redaction_non_tentee_sans_faits_mixed, undefined, JSON.stringify(r.comptes));
+    assert.equal(r.comptes.redaction_exclue_mixte, undefined, JSON.stringify(r.comptes));
+    assert.equal(r.comptes.redaction_levee_mixte, 1, JSON.stringify(r.comptes));
+    const redaction = j.contenus[j.appelsClaude.indexOf('redaction')]!;
+    assert.match(redaction, /<intention>(?:facture et autre_sav|autre_sav et facture)<\/intention>/);
+    assert.deepEqual(j.nes.map((x) => x.a.intention), ['mixte']);
+    assert.deepEqual(vue(j.f), [['modele_brow_x', 'exception', 'A1']]);
+  });
+
+  it('base : question de livraison avant achat, fiche générale « À vérifier » : réponse rendue, simulation BASE (avant : `base_inadmissible_motif`)', async () => {
+    const fiche = FICHES_GENERALES.find((x) => x.sujet === 'Livraison, délai avant achat')!;
+    const cand: CandidateBase = { id: 9, question: fiche.question, reponse: fiche.reponse, sujet: fiche.sujet, produitTitre: null, sources: [], empreinte: 'e9', proposee: true };
+    const texte = 'Bonjour, avant de commander, je voudrais savoir quel est le délai de livraison pour la Belgique ?';
+    const j = jouer({ texte, cite: 'quel est le délai de livraison', a: { intention: 'autre_sav' }, b: { intention: 'suivi_colis' }, base: [cand] });
+    const r = await executerOmbre(j.deps, CHAINE);
+    assert.equal(r.issue, 'fait', JSON.stringify(r.comptes));
+    assert.equal(r.comptes.base_inadmissible_motif, undefined, JSON.stringify(r.comptes));
+    assert.equal(r.comptes.base_issue_ok, 1, JSON.stringify(r.comptes));
+    assert.deepEqual(j.appelsClaude, ['base'], 'préséance de la base : ni recours ni voie C');
+    assert.equal(r.comptes.base_veto_leve_motif_veto_t9_vocabulaire, 1, 'motif hors de l\'ancienne liste de l\'ombre : admis et compté');
+    assert.deepEqual(vue(j.f), [['modele_brow_x', 'exception', 'BASE']]);
+    assert.deepEqual(envois(j.f), [['BASE']]);
+  });
+
+  it('base : question de facture avec un n° de commande cité (veto commande citée levé en ombre) : réponse rendue, simulation BASE (avant : `base_inadmissible_commande_citee`)', async () => {
+    const fiche = FICHES_GENERALES.find((x) => x.sujet === 'Facture')!;
+    const cand: CandidateBase = { id: 7, question: fiche.question, reponse: fiche.reponse, sujet: fiche.sujet, produitTitre: null, sources: [], empreinte: 'e7', proposee: true };
+    const texte = 'Bonjour, pour la commande #15400, où puis-je trouver la facture ?';
+    const j = jouer({ texte, cite: 'où puis-je trouver la facture', a: { intention: 'facture', numero: '15400' }, b: { intention: 'autre_sav', numero: '15400' }, base: [cand] });
+    const r = await executerOmbre(j.deps, CHAINE);
+    assert.equal(r.issue, 'fait', JSON.stringify(r.comptes));
+    assert.equal(r.comptes.base_issue_ok, 1, JSON.stringify(r.comptes));
+    assert.equal(r.comptes.base_veto_leve_commande_citee, 1, JSON.stringify(r.comptes));
+    assert.deepEqual(vue(j.f), [['modele_brow_x', 'exception', 'BASE']]);
+  });
+
+  it('santé (réaction allergique) avec une question générale : base et voie C fermées, aucun appel, simulation exception', async () => {
+    const fiche = FICHES_GENERALES[0]!;
+    const cand: CandidateBase = { id: 7, question: fiche.question, reponse: fiche.reponse, sujet: fiche.sujet, produitTitre: null, sources: [], empreinte: 'e7', proposee: true };
+    const texte = 'Bonjour, j\'ai eu une réaction allergique aux yeux après la pose, proposez-vous des formations ?';
+    const j = jouer({ texte, cite: 'proposez-vous des formations', base: [cand] });
+    const r = await executerOmbre(j.deps, CHAINE);
+    assert.equal(r.issue, 'fait', JSON.stringify(r.comptes));
+    assert.deepEqual(j.appelsClaude.filter((x) => x !== 'piece'), [], JSON.stringify(r.comptes));
+    assert.equal(j.nes.length, 0);
+    assert.deepEqual(vue(j.f).map((x) => x[0]), ['exception']);
+    assert.deepEqual(envois(j.f), [[]]);
   });
 });

@@ -322,7 +322,7 @@ describe('sens de sûreté : ce qui arrête est permis à tous, ce qui peut fair
       ['redaction_ombre_active', null, 'non', 'arret'], ['redaction_ombre_active', 'non', 'oui', 'depart'],
       ['redaction_envoi', null, 'envoi', 'depart'], ['redaction_envoi', 'envoi', 'ombre', 'arret'],
       ['redaction_max_jour', null, '4999', 'arret'], ['redaction_max_jour', null, '5001', 'depart'], ['redaction_max_jour', 'x', '1', 'depart'],
-      ['modeles_appris_actifs', null, 'non', 'arret'], ['modeles_appris_actifs', 'non', 'oui', 'depart'], ['modeles_appris_max', null, '3', 'arret'], ['modeles_appris_max', null, '8', 'depart'],
+      ['modeles_appris_actifs', null, 'non', 'arret'], ['modeles_appris_actifs', 'non', 'oui', 'depart'], ['modeles_appris_max', null, '8', 'arret'], ['modeles_appris_max', '5', '8', 'depart'], // défaut 20 depuis VOIEC-GARDES-REF7 (avant 5 : null → 8 montait)
       // Lot suites : couper une étape, revenir à l'ombre, baisser le plafond = arrêt ; l'inverse = départ.
       ...['suite_active', 'suite_levee_moteur', 'suite_levee_redaction', 'suite_fusion_active', 'constat_futurlog_actif'].flatMap((c): [string, string | null, string, 'arret' | 'depart'][] => [[c, null, 'non', 'arret'], [c, 'non', 'oui', 'depart']]),
       ['suite_envoi', null, 'envoi', 'depart'], ['suite_envoi', 'envoi', 'ombre', 'arret'],

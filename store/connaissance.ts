@@ -195,6 +195,7 @@ export async function informationsRelues(db: Pick<Db, 'select'>, ids: readonly n
   return lues.map((e) => ({ id: e.id, question: e.question, etat: e.etat as EtatInformation, candidate: ok.has(e.id) }));
 }
 
+export const GENERALES_OMBRE = 3;
 // Au plus 8 candidates, choisies par le code : d'abord les produits nommés, puis la recherche plein texte classée par rang. Texte complet.
 export async function candidates(db: Pick<Db, 'select'>, d: DemandeCandidates): Promise<Information[]> {
   const limite = Math.min(d.limite ?? 8, 8);
@@ -205,9 +206,16 @@ export async function candidates(db: Pick<Db, 'select'>, d: DemandeCandidates): 
   const lexicales = requete === null ? [] : await db.select().from(connaissanceEntrees)
     .where(and(base, sql`to_tsvector('simple', ${connaissanceEntrees.cleRecherche}) @@ ${requete}`))
     .orderBy(sql`ts_rank(to_tsvector('simple', ${connaissanceEntrees.cleRecherche}), ${requete}) desc`, desc(connaissanceEntrees.id)).limit(limite);
+  // Ombre (VOIEC-GARDES-REF7, rejeu ref7 : fiches générales candidates 10 fois sur 34 appels) : les fiches de l'équipe (origine `equipe`, dont les
+  // fiches générales) ont leurs places réservées (GENERALES_OMBRE), cherchées par début de mot (« livrez » trouve « livraison » par « livr ») ; sinon les
+  // fiches Shopify, plus longues, prennent tout le classement plein texte.
+  const prefixe = d.ombre === true && d.jeu === 'confirme' ? requeteMots(d.mots.map((m) => (m.length > 5 ? m.slice(0, 4) : m)), true) : null;
+  const generales = prefixe === null ? [] : await db.select().from(connaissanceEntrees)
+    .where(and(base, eq(connaissanceEntrees.origine, 'equipe'), sql`to_tsvector('simple', ${connaissanceEntrees.cleRecherche}) @@ ${prefixe}`))
+    .orderBy(sql`ts_rank(to_tsvector('simple', ${connaissanceEntrees.cleRecherche}), ${prefixe}) desc`, desc(connaissanceEntrees.id)).limit(GENERALES_OMBRE);
   const vus = new Set<number>();
   const r: Information[] = [];
-  for (const l of [...nommes, ...lexicales]) {
+  for (const l of [...nommes.slice(0, limite - generales.length), ...generales, ...lexicales]) {
     if (vus.has(l.id) || r.length >= limite) continue;
     vus.add(l.id);
     r.push(l);
