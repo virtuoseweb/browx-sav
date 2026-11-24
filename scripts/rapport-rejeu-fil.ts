@@ -52,6 +52,25 @@ const REQUETES_PAR_FIL = 40; // 8 rangs au plus, 4 essais par appel du juge, plu
 const PLAFOND_PERMIS: readonly EtatPlafond[] = ['ok', 'quatre_vingts'];
 export const VARIABLES_REJEU = ['DATABASE_URL', 'ANTHROPIC_API_KEY', 'GOOGLE_REFRESH_TOKEN', 'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'SAV_MAILBOX', 'SAV_CLE_HACHAGE'] as const;
 
+// Cadence des lectures Gmail du jugement (2026-11-24, rejeu ref5) : lus d'affilée, une cinquantaine de fils suffisent à faire refuser les suivants
+// (403 rateLimitExceeded), et le juge compte alors l'étape « fil illisible » (241 étapes sur 303). Une lecture toutes les 1,5 s passe (167 sur 167, sondé).
+// Les appels sont mis en file : jamais deux lectures à la fois, jamais deux débuts à moins de `ms` d'écart ; un échec ne bloque pas la file.
+export const PAUSE_LECTURE_FIL_MS = 1500;
+export function cadencer<A, R>(f: (a: A) => Promise<R>, ms: number, attendre: (ms: number) => Promise<void> = (n) => new Promise((r) => setTimeout(r, n)), maintenant: () => number = Date.now): (a: A) => Promise<R> {
+  let file: Promise<unknown> = Promise.resolve();
+  let dernier = -Infinity;
+  return (a) => {
+    const suite = file.then(async () => {
+      const reste = dernier + ms - maintenant();
+      if (reste > 0) await attendre(reste);
+      dernier = maintenant();
+      return f(a);
+    });
+    file = suite.catch(() => undefined);
+    return suite;
+  };
+}
+
 export interface OptionsRejeuFil { etiquette: string; maxFils: number; budgetUsd: number; sortie: string | null }
 
 function valeur(argv: string[], nom: string): string | undefined {
@@ -362,8 +381,9 @@ export function lancementReel(v: Record<(typeof VARIABLES_REJEU)[number], string
       const juge = lireVariables(v);
       const gmail = await accessToken(juge.GOOGLE_REFRESH_TOKEN, juge.GOOGLE_CLIENT_ID, juge.GOOGLE_CLIENT_SECRET);
       const claude = createClient(juge.ANTHROPIC_API_KEY);
+      const lireFil = cadencer((id: string) => getThread(gmail, id).then(sansNosBrouillons), PAUSE_LECTURE_FIL_MS);
       return {
-        juge: { boite: juge.SAV_MAILBOX, lireFil: (id) => getThread(gmail, id).then(sansNosBrouillons), modeles: loadTemplates(join(RACINE_DEPOT, 'templates')), versionJuge, gabarits },
+        juge: { boite: juge.SAV_MAILBOX, lireFil, modeles: loadTemplates(join(RACINE_DEPOT, 'templates')), versionJuge, gabarits },
         lignes: () => requeteLignesJuge(db, versionJuge),
         juger: (entree, options) => juger(claude, entree, options),
         comparer: (entree) => comparerParIa(claude, entree),
