@@ -11,7 +11,7 @@ import type { CodeNouveau, ModeleCatalogue } from '../catalogue-modeles.ts';
 import { REPONSES_RETIREES } from '../valeurs.ts';
 import { DESCRIPTION_SOURCE, estSource, SOURCES } from './sources.ts';
 import type { SourceVariable } from './sources.ts';
-import { CLE_MOTEUR_LEVEES, LEVEE_ARGENT_CONDITIONNEL, LEVEES_TOUTES, leveesMoteurDeValeur, MODELES } from './types.ts';
+import { CLE_MOTEUR_LEVEES, LEVEE_ARGENT_CONDITIONNEL, LEVEE_SIGNAL_TRANSPORTEUR, LEVEES_TOUTES, leveesMoteurDeValeur, MODELES } from './types.ts';
 import type { CodeMessage, Intention, LeveeFiche, Route } from './types.ts';
 
 // Interrupteur du moteur (Réglages, admin seul dans les deux sens) : seul `oui` ouvre ; absent ou toute autre valeur : coupé.
@@ -268,21 +268,21 @@ export const CATALOGUE: readonly FicheModele[] = [
     intentions: ['suivi_colis'], conditions: ['table_donne_T10', 'premier_message', 'identite_confirmee', 'commande_ancree', 'aucun_remboursement'],
     variables: { prenom: 'prenom_voie1', numero_commande: 'numero_commande_ancre' }, operations: [], processusAttendu: ['suivi_info'],
     routeChoisie: 'modele_brow_x', motifChoisi: 'commande_en_preparation', regleChoisie: '§3.1 A, T10 (2026-11-15)', atteignable: true, porteNumeroLienOuPrenom: true,
-    levees: ['veto_famille', LEVEE_ARGENT_CONDITIONNEL],
+    levees: ['veto_famille', LEVEE_ARGENT_CONDITIONNEL, LEVEE_SIGNAL_TRANSPORTEUR],
   },
   {
     code: 'T11', role: 'reponse', description: 'colis remis au transporteur, en chemin vers la cliente, avec le lien de suivi (sans date)', etapesEntree: ['initiale'],
     intentions: ['suivi_colis'], conditions: ['table_donne_T11', 'premier_message', 'identite_confirmee', 'commande_ancree', 'aucun_remboursement'],
     variables: { prenom: 'prenom_voie1', numero_commande: 'numero_commande_ancre', lien_suivi: 'lien_suivi_conforme' }, operations: [], processusAttendu: ['suivi_info'],
     routeChoisie: 'modele_brow_x', motifChoisi: 'colis_en_acheminement', regleChoisie: '§3.1 B, T11 (2026-11-15)', atteignable: true, porteNumeroLienOuPrenom: true,
-    levees: ['veto_famille', LEVEE_ARGENT_CONDITIONNEL],
+    levees: ['veto_famille', LEVEE_ARGENT_CONDITIONNEL, LEVEE_SIGNAL_TRANSPORTEUR],
   },
   {
     code: 'T12', role: 'reponse', description: 'colis arrivé au point relais : lien de suivi pour le retrait', etapesEntree: ['initiale'],
     intentions: ['suivi_colis', 'point_relais'], conditions: ['table_donne_T12', 'premier_message', 'identite_confirmee', 'commande_ancree', 'aucun_remboursement'],
     variables: { prenom: 'prenom_voie1', numero_commande: 'numero_commande_ancre', lien_suivi: 'lien_suivi_conforme' }, operations: [], processusAttendu: ['suivi_info', 'point_relais'],
     routeChoisie: 'modele_brow_x', motifChoisi: 'colis_au_point_relais', regleChoisie: '§3.1 suivi 70, T12 (2026-11-15)', atteignable: true, porteNumeroLienOuPrenom: true,
-    levees: ['veto_famille', LEVEE_ARGENT_CONDITIONNEL],
+    levees: ['veto_famille', LEVEE_ARGENT_CONDITIONNEL, LEVEE_SIGNAL_TRANSPORTEUR],
   },
   {
     code: 'T13', role: 'reponse', description: 'annulation ou modification demandée trop tard : la commande est déjà partie ou prête à partir', etapesEntree: ['initiale'],

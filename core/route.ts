@@ -42,7 +42,7 @@ import { CONVERSATION_INITIALE, lireReponse } from './conversation.ts';
 import { decisionRelance, memeModele, plafondAtteint, typeParRegle } from './suite.ts';
 import type { IssueSuite, SourceSuite, TypeSuite } from './suite.ts';
 import { argentConditionnelSeul } from './exclusions-dures.ts';
-import { CODES_TABLE_LEVEE, INTENTIONS, LEVEE_ARGENT_CONDITIONNEL, MESSAGES_ATTENTE, MODELES, brouillonFerme, NATURE_APRES_T9, PAYS_UE, SIGNAUX, SOUS_TYPES_LUS } from './route/types.ts';
+import { CODES_TABLE_LEVEE, INTENTIONS, LEVEE_ARGENT_CONDITIONNEL, LEVEE_SIGNAL_TRANSPORTEUR, MESSAGES_ATTENTE, MODELES, brouillonFerme, NATURE_APRES_T9, PAYS_UE, SIGNAUX, SOUS_TYPES_LUS } from './route/types.ts';
 import type {
   AutreCommande,
   CodeAction,
@@ -52,7 +52,7 @@ import type {
   Entree,
   FaitsReprise,
   Intention,
-  LeveeMoteur,
+  LeveeFiche,
   Route,
   Signal,
   Sortie,
@@ -695,14 +695,17 @@ function routerSansInterrupteur(e: Entree): Sortie {
   // la chaîne continue. Toute sortie terminale (fin) rend cette exception, diagnostic restauré ; un modèle de CODES_TABLE_LEVEE y ajoute la reprise
   // (codeTable). Ouverte seulement moteur actif, levée listée (Contexte.leveesMoteur), premier message, hors garde de lecture, sans urgence R9, sans
   // réclamation lue, hors reprise d'une intention sans flux, une seule par message.
-  let levee: { code: LeveeMoteur; origine: string; regleOrigine: string; diag: Diagnostic } | null = null;
+  let levee: { code: LeveeFiche; origine: string; regleOrigine: string; diag: Diagnostic } | null = null;
   const premierDuFil = (): boolean =>
     (e.fil.etat === 'NOUVEAU' && e.fil.messagesSortants === 0 && e.fil.modeleDejaEnvoye === null && !(PREFIXES_REPONSE.test(e.objet) && !objetNotification)) || suiteLeveeMoteur;
-  function leveeOuverte(code: LeveeMoteur): boolean {
-    return e.moteurActif === true && (e.contexte.leveesMoteur ?? []).includes(code) && levee === null && !enReprise && !pointRelaisAGarder &&
+  // Recours-7 : sous Entree.leveesRecours (rejeu du routeur par core/recours.ts, ombre seule), toute levée s'ouvre sans moteur ni réglage ; ses autres
+  // gardes restent. `signal_transporteur` n'existe que là.
+  function leveeOuverte(code: LeveeFiche): boolean {
+    const permise = e.leveesRecours === true || (code !== LEVEE_SIGNAL_TRANSPORTEUR && e.moteurActif === true && (e.contexte.leveesMoteur ?? []).includes(code));
+    return permise && levee === null && !enReprise && !pointRelaisAGarder &&
       !reclamationLue && !suiteReclamation && premierDuFil() && !(gardeDeLecture && motifDeLaBase !== null) && !urgenceR9(false);
   }
-  function lever(code: LeveeMoteur, motifLeve: string, regle: string): void {
+  function lever(code: LeveeFiche, motifLeve: string, regle: string): void {
     levee = { code, origine: motifLeve, regleOrigine: regle, diag: structuredClone(diag) };
   }
   let lectureValidee = false; // A et B ont passé les portes de classification (intention connue, preuves, consigne, mixte, langue)
@@ -1618,7 +1621,11 @@ function routerSansInterrupteur(e: Entree): Sortie {
     : intention === 'annulation' || intention === 'modification' ? 'T13' : intention === 'produit_defectueux' ? 'T16' : intention === 'hors_perimetre' ? 'T18' : null;
   const bloqueurs = flux !== null ? BLOQUE_PAR[flux] : [...BLOQUE_PAR.T6, ...BLOQUE_PAR.T7];
   const bloque = bloqueurs.filter((s) => signaux.has(s));
-  if (bloque.length > 0) return exception(`signal_${bloque[0]}`, 'R8');
+  // Recours-7 : sur un suivi (ou un point relais), le seul signal `evenement_transporteur` se lève pour le rejeu du recours (levée `signal_transporteur`) :
+  // la table continue ; si elle donne T10 à T12, le recours peut le proposer. Autre commande, santé, plusieurs signaux : l'exception d'avant.
+  const signalLevable = flux === 'suivi' && bloque.length === 1 && bloque[0] === 'evenement_transporteur' && leveeOuverte(LEVEE_SIGNAL_TRANSPORTEUR);
+  if (bloque.length > 0 && !signalLevable) return exception(`signal_${bloque[0]}`, 'R8');
+  if (signalLevable) lever(LEVEE_SIGNAL_TRANSPORTEUR, `signal_${bloque[0]}`, 'R8');
   if (sousType === 'portail_en_echec') return exception('sous_type_portail_en_echec', 'R8 parcours_deja_tente');
   if (sousType === 'article_en_trop' || sousType === 'colis_vide') return exception(`sous_type_${sousType}`, 'R8 veto par les données, §3.1');
 

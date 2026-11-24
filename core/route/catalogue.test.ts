@@ -29,8 +29,9 @@ describe('catalogue du moteur : fiches fermées et cohérentes', () => {
       'T120', 'T121', 'T122', 'T123', 'T124', 'T125', 'T126', 'T127', 'T128']);
     // Fiches de levée : seulement sous leur levée, jamais une reprise sans levée ; les autres fiches, jamais après une levée.
     assert.deepEqual(CATALOGUE.filter((f) => f.levees !== undefined).map((f) => [f.code, [...f.levees!]]),
-      // Ouvarg : T10 à T12 aussi sous la levée du recours `argent_conditionnel` (argent au conditionnel, jamais un réglage).
-      [['T10', ['veto_famille', 'argent_conditionnel']], ['T11', ['veto_famille', 'argent_conditionnel']], ['T12', ['veto_famille', 'argent_conditionnel']],
+      // Ouvarg : T10 à T12 aussi sous la levée du recours `argent_conditionnel` (argent au conditionnel, jamais un réglage) ; recours-7 : et
+      // `signal_transporteur` (signal evenement_transporteur levé pour le rejeu du recours seul).
+      [['T10', ['veto_famille', 'argent_conditionnel', 'signal_transporteur']], ['T11', ['veto_famille', 'argent_conditionnel', 'signal_transporteur']], ['T12', ['veto_famille', 'argent_conditionnel', 'signal_transporteur']],
         ['T13', ['veto_famille', 'vocabulaire_t13']], ['T23', ['numero_introuvable']]]);
     assert.equal(new Set(CATALOGUE.map((f) => f.code)).size, CATALOGUE.length);
     assert.equal(CATALOGUE.find((f) => f.code === 'T19')!.atteignable, false);

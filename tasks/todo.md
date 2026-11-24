@@ -856,6 +856,15 @@ Réponses de Brow.X du 2026-11-10 (`docs/propositions-brow-x.md` section D) : é
 - `RECOURS-RELUE-MODELE` : une lecture seule qui rend un modèle (T6, T21…) ne donne pas de faits ; son modèle du routeur n'entre pas dans la liste (compté `recours_relue_sans_faits_modele_<code>`). À ouvrir si le cinquième rejeu le montre fréquent.
 - `RECOURS-SANS-DEMANDE` : aucune fiche pour `sans_demande` (compté `recours_vide_aucune_fiche_sans_demande`) ; une fiche demande de précision au recours serait une décision de Simon (T9 hors catalogue).
 - `RECOURS-SUIVI-SANS-LEVEE` : T10 à T12 restent sous levée (`recours_vide_levee`) ; les ouvrir au recours sur l'état lu relirait les vetos du 2026-11-17 (`RECOURS-ARGENT-TABLE`).
+
+## Recours-7 (2026-11-24, en ombre, `VERSION_RECOURS` `recours-7`)
+
+- [x] Levées rejouées pour le recours (`rejouerLevees`, `Entree.leveesRecours`, levée `signal_transporteur`), décision `cloture` d'un message sans demande, n° faible ancré par l'adresse de la commande (`ancrerParEmail`), `aucun_numero` prudence pour une fiche qui ne révèle ni ne demande rien, `moyenne` pour T111, T112, T115, T116, pièce neutre et preuve invalide relues, sous-raisons des listes vides. Décisions : `docs/decisions-delegation.md`, recours-7. Tests : `jobs/ombre-humain.test.ts` (« recours-7 », pièce neutre), `core/recours-relecture.test.ts` ; 14 mutants tués. Non commité.
+- `RECOURS7-REJEU-6` : relancer le rejeu (étiquette `recours-7`) et lire `recours_levee_rejouee_*`, `recours_vide_levee_motif_*`, `recours_vide_condition_commande_voie1_*`, `recours_cloture`, `recours_refus_confiance_*_<code>` avant tout autre réglage.
+- `RECOURS7-T13-PREUVE` : T13 sous la levée `vocabulaire_t13` rejouée n'a pas de test de bout en bout dans l'ombre (mécanisme commun prouvé par T10 et T23).
+- `RECOURS7-COMMANDE-PAR-EMAIL` : (a) l'ancrage par l'e-mail rend admissibles les actions « à confirmer » (annulation, adresse, renvoi) ; aucun test d'ombre ne mène une action jusqu'à la simulation, à prouver avant toute mesure. (b) Une demande sans aucun n° dont la commande n'est trouvée que par l'adresse (historique Shopify) reste fermée : le passage ne lit pas cette commande en entier (états Futurlog, retours, remboursements). L'ouvrir demande une lecture de plus dans `jobs/entree.ts`, décision de Simon.
+- `RECOURS7-URGENCE-RETRACTATION` : une rétractation pressée d'une commande pas encore partie reste `urgence` fermée (seule l'annulation reçoit T112) ; à ouvrir si le rejeu la montre fréquente.
+- `RECOURS7-CLOTURE-REEL` : la clôture du recours n'est jamais une route du jour ; en réel, la clôture du routeur garde ses gardes (R12 b).
 - `RECOURS-ETAT-NON-RELU` : état Futurlog non relu, aucune fiche de suivi possible ; reste à l'équipe.
 - `RECOURS-PREUVE-LANGUE` : preuve invalide, langue non concordante ou non confirmée, deux n° : jamais relus (comptés `recours_sans_faits_motif_<motif>`).
 - `RECOURS-REJEU-5` : relancer le rejeu et lire `recours_vide_*`, `recours_sans_faits_*`, `recours_refus_confiance_*` avant tout autre réglage.

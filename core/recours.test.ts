@@ -294,7 +294,8 @@ describe('argent nommé ou demandé : aucune exclusion dure, une liste sur les f
     assert.equal(r.comptes.recours_exclusion_dure, undefined);
     assert.equal(r.appels.length, 0);
     // Recours-6 : la raison du vide est comptée (suivi sans levée : T10 à T12 ne sont admissibles qu'après une levée).
-    assert.deepEqual(r.comptes, { recours_aucun_admissible: 1, recours_vide_levee: 1 });
+    // Recours-7 : et sa sous-raison, le motif du routeur (commande en préparation en retard : la table rend une exception, aucun code à lever).
+    assert.deepEqual(r.comptes, { recours_aucun_admissible: 1, recours_vide_levee: 1, recours_vide_levee_motif_commande_en_preparation_en_retard: 1 });
   });
   it('sans constat (passage réel) : la sortie du routeur ne porte ni table ni levée ; le constat d\'un mot d\'argent DEMANDÉ non plus', () => {
     const reel = entreeReprise(liberes[0]!, { moteur: undefined, ...suivi(), entree: RE });

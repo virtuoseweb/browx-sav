@@ -256,7 +256,11 @@ export type LeveeMoteur = (typeof LEVEES_MOTEUR)[number];
 // ombre seule) quand le veto remboursement de T10, T11 ou T12 ne tient qu'à un mot d'argent dans un cadre conditionnel fermé
 // (core/exclusions-dures.ts argentConditionnelSeul) ; la sortie réelle reste l'exception d'avant. Ouvre les seules fiches T10 à T12 (core/route/catalogue.ts).
 export const LEVEE_ARGENT_CONDITIONNEL = 'argent_conditionnel';
-export type LeveeFiche = LeveeMoteur | typeof LEVEE_ARGENT_CONDITIONNEL;
+// Recours-7 (2026-11-24, « il faut assouplir les règles ») : signal `evenement_transporteur` de R8 sur un suivi (ou un point relais), levée du recours
+// SEUL comme `argent_conditionnel` (jamais un réglage). Jouée seulement sous Entree.leveesRecours (rejeu du routeur par core/recours.ts, ombre) : la table
+// continue et, si elle aboutit à T10, T11 ou T12, le recours peut proposer ce modèle ; l'IA lit le signal dans le dossier en codes.
+export const LEVEE_SIGNAL_TRANSPORTEUR = 'signal_transporteur';
+export type LeveeFiche = LeveeMoteur | typeof LEVEE_ARGENT_CONDITIONNEL | typeof LEVEE_SIGNAL_TRANSPORTEUR;
 // Moteur partout (Simon, 2026-11-23) : levées ouvertes (Contexte.leveesMoteur), administration seule pour en ajouter. Absent ou vide (défaut de la
 // conception) : aucune levée. Valeur : codes de LEVEES_MOTEUR triés, séparés par des virgules, sans doublon ; toute autre valeur lève (le lecteur du
 // passage la lit alors fermée, store/modeles.ts leveesMoteurLues).
@@ -387,6 +391,10 @@ export interface Entree {
   // Moteur en dernier recours (lot 1, core/recours.ts) : posé par le passage sous ParametresPassage.recours (ombre seule) ; le routeur ajoute alors aux
   // exceptions rendues après la lecture de l'intention les faits en codes (Diagnostic.constatRecours). Absent : sorties d'avant, à l'identique.
   constatRecours?: boolean;
+  // Recours-7 (2026-11-24) : posé par core/recours.ts SEUL, sur un rejeu du routeur pour le recours (jamais par le passage, jamais en réel) : les levées
+  // de LEVEES_MOTEUR s'ouvrent sans le réglage `moteur_levees` ni le moteur, et la levée `signal_transporteur` aussi ; toutes leurs autres gardes restent
+  // (santé, une seule famille, premier message, urgence R9, réclamation, garde de lecture). Absent : sorties d'avant, à l'identique.
+  leveesRecours?: boolean;
   // Étape « suite » : type de la suite lu par le classifieur de suite (core/classifieurs.ts, vérifié par core/suite.ts suiteDeLIa), posé par le passage
   // après le motif interne `suite_a_classer`. Absent : le routeur lit les règles seules ; sans type sûr, il demande la lecture (suite_a_classer).
   lectureSuite?: LectureSuite;
@@ -478,7 +486,7 @@ export interface Diagnostic {
 
 // Trace du recours, en codes (jamais de texte) : décision de l'IA, codes choisis, action proposée « à confirmer », raison du passage à l'équipe, refus.
 export interface TraceRecours {
-  decision: 'modele' | 'fusion' | 'action' | 'equipe' | 'refus';
+  decision: 'modele' | 'fusion' | 'action' | 'equipe' | 'cloture' | 'refus'; // cloture : recours-7, aucune réponse nécessaire
   codes: string[];
   action: string | null;
   raison: string | null;

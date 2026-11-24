@@ -79,6 +79,16 @@ export function admissibles(entree: Entree, faits: FaitsReprise | undefined, val
 // commande (une identité douteuse restreint déjà la liste aux fiches sans donnée de commande, core/recours.ts). Une fiche qui demande le n° (T23, T36,
 // T116) garde le fait entier : jamais redemander un n° que la cliente a peut-être écrit.
 const aucunNumeroDeCommande = (f: FaitsReprise): boolean => f.numeroRetenu === null && !f.numeroFaible && f.numerosStricts === 0;
+// Recours-7 (2026-11-24) : fiches qui DEMANDENT le n° de commande. Pour elles seules, `aucun_numero` reste le fait entier (jamais redemander un n° écrit).
+// Une fiche qui ne révèle rien d'une commande (aucune variable, ni n°, ni lien, ni prénom) et ne demande pas le n° répond à une question générale : en
+// recours, un n° cité n'y change rien (prudence, comme `aucune_famille`) ; l'IA lit `commande: ancree` dans le dossier et rend la main si la question
+// porte sur la commande. Les fiches « avant achat » gardent `aucune_commande_avant_message`, un fait.
+export const FICHES_DEMANDE_NUMERO: readonly string[] = ['T23', 'T36', 'T116'];
+function aucunNumeroEnRecours(f: FicheModele, faits: FaitsReprise, entree: Entree): boolean {
+  if (FICHES_DEMANDE_NUMERO.includes(f.code)) return conditionVraie('aucun_numero', entree, faits);
+  if (Object.keys(f.variables).length === 0 && !f.porteNumeroLienOuPrenom) return true;
+  return f.role === 'question' ? conditionVraie('aucun_numero', entree, faits) : aucunNumeroDeCommande(faits);
+}
 
 // Premier filtre qui écarte la fiche (null : admissible). Une seule source pour la liste et pour la raison d'une liste vide (core/recours.ts raisonDuVide).
 export function bloqueurFiche(entree: Entree, faits: FaitsReprise, valides: ReadonlySet<string>, ombre: boolean, f: FicheModele, recours = false,
@@ -93,7 +103,7 @@ export function bloqueurFiche(entree: Entree, faits: FaitsReprise, valides: Read
   if (recours && memeModele(f.code, envoyes)) return 'deja_envoye';
   for (const c of f.conditions) {
     if (recours && GENRE_CONDITION[c] === 'prudence') continue;
-    const vraie = recours && c === 'aucun_numero' && f.role !== 'question' ? aucunNumeroDeCommande(faits) : conditionVraie(c, entree, faits);
+    const vraie = recours && c === 'aucun_numero' ? aucunNumeroEnRecours(f, faits, entree) : conditionVraie(c, entree, faits);
     if (!vraie) return `condition_${c}`;
   }
   return null;

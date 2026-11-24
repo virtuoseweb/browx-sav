@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { entreeReprise, NUMERO } from './banc-reprise.ts';
 import type { OptionsReprise } from './banc-reprise.ts';
-import { budgetRecoursNeuf, choisirRecours, confianceAdmise, deciderRecours, listeRecours, raisonDuVide, relireLectures, VERSION_RECOURS } from './recours.ts';
+import { ancrerParEmail, budgetRecoursNeuf, choisirRecours, confianceAdmise, deciderRecours, listeRecours, raisonDuVide, relireLectures, VERSION_RECOURS } from './recours.ts';
 import type { FicheRecours } from './recours.ts';
 import { CATALOGUE } from './route/catalogue.ts';
 import type { FicheModele } from './route/catalogue.ts';
@@ -45,7 +45,7 @@ const listeVue = (appel: any): string[] => {
 const dossierVu = (appel: any): string => { const t = JSON.stringify(appel.messages); return t.slice(t.indexOf('<dossier>'), t.indexOf('</dossier>')); };
 
 describe('recours-6 : faits relus pour une exception née avant leur lecture', () => {
-  it('version recours-6', () => assert.equal(VERSION_RECOURS, 'recours-6'));
+  it('version recours-7', () => assert.equal(VERSION_RECOURS, 'recours-7'));
 
   it('divergence_ab (facture contre autre_sav) : sans faits avant ; relue, liste des deux intentions, T21 choisi en ombre', async () => {
     const o: OptionsReprise = { a: { intention: 'facture' }, b: { intention: 'autre_sav' } };
@@ -88,9 +88,21 @@ describe('recours-6 : faits relus pour une exception née avant leur lecture', (
     assert.ok(vus.includes('T23'), vus.join(','));
     for (const code of vus) assert.equal(CATALOGUE.find((f) => f.code === code)!.porteNumeroLienOuPrenom, false, `${code} révèlerait une commande introuvable`);
   });
-  it('preuve invalide : jamais relue, comptée à son motif, aucun appel', async () => {
+  // Recours-7 : la preuve invalide d'UN classifieur ne ferme plus ; la lecture à preuve valide est relue seule (même intention comprise), celle qui ne l'est
+  // pas reste sans faits (comptée) et son intention n'entre pas dans la liste. Les deux invalides : aucun fait, aucun appel.
+  it('preuve invalide de A seul : B relue seule, T21 choisi en ombre ; A comptée `recours_relue_sans_faits_preuve_invalide`', async () => {
     const r = await decider(BOUTIQUE, rep(), { a: { passages: ['phrase absente du message'] } });
-    assert.deepEqual([r.avant.motif, r.appels.length, r.comptes.recours_sans_faits, r.comptes.recours_sans_faits_motif_preuve_invalide], ['preuve_invalide', 0, 1, 1]);
+    assert.deepEqual([r.avant.motif, r.appels.length, r.comptes.recours_faits_relus, r.comptes.recours_relue_sans_faits_preuve_invalide], ['preuve_invalide', 1, 1, 1], JSON.stringify(r.comptes));
+    assert.deepEqual([r.s.diagnostic.etape, r.s.codeMessage, r.s.routeAujourdhui], ['recours_modele', 'T21', 'exception']);
+  });
+  it('preuve invalide de A (autre_sav) contre B valide (sans_demande) : l\'intention de A n\'ouvre aucune fiche (T21 jamais montrée), ni la clôture', async () => {
+    const r = await decider(BOUTIQUE, rep(), { a: { intention: 'autre_sav', passages: ['phrase absente du message'] }, b: { intention: 'sans_demande' } });
+    assert.equal(r.avant.motif, 'preuve_invalide', JSON.stringify(r.comptes));
+    assert.deepEqual([r.appels.length, r.comptes.recours_faits_relus, r.comptes.recours_aucun_admissible], [0, 1, 1], JSON.stringify(r.comptes));
+  });
+  it('preuve invalide des deux lectures : aucun fait, aucun appel, compté `recours_sans_faits_relue_preuve_invalide` une fois par lecture', async () => {
+    const r = await decider(BOUTIQUE, rep(), { a: { passages: ['phrase absente du message'] }, b: { passages: ['autre phrase absente du texte'] } });
+    assert.deepEqual([r.avant.motif, r.appels.length, r.comptes.recours_sans_faits, r.comptes.recours_sans_faits_relue_preuve_invalide], ['preuve_invalide', 0, 1, 2], JSON.stringify(r.comptes));
   });
 
   const NON_RECU = 'Bonjour, le colis est indiqué livré mais je n\'ai rien reçu, pouvez-vous vérifier ?';
@@ -131,10 +143,18 @@ describe('recours-6 : pièce lue neutre sur une exception relue (contrat du lot 
 });
 
 describe('recours-6 : liste vide, raison comptée', () => {
-  it('sans_demande non close : aucune fiche, `recours_vide_aucune_fiche_sans_demande`', async () => {
-    const r = await decider('Bonjour madame, voici.', rep(), { intention: 'sans_demande', entree: (e) => { e.objet = 'Re: Question'; } });
+  // Recours-7 : un message sans demande n'a toujours aucune fiche, mais la décision `cloture` lui est offerte (aucune réponse nécessaire, en ombre).
+  it('sans_demande non close : clôture offerte (<cloture_admise>oui), choisie : aucune_action `sans_demande_clos`, route du jour exception', async () => {
+    const r = await decider('Bonjour madame, voici.', rep({ decision: 'cloture', codes: [], citations: ['voici'] }), { intention: 'sans_demande', entree: (e) => { e.objet = 'Re: Question'; } });
     assert.equal(r.avant.motif, 'sans_demande_non_close');
-    assert.deepEqual([r.appels.length, r.comptes.recours_aucun_admissible, r.comptes.recours_vide_aucune_fiche_sans_demande], [0, 1, 1], JSON.stringify(r.comptes));
+    assert.equal(r.appels.length, 1, JSON.stringify(r.comptes));
+    assert.match(JSON.stringify(r.appels[0].messages), /<cloture_admise>oui<\/cloture_admise>/);
+    assert.deepEqual([r.s.route, r.s.routeAujourdhui, r.s.motif, r.s.codeMessage, r.s.diagnostic.etape, r.comptes.recours_cloture], ['aucune_action', 'exception', 'sans_demande_clos', null, 'recours_cloture', 1]);
+  });
+  it('clôture jamais offerte hors sans_demande, ni avec un signal : `cloture` refusée hors schéma', async () => {
+    const r = await decider(BOUTIQUE, rep({ decision: 'cloture', codes: [], citations: ['avez-vous une boutique physique'] }), { entree: (e) => { e.objet = 'Re: Question'; } });
+    assert.match(JSON.stringify(r.appels[0].messages), /<cloture_admise>non<\/cloture_admise>/);
+    assert.deepEqual([r.s.route, r.comptes.recours_refus_hors_schema, r.comptes.recours_cloture], ['exception', 1, undefined], JSON.stringify(r.comptes));
   });
   it('urgence R9 : `recours_vide_urgence`', async () => {
     const { entree, sortie } = cas(BOUTIQUE, { entree: (e) => { e.objet = 'Re: Question'; } });
@@ -173,8 +193,12 @@ describe('recours-6 : seuil de confiance', () => {
   it('règle : moyenne pour un modèle ou une fusion d\'information ; haute pour action, équipe, argent, modèle appris ; basse jamais', () => {
     assert.equal(confianceAdmise('modele', [fiche('T21')], 'moyenne'), true);
     assert.equal(confianceAdmise('fusion', [fiche('T21'), fiche('T22')], 'moyenne'), true);
-    assert.equal(confianceAdmise('modele', [fiche('T111')], 'moyenne'), false);
-    assert.equal(confianceAdmise('fusion', [fiche('T21'), fiche('T116')], 'moyenne'), false);
+    // Recours-7 : accusés d'argent et question du n° (n'affirment rien) admis en moyenne ; T110, T113, T114 (énoncent des conditions) : haute seule.
+    assert.equal(confianceAdmise('modele', [fiche('T111')], 'moyenne'), true);
+    assert.equal(confianceAdmise('fusion', [fiche('T21'), fiche('T116')], 'moyenne'), true);
+    for (const code of ['T110', 'T113', 'T114']) assert.equal(confianceAdmise('modele', [fiche(code)], 'moyenne'), false, code);
+    assert.equal(confianceAdmise('fusion', [fiche('T21'), fiche('T110')], 'moyenne'), false);
+    assert.equal(confianceAdmise('cloture', [], 'moyenne'), false);
     assert.equal(confianceAdmise('action', [], 'moyenne'), false);
     assert.equal(confianceAdmise('action', [fiche('T21')], 'moyenne'), false);
     assert.equal(confianceAdmise('equipe', [], 'moyenne'), false);
@@ -202,5 +226,25 @@ describe('recours-6 : constat d\'une exception rendue après une levée sans mod
     assert.deepEqual([s.motif, f?.exceptionOrigine, f?.levee, f?.numeroRetenu, s.diagnostic.reprise], ['veto_defaut', 'veto_defaut', undefined, NUMERO, undefined]);
     const sans = avecLevee(false);
     assert.deepEqual([sans.motif, sans.diagnostic.constatRecours], ['veto_defaut', undefined]);
+  });
+});
+
+describe('recours-7 : ancrage d\'un n° faible par l\'e-mail de l\'expéditrice (ancrerParEmail)', () => {
+  const commande = { etatRelu: true, annulee: false, emailIdentique: true };
+  const e = (o: Record<string, unknown> = {}) => ({ commandes: { '#15400': commande }, expediteur: { authentifie: true, replyToDifferent: false }, historiqueLu: true,
+    autresCommandes: [{ numero: '#15400', etat: 1 }, { numero: '#15100', etat: 6 }], ...o }) as unknown as Entree;
+  const f = { numeroFaible: true, identiteConfirmee: null, numeroRetenu: '#15400' } as never;
+  it('seule commande active, même adresse authentifiée : ancrée, identité confirmée', () => {
+    const a = ancrerParEmail(e(), f, 'ecart_numero_schema_code', 'R5');
+    assert.equal(a.refus, null);
+    assert.deepEqual([a.faits?.numeroFaible, a.faits?.identiteConfirmee], [false, true]);
+  });
+  it('refusée par un motif R5 qui met le n° en doute, par R6, sans historique lu, ou avec une autre commande active', () => {
+    for (const m of ['numero_faible_hors_fenetre', 'reference_temporelle_incompatible', 'pas_la_plus_recente']) assert.equal(ancrerParEmail(e(), f, m, 'R5').refus, 'refus_r5_r6', m);
+    assert.equal(ancrerParEmail(e(), f, 'commande_concurrente_plausible', 'R6').refus, 'refus_r5_r6');
+    assert.equal(ancrerParEmail(e({ historiqueLu: false }), f).refus, 'historique_non_lu');
+    assert.equal(ancrerParEmail(e({ autresCommandes: [{ numero: '#15401', etat: 1 }] }), f).refus, 'autre_commande_active');
+    assert.equal(ancrerParEmail(e({ expediteur: { authentifie: true, replyToDifferent: true } }), f).refus, 'adresse');
+    assert.equal(ancrerParEmail(e({ commandes: { '#15400': { ...commande, annulee: true } } }), f).refus, 'commande_non_lue');
   });
 });

@@ -18,6 +18,7 @@ import { admissibles, bloqueurFiche, citationAncree, CONFIANCE_REQUISE, CONFIANC
 import type { Confiance } from './moteur.ts';
 import { CATALOGUE, modeleDeFiche } from './route/catalogue.ts';
 import { lire, vetosFaq } from './route/lexiques.ts';
+import { chiffres } from './route/numero.ts';
 import type { FicheModele } from './route/catalogue.ts';
 import { faitsPourRecours, router } from './route.ts';
 import type { CodeMessage, Entree, FaitsReprise, Intention, Sortie, TraceRecours } from './route/types.ts';
@@ -31,7 +32,11 @@ import { PLAFOND_APPELS_PASSAGE } from './sous-categorie.ts';
 // recours-6 (2026-11-24) : faits relus lecture par lecture pour une exception née avant leur lecture (relireLectures) ; `aucun_numero` lu sur les seuls
 // n° de commande pour une fiche qui ne demande rien ; fiche sans valeur de variable écartée avant l'appel ; confiance `moyenne` admise pour un modèle
 // d'information (confianceAdmise) ; compteurs par raison (recours_sans_faits_*, recours_vide_*, recours_refus_confiance_*).
-export const VERSION_RECOURS = 'recours-6';
+// recours-7 (2026-11-24, docs/decisions-delegation.md) : levées du routeur rejouées pour le recours (rejouerLevees, Entree.leveesRecours : T10 à T13, T23
+// sur les faits que la table établit) ; décision `cloture` d'un message sans demande ; n° faible ancré par l'e-mail de la commande (ancrerParEmail) ;
+// `aucun_numero` prudence pour une fiche qui ne révèle ni ne demande rien ; `moyenne` admise pour les accusés d'argent ; pièce neutre et preuve invalide
+// relues ; compteurs fins des sorties restantes.
+export const VERSION_RECOURS = 'recours-7';
 // Même modèle que le moteur (aucun identifiant nouveau) ; coût d'un appel calculé par core/prix-claude.ts sur l'usage réel (journal appels_ia, usage `recours`).
 export const MODELE_RECOURS = MODELE_MOTEUR;
 // Plafond par exécution : celui du moteur et de la sous-catégorie (chaîne : 20 ; un rattrapage le relève à son nombre de simulations).
@@ -43,7 +48,8 @@ export const ECHECS_API_MAX = 3;
 export const FENETRE_REFUS = 20;
 export const TAUX_REFUS_MAX = 0.2;
 
-export const DECISIONS = ['modele', 'fusion', 'action', 'equipe'] as const;
+// `cloture` (recours-7) : aucune réponse nécessaire, offerte seulement à un message sans demande (clotureAdmise).
+export const DECISIONS = ['modele', 'fusion', 'action', 'equipe', 'cloture'] as const;
 // Actions proposées, jamais exécutées au lot 1 (« à confirmer » par une personne ; préparation réelle au lot 3). Le remboursement n'y est pas : une
 // demande d'argent reçoit un modèle (accusé ou modalités, T110 à T116) et la fiche de remboursement est préparée hors du recours, pour un clic
 // (core/preparation.ts ficheDeDecision, positions H13) ; le renvoi n'est jamais proposé à qui écrit un mot d'argent (deux paiements).
@@ -144,6 +150,25 @@ export function raisonDuVide(entree: Entree, faits: FaitsReprise, valides: Reado
   if (comptes.size === 0) return `aucune_fiche_${[...intentions].sort().join('_')}`;
   return [...comptes.entries()].reduce((a, b) => (b[1] > a[1] ? b : a))[0];
 }
+// Recours-7 : sous-raison d'une liste vide, pour les compteurs (`recours_vide_<raison>_<sous-raison>`). Commande de la voie 1 : premier fait qui manque.
+export function raisonVoie1(e: Entree, f: FaitsReprise): string {
+  if (f.numeroRetenu === null) return f.numerosNonAncres > 0 ? 'numero_non_ancre' : 'sans_numero';
+  if (f.identiteConfirmee === false) return 'identite_refusee';
+  if (f.numeroFaible) return 'numero_faible';
+  const c = e.commandes[f.numeroRetenu];
+  if (c === undefined) return 'commande_non_lue';
+  if (c.etatRelu !== true) return 'etat_non_relu';
+  if (c.annulee !== false) return 'annulee';
+  if (c.emailIdentique !== true) return 'email_different';
+  if (e.expediteur.authentifie !== true) return 'non_authentifie';
+  if (e.expediteur.replyToDifferent !== false) return 'reply_to_different';
+  return 'autre';
+}
+export function sousRaisonDuVide(raison: string, e: Entree, sortie: Sortie, f: FaitsReprise): string {
+  if (raison === 'urgence') return f.familles.includes('sante') || f.signaux.includes('sante') ? 'sante' : `motif_${sortie.motif}`;
+  if (raison === 'condition_commande_voie1' || raison === 'condition_commande_ancree') return raisonVoie1(e, f);
+  return `motif_${sortie.motif}`;
+}
 
 // Relecture (recours-6, 2026-11-24, « recours_sans_faits » 65 au quatrième rejeu) : une exception née AVANT la lecture des faits (core/route.ts, avant
 // constatPret : désaccord de A et B, précision demandée par un seul, deux manques menant à T9 puis refusés, catégorie du formulaire incompatible, n° du
@@ -154,10 +179,16 @@ export function raisonDuVide(entree: Entree, faits: FaitsReprise, valides: Reado
 export const MOTIFS_RELUS: ReadonlySet<string> = new Set([
   'divergence_ab', 'divergence_non_joignable', 'divergence_livre_non_recu', 'precision_divergente', 'manques_differents', 'manques_differents_livre_non_recu',
   'veto_t9_livre_non_recu', 'categorie_incompatible', 'divergence_numero_ab', 'ecart_numero_schema_code', 'mixed',
+  // Recours-7 : une preuve invalide ne tient qu'à la citation d'UN classifieur ; la lecture dont la preuve est valide se relit seule (celle qui ne l'est
+  // pas rend encore preuve_invalide, sans faits, et son intention n'entre pas dans la liste). Les deux invalides : aucun fait.
+  'preuve_invalide',
 ]);
 // Exceptions de la demande de précision (étape t9, core/route.ts demanderPrecision) : la T9 refusée ne change aucun fait, la relecture sans précision les lit.
 export const ETAPES_RELUES: ReadonlySet<string> = new Set(['t9']);
-export const relisible = (s: Sortie): boolean => MOTIFS_RELUS.has(s.motif) || ETAPES_RELUES.has(s.diagnostic.etape ?? '');
+// Recours-7 : une pièce non demandée lue neutre (Diagnostic.pieceNeutre) dont le texte s'arrêtait avant le constat se relit, pièces retirées de la lecture
+// (routerLecture) et `pieceNeutre` recopié dans chaque fait (admissibles filtre alors les codes par la pièce). Non lue ou lue avec un veto : jamais relue.
+export const relisible = (s: Sortie): boolean =>
+  MOTIFS_RELUS.has(s.motif) || ETAPES_RELUES.has(s.diagnostic.etape ?? '') || (s.motif === 'piece_jointe_inattendue' && s.diagnostic.pieceNeutre === true);
 const MOTIFS_NUMERO: ReadonlySet<string> = new Set(['divergence_numero_ab', 'ecart_numero_schema_code']);
 
 // Une lecture routée seule. N° en écart (divergence_numero_ab, ecart_numero_schema_code) : le n° du schéma est retiré, puis, si l'extracteur strict du
@@ -165,7 +196,9 @@ const MOTIFS_NUMERO: ReadonlySet<string> = new Set(['divergence_numero_ab', 'eca
 // catégorie déclarée est retirée pour cette lecture seulement (le texte et la lecture de A ou B décident ; docs/decisions-delegation.md, recours-6).
 function routerLecture(entree: Entree, c: NonNullable<Entree['A']>, motif: string): Sortie {
   const lu = { ...c, mixed: false, precisionRequise: null };
-  const base: Entree = { ...entree, constatRecours: true, ...(motif === 'categorie_incompatible' ? { categorie: null } : {}) };
+  // Recours-7 : les levées du routeur s'ouvrent pour la lecture (Entree.leveesRecours) ; une pièce lue neutre est retirée (le texte seul est relu).
+  const base: Entree = { ...entree, constatRecours: true, leveesRecours: true, ...(motif === 'categorie_incompatible' ? { categorie: null } : {}),
+    ...(motif === 'piece_jointe_inattendue' ? { piecesJointes: 0, imagesEnLigneKo: [], pieces: undefined } : {}) };
   if (!MOTIFS_NUMERO.has(motif)) return router({ ...base, A: lu, B: { ...lu } });
   const sans = { ...lu, numero: null };
   const s = router({ ...base, A: sans, B: { ...sans } });
@@ -186,7 +219,8 @@ export function relireLectures(entree: Entree, motif: string, pieceNeutre = fals
   const r: Relecture = { faits: [], sansFaits: [] };
   const vues = new Set<string>();
   for (const c of [entree.A, entree.B]) {
-    if (c === null || vues.has(c.intention)) continue;
+    // Preuve invalide (recours-7) : deux lectures de même intention, l'une valide, l'autre non ; chacune est relue (jamais dédoublée par l'intention).
+    if (c === null || (vues.has(c.intention) && motif !== 'preuve_invalide')) continue;
     vues.add(c.intention);
     const s = routerLecture(entree, c, motif);
     const f = s.route === 'exception' ? faitsPourRecours(s) : null;
@@ -196,6 +230,46 @@ export function relireLectures(entree: Entree, motif: string, pieceNeutre = fals
   return r;
 }
 export const faitsDesDemandes = (entree: Entree): FaitsReprise[] => relireLectures(entree, 'mixed').faits;
+
+// Recours-7 (2026-11-24, « il faut assouplir les règles ») : une exception à faits SANS levée (réglage `moteur_levees` fermé, moteur coupé, ou garde qui
+// n'a pas de levée de réglage : signal `evenement_transporteur`) est rejouée par le vrai routeur, levées ouvertes pour le recours seul
+// (Entree.leveesRecours). Les faits d'une levée (code de la table, n° introuvable) ne sont jamais devinés : seule la table les établit. Santé, plusieurs
+// familles, urgence R9, réclamation, garde de lecture, mot d'argent (veto de la table) : aucune levée, rien de plus. Null : rien de levé.
+export function rejouerLevees(entree: Entree): FaitsReprise | null {
+  const s = router({ ...entree, constatRecours: true, leveesRecours: true });
+  const f = s.route === 'exception' ? faitsPourRecours(s) : null;
+  return f !== null && typeof f.levee === 'string' ? f : null;
+}
+
+// Recours-7 : n° faible (court, ou connu de la base pour ce demandeur, R4) dont la commande est relue et porte la même adresse que l'expéditeur
+// authentifié, sans Reply-To différent : la voie 1 de R13 prouve la commande (« une cliente authentifiée dont la commande est trouvée par son adresse
+// e-mail est une commande lue »). Le fait devient celui d'une commande ancrée, identité confirmée ; il ouvre aussi les actions « à confirmer » que l'état
+// permet (PREDICATS_ACTION : annulation, adresse, renvoi), jamais exécutées ici. La commande doit être la SEULE active de l'expéditrice (une réponse à la
+// notification d'une ancienne commande peut parler d'une autre) et le routeur ne doit pas l'avoir refusée par R5 ou R6 (n° faible hors fenêtre, date
+// incompatible, autre commande plausible) : ce sont des faits. Sinon `refus` dit pourquoi (compteur `recours_ancrage_refuse_<raison>`).
+// Refus de R5 qui disent que ce n° ne désigne peut-être pas la bonne commande (l'écart du n° du schéma n'en est pas un : relu par relireLectures).
+export const MOTIFS_NUMERO_DOUTEUX: ReadonlySet<string> = new Set(['numero_faible_hors_fenetre', 'reference_temporelle_incompatible', 'reference_temporelle_non_verifiee', 'pas_la_plus_recente', 'numero_probable_non_ancre']);
+export function ancrerParEmail(e: Entree, f: FaitsReprise, motif = '', regle = ''): { faits: FaitsReprise | null; refus: string | null } {
+  const non = (refus: string | null) => ({ faits: null, refus });
+  if (!f.numeroFaible || f.identiteConfirmee === false || typeof f.numeroRetenu !== 'string' || !/^#\d{4,7}$/.test(f.numeroRetenu)) return non(null);
+  const c = e.commandes[f.numeroRetenu];
+  if (c === undefined || c.etatRelu !== true || c.annulee !== false) return non('commande_non_lue');
+  if (c.emailIdentique !== true || e.expediteur.authentifie !== true || e.expediteur.replyToDifferent !== false) return non('adresse');
+  if (MOTIFS_NUMERO_DOUTEUX.has(motif) || /^R6\b/.test(regle)) return non('refus_r5_r6');
+  const n = chiffres(f.numeroRetenu);
+  if (e.historiqueLu !== true) return non('historique_non_lu'); // historique de l'expéditrice non lu : unicité inconnue, échec fermé
+  if (e.autresCommandes.some((a) => a.etat !== 6 && (a.numero === null || chiffres(a.numero) !== n))) return non('autre_commande_active');
+  return { faits: { ...f, numeroFaible: false, identiteConfirmee: true }, refus: null };
+}
+
+// Recours-7 : « aucune réponse nécessaire » (clôture sans envoi, en ombre) n'est offerte qu'à un message SANS demande : chaque lecture (faits, A et B) dit
+// `sans_demande`, aucune famille, aucun signal, hors urgence, hors état d'attente (une réponse attendue de la cliente, R3). L'IA confirme sur citation.
+export const ETATS_ATTENTE: readonly string[] = ['EN_ATTENTE_NUMERO_COMMANDE', 'EN_ATTENTE_PRECISION', 'JUSTIFICATIFS_DEMANDES', 'ATTESTATION_ATTENDUE'];
+export function clotureAdmise(entree: Entree, sortie: Sortie, demandes: readonly FaitsReprise[]): boolean {
+  if (sortie.urgente || demandes.length === 0 || ETATS_ATTENTE.includes(entree.fil.etat)) return false;
+  if (![entree.A, entree.B].every((c) => c === null || c.intention === 'sans_demande')) return false;
+  return demandes.every((f) => f.intention === 'sans_demande' && f.familles.length === 0 && f.signaux.length === 0);
+}
 const unir = (listes: FicheRecours[][]): FicheRecours[] => {
   const vus = new Set<string>();
   return listes.flat().filter((x) => (vus.has(x.fiche.code) ? false : (vus.add(x.fiche.code), true)));
@@ -264,9 +338,10 @@ export function dossierEnCodes(entree: Entree, sortie: Sortie, faits: FaitsRepri
 
 // --- Appel ---
 
-export function schemaRecours(codes: readonly string[], actions: readonly string[]) {
+export function schemaRecours(codes: readonly string[], actions: readonly string[], cloture = false) {
+  const decisions = cloture ? [...DECISIONS] : DECISIONS.filter((d) => d !== 'cloture');
   return z.object({
-    decision: z.enum(DECISIONS),
+    decision: z.enum(decisions as [SortieRecours['decision'], ...SortieRecours['decision'][]]),
     codes: codes.length === 0 ? z.array(z.string()).max(0) : z.array(z.enum([...codes].sort() as [string, ...string[]])).max(2),
     action: z.enum([AUCUNE, ...actions].sort() as [string, ...string[]]),
     raison_equipe: z.enum([AUCUNE, ...RAISONS_EQUIPE]),
@@ -295,26 +370,28 @@ export const SYSTEME_RECOURS = [
   '- decision = fusion : le message porte deux demandes, chacune couverte par un code différent de la liste. codes = [les deux codes].',
   '- decision = action : la demande est une action de <actions_admissibles> ; codes = [] ou [un code qui accompagne l\'action].',
   '- decision = equipe : rien de tout cela ne couvre la demande ; raison_equipe dit pourquoi ; codes = [].',
+  "- decision = cloture (seulement si <cloture_admise> vaut oui) : le message ne demande rien (remerciement, information donnée, accusé) et n'appelle aucune réponse ; codes = [].",
   '- action = aucune sauf pour decision = action ; raison_equipe = aucune sauf pour decision = equipe.',
   '- citations : une à trois phrases copiées mot pour mot du message, qui montrent la demande.',
   '- confiance : haute seulement si ta décision couvre toute la demande sans ambiguïté.',
 ].join('\n');
 
-export function contenuRecours(message: { objet: string; texte: string }, dossier: readonly string[], liste: readonly FicheRecours[], actions: readonly string[]): string {
+export function contenuRecours(message: { objet: string; texte: string }, dossier: readonly string[], liste: readonly FicheRecours[], actions: readonly string[], cloture = false): string {
   const modeles = liste.map((x) => `- ${x.fiche.code} (${x.fiche.role}, ${x.intention}) : ${x.fiche.description}`);
   return [
     contenuUtilisateur({ objet: message.objet, texte: message.texte }),
     `<dossier>\n${dossier.join('\n')}\n</dossier>`,
     `<modeles_admissibles>\n${modeles.join('\n') || 'aucun'}\n</modeles_admissibles>`,
     `<actions_admissibles>\n${actions.join('\n') || 'aucune'}\n</actions_admissibles>`,
+    `<cloture_admise>${cloture ? 'oui' : 'non'}</cloture_admise>`,
   ].join('\n');
 }
 
-export type ChoisirRecours = (c: { message: { objet: string; texte: string }; dossier: string[]; liste: readonly FicheRecours[]; actions: readonly string[] }) => Promise<ResultatStructure<SortieRecours>>;
+export type ChoisirRecours = (c: { message: { objet: string; texte: string }; dossier: string[]; liste: readonly FicheRecours[]; actions: readonly string[]; cloture?: boolean }) => Promise<ResultatStructure<SortieRecours>>;
 export function choisirRecours(client: ClassifierClient, options: ClassifyOptions = {}): ChoisirRecours {
   return (c) => executerStructure(client, {
-    modele: MODELE_RECOURS, systeme: SYSTEME_RECOURS, schema: schemaRecours(c.liste.map((x) => x.fiche.code), c.actions),
-    contenu: contenuRecours(c.message, c.dossier, c.liste, c.actions),
+    modele: MODELE_RECOURS, systeme: SYSTEME_RECOURS, schema: schemaRecours(c.liste.map((x) => x.fiche.code), c.actions, c.cloture === true),
+    contenu: contenuRecours(c.message, c.dossier, c.liste, c.actions, c.cloture === true),
     versSortie: (b) => ({ decision: b.decision, codes: b.codes, action: b.action, raison_equipe: b.raison_equipe, citations: b.citations, confiance: b.confiance }),
   }, options);
 }
@@ -345,13 +422,20 @@ export interface ParametresRecours {
 // suffit pour un modèle ou une fusion de modèles d'INFORMATION du catalogue : sans action, sans argent, en ombre, chacun sous ses conditions de fait et
 // une citation ancrée. `basse` : toujours refusée. Le moteur garde `haute` seule (CONFIANCE_REQUISE, partagé avec le juge).
 export const CODES_ARGENT_RECOURS: readonly string[] = ['T110', 'T111', 'T112', 'T113', 'T114', 'T115', 'T116'];
+// Recours-7 (2026-11-24) : parmi les modèles d'argent, ceux qui n'AFFIRMENT rien (accusés T111, T112, T115 : « demande reçue, l'équipe revient vers vous » ;
+// question T116 : le n° de la confirmation) admettent `moyenne` comme un modèle d'information. T110, T113 et T114 énoncent des conditions (délai,
+// remboursement fait, retour possible) : `haute` seule. Modèle appris : `haute` seule (pas encore mesuré).
+export const CODES_ARGENT_SANS_AFFIRMATION: readonly string[] = ['T111', 'T112', 'T115', 'T116'];
 export function confianceAdmise(decision: SortieRecours['decision'], fiches: readonly FicheRecours[], confiance: unknown): boolean {
   if (confiance === CONFIANCE_REQUISE) return true;
   if (confiance !== 'moyenne' || (decision !== 'modele' && decision !== 'fusion') || fiches.length === 0) return false;
-  return fiches.every((x) => !CODES_ARGENT_RECOURS.includes(x.fiche.code) && !/^A\d{1,6}$/.test(x.fiche.code));
+  return fiches.every((x) => (!CODES_ARGENT_RECOURS.includes(x.fiche.code) || CODES_ARGENT_SANS_AFFIRMATION.includes(x.fiche.code)) && !/^A\d{1,6}$/.test(x.fiche.code));
 }
 
-export const DECISIONS_RECOURS: ReadonlySet<string> = new Set(['recours_modele', 'recours_action', 'recours_equipe']);
+const espaces = (t: string): string => t.replace(/\s+/g, ' ').trim();
+export const citationCopiee = (citation: string, texte: string): boolean => /\p{L}/u.test(citation) && espaces(texte).includes(espaces(citation));
+
+export const DECISIONS_RECOURS: ReadonlySet<string> = new Set(['recours_modele', 'recours_action', 'recours_equipe', 'recours_cloture']);
 export const etapeOuverteAuRecours = (etape: string | undefined): boolean => etape === undefined || !etape.startsWith('moteur_') || etape === 'moteur_aucun_admissible';
 
 const avec = (s: Sortie, etape: string, trace: TraceRecours): Sortie => ({ ...s, diagnostic: { ...s.diagnostic, etape, recours: trace } });
@@ -372,7 +456,24 @@ export async function deciderRecours(p: ParametresRecours): Promise<Sortie> {
   // Recours-6 : une exception née avant la lecture des faits (MOTIFS_RELUS, ETAPES_RELUES) est relue lecture par lecture (relireLectures).
   const propres = faitsPourRecours(sortie);
   const relecture = sortie.motif === 'mixed' || (propres === null && relisible(sortie)) ? relireLectures(entree, sortie.motif, sortie.diagnostic.pieceNeutre === true) : null;
-  const demandes = relecture !== null ? relecture.faits : [propres].filter((f): f is FaitsReprise => f !== null);
+  const lues = relecture !== null ? relecture.faits : [propres].filter((f): f is FaitsReprise => f !== null);
+  // Recours-7 : n° faible prouvé par l'adresse de la commande (voie 1) : fait d'une commande ancrée.
+  const demandes = lues.map((f) => {
+    const a = ancrerParEmail(entree, f, sortie.motif, sortie.regle);
+    if (a.faits !== null) p.compter('recours_numero_ancre_par_email');
+    if (a.refus !== null) p.compter(`recours_ancrage_refuse_${a.refus}`);
+    return a.faits ?? f;
+  });
+  // Recours-7 : exception à faits sans levée : le routeur est rejoué levées ouvertes pour le recours ; une levée qui aboutit ajoute ses faits (le constat
+  // d'origine reste la première demande, celle du dossier). Pièce lue neutre : recopiée.
+  let rejouee: FaitsReprise | null = null;
+  if (p.ombre && relecture === null && demandes.length > 0 && !demandes.some((f) => typeof f.levee === 'string')) {
+    rejouee = rejouerLevees(entree);
+    if (rejouee !== null) {
+      p.compter(`recours_levee_rejouee_${rejouee.levee}`);
+      demandes.push(demandes[0]!.pieceNeutre === true ? { ...rejouee, pieceNeutre: true } : rejouee);
+    }
+  }
   const faits = demandes[0];
   if (faits === undefined) {
     p.compter('recours_sans_faits');
@@ -402,15 +503,21 @@ export async function deciderRecours(p: ParametresRecours): Promise<Sortie> {
   const ouvertes = !argentNomme ? demandes : demandes.map((f) => (!INTENTIONS_SANS_ARGENT.has(f.intention) ? f
     : { ...f, remboursement: false, vetosTexte: plainteHorsCadre ? f.vetosTexte : f.vetosTexte.filter((v) => v !== 'paiement_ou_plainte') }));
   // Message mêlé (`mixed`) : l'urgence reste fermée (urgenceRecours lit le motif de la sortie).
-  const liste = unir(ouvertes.map((f) => listeRecours(entree, f, p.valides, p.ombre, urgenceRecours(sortie, entree, f), catalogue)));
+  // Recours-7 : une lecture à preuve invalide n'apporte pas son intention à la liste (seules les lectures relues à faits la font).
+  const entreeListe = relecture?.sansFaits.includes('preuve_invalide') === true ? { ...entree, A: null, B: null } : entree;
+  const liste = unir(ouvertes.map((f) => listeRecours(entreeListe, f, p.valides, p.ombre, urgenceRecours(sortie, entree, f), catalogue)));
+  const cloture = clotureAdmise(entree, sortie, ouvertes);
   // Ouvarg (2026-11-23) : une demande d'argent écrite (texte ou objet, fautes et langues comprises) n'ouvre jamais le renvoi : la cliente demande l'argent,
   // un renvoi ferait deux paiements (même garde que core/route.ts renvoiContredit). L'annulation reste proposable, « à confirmer » : elle ne rembourse jamais.
   const argentEcrit = lire(texte).remboursement || lire(entree.objet).remboursement;
   const actions = argentNomme ? [] : [...new Set(demandes.flatMap((f) => actionsAdmissibles(entree, f)))].filter((a) => !(argentEcrit && a === 'renvoi'));
-  if (liste.length === 0 && actions.length === 0) {
+  if (liste.length === 0 && actions.length === 0 && !cloture) {
     p.compter('recours_aucun_admissible');
     // Recours-6 : la raison du vide, lue sur la première demande (urgence, aucune fiche pour les intentions lues, ou le filtre qui écarte le plus de fiches).
-    p.compter(`recours_vide_${argentNomme && ouvertes.length === 0 ? 'argent' : raisonDuVide(entree, ouvertes[0]!, p.valides, p.ombre, urgenceRecours(sortie, entree, ouvertes[0]!), catalogue)}`);
+    // Recours-7 : et sa sous-raison (motif du routeur, ou premier fait manquant de la commande de la voie 1).
+    const raison = argentNomme && ouvertes.length === 0 ? 'argent' : raisonDuVide(entreeListe, ouvertes[0]!, p.valides, p.ombre, urgenceRecours(sortie, entree, ouvertes[0]!), catalogue);
+    p.compter(`recours_vide_${raison}`);
+    if (ouvertes[0] !== undefined) p.compter(`recours_vide_${raison}_${sousRaisonDuVide(raison, entree, sortie, ouvertes[0])}`);
     return sortie;
   }
   if (!recoursPossible(budget)) {
@@ -421,7 +528,10 @@ export async function deciderRecours(p: ParametresRecours): Promise<Sortie> {
   p.compter('appels_recours');
   let r: ResultatStructure<SortieRecours>;
   try {
-    r = await p.choisir({ message: p.message, dossier: [...dossierEnCodes(entree, sortie, faits), ...(relecture !== null && sortie.motif !== 'mixed' ? ['faits_relus: lecture_seule_de_A_et_de_B'] : [])], liste, actions });
+    // Recours-7 : levée rejouée : le dossier montre les faits que la table a lus (identité confirmée, état de la commande), la levée et le code de la table.
+    const dossier = rejouee === null ? dossierEnCodes(entree, sortie, faits)
+      : [...dossierEnCodes(entree, sortie, rejouee), `levee_rejouee: ${String(rejouee.levee)}`, `code_de_la_table: ${rejouee.codeTable ?? 'aucun'}`];
+    r = await p.choisir({ message: p.message, dossier: [...dossier, ...(relecture !== null && sortie.motif !== 'mixed' ? ['faits_relus: lecture_seule_de_A_et_de_B'] : [])], liste, actions, ...(cloture ? { cloture } : {}) });
   } catch {
     r = { ok: false, modele: MODELE_RECOURS, erreur: { motif: 'api', detail: 'exception', transitoire: true, fatale: false }, usage: { inputTokens: 0, outputTokens: 0, cacheCreationTokens: 0, cacheReadTokens: 0 } };
   }
@@ -444,7 +554,9 @@ export async function deciderRecours(p: ParametresRecours): Promise<Sortie> {
   }
   budget.echecsApiDeSuite = 0;
   const c = r.sortie;
-  const citations = Array.isArray(c.citations) && c.citations.length > 0 && c.citations.every((x) => typeof x === 'string' && citationAncree(x, p.message.texte));
+  // Clôture (recours-7) : un message sans demande n'a pas de phrase de demande à ancrer (« Merci beaucoup ») ; la citation doit seulement être copiée du message.
+  const lue = (x: string): boolean => (c.decision === 'cloture' && cloture ? citationCopiee(x, p.message.texte) : citationAncree(x, p.message.texte));
+  const citations = Array.isArray(c.citations) && c.citations.length > 0 && c.citations.every((x) => typeof x === 'string' && lue(x));
   if (!citations) return refus('citation', true);
   const codes = Array.isArray(c.codes) ? c.codes : [];
   const choisies = codes.map((k) => liste.find((x) => x.fiche.code === k));
@@ -454,10 +566,13 @@ export async function deciderRecours(p: ParametresRecours): Promise<Sortie> {
     c.decision === 'modele' ? fiches.length === 1 && c.action === AUCUNE && c.raison_equipe === AUCUNE
       : c.decision === 'fusion' ? fiches.length === 2 && c.action === AUCUNE && c.raison_equipe === AUCUNE
         : c.decision === 'action' ? fiches.length <= 1 && (actions as readonly string[]).includes(c.action) && c.raison_equipe === AUCUNE
-          : fiches.length === 0 && c.action === AUCUNE && c.raison_equipe !== AUCUNE;
+          : c.decision === 'cloture' ? cloture && fiches.length === 0 && c.action === AUCUNE && c.raison_equipe === AUCUNE
+            : c.decision === 'equipe' && fiches.length === 0 && c.action === AUCUNE && c.raison_equipe !== AUCUNE;
   if (!coherente) return refus('hors_liste', true);
   if (!confianceAdmise(c.decision, fiches, c.confiance)) {
     p.compter(`recours_refus_confiance_${c.decision}_${String(c.confiance)}`);
+    // Recours-7 : le code refusé (un compteur par fiche), pour régler le seuil sur la mesure.
+    for (const x of fiches) p.compter(`recours_refus_confiance_${c.decision}_${String(c.confiance)}_${x.fiche.code}`);
     return refus('confiance', true);
   }
   if (c.confiance !== CONFIANCE_REQUISE) p.compter(`recours_confiance_${String(c.confiance)}_${c.decision}`);
@@ -466,6 +581,16 @@ export async function deciderRecours(p: ParametresRecours): Promise<Sortie> {
     p.compter('recours_equipe');
     p.compter(`recours_equipe_${c.raison_equipe}`);
     return avec(sortie, 'recours_equipe', { decision: 'equipe', codes: [], action: null, raison: c.raison_equipe });
+  }
+  if (c.decision === 'cloture') {
+    // Recours-7 : aucune réponse nécessaire. Clé de sortie de la clôture du routeur (sans_demande_clos, nœud existant du graphe) ; en ombre, jamais une
+    // route du jour (aucune clôture exécutée).
+    p.compter('recours_cloture');
+    return {
+      ...sortie, route: 'aucune_action', routeAujourdhui: 'exception', modele: null, codeMessage: null, actions: [], motif: 'sans_demande_clos',
+      regle: '§3.1 sans_demande, R12 b', prenom: null, variante: null, envoiAuPlusTot: null,
+      diagnostic: { ...sortie.diagnostic, etape: 'recours_cloture', recours: { decision: 'cloture', codes: [], action: null, raison: null, origine: { motif: sortie.motif, regle: sortie.regle } } },
+    };
   }
   if (c.decision === 'action' && fiches.length === 0) {
     // Lot 1 : action proposée « à confirmer », jamais préparée ni exécutée ; la sortie reste l'exception (mesure seulement).

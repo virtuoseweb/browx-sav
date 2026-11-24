@@ -18,6 +18,7 @@ import { DEFAUT_BASE_PAR_JOUR } from '../core/connaissance-reponse.ts';
 import type { CandidateBase, LigneBase } from '../core/connaissance-reponse.ts';
 import { ficheApprise } from '../core/redaction.ts';
 import type { Apprentissage, LigneRedaction } from '../core/redaction.ts';
+import { CATALOGUE } from '../core/route/catalogue.ts';
 import type { FicheModele } from '../core/route/catalogue.ts';
 import type { SortieClassifieur } from '../core/route/types.ts';
 import type { FilGmail, MessageGmail } from '../connectors/gmail.ts';
@@ -2123,16 +2124,26 @@ describe('ombre : pièce non demandée lue pour le recours (PIECES-RECOURS-OUVER
     }
   });
 
-  it('exception d\'avant le constat (porte de classification, ici preuve invalide) : la pièce est lue ; neutre, l\'exclusion pieces_rattachees tombe (le recours n\'a aucun fait)', async () => {
+  // Recours-7 (PIECES-FAITS-SANS-CONSTAT) : la pièce lue neutre et la preuve invalide d'un seul classifieur ne ferment plus. La lecture à preuve valide est
+  // relue seule, pièces retirées de la lecture, `pieceNeutre` recopié (la pièce filtre toujours les codes) : T21 simulé par le recours.
+  it('exception d\'avant le constat (porte de classification, ici preuve invalide de B) : pièce lue neutre, lecture valide relue, T21 simulé par le recours', async () => {
     let n = 0;
     const m = monter({ classifier: () => ok(n++ % 2 === 0 ? autre : { ...nonRecu, passages: ['indiqué livré mais je n\'ai rien reçu'] }) });
     const r = await executerOmbre(m.deps, CHAINE);
     assert.equal(r.comptes.pieces_appels, 1, JSON.stringify(r.comptes));
     assert.equal(r.comptes.recours_exclu_pieces_rattachees, undefined);
-    assert.equal(r.comptes.recours_sans_faits, 1);
-    assert.equal(r.comptes.sousraison_piece_jointe_inattendue_inattendues_neutres, 1);
-    assert.equal(r.comptes.sousraison_piece_jointe_inattendue_texte_preuve_invalide, 1, 'le texte s\'arrête avant le constat');
-    assert.deepEqual(m.f.simulations.map((x) => [x.motif, x.exclusionDure ?? null]), [['piece_jointe_inattendue', null]]);
+    assert.equal(r.comptes.recours_sans_faits, undefined, JSON.stringify(r.comptes));
+    assert.deepEqual([r.comptes.recours_faits_relus, r.comptes.recours_relue_sans_faits_preuve_invalide], [1, 1], JSON.stringify(r.comptes));
+    // Les sous-raisons piece_jointe_inattendue_* ne sont plus comptées : la sortie finale est celle du recours, plus l'exception de la pièce.
+    assert.deepEqual(m.listes.length, 1);
+    assert.ok(m.listes[0]!.includes('T21') && !m.listes[0]!.some((c) => CATALOGUE.find((f) => f.code === c)?.intentions.includes('livre_non_recu') === true && !CATALOGUE.find((f) => f.code === c)!.intentions.includes('autre_sav')), m.listes[0]!.join(','));
+    assert.deepEqual(m.f.simulations.map((x) => [x.route, x.routeAujourdhui, x.codeMessage, x.etape, x.exclusionDure ?? null]), [['modele_brow_x', 'exception', 'T21', 'recours_modele', null]]);
+  });
+  it('même dossier, pièce lue avec un veto (défaut visible) : jamais relue, aucun appel du recours', async () => {
+    let n = 0;
+    const m = monter({ lu: { type_piece: 'photo_produit', produit_visible: true, defaut_visible: 'oui' }, classifier: () => ok(n++ % 2 === 0 ? autre : { ...nonRecu, passages: ['indiqué livré mais je n\'ai rien reçu'] }) });
+    const r = await executerOmbre(m.deps, CHAINE);
+    assert.deepEqual([m.listes.length, r.comptes.appels_recours, r.comptes.recours_faits_relus], [0, undefined, undefined], JSON.stringify(r.comptes));
   });
 
   it('lecture jamais tentée : une raison par cas, en code (lecture coupée)', async () => {
@@ -2160,5 +2171,124 @@ describe('ombre : pièce non demandée lue pour le recours (PIECES-RECOURS-OUVER
     } finally {
       mock.timers.reset();
     }
+  });
+});
+
+// Recours-7 (2026-11-24) de bout en bout : vrai executerOmbre, vrai executerPassage, vrai routeur et vrai deciderRecours jusqu'à la simulation ; seuls Gmail,
+// Shopify, Futurlog, les classifieurs et le client Claude du recours sont doublés. Moteur coupé, aucune levée réglée (`moteur_levees` vide) : chaque
+// ouverture tient au recours seul, en ombre (route du jour : exception).
+describe('ombre : recours-7, levées rejouées, clôture, n° ancré par l\'e-mail, seuil des accusés', () => {
+  const AUTH = { 'authentication-results': 'mx.google.com; dmarc=pass (p=NONE) header.from=exemple.test' };
+  const EN_PREPARATION: ExpeditionFuturlog = { numero: '#15400', etat: 'En préparation', codeEtat: 25, lignesCommande: null, colis: [] };
+  const RECENTE: CommandeShopify = { ...commande, creeeLe: '2026-11-09T10:00:00Z', statutExpedition: 'UNFULFILLED', statutFinancier: 'PAID' };
+  function jouer(o: { texte: string; objet?: string; lu: Partial<SortieClassifieur>; reponse: Record<string, unknown>; expedition?: ExpeditionFuturlog | null; commande?: CommandeShopify | null; classifier?: () => ReturnType<typeof ok> }) {
+    const fil: FilGmail = { id: 'q', messages: [{ ...msg({ id: 'q-c1', texte: o.texte, objet: o.objet ?? 'Ma commande' }), entetes: { 'message-id': '<q-c1@exemple.test>', ...AUTH } }, equipe('q-e1')] };
+    const f = faux([cible('q')], { q: fil }, { classifier: o.classifier ?? (() => ok({ ...nonRecu, ...o.lu })) });
+    f.src.sources.lireExpeditions = async () => (o.expedition === null ? [] : [o.expedition ?? EN_PREPARATION]);
+    f.src.sources.lireErreursCommandes = async () => new Set<string>(); // GetOrderErrors lu, aucune commande en erreur (R10)
+    f.src.sources.commandeParNom = async (nom) => (nom === '#15400' && o.commande !== null ? (o.commande ?? RECENTE) : null);
+    const listes: { codes: string[]; cloture: boolean; dossier: string[] }[] = [];
+    const recours = choisirRecours({ messages: { async create() {
+      return { stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify({ action: 'aucune', raison_equipe: 'aucune', confiance: 'haute', ...o.reponse }) }], usage: { input_tokens: 10, output_tokens: 5 } };
+    } } } as never, { maxAttempts: 1, sleep: async () => {} });
+    f.src.sources.choisirRecours = async (c) => { listes.push({ codes: c.liste.map((x) => x.fiche.code), cloture: c.cloture === true, dossier: c.dossier }); return recours(c); };
+    f.deps.moteur = async () => ({ ouvert: false, valides: new Set<string>(), plafondMensuelAtteint: false });
+    f.deps.recours = async () => ({ ouvert: true, maxJour: 60, motifs: [], plafondMensuelAtteint: false, appelsJour: 0 });
+    f.deps.reglages = async () => ({ ...FERMES, leveesMoteur: [] });
+    return { f, listes };
+  }
+  const issue = (f: Faux) => f.simulations.map((x) => [x.route, x.routeAujourdhui, x.codeMessage, x.etape]);
+
+  it('suivi + défaut d\'une autre commande (veto_defaut), aucune levée réglée : levée rejouée pour le recours, T10 dans la liste, T10 simulé', async () => {
+    const CITE = 'où en est ma commande #15400';
+    const j = jouer({ texte: 'Bonjour, où en est ma commande #15400 ? J\'ai peur que le flacon arrive cassé.', lu: { intention: 'suivi_colis', numero: '15400', passages: [CITE] },
+      reponse: { decision: 'modele', codes: ['T10'], citations: [CITE] } });
+    const r = await executerOmbre(j.f.deps, CHAINE);
+    assert.equal(r.issue, 'fait', JSON.stringify(r.comptes));
+    assert.equal(r.comptes.recours_levee_rejouee_veto_famille, 1, JSON.stringify([r.comptes, j.listes, j.f.simulations.map((x) => [x.motif, x.etape])]));
+    assert.equal(r.comptes.recours_vide_levee, undefined);
+    assert.ok(j.listes[0]!.codes.includes('T10'), JSON.stringify(j.listes));
+    assert.deepEqual(issue(j.f), [['modele_brow_x', 'exception', 'T10', 'recours_modele']]);
+    assert.equal(j.f.simulations[0]!.motif, 'commande_en_preparation');
+    assert.ok(j.listes[0]!.dossier.includes('levee_rejouee: veto_famille'), JSON.stringify(j.listes[0]!.dossier));
+    assert.ok(j.listes[0]!.dossier.includes('code_de_la_table: T10'), JSON.stringify(j.listes[0]!.dossier));
+  });
+
+  it('suivi + signal evenement_transporteur (R8) : levée signal_transporteur rejouée, T10 simulé ; santé : jamais levée', async () => {
+    const CITE = 'où en est ma commande #15400';
+    const j = jouer({ texte: 'Bonjour, où en est ma commande #15400 ? Je ne la vois pas arriver.', lu: { intention: 'suivi_colis', numero: '15400', passages: [CITE], signaux: ['evenement_transporteur'] },
+      reponse: { decision: 'modele', codes: ['T10'], citations: [CITE] } });
+    const r = await executerOmbre(j.f.deps, CHAINE);
+    assert.equal(r.comptes.recours_levee_rejouee_signal_transporteur, 1, JSON.stringify([j.listes, j.f.simulations.map((x) => [x.motif, x.etape])]));
+    assert.deepEqual(issue(j.f), [['modele_brow_x', 'exception', 'T10', 'recours_modele']]);
+    const sante = jouer({ texte: 'Bonjour, où en est ma commande #15400 ? Je ne la vois pas arriver.', lu: { intention: 'suivi_colis', numero: '15400', passages: [CITE], signaux: ['evenement_transporteur', 'sante'] },
+      reponse: { decision: 'modele', codes: ['T10'], citations: [CITE] } });
+    const r2 = await executerOmbre(sante.f.deps, CHAINE);
+    assert.equal(Object.keys(r2.comptes).some((k) => k.startsWith('recours_levee_rejouee')), false, JSON.stringify(r2.comptes));
+    assert.equal(sante.listes.some((x) => x.codes.includes('T10')), false);
+  });
+
+  it('suivi d\'un n° cité introuvable (aucune levée réglée) : levée numero_introuvable rejouée, T23 simulé, aucune fiche à donnée de commande', async () => {
+    const CITE = 'où en est ma commande #15999';
+    const j = jouer({ texte: 'Bonjour, où en est ma commande #15999 ? Je ne la vois pas arriver.', lu: { intention: 'suivi_colis', numero: '15999', passages: [CITE] },
+      reponse: { decision: 'modele', codes: ['T23'], citations: [CITE] }, expedition: null });
+    const r = await executerOmbre(j.f.deps, CHAINE);
+    assert.equal(r.comptes.recours_levee_rejouee_numero_introuvable, 1, JSON.stringify(r.comptes));
+    assert.ok(j.listes[0]!.codes.includes('T23'));
+    assert.deepEqual(issue(j.f), [['modele_brow_x', 'exception', 'T23', 'recours_modele']]);
+  });
+
+  it('preuve invalide de B seule, sans pièce : la lecture valide de A est relue seule, T21 simulé par le recours', async () => {
+    const CITE = 'Avez-vous une boutique physique à Paris';
+    let n = 0;
+    const lueA = { ...nonRecu, intention: 'autre_sav', passages: [CITE] } as SortieClassifieur;
+    const j = jouer({ texte: `Bonjour, ${CITE} ? Je voudrais passer voir les produits.`, lu: {}, reponse: { decision: 'modele', codes: ['T21'], citations: [CITE] },
+      classifier: () => ok(n++ % 2 === 0 ? lueA : { ...nonRecu, passages: ['indiqué livré mais je n\'ai rien reçu'] }) });
+    const r = await executerOmbre(j.f.deps, CHAINE);
+    assert.deepEqual([r.comptes.recours_faits_relus, r.comptes.recours_relue_sans_faits_preuve_invalide, r.comptes.recours_sans_faits], [1, 1, undefined], JSON.stringify(r.comptes));
+    assert.ok(j.listes[0]!.codes.includes('T21'), JSON.stringify(j.listes));
+    assert.deepEqual(issue(j.f), [['modele_brow_x', 'exception', 'T21', 'recours_modele']]);
+  });
+
+  it('message sans demande (remerciement) : clôture offerte et choisie, simulation aucune_action sans_demande_clos, jamais une route du jour', async () => {
+    const j = jouer({ texte: 'Merci beaucoup, bien reçu.', lu: { intention: 'sans_demande', passages: ['Merci beaucoup, bien reçu'] }, reponse: { decision: 'cloture', codes: [], citations: ['Merci beaucoup'] } });
+    const r = await executerOmbre(j.f.deps, CHAINE);
+    assert.equal(r.issue, 'fait', JSON.stringify(r.comptes));
+    assert.deepEqual(j.listes.map((x) => [x.codes, x.cloture]), [[[], true]], JSON.stringify(r.comptes));
+    assert.equal(r.comptes.recours_cloture, 1);
+    assert.deepEqual(issue(j.f), [['aucune_action', 'exception', null, 'recours_cloture']]);
+    assert.equal(j.f.simulations[0]!.motif, 'sans_demande_clos');
+    // Rang 1 de routes_ombre : la sortie du routeur seul (l'exception d'origine), jamais la clôture choisie par l'IA.
+    assert.deepEqual(j.f.lignes.map((l) => [l.route, l.routeAujourdhui]), [['exception', 'exception']]);
+    assert.notEqual(j.f.lignes[0]!.motif, 'sans_demande_clos');
+  });
+
+  it('question générale avec un n° de commande cité (#15400) : `aucun_numero` est une prudence pour une fiche qui ne révèle ni ne demande rien, T21 simulé ; T116 jamais', async () => {
+    const CITE = 'Avez-vous une boutique physique';
+    const j = jouer({ texte: 'Bonjour, j\'ai déjà commandé #15400. Avez-vous une boutique physique où je peux venir acheter vos produits directement ?', objet: 'Question',
+      lu: { intention: 'autre_sav', numero: '15400', passages: [CITE] }, reponse: { decision: 'modele', codes: ['T21'], citations: [CITE] } });
+    const r = await executerOmbre(j.f.deps, CHAINE);
+    assert.ok(j.listes[0]?.codes.includes('T21'), JSON.stringify([r.comptes, j.listes]));
+    assert.ok(!j.listes[0]!.codes.includes('T116'));
+    assert.deepEqual(issue(j.f), [['modele_brow_x', 'exception', 'T21', 'recours_modele']]);
+  });
+
+  it('réponse à la notification « Commande #15400 confirmée » (n° faible), même adresse authentifiée : ancré par l\'e-mail, accusé T111 en confiance moyenne simulé', async () => {
+    const CITE = 'je voudrais être remboursée';
+    const j = jouer({ texte: 'Bonjour, je voudrais être remboursée, je n\'en ai plus besoin.', objet: 'Re: Commande #15400 confirmée',
+      lu: { intention: 'autre_sav', passages: [CITE] }, reponse: { decision: 'modele', codes: ['T111'], citations: [CITE], confiance: 'moyenne' } });
+    const r = await executerOmbre(j.f.deps, CHAINE);
+    assert.equal(r.comptes.recours_numero_ancre_par_email, 1, JSON.stringify(r.comptes));
+    assert.ok(j.listes[0]!.codes.includes('T111'), JSON.stringify(j.listes));
+    assert.equal(r.comptes.recours_confiance_moyenne_modele, 1, JSON.stringify(r.comptes));
+    assert.deepEqual(issue(j.f), [['modele_brow_x', 'exception', 'T111', 'recours_modele']]);
+    // Même message, mais l'expéditrice a une seconde commande active : le n° faible ne désigne plus une commande unique, jamais ancré.
+    const deux = jouer({ texte: 'Bonjour, je voudrais être remboursée, je n\'en ai plus besoin.', objet: 'Re: Commande #15400 confirmée',
+      lu: { intention: 'autre_sav', passages: [CITE] }, reponse: { decision: 'modele', codes: ['T111'], citations: [CITE], confiance: 'moyenne' } });
+    deux.f.src.sources.commandesDuClient = async () => [{ ...RECENTE }, { ...RECENTE, numero: '#15401', nom: '#15401' }] as never;
+    const r2 = await executerOmbre(deux.f.deps, CHAINE);
+    assert.equal(r2.comptes.recours_numero_ancre_par_email, undefined, JSON.stringify(r2.comptes));
+    assert.equal(r2.comptes.recours_ancrage_refuse_autre_commande_active, 1, JSON.stringify(r2.comptes));
+    assert.equal(deux.f.simulations.some((x) => String(x.codeMessage) === 'T111'), false);
   });
 });
