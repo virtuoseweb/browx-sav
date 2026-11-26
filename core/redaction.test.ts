@@ -503,12 +503,12 @@ describe('VOIEC-SECONDE-1124 : seconde écriture, une fois, comptée, sous les p
     assert.ok(k.includes('redaction_seconde_ecriture_plafond'), JSON.stringify(k));
     assert.ok(!k.includes('redaction_seconde_ecriture'));
   });
-  it('abstention permise (santé, message sans sens), refus du juge, santé : jamais de seconde écriture', async () => {
+  it('abstention permise (santé, message sans sens), refus du juge hors périmètre, santé : jamais de seconde écriture', async () => {
     assert.deepEqual([...ISSUES_SECONDE_ECRITURE].sort(), ['acte', 'commercial', 'engagement', 'etat_non_etaye', 'filtre', 'non_couverte', 'variable']);
     for (const [cl, attendu] of [
       [client(redige('', { couverte: false, raison_abstention: 'sante' }), redige(CORPS_OK), JUGE_OK), 1],
       [client(redige('', { couverte: false, raison_abstention: 'message_sans_sens' }), redige(CORPS_OK), JUGE_OK), 1],
-      [client(redige(CORPS_OK), { ...JUGE_OK, repond: 'partie' }, redige(CORPS_OK)), 2],
+      [client(redige(CORPS_OK), { ...JUGE_OK, hors_perimetre: true }, redige(CORPS_OK)), 2], // `repond_partie` seul relance : VOIEC-JUGE-PARTIE-1126, core/redaction-abstention.test.ts
       [client(redige('Nos formations abordent les allergies et les réactions de la peau.'), redige(CORPS_OK), JUGE_OK), 1],
     ] as const) {
       const r = await jouer(cl);

@@ -1,5 +1,10 @@
 # Suivi · Brow.X SAV
 
+## Seconde écriture après le juge et consigne commerciale (VOIEC-JUGE-PARTIE-1126, treizième rejeu, 2026-11-26)
+
+- [x] `VOIEC-JUGE-PARTIE-1126` : fait, en ombre seulement. Un refus du juge qui ne porte que `repond_partie` relance UNE seconde écriture (code du juge dans `<regles_refusees>`), le juge relit et garde le dernier mot ; tout autre code du juge reste un refus sans relance. Consigne de seconde écriture complétée pour les codes `commercial`, `offert`, `geste`, `avoir` (mots interdits hors marqueur ; les gardes de code sont inchangées).
+- [ ] `VOIEC-JUGE-PARTIE-REJEU` : au quatorzième rejeu, lire `redaction_seconde_ecriture_apres_juge_refus`, `redaction_seconde_ecriture_ok` et les issues `commercial` et `filtre:commercial` (ref13 : 8 refus du juge dont 7 `repond_partie` seul, 7 refus commerciaux).
+
 ## Plafond et activation des modèles appris (VOIEC-APPRIS-PLAFOND-1124, douzième rejeu, 2026-11-24)
 
 - [x] `VOIEC-APPRIS-PLAFOND-1124` : fait, en ombre seulement. Au plafond par sujet, la réponse acceptée est rattachée au modèle non coupé le plus proche de la même classe (`redaction_naissance_renforcer_plafond`) ; les brouillons à marqueurs se regroupent (un marqueur = un mot) ; une correction sans marqueur fait passer un modèle né inactif en observation. Ferme `VOIEC-APPRIS-ACTIVATION`, `VOIEC-APPRIS-ETAT-DEPOT` et `APPRIS-PERSONNALISE-ACTIVATION`.

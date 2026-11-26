@@ -86,6 +86,34 @@ describe('A1, A2 : abstention par cause, seconde écriture à marqueurs', () => 
   });
 });
 
+describe('VOIEC-JUGE-PARTIE-1126 : une réponse jugée incomplète est réécrite une fois', () => {
+  const { entree, sortie } = reprise();
+  it('`repond_partie` seul : seconde écriture avec le code du juge, le juge relit et accepte, réponse simulée', async () => {
+    const cl = client(redige(CORPS_OK), { ...JUGE_OK, repond: 'partie' }, redige(CORPS_OK), JUGE_OK);
+    const r = await jouer(cl, { sortie, entree });
+    assert.equal(r.issue, 'ok');
+    assert.equal(cl.appels.length, 4);
+    assert.match(JSON.stringify(cl.appels[2]), /<regles_refusees>juge_refus, repond_partie<\/regles_refusees>/);
+    assert.ok(r.k.includes('redaction_seconde_ecriture_apres_juge_refus') && r.k.includes('redaction_seconde_ecriture_ok'), JSON.stringify(r.k));
+    assert.equal(r.codes.length, 1);
+  });
+  it('second refus du juge : reste un refus, aucune troisième écriture', async () => {
+    const cl = client(redige(CORPS_OK), { ...JUGE_OK, repond: 'partie' }, redige(CORPS_OK), { ...JUGE_OK, repond: 'partie' });
+    const r = await jouer(cl, { sortie, entree });
+    assert.equal(r.issue, 'juge_refus');
+    assert.equal(cl.appels.length, 4);
+    assert.equal(r.codes.length, 0);
+  });
+  it('un autre code du juge (affirmation non étayée), seul ou avec `repond_partie`, ne relance pas', async () => {
+    const cl = client(redige(CORPS_OK), { ...JUGE_OK, affirmation_non_etayee: true, repond: 'partie' });
+    const r = await jouer(cl, { sortie, entree });
+    assert.equal(r.issue, 'juge_refus');
+    assert.equal(cl.appels.length, 2);
+    assert.match(SYSTEME_SECONDE, /code repond_partie/);
+    assert.match(SYSTEME_SECONDE, /code commercial, offert, geste ou avoir/);
+  });
+});
+
 describe('A3 : un refus d\'état nomme la classe refusée', () => {
   const c = (corps: string, faitsCites: string[] = [], disponibles: string[] = ['sans_commande']) =>
     controlerRedaction({ corps, acte: 'information', faitsCites, disponibles: disponibles as never, noms: [] });

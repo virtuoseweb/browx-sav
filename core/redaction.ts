@@ -328,8 +328,17 @@ export const SYSTEME_SECONDE = [
   '- code variable : un marqueur a exactement la forme « [à personnaliser : ce qui manque] », aucun autre crochet ni accolade ; {prenom} n\'est jamais dans le corps ;',
   '- code acte : une seule question au plus (un seul « ? »), et l\'acte question_precision si tu poses une question, information sinon ;',
   '- tu peux nommer la demande de la cliente (« votre demande de remboursement ») sans dire qu\'un remboursement est fait, accordé ou refusé ;',
+  '- code commercial, offert, geste ou avoir : n\'écris hors d\'un marqueur aucun de ces mots ni leurs dérivés : gratuit, offert, cadeau, geste, avoir, remise,',
+  '  réduction, promotion, crédit, compensation, dédommagement, indemnité, garantie, sans frais, échange, renvoi, remplacement, retourner ; écris « votre demande »',
+  '  et mets ce que l\'équipe décidera dans un marqueur, par exemple « [à personnaliser : suite donnée à la demande] » ou « [à personnaliser : modalités de retour] » ;',
+  '- code repond_partie : le juge du service a estimé que le modèle ne répondait qu\'à une partie du message ; nomme CHAQUE demande de la cliente,',
+  '  réponds à celles que <faits> permet et, pour les autres, écris que l\'équipe les reprend, avec un marqueur pour ce qui manque ;',
   '- garde un accusé utile : ce que l\'on a compris, ce que l\'équipe vérifie, ce dont elle a besoin.',
 ].join('\n');
+// Refus du juge levables par une seconde écriture (VOIEC-JUGE-PARTIE-1126, treizième rejeu : 7 refus sur 8 portaient `repond_partie` seul) : la réponse
+// n'était pas fausse, elle était incomplète. Tout autre code du juge (affirmation, hors périmètre, engagement) reste un refus sans relance. Le juge relit
+// la seconde écriture : il garde le dernier mot.
+export const JUGE_SECONDE_ECRITURE: ReadonlySet<string> = new Set(['repond_partie']);
 export const SYSTEME_MARQUEURS = [
   SYSTEME_REDACTION,
   'SECONDE ÉCRITURE, MODÈLE À MARQUEURS : un premier appel s\'est abstenu pour la raison nommée dans <regles_refusees> (codes seulement) ; cette raison',
@@ -977,14 +986,15 @@ export async function traiterRedaction(depot: DepotRedaction, client: ClientEnqu
   // L'issue retenue est celle de la seconde ; un second refus reste un refus. VOIEC-ABSTENTION-1124 : une abstention non permise (ni santé ni message sans
   // sens) relance aussi, en modèle à marqueurs (SYSTEME_MARQUEURS).
   const abstentionPermise = r.issue === 'non_couverte' && ABSTENTIONS_PERMISES.has(r.regles[0] ?? '');
-  if (ISSUES_SECONDE_ECRITURE.has(r.issue) && !abstentionPermise) {
+  const jugeLevable = r.issue === 'juge_refus' && r.jugeCodes.length > 0 && r.jugeCodes.every((j) => JUGE_SECONDE_ECRITURE.has(j));
+  if ((ISSUES_SECONDE_ECRITURE.has(r.issue) && !abstentionPermise) || jugeLevable) {
     const arret2 = arretRedaction(c);
     if (arret2 !== null) compter(`redaction_seconde_ecriture_${arret2}`);
     else {
       compter('redaction_seconde_ecriture');
       compter(`redaction_seconde_ecriture_apres_${r.issue}`); // refus de la première écriture, comparable aux rejeux d'avant
       const r2 = await rediger(client, demande, {
-        ...(o.delaiMs === undefined ? {} : { delaiMs: o.delaiMs }), refusees: [r.issue, ...r.regles], ...(r.issue === 'non_couverte' ? { marqueurs: true } : {}),
+        ...(o.delaiMs === undefined ? {} : { delaiMs: o.delaiMs }), refusees: [r.issue, ...r.regles, ...(jugeLevable ? r.jugeCodes : [])], ...(r.issue === 'non_couverte' ? { marqueurs: true } : {}),
       });
       await compterAppel(r2);
       causes(r2);
