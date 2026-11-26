@@ -40,7 +40,8 @@ export DEMO_PERIMETRE=oui
 export AUTH_TRUST_HOST=true
 
 # Construction : build absent, ou plus ancien que le dernier commit (l'horloge du dépôt, pas celle des fichiers de travail).
-mtime() { stat -f %m "$1" 2>/dev/null || stat -c %Y "$1"; }
+# GNU d'abord : sous Linux, `stat -f` décrit le système de fichiers et écrit sur la sortie avant d'échouer.
+mtime() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1"; }
 CONSTRUIRE=non
 if [ ! -f "$APP/.next/BUILD_ID" ]; then
   CONSTRUIRE=oui
