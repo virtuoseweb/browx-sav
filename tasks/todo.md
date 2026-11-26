@@ -3,7 +3,8 @@
 ## Seconde écriture après le juge et consigne commerciale (VOIEC-JUGE-PARTIE-1126, treizième rejeu, 2026-11-26)
 
 - [x] `VOIEC-JUGE-PARTIE-1126` : fait, en ombre seulement. Un refus du juge qui ne porte que `repond_partie` relance UNE seconde écriture (code du juge dans `<regles_refusees>`), le juge relit et garde le dernier mot ; tout autre code du juge reste un refus sans relance. Consigne de seconde écriture complétée pour les codes `commercial`, `offert`, `geste`, `avoir` (mots interdits hors marqueur ; les gardes de code sont inchangées).
-- [ ] `VOIEC-JUGE-PARTIE-REJEU` : au quatorzième rejeu, lire `redaction_seconde_ecriture_apres_juge_refus`, `redaction_seconde_ecriture_ok` et les issues `commercial` et `filtre:commercial` (ref13 : 8 refus du juge dont 7 `repond_partie` seul, 7 refus commerciaux).
+- [x] `VOIEC-JUGE-PARTIE-REJEU` : quinzième rejeu (ref15, 2026-11-26 ; ref14 interrompu par le quota Neon) : vert 6, écart 33, rouge 3, bloqué 20, mis de côté 12, non mesurable 48, non joué 8. Même niveau que ref13 (5, 33, 3, 20, 14, 47, 8) : l'écart entre deux rejeux tient désormais à la variation du rédacteur d'un tour à l'autre. Seconde écriture : 44 relances, 21 acceptées ; après un refus du juge : 4 relances, aucune acceptée sur ce rejeu.
+- [ ] `VOIEC-DELAI-MARQUEUR` : `filtre:date_delai` reste le premier refus après seconde écriture (6 sur 23) ; remplacer par le code le délai écrit par un marqueur demande de reporter les positions du texte plié sur le texte d'origine, non fait.
 
 ## Marketing M3 : ventes attribuées et réponses aux campagnes (2026-11-26)
 
@@ -39,7 +40,7 @@
 - [x] `MARKETING-M2-BASE` : planchers posés dans `scripts/tests-base-ci.sh` (`application/lib/marketing-contenu-base.spec.ts` 9, `jobs/marketing.test.ts` 17, `MIN_TOTAL` 2241).
 - [ ] `MARKETING-M2-LECTURE-BLOG` : lire les articles existants du blog (`read_content` non accordé) ; aujourd'hui le texte se colle.
 - [ ] `MARKETING-M2-PUBLICATION` : publier un contenu prêt dans Shopify (article, fiche, page) ; aujourd'hui copie ou export seulement, aucune écriture.
-- [ ] `MARKETING-M2-AGENT-REEL` : premier appel réel de l'agent de contenu (sortie structurée sur `claude-sonnet-5-5`) jamais fait ; le contrôler sur un brief fictif avant usage.
+- [x] `MARKETING-M2-AGENT-REEL` : premier appel réel fait le 2026-11-26 sur un brief fictif (base locale, Shopify doublé) : e-mail en 8 s, article en 10 s, sortie structurée conforme, verdicts recalculés par le code. Faux positif bloquant corrigé : « remise » participe de « remettre » (« fiches remises en fin de séance ») n'est plus une remise de prix.
 
 ## Module Marketing, lot M1 (MARKETING-M1, 2026-11-24)
 

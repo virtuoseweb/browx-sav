@@ -109,6 +109,11 @@ describe('contrôles par le code : respectée puis non respectée', () => {
     assert.equal(etat('prix_remise', T({ corps: 'Profitez d’une remise exclusive.' })).etat, 'non_respectee');
     assert.equal(etat('prix_remise', T({ corps: 'Profitez d’une remise exclusive.' }), S({ brief: { ...BRIEF, objectif: 'annoncer une remise' } })).etat, 'respectee');
     assert.equal(etat('prix_remise', T()).etat, 'respectee');
+    // « remise » participe de « remettre » : jamais une remise de prix (premier appel réel de l'agent, 2026-11-26).
+    for (const corps of ['Reprenez-les dans vos fiches de recommandations remises en fin de séance.', 'La notice est remise à la cliente après la pose.', 'Une carte remise en main propre.'])
+      assert.equal(etat('prix_remise', T({ corps })).etat, 'respectee', corps);
+    for (const corps of ['Une remise en fin de mois.', 'Fiches conseils : remise de 10 % sur le kit.', 'Les remises sont de retour.'])
+      assert.equal(etat('prix_remise', T({ corps })).etat, 'non_respectee', corps);
   });
   it('code promo : toujours refusé, même cité dans le brief', () => {
     assert.equal(etat('code_promo', T({ corps: 'Avec le code BROW20.' }), S({ brief: { ...BRIEF, objectif: 'avec le code BROW20' } })).etat, 'non_respectee');

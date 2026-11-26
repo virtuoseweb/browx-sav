@@ -184,6 +184,14 @@ const ALLEGATIONS = MOT([
 // Chiffre de résultat : nombre suivi d'une unité de résultat ou de durée ; « jusqu'à N ».
 const CHIFFRES = /(?<![\p{L}\p{N}])(\d+(?:[.,]\d+)?) ?(%|pour ?cent|fois|x(?![\p{L}])|jours?|j(?![\p{L}])|semaines?|mois|heures?|h(?![\p{L}])|ans?|minutes?|min(?![\p{L}]))/gu;
 const PRIX = /(?<![\p{L}\p{N}])(\d+(?:[.,]\d{1,2})?) ?(€|euros?(?![\p{L}])|eur(?![\p{L}]))/gu;
+// « remise » participe de « remettre » (« fiches remises en fin de séance », « la notice est remise à la cliente ») n'est pas une remise de prix : premier
+// appel réel de l'agent (2026-11-26), contenu propre refusé par cet interdit bloquant. Lu sur le texte plié, par le mot d'avant ou la suite immédiate.
+const REMISE_AVANT = /(?:fiches?|documents?|conseils?|recommandations?|consignes?|notices?|cartes?|echantillons?|brochures?|est|sont|ete|etre|sera|seront|avez|avoir)\s$/u;
+const REMISE_APRES = /^\s(?:en fin|en main|a la cliente|aux clientes|a vos clientes|a votre cliente|a chaque cliente|lors|apres|pendant|en institut|par vos soins)(?![\p{L}])/u;
+const REMISE_NOM = /(?<![\p{L}])(?:une|la|cette|votre|vos|nos|notre|des|les|de|d|aucune|chaque)\s$/u; // un déterminant devant : c'est le nom, donc la remise de prix
+const remiseParticipe = (plie: string, m: RegExpMatchArray): boolean =>
+  /^remises?$/.test(m[0]) && !REMISE_NOM.test(plie.slice(0, m.index!))
+  && (REMISE_AVANT.test(plie.slice(0, m.index!)) || REMISE_APRES.test(plie.slice(m.index! + m[0].length)));
 const MOTS_REMISE = MOT('remises?|reductions?|rabais|soldes?|promos?|promotions?|promotionnel\\p{L}*|offerte?s?|gratuite?s?|cadeaux?|ventes? privees?');
 const CODE_PROMO = MOT('codes? (?:promo\\p{L}*|de reduction|de remise|remise|avantage|reduc\\p{L}*)|avec le code|code ?: ?[a-z0-9]{4,}');
 // Date ou délai de livraison : un verbe d'envoi ou de réception, puis dans les six mots un jour nommé, une durée ou une date chiffrée.
@@ -267,7 +275,8 @@ export function controler(code: ControleCode, type: TypeContenu, texte: TexteCon
       const prix = [...pl(toutSeo).matchAll(PRIX)].find((x) => !permisPrix.has(x[1]!.replace(',', '.').replace(/\.0+$/, '')));
       if (prix !== undefined) return verdict(code, false, phraseAutour(toutSeo.normalize('NFC'), prix.index!));
       const brief = pl(texteBrief(s.brief));
-      const mot = [...pl(toutSeo).matchAll(new RegExp(MOTS_REMISE.source, 'gu'))].find((x) => !brief.includes(x[0]));
+      const plie = pl(toutSeo);
+      const mot = [...plie.matchAll(new RegExp(MOTS_REMISE.source, 'gu'))].find((x) => !brief.includes(x[0]) && !remiseParticipe(plie, x));
       return verdict(code, mot === undefined, mot === undefined ? null : phraseAutour(toutSeo.normalize('NFC'), mot.index!));
     }
     case 'code_promo': {
