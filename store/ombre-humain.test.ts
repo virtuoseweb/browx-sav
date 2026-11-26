@@ -244,6 +244,32 @@ describe('routes_ombre sur Postgres', { skip: URL_BASE ? false : 'SAV_TEST_DATAB
     assert.equal((await requeteCiblesOmbre(base.db, { jours: 5, limite: 10, version: V })).length, 4, 'fenêtre de 5 jours : G entre');
   });
 
+  // Rejeu restreint (lot REJEU-AUTOCORRECTION-1126) : seuls les fils non verts de la dernière exécution RÉUSSIE de mesure de l'étiquette source.
+  it('i6. rejeu restreint : fils non verts de la dernière exécution réussie de l\'étiquette source seulement, contrôle compris ; hors rejeu complet, sans effet', async () => {
+    const a = await decision('A', 'a1', { le: ilYa(30) });
+    const b = await decision('B', 'b1', { le: ilYa(29) });
+    const c = await decision('C', 'c1', { le: ilYa(28) });
+    const d = await decision('D', 'd1', { le: ilYa(27) });
+    const execution = async (etiquette: string, statut: 'reussi' | 'echec', verdicts: [string, string, string][]): Promise<void> => {
+      const [x] = await base.sql`insert into executions_mesure (mode, etiquette, version_juge, version_comparateur, statut, fin) values ('rejeu', ${etiquette}, 'j', 'c', ${statut}, now()) returning id`;
+      for (const [filId, verdict, echantillon] of verdicts) {
+        await base.sql`insert into verdicts_fil (execution_id, fil_id, echantillon, etapes, nb_etapes, verdict, etape_rupture, cause_rupture)
+          values (${x!.id}, ${filId}, ${echantillon}, ${JSON.stringify([{ rang: 1, statut: verdict }])}::jsonb, 1, ${verdict}, ${verdict === 'vert' ? null : 1}, ${verdict === 'vert' ? null : 'modele_different'})`;
+      }
+    };
+    await base.sql`truncate executions_mesure restart identity cascade`;
+    await execution('ref1', 'reussi', [['A', 'vert', 'mesure'], ['B', 'vert', 'mesure'], ['C', 'vert', 'mesure'], ['D', 'vert', 'mesure']]);
+    await execution('ref1', 'reussi', [['A', 'rouge', 'mesure'], ['B', 'vert', 'mesure'], ['C', 'ecart', 'controle'], ['D', 'vert', 'mesure']]);
+    await execution('ref1', 'echec', [['B', 'rouge', 'mesure'], ['D', 'rouge', 'mesure']]); // plus récente, en échec : jamais lue
+    await execution('autre', 'reussi', [['D', 'rouge', 'mesure']]); // autre étiquette
+    const restreint = { jours: 60, limite: 10, version: `${V}~ref2`, complet: true, nonVertsDe: 'ref1' };
+    assert.deepEqual((await requeteCiblesOmbre(base.db, restreint)).map((x) => x.decisionId), [a, c]);
+    assert.equal(await compterCiblesOmbre(base.db, restreint), 2);
+    assert.deepEqual((await requeteCiblesOmbre(base.db, { ...restreint, nonVertsDe: 'inconnue' })).map((x) => x.decisionId), [], 'étiquette sans exécution : aucune cible');
+    assert.deepEqual((await requeteCiblesOmbre(base.db, { ...restreint, nonVertsDe: undefined })).map((x) => x.decisionId), [a, b, c, d], 'sans restriction : tout');
+    assert.deepEqual((await requeteCiblesOmbre(base.db, { ...restreint, complet: false })).map((x) => x.decisionId), [a, b, c, d], 'chaîne : la restriction ne s\'applique jamais');
+  });
+
   // Cible élargie : fil devenu HUMAIN dont la première décision n'est pas fil_humain, sans envoi, ticket ni brouillon réel du service.
   it('i5. cible élargie : fil HUMAIN quelle que soit sa première décision ; écartée par un envoi, un ticket ou un brouillon réel (fil ou dossier) ; ni NOUVEAU ni annulé/échec ne l\'écartent', async () => {
     const humain = async (filId: string, o: { motif?: string; route?: 'exception' | 'modele_brow_x'; etat?: string } = {}) => {

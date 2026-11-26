@@ -37,6 +37,11 @@ export const EXCLUSIONS_DURES_BASE = [
   'automate', 'rebond', 'notre_adresse', 'non_authentifie', 'fil_humain', 'doublon_non_authentifie', 'texte_masque', 'consigne_ia', 'pieces_rattachees',
   'sante', 'menace_ou_litige', 'paiement_conteste', 'argent_hors_plafond',
 ] as const;
+// Migration 0075 (REJEU-AUTOCORRECTION-1126) : faits de rédaction de la voie C lisibles à la date de l'étape (copie de core/redaction.ts FAITS_REDACTION
+// sans `piece_recue`, que seule la voie C pose ; égalité testée dans store/migration-0075.test.ts).
+export const FAITS_REDACTION_BASE = [
+  'sans_commande', 'commande_identifiee', 'prenom_connu', 'commande_en_preparation', 'commande_expediee', 'commande_livree', 'commande_annulee',
+] as const;
 export const RANG_MAX = 8; // réponses de l'équipe simulées par fil ; les suivantes sont comptées, jamais simulées
 
 export const VERDICTS_AVIS = ['juste', 'a_corriger'] as const;
@@ -123,6 +128,10 @@ export const simulations = pgTable('simulations', {
   // null : aucune). Codes seulement. Un rouge qui a lu un fait masqué n'est jamais rouge (core/comparateur-etape.ts).
   faitsMasques: text('faits_masques').array(),
   exclusionDure: text('exclusion_dure'),
+  // Migration 0075 (REJEU-AUTOCORRECTION-1126) : faits de rédaction (core/redaction.ts faitsDisponibles) de l'entrée à la date de l'étape, en codes ; les
+  // faits d'état de commande en sont retirés quand un fait a été masqué ou n'est pas daté (jobs/ombre-humain.ts faitsRedactionDates). Lus par la
+  // correction du rejeu (scripts/correction-rejeu.ts) pour étayer un état. Null : ligne d'avant la migration ou étape sans reprise.
+  faitsRedaction: text('faits_redaction').array(),
   calculeLe: instant('calcule_le').notNull().defaultNow(),
 }, (t) => [
   check('simulations_texte_inattendu', sql`${t.texteInattendu} is null or coalesce(${t.motif} = 'piece_jointe_inattendue' and jsonb_typeof(${t.texteInattendu}) = 'object' and jsonb_typeof(${t.texteInattendu}->'lu') = 'boolean' and (${t.texteInattendu} - array['route', 'motif', 'lu']) = '{}'::jsonb and ${t.texteInattendu}->>'route' in (${liste(ROUTES)}) and ${t.texteInattendu}->>'motif' ~ '^[A-Za-z0-9_.:-]{1,200}$', false)`),
@@ -136,6 +145,7 @@ export const simulations = pgTable('simulations', {
   check('simulations_reponse_courte', sql`char_length(${t.reponseEquipeGmailId}) <= 100`),
   check('simulations_suite', sql`coalesce((${t.suiteType} is null and ${t.suiteSource} is null and ${t.suiteIssue} is null) or (${t.suiteType} in (${liste(TYPES_SUITE_BASE)}) and ${t.suiteSource} in (${liste(SOURCES_SUITE_BASE)}) and ${t.suiteIssue} in (${liste(ISSUES_SUITE_BASE)}) and ${t.rang} > 1), false)`),
   check('simulations_faits_masques', sql`${t.faitsMasques} is null or (cardinality(${t.faitsMasques}) <= 8 and ${t.faitsMasques} <@ array[${liste(CODES_MASQUE_BASE)}]::text[])`),
+  check('simulations_faits_redaction', sql`${t.faitsRedaction} is null or (cardinality(${t.faitsRedaction}) <= 7 and ${t.faitsRedaction} <@ array[${liste(FAITS_REDACTION_BASE)}]::text[])`),
   check('simulations_exclusion_dure', sql`${t.exclusionDure} is null or (${t.exclusionDure} in (${liste(EXCLUSIONS_DURES_BASE)}) and ${t.route} = 'exception')`),
   check('simulations_codes', sql`char_length(${t.motif}) <= 200 and char_length(${t.regle}) <= 200 and char_length(${t.etape}) <= 200`),
   check('simulations_faits', sql`cardinality(${t.signaux}) <= 20 and cardinality(${t.familles}) <= 20 and array_to_string(${t.signaux} || ${t.familles}, ',') ~ '^[A-Za-z0-9_:.,-]*$'`),

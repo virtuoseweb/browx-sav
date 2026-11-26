@@ -107,8 +107,14 @@ const filDevenuHumain = sql`exists (select 1 from ${fils} as "fh" where "fh"."id
 // cède sa place), et pas depuis ESPACEMENT_ESSAIS_H heures ; les moins tentées d'abord, puis les plus anciennes, au plus `limite`. Un fil déjà simulé
 // n'est plus limité en nombre d'essais (un nouveau rang peut arriver des semaines après), seulement espacé.
 // `complet` (rejeu complet, jobs/ombre-humain.ts --rejeu-complet, base jetable seulement) : essais et espacement ignorés, sous une version étiquetée.
-function conditionCibles(o: { jours: number; version: string; complet?: boolean }) {
+// `nonVertsDe` (rejeu restreint, complet seulement, lot REJEU-AUTOCORRECTION-1126) : fils dont le verdict n'est pas vert à la dernière exécution RÉUSSIE de
+// mesure de l'étiquette source (phase 2, contrôle et témoin compris : ils mesurent la généralisation). Lu en SQL ici, sans importer les modules de mesure
+// (jobs/ombre-isolement.test.ts : l'ombre n'atteint jamais le comparateur ni ses tables par import).
+const filsNonVertsDe = (source: string) => sql`${decisions.filId} in (select "v"."fil_id" from verdicts_fil as "v" where "v"."verdict" <> 'vert' and "v"."fil_id" is not null
+  and "v"."execution_id" = (select max("e"."id") from executions_mesure as "e" where "e"."mode" = 'rejeu' and "e"."statut" = 'reussi' and "e"."etiquette" = ${source}))`;
+function conditionCibles(o: { jours: number; version: string; complet?: boolean; nonVertsDe?: string }) {
   return and(
+    ...(o.complet === true && o.nonVertsDe !== undefined ? [filsNonVertsDe(o.nonVertsDe)] : []),
     not(decisionDeLExecuteur), not(like(decisions.versionRouteur, '%-rejeu')), not(like(decisions.versionRouteur, '%+fil:%')),
     or(and(eq(decisions.motif, 'fil_humain'), eq(decisions.route, 'exception')), and(filDevenuHumain, sansFluxReel)),
     premiereDuFil, activiteRecente(o.jours), asimuler(o.version),
@@ -118,7 +124,7 @@ function conditionCibles(o: { jours: number; version: string; complet?: boolean 
     ]),
   );
 }
-export function requeteCiblesOmbre(db: Lecture, o: { jours: number; limite: number; version: string; complet?: boolean }) {
+export function requeteCiblesOmbre(db: Lecture, o: { jours: number; limite: number; version: string; complet?: boolean; nonVertsDe?: string }) {
   return db.select({
     decisionId: decisions.id, filId: decisions.filId, messageGmail: decisions.messageGmail, versionRouteur: decisions.versionRouteur,
     etendue: sql<boolean>`not (${decisions.motif} = 'fil_humain' and ${decisions.route} = 'exception')`.mapWith(Boolean),
@@ -130,7 +136,7 @@ export function requeteCiblesOmbre(db: Lecture, o: { jours: number; limite: numb
     .limit(o.limite);
 }
 // Cibles éligibles, sans plafond : le plafond de l'exécution (`limite`) laisse de côté la différence, que le passage compte (jobs/ombre-humain.ts).
-export async function compterCiblesOmbre(db: Lecture, o: { jours: number; version: string; complet?: boolean }): Promise<number> {
+export async function compterCiblesOmbre(db: Lecture, o: { jours: number; version: string; complet?: boolean; nonVertsDe?: string }): Promise<number> {
   const [l] = await db.select({ n: sql<number>`count(*)::int` }).from(decisions).leftJoin(essaisOmbre, eq(essaisOmbre.decisionId, decisions.id)).where(conditionCibles(o));
   return l?.n ?? 0;
 }

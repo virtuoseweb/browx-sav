@@ -21,15 +21,15 @@ import type { ChoixMoteur } from '../core/moteur.ts';
 import { budgetRecoursNeuf, recoursPossible, VERSION_RECOURS } from '../core/recours.ts';
 import type { SortieRecours } from '../core/recours.ts';
 import { CLE_RECOURS_ACTIF, CLE_RECOURS_MAX_JOUR, CLE_RECOURS_MOTIFS, CLES_RECOURS, recoursActifDeValeur, recoursMaxJourDeValeur, recoursMotifsDeValeur } from '../core/recours-reglages.ts';
-import { compteurRedaction, FLUX_REDACTION, PLAFOND_REDACTION_REJEU, traiterRedaction } from '../core/redaction.ts';
-import type { DepotRedaction } from '../core/redaction.ts';
+import { compteurRedaction, faitsDisponibles, FLUX_REDACTION, PLAFOND_REDACTION_REJEU, traiterRedaction } from '../core/redaction.ts';
+import type { DepotRedaction, FaitRedaction } from '../core/redaction.ts';
 import type { FicheModele } from '../core/route/catalogue.ts';
 import { appelsRedactionDuJour, depotRedaction, fichesApprises, lireReglagesRedaction, purgerRedactions, tablesRedactionPresentes } from '../store/redactions.ts';
 import type { ResultatStructure } from '../core/classifieurs.ts';
 import { budgetNeuf, PIECES_MAX_PAR_EXECUTION_OMBRE } from '../core/lecture-pieces.ts';
 import type { AppelPiece } from '../core/lecture-pieces.ts';
 import type { CodesPiece } from '../core/route/pieces.ts';
-import type { Entree, Sortie } from '../core/route/types.ts';
+import type { Entree, FaitsReprise, Sortie } from '../core/route/types.ts';
 import { montantsPourFiche } from '../core/remboursement.ts';
 import { ficheDeDecision, gesteDeDecision, sortieDuRouteurSeul } from '../core/preparation.ts';
 import type { LectureMontants, MontantsLus, RegleRemboursement } from '../core/remboursement.ts';
@@ -107,6 +107,9 @@ export interface OptionsOmbre {
   // Rejeu complet (--rejeu-complet --etiquette <x>, lot 1 du recours) : étiquette ajoutée à la version de l'ombre (des lignes neuves pour chaque cible),
   // essais et espacement ignorés. Refusé sur GitHub et, en code, sur toute base sans la marque REJEU_COMPLET_MARQUE (executerOmbre).
   etiquette?: string;
+  // Rejeu restreint (--seulement-non-verts-de <source>, lot REJEU-AUTOCORRECTION-1126, rejeu complet seulement) : seuls les fils non verts de la dernière
+  // exécution réussie de mesure de l'étiquette source (phase 2) sont ciblés, sous l'étiquette neuve ; la phase 2 de l'étiquette neuve ne mesure qu'eux.
+  nonVertsDe?: string;
 }
 type OptionsResolues = Omit<OptionsOmbre, 'max' | 'maxSimulations'> & { max: number; maxSimulations: number };
 
@@ -137,11 +140,15 @@ export function lireOptionsOmbre(argv: string[], env: Record<string, string | un
     const max = valeur(argv, '--max');
     const simulations = valeur(argv, '--max-simulations');
     const fils = max === undefined ? RATTRAPAGE_MAX_FILS : entier(max, 1, RATTRAPAGE_MAX_FILS, '--max');
+    const source = valeur(argv, '--seulement-non-verts-de');
+    if (source !== undefined && (!ETIQUETTE.test(source) || source === etiquette)) throw new Error('ombre : --seulement-non-verts-de veut une étiquette source valide, autre que --etiquette');
     return {
+      ...(source === undefined ? {} : { nonVertsDe: source }),
       jours: depuis === undefined ? RATTRAPAGE_MAX_JOURS : entier(depuis, 1, RATTRAPAGE_MAX_JOURS, '--depuis-jours'), max: fils, source: 'rattrapage', etiquette,
       maxSimulations: simulations === undefined ? Math.min(2 * fils, RATTRAPAGE_MAX_SIMULATIONS) : entier(simulations, 1, RATTRAPAGE_MAX_SIMULATIONS, '--max-simulations'),
     };
   }
+  if (valeur(argv, '--seulement-non-verts-de') !== undefined) throw new Error('ombre : --seulement-non-verts-de sans --rejeu-complet');
   const rattrapage = valeur(argv, '--rattrapage');
   if (rattrapage === undefined) {
     const depuis = valeur(argv, '--depuis-jours');
@@ -257,6 +264,17 @@ const interdit = (nom: string) => async (): Promise<never> => {
   throw new Error(`ombre : ${nom} interdit`);
 };
 
+// Migration 0075 (REJEU-AUTOCORRECTION-1126) : faits de rédaction de la voie C (core/redaction.ts faitsDisponibles) de l'entrée de l'étape, déjà lue à la
+// date du message (jobs/rejeu-fil.ts sourcesALaDate), en codes. Faits d'état de commande retirés quand un fait de la commande ou de Futurlog a été masqué
+// ou gardé non daté à cette étape (masques non vides), ou quand les masques ne sont pas relevés : un état n'est jamais donné s'il a pu naître après le
+// message. Jamais `piece_recue` (posé par la voie C seule). Null : pas d'entrée ou pas de reprise (aucun fait lu).
+const FAITS_ETAT: ReadonlySet<FaitRedaction> = new Set(['commande_en_preparation', 'commande_expediee', 'commande_livree', 'commande_annulee']);
+export function faitsRedactionDates(entree: Entree | null | undefined, reprise: FaitsReprise | undefined, masques: ReadonlySet<CodeMasque> | undefined): FaitRedaction[] | null {
+  if (entree == null || reprise === undefined) return null;
+  const faits = faitsDisponibles(entree, reprise).filter((f) => f !== 'piece_recue');
+  return masques === undefined || masques.size > 0 ? faits.filter((f) => !FAITS_ETAT.has(f)) : faits;
+}
+
 // observer : lecture et fusion seulement, rien n'est écrit dans observations_colis. enregistrer : une ligne `simulations` (et, au rang 1, routes_ombre),
 // jamais `decisions`.
 export function stockageOmbre(e: EcrivainOmbre, c: ContexteOmbre): Stockage {
@@ -321,6 +339,7 @@ export function stockageOmbre(e: EcrivainOmbre, c: ContexteOmbre): Stockage {
         ...(diag.suite !== undefined && c.rang.rang > 1 ? { suiteType: diag.suite.type, suiteSource: diag.suite.source, suiteIssue: diag.suite.issue } : {}),
         ...(c.faitsMasques === undefined ? {} : { faitsMasques: [...c.faitsMasques].sort() }),
         ...(dureEcrite === null ? {} : { exclusionDure: dureEcrite }),
+        faitsRedaction: faitsRedactionDates(d.entree, diag.reprise ?? diag.constatRecours, c.faitsMasques),
       });
       if (simulee) c.ecrites.simulations += 1;
       c.etatsSimules?.set(c.rang.rang, etatApres);
@@ -393,7 +412,7 @@ export interface DepsOmbre extends EcrivainOmbre {
   tablePresente(): Promise<boolean>;
   ombreOuverte(): Promise<boolean>;
   filsParPassage(): Promise<number>; // réglage ombre_fils_par_passage (mode chaîne) ; lève si illisible ou si la lecture échoue
-  cibles(o: { jours: number; limite: number; version: string; complet?: boolean }): Promise<CibleOmbre[]>;
+  cibles(o: { jours: number; limite: number; version: string; complet?: boolean; nonVertsDe?: string }): Promise<CibleOmbre[]>;
   // Rejeu complet : vrai seulement si la base porte la marque REJEU_COMPLET_MARQUE = `oui`. Absente (doublure) : refusé.
   baseJetable?(): Promise<boolean>;
   rangsSimules(filId: string, version: string): Promise<Set<number>>;
@@ -401,7 +420,7 @@ export interface DepsOmbre extends EcrivainOmbre {
   etatsSimules(filId: string, version: string): Promise<Map<number, EtatSimule | null>>;
   rangsOuverts?(filId: string, version: string): Promise<Map<number, Date>>; // lignes ouvertes (rang > 1 sans réponse) : rang -> instant du calcul
   fermerRangOuvert?(filId: string, version: string, rang: number, reponse: ReponseEquipe & { le: Date }): Promise<boolean>;
-  compterCibles?(o: { jours: number; version: string; complet?: boolean }): Promise<number>; // cibles éligibles sans plafond
+  compterCibles?(o: { jours: number; version: string; complet?: boolean; nonVertsDe?: string }): Promise<number>; // cibles éligibles sans plafond
   // Version de l'ombre : la valeur de l'interrupteur des pièces et, moteur ouvert, les codes validés y entrent (lus une fois par exécution).
   // Base ouverte (lot K4) : l'interrupteur et la version de la réponse tirée de la base y entrent.
   // `reglages` (R10B-OMBRE-REGLAGE) : posé seulement si `reglages()` l'est ; absent, les trois arguments d'avant, rien de plus.
@@ -495,10 +514,11 @@ async function executerOmbreVerrouillee(d: DepsOmbre, o: OptionsResolues, sortie
   // Rejeu complet : l'étiquette entre dans la version (lignes neuves, jamais mêlées à la chaîne) ; essais et espacement ignorés, aucune tentative notée.
   const complet = o.etiquette !== undefined;
   const versionOmbre = complet ? `${versionCalculee}~${o.etiquette}` : versionCalculee;
-  const cibles = (await d.cibles({ jours: o.jours, limite: o.max, version: versionOmbre, ...(complet ? { complet } : {}) })).slice(0, o.max);
+  const restreint = complet && o.nonVertsDe !== undefined ? { nonVertsDe: o.nonVertsDe } : {};
+  const cibles = (await d.cibles({ jours: o.jours, limite: o.max, version: versionOmbre, ...(complet ? { complet } : {}), ...restreint })).slice(0, o.max);
   if (cibles.length === 0) return sortie('aucune_cible', 'aucune cible');
   // Le plafond (o.max) laisse de côté les cibles éligibles en plus : comptées, jamais passées sous silence (reprises à une exécution suivante).
-  const eligibles = d.compterCibles === undefined ? cibles.length : await d.compterCibles({ jours: o.jours, version: versionOmbre, ...(complet ? { complet } : {}) });
+  const eligibles = d.compterCibles === undefined ? cibles.length : await d.compterCibles({ jours: o.jours, version: versionOmbre, ...(complet ? { complet } : {}), ...restreint });
   const decompteCibles = { cibles_eligibles: Math.max(eligibles, cibles.length), cibles_laissees: Math.max(0, eligibles - cibles.length), cibles_elargies: cibles.filter((c) => c.etendue === true).length };
   // Verrou le temps d'ouvrir la ligne (demarrerPassage passe en échec les passages `en_cours` : sûr seulement sous le verrou), puis rendu.
   if (!(await d.verrouiller())) return sortie('verrou_tenu', 'un passage tient le verrou, rien (retenté au prochain lancement)');

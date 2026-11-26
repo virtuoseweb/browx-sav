@@ -31,9 +31,15 @@
 # (+2, pièce lue en voie C sans exclusion dure, pièce d'identité gardée) ; MIN_TOTAL 2201 = 2199 + 2.
 # Candidates élargies aux fiches générales (KB-CANDIDATES-1126, 2026-11-26, fichiers ciblés seulement, suite complète non rejouée) : fichier neuf
 # store/connaissance-candidates.test.ts 4 ; MIN_TOTAL 2249 = 2245 + 4.
+# Correction du rejeu (REJEU-AUTOCORRECTION-1126, 2026-11-26, fichiers ciblés seulement, suite complète non rejouée) : fichier neuf scripts/correction-rejeu.test.ts 8 ;
+# jobs/ombre-humain.test.ts 136 (+1, rejeu restreint) ; store/ombre-humain.test.ts 31 (+1, cibles restreintes aux non verts) ; MIN_TOTAL 2259 = 2249 + 10.
+# Second passage (contrôle enseigné, gabarit à marqueurs, creux remplacé en place) : scripts/correction-rejeu.test.ts 11 ; MIN_TOTAL 2262 = 2259 + 3.
+# Troisième passage (seconde écriture, juge de la correction, intention absente par cause) : scripts/correction-rejeu.test.ts 14 ; MIN_TOTAL 2265 = 2262 + 3.
+# Quatrième passage (migration 0075, faits de rédaction à la date écrits par l'ombre et lus par la correction) : fichier neuf store/migration-0075.test.ts 3 ;
+# scripts/correction-rejeu.test.ts 15 ; jobs/ombre-humain.test.ts 137 ; MIN_TOTAL 2270 = 2265 + 5.
 set -u
 
-MIN_TOTAL=2249
+MIN_TOTAL=2270
 # Plancher de tests passés PAR FICHIER, un pour chaque fichier trouvé (mesure du 2026-11-16, Postgres.app 18) ; un fichier sans plancher fait échouer le script.
 # Ajouter un fichier sur base = ajouter sa ligne ici (le message d'échec donne le nombre mesuré) et remonter MIN_TOTAL.
 plancher_de() {
@@ -81,7 +87,7 @@ plancher_de() {
     jobs/marketing.test.ts) echo 21 ;;
     application/lib/marketing-contenu-base.spec.ts) echo 9 ;;
     application/lib/desinscription.spec.ts) echo 5 ;;
-    jobs/ombre-humain.test.ts) echo 135 ;;
+    jobs/ombre-humain.test.ts) echo 137 ;;
     jobs/gestes-executeur.test.ts) echo 102 ;;
     jobs/reponse-base-auto.test.ts) echo 9 ;;
     jobs/connaissance-fiches.test.ts) echo 6 ;;
@@ -115,6 +121,7 @@ plancher_de() {
     jobs/ventes.test.ts) echo 42 ;;
     jobs/verrou-planifie.test.ts) echo 3 ;;
     scripts/rapport-rejeu-fil.test.ts) echo 9 ;;
+    scripts/correction-rejeu.test.ts) echo 15 ;;
     scripts/rattraper-dates-messages.test.ts) echo 4 ;;
     store/agent.test.ts) echo 7 ;;
     store/appels-ia.test.ts) echo 19 ;;
@@ -151,9 +158,10 @@ plancher_de() {
     store/migration-0067.test.ts) echo 2 ;;
     store/migration-0068.test.ts) echo 9 ;;
     store/migration-0069.test.ts) echo 3 ;;
+    store/migration-0075.test.ts) echo 3 ;;
     store/constats-lus.test.ts) echo 22 ;;
     store/juge-lignes.test.ts) echo 10 ;;
-    store/ombre-humain.test.ts) echo 30 ;;
+    store/ombre-humain.test.ts) echo 31 ;;
     store/propositions.test.ts) echo 12 ;;
     store/rebonds.test.ts) echo 5 ;;
     store/tickets-portail.test.ts) echo 6 ;;

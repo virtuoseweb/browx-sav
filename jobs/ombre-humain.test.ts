@@ -38,7 +38,7 @@ import { routesOmbre } from '../store/schema-ombre.ts';
 import { CLE_PLAFOND_COUT, enregistrerAppel } from '../store/appels-ia.ts';
 import { creerInformation, depotBase, semerFichesGenerales } from '../store/connaissance.ts';
 import {
-  MARQUEUR_OMBRE, REJEU_COMPLET_MARQUE, depsReelles, executerOmbre, lectureFuturlogUnique, lireOptionsOmbre, stockageOmbre,
+  MARQUEUR_OMBRE, REJEU_COMPLET_MARQUE, depsReelles, executerOmbre, faitsRedactionDates, lectureFuturlogUnique, lireOptionsOmbre, stockageOmbre,
 } from './ombre-humain.ts';
 import type { CibleOmbre, DepsOmbre, OptionsOmbre } from './ombre-humain.ts';
 import { CLE_FILS_REJOUES, OMBRE_FILS_DEPART, OMBRE_FILS_MAX, simulationsDeFils } from '../store/ombre-fils.ts';
@@ -539,6 +539,16 @@ describe('executerOmbre sur doublures (vrai executerPassage en rejeu)', () => {
     assert.deepEqual(vide.ordre, ['arret', 'table', 'ouvert', 'verrouOmbre', 'version', 'cibles', 'deverrouOmbre']);
   });
 
+  it('migration 0075 : faits de rédaction à la date ; état de commande gardé seulement si aucun fait n\'est masqué (masques relevés et vides) ; jamais piece_recue', () => {
+    const entree = { commandes: { '#15400': { etat: 90, expedieeIlYaJours: 3 } } } as never;
+    const reprise = { prenom: 'P', identiteConfirmee: true, numeroFaible: false, numeroRetenu: '#15400', commandeAvantMessage: true, numerosStricts: 1 } as never;
+    assert.deepEqual(faitsRedactionDates(entree, reprise, new Set()), ['prenom_connu', 'commande_identifiee', 'commande_livree']);
+    assert.deepEqual(faitsRedactionDates(entree, reprise, new Set(['futurlog_non_date'])), ['prenom_connu', 'commande_identifiee'], 'fait masqué : aucun état');
+    assert.deepEqual(faitsRedactionDates(entree, reprise, undefined), ['prenom_connu', 'commande_identifiee'], 'masques non relevés : aucun état');
+    assert.equal(faitsRedactionDates(entree, undefined, new Set()), null, 'sans reprise : rien lu');
+    assert.equal(faitsRedactionDates(null, reprise, new Set()), null);
+  });
+
   it('g. sources : seules des lectures (aucun suivi d\'enquête) ; stockage : toute méthode hors observer et enregistrer lève, les optionnelles sont absentes', async () => {
     const f = faux([cible('a')], { a: repondu('a') });
     await executerOmbre(f.deps, CHAINE);
@@ -628,6 +638,22 @@ describe('executerOmbre sur doublures (vrai executerPassage en rejeu)', () => {
       assert.deepEqual(f.ordre.filter((x) => ['verrouOmbre', 'verrouiller', 'cibles', 'demarrer'].includes(x)), [], f.ordre.join(' '));
       assert.ok(f.ordre.includes('arret'), 'témoin : la doublure note ses lectures');
     }
+  });
+
+  it('rejeu restreint (--seulement-non-verts-de) : rejeu complet seulement, étiquette source valide et distincte ; passée aux cibles et à leur compte', async () => {
+    assert.deepEqual(lireOptionsOmbre(['--rejeu-complet', '--etiquette', 'ref2', '--seulement-non-verts-de', 'ref1'], {}),
+      { jours: 30, max: 50, maxSimulations: 100, source: 'rattrapage', etiquette: 'ref2', nonVertsDe: 'ref1' });
+    for (const argv of [['--seulement-non-verts-de', 'ref1'], ['--rejeu-complet', '--etiquette', 'ref1', '--seulement-non-verts-de', 'ref1'],
+      ['--rejeu-complet', '--etiquette', 'ref2', '--seulement-non-verts-de', 'Ref1'], ['--rejeu-complet', '--etiquette', 'ref2', '--seulement-non-verts-de', '']]) {
+      assert.throws(() => lireOptionsOmbre(argv, {}), /ombre : /, argv.join(' '));
+    }
+    const f = faux([], {});
+    const vus: unknown[] = [];
+    const r = await executerOmbre({
+      ...f.deps, baseJetable: async () => true, cibles: async (o) => { vus.push(o); return []; }, compterCibles: async (o) => { vus.push(o); return 0; },
+    }, { jours: 30, max: 5, maxSimulations: 10, source: 'rattrapage', etiquette: 'ref2', nonVertsDe: 'ref1' });
+    assert.equal(r.issue, 'aucune_cible');
+    assert.deepEqual(vus, [{ jours: 30, limite: 5, version: 'routeur-ombre~ref2', complet: true, nonVertsDe: 'ref1' }]);
   });
 });
 
@@ -1757,6 +1783,8 @@ describe('route d\'ombre sur Postgres (depsReelles, vrai stockage)', { skip: URL
       assert.deepEqual(await etat(TABLES), avant, 'aucune autre table écrite (decisions, envois, fils, modeles_versions…)');
       const [po] = await base.sql`select passage_id, version_ombre, route_aujourdhui, code_message from simulations`;
       assert.deepEqual([po!.route_aujourdhui, po!.code_message], ['exception', 'A1'], 'route du jour : l’exception ; la simulation porte le modèle appris (VOIEC-GARDES-REF7)');
+      const [fr] = await base.sql`select faits_redaction from simulations`;
+      assert.deepEqual(fr!.faits_redaction, ['sans_commande'], 'migration 0075 : faits de rédaction de l\'étape écrits en codes avec la simulation');
       const lignes = await base.sql`select fil_id, rang, version_ombre, issue, juge, naissance, modele_appris_id, gabarit from redactions`;
       assert.deepEqual(lignes.map((l) => [l.fil_id, l.rang, l.version_ombre, l.issue, l.juge, l.naissance, l.modele_appris_id]), [['w', 1, po!.version_ombre, 'ok', 'accepte', 'creer', 1]]);
       assert.match(lignes[0]!.gabarit as string, /^Bonjour \{prenom\},\n\nNos formations/);

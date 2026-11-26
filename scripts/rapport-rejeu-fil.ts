@@ -30,6 +30,7 @@ import { REJEU_COMPLET_MARQUE } from '../jobs/ombre-humain.ts';
 import { enregistrerAppel, lireCouts } from '../store/appels-ia.ts';
 import type { EtatPlafond } from '../store/appels-ia.ts';
 import { erreurCourte, lireInterrupteur, ouvrir } from '../store/db.ts';
+import type { Db } from '../store/db.ts';
 import { gravite } from '../store/gravite.ts';
 import { cloreExecution, ecrireVerdictFil, extrasSimulations, gabaritAppris, marqueePourRejeu, ouvrirExecution } from '../store/mesure-fil.ts';
 import type { ClotureExecution, ExtraSimulation, NouveauVerdictFil, NouvelleExecution } from '../store/mesure-fil.ts';
@@ -364,18 +365,22 @@ export async function lancerRejeuFil(argv: string[], env: Record<string, string 
   }
 }
 
+// Gardes du rejeu lues sur la base, avant toute fabrique de client externe (partagées avec la phase 3, scripts/correction-rejeu.ts) : null si tout est
+// permis, sinon la raison.
+export async function gardesRejeu(db: Db): Promise<string | null> {
+  if (!(await marqueePourRejeu(db, REJEU_COMPLET_MARQUE).catch(() => false))) return `marque ${REJEU_COMPLET_MARQUE} absente (base de production ou non marquée)`;
+  if (await lireInterrupteur(db).catch(() => true)) return 'interrupteur d\'arrêt actif ou illisible';
+  const etat = await lireCouts(db, new Date()).then((c) => c.etat, () => null);
+  if (etat === null || !PLAFOND_PERMIS.includes(etat)) return `plafond mensuel d'IA ${etat ?? 'illisible'}`;
+  return null;
+}
+
 export function lancementReel(v: Record<(typeof VARIABLES_REJEU)[number], string>): Lancement {
   const base = ouvrir(v.DATABASE_URL);
   const { db } = base;
   return {
     fermer: () => base.fermer(),
-    async gardes() {
-      if (!(await marqueePourRejeu(db, REJEU_COMPLET_MARQUE).catch(() => false))) return `marque ${REJEU_COMPLET_MARQUE} absente (base de production ou non marquée)`;
-      if (await lireInterrupteur(db).catch(() => true)) return 'interrupteur d\'arrêt actif ou illisible';
-      const etat = await lireCouts(db, new Date()).then((c) => c.etat, () => null);
-      if (etat === null || !PLAFOND_PERMIS.includes(etat)) return `plafond mensuel d'IA ${etat ?? 'illisible'}`;
-      return null;
-    },
+    gardes: () => gardesRejeu(db),
     async deps() {
       const { gabarits, versionJuge } = await gabaritsEtVersion((c) => contenuActif(db, c));
       const juge = lireVariables(v);

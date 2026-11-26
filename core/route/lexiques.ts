@@ -876,6 +876,7 @@ const DOUBLE_PRELEVEMENT = [
   'facture|facturee deux|2 fois', 'double paiement|prelevement|debit|facturation',
 ];
 const MONTANT_CITE = /\d+(?:[.,]\d{1,2})?\s?(?:€|eur\b|euros?\b|chf\b|francs?\b)|€\s?\d/i;
+const MOTS_PAIEMENT_MONTANT = ['preleve*', 'prelevement*', 'debit*', 'rembours*', 'paiement*', 'trop', 'au lieu de', 'erreur*', 'surfactur*'];
 const PLAINTE_SIGNALEE = [
   'plainte*', 'plaindre', 'inadmissible*', 'inacceptable*', 'scandal*', 'honteu*', 'mecontent*', 'insatisf*', 'arnaque*', 'arnaqu*', 'escroc*',
   'escroquerie*', 'lamentable*', 'deplorable*', 'pas serieux|serieuse|professionnel|professionnelle', 'fraud*', 'scam*',
@@ -884,7 +885,10 @@ export function signalementLu(texteBrut: string): Signalement | null {
   const r = sansAvocatIngredient(replieDe(texteBrut));
   if (motifsDans(PAIEMENT_CONTESTE_SIGNALE, r, 0) || LITIGE_PAIEMENT.test(r)) return 'paiement_conteste';
   if (lire(texteBrut).menace || motifsDans(MENACE_SIGNALEE, r, 0)) return 'menace';
-  if (motifsDans(DOUBLE_PRELEVEMENT, r, 0) || MONTANT_CITE.test(texteBrut.normalize('NFKC'))) return 'montant';
+  // FACTURE-MONTANT-1126 : un montant écrit dans une simple demande de facture (aucun mot de paiement, de prélèvement ni de remboursement) n'est pas un
+  // signalement ; ref16 et ref17 : deux demandes de copie de facture recevaient l'accusé T143 « nous contrôlons votre paiement ».
+  const factureSeule = motifsDans(['facture*'], r, 0) && !motifsDans(MOTS_PAIEMENT_MONTANT, r, 0);
+  if (motifsDans(DOUBLE_PRELEVEMENT, r, 0) || (MONTANT_CITE.test(texteBrut.normalize('NFKC')) && !factureSeule)) return 'montant';
   if (motifsDans(PLAINTE_SIGNALEE, r, 0)) return 'plainte';
   return null;
 }

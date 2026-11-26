@@ -8,6 +8,11 @@ import type { Entree, Sortie } from './route/types.ts';
 
 describe('signalementLu', () => {
   it('lit les quatre signalements, dans l\'ordre paiement contesté, menace, montant, plainte', () => {
+    // FACTURE-MONTANT-1126 : une simple demande de facture qui cite un montant n'est pas un signalement.
+    assert.equal(signalementLu('Bonjour, j\'ai payé 89 € hier, pouvez-vous m\'envoyer la facture ?'), null);
+    assert.equal(signalementLu('Ma facture indique 89 € au lieu de 59 €.'), 'montant');
+    assert.equal(signalementLu('Facture de 89 € : j\'ai été prélevée deux fois.'), 'montant');
+    assert.equal(signalementLu('Ma commande de 89 € n\'est pas arrivée.'), 'montant');
     assert.equal(signalementLu('Je conteste le paiement de ma commande.'), 'paiement_conteste');
     assert.equal(signalementLu('Je vais faire opposition auprès de ma banque.'), 'paiement_conteste');
     assert.equal(signalementLu('Sinon je laisse un avis négatif sur Trustpilot.'), 'menace');
