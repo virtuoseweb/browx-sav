@@ -34,7 +34,13 @@ export const ISSUES_REPONSE_BASE = [
 ] as const;
 export type IssueReponseBase = (typeof ISSUES_REPONSE_BASE)[number];
 // Entre dans la version de l'ombre : changer le prompt, une garde ou la sélection relance la mesure.
-export const VERSION_REPONSE_BASE = 'reponse-base-1';
+// reponse-base-2 (KB-CANDIDATES-1126) : fiches générales toutes candidates en bloc stable, réponse partielle à un message à plusieurs questions.
+export const VERSION_REPONSE_BASE = 'reponse-base-2';
+// Candidates montrées à l'IA (KB-CANDIDATES-1126) : CANDIDATES_MAX classées (produits nommés, recherche plein texte), plus GENERALES_MAX fiches générales
+// (origine `equipe`, sans produit) au plus ; ENTREES_MAX borne la colonne reponses_base.entrees (migration 0074).
+export const CANDIDATES_MAX = 8;
+export const GENERALES_MAX = 120;
+export const ENTREES_MAX = CANDIDATES_MAX + GENERALES_MAX;
 
 export const QUESTION_MAX = 300;
 export const REPONSE_MAX = 2000;

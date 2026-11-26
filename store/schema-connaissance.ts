@@ -133,7 +133,7 @@ export const reponsesBase = pgTable('reponses_base', {
   check('reponses_base_jeu', sql`${t.jeu} in (${liste(JEUX_REPONSE)})`),
   check('reponses_base_issue', sql`${t.issue} in (${liste(ISSUES_REPONSE_BASE)})`),
   check('reponses_base_gabarit', sql`${t.gabarit} is null or (char_length(${t.gabarit}) between 1 and 1200 and ${t.gabarit} !~ '(@|[0-9]{5})' and ${t.issue} = 'ok')`),
-  check('reponses_base_entrees', sql`${t.entrees} is null or cardinality(${t.entrees}) between 1 and 8`),
+  check('reponses_base_entrees', sql`${t.entrees} is null or cardinality(${t.entrees}) between 1 and 128`), // ENTREES_MAX (0074)
   check('reponses_base_empreinte', sql`${t.empreinteEntrees} is null or ${t.empreinteEntrees} ~ '^[0-9a-f]{64}$'`),
   check('reponses_base_regles', sql`cardinality(${t.regles}) <= 30 and array_to_string(${t.regles}, ',') ~ '^[a-z0-9_,]*$'`),
   check('reponses_base_version', sql`char_length(${t.version}) between 1 and 40`),

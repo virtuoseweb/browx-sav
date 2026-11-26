@@ -321,6 +321,9 @@ export interface ParametresStructure<S extends z.ZodTypeAny, T> {
   systeme: string;
   schema: S;
   contenu: string;
+  // Optionnel (KB-CANDIDATES-1126, réponse tirée de la base) : bloc de données stable d'un appel à l'autre, envoyé en premier bloc du message
+  // utilisateur, avant `contenu`, avec un point de cache. Absent : paramètres envoyés inchangés (contenu en chaîne).
+  prefixeStable?: string;
   versSortie: (brut: z.infer<S>) => T;
 }
 export async function executerStructure<S extends z.ZodTypeAny, T>(
@@ -340,7 +343,11 @@ export async function executerStructure<S extends z.ZodTypeAny, T>(
     model: modele,
     max_tokens: MAX_TOKENS_CLASSIFIEUR,
     system: [{ type: 'text', text: systeme, cache_control: { type: 'ephemeral' } }],
-    messages: [{ role: 'user', content: contenu }],
+    messages: [{
+      role: 'user',
+      content: p.prefixeStable === undefined ? contenu
+        : [{ type: 'text', text: p.prefixeStable, cache_control: { type: 'ephemeral' } }, { type: 'text', text: contenu }],
+    }],
     output_config: { effort: 'low', format: { type: 'json_schema', schema: zodOutputFormat(schema).schema } },
   };
 

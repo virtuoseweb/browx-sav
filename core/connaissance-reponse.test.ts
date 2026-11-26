@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
   admissibleBase, ancrageRefuse, compteurBase, contenuReponseBase, produitsNommes, questionNotable, redigerDepuisBase, traiterParLaBase,
-  corpsReponseBase, gardesEnvoiBase, masquerAncres,
+  corpsReponseBase, gardesEnvoiBase, masquerAncres, CANDIDATES_MAX, GENERALES_MAX,
 } from './connaissance-reponse.ts';
 import type { CandidateBase, DepotBase, EntreeAdmissibilite, LigneBase } from './connaissance-reponse.ts';
 import type { ClientEnquete } from './enquete.ts';
@@ -339,5 +339,74 @@ describe('KB-ANCRES-1126 : montants et délais généraux ancrés dans l’infor
     assert.deepEqual(gardesEnvoiBase(g, [LIVRAISON], [], []), []);
     const r = gardesEnvoiBase(g, [KIT], [], []);
     assert.ok(r.includes('montant') && r.includes('date_delai'), JSON.stringify(r));
+  });
+});
+
+// KB-CANDIDATES-1126 (rejeu ref16 : 125 « non couverte » sur 147) : fiches générales toutes montrées dans un bloc stable mis en cache, avant la partie
+// variable ; 8 classées au plus comme avant ; un message à plusieurs questions reçoit la réponse aux seules questions couvertes.
+describe('KB-CANDIDATES-1126 : fiches générales en bloc stable, réponse partielle', () => {
+  const generale = (id: number, question: string, reponse: string): CandidateBase =>
+    cand(id, reponse, { question, sujet: 'Boutique', produitTitre: null, sources: [], generale: true });
+  const CANARIES = generale(101, 'Livrez-vous aux îles Canaries ?', 'Oui, la boutique livre aux îles Canaries.');
+  const GENERALES = [CANARIES, ...Array.from({ length: 11 }, (_, i) => generale(110 + i, `Question générale ${i} ?`, `Réponse générale ${i} jours.`))];
+  const CLASSEES = Array.from({ length: 9 }, (_, i) => cand(i + 1, `Le kit Lash Lift Pro permet environ ${20 + i} poses.`));
+  const DEUX = 'Bonjour, livrez-vous aux îles Canaries ? Et pouvez-vous me dire le délai exact pour Tenerife ?';
+  const CITE = 'livrez-vous aux îles Canaries';
+  const partielle = (f: Record<string, unknown> = {}) => sortie([{ contenu: 'Oui, la boutique livre aux îles Canaries.', informations: [101] }], { citations: [CITE], ...f });
+  const appel = (s: unknown, candidates: readonly CandidateBase[] = [...CLASSEES, ...GENERALES], texte = DEUX) => {
+    const c = client(s);
+    return { c, r: redigerDepuisBase(c, { objet: 'Question', texte, candidates, titresCatalogue: ['Kit Lash Lift Pro'], noms: [] }) };
+  };
+
+  it('deux questions, une seule couverte : ok avec la seule phrase couverte ; bloc stable en tête, mis en cache, la partie variable ensuite', async () => {
+    const { c, r } = appel(partielle());
+    const res = await r;
+    assert.equal(res.issue, 'ok');
+    assert.equal(res.gabarit, 'Bonjour {prenom},\n\nOui, la boutique livre aux îles Canaries.');
+    assert.deepEqual(res.citees, [101]);
+    assert.deepEqual([...res.entrees].sort((a, b) => a - b), [1, 2, 3, 4, 5, 6, 7, 8, 101, ...GENERALES.slice(1).map((g) => g.id)], 'toutes les générales, 8 classées');
+    const [stable, variable] = c.params[0].messages[0].content as { type: string; text: string; cache_control?: unknown }[];
+    assert.deepEqual(stable!.cache_control, { type: 'ephemeral' });
+    assert.match(stable!.text, /^<base>\n\[I101\]/);
+    assert.ok(GENERALES.every((g) => stable!.text.includes(`[I${g.id}]`)));
+    assert.doesNotMatch(stable!.text, /Tenerife|\[I1\]/);
+    assert.equal(variable!.cache_control, undefined);
+    assert.match(variable!.text, /Tenerife/);
+    assert.ok([1, 8].every((id) => variable!.text.includes(`[I${id}]`)) && !variable!.text.includes('[I9]') && !variable!.text.includes('[I101]'));
+    assert.match(c.params[0].system[0].text, /une phrase par question couverte/);
+    assert.match(c.params[0].system[0].text, /ne les invente jamais/);
+  });
+
+  it('bloc stable identique d\'un message à l\'autre, quel que soit l\'ordre reçu ; sans générale, contenu en chaîne comme avant', async () => {
+    const a = appel(partielle());
+    const b = appel(partielle({ citations: ['quel est le délai de livraison'] }), [...[...GENERALES].reverse(), ...CLASSEES], 'Bonjour, quel est le délai de livraison pour la Belgique ?');
+    await Promise.all([a.r, b.r]);
+    assert.equal(a.c.params[0].messages[0].content[0].text, b.c.params[0].messages[0].content[0].text);
+    assert.notEqual(a.c.params[0].messages[0].content[1].text, b.c.params[0].messages[0].content[1].text);
+    const seul = appel(partielle(), CLASSEES);
+    await seul.r;
+    assert.equal(typeof seul.c.params[0].messages[0].content, 'string');
+  });
+
+  it('gardes 2, 3, 4 avec plus de 8 candidates : id hors des montrées, citation absente du message, nombre absent de l\'information citée', async () => {
+    const cas: [unknown, string][] = [
+      [partielle({ phrases: [{ contenu: 'Oui, la boutique livre aux îles Canaries.', informations: [9] }] }), 'hors_base'], // 9e classée : jamais montrée
+      [partielle({ phrases: [{ contenu: 'Oui, la boutique livre aux îles Canaries.', informations: [999] }] }), 'hors_base'],
+      [partielle({ citations: ['texte que la cliente n’a jamais écrit'] }), 'citation'],
+      // « 3 jours » figure dans une autre générale montrée (I113), pas dans celle que la phrase cite : refusé.
+      [partielle({ phrases: [{ contenu: 'La boutique livre aux îles Canaries en 3 jours.', informations: [101] }] }), 'ancrage'],
+      [partielle({ couverte: false, phrases: [] }), 'non_couverte'],
+    ];
+    for (const [s, attendu] of cas) assert.equal((await appel(s).r).issue, attendu, JSON.stringify(s));
+  });
+
+  it(`plafonds : ${GENERALES_MAX} générales et ${CANDIDATES_MAX} classées au plus ; une générale au-delà n'est ni montrée ni citable`, async () => {
+    const beaucoup = Array.from({ length: GENERALES_MAX + 5 }, (_, i) => generale(1000 + i, `Question générale ${i} ?`, `Réponse générale ${i}.`));
+    const { c, r } = appel(partielle({ phrases: [{ contenu: 'Réponse générale.', informations: [1000 + GENERALES_MAX] }] }), [...beaucoup, ...CLASSEES]);
+    const res = await r;
+    assert.equal(res.issue, 'hors_base');
+    assert.equal(res.entrees.length, GENERALES_MAX + CANDIDATES_MAX);
+    assert.equal((c.params[0].messages[0].content[0].text.match(/\[I\d+\]/g) ?? []).length, GENERALES_MAX);
+    assert.equal(CANDIDATES_MAX, 8);
   });
 });

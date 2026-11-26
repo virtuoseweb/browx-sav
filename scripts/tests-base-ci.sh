@@ -29,9 +29,11 @@
 # d'une plainte restée en exception, sans base) ; MIN_TOTAL 2199 = 2198 + 1.
 # Abstention par cause et pièce lue (VOIEC-ABSTENTION-1124, 2026-11-24, NON REJOUÉ sur base : planchers relevés par calcul) : jobs/ombre-humain.test.ts 135
 # (+2, pièce lue en voie C sans exclusion dure, pièce d'identité gardée) ; MIN_TOTAL 2201 = 2199 + 2.
+# Candidates élargies aux fiches générales (KB-CANDIDATES-1126, 2026-11-26, fichiers ciblés seulement, suite complète non rejouée) : fichier neuf
+# store/connaissance-candidates.test.ts 4 ; MIN_TOTAL 2249 = 2245 + 4.
 set -u
 
-MIN_TOTAL=2245
+MIN_TOTAL=2249
 # Plancher de tests passés PAR FICHIER, un pour chaque fichier trouvé (mesure du 2026-11-16, Postgres.app 18) ; un fichier sans plancher fait échouer le script.
 # Ajouter un fichier sur base = ajouter sa ligne ici (le message d'échec donne le nombre mesuré) et remonter MIN_TOTAL.
 plancher_de() {
@@ -119,6 +121,7 @@ plancher_de() {
     store/campagnes.test.ts) echo 17 ;;
     store/categories.test.ts) echo 22 ;;
     store/chiffres-reglages.test.ts) echo 30 ;;
+    store/connaissance-candidates.test.ts) echo 4 ;;
     store/consignes.test.ts) echo 8 ;;
     store/conversations.test.ts) echo 32 ;;
     store/conversations-branchement.test.ts) echo 26 ;;

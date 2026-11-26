@@ -1673,23 +1673,26 @@ describe('route d\'ombre sur Postgres (depsReelles, vrai stockage)', { skip: URL
       await base.sql`truncate appels_ia, reponses_base, connaissance_versions, connaissance_entrees, connaissance_questions restart identity cascade`;
     }
   });
-  // VOIEC-GARDES-REF7 (rejeu ref7 : fiches générales candidates 10 fois sur 34 appels) : en ombre, les fiches de l'équipe ont GENERALES_OMBRE places
-  // réservées, cherchées par début de mot. Décor : 22 fiches Shopify en ligne qui citent « livrez » plusieurs fois saturent le classement plein texte
-  // (limite 8) ; « livrez » ne figure dans aucune fiche générale. Les deux fiches de livraison entrent quand même ; hors ombre, rien ne change.
-  it('fiches générales : places réservées en ombre par début de mot, face à des fiches Shopify qui saturent le classement', async () => {
+  // VOIEC-GARDES-REF7, remplacé par KB-CANDIDATES-1126 (rejeu ref16 : la bonne fiche générale hors des 8 places) : en ombre, TOUTES les fiches générales
+  // sont montrées, en plus des 8 classées. Décor : des fiches Shopify en ligne qui citent « livrez » plusieurs fois saturent le classement plein texte
+  // (limite 8) ; « livrez » ne figure dans aucune fiche générale. Toutes les fiches de livraison entrent quand même ; hors ombre, aucune (« À vérifier »).
+  it('fiches générales : toutes montrées en ombre, en plus des 8 fiches Shopify qui saturent le classement', async () => {
     await base.sql`truncate appels_ia, reponses_base, connaissance_versions, connaissance_entrees, connaissance_questions restart identity cascade`;
     try {
       await semerFichesGenerales(base.db, FICHES_GENERALES);
       await base.sql`update connaissance_entrees set origine = 'fiche_shopify', produit_id = 1000 + id, empreinte_fiche = empreinte, produit_en_ligne = true, etat = 'verifiee', verifiee_par = 'equipe', verifiee_le = now(), cle_recherche = cle_recherche || ' livrez livrez livrez'
         where question not like '%livraison%'`;
       const depot = depotBase(base.db, async () => true);
-      const questions = async (ombre: boolean) => (await depot.candidates({ mots: ['livrez'], produitIds: [], jeu: 'confirme', ombre, limite: 8 })).map((c) => c.question);
-      const enOmbre = await questions(true);
-      assert.equal(enOmbre.length, 8, JSON.stringify(enOmbre));
+      const lues = async (ombre: boolean) => depot.candidates({ mots: ['livrez'], produitIds: [], jeu: 'confirme', ombre, limite: 8 });
+      const enOmbre = await lues(true);
+      const [equipe] = await base.sql`select count(*)::int as n from connaissance_entrees where origine = 'equipe'`;
       // KB-BOUTIQUE-1126 : 81 fiches ; les fiches restées « équipe » ici sont celles dont la question dit « livraison », plus nombreuses que les 8 places.
-      assert.ok(enOmbre.includes('Combien coûtent les frais de livraison ?'), JSON.stringify(enOmbre));
-      assert.ok(enOmbre.filter((q) => q.includes('livraison')).length >= 2, JSON.stringify(enOmbre));
-      assert.ok(!(await questions(false)).some((q) => q.includes('livraison')), 'hors ombre : ni place réservée ni fiche à vérifier');
+      assert.ok(equipe!.n > 8, String(equipe!.n));
+      const generales = enOmbre.filter((c) => c.generale === true).map((c) => c.question);
+      assert.equal(generales.length, equipe!.n, JSON.stringify(generales));
+      assert.ok(generales.includes('Combien coûtent les frais de livraison ?') && generales.every((q) => q.includes('livraison')), JSON.stringify(generales));
+      assert.equal(enOmbre.filter((c) => c.generale !== true).length, 8, 'les 8 places du classement restent aux fiches Shopify');
+      assert.ok(!(await lues(false)).some((c) => c.question.includes('livraison')), 'hors ombre : aucune fiche à vérifier');
     } finally {
       await base.sql`truncate appels_ia, reponses_base, connaissance_versions, connaissance_entrees, connaissance_questions restart identity cascade`;
     }
@@ -2450,7 +2453,7 @@ describe('ombre : voie C après le recours, modèle appris réutilisé dans le m
     const appelsClaude: string[] = [];
     f.src.sources.clientPieces = { messages: { async create(p: { model: string; system?: unknown }) {
       const systeme = JSON.stringify(p.system ?? '');
-      const sorte = p.model === 'claude-opus-5-5' ? 'juge' : /bloc <base>/.test(systeme) ? 'base' : 'redaction';
+      const sorte = p.model === 'claude-opus-5-5' ? 'juge' : /blocs? <base>/.test(systeme) ? 'base' : 'redaction';
       appelsClaude.push(sorte);
       if (sorte === 'juge') return json(JUGE);
       if (sorte === 'base' && o.baseCouverte === false) return json({ couverte: false, phrases: [], question_reformulee: 'Où trouver une facture ?', citations: [CITE], confiance: 'haute' });
@@ -2732,7 +2735,7 @@ describe('ombre : VOIEC-GARDES-REF7, gardes ouvertes et base élargie, la simula
     const contenus: string[] = [];
     f.src.sources.clientPieces = { messages: { async create(p: { model: string; system?: unknown; messages?: unknown }) {
       const systeme = JSON.stringify(p.system ?? '');
-      const sorte = p.model === 'claude-opus-5-5' ? 'juge' : p.model === MODELE_PIECES_RECOURS ? 'piece' : /bloc <base>/.test(systeme) ? 'base' : 'redaction';
+      const sorte = p.model === 'claude-opus-5-5' ? 'juge' : p.model === MODELE_PIECES_RECOURS ? 'piece' : /blocs? <base>/.test(systeme) ? 'base' : 'redaction';
       appelsClaude.push(sorte);
       contenus.push(JSON.stringify(p.messages ?? ''));
       if (sorte === 'juge') return json(JUGE);

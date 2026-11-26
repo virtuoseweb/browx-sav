@@ -3,11 +3,11 @@
 // d'entrée sont refaits ici, côté serveur, quel que soit l'appelant (core/connaissance-controle.ts) ; `sensible` est recalculé à chaque écriture,
 // jamais lu de la saisie. Aucune écriture n'est faite tant que les réglages qui l'appellent sont absents : ce module ne lit aucun réglage lui-même,
 // sauf `lirePositionGeste` et `lireReglagesConnaissance`, lectures pures de la table `parametres`.
-import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, notInArray, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import {
   AUTEUR_SERVICE, controlerInformation, motsDeTitres, cleRecherche, empreinteInformation, empreinteQuestion, exigerAuteurConnaissance, informationSensible,
-  QUESTION_FILE_MAX, VERSION_REPONSE_BASE,
+  CANDIDATES_MAX, GENERALES_MAX, QUESTION_FILE_MAX, VERSION_REPONSE_BASE,
 } from '../core/connaissance-controle.ts';
 import type {
   CheminReponse, EtatInformation, EtatQuestion, IssueReponseBase, JeuReponse, MotifVersion, OrigineInformation, OrigineQuestion, RefusInformation, Source,
@@ -195,32 +195,34 @@ export async function informationsRelues(db: Pick<Db, 'select'>, ids: readonly n
   return lues.map((e) => ({ id: e.id, question: e.question, etat: e.etat as EtatInformation, candidate: ok.has(e.id) }));
 }
 
-export const GENERALES_OMBRE = 3;
-// Au plus 8 candidates, choisies par le code : d'abord les produits nommés, puis la recherche plein texte classée par rang. Texte complet.
-export async function candidates(db: Pick<Db, 'select'>, d: DemandeCandidates): Promise<Information[]> {
-  const limite = Math.min(d.limite ?? 8, 8);
+// KB-CANDIDATES-1126 (rejeu ref16 : 125 « non couverte » sur 147 réponses, la bonne fiche générale hors des 8 places, prises par les fiches Shopify) :
+// deux groupes. (1) Fiches générales : TOUTES les informations admissibles d'origine `equipe` sans produit (en ombre, jeu `confirme` : « À vérifier »
+// comprises ; ailleurs, vérifiées seules : l'admissibilité ne change pas), GENERALES_MAX au plus (les plus récemment modifiées d'abord au-delà),
+// rendues par id croissant : bloc stable d'un appel à l'autre, mis en cache par l'appel (core/connaissance-reponse.ts). (2) Classées, CANDIDATES_MAX au
+// plus, comme avant : produits nommés, puis recherche plein texte par rang ; une fiche du premier groupe n'y prend jamais de place. Texte complet.
+export async function candidates(db: Pick<Db, 'select'>, d: DemandeCandidates): Promise<(Information & { generale?: true })[]> {
+  const limite = Math.min(d.limite ?? CANDIDATES_MAX, CANDIDATES_MAX);
   const base = admissibleCandidate(d.jeu, d.jeu === 'confirme' && d.ombre === true);
+  const generales = (await db.select().from(connaissanceEntrees)
+    .where(and(base, eq(connaissanceEntrees.origine, 'equipe'), isNull(connaissanceEntrees.produitId)))
+    .orderBy(desc(connaissanceEntrees.modifieLe), desc(connaissanceEntrees.id)).limit(GENERALES_MAX))
+    .sort((a, b) => a.id - b.id);
+  const ids = generales.map((g) => g.id);
+  const classable = ids.length === 0 ? base : and(base, notInArray(connaissanceEntrees.id, ids))!;
   const nommes = d.produitIds.length === 0 ? [] : await db.select().from(connaissanceEntrees)
-    .where(and(base, inArray(connaissanceEntrees.produitId, [...d.produitIds]))).orderBy(desc(connaissanceEntrees.modifieLe)).limit(limite);
+    .where(and(classable, inArray(connaissanceEntrees.produitId, [...d.produitIds]))).orderBy(desc(connaissanceEntrees.modifieLe), desc(connaissanceEntrees.id)).limit(limite);
   const requete = requeteMots(d.mots);
   const lexicales = requete === null ? [] : await db.select().from(connaissanceEntrees)
-    .where(and(base, sql`to_tsvector('simple', ${connaissanceEntrees.cleRecherche}) @@ ${requete}`))
+    .where(and(classable, sql`to_tsvector('simple', ${connaissanceEntrees.cleRecherche}) @@ ${requete}`))
     .orderBy(sql`ts_rank(to_tsvector('simple', ${connaissanceEntrees.cleRecherche}), ${requete}) desc`, desc(connaissanceEntrees.id)).limit(limite);
-  // Ombre (VOIEC-GARDES-REF7, rejeu ref7 : fiches générales candidates 10 fois sur 34 appels) : les fiches de l'équipe (origine `equipe`, dont les
-  // fiches générales) ont leurs places réservées (GENERALES_OMBRE), cherchées par début de mot (« livrez » trouve « livraison » par « livr ») ; sinon les
-  // fiches Shopify, plus longues, prennent tout le classement plein texte.
-  const prefixe = d.ombre === true && d.jeu === 'confirme' ? requeteMots(d.mots.map((m) => (m.length > 5 ? m.slice(0, 4) : m)), true) : null;
-  const generales = prefixe === null ? [] : await db.select().from(connaissanceEntrees)
-    .where(and(base, eq(connaissanceEntrees.origine, 'equipe'), sql`to_tsvector('simple', ${connaissanceEntrees.cleRecherche}) @@ ${prefixe}`))
-    .orderBy(sql`ts_rank(to_tsvector('simple', ${connaissanceEntrees.cleRecherche}), ${prefixe}) desc`, desc(connaissanceEntrees.id)).limit(GENERALES_OMBRE);
   const vus = new Set<number>();
-  const r: Information[] = [];
-  for (const l of [...nommes.slice(0, limite - generales.length), ...generales, ...lexicales]) {
-    if (vus.has(l.id) || r.length >= limite) continue;
+  const classees: Information[] = [];
+  for (const l of [...nommes, ...lexicales]) {
+    if (vus.has(l.id) || classees.length >= limite) continue;
     vus.add(l.id);
-    r.push(l);
+    classees.push(l);
   }
-  return r;
+  return [...generales.map((g) => ({ ...g, generale: true as const })), ...classees];
 }
 
 // Titres de produits connus de la base (pour reconnaître un produit nommé dans un message et l'ancrage des phrases).
@@ -664,8 +666,10 @@ export const candidateDe = (e: Information): CandidateBase => ({
 export function depotBase(db: Db, enregistrerAppel: (usage: UsageClassifieur) => Promise<boolean>): DepotBase {
   return {
     titres: () => titresProduits(db),
-    // Ombre : une information « À vérifier » de l'équipe est marquée (mesure : base_candidates_proposees_ombre).
-    candidates: async (d) => (await candidates(db, d)).map((e) => ({ ...candidateDe(e), ...(d.ombre === true && e.etat === 'proposee' && e.origine === 'equipe' ? { proposee: true } : {}) })),
+    // Ombre : une information « À vérifier » de l'équipe est marquée (mesure : base_candidates_proposees_ombre). Fiche générale : marquée aussi (bloc stable).
+    candidates: async (d) => (await candidates(db, d)).map((e) => ({
+      ...candidateDe(e), ...(d.ombre === true && e.etat === 'proposee' && e.origine === 'equipe' ? { proposee: true } : {}), ...(e.generale === true ? { generale: true } : {}),
+    })),
     noterQuestion: (q) => noterQuestion(db, q),
     ecrire: (l) => ecrireReponseBase(db, l),
     enregistrerAppel,

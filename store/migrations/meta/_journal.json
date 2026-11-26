@@ -519,6 +519,13 @@
       "when": 1799300000000,
       "tag": "0073_marketing_ventes_reponses",
       "breakpoints": true
+    },
+    {
+      "idx": 74,
+      "version": "7",
+      "when": 1799400000000,
+      "tag": "0074_reponses_base_entrees",
+      "breakpoints": true
     }
   ]
 }
