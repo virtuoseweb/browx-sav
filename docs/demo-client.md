@@ -1,18 +1,18 @@
 # Démonstration client · plan technique et trame du guide
 
-Statut : brouillon d'étape 1 (2026-11-26). Rien n'est codé. L'étape 2 attend les règles de Simon pour chacun des quatre flux.
+Statut : étape 1 livrée (2026-11-26) : lancement, étiquettes et écran Preuves en place. L'étape 2 attend les règles de Simon pour chacun des quatre flux.
 
 ## 1. Ce que l'inspection montre
 
 | Sujet | État réel | Conséquence pour la démonstration |
 | --- | --- | --- |
 | Les quatre flux du cadrage | `flux_1` Suivi de colis (« Où est mon colis »), `flux_2` Rétractation, `flux_3` Erreur de produit, `flux_4` Livré non reçu. Spécifications dans `docs/flux-*.md`, trois au statut « brouillon ». | Les quatre existent dans le code et dans l'application ; leurs règles sont à confirmer flux par flux (étape 2). |
-| Lancement local | `application/` : `next dev`, `next build`, `next start`. Aucun script de démarrage. Variables dans `application/.env.local` (présent, jamais lu ici). | Un script d'une commande est à écrire. |
+| Lancement local | `./start-demo.sh` (racine) : build au besoin, `next start` sur le port 3210, étiquettes allumées. Essayé sur la base réelle le 2026-11-26 : page de connexion servie, aucune erreur serveur. | La connexion Google reste à faire par Simon. |
 | Envois | Fermés : le service lit et trie, rien ne part (« Je trie, rien ne part »). L'ouverture est réservée à Simon. | « Opérationnel » doit dire ce qui est vrai le jour de la démonstration : décision par flux à prendre avant. |
 | Rejeu | 167 fils réels rejoués (130 de mesure, 37 de contrôle), pas 200. Dernier bilan : 13 verts, 26 écarts, 11 rouges, 12 bloqués, 13 mis de côté, 47 non mesurables, 8 non joués. Dépense : 78,30 $ sur le mois. | Voir §2 : ces chiffres ne prouvent pas les quatre flux. |
 | Répartition du rejeu | 113 des 130 fils sont hors flux ; `flux_1`, `flux_2`, `flux_3` : 0 fil ; `flux_4` : 1. | Le rejeu mesure ce que l'équipe traite à la main aujourd'hui, donc le hors cadrage. |
 | Base des résultats | Les verdicts sont dans la branche Neon jetable, pas en production. | Une preuve figée demande un export unique, sans appel d'IA. |
-| Production | Migrations 0074 et 0075 et semis des 81 fiches non passés. | À décider avant la démonstration si elle tourne sur la base réelle. |
+| Production | 76 migrations (0075 appliquée le 2026-11-26 par `store/migrer.ts`, additive), mode ombre, aucun réglage d'envoi ouvert. | La démonstration tourne sur la base réelle (décision de Simon), en ombre. |
 
 ## 2. Point à trancher avant tout : ce que le rejeu prouve
 
@@ -38,8 +38,8 @@ Proposition, sans rien rejouer :
 Le script ne lance ni rejeu, ni passage, ni tâche de fond : aucun crédit d'IA n'est dépensé au démarrage. Un essai en direct ne dépense que
 ce que l'action déclenchée coûte. Les envois restent dans l'état des réglages : le script n'ouvre rien.
 
-À décider : base réelle (données de clientes à l'écran pendant le partage) ou base de démonstration à données fictives (celle du parcours déjà
-prouvé, sans Gmail ni Shopify réels).
+Décidé par Simon (2026-11-26) : base réelle, en ombre, aucun envoi ; les envois restent prêts à ouvrir par les réglages d'administration.
+Attention : des données de clientes sont à l'écran pendant un partage.
 
 ### 3.2 Preuves figées
 
