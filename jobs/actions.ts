@@ -565,8 +565,10 @@ export function suiviDe(expeditions: ExpeditionFuturlog[] | undefined): SuiviRel
 // et 30 seulement colisée (30 non colisée : un ticket Futurlog annule encore, T13 serait faux). Aucun lien : T13 n'en a pas. Un état 6 (annulée) sort.
 // T16 (revue du lot 6) : comme le routeur, la commande et au moins un colis, tous à 90 (livrés) ; aucun lien.
 // T19 (lot 12, délai de livraison) relit les mêmes faits que T11.
-const ETATS_SUIVI: Record<'T10' | 'T11' | 'T12' | 'T13' | 'T16' | 'T19', readonly number[]> = { T10: [1, 25, 30], T11: [40, 55, 60], T19: [40, 55, 60], T12: [70], T13: ETATS_COLIS_TROP_TARD, T16: [90] };
-export function suiviPermis(code: 'T10' | 'T11' | 'T12' | 'T13' | 'T16' | 'T19', s: SuiviRelu | null): { ok: true; lien: string | null } | { ok: false; motif: 'etat_change' | 'lien_suivi_change' } {
+// T150 (SUIVI-LIVRE-1126) : comme le routeur, la commande et au moins un colis, tous à 90 (livrés), puis le lien relu conforme (comme T12).
+type CodeSuiviRelu = 'T10' | 'T11' | 'T12' | 'T13' | 'T16' | 'T19' | 'T150';
+const ETATS_SUIVI: Record<CodeSuiviRelu, readonly number[]> = { T10: [1, 25, 30], T11: [40, 55, 60], T19: [40, 55, 60], T12: [70], T13: ETATS_COLIS_TROP_TARD, T16: [90], T150: [90] };
+export function suiviPermis(code: CodeSuiviRelu, s: SuiviRelu | null): { ok: true; lien: string | null } | { ok: false; motif: 'etat_change' | 'lien_suivi_change' } {
   if (s === null || s.etats.length === 0 || !s.etats.every((e) => ETATS_SUIVI[code].includes(e))) return { ok: false, motif: 'etat_change' };
   if (code === 'T13') return s.etats.length >= 2 && (s.etats[0] !== 30 || s.colise) ? { ok: true, lien: null } : { ok: false, motif: 'etat_change' };
   if (code === 'T16') return s.etats.length >= 2 ? { ok: true, lien: null } : { ok: false, motif: 'etat_change' }; // au moins un colis, tous à 90
@@ -1221,7 +1223,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       let paysLivraison: string | null = null; // T51 : pays relu dans la même lecture (SOURCE-PAYS-ENVOI), nom de la table fermée
       const avecPays = estChoixMoteurNouveau(l) && ficheDemandeLePays(code);
       // Une seule lecture Shopify par ligne : le prénom si la décision en a un, la date de création pour T10, les faits de T13 et de T16, le pays de T51.
-      if (l.prenomPresent || avecPays || code === 'T10' || code === 'T13' || code === 'T16') {
+      if (l.prenomPresent || avecPays || code === 'T10' || code === 'T13' || code === 'T16' || code === 'T150') {
         let lue: Awaited<ReturnType<OutilsEcriture['commandeShopify']>>;
         try {
           lue = l.commande === null ? null : await o.outils.commandeShopify(l.commande);
@@ -1241,6 +1243,9 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
         // T16 (revue du lot 6) : une commande remboursée, avec un retour ou un article remboursé depuis la décision (ou absente, annulée) : demander des
         // photos serait faux, l'équipe a déjà tranché. Mêmes définitions que le routeur (commande_deja_traitee). Échec fermé.
         if (code === 'T16' && (lue === null || lue.annulee || lue.remboursement || lue.retourExistant || lue.articleRembourse)) return annuler('commande_deja_traitee');
+        // T150 (SUIVI-LIVRE-1126) : mêmes faits que le routeur (ni remboursement, ni retour, ni article remboursé) ; « indiquée comme livrée » d'une
+        // commande remboursée depuis la décision serait faux. Échec fermé.
+        if (code === 'T150' && (lue === null || lue.annulee || lue.remboursement || lue.retourExistant || lue.articleRembourse)) return annuler('commande_deja_traitee');
         if (code === 'T13') statutShopify = lue!.statutExpedition;
       }
       if (l.prenomPresent) {
@@ -1251,7 +1256,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       // T10, T11, T12 : suivi relu dans Futurlog (suiviPermis). Lecture en échec : la ligne reste planifie (relue au passage suivant), un refus
       // d'accès est relancé ; état ou lien changés : annulation avec exception, jamais un texte faux.
       let lienSuivi: string | null = null;
-      if (code === 'T10' || code === 'T11' || code === 'T12' || code === 'T13' || code === 'T16' || code === 'T19') {
+      if (code === 'T10' || code === 'T11' || code === 'T12' || code === 'T13' || code === 'T16' || code === 'T19' || code === 'T150') {
         if (l.commande === null) return annuler('etat_change');
         try {
           suivi = await o.outils.suivi(l.commande);

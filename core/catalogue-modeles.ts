@@ -688,6 +688,15 @@ export const MODELES_CATALOGUE: readonly ModeleCatalogue[] = [
     conditionsDeFait: ["Aucun n° de commande", sujet, "Premier message du fil, aucun signal, aucune famille (santé, allergie, défaut : l’équipe), ni paiement ni plainte", "Un marqueur « à personnaliser » porte ce qui dépend du produit : jamais envoyé en réel tant qu’il reste"],
     statut: "actif_ombre", manques: [], feuVertEquipe: false, etapeApres: "close", attenteDe: "aucune",
   })),
+  // --- SUIVI-LIVRE-1126 (2026-11-26) : T150, code du routeur (core/route/types.ts MODELES), hors CODES_NOUVEAUX comme T18 à T22 et T66. Plage T150 à
+  // T159 : premier lot après T140 à T149 (signalements) ; T87 à T90 et T97 restent réservés (tasks/todo.md), T117 à T139 aussi (ouvarg, questions produit). ---
+  {
+    code: "T150", nomRegistre: "COLIS_INDIQUE_LIVRE", nom: "Colis indiqué livré : lien de suivi pour vérifier", famille: "livraison", role: "reponse", fichier: "client-colis-indique-livre.fr.md",
+    variables: ["prenom", "numero_commande", "lien_suivi"],
+    valeurs: [],
+    conditionsDeFait: ["A et B lisent suivi_colis (point relais et livré non reçu : inchangés) ; commande et tous les colis à l’état 90 (livrés) dans Futurlog", "Identité par la voie 1, 2 ou 3 (comme T12) ; lien de suivi conforme (core/route/lien-suivi.ts)", "Ni remboursement, ni retour, ni article remboursé ; aucun mot de non-réception, d’argent, de signalement ni d’urgence ; chaque mot dans le vocabulaire fermé de T150 (aucune négation, aucune réception)", "Aucune date, aucun délai, aucune promesse ; route du jour : exception (ombre seule)"],
+    statut: "actif_ombre", manques: [], feuVertEquipe: false, etapeApres: "close", attenteDe: "aucune",
+  },
 ];
 
 // Codes nouveaux (hors routeur) : T14, F6, F7, T23 à T85 sauf T66. T18 à T22 et T66 (lot conversation L2, D-C4) sont des codes du routeur

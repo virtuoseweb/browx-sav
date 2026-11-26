@@ -50,8 +50,8 @@ describe('gravité du juge v2 : listes et issues', () => {
     assert.deepEqual([...THEMES_BASE], [...THEMES]);
     assert.equal(VERSION_GRAVITE, 'gravite-2');
   });
-  it('ISSUE_DU_CODE couvre les 21 codes du routeur (T66 compris) ; T15 avec la base `ok` : information ; sans `ok` : attente', () => {
-    assert.equal(Object.keys(ISSUE_DU_CODE).length, 21);
+  it('ISSUE_DU_CODE couvre les 22 codes du routeur (T66 et T150 compris) ; T15 avec la base `ok` : information ; sans `ok` : attente', () => {
+    assert.equal(Object.keys(ISSUE_DU_CODE).length, 22); // SUIVI-LIVRE-1126 (2026-11-26) : T150
     assert.deepEqual(issueService(S({ codeMessage: 'T15', issueBase: 'ok' })), { classe: 'information', code: 'BASE', theme: 'autre', processus: ['information_produit', 'autre'], gestes: [] });
     // VOIEC-GARDES-REF7 : la simulation d'ombre porte `BASE` à la place de l'exception ; lue comme la base.
     assert.deepEqual(issueService(S({ codeMessage: 'BASE', issueBase: 'ok' })), { classe: 'information', code: 'BASE', theme: 'autre', processus: ['information_produit', 'autre'], gestes: [] });

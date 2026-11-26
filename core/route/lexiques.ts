@@ -1029,6 +1029,20 @@ export const VOCABULAIRE_SUIVI = vocabulaire(`${POLITESSE} que ma mon la le l' d
   hola dónde está mi pedido ha salido el gracias por mantenerme informada informado su ayuda con este
   buongiorno è partito il mio ordine grazie mille resto in attesa di una risposta dove si trova per favore
   hallo ist die bestellung versandt danke dass sie mich auf dem laufenden halten guten tag wo meine bitte schön`);
+// T150 (SUIVI-LIVRE-1126, 2026-11-26) : question de suivi d'une commande indiquée livrée. Condition POSITIVE, échec fermé (vocabulaireFerme) : la sonde
+// du lot montrait que la famille nonReception laisse passer « je ne trouve pas mon colis », « il n'est pas dans ma boîte aux lettres », « le livreur ne
+// l'a pas déposé », « mon colis a disparu », « volée », « perdu » ; « indiquée comme livrée » y serait faux. VOCABULAIRE_SUIVI sans aucune négation
+// (ne, n', pas, jamais, rien, plus, not), sans réception (reçu, eu, received), sans blocage, sans point relais ni retrait, sans action demandée
+// (faire quelque chose), sans pièce (capture), sans date (demain). Tout autre mot : l'exception d'avant.
+export const VOCABULAIRE_T150 = vocabulaire(`${POLITESSE} que ma mon la le l' de d' du au à en et commande colis n° numéro
+  est partie parti bien route est-elle est-il où se trouve trouve-t-elle elle il me dire tenir courant je j' j'ai ai
+  arrivée arrivé arriver arrivés suivi
+  avance mail d'expédition expédition expédiée expédié pouvez-vous regarder vérifier quand
+  sera livrée livré a été votre avec lien voulais savoir si était question sur via site depuis code postal
+  hello hi where is my order has shipped thanks thank you for keeping me posted please
+  hola dónde está mi pedido ha salido el gracias por mantenerme informada informado su ayuda con este
+  buongiorno è partito il mio ordine grazie mille resto in attesa di una risposta dove si trova per favore
+  hallo ist die bestellung versandt danke dass sie mich auf dem laufenden halten guten tag wo meine bitte schön`);
 // Plusieurs commandes évoquées (revue adverse, 2026-11-17, R6) : le fait (concurrente active) ne voit ni une commande terminée ni une commande
 // passée sous une autre adresse. Une réponse de suivi (T1, T2, T10 à T12) ne vise qu'UNE commande : classes grammaticales fermées, cinq langues,
 // où qu'elles soient : altérité (autre, other, otro, altro, ander…), ordinal ou antériorité (seconde, 2e, d'avant, précédente, previous…),

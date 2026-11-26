@@ -1412,6 +1412,7 @@ describe('mode effectif par flux (phase 2) : plafond du passage, mode_<flux> en 
       T1: 'flux_1', T2: 'flux_1', T3: 'flux_2', T4: 'flux_3', T5: 'flux_3', T6: 'flux_4', T7: 'flux_4', T8: 'flux_4', T9: 'precision', T10: 'flux_1', T11: 'flux_1', T12: 'flux_1',
       T13: 'flux_1', T15: 'question_produit', T16: 'produit_defectueux', T18: 'partenariat',
       T19: 'flux_1', T20: 'question_produit', T21: 'question_produit', T22: 'question_produit',
+      T150: 'flux_1', // SUIVI-LIVRE-1126 (2026-11-26) : mêmes faits que T12
       // Flux manquants (Simon, 2026-11-22) : fiches du moteur dans les flux existants (aucun flux nouveau).
       T33: 'question_produit', T76: 'question_produit', T36: 'question_produit', T37: 'question_produit', T39: 'question_produit', T51: 'question_produit',
       T59: 'flux_1', T69: 'partenariat', T70: 'partenariat', T71: 'partenariat',

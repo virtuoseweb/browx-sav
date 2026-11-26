@@ -187,6 +187,7 @@ describe('commande par nom', () => {
       titresLivraison: ['Livraison fictive en point relais'],
       remboursementsLe: [],
       livraisonLe: null,
+      expeditionsCreeesLe: null,
     });
     const { url, init } = appels[0]!;
     assert.equal(url, 'https://boutique-fictive.myshopify.com/admin/api/2026-07/graphql.json');
@@ -217,7 +218,7 @@ describe('commande par nom', () => {
     assert.equal(await lire(Array.from({ length: 5 }, () => ({ deliveredAt: '2026-11-04T10:00:00Z' }))), null, 'liste peut-être tronquée');
     const { fetch, appels } = fauxFetch([reponseOrders([noeud()])]);
     await commandeParNom(config(fetch), JETON, '#15400');
-    assert.match(corpsGraphql(appels[0]!).query, /fulfillments\(first: 5\) \{ status displayStatus deliveredAt \}/);
+    assert.match(corpsGraphql(appels[0]!).query, /fulfillments\(first: 5\) \{ status displayStatus deliveredAt createdAt \}/);
   });
 
   // Mesure du 2026-11-22 : des commandes ont des expéditions annulées sans date (status CANCELLED, displayStatus CANCELED) qui rendaient null à tort.
@@ -232,6 +233,18 @@ describe('commande par nom', () => {
     assert.equal(await lire([annulee, annulee]), null, 'aucune expédition active');
     assert.equal(await lire([annulee, { status: 'SUCCESS', displayStatus: 'FULFILLED', deliveredAt: null }]), null, 'une active non livrée : pas de date');
     assert.equal(await lire([annulee, { deliveredAt: null }]), null, 'statut absent : non ignorée');
+  });
+
+  it('REJEU-FAITS-DATES-1126 : expeditionsCreeesLe, Fulfillment.createdAt de chaque expédition, annulées marquées ; tronquée, absente ou illisible : null', async () => {
+    const lire = async (fulfillments: unknown) => (await commandeParNom(config(fauxFetch([reponseOrders([noeud(fulfillments === undefined ? {} : { fulfillments })])]).fetch), JETON, '#15400'))?.expeditionsCreeesLe;
+    assert.deepEqual(await lire([{ status: 'SUCCESS', createdAt: '2026-11-03T15:00:00Z' }, { status: 'CANCELLED', displayStatus: 'CANCELED', createdAt: '2026-11-02T15:00:00Z' }, { displayStatus: 'CANCELED', createdAt: '2026-11-04T15:00:00Z' }]),
+      [{ creeeLe: '2026-11-03T15:00:00Z', annulee: false }, { creeeLe: '2026-11-02T15:00:00Z', annulee: true }, { creeeLe: '2026-11-04T15:00:00Z', annulee: true }]);
+    assert.deepEqual(await lire([]), [], 'aucune expédition : liste vide');
+    assert.equal((await lire(Array.from({ length: 4 }, () => ({ createdAt: '2026-11-03T15:00:00Z' }))))?.length, 4);
+    assert.equal(await lire(Array.from({ length: 5 }, () => ({ createdAt: '2026-11-03T15:00:00Z' }))), null, 'liste peut-être tronquée');
+    assert.equal(await lire([{ createdAt: '2026-11-03T15:00:00Z' }, { createdAt: null }]), null, 'une date absente');
+    assert.equal(await lire([{ createdAt: 'pas une date' }]), null);
+    assert.equal(await lire(undefined), null, 'champ absent');
   });
 
   it('nom hostile : refusé avant tout appel', async () => {

@@ -27,7 +27,7 @@ const ticketOuRelance = (a: ActionSimulee): boolean => a.actions.some((x) => /^F
 
 // Messages d'information de suivi (T10 commande en préparation, T11 colis en acheminement, T12 colis au point relais) : l'équipe qui donne le suivi
 // fait la même chose ; l'équipe qui ouvre une enquête auprès du transporteur fait plus.
-const INFORMATION_DE_SUIVI = new Set(['T10', 'T11', 'T12', 'T19']); // T19 (lot 12) : délai de livraison, mêmes faits que T11
+const INFORMATION_DE_SUIVI = new Set(['T10', 'T11', 'T12', 'T19', 'T150']); // T19 (lot 12) : délai de livraison, mêmes faits que T11 ; T150 : colis indiqué livré
 
 export function ecartDe(sim: ActionSimulee, verdict: Verdict, juge: ProcessusLu | null): Ecart {
   if (verdict === 'non_comparable_sans_classifieur' || verdict === 'non_comparable_intention' || verdict === 'non_comparable_juge' || juge === null) return 'non_comparable';

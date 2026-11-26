@@ -75,3 +75,114 @@ describe('sourcesALaDate (jobs/rejeu-fil.ts) : enrobage des sources du rejeu', (
     assert.equal((await base.commandeParNom('#15400'))?.annuleeLe, APRES);
   });
 });
+
+describe('REJEU-FAITS-DATES-1126 : faits datés par Fulfillment.createdAt, ShippingDate et deliveredAt ; masques posés pour les seuls n° consultés', () => {
+  const MINUIT_DU_10 = new Date('2026-11-09T23:00:00Z'); // 10 novembre 2026, 0 h à Paris (UTC+1)
+  const f = (creeeLe: string, annulee = false) => ({ creeeLe, annulee });
+  const colis = (codeEtat: number, dateExpedition: string | null) => ({ transporteur: 'CPR_STD', numeroSuivi: 'S1', urlSuivi: null, dateExpedition, etat: null, codeEtat, lignes: null });
+  const expC = (codeEtat: number, ...c: ReturnType<typeof colis>[]): ExpeditionFuturlog => ({ numero: '#15400', etat: null, codeEtat, colis: c, lignesCommande: null });
+
+  describe('commandeALaDate : statut d\'expédition reconstruit', () => {
+    const statut = (p: Partial<CommandeShopify>, t = T) => { const r = commandeALaDate(cmd(p), t); return [r.commande?.statutExpedition, r.masques]; };
+    it('aucune expédition créée à t ou avant : UNFULFILLED sans masque (FULFILLED et PARTIALLY_FULFILLED)', () => {
+      assert.deepEqual(statut({ statutExpedition: 'FULFILLED', expeditionsCreeesLe: [f(APRES)] }), ['UNFULFILLED', []]);
+      assert.deepEqual(statut({ statutExpedition: 'PARTIALLY_FULFILLED', expeditionsCreeesLe: [f(APRES)] }), ['UNFULFILLED', []]);
+      assert.deepEqual(statut({ statutExpedition: 'FULFILLED', expeditionsCreeesLe: [f(APRES), f(APRES, true)] }), ['UNFULFILLED', []], 'annulée créée après t : ignorée');
+    });
+    it('toutes créées à t ou avant : statut gardé sans masque ; créée à t même : comptée', () => {
+      assert.deepEqual(statut({ statutExpedition: 'FULFILLED', expeditionsCreeesLe: [f(AVANT), f(AVANT)] }), ['FULFILLED', []]);
+      assert.deepEqual(statut({ statutExpedition: 'FULFILLED', expeditionsCreeesLe: [f(T.toISOString())] }), ['FULFILLED', []], 'createdAt = t');
+      assert.deepEqual(statut({ statutExpedition: 'FULFILLED', expeditionsCreeesLe: [f('2026-11-10T12:00:00.001Z')] }), ['UNFULFILLED', []], 'une milliseconde après t');
+    });
+    it('cas partiel, annulée créée avant t, article retiré, liste tronquée, absente ou vide, autre statut : gardé et masqué', () => {
+      const masque = (p: Partial<CommandeShopify>) => assert.deepEqual(statut(p), [p.statutExpedition, ['expedition_non_datee']], JSON.stringify(p));
+      masque({ statutExpedition: 'FULFILLED', expeditionsCreeesLe: [f(AVANT), f(APRES)] });
+      masque({ statutExpedition: 'FULFILLED', expeditionsCreeesLe: [f(AVANT, true)] });
+      masque({ statutExpedition: 'FULFILLED', expeditionsCreeesLe: [f(AVANT), f(AVANT, true)] });
+      masque({ statutExpedition: 'FULFILLED', expeditionsCreeesLe: null });
+      masque({ statutExpedition: 'FULFILLED' });
+      masque({ statutExpedition: 'FULFILLED', expeditionsCreeesLe: [] });
+      masque({ statutExpedition: 'ON_HOLD', expeditionsCreeesLe: [f(APRES)] });
+      masque({ statutExpedition: 'IN_PROGRESS', expeditionsCreeesLe: [f(AVANT)] });
+      const r = commandeALaDate(cmd({ statutExpedition: 'FULFILLED', articleRembourse: true, remboursementsLe: [AVANT], remboursement: true, expeditionsCreeesLe: [f(AVANT)] }), T);
+      assert.deepEqual([r.commande?.statutExpedition, r.masques], ['FULFILLED', ['expedition_non_datee']], 'article retiré : le statut a pu changer sans expédition');
+    });
+    it('UNFULFILLED : inchangé, aucun masque (non-régression)', () => {
+      assert.deepEqual(statut({ statutExpedition: 'UNFULFILLED', expeditionsCreeesLe: [f(APRES)] }), ['UNFULFILLED', []]);
+    });
+  });
+
+  describe('expeditionALaDate : datation par les faits après les observations', () => {
+    const date = (e: ExpeditionFuturlog, t = T, livraison?: string | null) => expeditionALaDate(e, null, t, livraison).masque;
+    it('tous les colis à 40, t après la fin du jour d\'expédition (Paris) : 40 à t, sans masque ; borne à minuit de Paris', () => {
+      assert.equal(date(expC(40, colis(40, '2026-11-09'))), null, 'lendemain');
+      assert.equal(date(expC(40, colis(40, '2026-11-09')), MINUIT_DU_10), null, 'minuit de Paris exactement');
+      assert.equal(date(expC(40, colis(40, '2026-11-09')), new Date(MINUIT_DU_10.getTime() - 1)), 'futurlog_non_date', 'dernière milliseconde du jour d\'expédition');
+      assert.equal(date(expC(40, colis(40, '2026-11-10'))), 'futurlog_non_date', 'même jour : 35 ou 40');
+      assert.equal(date(expC(40, colis(40, '2026-11-11'))), 'futurlog_non_date', 'veille : avant l\'enlèvement, 1, 25 ou 30 indécidable');
+      assert.equal(date(expC(40, colis(40, '2026-11-08'), colis(40, '2026-11-10'))), 'futurlog_non_date', 'un colis expédié le jour même');
+      assert.equal(date(expC(40, colis(40, '2026-11-08'), colis(40, null))), 'futurlog_non_date', 'une date absente');
+      assert.equal(date(expC(40, colis(40, '09/11/2026'))), 'futurlog_non_date', 'date illisible');
+      assert.equal(date(expC(40)), 'futurlog_non_date', 'aucun colis');
+    });
+    it('colis à 50, 55 ou 60 : l\'intervalle [40, état courant] mêle 40 et 55/60, que le routage distingue : masqué', () => {
+      for (const code of [50, 55, 60]) assert.equal(date(expC(code === 50 ? 55 : code, colis(code, '2026-11-01'))), 'futurlog_non_date', String(code));
+      assert.equal(date(expC(40, colis(40, '2026-11-01'), colis(55, '2026-11-01'))), 'futurlog_non_date', 'colis mêlés');
+      assert.equal(date(expC(70, colis(70, '2026-11-01'))), 'futurlog_non_date', '70');
+    });
+    it('état 90 : livraison Shopify à t ou avant, sans masque ; après t, absente ou null : masqué', () => {
+      assert.equal(date(expC(90, colis(90, '2026-11-03')), T, AVANT), null);
+      assert.equal(date(expC(90, colis(90, '2026-11-03')), T, T.toISOString()), null, 'livrée à t même');
+      assert.equal(date(expC(90, colis(90, '2026-11-03')), T, '2026-11-10T12:00:00.001Z'), 'futurlog_non_date', 'livrée après t : en route ou au point de retrait');
+      assert.equal(date(expC(90, colis(90, '2026-11-03')), T, null), 'futurlog_non_date');
+      assert.equal(date(expC(90, colis(90, '2026-11-03')), T), 'futurlog_non_date');
+      assert.equal(date(expC(90, colis(90, '2026-11-03'), colis(70, '2026-11-03')), T, AVANT), 'futurlog_non_date', 'un colis pas encore livré');
+    });
+    it('les observations gardent la priorité : retrait daté gardé, état daté gardé ; non daté par elles, daté par les faits', () => {
+      const e = expC(40, colis(40, '2026-11-01'));
+      assert.deepEqual(expeditionALaDate(e, { etat: 40, etatDepuis: new Date(APRES), etatAvantVuLe: new Date(APRES) }, T), { expedition: null, masque: 'futurlog_posterieur' });
+      assert.deepEqual(expeditionALaDate(e, { etat: 30, etatDepuis: new Date(AVANT) }, T), { expedition: null, masque: 'futurlog_posterieur' });
+      assert.deepEqual(expeditionALaDate(e, { etat: 40, etatDepuis: new Date(APRES) }, T), { expedition: e, masque: null }, 'première vue après t, ShippingDate antérieure : 40 à t');
+      assert.deepEqual(expeditionALaDate(e, { etat: 40, etatDepuis: new Date(AVANT) }, T), { expedition: e, masque: null });
+      const e90 = expC(90, colis(90, '2026-11-01'));
+      assert.deepEqual(expeditionALaDate(e90, { etat: 90, etatDepuis: new Date(APRES), etatAvantVuLe: new Date(APRES) }, T, AVANT), { expedition: null, masque: 'futurlog_posterieur' }, 'observation contre livraison Shopify : l\'observation l\'emporte');
+    });
+  });
+
+  describe('sourcesALaDate : REJEU-MASQUES-FENETRE, masque posé seulement pour un n° consulté', () => {
+    const exN = (numero: string, codeEtat: number, ...c: ReturnType<typeof colis>[]): ExpeditionFuturlog => ({ numero, etat: null, codeEtat, colis: c, lignesCommande: null });
+    const fenetre = [exN('#15400', 90, colis(90, '2026-11-03')), exN('#15401', 90, colis(90, '2026-11-03')), exN('#15402', 55, colis(55, '2026-11-03')), exN('#15403', 40, colis(40, '2026-11-03'))];
+    const obs = async () => [{ commande: '#15403', etat: 40, etatDepuis: new Date(APRES), etatAvantVuLe: new Date(APRES) }]; // #15403 : né après t, retiré
+    const sources = (commande: CommandeShopify | null, duClient: CommandeShopify[] = []) => ({
+      commandeParNom: async () => commande, commandesDuClient: async () => duClient, lireExpeditions: async () => fenetre,
+    } as unknown as Sources);
+    const jouer = async (s0: Sources, lire: (s: Sources) => Promise<unknown>) => {
+      const masques: string[] = [];
+      await lire(sourcesALaDate(s0, T, obs, (m) => masques.push(m)));
+      return masques;
+    };
+    it('fenêtre de quatre expéditions non datables ou retirées, une seule consultée : un seul masque ; aucune lecture de commande : aucun masque Futurlog', async () => {
+      assert.deepEqual(await jouer(sources(cmd({ numero: '#15402' })), async (s) => { await s.lireExpeditions(T); await s.commandeParNom('#15402'); }), ['futurlog_non_date']);
+      assert.deepEqual(await jouer(sources(cmd()), async (s) => { await s.lireExpeditions(T); }), [], 'fil sans commande lue');
+      assert.deepEqual((await sourcesALaDate(sources(null), T, obs, () => {}).lireExpeditions(T)).map((e) => e.numero), ['#15400', '#15401', '#15402'], 'retrait inchangé');
+    });
+    it('expédition du fil datée : aucun masque, même si la fenêtre en compte des non datées', async () => {
+      const datee = [...fenetre, exN('#15404', 40, colis(40, '2026-11-03'))];
+      const s0 = { commandeParNom: async () => cmd({ numero: '#15404' }), commandesDuClient: async () => [], lireExpeditions: async () => datee } as unknown as Sources;
+      assert.deepEqual(await jouer(s0, async (s) => { await s.lireExpeditions(T); await s.commandeParNom('#15404'); }), []);
+    });
+    it('n° consulté retiré par les observations : futurlog_posterieur ; n° consulté avant la lecture de la fenêtre : masque posé à la lecture', async () => {
+      assert.deepEqual(await jouer(sources(null), async (s) => { await s.lireExpeditions(T); await s.commandeParNom('15403'); }), ['futurlog_posterieur'], 'introuvable dans Shopify : consulté quand même');
+      assert.deepEqual(await jouer(sources(cmd({ numero: '#15402' })), async (s) => { await s.commandeParNom('#15402'); await s.lireExpeditions(T); }), ['futurlog_non_date']);
+    });
+    it('expédition consultée datée par la livraison Shopify de sa commande : aucun masque ; livrée après t ou inconnue : masquée', async () => {
+      assert.deepEqual(await jouer(sources(cmd({ livraisonLe: AVANT })), async (s) => { await s.lireExpeditions(T); await s.commandeParNom('#15400'); }), []);
+      assert.deepEqual(await jouer(sources(cmd({ livraisonLe: APRES })), async (s) => { await s.lireExpeditions(T); await s.commandeParNom('#15400'); }), ['futurlog_non_date']);
+      assert.deepEqual(await jouer(sources(cmd()), async (s) => { await s.lireExpeditions(T); await s.commandeParNom('#15400'); }), ['futurlog_non_date'], 'livraison inconnue');
+    });
+    it('commandes de la cliente : chacune gardée est consultée ; créée après t : ni lue ni consultée', async () => {
+      const client = [cmd({ numero: '#15401', livraisonLe: AVANT }), cmd({ numero: '#15402' }), cmd({ numero: '#15403', creeeLe: APRES })];
+      assert.deepEqual(await jouer(sources(null, client), async (s) => { await s.lireExpeditions(T); await s.commandesDuClient('x', T); }), ['futurlog_non_date', 'commande_posterieure']);
+    });
+  });
+});

@@ -35,7 +35,8 @@ export const CANDIDATES_MAX = 8;
 export const QUESTION_REFORMULEE_MAX = 200;
 export const PHRASE_MAX = 250;
 // Décision 4 (tranchée par délégation sur la recommandation, docs/decisions-delegation.md) : avant de rejouer le filtre complet, masquer les
-// seuls passages ANCRÉS de trois formes (URL d'une source citée, durée d'usage chiffrée, mesure chiffrée). Jamais un montant, une date, un mot du temps.
+// seuls passages ANCRÉS de trois formes (URL d'une source citée, durée d'usage chiffrée, mesure chiffrée). Jamais une date, un mot du temps.
+// KB-ANCRES-1126 (2026-11-26, « il faut assouplir les règles ») : montants avec devise et plages de durée ancrés masqués aussi ; garde 7 rejouée masquée.
 export const MASQUAGE_ANCRES = true;
 
 // --- 5.0 Admissibilité ---
@@ -177,8 +178,9 @@ export const SYSTEME_REPONSE_BASE = [
   '- Une information qui porte « [à personnaliser : …] » peut être citée telle quelle : l’équipe remplira la valeur avant tout envoi.',
   '- 1 à 4 phrases en français, vouvoiement, sans salutation ni formule de fin ni signature (le code les ajoute) ; chaque phrase cite 1 à 3',
   '  identifiants d’informations de <base> (le nombre après « I », par exemple 12 pour [I12]) qui la justifient.',
-  '- N’écris rien qui ne soit pas dans les informations citées : aucun chiffre, lien ou nom de produit absent d’elles ; aucun prix, aucune date,',
-  '  aucun délai de livraison ou d’expédition ; aucun conseil de santé, d’allergie ou de grossesse ; aucun temps de pose.',
+  '- N’écris rien qui ne soit pas dans les informations citées : aucun chiffre, lien ou nom de produit absent d’elles. Un prix, des frais ou un délai',
+  '  général ne sont permis que recopiés tels quels de l’information citée (KB-ANCRES-1126) ; jamais une date, jamais un délai calculé ou propre à une',
+  '  commande ; aucun conseil de santé, d’allergie ou de grossesse ; aucun temps de pose.',
   '- question_reformulee : la question de la cliente, reformulée de façon générale, sans nom, adresse, numéro ni extrait de son message (200 signes au plus).',
   '- citations : 1 à 3 extraits exacts du message de la cliente (au moins quatre mots) qui montrent sa question.',
   '- confiance : haute quand la réponse s’appuie sur une information qui répond à la question ; basse seulement si le lien entre la question et l’information est douteux.',
@@ -214,6 +216,10 @@ const plie = (t: string): string => plier(normaliserPourFiltre(t)).replace(/\s+/
 const appuiDe = (citees: readonly CandidateBase[]): string =>
   plie(citees.map((c) => [c.reponse, c.produitTitre ?? '', ...c.sources.flatMap((s) => [s.url ?? '', s.titre])].join('\n')).join('\n'));
 
+// Garde 7 : appui fait des seules phrases des informations citées qui parlent d'envoi, d'arrivée ou de délai (ENVOI).
+const appuiEnvoiDe = (citees: readonly CandidateBase[]): string =>
+  plie(citees.flatMap((c) => c.reponse.split(/(?<=[.!?])\s+|\n+/)).filter((x) => ENVOI.test(plie(x))).join('\n'));
+
 export function ancrageRefuse(phrase: string, citees: readonly CandidateBase[], titresCatalogue: readonly string[]): boolean {
   const p = plie(phrase);
   const appui = appuiDe(citees);
@@ -236,6 +242,12 @@ export function ancrageRefuse(phrase: string, citees: readonly CandidateBase[], 
 // le même passage (nombre et unité) figure dans `appui`, le texte des informations que la phrase cite ; sinon le filtre la lit et refuse.
 // Écart assumé à la conception (docs/decisions-delegation.md) : les titres du catalogue, ancrés par la garde 4, sont masqués aussi ; sinon la barrière
 // de fuite lit « Lash Lift Pro » comme un nom propre probable et refuse toute réponse qui nomme un produit.
+// KB-ANCRES-1126 : montant avec devise, dans les deux ordres (« 7,99 € », « € 7,99 », « 25 euros », « 13,99 CHF ») ; plage de durée (« 48 à 96 heures »,
+// « 10 et 15 jours », « 24h à 48h »). Masqués seulement si ancrés, comme les durées simples ; non ancrés, le filtre les lit et refuse.
+const MONTANT_DEVISE = /(?<![\p{L}\p{N}.,])(?:\d+(?:[.,]\d+)?\s*(?:€|euros?|eur|chf|gbp|£|\$)|(?:€|£|\$|eur|chf|gbp)\s*\d+(?:[.,]\d+)?)(?![\p{L}\p{N}])/giu;
+const UNITE_DUREE = '(?:minutes?|min|heures?|h|jours?|semaines?|mois)';
+const PLAGE_DUREE = new RegExp(`(?<![\\p{L}\\p{N}])\\d+(?:[.,]\\d+)?\\s*(?:${UNITE_DUREE}\\s*)?(?:à|a|et|-|–)\\s*\\d+(?:[.,]\\d+)?\\s*${UNITE_DUREE}(?![\\p{L}])`, 'giu');
+
 export function masquerAncres(texte: string, urlsCitees: readonly string[], titres: readonly string[] = [], appui = ''): string {
   let t = texte;
   for (const u of [...urlsCitees].sort((a, b) => b.length - a.length)) t = t.split(u).join('le lien');
@@ -244,6 +256,8 @@ export function masquerAncres(texte: string, urlsCitees: readonly string[], titr
   }
   const ancre = (m: string): boolean => appui.includes(plie(m).replace(/\s+/g, ' ').trim());
   return t
+    .replace(MONTANT_DEVISE, (m) => (ancre(m) ? 'un montant' : m))
+    .replace(PLAGE_DUREE, (m) => (ancre(m) ? 'une durée' : m))
     .replace(/\d+(?:[.,]\d+)?\s*(?:minutes?|min|heures?|h|jours?|semaines?|mois)\b/gi, (m) => (ancre(m) ? 'une durée' : m))
     .replace(/\d+(?:[.,]\d+)?\s*(?:ml|cl|l|mg|g|kg|mm|cm|%)(?![\p{L}])/giu, (m) => (ancre(m) ? 'une quantité' : m));
 }
@@ -297,7 +311,10 @@ export async function redigerDepuisBase(
     const pp = plie(p.contenu);
     if (COMMERCIAL_BASE.test(pp)) return res('filtre', { regles: ['commercial'] }); // garde 5 bis : aucun geste ni échange promis
     if (DUREE.test(pp) && POSE.test(pp)) return res('temps_de_pose', { regles: ['temps_de_pose'] }); // garde 6
-    if (ENVOI.test(pp) && filtrerGabarit(`${SALUTATION} ${p.contenu}`).includes('date_delai')) return res('date_livraison', { regles: ['date_livraison'] }); // garde 7
+    // Garde 7 (KB-ANCRES-1126) : rejouée sur la phrase masquée, l'appui réduit aux phrases d'envoi des informations citées (un délai général d'expédition
+    // ancré passe ; une durée d'usage « 6 semaines après ouverture » n'ancre jamais un délai de livraison). Date, jour, « demain », délai non ancré : refusés.
+    const p7 = (o.masquage ?? MASQUAGE_ANCRES) ? masquerAncres(p.contenu, citees.flatMap((c) => c.sources.map((x) => x.url)).filter((u): u is string => u !== null), e.titresCatalogue, appuiEnvoiDe(citees)) : p.contenu;
+    if (ENVOI.test(pp) && filtrerGabarit(`${SALUTATION} ${p7}`).includes('date_delai')) return res('date_livraison', { regles: ['date_livraison'] }); // garde 7
   }
   // Garde 8 : filtre complet sur le texte rendu (salutation en tête, phrases, sans marqueurs) ; masquage des seuls passages ancrés (décision 4).
   const gabarit = `${SALUTATION}\n\n${s.phrases.map((p) => p.contenu.trim()).join(' ')}`.normalize('NFC');

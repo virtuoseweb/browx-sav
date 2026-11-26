@@ -66,6 +66,9 @@ export interface CommandeShopify {
   titresLivraison?: string[] | null; // ShippingLine.title des lignes non retirées ; null = plus de 5 lignes
   livraisonLe?: string | null; // Fulfillment.deliveredAt (lot R10b) : la plus tardive, seulement si toutes les expéditions non annulées (5 au plus lues) sont livrées ; null sinon, sans expédition active ou illisible
   remboursementsLe?: string[] | null; // Refund.createdAt (nullable) ; null = 5 remboursements lus ou plus (liste peut-être tronquée) ou date illisible
+  // REJEU-FAITS-DATES-1126 : Fulfillment.createdAt (non nul) de chaque expédition, annulées comprises (annulee : status CANCELLED ou displayStatus CANCELED) ;
+  // lu pour dater le statut d'expédition au rejeu (core/faits-a-la-date.ts), jamais par le routeur. null = 5 lues ou plus (peut-être tronquée), absente ou illisible.
+  expeditionsCreeesLe?: { creeeLe: string; annulee: boolean }[] | null;
 }
 
 const forme = (statut = 200): ErreurShopify => new ErreurShopify(statut, 'Shopify : réponse illisible (forme inattendue)', 'forme_inattendue');
@@ -253,7 +256,7 @@ fragment ChampsCommande on Order {
   shippingAddress { zip company countryCodeV2 }
   returns(first: 10) { nodes { status } }
   refunds(first: 5) { createdAt }
-  fulfillments(first: 5) { status displayStatus deliveredAt }
+  fulfillments(first: 5) { status displayStatus deliveredAt createdAt }
   shippingLines(first: 5) { nodes { title } pageInfo { hasNextPage } }
   lineItems(first: 50) { nodes { name title quantity currentQuantity } pageInfo { hasNextPage } }
 }`;
@@ -353,7 +356,7 @@ export function decoderCommande(brut: unknown): CommandeShopify {
 // fait jamais échouer la lecture de la commande, que le routeur lit depuis toujours sans eux.
 const STATUTS_FINANCIERS = ['AUTHORIZED', 'EXPIRED', 'PAID', 'PARTIALLY_PAID', 'PARTIALLY_REFUNDED', 'PENDING', 'REFUNDED', 'VOIDED'] as const;
 export const REMBOURSEMENTS_LUS_MAX = 5;
-function lecturesAjoutees(brut: Record<string, unknown>, adresse: Record<string, unknown> | null, lignesTronquees: boolean): Pick<CommandeShopify, 'statutFinancier' | 'pays' | 'titresLignes' | 'titresLivraison' | 'remboursementsLe' | 'livraisonLe'> {
+function lecturesAjoutees(brut: Record<string, unknown>, adresse: Record<string, unknown> | null, lignesTronquees: boolean): Pick<CommandeShopify, 'statutFinancier' | 'pays' | 'titresLignes' | 'titresLivraison' | 'remboursementsLe' | 'livraisonLe' | 'expeditionsCreeesLe'> {
   const statut = texte(brut.displayFinancialStatus);
   const pays = texte(adresse?.countryCodeV2);
   const titres = (connexion: unknown, max: number): string[] | null => {
@@ -376,6 +379,14 @@ function lecturesAjoutees(brut: Record<string, unknown>, adresse: Record<string,
     const d = actives.map((f) => (estObjet(f) ? texte(f.deliveredAt) : null));
     if (d.length > 0 && d.every((x): x is string => x !== null && !Number.isNaN(Date.parse(x)))) livraisonLe = d.reduce((a, b) => (Date.parse(a) >= Date.parse(b) ? a : b));
   }
+  let expeditionsCreeesLe: { creeeLe: string; annulee: boolean }[] | null = null;
+  if (Array.isArray(brut.fulfillments) && brut.fulfillments.length < 5) {
+    const l = brut.fulfillments.map((f) => {
+      const d = estObjet(f) ? texte(f.createdAt) : null;
+      return d === null || Number.isNaN(Date.parse(d)) ? null : { creeeLe: d, annulee: estObjet(f) && (f.status === 'CANCELLED' || f.displayStatus === 'CANCELED') };
+    });
+    expeditionsCreeesLe = l.every((x) => x !== null) ? l : null;
+  }
   return {
     statutFinancier: statut !== null && (STATUTS_FINANCIERS as readonly string[]).includes(statut) ? statut : null,
     pays: pays !== null && /^[A-Z]{2}$/.test(pays) ? pays : null,
@@ -383,6 +394,7 @@ function lecturesAjoutees(brut: Record<string, unknown>, adresse: Record<string,
     titresLivraison: titres(brut.shippingLines, 5),
     remboursementsLe: le,
     livraisonLe,
+    expeditionsCreeesLe,
   };
 }
 

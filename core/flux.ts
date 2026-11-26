@@ -25,6 +25,8 @@ export const FLUX_DU_CODE: Readonly<Record<string, string>> = {
   T13: 'flux_1', T15: 'question_produit', T16: 'produit_defectueux', T18: 'partenariat',
   // Lot 12 (2026-11-17) : T19 lit les mêmes faits que T11 (flux 1) ; T20 à T22 sont des réponses de FAQ sans commande lue : question_produit, ombre si absent.
   T19: 'flux_1', T20: 'question_produit', T21: 'question_produit', T22: 'question_produit',
+  // SUIVI-LIVRE-1126 (2026-11-26) : T150 lit les mêmes faits que T12 (état, colis, lien) : flux 1. Route du jour exception quel que soit le mode.
+  T150: 'flux_1',
   // Flux manquants (Simon, 2026-11-22) : fiches du moteur rangées dans les flux existants (aucun flux nouveau, aucune clé de mode nouvelle).
   // Livraison, formation, usage, douane : informations comme T20 à T22 ; point relais non modifiable : flux 1 comme T12 ; distribution et partenariat : comme T18.
   T33: 'question_produit', T76: 'question_produit', T36: 'question_produit', T37: 'question_produit', T39: 'question_produit', T51: 'question_produit',

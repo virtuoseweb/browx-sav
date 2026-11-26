@@ -3,8 +3,8 @@
 // rejoué fuiraient dans la décision (Simon : « ni état de la base postérieur à la date du message »). Règle :
 //  - un fait DATÉ postérieur à `t` disparaît (il n'existait pas encore) : commande créée après t, annulation, remboursement, livraison ;
 //  - un fait NON DATÉ qui a pu naître après `t` est MASQUÉ : neutralisé (retours, remboursement sans date, statut financier remboursé) et son code noté ;
-//  - un fait non daté qu'aucune valeur neutre ne remplace sans deviner (statut d'expédition Shopify, faute de `createdAt` des expéditions dans la requête
-//    du connecteur) est gardé tel quel et son code noté : la décision qui le lit n'est jamais « rouge », seulement non mesurable.
+//  - un fait non daté qu'aucune valeur neutre ne remplace sans deviner (statut d'expédition Shopify que Fulfillment.createdAt ne date pas, état Futurlog que
+//    ni les observations ni les faits ne datent) est gardé tel quel et son code noté : la décision qui le lit n'est jamais « rouge », seulement non mesurable.
 // Futurlog : le dernier changement vers l'état courant a eu lieu dans ]etatAvantVuLe, etatDepuis] (observations_colis, migration 0060). État vu depuis
 // t ou avant : gardé. Ancien état encore vu à t ou après (etatAvantVuLe ≥ t), ou état courant différent de l'observé alors que l'observé a été vu à t
 // ou après (derniereVue ≥ t, ou inconnue) : né après le message, retiré (futurlog_posterieur). État courant différent de l'observé, vu pour la dernière
@@ -14,6 +14,7 @@
 // Les codes sont fermés (CODES_MASQUE) : jamais un numéro de commande ni un texte.
 import type { ExpeditionFuturlog } from '../connectors/futurlog.ts';
 import type { CommandeShopify } from '../connectors/shopify.ts';
+import { instantParis } from './route/calendrier.ts';
 
 export const CODES_MASQUE = [
   'commande_posterieure', 'remboursement_non_date', 'article_rembourse_non_date', 'statut_financier_non_date', 'retours_non_dates',
@@ -57,13 +58,42 @@ export function commandeALaDate(c: CommandeShopify, t: Date): { commande: Comman
     x.statutsRetours = [];
     masques.push('retours_non_dates');
   }
-  if (c.statutExpedition !== 'UNFULFILLED') masques.push('expedition_non_datee');
+  if (c.statutExpedition !== 'UNFULFILLED') {
+    const s = statutExpeditionALaDate(c, t);
+    if (s === null) masques.push('expedition_non_datee');
+    else x.statutExpedition = s;
+  }
   return { commande: x, masques };
 }
 
-// État Futurlog à la date (règle ci-dessus).
+// REJEU-FAITS-DATES-1126 : statut d'expédition Shopify à t, reconstruit par Fulfillment.createdAt (connectors/shopify.ts expeditionsCreeesLe) ; null : non
+// daté (masque). Le routage ne lit que UNFULFILLED, FULFILLED et le reste (PARTIALLY_FULFILLED, jobs/entree.ts commandeLue), et C9 compare à UNFULFILLED.
+// Seuls FULFILLED et PARTIALLY_FULFILLED naissent des expéditions : un autre statut (ON_HOLD, IN_PROGRESS…) ne se reconstruit pas. Aucune expédition créée à t
+// ou avant : pas encore expédiée, UNFULFILLED (colisées observées UNFULFILLED, 53 sur 53, docs/flux-ou-est-mon-colis.md) ; toutes créées à t ou avant, aucune
+// annulée, aucun article retiré (une modification de commande change le statut sans expédition) : statut gardé. Expédition annulée créée à t ou avant (date
+// d'annulation non lue), cas partiel, liste absente, illisible ou tronquée (5 lues) : non daté.
+const STATUTS_DES_EXPEDITIONS: ReadonlySet<string> = new Set(['FULFILLED', 'PARTIALLY_FULFILLED']);
+function statutExpeditionALaDate(c: CommandeShopify, t: Date): string | null {
+  const liste = c.expeditionsCreeesLe;
+  if (!STATUTS_DES_EXPEDITIONS.has(c.statutExpedition) || !Array.isArray(liste) || liste.length === 0) return null;
+  const avant = liste.filter((f) => avantOuA(f.creeeLe, t));
+  if (avant.length === 0) return 'UNFULFILLED';
+  if (avant.length === liste.length && !avant.some((f) => f.annulee) && !c.articleRembourse) return c.statutExpedition;
+  return null;
+}
+
+// État Futurlog à la date (règle ci-dessus). Les observations datent d'abord ; un état qu'elles ne datent pas (futurlog_non_date) se date ensuite par les
+// faits (REJEU-FAITS-DATES-1126) : ShippingDate des colis (jour de Paris) et livraison Shopify (Fulfillment.deliveredAt, `livraisonLe`).
 export interface ObservationDatee { etat: number; etatDepuis: Date; derniereVue?: Date; etatAvantVuLe?: Date | null }
-export function expeditionALaDate(e: ExpeditionFuturlog, obs: ObservationDatee | null, t: Date): { expedition: ExpeditionFuturlog | null; masque: CodeMasque | null } {
+export function expeditionALaDate(
+  e: ExpeditionFuturlog, obs: ObservationDatee | null, t: Date, livraisonLe?: string | null,
+): { expedition: ExpeditionFuturlog | null; masque: CodeMasque | null } {
+  const r = parObservation(e, obs, t);
+  if (r.masque !== 'futurlog_non_date') return r;
+  return datePar(e, t, livraisonLe) ? { expedition: e, masque: null } : r;
+}
+
+function parObservation(e: ExpeditionFuturlog, obs: ObservationDatee | null, t: Date): { expedition: ExpeditionFuturlog | null; masque: CodeMasque | null } {
   if (obs === null) return { expedition: e, masque: 'futurlog_non_date' };
   if (obs.etat !== e.codeEtat) {
     return obs.derniereVue === undefined || obs.derniereVue.getTime() >= t.getTime()
@@ -72,4 +102,29 @@ export function expeditionALaDate(e: ExpeditionFuturlog, obs: ObservationDatee |
   if (obs.etatDepuis.getTime() <= t.getTime()) return { expedition: e, masque: null };
   if (obs.etatAvantVuLe != null && obs.etatAvantVuLe.getTime() >= t.getTime()) return { expedition: null, masque: 'futurlog_posterieur' };
   return { expedition: e, masque: 'futurlog_non_date' };
+}
+
+// Fin du jour de Paris d'une ShippingDate (yyyy-MM-dd) : minuit de Paris du lendemain ; null si illisible.
+function finDuJourParis(jour: string | null): number | null {
+  const m = jour === null ? null : /^(\d{4})-(\d{2})-(\d{2})$/.exec(jour);
+  if (m === null) return null;
+  const fin = instantParis(Number(m[1]), Number(m[2]), Number(m[3]) + 1, 0, 0).getTime();
+  return Number.isNaN(fin) ? null : fin;
+}
+
+// État courant valable à t, prouvé par les faits (un état de colis ne recule pas). Ce que le routage tranche (core/route.ts §3.1) :
+//  - avant le jour d'enlèvement, l'état était sous 40, mais le routage distingue 1 et 25 (T10), 30 colisée (T1, âge du colisage) et 30 non colisée : non daté ;
+//  - après la fin du jour d'expédition, l'état est entre 40 (« Expédiée », qui peut durer des jours : T11 et ligne C lisent 40 depuis la ShippingDate) et
+//    l'état courant. Le routage ne traite pas 40 comme 55 et 60 (ni changement daté ni preuve du transporteur pour 40) : seul un état courant 40 sur chaque
+//    colis est exact à t ; un colis à 50, 55 ou 60 laisse l'intervalle ouvert sur 40, non daté. Le jour même de l'expédition (35 ou 40) : non daté ;
+//  - état 90 et livraison Shopify datée à t ou avant : livrée à t. Livraison après t : en route ou au point de retrait (40 à 70), non daté.
+function datePar(e: ExpeditionFuturlog, t: Date, livraisonLe: string | null | undefined): boolean {
+  if (e.colis.length === 0) return false;
+  const tous = (code: number) => e.codeEtat === code && e.colis.every((c) => c.codeEtat === code);
+  if (tous(90)) return livraisonLe != null && avantOuA(livraisonLe, t);
+  if (tous(40)) {
+    const fins = e.colis.map((c) => finDuJourParis(c.dateExpedition));
+    return fins.every((f): f is number => f !== null && t.getTime() >= f);
+  }
+  return false;
 }

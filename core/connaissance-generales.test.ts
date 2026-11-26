@@ -13,9 +13,9 @@ const client = (phrases: string[], id: number) => ({ messages: { async create() 
 } } });
 
 describe('fiches générales de la base', () => {
-  it('24 fiches, questions uniques, thèmes du brief tous couverts', () => {
-    assert.equal(FICHES_GENERALES.length, 24);
-    assert.equal(new Set(FICHES_GENERALES.map((f) => f.question)).size, 24);
+  it('81 fiches, questions uniques, thèmes du brief tous couverts', () => {
+    assert.equal(FICHES_GENERALES.length, 81);
+    assert.equal(new Set(FICHES_GENERALES.map((f) => f.question)).size, 81);
     const sujets = FICHES_GENERALES.map((f) => f.sujet.toLowerCase()).join(' | ');
     for (const t of ['facture', 'modification de commande', 'non retiré', 'livraison', 'utilisation', 'formation', 'professionnel', 'partenariat', 'code']) assert.ok(sujets.includes(t), t);
   });
@@ -39,9 +39,11 @@ describe('fiches générales de la base', () => {
     for (const f of FICHES_GENERALES) assert.equal(porteUnMarqueur(f.reponse.replace(/\[à personnaliser : [^[\]\n]+\]/g, '')), false, f.question);
   });
 
-  it('aucun chiffre hors URL (ni montant, ni délai, ni date), aucun code promo offert', () => {
+  it('aucun chiffre hors URL dans les fiches tirées des pratiques (ni montant, ni délai, ni date) ; un chiffre exige une page publique citée ; aucun code promo offert', () => {
     for (const f of FICHES_GENERALES) {
-      assert.doesNotMatch(f.reponse.replace(/https:\/\/\S+/g, ''), /\p{Nd}|[€%$]/u, f.question);
+      const publique = f.sources.every((x) => x.type === 'web' && x.url !== null && x.url.startsWith('https://browxprofessionnel.com/policies/'));
+      if (!publique) assert.doesNotMatch(f.reponse.replace(/https:\/\/\S+/g, ''), /\p{Nd}|[€%$]/u, f.question);
+      assert.doesNotMatch(f.reponse, /\p{Nd}{5}|@/u, f.question);
       assert.doesNotMatch(f.reponse, /voici (?:un|votre) code|code [A-Z0-9]{4,}/u, f.question);
     }
   });

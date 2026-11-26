@@ -67,6 +67,7 @@ export const ROLES_MODELES: Record<CodeMessage, string> = {
   T21: 'pas de boutique physique ni de retrait sur place',
   T22: 'obtenir les produits : commander sur le site',
   T66: 'réclamation en cours : point d’avancement, sans date',
+  T150: 'colis indiqué livré par le transporteur : lien de suivi pour vérifier, sans date',
 };
 
 // Exemples de ton : textes Brow.X (templates/) qui passent eux-mêmes le filtre, formule de fin retirée, {numero_commande} devenu {commande}.

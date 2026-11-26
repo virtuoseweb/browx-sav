@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
   admissibleBase, ancrageRefuse, compteurBase, contenuReponseBase, produitsNommes, questionNotable, redigerDepuisBase, traiterParLaBase,
-  corpsReponseBase, gardesEnvoiBase,
+  corpsReponseBase, gardesEnvoiBase, masquerAncres,
 } from './connaissance-reponse.ts';
 import type { CandidateBase, DepotBase, EntreeAdmissibilite, LigneBase } from './connaissance-reponse.ts';
 import type { ClientEnquete } from './enquete.ts';
@@ -140,12 +140,12 @@ describe('réponse par la base : sélection et rédaction (§5.1, §5.2)', () =>
     assert.equal((await rediger(sortie([], { couverte: false }))).questionReformulee, 'Combien de poses permet un kit de rehaussement ?');
   });
 
-  it('décision 4 : une durée d’usage et une mesure ancrées sont masquées pour le filtre ; sans masquage le filtre refuse ; un montant ancré reste refusé', async () => {
+  it('décision 4 : une durée d’usage et une mesure ancrées sont masquées pour le filtre ; sans masquage le filtre refuse ; un montant ancré passe (KB-ANCRES-1126)', async () => {
     const phrase = sortie([{ contenu: 'Le flacon contient 15 ml et se conserve 6 semaines après ouverture.', informations: [5] }]);
     assert.equal((await rediger(phrase)).issue, 'ok');
     assert.equal((await rediger(phrase, {}, { masquage: false })).issue, 'filtre');
     const prix = cand(6, 'Le kit coûte 49,90 €.');
-    assert.equal((await rediger(sortie([{ contenu: 'Le kit coûte 49,90 €.', informations: [6] }]), { candidates: [KIT, prix] })).issue, 'filtre');
+    assert.equal((await rediger(sortie([{ contenu: 'Le kit coûte 49,90 €.', informations: [6] }]), { candidates: [KIT, prix] })).issue, 'ok');
   });
 
   it('nom de la cliente écrit : refusé (règle nom_client) ; aucune candidate : sans_candidate, question reformulée lue', async () => {
@@ -287,5 +287,57 @@ describe('K8 (H13, fin) : envoi seul d\'une réponse tirée de la base', () => {
     assert.ok(gardesEnvoiBase(G, [INFO], ['Kit Lash Lift Pro'], ['Flacon']).includes('nom_client'));
     assert.ok(gardesEnvoiBase(`${G} Commande 15400.`, [INFO], ['Kit Lash Lift Pro'], []).includes('donnees_personnelles'));
     assert.ok(gardesEnvoiBase(`${G} Il arrive demain.`, [INFO], ['Kit Lash Lift Pro'], []).includes('date_delai'), 'aucune date promise');
+  });
+});
+
+// KB-ANCRES-1126 (2026-11-26, « il faut assouplir les règles ») : un montant avec devise ou une plage de délai qui figure dans l'information citée est
+// masqué pour le filtre (et pour la garde 7, sur les seules phrases d'envoi de l'information) ; non ancré, il reste lu et refusé.
+describe('KB-ANCRES-1126 : montants et délais généraux ancrés dans l’information citée', () => {
+  const LIVRAISON = cand(10, 'Les commandes sont expédiées sous 48 à 96 heures. Les frais de livraison sont de 7,99 € pour toute commande. Un flacon ouvert se garde 3 mois.', { produitTitre: null, sources: [] });
+  const appui = (t: string): string => t.normalize('NFKC').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/\s+/g, ' ');
+  const viaLivraison = async (contenu: string, candidates = [LIVRAISON], informations = [10], o = {}) =>
+    (await rediger(sortie([{ contenu, informations }]), { candidates }, o)).issue;
+
+  it('masquerAncres : chaque forme de montant et de plage ancrée devient « un montant » ou « une durée » ; non ancrée, elle reste écrite', () => {
+    for (const [f, mot] of [
+      ['7,99 €', 'un montant'], ['9.99 €', 'un montant'], ['130 €', 'un montant'], ['13,99 CHF', 'un montant'], ['15,90 GBP', 'un montant'],
+      ['25 euros', 'un montant'], ['€ 7,99', 'un montant'], ['7,99\u00a0€', 'un montant'],
+      ['48 à 96 heures', 'une durée'], ['3 à 30 jours', 'une durée'], ['10 et 15 jours', 'une durée'], ['24h à 48h', 'une durée'], ['24 à 48 heures', 'une durée'],
+      ['24h', 'une durée'], ['48h', 'une durée'],
+    ] as const) {
+      assert.equal(masquerAncres(`Il faut compter ${f}.`, [], [], appui(`Il faut compter ${f} au total.`)), `Il faut compter ${mot}.`, f);
+      assert.equal(masquerAncres(`Il faut compter ${f}.`, [], [], appui('Aucun chiffre ici.')), `Il faut compter ${f}.`, f);
+    }
+    // Plage dont seule la borne haute est ancrée : jamais masquée en entier.
+    assert.equal(masquerAncres('Expédiés sous 24 à 96 heures.', [], [], appui('sous 96 heures')), 'Expédiés sous 24 à une durée.');
+  });
+
+  it('montant : ancré dans l’information citée, ok ; absent, refusé ; ancré dans une autre information non citée, refusé', async () => {
+    assert.equal(await viaLivraison('Les frais de livraison sont de 7,99 € pour toute commande.'), 'ok');
+    assert.equal(await viaLivraison('Les frais de livraison sont de 7,99 € pour toute commande.', [LIVRAISON], [10], { masquage: false }), 'filtre');
+    assert.equal(await viaLivraison('Les frais de livraison sont de 9,99 € pour toute commande.'), 'ancrage');
+    assert.equal(await viaLivraison('Les frais de livraison sont de 7,99 € pour toute commande.', [KIT, LIVRAISON], [5]), 'ancrage');
+    // Garde 7 : « 9.99 » se lit comme une date sans masquage ; ancré dans une phrase d'envoi de l'information, il passe.
+    const point = cand(11, 'Les frais de livraison sont de 9.99 € en point relais.', { produitTitre: null, sources: [] });
+    assert.equal(await viaLivraison('Les frais de livraison sont de 9.99 € en point relais.', [point], [11]), 'ok');
+    assert.equal(await viaLivraison('Les frais de livraison sont de 9.99 € en point relais.', [point], [11], { masquage: false }), 'date_livraison');
+  });
+
+  it('délai : plage d’expédition ancrée, ok ; jour de la semaine, durée non ancrée ou durée d’usage reprise comme délai, refusés', async () => {
+    assert.equal(await viaLivraison('Les commandes sont expédiées sous 48 à 96 heures.'), 'ok');
+    assert.equal(await viaLivraison('Les commandes sont expédiées sous 48 à 96 heures.', [LIVRAISON], [10], { masquage: false }), 'date_livraison');
+    assert.equal(await viaLivraison('Vous serez livrée lundi.'), 'date_livraison');
+    assert.equal(await viaLivraison('Votre commande sera livrée demain.'), 'date_livraison');
+    assert.equal(await viaLivraison('Votre commande sera livrée sous 3 jours.'), 'date_livraison');
+    // « 3 mois » est ancré, mais dans une phrase de conservation : jamais un délai d'arrivée.
+    assert.equal(await viaLivraison('Votre colis arrivera sous 3 mois.'), 'date_livraison');
+    assert.equal(await viaLivraison('Les commandes sont expédiées sous 24 à 96 heures.'), 'ancrage');
+  });
+
+  it('gardesEnvoiBase : montant et plage ancrés, aucune règle ; non ancrés, règle levée', () => {
+    const g = 'Bonjour {prenom},\n\nLes frais de livraison sont de 7,99 € pour toute commande. Les commandes sont expédiées sous 48 à 96 heures.';
+    assert.deepEqual(gardesEnvoiBase(g, [LIVRAISON], [], []), []);
+    const r = gardesEnvoiBase(g, [KIT], [], []);
+    assert.ok(r.includes('montant') && r.includes('date_delai'), JSON.stringify(r));
   });
 });

@@ -240,19 +240,37 @@ describe('executerOmbre sur doublures (vrai executerPassage en rejeu)', () => {
 
   it('lot R1 : faits lus à la date du message rejoué ; un état Futurlog né après le message est retiré, un fait non daté est noté (comptes par code)', async () => {
     const obs = (etatDepuis: string, etatAvantVuLe: string | null = null): Observation => ({ commande: '#15400', etat: 40, colise: true, premiereVue: new Date('2026-11-03T00:00:00Z'), derniereVue: new Date('2026-11-12T00:00:00Z'), etatDepuis: new Date(etatDepuis), coliseDepuis: null, etatAvantVuLe: etatAvantVuLe === null ? null : new Date(etatAvantVuLe), livreeVueLe: null });
+    // REJEU-MASQUES-FENETRE : le fil cite #15400, sa commande est lue par la décision ; un masque n'est posé que pour un n° consulté.
+    // Expéditeur authentifié (sinon exception non_authentifie, exclusion dure) ; statut FULFILLED daté par son expédition créée le 3 (REJEU-FAITS-DATES-1126).
+    const auth = { 'authentication-results': 'mx.google.com; dmarc=pass (p=NONE) header.from=exemple.test' };
+    const cite = (id: string): FilGmail => ({ id, messages: [{ ...client(`${id}-c1`), texte: 'Bonjour, ma commande #15400 indiquée livrée, je n\'ai rien reçu.', entetes: { 'message-id': `<${id}-c1@exemple.test>`, ...auth } }, equipe(`${id}-e1`)] });
+    const fauxCite = (o: Parameters<typeof faux>[2]) => {
+      const f = faux([cible('a')], { a: cite('a') }, o);
+      f.src.sources.commandeParNom = async (nom) => (nom === '#15400' ? { ...commande, expeditionsCreeesLe: [{ creeeLe: '2026-11-03T15:00:00Z', annulee: false }] } : null);
+      return f;
+    };
+    const sansDate = (f: Faux) => { f.src.sources.lireExpeditions = async () => [{ ...expedition, colis: [{ ...expedition.colis[0]!, dateExpedition: null }] }]; return f; };
     // Ancien état encore vu après le message (etatAvantVuLe) : l'état courant est né après lui, retiré.
-    const apres = faux([cible('a')], { a: repondu('a') }, { observations: [obs('2026-11-10T09:00:00Z', '2026-11-10T08:00:00Z')] });
+    const apres = fauxCite({ observations: [obs('2026-11-10T09:00:00Z', '2026-11-10T08:00:00Z')] });
     const ra = await executerOmbre(apres.deps, CHAINE);
     assert.deepEqual([ra.comptes.ombre_fait_masque_futurlog_posterieur, ra.comptes.ombre_rangs_faits_masques], [1, 1]);
     assert.deepEqual(apres.simulations.map((x) => [x.faitsMasques, x.exclusionDure]), [[['futurlog_posterieur'], undefined]], 'lot R3 : masques du rang écrits avec la simulation ; route non exception : aucune exclusion dure');
-    const avant = faux([cible('a')], { a: repondu('a') }, { observations: [obs('2026-11-05T09:00:00Z')] });
+    // Fil sans n° ni commande de la cliente : l'expédition de la fenêtre n'est pas consultée, aucun masque Futurlog.
+    const horsFil = faux([cible('a')], { a: repondu('a') }, { observations: [obs('2026-11-10T09:00:00Z', '2026-11-10T08:00:00Z')] });
+    const rh = await executerOmbre(horsFil.deps, CHAINE);
+    assert.deepEqual([rh.comptes.ombre_fait_masque_futurlog_posterieur, rh.comptes.ombre_rangs_faits_masques, horsFil.simulations.map((x) => x.faitsMasques)], [undefined, undefined, [[]]]);
+    const avant = fauxCite({ observations: [obs('2026-11-05T09:00:00Z')] });
     const rb = await executerOmbre(avant.deps, CHAINE);
     assert.deepEqual(avant.simulations.map((x) => x.faitsMasques), [[]], 'aucun fait masqué : liste vide écrite (relevé fait), jamais null');
     assert.equal(rb.comptes.ombre_fait_masque_futurlog_posterieur, undefined, 'état daté avant le message : gardé');
     // Première vue après le message sans état précédent vu (le passage qui a traité le message) : gardé et noté non daté, jamais retiré.
-    const premiere = faux([cible('a')], { a: repondu('a') }, { observations: [obs('2026-11-10T09:00:00Z')] });
+    // Sans ShippingDate, rien ne date l'état (REJEU-FAITS-DATES-1126) ; avec une ShippingDate antérieure au jour du message, l'état 40 était déjà celui de t.
+    const premiere = sansDate(fauxCite({ observations: [obs('2026-11-10T09:00:00Z')] }));
     const rc = await executerOmbre(premiere.deps, CHAINE);
     assert.deepEqual([rc.comptes.ombre_fait_masque_futurlog_posterieur, rc.comptes.ombre_fait_masque_futurlog_non_date], [undefined, 1]);
+    const datee = fauxCite({ observations: [obs('2026-11-10T09:00:00Z')] });
+    const rd = await executerOmbre(datee.deps, CHAINE);
+    assert.deepEqual([rd.comptes.ombre_fait_masque_futurlog_non_date, datee.simulations.map((x) => x.faitsMasques)], [undefined, [[]]], 'ShippingDate du 3, message du 10 : 40 à t');
   });
 
   it('e1. comptes du passage d\'ombre : cumulés sur les six appels (décisions, appels, tokens), sauf la lecture Futurlog unique (gardée une fois)', async () => {
@@ -1382,7 +1400,7 @@ describe('route d\'ombre sur Postgres (depsReelles, vrai stockage)', { skip: URL
     assert.deepEqual((await base.sql`select usage, passage_id from appels_ia order by usage`).map((x) => [x.usage, x.passage_id]), [['tri_A', po!.passage_id], ['tri_B', po!.passage_id]], 'coût IA de l\'ombre écrit pour son passage');
     assert.deepEqual((await base.sql`select rang, decision_id, route from simulations`).map((x) => [x.rang, x.decision_id, x.route]), [[1, id, 'modele_brow_x']], 'une simulation de rang 1, sur la décision lue');
     assert.deepEqual((await base.sql`select texte_inattendu from simulations`).map((x) => x.texte_inattendu), [null], 'fil sans pièce : la colonne reste nulle (écrivain réel, vraie contrainte)');
-    assert.deepEqual((await base.sql`select faits_masques, exclusion_dure from simulations`).map((x) => [x.faits_masques, x.exclusion_dure]), [[['futurlog_non_date'], null]], 'lot R3 : masques du rang écrits par le vrai stockage (état Futurlog sans état d\'avant vu : non daté) ; route non exception : aucune exclusion dure');
+    assert.deepEqual((await base.sql`select faits_masques, exclusion_dure from simulations`).map((x) => [x.faits_masques, x.exclusion_dure]), [[[], null]], 'REJEU-MASQUES-FENETRE : le fil ne cite aucune commande (T6 demande le n°), aucune expédition consultée, donc aucun masque (avant : futurlog_non_date posé par la fenêtre) ; route non exception : aucune exclusion dure');
     // Seule autre écriture permise : l'intention lue par la route d'ombre, recopiée pour l'affichage (jamais lue par le routeur).
     assert.deepEqual((await base.sql`select decision_id, source, intention, sous_categorie from sous_categories`).map((x) => [x.decision_id, x.source, x.sous_categorie]), [[id, 'ombre', null]]);
     assert.deepEqual((await base.sql`select decision_id, essais from essais_ombre`).map((e) => [e.decision_id, e.essais]), [[id, 1]], 'une tentative notée');
@@ -1618,9 +1636,9 @@ describe('route d\'ombre sur Postgres (depsReelles, vrai stockage)', { skip: URL
   it('fiches générales semées « À vérifier » : idempotentes, lues en ombre seulement, réponse de la base rendue sur une demande de facture', async () => {
     await base.sql`truncate appels_ia, reponses_base, connaissance_versions, connaissance_entrees, connaissance_questions restart identity cascade`;
     try {
-      assert.deepEqual(await semerFichesGenerales(base.db, FICHES_GENERALES), { creees: 24, existantes: 0 });
-      assert.deepEqual(await semerFichesGenerales(base.db, FICHES_GENERALES), { creees: 0, existantes: 24 });
-      assert.deepEqual((await base.sql`select etat, origine, count(*)::int as n from connaissance_entrees group by 1, 2`).map((l) => [l.etat, l.origine, l.n]), [['proposee', 'equipe', 24]]);
+      assert.deepEqual(await semerFichesGenerales(base.db, FICHES_GENERALES), { creees: 81, existantes: 0 });
+      assert.deepEqual(await semerFichesGenerales(base.db, FICHES_GENERALES), { creees: 0, existantes: 81 });
+      assert.deepEqual((await base.sql`select etat, origine, count(*)::int as n from connaissance_entrees group by 1, 2`).map((l) => [l.etat, l.origine, l.n]), [['proposee', 'equipe', 81]]);
       const depot = depotBase(base.db, async () => true);
       const mots = ['facture', 'commande'];
       assert.equal((await depot.candidates({ mots, produitIds: [], jeu: 'confirme', limite: 12 })).length, 0, 'hors ombre : jamais une fiche à vérifier');
@@ -1668,7 +1686,9 @@ describe('route d\'ombre sur Postgres (depsReelles, vrai stockage)', { skip: URL
       const questions = async (ombre: boolean) => (await depot.candidates({ mots: ['livrez'], produitIds: [], jeu: 'confirme', ombre, limite: 8 })).map((c) => c.question);
       const enOmbre = await questions(true);
       assert.equal(enOmbre.length, 8, JSON.stringify(enOmbre));
-      for (const q of ['Quel est le délai de livraison d’une commande ?', 'Combien coûtent les frais de livraison ?']) assert.ok(enOmbre.includes(q), JSON.stringify(enOmbre));
+      // KB-BOUTIQUE-1126 : 81 fiches ; les fiches restées « équipe » ici sont celles dont la question dit « livraison », plus nombreuses que les 8 places.
+      assert.ok(enOmbre.includes('Combien coûtent les frais de livraison ?'), JSON.stringify(enOmbre));
+      assert.ok(enOmbre.filter((q) => q.includes('livraison')).length >= 2, JSON.stringify(enOmbre));
       assert.ok(!(await questions(false)).some((q) => q.includes('livraison')), 'hors ombre : ni place réservée ni fiche à vérifier');
     } finally {
       await base.sql`truncate appels_ia, reponses_base, connaissance_versions, connaissance_entrees, connaissance_questions restart identity cascade`;

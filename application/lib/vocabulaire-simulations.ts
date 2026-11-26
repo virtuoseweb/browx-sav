@@ -145,7 +145,8 @@ export const TYPES_EQUIPE: Record<Attendu, string> = {
 export const libelleType = (code: string): string | null => (Object.hasOwn(TYPES_EQUIPE, code) ? TYPES_EQUIPE[code as Attendu] : null);
 // Réponse que le routeur peut envoyer sans que l'équipe puisse l'attendre dans un avis (hors de ATTENDUS, donc de la contrainte avis_attendu) : T66, point
 // d'avancement d'une réclamation ouverte (lot conversation L2). Elle n'apparaît que sur une carte simulée ou décidée.
-export const TYPES_SANS_ATTENDU: Readonly<Record<string, string>> = { T66: 'Réclamation en cours : point d’avancement' };
+// T150 (SUIVI-LIVRE-1126) : colis indiqué livré, même cas (hors de ATTENDUS : l'ajouter demanderait une migration de la contrainte avis_attendu).
+export const TYPES_SANS_ATTENDU: Readonly<Record<string, string>> = { T66: 'Réclamation en cours : point d’avancement', T150: 'Colis indiqué livré : lien de suivi' };
 export const libelleReponse = (code: string): string | null => libelleType(code) ?? (Object.hasOwn(TYPES_SANS_ATTENDU, code) ? TYPES_SANS_ATTENDU[code]! : null);
 
 // Où la chaîne de lecture s'est arrêtée (diag.etape du routeur, core/route.ts) : un mot par étape, jamais le code.
@@ -230,6 +231,7 @@ export const MOTIFS_REPONSE: Record<string, string> = {
   boutique_physique: 'Question sur une boutique physique ou un retrait sur place : réponse type.',
   orientation_commande_site: 'Question sur la façon d’obtenir les produits : la réponse oriente vers la commande sur le site.',
   colis_au_point_relais: 'Le colis attend au point relais.',
+  colis_indique_livre: 'Le transporteur indique le colis livré : la réponse type donne le lien de suivi pour vérifier, sans date.',
   colis_immobile_reclamation: 'Le colis ne bouge plus depuis plusieurs jours : réclamation chez Futurlog, puis réponse à la cliente.',
   e_mail_a_numero_absent: 'Aucun n° de commande trouvé : la réponse le demande à la cliente.',
   retractation_retour: 'Rétractation dans le délai : la réponse explique le retour.',

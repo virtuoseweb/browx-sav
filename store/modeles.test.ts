@@ -67,8 +67,10 @@ describe('modèles versionnés : codes et migration 0013', () => {
     for (const c of CODES_MODELE) assert.match(c, new RegExp(FORMAT_CODE_MODELE_BASE), c);
     for (const c of ['T0', 'T1000', 'X1', 't1', 'T01', 'F']) assert.doesNotMatch(c, new RegExp(FORMAT_CODE_MODELE_BASE), c);
     const sql = readFileSync(new URL('./migrations/0043_modeles_versions_codes_forme.sql', import.meta.url), 'utf8');
-    // T66 (lot conversation L2) est postérieur à 0043 et à ses prédécesseurs : leurs listes figées ne le portent pas (la contrainte actuelle est la forme du code, T66 y entre).
-    const SANS_T66 = CODES_ENVOYABLES.filter((c) => c !== 'T66');
+    // T66 (lot conversation L2) et T150 (SUIVI-LIVRE-1126) sont postérieurs à 0043 et à ses prédécesseurs : leurs listes figées ne les portent pas (la
+    // contrainte actuelle est la forme du code, ils y entrent ; aucune migration).
+    const SANS_T66 = CODES_ENVOYABLES.filter((c) => c !== 'T66' && c !== 'T150');
+    assert.ok(CODES_ENVOYABLES.includes('T150' as never) && new RegExp(FORMAT_CODE_MODELE_BASE).test('T150'));
     assert.ok(CODES_ENVOYABLES.includes('T66' as never) && new RegExp(FORMAT_CODE_MODELE_BASE).test('T66'));
     const ordres = sql.split('--> statement-breakpoint').map((o) => o.split('\n').filter((l) => !l.startsWith('--')).join('\n').trim());
     assert.deepEqual(ordres, [
@@ -91,7 +93,7 @@ describe('modèles versionnés : codes et migration 0013', () => {
     assert.doesNotMatch(sql, /\b(DROP|DELETE|UPDATE|RENAME)\b/);
     assert.deepEqual([...sql.matchAll(/^\t"([a-z_]+)" /gm)].map((m) => m[1]), ['id', 'code', 'contenu', 'empreinte', 'auteur', 'cree_le', 'active']);
     // 0013 garde ses 14 codes d'origine (jamais réécrite) ; 0037 élargit la contrainte aux sept messages de T10 à T18.
-    for (const c of CODES_ENVOYABLES.filter((x) => !['T10', 'T11', 'T12', 'T13', 'T15', 'T16', 'T18', 'T19', 'T20', 'T21', 'T22', 'T66'].includes(x))) assert.ok(sql.includes(`'${c}'`), c);
+    for (const c of CODES_ENVOYABLES.filter((x) => !['T10', 'T11', 'T12', 'T13', 'T15', 'T16', 'T18', 'T19', 'T20', 'T21', 'T22', 'T66', 'T150'].includes(x))) assert.ok(sql.includes(`'${c}'`), c);
   });
 
   it('0037 : retire puis repose la seule contrainte modeles_versions_code, avec tous les codes du parseur ; journal à la suite', () => {
@@ -100,7 +102,7 @@ describe('modèles versionnés : codes et migration 0013', () => {
     assert.equal(ordres.length, 2);
     assert.equal(ordres[0], 'ALTER TABLE "modeles_versions" DROP CONSTRAINT "modeles_versions_code";');
     // Liste figée de 0037 (T1 à T13, T15, T16, T18, F1 à F5) ; 0039 la réécrit avec T19 à T22 (test suivant).
-    const DE_0037 = CODES_ENVOYABLES.filter((c) => !['T19', 'T20', 'T21', 'T22', 'T66'].includes(c));
+    const DE_0037 = CODES_ENVOYABLES.filter((c) => !['T19', 'T20', 'T21', 'T22', 'T66', 'T150'].includes(c));
     assert.equal(ordres[1], `ALTER TABLE "modeles_versions" ADD CONSTRAINT "modeles_versions_code" CHECK ("modeles_versions"."code" in (${DE_0037.map((c) => `'${c}'`).join(', ')}));`);
     assert.doesNotMatch(sql, /\b(DELETE|UPDATE|RENAME|TRUNCATE)\b/);
     const { entries } = JSON.parse(readFileSync(new URL('./migrations/meta/_journal.json', import.meta.url), 'utf8')) as { entries: { idx: number; tag: string; when: number }[] };
@@ -116,7 +118,7 @@ describe('modèles versionnés : codes et migration 0013', () => {
     const sql = readFileSync(new URL('./migrations/0039_modeles_versions_codes_t19_t22.sql', import.meta.url), 'utf8');
     const ordres = sql.split('--> statement-breakpoint').map((o) => o.trim());
     assert.equal(ordres[0], 'ALTER TABLE "modeles_versions" DROP CONSTRAINT "modeles_versions_code";');
-    assert.equal(ordres[1]!.split('\n')[0], `ALTER TABLE "modeles_versions" ADD CONSTRAINT "modeles_versions_code" CHECK ("modeles_versions"."code" in (${CODES_ENVOYABLES.filter((c) => c !== 'T66').map((c) => `'${c}'`).join(', ')}));`);
+    assert.equal(ordres[1]!.split('\n')[0], `ALTER TABLE "modeles_versions" ADD CONSTRAINT "modeles_versions_code" CHECK ("modeles_versions"."code" in (${CODES_ENVOYABLES.filter((c) => c !== 'T66' && c !== 'T150').map((c) => `'${c}'`).join(', ')}));`);
     for (const c of ['T19', 'T20', 'T21', 'T22']) assert.ok(CODES_ENVOYABLES.includes(c as never) && ordres[1]!.includes(`'${c}'`), c);
     assert.doesNotMatch(sql, /\b(DELETE|UPDATE|RENAME|TRUNCATE)\b/);
     const { entries } = JSON.parse(readFileSync(new URL('./migrations/meta/_journal.json', import.meta.url), 'utf8')) as { entries: { idx: number; tag: string; when: number }[] };

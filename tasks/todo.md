@@ -1,5 +1,20 @@
 # Suivi · Brow.X SAV
 
+## Vers le vert : base de boutique, faits datés du rejeu, colis indiqué livré (2026-11-26, avant le rejeu ref16)
+
+Diagnostic de ref15 (104 fils non verts) : les 95 gabarits de la voie C n'ont que `prenom` et `commande`, leur fond est un marqueur ; la base ne couvrait que les fiches produit (124 « non couverte » sur 145) ; le rejeu posait un masque pour chaque expédition de la fenêtre de 60 jours.
+
+- [x] `KB-ANCRES-1126` : fait. Un montant avec devise ou une plage de durée passe la réponse tirée de la base s'il est recopié de la fiche citée (`masquerAncres`, garde 7 rejouée masquée sur les seules phrases d'envoi) ; non ancré, refus inchangé. Invite alignée.
+- [x] `KB-BOUTIQUE-1126` : fait. 81 fiches générales (24 avant) : 12 tirées des pages publiques lues le 2026-11-26 (livraison, retours, conditions générales), 45 de la synthèse anonymisée de 290 réponses de l'équipe. À semer sur chaque base (`jobs/connaissance-generales.ts`), production comprise.
+- [x] `REJEU-FAITS-DATES-1126` et `REJEU-MASQUES-FENETRE` : fait. Masque posé seulement pour une expédition consultée ; date de création des expéditions Shopify lue ; livraison Shopify datée (UPS) non masquée.
+- [x] `SUIVI-LIVRE-1126` : fait, en ombre seulement. T150 « colis indiqué livré, lien de suivi », sans date, à la place de `suivi_90_ambigu` quand toutes les conditions tiennent.
+- [ ] `KB-ECARTS-SITE-EQUIPE` : à faire trancher par Brow.X. Garde en point relais (10 à 15 jours au site, 5 jours dit l'équipe), produit manquant (24 h et colis fermé, contre 7 jours et photos des articles), ajout d'un article (fiche « impossible », l'équipe envoie une facture), commande importante (25 % dès 1 000 € ou 20 % dès 1 200 €), lieu de livraison, expédition (48 à 96 h contre le jour même avant 11 h), seuil sans frais (130 € page livraison, 99 € conditions générales), Union européenne (14,99 € contre 14,90 €).
+- [ ] `KB-GARDE-COMMERCIALE` : la garde refuse « retourner », « remboursé », « offert » même dans une règle publique ; aucune fiche ne dit quand un remboursement est crédité. À rouvrir si ref16 montre le manque.
+- [ ] `SUIVI-LIVRE-PORTE` : la route du jour de T150 est fermée en dur (`MODELES_OMBRE_SEULE`), écart à H13 ; à remplacer par une position réglée quand la mesure le justifie.
+- [ ] `SUIVI-CALQUE-EQUIPE` : l'équipe répond aux questions de colis sans date (31 réponses vagues sur 47 : état du moment, transporteur, lien). Restent à calquer : colis bloqué (réclamation à préparer), revenu à l'expéditeur (réexpédition contre frais), perdu (remboursement à confirmer), pièce jointe inattendue (7 fils).
+- [ ] `REJEU-STATUT-AVANT-EXPEDITION`, `REJEU-SUIVI-MONTANTS-NON-DATES` : suites du lot des faits datés (statut ON_HOLD possible ; `suiviDeCommande` et `montantsDeCommande` non filtrés à la date).
+- [ ] `SUIVI-MONDIAL-RELAY-DATE` : la page de suivi Mondial Relay refuse la lecture automatique (403) ; demander à Brow.X un accès professionnel de suivi si la date de livraison devient nécessaire.
+
 ## Seconde écriture après le juge et consigne commerciale (VOIEC-JUGE-PARTIE-1126, treizième rejeu, 2026-11-26)
 
 - [x] `VOIEC-JUGE-PARTIE-1126` : fait, en ombre seulement. Un refus du juge qui ne porte que `repond_partie` relance UNE seconde écriture (code du juge dans `<regles_refusees>`), le juge relit et garde le dernier mot ; tout autre code du juge reste un refus sans relance. Consigne de seconde écriture complétée pour les codes `commercial`, `offert`, `geste`, `avoir` (mots interdits hors marqueur ; les gardes de code sont inchangées).

@@ -207,6 +207,7 @@ const MOTIFS: Record<string, string> = {
   douane_a_charge_destinataire: 'Douane payée à la livraison : réponse type',
   point_relais_non_modifiable: 'Point relais plus modifiable : réponse type',
   colis_au_point_relais: 'Colis au point relais : réponse type',
+  colis_indique_livre: 'Colis indiqué livré : réponse type avec le lien de suivi',
   commande_en_preparation_en_retard: 'Commande encore en préparation après plus d\'un jour ouvré',
   commande_en_preparation_incomplete: 'Commande en préparation : complétude ou stock non vérifiés',
   etats_colis_non_homogenes: 'Colis à des étapes différentes',

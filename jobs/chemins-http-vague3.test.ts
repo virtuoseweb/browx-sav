@@ -216,7 +216,7 @@ describe('deliveredAt par sourcesReelles : requête GraphQL des commandes (comma
     assert.ok(!r!.url.includes(JETON_SHOPIFY));
     const b = JSON.parse(r!.corps) as { query: string; variables: Record<string, unknown> };
     assert.match(b.query, /^query CommandeParNom\(/);
-    assert.match(b.query, /fulfillments\(first: 5\) \{ status displayStatus deliveredAt \}/);
+    assert.match(b.query, /fulfillments\(first: 5\) \{ status displayStatus deliveredAt createdAt \}/);
     assert.deepEqual(b.variables, { recherche: 'name:#15400' });
   });
 
@@ -231,7 +231,7 @@ describe('deliveredAt par sourcesReelles : requête GraphQL des commandes (comma
     assert.equal(r!.entetes['x-shopify-access-token'], JETON_SHOPIFY);
     const b = JSON.parse(r!.corps) as { query: string; variables: Record<string, string> };
     assert.match(b.query, /^query CommandesDuClient\(/);
-    assert.match(b.query, /fulfillments\(first: 5\) \{ status displayStatus deliveredAt \}/);
+    assert.match(b.query, /fulfillments\(first: 5\) \{ status displayStatus deliveredAt createdAt \}/);
     assert.match(b.variables.recherche!, /^email:/);
   });
 

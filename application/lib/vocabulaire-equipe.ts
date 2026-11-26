@@ -566,7 +566,7 @@ export const MOTIFS_RESERVES_ADMIN: readonly string[] = [
   'e_mail_a_numero_absent', 'numero_absent', 'code_transporteur_inconnu', 'commande_deja_traitee', 'commande_annulee',
   'reference_temporelle_non_verifiee', 'reference_temporelle_incompatible', 'pas_la_plus_recente', 'commande_concurrente_plausible',
   'identite_non_confirmee', 'ecart_parcel_lines_autre_intention', 'suivi_90_ambigu',
-  'trente_non_colise_sans_ligne', 'colisee_en_attente', 'commande_en_preparation', 'colis_en_acheminement', 'colis_au_point_relais', 'colis_immobile_reclamation', 'preuve_transporteur_absente',
+  'trente_non_colise_sans_ligne', 'colisee_en_attente', 'commande_en_preparation', 'colis_en_acheminement', 'colis_au_point_relais', 'colis_indique_livre', 'colis_immobile_reclamation', 'preuve_transporteur_absente',
   'historique_colisage_insuffisant', 'historique_insuffisant', 'mouvement_recent_cas_b', 'etat_sans_ligne', 'intention_sans_ligne',
   'parcel_lines_inconnues', 't1_report_jour_non_ouvre', 'retractation_retour',
   'retractation_commande_1_annulation', 'retractation_hors_etat_90', 'aucune_preuve_de_retour', 'retour_ou_remboursement_existant',
@@ -886,6 +886,8 @@ export const MODELE_EQUIPE: Readonly<Record<string, string>> = {
   T19: 'Colis en acheminement : délai de livraison', T20: 'Frais de douane hors Union européenne', T21: 'Boutique physique et retrait sur place', T22: 'Obtenir les produits : commander sur le site',
   // Lot conversation L2 : point d'avancement d'une réclamation ouverte (nom du catalogue, core/catalogue-modeles.ts).
   T66: 'Où en est ma réclamation',
+  // SUIVI-LIVRE-1126 (2026-11-26) : colis indiqué livré, lien de suivi pour vérifier (nom du catalogue, core/catalogue-modeles.ts).
+  T150: 'Colis indiqué livré : lien de suivi pour vérifier',
   // Lot V6 : la réponse tirée de la base (code d'envoi BASE, jamais un modèle de la page /modeles : NOM_MODELE ne parcourt que MODELES) est nommée dans le rapport, le journal et les écrans.
   BASE: 'Réponse tirée de la base',
 };

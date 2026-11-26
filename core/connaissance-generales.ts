@@ -17,6 +17,13 @@ export interface FicheGenerale {
 
 const PRATIQUES = { type: 'equipe', url: null, titre: 'Pratiques de l’équipe Brow.X (synthèse anonymisée de la boîte SAV)', lu_le: '2026-11-23' } as const;
 
+const page = (chemin: string, titre: string) => ({ type: 'web', url: `https://browxprofessionnel.com/policies/${chemin}`, titre, lu_le: '2026-11-26' }) as const;
+const LIVRAISON = page('shipping-policy', 'Politique de livraison du site Brow.X Professionnel');
+const RETOURS = page('refund-policy', 'Politique de retour du site Brow.X Professionnel');
+const CGV = page('terms-of-sale', 'Conditions générales de vente du site Brow.X Professionnel');
+
+const PRATIQUES_1126 = { type: 'equipe', url: null, titre: 'Pratiques de l’équipe Brow.X (synthèse anonymisée de la boîte SAV)', lu_le: '2026-11-26' } as const;
+
 export const FICHES_GENERALES: readonly FicheGenerale[] = [
   // Facture
   {
@@ -169,5 +176,353 @@ export const FICHES_GENERALES: readonly FicheGenerale[] = [
     question: 'Pourquoi un code n’est-il pas accepté par le site ?',
     reponse: 'Chaque code a sa propre période de validité et ses conditions, indiquées lors de sa diffusion ; un code expiré n’est plus accepté par le site. Le service ne crée pas de code à la demande.',
     sources: [PRATIQUES],
+  },
+  // Règles publiques de la boutique (KB-BOUTIQUE-1126) : recopiées des pages publiques du site lues le 2026-11-26 (livraison, retours, conditions
+  // générales de vente). Les montants et délais généraux qu'elles portent ne passent la garde que recopiés tels quels (KB-ANCRES-1126). La page de
+  // livraison fait foi pour les frais (les conditions générales portent encore d'anciens montants : écart signalé à Brow.X).
+  {
+    sujet: 'Livraison, frais en France',
+    question: 'Quels sont les frais de livraison en France métropolitaine ?',
+    reponse: 'En France métropolitaine, la livraison à domicile coûte 7,99 €, la livraison express à domicile en 24h à 48h hors week-end 9,99 € et la livraison en point relais Mondial Relay 5,99 €.',
+    sources: [LIVRAISON],
+  },
+  {
+    sujet: 'Livraison, seuil sans frais',
+    question: 'À partir de quel montant de commande n’y a-t-il plus de frais de livraison ?',
+    reponse: 'Aucun frais de livraison ne s’applique à une commande supérieure à 130 € en France métropolitaine et dans l’Union européenne.',
+    sources: [LIVRAISON],
+  },
+  {
+    sujet: 'Livraison, frais hors de France',
+    question: 'Quels sont les frais de livraison vers l’Union européenne, la Suisse ou le Royaume-Uni ?',
+    reponse: 'Les frais de livraison sont de 14,99 € vers l’Union européenne, de 13,99 CHF vers la Suisse et de 15,90 GBP vers le Royaume-Uni.',
+    sources: [LIVRAISON],
+  },
+  {
+    sujet: 'Livraison internationale et DOM-TOM',
+    question: 'Livrez-vous dans les DOM-TOM et à l’international ?',
+    reponse: 'Brow.X livre à l’international et dans les DOM-TOM, avec des frais de livraison de 25 €. Les commandes internationales sont expédiées par UPS, DHL Express ou un transporteur local. Les frais de douane sont réglés par le destinataire.',
+    sources: [LIVRAISON],
+  },
+  {
+    sujet: 'Livraison, expédition des articles en stock',
+    question: 'Sous quel délai une commande est-elle expédiée ?',
+    reponse: 'Les articles en stock sont généralement expédiés sous 48 à 96 heures. Il faut y ajouter le temps de livraison propre au transporteur choisi.',
+    sources: [CGV],
+  },
+  {
+    sujet: 'Livraison, article en réapprovisionnement',
+    question: 'Quel est le délai pour un produit en réapprovisionnement ?',
+    reponse: 'Pour un produit en réapprovisionnement, l’expédition peut demander de 3 à 30 jours selon l’article commandé.',
+    sources: [CGV],
+  },
+  {
+    sujet: 'Retour, rétractation',
+    question: 'Quel est le délai pour retourner un produit ?',
+    reponse: 'La rétractation est possible pendant 14 jours à compter de la réception des produits. Le produit doit être inutilisé, dans son état et son emballage d’origine ; un produit endommagé ou taché est refusé.',
+    sources: [RETOURS],
+  },
+  {
+    sujet: 'Retour, frais',
+    question: 'Qui paie les frais de retour d’un produit ?',
+    reponse: 'Les frais d’expédition du retour sont à la charge de la cliente. Les frais de livraison de la commande d’origine restent acquis, le service ayant été exécuté.',
+    sources: [RETOURS],
+  },
+  {
+    sujet: 'Retour, marche à suivre',
+    question: 'Comment retourner un colis ?',
+    reponse: 'Pour un retour, il faut télécharger le formulaire de retour depuis la page de la politique de retour du site, y indiquer le numéro de commande et le placer dans le colis. Un envoi suivi est recommandé.',
+    sources: [RETOURS],
+  },
+  {
+    sujet: 'Retour, suite après réception',
+    question: 'Que se passe-t-il une fois le retour reçu par Brow.X ?',
+    reponse: 'Une fois le retour reçu et inspecté, un e-mail confirme sa réception, puis l’approbation ou le refus de la demande.',
+    sources: [RETOURS],
+  },
+  {
+    sujet: 'Paiement, moyens acceptés',
+    question: 'Quels moyens de paiement acceptez-vous ?',
+    reponse: 'Le paiement en ligne est sécurisé ; il se fait par carte bancaire (CB, Visa, Mastercard), PayPal ou Klarna.',
+    sources: [CGV],
+  },
+  {
+    sujet: 'Réception, colis abîmé',
+    question: 'Que faire si le colis arrive abîmé ?',
+    reponse: 'Il faut vérifier l’état du colis à sa réception et signaler toute remarque au transporteur dans les 48 heures suivant la livraison.',
+    sources: [CGV],
+  },
+  // Pratiques de l'équipe (KB-BOUTIQUE-1126) : synthèse anonymisée de 290 réponses réelles de la boîte SAV, lue le 2026-11-26 ; chaque fiche regroupe
+  // des règles énoncées par l'équipe, sans chiffre ni geste promis. Deux règles publiques contredites par la pratique (garde au point relais, produit
+  // manquant) ne sont pas semées : écart signalé à Brow.X.
+  {
+    sujet: 'Colis non reçu, documents de réclamation',
+    question: 'Quels documents fournir pour ouvrir une réclamation auprès du transporteur quand un colis est indiqué livré mais non reçu ?',
+    reponse: 'La réclamation demande une attestation sur l’honneur de non-réception, complétée, datée et signée, ainsi qu’une copie recto verso d’une pièce d’identité en cours de validité. L’attestation et la pièce d’identité suffisent pour ouvrir le dossier de litige auprès du service logistique et du transporteur, même sans photos du colis ni du bordereau. Un modèle d’attestation est fourni par la boutique.',
+    sources: [PRATIQUES_1126],
+  },
+  {
+    sujet: 'Réclamation transporteur, traitement',
+    question: 'Peut-on accélérer le traitement d’une réclamation ouverte auprès du transporteur ?',
+    reponse: 'Le traitement d’une réclamation dépend de la rapidité de retour du transporteur, qui traite un grand nombre de dossiers. La boutique ne peut pas accélérer les procédures du transporteur, et multiplier les messages est inutile. Sans documents conformes et lisibles, une réclamation ne peut ni être relancée ni être débloquée.',
+    sources: [PRATIQUES_1126],
+  },
+  {
+    sujet: 'Colis indiqué livré mais non reçu, vérifications',
+    question: 'Que faire si mon colis est indiqué comme livré alors que je ne l’ai pas reçu ?',
+    reponse: 'Avant toute réclamation, la cliente doit vérifier auprès de son entourage ou de ses voisins, dans sa boîte aux lettres (avis de passage) et auprès du bureau de poste ou du point de retrait local. Si le colis reste introuvable, la cliente contacte l’équipe pour constituer un dossier de réclamation auprès du transporteur.',
+    sources: [PRATIQUES_1126],
+  },
+  {
+    sujet: 'Point relais Mondial Relay, choix et point indisponible',
+    question: 'Comment choisir mon point relais Mondial Relay, et que faire s’il est indisponible ou choisi dans le mauvais pays ?',
+    reponse: 'Pour une livraison Mondial Relay, la cliente choisit son point relais sur le site de Mondial Relay, puis envoie à l’équipe une capture d’écran du point sélectionné, avec son nom et son adresse, afin que l’expédition puisse être finalisée. Si le point choisi n’est pas disponible, la cliente en sélectionne un autre via le site de recherche de Mondial Relay et envoie une nouvelle capture d’écran. En cas d’erreur de pays, la modification se fait auprès de Mondial Relay uniquement.',
+    sources: [PRATIQUES_1126],
+  },
+  {
+    sujet: 'Numéro de suivi, envoi par e-mail',
+    question: 'Comment et quand vais-je recevoir mon numéro de suivi ?',
+    reponse: 'Un e-mail contenant le numéro de suivi est envoyé à la cliente dès que le colis a été préparé et expédié. Le numéro de suivi permet de consulter l’avancée de la livraison en ligne.',
+    sources: [PRATIQUES_1126],
+  },
+  {
+    sujet: 'Partenariat ou tarif préférentiel, informations à fournir',
+    question: 'Que fournir pour qu’une demande de partenariat ou de tarif préférentiel soit étudiée ?',
+    reponse: 'L’équipe demande, selon le cas, le lien du site internet et du compte Instagram professionnel, la raison sociale de l’entreprise (nom juridique de la société enregistrée) et le nombre d’étudiantes accueillies. Sans ces réponses complètes, le dossier ne peut pas être étudié.',
+    sources: [PRATIQUES_1126],
+  },
+  {
+    sujet: 'Produit manquant dans le colis, pièces à fournir',
+    question: 'Quelles pièces fournir pour signaler un produit manquant dans mon colis ?',
+    reponse: 'La réclamation demande une photo de l’ensemble des articles reçus dans le colis d’origine et une photo de l’étiquette d’expédition. L’attestation sur l’honneur de non-détention du produit, complétée et signée, est aussi demandée pour permettre les vérifications auprès du service logistique et du transporteur.',
+    sources: [PRATIQUES_1126],
+  },
+  {
+    sujet: 'Produit endommagé à la réception, photos à fournir',
+    question: 'Que fournir si un produit arrive endommagé, abîmé ou renversé dans mon colis ?',
+    reponse: 'L’équipe demande des photos du colis à sa réception et de l’état du produit concerné, ainsi qu’une photo de l’étiquette d’expédition visible sur l’enveloppe ou la boîte, afin de pouvoir ouvrir une réclamation auprès du transporteur.',
+    sources: [PRATIQUES_1126],
+  },
+  {
+    sujet: 'Autre adresse ou autre point relais, nouvelle commande',
+    question: 'Que faire pour recevoir mes produits à une autre adresse ou dans un autre point relais quand le colis est déjà parti ?',
+    reponse: 'Une fois le colis parti, l’équipe recommande de passer une nouvelle commande sur le site, avec l’adresse ou le point relais souhaité. Pour obtenir le produit désiré à la place d’un produit en cours de retour, repasser commande directement sur le site évite d’attendre la fin du traitement du retour.',
+    sources: [PRATIQUES_1126],
+  },
+  {
+    sujet: 'Réexpédition d’un colis non retiré, règlement',
+    question: 'Comment régler la réexpédition d’un colis non retiré et à quel moment le colis repart-il ?',
+    reponse: 'Un lien de paiement ou une facture à régler est envoyé par e-mail pour les frais de réexpédition. Une fois le règlement effectué, la cliente prévient l’équipe par e-mail, et le colis est expédié dès sa réception dans les locaux de la boutique.',
+    sources: [PRATIQUES_1126],
+  },
+  {
+    sujet: 'Colis bloqué ou introuvable, démarches du transporteur',
+    question: 'Dois-je contacter moi-même le transporteur si mon colis est bloqué, en retard ou introuvable, par exemple au point relais ?',
+    reponse: 'La cliente n’a pas à contacter elle-même le transporteur, Mondial Relay par exemple : la boutique gère les démarches directement auprès de ses services, en ouvrant un litige ou une réclamation pour localiser le colis.',
+    sources: [PRATIQUES_1126],
+  },
+  {
+    sujet: 'Colis ouvert ou incomplet, conserver l’emballage',
+    question: 'Dois-je garder l’emballage d’origine si mon colis arrive ouvert ou s’il manque des articles ?',
+    reponse: 'L’emballage d’origine doit être conservé dès la réception : il permet de savoir si des articles ont été oubliés à la préparation ou volés pendant l’acheminement, étape indispensable pour ouvrir un dossier auprès du logisticien et du transporteur. Une photo de la boîte est indispensable pour prouver que le colis a été ouvert.',
+    sources: [PRATIQUES_1126],
+  },
+  {
+    sujet: 'Suivre l’acheminement d’un colis',
+    question: 'Où suivre l’acheminement de mon colis ?',
+    reponse: 'Le suivi se fait en ligne, avec le lien de suivi reçu ou depuis la page « Suivre ma commande » du site, avec le numéro de commande indiqué dans l’e-mail de confirmation. Une fois le colis expédié, la boutique n’a plus de contrôle sur la durée du transport.',
+    sources: [PRATIQUES_1126],
+  },
+  {
+    sujet: 'Date de livraison estimée et retards',
+    question: 'La date de livraison estimée est-elle exacte, et pourquoi mon colis peut-il arriver en retard ?',
+    reponse: 'La date estimée affichée par la plateforme n’est pas toujours exacte, et la livraison peut intervenir avant la date prévue : consulter le suivi du colis donne les mises à jour en temps réel. Des retards exceptionnels peuvent survenir pendant le trajet, par exemple un retard général du transporteur ou les jours fériés en France.',
+    sources: [PRATIQUES_1126],
+  },
+  {
+    sujet: 'Livraison aux îles Canaries et Baléares',
+    question: 'Livrez-vous aux îles Canaries et aux îles Baléares ?',
+    reponse: 'Oui, la boutique livre aux îles Canaries et aux îles Baléares. Lors de la commande, la région correspondante doit être sélectionnée.',
+    sources: [PRATIQUES_1126],
+  },
+  {
+    sujet: 'Partenariat fournisseur, dropshipping et informations',
+    question: 'La boutique travaille-t-elle en dropshipping avec un fournisseur, et que demande-t-elle pour envisager une collaboration ?',
+    reponse: 'Avec son organisation actuelle, la boutique ne fonctionne pas en expédition directe par le fournisseur : elle stocke les produits dans son propre dépôt et les expédie elle-même. Pour un achat de stock, la boutique demande la grille tarifaire, l’existence d’un minimum d’achat et la présence de codes-barres sur tous les produits.',
+    sources: [PRATIQUES_1126],
+  },
+  {
+    sujet: 'Formation préalable aux produits de rehaussement',
+    question: 'Faut-il être formée à la technique pour utiliser les produits de rehaussement de cils ?',
+    reponse: 'Une formation à la technique est fortement recommandée pour maîtriser parfaitement le protocole, comme l’indique le site. Pour analyser les morphologies et gérer les attentes des clientes, l’équipe recommande aussi une formation continue dédiée au rehaussement de cils.',
+    sources: [PRATIQUES_1126],
+  },
+  {
+    sujet: 'Guide PURE K, où le trouver',
+    question: 'Je n’ai pas reçu le guide ou le protocole d’utilisation PURE K, où les trouver ?',
+    reponse: 'Le guide PURE K est ajouté automatiquement au panier avec les produits PURE K, et envoyé par e-mail sous forme de lien de téléchargement d’un PDF. S’il n’apparaît pas dans la boîte de réception, le courrier peut se trouver dans les indésirables. Le protocole d’utilisation et l’e-book sont aussi disponibles en version numérique sur le site.',
+    sources: [PRATIQUES_1126],
+  },
+  {
+    sujet: 'PURE K, lash lift, brow lift et poudre',
+    question: 'La gamme PURE K convient-elle au brow lift comme au lash lift, et faut-il une poudre ?',
+    reponse: 'La gamme PURE K convient à la fois au lash lift et au brow lift, ce qui évite toute perte de produit. Aucune poudre n’est nécessaire avec les produits PURE K.',
+    sources: [PRATIQUES_1126],
+  },
+  {
+    sujet: 'Codes et opérations spéciales, cumul',
+    question: 'Mon code peut-il se cumuler avec les soldes ou les autres offres en cours ?',
+    reponse: 'Non, le code n’est pas cumulable avec les opérations spéciales comme les soldes ou les offres exceptionnelles.',
+    sources: [PRATIQUES_1126],
+  },
+  {
+    sujet: 'Produit perdu ou endommagé pendant le transport',
+    question: 'Que se passe-t-il si des produits de ma commande sont perdus ou endommagés pendant le transport ?',
+    reponse: 'Des produits peuvent parfois être perdus ou endommagés lors du transport. Une enquête auprès du transporteur doit alors obligatoirement être ouverte, ce qui fait partie des procédures et des conditions générales de la boutique.',
+    sources: [PRATIQUES_1126],
+  },
+  {
+    sujet: 'Produit ou appareil défectueux, vidéo à fournir',
+    question: 'Quelle preuve fournir pour signaler un produit ou un appareil qui ne fonctionne pas correctement ?',
+    reponse: 'L’équipe demande une courte vidéo montrant le dysfonctionnement, afin de déterminer si le problème vient du produit ou de son utilisation et de transmettre la réclamation au fournisseur.',
+    sources: [PRATIQUES_1126],
+  },
+  {
+    sujet: 'Retrait en point relais, notification et pièce d’identité',
+    question: 'Comment savoir quand mon colis est disponible en point relais et que présenter pour le retirer ?',
+    reponse: 'Une notification est envoyée à la cliente dès que le colis est disponible au point relais. Le retrait demande de se présenter muni d’une pièce d’identité. Si le point relais est fermé, Mondial Relay contacte directement la cliente afin qu’elle en sélectionne un nouveau.',
+    sources: [PRATIQUES_1126],
+  },
+  {
+    sujet: 'UPS, colis non livré à domicile',
+    question: 'Où récupérer mon colis si UPS n’a pas pu me livrer à domicile ?',
+    reponse: 'Si UPS ne peut pas livrer à domicile, le colis est déposé dans un point relais sélectionné par UPS, et la cliente doit alors aller l’y récupérer. Le suivi de la livraison et les détails du point relais sont disponibles via le lien de suivi UPS fourni par l’équipe.',
+    sources: [PRATIQUES_1126],
+  },
+  {
+    sujet: 'Week-end et jours fériés, préparation et livraison',
+    question: 'Les commandes sont-elles préparées, expédiées et livrées pendant le week-end et les jours fériés ?',
+    reponse: 'Les commandes ne sont pas traitées pendant le week-end. Lors des jours fériés en France, le service logistique et les services de livraison sont fermés, ce qui décale la préparation, l’expédition et la livraison.',
+    sources: [PRATIQUES_1126],
+  },
+  {
+    sujet: 'Annulation d’une commande préparée ou expédiée',
+    question: 'Puis-je annuler ma commande une fois qu’elle est préparée ou déjà confiée au transporteur ?',
+    reponse: 'Une commande préparée ne peut plus être annulée. Si le colis a déjà été confié au transporteur, l’annulation passe par une demande de retour du colis auprès de ses services. Quand l’annulation n’est plus possible, la cliente peut effectuer un retour dès la réception du colis.',
+    sources: [PRATIQUES_1126],
+  },
+  {
+    sujet: 'Prix, catalogue et disponibilité sur le site',
+    question: 'Où trouver le catalogue, les prix, les prix de revente et la disponibilité des produits ?',
+    reponse: 'Chaque page produit du site indique le prix actuel, la disponibilité et les détails du produit, et la gamme complète d’une marque se consulte dans la collection correspondante. Les prix destinés à la revente et les tarifs professionnels sont déjà affichés directement sur le site.',
+    sources: [PRATIQUES_1126],
+  },
+  {
+    sujet: 'Pas de kit ni de format d’essai, commande sur le site',
+    question: 'Existe-t-il un kit ou un petit format d’essai pour tester les produits avant d’acheter ou de devenir distributrice ?',
+    reponse: 'La boutique ne propose ni kit de test ni petit format d’essai : les kits et les produits s’obtiennent uniquement en passant commande sur le site. Si les produits conviennent après les essais, une éventuelle collaboration pourra être étudiée.',
+    sources: [PRATIQUES_1126],
+  },
+  {
+    sujet: 'Contenu du duo pack Innovate',
+    question: 'Que contient le duo pack Innovate : y a-t-il un produit pour chaque étape ?',
+    reponse: 'Le duo pack Innovate contient le même produit en double, celui de l’étape initiale de la technique, comme indiqué sur la fiche descriptive du produit. Le duo pack ne contient donc pas de produit pour l’étape suivante.',
+    sources: [PRATIQUES_1126],
+  },
+  {
+    sujet: 'Early, produit de l’étape initiale jaune à l’ouverture',
+    question: 'Pourquoi le Step 1 Early est-il jaune à l’ouverture avant de devenir blanc, et est-il défectueux ?',
+    reponse: 'Le produit de l’étape initiale Early est normalement jaune à l’ouverture avant de devenir blanc. La marque a modifié la formule, ce qui n’a pas d’impact sur l’efficacité et ne signifie pas que le produit est défectueux.',
+    sources: [PRATIQUES_1126],
+  },
+  {
+    sujet: 'Pads pour un rehaussement discret et naturel',
+    question: 'Quels pads choisir pour un rehaussement de cils naturel et discret, et comment éviter un rendu trop relevé ?',
+    reponse: 'L’équipe recommande la gamme de pads Wavina, qui offre la courbure la plus douce et le rendu le plus naturel du catalogue. La taille du pad se choisit selon la paupière et la longueur des cils naturels, une taille supérieure à celle habituellement choisie adoucissant encore le galbe.',
+    sources: [PRATIQUES_1126],
+  },
+  {
+    sujet: 'Frais de livraison et frais de dédouanement',
+    question: 'Les frais de livraison payés sur le site incluent-ils les frais de douane et de dédouanement ?',
+    reponse: 'Non, les frais de livraison payés sur le site couvrent uniquement l’acheminement du colis. Les frais de douane et de dédouanement dépendent de la valeur facturée de l’envoi, des autorités et du transporteur, et sont facturés directement au destinataire.',
+    sources: [PRATIQUES_1126],
+  },
+  {
+    sujet: 'Réclamation DPD, formulaire de déclaration',
+    question: 'Que faut-il fournir pour que la boutique puisse faire une réclamation auprès de DPD pour mon colis ?',
+    reponse: 'Pour faire une réclamation auprès de DPD, la boutique a besoin que la cliente remplisse et signe le formulaire de déclaration DPD, envoyé en pièce jointe par l’équipe.',
+    sources: [PRATIQUES_1126],
+  },
+  {
+    sujet: 'Colis incomplet ou ouvert, dépôt de pré-plainte',
+    question: 'Le transporteur peut-il exiger un dépôt de pré-plainte quand mon colis arrive ouvert ou incomplet ?',
+    reponse: 'Lorsque l’erreur ne vient pas de l’entrepôt, le transporteur peut imposer un dépôt de pré-plainte contre lui, qui peut se faire en ligne. La preuve de ce dépôt doit être transmise à la boutique pour finaliser le dossier.',
+    sources: [PRATIQUES_1126],
+  },
+  {
+    sujet: 'Pompe d’un flacon qui ne distribue pas',
+    question: 'Que faire si la pompe d’un flacon ne distribue pas le produit ?',
+    reponse: 'La cliente doit continuer à appuyer sur la pompe jusqu’à ce que le produit sorte. Si le problème persiste, la cliente doit recontacter l’équipe.',
+    sources: [PRATIQUES_1126],
+  },
+  {
+    sujet: 'Produit périmé reçu, photos à fournir',
+    question: 'Que fournir si j’ai reçu un produit dont la date de péremption est dépassée ?',
+    reponse: 'L’équipe demande des photos des produits concernés sur lesquelles les dates de péremption apparaissent clairement, afin d’examiner la réclamation.',
+    sources: [PRATIQUES_1126],
+  },
+  {
+    sujet: 'Produit reçu différent de celui commandé, pièces à fournir',
+    question: 'Que fournir si j’ai reçu un produit différent de celui commandé, par exemple un autre format ?',
+    reponse: 'Selon le cas, l’équipe demande le code-barres figurant sur les produits reçus par erreur, ou une photo de l’étiquette d’expédition du colis avec l’attestation sur l’honneur de non-détention du produit, complétée et signée.',
+    sources: [PRATIQUES_1126],
+  },
+  {
+    sujet: 'Colis erroné ou mal déposé dans un locker',
+    question: 'Que faire si je trouve dans un locker un colis qui n’est pas le mien ou si mon colis est mal déposé ?',
+    reponse: 'Pour ouvrir un dossier de réclamation auprès du transporteur, l’équipe demande une photo du colis reçu par erreur ou de son bordereau d’expédition.',
+    sources: [PRATIQUES_1126],
+  },
+  {
+    sujet: 'Livraison, date et heure précises impossibles',
+    question: 'La boutique peut-elle s’engager sur une date et une heure de livraison précises ?',
+    reponse: 'La boutique passe par des sociétés de transport indépendantes et n’a aucun pouvoir sur leur temps de livraison ni sur la gestion de leur service. Le temps de livraison exact ne peut donc pas être donné, car il dépend entièrement du transporteur choisi au passage en caisse.',
+    sources: [PRATIQUES_1126],
+  },
+  {
+    sujet: 'Kit en rupture de stock, achat des produits séparés',
+    question: 'Pourquoi un kit apparaît-il en rupture de stock, et puis-je commander séparément les produits qui le composent ?',
+    reponse: 'Un kit apparaît en rupture de stock dès qu’un des produits qui le composent n’est pas disponible. Les produits du kit peuvent alors être achetés individuellement en les ajoutant au panier, sans attendre le réassort du kit complet.',
+    sources: [PRATIQUES_1126],
+  },
+  {
+    sujet: 'Produit en rupture, autre format proposé',
+    question: 'Que se passe-t-il si le format du produit que j’ai commandé est en rupture de stock ?',
+    reponse: 'Si un format est en rupture de stock, l’équipe propose le même produit dans un autre format disponible, par exemple en sachets à la place du tube. L’accord de la cliente est demandé avant l’envoi.',
+    sources: [PRATIQUES_1126],
+  },
+  {
+    sujet: 'Formation en ligne et produits',
+    question: 'Une formation en ligne comprend-elle un kit de produits ?',
+    reponse: 'Les formations en ligne sont uniquement pédagogiques et ne comprennent pas de kit : les produits sont à acheter séparément. Pendant la formation, les produits utilisés sont présentés et recommandés, par exemple la gamme PURE K pour le lash lift coréen.',
+    sources: [PRATIQUES_1126],
+  },
+  {
+    sujet: 'Produit en rupture, alerte de retour en stock',
+    question: 'Comment être prévenue quand un produit en rupture de stock est de nouveau disponible ?',
+    reponse: 'Une alerte peut être configurée directement sur la fiche du produit sur le site : une notification automatique est alors envoyée dès que le produit est de nouveau en stock.',
+    sources: [PRATIQUES_1126],
+  },
+  {
+    sujet: 'Boutique physique et retrait sur place',
+    question: 'Existe-t-il une boutique physique ou un retrait des commandes sur place ?',
+    reponse: 'La boutique n’a pas de point de vente physique en France et ne propose pas le retrait des commandes sur place : la gamme est disponible exclusivement sur le site.',
+    sources: [PRATIQUES_1126],
+  },
+  {
+    sujet: 'Retrouver une commande',
+    question: 'Que fournir pour que l’équipe retrouve ma commande ?',
+    reponse: 'Les commandes sont retrouvées à partir de l’adresse e-mail utilisée. Si rien n’apparaît, la cliente doit vérifier si la commande a été passée avec une autre adresse e-mail, ou transmettre son numéro de commande.',
+    sources: [PRATIQUES_1126],
   },
 ];

@@ -18,7 +18,7 @@ import {
 } from './route/calendrier.ts';
 import {
   FORMULES_CLOTURE, langueDetectee, langueHorsListe, lire, MOTS_COMMERCIAUX, partenariatEcrit, partenariatPositif, plusieursCommandesEvoquees, preuveDemandeRetour,
-  champCommandeNeutre, propositionPartenariat, sansRaisonT13, vocabulaireFerme, VOCABULAIRE_T13, VOCABULAIRE_T13_EN, VOCABULAIRE_T16, VOCABULAIRE_T18, VOCABULAIRE_T9, voixEntreprise,
+  champCommandeNeutre, propositionPartenariat, sansRaisonT13, vocabulaireFerme, VOCABULAIRE_T13, VOCABULAIRE_T13_EN, VOCABULAIRE_T16, VOCABULAIRE_T18, VOCABULAIRE_T9, VOCABULAIRE_T150, voixEntreprise,
   delaiDemande, motExpress, paysTiersDouaneEcrit, questionBoutique, questionDouane, questionObtention, vetosFaq, motsDeReprise, nomsRenseignesEcrits,
   offreDeServiceSeule, sujetProduitEcrit, signalementLu,
 } from './route/lexiques.ts';
@@ -42,7 +42,7 @@ import { CONVERSATION_INITIALE, lireReponse } from './conversation.ts';
 import { decisionRelance, memeModele, plafondAtteint, typeParRegle } from './suite.ts';
 import type { IssueSuite, SourceSuite, TypeSuite } from './suite.ts';
 import { argentConditionnelSeul } from './exclusions-dures.ts';
-import { CODES_TABLE_LEVEE, INTENTIONS, LEVEE_ARGENT_CONDITIONNEL, LEVEE_SIGNAL_TRANSPORTEUR, MESSAGES_ATTENTE, MODELES, brouillonFerme, NATURE_APRES_T9, PAYS_UE, SIGNAUX, SOUS_TYPES_LUS } from './route/types.ts';
+import { CODES_TABLE_LEVEE, INTENTIONS, LEVEE_ARGENT_CONDITIONNEL, LEVEE_SIGNAL_TRANSPORTEUR, MESSAGES_ATTENTE, MODELES, MODELES_OMBRE_SEULE, brouillonFerme, NATURE_APRES_T9, PAYS_UE, SIGNAUX, SOUS_TYPES_LUS } from './route/types.ts';
 import type {
   AutreCommande,
   CodeAction,
@@ -1827,7 +1827,21 @@ function routerSansInterrupteur(e: Entree): Sortie {
     case 'suivi_colis': {
       // T12 : l'intention point_relais n'a de ligne que pour l'état 70 ; ailleurs, l'exception d'avant le branchement (déjà en place).
       if (intention === 'point_relais' && etat !== 70) return exception('intention_point_relais_sans_flux', '§3.1');
-      if (etat === 90) return exception('suivi_90_ambigu', '§3.1 suivi 90');
+      // T150 (SUIVI-LIVRE-1126, 2026-11-26) : suivi d'une commande indiquée livrée, lien de suivi pour vérifier. Toutes les conditions, sinon l'exception
+      // d'avant (suivi_90_ambigu, même motif, même règle) : intention suivi_colis (point_relais est sorti plus haut) ; commande et tous les colis à 90 ;
+      // identité comme T12 (voie 1, 2 ou 3) ; lien conforme comme T12 ; ni remboursement, ni retour, ni article remboursé ; message sans non-réception
+      // (propre au suivi, elle passe les vetos du §2.1 ; livré non reçu compris), sans mot d'argent (veto de T10 à T12), sans signalement, sans urgence
+      // R9, et chaque mot dans le vocabulaire fermé de T150 (VOCABULAIRE_T150 : aucune négation, aucune réception ; nombres admis : le n° retenu et le
+      // code postal de la commande). Gardes de défense, jamais décisives aujourd'hui : l'intention (point_relais sort plus haut) et l'urgence (sortie
+      // avant la table). Route du jour : exception (MODELES_OMBRE_SEULE).
+      if (etat === 90) {
+        const nombresT150 = new Set([chiffres(numeroRetenu), ...(cmd.codePostal == null ? [] : [chiffres(cmd.codePostal)])]);
+        const livreServi = intention === 'suivi_colis' && cmd.etatsColis.length > 0 && cmd.etatsColis.every((c) => c === 90) && (voie1 || voie2 || voie3) &&
+          lienSuiviConforme(cmd.colisSuivi).ok && !cmd.remboursement && !cmd.retourExistant && !cmd.articleRembourse && !familles.nonReception &&
+          !L.remboursement && signalement === null && !urgenceR9(false) && vocabulaireFerme(texteLu, VOCABULAIRE_T150, nomsAdmis(), nombresT150);
+        if (!livreServi) return exception('suivi_90_ambigu', '§3.1 suivi 90');
+        return avecEnvoi({ route: 'modele_brow_x', codeMessage: 'T150', motif: 'colis_indique_livre', regle: '§3.1 suivi 90, T150 (SUIVI-LIVRE-1126)', prenom });
+      }
       if (cmd.remboursement || cmd.retourExistant) return exception('commande_deja_traitee', '§3.1 règle générale');
       // T10 (cas A) : commande 1 ou 25, ou 30 sans aucun colis ; Shopify non traitée (sinon Futurlog et Shopify se contredisent, C9) ;
       // créée il y a au plus COMMANDE_EN_PREPARATION_MAX_JO jour ouvré (absent ou illisible : exception) ; commande ni incomplète ni en stock
@@ -2190,7 +2204,9 @@ function routerSansInterrupteur(e: Entree): Sortie {
       parSuite = true;
     }
     // T66 : route du jour ouverte seulement par le réglage `reponse_reclamation_en_cours` à `auto` (D-C4), coupé par défaut.
-    const bloqueAujourdhui = brouillonFerme(code, e.contexte.brouillonsOuverts ?? []) || (code === 'T66' && e.contexte.reponseReclamationActive !== true);
+    // T150 (SUIVI-LIVRE-1126) : ombre seule, route du jour toujours l'exception (MODELES_OMBRE_SEULE), aucun réglage ne l'ouvre.
+    const bloqueAujourdhui = brouillonFerme(code, e.contexte.brouillonsOuverts ?? []) || (code === 'T66' && e.contexte.reponseReclamationActive !== true) ||
+      MODELES_OMBRE_SEULE.includes(code);
     const recuLe = recuLeDe(e.messages, maintenant);
     // D14 : un passage peut tourner un jour férié, mais Futurlog n'y enlève rien ; T1 attend sans compteur le passage suivant
     // d'un jour ouvré (A0), où la décision est recalculée. Ni exception ni « après enlèvement ».
