@@ -1,9 +1,11 @@
 // Éléments communs des pages Marketing (lot M1) : onglets (Listes, Campagnes, Contenu : l'atelier de contenu du lot M2), bandeau de
-// l'état du module (mode, quota, fréquence, pause, adresse publique du lien de désinscription) et avancement d'une campagne. Système existant
-// (globals.css, campagnes.css) : aucune couleur ni taille ici.
+// l'état du module (mode, quota, fréquence, pause, adresse publique du lien de désinscription) avancement d'une campagne et (lot M3) ses ventes
+// attribuées et réponses. Système existant (globals.css, campagnes.css) : aucune couleur ni taille ici.
 import Link from 'next/link';
-import { Marqueur } from '../../../lib/affichage.tsx';
+import { EtatVide, Marqueur, Vide, dateParis } from '../../../lib/affichage.tsx';
 import { ISSUES_EN_CLAIR, RAISONS_EN_CLAIR } from '../../../lib/marketing.ts';
+import { MENTION_OMBRE, ligneVentes, phraseReponses, regleAttribution } from '../../../lib/marketing-ventes.ts';
+import type { VentesDesModes } from '../../../lib/marketing-ventes.ts';
 import type { ReglagesCourants } from '../../../lib/marketing.ts';
 
 export function Onglets({ courant }: { courant: 'listes' | 'campagnes' | 'contenu' }) {
@@ -45,5 +47,32 @@ export function Avancement({ comptes, nonAbonnees }: { comptes: Record<string, n
         </div>
       ))}
     </dl>
+  );
+}
+
+// Ventes attribuées et réponses d'une campagne (lot M3) : commandes, chiffre, taux, la règle en clair et, en mode « J'observe », la mention que rien
+// n'est parti. Les phrases sont dans lib/marketing-ventes.ts (testées).
+export function VentesEtReponses({ ventes, comptes, reponses, jours, calculeLe }: {
+  ventes: VentesDesModes | undefined; comptes: Record<string, number>; reponses: { clientes: number; messages: number; desinscriptions: number } | undefined;
+  jours: number; calculeLe: Date | null;
+}) {
+  const l = ligneVentes(ventes, comptes);
+  return (
+    <>
+      {l === null
+        ? <EtatVide variante="ligne">Aucun e-mail envoyé ni simulé : aucune vente à attribuer.</EtatVide>
+        : (
+          <dl className="paires-ligne carte" aria-label="Ventes attribuées" data-ventes-mode={l.mode}>
+            <div><dt>{l.mode === 'ombre' ? 'Commandes qui auraient été attribuées' : 'Commandes attribuées'}</dt><dd className="code fort" data-commandes-attribuees={l.commandes}>{l.commandes}</dd></div>
+            <div><dt>{l.mode === 'ombre' ? 'Chiffre qui aurait été attribué' : 'Chiffre attribué'}</dt><dd className="code" data-chiffre-attribue>{l.chiffre ?? <Vide>montant illisible</Vide>}</dd></div>
+            <div><dt>Taux (commandes / {l.mode === 'ombre' ? 'simulés' : 'envoyés'})</dt><dd className="code" data-taux>{l.taux ?? <Vide />} <span className="secondaire">sur {l.destinataires}</span></dd></div>
+            {l.sansMontant > 0 && <div><dt>Commandes sans montant lisible</dt><dd className="code">{l.sansMontant}</dd></div>}
+            <div><dt>Réponses</dt><dd data-reponses={reponses?.messages ?? 0}>{phraseReponses(reponses)}</dd></div>
+          </dl>
+        )}
+      {l?.mode === 'ombre' && <p className="cp-alerte" role="note" data-mention-ombre>{MENTION_OMBRE}</p>}
+      <p className="secondaire marge-nulle" data-regle-attribution>{regleAttribution(jours)}</p>
+      <p className="secondaire marge-nulle">{calculeLe === null ? 'Ventes pas encore relues dans Shopify : le prochain passage du module les calcule.' : `Ventes relues dans Shopify le ${dateParis(calculeLe)}.`}</p>
+    </>
   );
 }

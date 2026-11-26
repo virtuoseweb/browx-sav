@@ -81,6 +81,7 @@ export const LIBELLES_MARKETING: Record<string, string> = {
   marketing_quota_jour: 'E-mails marketing par jour',
   marketing_frequence_jours: 'Écart entre deux e-mails marketing à une cliente',
   marketing_contenu_max_jour: 'Appels à l’atelier de contenu par jour',
+  marketing_attribution_jours: 'Fenêtre d’attribution des ventes aux campagnes',
 };
 export function libelleCleJournal(cle: string): string | null {
   if (Object.hasOwn(LIBELLES_GESTES, cle)) return LIBELLES_GESTES[cle]!;

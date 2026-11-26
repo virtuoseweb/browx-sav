@@ -502,6 +502,25 @@ crm (shopify) »).** Troisième onglet de `/marketing` (« Contenu »), administ
 - Suites : `MARKETING-M2-LECTURE-BLOG` (lire les articles du blog, `read_content`), `MARKETING-M2-PUBLICATION` (publier dans Shopify,
   écriture), dans `tasks/todo.md`.
 
+**Lot M3, construit : ventes attribuées et réponses aux campagnes (Simon, 2026-11-26).** Exploitation : `docs/exploitation.md` §3.10.
+
+- Attribution (`core/marketing-attribution.ts`, règle pure) : une commande de la cliente destinataire, passée après l'envoi et au plus N jours après
+  (`marketing_attribution_jours`, 1 à 30), compte pour la campagne. Défauts **à confirmer par Brow.X** : fenêtre de 7 jours ; la dernière campagne reçue
+  avant la commande l'emporte ; commande annulée ou intégralement remboursée exclue ; chiffre = total de la commande moins les remboursements ; commande
+  sans compte client jamais reliée (le seul lien est l'identifiant Shopify). Réel et ombre jamais mêlés : en mode « J'observe », l'écran dit « commandes qui
+  auraient été attribuées » et que rien n'est parti.
+- Lecture : les commandes du jour par la lecture existante des ventes (`commandesDuJour`), dans le job ; seules des sommes par jour et campagne sont gardées.
+- Écrans : liste des campagnes (commandes, chiffre, taux = commandes / destinataires envoyés ou simulés, réponses, règle en clair) et fiche d'une campagne
+  (section « Ventes attribuées et réponses », date de la dernière relecture).
+- Réponses SAV (`core/marketing-reponses.ts`, hors du routeur) : l'e-mail de campagne parti garde son fil Gmail (`threadId` de l'envoi) ; une réponse de la
+  cliente arrive dans ce fil, relevée par le job (messages extérieurs, ni automatiques ni rebonds, après l'envoi). Marque « Réponse à l'e-mail marketing
+  « … » » sur la demande et la fiche cliente (module actif seulement ; lien vers la campagne pour l'administration), comptée sur la fiche de la campagne.
+  Une demande de désinscription en réponse (lexique court FR, EN, ES, sur la partie écrite, citations et pied retirés) désinscrit par le chemin existant.
+  Aucune décision, aucun modèle, aucun envoi du SAV ne change.
+- Preuves : `core/marketing-attribution.test.ts`, `core/marketing-reponses.test.ts`, `store/migration-0073.test.ts`, `jobs/marketing.test.ts` (base jetable,
+  Gmail et Shopify doublés), `application/lib/marketing-ventes.spec.ts`.
+- Suites dans `tasks/todo.md` (section M3).
+
 ## 3 bis. Canvas des flux (Simon, 2026-11-11)
 
 Chaque flux se lit dans un canvas, en diagramme d'étapes à la manière de n8n ou d'un éditeur de séquences e-mail : déclencheurs,

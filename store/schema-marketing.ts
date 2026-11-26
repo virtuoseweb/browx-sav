@@ -14,9 +14,14 @@
 //    dernière revue), statut brouillon → pret, ou archive (jamais supprimé) ; auteur et dates.
 //  - `marketing_checklists` : versions de la checklist, en ajout seul (la version 0 est celle du code, CHECKLIST_DEFAUT, tant qu'aucune n'est écrite).
 //  - `marketing_contenu_appels` : un appel à l'agent, réservé `en_cours` AVANT l'appel sous un verrou du jour (plafond par jour), complété après.
+// Ventes attribuées et réponses (lot M3, migration 0073 ; core/marketing-attribution.ts, core/marketing-reponses.ts) : agrégats et identifiants Gmail seulement.
+//  - `marketing_destinataires.fil_id` : fil Gmail rendu par l'envoi réel ; `fil_releve` : historyId du fil à la dernière lecture de ses réponses.
+//  - `marketing_reponses` : un message de la cliente reçu dans le fil d'un e-mail de campagne (id Gmail, jamais son texte) et la désinscription lue.
+//  - `marketing_attributions` : commandes attribuées et montant par jour de Paris, campagne et mode (`reel` ou `ombre`), remplacés à chaque relecture.
+//  - `marketing_attributions_jours` : jours relus dans Shopify (instant, fenêtre appliquée) ; relu après la fin de sa fenêtre, un jour n'est plus relu.
 // Colonnes nommées pour passer la garde des noms (store/db.test.ts) : `intitule`, `sujet`, `contenu`, `titre`, jamais `nom`, `objet`, `texte` ni `corps`.
 import { sql } from 'drizzle-orm';
-import { boolean, check, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core';
+import { boolean, check, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core';
 import type { Brief, Exigence, ResultatChecklist } from '../core/marketing-contenu.ts';
 
 const instant = (nom: string) => timestamp(nom, { withTimezone: true, mode: 'date' });
@@ -28,7 +33,8 @@ export type StatutCampagneMarketing = (typeof STATUTS_CAMPAGNE_MARKETING)[number
 export const CODES_LISTES_MARKETING = ['reachat', 'une_commande', 'meilleures', 'inactives', 'nouvelles_mois'] as const;
 export const ISSUES_MARKETING = ['en_attente', 'en_cours', 'envoye', 'simule', 'echec'] as const;
 export type IssueMarketing = (typeof ISSUES_MARKETING)[number] | `exclu_${string}`;
-export const SOURCES_OPPOSITION = ['lien', 'un_clic'] as const;
+// `reponse` (lot M3, migration 0073) : demande de désinscription lue dans une réponse à un e-mail de campagne (core/marketing-reponses.ts).
+export const SOURCES_OPPOSITION = ['lien', 'un_clic', 'reponse'] as const;
 export type SourceOpposition = (typeof SOURCES_OPPOSITION)[number];
 export const INTITULE_MAX = 80;
 export const SUJET_MAX = 150;
@@ -72,6 +78,9 @@ export const marketingDestinataires = pgTable('marketing_destinataires', {
   reserveLe: instant('reserve_le'),
   traiteLe: instant('traite_le'),
   gmailId: text('gmail_id'),
+  // Lot M3 (migration 0073) : fil Gmail rendu par l'envoi réel (seulement pour `envoye`), et historyId du fil à la dernière lecture de ses réponses.
+  filId: text('fil_id'),
+  filReleve: text('fil_releve'),
 }, (t) => [
   uniqueIndex('marketing_destinataires_une_cliente').on(t.campagneId, t.clientShopify),
   check('marketing_destinataires_client', sql`${t.clientShopify} ~ '^[1-9][0-9]{0,19}$'`),
@@ -84,6 +93,8 @@ export const marketingDestinataires = pgTable('marketing_destinataires', {
   check('marketing_destinataires_reserve', sql`(${t.issue} = 'en_attente') = (${t.reserveLe} is null) or ${t.issue} like 'exclu_%'`),
   index('marketing_destinataires_file').on(t.issue, t.campagneId, t.rang),
   index('marketing_destinataires_empreinte_idx').on(t.empreinte, t.reserveLe),
+  check('marketing_destinataires_fil', sql`(${t.filId} is null or (${t.filId} ~ '^[0-9a-zA-Z_-]{1,64}$' and ${t.issue} = 'envoye')) and (${t.filReleve} is null or (${t.filReleve} ~ '^[0-9]{1,30}$' and ${t.filId} is not null))`),
+  index('marketing_destinataires_fil_idx').on(t.filId),
 ]);
 
 export const marketingOppositions = pgTable('marketing_oppositions', {
@@ -164,4 +175,49 @@ export const marketingContenuAppels = pgTable('marketing_contenu_appels', {
   check('marketing_contenu_appels_modele', sql`${t.modele} ~ '^claude-[a-z0-9-]{1,60}$'`),
   check('marketing_contenu_appels_auteur', sql`char_length(${t.auteur}) <= 200`),
   index('marketing_contenu_appels_le').on(t.le),
+]);
+
+// --- Ventes attribuées et réponses (lot M3, migration 0073) ---
+// Recopie de core/marketing-attribution.ts MODES_ATTRIBUTION (égalité testée dans store/migration-0073.test.ts).
+export const MODES_ATTRIBUTION_MARKETING = ['reel', 'ombre'] as const;
+export type ModeAttributionMarketing = (typeof MODES_ATTRIBUTION_MARKETING)[number];
+
+export const marketingReponses = pgTable('marketing_reponses', {
+  gmailMessage: text('gmail_message').primaryKey(),
+  destinataireId: integer('destinataire_id').notNull().references(() => marketingDestinataires.id),
+  campagneId: integer('campagne_id').notNull().references(() => marketingCampagnes.id),
+  filId: text('fil_id').notNull(),
+  recuLe: instant('recu_le').notNull(),
+  desinscription: boolean('desinscription').notNull().default(false),
+  releveLe: instant('releve_le').notNull().defaultNow(),
+}, (t) => [
+  check('marketing_reponses_ids', sql`${t.gmailMessage} ~ '^[0-9a-zA-Z_-]{1,64}$' and ${t.filId} ~ '^[0-9a-zA-Z_-]{1,64}$'`),
+  index('marketing_reponses_campagne').on(t.campagneId),
+  index('marketing_reponses_fil').on(t.filId),
+]);
+
+export const marketingAttributions = pgTable('marketing_attributions', {
+  jour: text('jour').notNull(),
+  campagneId: integer('campagne_id').notNull().references(() => marketingCampagnes.id),
+  mode: text('mode').$type<ModeAttributionMarketing>().notNull(),
+  commandes: integer('commandes').notNull(),
+  centimes: integer('centimes').notNull(),
+  sansMontant: integer('sans_montant').notNull(),
+  devise: text('devise'),
+}, (t) => [
+  primaryKey({ name: 'marketing_attributions_pk', columns: [t.jour, t.campagneId, t.mode] }),
+  check('marketing_attributions_jour', sql`${t.jour} ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'`),
+  check('marketing_attributions_mode', sql`${t.mode} in (${liste(MODES_ATTRIBUTION_MARKETING)})`),
+  check('marketing_attributions_nombres', sql`${t.commandes} >= 1 and ${t.centimes} >= 0 and ${t.sansMontant} between 0 and ${t.commandes}`),
+  check('marketing_attributions_devise', sql`${t.devise} is null or ${t.devise} ~ '^[A-Z]{3}$'`),
+  index('marketing_attributions_campagne').on(t.campagneId),
+]);
+
+export const marketingAttributionsJours = pgTable('marketing_attributions_jours', {
+  jour: text('jour').primaryKey(),
+  luLe: instant('lu_le').notNull(),
+  fenetreJours: integer('fenetre_jours').notNull(),
+}, (t) => [
+  check('marketing_attributions_jours_jour', sql`${t.jour} ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'`),
+  check('marketing_attributions_jours_fenetre', sql`${t.fenetreJours} between 1 and 30`),
 ]);

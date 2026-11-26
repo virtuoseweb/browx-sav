@@ -186,9 +186,9 @@ export function construireMimeMarketing(boite: string, d: CourrierMarketing): st
   ].join(CRLF);
 }
 
-export async function envoyerMarketing(c: ConfigEnvoi, d: CourrierMarketing): Promise<{ id: string }> {
-  const { id } = await poster(c, construireMimeMarketing(c.boite, d));
-  return { id };
+// Rend aussi le fil Gmail du message (lot M3) : la réponse d'une cliente y arrive, ce qui la relie à la campagne (jobs/marketing.ts).
+export async function envoyerMarketing(c: ConfigEnvoi, d: CourrierMarketing): Promise<{ id: string; threadId: string | null }> {
+  return poster(c, construireMimeMarketing(c.boite, d));
 }
 
 const normaliser = (id: string): string => id.trim().toLowerCase();

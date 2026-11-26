@@ -9,6 +9,9 @@
 // Rôle equipe : aucun identifiant, aucune empreinte, aucun code. Rôle admin : la même vue, puis « Détails techniques » (identifiant, tags,
 // mesures, cadence exacte, segment RFM, chronologie, commandes avec retours et remboursement, dossiers avec décisions, envois et tickets).
 import { SuiviCliente } from '../../../../../components/suivi-cliente.tsx';
+import { MarquesMarketing } from '../../../../../components/marques-marketing.tsx';
+import { marquesMarketing } from '../../../../../lib/marketing.ts';
+import { quand } from '../../../../../lib/demandes.ts';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { Suspense } from 'react';
@@ -247,18 +250,21 @@ async function Fiche({ id, role }: { id: string; role: Role }) {
   if (f === null) return <><TeteAttente id={id} role={role} /><EtatVide action={<Link href="/clients">Voir les clientes</Link>}>Aucune cliente Shopify ne porte ce numéro.</EtatVide></>;
   const maintenant = new Date();
   const db = base().db;
+  const empreintesP = empreintesDuClientShopify(db, id).catch(() => [] as string[]).then((rattachees) => [...new Set([...f.empreintes, ...rattachees])]);
   const [dossiers, etats] = await Promise.all([
     // Adresses des commandes Shopify, plus celles d'où la cliente a écrit au SAV, rattachées à ce client au passage (autre adresse, même nom).
-    empreintesDuClientShopify(db, id).catch(() => [] as string[]).then((rattachees) => clientParEmpreintes(lecteurSql(db), [...new Set([...f.empreintes, ...rattachees])])),
+    empreintesP.then((empreintes) => clientParEmpreintes(lecteurSql(db), empreintes)),
     etatsFuturlogDe(db, f.commandes.map((c) => c.numero)),
   ]);
   const idsDemandes = dossiers.map((d) => d.id);
-  const [intentions, groupes, categories, dates, reclamations] = await Promise.all([
+  const [intentions, groupes, categories, dates, reclamations, marques] = await Promise.all([
     intentionsDesDossiers(idsDemandes), groupesDesDemandes(db, idsDemandes, maintenant),
     categoriesFormulaireDesDossiers(db, idsDemandes).catch(() => new Map<number, string>()),
     // « Ses échanges » : date du dernier message et réclamation Futurlog de toutes ses demandes, en une requête chacune (pas de N+1) ; en échec, la liste sans ces lignes.
     dernierMessageDesDemandes(db, idsDemandes).catch(() => new Map<number, { le: Date; source: 'gmail' | 'lecture' }>()),
     ticketsDesDemandes(db, idsDemandes).then((t) => derniereReclamationParDemande(t)).catch(() => null),
+    // Lot M3 : réponses de la cliente à un e-mail marketing (identifiant Shopify et adresses de ses demandes) ; module coupé : aucune.
+    empreintesP.then((empreintes) => marquesMarketing({ clientShopify: id, empreintes })),
   ]);
   const echanges = new Map(idsDemandes.map((id) => [id, lignesEchanges({ dernierMessage: dates.get(id) ?? null, reclamation: reclamations?.get(id) ?? null }, maintenant)] as const));
   // Même règle que Demandes (lib/demandes-etat.ts) : « non réglée » = à vous de répondre ou en cours ; « autre demande » n'en est pas une.
@@ -321,6 +327,7 @@ async function Fiche({ id, role }: { id: string; role: Role }) {
         <Section titre={FICHE_CLIENTE.titreDemandes} id="titre-demandes">
           <div className="carte fc-carte" data-demandes={visibles.length}>
             <p className="fc-phrase-demandes marge-nulle">{phraseDemandes(comptes, f.commandesNonLues ? null : f.commandes.filter((x) => x.annuleeLe === null).length)}</p>
+            <MarquesMarketing marques={marques} admin={role === 'admin'} quand={(le) => quand(le, maintenant)} />
             {visibles.length > 0 && <ListeDemandes demandes={dossiers} maintenant={maintenant} intentions={intentions} groupes={groupes} categories={categories} echanges={echanges} />}
           </div>
         </Section>

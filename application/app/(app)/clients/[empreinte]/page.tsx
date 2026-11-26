@@ -31,6 +31,9 @@ import { numeroCommandeValide } from '../../../../../connectors/shopify.ts';
 import { roleCourant } from '../../../../lib/role.ts';
 import { FICHE_CLIENTE, NAVIGATION, PHRASES } from '../../../../lib/vocabulaire-equipe.ts';
 import { SuiviCliente } from '../../../../components/suivi-cliente.tsx';
+import { MarquesMarketing } from '../../../../components/marques-marketing.tsx';
+import { marquesMarketing } from '../../../../lib/marketing.ts';
+import { quand } from '../../../../lib/demandes.ts';
 import '../clientes.css';
 // Suivi de la cliente (components/suivi-cliente.tsx) : ses lignes ont leurs règles dans la feuille de Demandes, chargée aussi en accès direct.
 import '../../dossiers/demandes.css';
@@ -120,9 +123,10 @@ async function VueEquipe({ empreinte, dossiers, maintenant }: { empreinte: strin
   ]);
   const commandes = [...new Set(dossiers.flatMap((d) => d.commandes))].sort();
   const cherchee = commandes.some((n) => numeroCommandeValide(n) !== null);
-  const [lecture, intentions, groupes] = await Promise.all([
+  const [lecture, intentions, groupes, marques] = await Promise.all([
     cherchee ? lireNomsClients(process.env, [{ empreinte, numeros: commandes }]) : Promise.resolve(null),
     intentionsDesDossiers(dossiers.map((d) => d.id)), groupesDesDemandes(base().db, dossiers.map((d) => d.id), maintenant),
+    marquesMarketing({ empreintes: [empreinte] }), // lot M3 : réponses à un e-mail marketing (module coupé : aucune)
   ]);
   const issue = issueRecherche({ cherchee, lue: lecture?.etat === 'ok', trouve: lecture?.etat === 'ok' ? lecture.valeur[empreinte] : undefined });
   if (issue.genre === 'fiche') redirect(hrefClientShopify(issue.id));
@@ -142,6 +146,7 @@ async function VueEquipe({ empreinte, dossiers, maintenant }: { empreinte: strin
       <Section titre={FICHE_CLIENTE.titreDemandes} id="titre-demandes">
         <div className="carte fc-carte" data-demandes={demandesVisibles(dossiers, groupes).length} data-recherche={issue.genre}>
           <p className="fc-phrase-demandes marge-nulle">{phraseDemandes(comptes, null)}</p>
+          <MarquesMarketing marques={marques} admin={false} quand={(le) => quand(le, maintenant)} />
           <ListeDemandes demandes={dossiers} maintenant={maintenant} intentions={intentions} groupes={groupes} categories={categories} />
         </div>
       </Section>
@@ -171,7 +176,10 @@ export default async function Client({ params }: { params: Promise<{ empreinte: 
   const clos = dossiers.filter((d) => !estOuvert(d, maintenant));
   const commandes = [...new Set(dossiers.flatMap((d) => d.commandes))].sort();
   const lecture = lireClientShopify(process.env, empreinte, commandes, maintenant);
-  const identite = await identitesParEmpreintes(base().db, [empreinte]).then((m) => m.get(empreinte) ?? null).catch(() => null);
+  const [identite, marques] = await Promise.all([
+    identitesParEmpreintes(base().db, [empreinte]).then((m) => m.get(empreinte) ?? null).catch(() => null),
+    marquesMarketing({ empreintes: [empreinte] }),
+  ]);
   return (
     <>
       <EnTete
@@ -189,6 +197,7 @@ export default async function Client({ params }: { params: Promise<{ empreinte: 
         <div><dt>Envois</dt><dd>{dossiers.reduce((n, d) => n + d.envois, 0)}</dd></div>
         <div><dt>Tickets</dt><dd>{dossiers.reduce((n, d) => n + d.tickets, 0)}</dd></div>
       </dl>
+      <MarquesMarketing marques={marques} admin quand={(le) => quand(le, maintenant)} />
 
       <Section titre="Dossiers ouverts" id="titre-ouverts">
         {ouverts.length === 0 ? <EtatVide variante="ligne">Aucun dossier ouvert.</EtatVide> : <TableDossiers dossiers={ouverts} maintenant={maintenant} sansClient legende="Dossiers ouverts du client" />}

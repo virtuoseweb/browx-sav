@@ -7,8 +7,8 @@
 //    minutes en mémoire du processus (jamais en base ni sur disque) ; l'aperçu et la planification lisent la même lecture, pour que le nombre
 //    confirmé soit celui qui est planifié.
 import { cache } from 'react';
-import { calculerApercu, lireReglagesMarketing } from '../../store/marketing.ts';
-import type { Apercu } from '../../store/marketing.ts';
+import { calculerApercu, lireReglagesMarketing, marquesDeLaCliente, marquesDesFils } from '../../store/marketing.ts';
+import type { Apercu, MarqueReponse } from '../../store/marketing.ts';
 import type { Db } from '../../store/db.ts';
 import type { ReglagesMarketing } from '../../core/marketing-reglages.ts';
 import { urlPubliqueValide } from '../../core/marketing.ts';
@@ -31,6 +31,18 @@ export const reglagesMarketing = cache(async (): Promise<ReglagesCourants | null
   }
 });
 export const marketingOuvert = async (): Promise<boolean> => (await reglagesMarketing())?.actif === true;
+
+// Lot M3 : marques « réponse à la campagne » d'une demande (ses fils) ou d'une fiche cliente ; module coupé ou lecture en échec : aucune marque,
+// jamais une erreur sur la page de l'équipe.
+export async function marquesMarketing(q: { filIds?: string[]; empreintes?: string[]; clientShopify?: string | null }): Promise<MarqueReponse[]> {
+  if (!(await marketingOuvert())) return [];
+  const { db } = base();
+  try {
+    return q.filIds !== undefined ? await marquesDesFils(db, q.filIds) : await marquesDeLaCliente(db, q);
+  } catch {
+    return [];
+  }
+}
 
 // Une liste entière peut demander une vingtaine d'appels Shopify (pages de 100 et fiches) : délai plus long que l'affichage ordinaire.
 export const DELAI_LISTE_MS = 30_000;

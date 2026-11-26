@@ -353,9 +353,11 @@ describe('e-mail marketing (lot M1)', () => {
     assert.equal(propre.appels.length, 0);
   });
 
-  it('un POST { raw } sans threadId ; 5xx ambigu jamais réessayé', async () => {
+  it('un POST { raw } sans threadId ; le fil rendu par Gmail est rendu (lot M3, réponses) ; 5xx ambigu jamais réessayé', async () => {
     const ok = fauxFetch([json({ id: 'g9', threadId: 't9' })]);
-    assert.deepEqual(await envoyerMarketing(config(ok.fetch), courrier), { id: 'g9' });
+    assert.deepEqual(await envoyerMarketing(config(ok.fetch), courrier), { id: 'g9', threadId: 't9' });
+    const sansFil = fauxFetch([json({ id: 'g8' })]);
+    assert.deepEqual(await envoyerMarketing(config(sansFil.fetch), courrier), { id: 'g8', threadId: null });
     assert.deepEqual([ok.appels.length, Object.keys(JSON.parse(String(ok.appels[0]!.init.body)) as object)], [1, ['raw']]);
     const ambigu = fauxFetch([json({}, 503), json({ id: 'second' })]);
     await assert.rejects(envoyerMarketing(config(ambigu.fetch), courrier), (e: ErreurGmail) => e.code === 'envoi_ambigu');

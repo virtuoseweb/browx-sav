@@ -7,13 +7,18 @@
 //    module, et compté le quota du jour (en_cours, envoye, simule, echec réservés depuis minuit) ; la ligne passe `en_cours` AVANT tout appel. Une
 //    ligne `en_cours` trop vieille (le job est mort après l'appel) devient `echec` : jamais rejouée seule.
 //  - Désinscription : opposition par empreinte, idempotente (clé primaire, on conflict do nothing).
-import { and, asc, count, desc, eq, inArray, sql } from 'drizzle-orm';
+//  - Lot M3 : fil Gmail de l'envoi réel noté avec l'issue ; réponses de la cliente relevées dans ce fil (un id Gmail par message, jamais son texte),
+//    désinscription demandée en réponse par le chemin de désinscription ; ventes attribuées par jour de Paris, campagne et mode, jour remplacé en entier.
+import { and, asc, count, countDistinct, desc, eq, gte, inArray, isNotNull, lt, max, or, sql, sum } from 'drizzle-orm';
+import type { SQL } from 'drizzle-orm';
 import type { Db } from './db.ts';
 import { hacherDemandeur } from './db.ts';
 import { closEnSql } from './dossiers.ts';
-import { dossiers, journalReglages, parametres } from './schema.ts';
-import { marketingCampagnes, marketingDestinataires, marketingOppositions } from './schema-marketing.ts';
-import type { IssueMarketing, SourceOpposition, StatutCampagneMarketing } from './schema-marketing.ts';
+import { dossiers, fils, journalReglages, parametres } from './schema.ts';
+import { marketingAttributions, marketingAttributionsJours, marketingCampagnes, marketingDestinataires, marketingOppositions, marketingReponses } from './schema-marketing.ts';
+import type { IssueMarketing, ModeAttributionMarketing, SourceOpposition, StatutCampagneMarketing } from './schema-marketing.ts';
+import type { Attribution, EnvoiAttribuable } from '../core/marketing-attribution.ts';
+import { bornesDuJour, jourDeParis, jourPlus } from './ventes-calcul.ts';
 import { exigerAuteur } from './reglages.ts';
 import type { Role } from './reglages.ts';
 import { CLE_JOURNAL_MARKETING, CLES_MARKETING, marketingDeValeurs } from '../core/marketing-reglages.ts';
@@ -245,13 +250,15 @@ export async function reserverProchain(db: Db, maintenant: Date): Promise<Reserv
   });
 }
 
-export type IssueFinale = { issue: 'envoye'; gmailId: string } | { issue: 'simule' } | { issue: 'echec'; detail: string } | { issue: `exclu_${RaisonExclusion}` };
+export type IssueFinale = { issue: 'envoye'; gmailId: string; filId?: string | null } | { issue: 'simule' } | { issue: 'echec'; detail: string } | { issue: `exclu_${RaisonExclusion}` };
 
 // Issue d'une ligne réservée : seulement depuis `en_cours` (une ligne déjà conclue n'est jamais réécrite) ; l'empreinte relue à l'envoi remplace celle
 // de la planification (l'adresse a pu changer).
 export async function noterIssue(db: Pick<Db, 'update'>, id: number, i: IssueFinale, empreinte: string | null, maintenant: Date): Promise<boolean> {
   const r = await db.update(marketingDestinataires).set({
     issue: i.issue, traiteLe: maintenant, empreinte, detail: i.issue === 'echec' ? i.detail : null, gmailId: i.issue === 'envoye' ? i.gmailId : null,
+    // Lot M3 : le fil Gmail de l'envoi (la réponse de la cliente y arrive) ; une forme inattendue n'est pas écrite (la réponse ne sera pas reconnue).
+    filId: i.issue === 'envoye' && typeof i.filId === 'string' && ID_GMAIL.test(i.filId) ? i.filId : null,
   }).where(and(eq(marketingDestinataires.id, id), eq(marketingDestinataires.issue, 'en_cours'))).returning({ id: marketingDestinataires.id });
   return r.length === 1;
 }
@@ -287,4 +294,159 @@ export async function desinscrire(db: Pick<Db, 'select' | 'insert'>, destinatair
   const [d] = await db.select({ e: marketingDestinataires.empreinte }).from(marketingDestinataires).where(eq(marketingDestinataires.id, destinataireId));
   if (d?.e) await db.insert(marketingOppositions).values({ empreinte: d.e, source }).onConflictDoNothing();
   return 'fait';
+}
+
+// --- Réponses d'une cliente à un e-mail de campagne (lot M3, core/marketing-reponses.ts) ---
+const ID_GMAIL = /^[0-9a-zA-Z_-]{1,64}$/;
+export const FILS_A_RELEVER_MAX = 50;
+
+export interface FilARelever { destinataireId: number; campagneId: number; filId: string; envoyeLe: Date; history: string }
+
+// Fils d'e-mails de campagne partis que le passage a lus depuis la dernière relève (historyId du fil, store/schema.ts `fils`, différent de celui
+// noté sur le destinataire) : seule source, aucune liste de la boîte. Le plus ancien d'abord.
+export async function filsARelever(db: Pick<Db, 'select'>, limite = FILS_A_RELEVER_MAX): Promise<FilARelever[]> {
+  const l = await db.select({ destinataireId: marketingDestinataires.id, campagneId: marketingDestinataires.campagneId, filId: marketingDestinataires.filId, envoyeLe: marketingDestinataires.traiteLe, history: fils.historyId })
+    .from(marketingDestinataires).innerJoin(fils, eq(fils.id, marketingDestinataires.filId))
+    .where(and(eq(marketingDestinataires.issue, 'envoye'), isNotNull(fils.historyId), sql`${marketingDestinataires.filReleve} is distinct from ${fils.historyId}`))
+    .orderBy(asc(marketingDestinataires.id)).limit(limite);
+  return l.flatMap((x) => (x.filId === null || x.envoyeLe === null || x.history === null ? [] : [{ ...x, filId: x.filId, envoyeLe: x.envoyeLe, history: x.history }]));
+}
+
+export interface ReponseRelevee { gmailMessage: string; recuLe: Date; desinscription: boolean }
+
+// Réponses d'un fil (un message par ligne, clé primaire : rejouer n'ajoute rien), désinscription par le chemin existant (desinscrire, source `reponse`)
+// pour une réponse nouvelle qui la demande, puis l'historyId relevé. Une transaction : rien n'est noté à moitié.
+export async function noterReponses(db: Db, f: FilARelever, reponses: ReponseRelevee[]): Promise<{ nouvelles: number; desinscriptions: number }> {
+  return db.transaction(async (tx) => {
+    let nouvelles = 0;
+    let desinscriptions = 0;
+    for (const r of reponses) {
+      if (!ID_GMAIL.test(r.gmailMessage)) continue;
+      const n = await tx.insert(marketingReponses).values({ gmailMessage: r.gmailMessage, destinataireId: f.destinataireId, campagneId: f.campagneId, filId: f.filId, recuLe: r.recuLe, desinscription: r.desinscription })
+        .onConflictDoNothing().returning({ id: marketingReponses.gmailMessage });
+      if (n.length === 0) continue;
+      nouvelles++;
+      if (r.desinscription) {
+        await desinscrire(tx, f.destinataireId, 'reponse');
+        desinscriptions++;
+      }
+    }
+    await tx.update(marketingDestinataires).set({ filReleve: f.history }).where(eq(marketingDestinataires.id, f.destinataireId));
+    return { nouvelles, desinscriptions };
+  });
+}
+
+export interface ComptesReponses { clientes: number; messages: number; desinscriptions: number }
+
+// Par campagne : clientes qui ont répondu, messages reçus, clientes désinscrites par une réponse (jamais qui).
+export async function reponsesParCampagne(db: Pick<Db, 'select'>, ids: number[]): Promise<Map<number, ComptesReponses>> {
+  const r = new Map<number, ComptesReponses>();
+  if (ids.length === 0) return r;
+  const l = await db.select({
+    campagneId: marketingReponses.campagneId, clientes: countDistinct(marketingReponses.destinataireId), messages: count(),
+    desinscriptions: sql<number>`count(distinct ${marketingReponses.destinataireId}) filter (where ${marketingReponses.desinscription})`.mapWith(Number),
+  }).from(marketingReponses).where(inArray(marketingReponses.campagneId, ids)).groupBy(marketingReponses.campagneId);
+  for (const x of l) r.set(x.campagneId, { clientes: x.clientes, messages: x.messages, desinscriptions: x.desinscriptions });
+  return r;
+}
+
+export interface MarqueReponse { campagneId: number; intitule: string; filId: string; recuLe: Date; desinscription: boolean }
+
+// Marques « réponse à la campagne » d'une demande (ses fils) ou d'une cliente (empreinte de son adresse, ou identifiant Shopify) : la dernière réponse par
+// fil et campagne, désinscription si l'une d'elles l'a demandée. Aucune donnée de cliente : un intitulé de campagne, une date, un booléen.
+async function marques(db: Pick<Db, 'select'>, filtre: SQL): Promise<MarqueReponse[]> {
+  const l = await db.select({
+    campagneId: marketingReponses.campagneId, intitule: marketingCampagnes.intitule, filId: marketingReponses.filId,
+    recuLe: max(marketingReponses.recuLe), desinscription: sql<boolean>`bool_or(${marketingReponses.desinscription})`,
+  }).from(marketingReponses)
+    .innerJoin(marketingCampagnes, eq(marketingCampagnes.id, marketingReponses.campagneId))
+    .innerJoin(marketingDestinataires, eq(marketingDestinataires.id, marketingReponses.destinataireId))
+    .where(filtre)
+    .groupBy(marketingReponses.campagneId, marketingCampagnes.intitule, marketingReponses.filId)
+    .orderBy(desc(max(marketingReponses.recuLe)));
+  return l.flatMap((x) => (x.recuLe === null ? [] : [{ ...x, recuLe: x.recuLe, desinscription: x.desinscription === true }]));
+}
+
+export async function marquesDesFils(db: Pick<Db, 'select'>, filIds: string[]): Promise<MarqueReponse[]> {
+  return filIds.length === 0 ? [] : marques(db, inArray(marketingReponses.filId, filIds));
+}
+
+export async function marquesDeLaCliente(db: Pick<Db, 'select'>, c: { empreintes?: string[]; clientShopify?: string | null }): Promise<MarqueReponse[]> {
+  const conditions = [
+    ...(c.empreintes !== undefined && c.empreintes.length > 0 ? [inArray(marketingDestinataires.empreinte, c.empreintes)] : []),
+    ...(c.clientShopify != null && /^[1-9]\d{0,19}$/.test(c.clientShopify) ? [eq(marketingDestinataires.clientShopify, c.clientShopify)] : []),
+  ];
+  return conditions.length === 0 ? [] : marques(db, or(...conditions)!);
+}
+
+// --- Ventes attribuées (lot M3, core/marketing-attribution.ts) ---
+export const JOURS_ATTRIBUTION_PAR_EXECUTION = 10;
+const JOUR_MS = 86_400_000;
+
+// Jours de Paris à relire dans Shopify : chaque jour d'envoi (réel ou simulé) et les N jours qui suivent, jusqu'à aujourd'hui, sauf ceux déjà relus après la
+// fin de leur fenêtre (lu_le ≥ fin du jour + N jours : plus rien ne peut y changer, hors un remboursement tardif, limite dite). Les plus anciens d'abord.
+export async function joursAAttribuer(db: Pick<Db, 'select' | 'selectDistinct'>, maintenant: Date, fenetreJours: number, plafond = JOURS_ATTRIBUTION_PAR_EXECUTION): Promise<{ jours: string[]; restants: number }> {
+  const envois = await db.selectDistinct({ jour: sql<string>`to_char(${marketingDestinataires.traiteLe} at time zone 'Europe/Paris', 'YYYY-MM-DD')` })
+    .from(marketingDestinataires).where(and(inArray(marketingDestinataires.issue, ['envoye', 'simule']), isNotNull(marketingDestinataires.traiteLe)));
+  const aujourdhui = jourDeParis(maintenant);
+  const voulus = new Set<string>();
+  for (const { jour } of envois) for (let i = 0, j = jour; i <= fenetreJours && j <= aujourdhui; i++, j = jourPlus(j, 1)) voulus.add(j);
+  if (voulus.size === 0) return { jours: [], restants: 0 };
+  const lus = new Map((await db.select({ jour: marketingAttributionsJours.jour, luLe: marketingAttributionsJours.luLe }).from(marketingAttributionsJours)
+    .where(inArray(marketingAttributionsJours.jour, [...voulus]))).map((x) => [x.jour, x.luLe]));
+  const aLire = [...voulus].filter((j) => {
+    const lu = lus.get(j);
+    return lu === undefined || lu.getTime() < bornesDuJour(j).fin.getTime() + fenetreJours * JOUR_MS;
+  }).sort();
+  return { jours: aLire.slice(0, plafond), restants: Math.max(0, aLire.length - plafond) };
+}
+
+// Envois réels et simulés aux clientes données, dans [debut − N jours, fin[ : les seuls qui peuvent gagner une commande du jour.
+export async function envoisPourAttribution(db: Pick<Db, 'select'>, clients: string[], debut: Date, fin: Date, fenetreJours: number): Promise<EnvoiAttribuable[]> {
+  if (clients.length === 0) return [];
+  const l = await db.select({ campagneId: marketingDestinataires.campagneId, client: marketingDestinataires.clientShopify, le: marketingDestinataires.traiteLe, issue: marketingDestinataires.issue })
+    .from(marketingDestinataires).where(and(
+      inArray(marketingDestinataires.issue, ['envoye', 'simule']), inArray(marketingDestinataires.clientShopify, [...new Set(clients)]),
+      gte(marketingDestinataires.traiteLe, new Date(debut.getTime() - fenetreJours * JOUR_MS)), lt(marketingDestinataires.traiteLe, fin),
+    ));
+  return l.flatMap((x) => (x.le === null ? [] : [{ campagneId: x.campagneId, client: x.client, le: x.le, mode: (x.issue === 'envoye' ? 'reel' : 'ombre') as ModeAttributionMarketing }]));
+}
+
+// Le jour est REMPLACÉ en entier (calcul idempotent) et marqué relu, dans une transaction, sous un verrou propre à l'attribution (deux exécutions à la fois).
+export async function remplacerJourAttribue(db: Db, jour: string, attributions: Attribution[], maintenant: Date, fenetreJours: number): Promise<void> {
+  await db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext('browx-sav:marketing:attribution'))`);
+    await tx.delete(marketingAttributions).where(eq(marketingAttributions.jour, jour));
+    if (attributions.length > 0) {
+      await tx.insert(marketingAttributions).values(attributions.map((a) => ({ jour, campagneId: a.campagneId, mode: a.mode, commandes: a.commandes, centimes: a.centimes, sansMontant: a.sansMontant, devise: a.devise })));
+    }
+    await tx.insert(marketingAttributionsJours).values({ jour, luLe: maintenant, fenetreJours })
+      .onConflictDoUpdate({ target: marketingAttributionsJours.jour, set: { luLe: maintenant, fenetreJours } });
+  });
+}
+
+export interface VentesAttribuees { commandes: number; centimes: number; sansMontant: number; devise: string | null }
+
+// Par campagne et par mode : sommes des jours relus. Absente : aucune commande attribuée (ou jours pas encore relus).
+export async function ventesParCampagne(db: Pick<Db, 'select'>, ids: number[]): Promise<Map<number, Partial<Record<ModeAttributionMarketing, VentesAttribuees>>>> {
+  const r = new Map<number, Partial<Record<ModeAttributionMarketing, VentesAttribuees>>>();
+  if (ids.length === 0) return r;
+  const l = await db.select({
+    campagneId: marketingAttributions.campagneId, mode: marketingAttributions.mode, commandes: sum(marketingAttributions.commandes).mapWith(Number),
+    centimes: sum(marketingAttributions.centimes).mapWith(Number), sansMontant: sum(marketingAttributions.sansMontant).mapWith(Number),
+    devises: sql<number>`count(distinct ${marketingAttributions.devise})`.mapWith(Number), devise: max(marketingAttributions.devise),
+  }).from(marketingAttributions).where(inArray(marketingAttributions.campagneId, ids)).groupBy(marketingAttributions.campagneId, marketingAttributions.mode);
+  for (const x of l) {
+    const c = r.get(x.campagneId) ?? {};
+    // Deux devises sur les jours (jamais attendu d'une boutique d'une devise) : le montant n'est pas sommé, toutes les commandes passent « sans montant ».
+    c[x.mode] = x.devises > 1 ? { commandes: x.commandes, centimes: 0, sansMontant: x.commandes, devise: null } : { commandes: x.commandes, centimes: x.centimes, sansMontant: x.sansMontant, devise: x.devise };
+    r.set(x.campagneId, c);
+  }
+  return r;
+}
+
+// Dernière relecture d'un jour dans Shopify (toutes campagnes) : « calculé le ». null : jamais.
+export async function derniereAttribution(db: Pick<Db, 'select'>): Promise<Date | null> {
+  const [l] = await db.select({ le: max(marketingAttributionsJours.luLe) }).from(marketingAttributionsJours);
+  return l?.le ?? null;
 }

@@ -3346,4 +3346,4 @@ export function diffusionReelle(db: Db, acces: AccesDiffusion | null): { depot: 
 // Module Marketing (lot M1, 2026-11-24) : seul passage vers l'envoi d'un e-mail marketing (le module d'envoi n'est importé que par ce fichier,
 // connectors/gmail-envoi.test.ts). Appelé par jobs/marketing.ts seulement, une fois la ligne réservée `en_cours` ; jamais réessayé ici.
 export type { ConfigEnvoi, CourrierMarketing };
-export const expedierMarketing = (c: ConfigEnvoi, d: CourrierMarketing): Promise<{ id: string }> => envoyerMarketing(c, d);
+export const expedierMarketing = (c: ConfigEnvoi, d: CourrierMarketing): Promise<{ id: string; threadId: string | null }> => envoyerMarketing(c, d);

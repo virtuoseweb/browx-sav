@@ -5,6 +5,25 @@
 - [x] `VOIEC-JUGE-PARTIE-1126` : fait, en ombre seulement. Un refus du juge qui ne porte que `repond_partie` relance UNE seconde écriture (code du juge dans `<regles_refusees>`), le juge relit et garde le dernier mot ; tout autre code du juge reste un refus sans relance. Consigne de seconde écriture complétée pour les codes `commercial`, `offert`, `geste`, `avoir` (mots interdits hors marqueur ; les gardes de code sont inchangées).
 - [ ] `VOIEC-JUGE-PARTIE-REJEU` : au quatorzième rejeu, lire `redaction_seconde_ecriture_apres_juge_refus`, `redaction_seconde_ecriture_ok` et les issues `commercial` et `filtre:commercial` (ref13 : 8 refus du juge dont 7 `repond_partie` seul, 7 refus commerciaux).
 
+## Marketing M3 : ventes attribuées et réponses aux campagnes (2026-11-26)
+
+- [x] `MARKETING-M3-VENTES-ATTRIBUEES` : fait. Règle pure `core/marketing-attribution.ts`, migration 0073, réglage `marketing_attribution_jours` (défaut 7),
+  calcul jour par jour dans `jobs/marketing.ts` (lecture `commandesDuJour`, sommes seules en base), écrans liste et fiche de campagne, réel et ombre séparés.
+- [x] `MARKETING-REPONSES-SAV` : fait. Fil Gmail de l'envoi noté, réponses relevées hors du routeur, marque sur la demande et la fiche cliente, désinscription
+  « STOP » en réponse par le chemin local existant (source `reponse`).
+- [ ] `MARKETING-M3-DEFAUTS-A-CONFIRMER` : fenêtre de 7 jours, dernière campagne reçue gagnante, annulées et intégralement remboursées exclues, chiffre = total moins
+  remboursements : à confirmer par Brow.X.
+- [ ] `MARKETING-ENVOI-VU-COMME-EQUIPE` : dans `jobs/entree.ts`, l'e-mail de campagne parti dans le fil est lu comme un message de l'équipe ; la réponse de la cliente
+  à une campagne risque d'être traitée comme une conversation reprise (fil humain). Non touché (routeur) ; à mesurer en ombre puis à trancher.
+- [ ] `MARKETING-REPONSES-ENTETES` : la reconnaissance passe par le fil Gmail seul ; `In-Reply-To` et `References` ne sont pas lus (`ENTETES_UTILES` de
+  `connectors/gmail.ts`, fichier de la version du routeur). Une réponse dans un nouveau fil n'est pas reconnue.
+- [ ] `MARKETING-REPONSES-DEPEND-PASSAGE` : une réponse n'est relevée que si le passage a vu son fil (`fils.history_id`) et que le job Marketing tourne (lancé à la
+  main) ; les e-mails simulés n'ont pas de fil.
+- [ ] `MARKETING-M3-INVITES` : les commandes sans compte client (achat invité) ne sont jamais attribuées.
+- [ ] `MARKETING-M3-REMBOURSEMENT-TARDIF` : un jour relu après la fin de sa fenêtre est figé ; un remboursement plus tardif n'est plus soustrait.
+- [ ] `MARKETING-M3-NOM-EQUIPE` : les pages de l'équipe disent « e-mail marketing » (le mot « campagne » leur est interdit) ; l'intitulé de la campagne, écrit
+  par l'administration, s'affiche tel quel et pourrait contenir un mot interdit.
+
 ## Plafond et activation des modèles appris (VOIEC-APPRIS-PLAFOND-1124, douzième rejeu, 2026-11-24)
 
 - [x] `VOIEC-APPRIS-PLAFOND-1124` : fait, en ombre seulement. Au plafond par sujet, la réponse acceptée est rattachée au modèle non coupé le plus proche de la même classe (`redaction_naissance_renforcer_plafond`) ; les brouillons à marqueurs se regroupent (un marqueur = un mot) ; une correction sans marqueur fait passer un modèle né inactif en observation. Ferme `VOIEC-APPRIS-ACTIVATION`, `VOIEC-APPRIS-ETAT-DEPOT` et `APPRIS-PERSONNALISE-ACTIVATION`.
@@ -29,8 +48,6 @@
 - [ ] `MARKETING-M1-BASE` : ajouter à `scripts/tests-base-ci.sh` les planchers `jobs/marketing.test.ts` 16, `application/lib/desinscription.spec.ts` 5, `store/reglages.test.ts` 56 ; `MIN_TOTAL` 2223 (= 2201 + 22). Suite complète rejouée sur base locale avec ces lignes (copie du script) : 129 fichiers, 2223 passés, code 0 ; reste à poser les lignes dans le script.
 - [ ] `MARKETING-M1-SHOPIFY-REEL` : les listes ne sont pas prouvées contre l'API réelle (lecture de `emailMarketingConsent` jamais faite en direct ; environ 20 appels par liste) ; une lecture réelle avant la première campagne.
 - [ ] `MARKETING-M1-DECISIONS` : à trancher avec Brow.X : désinscription écrite dans Shopify ou locale seulement ; quota consommé par l'ombre ; `{prenom}` retiré quand le prénom est inconnu ou douteux (« Bonjour, ») ; plafond de 900 destinataires par campagne ; rythme du workflow (cron) ; définition de « nouvelles clientes du mois » (lot M2 : première commande dans les 30 jours, à confirmer).
-- [ ] `MARKETING-M3-VENTES-ATTRIBUEES` : ventes attribuées à une campagne (commande après envoi), non construit.
-- [ ] `MARKETING-REPONSES-SAV` : une réponse de cliente à un e-mail marketing arrive dans la boîte SAV ; le routeur ne la reconnaît pas encore comme telle.
 
 ## Normalisation et ouvertures de la voie C (VOIEC-OUVERTURES-1124, onzième rejeu, 2026-11-24)
 

@@ -3,6 +3,9 @@
 // Preuves : quota du jour sous deux exécutions concurrentes (deux connexions), exclusions une par une, fréquence, mode ombre sans appel Gmail,
 // arrêt d'urgence, module coupé, jamais deux envois à la même cliente, issue inconnue jamais rejouée, refus passager rendu en attente,
 // planification (droits, case, nombre), désinscription idempotente.
+// Lot M3 : fil Gmail de l'envoi noté, réponses de la cliente relevées dans ce fil (Gmail doublé), désinscription « STOP » en réponse par le chemin existant,
+// idempotence, ombre sans fil ni lecture ; ventes attribuées jour par jour (Shopify doublé : commandes d'un jour fictives), réel et ombre séparés, jour
+// remplacé (jamais compté deux fois), lecture partielle sans écriture, jours figés après leur fenêtre.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { after, before, beforeEach, describe, it } from 'node:test';
@@ -11,14 +14,18 @@ import { executerMarketing } from './marketing.ts';
 import type { DependancesMarketing } from './marketing.ts';
 import type { CourrierMarketing } from './actions.ts';
 import { ErreurGmail } from '../connectors/gmail.ts';
+import type { FilGmail, MessageGmail } from '../connectors/gmail.ts';
+import type { CommandeDuJour } from '../connectors/shopify.ts';
 import type { DestinataireLu, LectureListe } from '../connectors/shopify-marketing.ts';
 import { idDuJeton, jetonDesinscription } from '../core/marketing.ts';
 import { hacherDemandeur, ouvrir } from '../store/db.ts';
 import type { Db } from '../store/db.ts';
 import { appliquerMigrations } from '../store/migrer.ts';
-import { arreter, calculerApercu, creerBrouillon, desinscrire, planifier, utilisesDuJour } from '../store/marketing.ts';
-import { dossiers, parametres } from '../store/schema.ts';
-import { marketingCampagnes, marketingDestinataires, marketingOppositions } from '../store/schema-marketing.ts';
+import { arreter, calculerApercu, creerBrouillon, desinscrire, joursAAttribuer, marquesDeLaCliente, marquesDesFils, planifier, reponsesParCampagne, utilisesDuJour, ventesParCampagne } from '../store/marketing.ts';
+import { dossiers, fils, parametres } from '../store/schema.ts';
+import { marketingAttributionsJours, marketingCampagnes, marketingDestinataires, marketingOppositions, marketingReponses } from '../store/schema-marketing.ts';
+import { jourDeParis } from '../store/ventes-calcul.ts';
+import { corpsAvecPied } from '../core/marketing.ts';
 
 const CLE_ESSAI = 'cle-de-hachage-du-test-marketing-0123456789';
 const BOITE = 'sav@browx.example';
@@ -44,7 +51,8 @@ describe('module Marketing sur Postgres réel jetable', { skip: URL_BASE === und
     await b.fermer();
   });
   beforeEach(async () => {
-    await db.execute(sql`truncate marketing_destinataires, marketing_campagnes, marketing_oppositions restart identity cascade`);
+    await db.execute(sql`truncate marketing_destinataires, marketing_campagnes, marketing_oppositions, marketing_attributions_jours restart identity cascade`);
+    await db.execute(sql`delete from fils where id like 'm3%'`);
     await db.execute(sql`delete from dossiers_fils`);
     await db.execute(sql`delete from dossiers`);
     await db.execute(sql`delete from parametres where cle like 'marketing_%' or cle = 'interrupteur_arret'`);
@@ -66,14 +74,28 @@ describe('module Marketing sur Postgres réel jetable', { skip: URL_BASE === und
     return c.id;
   }
 
-  function dependances(fiches: DestinataireLu[], o: { envoyer?: (c: CourrierMarketing) => Promise<{ id: string }>; url?: string | null } = {}) {
+  function dependances(fiches: DestinataireLu[], o: {
+    envoyer?: (c: CourrierMarketing) => Promise<{ id: string; threadId?: string | null }>; url?: string | null;
+    lireFil?: (id: string) => Promise<FilGmail>; lireJour?: (debut: Date, fin: Date) => Promise<{ commandes: CommandeDuJour[]; complet: boolean }>; maintenant?: () => Date;
+  } = {}) {
     const envois: CourrierMarketing[] = [];
     const lus: string[] = [];
+    const filsLus: string[] = [];
+    const joursLus: Date[] = [];
     const parId = new Map(fiches.map((f) => [f.id, f]));
     const d: DependancesMarketing = {
       boite: BOITE,
       urlPublique: o.url === undefined ? URL_PUBLIQUE : o.url,
-      maintenant: () => new Date(),
+      maintenant: o.maintenant ?? (() => new Date()),
+      lireFil: async (id) => {
+        filsLus.push(id);
+        if (o.lireFil === undefined) throw new Error('Gmail ne doit pas être lu dans ce test');
+        return o.lireFil(id);
+      },
+      lireJour: async (debut, fin) => {
+        joursLus.push(debut);
+        return o.lireJour === undefined ? { commandes: [], complet: true } : o.lireJour(debut, fin);
+      },
       lire: async (ids) => {
         lus.push(...ids);
         return new Map(ids.flatMap((id) => (parId.has(id) ? [[id, parId.get(id)!] as const] : [])));
@@ -83,7 +105,7 @@ describe('module Marketing sur Postgres réel jetable', { skip: URL_BASE === und
         return { id: `g${envois.length}` };
       }),
     };
-    return { d, envois, lus };
+    return { d, envois, lus, filsLus, joursLus };
   }
   const issues = async (): Promise<Record<string, number>> => {
     const l = await db.execute(sql`select issue, count(*)::int as n from marketing_destinataires group by issue`) as unknown as { issue: string; n: number }[];
@@ -333,6 +355,157 @@ describe('module Marketing sur Postgres réel jetable', { skip: URL_BASE === und
     const [c] = await db.select().from(marketingCampagnes);
     assert.equal(c!.statut, 'terminee');
   });
+
+  // --- Lot M3 : réponses de campagne et ventes attribuées ---
+  const mail = (id: string, de: string, date: number, texte: string, o: Partial<MessageGmail> = {}): MessageGmail => ({
+    id, labelIds: de === BOITE ? ['SENT'] : ['INBOX'], date, entetes: {}, de: { nom: '', adresse: de }, repondreA: null, a: [], objet: 'Re: Nouveautés', texte, piecesJointes: false, ...o,
+  });
+  const cite = (t: string): string => t.split('\n').map((l) => `> ${l}`).join('\n');
+  const NOTRE = corpsAvecPied('Bonjour Camille,\nVoici nos nouveautés.', `${URL_PUBLIQUE}/desinscription/1.x`);
+  // Le passage a lu le fil : sa ligne `fils` porte l'historyId de la lecture (store/db.ts ecrireEtatFil), seule source de la relève.
+  const passageLit = async (id: string, history: string) => {
+    await db.insert(fils).values({ id, etat: 'HUMAIN', historyId: history }).onConflictDoUpdate({ target: fils.id, set: { historyId: history } });
+  };
+  const commandeDuJour = (client: number | null, creeeLe: Date, o: Partial<CommandeDuJour> = {}): CommandeDuJour => ({
+    creeeLe: creeeLe.toISOString(), annuleeLe: null, total: { montant: '100.00', devise: 'EUR' }, rembourse: '0.00', remises: null, port: null, taxe: null, taxesIncluses: true,
+    nom: '#15400', clientId: client === null ? null : `gid://shopify/Customer/${client}`, lignes: [], ...o,
+  });
+
+  it('M3 réponses : fil de l\'envoi noté ; réponse relevée une fois, comptée et marquée ; « STOP » désinscrit par le chemin existant ; rien à relire sans changement', async () => {
+    await regler({ marketing_actif: 'oui', marketing_envoi: 'envoi' });
+    const fiches = [fiche(1), fiche(2)];
+    const campagne = await campagnePlanifiee(fiches);
+    let n = 0;
+    const x = dependances(fiches, {
+      envoyer: async () => {
+        n++;
+        return { id: `g${n}`, threadId: `m3fil${n}` };
+      },
+    });
+    await executerMarketing(db, x.d);
+    const dest = await db.select().from(marketingDestinataires).orderBy(marketingDestinataires.id);
+    assert.deepEqual(dest.map((l) => [l.issue, l.filId, l.filReleve]), [['envoye', 'm3fil1', null], ['envoye', 'm3fil2', null]]);
+    assert.equal(x.filsLus.length, 0, 'aucun fil vu par le passage : Gmail n\'est pas lu');
+    const envoyeLe = dest[0]!.traiteLe!.getTime();
+    // Le passage a lu les deux fils (la cliente a répondu). Fil 1 : une vraie réponse qui cite notre e-mail (et son pied), une absence automatique.
+    // Fil 2 : « STOP » au-dessus de la citation.
+    await passageLit('m3fil1', '100');
+    await passageLit('m3fil2', '200');
+    const contenus: Record<string, MessageGmail[]> = {
+      m3fil1: [
+        mail('g1', BOITE, envoyeLe - 1000, NOTRE),
+        mail('r1', adresse(1), envoyeLe + 60_000, `Merci, je commande demain.\n\nLe mar. 10 nov. 2026 à 10:00, Brow.X <${BOITE}> a écrit :\n${cite(NOTRE)}`),
+        mail('auto1', adresse(1), envoyeLe + 61_000, 'Je suis absente jusqu’au 20.', { entetes: { 'auto-submitted': 'auto-replied' } }),
+      ],
+      m3fil2: [mail('g2', BOITE, envoyeLe - 1000, NOTRE), mail('r2', adresse(2), envoyeLe + 120_000, `STOP\n\n${cite(NOTRE)}`)],
+    };
+    const y = dependances(fiches, { lireFil: async (id) => ({ id, messages: contenus[id]!, historyId: id === 'm3fil1' ? '100' : '200' }) });
+    const r = await executerMarketing(db, y.d);
+    assert.deepEqual(r.reponses, { fils: 2, nouvelles: 2, desinscriptions: 1, erreur: null });
+    assert.deepEqual((await db.select().from(marketingReponses).orderBy(marketingReponses.gmailMessage)).map((l) => [l.gmailMessage, l.filId, l.desinscription]),
+      [['r1', 'm3fil1', false], ['r2', 'm3fil2', true]]);
+    assert.deepEqual((await db.select().from(marketingOppositions)).map((l) => [l.empreinte, l.source]), [[hacherDemandeur(adresse(2)), 'reponse']]);
+    assert.deepEqual((await reponsesParCampagne(db, [campagne])).get(campagne), { clientes: 2, messages: 2, desinscriptions: 1 });
+    const marques = await marquesDesFils(db, ['m3fil2', 'autre']);
+    assert.deepEqual(marques.map((m) => [m.campagneId, m.intitule, m.filId, m.desinscription]), [[campagne, 'Printemps', 'm3fil2', true]]);
+    assert.deepEqual((await marquesDeLaCliente(db, { clientShopify: '1001' })).map((m) => m.filId), ['m3fil1']);
+    assert.deepEqual((await marquesDeLaCliente(db, { empreintes: [hacherDemandeur(adresse(2))!] })).map((m) => m.filId), ['m3fil2']);
+    // Le traitement SAV du fil n'est pas touché : l'état écrit par le passage reste le sien.
+    assert.deepEqual((await db.select({ etat: fils.etat }).from(fils).where(sql`${fils.id} like 'm3%'`)).map((l) => l.etat), ['HUMAIN', 'HUMAIN']);
+    // Rejouer sans que le passage ait relu un fil : aucun appel à Gmail, rien de nouveau.
+    const z = dependances(fiches, { lireFil: async () => { throw new Error('rien à relire'); } });
+    assert.deepEqual((await executerMarketing(db, z.d)).reponses, { fils: 0, nouvelles: 0, desinscriptions: 0, erreur: null });
+    assert.equal(z.filsLus.length, 0);
+    // Le passage relit le fil 2 (nouveau message de la cliente, « stop » encore) : seule la réponse nouvelle est notée, l'opposition reste unique.
+    await passageLit('m3fil2', '201');
+    contenus.m3fil2!.push(mail('r3', adresse(2), envoyeLe + 3_600_000, 'stop'));
+    const w = dependances(fiches, { lireFil: async (id) => ({ id, messages: contenus[id]!, historyId: '201' }) });
+    assert.deepEqual((await executerMarketing(db, w.d)).reponses, { fils: 1, nouvelles: 1, desinscriptions: 1, erreur: null });
+    assert.deepEqual(w.filsLus, ['m3fil2']);
+    assert.equal((await db.select().from(marketingOppositions)).length, 1, 'désinscription idempotente');
+    assert.deepEqual((await reponsesParCampagne(db, [campagne])).get(campagne), { clientes: 2, messages: 3, desinscriptions: 1 });
+  });
+
+  it('M3 réponses : Gmail indisponible, rien n\'est noté et le fil est relu ensuite ; ombre : aucun fil, aucune lecture ; module coupé : étape absente', async () => {
+    await regler({ marketing_actif: 'oui', marketing_envoi: 'envoi' });
+    await campagnePlanifiee([fiche(1)]);
+    await executerMarketing(db, dependances([fiche(1)], { envoyer: async () => ({ id: 'g1', threadId: 'm3fil9' }) }).d);
+    await passageLit('m3fil9', '900');
+    const x = dependances([fiche(1)], { lireFil: async () => { throw new ErreurGmail(503, 'Gmail HTTP 503', 'backendError'); } });
+    assert.deepEqual((await executerMarketing(db, x.d)).reponses, { fils: 0, nouvelles: 0, desinscriptions: 0, erreur: 'gmail_indisponible' });
+    assert.equal((await db.select().from(marketingReponses)).length, 0);
+    const [d1] = await db.select().from(marketingDestinataires);
+    assert.equal(d1!.filReleve, null, 'non relevé : relu à l\'exécution suivante');
+    // Envoi rendu sans fil (Gmail ne l'a pas donné) : rien à relier, jamais un fil inventé.
+    await regler({ marketing_envoi: 'ombre' });
+    await campagnePlanifiee([fiche(3)]);
+    const o = dependances([fiche(3)], { envoyer: async () => { throw new Error('ombre'); }, lireFil: async () => { throw new Error('jamais en ombre'); } });
+    await executerMarketing(db, o.d);
+    const simules = await db.select().from(marketingDestinataires).where(sql`${marketingDestinataires.issue} = 'simule'`);
+    assert.deepEqual(simules.map((l) => l.filId), [null]);
+    await regler({ marketing_actif: 'non' });
+    const c = await executerMarketing(db, dependances([fiche(1)]).d);
+    assert.deepEqual([c.reponses, c.ventes], [null, null]);
+  });
+
+  it('M3 ventes : commande après l\'envoi attribuée (réel et ombre à part), annulée, remboursée et autre cliente exclues ; jour remplacé, jamais compté deux fois', async () => {
+    await regler({ marketing_actif: 'oui', marketing_envoi: 'envoi' });
+    const reelle = await campagnePlanifiee([fiche(1), fiche(2)]);
+    await executerMarketing(db, dependances([fiche(1), fiche(2)]).d);
+    await regler({ marketing_envoi: 'ombre' });
+    const simulee = await campagnePlanifiee([fiche(3)]);
+    const apres = new Date(Date.now() + 60_000);
+    const avant = new Date(Date.now() - 3_600_000);
+    const commandes = [
+      commandeDuJour(1001, apres, { total: { montant: '120.50', devise: 'EUR' }, rembourse: '20.50' }), // réelle : 100,00 € attribués
+      commandeDuJour(1001, apres, { rembourse: '100.00' }), // intégralement remboursée
+      commandeDuJour(1002, apres, { annuleeLe: apres.toISOString() }), // annulée
+      commandeDuJour(1002, avant), // passée avant l'envoi
+      commandeDuJour(1003, apres, { total: { montant: '45.00', devise: 'EUR' } }), // cliente de la campagne simulée : ombre
+      commandeDuJour(1009, apres), // pas destinataire
+      commandeDuJour(null, apres), // sans compte
+    ];
+    const x = dependances([fiche(3)], { envoyer: async () => { throw new Error('ombre'); }, lireJour: async () => ({ commandes, complet: true }) });
+    const r = await executerMarketing(db, x.d);
+    assert.deepEqual(r.ventes, { jours: 1, restants: 0, erreur: null });
+    assert.deepEqual(x.joursLus.map((d) => jourDeParis(d)), [jourDeParis(new Date())]);
+    const v = await ventesParCampagne(db, [reelle, simulee]);
+    assert.deepEqual(v.get(reelle), { reel: { commandes: 1, centimes: 10_000, sansMontant: 0, devise: 'EUR' } });
+    assert.deepEqual(v.get(simulee), { ombre: { commandes: 1, centimes: 4_500, sansMontant: 0, devise: 'EUR' } });
+    // Rejouer le même jour (pas encore figé) : relu et remplacé, les sommes ne doublent pas.
+    const y = dependances([], { lireJour: async () => ({ commandes, complet: true }) });
+    await executerMarketing(db, y.d);
+    assert.equal(y.joursLus.length, 1);
+    assert.deepEqual((await ventesParCampagne(db, [reelle])).get(reelle)?.reel?.commandes, 1);
+    // Lecture partielle : rien n'est écrit pour ce jour, l'erreur est dite, l'agrégat précédent reste.
+    const z = dependances([], { lireJour: async () => ({ commandes: [], complet: false }) });
+    assert.deepEqual((await executerMarketing(db, z.d)).ventes, { jours: 0, restants: 1, erreur: 'lecture_partielle' });
+    assert.deepEqual((await ventesParCampagne(db, [reelle])).get(reelle)?.reel?.centimes, 10_000);
+    // Shopify indisponible : même chose.
+    const s = dependances([], { lireJour: async () => { throw new Error('Shopify HTTP 503'); } });
+    assert.equal((await executerMarketing(db, s.d)).ventes?.erreur, 'shopify_indisponible');
+  });
+
+  it('M3 ventes : jours d\'envoi et fenêtre réglée, chaque jour lu jusqu\'à la fin de sa fenêtre puis figé ; ventes en ombre seulement pour une campagne simulée', async () => {
+    await regler({ marketing_actif: 'oui', marketing_attribution_jours: '3' });
+    await campagnePlanifiee([fiche(1)]);
+    await executerMarketing(db, dependances([fiche(1)], { envoyer: async () => { throw new Error('ombre'); } }).d);
+    const aujourdhui = jourDeParis(new Date());
+    // Huit jours plus tard : le jour d'envoi et les trois suivants (fenêtre de 3 jours), rien au-delà ; chacun est relu après la fin de sa fenêtre.
+    const plusTard = new Date(Date.now() + 8 * 86_400_000);
+    assert.equal((await joursAAttribuer(db, plusTard, 3)).jours.length, 4);
+    assert.equal((await joursAAttribuer(db, plusTard, 3)).jours[0], aujourdhui);
+    const x = dependances([], { maintenant: () => plusTard });
+    assert.deepEqual((await executerMarketing(db, x.d)).ventes, { jours: 4, restants: 0, erreur: null });
+    assert.equal(x.joursLus.length, 4);
+    // Tous relus après la fin de leur fenêtre : figés, plus aucune lecture.
+    const y = dependances([], { maintenant: () => plusTard });
+    assert.deepEqual((await executerMarketing(db, y.d)).ventes, { jours: 0, restants: 0, erreur: null });
+    assert.equal(y.joursLus.length, 0);
+    assert.deepEqual((await db.select({ f: marketingAttributionsJours.fenetreJours }).from(marketingAttributionsJours)).map((l) => l.f), [3, 3, 3, 3]);
+    assert.deepEqual(await ventesParCampagne(db, [1]), new Map(), 'aucune commande : aucune ligne, jamais un faux zéro écrit');
+  });
+
 
   it('désinscription : jeton bien signé, opposition écrite une fois (rejouer ne change rien) ; jeton falsifié refusé avant la base', async () => {
     await campagnePlanifiee([fiche(1)]);

@@ -35,7 +35,8 @@ describe('migration 0071 : module Marketing', () => {
     assert.deepEqual(listeSql('marketing_campagnes_liste'), [...CODES_LISTES_MARKETING]);
     assert.deepEqual(listeSql('marketing_campagnes_liste'), [...CODES_LISTES]);
     assert.deepEqual(listeSql('marketing_campagnes_statut'), [...STATUTS_CAMPAGNE_MARKETING]);
-    assert.deepEqual(listeSql('marketing_oppositions_source'), [...SOURCES_OPPOSITION]);
+    // Liste de la 0071 telle qu'écrite ; la 0073 l'élargit de « reponse » (store/migration-0073.test.ts compare la sienne au schéma).
+    assert.deepEqual(listeSql('marketing_oppositions_source'), SOURCES_OPPOSITION.filter((s) => s !== 'reponse'));
   });
   it('journal : idx 71, juste après la 0070, `when` au-dessus de toutes les entrées d\'avant, retour arrière nommé', () => {
     const i = JOURNAL.findIndex((x) => x.tag === '0071_marketing');

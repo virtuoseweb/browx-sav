@@ -501,8 +501,9 @@ function FaitParLeService({ x }: { x: DonneesDemande }) {
 // `enquete` et `demander` : blocs du lot D1 (enquete-verifiee.tsx), construits par la page ; null : rien de rendu. `autres` : ses autres demandes (autres-demandes.tsx).
 // `validation` : fiche de validation d'une réclamation Futurlog (components/fiche-validation.tsx, construite par la page), sous la conversation.
 // `remboursement` : fiches de feu vert du remboursement de la demande (components/fiche-remboursement.tsx, construites par la page), sous la fiche de validation.
-export function VueEquipe({ x, enquete = null, demander = null, autres = null, service = null, validation = null, remboursement = null }: {
-  x: DonneesDemande; enquete?: ReactNode; demander?: ReactNode; autres?: ReactNode; service?: ReactNode; validation?: ReactNode; remboursement?: ReactNode;
+// `marketing` : marques « réponse à la campagne » du lot M3 (components/marques-marketing.tsx), sous l'en-tête ; null : rien de rendu.
+export function VueEquipe({ x, enquete = null, demander = null, autres = null, service = null, validation = null, remboursement = null, marketing = null }: {
+  x: DonneesDemande; enquete?: ReactNode; demander?: ReactNode; autres?: ReactNode; service?: ReactNode; validation?: ReactNode; remboursement?: ReactNode; marketing?: ReactNode;
 }) {
   const { d, groupe, sujet, chronologie, maintenant } = x;
   const libelleSujet = sujetAffine(sujetAffiche(sujet), x.sousCategorie);
@@ -554,6 +555,7 @@ export function VueEquipe({ x, enquete = null, demander = null, autres = null, s
         {ligneEntete !== null && (ligneEntete.marque === 'reponse-gmail'
           ? <p className="caption secondaire marge-nulle dm-main" data-reponse-gmail>{ligneEntete.texte}</p>
           : <p className="caption secondaire marge-nulle dm-main" data-main-etat={ligneEntete.marque}>{ligneEntete.texte}</p>)}
+        {marketing}
       </header>
 
       {notification !== null && (

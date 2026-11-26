@@ -3,6 +3,7 @@
 //    la case de confirmation ; planifier recalcule tout côté serveur et refuse si le nombre a changé ;
 //  - planifiée ou en cours : l'avancement et « Arrêter » ;
 //  - terminée ou arrêtée : l'avancement.
+// Hors brouillon (lot M3) : ventes attribuées (réelles, ou en mode « J'observe » celles qui auraient été attribuées), la règle en clair, les réponses reçues.
 // Mode « J'observe » : chaque destinataire est simulé (aucun e-mail) et compte au quota ; une campagne simulée n'est pas rejouée quand l'envoi s'ouvre.
 import { notFound } from 'next/navigation';
 import { Suspense } from 'react';
@@ -11,11 +12,11 @@ import { exigerAdmin } from '../../../../../lib/role.ts';
 import { EnTete, EtatVide, Marqueur, Section, Vide, dateParis } from '../../../../../lib/affichage.tsx';
 import { RAISONS_EN_CLAIR, REFUS_EN_CLAIR, STATUTS_EN_CLAIR, apercuDeListe, reglagesMarketing, urlPubliqueMarketing } from '../../../../../lib/marketing.ts';
 import type { ReglagesCourants } from '../../../../../lib/marketing.ts';
-import { comptesParIssue, lireCampagne, RAISONS_MARKETING } from '../../../../../../store/marketing.ts';
+import { comptesParIssue, derniereAttribution, lireCampagne, RAISONS_MARKETING, reponsesParCampagne, ventesParCampagne } from '../../../../../../store/marketing.ts';
 import type { CampagneLue } from '../../../../../../store/marketing.ts';
 import { listeDeCode } from '../../../../../../connectors/shopify-marketing.ts';
 import { corpsAvecPied, joursPourQuota, lienDesinscription, rendreTexte } from '../../../../../../core/marketing.ts';
-import { Avancement, EtatModule } from '../../commun.tsx';
+import { Avancement, EtatModule, VentesEtReponses } from '../../commun.tsx';
 import { arreter, planifier } from '../../commandes-marketing.ts';
 import '../../../reglages/reglages.css';
 import '../../../campagnes/campagnes.css';
@@ -82,6 +83,10 @@ export default async function CampagneMarketing({ params, searchParams }: {
   const c = await lireCampagne(db, Number(brut));
   if (c === null) notFound();
   const comptes = (await comptesParIssue(db, [c.id])).get(c.id) ?? {};
+  // Lot M3 : ventes attribuées (jours relus par le job) et réponses reçues dans la boîte du SAV.
+  const [ventes, reponses, calculeLe] = c.statut === 'brouillon'
+    ? [undefined, undefined, null]
+    : await Promise.all([ventesParCampagne(db, [c.id]).then((m) => m.get(c.id)), reponsesParCampagne(db, [c.id]).then((m) => m.get(c.id)), derniereAttribution(db)]);
   const url = urlPubliqueMarketing();
   const lienExemple = lienDesinscription(url ?? 'https://adresse-publique-absente', '…');
   return (
@@ -128,6 +133,11 @@ export default async function CampagneMarketing({ params, searchParams }: {
             {c.partiel && <p className="secondaire marge-nulle">Liste coupée au plafond à la planification.</p>}
           </Section>
         )}
+      {c.statut !== 'brouillon' && (
+        <Section titre="Ventes attribuées et réponses" id="titre-ventes-attribuees">
+          <VentesEtReponses ventes={ventes} comptes={comptes} reponses={reponses} jours={r.attributionJours} calculeLe={calculeLe} />
+        </Section>
+      )}
     </>
   );
 }

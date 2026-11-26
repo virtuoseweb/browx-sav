@@ -6,7 +6,7 @@
 // lib/etat-service.ts). Les textes des entrées que l'équipe voit sont en mots d'équipe (lib/mots-equipe.ts, vérifié par reglages-rendu.spec.ts).
 import { CLES_PLAFONDS, CLES_PLAFONDS_BASE, CLES_PREUVES_LISTE, PLAFONDS, PLAFONDS_BASE, ecritureProtegee } from '../../../../core/gestes-positions.ts';
 import { CLES_MAIL_FUTURLOG } from '../../../../core/futurlog-mail.ts';
-import { CLE_JOURNAL_CHECKLIST, CLE_JOURNAL_MARKETING, CONTENU_MAX_JOUR_MAX, FREQUENCE_MARKETING_MAX, FREQUENCE_MARKETING_MIN, QUOTA_MARKETING_MAX } from '../../../../core/marketing-reglages.ts';
+import { ATTRIBUTION_JOURS_MAX, CLE_JOURNAL_CHECKLIST, CLE_JOURNAL_MARKETING, CONTENU_MAX_JOUR_MAX, FREQUENCE_MARKETING_MAX, FREQUENCE_MARKETING_MIN, QUOTA_MARKETING_MAX } from '../../../../core/marketing-reglages.ts';
 import { FLUX, FLUX_DU_CODE } from '../../../../store/db.ts';
 import { JETONS_JOUR_MAX, QUESTIONS_JOUR_MAX } from '../../../../store/agent.ts';
 import { OMBRE_FILS_DEPART, OMBRE_FILS_MAX, OMBRE_FILS_MIN, SIMULATIONS_PAR_FIL } from '../../../../store/ombre-fils.ts';
@@ -553,6 +553,10 @@ const ADMINISTRATION: Entree[] = [
   { cle: 'marketing_contenu_max_jour', ancre: 'marketing-contenu-max', section: 'administration', groupe: GROUPE_MARKETING, libelle: LIBELLES_MARKETING.marketing_contenu_max_jour!,
     genre: 'nombre', equipeVoit: false, bornes: { min: 1, max: CONTENU_MAX_JOUR_MAX }, unite: 'par jour',
     phrases: { '*': 'Au-delà, l’atelier de contenu n’appelle plus l’agent avant le lendemain (jour de Paris) ; la vérification par le code reste possible.' } },
+  // Lot M3 (ventes attribuées) : fenêtre après l'envoi, 1 à 30 jours, défaut 7 ; règle d'affichage seule, administration dans les deux sens.
+  { cle: 'marketing_attribution_jours', ancre: 'marketing-attribution', section: 'administration', groupe: GROUPE_MARKETING, libelle: LIBELLES_MARKETING.marketing_attribution_jours!,
+    genre: 'nombre', equipeVoit: false, bornes: { min: 1, max: ATTRIBUTION_JOURS_MAX }, unite: ['jour', 'jours'],
+    phrases: { '*': 'Une commande passée par une cliente dans ce délai après un e-mail de campagne est attribuée à la dernière campagne reçue. Rien n’est envoyé ni écrit dans Shopify.' } },
 ];
 
 function ancreSujet(f: string): string {

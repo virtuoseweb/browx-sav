@@ -50,6 +50,8 @@ import { valeurFil } from '../../../../lib/demandes-base.ts';
 import { FicheValidation } from '../../../../components/fiche-validation.tsx';
 import type { OffreValidation, PropsFiche } from '../../../../components/fiche-validation.tsx';
 import { quand } from '../../../../lib/demandes.ts';
+import { marquesMarketing } from '../../../../lib/marketing.ts';
+import { MarquesMarketing } from '../../../../components/marques-marketing.tsx';
 import { valeurEmpreinte } from '../../../../lib/pieces-jointes.ts';
 import { piecesProposees } from '../../../../lib/validation-dossier.ts';
 import type { FilsAffiches, Lecture } from '../../../../lib/lecture-directe.ts';
@@ -194,7 +196,7 @@ export default async function Demande({ params, searchParams }: { params: Promis
   const numeros = retrouvees.length > 0 ? retrouvees : d.commandes.slice(0, COMMANDES_MAX);
   const shopify = d.client === null || numeros.length === 0 ? null : lireClientShopify(process.env, d.client, numeros, maintenant);
   const filsReponse = fils.slice(0, FILS_MAX);
-  const [mains, aTraiter, futurlog, observations, faitsParFil, enqueteLue, agentActif] = await Promise.all([
+  const [mains, aTraiter, futurlog, observations, faitsParFil, enqueteLue, agentActif, marques] = await Promise.all([
     etatsMain(db, fils),
     // Toutes les exceptions du jour de la demande sans suite, avec leur marque « C'est réglé » (une par décision), lues en une requête.
     (async () => {
@@ -213,6 +215,8 @@ export default async function Demande({ params, searchParams }: { params: Promis
     lireEnqueteDemande(db, d.id, maintenant).catch(() => null),
     // Lot D1 : « Demander sur cette demande », même réglage `agent_actif` que la barre du haut (lecture en échec : coupé).
     agentBoutiqueOuvert(),
+    // Lot M3 : la cliente a répondu à un e-mail marketing dans un fil de la demande (module coupé ou lecture en échec : aucune marque).
+    marquesMarketing({ filIds: fils }),
   ]);
   // Avec un n° de commande, les lignes par commande suivent le bloc : leurs faits n'y sont pas redits.
   const enquete = enqueteDeLaDemande(enqueteLue, numeros.length > 0);
@@ -293,6 +297,7 @@ export default async function Demande({ params, searchParams }: { params: Promis
         x={x}
         enquete={enquete === null ? null : <EnqueteVerifiee e={enquete} />}
         demander={agentActif ? <DemanderSurLaDemande dossierId={d.id} /> : null}
+        marketing={<MarquesMarketing marques={marques} admin={role === 'admin'} quand={(le) => quand(le, maintenant)} />}
         autres={autres.length === 0 && !lies ? null : <><Rattachements {...rattachements} />{autres.length > 0 && <AutresDemandes demandes={autres} maintenant={maintenant} />}</>}
         remboursement={<><Actions gestes={gestesDemande} dossierId={d.id} retour={typeof recherche.action === 'string' ? recherche.action : null} maintenant={maintenant} renvoi={renvoi} /><Remboursements fiches={fichesRemboursement} dossierId={d.id} retour={typeof recherche.remboursement === 'string' ? recherche.remboursement : null} maintenant={maintenant} moi={adresse} admin={role === 'admin'} t53={t53} modes={modes} /></>}
         validation={<Suspense fallback={<FicheValidation {...ficheProps} offre={null} />}><FicheValidationLue p={ficheProps} lecture={lecture} filId={offre?.f ?? null} boite={boiteSav(process.env)?.toLowerCase() ?? null} /></Suspense>}
