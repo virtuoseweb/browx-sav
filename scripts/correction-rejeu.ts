@@ -17,6 +17,7 @@
 // Gardes de la phase 2, reprises telles quelles (gardesRejeu), toutes avant de fabriquer un client Gmail ou Claude : jamais sur GitHub ; base sans la marque
 // `rejeu_complet_base_jetable` = `oui` refusée ; interrupteur d'arrêt ; plafond mensuel d'IA. Coût dans `appels_ia` (usage `autre` pour la correction,
 // `juge_redaction` pour le juge ; jamais `redaction`, que le plafond du jour de la voie C compte). Sortie : codes, compteurs, empreintes de fil seulement.
+import { gabaritEcrit } from '../store/mesure-fil.ts';
 import { writeFileSync } from 'node:fs';
 import { accessToken, getThread } from '../connectors/gmail.ts';
 import type { FilGmail } from '../connectors/gmail.ts';
@@ -67,7 +68,8 @@ export interface DepsCorrection {
   ficheConnue(question: string, reponse: string, sources: readonly Source[]): Promise<boolean>;
   creerFiche(f: { sujet: string; question: string; reponse: string; sources: Source[] }): Promise<void>; // lève RefusConnaissance sur un refus de la base
   deposerGabarit(l: LigneRedaction, a: Apprentissage): Promise<DepotFait | null>;
-  texteServi(code: string | null): Promise<string | null>; // texte du modèle servi à l'étape (A<id>, T<n>) ; null sinon
+  texteEcrit?(simulationId: number, modeleId: number): Promise<string | null>; // texte écrit par la voie C pour cette étape (store/mesure-fil.ts gabaritEcrit)
+  texteServi(code: string | null, simulationId: number): Promise<string | null>; // texte servi à l'étape : écrit pour elle (voie C), sinon celui du modèle (A<id>, T<n>) ; null sinon
   modele(id: number): Promise<ModeleServi | null>;
   remplacer(m: { id: number; gabarit: string; versionVue: number }): Promise<EtatAppris>; // lève RefusAppris sur un refus
   journaliserCout(usage: UsageCout, modele: string, u: UsageClassifieur): Promise<void>;
@@ -152,7 +154,7 @@ export async function corrigerFils(d: DepsCorrection, o: Pick<OptionsRejeuFil, '
     const intention = s.intentionA ?? s.intentionB;
     const faits = faitsDeSimulation(s);
     const servi = codeService(s.codeMessage);
-    const texte = await d.texteServi(s.codeMessage).catch(() => null);
+    const texte = await d.texteServi(s.codeMessage, etape.etape.simulation_id!).catch(() => null);
     const service = { code: servi, statut: etape.etape.statut, cause: etape.etape.cause, texte: texte === null ? null : anonymize(texte, paire.noms) };
     const entree: EntreeCorrection = { objet: paire.objet, demande: paire.demande, reponseEquipe: paire.reponse, intention: intention ?? 'autre', faits, service };
     let r: ResultatStructure<SortieCorrection>;
@@ -240,9 +242,11 @@ export async function corrigerFils(d: DepsCorrection, o: Pick<OptionsRejeuFil, '
     if (c.inactif) compter('gabarit_a_marqueurs');
     // Modèle appris creux servi à cette étape : remplacé en place (même id, le moteur le reprend), sinon naissance ordinaire.
     const creux = s.codeMessage !== null && /^A\d{1,6}$/.test(s.codeMessage) ? await d.modele(Number(s.codeMessage.slice(1))) : null;
+    const ecrit = creux === null || d.texteEcrit === undefined ? null : await d.texteEcrit(etape.etape.simulation_id!, creux.id).catch(() => null);
     const nonSupplante = s.codeMessage === null || !/^A\d{1,6}$/.test(s.codeMessage) ? null
       : creux === null ? 'introuvable' : creux.etat === 'coupe' ? 'coupe' : creux.intention !== intention ? 'intention' : creux.socle !== c.socle ? 'socle'
-      : creux.acte !== c.acte ? 'acte' : null;
+      : creux.acte !== c.acte ? 'acte'
+      : ecrit !== null && ecrit !== creux.gabarit ? 'texte_ecrit_autre' : null; // MESURE-TEXTE-ECRIT : l'étape a servi son propre texte, pas celui du modèle
     if (creux !== null && nonSupplante === null) {
       if (creux.gabarit === c.gabarit) { issue('gabarit_supplante_deja'); continue; } // relancer ne réécrit rien
       // Un même modèle servi à plusieurs fils du tour : remplacé une fois (le premier), jamais réécrit par le suivant.
@@ -351,7 +355,7 @@ export function lancementCorrectionReel(v: Record<(typeof VARIABLES_REJEU)[numbe
         ficheConnue: (q, r, s) => ficheEquipeConnue(db, q, r, s),
         creerFiche: async (f) => { await creerInformation(db, { origine: 'equipe', auteur: AUTEUR_SERVICE, ...f }); },
         deposerGabarit: (l, a) => deposerRedaction(db, l, a),
-        texteServi: (code) => texteServi(db, code),
+        texteServi: (code, simulationId) => texteServi(db, code, simulationId), texteEcrit: (simulationId, modeleId) => gabaritEcrit(db, simulationId, modeleId),
         modele: (id) => modeleServi(db, id),
         // Auteur : la boîte du service (la colonne exige une adresse ; jamais une personne de l'équipe).
         remplacer: (m) => corrigerAppris(db, { ...m, auteur: v.SAV_MAILBOX }),

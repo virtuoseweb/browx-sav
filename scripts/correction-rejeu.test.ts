@@ -233,6 +233,11 @@ describe('correction du rejeu : doublures', () => {
     const g = faux({ [a!]: 'gabarit' }, [verdict(a!, 1)], [simulation(1, a!, { codeMessage: 'A5' })], { modeles: [{ ...creux, gabarit: f.remplaces[0]!.gabarit, version: 3 }] });
     const b2 = await corrigerFils(g.deps, OPTIONS);
     assert.deepEqual([g.remplaces.length, g.deposes.length, b2.comptes.gabarit_supplante_deja, b2.nouveautes], [0, 0, 1, 0]);
+    // MESURE-TEXTE-ECRIT : l'étape a servi le texte écrit pour elle (rattaché au modèle au plafond), pas celui du modèle : jamais remplacé, naissance ordinaire.
+    const ke = faux({ [a!]: 'gabarit' }, [verdict(a!, 1)], [simulation(1, a!, { codeMessage: 'A5' })], { modeles: [creux] });
+    ke.deps.texteEcrit = async (sim, id) => (sim === 1 && id === 5 ? 'Bonjour {prenom},\n\nUn autre texte.' : null);
+    const be = await corrigerFils(ke.deps, OPTIONS);
+    assert.deepEqual([ke.remplaces.length, ke.deposes.length, be.comptes.creux_non_supplante_texte_ecrit_autre], [0, 1, 1]);
     const h = faux({ [c!]: 'gabarit', [d!]: 'gabarit' }, [verdict(c!, 1), verdict(d!, 2)],
       [simulation(1, c!, { codeMessage: 'A6' }), simulation(2, d!, { codeMessage: 'A7' })],
       { modeles: [{ ...creux, id: 6, acte: 'orientation' }, { ...creux, id: 7, etat: 'coupe' }] });

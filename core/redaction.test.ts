@@ -337,6 +337,11 @@ describe('modèles appris : naissance, dédoublonnage, plafond, fiche du moteur'
   });
   it('R5 : la fiche apprise entre dans admissibles() (ombre), sous ses conditions ; hors ombre et non validée, jamais', () => {
     const f = ficheApprise({ id: 7, intention: 'autre_sav', acte: 'information', socle: 'sans_commande', gabarit: G });
+    // APPRIS-DESCRIPTION-1126 : deux modèles de la même classe se distinguent par leur texte, sur une ligne, sans chevron, borné.
+    const autre = ficheApprise({ id: 70, intention: 'autre_sav', acte: 'information', socle: 'sans_commande', gabarit: `Bonjour {prenom},\n\n<Autre> texte. ${'x'.repeat(700)}` });
+    assert.notEqual(f.description, autre.description);
+    assert.match(f.description, /^réponse d'information apprise par le service, demande « autre_sav », sans commande ; texte : « Bonjour \{prenom\},/);
+    assert.ok(!/[<>\n]/.test(autre.description) && autre.description.endsWith('… »') && autre.description.length < 800);
     assert.equal(f.code, 'A7');
     assert.ok(estCodeAppris(f.code));
     assert.deepEqual(Object.keys(f.variables), ['prenom']);

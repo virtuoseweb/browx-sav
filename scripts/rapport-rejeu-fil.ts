@@ -32,7 +32,7 @@ import type { EtatPlafond } from '../store/appels-ia.ts';
 import { erreurCourte, lireInterrupteur, ouvrir } from '../store/db.ts';
 import type { Db } from '../store/db.ts';
 import { gravite } from '../store/gravite.ts';
-import { cloreExecution, ecrireVerdictFil, extrasSimulations, gabaritAppris, marqueePourRejeu, ouvrirExecution } from '../store/mesure-fil.ts';
+import { cloreExecution, ecrireVerdictFil, extrasSimulations, gabaritAppris, gabaritEcrit, marqueePourRejeu, ouvrirExecution } from '../store/mesure-fil.ts';
 import type { ClotureExecution, ExtraSimulation, NouveauVerdictFil, NouvelleExecution } from '../store/mesure-fil.ts';
 import type { EtapeMesuree } from '../store/schema-mesure.ts';
 import { contenuActif } from '../store/modeles.ts';
@@ -106,7 +106,7 @@ export interface DepsRejeuFil {
   juger(entree: EntreeJuge, options?: ClassifyOptions): Promise<ResultatJuge>;
   comparer(entree: EntreeComparateur): Promise<ResultatStructure<SortieComparateur>>;
   extras(ids: readonly number[]): Promise<Map<number, ExtraSimulation>>;
-  gabarit(code: string): Promise<string | null>;
+  gabarit(code: string, simulationId: number): Promise<string | null>; // texte écrit pour la simulation s'il existe, sinon texte du modèle
   controle(filId: string): boolean;
   ouvrir(e: NouvelleExecution): Promise<number>;
   ecrireVerdict(v: NouveauVerdictFil): Promise<void>;
@@ -168,7 +168,7 @@ async function etapesDuFil(
       let r: ResultatStructure<SortieComparateur>;
       try {
         r = await d.comparer({
-          service: { route: s.route, codeMessage: s.codeMessage, actions: provisoire.actionsService, gabarit: s.codeMessage === null ? null : await d.gabarit(s.codeMessage) },
+          service: { route: s.route, codeMessage: s.codeMessage, actions: provisoire.actionsService, gabarit: s.codeMessage === null ? null : await d.gabarit(s.codeMessage, l.cible.id) },
           reponseEquipe: j.entree.reponseEquipe, demandeCliente: j.entree.demandeCliente,
         });
       } catch {
@@ -393,8 +393,8 @@ export function lancementReel(v: Record<(typeof VARIABLES_REJEU)[number], string
         juger: (entree, options) => juger(claude, entree, options),
         comparer: (entree) => comparerParIa(claude, entree),
         extras: (ids) => extrasSimulations(db, ids),
-        async gabarit(c) {
-          if (/^A[0-9]{1,6}$/.test(c)) return gabaritAppris(db, Number(c.slice(1)));
+        async gabarit(c, simulationId) {
+          if (/^A[0-9]{1,6}$/.test(c)) return (await gabaritEcrit(db, simulationId, Number(c.slice(1)))) ?? gabaritAppris(db, Number(c.slice(1)));
           return (CODES_MODELE as readonly string[]).includes(c) ? contenuActif(db, c as CodeModele).catch(() => null) : null;
         },
         controle: (filId) => dansControle(filId),

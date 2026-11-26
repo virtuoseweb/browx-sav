@@ -781,14 +781,21 @@ export function deciderNaissance(n: { intention: string; socle: Socle; gabarit: 
 export const codeAppris = (id: number): string => `A${id}`;
 export const estCodeAppris = (c: string): boolean => /^A\d{1,6}$/.test(c);
 
-// Description montrée au moteur : écrite par le code (intention, acte, socle), jamais par l'IA.
+// Description montrée au moteur : classe écrite par le code (intention, acte, socle), puis le texte du modèle sur une ligne (APPRIS-DESCRIPTION-1126).
+// Sans le texte, tous les modèles d'une même classe portaient la même description (jusqu'à 20 par sujet) : le moteur ne pouvait ni choisir le bon,
+// ni voir qu'aucun ne répondait. Le gabarit est déjà contrôlé (controlerRedaction, juge, contrainte modeles_appris_gabarit : aucune donnée personnelle,
+// variables fermées) ; le moteur ne rend qu'un code d'une liste fermée, ce texte ne peut donc rien lui faire écrire.
 const DESCRIPTION_ACTE: Readonly<Record<Acte, string>> = {
   information: 'réponse d\'information apprise par le service',
   question_precision: 'question de précision ouverte apprise par le service',
   orientation: 'orientation apprise par le service',
 };
-export function descriptionApprise(m: { intention: string; acte: Acte; socle: Socle }): string {
-  return `${DESCRIPTION_ACTE[m.acte]}, demande « ${m.intention} », ${m.socle === 'avec_commande' ? 'commande identifiée' : 'sans commande'}`;
+export const DESCRIPTION_TEXTE_MAX = 600;
+export function descriptionApprise(m: { intention: string; acte: Acte; socle: Socle; gabarit?: string }): string {
+  const classe = `${DESCRIPTION_ACTE[m.acte]}, demande « ${m.intention} », ${m.socle === 'avec_commande' ? 'commande identifiée' : 'sans commande'}`;
+  if (m.gabarit === undefined) return classe;
+  const texte = m.gabarit.replace(/[<>]/g, ' ').replace(/\s+/g, ' ').trim();
+  return `${classe} ; texte : « ${texte.length > DESCRIPTION_TEXTE_MAX ? `${texte.slice(0, DESCRIPTION_TEXTE_MAX)}…` : texte} »`;
 }
 
 export interface ModeleAppris { id: number; intention: Intention; acte: Acte; socle: Socle; gabarit: string }

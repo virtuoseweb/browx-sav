@@ -11,7 +11,7 @@ import type { Acte, EtatAppris, Socle } from '../core/redaction.ts';
 import { candidateDe, candidates } from './connaissance.ts';
 import type { Db } from './db.ts';
 import { connaissanceEntrees } from './schema-connaissance.ts';
-import { gabaritAppris } from './mesure-fil.ts';
+import { gabaritAppris, gabaritEcrit } from './mesure-fil.ts';
 import { contenuActif } from './modeles.ts';
 import { executionsMesure, verdictsFil } from './schema-mesure.ts';
 import { modelesAppris } from './schema-redaction.ts';
@@ -67,9 +67,13 @@ export async function ficheEquipeConnue(db: Pick<Db, 'select'>, question: string
 
 // Texte du modèle que le service a servi (montré à l'IA de correction) : modèle appris par son id (texte courant), modèle de la liste par sa version
 // active ; BASE, aucun code ou code inconnu : rien. Une lecture qui échoue rend null (l'appel se fait sans texte).
-export async function texteServi(db: Pick<Db, 'select'>, code: string | null): Promise<string | null> {
+export async function texteServi(db: Pick<Db, 'select'>, code: string | null, simulationId?: number): Promise<string | null> {
   if (code === null) return null;
-  if (/^A\d{1,6}$/.test(code)) return gabaritAppris(db, Number(code.slice(1))).catch(() => null);
+  if (/^A\d{1,6}$/.test(code)) {
+    const id = Number(code.slice(1));
+    const ecrit = simulationId === undefined ? null : await gabaritEcrit(db, simulationId, id).catch(() => null); // MESURE-TEXTE-ECRIT : le texte écrit pour ce message
+    return ecrit ?? gabaritAppris(db, id).catch(() => null);
+  }
   return estCodeModele(code) ? contenuActif(db, code).catch(() => null) : null;
 }
 

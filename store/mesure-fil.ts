@@ -1,11 +1,11 @@
 // Lectures et écritures de la mesure du rejeu par fil entier (lot R3, store/schema-mesure.ts, migration 0068), par la seule phase de comparaison
 // (scripts/rapport-rejeu-fil.ts). Ni le passage, ni l'ombre, ni un envoi, ni le disjoncteur ne l'importent (jobs/ombre-isolement.test.ts).
 // Codes, compteurs et identifiants seulement.
-import { eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull } from 'drizzle-orm';
 import type { Db } from './db.ts';
 import { parametres } from './schema.ts';
 import { simulations } from './schema-simulations.ts';
-import { modelesAppris } from './schema-redaction.ts';
+import { modelesAppris, redactions } from './schema-redaction.ts';
 import { executionsMesure, verdictsFil } from './schema-mesure.ts';
 import type { EtapeMesuree } from './schema-mesure.ts';
 
@@ -49,6 +49,17 @@ export async function extrasSimulations(db: Pick<Db, 'select'>, ids: readonly nu
 // Gabarit d'un modèle appris (A<n>) : texte à variables, sans valeur (contrainte modeles_appris_gabarit) ; null s'il n'existe pas.
 export async function gabaritAppris(db: Pick<Db, 'select'>, id: number): Promise<string | null> {
   const [l] = await db.select({ gabarit: modelesAppris.gabarit }).from(modelesAppris).where(eq(modelesAppris.id, id)).limit(1);
+  return l?.gabarit ?? null;
+}
+
+// MESURE-TEXTE-ECRIT (2026-11-26) : texte que la voie C a écrit POUR cette simulation (clé fil, rang, version de l'ombre), rattaché au modèle servi. Au
+// plafond de modèles par sujet (`renforcer_plafond`), la rédaction acceptée est rattachée au modèle le plus proche : juger le texte de ce voisin mesurait
+// une réponse que le service n'a pas écrite (rejeu ref19 : 68 étapes, texte écrit différent du modèle). null : aucune rédaction gardée (modèle choisi par
+// le moteur, rédaction refusée) ; l'appelant lit alors le texte du modèle.
+export async function gabaritEcrit(db: Pick<Db, 'select'>, simulationId: number, modeleId: number): Promise<string | null> {
+  const [l] = await db.select({ gabarit: redactions.gabarit }).from(simulations)
+    .innerJoin(redactions, and(eq(redactions.filId, simulations.filId), eq(redactions.rang, simulations.rang), eq(redactions.versionOmbre, simulations.versionOmbre)))
+    .where(and(eq(simulations.id, simulationId), eq(redactions.modeleApprisId, modeleId), isNotNull(redactions.gabarit))).limit(1);
   return l?.gabarit ?? null;
 }
 
