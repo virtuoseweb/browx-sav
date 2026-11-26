@@ -11,6 +11,7 @@ import { FLUX, cleMarche, fluxDeDecision, marcheDeValeur } from '../core/flux.ts
 import { MESSAGES_ATTENTE, ROUTES, VARIANTE_MOTEUR } from '../core/route/types.ts';
 import type { Contexte, Entree, EtatFil, ReclamationLue, Sortie, SortieClassifieur } from '../core/route/types.ts';
 import { ticketSansReponseSql } from './conversations.ts';
+import { marketingDestinataires } from './schema-marketing.ts';
 import {
   MODES_PASSAGE, alertes, brouillons, curseurs, decisions, envois, fils, observationsColis, parametres, passages, tickets, ticketsSimules,
 } from './schema.ts';
@@ -618,8 +619,18 @@ export function resumerEnvoisDuFil(lignes: EnvoiLu[]): EnvoisDuFil {
   };
 }
 
+// MARKETING-ENVOI-VU-COMME-EQUIPE (2026-11-26) : un e-mail de campagne parti dans ce fil est NOTRE envoi, jamais une reprise par l'équipe ; sans
+// cela la réponse d'une cliente à une campagne gelait le fil (`fil_humain`) et le service ne la traitait pas. Seul l'id Gmail rendu par l'envoi réel
+// compte (`marketing_destinataires.gmail_id`, fil noté à l'envoi) : il n'entre ni dans `dernierEnvoye`, ni dans `tente`, ni dans `attente`.
+export async function envoisMarketingDuFil(db: Pick<Db, 'select'>, filId: string): Promise<string[]> {
+  const l = await db.select({ g: marketingDestinataires.gmailId }).from(marketingDestinataires).where(eq(marketingDestinataires.filId, filId));
+  return l.flatMap((x) => (x.g ? [x.g] : []));
+}
+
 export async function envoisDuFil(db: Db, filId: string): Promise<EnvoisDuFil> {
-  return resumerEnvoisDuFil(await requeteEnvoisDuFil(db, filId));
+  const r = resumerEnvoisDuFil(await requeteEnvoisDuFil(db, filId));
+  const marketing = await envoisMarketingDuFil(db, filId);
+  return marketing.length === 0 ? r : { ...r, nos: { ...r.nos, gmailIds: [...r.nos.gmailIds, ...marketing] } };
 }
 
 // R4 et doublon 7 jours : envois au même demandeur (haché) OU sur une des commandes, depuis `depuis`. Sans haché ni commande :

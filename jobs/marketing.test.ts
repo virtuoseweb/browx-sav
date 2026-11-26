@@ -18,7 +18,8 @@ import type { FilGmail, MessageGmail } from '../connectors/gmail.ts';
 import type { CommandeDuJour } from '../connectors/shopify.ts';
 import type { DestinataireLu, LectureListe } from '../connectors/shopify-marketing.ts';
 import { idDuJeton, jetonDesinscription } from '../core/marketing.ts';
-import { hacherDemandeur, ouvrir } from '../store/db.ts';
+import { envoisDuFil, hacherDemandeur, ouvrir } from '../store/db.ts';
+import { nosEnvoisDuFil } from '../store/dernier-auteur.ts';
 import type { Db } from '../store/db.ts';
 import { appliquerMigrations } from '../store/migrer.ts';
 import { arreter, calculerApercu, creerBrouillon, desinscrire, joursAAttribuer, marquesDeLaCliente, marquesDesFils, planifier, reponsesParCampagne, utilisesDuJour, ventesParCampagne } from '../store/marketing.ts';
@@ -424,6 +425,13 @@ describe('module Marketing sur Postgres réel jetable', { skip: URL_BASE === und
     assert.deepEqual(w.filsLus, ['m3fil2']);
     assert.equal((await db.select().from(marketingOppositions)).length, 1, 'désinscription idempotente');
     assert.deepEqual((await reponsesParCampagne(db, [campagne])).get(campagne), { clientes: 2, messages: 3, desinscriptions: 1 });
+    // MARKETING-ENVOI-VU-COMME-EQUIPE : l'e-mail de campagne du fil compte parmi nos envois (jamais une reprise par l'équipe), sans devenir un envoi SAV.
+    const [parti] = await db.select({ g: marketingDestinataires.gmailId }).from(marketingDestinataires).where(sql`${marketingDestinataires.filId} = 'm3fil1'`);
+    assert.ok(parti?.g, 'id Gmail de l\'envoi noté');
+    const duFil = await envoisDuFil(db, 'm3fil1');
+    assert.deepEqual([duFil.dernierEnvoye, duFil.tente, duFil.nos.gmailIds, duFil.nos.attente], [null, false, [parti!.g], []]);
+    assert.deepEqual((await nosEnvoisDuFil(db, 'm3fil1')).gmailIds, [parti!.g]);
+    assert.deepEqual((await envoisDuFil(db, 'autre')).nos.gmailIds, []);
   });
 
   it('M3 réponses : Gmail indisponible, rien n\'est noté et le fil est relu ensuite ; ombre : aucun fil, aucune lecture ; module coupé : étape absente', async () => {

@@ -13,8 +13,7 @@
   « STOP » en réponse par le chemin local existant (source `reponse`).
 - [ ] `MARKETING-M3-DEFAUTS-A-CONFIRMER` : fenêtre de 7 jours, dernière campagne reçue gagnante, annulées et intégralement remboursées exclues, chiffre = total moins
   remboursements : à confirmer par Brow.X.
-- [ ] `MARKETING-ENVOI-VU-COMME-EQUIPE` : dans `jobs/entree.ts`, l'e-mail de campagne parti dans le fil est lu comme un message de l'équipe ; la réponse de la cliente
-  à une campagne risque d'être traitée comme une conversation reprise (fil humain). Non touché (routeur) ; à mesurer en ombre puis à trancher.
+- [x] `MARKETING-ENVOI-VU-COMME-EQUIPE` : corrigé (2026-11-26). L'id Gmail d'un e-mail de campagne parti dans le fil compte parmi nos envois (`store/db.ts` `envoisMarketingDuFil`, lu par `envoisDuFil` et `nosEnvoisDuFil`) : la réponse de la cliente n'est plus une conversation reprise par l'équipe. Prouvé sur base (`jobs/marketing.test.ts`) ; non prouvé sur un envoi réel (aucun n'est parti).
 - [ ] `MARKETING-REPONSES-ENTETES` : la reconnaissance passe par le fil Gmail seul ; `In-Reply-To` et `References` ne sont pas lus (`ENTETES_UTILES` de
   `connectors/gmail.ts`, fichier de la version du routeur). Une réponse dans un nouveau fil n'est pas reconnue.
 - [ ] `MARKETING-REPONSES-DEPEND-PASSAGE` : une réponse n'est relevée que si le passage a vu son fil (`fils.history_id`) et que le job Marketing tourne (lancé à la

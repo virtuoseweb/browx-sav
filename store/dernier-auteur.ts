@@ -5,6 +5,7 @@
 // Ce code sert au classement de l'équipe (application/lib/demandes-base.ts) et, depuis le lot IA-5, à réserver la proposition en ombre aux
 // fils dont le dernier message est celui de la cliente (store/propositions.ts) : aucune décision ni aucun envoi du service n'en dépend.
 import { and, eq, inArray, isNotNull, or, sql } from 'drizzle-orm';
+import { envoisMarketingDuFil } from './db.ts';
 import type { Db } from './db.ts';
 import { closEnSql } from './dossiers.ts';
 import { dossiers, dossiersFils, envois, envoisManuels, fils } from './schema.ts';
@@ -23,7 +24,8 @@ export async function nosEnvoisDuFil(db: Pick<Db, 'select'>, filId: string): Pro
     db.select({ m: envoisManuels.messageId, g: envoisManuels.gmailMessageId }).from(envoisManuels).where(eq(envoisManuels.filId, filId)),
   ]);
   const lignes = [...auto, ...manuels];
-  return { messageIds: lignes.map((l) => l.m), gmailIds: lignes.flatMap((l) => (l.g ? [l.g] : [])) };
+  // Les e-mails de campagne partis dans le fil sont des envois connus (store/db.ts envoisMarketingDuFil).
+  return { messageIds: lignes.map((l) => l.m), gmailIds: [...lignes.flatMap((l) => (l.g ? [l.g] : [])), ...(await envoisMarketingDuFil(db, filId))] };
 }
 
 // Décisions prises sans lire le fil (jobs/passage.ts : `lecture_impossible`, au ECHECS_MAX-ième échec ; son message est `fil:<id>:<passage>`
