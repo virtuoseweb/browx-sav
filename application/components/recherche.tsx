@@ -184,6 +184,8 @@ export function Recherche({ variante = 'barre', agent = false }: { variante?: 'b
 function RechercheSeule({ variante, champ }: { variante: 'barre' | 'page'; champ?: RefObject<HTMLInputElement | null> }) {
   const [etat, chercher, enCours] = useActionState(rechercherDepuisLaBarre, INITIAL);
   const [ouvert, setOuvert] = useState(false);
+  // Saisie gardée après l'envoi (champ contrôlé) : une action de formulaire viderait un champ libre, il faudrait retaper pour reformuler.
+  const [saisie, setSaisie] = useState('');
   const cadre = useRef<HTMLDivElement>(null);
 
   // Un nouveau résultat rouvre le panneau ; un clic hors du cadre ou Échap le ferme.
@@ -191,7 +193,8 @@ function RechercheSeule({ variante, champ }: { variante: 'barre' | 'page'; champ
   useEffect(() => {
     if (!ouvert) return;
     const dehors = (e: PointerEvent) => { if (!cadre.current?.contains(e.target as Node)) setOuvert(false); };
-    const echap = (e: KeyboardEvent) => { if (e.key === 'Escape') setOuvert(false); };
+    // preventDefault : un champ `search` est vidé par Échap dans Chromium ; la saisie reste pour reformuler.
+    const echap = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); setOuvert(false); } };
     document.addEventListener('pointerdown', dehors);
     document.addEventListener('keydown', echap);
     return () => { document.removeEventListener('pointerdown', dehors); document.removeEventListener('keydown', echap); };
@@ -205,7 +208,7 @@ function RechercheSeule({ variante, champ }: { variante: 'barre' | 'page'; champ
       <form action={chercher} role="search" className="recherche-form">
         <label htmlFor={id} className="masque">{AGENT_BOUTIQUE.chercherEtiquette}</label>
         <input
-          ref={champ} id={id} name="q" type="search" className="champ recherche-champ" autoComplete="off" spellCheck={false} maxLength={200}
+          ref={champ} id={id} name="q" type="search" className="champ recherche-champ" autoComplete="off" spellCheck={false} maxLength={200} value={saisie} onChange={(e) => setSaisie(e.target.value)}
           placeholder={RECHERCHE_INDICATIF} aria-describedby={ouvert ? `${id}-resultats` : undefined}
         />
         <button type="submit" className="bouton bouton-secondaire" disabled={enCours}>{enCours ? AGENT_BOUTIQUE.chercherEnCours : AGENT_BOUTIQUE.chercher}</button>
