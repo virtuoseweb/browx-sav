@@ -24,6 +24,10 @@ Proposition, sans rien rejouer :
 - Le rejeu sert la partie 2 : il mesure les demandes hors cadrage que l'équipe traite à la main (113 fils), ce que le service sait déjà y répondre
   (verts), ce qu'il sait presque (écarts à personnaliser) et ce qui reste à l'équipe. C'est l'argument de l'évolution, pas celui de la V1.
 
+Relevé en production le 2026-11-26 (lecture, codes seulement) : 630 décisions réelles (512 exceptions, 114 sans action, 4 modèles) ; en ombre,
+1 092 simulations dont 3 en `flux_1`, 4 en `flux_4`, 0 en `flux_2` et `flux_3`. Les passages réels ne prouvent donc pas non plus les quatre flux :
+leur preuve viendra des scénarios de test et de la validation de l'étape 2, sur des cas choisis avec Simon.
+
 ## 3. Plan technique
 
 ### 3.1 Lancement en une commande
