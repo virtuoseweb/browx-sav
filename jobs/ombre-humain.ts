@@ -13,9 +13,9 @@ import { codesIncomplets, codesValides, lecturePiecesOuverte, lireReglagesDuRout
 import type { ReglagesRouteur } from '../store/modeles.ts';
 import { CATALOGUE } from '../core/route/catalogue.ts';
 import { stripQuoted } from '../core/anonymize.ts';
-import { compteurBase, MODELE_REPONSE_BASE, PLAFOND_BASE_OMBRE, PLAFOND_BASE_REJEU, traiterParLaBase } from '../core/connaissance-reponse.ts';
-import type { DepotBase } from '../core/connaissance-reponse.ts';
-import { appelsReponseBaseDuJour, depotBase, lirePlafondsBase, lireReglagesConnaissance } from '../store/connaissance.ts';
+import { blocGenerales, compteurBase, MODELE_REPONSE_BASE, PLAFOND_BASE_OMBRE, PLAFOND_BASE_REJEU, traiterParLaBase } from '../core/connaissance-reponse.ts';
+import type { CandidateBase, DepotBase } from '../core/connaissance-reponse.ts';
+import { appelsReponseBaseDuJour, depotBase, fichesGeneralesConnues, lirePlafondsBase, lireReglagesConnaissance } from '../store/connaissance.ts';
 import { budgetMoteurNeuf, moteurActif } from '../core/moteur.ts';
 import type { ChoixMoteur } from '../core/moteur.ts';
 import { budgetRecoursNeuf, recoursPossible, VERSION_RECOURS } from '../core/recours.ts';
@@ -398,6 +398,9 @@ export interface DepsOmbre extends EcrivainOmbre {
   // `apprisActifs` = false (`modeles_appris_actifs` = non) : la réponse née de la voie C n'est pas portée par la simulation (absent = portée).
   redaction?(): Promise<{ ouvert: boolean; plafondMensuelAtteint: boolean; appelsJour: number; plafondJour: number; purgees?: number; apprisActifs?: boolean }>;
   depotRedaction?(passageId: number): DepotRedaction;
+  // VOIEC-LIT-LA-BASE-1126 : fiches générales de la base, lues une fois par exécution et remises au rédacteur et au juge de la voie C (ombre seule).
+  // Absente, vide ou illisible (comptée) : la voie C écrit comme avant, sans la base.
+  fichesRedaction?(): Promise<CandidateBase[]>;
   // Moteur en dernier recours (lot 1, core/recours.ts) : `recours_actif` (absent = ouvert), `recours_max_jour`, `recours_motifs`, plafond mensuel et appels du
   // jour (usage `recours`) lus une fois par exécution. Absent ou coupé : aucun recours passé à executerPassage, version inchangée. Chaque appel écrit sa
   // ligne appels_ia (usage `recours`). Réglage illisible : lève (l'exécution s'arrête sans appel) ; plafond mensuel ou appels du jour illisibles : atteints.
@@ -545,6 +548,9 @@ async function executerOmbreVerrouillee(d: DepsOmbre, o: OptionsResolues, sortie
   const compteurDeRedaction = redactionLue === undefined || moteurLu === undefined ? null
     : complet ? compteurRedaction(redactionLue.appelsJour, Math.max(redactionLue.plafondJour, PLAFOND_REDACTION_REJEU), PLAFOND_REDACTION_REJEU)
       : compteurRedaction(redactionLue.appelsJour, redactionLue.plafondJour);
+  const fichesDeRedaction = compteurDeRedaction === null || d.fichesRedaction === undefined ? [] : await d.fichesRedaction().catch(() => { comptes.redaction_base_illisible = 1; return []; });
+  const baseRedaction = fichesDeRedaction.length > 0 ? blocGenerales(fichesDeRedaction) : undefined;
+  if (baseRedaction !== undefined) comptes.redaction_base_fiches = fichesDeRedaction.length;
   const compteurDeBase = baseLue === undefined ? null
     : complet ? compteurBase(PLAFOND_BASE_REJEU, baseLue.appelsJour, Math.max(baseLue.plafondJour ?? 0, PLAFOND_BASE_REJEU))
       : compteurBase(PLAFOND_BASE_OMBRE, baseLue.appelsJour, baseLue.plafondJour);
@@ -703,7 +709,7 @@ async function executerOmbreVerrouillee(d: DepsOmbre, o: OptionsResolues, sortie
             redaction: async (c: { filId: string; sortie: Readonly<Sortie>; apres: Readonly<Sortie>; entree: Readonly<Entree>; message: { objet: string; texte: string }; noms: string[] }) => {
               await traiterRedaction(d.depotRedaction!(passageId), clientBase, {
                 sortie: c.sortie, apres: c.apres, entree: c.entree, message: c.message, texte: stripQuoted(c.message.texte), noms: c.noms,
-                simulation: { filId: c.filId, rang: rang.rang, versionOmbre },
+                simulation: { filId: c.filId, rang: rang.rang, versionOmbre }, ...(baseRedaction === undefined ? {} : { base: baseRedaction }),
               }, compteurDeRedaction, (cle) => {
                 compterBase(cle);
                 if (cle === 'redaction_naissance_creer' && moteurLu !== undefined && !fluxVoieCCoupe) apprisPerimes = true;
@@ -833,6 +839,7 @@ export function depsReelles(base: Base, boite: string, sources: () => Promise<So
       return { ouvert: true, plafondMensuelAtteint: atteint, appelsJour: atteint ? 0 : await appelsRedactionDuJour(db, new Date()), plafondJour: r.maxJour, purgees, apprisActifs: r.apprisActifs };
     },
     depotRedaction: (passageId) => depotRedaction(db, (usage, modele, jetons) => enregistrerAppel(db, { usage, modele, jetons, passageId })),
+    fichesRedaction: () => fichesGeneralesConnues(db),
     // `modeles_appris_actifs` = non : aucun modèle appris au catalogue (réglage relu à chaque exécution).
     appris: async () => ((await tablesRedactionPresentes(db)) && (await lireReglagesRedaction(db)).apprisActifs ? fichesApprises(db) : []),
     // Recours (lot 1) : réglages relus (illisible : lève, l'exécution échoue sans appel) ; plafond mensuel ou appels du jour illisibles : atteints.

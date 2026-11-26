@@ -686,3 +686,9 @@ export async function derniereSortieDuDossier(db: Pick<Db, 'select'>, dossierId:
   return l === undefined ? null : { codeMessage: l.codeMessage ?? null, motif: l.motif, urgente: l.urgente };
 }
 const EXECUTEUR_CONNAISSANCE = new RegExp(`^(${PREFIXES_EXECUTEUR.join('|')}):`);
+
+// Fiches générales lues en ombre (jeu `confirme`, « À vérifier » de l'équipe comprises) : bloc stable de la réponse tirée de la base, de la voie C
+// (VOIEC-LIT-LA-BASE-1126) et du correcteur du rejeu.
+export async function fichesGeneralesConnues(db: Pick<Db, 'select'>): Promise<CandidateBase[]> {
+  return (await candidates(db, { mots: [], produitIds: [], jeu: 'confirme', ombre: true })).filter((e) => e.generale === true).map(candidateDe);
+}

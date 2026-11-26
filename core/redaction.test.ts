@@ -246,6 +246,19 @@ describe('contrôles de code après l\'appel : chaque garde, un cas passant et u
 });
 
 describe('rédaction et juge (client doublé)', () => {
+  it('VOIEC-LIT-LA-BASE-1126 : le bloc des fiches est le premier bloc, mis en cache, du rédacteur et du juge ; sans lui, contenu en chaîne', async () => {
+    const cl = client(redige(CORPS_OK), JUGE_OK);
+    assert.equal((await rediger(cl, { ...DEMANDE, base: '<base>\n[I7] Sujet : Compte\n</base>' })).issue, 'ok');
+    assert.equal(cl.appels.length, 2);
+    for (const x of cl.appels) {
+      assert.deepEqual(x.messages[0].content[0], { type: 'text', text: '<base>\n[I7] Sujet : Compte\n</base>', cache_control: { type: 'ephemeral' } });
+      assert.equal(x.messages[0].content.length, 2);
+    }
+    assert.match(cl.appels[1].messages[0].content[1].text, /<gabarit>/);
+    assert.match(SYSTEME_REDACTION, /que ni <faits> ni <base> ne donnent : écris-la en marqueur/);
+    assert.match(SYSTEME_REDACTION, /jamais un marqueur pour ce que <base> dit/);
+    assert.match(SYSTEME_JUGE, /une règle qu'une fiche donne est étayée/);
+  });
   it('ok : deux appels (Sonnet puis Opus), aucun outil, effort bas, gabarit rendu ; le juge voit le gabarit', async () => {
     const cl = client(redige(CORPS_OK), JUGE_OK);
     const r = await rediger(cl, DEMANDE);

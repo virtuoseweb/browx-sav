@@ -8,7 +8,6 @@ import type { Source } from '../core/connaissance-controle.ts';
 import type { CandidateBase } from '../core/connaissance-reponse.ts';
 import { estCodeModele } from '../core/modeles.ts';
 import type { Acte, EtatAppris, Socle } from '../core/redaction.ts';
-import { candidateDe, candidates } from './connaissance.ts';
 import type { Db } from './db.ts';
 import { connaissanceEntrees } from './schema-connaissance.ts';
 import { gabaritAppris, gabaritEcrit } from './mesure-fil.ts';
@@ -52,9 +51,7 @@ export async function simulationACorriger(db: Pick<Db, 'select'>, id: number): P
 
 // Fiches générales montrées à l'appel (préfixe stable mis en cache) : celles que la réponse tirée de la base lit en ombre (store/connaissance.ts candidates,
 // jeu `confirme`, drapeau `ombre` : « À vérifier » de l'équipe comprises), pour que l'IA réponde `deja_couverte` plutôt que de recréer une fiche.
-export async function fichesGeneralesConnues(db: Pick<Db, 'select'>): Promise<CandidateBase[]> {
-  return (await candidates(db, { mots: [], produitIds: [], jeu: 'confirme', ombre: true })).filter((e) => e.generale === true).map(candidateDe);
-}
+export { fichesGeneralesConnues } from './connaissance.ts';
 
 // Doublon d'une fiche de l'équipe : même question (comme semerFichesGenerales) ou même empreinte de texte, dans n'importe quel état (vérifiée, modifiée,
 // écartée par l'équipe : jamais recréée). creerInformation ne dédoublonne que deux minutes : ce contrôle-ci vient avant lui.
