@@ -6,6 +6,9 @@
 // vérifié » et « Ce que le service a fait ». Une seule action à l'encre : « Envoyer ». Les gestes (Envoyer, Annuler, Je m'en occupe, Le service
 // peut reprendre, C'est réglé, Pas réglé) postent les mêmes actions qu'avant, avec leurs contrôles de rôle et leurs garde-fous : rien n'est
 // assoupli ici. Aucun texte de la machine ne passe : refus et retours sont des listes fermées en mots (lib/demandes.ts, notificationDemande).
+import { EtiquettePerimetre } from '../../../../components/etiquette-perimetre.tsx';
+import { etiquetteSujet } from '../../../../lib/perimetre.ts';
+import type { Perimetre } from '../../../../lib/perimetre.ts';
 import Link from 'next/link';
 import { Suspense } from 'react';
 import type { ReactNode } from 'react';
@@ -124,10 +127,11 @@ function dernierDeLaCliente(lus: FilsAffiches, boite: string | null, demandeur: 
 
 // --- En-tête : qui, quel sujet, quand elle a écrit, combien de commandes ---
 
-function Titre({ nom, sujet, phrase, fiche = null }: { nom: string | null; sujet: string; phrase: ReactNode; fiche?: string | null }) {
+function Titre({ nom, sujet, phrase, fiche = null, perimetre = null }: { nom: string | null; sujet: string; phrase: ReactNode; fiche?: string | null; perimetre?: Perimetre | null }) {
+  const h1 = <h1 className="display-md dm-titre" data-titre-demande>{nom === null ? (sujet === DEMANDE.sujetInconnu ? sujet : DEMANDE.titreSansNom(sujetDansTitre(sujet))) : `${nom}, ${sujetDansTitre(sujet)}`}</h1>;
   return (
     <div className="dm-titre-bloc">
-      <h1 className="display-md dm-titre" data-titre-demande>{nom === null ? (sujet === DEMANDE.sujetInconnu ? sujet : DEMANDE.titreSansNom(sujetDansTitre(sujet))) : `${nom}, ${sujetDansTitre(sujet)}`}</h1>
+      {perimetre === null ? h1 : <div className="entete-titre">{h1}<EtiquettePerimetre perimetre={perimetre} /></div>}
       <p className="secondaire dm-phrase">{phrase}</p>
       {/* Accès direct à la fiche de la cliente : jamais son empreinte à l'écran, seulement l'adresse du lien. */}
       {fiche !== null && <p className="dm-phrase marge-nulle"><Link href={fiche} data-fiche-cliente>{DEMANDE.voirSaFiche}</Link></p>}
@@ -135,8 +139,8 @@ function Titre({ nom, sujet, phrase, fiche = null }: { nom: string | null; sujet
   );
 }
 
-async function TitreLu({ sujet, lecture, shopify, boite, demandeur, maintenant, identiteId = null, recuLe, recuSource }: {
-  sujet: string; lecture: DonneesDemande['lecture']; shopify: DonneesDemande['shopify']; boite: string | null; demandeur: string | null; maintenant: Date; identiteId?: string | null;
+async function TitreLu({ perimetre = null, sujet, lecture, shopify, boite, demandeur, maintenant, identiteId = null, recuLe, recuSource }: {
+  perimetre?: Perimetre | null; sujet: string; lecture: DonneesDemande['lecture']; shopify: DonneesDemande['shopify']; boite: string | null; demandeur: string | null; maintenant: Date; identiteId?: string | null;
   recuLe: Date; recuSource: 'gmail' | 'lecture';
 }) {
   const [g, s, parId] = await Promise.all([lecture ?? Promise.resolve(null), shopify ?? Promise.resolve(null), identiteId === null ? Promise.resolve(null) : lireNomsParIds(process.env, [identiteId])]);
@@ -155,7 +159,7 @@ async function TitreLu({ sujet, lecture, shopify, boite, demandeur, maintenant, 
   const phrases = [dateEcrit, v !== null && v.commandes > 0 && DEMANDE.commandes(v.commandes, v.annulees, partiel)];
   // Fiche : le client de la commande citée, sinon celui retrouvé par le passage, sinon la fiche par empreinte du demandeur (lib/liaison-demande.ts).
   const fiche = hrefFicheCliente({ shopifyId: client?.id, identiteId, empreinte: demandeur });
-  return <Titre nom={nom} sujet={sujet} phrase={phrases.filter(Boolean).join(' ') || null} fiche={fiche} />;
+  return <Titre nom={nom} sujet={sujet} phrase={phrases.filter(Boolean).join(' ') || null} fiche={fiche} perimetre={perimetre} />;
 }
 
 function GestesMain({ dossierId, mains }: { dossierId: number; mains: EtatMain[] }) {
@@ -541,8 +545,8 @@ export function VueEquipe({ x, enquete = null, demander = null, autres = null, s
         </ol>
       </nav>
       <header className="dm-entete">
-        <Suspense fallback={<Titre nom={null} sujet={libelleSujet} phrase={<span className="squelette dm-squelette-phrase" aria-hidden="true" />} />}>
-          <TitreLu sujet={libelleSujet} lecture={x.lecture} shopify={x.shopify} boite={x.boite} demandeur={x.d.client} maintenant={maintenant} identiteId={x.identiteId ?? null} recuLe={x.recuLe} recuSource={x.recuSource} />
+        <Suspense fallback={<Titre nom={null} sujet={libelleSujet} perimetre={etiquetteSujet(sujet)} phrase={<span className="squelette dm-squelette-phrase" aria-hidden="true" />} />}>
+          <TitreLu perimetre={etiquetteSujet(sujet)} sujet={libelleSujet} lecture={x.lecture} shopify={x.shopify} boite={x.boite} demandeur={x.d.client} maintenant={maintenant} identiteId={x.identiteId ?? null} recuLe={x.recuLe} recuSource={x.recuSource} />
         </Suspense>
         <div className="dm-entete-gestes">
           <Marqueur famille={FAMILLE_GROUPE[groupe]}>

@@ -12,6 +12,7 @@ import { NOM_CAMPAGNES } from './noms-ecrans.ts';
 import { roleDe } from '../../store/reglages.ts';
 import type { Role } from '../../store/reglages.ts';
 import { NAVIGATION } from './vocabulaire-equipe.ts';
+import type { Perimetre } from './perimetre.ts';
 
 export type { Role } from '../../store/reglages.ts';
 
@@ -66,6 +67,8 @@ export interface EntreeMenu {
   compteur?: 'urgentes' | 'alertes' | 'remboursements' | 'connaissance';
   // Autres débuts de chemin où la ligne est active (Clientes sur une commande, Réglages sur les réponses types, Aujourd'hui sur le journal du jour).
   aussi?: readonly string[];
+  // Étiquette de périmètre de la démonstration, ajoutée par le layout quand DEMO_PERIMETRE vaut « oui » (lib/perimetre.ts) ; jamais dans les constantes.
+  perimetre?: Perimetre;
 }
 export interface GroupeMenu { titre: string | null; entrees: readonly EntreeMenu[] }
 
@@ -98,6 +101,7 @@ export const ESPACE_SIMON: GroupeMenu = {
     { href: '/campagnes', libelle: NOM_CAMPAGNES },
     { href: '/couts-ia', libelle: 'Coûts IA' },
     { href: '/mise-en-service', libelle: 'Mise en service' },
+    { href: '/preuves', libelle: 'Preuves' },
   ],
 };
 

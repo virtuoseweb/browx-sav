@@ -1,0 +1,176 @@
+{
+  "etiquette": "ref20",
+  "execution": 26,
+  "figee_le": "2026-11-26",
+  "note": "Mesure figée, non rejouée. Comptes seulement : aucun texte ni identifiant de cliente.",
+  "population": [
+    {
+      "echantillon": "controle",
+      "n": 37
+    },
+    {
+      "echantillon": "mesure",
+      "n": 130
+    }
+  ],
+  "verdicts": [
+    {
+      "verdict": "non_mesurable",
+      "n": 47
+    },
+    {
+      "verdict": "ecart",
+      "n": 26
+    },
+    {
+      "verdict": "vert",
+      "n": 13
+    },
+    {
+      "verdict": "mis_de_cote",
+      "n": 13
+    },
+    {
+      "verdict": "bloque",
+      "n": 12
+    },
+    {
+      "verdict": "rouge",
+      "n": 11
+    },
+    {
+      "verdict": "non_joue",
+      "n": 8
+    }
+  ],
+  "par_flux": [
+    {
+      "flux": "flux_4",
+      "verdict": "mis_de_cote",
+      "n": 1
+    },
+    {
+      "flux": "formation",
+      "verdict": "ecart",
+      "n": 1
+    },
+    {
+      "flux": "question_produit",
+      "verdict": "ecart",
+      "n": 2
+    },
+    {
+      "flux": "question_produit",
+      "verdict": "non_mesurable",
+      "n": 5
+    },
+    {
+      "flux": "question_produit",
+      "verdict": "rouge",
+      "n": 1
+    },
+    {
+      "flux": "question_produit",
+      "verdict": "vert",
+      "n": 3
+    },
+    {
+      "flux": "remboursement_annulation",
+      "verdict": "ecart",
+      "n": 1
+    },
+    {
+      "flux": "remboursement_annulation",
+      "verdict": "non_mesurable",
+      "n": 2
+    },
+    {
+      "flux": "remboursement_annulation",
+      "verdict": "rouge",
+      "n": 1
+    },
+    {
+      "flux": "sans_flux",
+      "verdict": "bloque",
+      "n": 12
+    },
+    {
+      "flux": "sans_flux",
+      "verdict": "ecart",
+      "n": 22
+    },
+    {
+      "flux": "sans_flux",
+      "verdict": "mis_de_cote",
+      "n": 12
+    },
+    {
+      "flux": "sans_flux",
+      "verdict": "non_joue",
+      "n": 8
+    },
+    {
+      "flux": "sans_flux",
+      "verdict": "non_mesurable",
+      "n": 40
+    },
+    {
+      "flux": "sans_flux",
+      "verdict": "rouge",
+      "n": 9
+    },
+    {
+      "flux": "sans_flux",
+      "verdict": "vert",
+      "n": 10
+    }
+  ],
+  "causes": [
+    {
+      "verdict": "non_mesurable",
+      "cause": "fait_masque",
+      "n": 44
+    },
+    {
+      "verdict": "ecart",
+      "cause": "chemin_different",
+      "n": 26
+    },
+    {
+      "verdict": "mis_de_cote",
+      "cause": "exclusion_dure",
+      "n": 13
+    },
+    {
+      "verdict": "bloque",
+      "cause": "laisse",
+      "n": 12
+    },
+    {
+      "verdict": "rouge",
+      "cause": "modele_different",
+      "n": 10
+    },
+    {
+      "verdict": "non_joue",
+      "cause": "etape_non_jugee",
+      "n": 7
+    },
+    {
+      "verdict": "non_mesurable",
+      "cause": "information_absente",
+      "n": 3
+    },
+    {
+      "verdict": "rouge",
+      "cause": "action_manquante",
+      "n": 1
+    },
+    {
+      "verdict": "non_joue",
+      "cause": "aucune",
+      "n": 1
+    }
+  ],
+  "cout_mois_usd": 78.3
+}

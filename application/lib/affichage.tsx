@@ -11,6 +11,8 @@
 // de roleCourant(), lib/role.ts), et nommer la cliente avec nomAffiche(…, role) (lib/nom-affiche.ts).
 import Link from 'next/link';
 import type { ReactNode } from 'react';
+import { EtiquetteEcran } from '../components/etiquette-ecran.tsx';
+import { perimetreActif } from './perimetre.ts';
 import type { ModePassage, StatutEnvoi, StatutPassage } from '../../store/schema.ts';
 import type { LigneFile } from '../../store/tableau.ts';
 import type { Indisponible } from './lecture-directe.ts';
@@ -203,10 +205,11 @@ export function EnTete({ titre, phrase, ariane, marqueurs, actions, courant }: {
           </ol>
         </nav>
       )}
-      {marqueurs || actions ? (
+      {marqueurs || actions || perimetreActif() ? (
         <div className="entete-ligne">
           <div className="entete-titre">
             <h1 className="display-md">{titre}</h1>
+            <EtiquetteEcran />
             {marqueurs}
           </div>
           {actions && <div className="entete-actions">{actions}</div>}

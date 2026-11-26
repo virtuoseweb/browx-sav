@@ -1,0 +1,86 @@
+# Démonstration client · plan technique et trame du guide
+
+Statut : brouillon d'étape 1 (2026-11-26). Rien n'est codé. L'étape 2 attend les règles de Simon pour chacun des quatre flux.
+
+## 1. Ce que l'inspection montre
+
+| Sujet | État réel | Conséquence pour la démonstration |
+| --- | --- | --- |
+| Les quatre flux du cadrage | `flux_1` Suivi de colis (« Où est mon colis »), `flux_2` Rétractation, `flux_3` Erreur de produit, `flux_4` Livré non reçu. Spécifications dans `docs/flux-*.md`, trois au statut « brouillon ». | Les quatre existent dans le code et dans l'application ; leurs règles sont à confirmer flux par flux (étape 2). |
+| Lancement local | `application/` : `next dev`, `next build`, `next start`. Aucun script de démarrage. Variables dans `application/.env.local` (présent, jamais lu ici). | Un script d'une commande est à écrire. |
+| Envois | Fermés : le service lit et trie, rien ne part (« Je trie, rien ne part »). L'ouverture est réservée à Simon. | « Opérationnel » doit dire ce qui est vrai le jour de la démonstration : décision par flux à prendre avant. |
+| Rejeu | 167 fils réels rejoués (130 de mesure, 37 de contrôle), pas 200. Dernier bilan : 13 verts, 26 écarts, 11 rouges, 12 bloqués, 13 mis de côté, 47 non mesurables, 8 non joués. Dépense : 78,30 $ sur le mois. | Voir §2 : ces chiffres ne prouvent pas les quatre flux. |
+| Répartition du rejeu | 113 des 130 fils sont hors flux ; `flux_1`, `flux_2`, `flux_3` : 0 fil ; `flux_4` : 1. | Le rejeu mesure ce que l'équipe traite à la main aujourd'hui, donc le hors cadrage. |
+| Base des résultats | Les verdicts sont dans la branche Neon jetable, pas en production. | Une preuve figée demande un export unique, sans appel d'IA. |
+| Production | Migrations 0074 et 0075 et semis des 81 fiches non passés. | À décider avant la démonstration si elle tourne sur la base réelle. |
+
+## 2. Point à trancher avant tout : ce que le rejeu prouve
+
+Le rejeu ne peut pas être montré comme « 200 tests passés » : 13 fils sur 130 sont verts, et presque aucun ne porte sur les quatre flux.
+Proposition, sans rien rejouer :
+
+- Preuve de la V1 : les scénarios de test de chaque flux (suite du dépôt, 5 488 tests verts) et les passages réels en ombre de la production
+  (décisions par flux, relues dans le journal). Le décompte par flux est à relever en lecture, à l'étape 2.
+- Le rejeu sert la partie 2 : il mesure les demandes hors cadrage que l'équipe traite à la main (113 fils), ce que le service sait déjà y répondre
+  (verts), ce qu'il sait presque (écarts à personnaliser) et ce qui reste à l'équipe. C'est l'argument de l'évolution, pas celui de la V1.
+
+## 3. Plan technique
+
+### 3.1 Lancement en une commande
+
+`./start-demo.sh` à la racine :
+
+1. vérifie Node, les dépendances et la présence de `application/.env.local`, sans rien afficher de son contenu ;
+2. construit l'application une fois si le build manque ou date d'avant le dernier commit (`next build`), puis `next start` sur un port fixe
+   (pas de pastille de développement à l'écran) ;
+3. ouvre le navigateur sur l'accueil ; `Ctrl+C` arrête tout.
+
+Le script ne lance ni rejeu, ni passage, ni tâche de fond : aucun crédit d'IA n'est dépensé au démarrage. Un essai en direct ne dépense que
+ce que l'action déclenchée coûte. Les envois restent dans l'état des réglages : le script n'ouvre rien.
+
+À décider : base réelle (données de clientes à l'écran pendant le partage) ou base de démonstration à données fictives (celle du parcours déjà
+prouvé, sans Gmail ni Shopify réels).
+
+### 3.2 Preuves figées
+
+1. Export unique depuis la branche jetable : comptes par verdict, par flux et par cause, empreintes de fil seulement, aucun texte de cliente ;
+   fichier suivi dans le dépôt.
+2. Écran « Preuves » (administration) qui lit ce fichier : bilan, répartition, date et coût de la mesure, mention « mesure figée, non rejouée ».
+
+### 3.3 Étiquettes de périmètre
+
+- Une seule source : une table `périmètre` (flux ou écran → `v1` ou `beta`) et un composant d'étiquette aux jetons du design existant.
+- `v1` : « Opérationnel · inclus V1 » sur `flux_1` à `flux_4`, partout où un flux est nommé (demandes, dossier, réglages par flux, journal).
+- `beta` : « Bêta · proposition » sur tout le reste : Clientes (carnet et fiche), Mes chiffres, E-mails clientes, Campagnes SAV, Ce que le
+  service sait, réponses hors flux (question produit, partenariat, formation, modèles appris), agent de recherche.
+- Affichage commandé par un réglage de démonstration, pour ne pas charger l'écran de l'équipe au quotidien.
+- Preuve : parcours en navigateur sur base fictive, admin et équipe, 1 280 et 375 px.
+
+## 4. Trame du guide de présentation
+
+### Partie 1 · validation de la V1
+
+1. Rappel du besoin et du cadrage : quatre flux, traités sans que l'équipe y passe du temps.
+2. Tour de l'application (cinq minutes) : Aujourd'hui, Demandes, une demande, le journal, l'interrupteur.
+3. Les quatre flux, un par un (étiquette verte) : la demande type, ce que le service lit (Shopify, Futurlog, Gmail), ce qu'il décide, ce qu'il
+   répond, ce qui part en exception. Scénario en direct à écrire à l'étape 2, d'après les règles de Simon.
+4. Les garde-fous : liste fermée de modèles, exceptions notifiées, interrupteur, journal, rien n'est promis sur une date.
+5. Les preuves : scénarios de test par flux, passages réels en ombre, coût mensuel d'IA.
+6. Ce qui reste pour ouvrir : décision d'ouverture des envois par flux, mise à jour de la production.
+
+### Partie 2 · évolutions hors cadrage
+
+1. Transition : « voici ce que le service voit passer et qui n'est pas dans le cadrage ».
+2. La mesure : 113 demandes hors flux relues, réparties entre ce que le service répond déjà comme l'équipe, ce qu'il répond à personnaliser
+   et ce qui reste à l'équipe.
+3. Les modules (étiquette « Bêta · proposition ») : carnet de clientes sur Shopify, base de connaissance, réponses hors flux, chiffres, campagnes.
+4. Valeur : temps d'équipe par demande et volume mensuel, à chiffrer avec les données de Brow.X ; aucun chiffre inventé.
+5. Formes d'offre à chiffrer par Simon : forfait par module, abonnement mensuel avec plafond d'IA, ou lot « hors flux » au résultat mesuré.
+6. Objections attendues : fiabilité (mesure et garde-fous), coût d'IA (plafond mensuel), données personnelles (rien de personnel gardé,
+   `docs/rgpd`), dépendance (dépôt et runbook remis).
+
+## 5. Ce que l'étape 2 attend de Simon
+
+Pour chacun des quatre flux : la demande type, les conditions d'entrée, ce que le service doit lire et vérifier, la réponse attendue,
+les actions (ticket Futurlog, renvoi, remboursement, attestation), les cas qui passent à l'équipe, et l'état voulu le jour de la
+démonstration (ombre ou envoi réel).

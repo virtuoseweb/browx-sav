@@ -3,6 +3,8 @@
 // mène par « Voir les N ») et un filtre Sujet (paramètre `sujet`, liste fermée). Groupe, sujet, comptes et pagination sont calculés en base
 // (lib/demandes-base.ts) ; le nom de la cliente arrive de Shopify ensuite, sans retenir la page.
 // Administration : l'ancienne liste (filtres flux et état, tableau des dossiers) reste entière dans les Détails techniques, rendus pour elle seule.
+import { EtiquetteEcran } from '../../../../components/etiquette-ecran.tsx';
+import { perimetreActif } from '../../../../lib/perimetre.ts';
 import Link from 'next/link';
 import { base } from '../../../../lib/base.ts';
 import { AttentesNommees, LignesSuiviNommees, ListeDemandesNommees, TableDossiersNommes } from '../../../../components/dossiers-nommes.tsx';
@@ -166,7 +168,9 @@ export default async function Demandes({ searchParams }: { searchParams: Promise
   return (
     <>
       <header className="entete-page">
-        <h1 className="display-md">{DEMANDES.titre}</h1>
+        {perimetreActif()
+          ? <div className="entete-titre"><h1 className="display-md">{DEMANDES.titre}</h1><EtiquetteEcran /></div>
+          : <h1 className="display-md">{DEMANDES.titre}</h1>}
       </header>
 
       <div className="dm-liste-outils">

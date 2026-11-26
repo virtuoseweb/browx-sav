@@ -40,6 +40,8 @@ d'application) sont tranchés au §8. Aucun logo ni marque de tiers dans l'appli
 | `success` | `#1f9d55` | pastille et filet de succès, jamais du texte (3,49:1 sur blanc) |
 | `success-deep` | `#0a6b2b` | texte de succès (5,72:1 sur `success-soft`) |
 | `success-soft` | `#ddf3e4` | fond de succès |
+| `beta-deep` | `#5b1f9e` | texte et pastille de l'étiquette « Bêta · proposition » de la démonstration (8,1:1 sur `beta-soft`) |
+| `beta-soft` | `#efe5fa` | fond de l'étiquette bêta ; famille distincte de l'attention (orange) |
 | `selection` | `#171717` sur `#f2f2f2` | sélection de texte |
 
 Dégradé de l'écran de connexion, un seul objet, ordre fixe : `#007cf0` → `#00dfd8`, `#7928ca` → `#ff0080`, `#ff4d4d` → `#f9cb28`.

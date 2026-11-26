@@ -3,6 +3,8 @@
 // dossier, sans perte : la conversation lue comme un rail (classification A et B, décision, motif, règle, effets, levées des blocages),
 // le panneau client et commandes avec l'état Futurlog vu par le passage, la prise de main fil par fil, le marquage décision par décision, les
 // messages de retour complets (codes compris) et « Relancer le flux » (passé par la page, où ses textes sont vérifiés par lib/relance-fil.spec.ts).
+import { EtiquettePerimetre } from '../../../../components/etiquette-perimetre.tsx';
+import { etiquetteFlux } from '../../../../lib/perimetre.ts';
 import Link from 'next/link';
 import { Suspense } from 'react';
 import type { ReactNode } from 'react';
@@ -482,7 +484,7 @@ function Panneau({ d, fils, lecture }: { d: DossierResume; fils: string[]; lectu
           ? <Link href={hrefClient(d.client)} className="code" title={d.client}>{empreinteCourte(d.client)}</Link>
           : <Suspense fallback={<Link href={hrefClient(d.client)} className="code" title={d.client}>{empreinteCourte(d.client)}</Link>}><NomCliente lecture={lecture} client={d.client} /></Suspense>}</dd></div>
         <div><dt>Commandes</dt><dd><LiensCommandes numeros={d.commandes} /></dd></div>
-        <div><dt>Flux</dt><dd>{d.flux === null ? <Vide /> : <span title={d.flux}>{libelleFlux(d.flux)}</span>}</dd></div>
+        <div><dt>Flux</dt><dd>{d.flux === null ? <Vide /> : <span title={d.flux}>{libelleFlux(d.flux)}</span>}{d.flux !== null && <EtiquettePerimetre perimetre={etiquetteFlux(d.flux)} />}</dd></div>
         <div><dt>Ouvert</dt><dd className="code">{dateParis(d.ouvertLe)}</dd></div>
         <div><dt>Dernier message</dt><dd className="code">{dateParis(d.majLe)}</dd></div>
         <div><dt>Fil{fils.length > 1 ? 's' : ''} Gmail</dt><dd className="code" title={fils.join(', ')}>{fils.length === 0 ? <Vide /> : fils.length === 1 ? fils[0] : `${fils.length} fils`}</dd></div>

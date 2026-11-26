@@ -19,6 +19,13 @@ import { Recherche } from '../../components/recherche.tsx';
 import { agentBoutiqueOuvert } from '../../components/agent-boutique.ts';
 import { menuDe, roleCourant } from '../../lib/role.ts';
 import { marketingOuvert } from '../../lib/marketing.ts';
+import { etiquetteEcran, perimetreActif } from '../../lib/perimetre.ts';
+import type { GroupeMenu } from '../../lib/role.ts';
+
+// Démonstration (lib/perimetre.ts) : réglage éteint, le menu est rendu tel quel ; allumé, chaque entrée porte l'étiquette de son écran.
+const avecPerimetre = (groupes: GroupeMenu[]): GroupeMenu[] => (!perimetreActif() ? groupes : groupes.map((g) => ({
+  ...g, entrees: g.entrees.map((e) => { const p = etiquetteEcran(e.href); return p === null ? e : { ...e, perimetre: p }; }),
+})));
 
 const attente = <span className="etat-attente" aria-busy="true">État du service…</span>;
 
@@ -41,7 +48,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
     <CoquilleNavigation
       etat={<Suspense fallback={attente}><EtatService variante="barre" role={role} /></Suspense>}
       etatMenu={<Suspense fallback={attente}><EtatService variante="menu" role={role} /></Suspense>}
-      compte={compte} email={session?.user?.email ?? ''} recherche={<Suspense fallback={<Recherche />}><ChampBarre /></Suspense>} menu={menuDe(role, { marketing })}
+      compte={compte} email={session?.user?.email ?? ''} recherche={<Suspense fallback={<Recherche />}><ChampBarre /></Suspense>} menu={avecPerimetre(menuDe(role, { marketing }))} demo={perimetreActif()}
       compteurs={{
         remboursements: <Suspense fallback={null}><CompteurRemboursements /></Suspense>,
         connaissance: <Suspense fallback={null}><CompteurConnaissance /></Suspense>,

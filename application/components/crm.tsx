@@ -1,6 +1,8 @@
 // Blocs propres aux clients et aux commandes (docs/application.md §3, docs/design.md §7) : liens de fiche, montant, tags, état d'un dossier,
 // commandes citées et tableau des dossiers. Les primitives (marqueur, date, section, squelette, lecture indisponible) viennent de
 // lib/affichage.tsx, seule source ; ce module n'en redéfinit aucune. Composants sans état, rendus côté serveur.
+import { EtiquetteEcran } from './etiquette-ecran.tsx';
+import { perimetreActif } from '../lib/perimetre.ts';
 import Link from 'next/link';
 import type { CSSProperties, ReactNode } from 'react';
 import type { CommandeLegere } from '../../connectors/shopify.ts';
@@ -167,6 +169,7 @@ export function EnTeteEquipe({ titre, courant, ariane, marqueurs, actions, phras
       <div className="entete-ligne">
         <div className="entete-titre">
           <h1 className="display-md">{titre}</h1>
+          <EtiquetteEcran />
           {marqueurs}
         </div>
         {actions && <div className="entete-actions">{actions}</div>}

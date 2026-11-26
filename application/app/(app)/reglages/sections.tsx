@@ -1,5 +1,7 @@
 // Les cinq questions de /reglages et leur tête (conception `h12/reglages-h13.md` §3) : props pures (lectures faites, rôle, retour), aucune lecture.
 // Chaque section rend les entrées de l'inventaire qui y vivent, dans leur ordre ; Administration n'est jamais rendue pour l'équipe (filtre serveur).
+import { EtiquetteEcran } from '../../../components/etiquette-ecran.tsx';
+import { perimetreActif } from '../../../lib/perimetre.ts';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { EtatVide, Marqueur, dateParis } from '../../../lib/affichage.tsx';
@@ -232,7 +234,9 @@ export function Tete({ phrase, part, pause, illisible, aConfirmer, aValider, rol
   return (
     <header className="rg-tete" id="haut" data-r="pause">
       <div className="rg-tete-haut">
-        <h1 className="display-md">{titre}</h1>
+        {perimetreActif()
+          ? <div className="entete-titre"><h1 className="display-md">{titre}</h1><EtiquetteEcran /></div>
+          : <h1 className="display-md">{titre}</h1>}
         {!pause ? <GesteConfirme ancre="pause" valeur="oui" bouton={BOUTONS.mettreEnPause} oui={REGLAGES_EQUIPE.ouiPause} effet={REGLAGES_EQUIPE.confirmerPause} destructif action={action} />
           : role === 'admin' ? <GesteConfirme ancre="pause" valeur="non" bouton="Reprendre le service" oui="Oui, reprendre" effet="Les écritures reprennent, selon les envois du service, le mode de chaque sujet et leurs pauses." destructif={false} action={action} />
             : <p className="marge-nulle secondaire">Seul Simon peut le relancer.</p>}

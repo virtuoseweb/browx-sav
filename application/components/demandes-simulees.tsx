@@ -1,6 +1,8 @@
 // Onglet « Simulé » de Demandes (lot L3, puis lot 0) : en haut, « traité seul de bout en bout » sur le total des demandes, les comptes par issue, les notes d'honnêteté et
 // l'endroit où le service se serait arrêté ; puis une ligne par demande : nom de la cliente, sujet, ce que le service aurait fait à chaque étape, lien vers la
 // demande (les noms : LignesSimuleesNommees, components/dossiers-nommes.tsx). Composant serveur, lecture seule : aucun bouton, rien n'est envoyé. Le service n'agit pas, et le dit : les comptes ne maquillent rien.
+import { EtiquettePerimetre } from './etiquette-perimetre.tsx';
+import { etiquetteSujet } from '../lib/perimetre.ts';
 import { Fragment } from 'react';
 import Link from 'next/link';
 import { Marqueur } from '../lib/affichage.tsx';
@@ -64,7 +66,7 @@ export function LignesSimulees({ lignes, maintenant, noms }: { lignes: LigneSimu
           <li key={l.id} className="dm-ligne" data-demande={l.id} data-issue-simule={p.issue}>
             <Link href={`/dossiers/${l.id}`}>
               <span className="dm-ligne-nom">{nom ?? <span className="squelette dm-squelette-nom" aria-label={DEMANDES.nomEnCours} />}</span>
-              <span className="dm-ligne-sujet">{sujetAffiche(l.sujet)}</span>
+              <span className="dm-ligne-sujet">{sujetAffiche(l.sujet)}<EtiquettePerimetre perimetre={etiquetteSujet(l.sujet)} /></span>
               <time className="dm-ligne-quand" dateTime={l.recuLe.toISOString()} title={titreDate(l.recuSource, null)}>{dateAffichee(l.recuLe, l.recuSource, maintenant, null)}</time>
               <span className="dm-ligne-etat"><Marqueur famille={FAMILLE[marque]}>{SIMULE.marqueur[marque]}</Marqueur></span>
               <span className="dm-ligne-traitement" data-traitement>

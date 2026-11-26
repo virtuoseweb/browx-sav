@@ -46,7 +46,7 @@ describe('exigerAdmin', () => {
 // La garde est la PREMIÈRE instruction du composant de page (avant tout await de paramètres ou de base). Un segment doté d'un loading.tsx a
 // en plus un layout.tsx gardé, dans le dossier du loading ou au-dessus : la page se rend dans la frontière Suspense du loading, sa
 // redirection part après le squelette (200 et meta refresh) ; celle du layout part avant tout flux (vrai 307).
-const SEGMENTS_ESPACE_SIMON = ['file', 'exceptions', 'alertes', 'passages', 'canvas', 'campagnes', 'couts-ia', 'mise-en-service', 'marketing'];
+const SEGMENTS_ESPACE_SIMON = ['file', 'exceptions', 'alertes', 'passages', 'canvas', 'campagnes', 'couts-ia', 'mise-en-service', 'preuves', 'marketing'];
 const RACINE_APP = new URL('../app/(app)/', import.meta.url);
 const fichiersDe = (segment: string, nom: string): string[] =>
   (readdirSync(new URL(`${segment}/`, RACINE_APP), { recursive: true }) as string[])
@@ -122,11 +122,11 @@ describe('menu par rôle', () => {
     assert.deepEqual(m[0]!.entrees.filter((e) => e.compteur !== undefined).map((e) => [e.href, e.compteur]), [['/remboursements', 'remboursements'], ['/connaissance', 'connaissance']],
       'deux compteurs pour l\'équipe : « À confirmer », remboursements à valider et actions à confirmer (lot C, D7), les informations à vérifier (lot K5)');
   });
-  it('administration : les mêmes, puis « Espace Simon » (File, Exceptions, Alertes, Passages, Canvas, Campagnes SAV, Coûts IA, Mise en service)', () => {
+  it('administration : les mêmes, puis « Espace Simon » (File, Exceptions, Alertes, Passages, Canvas, Campagnes SAV, Coûts IA, Mise en service, Preuves)', () => {
     const [commun, espace] = menuDe('admin');
     assert.deepEqual(commun, menuDe('equipe')[0]);
     assert.equal(espace!.titre, 'Espace Simon');
-    assert.deepEqual(espace!.entrees.map((e) => e.libelle), ['File', 'Exceptions', 'Alertes', 'Passages', 'Canvas', 'Campagnes SAV', 'Coûts IA', 'Mise en service']);
+    assert.deepEqual(espace!.entrees.map((e) => e.libelle), ['File', 'Exceptions', 'Alertes', 'Passages', 'Canvas', 'Campagnes SAV', 'Coûts IA', 'Mise en service', 'Preuves']);
   });
   it('Marketing (lot M1) : entrée de l\'Espace Simon seulement module ouvert ; jamais pour l\'équipe', () => {
     assert.deepEqual(menuDe('admin', { marketing: true })[1]!.entrees.map((e) => e.href).at(-1), '/marketing');

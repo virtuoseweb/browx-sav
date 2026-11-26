@@ -14,6 +14,9 @@ export type Famille = 'etat-ombre' | 'etat-brouillon' | 'etat-envoi' | 'etat-att
 export interface Statut { libelle: string; famille: Famille }
 export type EtatDossier = (typeof ETATS_FIL)[number];
 
+// Étiquettes de périmètre de la démonstration client (lib/perimetre.ts, components/etiquette-perimetre.tsx).
+export const LIBELLE_PERIMETRE = { v1: 'Opérationnel · inclus V1', beta: 'Bêta · proposition' } as const;
+
 // --- Intentions (classifieurs A et B) ---
 
 export const LIBELLE_INTENTION: Record<Intention, string> = {

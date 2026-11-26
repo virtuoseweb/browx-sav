@@ -24,6 +24,9 @@
   --success: #1f9d55;
   --success-deep: #0a6b2b;
   --success-soft: #ddf3e4;
+  /* Famille bêta (démonstration, docs/design.md §2) : texte --beta-deep sur --beta-soft, 8,1:1 ; distincte de l'attention (orange). */
+  --beta-deep: #5b1f9e;
+  --beta-soft: #efe5fa;
   --selection-bg: #f2f2f2;
   --degrade: linear-gradient(90deg, #007cf0, #00dfd8, #7928ca, #ff0080, #ff4d4d, #f9cb28);
 
@@ -312,6 +315,8 @@ td.nombre, th.nombre { text-align: right; }
 .etat-clos { color: var(--body); background: var(--canvas-soft); }
 .etat-succes { color: var(--success-deep); background: var(--success-soft); }
 .etat-succes .pastille { background: var(--success); }
+.etat-beta { color: var(--beta-deep); background: var(--beta-soft); }
+.etat-beta .pastille { background: var(--beta-deep); }
 
 /* Chargement (§8) : squelette canvas-soft-2 vers hairline, 1,2 s ; immobile si prefers-reduced-motion (règle plus bas) */
 .squelette-pile { display: grid; gap: var(--e-2); }
@@ -869,3 +874,10 @@ td.td-court .rangee { flex-wrap: nowrap; }
   .agent-exemples li { flex: 1 1 100%; }
   .bouton.agent-exemple { width: 100%; justify-content: flex-start; text-align: left; height: auto; padding-block: var(--e-2); }
 }
+
+/* Étiquettes de périmètre de la démonstration (components/etiquette-perimetre.tsx), rendues seulement quand DEMO_PERIMETRE=oui. Dans le menu : variante
+   compacte (« V1 », « Bêta »), sur la ligne du libellé, alignée à droite dans un gabarit de largeur fixe ; la hauteur de la ligne ne change pas. */
+.etiquette-perimetre { flex: none; }
+.menu-groupe a[data-perimetre] > span:first-child { flex: 1; min-width: 0; }
+.etiquette-compacte { min-width: 4ch; justify-content: center; }
+.dm-ligne-sujet .etiquette-perimetre, .sv-sujet .etiquette-perimetre, .dc-sujet .etiquette-perimetre { display: flex; width: fit-content; margin-top: var(--e-1); }

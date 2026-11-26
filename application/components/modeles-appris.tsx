@@ -4,6 +4,8 @@
 // Modèles à personnaliser (voie C, core/a-personnaliser.ts) : compte et filtre en tête, étiquette sur la ligne, et sur la ligne (la « fiche » d'un modèle
 // appris : il n'a pas de page à lui) la liste des marqueurs à remplir et la phrase qui dit qu'il ne part pas tant qu'il en reste un.
 // État en une phrase sur chaque ligne (lib/modeles-appris-etat.ts) : après une correction, l'équipe lit s'il est essayé en observation ou encore à l'écart.
+import { EtiquettePerimetre } from './etiquette-perimetre.tsx';
+import { perimetreActif } from '../lib/perimetre.ts';
 import Link from 'next/link';
 import { marqueursAPersonnaliser } from '../../core/a-personnaliser.ts';
 import { Marqueur } from '../lib/affichage.tsx';
@@ -48,6 +50,7 @@ export function ModelesAppris({ modeles, retour, corriger, couper, filtre = 'tou
     <section className="rt-groupe rt-equipe" aria-labelledby="titre-appris" data-modeles-appris data-filtre-appris={filtre}>
       <div className="rt-groupe-tete">
         <h2 className="display-sm" id="titre-appris">{APPRIS_EQUIPE.titre}</h2>
+        <EtiquettePerimetre perimetre={perimetreActif() ? 'beta' : null} />
       </div>
       <p className="secondaire marge-nulle">{APPRIS_EQUIPE.intro}</p>
       {modeles.length > 0 && (

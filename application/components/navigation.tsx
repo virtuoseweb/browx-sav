@@ -8,9 +8,14 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
+import { EtiquettePerimetre } from './etiquette-perimetre.tsx';
+import { PerimetreDeLEcran } from './etiquette-ecran.tsx';
+import { perimetreEcran } from '../lib/perimetre.ts';
+import type { Perimetre } from '../lib/perimetre.ts';
 
 // Menu par rôle : calculé côté serveur (lib/role.ts, menuDe) et reçu en données ; ce module client n'importe pas lib/role.ts (store, base).
-export interface EntreeMenu { href: string; libelle: string; compteur?: 'urgentes' | 'alertes' | 'remboursements' | 'connaissance'; aussi?: readonly string[] }
+// `perimetre` : étiquette de la démonstration (lib/perimetre.ts), posée par le layout seulement quand DEMO_PERIMETRE vaut « oui ».
+export interface EntreeMenu { href: string; libelle: string; compteur?: 'urgentes' | 'alertes' | 'remboursements' | 'connaissance'; aussi?: readonly string[]; perimetre?: Perimetre }
 export interface GroupeMenu { titre: string | null; entrees: readonly EntreeMenu[] }
 
 const TELEPHONE = '(max-width: 600px)';
@@ -98,8 +103,8 @@ function MenuCompte({ email, children }: { email: string; children: ReactNode })
 }
 
 // `etat` : la phrase d'état de la barre ; `etatMenu` : la même, rendue pour le menu (ids distincts). `menu` : groupes du rôle (lib/role.ts).
-export function CoquilleNavigation({ etat, etatMenu, compte, email, recherche, compteurs, menu: groupes, children }: {
-  etat: ReactNode; etatMenu: ReactNode; compte: ReactNode; email: string; recherche: ReactNode; compteurs: Record<string, ReactNode>;
+export function CoquilleNavigation({ etat, etatMenu, compte, email, recherche, compteurs, menu: groupes, demo = false, children }: {
+  demo?: boolean; etat: ReactNode; etatMenu: ReactNode; compte: ReactNode; email: string; recherche: ReactNode; compteurs: Record<string, ReactNode>;
   menu: readonly GroupeMenu[]; children: ReactNode;
 }) {
   const chemin = usePathname();
@@ -174,9 +179,10 @@ export function CoquilleNavigation({ etat, etatMenu, compte, email, recherche, c
                 <ul aria-labelledby={idTitre}>
                   {g.entrees.map((s) => (
                     <li key={s.href}>
-                      <Link href={s.href} aria-current={estActif(s, chemin) ? 'page' : undefined} onClick={() => { versContenu.current = menu; setMenu(false); }}>
+                      <Link href={s.href} aria-current={estActif(s, chemin) ? 'page' : undefined} data-perimetre={s.perimetre} onClick={() => { versContenu.current = menu; setMenu(false); }}>
                         <span>{s.libelle}</span>
                         {s.compteur !== undefined && compteurs[s.compteur]}
+                        <EtiquettePerimetre perimetre={s.perimetre} variante="compacte" />
                       </Link>
                     </li>
                   ))}
@@ -189,7 +195,7 @@ export function CoquilleNavigation({ etat, etatMenu, compte, email, recherche, c
             {compte}
           </div>
         </nav>
-        <main id="contenu" className="contenu" tabIndex={-1} inert={menu}>{children}</main>
+        <main id="contenu" className="contenu" tabIndex={-1} inert={menu}><PerimetreDeLEcran.Provider value={demo ? perimetreEcran(chemin) : null}>{children}</PerimetreDeLEcran.Provider></main>
       </div>
     </div>
   );

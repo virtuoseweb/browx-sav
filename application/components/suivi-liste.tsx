@@ -2,6 +2,8 @@
 // mesure, chacune un lien qui pose le filtre État), puis une ligne par demande : nom, sujet, mode, bande d'étapes, phrase de la pire étape, date. Une
 // seconde ligne dit ce qu'a fait le service puis votre équipe, sauf quand tout est vert : les verts se lisent vite, les autres se lisent.
 // Composant serveur, lecture seule (l'avis se donne sur la page d'une demande). Styles : app/(app)/dossiers/suivi.css.
+import { EtiquettePerimetre } from './etiquette-perimetre.tsx';
+import { etiquetteSujet } from '../lib/perimetre.ts';
 import Link from 'next/link';
 import { BandeEtapes } from './bande-etapes.tsx';
 import { dateAffichee, nomCourt, quandCourt, sujetAffiche, titreDate } from '../lib/demandes.ts';
@@ -74,7 +76,7 @@ export function LignesSuivi({ lignes, maintenant, noms, legende, debut }: { lign
           <li key={l.id} className="sv-ligne" data-demande={l.id} data-mode={lu.mode} data-etat={lu.pire}>
             <Link href={`/dossiers/${l.id}`}>
               <span className="sv-nom">{nom ?? <span className="squelette dm-squelette-nom" aria-label={DEMANDES.nomEnCours} />}</span>
-              <span className="sv-sujet">{sujetAffiche(l.sujet)}</span>
+              <span className="sv-sujet">{sujetAffiche(l.sujet)}<EtiquettePerimetre perimetre={etiquetteSujet(l.sujet)} /></span>
               <span className="sv-mode" data-mode={lu.mode}>{SUIVI.marqueurMode[lu.mode]}</span>
               <BandeEtapes etapes={lu.etapes} horsPeriode={lu.etapes.map((e) => e.le !== null && e.le.getTime() < debut.getTime())} />
               <span className="sv-phrase">{phraseSuivi(lu)}</span>
