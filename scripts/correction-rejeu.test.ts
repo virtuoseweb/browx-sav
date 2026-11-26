@@ -177,6 +177,7 @@ describe('correction du rejeu : doublures', () => {
     assert.equal(ligne.simulation.versionOmbre, 'v-ombre~ref1+correction-1');
     assert.deepEqual([ligne.issue, ligne.juge, appr.intention, appr.socle, appr.etat], ['ok', 'accepte', 'facture', 'sans_commande', undefined]);
     assert.match(appr.gabarit, /^Bonjour \{prenom\},\n\nLes factures/);
+    assert.equal(appr.horsPlafond, true, 'gabarit sans marqueur tiré de la réponse de l\'équipe : naît hors plafond');
     assert.deepEqual([b.comptes.gabarit_creer, b.nouveautes], [1, 1]);
     assert.deepEqual(f.couts, ['autre', 'juge_redaction']);
     const g = faux({ [c!]: 'gabarit' }, [verdict(c!, 1)], [simulation(1, c!)], { juge: { ...JUGE_OK, hors_perimetre: true } });

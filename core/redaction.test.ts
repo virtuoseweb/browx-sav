@@ -336,6 +336,7 @@ describe('modèles appris : naissance, dédoublonnage, plafond, fiche du moteur'
     const cinq = Array.from({ length: APPRIS_PAR_INTENTION_MAX }, (_, i) => m(i + 1, `Bonjour {prenom},\n\nTexte appris numéro ${'abcdefghijklmnopqrstu'[i]} sur un sujet ${'ijklmnopqrstuvwxyzabc'[i]} tout à fait distinct ${'qrstuvwxyzabcdefghijk'[i]}.`));
     const neuf = { intention: 'autre_sav', socle: 'sans_commande' as const, gabarit: 'Bonjour {prenom},\n\nPouvez-vous préciser votre demande ?' };
     assert.deepEqual(deciderNaissance(neuf, cinq), { type: 'renforcer_plafond', id: 1 }, 'aucun mot commun : départage par le plus petit id');
+    assert.deepEqual(deciderNaissance(neuf, cinq, Number.POSITIVE_INFINITY), { type: 'creer' }, 'APPRIS-PLAFOND-CORRIGES-1126 : hors plafond, le gabarit naît');
     assert.deepEqual(deciderNaissance({ ...neuf, socle: 'avec_commande' }, cinq.map((x) => ({ ...x, socle: 'avec_commande' as const })), APPRIS_PAR_INTENTION_MAX), { type: 'renforcer_plafond', id: 1 });
     assert.deepEqual(deciderNaissance(neuf, cinq.map((x, i) => (i === 0 ? { ...x, etat: 'coupe' as const } : x))), { type: 'creer' });
   });

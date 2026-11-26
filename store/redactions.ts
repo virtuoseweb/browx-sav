@@ -64,7 +64,7 @@ export async function deposerRedaction(db: Db, l: LigneRedaction, apprendre: App
     const existants = await tx.select({ id: modelesAppris.id, intention: modelesAppris.intention, socle: modelesAppris.socle, gabarit: modelesAppris.gabarit, etat: modelesAppris.etat, occurrences: modelesAppris.occurrences })
       .from(modelesAppris).where(eq(modelesAppris.intention, apprendre.intention));
     // Plafond par sujet relu dans la transaction (`modeles_appris_max`, réglable dans l'application) ; illisible : lève, rien n'est appris.
-    const n = deciderNaissance(apprendre, existants, (await lireReglagesRedaction(tx)).apprisMax);
+    const n = deciderNaissance(apprendre, existants, apprendre.horsPlafond === true ? Number.POSITIVE_INFINITY : (await lireReglagesRedaction(tx)).apprisMax);
     let id: number | null = null;
     // Renforcement, aussi au plafond (VOIEC-APPRIS-PLAFOND-1124 : la simulation porte le code du modèle le plus proche, aucun modèle de plus).
     if (n.type === 'renforcer' || n.type === 'renforcer_plafond') {

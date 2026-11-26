@@ -269,7 +269,7 @@ export async function corrigerFils(d: DepsCorrection, o: Pick<OptionsRejeuFil, '
     const depot = await d.deposerGabarit(
       { simulation: { filId: s.filId, rang: s.rang, versionOmbre: versionCorrection(s.versionOmbre) }, intention, issue: 'ok', regles: [], acte: c.acte, faitsCites: [...faits], gabarit: c.gabarit,
         juge: 'accepte', jugeCodes: avis.partie ? ['repond_partie'] : [] },
-      { intention, acte: c.acte, socle: c.socle, gabarit: c.gabarit, ...(c.inactif ? { etat: 'appris' as const } : {}) },
+      { intention, acte: c.acte, socle: c.socle, gabarit: c.gabarit, ...(c.inactif ? { etat: 'appris' as const } : { horsPlafond: true as const }) },
     );
     const naissance = depot?.naissance ?? 'aucune';
     if (naissance === 'creer') bilan.nouveautes += 1;

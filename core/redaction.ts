@@ -858,7 +858,9 @@ export interface LigneRedaction {
   jugeCodes: string[];
 }
 // `etat` : 'appris' pour une naissance inactive (naitInactif) ; absent, actif dès la naissance (arbitrage 1 de Simon).
-export interface Apprentissage { intention: string; acte: Acte; socle: Socle; gabarit: string; etat?: 'appris' }
+// `horsPlafond` (APPRIS-PLAFOND-CORRIGES-1126) : gabarit tiré de la vraie réponse de l'équipe par le correcteur du rejeu ; le plafond par sujet ne le
+// rattache pas à un modèle voisin (9 gabarits corrigés perdus ainsi au tour de ref20), il naît. Le dédoublonnage et la coupe de l'équipe restent.
+export interface Apprentissage { intention: string; acte: Acte; socle: Socle; gabarit: string; etat?: 'appris'; horsPlafond?: true }
 export interface DepotFait { naissance: string; modeleId: number | null }
 export interface DepotRedaction {
   // Écrit la ligne (une par simulation : rien si elle existe déjà) puis, si `apprendre` est posé, fait naître ou renforce un modèle, dans une transaction.
