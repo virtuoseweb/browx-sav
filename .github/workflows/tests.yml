@@ -11,7 +11,8 @@ permissions:
 jobs:
   tests:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # 35 minutes (2026-11-26) : la suite sur base (131 fichiers, 2245 tests) atteignait 20 minutes, trois lancements de suite coupés sans échec de test.
+    timeout-minutes: 35
     # Base jetable du job (aucune donnée, aucun secret) : scripts/tests-base-ci.sh y crée une base neuve par fichier de test sur base.
     # L'hôte est localhost avec un utilisateur : c'est la règle d'URL locale des specs, sinon leurs blocs base sautent sans le dire.
     services:
