@@ -326,7 +326,7 @@ test('erreurs API : passagère réessayée puis transitoire ; configuration fata
 });
 
 // Lot « faits de la demande » (Simon, 2026-11-23 : Haiku suffit) : A rend les faits dans le même appel ; B ne les porte pas.
-test('faits : A les rend tels quels (non contrôlés), sortie sans faits valide, type hors liste refusé', async () => {
+test('faits : A les rend tels quels (non contrôlés), sortie sans faits valide, type hors liste écarté sans perdre la classification', async () => {
   const faits = [{ type: 'telephone', valeur: '06 00 00 00 01', extrait: 'mon tel 06 00 00 00 01' }];
   const { client } = faussClient([succes({ ...sortieBrute, faits })]);
   const r = await classifieurA(client, entreeA, sansPause);
@@ -336,10 +336,19 @@ test('faits : A les rend tels quels (non contrôlés), sortie sans faits valide,
   const r2 = await classifieurA(c2, entreeA, sansPause);
   assert.equal(r2.ok, true);
   if (r2.ok) assert.equal('faits' in r2.sortie, false);
-  const { client: c3 } = faussClient([succes({ ...sortieBrute, faits: [{ type: 'iban', valeur: 'x', extrait: 'x' }] })]);
+  // FAITS-HORS-LISTE-1129 : un type inventé (« prenom », « iban ») est écarté, les faits de la liste et la classification restent ; 20 faits au plus.
+  const { client: c3 } = faussClient([succes({ ...sortieBrute, faits: [{ type: 'iban', valeur: 'x', extrait: 'x' }, ...faits, { type: 'prenom', valeur: 'N', extrait: 'N' }] })]);
   const r3 = await classifieurA(c3, entreeA, sansPause);
-  assert.equal(r3.ok, false);
-  if (!r3.ok) assert.equal(r3.erreur.motif, 'hors_schema');
+  assert.equal(r3.ok, true);
+  if (r3.ok) assert.deepEqual(r3.sortie.faits, faits);
+  const { client: c5 } = faussClient([succes({ ...sortieBrute, faits: Array.from({ length: 25 }, () => faits[0]) })]);
+  const r5 = await classifieurA(c5, entreeA, sansPause);
+  assert.equal(r5.ok && r5.sortie.faits?.length, 20);
+  // Une forme fausse (valeur absente) reste refusée : seul le type est toléré.
+  const { client: c6 } = faussClient([succes({ ...sortieBrute, faits: [{ type: 'telephone' }] }), succes({ ...sortieBrute, faits: [{ type: 'telephone' }] })]);
+  const r6 = await classifieurA(c6, entreeA, sansPause);
+  assert.equal(r6.ok, false);
+  if (!r6.ok) assert.equal(r6.erreur.motif, 'hors_schema');
   assert.match(SYSTEME_A, /- faits : /);
   assert.doesNotMatch(SYSTEME_B, /- faits : /);
   // B ignore un champ faits rendu par erreur : sa sortie n'en porte jamais.

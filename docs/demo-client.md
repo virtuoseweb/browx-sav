@@ -98,6 +98,26 @@ comprises). Ce sont les sources dont les spécifications du dépôt sont déjà 
 Tests rejoués le 2026-11-29 : fichiers touchant `flux_2` 1 244 sur 1 244, `flux_3` 1 603 sur 1 603, `flux_4` 1 475 sur 1 475 ; flux 1 : 608 sur 608.
 Reste : validation sur cas réels ou joués avec les vrais modèles (étape 2).
 
+## 4 ter. Validation des quatre flux avec les vrais modèles (2026-11-29)
+
+`scripts/valider-flux.ts` joue les 178 scénarios anonymisés de `fixtures/routage` avec les vrais classifieurs Claude, puis `router()` ; aucune base,
+aucun envoi. Comptes figés : `docs/preuves/validation-flux-2026-11-29.json`.
+
+| Réglage | Quatre flux (43 scénarios) | Coût d'une passe de 178 |
+| --- | --- | --- |
+| Tout Haiku (premier et second tri) | 42, 43 et 43 sur 43 (trois passes) | 0,05 $ |
+| Second tri en Sonnet (réglage du service) | 42 et 42 sur 43 (deux passes) | 0,33 $ |
+
+Deux défauts trouvés et corrigés avant ces passes (41 sur 43 au premier essai) :
+- FAITS-HORS-LISTE-1129 : Haiku rendait parfois un fait de type « prenom », hors liste, et toute la classification était rejetée (3 essais sur 5 sur
+  un message signé d'un prénom). Le fait hors liste est maintenant écarté, la classification gardée (`core/classifieurs.ts`).
+- Définitions du tri précisées : une demande écrite dans l'objet reste une demande ; le seul statut « livré » n'est pas un événement transporteur.
+
+Écarts restants, tous vers l'équipe sauf un : r121 (flux 2, une passe sur trois en Haiku), r010 (flux 4, les deux passes en Sonnet). r076 (« pas eu le
+paquet… rembourser svp », commande livrée) : les modèles lisent « livré non reçu » et le service répond par la procédure du flux 4, alors que
+l'annotation attendait l'équipe ; à juger avec Simon. Limite : scénarios écrits à la main, pas des messages réels ; l'ombre de production
+reste la mesure sur le réel.
+
 ## 5. Ce que l'étape 2 attend de Simon
 
 Pour chacun des quatre flux : la demande type, les conditions d'entrée, ce que le service doit lire et vérifier, la réponse attendue,

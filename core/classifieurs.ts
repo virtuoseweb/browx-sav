@@ -62,7 +62,12 @@ export type ResultatClassifieur = ResultatStructure<SortieClassifieur>;
 // Lot « faits de la demande » (Simon, 2026-11-23 : « haiku je précise car il est suffisant pour ça ») : A seul (MODELE_A, Haiku) rend les faits lus
 // dans le message, dans le même appel. Facultatif : une sortie sans `faits` reste valide (annotations figées, réponses d'avant le lot). Contrôlés par le
 // code (core/faits.ts controlerFaitsIA : extrait recopié du message, valeur lue dans l'extrait) avant tout usage.
-const SCHEMA_FAITS = z.array(z.object({ type: z.enum(TYPES_FAIT_IA), valeur: z.string(), extrait: z.string() })).max(20);
+// FAITS-HORS-LISTE-1129 (mesuré le 2026-11-29, scripts/valider-flux.ts) : Haiku rend parfois un type hors liste (« prenom ») ; avec un enum strict,
+// toute la classification était rejetée (hors_schema) pour un fait facultatif. Le type est donc lu comme texte, puis versSortie écarte les faits hors
+// liste et garde 20 faits au plus : un fait de trop ne coûte jamais la classification.
+const FAITS_MAX = 20;
+const SCHEMA_FAITS = z.array(z.object({ type: z.string(), valeur: z.string(), extrait: z.string() }));
+const estTypeFaitIA = (t: string): t is FaitIA['type'] => (TYPES_FAIT_IA as readonly string[]).includes(t);
 
 function construireSchema(ordre: readonly Intention[]) {
   return z.object({
@@ -130,8 +135,8 @@ export const DEFINITIONS: Record<Intention, { a: string; b: string }> = {
     b: "message commercial ou administratif sans lien avec une commande ou un achat",
   },
   sans_demande: {
-    a: "aucune demande : remerciement, accusé de réception, message de politesse ou de clôture",
-    b: "le client ne demande rien (merci, bien reçu, au revoir)",
+    a: "aucune demande, ni dans l'objet ni dans le message : remerciement, accusé de réception, message de politesse ou de clôture (une demande écrite dans l'objet reste une demande, même si le message ne dit que merci)",
+    b: "le client ne demande rien, ni dans l'objet ni dans le message (merci, bien reçu, au revoir) ; une demande écrite dans l'objet compte, même si le message ne dit que merci",
   },
   suivi_retour: {
     a: "a déjà renvoyé le colis et demande où en est son retour ou son remboursement",
@@ -143,7 +148,7 @@ const SIGNAUX_DEFINIS: Record<(typeof SIGNAUX)[number], string> = {
   defaut: 'produit cassé, abîmé, défectueux, périmé, qui fuit ou ne fonctionne pas',
   sante: 'irritation, allergie, réaction, brûlure, rougeur, démangeaison ou tout sujet de santé',
   colis_recu_sans_contenu: "colis reçu mais vide ou sans le contenu attendu (« en ouvrant le carton… »)",
-  evenement_transporteur: "avis de passage, colis en instance, bureau de poste, point relais, retour à l'expéditeur",
+  evenement_transporteur: "avis de passage, colis en instance, bureau de poste, point relais, retour à l'expéditeur (le seul statut « livré » ou « en cours » lu sur le suivi n'en est pas un)",
   retour_deja_poste: 'le client dit avoir déjà renvoyé ou posté le colis, ou attend un remboursement de retour',
   parcours_deja_tente: "le client a déjà essayé un portail, un lien ou un formulaire de retour qui échoue",
   verifications_deja_faites: 'le client a déjà cherché son colis (voisin, gardien, boîte aux lettres, relais, livreur appelé)',
@@ -238,8 +243,8 @@ const videEnNull = (valeur: string | null): string | null => {
 };
 
 // Le numéro est rendu tel que cité : la comparaison au numéro du code passe par chiffres() (core/route/numero.ts).
-function versSortie(brut: z.infer<SchemaClassifieur> & { faits?: FaitIA[] }): SortieClassifieur {
-  const faits = brut.faits;
+function versSortie(brut: z.infer<SchemaClassifieur> & { faits?: { type: string; valeur: string; extrait: string }[] }): SortieClassifieur {
+  const faits = brut.faits?.filter((f): f is FaitIA => estTypeFaitIA(f.type)).slice(0, FAITS_MAX);
   return {
     ...(faits === undefined ? {} : { faits }),
     intention: brut.intention,

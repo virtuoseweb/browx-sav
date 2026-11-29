@@ -1,0 +1,217 @@
+{
+ "date": "2026-11-29",
+ "objet": "Validation des quatre flux V1 : vrais classifieurs Claude sur les 178 scénarios anonymisés de fixtures/routage, puis router() ; aucune base, aucun envoi, aucun texte de message ici",
+ "commande": "node --env-file=.env scripts/valider-flux.ts --tous [--modele-b claude-haiku-5-5]",
+ "tout_haiku": [
+  {
+   "modeles": {
+    "A": "claude-haiku-5-5",
+    "B": "claude-haiku-5-5"
+   },
+   "par_flux": {
+    "flux_1_A2": {
+     "scenarios": 8,
+     "concordants": 8
+    },
+    "flux_1_C": {
+     "scenarios": 5,
+     "concordants": 5
+    },
+    "flux_2": {
+     "scenarios": 10,
+     "concordants": 9
+    },
+    "flux_3": {
+     "scenarios": 5,
+     "concordants": 5
+    },
+    "flux_4": {
+     "scenarios": 15,
+     "concordants": 15
+    }
+   },
+   "divergences_flux": [
+    {
+     "id": "r121",
+     "attendue": "flux_2",
+     "obtenue": "exception"
+    }
+   ],
+   "faux_positifs": [
+    {
+     "id": "r076",
+     "attendue": "exception",
+     "obtenue": "flux_4"
+    }
+   ],
+   "scenarios_joues": 178,
+   "cout_usd": 0.0476
+  },
+  {
+   "modeles": {
+    "A": "claude-haiku-5-5",
+    "B": "claude-haiku-5-5"
+   },
+   "par_flux": {
+    "flux_1_A2": {
+     "scenarios": 8,
+     "concordants": 8
+    },
+    "flux_1_C": {
+     "scenarios": 5,
+     "concordants": 5
+    },
+    "flux_2": {
+     "scenarios": 10,
+     "concordants": 10
+    },
+    "flux_3": {
+     "scenarios": 5,
+     "concordants": 5
+    },
+    "flux_4": {
+     "scenarios": 15,
+     "concordants": 15
+    }
+   },
+   "divergences_flux": [],
+   "faux_positifs": [
+    {
+     "id": "r076",
+     "attendue": "exception",
+     "obtenue": "flux_4"
+    }
+   ],
+   "scenarios_joues": 178,
+   "cout_usd": 0.0437
+  },
+  {
+   "modeles": {
+    "A": "claude-haiku-5-5",
+    "B": "claude-haiku-5-5"
+   },
+   "par_flux": {
+    "flux_1_A2": {
+     "scenarios": 8,
+     "concordants": 8
+    },
+    "flux_1_C": {
+     "scenarios": 5,
+     "concordants": 5
+    },
+    "flux_2": {
+     "scenarios": 10,
+     "concordants": 10
+    },
+    "flux_3": {
+     "scenarios": 5,
+     "concordants": 5
+    },
+    "flux_4": {
+     "scenarios": 15,
+     "concordants": 15
+    }
+   },
+   "divergences_flux": [],
+   "faux_positifs": [
+    {
+     "id": "r076",
+     "attendue": "exception",
+     "obtenue": "flux_4"
+    }
+   ],
+   "scenarios_joues": 178,
+   "cout_usd": 0.045
+  }
+ ],
+ "second_tri_sonnet": [
+  {
+   "modeles": {
+    "A": "claude-haiku-5-5",
+    "B": "claude-sonnet-5-5"
+   },
+   "par_flux": {
+    "flux_1_A2": {
+     "scenarios": 8,
+     "concordants": 8
+    },
+    "flux_1_C": {
+     "scenarios": 5,
+     "concordants": 5
+    },
+    "flux_2": {
+     "scenarios": 10,
+     "concordants": 10
+    },
+    "flux_3": {
+     "scenarios": 5,
+     "concordants": 5
+    },
+    "flux_4": {
+     "scenarios": 15,
+     "concordants": 14
+    }
+   },
+   "divergences_flux": [
+    {
+     "id": "r010",
+     "attendue": "flux_4",
+     "obtenue": "exception"
+    }
+   ],
+   "faux_positifs": [
+    {
+     "id": "r076",
+     "attendue": "exception",
+     "obtenue": "flux_4"
+    }
+   ],
+   "scenarios_joues": 178,
+   "cout_usd": 0.3493
+  },
+  {
+   "modeles": {
+    "A": "claude-haiku-5-5",
+    "B": "claude-sonnet-5-5"
+   },
+   "par_flux": {
+    "flux_1_A2": {
+     "scenarios": 8,
+     "concordants": 8
+    },
+    "flux_1_C": {
+     "scenarios": 5,
+     "concordants": 5
+    },
+    "flux_2": {
+     "scenarios": 10,
+     "concordants": 10
+    },
+    "flux_3": {
+     "scenarios": 5,
+     "concordants": 5
+    },
+    "flux_4": {
+     "scenarios": 15,
+     "concordants": 14
+    }
+   },
+   "divergences_flux": [
+    {
+     "id": "r010",
+     "attendue": "flux_4",
+     "obtenue": "exception"
+    }
+   ],
+   "faux_positifs": [
+    {
+     "id": "r076",
+     "attendue": "exception",
+     "obtenue": "flux_4"
+    }
+   ],
+   "scenarios_joues": 178,
+   "cout_usd": 0.3204
+  }
+ ]
+}
