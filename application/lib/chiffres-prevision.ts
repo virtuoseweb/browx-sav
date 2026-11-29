@@ -162,17 +162,19 @@ function saisonMethode(idx: Index, d: string, cible: string): number | null {
 // ---------- moments forts (Simon, 2026-11-30) ----------
 // Formule : ventes d'un jour à venir = rythme ordinaire actuel du même jour de semaine × effet observé du moment fort de ce jour (1 hors moment fort).
 // Le rythme ordinaire est celui des 28 derniers jours hors moment fort : il porte la progression de la boutique. L'effet est mesuré, année après année,
-// sur les occurrences entièrement passées : ventes de l'occurrence / ventes qu'aurait données le rythme ordinaire des 28 jours ordinaires qui la précèdent.
+// sur les occurrences entièrement passées : ventes de l'occurrence / ventes qu'aurait données le rythme ordinaire autour d'elle (moyenne des 28 jours
+// ordinaires d'avant et des 28 d'après quand ils sont lus, sinon ceux d'avant : une boutique qui grandit ne voit pas sa croissance comptée comme un effet).
 // Rien d'approché : un jour ordinaire manquant, ou un moment fort jamais observé dans la période à prévoir, rend la méthode inapplicable.
 
 const RECUL_ORDINAIRE_MAX = 84;
 // Moyenne par jour de semaine (indice jourSerie % 7) des 28 derniers jours ordinaires jusqu'à `d` inclus (4 par jour de semaine).
-function rythmeOrdinaire(idx: Index, d: string): number[] | null {
+function rythmeOrdinaire(idx: Index, d: string, sens: -1 | 1 = -1, borne: string | null = null): number[] | null {
   const sommes = [0, 0, 0, 0, 0, 0, 0];
   const comptes = [0, 0, 0, 0, 0, 0, 0];
   let pris = 0;
   for (let i = 0; i < RECUL_ORDINAIRE_MAX && pris < BASE_JOURS; i++) {
-    const jour = jourPlus(d, -i);
+    const jour = jourPlus(d, sens * i);
+    if (borne !== null && jour > borne) return null; // rien de postérieur au jour de référence
     if (momentDuJour(jour) !== null) continue;
     const j = idx.get(jour);
     if (j === undefined || j.totalCentimes === null) return null; // jamais remplacé par zéro
@@ -202,8 +204,12 @@ function momentsMesures(idx: Index, d: string): MomentMesure[] {
         if (x === undefined || x.totalCentimes === null) { lisible = false; break; }
         ventes += x.totalCentimes;
       }
-      const base = lisible ? rythmeOrdinaire(idx, jourPlus(o.de, -1)) : null;
-      if (base === null) continue;
+      const avant = lisible ? rythmeOrdinaire(idx, jourPlus(o.de, -1)) : null;
+      if (avant === null) continue;
+      // boutique en progression : le rythme d'avant sous-estime ce qu'aurait été la période ; dès que les 28 jours ordinaires d'après sont lus,
+      // la référence est la moyenne de l'avant et de l'après (la tendance est retirée de l'effet)
+      const apres = rythmeOrdinaire(idx, jourPlus(o.a, 1), 1, d);
+      const base = apres === null ? avant : avant.map((v, i) => (v + apres[i]!) / 2);
       const ordinaire = jours.reduce((s, j) => s + base[jourSerie(j) % 7]!, 0);
       if (ordinaire <= 0) continue;
       sortie.push({ ...o, ventesCentimes: ventes, ordinaireCentimes: Math.round(ordinaire), effet: ventes / ordinaire });

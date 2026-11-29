@@ -315,7 +315,7 @@ export const METHODES_COURTES: Record<IdMethode, string> = {
 };
 export const phraseErreurCourte = (e: ErreurMesuree | null): string => (e === null ? 'écart non mesuré' : `écart moyen ${pourcent(e.moyenne)} sur ${e.tests} mois`);
 export const effetEnMots = (effet: number): string => `× ${DECIMALE.format(effet)}`;
-export const phraseMoments = 'Un moment fort est comparé au rythme ordinaire des quatre semaines qui le précèdent : « × 2,0 » veut dire deux fois plus de ventes par jour. La prochaine fois est calculée avec le rythme ordinaire d\'aujourd\'hui multiplié par l\'effet moyen observé (ou par l\'effet de cette année dès trois jours lus) : la progression de la boutique est déjà dans le rythme.';
+export const phraseMoments = 'Un moment fort est comparé au rythme ordinaire des quatre semaines d\'avant et d\'après lui (la croissance de la boutique n\'est pas comptée comme un effet) : « × 2,0 » veut dire deux fois plus de ventes par jour. La prochaine fois est calculée avec le rythme ordinaire d\'aujourd\'hui multiplié par l\'effet moyen observé (ou par l\'effet de cette année dès trois jours lus) : la progression de la boutique est déjà dans le rythme.';
 // Erreur mesurée à rebours (§F.5) ; sans mesure suffisante, aucune fourchette n'est donnée et la phrase le dit (arbitrage V S1).
 // Fourchette de fin de mois : seulement si l'erreur est mesurée (arbitrage V S1 : sans mesure, « aucune fourchette n'est donnée »).
 export function fourchetteFinDeMois(f: Pick<PrevisionMois, 'basseCentimes' | 'hauteCentimes' | 'erreur'>, devise: string): string | null {

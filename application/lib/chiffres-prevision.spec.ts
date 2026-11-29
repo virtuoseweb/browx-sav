@@ -277,8 +277,8 @@ describe('sorties de la prévision (§F.6)', () => {
   });
 
   it('formule : rythme ordinaire actuel × effet observé ; la progression de la boutique est portée par le rythme, pas par les ventes de l\'an dernier', () => {
-    // semaine du Black Friday à 3 fois le rythme en 2024 et 2025 ; niveau ordinaire 100 000 jusqu'à fin 2025, 200 000 en 2026 (la boutique a doublé)
-    const niveau = (j: string) => (j >= '2026-01-01' ? 200_000 : 100_000);
+    // semaine du Black Friday à 3 fois le rythme en 2024 et 2025 ; niveau ordinaire 100 000 jusqu'à fin mars 2026, 200 000 ensuite (la boutique a doublé)
+    const niveau = (j: string) => (j >= '2026-04-01' ? 200_000 : 100_000);
     const semaineBf = (j: string) => (j >= '2024-11-25' && j <= '2024-12-02') || (j >= '2025-11-24' && j <= '2025-12-01');
     const jours = joursConstants('2024-10-01', '2026-11-14', (j) => niveau(j) * (semaineBf(j) ? 3 : 1));
     const s = entree(jours, '2026-11-14');
@@ -292,6 +292,18 @@ describe('sorties de la prévision (§F.6)', () => {
     assert.equal(s.finDeMois?.reperAnDernierCentimes, 23 * 100_000 + 7 * 300_000); // le même mois l'an dernier, deux fois plus bas : jamais la base du calcul
     // décembre 2026 : le Cyber Monday est passé ; Noël (effet 1 ici) du 1er au 24
     assert.equal(s.mois[0]!.centralCentimes, 31 * 200_000);
+  });
+
+  it('boutique qui grandit : l\'effet est mesuré contre le rythme d\'avant ET d\'après, la croissance n\'est pas comptée comme un effet', () => {
+    // aucun effet réel : le niveau double simplement le 20 janvier 2026, au milieu des soldes d'hiver (du 7 janvier au 3 février)
+    const jours = joursConstants('2025-10-01', '2026-06-30', (j) => (j >= '2026-01-20' ? 200_000 : 100_000));
+    const soldes = entree(jours, '2026-06-30').moments.find((m) => m.id === 'soldes_hiver')!.mesures[0]!;
+    assert.equal(soldes.ventesCentimes, 13 * 100_000 + 15 * 200_000);
+    assert.equal(soldes.ordinaireCentimes, 28 * 150_000); // moyenne de l'avant (100 000) et de l'après (200 000)
+    assert.ok(Math.abs(soldes.effet - 1) < 0.03, String(soldes.effet));
+    // sans les jours d'après (vu du 10 février), seule la référence d'avant existe : l'effet est alors surestimé, et il sera corrigé dès que l'après est lu
+    const tot = entree(jours.filter((j) => j.jour <= '2026-02-10'), '2026-02-10').moments.find((m) => m.id === 'soldes_hiver')!.mesures[0]!;
+    assert.equal(tot.ordinaireCentimes, 28 * 100_000);
   });
 
   it('moment fort en cours : le réalisé de l\'occurrence plus les jours restants à l\'effet observé', () => {
