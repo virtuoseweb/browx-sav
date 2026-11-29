@@ -34,7 +34,7 @@ export const COUTS = {
 
 export const LIBELLE_USAGE: Record<string, string> = {
   tri_A: 'Tri A (Haiku)',
-  tri_B: 'Tri B (Sonnet)',
+  tri_B: 'Second tri B (Haiku depuis le 29 novembre 2026, Sonnet avant)',
   tri_estime: 'Tri A et B (estimé)',
   sous_categorie: 'Détail de « Autre »',
   pieces: 'Lecture des pièces jointes',

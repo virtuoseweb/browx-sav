@@ -13,10 +13,14 @@ import { TYPES_FAIT_IA } from './faits.ts';
 import type { FaitIA } from './faits.ts';
 import type { Intention, SortieClassifieur } from './route/types.ts';
 
-// La spec ne désigne pas A : le moins cher (Haiku 5.5) ne reçoit pas la catégorie, le plus capable (Sonnet 5.5)
-// la reçoit comme indice, car c'est lui qui doit la pondérer. Un désaccord entre les deux reste une exception.
+// La spec ne désigne pas A : A (Haiku 5.5) ne reçoit pas la catégorie ; B la reçoit comme indice, car c'est lui qui doit la pondérer (B tournait sur
+// Sonnet 5.5 avant TRI-B-HAIKU-1129, plus bas). Un désaccord entre les deux reste une exception.
 export const MODELE_A = 'claude-haiku-5-5';
 export const MODELE_B = 'claude-sonnet-5-5';
+// TRI-B-HAIKU-1129 (Simon, 2026-11-29 : « haiku 100 % suffisant pour ce genre de travail ») : le SECOND TRI (classifieurB) tourne sur Haiku. Mesure :
+// docs/preuves/validation-flux-2026-11-29.json, 43 sur 43 scénarios, tout Haiku 42, 43, 43 ; second tri Sonnet 42, 42. MODELE_B reste Sonnet et reste
+// le modèle du moteur, du recours, de la suite, de la rédaction, du juge, du comparateur, des pièces, de la recherche et de la correction.
+export const MODELE_TRI_B = MODELE_A;
 
 // La réflexion adaptative des modèles 5.5 consomme max_tokens avant le JSON : marge large.
 export const MAX_TOKENS_CLASSIFIEUR = 4096;
@@ -420,7 +424,8 @@ export function classifieurA(client: ClassifierClient, entree: EntreeA, options:
   return executer(client, MODELE_A, SYSTEME_A, SCHEMA_A, contenuUtilisateur({ objet, texte }), options);
 }
 
-// B : avec la catégorie (null pour un e-mail libre), autre prompt, autre ordre des intentions, autre modèle.
-export function classifieurB(client: ClassifierClient, entree: EntreeB, options: ClassifyOptions = {}): Promise<ResultatClassifieur> {
-  return executer(client, MODELE_B, SYSTEME_B, SCHEMA_B, contenuUtilisateur(entree), options);
+// B : avec la catégorie (null pour un e-mail libre), autre prompt, autre ordre des intentions ; même modèle que A depuis TRI-B-HAIKU-1129 (`modele`
+// ne sert qu'au script de validation, qui rejoue B sur un autre modèle sans envelopper le client).
+export function classifieurB(client: ClassifierClient, entree: EntreeB, options: ClassifyOptions = {}, modele: string = MODELE_TRI_B): Promise<ResultatClassifieur> {
+  return executer(client, modele, SYSTEME_B, SCHEMA_B, contenuUtilisateur(entree), options);
 }

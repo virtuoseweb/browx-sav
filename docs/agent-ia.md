@@ -36,7 +36,7 @@ Les réponses de Futurlog arrivent **probablement** dans info@ depuis le 2026-10
 
 ### Brique 2 : l'IA juge des modèles
 
-- Haiku et Sonnet jugent indépendamment, comme aujourd'hui. Choix dans la liste fermée des 17 modèles `client-*`, avec une valeur « aucun modèle ne convient » qui route vers l'exception.
+- Deux classifieurs (A et B, deux prompts) jugent indépendamment ; tous deux sur Haiku 5.5 depuis `TRI-B-HAIKU-1129` (2026-11-29, B était sur Sonnet 5.5). Choix dans la liste fermée des 17 modèles `client-*`, avec une valeur « aucun modèle ne convient » qui route vers l'exception.
 - Le code vérifie avant tout envoi : matrice modèle × états Shopify et Futurlog, variables remplies par le code, aucune date issue de l'IA, « jamais deux réponses » inchangé, route déterministe prioritaire.
 - **Tout passe d'abord en ombre**, invisible. Le jeu de comparaison est `fil_humain` (70 décisions sur 10 jours, premier motif d'exception), avec la réponse humaine coupée du fil avant l'appel (sinon l'IA la recopie). Les réponses humaines sont du texte libre : Brow.X étiquette l'export anonymisé par script local. Limite à nommer.
 - Les envois manuels comptent comme humains : la colonne `origine` doit exister avant toute proposition cliquable.

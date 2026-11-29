@@ -40,7 +40,8 @@ export function costUsd(model: string, usage: Usage): number {
 }
 
 // Coût exact des classifieurs d'un ou plusieurs passages (comptes additionnés), en dollars ; null si aucune clé jetons_A_* ni jetons_B_*
-// (passage d'avant ce comptage, ou aucun appel).
+// (passage d'avant ce comptage, ou aucun appel). Les comptes ne portent pas le modèle : B est chiffré au prix de MODELE_B (Sonnet), exact pour les
+// passages d'avant TRI-B-HAIKU-1129 (2026-11-29), majorant pour les suivants (B tourne sur Haiku) ; voir docs/decisions-delegation.md.
 export function coutDesComptes(comptes: Readonly<Record<string, number>>): { A: number; B: number; total: number } | null {
   const cout = (nom: 'A' | 'B', modele: string): number => costUsd(modele, {
     inputTokens: comptes[`jetons_${nom}_entree`] ?? 0,

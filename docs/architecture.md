@@ -324,9 +324,9 @@ l'écrit dans `routes_ombre` (`store/schema-ombre.ts`, hors de la version du rou
   observer (100, 300 pour `flux_1_A2`), débit sur 10 jours ou depuis le premier calcul de la version courante, durée restante. Tous les flux attendus sont listés, même à 0. Cibles
   abandonnées ; motifs de l'ombre ; feuille de revue avec version et délai de lecture compté depuis la réponse de l'équipe (ou la décision,
   si plus ancienne) (le verdict de Brow.X est écrit par l'avis sur la carte d'une simulation, voir « Simulations, avis et concordance » ; la feuille de revue de cette mesure reste sans verdict). Coût exact des classifieurs sur les passages d'ombre : chaque passage compte depuis
-  le 2026-11-13 les jetons de A (Haiku 5.5) et de B (Sonnet 5.5) par nature (`jetons_A_entree`, `_cache_ecriture`, `_cache_lecture`,
+  le 2026-11-13 les jetons de A (Haiku 5.5) et de B (Sonnet 5.5 jusqu'au 2026-11-29, Haiku 5.5 depuis `TRI-B-HAIKU-1129`) par nature (`jetons_A_entree`, `_cache_ecriture`, `_cache_lecture`,
   `_sortie`, échecs compris), valorisés par `coutDesComptes` (eval/classify-run.ts, tarifs officiels) ; les passages d'avant ne
-  portent que le total A+B (`tokens_entree`, `tokens_sortie`).
+  portent que le total A+B (`tokens_entree`, `tokens_sortie`). `coutDesComptes` chiffre B au prix de Sonnet faute de modèle dans les comptes : majorant depuis le passage à Haiku (voir `docs/decisions-delegation.md`, `TRI-B-HAIKU-1129`) ; l'écran « Coûts IA » lit, lui, le modèle de chaque ligne `appels_ia`.
 
 - Juge de concordance (`core/juge-concordance.ts`, `scripts/juge-concordance.ts`) : `node --env-file=.env scripts/juge-concordance.ts --sortie data/juge.md [--max 60]`
   (`--max` plafonne les requêtes envoyées à Claude, réessais compris, au plus 100 ; lecture seule de la base et de Gmail ; blanc par défaut : sans `--ecrire`, aucune écriture en base, voir « Simulations, avis et concordance »). Pour chaque ligne d'ombre dont l'équipe a répondu, un

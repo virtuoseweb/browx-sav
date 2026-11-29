@@ -12,7 +12,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { premierPassageApres } from '../core/route/calendrier.ts';
 import { coutUsd, modeleConnu } from '../core/prix-claude.ts';
-import { classifieurA, classifieurB, MODELE_A, MODELE_B } from '../core/classifieurs.ts';
+import { classifieurA, classifieurB, MODELE_A, MODELE_TRI_B } from '../core/classifieurs.ts';
 import type { ResultatClassifieur, UsageClassifieur } from '../core/classifieurs.ts';
 import type { ClassifierClient } from '../core/classify.ts';
 import { INTENTIONS, MANQUES, router, SIGNAUX } from '../core/route.ts';
@@ -335,7 +335,7 @@ export function classifieursAnnotes(annotations: Annotation[]): Classifieurs {
     if (!ann) throw new Error(`${id} : annotation absente`);
     return Promise.resolve({
       ok: true,
-      modele: nom === 'A' ? 'claude-haiku-5-5' : 'claude-sonnet-5-5',
+      modele: nom === 'A' ? MODELE_A : MODELE_TRI_B,
       sortie: versClassifieur(id, ann[nom]),
       usage: { inputTokens: 0, outputTokens: 0, cacheCreationTokens: 0, cacheReadTokens: 0 },
     });
@@ -471,7 +471,7 @@ export function afficher(r: Rapport, ecrire: (ligne: string) => void): void {
 
 export interface Arguments { tous: boolean; maxUsd: number; sortie: string | null; aBlanc: boolean; modeleB: string }
 export function lireArguments(argv: string[]): Arguments | string {
-  const a: Arguments = { tous: false, maxUsd: 5, sortie: null, aBlanc: false, modeleB: MODELE_B };
+  const a: Arguments = { tous: false, maxUsd: 5, sortie: null, aBlanc: false, modeleB: MODELE_TRI_B };
   for (let i = 0; i < argv.length; i++) {
     const v = argv[i]!;
     if (v === '--flux') continue; // défaut : les scénarios dont la route attendue commence par flux_
@@ -494,13 +494,11 @@ export function lireArguments(argv: string[]): Arguments | string {
   return a;
 }
 
-// classifieurB (core/classifieurs.ts:419-420) fixe MODELE_B et ses options ne portent pas de modèle : sans toucher core/, le client passé à B
-// réécrit `model` juste avant l'appel, et le résultat porte le modèle réellement envoyé.
-export function classifieursReels(client: ClassifierClient, modeleB: string = MODELE_B): Classifieurs {
-  const clientB: ClassifierClient = { messages: { create: (params: { model: string }) => client.messages.create({ ...params, model: modeleB }) } };
+// classifieurB prend le modèle en 4e paramètre (défaut MODELE_TRI_B) : le script rejoue B sur un autre modèle sans envelopper le client.
+export function classifieursReels(client: ClassifierClient, modeleB: string = MODELE_TRI_B): Classifieurs {
   return {
     A: (e) => classifieurA(client, e),
-    B: async (e) => ({ ...(await classifieurB(clientB, e)), modele: modeleB }),
+    B: (e) => classifieurB(client, e, {}, modeleB),
   };
 }
 

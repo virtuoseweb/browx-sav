@@ -2,14 +2,15 @@
 // (SAV_TEST_DATABASE_URL, locale seulement), écriture par le chemin réel (clôture du passage, enregistrerAppel), lecture de l'écran et plafond journalisé.
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, describe, it } from 'node:test';
-import { MODELE_A, MODELE_B } from '../core/classifieurs.ts';
+import { MODELE_A, MODELE_B, MODELE_TRI_B as MODELE_TRI_B_MOTEUR } from '../core/classifieurs.ts';
+import { MODELE_SUITE } from '../core/suite-classifieur.ts';
 import { MODELE_ENQUETE } from '../core/enquete.ts';
 import { MODELE_SOUS_CATEGORIE } from '../core/sous-categorie.ts';
 import { MODELE_PIECES } from '../core/lecture-pieces.ts';
 import { VERSION_TARIF, coutUsd } from '../core/prix-claude.ts';
 import { clorePassage, proposerApresVerrou } from '../jobs/passage.ts';
 import {
-  CLE_PLAFOND_COUT, MODELE_ENQUETE_COUTS, appelsMoteurDuJour, MODELE_PIECES_COUTS, MODELE_SOUS_CATEGORIE_COUTS, MODELE_TRI_A, MODELE_TRI_B, appelsDesComptes, appelsManquants, enregistrerAppel, etatPlafond,
+  CLE_PLAFOND_COUT, MODELE_ENQUETE_COUTS, appelsMoteurDuJour, MODELE_PIECES_COUTS, MODELE_SOUS_CATEGORIE_COUTS, MODELE_SUITE_COUTS, MODELE_TRI_A, MODELE_TRI_B, appelsDesComptes, appelsManquants, enregistrerAppel, etatPlafond,
   journaliserCoutsDuPassage, lireCouts, lignesHistoriques, lirePlafondCout, plafondDeValeur, synthetiser,
 } from './appels-ia.ts';
 import type { LigneCout } from './appels-ia.ts';
@@ -23,7 +24,10 @@ const SANS = { inputTokens: 0, outputTokens: 0, cacheCreationTokens: 0, cacheRea
 describe('coûts IA : règles pures', () => {
   it('les modèles recopiés égalent ceux du moteur (aucun client Claude chargé dans l\'application)', () => {
     assert.equal(MODELE_TRI_A, MODELE_A);
-    assert.equal(MODELE_TRI_B, MODELE_B);
+    assert.equal(MODELE_TRI_B, MODELE_TRI_B_MOTEUR);
+    assert.equal(MODELE_TRI_B, 'claude-haiku-5-5');
+    assert.equal(MODELE_SUITE_COUTS, MODELE_SUITE);
+    assert.equal(MODELE_SUITE_COUTS, MODELE_B);
     assert.equal(MODELE_ENQUETE_COUTS, MODELE_ENQUETE);
     assert.equal(MODELE_SOUS_CATEGORIE_COUTS, MODELE_SOUS_CATEGORIE);
     assert.equal(MODELE_PIECES_COUTS, MODELE_PIECES);
@@ -45,7 +49,7 @@ describe('coûts IA : règles pures', () => {
     assert.ok(l!.bas > 0);
   });
 
-  it('comptes d\'un passage : A (Haiku), B (Sonnet), détail de « Autre », enquête avec cache séparé, proposition ; rien quand rien n\'est facturé', () => {
+  it('comptes d\'un passage : A et B (Haiku), détail de « Autre », enquête avec cache séparé, proposition ; rien quand rien n\'est facturé', () => {
     assert.deepEqual(appelsDesComptes({ appels_classifieur: 2, decisions: 3 }), []);
     const a = appelsDesComptes({
       jetons_A_entree: 100, jetons_A_cache_lecture: 5000, jetons_A_sortie: 20, jetons_B_entree: 10, jetons_B_cache_ecriture: 300, jetons_B_sortie: 5,
@@ -53,12 +57,33 @@ describe('coûts IA : règles pures', () => {
       proposition_jetons_entree: 600, proposition_jetons_sortie: 30,
     });
     assert.deepEqual(a.map((x) => [x.usage, x.modele]), [
-      ['tri_A', 'claude-haiku-5-5'], ['tri_B', 'claude-sonnet-5-5'], ['sous_categorie', 'claude-haiku-5-5'], ['enquete', 'claude-sonnet-5-5'], ['enquete', 'claude-sonnet-5-5'],
+      ['tri_A', 'claude-haiku-5-5'], ['tri_B', 'claude-haiku-5-5'], ['sous_categorie', 'claude-haiku-5-5'], ['enquete', 'claude-sonnet-5-5'], ['enquete', 'claude-sonnet-5-5'],
     ]);
     assert.deepEqual(a[0]!.jetons, { inputTokens: 100, cacheCreationTokens: 0, cacheReadTokens: 5000, outputTokens: 20 });
     assert.deepEqual(a[1]!.jetons, { inputTokens: 10, cacheCreationTokens: 300, cacheReadTokens: 0, outputTokens: 5 });
     assert.deepEqual(a[3]!.jetons, { inputTokens: 50, cacheCreationTokens: 0, cacheReadTokens: 900, outputTokens: 40 });
     assert.deepEqual(a[4]!.jetons, { inputTokens: 600, cacheCreationTokens: 0, cacheReadTokens: 0, outputTokens: 30 });
+  });
+
+  it('TRI-B-HAIKU-1129 : le classifieur de suite reste chiffré en Sonnet, le second tri en Haiku', () => {
+    const a = appelsDesComptes({ jetons_B_entree: 10, jetons_suite_entree: 20 });
+    assert.deepEqual(a.map((x) => [x.usage, x.modele]), [['tri_B', 'claude-haiku-5-5'], ['suite', 'claude-sonnet-5-5']]);
+  });
+
+  it('TRI-B-HAIKU-1129 : un passage d\'avant, dont la ligne tri_B écrite est en Sonnet, n\'est pas chiffré une seconde fois en Haiku ; une ligne absente reste manquante', () => {
+    const comptes = { jetons_A_entree: 100, jetons_B_entree: 10, jetons_B_cache_ecriture: 300, jetons_B_sortie: 5 };
+    const [tA, tB] = appelsDesComptes(comptes);
+    const ecrites = [
+      { usage: 'tri_A', modele: tA!.modele, jetons: tA!.jetons },
+      { usage: 'tri_B', modele: 'claude-sonnet-5-5', jetons: tB!.jetons }, // écrite avant le changement
+    ];
+    assert.deepEqual(appelsManquants(comptes, ecrites), []);
+    assert.deepEqual(appelsManquants(comptes, [ecrites[0]!]).map((x) => [x.usage, x.modele]), [['tri_B', 'claude-haiku-5-5']]);
+    // Les lignes écrites gardent leur prix : lignesHistoriques ne rend rien de plus pour ce passage.
+    assert.deepEqual(lignesHistoriques({ debut: new Date('2026-11-10T10:00:00Z'), comptes }, ecrites), []);
+    // Les autres usages restent rapprochés avec leur modèle : une ligne suite écrite en Haiku ne couvre pas un appel suite compté en Sonnet.
+    const suite = { jetons_suite_entree: 5 };
+    assert.equal(appelsManquants(suite, [{ usage: 'suite', modele: 'claude-haiku-5-5', jetons: appelsDesComptes(suite)[0]!.jetons }]).length, 1);
   });
 
   it('proposition : cache séparé = ligne exacte ; comptes d\'avant (entrée et cache additionnés) = jamais une ligne exacte, fourchette entre lecture et écriture de cache', () => {
@@ -78,7 +103,7 @@ describe('coûts IA : règles pures', () => {
     const debut = new Date('2026-11-10T10:00:00Z');
     const exact = lignesHistoriques({ debut, comptes: { jetons_A_entree: 1_000_000, jetons_B_sortie: 1_000_000, tokens_entree: 9, tokens_sortie: 9 } });
     assert.deepEqual(exact.map((l) => [l.usage, l.exact, l.bas === l.haut]), [['tri_A', true, true], ['tri_B', true, true]]);
-    assert.ok(Math.abs(exact[0]!.haut - 0.1) < 1e-12 && Math.abs(exact[1]!.haut - 10) < 1e-12);
+    assert.ok(Math.abs(exact[0]!.haut - 0.1) < 1e-12 && Math.abs(exact[1]!.haut - coutUsd('claude-haiku-5-5', { ...SANS, outputTokens: 1_000_000 })) < 1e-12, 'B chiffré au prix de Haiku');
     const vieux = lignesHistoriques({ debut, comptes: { tokens_entree: 1_000_000, tokens_sortie: 100_000 } });
     assert.equal(vieux.length, 1);
     assert.equal(vieux[0]!.exact, false);
@@ -185,9 +210,9 @@ describe('coûts IA sur base réelle', { skip: URL_BASE ? false : 'SAV_TEST_DATA
     assert.equal(p!.statut, 'reussi');
     assert.deepEqual(p!.comptes, COMPTES, 'les comptes du passage ne changent pas');
     const l = await lignes();
-    assert.deepEqual(l.map((x) => [x.usage, x.modele, x.passage_id]), [['tri_A', 'claude-haiku-5-5', id], ['tri_B', 'claude-sonnet-5-5', id]]);
+    assert.deepEqual(l.map((x) => [x.usage, x.modele, x.passage_id]), [['tri_A', 'claude-haiku-5-5', id], ['tri_B', 'claude-haiku-5-5', id]]);
     const a = coutUsd('claude-haiku-5-5', { inputTokens: 2000, cacheCreationTokens: 0, cacheReadTokens: 10_000, outputTokens: 100 });
-    const b = coutUsd('claude-sonnet-5-5', { inputTokens: 500, cacheCreationTokens: 4000, cacheReadTokens: 0, outputTokens: 60 });
+    const b = coutUsd('claude-haiku-5-5', { inputTokens: 500, cacheCreationTokens: 4000, cacheReadTokens: 0, outputTokens: 60 });
     assert.ok(Math.abs((l[0]!.cout as number) - a) < 1e-9 && Math.abs((l[1]!.cout as number) - b) < 1e-9);
   });
 
@@ -230,7 +255,7 @@ describe('coûts IA sur base réelle', { skip: URL_BASE ? false : 'SAV_TEST_DATA
     await base.db.insert(passages).values({ statut: 'reussi', mode: 'ombre', debut: jour, comptes: { appels_classifieur: 2, jetons_A_entree: 1_000_000 } });
     await base.db.insert(passages).values({ statut: 'reussi', mode: 'ombre', debut: new Date('2026-11-01T09:00:00Z'), comptes: { appels_classifieur: 6, tokens_entree: 1_000_000, tokens_sortie: 0 } });
     const a = coutUsd('claude-haiku-5-5', { inputTokens: 2000, cacheCreationTokens: 0, cacheReadTokens: 10_000, outputTokens: 100 });
-    const b = coutUsd('claude-sonnet-5-5', { inputTokens: 500, cacheCreationTokens: 4000, cacheReadTokens: 0, outputTokens: 60 });
+    const b = coutUsd('claude-haiku-5-5', { inputTokens: 500, cacheCreationTokens: 4000, cacheReadTokens: 0, outputTokens: 60 });
     const c = await lireCouts(base.db, maintenant);
     assert.ok(Math.abs(c.synthese.jour.haut - (a + b + 0.1)) < 1e-9, `jour ${c.synthese.jour.haut}`);
     assert.equal(c.synthese.jour.exact, true);
@@ -246,7 +271,7 @@ describe('coûts IA sur base réelle', { skip: URL_BASE ? false : 'SAV_TEST_DATA
     const maintenant = new Date('2026-11-15T12:00:00Z');
     const jour = new Date('2026-11-15T09:00:00Z');
     const a = coutUsd('claude-haiku-5-5', { inputTokens: 2000, cacheCreationTokens: 0, cacheReadTokens: 10_000, outputTokens: 100 });
-    const b = coutUsd('claude-sonnet-5-5', { inputTokens: 500, cacheCreationTokens: 4000, cacheReadTokens: 0, outputTokens: 60 });
+    const b = coutUsd('claude-haiku-5-5', { inputTokens: 500, cacheCreationTokens: 4000, cacheReadTokens: 0, outputTokens: 60 });
     // Chemin réel : la deuxième écriture (tri B) échoue, la première (tri A) est écrite.
     const [p1] = await base.db.insert(passages).values({ statut: 'reussi', mode: 'ombre', debut: jour, comptes: COMPTES }).returning({ id: passages.id });
     let n = 0;

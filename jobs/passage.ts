@@ -986,7 +986,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
         sources.classifierB({ objet, texte, categorie: f.categorie }),
       ]);
       compter('appels_classifieur', 2);
-      // Jetons facturés par classifieur (A Haiku, B Sonnet) et par nature, échecs compris : coût exact (eval/classify-run.ts coutDesComptes).
+      // Jetons facturés par classifieur (A et B Haiku depuis TRI-B-HAIKU-1129, B Sonnet avant) et par nature, échecs compris : coût exact (eval/classify-run.ts coutDesComptes).
       for (const [nom, r] of [['A', rA], ['B', rB]] as const) compterJetons(nom, r.usage);
       for (const r of [rA, rB]) if (!r.ok && r.erreur.fatale) throw new ErreurArret(`classifieur_${r.erreur.motif}`);
       // Panne passagère : aucune décision, le fil sera relu au passage suivant (le curseur n'avance pas).

@@ -6,12 +6,17 @@ import {
   MAX_TOKENS_CLASSIFIEUR,
   MODELE_A,
   MODELE_B,
+  MODELE_TRI_B,
   SYSTEME_A,
   SYSTEME_B,
   classifieurA,
   classifieurB,
   contenuUtilisateur,
 } from './classifieurs.ts';
+import { MODELE_JUGE } from './juge-concordance.ts';
+import { MODELE_PIECES } from './lecture-pieces.ts';
+import { MODELE_MOTEUR } from './moteur.ts';
+import { MODELE_REDACTION } from './redaction.ts';
 import { INTENTIONS, MANQUES, SIGNAUX } from './route/types.ts';
 
 const entreeA = { objet: 'Où est mon colis', texte: 'Bonjour, je suis sans nouvelles de ma commande #15400.' };
@@ -132,7 +137,7 @@ test('annotations figées : le schéma LLM porte les clés de l\'annotation plus
 test('requête : paramètres imposés, aucun échantillonnage, thinking ni repli, système en cache', async () => {
   for (const [lancer, modele, systeme] of [
     [(c: any) => classifieurA(c, entreeA, sansPause), MODELE_A, SYSTEME_A],
-    [(c: any) => classifieurB(c, entreeB, sansPause), MODELE_B, SYSTEME_B],
+    [(c: any) => classifieurB(c, entreeB, sansPause), 'claude-haiku-5-5', SYSTEME_B],
   ] as const) {
     const { client, appels } = faussClient([succes()]);
     await lancer(client);
@@ -152,10 +157,30 @@ test('requête : paramètres imposés, aucun échantillonnage, thinking ni repli
   }
 });
 
-test('modèles : A Haiku 5.5, B Sonnet 5.5, deux prompts distincts', () => {
+test('modèles : A et le second tri B sur Haiku 5.5 (TRI-B-HAIKU-1129), MODELE_B reste Sonnet 5.5 pour tout le reste, deux prompts distincts', () => {
   assert.equal(MODELE_A, 'claude-haiku-5-5');
+  assert.equal(MODELE_TRI_B, 'claude-haiku-5-5');
   assert.equal(MODELE_B, 'claude-sonnet-5-5');
+  assert.equal(MODELE_MOTEUR, MODELE_B);
+  assert.equal(MODELE_REDACTION, MODELE_B);
+  assert.equal(MODELE_PIECES, MODELE_B);
+  assert.equal(MODELE_JUGE, MODELE_B);
+  assert.equal(MODELE_MOTEUR, 'claude-sonnet-5-5');
+  assert.equal(MODELE_REDACTION, 'claude-sonnet-5-5');
+  assert.equal(MODELE_PIECES, 'claude-sonnet-5-5');
+  assert.equal(MODELE_JUGE, 'claude-sonnet-5-5');
   assert.notEqual(SYSTEME_A, SYSTEME_B);
+});
+
+test('classifieurB appelle Haiku par défaut et accepte un autre modèle en 4e paramètre', async () => {
+  const defaut = faussClient([succes()]);
+  const r = await classifieurB(defaut.client, entreeB, sansPause);
+  assert.equal(defaut.appels[0].model, 'claude-haiku-5-5');
+  assert.equal(r.modele, 'claude-haiku-5-5');
+  const autre = faussClient([succes()]);
+  const r2 = await classifieurB(autre.client, entreeB, sansPause, 'claude-sonnet-5-5');
+  assert.equal(autre.appels[0].model, 'claude-sonnet-5-5');
+  assert.equal(r2.modele, 'claude-sonnet-5-5');
 });
 
 test('B reçoit la catégorie, A jamais, même si l\'appelant la passe', async () => {

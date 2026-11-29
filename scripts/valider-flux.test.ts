@@ -146,8 +146,8 @@ describe('valider-flux : plafond, erreurs, code de sortie', () => {
   });
 
   it('arguments : défauts, options, refus de l\'inconnu', () => {
-    assert.deepEqual(lireArguments([]), { tous: false, maxUsd: 5, sortie: null, aBlanc: false, modeleB: 'claude-sonnet-5-5' });
-    assert.deepEqual(lireArguments(['--tous', '--a-blanc', '--max-usd', '2.5', '--sortie', 'x.json', '--modele-b', 'claude-haiku-5-5']), { tous: true, maxUsd: 2.5, sortie: 'x.json', aBlanc: true, modeleB: 'claude-haiku-5-5' });
+    assert.deepEqual(lireArguments([]), { tous: false, maxUsd: 5, sortie: null, aBlanc: false, modeleB: 'claude-haiku-5-5' });
+    assert.deepEqual(lireArguments(['--tous', '--a-blanc', '--max-usd', '2.5', '--sortie', 'x.json', '--modele-b', 'claude-sonnet-5-5']), { tous: true, maxUsd: 2.5, sortie: 'x.json', aBlanc: true, modeleB: 'claude-sonnet-5-5' });
     assert.equal(typeof lireArguments(['--max-usd', 'abc']), 'string');
     assert.equal(typeof lireArguments(['--nimporte']), 'string');
     assert.equal(typeof lireArguments(['--modele-b', 'modele-inconnu']), 'string');
