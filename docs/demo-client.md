@@ -83,6 +83,21 @@ Attention : des données de clientes sont à l'écran pendant un partage.
 6. Objections attendues : fiabilité (mesure et garde-fous), coût d'IA (plafond mensuel), données personnelles (rien de personnel gardé,
    `docs/rgpd`), dépendance (dépôt et runbook remis).
 
+## 4 bis. Règles des quatre flux, confirmées par Simon le 2026-11-29
+
+Sources désignées par Simon : deux vidéos de l'équipe (flux 1) et trois e-mails de Brow.X des 19 et 20 octobre 2026 (flux 2, 3, 4, pièces jointes
+comprises). Ce sont les sources dont les spécifications du dépôt sont déjà tirées ; relues le 2026-11-29, aucune règle nouvelle.
+
+| Flux | Source | Dans le dépôt | Écarts connus avec la source (décisions postérieures) |
+| --- | --- | --- | --- |
+| 1. Où est mon colis | vidéos | `docs/flux-ou-est-mon-colis.md` §1 bis | seuil gardé à 2 jours ouvrés (1 colisé), confirmé par Simon le 2026-11-29 |
+| 2. Rétractation | e-mail du 19/10 | `docs/flux-retractation.md`, `templates/client-retractation-retour.fr.md` | aucun : texte, lien du portail et frais (5,99 €, 7,99 €, 25 €) repris |
+| 3. Erreur de produit | e-mail du 19/10 et attestation | `docs/flux-erreur-produit.md`, six modèles client, deux modèles Futurlog | attestation GLS remplacée par l'attestation de non-détention (Brow.X, 2026-11-10) |
+| 4. Livré non reçu | fiche du 20/10, annexes A, B, C | `docs/flux-livre-non-recu.md`, e-mails A, B, C, trois attestations | Mondial Relay (62 % des colis) sans e-mail B, passé à l'équipe (Brow.X, 2026-11-10) ; DPD en exception tant que le formulaire complet manque ; relance Futurlog du 4e jour ouvré retirée (H10 c) |
+
+Tests rejoués le 2026-11-29 : fichiers touchant `flux_2` 1 244 sur 1 244, `flux_3` 1 603 sur 1 603, `flux_4` 1 475 sur 1 475 ; flux 1 : 608 sur 608.
+Reste : validation sur cas réels ou joués avec les vrais modèles (étape 2).
+
 ## 5. Ce que l'étape 2 attend de Simon
 
 Pour chacun des quatre flux : la demande type, les conditions d'entrée, ce que le service doit lire et vérifier, la réponse attendue,
