@@ -21,7 +21,7 @@ import type { EcartMesure, MoisSerie } from '../../../../lib/chiffres-ventes.ts'
 import type { Lancements } from '../../../../lib/chiffres-lancements.ts';
 import {
   METHODES_PREVISION, MOIS, TEXTES, ecartEnMots, euros, phraseCroissance, fourchetteFinDeMois, nombre, phraseClientelePartielle, phraseDecomposition, phraseErreurPrevision, phraseEtatPlage, phraseMarge,
-  NOMS_MOMENTS, effetEnMots, jourEnMots, phraseMoments, phraseMotifPrevision, pourcent, valeurOuAbsence,
+  METHODES_COURTES, NOMS_MOMENTS, effetEnMots, phraseErreurCourte, phraseMoments, plageCourte, phraseMotifPrevision, pourcent, valeurOuAbsence,
 } from '../../../../lib/chiffres-textes.ts';
 import { CHIFFRES_EQUIPE as M } from '../../../../lib/vocabulaire-equipe.ts';
 import { BandeauFraicheur } from '../bandeau-fraicheur.tsx';
@@ -193,19 +193,19 @@ async function Prevision({ b, clientele, lancements, lancementsParam }: { b: Bas
           libelle: nomMois(m.mois),
           cellules: m.etat === 'masquee'
             ? [phraseMotifPrevision(m.motif ?? 'jour_manquant'), null, null, null, euros(m.reperAnDernierCentimes, dev)]
-            : [m.prudentCentimes !== null && m.optimisteCentimes !== null ? euros(m.prudentCentimes, dev) : null, euros(m.centralCentimes, dev), m.prudentCentimes !== null && m.optimisteCentimes !== null ? euros(m.optimisteCentimes, dev) : null, `${METHODES_PREVISION[m.methode]}. ${phraseErreurPrevision(m.erreur)}`, euros(m.reperAnDernierCentimes, dev)],
+            : [m.prudentCentimes !== null && m.optimisteCentimes !== null ? euros(m.prudentCentimes, dev) : null, euros(m.centralCentimes, dev), m.prudentCentimes !== null && m.optimisteCentimes !== null ? euros(m.optimisteCentimes, dev) : null, `${METHODES_COURTES[m.methode]}, ${phraseErreurCourte(m.erreur)}`, euros(m.reperAnDernierCentimes, dev)],
         }))}
       />
       <TableDonnees
         legende="Moments forts : ce qui a été observé, ce qui est attendu"
-        colonnes={['Prochaines dates', 'Effet observé', 'Ventes la dernière fois', 'D\'une année à l\'autre', 'Attendu la prochaine fois', 'Dont gain sur le rythme ordinaire']}
+        colonnes={['Prochaines dates', 'Effet observé', 'La dernière fois', 'Sur un an', 'Attendu', 'Dont gain']}
         lignes={p.moments.map((m) => {
           const derniere = m.mesures.at(-1) ?? null;
           return {
             libelle: NOMS_MOMENTS[m.id],
             cellules: [
-              `${m.enCours ? 'en cours, ' : ''}du ${jourEnMots(m.prochaine.de)} au ${jourEnMots(m.prochaine.a)}`,
-              [...m.mesures.map((x) => `${x.annee} : ${effetEnMots(x.effet)}`), ...(m.effetEnCours === null ? [] : [`${m.prochaine.annee}, en cours : ${effetEnMots(m.effetEnCours)}`])].join(' ; ') || 'pas encore observé',
+              `${m.enCours ? 'en cours, ' : ''}${plageCourte(m.prochaine.de, m.prochaine.a)}`,
+              [...m.mesures.map((x) => `${x.annee} : ${effetEnMots(x.effet)}`), ...(m.effetEnCours === null ? [] : [`${m.prochaine.annee} : ${effetEnMots(m.effetEnCours)}`])].join(' ; ') || 'pas encore observé',
               derniere ? `${euros(derniere.ventesCentimes, dev)} (${derniere.annee})` : null,
               m.progression === null ? null : `${m.progression >= 0 ? '+' : '−'}${pourcent(Math.abs(m.progression))}`,
               euros(m.attenduCentimes, dev),

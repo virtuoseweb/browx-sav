@@ -12,6 +12,7 @@ import {
   METHODES_PREVISION, TEXTES, ecartEnMots, phraseErreurPrevision, euros, heureEnMots, jourEnMots, libellePeriode, messageChoix, nombre, phraseActualisation, phraseComparaison, phraseDecomposition,
   phraseConstat, phraseEtatPlage, phraseFraicheur, phraseMotifPrevision, phrasesCouverture, plageEnMots, pourcent, valeurOuAbsence,
   clesRepetees, fourchetteFinDeMois, heuresEnMots, phraseClientelePartielle, phraseCroissance, phraseMarge, phraseProjectionPotentielle, phraseSavCarte,
+  METHODES_COURTES, NOMS_MOMENTS, effetEnMots, phraseErreurCourte, phraseMoments, plageCourte,
 } from './chiffres-textes.ts';
 import type { ResultatActualisation } from '../../jobs/ventes-actualiser.ts';
 import type { Verdict } from './chiffres-produits.ts';
@@ -194,6 +195,14 @@ describe('décomposition, prévision, couverture, fraîcheur', () => {
   it('prévision masquée : la raison en une phrase', () => {
     assert.equal(phraseMotifPrevision('moment_fort'), 'Moment fort dans la période, pas encore observé dans l\'historique : pas de prévision.');
     for (const m of ['jour_manquant', 'historique_court', 'mois_termine', 'devise_mixte'] as const) { assert.match(phraseMotifPrevision(m), /prévision|prévoir/); sur(phraseMotifPrevision(m)); }
+  });
+
+  it('moments forts : plage courte, effet et formes courtes du tableau', () => {
+    assert.equal(espaces(plageCourte('2027-01-06', '2027-02-02')), '6 janv. au 2 févr. 2027');
+    assert.equal(espaces(effetEnMots(2.14)), '× 2,1');
+    assert.equal(phraseErreurCourte(null), 'écart non mesuré');
+    assert.equal(espaces(phraseErreurCourte({ moyenne: 0.28, e80: 0.3, pire: 0.5, biais: 0, tests: 12, exclusMomentFort: 0 })), 'écart moyen 28 % sur 12 mois');
+    for (const x of [...Object.values(METHODES_COURTES), ...Object.values(NOMS_MOMENTS), phraseMoments]) sur(x);
   });
 
   it('erreur de prévision : mesurée ou dite absente (aucune fourchette)', () => {

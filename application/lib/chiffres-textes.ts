@@ -307,6 +307,13 @@ export const METHODES_PREVISION: Record<IdMethode, string> = {
 // Moments forts (Simon, 2026-11-30) : nom, effet observé et lecture en une phrase.
 export const NOMS_MOMENTS: Record<IdMoment, string> = { soldes_hiver: 'Soldes d\'hiver', soldes_ete: 'Soldes d\'été', black_friday: 'Black Friday', noel: 'Noël' };
 const DECIMALE = new Intl.NumberFormat('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const JOUR_COURT = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+// « 6 janv. au 2 févr. 2027 » : une plage de dates tenue sur une cellule de tableau.
+export const plageCourte = (de: string, a: string): string => `${JOUR_COURT.format(new Date(`${de}T00:00:00Z`))} au ${JOUR_COURT.format(new Date(`${a}T00:00:00Z`))} ${a.slice(0, 4)}`;
+export const METHODES_COURTES: Record<IdMethode, string> = {
+  rythme_28j: 'rythme des 4 semaines', an_dernier_tendance: 'an dernier et tendance', clientele: 'clientèle', saison: 'saisonnalité', moments_forts: 'rythme × moments forts',
+};
+export const phraseErreurCourte = (e: ErreurMesuree | null): string => (e === null ? 'écart non mesuré' : `écart moyen ${pourcent(e.moyenne)} sur ${e.tests} mois`);
 export const effetEnMots = (effet: number): string => `× ${DECIMALE.format(effet)}`;
 export const phraseMoments = 'Un moment fort est comparé au rythme ordinaire des quatre semaines qui le précèdent : « × 2,0 » veut dire deux fois plus de ventes par jour. La prochaine fois est calculée avec le rythme ordinaire d\'aujourd\'hui multiplié par l\'effet moyen observé (ou par l\'effet de cette année dès trois jours lus) : la progression de la boutique est déjà dans le rythme.';
 // Erreur mesurée à rebours (§F.5) ; sans mesure suffisante, aucune fourchette n'est donnée et la phrase le dit (arbitrage V S1).
