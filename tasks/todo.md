@@ -10,12 +10,12 @@
 - [x] Canvas : périmètre V1 ou bêta et état de vérification par nœud, textes du flux modifiables sur place (`docs/preuves/validation-scenarios-2026-11-30.json`).
 - [x] T6-SIGNAUX-1130 : l'e-mail A (T6) n'est plus bloqué par les signaux de T7 ; r016 et r116 concordent avec les vrais modèles (175 sur 178). Tickets Futurlog dans les textes du flux.
 - [x] LNR-REMBOURSEMENT-1130 : livré non reçu avec remboursement demandé : à l'équipe (`livre_non_recu_remboursement_demande`) ; r076 concorde, 176 sur 178.
-- [ ] CANVAS-ECARTS-1129 : r176 : à trancher par Simon (T15 aussi quand A et B lisent hors périmètre sous « Question sur un produit » ? aujourd'hui l'équipe, règle testée) ; r028 et r143 : route attendue des scénarios à réaligner sur la référence.
+- [x] CANVAS-ECARTS-1129 : r176 : règle gardée (Simon, 2026-11-30 : un partenariat lu hors périmètre sous « Question sur un produit » reste à l'équipe), écart affiché ; r143 réaligné sur l'équipe (177 sur 178). Reste r028, écart connu du routeur (`core/route.test.ts`).
 - [ ] Écrans connectés sur données réelles : attend la connexion Google de Simon dans la démonstration.
 - [ ] Validation sur messages réels : relire l'ombre de production par flux après les passages (aucun rejeu, décision de Simon).
 - [x] r076 tranché le 2026-11-30 (« corrige r076 ») : équipe.
 - [ ] Coûts : `coutDesComptes` (`eval/classify-run.ts`) et `coutBornes` (`jobs/rapport.ts`) chiffrent encore le second tri en Sonnet (majorant depuis le 2026-11-29) ; poser un marqueur de modèle dans les comptes.
-- [ ] Hors cadrage : r016, r116, r176 (réponses par modèle) partent à l'équipe avec les vrais modèles ; r028 et r143 écarts déjà connus.
+- [ ] Hors cadrage : r016, r116, r176 (réponses par modèle) partent à l'équipe avec les vrais modèles ; r028 écart déjà connu.
 
 ## Vers le vert : base de boutique, faits datés du rejeu, colis indiqué livré (2026-11-26, avant le rejeu ref16)
 

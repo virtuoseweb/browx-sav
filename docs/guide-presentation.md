@@ -68,8 +68,8 @@ Pour chacun : la demande type, ce que le service lit, ce qu'il décide, ce qu'il
 - Les quatre flux joués avec les vrais modèles sur 43 scénarios : 43 sur 43 au réglage actuel (`docs/preuves/validation-flux-2026-11-29.json`).
   Dire ce que c'est : des scénarios écrits d'après les procédures, pas des messages réels.
   La demande du n° de commande du flux 4 (4 scénarios de plus) concorde aussi depuis la correction du 30 novembre.
-- 178 scénarios en tout, dont 109 qui doivent partir à l'équipe : un seul désaccord, sur un cas à trancher ensemble (« pas eu le paquet,
-  rembourser svp » sur un colis livré).
+- 178 scénarios en tout, dont 110 qui doivent partir à l'équipe : 177 concordent. Le seul écart va vers l'équipe : une demande de partenariat
+  rangée sous « Question sur un produit », que le service laisse à une personne (règle gardée).
 - Suite de tests du dépôt : 5 508 tests verts côté service, 2 098 côté application.
 - Coût d'IA du tri : environ 0,05 $ pour 178 messages.
 
@@ -126,5 +126,5 @@ modification d'adresse. Répartition des 130 mesurées : 13 où le service répo
 
 ## Après la réunion
 
-Noter : le flux à ouvrir en premier, la personne qui relit, la réponse sur le cas « pas eu le paquet, rembourser », les modules qui intéressent
+Noter : le flux à ouvrir en premier, la personne qui relit, les modules qui intéressent
 Brow.X et le temps par demande donné par l'équipe.

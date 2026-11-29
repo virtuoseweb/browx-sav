@@ -405,11 +405,7 @@ export const ECARTS_CONNUS_BASE: { id: string; raison: string; section: string }
     section: '§4 (n° absent, point 7), §5.3 T6 et T9',
   },
 ];
-// Revue adverse, tour 3 (2026-11-17) : signature admise seulement si elle est faite de noms connus (nom d'affichage, prénom Shopify ; le banc
-// pose nomAffichage: null) ou, depuis l'arbitrage du 2026-11-17, si elle suit une formule de politesse. r143 n'a pas de formule.
-ECARTS_CONNUS_BASE.push(
-  { id: 'r143', raison: 'signature « Chloé Henry » inconnue, sans formule de politesse (formulaire) : vocabulaire fermé de T16, defaut_non_visible', section: 'T16 (vocabulaire fermé, revue adverse tour 3)' },
-);
+// r143 (signature inconnue sans formule de politesse, vocabulaire fermé de T16) : scénario réaligné sur l'équipe le 2026-11-30 (décision de Simon).
 export const ECARTS_CONNUS = ECARTS_CONNUS_BASE;
 const idsEcarts = new Set(ECARTS_CONNUS.map((x) => x.id));
 

@@ -49,10 +49,10 @@ describe('valider-flux : à blanc', () => {
     assert.deepEqual(Object.keys(r.parFlux).sort(), ['flux_1_A2', 'flux_1_C', 'flux_2', 'flux_3', 'flux_4']);
   });
 
-  it('--tous : seuls r028 et r143 (écarts connus du routeur) divergent, sans faux positif de flux', async () => {
+  it('--tous : seul r028 (écart connu du routeur) diverge, sans faux positif de flux', async () => {
     const r = await valider(scenarios, annotations, classifieursAnnotes(annotations), { ...OPTIONS, tous: true });
     assert.equal(total(r, 'scenarios'), 178);
-    assert.deepEqual(r.divergences.map((d) => d.id), ['r028', 'r143']);
+    assert.deepEqual(r.divergences.map((d) => d.id), ['r028']);
     assert.deepEqual(r.fauxPositifs, []);
   });
 });

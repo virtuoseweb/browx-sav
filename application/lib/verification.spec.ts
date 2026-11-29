@@ -16,8 +16,8 @@ const noeud = (id: string) => NOEUDS.find((n) => n.id === id)!;
 
 describe('mesure figée par scénario', () => {
   it('178 scénarios, 2 en écart, 2 non rattachés ; chaque sortie mesurée existe dans le graphe', () => {
-    assert.deepEqual(bilanGeneral(mesure), { scenarios: 178, concordants: 176, ecarts: ['r143', 'r176'] });
-    assert.deepEqual(mesure.scenarios.filter((s) => s.sortie === null).map((s) => s.id), ['r028', 'r143']);
+    assert.deepEqual(bilanGeneral(mesure), { scenarios: 178, concordants: 177, ecarts: ['r176'] });
+    assert.deepEqual(mesure.scenarios.filter((s) => s.sortie === null).map((s) => s.id), ['r028']);
     const graphe = new Set(SORTIES.map(cleDeSortie));
     for (const cle of par.keys()) assert.ok(graphe.has(cle), `sortie mesurée absente du graphe : ${cle}`);
     for (const s of mesure.scenarios) if (s.sortie !== null) assert.equal(s.sortie[0], s.attendue, s.id);

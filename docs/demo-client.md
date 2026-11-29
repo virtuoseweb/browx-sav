@@ -111,10 +111,11 @@ aucun envoi. Comptes figés : `docs/preuves/validation-flux-2026-11-29.json`.
 | Tout Haiku (premier et second tri) | 42, 43 et 43 sur 43 (trois passes) | 0,05 $ |
 | Second tri en Sonnet (réglage du service) | 42 et 42 sur 43 (deux passes) | 0,33 $ |
 
-Mesure scénario par scénario (même commande avec `--sortie`, tout Haiku) : `docs/preuves/validation-scenarios-2026-11-30.json`. 176 scénarios sur 178
-obtiennent la route attendue ; les 43 de route `flux_*` et les 4 de l'e-mail A (T6) concordent, aucun scénario n'entre à tort dans un flux. Écarts,
-tous deux vers l'équipe : r176 (partenariat déclaré « Question sur un produit » : les modèles lisent hors périmètre, que la règle de T15 laisse à
-l'équipe, `core/route-t13-t15.test.ts` ; à trancher par Simon) et r143 (route attendue du scénario différente de la référence du routeur). r076 (« pas
+Mesure scénario par scénario (même commande avec `--sortie`, tout Haiku) : `docs/preuves/validation-scenarios-2026-11-30.json`. 177 scénarios sur 178
+obtiennent la route attendue ; les 43 de route `flux_*` et les 4 de l'e-mail A (T6) concordent, aucun scénario n'entre à tort dans un flux. Seul écart,
+vers l'équipe : r176 (partenariat déclaré « Question sur un produit » : les modèles lisent hors périmètre, que la règle de T15 laisse à
+l'équipe, `core/route-t13-t15.test.ts` ; règle gardée, décision de Simon du 30 novembre). r143 (signature inconnue, vocabulaire fermé de T16) : scénario
+réaligné sur l'équipe le 30 novembre, sans nouvel appel aux modèles (la route obtenue, mesurée, ne change pas). r076 (« pas
 eu le paquet… rembourser svp ») : une demande de remboursement écrite sur un livré non reçu part à l'équipe depuis le 30 novembre
 (`livre_non_recu_remboursement_demande`). Passe du 29 novembre : r016 et r116 partaient à l'équipe au lieu de recevoir
 T6, bloqués par deux signaux réservés à T7 (« vérifications déjà faites », « événement du transporteur ») ; corrigé le 30 novembre (`core/route.ts`,

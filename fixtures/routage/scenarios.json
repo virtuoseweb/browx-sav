@@ -3620,10 +3620,9 @@
    "remboursement": false,
    "autresCommandes": []
   },
-  "route_attendue": "modele_brow_x",
-  "modele": "client-produit-defectueux-photos",
-  "regle": "§3.1 produit défectueux, T16",
-  "motif": "Dommage visible, commande livrée, identité voie 1 : demande de photos T16 (lot 6, décision G1 du 2026-11-16 ; « Aucun flux » avant)"
+  "route_attendue": "exception",
+  "regle": "§3.1 produit défectueux, T16 (défaut non visible)",
+  "motif": "Signature « Chloé Henry » inconnue, sans formule de politesse : vocabulaire fermé de T16, à l'équipe (revue adverse tour 3 du 2026-11-17 ; réaligné le 2026-11-30, décision de Simon ; T16 attendu avant)"
  },
  {
   "id": "r144",
