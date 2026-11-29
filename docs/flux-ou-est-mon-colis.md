@@ -29,6 +29,18 @@ et le bordereau, puis répond avec le modèle `client-colisee-en-attente.fr.md`.
 « Préparée », colis « Colisé », n° de suivi présent dans 53, aucune `ShippingDate`, 53 `UNFULFILLED` dans Shopify ; 52 passées depuis moins
 de 2 jours, 2 depuis 4 à 7 jours (colis immobiles, cas C).
 
+### 1 bis. Règles confirmées par Simon pour la V1 (2026-11-29, deux vidéos de l'équipe)
+
+- Cas général (ligne C) : commande traitée, bordereau créé, colis sans mouvement ou jamais parti ; la cliente demande où il est. Ticket Futurlog
+  tout de suite (sujet « n° - Où est le colis ? », demande de réclamation, n° de commande et n° de suivi de Shopify) ; Futurlog saisit le transporteur
+  et revient sous 4 à 5 jours (livré ou perdu). Conforme à `templates/futurlog-ticket-reclamation.md` et à la suite du §7.
+- Variante (ligne A2) : la cliente n'a pas reçu l'e-mail de suivi ; normal tant que le transporteur n'a pas scanné le colis. Vérifier chez Futurlog
+  l'état « colisé » et le bordereau, puis répondre par `client-colisee-en-attente.fr.md` ; aucun ticket.
+- Écarts à trancher par Simon : seuil d'immobilité (« 7 jours » dans son message, « quelques jours » dans la vidéo, 2 jours ouvrés en route et
+  1 jour ouvré colisé dans le code, validés par Brow.X le 2026-11-10) ; la vidéo ne dit pas ce qu'on répond à la cliente dans le cas général
+  (le service envoie `client-reclamation-en-cours.fr.md`). Rien n'est changé dans le code tant que ce n'est pas tranché.
+- Preuve du jour : `core/route.test.ts`, `core/futurlog-constat.test.ts`, `jobs/parcours/futurlog.test.ts`, `jobs/parcours/socle.test.ts`, 608 sur 608.
+
 ## 2. Déclencheur
 
 - Cible : soumission du formulaire avec catégorie « Livraison / suivi de colis » (voir `formulaire-contact.md`).
