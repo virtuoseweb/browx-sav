@@ -7,6 +7,8 @@
 - [x] `scripts/valider-flux.ts` : vrais classifieurs sur 178 scénarios ; quatre flux 43 sur 43 au réglage du service (`docs/preuves/validation-flux-2026-11-29.json`).
 - [x] FAITS-HORS-LISTE-1129 (`1677075`) et TRI-B-HAIKU-1129 (`c079e58`).
 - [x] Guide de présentation (`docs/guide-presentation.md`) ; prix et gains à chiffrer par Simon.
+- [x] Canvas : périmètre V1 ou bêta et état de vérification par nœud, textes du flux modifiables sur place (`docs/preuves/validation-scenarios-2026-11-29.json`).
+- [ ] CANVAS-ECARTS-1129 : e-mail A du flux 4 (T6) en écart sur r016 et r116 (partent à l'équipe au lieu de demander le n°), r176 (T15) ; r028 et r143 : route attendue des scénarios à réaligner sur la référence.
 - [ ] Écrans connectés sur données réelles : attend la connexion Google de Simon dans la démonstration.
 - [ ] Validation sur messages réels : relire l'ombre de production par flux après les passages (aucun rejeu, décision de Simon).
 - [ ] À trancher par Simon : r076 (« pas eu le paquet, rembourser svp », colis livré) : procédure du flux 4 (réglage actuel) ou équipe.

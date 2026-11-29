@@ -33,6 +33,8 @@
 .canvas-lien:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
 .canvas-noeud-titre.canvas-lien { text-decoration: underline; text-decoration-color: var(--hairline-strong); text-underline-offset: 3px; }
 .canvas-sortie { display: inline-flex; flex-wrap: wrap; gap: var(--e-1); }
+/* Périmètre (V1, bêta) et vérification d'un nœud : une rangée de marqueurs sous l'en-tête. */
+.canvas-etat { display: flex; flex-wrap: wrap; gap: var(--e-1); }
 /* Lot L5a : modèle et mode du flux d'un nœud de sortie, liens vers /modeles et /reglages. */
 .canvas-modeles { list-style: none; margin: 0; padding: var(--e-2) 0 0; border-top: 1px solid var(--hairline); display: grid; gap: var(--e-1); }
 .canvas-modele { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-1) var(--e-3); }
@@ -67,6 +69,16 @@
 .canvas-bande-repliee .canvas-bande-titre { color: var(--body); }
 .canvas-bande-corps { display: grid; gap: var(--e-3); padding-top: var(--e-3); }
 .canvas-filtre-noeud { gap: var(--e-2) var(--e-3); }
+
+/* Périmètre et vérification de la vue, puis textes du flux avec leur éditeur (Simon, 2026-11-29). */
+.canvas-onglet { gap: var(--e-2); }
+.canvas-bilan { display: grid; gap: var(--e-2); }
+.canvas-bilan-tete { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-2) var(--e-3); color: var(--ink); }
+.canvas-textes { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--e-3); }
+.canvas-texte { display: grid; gap: var(--e-3); scroll-margin-top: var(--e-6); }
+.canvas-texte-tete { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-2) var(--e-3); }
+.canvas-texte-actions { margin-left: auto; display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--e-2) var(--e-3); }
+.canvas-texte-editeur { display: grid; gap: var(--e-4); max-width: 760px; padding-top: var(--e-3); border-top: 1px solid var(--hairline); }
 
 /* Téléphone (§8) : une carte par rangée, cibles de 44 px ; rien ne déborde de la page. */
 @media (max-width: 600px) {

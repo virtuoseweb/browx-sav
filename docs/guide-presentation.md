@@ -67,6 +67,8 @@ Pour chacun : la demande type, ce que le service lit, ce qu'il décide, ce qu'il
 
 - Les quatre flux joués avec les vrais modèles sur 43 scénarios : 43 sur 43 au réglage actuel (`docs/preuves/validation-flux-2026-11-29.json`).
   Dire ce que c'est : des scénarios écrits d'après les procédures, pas des messages réels.
+  Nuance à connaître : la première réponse du flux 4 (demande du n° de commande) part à l'équipe au lieu de répondre dans 2 scénarios sur 4 ;
+  le canvas le montre (« vérifié, en écart »).
 - 178 scénarios en tout, dont 109 qui doivent partir à l'équipe : un seul désaccord, sur un cas à trancher ensemble (« pas eu le paquet,
   rembourser svp » sur un colis livré).
 - Suite de tests du dépôt : 5 508 tests verts côté service, 2 098 côté application.

@@ -120,8 +120,8 @@ const aPrenom = (texte: string) => texte.includes('{prenom}');
 // `depart` : réponses enregistrées par l'équipe (« Partir d'une réponse enregistrée », H12 c) ; `permises` : variables que ce texte peut recevoir.
 // Le texte choisi remplace celui de la zone, côté navigateur seulement, après traduction de ses variables par la table fermée ; rien n'est
 // enregistré tant que la personne ne clique pas sur « Enregistrer » (même contrôle serveur que toute saisie).
-export function EditeurTexte({ code, corps, attendue, variables, retour = null, valeurs = [], depart = [], permises = variables }: {
-  code: string; corps: string; attendue: string; variables: readonly string[]; retour?: string | null;
+export function EditeurTexte({ code, corps, attendue, variables, retour = null, valeurs = [], depart = [], permises = variables, origine = null }: {
+  code: string; corps: string; attendue: string; variables: readonly string[]; retour?: string | null; origine?: string | null;
   valeurs?: readonly { nom: string; description: string }[];
   depart?: readonly { id: number; titre: string; texte: string }[]; permises?: readonly string[];
 }) {
@@ -241,6 +241,8 @@ export function EditeurTexte({ code, corps, attendue, variables, retour = null, 
       {montrerRetour && <p ref={message} tabIndex={-1} className="rg-message md-fait marge-nulle" role="status" data-retour="">{retour}</p>}
       <input type="hidden" name="code" value={code} />
       <input type="hidden" name="attendue" value={attendue} />
+      {/* Éditeur ouvert depuis le canvas d'un flux : l'enregistrement y revient (relu côté serveur, lib/canvas.ts retourCanvas). */}
+      {origine !== null && <input type="hidden" name="origine" value={origine} />}
       {depart.length > 0 && (
         <div className="rt-depart" role="group" aria-labelledby={`${id}-depart`} data-depart-reponse="">
           <label className="rt-etiquette" id={`${id}-depart`} htmlFor={`${id}-choix`}>{DEPART_REPONSE.titre}</label>

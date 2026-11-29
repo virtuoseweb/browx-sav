@@ -6,6 +6,7 @@ import { redirect } from 'next/navigation';
 import { auth, autorisee } from '../../../auth.ts';
 import { base } from '../../../lib/base.ts';
 import { DOSSIER_MODELES_APP } from '../../../lib/dossier-modeles.ts';
+import { retourCanvas } from '../../../lib/canvas.ts';
 import { controleTexte, estCodeEquipe, marqueursDuTexte, messageRefus, recollerTexte, refusTexteEquipe, remplirMarqueurs, valeurRefusee } from '../../../lib/modeles.ts';
 import { ErreurModele, VARIABLES_PERMISES, empreinteModele, estCodeModele, marqueursDe, rendreExemple, texteEnvoye, validerModele } from '../../../../core/modeles.ts';
 import type { CodeModele } from '../../../../core/modeles.ts';
@@ -176,7 +177,8 @@ export async function enregistrerTexte(_avant: EtatTexte, f: FormData): Promise<
     const r = await enregistrerModele(db, { auteur, code, contenu: recolle.contenu, attendue }, DOSSIER_MODELES_APP);
     // Parcours réel (2026-11-18, défaut 6) : des cases « À renseigner » toutes laissées vides et rien d'autre de changé disaient seulement « Rien n'a changé ».
     if (r.issue === 'inchange' && Object.keys(saisies).length > 0 && Object.values(saisies).every((v) => v.trim() === '')) return { refus: refusTexteEquipe('valeur_vide', null, permises) };
-    cible = `/modeles/${code}?${issueEnRecherche(r)}`;
+    // Éditeur ouvert depuis le canvas d'un flux (champ caché `origine`, relu contre les listes fermées) : retour au canvas, sinon à la page du texte.
+    cible = retourCanvas(champ(f, 'origine'), code, r.issue === 'inchange' ? 'identique' : 'enregistre') ?? `/modeles/${code}?${issueEnRecherche(r)}`;
   } catch (e) {
     if (!(e instanceof RefusModele)) throw e;
     return { refus: refusTexteEquipe(e.code, e.detail, permises) };

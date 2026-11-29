@@ -2,18 +2,24 @@
 // reliées par un rail ; dans chaque bande, les nœuds (condition, sortie, compteur), groupés par branche. Composant serveur, sans
 // bibliothèque : HTML et CSS. Les compteurs viennent de store/canvas.ts, la structure de core/route/graphe.ts. Lot L5a : chaque nœud de
 // sortie qui porte un code de message affiche son modèle (version active en base, ou fichier) et le mode de son flux, avec un lien vers
-// /modeles et /reglages ; rien ne s'édite dans le canvas lui-même.
+// /modeles et /reglages. Simon, 2026-11-29 : chaque nœud porte son périmètre (V1 ou bêta, lib/perimetre.ts, d'après ses flux) et son état de
+// vérification (lib/verification.ts, mesure figée de docs/preuves) ; dans la vue d'un flux, le lien du modèle ouvre l'éditeur du texte sous le canvas.
 import Link from 'next/link';
 import type { Noeud, SortieGraphe } from '../../core/route/graphe.ts';
 import { cleDeSortie } from '../../core/route/graphe.ts';
 import { brouillonFerme } from '../../core/route/types.ts';
 import type { Compteurs } from '../../store/canvas.ts';
+import { fluxDuNoeud } from '../../store/canvas.ts';
 import { fluxDeDecision } from '../../store/db.ts';
 import type { ModeleEffectif } from '../../store/modeles.ts';
 import { Marqueur, familleMode } from '../lib/affichage.tsx';
 import type { Famille } from '../lib/affichage.tsx';
 import { filtreDuNoeud, libelleSortie, lienFile } from '../lib/canvas.ts';
 import { libelleMotif, libelleReponse, minusculeInitiale } from '../lib/libelles.ts';
+import { perimetreFlux } from '../lib/perimetre.ts';
+import { MOT_VERIFICATION, detailVerification, libelleVerification, verificationDuNoeud } from '../lib/verification.ts';
+import type { ParSortie } from '../lib/verification.ts';
+import { EtiquettePerimetre } from './etiquette-perimetre.tsx';
 import type { EtapeVue, PeriodeCanvas, Vue } from '../lib/canvas.ts';
 
 const nombre = new Intl.NumberFormat('fr-FR');
@@ -52,6 +58,21 @@ export interface Configuration {
   modeles: ReadonlyMap<string, ModeleEffectif>;
   modes: Readonly<Record<string, string | null>>;
   brouillonsOuverts: readonly string[]; // codes de T19 à T22 ouverts (réglage `brouillons_ouverts`) ; vide : tous fermés
+  verification: ParSortie; // scénarios de la mesure figée, par sortie du graphe
+  lienTexte: (code: string) => string; // où s'édite le texte d'un modèle : l'éditeur de la vue du flux, sinon /modeles/<code>
+}
+
+// Périmètre et vérification d'un nœud. Périmètre : celui de ses flux (un nœud commun, sans flux, n'en porte pas). Toujours affichés ici : le canvas
+// est l'espace de Simon, pas un écran de l'équipe (les étiquettes des écrans de l'équipe restent commandées par DEMO_PERIMETRE).
+function EtatDuNoeud({ n, cfg }: { n: Noeud; cfg: Configuration }) {
+  const v = verificationDuNoeud(n, cfg.verification);
+  const perimetres = [...new Set(fluxDuNoeud(n).map(perimetreFlux))].sort().reverse(); // v1 avant bêta
+  return (
+    <span className="canvas-etat" data-verification={v.etat}>
+      {perimetres.map((p) => <EtiquettePerimetre key={p} perimetre={p} variante="compacte" />)}
+      <Marqueur famille={MOT_VERIFICATION[v.etat].famille} titre={detailVerification(v)}>{libelleVerification(v)}</Marqueur>
+    </span>
+  );
 }
 
 function ModelesDuNoeud({ n, cfg }: { n: Noeud; cfg: Configuration }) {
@@ -65,7 +86,7 @@ function ModelesDuNoeud({ n, cfg }: { n: Noeud; cfg: Configuration }) {
         const mode = flux === null ? undefined : cfg.modes[flux];
         return (
           <li key={s.code} className="canvas-modele" data-modele={s.code}>
-            <Link className="canvas-lien caption" href={`/modeles/${s.code}`}>
+            <Link className="canvas-lien caption" href={cfg.lienTexte(s.code!)}>
               modèle <span className="code">{s.code}</span> · {m?.version ? `version ${m.version.rang}` : 'fichier'}
             </Link>
             {flux !== null && (
@@ -104,6 +125,7 @@ function NoeudCarte({ n, c, periode, cfg }: { n: Noeud; c: Compteurs; periode: P
   return (
     <li className={`canvas-noeud${total > 0 ? ' canvas-noeud-parcouru' : ''}`} id={`noeud-${n.id}`}>
       <div className="canvas-noeud-tete">{tete}</div>
+      <EtatDuNoeud n={n} cfg={cfg} />
       {filtre === null ? (
         <span className="canvas-noeud-titre">{n.condition}</span>
       ) : (

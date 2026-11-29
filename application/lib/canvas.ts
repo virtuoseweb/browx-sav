@@ -74,3 +74,15 @@ export function etapesDeLaVue(vue: Vue): EtapeVue[] {
     return { etape, rang: i + 1, noeuds: flux.filter((x) => x.f.includes(vue)).map((x) => x.n), communs: flux.filter((x) => x.f.length === 0).map((x) => x.n) };
   }).filter((e) => e.noeuds.length + e.communs.length > 0);
 }
+
+// Édition d'un texte depuis la vue d'un flux (Simon, 2026-11-29) : où le lien d'un modèle mène, et où revenir après l'enregistrement. L'origine vient
+// d'un champ caché du formulaire : elle n'est jamais suivie telle quelle, seulement relue contre les listes fermées (vues, périodes, forme du code).
+export const lienTexteCanvas = (vue: Vue, periode: PeriodeCanvas, code: string): string => (vue === 'ensemble' ? `/modeles/${code}` : `/canvas?vue=${vue}&periode=${periode}&texte=${code}#texte-${code}`);
+export const origineCanvas = (vue: Vue, periode: PeriodeCanvas): string => `canvas:${vue}:${periode}`;
+
+export function retourCanvas(origine: string, code: string, issue: 'enregistre' | 'identique'): string | null {
+  const [lieu, vue, periode, ...reste] = origine.split(':');
+  if (lieu !== 'canvas' || reste.length > 0 || vue === 'ensemble' || !(VUES as readonly string[]).includes(vue ?? '') || !(PERIODES_CANVAS as readonly string[]).includes(periode ?? '')) return null;
+  if (!/^[TF]\d{1,3}$/.test(code)) return null;
+  return `/canvas?vue=${vue}&periode=${periode}&texte=${code}&${issue}=1#texte-${code}`;
+}
