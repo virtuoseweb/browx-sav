@@ -264,7 +264,7 @@ describe('sorties de la prévision (§F.6)', () => {
     ]);
     const bf = s.moments.find((m) => m.id === 'black_friday')!;
     assert.deepEqual(bf.mesures.map((m) => [m.annee, m.de, m.a, m.effet]), [[2024, '2024-11-25', '2024-12-02', 1], [2025, '2025-11-24', '2025-12-01', 1]]);
-    assert.deepEqual([bf.effet, bf.progression, bf.enCours, bf.prochaine.de, bf.attenduCentimes, bf.ordinaireCentimes], [1, 0, false, '2026-11-23', 800_000, 800_000]);
+    assert.deepEqual([bf.effet, bf.effetEnCours, bf.progression, bf.enCours, bf.prochaine.de, bf.attenduCentimes, bf.ordinaireCentimes], [1, null, 0, false, '2026-11-23', 800_000, 800_000]);
   });
 
   it('moment fort jamais observé : la prévision reste masquée, aucun chiffre inventé', () => {
@@ -298,7 +298,11 @@ describe('sorties de la prévision (§F.6)', () => {
     const semaineBf = (j: string) => (j >= '2024-11-25' && j <= '2024-12-02') || (j >= '2025-11-24' && j <= '2025-12-01') || (j >= '2026-11-23' && j <= '2026-11-30');
     const jours = joursConstants('2024-10-01', '2026-11-26', (j) => 100_000 * (semaineBf(j) ? (j.startsWith('2026') ? 2 : 3) : 1));
     const bf = entree(jours, '2026-11-26').moments.find((m) => m.id === 'black_friday')!;
-    assert.deepEqual([bf.enCours, bf.attenduCentimes, bf.ordinaireCentimes], [true, 4 * 200_000 + 4 * 300_000, 800_000]);
+    // 4 jours lus à l'effet 2 : les 4 jours restants suivent l'effet de cette année, pas le 3 des années passées
+    assert.deepEqual([bf.enCours, bf.effet, bf.effetEnCours, bf.attenduCentimes, bf.ordinaireCentimes], [true, 3, 2, 8 * 200_000, 800_000]);
+    // moins de 3 jours lus : l'effet des années passées
+    const debut = entree(jours.filter((j) => j.jour <= '2026-11-24'), '2026-11-24').moments.find((m) => m.id === 'black_friday')!;
+    assert.deepEqual([debut.effetEnCours, debut.attenduCentimes], [null, 2 * 200_000 + 6 * 300_000]);
   });
 
   it('hors moment fort : prévision et scénarios à ±e80 avec 6 tests ; fourchette des 4 blocs ; suivi de l\'erreur au 15', () => {

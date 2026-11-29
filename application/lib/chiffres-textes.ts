@@ -308,7 +308,7 @@ export const METHODES_PREVISION: Record<IdMethode, string> = {
 export const NOMS_MOMENTS: Record<IdMoment, string> = { soldes_hiver: 'Soldes d\'hiver', soldes_ete: 'Soldes d\'été', black_friday: 'Black Friday', noel: 'Noël' };
 const DECIMALE = new Intl.NumberFormat('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 export const effetEnMots = (effet: number): string => `× ${DECIMALE.format(effet)}`;
-export const phraseMoments = 'Un moment fort est comparé au rythme ordinaire des quatre semaines qui le précèdent : « × 2,0 » veut dire deux fois plus de ventes par jour. La prochaine fois est calculée avec le rythme ordinaire d\'aujourd\'hui multiplié par l\'effet moyen observé : la progression de la boutique est déjà dans le rythme.';
+export const phraseMoments = 'Un moment fort est comparé au rythme ordinaire des quatre semaines qui le précèdent : « × 2,0 » veut dire deux fois plus de ventes par jour. La prochaine fois est calculée avec le rythme ordinaire d\'aujourd\'hui multiplié par l\'effet moyen observé (ou par l\'effet de cette année dès trois jours lus) : la progression de la boutique est déjà dans le rythme.';
 // Erreur mesurée à rebours (§F.5) ; sans mesure suffisante, aucune fourchette n'est donnée et la phrase le dit (arbitrage V S1).
 // Fourchette de fin de mois : seulement si l'erreur est mesurée (arbitrage V S1 : sans mesure, « aucune fourchette n'est donnée »).
 export function fourchetteFinDeMois(f: Pick<PrevisionMois, 'basseCentimes' | 'hauteCentimes' | 'erreur'>, devise: string): string | null {

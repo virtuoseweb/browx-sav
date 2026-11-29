@@ -221,6 +221,24 @@ function effetsRetenus(mesures: readonly MomentMesure[]): Map<IdMoment, number> 
   return m;
 }
 
+// Occurrence en cours à `d` : dès 3 jours lus, son propre effet (ventes de ses jours passés / rythme ordinaire d'avant elle) remplace celui des années
+// passées pour ses jours restants : ce que la boutique fait cette année compte plus que ce qu'elle a fait les autres années.
+export const JOURS_EFFET_EN_COURS = 3;
+function effetEnCours(idx: Index, d: string, o: Occurrence): number | null {
+  const passes = joursDe(o.de, o.a).filter((j) => j <= d && momentDuJour(j)?.id === o.id);
+  if (passes.length < JOURS_EFFET_EN_COURS) return null;
+  const base = rythmeOrdinaire(idx, jourPlus(o.de, -1));
+  if (base === null) return null;
+  let ventes = 0;
+  for (const j of passes) {
+    const x = idx.get(j);
+    if (x === undefined || x.totalCentimes === null) return null;
+    ventes += x.totalCentimes;
+  }
+  const ordinaire = passes.reduce((s, j) => s + base[jourSerie(j) % 7]!, 0);
+  return ordinaire > 0 ? ventes / ordinaire : null;
+}
+
 function momentsForts(idx: Index, d: string, cible: string): number | null {
   const base = rythmeOrdinaire(idx, d);
   if (base === null) return null;
@@ -237,7 +255,7 @@ function momentsForts(idx: Index, d: string, cible: string): number | null {
   else return null;
   for (const j of debut <= finDe(cible) ? joursDe(debut, finDe(cible)) : []) {
     const o = momentDuJour(j);
-    const effet = o === null ? 1 : effets.get(o.id);
+    const effet = o === null ? 1 : (o.de <= d ? effetEnCours(idx, d, o) : null) ?? effets.get(o.id);
     if (effet === undefined) return null; // moment fort jamais observé : aucun chiffre inventé
     total += base[jourSerie(j) % 7]! * effet;
   }
@@ -380,7 +398,7 @@ export interface SuiviErreur { mois: string; methode: IdMethode; prevuCentimes: 
 export interface ApportLancements { h: 1 | 2 | 3; centralCentimes: number; basseCentimes: number; hauteCentimes: number; mesure: false }
 // Un moment fort vu de D : ses occurrences mesurées, l'effet retenu, la prochaine occurrence et ce qu'elle donnerait (ventes attendues, dont le gain sur le rythme ordinaire).
 export interface MomentVue {
-  id: IdMoment; mesures: MomentMesure[]; effet: number | null; progression: number | null; // ventes de la dernière occurrence / celles de la précédente − 1
+  id: IdMoment; mesures: MomentMesure[]; effet: number | null; effetEnCours: number | null; progression: number | null; // ventes de la dernière occurrence / celles de la précédente − 1
   prochaine: Occurrence; enCours: boolean; attenduCentimes: number | null; ordinaireCentimes: number | null;
 }
 export interface SortiePrevision {
@@ -444,13 +462,14 @@ function vuesDesMoments(idx: Index, d: string): MomentVue[] {
     const [avant, derniere] = [siennes.at(-2), siennes.at(-1)];
     const prochaine = prochaineOccurrence(id, d);
     const jours = joursDe(prochaine.de, prochaine.a).filter((j) => momentDuJour(j)?.id === id);
-    const effet = effets.get(id) ?? null;
+    const enCours = prochaine.de <= d ? effetEnCours(idx, d, prochaine) : null;
+    const effet = enCours ?? effets.get(id) ?? null;
     const passes = jours.filter((j) => j <= d);
     const realise = passes.length === 0 ? 0 : totalPlage(idx, passes[0]!, passes.at(-1)!)?.total ?? null;
     const ordinaire = base === null ? null : jours.reduce((s, j) => s + base[jourSerie(j) % 7]!, 0);
     const attendu = base === null || effet === null || realise === null ? null : realise + jours.filter((j) => j > d).reduce((s, j) => s + base[jourSerie(j) % 7]! * effet, 0);
     return {
-      id, mesures: siennes, effet, prochaine, enCours: prochaine.de <= d,
+      id, mesures: siennes, effet: effets.get(id) ?? null, effetEnCours: enCours, prochaine, enCours: prochaine.de <= d,
       progression: avant && derniere && derniere.annee === avant.annee + 1 && avant.ventesCentimes > 0 ? derniere.ventesCentimes / avant.ventesCentimes - 1 : null,
       attenduCentimes: attendu === null ? null : Math.round(attendu), ordinaireCentimes: ordinaire === null ? null : Math.round(ordinaire),
     };
@@ -478,7 +497,8 @@ export function prevoir(entree: { jours: readonly JourHisto[]; clientele: readon
     const mf = m?.motif === 'moment_fort' ? momentsForts(idx, d, moisD) : null;
     if (mf !== null) {
       const e = erreurDe('moments_forts', 0);
-      finDeMois = { ...base, etat: 'ok', methode: 'moments_forts', momentFort: m!.momentFort, centraleCentimes: mf, erreur: e, basseCentimes: e === null ? null : Math.round(mf * (1 - e.e80)), hauteCentimes: e === null ? null : Math.round(mf * (1 + e.e80)) };
+      // la borne basse ne descend jamais sous le réalisé du mois
+      finDeMois = { ...base, etat: 'ok', methode: 'moments_forts', momentFort: m!.momentFort, centraleCentimes: mf, erreur: e, basseCentimes: e === null ? null : Math.max(realise ?? 0, Math.round(mf * (1 - e.e80))), hauteCentimes: e === null ? null : Math.round(mf * (1 + e.e80)) };
     } else if (m !== null) finDeMois = { ...base, motif: m.motif, momentFort: m.momentFort };
     else if (r === null) finDeMois = { ...base, motif: 'jour_manquant' };
     else finDeMois = { ...base, etat: 'ok', basseCentimes: r.basse, centraleCentimes: r.centrale, hauteCentimes: r.haute };

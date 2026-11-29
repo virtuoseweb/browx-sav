@@ -205,7 +205,7 @@ async function Prevision({ b, clientele, lancements, lancementsParam }: { b: Bas
             libelle: NOMS_MOMENTS[m.id],
             cellules: [
               `${m.enCours ? 'en cours, ' : ''}du ${jourEnMots(m.prochaine.de)} au ${jourEnMots(m.prochaine.a)}`,
-              m.mesures.length === 0 ? 'pas encore observé' : m.mesures.map((x) => `${x.annee} : ${effetEnMots(x.effet)}`).join(' ; '),
+              [...m.mesures.map((x) => `${x.annee} : ${effetEnMots(x.effet)}`), ...(m.effetEnCours === null ? [] : [`${m.prochaine.annee}, en cours : ${effetEnMots(m.effetEnCours)}`])].join(' ; ') || 'pas encore observé',
               derniere ? `${euros(derniere.ventesCentimes, dev)} (${derniere.annee})` : null,
               m.progression === null ? null : `${m.progression >= 0 ? '+' : '−'}${pourcent(Math.abs(m.progression))}`,
               euros(m.attenduCentimes, dev),
