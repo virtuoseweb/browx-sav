@@ -598,6 +598,13 @@ export const GRAPHE: readonly Etape[] = [
         sorties: [x('attestation_dpd_incomplete', '§5.1 T7, formulaire DPD incomplet (Brow.X, point 16 sans réponse)')],
         branche: 'livre_non_recu',
       },
+      {
+        id: 'lnr-remboursement',
+        condition: 'Livré non reçu : remboursement demandé',
+        sorties: [x('livre_non_recu_remboursement_demande', '§3.1 livré non reçu 90, remboursement demandé (2026-11-30)')],
+        gardeFou: 'veto',
+        branche: 'livre_non_recu',
+      },
       { id: 'lnr-t7', condition: 'Livré non reçu : T7', sorties: [envoi('flux_4', 'T7', 'livre_non_recu_verifications', '§3.1 livré non reçu 90, T7')], branche: 'livre_non_recu' },
       { id: 'lnr-transit', condition: 'Livré non reçu, encore en transit', sorties: [x('etat_en_retard_possible', '§3.1 livré non reçu 40/55/60')], branche: 'livre_non_recu' },
       { id: 'lnr-pas-expediee', condition: 'Livré non reçu, pas encore expédiée', sorties: [x('autre_commande_probable', '§3.1 livré non reçu 1/25/30')], branche: 'livre_non_recu' },

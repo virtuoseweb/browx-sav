@@ -571,7 +571,7 @@ export const MOTIFS_RESERVES_ADMIN: readonly string[] = [
   'parcel_lines_inconnues', 't1_report_jour_non_ouvre', 'retractation_retour',
   'retractation_commande_1_annulation', 'retractation_hors_etat_90', 'aucune_preuve_de_retour', 'retour_ou_remboursement_existant',
   'erreur_preparation_justificatifs', 'article_manquant_renvoi', 'erreur_preparation_hors_90', 'colis_multiples_c8', 'commande_incomplete_r10', 'article_hors_commande',
-  'lignes_non_lues', 'livre_non_recu_verifications', 'livre_non_recu_mondial_relay', 'attestation_dpd_incomplete',
+  'lignes_non_lues', 'livre_non_recu_verifications', 'livre_non_recu_mondial_relay', 'attestation_dpd_incomplete', 'livre_non_recu_remboursement_demande',
   'a_verifier_colis_multiples_ou_code_inconnu', 'autre_commande_probable', 'etat_en_retard_possible', 'point_relais_ou_annulee', 'seconde_demande',
   'signal_defaut', 'signal_sante', 'signal_colis_recu_sans_contenu', 'signal_evenement_transporteur', 'signal_retour_deja_poste',
   'signal_parcours_deja_tente', 'signal_verifications_deja_faites', 'signal_autre_commande', 'veto_autoErreur', 'veto_envoiErrone', 'veto_defaut',

@@ -253,6 +253,7 @@ const MOTIFS: Record<string, string> = {
   livre_non_recu_verifications: 'Livré non reçu : vérifications demandées',
   livre_non_recu_mondial_relay: 'Livré non reçu par Mondial Relay',
   attestation_dpd_incomplete: 'Livré non reçu : attestation DPD incomplète',
+  livre_non_recu_remboursement_demande: 'Livré non reçu : remboursement demandé',
   a_verifier_colis_multiples_ou_code_inconnu: 'Livré non reçu : plusieurs colis ou transporteur inconnu',
   autre_commande_probable: 'Livré non reçu, commande pas encore expédiée',
   etat_en_retard_possible: 'Livré non reçu, colis encore en transit',

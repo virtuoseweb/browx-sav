@@ -49,3 +49,16 @@ describe('T6 : signaux qui ne bloquent que T7', () => {
     }
   });
 });
+
+// Flux 4, commande livrée : une demande de remboursement écrite part à l'équipe (Simon, 2026-11-30, mesure r076 : les vrais modèles lisent
+// « livré non reçu » là où l'annotation lisait un suivi ; T7 répondrait à côté d'une demande d'argent).
+describe('T7 : remboursement demandé', () => {
+  const LNR = { intention: 'livre_non_recu' };
+  it('r075 et r076 lus « livré non reçu » par A et B : l\'équipe, jamais T7', () => {
+    for (const id of ['r075', 'r076']) assert.equal(decider(id, LNR, LNR), 'exception/-/livre_non_recu_remboursement_demande', id);
+  });
+  it('sans demande de remboursement, T7 part comme avant', () => {
+    const reference = lire<{ scenarios: { id: string; sortie: { route: string; codeMessage: string | null } }[] }>('sorties-reference.json');
+    for (const x of reference.scenarios.filter((s) => s.sortie.codeMessage === 'T7')) assert.equal(decider(x.id), 'flux_4/T7/livre_non_recu_verifications', x.id);
+  });
+});

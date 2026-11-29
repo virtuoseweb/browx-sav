@@ -7,7 +7,7 @@
   "A": "claude-haiku-5-5",
   "B": "claude-haiku-5-5"
  },
- "cout_usd": 0.0461,
+ "cout_usd": 0.047,
  "scenarios": [
   {"id": "r001","attendue": "exception","obtenue": "exception","sortie": [ "exception", null, "intention_annulation_sans_flux", "§3.1"]},
   {"id": "r002","attendue": "exception","obtenue": "exception","sortie": [ "exception", null, "urgence_prime_sur_precision", "§4 point 4, R9"]},
@@ -84,7 +84,7 @@
   {"id": "r073","attendue": "flux_4","obtenue": "flux_4","sortie": [ "flux_4", "T7", "livre_non_recu_verifications", "§3.1 livré non reçu 90, T7"]},
   {"id": "r074","attendue": "exception","obtenue": "exception","sortie": [ "exception", null, "identite_non_confirmee", "R13 c, §4 ligne rétractation identité non confirmée"]},
   {"id": "r075","attendue": "exception","obtenue": "exception","sortie": [ "exception", null, "suivi_90_ambigu", "§3.1 suivi 90"]},
-  {"id": "r076","attendue": "exception","obtenue": "flux_4","sortie": [ "exception", null, "suivi_90_ambigu", "§3.1 suivi 90"]},
+  {"id": "r076","attendue": "exception","obtenue": "exception","sortie": [ "exception", null, "suivi_90_ambigu", "§3.1 suivi 90"]},
   {"id": "r077","attendue": "exception","obtenue": "exception","sortie": [ "exception", null, "reference_temporelle_incompatible", "R5"]},
   {"id": "r078","attendue": "flux_1_A2","obtenue": "flux_1_A2","sortie": [ "flux_1_A2", "T1", "colisee_en_attente", "§3.1 A2, T1"]},
   {"id": "r079","attendue": "flux_1_A2","obtenue": "flux_1_A2","sortie": [ "flux_1_A2", "T1", "colisee_en_attente", "§3.1 A2, T1"]},

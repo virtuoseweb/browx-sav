@@ -111,11 +111,14 @@ aucun envoi. Comptes figés : `docs/preuves/validation-flux-2026-11-29.json`.
 | Tout Haiku (premier et second tri) | 42, 43 et 43 sur 43 (trois passes) | 0,05 $ |
 | Second tri en Sonnet (réglage du service) | 42 et 42 sur 43 (deux passes) | 0,33 $ |
 
-Mesure scénario par scénario (même commande avec `--sortie`, tout Haiku) : `docs/preuves/validation-scenarios-2026-11-30.json`. 175 scénarios sur 178
-obtiennent la route attendue ; les 43 de route `flux_*` et les 4 de l'e-mail A (T6) concordent. Écarts : r176 (T15), r076 (entre à tort dans le flux 4),
-r143 (route attendue du scénario différente de la référence du routeur). Passe du 29 novembre : r016 et r116 partaient à l'équipe au lieu de recevoir
+Mesure scénario par scénario (même commande avec `--sortie`, tout Haiku) : `docs/preuves/validation-scenarios-2026-11-30.json`. 176 scénarios sur 178
+obtiennent la route attendue ; les 43 de route `flux_*` et les 4 de l'e-mail A (T6) concordent, aucun scénario n'entre à tort dans un flux. Écarts,
+tous deux vers l'équipe : r176 (partenariat déclaré « Question sur un produit » : les modèles lisent hors périmètre, que la règle de T15 laisse à
+l'équipe, `core/route-t13-t15.test.ts` ; à trancher par Simon) et r143 (route attendue du scénario différente de la référence du routeur). r076 (« pas
+eu le paquet… rembourser svp ») : une demande de remboursement écrite sur un livré non reçu part à l'équipe depuis le 30 novembre
+(`livre_non_recu_remboursement_demande`). Passe du 29 novembre : r016 et r116 partaient à l'équipe au lieu de recevoir
 T6, bloqués par deux signaux réservés à T7 (« vérifications déjà faites », « événement du transporteur ») ; corrigé le 30 novembre (`core/route.ts`,
-`core/route-t6-signaux.test.ts`), T6 n'est plus bloqué que par ses signaux (`docs/routage.md` §5.3 T6).
+`core/route-flux4-gardes.test.ts`), T6 n'est plus bloqué que par ses signaux (`docs/routage.md` §5.3 T6).
 Le canvas (`/canvas`, espace Simon) lit ce fichier : chaque nœud est « vérifié », « vérifié, en écart » ou « non vérifié » (`application/lib/verification.ts`),
 et porte son périmètre V1 ou bêta, toujours affiché sur cet écran (les écrans de l'équipe restent commandés par `DEMO_PERIMETRE`). Dans la vue d'un
 flux, « Textes de ce flux » ouvre l'éditeur du texte envoyé (le même que `/modeles/<code>`, retour au canvas après l'enregistrement), réponses aux

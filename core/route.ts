@@ -1932,6 +1932,9 @@ function routerSansInterrupteur(e: Entree): Sortie {
         // Point 16 sans réponse : le formulaire DPD joint à T7 a une adresse de retour vide.
         if (cmd.carrierCode.startsWith('DPD_') || cmd.carrierCode.startsWith('DPC_'))
           return exception('attestation_dpd_incomplete', '§5.1 T7, formulaire DPD incomplet (Brow.X, point 16 sans réponse)');
+        // Demande de remboursement écrite (Simon, 2026-11-30, mesure r076 : « pas eu le paquet… rembourser svp ») : T7 répondrait à côté d'une demande
+        // d'argent ; elle part à l'équipe, comme le veto remboursement du suivi (T1, T10 à T12). Après les gardes du transporteur : leurs motifs restent.
+        if (L.remboursement) return exception('livre_non_recu_remboursement_demande', '§3.1 livré non reçu 90, remboursement demandé (2026-11-30)');
         return avecEnvoi({
           route: 'flux_4',
           codeMessage: 'T7',
