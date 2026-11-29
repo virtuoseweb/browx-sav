@@ -1,5 +1,18 @@
 # Suivi · Brow.X SAV
 
+## Démonstration client et validation des quatre flux (2026-11-29)
+
+- [x] Lancement `./start-demo.sh`, étiquettes de périmètre, écran Preuves (`9a77a9a`), essayé sur la base réelle en ombre ; migration 0075 appliquée en production.
+- [x] Règles des quatre flux confirmées par Simon, sources relues (`docs/demo-client.md` §4 bis) ; seuil du flux 1 gardé.
+- [x] `scripts/valider-flux.ts` : vrais classifieurs sur 178 scénarios ; quatre flux 43 sur 43 au réglage du service (`docs/preuves/validation-flux-2026-11-29.json`).
+- [x] FAITS-HORS-LISTE-1129 (`1677075`) et TRI-B-HAIKU-1129 (`c079e58`).
+- [x] Guide de présentation (`docs/guide-presentation.md`) ; prix et gains à chiffrer par Simon.
+- [ ] Écrans connectés sur données réelles : attend la connexion Google de Simon dans la démonstration.
+- [ ] Validation sur messages réels : relire l'ombre de production par flux après les passages (aucun rejeu, décision de Simon).
+- [ ] À trancher par Simon : r076 (« pas eu le paquet, rembourser svp », colis livré) : procédure du flux 4 (réglage actuel) ou équipe.
+- [ ] Coûts : `coutDesComptes` (`eval/classify-run.ts`) et `coutBornes` (`jobs/rapport.ts`) chiffrent encore le second tri en Sonnet (majorant depuis le 2026-11-29) ; poser un marqueur de modèle dans les comptes.
+- [ ] Hors cadrage : r016, r116, r176 (réponses par modèle) partent à l'équipe avec les vrais modèles ; r028 et r143 écarts déjà connus.
+
 ## Vers le vert : base de boutique, faits datés du rejeu, colis indiqué livré (2026-11-26, avant le rejeu ref16)
 
 Diagnostic de ref15 (104 fils non verts) : les 95 gabarits de la voie C n'ont que `prenom` et `commande`, leur fond est un marqueur ; la base ne couvrait que les fiches produit (124 « non couverte » sur 145) ; le rejeu posait un masque pour chaque expédition de la fenêtre de 60 jours.
