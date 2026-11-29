@@ -18,7 +18,7 @@ const VIDE: EtatApercu = { erreur: null, objet: null, corps: null, pieces: [], s
 // confirmation reste cochée aussi.
 // `attendue` : empreinte de la version effective au chargement ; le serveur refuse l'enregistrement si elle a changé depuis (version_changee).
 // `principal` : faux quand l'éditeur de l'équipe est déjà sur la page (réponses types T) : un seul bouton en encre par page.
-export function EditeurModele({ code, contenu, attendue, principal = true }: { code: string; contenu: string; attendue: string; principal?: boolean }) {
+export function EditeurModele({ code, contenu, attendue, principal = true, origine = null }: { code: string; contenu: string; attendue: string; principal?: boolean; origine?: string | null }) {
   const [etat, demanderApercu, enCours] = useActionState(apercu, VIDE);
   const [texte, setTexte] = useState(contenu);
   const voirApercu = () => {
@@ -31,6 +31,7 @@ export function EditeurModele({ code, contenu, attendue, principal = true }: { c
     <form action={enregistrer} className="md-editeur" data-editeur={code}>
       <input type="hidden" name="code" value={code} />
       <input type="hidden" name="attendue" value={attendue} />
+      {origine !== null && <input type="hidden" name="origine" value={origine} />}
       <label className="md-champ">
         <span className="caption-mono secondaire">Texte du modèle (format du fichier : le bloc entre ``` est envoyé)</span>
         <textarea className="champ md-texte" name="contenu" value={texte} onChange={(e) => setTexte(e.target.value)} spellCheck lang="fr" rows={18} required />

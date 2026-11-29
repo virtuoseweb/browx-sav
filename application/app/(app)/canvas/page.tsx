@@ -11,16 +11,16 @@ import { basculerFlux } from './commandes-flux.ts';
 import { texteDuRefus } from '../reglages/refus-reglage.ts';
 import { debutDePeriode } from '../../../../store/tableau.ts';
 import { Canvas } from '../../../components/canvas.tsx';
-import { EditeurTexte } from '../../../components/editeur-modele.tsx';
+import { EditeurModele, EditeurTexte } from '../../../components/editeur-modele.tsx';
 import { EtiquettePerimetre } from '../../../components/etiquette-perimetre.tsx';
-import figee from '../../../../docs/preuves/validation-scenarios-2026-11-29.json';
+import figee from '../../../../docs/preuves/validation-scenarios-2026-11-30.json';
 import { perimetreFlux } from '../../../lib/perimetre.ts';
 import { MOT_VERIFICATION, bilanDuFlux, bilanGeneral, detailVerification, libelleVerification, scenariosParSortie, verificationDuCode } from '../../../lib/verification.ts';
 import type { ValidationFigee } from '../../../lib/verification.ts';
 import { NOM_MODELE, decouperBloc, descriptionValeur, estCodeEquipe, libelleVariable, marqueursDuTexte, objetDe, segmentsDe } from '../../../lib/modeles.ts';
 import { CATALOGUE_EQUIPE, REPONSES_TYPES } from '../../../lib/vocabulaire-equipe.ts';
 import { dateFigee } from '../../../lib/preuves.ts';
-import { VARIABLES_PERMISES, empreinteModele, estCodeModele, estCodeNouveau } from '../../../../core/modeles.ts';
+import { VARIABLES_PERMISES, empreinteModele, estCodeModele, estCodeNouveau, estCodeTicket } from '../../../../core/modeles.ts';
 import type { CodeModele } from '../../../../core/modeles.ts';
 import { REPONSES_RETIREES } from '../../../../core/valeurs.ts';
 import { contenuActif } from '../../../../store/modeles.ts';
@@ -34,7 +34,7 @@ import { exigerAdmin } from '../../../lib/role.ts';
 import { DOSSIER_MODELES_APP } from '../../../lib/dossier-modeles.ts';
 import { EnTete, Marqueur, Motif } from '../../../lib/affichage.tsx';
 import { libelleFlux, libelleReponse } from '../../../lib/libelles.ts';
-import { PERIODES_CANVAS, etapesDeLaVue, lienTexteCanvas, origineCanvas } from '../../../lib/canvas.ts';
+import { PERIODES_CANVAS, TICKETS_DU_FLUX, TYPES_DE_TEXTE, etapesDeLaVue, lienTexteCanvas, origineCanvas, typeDeTexte } from '../../../lib/canvas.ts';
 import type { PeriodeCanvas, Vue } from '../../../lib/canvas.ts';
 import { VUES } from '../../../../store/canvas.ts';
 import { FLUX } from '../../../../store/db.ts';
@@ -65,7 +65,12 @@ function phraseBilan(vue: Vue): string {
 
 // Éditeur du texte ouvert (`?texte=<code>`) : les mêmes données que /modeles/<code> (texte en vigueur, empreinte vue, informations proposées, valeurs
 // sans ligne). null : le texte ne s'édite pas ici (ticket, texte illisible, réponse retirée), il garde le lien vers sa page.
+// Ticket Futurlog (texte au prestataire) : l'éditeur complet de l'administration, comme sur sa page.
 async function editeurDe(code: CodeModele) {
+  if (estCodeTicket(code)) {
+    const actif = await contenuActif(base().db, code, DOSSIER_MODELES_APP);
+    return { ticket: true as const, contenu: actif, attendue: empreinteModele(actif) };
+  }
   if (!estCodeEquipe(code) || Object.hasOwn(REPONSES_RETIREES, code)) return null;
   const { db } = base();
   const actif = await contenuActif(db, code, DOSSIER_MODELES_APP);
@@ -74,6 +79,7 @@ async function editeurDe(code: CodeModele) {
   const [lignes, reponses] = await Promise.all([lireLignesValeurs(db).catch(() => []), listerReponses(db)]);
   const avecLigne = new Set(lignes.map((l) => l.cle));
   return {
+    ticket: false as const,
     corps: bloc.corps,
     attendue: empreinteModele(actif),
     objet: objetDe(actif),
@@ -95,15 +101,16 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
   const reglages = await reglagesAffiches(db);
   const etapes = etapesDeLaVue(vue);
   // Textes de la vue d'un flux : les codes de ses nœuds, dans l'ordre du routeur ; un seul éditeur ouvert à la fois (`?texte=`).
-  const codes = vue === 'ensemble' ? [] : [...new Set(etapes.flatMap((e) => e.noeuds.flatMap((n) => n.sorties.map((s) => s.code))).filter((x): x is NonNullable<typeof x> => x !== null))];
+  const codes: string[] = vue === 'ensemble' ? [] : [...new Set(etapes.flatMap((e) => e.noeuds.flatMap((n) => n.sorties.map((s) => s.code))).filter((x): x is NonNullable<typeof x> => x !== null)), ...(TICKETS_DU_FLUX[vue] ?? [])];
   const ouvert = codes.find((x) => x === seule(r.texte) && estCodeModele(x)) as CodeModele | undefined;
   const editeur = ouvert === undefined ? null : await editeurDe(ouvert);
-  const retourTexte = ouvert === undefined ? null : seule(r.enregistre) !== undefined ? (estCodeNouveau(ouvert) ? CATALOGUE_EQUIPE.enregistre : REPONSES_TYPES.enregistre)
+  const retourTexte = ouvert === undefined ? null : seule(r.enregistre) !== undefined ? (estCodeTicket(ouvert) ? 'Enregistré. Les prochains tickets utilisent ce texte.' : estCodeNouveau(ouvert) ? CATALOGUE_EQUIPE.enregistre : REPONSES_TYPES.enregistre)
     : seule(r.identique) !== undefined ? REPONSES_TYPES.identique : null;
+  const tousModeles = new Map((await modelesEffectifs(db, DOSSIER_MODELES_APP)).map((m) => [m.code as string, m]));
   const cfg = {
     verification: PAR_SORTIE,
     lienTexte: (code: string) => lienTexteCanvas(vue, periode, code),
-    modeles: new Map((await modelesEffectifs(db, DOSSIER_MODELES_APP)).map((m) => [m.code as string, m])),
+    modeles: tousModeles,
     modes: Object.fromEntries(FLUX.map((f) => [f, reglages[`mode_${f}`]?.effective ?? null])),
     brouillonsOuverts: (reglages.brouillons_ouverts?.effective ?? '').split(',').filter((c) => c !== ''),
   };
@@ -161,18 +168,22 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
           <div className="entete-section">
             <h2 className="display-sm" id="textes-du-flux">Textes de ce flux</h2>
           </div>
-          <p className="secondaire marge-nulle">Les réponses que ce flux peut envoyer. Un texte modifié ici vaut pour les prochaines réponses ; chaque changement est journalisé et réversible depuis sa page.</p>
-          <ul className="canvas-textes">
-            {codes.map((code) => {
+          <p className="secondaire marge-nulle">Les réponses que ce flux peut envoyer aux clientes{(TICKETS_DU_FLUX[vue] ?? []).length > 0 ? ', puis ses tickets et relances à Futurlog' : ''}. Un texte modifié ici vaut pour les prochaines réponses ; chaque changement est journalisé et réversible depuis sa page.</p>
+          {TYPES_DE_TEXTE.filter((t) => codes.some((x) => typeDeTexte(x) === t.cle)).map((t) => (
+            <div key={t.cle} className="canvas-groupe" data-type-textes={t.cle}>
+              <h3 className="canvas-textes-titre">{t.titre} <span className="secondaire">{codes.filter((x) => typeDeTexte(x) === t.cle).length}</span></h3>
+              <ul className="canvas-textes">
+            {codes.filter((x) => typeDeTexte(x) === t.cle).map((code) => {
               const m = cfg.modeles.get(code);
               const v = verificationDuCode(code, mesure);
               const estOuvert = code === ouvert;
               return (
-                <li key={code} id={`texte-${code}`} className="carte canvas-texte" data-texte={code} data-ouvert={estOuvert ? 'oui' : undefined}>
+                <li key={code} id={`texte-${code}`} className="carte canvas-texte" data-texte={code} data-type={t.cle} data-ouvert={estOuvert ? 'oui' : undefined}>
                   <div className="canvas-texte-tete">
                     <span className="canvas-noeud-titre">{NOM_MODELE[code] ?? code}</span>
                     <span className="caption secondaire"><span className="code">{code}</span> · {m?.version ? `version ${m.version.rang}` : 'texte d\'origine'}</span>
-                    <Marqueur famille={MOT_VERIFICATION[v.etat].famille} titre={detailVerification(v)}>{libelleVerification(v)}</Marqueur>
+                    <Marqueur famille={t.famille} titre={t.cle === 'reponse' ? 'Texte envoyé à la cliente.' : 'Texte envoyé au prestataire Futurlog, pas à une cliente : la mesure des routes ne le concerne pas.'}>{t.marqueur}</Marqueur>
+                    {t.cle === 'reponse' && <Marqueur famille={MOT_VERIFICATION[v.etat].famille} titre={detailVerification(v)}>{libelleVerification(v)}</Marqueur>}
                     <span className="canvas-texte-actions">
                       {estOuvert
                         ? <Link className="bouton bouton-secondaire" href={lien(periode, vue)} scroll={false}>Fermer</Link>
@@ -181,7 +192,13 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
                     </span>
                   </div>
                   {estOuvert && editeur === null && <p className="rg-message etat-attention marge-nulle">Ce texte ne se modifie pas ici : ouvrez sa page (« Historique et détails »).</p>}
-                  {estOuvert && editeur !== null && (
+                  {estOuvert && editeur !== null && editeur.ticket && (
+                    <div className="canvas-texte-editeur">
+                      {retourTexte !== null && <p className="rg-message md-fait marge-nulle" role="status" data-retour="">{retourTexte}</p>}
+                      <EditeurModele key={editeur.attendue} code={code} contenu={editeur.contenu} attendue={editeur.attendue} origine={origineCanvas(vue, periode)} />
+                    </div>
+                  )}
+                  {estOuvert && editeur !== null && !editeur.ticket && (
                     <div className="canvas-texte-editeur">
                       <div className="rt-objet">
                         <span className="rt-etiquette">{REPONSES_TYPES.objet}</span>
@@ -195,7 +212,9 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
                 </li>
               );
             })}
-          </ul>
+              </ul>
+            </div>
+          ))}
         </section>
       )}
       <Canvas etapes={etapes} c={c} periode={periode} vue={vue} cfg={cfg} />

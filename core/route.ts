@@ -1624,7 +1624,11 @@ function routerSansInterrupteur(e: Entree): Sortie {
   const signaux = signauxEffectifs();
   const flux = intention === 'suivi_colis' || intention === 'point_relais' ? 'suivi' : intention === 'retractation' ? 'T3' : intention === 'erreur_preparation' ? 'T4'
     : intention === 'annulation' || intention === 'modification' ? 'T13' : intention === 'produit_defectueux' ? 'T16' : intention === 'hors_perimetre' ? 'T18' : null;
-  const bloqueurs = flux !== null ? BLOQUE_PAR[flux] : [...BLOQUE_PAR.T6, ...BLOQUE_PAR.T7];
+  // Livré non reçu sans n° retenu : la sortie est l'e-mail A (T6), qui ne demande que le n° ; seuls ses signaux le bloquent (§5.3 T6 : colis reçu sans
+  // contenu, autre commande, santé). « Vérifications déjà faites » et « événement du transporteur » ne changent que la réponse de T7 : ils sont relus
+  // quand la cliente a donné son n°. Avant le 2026-11-30, l'union bloquait aussi T6 (mesure r016, r116 : les vrais modèles posent ces deux signaux).
+  const versT6 = intention === 'livre_non_recu' && numeroRetenu === null;
+  const bloqueurs = flux !== null ? BLOQUE_PAR[flux] : versT6 ? BLOQUE_PAR.T6 : [...BLOQUE_PAR.T6, ...BLOQUE_PAR.T7];
   const bloque = bloqueurs.filter((s) => signaux.has(s));
   // Recours-7 : sur un suivi (ou un point relais), le seul signal `evenement_transporteur` se lève pour le rejeu du recours (levée `signal_transporteur`) :
   // la table continue ; si elle donne T10 à T12, le recours peut le proposer. Autre commande, santé, plusieurs signaux : l'exception d'avant.

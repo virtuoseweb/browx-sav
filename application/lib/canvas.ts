@@ -86,3 +86,17 @@ export function retourCanvas(origine: string, code: string, issue: 'enregistre' 
   if (!/^[TF]\d{1,3}$/.test(code)) return null;
   return `/canvas?vue=${vue}&periode=${periode}&texte=${code}&${issue}=1#texte-${code}`;
 }
+
+// Tickets et relances Futurlog de chaque flux (docs/routage.md §5.3 : F1 colis immobile, F2 et sa relance F4 erreur de préparation, F3 et sa relance F5
+// livré non reçu). Le graphe ne porte que les messages aux clientes : cette table fermée ajoute les textes envoyés au prestataire, dans la vue du flux.
+export const TICKETS_DU_FLUX: Readonly<Record<string, readonly string[]>> = { flux_1: ['F1'], flux_3: ['F2', 'F4'], flux_4: ['F3', 'F5'] };
+
+// Type d'un texte du flux (Simon, 2026-11-30 : « différencier facilement les types de modèles »), dans l'ordre d'affichage : à qui il part.
+export const TYPES_DE_TEXTE = [
+  { cle: 'reponse', titre: 'Réponses aux clientes', marqueur: 'réponse cliente', famille: 'etat-envoi' },
+  { cle: 'ticket', titre: 'Tickets Futurlog', marqueur: 'ticket Futurlog', famille: 'etat-attention' },
+  { cle: 'relance', titre: 'Relances Futurlog', marqueur: 'relance Futurlog', famille: 'etat-brouillon' },
+] as const;
+export type TypeDeTexte = (typeof TYPES_DE_TEXTE)[number]['cle'];
+// F4 et F5 répondent à un ticket ouvert (ReplySupportRequest) ; F1 à F3 (et tout autre F) en ouvrent un ; tout le reste part à une cliente.
+export const typeDeTexte = (code: string): TypeDeTexte => (code === 'F4' || code === 'F5' ? 'relance' : code.startsWith('F') ? 'ticket' : 'reponse');

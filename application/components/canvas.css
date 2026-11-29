@@ -74,6 +74,7 @@
 .canvas-onglet { gap: var(--e-2); }
 .canvas-bilan { display: grid; gap: var(--e-2); }
 .canvas-bilan-tete { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-2) var(--e-3); color: var(--ink); }
+.canvas-textes-titre { margin: 0; font-size: 14px; line-height: 20px; font-weight: 600; color: var(--ink); }
 .canvas-textes { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--e-3); }
 .canvas-texte { display: grid; gap: var(--e-3); scroll-margin-top: var(--e-6); }
 .canvas-texte-tete { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-2) var(--e-3); }

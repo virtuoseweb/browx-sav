@@ -96,7 +96,8 @@ export async function enregistrer(f: FormData): Promise<void> {
   let cible: string;
   try {
     const r = await enregistrerModele(base().db, { auteur, code, contenu, attendue: champ(f, 'attendue') }, DOSSIER_MODELES_APP);
-    cible = `/modeles/${code}?${issueEnRecherche(r)}`;
+    // Éditeur complet ouvert depuis le canvas d'un flux (tickets Futurlog) : retour au canvas ; un refus reste rendu par la page du texte.
+    cible = retourCanvas(champ(f, 'origine'), code, r.issue === 'inchange' ? 'identique' : 'enregistre') ?? `/modeles/${code}?${issueEnRecherche(r)}`;
   } catch (e) {
     cible = suite(code, e);
   }
