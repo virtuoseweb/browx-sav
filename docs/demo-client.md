@@ -62,6 +62,9 @@ Attention : des données de clientes sont à l'écran pendant un partage.
 
 ## 4. Trame du guide de présentation
 
+Guide rédigé : `docs/guide-presentation.md` (2026-11-29). La trame ci-dessous est son plan d'origine.
+
+
 ### Partie 1 · validation de la V1
 
 1. Rappel du besoin et du cadrage : quatre flux, traités sans que l'équipe y passe du temps.
