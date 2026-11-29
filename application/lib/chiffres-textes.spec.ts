@@ -192,7 +192,7 @@ describe('décomposition, prévision, couverture, fraîcheur', () => {
   });
 
   it('prévision masquée : la raison en une phrase', () => {
-    assert.equal(phraseMotifPrevision('moment_fort'), 'Black Friday dans la période : pas de prévision.');
+    assert.equal(phraseMotifPrevision('moment_fort'), 'Moment fort dans la période, pas encore observé dans l\'historique : pas de prévision.');
     for (const m of ['jour_manquant', 'historique_court', 'mois_termine', 'devise_mixte'] as const) { assert.match(phraseMotifPrevision(m), /prévision|prévoir/); sur(phraseMotifPrevision(m)); }
   });
 

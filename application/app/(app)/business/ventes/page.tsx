@@ -21,7 +21,7 @@ import type { EcartMesure, MoisSerie } from '../../../../lib/chiffres-ventes.ts'
 import type { Lancements } from '../../../../lib/chiffres-lancements.ts';
 import {
   METHODES_PREVISION, MOIS, TEXTES, ecartEnMots, euros, phraseCroissance, fourchetteFinDeMois, nombre, phraseClientelePartielle, phraseDecomposition, phraseErreurPrevision, phraseEtatPlage, phraseMarge,
-  phraseMotifPrevision, pourcent, valeurOuAbsence,
+  NOMS_MOMENTS, effetEnMots, jourEnMots, phraseMoments, phraseMotifPrevision, pourcent, valeurOuAbsence,
 } from '../../../../lib/chiffres-textes.ts';
 import { CHIFFRES_EQUIPE as M } from '../../../../lib/vocabulaire-equipe.ts';
 import { BandeauFraicheur } from '../bandeau-fraicheur.tsx';
@@ -181,7 +181,7 @@ async function Prevision({ b, clientele, lancements, lancementsParam }: { b: Bas
         {f === null ? <p className="secondaire marge-nulle">Pas assez d&apos;historique pour prévoir.</p> : f.etat === 'ok' ? (
           <>
             <p className="marge-nulle"><span className="valeur" data-mesure="prevision" data-centimes={f.centraleCentimes ?? undefined}>{euros(f.centraleCentimes, dev)}</span> <span className="secondaire" data-fourchette={fourchette === null ? 'aucune' : 'mesuree'}>{fourchette === null ? '' : `${fourchette}, `}dont {euros(f.realiseCentimes, dev) ?? <Vide>aucun chiffre</Vide>} déjà réalisés, {nombre(f.joursRestants)} jours restants</span></p>
-            <p className="secondaire marge-nulle">Méthode : {METHODES_PREVISION.rythme_28j}. {phraseErreurPrevision(f.erreur)}</p>
+            <p className="secondaire marge-nulle">Méthode : {METHODES_PREVISION[f.methode]}. {phraseErreurPrevision(f.erreur)}</p>
           </>
         ) : <p className="marge-nulle" data-motif={f.motif ?? ''}>{phraseMotifPrevision(f.motif ?? 'jour_manquant')}</p>}
         {f?.reperAnDernierCentimes != null && <p className="secondaire marge-nulle">Même mois l&apos;an dernier : {euros(f.reperAnDernierCentimes, dev)}. {phraseCroissance(croissance12Mois(b.jours, b.dernierJour))}</p>}
@@ -196,6 +196,25 @@ async function Prevision({ b, clientele, lancements, lancementsParam }: { b: Bas
             : [m.prudentCentimes !== null && m.optimisteCentimes !== null ? euros(m.prudentCentimes, dev) : null, euros(m.centralCentimes, dev), m.prudentCentimes !== null && m.optimisteCentimes !== null ? euros(m.optimisteCentimes, dev) : null, `${METHODES_PREVISION[m.methode]}. ${phraseErreurPrevision(m.erreur)}`, euros(m.reperAnDernierCentimes, dev)],
         }))}
       />
+      <TableDonnees
+        legende="Moments forts : ce qui a été observé, ce qui est attendu"
+        colonnes={['Prochaines dates', 'Effet observé', 'Ventes la dernière fois', 'D\'une année à l\'autre', 'Attendu la prochaine fois', 'Dont gain sur le rythme ordinaire']}
+        lignes={p.moments.map((m) => {
+          const derniere = m.mesures.at(-1) ?? null;
+          return {
+            libelle: NOMS_MOMENTS[m.id],
+            cellules: [
+              `${m.enCours ? 'en cours, ' : ''}du ${jourEnMots(m.prochaine.de)} au ${jourEnMots(m.prochaine.a)}`,
+              m.mesures.length === 0 ? 'pas encore observé' : m.mesures.map((x) => `${x.annee} : ${effetEnMots(x.effet)}`).join(' ; '),
+              derniere ? `${euros(derniere.ventesCentimes, dev)} (${derniere.annee})` : null,
+              m.progression === null ? null : `${m.progression >= 0 ? '+' : '−'}${pourcent(Math.abs(m.progression))}`,
+              euros(m.attenduCentimes, dev),
+              m.attenduCentimes !== null && m.ordinaireCentimes !== null ? euros(m.attenduCentimes - m.ordinaireCentimes, dev) : null,
+            ],
+          };
+        })}
+      />
+      <p className="secondaire" data-moments-forts>{phraseMoments}</p>
       <div className="carte cf-bloc" data-decomposition-prevision>
         <h3 className="cf-sous-titre">D&apos;où vient la prévision</h3>
         <p className="marge-nulle">Base : {p.mois[0]?.centralCentimes != null ? `${euros(p.mois[0].centralCentimes, dev)} prévus en ${nomMois(p.mois[0].mois)} (${METHODES_PREVISION[p.mois[0].methode]})` : 'non calculée'}.</p>

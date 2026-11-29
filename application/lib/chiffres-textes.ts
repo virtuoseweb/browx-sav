@@ -5,6 +5,7 @@ import type { CodeChoix, PeriodeResolue, Plage } from './chiffres-periodes.ts';
 import { SEUIL_COUVERTURE_COUT } from './chiffres-ventes.ts';
 import type { AgregatPlage, Decomposition, EcartMesure, JourHisto } from './chiffres-ventes.ts';
 import type { ErreurMesuree, IdMethode, MotifMasque, PrevisionMois } from './chiffres-prevision.ts';
+import type { IdMoment } from './chiffres-moments.ts';
 import type { CodeNoteSav, SortieSav } from './chiffres-sav.ts';
 import type { ModeEnvoiService, Traitement } from './chiffres-sav-lecture.ts';
 import type { Constat } from './chiffres-axes.ts';
@@ -291,7 +292,7 @@ export const phraseTauxSav = 'Demandes de la période pour 100 commandes de la m
 // ---------- prévision ----------
 
 const MOTIFS: Record<MotifMasque, string> = {
-  moment_fort: 'Black Friday dans la période : pas de prévision.',
+  moment_fort: 'Moment fort dans la période, pas encore observé dans l\'historique : pas de prévision.',
   jour_manquant: 'Un jour manque dans les dernières semaines : pas de prévision.',
   historique_court: 'Pas assez d\'historique pour prévoir.',
   mois_termine: 'Le mois est terminé : rien à prévoir.',
@@ -301,7 +302,13 @@ export const phraseMotifPrevision = (m: MotifMasque): string => MOTIFS[m];
 
 export const METHODES_PREVISION: Record<IdMethode, string> = {
   rythme_28j: 'rythme des 4 dernières semaines', an_dernier_tendance: 'même mois l\'an dernier, corrigé de la tendance', clientele: 'clientes actives, fréquence et panier', saison: 'saisonnalité',
+  moments_forts: 'rythme ordinaire actuel × effet observé des moments forts',
 };
+// Moments forts (Simon, 2026-11-30) : nom, effet observé et lecture en une phrase.
+export const NOMS_MOMENTS: Record<IdMoment, string> = { soldes_hiver: 'Soldes d\'hiver', soldes_ete: 'Soldes d\'été', black_friday: 'Black Friday', noel: 'Noël' };
+const DECIMALE = new Intl.NumberFormat('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+export const effetEnMots = (effet: number): string => `× ${DECIMALE.format(effet)}`;
+export const phraseMoments = 'Un moment fort est comparé au rythme ordinaire des quatre semaines qui le précèdent : « × 2,0 » veut dire deux fois plus de ventes par jour. La prochaine fois est calculée avec le rythme ordinaire d\'aujourd\'hui multiplié par l\'effet moyen observé : la progression de la boutique est déjà dans le rythme.';
 // Erreur mesurée à rebours (§F.5) ; sans mesure suffisante, aucune fourchette n'est donnée et la phrase le dit (arbitrage V S1).
 // Fourchette de fin de mois : seulement si l'erreur est mesurée (arbitrage V S1 : sans mesure, « aucune fourchette n'est donnée »).
 export function fourchetteFinDeMois(f: Pick<PrevisionMois, 'basseCentimes' | 'hauteCentimes' | 'erreur'>, devise: string): string | null {

@@ -5,6 +5,10 @@
 import { jourPlus, joursDe } from '../../store/ventes-calcul.ts';
 import { moisPlus, plageDuMois } from './chiffres-ventes.ts';
 import type { JourHisto, Plage } from './chiffres-ventes.ts';
+import { MOMENTS, blackFriday, momentDuJour, occurrencesDe, prochaineOccurrence } from './chiffres-moments.ts';
+import type { IdMoment, Occurrence } from './chiffres-moments.ts';
+
+export { blackFriday };
 
 // miroir de la sortie de serieClientele (lot P, §G.3 de la spécification)
 export interface ClienteleMois { mois: string; acquises: number; sorties: number; reactivees: number; actives12: number }
@@ -18,12 +22,6 @@ export interface CourbeLancementEntree {
 
 export interface MomentFort { nom: 'black_friday_cyber_monday'; de: string; a: string } // du Black Friday au Cyber Monday inclus
 
-// Lendemain du 4e jeudi de novembre.
-export function blackFriday(annee: number): string {
-  const premier = new Date(Date.UTC(annee, 10, 1)).getUTCDay(); // 0 dimanche … 6 samedi
-  const premierJeudi = 1 + ((4 - premier + 7) % 7);
-  return `${annee}-11-${String(premierJeudi + 21 + 1).padStart(2, '0')}`;
-}
 const momentDe = (annee: number): MomentFort => {
   const bf = blackFriday(annee);
   return { nom: 'black_friday_cyber_monday', de: bf, a: jourPlus(bf, 3) }; // Cyber Monday : le lundi qui suit
@@ -70,8 +68,8 @@ const totalMois = (idx: Index, mois: string): number | null => totalPlage(idx, `
 
 // ---------- méthodes (§F.3) ----------
 
-export type IdMethode = 'rythme_28j' | 'an_dernier_tendance' | 'clientele' | 'saison';
-const METHODES: readonly IdMethode[] = ['rythme_28j', 'an_dernier_tendance', 'clientele', 'saison'];
+export type IdMethode = 'rythme_28j' | 'an_dernier_tendance' | 'clientele' | 'saison' | 'moments_forts';
+const METHODES: readonly IdMethode[] = ['rythme_28j', 'an_dernier_tendance', 'clientele', 'saison', 'moments_forts'];
 
 // Rythme par jour de semaine des 4 dernières semaines : chaque jour à prévoir vaut la moyenne des 4 mêmes jours de semaine de [D − 27, D] ;
 // pour le mois de D, plus le réalisé du 1er à D. Blocs k = 0 à 3 ([D − 7k − 6, D − 7k]) : les 4 projections dont la moyenne est la centrale.
@@ -161,11 +159,97 @@ function saisonMethode(idx: Index, d: string, cible: string): number | null {
   return Math.round((r.centrale * ic.indice) / id.indice);
 }
 
+// ---------- moments forts (Simon, 2026-11-30) ----------
+// Formule : ventes d'un jour à venir = rythme ordinaire actuel du même jour de semaine × effet observé du moment fort de ce jour (1 hors moment fort).
+// Le rythme ordinaire est celui des 28 derniers jours hors moment fort : il porte la progression de la boutique. L'effet est mesuré, année après année,
+// sur les occurrences entièrement passées : ventes de l'occurrence / ventes qu'aurait données le rythme ordinaire des 28 jours ordinaires qui la précèdent.
+// Rien d'approché : un jour ordinaire manquant, ou un moment fort jamais observé dans la période à prévoir, rend la méthode inapplicable.
+
+const RECUL_ORDINAIRE_MAX = 84;
+// Moyenne par jour de semaine (indice jourSerie % 7) des 28 derniers jours ordinaires jusqu'à `d` inclus (4 par jour de semaine).
+function rythmeOrdinaire(idx: Index, d: string): number[] | null {
+  const sommes = [0, 0, 0, 0, 0, 0, 0];
+  const comptes = [0, 0, 0, 0, 0, 0, 0];
+  let pris = 0;
+  for (let i = 0; i < RECUL_ORDINAIRE_MAX && pris < BASE_JOURS; i++) {
+    const jour = jourPlus(d, -i);
+    if (momentDuJour(jour) !== null) continue;
+    const j = idx.get(jour);
+    if (j === undefined || j.totalCentimes === null) return null; // jamais remplacé par zéro
+    const s = jourSerie(jour) % 7;
+    if (comptes[s]! >= 4) continue;
+    sommes[s]! += j.totalCentimes;
+    comptes[s]! += 1;
+    pris += 1;
+  }
+  return pris < BASE_JOURS ? null : sommes.map((s) => s / 4);
+}
+
+export interface MomentMesure { id: IdMoment; annee: number; de: string; a: string; ventesCentimes: number; ordinaireCentimes: number; effet: number }
+// Occurrences entièrement passées à `d` et entièrement lues, de la plus ancienne à la plus récente.
+function momentsMesures(idx: Index, d: string): MomentMesure[] {
+  const lus = [...idx.keys()].sort();
+  if (lus.length === 0) return [];
+  const sortie: MomentMesure[] = [];
+  for (let annee = Number(lus[0]!.slice(0, 4)); annee <= Number(d.slice(0, 4)); annee++) {
+    for (const o of occurrencesDe(annee)) {
+      if (o.a > d) continue;
+      const jours = joursDe(o.de, o.a).filter((j) => momentDuJour(j)?.id === o.id); // les jours pris par un moment prioritaire ne comptent pas
+      let ventes = 0;
+      let lisible = true;
+      for (const j of jours) {
+        const x = idx.get(j);
+        if (x === undefined || x.totalCentimes === null) { lisible = false; break; }
+        ventes += x.totalCentimes;
+      }
+      const base = lisible ? rythmeOrdinaire(idx, jourPlus(o.de, -1)) : null;
+      if (base === null) continue;
+      const ordinaire = jours.reduce((s, j) => s + base[jourSerie(j) % 7]!, 0);
+      if (ordinaire <= 0) continue;
+      sortie.push({ ...o, ventesCentimes: ventes, ordinaireCentimes: Math.round(ordinaire), effet: ventes / ordinaire });
+    }
+  }
+  return sortie;
+}
+// Effet retenu d'un moment fort : moyenne des effets observés ; null s'il n'a jamais été observé.
+function effetsRetenus(mesures: readonly MomentMesure[]): Map<IdMoment, number> {
+  const m = new Map<IdMoment, number>();
+  for (const id of MOMENTS) {
+    const e = mesures.filter((x) => x.id === id).map((x) => x.effet);
+    if (e.length > 0) m.set(id, e.reduce((s, x) => s + x, 0) / e.length);
+  }
+  return m;
+}
+
+function momentsForts(idx: Index, d: string, cible: string): number | null {
+  const base = rythmeOrdinaire(idx, d);
+  if (base === null) return null;
+  const effets = effetsRetenus(momentsMesures(idx, d));
+  const moisD = moisDe(d);
+  let total = 0;
+  let debut: string;
+  if (cible === moisD) {
+    const r = totalPlage(idx, `${moisD}-01`, d);
+    if (r === null) return null;
+    total = r.total;
+    debut = jourPlus(d, 1);
+  } else if (cible > moisD) debut = `${cible}-01`;
+  else return null;
+  for (const j of debut <= finDe(cible) ? joursDe(debut, finDe(cible)) : []) {
+    const o = momentDuJour(j);
+    const effet = o === null ? 1 : effets.get(o.id);
+    if (effet === undefined) return null; // moment fort jamais observé : aucun chiffre inventé
+    total += base[jourSerie(j) % 7]! * effet;
+  }
+  return Math.round(total);
+}
+
 function prevoirIndex(id: IdMethode, idx: Index, clientele: readonly ClienteleMois[], d: string, cible: string): number | null {
   switch (id) {
     case 'rythme_28j': return rythme(idx, d, cible)?.centrale ?? null;
     case 'an_dernier_tendance': return anDernierTendance(idx, d, cible);
     case 'clientele': return clienteleMethode(idx, clientele, d, cible);
+    case 'moments_forts': return momentsForts(idx, d, cible);
     default: return saisonMethode(idx, d, cible);
   }
 }
@@ -235,7 +319,8 @@ function essais(id: IdMethode, h: 0 | 1 | 2 | 3, idx: Index, clientele: readonly
     if (reel === null || reel <= 0) continue;
     const origine = h === 0 ? `${cible}-14` : finDe(moisPlus(cible, -h));
     // §F.5 à la lettre : le bloc de 28 jours OU le mois cible croise un moment fort (les mois intermédiaires n'excluent pas ; §F.6 masque, lui, toute la fenêtre)
-    if (momentFortDans({ de: jourPlus(origine, 1 - BASE_JOURS), a: origine }) !== null || momentFortDans({ de: `${cible}-01`, a: finDe(cible) }) !== null) { exclus += 1; continue; }
+    // la méthode des moments forts est faite pour ces origines : elle n'en est pas exclue
+    if (id !== 'moments_forts' && (momentFortDans({ de: jourPlus(origine, 1 - BASE_JOURS), a: origine }) !== null || momentFortDans({ de: `${cible}-01`, a: finDe(cible) }) !== null)) { exclus += 1; continue; }
     // un jour de la base manque : origine exclue, sans être comptée (§F.5) ; chaque méthode le refuse aussi d'elle-même, la règle reste écrite ici
     if (totalPlage(idx, jourPlus(origine, 1 - BASE_JOURS), origine) === null) continue;
     const vue = new Map([...idx].filter(([j]) => j <= origine)); // rien de postérieur à l'origine
@@ -279,9 +364,9 @@ export function choisirMethode(resultats: readonly ResultatMethode[], horizon: 0
 
 export type MotifMasque = 'jour_manquant' | 'historique_court' | 'mois_termine' | 'moment_fort' | 'devise_mixte';
 export interface PrevisionMois {
-  mois: string; etat: 'ok' | 'masquee'; motif: MotifMasque | null; momentFort: MomentFort | null;
+  mois: string; etat: 'ok' | 'masquee'; motif: MotifMasque | null; momentFort: MomentFort | null; methode: IdMethode;
   realiseCentimes: number | null; joursRestants: number;
-  basseCentimes: number | null; centraleCentimes: number | null; hauteCentimes: number | null; // fourchette des 4 blocs (méthode référence)
+  basseCentimes: number | null; centraleCentimes: number | null; hauteCentimes: number | null; // fourchette des 4 blocs (référence) ou centrale ± e80 (moments forts)
   reperAnDernierCentimes: number | null; // total du même mois l'an dernier
   erreur: ErreurMesuree | null; // horizon 0 de la méthode affichée
 }
@@ -293,8 +378,13 @@ export interface PrevisionHorizon {
 }
 export interface SuiviErreur { mois: string; methode: IdMethode; prevuCentimes: number; reelCentimes: number; erreurRelative: number } // prévu au 15, contre réel
 export interface ApportLancements { h: 1 | 2 | 3; centralCentimes: number; basseCentimes: number; hauteCentimes: number; mesure: false }
+// Un moment fort vu de D : ses occurrences mesurées, l'effet retenu, la prochaine occurrence et ce qu'elle donnerait (ventes attendues, dont le gain sur le rythme ordinaire).
+export interface MomentVue {
+  id: IdMoment; mesures: MomentMesure[]; effet: number | null; progression: number | null; // ventes de la dernière occurrence / celles de la précédente − 1
+  prochaine: Occurrence; enCours: boolean; attenduCentimes: number | null; ordinaireCentimes: number | null;
+}
 export interface SortiePrevision {
-  finDeMois: PrevisionMois | null; mois: PrevisionHorizon[]; methodes: ResultatMethode[];
+  finDeMois: PrevisionMois | null; mois: PrevisionHorizon[]; methodes: ResultatMethode[]; moments: MomentVue[];
   saisonnalite: Saisonnalite; suivi: SuiviErreur[]; lancements: ApportLancements[] | null;
 }
 export const LANCEMENTS_PRODUITS_MIN = 5;
@@ -345,6 +435,28 @@ function apportLancements(idx: Index, d: string, courbe: CourbeLancementEntree |
   return sortie;
 }
 
+function vuesDesMoments(idx: Index, d: string): MomentVue[] {
+  const mesures = momentsMesures(idx, d);
+  const effets = effetsRetenus(mesures);
+  const base = rythmeOrdinaire(idx, d);
+  return MOMENTS.map((id) => {
+    const siennes = mesures.filter((x) => x.id === id);
+    const [avant, derniere] = [siennes.at(-2), siennes.at(-1)];
+    const prochaine = prochaineOccurrence(id, d);
+    const jours = joursDe(prochaine.de, prochaine.a).filter((j) => momentDuJour(j)?.id === id);
+    const effet = effets.get(id) ?? null;
+    const passes = jours.filter((j) => j <= d);
+    const realise = passes.length === 0 ? 0 : totalPlage(idx, passes[0]!, passes.at(-1)!)?.total ?? null;
+    const ordinaire = base === null ? null : jours.reduce((s, j) => s + base[jourSerie(j) % 7]!, 0);
+    const attendu = base === null || effet === null || realise === null ? null : realise + jours.filter((j) => j > d).reduce((s, j) => s + base[jourSerie(j) % 7]! * effet, 0);
+    return {
+      id, mesures: siennes, effet, prochaine, enCours: prochaine.de <= d,
+      progression: avant && derniere && derniere.annee === avant.annee + 1 && avant.ventesCentimes > 0 ? derniere.ventesCentimes / avant.ventesCentimes - 1 : null,
+      attenduCentimes: attendu === null ? null : Math.round(attendu), ordinaireCentimes: ordinaire === null ? null : Math.round(ordinaire),
+    };
+  });
+}
+
 export function prevoir(entree: { jours: readonly JourHisto[]; clientele: readonly ClienteleMois[]; courbe: CourbeLancementEntree | null; lancementsPrevus: readonly number[]; dernierJour: string }): SortiePrevision {
   const d = entree.dernierJour;
   const idx = indexer(entree.jours, d);
@@ -358,12 +470,16 @@ export function prevoir(entree: { jours: readonly JourHisto[]; clientele: readon
   if (premierJour !== null) {
     const realise = totalPlage(idx, `${moisD}-01`, d)?.total ?? null;
     const base: PrevisionMois = {
-      mois: moisD, etat: 'masquee', motif: null, momentFort: null, realiseCentimes: realise, joursRestants: joursDe(d, finDe(moisD)).length - 1,
+      mois: moisD, etat: 'masquee', motif: null, momentFort: null, methode: 'rythme_28j', realiseCentimes: realise, joursRestants: joursDe(d, finDe(moisD)).length - 1,
       basseCentimes: null, centraleCentimes: null, hauteCentimes: null, reperAnDernierCentimes: totalMois(idx, moisPlus(moisD, -12)), erreur: erreurDe('rythme_28j', 0),
     };
     const m = finDe(moisD) === d ? { motif: 'mois_termine' as const, momentFort: null } : masque(idx, d, moisD, premierJour);
     const r = m === null ? rythme(idx, d, moisD) : null;
-    if (m !== null) finDeMois = { ...base, motif: m.motif, momentFort: m.momentFort };
+    const mf = m?.motif === 'moment_fort' ? momentsForts(idx, d, moisD) : null;
+    if (mf !== null) {
+      const e = erreurDe('moments_forts', 0);
+      finDeMois = { ...base, etat: 'ok', methode: 'moments_forts', momentFort: m!.momentFort, centraleCentimes: mf, erreur: e, basseCentimes: e === null ? null : Math.round(mf * (1 - e.e80)), hauteCentimes: e === null ? null : Math.round(mf * (1 + e.e80)) };
+    } else if (m !== null) finDeMois = { ...base, motif: m.motif, momentFort: m.momentFort };
     else if (r === null) finDeMois = { ...base, motif: 'jour_manquant' };
     else finDeMois = { ...base, etat: 'ok', basseCentimes: r.basse, centraleCentimes: r.centrale, hauteCentimes: r.haute };
   }
@@ -372,8 +488,12 @@ export function prevoir(entree: { jours: readonly JourHisto[]; clientele: readon
     const cible = moisPlus(moisD, h);
     let methode = choisirMethode(methodes, h);
     const reper = totalMois(idx, moisPlus(cible, -12));
-    const m = masque(idx, d, cible, premierJour);
+    let m = masque(idx, d, cible, premierJour);
     let central = m === null ? prevoirIndex(methode, idx, entree.clientele, d, cible) : null;
+    if (m?.motif === 'moment_fort') { // un moment fort dans la fenêtre : seule la méthode qui le mesure peut répondre
+      const mf = momentsForts(idx, d, cible);
+      if (mf !== null) { methode = 'moments_forts'; central = mf; m = null; }
+    }
     if (m === null && central === null && methode !== 'rythme_28j') {
       methode = 'rythme_28j';
       central = prevoirIndex(methode, idx, entree.clientele, d, cible);
@@ -395,7 +515,7 @@ export function prevoir(entree: { jours: readonly JourHisto[]; clientele: readon
   }));
 
   return {
-    finDeMois, mois, methodes,
+    finDeMois, mois, methodes, moments: vuesDesMoments(idx, d),
     saisonnalite: indicesSaisonniers(serieClose(idx, d)),
     suivi,
     lancements: apportLancements(idx, d, entree.courbe, entree.lancementsPrevus), // à part, jamais ajouté au chiffre principal

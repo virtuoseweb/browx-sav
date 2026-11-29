@@ -134,7 +134,7 @@ describe('mesure à rebours (§F.5)', () => {
 
   it('une méthode bat nettement la référence : elle est choisie', () => {
     const r = mesurerAReculons(saisonnier, [], '2026-10-31');
-    assert.equal(r.length, 16);
+    assert.equal(r.length, 20);
     const ref = trouver(r, 'rythme_28j', 0);
     const ad = trouver(r, 'an_dernier_tendance', 0);
     assert.ok(ref.erreur !== null && ref.erreur.moyenne > 0.02, JSON.stringify(ref.erreur));
@@ -252,18 +252,53 @@ describe('sorties de la prévision (§F.6)', () => {
     assert.equal(entree([], D).finDeMois, null);
   });
 
-  it('moment fort : novembre et décembre 2026 masqués, repère du même mois l\'an dernier', () => {
+  it('moment fort observé : la prévision est donnée par la méthode des moments forts (ventes constantes : effet 1)', () => {
     const s = entree(constant('2024-10-01', '2026-11-14'), '2026-11-14');
-    assert.equal(s.finDeMois?.etat, 'masquee');
-    assert.equal(s.finDeMois?.motif, 'moment_fort');
+    assert.equal(s.finDeMois?.etat, 'ok');
+    assert.equal(s.finDeMois?.methode, 'moments_forts');
     assert.equal(s.finDeMois?.momentFort?.de, '2026-11-27');
     assert.equal(s.finDeMois?.reperAnDernierCentimes, 3_000_000);
+    assert.equal(s.finDeMois?.centraleCentimes, 3_000_000);
+    assert.deepEqual(s.mois.map((m) => [m.mois, m.etat, m.methode, m.centralCentimes]), [
+      ['2026-12', 'ok', 'moments_forts', 3_100_000], ['2027-01', 'ok', 'moments_forts', 3_100_000], ['2027-02', 'ok', 'moments_forts', 2_800_000],
+    ]);
+    const bf = s.moments.find((m) => m.id === 'black_friday')!;
+    assert.deepEqual(bf.mesures.map((m) => [m.annee, m.de, m.a, m.effet]), [[2024, '2024-11-25', '2024-12-02', 1], [2025, '2025-11-24', '2025-12-01', 1]]);
+    assert.deepEqual([bf.effet, bf.progression, bf.enCours, bf.prochaine.de, bf.attenduCentimes, bf.ordinaireCentimes], [1, 0, false, '2026-11-23', 800_000, 800_000]);
+  });
+
+  it('moment fort jamais observé : la prévision reste masquée, aucun chiffre inventé', () => {
+    const s = entree(constant('2026-08-05', '2026-11-14'), '2026-11-14');
+    assert.equal(s.finDeMois?.etat, 'masquee');
+    assert.equal(s.finDeMois?.motif, 'moment_fort');
     assert.equal(s.finDeMois?.centraleCentimes, null);
-    assert.equal(s.mois[0]!.mois, '2026-12');
-    assert.equal(s.mois[0]!.motif, 'moment_fort');
-    assert.equal(s.mois[0]!.reperAnDernierCentimes, 3_100_000);
-    assert.equal(s.mois[1]!.mois, '2027-01');
-    assert.equal(s.mois[1]!.motif, 'moment_fort'); // la fenêtre [D − 27, fin du mois cible] contient le Black Friday
+    assert.deepEqual(s.mois.map((m) => [m.etat, m.motif]), [['masquee', 'moment_fort'], ['masquee', 'moment_fort'], ['masquee', 'moment_fort']]);
+    assert.deepEqual(s.moments.map((m) => [m.id, m.mesures.length, m.effet, m.attenduCentimes]), [['soldes_hiver', 0, null, null], ['soldes_ete', 0, null, null], ['black_friday', 0, null, null], ['noel', 0, null, null]]);
+  });
+
+  it('formule : rythme ordinaire actuel × effet observé ; la progression de la boutique est portée par le rythme, pas par les ventes de l\'an dernier', () => {
+    // semaine du Black Friday à 3 fois le rythme en 2024 et 2025 ; niveau ordinaire 100 000 jusqu'à fin 2025, 200 000 en 2026 (la boutique a doublé)
+    const niveau = (j: string) => (j >= '2026-01-01' ? 200_000 : 100_000);
+    const semaineBf = (j: string) => (j >= '2024-11-25' && j <= '2024-12-02') || (j >= '2025-11-24' && j <= '2025-12-01');
+    const jours = joursConstants('2024-10-01', '2026-11-14', (j) => niveau(j) * (semaineBf(j) ? 3 : 1));
+    const s = entree(jours, '2026-11-14');
+    const bf = s.moments.find((m) => m.id === 'black_friday')!;
+    assert.deepEqual(bf.mesures.map((m) => [m.annee, m.ventesCentimes, m.ordinaireCentimes, m.effet]), [[2024, 2_400_000, 800_000, 3], [2025, 2_400_000, 800_000, 3]]);
+    assert.equal(bf.effet, 3);
+    // prochaine occurrence, du 23 au 30 novembre 2026 : 8 jours à 200 000 × 3, dont 3 200 000 de gain sur le rythme ordinaire
+    assert.deepEqual([bf.prochaine.de, bf.prochaine.a, bf.attenduCentimes, bf.ordinaireCentimes], ['2026-11-23', '2026-11-30', 4_800_000, 1_600_000]);
+    // novembre 2026 : 14 jours réalisés + 8 jours ordinaires + 8 jours de Black Friday à l'effet 3, au niveau de 2026
+    assert.equal(s.finDeMois?.centraleCentimes, 14 * 200_000 + 8 * 200_000 + 8 * 600_000);
+    assert.equal(s.finDeMois?.reperAnDernierCentimes, 23 * 100_000 + 7 * 300_000); // le même mois l'an dernier, deux fois plus bas : jamais la base du calcul
+    // décembre 2026 : le Cyber Monday est passé ; Noël (effet 1 ici) du 1er au 24
+    assert.equal(s.mois[0]!.centralCentimes, 31 * 200_000);
+  });
+
+  it('moment fort en cours : le réalisé de l\'occurrence plus les jours restants à l\'effet observé', () => {
+    const semaineBf = (j: string) => (j >= '2024-11-25' && j <= '2024-12-02') || (j >= '2025-11-24' && j <= '2025-12-01') || (j >= '2026-11-23' && j <= '2026-11-30');
+    const jours = joursConstants('2024-10-01', '2026-11-26', (j) => 100_000 * (semaineBf(j) ? (j.startsWith('2026') ? 2 : 3) : 1));
+    const bf = entree(jours, '2026-11-26').moments.find((m) => m.id === 'black_friday')!;
+    assert.deepEqual([bf.enCours, bf.attenduCentimes, bf.ordinaireCentimes], [true, 4 * 200_000 + 4 * 300_000, 800_000]);
   });
 
   it('hors moment fort : prévision et scénarios à ±e80 avec 6 tests ; fourchette des 4 blocs ; suivi de l\'erreur au 15', () => {
@@ -272,7 +307,8 @@ describe('sorties de la prévision (§F.6)', () => {
     assert.equal(s.finDeMois?.erreur?.tests, trouver(s.methodes, 'rythme_28j', 0).erreur?.tests);
     const h1 = s.mois[0]!;
     assert.equal(h1.mois, '2026-11');
-    assert.equal(h1.etat, 'masquee'); // la fenêtre [D − 27, 30 novembre] contient le Black Friday
+    assert.equal(h1.etat, 'ok'); // la fenêtre [D − 27, 30 novembre] contient le Black Friday, observé en 2024 et 2025
+    assert.equal(h1.methode, 'moments_forts');
     const t = entree(saisonnier.filter((j) => j.jour <= '2026-07-31'), '2026-07-31');
     const m = t.mois[0]!;
     assert.equal(m.mois, '2026-08');
