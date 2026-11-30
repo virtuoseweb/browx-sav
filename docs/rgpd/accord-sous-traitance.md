@@ -9,9 +9,9 @@ Sources des faits techniques et contractuels sur les sous-traitants ultérieurs 
 
 **Le responsable de traitement** : Brow.X Professionnel, société à responsabilité limitée au capital de 500 euros, immatriculée au RCS de Montpellier sous le numéro SIREN 988 826 954 [à confirmer par Brow.X : le numéro de TVA affiché sur son site, FR 21931232110, porte un autre SIREN], dont le siège est situé 104 rue Le Tintoret, 34000 Montpellier, représentée par [nom, fonction du signataire]. Ci-après « Brow.X ». Source : mentions légales du site de Brow.X, relevées le 2026-11-30.
 
-**Le sous-traitant** : [raison sociale de l'agence Waimia, forme juridique], immatriculée sous le numéro SIREN [SIREN], dont le siège est situé [adresse], représentée par [nom, fonction du signataire]. Ci-après « l'Agence ».
+**Le sous-traitant** : Simon Beros, entrepreneur individuel exerçant sous le nom commercial Waimia, SIREN 890 426 307 (SIRET 890 426 307 00058), établi 221 avenue de la République, 33200 Bordeaux. Ci-après « l'Agence ». Source : mentions légales de waimia.com (extrait URSSAF du 2026-11-02).
 
-Contact protection des données côté Brow.X : [nom ou fonction], info@browxprofessionnel.com [adresse des mentions légales, à confirmer]. Contact côté Agence : [nom ou fonction, e-mail]. Délégué à la protection des données : [oui, coordonnées / non désigné].
+Contact protection des données côté Brow.X : [nom ou fonction], info@browxprofessionnel.com [adresse des mentions légales, à confirmer]. Contact côté Agence : Simon Beros, bonjour@waimia.com. Délégué à la protection des données : [oui, coordonnées / non désigné].
 
 ## Article 1. Objet
 
@@ -190,7 +190,7 @@ Droit français. Tribunal compétent : [tribunal de commerce de ...]. Autorité 
 
 Fait à [lieu], le [date], en deux exemplaires.
 
-| Pour Brow.X Professionnel | Pour [l'Agence] |
+| Pour Brow.X Professionnel | Pour Waimia |
 | --- | --- |
 | [nom, fonction] | [nom, fonction] |
 | [signature] | [signature] |

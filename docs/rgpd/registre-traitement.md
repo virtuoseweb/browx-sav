@@ -6,8 +6,8 @@
 
 | Rubrique | Contenu |
 | --- | --- |
-| Sous-traitant | [raison sociale de l'agence Waimia], SIREN [SIREN], [adresse], contact : [nom ou fonction, e-mail] |
-| Représentant du sous-traitant dans l'Union | sans objet : établi en France [à confirmer] |
+| Sous-traitant | Simon Beros, entrepreneur individuel, nom commercial Waimia, SIREN 890 426 307, 221 avenue de la République, 33200 Bordeaux, contact : Simon Beros, bonjour@waimia.com |
+| Représentant du sous-traitant dans l'Union | sans objet : établi en France (Bordeaux) |
 | Délégué à la protection des données | [désigné, coordonnées / non désigné] |
 | Responsable de traitement | Brow.X Professionnel, SARL au capital de 500 euros, RCS Montpellier, SIREN 988 826 954 [à confirmer : le numéro de TVA affiché porte un autre SIREN], 104 rue Le Tintoret, 34000 Montpellier, contact : [nom ou fonction], info@browxprofessionnel.com [à confirmer] |
 | Délégué du responsable de traitement | [coordonnées / non désigné] |
