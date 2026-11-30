@@ -114,7 +114,7 @@ Dans les 30 jours qui suivent la fin de la prestation, au choix de Brow.X :
 
 1. **Restitution** : export complet de la base dans un format standard, remis sous 15 jours dans un fichier chiffré, le mot de passe étant transmis par un autre canal ;
 2. **Suppression** : Waimia supprime ses copies locales et ses accès sous 30 jours, et remet une attestation écrite ;
-3. **Comptes** : les comptes de l'annexe 1, partie A, appartiennent à Brow.X et lui restent ; Waimia lui en remet tous les accès. Le dépôt de code lui est transféré (annexe 1, partie B).
+3. **Comptes** : les comptes de l'annexe 1, partie A, appartiennent à Brow.X et lui restent ; Waimia lui en remet tous les accès. Les comptes de la partie B encore tenus par Waimia sont transférés à Brow.X, ou fermés après la restitution, à son choix.
 
 ## Article 12. Responsabilité
 
@@ -156,17 +156,19 @@ Brow.X est titulaire de ces comptes et cliente directe de ces fournisseurs. Waim
 | Shopify | boutique, commandes, clientes | identité, adresses, commandes | selon le contrat de Brow.X | application aux droits limités, révocable |
 | Futurlog | logistique, suivi, tickets | commandes, suivi, pièces transmises dans un ticket | selon le contrat de Brow.X | accès par clé, révocable |
 | Anthropic | modèle d'intelligence artificielle : lit et classe chaque message, lit les pièces demandées | texte des messages, données de commande utiles, pièces demandées | États-Unis | gère le compte et la clé de Brow.X |
-| Neon (Databricks) | base de données du Service | codes, dates et références, sans texte, nom ni adresse | Francfort, Allemagne | gère le compte de Brow.X |
-| Vercel | hébergement de l'application de l'équipe | pages affichées à l'équipe, données en transit | États-Unis | gère le compte de Brow.X |
 
-Ces comptes ont été ouverts avec l'adresse info@browxprofessionnel.com. Brow.X confirme qu'ils sont les siens. Le choix de l'offre de chaque fournisseur, et l'application de ses conditions de protection des données à cette offre, relèvent de Brow.X ; Waimia la conseille.
+Le compte Anthropic et les applications internes Google et Shopify ont été créés dans les comptes de Brow.X. Brow.X confirme qu'ils sont les siens. Le choix de l'offre de chaque fournisseur, et l'application de ses conditions de protection des données à cette offre, relèvent de Brow.X ; Waimia la conseille.
 
 ### Partie B. Prestataires de Waimia
 
 | Prestataire | Rôle | Données | Lieu | Remarque |
 | --- | --- | --- | --- | --- |
-| GitHub | dépôt du code et exécution planifiée du Service, deux fois par jour | aucune donnée de cliente dans le dépôt ; pendant une exécution, les messages et commandes traités passent en mémoire | États-Unis | compte de Waimia à ce jour. Le dépôt sera transféré sur un compte GitHub de Brow.X avant l'ouverture du premier envoi automatique. GitHub rejoindra alors la partie A, sans avenant. D'ici là, Waimia vérifie que l'offre utilisée est couverte par les conditions de protection des données de GitHub, ou change d'offre |
+| Neon (Databricks) | base de données du Service | codes, dates et références, sans texte, nom ni adresse | Francfort, Allemagne | compte de Waimia à ce jour |
+| Vercel | hébergement de l'application de l'équipe | pages affichées à l'équipe, données en transit | États-Unis | compte de Waimia à ce jour |
+| GitHub | dépôt du code et exécution planifiée du Service, deux fois par jour | aucune donnée de cliente dans le dépôt ; pendant une exécution, les messages et commandes traités passent en mémoire | États-Unis | compte de Waimia à ce jour |
 | Anthropic (outil d'assistance au développement) | aide à l'écriture du code | extraits de messages rendus anonymes par un traitement local, jamais de pièce jointe | États-Unis | compte de Waimia ; aucune donnée brute de cliente n'y est lue |
+
+**Transfert des comptes.** Avant l'ouverture du premier envoi automatique, les parties décident par écrit, pour Neon, Vercel et GitHub, entre deux solutions : le transfert sur un compte de Brow.X, que Waimia continue de gérer, ou le maintien sur le compte de Waimia. Un compte transféré rejoint la partie A, sans avenant. Pour un compte maintenu chez elle, Waimia vérifie que l'offre utilisée est couverte par les conditions de protection des données du fournisseur, ou change d'offre.
 
 Le poste de travail de Waimia sert au développement et aux essais en mode ombre. Ce n'est pas un prestataire.
 
