@@ -107,3 +107,4 @@ Une leçon nouvelle tient ici en une ligne (20 au plus) ; la retirer dès qu'un 
 - Specs sur base réelle (`contrats-chiffres.spec.ts` et autres) : sans URL de base locale, leurs blocs base sautent sans le dire ; juger sur le nombre de tests passés (54 pour contrats), jamais sur le seul code de sortie.
 - Worktrees d'agents (`.claude/worktrees/`) : `node --test` à la racine et la garde du déclencheur les balaient (copies de fichiers en double) ; les retirer (`git worktree remove`) avant la suite complète.
 - Gmail : le quota « Units per minute » renvoie des erreurs qu'une sonde peut décoder comme messages ; réessayer et compter les échecs avant de conclure.
+- Futurlog : `GetShipments` sur 60 jours grossit avec le volume (47 s le 2026-11-30, 3 748 lignes) ; un passage en échec `Error:reseau` sans décision se diagnostique en mesurant la durée de cet appel, pas en relançant.
