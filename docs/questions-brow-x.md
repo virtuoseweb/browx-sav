@@ -33,5 +33,7 @@ Une question à la fois, phrases courtes, sans détail technique. Noter la répo
 16. Combien de temps prend aujourd'hui une demande hors des quatre flux (Myriam, Cindy) ?
 17. Quels modules vous intéressent : fiche cliente, base de connaissance, réponses hors flux, chiffres, campagnes ?
 18. Qui relit les 508 fiches de « Ce que le service sait » ?
+19. Êtes-vous d'accord pour que le service garde le détail des commandes (clientes repérées par un code, sans nom ni adresse) ?
+    Sans cet accord, « Achetés avec », « Acheteuses et réachat » et « Demandes SAV liées » restent vides (`VENTES_DETAIL`).
 
 Sources : `tasks/todo.md` (questions 9 à 15), `docs/guide-presentation.md` (1, 2, 16, 17), `docs/demo-client.md` §4 bis (5 à 8).
