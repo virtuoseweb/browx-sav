@@ -7,11 +7,11 @@ Sources des faits techniques et contractuels sur les sous-traitants ultérieurs 
 
 ## Parties
 
-**Le responsable de traitement** : Brow.X Professionnel, [raison sociale exacte, forme juridique, capital], immatriculée sous le numéro SIREN [SIREN], dont le siège est situé [adresse], représentée par [nom, fonction du signataire]. Ci-après « Brow.X ».
+**Le responsable de traitement** : Brow.X Professionnel, société à responsabilité limitée au capital de 500 euros, immatriculée au RCS de Montpellier sous le numéro SIREN 988 826 954 [à confirmer par Brow.X : le numéro de TVA affiché sur son site, FR 21931232110, porte un autre SIREN], dont le siège est situé 104 rue Le Tintoret, 34000 Montpellier, représentée par [nom, fonction du signataire]. Ci-après « Brow.X ». Source : mentions légales du site de Brow.X, relevées le 2026-11-30.
 
 **Le sous-traitant** : [raison sociale de l'agence Waimia, forme juridique], immatriculée sous le numéro SIREN [SIREN], dont le siège est situé [adresse], représentée par [nom, fonction du signataire]. Ci-après « l'Agence ».
 
-Contact protection des données côté Brow.X : [nom ou fonction, e-mail]. Contact côté Agence : [nom ou fonction, e-mail]. Délégué à la protection des données : [oui, coordonnées / non désigné].
+Contact protection des données côté Brow.X : [nom ou fonction], info@browxprofessionnel.com [adresse des mentions légales, à confirmer]. Contact côté Agence : [nom ou fonction, e-mail]. Délégué à la protection des données : [oui, coordonnées / non désigné].
 
 ## Article 1. Objet
 
@@ -184,7 +184,7 @@ Chaque partie répond de ses manquements au RGPD selon l'article 82. Les limites
 
 ## Article 13. Droit applicable et juridiction
 
-Droit français. Tribunal compétent : [tribunal de commerce de ...]. Autorité de contrôle compétente : la CNIL [à confirmer selon l'établissement de Brow.X].
+Droit français. Tribunal compétent : [tribunal de commerce de ...]. Autorité de contrôle compétente : la CNIL (siège de Brow.X à Montpellier d'après ses mentions légales).
 
 ## Signatures
 
