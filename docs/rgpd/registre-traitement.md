@@ -2,6 +2,8 @@
 
 **Projet à faire relire par un juriste avant signature.** Fiche tenue par l'Agence pour le compte du responsable de traitement ci-dessous. Dernière mise à jour : 2026-11-15. Version du 2026-11-10 pour les pièces jointes et la pièce d'identité (Brow.X, 2026-11-10, point 4). **À valider par Brow.X.** Mise à jour du 2026-11-15 pour la lecture par l'IA des pièces demandées par le flux (consigne de Brow.X, transmise par Simon le 2026-11-15) : la consigne écrite de Brow.X est à archiver avec l'accord. Les champs entre crochets sont à compléter. Rattachée à `docs/rgpd/accord-sous-traitance.md`, dont elle reprend les articles et l'annexe 1.
 
+**Répartition des comptes au 2026-11-30 (précision de Simon).** Les comptes Anthropic, Neon et Vercel sont ouverts au nom de Brow.X (adresse info@) et gérés par l'Agence : ces fournisseurs sont des sous-traitants directs de Brow.X, pas des sous-traitants ultérieurs de l'Agence. GitHub reste un sous-traitant ultérieur de l'Agence (compte `virtuoseweb`) jusqu'au transfert du dépôt sur un compte de Brow.X, prévu avant la production. La version à envoyer, à jour sur ce point, est `docs/rgpd/accord-sous-traitance-client.md` ; les lignes ci-dessous qui disent autre chose sont antérieures.
+
 ## 1. Sous-traitant et responsable de traitement (art. 30.2.a)
 
 | Rubrique | Contenu |

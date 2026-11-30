@@ -2,6 +2,8 @@
 
 **Projet à faire relire par un juriste avant signature.**
 
+**Répartition des comptes au 2026-11-30 (précision de Simon).** Les comptes Anthropic, Neon et Vercel sont ouverts au nom de Brow.X (adresse info@) et gérés par l'Agence : ces fournisseurs sont des sous-traitants directs de Brow.X, pas des sous-traitants ultérieurs de l'Agence. GitHub reste un sous-traitant ultérieur de l'Agence (compte `virtuoseweb`) jusqu'au transfert du dépôt sur un compte de Brow.X, prévu avant la production. La version à envoyer, à jour sur ce point, est `docs/rgpd/accord-sous-traitance-client.md` ; les lignes ci-dessous qui disent autre chose sont antérieures.
+
 Version : projet du 2026-11-06, mis à jour le 2026-11-10 pour les pièces jointes et la pièce d'identité (Brow.X, 2026-11-10, point 4). **L'accord reste à valider par Brow.X**, y compris ces passages. Mis à jour le 2026-11-15 pour la lecture des pièces par un modèle d'IA, la pièce d'identité comprise (consigne de Brow.X, transmise par Simon le 2026-11-15) : la consigne écrite de Brow.X est à archiver avec l'accord. Les champs entre crochets sont à compléter. Les mentions « à valider » sont des propositions qui ne reprennent aucune règle déjà écrite dans les spécifications.
 Sources des faits techniques et contractuels sur les sous-traitants ultérieurs : `docs/rgpd/sources.md` (lues le 2026-11-06).
 
