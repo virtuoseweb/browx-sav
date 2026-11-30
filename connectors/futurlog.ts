@@ -5,7 +5,8 @@
 import { delaiRetryAfter } from './gmail.ts';
 
 export const reessaisFuturlog = { max: 4, attenteBaseMs: 500 };
-const DELAI_MAX_APPEL_MS = 30_000;
+// 120 s : GetShipments sur 60 jours a répondu en 47 s le 2026-11-30 (3 748 lignes après le Black Friday) ; à 30 s, tout passage échouait en `reseau`.
+const DELAI_MAX_APPEL_MS = 120_000;
 
 export class ErreurFuturlog extends Error {
   statut: number;
