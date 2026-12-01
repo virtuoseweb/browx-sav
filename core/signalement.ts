@@ -4,6 +4,9 @@
 // point unique joué par le passage après toute la chaîne (routeur, moteur, base, recours ; jobs/passage.ts, avant la décision), en tire :
 //  - l'urgence : le dossier est marqué urgent et signalé à l'équipe ;
 //  - la route du jour : l'exception (l'équipe lit ; en ombre, la route simulée reste la réponse de fond) ;
+//  - EXCEPTION, la menace seule, sans litige (avis négatif, signalement, mise en demeure ; Simon, 2026-12-01 soir, point 19 : « le service répond à la demande, poli et
+//    courtois ») : ni urgence ni route du jour forcées, la route calculée pour la demande de fond s'applique (une exception née d'une autre raison y reste) ;
+//    l'accusé T141 est fusionné comme pour les autres. Le litige (`litigeLu`), la consigne, l'expéditeur non authentifié et le fil repris restent à l'équipe ;
 //  - l'accusé : la réponse de fond est fusionnée avec l'accusé du signalement (T140 à T143, accusé d'abord : core/fusion.ts), sauf s'il est déjà parti
 //    dans le dossier (jamais deux fois le même modèle), si la réponse est déjà l'accusé ou si la sortie porte déjà une fusion de deux demandes (compté).
 // `codeMessage` reste la réponse de fond (son flux et ses actions), `diagnostic.fusion` porte les deux codes. Feuille sans base ni appel d'IA.
@@ -51,5 +54,6 @@ export function traiterSignalement(sortie: Sortie, entree: Entree | null, compte
     }
   } else if (code !== null && CODES_SIGNALEMENT.includes(code)) compter('signalement_accuse_seul');
   else compter(`signalement_sans_reponse_${sortie.route === 'exception' ? 'exception' : 'cloture'}`);
+  if (s === 'menace' && diagnostic.signalementLitige !== true) return { ...sortie, diagnostic };
   return { ...sortie, routeAujourdhui: 'exception', urgente: true, diagnostic };
 }

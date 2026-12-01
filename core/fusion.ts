@@ -3,7 +3,10 @@
 // rendreMessage) donnent un seul corps : la salutation du premier, le corps de chacun (sans salutation, sans formule de fin, sans signature), une seule
 // formule de fin et une seule signature (celles du second). Aucun mot ajouté : chaque phrase vient d'un modèle écrit par Brow.X. En ombre : le
 // routeur ne fait que tracer les deux codes (Diagnostic.fusion) ; l'envoi composé n'existe pas tant que `suite_envoi` reste fermé.
+// Décision de Simon du 2026-12-01 (point 21, « le service traite les deux demandes dans la même réponse ») : la route calculée est la réponse fusionnée
+// (`sortieFusionnee`) ; le rendu composé à l'envoi reste à brancher (FUSION-ENVOI-COMPOSE : jobs/brouillons.ts ne rend qu'un code).
 import { SIGNATURE_MODELE } from './modeles.ts';
+import type { Sortie } from './route/types.ts';
 
 const SALUTATION = /^(?:bonjour|bonsoir|hello|hi|hola|buongiorno|guten tag)\b/i;
 // Formule de fin : paragraphe court sans question, qui ne fait que saluer (« À très bientôt, », « Belle journée à vous ✨ », « Merci pour votre patience »).
@@ -32,4 +35,20 @@ export function composerMessage(premier: string, second: string): string | null 
   const corpsB = b.corps.filter((p) => !vus.has(p.toLowerCase()));
   const fin = b.fin.length > 0 ? b.fin : a.fin;
   return [...(a.salutation === null ? [] : [a.salutation]), ...a.corps, ...corpsB, ...fin].join('\n\n');
+}
+
+// Sortie d'un message à deux vraies demandes (core/route.ts router) : `exception` est la sortie `fusion_deux_demandes` du routeur (diagnostic et motif),
+// `a` et `b` les deux demandes routées seules (admissibles : un modèle, aucune action, aucune urgence, aucune variante). La route, le modèle, le premier code et
+// le prénom sont ceux de la première demande ; les deux codes et les motifs de chaque demande restent au diagnostic (`fusion`, trace de concordance). Route du
+// jour : la réponse fusionnée seulement quand `suiteOuverte` (suite_envoi) et que les deux demandes envoient aujourd'hui ; sinon l'exception, comme toute
+// sortie de la suite en ombre. Envoi au plus tôt : le plus tardif des deux. Pure.
+export function sortieFusionnee(exception: Sortie, a: Sortie, b: Sortie, suiteOuverte: boolean): Sortie {
+  const jour = suiteOuverte && a.routeAujourdhui !== 'exception' && b.routeAujourdhui !== 'exception' ? a.routeAujourdhui : 'exception';
+  const tard = a.envoiAuPlusTot === null || b.envoiAuPlusTot === null ? (a.envoiAuPlusTot ?? b.envoiAuPlusTot)
+    : new Date(a.envoiAuPlusTot) > new Date(b.envoiAuPlusTot) ? a.envoiAuPlusTot : b.envoiAuPlusTot;
+  const suite = exception.diagnostic.suite;
+  return {
+    ...a, routeAujourdhui: jour, actions: [], urgente: false, variante: null, envoiAuPlusTot: tard, motif: exception.motif, regle: exception.regle,
+    diagnostic: { ...exception.diagnostic, ...(suite === undefined ? {} : { suite: { ...suite, issue: 'traitee' as const } }) },
+  };
 }

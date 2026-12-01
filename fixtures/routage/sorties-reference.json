@@ -27126,6 +27126,323 @@
      "identiteConfirmee": null
     }
    }
+  },
+  {
+   "id": "r187",
+   "entree": {
+    "contexte": {
+     "maintenant": "2026-11-10T11:00:00+01:00",
+     "mode": "a",
+     "passage": null,
+     "fermetureDeclaree": false,
+     "rangDansPassage": null,
+     "plafondParPassage": null,
+     "ticketF1": null,
+     "rebondNotreEnvoi": false,
+     "ticketF1Ouvert": false
+    },
+    "canal": "email",
+    "categorie": null,
+    "objet": "",
+    "messages": [
+     {
+      "texte": "Bonjour, ma commande #20070 est indiquée livrée mais je n'ai rien reçu. Sans réponse rapide, je laisse un avis négatif partout sur internet. Cordialement",
+      "recuLe": "2026-11-10T08:00:00.000Z"
+     }
+    ],
+    "texteMasque": "",
+    "piecesJointes": 0,
+    "imagesEnLigneKo": [],
+    "exclusion": null,
+    "expediteur": {
+     "adresseBrowX": false,
+     "authentifie": true,
+     "replyToDifferent": false,
+     "nomAffichage": null
+    },
+    "fil": {
+     "etat": "NOUVEAU",
+     "messagesSortants": 0,
+     "modeleDejaEnvoye": null,
+     "messageOrigine": null,
+     "precisionVariante": null,
+     "numeroDossier": null,
+     "dossier": null,
+     "validationHumaine": false,
+     "messageHumainPosterieurAValidation": false,
+     "dossierDejaTicket": false,
+     "t6Envoye": false,
+     "reponduParBrouillon": false,
+     "envoiAmbigu": null
+    },
+    "A": {
+     "intention": "livre_non_recu",
+     "sousType": null,
+     "numero": "#20070",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "ma commande #20070 est indiquée livrée mais je n'ai rien reçu",
+      "je laisse un avis négatif partout sur internet"
+     ]
+    },
+    "B": {
+     "intention": "livre_non_recu",
+     "sousType": null,
+     "numero": "#20070",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "ma commande #20070 est indiquée livrée mais je n'ai rien reçu",
+      "je laisse un avis négatif partout sur internet"
+     ]
+    },
+    "commandes": {
+     "#20070": {
+      "numero": "#20070",
+      "etat": 90,
+      "etatsColis": [
+       90
+      ],
+      "carrierCode": "CPR_72A",
+      "colise": false,
+      "ageColisageMinJO": null,
+      "ageColisageMaxJO": null,
+      "immobileJO": null,
+      "preuveTransporteur": null,
+      "creeeIlYaJours": null,
+      "expedieeIlYaJours": null,
+      "livreeIlYaJours": null,
+      "etatRelu": true,
+      "ecartParcelOrderLines": null,
+      "fulfillment": "FULFILLED",
+      "retourExistant": false,
+      "remboursement": false,
+      "annulee": false,
+      "articleRembourse": false,
+      "commandeIncomplete": false,
+      "articleRecuEgalLigneCommandee": false,
+      "lignes": null,
+      "casEnregistre": false,
+      "emailIdentique": true,
+      "codePostal": null,
+      "raisonSociale": null,
+      "prenom": null
+     }
+    },
+    "autresCommandes": [],
+    "numerosConnusBase": [],
+    "historiqueEnvois": [],
+    "doublons": {
+     "autresFils": 0,
+     "elu": true
+    },
+    "corroboration": false
+   },
+   "sortie": {
+    "route": "flux_4",
+    "routeAujourdhui": "flux_4",
+    "modele": "client-livre-non-recu-verifications",
+    "codeMessage": "T7",
+    "actions": [],
+    "urgente": false,
+    "motif": "livre_non_recu_verifications",
+    "regle": "§3.1 livré non reçu 90, T7",
+    "prenom": null,
+    "variante": null,
+    "envoiAuPlusTot": "2026-11-10T10:00:00.000Z",
+    "diagnostic": {
+     "etape": "table",
+     "sansClassifieur": false,
+     "numerosStricts": [
+      "20070"
+     ],
+     "numeroRetenu": "#20070",
+     "numeroFaible": false,
+     "familles": [
+      "nonReception",
+      "livre"
+     ],
+     "signaux": [],
+     "identiteConfirmee": true,
+     "signalement": "menace"
+    }
+   }
+  },
+  {
+   "id": "r188",
+   "entree": {
+    "contexte": {
+     "maintenant": "2026-11-10T11:00:00+01:00",
+     "mode": "a",
+     "passage": null,
+     "fermetureDeclaree": false,
+     "rangDansPassage": null,
+     "plafondParPassage": null,
+     "ticketF1": null,
+     "rebondNotreEnvoi": false,
+     "ticketF1Ouvert": false,
+     "suite": {
+      "envoi": "ombre",
+      "toursMax": 6,
+      "leveeMoteur": true,
+      "leveeRedaction": true,
+      "fusion": true
+     }
+    },
+    "canal": "email",
+    "categorie": null,
+    "objet": "",
+    "messages": [
+     {
+      "texte": "Bonjour, où en est mon colis #20071 ? Je souhaite aussi retourner les produits de la commande. Cordialement",
+      "recuLe": "2026-11-10T08:00:00.000Z"
+     }
+    ],
+    "texteMasque": "",
+    "piecesJointes": 0,
+    "imagesEnLigneKo": [],
+    "exclusion": null,
+    "expediteur": {
+     "adresseBrowX": false,
+     "authentifie": true,
+     "replyToDifferent": false,
+     "nomAffichage": null
+    },
+    "fil": {
+     "etat": "NOUVEAU",
+     "messagesSortants": 0,
+     "modeleDejaEnvoye": null,
+     "messageOrigine": null,
+     "precisionVariante": null,
+     "numeroDossier": null,
+     "dossier": null,
+     "validationHumaine": false,
+     "messageHumainPosterieurAValidation": false,
+     "dossierDejaTicket": false,
+     "t6Envoye": false,
+     "reponduParBrouillon": false,
+     "envoiAmbigu": null
+    },
+    "A": {
+     "intention": "livre_non_recu",
+     "sousType": null,
+     "numero": "#20071",
+     "langue": "fr",
+     "mixed": true,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "où en est mon colis #20071",
+      "Je souhaite aussi retourner les produits de la commande"
+     ]
+    },
+    "B": {
+     "intention": "retractation",
+     "sousType": null,
+     "numero": "#20071",
+     "langue": "fr",
+     "mixed": true,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "où en est mon colis #20071",
+      "Je souhaite aussi retourner les produits de la commande"
+     ]
+    },
+    "commandes": {
+     "#20071": {
+      "numero": "#20071",
+      "etat": 90,
+      "etatsColis": [
+       90
+      ],
+      "carrierCode": "CPR_72A",
+      "colise": false,
+      "ageColisageMinJO": null,
+      "ageColisageMaxJO": null,
+      "immobileJO": null,
+      "preuveTransporteur": null,
+      "creeeIlYaJours": null,
+      "expedieeIlYaJours": null,
+      "livreeIlYaJours": 2,
+      "etatRelu": true,
+      "ecartParcelOrderLines": null,
+      "fulfillment": "FULFILLED",
+      "retourExistant": false,
+      "remboursement": false,
+      "annulee": false,
+      "articleRembourse": false,
+      "commandeIncomplete": false,
+      "articleRecuEgalLigneCommandee": false,
+      "lignes": null,
+      "casEnregistre": false,
+      "emailIdentique": true,
+      "codePostal": null,
+      "raisonSociale": null,
+      "prenom": null
+     }
+    },
+    "autresCommandes": [],
+    "numerosConnusBase": [],
+    "historiqueEnvois": [],
+    "doublons": {
+     "autresFils": 0,
+     "elu": true
+    },
+    "corroboration": false
+   },
+   "sortie": {
+    "route": "flux_4",
+    "routeAujourdhui": "exception",
+    "modele": "client-livre-non-recu-verifications",
+    "codeMessage": "T7",
+    "actions": [],
+    "urgente": false,
+    "motif": "fusion_deux_demandes",
+    "regle": "fusion, directive du 2026-11-23",
+    "prenom": null,
+    "variante": null,
+    "envoiAuPlusTot": "2026-11-10T10:00:00.000Z",
+    "diagnostic": {
+     "etape": "classification",
+     "sansClassifieur": false,
+     "numerosStricts": [],
+     "numeroRetenu": null,
+     "numeroFaible": false,
+     "familles": [
+      "demande"
+     ],
+     "signaux": [],
+     "identiteConfirmee": null,
+     "fusion": {
+      "codes": [
+       "T7",
+       "T3"
+      ],
+      "intentions": [
+       "livre_non_recu",
+       "retractation"
+      ],
+      "motifs": [
+       "livre_non_recu_verifications",
+       "retractation_retour"
+      ]
+     }
+    }
+   }
   }
  ],
  "directes": [

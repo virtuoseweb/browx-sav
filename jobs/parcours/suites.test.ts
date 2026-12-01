@@ -151,7 +151,7 @@ describe('suites de bout en bout (étape suite par défaut : active en ombre, en
     assert.equal((await h.sql`select count(*)::int as n from decisions where motif = 'suite_a_classer'`)[0]!.n, 0);
   });
   it('message mêlé de deux demandes à modèles distincts : fusion en ombre (aucun envoi) ; une partie qui rend la main : tout à l\'équipe (`mixed`)', async () => {
-    assert.deepEqual(await decisionsDu(h, c.f1!.fil), ['exception>exception/-/fusion_deux_demandes']);
+    assert.deepEqual(await decisionsDu(h, c.f1!.fil), ['flux_4>exception/T7/fusion_deux_demandes']); // route calculée = réponse fusionnée (point 21, 2026-12-01), route du jour : exception tant que suite_envoi est fermé
     assert.deepEqual(await decisionsDu(h, c.f2!.fil), ['exception>exception/-/mixed']);
   });
   it('étape coupée (`suite_active` = non) : la relance revient à l\'équipe comme avant, sans classifieur de suite (parité)', async () => {

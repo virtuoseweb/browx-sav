@@ -41,8 +41,8 @@ function faux(modifierA?: (id: string, brut: Record<string, unknown>) => Record<
 describe('valider-flux : à blanc', () => {
   it('les scénarios flux_* des fixtures concordent à 100 % avec les classifications annotées', async () => {
     const r = await valider(scenarios, annotations, classifieursAnnotes(annotations), OPTIONS);
-    assert.equal(total(r, 'scenarios'), 52);
-    assert.equal(total(r, 'concordants'), 52);
+    assert.equal(total(r, 'scenarios'), 54);
+    assert.equal(total(r, 'concordants'), 54);
     assert.equal(r.divergences.length, 0);
     assert.equal(r.erreurs.length, 0);
     assert.equal(codeSortie(r), 0);
@@ -51,7 +51,7 @@ describe('valider-flux : à blanc', () => {
 
   it('--tous : aucune divergence (r028 atteint T6 depuis le 2026-12-01), sans faux positif de flux', async () => {
     const r = await valider(scenarios, annotations, classifieursAnnotes(annotations), { ...OPTIONS, tous: true });
-    assert.equal(total(r, 'scenarios'), 186);
+    assert.equal(total(r, 'scenarios'), 188);
     assert.deepEqual(r.divergences.map((d) => d.id), []);
     assert.deepEqual(r.fauxPositifs, []);
   });
@@ -98,10 +98,10 @@ describe('valider-flux : plafond, erreurs, code de sortie', () => {
     const cl = faux();
     const r = await valider(scenarios, annotations, cl, { ...OPTIONS, aBlanc: false, maxUsd: 0.01, concurrence: 1 });
     assert.equal(r.arret, 'plafond');
-    assert.equal(total(r, 'nonJoues'), 52 - cl.appels.length / 2);
-    assert.ok(cl.appels.length / 2 < 52);
+    assert.equal(total(r, 'nonJoues'), 54 - cl.appels.length / 2);
+    assert.ok(cl.appels.length / 2 < 54);
     assert.ok(r.coutUsd > 0.01 && r.coutUsd < 0.03, `coût ${r.coutUsd}`);
-    assert.equal(total(r, 'scenarios'), 52);
+    assert.equal(total(r, 'scenarios'), 54);
     assert.equal(codeSortie(r), 1);
   });
 
@@ -117,7 +117,7 @@ describe('valider-flux : plafond, erreurs, code de sortie', () => {
     };
     const r = await valider(scenarios, annotations, cl, { ...OPTIONS, aBlanc: false });
     assert.equal(total(r, 'erreurs'), 1);
-    assert.equal(total(r, 'concordants'), 51);
+    assert.equal(total(r, 'concordants'), 53);
     assert.deepEqual(r.erreurs, [{ id: cible.id, classifieur: 'A', motif: 'api' }]);
     assert.equal(r.arret, null);
     assert.equal(codeSortie(r), 1);

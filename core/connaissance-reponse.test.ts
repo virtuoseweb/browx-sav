@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
   admissibleBase, ancrageRefuse, compteurBase, contenuReponseBase, produitsNommes, questionNotable, redigerDepuisBase, traiterParLaBase,
-  corpsReponseBase, gardesEnvoiBase, masquerAncres, CANDIDATES_MAX, GENERALES_MAX,
+  corpsReponseBase, gardesEnvoiBase, masquerAncres, sujetReserveEquipe, CANDIDATES_MAX, GENERALES_MAX,
 } from './connaissance-reponse.ts';
 import type { CandidateBase, DepotBase, EntreeAdmissibilite, LigneBase } from './connaissance-reponse.ts';
 import type { ClientEnquete } from './enquete.ts';
@@ -408,5 +408,19 @@ describe('KB-CANDIDATES-1126 : fiches générales en bloc stable, réponse parti
     assert.equal(res.entrees.length, GENERALES_MAX + CANDIDATES_MAX);
     assert.equal((c.params[0].messages[0].content[0].text.match(/\[I\d+\]/g) ?? []).length, GENERALES_MAX);
     assert.equal(CANDIDATES_MAX, 8);
+  });
+});
+
+// Sujets réservés à l'équipe (Simon, 2026-12-01 soir, points 18 et 19) : la menace seule n'est plus un sujet réservé, le litige et la santé le restent.
+describe('sujetReserveEquipe : menace levée, litige et santé fermés', () => {
+  it('menace seule (avis négatif, mise en demeure, opposition) : aucun sujet réservé', () => {
+    for (const t of ['Sinon je laisse un avis négatif partout.', 'Ceci est une mise en demeure : je vais faire opposition.']) {
+      assert.equal(sujetReserveEquipe(t), null, t);
+    }
+  });
+  it('litige (avocat, plainte, arnaque) et santé : réservés à l\'équipe', () => {
+    assert.equal(sujetReserveEquipe('Mon avocat vous écrira.'), 'litige');
+    assert.equal(sujetReserveEquipe('Je vais porter plainte, c\'est une arnaque.'), 'litige');
+    assert.equal(sujetReserveEquipe('J\'ai fait une allergie après la teinture.'), 'sante');
   });
 });

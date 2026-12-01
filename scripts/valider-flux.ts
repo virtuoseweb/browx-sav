@@ -208,6 +208,8 @@ export function construireEntree(sc: Scenario, A: SortieClassifieur | null, B: S
     ticketF1: futurlogReponse === undefined ? null : issueFuturlog(futurlogReponse),
     rebondNotreEnvoi: prendre<boolean>('rebondDeNotreEnvoi') ?? false,
     ticketF1Ouvert: prendre<boolean>('ticketOuvert') ?? false,
+    // Étape suite à ses défauts (fusion de deux demandes, point 21 du 2026-12-01) : même décor que core/route.test.ts.
+    ...(prendre<boolean>('suiteFusion') === true ? { suite: { envoi: 'ombre' as const, toursMax: 6, leveeMoteur: true, leveeRedaction: true, fusion: true } } : {}),
   };
 
   const filsConcurrents = prendre<number>('filsConcurrents') ?? 0;

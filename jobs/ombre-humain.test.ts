@@ -2656,11 +2656,11 @@ describe('ombre : plainte, menace, paiement contesté et montant cités reçoive
     assert.deepEqual(j.appels, [], 'la règle répond : aucun appel au recours');
   });
 
-  it('menace d\'avis négatif avec une erreur de préparation prouvée : T4 du flux 3 avec l\'accusé de menace T141, urgent', async () => {
+  it('menace d\'avis négatif avec une erreur de préparation prouvée : T4 du flux 3 avec l\'accusé de menace T141, ni urgent ni renvoyé à l\'équipe (Simon, 2026-12-01 soir, point 19 : la demande de fond est traitée)', async () => {
     const j = jouer('Bonjour, il manque un produit dans ma commande #15400. Si rien n\'est fait je laisse un avis négatif partout.', 'erreur_preparation', 'il manque un produit dans ma commande #15400', 'manque');
     const r = await executerOmbre(j.deps, CHAINE);
     assert.equal(r.issue, 'fait', JSON.stringify(r.comptes));
-    assert.deepEqual(vue(j.f), [['flux_3', 'exception', 'T4', true, 'table', 'erreur_preparation_justificatifs']]);
+    assert.deepEqual(vue(j.f), [['flux_3', 'flux_3', 'T4', false, 'table', 'erreur_preparation_justificatifs']]);
     assert.deepEqual(envoyes(j.f), [['T4', 'T141']]);
     assert.equal(r.comptes.signalement_menace, 1, JSON.stringify(r.comptes));
     assert.equal(r.comptes.signalement_accuse_fusionne, 1);
@@ -2713,6 +2713,16 @@ describe('ombre : plainte, menace, paiement contesté et montant cités reçoive
     assert.equal(r.comptes.ombre_signalement_accuse_seul_ombre, 1, JSON.stringify(r.comptes));
     assert.deepEqual(vue(j.f).map((x) => x.slice(0, 4)), [['modele_brow_x', 'exception', 'T140', true]]);
     assert.deepEqual(envoyes(j.f), [['T140']]);
+  });
+
+  it('menace : l\'expéditeur non authentifié (en-têtes absents) reste à l\'équipe, exclusion dure `non_authentifie`, aucun accusé (point 19 : seule la menace est levée)', async () => {
+    const texte = 'Bonjour, il manque un produit dans ma commande #15400. Si rien n\'est fait je laisse un avis négatif partout.';
+    const fil: FilGmail = { id: 'z', messages: [{ ...msg({ id: 'z-c1', texte, objet: 'Ma commande' }), entetes: { 'message-id': '<z-c1@exemple.test>' } }, equipe('z-e1')] };
+    const f = faux([cible('z')], { z: fil }, { classifier: () => ok({ ...nonRecu, intention: 'erreur_preparation', numero: '15400', passages: ['il manque un produit dans ma commande #15400'] }) });
+    const r = await executerOmbre(f.deps, CHAINE);
+    assert.equal(r.issue, 'fait', JSON.stringify(r.comptes));
+    assert.deepEqual(f.simulations.map((x) => [x.routeAujourdhui, x.exclusionDure]), [['exception', 'non_authentifie']]);
+    assert.deepEqual(f.simulations.map((x) => (x.etatSimule as EtatSimule | null)?.envois?.map((e) => e.code) ?? null).flat().filter((c) => c === 'T141'), []);
   });
 
   it('santé (réaction allergique) avec une plainte : reste fermée, aucun appel au recours, aucun accusé', async () => {

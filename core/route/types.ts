@@ -484,8 +484,8 @@ export interface Diagnostic {
   // Étape « suite » (Contexte.suite posé) : type lu, sa source et l'issue (mesure : colonnes suite_* de simulations, migration 0063). Absent : pas une suite.
   suite?: { type: TypeSuite; source: SourceSuite; issue: IssueSuite };
   // Fusion (directive de Simon du 2026-11-23 après-midi, « UN message complet ») : deux modèles admissibles pour un message mêlé de deux demandes, rendus en
-  // UN message (core/fusion.ts) ; `codeMessage` porte le premier, ce champ les deux. En ombre seulement (route du jour : exception).
-  fusion?: { codes: [CodeMessage, CodeMessage]; intentions: [Intention, Intention] };
+  // UN message (core/fusion.ts) ; `codeMessage` porte le premier, ce champ les deux. Depuis le 2026-12-01 (point 21) la route calculée est la réponse fusionnée ; la route du jour suit `suite_envoi`.
+  fusion?: { codes: [CodeMessage, CodeMessage]; intentions: [Intention, Intention]; motifs?: [string, string] }; // motifs : concordance, où chaque demande aboutit seule
   // Moteur en dernier recours (lot 1) : faits en codes d'une exception (Entree.constatRecours), et ce que le recours a proposé (core/recours.ts). En ombre
   // seulement : la route du jour reste l'exception.
   constatRecours?: FaitsReprise;
@@ -493,6 +493,9 @@ export interface Diagnostic {
   // Signalements (Simon, 2026-11-24) : plainte, menace, montant cité ou paiement contesté lus dans le message (core/route/lexiques.ts signalementLu).
   // Jamais une raison de ne pas répondre ; core/signalement.ts en tire l'urgence, l'accusé (T140 à T143) et la route du jour (exception). Absent : aucun.
   signalement?: 'paiement_conteste' | 'menace' | 'montant' | 'plainte';
+  // Menace qui est aussi un litige (core/route/lexiques.ts litigeLu : avocat, plainte, arnaque, tribunal) : posé avec `signalement: 'menace'` ; le litige reste à
+  // l'équipe (Simon, 2026-12-01 soir, point 18), core/signalement.ts garde alors l'urgence et la route du jour exception. Absent : menace seule ou autre type.
+  signalementLitige?: true;
 }
 
 // Trace du recours, en codes (jamais de texte) : décision de l'IA, codes choisis, action proposée « à confirmer », raison du passage à l'équipe, refus.

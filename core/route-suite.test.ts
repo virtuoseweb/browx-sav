@@ -7,6 +7,7 @@ import { ETAT_SIMULE_VIDE, SANS_ETAT_STOCKE, analyserFil, construireEntree, etat
 import { CONVERSATION_INITIALE } from './conversation.ts';
 import type { EtatStocke, FilAnalyse, ParametresEntree } from '../jobs/entree.ts';
 import { router } from './route.ts';
+import { traiterSignalement } from './signalement.ts';
 import type { CommandeLue, ReclamationLue, Sortie, SortieClassifieur } from './route.ts';
 import type { LectureSuite, ReglagesSuite } from './suite.ts';
 
@@ -184,11 +185,18 @@ describe('fusion de deux demandes en un message', () => {
   const lnr = classe('livre_non_recu', 'Où en est mon colis 15400', { mixed: true });
   const ret = classe('retractation', 'Je souhaite aussi retourner les produits', { mixed: true });
   const deux = (o: Partial<Cas> = {}) => decider({ texte: M, ab: lnr, B: ret, lecture: NOUVELLE, cmd: LIVRE, ...o });
-  it('deux modèles distincts sans action : fusion en ombre (T7 et T3), route du jour exception', () => {
+  it('deux modèles distincts sans action : la route calculée est la réponse fusionnée (T7 et T3), la route du jour reste l\'exception tant que `suite_envoi` est fermé', () => {
     const s = deux();
-    assert.equal(cle(s), 'exception>exception/-/fusion_deux_demandes');
-    assert.deepEqual(s.diagnostic.fusion, { codes: ['T7', 'T3'], intentions: ['livre_non_recu', 'retractation'] });
-    assert.deepEqual(s.actions, []);
+    assert.equal(cle(s), 'flux_4>exception/T7/fusion_deux_demandes');
+    assert.deepEqual(s.diagnostic.fusion, { codes: ['T7', 'T3'], intentions: ['livre_non_recu', 'retractation'], motifs: ['livre_non_recu_verifications', 'retractation_retour'] });
+    assert.deepEqual([s.actions, s.urgente, s.variante], [[], false, null]);
+    assert.equal(s.diagnostic.etape, 'classification');
+    if (s.diagnostic.suite !== undefined) assert.equal(s.diagnostic.suite.issue, 'traitee');
+  });
+  it('`suite_envoi` ouvert : la route du jour est la réponse fusionnée', () => {
+    const s = deux({ suite: { ...SUITE, envoi: 'envoi' } });
+    assert.equal(cle(s), 'flux_4>flux_4/T7/fusion_deux_demandes');
+    assert.deepEqual(s.diagnostic.fusion?.codes, ['T7', 'T3']);
   });
   it('réglage de fusion coupé, ou étape suite coupée : `mixed` comme avant (parité)', () => {
     const coupe = deux({ suite: { ...SUITE, fusion: false } });
@@ -252,5 +260,40 @@ describe('réponse attendue : le flux reprend', () => {
     const P = 'Je vous envoie les photos demain matin, je ne suis pas chez moi ce soir.';
     assert.equal(cle(decider({ texte: P, lecture: ATTENDUE, stocke: apresT4 })), 'aucune_action>exception/-/suite_attente_continue');
     assert.equal(decider({ texte: P, suite: null, stocke: apresT4 }).motif, 'reponse_attendue_sans_piece');
+  });
+});
+
+// Menace (Simon, 2026-12-01 soir, point 19) : la demande de fond est traitée (poli, courtois), ni urgence ni exception forcées par le signalement. Chaîne réelle :
+// routeur puis traiterSignalement (le point unique du passage). Restent à l'équipe, inchangés (points 18 et 22) : litige (avocat, plainte), consigne adressée à
+// l'IA, fil repris par l'équipe ; l'expéditeur non authentifié est prouvé dans jobs/ombre-humain.test.ts (« menace : les quatre cas restés fermés »).
+describe('menace : la demande de fond est traitée, quatre cas restent à l\'équipe', () => {
+  const MENACE = 'Pouvez-vous me dire où se trouve mon colis 15400 ? Sinon je laisse un avis négatif partout.';
+  // Suite ouverte à l'envoi, un modèle déjà parti : la route du jour d'une demande de fond est son flux (sinon l'ombre la rend déjà exception).
+  const FOND: Cas = { texte: MENACE, ab: abN, cmd: IMMOBILE, lecture: NOUVELLE, stocke: { modeleDejaEnvoye: 'T10' }, suite: { ...SUITE, envoi: 'envoi' } };
+  const chaine = (o: Partial<Cas>) => traiterSignalement(decider({ ...FOND, ...o }), null);
+  it('menace seule : la route du jour est celle de la demande de fond, sans urgence ; l\'accusé T141 est fusionné', () => {
+    const brut = decider(FOND);
+    assert.equal(brut.diagnostic.signalement, 'menace');
+    assert.equal(brut.diagnostic.signalementLitige, undefined);
+    const s = traiterSignalement(brut, null);
+    assert.deepEqual([brut.route, brut.routeAujourdhui], ['flux_1_C', 'flux_1_C']);
+    assert.deepEqual([s.route, s.routeAujourdhui, s.urgente], [brut.route, brut.routeAujourdhui, brut.urgente]);
+    assert.equal(s.urgente, false);
+    assert.deepEqual(s.diagnostic.fusion?.codes, ['T141', brut.codeMessage]);
+  });
+  it('litige (avocat) : la menace reste lue, mais le dossier reste urgent et à l\'équipe', () => {
+    const brut = decider({ ...FOND, texte: `${MENACE} Mon avocat vous écrira.` });
+    assert.equal(brut.routeAujourdhui, 'flux_1_C');
+    assert.deepEqual([brut.diagnostic.signalement, brut.diagnostic.signalementLitige], ['menace', true]);
+    const s = traiterSignalement(brut, null);
+    assert.deepEqual([s.routeAujourdhui, s.urgente], ['exception', true]);
+  });
+  it('consigne adressée à l\'IA : l\'équipe, quelle que soit la menace', () => {
+    const s = chaine({ ab: classe('suivi_colis', 'où se trouve mon colis 15400', { instructionDetectee: true }) });
+    assert.deepEqual([s.route, s.routeAujourdhui, s.motif], ['exception', 'exception', 'consigne_ia']);
+  });
+  it('fil repris par l\'équipe : l\'équipe, quelle que soit la menace', () => {
+    const s = chaine({ fil: { ...filDe(MENACE), humain: true } });
+    assert.deepEqual([s.route, s.routeAujourdhui], ['exception', 'exception']);
   });
 });

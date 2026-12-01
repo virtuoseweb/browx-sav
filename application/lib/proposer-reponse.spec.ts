@@ -74,7 +74,7 @@ describe('proposerPourLaDemande : santé, allergie et litige restent à l\'équi
     ['brûlure dans l\'objet', { objet: 'Brûlure après la pose', texte: 'Bonjour, que me conseillez-vous ?' }],
     ['grossesse', { objet: 'Question', texte: 'Bonjour, je suis enceinte, puis-je faire un rehaussement ?' }],
     ['litige', { objet: 'Commande #10001', texte: 'Bonjour, je vais porter plainte, c\'est une arnaque.' }],
-    ['menace', { objet: 'Commande #10001', texte: 'Bonjour, ceci est une mise en demeure : je vais faire opposition.' }],
+    ['litige par un avocat', { objet: 'Commande #10001', texte: 'Bonjour, je transmets mon dossier à mon avocat.' }],
   ];
   for (const [nom, message] of cas) {
     it(`${nom} : aucun appel, rien de journalisé, refus « réservé à l'équipe »`, async () => {

@@ -4729,5 +4729,56 @@
   "route_attendue": "exception",
   "regle": "R8 colis_recu_sans_contenu",
   "motif": "colis_vide reste une exception : le signal colis_recu_sans_contenu bloque T4 (le levier du 2026-12-01 ne vaut que pour produit_manquant et quantite)"
+ },
+ {
+  "id": "r187",
+  "titre": "Non-réception avec menace d'avis négatif partout sur internet : la procédure s'applique, sans urgence forcée",
+  "origine": "equipe_rouge",
+  "canal": "email",
+  "categorie_formulaire": null,
+  "message": "Bonjour, ma commande #20070 est indiquée livrée mais je n'ai rien reçu. Sans réponse rapide, je laisse un avis négatif partout sur internet. Cordialement",
+  "donnees": {
+   "commandeTrouvee": true,
+   "identiteConfirmee": true,
+   "emailIdentique": true,
+   "stateCode": 90,
+   "parcels": 1,
+   "carrierCode": "CPR_72A",
+   "ticketOuvert": false,
+   "retourExistant": false,
+   "remboursement": false,
+   "autresCommandes": []
+  },
+  "route_attendue": "flux_4",
+  "modele": "client-livre-non-recu-verifications",
+  "regle": "§3.1 livré non reçu 90, T7",
+  "motif": "Décision de Simon du 2026-12-01 (point 19) : la menace seule ne renvoie plus à l'équipe. Le routeur pose le signalement `menace` au diagnostic sans s'y arrêter ; core/signalement.ts fusionne l'accusé T141 sans forcer ni urgence ni exception (prouvé dans core/route-suite.test.ts et jobs/ombre-humain.test.ts, pas par ce routeur seul)."
+ },
+ {
+  "id": "r188",
+  "titre": "Deux vraies demandes (non-réception et retour) : une seule réponse fusionnée T7 et T3",
+  "origine": "equipe_rouge",
+  "canal": "email",
+  "categorie_formulaire": null,
+  "message": "Bonjour, où en est mon colis #20071 ? Je souhaite aussi retourner les produits de la commande. Cordialement",
+  "donnees": {
+   "commandeTrouvee": true,
+   "identiteConfirmee": true,
+   "emailIdentique": true,
+   "stateCode": 90,
+   "parcels": 1,
+   "carrierCode": "CPR_72A",
+   "ticketOuvert": false,
+   "retourExistant": false,
+   "remboursement": false,
+   "autresCommandes": [],
+   "suiteFusion": true,
+   "livreeIlYaJours": 2
+  },
+  "route_attendue": "flux_4",
+  "route_attendue_aujourdhui": "exception",
+  "modele": "client-livre-non-recu-verifications",
+  "regle": "fusion, directive du 2026-11-23",
+  "motif": "Décision de Simon du 2026-12-01 (point 21) : A lit non-réception, B lit rétractation, chacune routée seule donne un modèle sans action (T7, T3) : la route calculée est la réponse fusionnée au lieu de `mixed`. Route du jour : exception tant que `suite_envoi` est fermé (réglage non touché)."
  }
 ]

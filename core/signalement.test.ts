@@ -52,10 +52,31 @@ describe('traiterSignalement', () => {
     assert.deepEqual(c, ['signalement_plainte', 'signalement_accuse_fusionne']);
   });
   it('accusé déjà envoyé dans le dossier : jamais deux fois, pas de fusion, toujours urgent', () => {
-    const { r, c } = jouer(sortie({ signalement: 'menace' }), entree(['T141']));
+    const { r, c } = jouer(sortie({ signalement: 'plainte' }), entree(['T140']));
     assert.equal(r.diagnostic.fusion, undefined);
     assert.equal(r.urgente, true);
-    assert.deepEqual(c, ['signalement_menace', 'signalement_accuse_deja_envoye']);
+    assert.deepEqual(c, ['signalement_plainte', 'signalement_accuse_deja_envoye']);
+  });
+  // Menace seule (Simon, 2026-12-01 soir, point 19) : la demande de fond est traitée normalement, ni urgence ni route du jour forcées ; l'accusé T141 reste fusionné.
+  it('menace seule : route du jour de la demande de fond gardée, pas d\'urgence forcée, accusé T141 fusionné', () => {
+    const { r, c } = jouer(sortie({ signalement: 'menace' }), entree([]));
+    assert.deepEqual([r.route, r.routeAujourdhui, r.codeMessage, r.urgente], ['modele_brow_x', 'modele_brow_x', 'T11', false]);
+    assert.deepEqual(r.diagnostic.fusion, { codes: ['T141', 'T11'], intentions: ['suivi_colis', 'suivi_colis'] });
+    assert.deepEqual(c, ['signalement_menace', 'signalement_accuse_fusionne']);
+  });
+  it('menace seule : une urgence née d\'une autre raison est gardée, une exception née d\'une autre raison y reste, accusé déjà parti : jamais deux fois', () => {
+    assert.equal(jouer(sortie({ signalement: 'menace', urgente: true }), entree([])).r.urgente, true);
+    const exc = jouer(sortie({ signalement: 'menace', route: 'exception', routeAujourdhui: 'exception', codeMessage: null }), entree([]));
+    assert.deepEqual([exc.r.route, exc.r.routeAujourdhui, exc.r.urgente], ['exception', 'exception', false]);
+    const deja = jouer(sortie({ signalement: 'menace' }), entree(['T141']));
+    assert.equal(deja.r.diagnostic.fusion, undefined);
+    assert.deepEqual(deja.c, ['signalement_menace', 'signalement_accuse_deja_envoye']);
+  });
+  it('les trois autres signalements gardent urgence et route du jour exception (plainte, paiement contesté, montant)', () => {
+    for (const signalement of ['plainte', 'paiement_conteste', 'montant']) {
+      const { r } = jouer(sortie({ signalement }), entree([]));
+      assert.deepEqual([r.routeAujourdhui, r.urgente], ['exception', true], signalement);
+    }
   });
   it('fusion déjà posée (deux demandes) : gardée, comptée pleine', () => {
     const fusion = { codes: ['T11', 'T21'], intentions: ['suivi_colis', 'question_produit'] };

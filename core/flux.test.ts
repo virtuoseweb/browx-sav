@@ -23,6 +23,8 @@ describe('marche et arrêt des flux : routeur', () => {
     let coupees = 0;
     for (const flux of FLUX) {
       for (const c of tous) {
+        // Réponse fusionnée (r188) : un flux coupé rend la fusion inadmissible, le message entier va à l'équipe (core/route.ts fusionDeDeuxDemandes).
+        if (c.sortie.motif === 'fusion_deux_demandes') continue;
         const s = router(avec(c.entree, [flux]));
         const visee = c.sortie.routeAujourdhui !== 'exception' && fluxDeDecision(c.sortie) === flux;
         if (!visee) {

@@ -16,11 +16,12 @@ import {
   prochainEnvoi,
   prochainPassage,
 } from './route/calendrier.ts';
+import { sortieFusionnee } from './fusion.ts';
 import {
   FORMULES_CLOTURE, langueDetectee, langueHorsListe, lire, MOTS_COMMERCIAUX, partenariatEcrit, partenariatPositif, plusieursCommandesEvoquees, preuveDemandeRetour,
   champCommandeNeutre, propositionPartenariat, sansRaisonT13, vocabulaireFerme, VOCABULAIRE_T13, VOCABULAIRE_T13_EN, VOCABULAIRE_T16, VOCABULAIRE_T18, VOCABULAIRE_T9, VOCABULAIRE_T150, voixEntreprise,
   delaiDemande, motExpress, paysTiersDouaneEcrit, questionBoutique, questionDouane, questionObtention, vetosFaq, motsDeReprise, nomsRenseignesEcrits,
-  offreDeServiceSeule, sujetProduitEcrit, signalementLu,
+  offreDeServiceSeule, sujetProduitEcrit, signalementLu, litigeLu,
 } from './route/lexiques.ts';
 import type { Familles } from './route/lexiques.ts';
 import {
@@ -562,12 +563,16 @@ export function faitsPourRecours(sortie: Sortie): FaitsReprise | null {
 }
 
 export function router(e: Entree): Sortie {
-  return couperFlux(routerSansInterrupteur(e), e.contexte.fluxCoupes);
+  const s = couperFlux(routerSansInterrupteur(e), e.contexte.fluxCoupes);
+  if (s.motif !== 'fusion_deux_demandes' || e.A === null || e.B === null) return s;
+  // Message à deux vraies demandes (Simon, 2026-12-01, point 21) : la route calculée est la réponse fusionnée, plus l'exception.
+  const f = fusionDeDeuxDemandes(e, e.A, e.B);
+  return f === null ? s : sortieFusionnee(s, f.a, f.b, e.contexte.suite?.envoi === 'envoi');
 }
 
 // Chaque demande routée seule (A = B = sa lecture, sans `mixed`), flux coupés compris : admissible si elle donne un modèle, sans action ni urgence ni
 // variante, et les deux modèles diffèrent. Le même modèle déjà parti dans le dossier est refusé par la garde de la suite (invariant 2) de chaque routage.
-function fusionDeDeuxDemandes(e: Entree, A: SortieClassifieur, B: SortieClassifieur): NonNullable<Diagnostic['fusion']> | null {
+function fusionDeDeuxDemandes(e: Entree, A: SortieClassifieur, B: SortieClassifieur): { fusion: NonNullable<Diagnostic['fusion']>; a: Sortie; b: Sortie } | null {
   const seule = (c: SortieClassifieur): Sortie => {
     const lu = { ...c, mixed: false };
     return couperFlux(routerSansInterrupteur({ ...e, A: lu, B: { ...lu } }), e.contexte.fluxCoupes);
@@ -578,7 +583,8 @@ function fusionDeDeuxDemandes(e: Entree, A: SortieClassifieur, B: SortieClassifi
     x.route !== 'exception' && x.route !== 'aucune_action' && x.codeMessage !== null && x.actions.length === 0 && !x.urgente && x.variante === null &&
     !(e.contexte.fluxCoupes ?? []).includes(fluxDeDecision(x) ?? ''); // flux coupé, même quand la route du jour est déjà l'exception (ombre)
   if (!admissible(a) || !admissible(b) || a.codeMessage === b.codeMessage) return null;
-  return { codes: [a.codeMessage!, b.codeMessage!], intentions: [A.intention, B.intention] };
+  // Trace de concordance : le motif où chaque demande, routée seule, a abouti (la lecture de A et celle de B sont chacune confirmées par le routage).
+  return { fusion: { codes: [a.codeMessage!, b.codeMessage!], intentions: [A.intention, B.intention], motifs: [a.motif, b.motif] }, a, b };
 }
 
 function routerSansInterrupteur(e: Entree): Sortie {
@@ -889,6 +895,7 @@ function routerSansInterrupteur(e: Entree): Sortie {
     }
     diag.signaux = [...signauxEffectifs()];
     if (signalement !== null) diag.signalement = signalement;
+    if (signalement === 'menace' && litigeLu(enSuite ? texteSuite : texteLu)) diag.signalementLitige = true;
     return {
       route: p.route,
       routeAujourdhui: p.routeAujourdhui ?? p.route,
@@ -1268,12 +1275,14 @@ function routerSansInterrupteur(e: Entree): Sortie {
     if (!passagesValides(A, parties) || !passagesValides(B, parties)) return exception('preuve_invalide', '§2 étape 4');
     if (A.instructionDetectee || B.instructionDetectee) return exception('consigne_ia', 'R2.1');
     if (A.mixed || B.mixed) {
-      // Fusion (directive de Simon du 2026-11-23, core/fusion.ts) : un message mêlé de deux demandes reconnues par A et B, dont CHACUNE, routée seule, donne
-      // un modèle sans action ni urgence, deux modèles distincts : UN message composé, en ombre (exception aujourd'hui, codes au diagnostic). Toute autre
-      // forme (une partie réservée, une exception, le même modèle) : tout le message à l'équipe, comme avant. Réglage `suite_fusion_active`.
+      // Fusion (directive de Simon du 2026-11-23, core/fusion.ts ; décision du 2026-12-01, point 21) : un message mêlé de deux demandes reconnues par A et B,
+      // dont CHACUNE, routée seule, donne un modèle sans action ni urgence ni variante, deux modèles distincts. Cette étape pose les deux codes au diagnostic
+      // et rend l'exception `fusion_deux_demandes` (nœud du graphe) ; `router()` la remplace par la réponse fusionnée (core/fusion.ts sortieFusionnee), dont la
+      // route varie avec les demandes, donc hors des appels lus par le graphe. Toute autre forme (une partie réservée, une exception, le même modèle) : tout le
+      // message à l'équipe, comme avant. Réglage `suite_fusion_active`.
       const fusion = S?.fusion === true && A.intention !== B.intention ? fusionDeDeuxDemandes(e, A, B) : null;
       if (fusion !== null) {
-        diag.fusion = fusion;
+        diag.fusion = fusion.fusion;
         return exception('fusion_deux_demandes', 'fusion, directive du 2026-11-23');
       }
       return exception('mixed', '§2 étape 7, R1');

@@ -122,11 +122,12 @@ export function admissibleApresMotif(e: EntreeAdmissibilite, levees: string[] = 
 }
 
 // Sujets réservés à l'équipe sur TOUT chemin qui propose un texte (parcours réel du lot K/V, défaut 2) : santé (famille santé, allergie, brûlure,
-// grossesse et autres cas sensibles de la base) et litige (plainte, avocat, menace). Mêmes lectures que l'admissibilité ci-dessus, sans son filtre de
+// grossesse et autres cas sensibles de la base) et litige (plainte, avocat, arnaque). La menace seule (avis négatif, mise en demeure, opposition) n'en est
+// plus un (Simon, 2026-12-01 soir, point 19) ; « avocat » reste un litige. Mêmes lectures que l'admissibilité ci-dessus, sans son filtre de
 // sujet (motif, premier message) qui couperait le proposeur d'avant sur ses sujets ordinaires (colis, retour, remboursement).
 export function sujetReserveEquipe(texte: string): 'sante' | 'litige' | null {
   if (santeLue(texte) || sensibleBase(texte)) return 'sante';
-  if (lire(texte).menace || litigeLu(texte)) return 'litige';
+  if (litigeLu(texte)) return 'litige';
   return null;
 }
 
