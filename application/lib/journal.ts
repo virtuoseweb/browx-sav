@@ -49,7 +49,7 @@ export function fenetreDuJour(j: Jour, maintenant: Date): { debut: Date; fin: Da
 
 const formatJour = new Intl.DateTimeFormat('fr-FR', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 // « mardi 17 novembre 2026 » (le jour est déjà celui de Paris : formaté en UTC à midi, sans décalage).
-export const titreDuJour = (j: Jour): string => formatJour.format(new Date(Date.UTC(j.annee, j.mois - 1, j.jour, 12)));
+export const titreDuJour = (j: Jour): string => formatJour.format(new Date(Date.UTC(j.annee, j.mois - 1, j.jour, 12))).replace(/ 1 /, ' 1er ');
 
 export const hrefDuJour = (j: Jour): string => `/journal?jour=${cleDuJour(j)}`;
 

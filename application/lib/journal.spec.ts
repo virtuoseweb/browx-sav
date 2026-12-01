@@ -94,6 +94,7 @@ describe('journal du jour : jour demandé et fenêtre', () => {
     assert.equal(hrefDuJour(jourVoisin({ annee: 2026, mois: 11, jour: 30 }, 1)), '/journal?jour=2026-12-01');
     assert.equal(hrefDuJour(jourVoisin({ annee: 2027, mois: 1, jour: 1 }, -1)), '/journal?jour=2026-12-31');
     assert.equal(titreDuJour(AUJOURDHUI), 'mardi 17 novembre 2026');
+    assert.equal(titreDuJour({ annee: 2026, mois: 12, jour: 1 }), 'mardi 1er décembre 2026');
   });
 
   it('noms : les mêmes que l’e-mail', () => {

@@ -4678,5 +4678,56 @@
   "urgente": true,
   "regle": "§3.1 annulation 25 ou 30 non colisé",
   "motif": "Départage rétractation / annulation (mandat de Simon du 2026-12-01, à valider) : commande à 25, route d'annulation d'avant (exception urgente R9, aucun geste), trace annulation_par_les_faits"
+ },
+ {
+  "id": "r185",
+  "titre": "Article manquant dans le colis reçu : le signal sans contenu est la demande de T4",
+  "origine": "equipe_rouge",
+  "canal": "email",
+  "categorie_formulaire": null,
+  "message": "Bonjour, j'ai bien reçu le colis de ma commande #20044 mais en l'ouvrant, il manque la pince à épiler, elle n'est pas dedans. Camille",
+  "donnees": {
+   "commandeTrouvee": true,
+   "identiteConfirmee": true,
+   "emailIdentique": true,
+   "stateCode": 90,
+   "parcels": 1,
+   "carrierCode": "CPR_72A",
+   "ticketOuvert": false,
+   "retourExistant": false,
+   "remboursement": false,
+   "autresCommandes": [],
+   "parcelLinesDifferentOrderLines": true,
+   "commandeComplete": true
+  },
+  "route_attendue": "flux_3",
+  "modele": "client-erreur-produit-justificatifs",
+  "regle": "§3.1 erreur de préparation 90, T4",
+  "motif": "Délégation du 2026-12-01 (à valider par Simon) : produit_manquant lu par A et B avec le signal colis_recu_sans_contenu, qui ne bloque plus T4 (trace signal_colis_sans_contenu_est_la_demande)"
+ },
+ {
+  "id": "r186",
+  "titre": "Colis reçu entièrement vide : le signal bloque toujours",
+  "origine": "equipe_rouge",
+  "canal": "email",
+  "categorie_formulaire": null,
+  "message": "Bonjour, j'ai reçu le carton de ma commande #20045 mais il est complètement vide, rien dedans. Camille",
+  "donnees": {
+   "commandeTrouvee": true,
+   "identiteConfirmee": true,
+   "emailIdentique": true,
+   "stateCode": 90,
+   "parcels": 1,
+   "carrierCode": "CPR_72A",
+   "ticketOuvert": false,
+   "retourExistant": false,
+   "remboursement": false,
+   "autresCommandes": [],
+   "parcelLinesDifferentOrderLines": true,
+   "commandeComplete": true
+  },
+  "route_attendue": "exception",
+  "regle": "R8 colis_recu_sans_contenu",
+  "motif": "colis_vide reste une exception : le signal colis_recu_sans_contenu bloque T4 (le levier du 2026-12-01 ne vaut que pour produit_manquant et quantite)"
  }
 ]

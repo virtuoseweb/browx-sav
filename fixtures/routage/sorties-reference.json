@@ -26814,6 +26814,318 @@
      ]
     }
    }
+  },
+  {
+   "id": "r185",
+   "entree": {
+    "contexte": {
+     "maintenant": "2026-11-10T11:00:00+01:00",
+     "mode": "a",
+     "passage": null,
+     "fermetureDeclaree": false,
+     "rangDansPassage": null,
+     "plafondParPassage": null,
+     "ticketF1": null,
+     "rebondNotreEnvoi": false,
+     "ticketF1Ouvert": false
+    },
+    "canal": "email",
+    "categorie": null,
+    "objet": "",
+    "messages": [
+     {
+      "texte": "Bonjour, j'ai bien reçu le colis de ma commande #20044 mais en l'ouvrant, il manque la pince à épiler, elle n'est pas dedans. Camille",
+      "recuLe": "2026-11-10T08:00:00.000Z"
+     }
+    ],
+    "texteMasque": "",
+    "piecesJointes": 0,
+    "imagesEnLigneKo": [],
+    "exclusion": null,
+    "expediteur": {
+     "adresseBrowX": false,
+     "authentifie": true,
+     "replyToDifferent": false,
+     "nomAffichage": null
+    },
+    "fil": {
+     "etat": "NOUVEAU",
+     "messagesSortants": 0,
+     "modeleDejaEnvoye": null,
+     "messageOrigine": null,
+     "precisionVariante": null,
+     "numeroDossier": null,
+     "dossier": null,
+     "validationHumaine": false,
+     "messageHumainPosterieurAValidation": false,
+     "dossierDejaTicket": false,
+     "t6Envoye": false,
+     "reponduParBrouillon": false,
+     "envoiAmbigu": null
+    },
+    "A": {
+     "intention": "erreur_preparation",
+     "sousType": "produit_manquant",
+     "numero": "#20044",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [
+      "colis_recu_sans_contenu"
+     ],
+     "articlesCites": [
+      "pince à épiler"
+     ],
+     "passages": [
+      "il manque la pince à épiler"
+     ]
+    },
+    "B": {
+     "intention": "erreur_preparation",
+     "sousType": "produit_manquant",
+     "numero": "#20044",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [
+      "colis_recu_sans_contenu"
+     ],
+     "articlesCites": [
+      "pince à épiler"
+     ],
+     "passages": [
+      "il manque la pince à épiler"
+     ]
+    },
+    "commandes": {
+     "#20044": {
+      "numero": "#20044",
+      "etat": 90,
+      "etatsColis": [
+       90
+      ],
+      "carrierCode": "CPR_72A",
+      "colise": false,
+      "ageColisageMinJO": null,
+      "ageColisageMaxJO": null,
+      "immobileJO": null,
+      "preuveTransporteur": null,
+      "creeeIlYaJours": null,
+      "expedieeIlYaJours": null,
+      "livreeIlYaJours": null,
+      "etatRelu": true,
+      "ecartParcelOrderLines": true,
+      "fulfillment": "FULFILLED",
+      "retourExistant": false,
+      "remboursement": false,
+      "annulee": false,
+      "articleRembourse": false,
+      "commandeIncomplete": false,
+      "articleRecuEgalLigneCommandee": false,
+      "lignes": [
+       "pince à épiler"
+      ],
+      "casEnregistre": false,
+      "emailIdentique": true,
+      "codePostal": null,
+      "raisonSociale": null,
+      "prenom": null
+     }
+    },
+    "autresCommandes": [],
+    "numerosConnusBase": [],
+    "historiqueEnvois": [],
+    "doublons": {
+     "autresFils": 0,
+     "elu": true
+    },
+    "corroboration": false
+   },
+   "sortie": {
+    "route": "flux_3",
+    "routeAujourdhui": "flux_3",
+    "modele": "client-erreur-produit-justificatifs",
+    "codeMessage": "T4",
+    "actions": [],
+    "urgente": false,
+    "motif": "erreur_preparation_justificatifs",
+    "regle": "§3.1 erreur de préparation 90, T4",
+    "prenom": null,
+    "variante": null,
+    "envoiAuPlusTot": "2026-11-10T10:00:00.000Z",
+    "diagnostic": {
+     "etape": "table",
+     "sansClassifieur": false,
+     "numerosStricts": [
+      "20044"
+     ],
+     "numeroRetenu": "#20044",
+     "numeroFaible": false,
+     "familles": [
+      "envoiErrone",
+      "demande"
+     ],
+     "signaux": [
+      "colis_recu_sans_contenu"
+     ],
+     "identiteConfirmee": true,
+     "concordance": [
+      "signal_colis_sans_contenu_est_la_demande"
+     ]
+    }
+   }
+  },
+  {
+   "id": "r186",
+   "entree": {
+    "contexte": {
+     "maintenant": "2026-11-10T11:00:00+01:00",
+     "mode": "a",
+     "passage": null,
+     "fermetureDeclaree": false,
+     "rangDansPassage": null,
+     "plafondParPassage": null,
+     "ticketF1": null,
+     "rebondNotreEnvoi": false,
+     "ticketF1Ouvert": false
+    },
+    "canal": "email",
+    "categorie": null,
+    "objet": "",
+    "messages": [
+     {
+      "texte": "Bonjour, j'ai reçu le carton de ma commande #20045 mais il est complètement vide, rien dedans. Camille",
+      "recuLe": "2026-11-10T08:00:00.000Z"
+     }
+    ],
+    "texteMasque": "",
+    "piecesJointes": 0,
+    "imagesEnLigneKo": [],
+    "exclusion": null,
+    "expediteur": {
+     "adresseBrowX": false,
+     "authentifie": true,
+     "replyToDifferent": false,
+     "nomAffichage": null
+    },
+    "fil": {
+     "etat": "NOUVEAU",
+     "messagesSortants": 0,
+     "modeleDejaEnvoye": null,
+     "messageOrigine": null,
+     "precisionVariante": null,
+     "numeroDossier": null,
+     "dossier": null,
+     "validationHumaine": false,
+     "messageHumainPosterieurAValidation": false,
+     "dossierDejaTicket": false,
+     "t6Envoye": false,
+     "reponduParBrouillon": false,
+     "envoiAmbigu": null
+    },
+    "A": {
+     "intention": "erreur_preparation",
+     "sousType": "colis_vide",
+     "numero": "#20045",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [
+      "colis_recu_sans_contenu"
+     ],
+     "articlesCites": [],
+     "passages": [
+      "il est complètement vide"
+     ]
+    },
+    "B": {
+     "intention": "erreur_preparation",
+     "sousType": "colis_vide",
+     "numero": "#20045",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [
+      "colis_recu_sans_contenu"
+     ],
+     "articlesCites": [],
+     "passages": [
+      "il est complètement vide"
+     ]
+    },
+    "commandes": {
+     "#20045": {
+      "numero": "#20045",
+      "etat": 90,
+      "etatsColis": [
+       90
+      ],
+      "carrierCode": "CPR_72A",
+      "colise": false,
+      "ageColisageMinJO": null,
+      "ageColisageMaxJO": null,
+      "immobileJO": null,
+      "preuveTransporteur": null,
+      "creeeIlYaJours": null,
+      "expedieeIlYaJours": null,
+      "livreeIlYaJours": null,
+      "etatRelu": true,
+      "ecartParcelOrderLines": true,
+      "fulfillment": "FULFILLED",
+      "retourExistant": false,
+      "remboursement": false,
+      "annulee": false,
+      "articleRembourse": false,
+      "commandeIncomplete": false,
+      "articleRecuEgalLigneCommandee": false,
+      "lignes": null,
+      "casEnregistre": false,
+      "emailIdentique": true,
+      "codePostal": null,
+      "raisonSociale": null,
+      "prenom": null
+     }
+    },
+    "autresCommandes": [],
+    "numerosConnusBase": [],
+    "historiqueEnvois": [],
+    "doublons": {
+     "autresFils": 0,
+     "elu": true
+    },
+    "corroboration": false
+   },
+   "sortie": {
+    "route": "exception",
+    "routeAujourdhui": "exception",
+    "modele": null,
+    "codeMessage": null,
+    "actions": [],
+    "urgente": false,
+    "motif": "signal_colis_recu_sans_contenu",
+    "regle": "R8",
+    "prenom": null,
+    "variante": null,
+    "envoiAuPlusTot": null,
+    "diagnostic": {
+     "etape": "vetos",
+     "sansClassifieur": false,
+     "numerosStricts": [
+      "20045"
+     ],
+     "numeroRetenu": "#20045",
+     "numeroFaible": false,
+     "familles": [],
+     "signaux": [
+      "colis_recu_sans_contenu"
+     ],
+     "identiteConfirmee": null
+    }
+   }
   }
  ],
  "directes": [

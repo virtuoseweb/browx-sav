@@ -88,7 +88,7 @@ describe('réclamations Futurlog ouvertes, page de la demande', () => {
     const rendreA = (c: ElementChronologie[]) => decoder(renderToStaticMarkup(createElement(ReclamationsAReglerEquipe as ComponentType<Props & { maintenant: Date }>, { dossierId: 42, chronologie: c, action, maintenant })));
     const deux = rendreA([ticket({ relances: r({ reelles: 2, derniereLe: new Date('2026-11-27T10:00:00Z'), prochaineLe: new Date('2026-12-01T10:00:00Z'), arret: 'trop_tot' }) })]);
     assert.ok(deux.includes('data-relances-futurlog="7"'), deux);
-    assert.ok(deux.includes('Relancée 2 fois, dernière relance le 27 novembre, prochaine le 1 décembre.'), deux);
+    assert.ok(deux.includes('Relancée 2 fois, dernière relance le 27 novembre, prochaine le 1er décembre.'), deux);
     const simulee = rendreA([ticket({ relances: r({ simulees: 1, derniereLe: new Date('2026-11-27T10:00:00Z'), prochaineLe: new Date('2026-12-01T10:00:00Z') }) })]);
     assert.ok(simulee.includes('En simulation, elle aurait été relancée une fois') && simulee.includes('rien n’est parti chez Futurlog'), simulee);
     const plafond = rendreA([ticket({ relances: r({ reelles: 10, derniereLe: new Date('2026-11-27T10:00:00Z'), arret: 'plafond' }) })]);

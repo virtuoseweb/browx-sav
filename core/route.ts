@@ -291,6 +291,11 @@ const sousTypeLu = (st: string | null): string | null => {
   return n !== null && SOUS_TYPES_LUS.includes(n) ? n : null;
 };
 
+// Sous-types du flux 3 d'erreur de produit où le colis reçu n'a pas tout son contenu (docs/flux-erreur-produit.md §1) : le routeur ne les lit pas
+// (SOUS_TYPES_LUS), seul le signal `colis_recu_sans_contenu` les lit, et seulement quand A et B en écrivent chacun un (2026-12-01).
+const SOUS_TYPES_ARTICLE_MANQUANT: readonly string[] = ['produit_manquant', 'article_manquant', 'quantite'];
+const sousTypeBrut = (st: string | null | undefined): string | null => st?.trim().toLowerCase().replace(/[\s-]+/g, '_') ?? null;
+
 // Libellés de la même liste dans les langues de la boutique (es, en, it, de), relevés sur la page contact le 2026-11-10.
 const TRADUCTIONS: Record<keyof typeof COMPATIBLES, readonly string[]> = {
   'Livraison / Suivi de colis': ['Envío / Seguimiento del paquete', 'Delivery / Parcel tracking', 'Consegna / Tracciamento pacco', 'Lieferung / Sendungsverfolgung'],
@@ -1724,7 +1729,17 @@ function routerSansInterrupteur(e: Entree): Sortie {
     concordance.push('signal_evenement_modele_seul');
     diag.concordance = [...concordance];
   }
-  const bloque = bloqueurs.filter((s) => signaux.has(s) && !(evenementModeleSeul && s === 'evenement_transporteur'));
+  // T4 seulement (2026-12-01, par délégation, à valider par Simon) : « il manque un article dans le colis reçu » est la demande de T4 elle-même, et le lexique
+  // du signal (« dans le colis », « pas dedans ») en est le vocabulaire (précédent : T16 retire `defaut`). Le signal ne bloque plus quand A et B écrivent
+  // chacun un sous-type d'article manquant (`produit_manquant`, `article_manquant`, `quantite` : les vrais modèles écrivent l'un ou l'autre, mesure r185 ; lu brut : `sousType` ne garde que les sous-types de veto ; divergent ou absent chez l'un : exception d'avant) ; compté en concordance. Tout autre signal,
+  // `colis_vide` et `article_en_trop` (sous_type_*) et un sous-type absent restent des exceptions ; T3, T6 et T7 gardent le signal bloquant.
+  const sansContenuEstLaDemande = flux === 'T4' && signaux.has('colis_recu_sans_contenu') && e.A !== null && e.B !== null && e.A.intention === 'erreur_preparation' && e.B.intention === 'erreur_preparation' &&
+    SOUS_TYPES_ARTICLE_MANQUANT.includes(sousTypeBrut(e.A.sousType) ?? '') && SOUS_TYPES_ARTICLE_MANQUANT.includes(sousTypeBrut(e.B.sousType) ?? '');
+  if (sansContenuEstLaDemande) {
+    concordance.push('signal_colis_sans_contenu_est_la_demande');
+    diag.concordance = [...concordance];
+  }
+  const bloque = bloqueurs.filter((s) => signaux.has(s) && !(evenementModeleSeul && s === 'evenement_transporteur') && !(sansContenuEstLaDemande && s === 'colis_recu_sans_contenu'));
   // Recours-7 : sur un suivi (ou un point relais), le seul signal `evenement_transporteur` se lève pour le rejeu du recours (levée `signal_transporteur`) :
   // la table continue ; si elle donne T10 à T12, le recours peut le proposer. Autre commande, santé, plusieurs signaux : l'exception d'avant.
   const signalLevable = flux === 'suivi' && bloque.length === 1 && bloque[0] === 'evenement_transporteur' && leveeOuverte(LEVEE_SIGNAL_TRANSPORTEUR);

@@ -13,6 +13,9 @@ describe('lignesEchanges : « Ses échanges » d’une demande', () => {
     assert.deepEqual(lignesEchanges({ dernierMessage: { le: LE, source: 'gmail' }, reclamation: null }, MAINTENANT), ['dernier message le 10 novembre à 10 h 08']);
     assert.deepEqual(lignesEchanges({ dernierMessage: { le: LE, source: 'lecture' }, reclamation: null }, MAINTENANT), ['dernier message lu le 10 novembre à 10 h 08']);
   });
+  it('premier du mois : « 1er novembre », jamais « 1 novembre » (défaut relevé au parcours du 2026-12-01)', () => {
+    assert.match(lignesEchanges({ dernierMessage: { le: new Date('2026-11-01T09:00:00Z'), source: 'lecture' }, reclamation: null }, MAINTENANT)[0]!, /lu le 1er novembre à /);
+  });
   it('ajoute l’état de la réclamation Futurlog en mots d’équipe', () => {
     const l = lignesEchanges({ dernierMessage: { le: LE, source: 'gmail' }, reclamation: { statut: 'cree', codeAction: 'F1', le: LE } }, MAINTENANT);
     assert.equal(l.length, 2);

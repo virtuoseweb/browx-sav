@@ -180,7 +180,7 @@ function jourParis(d: Date): number {
 export const heure = (d: Date): string => fmtHeure.format(d).replace(':', ' h ').replace(/^0(\d)/, '$1');
 // « 2 novembre » ; une autre année : « 2 novembre 2025 »
 export function jour(d: Date, maintenant: Date): string {
-  const j = fmtJour.format(d);
+  const j = fmtJour.format(d).replace(/^1 /, '1er '); // « 1er novembre », jamais « 1 novembre »
   return fmtAnnee.format(d) === fmtAnnee.format(maintenant) ? j : `${j} ${fmtAnnee.format(d)}`;
 }
 // Date d'une source sans heure (« 2026-11-08 ») : le jour, sans passer par un fuseau. null pour une forme inconnue.
@@ -202,7 +202,7 @@ export function quandCourt(d: Date, maintenant: Date): string {
   const ecart = jourParis(maintenant) - jourParis(d);
   if (ecart === 0) return `aujourd’hui, ${heure(d)}`;
   if (ecart === 1) return `hier, ${heure(d)}`;
-  const j = fmtJourCourt.format(d);
+  const j = fmtJourCourt.format(d).replace(/^1 /, '1er ');
   return fmtAnnee.format(d) === fmtAnnee.format(maintenant) ? `${j}, ${heure(d)}` : `${j} ${fmtAnnee.format(d)}`;
 }
 // Date d'une demande dans une ligne (lot « Demandes justes ») : celle du dernier message de la cliente chez Gmail, ou, à défaut, l'heure de lecture du service

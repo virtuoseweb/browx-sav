@@ -32,7 +32,7 @@ export const salutation = (prenom: string | null): string => (prenom === null ? 
 
 const formatJour = new Intl.DateTimeFormat('fr-FR', { timeZone: FUSEAU, weekday: 'long', day: 'numeric', month: 'long' });
 // « jeudi 13 novembre », à l'heure de Paris (jamais celle du serveur).
-export const dateDuJour = (maintenant: Date): string => formatJour.format(maintenant);
+export const dateDuJour = (maintenant: Date): string => formatJour.format(maintenant).replace(/ 1 /, ' 1er '); // « mardi 1er décembre »
 
 const formatCle = new Intl.DateTimeFormat('en-CA', { timeZone: FUSEAU, year: 'numeric', month: '2-digit', day: '2-digit' });
 // Numéro du jour calendaire de Paris (jours depuis l'époque), pour compter « hier » et « il y a 3 jours » sans dépendre du fuseau du serveur.

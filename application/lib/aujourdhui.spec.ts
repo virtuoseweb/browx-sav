@@ -38,6 +38,7 @@ describe('salutation', () => {
     // 23 h 30 UTC le 12 novembre = 0 h 30 le 13 à Paris.
     const maintenant = new Date('2026-11-12T23:30:00Z');
     assert.equal(dateDuJour(maintenant), 'vendredi 13 novembre');
+    assert.equal(dateDuJour(new Date('2026-12-01T10:00:00Z')), 'mardi 1er décembre');
     assert.equal(depuisQuand(new Date('2026-11-12T23:10:00Z'), maintenant), 'il y a 20\u00a0min');
     // 22 h 50 UTC le 12 = 23 h 50 le 12 à Paris : hier, bien que 40 minutes seulement.
     assert.equal(depuisQuand(new Date('2026-11-12T22:50:00Z'), maintenant), 'hier');
