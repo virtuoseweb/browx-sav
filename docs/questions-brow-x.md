@@ -17,8 +17,8 @@ Une question à la fois, phrases courtes, sans détail technique. Noter la répo
    (déjà décidé, à faire confirmer seulement)
 7. Mondial Relay en « livré non reçu » : vous gardez ces demandes pour l'équipe ? (décision du 10 novembre, à faire confirmer seulement)
 8. DPD : pouvez-vous nous envoyer le formulaire complet d'attestation ?
-9. Frais de retour depuis l'outre-mer : 25 €, c'est bien ça ? (valeur posée par délégation, « à vérifier »)
-10. Délai de remboursement annoncé à la cliente : 5 à 10 jours ouvrés, c'est juste ? (valeur posée par délégation, « à vérifier »)
+9. Réglée le 2026-12-01 par la page publique des retours : 5,99 € France, 7,99 € Union européenne, 25 € hors Union.
+10. Réglée le 2026-12-01 par la page publique des retours : 5 à 10 jours ouvrés.
 
 ## Informations manquantes dans les réponses types
 
