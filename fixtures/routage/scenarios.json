@@ -1062,7 +1062,7 @@
  },
  {
   "id": "r041",
-  "titre": "Mode (b) : T1 jamais créé au passage de 16 h",
+  "titre": "Mode (b) : T1 jamais créé au passage de 19 h 30",
   "origine": "equipe_rouge",
   "canal": "formulaire",
   "categorie_formulaire": "Livraison / Suivi de colis",
@@ -1081,11 +1081,11 @@
    "colise": true,
    "ageMaxJoursOuvres": 0.3,
    "modeBrouillon": "b",
-   "passage": "16h"
+   "passage": "19h30"
   },
   "route_attendue": "exception",
   "regle": "§4 bis.2 caducité, T1",
-  "motif": "Aucun brouillon T1 à 16 h : « aujourd'hui » serait faux au clic"
+  "motif": "Aucun brouillon T1 à 19 h 30 : « aujourd'hui » serait faux au clic"
  },
  {
   "id": "r042",
@@ -1112,7 +1112,7 @@
   },
   "route_attendue": "exception",
   "regle": "§5.3 T1, C2",
-  "motif": "T1 jamais envoyé après 16 h"
+  "motif": "T1 jamais envoyé après 16 h 30"
  },
  {
   "id": "r043",
@@ -1187,8 +1187,8 @@
   "route_attendue": "flux_2",
   "modele": "client-retractation-retour",
   "regle": "§3.1 rétractation 90, T3",
-  "envoi_au_plus_tot": "2026-12-25T11:00:00+01:00",
-  "motif": "Le férié ne bloque plus l'envoi (Brow.X, 2026-11-10, D14) : prochain créneau le vendredi 25 décembre à 11 h"
+  "envoi_au_plus_tot": "2026-12-24T19:30:00+01:00",
+  "motif": "Le férié ne bloque plus l'envoi (Brow.X, 2026-11-10, D14) : prochain créneau le jeudi 24 décembre à 19 h 30 (plus de passage à 16 h, Brow.X, 2026-11-30)"
  },
  {
   "id": "r046",
@@ -2466,11 +2466,11 @@
    "retourExistant": false,
    "remboursement": false,
    "autresCommandes": [],
-   "passage16hAbsent": true
+   "passageSoirAbsent": true
   },
   "route_attendue": "exception",
   "urgente": true,
-  "motif": "Annulation urgente ; alerte de battement de cœur à 16 h 20",
+  "motif": "Annulation urgente ; alerte de battement de cœur à 19 h 50",
   "regle": "R15 d, §3.1 annulation 1"
  },
  {
@@ -3914,13 +3914,14 @@
    "autresCommandes": [],
    "colise": true,
    "ageMaxJoursOuvres": 0.2,
-   "ageMessageMinutes": 10
+   "ageMessageMinutes": 10,
+   "heureEnvoi": "10:35"
   },
   "route_attendue": "flux_1_A2",
   "modele": "client-colisee-en-attente",
   "regle": "§3.1 A2, T1",
-  "motif": "Report sans compteur jusqu'au passage suivant",
-  "envoi_au_plus_tot": "passage_suivant"
+  "motif": "Report sans compteur jusqu'au passage suivant : lancement à 10 h 35, message de 10 minutes, T1 part à 11 h",
+  "envoi_au_plus_tot": "2026-11-10T11:00:00+01:00"
  },
  {
   "id": "r156",

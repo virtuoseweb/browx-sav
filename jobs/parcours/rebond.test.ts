@@ -56,7 +56,7 @@ describe('parcours rebond après envoi sur base jetable', { skip: locale ? false
       c = await demande(m, p, 'd0', '29101');
       await h.horloge.avancer(2 * 3_600_000);
       rebond(m, c.fil, 'bd01', 0);
-      await p.passer(16);
+      await p.passer(19);
       await p.passer(11);
     });
     it('I : invariants de chaque passage, aucun appel d\'écriture', () => {
@@ -85,10 +85,10 @@ describe('parcours rebond après envoi sur base jetable', { skip: locale ? false
       await h.horloge.avancer(2 * 3_600_000);
       rebond(m, c.fil, 'ba01', 0);
       // Le rebond est lu au premier passage, les suivants ne le reprennent pas.
-      await p.passer(16);
+      await p.passer(19);
       await h.horloge.avancer(JOUR_MS);
       await p.passer(11);
-      await p.passer(16);
+      await p.passer(19);
       // Un second avis pour le même envoi (autre destinataire, relance du serveur) : une exception par envoi, pas une de plus.
       await h.horloge.avancer(JOUR_MS);
       rebond(m, c.fil, 'ba02', 0);
@@ -135,7 +135,7 @@ describe('parcours rebond après envoi sur base jetable', { skip: locale ? false
       await p.passer(11);
       await h.horloge.avancer(2 * 3_600_000);
       rebond(m, c.fil, 'ba21', 0);
-      await p.passer(16);
+      await p.passer(19);
     });
     it('I : invariants de chaque passage ; T11 seule, aucun ticket', async () => {
       assert.deepEqual(p.manquements, []);

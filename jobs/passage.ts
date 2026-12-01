@@ -52,7 +52,8 @@ import { exigerCleHachage } from '../core/hachage.ts';
 import { REGLE_DOUBLON_PLANIFIE, categorieCanonique, categorieCompatible, faitsPourRecours, router, sousRaisons } from '../core/route.ts';
 import { controlerFaitsIA } from '../core/faits.ts';
 import type { Fait } from '../core/faits.ts';
-import { memeJourParis, partiesParis } from '../core/route/calendrier.ts';
+import { creneauDeLInstant, memeJourParis, partiesParis } from '../core/route/calendrier.ts';
+import type { NomPassage } from '../core/route/calendrier.ts';
 import { formaterNumero } from '../core/route/numero.ts';
 import type { AutreCommande, CommandeLue, Entree, EtatFil, Sortie, SortieClassifieur } from '../core/route/types.ts';
 import { ErreurGmail, accessToken, getAttachment, getThread, listThreads } from '../connectors/gmail.ts';
@@ -243,12 +244,11 @@ export function lireRejeu(argv: string[], env: Record<string, string | undefined
 
 // --- Créneau de Paris ---
 
-// Le cron GitHub est en UTC : deux crons par créneau (9 h et 10 h, 14 h et 15 h UTC) ; seul celui qui tombe à 11 h ou à 16 h
-// heure de Paris, du lundi au vendredi, fait le passage. Les jours fériés ne bloquent pas (R15 b).
-export function creneauParis(instant: Date): '11h' | '16h' | null {
-  const p = partiesParis(instant);
-  if (p.jourSemaine < 1 || p.jourSemaine > 5) return null;
-  return p.heure === 11 ? '11h' : p.heure === 16 ? '16h' : null;
+// Le cron GitHub est en UTC : deux crons par créneau (9 h et 10 h UTC pour 11 h, 17 h 30 et 18 h 30 UTC pour 19 h 30) ; seul celui qui tombe
+// à 11 h (lundi à vendredi) ou de 19 h 00 à 20 h 30 exclu (lundi à vendredi et dimanche), heure de Paris, fait le passage. Le samedi : aucun
+// créneau. Les jours fériés ne bloquent pas (R15 b). Source unique : core/route/calendrier.ts, creneauDeLInstant.
+export function creneauParis(instant: Date): NomPassage | null {
+  return creneauDeLInstant(instant);
 }
 
 // Un passage planifié ne repasse pas dans un créneau où un passage planifié a déjà réussi (même jour de Paris, même créneau) : le
@@ -433,7 +433,7 @@ export interface ParametresPassage {
   maintenant: Date;
   curseur: string | null; // dernier curseur Gmail réussi (ISO)
   passageId: number;
-  passage: '11h' | '16h' | null;
+  passage: NomPassage | null;
   versionRouteur: string;
   mode?: ModePassage; // plafond du passage, ombre par défaut
   modesFlux?: Record<string, ModePassage>; // mode_<flux> lus en base (lireModesFlux) ; flux absent : ombre
@@ -1705,9 +1705,9 @@ export async function prendreVerrouDuPassage(
   return { code: 1, journal: `un autre passage tient encore le verrou après ${minutes} minutes : verrou tenu, aucun passage`, resume: RESUME_VERROU_TENU[choix] ?? null };
 }
 
-// Un planifié qui a attendu le verrou garde son filtre horaire : relu à la prise du verrou, hors de son créneau (11 h ou 16 h, heure de Paris), il ne
+// Un planifié qui a attendu le verrou garde son filtre horaire : relu à la prise du verrou, hors de son créneau (11 h ou 19 h 30, heure de Paris), il ne
 // passe pas (code 1, nommé). Un lancement forcé n'a pas de filtre horaire.
-export function creneauApresVerrou(planifie: boolean, creneau: '11h' | '16h' | null, instant: Date): SortieAvantPassage | null {
+export function creneauApresVerrou(planifie: boolean, creneau: NomPassage | null, instant: Date): SortieAvantPassage | null {
   if (!planifie || creneauParis(instant) === creneau) return null;
   return { code: 1, journal: 'verrou obtenu après la fin du créneau : aucun passage', resume: '## Passage planifié : verrou tenu jusqu\'après le créneau, aucun passage\n' };
 }
@@ -1944,7 +1944,7 @@ export async function main(argv: string[], env: Record<string, string | undefine
   const { force, planifie } = cadrageDuLancement(choix, argv, env);
   const passage = creneauParis(maintenant);
   if (passage === null && !force) {
-    console.log('hors créneau (11 h et 16 h, heure de Paris, du lundi au vendredi) : aucun passage');
+    console.log('hors créneau (11 h du lundi au vendredi, 19 h 30 du dimanche au vendredi, heure de Paris) : aucun passage');
     return 0;
   }
   const base = d.ouvrirBase(config);

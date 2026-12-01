@@ -93,7 +93,7 @@ Entrées lues :
 - `jetonDeclencheur(process.env)` (`lib/declencheur.ts`) et `departPrevu` (`lib/envoi-manuel.ts`) : quand vos réponses partent.
 
 « Vos réponses partent dans quelques minutes » n'est écrit que si `departPrevu` est immédiat (L15 fusionné) **et** si le jeton de
-déclenchement existe. Sinon la même ligne dit « Vos réponses partent avec la tournée de 11 h ou de 16 h », comme au §3.3.
+déclenchement existe. Sinon la même ligne dit « Vos réponses partent avec la tournée de 11 h ou de 19 h 30 », comme au §3.3.
 
 Le service répond seul à un sujet si `modeEffectif` (`store/db.ts:222`, plus bas du mode des passages et du mode du sujet) vaut
 `envoi`, si l'envoi réel est actif et si le disjoncteur du sujet est fermé. Le lot U1 le confirme par test contre `jobs/actions.ts`.
@@ -102,7 +102,7 @@ Le service répond seul à un sujet si `modeEffectif` (`store/db.ts:222`, plus b
 |---|---|---|---|---|
 | actif | sans objet | sans objet | En pause, rien ne part | Le service est en pause : rien ne part, ni mes réponses ni les vôtres. Seul Simon peut le relancer. |
 | non | j'observe partout | ouvert, départ immédiat et jeton présent | Je trie, vos réponses partent | Je lis et je trie vos e-mails. Je ne réponds pas encore seule. Vos réponses partent dans quelques minutes. |
-| non | j'observe partout | ouvert, sans jeton ou avant L15 | Je trie, vos réponses partent | Je lis et je trie vos e-mails. Je ne réponds pas encore seule. Vos réponses partent avec la tournée de 11 h ou de 16 h. |
+| non | j'observe partout | ouvert, sans jeton ou avant L15 | Je trie, vos réponses partent | Je lis et je trie vos e-mails. Je ne réponds pas encore seule. Vos réponses partent avec la tournée de 11 h ou de 19 h 30. |
 | non | j'observe partout | coupé | Je trie, rien ne part | Je lis et je trie vos e-mails. Rien ne part pour l'instant, ni de moi ni de vous. Simon peut ouvrir vos envois. |
 | non | je prépare (au moins un sujet) | ouvert ou coupé | Je prépare des réponses d'essai | Je prépare pour essai les réponses au suivi de colis : vous les voyez en brouillon dans Gmail, adressées à la boîte SAV. Elles ne partent jamais vers la cliente. (Sujets cités d'après les modes lus ; le brouillon a pour destinataire la boîte SAV elle-même, `connectors/gmail-brouillons.ts`. Puis la ligne « vos réponses » selon l'envoi depuis l'application.) |
 | non | je réponds seule (au moins un sujet) | ouvert ou coupé | Je réponds aux demandes simples | Je réponds seule au suivi de colis. Je vous laisse les autres demandes. (Sujets cités d'après les modes lus.) |
@@ -173,7 +173,7 @@ suivi de colis » ; sans nom vérifié « Demande, suivi de colis »), douze au 
 Navigation : « Jour précédent », « Jour suivant » (absent aujourd'hui), « Revenir à aujourd'hui ». Un jour refusé ou futur montre aujourd'hui et le dit.
 
 **Mots.** `JOURNAL` de `application/lib/vocabulaire-equipe.ts` ; les lignes viennent de `composerJournal`, contrôlées par la garde des mots
-(`scripts/verifier-mots-equipe.ts`). L'intro dit que le rapport du soir couvre de 17 h 45 à 17 h 45, la page de minuit à minuit.
+(`scripts/verifier-mots-equipe.ts`). L'intro dit que le rapport du soir couvre de 20 h 15 à 20 h 15, la page de minuit à minuit.
 
 ### 3.2 Demandes (`/dossiers`)
 
@@ -335,7 +335,7 @@ Léa M.          Suivi de colis        aujourd'hui, 8 h   Traitées par le servi
 **Actions.**
 - Principale : « Envoyer ». Après L15 le départ est immédiat (`prochainEnvoiManuel` renvoie maintenant, `core/route/calendrier.ts:137`),
   via un passage « manuels » lancé aussitôt. Notification : « Envoi en cours, il part dans quelques minutes. Annuler. » L'annulation
-  reste possible tant que l'envoi n'est pas parti. Sans jeton de déclenchement : « Il partira avec la tournée de 11 h ou de 16 h. »
+  reste possible tant que l'envoi n'est pas parti. Sans jeton de déclenchement : « Il partira avec la tournée de 11 h ou de 19 h 30. »
 - Secondaires : « Je m'en occupe » puis « Le service peut reprendre » (L15) ; « C'est réglé » puis « Pas réglé »
   (`exceptions/commandes-exceptions.ts`).
 - Bouton « Envoyer » grisé : la raison est écrite sous le bouton, en mots simples (§4, refus).
@@ -738,7 +738,7 @@ Fichiers relevés par `rg -l` dans `wt-l15/application` (préfixe `app/(app)/` o
 | Modèles, Modèle T1 à T15, F1 | Réponses types ; nom du texte | `components/navigation.tsx`, `lib/modeles.ts`, `modeles/(liste)/page.tsx`, `modeles/[code]/page.tsx`, `dossiers/[id]/page.tsx` |
 | Moteur, Canvas, Passages, Alertes | masqués | `components/navigation.tsx` |
 | Arrêt : non · Envoi réel : coupé · Mode : ombre | phrase d'état (§2) | `lib/etat-service.ts`, `components/etat-service.tsx` |
-| passage, passage planifié, prochain passage | tournée de 11 h ou 16 h (seulement quand c'est vrai) | `page.tsx`, `dossiers/[id]/page.tsx`, `reglages/page.tsx`, `lib/envoi-manuel.ts`, `commandes/etat-futurlog.tsx` |
+| passage, passage planifié, prochain passage | tournée de 11 h ou de 19 h 30 (seulement quand c'est vrai) | `page.tsx`, `dossiers/[id]/page.tsx`, `reglages/page.tsx`, `lib/envoi-manuel.ts`, `commandes/etat-futurlog.tsx` |
 | ombre | j'observe | `lib/libelles.ts`, `lib/etat-service.ts`, `reglages/page.tsx` |
 | brouillon (mode) | je prépare pour essai, rien ne part (brouillons adressés à la boîte SAV, jamais à la cliente) | `lib/libelles.ts`, `reglages/page.tsx` |
 | envoi (mode) | je réponds seule | `lib/libelles.ts`, `reglages/page.tsx` |
@@ -773,7 +773,7 @@ Fichiers relevés par `rg -l` dans `wt-l15/application` (préfixe `app/(app)/` o
 | La fiche client Shopify tient lieu de CRM | supprimé | `clients/(liste)/page.tsx` |
 | Client, commande ou ticket (recherche) | Nom, e-mail ou n° de commande | `components/recherche.tsx` |
 | Fils listés, Erreurs de lecture, Origine | masqués | `page.tsx`, `passages/*` |
-| GITHUB_JETON_DECLENCHEUR, GitHub, onglet Actions | masqués ; « il partira avec la tournée de 11 h ou de 16 h » | `dossiers/[id]/page.tsx`, `reglages/page.tsx`, `lib/declencheur.ts` |
+| GITHUB_JETON_DECLENCHEUR, GitHub, onglet Actions | masqués ; « il partira avec la tournée de 11 h ou de 19 h 30 » | `dossiers/[id]/page.tsx`, `reglages/page.tsx`, `lib/declencheur.ts` |
 | Shopify indisponible : variables absentes, erreur de lecture | Shopify ne répond pas. Réessayez dans une minute. | `lib/affichage.tsx`, `lib/lecture-directe.ts`, `clients/*`, `components/recherche.tsx` |
 | Refusé : caractères de contrôle | Un caractère invisible s'est glissé. Retapez le texte. | `dossiers/[id]/page.tsx` |
 | Refusé : le fil n'est plus éligible | Camille a écrit entre-temps. Relisez son message avant d'envoyer. | `dossiers/[id]/page.tsx` |
@@ -788,7 +788,7 @@ Fichiers relevés par `rg -l` dans `wt-l15/application` (préfixe `app/(app)/` o
 **Motifs de `lib/libelles.ts`** (équivalents d'équipe, par famille) :
 - Lectures en désaccord, Classification manquante, Classification sans appui : « Message pas compris, à lire ».
 - Précision… (T9, cinq motifs) : « Question posée à la cliente ».
-- Brouillon de suivi refusé au passage de 16 h, hors 11 h : « Réponse reportée à la tournée suivante ».
+- Brouillon de suivi refusé au passage de 19 h 30, hors 11 h : « Réponse reportée à la tournée suivante ».
 - État logistique inconnu, États incohérents : « Futurlog et Shopify ne disent pas la même chose ».
 - Pièces… (trois motifs) : « Photos à regarder ».
 - Catégorie du formulaire… : « Formulaire de contact : sujet inconnu ».

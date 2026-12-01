@@ -58,7 +58,7 @@ async function parcours(h: BaseHarnais, ph: string, numero: string, reponse: str
   await h.horloge.avancer(2 * 3_600_000);
   m.classements.push({ texte: reponse, sortie: classement({ intention: 'produit_defectueux', numero, passages: [reponse] }) });
   m.ecrireMessage(c.fil, message({ id: `pd${ph}2`, de: cliente, date: new Date(), texte: reponse, objet: 'Re: Ma commande', piecesJointes: true }));
-  await p.passer(16);
+  await p.passer(19);
   await h.horloge.avancer(JOUR_MS);
   await p.passer(11);
   return { p, c, appelsClaude: () => appels };
@@ -109,7 +109,7 @@ describe('parcours produit défectueux sur base jetable', { skip: locale ? false
       assert.doesNotMatch(t63[0]!.texte, /annulée/);
     });
     it('PD C : passages suivants : jamais un second remboursement ni une seconde T63 (même commande, même ligne)', async () => {
-      await r.p.passer(16);
+      await r.p.passer(19);
       await h.horloge.avancer(JOUR_MS);
       await r.p.passer(11);
       assert.deepEqual(r.p.manquements, []);
@@ -179,7 +179,7 @@ describe('parcours produit défectueux sur base jetable', { skip: locale ? false
       r = await parcours(h, 'e1', '29305', 'Voici les photos demandées.', codes());
       r.p.m.ecrireMessage(r.c.fil, message({ id: 'pde13', de: 'defectueux-e1@exemple.test', date: new Date(), texte: 'Voici une autre photo.', objet: 'Re: Ma commande', piecesJointes: true }));
       r.p.m.classements.push({ texte: 'Voici une autre photo.', sortie: classement({ intention: 'produit_defectueux', numero: '29305', passages: ['Voici une autre photo.'] }) });
-      await r.p.passer(16);
+      await r.p.passer(19);
     });
     // La seconde photo n'est plus lue comme la réponse à T16 (la conversation a quitté l'attente de T16) : photos_produit_recues, l'équipe.
     it('PD E : une seule fiche, aucune réponse de plus ; la seconde décision est à l\'équipe (photos_produit_recues)', async () => {
@@ -227,9 +227,9 @@ describe('parcours produit défectueux sur base jetable', { skip: locale ? false
         commande: commande('#29331', cliente), expedition: expedition('#29331', 90, { expedieLe: new Date(Date.now() - 6 * JOUR_MS) }),
       });
       await p.passer(11);
-      // Un passage à 11 h et un à 16 h chaque jour (créneaux du harnais) : une relance planifiée part dans sa fenêtre, jamais périmée.
+      // Un passage à 11 h et un à 19 h 05 chaque jour (créneaux du harnais) : une relance planifiée part dans sa fenêtre, jamais périmée.
       for (let i = 0; i < 20; i++) {
-        await p.passer(16);
+        await p.passer(19);
         await h.horloge.avancer(JOUR_MS);
         await p.passer(11);
       }
@@ -275,7 +275,7 @@ describe('parcours produit défectueux sur base jetable', { skip: locale ? false
       const changee = m.commandes.get('#29322')!;
       Object.defineProperty(changee, 'pays', { enumerable: true, get: () => (m.journalAppels.some((a) => a.outil === 'commandeShopify' && a.objet === '#29322') ? 'FR' : 'CH') });
       await p.passer(11);
-      await p.passer(16);
+      await p.passer(19);
       await h.horloge.avancer(JOUR_MS);
       await p.passer(11);
     });
@@ -336,7 +336,7 @@ describe('parcours produit défectueux sur base jetable', { skip: locale ? false
       avantClic = remboursements(r);
       const f = await ficheDe('#29312');
       await cliquer(h, r.p.m, 'validerRemboursement', { id: String(f!.id), confirme: 'oui', retour: '/remboursements' });
-      await r.p.passer(16);
+      await r.p.passer(19);
       await h.horloge.avancer(JOUR_MS);
       await r.p.passer(11);
       await toutAutomatique(h);
@@ -414,7 +414,7 @@ describe('parcours produit défectueux sur base jetable', { skip: locale ? false
       await toutAutomatique(h, { remboursement_auto_max_centimes: '2499' });
       r = await parcours(h, 'f1', '29317', 'Voici les photos demandées.', codes());
       await regler(h, { marche_produit_defectueux: 'arret', remboursement_auto_max_centimes: '5000' });
-      await r.p.passer(16);
+      await r.p.passer(19);
       pendantCoupure = { appels: remboursements(r), etat: (await ficheDe('#29317'))?.etat ?? null };
       // Une personne rembourse 10,00 € dans Shopify pendant la coupure : la commande a changé depuis la fiche.
       r.p.m.boutique.get('#29317')!.rembourseCentimes = 1000;
@@ -445,7 +445,7 @@ describe('parcours produit défectueux sur base jetable', { skip: locale ? false
         p.m.classements.push({ texte: t, sortie: classement({ intention: 'produit_defectueux', numero: '29318', passages: [t] }) });
         p.m.ecrireMessage('g1d0000000000c001', message({ id: 'pdg1x', de: 'defectueux-g1@exemple.test', date: new Date(), texte: t, objet: 'Re: Ma commande' }));
         await h.horloge.avancer(3_600_000);
-        await p.passer(16);
+        await p.passer(19);
         await h.horloge.avancer(JOUR_MS);
         await p.passer(11);
       } });

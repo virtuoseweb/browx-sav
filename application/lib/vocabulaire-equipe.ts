@@ -61,7 +61,7 @@ export const BOUTONS = {
 export const PHRASES = {
   vide: 'Rien ne vous attend. Je vous préviens ici dès qu’une cliente a besoin de vous.',
   signature: 'Votre signature est ajoutée.',
-  tournee: 'Il partira avec la tournée de 11 h ou de 16 h.',
+  tournee: 'Il partira avec la tournée de 11 h ou de 19 h 30.',
   envoiNonConfirme: 'Envoi non confirmé : vérifiez dans Gmail',
   reponseReportee: 'Réponse reportée à la tournée suivante',
   messagePasCompris: 'Message pas compris, à lire',
@@ -91,7 +91,7 @@ export const PHRASES_ETAT = {
   },
   observeDepartTournee: {
     courte: 'Je trie, vos réponses partent',
-    longue: 'Je lis et je trie vos e-mails. Je ne réponds pas encore seule. Vos réponses partent avec la tournée de 11 h ou de 16 h.',
+    longue: 'Je lis et je trie vos e-mails. Je ne réponds pas encore seule. Vos réponses partent avec la tournée de 11 h ou de 19 h 30.',
   },
   observeEnvoiCoupe: {
     courte: 'Je trie, rien ne part',
@@ -419,7 +419,7 @@ export const MOTIFS_EQUIPE: Record<string, string> = {
   classification_absente: LECTURE_EN_ECHEC, preuve_invalide: PAS_COMPRIS,
   // Précision (T9), les cinq motifs de la demande de précision à la cliente.
   precision_divergente: QUESTION, seconde_t9_interdite: QUESTION, t9_pas_premier_envoi: QUESTION, t9_reprise_impossible: QUESTION, t9_precision: QUESTION,
-  // Brouillon de suivi refusé au passage de 16 h, hors 11 h.
+  // Brouillon de suivi refusé au passage de 19 h 30 (code `brouillon_t1_a_16h` conservé), hors 11 h.
   brouillon_t1_a_16h: REPORTEE, brouillon_t1_hors_11h: REPORTEE,
   // État logistique inconnu, États incohérents.
   state_code_inconnu: FUTURLOG_SHOPIFY, etat_incoherent_futurlog_shopify: FUTURLOG_SHOPIFY,
@@ -728,7 +728,7 @@ export const PHRASES_ETAT_SUJETS = {
   observe: (sujets: string) => `Je ne réponds pas seule ${sujets} : je lis et je trie ces demandes, elles vous reviennent.`,
   courteEnPause: (n: number) => (n > 1 ? `, ${n} sujets en pause` : PHRASES_ETAT.sujetEnPause.courte),
   vosReponsesImmediat: 'Vos réponses partent dans quelques minutes.',
-  vosReponsesTournee: 'Vos réponses partent avec la tournée de 11 h ou de 16 h.',
+  vosReponsesTournee: 'Vos réponses partent avec la tournée de 11 h ou de 19 h 30.',
   vosReponsesCoupe: 'Vos réponses ne partent pas encore : Simon peut ouvrir vos envois.',
 } as const;
 // État d'un sujet dans le panneau de la phrase d'état.
@@ -896,9 +896,9 @@ export const RECLAMATION_EQUIPE: Readonly<Record<string, string>> = {
 };
 
 // Journal du jour (tranche 4, page /journal) : les lignes du rapport quotidien (store/journal-jour.ts, composerJournal), sur une journée de minuit à
-// minuit (l'e-mail, lui, couvre de 17 h 45 à 17 h 45), avec un lien vers chaque demande ; ici, les mots de la page autour d'elles.
+// minuit (l'e-mail, lui, couvre de 20 h 15 à 20 h 15), avec un lien vers chaque demande ; ici, les mots de la page autour d'elles.
 export const JOURNAL = {
-  intro: 'Tout ce que le service a fait ce jour-là, ou aurait fait tant qu’il observe, de minuit à minuit. Le rapport du soir en donne le résumé, de 17 h 45 la veille à 17 h 45, quand son envoi est ouvert.',
+  intro: 'Tout ce que le service a fait ce jour-là, ou aurait fait tant qu’il observe, de minuit à minuit. Le rapport du soir en donne le résumé, de 20 h 15 la veille à 20 h 15, quand son envoi est ouvert.',
   chargement: 'Chargement du journal',
   journeeDu: (jour: string) => `Journée du ${jour}.`,
   jourPrecedent: 'Jour précédent',
@@ -1031,14 +1031,14 @@ export const DEMANDE = {
   champ: 'Votre réponse',
   signature: 'Votre signature est déjà écrite en bas du message.',
   departImmediat: 'Votre réponse part dans quelques minutes. Juste avant, je relis la conversation : si la cliente a écrit entre-temps, rien ne part.',
-  departTournee: 'Votre réponse partira avec la tournée de 11 h ou de 16 h. Juste avant, je relis la conversation : si la cliente a écrit entre-temps, rien ne part.',
+  departTournee: 'Votre réponse partira avec la tournée de 11 h ou de 19 h 30. Juste avant, je relis la conversation : si la cliente a écrit entre-temps, rien ne part.',
   repondreA: 'Répondre à',
   // L'heure où le service l'a lu (la base ne garde pas l'heure de réception Gmail).
   sonMessage: (quand: string) => `Son message lu ${quand}`,
   // Date Gmail du message inconnue : l'heure de lecture du service, dite « lu » (jamais présentée comme la date du message).
   sonMessageLu: (quand: string) => `Son message a été lu ${quand}.`,
   enAttente: 'Votre réponse part dans quelques minutes.',
-  enAttenteTournee: 'Votre réponse partira avec la tournée de 11 h ou de 16 h.',
+  enAttenteTournee: 'Votre réponse partira avec la tournée de 11 h ou de 19 h 30.',
   // Délai inconnu (page rechargée, lancement non confirmé) : aucun délai annoncé.
   enAttenteSansDelai: 'Votre réponse va partir. Vous pouvez encore l’annuler.',
   incertain: 'Je ne sais pas si votre réponse est partie : vérifiez dans Gmail, puis prévenez Simon avant de répondre de nouveau.',
@@ -2246,12 +2246,12 @@ export const GESTE = {
   lienAujourdhui: (n: number) => `${n} action${n > 1 ? 's' : ''} à confirmer`,
   retours: {
     confirme: { texte: 'C’est confirmé. Je m’en occupe dans les minutes qui suivent.', erreur: false },
-    confirme_attente: { texte: 'C’est confirmé. Je m’en occupe au prochain créneau, à 11 h 07 ou à 16 h 07 les jours ouvrés.', erreur: false },
+    confirme_attente: { texte: 'C’est confirmé. Je m’en occupe au prochain créneau, à 11 h les jours ouvrés ou à 19 h 30 du dimanche au vendredi.', erreur: false },
     refuse: { texte: 'Action refusée : rien n’est fait.', erreur: false },
     sans_objet: { texte: 'Action close : rien n’est fait.', erreur: false },
     verifie: { texte: 'C’est noté : la fiche est close, la suite est à vous.', erreur: false },
     constat: { texte: 'C’est noté. Je m’en occupe dans les minutes qui suivent.', erreur: false },
-    constat_attente: { texte: 'C’est noté. Je m’en occupe au prochain créneau, à 11 h 07 ou à 16 h 07 les jours ouvrés.', erreur: false },
+    constat_attente: { texte: 'C’est noté. Je m’en occupe au prochain créneau, à 11 h les jours ouvrés ou à 19 h 30 du dimanche au vendredi.', erreur: false },
     deja: { texte: 'Une autre personne s’en est déjà occupée : la fiche est à jour.', erreur: true },
     essai: { texte: 'Cette action est un essai : aucun clic n’est possible.', erreur: true },
     introuvable: { texte: 'Cette action n’existe plus.', erreur: true },
@@ -2276,7 +2276,7 @@ export const GESTE = {
     renvoi_deja_traite: { texte: 'Un renvoi a déjà été préparé pour cette commande, et il n’y en a qu’un par commande : rien n’est préparé.', erreur: true },
     renvoi_dossier_introuvable: { texte: 'Cette demande n’existe plus.', erreur: true },
     renvoi_note: { texte: 'C’est noté. Je relis le renvoi dans Shopify dans les minutes qui suivent.', erreur: false },
-    renvoi_note_attente: { texte: 'C’est noté. Je relis le renvoi dans Shopify au prochain créneau, à 11 h 07 ou à 16 h 07 les jours ouvrés.', erreur: false },
+    renvoi_note_attente: { texte: 'C’est noté. Je relis le renvoi dans Shopify au prochain créneau, à 11 h les jours ouvrés ou à 19 h 30 du dimanche au vendredi.', erreur: false },
     renvoi_main_numero: { texte: 'Ce numéro ne ressemble pas à un numéro de commande, par exemple #15999.', erreur: true },
     renvoi_main_meme_commande: { texte: 'C’est le numéro de la commande d’origine : donnez celui du renvoi.', erreur: true },
     renvoi_main_deja: { texte: 'Un numéro de renvoi est déjà noté sur cette fiche.', erreur: true },

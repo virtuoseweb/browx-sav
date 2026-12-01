@@ -583,7 +583,7 @@ export function suiviPermis(code: CodeSuiviRelu, s: SuiviRelu | null): { ok: tru
 }
 
 // Gardes temporelles de la décision rejouées à l'instant de l'envoi (revue du lot 3, 2026-11-16) : le routeur les juge à la décision, mais la ligne
-// peut partir des jours plus tard (message trop récent au passage de 16 h, puis lundi ; lectures en échec jusqu'à ENVOI_PERIME_JOURS). Mêmes seuils
+// peut partir des jours plus tard (message trop récent au passage de 19 h 30, puis le lendemain 11 h ; lectures en échec jusqu'à ENVOI_PERIME_JOURS). Mêmes seuils
 // et mêmes calculs que le routeur (core/route.ts, jobs/entree.ts), à l'instant `maintenant`. Rend le motif d'annulation, ou null.
 //  - T10 : au plus COMMANDE_EN_PREPARATION_MAX_JO jour ouvré depuis la création Shopify relue ; date absente ou illisible : annulation.
 //  - T11 à l'état 40 (état minimal relu) : moins de RECENT_N_JO jours ouvrés depuis la ShippingDate la plus récente relue ; sans date : annulation.

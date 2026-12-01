@@ -40,15 +40,18 @@ process.env.SAV_CLE_HACHAGE = 'cle-de-test-fictive-de-32-caracteres-au-moins'; /
 
 describe('passage planifié en doublon dans un même créneau (cron-job.org puis cron GitHub) : le second ne passe pas', () => {
   const debut = (iso: string): Date => new Date(iso);
-  // Mardi 10 novembre 2026, UTC+1 : 11 h 07 Paris = 10:07Z, 16 h 07 = 15:07Z.
+  // Mardi 10 novembre 2026, UTC+1 : 11 h 07 Paris = 10:07Z, 19 h 30 = 18:30Z.
   it('un passage planifié réussi du même créneau, le même jour (heure de Paris) : refus ; autre créneau, autre jour ou aucun : passage', () => {
     const maintenant = debut('2026-11-10T10:40:00Z');
     assert.equal(passageModule.creneauDejaPasse([debut('2026-11-10T10:07:00Z')], maintenant), true);
-    assert.equal(passageModule.creneauDejaPasse([debut('2026-11-10T15:07:00Z')], maintenant), false, 'le créneau de 16 h ne bloque pas celui de 11 h');
+    assert.equal(passageModule.creneauDejaPasse([debut('2026-11-10T18:30:00Z')], maintenant), false, 'le créneau de 19 h 30 ne bloque pas celui de 11 h');
     assert.equal(passageModule.creneauDejaPasse([debut('2026-11-09T10:07:00Z')], maintenant), false, 'la veille à la même heure');
     assert.equal(passageModule.creneauDejaPasse([], maintenant), false);
     assert.equal(passageModule.creneauDejaPasse([debut('2026-11-09T10:07:00Z'), debut('2026-11-10T10:07:00Z')], maintenant), true);
-    assert.equal(passageModule.creneauDejaPasse([debut('2026-11-10T15:07:00Z')], debut('2026-11-10T15:40:00Z')), true);
+    assert.equal(passageModule.creneauDejaPasse([debut('2026-11-10T18:30:00Z')], debut('2026-11-10T19:10:00Z')), true);
+    // Le dimanche 19 h 30 est un créneau comme les autres : un second passage planifié du même soir ne repasse pas.
+    assert.equal(passageModule.creneauDejaPasse([debut('2026-11-15T18:30:00Z')], debut('2026-11-15T18:50:00Z')), true);
+    assert.equal(passageModule.creneauDejaPasse([debut('2026-11-08T18:30:00Z')], debut('2026-11-15T18:50:00Z')), false, 'le dimanche précédent');
   });
 
   it('hors créneau (13 h 40 Paris), même jour : jamais « déjà passé » (le créneau nul ne ressemble à aucun autre)', () => {
@@ -67,16 +70,22 @@ describe('passage planifié en doublon dans un même créneau (cron-job.org puis
 
 describe('creneauParis : deux crons UTC par créneau, un seul retenu', () => {
   it('heure d\'été puis heure d\'hiver (25 octobre 2026)', () => {
-    // Vendredi 23 octobre, UTC+2 : 9 h 07 et 14 h 07 UTC passent.
+    // Vendredi 23 octobre, UTC+2 : 9 h 07 UTC (11 h) et 17 h 30 UTC (19 h 30) passent.
     assert.equal(creneauParis(new Date('2026-10-23T09:07:00Z')), '11h');
     assert.equal(creneauParis(new Date('2026-10-23T10:07:00Z')), null);
-    assert.equal(creneauParis(new Date('2026-10-23T14:07:00Z')), '16h');
-    assert.equal(creneauParis(new Date('2026-10-23T15:07:00Z')), null);
-    // Lundi 26 octobre, UTC+1 : 10 h 07 et 15 h 07 UTC passent.
+    assert.equal(creneauParis(new Date('2026-10-23T17:30:00Z')), '19h30');
+    assert.equal(creneauParis(new Date('2026-10-23T18:30:00Z')), null); // 20 h 30 Paris : exclu
+    // Lundi 26 octobre, UTC+1 : 10 h 07 UTC (11 h) et 18 h 30 UTC (19 h 30) passent.
     assert.equal(creneauParis(new Date('2026-10-26T09:07:00Z')), null);
     assert.equal(creneauParis(new Date('2026-10-26T10:07:00Z')), '11h');
-    assert.equal(creneauParis(new Date('2026-10-26T14:07:00Z')), null);
-    assert.equal(creneauParis(new Date('2026-10-26T15:07:00Z')), '16h');
+    assert.equal(creneauParis(new Date('2026-10-26T17:30:00Z')), null); // 18 h 30 Paris
+    assert.equal(creneauParis(new Date('2026-10-26T18:30:00Z')), '19h30');
+    // Dimanche 25 octobre (changement d'heure, 3 h devient 2 h) : le soir est à l'heure d'hiver, UTC+1.
+    assert.equal(creneauParis(new Date('2026-10-25T17:30:00Z')), null);
+    assert.equal(creneauParis(new Date('2026-10-25T18:30:00Z')), '19h30');
+    // Dimanche 18 octobre, UTC+2 : l'été, 17 h 30 UTC tombe à 19 h 30.
+    assert.equal(creneauParis(new Date('2026-10-18T17:30:00Z')), '19h30');
+    assert.equal(creneauParis(new Date('2026-10-18T18:30:00Z')), null);
   });
 
   it('heure d\'hiver puis heure d\'été (29 mars 2026)', () => {
@@ -84,13 +93,59 @@ describe('creneauParis : deux crons UTC par créneau, un seul retenu', () => {
     assert.equal(creneauParis(new Date('2026-03-27T09:07:00Z')), null);
     assert.equal(creneauParis(new Date('2026-03-30T09:07:00Z')), '11h');
     assert.equal(creneauParis(new Date('2026-03-30T10:07:00Z')), null);
-    assert.equal(creneauParis(new Date('2026-03-30T14:07:00Z')), '16h');
+    assert.equal(creneauParis(new Date('2026-03-30T17:30:00Z')), '19h30'); // lundi, UTC+2
+    assert.equal(creneauParis(new Date('2026-03-30T18:30:00Z')), null);
+    // Dimanche 29 mars (changement d'heure à 2 h) : le soir est à l'heure d'été, UTC+2.
+    assert.equal(creneauParis(new Date('2026-03-29T17:30:00Z')), '19h30');
+    assert.equal(creneauParis(new Date('2026-03-29T18:30:00Z')), null);
+    // Dimanche 22 mars, UTC+1 : l'hiver, 18 h 30 UTC tombe à 19 h 30.
+    assert.equal(creneauParis(new Date('2026-03-22T17:30:00Z')), null);
+    assert.equal(creneauParis(new Date('2026-03-22T18:30:00Z')), '19h30');
   });
 
-  it('du lundi au vendredi, jours fériés compris (R15 b)', () => {
-    assert.equal(creneauParis(new Date('2026-11-14T10:07:00Z')), null); // samedi
-    assert.equal(creneauParis(new Date('2026-11-15T15:07:00Z')), null); // dimanche
+  it('11 h du lundi au vendredi, 19 h 30 du lundi au vendredi et le dimanche, jamais le samedi ; jours fériés compris (R15 b) ; plus de 16 h', () => {
+    assert.equal(creneauParis(new Date('2026-11-14T10:07:00Z')), null); // samedi 11 h
+    assert.equal(creneauParis(new Date('2026-11-14T18:30:00Z')), null); // samedi 19 h 30
+    assert.equal(creneauParis(new Date('2026-11-15T10:07:00Z')), null); // dimanche 11 h : pas de créneau
+    assert.equal(creneauParis(new Date('2026-11-15T15:07:00Z')), null); // dimanche 16 h : pas de créneau
+    assert.equal(creneauParis(new Date('2026-11-15T18:30:00Z')), '19h30'); // dimanche 19 h 30
+    assert.equal(creneauParis(new Date('2026-11-10T15:07:00Z')), null); // mardi 16 h 07 : plus de passage
+    assert.equal(creneauParis(new Date('2026-11-10T18:30:00Z')), '19h30'); // mardi 19 h 30
     assert.equal(creneauParis(new Date('2026-11-11T10:07:00Z')), '11h'); // mercredi 11 novembre, férié
+    assert.equal(creneauParis(new Date('2026-11-11T18:30:00Z')), '19h30'); // le férié ne bloque pas le soir non plus
+  });
+
+  it('workflow passage.yml : deux crons, 11 h lundi à vendredi et 19 h 30 dimanche à vendredi ; un seul des deux crons UTC de chaque créneau est retenu, été comme hiver ; aucun cron à 16 h', () => {
+    const yml = readFileSync(new URL('../.github/workflows/passage.yml', import.meta.url), 'utf8');
+    const crons = [...yml.matchAll(/- cron: '([^']+)'/g)].map((m) => m[1]!);
+    assert.deepEqual(crons, ['7 9,10 * * 1-5', '30 17,18 * * 0-5']);
+    const instants = (jour: string, cron: string): Date[] => {
+      const [minute, heures] = cron.split(' ');
+      return heures!.split(',').map((h) => new Date(`${jour}T${h!.padStart(2, '0')}:${minute!.padStart(2, '0')}:00Z`));
+    };
+    const retenus = (jour: string, cron: string) => instants(jour, cron).map(creneauParis).filter((c) => c !== null);
+    // Mercredi d'été (UTC+2), mardi d'hiver (UTC+1).
+    for (const jour of ['2026-07-01', '2026-11-10']) {
+      assert.deepEqual(retenus(jour, crons[0]!), ['11h'], jour);
+      assert.deepEqual(retenus(jour, crons[1]!), ['19h30'], jour);
+    }
+    // Dimanche d'été et d'hiver : seul le soir ; le cron de 11 h ne couvre pas le dimanche (1-5) et 11 h n'y est de toute façon pas un créneau.
+    for (const jour of ['2026-07-05', '2026-11-15']) {
+      assert.deepEqual(retenus(jour, crons[1]!), ['19h30'], jour);
+      assert.deepEqual(retenus(jour, crons[0]!), [], jour);
+    }
+    // Samedi : aucun créneau, quel que soit le cron.
+    for (const c of crons) assert.deepEqual(retenus('2026-11-14', c), []);
+    assert.match(crons[0]!, /\* \* 1-5$/);
+    assert.match(crons[1]!, /\* \* 0-5$/);
+  });
+
+  it('créneau relu après le verrou : un planifié du soir qui attend jusqu\'à 20 h 30 ne passe pas, un lancement forcé n\'a pas de filtre', () => {
+    const avant = new Date('2026-11-10T19:45:00Z'); // 20 h 45 Paris
+    assert.equal(passageModule.creneauApresVerrou(true, '19h30', new Date('2026-11-10T19:10:00Z')), null); // 20 h 10 Paris : le créneau court jusqu'à 20 h 30 exclu
+    assert.equal(passageModule.creneauApresVerrou(true, '19h30', avant)?.code, 1);
+    assert.equal(passageModule.creneauApresVerrou(false, null, avant), null);
+    assert.equal(passageModule.creneauApresVerrou(true, '19h30', new Date('2026-11-10T18:45:00Z')), null); // 19 h 45 Paris : même créneau
   });
 });
 

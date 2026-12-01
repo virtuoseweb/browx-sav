@@ -67,7 +67,7 @@ async function jouer(h: BaseHarnais, m: Monde, ph: string, n: number, manque = f
   m.commandes.set(`#${n4}`, commande(`#${n4}`, c.p4.cliente));
   m.expeditions.push(expedition(`#${n4}`, 90, { expedieLe: new Date(Date.now() - 6 * JOUR_MS) }));
   repondre(m, c.p4, 'r', `Ma commande est la ${n4}.`, 'livre_non_recu', n4);
-  await p.passer(16);
+  await p.passer(19);
   // « Merci » isolés dans leur passage, après les envois des autres parcours (DISJONCTEUR-MERCI : un « merci » classé en preuve invalide ouvre le
   // disjoncteur global, ce qui reporterait les envois du même passage).
   repondre(m, c.p11, 'r', 'Merci beaucoup', 'sans_demande', null);
@@ -77,7 +77,7 @@ async function jouer(h: BaseHarnais, m: Monde, ph: string, n: number, manque = f
   // Une autre cliente écrit (sans commande, aucun ticket) : le rattachement fait courir cloreInactifs, seul chemin de clos_le par l'inactivité.
   const t = 'Bonjour, une question sur ma livraison, je n\'ai pas mon numéro sous la main.';
   poser(m, { fil: `${ph}c00000000099d`, cliente: `conv-${ph}-autre@exemple.test`, id: `c${ph}d`, texte: t, sortie: classement({ intention: 'suivi_colis', numero: null, passages: [t] }) });
-  await p.passer(16);
+  await p.passer(19);
   return { p, c };
 }
 
@@ -165,7 +165,7 @@ describe('parcours de conversation sur base jetable', { skip: locale ? false : '
       // P1b au défaut (revue de la vague 3) : réclamation F1 ouverte, la cliente répond ; reponse_reclamation_en_cours absent = coupé.
       repondre(m, p1b, 'r', 'Merci, avez-vous des nouvelles de mon colis ?', 'suivi_colis', null);
       repondre(m, v, 'r', 'Merci beaucoup', 'sans_demande', null);
-      await p.passer(16);
+      await p.passer(19);
       decisionsP1b = [...await h.sql`select id, route, route_aujourdhui, code_message, motif from decisions where fil_id = ${p1b.fil} order by id`];
       envoisP1b = (await envoisDu(h, p1b.fil)).map((y) => y.code_message);
       brouillonsP1b = m.journalAppels.filter((a) => a.outil === 'brouillon').map((a) => a.objet);
@@ -178,7 +178,7 @@ describe('parcours de conversation sur base jetable', { skip: locale ? false : '
       for (let i = 0; i < 2; i++) {
         await h.horloge.avancer(7 * JOUR_MS);
         await p.passer(11);
-        await p.passer(16);
+        await p.passer(19);
       }
       envoisT6 = (await envoisDu(h, t6.fil)).map((x) => [x.code_message, x.statut]);
       const [d] = await h.sql`select dossier_id from dossiers_fils where fil_id = ${t6.fil}`;
@@ -232,7 +232,7 @@ describe('parcours de conversation sur base jetable', { skip: locale ? false : '
       // l'IA est coupée par son réglage, la pièce demandée est rattachée sans lecture (core/route.ts R2.2), comme avant G4.
       await regler(h, { lecture_pieces_active: 'non' });
       repondre(a.p.m, a.c.p4, 'a', 'Voici l\'attestation de non-réception signée.', 'livre_non_recu', null, true);
-      await a.p.passer(16);
+      await a.p.passer(19);
     });
     it('I : invariants de chaque passage (jamais deux réponses, réservation avant chaque appel, aucun appel dehors)', () => {
       assert.deepEqual(a.p.manquements, []);
@@ -363,10 +363,10 @@ describe('parcours de conversation sur base jetable', { skip: locale ? false : '
       q2 = { ...cas('b2', '0273', n2, 'livre_non_recu', t2), cliente: q.cliente, commande: commande(`#${n2}`, q.cliente) };
       m.expeditions.push(expedition(`#${n2}`, 90, { expedieLe: new Date(Date.now() - 6 * JOUR_MS) }));
       poser(m, q2);
-      await p.passer(16); // l'exécuteur envoie la T27 de c, après la décision de la réponse de r
+      await p.passer(19); // l'exécuteur envoie la T27 de c, après la décision de la réponse de r
       await h.horloge.avancer(7 * JOUR_MS);
       await p.passer(11);
-      await p.passer(16);
+      await p.passer(19);
       // État final (§7, P4 T6 sans réponse) : la conversation est close après la seconde échéance ; à J+31, une autre cliente écrit (cloreInactifs).
       const [dc] = await h.sql`select dossier_id from dossiers_fils where fil_id = ${c.fil}`;
       conversationC = { ...(await h.sql`select etape, attente_de, echeance_le from conversations where dossier_id = ${dc!.dossier_id}`)[0] };
@@ -418,7 +418,7 @@ describe('parcours de conversation sur base jetable', { skip: locale ? false : '
       planifiees = [...await h.sql`select code_message, statut from envois where fil_id = ${c.fil} order by id`].map((x) => [x.code_message, x.statut]);
       assert.deepEqual((await regler(h, { echeances_actives: 'non' })).manquantes, []);
       coupe = (await h.sql`select valeur from parametres where cle = 'echeances_actives'`)[0]?.valeur;
-      await p.passer(16);
+      await p.passer(19);
       await regler(h, { echeances_actives: 'oui' });
     });
     it('T27 planifiée puis échéances coupées : aucun envoi de T27, ligne annulée, exception à traiter, invariants tenus', async () => {
@@ -463,11 +463,11 @@ describe('parcours de conversation sur base jetable', { skip: locale ? false : '
         valideesAvant = [...await codesValides(h.db)];
         await couper();
         valideesApres = [...await codesValides(h.db)];
-        await p.passer(16);
+        await p.passer(19);
         apresUnPassage = [...await h.sql`select code_message, statut from envois where fil_id = ${c.fil} order by id`].map((x) => [x.code_message, x.statut]);
         motifsApresUn = (await photo(h)).aTraiter.filter((t) => t.filId === c.fil).map((t) => t.motif);
         await h.horloge.avancer(JOUR_MS);
-        await p.passer(16);
+        await p.passer(19);
         // Remise en état pour les blocs suivants.
         await regler(h, { relance_cliente: 'auto' });
         await validerTexteEnVigueur(h.db, { auteur: 'equipe@exemple.test', code: 'T27', attendue: empreinteModele(lireMd(fichierDuModele('T27'))) });
@@ -506,15 +506,15 @@ describe('parcours de conversation sur base jetable', { skip: locale ? false : '
       m.commandes.set('#28290', commande('#28290', c.cliente));
       m.expeditions.push(expedition('#28290', 90, { expedieLe: new Date(Date.now() - 6 * JOUR_MS) }));
       repondre(m, c, 'r', 'Ma commande est la 28290.', 'livre_non_recu', '28290');
-      await p.passer(16); // T7 sur la réponse
+      await p.passer(19); // T7 sur la réponse
       await validerTexteEnVigueur(h.db, { auteur: 'equipe@exemple.test', code: 'T24', attendue: empreinteModele(lireMd(fichierDuModele('T24'))) });
       await h.horloge.avancer(7 * JOUR_MS);
       await p.passer(11);
-      await p.passer(16);
+      await p.passer(19);
       apresT24 = [...await envoisDu(h, c.fil)].map((x) => [x.code_message, x.statut]);
       await h.horloge.avancer(7 * JOUR_MS);
       await p.passer(11);
-      await p.passer(16);
+      await p.passer(19);
       const [d] = await h.sql`select dossier_id from dossiers_fils where fil_id = ${c.fil}`;
       conversation = { ...(await h.sql`select etape, attente_de, echeance_le from conversations where dossier_id = ${d!.dossier_id}`)[0] };
     });
@@ -570,10 +570,10 @@ describe('parcours de conversation sur base jetable', { skip: locale ? false : '
     await validerTexteEnVigueur(h.db, { auteur: 'equipe@exemple.test', code: 'T24', attendue: empreinteModele(lireMd(fichierDuModele('T24'))) });
     await h.horloge.avancer(7 * JOUR_MS);
     await p.passer(11);
-    await p.passer(16);
+    await p.passer(19);
     await h.horloge.avancer(7 * JOUR_MS);
     await p.passer(11);
-    await p.passer(16);
+    await p.passer(19);
     assert.deepEqual((await envoisDu(h, c.fil)).map((x) => [x.code_message, x.statut]), [['T4', 'envoye'], ['T24', 'envoye']]);
     // Fin attendue (§7) : sans réponse après T24, la demande revient à l'équipe (garde de fin d'attente), une ligne à traiter sur le fil.
     const [d] = await h.sql`select dossier_id from dossiers_fils where fil_id = ${c.fil}`;
@@ -619,7 +619,7 @@ describe('parcours de conversation sur base jetable', { skip: locale ? false : '
     assert.deepEqual(m.violations, [], 'la panne n\'est pas un appel non permis');
     // Reprise : la panne est levée, les trois fils sont lus une fois, rien n'est doublé.
     m.pannes.delete(b.fil);
-    await p.passer(16);
+    await p.passer(19);
     const repris = await comptes();
     for (const c of [a, b]) assert.deepEqual((await envoisDu(h, c.fil)).map((x) => x.code_message), ['T2'], `une seule réponse sur ${c.fil}`);
     assert.deepEqual((await envoisDu(h, q.fil)).map((x) => x.code_message), ['BASE'], 'la question produit reçoit la réponse tirée de la base, jamais T15 en plus');
@@ -627,8 +627,8 @@ describe('parcours de conversation sur base jetable', { skip: locale ? false : '
     assert.deepEqual(m.tickets.map((t) => t.commande).sort(), [a.commande!.numero, b.commande!.numero].sort(), 'un seul ticket F1 par commande');
     assert.deepEqual(repris, { decisions: 3, envois: 3, tickets: 2 }, 'aucune étape perdue : une décision, une réponse par message, un ticket par colis immobile');
     assert.notEqual(await curseur(), avant, 'le curseur avance à la reprise');
-    // Rapport du jour, à 17 h 45 à Paris (16 h 45 UTC en novembre) : comptes seulement, la BASE nommée.
-    await h.horloge.aller(new Date('2028-11-07T16:45:00Z'));
+    // Rapport du jour, à 20 h 15 à Paris (19 h 15 UTC en novembre) : comptes seulement, la BASE nommée.
+    await h.horloge.aller(new Date('2028-11-07T19:15:00Z'));
     const r = await rapportDuJour(h);
     verifierSansDonneeClient(r.texte);
     assert.match(r.texte, /Réponse tirée de la base/);
@@ -637,7 +637,7 @@ describe('parcours de conversation sur base jetable', { skip: locale ? false : '
     // La semaine : un passage par jour ouvré, aucune entrée neuve ; rien n'est écrit de plus (aucune relance, aucun doublon).
     for (let i = 0; i < 3; i++) {
       await p.passer(11);
-      await p.passer(16);
+      await p.passer(19);
     }
     assert.deepEqual(await comptes(), repris, 'la semaine ne fait rien de plus');
     assert.equal(m.envoyes.length, 3);
@@ -712,7 +712,7 @@ describe('parcours de conversation sur base jetable', { skip: locale ? false : '
         fils = [...m.fils.keys()].filter((f) => f.startsWith(`${ph}c`) || f.startsWith(`${ph}b`));
         const lignes = async () => (await h.sql`select code_message, statut, detail from envois where fil_id = any(${fils}) order by id`).map((x) => [x.code_message, x.statut, x.detail]);
         planifiees = await lignes();
-        await p.passer(16);
+        await p.passer(19);
         apres = await lignes();
         aTraiter = (await photo(h)).aTraiter.filter((x) => fils.includes(x.filId)).map((x) => x.motif);
         decisionsSecondeReponse = (await h.sql`select route, motif from decisions where fil_id = ${`${ph}cb000000000660`} order by id`).map((x) => [x.route, x.motif]);

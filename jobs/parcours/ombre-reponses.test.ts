@@ -110,7 +110,7 @@ describe('positions de réponse : version du passage, T66 au passage et à l\'om
       demande(m, fil, 'ombre-ref@exemple.test', '29601');
       await p.passer(11);
       suite(m, fil);
-      await p.passer(16);
+      await p.passer(19);
       assert.deepEqual(p.manquements, []);
       decisions = (await h.sql`select route_aujourdhui, code_message, motif from decisions where fil_id = ${fil} order by id`).map((x) => [x.route_aujourdhui, x.code_message, x.motif]);
       envois = (await h.sql`select code_message, statut from envois where fil_id = ${fil} order by id`).map((x) => [x.code_message, x.statut]);
@@ -215,7 +215,7 @@ describe('positions de réponse : version du passage, T66 au passage et à l\'om
       const premier = m.fils.get(fil)!.messages[0]!;
       m.ecrireMessage(fil, { ...premier, id: `${fil}m2`, date: Date.now(), texte, entetes: { ...premier.entetes, 'message-id': `<${fil}m2@exemple.test>` } });
       actif = true;
-      await p.passer(16);
+      await p.passer(19);
       decisions = (await h.sql`select code_message, motif from decisions where fil_id = ${fil} order by id`).map((x) => [x.code_message, x.motif]);
     });
     it('T2, puis la réponse sur la réclamation sort en divergence_numero_ab (la réclamation du n° du texte est lue)', () => {
@@ -283,7 +283,7 @@ describe('positions de réponse : version du passage, T66 au passage et à l\'om
       demande(m1, 'e0c10000000000c1', 'ombre-ferme-ref@exemple.test', '29603');
       await p.passer(11);
       suite(m1, 'e0c10000000000c1');
-      await p.passer(16);
+      await p.passer(19);
       passage = lignes(await h.sql`select code_message, motif, route_aujourdhui from decisions where fil_id = 'e0c10000000000c1' order by id`);
       // L'ombre, mêmes positions fermées, fil repris par l'équipe.
       await remettreAZero(h);

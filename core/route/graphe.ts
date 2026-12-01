@@ -649,7 +649,7 @@ export const GRAPHE: readonly Etape[] = [
     noeuds: [
       { id: 'seconde-demande', condition: 'Après T9 : jamais T4, T6, T7 ni T16', sorties: [x('seconde_demande', 'C11, §5.3 T9')], gardeFou: 'idempotence' },
       { id: 't1-ferie', condition: 'T1 un jour non ouvré : report', sorties: [rien('t1_report_jour_non_ouvre', '§5.3 T1, C2 (Brow.X, 2026-11-10, point 14)')], gardeFou: 'fenetre' },
-      { id: 't1-brouillon-16h', condition: 'Brouillon T1 au passage de 16 h', sorties: [x('brouillon_t1_a_16h', '§4 bis.2 point 3, §5.3 T1')], gardeFou: 'fenetre' },
+      { id: 't1-brouillon-16h', condition: 'Brouillon T1 au passage de 19 h 30', sorties: [x('brouillon_t1_a_16h', '§4 bis.2 point 3, §5.3 T1')], gardeFou: 'fenetre' },
       { id: 't1-brouillon-hors-11h', condition: 'Brouillon T1 hors du passage de 11 h', sorties: [x('brouillon_t1_hors_11h', '§4 bis.2 point 3, §5.3 T1')], gardeFou: 'fenetre' },
       {
         id: 't1-enlevement',

@@ -5,8 +5,8 @@ Mis à jour le 21 novembre 2026. Il décrit l’application telle qu’elle est 
 
 ## 1. Ce que fait le service
 
-Deux fois par jour ouvré, à 11 h et à 16 h, le service lit les nouveaux e-mails de la boîte SAV.
-On appelle ces deux moments la tournée.
+Le service lit les nouveaux e-mails de la boîte SAV à 11 h du lundi au vendredi, et à 19 h 30 du dimanche au vendredi (heure de Paris ; décision de Brow.X du 30 novembre 2026).
+Le samedi, il ne passe pas. On appelle ces moments la tournée.
 Pour chaque e-mail, il comprend le sujet : suivi de colis, rétractation, erreur de produit, livré non reçu, et les autres.
 Il vérifie la commande dans Shopify et le colis chez Futurlog.
 
@@ -41,7 +41,7 @@ Cliquez dessus pour la lire en entier, voir chaque sujet, et mettre le service e
 
 | Ce que vous lisez | Ce que ça veut dire |
 |---|---|
-| Je trie, vos réponses partent | Le service lit et trie. Il ne répond pas seul. Vos réponses partent dans quelques minutes, ou avec la tournée de 11 h ou de 16 h. L’écran dit laquelle. |
+| Je trie, vos réponses partent | Le service lit et trie. Il ne répond pas seul. Vos réponses partent dans quelques minutes, ou avec la tournée de 11 h ou de 19 h 30. L’écran dit laquelle. |
 | Je trie, rien ne part | Rien ne part, ni de lui ni de vous. Simon doit ouvrir vos envois. |
 | Je prépare des réponses d’essai | Il écrit des brouillons dans Gmail, adressés à la boîte SAV. Ils ne partent jamais vers la cliente. |
 | Je réponds aux demandes simples | Il répond seul au suivi de colis, ou aux sujets que Simon a ouverts. Il vous laisse les autres demandes. |
@@ -75,7 +75,7 @@ Si rien ne vous attend : « Rien ne vous attend. Je vous préviens ici dès qu�
 ### Le journal du jour
 
 Sous « Depuis 24 h », le lien « Voir le journal du jour : tout ce que le service a fait » ouvre le journal.
-Le journal reprend les lignes du rapport du soir, mais sur une journée, de minuit à minuit. Le rapport du soir, quand son envoi est ouvert, couvre de 17 h 45 la veille à 17 h 45 : pour retrouver ses lignes, ouvrez la veille et aujourd’hui.
+Le journal reprend les lignes du rapport du soir, mais sur une journée, de minuit à minuit. Le rapport du soir, quand son envoi est ouvert, couvre de 20 h 15 la veille à 20 h 15 (du lundi au vendredi) : pour retrouver ses lignes, ouvrez la veille et aujourd’hui.
 
 - **À faire par l’équipe** : aujourd’hui seulement, les remboursements à valider et ceux validés, à faire dans Shopify, avec l’ancienneté du plus ancien ; les adresses à saisir dans Shopify (« Adresses à saisir dans Shopify : N, la plus ancienne depuis… », quand le service a décidé seul un changement d’adresse que seule une personne peut saisir) ; les réclamations Futurlog à valider ; puis les demandes laissées à l’équipe ce jour-là, comptées une fois par demande ; enfin « Modèle prêt, valeur à renseigner », par réponse type : en simulation, le service aurait choisi une réponse dont une valeur reste à écrire dans Réponses types.
 - **Ce que le service a fait seul** (ou « aurait fait ») : les fiches de remboursement préparées, validées, refusées et faites dans Shopify par l’équipe, et celles préparées en essai ; les réponses par réponse type, les réclamations Futurlog, les réponses prévues puis annulées, les brouillons posés dans Gmail, les demandes closes, les messages classés sans réponse et les e-mails ignorés.
@@ -198,7 +198,7 @@ Rien n’est écrit à votre place dans « Votre réponse » tant que vous ne cl
 2. Écrivez dans « Votre réponse ». La signature « Belle journée à vous, L’équipe Brow.X Professionnel ✨ » est déjà écrite en bas. Vous pouvez la modifier dans ce message. La changer pour toutes les réponses, c’est Simon.
 3. Cliquez « Envoyer ».
 
-Une notification dit : « Envoi en cours, il part dans quelques minutes. » Ou : « Envoi en cours. Il partira avec la tournée de 11 h ou de 16 h. »
+Une notification dit : « Envoi en cours, il part dans quelques minutes. » Ou : « Envoi en cours. Il partira avec la tournée de 11 h ou de 19 h 30. »
 **Annuler** est possible tant que la réponse n’a pas commencé à partir, dans le bloc « Répondre » ou dans la notification.
 Si la page est restée ouverte longtemps, rechargez-la : un « Annuler » encore affiché peut répondre « Trop tard ».
 
@@ -238,7 +238,7 @@ Ne pas valider ne fait rien partir : la demande reste à vous.
 Le service peut préparer trois actions : annuler une commande, faire changer l’adresse de livraison par Futurlog, et renvoyer des articles gratuitement. Réglée « À confirmer », une action ne se fait qu’après votre clic, sur la page « À confirmer » (entrée du menu, lien « … action(s) à confirmer » sur Aujourd’hui, bloc « Actions » de la page d’une demande).
 **Pour l’instant, aucune action ne vous est demandée** : le service n’en prépare qu’en essai, sous « Actions préparées en essai », sans aucun bouton. Simon vous dira quand les vraies arriveront.
 
-Une fiche dit la commande et l’action en titre, pourquoi, « Ce que je vais faire » étape par étape, puis la réponse qui partira à la cliente (repliée : « Réponse prête : voir la réponse »). Pour un changement d’adresse : changez d’abord l’adresse dans Shopify (« Ouvrir la commande dans Shopify »), cochez « Je confirme : la nouvelle adresse est enregistrée dans Shopify », puis **C’est fait dans Shopify**. Le service relit l’adresse, demande le changement à Futurlog dans les minutes qui suivent (ou au prochain créneau, à 11 h 07 ou à 16 h 07 les jours ouvrés), puis attend sa réponse.
+Une fiche dit la commande et l’action en titre, pourquoi, « Ce que je vais faire » étape par étape, puis la réponse qui partira à la cliente (repliée : « Réponse prête : voir la réponse »). Pour un changement d’adresse : changez d’abord l’adresse dans Shopify (« Ouvrir la commande dans Shopify »), cochez « Je confirme : la nouvelle adresse est enregistrée dans Shopify », puis **C’est fait dans Shopify**. Le service relit l’adresse, demande le changement à Futurlog dans les minutes qui suivent (ou au prochain créneau, à 11 h du lundi au vendredi ou à 19 h 30 du dimanche au vendredi), puis attend sa réponse.
 Quand Futurlog répond, dites-le sur la fiche. Pour un changement d’adresse, **Futurlog a fait le changement** : la réponse à la cliente cite le transporteur, que le service ne connaît pas avant la remise du colis ; la fiche dit « La réponse à la cliente partira dès que le colis porte un transporteur connu », et elle part seule à ce moment-là si vos envois depuis l’application sont ouverts (sinon la demande vous revient). Pour répondre vous-même, cliquez plutôt **Je reprends la main**. Si Futurlog dit que c’est trop tard : **Futurlog dit que c’est trop tard** (la fiche vous dit de remettre l’ancienne adresse dans Shopify).
 Pour un renvoi, c’est en général vous qui le lancez, depuis la page de la demande, bloc « Renvoyer des articles » (visible seulement quand le renvoi n’est pas coupé dans Réglages) : choisissez ce que Futurlog a dit (« Futurlog reconnaît l’erreur de préparation », et « Futurlog confirme la perte du colis » si Simon l’a ouvert), donnez la référence et la quantité de chaque article (cinq au plus), cochez la confirmation, puis **Préparer le renvoi**. En « À confirmer », la fiche attend votre **Créer le renvoi** ; en « Automatique », le service le crée seul à la tournée suivante, dans ses limites (nombre et valeur par jour, renvois de la même cliente sur 90 jours, ceux que vous avez créés dans Shopify compris), sinon la fiche attend votre clic. Le renvoi part à l’adresse de la commande d’origine, un seul par commande. Tant que Simon n’a pas fait le premier essai, la fiche vous demande de créer le renvoi dans Shopify à 0 € (même cliente, mêmes articles) et d’écrire son numéro, puis **C’est créé dans Shopify** : le service le relit avant d’écrire à la cliente ; s’il ne correspond pas, la fiche vous redemande le numéro ; un numéro déjà noté pour une autre commande est refusé. La cliente reçoit le numéro du renvoi, puis le lien de suivi dès que Futurlog l’expédie ; si Futurlog ne l’a pas expédié deux jours ouvrés après, la fiche vous le dit.
 Si Simon a ouvert le « constat lu » de Futurlog, le service peut lui-même préparer le renvoi (ou faire le constat d’une adresse modifiée) quand Futurlog écrit une des phrases relevées ; si Simon a ouvert le renvoi sans photo, une cliente dont un article manque, prouvé par les lignes de Futurlog, reçoit un renvoi préparé par le service puis un e-mail qui annonce l’envoi. Les deux sont fermés aujourd’hui. Quand le service ne peut pas préparer l’action (position coupée entre-temps, trop d’articles, fiche déjà ouverte), la demande vous revient avec une phrase qui le dit (« Annulation impossible à préparer : à vous de répondre à la cliente », « Changement d’adresse impossible à préparer : à vous de répondre à la cliente », ou, pour un article manquant, « Article manquant prouvé, renvoi coupé : à vous de répondre à la cliente »). Quand un changement d’adresse décidé par le service doit encore être saisi dans Shopify, la demande vous revient (« Adresse à saisir dans Shopify : la cliente attend ») et le Journal du jour la compte.
@@ -287,7 +287,7 @@ L’application le voit en deux temps.
 - sur Aujourd’hui, la demande reste listée avec « Vous avez répondu dans Gmail ».
   Si une seule décision vous attend, « C’est réglé » est sur la ligne. Sinon, le bouton reste « Lire et répondre ».
 
-**À la tournée suivante (11 h ou 16 h) :**
+**À la tournée suivante (11 h, ou 19 h 30 du dimanche au vendredi) :**
 - le service voit votre réponse. La demande quitte « À vous de répondre » pour « En attente de la cliente » (ou « Traitées par le service » quand il avait choisi une réponse type).
   Elle disparaît d’Aujourd’hui toute seule : vous n’avez rien à cliquer ;
 - sous le titre de la demande, une ligne dit « Vous avez répondu dans Gmail … : le service ne reprend pas cette conversation » ;
@@ -416,7 +416,7 @@ Cliquez la ligne voulue pour l’ouvrir.
 - **En haut** : ce qui part sans votre clic aujourd’hui, en une phrase, et ce qui attend votre clic. Un trait noir à gauche marque ce qui part seul ; la légende ne s’affiche que s’il y en a.
 - **Réponses aux clientes** : chaque sujet (J’observe, Je prépare pour essai, Je réponds seule), avec une phrase qui dit ce que le service fait pour ce sujet. En dernier, la réponse tirée de ce que le service sait, réglée comme une action (voir plus bas) : elle suit la pause du sujet « Question produit ».
   - **Mettre en pause** (bouton rouge) : plus rien ne part, ni les réponses du service ni les vôtres. L’application demande de confirmer. Seul Simon peut relancer.
-- **Vos envois depuis l’application** : « Ouverts », « Coupés », ou « En pause » quand le service est en pause. Ouverts, la rangée dit quand vos réponses partent (dans quelques minutes, ou avec la tournée de 11 h ou de 16 h).
+- **Vos envois depuis l’application** : « Ouverts », « Coupés », ou « En pause » quand le service est en pause. Ouverts, la rangée dit quand vos réponses partent (dans quelques minutes, ou avec la tournée de 11 h ou de 19 h 30).
   - **Couper** : vos prochaines réponses ne partent plus. Celles déjà en attente restent en attente. Seul Simon peut rouvrir.
 - **Demander à l’agent** : « Ouvert » ou « Coupé ». La page dit combien de questions vous avez posées aujourd’hui, et combien l’équipe en a posé.
   - **Couper** : l’agent ne répond plus. Seul Simon peut le rouvrir.

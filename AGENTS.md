@@ -14,7 +14,7 @@ Décisions prises par délégation (H9, H10 : registre des 71 modèles, valeurs 
 
 ## Périmètre actuel
 
-Service construit et en ombre (passage planifié `.github/workflows/passage.yml`, envoi automatique coupé), application de pilotage
+Service construit et en ombre (passage planifié `.github/workflows/passage.yml` : 11 h du lundi au vendredi et 19 h 30 du dimanche au vendredi, heure de Paris, décision de Brow.X du 2026-11-30 ; envoi automatique coupé), application de pilotage
 Next dans `application/` (non déployée tant que Simon n'a pas créé le projet Vercel), runbook `docs/exploitation.md`. État et suites :
 `tasks/todo.md`. Pas de stub ; toute règle de routage nouvelle passe d'abord par l'ombre.
 

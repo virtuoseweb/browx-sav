@@ -54,7 +54,7 @@ describe('parcours du premier clic sur base jetable', { skip: locale ? false : '
       await p.passer(11);
       etapes.f6 = (await gesteDe('#19018')).map((g) => `${g.etat}:${g.etape}:${g.confirme_par ?? '-'}`);
       etatFuturlog(p.m, '#19018', 6);
-      await p.passer(16);
+      await p.passer(19);
       etapes.etat6 = (await gesteDe('#19018')).map((g) => `${g.etat}:${g.etape}:${g.confirme_par ?? '-'}`);
       await p.passer(11);
       etapes.second = (await gesteDe('#19018')).map((g) => `${g.etat}:${g.etape}:${g.confirme_par ?? '-'}`);
@@ -97,7 +97,7 @@ describe('parcours du premier clic sur base jetable', { skip: locale ? false : '
       etapes.clic = await H.cliquer(h, p.m, 'confirmerAction', { id: String(g!.id), confirme: 'oui', retour: '/remboursements' });
       await p.dispatchs();
       etatFuturlog(p.m, '#19017', 6);
-      await p.passer(16);
+      await p.passer(19);
       etapes.etat6 = { g: (await gesteDe('#19017')).map((x) => `${x.etat}:${x.etape ?? '-'}:${x.detail ?? '-'}`), f: await fichesDe('#19017') };
       await p.passer(11);
       etapes.second = { g: (await gesteDe('#19017')).map((x) => `${x.etat}:${x.etape ?? '-'}:${x.detail ?? '-'}`), f: await fichesDe('#19017') };

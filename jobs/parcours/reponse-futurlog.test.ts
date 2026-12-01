@@ -72,7 +72,7 @@ describe('parcours de la réponse de Futurlog sur base jetable', { skip: locale 
       c.ticket = t.ticket_futurlog as string;
       if (accuse(c.cle)) mailFuturlog(p.m, c.mailFil, `z${ph}${c.numero}a`, c.ticket, null);
     }
-    await p.passer(16);
+    await p.passer(19);
     for (const c of courses) mailFuturlog(p.m, c.mailFil, `z${ph}${c.numero}b`, c.ticket, texteDe(c.cle));
     await p.passer(11);
     return courses;

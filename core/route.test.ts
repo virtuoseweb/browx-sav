@@ -5,13 +5,18 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import {
+  creneauDeLInstant,
+  dateEnvoi,
+  envoiPermis,
   estJourOuvre,
   instantParis,
   joursFeries,
   paques,
   partiesParis,
   premierPassageApres,
+  passagesDuJour,
   prochainEnvoi,
+  prochainPassage,
 } from './route/calendrier.ts';
 import { langueDetectee, langueHorsListe, lire, MOTS_DETECTEUR, preuveDemandeRetour } from './route/lexiques.ts';
 import { AVANT_ADMIS, AVANT_REFUSE, codesPostaux, numeroSeul, numerosLarges, numerosStricts, referencesTemporelles, SUITE_ADMISE } from './route/numero.ts';
@@ -73,7 +78,7 @@ const DEFAUTS = {
 // Clés de `donnees` qui n'ont aucun effet sur le routeur, avec la raison.
 const CLES_SANS_EFFET: Record<string, string> = {
   brouillonPersonnalise: 'R11 d : l\'appariement du brouillon se fait en amont du routeur (état du fil déjà rendu)',
-  passage16hAbsent: 'R15 d : alerte de battement de cœur, hors routeur',
+  passageSoirAbsent: 'R15 d : alerte de battement de cœur, hors routeur',
 };
 
 // Réponse d'écriture Futurlog -> issue (spec §6 : succès = pas d'objet Error ET identifiant de ticket).
@@ -138,7 +143,7 @@ export function construireEntree(sc: Scenario, ann: Annotation): Construit {
   const heureEnvoi = prendre<string>('heureEnvoi');
   const passage = prendre<string>('passage');
   if (heureEnvoi) maintenant = `2026-11-10T${heureEnvoi}:00+01:00`;
-  if (passage === '16h') maintenant = '2026-11-10T16:00:00+01:00';
+  if (passage === '19h30') maintenant = '2026-11-10T19:30:00+01:00';
   if (recueLe) maintenant = premierPassageApres(new Date(recueLe)).toISOString();
   const ageMin = prendre<number>('ageMessageMinutes');
   const recue = recueLe
@@ -252,7 +257,7 @@ export function construireEntree(sc: Scenario, ann: Annotation): Construit {
   const contexte: Entree['contexte'] = {
     maintenant,
     mode: modeBrouillon === 'b' || mode === 'b' || modeEnvoi === 'b' ? 'b' : 'a',
-    passage: passage === '16h' ? '16h' : passage === '11h' ? '11h' : null,
+    passage: passage === '19h30' ? '19h30' : passage === '11h' ? '11h' : null,
     fermetureDeclaree: prendre<boolean>('fermetureDeclaree') ?? false,
     rangDansPassage: prendre<number>('rangDansPassage') ?? null,
     plafondParPassage: null,
@@ -370,7 +375,7 @@ function entreeDe(id: string): Construit {
 // ---------------------------------------------------------------------------------------------------------
 // Contrat de comparaison
 // ---------------------------------------------------------------------------------------------------------
-const PASSAGE_SUIVANT_R155 = '2026-11-10T16:00:00+01:00'; // le passage de 16 h du même jour (le message a 10 minutes à 11 h)
+const PASSAGE_SUIVANT_R155 = '2026-11-10T19:30:00+01:00'; // le passage de 19 h 30 du même jour (le message a 10 minutes à 11 h)
 
 // Route du jour : la route attendue, sauf CLOS (R12 d : aucune_action, exception aujourd'hui). aucun code n'est fermé en dur depuis la décision G1 (lot V4 : seuls T19 à T22, par `brouillons_ouverts`)
 // (2026-11-16) : T2, T4, T9 n'ont plus de route du jour à part dans les scénarios.
@@ -652,18 +657,21 @@ describe('calendrier : fuseau de Paris, jours fériés, passages', () => {
   });
 
   it('prochain envoi : message trop récent, week-end ; le férié ne bloque plus (D14), sauf pour T1', () => {
-    const recuLe = new Date('2026-11-10T15:50:00Z'); // mardi 16 h 50
-    assert.equal(prochainEnvoi(new Date('2026-11-10T16:00:00Z'), recuLe).toISOString(), '2026-11-11T10:00:00.000Z'); // mer. férié -> mer. 11 h (D14)
-    assert.equal(prochainEnvoi(new Date('2026-11-10T16:00:00Z'), recuLe, true).toISOString(), '2026-11-12T10:00:00.000Z'); // T1 : jour ouvré exigé -> jeu. 11 h
-    const vendredi = new Date('2026-11-13T15:55:00Z'); // vendredi 16 h 55
-    assert.equal(prochainEnvoi(new Date('2026-11-13T16:00:00Z'), vendredi).toISOString(), '2026-11-16T10:00:00.000Z'); // lundi 11 h
+    const recuLe = new Date('2026-11-10T18:20:00Z'); // mardi 19 h 20
+    assert.equal(prochainEnvoi(new Date('2026-11-10T18:25:00Z'), recuLe).toISOString(), '2026-11-11T10:00:00.000Z'); // mer. férié -> mer. 11 h (D14)
+    assert.equal(prochainEnvoi(new Date('2026-11-10T18:25:00Z'), recuLe, true).toISOString(), '2026-11-12T10:00:00.000Z'); // T1 : jour ouvré exigé -> jeu. 11 h
+    const vendredi = new Date('2026-11-13T18:20:00Z'); // vendredi 19 h 20
+    assert.equal(prochainEnvoi(new Date('2026-11-13T18:25:00Z'), vendredi).toISOString(), '2026-11-15T18:30:00.000Z'); // samedi : rien, dimanche 19 h 30 (Brow.X, 2026-11-30)
+    assert.equal(prochainEnvoi(new Date('2026-11-13T18:25:00Z'), vendredi, true).toISOString(), '2026-11-16T10:00:00.000Z'); // T1 : jamais un dimanche -> lundi 11 h
     const ancien = new Date('2026-11-10T08:00:00Z');
     assert.equal(prochainEnvoi(new Date('2026-11-10T10:00:00Z'), ancien).toISOString(), '2026-11-10T10:00:00.000Z'); // 11 h : tout de suite
   });
 
   it('premier passage qui suit un instant', () => {
     assert.equal(premierPassageApres(new Date('2026-11-10T09:00:00Z')).toISOString(), '2026-11-10T10:00:00.000Z');
-    assert.equal(premierPassageApres(new Date('2026-11-10T10:00:01Z')).toISOString(), '2026-11-10T15:00:00.000Z');
+    assert.equal(premierPassageApres(new Date('2026-11-10T10:00:01Z')).toISOString(), '2026-11-10T18:30:00.000Z'); // 19 h 30 le même jour (plus de 16 h)
+    assert.equal(premierPassageApres(new Date('2026-11-13T18:30:01Z')).toISOString(), '2026-11-15T18:30:00.000Z'); // vendredi soir : le dimanche 19 h 30, rien le samedi
+    assert.equal(premierPassageApres(new Date('2026-11-15T18:30:01Z')).toISOString(), '2026-11-16T10:00:00.000Z'); // dimanche après 19 h 30 : lundi 11 h
   });
 });
 
@@ -1158,7 +1166,7 @@ describe('routeur : règles jouées seules à partir de r054 (T3 nominal)', () =
     assert.notEqual(s.envoiAuPlusTot, null);
   });
 
-  describe('D14 : jour férié (mercredi 11 novembre 2026), week-end inchangé', () => {
+  describe('D14 : jour férié (mercredi 11 novembre 2026), samedi sans créneau, dimanche 19 h 30', () => {
     const FERIE = '2026-11-11T11:00:00+01:00';
     const SAMEDI = '2026-11-14T11:00:00+01:00';
     const aLaDate = (id: string, maintenant: string) =>
@@ -1177,9 +1185,9 @@ describe('routeur : règles jouées seules à partir de r054 (T3 nominal)', () =
       assert.equal(s.codeMessage, 'T7');
       assert.equal(s.envoiAuPlusTot, '2026-11-11T10:00:00.000Z');
     });
-    it('T3 un samedi : report au lundi (témoin week-end)', () => {
+    it('T3 un samedi : report au dimanche 19 h 30 (témoin week-end)', () => {
       const s = aLaDate('r054', SAMEDI);
-      assert.equal(s.envoiAuPlusTot, '2026-11-16T10:00:00.000Z');
+      assert.equal(s.envoiAuPlusTot, '2026-11-15T18:30:00.000Z'); // le samedi n'a aucun créneau : dimanche 19 h 30 (Brow.X, 2026-11-30)
     });
     it('T1 un jour férié : aucune action ce jour-là (A0), ni exception ni envoi', () => {
       const s = aLaDate('r078', FERIE);
@@ -2574,7 +2582,7 @@ describe('revue : dossier validé du flux 4 (§5.3 F2 F3 T5, R14 a)', () => {
 });
 
 describe('revue : C14, T1 reporté ne peut pas dépasser l\'enlèvement', () => {
-  const t1A16h = (rang: number | null, plafond: number | null, maintenant: string, passage: '11h' | '16h'): Sortie =>
+  const t1A16h = (rang: number | null, plafond: number | null, maintenant: string, passage: '11h' | '19h30' | null): Sortie =>
     avec('r064', (e) => {
       e.contexte.mode = 'a';
       e.contexte.maintenant = maintenant;
@@ -2582,26 +2590,38 @@ describe('revue : C14, T1 reporté ne peut pas dépasser l\'enlèvement', () => 
       e.contexte.rangDansPassage = rang;
       e.contexte.plafondParPassage = plafond;
     });
-  it('16 h, plafond dépassé : exception, jamais un T1 daté du lendemain', () => {
-    const s = t1A16h(2, 1, '2026-11-10T16:00:00+01:00', '16h');
+  it('19 h 30, plafond dépassé : exception, jamais un T1 daté du lendemain', () => {
+    const s = t1A16h(2, 1, '2026-11-10T19:30:00+01:00', '19h30');
     assert.equal(s.route, 'exception');
     assert.equal(s.motif, 't1_apres_enlevement');
     assert.equal(s.envoiAuPlusTot, null);
   });
-  it('16 h, dans le plafond : T1 le jour même (témoin)', () => {
-    const s = t1A16h(1, 1, '2026-11-10T16:00:00+01:00', '16h');
+  it('19 h 30, dans le plafond : exception, T1 jamais envoyé après 16 h 30', () => {
+    const s = t1A16h(1, 1, '2026-11-10T19:30:00+01:00', '19h30');
+    assert.equal(s.route, 'exception');
+    assert.equal(s.motif, 't1_apres_enlevement');
+    assert.equal(s.envoiAuPlusTot, null);
+  });
+  it('16 h (lancement à la main, hors créneau), dans le plafond : T1 le jour même, avant 16 h 30 (témoin)', () => {
+    const s = t1A16h(1, 1, '2026-11-10T16:00:00+01:00', null);
     assert.equal(s.codeMessage, 'T1');
     assert.equal(s.envoiAuPlusTot, '2026-11-10T15:00:00.000Z');
   });
-  it('11 h, plafond dépassé : T1 reporté au passage de 16 h du même jour (témoin)', () => {
+  it('11 h, plafond dépassé : le passage suivant est celui de 19 h 30, après l\'enlèvement : exception, aucun T1 reporté', () => {
     const s = t1A16h(2, 1, '2026-11-10T11:00:00+01:00', '11h');
+    assert.equal(s.route, 'exception');
+    assert.equal(s.motif, 't1_apres_enlevement');
+    assert.equal(s.envoiAuPlusTot, null);
+  });
+  it('11 h, dans le plafond : T1 tout de suite (témoin)', () => {
+    const s = t1A16h(1, 1, '2026-11-10T11:00:00+01:00', '11h');
     assert.equal(s.codeMessage, 'T1');
-    assert.equal(s.envoiAuPlusTot, '2026-11-10T15:00:00.000Z');
+    assert.equal(s.envoiAuPlusTot, '2026-11-10T10:00:00.000Z');
   });
 });
 
 describe('revue : mode (b), le brouillon T1 se crée au passage de 11 h seulement', () => {
-  it('passage inconnu (null) à 16 h : exception, aucun brouillon', () => {
+  it('passage inconnu (null) à 19 h 30 : exception, aucun brouillon', () => {
     const s = avec('r041', (e) => {
       e.contexte.passage = null;
     });
@@ -2612,6 +2632,7 @@ describe('revue : mode (b), le brouillon T1 se crée au passage de 11 h seulemen
     const s = avec('r041', (e) => {
       e.contexte.passage = '11h';
       e.contexte.maintenant = '2026-11-10T11:00:00+01:00';
+      for (const m of e.messages) m.recuLe = '2026-11-10T09:00:00+01:00';
     });
     assert.equal(s.codeMessage, 'T1');
   });
@@ -3180,7 +3201,7 @@ describe('IA-1 B : de bout en bout, commandeLue borne l\'âge du colisage par la
     numero: '#15644', etat: 'Colisée', codeEtat: 30, lignesCommande: [{ codeProduit: 'P1', quantite: 1 }],
     colis: [{ transporteur: 'CPR_72A', numeroSuivi: 'SUIVI1', urlSuivi: null, dateExpedition: null, etat: 'Colisé', codeEtat: 35, lignes: [{ codeProduit: 'P1', quantite: 1 }] }],
   } as never;
-  const sortieA = (creeeLe: string, passage: '11h' | '16h', maintenant: string) => {
+  const sortieA = (creeeLe: string, passage: '11h' | '19h30', maintenant: string) => {
     const e = entreeConnue('r064');
     const base = Object.values(e.commandes)[0]!;
     const cle = Object.keys(e.commandes)[0]!;
@@ -3206,8 +3227,8 @@ describe('IA-1 B : de bout en bout, commandeLue borne l\'âge du colisage par la
     assert.equal(lue.ageColisageMaxJO, 1);
     assert.equal(s.codeMessage, 'T1', `${s.motif}`);
   });
-  it('même commande au passage de 16 h : brouillon_t1_a_16h', () => {
-    const { s } = sortieA('2026-11-11T11:00:00Z', '16h', '2026-11-12T16:00:00+01:00');
+  it('même commande au passage de 19 h 30 : brouillon_t1_a_16h (code conservé, il se lit « au passage du soir »)', () => {
+    const { s } = sortieA('2026-11-11T11:00:00Z', '19h30', '2026-11-12T19:30:00+01:00');
     assert.equal(s.motif, 'brouillon_t1_a_16h');
   });
   it('commande ancienne : exception « historique insuffisant » (la borne ne prouve rien)', () => {
@@ -3256,5 +3277,129 @@ describe('n° annoncé au routeur : retour à la ligne simple et autre commande 
       texte(e, `${pre}C'était ma première, la nouvelle n'est jamais arrivée. Merci`, P);
     });
     assert.deepEqual([s.route, s.codeMessage, s.diagnostic.numerosStricts], ['exception', null, []]);
+  });
+});
+
+// Décision de Brow.X du 2026-11-30 : passages à 11 h (lundi à vendredi) et 19 h 30 (lundi à vendredi et dimanche), plus de passage à 16 h, fenêtre d'envoi
+// 10 h 30 à 20 h 30 (le dimanche 19 h à 20 h 30). Dates : mardi 10 novembre 2026 (hiver), dimanche 15, samedi 14 ; mercredi 1er juillet (été), dimanche 5 juillet.
+describe('calendrier : passages de 11 h et 19 h 30, dimanche 19 h 30, fenêtre jusqu\'à 20 h 30 (Brow.X, 2026-11-30)', () => {
+  const paris = (jour: string, hhmm: string): Date => new Date(`${jour}T${hhmm}:00+0${jour.startsWith('2026-07') ? 2 : 1}:00`);
+  const MARDI = '2026-11-10';
+  const SAMEDI = '2026-11-14';
+  const DIMANCHE = '2026-11-15';
+  const VENDREDI = '2026-11-13';
+
+  it('créneau : 11 h en semaine, 19 h 30 de 19 h 00 inclus à 20 h 30 exclu, dimanche 19 h 30 seul, samedi aucun, 16 h aucun', () => {
+    assert.equal(creneauDeLInstant(paris(MARDI, '11:00')), '11h');
+    assert.equal(creneauDeLInstant(paris(MARDI, '11:59')), '11h');
+    assert.equal(creneauDeLInstant(paris(MARDI, '10:59')), null);
+    assert.equal(creneauDeLInstant(paris(MARDI, '12:00')), null);
+    assert.equal(creneauDeLInstant(paris(MARDI, '16:00')), null); // plus de passage à 16 h
+    assert.equal(creneauDeLInstant(paris(MARDI, '18:59')), null);
+    assert.equal(creneauDeLInstant(paris(MARDI, '19:00')), '19h30');
+    assert.equal(creneauDeLInstant(paris(MARDI, '19:30')), '19h30');
+    assert.equal(creneauDeLInstant(paris(MARDI, '20:29')), '19h30');
+    assert.equal(creneauDeLInstant(paris(MARDI, '20:30')), null);
+    assert.equal(creneauDeLInstant(paris(VENDREDI, '19:30')), '19h30');
+    assert.equal(creneauDeLInstant(paris(DIMANCHE, '11:00')), null); // pas de 11 h le dimanche
+    assert.equal(creneauDeLInstant(paris(DIMANCHE, '16:00')), null);
+    assert.equal(creneauDeLInstant(paris(DIMANCHE, '19:30')), '19h30');
+    assert.equal(creneauDeLInstant(paris(SAMEDI, '11:00')), null);
+    assert.equal(creneauDeLInstant(paris(SAMEDI, '19:30')), null);
+  });
+
+  it('un jour férié ne bloque pas le créneau (R15 b), un dimanche férié non plus', () => {
+    assert.equal(creneauDeLInstant(paris('2026-11-11', '11:00')), '11h'); // mercredi férié
+    assert.equal(creneauDeLInstant(paris('2026-11-01', '19:30')), '19h30'); // dimanche 1er novembre, férié
+  });
+
+  it('été et hiver : sur les deux crons UTC d\'un créneau, un seul tombe dans le créneau', () => {
+    const utc = (jour: string, hhmm: string): Date => new Date(`${jour}T${hhmm}:00Z`);
+    // 19 h 30 : crons 17 h 30 et 18 h 30 UTC.
+    assert.deepEqual(['2026-07-01', '2026-07-05'].map((j) => [creneauDeLInstant(utc(j, '17:30')), creneauDeLInstant(utc(j, '18:30'))]), [['19h30', null], ['19h30', null]]); // été : 19 h 30 et 20 h 30 Paris
+    assert.deepEqual([MARDI, DIMANCHE].map((j) => [creneauDeLInstant(utc(j, '17:30')), creneauDeLInstant(utc(j, '18:30'))]), [[null, '19h30'], [null, '19h30']]); // hiver : 18 h 30 et 19 h 30 Paris
+    // 11 h : crons 9 h 07 et 10 h 07 UTC.
+    assert.deepEqual([creneauDeLInstant(utc('2026-07-01', '09:07')), creneauDeLInstant(utc('2026-07-01', '10:07'))], ['11h', null]);
+    assert.deepEqual([creneauDeLInstant(utc(MARDI, '09:07')), creneauDeLInstant(utc(MARDI, '10:07'))], [null, '11h']);
+    // Dimanche : le cron de 9 h et 10 h UTC n'existe pas (1-5), et 11 h n'est pas un créneau du dimanche.
+    assert.equal(creneauDeLInstant(utc(DIMANCHE, '10:07')), null);
+  });
+
+  it('passagesDuJour : lundi à vendredi les deux, dimanche 19 h 30 seul, samedi aucun', () => {
+    assert.deepEqual(passagesDuJour(2026, 11, 10).map((p) => p.nom), ['11h', '19h30']);
+    assert.deepEqual(passagesDuJour(2026, 11, 15).map((p) => p.nom), ['19h30']);
+    assert.deepEqual(passagesDuJour(2026, 11, 14), []);
+  });
+
+  it('envoi permis : 19 h 35 en semaine et le dimanche ; refusé le dimanche à 12 h, tout jour à 20 h 31, le samedi', () => {
+    const ancien = (jour: string): Date => paris(jour, '08:00');
+    assert.equal(envoiPermis(paris(MARDI, '19:35'), ancien(MARDI)), true);
+    assert.equal(envoiPermis(paris(MARDI, '17:35'), ancien(MARDI)), true); // la fenêtre court maintenant jusqu'à 20 h 30
+    assert.equal(envoiPermis(paris(MARDI, '20:30'), ancien(MARDI)), true);
+    assert.equal(envoiPermis(paris(MARDI, '20:31'), ancien(MARDI)), false);
+    assert.equal(envoiPermis(paris(MARDI, '10:29'), ancien(MARDI)), false);
+    assert.equal(envoiPermis(paris(DIMANCHE, '19:35'), ancien(DIMANCHE)), true);
+    assert.equal(envoiPermis(paris(DIMANCHE, '19:00'), ancien(DIMANCHE)), true);
+    assert.equal(envoiPermis(paris(DIMANCHE, '12:00'), ancien(DIMANCHE)), false);
+    assert.equal(envoiPermis(paris(DIMANCHE, '18:59'), ancien(DIMANCHE)), false);
+    assert.equal(envoiPermis(paris(DIMANCHE, '20:31'), ancien(DIMANCHE)), false);
+    assert.equal(envoiPermis(paris(SAMEDI, '19:35'), ancien(SAMEDI)), false);
+    assert.equal(envoiPermis(paris(SAMEDI, '11:00'), ancien(SAMEDI)), false);
+    // L'âge minimal de 30 minutes reste exigé le dimanche.
+    assert.equal(envoiPermis(paris(DIMANCHE, '19:35'), paris(DIMANCHE, '19:20')), false);
+    // T1 (jour ouvré exigé) : jamais le dimanche, jamais le samedi ; en semaine la fenêtre seule ne l'arrête pas (c'est la borne de 16 h 30 qui l'arrête).
+    assert.equal(envoiPermis(paris(DIMANCHE, '19:35'), ancien(DIMANCHE), true), false);
+    assert.equal(envoiPermis(paris(MARDI, '19:35'), ancien(MARDI), true), true);
+  });
+
+  it('prochain passage : jamais un créneau qui n\'existe pas (pas de 11 h le dimanche, rien le samedi, plus de 16 h)', () => {
+    const recu = (jour: string): Date => paris(jour, '07:00');
+    const iso = (d: Date): string => d.toISOString();
+    assert.equal(iso(prochainPassage(paris(MARDI, '11:00'), recu(MARDI))), iso(paris(MARDI, '19:30'))); // et non 16 h
+    assert.equal(iso(prochainPassage(paris(MARDI, '19:30'), recu(MARDI))), iso(paris('2026-11-11', '11:00')));
+    assert.equal(iso(prochainPassage(paris(VENDREDI, '20:00'), recu(VENDREDI))), iso(paris(DIMANCHE, '19:30'))); // samedi rien
+    assert.equal(iso(prochainPassage(paris(SAMEDI, '12:00'), recu(SAMEDI))), iso(paris(DIMANCHE, '19:30')));
+    assert.equal(iso(prochainPassage(paris(DIMANCHE, '10:00'), recu(DIMANCHE))), iso(paris(DIMANCHE, '19:30'))); // pas de 11 h le dimanche
+    assert.equal(iso(prochainPassage(paris(DIMANCHE, '19:30'), recu(DIMANCHE))), iso(paris('2026-11-16', '11:00')));
+    // T1 : jour ouvré exigé, donc pas de dimanche.
+    assert.equal(iso(prochainPassage(paris(VENDREDI, '20:00'), recu(VENDREDI), true)), iso(paris('2026-11-16', '11:00')));
+    assert.equal(iso(dateEnvoi(paris(SAMEDI, '12:00'), recu(SAMEDI), null, null)), iso(paris(DIMANCHE, '19:30')));
+  });
+
+  it('premier passage après un instant : le dimanche 19 h 30, jamais le samedi ni un 11 h du dimanche', () => {
+    assert.equal(premierPassageApres(paris(SAMEDI, '08:00')).toISOString(), paris(DIMANCHE, '19:30').toISOString());
+    assert.equal(premierPassageApres(paris(DIMANCHE, '08:00')).toISOString(), paris(DIMANCHE, '19:30').toISOString());
+    assert.equal(premierPassageApres(paris(DIMANCHE, '19:30')).toISOString(), paris(DIMANCHE, '19:30').toISOString());
+  });
+
+  describe('par le routeur', () => {
+    const a = (id: string, quand: Date, passage: '11h' | '19h30' | null): Sortie =>
+      avec(id, (e) => {
+        e.contexte.maintenant = quand.toISOString();
+        e.contexte.passage = passage;
+        for (const m of e.messages) m.recuLe = paris(quand.toISOString().slice(0, 10), '07:00').toISOString();
+      });
+    it('T3 le dimanche à 19 h 35 : part tout de suite ; à 12 h : attend 19 h 30 ; le samedi : dimanche 19 h 30', () => {
+      assert.equal(a('r054', paris(DIMANCHE, '19:35'), '19h30').envoiAuPlusTot, paris(DIMANCHE, '19:35').toISOString());
+      assert.equal(a('r054', paris(DIMANCHE, '12:00'), null).envoiAuPlusTot, paris(DIMANCHE, '19:30').toISOString());
+      assert.equal(a('r054', paris(SAMEDI, '12:00'), null).envoiAuPlusTot, paris(DIMANCHE, '19:30').toISOString());
+    });
+    it('T3 un mardi à 20 h 31 : report au lendemain 11 h', () => {
+      assert.equal(a('r054', paris(MARDI, '20:31'), null).envoiAuPlusTot, paris('2026-11-11', '11:00').toISOString());
+    });
+    it('T1 au passage de 19 h 30 : exception, jamais après 16 h 30 ; le dimanche : aucune action (jour non ouvré)', () => {
+      const s = a('r064', paris(MARDI, '19:30'), '19h30');
+      assert.deepEqual([s.route, s.motif, s.envoiAuPlusTot], ['exception', 't1_apres_enlevement', null]);
+      const d = a('r064', paris(DIMANCHE, '19:30'), '19h30');
+      assert.deepEqual([d.route, d.motif, d.envoiAuPlusTot], ['aucune_action', 't1_report_jour_non_ouvre', null]);
+    });
+    it('T1 à 11 h sur un message de 10 minutes : le passage suivant (19 h 30) est après l\'enlèvement, exception (plus de report à 16 h)', () => {
+      const s = avec('r064', (e) => {
+        e.contexte.maintenant = paris(MARDI, '11:00').toISOString();
+        e.contexte.passage = '11h';
+        for (const m of e.messages) m.recuLe = paris(MARDI, '10:50').toISOString();
+      });
+      assert.deepEqual([s.route, s.motif, s.envoiAuPlusTot], ['exception', 't1_apres_enlevement', null]);
+    });
   });
 });

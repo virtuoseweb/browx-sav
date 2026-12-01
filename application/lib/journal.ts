@@ -2,7 +2,7 @@
 // Jour demandé en GET (`?jour=AAAA-MM-JJ`), validé strictement : une date réelle, jamais dans le futur ; sinon le jour de Paris d'aujourd'hui, et la
 // page le dit. Fenêtre d'un jour de Paris [minuit, minuit suivant) ; le jour même, la lecture s'arrête à l'instant présent.
 // Les lignes sont celles du rapport quotidien (store/journal-jour.ts, composerJournal), avec le même filtre anti-données, mais la fenêtre diffère :
-// l'e-mail couvre de 17 h 45 à 17 h 45, la page une journée de minuit à minuit. Un jour passé ne montre rien de l'état présent (attente, fiches à
+// l'e-mail couvre de 20 h 15 à 20 h 15, la page une journée de minuit à minuit. Un jour passé ne montre rien de l'état présent (attente, fiches à
 // valider, sujets en pause, mode d'observation). Seuls les liens vers les demandes s'y ajoutent.
 import { instantParis, partiesParis } from '../../core/route/calendrier.ts';
 import { composerJournal, verifierSansDonneeClient } from '../../store/journal-jour.ts';

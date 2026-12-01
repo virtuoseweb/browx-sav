@@ -8,9 +8,9 @@ import {
 import type { Creneau, DepotAttente, DepotVeille, PassageVeille } from './veille.ts';
 import { heureDeRecapitulatif } from './recapitulatif.ts';
 
-// Mardi 10 novembre 2026, Paris = UTC+1 : 11 h = 10:00Z, 16 h = 15:00Z.
+// Mardi 10 novembre 2026, Paris = UTC+1 : 11 h = 10:00Z, 19 h 30 = 18:30Z.
 const Z = (hhmm: string): Date => new Date(`2026-11-10T${hhmm}:00Z`);
-const C16: Creneau = { nom: '16h', debut: Z('15:00') };
+const C1930: Creneau = { nom: '19h30', debut: Z('18:30') };
 const C11: Creneau = { nom: '11h', debut: Z('10:00') };
 const p = (hhmm: string, statut: PassageVeille['statut'] = 'reussi'): PassageVeille => ({ debut: Z(hhmm), statut });
 
@@ -30,90 +30,107 @@ function depotDeTest(o: { passages?: PassageVeille[]; interrupteur?: boolean; de
 }
 
 describe('créneaux attendus', () => {
-  it('le contrôle tombe 20 minutes après le début du créneau, jours ouvrés seulement', () => {
+  it('le contrôle tombe 20 minutes après le début du créneau : lundi à vendredi 11 h et 19 h 30, dimanche 19 h 30 seul, samedi aucun', () => {
     assert.equal(CONTROLE_APRES_MIN, 20);
-    assert.deepEqual(creneauxAttendus(Z('15:20')).map((c) => c.nom), ['11h', '16h']); // 16 h 20 : les deux
-    assert.deepEqual(creneauxAttendus(Z('15:19')).map((c) => c.nom), ['11h']);
+    assert.deepEqual(creneauxAttendus(Z('18:50')).map((c) => c.nom), ['11h', '19h30']); // 19 h 50 : les deux
+    assert.deepEqual(creneauxAttendus(Z('18:49')).map((c) => c.nom), ['11h']);
+    assert.deepEqual(creneauxAttendus(Z('15:00')).map((c) => c.nom), ['11h']); // plus de créneau à 16 h
     assert.deepEqual(creneauxAttendus(Z('10:19')), []);
     assert.deepEqual(creneauxAttendus(Z('10:20')).map((c) => c.nom), ['11h']);
-    assert.deepEqual(creneauxAttendus(new Date('2026-11-14T15:30:00Z')), []); // samedi
-    assert.deepEqual(creneauxAttendus(new Date('2026-11-15T15:30:00Z')), []); // dimanche
+    assert.deepEqual(creneauxAttendus(new Date('2026-11-14T18:50:00Z')), []); // samedi 19 h 50 : aucun créneau
+    assert.deepEqual(creneauxAttendus(new Date('2026-11-14T10:30:00Z')), []); // samedi 11 h 30
+    assert.deepEqual(creneauxAttendus(new Date('2026-11-15T18:50:00Z')).map((c) => c.nom), ['19h30']); // dimanche 19 h 50 : 19 h 30 seul
+    assert.deepEqual(creneauxAttendus(new Date('2026-11-15T18:49:00Z')), []);
+    assert.deepEqual(creneauxAttendus(new Date('2026-11-15T10:30:00Z')), []); // dimanche 11 h 30 : pas de créneau de 11 h
   });
 
   it('heure d\'été : les débuts de créneau sont à l\'heure de Paris', () => {
-    const [c11, c16] = creneauxAttendus(new Date('2026-10-23T14:30:00Z')); // vendredi, UTC+2
-    assert.deepEqual([c11!.debut.toISOString(), c16!.debut.toISOString()], ['2026-10-23T09:00:00.000Z', '2026-10-23T14:00:00.000Z']);
+    const [c11, c1930] = creneauxAttendus(new Date('2026-10-23T17:50:00Z')); // vendredi, UTC+2
+    assert.deepEqual([c11!.debut.toISOString(), c1930!.debut.toISOString()], ['2026-10-23T09:00:00.000Z', '2026-10-23T17:30:00.000Z']);
+    const [dimanche] = creneauxAttendus(new Date('2026-10-18T17:50:00Z')); // dimanche, UTC+2
+    assert.equal(dimanche!.debut.toISOString(), '2026-10-18T17:30:00.000Z');
   });
 
-  it('heureDeVeille : 16 h à Paris seulement (un des deux crons UTC)', () => {
-    assert.equal(heureDeVeille(Z('15:20')), true); // hiver
-    assert.equal(heureDeVeille(Z('14:20')), false);
-    assert.equal(heureDeVeille(new Date('2026-10-23T14:20:00Z')), true); // été
-    assert.equal(heureDeVeille(new Date('2026-10-23T15:20:00Z')), false);
+  it('heureDeVeille : 19 h 50 à Paris, un des deux crons UTC (dimanche compris)', () => {
+    assert.equal(heureDeVeille(Z('18:50')), true); // hiver
+    assert.equal(heureDeVeille(Z('17:50')), false); // 18 h 50 Paris
+    assert.equal(heureDeVeille(new Date('2026-10-23T17:50:00Z')), true); // été
+    assert.equal(heureDeVeille(new Date('2026-10-23T18:50:00Z')), false); // 20 h 50 Paris
+    assert.equal(heureDeVeille(new Date('2026-11-15T18:50:00Z')), true); // dimanche d'hiver
+    assert.equal(heureDeVeille(Z('15:20')), false); // l'ancienne veille de 16 h 20 ne contrôle plus
   });
 });
 
 describe('verifierCreneau : aucun passage réussi depuis le créneau attendu', () => {
   it('un passage réussi dans la fenêtre : rien', () => {
-    assert.equal(verifierCreneau(C16, [p('15:07')], false), null);
-    assert.equal(verifierCreneau(C16, [p('15:07', 'echec'), p('15:12')], false), null);
+    assert.equal(verifierCreneau(C1930, [p('18:37')], false), null);
+    assert.equal(verifierCreneau(C1930, [p('18:37', 'echec'), p('18:42')], false), null);
   });
 
   it('absent, non terminé, en échec : une alerte passage_manquant sans flux, état dans le détail', () => {
-    assert.deepEqual(verifierCreneau(C16, [], false), { type: 'passage_manquant', flux: null, detail: 'creneau 16h absent' });
-    assert.equal(verifierCreneau(C16, [p('15:07', 'en_cours')], false)!.detail, 'creneau 16h non termine');
-    assert.equal(verifierCreneau(C16, [p('15:07', 'echec')], false)!.detail, 'creneau 16h en echec');
+    assert.deepEqual(verifierCreneau(C1930, [], false), { type: 'passage_manquant', flux: null, detail: 'creneau 19h30 absent' });
+    assert.equal(verifierCreneau(C1930, [p('18:37', 'en_cours')], false)!.detail, 'creneau 19h30 non termine');
+    assert.equal(verifierCreneau(C1930, [p('18:37', 'echec')], false)!.detail, 'creneau 19h30 en echec');
   });
 
   it('bornes de la fenêtre : début - 10 min inclus, début + 2 h exclu', () => {
     assert.equal(TOLERANCE_AVANT_MIN, 10);
     assert.equal(FENETRE_CRENEAU_MIN, 120);
-    assert.equal(verifierCreneau(C16, [p('14:50')], false), null);
-    assert.notEqual(verifierCreneau(C16, [p('14:49')], false), null);
-    assert.equal(verifierCreneau(C16, [p('16:59')], false), null);
-    assert.notEqual(verifierCreneau(C16, [p('17:00')], false), null);
+    assert.equal(verifierCreneau(C1930, [p('18:20')], false), null);
+    assert.notEqual(verifierCreneau(C1930, [p('18:19')], false), null);
+    assert.equal(verifierCreneau(C1930, [p('20:29')], false), null);
+    assert.notEqual(verifierCreneau(C1930, [p('20:30')], false), null);
   });
 
-  it('le passage de 11 h ne couvre pas le créneau de 16 h, ni l\'inverse', () => {
-    assert.notEqual(verifierCreneau(C16, [p('10:07')], false), null);
-    assert.notEqual(verifierCreneau(C11, [p('15:07')], false), null);
+  it('le passage de 11 h ne couvre pas le créneau de 19 h 30, ni l\'inverse', () => {
+    assert.notEqual(verifierCreneau(C1930, [p('10:07')], false), null);
+    assert.notEqual(verifierCreneau(C11, [p('18:37')], false), null);
   });
 
   it('un passage arrêté par l\'interrupteur n\'écrit aucune ligne : l\'alerte le dit', () => {
-    assert.equal(verifierCreneau(C16, [], true)!.detail, "creneau 16h absent, interrupteur d'arret actif");
+    assert.equal(verifierCreneau(C1930, [], true)!.detail, "creneau 19h30 absent, interrupteur d'arret actif");
   });
 });
 
 describe('veiller : alerte écrite en base', () => {
-  it('à 16 h 20, un passage de 11 h manqué est vu aussi ; seuls les créneaux fautifs alertent', async () => {
-    const m = depotDeTest({ passages: [p('15:07')] });
-    const ecrites = await veiller(m.depot, Z('15:20'));
+  it('à 19 h 50, un passage de 11 h manqué est vu aussi ; seuls les créneaux fautifs alertent', async () => {
+    const m = depotDeTest({ passages: [p('18:37')] });
+    const ecrites = await veiller(m.depot, Z('18:50'));
     assert.deepEqual(ecrites.map((a) => a.detail), ['creneau 11h absent']);
     assert.deepEqual(m.ecrites, ecrites);
   });
 
   it('les deux passages réussis : rien n\'est écrit', async () => {
-    const m = depotDeTest({ passages: [p('10:07'), p('15:07')] });
-    assert.deepEqual(await veiller(m.depot, Z('15:20')), []);
+    const m = depotDeTest({ passages: [p('10:07'), p('18:37')] });
+    assert.deepEqual(await veiller(m.depot, Z('18:50')), []);
     assert.deepEqual(m.ecrites, []);
   });
 
   it('aucun passage : deux alertes ; la lecture part du plus ancien créneau moins la tolérance', async () => {
     const m = depotDeTest();
-    assert.deepEqual((await veiller(m.depot, Z('15:20'))).map((a) => a.detail), ['creneau 11h absent', 'creneau 16h absent']);
+    assert.deepEqual((await veiller(m.depot, Z('18:50'))).map((a) => a.detail), ['creneau 11h absent', 'creneau 19h30 absent']);
     assert.equal(m.depuis[0]!.toISOString(), '2026-11-10T09:50:00.000Z');
   });
 
   it('un relancement du workflow ne double pas l\'alerte du même créneau (12 h)', async () => {
     assert.equal(REPETITION_ALERTE_HEURES, 12);
     const m = depotDeTest({ dejaAlerte: true });
-    assert.deepEqual(await veiller(m.depot, Z('15:20')), []);
+    assert.deepEqual(await veiller(m.depot, Z('18:50')), []);
     assert.deepEqual(m.ecrites, []);
+  });
+
+  it('dimanche à 19 h 50 : seul le créneau de 19 h 30 est contrôlé (pas de 11 h le dimanche) ; passage réussi : rien', async () => {
+    const dimanche = new Date('2026-11-15T18:50:00Z');
+    const manque = depotDeTest();
+    assert.deepEqual((await veiller(manque.depot, dimanche)).map((a) => a.detail), ['creneau 19h30 absent']);
+    assert.equal(manque.depuis[0]!.toISOString(), '2026-11-15T18:20:00.000Z');
+    const reussi = depotDeTest({ passages: [{ debut: new Date('2026-11-15T18:37:00Z'), statut: 'reussi' }] });
+    assert.deepEqual(await veiller(reussi.depot, dimanche), []);
   });
 
   it('week-end ou avant l\'heure de contrôle : aucune lecture, aucune alerte', async () => {
     const m = depotDeTest();
-    assert.deepEqual(await veiller(m.depot, new Date('2026-11-14T15:30:00Z')), []);
+    assert.deepEqual(await veiller(m.depot, new Date('2026-11-14T18:50:00Z')), []);
     assert.deepEqual(await veiller(m.depot, Z('10:10')), []);
     assert.deepEqual(m.depuis, []);
   });
@@ -121,8 +138,8 @@ describe('veiller : alerte écrite en base', () => {
 
 describe('workflow veille.yml : deux crons UTC par heure visée, un seul exécute', () => {
   const yml = readFileSync(new URL('../.github/workflows/veille.yml', import.meta.url), 'utf8');
-  const CRON_VEILLE = '20 14,15 * * 1-5';
-  const CRON_RECAP = '45 15,16 * * 1-5';
+  const CRON_VEILLE = '50 17,18 * * 0-5';
+  const CRON_RECAP = '15 18,19 * * 1-5';
   // Un mardi d'hiver (UTC+1) et un mardi d'été (UTC+2) : exactement un des deux déclenchements tombe à l'heure voulue.
   const MARDIS = ['2026-11-10', '2026-10-20'];
   const instants = (jour: string, cron: string): Date[] => {
@@ -133,23 +150,37 @@ describe('workflow veille.yml : deux crons UTC par heure visée, un seul exécut
   it('les deux crons sont déclarés, chacun réservé à son job', () => {
     assert.ok(yml.includes(`- cron: '${CRON_VEILLE}'`));
     assert.ok(yml.includes(`- cron: '${CRON_RECAP}'`));
-    assert.match(yml, /veille:\n    if: \(github\.event_name == 'workflow_dispatch' && inputs\.tache != 'recapitulatif'\) \|\| github\.event\.schedule == '20 14,15 \* \* 1-5'/);
-    assert.match(yml, /recapitulatif:\n    if: \(github\.event_name == 'workflow_dispatch' && inputs\.tache != 'veille'\) \|\| github\.event\.schedule == '45 15,16 \* \* 1-5'/);
+    assert.match(yml, /veille:\n    if: \(github\.event_name == 'workflow_dispatch' && inputs\.tache != 'recapitulatif'\) \|\| github\.event\.schedule == '50 17,18 \* \* 0-5'/);
+    assert.match(yml, /recapitulatif:\n    if: \(github\.event_name == 'workflow_dispatch' && inputs\.tache != 'veille'\) \|\| github\.event\.schedule == '15 18,19 \* \* 1-5'/);
     assert.match(yml, /tache:\n\s+description: [^\n]+\n\s+type: choice\n\s+options:\n\s+- les deux\n\s+- veille\n\s+- recapitulatif\n\s+default: les deux/);
     assert.match(yml, /run: node jobs\/veille\.ts/);
     assert.match(yml, /run: node jobs\/recapitulatif\.ts/);
   });
 
-  it('la veille retient un seul déclenchement, à 16 h 20 de Paris, hiver comme été', () => {
+  it('la veille retient un seul déclenchement, à 19 h 50 de Paris, hiver comme été', () => {
     for (const jour of MARDIS) {
       const retenus = instants(jour, CRON_VEILLE).filter(heureDeVeille);
       assert.equal(retenus.length, 1, jour);
-      assert.deepEqual(creneauxAttendus(retenus[0]!).map((c) => c.nom), ['11h', '16h']);
+      assert.deepEqual(creneauxAttendus(retenus[0]!).map((c) => c.nom), ['11h', '19h30']);
     }
   });
 
-  it('le récapitulatif retient un seul déclenchement, à 17 h 45 de Paris', () => {
+  it('veille du dimanche : un seul déclenchement retenu, hiver comme été, et il contrôle le créneau de 19 h 30 seul ; le cron couvre le dimanche (0-5), pas le samedi', () => {
+    for (const jour of ['2026-11-15', '2026-10-18']) {
+      const retenus = instants(jour, CRON_VEILLE).filter(heureDeVeille);
+      assert.equal(retenus.length, 1, jour);
+      assert.deepEqual(creneauxAttendus(retenus[0]!).map((c) => c.nom), ['19h30'], jour);
+    }
+    assert.match(CRON_VEILLE, /\* \* 0-5$/);
+    const samedi = instants('2026-11-14', CRON_VEILLE).filter(heureDeVeille);
+    for (const i of samedi) assert.deepEqual(creneauxAttendus(i), []);
+  });
+
+  it('le récapitulatif retient un seul déclenchement, à 20 h 15 de Paris, du lundi au vendredi seulement', () => {
     for (const jour of MARDIS) assert.equal(instants(jour, CRON_RECAP).filter(heureDeRecapitulatif).length, 1, jour);
+    for (const jour of ['2026-11-14', '2026-11-15']) assert.equal(instants(jour, CRON_RECAP).filter(heureDeRecapitulatif).length, 0, jour); // week-end : aucun rapport
+    assert.match(CRON_RECAP, /\* \* 1-5$/);
+    assert.equal(heureDeRecapitulatif(new Date('2026-11-10T16:45:00Z')), false); // l'ancien rapport de 17 h 45 ne part plus
   });
 
   it('aucun secret autre que la base et la boîte SAV ; pas de verrou ni de passage', () => {

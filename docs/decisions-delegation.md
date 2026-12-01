@@ -240,7 +240,7 @@ Gardes conservées :
 - **Pièce jointe.** Les images de signature sont ignorées, les pièces attendues sont typées.
 - **Désaccord des lectures.** Les faits départagent, mais seulement entre modèles sans écriture ni argent.
 - **Fil repris.** L'accusé automatique de la boutique n'est reconnu que sur son corps entier. Une vraie reprise gèle le dossier.
-- **Rapport quotidien.** Il part déjà à 17 h 45, du lundi au vendredi. Ordre des sections :
+- **Rapport quotidien.** Il part à 20 h 15 (17 h 45 avant le 2026-11-30), du lundi au vendredi. Ordre des sections :
   1. fiches en attente du clic ;
   2. actions d'argent, avec leur plafond ;
   3. envois par modèle ;
@@ -461,7 +461,7 @@ ses actions au-dessus de ses remboursements. Règle du clic `lib/gestes-ecran.ts
 (`app/(app)/remboursements/commandes-geste.ts`), relue juste avant d'écrire : position du réglage (« À confirmer »), pas de pause, envois depuis
 l'application ouverts (`envoi_manuel_actif`), preuves du lot 0. Fermée : rien n'est écrit, aucun bouton, une phrase dit pourquoi. Un clic accepté
 écrit l'état puis lance un passage `manuels` (intention journalisée avant l'appel, comme l'envoi manuel) ; sans jeton de déclenchement, le créneau
-suivant (11 h 07 ou 16 h 07, jours ouvrés). Constat après une demande à Futurlog : « Futurlog a fait le changement » (même règle ; fermé pour une adresse depuis la revue ci-dessous), « Futurlog dit
+suivant (11 h 07 du lundi au vendredi ou 19 h 37 du dimanche au vendredi). Constat après une demande à Futurlog : « Futurlog a fait le changement » (même règle ; fermé pour une adresse depuis la revue ci-dessous), « Futurlog dit
 que c'est trop tard », « Je reprends la main » (`store/gestes.ts` `constaterGeste`, un seul constat). « Je l'ai fait dans Shopify » sur une fiche de
 remboursement née d'une annulation faite par le service lance aussi un passage `manuels` et la fiche montre la réponse T53 rendue avec le montant
 proposé. Réglages : trois positions par action dans `/reglages` (l'équipe coupe ; « À confirmer » : administration ; « Automatique » jamais proposé,

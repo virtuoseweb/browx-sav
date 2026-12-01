@@ -13,7 +13,7 @@ describe('mots interdits pour l\'équipe : ce qui passe', () => {
   const propres = [
     'Profil', 'profils', 'Profil d\'achat', 'défilé', 'décadence', 'nombre', 'pénombre', 'influx', 'exceptionnel', 'exceptionnelle', 'filtre',
     'Brouillon', 'brouillon prêt', 'Bonjour Camille', 'Futurlog vérifié il y a 2 h', 'Colis Privé', 'Shopify ne répond pas.', 'SAV', 'DPD',
-    'Camille E., suivi de colis', 'Mes chiffres', 'Réglages', 'tournée de 11 h ou de 16 h', 'Rétractation', 'Point relais', 'n° de commande',
+    'Camille E., suivi de colis', 'Mes chiffres', 'Réglages', 'tournée de 11 h ou de 19 h 30', 'Rétractation', 'Point relais', 'n° de commande',
     'Il part dans quelques minutes', 'ticketing', 'montée', 'passager', 'Bonjour BROWX', 'T', 'F', 'Tx', 'T123', 'F12',
   ];
   for (const t of propres) {

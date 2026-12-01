@@ -99,6 +99,7 @@ import { constatDuCorps } from '../core/futurlog-constat.ts';
 import type { ConstatFuturlog } from '../core/futurlog-constat.ts';
 import type { ReglagesMailFuturlog, SectionLue, StatutMailFuturlog } from '../core/futurlog-mail.ts';
 import { estJourOuvre, partiesParis } from '../core/route/calendrier.ts';
+import type { NomPassage } from '../core/route/calendrier.ts';
 import { chiffres, formaterNumero, numerosStricts } from '../core/route/numero.ts';
 import type {
   AutreCommande, Canal, CommandeLue, Contexte, Entree, EtatFil, Exclusion, Expediteur, Message, Sortie, SortieClassifieur,
@@ -1141,7 +1142,7 @@ export function elusDesDoublons(candidats: CandidatDoublon[]): Map<string, strin
 export interface ParametresEntree {
   fil: FilAnalyse;
   maintenant: Date;
-  passage: '11h' | '16h' | null;
+  passage: NomPassage | null;
   rang: number;
   A: SortieClassifieur | null;
   B: SortieClassifieur | null;

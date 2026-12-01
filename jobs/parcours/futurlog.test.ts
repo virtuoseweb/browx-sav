@@ -50,11 +50,11 @@ async function jouer(h: BaseHarnais, m: Monde, ph: string, numero: string): Prom
   const ticket = (await ticketDe(h, `#${numero}`))?.numero ?? '199999';
   const mailFil = `${ph}a0000000000f00a`;
   mailFuturlog(m, mailFil, `z${ph}1`, ticket);
-  await p.passer(16);
+  await p.passer(19);
   // Le colis est livré : état 90.
   m.expeditions.splice(0, m.expeditions.length, expedition(`#${numero}`, 90, { expedieLe: new Date(Date.now() - 8 * JOUR_MS) }));
   await p.passer(11);
-  await p.passer(16);
+  await p.passer(19);
   // Trente et un jours sans nouvelle de la cliente, puis une autre cliente écrit : passage.
   await h.horloge.avancer(31 * JOUR_MS);
   declencheur(m, ph, '031');
@@ -86,7 +86,7 @@ async function reclamation(h: BaseHarnais, m: Monde, ph: string, numero: string,
   const mailFil = `${ph}a0000000000f00a`;
   const reponseLe = new Date();
   mailFuturlog(m, mailFil, `z${ph}1`, ticket.numero, phrase);
-  await p.passer(16);
+  await p.passer(19);
   await p.passer(11);
   return { p, c, mailFil, ticket, reponseLe };
 }
@@ -118,7 +118,7 @@ async function livre(h: BaseHarnais, m: Monde, ph: string, numero: string, jours
   m.expeditions.splice(0, m.expeditions.length, expedition(`#${numero}`, 90, { expedieLe: new Date(Date.now() - (jours + 6) * JOUR_MS) }));
   declencheur(m, ph, '000');
   await p.passer(11);
-  await p.passer(16);
+  await p.passer(19);
   return { p, c, mailFil: '', ticket };
 }
 const envoisDu = async (h: BaseHarnais, fil: string) => [...await h.sql`select code_message, statut from envois where fil_id = ${fil} and statut <> 'annule' order by id`];
@@ -347,7 +347,7 @@ describe('parcours Futurlog sur base jetable', { skip: locale ? false : 'SAV_TES
       await h.horloge.aller(new Date('2031-11-03T06:00:00Z'));
       manquantes = (await regler(h, { suivi_reclamation_livre: 'equipe' })).manquantes;
       r = await livre(h, monde(h, { permis: ['envoyer', 'creerTicket'] }), 'e1', '29007', 3);
-      await r.p.passer(16);
+      await r.p.passer(19);
       await r.p.passer(11);
       exceptions = (await photo(h)).aTraiter.filter((x) => x.motif === 'reclamation_colis_livre');
     });
@@ -378,7 +378,7 @@ describe('parcours Futurlog sur base jetable', { skip: locale ? false : 'SAV_TES
       r.p.m.expeditions.splice(0, r.p.m.expeditions.length, expedition('#29008', 90, { expedieLe: new Date(Date.now() - 12 * JOUR_MS) }));
       declencheur(r.p.m, 'g1', '000');
       await r.p.passer(11);
-      await r.p.passer(16);
+      await r.p.passer(19);
     });
     it('I : invariants de chaque passage ; un seul ticket F1, une T2, aucune relance vers Futurlog', async () => {
       assert.deepEqual(manquantes, []);

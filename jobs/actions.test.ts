@@ -28,12 +28,13 @@ import type { ValidationLue } from '../store/validations.ts';
 
 process.env.SAV_CLE_HACHAGE = 'cle-de-test-fictive-de-32-caracteres-au-moins';
 
-// Adresses fictives seulement. Mardi 10 novembre 2026 : Paris = UTC+1, fenêtre d'envoi 10 h 30 à 17 h 30 = 09:30Z à 16:30Z.
+// Adresses fictives seulement. Mardi 10 novembre 2026 : Paris = UTC+1, fenêtre d'envoi 10 h 30 à 20 h 30 = 09:30Z à 19:30Z (décision de Brow.X du 2026-11-30 ; avant : 17 h 30).
 const BOITE = 'sav@boite.test';
 const CLIENTE = 'cliente@exemple.test';
 const PARIS_11H = new Date('2026-11-10T10:00:00Z');
 const PARIS_1631 = new Date('2026-11-10T15:31:00Z');
 const PARIS_1745 = new Date('2026-11-10T16:45:00Z');
+const PARIS_2045 = new Date('2026-11-10T19:45:00Z');
 const AU_PLUS_TOT = '2026-11-10T09:30:00.000Z';
 
 // --- Doublures : un dépôt en mémoire qui rejoue les contraintes de store/db.ts, des outils qui consignent leurs appels ---
@@ -724,8 +725,10 @@ describe('exécution d\'un envoi dû', () => {
 describe('fenêtre d\'envoi (C2) à l\'instant même', () => {
   it('hors fenêtre : la ligne reste planifie, sans compteur ; dans la fenêtre au passage suivant : envoyée', async () => {
     // L'échéance du samedi est celle d'une décision du vendredi : au_plus_tot trop ancienne serait périmée (ENVOI_PERIME_JOURS).
-    for (const [nom, instant, echeance, suivant] of [['après 17 h 30', PARIS_1745, '2026-11-10T09:00:00.000Z', PARIS_11H], ['avant 10 h 30', new Date('2026-11-10T09:00:00Z'), '2026-11-10T09:00:00.000Z', PARIS_11H],
-      ['samedi', new Date('2026-11-14T10:00:00Z'), '2026-11-14T08:00:00.000Z', new Date('2026-11-16T10:00:00Z')]] as const) {
+    for (const [nom, instant, echeance, suivant] of [['après 20 h 30', PARIS_2045, '2026-11-10T09:00:00.000Z', PARIS_11H], ['avant 10 h 30', new Date('2026-11-10T09:00:00Z'), '2026-11-10T09:00:00.000Z', PARIS_11H],
+      ['samedi', new Date('2026-11-14T10:00:00Z'), '2026-11-14T08:00:00.000Z', new Date('2026-11-15T18:30:00Z')], // le passage suivant d'un samedi est le dimanche 19 h 30
+      ['dimanche à 11 h', new Date('2026-11-15T10:00:00Z'), '2026-11-15T08:00:00.000Z', new Date('2026-11-15T18:30:00Z')],
+      ['dimanche avant 19 h 00', new Date('2026-11-15T17:59:00Z'), '2026-11-15T08:00:00.000Z', new Date('2026-11-15T18:30:00Z')]] as const) {
       const w = monde({ maintenant: instant });
       const l = await planifie(w, 'f1', 'T6', { sortie: { envoiAuPlusTot: echeance } });
       await w.ecriture.executerDus();
@@ -736,10 +739,20 @@ describe('fenêtre d\'envoi (C2) à l\'instant même', () => {
     }
   });
 
-  it('l\'instant est relu juste avant l\'appel : la fenêtre se ferme pendant le passage (17 h 31 après la lecture des envois dus)', async () => {
+  it('dans la fenêtre étendue (Brow.X, 2026-11-30) : à 17 h 45 en semaine et le dimanche à 19 h 35, la ligne part ; le même dimanche à 20 h 31, non', async () => {
+    for (const [nom, instant, echeance, part] of [['mardi 17 h 45', PARIS_1745, '2026-11-10T09:00:00.000Z', true], ['mardi 20 h 30', new Date('2026-11-10T19:30:00Z'), '2026-11-10T09:00:00.000Z', true],
+      ['dimanche 19 h 35', new Date('2026-11-15T18:35:00Z'), '2026-11-15T17:30:00.000Z', true], ['dimanche 20 h 31', new Date('2026-11-15T19:31:00Z'), '2026-11-15T17:30:00.000Z', false]] as const) {
+      const w = monde({ maintenant: instant });
+      const l = await planifie(w, 'f1', 'T6', { sortie: { envoiAuPlusTot: echeance } });
+      await w.ecriture.executerDus();
+      assert.deepEqual([l.statut, w.envoyes.length], part ? ['envoye', 1] : ['planifie', 0], nom);
+    }
+  });
+
+  it('l\'instant est relu juste avant l\'appel : la fenêtre se ferme pendant le passage (20 h 31 après la lecture des envois dus)', async () => {
     const w = monde();
     const l = await planifie(w, 'f1');
-    w.horloge.suite = [PARIS_11H, new Date('2026-11-10T16:31:00Z')]; // 1re lecture : dus ; 2e : juste avant l'intention
+    w.horloge.suite = [PARIS_11H, new Date('2026-11-10T19:31:00Z')]; // 1re lecture : dus ; 2e : juste avant l'intention
     await w.ecriture.executerDus();
     assert.deepEqual([l.statut, w.envoyes.length], ['planifie', 0]);
   });
@@ -1318,7 +1331,7 @@ describe('chemin réel : le vrai routeur décide, le planificateur planifie, l\'
     // Passage en mode envoi sur la réponse sans n° : le vrai routeur sort en exception, jamais un second modèle ni un envoi non replanifié.
     const avant = w.envois.length;
     const apres: ContexteDecision[] = [];
-    await executerPassage(sources as never, stockage as never, { ...params, maintenant: new Date('2026-11-10T15:00:00Z'), passage: '16h' as const, mode: 'envoi',
+    await executerPassage(sources as never, stockage as never, { ...params, maintenant: new Date('2026-11-10T18:30:00Z'), passage: '19h30' as const, mode: 'envoi',
       modesFlux: { flux_1: 'ombre', flux_2: 'ombre', flux_3: 'ombre', flux_4: 'envoi', precision: 'ombre' },
       apresDecision: async (c) => { apres.push(c); await w.planifier(c); } });
     const s = decisionsReelles.at(-1)!.sortie;
@@ -1825,7 +1838,7 @@ describe('reports dus à C1 (2 au plus, puis annulation et exception) et ligne p
   });
 
   it('C2 (fenêtre) et C14 (plafond) ne comptent aucun report : A0, sans compteur', async () => {
-    const w = monde({ maintenant: PARIS_1745 });
+    const w = monde({ maintenant: PARIS_2045 });
     const l = await planifie(w, 'a');
     for (let i = 0; i < REPORTS_MAX + 2; i++) await creerEcartExecution(w).executerDus();
     assert.deepEqual([l.statut, l.reports, w.exceptions.length], ['planifie', 0, 0]);
@@ -1979,7 +1992,7 @@ describe('envoi refusé par une limite de débit de Gmail : attente et nouvel es
   it('la fenêtre et les réglages sont relus à chaque essai : la fenêtre se ferme pendant l\'attente, la ligne reste planifie sans nouvel appel', async () => {
     const w = monde();
     const l = await planifie(w, 'a');
-    w.horloge.suite = [PARIS_11H, PARIS_11H, PARIS_1745]; // dus, 1er essai, 2e essai après l'attente
+    w.horloge.suite = [PARIS_11H, PARIS_11H, PARIS_2045]; // dus, 1er essai, 2e essai après l'attente
     w.surEnvoi.f = async () => {
       throw limite(429, 'rateLimitExceeded', 1000);
     };
@@ -2361,9 +2374,10 @@ describe('T10, T11, T12 à l\'exécution : suivi relu, lien passé au rendu', ()
 
 // Revue du lot 3 (2026-11-16) : les gardes d'âge de T10 et T11 sont jugées par le routeur à la décision ; la ligne peut partir des jours plus tard
 // (message trop récent au passage de 16 h, puis lundi ; lectures en échec jusqu'à ENVOI_PERIME_JOURS). Elles sont rejouées à l'instant de l'envoi
-// (gardeTemporelle). Calendrier : jeudi 12, vendredi 13, lundi 16, mardi 17 novembre 2026 (le 11 est férié). Valeurs fictives.
-const VENDREDI_16H07 = new Date('2026-11-13T15:07:00Z');
-const RECU_VENDREDI_15H45 = new Date('2026-11-13T14:45:00Z'); // 22 minutes avant le passage : envoi reporté
+// (gardeTemporelle). Calendrier : jeudi 12, vendredi 13, dimanche 15, lundi 16, mardi 17 novembre 2026 (le 11 est férié). La décision est prise au passage de 19 h 30
+// du dimanche (plus de passage à 16 h le vendredi, décision de Brow.X du 2026-11-30) : un message de 22 minutes y attend le lundi 11 h, comme avant le vendredi 16 h 07. Valeurs fictives.
+const DIMANCHE_19H30 = new Date('2026-11-15T18:30:00Z');
+const RECU_DIMANCHE_19H08 = new Date('2026-11-15T18:08:00Z'); // 22 minutes avant le passage : envoi reporté
 const LUNDI_11H = new Date('2026-11-16T10:00:00Z');
 const MARDI_11H = new Date('2026-11-17T10:00:00Z');
 const suiviT11 = (etat: number, dateExpedition: string | null): SuiviRelu => ({ etats: [etat, etat], colise: false, colis: [{ ...COLIS_SUIVI[0]!, dateExpedition }] });
@@ -2385,13 +2399,13 @@ async function planifieLe(w: Monde, code: 'T10' | 'T11' | 'T19', p: { decision: 
 }
 
 describe('gardes d\'âge de T10 et T11 rejouées à l\'exécution (revue du lot 3)', () => {
-  it('prémisse : décidé vendredi 16 h 07 sur un message de 22 minutes, l\'envoi est reporté au lundi 11 h', () => {
-    assert.equal(prochainEnvoi(VENDREDI_16H07, RECU_VENDREDI_15H45).toISOString(), LUNDI_11H.toISOString());
+  it('prémisse : décidé dimanche 19 h 30 sur un message de 22 minutes, l\'envoi est reporté au lundi 11 h', () => {
+    assert.equal(prochainEnvoi(DIMANCHE_19H30, RECU_DIMANCHE_19H08).toISOString(), LUNDI_11H.toISOString());
   });
 
-  it('T10 créée jeudi, décidée vendredi 16 h (1 jour ouvré), exécutée lundi 11 h (2) : rien n\'est envoyé, exception (mutant : garde T10 retirée)', async () => {
+  it('T10 créée jeudi, décidée dimanche 19 h 30 (1 jour ouvré), exécutée lundi 11 h (2) : rien n\'est envoyé, exception (mutant : garde T10 retirée)', async () => {
     const w = monde();
-    const l = await planifieLe(w, 'T10', { decision: VENDREDI_16H07, recu: RECU_VENDREDI_15H45, suivi: SUIVI_CONFORME.T10, creeeLe: '2026-11-12T09:00:00Z' });
+    const l = await planifieLe(w, 'T10', { decision: DIMANCHE_19H30, recu: RECU_DIMANCHE_19H08, suivi: SUIVI_CONFORME.T10, creeeLe: '2026-11-12T09:00:00Z' });
     w.horloge.now = LUNDI_11H;
     await w.ecriture.executerDus();
     assert.deepEqual([l.statut, l.detail, w.envoyes.length], ['annule', 'commande_en_preparation_en_retard', 0]);
@@ -2400,7 +2414,7 @@ describe('gardes d\'âge de T10 et T11 rejouées à l\'exécution (revue du lot 
 
   it('témoin T10 : créée vendredi, exécutée lundi (1 jour ouvré) : envoyée', async () => {
     const w = monde();
-    const l = await planifieLe(w, 'T10', { decision: VENDREDI_16H07, recu: RECU_VENDREDI_15H45, suivi: SUIVI_CONFORME.T10, creeeLe: '2026-11-13T09:00:00Z' });
+    const l = await planifieLe(w, 'T10', { decision: DIMANCHE_19H30, recu: RECU_DIMANCHE_19H08, suivi: SUIVI_CONFORME.T10, creeeLe: '2026-11-13T09:00:00Z' });
     w.horloge.now = LUNDI_11H;
     await w.ecriture.executerDus();
     assert.deepEqual([l.statut, w.envoyes.length], ['envoye', 1]);
@@ -2408,7 +2422,7 @@ describe('gardes d\'âge de T10 et T11 rejouées à l\'exécution (revue du lot 
 
   it('T10 sans date de création relue (commande absente de Shopify) : annulée, jamais « très prochainement » à l\'aveugle', async () => {
     const w = monde();
-    const l = await planifieLe(w, 'T10', { decision: VENDREDI_16H07, recu: RECU_VENDREDI_15H45, suivi: SUIVI_CONFORME.T10 });
+    const l = await planifieLe(w, 'T10', { decision: DIMANCHE_19H30, recu: RECU_DIMANCHE_19H08, suivi: SUIVI_CONFORME.T10 });
     w.horloge.now = LUNDI_11H;
     await w.ecriture.executerDus();
     assert.deepEqual([l.statut, l.detail, w.envoyes.length], ['annule', 'commande_en_preparation_en_retard', 0]);
@@ -2416,7 +2430,7 @@ describe('gardes d\'âge de T10 et T11 rejouées à l\'exécution (revue du lot 
 
   it('T10 : suivi illisible le lundi (la ligne reste planifie), relu le mardi : 2 jours ouvrés, annulée (pire cas de la revue)', async () => {
     const w = monde();
-    const l = await planifieLe(w, 'T10', { decision: VENDREDI_16H07, recu: RECU_VENDREDI_15H45, suivi: SUIVI_CONFORME.T10, creeeLe: '2026-11-13T09:00:00Z' });
+    const l = await planifieLe(w, 'T10', { decision: DIMANCHE_19H30, recu: RECU_DIMANCHE_19H08, suivi: SUIVI_CONFORME.T10, creeeLe: '2026-11-13T09:00:00Z' });
     w.horloge.now = LUNDI_11H;
     w.suivis.set(COMMANDE, new ErreurFuturlog(503, 'indisponible', 'HTTP_503'));
     await w.ecriture.executerDus();
@@ -2429,7 +2443,7 @@ describe('gardes d\'âge de T10 et T11 rejouées à l\'exécution (revue du lot 
 
   it('T11 à 40 expédiée jeudi : 1 jour ouvré à la décision, 2 le lundi : rien n\'est envoyé (mutant : garde de la ShippingDate retirée)', async () => {
     const w = monde();
-    const l = await planifieLe(w, 'T11', { decision: VENDREDI_16H07, recu: RECU_VENDREDI_15H45, suivi: suiviT11(40, '2026-11-12') });
+    const l = await planifieLe(w, 'T11', { decision: DIMANCHE_19H30, recu: RECU_DIMANCHE_19H08, suivi: suiviT11(40, '2026-11-12') });
     w.horloge.now = LUNDI_11H;
     await w.ecriture.executerDus();
     assert.deepEqual([l.statut, l.detail, w.envoyes.length], ['annule', 'mouvement_plus_recent', 0]);
@@ -2438,7 +2452,7 @@ describe('gardes d\'âge de T10 et T11 rejouées à l\'exécution (revue du lot 
 
   it('témoin T11 à 40 expédiée vendredi : 1 jour ouvré le lundi, envoyée avec le lien relu', async () => {
     const w = monde();
-    const l = await planifieLe(w, 'T11', { decision: VENDREDI_16H07, recu: RECU_VENDREDI_15H45, suivi: suiviT11(40, '2026-11-13') });
+    const l = await planifieLe(w, 'T11', { decision: DIMANCHE_19H30, recu: RECU_DIMANCHE_19H08, suivi: suiviT11(40, '2026-11-13') });
     w.horloge.now = LUNDI_11H;
     await w.ecriture.executerDus();
     assert.deepEqual([l.statut, w.envoyes.length], ['envoye', 1]);
@@ -2447,16 +2461,16 @@ describe('gardes d\'âge de T10 et T11 rejouées à l\'exécution (revue du lot 
 
   it('T11 à 40 sans ShippingDate relue : annulée', async () => {
     const w = monde();
-    const l = await planifieLe(w, 'T11', { decision: VENDREDI_16H07, recu: RECU_VENDREDI_15H45, suivi: suiviT11(40, '2026-11-13') });
+    const l = await planifieLe(w, 'T11', { decision: DIMANCHE_19H30, recu: RECU_DIMANCHE_19H08, suivi: suiviT11(40, '2026-11-13') });
     w.suivis.set(COMMANDE, suiviT11(40, null));
     w.horloge.now = LUNDI_11H;
     await w.ecriture.executerDus();
     assert.deepEqual([l.statut, l.detail, w.envoyes.length], ['annule', 'mouvement_plus_recent', 0]);
   });
 
-  it('T11 à 55 décidé vendredi, exécuté lundi : un jour ouvré les sépare, annulé (mutant : garde de 55 et 60 retirée)', async () => {
+  it('T11 à 55 décidé dimanche, exécuté lundi : un jour ouvré les sépare, annulé (mutant : garde de 55 et 60 retirée)', async () => {
     const w = monde();
-    const l = await planifieLe(w, 'T11', { decision: VENDREDI_16H07, recu: RECU_VENDREDI_15H45, suivi: suiviT11(55, '2026-11-05') });
+    const l = await planifieLe(w, 'T11', { decision: DIMANCHE_19H30, recu: RECU_DIMANCHE_19H08, suivi: suiviT11(55, '2026-11-05') });
     w.horloge.now = LUNDI_11H;
     await w.ecriture.executerDus();
     assert.deepEqual([l.statut, l.detail, w.envoyes.length], ['annule', 'mouvement_plus_recent', 0]);
@@ -2483,12 +2497,12 @@ describe('gardes d\'âge de T10 et T11 rejouées à l\'exécution (revue du lot 
   it('T19 à 40 expédiée jeudi, exécutée lundi : annulée (mutant : T19 retiré de gardeTemporelle) ; témoin vendredi : envoyée avec le lien relu', async () => {
     // Brouillons ouverts à dessein : les gardes du suivi relu de T19 restent prouvées pour le jour où l'administration l'ouvre.
     const w = monde(AVEC_BROUILLONS);
-    const l = await planifieLe(w, 'T19', { decision: VENDREDI_16H07, recu: RECU_VENDREDI_15H45, suivi: suiviT11(40, '2026-11-12') });
+    const l = await planifieLe(w, 'T19', { decision: DIMANCHE_19H30, recu: RECU_DIMANCHE_19H08, suivi: suiviT11(40, '2026-11-12') });
     w.horloge.now = LUNDI_11H;
     await w.ecriture.executerDus();
     assert.deepEqual([l.statut, l.detail, w.envoyes.length], ['annule', 'mouvement_plus_recent', 0]);
     const w2 = monde(AVEC_BROUILLONS);
-    const l2 = await planifieLe(w2, 'T19', { decision: VENDREDI_16H07, recu: RECU_VENDREDI_15H45, suivi: suiviT11(40, '2026-11-13') });
+    const l2 = await planifieLe(w2, 'T19', { decision: DIMANCHE_19H30, recu: RECU_DIMANCHE_19H08, suivi: suiviT11(40, '2026-11-13') });
     w2.horloge.now = LUNDI_11H;
     await w2.ecriture.executerDus();
     assert.deepEqual([l2.statut, w2.envoyes.length], ['envoye', 1]);
@@ -2506,13 +2520,13 @@ describe('gardes d\'âge de T10 et T11 rejouées à l\'exécution (revue du lot 
 
   it('gardeTemporelle seule : T12 et les autres codes ne sont pas concernés ; suivi absent pour T11 : annulation', () => {
     assert.equal(gardeTemporelle('T19', null, null, LUNDI_11H, LUNDI_11H), 'mouvement_plus_recent');
-    assert.equal(gardeTemporelle('T12', null, null, VENDREDI_16H07, LUNDI_11H), null);
-    assert.equal(gardeTemporelle('T6', null, null, VENDREDI_16H07, LUNDI_11H), null);
+    assert.equal(gardeTemporelle('T12', null, null, DIMANCHE_19H30, LUNDI_11H), null);
+    assert.equal(gardeTemporelle('T6', null, null, DIMANCHE_19H30, LUNDI_11H), null);
     assert.equal(gardeTemporelle('T11', null, null, LUNDI_11H, LUNDI_11H), 'mouvement_plus_recent');
   });
 });
 
-// Revue du lot 5 (2026-11-16) : les faits de T13 (« trop tard ») sont relus à l'exécution, comme ceux de T10 à T12. La décision du vendredi soir part le
+// Revue du lot 5 (2026-11-16) : les faits de T13 (« trop tard ») sont relus à l'exécution, comme ceux de T10 à T12. La décision du dimanche soir part le
 // lundi (fenêtre d'envoi) : la commande peut avoir été annulée, remboursée, ou son colis être devenu immobile ; « plus en mesure de l'annuler » serait faux.
 const suiviT13 = (etat: number, dateExpedition: string | null, colise = false): SuiviRelu => ({
   etats: [etat, etat], colise, colis: [{ ...COLIS_SUIVI[0]!, dateExpedition }],
@@ -2532,16 +2546,16 @@ describe('T13 à l\'exécution : suivi et Shopify relus, gardes d\'âge rejouée
     assert.ok(l, 'T13 planifié');
     return l;
   }
-  const vendrediVersLundi = (w: Monde, suivi: SuiviRelu): Promise<LigneTest> => planifieT13(w, { decision: VENDREDI_16H07, recu: RECU_VENDREDI_15H45, suivi });
+  const dimancheVersLundi = (w: Monde, suivi: SuiviRelu): Promise<LigneTest> => planifieT13(w, { decision: DIMANCHE_19H30, recu: RECU_DIMANCHE_19H08, suivi });
 
-  it('prémisse : à 40, expédiée le mardi 10 : 2 jours ouvrés le vendredi (T13 permis au routeur), 3 le lundi (ligne C)', () => {
-    assert.equal(joursOuvresDepuisDate(MARDI_10, VENDREDI_16H07), 2);
+  it('prémisse : à 40, expédiée le mardi 10 : 2 jours ouvrés le dimanche (T13 permis au routeur), 3 le lundi (ligne C)', () => {
+    assert.equal(joursOuvresDepuisDate(MARDI_10, DIMANCHE_19H30), 2);
     assert.equal(joursOuvresDepuisDate(MARDI_10, LUNDI_11H), 3);
   });
 
-  it('40, expédiée mardi, décidée vendredi, exécutée lundi : immobile, rien n\'est envoyé (mutant : T13 retiré de gardeTemporelle)', async () => {
+  it('40, expédiée mardi, décidée dimanche, exécutée lundi : immobile, rien n\'est envoyé (mutant : T13 retiré de gardeTemporelle)', async () => {
     const w = monde();
-    const l = await vendrediVersLundi(w, suiviT13(40, MARDI_10));
+    const l = await dimancheVersLundi(w, suiviT13(40, MARDI_10));
     w.horloge.now = LUNDI_11H;
     await w.ecriture.executerDus();
     assert.deepEqual([l.statut, l.detail, w.envoyes.length], ['annule', 'trop_tard_a_revoir', 0]);
@@ -2550,17 +2564,17 @@ describe('T13 à l\'exécution : suivi et Shopify relus, gardes d\'âge rejouée
 
   it('témoin 40, expédiée vendredi : 1 jour ouvré le lundi, envoyée', async () => {
     const w = monde();
-    const l = await vendrediVersLundi(w, suiviT13(40, '2026-11-13'));
+    const l = await dimancheVersLundi(w, suiviT13(40, '2026-11-13'));
     w.horloge.now = LUNDI_11H;
     await w.ecriture.executerDus();
     assert.deepEqual([l.statut, w.envoyes.length], ['envoye', 1]);
     assert.equal(w.envoyes[0]!.texte, corpsDe('T13', { numero_commande: COMMANDE }));
   });
 
-  it('colisée (30) ou 55, décidée vendredi, exécutée lundi : un jour ouvré les sépare, annulée ; témoin le jour même : envoyée', async () => {
+  it('colisée (30) ou 55, décidée dimanche, exécutée lundi : un jour ouvré les sépare, annulée ; témoin le jour même : envoyée', async () => {
     for (const suivi of [suiviT13(30, null, true), suiviT13(55, '2026-11-05')]) {
       const w = monde();
-      const l = await vendrediVersLundi(w, suivi);
+      const l = await dimancheVersLundi(w, suivi);
       w.horloge.now = LUNDI_11H;
       await w.ecriture.executerDus();
       assert.deepEqual([l.statut, l.detail, w.envoyes.length], ['annule', 'trop_tard_a_revoir', 0], JSON.stringify(suivi));

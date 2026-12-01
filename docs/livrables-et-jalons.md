@@ -115,12 +115,12 @@ ordre ; chacune débloque la suivante. Aucune n'est faite par Claude sans son ac
    fixés avant ; jeu d'or et actions en ombre) ; puis dans `/reglages` (admin) : `envoi_actif` = oui, `mode_flux_1` = envoi, « Mode du
    passage planifié » (`mode_cron`) = envoi. Le bouton « Lancer le passage maintenant » lance alors le passage dans ce mode (plus de passage
    d'essai qui consomme des fils). Alertes : « Destinataires des alertes » (adresses de l'équipe) puis « Alertes par e-mail » activées ;
-   sans destinataire, ni alerte ni récapitulatif de 17 h 45 ne part.
+   sans destinataire, ni alerte ni récapitulatif de 20 h 15 ne part.
 5. **Accord de traitement avec Brow.X** pour garder le texte des messages chiffré en base (`docs/application.md` §3). Sans lui, l'application
    reste en « métadonnées seules » : le texte se lit dans Gmail à l'affichage.
 6. **Ménage** : supprimer la branche Neon `essai-ecriture-20261111` (destructif : accord de Simon).
 7. **Remise à Brow.X** : mode d'emploi `docs/mode-emploi.md` (livrable L3), une séance de prise en main, adresses autorisées confirmées.
 
-Horaires des passages (§5 de `docs/application.md`, tranché le 2026-11-12) : fixes, 11 h 07 et 16 h 07 les jours ouvrés, posés dans cron-job.org ;
-les changer = modifier les deux tâches du cron externe (et `jobs/veille.ts`, qui contrôle ces créneaux). Pas de créneaux réglables dans
+Horaires des passages (§5 de `docs/application.md`, tranché le 2026-11-12) : fixes, 11 h 07 du lundi au vendredi et 19 h 37 du dimanche au vendredi (Brow.X, 2026-11-30 ; avant : 11 h 07 et 16 h 07), posés dans cron-job.org ;
+les changer = modifier les tâches du cron externe (quatre avec la veille et le récapitulatif) (et `jobs/veille.ts`, qui contrôle ces créneaux). Pas de créneaux réglables dans
 l'application : chaque exécution GitHub coûte des minutes, et deux passages par jour suffisent au volume (≈ 20 demandes).

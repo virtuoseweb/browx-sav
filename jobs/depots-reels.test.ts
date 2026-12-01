@@ -218,20 +218,21 @@ describe('diffusion : dépôt réel par le vrai drizzle', () => {
 });
 
 describe('veille : dépôt réel par le vrai drizzle', () => {
+  const VEILLE_19H50 = new Date('2026-11-10T18:50:00Z'); // mardi 10 novembre 2026, 19 h 50 à Paris : créneaux de 11 h et de 19 h 30 attendus
   it('aucun passage en base : une alerte par créneau, sans flux ; l\'interrupteur lu en base est noté', async () => {
     const m = fauxPostgres((sql) => (/from "parametres"/.test(sql) ? [['oui']] : []));
-    const ecrites = await veiller(depotVeilleReel(m.db), MAINTENANT);
-    assert.deepEqual(ecrites.map((a) => a.detail), ["creneau 11h absent, interrupteur d'arret actif", "creneau 16h absent, interrupteur d'arret actif"]);
+    const ecrites = await veiller(depotVeilleReel(m.db), VEILLE_19H50);
+    assert.deepEqual(ecrites.map((a) => a.detail), ["creneau 11h absent, interrupteur d'arret actif", "creneau 19h30 absent, interrupteur d'arret actif"]);
     assert.deepEqual(ecrits(m.requetes, 'alertes').map((r) => r.params), ecrites.map((a) => ['passage_manquant', null, a.detail]));
   });
 
   it('un passage réussi lu en base (debut en chaîne ISO, comme postgres.js) couvre son créneau ; une alerte récente en base bloque le doublon', async () => {
     const reussi = (id: number, debut: string): unknown[] => [id, debut, 'reussi', {}, null];
-    const ok = fauxPostgres((sql) => (table(sql) === 'passages' ? [reussi(2, '2026-11-10T15:07:00Z'), reussi(1, '2026-11-10T10:07:00Z')] : []));
-    assert.deepEqual(await veiller(depotVeilleReel(ok.db), MAINTENANT), []);
+    const ok = fauxPostgres((sql) => (table(sql) === 'passages' ? [reussi(2, '2026-11-10T18:37:00Z'), reussi(1, '2026-11-10T10:07:00Z')] : []));
+    assert.deepEqual(await veiller(depotVeilleReel(ok.db), VEILLE_19H50), []);
     assert.deepEqual(ecrits(ok.requetes, 'alertes'), []);
     const doublon = fauxPostgres((sql) => (/^select "id" from "alertes"/.test(sql) ? [[7]] : []));
-    assert.deepEqual(await veiller(depotVeilleReel(doublon.db), MAINTENANT), []);
+    assert.deepEqual(await veiller(depotVeilleReel(doublon.db), VEILLE_19H50), []);
     assert.deepEqual(ecrits(doublon.requetes, 'alertes'), []);
   });
 });

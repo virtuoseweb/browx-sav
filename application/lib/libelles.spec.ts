@@ -60,7 +60,7 @@ describe('libellés du routeur', () => {
   it('libellés fixés par le sens du routeur (core/route.ts)', () => {
     assert.equal(libelleMotif('dossier_deja_ticket'), 'Dossier validé : ticket déjà ouvert'); // F2 et F3
     assert.equal(libelleMotif('etat_non_relu'), 'État de la commande non relu'); // dossier F3 et étape « Commande lue »
-    assert.equal(libelleMotif('brouillon_t1_a_16h'), 'Brouillon de suivi refusé au passage de 16 h'); // exception, pas un brouillon
+    assert.equal(libelleMotif('brouillon_t1_a_16h'), 'Brouillon de suivi refusé au passage de 19 h 30'); // exception, pas un brouillon
     assert.equal(libelleMotif('brouillon_t1_hors_11h'), 'Brouillon de suivi refusé hors du passage de 11 h');
     assert.equal(libelleMotif('etat_sans_ligne'), 'Suivi : état de commande non prévu'); // ligne de la table §3.1, pas un article
     assert.equal(libelleMotif('intention_sans_ligne'), 'Demande sans traitement prévu pour cet état');

@@ -119,7 +119,7 @@ export function SectionPrepare({ c, q, l, lancer }: { c: Contexte; q: Retour; l:
               <summary className="bouton bouton-secondaire"><span className="rg-geste-ferme">Lancer</span><span className="rg-geste-ouvert">{REGLAGES_EQUIPE.annuler}</span></summary>
               <form action={lancer} className="rg-confirmation">
                 <input type="hidden" name="confirme" value="oui" />
-                <p className="marge-nulle">Une tournée commence tout de suite, comme celles de 11 h et de 16 h : rien ne part de plus que ce que les réglages permettent.</p>
+                <p className="marge-nulle">Une tournée commence tout de suite, comme celles de 11 h et de 19 h 30 : rien ne part de plus que ce que les réglages permettent.</p>
                 <button type="submit" className="bouton bouton-secondaire">Oui, lancer la tournée</button>
               </form>
             </details>

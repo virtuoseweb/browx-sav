@@ -27,8 +27,9 @@ L’équipe Brow.X Professionnel ✨
 - Déclencheur : le client demande si sa commande est partie ou où elle en est (exemple anonymisé : « j'ai effectué une commande
   (#…) avec livraison 24/48h, je ne vois pas si elle a été expédiée ou non. Pouvez-vous m'en dire plus ? »). Jamais en réponse à une
   autre demande (retour, annulation, erreur de commande) qui porterait sur une commande colisée, ni sans demande du client.
-- Décision de Simon (2026-10-29) : le transporteur enlève les colis chez Futurlog après 16 h. Tous les passages (matin, 11 h, 16 h)
-  ont donc lieu avant l'enlèvement, et un colis colisé ce jour-là part le jour même. « aujourd'hui » est juste un jour ouvré, si la
+- Décision de Simon (2026-10-29) : le transporteur enlève les colis chez Futurlog après 16 h. Le passage de 11 h a lieu
+  avant l'enlèvement, et un colis colisé ce jour-là part le jour même ; le passage de 19 h 30 (Brow.X, 2026-11-30, remplace celui de 16 h) a lieu
+  après : T1 n'y part jamais (jamais après 16 h 30, `core/route/calendrier.ts` ENLEVEMENT_AU_PLUS_TARD_MIN). « aujourd'hui » est juste un jour ouvré, si la
   commande est colisée depuis au plus 1 jour ouvré. Sinon : cas C (colis immobile).
-- Ne pas ajouter de passage après 16 h sans revoir cette condition.
+- Tout passage après 16 h reste exclu pour T1 : la condition est tenue par la limite de 16 h 30 du routeur et de l'envoi.
 - Une fois le colis scanné, Shopify passe la commande en traitée et le n° de suivi est envoyé : ce n'est plus A2 mais B.

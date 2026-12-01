@@ -103,7 +103,7 @@ describe('suites de bout en bout (étape suite par défaut : active en ombre, en
     };
     c.f1 = livree('a1', '00f1');
     poser(m, c.f1);
-    await p.passer(16);
+    await p.passer(19);
     melA = 'suivi_colis';
     c.f2 = livree('a1', '00f2');
     poser(m, c.f2);
@@ -112,7 +112,7 @@ describe('suites de bout en bout (étape suite par défaut : active en ombre, en
     assert.deepEqual((await regler(h, { suite_active: 'non' })).manquantes, []);
     parite = enRoute('a2', '0009', '31009');
     poser(m, parite);
-    await p.passer(16);
+    await p.passer(19);
     repondre(m, parite, 'Toujours rien reçu, où en est ma commande ?', 'suivi_colis');
     await p.passer(11);
   });

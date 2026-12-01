@@ -1,5 +1,6 @@
 // Types du routeur déterministe (docs/routage.md). Aucun I/O, aucune horloge implicite :
 import type { LecturePieces } from './pieces.ts';
+import type { NomPassage } from './calendrier.ts';
 import type { IssueSuite, LectureSuite, ReglagesSuite, SourceSuite, TypeSuite } from '../suite.ts';
 // l'instant courant est une entrée (`contexte.maintenant`).
 
@@ -211,7 +212,7 @@ export interface Fil {
 export interface Contexte {
   maintenant: string; // instant ISO : le passage, ou l'heure d'envoi
   mode: 'a' | 'b'; // mode d'envoi (§4 bis.2) ; b = brouillon relu
-  passage: '11h' | '16h' | null;
+  passage: NomPassage | null;
   fermetureDeclaree: boolean; // R15 b : sans effet depuis D14 (la fermeture ne bloque plus les envois)
   rangDansPassage: number | null;
   plafondParPassage: number | null; // C14 : valeur de départ à fixer en ombre, null = aucun plafond

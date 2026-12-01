@@ -168,13 +168,14 @@ export async function baseDuHarnais(url: string): Promise<BaseHarnais> {
   }
 }
 
-// Prochain créneau ouvré (11 h ou 16 h à Paris) strictement après `apres`, à la minute `minute` (heure d'hiver, UTC+1 : novembre à mars).
-export function creneauSuivant(apres: Date, heure: 11 | 16 = 11, minute = 5): Date {
+// Prochain créneau (11 h du lundi au vendredi, ou 19 h du lundi au vendredi et du dimanche, à Paris : le créneau du soir couvre 19 h 00 à 20 h 30, décision de
+// Brow.X du 2026-11-30, plus de passage à 16 h) strictement après `apres`, à la minute `minute` (heure d'hiver, UTC+1 : novembre à mars).
+export function creneauSuivant(apres: Date, heure: 11 | 19 = 11, minute = 5): Date {
   const j = new DateReelle(apres.getTime());
   for (let i = 0; i < 15; i++) {
     const c = new DateReelle(Date.UTC(j.getUTCFullYear(), j.getUTCMonth(), j.getUTCDate() + i, heure - 1, minute));
     const jour = c.getUTCDay();
-    if (jour !== 0 && jour !== 6 && c.getTime() > apres.getTime()) return c;
+    if (jour !== 6 && (jour !== 0 || heure === 19) && c.getTime() > apres.getTime()) return c;
   }
   throw new Error('créneau introuvable');
 }
@@ -1080,7 +1081,7 @@ export function bilanFinalDesPhases(exceptionsDuFichier: readonly string[] = [])
 }
 
 // Phase d'un fichier (D-H6) : un monde, ses passages planifiés, les invariants relus après CHAQUE passage.
-export interface Phase { m: Monde; manquements: string[]; passer(heure?: 11 | 16): Promise<IssuePassage>; dispatchs(): Promise<IssuePassage[]> }
+export interface Phase { m: Monde; manquements: string[]; passer(heure?: 11 | 19): Promise<IssuePassage>; dispatchs(): Promise<IssuePassage[]> }
 export function phase(h: BaseHarnais, m: Monde): Phase {
   const manquements: string[] = [];
   phasesDuFichier.push({ h, m });

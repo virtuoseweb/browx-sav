@@ -6,7 +6,7 @@ Objectif double : faire fonctionner le SAV de Brow.X de bout en bout, et produir
 ## 1. Exigences qui décident
 
 1. **Tourner sans le Mac, du lundi au vendredi** (réponse de Brow.X, 2026-10-29 : système 5/7, commandes préparées du lundi au vendredi). Un e-mail du week-end est traité le lundi à 11 h. Les congés, ponts et jours fériés de Brow.X ne bloquent pas les envois au client (Brow.X, 2026-11-10) ; le week-end n'a pas été demandé : inchangé, question ouverte.
-2. **Deux passages par jour** (décision de Simon, 2026-10-29 : un chargé de SAV humain fait deux sessions par jour, pas un traitement continu).
+2. **Deux passages par jour ouvré, un le dimanche soir** (décision de Simon, 2026-10-29 : un chargé de SAV humain fait deux sessions par jour, pas un traitement continu ; horaires fixés par Brow.X le 2026-11-30 : 11 h du lundi au vendredi, 19 h 30 du dimanche au vendredi, plus de passage à 16 h).
    Chaque passage lit Gmail et Futurlog par interrogation (Futurlog n'a pas de webhook ; ≈ 20 e-mails/jour) et applique tous les process.
 3. **Dédoublonner de façon transactionnelle** : Futurlog ne permet pas de relire les tickets (doc), donc notre base est la seule garantie contre deux tickets pour une commande.
 4. **Logique testable et rejouable** : la table de décision doit se rejouer sur des e-mails passés pour mesurer avant la mise en service.
@@ -55,7 +55,7 @@ Modèle et coûts : à trancher par évaluation, avec le skill `claude-api` char
 | Phase | Où | Pourquoi |
 | --- | --- | --- |
 | Sondes, rejeu, mode ombre | Mac local | lecture seule, aucune exigence de continuité |
-| Autonomie (cas C d'abord) | tâche planifiée deux fois par jour, à 11 h et 16 h heure de Paris (décision de Simon, 2026-10-29), du lundi au vendredi (Brow.X, 2026-10-29) ; le passage du lundi reprend le week-end grâce au curseur ; planification à exprimer en heure de Paris ou à recaler aux changements d'heure si la plateforme ne connaît que l'UTC, sur les comptes de l'agence | exigences 1 et 2 ; proposition : GitHub Actions + Neon Free, à confirmer avant création des comptes |
+| Autonomie (cas C d'abord) | tâche planifiée à 11 h du lundi au vendredi et à 19 h 30 du dimanche au vendredi, heure de Paris (deux sessions par jour, décision de Simon, 2026-10-29 ; horaires de Brow.X, 2026-11-30, qui remplacent 11 h et 16 h) ; le passage du lundi reprend le samedi grâce au curseur ; planification à exprimer en heure de Paris ou à recaler aux changements d'heure si la plateforme ne connaît que l'UTC, sur les comptes de l'agence | exigences 1 et 2 ; proposition : GitHub Actions + Neon Free, à confirmer avant création des comptes |
 
 Conséquences d'une exécution par passages :
 - **Curseur persistant** : `GetShipments` et Gmail repartent de la dernière exécution réussie enregistrée en base, jamais de « maintenant moins 12 h ». Un passage retardé ou manqué ne perd rien.
@@ -64,7 +64,7 @@ Conséquences d'une exécution par passages :
 - **Un seul passage pour tout** : e-mails, colis immobiles et récapitulatif dans la même exécution, sans autre tâche planifiée. Relance : une seule, vers la cliente, à échéance (H7, `jobs/echeances.ts`, en ombre et pas encore branché au passage) ; aucune vers Futurlog (H10 c).
 - **Passage manquant** : plus aucun processus ne tourne pour le remarquer. Un récapitulatif absent vaut alerte (mode d'emploi), et l'échec d'une exécution déclenche la notification d'échec de la plateforme.
 - **Fermetures et jours fériés** (Brow.X, 2026-11-10) : Brow.X accepte les envois pendant ses congés, ses ponts et les jours fériés ; ni la fermeture déclarée ni un jour férié ne bloquent plus un envoi. T1 reste interdit un jour non ouvré de Futurlog (aucun enlèvement, « aujourd'hui » serait faux), et tous les délais restent comptés en jours ouvrés. Le calendrier du service est aligné (`routage.md` R15 b, C2).
-- **Cas urgents** (annulation, changement d'adresse) : règle de Brow.X (2026-10-29) selon l'état Futurlog, dans `capacites-sav.md` (ligne « Annulation ») : « transmise logistique » → annulation directe par Brow.X ; « en préparation » ou « préparée » → ticket Futurlog ; « Colisé » → trop tard. Futurlog prépare de 21 h la veille à 15 h : une commande passée après 15 h reste « transmise logistique » jusqu'à 21 h, et le passage de 16 h est le dernier à pouvoir l'annuler directement. Aucun passage du matin ne précède la préparation.
+- **Cas urgents** (annulation, changement d'adresse) : règle de Brow.X (2026-10-29) selon l'état Futurlog, dans `capacites-sav.md` (ligne « Annulation ») : « transmise logistique » → annulation directe par Brow.X ; « en préparation » ou « préparée » → ticket Futurlog ; « Colisé » → trop tard. Futurlog prépare de 21 h la veille à 15 h : une commande passée après 15 h reste « transmise logistique » jusqu'à 21 h, et le passage de 19 h 30 (depuis le 2026-11-30 ; avant : 16 h) est le dernier à pouvoir l'annuler directement. Aucun passage du matin ne précède la préparation.
 
 ## 6. Propriété de l'infrastructure (décidée)
 

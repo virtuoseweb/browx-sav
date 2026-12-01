@@ -41,7 +41,7 @@ const DEFAUTS = {
   numeroDossierParDefaut: '#90000',
   codePostalCommandeEgalFourni: true,
 };
-const CLES_SANS_EFFET = new Set(['brouillonPersonnalise', 'passage16hAbsent']);
+const CLES_SANS_EFFET = new Set(['brouillonPersonnalise', 'passageSoirAbsent']);
 const CLES_CLASSIFIEUR = ['articles_cites', 'instruction_detectee', 'intention', 'langue', 'mixed', 'numero', 'passages', 'precision_requise', 'signaux', 'sous_type'];
 
 function issueFuturlog(reponse: string): 'confirme' | 'ambigu' {
@@ -94,7 +94,7 @@ export function construireEntree(sc: Scenario, A: SortieClassifieur | null, B: S
   const heureEnvoi = prendre<string>('heureEnvoi');
   const passage = prendre<string>('passage');
   if (heureEnvoi) maintenant = `2026-11-10T${heureEnvoi}:00+01:00`;
-  if (passage === '16h') maintenant = '2026-11-10T16:00:00+01:00';
+  if (passage === '19h30') maintenant = '2026-11-10T19:30:00+01:00';
   if (recueLe) maintenant = premierPassageApres(new Date(recueLe)).toISOString();
   const ageMin = prendre<number>('ageMessageMinutes');
   const recue = recueLe
@@ -201,7 +201,7 @@ export function construireEntree(sc: Scenario, A: SortieClassifieur | null, B: S
   const contexte: Entree['contexte'] = {
     maintenant,
     mode: modeBrouillon === 'b' || mode === 'b' || modeEnvoi === 'b' ? 'b' : 'a',
-    passage: passage === '16h' ? '16h' : passage === '11h' ? '11h' : null,
+    passage: passage === '19h30' ? '19h30' : passage === '11h' ? '11h' : null,
     fermetureDeclaree: prendre<boolean>('fermetureDeclaree') ?? false,
     rangDansPassage: prendre<number>('rangDansPassage') ?? null,
     plafondParPassage: null,

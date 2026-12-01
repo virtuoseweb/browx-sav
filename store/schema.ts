@@ -29,7 +29,7 @@ export type ModePassage = (typeof MODES_PASSAGE)[number];
 
 const liste = (valeurs: readonly string[]) => sql.raw(valeurs.map((v) => `'${v}'`).join(', '));
 
-// Un passage = une exécution planifiée (11 h ou 16 h) ou manuelle. `erreur` : code court, jamais le message brut.
+// Un passage = une exécution planifiée (11 h du lundi au vendredi, 19 h 30 du dimanche au vendredi) ou manuelle. `erreur` : code court, jamais le message brut.
 export const passages = pgTable('passages', {
   id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
   debut: instant('debut').notNull().defaultNow(),

@@ -87,7 +87,7 @@ describe('phrase d\'état : table de vérité, ligne par ligne', () => {
     assert.ok(p.sujets.every((s) => s.etat === 'observe'));
   });
 
-  it('j\'observe, vos envois ouverts, sans jeton OU départ non immédiat : la tournée de 11 h ou de 16 h', () => {
+  it('j\'observe, vos envois ouverts, sans jeton OU départ non immédiat : la tournée de 11 h ou de 19 h 30', () => {
     for (const e of [{ jeton: false }, { departImmediat: false }, { jeton: false, departImmediat: false }]) {
       const p = phraseEtat(entree(reglagesLus(), e));
       assert.equal(p.courte, PHRASES_ETAT.observeDepartTournee.courte, JSON.stringify(e));
@@ -110,7 +110,7 @@ describe('phrase d\'état : table de vérité, ligne par ligne', () => {
       'Vos réponses partent dans quelques minutes.',
     ]);
     assert.equal(phraseEtat(entree(r, { envoiManuelActif: { valeur: false } })).longue.at(-1), 'Vos réponses ne partent pas encore : Simon peut ouvrir vos envois.');
-    assert.equal(phraseEtat(entree(r, { jeton: false })).longue.at(-1), 'Vos réponses partent avec la tournée de 11 h ou de 16 h.');
+    assert.equal(phraseEtat(entree(r, { jeton: false })).longue.at(-1), 'Vos réponses partent avec la tournée de 11 h ou de 19 h 30.');
   });
 
   it('je réponds seule (au moins un sujet) : sujets cités d\'après les modes lus, jamais en dur', () => {

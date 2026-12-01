@@ -20,8 +20,9 @@ process.env.SAV_CLE_HACHAGE = 'cle-de-test-fictive-de-32-caracteres-au-moins';
 const BOITE = 'sav@boite.test';
 const CLIENTE = 'cliente@exemple.test';
 const AUTRE = 'autre@exemple.test';
-const PARIS_11H = new Date('2026-11-10T10:00:00Z'); // fenêtre d'envoi : 09:30Z à 16:30Z
+const PARIS_11H = new Date('2026-11-10T10:00:00Z'); // fenêtre d'envoi : 09:30Z à 19:30Z
 const PARIS_18H = new Date('2026-11-10T17:00:00Z');
+const PARIS_21H = new Date('2026-11-10T20:00:00Z');
 const TEXTE = 'Bonjour,\nVotre colis part demain.\nCordialement';
 const FIL = 'fil1';
 
@@ -254,8 +255,8 @@ describe('envoi manuel : le passage envoie le message de l\'équipe après relec
   }, 'rebond');
 
   // Lot L15 (Simon, 2026-11-13) : le message de l'équipe part dès que possible, sans fenêtre d'envoi (C2) ni âge minimal ; l'automatique les garde (jobs/actions.test.ts).
-  it('hors fenêtre d\'envoi (18 h, et dimanche 3 h) : le message de l\'équipe part quand même, sans exception', async () => {
-    for (const [maintenant, creeLe] of [[PARIS_18H, new Date('2026-11-10T08:00:00Z')], [new Date('2026-11-15T02:00:00Z'), new Date('2026-11-15T01:00:00Z')]] as const) {
+  it('hors fenêtre d\'envoi (21 h, et dimanche 3 h) : le message de l\'équipe part quand même, sans exception', async () => {
+    for (const [maintenant, creeLe] of [[PARIS_21H, new Date('2026-11-10T08:00:00Z')], [new Date('2026-11-15T02:00:00Z'), new Date('2026-11-15T01:00:00Z')]] as const) {
       const w = monde({ maintenant, lignes: [{ creeLe }] });
       await w.ecriture.traiterManuels();
       assert.equal(w.envoyes.length, 1, maintenant.toISOString());
@@ -265,9 +266,9 @@ describe('envoi manuel : le passage envoie le message de l\'équipe après relec
     }
   });
 
-  // Décision de Simon (contre-revue L15) : les CAMPAGNES (envoi groupé, ligne avec campagne_id) gardent la fenêtre 10 h 30 à 17 h 30 et les jours ouvrés.
-  it('campagne : à 18 h et un dimanche, la ligne attend (planifie, compte manuel_report_fenetre, aucun envoi, aucune exception) ; en fenêtre, elle part', async () => {
-    for (const [maintenant, creeLe] of [[PARIS_18H, new Date('2026-11-10T08:00:00Z')], [new Date('2026-11-15T10:00:00Z'), new Date('2026-11-15T08:00:00Z')]] as const) {
+  // Décision de Simon (contre-revue L15) : les CAMPAGNES (envoi groupé, ligne avec campagne_id) gardent la fenêtre d'envoi automatique : 10 h 30 à 20 h 30 en semaine, le dimanche 19 h à 20 h 30 seulement, jamais le samedi (Brow.X, 2026-11-30 ; avant : 10 h 30 à 17 h 30, jours ouvrés).
+  it('campagne : à 21 h, un dimanche à 11 h et un samedi, la ligne attend (planifie, compte manuel_report_fenetre, aucun envoi, aucune exception) ; en fenêtre, elle part', async () => {
+    for (const [maintenant, creeLe] of [[PARIS_21H, new Date('2026-11-10T08:00:00Z')], [new Date('2026-11-15T10:00:00Z'), new Date('2026-11-15T08:00:00Z')], [new Date('2026-11-14T10:00:00Z'), new Date('2026-11-14T08:00:00Z')], [new Date('2026-11-14T18:35:00Z'), new Date('2026-11-14T08:00:00Z')]] as const) {
       const w = monde({ maintenant, lignes: [{ campagneId: 7, creeLe }] });
       await w.ecriture.traiterManuels();
       assert.equal(w.envoyes.length, 0, maintenant.toISOString());
@@ -279,13 +280,20 @@ describe('envoi manuel : le passage envoie le message de l\'équipe après relec
     await w.ecriture.traiterManuels();
     assert.equal(w.envoyes.length, 1);
     assert.equal(etat(w), 'envoye');
+    // Le dimanche à 19 h 35 (passage du soir) et un soir de semaine à 18 h (fenêtre étendue jusqu'à 20 h 30) : elle part.
+    for (const maintenant of [new Date('2026-11-15T18:35:00Z'), PARIS_18H]) {
+      const v = monde({ maintenant, lignes: [{ campagneId: 7, creeLe: new Date(maintenant.getTime() - 3 * 3_600_000) }] });
+      await v.ecriture.traiterManuels();
+      assert.equal(v.envoyes.length, 1, maintenant.toISOString());
+      assert.equal(etat(v), 'envoye');
+    }
   });
 
-  it('témoin : le même instant (18 h), ligne SANS campagne (message de dossier) part ; avec campagne, elle attend', async () => {
-    const dossier = monde({ maintenant: PARIS_18H, lignes: [{ campagneId: null }] });
+  it('témoin : le même instant (21 h), ligne SANS campagne (message de dossier) part ; avec campagne, elle attend', async () => {
+    const dossier = monde({ maintenant: PARIS_21H, lignes: [{ campagneId: null }] });
     await dossier.ecriture.traiterManuels();
     assert.deepEqual([dossier.envoyes.length, etat(dossier)], [1, 'envoye']);
-    const campagne = monde({ maintenant: PARIS_18H, lignes: [{ campagneId: 7 }] });
+    const campagne = monde({ maintenant: PARIS_21H, lignes: [{ campagneId: 7 }] });
     await campagne.ecriture.traiterManuels();
     assert.deepEqual([campagne.envoyes.length, etat(campagne)], [0, 'planifie']);
   });

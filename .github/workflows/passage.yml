@@ -1,10 +1,11 @@
-# Passage du service, deux fois par jour ouvré : 11 h et 16 h, heure de Paris. Le cron planifié lit son mode en base (`mode_cron`,
+# Passage du service (décision de Brow.X du 2026-11-30) : 11 h du lundi au vendredi, 19 h 30 du lundi au vendredi et le dimanche, heure de Paris ; plus de passage à 16 h, aucun le samedi. Le cron planifié lit son mode en base (`mode_cron`,
 # ombre si absent) et ne reçoit pas PASSAGE_MODE ; le lancement manuel choisit ombre, brouillon, envoi, manuels, courant ou fil. Le mode du passage est un
 # plafond : chaque flux suit le plus bas du passage et de son réglage `mode_flux_N` (ombre si absent). En mode envoi (manuel, ou
 # `mode_cron` = envoi), jobs/actions.ts planifie puis exécute les envois : relecture des réglages juste avant chaque écriture. Les migrations tournent dans
 # jobs/passage.ts, après le filtre horaire, le verrou et l'interrupteur d'arrêt (une base neuve s'installe par `node store/migrer.ts`).
-# Le cron de GitHub est en UTC : deux crons par créneau (9 h et 10 h, 14 h et 15 h UTC) couvrent l'heure d'hiver et l'heure
-# d'été ; jobs/passage.ts ne garde que celui qui tombe à 11 h ou à 16 h à Paris. La planification peut être retardée par GitHub, ou
+# Le cron de GitHub est en UTC : deux crons par créneau (9 h et 10 h UTC pour 11 h, lundi à vendredi ; 17 h 30 et 18 h 30 UTC pour 19 h 30, dimanche à
+# vendredi) couvrent l'heure d'hiver et l'heure d'été ; jobs/passage.ts ne garde que celui qui tombe à 11 h (lundi à vendredi) ou de 19 h 00 à
+# 20 h 30 exclu (dimanche à vendredi) à Paris : l'été, 18 h 30 UTC donne 20 h 30 et ne passe pas. La planification peut être retardée par GitHub, ou
 # sautée : aucun cron n'a tourné du 10 au 11 novembre 2026. Le déclencheur externe (docs/application.md §6) lance donc le workflow par
 # l'API avec le mode `planifie`, qui vaut le cron (mode_cron en base, filtre horaire) ; un second passage planifié ne repasse pas dans un
 # créneau où un passage planifié a déjà réussi (passages.planifie ; un lancement manuel ne bloque rien), le verrou et les fils déjà décidés
@@ -15,18 +16,19 @@
 # Quel que soit le mode, la fin d'un passage non rejeu calcule le disjoncteur (jobs/disjoncteur.ts) et envoie les alertes en attente à
 # alertes_destinataires si alertes_actives = oui (absent = coupé) : un courrier interne, jamais à un client.
 # Après le passage, le job `ventes` (jobs/ventes.ts) tient à jour l'agrégat quotidien des ventes en base (Mes chiffres, Aujourd'hui, agent SAV) par une lecture
-# Shopify incrémentale ; le week-end, aucun lancement : les chiffres vont jusqu'à la veille du dernier calcul (le week-end et le lundi avant 11 h, jusqu'au jeudi),
+# Shopify incrémentale ; le samedi, aucun lancement (le dimanche, il suit le passage de 19 h 30) : les chiffres vont jusqu'à la veille du dernier calcul (le samedi et le dimanche avant 19 h 30, jusqu'au jeudi ; le lundi avant 11 h, jusqu'au samedi),
 # et la page dit cette date (« jusqu'au 12 novembre »).
 # Journaux : comptes, routes, motifs et identifiants hachés seulement (lisibles par tous si le dépôt est public).
 name: Passage du service
 
 on:
   schedule:
-    - cron: '7 9,10,14,15 * * 1-5'
+    - cron: '7 9,10 * * 1-5'
+    - cron: '30 17,18 * * 0-5'
   workflow_dispatch:
     inputs:
       force:
-        description: Passer outre le filtre horaire (11 h et 16 h, heure de Paris)
+        description: Passer outre le filtre horaire (11 h, 19 h 30, heure de Paris)
         type: boolean
         default: false
       mode:

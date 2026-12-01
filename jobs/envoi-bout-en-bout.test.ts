@@ -25,7 +25,7 @@ process.env.SAV_CLE_HACHAGE = 'cle-de-test-fictive-de-32-caracteres-au-moins';
 const BOITE = 'sav@browx.example';
 const CLIENTE = 'cliente@exemple.test';
 const PASSAGE_1 = new Date('2026-11-10T10:00:00Z'); // mardi, 11 h à Paris
-const PASSAGE_2 = new Date('2026-11-10T15:00:00Z'); // 16 h
+const PASSAGE_2 = new Date('2026-11-10T18:30:00Z'); // 19 h 30
 
 const msg = (p: { id: string; date?: string; texte?: string; de?: string; entetes?: Record<string, string> }): MessageGmail => ({
   id: p.id, labelIds: [], date: Date.parse(p.date ?? '2026-11-10T07:00:00Z'), entetes: { 'message-id': `<${p.id}@exemple.test>`, ...p.entetes },

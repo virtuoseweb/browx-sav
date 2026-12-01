@@ -224,12 +224,12 @@ describe('revue adverse de la tranche 4 : composition', () => {
 describe('fenêtre « depuis le dernier rapport »', () => {
   const repere = (debut: string, fin: string) => ({ debut: new Date(debut), fin: new Date(fin) });
 
-  it('premier rapport (aucun repère) : depuis la veille ouvrée à 17 h 45 ; le lundi, depuis le vendredi', () => {
-    assert.deepEqual(fenetreDuRapport(null, MAINTENANT), { debut: new Date('2026-11-09T16:45:00Z'), fin: MAINTENANT });
-    const lundi = new Date('2026-11-16T16:45:00Z');
-    assert.equal(veilleOuvree(lundi).toISOString(), '2026-11-13T16:45:00.000Z');
-    // Été : 17 h 45 à Paris = 15 h 45 UTC.
-    assert.equal(veilleOuvree(new Date('2026-10-20T15:45:00Z')).toISOString(), '2026-10-19T15:45:00.000Z');
+  it('premier rapport (aucun repère) : depuis la veille ouvrée à 20 h 15 ; le lundi, depuis le vendredi', () => {
+    assert.deepEqual(fenetreDuRapport(null, MAINTENANT), { debut: new Date('2026-11-09T19:15:00Z'), fin: MAINTENANT });
+    const lundi = new Date('2026-11-16T19:15:00Z');
+    assert.equal(veilleOuvree(lundi).toISOString(), '2026-11-13T19:15:00.000Z');
+    // Été : 20 h 15 à Paris = 18 h 15 UTC.
+    assert.equal(veilleOuvree(new Date('2026-10-20T18:15:00Z')).toISOString(), '2026-10-19T18:15:00.000Z');
   });
 
   it('depuis la fin du dernier rapport ; le lundi couvre le week-end', () => {
@@ -276,11 +276,13 @@ describe('jour de Paris', () => {
 });
 
 describe('heure du rapport', () => {
-  it('17 h à Paris, en semaine : un des deux crons UTC', () => {
-    assert.equal(heureDeRecapitulatif(new Date('2026-11-10T16:45:00Z')), true); // hiver
-    assert.equal(heureDeRecapitulatif(new Date('2026-11-10T15:45:00Z')), false);
-    assert.equal(heureDeRecapitulatif(new Date('2026-10-23T15:45:00Z')), true); // été
-    assert.equal(heureDeRecapitulatif(new Date('2026-11-14T16:45:00Z')), false); // samedi
+  it('20 h à Paris (20 h 15), en semaine : un des deux crons UTC', () => {
+    assert.equal(heureDeRecapitulatif(new Date('2026-11-10T19:15:00Z')), true); // hiver
+    assert.equal(heureDeRecapitulatif(new Date('2026-11-10T18:15:00Z')), false);
+    assert.equal(heureDeRecapitulatif(new Date('2026-10-23T18:15:00Z')), true); // été
+    assert.equal(heureDeRecapitulatif(new Date('2026-10-23T19:15:00Z')), false);
+    assert.equal(heureDeRecapitulatif(new Date('2026-11-14T19:15:00Z')), false); // samedi
+    assert.equal(heureDeRecapitulatif(new Date('2026-11-15T19:15:00Z')), false); // dimanche : pas de rapport
   });
 });
 

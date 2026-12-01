@@ -1,5 +1,5 @@
 // Rapport quotidien (tranche 4 du plan H9, docs/exploitation.md) : `node --env-file=.env jobs/recapitulatif.ts [--force]`, lancé par
-// .github/workflows/veille.yml à 17 h 45 (Paris, jours ouvrés). Fenêtre : depuis le dernier rapport (repère `rapport_quotidien` dans `parametres`,
+// .github/workflows/veille.yml à 20 h 15 (Paris, lundi à vendredi). Fenêtre : depuis le dernier rapport (repère `rapport_quotidien` dans `parametres`,
 // fenetreDuRapport). Lignes composées par store/journal-jour.ts, les mêmes que la page « Journal du jour » (qui découpe, elle, de minuit à minuit) : ce qui attend l'équipe en
 // tête, ce que le service a fait (ou aurait fait, en observation) seul, les demandes en attente avec leur ancienneté, puis les anomalies.
 // COMPTES SEULEMENT : aucun nom, aucune adresse, aucun n° de commande ni de demande (la page les montre, avec un lien). Chaque ligne passe
@@ -44,16 +44,16 @@ const memeJourParis = (a: Date, b: Date): boolean => {
   return x.annee === y.annee && x.mois === y.mois && x.jour === y.jour;
 };
 
-// Veille ouvrée à 17 h 45, heure de Paris (le lundi : le vendredi), début du tout premier rapport.
+// Veille ouvrée à 20 h 15, heure de Paris (le lundi : le vendredi), début du tout premier rapport.
 export function veilleOuvree(maintenant: Date): Date {
   const p = partiesParis(maintenant);
   let d = new Date(Date.UTC(p.annee, p.mois - 1, p.jour - 1));
   while (d.getUTCDay() === 0 || d.getUTCDay() === 6) d = new Date(d.getTime() - JOUR_MS);
-  return instantParis(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate(), 17, 45);
+  return instantParis(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate(), 20, 15);
 }
 
 // Fenêtre du rapport : relancement du même jour, même début ; sinon depuis la fin du dernier rapport, au plus PLAFOND_FENETRE_JOURS jours ; sans
-// repère (premier rapport, valeur illisible), depuis la veille ouvrée à 17 h 45. Le début ne dépasse jamais l'instant présent.
+// repère (premier rapport, valeur illisible), depuis la veille ouvrée à 20 h 15. Le début ne dépasse jamais l'instant présent.
 export function fenetreDuRapport(repere: { debut: Date; fin: Date } | null, maintenant: Date): { debut: Date; fin: Date } {
   const plancher = maintenant.getTime() - PLAFOND_FENETRE_JOURS * JOUR_MS;
   let debut: number;
@@ -64,13 +64,13 @@ export function fenetreDuRapport(repere: { debut: Date; fin: Date } | null, main
 }
 
 const formatJour = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', weekday: 'long', day: 'numeric', month: 'long' });
-// « lundi 16 novembre à 17 h 45 », heure de Paris.
+// « lundi 16 novembre à 20 h 15 », heure de Paris.
 export function quandEnMots(d: Date): string {
   const p = partiesParis(d);
   return `${formatJour.format(d)} à ${p.heure} h ${String(p.minute).padStart(2, '0')}`;
 }
 
-// L'e-mail couvre la période depuis le rapport précédent (de 17 h 45 la veille ouvrée à 17 h 45) ; la page « Journal du jour » découpe par journée,
+// L'e-mail couvre la période depuis le rapport précédent (de 20 h 15 la veille ouvrée à 20 h 15) ; la page « Journal du jour » découpe par journée,
 // de minuit à minuit : les comptes des deux ne coïncident pas, et la phrase le dit.
 export const LIGNE_DETAIL = 'Le détail de chaque demande est dans l’application, page « Journal du jour », une journée de minuit à minuit (ouvrir la veille et aujourd’hui).';
 
@@ -103,10 +103,10 @@ export function construireRapportQuotidien(j: JournalLu, repere: { debut: Date; 
   return { ...texteDuRapport(c, j.fin), omises: c.omises };
 }
 
-// Le cron GitHub est en UTC : deux crons (15 h 45 et 16 h 45 UTC), seul celui qui tombe à 17 h Paris, en semaine, envoie.
+// Le cron GitHub est en UTC : deux crons (18 h 15 et 19 h 15 UTC), seul celui qui tombe à 20 h Paris (20 h 15), en semaine, envoie.
 export function heureDeRecapitulatif(instant: Date): boolean {
   const p = partiesParis(instant);
-  return p.jourSemaine >= 1 && p.jourSemaine <= 5 && p.heure === 17;
+  return p.jourSemaine >= 1 && p.jourSemaine <= 5 && p.heure === 20;
 }
 
 // Issue de la diffusion (jobs/actions.ts) : lue par le type de la fonction, la liste blanche des imports d'actions.ts reste inchangée (jobs/passage.test.ts).
@@ -139,7 +139,7 @@ async function main(argv: string[]): Promise<number> {
   const maintenant = new Date();
   const force = argv.includes('--force') || process.env.VEILLE_FORCE === 'true';
   if (!heureDeRecapitulatif(maintenant) && !force) {
-    console.log('hors heure du rapport quotidien (17 h, heure de Paris, du lundi au vendredi) : aucun envoi');
+    console.log('hors heure du rapport quotidien (20 h 15, heure de Paris, du lundi au vendredi) : aucun envoi');
     return 0;
   }
   if (!process.env.DATABASE_URL?.trim()) throw new Error('variables manquantes : DATABASE_URL');

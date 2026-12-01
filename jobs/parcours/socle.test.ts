@@ -28,7 +28,7 @@ const cas = (k: string, numero: string, intention: Parameters<typeof classement>
 describe('socle des parcours sur base jetable', { skip: locale ? false : 'SAV_TEST_DATABASE_URL absente ou non locale' }, () => {
   let h: BaseHarnais;
   let t: Date; // créneau courant
-  const suivant = async (heure: 11 | 16 = 11): Promise<void> => {
+  const suivant = async (heure: 11 | 19 = 11): Promise<void> => {
     t = creneauSuivant(new Date(), heure);
     await h.horloge.aller(t);
   };
@@ -257,7 +257,7 @@ describe('socle des parcours sur base jetable', { skip: locale ? false : 'SAV_TE
     const m2 = monde(h, {});
     const b = cas('0c19', '16092', 'suivi_colis', 'Bonjour, où est ma commande 16092 ? Merci', 40);
     poser(m2, b);
-    await suivant(16);
+    await suivant(19);
     assert.equal((await passer(h, m2)).code, 0);
     const curseur2 = (await h.sql`select valeur from curseurs where cle = 'gmail'`)[0]?.valeur;
     assert.ok(curseur1 !== undefined && curseur2 !== undefined && String(curseur2) > String(curseur1), `${curseur1} < ${curseur2}`);
@@ -384,7 +384,7 @@ describe('socle des parcours sur base jetable', { skip: locale ? false : 'SAV_TE
     assert.equal((await passer(h, m)).code, 0);
     assert.deepEqual([...await h.sql`select code_message, statut from envois where fil_id = ${c.fil}`], [{ code_message: 'T2', statut: 'ambigu' }]);
     assert.equal(m.envoyes.length, 1);
-    await suivant(16);
+    await suivant(19);
     assert.equal((await passer(h, m)).code, 0);
     assert.equal(m.envoyes.length, 1, 'jamais rejouée');
     const f = await photo(h);

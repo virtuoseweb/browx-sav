@@ -2224,7 +2224,7 @@ function routerSansInterrupteur(e: Entree): Sortie {
     }
     // Mode (b) : brouillon T1 au passage de 11 h seulement ; un passage inconnu (null) n'est pas un accord.
     if (code === 'T1' && e.contexte.mode === 'b' && e.contexte.passage !== '11h')
-      return exception(e.contexte.passage === '16h' ? 'brouillon_t1_a_16h' : 'brouillon_t1_hors_11h', '§4 bis.2 point 3, §5.3 T1');
+      return exception(e.contexte.passage === '19h30' ? 'brouillon_t1_a_16h' : 'brouillon_t1_hors_11h', '§4 bis.2 point 3, §5.3 T1');
     const { rangDansPassage: rang, plafondParPassage: plafond } = e.contexte;
     let envoi: Date;
     if (code === 'T1') {

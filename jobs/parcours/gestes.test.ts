@@ -40,7 +40,7 @@ describe('parcours des gestes sur base jetable', { skip: locale ? false : 'SAV_T
       poser(p.m, p5);
       const r = await p.passer(11);
       comptes = (await h.sql`select comptes from passages where id = ${r.passageId}`)[0]!.comptes as Record<string, number>;
-      await p.passer(16); // second passage sans entrée
+      await p.passer(19); // second passage sans entrée
     });
     it('I : invariants de chaque passage, aucun appel d\'écriture ni de lecture Shopify des gestes', () => {
       assert.deepEqual(p.manquements, []);
@@ -90,7 +90,7 @@ describe('parcours des gestes sur base jetable', { skip: locale ? false : 'SAV_T
       geste = await gesteDe('#19015');
       clic = await H.cliquer(h, p.m, 'confirmerAction', { id: String(geste[0]!.id), confirme: 'oui', retour: '/remboursements' });
       await p.dispatchs();
-      await p.passer(16);
+      await p.passer(19);
     });
     it('I : invariants de chaque passage, aucun appel d\'écriture', () => {
       assert.deepEqual(p.manquements, []);
@@ -140,13 +140,13 @@ describe('parcours des gestes sur base jetable', { skip: locale ? false : 'SAV_T
       etapes.preuvesAvant = await preuves();
       // Futurlog annule (état 6) ; preuve d'orderCancel absente, mais le geste a été cliqué : le service annule dans Shopify, relit, pose la preuve.
       etatFuturlog(p.m, '#19016', 6);
-      await p.passer(16);
+      await p.passer(19);
       etapes.etat6 = await etat();
       etapes.preuvesAnnulation = await preuves();
       const [f] = await h.sql`select id from fiches_remboursement where commande = '#19016' and not simulee`;
       clics.push(await H.cliquer(h, p.m, 'validerRemboursement', { id: String(f!.id), confirme: 'oui', retour: '/remboursements' }));
       await p.dispatchs();
-      await p.passer(16);
+      await p.passer(19);
       etapes.validee = await etat();
       await p.passer(11); // second passage sans entrée
       etapes.fin = await etat();
@@ -205,7 +205,7 @@ describe('parcours des gestes sur base jetable', { skip: locale ? false : 'SAV_T
       await p.dispatchs();
       etapes.f6 = await etat(c);
       Object.assign(p.m.expeditions.find((x) => x.numero === '#19047')!, H.expedition('#19047', 40, { expedieLe: new Date() }));
-      await p.passer(16);
+      await p.passer(19);
       etapes.fin = await etat(c);
       const avant = p.m.journalAppels.length;
       await p.passer(11);
@@ -250,7 +250,7 @@ describe('parcours des gestes sur base jetable', { skip: locale ? false : 'SAV_T
       await H.cliquer(h, p.m, 'confirmerAction', { id: String(g!.id), confirme: 'oui', retour: '/remboursements' });
       await p.dispatchs();
       Object.assign(p.m.expeditions.find((x) => x.numero === '#19051')!, H.expedition('#19051', 40, { expedieLe: new Date() }));
-      await p.passer(16);
+      await p.passer(19);
       const [d0] = [await dossierDe(c.fil)];
       etapes.avant = { clos: d0!.clos, groupe: await groupe(d0!.id as number), g: (await gesteDe('#19051')).map((g) => `${g.etat}:${g.etape ?? '-'}`), x: (await h.sql`select motif from decisions where fil_id = ${c.fil} and route = 'exception' order by id`).map((d) => d.motif) };
       // J+31 : une autre cliente écrit, cloreInactifs s'exécute au rattachement.
@@ -293,7 +293,7 @@ describe('parcours des gestes sur base jetable', { skip: locale ? false : 'SAV_T
       await p.passer(11);
       etapes.t54 = await envoisDu(p5.fil);
       etatFuturlog(p.m, '#19035', 6);
-      await p.passer(16);
+      await p.passer(19);
       await p.passer(11);
       etapes.fin = { e: await envoisDu(p5.fil), f: await fichesDe('#19035'), g: (await gesteDe('#19035')).map((g) => `${g.etat}:${g.etape ?? '-'}`),
         x: (await h.sql`select id, motif from decisions where fil_id = ${p5.fil} and route = 'exception' order by id`).map((d) => d.motif), aTraiter: (await photo(h)).aTraiter.filter((a) => a.filId === p5.fil).map((a) => a.motif) };
@@ -336,7 +336,7 @@ describe('parcours des gestes sur base jetable', { skip: locale ? false : 'SAV_T
       etapes.f6 = { p5: await etat(p5), p8: await etat(p8) };
       etatFuturlog(p.m, '#19025', 6);
       etatFuturlog(p.m, '#19028', 6);
-      await p.passer(16);
+      await p.passer(19);
       etapes.fin = { p5: await etat(p5), p8: await etat(p8) };
       const avant = p.m.journalAppels.length;
       await p.passer(11); // second passage sans entrée
@@ -344,7 +344,7 @@ describe('parcours des gestes sur base jetable', { skip: locale ? false : 'SAV_T
       const [f8] = await h.sql`select id from fiches_remboursement where commande = '#19028' and not simulee`;
       const clic = await H.cliquer(h, p.m, 'validerRemboursement', { id: String(f8!.id), confirme: 'oui', retour: '/remboursements' });
       await p.dispatchs();
-      await p.passer(16);
+      await p.passer(19);
       etapes.p8 = { clic, apres: await etat(p8) };
       // Clôture : une autre cliente écrit 31 jours après T53 (cloreInactifs au rattachement, store/dossiers.ts).
       await h.horloge.avancer(31 * JOUR_MS);
@@ -413,7 +413,7 @@ describe('parcours des gestes sur base jetable', { skip: locale ? false : 'SAV_T
       // Colis et état 70 pour la première commande ; état 35 sans colis pour la seconde.
       Object.assign(p.m.expeditions.find((x) => x.numero === '#19045')!, H.expedition('#19045', 70));
       etatFuturlog(p.m, '#19046', 35);
-      await p.passer(16);
+      await p.passer(19);
       etapes.fin = [await etat(cas[0]!), await etat(cas[1]!)];
       const avant = p.m.journalAppels.length;
       await p.passer(11); // second passage sans entrée
@@ -462,7 +462,7 @@ describe('parcours des gestes sur base jetable', { skip: locale ? false : 'SAV_T
       etapes.f6 = await etat(cas[0]!);
       Object.assign(p.m.expeditions.find((x) => x.numero === '#19048')!, H.expedition('#19048', 40, { expedieLe: new Date() }));
       Object.assign(p.m.expeditions.find((x) => x.numero === '#19049')!, H.expedition('#19049', 55));
-      await p.passer(16);
+      await p.passer(19);
       etapes.fin = [await etat(cas[0]!), await etat(cas[1]!)];
       const avant = p.m.journalAppels.length;
       await p.passer(11);
@@ -534,7 +534,7 @@ describe('parcours des gestes sur base jetable', { skip: locale ? false : 'SAV_T
         poser(p.m, c);
       }
       await p.passer(11);
-      await p.passer(16);
+      await p.passer(19);
       await p.passer(11);
       for (const c of cas) p.m.boutique.get(c.commande!.numero)!.adresse = { ...p.m.boutique.get(c.commande!.numero)!.adresse, address1: '2 rue Imaginaire', zip: '99002' };
       await p.passer(11);
@@ -550,13 +550,13 @@ describe('parcours des gestes sur base jetable', { skip: locale ? false : 'SAV_T
         await H.cliquer(h, p.m, 'constaterAction', { id: String(g2!.id), constat: 'futurlog_trop_tard', retour: '/remboursements' }),
       ];
       await p.dispatchs();
-      await p.passer(16);
+      await p.passer(19);
       etapes.attente = [await etat(cas[0]!), await etat(cas[1]!)];
       const e1 = p.m.expeditions.find((x) => x.numero === '#19061')!;
       e1.colis.push({ transporteur: 'CPR_72A', numeroSuivi: 'S19061', urlSuivi: null, dateExpedition: null, etat: null, codeEtat: 30, lignes: null });
       e1.codeEtat = 30;
       await p.passer(11);
-      await p.passer(16);
+      await p.passer(19);
       etapes.fin = [await etat(cas[0]!), await etat(cas[1]!)];
       const avant = p.m.journalAppels.length;
       await p.passer(11);
@@ -636,7 +636,7 @@ describe('parcours des gestes sur base jetable', { skip: locale ? false : 'SAV_T
       etapes.f6 = await etat(cas[0]!);
       colis30(p.m, '#19071', 'S19071');
       colis30(p.m, '#19072', null);
-      await p.passer(16);
+      await p.passer(19);
       etapes.fin = [await etat(cas[0]!), await etat(cas[1]!)];
       const avant = p.m.journalAppels.length;
       await p.passer(11);

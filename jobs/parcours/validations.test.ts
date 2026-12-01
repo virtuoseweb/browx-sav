@@ -46,7 +46,7 @@ async function jouer(h: BaseHarnais, m: Monde, ph: string, n: number, avecP6: bo
   m.classements.push({ texte: t, sortie: classement({ intention: 'erreur_preparation', numero: `${n}03`, passages: [t] }) });
   const premier = m.fils.get(p3.fil)!.messages[0]!;
   m.ecrireMessage(p3.fil, { ...premier, id: `${p3.id}r`, date: Date.now(), texte: t, piecesJointes: true, entetes: { ...premier.entetes, 'message-id': `<${p3.id}r@exemple.test>` } });
-  await p.passer(16);
+  await p.passer(19);
   await p.passer(11);
   return { p, p3, p6 };
 }
@@ -257,11 +257,11 @@ describe('parcours des validations sur base jetable', { skip: locale ? false : '
       m.classements.push({ texte: merci, sortie: classement({ intention: 'sans_demande', numero: null, passages: [merci] }) });
       const m5 = m.fils.get(p5.fil)!.messages[0]!;
       m.ecrireMessage(p5.fil, { ...m5, id: 'va25r', date: Date.now(), texte: merci, objet: `Re: ${m5.objet}`, entetes: { ...m5.entetes, 'message-id': '<va25r@exemple.test>' } });
-      await p.passer(16);
+      await p.passer(19);
       r.second = await etat();
       m.expeditions.find((x) => x.numero === '#39205')!.codeEtat = 6;
       await p.passer(11);
-      await p.passer(16);
+      await p.passer(19);
       r.troisieme = await etat();
       // Renvois créés : Futurlog les expédie (état 40) ; adresse : la cliente la change dans Shopify, puis Futurlog la confirme (clic de constat).
       for (const n of ['#39207', '#39204']) {
@@ -274,13 +274,13 @@ describe('parcours des validations sur base jetable', { skip: locale ? false : '
       const [g6] = await h.sql`select id from gestes where commande = '#39206'`;
       r.clic6 = await H.cliquer(h, m, 'constaterAction', { id: String(g6!.id), constat: 'futurlog_fait', retour: '/remboursements' });
       await p.dispatchs();
-      await p.passer(16);
+      await p.passer(19);
       r.attente = await etat();
       const e6 = m.expeditions.find((x) => x.numero === '#39206')!;
       e6.colis.push({ transporteur: 'CPR_72A', numeroSuivi: 'S39206', urlSuivi: null, dateExpedition: null, etat: null, codeEtat: 30, lignes: null });
       e6.codeEtat = 30;
       await p.passer(11);
-      await p.passer(16);
+      await p.passer(19);
       r.cinquieme = await etat();
       r.annules4 = (await h.sql`select code_message, detail from envois where fil_id = ${p4.fil} and statut = 'annule' order by id`).map((x) => `${x.code_message}:${x.detail}`);
       r.t58 = (await h.sql`select transporteur from envois where fil_id = ${p6.fil} and code_message = 'T58'`).map((x) => x.transporteur);
@@ -381,7 +381,7 @@ describe('parcours des validations sur base jetable', { skip: locale ? false : '
     m.commandes.set('#39404', commande('#39404', c.cliente));
     m.expeditions.push(expedition('#39404', 90, { expedieLe: new Date(Date.now() - 6 * JOUR_MS) }));
     repondre(m, c, 'r', 'Ma commande est la 39404.', 'livre_non_recu', '39404');
-    await p.passer(16);
+    await p.passer(19);
     repondre(m, c, 'a', 'Voici l\'attestation de non-réception signée.', 'livre_non_recu', null, true);
     await p.passer(11);
     const { dossier, fiche } = await ficheEtDossier(c.fil);
@@ -400,7 +400,7 @@ describe('parcours des validations sur base jetable', { skip: locale ? false : '
       ...H.message({ id: 'vb7fd', de: 'support@futurlog.zendesk.com', date: new Date(), objet: `[Futurlog] Ticket ${tk!.ticket_futurlog}`, texte: `##- Veuillez saisir votre réponse au-dessus de cette ligne -##\n\nDécision fictive du transporteur.\nVotre demande (${tk!.ticket_futurlog}) a été mise à jour.\n` }),
       entetes: { 'message-id': '<vb7fd@futurlog.zendesk.com>', 'authentication-results': 'mx.google.com; dmarc=pass (p=REJECT) header.from=futurlog.zendesk.com' },
     });
-    await p.passer(16);
+    await p.passer(19);
     assert.ok((await photo(h)).aTraiter.some((x) => x.filId === c.fil && x.motif === 'mail_futurlog_a_lire'), 'mail de décision à lire');
     assert.equal((await h.sql`select clos_le from dossiers where id = ${dossier}`)[0]!.clos_le, null);
     assert.deepEqual(p.manquements, []);
@@ -461,7 +461,7 @@ describe('parcours des validations sur base jetable', { skip: locale ? false : '
       // Futurlog expédie le renvoi (état 40, lien conforme) : T48, geste fait ; un passage de plus ne fait rien.
       const renvoi = x.m.boutique.get('#39301')!.renvois[0]?.numero;
       if (renvoi !== undefined) x.m.expeditions.push(expedition(renvoi, 40, { expedieLe: new Date(), urlSuivi: `https://colisprive.com/suivi?n=S${renvoi.slice(1)}` }));
-      await x.p.passer(16);
+      await x.p.passer(19);
       nominal.expedie = await etatT64(h, x.c, x.m);
       await x.p.passer(11);
       nominal.second = await etatT64(h, x.c, x.m);
@@ -493,7 +493,7 @@ describe('parcours des validations sur base jetable', { skip: locale ? false : '
       confirme.attente = await etatT64(h, k.c, k.m);
       if (fiche !== undefined) confirme.clic = await H.cliquer(h, k.m, 'confirmerAction', { id: String(fiche.id), confirme: 'oui', retour: '/remboursements' });
       await k.p.dispatchs();
-      await k.p.passer(16);
+      await k.p.passer(19);
       confirme.apres = await etatT64(h, k.c, k.m);
       // Position automatique, plafonds vides (défaut) : le renvoi sur manque reste fermé (store/modeles.ts renvoiSurManqueOuvert exige les trois plafonds), le chemin de Brow.X (T4) continue.
       // Plafond du jour absent, puis valeur du jour absente : aucune fiche, aucun orderCreate.
@@ -613,7 +613,7 @@ describe('parcours des validations sur base jetable', { skip: locale ? false : '
       H.boutiqueGestes(m, numero, {});
       poser(m, c);
       await p.passer(11);
-      await p.passer(16);
+      await p.passer(19);
       m.boutique.get(numero)!.adresse = { ...m.boutique.get(numero)!.adresse, address1: '2 rue Imaginaire', zip: '99002' };
       await p.passer(11);
       const [t] = await h.sql`select ticket_futurlog from tickets where commande = ${numero} and code_action = 'F7'`;
@@ -632,7 +632,7 @@ describe('parcours des validations sur base jetable', { skip: locale ? false : '
       const a = await monter();
       assert.deepEqual((await etatAdresse(a)).g, ['attente_futurlog:attente_constat_f7:-:-:-']);
       mailConstat(a, 'af1', FORMULE);
-      await a.p.passer(16);
+      await a.p.passer(19);
       const apres = await etatAdresse(a);
       assert.deepEqual(apres.mail, ['adresse_modifiee']);
       assert.deepEqual(apres.g, ['confirme:attente_transporteur:-:futurlog_fait:service']);
@@ -643,7 +643,7 @@ describe('parcours des validations sur base jetable', { skip: locale ? false : '
       e6.colis.push({ transporteur: 'CPR_72A', numeroSuivi: `S${n}`, urlSuivi: null, dateExpedition: null, etat: null, codeEtat: 30, lignes: null });
       e6.codeEtat = 30;
       await a.p.passer(11);
-      await a.p.passer(16);
+      await a.p.passer(19);
       const fin = await etatAdresse(a);
       assert.deepEqual(fin.g, ['fait:-:-:futurlog_fait:service']);
       assert.deepEqual(fin.e, ['T58']);
@@ -658,13 +658,13 @@ describe('parcours des validations sur base jetable', { skip: locale ? false : '
       await toutAutomatique(h, { ...RECU, constat_lu_futurlog: 'non' });
       const a = await monter();
       mailConstat(a, 'af2', FORMULE);
-      await a.p.passer(16);
+      await a.p.passer(19);
       const apres = await etatAdresse(a);
       assert.deepEqual([apres.mail, apres.aLire, apres.lus], [['adresse_modifiee'], 1, []]);
       assert.deepEqual(apres.g, ['attente_futurlog:attente_constat_f7:-:-:-']);
       assert.equal((await comptes(a))['constat_lu_aurait_adresse_modifiee'], 1);
       await a.p.passer(11);
-      await a.p.passer(16);
+      await a.p.passer(19);
       assert.deepEqual(await etatAdresse(a), apres);
       assert.deepEqual(a.p.manquements, []);
     });
@@ -674,7 +674,7 @@ describe('parcours des validations sur base jetable', { skip: locale ? false : '
       const a = await monter();
       await H.regler(h, { mode_cron: 'ombre' });
       mailConstat(a, 'af3', FORMULE);
-      await a.p.passer(16);
+      await a.p.passer(19);
       const apres = await etatAdresse(a);
       assert.deepEqual([apres.mail, apres.aLire, apres.lus], [['adresse_modifiee'], 1, []]);
       assert.deepEqual(apres.g, ['attente_futurlog:attente_constat_f7:-:-:-']);
@@ -686,10 +686,10 @@ describe('parcours des validations sur base jetable', { skip: locale ? false : '
       await toutAutomatique(h, { ...RECU, constat_lu_futurlog: 'non' });
       const a = await monter();
       mailConstat(a, 'af4', FORMULE);
-      await a.p.passer(16);
+      await a.p.passer(19);
       await H.regler(h, { constat_lu_futurlog: 'oui' });
       await a.p.passer(11);
-      await a.p.passer(16);
+      await a.p.passer(19);
       const apres = await etatAdresse(a);
       assert.deepEqual([apres.mail, apres.aLire, apres.lus], [['adresse_modifiee'], 1, []]);
       assert.deepEqual(apres.g, ['attente_futurlog:attente_constat_f7:-:-:-']);
@@ -700,7 +700,7 @@ describe('parcours des validations sur base jetable', { skip: locale ? false : '
       await toutAutomatique(h, { ...RECU, constat_lu_futurlog: 'oui' });
       const a = await monter();
       mailConstat(a, 'af5', FORMULE);
-      await a.p.passer(16);
+      await a.p.passer(19);
       const avant = await etatAdresse(a);
       assert.deepEqual(avant.g, ['confirme:attente_transporteur:-:futurlog_fait:service']);
       const cible = await H.cliquer(h, a.m, 'constaterAction', { id: String(a.geste), constat: 'futurlog_fait', retour: '/remboursements' });
@@ -713,7 +713,7 @@ describe('parcours des validations sur base jetable', { skip: locale ? false : '
       await toutAutomatique(h, { ...RECU, constat_lu_futurlog: 'oui' });
       const a = await monter();
       mailConstat(a, 'af6', 'Votre demande est en cours de traitement.', `Le client a écrit : ${FORMULE}`);
-      await a.p.passer(16);
+      await a.p.passer(19);
       const apres = await etatAdresse(a);
       assert.deepEqual([apres.mail, apres.aLire, apres.lus], [['autre'], 1, []]);
       assert.deepEqual(apres.g, ['attente_futurlog:attente_constat_f7:-:-:-']);
@@ -741,7 +741,7 @@ describe('parcours des validations sur base jetable', { skip: locale ? false : '
     assert.ok(ticket, 'ticket F2 créé');
     ACCUSE_F2(m, 'e1a0000000000f00a', 'e1x0', ticket);
     ecrireMailFuturlog(m, 'e1a0000000000f00a', 'e1x1', ticket, MAIL_F2(ticket));
-    await c.p.passer(16);
+    await c.p.passer(19);
     const apres = await etatF2(m, c, ticket);
     assert.deepEqual(apres.mail.at(-1), 'erreur_reconnue');
     assert.equal(apres.mail.length, 2, 'l\'accusé, puis le constat');
@@ -750,7 +750,7 @@ describe('parcours des validations sur base jetable', { skip: locale ? false : '
     assert.equal(apres.creer, 1);
     assert.deepEqual(apres.g, ['renvoi:confirme:attente_expedition_renvoi:service_constat_futurlog']);
     await c.p.passer(11);
-    await c.p.passer(16);
+    await c.p.passer(19);
     assert.deepEqual(await etatF2(m, c, ticket), apres, 'un second passage ne fait rien de plus');
     assert.deepEqual(c.p.manquements, []);
   });
@@ -759,11 +759,11 @@ describe('parcours des validations sur base jetable', { skip: locale ? false : '
     const { m, c, ticket } = await jusquAF2('e2', 389);
     assert.ok(ticket, 'ticket F2 créé');
     ecrireMailFuturlog(m, 'e2a0000000000f00a', 'e2x1', ticket, MAIL_F2(ticket));
-    await c.p.passer(16);
+    await c.p.passer(19);
     const apres = await etatF2(m, c, ticket);
     assert.deepEqual([apres.mail, apres.lus, apres.aLire, apres.e, apres.g, apres.creer], [['erreur_reconnue'], [], 1, ['T4', 'T5'], [], 0]);
     await c.p.passer(11);
-    await c.p.passer(16);
+    await c.p.passer(19);
     assert.deepEqual(await etatF2(m, c, ticket), apres);
     assert.deepEqual(c.p.manquements, []);
   });
@@ -772,11 +772,11 @@ describe('parcours des validations sur base jetable', { skip: locale ? false : '
     const { m, c, ticket } = await jusquAF2('e3', 387);
     assert.ok(ticket, 'ticket F2 créé');
     ecrireMailFuturlog(m, 'e3a0000000000f00a', 'e3x1', ticket, MAIL_F2(ticket));
-    await c.p.passer(16);
+    await c.p.passer(19);
     const avant = await etatF2(m, c, ticket);
     await H.regler(h, { constat_lu_futurlog: 'oui' });
     await c.p.passer(11);
-    await c.p.passer(16);
+    await c.p.passer(19);
     assert.deepEqual(await etatF2(m, c, ticket), avant);
     assert.deepEqual([avant.aLire, avant.creer, avant.g], [1, 0, []]);
     assert.deepEqual(c.p.manquements, []);
@@ -787,7 +787,7 @@ describe('parcours des validations sur base jetable', { skip: locale ? false : '
     assert.ok(ticket, 'ticket F2 créé');
     ACCUSE_F2(m, 'e4a0000000000f00a', 'e4x0', ticket);
     ecrireMailFuturlog(m, 'e4a0000000000f00a', 'e4x1', ticket, MAIL_F2(ticket));
-    await c.p.passer(16);
+    await c.p.passer(19);
     const avant = await etatF2(m, c, ticket);
     assert.deepEqual([avant.g, avant.creer], [['renvoi:a_confirmer:ordercreate:service_constat_futurlog'], 0]);
     const dossier = (await h.sql`select dossier_id from dossiers_fils where fil_id = ${c.p3.fil}`)[0]!.dossier_id as number;
@@ -806,7 +806,7 @@ describe('parcours des validations sur base jetable', { skip: locale ? false : '
     assert.ok(ticket, 'ticket F2 créé');
     ACCUSE_F2(m, 'e5a0000000000f00a', 'e5x0', ticket);
     ecrireMailFuturlog(m, 'e5a0000000000f00a', 'e5x1', ticket, MAIL_F2(ticket));
-    await c.p.passer(16);
+    await c.p.passer(19);
     assert.deepEqual((await etatF2(m, c, ticket)).g, ['renvoi:confirme:attente_expedition_renvoi:service_constat_futurlog']);
     const renvoi = m.boutique.get(c.p3.commande!.numero)!.renvois[0]?.numero;
     assert.ok(renvoi, 'le renvoi du constat existe dans la boutique fictive');
@@ -820,7 +820,7 @@ describe('parcours des validations sur base jetable', { skip: locale ? false : '
     assert.deepEqual([f2!.statut, f2!.detail], ['leve', 'renvoi_expedie'], 'F2 levé par T48');
     const dossierId = (await h.sql`select dossier_id from dossiers_fils where fil_id = ${c.p3.fil}`)[0]!.dossier_id as number;
     assert.equal((await h.sql`select reclamation_depuis from conversations where dossier_id = ${dossierId}`)[0]!.reclamation_depuis, null, 'réclamation levée');
-    await c.p.passer(16);
+    await c.p.passer(19);
     assert.deepEqual(await etatF2(m, c, ticket), fin, 'un passage de plus ne rejoue rien');
     await h.horloge.avancer(31 * JOUR_MS);
     const autre = 'Bonjour, où est ma commande 38899 ? Merci';
@@ -836,11 +836,11 @@ describe('parcours des validations sur base jetable', { skip: locale ? false : '
     const { m, c, ticket } = await jusquAF2('e6', 384);
     assert.ok(ticket, 'ticket F2 créé');
     ecrireMailFuturlog(m, 'e6a0000000000f00a', 'e6x1', ticket, MAIL_F2(ticket));
-    await c.p.passer(16);
+    await c.p.passer(19);
     const apres = await etatF2(m, c, ticket);
     assert.deepEqual([apres.mail, apres.lus, apres.e, apres.g, apres.creer], [['erreur_reconnue'], ['constat_lu_impossible'], ['T4', 'T5'], [], 0]);
     await c.p.passer(11);
-    await c.p.passer(16);
+    await c.p.passer(19);
     assert.deepEqual(await etatF2(m, c, ticket), apres);
     assert.deepEqual(c.p.manquements, []);
   });

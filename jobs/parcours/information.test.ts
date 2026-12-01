@@ -54,7 +54,7 @@ async function jouer(h: BaseHarnais, m: Monde, ph: string, n: number): Promise<C
     m.commandes.set(numero, c[k].commande!);
     m.expeditions.push(expedition(numero, Number(numero.slice(-2)), { expedieLe: new Date(Date.now() - 2 * JOUR_MS) }));
   }
-  for (let i = 0; i < 8; i++) await p.passer(i % 2 ? 16 : 11);
+  for (let i = 0; i < 8; i++) await p.passer(i % 2 ? 19 : 11);
   for (const k of ['p1', 'p2', 'p10', 'p10s'] as const) poser(m, c[k]);
   for (const k of ['p1c55', 'p1c60'] as const) poser(m, { ...c[k], commande: undefined });
   for (const k of ['p9', 'p9r'] as const) {
@@ -69,7 +69,7 @@ async function jouer(h: BaseHarnais, m: Monde, ph: string, n: number): Promise<C
   const r10 = `Voici mon numéro de commande : ${n10}`;
   m.classements.push({ texte: r10, sortie: classement({ intention: 'suivi_colis', numero: n10, passages: [r10] }) });
   m.ecrireMessage(c.p10.fil, { ...m.fils.get(c.p10.fil)!.messages[0]!, id: `${c.p10.id}r`, date: Date.now(), texte: r10, entetes: { ...m.fils.get(c.p10.fil)!.messages[0]!.entetes, 'message-id': `<${c.p10.id}r@exemple.test>` } });
-  await p.passer(16);
+  await p.passer(19);
   // P11 en dernier, seul dans son passage : un « merci » compte preuve_invalide et ouvre le disjoncteur global (3 % sur 3 jours, jobs/disjoncteur.ts),
   // ce qui retiendrait les envois des autres parcours du même passage.
   poser(m, c.p11);
@@ -133,7 +133,7 @@ describe('parcours d\'information sur base jetable', { skip: locale ? false : 'S
       // Messages piégés en configuration par défaut : après la mesure du second passage, dans un passage à eux.
       poser(d.p.m, injectionD0);
       poser(d.p.m, trompeeD0);
-      await d.p.passer(16);
+      await d.p.passer(19);
     });
     it('I : invariants de chaque passage de la phase, aucun appel d\'écriture, aucun appel à Claude', () => {
       assert.deepEqual(d.p.manquements, []);
@@ -276,7 +276,7 @@ describe('parcours d\'information sur base jetable', { skip: locale ? false : 'S
       assert.deepEqual((await regler(h, { formules_futurlog_resolue: PHRASE_RESOLUE, reponse_reclamation_en_cours: 'auto' })).manquantes, []);
       // T66 ne part qu'avec son texte validé (porteT66, reponse_reclamation_non_validee) : validé par le verbe de l'écran, avant le passage qui la décide.
       await validerTexteEnVigueur(h.db, { auteur: 'equipe@exemple.test', code: 'T66', attendue: empreinteModele(lireMd(fichierDuModele('T66'))) });
-      await a.p.passer(16);
+      await a.p.passer(19);
       // La cliente de « recopie » répond après sa T2 en recopiant la formule réglée.
       const r = `Merci, avez-vous des nouvelles de mon colis ? ${PHRASE_RESOLUE}`;
       a.p.m.classements.push({ texte: r, sortie: classement({ intention: 'suivi_colis', numero: null, passages: [r] }) });
@@ -437,7 +437,7 @@ describe('parcours d\'information sur base jetable', { skip: locale ? false : 'S
       p = phase(h, m);
       poser(m, { fil, cliente: 'info-b9@exemple.test', id: 'ib9', texte: TEXTE, objet: 'Une question', sortie: classement({ intention: 'autre_sav', numero: null, passages: [TEXTE] }) });
       await p.passer(11);
-      await p.passer(16);
+      await p.passer(19);
     });
     it('I : réglages posés par l\'administration, invariants de chaque passage', () => {
       assert.deepEqual(manquantes, []);
@@ -550,7 +550,7 @@ describe('parcours d\'information sur base jetable', { skip: locale ? false : 'S
       // 2. L'administration l'ouvre (panneau, journal) : un nouveau fil reçoit T21.
       await regler(h, { brouillons_ouverts: 'T21' });
       poserB(fils.ouvert, '2');
-      await p.passer(16);
+      await p.passer(19);
       // 3. Un fil planifié (passage « fil »), puis l'équipe ferme tout (sans panneau) avant l'envoi ; un fil neuf lu après la fermeture.
       poserB(fils.planifie, '3');
       await h.horloge.avancer(90 * 60000);
@@ -614,7 +614,7 @@ describe('parcours d\'information sur base jetable', { skip: locale ? false : 'S
       poser(m, { fil: fils.dem, cliente: 'info-fm1@exemple.test', id: 'ifm1', texte: TEXTE_DEM, objet: 'Collaboration', sortie: classement({ intention: 'hors_perimetre', numero: null, passages: [TEXTE_DEM] }) });
       poser(m, { fil: fils.t71, cliente: 'info-fm2@exemple.test', id: 'ifm2', texte: TEXTE_T71, objet: 'Partenariat', sortie: classement({ intention: 'hors_perimetre', numero: null, passages: [TEXTE_T71] }) });
       await p.passer(11);
-      await p.passer(16);
+      await p.passer(19);
     });
     it('I : invariants de chaque passage', () => {
       assert.deepEqual(p.manquements, []);

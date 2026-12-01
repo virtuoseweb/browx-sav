@@ -5884,9 +5884,9 @@
    "id": "r041",
    "entree": {
     "contexte": {
-     "maintenant": "2026-11-10T16:00:00+01:00",
+     "maintenant": "2026-11-10T19:30:00+01:00",
      "mode": "b",
-     "passage": "16h",
+     "passage": "19h30",
      "fermetureDeclaree": false,
      "rangDansPassage": null,
      "plafondParPassage": null,
@@ -6482,7 +6482,7 @@
    "id": "r045",
    "entree": {
     "contexte": {
-     "maintenant": "2026-12-24T15:00:00.000Z",
+     "maintenant": "2026-12-24T18:30:00.000Z",
      "mode": "a",
      "passage": null,
      "fermetureDeclaree": false,
@@ -6609,7 +6609,7 @@
     "regle": "§3.1 rétractation 90, T3",
     "prenom": null,
     "variante": null,
-    "envoiAuPlusTot": "2026-12-25T10:00:00.000Z",
+    "envoiAuPlusTot": "2026-12-24T18:30:00.000Z",
     "diagnostic": {
      "etape": "table",
      "sansClassifieur": false,
@@ -22750,7 +22750,7 @@
    "id": "r155",
    "entree": {
     "contexte": {
-     "maintenant": "2026-11-10T11:00:00+01:00",
+     "maintenant": "2026-11-10T10:35:00+01:00",
      "mode": "a",
      "passage": null,
      "fermetureDeclaree": false,
@@ -22766,7 +22766,7 @@
     "messages": [
      {
       "texte": "Bonjour, ma commande #20054 est-elle partie ? Marie",
-      "recuLe": "2026-11-10T09:50:00.000Z"
+      "recuLe": "2026-11-10T09:25:00.000Z"
      }
     ],
     "texteMasque": "",
@@ -22875,7 +22875,7 @@
     "regle": "§3.1 A2, T1",
     "prenom": null,
     "variante": null,
-    "envoiAuPlusTot": "2026-11-10T15:00:00.000Z",
+    "envoiAuPlusTot": "2026-11-10T10:00:00.000Z",
     "diagnostic": {
      "etape": "table",
      "sansClassifieur": false,

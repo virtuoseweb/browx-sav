@@ -90,7 +90,7 @@ export interface EntreeEtat {
   // `envoi_manuel_actif` (store/db.ts, reglagesEnvoiManuel), que ReglagesLus ne lit pas ; illisible si la lecture a levé.
   envoiManuelActif: Lu<boolean>;
   // Jeton de déclenchement présent (lib/declencheur.ts, jetonDeclencheur) et départ immédiat d'un message de l'équipe (lib/envoi-manuel.ts,
-  // departPrevu, L15) : « dans quelques minutes » seulement si les deux sont vrais, sinon la tournée de 11 h ou de 16 h.
+  // departPrevu, L15) : « dans quelques minutes » seulement si les deux sont vrais, sinon la tournée de 11 h ou de 19 h 30.
   jeton: boolean;
   departImmediat: boolean;
 }
