@@ -36,4 +36,13 @@ Une question à la fois, phrases courtes, sans détail technique. Noter la répo
 19. Êtes-vous d'accord pour que le service garde le détail des commandes (clientes repérées par un code, sans nom ni adresse) ?
     Sans cet accord, « Achetés avec », « Acheteuses et réachat » et « Demandes SAV liées » restent vides (`VENTES_DETAIL`).
 
+## Après la réunion (relevé du 1er décembre 2026, rejeux sur le courrier réel)
+
+Les questions 11 à 18 restent ouvertes : sans elles, les réponses hors des quatre flux ne peuvent pas partir seules.
+
+20. Une cliente reçoit un colis vide : c'est un vol pendant le transport, ou une erreur de préparation ? (aujourd'hui : l'équipe répond)
+21. Erreur de préparation sur une commande partie en plusieurs colis : on ouvre une réclamation par colis, ou une seule ?
+22. Quel texte voulez-vous pour la réponse « réclamation ouverte chez le transporteur » ?
+23. Relance de Futurlog tous les 4 jours : jusqu'à combien de relances avant de vous prévenir ?
+
 Sources : `tasks/todo.md` (questions 9 à 15), `docs/guide-presentation.md` (1, 2, 16, 17), `docs/demo-client.md` §4 bis (5 à 8).
