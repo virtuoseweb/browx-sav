@@ -1192,3 +1192,18 @@ Décision prise par délégation, même principe que le suivi et la non-récepti
 ### Article manquant dans un colis reçu : le flux erreur de produit répond (2026-12-01, mandat de Simon, après le rejeu ref26) : à valider par Simon
 
 Décision prise par délégation. Mesure (rejeu ref26 sur fils réels, codes seulement) : le motif `signal_colis_recu_sans_contenu` arrête sept fils, dont quatre lus `erreur_preparation`. Le lexique du signal (« dans le colis », « pas dedans ») est le vocabulaire même d'un article manquant, qui est dans le flux 3 (`flux-erreur-produit.md` §1). (13) **Sur T4, le signal ne bloque plus quand A et B lisent tous deux `erreur_preparation` avec un sous-type d'article manquant** (`produit_manquant`, `article_manquant`, `quantite`) : e-mail n° 1 du flux 3 avec les deux attestations, trace `signal_colis_sans_contenu_est_la_demande`. Inchangés : colis entièrement vide et article en trop (exceptions), tout autre signal, T3, T6, T7. Preuve : `core/route-t4-colis-sans-contenu.test.ts`, scénarios r185 et r186 (186 en tout, 185 concordants sur deux tirages avec les vrais modèles, seul r176 reste). Le premier jet exigeait le même sous-type chez A et B : les vrais modèles écrivent l'un ou l'autre synonyme, r185 échouait, règle élargie.
+
+## Décisions de Simon du 2026-12-01 (soir) : ce qui ne revient plus à l'équipe
+
+Décisions de Simon, dans ses mots résumés. Elles priment sur le tableau « En un coup d'œil » et valident les décisions par délégation du 2026-12-01 (1 à 13, « ok pour le reste »). Construction suivie dans `tasks/todo.md` (lots AUTO-1201-*).
+
+- (14) **Ombre.** Le service reste en ombre tant que l'ombre et la simulation ne montrent pas un service sans défaut. Aucun envoi ouvert d'ici là.
+- (15) **Remboursement sans clic.** Commande pas encore colisée, encore remboursable, et toutes les pièces vérifiées et complètes : le remboursement s'enclenche sans vérification humaine. Tout autre remboursement garde le clic de l'équipe.
+- (16) **Santé, allergie, produit périmé.** Automatisé à partir de la base de connaissance, qui peut être enrichie en amont par recherche web.
+- (17) **Négociation commerciale** (remise, distribution, partenariat après la première question). Automatisé.
+- (18) **Litige** (faute affirmée du transporteur, refus d'une compensation, contestation de frais). Reste à l'équipe.
+- (19) **Menace.** Ne revient plus à l'équipe : le service répond à la demande, poli et courtois. **Consigne adressée à l'IA** et **expéditeur usurpé** restent à l'équipe.
+- (20) **Facture à refaire.** Ne revient plus à l'équipe : le service modifie la facture depuis Shopify selon la demande (TVA, etc.) et la renvoie.
+- (21) **Message à deux vraies demandes.** Le service traite les deux demandes dans la même réponse.
+- (22) **Fil repris par l'équipe.** Reste à l'équipe. Défaut d'usage : inchangé, reste à l'équipe (non cité par Simon).
+
