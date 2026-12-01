@@ -644,7 +644,7 @@ function routerSansInterrupteur(e: Entree): Sortie {
   const livreNonRecu = familles.nonReception && familles.livre;
   // Familles du §2.1 hors « livré » (simple mot) et hors marqueurs de demande (qui ne visent que sans_demande).
   const famillesActives = diag.familles.filter((f) => f !== 'livre' && f !== 'demande');
-  const deuxManques =
+  let deuxManques =
     e.A !== null &&
     e.B !== null &&
     e.A.precisionRequise !== null &&
@@ -1238,6 +1238,8 @@ function routerSansInterrupteur(e: Entree): Sortie {
   let articlesCites: string[] = [];
   let passagesAB: string[] = [];
   let manqueT9: Manque | null = null;
+  let exigeCommandeLue = false; // départage suivi_colis / livre_non_recu sans mot de non-réception : sans commande lue, la divergence reste à l'équipe
+  let exigeLivreSiLue = false; // départage lexical contre point_relais / autre_sav : une commande lue doit être livrée (tous les colis à 90)
   let doute: string | null = null; // motif d'origine d'une T9 née d'un doute (point 9), pour la règle de la sortie
   if (repriseFlux4) {
     intention = 'livre_non_recu';
@@ -1271,9 +1273,31 @@ function routerSansInterrupteur(e: Entree): Sortie {
     const partenariatDeclare = e.canal === 'formulaire' && e.categorie !== null && plier(e.categorie) === plier(CATEGORIE_PARTENARIAT);
     const paireAutreSav = A.intention !== B.intention && !partenariatDeclare &&
       [A.intention, B.intention].every((i) => i === 'autre_sav' || i === 'hors_perimetre');
-    const iA: Intention = paireAutreSav ? 'autre_sav' : A.intention;
-    const iB: Intention = paireAutreSav ? 'autre_sav' : B.intention;
+    // Départage de la non-réception (mandat de Simon du 2026-12-01, docs/decisions-delegation.md, à valider) : une lecture livre_non_recu contre une autre
+    // lecture, même sous-type lu. (a) Contre suivi_colis : ce sont les FAITS de la commande qui tranchent (tous les colis à 90 : livre_non_recu, sinon
+    // suivi_colis), appliqués plus bas quand le n° est retenu ; en attendant, la lecture du lexique de non-réception sert de lecture provisoire, et sans
+    // commande lue ni mot de non-réception la divergence reste à l'équipe. (b) Contre point_relais ou autre_sav (le remboursement demandé se lit autre_sav) :
+    // le lexique de non-réception doit confirmer, et quand une commande est lue elle doit être livrée (tous les colis à 90). Les vetos et gardes du flux 4
+    // s'appliquent ensuite.
+    const LECTURES_DEPARTAGEES: readonly Intention[] = ['point_relais', 'autre_sav'];
+    const autreDeLNR: Intention | null = A.intention === B.intention || paireAutreSav ? null
+      : A.intention === 'livre_non_recu' ? B.intention : B.intention === 'livre_non_recu' ? A.intention : null;
+    const memeSousTypeAB = sousTypeLu(A.sousType) === sousTypeLu(B.sousType);
+    const departageParFaits = autreDeLNR === 'suivi_colis' && memeSousTypeAB;
+    const departageLexical = autreDeLNR !== null && LECTURES_DEPARTAGEES.includes(autreDeLNR) && memeSousTypeAB && familles.nonReception;
+    const departageNonReception = departageParFaits || departageLexical;
+    const lectureDepartagee: Intention = departageParFaits && !familles.nonReception ? 'suivi_colis' : 'livre_non_recu';
+    const iA: Intention = departageNonReception ? lectureDepartagee : paireAutreSav ? 'autre_sav' : A.intention;
+    const iB: Intention = departageNonReception ? lectureDepartagee : paireAutreSav ? 'autre_sav' : B.intention;
+    // Départagées livre_non_recu (A = B de fait) : les manques se lisent comme pour A = B livre_non_recu (« T6 prime » ne vise que numero_commande, plus bas).
+    if (departageNonReception && lectureDepartagee === 'livre_non_recu') {
+      deuxManques = false;
+      t9Candidat = false;
+    }
+    exigeCommandeLue = departageParFaits && !familles.nonReception;
+    exigeLivreSiLue = departageLexical;
     if (paireAutreSav) concordance.push('autre_sav_hors_perimetre');
+    if (departageNonReception) concordance.push('non_reception_departagee');
     // Point 9 (§4 point 7) : un doute sur la lecture (A ≠ B, un seul manque déclaré) mène à T9 si une lecture est joignable
     // après T9 ; sinon il reste une exception. Le bloc T9 plus bas garde les contrôles du §4 point 4.
     const joignable = JOIGNABLES_APRES_T9.includes(iA) || JOIGNABLES_APRES_T9.includes(iB);
@@ -1357,6 +1381,8 @@ function routerSansInterrupteur(e: Entree): Sortie {
       }
     }
   }
+  // Divergence sans mot de non-réception : seule une commande lue la départage ; une T9 (précision déclarée) ne la remplace pas.
+  if (exigeCommandeLue && manqueT9 !== null) return exception('divergence_livre_non_recu', '§2 étape 5, §4 point 7, C11');
   if (concordance.length > 0) diag.concordance = [...concordance];
 
   // --- N° de commande (étape 3, R5) ---
@@ -1385,6 +1411,28 @@ function routerSansInterrupteur(e: Entree): Sortie {
   }
   diag.numeroRetenu = numeroRetenu;
   diag.numeroFaible = numeroFaible;
+  // Les faits de la commande tranchent entre suivi_colis et livre_non_recu (mandat de Simon du 2026-12-01, à valider), jamais le classifieur seul : commande lue,
+  // tous les colis à 90 (livrée) : livre_non_recu (un suivi ne passe que s'il dit la non-réception, mot du lexique, sinon T150 reste la route) ; sinon
+  // suivi_colis (flux 1). Hors reprise : aucune réponse à une T9 (C11), aucun fil en attente ni dossier repris. Les départages lexicaux contre point_relais
+  // et autre_sav exigent aussi la livraison quand une commande est lue.
+  if (!repriseFlux4 && !enPrecision && !enReprise && e.fil.modeleDejaEnvoye !== 'T9' && (intention === 'suivi_colis' || intention === 'livre_non_recu')) {
+    const cmdFaits = numeroRetenu === null ? undefined : e.commandes[numeroRetenu];
+    const lue = cmdFaits !== undefined && cmdFaits.etatRelu && cmdFaits.etatsColis.length > 0;
+    if (exigeCommandeLue && !lue) return exception('divergence_livre_non_recu', '§2 étape 5, §4 point 7, C11');
+    if (lue) {
+      const livree = cmdFaits.etat === 90 && cmdFaits.etatsColis.every((c) => c === 90);
+      if (exigeLivreSiLue && !livree) return exception('divergence_livre_non_recu', '§2 étape 5, §4 point 7, C11');
+      if (livree && intention === 'suivi_colis' && (familles.nonReception || concordance.includes('non_reception_departagee'))) {
+        intention = 'livre_non_recu';
+        concordance.push('livre_non_recu_par_les_faits');
+      } else if (!livree && intention === 'livre_non_recu' && !familles.livre) {
+        // Une cliente qui écrit « livré » contre une commande non livrée : le fait et le message se contredisent, les motifs d'avant (état par état) restent.
+        intention = 'suivi_colis';
+        concordance.push('suivi_par_les_faits');
+      }
+      if (concordance.length > 0) diag.concordance = [...concordance];
+    }
+  }
   // N° ÉCRIT par la cliente (corps strict, réponse à l'e-mail A ou à T9, objet sans préfixe de réponse et non reconnu comme notification) : lu
   // par la seule garde des chiffres voisins de R6 (§12 a). La levée de R6 pour un n° ancré (décision 8, 2026-11-16) est retirée depuis la revue
   // finale du 2026-11-17 (bloc R6 plus bas). Le n° de la base (R4) n'est jamais écrit. Le n° du champ du formulaire arrive dans le corps du
@@ -1629,7 +1677,16 @@ function routerSansInterrupteur(e: Entree): Sortie {
   // quand la cliente a donné son n°. Avant le 2026-11-30, l'union bloquait aussi T6 (mesure r016, r116 : les vrais modèles posent ces deux signaux).
   const versT6 = intention === 'livre_non_recu' && numeroRetenu === null;
   const bloqueurs = flux !== null ? BLOQUE_PAR[flux] : versT6 ? BLOQUE_PAR.T6 : [...BLOQUE_PAR.T6, ...BLOQUE_PAR.T7];
-  const bloque = bloqueurs.filter((s) => signaux.has(s));
+  // T7 seulement (livré non reçu avec n°, mandat de Simon du 2026-12-01 : « indiquée livrée par Mondial Relay ou DPD mais rien reçu » faisait lever le
+  // signal par un modèle) : l'événement du transporteur ne bloque que si le lexique déterministe le confirme (avis de passage, instance, retour à
+  // l'expéditeur, bureau de poste, point relais) ; un signal venu des seuls modèles est ignoré et compté (concordance `signal_evenement_modele_seul`).
+  const versT7 = flux === null && !versT6 && intention === 'livre_non_recu';
+  const evenementModeleSeul = versT7 && signaux.has('evenement_transporteur') && !L.signaux.has('evenement_transporteur');
+  if (evenementModeleSeul) {
+    concordance.push('signal_evenement_modele_seul');
+    diag.concordance = [...concordance];
+  }
+  const bloque = bloqueurs.filter((s) => signaux.has(s) && !(evenementModeleSeul && s === 'evenement_transporteur'));
   // Recours-7 : sur un suivi (ou un point relais), le seul signal `evenement_transporteur` se lève pour le rejeu du recours (levée `signal_transporteur`) :
   // la table continue ; si elle donne T10 à T12, le recours peut le proposer. Autre commande, santé, plusieurs signaux : l'exception d'avant.
   const signalLevable = flux === 'suivi' && bloque.length === 1 && bloque[0] === 'evenement_transporteur' && leveeOuverte(LEVEE_SIGNAL_TRANSPORTEUR);
@@ -2121,11 +2178,11 @@ function routerSansInterrupteur(e: Entree): Sortie {
     // (texte masqué, autre écriture, en-tête de la boutique), fin() change déjà tout envoi en l'exception de la base, dont le motif reste.
     if (!(gardeDeLecture && motifDeLaBase !== null) && !vocabulaireFerme(texteLu, VOCABULAIRE_T9, nomsAdmis())) {
       // Non-réception sans commande identifiée (2026-12-01, r028) : T9 butait sur le vocabulaire fermé (« Bordeaux » après un code postal) et la demande partait à
-      // l'équipe. Quand A et B lisent la même intention de suivi (suivi_colis, point_relais), le message dit la non-réception, le n° manque (déclaré par les deux,
-      // aucun doute, premier message d'un fil neuf) et tous les contrôles ci-dessus sont passés (santé, signaux, argent, n° connu ou non ancré), l'e-mail A (T6)
+      // l'équipe. Quand A et B lisent la même intention de suivi (suivi_colis, point_relais), le message dit la non-réception, le n° manque (déclaré par A et B, par un seul, ou par aucun : `numero_absent`,
+      // aucun autre doute, premier message d'un fil neuf) et tous les contrôles ci-dessus sont passés (santé, signaux, argent, n° connu ou non ancré), l'e-mail A (T6)
       // ne demande que le n° : il remplace l'exception. Tout autre cas de T9 garde sa route (la reprise d'un suivi mène à T1, T2, T10 à T12, pas à T7).
       const lectureSuivi = e.A !== null && e.B !== null && e.A.intention === e.B.intention && (e.A.intention === 'suivi_colis' || e.A.intention === 'point_relais');
-      if (lectureSuivi && manque === 'numero_commande' && doute === null && sousType === null && familles.nonReception && e.fil.etat === 'NOUVEAU' &&
+      if (lectureSuivi && manque === 'numero_commande' && (doute === null || doute === 'numero_absent') && sousType === null && familles.nonReception && e.fil.etat === 'NOUVEAU' &&
         !enReprise && numeroRetenu === null && e.numerosConnusBase.length === 0) {
         if (e.fil.t6Envoye) return exception('t6_deja_envoye', '§5.3 T6');
         concordance.push('non_reception_sans_numero');

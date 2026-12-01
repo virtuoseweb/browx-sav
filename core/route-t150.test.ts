@@ -128,9 +128,11 @@ describe('T150 : commande indiquée livrée, lien de suivi pour vérifier (SUIVI
     avant(decider({ articleRembourse: true }));
   });
 
-  it('le message dit que le colis n\'a pas été reçu : exception d\'avant (mutant : retirer la garde de non-réception)', () => {
-    avant(decider({}, { texte: 'Bonjour, je n\'ai toujours pas reçu ma commande #15432, où en est ma commande ? Camille' }));
-    avant(decider({}, { texte: 'Bonjour, toujours rien pour ma commande #15432, où en est ma commande ? Camille' }));
+  it('le message dit que le colis n\'a pas été reçu : jamais T150, la commande livrée est lue livre_non_recu (flux 4, T7) par les faits (2026-12-01)', () => {
+    for (const texte of ['Bonjour, je n\'ai toujours pas reçu ma commande #15432, où en est ma commande ? Camille', 'Bonjour, toujours rien pour ma commande #15432, où en est ma commande ? Camille']) {
+      const s = decider({}, { texte });
+      assert.deepEqual([s.route, s.codeMessage, s.diagnostic.concordance], ['flux_4', 'T7', ['livre_non_recu_par_les_faits']], texte);
+    }
   });
 
   it('non-réception sans le lexique (sonde du lot) : le vocabulaire fermé de T150 garde l\'exception d\'avant (mutant : retirer vocabulaireFerme)', () => {

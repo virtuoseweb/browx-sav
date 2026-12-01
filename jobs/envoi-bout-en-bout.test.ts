@@ -315,7 +315,8 @@ describe('doublon avant le premier envoi : un envoi planifie compte comme un env
     const texte = 'Bonjour, ma commande 15400 est indiquée livré mais je n\'ai rien reçu.';
     w.fils.a = { id: 'a', messages: [msg({ id: 'a1', texte, entetes })] };
     await w.passer(PASSAGE_1, ['a']);
-    intention = 'suivi_colis';
+    // Autre intention (pas suivi_colis : les faits de la commande livrée la lisent livre_non_recu, 2026-12-01) : pas de rattachement.
+    intention = 'autre_sav';
     w.fils.b = { id: 'b', messages: [msg({ id: 'b1', texte, entetes, date: '2026-11-10T09:00:00Z' })] };
     await w.passer(PASSAGE_2, ['b']);
     const b = w.decisions.find((d) => d.filId === 'b')!;

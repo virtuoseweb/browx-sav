@@ -99,8 +99,8 @@ export const DEFINITIONS: Record<Intention, { a: string; b: string }> = {
     b: "veut des nouvelles d'un envoi en cours, en retard ou immobile",
   },
   livre_non_recu: {
-    a: "le suivi dit « livré » mais le client déclare ne rien avoir reçu",
-    b: "colis indiqué livré, que le client affirme ne pas avoir eu entre les mains",
+    a: "le suivi dit « livré » ou le client dit ne pas avoir eu son colis en main (« rien reçu », « jamais reçu », « pas réceptionné »), même s'il demande en plus un remboursement ; « pas encore arrivé » ou « toujours pas arrivé » sans « livré » est un suivi_colis",
+    b: "colis indiqué livré, ou client qui affirme ne pas l'avoir eu entre les mains (« pas réceptionné », « jamais reçu »), avec ou sans demande de remboursement ou de renvoi ; un colis simplement « pas encore arrivé » est un suivi_colis",
   },
   retractation: {
     a: "veut renvoyer ou échanger ce qu'il a commandé par choix (changement d'avis, erreur de sa part en commandant)",
@@ -131,8 +131,8 @@ export const DEFINITIONS: Record<Intention, { a: string; b: string }> = {
     b: "problème de retrait ou de livraison côté transporteur : relais, avis de passage, retour à l'expéditeur",
   },
   autre_sav: {
-    a: "autre demande d'un client ou d'un acheteur potentiel : question produit, stock, compte, paiement, remboursement sans rétractation",
-    b: "question ou réclamation d'une personne qui achète ou veut acheter, hors des cas précédents",
+    a: "autre demande d'un client ou d'un acheteur potentiel : question produit, stock, compte, paiement, remboursement sans rétractation et sans colis non reçu",
+    b: "question ou réclamation d'une personne qui achète ou veut acheter, hors des cas précédents (un colis non reçu avec demande de remboursement est livre_non_recu)",
   },
   hors_perimetre: {
     a: "ce n'est pas une demande de SAV : prospection, partenariat, candidature, démarchage",
@@ -152,7 +152,7 @@ const SIGNAUX_DEFINIS: Record<(typeof SIGNAUX)[number], string> = {
   defaut: 'produit cassé, abîmé, défectueux, périmé, qui fuit ou ne fonctionne pas',
   sante: 'irritation, allergie, réaction, brûlure, rougeur, démangeaison ou tout sujet de santé',
   colis_recu_sans_contenu: "colis reçu mais vide ou sans le contenu attendu (« en ouvrant le carton… »)",
-  evenement_transporteur: "avis de passage, colis en instance, bureau de poste, point relais, retour à l'expéditeur (le seul statut « livré » ou « en cours » lu sur le suivi n'en est pas un)",
+  evenement_transporteur: "avis de passage, colis en instance, bureau de poste, point relais, retour à l'expéditeur (le seul statut « livré » ou « en cours » lu sur le suivi n'en est pas un ; nommer le transporteur, « Mondial Relay », « DPD », « Colissimo », ou dire « indiquée livrée » n'en est pas un non plus)",
   retour_deja_poste: 'le client dit avoir déjà renvoyé ou posté le colis, ou attend un remboursement de retour',
   parcours_deja_tente: "le client a déjà essayé un portail, un lien ou un formulaire de retour qui échoue",
   verifications_deja_faites: 'le client a déjà cherché son colis (voisin, gardien, boîte aux lettres, relais, livreur appelé)',

@@ -470,7 +470,7 @@ export interface Diagnostic {
   // `codeMessage` : le modèle que le texte aurait envoyé (G4 : le passage ne lit la pièce que pour un code de CODES_OUVRABLES_PIECE ; mesure).
   texteInattendu?: { route: Route; motif: string; lu: boolean; codeMessage: CodeMessage | null };
   // Concordances de A et B levées par la décision de Simon du 2026-11-22 (core/route.ts, étape 5) : `precision_divergente` (même lecture, un seul
-  // manque déclaré), `autre_sav_hors_perimetre` (lecture retenue autre_sav), `numero_un_seul` (n° d'un seul classifieur, égal à l'extracteur strict).
+  // manque déclaré), `autre_sav_hors_perimetre` (lecture retenue autre_sav), `numero_un_seul` (n° d'un seul classifieur, égal à l'extracteur strict), `non_reception_departagee` (A ≠ B autour de `livre_non_recu`, non-réception confirmée par le lexique : 2026-12-01), `non_reception_sans_numero` (e-mail A sans n°), `livre_non_recu_par_les_faits` et `suivi_par_les_faits` (commande lue, 2026-12-01), `signal_evenement_modele_seul` (T7).
   // Absent quand aucune ne joue (les sorties de référence restent identiques).
   concordance?: string[];
   // Reprise par le moteur de conversation (Entree.moteurActif vrai seulement) : toutes les gardes sont passées, la sortie reste l'exception d'origine.

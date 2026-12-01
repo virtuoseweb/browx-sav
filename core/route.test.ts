@@ -407,10 +407,10 @@ export const ECARTS_CONNUS_BASE: { id: string; raison: string; section: string }
 export const ECARTS_CONNUS = ECARTS_CONNUS_BASE;
 const idsEcarts = new Set(ECARTS_CONNUS.map((x) => x.id));
 
-describe('routeur : 178 scénarios, chemin réel (fixtures -> entrée typée -> router)', () => {
+describe('routeur : 182 scénarios, chemin réel (fixtures -> entrée typée -> router)', () => {
   it('chaque scénario a une annotation A/B et inversement', () => {
-    assert.equal(scenarios.length, 178);
-    assert.equal(annotations.length, 178);
+    assert.equal(scenarios.length, 182);
+    assert.equal(annotations.length, 182);
     assert.deepEqual(scenarios.map((s) => s.id), annotations.map((a) => a.id));
   });
 
@@ -440,13 +440,13 @@ describe('routeur : 178 scénarios, chemin réel (fixtures -> entrée typée -> 
   }
 });
 
-describe('routeur : invariants sur les 178 scénarios', () => {
+describe('routeur : invariants sur les 182 scénarios', () => {
   const sorties = scenarios.map((sc) => {
     const { entree } = construireEntree(sc, annotationParId.get(sc.id)!);
     return { sc, entree, sortie: router(entree) };
   });
 
-  it('pièce jointe non demandée sur les 178 scénarios : motif final unique, sous-raison dans la liste fermée du graphe, sorties d\'avant inchangées', () => {
+  it('pièce jointe non demandée sur les 182 scénarios : motif final unique, sous-raison dans la liste fermée du graphe, sorties d\'avant inchangées', () => {
     const apresPiece = new Set(GRAPHE.slice(GRAPHE.findIndex((e) => e.id === 'piece_jointe') + 1).flatMap((e) => e.noeuds.flatMap((n) => n.sorties.map((x) => x.motif))));
     let lues = 0;
     let rattachees = 0;
@@ -1824,22 +1824,25 @@ describe('revue du point 9 : doutes sans reprise possible, jamais T9', () => {
     });
     exceptionSansT9(s, 'categorie_inconnue');
   });
-  // Constat 7 : une lecture livre_non_recu dans une divergence reste à l'équipe (liste du point 9).
+  // Constat 7 : une lecture livre_non_recu dans une divergence reste à l'équipe (liste du point 9). Depuis le 2026-12-01 (mandat de Simon, à valider), la paire
+  // suivi_colis / livre_non_recu est départagée par les FAITS de la commande : r064 n'est pas livrée (colisée), donc le suivi (flux 1), jamais une T9.
   for (const [a, b] of [['suivi_colis', 'livre_non_recu'], ['livre_non_recu', 'suivi_colis']] as const) {
-    it(`divergence A ${a} / B ${b} : exception divergence_livre_non_recu`, () => {
+    it(`divergence A ${a} / B ${b} : les faits de la commande (non livrée) la lisent suivi_colis, flux 1, jamais T9`, () => {
       const s = avec('r064', (e) => {
         e.A = { ...e.A!, intention: a };
         e.B = { ...e.B!, intention: b };
       });
-      exceptionSansT9(s, 'divergence_livre_non_recu');
+      assert.equal(s.route, 'flux_1_A2');
+      assert.notEqual(s.codeMessage, 'T9');
     });
   }
-  it('un seul manque déclaré, A livre_non_recu et B suivi_colis (r064) : exception divergence_livre_non_recu', () => {
+  it('un seul manque déclaré, A livre_non_recu et B suivi_colis (r064) : les faits tranchent, flux 1, jamais T9', () => {
     const s = avec('r064', (e) => {
       e.A = { ...e.A!, intention: 'livre_non_recu', precisionRequise: { manque: 'objet_de_la_demande' } };
       e.B = { ...e.B!, intention: 'suivi_colis', precisionRequise: null };
     });
-    exceptionSansT9(s, 'divergence_livre_non_recu');
+    assert.equal(s.route, 'flux_1_A2');
+    assert.notEqual(s.codeMessage, 'T9');
   });
   it('A = B livre_non_recu, sous-types différents : exception divergence_livre_non_recu', () => {
     const s = avec('r064', (e) => {
@@ -2655,7 +2658,7 @@ describe('revue : veto « article hors commande » (R8) et OrderLines non lues',
     });
     assert.equal(s.codeMessage, 'T3');
   });
-  it('le décor des scénarios porte des lignes quand un article est cité (le veto est exercé par les 178 scénarios)', () => {
+  it('le décor des scénarios porte des lignes quand un article est cité (le veto est exercé par les 182 scénarios)', () => {
     const cites = scenarios.filter((sc) => (annotationParId.get(sc.id)!.A.articles_cites as string[]).length > 0);
     assert.ok(cites.length >= 20);
     const sansLignes = cites.filter((sc) => Object.values(construireEntree(sc, annotationParId.get(sc.id)!).entree.commandes).some((c) => c.lignes === null));

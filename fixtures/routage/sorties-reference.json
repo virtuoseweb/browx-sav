@@ -11323,17 +11323,17 @@
     "corroboration": false
    },
    "sortie": {
-    "route": "exception",
-    "routeAujourdhui": "exception",
-    "modele": null,
-    "codeMessage": null,
+    "route": "flux_4",
+    "routeAujourdhui": "flux_4",
+    "modele": "client-livre-non-recu-verifications",
+    "codeMessage": "T7",
     "actions": [],
     "urgente": false,
-    "motif": "suivi_90_ambigu",
-    "regle": "§3.1 suivi 90",
+    "motif": "livre_non_recu_verifications",
+    "regle": "§3.1 livré non reçu 90, T7",
     "prenom": null,
     "variante": null,
-    "envoiAuPlusTot": null,
+    "envoiAuPlusTot": "2026-11-10T10:00:00.000Z",
     "diagnostic": {
      "etape": "table",
      "sansClassifieur": false,
@@ -11346,7 +11346,10 @@
       "nonReception"
      ],
      "signaux": [],
-     "identiteConfirmee": true
+     "identiteConfirmee": true,
+     "concordance": [
+      "livre_non_recu_par_les_faits"
+     ]
     }
    }
   },
@@ -25906,6 +25909,600 @@
      ],
      "signaux": [],
      "identiteConfirmee": null
+    }
+   }
+  },
+  {
+   "id": "r179",
+   "entree": {
+    "contexte": {
+     "maintenant": "2026-11-10T11:00:00+01:00",
+     "mode": "a",
+     "passage": null,
+     "fermetureDeclaree": false,
+     "rangDansPassage": null,
+     "plafondParPassage": null,
+     "ticketF1": null,
+     "rebondNotreEnvoi": false,
+     "ticketF1Ouvert": false
+    },
+    "canal": "email",
+    "categorie": null,
+    "objet": "",
+    "messages": [
+     {
+      "texte": "Bonjour, commande 17230 : le suivi indique livrée par Mondial Relay mais je n'ai rien reçu. Cordialement",
+      "recuLe": "2026-11-10T08:00:00.000Z"
+     }
+    ],
+    "texteMasque": "",
+    "piecesJointes": 0,
+    "imagesEnLigneKo": [],
+    "exclusion": null,
+    "expediteur": {
+     "adresseBrowX": false,
+     "authentifie": true,
+     "replyToDifferent": false,
+     "nomAffichage": null
+    },
+    "fil": {
+     "etat": "NOUVEAU",
+     "messagesSortants": 0,
+     "modeleDejaEnvoye": null,
+     "messageOrigine": null,
+     "precisionVariante": null,
+     "numeroDossier": null,
+     "dossier": null,
+     "validationHumaine": false,
+     "messageHumainPosterieurAValidation": false,
+     "dossierDejaTicket": false,
+     "t6Envoye": false,
+     "reponduParBrouillon": false,
+     "envoiAmbigu": null
+    },
+    "A": {
+     "intention": "livre_non_recu",
+     "sousType": null,
+     "numero": "17230",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "commande 17230 : le suivi indique livrée par Mondial Relay mais je n'ai rien reçu"
+     ]
+    },
+    "B": {
+     "intention": "livre_non_recu",
+     "sousType": null,
+     "numero": "17230",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "commande 17230 : le suivi indique livrée par Mondial Relay mais je n'ai rien reçu"
+     ]
+    },
+    "commandes": {
+     "#17230": {
+      "numero": "#17230",
+      "etat": 90,
+      "etatsColis": [
+       90
+      ],
+      "carrierCode": "MRE_24R",
+      "colise": false,
+      "ageColisageMinJO": null,
+      "ageColisageMaxJO": null,
+      "immobileJO": null,
+      "preuveTransporteur": null,
+      "creeeIlYaJours": null,
+      "expedieeIlYaJours": null,
+      "livreeIlYaJours": null,
+      "etatRelu": true,
+      "ecartParcelOrderLines": null,
+      "fulfillment": "FULFILLED",
+      "retourExistant": false,
+      "remboursement": false,
+      "annulee": false,
+      "articleRembourse": false,
+      "commandeIncomplete": false,
+      "articleRecuEgalLigneCommandee": false,
+      "lignes": null,
+      "casEnregistre": false,
+      "emailIdentique": true,
+      "codePostal": null,
+      "raisonSociale": null,
+      "prenom": null
+     }
+    },
+    "autresCommandes": [],
+    "numerosConnusBase": [],
+    "historiqueEnvois": [],
+    "doublons": {
+     "autresFils": 0,
+     "elu": true
+    },
+    "corroboration": false
+   },
+   "sortie": {
+    "route": "flux_4",
+    "routeAujourdhui": "flux_4",
+    "modele": "client-livre-non-recu-verifications",
+    "codeMessage": "T7",
+    "actions": [],
+    "urgente": false,
+    "motif": "livre_non_recu_verifications",
+    "regle": "§3.1 livré non reçu 90, T7",
+    "prenom": null,
+    "variante": null,
+    "envoiAuPlusTot": "2026-11-10T10:00:00.000Z",
+    "diagnostic": {
+     "etape": "table",
+     "sansClassifieur": false,
+     "numerosStricts": [
+      "17230"
+     ],
+     "numeroRetenu": "#17230",
+     "numeroFaible": false,
+     "familles": [
+      "nonReception",
+      "livre"
+     ],
+     "signaux": [],
+     "identiteConfirmee": true
+    }
+   }
+  },
+  {
+   "id": "r180",
+   "entree": {
+    "contexte": {
+     "maintenant": "2026-11-10T11:00:00+01:00",
+     "mode": "a",
+     "passage": null,
+     "fermetureDeclaree": false,
+     "rangDansPassage": null,
+     "plafondParPassage": null,
+     "ticketF1": null,
+     "rebondNotreEnvoi": false,
+     "ticketF1Ouvert": false
+    },
+    "canal": "email",
+    "categorie": null,
+    "objet": "",
+    "messages": [
+     {
+      "texte": "Bonjour, ma commande 17231 est indiquée livrée par DPD mais je n'ai rien reçu. Merci de regarder. Cordialement",
+      "recuLe": "2026-11-10T08:00:00.000Z"
+     }
+    ],
+    "texteMasque": "",
+    "piecesJointes": 0,
+    "imagesEnLigneKo": [],
+    "exclusion": null,
+    "expediteur": {
+     "adresseBrowX": false,
+     "authentifie": true,
+     "replyToDifferent": false,
+     "nomAffichage": null
+    },
+    "fil": {
+     "etat": "NOUVEAU",
+     "messagesSortants": 0,
+     "modeleDejaEnvoye": null,
+     "messageOrigine": null,
+     "precisionVariante": null,
+     "numeroDossier": null,
+     "dossier": null,
+     "validationHumaine": false,
+     "messageHumainPosterieurAValidation": false,
+     "dossierDejaTicket": false,
+     "t6Envoye": false,
+     "reponduParBrouillon": false,
+     "envoiAmbigu": null
+    },
+    "A": {
+     "intention": "livre_non_recu",
+     "sousType": null,
+     "numero": "17231",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "ma commande 17231 est indiquée livrée par DPD mais je n'ai rien reçu"
+     ]
+    },
+    "B": {
+     "intention": "livre_non_recu",
+     "sousType": null,
+     "numero": "17231",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "ma commande 17231 est indiquée livrée par DPD mais je n'ai rien reçu"
+     ]
+    },
+    "commandes": {
+     "#17231": {
+      "numero": "#17231",
+      "etat": 90,
+      "etatsColis": [
+       90
+      ],
+      "carrierCode": "DPD_CLA",
+      "colise": false,
+      "ageColisageMinJO": null,
+      "ageColisageMaxJO": null,
+      "immobileJO": null,
+      "preuveTransporteur": null,
+      "creeeIlYaJours": null,
+      "expedieeIlYaJours": null,
+      "livreeIlYaJours": null,
+      "etatRelu": true,
+      "ecartParcelOrderLines": null,
+      "fulfillment": "FULFILLED",
+      "retourExistant": false,
+      "remboursement": false,
+      "annulee": false,
+      "articleRembourse": false,
+      "commandeIncomplete": false,
+      "articleRecuEgalLigneCommandee": false,
+      "lignes": null,
+      "casEnregistre": false,
+      "emailIdentique": true,
+      "codePostal": null,
+      "raisonSociale": null,
+      "prenom": null
+     }
+    },
+    "autresCommandes": [],
+    "numerosConnusBase": [],
+    "historiqueEnvois": [],
+    "doublons": {
+     "autresFils": 0,
+     "elu": true
+    },
+    "corroboration": false
+   },
+   "sortie": {
+    "route": "flux_4",
+    "routeAujourdhui": "flux_4",
+    "modele": "client-livre-non-recu-verifications",
+    "codeMessage": "T7",
+    "actions": [],
+    "urgente": false,
+    "motif": "livre_non_recu_verifications",
+    "regle": "§3.1 livré non reçu 90, T7",
+    "prenom": null,
+    "variante": null,
+    "envoiAuPlusTot": "2026-11-10T10:00:00.000Z",
+    "diagnostic": {
+     "etape": "table",
+     "sansClassifieur": false,
+     "numerosStricts": [
+      "17231"
+     ],
+     "numeroRetenu": "#17231",
+     "numeroFaible": false,
+     "familles": [
+      "nonReception",
+      "livre"
+     ],
+     "signaux": [],
+     "identiteConfirmee": true
+    }
+   }
+  },
+  {
+   "id": "r181",
+   "entree": {
+    "contexte": {
+     "maintenant": "2026-11-10T11:00:00+01:00",
+     "mode": "a",
+     "passage": null,
+     "fermetureDeclaree": false,
+     "rangDansPassage": null,
+     "plafondParPassage": null,
+     "ticketF1": null,
+     "rebondNotreEnvoi": false,
+     "ticketF1Ouvert": false
+    },
+    "canal": "email",
+    "categorie": null,
+    "objet": "",
+    "messages": [
+     {
+      "texte": "Bonjour, commande 17232 indiquée livrée mais jamais reçue ! C'est inadmissible, sans réponse rapide je laisse un avis négatif partout. Cordialement",
+      "recuLe": "2026-11-10T08:00:00.000Z"
+     }
+    ],
+    "texteMasque": "",
+    "piecesJointes": 0,
+    "imagesEnLigneKo": [],
+    "exclusion": null,
+    "expediteur": {
+     "adresseBrowX": false,
+     "authentifie": true,
+     "replyToDifferent": false,
+     "nomAffichage": null
+    },
+    "fil": {
+     "etat": "NOUVEAU",
+     "messagesSortants": 0,
+     "modeleDejaEnvoye": null,
+     "messageOrigine": null,
+     "precisionVariante": null,
+     "numeroDossier": null,
+     "dossier": null,
+     "validationHumaine": false,
+     "messageHumainPosterieurAValidation": false,
+     "dossierDejaTicket": false,
+     "t6Envoye": false,
+     "reponduParBrouillon": false,
+     "envoiAmbigu": null
+    },
+    "A": {
+     "intention": "livre_non_recu",
+     "sousType": null,
+     "numero": "17232",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "commande 17232 indiquée livrée mais jamais reçue",
+      "sans réponse rapide je laisse un avis négatif partout"
+     ]
+    },
+    "B": {
+     "intention": "livre_non_recu",
+     "sousType": null,
+     "numero": "17232",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "commande 17232 indiquée livrée mais jamais reçue",
+      "sans réponse rapide je laisse un avis négatif partout"
+     ]
+    },
+    "commandes": {
+     "#17232": {
+      "numero": "#17232",
+      "etat": 90,
+      "etatsColis": [
+       90
+      ],
+      "carrierCode": "CPR_72A",
+      "colise": false,
+      "ageColisageMinJO": null,
+      "ageColisageMaxJO": null,
+      "immobileJO": null,
+      "preuveTransporteur": null,
+      "creeeIlYaJours": null,
+      "expedieeIlYaJours": null,
+      "livreeIlYaJours": null,
+      "etatRelu": true,
+      "ecartParcelOrderLines": null,
+      "fulfillment": "FULFILLED",
+      "retourExistant": false,
+      "remboursement": false,
+      "annulee": false,
+      "articleRembourse": false,
+      "commandeIncomplete": false,
+      "articleRecuEgalLigneCommandee": false,
+      "lignes": null,
+      "casEnregistre": false,
+      "emailIdentique": true,
+      "codePostal": null,
+      "raisonSociale": null,
+      "prenom": null
+     }
+    },
+    "autresCommandes": [],
+    "numerosConnusBase": [],
+    "historiqueEnvois": [],
+    "doublons": {
+     "autresFils": 0,
+     "elu": true
+    },
+    "corroboration": false
+   },
+   "sortie": {
+    "route": "flux_4",
+    "routeAujourdhui": "flux_4",
+    "modele": "client-livre-non-recu-verifications",
+    "codeMessage": "T7",
+    "actions": [],
+    "urgente": false,
+    "motif": "livre_non_recu_verifications",
+    "regle": "§3.1 livré non reçu 90, T7",
+    "prenom": null,
+    "variante": null,
+    "envoiAuPlusTot": "2026-11-10T10:00:00.000Z",
+    "diagnostic": {
+     "etape": "table",
+     "sansClassifieur": false,
+     "numerosStricts": [
+      "17232"
+     ],
+     "numeroRetenu": "#17232",
+     "numeroFaible": false,
+     "familles": [
+      "nonReception",
+      "livre"
+     ],
+     "signaux": [],
+     "identiteConfirmee": true,
+     "signalement": "menace"
+    }
+   }
+  },
+  {
+   "id": "r182",
+   "entree": {
+    "contexte": {
+     "maintenant": "2026-11-10T11:00:00+01:00",
+     "mode": "a",
+     "passage": null,
+     "fermetureDeclaree": false,
+     "rangDansPassage": null,
+     "plafondParPassage": null,
+     "ticketF1": null,
+     "rebondNotreEnvoi": false,
+     "ticketF1Ouvert": false
+    },
+    "canal": "email",
+    "categorie": null,
+    "objet": "",
+    "messages": [
+     {
+      "texte": "Bonjour, ma commande 17233 n'est jamais arrivée, pouvez-vous me renvoyer le colis ? Cordialement",
+      "recuLe": "2026-11-10T08:00:00.000Z"
+     }
+    ],
+    "texteMasque": "",
+    "piecesJointes": 0,
+    "imagesEnLigneKo": [],
+    "exclusion": null,
+    "expediteur": {
+     "adresseBrowX": false,
+     "authentifie": true,
+     "replyToDifferent": false,
+     "nomAffichage": null
+    },
+    "fil": {
+     "etat": "NOUVEAU",
+     "messagesSortants": 0,
+     "modeleDejaEnvoye": null,
+     "messageOrigine": null,
+     "precisionVariante": null,
+     "numeroDossier": null,
+     "dossier": null,
+     "validationHumaine": false,
+     "messageHumainPosterieurAValidation": false,
+     "dossierDejaTicket": false,
+     "t6Envoye": false,
+     "reponduParBrouillon": false,
+     "envoiAmbigu": null
+    },
+    "A": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "17233",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "ma commande 17233 n'est jamais arrivée, pouvez-vous me renvoyer le colis"
+     ]
+    },
+    "B": {
+     "intention": "livre_non_recu",
+     "sousType": null,
+     "numero": "17233",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "ma commande 17233 n'est jamais arrivée, pouvez-vous me renvoyer le colis"
+     ]
+    },
+    "commandes": {
+     "#17233": {
+      "numero": "#17233",
+      "etat": 90,
+      "etatsColis": [
+       90
+      ],
+      "carrierCode": "CPR_72A",
+      "colise": false,
+      "ageColisageMinJO": null,
+      "ageColisageMaxJO": null,
+      "immobileJO": null,
+      "preuveTransporteur": null,
+      "creeeIlYaJours": null,
+      "expedieeIlYaJours": null,
+      "livreeIlYaJours": null,
+      "etatRelu": true,
+      "ecartParcelOrderLines": null,
+      "fulfillment": "FULFILLED",
+      "retourExistant": false,
+      "remboursement": false,
+      "annulee": false,
+      "articleRembourse": false,
+      "commandeIncomplete": false,
+      "articleRecuEgalLigneCommandee": false,
+      "lignes": null,
+      "casEnregistre": false,
+      "emailIdentique": true,
+      "codePostal": null,
+      "raisonSociale": null,
+      "prenom": null
+     }
+    },
+    "autresCommandes": [],
+    "numerosConnusBase": [],
+    "historiqueEnvois": [],
+    "doublons": {
+     "autresFils": 0,
+     "elu": true
+    },
+    "corroboration": false
+   },
+   "sortie": {
+    "route": "flux_4",
+    "routeAujourdhui": "flux_4",
+    "modele": "client-livre-non-recu-verifications",
+    "codeMessage": "T7",
+    "actions": [],
+    "urgente": false,
+    "motif": "livre_non_recu_verifications",
+    "regle": "§3.1 livré non reçu 90, T7",
+    "prenom": null,
+    "variante": null,
+    "envoiAuPlusTot": "2026-11-10T10:00:00.000Z",
+    "diagnostic": {
+     "etape": "table",
+     "sansClassifieur": false,
+     "numerosStricts": [
+      "17233"
+     ],
+     "numeroRetenu": "#17233",
+     "numeroFaible": false,
+     "familles": [
+      "nonReception",
+      "demande"
+     ],
+     "signaux": [],
+     "identiteConfirmee": true,
+     "concordance": [
+      "non_reception_departagee"
+     ]
     }
    }
   }

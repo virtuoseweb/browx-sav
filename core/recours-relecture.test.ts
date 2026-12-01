@@ -80,7 +80,7 @@ describe('recours-6 : faits relus pour une exception née avant leur lecture', (
     // Livré non reçu contre suivi, n° cité absent de Shopify : chaque lecture seule s'arrête à numero_introuvable (levée posée par le routeur).
     const o: OptionsReprise = { moteur: true, a: { intention: 'livre_non_recu', numero: '#15999' }, b: { intention: 'suivi_colis', numero: '#15999' },
       entree: (e) => { e.contexte.leveesMoteur = ['numero_introuvable']; } };
-    const texte = 'Bonjour, ma commande #15999 est indiquée livrée mais je ne l\'ai pas reçue, où est-elle ?';
+    const texte = 'Bonjour, ma commande #15999 est indiquée livrée mais je ne la trouve pas, où est-elle ?';
     const r = await decider(texte, rep({ decision: 'equipe', codes: [], raison_equipe: 'doute', citations: ['ma commande #15999 est indiquée livrée'] }), o);
     assert.equal(r.avant.motif, 'divergence_livre_non_recu', JSON.stringify(r.comptes));
     assert.equal(r.appels.length, 1, JSON.stringify(r.comptes));
@@ -105,7 +105,8 @@ describe('recours-6 : faits relus pour une exception née avant leur lecture', (
     assert.deepEqual([r.avant.motif, r.appels.length, r.comptes.recours_sans_faits, r.comptes.recours_sans_faits_relue_preuve_invalide], ['preuve_invalide', 0, 1, 2], JSON.stringify(r.comptes));
   });
 
-  const NON_RECU = 'Bonjour, le colis est indiqué livré mais je n\'ai rien reçu, pouvez-vous vérifier ?';
+  // Sans mot de non-réception du lexique (« trouve pas » n'en est pas un) : la divergence reste à l'équipe (le départage du 2026-12-01 exige la confirmation lexicale).
+  const NON_RECU = 'Bonjour, le colis est indiqué livré mais je ne le trouve pas, pouvez-vous vérifier ?';
   it('une lecture seule qui rend un modèle (livre_non_recu sans n° : T6) : comptée `recours_relue_sans_faits_modele_T6`, les faits de l\'autre lecture ouvrent la liste', async () => {
     const o: OptionsReprise = { a: { intention: 'livre_non_recu' }, b: { intention: 'autre_sav' } };
     const { entree, sortie } = cas(NON_RECU, o);
@@ -117,8 +118,9 @@ describe('recours-6 : faits relus pour une exception née avant leur lecture', (
   });
   it('aucune lecture ne donne de faits : `recours_sans_faits` et une clé par issue de lecture, aucun appel', async () => {
     // B cite un n° absent du texte : seule, elle s'arrête à l'écart du n° (avant les faits) ; A seule rend T6.
-    const o: OptionsReprise = { a: { intention: 'livre_non_recu' }, b: { intention: 'suivi_colis', numero: '#15999' } };
+    const o: OptionsReprise = { a: { intention: 'livre_non_recu' }, b: { intention: 'autre_sav', numero: '#15999' } };
     const r = await decider(NON_RECU, rep(), o);
+    // autre_sav et non suivi_colis : depuis le 2026-12-01 les faits de la commande départagent la paire suivi / livre_non_recu, pas celle-ci (sans mot du lexique).
     assert.equal(r.avant.motif, 'divergence_livre_non_recu');
     assert.equal(r.appels.length, 0);
     assert.deepEqual([r.comptes.recours_sans_faits, r.comptes.recours_sans_faits_relue_modele_T6, r.comptes.recours_sans_faits_relue_ecart_numero_schema_code], [1, 1, 1], JSON.stringify(r.comptes));

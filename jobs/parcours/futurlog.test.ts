@@ -31,7 +31,8 @@ function mailFuturlog(m: Monde, fil: string, id: string, ticket: string, phrase 
 // Message d'une autre cliente sur un autre fil, sans commande (aucun ticket) : il fait courir le rattachement, donc cloreInactifs (store/dossiers.ts),
 // seul chemin qui écrit clos_le par l'inactivité (auto-parcours.md §7 : « relu après qu'un message d'un autre demandeur a déclenché cloreInactifs »).
 function declencheur(m: Monde, ph: string, k: string): void {
-  const texte = `Bonjour, je n'ai pas encore reçu de nouvelles de ma livraison (${ph}${k}).`;
+  // Sans « pas reçu » : « reçu de nouvelles » est lu non-réception par le lexique, et sans n° ce message recevrait T6 (2026-12-01), un e-mail après T2.
+  const texte = `Bonjour, je n'ai aucune nouvelle de ma livraison (${ph}${k}).`;
   poser(m, { fil: `${ph}a00000000d${k}`, cliente: `flog-autre-${ph}-${k}@exemple.test`, id: `fd${ph}${k}`, texte, sortie: classement({ intention: 'suivi_colis', numero: null, passages: [texte] }) });
 }
 

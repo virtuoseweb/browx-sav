@@ -18,9 +18,9 @@ export const INTENT_DEFINITIONS: Record<Intent, IntentDefinition> = {
   },
   livre_non_recu: {
     definition:
-      "Le suivi ou le transporteur indique que le colis est livré (avec ou sans signature), mais le client déclare ne rien avoir reçu ou n'avoir rien signé.",
+      "Le suivi ou le transporteur indique que le colis est livré (avec ou sans signature), mais le client déclare ne rien avoir reçu ou n'avoir rien signé. Une non-réception (« je n'ai rien reçu », « pas réceptionnée ») reste livre_non_recu quand le client demande en plus d'être remboursé ; « pas encore arrivé » sans « livré » est un suivi_colis.",
     distinguish:
-      "Colis simplement en retard ou en transit : suivi_colis. Colis disponible en point relais ou retourné à l'expéditeur : point_relais.",
+      "Remboursement demandé pour un colis non reçu : livre_non_recu, pas autre_sav. Colis simplement en retard ou en transit : suivi_colis. Colis disponible en point relais ou retourné à l'expéditeur : point_relais.",
   },
   retractation: {
     definition:
