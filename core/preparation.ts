@@ -10,6 +10,7 @@ import type { TypeGeste, VoieGeste } from './gestes.ts';
 import { conclureRemboursement } from './remboursement.ts';
 import type { MontantsLus, RegleRemboursement } from './remboursement.ts';
 import { lexiqueAdresse, manqueRenvoyable, renvoiContredit } from './route.ts';
+import { extraireTva } from './tva.ts';
 import type { Entree, Sortie } from './route/types.ts';
 
 // MOTEUR-ROUTES-OMBRE : sortie d'un rang sans le choix du moteur. Une étape moteur_* dont la route n'est plus l'exception (choix, valeur à renseigner)
@@ -32,6 +33,17 @@ export function gesteDeDecision(
 ): { commande: string; type: TypeGeste; voie: VoieGeste } | null {
   if (entree === null || entree === undefined) return null;
   const r = sortieDuRouteurSeul(s);
+  // FACTURE-1201 : la fiche « tva » naît du modèle T170 du routeur SEUL (jamais d'un choix du moteur : sortieDuRouteurSeul), les faits relus sur l'entrée
+  // (commande ancrée, voie 1, ni annulée ni remboursée, un seul n° de TVA valide dans le message). Aucune valeur n'en sort : elle est relue du message à l'écriture.
+  if (r.codeMessage === 'T170' && r.motif === 'facture_tva_a_ajouter') {
+    const nT = s.diagnostic.numeroRetenu;
+    const cT = nT === null ? undefined : entree.commandes[nT];
+    if (nT === null || cT === undefined || s.diagnostic.numeroFaible) return null;
+    if (!(cT.emailIdentique && entree.expediteur.authentifie && !entree.expediteur.replyToDifferent)) return null;
+    if (cT.annulee || cT.remboursement || cT.articleRembourse || cT.retourExistant) return null;
+    if (!extraireTva(entree.messages.map((m) => m.texte).join('\n')).ok) return null;
+    return { commande: nT, type: 'tva', voie: 'orderupdate' };
+  }
   const demande = r.route !== 'exception' ? null : r.motif === 'intention_annulation_sans_flux' ? 'annulation' : r.motif === 'intention_modification_sans_flux' ? 'modification' : null;
   const numero = s.diagnostic.numeroRetenu;
   const c = numero === null ? undefined : entree.commandes[numero];

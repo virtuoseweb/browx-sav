@@ -4,13 +4,15 @@
 // H13 (Simon, 2026-11-20) : plus aucune fermeture en dur ; chaque action est décidée par son réglage, visible et journalisé. Une valeur illisible lève
 // toujours (elle arrête l'action, jamais ne l'ouvre). Positions : contrat partagé avec store/connaissance-reglages.ts (égalité vérifiée par
 // core/gestes.test.ts) : `coupe`, `confirme` (préparé puis confirmé par une personne), `auto`.
-export const TYPES_GESTE = ['annulation', 'adresse', 'renvoi'] as const;
+// `tva` (FACTURE-1201, décision n° 20 de Simon, 2026-12-01) : ajout du n° de TVA écrit par la cliente à la commande (attribut `vat_number`, orderUpdate).
+export const TYPES_GESTE = ['annulation', 'adresse', 'renvoi', 'tva'] as const;
 export type TypeGeste = (typeof TYPES_GESTE)[number];
 
 export const CLES_GESTES: Readonly<Record<TypeGeste, string>> = {
   annulation: 'geste_annulation',
   adresse: 'geste_adresse',
   renvoi: 'geste_renvoi',
+  tva: 'geste_tva',
 };
 export const CLES_GESTES_LISTE: readonly string[] = TYPES_GESTE.map((t) => CLES_GESTES[t]);
 // Remboursement (H13) : sa propre position ; réponse tirée de la base (H12 f) : clé de store/connaissance-reglages.ts, recopiée ici (égalité testée).
@@ -25,7 +27,7 @@ export type PositionGeste = (typeof POSITIONS_GESTE)[number];
 // Défaut d'une clé ABSENTE (décision H13) : annulation = préparée puis confirmée ; remboursement = validation par une personne (comportement d'avant
 // H13) ; tout le reste coupé. Écrit une seule fois ici, lu par le magasin, l'exécuteur et la page (qui dit « position par défaut »).
 export const DEFAUTS_POSITION: Readonly<Record<string, PositionGeste>> = {
-  geste_annulation: 'confirme', geste_adresse: 'coupe', geste_renvoi: 'coupe', geste_remboursement: 'confirme', geste_reponse_base: 'coupe',
+  geste_annulation: 'confirme', geste_adresse: 'coupe', geste_renvoi: 'coupe', geste_tva: 'confirme', geste_remboursement: 'confirme', geste_reponse_base: 'coupe',
 };
 export function positionDeValeur(cle: string, brute: string | null): PositionGeste {
   const defaut = DEFAUTS_POSITION[cle];
@@ -64,11 +66,12 @@ export const CLES_PREUVES = {
   ordercancel: 'preuve_ordercancel_sans_remboursement',
   ordercreate: 'preuve_ordercreate_jeton',
   refundcreate: 'preuve_refundcreate',
+  orderupdate: 'preuve_orderupdate_tva',
 } as const;
 export type PreuvePremierAppel = keyof typeof CLES_PREUVES;
 export type Preuves = Readonly<Record<PreuvePremierAppel, boolean>>;
 export const CLES_PREUVES_LISTE: readonly string[] = Object.values(CLES_PREUVES);
-export const AUCUNE_PREUVE: Preuves = { ordercancel: false, ordercreate: false, refundcreate: false };
+export const AUCUNE_PREUVE: Preuves = { ordercancel: false, ordercreate: false, refundcreate: false, orderupdate: false };
 // `oui` = acquise ; absente ou `non` (retirée par l'administration) = non acquise ; toute autre valeur lève.
 export function preuveDeValeur(brute: string | null): boolean {
   if (brute === null || brute === 'non') return false;

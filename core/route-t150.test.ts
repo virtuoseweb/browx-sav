@@ -179,7 +179,7 @@ describe('T150 : catalogue, rendu et relecture à l\'envoi', () => {
     assert.equal(MODELES.T150, 'client-colis-indique-livre');
     assert.equal(NATURE_APRES_T9.T150, 'reponse');
     assert.equal(FLUX_DU_CODE.T150, 'flux_1');
-    assert.deepEqual(MODELES_OMBRE_SEULE, ['T150', 'T160', 'T161', 'T162', 'T163', 'T164', 'T165']); // NEGO-1201 (2026-12-01) : T160 à T165, ombre seule aussi
+    assert.deepEqual(MODELES_OMBRE_SEULE, ['T150', 'T160', 'T161', 'T162', 'T163', 'T164', 'T165', 'T170']); // NEGO-1201 (2026-12-01) : T160 à T165, ombre seule aussi ; FACTURE-1201 : T170
   });
 
   it('le gabarit se rend sans date, sans délai, sans chiffre hors n° et lien', () => {

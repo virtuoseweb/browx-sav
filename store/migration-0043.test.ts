@@ -42,13 +42,13 @@ describe('migration 0043 et catalogue H10 sur base jetable', { skip: URL_BASE ? 
     assert.match(String(c?.d), /~ '\^\[TF\]\[1-9\]\[0-9\]\{0,2\}\$'/);
   });
 
-  it('forme seule : les 130 codes entrent ; X1, T0, T1000 refusés par la base ; T199 accepté par la base mais refusé par le magasin (liste fermée au code)', async () => {
+  it('forme seule : les 131 codes entrent ; X1, T0, T1000 refusés par la base ; T199 accepté par la base mais refusé par le magasin (liste fermée au code)', async () => {
     await base.sql`truncate modeles_versions, journal_reglages restart identity cascade`;
     for (const code of CODES_MODELE) {
       await base.sql`insert into modeles_versions (code, contenu, empreinte, auteur) values (${code}, 'x', ${'a'.repeat(64)}, 'a@exemple.test')`;
     }
     const [{ n }] = await base.sql`select count(*)::int as n from modeles_versions` as unknown as [{ n: number }];
-    assert.equal(n, 130); // négociation T160 à T165 (2026-12-01 soir) ; F8, relance F1 (2026-12-01) ; T150 (2026-11-26) ; signalements (2026-11-24) : T140 à T143 ; 102, puis neuf des questions produit (T120 à T128) et sept de l'argent (T110 à T116), 2026-11-23
+    assert.equal(n, 131); // n° de TVA T170 (FACTURE-1201, 2026-12-01) ; négociation T160 à T165 (2026-12-01 soir) ; F8, relance F1 (2026-12-01) ; T150 (2026-11-26) ; signalements (2026-11-24) : T140 à T143 ; 102, puis neuf des questions produit (T120 à T128) et sept de l'argent (T110 à T116), 2026-11-23
     for (const code of ['X1', 'T0', 'T1000', 't1', 'F']) {
       await assert.rejects(base.sql`insert into modeles_versions (code, contenu, empreinte, auteur) values (${code}, 'x', ${'a'.repeat(64)}, 'a@exemple.test')`, code);
     }

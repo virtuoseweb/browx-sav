@@ -364,6 +364,7 @@ export const GRAPHE: readonly Etape[] = [
       { id: 'nego-geste-commercial', condition: 'Geste commercial sans litige, sans n° : T163 (refus poli)', sorties: [envoi('modele_brow_x', 'T163', 'geste_commercial_refuse', '§3.1 négociation commerciale, T163 (NEGO-1201, 2026-12-01)')] },
       { id: 'nego-formateur', condition: 'Formateur sans éléments fournis, sans n° : T164 (trois questions)', sorties: [envoi('modele_brow_x', 'T164', 'formateur_trois_questions', '§3.1 négociation commerciale, T164 (NEGO-1201, 2026-12-01)')] },
       { id: 'nego-suite', condition: 'Relance après T160 à T163 : T165 (position inchangée)', sorties: [envoi('modele_brow_x', 'T165', 'negociation_position_inchangee', '§3.1 négociation commerciale, T165 (NEGO-1201, 2026-12-01)')] },
+      { id: 'facture-tva', condition: 'facture : n° de TVA seul, un candidat valide, voie 1 : T170', sorties: [envoi('modele_brow_x', 'T170', 'facture_tva_a_ajouter', '§3.1 facture, T170 (FACTURE-1201, 2026-12-01)')] },
       { id: 'question-produit', condition: 'Question produit du formulaire, sans n° ni signal : T15 (attente)', sorties: [envoi('modele_brow_x', 'T15', 'question_produit_attente', '§3.1 question produit, T15 (2026-11-16)')] },
       {
         id: 'question-produit-libre', condition: 'autre_sav : question libre sur un produit, choisie par l\'IA : T15 (attente)', moteur: true,

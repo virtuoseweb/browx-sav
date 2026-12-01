@@ -29660,6 +29660,592 @@
      "signalementLitige": true
     }
    }
+  },
+  {
+   "id": "r207",
+   "entree": {
+    "contexte": {
+     "maintenant": "2026-11-10T11:00:00+01:00",
+     "mode": "a",
+     "passage": null,
+     "fermetureDeclaree": false,
+     "rangDansPassage": null,
+     "plafondParPassage": null,
+     "ticketF1": null,
+     "rebondNotreEnvoi": false,
+     "ticketF1Ouvert": false
+    },
+    "canal": "email",
+    "categorie": null,
+    "objet": "",
+    "messages": [
+     {
+      "texte": "Bonjour, pouvez-vous ajouter mon numéro de TVA FR32123456789 à la facture de la commande #20073 ? Merci, Camille Roux",
+      "recuLe": "2026-11-10T08:00:00.000Z"
+     }
+    ],
+    "texteMasque": "",
+    "piecesJointes": 0,
+    "imagesEnLigneKo": [],
+    "exclusion": null,
+    "expediteur": {
+     "adresseBrowX": false,
+     "authentifie": true,
+     "replyToDifferent": false,
+     "nomAffichage": null
+    },
+    "fil": {
+     "etat": "NOUVEAU",
+     "messagesSortants": 0,
+     "modeleDejaEnvoye": null,
+     "messageOrigine": null,
+     "precisionVariante": null,
+     "numeroDossier": null,
+     "dossier": null,
+     "validationHumaine": false,
+     "messageHumainPosterieurAValidation": false,
+     "dossierDejaTicket": false,
+     "t6Envoye": false,
+     "reponduParBrouillon": false,
+     "envoiAmbigu": null
+    },
+    "A": {
+     "intention": "facture",
+     "sousType": null,
+     "numero": "#20073",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "ajouter mon numéro de TVA"
+     ]
+    },
+    "B": {
+     "intention": "facture",
+     "sousType": null,
+     "numero": "#20073",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "ajouter mon numéro de TVA"
+     ]
+    },
+    "commandes": {
+     "#20073": {
+      "numero": "#20073",
+      "etat": 90,
+      "etatsColis": [
+       90
+      ],
+      "carrierCode": "CPR_72A",
+      "colise": false,
+      "ageColisageMinJO": null,
+      "ageColisageMaxJO": null,
+      "immobileJO": null,
+      "preuveTransporteur": null,
+      "creeeIlYaJours": null,
+      "expedieeIlYaJours": null,
+      "livreeIlYaJours": null,
+      "etatRelu": true,
+      "ecartParcelOrderLines": null,
+      "fulfillment": "FULFILLED",
+      "retourExistant": false,
+      "remboursement": false,
+      "annulee": false,
+      "articleRembourse": false,
+      "commandeIncomplete": false,
+      "articleRecuEgalLigneCommandee": false,
+      "lignes": null,
+      "casEnregistre": false,
+      "emailIdentique": true,
+      "codePostal": null,
+      "raisonSociale": null,
+      "prenom": null
+     }
+    },
+    "autresCommandes": [],
+    "numerosConnusBase": [],
+    "historiqueEnvois": [],
+    "doublons": {
+     "autresFils": 0,
+     "elu": true
+    },
+    "corroboration": false
+   },
+   "sortie": {
+    "route": "modele_brow_x",
+    "routeAujourdhui": "exception",
+    "modele": "client-facture-tva-ajoutee",
+    "codeMessage": "T170",
+    "actions": [],
+    "urgente": false,
+    "motif": "facture_tva_a_ajouter",
+    "regle": "§3.1 facture, T170 (FACTURE-1201, 2026-12-01)",
+    "prenom": null,
+    "variante": null,
+    "envoiAuPlusTot": "2026-11-10T10:00:00.000Z",
+    "diagnostic": {
+     "etape": "table",
+     "sansClassifieur": false,
+     "numerosStricts": [
+      "20073"
+     ],
+     "numeroRetenu": "#20073",
+     "numeroFaible": false,
+     "familles": [
+      "annulMod",
+      "demande"
+     ],
+     "signaux": [],
+     "identiteConfirmee": true
+    }
+   }
+  },
+  {
+   "id": "r208",
+   "entree": {
+    "contexte": {
+     "maintenant": "2026-11-10T11:00:00+01:00",
+     "mode": "a",
+     "passage": null,
+     "fermetureDeclaree": false,
+     "rangDansPassage": null,
+     "plafondParPassage": null,
+     "ticketF1": null,
+     "rebondNotreEnvoi": false,
+     "ticketF1Ouvert": false
+    },
+    "canal": "email",
+    "categorie": null,
+    "objet": "",
+    "messages": [
+     {
+      "texte": "Bonjour, pouvez-vous ajouter mon SIRET 123 456 789 00012 à la facture de la commande #20074 ? Merci, Camille Roux",
+      "recuLe": "2026-11-10T08:00:00.000Z"
+     }
+    ],
+    "texteMasque": "",
+    "piecesJointes": 0,
+    "imagesEnLigneKo": [],
+    "exclusion": null,
+    "expediteur": {
+     "adresseBrowX": false,
+     "authentifie": true,
+     "replyToDifferent": false,
+     "nomAffichage": null
+    },
+    "fil": {
+     "etat": "NOUVEAU",
+     "messagesSortants": 0,
+     "modeleDejaEnvoye": null,
+     "messageOrigine": null,
+     "precisionVariante": null,
+     "numeroDossier": null,
+     "dossier": null,
+     "validationHumaine": false,
+     "messageHumainPosterieurAValidation": false,
+     "dossierDejaTicket": false,
+     "t6Envoye": false,
+     "reponduParBrouillon": false,
+     "envoiAmbigu": null
+    },
+    "A": {
+     "intention": "facture",
+     "sousType": null,
+     "numero": "#20074",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "ajouter mon SIRET"
+     ]
+    },
+    "B": {
+     "intention": "facture",
+     "sousType": null,
+     "numero": "#20074",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "ajouter mon SIRET"
+     ]
+    },
+    "commandes": {
+     "#20074": {
+      "numero": "#20074",
+      "etat": 90,
+      "etatsColis": [
+       90
+      ],
+      "carrierCode": "CPR_72A",
+      "colise": false,
+      "ageColisageMinJO": null,
+      "ageColisageMaxJO": null,
+      "immobileJO": null,
+      "preuveTransporteur": null,
+      "creeeIlYaJours": null,
+      "expedieeIlYaJours": null,
+      "livreeIlYaJours": null,
+      "etatRelu": true,
+      "ecartParcelOrderLines": null,
+      "fulfillment": "FULFILLED",
+      "retourExistant": false,
+      "remboursement": false,
+      "annulee": false,
+      "articleRembourse": false,
+      "commandeIncomplete": false,
+      "articleRecuEgalLigneCommandee": false,
+      "lignes": null,
+      "casEnregistre": false,
+      "emailIdentique": true,
+      "codePostal": null,
+      "raisonSociale": null,
+      "prenom": null
+     }
+    },
+    "autresCommandes": [],
+    "numerosConnusBase": [],
+    "historiqueEnvois": [],
+    "doublons": {
+     "autresFils": 0,
+     "elu": true
+    },
+    "corroboration": false
+   },
+   "sortie": {
+    "route": "exception",
+    "routeAujourdhui": "exception",
+    "modele": null,
+    "codeMessage": null,
+    "actions": [],
+    "urgente": false,
+    "motif": "intention_facture_sans_flux",
+    "regle": "§3.1",
+    "prenom": null,
+    "variante": null,
+    "envoiAuPlusTot": null,
+    "diagnostic": {
+     "etape": "table",
+     "sansClassifieur": false,
+     "numerosStricts": [
+      "20074"
+     ],
+     "numeroRetenu": "#20074",
+     "numeroFaible": false,
+     "familles": [
+      "annulMod",
+      "demande"
+     ],
+     "signaux": [],
+     "identiteConfirmee": null
+    }
+   }
+  },
+  {
+   "id": "r209",
+   "entree": {
+    "contexte": {
+     "maintenant": "2026-11-10T11:00:00+01:00",
+     "mode": "a",
+     "passage": null,
+     "fermetureDeclaree": false,
+     "rangDansPassage": null,
+     "plafondParPassage": null,
+     "ticketF1": null,
+     "rebondNotreEnvoi": false,
+     "ticketF1Ouvert": false
+    },
+    "canal": "email",
+    "categorie": null,
+    "objet": "",
+    "messages": [
+     {
+      "texte": "Bonjour, ajoutez mon numéro de TVA FR32123456789 et changez l'adresse de facturation de la commande #20075. Merci, Camille Roux",
+      "recuLe": "2026-11-10T08:00:00.000Z"
+     }
+    ],
+    "texteMasque": "",
+    "piecesJointes": 0,
+    "imagesEnLigneKo": [],
+    "exclusion": null,
+    "expediteur": {
+     "adresseBrowX": false,
+     "authentifie": true,
+     "replyToDifferent": false,
+     "nomAffichage": null
+    },
+    "fil": {
+     "etat": "NOUVEAU",
+     "messagesSortants": 0,
+     "modeleDejaEnvoye": null,
+     "messageOrigine": null,
+     "precisionVariante": null,
+     "numeroDossier": null,
+     "dossier": null,
+     "validationHumaine": false,
+     "messageHumainPosterieurAValidation": false,
+     "dossierDejaTicket": false,
+     "t6Envoye": false,
+     "reponduParBrouillon": false,
+     "envoiAmbigu": null
+    },
+    "A": {
+     "intention": "facture",
+     "sousType": null,
+     "numero": "#20075",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "ajoutez mon numéro de TVA"
+     ]
+    },
+    "B": {
+     "intention": "facture",
+     "sousType": null,
+     "numero": "#20075",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "ajoutez mon numéro de TVA"
+     ]
+    },
+    "commandes": {
+     "#20075": {
+      "numero": "#20075",
+      "etat": 90,
+      "etatsColis": [
+       90
+      ],
+      "carrierCode": "CPR_72A",
+      "colise": false,
+      "ageColisageMinJO": null,
+      "ageColisageMaxJO": null,
+      "immobileJO": null,
+      "preuveTransporteur": null,
+      "creeeIlYaJours": null,
+      "expedieeIlYaJours": null,
+      "livreeIlYaJours": null,
+      "etatRelu": true,
+      "ecartParcelOrderLines": null,
+      "fulfillment": "FULFILLED",
+      "retourExistant": false,
+      "remboursement": false,
+      "annulee": false,
+      "articleRembourse": false,
+      "commandeIncomplete": false,
+      "articleRecuEgalLigneCommandee": false,
+      "lignes": null,
+      "casEnregistre": false,
+      "emailIdentique": true,
+      "codePostal": null,
+      "raisonSociale": null,
+      "prenom": null
+     }
+    },
+    "autresCommandes": [],
+    "numerosConnusBase": [],
+    "historiqueEnvois": [],
+    "doublons": {
+     "autresFils": 0,
+     "elu": true
+    },
+    "corroboration": false
+   },
+   "sortie": {
+    "route": "exception",
+    "routeAujourdhui": "exception",
+    "modele": null,
+    "codeMessage": null,
+    "actions": [],
+    "urgente": false,
+    "motif": "intention_facture_sans_flux",
+    "regle": "§3.1",
+    "prenom": null,
+    "variante": null,
+    "envoiAuPlusTot": null,
+    "diagnostic": {
+     "etape": "table",
+     "sansClassifieur": false,
+     "numerosStricts": [
+      "20075"
+     ],
+     "numeroRetenu": "#20075",
+     "numeroFaible": false,
+     "familles": [
+      "annulMod"
+     ],
+     "signaux": [],
+     "identiteConfirmee": true
+    }
+   }
+  },
+  {
+   "id": "r210",
+   "entree": {
+    "contexte": {
+     "maintenant": "2026-11-10T11:00:00+01:00",
+     "mode": "a",
+     "passage": null,
+     "fermetureDeclaree": false,
+     "rangDansPassage": null,
+     "plafondParPassage": null,
+     "ticketF1": null,
+     "rebondNotreEnvoi": false,
+     "ticketF1Ouvert": false
+    },
+    "canal": "email",
+    "categorie": null,
+    "objet": "",
+    "messages": [
+     {
+      "texte": "Bonjour, mon numéro de TVA est FR32123456789 ou DE123456789, à ajouter à la facture de la commande #20076. Merci, Camille Roux",
+      "recuLe": "2026-11-10T08:00:00.000Z"
+     }
+    ],
+    "texteMasque": "",
+    "piecesJointes": 0,
+    "imagesEnLigneKo": [],
+    "exclusion": null,
+    "expediteur": {
+     "adresseBrowX": false,
+     "authentifie": true,
+     "replyToDifferent": false,
+     "nomAffichage": null
+    },
+    "fil": {
+     "etat": "NOUVEAU",
+     "messagesSortants": 0,
+     "modeleDejaEnvoye": null,
+     "messageOrigine": null,
+     "precisionVariante": null,
+     "numeroDossier": null,
+     "dossier": null,
+     "validationHumaine": false,
+     "messageHumainPosterieurAValidation": false,
+     "dossierDejaTicket": false,
+     "t6Envoye": false,
+     "reponduParBrouillon": false,
+     "envoiAmbigu": null
+    },
+    "A": {
+     "intention": "facture",
+     "sousType": null,
+     "numero": "#20076",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "numéro de TVA"
+     ]
+    },
+    "B": {
+     "intention": "facture",
+     "sousType": null,
+     "numero": "#20076",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "numéro de TVA"
+     ]
+    },
+    "commandes": {
+     "#20076": {
+      "numero": "#20076",
+      "etat": 90,
+      "etatsColis": [
+       90
+      ],
+      "carrierCode": "CPR_72A",
+      "colise": false,
+      "ageColisageMinJO": null,
+      "ageColisageMaxJO": null,
+      "immobileJO": null,
+      "preuveTransporteur": null,
+      "creeeIlYaJours": null,
+      "expedieeIlYaJours": null,
+      "livreeIlYaJours": null,
+      "etatRelu": true,
+      "ecartParcelOrderLines": null,
+      "fulfillment": "FULFILLED",
+      "retourExistant": false,
+      "remboursement": false,
+      "annulee": false,
+      "articleRembourse": false,
+      "commandeIncomplete": false,
+      "articleRecuEgalLigneCommandee": false,
+      "lignes": null,
+      "casEnregistre": false,
+      "emailIdentique": true,
+      "codePostal": null,
+      "raisonSociale": null,
+      "prenom": null
+     }
+    },
+    "autresCommandes": [],
+    "numerosConnusBase": [],
+    "historiqueEnvois": [],
+    "doublons": {
+     "autresFils": 0,
+     "elu": true
+    },
+    "corroboration": false
+   },
+   "sortie": {
+    "route": "exception",
+    "routeAujourdhui": "exception",
+    "modele": null,
+    "codeMessage": null,
+    "actions": [],
+    "urgente": false,
+    "motif": "intention_facture_sans_flux",
+    "regle": "§3.1",
+    "prenom": null,
+    "variante": null,
+    "envoiAuPlusTot": null,
+    "diagnostic": {
+     "etape": "table",
+     "sansClassifieur": false,
+     "numerosStricts": [
+      "20076"
+     ],
+     "numeroRetenu": "#20076",
+     "numeroFaible": false,
+     "familles": [
+      "annulMod"
+     ],
+     "signaux": [],
+     "identiteConfirmee": null
+    }
+   }
   }
  ],
  "directes": [

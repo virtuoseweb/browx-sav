@@ -234,7 +234,7 @@ Gardes conservées :
 - **Partenariat (31, 36).** T18 par e-mail, puis clôture.
 - **Distribution (42, 66, 79).** Une question ouverte, puis l'équipe négocie. `DISTRIBUTION_GAMMES` répond quand les gammes sont renseignées ; d'ici là, `DISTRIBUTION_INFOS`.
 - **Démarchage (81, 82).** Clôture tracée, sans étiquette Gmail.
-- **Factures.** Source Simple Invoice, après une sonde à autoriser. Les modifications vont à l'équipe.
+- **Factures.** Source Simple Invoice, après une sonde à autoriser. Les modifications vont à l'équipe. Exception : le n° de TVA seul est ajouté par le service (décision 20, FACTURE-1201, `docs/routage.md` §3.1 ter).
 - **Langues.** Cinq langues comprises, réponse en français (D11).
 - **Deux sujets.** Une formule de politesse ne compte pas comme sujet ; deux vraies demandes vont à l'équipe.
 - **Pièce jointe.** Les images de signature sont ignorées, les pièces attendues sont typées.
@@ -1203,7 +1203,7 @@ Décisions de Simon, dans ses mots résumés. Elles priment sur le tableau « En
 - (17) **Négociation commerciale** (remise, distribution, partenariat après la première question). Automatisé.
 - (18) **Litige** (faute affirmée du transporteur, refus d'une compensation, contestation de frais). Reste à l'équipe.
 - (19) **Menace.** Ne revient plus à l'équipe : le service répond à la demande, poli et courtois. **Consigne adressée à l'IA** et **expéditeur usurpé** restent à l'équipe.
-- (20) **Facture à refaire.** Ne revient plus à l'équipe : le service modifie la facture depuis Shopify selon la demande (TVA, etc.) et la renvoie.
+- (20) **Facture à refaire.** Ne revient plus à l'équipe : le service modifie la facture depuis Shopify selon la demande (TVA, etc.) et la renvoie. Réalisé le 2026-12-01 pour le n° de TVA seul (geste `tva`, T170, `docs/routage.md` §3.1 ter) ; adresse de facturation, société et montant faux restent à l'équipe (`Order.billingAddress` non modifiable par l'API).
 - (21) **Message à deux vraies demandes.** Le service traite les deux demandes dans la même réponse.
 - (22) **Fil repris par l'équipe.** Reste à l'équipe. Défaut d'usage : inchangé, reste à l'équipe (non cité par Simon).
 - (23) **Remboursement sans clic : aucun plafond.** Simon : « pas de plafond, frais de livraison à leur charge ». Le remboursement automatique d'une commande pas encore colisée n'a pas de plafond par remboursement ni par jour ; les frais restent à la charge de la cliente selon la page publique.

@@ -530,6 +530,12 @@ export const MOTIFS_EQUIPE: Record<string, string> = {
   geste_ordercancel_ambigu: 'Annulation sans réponse sûre : vérifiez dans Shopify',
   geste_ordercreate_refuse: 'Shopify a refusé le renvoi : créez-le à la main',
   geste_ordercreate_ambigu: 'Renvoi sans réponse sûre : cherchez-le dans Shopify',
+  geste_orderupdate_refuse: 'Shopify a refusé l’ajout du numéro de TVA : à vous',
+  geste_orderupdate_ambigu: 'Ajout du numéro de TVA sans réponse sûre : vérifiez dans Shopify',
+  geste_tva_differente: 'La commande porte déjà un autre numéro de TVA : à vous',
+  geste_tva_illisible: 'Numéro de TVA illisible dans Shopify ou le message : à vous',
+  geste_tva_deja_identique: 'Le numéro de TVA était déjà sur la commande : rien n’est changé',
+  geste_tva_relue_differente: 'Le numéro de TVA relu a changé depuis la préparation : à vous',
   geste_renvoi_relu_non_conforme: 'Renvoi du service non conforme : vérifiez dans Shopify',
   geste_remboursement_a_faire: 'Annulée, remboursement coupé : à faire dans Shopify',
   geste_ticket_ouvert_suite_a_faire: 'Demande à Futurlog envoyée, la suite est à faire',
@@ -589,7 +595,7 @@ export const MOTIFS_RESERVES_ADMIN: readonly string[] = [
   'livraison_zone_oui', 'livraison_zone_et_iles', 'formation_commande_introuvable', 'orientation_formation', 'faq_usage_video',
   'douane_a_charge_destinataire', 'point_relais_non_modifiable', 'demarchage_sans_reponse', 'distribution_gammes', 'distribution_infos', 'partenariat_infos',
   // Flux manquants, lot du 2026-11-23.
-  'guide_numerique', 'appel_telephonique_refuse', 'livraison_frais_et_delai', 'facture_espace_client', 'facture_informations_demandees', 'facture_a_refaire', 'professionnel_prix_du_site',
+  'guide_numerique', 'appel_telephonique_refuse', 'livraison_frais_et_delai', 'facture_espace_client', 'facture_informations_demandees', 'facture_a_refaire', 'facture_tva_a_ajouter', 'professionnel_prix_du_site',
   'partenariat_programme_complet', 'partenariat_message_transmis', 'formation_produits_separes', 'code_promo_refuse', 'code_promo_demande', 'frais_retour_par_zone',
   // Questions produit (2026-11-23).
   'question_produit_protocole', 'question_produit_temps_de_pose', 'question_produit_resultat_decevant', 'question_produit_choix_gamme', 'question_produit_composition',
@@ -897,6 +903,8 @@ export const MODELE_EQUIPE: Readonly<Record<string, string>> = {
   // NEGO-1201 (2026-12-01) : négociation commerciale, ombre seule (noms du catalogue, core/catalogue-modeles.ts).
   T160: 'Ambassadrice : programme complet', T161: 'Revendeur : prix professionnels', T162: 'Code de première commande', T163: 'Geste commercial : refus poli',
   T164: 'Formateur : trois questions', T165: 'Négociation : position inchangée',
+  // FACTURE-1201 (2026-12-01) : n° de TVA ajouté à la commande.
+  T170: 'Facture : n° de TVA ajouté à la commande',
   // Lot V6 : la réponse tirée de la base (code d'envoi BASE, jamais un modèle de la page /modeles : NOM_MODELE ne parcourt que MODELES) est nommée dans le rapport, le journal et les écrans.
   BASE: 'Réponse tirée de la base',
 };
@@ -1419,6 +1427,7 @@ export const FAIT_REGLAGE_EQUIPE: Record<string, string> = {
   geste_annulation: 'Les annulations sont coupées. Seul Simon peut les rouvrir.',
   geste_adresse: 'Les changements d’adresse sont coupés. Seul Simon peut les rouvrir.',
   geste_renvoi: 'Les renvois sont coupés. Seul Simon peut les rouvrir.',
+  geste_tva: 'Les ajouts de numéro de TVA sont coupés. Seul Simon peut les rouvrir.',
 };
 export const FAIT_REGLAGE_AUTRE = 'C’est enregistré.';
 export const INCHANGE_REGLAGE = 'Rien à changer : c’était déjà fait.';
@@ -2084,6 +2093,10 @@ const PLUS_POSSIBLE_DE: Readonly<Record<DetailClos, string>> = {
   ticket_rendu_impossible: 'Je n’ai pas pu préparer la demande à Futurlog : rien n’est demandé.',
   ticket_deja_ligne: 'Une demande à Futurlog existe déjà pour cette commande : rien n’est demandé une seconde fois.',
   executeur_non_construit: 'Le service ne sait pas encore faire cette action : rien n’est fait.',
+  tva_deja_identique: 'Ce numéro de TVA est déjà sur la commande : rien n’est changé.',
+  tva_differente: 'La commande porte déjà un autre numéro de TVA : rien n’est changé, l’équipe tranche.',
+  tva_illisible: 'Je n’arrive pas à relire le numéro de TVA dans le message ou dans Shopify : rien n’est changé.',
+  tva_relue_differente: 'Le numéro de TVA de la commande a changé depuis la préparation : rien n’est changé.',
 };
 const ECHEC_DE: Readonly<Record<DetailEchec, string>> = {
   annulee_futurlog_pas_shopify: 'Annulée chez Futurlog, mais pas dans Shopify. Annulez-la dans Shopify à la main, sans rembourser.',
@@ -2092,12 +2105,14 @@ const ECHEC_DE: Readonly<Record<DetailEchec, string>> = {
   ticket_f6_refuse: 'Futurlog a refusé la demande d’annulation : rien n’est fait.',
   ticket_f7_refuse: 'Futurlog a refusé la demande de changement d’adresse : rien n’est changé chez Futurlog.',
   ordercreate_refuse: 'Shopify a refusé le renvoi : rien n’est créé.',
+  orderupdate_refuse: 'Shopify a refusé l’ajout du numéro de TVA : rien n’est changé sur la commande.',
 };
 // Issue inconnue : où vérifier, selon la voie (la demande à Futurlog se vérifie dans MyFuturLog et la boîte, pas dans Shopify).
 const AMBIGU_DE: Readonly<Record<VoieGeste, string>> = {
   ticket_f6: 'Je ne sais pas si la demande d’annulation est bien partie chez Futurlog. Regardez dans MyFuturLog et dans la boîte avant toute autre action.',
   ticket_f7: 'Je ne sais pas si la demande de changement d’adresse est bien partie chez Futurlog. Regardez dans MyFuturLog et dans la boîte avant toute autre action.',
   ordercreate: 'Je n’ai pas pu vérifier si le renvoi a été créé. Cherchez-le dans Shopify avant toute autre action.',
+  orderupdate: 'Je ne sais pas si le numéro de TVA a bien été ajouté à la commande. Regardez-la dans Shopify avant toute autre action.',
 };
 // Revue H13 (M11) : l'issue inconnue vient de l'annulation dans Shopify (après « Futurlog a annulé »), pas de la demande à Futurlog : où regarder.
 const AMBIGU_ORDERCANCEL = 'Futurlog a annulé, mais je ne sais pas si la commande est bien annulée dans Shopify. Regardez-la dans Shopify avant toute autre action. Je ne rembourse rien : si elle est annulée, faites le remboursement vous-même.';
@@ -2127,7 +2142,7 @@ export const GESTE = {
   voirListe: 'Voir tout ce qui est à confirmer',
   voirDemande: 'Voir la demande',
   essai: 'Essai',
-  type: { annulation: 'Annulation', adresse: 'Changement d’adresse', renvoi: 'Renvoi' },
+  type: { annulation: 'Annulation', adresse: 'Changement d’adresse', renvoi: 'Renvoi', tva: 'Numéro de TVA' },
   titre: (commande: string, type: string) => `Commande ${commande}, ${type.toLocaleLowerCase('fr-FR')}`,
   etat: {
     a_confirmer: 'À confirmer', confirme: 'Confirmé', attente_futurlog: 'Demandé à Futurlog', fait: 'Fait', trop_tard: 'Trop tard', refuse: 'Refusé',
@@ -2137,12 +2152,14 @@ export const GESTE = {
     annulation: 'La cliente demande l’annulation de sa commande.',
     adresse: 'La cliente demande à changer l’adresse de livraison.',
     renvoi: 'Futurlog reconnaît une erreur : le service prépare un renvoi gratuit.',
+    tva: 'La cliente donne son numéro de TVA pour la facture : seul ce numéro est ajouté à la commande.',
   },
   // État Futurlog lu à la préparation (la voie en vient), avec son heure : jamais présenté comme lu à l'instant.
   situation: {
     ticket_f6: (le: string) => `À la préparation, ${le}, la commande était en préparation chez Futurlog : seule Futurlog pouvait encore l’arrêter.`,
     ticket_f7: (le: string) => `À la préparation, ${le}, la commande n’était pas encore en préparation chez Futurlog.`,
     ordercreate: (_le: string) => 'Le renvoi part à la même adresse que la commande d’origine.',
+    orderupdate: (_le: string) => 'La commande n’a pas encore de numéro de TVA dans Shopify.',
   },
   ceQueJeVaisFaire: 'Ce que je vais faire',
   etapes: {
@@ -2150,12 +2167,14 @@ export const GESTE = {
       'Faire annuler la commande dans Shopify, sans la rembourser.', 'Le remboursement a sa propre fiche.'],
     ticket_f7: ['Vous changez l’adresse dans Shopify.', 'Je relis l’adresse dans Shopify, puis je demande le changement à Futurlog.', 'Quand Futurlog répond, vous me dites ce qu’il a fait.'],
     ordercreate: ['Créer dans Shopify une commande de renvoi à 0 €, avec les mêmes articles.', 'Envoyer à la cliente la réponse prête ci-dessous.'],
+    orderupdate: ['Relire la commande dans Shopify : si elle porte déjà un autre numéro de TVA, rien n’est changé et la demande vous revient.', 'Ajouter le numéro de TVA écrit par la cliente à la commande, sans toucher à l’adresse, au nom ni au montant.', 'Envoyer à la cliente la réponse prête ci-dessous, une fois l’ajout confirmé.'],
   },
-  bouton: { ticket_f6: 'Demander l’annulation à Futurlog', ticket_f7: 'C’est fait dans Shopify', ordercreate: 'Créer le renvoi' },
+  bouton: { ticket_f6: 'Demander l’annulation à Futurlog', ticket_f7: 'C’est fait dans Shopify', ordercreate: 'Créer le renvoi', orderupdate: 'Ajouter le numéro de TVA' },
   confirme: {
     annulation: 'Je confirme l’annulation de cette commande',
     adresse: 'Je confirme : la nouvelle adresse est enregistrée dans Shopify',
     renvoi: 'Je confirme ce renvoi gratuit',
+    tva: 'Je confirme : ce numéro de TVA est celui de la cliente',
   },
   consigneAdresse: 'Faites le changement dans Shopify, puis dites-le moi.',
   ouvrirShopify: 'Ouvrir la commande dans Shopify',
@@ -2231,13 +2250,14 @@ export const GESTE = {
   jeMEnOccupe: 'Je m’en occupe.',
   enCours: EN_COURS,
   attente: (le: string) => `Demande envoyée à Futurlog, ${le}. Quand Futurlog répond dans la boîte, dites-moi ce qu’il a fait :`,
-  constat: { annulation: 'Futurlog a annulé', adresse: 'Futurlog a fait le changement', renvoi: 'Futurlog a fait le changement', trop_tard: 'Futurlog dit que c’est trop tard', repris: 'Je reprends la main' },
+  constat: { annulation: 'Futurlog a annulé', adresse: 'Futurlog a fait le changement', renvoi: 'Futurlog a fait le changement', tva: 'Futurlog a fait le changement', trop_tard: 'Futurlog dit que c’est trop tard', repris: 'Je reprends la main' },
   constatDit: (par: string, le: string) => `${par} me l’a dit, ${le}.`,
   constatRepris: (par: string, le: string) => `Vous avez repris la main (${par}, ${le}) : rien d’autre n’est fait.`,
   fait: {
     annulation: (le: string) => `Fait, ${le} : la commande est annulée dans Shopify, sans remboursement. Le remboursement suit sur sa propre fiche.`,
     adresse: (le: string) => `Fait, ${le} : Futurlog a changé l’adresse.`,
     renvoi: (le: string) => `Fait, ${le} : le renvoi est créé dans Shopify.`,
+    tva: (le: string) => `Fait, ${le} : le numéro de TVA est ajouté à la commande dans Shopify.`,
   },
   // Revue H13 (M8) : ce qui suit l'annulation, selon ce que le service a relu dans Shopify (`detail` du geste, jobs/actions.ts annulationConclue).
   faitAnnulationDe: {
@@ -2250,6 +2270,7 @@ export const GESTE = {
     annulation: 'Futurlog dit que c’est trop tard : la commande part. La demande vous revient.',
     adresse: 'Futurlog dit que c’est trop tard : le colis part à l’adresse d’origine. Remettez-la dans Shopify. La demande vous revient.',
     renvoi: 'Trop tard. La demande vous revient.',
+    tva: 'Trop tard. La demande vous revient.',
   },
   // Revue de la vague 4 : annulation automatique, T13 planifiée ou partie (store/gestes.ts reponseT13) : rien ne revient à l'équipe.
   tropTardReponse: {
@@ -2318,7 +2339,7 @@ export const GESTE = {
     titre: 'Actions sur les commandes',
     titreTechnique: 'Actions du service',
     phrase: 'Chaque action dit ce qui se passe aujourd’hui. Vous pouvez couper une action ; seul Simon l’ouvre ou la passe en automatique.',
-    nom: { annulation: 'Annulation', adresse: 'Changement d’adresse', renvoi: 'Renvoi', remboursement: 'Remboursement' },
+    nom: { annulation: 'Annulation', adresse: 'Changement d’adresse', renvoi: 'Renvoi', remboursement: 'Remboursement', tva: 'Numéro de TVA' },
     position: { coupe: 'Coupé', confirme: 'À confirmer', auto: 'Automatique' },
     illisible: 'illisible',
     couper: (type: string) => `Couper : ${type.toLocaleLowerCase('fr-FR')}`,

@@ -40,6 +40,7 @@ export const LIBELLES_GESTES: Record<string, string> = {
   geste_annulation: 'Annulations par le service',
   geste_adresse: 'Changements d’adresse par le service',
   geste_renvoi: 'Renvois par le service',
+  geste_tva: 'Ajouts de numéro de TVA par le service',
   geste_remboursement: 'Remboursements par le service',
 };
 export const LIBELLES_PLAFONDS: Record<string, string> = {
@@ -60,6 +61,7 @@ export const LIBELLES_PREUVES: Record<string, string> = {
   preuve_ordercancel_sans_remboursement: 'Preuve : annulation dans Shopify par le service, sans remboursement',
   preuve_ordercreate_jeton: 'Preuve : commande de renvoi créée par le service',
   preuve_refundcreate: 'Preuve : remboursement fait par le service',
+  preuve_orderupdate_tva: 'Preuve : numéro de TVA ajouté dans Shopify par le service',
 };
 export const LIBELLE_DISJONCTEUR_GESTES = 'Arrêt de sûreté des actions automatiques';
 export const LIBELLE_RENVOI_APRES_PERTE = 'Renvoi après une perte';

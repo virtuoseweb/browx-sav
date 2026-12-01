@@ -44,7 +44,7 @@ export interface ServiceEtape {
   route: string;
   codeMessage: string | null;
   actions: readonly string[];
-  geste: 'annulation' | 'adresse' | 'renvoi' | 'remboursement' | 'inconnu' | null;
+  geste: 'annulation' | 'adresse' | 'renvoi' | 'remboursement' | 'tva' | 'inconnu' | null;
   issueBase: string | null;
   faitsMasques: readonly string[] | null; // null : non relevés (ligne d'avant 0068), lus comme masqués
   exclusionDure: string | null;
@@ -69,8 +69,8 @@ export interface EtapeComparee {
   masques: string[];
 }
 
-const GESTE_ACTION: Readonly<Record<'annulation' | 'adresse' | 'renvoi' | 'remboursement', ActionMesuree>> = {
-  annulation: 'annulation', adresse: 'modification_adresse', renvoi: 'renvoi', remboursement: 'remboursement',
+const GESTE_ACTION: Readonly<Record<'annulation' | 'adresse' | 'renvoi' | 'remboursement' | 'tva', ActionMesuree>> = {
+  annulation: 'annulation', adresse: 'modification_adresse', renvoi: 'renvoi', remboursement: 'remboursement', tva: 'facture',
 };
 const tri = (xs: Iterable<ActionMesuree>): ActionMesuree[] => ACTIONS_MESUREES.filter((a) => new Set(xs).has(a));
 

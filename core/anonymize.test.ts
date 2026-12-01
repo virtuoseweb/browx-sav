@@ -429,6 +429,8 @@ test('filet : les modèles client de templates/ gardent leur sens (aucun masquag
   // devises (« CHF », « GBP ») deviennent [NOM] ; épinglés de même (même suite). Plusieurs paires par fichier, chacune exacte.
   const EXCES: Record<string, [string, string][]> = {
     // NEGO-1201 (2026-12-01) : l'adresse de la page retours et échanges devient [URL:…] ; épinglée de même (suite ANONYMISEUR-FAUX-POSITIFS-H10).
+    // FACTURE-1201 (2026-12-01) : le sigle « TVA » devient [NOM] après « numéro de » ; épinglé de même (suite ANONYMISEUR-FAUX-POSITIFS-H10).
+    'client-facture-tva-ajoutee.fr.md': [['numéro de TVA', 'numéro de [NOM]']],
     'client-geste-commercial-refuse.fr.md': [['https://browxprofessionnel.com/pages/retours-echanges', '[URL:browxprofessionnel.com]']],
     'client-conseil-difference-tailles-pads.fr.md': [['La taille S convient', 'La taille [NOM] convient']],
     'client-express-frais-rembourses.fr.md': [['d’ici quelques jours', 'd’ici [NOM] [NOM]']],

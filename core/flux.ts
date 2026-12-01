@@ -49,6 +49,8 @@ export const FLUX_DU_CODE: Readonly<Record<string, string>> = {
   T140: 'remboursement_annulation', T141: 'remboursement_annulation', T142: 'remboursement_annulation', T143: 'remboursement_annulation',
   // NEGO-1201 (2026-12-01) : négociation commerciale, rangée dans les flux de ses voisins (aucun flux nouveau) ; route du jour exception (MODELES_OMBRE_SEULE).
   T160: 'partenariat', T161: 'professionnel', T162: 'code_promo_fidelite', T163: 'code_promo_fidelite', T164: 'partenariat', T165: 'partenariat',
+  // FACTURE-1201 (2026-12-01) : n° de TVA ajouté à la commande, flux facture existant ; route du jour exception (MODELES_OMBRE_SEULE), réponse envoyée par le geste.
+  T170: 'facture',
 };
 
 // Route d'abord, sinon le code du message, mais seulement pour une route modele_brow_x : exception et aucune_action restent sans flux.

@@ -68,6 +68,8 @@ export const ISSUE_DU_CODE: Readonly<Record<CodeMessage, Issue>> = {
   T163: { classe: 'information', theme: 'sans_objet', processus: ['redirection', 'autre'] },
   T164: { classe: 'question', theme: 'sans_objet', processus: ['redirection', 'demande_precision', 'autre'] },
   T165: { classe: 'information', theme: 'sans_objet', processus: ['redirection', 'autre'] },
+  // FACTURE-1201 (2026-12-01) : n° de TVA ajouté à la commande, jamais émis avant ce lot, ombre seule : VERSION_GRAVITE inchangée.
+  T170: { classe: 'operation', theme: 'sans_objet', processus: ['facture'] },
 };
 
 // Processus attendus d'un ticket Futurlog du service (F1 à F5).
@@ -75,10 +77,11 @@ const PROCESSUS_DU_TICKET: Readonly<Record<string, readonly ProcessusEquipe[]>> 
   F1: ['enquete_transporteur'], F2: ['renvoi_remplacement', 'justificatifs_produit'], F3: ['livre_non_recu_procedure', 'enquete_transporteur'],
   F4: ['enquete_transporteur'], F5: ['enquete_transporteur'],
 };
-const GESTE_DU_SERVICE: Readonly<Record<'annulation' | 'adresse' | 'renvoi' | 'remboursement', { classe: ClasseIssue; gestes: readonly GesteEquipe[]; processus: readonly ProcessusEquipe[] }>> = {
+const GESTE_DU_SERVICE: Readonly<Record<'annulation' | 'adresse' | 'renvoi' | 'remboursement' | 'tva', { classe: ClasseIssue; gestes: readonly GesteEquipe[]; processus: readonly ProcessusEquipe[] }>> = {
   annulation: { classe: 'operation', gestes: ['annulation'], processus: ['annulation'] },
   adresse: { classe: 'operation', gestes: ['modification_adresse'], processus: ['modification_commande'] },
   renvoi: { classe: 'operation', gestes: ['renvoi'], processus: ['renvoi_remplacement'] },
+  tva: { classe: 'operation', gestes: ['facture'], processus: ['facture'] },
   remboursement: { classe: 'argent', gestes: ['remboursement_fait', 'remboursement_annonce'], processus: ['remboursement'] },
 };
 

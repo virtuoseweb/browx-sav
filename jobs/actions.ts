@@ -66,8 +66,9 @@ import { gesteDeDecision, ficheDeDecision, MOTIF_PHOTOS_DEFAUT_VISIBLES, renvoiD
 import { apresAnnulation, cheminRemboursement, CONFIRMATION_DE_REGLE, euros, FLUX_DE_REGLE, ficheDansLePerimetre, montantPropose, montantShopify, montantsPourFiche, REFUS_PLAFOND_DURABLES, remboursementPermis } from '../core/remboursement.ts';
 import type { CheminRemboursement } from '../core/remboursement.ts';
 import type { LectureMontants, MontantsLus, RefusRemboursement, RegleRemboursement } from '../core/remboursement.ts';
-import { ErreurArgumentEcriture, annulerCommande, centimesDe, chercherRenvoi, creerRenvoi, lireCommandeGeste, lireRemboursement, lireResultatAnnulation, rembourser } from '../connectors/shopify-ecriture.ts';
-import type { AdresseLue, AnnulationLancee, CommandeGeste, DemandeRemboursement, DemandeRenvoi, IssueEcriture, RemboursementRelu, ResultatAnnulation } from '../connectors/shopify-ecriture.ts';
+import { ErreurArgumentEcriture, annulerCommande, centimesDe, chercherRenvoi, creerRenvoi, lireCommandeGeste, lireRemboursement, lireResultatAnnulation, poserTva, rembourser, tvaPresente } from '../connectors/shopify-ecriture.ts';
+import { extraireTva, tvaCanonique } from '../core/tva.ts';
+import type { AdresseLue, AnnulationLancee, CommandeGeste, DemandeRemboursement, DemandeRenvoi, DemandeTva, IssueEcriture, RemboursementRelu, ResultatAnnulation } from '../connectors/shopify-ecriture.ts';
 import {
   avancerGeste, debutJourParis, gestesAExecuter, gestesDesFils, intentionGeste, leverTicketsDuGeste, noterResultatIntention, preparerGesteReel, rejeterRenvoiMain, rendreGesteAConfirmer, reserverIntentionGeste,
   reserverIntentionRenvoi, reserverTicketGeste, resultatIntention, ticketDuGeste,
@@ -453,10 +454,10 @@ export interface DepotGestes {
     lignes?: readonly LigneRenvoi[]; prepare?: { par: string; le: Date } },
     position: 'confirme' | 'auto', plafond: number | null, maintenant: Date): Promise<(IssueCreationGeste & { position: 'confirme' | 'auto'; motifAttente: string | null }) | 'sans_dossier'>;
   preparerFiche(f: { decisionId: number; commande: string; regle: RegleRemboursement; montants: MontantsLus }): Promise<'creee' | 'existe' | 'sans_dossier'>;
-  reserverIntention(g: { id: number; etape: EtapeGeste; commande: string }, appel: 'ordercancel' | 'ordercreate'): Promise<boolean>; // avant l'appel
-  noterResultat(gesteId: number, appel: 'ordercancel' | 'ordercreate', resultat: string): Promise<void>;
-  resultat(gesteId: number, appel: 'ordercancel' | 'ordercreate'): Promise<string | null>;
-  intention(gesteId: number, appel: 'ordercancel' | 'ordercreate'): Promise<{ resultat: string | null; creeLe: Date } | null>; // réconciliation (revue de H13)
+  reserverIntention(g: { id: number; etape: EtapeGeste; commande: string }, appel: 'ordercancel' | 'ordercreate' | 'orderupdate'): Promise<boolean>; // avant l'appel
+  noterResultat(gesteId: number, appel: 'ordercancel' | 'ordercreate' | 'orderupdate', resultat: string): Promise<void>;
+  resultat(gesteId: number, appel: 'ordercancel' | 'ordercreate' | 'orderupdate'): Promise<string | null>;
+  intention(gesteId: number, appel: 'ordercancel' | 'ordercreate' | 'orderupdate'): Promise<{ resultat: string | null; creeLe: Date } | null>; // réconciliation (revue de H13)
   // H13, fin : plafonds du renvoi relus à l'intention sous verrou (store/gestes.ts reserverIntentionRenvoi) ; n° d'un renvoi créé à la main rejeté avec
   // son exception, dans une transaction.
   reserverIntentionRenvoi(g: { id: number; commande: string; demandeurHache: string | null; clic: boolean }, plafonds: PlafondsGeste, valeurCentimes: number | null): Promise<ReservationRenvoi>;
@@ -498,10 +499,12 @@ export interface OutilsGestes {
   // H13, fin : renvoi déjà créé pour ce geste (source et étiquette `sav-geste-<id>`, lecture) ; orderCreate (un POST, jamais repris).
   chercherRenvoi(geste: number): Promise<string | null>;
   creerRenvoi(d: DemandeRenvoi): Promise<IssueEcriture<{ id: string; numero: string }>>;
+  // FACTURE-1201 : orderUpdate du SEUL attribut `vat_number` (un POST, jamais repris).
+  poserTva(d: DemandeTva): Promise<IssueEcriture<{ pose: boolean }>>;
 }
 
 // Réponses d'un geste : modèle, clic qui vaut « texte vu » (§8.8 : le clic du geste pour T54, le constat pour T58) et événement de suite (D10).
-interface ReponseDeGeste { code: CodeNouveau | 'T13'; vu: 'confirme' | 'constat' | 'remboursement' | 'renvoi'; evenement: (geste: number) => string | null }
+interface ReponseDeGeste { code: CodeNouveau | 'T13' | 'T170'; vu: 'confirme' | 'constat' | 'remboursement' | 'renvoi'; evenement: (geste: number) => string | null }
 const REPONSES_GESTE: Readonly<Record<string, ReponseDeGeste>> = {
   'ticket_f6:accepte': { code: 'T54', vu: 'confirme', evenement: () => null },
   'attente_constat_f7:futurlog_fait': { code: 'T58', vu: 'constat', evenement: (id) => `modification_confirmee:${id}` },
@@ -523,6 +526,10 @@ const REPONSES_RENVOI: readonly [string, ReponseDeGeste & { type: TypeGeste }][]
 // reconnaît à la décision qui la porte (celle du geste, jamais une décision T13 du routeur). Jamais de « texte vu » : la fiche ne montre pas ce texte, donc seule la
 // position automatique de l'annulation l'envoie (porteDe(..., false)) ; suite annoncée par T54 : événement `trop_tard:<geste>` (migration 0059).
 const REPONSE_T13_TROP_TARD: ReponseDeGeste & { type: TypeGeste } = { code: 'T13', vu: 'constat', evenement: (id) => `trop_tard:${id}`, type: 'annulation' };
+// T170 (FACTURE-1201) : n° de TVA ajouté à la commande. Code du routeur, mais JAMAIS planifié par lui (MODELES_OMBRE_SEULE : route du jour = exception) : toute ligne
+// T170 est la réponse du geste « tva », envoyée par envoyerReponsesGestes seulement, sous la porte du geste et après l'écriture réussie (ou le n° déjà posé).
+const REPONSE_T170: ReponseDeGeste & { type: TypeGeste } = { code: 'T170', vu: 'confirme', evenement: () => null, type: 'tva' };
+export const estT170DeGeste = (l: { codeMessage: string }): boolean => l.codeMessage === 'T170';
 export const estT13DeGeste = (l: { codeMessage: string; codeDecision?: string | null }): boolean => l.codeMessage === 'T13' && l.codeDecision !== 'T13';
 // Flux manquants (Simon, 2026-11-22) : choix du moteur sur un code nouveau du catalogue (T33, T36…) : la décision porte elle-même ce code
 // (codeDecision = code de la ligne), sa provenance est le moteur. Ni une réponse de geste (préparée par une autre décision) ni une relance : la ligne passe
@@ -537,6 +544,7 @@ const REPONSE_PAR_CODE: ReadonlyMap<string, ReponseDeGeste & { type: TypeGeste }
   ['T53', { ...REPONSE_T53, type: 'annulation' as const }],
   ['T63', { ...REPONSE_T63, type: 'annulation' as const }],
   ['T13', REPONSE_T13_TROP_TARD],
+  ['T170', REPONSE_T170],
   ...REPONSES_RENVOI,
 ]);
 
@@ -1146,7 +1154,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
   // `geste` (H12 b, lot D) : réponse d'un geste (code nouveau, rendu par rendreNouveauDe), sous la porte du geste (core/gestes.ts porteReponseGeste) à
   // la place des réglages d'un flux, avec la clé de son événement (D10). Tous les autres contrôles restent : fenêtre, fil relu, destinataire, prénom,
   // frères, réservation de la conversation, intention avant l'appel.
-  async function executerUn(l: LigneDue, instant: Date, geste?: { code: CodeNouveau | 'T13'; evenement: string | null; porte: () => Promise<PorteReponse>; variables?: Record<string, string>; siFermee?: ExceptionEnvoi }): Promise<void> {
+  async function executerUn(l: LigneDue, instant: Date, geste?: { code: CodeNouveau | 'T13' | 'T170'; evenement: string | null; porte: () => Promise<PorteReponse>; variables?: Record<string, string>; siFermee?: ExceptionEnvoi }): Promise<void> {
     const code = l.codeMessage;
     const estBase = (code as string) === 'BASE'; // K8 : réponse tirée de la base, relue par son id ci-dessous
     // Annulation sans envoi : exception du fil, sauf `nouveau_message` d'une ligne du routeur (le message arrivé fait revoir le fil au passage suivant).
@@ -1247,7 +1255,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       let paysLivraison: string | null = null; // T51 : pays relu dans la même lecture (SOURCE-PAYS-ENVOI), nom de la table fermée
       const avecPays = estChoixMoteurNouveau(l) && ficheDemandeLePays(code);
       // Une seule lecture Shopify par ligne : le prénom si la décision en a un, la date de création pour T10, les faits de T13 et de T16, le pays de T51.
-      if (l.prenomPresent || avecPays || code === 'T10' || code === 'T13' || code === 'T16' || code === 'T150') {
+      if (l.prenomPresent || avecPays || code === 'T10' || code === 'T13' || code === 'T16' || code === 'T150' || code === 'T170') {
         let lue: Awaited<ReturnType<OutilsEcriture['commandeShopify']>>;
         try {
           lue = l.commande === null ? null : await o.outils.commandeShopify(l.commande);
@@ -1324,9 +1332,9 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
         const b = await rendreBase(l, prenom, message);
         if (typeof b === 'string') return annuler(`base_${b}`);
         rendu = b;
-      } else rendu = geste !== undefined && geste.code === 'T13'
-        ? rendreMessageDe('T13', await modeles('T13'), { prenom, numero_commande: l.commande, variante: null, transporteur: null, colis: 0, lien_suivi: null })
-        : geste !== undefined && geste.code !== 'T13'
+      } else rendu = geste !== undefined && (geste.code === 'T13' || geste.code === 'T170')
+        ? rendreMessageDe(geste.code, await modeles(geste.code), { prenom, numero_commande: l.commande, variante: null, transporteur: null, colis: 0, lien_suivi: null })
+        : geste !== undefined && geste.code !== 'T13' && geste.code !== 'T170'
         ? rendreNouveauDe(geste.code, await modeles(geste.code), { prenom, numero_commande: l.commande, transporteur: transporteurNomme, ...geste.variables })
         : relance ? rendreNouveauDe(code as unknown as CodeNouveau, await modeles(code as unknown as CodeNouveau), { prenom, numero_commande: l.commande }) // défaut 7
         // Flux manquants : choix du moteur sur un code nouveau, texte actif relu, prénom relu dans Shopify ; un marqueur restant refuse le rendu.
@@ -1682,7 +1690,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
   }, vu);
 
   // Ligne `envois` d'une réponse de geste : même forme qu'une ligne du routeur ; le code (nouveau) est hors de CodeMessage, la colonne n'a pas de CHECK.
-  const ligneReponse = (g: GesteAExecuter, code: CodeNouveau | 'T13', transporteur: string | null, passageId: number): LigneEnvoi => ({
+  const ligneReponse = (g: GesteAExecuter, code: CodeNouveau | 'T13' | 'T170', transporteur: string | null, passageId: number): LigneEnvoi => ({
     passageId, decisionId: g.decisionId, filId: g.filId, messageGmail: g.messageGmail, codeMessage: code as unknown as CodeMessage, modele: fichierDuModele(code),
     messageId: nouveauMessageId(o.boite), demandeurHache: g.demandeurHache, commande: g.commande, auPlusTot: o.outils.horloge(), transporteur, colis: null, prenomHache: null,
   });
@@ -1696,7 +1704,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
 
   // Faits relus juste avant l'appel (§8.2) : fil (Gmail, état en base, conversation), suivi Futurlog, commande Shopify. null : une lecture a échoué, le
   // geste attend le passage suivant ; un refus d'accès est relancé. 'introuvable' : commande absente de Shopify.
-  async function relireGeste(g: Gestes, geste: GesteAExecuter): Promise<{ fil: FilRelu; futurlog: FaitsFuturlogGeste; shopify: FaitsShopifyGeste; commande: CommandeGeste } | null | 'introuvable'> {
+  async function relireGeste(g: Gestes, geste: GesteAExecuter): Promise<{ fil: FilRelu; futurlog: FaitsFuturlogGeste; shopify: FaitsShopifyGeste; commande: CommandeGeste; texte: string | null } | null | 'introuvable'> {
     let fil: FilGmail;
     try {
       fil = await o.outils.lireFil(geste.filId);
@@ -1713,9 +1721,16 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       humain: (await o.depot.etatFil?.(geste.filId)) === 'HUMAIN',
       gele: await g.depot.conversationGelee(geste.dossierId),
     };
-    let suivi: SuiviRelu | null;
+    // FACTURE-1201 : le geste « tva » ne dépend pas de Futurlog (jamais de lecture du suivi) ; le texte du message est relu avec le fil, EN MÉMOIRE seulement : la
+    // valeur du n° de TVA n'en sort que vers l'appel Shopify.
+    let texte: string | null = null;
+    if (geste.type === 'tva') {
+      const analyse = analyserFil(fil, o.boite, nos);
+      texte = analyse.type === 'retenu' && analyse.fil.dernierMessage === geste.messageGmail ? analyse.fil.messages.map((m) => m.texte).join('\n') : null;
+    }
+    let suivi: SuiviRelu | null = null;
     try {
-      suivi = await o.outils.suivi(geste.commande);
+      if (geste.type !== 'tva') suivi = await o.outils.suivi(geste.commande);
     } catch (e) {
       if (e instanceof ErreurAuthFuturlog) throw e;
       compter('geste_lecture_suivi_en_echec');
@@ -1739,6 +1754,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
         retour: commande.retours.some((r) => r !== 'CANCELED' && r !== 'DECLINED'),
       },
       commande,
+      texte,
     };
   }
 
@@ -1923,11 +1939,14 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     if (geste.type !== 'renvoi' && r.position === 'auto' && geste.confirmePar === null && r.plafondJour === null) return void compter('geste_attente_plafond_vide');
     const porte = porteDe(r, geste.confirmePar !== null);
     if (!porte.ouverte) return void compter(`geste_porte_${porte.motif}`);
+    // FACTURE-1201 : jamais d'orderUpdate hors d'un passage en envoi (ni ombre, ni brouillon, ni rejeu), même cliqué : la fiche attend le prochain passage en envoi.
+    if (etape === 'orderupdate' && o.passageMode !== 'envoi') return void compter('geste_tva_mode_passage');
     // 4 bis. Revue de H13 : orderCancel (ou orderCreate, H13 fin) déjà réservé (intention écrite) : jamais relu ni rappelé ici. Sans cette garde, la
     // commande annulée par l'appel d'un passage mort serait relue « déjà annulée » (le renvoi créé, « déjà fait ») et la fiche close sans objet, sans
     // remboursement ni T47 ; la réconciliation tranche (reconcilierGestes).
     if (etape === 'ordercancel_apres_f6' && (await g.depot.intention(geste.id, 'ordercancel')) !== null) return void compter('geste_deja_pris');
     if (etape === 'ordercreate' && (await g.depot.intention(geste.id, 'ordercreate')) !== null) return void compter('geste_deja_pris');
+    if (etape === 'orderupdate' && (await g.depot.intention(geste.id, 'orderupdate')) !== null) return void compter('geste_deja_pris');
     // 5. Faits relus juste avant l'appel (§8.2), puis la règle pure.
     const faits = await relireGeste(g, geste);
     if (faits === null) return;
@@ -1948,8 +1967,12 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       }
       renvoi = { lignes: l.lignes, valeurCentimes: l.valeurCentimes, relu: { stockSuffisant: l.stockSuffisant, renvoiTrouve: trouve !== null, rechercheSure: true, lignesRemboursees: l.lignesRemboursees } };
     }
+    // FACTURE-1201 : le n° de TVA est re-extrait du message relu (un seul candidat valide), comparé à l'attribut relu ; la valeur reste en mémoire.
+    const valeurTva = etape === 'orderupdate' && faits.texte !== null ? extraireTva(faits.texte) : null;
+    const tva = etape === 'orderupdate' ? tvaRelue(faits.commande, valeurTva) : undefined;
     const permis = gestePermis({
       type: geste.type, etape, porte, fil: faits.fil, futurlog: faits.futurlog, shopify: faits.shopify,
+      ...(tva === undefined ? {} : { tva }),
       ...(geste.type === 'adresse' ? {
         adresse: { empreinteGardee: geste.empreinteAdresse, empreinteRelue: a === null ? null : empreinteAdresse(a), paysGarde: geste.paysGarde, paysRelu: a?.countryCode ?? null },
       } : {}),
@@ -1960,6 +1983,12 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     // Preuve du premier appel absente, sans clic (H13, position automatique) : l'étape Shopify passe à une personne, rien n'est appelé.
     if (!permis.permis) {
       const motif = permis.motif;
+      // FACTURE-1201 : sans preuve du premier appel et sans clic, le n° de TVA attend (aucune étape faite à la main) ; déjà posé à l'identique : rien à écrire, la réponse part.
+      if (etape === 'orderupdate' && motif === 'sans_preuve') return void compter('geste_tva_attente_preuve');
+      if (etape === 'orderupdate' && motif === 'tva_deja_identique') {
+        compter('geste_tva_deja_pose');
+        return issueGeste(g, geste, { apres: etapeSuivante('orderupdate', 'deja_pose'), reponse: ligneReponse(geste, 'T170', null, g.passageId) });
+      }
       if (motif === 'sans_preuve') return issueGeste(g, geste, { apres: etapeSuivante(etape, 'sans_preuve') });
       // Revue de H13 (suite H13-ADRESSE-AUTO-ATTENTE) : changement d'adresse en automatique, sans clic : la nouvelle adresse n'est pas encore saisie dans
       // Shopify ; la fiche attend (relue à chaque passage) au lieu d'être close. Cliquée par une personne (« c'est saisi »), l'écart clôt comme avant.
@@ -1976,7 +2005,56 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     if (etape === 'ticket_f6' || etape === 'ticket_f7') return ticketDuGesteAppel(g, geste, etape, a);
     if (etape === 'ordercancel_apres_f6') return annulerDansShopify(g, geste, faits.commande);
     if (etape === 'ordercreate' && renvoi !== null) return creerRenvoiDansShopify(g, geste, r, faits.commande, renvoi);
+    if (etape === 'orderupdate' && valeurTva?.ok === true) return poserTvaDansShopify(g, geste, r, faits.commande, valeurTva.valeur);
     return void compter('geste_attente');
+  }
+
+  // FACTURE-1201 (décision n° 20 de Simon, 2026-12-01) : orderUpdate du SEUL attribut `vat_number`. `tvaRelue` : l'attribut relu, et le message (un seul candidat valide).
+  const tvaRelue = (c: CommandeGeste, v: ReturnType<typeof extraireTva> | null): { attribut: 'absente' | 'identique' | 'differente'; message: 'unique' | 'autre' } => {
+    const presente = tvaPresente(c.attributs);
+    return {
+      message: v?.ok === true ? 'unique' : 'autre',
+      attribut: presente === null ? 'absente' : v?.ok === true && tvaCanonique(presente) === v.valeur ? 'identique' : 'differente',
+    };
+  };
+  // Issue inconnue ou intention sans résultat : la commande est relue. Le n° voulu y figure : écrit (jamais rappelé). Sinon l'issue reste inconnue.
+  async function tvaPoseeApresRelecture(g: Gestes, geste: GesteAExecuter): Promise<'oui' | 'non' | 'illisible'> {
+    const faits = await relireGeste(g, geste);
+    if (faits === null || faits === 'introuvable' || faits.texte === null) return 'illisible';
+    const v = extraireTva(faits.texte);
+    if (!v.ok) return 'illisible';
+    const presente = tvaPresente(faits.commande.attributs);
+    return presente !== null && tvaCanonique(presente) === v.valeur ? 'oui' : 'non';
+  }
+  // Intention `geste:<id>:orderupdate` écrite AVANT l'appel ; UN appel (jamais repris) ; issue. Accepté (ou ambigu réglé par la relecture) : le geste est fait, T170
+  // planifiée dans la même transaction. Refus sûr : échec et exception. Issue inconnue non réglée : `ambigu`, exception urgente. Aucune valeur dans une base, un journal ou un détail.
+  async function poserTvaDansShopify(g: Gestes, geste: GesteAExecuter, r: ReglagesGeste, commande: CommandeGeste, valeur: string): Promise<void> {
+    if (!(await g.depot.reserverIntention({ id: geste.id, etape: 'orderupdate', commande: geste.commande }, 'orderupdate'))) return void compter('geste_deja_pris');
+    let issue: IssueEcriture<{ pose: boolean }>;
+    try {
+      issue = await g.outils.poserTva({ orderId: commande.id, attributs: commande.attributs, valeur });
+    } catch (e) {
+      if (e instanceof ErreurAuthShopify) throw e;
+      issue = e instanceof ErreurArgumentEcriture ? { issue: 'refuse', code: e.code } : { issue: 'ambigu', code: erreurCourte(e).slice(0, 60) };
+    }
+    if (issue.issue === 'ambigu' && (await tvaPoseeApresRelecture(g, geste)) === 'oui') {
+      compter('geste_tva_reglee_par_relecture');
+      issue = { issue: 'ok', valeur: { pose: true } };
+    }
+    if (issue.issue === 'ok') {
+      await g.depot.noterResultat(geste.id, 'orderupdate', 'ok');
+      compter('geste_tva_posee');
+      // Premier clic vaut preuve : la mutation relit l'attribut dans sa réponse (poserTva), sinon l'issue est ambiguë ; un clic réussi pose la preuve.
+      if (preuveAPoser('orderupdate', r.preuves, geste.confirmePar !== null) !== null) await poserPreuveDuClic(g, 'orderupdate', geste.confirmePar);
+      return issueGeste(g, geste, { apres: etapeSuivante('orderupdate', 'accepte'), reponse: ligneReponse(geste, 'T170', null, g.passageId) });
+    }
+    await g.depot.noterResultat(geste.id, 'orderupdate', issue.issue === 'refuse' ? 'refuse' : 'ambigu');
+    compter(issue.issue === 'refuse' ? 'geste_tva_refusee' : 'geste_tva_ambigue');
+    journal(`geste ${geste.id} (fil ${hacherId(geste.filId)}) : orderUpdate du n° de TVA ${issue.issue === 'refuse' ? 'refusé' : 'ambigu, jamais rejoué'} (${issue.code})`);
+    return issueGeste(g, geste, {
+      apres: etapeSuivante('orderupdate', issue.issue === 'refuse' ? 'refuse_sur' : 'ambigu'),
+      exception: exceptionGeste(geste, issue.issue === 'refuse' ? 'orderupdate_refuse' : 'orderupdate_ambigu', issue.issue !== 'refuse'),
+    });
   }
 
   // orderCreate (H13, fin, §2.3 c à e) : plafonds relus à l'intention sous verrou (automatique sans clic refusé : la fiche revient à confirmer avec son
@@ -2719,6 +2797,34 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       });
       compter(refuse ? 'geste_renvoi_reconcilie_refuse' : 'geste_renvoi_sans_resultat');
     }
+    // FACTURE-1201 : intention orderUpdate sans issue écrite (processus coupé) : résultat noté `ok` : accepté ; `refuse` : échec ; rien de noté : la commande est relue,
+    // le n° voulu y figure (accepté) ou non (`ambigu`, exception urgente) ; jamais un second appel.
+    for (const geste of await g.depot.aExecuter()) {
+      if (geste.etat !== 'confirme' || geste.etape !== 'orderupdate') continue;
+      const i = await g.depot.intention(geste.id, 'orderupdate');
+      if (i === null) continue;
+      let pose = i.resultat === 'ok';
+      if (i.resultat === null || i.resultat === 'ambigu') {
+        const relu = await tvaPoseeApresRelecture(g, geste);
+        if (relu === 'illisible') {
+          compter('geste_tva_relecture_en_echec');
+          continue; // relue à la réconciliation suivante
+        }
+        pose = relu === 'oui';
+        if (i.resultat === null) await g.depot.noterResultat(geste.id, 'orderupdate', pose ? 'ok' : 'ambigu');
+      }
+      if (pose) {
+        await issueGeste(g, geste, { apres: etapeSuivante('orderupdate', 'accepte'), reponse: ligneReponse(geste, 'T170', null, g.passageId) });
+        compter('geste_tva_reconcilie_posee');
+        continue;
+      }
+      const refuse = i.resultat === 'refuse';
+      await issueGeste(g, geste, {
+        apres: etapeSuivante('orderupdate', refuse ? 'refuse_sur' : 'ambigu'),
+        exception: exceptionGeste(geste, refuse ? 'orderupdate_refuse' : 'orderupdate_ambigu', !refuse),
+      });
+      compter(refuse ? 'geste_tva_reconcilie_refusee' : 'geste_tva_sans_resultat');
+    }
     for (const f of await g.depot.fichesEnCours()) {
       // Conversation figée à la réservation (migration 0056) : toujours connue d'une fiche réservée depuis ; sans elle (réservée avant 0056), la fiche est
       // tout de même rendue ambiguë pour être relue, sans exception (qui demande une conversation).
@@ -2888,7 +2994,7 @@ export function depotReel(db: Db, passageId: number, versionRouteur: string): De
     async dus(maintenant) {
       // Lot L5 : les relances de la cliente (T24, T27, codes nouveaux) passent par executerUn (flux de leur question, porteRelance).
       // Flux manquants : un choix du moteur sur un code nouveau (estChoixMoteurNouveau) passe aussi par executerUn.
-      return (await requeteEnvoisDus(db, maintenant)).filter((l) => (!estCodeNouveau(l.codeMessage) || estCodeRelance(l.codeMessage) || estChoixMoteurNouveau(l)) && !estT13DeGeste(l)).map((l) => ({ ...l, auPlusTot: l.auPlusTot! })) as LigneDue[];
+      return (await requeteEnvoisDus(db, maintenant)).filter((l) => (!estCodeNouveau(l.codeMessage) || estCodeRelance(l.codeMessage) || estChoixMoteurNouveau(l)) && !estT13DeGeste(l) && !estT170DeGeste(l)).map((l) => ({ ...l, auPlusTot: l.auPlusTot! })) as LigneDue[];
     },
     reglages: (flux) => reglagesAvantEcriture(db, flux),
     async nosDuFil(filId) {
@@ -3096,6 +3202,7 @@ export function depotGestesReel(db: Db, passageId: number, versionRouteur: strin
         ordercancel: await lu(CLES_PREUVES.ordercancel, preuveDeValeur, false),
         ordercreate: await lu(CLES_PREUVES.ordercreate, preuveDeValeur, false),
         refundcreate: await lu(CLES_PREUVES.refundcreate, preuveDeValeur, false),
+        orderupdate: await lu(CLES_PREUVES.orderupdate, preuveDeValeur, false),
       };
       const clePlafond = type === 'renvoi' ? 'renvois_max_par_jour' : 'gestes_max_par_jour';
       const plafondJour = await lu(clePlafond, (v) => plafondActionDeValeur(clePlafond, v), null);
@@ -3148,7 +3255,7 @@ export function depotGestesReel(db: Db, passageId: number, versionRouteur: strin
     async reponsesDues(maintenant) {
       // Une relance (code nouveau) n'est pas la réponse d'un geste : sans ce filtre, elle serait annulée `reponse_sans_geste` avec une exception.
       // Un choix du moteur sur un code nouveau n'est pas non plus la réponse d'un geste (estChoixMoteurNouveau : executerUn le porte).
-      const lignes = (await requeteEnvoisDus(db, maintenant)).filter((l) => (estCodeNouveau(l.codeMessage) && !estCodeRelance(l.codeMessage) && !estChoixMoteurNouveau(l)) || estT13DeGeste(l)).map((l) => ({ ...l, auPlusTot: l.auPlusTot! })) as LigneDue[];
+      const lignes = (await requeteEnvoisDus(db, maintenant)).filter((l) => (estCodeNouveau(l.codeMessage) && !estCodeRelance(l.codeMessage) && !estChoixMoteurNouveau(l)) || estT13DeGeste(l) || estT170DeGeste(l)).map((l) => ({ ...l, auPlusTot: l.auPlusTot! })) as LigneDue[];
       const gestes = await gestesDesFils(db, [...new Set(lignes.map((l) => l.filId))]);
       return lignes.map((ligne) => {
         const type = REPONSE_PAR_CODE.get(ligne.codeMessage)?.type;
@@ -3346,6 +3453,9 @@ export async function connecteursReels(a: AccesEcriture): Promise<ConnecteursEcr
       },
       async creerRenvoi(d) {
         return creerRenvoi(a.shopify, await jetonShopify(), d);
+      },
+      async poserTva(d) {
+        return poserTva(a.shopify, await jetonShopify(), d);
       },
     },
     manuel: {

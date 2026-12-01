@@ -1214,7 +1214,7 @@ export interface EtatSimule {
 }
 export const CODES_TICKET_SIMULE = ['F1', 'F2', 'F3', 'F4', 'F5'] as const;
 export type CodeTicketSimule = (typeof CODES_TICKET_SIMULE)[number];
-export const TYPES_GESTE_SIMULE = ['annulation', 'adresse', 'renvoi'] as const; // copie de core/gestes-positions.ts TYPES_GESTE (fichier non décisif)
+export const TYPES_GESTE_SIMULE = ['annulation', 'adresse', 'renvoi', 'tva'] as const; // copie de core/gestes-positions.ts TYPES_GESTE (fichier non décisif)
 export type TypeGesteSimule = (typeof TYPES_GESTE_SIMULE)[number];
 export const ETAT_SIMULE_VIDE: EtatSimule = { modeleDejaEnvoye: null, messagesSortants: 0, envois: [], ticketF1: null };
 const ENVOIS_SIMULES_MAX = 20;

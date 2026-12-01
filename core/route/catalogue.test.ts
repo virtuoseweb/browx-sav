@@ -275,7 +275,7 @@ describe('conditions : vrai, faux, non évaluable (faux)', () => {
 
 describe('catalogue H10 : chaque modèle du registre est une fiche admissible ou nommée avec ce qui lui manque', () => {
   // Réécrit le 2026-11-22 (flux manquants) : dix modèles de plus au CATALOGUE (T33, T36, T37, T39, T51, T59, T69, T70, T71, T76), 57 non admissibles.
-  it('71 modèles : T15, T19 à T22 et les dix des flux manquants au CATALOGUE, les 57 autres non admissibles, chacun avec au moins le manque de conditions ; aucun en double', async () => {
+  it('72 modèles : T15, T19 à T22 et les dix des flux manquants au CATALOGUE, les 58 autres non admissibles, chacun avec au moins le manque de conditions ; aucun en double', async () => {
     const { MODELES_CATALOGUE } = await import('../catalogue-modeles.ts');
     const { FICHES_NON_ADMISSIBLES, MANQUE_CONDITIONS } = await import('./catalogue.ts');
     const admis = new Set<string>(CATALOGUE.map((f) => f.code));
@@ -283,7 +283,8 @@ describe('catalogue H10 : chaque modèle du registre est une fiche admissible ou
     // T23 au CATALOGUE depuis le 2026-11-23 (moteur partout) ; flux manquants (2026-11-23) : T14 et T68 y entrent, les onze codes nouveaux aussi.
     // SUIVI-LIVRE-1126 (2026-11-26) : T150, code du routeur sans fiche du moteur, non admissible (55).
     // NEGO-1201 (2026-12-01) : T160 à T165, codes du routeur sans fiche du moteur, non admissibles (61).
-    assert.equal(FICHES_NON_ADMISSIBLES.length, 61);
+    // FACTURE-1201 (2026-12-01) : T170, code du routeur sans fiche du moteur, non admissible (62).
+    assert.equal(FICHES_NON_ADMISSIBLES.length, 62);
     for (const m of MODELES_CATALOGUE) {
       assert.ok(admis.has(m.code) !== non.has(m.code), m.code);
       if (non.has(m.code)) assert.ok(non.get(m.code)!.includes(MANQUE_CONDITIONS), m.code);

@@ -42,10 +42,10 @@ describe('réglages de l\'application : clés et valeurs', () => {
       // Juge de l'ombre (H12 e, lot J1).
       'juge_actif',
       // Écritures de H12 b (lot A) : une position par geste ; H13 : remboursement, plafonds, preuves du premier appel, disjoncteur des actions.
-      'geste_annulation', 'geste_adresse', 'geste_renvoi', 'geste_remboursement',
+      'geste_annulation', 'geste_adresse', 'geste_renvoi', 'geste_tva', 'geste_remboursement',
       'gestes_max_par_jour', 'renvois_max_par_jour', 'renvois_valeur_max_jour_centimes', 'renvois_max_par_demandeur_90_jours', 'remboursement_auto_max_centimes',
       'remboursement_auto_max_jour_centimes', 'reponse_base_auto_max_jour',
-      'preuve_ordercancel_sans_remboursement', 'preuve_ordercreate_jeton', 'preuve_refundcreate', 'disjoncteur_gestes',
+      'preuve_ordercancel_sans_remboursement', 'preuve_ordercreate_jeton', 'preuve_refundcreate', 'preuve_orderupdate_tva', 'disjoncteur_gestes',
       // H13, fin : réexpédition après une perte (réglage d'argent) ; plafonds de la réponse tirée de la base (réglages visibles, défauts 5 et 30).
       'renvoi_apres_perte', 'reponse_base_max_par_passage', 'reponse_base_max_par_jour',
       // H13 : périmètre du remboursement par le service (réglage d'argent).
@@ -335,13 +335,14 @@ describe('sens de sûreté : ce qui arrête est permis à tous, ce qui peut fair
       ['geste_annulation', null, 'confirme', 'depart'], ['geste_annulation', 'confirme', 'coupe', 'arret'],
       ['geste_adresse', null, 'confirme', 'depart'], ['geste_adresse', 'confirme', 'coupe', 'arret'],
       ['geste_renvoi', null, 'confirme', 'depart'], ['geste_renvoi', 'confirme', 'coupe', 'arret'],
+      ['geste_tva', null, 'confirme', 'depart'], ['geste_tva', 'confirme', 'coupe', 'arret'], ['geste_tva', 'confirme', 'auto', 'depart'], // FACTURE-1201
       // H13 : remboursement comme les gestes ; automatique = départ ; plafonds et preuves : départ dans les deux sens (retirer compris) ;
       // disjoncteur des actions : ouvrir = arrêt (toute l'équipe), refermer = départ.
       ['geste_remboursement', null, 'coupe', 'arret'], ['geste_remboursement', 'coupe', 'confirme', 'depart'], ['geste_annulation', 'confirme', 'auto', 'depart'],
       ['gestes_max_par_jour', null, '5', 'depart'], ['gestes_max_par_jour', '5', 'aucun', 'depart'], ['gestes_max_par_jour', '5', '1', 'depart'],
       ['renvois_max_par_jour', null, '2', 'depart'], ['renvois_valeur_max_jour_centimes', null, '5000', 'depart'], ['renvois_max_par_demandeur_90_jours', null, '1', 'depart'],
       ['remboursement_auto_max_centimes', null, '3000', 'depart'], ['remboursement_auto_max_jour_centimes', '9000', 'aucun', 'depart'], ['reponse_base_auto_max_jour', null, '10', 'depart'],
-      ['preuve_ordercancel_sans_remboursement', null, 'oui', 'depart'], ['preuve_ordercreate_jeton', 'oui', 'non', 'depart'], ['preuve_refundcreate', null, 'oui', 'depart'],
+      ['preuve_ordercancel_sans_remboursement', null, 'oui', 'depart'], ['preuve_ordercreate_jeton', 'oui', 'non', 'depart'], ['preuve_refundcreate', null, 'oui', 'depart'], ['preuve_orderupdate_tva', null, 'oui', 'depart'],
       ['disjoncteur_gestes', null, 'ouvert', 'arret'], ['disjoncteur_gestes', 'ouvert', 'ferme', 'depart'],
       // H13, fin : réexpédition après une perte : administration dans les deux sens.
       ['renvoi_apres_perte', null, 'oui', 'depart'], ['renvoi_apres_perte', 'oui', 'non', 'depart'],

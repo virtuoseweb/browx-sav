@@ -367,7 +367,7 @@ export function debutJourParis(maintenant: Date): Date {
 }
 
 // Types qui partagent un plafond du jour (gestes_max_par_jour : annulation et adresse ; renvois_max_par_jour : renvoi).
-const TYPES_DU_PLAFOND: Readonly<Record<TypeGeste, readonly TypeGeste[]>> = { annulation: ['annulation', 'adresse'], adresse: ['annulation', 'adresse'], renvoi: ['renvoi'] };
+const TYPES_DU_PLAFOND: Readonly<Record<TypeGeste, readonly TypeGeste[]>> = { annulation: ['annulation', 'adresse'], adresse: ['annulation', 'adresse'], renvoi: ['renvoi'], tva: ['tva'] };
 
 // Fiche RÉELLE préparée par le service (H13 §4.1, H13-PLAFOND-COMPTE). Position `confirme` : fiche à confirmer. Position `auto` : dans UNE transaction,
 // sous verrou consultatif du plafond, les fiches automatiques du jour (créées depuis minuit à Paris, quel que soit leur état : engagées, faites ou
@@ -397,7 +397,7 @@ export async function preparerGesteReel(
 // et à l'étape relus, puis la ligne intentions_action `geste:<id>:<appel>` est insérée (unique par commande et type : un second passage ne la reprend
 // jamais, et rendreGesteAConfirmer la lit déjà). Rend faux si le geste a bougé ou si l'intention existe.
 export async function reserverIntentionGeste(
-  db: Pick<Db, 'transaction'>, g: { id: number; etape: EtapeGeste; commande: string }, appel: 'ordercancel' | 'ordercreate', passageId: number,
+  db: Pick<Db, 'transaction'>, g: { id: number; etape: EtapeGeste; commande: string }, appel: 'ordercancel' | 'ordercreate' | 'orderupdate', passageId: number,
 ): Promise<boolean> {
   return db.transaction(async (tx) => {
     const [tenu] = await tx.select({ id: gestes.id }).from(gestes)
@@ -409,15 +409,15 @@ export async function reserverIntentionGeste(
   });
 }
 // Résultat d'un appel gardé sur son intention (gid du résultat d'annulation, n° du renvoi) : jamais un texte de Shopify.
-export async function noterResultatIntention(db: Pick<Db, 'update'>, gesteId: number, appel: 'ordercancel' | 'ordercreate', resultat: string, maintenant: Date): Promise<void> {
+export async function noterResultatIntention(db: Pick<Db, 'update'>, gesteId: number, appel: 'ordercancel' | 'ordercreate' | 'orderupdate', resultat: string, maintenant: Date): Promise<void> {
   await db.update(intentionsAction).set({ resultat, resultatLe: maintenant }).where(eq(intentionsAction.type, `geste:${gesteId}:${appel}`));
 }
 // Intention d'un appel, existante ou non (réconciliation : une intention sans issue écrite sur le geste vient d'un processus coupé).
-export async function intentionGeste(db: Lecteur, gesteId: number, appel: 'ordercancel' | 'ordercreate'): Promise<{ resultat: string | null; creeLe: Date } | null> {
+export async function intentionGeste(db: Lecteur, gesteId: number, appel: 'ordercancel' | 'ordercreate' | 'orderupdate'): Promise<{ resultat: string | null; creeLe: Date } | null> {
   const [r] = await db.select({ resultat: intentionsAction.resultat, creeLe: intentionsAction.creeLe }).from(intentionsAction).where(eq(intentionsAction.type, `geste:${gesteId}:${appel}`)).limit(1);
   return r ?? null;
 }
-export async function resultatIntention(db: Lecteur, gesteId: number, appel: 'ordercancel' | 'ordercreate'): Promise<string | null> {
+export async function resultatIntention(db: Lecteur, gesteId: number, appel: 'ordercancel' | 'ordercreate' | 'orderupdate'): Promise<string | null> {
   const [r] = await db.select({ resultat: intentionsAction.resultat }).from(intentionsAction).where(eq(intentionsAction.type, `geste:${gesteId}:${appel}`)).limit(1);
   return r?.resultat ?? null;
 }

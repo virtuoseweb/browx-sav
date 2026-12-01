@@ -577,6 +577,8 @@ export function monde(h: BaseHarnais, s: Scenario): Monde {
       if (origine !== undefined) commandes.set(numero, { ...structuredClone(origine), numero, creeeLe: new Date().toISOString(), statutExpedition: 'UNFULFILLED' });
       return { issue: 'ok', valeur: { id: `gid://shopify/Order/${numero.slice(1)}`, numero } };
     },
+    // FACTURE-1201 : aucun parcours du harnais n'écrit un n° de TVA ; tout appel est une violation (jamais d'orderUpdate hors de son test dédié).
+    async poserTva(d) { return refuser(`poserTva:${d.orderId}`); },
   };
   const manuel: ConnecteursEcriture['manuel'] = {
     lireBrouillon: async (id) => refuser(`lireBrouillon:${id}`),

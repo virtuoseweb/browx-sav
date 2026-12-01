@@ -18,14 +18,15 @@ import { REGLES_EXECUTABLES, versionApiPermise } from '../../core/remboursement.
 import type { ReglageAffiche } from '../../store/reglages.ts';
 
 export type ActionCarte = ActionReglee;
-export const ACTIONS_CARTES: readonly ActionCarte[] = ['annulation', 'adresse', 'renvoi', 'remboursement', 'reponse_base'];
+export const ACTIONS_CARTES: readonly ActionCarte[] = ['annulation', 'adresse', 'renvoi', 'remboursement', 'reponse_base', 'tva'];
 export const CLE_ACTION: Readonly<Record<ActionCarte, string>> = {
   annulation: CLES_GESTES.annulation, adresse: CLES_GESTES.adresse, renvoi: CLES_GESTES.renvoi, remboursement: CLE_GESTE_REMBOURSEMENT, reponse_base: CLE_GESTE_REPONSE_BASE,
+  tva: CLES_GESTES.tva,
 };
 // Plafond du jour lu par la porte de chaque action (core/gestes-positions.ts PLAFONDS).
 export const CLE_PLAFOND_JOUR: Readonly<Record<ActionCarte, string>> = {
   annulation: 'gestes_max_par_jour', adresse: 'gestes_max_par_jour', renvoi: 'renvois_max_par_jour', remboursement: 'remboursement_auto_max_jour_centimes',
-  reponse_base: 'reponse_base_auto_max_jour',
+  reponse_base: 'reponse_base_auto_max_jour', tva: 'gestes_max_par_jour',
 };
 export const CLE_PLAFOND_UNITE = 'remboursement_auto_max_centimes';
 // Renvoi (H13, fin) : deux plafonds de plus, relus à l'intention avec celui du jour (store/gestes.ts reserverIntentionRenvoi).
@@ -307,11 +308,13 @@ function plafondsBaseLus(v: (k: string) => string | null): { parPassage: number;
 export const PREUVE_TEXTE: Readonly<Record<string, string>> = {
   [CLES_PREUVES.ordercancel]: 'Posez-la après votre premier essai d’annulation sans remboursement sur la boutique de développement, relu dans Shopify (commande annulée, rien remboursé). Sans elle, une personne annule dans Shopify.',
   [CLES_PREUVES.ordercreate]: 'Posez-la après votre premier essai de commande de renvoi à 0 € sur la boutique de développement, relu dans Shopify (même cliente, articles, montant nul). Sans elle, une personne crée le renvoi dans Shopify et donne son numéro.',
+  [CLES_PREUVES.orderupdate]: 'Posez-la après votre premier essai d’ajout de numéro de TVA sur une commande de la boutique de développement, relu dans Shopify (attribut ajouté, rien d’autre changé). Sans elle, la fiche attend : personne n’agit à votre place.',
   [CLES_PREUVES.refundcreate]: 'Posez-la après votre premier essai de remboursement sur la boutique de développement, relu dans Shopify (montant et paiement d’origine). Sans elle, une personne rembourse dans Shopify.',
 };
 export const PREUVE_EFFET: Readonly<Record<string, string>> = {
   [CLES_PREUVES.ordercancel]: 'Le service annule lui-même dans Shopify, sans rembourser, après avoir relu la commande juste avant ; jamais deux fois.',
   [CLES_PREUVES.ordercreate]: 'Le service crée lui-même la commande de renvoi à 0 € dans Shopify, après avoir relu la commande d’origine juste avant ; jamais deux fois, une issue inconnue n’est jamais rejouée.',
+  [CLES_PREUVES.orderupdate]: 'Le service ajoute lui-même le numéro de TVA à la commande dans Shopify, après avoir relu ses attributs juste avant ; jamais deux fois, une issue inconnue n’est jamais rejouée.',
   [CLES_PREUVES.refundcreate]: 'Le service rembourse lui-même dans Shopify les fiches de son périmètre (réglage sur la carte du remboursement), selon la position du remboursement, après avoir relu la commande juste avant ; jamais deux fois.',
 };
 

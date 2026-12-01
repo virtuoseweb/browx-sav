@@ -25,7 +25,7 @@ export type { PositionGeste, PreuvePremierAppel, Preuves, TypeGeste } from './ge
 // ---------- listes fermées (relues par store/schema-gestes.ts pour les CHECK de la migration 0052) ----------
 // Voie `cancelorder` retirée (H13, §7) : la forme de CancelOrder chez Futurlog n'est pas documentée (suite H13-CANCELORDER-DIRECT) ; l'état 1 passe par
 // la demande F6, comme 25 et 30.
-export const VOIES_GESTE = ['ticket_f6', 'ticket_f7', 'ordercreate'] as const;
+export const VOIES_GESTE = ['ticket_f6', 'ticket_f7', 'ordercreate', 'orderupdate'] as const;
 export type VoieGeste = (typeof VOIES_GESTE)[number];
 // `a_confirmer` : préparé, attend le clic ; `confirme` : clic donné (ou position automatique), en cours ; `attente_futurlog` : demande envoyée à
 // Futurlog, la suite est un constat d'une personne ; `fait`, `trop_tard`, `refuse` (par une personne, motif), `sans_objet` (écart relu, ou « Je reprends
@@ -55,21 +55,24 @@ export const ETAPES_GESTE = [
   'ticket_f6', 'attente_constat_f6', 'ordercancel_apres_f6', 'ordercancel_job', 'annulation_shopify_main',
   'ticket_f7', 'attente_constat_f7', 'attente_transporteur',
   'ordercreate', 'renvoi_shopify_main', 'attente_expedition_renvoi',
+  'orderupdate',
 ] as const;
 export type EtapeGeste = (typeof ETAPES_GESTE)[number];
 const ETAPES_DU_TYPE: Readonly<Record<TypeGeste, readonly EtapeGeste[]>> = {
   annulation: ['ticket_f6', 'attente_constat_f6', 'ordercancel_apres_f6', 'ordercancel_job', 'annulation_shopify_main'],
   adresse: ['ticket_f7', 'attente_constat_f7', 'attente_transporteur'],
   renvoi: ['ordercreate', 'renvoi_shopify_main', 'attente_expedition_renvoi'],
+  tva: ['orderupdate'],
 };
 // Étapes qui font le premier appel externe d'un geste : le fil y est relu (§8.2).
-const PREMIERS_APPELS: readonly EtapeGeste[] = ['ticket_f6', 'ticket_f7', 'ordercreate'];
+const PREMIERS_APPELS: readonly EtapeGeste[] = ['ticket_f6', 'ticket_f7', 'ordercreate', 'orderupdate'];
 
 // ---------- preuves du premier appel (H13 V3 : réglages, plus jamais une liste en dur) ----------
 // Étape Shopify et la preuve qui permet au SERVICE de la faire ; sans elle, `sans_preuve` : l'étape passe à une personne (etapeSuivante).
 export const PREUVE_DE_L_ETAPE: Readonly<Partial<Record<EtapeGeste, PreuvePremierAppel>>> = {
   ordercancel_apres_f6: 'ordercancel',
   ordercreate: 'ordercreate',
+  orderupdate: 'orderupdate',
 };
 // Premier clic vaut preuve (Simon, 2026-11-23, « c bon le test clic suffit ») : une fiche confirmée par le clic d'une personne (`confirmePar`) fait l'appel même
 // sans preuve posée ; le premier appel réussi et relu conforme POSE la preuve (jobs/actions.ts, store/reglages.ts poserPreuveDuPremierClic). Sans clic (position
@@ -328,13 +331,16 @@ export interface RelectureGeste {
   shopify: FaitsShopifyGeste;
   adresse?: { empreinteGardee: string | null; empreinteRelue: string | null; paysGarde: string | null; paysRelu: string | null };
   renvoi?: { stockSuffisant: boolean; renvoiTrouve: boolean; rechercheSure: boolean; lignesRemboursees: boolean };
+  // FACTURE-1201 : attribut `vat_number` de la commande relu (`absente`, `identique` à la valeur relue du message, `differente`), et message relu : la valeur est re-extraite
+  // du message du geste par core/tva.ts (`unique` : un seul candidat valide, sinon `autre`). Jamais la valeur elle-même.
+  tva?: { attribut: 'absente' | 'identique' | 'differente'; message: 'unique' | 'autre' };
   preuves: Preuves; // réglages `preuve_*` relus à l'instant (core/gestes-positions.ts), jamais une constante
   clicHumain?: boolean; // fiche confirmée par le clic d'une personne (`confirmePar`) : la preuve absente ne retient pas l'appel (premier clic vaut preuve)
 }
 export type MotifRelecture =
   | 'porte_fermee' | 'etape_hors_geste' | 'sans_preuve' | 'nouveau_message' | 'reponse_equipe' | 'fil_humain' | 'conversation_gelee'
   | 'etat_change' | 'deja_fait' | 'absente_du_releve' | 'adresse_inchangee' | 'adresse_illisible' | 'pays_change' | 'renvoi_non_relu'
-  | 'recherche_incertaine' | 'stock';
+  | 'recherche_incertaine' | 'stock' | 'tva_deja_identique' | 'tva_differente' | 'tva_illisible' | 'tva_relue_differente';
 export type Permission = { permis: true } | { permis: false; motif: MotifRelecture };
 // Codes `detail` qu'écrit le service quand il clôt un geste `sans_objet` (relecture, ou chemin fermé de l'exécuteur) ; `repris` : « Je reprends la main » ;
 // `ambigu_verifie` : une personne a vérifié une issue inconnue puis clos la fiche. L'écran a une phrase pour chacun (vocabulaire GESTE.plusPossibleDe).
@@ -342,7 +348,7 @@ export type Permission = { permis: true } | { permis: false; motif: MotifRelectu
 export type DetailClos = Exclude<MotifRelecture, 'porte_fermee' | 'sans_preuve'> | 'commande_introuvable' | 'ticket_rendu_impossible' | 'ticket_deja_ligne'
   | 'executeur_non_construit' | 'colis_parti' | 'lignes_hors_commande';
 // Codes `detail` d'un geste `echec` (TABLE ci-dessous : refus sûr d'un appel, job en échec).
-export type DetailEchec = 'annulee_futurlog_pas_shopify' | 'ordercancel_refuse' | 'ordercancel_echec' | 'ticket_f6_refuse' | 'ticket_f7_refuse' | 'ordercreate_refuse';
+export type DetailEchec = 'annulee_futurlog_pas_shopify' | 'ordercancel_refuse' | 'ordercancel_echec' | 'ticket_f6_refuse' | 'ticket_f7_refuse' | 'ordercreate_refuse' | 'orderupdate_refuse';
 const non = (motif: MotifRelecture): Permission => ({ permis: false, motif });
 
 function shopifyAnnulable(s: FaitsShopifyGeste): Permission | null {
@@ -391,6 +397,14 @@ export function gestePermis(r: RelectureGeste): Permission {
       if (!v.stockSuffisant) return non('stock');
       return { permis: true };
     }
+    case 'orderupdate': {
+      const t = r.tva;
+      if (t === undefined || t.message !== 'unique') return non('tva_illisible');
+      if (r.shopify.annulee) return non('etat_change');
+      if (t.attribut === 'identique') return non('tva_deja_identique');
+      if (t.attribut === 'differente') return non('tva_differente');
+      return { permis: true };
+    }
     case 'attente_constat_f6':
     case 'attente_constat_f7':
     case 'ordercancel_job':
@@ -430,7 +444,7 @@ export function constatDuSuivi(f: FaitsFuturlogGeste): 'futurlog_fait' | 'futurl
 // `renvoi_expedie` : faits relus par le passage.
 export type IssueEtape =
   | 'accepte' | 'refuse_sur' | 'ambigu' | 'job_en_cours' | 'job_fini' | 'job_echec' | 'futurlog_fait' | 'futurlog_trop_tard' | 'repris'
-  | 'sans_preuve' | 'shopify_annule' | 'renvoi_cree' | 'transporteur_connu' | 'colis_parti' | 'renvoi_expedie';
+  | 'sans_preuve' | 'shopify_annule' | 'renvoi_cree' | 'transporteur_connu' | 'colis_parti' | 'renvoi_expedie' | 'deja_pose';
 // Revue H13 (M8) : ce qui suit une annulation faite ; absent = fiche de remboursement ouverte par le service.
 export type DetailFait = 'rembourse_par_annulation' | 'paiement_libere' | 'statut_financier_inattendu' | 'remboursement_a_faire';
 // `renvoi_non_transmis` (H13, fin) : renvoi créé, aucun envoi chez Futurlog deux jours ouvrés après ; la fiche attend toujours, l'équipe est prévenue une fois.
@@ -441,10 +455,11 @@ export function etapeInitiale(type: TypeGeste, voie: VoieGeste): EtapeGeste {
   if (type === 'annulation' && voie === 'ticket_f6') return 'ticket_f6';
   if (type === 'adresse' && voie === 'ticket_f7') return 'ticket_f7';
   if (type === 'renvoi' && voie === 'ordercreate') return 'ordercreate';
+  if (type === 'tva' && voie === 'orderupdate') return 'orderupdate';
   throw new Error('geste : voie hors geste');
 }
 
-const APPELS: readonly EtapeGeste[] = ['ordercancel_apres_f6', 'ticket_f6', 'ticket_f7', 'ordercreate'];
+const APPELS: readonly EtapeGeste[] = ['ordercancel_apres_f6', 'ticket_f6', 'ticket_f7', 'ordercreate', 'orderupdate'];
 // Revue H13 (M10) : étapes `confirme` où une personne peut dire « Je reprends la main » (TABLE `repris`). Jamais une étape d'appel ni orderCancel
 // lancé (`ordercancel_job`) : une annulation demandée à Shopify ne se reprend pas, son issue est relue.
 export const ETAPES_REPRENABLES = ['annulation_shopify_main', 'attente_transporteur', 'renvoi_shopify_main', 'attente_expedition_renvoi'] as const satisfies readonly EtapeGeste[];
@@ -517,6 +532,13 @@ const TABLE: Partial<Record<EtapeGeste, Partial<Record<IssueEtape, Suite>>>> = {
   attente_expedition_renvoi: {
     renvoi_expedie: { etape: null, etat: 'fait' }, // T48 planifiée
     repris: { etape: null, etat: 'sans_objet', detail: 'repris' },
+  },
+  // FACTURE-1201 : un seul appel, orderUpdate du `vat_number`. `deja_pose` : l'attribut relu porte déjà ce n° (aucune écriture, la réponse part). Sans preuve du
+  // premier appel et sans clic, la fiche attend (jobs/actions.ts) : aucune étape faite à la main pour la TVA.
+  orderupdate: {
+    accepte: { etape: null, etat: 'fait' },
+    deja_pose: { etape: null, etat: 'fait' },
+    refuse_sur: { etape: null, etat: 'echec', detail: 'orderupdate_refuse' },
   },
 };
 

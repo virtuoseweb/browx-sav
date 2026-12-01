@@ -4,6 +4,7 @@
 // l'information manquante du §4 et de la checklist du §5. Toute incertitude devient une exception, jamais une action, sauf
 // le doute que la demande de précision T9 peut lever (point 9, Simon, 2026-11-10 : §4 point 7).
 import { stripQuoted, texteSousCitation } from './anonymize.ts';
+import { extraireTva } from './tva.ts';
 import {
   ENLEVEMENT_AU_PLUS_TARD_MIN,
   memeJourParis,
@@ -19,7 +20,7 @@ import {
 import { sortieFusionnee } from './fusion.ts';
 import {
   FORMULES_CLOTURE, langueDetectee, langueHorsListe, lire, MOTS_COMMERCIAUX, partenariatEcrit, partenariatPositif, plusieursCommandesEvoquees, preuveDemandeRetour,
-  champCommandeNeutre, propositionPartenariat, sansRaisonT13, vocabulaireFerme, VOCABULAIRE_T13, VOCABULAIRE_T13_EN, VOCABULAIRE_T16, VOCABULAIRE_T18, VOCABULAIRE_T9, VOCABULAIRE_T150, voixEntreprise,
+  champCommandeNeutre, demandeTvaSeule, propositionPartenariat, sansRaisonT13, vocabulaireFerme, VOCABULAIRE_T13, VOCABULAIRE_T13_EN, VOCABULAIRE_T16, VOCABULAIRE_T18, VOCABULAIRE_T9, VOCABULAIRE_T150, voixEntreprise,
   delaiDemande, motExpress, paysTiersDouaneEcrit, questionBoutique, questionDouane, questionObtention, vetosFaq, motsDeReprise, nomsRenseignesEcrits,
   offreDeServiceSeule, sujetProduitEcrit, signalementLu, litigeLu,
 } from './route/lexiques.ts';
@@ -1780,7 +1781,10 @@ function routerSansInterrupteur(e: Entree): Sortie {
     diag.etape = 'table';
     return aucuneAction('demarchage_sans_reponse', '§3.1 hors périmètre, démarchage (Simon, 2026-11-22)');
   }
-  if (aucuneIntentionAction.includes(intention) && !(intention === 'point_relais' && candidatT12) && !candidatT13 && !candidatT18) {
+  // FACTURE-1201 (décision n° 20 de Simon, 2026-12-01) : une demande d'ajouter UN n° de TVA intracommunautaire valide (core/tva.ts), n° de commande fort, continue
+  // vers la table (vetos, signaux, R5, R6, identité) où T170 est jugé ; sinon (et pour toute autre facture) la sortie d'avant, T93 et T92 compris.
+  const candidatTva = intention === 'facture' && numeroRetenu !== null && !numeroFaible && extraireTva(texteLu).ok;
+  if (aucuneIntentionAction.includes(intention) && !(intention === 'point_relais' && candidatT12) && !candidatT13 && !candidatT18 && !candidatTva) {
     // Moteur de conversation (lot 3, tranche 2, G1 à G3) : interrupteur ouvert et premier message seulement, la sortie n'est plus rendue ici. Toutes les
     // gardes qui suivent sont jouées (vetos, signaux, sous-type, R5, R6, identité) ; si aucune ne refuse, la même exception sort avec diagnostic.reprise
     // (points de remise plus bas). Interrupteur coupé ou absent : la ligne d'aujourd'hui, à l'identique.
@@ -1816,7 +1820,8 @@ function routerSansInterrupteur(e: Entree): Sortie {
 
   // --- Vetos du §2.1 et signaux de R8, selon l'intention concordante ---
   diag.etape = 'vetos';
-  const etrangeres = familleEtrangere(familles, propres[intention] ?? [], livreNonRecu);
+  // T170 : « ajouter » (annulMod) est le verbe de la demande ; le vocabulaire fermé de T170 juge le reste du message.
+  const etrangeres = familleEtrangere(familles, candidatTva ? [...(propres[intention] ?? []), 'annulMod'] : (propres[intention] ?? []), livreNonRecu);
   if (etrangeres.length > 0) {
     // Point 9 : une seule famille, propre à une intention joignable après T9, est un doute (T9) ; toute autre famille, ou
     // plusieurs familles (message mixte, §2.1), reste un veto.
@@ -2051,6 +2056,19 @@ function routerSansInterrupteur(e: Entree): Sortie {
   if (suiteReclamation) {
     reclamationLue = false;
     return exception('reponse_apres_modele', '§4 ligne réponse après un autre modèle');
+  }
+  // T170 (FACTURE-1201) : n° de TVA seul. Toutes les conditions, sinon la sortie d'avant (reprise du moteur sur le premier message, sinon l'exception) ;
+  // jamais un n° de TVA dans la sortie, le diagnostic ou le motif (booléen seulement : le motif est fixe). Route du jour : exception (MODELES_OMBRE_SEULE).
+  if (candidatTva) {
+    const nombresTva = new Set([chiffres(numeroRetenu)]);
+    const unSeulMessage = e.messages.length === 1;
+    const suiteSimple = premierDuFil() || e.fil.modeleDejaEnvoye === 'T92';
+    if (
+      voie1 && unSeulMessage && suiteSimple && !cmd.remboursement && !cmd.retourExistant && !L.remboursement && signalement === null && !urgenceR9(false) &&
+      signauxEffectifs().size === 0 && demandeTvaSeule(texteLu, nomsAdmis(), nombresTva)
+    ) return avecEnvoi({ route: 'modele_brow_x', codeMessage: 'T170', motif: 'facture_tva_a_ajouter', regle: '§3.1 facture, T170 (FACTURE-1201, 2026-12-01)', prenom: prenomPour(cmd, voie1) });
+    if (e.moteurActif === true && premierDuFil() && !(gardeDeLecture && motifDeLaBase !== null)) return remise(confirmee, prenomPour(cmd, voie1));
+    return exception('intention_facture_sans_flux', '§3.1');
   }
   if (enReprise) return remise(confirmee, prenomPour(cmd, voie1)); // reprise avec un n° : R5, R6 et l'identité passés
   // R7, §3.1 dernier paragraphe : un écart ParcelLines / OrderLines avec toute autre intention concordante que l'erreur de

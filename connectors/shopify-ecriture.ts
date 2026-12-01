@@ -15,7 +15,8 @@
 //   réglage `preuve_ordercancel_sans_remboursement`), notifyCustomer false, restock true, reason CUSTOMER ; orderCreate avec chaque option explicite
 //   (DECREMENT_OBEYING_POLICY, sendReceipt false, sendFulfillmentReceipt false), lignes et port à 0 €, aucune transaction.
 // - Codes sûrs seulement (/^[A-Za-z0-9_]{1,60}$/), jamais un message de Shopify. Les adresses lues restent en mémoire : ce module n'écrit rien en base.
-// - Aucun tagsAdd, aucun orderUpdate (critique de la conception) ; jamais `tags` ni `note` sur une commande existante.
+// - Aucun tagsAdd ; orderUpdate admis pour le SEUL attribut de commande `vat_number` (décision n° 20 de Simon du 2026-12-01, FACTURE-1201) ; jamais `tags`,
+//   `note`, adresse ni autre champ sur une commande existante.
 // Importé par jobs/actions.ts seul (lot D) ; connectors/shopify-ecriture.test.ts garde la liste des importeurs.
 import { graphql, noeuds } from './shopify.ts';
 import type { ConfigShopify } from './shopify.ts';
@@ -402,4 +403,54 @@ export async function rembourser(config: ConfigShopify, jeton: string, d: Demand
   // Aucun remboursement lu sans erreur : issue inconnue (jamais rejouée ; la relecture de totalRefundedSet tranche).
   if (!estObjet(rf) || typeof rf.id !== 'string' || !GID_REMBOURSEMENT.test(rf.id)) return { issue: 'ambigu', code: 'remboursement_illisible' };
   return { issue: 'ok', valeur: { refundId: rf.id } };
+}
+
+// ---------- orderUpdate : n° de TVA (FACTURE-1201, décision n° 20 de Simon, 2026-12-01) ----------
+// Documentation Admin GraphQL, lue le 2026-12-01 (pages .md de shopify.dev) : mutations/orderUpdate (`orderUpdate(input: OrderInput!): OrderUpdatePayload`,
+// payload `order` et `userErrors [UserError : field, message]`, portée write_orders), input-objects/OrderInput (`id: ID!` ; `customAttributes: [AttributeInput!]`,
+// « A new list of custom attributes for the order. Overwrites the existing custom attributes. » : la liste ENVOYÉE REMPLACE la liste existante), input-objects/
+// AttributeInput (`key: String!`, `value: String!`). Conséquence : la liste envoyée est la liste relue de la commande, FUSIONNÉE (attributs existants gardés,
+// `vat_number` posé), sinon les autres attributs seraient effacés. Application Simple Invoice (Sharpeon Labs) : lit le n° de TVA dans l'attribut `vat_number`.
+// Un POST, sans réessai, aucun `tags` ni `note` ni adresse ; issue inconnue : `ambigu`, tranchée par relecture des attributs (jamais un second appel).
+export const CLE_ATTRIBUT_TVA = 'vat_number';
+export const DOCUMENT_TVA = `mutation PoserTva($input: OrderInput!) {
+  orderUpdate(input: $input) {
+    order { id customAttributes { key value } }
+    userErrors { field message }
+  }
+}`;
+const FORME_TVA_ATTRIBUT = /^[A-Z]{2}[0-9A-Z+*]{4,14}$/;
+const repliCle = (k: string): string => k.normalize('NFKC').trim().toLowerCase().replace(/[\s-]+/g, '_');
+const repliValeur = (v: string): string => v.normalize('NFKC').toUpperCase().replace(/[\s.\-]/g, '');
+
+// Attribut `vat_number` déjà présent (clé repliée : casse, espaces, tirets), valeur brute ; null : absent.
+export function tvaPresente(attributs: readonly { key: string; value: string }[]): string | null {
+  return attributs.find((a) => repliCle(a.key) === CLE_ATTRIBUT_TVA)?.value ?? null;
+}
+// Liste complète à envoyer : les attributs existants intacts, `vat_number` ajouté. Une clé qui se replie en `vat_number` compte comme présente : jamais de
+// doublon (valeur identique : rien à écrire ; valeur différente ou vide : refusée, l'équipe tranche).
+export function fusionnerAttributsTva(attributs: readonly { key: string; value: string }[], valeur: string): { key: string; value: string }[] {
+  if (!FORME_TVA_ATTRIBUT.test(valeur)) throw new ErreurArgumentEcriture('tva_invalide');
+  const presente = tvaPresente(attributs);
+  if (presente !== null) throw new ErreurArgumentEcriture(repliValeur(presente) === valeur ? 'tva_deja_identique' : 'tva_differente_presente');
+  if (attributs.length >= 249) throw new ErreurArgumentEcriture('attributs_trop_nombreux');
+  return [...attributs.map((a) => ({ key: a.key, value: a.value })), { key: CLE_ATTRIBUT_TVA, value: valeur }];
+}
+export interface DemandeTva {
+  orderId: string;
+  attributs: readonly { key: string; value: string }[]; // attributs lus dans la commande juste avant (CommandeGeste.attributs)
+  valeur: string; // n° de TVA canonique (core/tva.ts), en mémoire : jamais journalisé
+}
+export async function poserTva(config: ConfigShopify, jeton: string, d: DemandeTva): Promise<IssueEcriture<{ pose: boolean }>> {
+  if (!GID_COMMANDE.test(d.orderId)) throw new ErreurArgumentEcriture('commande_invalide');
+  const liste = fusionnerAttributsTva(d.attributs, d.valeur);
+  const r = await muter(config, jeton, DOCUMENT_TVA, { input: { id: d.orderId, customAttributes: liste } }, 'orderUpdate');
+  if (r.issue !== 'ok') return r;
+  const erreurs = erreursUtilisateur(r.valeur.userErrors);
+  if (erreurs !== null) return erreurs;
+  const o = r.valeur.order;
+  if (!estObjet(o) || o.id !== d.orderId || !Array.isArray(o.customAttributes)) return { issue: 'ambigu', code: 'commande_illisible' };
+  const relue = o.customAttributes.flatMap((x) => (estObjet(x) && typeof x.key === 'string' && typeof x.value === 'string' ? [{ key: x.key, value: x.value }] : []));
+  const v = tvaPresente(relue);
+  return v !== null && repliValeur(v) === d.valeur ? { issue: 'ok', valeur: { pose: true } } : { issue: 'ambigu', code: 'tva_non_relue' };
 }

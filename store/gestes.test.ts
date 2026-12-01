@@ -27,9 +27,12 @@ const montee54 = readFileSync(new URL('./migrations/0054_h13_renvoi.sql', import
 const JOURNAL = (JSON.parse(readFileSync(new URL('./migrations/meta/_journal.json', import.meta.url), 'utf8')) as { entries: { idx: number; when: number; tag: string }[] }).entries;
 const instructions = SQL.split('--> statement-breakpoint').map((x) => x.split('\n').filter((l) => !l.startsWith('--')).join('\n').trim()).filter((x) => x !== '');
 const montee = instructions.join('\n');
+// FACTURE-1201 (0077) redéfinit gestes_type, gestes_voie et gestes_etape (geste « tva ») : la dernière définition fait foi.
+const montee77 = readFileSync(new URL('./migrations/0077_geste_tva.sql', import.meta.url), 'utf8').split('--> statement-breakpoint')
+  .map((x) => x.split('\n').filter((l) => !l.startsWith('--')).join('\n').trim()).filter((x) => x !== '').join('\n');
 const listeDe = (contrainte: string): string[] => {
   const re = new RegExp(`"${contrainte}" CHECK \\((?:"\\w+" is null or )?"\\w+" in \\(([^)]*)\\)`);
-  const m = re.exec(montee53) ?? re.exec(montee);
+  const m = re.exec(montee77) ?? re.exec(montee53) ?? re.exec(montee);
   return [...(m?.[1] ?? '').matchAll(/'(\w+)'/g)].map((x) => x[1]!);
 };
 const retourDe = (texte: string): string[] => texte.split('\n').filter((l) => /^--\s+(DELETE FROM|ALTER TABLE|DROP TABLE|DROP INDEX|CREATE UNIQUE INDEX) /.test(l)).map((l) => l.replace(/^--\s+/, ''));
@@ -224,6 +227,17 @@ describe('fiches de geste (lot A) sur base jetable', { skip: URL_BASE ? false : 
     const auto = await creerGeste(base.db, geste(await dossier('#15450'), { commande: '#15450', position: 'auto' }));
     await base.sql`update gestes set etat = 'confirme' where id = ${auto.id}`; // position automatique : aucune personne
     await base.sql`update gestes set etat = 'echec', detail = 'annulee_futurlog_pas_shopify' where id = ${auto.id}`;
+  });
+
+  it('geste tva (0077) : seule la voie orderupdate, étape orderupdate admise ; aucune autre fiche ne prend cette voie', async () => {
+    const p = await creerGeste(base.db, geste(await dossier('#15470'), { commande: '#15470', type: 'tva', voie: 'orderupdate' }));
+    const lu = await lireGeste(base.db, p.id);
+    assert.deepEqual([lu!.type, lu!.voie, lu!.etape], ['tva', 'orderupdate', 'orderupdate']);
+    await assert.rejects(creerGeste(base.db, geste(await dossier('#15471'), { commande: '#15471', type: 'tva', voie: 'ordercreate' })), /voie hors geste/, 'garde du magasin');
+    await assert.rejects(base.sql`update gestes set voie = 'ordercreate' where id = ${p.id}`, viole('gestes_type_voie'), 'garde de la base : tva sans orderupdate');
+    await assert.rejects(base.sql`update gestes set type = 'annulation' where id = ${p.id}`, viole('gestes_type_voie'), 'garde de la base : orderupdate hors tva');
+    await assert.rejects(base.sql`update gestes set type = 'renvoi' where id = ${p.id}`, (e) => viole('gestes_type_voie')(e) || viole('gestes_lignes')(e));
+    await assert.rejects(base.sql`update gestes set type = 'inconnu' where id = ${p.id}`, viole('gestes_type'));
   });
 
   it('colonnes fermées : code court seulement dans `detail`, empreinte réservée à l\'adresse, lignes au renvoi seul, voie du type', async () => {

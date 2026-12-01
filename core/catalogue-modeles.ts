@@ -711,6 +711,15 @@ export const MODELES_CATALOGUE: readonly ModeleCatalogue[] = [
     conditionsDeFait: [sujet, "Expéditeur authentifié, sans Reply-To différent ; aucun n° de commande, aucun signal, aucun litige ni menace lus, aucune pièce jointe", "Premier message du fil ou nouvelle demande d’une suite ; jamais deux fois le même modèle dans un dossier ; fil non repris par l’équipe", "Aucune donnée de commande révélée, aucune date, aucun seuil, aucune promesse"],
     statut: "actif_ombre", manques: [], feuVertEquipe: false, etapeApres, attenteDe,
   })),
+  // --- FACTURE-1201 (2026-12-01, décision n° 20 de Simon) : T170, code du routeur (core/route/types.ts MODELES), hors CODES_NOUVEAUX comme T150. Plage T170 à T179 : facture.
+  // Ombre seule (MODELES_OMBRE_SEULE) : la réponse ne part que du geste « n° de TVA », après l'écriture réussie de l'attribut `vat_number` (orderUpdate). ---
+  {
+    code: "T170", nomRegistre: "FACTURE_TVA_AJOUTEE", nom: "Facture : n° de TVA ajouté à la commande", famille: "commande", role: "reponse", fichier: "client-facture-tva-ajoutee.fr.md",
+    variables: ["prenom", "numero_commande"],
+    valeurs: [],
+    conditionsDeFait: ["Commande ancrée par la voie 1, expéditeur authentifié, commande non annulée", "Le message demande seulement d’ajouter un n° de TVA intracommunautaire (vocabulaire fermé), un seul n° de forme valide (clé française contrôlée) ; un SIRET, un SIREN, deux n°, une adresse ou une raison sociale : l’équipe", "Premier message du fil, ou réponse à la demande d’informations T92", "Aucun `vat_number` différent déjà dans la commande ; la réponse part seulement après l’écriture réussie du geste « n° de TVA » (orderUpdate, un seul appel relu)", "Le n° de TVA n’est jamais répété dans la réponse ni gardé en base ; route du jour : exception (ombre seule)"],
+    statut: "actif_ombre", manques: [], feuVertEquipe: false, etapeApres: "close", attenteDe: "aucune",
+  },
 ];
 
 // Codes nouveaux (hors routeur) : T14, F6, F7, T23 à T85 sauf T66. T18 à T22 et T66 (lot conversation L2, D-C4) sont des codes du routeur

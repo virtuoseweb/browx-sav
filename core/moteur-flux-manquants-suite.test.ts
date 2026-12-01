@@ -103,7 +103,7 @@ describe('flux manquants (2026-11-23) : chaque fiche admissible sur ses faits, e
   it('tout code livré est rangé dans un flux (interrupteur /canvas, catégorie sav_<flux>), filtrable dans la File même en ombre', () => {
     for (const c of ['T86', 'T101', 'T91', 'T14', 'T92', 'T93', 'T94', 'T68', 'T95', 'T96', 'T98', 'T100', 'T99']) assert.ok(FLUX_DU_CODE[c] !== undefined, c);
     // Filtre « flux » de la File (store/tableau.ts conditionFlux) : par route et code, sans la route du jour ; un choix en ombre y est donc trouvé.
-    assert.deepEqual(partiesDuFlux('facture'), { routes: [], parCode: [{ route: 'modele_brow_x', codes: ['T14', 'T92', 'T93'] }] });
+    assert.deepEqual(partiesDuFlux('facture'), { routes: [], parCode: [{ route: 'modele_brow_x', codes: ['T14', 'T92', 'T93', 'T170'] }] }); // T170 : FACTURE-1201 (2026-12-01)
     assert.deepEqual(partiesDuFlux('livraison_avant_achat').parCode[0]!.codes, ['T91']);
     // Catégorie de la vue : sav_<flux> quand la route du jour envoie ; en ombre (route du jour exception), « À vous de répondre », comme tout choix du moteur.
     const ligne = { motif: 'livraison_frais_et_delai', route: 'modele_brow_x', codeMessage: 'T91', urgente: false, intentionA: 'autre_sav', intentionB: 'autre_sav', etatFil: 'NOUVEAU' };

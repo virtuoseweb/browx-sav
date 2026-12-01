@@ -151,6 +151,8 @@ export const TYPES_SANS_ATTENDU: Readonly<Record<string, string>> = { T66: 'Réc
   // NEGO-1201 (2026-12-01) : négociation commerciale, même cas que T150.
   T160: 'Ambassadrice : programme complet', T161: 'Revendeur : prix professionnels', T162: 'Code de première commande', T163: 'Geste commercial : refus poli',
   T164: 'Formateur : trois questions', T165: 'Négociation : position inchangée',
+  // FACTURE-1201 (2026-12-01) : n° de TVA ajouté à la commande.
+  T170: 'Facture : n° de TVA ajouté à la commande',
 };
 export const libelleReponse = (code: string): string | null => libelleType(code) ?? (Object.hasOwn(TYPES_SANS_ATTENDU, code) ? TYPES_SANS_ATTENDU[code]! : null);
 

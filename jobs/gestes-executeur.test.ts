@@ -81,6 +81,8 @@ describe('exécuteur des gestes de H12 b (lot D) sur base jetable', { skip: URL_
   let plafondEnvois = 60;
   let creer: (d: any) => Promise<any>;
   let demandesRenvoi: any[];
+  let demandesTva: any[]; // FACTURE-1201 : orderUpdate du vat_number (n° fictif seulement)
+  let tvaIssue: (d: any) => Promise<any>;
   let commandes: Record<string, any>;
   let suivis: Record<string, any>;
   let fil2: any;
@@ -109,6 +111,8 @@ describe('exécuteur des gestes de H12 b (lot D) sur base jetable', { skip: URL_
     plafondEnvois = 60;
     creer = async () => { throw new Error('creerRenvoi non attendu'); };
     demandesRenvoi = [];
+    demandesTva = [];
+    tvaIssue = async () => { throw new Error('poserTva non attendu'); };
     commandes = {};
     suivis = {};
     const [p] = await base.sql`insert into passages (statut, mode) values ('en_cours', 'ombre') returning id`;
@@ -149,6 +153,7 @@ describe('exécuteur des gestes de H12 b (lot D) sur base jetable', { skip: URL_
           async rembourser(d: any) { appels.push('rembourser'); demandes.push(d); return remboursement(d); },
           async chercherRenvoi() { appels.push('chercherRenvoi'); return renvoiTrouve(); },
           async creerRenvoi(d: any) { appels.push('creerRenvoi'); demandesRenvoi.push(d); return creer(d); },
+          async poserTva(d: any) { appels.push('poserTva'); demandesTva.push(d); return tvaIssue(d); },
         },
       },
       outils: {

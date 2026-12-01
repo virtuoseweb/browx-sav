@@ -67,7 +67,7 @@ export const gestes = pgTable('gestes', {
   check('gestes_message_gmail', sql`char_length(${t.messageGmail}) between 1 and 200`),
   check('gestes_type', sql`${t.type} in (${liste(TYPES_GESTE)})`),
   check('gestes_voie', sql`${t.voie} in (${liste(VOIES_GESTE)})`),
-  check('gestes_type_voie', sql`case ${t.type} when 'annulation' then ${t.voie} = 'ticket_f6' when 'adresse' then ${t.voie} = 'ticket_f7' when 'renvoi' then ${t.voie} = 'ordercreate' else false end`),
+  check('gestes_type_voie', sql`case ${t.type} when 'annulation' then ${t.voie} = 'ticket_f6' when 'adresse' then ${t.voie} = 'ticket_f7' when 'renvoi' then ${t.voie} = 'ordercreate' when 'tva' then ${t.voie} = 'orderupdate' else false end`),
   check('gestes_etat', sql`${t.etat} in (${liste(ETATS_GESTE)})`),
   check('gestes_etape', sql`${t.etape} is null or ${t.etape} in (${liste(ETAPES_GESTE)})`),
   check('gestes_position', sql`${t.position} in (${liste(POSITIONS_FICHE)})`),

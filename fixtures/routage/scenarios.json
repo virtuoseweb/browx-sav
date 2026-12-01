@@ -5124,5 +5124,100 @@
   "route_attendue": "exception",
   "regle": "fusion, directive du 2026-11-23",
   "motif": "mixed"
+ },
+ {
+  "id": "r207",
+  "titre": "TVA française valide seule : modèle T170 (exception tant que la position reste ombre)",
+  "origine": "facture_tva1201",
+  "canal": "email",
+  "categorie_formulaire": null,
+  "message": "Bonjour, pouvez-vous ajouter mon numéro de TVA FR32123456789 à la facture de la commande #20073 ? Merci, Camille Roux",
+  "donnees": {
+   "commandeTrouvee": true,
+   "identiteConfirmee": true,
+   "emailIdentique": true,
+   "stateCode": 90,
+   "parcels": 1,
+   "carrierCode": "CPR_72A",
+   "ticketOuvert": false,
+   "retourExistant": false,
+   "remboursement": false,
+   "autresCommandes": []
+  },
+  "route_attendue": "modele_brow_x",
+  "route_attendue_aujourdhui": "exception",
+  "regle": "§3.1 facture, T170 (FACTURE-1201, 2026-12-01)",
+  "motif": "Facture : n° de TVA à ajouter",
+  "modele": "client-facture-tva-ajoutee",
+  "prenom": null
+ },
+ {
+  "id": "r208",
+  "titre": "SIRET seul : l'équipe",
+  "origine": "facture_tva1201",
+  "canal": "email",
+  "categorie_formulaire": null,
+  "message": "Bonjour, pouvez-vous ajouter mon SIRET 123 456 789 00012 à la facture de la commande #20074 ? Merci, Camille Roux",
+  "donnees": {
+   "commandeTrouvee": true,
+   "identiteConfirmee": true,
+   "emailIdentique": true,
+   "stateCode": 90,
+   "parcels": 1,
+   "carrierCode": "CPR_72A",
+   "ticketOuvert": false,
+   "retourExistant": false,
+   "remboursement": false,
+   "autresCommandes": []
+  },
+  "route_attendue": "exception",
+  "regle": "FACTURE-1201, décision n° 20",
+  "motif": "Un SIRET ou un SIREN n'est pas un n° de TVA : exception, l'équipe lit"
+ },
+ {
+  "id": "r209",
+  "titre": "TVA et changement d'adresse de facturation : l'équipe",
+  "origine": "facture_tva1201",
+  "canal": "email",
+  "categorie_formulaire": null,
+  "message": "Bonjour, ajoutez mon numéro de TVA FR32123456789 et changez l'adresse de facturation de la commande #20075. Merci, Camille Roux",
+  "donnees": {
+   "commandeTrouvee": true,
+   "identiteConfirmee": true,
+   "emailIdentique": true,
+   "stateCode": 90,
+   "parcels": 1,
+   "carrierCode": "CPR_72A",
+   "ticketOuvert": false,
+   "retourExistant": false,
+   "remboursement": false,
+   "autresCommandes": []
+  },
+  "route_attendue": "exception",
+  "regle": "FACTURE-1201, décision n° 20",
+  "motif": "La TVA avec une autre modification (adresse de facturation) : exception, le service n'écrit jamais l'adresse"
+ },
+ {
+  "id": "r210",
+  "titre": "Deux numéros de TVA : l'équipe",
+  "origine": "facture_tva1201",
+  "canal": "email",
+  "categorie_formulaire": null,
+  "message": "Bonjour, mon numéro de TVA est FR32123456789 ou DE123456789, à ajouter à la facture de la commande #20076. Merci, Camille Roux",
+  "donnees": {
+   "commandeTrouvee": true,
+   "identiteConfirmee": true,
+   "emailIdentique": true,
+   "stateCode": 90,
+   "parcels": 1,
+   "carrierCode": "CPR_72A",
+   "ticketOuvert": false,
+   "retourExistant": false,
+   "remboursement": false,
+   "autresCommandes": []
+  },
+  "route_attendue": "exception",
+  "regle": "FACTURE-1201, décision n° 20",
+  "motif": "Deux numéros distincts : exception, jamais de choix à la place de la cliente"
  }
 ]

@@ -44,7 +44,8 @@
 # réaction, œil et grossesse par le vrai stockage) ; MIN_TOTAL 2292 = mesure sur 137 fichiers.
 set -u
 
-MIN_TOTAL=2292
+# Numéro de TVA (FACTURE-1201, 2026-12-01) : fichiers neufs store/migration-0077.test.ts 3 et jobs/gestes-tva.test.ts 12 ; store/gestes.test.ts 32 (+1) ; store/migration-0043.test.ts 8 (131 codes avec T170) ; MIN_TOTAL 2309 = mesure sur 139 fichiers (suite complète rejouée).
+MIN_TOTAL=2309
 # Plancher de tests passés PAR FICHIER, un pour chaque fichier trouvé (mesure du 2026-11-16, Postgres.app 18) ; un fichier sans plancher fait échouer le script.
 # Ajouter un fichier sur base = ajouter sa ligne ici (le message d'échec donne le nombre mesuré) et remonter MIN_TOTAL.
 plancher_de() {
@@ -94,6 +95,7 @@ plancher_de() {
     application/lib/desinscription.spec.ts) echo 5 ;;
     jobs/ombre-humain.test.ts) echo 139 ;;
     jobs/gestes-executeur.test.ts) echo 102 ;;
+    jobs/gestes-tva.test.ts) echo 12 ;;
     jobs/reponse-base-auto.test.ts) echo 9 ;;
     jobs/connaissance-fiches.test.ts) echo 6 ;;
     jobs/connaissance-recherche.test.ts) echo 6 ;;
@@ -143,7 +145,7 @@ plancher_de() {
     store/journal-jour.test.ts) echo 15 ;;
     store/valeurs.test.ts) echo 11 ;;
     store/envois-manuels.test.ts) echo 14 ;;
-    store/gestes.test.ts) echo 31 ;;
+    store/gestes.test.ts) echo 32 ;;
     store/migration-0040.test.ts) echo 2 ;;
     store/migration-0041-0042.test.ts) echo 6 ;;
     store/migration-0043.test.ts) echo 8 ;;
@@ -166,6 +168,7 @@ plancher_de() {
     store/migration-0069.test.ts) echo 3 ;;
     store/migration-0075.test.ts) echo 3 ;;
     store/migration-0076.test.ts) echo 3 ;;
+    store/migration-0077.test.ts) echo 3 ;;
     store/relances-futurlog.test.ts) echo 6 ;;
     store/constats-lus.test.ts) echo 22 ;;
     store/juge-lignes.test.ts) echo 10 ;;

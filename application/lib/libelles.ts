@@ -225,6 +225,8 @@ const MOTIFS: Record<string, string> = {
   geste_commercial_refuse: 'Geste commercial : refus poli',
   formateur_trois_questions: 'Formateur : trois questions',
   negociation_position_inchangee: 'Négociation : position inchangée',
+  // FACTURE-1201 (2026-12-01) : n° de TVA ajouté à la commande.
+  facture_tva_a_ajouter: 'Facture : n° de TVA à ajouter à la commande',
   trente_non_colise_sans_ligne: 'Commande préparée, pas encore remise au transporteur',
   etat_incoherent_futurlog_shopify: 'États logistique et boutique incohérents',
   colisee_en_attente: 'Colis en attente chez le transporteur',
@@ -360,6 +362,9 @@ function MOTIFS_ACTIONS(): Record<string, string> {
     geste_ordercancel_refuse: 'Shopify a refusé l\'annulation : à vous', geste_ordercancel_ambigu: 'Annulation sans réponse sûre : vérifiez dans Shopify',
     geste_ordercancel_echec: 'L\'annulation dans Shopify n\'a pas abouti : à vous',
     geste_ordercreate_refuse: 'Shopify a refusé le renvoi : créez-le à la main', geste_ordercreate_ambigu: 'Renvoi sans réponse sûre : cherchez-le dans Shopify',
+    geste_orderupdate_refuse: 'Shopify a refusé l\'ajout du n° de TVA : à vous', geste_orderupdate_ambigu: 'Ajout du n° de TVA sans réponse sûre : vérifiez dans Shopify',
+    geste_tva_deja_identique: 'Le n° de TVA était déjà sur la commande : rien écrit', geste_tva_differente: 'La commande porte déjà un autre n° de TVA : à vous',
+    geste_tva_illisible: 'N° de TVA illisible dans Shopify ou le message : à vous', geste_tva_relue_differente: 'N° de TVA relu différent de celui préparé : à vous',
     geste_renvoi_relu_non_conforme: 'Renvoi du service non conforme : vérifiez dans Shopify',
     geste_lignes_hors_commande: `${rien} : articles absents de la commande d'origine`,
     geste_renvoi_non_transmis: 'Renvoi pas expédié par Futurlog : voir MyFuturLog',

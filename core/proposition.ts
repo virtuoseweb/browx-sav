@@ -74,6 +74,7 @@ export const ROLES_MODELES: Record<CodeMessage, string> = {
   T163: 'geste commercial sans litige : refus poli, conditions de la page retours et échanges',
   T164: 'formateur ou centre de formation : programme, nombre d\'élèves et marques demandés',
   T165: 'relance d\'une demande commerciale : la position reste inchangée',
+  T170: 'n° de TVA ajouté à la commande : facture mise à jour à télécharger dans l\'espace client',
 };
 
 // Exemples de ton : textes Brow.X (templates/) qui passent eux-mêmes le filtre, formule de fin retirée, {numero_commande} devenu {commande}.

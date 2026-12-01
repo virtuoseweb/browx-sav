@@ -6,7 +6,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { beforeEach, describe, it } from 'node:test';
 import {
   annulerCommande, centimesDe, chercherRenvoi, creerRenvoi, decoderCommandeGeste, DOCUMENT_ANNULATION, DOCUMENT_RENVOI, documentRemboursement, ErreurArgumentEcriture,
-  lireCommandeGeste, lireRemboursement, lireResultatAnnulation, OPTIONS_RENVOI, rembourser,
+  lireCommandeGeste, lireRemboursement, lireResultatAnnulation, OPTIONS_RENVOI, rembourser, poserTva, fusionnerAttributsTva, tvaPresente,
 } from './shopify-ecriture.ts';
 import type { DemandeRenvoi } from './shopify-ecriture.ts';
 import { reessaisShopify } from './shopify.ts';
@@ -212,13 +212,49 @@ describe('refundCreate : un seul POST, montant en chaîne, aucun avis, clé d\'i
   });
 });
 
+// FACTURE-1201 : orderUpdate du seul attribut `vat_number` ; la liste envoyée REMPLACE la liste existante (documentation OrderInput.customAttributes), donc fusion.
+describe('orderUpdate : vat_number seul, attributs existants fusionnés, un seul POST', () => {
+  const VALEUR = 'FR32123456789';
+  const existants = [{ key: 'gift_wrap', value: 'non' }, { key: 'Ref interne', value: 'A-1' }];
+  const reponse = (attrs: { key: string; value: string }[]) => json({ data: { orderUpdate: { order: { id: ORDER, customAttributes: attrs }, userErrors: [] } } });
+  it('envoie id et customAttributes fusionnés, rien d\'autre (ni tags, ni note, ni adresse) ; relu conforme : ok', async () => {
+    const { fetch, appels } = fauxFetch([reponse([...existants, { key: 'vat_number', value: VALEUR }])]);
+    assert.deepEqual(await poserTva(config(fetch), JETON, { orderId: ORDER, attributs: existants, valeur: VALEUR }), { issue: 'ok', valeur: { pose: true } });
+    assert.equal(appels.length, 1);
+    assert.deepEqual(appels[0]!.variables, { input: { id: ORDER, customAttributes: [...existants, { key: 'vat_number', value: VALEUR }] } });
+    assert.match(appels[0]!.query, /^mutation PoserTva\(/);
+    assert.doesNotMatch(appels[0]!.query, /tags|note|address/i);
+  });
+  it('clé repliée : `VAT Number` existante compte comme présente (jamais de doublon) ; identique : rien à écrire ; différente : refusée', async () => {
+    assert.equal(tvaPresente([{ key: ' VAT-Number ', value: 'x' }]), 'x');
+    assert.throws(() => fusionnerAttributsTva([{ key: 'VAT Number', value: 'fr 32.123.456.789' }], VALEUR), (e: unknown) => e instanceof ErreurArgumentEcriture && e.code === 'tva_deja_identique');
+    assert.throws(() => fusionnerAttributsTva([{ key: 'vat_number', value: 'DE123456789' }], VALEUR), (e: unknown) => e instanceof ErreurArgumentEcriture && e.code === 'tva_differente_presente');
+    assert.throws(() => fusionnerAttributsTva([{ key: 'vat_number', value: '' }], VALEUR), (e: unknown) => e instanceof ErreurArgumentEcriture && e.code === 'tva_differente_presente');
+    const { fetch, appels } = fauxFetch([reponse([])]);
+    await assert.rejects(poserTva(config(fetch), JETON, { orderId: ORDER, attributs: [{ key: 'vat_number', value: 'DE123456789' }], valeur: VALEUR }), ErreurArgumentEcriture);
+    await assert.rejects(poserTva(config(fetch), JETON, { orderId: ORDER, attributs: [], valeur: 'fr 32' }), ErreurArgumentEcriture);
+    await assert.rejects(poserTva(config(fetch), JETON, { orderId: '5550001', attributs: [], valeur: VALEUR }), ErreurArgumentEcriture);
+    assert.equal(appels.length, 0, 'aucun appel avant un argument refusé');
+  });
+  it('5xx, coupure, réponse illisible, valeur non relue : `ambigu`, un seul POST ; erreur utilisateur : refus sans message de Shopify', async () => {
+    for (const [r, issue] of [[json({}, 502), 'ambigu'], [new Error('ECONNRESET'), 'ambigu'], [new Response('<html>', { status: 200 }), 'ambigu'], [reponse(existants), 'ambigu'],
+      [json({ data: { orderUpdate: { order: null, userErrors: [{ field: ['input'], message: 'trop, client Jeanne' }] } } }), 'refuse'], [json({}, 401), 'refuse']] as const) {
+      const { fetch, appels } = fauxFetch([r, reponse([{ key: 'vat_number', value: VALEUR }])]);
+      const x = await poserTva(config(fetch), JETON, { orderId: ORDER, attributs: existants, valeur: VALEUR });
+      assert.equal(x.issue, issue, String(r));
+      assert.equal(appels.length, 1);
+      if ('code' in x) assert.doesNotMatch(String(x.code), /Jeanne|FR32/);
+    }
+  });
+});
+
 describe('isolement des écritures Shopify', () => {
   const SOURCE = readFileSync(new URL('./shopify-ecriture.ts', import.meta.url), 'utf8');
-  it('trois mutations seulement (orderCancel, orderCreate, refundCreate de H13) ; jamais tagsAdd, orderUpdate, returnCreate, draftOrder ; aucun réessai importé', () => {
+  it('quatre mutations seulement (orderCancel, orderCreate, refundCreate de H13, orderUpdate du seul vat_number) ; jamais tagsAdd, returnCreate, draftOrder ; aucun réessai importé', () => {
     const code = SOURCE.replace(/^\s*\/\/.*$/gm, '');
-    assert.deepEqual([...code.matchAll(/mutation (\w+)\(/g)].map((m) => m[1]), ['AnnulerCommande', 'CreerRenvoi', 'Rembourser']);
-    assert.deepEqual([...code.matchAll(/^\s+((?:order|refund)[A-Z]\w*)\(/gm)].map((m) => m[1]), ['orderCancel', 'orderCreate', 'refundCreate']);
-    assert.doesNotMatch(code, /tagsAdd|orderUpdate|returnCreate|draftOrder|orderEdit|refundMethod/);
+    assert.deepEqual([...code.matchAll(/mutation (\w+)\(/g)].map((m) => m[1]), ['AnnulerCommande', 'CreerRenvoi', 'Rembourser', 'PoserTva']);
+    assert.deepEqual([...code.matchAll(/^\s+((?:order|refund)[A-Z]\w*)\(/gm)].map((m) => m[1]), ['orderCancel', 'orderCreate', 'refundCreate', 'orderUpdate']);
+    assert.doesNotMatch(code, /tagsAdd|returnCreate|draftOrder|orderEdit|refundMethod/);
     assert.doesNotMatch(code, /import \{[^}]*\benvoyer\b/);
     assert.match(DOCUMENT_ANNULATION, /orderCancelUserErrors/);
     assert.match(DOCUMENT_RENVOI, /userErrors/);
@@ -238,6 +274,7 @@ describe('isolement des écritures Shopify', () => {
     }
     assert.ok(sources.includes('jobs/passage.ts') && sources.includes('application/app/(app)/page.tsx'));
     const importeurs = sources.filter((f) => f !== 'connectors/shopify-ecriture.ts' && /shopify-ecriture/.test(readFileSync(new URL(f, racine), 'utf8')));
-    assert.deepEqual(importeurs.filter((f) => f !== 'jobs/actions.ts'), []);
+    // FACTURE-1201 : le seul autre importeur est l'essai manuel de Simon, qui refuse sans `--accord-simon` avant tout import (scripts/essai-tva.test.ts).
+    assert.deepEqual(importeurs.filter((f) => f !== 'jobs/actions.ts' && f !== 'scripts/essai-tva.ts'), []);
   });
 });

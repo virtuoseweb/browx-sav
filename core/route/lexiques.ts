@@ -1,6 +1,7 @@
 // Lexiques versionnés du routage (spec §2.1 et R2, R3, R8). Chaque entrée est un motif replié (voir texte.ts) :
 // un veto bloque, il ne choisit jamais. Version du lexique : 2026-11-06.
 import type { Signal } from './types.ts';
+import { sansNumeroTva } from '../tva.ts';
 import { compilerLexique, type LexiqueBloquant } from './lexique-bloquant.ts';
 import { LEXIQUE_DE } from './lexique-de.ts';
 import { LEXIQUE_EN } from './lexique-en.ts';
@@ -973,6 +974,20 @@ export function numeroTvaEcrit(texteBrut: string): boolean {
   if (!/\b(?:TVA|VAT|INTRACOM\w*|SIRET|SIREN|IVA|UST)\b/.test(t)) return false;
   return /\b(?:[A-Z]{2} ?)?[0-9A-Z]{0,2}\d{8,14}\b/.test(t);
 }
+// FACTURE-1201 (décision n° 20 de Simon, 2026-12-01) : « TVA seule ». Condition POSITIVE, échec fermé (vocabulaireFerme) : une demande d'ajouter le n° de TVA
+// intracommunautaire à la facture d'une commande, rien d'autre. Ni raison sociale, SIRET, adresse, montant, société ni « refaire » ne sont admis : un
+// message qui en porte un mot reste à l'équipe (T93 ou l'exception). Le n° de TVA lui-même est retiré avant le contrôle (core/tva.ts sansNumeroTva) ; les
+// nombres admis sont le n° de commande seul.
+export const VOCABULAIRE_T170 = vocabulaire(`${POLITESSE} que ma mon la le l' de d' du au à en et sur pour je j' j'ai ai voudrais souhaite souhaiterais aimerais
+  ajouter ajoutez ajout rajouter mettre mettez mise jour numéro n° tva intracommunautaire facture commande n° pouvez-vous pourriez-vous pouvez vous
+  hello hi please add my vat number to invoice order thanks thank you for the on can you could
+  hola gracias por favor hallo bitte danke`);
+const SANS_CHAMP_COMMANDE = /^[ \t]*Commande : .*$/gm;
+export function demandeTvaSeule(texteBrut: string, noms: readonly (string | null)[], nombres: ReadonlySet<string>): boolean {
+  const texte = sansNumeroTva(texteBrut.replace(SANS_CHAMP_COMMANDE, ''));
+  return vocabulaireFerme(texte, VOCABULAIRE_T170, noms, nombres);
+}
+
 // Professionnelle (salon, institut, esthéticienne, compte pro) ; jamais « professionnel » seul : c'est le nom de la marque.
 const MOTS_PROFESSIONNEL = ['salon*', 'institut*', 'esthetici*', 'compte pro*', 'prix pro*', 'mon activite', 'ma structure', 'auto entrepreneu*', 'autoentrepreneu*', 'prothesiste*', 'lash artist*', 'brow artist*'];
 // Code promotionnel ; refusé au panier.
