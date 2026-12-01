@@ -40,9 +40,11 @@
 # Relance des réclamations Futurlog (RELANCE-FUTURLOG-1130, décision de Brow.X du 2026-11-30) : fichiers neufs store/migration-0076.test.ts 3 et
 # store/relances-futurlog.test.ts 6 ; store/reglages.test.ts 57 (+1, réglages de relance réservés à l'administration) ; jobs/parcours/futurlog.test.ts 23
 # (+2, relance F8 par le vrai passage, dimanche soir puis quatre jours après) ; store/migration-0043.test.ts 8 (124 codes avec F8) ; MIN_TOTAL 2286 = mesure.
+# Santé par les fiches validées (SANTE-1201, 2026-12-01) : fichier neuf store/connaissance-sante.test.ts 4 ; jobs/ombre-humain.test.ts 139 (mesure, dont
+# réaction, œil et grossesse par le vrai stockage) ; MIN_TOTAL 2292 = mesure sur 137 fichiers.
 set -u
 
-MIN_TOTAL=2286
+MIN_TOTAL=2292
 # Plancher de tests passés PAR FICHIER, un pour chaque fichier trouvé (mesure du 2026-11-16, Postgres.app 18) ; un fichier sans plancher fait échouer le script.
 # Ajouter un fichier sur base = ajouter sa ligne ici (le message d'échec donne le nombre mesuré) et remonter MIN_TOTAL.
 plancher_de() {
@@ -90,7 +92,7 @@ plancher_de() {
     jobs/marketing.test.ts) echo 21 ;;
     application/lib/marketing-contenu-base.spec.ts) echo 9 ;;
     application/lib/desinscription.spec.ts) echo 5 ;;
-    jobs/ombre-humain.test.ts) echo 137 ;;
+    jobs/ombre-humain.test.ts) echo 139 ;;
     jobs/gestes-executeur.test.ts) echo 102 ;;
     jobs/reponse-base-auto.test.ts) echo 9 ;;
     jobs/connaissance-fiches.test.ts) echo 6 ;;
@@ -132,6 +134,7 @@ plancher_de() {
     store/categories.test.ts) echo 22 ;;
     store/chiffres-reglages.test.ts) echo 30 ;;
     store/connaissance-candidates.test.ts) echo 4 ;;
+    store/connaissance-sante.test.ts) echo 4 ;;
     store/consignes.test.ts) echo 8 ;;
     store/conversations.test.ts) echo 32 ;;
     store/conversations-branchement.test.ts) echo 26 ;;

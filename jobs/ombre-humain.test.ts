@@ -37,6 +37,7 @@ import * as s from '../store/schema.ts';
 import { routesOmbre } from '../store/schema-ombre.ts';
 import { CLE_PLAFOND_COUT, enregistrerAppel } from '../store/appels-ia.ts';
 import { creerInformation, depotBase, semerFichesGenerales } from '../store/connaissance.ts';
+import { FICHES_SANTE } from '../core/connaissance-sante.ts';
 import {
   MARQUEUR_OMBRE, REJEU_COMPLET_MARQUE, depsReelles, executerOmbre, faitsRedactionDates, lectureFuturlogUnique, lireOptionsOmbre, stockageOmbre,
 } from './ombre-humain.ts';
@@ -1752,6 +1753,47 @@ describe('route d\'ombre sur Postgres (depsReelles, vrai stockage)', { skip: URL
       assert.deepEqual([s!.route, s!.code_message, s!.route_aujourdhui], ['modele_brow_x', 'BASE', 'exception']);
     } finally {
       await base.sql`truncate appels_ia, reponses_base, connaissance_versions, connaissance_entrees, connaissance_questions restart identity cascade`;
+    }
+  });
+  // SANTE-1201 (décision 16), de bout en bout sur le vrai stockage : une réaction déclarée (famille santé : veto du routeur, exclusion dure `sante`) reçoit le
+  // texte FIXE de la fiche F03, semée par le dépôt ; prudence `reaction` : la simulation porte BASE, urgente, route du jour l'exception. Une question de
+  // grossesse (cas sensible, sans famille santé) reçoit F06, sans urgence ajoutée.
+  it('santé : réaction déclarée, produit dans l’œil et grossesse sur le vrai stockage, fiche santé validée à texte fixe, réaction signalée urgente', async () => {
+    const cas = [
+      { fil: 'sr', texte: 'Bonjour, j’ai fait une réaction allergique après avoir utilisé ce produit, mes paupières sont rouges.', cite: 'réaction allergique après avoir utilisé ce produit', code: 'F03', urgente: true, prudence: 'prudence_reaction' },
+      // Sans aucun mot de santé du routeur (ni R9, ni veto) : l'urgence vient du seul signalement de la fiche réaction.
+      { fil: 'so', texte: 'Bonjour, j’ai reçu du produit dans l’œil pendant la pose, que dois-je faire maintenant ?', cite: 'reçu du produit dans l’œil pendant la pose', code: 'F05', urgente: true, prudence: 'prudence_reaction' },
+      { fil: 'sg', texte: 'Bonjour, puis-je utiliser ce produit pendant ma grossesse ? Merci beaucoup', cite: 'utiliser ce produit pendant ma grossesse', code: 'F06', urgente: false, prudence: 'prudence_non_couvert' },
+    ];
+    for (const c of cas) {
+      await base.sql`truncate appels_ia, reponses_base, connaissance_versions, connaissance_entrees, connaissance_questions restart identity cascade`;
+      await base.sql`delete from parametres where cle in ('ombre_humain_active', 'moteur_actif', 'connaissance_ombre_active', 'redaction_ombre_active')`;
+      try {
+        await semerFichesGenerales(base.db, FICHES_GENERALES);
+        await semerFichesGenerales(base.db, FICHES_SANTE);
+        const f = FICHES_SANTE.find((x) => x.code === c.code)!;
+        const [fiche] = await base.sql`select id from connaissance_entrees where question = ${f.question}`;
+        await decisionReelle(c.fil, `${c.fil}-c1`);
+        await base.sql`insert into parametres (cle, valeur) values ('ombre_humain_active', 'oui'), ('moteur_actif', 'oui'), ('connaissance_ombre_active', 'oui'), ('redaction_ombre_active', 'non')`;
+        const fil: FilGmail = { id: c.fil, messages: [{ ...msg({ id: `${c.fil}-c1`, texte: c.texte, objet: 'Question' }), entetes: { 'message-id': `<${c.fil}-c1@exemple.test>`, 'authentication-results': 'mx.google.com; dmarc=pass (p=NONE) header.from=exemple.test' } }, equipe(`${c.fil}-e1`)] };
+        const src = sourcesFaux({ [c.fil]: fil }, () => ok({ ...nonRecu, intention: 'autre_sav', passages: [c.cite] }));
+        const repondre = (brut: unknown) => ({ stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(brut) }], usage: { input_tokens: 10, output_tokens: 5 } });
+        src.sources.choisirModele = (message, liste) => choisirModele({ messages: { async create() { return repondre({ modele: 'passer_equipe', citations: [c.cite], confiance: 'haute' }); } } }, message, liste, { maxAttempts: 1, sleep: async () => {} });
+        src.sources.clientPieces = { messages: { async create() {
+          return repondre({ couverte: true, fiche: fiche!.id, citations: [c.cite], confiance: 'haute' });
+        }, async countTokens() { return { input_tokens: 0 }; } } };
+        const r = await executerOmbre({ ...depsReelles(base, BOITE, async () => src.sources, () => {}), maintenant: () => MAINTENANT }, CHAINE);
+        assert.equal(r.issue, 'fait', c.code);
+        assert.equal(r.comptes.base_sante_issue_ok, 1, `${c.code} ${JSON.stringify(r.comptes)}`);
+        assert.equal(r.comptes.base_sante_signalee, c.urgente ? 1 : undefined, c.code);
+        const lignes = await base.sql`select chemin, issue, simulee, entrees, gabarit, regles from reponses_base`;
+        assert.deepEqual(lignes.map((l) => [l.chemin, l.issue, l.simulee, l.regles]), [['ombre', 'ok', true, ['fiche_sante', c.prudence]]], c.code);
+        assert.equal(lignes[0]!.gabarit, `Bonjour {prenom},\n\n${f.reponse}`, c.code);
+        const sims = await base.sql`select route, code_message, route_aujourdhui, urgente from simulations where fil_id = ${c.fil}`;
+        assert.deepEqual(sims.map((x) => [x.route, x.code_message, x.route_aujourdhui, x.urgente]), [['modele_brow_x', 'BASE', 'exception', c.urgente]], c.code);
+      } finally {
+        await base.sql`truncate appels_ia, reponses_base, connaissance_versions, connaissance_entrees, connaissance_questions restart identity cascade`;
+      }
     }
   });
   // Voie C, de bout en bout sur le vrai stockage (depsReelles : réglage absent = rédaction active en ombre, vraies tables 0062, vrai traiterRedaction,

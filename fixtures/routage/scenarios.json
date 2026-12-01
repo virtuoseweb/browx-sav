@@ -4969,5 +4969,87 @@
   "route_attendue": "exception",
   "regle": "R11 a",
   "motif": "fil_humain"
+ },
+ {
+  "id": "r199",
+  "titre": "Question d'allergie (antécédent de réaction à une teinture) : exception du jour, fiche santé F02 en ombre",
+  "origine": "sante1201",
+  "canal": "email",
+  "categorie_formulaire": null,
+  "message": "Bonjour, je suis allergique à une teinture capillaire, puis-je teindre mes sourcils avec vos produits ? Merci",
+  "donnees": {
+   "commandeTrouvee": false,
+   "autresCommandes": [],
+   "numeroPresent": false
+  },
+  "route_attendue": "exception",
+  "regle": "§3.1",
+  "urgente": true,
+  "motif": "intention_autre_sav_sans_flux"
+ },
+ {
+  "id": "r200",
+  "titre": "Question de péremption (produit reçu périmé) : route du jour inchangée, fiche santé F13 en ombre",
+  "origine": "sante1201",
+  "canal": "email",
+  "categorie_formulaire": null,
+  "message": "Bonjour, j'ai reçu un produit dont la date de péremption est dépassée, que dois-je faire ? Merci",
+  "donnees": {
+   "commandeTrouvee": false,
+   "autresCommandes": [],
+   "numeroPresent": false
+  },
+  "route_attendue": "exception",
+  "regle": "§3.1",
+  "motif": "intention_autre_sav_sans_flux"
+ },
+ {
+  "id": "r201",
+  "titre": "Réaction déclarée après usage : exception urgente, fiche santé F03 en ombre, dossier signalé",
+  "origine": "sante1201",
+  "canal": "email",
+  "categorie_formulaire": null,
+  "message": "Bonjour, j'ai fait une réaction allergique après avoir utilisé votre colle, mes paupières sont rouges et gonflées. Que dois-je faire ?",
+  "donnees": {
+   "commandeTrouvee": false,
+   "autresCommandes": [],
+   "numeroPresent": false
+  },
+  "route_attendue": "exception",
+  "regle": "§3.1",
+  "urgente": true,
+  "motif": "intention_autre_sav_sans_flux"
+ },
+ {
+  "id": "r202",
+  "titre": "Question de grossesse : route du jour inchangée, fiche santé F06 (non couvert) en ombre",
+  "origine": "sante1201",
+  "canal": "email",
+  "categorie_formulaire": null,
+  "message": "Bonjour, puis-je utiliser le gel de rehaussement de cils pendant ma grossesse ? Merci",
+  "donnees": {
+   "commandeTrouvee": false,
+   "autresCommandes": [],
+   "numeroPresent": false
+  },
+  "route_attendue": "exception",
+  "regle": "§3.1",
+  "motif": "intention_autre_sav_sans_flux"
+ },
+ {
+  "id": "r203",
+  "titre": "Question de santé sans fiche (chimiothérapie) : reste à l'équipe",
+  "origine": "sante1201",
+  "canal": "email",
+  "categorie_formulaire": null,
+  "message": "Bonjour, puis-je faire un rehaussement de cils à une cliente qui suit une chimiothérapie ? Merci",
+  "donnees": {
+   "commandeTrouvee": false,
+   "autresCommandes": [],
+   "numeroPresent": false
+  },
+  "route_attendue": "exception",
+  "regle": "§3.1",
+  "motif": "intention_autre_sav_sans_flux"
  }
 ]

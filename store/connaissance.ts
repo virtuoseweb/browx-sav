@@ -20,6 +20,7 @@ import type { PositionGeste } from './connaissance-reglages.ts';
 import { CLES_PLAFONDS_BASE, plafondBaseDeValeur } from '../core/gestes-positions.ts';
 import type { CandidateBase, DepotBase } from '../core/connaissance-reponse.ts';
 import type { FicheGenerale } from '../core/connaissance-generales.ts';
+import { EMPREINTES_SANTE, EMPREINTES_SANTE_ACTIVES, ficheSanteValidee } from '../core/connaissance-sante.ts';
 import type { UsageClassifieur } from '../core/classifieurs.ts';
 import { requetePlanifierEnvoi, violationUnique } from './db.ts';
 import type { Db, LigneEnvoi } from './db.ts';
@@ -29,6 +30,8 @@ import { PREFIXES_EXECUTEUR } from './tableau.ts';
 
 export const CLE_BASE_PAR_PASSAGE = 'reponse_base_max_par_passage';
 export const CLE_BASE_PAR_JOUR = 'reponse_base_max_par_jour';
+// Fiches santé montrées au plus à l'IA du chemin santé (18 semées, dont 15 actives).
+export const FICHES_SANTE_MAX = 20;
 
 export type Information = typeof connaissanceEntrees.$inferSelect;
 export type VersionInformation = typeof connaissanceVersions.$inferSelect;
@@ -168,6 +171,9 @@ export interface DemandeCandidates { mots: readonly string[]; produitIds: readon
 
 const admissibleCandidate = (jeu: JeuReponse, ombre = false): SQL => and(
   eq(connaissanceEntrees.sensible, false),
+  // Fiche santé semée (SANTE-1201, core/connaissance-sante.ts) : jamais candidate du chemin ordinaire, même non sensible ; elle ne répond que par son texte
+  // fixe, au chemin santé (candidatesSante).
+  notInArray(connaissanceEntrees.empreinte, [...EMPREINTES_SANTE]),
   sql`${connaissanceEntrees.etat} <> 'ecartee'`,
   isNull(connaissanceEntrees.produitRetireLe),
   // Fiche non publiée sur la boutique en ligne : visible, jamais candidate (décision 14).
@@ -179,6 +185,21 @@ const admissibleCandidate = (jeu: JeuReponse, ombre = false): SQL => and(
       ? sql`(${connaissanceEntrees.etat} = 'verifiee' or (${connaissanceEntrees.etat} = 'proposee' and ${connaissanceEntrees.origine} = 'fiche_shopify' and not ${connaissanceEntrees.modifieeParEquipe} and ${connaissanceEntrees.ficheChangeeLe} is null) or (${connaissanceEntrees.etat} = 'proposee' and ${connaissanceEntrees.origine} = 'equipe'))`
       : sql`(${connaissanceEntrees.etat} = 'verifiee' or (${connaissanceEntrees.etat} = 'proposee' and ${connaissanceEntrees.origine} = 'fiche_shopify' and not ${connaissanceEntrees.modifieeParEquipe} and ${connaissanceEntrees.ficheChangeeLe} is null))`,
 )!;
+
+// Chemin santé (SANTE-1201, décision 16) : les seules fiches santé VALIDÉES (core/connaissance-sante.ts ficheSanteValidee : semées par le dépôt, origine
+// `equipe`, écrites par le service, jamais modifiées par l'équipe, empreinte d'une fiche active), `sensible` ignoré pour elles seules ; mêmes règles
+// d'état que `candidates` pour le jeu (`ombre` : « À vérifier » comprises). Une fiche Shopify, une recherche web ou un texte de l'équipe n'y entrent jamais.
+export async function candidatesSante(db: Pick<Db, 'select'>, d: { jeu: JeuReponse; ombre?: boolean }): Promise<Information[]> {
+  const actives = [...EMPREINTES_SANTE_ACTIVES.keys()];
+  if (actives.length === 0) return [];
+  const etat = d.jeu === 'auto' ? eq(connaissanceEntrees.etat, 'verifiee')
+    : d.ombre === true ? inArray(connaissanceEntrees.etat, ['verifiee', 'proposee']) : eq(connaissanceEntrees.etat, 'verifiee');
+  const l = await db.select().from(connaissanceEntrees).where(and(
+    eq(connaissanceEntrees.origine, 'equipe'), eq(connaissanceEntrees.creePar, AUTEUR_SERVICE), eq(connaissanceEntrees.modifieeParEquipe, false),
+    isNull(connaissanceEntrees.produitId), isNull(connaissanceEntrees.produitRetireLe), inArray(connaissanceEntrees.empreinte, actives), etat,
+  )).orderBy(connaissanceEntrees.id).limit(FICHES_SANTE_MAX);
+  return l.filter(ficheSanteValidee);
+}
 
 // Parmi ces ids, ceux qui sont encore candidats pour ce jeu (même règle que `candidates`) : relecture d'une réponse déjà prête (lot K6).
 export async function candidatesParIds(db: Pick<Db, 'select'>, ids: readonly number[], jeu: JeuReponse): Promise<number[]> {
@@ -315,6 +336,8 @@ export async function creerInformation(db: Db, n: NouvelleInformation): Promise<
 // calculé), origine `equipe`, auteur `service`, donc « À vérifier ». Idempotent : une fiche dont la question existe déjà en origine `equipe`, dans
 // n'importe quel état (vérifiée, modifiée, écartée par l'équipe), n'est jamais recréée ni réécrite. Écrit seulement connaissance_entrees et
 // connaissance_versions ; aucun appel externe. Lancé par jobs/connaissance-generales.ts.
+// Fiches santé (SANTE-1201) : même semis, même idempotence (core/connaissance-sante.ts FICHES_SANTE passées par jobs/connaissance-generales.ts) ; une
+// fiche santé n'est « validée » que tant que son empreinte reste celle du dépôt (ficheSanteValidee).
 export async function semerFichesGenerales(db: Db, fiches: readonly FicheGenerale[]): Promise<{ creees: number; existantes: number }> {
   let creees = 0;
   let existantes = 0;
@@ -670,6 +693,7 @@ export function depotBase(db: Db, enregistrerAppel: (usage: UsageClassifieur) =>
     candidates: async (d) => (await candidates(db, d)).map((e) => ({
       ...candidateDe(e), ...(d.ombre === true && e.etat === 'proposee' && e.origine === 'equipe' ? { proposee: true } : {}), ...(e.generale === true ? { generale: true } : {}),
     })),
+    candidatesSante: async (d) => (await candidatesSante(db, d)).map(candidateDe),
     noterQuestion: (q) => noterQuestion(db, q),
     ecrire: (l) => ecrireReponseBase(db, l),
     enregistrerAppel,

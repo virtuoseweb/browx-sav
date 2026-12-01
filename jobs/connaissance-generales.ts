@@ -1,10 +1,11 @@
-// Semis des fiches générales de la base de connaissance (2026-11-24, core/connaissance-generales.ts) : facture, modification de commande, colis non
+// Semis des fiches générales de la base de connaissance (2026-11-24, core/connaissance-generales.ts) et des fiches santé (SANTE-1201, core/connaissance-sante.ts) : facture, modification de commande, colis non
 // retiré, livraison avant achat, usage, formation, professionnel et partenariat, code de bienvenue. Aucune IA, aucun appel externe, coût 0 $.
 // Job CLI hors du passage, lancé à la main (base de production après accord, ou branche jetable du rejeu complet avant `jobs/ombre-humain.ts
 // --rejeu-complet`) : `node --env-file=<env> jobs/connaissance-generales.ts` (à blanc : compte seulement) puis `... --appliquer`. Idempotent : une
 // fiche déjà présente (même question, origine équipe, tout état) n'est jamais recréée ni réécrite. Les fiches naissent « À vérifier » ; l'ombre les lit
 // (store/connaissance.ts, drapeau `ombre`), jamais le passage ni l'application avant leur vérification par une personne.
 import { FICHES_GENERALES } from '../core/connaissance-generales.ts';
+import { FICHES_SANTE, FICHES_SANTE_INACTIVES } from '../core/connaissance-sante.ts';
 import { semerFichesGenerales } from '../store/connaissance.ts';
 import { erreurCourte, exigerTables, lireInterrupteur, ouvrir } from '../store/db.ts';
 
@@ -19,11 +20,14 @@ export async function main(argv: string[], env: Record<string, string | undefine
       return 0;
     }
     if (!appliquer) {
-      journal(`à blanc : ${FICHES_GENERALES.length} fiches générales prêtes ; relancer avec --appliquer pour les écrire « À vérifier »`);
+      journal(`à blanc : ${FICHES_GENERALES.length} fiches générales et ${FICHES_SANTE.length} fiches santé prêtes (inactives, valeur à renseigner : ${FICHES_SANTE_INACTIVES.join(', ')}) ; relancer avec --appliquer pour les écrire « À vérifier »`);
       return 0;
     }
     const r = await semerFichesGenerales(base.db, FICHES_GENERALES);
     journal(`fiches générales : ${r.creees} créées « À vérifier », ${r.existantes} déjà présentes (jamais réécrites)`);
+    // Fiches santé (SANTE-1201, décision 16) : même semis ; validées par leur empreinte (core/connaissance-sante.ts), inactives tant qu'un marqueur reste.
+    const s = await semerFichesGenerales(base.db, FICHES_SANTE);
+    journal(`fiches santé : ${s.creees} créées « À vérifier », ${s.existantes} déjà présentes (jamais réécrites) ; inactives : ${FICHES_SANTE_INACTIVES.join(', ')}`);
     return 0;
   } finally {
     await base.fermer();

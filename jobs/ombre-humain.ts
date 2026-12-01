@@ -60,7 +60,7 @@ import type { FilGmail, MessageGmail } from '../connectors/gmail.ts';
 import { analyserFil, etatApresRang, etatSimuleLu, faitsNonDates, numerosCites } from './entree.ts';
 import { sourcesALaDate } from './rejeu-fil.ts';
 import type { CodeMasque } from '../core/faits-a-la-date.ts';
-import { exclusionDure } from '../core/exclusions-dures.ts';
+import { exclusionDure, filHumain } from '../core/exclusions-dures.ts';
 import { accuseSeulOmbre } from '../core/signalement.ts';
 import type { FaitsEcheanceSimulee } from './entree.ts';
 import type { EtatSimule, PaireObservation } from './entree.ts';
@@ -697,12 +697,15 @@ async function executerOmbreVerrouillee(d: DepsOmbre, o: OptionsResolues, sortie
                 admissibilite: {
                   chemin: 'ombre', codeMessage: c.sortie.codeMessage ?? null, motif: c.sortie.motif, urgente: c.sortie.urgente,
                   etape: c.sortie.diagnostic.etape ?? null, reprise: c.sortie.diagnostic.reprise !== undefined, texte, dure,
+                  // SANTE-1201 : un fil repris par l'équipe ferme le chemin santé (décision 22), même en ombre.
+                  ...(c.entree === undefined ? {} : { filHumain: filHumain(c.entree) }),
                 },
                 simulation: { filId: c.filId, rang: rang.rang, versionOmbre },
               }, compteurDeBase, compterBase);
               const repondu = issue.etat === 'ecrit' && issue.issue === 'ok';
               if (repondu) baseRepondue.add(c.filId);
-              return repondu;
+              // Fiche santé de prudence `reaction` (SANTE-1201) : la réponse part ET le dossier est signalé à l'équipe (jobs/passage.ts : urgence, route du jour).
+              return repondu && issue.prudence === 'reaction' ? 'signaler' : repondu;
             },
           }),
           ...(compteurDeRedaction === null || clientBase === undefined ? {} : {

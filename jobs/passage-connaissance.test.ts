@@ -98,6 +98,21 @@ describe('passage : point d\'appel de la base de connaissance', () => {
     assert.equal(sans.bilan.comptes.base_en_echec, undefined);
   });
 
+  it('SANTE-1201 : `signaler` (fiche santé de prudence `reaction`) rend la décision urgente, route du jour l\'exception, sans changer route, code ni étape ; `true` ne change rien', async () => {
+    const sans = await lancer();
+    assert.equal(sans.d.sortie.urgente, false);
+    const vrai = await lancer(async () => true);
+    assert.equal(vue(vrai.d.sortie), vue(sans.d.sortie));
+    assert.equal(vrai.bilan.comptes.preseance_base, 1);
+    const signale = await lancer(async () => 'signaler');
+    assert.equal(signale.d.sortie.urgente, true);
+    assert.equal(signale.d.sortie.routeAujourdhui, 'exception');
+    assert.deepEqual([signale.d.sortie.route, signale.d.sortie.codeMessage, signale.d.sortie.motif, signale.d.sortie.diagnostic.etape],
+      [sans.d.sortie.route, sans.d.sortie.codeMessage, sans.d.sortie.motif, sans.d.sortie.diagnostic.etape]);
+    assert.equal(signale.bilan.comptes.base_sante_signalee, 1);
+    assert.equal(signale.bilan.comptes.preseance_base, 1);
+  });
+
   it('main ne passe jamais le point d\'appel ; seul jobs/ombre-humain.ts le pose', () => {
     const source = readFileSync(new URL('./passage.ts', import.meta.url), 'utf8');
     const corpsMain = source.slice(source.indexOf('async function main('));
