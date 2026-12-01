@@ -7,6 +7,8 @@ import {
 } from 'drizzle-orm/pg-core';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import type { CodeAction, CodeMessage, EtatFil, Route } from '../core/route/types.ts';
+import { CODES_MODELE_RELANCE, STATUTS_RELANCE } from '../core/relance-futurlog.ts';
+import type { CodeRelance, StatutRelance } from '../core/relance-futurlog.ts';
 
 const instant = (nom: string) => timestamp(nom, { withTimezone: true, mode: 'date' });
 
@@ -356,6 +358,32 @@ export const tickets = pgTable('tickets', {
   check('tickets_statut', sql`${t.statut} in (${liste(STATUTS_TICKET)})`),
   check('tickets_code_action', sql`${t.codeAction} in (${liste(CODES_TICKET)})`),
   check('tickets_detail_court', sql`char_length(${t.detail}) <= 200`),
+]);
+
+// Migration 0076 : relances des tickets F1, F2 et F3 (ReplySupportRequest, modèles F8, F4, F5), décision de Brow.X du 2026-11-30 qui remplace H10 c
+// (core/relance-futurlog.ts, jobs/actions.ts relancerFuturlog). Une ligne par relance, écrite AVANT l'appel (`prevu`), issue après (`envoyee`, `ambigu`
+// jamais rejouée, `echec` refus sûr). `simulee` : piste d'ombre (aucun appel), rangs à part : une simulation ne prend jamais le rang d'une relance réelle.
+// Clé d'unicité (ticket, piste, rang) : jamais deux relances du même rang. Aucun texte : code du modèle, empreinte de son contenu, LogId de Futurlog.
+export const relancesFuturlog = pgTable('relances_futurlog', {
+  id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
+  ticketId: integer('ticket_id').notNull().references(() => tickets.id),
+  rang: integer('rang').notNull(),
+  simulee: boolean('simulee').notNull(),
+  passageId: integer('passage_id').notNull().references(() => passages.id),
+  codeModele: text('code_modele').$type<CodeRelance>().notNull(),
+  statut: text('statut').$type<StatutRelance>().notNull(),
+  detail: text('detail'),
+  logId: text('log_id'),
+  modeleEmpreinte: text('modele_empreinte'),
+  creeLe: instant('cree_le').notNull().defaultNow(), // instant de l'exécuteur (horloge), date de la relance
+  resultatLe: instant('resultat_le'),
+}, (t) => [
+  unique('relances_futurlog_rang').on(t.ticketId, t.simulee, t.rang),
+  check('relances_futurlog_rang_positif', sql`${t.rang} >= 1`),
+  check('relances_futurlog_statut', sql`${t.statut} in (${liste(STATUTS_RELANCE)})`),
+  check('relances_futurlog_piste', sql`${t.simulee} = (${t.statut} = 'simulee')`),
+  check('relances_futurlog_code', sql`${t.codeModele} in (${liste(CODES_MODELE_RELANCE)})`),
+  check('relances_futurlog_detail_court', sql`char_length(${t.detail}) <= 200`),
 ]);
 
 // --- Alertes (docs/application.md phase 4, docs/routage.md §8.3, §8.4, R15 d) ---

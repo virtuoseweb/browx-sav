@@ -95,6 +95,8 @@ const MOTIFS_EXECUTEUR_EQUIPE = [
   'geste_ticket_ouvert_suite_a_faire', 'ticket_ouvert_email_a_faire', 'planification_en_echec', 'planification_interrompue', 'envoi_non_planifie_rendu', 'envoi_non_planifie_a_personnaliser', 'envoi_non_replanifie',
   'envoi_refuse_brouillon_ferme', 'envoi_annule_fil_repris', 'envoi_annule_reponse_reclamation_coupee', 'envoi_annule_reponse_reclamation_non_validee', 'envoi_annule_reclamation_mail_futurlog_recu', 'envoi_annule_reclamation_close',
   'envoi_annule_reclamation_deja_repondue', 'fiche_produit_endommage_impossible',
+  // Relances Futurlog (2026-11-30, exceptionRelance de jobs/actions.ts).
+  'relance_futurlog_ambigue', 'relance_futurlog_refusee', 'relance_futurlog_sans_reponse', 'relance_futurlog_rendu_impossible',
 ];
 
 // Relevé de TOUS les motifs que jobs/actions.ts peut écrire (V4-MOTIFS-EQUIPE-RESTE) : littéraux, listes fermées tirées de leur source, familles ouvertes (préfixe).
@@ -168,6 +170,12 @@ function motifsEmis(): { motifs: string[]; inconnus: string[] } {
   }
   for (const m of SOURCE_ACTIONS.matchAll(/exceptionFiche\(\w+, '([a-z_]+)'/g)) motifs.add(`remboursement_${m[1]}`);
   for (const m of SOURCE_ACTIONS.matchAll(/\{ motif: '([a-z0-9_]+)' \}/g)) motifs.add(m[1]!);
+  // Relances Futurlog (2026-11-30) : exceptionRelance(ticket, clé, motif littéral ou ternaire de littéraux, urgente).
+  for (const m of SOURCE_ACTIONS.matchAll(/exceptionRelance\(([^;]*?), (true|false|!sur)\)/g)) {
+    const l = litteraux(m[1]!).filter((x) => x.startsWith('relance_futurlog_'));
+    if (l.length === 0 && !m[1]!.includes('motif: string')) inconnus.push(`exceptionRelance (${m[1]})`);
+    for (const x of l) motifs.add(x);
+  }
   // Motifs de gestes et de remboursement listés par libelles.ts (un par clé de MOTIFS_ECRITURE) : leurs gabarits (`fiche_${conflit}`, `renvoi_main_non_conforme_${ecart}`, motif variable) n'ont pas de liste dans la source.
   for (const m of MOTIFS_EXECUTEUR) motifs.add(m);
   return { motifs: [...motifs], inconnus };

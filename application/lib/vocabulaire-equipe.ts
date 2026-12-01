@@ -518,6 +518,11 @@ export const MOTIFS_EQUIPE: Record<string, string> = {
   geste_renvoi_manque_sans_dossier: 'Article manquant prouvé, demande introuvable : à vous de répondre à la cliente',
   geste_renvoi_manque_deja_ouvert: 'Article manquant prouvé, une action est déjà ouverte : à vous de répondre à la cliente',
   geste_trop_tard: 'Trop tard chez Futurlog : à vous de répondre à la cliente',
+  // Relances Futurlog (décision de Brow.X du 2026-11-30) : la relance ne repart plus, l'équipe regarde.
+  relance_futurlog_ambigue: 'Une relance à Futurlog n’a peut-être pas abouti : vérifiez dans MyFuturLog',
+  relance_futurlog_refusee: 'Futurlog a refusé la relance : à vous de relancer à la main',
+  relance_futurlog_sans_reponse: 'Futurlog n’a pas répondu malgré les relances : à vous de voir',
+  relance_futurlog_rendu_impossible: 'La relance à Futurlog n’a pas pu être préparée : à vous de relancer',
   geste_colis_parti: 'Le colis est parti avant la réponse : à vous',
   geste_renvoi_non_transmis: 'Renvoi pas expédié par Futurlog : voir MyFuturLog',
   geste_ordercancel_echec: 'L’annulation dans Shopify n’a pas abouti : à vous',
@@ -777,7 +782,8 @@ export const ATTENTES_CONVERSATION = {
   definition: (filtre: boolean) => (filtre
     ? '« Réponse de la cliente » compte les demandes listées ci-dessous : vous lui avez répondu et elle n’a pas récrit. Le même nombre que l’onglet, sous le même filtre.'
     : '« Réponse de la cliente » compte les demandes listées ci-dessous : vous lui avez répondu et elle n’a pas récrit. Le même nombre que l’onglet et le Journal du jour.'),
-  aide: 'Futurlog répond toujours : ces demandes restent ici, sans relance, jusqu’à sa réponse. Le service ne relance pas encore les clientes : à vous de relancer une cliente sans réponse.',
+  // Décision de Brow.X du 2026-11-30 (remplace H10 c) : le service relance Futurlog tous les 4 jours sans réponse ; le détail est sur la page de la demande.
+  aide: 'Sans réponse de Futurlog, le service relance la réclamation tous les 4 jours : ces demandes restent ici jusqu’à sa réponse. Le service ne relance pas encore les clientes : à vous de relancer une cliente sans réponse.',
   nomEnCours: 'Recherche du nom',
   illisible: 'Les attentes du service n’ont pas pu être lues.',
   type: { cliente: 'Réponse de la cliente', futurlog: 'Réponse de Futurlog', equipe: 'Un geste de votre équipe', evenement: 'Un événement à venir' },
@@ -967,6 +973,27 @@ export const DEMANDE = {
   // Corrections de la vague 6 : réponse de Futurlog déjà prise en compte par le service (constat lu : renvoi préparé, adresse constatée), aucune autre à lire.
   reponsesFuturlogTraitees: (n: number) => (n === 1 ? 'Futurlog a répondu et le service a pris sa réponse en compte. Elle reste lisible dans Gmail.' : `Futurlog a répondu ${n} fois et le service a pris ses réponses en compte. Elles restent lisibles dans Gmail.`),
   reclamationSansReponse: 'Futurlog n’a pas encore répondu. Si c’est réglé autrement (colis livré, par exemple), vous pouvez le dire ici.',
+  // Relances de la réclamation (décision de Brow.X du 2026-11-30 : « relance tous les 4 jours, autant de fois que nécessaire »), jours déjà mis en mots
+  // (lib/demandes.ts jour). `simulees` : le service est en simulation, rien n'est parti chez Futurlog. `arret` : core/relance-futurlog.ts MotifSansRelance.
+  relancesFuturlog: (r: { reelles: number; simulees: number; derniere: string | null; prochaine: string | null; arret: string | null }) => {
+    const fois = (n: number) => (n === 1 ? 'une fois' : `${n} fois`);
+    const faites = r.reelles > 0
+      ? `Relancée ${fois(r.reelles)}, dernière relance le ${r.derniere ?? '?'}`
+      : r.simulees > 0 ? `En simulation, elle aurait été relancée ${fois(r.simulees)}, dernière le ${r.derniere ?? '?'} (rien n’est parti chez Futurlog)` : 'Pas encore relancée';
+    if (r.prochaine !== null) return `${faites}, prochaine le ${r.prochaine}.`;
+    const pourquoi: Record<string, string> = {
+      coupee: 'les relances sont coupées dans les réglages',
+      plafond: 'le service s’arrête là, sans réponse de Futurlog : à vous de voir',
+      relance_ambigue: 'une relance n’a peut-être pas abouti : vérifiez dans MyFuturLog',
+      relance_refusee: 'Futurlog a refusé une relance : vérifiez dans MyFuturLog',
+      repondu: 'Futurlog a répondu',
+      gele: 'la demande est suivie par l’équipe',
+      dossier_clos: 'la demande est close',
+      reglee: 'la réclamation est réglée',
+    };
+    const raison = r.arret === null ? undefined : pourquoi[r.arret];
+    return raison === undefined ? `${faites}.` : `${faites}. Aucune autre relance prévue : ${raison}.`;
+  },
   caseReclamationReglee: 'J’ai lu la réponse de Futurlog et la demande est réglée',
   boutonReclamationReglee: 'Réclamation réglée',
   reclamationReglee: 'Réclamation réglée : elle ne compte plus comme ouverte, c’est noté au journal. La demande se fermera 30 jours après ce clic sans nouveau message. Rien n’est envoyé à Futurlog ni à la cliente.',

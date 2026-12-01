@@ -42,8 +42,9 @@ export const CARTE = {
   variableInconnue: 'information du message',
   modeleIllisible: 'Le texte de ce modèle n’a pas pu être lu.',
   // Étapes qu'on ne simule pas : dites, jamais inventées (lot L3).
-  // H10 c : aucune relance de Futurlog à échéance ; la réclamation reste en attente, suivie avec son ancienneté ; aucun bouton ne relance Futurlog aujourd'hui (suite RELANCE-FUTURLOG-EQUIPE).
-  relance: 'Aucune relance planifiée : Futurlog répond toujours. La réclamation reste en attente, suivie avec son ancienneté ; si besoin, une personne de l’équipe relance Futurlog elle-même.',
+  // Décision de Brow.X du 2026-11-30 (remplace H10 c) : sans réponse de Futurlog, le service relance la réclamation tous les 4 jours (délai réglable),
+  // autant de fois que nécessaire jusqu'au plafond ; aucune date n'est promise à la cliente, aucun bouton ne relance (core/relance-futurlog.ts).
+  relance: 'Relance de Futurlog par le service : tant que Futurlog ne répond pas, la réclamation est relancée tous les 4 jours (délai réglé par l’administration). Après le nombre de relances fixé, elle revient à l’équipe.',
   nonSimuleFuturlog: 'Non simulé : la réponse de Futurlog.',
   nonSimuleSolution: 'Non simulé : la solution finale (remboursement, échange ou renvoi). Elle est décidée par votre équipe.',
   // Ce qui manque pour que le service réponde seul (carte d'une demande qu'il vous aurait laissée) et sa réponse écrite à la demande.

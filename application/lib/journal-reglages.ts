@@ -28,6 +28,12 @@ export const LIBELLE_RELECTURE_VALEURS = 'Relecture des sources des valeurs prop
 export const LIBELLE_JUGE = 'Juge de l’ombre';
 // Relevé des tickets Futurlog au portail MyFuturLog (interrupteur `portail_futurlog_actif`, administration seule dans les deux sens).
 export const LIBELLE_PORTAIL_FUTURLOG = 'Lecture des tickets Futurlog sur le portail MyFuturLog';
+// Relances des réclamations Futurlog (décision de Brow.X du 2026-11-30) : interrupteur, délai et plafond, administration seule dans les deux sens.
+export const LIBELLES_RELANCE_FUTURLOG: Record<string, string> = {
+  relance_futurlog_active: 'Relances des réclamations Futurlog',
+  delai_relance_futurlog_jours: 'Délai entre deux relances de Futurlog',
+  relance_futurlog_max: 'Relances de Futurlog au plus, sans réponse',
+};
 // H12 b, lot F : position de chaque action préparée (store/reglages.ts CLES_GESTES), en clair dans le journal et sur les cartes de la page.
 // H13 : libellés neutres (la position peut être « automatique ») ; remboursement, plafonds, preuves du premier appel et disjoncteur des actions.
 export const LIBELLES_GESTES: Record<string, string> = {
@@ -100,6 +106,7 @@ export function libelleCleJournal(cle: string): string | null {
   if (Object.hasOwn(LIBELLES_MARKETING, cle)) return LIBELLES_MARKETING[cle]!;
   if (cle === CLE_JOURNAL_MARKETING) return 'Campagne marketing';
   if (cle === CLE_JOURNAL_CHECKLIST) return 'Checklist du contenu marketing';
+  if (Object.hasOwn(LIBELLES_RELANCE_FUTURLOG, cle)) return LIBELLES_RELANCE_FUTURLOG[cle]!;
   if (Object.hasOwn(LIBELLES_CONNAISSANCE, cle)) return LIBELLES_CONNAISSANCE[cle]!;
   if (Object.hasOwn(LIBELLES_CONVERSATION, cle)) return LIBELLES_CONVERSATION[cle]!;
   if (Object.hasOwn(LIBELLES_RECLAMATION, cle)) return LIBELLES_RECLAMATION[cle]!;
@@ -202,6 +209,9 @@ function valeur(cle: string, v: string): string {
   if (cle === 'valeurs_relecture_active') return v === 'oui' ? 'ouverte' : v === 'non' ? 'coupée' : v;
   if (cle === 'juge_actif') return v === 'oui' ? 'ouvert' : v === 'non' ? 'coupé' : v;
   if (cle === 'portail_futurlog_actif') return v === 'oui' ? 'ouverte' : v === 'non' ? 'coupée' : v;
+  if (cle === 'relance_futurlog_active') return v === 'oui' ? 'ouvertes' : v === 'non' ? 'coupées' : v;
+  if (cle === 'delai_relance_futurlog_jours') return /^\d+$/.test(v) ? `${v} jour${v === '1' ? '' : 's'}` : v;
+  if (cle === 'relance_futurlog_max') return /^\d+$/.test(v) ? `${v} relance${v === '1' ? '' : 's'}` : v;
   if (cle === 'manque_prouve_par_lignes' || cle === 'renvoi_sur_manque_lignes' || cle === 'constat_lu_futurlog') return v === 'oui' ? 'ouvert' : v === 'non' ? 'coupé' : v;
   if (cle === 'echeances_actives') return v === 'oui' ? 'ouvertes' : v === 'non' ? 'coupées' : v;
   if (cle === 'connaissance_fiches_actives' || cle === 'connaissance_recherche_active' || cle === 'connaissance_ombre_active' || cle === 'connaissance_boite_active') return v === 'oui' ? 'ouverte' : v === 'non' ? 'coupée' : v;

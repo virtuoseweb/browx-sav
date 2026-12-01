@@ -177,18 +177,20 @@ ticket d'une réclamation « erreur de préparation » sur la même commande (`f
 
 ## 7. Suivi après la réclamation et clôture
 
-**Décision H10 c (2026-11-17)** : aucune relance ni échéance vers Futurlog ; rien n'est planifié à la création du ticket. Le service attend et suit :
+**Décision de Brow.X du 2026-11-30 (remplace H10 c)** : « Il suit la procédure et renvoie des tickets à Futurlog : relance tous les 4 jours, autant de fois que nécessaire. » Sans réponse de Futurlog, le service relance le ticket F1 par le modèle F8
+(`templates/futurlog-ticket-reclamation-relance.md`) tous les 4 jours calendaires (réglable), au plus 10 fois depuis la dernière réponse, puis la réclamation revient
+à l'équipe ; jamais le samedi, ni sur un fil repris, ni quand la réponse de Futurlog n'a pas pu être lue ; en ombre, simulée (`docs/decisions-delegation.md`). Entre deux relances, le service suit :
 la demande reste « En attente de Futurlog » (Journal du jour, rapport quotidien, avec son ancienneté) et n'est jamais close par l'inactivité tant
 qu'une réclamation est ouverte (G13 : notée dans la conversation, ou ticket `cree` (ou d'issue inconnue, `prevu` ou `ambigu`, qu'aucun geste ne lève aujourd'hui) dont le dernier mail Futurlog de SON numéro n'est pas un « resolue » reçu après lui ;
-`ATTENTE-FUTURLOG-TICKET-CLOTURE`, décidée le 2026-11-19). Une relance `ReplySupportRequest` part seulement à la demande d'une personne de l'équipe (aucun bouton aujourd'hui, suite `RELANCE-FUTURLOG-EQUIPE`).
+`ATTENTE-FUTURLOG-TICKET-CLOTURE`, décidée le 2026-11-19). La page de la demande dit « relancée N fois, dernière relance le …, prochaine le … ».
 Signaux : réponse de Futurlog lue dans Gmail (ou, à défaut, uniquement l'état du suivi) et nouvelle lecture de `GetShipments`. Le tableau ci-dessous
-est la cible d'origine ; sa ligne « relancer Futurlog » est remplacée par H10 c.
+est la cible d'origine ; sa ligne « relancer Futurlog » est remplacée par la relance tous les 4 jours (2026-11-30).
 
 | Résultat | Action automatique |
 | --- | --- |
 | Livré | e-mail client avec la date de livraison ; demande de confirmation de réception |
 | En transit | e-mail de statut factuel ; nouvelle relance planifiée |
-| Pas de mouvement ni de réponse | attente suivie, aucune relance à échéance (H10 c) ; relance seulement par une personne de l'équipe ; humain (une perte n'existe que confirmée officiellement par Futurlog) |
+| Pas de mouvement ni de réponse | relance F8 tous les 4 jours sans réponse (2026-11-30), puis l'équipe après le plafond ; humain (une perte n'existe que confirmée officiellement par Futurlog) |
 | Perdu | Futurlog confirme officiellement la perte : cas humain (file d'exceptions), aucun modèle fourni ; voir la politique ci-dessous |
 
 **Politique « perdu » (Brow.X, 2026-11-10)** : quand Futurlog confirme officiellement la perte, l'équipe contacte la cliente et lui propose
@@ -226,7 +228,7 @@ L'autonomie se gagne par une mesure, pas par une relecture humaine de chaque act
 | 0. Rejeu et ombre | rejeu sur des e-mails passés anonymisés, puis analyse en direct sans rien envoyer, comparée aux décisions humaines réelles | aucune |
 | 1. Seuil de mise en service | critères chiffrés fixés avant (précision par cas, zéro erreur grave sur les cas A à H) | aucune |
 | 2. Autonomie sur le cas C | tickets Futurlog et modèle « réclamation en cours », limites de débit basses au début | ticket, e-mail client |
-| 3. Autres cas et relance | B, G, H, puis A, D, E ; relance unique de la cliente (H7), aucune vers Futurlog (H10 c) | idem |
+| 3. Autres cas et relance | B, G, H, puis A, D, E ; relance unique de la cliente (H7), relance de Futurlog tous les 4 jours (2026-11-30) | idem |
 | 4. Formulaire structuré | catégories, n° de commande validé, webhook | thème Shopify (après accord) |
 | 5. Politique « perdu » | aucune action du service : cas humain (choix de la cliente, réexpédition créée par l'équipe, remboursement traité par l'équipe) | aucune |
 

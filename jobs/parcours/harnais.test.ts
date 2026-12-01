@@ -220,7 +220,7 @@ export function envFactice(extra: Record<string, string> = {}): Record<string, s
 
 // --- Monde : faux connecteurs stricts ---
 
-export type Ecriture = 'envoyer' | 'creerTicket' | 'annuler' | 'rembourser' | 'creerRenvoi' | 'brouillon' | 'alerte' | 'claude';
+export type Ecriture = 'envoyer' | 'creerTicket' | 'repondreTicket' | 'annuler' | 'rembourser' | 'creerRenvoi' | 'brouillon' | 'alerte' | 'claude';
 
 // Faux Shopify des gestes (D-H3, formes de jobs/gestes-executeur.test.ts decorH13) : une commande de la boutique du monde, en centimes. Les lectures
 // (commande du geste, montants, relecture avant refundCreate, job d'annulation) reflètent les écritures (orderCancel, refundCreate, orderCreate).
@@ -266,6 +266,7 @@ export interface Monde {
   erreursCommandes: ReadonlySet<string> | null;
   envoyes: DemandeEnvoi[];
   tickets: DemandeTicket[];
+  relancesFuturlog: { ticket: string; message: string }[]; // relances des réclamations (décision de Brow.X du 2026-11-30), permis `repondreTicket` requis
   permis: Set<Ecriture>;
   classements: { texte: string; sortie: SortieClassifieur }[];
   debutsPassage: number[]; // rang du dernier appel journalisé au début de chaque passage (passer) : bornes de l'invariant 10
@@ -333,6 +334,7 @@ export function monde(h: BaseHarnais, s: Scenario): Monde {
   const etatErreurs: { valeur: ReadonlySet<string> | null } = { valeur: null };
   const envoyes: DemandeEnvoi[] = [];
   const tickets: DemandeTicket[] = [];
+  const relancesFuturlog: { ticket: string; message: string }[] = [];
   const permis = new Set<Ecriture>(s.permis ?? []);
   const classements: { texte: string; sortie: SortieClassifieur }[] = [];
   let n = 0;
@@ -478,6 +480,15 @@ export function monde(h: BaseHarnais, s: Scenario): Monde {
       // N° Futurlog unique dans tout le fichier de parcours (plusieurs mondes partagent la base : un n° repris rendrait le rattachement ambigu).
       return { ticket: String(100000 + ++ticketsFuturlogRendus), logId: tickets.length };
     },
+    // Relance d'une réclamation (décision de Brow.X du 2026-11-30) : permis `repondreTicket` requis, la réservation `prevu` relue par la seconde connexion.
+    async repondreTicket(ticket, message) {
+      noter('repondreTicket', ticket);
+      exiger('repondreTicket', ticket);
+      const l = await h.relecture`select r.id from relances_futurlog r join tickets t on t.id = r.ticket_id where t.ticket_futurlog = ${ticket} and r.statut = 'prevu'`;
+      if (l.length !== 1) violations.push(`relance_sans_reservation:${ticket}`);
+      relancesFuturlog.push({ ticket, message });
+      return { logId: relancesFuturlog.length };
+    },
     horloge: () => new Date(),
     attendre: async () => {},
   });
@@ -591,7 +602,7 @@ export function monde(h: BaseHarnais, s: Scenario): Monde {
   return {
     deps, violations, journalAppels, fils, commandes, expeditions,
     get erreursCommandes() { return etatErreurs.valeur; }, set erreursCommandes(v) { etatErreurs.valeur = v; },
-    envoyes, tickets, permis, classements, debutsPassage, auteurs: new Set<string>(), boutique, dispatchs: [], pannes, octets,
+    envoyes, tickets, relancesFuturlog, permis, classements, debutsPassage, auteurs: new Set<string>(), boutique, dispatchs: [], pannes, octets,
     // Un message qui porte une pièce la décrit comme Gmail (une partie `1`, image/jpeg, identifiant de pièce propre au message) et en sert les octets ;
     // un message sans pièce n'en garde aucune (une réponse copiée du premier message ne reprend pas ses pièces).
     ecrireMessage(filId, m) {
@@ -868,8 +879,9 @@ export async function invariants(h: BaseHarnais, m: Monde, p?: Photo): Promise<s
   for (const e of f.envois) if (e.statut !== 'annule' && CODES_RELANCE.includes(String(e.code_message))) relances.set(String(e.dossier_id), (relances.get(String(e.dossier_id)) ?? 0) + 1);
   for (const [d, n] of relances) if (n > 1) k.push(`deux_relances:${d}`);
   for (const c of f.conversations) if (Number(c.relances) > 1) k.push(`deux_relances:${c.dossier_id}`);
-  // 5. Aucune relance vers Futurlog (H10 c) : un ticket F4 ou F5 n'existe que dans un passage lancé par un clic (non planifié), jamais du cron.
-  const relancesFl = f.tickets.filter((t) => ['F4', 'F5'].includes(String(t.code_action)));
+  // 5. Relances de Futurlog (décision de Brow.X du 2026-11-30, qui remplace H10 c) : elles vivent dans `relances_futurlog` (jobs/actions.ts relancerFuturlog,
+  // jobs/actions-relances.test.ts, store/relances-futurlog.test.ts), jamais dans `tickets` : un ticket F4, F5 ou F8 n'existe que d'un passage lancé par un clic.
+  const relancesFl = f.tickets.filter((t) => ['F4', 'F5', 'F8'].includes(String(t.code_action)));
   if (relancesFl.length > 0) {
     const lances = new Set((await h.sql`select id from passages where not planifie`).map((r) => r.id as number));
     for (const t of relancesFl) if (!lances.has(t.passage_id as number)) k.push(`relance_futurlog:${t.commande}:${t.code_action}`);

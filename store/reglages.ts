@@ -8,6 +8,7 @@
 // au rôle admin (ADRESSES_ADMIN). Fermer un disjoncteur exige en plus la case « jeu d'or et 20 actions en ombre vérifiés » (docs/routage.md
 // §8.4), notée dans le journal comme --accord-simon de jobs/disjoncteur.ts. Toute modification exige une confirmation explicite.
 import { CLE_CONSTAT_FUTURLOG } from '../core/futurlog-constat.ts';
+import { CLES_RELANCE_FUTURLOG, CLE_DELAI_RELANCE_FUTURLOG, CLE_RELANCE_FUTURLOG_ACTIVE, CLE_RELANCE_FUTURLOG_MAX, delaiRelanceFuturlogDeValeur, relanceActiveDeValeur, relanceFuturlogMaxDeValeur } from '../core/relance-futurlog.ts';
 import { CLES_MARCHE, CLE_SUITE_PIECES, CLE_VALIDATION_TEXTES, marcheDeValeur, suitePiecesDeValeur, validationTextesDeValeur } from '../core/flux.ts';
 import { CLE_ECHEANCES, CLES_DELAIS, delaisDeValeurs, echeancesOuvertesDeValeur } from './conversations.ts';
 import { CLE_SEPARATEUR, CLES_MAIL_FUTURLOG, formulesDeValeur, separateurDeValeur } from '../core/futurlog-mail.ts';
@@ -150,6 +151,11 @@ export const CLE_JUGE = 'juge_actif';
 // toute autre valeur (illisible) coupe, comme les autres interrupteurs prudents (une valeur abîmée ne rouvre jamais une connexion). Coupé : ni
 // connexion, ni appel. Il ne décide rien et n'envoie rien. Sans identifiants dans l'environnement, aucun appel (jobs/portail-futurlog.ts).
 export const CLE_PORTAIL_FUTURLOG = 'portail_futurlog_actif';
+// Relances des réclamations Futurlog (décision de Brow.X du 2026-11-30, core/relance-futurlog.ts) : interrupteur (absent ou `oui` : ouvert, décision du
+// client ; `non` coupe ; illisible coupe), délai en jours calendaires (1 à 30, défaut 4) et plafond de sûreté (1 à 30, défaut 10). Administration seule,
+// dans les deux sens : la relance écrit chez Futurlog. Rien ne part tant que les envois du service et le mode du flux ne sont pas en envoi (ligne simulée).
+export { CLE_RELANCE_FUTURLOG_ACTIVE, CLE_DELAI_RELANCE_FUTURLOG, CLE_RELANCE_FUTURLOG_MAX };
+const estCleRelanceFuturlog = (cle: string): boolean => (CLES_RELANCE_FUTURLOG as readonly string[]).includes(cle);
 // Actions du service (H12 b, H13 ; core/gestes-positions.ts) : une position par action (annulation, modification d'adresse, renvoi, remboursement),
 // absente = défaut de la clé (annulation et remboursement : `confirme` ; le reste : coupé). L'équipe coupe ; « préparé puis confirmé » est réservé à
 // l'administration ; « automatique » aussi, avec le panneau renforcé qui nomme l'effet (`panneau`). H13, fin : aucune position n'est plus refusée par le
@@ -171,7 +177,7 @@ export const CLES_REGLABLES: readonly string[] = [
   CLE_LECTURE_PIECES, CLE_FILS_REJOUES, CLE_MOTEUR, CLE_ECHEANCES, CLE_DELAI_RELANCE, CLE_DELAI_CLOTURE, CLE_FIN_ATTENTE, ...CLES_DEUX_POSITIONS, ...CLES_CONNAISSANCE, CLE_VALEURS_RELECTURE, CLE_JUGE, ...CLES_GESTES_LISTE,
   CLE_GESTE_REMBOURSEMENT, ...CLES_PLAFONDS, ...CLES_PREUVES_LISTE, CLE_DISJONCTEUR_GESTES, CLE_RENVOI_APRES_PERTE, ...CLES_PLAFONDS_BASE, CLE_REMBOURSEMENT_PERIMETRE,
   ...CLES_MAIL_FUTURLOG, CLE_SUIVI_LIVRE, CLE_MANQUE_PAR_LIGNES, CLE_RENVOI_SUR_MANQUE, CLE_CONSTAT_LU_FUTURLOG, CLE_MOTEUR_ENVOI, CLE_BROUILLONS_OUVERTS,
-  CLE_PORTAIL_FUTURLOG, ...CLES_MARCHE, CLE_SUITE_PIECES, CLE_VALIDATION_TEXTES, CLE_MOTEUR_LEVEES,
+  CLE_PORTAIL_FUTURLOG, ...CLES_RELANCE_FUTURLOG, ...CLES_MARCHE, CLE_SUITE_PIECES, CLE_VALIDATION_TEXTES, CLE_MOTEUR_LEVEES,
   CLE_REDACTION_OMBRE, CLE_REDACTION_ENVOI, CLE_REDACTION_MAX_JOUR, CLE_APPRIS_ACTIFS, CLE_APPRIS_MAX, ...CLES_SUITE,
   // Actions A (2026-11-23, core/futurlog-constat.ts) : lecture de la réponse de Futurlog aux tickets F1 et F3, en ombre (absente = active).
   CLE_CONSTAT_FUTURLOG,
@@ -229,6 +235,9 @@ export function valeurEffective(cle: string, brute: string | null): string {
   if (estCleAgent(cle)) return valeurAgent(cle, brute);
   if (cle === CLE_ENQUETE || cle === CLE_PROPOSITION || cle === CLE_SOUS_CATEGORIE || cle === CLE_MOTEUR || cle === CLE_VALEURS_RELECTURE || cle === CLE_JUGE) return brute === 'oui' ? 'oui' : 'non';
   if (cle === CLE_PORTAIL_FUTURLOG) return brute === null || brute === 'oui' ? 'oui' : 'non';
+  if (cle === CLE_RELANCE_FUTURLOG_ACTIVE) return relanceActiveDeValeur(brute) ? 'oui' : 'non';
+  if (cle === CLE_DELAI_RELANCE_FUTURLOG) return String(delaiRelanceFuturlogDeValeur(brute));
+  if (cle === CLE_RELANCE_FUTURLOG_MAX) return String(relanceFuturlogMaxDeValeur(brute));
   if (CLES_INTERRUPTEURS_OMBRE.includes(cle)) return ouvertDeValeurSuite(brute) ? 'oui' : 'non';
   if (cle === CLE_SUITE_ENVOI) return suiteEnvoiDeValeur(brute);
   if (cle === CLE_SUITE_TOURS_MAX) return String(suiteToursMaxDeValeur(brute));
@@ -328,6 +337,7 @@ export function sensDuChangement(cle: string, avant: string | null, apres: strin
   if (cle === CLE_VALIDATION_TEXTES) return apres === 'oui' ? 'arret' : 'depart'; // exiger la validation des textes : arrêt ; la lever : administration
   if (cle === CLE_ENQUETE || cle === CLE_PROPOSITION || cle === CLE_SOUS_CATEGORIE || cle === CLE_LECTURE_PIECES || cle === CLE_MOTEUR || cle === CLE_VALEURS_RELECTURE || cle === CLE_JUGE || cle === CLE_PORTAIL_FUTURLOG) return apres === 'oui' ? 'depart' : 'arret';
   if (cle === CLE_FILS_REJOUES) return 'depart'; // jamais un arrêt : réservé à l'administration dans les deux sens (changerReglage)
+  if (estCleRelanceFuturlog(cle)) return 'depart'; // relances Futurlog : administration dans les deux sens (elles écrivent chez Futurlog)
   if (cle === CLE_ECHEANCES) return apres === 'oui' ? 'depart' : 'arret';
   if ((CLES_CONNAISSANCE_ADMIN as readonly string[]).includes(cle)) return apres === 'oui' ? 'depart' : 'arret';
   if (cle === CLE_RECHERCHES_EXEC) return 'depart'; // réservé à l'administration dans les deux sens (fait travailler l'IA)

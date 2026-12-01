@@ -15,7 +15,7 @@ import type { Famille } from '../../../lib/affichage.tsx';
 import { perimetreVuParLEquipe } from '../../../lib/actions-reglages.ts';
 import type { CarteAction, CodeCarte } from '../../../lib/actions-reglages.ts';
 import {
-  LIBELLES_CONNAISSANCE, LIBELLES_PLAFONDS, LIBELLES_PLAFONDS_BASE, LIBELLES_PREUVES, LIBELLE_ECHEANCES, LIBELLE_JUGE, LIBELLE_PORTAIL_FUTURLOG, LIBELLE_OMBRE_FILS, LIBELLE_RELECTURE_VALEURS,
+  LIBELLES_CONNAISSANCE, LIBELLES_PLAFONDS, LIBELLES_PLAFONDS_BASE, LIBELLES_PREUVES, LIBELLE_ECHEANCES, LIBELLE_JUGE, LIBELLE_PORTAIL_FUTURLOG, LIBELLES_RELANCE_FUTURLOG, LIBELLE_OMBRE_FILS, LIBELLE_RELECTURE_VALEURS,
   LIBELLE_BROUILLONS_OUVERTS, LIBELLE_CONSTAT_LU, LIBELLE_MANQUE_PAR_LIGNES, LIBELLE_MOTEUR_ENVOI, LIBELLE_RENVOI_SUR_MANQUE, LIBELLE_SOUS_CATEGORIE, LIBELLES_MARKETING,
 } from '../../../lib/journal-reglages.ts';
 import { FLUX_EQUIPE, REGLAGES_EQUIPE, SUJETS_COMPLEMENT } from '../../../lib/vocabulaire-equipe.ts';
@@ -454,6 +454,14 @@ const ADMINISTRATION: Entree[] = [
   },
   interrupteurAdmin('portail_futurlog_actif', 'portail-myfuturlog', GROUPE_FUTURLOG, LIBELLE_PORTAIL_FUTURLOG,
     ouiNon('À chaque passage, le service se connecte au portail MyFuturLog et relève l’état des tickets (statut, date, dernière réponse), sans rien décider ni envoyer.', 'Le portail n’est plus lu : seuls les e-mails de Futurlog disent qu’il a répondu.')),
+  // Relances des réclamations Futurlog (décision de Brow.X du 2026-11-30, core/relance-futurlog.ts) : ouvertes par défaut (décision du client), délai et plafond ;
+  // administration seule dans les deux sens. Rien ne part tant que les envois du service et le sujet ne sont pas en envoi : la relance est seulement simulée.
+  interrupteurAdmin('relance_futurlog_active', 'relances-futurlog', GROUPE_FUTURLOG, LIBELLES_RELANCE_FUTURLOG.relance_futurlog_active!,
+    ouiNon('Tant que Futurlog n’a pas répondu à une réclamation ouverte par le service, le service la relance à intervalle régulier, avec la réponse type de relance.', 'Le service ne relance plus Futurlog ; les réclamations attendent, avec leur ancienneté.')),
+  { cle: 'delai_relance_futurlog_jours', ancre: 'relances-futurlog-delai', section: 'administration', groupe: GROUPE_FUTURLOG, libelle: LIBELLES_RELANCE_FUTURLOG.delai_relance_futurlog_jours!, genre: 'nombre', equipeVoit: false,
+    bornes: { min: 1, max: 30 }, unite: ['jour', 'jours'], phrases: { '*': 'Jours entre la réclamation (ou la dernière relance) et la relance suivante, sans réponse de Futurlog. Valeur décidée par Brow.X : 4. Jamais le samedi.' } },
+  { cle: 'relance_futurlog_max', ancre: 'relances-futurlog-plafond', section: 'administration', groupe: GROUPE_FUTURLOG, libelle: LIBELLES_RELANCE_FUTURLOG.relance_futurlog_max!, genre: 'nombre', equipeVoit: false,
+    bornes: { min: 1, max: 30 }, unite: 'au plus', phrases: { '*': 'Après ce nombre de relances sans réponse, le service s’arrête et la réclamation vous revient.' } },
   // Lot A2 (h12/auto-futurlog.md §3) : lecture des e-mails Futurlog, phrases relevées sur de vrais e-mails ; vides en production. Lues par le passage
   // (store/enquetes.ts lireReglagesFuturlog). Administration dans les deux sens, panneau ; journal : un nombre de phrases.
   ...([

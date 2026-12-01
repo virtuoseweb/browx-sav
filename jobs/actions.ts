@@ -92,7 +92,7 @@ import { envoyerCourrier, envoyerMarketing, envoyerMessage, nouveauMessageId, tr
 import type { ConfigEnvoi, Courrier, CourrierMarketing, DemandeEnvoi } from '../connectors/gmail-envoi.ts';
 import { ErreurGmail, accessToken, estLimiteDeDebitEnvoi, estQuotaJournalier, getAttachment, getThread, reessais } from '../connectors/gmail.ts';
 import type { FilGmail } from '../connectors/gmail.ts';
-import { creerTicket } from '../connectors/futurlog-support.ts';
+import { creerTicket, repondreTicket } from '../connectors/futurlog-support.ts';
 import type { DemandeTicket, PieceTicket } from '../connectors/futurlog-support.ts';
 import { TAILLE_MAX_OCTETS, formatDe } from '../core/lecture-pieces.ts';
 import { validationDuFil, validationIntacteVerrouillee } from '../store/validations.ts';
@@ -118,6 +118,11 @@ import type { RefusReservation } from '../store/conversations.ts';
 import { appliquerConstatsLus } from '../store/constats-lus.ts';
 import type { BilanConstatsLus } from '../store/constats-lus.ts';
 import { suivreReclamationsLivrees } from '../store/suivi-reclamation.ts';
+import { CODES_RELANCES, FLUX_DU_TICKET_RELANCE, relanceDue } from '../core/relance-futurlog.ts';
+import type { Piste, ReglagesRelance } from '../core/relance-futurlog.ts';
+import { exceptionUnique, faitsRelanceDuTicket, issueRelance, lireReglagesRelance, relancesAReconcilier, reserverRelance, ticketsARelancer } from '../store/relances-futurlog.ts';
+import type { ContexteLecture, DemandeReservation, FaitsTicketRelance, IssueRelance, ReservationRelance } from '../store/relances-futurlog.ts';
+import { validationsDossier } from '../store/schema.ts';
 import type { StatutEnvoi, StatutEnvoiManuel } from '../store/schema.ts';
 import { lireModeCron, reglagesEnvoiManuel, reglagesOuverts, requeteParametre } from '../store/db.ts';
 import type { ReglagesEnvoiManuel } from '../store/db.ts';
@@ -280,6 +285,8 @@ export interface OutilsEcriture {
   commandeShopify(commande: string): Promise<CommandeRelue | null>;
   suivi(commande: string): Promise<SuiviRelu | null>; // suivi Futurlog relu à l'exécution (T10 à T13, T16) ; null : commande absente (suiviDe)
   creerTicket(d: DemandeTicket): Promise<{ ticket: string; logId: number | null }>;
+  // Relance d'un ticket ouvert (ReplySupportRequest, décision de Brow.X du 2026-11-30, relancerFuturlog). Absent : aucune relance réelle (comptée).
+  repondreTicket?(ticket: string, message: string): Promise<{ logId: number | null }>;
   // F2, F3 : contenu d'une pièce validée, relu dans Gmail juste avant le ticket (attachments.get, GET seul, borné à `max` octets). Absent : la
   // pièce est illisible, aucun ticket.
   lirePiece?(messageId: string, attachmentId: string, max: number): Promise<Uint8Array>;
@@ -345,6 +352,20 @@ export interface OptionsEcriture {
   // K8 (H13, fin, §3.2) : réponse tirée de la base en position automatique, à la place de T15. Absent (tests d'avant) : rien n'est tenté, T15 part
   // comme avant (compte `base_auto_absent`). Le branchement réel (ecritureReelle) le pose avec le client Claude du service, ou null sans clé.
   reponseBase?: { depot: DepotBase & DepotBaseAuto; client: ClientEnquete | null };
+  // Relances des réclamations Futurlog (décision de Brow.X du 2026-11-30) ; absent (tests d'avant) : relancerFuturlog ne fait rien.
+  relances?: DepotRelances;
+}
+
+// Accès à la base des relances Futurlog (store/relances-futurlog.ts) ; implémenté par depotRelancesReel, remplacé par un faux dans les tests.
+export interface DepotRelances {
+  reglages(): Promise<ReglagesRelance>; // relus à chaque usage
+  candidats(): Promise<number[]>;
+  faits(id: number, c: ContexteLecture): Promise<FaitsTicketRelance | null>;
+  reserver(id: number, d: Omit<DemandeReservation, 'passageId'>): Promise<ReservationRelance>; // le dépôt pose le passage
+  issue(id: number, i: IssueRelance, e?: ExceptionEnvoi): Promise<void>; // issue et exception dans une transaction
+  aReconcilier(): Promise<{ id: number; ticketId: number; rang: number; filId: string; demandeurHache: string | null }[]>;
+  exceptionUnique(e: ExceptionEnvoi): Promise<boolean>; // écrite une fois par clé
+  variablesF2(dossierId: number): Promise<Record<string, string> | null>; // variables saisies à la validation F2 (relance F4)
 }
 
 // Plafonds lus pour la réponse automatique tirée de la base : `reponse_base_auto_max_jour` (absent ou retiré : null, rien d'automatique) et les deux
@@ -642,6 +663,9 @@ export interface Ecriture {
   // Lot L5 (défaut 2) : `relances: false` au début du passage : une relance de la cliente ne part qu'après les décisions du passage (fin), jamais avant
   // qu'un message arrivé entre-temps soit décidé. Absent : toutes les lignes dues.
   executerDus(o?: { relances?: boolean }): Promise<void>;
+  // Relances des réclamations Futurlog (décision de Brow.X du 2026-11-30, core/relance-futurlog.ts) : après les décisions du passage (e-mails et portail
+  // relus), jamais en rejeu, ni pour un fil ou une campagne. `mailsLus` : lecture Gmail du passage complète ; `depuis` : début du passage.
+  relancerFuturlog?(o: { mailsLus: boolean; depuis: Date }): Promise<void>;
 }
 
 // Relecture du fil d'un geste confirmé (`apres` : messages postérieurs au message du geste, hors nos envois ; null : message introuvable, fermé comme un
@@ -2704,8 +2728,132 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     }
   }
 
+  // --- 5. Relances des réclamations Futurlog (décision de Brow.X, réunion du 2026-11-30, qui remplace H10 c) ---
+  // « Relance tous les 4 jours, autant de fois que nécessaire » : la règle est core/relance-futurlog.ts (relanceDue). Pour chaque ticket F1, F2, F3 `cree` :
+  //  - interrupteur d'arrêt : rien du tout ; `relance_futurlog_active` coupé (ou illisible) : rien ;
+  //  - piste : réelle seulement si le passage est en envoi et les réglages du flux du ticket ouverts (envoi_actif, mode du flux, disjoncteur fermé, flux
+  //    en marche, reglagesOuverts) ; sinon simulée (ombre : ligne `simulee` visible dans le dossier, aucun appel) ;
+  //  - rendu du modèle (F8, F4, F5) avec les faits relus (n° de suivi relu dans Futurlog pour F8, saisie de la validation F2 pour F4) ;
+  //  - réglages relus juste avant, puis réservation sous verrou du ticket (faits relus, règle rejouée, ligne au rang de la règle, clé unique) ;
+  //  - un appel ReplySupportRequest ; issue et exception dans une transaction ; issue inconnue `ambigu`, jamais rejouée, urgente.
+  // Plafond atteint : exception « réclamation sans réponse après N relances », une fois, plus aucun appel. Comptes `relances_futurlog_*`.
+  const R_REGLE = 'Relance Futurlog (Brow.X, 2026-11-30)';
+  const exceptionRelance = (f: Pick<FaitsTicketRelance, 'id' | 'filId' | 'demandeurHache'>, suffixe: string, motif: string, urgente: boolean): ExceptionEnvoi => ({
+    cle: `ticket:${f.id}:${suffixe}`, filId: f.filId, motif, regle: R_REGLE, urgente, demandeurHache: f.demandeurHache,
+  });
+  const jjmmaaaa = (d: Date): string => {
+    const p = partiesParis(d);
+    return `${String(p.jour).padStart(2, '0')}/${String(p.mois).padStart(2, '0')}/${p.annee}`;
+  };
+  // Variables du modèle de relance, ou le motif qui l'empêche (rien n'est inventé : une valeur absente arrête la relance).
+  async function variablesRelance(f: FaitsTicketRelance, r: DepotRelances): Promise<Record<string, string> | { manque: 'rendu_impossible' | 'suivi_illisible' }> {
+    const base = { numero_commande: f.commande, numero_ticket: f.ticketFuturlog! };
+    if (f.codeAction === 'F3') return base;
+    if (f.codeAction === 'F2') {
+      const v = await r.variablesF2(f.dossierId);
+      if (v === null || !v.sku || !v.produit_et_quantite_recus || !v.produit_et_quantite_commandes) return { manque: 'rendu_impossible' };
+      return { numero_commande: f.commande, sku: v.sku, probleme_constate: v.produit_et_quantite_recus, attendu: v.produit_et_quantite_commandes, date_premiere_demande: jjmmaaaa(f.creeLe) };
+    }
+    let suivi: SuiviRelu | null;
+    try {
+      suivi = await o.outils.suivi(f.commande);
+    } catch (e) {
+      if (arretFuturlog(e)) throw e;
+      return { manque: 'suivi_illisible' };
+    }
+    const n = suivi?.colis.length === 1 ? suivi.colis[0]!.numeroSuivi : null;
+    return n === null || n === undefined || n.trim() === '' ? { manque: 'rendu_impossible' } : { ...base, numero_suivi: n };
+  }
+  async function pisteDuTicket(f: FaitsTicketRelance): Promise<Piste | 'arret'> {
+    const re = await o.depot.reglages(FLUX_DU_TICKET_RELANCE[f.codeAction]);
+    if (re.arret) return 'arret';
+    return o.passageMode === 'envoi' && reglagesOuverts(re) ? 'reelle' : 'simulee';
+  }
+  async function relancerFuturlog(x: { mailsLus: boolean; depuis: Date }): Promise<void> {
+    const r = o.relances;
+    if (r === undefined) return;
+    // Relances `prevu` d'un passage mort : `ambigu`, jamais rejouées, exception urgente (l'équipe vérifie dans MyFuturLog).
+    for (const l of await r.aReconcilier()) {
+      await r.issue(l.id, { statut: 'ambigu', detail: 'ambigu:intention_sans_resultat', logId: null, le: o.outils.horloge() },
+        exceptionRelance({ id: l.ticketId, filId: l.filId, demandeurHache: l.demandeurHache }, `relance:${l.rang}`, 'relance_futurlog_ambigue', true));
+      compter('relances_futurlog_ambigues');
+    }
+    if (!(await r.reglages()).active) return void compter('relances_futurlog_coupee');
+    for (const id of await r.candidats()) {
+      const contexte = (): ContexteLecture => ({ mailsLus: x.mailsLus, depuis: x.depuis, maintenant: o.outils.horloge() });
+      const f = await r.faits(id, contexte());
+      if (f === null) continue;
+      const piste = await pisteDuTicket(f);
+      if (piste === 'arret') return void compter('relances_futurlog_arret');
+      const reglages = await r.reglages();
+      const v = relanceDue(f, reglages, piste, o.outils.horloge());
+      if (!v.relancer) {
+        compter(`relances_futurlog_${v.motif}`);
+        // Plafond de sûreté : la réclamation revient à l'équipe, une fois par épisode (nombre de relances faites dans la clé).
+        if (v.motif === 'plafond' && await r.exceptionUnique(exceptionRelance(f, `relance_plafond:${v.rang - 1}`, 'relance_futurlog_sans_reponse', false))) compter('relances_futurlog_plafond_signale');
+        continue;
+      }
+      const code = CODES_RELANCES[f.codeAction];
+      const vars = await variablesRelance(f, r);
+      let rendu: Rendu | null = null;
+      if (!('manque' in vars)) {
+        try {
+          rendu = rendreTicketDe(code, await modeles(code), vars);
+        } catch (e) {
+          if (!(e instanceof ErreurModele)) throw e;
+        }
+      }
+      if (rendu === null) {
+        const motif = 'manque' in vars ? vars.manque : 'rendu_impossible';
+        compter(`relances_futurlog_${motif}`);
+        // Réelle : l'équipe relance elle-même (une exception par rang) ; un suivi illisible est réessayé au passage suivant. Simulée : compte seul.
+        if (piste === 'reelle' && motif === 'rendu_impossible') await r.exceptionUnique(exceptionRelance(f, `relance_rendu:${v.rang}`, 'relance_futurlog_rendu_impossible', false));
+        continue;
+      }
+      if (piste === 'reelle' && o.outils.repondreTicket === undefined) {
+        compter('relances_futurlog_sans_outil');
+        continue;
+      }
+      // Relecture juste avant l'écriture : réglages (arrêt, piste, interrupteur et délais), puis faits et règle sous verrou dans la réservation.
+      const piste2 = await pisteDuTicket(f);
+      if (piste2 === 'arret') return void compter('relances_futurlog_arret');
+      if (piste2 !== piste) {
+        compter('relances_futurlog_reglage_change');
+        continue;
+      }
+      const res = await r.reserver(id, { ...contexte(), piste, reglages: await r.reglages(), codeModele: code, modeleEmpreinte: rendu.empreinteModele });
+      if (res.issue === 'pris') {
+        compter('relances_futurlog_deja_prise');
+        continue;
+      }
+      if (res.issue === 'refus') {
+        compter(`relances_futurlog_${res.verdict?.relancer === false ? res.verdict.motif : 'ticket_hors_champ'}`);
+        continue;
+      }
+      if (piste === 'simulee') {
+        compter('relances_futurlog_simulees');
+        journal(`fil ${hacherId(f.filId)} : relance ${code} simulée (rang ${res.rang})`);
+        continue;
+      }
+      try {
+        const { logId } = await o.outils.repondreTicket!(f.ticketFuturlog!, rendu.corps);
+        await r.issue(res.id, { statut: 'envoyee', detail: null, logId: logId === null ? null : String(logId), le: o.outils.horloge() });
+        compter('relances_futurlog_envoyees');
+      } catch (e) {
+        // Refus sûr (ticket clos, demande refusée) : rien n'est parti ; tout le reste : issue inconnue, jamais rejouée, urgente.
+        const sur = e instanceof ErreurFuturlog && e.code !== 'ticket_ambigu';
+        const detail = `${sur ? 'refus' : 'ambigu'}:${e instanceof ErreurFuturlog ? e.code : erreurCourte(e)}`.slice(0, 200);
+        await r.issue(res.id, { statut: sur ? 'echec' : 'ambigu', detail, logId: e instanceof ErreurFuturlog && e.logId !== null ? String(e.logId) : null, le: o.outils.horloge() },
+          exceptionRelance(f, `relance:${res.rang}`, sur ? 'relance_futurlog_refusee' : 'relance_futurlog_ambigue', !sur));
+        compter(sur ? 'relances_futurlog_refusees' : 'relances_futurlog_ambigues');
+        journal(`fil ${hacherId(f.filId)} : relance ${code} sans issue sûre (${detail})`);
+        if (arretFuturlog(e)) throw e;
+      }
+    }
+  }
+
   return {
-    comptes, reconcilier, reconcilierGestes, traiterManuels, traiterGestes, executerDus,
+    comptes, reconcilier, reconcilierGestes, traiterManuels, traiterGestes, executerDus, relancerFuturlog,
     async apresDecision(c) {
       await planifier(c);
       await preparer(c);
@@ -3089,6 +3237,24 @@ export function depotGestesReel(db: Db, passageId: number, versionRouteur: strin
   };
 }
 
+// Relances Futurlog (décision de Brow.X du 2026-11-30) : dépôt réel, store/relances-futurlog.ts ; exceptions au format de l'exécuteur (decisionException).
+export function depotRelancesReel(db: Db, passageId: number, versionRouteur: string): DepotRelances {
+  return {
+    reglages: () => lireReglagesRelance(db),
+    candidats: () => ticketsARelancer(db),
+    faits: (id, c) => faitsRelanceDuTicket(db, id, c),
+    reserver: (id, d) => reserverRelance(db, id, { ...d, passageId }),
+    issue: (id, i, e) => issueRelance(db, id, i, e === undefined ? undefined : decisionException(e, passageId, versionRouteur)),
+    aReconcilier: () => relancesAReconcilier(db, passageId),
+    exceptionUnique: (e) => exceptionUnique(db, decisionException(e, passageId, versionRouteur)),
+    async variablesF2(dossierId) {
+      const [v] = await db.select({ variables: validationsDossier.variables }).from(validationsDossier)
+        .where(and(eq(validationsDossier.dossierId, dossierId), eq(validationsDossier.codeAction, 'F2')));
+      return v?.variables ?? null;
+    },
+  };
+}
+
 export interface AccesEcriture {
   boite: string;
   refreshToken: string;
@@ -3196,6 +3362,7 @@ export async function connecteursReels(a: AccesEcriture): Promise<ConnecteursEcr
       },
       suivi: lecteurSuivi(() => lireExpeditions(a.futurlog, new Date(Date.now() - FENETRE_JOURS * JOUR_MS))),
       creerTicket: (d) => creerTicket(a.futurlog, d),
+      repondreTicket: (ticket, message) => repondreTicket(a.futurlog, ticket, message),
       lirePiece: (messageId, attachmentId, max) => getAttachment(token, messageId, attachmentId, max),
       horloge: () => new Date(),
       attendre: (ms) => new Promise((r) => setTimeout(r, ms)),
@@ -3217,6 +3384,7 @@ export async function ecritureSurConnecteurs(
     // Gestes de H12 b : preuves du premier appel relues avec la position (réglages, H13).
     gestes: { depot: depotGestesReel(db, passage.passageId, passage.versionRouteur), passageId: passage.passageId, outils: c.gestes },
     manuel: { depot: depotManuelReel(db, passage.passageId, passage.versionRouteur), outils: c.manuel },
+    relances: depotRelancesReel(db, passage.passageId, passage.versionRouteur),
     outils: c.ecriture,
   });
 }

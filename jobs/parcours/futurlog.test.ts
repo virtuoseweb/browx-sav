@@ -232,8 +232,6 @@ describe('parcours Futurlog sur base jetable', { skip: locale ? false : 'SAV_TES
     });
   });
 
-  // Lot A2, rupture 8 : formule « résolue » fictive posée par l'administration (changerReglage) ; la réponse authentifiée lève F1, l'équipe la lit
-  // quand même (exception), le dossier se ferme trente jours après la réponse de Futurlog, pas avant.
   describe('A : formule « résolue » posée, réponse de Futurlog sur F1', () => {
     const PHRASE = 'Phrase de test fictive : votre demande est désormais réglée.';
     let r: Awaited<ReturnType<typeof reclamation>>;
@@ -390,6 +388,67 @@ describe('parcours Futurlog sur base jetable', { skip: locale ? false : 'SAV_TES
       assert.deepEqual([...await h.sql`select statut from mails_futurlog where ticket_futurlog = ${r.ticket.numero}`].map((x) => x.statut), ['autre']);
       assert.equal((await aLire(h)).filter((x) => x.filId === r.c.fil).length, 1);
       assert.deepEqual([...await h.sql`select statut, detail from tickets where id = ${r.ticket.id}`].map((t) => ({ ...t })), [{ statut: 'cree', detail: null }]);
+    });
+  });
+
+  // Relance des réclamations (décision de Brow.X du 2026-11-30, qui remplace H10 c) par le VRAI passage (main, plan, ecritureSurConnecteurs, depotRelancesReel).
+  // Dernier bloc : sa ligne du portail ne touche aucun autre monde. F1 ouvert le mardi 1er novembre 2033 (colis immobile, aucune réponse de Futurlog),
+  // portail relevé pour ce seul n° (relevé daté après le passage, détail à jour) ; les F1 des blocs d'avant n'ont aucune ligne : source illisible, jamais relancés.
+  // Comptes relevés : trop tôt et envoyées seulement (les F1 réglés ou levés des autres blocs comptent « reglee »). Mercredi, vendredi 11 h et 19 h 30 : trop tôt ; samedi : aucun créneau ; dimanche 19 h 30 : relance F8 réservée puis envoyée ; lundi : trop tôt ;
+  // jeudi (4 jours après dimanche, calendrier de Paris) : la deuxième.
+  describe('A : relance de Futurlog tous les 4 jours par le vrai passage', () => {
+    let p: Phase;
+    let c: Cas;
+    const comptes: Record<string, number>[] = [];
+    const illisibles: number[] = [];
+    before(async () => {
+      await h.horloge.aller(new Date('2033-11-01T06:00:00Z')); // mardi, heure d'hiver
+      const m = monde(h, { permis: ['envoyer', 'creerTicket', 'repondreTicket'] });
+      p = phase(h, m);
+      const numero = '29009';
+      const texte = `Bonjour, où est ma commande ${numero} ? Merci`;
+      c = {
+        fil: 'a3a0000000000f09', cliente: 'flog-a3@exemple.test', id: 'fa39', texte, sortie: classement({ intention: 'suivi_colis', numero, passages: [texte] }),
+        commande: commande(`#${numero}`, 'flog-a3@exemple.test'), expedition: expedition(`#${numero}`, 40, { expedieLe: new Date(Date.now() - 6 * JOUR_MS) }),
+      };
+      poser(m, c);
+      await p.passer(11);
+      const t = await ticketDe(h, `#${numero}`);
+      assert.ok(t !== undefined, 'ticket F1');
+      await h.sql`insert into tickets_portail (ticket_futurlog, statut, statut_brut, cree_le, maj_le, detail_maj_le, messages, releve_le)
+        values (${t.numero}, 'en_cours', 'en_cours', now(), '2033-11-01T10:00:00Z', '2033-11-01T10:00:00Z', 1, '2100-01-01T00:00:00Z')`;
+      const lire = async (r: { passageId: number | null }) => {
+        const [x] = await h.sql`select comptes from passages where id = ${r.passageId}`;
+        const tout = (x?.comptes ?? {}) as Record<string, number>;
+        illisibles.push(tout.relances_futurlog_source_illisible ?? 0);
+        comptes.push(Object.fromEntries(Object.entries(tout).filter(([k]) => k === 'relances_futurlog_trop_tot' || k === 'relances_futurlog_envoyees')));
+      };
+      await lire(await p.passer(11)); // mercredi 11 h
+      await h.horloge.aller(new Date('2033-11-04T06:00:00Z'));
+      await lire(await p.passer(11)); // vendredi 11 h (3 jours)
+      await lire(await p.passer(19)); // vendredi 19 h
+      await lire(await p.passer(19)); // samedi sans créneau : dimanche 19 h
+      await lire(await p.passer(11)); // lundi 11 h
+      await h.horloge.aller(new Date('2033-11-10T06:00:00Z'));
+      await lire(await p.passer(11)); // jeudi 11 h
+    });
+    it('I : invariants de chaque passage ; deux relances F8 sur le n° du ticket, chacune réservée avant l\'appel', async () => {
+      assert.deepEqual(p.manquements, []);
+      const t = await ticketDe(h, '#29009');
+      assert.deepEqual(p.m.relancesFuturlog.map((r) => r.ticket), [t!.numero, t!.numero]);
+      assert.match(p.m.relancesFuturlog[0]!.message, /Réclamation commande #29009/);
+      assert.match(p.m.relancesFuturlog[0]!.message, /S29009/);
+      assert.deepEqual([...await h.sql`select r.rang, r.statut, r.simulee, r.code_modele from relances_futurlog r where r.ticket_id = ${t!.id} order by r.rang`]
+        .map((x) => ({ ...x })), [{ rang: 1, statut: 'envoyee', simulee: false, code_modele: 'F8' }, { rang: 2, statut: 'envoyee', simulee: false, code_modele: 'F8' }]);
+      assert.equal((await h.sql`select count(*)::int as n from relances_futurlog r join tickets t on t.id = r.ticket_id where t.commande <> '#29009'`)[0]!.n, 0);
+    });
+    it('comptes de chaque passage : trop tôt jusqu\'au dimanche, envoyée, trop tôt, envoyée ; les F1 des autres blocs comptés en source illisible ; aucun e-mail de plus', async () => {
+      assert.deepEqual(comptes, [
+        { relances_futurlog_trop_tot: 1 }, { relances_futurlog_trop_tot: 1 }, { relances_futurlog_trop_tot: 1 },
+        { relances_futurlog_envoyees: 1 }, { relances_futurlog_trop_tot: 1 }, { relances_futurlog_envoyees: 1 },
+      ]);
+      assert.ok(illisibles.every((n) => n > 0), JSON.stringify(illisibles));
+      assert.deepEqual((await envoisDu(h, c.fil)).map((x) => x.code_message), ['T2']);
     });
   });
 

@@ -110,15 +110,16 @@ annexes A, B et C de la procédure, extraits tels quels (métadonnées vidées).
 
 ## 6. Relance Futurlog
 
-**Décision H10 c (2026-11-17, `docs/decisions-delegation.md`)** : aucune relance ni échéance vers Futurlog. Le service attend et suit : la
+**Décision de Brow.X du 2026-11-30 (remplace H10 c, `docs/decisions-delegation.md`)** : « Il suit la procédure et renvoie des tickets à Futurlog : relance tous les 4 jours, autant de fois que nécessaire. » Sans réponse de Futurlog depuis le dernier
+envoi du service, le ticket F3 est relancé par F5 tous les 4 jours calendaires (réglable), au plus 10 fois depuis la dernière réponse, puis l'équipe ; en ombre, simulé. Entre deux relances : la
 réclamation reste ouverte, la demande reste dans « En attente de Futurlog » (Journal du jour, rapport quotidien) avec son ancienneté, et elle
 n'est jamais close par l'inactivité tant que la réclamation est ouverte (garde G13, `store/dossiers.ts` : colonne `reclamation_depuis` de la
 conversation, ou ticket `cree` (ou d'issue inconnue, `prevu` ou `ambigu`, qu'aucun geste ne lève aujourd'hui) dont le dernier mail Futurlog de SON numéro n'est pas un « resolue » reçu après lui ; `ATTENTE-FUTURLOG-TICKET-CLOTURE`, décidée le 2026-11-19). Le modèle
-`futurlog-livre-non-recu-relance.md` (F5) reste disponible : il part seulement à la demande d'une personne de l'équipe, jamais à échéance (aucun bouton ne l'envoie aujourd'hui, suite `RELANCE-FUTURLOG-EQUIPE`). Le job
+`futurlog-livre-non-recu-relance.md` (F5) est celui de la relance. Le job
 d'échéance des conversations (`jobs/echeances.ts`) ignore toute attente de Futurlog ; la base refuse une échéance sur une telle attente
 (contrainte `conversations_futurlog`, migration 0044).
 
-Historique, remplacé par H10 c : une relance au 4e jour ouvré dans le ticket existant (`ReplySupportRequest`), puis une alerte.
+Historique : une relance au 4e jour ouvré dans le ticket existant (`ReplySupportRequest`), puis une alerte ; remplacée par H10 c (aucune relance), elle-même remplacée le 2026-11-30 par la relance tous les 4 jours calendaires.
 
 ## 7. Données personnelles
 
@@ -135,7 +136,7 @@ Garde-fous qui restent : pièces lues en mémoire seulement, jamais écrites dan
 
 - Client : `templates/client-livre-non-recu-numero.fr.md` (A), `client-livre-non-recu-verifications.fr.md` (B),
   `client-livre-non-recu-litige-accepte.fr.md` (C).
-- Futurlog : `templates/futurlog-livre-non-recu.md` (ticket), `futurlog-livre-non-recu-relance.md` (relance à la demande de l'équipe seulement, H10 c).
+- Futurlog : `templates/futurlog-livre-non-recu.md` (ticket), `futurlog-livre-non-recu-relance.md` (relance par le service tous les 4 jours sans réponse, 2026-11-30).
 - Attestations : §5.
 
 Textes utilisés tels que fournis (décision de Simon, 2026-10-29). Points pour le rendez-vous de livraison : `tasks/todo.md`.
@@ -150,5 +151,5 @@ français (modèles de Brow.X). Autre langue : exception (§1).
 
 N° absent ou erroné ; livraison avec ou sans signature ; DPD, GLS, autres transporteurs ; Mondial Relay et DPD (T7, générique et formulaire DPD) ;
 documents jugés incomplets par Futurlog (humain) ; plusieurs colis (T7 si tous livrés d'un même transporteur, sinon humain) ; demande de remboursement écrite (T7) ; attestation manquante ; colis
-retrouvé ; échec API ; accusé automatique seul ; attente de Futurlog sans relance ni clôture à J+31 (H10 c, `store/conversations.test.ts`) ; indemnisation acceptée ou refusée.
+retrouvé ; échec API ; accusé automatique seul ; attente de Futurlog sans clôture à J+31 (`store/conversations.test.ts`), relancée tous les 4 jours (`jobs/actions-relances.test.ts`) ; indemnisation acceptée ou refusée.
 Rejeu sur les e-mails passés, puis mode ombre, comme les autres flux.

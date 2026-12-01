@@ -81,6 +81,21 @@ describe('réclamations Futurlog ouvertes, page de la demande', () => {
     assert.equal(rendre([ticket({ codeAction: 'F4' })]), '');
     assert.equal(rendre([]), '');
   });
+  // Relances Futurlog (décision de Brow.X du 2026-11-30) : nombre, dernière et prochaine date, ou la raison de l'arrêt ; rien sans relevé.
+  it('relances : « relancée N fois, dernière relance le …, prochaine le … » sous la réclamation ; simulation dite ; arrêt dit', () => {
+    const maintenant = new Date('2026-12-01T10:00:00Z');
+    const r = (o: Partial<NonNullable<Extract<ElementChronologie, { genre: 'ticket' }>['relances']>>) => ({ reelles: 0, simulees: 0, derniereLe: null, prochaineLe: null, arret: null, ...o });
+    const rendreA = (c: ElementChronologie[]) => decoder(renderToStaticMarkup(createElement(ReclamationsAReglerEquipe as ComponentType<Props & { maintenant: Date }>, { dossierId: 42, chronologie: c, action, maintenant })));
+    const deux = rendreA([ticket({ relances: r({ reelles: 2, derniereLe: new Date('2026-11-27T10:00:00Z'), prochaineLe: new Date('2026-12-01T10:00:00Z'), arret: 'trop_tot' }) })]);
+    assert.ok(deux.includes('data-relances-futurlog="7"'), deux);
+    assert.ok(deux.includes('Relancée 2 fois, dernière relance le 27 novembre, prochaine le 1 décembre.'), deux);
+    const simulee = rendreA([ticket({ relances: r({ simulees: 1, derniereLe: new Date('2026-11-27T10:00:00Z'), prochaineLe: new Date('2026-12-01T10:00:00Z') }) })]);
+    assert.ok(simulee.includes('En simulation, elle aurait été relancée une fois') && simulee.includes('rien n’est parti chez Futurlog'), simulee);
+    const plafond = rendreA([ticket({ relances: r({ reelles: 10, derniereLe: new Date('2026-11-27T10:00:00Z'), arret: 'plafond' }) })]);
+    assert.ok(plafond.includes('Relancée 10 fois') && plafond.includes('Aucune autre relance prévue') && !plafond.includes('prochaine'), plafond);
+    assert.ok(rendreA([ticket({ relances: r({ prochaineLe: new Date('2026-12-04T10:00:00Z') }) })]).includes('Pas encore relancée, prochaine le 4 décembre.'));
+    assert.ok(!rendreA([ticket()]).includes('data-relances-futurlog'), 'sans relevé de relances : aucune ligne');
+  });
   it('branchement : la vue de l\'équipe le rend pour tout rôle ; « Détails techniques » ne porte plus le formulaire', () => {
     const vue = readFileSync(new URL('../app/(app)/dossiers/[id]/vue-equipe.tsx', import.meta.url), 'utf8');
     const ligne = vue.split('\n').find((l) => l.includes('<ReclamationsAReglerEquipe'));

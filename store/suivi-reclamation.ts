@@ -20,7 +20,11 @@ export const CLE_RECLAMATION_REGLEE = 'reclamation_reglee'; // journal_reglages 
 // Tickets dont une personne constate la fin (core/suivi-reclamation.ts) : réexport pour les appelants du magasin.
 export { CODES_REGLABLES };
 // Exceptions écrites sur un ticket (clé `ticket:<id>:…`) que « Réclamation réglée » règle avec lui.
-export const MOTIFS_DU_TICKET: readonly string[] = ['mail_futurlog_a_lire', 'reclamation_colis_livre', ...MOTIFS_CONSTAT_LU_EXCEPTION]; // + constats lus que le service n'a pas pu faire (V3a)
+export const MOTIFS_DU_TICKET: readonly string[] = [
+  'mail_futurlog_a_lire', 'reclamation_colis_livre', ...MOTIFS_CONSTAT_LU_EXCEPTION,
+  // Relances Futurlog (2026-11-30) : réglée par l'équipe, la réclamation emporte ses exceptions de relance.
+  'relance_futurlog_ambigue', 'relance_futurlog_refusee', 'relance_futurlog_sans_reponse', 'relance_futurlog_rendu_impossible',
+]; // + constats lus que le service n'a pas pu faire (V3a)
 
 // F7-REGLABLE-GESTE-OUVERT (corrections de la vague 5) : un F7 dont le geste d'adresse réel n'est pas conclu (store/gestes.ts gesteDuTicketEnCoursSql) se lève
 // avec l'issue de ce geste (jobs/actions.ts) : le clic est refusé (`geste_en_cours`), rien n'est écrit, la réclamation reste ouverte (dossier jamais clos à J+31).

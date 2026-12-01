@@ -100,10 +100,12 @@ describe('réclamation Futurlog et relance', () => {
     assert.match(corps(g), /FAIRE UNE RECLAMATION/);
     assert.match(corps(g), /Numéro de commande : 15400\nN° de suivi : \{tracking_number\}/);
   });
-  // H10 c (suite H10C-RELANCES-F4-F5) : aucune relance de Futurlog à échéance ; la carte ne promet plus de date de relance.
-  it('réclamation : aucune relance de Futurlog planifiée (H10 c), aucune date ; relance par une personne seulement, avec une réclamation', () => {
-    assert.match(vue(f1).relance ?? '', /^Aucune relance planifiée/);
-    assert.match(vue(f1).relance ?? '', /une personne de l’équipe relance Futurlog elle-même/);
+  // Décision de Brow.X du 2026-11-30 (remplace H10 c) : relance par le service tous les 4 jours sans réponse ; la carte ne promet aucune date.
+  it('réclamation : relance de Futurlog par le service tous les 4 jours (2026-11-30), aucune date ; seulement avec une réclamation', () => {
+    assert.match(vue(f1).relance ?? '', /^Relance de Futurlog par le service/);
+    assert.match(vue(f1).relance ?? '', /tous les 4 jours/);
+    assert.match(vue(f1).relance ?? '', /revient à l’équipe/);
+    assert.doesNotMatch(vue(f1).relance ?? '', /Aucune relance planifiée/, 'H10 c remplacé');
     assert.doesNotMatch(vue(f1).relance ?? '', /clic|bouton/, 'aucun bouton ne relance Futurlog : la carte ne le promet pas');
     assert.doesNotMatch(vue(f1).relance ?? '', /novembre|jours ouvrés/);
     assert.equal(vue(carte()).relance, null);

@@ -22,16 +22,18 @@ export const DOSSIER_MODELES = new URL(['..', 'templates', ''].join('/'), import
 // Constante confirmée par Brow.X le 2026-10-29 (docs/flux-retractation.md §5).
 export const LIEN_PORTAIL = 'https://browxprofessionnel.com/pages/portail-de-retour';
 
-export type CodeTicket = 'F1' | 'F2' | 'F3' | 'F4' | 'F5';
-export const CODES_TICKET: readonly CodeTicket[] = ['F1', 'F2', 'F3', 'F4', 'F5'];
+export type CodeTicket = 'F1' | 'F2' | 'F3' | 'F4' | 'F5' | 'F8';
+export const CODES_TICKET: readonly CodeTicket[] = ['F1', 'F2', 'F3', 'F4', 'F5', 'F8'];
 
-// F1 réclamation (colis immobile), F2 erreur de préparation, F3 livré non reçu ; F4 et F5 leurs relances (ReplySupportRequest).
+// F1 réclamation (colis immobile), F2 erreur de préparation, F3 livré non reçu ; F4, F5 et F8 leurs relances (ReplySupportRequest) : F4 de F2, F5 de F3,
+// F8 de F1 (relance tous les 4 jours, décision de Brow.X du 2026-11-30, core/relance-futurlog.ts).
 export const FICHIERS_TICKETS: Record<CodeTicket, string> = {
   F1: 'futurlog-ticket-reclamation.md',
   F2: 'futurlog-erreur-preparation.md',
   F3: 'futurlog-livre-non-recu.md',
   F4: 'futurlog-erreur-preparation-relance.md',
   F5: 'futurlog-livre-non-recu-relance.md',
+  F8: 'futurlog-ticket-reclamation-relance.md',
 };
 
 export const fichierMessage = (code: CodeMessage): string => `${MODELES[code]}.fr.md`;
@@ -357,7 +359,7 @@ function rendreTicketInterne(code: CodeTicket, md: string, vars: Variables, aper
   if (brut === null) throw new ErreurModele('modele_illisible', [fichier]);
   const [objet, corps] = remplir([brut, gabarit], vars, apercu) as [string, string];
   // ReplySupportRequest n'a pas de champ objet : il est repris en tête du message (notes des modèles de relance).
-  const relance = code === 'F4' || code === 'F5';
+  const relance = code === 'F4' || code === 'F5' || code === 'F8';
   return borner({ code, fichier, empreinteModele: empreinte, objet: relance ? null : objet, corps: relance ? `${objet}\n\n${corps}` : corps, pieces: [], ...aRenseignerDe(apercu, [brut, gabarit]) });
 }
 
@@ -399,6 +401,7 @@ const VARIABLES_PERMISES_ENVOYABLES: Record<CodeMessage | CodeTicket, readonly s
   F3: ['numero_commande', 'numero_suivi', 'transporteur', 'date_livraison', 'signature_livraison'],
   F4: ['numero_commande', 'sku', 'date_premiere_demande', 'probleme_constate', 'attendu'],
   F5: ['numero_commande', 'numero_ticket'],
+  F8: ['numero_commande', 'numero_suivi', 'numero_ticket'],
 };
 // Codes nouveaux (H10) : les variables de leur texte, telles que le catalogue les nomme (core/catalogue-modeles.ts).
 export const VARIABLES_PERMISES: Record<CodeModele, readonly string[]> = {

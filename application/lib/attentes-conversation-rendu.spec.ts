@@ -48,7 +48,9 @@ describe('section « Ce que le service attend » (VUE-ATTENTES-CONVERSATION)', (
       'ATTENTES-LIGNE-390 : « votre équipe s’en occupe » sur sa propre rangée, jamais coupé dans la cellule du sujet');
     assert.doesNotMatch(html, /data-attentes-definition/, 'fiche d’une cliente : pas de phrase sur l’onglet ni le Journal du jour');
     assert.match(html, /data-demande="7"[^]*?depuis 2 jours/);
-    assert.match(html, /Futurlog répond toujours : ces demandes restent ici, sans relance/);
+    // Décision de Brow.X du 2026-11-30 (remplace H10 c) : la page dit la relance de Futurlog tous les 4 jours, plus « sans relance ».
+    assert.match(html, /Sans réponse de Futurlog, le service relance la réclamation tous les 4 jours : ces demandes restent ici jusqu’à sa réponse/);
+    assert.doesNotMatch(html, /Futurlog répond toujours/);
     // Vrai ou rien (ux-equipe principe 3) : aucune relance de la cliente ne part aujourd'hui, la page ne dit jamais le contraire.
     assert.match(html, /Le service ne relance pas encore les clientes : à vous de relancer une cliente sans réponse/);
     assert.doesNotMatch(html, /est relancée/);

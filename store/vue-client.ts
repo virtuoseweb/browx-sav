@@ -11,6 +11,7 @@
 import { and, asc, count, desc, eq, gte, inArray, isNotNull, like, lte, max, not, or, sql as sqlBrut } from 'drizzle-orm';
 import type { CodeAction, CodeMessage, EtatFil } from '../core/route/types.ts';
 import { formaterNumero } from '../core/route/numero.ts';
+import { CODES_TICKET_RELANCE } from '../core/relance-futurlog.ts';
 import { hacherDemandeur } from './db.ts';
 import { gesteDuTicketEnCoursSql } from './gestes.ts';
 import type { Db } from './db.ts';
@@ -18,6 +19,8 @@ import { closEnSql, estClos } from './dossiers.ts';
 import type { DossierLu } from './dossiers.ts';
 import { requeteCampagnesDesDossiers } from './campagnes.ts';
 import { requeteEnvoisManuelsDes } from './envois-manuels.ts';
+import { relancesDesTickets } from './relances-futurlog.ts';
+import type { RelancesDuTicket } from './relances-futurlog.ts';
 import { ETATS_FIL, alertes, brouillons, decisions, dossiers, dossiersFils, envois, tickets, ticketsPortail } from './schema.ts';
 import type { AUTEURS_TICKET_PORTAIL, STATUTS_TICKET_PORTAIL } from './schema.ts';
 
@@ -79,6 +82,7 @@ export interface LecteurClient {
   alertesDuFlux(flux: string, depuis: Date, jusqua: Date | null): Promise<LigneAlerte[]>;
   campagnesDes?(ids: number[]): Promise<LigneCampagneDuDossier[]>; // lot L9 ; absent : aucune campagne montrée
   ticketsPortailDes?(ids: number[]): Promise<LigneTicketPortail[]>; // relevé du portail MyFuturLog ; absent : aucun état relevé montré
+  relancesDes?(tickets: number[], maintenant: Date): Promise<Map<number, RelancesDuTicket>>; // relances Futurlog (2026-11-30) ; absent : aucune montrée
   dossiersDuTicket(ticket: string): Promise<DossierLu[]>;
   listeDossiers(filtre: FiltreDossiers, maintenant: Date, limite: number, decalage: number): Promise<DossierLu[]>;
   derniersClients(maintenant: Date, limite: number): Promise<ClientActif[]>;
@@ -140,7 +144,7 @@ export type ElementChronologie =
   | { genre: 'envoi'; le: Date; id: number; decisionId: number; filId: string; codeMessage: CodeMessage; modele: string; statut: string; detail: string | null }
   | { genre: 'brouillon'; le: Date; id: number; decisionId: number; filId: string; codeMessage: CodeMessage; modele: string; statut: string; detail: string | null }
   | { genre: 'envoi_manuel'; le: Date; id: number; filId: string; messageGmail: string; auteur: string; statut: string; detail: string | null; annulePar: string | null }
-  | { genre: 'ticket'; le: Date; id: number; decisionId: number; commande: string; codeAction: CodeAction; statut: string; detail: string | null; ticketFuturlog: string | null; mailsALire?: number; mailsTraites?: number; gesteEnCours?: boolean }
+  | { genre: 'ticket'; le: Date; id: number; decisionId: number; commande: string; codeAction: CodeAction; statut: string; detail: string | null; ticketFuturlog: string | null; mailsALire?: number; mailsTraites?: number; gesteEnCours?: boolean; relances?: RelancesDuTicket }
   | { genre: 'alerte'; le: Date; id: number; type: string; flux: string | null; detail: string }
   | { genre: 'campagne'; le: Date; id: number; filId: string; type: string; auteur: string; issue: string | null }
   // `id` : le n° du ticket Futurlog en nombre (clé de tri et d'affichage) ; `le` : UpdatedAt relevé.
@@ -317,6 +321,8 @@ export async function dossier(l: LecteurClient, id: number): Promise<VueDossier 
     l.decisionsDes([id]), l.envoisDes([id]), l.brouillonsDes([id]), l.envoisManuelsDes([id]), l.ticketsDes([id]), l.filsDuDossier(id),
     l.campagnesDes?.([id]) ?? Promise.resolve([]), l.ticketsPortailDes?.([id]) ?? Promise.resolve([]),
   ]);
+  // Relances Futurlog des tickets créés (F1 à F3 seulement : core/relance-futurlog.ts relanceDue rend « hors champ » pour les autres, non montrés).
+  const relances = await (l.relancesDes?.(tcks.filter((t) => t.statut === 'cree' && (CODES_TICKET_RELANCE as readonly string[]).includes(t.codeAction)).map((t) => t.id), new Date()) ?? Promise.resolve(new Map<number, RelancesDuTicket>()));
   // Approximation (les alertes n'ont ni fil ni dossier) : celles du flux du dossier, créées pendant sa vie. Une alerte globale n'en fait pas partie.
   const alertesLiees = d.flux === null ? [] : await l.alertesDuFlux(d.flux, d.ouvertLe, d.closLe);
   const chronologie = trierChronologie([
@@ -332,6 +338,7 @@ export async function dossier(l: LecteurClient, id: number): Promise<VueDossier 
     ...tcks.map((x): ElementChronologie => ({
       genre: 'ticket', le: x.creeLe, id: x.id, decisionId: x.decisionId, commande: x.commande, codeAction: x.codeAction, statut: x.statut, detail: x.detail, ticketFuturlog: x.ticketFuturlog,
       mailsALire: x.mailsALire ?? 0, mailsTraites: x.mailsTraites ?? 0, gesteEnCours: x.gesteEnCours ?? false,
+      ...(relances.has(x.id) ? { relances: relances.get(x.id)! } : {}),
     })),
     ...alertesLiees.map((x): ElementChronologie => ({ genre: 'alerte', le: x.creeLe, id: x.id, type: x.type, flux: x.flux, detail: x.detail })),
     ...camps.map((x): ElementChronologie => ({ genre: 'campagne', le: x.creeLe, id: x.campagneId, filId: x.filId, type: x.type, auteur: x.auteur, issue: x.issue })),
@@ -492,6 +499,7 @@ export function lecteurSql(db: Pick<Db, 'select'>): LecteurClient {
     alertesDuFlux: async (flux, depuis, jusqua) => requeteAlertesDuFlux(db, flux, depuis, jusqua),
     campagnesDes: async (ids) => vide(ids, () => requeteCampagnesDesDossiers(db, ids)),
     ticketsPortailDes: async (ids) => avecDossier(await vide(ids, () => requeteTicketsPortailDes(db, ids))),
+    relancesDes: async (ids, maintenant) => relancesDesTickets(db, ids, maintenant),
     dossiersDuTicket: async (ticket) => requeteDossiersDuTicket(db, ticket),
     listeDossiers: async (filtre, maintenant, limite, decalage) => requeteListeDossiers(db, filtre, maintenant, limite, decalage),
     async derniersClients(maintenant, limite) {

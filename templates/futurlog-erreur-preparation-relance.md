@@ -25,4 +25,4 @@ L’équipe Brow.X Professionnel
 
 ## Notes
 
-Canal : `ReplySupportRequest` sur le ticket ouvert (pas de champ objet ni de pièce jointe : l'objet ci-dessus est repris en tête du message). Aucun délai ni échéance (décision H10 c de Simon, 2026-11-17 : Futurlog répond toujours, le service attend et suit la réclamation avec son ancienneté) : la relance part seulement à la demande d’une personne de l’équipe (aucun bouton ne l’envoie aujourd’hui).
+Canal : `ReplySupportRequest` sur le ticket ouvert (pas de champ objet ni de pièce jointe : l'objet ci-dessus est repris en tête du message). Délai (décision de Brow.X du 2026-11-30, qui remplace H10 c : « relance tous les 4 jours, autant de fois que nécessaire ») : le service envoie cette relance seul, tous les 4 jours sans réponse de Futurlog depuis son dernier envoi (`delai_relance_futurlog_jours`), au plus 10 fois depuis la dernière réponse (`relance_futurlog_max`), puis la réclamation revient à l’équipe (`core/relance-futurlog.ts`, `jobs/actions.ts` relancerFuturlog). En ombre, la relance est seulement simulée.

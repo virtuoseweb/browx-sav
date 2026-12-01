@@ -34,7 +34,9 @@ describe('catalogue H10 : codes, fichiers, données', () => {
     assert.deepEqual(codes.filter((c) => Object.hasOwn(MODELES, c)).sort(), ['T150', 'T18', 'T19', 'T20', 'T21', 'T22', 'T66']);
     assert.equal(CODES_NOUVEAUX.length, 96);
     for (const c of CODES_NOUVEAUX) assert.ok(!Object.hasOwn(MODELES, c) && estCodeModele(c) && estCodeNouveau(c), c);
-    assert.ok(!estCodeModele('T87') && !estCodeModele('T97') && !estCodeModele('T17') && !estCodeModele('F8'));
+    assert.ok(!estCodeModele('T87') && !estCodeModele('T97') && !estCodeModele('T17') && !estCodeModele('F9'));
+    // Décision de Brow.X du 2026-11-30 : F8, relance de la réclamation F1, est un code de ticket (hors catalogue).
+    assert.ok(estCodeModele('F8'));
   });
 
   it('chaque modèle : nom pour l\'équipe, famille connue, fichier existant, variables du texte = variables déclarées, marqueurs du texte = valeurs « texte »', () => {
@@ -136,7 +138,7 @@ describe('fichiers de templates/ : un fichier par code, aucun en trop', () => {
   it('chaque fichier client-*.fr.md ou futurlog-*.md a un code, sauf les trois textes sans code antérieurs', () => {
     const fichiers = new Set(CODES_MODELE.map(fichierDuModele));
     const md = readdirSync(DOSSIER_MODELES).filter((f) => f.endsWith('.md'));
-    assert.equal(md.length, 126); // SUIVI-LIVRE-1126 (2026-11-26) : client-colis-indique-livre (T150) ; signalements (2026-11-24) : quatre de plus ; 94, puis onze fichiers des flux manquants, puis neuf des questions produit et sept de l'argent (2026-11-23)
+    assert.equal(md.length, 127); // relances Futurlog (2026-11-30) : futurlog-ticket-reclamation-relance (F8) ; SUIVI-LIVRE-1126 (2026-11-26) : client-colis-indique-livre (T150) ; signalements (2026-11-24) : quatre de plus ; 94, puis onze fichiers des flux manquants, puis neuf des questions produit et sept de l'argent (2026-11-23)
     for (const f of md) if (!SANS_CODE.includes(f)) assert.ok(fichiers.has(f), f);
   });
 });
@@ -207,12 +209,16 @@ describe('catalogue H10 : statuts et attentes (garanties du registre)', () => {
     const t48 = MODELES_CATALOGUE.find((m) => m.code === 'T48')!;
     assert.deepEqual([t48.etapeApres, t48.attenteDe], ['close', 'aucune']);
   });
-  // Suite H10C-RELANCES-F4-F5 : les relances F4 et F5 (hors catalogue) ne partent qu'à la demande d'une personne (aucun bouton) ; leur note ne fixe plus d'échéance.
-  it('H10 c : les relances F4 et F5 ne portent aucune échéance (ni J+n, ni jour ouvré compté) et disent « à la demande d’une personne »', () => {
-    for (const f of ['futurlog-erreur-preparation-relance.md', 'futurlog-livre-non-recu-relance.md']) {
+  // Décision de Brow.X du 2026-11-30 (remplace H10 c et la suite H10C-RELANCES-F4-F5) : les relances F4, F5 et F8 (hors catalogue) partent du service, tous les
+  // 4 jours calendaires réglables ; leur note dit le réglage et la décision, aucune ne compte de jours ouvrés ni ne promet de date à la cliente.
+  it('2026-11-30 : les relances F4, F5 et F8 disent la cadence réglable et la décision, sans jour ouvré ni « à la demande d’une personne »', () => {
+    for (const f of ['futurlog-erreur-preparation-relance.md', 'futurlog-livre-non-recu-relance.md', 'futurlog-ticket-reclamation-relance.md']) {
       const md = lireMd(f);
       assert.doesNotMatch(md, /J\+\d|relance au \d|\de jour ouvré|\d+ jours? ouvrés?/i, f);
-      assert.match(md, /seulement à la demande d’une personne de l’équipe/, f);
+      assert.doesNotMatch(md, /seulement à la demande d’une personne/, f);
+      assert.match(md, /2026-11-30/, f);
+      assert.match(md, /delai_relance_futurlog_jours/, f);
+      assert.match(md, /ReplySupportRequest/, f);
     }
   });
 });

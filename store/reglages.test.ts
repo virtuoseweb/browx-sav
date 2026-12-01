@@ -65,6 +65,8 @@ describe('réglages de l\'application : clés et valeurs', () => {
       'moteur_envoi', 'brouillons_ouverts',
       // Relevé des tickets Futurlog au portail MyFuturLog (migration 0061), actif par défaut depuis le 2026-11-23 (seul « non » coupe), administration dans les deux sens.
       'portail_futurlog_actif',
+      // Relances des réclamations Futurlog (décision de Brow.X du 2026-11-30) : interrupteur, délai, plafond ; administration dans les deux sens.
+      'relance_futurlog_active', 'delai_relance_futurlog_jours', 'relance_futurlog_max',
       // Simon, 2026-11-22 : interrupteur marche/arrêt de chaque flux (écran des flux), suite sans validation après des pièces lues conformes, porte H8 réglable.
       ...FLUX.map((f) => `marche_${f}`), 'suite_pieces_sans_validation', 'validation_textes_requise',
       // Moteur partout (Simon, 2026-11-23) : levées de garde ouvertes au moteur (absent = aucune) ; ajouter = administration, retirer = toute l'équipe.
@@ -263,6 +265,20 @@ describe('lot L3 (conversation) : trois réglages à deux positions et deux dél
     assert.equal((await changerReglage(baseFactice(null).base, { ...d, role: 'equipe', cle: 'marketing_quota_jour', valeur: '10' })).issue, 'change', 'baisser le quota : l\'équipe');
     await assert.rejects(changerReglage(baseFactice('10').base, { ...d, role: 'equipe', cle: 'marketing_quota_jour', valeur: '20' }), refus('reserve_admin'));
   });
+  // Relances des réclamations Futurlog (décision de Brow.X du 2026-11-30) : 1 à 30 jours, 1 à 30 relances, oui ou non ; administration dans les deux sens.
+  it('relances Futurlog : valeurs exactes ; l’équipe ne coupe ni ne change rien, l’administration oui (journalisé)', async () => {
+    for (const [cle, v] of [['relance_futurlog_active', 'oui'], ['relance_futurlog_active', 'non'], ['delai_relance_futurlog_jours', '1'], ['delai_relance_futurlog_jours', '30'], ['relance_futurlog_max', '10']]) {
+      assert.equal(validerReglage(cle!, v!), v, `${cle}=${v}`);
+    }
+    for (const [cle, v] of [['relance_futurlog_active', 'Oui'], ['delai_relance_futurlog_jours', '0'], ['delai_relance_futurlog_jours', '31'], ['delai_relance_futurlog_jours', '04'], ['relance_futurlog_max', '']]) {
+      assert.throws(() => validerReglage(cle!, v!), refus('valeur_invalide'), `${cle}=${v}`);
+    }
+    for (const [cle, avant, v] of [['relance_futurlog_active', null, 'non'], ['delai_relance_futurlog_jours', '4', '10'], ['relance_futurlog_max', '10', '3']] as const) {
+      await assert.rejects(changerReglage(baseFactice(avant).base, { ...d, role: 'equipe', cle, valeur: v }), refus('reserve_admin'), cle);
+      const f = baseFactice(avant);
+      assert.equal((await changerReglage(f.base, { ...d, role: 'admin', cle, valeur: v })).issue, 'change', cle);
+    }
+  });
 });
 
 describe('sens de sûreté : ce qui arrête est permis à tous, ce qui peut faire partir des envois est réservé', () => {
@@ -350,6 +366,10 @@ describe('sens de sûreté : ce qui arrête est permis à tous, ce qui peut fair
       ['reponse_base_max_par_jour', null, '4999', 'arret'], ['reponse_base_max_par_jour', null, '5001', 'depart'], ['reponse_base_max_par_jour', 'x', '1', 'depart'],
       // Relevé du portail MyFuturLog : ouvrir = départ (connexion avec mot de passe), couper = arrêt ; administration dans les deux sens (changerReglage).
       ['portail_futurlog_actif', null, 'oui', 'depart'], ['portail_futurlog_actif', 'oui', 'non', 'arret'],
+      // Relances Futurlog (2026-11-30) : elles écrivent chez Futurlog ; administration dans les deux sens, couper compris.
+      ['relance_futurlog_active', null, 'non', 'depart'], ['relance_futurlog_active', 'non', 'oui', 'depart'],
+      ['delai_relance_futurlog_jours', null, '10', 'depart'], ['delai_relance_futurlog_jours', '10', '2', 'depart'],
+      ['relance_futurlog_max', null, '3', 'depart'], ['relance_futurlog_max', '3', '20', 'depart'],
       // Simon, 2026-11-22 : couper un flux, rendre la suite des pièces à la fiche, exiger la validation des textes = arrêt (toute l'équipe) ; l'inverse = départ.
       ...FLUX.flatMap((f): [string, string | null, string, 'arret' | 'depart'][] => [[`marche_${f}`, null, 'arret', 'arret'], [`marche_${f}`, 'arret', 'marche', 'depart']]),
       ['suite_pieces_sans_validation', null, 'non', 'arret'], ['suite_pieces_sans_validation', 'non', 'oui', 'depart'],

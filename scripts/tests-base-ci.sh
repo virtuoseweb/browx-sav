@@ -37,9 +37,12 @@
 # Troisième passage (seconde écriture, juge de la correction, intention absente par cause) : scripts/correction-rejeu.test.ts 14 ; MIN_TOTAL 2265 = 2262 + 3.
 # Quatrième passage (migration 0075, faits de rédaction à la date écrits par l'ombre et lus par la correction) : fichier neuf store/migration-0075.test.ts 3 ;
 # scripts/correction-rejeu.test.ts 15 ; jobs/ombre-humain.test.ts 137 ; MIN_TOTAL 2270 = 2265 + 5.
+# Relance des réclamations Futurlog (RELANCE-FUTURLOG-1130, décision de Brow.X du 2026-11-30) : fichiers neufs store/migration-0076.test.ts 3 et
+# store/relances-futurlog.test.ts 6 ; store/reglages.test.ts 57 (+1, réglages de relance réservés à l'administration) ; jobs/parcours/futurlog.test.ts 23
+# (+2, relance F8 par le vrai passage, dimanche soir puis quatre jours après) ; store/migration-0043.test.ts 8 (124 codes avec F8) ; MIN_TOTAL 2286 = mesure.
 set -u
 
-MIN_TOTAL=2270
+MIN_TOTAL=2286
 # Plancher de tests passés PAR FICHIER, un pour chaque fichier trouvé (mesure du 2026-11-16, Postgres.app 18) ; un fichier sans plancher fait échouer le script.
 # Ajouter un fichier sur base = ajouter sa ligne ici (le message d'échec donne le nombre mesuré) et remonter MIN_TOTAL.
 plancher_de() {
@@ -99,7 +102,7 @@ plancher_de() {
     jobs/portail-futurlog.test.ts) echo 8 ;;
     jobs/dus-moteur-nouveau.test.ts) echo 2 ;;
     jobs/parcours/conversation.test.ts) echo 34 ;;
-    jobs/parcours/futurlog.test.ts) echo 21 ;;
+    jobs/parcours/futurlog.test.ts) echo 23 ;;
     jobs/parcours/gestes.test.ts) echo 38 ;;
     jobs/parcours/premier-clic.test.ts) echo 6 ;;
     jobs/parcours/reponse-futurlog.test.ts) echo 7 ;;
@@ -159,13 +162,15 @@ plancher_de() {
     store/migration-0068.test.ts) echo 9 ;;
     store/migration-0069.test.ts) echo 3 ;;
     store/migration-0075.test.ts) echo 3 ;;
+    store/migration-0076.test.ts) echo 3 ;;
+    store/relances-futurlog.test.ts) echo 6 ;;
     store/constats-lus.test.ts) echo 22 ;;
     store/juge-lignes.test.ts) echo 10 ;;
     store/ombre-humain.test.ts) echo 31 ;;
     store/propositions.test.ts) echo 12 ;;
     store/rebonds.test.ts) echo 5 ;;
     store/tickets-portail.test.ts) echo 6 ;;
-    store/reglages.test.ts) echo 56 ;;
+    store/reglages.test.ts) echo 57 ;;
     store/relance-fil.test.ts) echo 7 ;;
     store/remboursements.test.ts) echo 29 ;;
     store/reponses-equipe.test.ts) echo 8 ;;

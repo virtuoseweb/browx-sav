@@ -8,8 +8,9 @@
 //
 // Décisions qui priment (Simon, 2026-11-17, docs/propositions-brow-x.md H7 et H10) :
 //  - H7 : une question ouverte à la fois ; une seule relance, à la cliente ; jamais deux demandes de suite ; aucun menu.
-//  - H10 c : AUCUNE relance ni échéance vers Futurlog. Une attente de Futurlog n'a pas d'échéance (CHECK de la migration 0044) ; le job d'échéance
-//    l'ignore, même sur la durée ; elle reste visible avec son ancienneté ; aucun bouton de l'application n'envoie F4 ou F5 aujourd'hui (suite RELANCE-FUTURLOG-EQUIPE).
+//  - H10 c (échéances) : aucune échéance vers Futurlog. Une attente de Futurlog n'a pas d'échéance (CHECK de la migration 0044) ; le job d'échéance
+//    l'ignore, même sur la durée ; elle reste visible avec son ancienneté. La relance de Futurlog (décision de Brow.X du 2026-11-30, qui remplace H10 c
+//    pour les relances) ne passe pas par les conversations : core/relance-futurlog.ts et jobs/actions.ts relancerFuturlog, table relances_futurlog.
 //  - regleFinAttente (registre h9/catalogue.json) : à la seconde échéance sans réponse après la relance, réglage fin_attente_sans_reponse (défaut
 //    « clore ») ; jamais de clôture quand Brow.X garde un colis ou de l'argent (commande payée ni livrée, ni remboursée, ni réexpédiée, ni annulée),
 //    ni quand une réclamation Futurlog est ouverte ou une fiche attend un clic : la demande va à l'équipe.

@@ -83,7 +83,8 @@ export function rendreTicketSimule(code: CodeTicket, commande: string, expeditio
   }
 }
 
-const estTicket = (a: CodeAction): a is CodeTicket => (CODES_TICKET as readonly string[]).includes(a);
+// F8 (relance du F1, core/relance-futurlog.ts) n'est jamais une action du routeur : il ne passe que par la relance de l'exécuteur.
+const estTicket = (a: CodeAction): a is Exclude<CodeTicket, 'F8'> => (CODES_TICKET as readonly string[]).includes(a);
 
 export function creerApresDecision(o: {
   depot: DepotBrouillons;
@@ -154,7 +155,7 @@ export function creerApresDecision(o: {
     }
   }
 
-  async function ticket(c: ContexteDecision, code: CodeTicket): Promise<void> {
+  async function ticket(c: ContexteDecision, code: Exclude<CodeTicket, 'F8'>): Promise<void> {
     const commande = numeroDuCas(c);
     if (commande === null) {
       journal(`fil ${hacherId(c.filId)} : ticket ${code} simulé sans commande, non enregistré`);

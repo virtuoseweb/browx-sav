@@ -347,6 +347,9 @@ function MOTIFS_ACTIONS(): Record<string, string> {
     geste_ticket_refuse: 'Futurlog a refusé la demande : à vous', geste_ticket_ambigu: 'Futurlog sans réponse sûre : vérifiez dans MyFuturLog',
     geste_ticket_ouvert_suite_a_faire: 'Demande à Futurlog envoyée, la suite est à faire',
     geste_trop_tard: 'Trop tard chez Futurlog : à vous',
+    // Relances Futurlog (décision de Brow.X du 2026-11-30, jobs/actions.ts relancerFuturlog).
+    relance_futurlog_ambigue: 'Relance Futurlog sans réponse sûre : vérifiez dans MyFuturLog', relance_futurlog_refusee: 'Futurlog a refusé la relance : à vous',
+    relance_futurlog_sans_reponse: 'Réclamation sans réponse après les relances : à vous', relance_futurlog_rendu_impossible: 'Relance Futurlog impossible à préparer : à vous',
     geste_ordercancel_refuse: 'Shopify a refusé l\'annulation : à vous', geste_ordercancel_ambigu: 'Annulation sans réponse sûre : vérifiez dans Shopify',
     geste_ordercancel_echec: 'L\'annulation dans Shopify n\'a pas abouti : à vous',
     geste_ordercreate_refuse: 'Shopify a refusé le renvoi : créez-le à la main', geste_ordercreate_ambigu: 'Renvoi sans réponse sûre : cherchez-le dans Shopify',

@@ -21,7 +21,7 @@ Next dans `application/` (non déployée tant que Simon n'a pas créé le projet
 ## Cible : autonomie de bout en bout (décision de Simon, 2026-10-24)
 
 Le service final traite les cas courants sans validation humaine : ticket Futurlog par API, réponse client,
-une relance unique de la cliente (H7) ; aucune relance à échéance vers Futurlog (H10 c). La sûreté vient du système (`docs/flux-ou-est-mon-colis.md` §8) : liste fermée d'actions,
+une relance unique de la cliente (H7) ; relance des réclamations Futurlog tous les 4 jours sans réponse (décision de Brow.X du 2026-11-30, qui remplace H10 c). La sûreté vient du système (`docs/flux-ou-est-mon-colis.md` §8) : liste fermée d'actions,
 modèles fixes, seuil de confiance, limites de débit, interrupteur d'arrêt, journal, file d'exceptions pour les cas hors périmètre.
 Mise en service par mesure (rejeu puis ombre, critères chiffrés fixés avant), pas par relecture de chaque action.
 
@@ -48,7 +48,7 @@ Mise en service par mesure (rejeu puis ombre, critères chiffrés fixés avant),
   Amendé le 2026-11-17 (Simon, `docs/propositions-brow-x.md` H7) : d'autres questions ouvertes sont permises si elles sont des modèles (une à la fois, une seule relance, aucun menu), en ombre d'abord.
   Amendé le 2026-11-17 au soir (H9) : les textes et règles du dossier Brow.X sont tranchés par délégation et modifiables par l'équipe dans l'application ;
   le remboursement attend le feu vert d'une personne par défaut (H13 ci-dessous) ; rapport quotidien de tout ce que le service a fait.
-  H10 : une information manquante devient une valeur à renseigner dans le modèle (jamais envoyé tant qu'elle est vide) ; aucune relance à échéance vers Futurlog, on attend et on suit.
+  H10 : une information manquante devient une valeur à renseigner dans le modèle (jamais envoyé tant qu'elle est vide) ; aucune relance à échéance vers Futurlog, on attend et on suit (remplacé le 2026-11-30 par la décision de Brow.X : « relance tous les 4 jours, autant de fois que nécessaire », `docs/decisions-delegation.md`).
   Amendé le 2026-11-19 (H12) : valeurs remplies par délégation et marquées « à vérifier » ; annulation, renvoi et modification d'adresse construits, préparés puis confirmés dans l'application tant qu'ils ne sont pas mesurés ;
   base de connaissance (fiches Shopify, recherche web faite à l'avance) modifiable par l'équipe ; une réponse d'information tirée de cette base peut être rédigée par l'IA, en ombre puis sur confirmation, seule après mesure.
   Amendé le 2026-11-20 (H13, remplace « seule l'action de rembourser dans Shopify attend le feu vert d'une personne » et « chaque action reste coupée dans le code ») : plus aucune fermeture en dur ;
