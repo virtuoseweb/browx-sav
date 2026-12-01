@@ -6,7 +6,7 @@ import type { AlerteLue, EtatDisjoncteur, NouvelleAlerte } from '../store/db.ts'
 import { diffuserAlertes } from './actions.ts';
 import type { DepotDiffusion, OutilsDiffusion } from './actions.ts';
 import {
-  PASSAGES_ECHEC_CONSECUTIFS, SEUIL_DESACCORD_AB_PCT, SEUIL_PREUVES_INVALIDES_PCT, appliquerCommande, controleAvantEnvoi, controlerDisjoncteur, controlesDeFin, depasse,
+  MIN_DESACCORDS_AB, MIN_PREUVES_INVALIDES, PASSAGES_ECHEC_CONSECUTIFS, SEUIL_DESACCORD_AB_PCT, SEUIL_PREUVES_INVALIDES_PCT, appliquerCommande, casIsoles, controleAvantEnvoi, controlerDisjoncteur, controlesDeFin, depasse,
   desaccordAB, echecsConsecutifs, evaluer, lireCommande, passageEnEchecClassifieur, planifier, preuvesInvalides,
 } from './disjoncteur.ts';
 import type { DepotDisjoncteur, LigneDecision, PassageLu } from './disjoncteur.ts';
@@ -78,6 +78,8 @@ describe('seuils de départ de §8.4 (constantes nommées)', () => {
     assert.equal(SEUIL_DESACCORD_AB_PCT, 25);
     assert.equal(SEUIL_PREUVES_INVALIDES_PCT, 3);
     assert.equal(PASSAGES_ECHEC_CONSECUTIFS, 2);
+    assert.equal(MIN_PREUVES_INVALIDES, 2);
+    assert.equal(MIN_DESACCORDS_AB, 2);
   });
 
   it('depasse : strictement au-dessus, jamais sur un dénominateur nul', () => {
@@ -103,6 +105,13 @@ describe('A ≠ B > 25 % sur 3 jours', () => {
     assert.deepEqual(preuvesInvalides([preuve(), ...fois(4, () => ligne({ motif: 'piece_jointe_inattendue' })), ligne()]), { n: 1, total: 2 });
   });
 
+  it('1 sur 3 (33 %) n\'ouvre pas : un seul désaccord ; 2 sur 5 ouvrent ; alerte visible pour le cas isolé', () => {
+    const ouvreD = (lignes: LigneDecision[]): boolean => evaluer({ lignes, passages: SAIN }).some((d) => d.critere === 'desaccord_ab');
+    assert.equal(ouvreD([desaccord(), ...fois(2, ligne)]), false);
+    assert.equal(ouvreD([...fois(2, desaccord), ...fois(3, ligne)]), true);
+    assert.deepEqual(casIsoles([desaccord(), ...fois(2, ligne)]), ['desaccord_ab 1/3 : cas isolé (minimum 2), disjoncteur non ouvert']);
+  });
+
   it('3 sur 10 déclenche, 2 sur 8 (25 % pile) non', () => {
     assert.deepEqual(evaluer({ lignes: [...fois(3, desaccord), ...fois(7, ligne)], passages: SAIN }).map((d) => d.critere), ['desaccord_ab', 'desaccord_ab']);
     assert.deepEqual(evaluer({ lignes: [...fois(2, desaccord), ...fois(6, ligne)], passages: SAIN }), []);
@@ -115,9 +124,40 @@ describe('preuves invalides > 3 %', () => {
     assert.deepEqual(preuvesInvalides(lignes), { n: 1, total: 3 });
   });
 
-  it('1 sur 33 déclenche (3,03 %), 1 sur 34 non', () => {
-    assert.equal(evaluer({ lignes: [preuve(), ...fois(32, ligne)], passages: SAIN }).some((d) => d.critere === 'preuves_invalides'), true);
-    assert.equal(evaluer({ lignes: [preuve(), ...fois(33, ligne)], passages: SAIN }).some((d) => d.critere === 'preuves_invalides'), false);
+  const ouvre = (lignes: LigneDecision[]): boolean => evaluer({ lignes, passages: SAIN }).some((d) => d.critere === 'preuves_invalides');
+  it('2 sur 66 déclenchent (3,03 %), 2 sur 67 non : le taux reste strictement au-dessus du seuil', () => {
+    assert.equal(ouvre([...fois(2, preuve), ...fois(64, ligne)]), true);
+    assert.equal(ouvre([...fois(2, preuve), ...fois(65, ligne)]), false);
+  });
+
+  // Production, 2026-11-25 : 1 preuve invalide sur 15 décisions (6,7 %) ouvrait tous les flux. Minimum de 2 cas.
+  it('1 sur 15 n\'ouvre pas (au-dessus du seuil, un seul cas), 2 sur 15 ouvrent, 1 sur 100 n\'ouvre pas', () => {
+    assert.equal(ouvre([preuve(), ...fois(14, ligne)]), false);
+    assert.equal(ouvre([...fois(2, preuve), ...fois(13, ligne)]), true);
+    assert.equal(ouvre([preuve(), ...fois(99, ligne)]), false);
+    assert.equal(depasse(1, 15, SEUIL_PREUVES_INVALIDES_PCT, MIN_PREUVES_INVALIDES), false);
+    assert.equal(depasse(2, 15, SEUIL_PREUVES_INVALIDES_PCT, MIN_PREUVES_INVALIDES), true);
+  });
+
+  it('1 sur 15 reste une alerte visible (cas isolé), 1 sur 100 et 2 sur 15 n\'en font pas', () => {
+    assert.deepEqual(casIsoles([preuve(), ...fois(14, ligne)]), ['preuves_invalides 1/15 : cas isolé (minimum 2), disjoncteur non ouvert']);
+    assert.deepEqual(casIsoles([preuve(), ...fois(99, ligne)]), []);
+    assert.deepEqual(casIsoles([...fois(2, preuve), ...fois(13, ligne)]), []);
+  });
+
+  it('chemin du passage : 1 sur 15 laisse tous les flux fermés et écrit l\'alerte sans ouverture ; 2 sur 15 ouvrent tous les flux', async () => {
+    const un = depotDeTest({ lignes: [preuve(), ...fois(14, ligne)] });
+    const journal: string[] = [];
+    const { lignes, ok } = await controleAvantEnvoi(un.depot, MAINTENANT, (l) => journal.push(l));
+    assert.equal(ok, true);
+    assert.deepEqual(un.alertes, []);
+    assert.ok(FLUX.every((f) => un.etats[f] === 'ferme'));
+    assert.deepEqual(lignes, ['Alerte sans ouverture : preuves_invalides 1/15 : cas isolé (minimum 2), disjoncteur non ouvert']);
+    assert.deepEqual(journal, lignes);
+    const deux = depotDeTest({ lignes: [...fois(2, preuve), ...fois(13, ligne)] });
+    const r = await controleAvantEnvoi(deux.depot, MAINTENANT, () => {});
+    assert.ok(FLUX.every((f) => deux.etats[f] === 'ouvert'));
+    assert.match(r.lignes[0]!, /^Disjoncteur ouvert : tous les flux \(preuves_invalides 2\/15 > 3 % sur 3 j\)/);
   });
 });
 

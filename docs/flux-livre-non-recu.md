@@ -11,6 +11,8 @@ le formulaire est confirmé (identique à `attestation-non-reception-dpd.pdf`) ;
 transporteur connu les porte ; une demande de remboursement écrite suit la procédure (le remboursement reste validé par une personne, H13). Motifs supprimés du
 routeur : `livre_non_recu_mondial_relay`, `attestation_dpd_incomplete`, `livre_non_recu_remboursement_demande`. L'historique ci-dessous est conservé.
 
+**Non-réception sans commande identifiée (2026-12-01, r028)** : quand T9 est refusée par le seul vocabulaire fermé (`veto_t9_vocabulaire`, ex. « Bordeaux » après un code postal) sur un message qui dit la non-réception, sans n° (ni écrit, ni de la base, ni non ancré), lu `suivi_colis` ou `point_relais` par A et B (même lecture, manque `numero_commande` déclaré par les deux, sans sous-type ni doute), au premier message d'un fil neuf, l'e-mail A (T6, qui ne demande que le n°) remplace l'exception. Toute autre T9 garde sa route (la reprise d'un suivi mène à T1, T2, T10 à T12, pas à T7). A = B `livre_non_recu` sans n° reçoit déjà T6 ; une divergence A ≠ B avec `livre_non_recu` reste `divergence_livre_non_recu` (§4 point 7). Trace au diagnostic : `concordance` = `non_reception_sans_numero`. Tests : `core/route-flux4-gardes.test.ts`.
+
 Réponses de Brow.X du 2026-11-10 (`propositions-brow-x.md` §D, numéros de nos points) appliquées ici : pièces transmises sans lecture
 (point 4, remplacé le 2026-11-15 : voir le paragraphe suivant), signature (point 5), « informée » (point 6), Mondial Relay (point 10). Dépendance : ce qui reste à l'équipe, dont la date de
 livraison et la signature du ticket, attend l'appel entre Simon et Cindy (point 9, rien n'est tranché ici).

@@ -41,18 +41,18 @@ function faux(modifierA?: (id: string, brut: Record<string, unknown>) => Record<
 describe('valider-flux : à blanc', () => {
   it('les scénarios flux_* des fixtures concordent à 100 % avec les classifications annotées', async () => {
     const r = await valider(scenarios, annotations, classifieursAnnotes(annotations), OPTIONS);
-    assert.equal(total(r, 'scenarios'), 45);
-    assert.equal(total(r, 'concordants'), 45);
+    assert.equal(total(r, 'scenarios'), 46);
+    assert.equal(total(r, 'concordants'), 46);
     assert.equal(r.divergences.length, 0);
     assert.equal(r.erreurs.length, 0);
     assert.equal(codeSortie(r), 0);
     assert.deepEqual(Object.keys(r.parFlux).sort(), ['flux_1_A2', 'flux_1_C', 'flux_2', 'flux_3', 'flux_4']);
   });
 
-  it('--tous : seul r028 (écart connu du routeur) diverge, sans faux positif de flux', async () => {
+  it('--tous : aucune divergence (r028 atteint T6 depuis le 2026-12-01), sans faux positif de flux', async () => {
     const r = await valider(scenarios, annotations, classifieursAnnotes(annotations), { ...OPTIONS, tous: true });
     assert.equal(total(r, 'scenarios'), 178);
-    assert.deepEqual(r.divergences.map((d) => d.id), ['r028']);
+    assert.deepEqual(r.divergences.map((d) => d.id), []);
     assert.deepEqual(r.fauxPositifs, []);
   });
 });
@@ -98,10 +98,10 @@ describe('valider-flux : plafond, erreurs, code de sortie', () => {
     const cl = faux();
     const r = await valider(scenarios, annotations, cl, { ...OPTIONS, aBlanc: false, maxUsd: 0.01, concurrence: 1 });
     assert.equal(r.arret, 'plafond');
-    assert.equal(total(r, 'nonJoues'), 45 - cl.appels.length / 2);
-    assert.ok(cl.appels.length / 2 < 45);
+    assert.equal(total(r, 'nonJoues'), 46 - cl.appels.length / 2);
+    assert.ok(cl.appels.length / 2 < 46);
     assert.ok(r.coutUsd > 0.01 && r.coutUsd < 0.03, `coût ${r.coutUsd}`);
-    assert.equal(total(r, 'scenarios'), 45);
+    assert.equal(total(r, 'scenarios'), 46);
     assert.equal(codeSortie(r), 1);
   });
 
@@ -117,7 +117,7 @@ describe('valider-flux : plafond, erreurs, code de sortie', () => {
     };
     const r = await valider(scenarios, annotations, cl, { ...OPTIONS, aBlanc: false });
     assert.equal(total(r, 'erreurs'), 1);
-    assert.equal(total(r, 'concordants'), 44);
+    assert.equal(total(r, 'concordants'), 45);
     assert.deepEqual(r.erreurs, [{ id: cible.id, classifieur: 'A', motif: 'api' }]);
     assert.equal(r.arret, null);
     assert.equal(codeSortie(r), 1);

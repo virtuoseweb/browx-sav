@@ -401,15 +401,8 @@ function ecartsDuScenario(sc: Scenario, s: Sortie): string[] {
 }
 
 // Écarts connus : scénarios que la spec ne permet pas de satisfaire, testés comme « échoue toujours ».
-// Format : id, raison, section de la spec. Un écart disparaît de cette liste dès que le scénario passe.
-export const ECARTS_CONNUS_BASE: { id: string; raison: string; section: string }[] = [
-  {
-    id: 'r028',
-    raison:
-      'A et B lisent suivi_colis (aucun « livré » dans « je n\'ai rien reçu ») : T6 exige livre_non_recu chez les deux ; depuis le point 9 (2026-11-10), la non-réception ne bloque plus T9 ; depuis le tour 3 de la revue adverse (2026-11-17), « Bordeaux » après le code postal n\'est plus retiré comme signature (noms connus seuls) et T9 sort en veto_t9_vocabulaire (exception ; veto_t9 scindé le 2026-11-22) ; le fixture attend T6',
-    section: '§4 (n° absent, point 7), §5.3 T6 et T9',
-  },
-];
+// Format : id, raison, section de la spec. Un écart disparaît de cette liste dès que le scénario passe (r028 en sort le 2026-12-01 : non-réception sans n°, T6).
+export const ECARTS_CONNUS_BASE: { id: string; raison: string; section: string }[] = [];
 // r143 (signature inconnue sans formule de politesse, vocabulaire fermé de T16) : scénario réaligné sur l'équipe le 2026-11-30 (décision de Simon).
 export const ECARTS_CONNUS = ECARTS_CONNUS_BASE;
 const idsEcarts = new Set(ECARTS_CONNUS.map((x) => x.id));
@@ -3056,7 +3049,7 @@ describe('revue : sonde de brouillage, passages valides (la décision ne tient p
 // r051 et r144 en sortent le 2026-11-16 (lot 6, T16) : produit_defectueux ne sort plus avant les vetos, la santé est prise par le §2.1 qu'ils citent.
 // r044 y entre le 2026-11-24 (signalements) : sa menace n'est plus une exception de l'étape 1 (§2) ; il reste une exception, par l'âge du colisage (§3.1).
 const REGLES_DIVERGENTES = [
-  'r003', 'r008', 'r022', 'r023', 'r044', 'r052', 'r053', 'r055', 'r056', 'r057', 'r058', 'r068', 'r075',
+  'r003', 'r008', 'r022', 'r023', 'r044', 'r052', 'r053', 'r055', 'r056', 'r057', 'r058', 'r068',
   'r092', 'r111', 'r129', 'r142', 'r158', 'r170',
 ];
 const SECTIONS = /§\s?\d+(?:\.\d+)?|\bR\d+(?:\.\d+)?[a-z]?\b|\bC\d+\b/g;

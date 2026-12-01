@@ -11,8 +11,8 @@
 // Portée : les deux premiers critères se mesurent globalement (ouverture de TOUS les flux, clé `precision` comprise) et par flux (le flux
 // d'une décision vient de fluxDeDecision, store/db.ts) ; un désaccord ou une preuve invalide sortent le plus souvent en route exception,
 // sans flux : le global est donc le critère qui les voit. Les passages en échec sont toujours globaux. Un flux déjà ouvert n'alerte pas
-// de nouveau. Dénominateur nul : rien ne se déclenche. Aucun plancher d'échantillon (à trancher par Simon : 2 preuves invalides sur 30
-// décisions suffisent à ouvrir).
+// de nouveau. Dénominateur nul : rien ne se déclenche. Plancher de cas depuis le 2026-12-01 : au moins 2 cas (MIN_PREUVES_INVALIDES, MIN_DESACCORDS_AB) ET le taux
+// au-dessus du seuil ; un cas isolé s'écrit en « Alerte sans ouverture » (journal, résumé du passage) sans ouvrir. Les passages en échec ne sont pas un taux.
 // Réouverture : jamais automatique. CLI `node --env-file=.env jobs/disjoncteur.ts --ouvrir N|precision|tous` (arrêt manuel) ou
 // `--fermer N|precision|tous --accord-simon` ; l'accord explicite de Simon est exigé et noté dans l'alerte ; les autres conditions de
 // §8.4 (jeu d'or à 0 erreur d'action, 20 actions consécutives en ombre) restent à vérifier à la main. La fenêtre de mesure repart de la
@@ -30,6 +30,10 @@ const JOUR_MS = 86_400_000;
 export const FENETRE_DISJONCTEUR_JOURS = 3;
 export const SEUIL_DESACCORD_AB_PCT = 25; // strictement au-dessus
 export const SEUIL_PREUVES_INVALIDES_PCT = 3; // strictement au-dessus
+// Minimum de cas (2026-12-01) : un taux ne vaut que si au moins 2 cas l'atteignent ; sans lui, 1 preuve invalide sur 15 décisions (6,7 %) ouvrait tous
+// les flux (production, 2026-11-25). Un cas isolé au-dessus du seuil reste une alerte visible (ligne du résumé et du journal), sans ouvrir.
+export const MIN_PREUVES_INVALIDES = 2;
+export const MIN_DESACCORDS_AB = 2;
 export const PASSAGES_ECHEC_CONSECUTIFS = 2;
 export const MOTIF_PREUVE_INVALIDE = 'preuve_invalide';
 const ECHEC_CLASSIFIEUR = /^echec_classifieur_[AB]_(?:api|json_invalide)$/;
@@ -61,8 +65,8 @@ export interface Declenchement {
   detail: string;
 }
 
-// Entiers seulement (aucune virgule flottante) : n / total > pct %.
-export const depasse = (n: number, total: number, pct: number): boolean => total > 0 && n * 100 > total * pct;
+// Entiers seulement (aucune virgule flottante) : n / total > pct %, et au moins `min` cas (jamais un cas isolé sur un petit échantillon).
+export const depasse = (n: number, total: number, pct: number, min = 1): boolean => n >= min && total > 0 && n * 100 > total * pct;
 
 // Décisions où A et B ont tous deux répondu : désaccord = intentions différentes.
 // Pièce jointe non demandée : A et B lisent le texte pour la mesure seulement ; leur désaccord ne compte pas pour le service (store/categories.ts).
@@ -93,9 +97,19 @@ const fenetreTexte = `sur ${FENETRE_DISJONCTEUR_JOURS} j`;
 function criteresDeClassification(lignes: LigneDecision[], portee: string): Declenchement[] {
   const sorties: Declenchement[] = [];
   const d = desaccordAB(lignes);
-  if (depasse(d.n, d.total, SEUIL_DESACCORD_AB_PCT)) sorties.push({ portee, critere: 'desaccord_ab', detail: `desaccord_ab ${d.n}/${d.total} > ${SEUIL_DESACCORD_AB_PCT} % ${fenetreTexte}` });
+  if (depasse(d.n, d.total, SEUIL_DESACCORD_AB_PCT, MIN_DESACCORDS_AB)) sorties.push({ portee, critere: 'desaccord_ab', detail: `desaccord_ab ${d.n}/${d.total} > ${SEUIL_DESACCORD_AB_PCT} % ${fenetreTexte}` });
   const p = preuvesInvalides(lignes);
-  if (depasse(p.n, p.total, SEUIL_PREUVES_INVALIDES_PCT)) sorties.push({ portee, critere: 'preuves_invalides', detail: `preuves_invalides ${p.n}/${p.total} > ${SEUIL_PREUVES_INVALIDES_PCT} % ${fenetreTexte}` });
+  if (depasse(p.n, p.total, SEUIL_PREUVES_INVALIDES_PCT, MIN_PREUVES_INVALIDES)) sorties.push({ portee, critere: 'preuves_invalides', detail: `preuves_invalides ${p.n}/${p.total} > ${SEUIL_PREUVES_INVALIDES_PCT} % ${fenetreTexte}` });
+  return sorties;
+}
+
+// Cas isolés : au-dessus du seuil mais sous le minimum de cas (portée globale seule). Alerte visible, aucune ouverture.
+export function casIsoles(lignes: LigneDecision[]): string[] {
+  const sorties: string[] = [];
+  const d = desaccordAB(lignes);
+  if (d.n > 0 && d.n < MIN_DESACCORDS_AB && depasse(d.n, d.total, SEUIL_DESACCORD_AB_PCT)) sorties.push(`desaccord_ab ${d.n}/${d.total} : cas isolé (minimum ${MIN_DESACCORDS_AB}), disjoncteur non ouvert`);
+  const p = preuvesInvalides(lignes);
+  if (p.n > 0 && p.n < MIN_PREUVES_INVALIDES && depasse(p.n, p.total, SEUIL_PREUVES_INVALIDES_PCT)) sorties.push(`preuves_invalides ${p.n}/${p.total} : cas isolé (minimum ${MIN_PREUVES_INVALIDES}), disjoncteur non ouvert`);
   return sorties;
 }
 
@@ -144,7 +158,9 @@ export type Criteres = 'classification' | 'tous';
 
 // Calcul puis ouverture, une transaction par ouverture. Rend les ouvertures faites. `classification` : désaccord et preuves invalides
 // seulement (aucune lecture des passages) ; `tous` : avec les passages consécutifs en échec.
-export async function controlerDisjoncteur(depot: DepotDisjoncteur, maintenant: Date, criteres: Criteres = 'tous'): Promise<Ouverture[]> {
+export async function controlerDisjoncteur(
+  depot: DepotDisjoncteur, maintenant: Date, criteres: Criteres = 'tous', signaler: (ligne: string) => void = () => {},
+): Promise<Ouverture[]> {
   const fenetre = new Date(maintenant.getTime() - FENETRE_DISJONCTEUR_JOURS * JOUR_MS);
   const depuisDe = (fermeLe: Date | null): Date => (fermeLe !== null && fermeLe > fenetre ? fermeLe : fenetre);
   const depuis = depuisDe(await depot.derniereFermeture(null));
@@ -158,6 +174,7 @@ export async function controlerDisjoncteur(depot: DepotDisjoncteur, maintenant: 
     const source = depuisFlux.getTime() === depuis.getTime() ? lignes : await depot.decisionsDepuis(depuisFlux);
     parFlux[flux] = source.filter((l) => fluxDeDecision({ route: l.route, codeMessage: l.codeMessage }) === flux);
   }
+  for (const ligne of casIsoles(lignes)) signaler(ligne);
   const ouvertures = planifier(evaluer({ lignes, passages, parFlux }), etats);
   for (const o of ouvertures) await depot.changer(o.flux, 'ouvert', [o.alerte]);
   return ouvertures;
@@ -172,7 +189,12 @@ async function ouvrirSiNecessaire(
   const lignes: string[] = [];
   let ok = true;
   try {
-    for (const o of await controlerDisjoncteur(depot, maintenant, criteres)) {
+    const isole = (ligne: string): void => {
+      const texte = `Alerte sans ouverture : ${ligne}`;
+      journal(texte);
+      lignes.push(texte);
+    };
+    for (const o of await controlerDisjoncteur(depot, maintenant, criteres, isole)) {
       const ligne = `Disjoncteur ouvert : ${o.alerte.flux ?? 'tous les flux'} (${o.alerte.detail})`;
       journal(ligne);
       lignes.push(ligne);

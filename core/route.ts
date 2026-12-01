@@ -2119,7 +2119,21 @@ function routerSansInterrupteur(e: Entree): Sortie {
     // (« rembouser », « recréditer », « montant », « reintegro »), une autre langue, un lieu : la demande reste à l'équipe, jamais une question.
     // Placée après les autres contrôles : leur motif (urgence, remboursement, reprise impossible) reste celui de la décision. Sous la garde de lecture
     // (texte masqué, autre écriture, en-tête de la boutique), fin() change déjà tout envoi en l'exception de la base, dont le motif reste.
-    if (!(gardeDeLecture && motifDeLaBase !== null) && !vocabulaireFerme(texteLu, VOCABULAIRE_T9, nomsAdmis())) return exception('veto_t9_vocabulaire', '§5.3 T9');
+    if (!(gardeDeLecture && motifDeLaBase !== null) && !vocabulaireFerme(texteLu, VOCABULAIRE_T9, nomsAdmis())) {
+      // Non-réception sans commande identifiée (2026-12-01, r028) : T9 butait sur le vocabulaire fermé (« Bordeaux » après un code postal) et la demande partait à
+      // l'équipe. Quand A et B lisent la même intention de suivi (suivi_colis, point_relais), le message dit la non-réception, le n° manque (déclaré par les deux,
+      // aucun doute, premier message d'un fil neuf) et tous les contrôles ci-dessus sont passés (santé, signaux, argent, n° connu ou non ancré), l'e-mail A (T6)
+      // ne demande que le n° : il remplace l'exception. Tout autre cas de T9 garde sa route (la reprise d'un suivi mène à T1, T2, T10 à T12, pas à T7).
+      const lectureSuivi = e.A !== null && e.B !== null && e.A.intention === e.B.intention && (e.A.intention === 'suivi_colis' || e.A.intention === 'point_relais');
+      if (lectureSuivi && manque === 'numero_commande' && doute === null && sousType === null && familles.nonReception && e.fil.etat === 'NOUVEAU' &&
+        !enReprise && numeroRetenu === null && e.numerosConnusBase.length === 0) {
+        if (e.fil.t6Envoye) return exception('t6_deja_envoye', '§5.3 T6');
+        concordance.push('non_reception_sans_numero');
+        diag.concordance = [...concordance];
+        return avecEnvoi({ route: 'modele_brow_x', codeMessage: 'T6', motif: 'e_mail_a_numero_absent', regle: '§4 e-mail A, T6' });
+      }
+      return exception('veto_t9_vocabulaire', '§5.3 T9');
+    }
     const cmdT9 = numeroRetenu === null ? undefined : e.commandes[numeroRetenu];
     return avecEnvoi({
       route: 'modele_brow_x',

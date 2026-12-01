@@ -118,8 +118,8 @@ l'équipe, `core/route-t13-t15.test.ts` ; règle gardée, décision de Simon du 
 réaligné sur l'équipe le 30 novembre, sans nouvel appel aux modèles (la route obtenue, mesurée, ne change pas). r076 (« pas
 eu le paquet… rembourser svp ») n'est plus un écart : le matin du 30 novembre une demande de remboursement écrite sur un livré non reçu partait à l'équipe
 (`livre_non_recu_remboursement_demande`), puis Brow.X a tranché à la réunion du soir, « il suit la procédure » (T7) ; le scénario attend désormais le flux 4
-(annotation lue « livré non reçu », comme les modèles). r110 (deux colis livrés, un seul transporteur) suit aussi T7 depuis cette réunion. Les 45 scénarios
-de route `flux_*` du fichier de fixtures en comptent deux de plus que la passe du 30 novembre (43, mesurée avant) : non rejoués avec les modèles. Passe du 29 novembre : r016 et r116 partaient à l'équipe au lieu de recevoir
+(annotation lue « livré non reçu », comme les modèles). r110 (deux colis livrés, un seul transporteur) suit aussi T7 depuis cette réunion. Les 46 scénarios
+de route `flux_*` du fichier de fixtures en comptent trois de plus que la passe du 30 novembre (43, mesurée avant ; r075 passe au flux 4 le 1er décembre, attendu aligné sur r076) : non rejoués avec les modèles. Passe du 29 novembre : r016 et r116 partaient à l'équipe au lieu de recevoir
 T6, bloqués par deux signaux réservés à T7 (« vérifications déjà faites », « événement du transporteur ») ; corrigé le 30 novembre (`core/route.ts`,
 `core/route-flux4-gardes.test.ts`), T6 n'est plus bloqué que par ses signaux (`docs/routage.md` §5.3 T6).
 Le canvas (`/canvas`, espace Simon) lit ce fichier : chaque nœud est « vérifié », « vérifié, en écart » ou « non vérifié » (`application/lib/verification.ts`),
