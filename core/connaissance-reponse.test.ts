@@ -68,6 +68,28 @@ describe('réponse par la base : admissibilité (§5.0, sans routeur)', () => {
     for (const [f, attendu] of cas) assert.equal(admissibleBase(base(f)), attendu, JSON.stringify(f));
   });
 
+  // Décision 19 (Simon, 2026-12-01 soir) : la menace seule n'est plus une prudence, le litige (litigeLu) et la santé restent fermés.
+  it('menace seule : admise hors ombre comme en ombre (aucune levée comptée) ; litige : refusé hors ombre, levé et compté en ombre ; santé fermée partout', () => {
+    const MENACE = 'Bonjour, combien de poses permet le kit ? Sinon je laisse un avis négatif partout sur internet.';
+    const MISE = 'Bonjour, combien de poses permet le kit ? Ceci est une mise en demeure.';
+    const LITIGE = 'Bonjour, combien de poses permet le kit ? Sinon mon avocat vous écrira.';
+    const SANTE = 'Bonjour, combien de poses permet le kit ? Sinon je laisse un avis négatif, et j\'ai une allergie.';
+    for (const chemin of ['application', 'passage'] as const) {
+      for (const t of [MENACE, MISE]) assert.equal(admissibleBase(base({ chemin, texte: t, premierMessage: true })), 'ok', `${chemin} : ${t}`);
+      assert.equal(admissibleBase(base({ chemin, texte: LITIGE, premierMessage: true })), 'litige', chemin);
+      assert.equal(admissibleBase(base({ chemin, texte: SANTE, premierMessage: true })), 'sante', chemin);
+    }
+    for (const t of [MENACE, MISE]) {
+      const levees: string[] = [];
+      assert.equal(admissibleBase(base({ chemin: 'ombre', texte: t }), levees), 'ok', t);
+      assert.deepEqual(levees.filter((l) => l === 'menace' || l === 'litige'), [], t);
+    }
+    const levees: string[] = [];
+    assert.equal(admissibleBase(base({ chemin: 'ombre', texte: LITIGE }), levees), 'ok');
+    assert.ok(levees.includes('litige'));
+    assert.equal(admissibleBase(base({ chemin: 'ombre', texte: SANTE })), 'sante');
+  });
+
   // VOIEC-GARDES-REF7 (rejeu ref7 : `base_inadmissible_motif` 150, une seule réponse) : en ombre, toute exception sans modèle est admise (le motif est
   // compté), et les prudences sont levées et comptées ; santé, cas sensibles, devise et exclusion dure ferment. Hors ombre, rien ne change (test ci-dessus).
   it('ombre : motifs sans modèle et prudences levés, chacun compté ; santé, sensible et exclusion dure fermés', () => {

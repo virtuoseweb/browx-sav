@@ -11,9 +11,12 @@
 // une version en base invalide lève ErreurModele comme un fichier invalide, jamais un repli vers le fichier.
 import { eq } from 'drizzle-orm';
 import {
-  CODES_TICKET, ErreurModele, FICHIERS_TICKETS, fichierMessage, lireMd, lirePiece, rendreMessageDe, rendreTicketDe, sourceFichiers,
+  CODES_TICKET, ErreurModele, FICHIERS_TICKETS, estCodeNouveau, fichierMessage, lireMd, lirePiece, rendreMessageDe, rendreNouveauDe, rendreTicketDe, sourceFichiers,
 } from '../core/modeles.ts';
+import type { CodeNouveau } from '../core/catalogue-modeles.ts';
+import { nomDuPays } from '../core/route/sources.ts';
 import type { CodeTicket, Rendu, SourceModeles, VariablesMessage } from '../core/modeles.ts';
+import { composerMessage } from '../core/fusion.ts';
 import { lienSuiviConforme } from '../core/route/lien-suivi.ts';
 import type { CodeAction, CodeMessage } from '../core/route/types.ts';
 import { corpsDuBrouillon, creerBrouillon, empreinteTexte, sansNosBrouillons } from '../connectors/gmail-brouillons.ts';
@@ -98,6 +101,28 @@ export function creerApresDecision(o: {
   const modeles = o.modeles ?? sourceFichiers;
   let appels = 0;
 
+  // Sortie fusionnée (deux vraies demandes, ou accusé de signalement et réponse de fond : `diagnostic.fusion.codes`, FUSION-ENVOI-COMPOSE) : le texte est
+  // la composition des deux modèles (core/fusion.ts composerMessage : une salutation, les deux corps, une formule de fin, une signature). Jamais un seul des
+  // deux : une composition impossible (un modèle qui n'est pas signé, un corps vide) est une erreur nommée `fusion_non_composable`, la sortie reste à l'équipe.
+  async function rendreFusion(c: ContexteDecision, codes: readonly [CodeMessage, CodeMessage]): Promise<Rendu | null> {
+    const variables = variablesMessage(c);
+    // Un accusé de signalement (T140 à T143) est un code nouveau du catalogue : même rendu que jobs/actions.ts (prénom et n° de commande, pays de livraison).
+    const rendre = async (code: CodeMessage): Promise<Rendu> => estCodeNouveau(code)
+      ? rendreNouveauDe(code as unknown as CodeNouveau, await modeles(code as unknown as CodeNouveau), {
+        prenom: variables.prenom ?? null, numero_commande: variables.numero_commande ?? null, pays_livraison: nomDuPays(c.commande?.pays),
+      })
+      : rendreMessageDe(code, await modeles(code), variables);
+    const a = await rendre(codes[0]);
+    const b = await rendre(codes[1]);
+    const corps = composerMessage(a.corps, b.corps);
+    if (corps === null) return null;
+    const vues = new Set(a.pieces.map((p) => p.nom));
+    return {
+      ...a, fichier: `${a.fichier} + ${b.fichier}`, empreinteModele: `${a.empreinteModele}+${b.empreinteModele}`, corps,
+      pieces: [...a.pieces, ...b.pieces.filter((p) => !vues.has(p.nom))],
+    };
+  }
+
   async function brouillon(c: ContexteDecision, code: CodeMessage): Promise<void> {
     const base = { passageId: c.passageId, decisionId: c.decisionId, filId: c.filId, messageGmail: c.messageGmail, codeMessage: code, modele: fichierMessage(code) };
     const sans = (statut: StatutBrouillon, detail: string) => o.depot.ajouterBrouillon({ ...base, statut, detail });
@@ -105,7 +130,16 @@ export function creerApresDecision(o: {
     let pieces: DemandeBrouillon['pieces'];
     try {
       // Une lecture en base en échec lève (ce n'est pas une ErreurModele) : jamais le fichier à la place.
-      rendu = rendreMessageDe(code, await modeles(code), variablesMessage(c));
+      const fusion = c.sortie.diagnostic.fusion?.codes;
+      if (fusion === undefined) rendu = rendreMessageDe(code, await modeles(code), variablesMessage(c));
+      else {
+        const compose = await rendreFusion(c, fusion);
+        if (compose === null) {
+          await sans('erreur', 'fusion_non_composable');
+          return;
+        }
+        rendu = compose;
+      }
       pieces = rendu.pieces.map((p) => ({ nom: p.nom, type: p.type, contenu: lirePiece(p) }));
     } catch (e) {
       if (!(e instanceof ErreurModele)) throw e;

@@ -94,7 +94,7 @@ function enumeration<T extends string>(valeur: unknown, liste: readonly T[], nom
 const CLES_CLASSIFIEUR = ['articles_cites', 'instruction_detectee', 'intention', 'langue', 'mixed', 'numero', 'passages', 'precision_requise', 'signaux', 'sous_type'];
 
 function versClassifieur(id: string, brut: Record<string, unknown>): SortieClassifieur {
-  assert.deepEqual(Object.keys(brut).sort(), CLES_CLASSIFIEUR, `${id} : clés d'annotation inattendues`);
+  assert.deepEqual(Object.keys(brut).filter((k) => k !== 'intention_seconde').sort(), CLES_CLASSIFIEUR, `${id} : clés d'annotation inattendues`); // intention_seconde : facultative
   const precision = brut.precision_requise as { manque: string } | null;
   return {
     intention: enumeration(brut.intention, INTENTIONS, 'intention', id),
@@ -102,6 +102,7 @@ function versClassifieur(id: string, brut: Record<string, unknown>): SortieClass
     numero: brut.numero as string | null,
     langue: brut.langue as string,
     mixed: brut.mixed as boolean,
+    ...(brut.intention_seconde == null ? {} : { intentionSeconde: enumeration(brut.intention_seconde, INTENTIONS, 'intention_seconde', id) }),
     precisionRequise: precision === null ? null : { manque: enumeration(precision.manque, MANQUES, 'manque', id) },
     instructionDetectee: brut.instruction_detectee as boolean,
     signaux: (brut.signaux as string[]).map((s) => enumeration(s, SIGNAUX, 'signal', id)) as Signal[],
@@ -409,10 +410,10 @@ export const ECARTS_CONNUS_BASE: { id: string; raison: string; section: string }
 export const ECARTS_CONNUS = ECARTS_CONNUS_BASE;
 const idsEcarts = new Set(ECARTS_CONNUS.map((x) => x.id));
 
-describe('routeur : 188 scénarios, chemin réel (fixtures -> entrée typée -> router)', () => {
+describe('routeur : 189 scénarios, chemin réel (fixtures -> entrée typée -> router)', () => {
   it('chaque scénario a une annotation A/B et inversement', () => {
-    assert.equal(scenarios.length, 188); // r185 et r186 : 2026-12-01 (signal colis sans contenu, T4) ; r187 et r188 : 2026-12-01 soir (menace levée, fusion)
-    assert.equal(annotations.length, 188);
+    assert.equal(scenarios.length, 189); // r185 et r186 : 2026-12-01 (signal colis sans contenu, T4) ; r187 à r189 : 2026-12-01 soir (menace levée, fusion, paire nommée par le classifieur)
+    assert.equal(annotations.length, 189);
     assert.deepEqual(scenarios.map((s) => s.id), annotations.map((a) => a.id));
   });
 
@@ -442,13 +443,13 @@ describe('routeur : 188 scénarios, chemin réel (fixtures -> entrée typée -> 
   }
 });
 
-describe('routeur : invariants sur les 188 scénarios', () => {
+describe('routeur : invariants sur les 189 scénarios', () => {
   const sorties = scenarios.map((sc) => {
     const { entree } = construireEntree(sc, annotationParId.get(sc.id)!);
     return { sc, entree, sortie: router(entree) };
   });
 
-  it('pièce jointe non demandée sur les 188 scénarios : motif final unique, sous-raison dans la liste fermée du graphe, sorties d\'avant inchangées', () => {
+  it('pièce jointe non demandée sur les 189 scénarios : motif final unique, sous-raison dans la liste fermée du graphe, sorties d\'avant inchangées', () => {
     const apresPiece = new Set(GRAPHE.slice(GRAPHE.findIndex((e) => e.id === 'piece_jointe') + 1).flatMap((e) => e.noeuds.flatMap((n) => n.sorties.map((x) => x.motif))));
     let lues = 0;
     let rattachees = 0;
@@ -2660,7 +2661,7 @@ describe('revue : veto « article hors commande » (R8) et OrderLines non lues',
     });
     assert.equal(s.codeMessage, 'T3');
   });
-  it('le décor des scénarios porte des lignes quand un article est cité (le veto est exercé par les 188 scénarios)', () => {
+  it('le décor des scénarios porte des lignes quand un article est cité (le veto est exercé par les 189 scénarios)', () => {
     const cites = scenarios.filter((sc) => (annotationParId.get(sc.id)!.A.articles_cites as string[]).length > 0);
     assert.ok(cites.length >= 20);
     const sansLignes = cites.filter((sc) => Object.values(construireEntree(sc, annotationParId.get(sc.id)!).entree.commandes).some((c) => c.lignes === null));

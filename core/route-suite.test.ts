@@ -216,6 +216,47 @@ describe('fusion de deux demandes en un message', () => {
   it('consigne lue dans un message mêlé : l\'équipe, jamais une fusion', () => {
     assert.equal(deux({ B: { ...ret, instructionDetectee: true } }).motif, 'consigne_ia');
   });
+  // FUSION-SECONDE-1201 : les vrais classifieurs lisent la même intention principale ; la seconde demande est nommée (`intentionSeconde`).
+  const deuxPassages = ['Où en est mon colis 15400', 'Je souhaite aussi retourner les produits'];
+  const lnr2 = classe('livre_non_recu', deuxPassages[0]!, { mixed: true, intentionSeconde: 'retractation', passages: deuxPassages });
+  const ret2 = classe('retractation', deuxPassages[1]!, { mixed: true, intentionSeconde: 'livre_non_recu', passages: deuxPassages });
+  it('A et B nomment la même paire (même principale, même seconde) : fusion T7 puis T3, intentions dans l\'ordre de A', () => {
+    const s = deux({ ab: lnr2, B: { ...lnr2 } });
+    assert.equal(cle(s), 'flux_4>exception/T7/fusion_deux_demandes');
+    assert.deepEqual([s.diagnostic.fusion?.codes, s.diagnostic.fusion?.intentions], [['T7', 'T3'], ['livre_non_recu', 'retractation']]);
+  });
+  it('paires égales comme ensembles, ordre inverse chez B : la même fusion (première demande = principale de A)', () => {
+    const s = deux({ ab: lnr2, B: ret2 });
+    assert.deepEqual([s.motif, s.diagnostic.fusion?.codes, s.diagnostic.fusion?.intentions], ['fusion_deux_demandes', ['T7', 'T3'], ['livre_non_recu', 'retractation']]);
+    const inverse = deux({ ab: ret2, B: lnr2 });
+    assert.deepEqual(inverse.diagnostic.fusion?.codes, ['T3', 'T7'], 'la première demande est la principale de A');
+  });
+  it('même principale et même seconde, chaque classifieur ne cite que sa propre demande : les passages des deux servent à la demande seconde', () => {
+    const s = deux({
+      ab: { ...lnr2, passages: [deuxPassages[0]!] },
+      B: { ...lnr2, passages: [deuxPassages[1]!] },
+    });
+    assert.equal(s.motif, 'fusion_deux_demandes');
+    assert.deepEqual(s.diagnostic.fusion?.codes, ['T7', 'T3']);
+  });
+  it('secondaire nommée chez un seul, paires différentes, secondaire égale à la principale, `mixed` faux chez celui qui la nomme : `mixed`, aucune fusion', () => {
+    const cas: [string, Partial<Cas>][] = [
+      ['un seul la nomme (A)', { ab: lnr2, B: { ...ret, intentionSeconde: null } }],
+      ['un seul la nomme (B)', { ab: lnr, B: ret2 }],
+      ['paires différentes', { ab: lnr2, B: { ...lnr2, intentionSeconde: 'suivi_colis' } }],
+      ['secondaire égale à la principale', { ab: { ...lnr2, intentionSeconde: 'livre_non_recu' }, B: { ...lnr2, intentionSeconde: 'livre_non_recu' } }],
+      ['mixed faux chez B : sa secondaire ne compte pas', { ab: lnr2, B: { ...lnr2, mixed: false } }],
+    ];
+    for (const [nom, o] of cas) {
+      const s = deux(o);
+      assert.equal(s.motif, 'mixed', nom);
+      assert.equal(s.diagnostic.fusion, undefined, nom);
+    }
+  });
+  it('même principale et même seconde, mais une demande réservée : `mixed` (chaque demande est jugée seule)', () => {
+    const s = deux({ ab: { ...lnr2, intentionSeconde: 'suivi_colis' }, B: { ...lnr2, intentionSeconde: 'suivi_colis' } });
+    assert.equal(s.motif, 'mixed', 'suivi en état 90 : exception pour cette partie');
+  });
 });
 
 // Directive de Simon du 2026-11-23 : « jamais deux questions de suite » n'est plus un motif de rendre la main quand le routeur a lu et traité la suite.

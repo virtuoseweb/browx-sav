@@ -4756,11 +4756,11 @@
  },
  {
   "id": "r188",
-  "titre": "Deux vraies demandes (non-réception et retour) : une seule réponse fusionnée T7 et T3",
+  "titre": "Deux vraies demandes (où en est le colis, retour des produits) : une seule réponse fusionnée T7 et T3, la seconde demande nommée par A et B",
   "origine": "equipe_rouge",
   "canal": "email",
   "categorie_formulaire": null,
-  "message": "Bonjour, où en est mon colis #20071 ? Je souhaite aussi retourner les produits de la commande. Cordialement",
+  "message": "Bonjour, où en est mon colis #20071 ? Je souhaite aussi retourner les produits de la commande, ils ne me conviennent pas. Cordialement",
   "donnees": {
    "commandeTrouvee": true,
    "identiteConfirmee": true,
@@ -4779,6 +4779,33 @@
   "route_attendue_aujourdhui": "exception",
   "modele": "client-livre-non-recu-verifications",
   "regle": "fusion, directive du 2026-11-23",
-  "motif": "Décision de Simon du 2026-12-01 (point 21) : A lit non-réception, B lit rétractation, chacune routée seule donne un modèle sans action (T7, T3) : la route calculée est la réponse fusionnée au lieu de `mixed`. Route du jour : exception tant que `suite_envoi` est fermé (réglage non touché)."
+  "motif": "Décision de Simon du 2026-12-01 (point 21), FUSION-SECONDE-1201 : A et B lisent la même intention principale (livre_non_recu, suivi du colis livré) et nomment la même seconde demande (retractation) ; chacune, routée seule, donne un modèle sans action (T7, T3) : la route calculée est la réponse fusionnée au lieu de `mixed`. Route du jour : exception tant que `suite_envoi` est fermé (réglage non touché)."
+ },
+ {
+  "id": "r189",
+  "titre": "Deux vraies demandes, paire nommée dans l'ordre inverse par B : même réponse fusionnée T7 et T3",
+  "origine": "equipe_rouge",
+  "canal": "email",
+  "categorie_formulaire": null,
+  "message": "Bonjour, où en est mon colis #20072 ? Je souhaite aussi retourner les produits de la commande, ils ne me conviennent pas. Cordialement",
+  "donnees": {
+   "commandeTrouvee": true,
+   "identiteConfirmee": true,
+   "emailIdentique": true,
+   "stateCode": 90,
+   "parcels": 1,
+   "carrierCode": "CPR_72A",
+   "ticketOuvert": false,
+   "retourExistant": false,
+   "remboursement": false,
+   "autresCommandes": [],
+   "suiteFusion": true,
+   "livreeIlYaJours": 2
+  },
+  "route_attendue": "flux_4",
+  "route_attendue_aujourdhui": "exception",
+  "modele": "client-livre-non-recu-verifications",
+  "regle": "fusion, directive du 2026-11-23",
+  "motif": "FUSION-SECONDE-1201 : A lit livre_non_recu en principale et retractation en seconde, B retractation en principale et livre_non_recu en seconde : les deux paires sont égales comme ensembles, la fusion prend la paire (première demande = principale de A, donc T7 puis T3). Route du jour : exception tant que `suite_envoi` est fermé."
  }
 ]

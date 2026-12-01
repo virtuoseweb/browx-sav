@@ -1,16 +1,19 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { PLAFOND_BROUILLONS, creerApresDecision, rendreTicketSimule } from './brouillons.ts';
+import { PLAFOND_BROUILLONS, creerApresDecision, rendreTicketSimule, variablesMessage } from './brouillons.ts';
+import { composerMessage, decouper } from '../core/fusion.ts';
+import { SIGNATURE_MODELE } from '../core/modeles.ts';
 import type { DepotBrouillons, OutilsBrouillons } from './brouillons.ts';
 import type { ContexteDecision } from './passage.ts';
-import type { CommandeLue, Entree, Sortie } from '../core/route/types.ts';
+import type { CodeMessage, CommandeLue, Entree, Sortie } from '../core/route/types.ts';
 import { corpsDuBrouillon, creerBrouillon, empreinteTexte } from '../connectors/gmail-brouillons.ts';
 import type { DemandeBrouillon } from '../connectors/gmail-brouillons.ts';
 import { ErreurGmail } from '../connectors/gmail.ts';
 import type { FilGmail } from '../connectors/gmail.ts';
 import type { ExpeditionFuturlog } from '../connectors/futurlog.ts';
-import { empreinteModele, lireMd } from '../core/modeles.ts';
+import { empreinteModele, fichierMessage, lireMd, rendreMessage, rendreNouveauDe, sourceFichiers } from '../core/modeles.ts';
+import type { CodeNouveau } from '../core/catalogue-modeles.ts';
 
 // Données et clé fictives seulement ; aucun appel réseau ni base : dépôt et outils sont des faux. L'empreinte (HMAC) exige la clé.
 process.env.SAV_CLE_HACHAGE = 'cle-de-test-fictive-de-32-caracteres-au-moins';
@@ -99,6 +102,51 @@ describe('mode brouillon : un brouillon par décision qui porte un modèle', () 
     assert.equal(f.lignes[0]!.statut, 'cree');
     assert.match(f.demandes[0]!.texte, /^Bonjour,\n\nMerci pour votre message\.\n\nNous sommes actuellement en contact/);
     assert.deepEqual(f.tickets, [{ passageId: 1, decisionId: 10, codeAction: 'F1', commande: '#15400', modele: 'futurlog-ticket-reclamation.md', pieces: 0, modeleEmpreinte: empreinteModele(lireMd('futurlog-ticket-reclamation.md')) }]);
+  });
+
+  // FUSION-ENVOI-COMPOSE : une sortie fusionnée (deux vraies demandes ou accusé et réponse de fond) se rend en UN texte, la composition des deux modèles.
+  it('sortie fusionnée T7 et T3 : un seul brouillon, les deux corps, une salutation, une signature, les pièces des deux modèles', async () => {
+    const f = faux();
+    const fusionnee = sortie({
+      route: 'flux_4', codeMessage: 'T7', modele: 'client-livre-non-recu-verifications', prenom: 'Camille',
+      diagnostic: { ...sortie().diagnostic, fusion: { codes: ['T7', 'T3'], intentions: ['livre_non_recu', 'retractation'] } },
+    });
+    await creerApresDecision({ depot: f.depot, outils: f.outils })(contexte({ sortie: fusionnee, commande: commande('GLS_DEU') }));
+    assert.equal(f.demandes.length, 1);
+    const texte = f.demandes[0]!.texte;
+    const t7 = rendreMessage('T7', variablesMessage(contexte({ sortie: fusionnee, commande: commande('GLS_DEU') })));
+    const t3 = rendreMessage('T3', variablesMessage(contexte({ sortie: fusionnee, commande: commande('GLS_DEU') })));
+    const corps = (r: { corps: string }) => decouper(r.corps).corps;
+    for (const p of [...corps(t7), ...corps(t3)]) assert.ok(texte.includes(p), `paragraphe absent : ${p.slice(0, 60)}`);
+    assert.equal(texte.match(/^Bonjour/gm)?.length, 1, 'une seule salutation');
+    assert.equal(texte.split(SIGNATURE_MODELE).length - 1, 1, 'une seule signature');
+    assert.equal(texte, composerMessage(t7.corps, t3.corps));
+    assert.deepEqual(f.demandes[0]!.pieces.map((p) => p.nom), [...new Set([...t7.pieces, ...t3.pieces].map((p) => p.nom))]);
+    assert.equal(f.demandes[0]!.code, 'T7');
+    assert.match(f.demandes[0]!.fichier, / \+ /);
+    assert.equal(f.lignes[0]!.statut, 'cree');
+    assert.equal(f.lignes[0]!.empreinte, empreinteTexte(corpsDuBrouillon('T7', f.demandes[0]!.fichier, texte)));
+  });
+
+  it('accusé de signalement fusionné (T141 puis la réponse de fond) : même mécanisme, accusé d\'abord', async () => {
+    const f = faux();
+    const fusionnee = sortie({ diagnostic: { ...sortie().diagnostic, fusion: { codes: ['T141' as unknown as CodeMessage, 'T1'], intentions: ['suivi_colis', 'suivi_colis'] } } });
+    await creerApresDecision({ depot: f.depot, outils: f.outils })(contexte({ sortie: fusionnee }));
+    const v = variablesMessage(contexte({ sortie: fusionnee }));
+    const accuse = rendreNouveauDe('T141' as unknown as CodeNouveau, await sourceFichiers('T141' as unknown as CodeNouveau), { prenom: v.prenom ?? null, numero_commande: v.numero_commande ?? null, pays_livraison: null });
+    assert.equal(f.demandes[0]!.texte, composerMessage(accuse.corps, rendreMessage('T1', v).corps));
+    const t = f.demandes[0]!.texte;
+    assert.ok(t.indexOf(decouper(accuse.corps).corps.at(-1)!) < t.indexOf(decouper(rendreMessage('T1', v).corps).corps.at(-1)!), 'accusé d\'abord');
+    assert.equal(f.demandes[0]!.code, 'T1');
+  });
+
+  it('composition impossible (un modèle qui n\'est pas signé) : erreur fusion_non_composable, aucun brouillon, jamais un seul des deux textes', async () => {
+    const f = faux();
+    const fusionnee = sortie({ diagnostic: { ...sortie().diagnostic, fusion: { codes: ['T1', 'T1'], intentions: ['suivi_colis', 'suivi_colis'] } } });
+    const sansSignature = async (code: string) => lireMd(fichierMessage(code as 'T1')).replaceAll(SIGNATURE_MODELE, '');
+    await creerApresDecision({ depot: f.depot, outils: f.outils, modeles: sansSignature })(contexte({ sortie: fusionnee }));
+    assert.deepEqual(f.journal, ['ajout:erreur:fusion_non_composable']);
+    assert.equal(f.demandes.length, 0);
   });
 
   it('T3 sans n° de commande : variable manquante enregistrée, ni lecture du fil ni brouillon', async () => {

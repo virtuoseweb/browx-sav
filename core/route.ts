@@ -570,21 +570,41 @@ export function router(e: Entree): Sortie {
   return f === null ? s : sortieFusionnee(s, f.a, f.b, e.contexte.suite?.envoi === 'envoi');
 }
 
+// Les deux demandes d'un message mêlé (FUSION-SECONDE-1201 : les vrais classifieurs lisent la même intention principale, A.intention !== B.intention ne se
+// produit presque jamais). Chaque classifieur dont `mixed` est vrai peut nommer l'intention de la SECONDE demande (`intentionSeconde`). Trois cas : (1) A et B
+// la nomment et les deux paires {principale, secondaire} sont égales comme ensembles (ordre libre, sous-types non comparés : les faits de la commande tranchent) :
+// la paire est celle-là, la première demande est la principale de A ; (2) ni l'un ni l'autre ne la nomme : l'ancien critère, A.intention !== B.intention, les deux
+// lectures ; (3) tout autre cas (un seul la nomme, paires différentes, secondaire égale à la principale) : null, donc `mixed` comme avant.
+// Une demande reprend la lecture du classifieur dont c'est la principale (son sous-type), sinon celle de A sans sous-type, avec les passages cités par A et par B.
+function demandesDuMessage(A: SortieClassifieur, B: SortieClassifieur): [SortieClassifieur, SortieClassifieur] | null {
+  const seconde = (c: SortieClassifieur): Intention | null => (c.mixed && c.intentionSeconde != null ? c.intentionSeconde : null);
+  const sA = seconde(A);
+  const sB = seconde(B);
+  if (sA === null && sB === null) return A.intention !== B.intention ? [A, B] : null;
+  if (sA === null || sB === null || sA === A.intention || sB === B.intention) return null;
+  const memesPaires = (A.intention === B.intention && sA === sB) || (A.intention === sB && sA === B.intention);
+  if (!memesPaires) return null;
+  const lecture = (i: Intention): SortieClassifieur => [A, B].find((c) => c.intention === i) ?? { ...A, intention: i, sousType: null, passages: [...new Set([...A.passages, ...B.passages])] };
+  return [lecture(A.intention), lecture(sA)];
+}
+
 // Chaque demande routée seule (A = B = sa lecture, sans `mixed`), flux coupés compris : admissible si elle donne un modèle, sans action ni urgence ni
 // variante, et les deux modèles diffèrent. Le même modèle déjà parti dans le dossier est refusé par la garde de la suite (invariant 2) de chaque routage.
 function fusionDeDeuxDemandes(e: Entree, A: SortieClassifieur, B: SortieClassifieur): { fusion: NonNullable<Diagnostic['fusion']>; a: Sortie; b: Sortie } | null {
+  const paire = demandesDuMessage(A, B);
+  if (paire === null) return null;
   const seule = (c: SortieClassifieur): Sortie => {
-    const lu = { ...c, mixed: false };
+    const lu = { ...c, mixed: false, intentionSeconde: null };
     return couperFlux(routerSansInterrupteur({ ...e, A: lu, B: { ...lu } }), e.contexte.fluxCoupes);
   };
-  const a = seule(A);
-  const b = seule(B);
+  const a = seule(paire[0]);
+  const b = seule(paire[1]);
   const admissible = (x: Sortie): boolean =>
     x.route !== 'exception' && x.route !== 'aucune_action' && x.codeMessage !== null && x.actions.length === 0 && !x.urgente && x.variante === null &&
     !(e.contexte.fluxCoupes ?? []).includes(fluxDeDecision(x) ?? ''); // flux coupé, même quand la route du jour est déjà l'exception (ombre)
   if (!admissible(a) || !admissible(b) || a.codeMessage === b.codeMessage) return null;
   // Trace de concordance : le motif où chaque demande, routée seule, a abouti (la lecture de A et celle de B sont chacune confirmées par le routage).
-  return { fusion: { codes: [a.codeMessage!, b.codeMessage!], intentions: [A.intention, B.intention], motifs: [a.motif, b.motif] }, a, b };
+  return { fusion: { codes: [a.codeMessage!, b.codeMessage!], intentions: [paire[0].intention, paire[1].intention], motifs: [a.motif, b.motif] }, a, b };
 }
 
 function routerSansInterrupteur(e: Entree): Sortie {
@@ -1280,7 +1300,7 @@ function routerSansInterrupteur(e: Entree): Sortie {
       // et rend l'exception `fusion_deux_demandes` (nœud du graphe) ; `router()` la remplace par la réponse fusionnée (core/fusion.ts sortieFusionnee), dont la
       // route varie avec les demandes, donc hors des appels lus par le graphe. Toute autre forme (une partie réservée, une exception, le même modèle) : tout le
       // message à l'équipe, comme avant. Réglage `suite_fusion_active`.
-      const fusion = S?.fusion === true && A.intention !== B.intention ? fusionDeDeuxDemandes(e, A, B) : null;
+      const fusion = S?.fusion === true ? fusionDeDeuxDemandes(e, A, B) : null;
       if (fusion !== null) {
         diag.fusion = fusion.fusion;
         return exception('fusion_deux_demandes', 'fusion, directive du 2026-11-23');

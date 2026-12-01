@@ -112,6 +112,25 @@ test('conversion : précision requise, signaux, langue hors format', async () =>
   assert.deepEqual(r.sortie.articlesCites, ['le sérum']);
 });
 
+test('seconde demande (FUSION-SECONDE-1201) : nommée, rendue ; absente ou null : champ absent de la sortie ; hors énumération : rejetée', async () => {
+  for (const [nom, classifieur] of [['A', classifieurA], ['B', classifieurB]] as const) {
+    const nommee = faussClient([succes({ ...sortieBrute, mixed: true, intention_seconde: 'retractation' })]);
+    const r = await classifieur(nommee.client, entreeB, sansPause);
+    assert.ok(r.ok, nom);
+    if (r.ok) assert.equal(r.sortie.intentionSeconde, 'retractation', nom);
+    for (const brut of [sortieBrute, { ...sortieBrute, intention_seconde: null }]) {
+      const sans = faussClient([succes(brut)]);
+      const s = await classifieur(sans.client, entreeB, sansPause);
+      assert.ok(s.ok, nom);
+      if (s.ok) assert.equal('intentionSeconde' in s.sortie, false, nom);
+    }
+    const hors = faussClient([succes({ ...sortieBrute, mixed: true, intention_seconde: 'inconnue' })]);
+    assert.equal((await classifieur(hors.client, entreeB, sansPause)).ok, false, nom);
+  }
+  assert.match(SYSTEME_A, /intention_seconde/);
+  assert.match(SYSTEME_B, /intention_seconde/);
+});
+
 test('annotations figées : le schéma LLM porte les clés de l\'annotation plus raison_sociale (et, pour A seul, les faits facultatifs)', async () => {
   const fixtures = JSON.parse(readFileSync(new URL('../fixtures/routage/classifications.json', import.meta.url), 'utf8'));
   const { client, appels } = faussClient([succes()]);
@@ -119,11 +138,12 @@ test('annotations figées : le schéma LLM porte les clés de l\'annotation plus
   const schema = appels[0].output_config.format.schema;
   const proprietes = Object.keys(schema.properties).sort();
   const cles = Object.keys(fixtures[0].A).sort();
-  assert.deepEqual(proprietes, [...cles, 'faits', 'raison_sociale'].sort());
+  assert.deepEqual(proprietes, [...cles, 'faits', 'intention_seconde', 'raison_sociale'].sort()); // intention_seconde : facultative, absente des annotations d'avant
   assert.ok(!(schema.required ?? []).includes('faits'), 'faits facultatif : une sortie sans faits reste valide');
   const { client: cb, appels: ab } = faussClient([succes()]);
   await classifieurB(cb, entreeB, sansPause);
-  assert.deepEqual(Object.keys(ab[0].output_config.format.schema.properties).sort(), [...cles, 'raison_sociale'].sort());
+  assert.deepEqual(Object.keys(ab[0].output_config.format.schema.properties).sort(), [...cles, 'intention_seconde', 'raison_sociale'].sort());
+  for (const sch of [schema, ab[0].output_config.format.schema]) assert.ok(!(sch.required ?? []).includes('intention_seconde'), 'intention_seconde facultative : une sortie sans le champ reste valide');
   // Chaque annotation figée (hors passages vides, pas de preuve) passe la validation locale du classifieur A.
   for (const f of fixtures) {
     if (f.A.passages.length === 0) continue;

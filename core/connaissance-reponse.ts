@@ -93,7 +93,7 @@ export function admissibleBase(e: EntreeAdmissibilite, levees: string[] = []): '
 }
 
 // Gardes de texte, sans le motif (ombre : aussi relues après un refus de motif, pour le compteur `base_motif_refuse_puis_<raison>`).
-// Ombre (VOIEC-GARDES-REF7) : urgence, familles, signaux, remboursement, menace, paiement ou plainte, plusieurs questions et n° de commande cité ne sont
+// Ombre (VOIEC-GARDES-REF7) : urgence, familles, signaux, remboursement, litige, paiement ou plainte, plusieurs questions et n° de commande cité ne sont
 // que des prudences pour une réponse d'information générale (la réponse ne cite qu'une information de la base, gardes 1 à 9, et l'IA ne la couvre que si
 // elle répond à la demande) : levés et comptés (`base_veto_leve_<x>`). Santé (texte, famille, signal), cas sensibles, devise et exclusion dure ferment.
 export function admissibleApresMotif(e: EntreeAdmissibilite, levees: string[] = []): 'ok' | string {
@@ -106,7 +106,9 @@ export function admissibleApresMotif(e: EntreeAdmissibilite, levees: string[] = 
   if (santeLue(e.texte) || l.signaux.has('sante')) return 'sante';
   if (l.signaux.size > 0 && !leve('signal')) return 'signal';
   if (l.remboursement && !leve('remboursement')) return 'remboursement';
-  if (l.menace && !leve('menace')) return 'menace';
+  // Menace seule (avis négatif, mise en demeure, opposition) : plus une prudence (Simon, 2026-12-01 soir, point 19 : la base peut répondre). Le litige (avocat,
+  // plainte, arnaque, tribunal : litigeLu) reste à l'équipe (point 18) : fermé hors ombre, levé et compté en ombre comme l'était la menace.
+  if (litigeLu(e.texte) && !leve('litige')) return 'litige';
   if (sensibleBase(e.texte)) return 'sensible';
   const vetos = vetosFaq(e.texte);
   for (const v of VETOS_BLOQUANTS) {

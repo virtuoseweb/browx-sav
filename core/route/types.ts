@@ -145,6 +145,8 @@ export interface SortieClassifieur {
   numero: string | null;
   langue: string;
   mixed: boolean;
+  // Intention de la SECONDE demande quand `mixed` est vrai (core/classifieurs.ts, facultatif : absent = null, annotations d'avant). Lue par la seule fusion.
+  intentionSeconde?: Intention | null;
   precisionRequise: { manque: Manque } | null;
   instructionDetectee: boolean;
   signaux: Signal[];
