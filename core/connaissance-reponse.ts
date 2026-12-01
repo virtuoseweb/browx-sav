@@ -175,6 +175,29 @@ export const SCHEMA_REPONSE_BASE = z.object({
   confiance: z.enum(['haute', 'moyenne', 'basse']),
 }).strict();
 export type SortieReponseBase = z.infer<typeof SCHEMA_REPONSE_BASE>;
+// BASE-COUVERTURE-1201 : schéma envoyé à l'API et lu par zod. Le format de sortie de l'API n'impose ni les longueurs, ni le nombre maximal
+// d'éléments, ni l'énumération de `confiance` (zodOutputFormat les range dans la description) : un « Haute » ou une question reformulée de 230 signes
+// rendaient `hors_schema`. Ne sont relâchés que des champs qui n'atteignent jamais la cliente : `question_reformulee` (au-delà de 200 signes, vide :
+// questionNotable la refusait déjà), le nombre et la longueur des `citations` (gardées : 400 signes au plus, 3 au plus, toutes vérifiées dans le
+// message ; aucune restante : garde 3), `confiance` lue sans casse ni espaces (une valeur inconnue vaut `basse`, jamais `haute`). Les phrases gardent
+// leurs bornes (250 signes, 1 à 3 informations, 4 phrases au plus).
+const SCHEMA_REPONSE_BASE_API = z.object({
+  couverte: z.boolean(),
+  phrases: SCHEMA_REPONSE_BASE.shape.phrases,
+  question_reformulee: z.string(),
+  citations: z.array(z.string()).min(1),
+  confiance: z.string(),
+}).strict();
+const CONFIANCES = ['haute', 'moyenne', 'basse'] as const;
+export const normaliserSortieBase = (b: z.infer<typeof SCHEMA_REPONSE_BASE_API>): SortieReponseBase => {
+  const c = b.confiance.trim().toLowerCase();
+  return {
+    couverte: b.couverte, phrases: b.phrases,
+    question_reformulee: [...b.question_reformulee].length > QUESTION_REFORMULEE_MAX ? '' : b.question_reformulee,
+    citations: b.citations.filter((x) => [...x].length <= 400).slice(0, 3),
+    confiance: (CONFIANCES as readonly string[]).includes(c) ? c as SortieReponseBase['confiance'] : 'basse',
+  };
+};
 
 export const SYSTEME_REPONSE_BASE = [
   'Tu rédiges, pour l’équipe du service après-vente de Brow.X Professionnel (produits pour professionnelles des sourcils et des cils), une réponse',
@@ -199,6 +222,40 @@ export const SYSTEME_REPONSE_BASE = [
   '- citations : 1 à 3 extraits exacts du message de la cliente (au moins quatre mots) qui montrent sa question.',
   '- confiance : haute quand la réponse s’appuie sur une information qui répond à la question ; basse seulement si le lien entre la question et l’information est douteux.',
 ].join('\n');
+
+// BASE-COUVERTURE-1201 (rejeu ref29 : 12 fils où une fiche générale candidate disait ce que l'équipe a répondu, rendus `non_couverte`) : variante du
+// chemin `ombre` seul, le passage et l'application gardent SYSTEME_REPONSE_BASE. Trois causes du prompt d'avant : (1) « couverte = faux … si elle demande
+// en plus un acte de l'équipe sur une commande » refusait tout message que l'admissibilité de l'ombre venait d'admettre en levant ces mêmes prudences ;
+// (2) « confiance : haute quand … » alors que la garde 1 exige `haute` pour une réponse que le prompt dit partielle (« même si elles ne disent pas
+// tout ») ; (3) « Une information qui porte « [à personnaliser : …] » peut être citée telle quelle » laissait un texte avec un trou (aucune garde ne
+// le lisait). Les gardes 2 à 9 (aucune date, aucun chiffre ni montant hors des informations citées, aucun geste, filtre) restent celles d'avant.
+const LIGNES_SYSTEME_BASE = SYSTEME_REPONSE_BASE.split('\n');
+const remplacerLignes = (lignes: string[], debut: string, nb: number, par: string[]): string[] => {
+  const i = lignes.findIndex((l) => l.startsWith(debut));
+  if (i < 0) throw new Error(`ligne du prompt introuvable : ${debut}`);
+  return [...lignes.slice(0, i), ...par, ...lignes.slice(i + nb)];
+};
+export const SYSTEME_REPONSE_BASE_OMBRE = [
+  ['- couverte = vrai quand', 8, [
+    '- couverte = vrai quand une information de <base> répond à la demande principale de la cliente, ou à au moins une des questions nettes',
+    '  qu’elle pose, même si elle ne dit pas tout : une formule de politesse, un remerciement, le contexte ou l’agacement de la cliente ne sont pas',
+    '  des demandes, et une question secondaire sans réponse n’empêche pas de répondre aux autres. Réponds à celles que les informations couvrent,',
+    '  une phrase par question couverte (4 phrases au plus), et n’écris rien sur les autres : ne les invente jamais, l’équipe les complétera.',
+    '- Une information générale de la boutique suffit sans les données de la commande de la cliente : n’en déduis rien sur sa commande.',
+    '- couverte = faux et phrases vide seulement si aucune information ne répond à aucune de ses questions, si sa question touche la santé, ou si sa',
+    '  demande principale est un acte de l’équipe sur une commande (remboursement, renvoi, échange, annulation, suivi d’un colis précis) : une autre',
+    '  réponse s’en charge. Quand un tel acte n’est demandé qu’en plus d’une question d’information, réponds à cette seule question et n’écris rien sur l’acte.',
+    '- Ne recopie jamais un passage qui porte « [à personnaliser : …] » : c’est une valeur que l’équipe n’a pas encore remplie. Le reste de la même',
+    '  information peut servir s’il répond à la question ; si la seule partie qui répondrait est ce passage, couverte = faux.',
+  ]],
+  ['- confiance :', 1, [
+    '- confiance : haute dès que les informations citées répondent à la question traitée, même en partie ; moyenne ou basse seulement si le lien entre',
+    '  la question et l’information est douteux.',
+    '- Forme : chaque phrase fait 250 signes au plus et cite 3 identifiants au plus ; question_reformulee 200 signes au plus ; 3 citations au plus, de',
+    '  400 signes chacune ; confiance vaut exactement haute, moyenne ou basse.',
+  ]],
+].reduce<string[]>((l, [debut, nb, par]) => remplacerLignes(l, debut as string, nb as number, par as string[]), LIGNES_SYSTEME_BASE).join('\n');
+export const systemeReponseBase = (chemin: CheminReponse | undefined): string => (chemin === 'ombre' ? SYSTEME_REPONSE_BASE_OMBRE : SYSTEME_REPONSE_BASE);
 
 // Balises et marqueurs d'information neutralisés dans le texte de la cliente : il ne peut ni fermer son bloc, ni ouvrir un bloc <base>, ni écrire « [I12] ».
 const neutraliserClient = (t: string): string => t.replace(/<\s*\/?\s*base\b/gi, '[balise retirée]').replace(/\[\s*I\s*\d+\s*\]/gi, '[marque retirée]');
@@ -300,8 +357,9 @@ const USAGE_NUL: UsageClassifieur = { inputTokens: 0, outputTokens: 0, cacheCrea
 export async function redigerDepuisBase(
   client: ClientEnquete,
   e: { objet: string; texte: string; candidates: readonly CandidateBase[]; titresCatalogue: readonly string[]; noms: readonly (string | null | undefined)[] },
-  o: { delaiMs?: number; masquage?: boolean } = {},
+  o: { delaiMs?: number; masquage?: boolean; chemin?: CheminReponse } = {},
 ): Promise<ResultatReponseBase> {
+  const ombre = o.chemin === 'ombre';
   // Fiches générales (bloc stable, GENERALES_MAX au plus) puis classées (CANDIDATES_MAX au plus) : toutes montrées, toutes citables (garde 2).
   const generales = e.candidates.filter((c) => c.generale === true).slice(0, GENERALES_MAX);
   const classees = e.candidates.filter((c) => c.generale !== true).slice(0, CANDIDATES_MAX);
@@ -310,24 +368,29 @@ export async function redigerDepuisBase(
   const delai = o.delaiMs ?? DELAI_REPONSE_BASE_MS;
   let horsDelai = false;
   const borneClient = { messages: { create: (p: unknown) => borne((signal) => client.messages.create(p, { timeout: delai, signal }), delai).catch((x) => { if (x instanceof DelaiDepasse) horsDelai = true; throw x; }) } };
-  const r = await executerStructure(borneClient, { modele: MODELE_REPONSE_BASE, systeme: SYSTEME_REPONSE_BASE, schema: SCHEMA_REPONSE_BASE, contenu: contenuReponseBase(e, classees), ...(generales.length > 0 ? { prefixeStable: blocGenerales(generales) } : {}), versSortie: (b) => b }, { maxAttempts: 2, baseDelayMs: 500 });
+  const r = await executerStructure(borneClient, { modele: MODELE_REPONSE_BASE, systeme: systemeReponseBase(o.chemin), schema: SCHEMA_REPONSE_BASE_API, contenu: contenuReponseBase(e, classees), ...(generales.length > 0 ? { prefixeStable: blocGenerales(generales) } : {}), versSortie: normaliserSortieBase }, { maxAttempts: 2, baseDelayMs: 500 });
   const res = (issue: IssueReponseBase, extra: Partial<ResultatReponseBase> = {}): ResultatReponseBase => ({
     issue, fatale: false, gabarit: null, entrees: candidates.map((c) => c.id), citees: [], empreinteEntrees: empreinte, questionReformulee: null, regles: [], usage: r.usage ?? USAGE_NUL, ...extra,
   });
   if (!r.ok) {
     if (horsDelai) return res('delai');
-    return res(r.erreur.motif === 'refus' ? 'refus' : r.erreur.motif === 'api' ? 'api' : 'hors_schema', { fatale: r.erreur.fatale });
+    // BASE-COUVERTURE-1201 : motif d'échec (tronque, vide, json_invalide, hors_schema) et champ fautif gardés dans `regles` (CHECK : [a-z0-9_]).
+    const champ = r.erreur.champ === undefined ? [] : [`champ_${r.erreur.champ.toLowerCase().replace(/[^a-z0-9_]+/g, '_').slice(0, 60)}`];
+    return res(r.erreur.motif === 'refus' ? 'refus' : r.erreur.motif === 'api' ? 'api' : 'hors_schema', { fatale: r.erreur.fatale, regles: [r.erreur.motif, ...champ] });
   }
   const s = r.sortie;
   const reformulee = s.question_reformulee.trim() === '' ? null : s.question_reformulee.trim();
   if (candidates.length === 0) return res('sans_candidate', { questionReformulee: reformulee });
   // Garde 1 : couverte, au moins une phrase, confiance haute.
-  if (!s.couverte || s.phrases.length === 0 || s.confiance !== 'haute') return res('non_couverte', { questionReformulee: reformulee });
+  // BASE-COUVERTURE-1201 : la branche qui refuse est gardée dans `regles` (le rejeu ne distinguait pas « non couverte » d'une confiance moyenne).
+  if (!s.couverte || s.phrases.length === 0 || s.confiance !== 'haute') {
+    return res('non_couverte', { questionReformulee: reformulee, regles: [!s.couverte ? 'couverte_faux' : s.phrases.length === 0 ? 'sans_phrase' : `confiance_${s.confiance}`] });
+  }
   // Garde 2 : chaque id cité appartient aux candidates.
   const parId = new Map(candidates.map((c) => [c.id, c]));
   if (s.phrases.some((p) => p.informations.some((id) => !parId.has(id)))) return res('hors_base', { regles: ['hors_base'] });
   // Garde 3 : chaque citation est un extrait du message.
-  if (s.citations.some((c) => !citationAncree(c, e.texte))) return res('citation', { regles: ['citation'] });
+  if (s.citations.length === 0 || s.citations.some((c) => !citationAncree(c, e.texte))) return res('citation', { regles: ['citation'] });
   for (const p of s.phrases) {
     const citees = p.informations.map((id) => parId.get(id)!);
     if (ancrageRefuse(p.contenu, citees, e.titresCatalogue)) return res('ancrage', { regles: ['ancrage'] }); // garde 4
@@ -342,6 +405,9 @@ export async function redigerDepuisBase(
   }
   // Garde 8 : filtre complet sur le texte rendu (salutation en tête, phrases, sans marqueurs) ; masquage des seuls passages ancrés (décision 4).
   const gabarit = `${SALUTATION}\n\n${s.phrases.map((p) => p.contenu.trim()).join(' ')}`.normalize('NFC');
+  // BASE-COUVERTURE-1201, ombre : un texte qui porte encore un marqueur « à personnaliser » (ou toute forme que la garde d'envoi refuse) n'est jamais
+  // une réponse : la fiche n'a pas la valeur, la question est notée pour l'équipe. Hors ombre, l'équipe remplit la valeur avant son clic (inchangé).
+  if (ombre && porteUnMarqueur(gabarit)) return res('non_couverte', { questionReformulee: reformulee, regles: ['a_personnaliser'] });
   const citees = [...new Set(s.phrases.flatMap((p) => p.informations))].sort((a, b) => a - b);
   const urls = citees.flatMap((id) => parId.get(id)!.sources.map((x) => x.url)).filter((u): u is string => u !== null);
   // Chaque phrase est masquée avec l'appui des seules informations qu'elle cite.
@@ -365,6 +431,8 @@ export function gardesEnvoiBase(gabarit: string, citees: readonly CandidateBase[
   const regles: string[] = filtrerGabarit(masque, noms);
   if ([...gabarit].length > GABARIT_BASE_MAX) regles.push('longueur');
   if (donneesPersonnelles(gabarit).length > 0) regles.push('donnees_personnelles');
+  // BASE-COUVERTURE-1201 : un marqueur « à personnaliser » restant est refusé dès cette garde (la dernière ligne de connectors/gmail-envoi.ts le refusait seule).
+  if (porteUnMarqueur(gabarit)) regles.push('a_personnaliser');
   return regles;
 }
 
@@ -583,7 +651,7 @@ export async function traiterParLaBase(
   // en plus, jamais en passage ni dans l'application (jeu inchangé, drapeau posé ici seulement).
   const cands = await depot.candidates({ mots: motsPlies(d.message.texte), produitIds: produitsNommes(d.message.texte, titres), jeu: d.jeu, limite: CANDIDATES_MAX, ...(d.chemin === 'ombre' ? { ombre: true } : {}) });
   if (cands.some((x) => x.proposee === true)) compter('base_candidates_proposees_ombre');
-  const r = await redigerDepuisBase(client, { ...d.message, candidates: cands, titresCatalogue: titres.map((t) => t.titre), noms: d.noms }, o);
+  const r = await redigerDepuisBase(client, { ...d.message, candidates: cands, titresCatalogue: titres.map((t) => t.titre), noms: d.noms }, { ...o, chemin: d.chemin });
   c.appels += 1;
   c.appelsJour += 1;
   c.echecsDeSuite = r.issue === 'api' || r.issue === 'delai' ? c.echecsDeSuite + 1 : 0;

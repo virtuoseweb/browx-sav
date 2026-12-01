@@ -5,8 +5,9 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
   admissibleBase, ancrageRefuse, compteurBase, contenuReponseBase, produitsNommes, questionNotable, redigerDepuisBase, traiterParLaBase,
-  corpsReponseBase, gardesEnvoiBase, masquerAncres, sujetReserveEquipe, CANDIDATES_MAX, GENERALES_MAX,
+  corpsReponseBase, gardesEnvoiBase, masquerAncres, sujetReserveEquipe, CANDIDATES_MAX, GENERALES_MAX, SYSTEME_REPONSE_BASE, SYSTEME_REPONSE_BASE_OMBRE,
 } from './connaissance-reponse.ts';
+import { VERSION_REPONSE_BASE } from './connaissance-controle.ts';
 import type { CandidateBase, DepotBase, EntreeAdmissibilite, LigneBase } from './connaissance-reponse.ts';
 import type { ClientEnquete } from './enquete.ts';
 
@@ -444,5 +445,96 @@ describe('sujetReserveEquipe : menace levée, litige et santé fermés', () => {
     assert.equal(sujetReserveEquipe('Mon avocat vous écrira.'), 'litige');
     assert.equal(sujetReserveEquipe('Je vais porter plainte, c\'est une arnaque.'), 'litige');
     assert.equal(sujetReserveEquipe('J\'ai fait une allergie après la teinture.'), 'sante');
+  });
+});
+
+// BASE-COUVERTURE-1201 : prompt de couverture de l'ombre, marqueur « à personnaliser », sortie de l'API lue plus largement, branche de refus gardée.
+describe('BASE-COUVERTURE-1201 : couverture en ombre, marqueur, solidité de la sortie', () => {
+  const CENTRE = 'Bonjour, où se trouve votre centre de formation ? Merci beaucoup et bonne journée';
+  const TROU = cand(40, 'Le centre de formation se situe à [à personnaliser : ville du centre].', { question: 'Où est le centre ?', sujet: 'Formation', produitTitre: null, sources: [], generale: true });
+  const MIXTE = cand(41, 'Nos formations se déroulent sur une journée. Le centre de formation se situe à [à personnaliser : ville du centre].', { question: 'Comment se passe une formation ?', sujet: 'Formation', produitTitre: null, sources: [], generale: true });
+  const fabrique = (cands: CandidateBase[]) => {
+    const d = { lignes: [] as LigneBase[], questions: [] as string[] };
+    const depot: DepotBase = {
+      titres: async () => [{ produitId: 9, titre: 'Kit Lash Lift Pro' }],
+      candidates: async () => cands,
+      noterQuestion: async (q) => { d.questions.push(q.question); return 7; },
+      ecrire: async (l) => { d.lignes.push(l); return d.lignes.length; },
+      enregistrerAppel: async () => true,
+    };
+    return { d, depot };
+  };
+  const ombre = (texte: string) => ({
+    chemin: 'ombre' as const, jeu: 'confirme' as const, message: { objet: 'q', texte }, noms: [],
+    admissibilite: base({ chemin: 'ombre', codeMessage: null, motif: 'intention_autre_sav_sans_flux', texte }), simulation: { filId: 'f1', rang: 1, versionOmbre: 'v' },
+  });
+  const application = (texte: string) => ({ chemin: 'application' as const, jeu: 'confirme' as const, admissibilite: base({ texte }), message: { objet: 'q', texte }, noms: [], dossierId: 1 });
+  const reformulee = { question_reformulee: 'Où se trouve le centre de formation ?', citations: ['où se trouve votre centre de formation'] };
+
+  it('version reponse-base-4 ; la consigne de couverture de l’ombre part au modèle par traiterParLaBase en ombre, jamais hors ombre', async () => {
+    assert.equal(VERSION_REPONSE_BASE, 'reponse-base-4');
+    const ok = sortie([{ contenu: 'Le kit permet environ 20 poses.', informations: [5] }]);
+    const co = client(ok);
+    const ro = await traiterParLaBase(fabrique([KIT]).depot, co, ombre(QUESTION), compteurBase(5, 0), () => {});
+    const ca = client(ok);
+    const ra = await traiterParLaBase(fabrique([KIT]).depot, ca, application(QUESTION), compteurBase(5, 0), () => {});
+    assert.deepEqual([ro.issue, ra.issue], ['ok', 'ok']);
+    const so: string = co.params[0].system[0].text;
+    const sa: string = ca.params[0].system[0].text;
+    assert.equal(so, SYSTEME_REPONSE_BASE_OMBRE);
+    assert.equal(sa, SYSTEME_REPONSE_BASE);
+    for (const r of [/une question secondaire sans réponse n’empêche pas de répondre aux autres/, /demande principale est un acte de l’équipe/, /n’écris rien sur l’acte/,
+      /Ne recopie jamais un passage qui porte « \[à personnaliser/, /si la seule partie qui répondrait est ce passage, couverte = faux/, /sans les données de la commande/,
+      /haute dès que les informations citées répondent/, /250 signes au plus/]) {
+      assert.match(so, r);
+      assert.doesNotMatch(sa, r);
+    }
+    assert.doesNotMatch(so, /peut être citée telle quelle/);
+    assert.match(sa, /peut être citée telle quelle/);
+    // Gardes inchangées dans la variante : aucune date, aucun chiffre hors des informations citées, aucun conseil de santé, aucun temps de pose.
+    for (const r of [/jamais une date/, /aucun chiffre, lien ou nom de produit absent d’elles/, /aucun conseil de santé/, /aucun temps de pose/, /touche la santé/]) assert.match(so, r);
+  });
+
+  it('passage utile réduit à un marqueur : non_couverte, question notée ; texte rendu avec le marqueur : refusé en ombre (a_personnaliser), inchangé hors ombre', async () => {
+    const f1 = fabrique([TROU]);
+    const r1 = await traiterParLaBase(f1.depot, client({ couverte: false, phrases: [], ...reformulee, confiance: 'haute' }), ombre(CENTRE), compteurBase(5, 0), () => {});
+    assert.deepEqual([r1.issue, r1.gabarit, f1.d.lignes[0]!.regles, f1.d.questions], ['non_couverte', null, ['couverte_faux'], ['Où se trouve le centre de formation ?']]);
+    const trou = sortie([{ contenu: 'Le centre de formation se situe à [à personnaliser : ville du centre].', informations: [40] }], reformulee);
+    const f2 = fabrique([TROU]);
+    const r2 = await traiterParLaBase(f2.depot, client(trou), ombre(CENTRE), compteurBase(5, 0), () => {});
+    assert.deepEqual([r2.issue, r2.gabarit, f2.d.lignes[0]!.regles, f2.d.lignes[0]!.gabarit, f2.d.questions.length], ['non_couverte', null, ['a_personnaliser'], null, 1]);
+    // Hors ombre (l'équipe remplit la valeur avant son clic) : comportement d'avant.
+    const ra = await traiterParLaBase(fabrique([TROU]).depot, client(trou), application(CENTRE), compteurBase(5, 0), () => {});
+    assert.equal(ra.issue, 'ok');
+    assert.match(ra.gabarit!, /à personnaliser/);
+    // Le reste de la même fiche, sans marqueur, sert en ombre.
+    const reste = sortie([{ contenu: 'Nos formations se déroulent sur une journée.', informations: [41] }], { question_reformulee: 'Comment se passe une formation ?', citations: ['où se trouve votre centre de formation'] });
+    const r3 = await traiterParLaBase(fabrique([MIXTE]).depot, client(reste), ombre(CENTRE), compteurBase(5, 0), () => {});
+    assert.deepEqual([r3.issue, r3.gabarit], ['ok', 'Bonjour {prenom},\n\nNos formations se déroulent sur une journée.']);
+  });
+
+  it('gardesEnvoiBase : un marqueur restant est refusé (a_personnaliser) ; sans marqueur, aucune règle', () => {
+    assert.ok(gardesEnvoiBase('Bonjour {prenom},\n\nLe centre de formation se situe à [à personnaliser : ville du centre].', [TROU], [], []).includes('a_personnaliser'));
+    assert.deepEqual(gardesEnvoiBase('Bonjour {prenom},\n\nNos formations se déroulent sur une journée.', [MIXTE], [], []), []);
+  });
+
+  it('sortie de l’API lue plus largement (confiance, citations, question reformulée) ; branche de refus et motif d’échec gardés dans regles', async () => {
+    const phrase = [{ contenu: 'Le kit permet environ 20 poses.', informations: [5] }];
+    const longue = 'x'.repeat(401);
+    const r1 = await rediger(sortie(phrase, { confiance: ' Haute ', question_reformulee: 'q'.repeat(230), citations: [longue, 'combien de poses permet le kit', 'combien de poses permet le kit', 'combien de poses permet le kit', 'jamais écrit par la cliente ici'] }));
+    assert.deepEqual([r1.issue, r1.questionReformulee], ['ok', null]);
+    assert.equal((await rediger(sortie(phrase, { citations: [longue] }))).issue, 'citation');
+    assert.deepEqual((await rediger(sortie(phrase, { confiance: 'élevée' }))).regles, ['confiance_basse']);
+    assert.deepEqual((await rediger(sortie(phrase, { confiance: 'moyenne' }))).regles, ['confiance_moyenne']);
+    assert.deepEqual((await rediger(sortie([]))).regles, ['sans_phrase']);
+    // Question reformulée au-delà de 200 signes : lue (plus de hors_schema), mais jamais notée (vide).
+    const q = await rediger(sortie([], { couverte: false, question_reformulee: 'q'.repeat(230) }));
+    assert.deepEqual([q.issue, q.questionReformulee], ['non_couverte', null]);
+    const h = await rediger({ couverte: true });
+    assert.equal(h.issue, 'hors_schema');
+    assert.equal(h.regles[0], 'hors_schema');
+    assert.ok(h.regles.every((x) => /^[a-z0-9_]+$/.test(x)), h.regles.join(','));
+    const t = await rediger(sortie([{ contenu: 'p'.repeat(251), informations: [5] }]));
+    assert.equal(t.issue, 'hors_schema'); // bornes des phrases inchangées
   });
 });
