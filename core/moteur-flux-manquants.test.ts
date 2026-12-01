@@ -26,6 +26,9 @@ const codes = (texte: string, o: OptionsReprise = {}): string[] => {
   return admissibles(entree, sortie.diagnostic.reprise, new Set(), true).map((f) => f.code);
 };
 const n = { numero: '15432' };
+// NEGO-1201 (2026-12-01) : le routeur répond lui-même à une demande commerciale reconnue (T160 à T165) ; pour éprouver les fiches du moteur sur ces
+// textes, l'historique Shopify n'est pas lu (`historiqueLu` faux : échec fermé du bloc de négociation, que les fiches INFO de ces textes ne lisent pas).
+const SANS_NEGOCIATION = (e: Entree): void => { e.historiqueLu = false; };
 // Commande ancrée, voie 1 (même adresse), livrée en Suisse, ligne de la gamme vidéo.
 const LIVREE_CH = { etat: 90, etatsColis: [90], expedieeIlYaJours: 6, livreeIlYaJours: 3, immobileJO: null, changementEtatDate: false, pays: 'CH', lignes: [VIDEO] };
 
@@ -99,7 +102,7 @@ describe('flux manquants : fiches nouvelles admissibles sur leurs faits, et seul
   });
   it('T69 et T70 : l\'un ou l\'autre selon les gammes renseignées, jamais les deux ; T71 sans valeur', () => {
     const t = 'Bonjour, je souhaiterais distribuer vos produits dans mon pays, quelles sont vos conditions ?';
-    const o = (v?: Record<string, string[]>): OptionsReprise => ({ intention: 'hors_perimetre', ...(v ? { entree: avecValeurs(v) } : {}) });
+    const o = (v?: Record<string, string[]>): OptionsReprise => ({ intention: 'hors_perimetre', entree: (e) => { SANS_NEGOCIATION(e); if (v) avecValeurs(v)(e); } });
     assert.deepEqual(codes(t, o({})), ['T70', 'T71']);
     assert.deepEqual(codes(t, o({ gammes_distribution_ouvertes: ['Gamme A et Gamme B'] })), ['T69', 'T71']);
     assert.deepEqual(codes(t, o()), ['T71'], 'valeurs non posées : ni T69 ni T70');

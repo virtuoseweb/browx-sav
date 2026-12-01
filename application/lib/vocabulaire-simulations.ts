@@ -147,7 +147,11 @@ export const libelleType = (code: string): string | null => (Object.hasOwn(TYPES
 // Réponse que le routeur peut envoyer sans que l'équipe puisse l'attendre dans un avis (hors de ATTENDUS, donc de la contrainte avis_attendu) : T66, point
 // d'avancement d'une réclamation ouverte (lot conversation L2). Elle n'apparaît que sur une carte simulée ou décidée.
 // T150 (SUIVI-LIVRE-1126) : colis indiqué livré, même cas (hors de ATTENDUS : l'ajouter demanderait une migration de la contrainte avis_attendu).
-export const TYPES_SANS_ATTENDU: Readonly<Record<string, string>> = { T66: 'Réclamation en cours : point d’avancement', T150: 'Colis indiqué livré : lien de suivi' };
+export const TYPES_SANS_ATTENDU: Readonly<Record<string, string>> = { T66: 'Réclamation en cours : point d’avancement', T150: 'Colis indiqué livré : lien de suivi',
+  // NEGO-1201 (2026-12-01) : négociation commerciale, même cas que T150.
+  T160: 'Ambassadrice : programme complet', T161: 'Revendeur : prix professionnels', T162: 'Code de première commande', T163: 'Geste commercial : refus poli',
+  T164: 'Formateur : trois questions', T165: 'Négociation : position inchangée',
+};
 export const libelleReponse = (code: string): string | null => libelleType(code) ?? (Object.hasOwn(TYPES_SANS_ATTENDU, code) ? TYPES_SANS_ATTENDU[code]! : null);
 
 // Où la chaîne de lecture s'est arrêtée (diag.etape du routeur, core/route.ts) : un mot par étape, jamais le code.

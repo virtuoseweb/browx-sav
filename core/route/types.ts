@@ -64,7 +64,10 @@ export type CodeMessage =
   // route du jour en exception tant que `reponse_reclamation_en_cours` n'est pas `auto` (core/route.ts avecEnvoi, Contexte.reponseReclamationActive).
   | 'T66'
   // T150 (SUIVI-LIVRE-1126, 2026-11-26) : suivi d'une commande indiquée livrée (état 90), lien de suivi pour vérifier ; ombre seule (MODELES_OMBRE_SEULE).
-  | 'T150';
+  | 'T150'
+  // NEGO-1201 (2026-12-01, décisions 17 et 25 de Simon) : négociation commerciale, pratique de l'équipe ; ombre seule (MODELES_OMBRE_SEULE). T160 ambassadrice,
+  // T161 revendeur, T162 code de première commande, T163 geste commercial refusé, T164 formateur (trois questions), T165 suite (position inchangée).
+  | 'T160' | 'T161' | 'T162' | 'T163' | 'T164' | 'T165';
 // F6 (annulation) et F7 (modification d'adresse) : tickets des écritures de H12 b, ouverts par jobs/actions.ts (traiterGestes) seul, jamais émis par le
 // routeur (CodeMessage n'est pas élargi : c'est l'ensemble des codes que le routeur peut émettre).
 export type CodeAction = 'F1' | 'F2' | 'F3' | 'F4' | 'F5' | 'F6' | 'F7' | 'rattachement_pieces' | 'fiche_validation_humaine';
@@ -75,9 +78,13 @@ export type CodeAction = 'F1' | 'F2' | 'F3' | 'F4' | 'F5' | 'F6' | 'F7' | 'ratta
 // l'administration (panneau, journal), le retirer est un arrêt permis à toute l'équipe. La validation d'un TEXTE par l'équipe (H11, page Réponses types)
 // n'ouvre rien : l'ouverture d'un brouillon exige la question 9.8 et la mesure. T66 garde sa porte propre : `reponse_reclamation_en_cours` (core/route.ts).
 export const BROUILLONS_BROWX: readonly CodeMessage[] = ['T19', 'T20', 'T21', 'T22'];
+// Négociation commerciale (NEGO-1201) : les six codes de la plage T160 à T169, dans l'ordre. `CODES_NEGOCIATION_PREMIERS` : réponses à une première demande ;
+// T165 répond à une relance quand le modèle déjà envoyé en est un.
+export const CODES_NEGOCIATION: readonly CodeMessage[] = ['T160', 'T161', 'T162', 'T163', 'T164', 'T165'];
+export const CODES_NEGOCIATION_REPONDUS: readonly string[] = ['T160', 'T161', 'T162', 'T163'];
 // Ombre seule (SUIVI-LIVRE-1126, 2026-11-26) : route du jour toujours l'exception, quel que soit un réglage (core/route.ts avecEnvoi). Pas un brouillon :
 // la clé `brouillons_ouverts` absente les ouvre tous (core/gestes-positions.ts). L'ouverture est une décision de Simon après la mesure, en code.
-export const MODELES_OMBRE_SEULE: readonly CodeMessage[] = ['T150'];
+export const MODELES_OMBRE_SEULE: readonly CodeMessage[] = ['T150', ...CODES_NEGOCIATION];
 // Variante des décisions que le moteur de conversation a choisies (étape `moteur_choix`, core/moteur.ts) : la provenance d'une ligne d'envoi, relue à l'exécution
 // (jobs/actions.ts, LigneDue.moteur). Un motif seul ne la dirait pas : T20 à T22 sont aussi des sorties du routeur. Aucune sortie du routeur ne la pose (core/moteur.test.ts).
 export const VARIANTE_MOTEUR = 'moteur';
@@ -125,6 +132,12 @@ export const MODELES: Record<CodeMessage, string> = {
   T22: 'client-commande-sur-le-site',
   T66: 'client-delai-reclamation',
   T150: 'client-colis-indique-livre',
+  T160: 'client-ambassadrice-programme-complet',
+  T161: 'client-revendeur-prix-professionnels',
+  T162: 'client-code-premiere-commande',
+  T163: 'client-geste-commercial-refuse',
+  T164: 'client-formateur-trois-questions',
+  T165: 'client-negociation-position-inchangee',
 };
 
 // Nature de chaque message après une demande de précision (C11, §5.3 T9, docs/routage.md) : source unique de la garde seconde_demande de
@@ -135,6 +148,7 @@ export const NATURE_APRES_T9: Readonly<Record<CodeMessage, 'demande' | 'reponse'
   T1: 'reponse', T2: 'reponse', T3: 'reponse', T4: 'demande', T5: 'reponse', T6: 'demande', T7: 'demande', T8: 'reponse', T9: 'demande',
   T10: 'reponse', T11: 'reponse', T12: 'reponse', T13: 'reponse', T15: 'reponse', T16: 'demande', T18: 'reponse',
   T19: 'reponse', T20: 'reponse', T21: 'reponse', T22: 'reponse', T66: 'reponse', T150: 'reponse',
+  T160: 'reponse', T161: 'demande', T162: 'reponse', T163: 'reponse', T164: 'demande', T165: 'reponse',
 };
 
 // Sortie d'un classifieur (A ou B), après validation de forme par l'appelant.

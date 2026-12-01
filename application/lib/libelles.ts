@@ -218,6 +218,13 @@ const MOTIFS: Record<string, string> = {
   lien_suivi_non_conforme: 'Lien de suivi du colis non conforme',
   retrait_en_difficulte: 'Colis au point relais, retrait impossible pour la cliente',
   suivi_90_ambigu: 'Commande livrée, suivi demandé',
+  // NEGO-1201 (2026-12-01) : négociation commerciale (T160 à T165).
+  ambassadrice_programme_complet: 'Ambassadrice : programme complet',
+  revendeur_prix_professionnels: 'Revendeur : prix professionnels',
+  code_premiere_commande: 'Code de première commande',
+  geste_commercial_refuse: 'Geste commercial : refus poli',
+  formateur_trois_questions: 'Formateur : trois questions',
+  negociation_position_inchangee: 'Négociation : position inchangée',
   trente_non_colise_sans_ligne: 'Commande préparée, pas encore remise au transporteur',
   etat_incoherent_futurlog_shopify: 'États logistique et boutique incohérents',
   colisee_en_attente: 'Colis en attente chez le transporteur',

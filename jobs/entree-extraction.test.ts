@@ -665,7 +665,7 @@ describe('revue adverse, tour 4 : T18, une demande écrite dans le champ « Comm
   };
   for (const champ of [
     'collab de septembre jamais payée', 'facture impayée', 'arnaque, vous ne payez pas vos créatrices', 'je mets fin à notre contrat',
-    'plainte déposée contre vous', 'achat en gros pour mon institut', 'tarifs professionnels svp', 'inscription formation rehaussement',
+    'plainte déposée contre vous', 'inscription formation rehaussement',
     'candidature poste conseillère', 'unpaid collab invoice', 'fin de la collaboration, ne plus me contacter', 'vous m\'avez bloquée sur Instagram ?',
     'j\'ai 14 ans, accord des parents ?', 'partenariat impayé', 'aucune',
   ]) {
@@ -673,6 +673,13 @@ describe('revue adverse, tour 4 : T18, une demande écrite dans le champ « Comm
       const s = decider18(champ);
       assert.equal(s.route, 'exception', `${s.route}/${s.codeMessage}/${s.motif}`);
       assert.notEqual(s.codeMessage, 'T18');
+    });
+  }
+  // NEGO-1201 (2026-12-01, décisions 17 et 25) : un champ qui demande un achat en gros ou un tarif professionnel est la demande du revendeur : T161, jamais T18.
+  for (const champ of ['achat en gros pour mon institut', 'tarifs professionnels svp']) {
+    it(`champ « ${champ} » : T161 (revendeur), jamais T18`, () => {
+      const s = decider18(champ);
+      assert.equal(`${s.route}/${s.codeMessage}/${s.motif}`, 'modele_brow_x/T161/revendeur_prix_professionnels');
     });
   }
   it('ligne « Commande : » écrite dans le message (impayé, arnaque) : exception, jamais T18', () => {

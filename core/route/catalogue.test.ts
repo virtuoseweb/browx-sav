@@ -282,7 +282,8 @@ describe('catalogue H10 : chaque modèle du registre est une fiche admissible ou
     const non = new Map(FICHES_NON_ADMISSIBLES.map((f) => [f.code, f.manques]));
     // T23 au CATALOGUE depuis le 2026-11-23 (moteur partout) ; flux manquants (2026-11-23) : T14 et T68 y entrent, les onze codes nouveaux aussi.
     // SUIVI-LIVRE-1126 (2026-11-26) : T150, code du routeur sans fiche du moteur, non admissible (55).
-    assert.equal(FICHES_NON_ADMISSIBLES.length, 55);
+    // NEGO-1201 (2026-12-01) : T160 à T165, codes du routeur sans fiche du moteur, non admissibles (61).
+    assert.equal(FICHES_NON_ADMISSIBLES.length, 61);
     for (const m of MODELES_CATALOGUE) {
       assert.ok(admis.has(m.code) !== non.has(m.code), m.code);
       if (non.has(m.code)) assert.ok(non.get(m.code)!.includes(MANQUE_CONDITIONS), m.code);

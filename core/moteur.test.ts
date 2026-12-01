@@ -258,7 +258,7 @@ describe('vetos des branches T20 à T22 : tenus par le code, pas par l\'IA', () 
     ['devise écrite', 'Bonjour, faut-il payer 20 € de douane en Suisse ?', []],
     ['possessif : mes prochaines commandes', 'Bonjour, pour mes prochaines commandes, avez-vous un magasin où venir chercher directement ?', []],
     ['achat déjà fait', "Bonjour, j'ai déjà commandé chez vous, comment obtenir les kits de la nouvelle gamme facilement ?", []],
-    ['revente en gros', 'Bonjour, comment obtenir vos produits en gros pour les revendre dans mon salon ?', []],
+    // « revente en gros » : retiré le 2026-12-01 (NEGO-1201) : le routeur répond lui-même T161 (core/route-negociation.test.ts), plus d'exception à reprendre.
     ['plainte et arnaque', 'Bonjour, avez-vous un magasin physique ? Sinon je dépose plainte, votre site est une arnaque.', []],
     ['deux questions', 'Bonjour, avez-vous un magasin à Lyon ? Et pouvez-vous me rappeler au plus vite ?', []],
     ['tarif de la formation', 'Bonjour, comment obtenir vos kits, et quel est le tarif de la formation ?', []],

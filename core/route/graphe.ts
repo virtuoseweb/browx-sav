@@ -358,6 +358,12 @@ export const GRAPHE: readonly Etape[] = [
       { id: 'faq-douane', condition: 'autre_sav : douane vers la Suisse, sans commande ni n° : T20', sorties: [envoi('modele_brow_x', 'T20', 'info_douane', '§3.1 autre_sav, T20 (lot 12, 2026-11-17)')] },
       { id: 'faq-boutique', condition: 'autre_sav : boutique physique ou retrait sur place, sans n° : T21', sorties: [envoi('modele_brow_x', 'T21', 'boutique_physique', '§3.1 autre_sav, T21 (lot 12, 2026-11-17)')] },
       { id: 'faq-obtention', condition: 'autre_sav : comment obtenir les produits, sans commande ni n° : T22', sorties: [envoi('modele_brow_x', 'T22', 'orientation_commande_site', '§3.1 autre_sav, T22 (lot 12, 2026-11-17)')] },
+      { id: 'nego-ambassadrice', condition: 'Collaboration ou ambassadrice affirmée, sans n° : T160 (programme complet)', sorties: [envoi('modele_brow_x', 'T160', 'ambassadrice_programme_complet', '§3.1 négociation commerciale, T160 (NEGO-1201, 2026-12-01)')] },
+      { id: 'nego-revendeur', condition: 'Revendeur, tarif pro ou gros, sans n° : T161 (prix déjà professionnels)', sorties: [envoi('modele_brow_x', 'T161', 'revendeur_prix_professionnels', '§3.1 négociation commerciale, T161 (NEGO-1201, 2026-12-01)')] },
+      { id: 'nego-code-premiere-commande', condition: 'Code ou remise de première commande, sans n° : T162 (newsletter)', sorties: [envoi('modele_brow_x', 'T162', 'code_premiere_commande', '§3.1 négociation commerciale, T162 (NEGO-1201, 2026-12-01)')] },
+      { id: 'nego-geste-commercial', condition: 'Geste commercial sans litige, sans n° : T163 (refus poli)', sorties: [envoi('modele_brow_x', 'T163', 'geste_commercial_refuse', '§3.1 négociation commerciale, T163 (NEGO-1201, 2026-12-01)')] },
+      { id: 'nego-formateur', condition: 'Formateur sans éléments fournis, sans n° : T164 (trois questions)', sorties: [envoi('modele_brow_x', 'T164', 'formateur_trois_questions', '§3.1 négociation commerciale, T164 (NEGO-1201, 2026-12-01)')] },
+      { id: 'nego-suite', condition: 'Relance après T160 à T163 : T165 (position inchangée)', sorties: [envoi('modele_brow_x', 'T165', 'negociation_position_inchangee', '§3.1 négociation commerciale, T165 (NEGO-1201, 2026-12-01)')] },
       { id: 'question-produit', condition: 'Question produit du formulaire, sans n° ni signal : T15 (attente)', sorties: [envoi('modele_brow_x', 'T15', 'question_produit_attente', '§3.1 question produit, T15 (2026-11-16)')] },
       {
         id: 'question-produit-libre', condition: 'autre_sav : question libre sur un produit, choisie par l\'IA : T15 (attente)', moteur: true,

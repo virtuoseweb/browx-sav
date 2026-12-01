@@ -4487,7 +4487,7 @@
  },
  {
   "id": "r176",
-  "titre": "Obtenir les produits pour un partenariat (forme des dossiers 31 et 36) : T15 comme avant le lot 12, jamais T22",
+  "titre": "Obtenir les produits pour un partenariat (forme des dossiers 31 et 36) : T160 (programme complet, NEGO-1201), jamais T22 ni T15",
   "origine": "lot12",
   "canal": "formulaire",
   "categorie_formulaire": "Question sur un produit",
@@ -4498,10 +4498,11 @@
    "numeroPresent": false
   },
   "route_attendue": "modele_brow_x",
-  "regle": "§3.1 question produit, T15 (2026-11-16)",
-  "motif": "Le mot de partenariat écarte T22 ; la question produit déclarée garde T15 (sortie d'avant)",
-  "modele": "client-question-produit",
-  "prenom": null
+  "regle": "§3.1 négociation commerciale, T160 (NEGO-1201, 2026-12-01)",
+  "motif": "Réécrit le 2026-12-01 (décisions 17 et 25) : la créatrice qui demande des produits en échange de contenu reçoit la réponse de l'équipe (programme d'ambassadrices complet, profil conservé, aucun produit offert) au lieu de la question produit T15",
+  "modele": "client-ambassadrice-programme-complet",
+  "prenom": null,
+  "route_attendue_aujourdhui": "exception"
  },
  {
   "id": "r177",
@@ -4807,5 +4808,166 @@
   "modele": "client-livre-non-recu-verifications",
   "regle": "fusion, directive du 2026-11-23",
   "motif": "FUSION-SECONDE-1201 : A lit livre_non_recu en principale et retractation en seconde, B retractation en principale et livre_non_recu en seconde : les deux paires sont égales comme ensembles, la fusion prend la paire (première demande = principale de A, donc T7 puis T3). Route du jour : exception tant que `suite_envoi` est fermé."
+ },
+ {
+  "id": "r190",
+  "titre": "Ambassadrice par e-mail : programme complet, profil conservé (T160)",
+  "origine": "nego1201",
+  "canal": "email",
+  "categorie_formulaire": null,
+  "message": "Bonjour, je suis créatrice de contenu beauté et j'aimerais devenir ambassadrice de votre marque. Merci",
+  "donnees": {
+   "commandeTrouvee": false,
+   "autresCommandes": [],
+   "numeroPresent": false
+  },
+  "route_attendue": "modele_brow_x",
+  "route_attendue_aujourdhui": "exception",
+  "regle": "§3.1 négociation commerciale, T160 (NEGO-1201, 2026-12-01)",
+  "motif": "Ambassadrice : programme complet",
+  "modele": "client-ambassadrice-programme-complet",
+  "prenom": null
+ },
+ {
+  "id": "r191",
+  "titre": "Revendeur, tarif professionnel, gros : prix déjà professionnels, produits et quantités demandés (T161)",
+  "origine": "nego1201",
+  "canal": "email",
+  "categorie_formulaire": null,
+  "message": "Bonjour, je tiens un institut et je souhaite revendre vos produits. Avez-vous un tarif professionnel pour acheter en gros ? Merci",
+  "donnees": {
+   "commandeTrouvee": false,
+   "autresCommandes": [],
+   "numeroPresent": false
+  },
+  "route_attendue": "modele_brow_x",
+  "route_attendue_aujourdhui": "exception",
+  "regle": "§3.1 négociation commerciale, T161 (NEGO-1201, 2026-12-01)",
+  "motif": "Revendeur : prix déjà professionnels",
+  "modele": "client-revendeur-prix-professionnels",
+  "prenom": null
+ },
+ {
+  "id": "r192",
+  "titre": "Code de première commande : newsletter, usage unique (T162)",
+  "origine": "nego1201",
+  "canal": "email",
+  "categorie_formulaire": null,
+  "message": "Bonjour, existe-t-il un code de réduction pour une première commande ? Merci",
+  "donnees": {
+   "commandeTrouvee": false,
+   "autresCommandes": [],
+   "numeroPresent": false
+  },
+  "route_attendue": "modele_brow_x",
+  "route_attendue_aujourdhui": "exception",
+  "regle": "§3.1 négociation commerciale, T162 (NEGO-1201, 2026-12-01)",
+  "motif": "Code de première commande",
+  "modele": "client-code-premiere-commande",
+  "prenom": null
+ },
+ {
+  "id": "r193",
+  "titre": "Geste commercial sans litige : refus poli, page retours et échanges (T163)",
+  "origine": "nego1201",
+  "canal": "email",
+  "categorie_formulaire": null,
+  "message": "Bonjour, pourriez-vous faire un geste commercial sur mes prochains achats ? Merci",
+  "donnees": {
+   "commandeTrouvee": false,
+   "autresCommandes": [],
+   "numeroPresent": false
+  },
+  "route_attendue": "modele_brow_x",
+  "route_attendue_aujourdhui": "exception",
+  "regle": "§3.1 négociation commerciale, T163 (NEGO-1201, 2026-12-01)",
+  "motif": "Geste commercial refusé",
+  "modele": "client-geste-commercial-refuse",
+  "prenom": null
+ },
+ {
+  "id": "r194",
+  "titre": "Formateur : programme, nombre d'élèves et marques demandés (T164)",
+  "origine": "nego1201",
+  "canal": "email",
+  "categorie_formulaire": null,
+  "message": "Bonjour, je suis formatrice dans un centre de formation en esthétique et je souhaite connaître vos tarifs professionnels. Merci",
+  "donnees": {
+   "commandeTrouvee": false,
+   "autresCommandes": [],
+   "numeroPresent": false
+  },
+  "route_attendue": "modele_brow_x",
+  "route_attendue_aujourdhui": "exception",
+  "regle": "§3.1 négociation commerciale, T164 (NEGO-1201, 2026-12-01)",
+  "motif": "Formateur : trois questions",
+  "modele": "client-formateur-trois-questions",
+  "prenom": null
+ },
+ {
+  "id": "r195",
+  "titre": "Formateur ayant déjà fourni programme, élèves et marques : exception (équipe)",
+  "origine": "nego1201",
+  "canal": "email",
+  "categorie_formulaire": null,
+  "message": "Bonjour, je suis formatrice dans un centre de formation en esthétique et je souhaite connaître vos tarifs professionnels. Merci Notre programme compte 12 modules, nous accueillons 40 élèves par an et nous utilisons plusieurs marques.",
+  "donnees": {
+   "commandeTrouvee": false,
+   "autresCommandes": [],
+   "numeroPresent": false
+  },
+  "route_attendue": "exception",
+  "regle": "§3.1",
+  "motif": "intention_hors_perimetre_sans_flux"
+ },
+ {
+  "id": "r196",
+  "titre": "Geste commercial avec colis abîmé et plainte (litige, décision 18) : exception, jamais T163",
+  "origine": "nego1201",
+  "canal": "email",
+  "categorie_formulaire": null,
+  "message": "Bonjour, mon colis est arrivé abîmé, je vous demande un geste commercial sinon je dépose plainte. Merci",
+  "donnees": {
+   "commandeTrouvee": false,
+   "autresCommandes": [],
+   "numeroPresent": false
+  },
+  "route_attendue": "exception",
+  "regle": "§3.1",
+  "motif": "intention_autre_sav_sans_flux"
+ },
+ {
+  "id": "r197",
+  "titre": "Revendeur d'un expéditeur non authentifié : exception, jamais T161",
+  "origine": "nego1201",
+  "canal": "email",
+  "categorie_formulaire": null,
+  "message": "Bonjour, je tiens un institut et je souhaite revendre vos produits. Avez-vous un tarif professionnel pour acheter en gros ? Merci",
+  "donnees": {
+   "commandeTrouvee": false,
+   "autresCommandes": [],
+   "numeroPresent": false,
+   "authentifie": false
+  },
+  "route_attendue": "exception",
+  "regle": "§3.1",
+  "motif": "intention_hors_perimetre_sans_flux"
+ },
+ {
+  "id": "r198",
+  "titre": "Revendeur dans un fil repris par l'équipe : exception, jamais T161",
+  "origine": "nego1201",
+  "canal": "email",
+  "categorie_formulaire": null,
+  "message": "Bonjour, je tiens un institut et je souhaite revendre vos produits. Avez-vous un tarif professionnel pour acheter en gros ? Merci",
+  "donnees": {
+   "commandeTrouvee": false,
+   "autresCommandes": [],
+   "numeroPresent": false,
+   "etatFil": "HUMAIN"
+  },
+  "route_attendue": "exception",
+  "regle": "R11 a",
+  "motif": "fil_humain"
  }
 ]

@@ -3,7 +3,7 @@
 // « cs_ » pour ne jamais se lier à un alias d'un fragment importé. Le classement (classerTraitement) et le calcul des délais sont dans chiffres-sav.ts, purs.
 import { and, asc, gte, lt, not, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
-import { ROUTES, brouillonFerme } from '../../core/route/types.ts';
+import { ROUTES, brouillonFerme, MODELES_OMBRE_SEULE } from '../../core/route/types.ts';
 import { brouillonsOuvertsDeValeur } from '../../core/gestes-positions.ts';
 import { GRAPHE } from '../../core/route/graphe.ts';
 import {
@@ -123,11 +123,11 @@ const CODES_EMIS: ReadonlySet<string> = new Set(GRAPHE.flatMap((e) => e.noeuds.f
 
 // Les décisions d'envoi que le routeur peut produire pour `flux` : une par route du flux (route d'aujourd'hui = route) et une par code de message du flux (FLUX_DU_CODE)
 // émis par le graphe ; un brouillon fermé (brouillonFerme, core/route/types.ts, lu par core/route.ts avec `brouillons_ouverts`) garde sa route cible et a pour route d'aujourd'hui `exception`, comme dans
-// la sortie réelle du routeur. Sert à rejouer modeEffectif, qui juge une décision et non un flux. Un flux n'est ouvert que si l'une d'elles peut partir.
+// la sortie réelle du routeur ; de même un modèle en ombre seule (MODELES_OMBRE_SEULE : T150, T160 à T165). Sert à rejouer modeEffectif, qui juge une décision et non un flux. Un flux n'est ouvert que si l'une d'elles peut partir.
 export function sortiesDuFlux(flux: string, brouillonsOuverts: readonly string[] = []): { route: string; routeAujourdhui: string; codeMessage?: string | null }[] {
   const parRoute = ROUTES.filter((r) => fluxDeRoute(r) === flux).map((r) => ({ route: r as string, routeAujourdhui: r as string }));
   const parCode = Object.entries(FLUX_DU_CODE).filter(([code, f]) => f === flux && CODES_EMIS.has(code))
-    .map(([code]) => ({ route: 'modele_brow_x', routeAujourdhui: brouillonFerme(code, brouillonsOuverts) ? 'exception' : 'modele_brow_x', codeMessage: code }));
+    .map(([code]) => ({ route: 'modele_brow_x', routeAujourdhui: brouillonFerme(code, brouillonsOuverts) || (MODELES_OMBRE_SEULE as readonly string[]).includes(code) ? 'exception' : 'modele_brow_x', codeMessage: code }));
   return [...parRoute, ...parCode];
 }
 

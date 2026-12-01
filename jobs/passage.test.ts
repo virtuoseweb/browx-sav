@@ -1481,6 +1481,7 @@ describe('mode effectif par flux (phase 2) : plafond du passage, mode_<flux> en 
       T110: 'remboursement_annulation', T111: 'remboursement_annulation', T112: 'remboursement_annulation', T113: 'remboursement_annulation',
       T114: 'remboursement_annulation', T115: 'remboursement_annulation', T116: 'remboursement_annulation',
       T140: 'remboursement_annulation', T141: 'remboursement_annulation', T142: 'remboursement_annulation', T143: 'remboursement_annulation',
+      T160: 'partenariat', T161: 'professionnel', T162: 'code_promo_fidelite', T163: 'code_promo_fidelite', T164: 'partenariat', T165: 'partenariat', // NEGO-1201 (2026-12-01)
     });
     // Interrupteur marche/arrêt : un flux coupé (diagnostic.fluxCoupe) est en ombre, quel que soit son mode (ni brouillon ni envoi).
     assert.equal(modeEffectif('envoi', { route: 'modele_brow_x', routeAujourdhui: 'exception', codeMessage: 'T6', diagnostic: { fluxCoupe: 'flux_4' } }, { ...OMBRE, flux_4: 'envoi' }), 'ombre');

@@ -68,6 +68,12 @@ export const ROLES_MODELES: Record<CodeMessage, string> = {
   T22: 'obtenir les produits : commander sur le site',
   T66: 'réclamation en cours : point d’avancement, sans date',
   T150: 'colis indiqué livré par le transporteur : lien de suivi pour vérifier, sans date',
+  T160: 'ambassadrice ou collaboration : le programme est actuellement complet, le profil est conservé',
+  T161: 'revendeur ou tarif professionnel : les prix du site sont déjà professionnels, produits et quantités demandés',
+  T162: 'code de première commande : réduction par l\'inscription à la newsletter, usage unique',
+  T163: 'geste commercial sans litige : refus poli, conditions de la page retours et échanges',
+  T164: 'formateur ou centre de formation : programme, nombre d\'élèves et marques demandés',
+  T165: 'relance d\'une demande commerciale : la position reste inchangée',
 };
 
 // Exemples de ton : textes Brow.X (templates/) qui passent eux-mêmes le filtre, formule de fin retirée, {numero_commande} devenu {commande}.

@@ -36,6 +36,7 @@ import {
   referencesTemporelles,
 } from './route/numero.ts';
 import { lienSuiviConforme } from './route/lien-suivi.ts';
+import { familleNegociation, formateurADocumente, relanceNegociation, sansGesteCommercial } from './route/negociation.ts';
 import { contexteDesPieces, estCodeOuvrablePiece, issueDesPieces, vetoPieceNonDemandee, vetoPieceSansCode } from './route/pieces.ts';
 import { compterMots, jetons, motif, plier, contient, positions } from './route/texte.ts';
 import { couperFlux, FLUX_DU_CODE, fluxDeDecision } from './flux.ts';
@@ -43,7 +44,7 @@ import { CONVERSATION_INITIALE, lireReponse } from './conversation.ts';
 import { decisionRelance, memeModele, plafondAtteint, typeParRegle } from './suite.ts';
 import type { IssueSuite, SourceSuite, TypeSuite } from './suite.ts';
 import { argentConditionnelSeul } from './exclusions-dures.ts';
-import { CODES_TABLE_LEVEE, INTENTIONS, LEVEE_ARGENT_CONDITIONNEL, LEVEE_SIGNAL_TRANSPORTEUR, MESSAGES_ATTENTE, MODELES, MODELES_OMBRE_SEULE, brouillonFerme, NATURE_APRES_T9, PAYS_UE, SIGNAUX, SOUS_TYPES_LUS } from './route/types.ts';
+import { CODES_NEGOCIATION_REPONDUS, CODES_TABLE_LEVEE, INTENTIONS, LEVEE_ARGENT_CONDITIONNEL, LEVEE_SIGNAL_TRANSPORTEUR, MESSAGES_ATTENTE, MODELES, MODELES_OMBRE_SEULE, brouillonFerme, NATURE_APRES_T9, PAYS_UE, SIGNAUX, SOUS_TYPES_LUS } from './route/types.ts';
 import type {
   AutreCommande,
   CodeAction,
@@ -1630,6 +1631,48 @@ function routerSansInterrupteur(e: Entree): Sortie {
     motsLus: motsDeReprise(texteFaq), nomsRenseignesEcrits: nomsRenseignesEcrits(texteFaq, e.contexte.valeursRenseignees),
   });
   constatPret = true;
+  // NEGO-1201 (2026-12-01, décisions 17 et 25 de Simon : « négociation commerciale automatisée », « faire comme l'équipe ») : une demande commerciale reconnue
+  // reçoit le modèle de la pratique de l'équipe au lieu de l'exception : ambassadrice (T160 : programme complet), revendeur, tarif professionnel ou gros
+  // (T161 : prix déjà professionnels, produits et quantités demandés), code ou remise de première commande (T162 : newsletter), geste commercial sans litige
+  // (T163 : refus poli, page retours et échanges), formateur (T164 : trois questions). Une relance après T160 à T163 reçoit T165 (même position, rien de concédé).
+  // Lecture par core/route/negociation.ts (une famille seule, échec fermé). Restent à l'équipe : litige (décision 18), consigne à l'IA, expéditeur non
+  // authentifié, fil repris, n° de commande, signal, famille, plainte ou menace, pièce, formateur ayant déjà fourni les éléments, offre de service (démarchage :
+  // `demarchage_sans_reponse` plus bas, ou son exception d'avant). Placé avant T15 et T20 à T22 (une question produit déclarée qui parle de collaboration est
+  // une demande d'ambassadrice) ; T18 garde le seul cas qu'il répond déjà (formulaire Partenariat, créatrice qui se présente, vocabulaire fermé). Ombre seule.
+  const t18Repondrait = candidatT18 && !(PREFIXES_REPONSE.test(e.objet) && !objetNotification) && e.fil.etat === 'NOUVEAU' && e.fil.messagesSortants === 0 &&
+    !L.demarchage && !voixEntreprise(texteT18) && partenariatPositif(texteT18) && propositionPartenariat(texteT18) && vocabulaireFerme(texteT18, VOCABULAIRE_T18, nomsAdmis());
+  if (
+    (intention === 'hors_perimetre' || intention === 'autre_sav') && e.expediteur.authentifie && !e.expediteur.replyToDifferent && !citationPresente && !aPiece &&
+    numeroRetenu === null && !numeroFaible && forts.size + faibles.size === 0 && nonAncres.length === 0 && e.numerosConnusBase.length === 0 && !livreNonRecu &&
+    signauxEffectifs().size === 0 && sousType === null && e.historiqueLu !== false && signalement === null && !litigeLu(texteFaq) && !offreDeServiceSeule(texteT18)
+  ) {
+    const filNeuf = e.fil.etat === 'NOUVEAU' && e.fil.messagesSortants === 0 && e.fil.modeleDejaEnvoye === null && !(PREFIXES_REPONSE.test(e.objet) && !objetNotification);
+    const deja = e.fil.modeleDejaEnvoye;
+    const relance = enSuite && e.fil.etat === 'AUTO' && deja !== null && CODES_NEGOCIATION_REPONDUS.includes(deja) && (typeSuite === 'relance' || typeSuite === 'nouvelle_demande');
+    const famille = langue === 'fr' ? familleNegociation(texteFaq, nomsAdmis()) : null;
+    // Le geste commercial est lu « remboursement » par le lexique de l'argent : seul le reste du texte compte pour les familles et la demande d'argent.
+    const reste = famille === 'geste_commercial' ? sansGesteCommercial(texteFaq) : texteFaq;
+    const sansAutreDemande = famille === 'geste_commercial'
+      ? !Object.entries(lire(reste).familles).some(([k, v]) => v && k !== 'livre' && k !== 'demande') && !lire(reste).remboursement
+      : famillesActives.length === 0 && !L.remboursement;
+    if (relance && langue === 'fr' && relanceNegociation(texteFaq, nomsAdmis()) && !L.remboursement && famillesActives.length === 0 && !urgenceR9(false)) {
+      diag.etape = 'table';
+      return avecEnvoi({ route: 'modele_brow_x', codeMessage: 'T165', motif: 'negociation_position_inchangee', regle: '§3.1 négociation commerciale, T165 (NEGO-1201, 2026-12-01)' });
+    }
+    if (!relance && (filNeuf || suiteNouvelle) && famille !== null && sansAutreDemande && !(famille === 'ambassadrice' && t18Repondrait) && !urgenceR9(false)) {
+      diag.etape = 'table';
+      if (famille === 'ambassadrice')
+        return avecEnvoi({ route: 'modele_brow_x', codeMessage: 'T160', motif: 'ambassadrice_programme_complet', regle: '§3.1 négociation commerciale, T160 (NEGO-1201, 2026-12-01)' });
+      if (famille === 'revendeur')
+        return avecEnvoi({ route: 'modele_brow_x', codeMessage: 'T161', motif: 'revendeur_prix_professionnels', regle: '§3.1 négociation commerciale, T161 (NEGO-1201, 2026-12-01)' });
+      if (famille === 'code_premiere_commande')
+        return avecEnvoi({ route: 'modele_brow_x', codeMessage: 'T162', motif: 'code_premiere_commande', regle: '§3.1 négociation commerciale, T162 (NEGO-1201, 2026-12-01)' });
+      if (famille === 'geste_commercial')
+        return avecEnvoi({ route: 'modele_brow_x', codeMessage: 'T163', motif: 'geste_commercial_refuse', regle: '§3.1 négociation commerciale, T163 (NEGO-1201, 2026-12-01)' });
+      if (!formateurADocumente(texteFaq))
+        return avecEnvoi({ route: 'modele_brow_x', codeMessage: 'T164', motif: 'formateur_trois_questions', regle: '§3.1 négociation commerciale, T164 (NEGO-1201, 2026-12-01)' });
+    }
+  }
   if (
     intention === 'autre_sav' && numeroRetenu === null && !numeroFaible && forts.size + faibles.size === 0 && nonAncres.length === 0 &&
     famillesActives.length === 0 && !livreNonRecu && signauxEffectifs().size === 0 && sousType === null && e.expediteur.authentifie && !citationPresente &&

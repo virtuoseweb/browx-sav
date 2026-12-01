@@ -61,6 +61,13 @@ export const ISSUE_DU_CODE: Readonly<Record<CodeMessage, Issue>> = {
   T66: { classe: 'information', theme: 'sans_objet', processus: ['enquete_transporteur', 'suivi_info'] },
   // T150 (SUIVI-LIVRE-1126) : colis indiqué livré, lien de suivi ; jamais émis avant ce lot, en ombre seule : VERSION_GRAVITE inchangée.
   T150: { classe: 'information', theme: 'sans_objet', processus: ['suivi_info'] },
+  // NEGO-1201 (2026-12-01) : négociation commerciale, jamais émise avant ce lot, en ombre seule : VERSION_GRAVITE inchangée.
+  T160: { classe: 'information', theme: 'sans_objet', processus: ['redirection', 'autre'] },
+  T161: { classe: 'question', theme: 'sans_objet', processus: ['information_produit', 'redirection', 'demande_precision', 'autre'] },
+  T162: { classe: 'information', theme: 'sans_objet', processus: ['information_produit', 'autre'] },
+  T163: { classe: 'information', theme: 'sans_objet', processus: ['redirection', 'autre'] },
+  T164: { classe: 'question', theme: 'sans_objet', processus: ['redirection', 'demande_precision', 'autre'] },
+  T165: { classe: 'information', theme: 'sans_objet', processus: ['redirection', 'autre'] },
 };
 
 // Processus attendus d'un ticket Futurlog du service (F1 à F5).

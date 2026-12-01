@@ -697,6 +697,20 @@ export const MODELES_CATALOGUE: readonly ModeleCatalogue[] = [
     conditionsDeFait: ["A et B lisent suivi_colis (point relais et livré non reçu : inchangés) ; commande et tous les colis à l’état 90 (livrés) dans Futurlog", "Identité par la voie 1, 2 ou 3 (comme T12) ; lien de suivi conforme (core/route/lien-suivi.ts)", "Ni remboursement, ni retour, ni article remboursé ; aucun mot de non-réception, d’argent, de signalement ni d’urgence ; chaque mot dans le vocabulaire fermé de T150 (aucune négation, aucune réception)", "Aucune date, aucun délai, aucune promesse ; route du jour : exception (ombre seule)"],
     statut: "actif_ombre", manques: [], feuVertEquipe: false, etapeApres: "close", attenteDe: "aucune",
   },
+  // --- NEGO-1201 (2026-12-01, décisions 17 et 25 de Simon) : T160 à T165, codes du routeur (core/route/types.ts MODELES), hors CODES_NOUVEAUX comme T150. Négociation
+  // commerciale, pratique de l'équipe relevée sur 39 fils. Plage T160 à T169 : lot suivant T150 à T159. Ombre seule (MODELES_OMBRE_SEULE). ---
+  ...([
+    ["T160", "AMBASSADRICE_PROGRAMME_COMPLET", "Ambassadrice ou collaboration : programme complet", "client-ambassadrice-programme-complet.fr.md", "reponse", "Le message propose une collaboration, un partenariat de contenu, l’influence ou le programme d’ambassadrices, sans distribution, revente, tarif professionnel ni formation", "close", "aucune"],
+    ["T161", "REVENDEUR_PRIX_PROFESSIONNELS", "Revendeur ou achat en gros : prix déjà professionnels", "client-revendeur-prix-professionnels.fr.md", "question", "Le message demande un tarif professionnel, un prix de gros, la revente, la distribution ou le dropshipping, sans formation : aucun seuil ni pourcentage cité", "attente_information", "cliente"],
+    ["T162", "CODE_PREMIERE_COMMANDE", "Code de première commande : newsletter", "client-code-premiere-commande.fr.md", "reponse", "Le message demande un code de réduction, une remise ou un code de bienvenue (un code refusé au panier garde T98) : réduction par l’inscription à la newsletter, usage unique", "close", "aucune"],
+    ["T163", "GESTE_COMMERCIAL_REFUSE", "Geste commercial sans litige : refus poli", "client-geste-commercial-refuse.fr.md", "reponse", "Le message demande un geste commercial sans litige, plainte ni faute du transporteur (litige : l’équipe, décision 18) : renvoi aux conditions de la page retours et échanges", "close", "aucune"],
+    ["T164", "FORMATEUR_TROIS_QUESTIONS", "Formateur ou centre de formation : trois questions", "client-formateur-trois-questions.fr.md", "question", "Le message vient d’un formateur ou d’un centre de formation qui demande un tarif professionnel ou un achat en gros, sans avoir fourni programme, nombre d’élèves et marques (fournis : l’équipe)", "attente_information", "cliente"],
+    ["T165", "NEGOCIATION_POSITION_INCHANGEE", "Négociation commerciale : réponse de suite, position inchangée", "client-negociation-position-inchangee.fr.md", "reponse", "La cliente relance une demande commerciale déjà traitée par T160, T161, T162 ou T163 : rappel poli de la même position, une seule fois par dossier", "close", "aucune"],
+  ] as const).map(([code, nomRegistre, nom, fichier, role, sujet, etapeApres, attenteDe]): ModeleCatalogue => ({
+    code, nomRegistre, nom, famille: "partenariat", role, fichier, variables: ["prenom"], valeurs: [],
+    conditionsDeFait: [sujet, "Expéditeur authentifié, sans Reply-To différent ; aucun n° de commande, aucun signal, aucun litige ni menace lus, aucune pièce jointe", "Premier message du fil ou nouvelle demande d’une suite ; jamais deux fois le même modèle dans un dossier ; fil non repris par l’équipe", "Aucune donnée de commande révélée, aucune date, aucun seuil, aucune promesse"],
+    statut: "actif_ombre", manques: [], feuVertEquipe: false, etapeApres, attenteDe,
+  })),
 ];
 
 // Codes nouveaux (hors routeur) : T14, F6, F7, T23 à T85 sauf T66. T18 à T22 et T66 (lot conversation L2, D-C4) sont des codes du routeur

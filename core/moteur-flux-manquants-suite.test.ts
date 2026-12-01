@@ -92,7 +92,10 @@ describe('flux manquants (2026-11-23) : chaque fiche admissible sur ses faits, e
     // « ne fonctionne pas » est un défaut pour le routeur (veto_defaut) et « refusé » un signal : l'équipe ; « expiré » reste au moteur.
     const refuse = codes('Bonjour, mon code promo est expiré ?');
     assert.ok(refuse.includes('T98') && !refuse.includes('T100'));
-    const demande = codes('Bonjour, auriez-vous un code promo pour ma première commande ?');
+    // NEGO-1201 (2026-12-01) : une demande de code de première commande reçoit T162 du routeur (aucune reprise) ; la fiche T100 reste éprouvée quand le bloc de
+    // négociation ne répond pas (historique Shopify non lu : échec fermé du bloc, que la fiche ne lit pas).
+    assert.deepEqual(codes('Bonjour, auriez-vous un code promo pour ma première commande ?'), [], 'routeur : T162, plus de reprise');
+    const demande = codes('Bonjour, auriez-vous un code promo pour ma première commande ?', { entree: (e) => { e.historiqueLu = false; } });
     assert.ok(demande.includes('T100') && !demande.includes('T98'));
     assert.ok(codes('Bonjour, combien coûte un retour depuis la Belgique ?').includes('T99'));
     assert.ok(!codes('Bonjour, je souhaite faire un retour de ma commande #15432.', ANCREE).includes('T99'), 'une demande de retour avec commande : jamais T99');

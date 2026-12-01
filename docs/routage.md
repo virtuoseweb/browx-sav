@@ -711,6 +711,23 @@ colisée. Entre les deux, ou colisé vu pour la première fois (mise en service,
 `E_METHOD_NOT_ALLOWED` du 2026-10-30 au 2026-11-05) : exception « historique insuffisant », jamais A2, jamais C par défaut.
 **Borne par la création (2026-11-13).** Une commande ne peut pas être colisée avant d'être créée : l'âge maximal est aussi borné par les jours ouvrés écoulés depuis la création Shopify (`min(borne, âge observé)`), y compris à la première vue ou après un passage manqué. Une commande créée il y a plus d'un jour ouvré reste en exception ; une date de création illisible laisse l'âge inconnu.
 
+#### 3.1 bis Négociation commerciale, T160 à T165 (NEGO-1201, 2026-12-01)
+
+Décisions de Simon du 2026-12-01 : 17 (négociation automatisée), 18 (litige : l'équipe), 25 (« faire comme l'équipe »). Pratique relevée sur 39 fils ; lecture dans `core/route/negociation.ts`, bloc « NEGO-1201 » de `core/route.ts` (étape table, avant T18 et T20 à T22). Codes du routeur (Sortie.codeMessage), ombre seule (`MODELES_OMBRE_SEULE` : la route du jour reste l'exception) ; un seul modèle, jamais deux familles.
+
+| Code | Famille lue | Gabarit | Réponse |
+| --- | --- | --- | --- |
+| T160 | ambassadrice (proposition affirmée de T18, vocabulaire fermé élargi de « pour » et « recevoir ») | `client-ambassadrice-programme-complet` | programme d'ambassadrices complet, profil conservé, aucun produit offert |
+| T161 | revendeur (revente, grossiste, tarif professionnel, prix de gros) | `client-revendeur-prix-professionnels` | prix professionnels |
+| T162 | code de première commande (code de réduction, coupon, remise sur première commande) | `client-code-premiere-commande` | code de la newsletter |
+| T163 | geste commercial sans faute alléguée | `client-geste-commercial-refuse` | refus poli, page retours et échanges |
+| T164 | formateur (formation et tarif professionnel, sans revente) | `client-formateur-trois-questions` | programme, nombre d'élèves, marques |
+| T165 | relance après T160 à T163 | `client-negociation-position-inchangee` | position inchangée, rien concédé |
+
+Conditions : langue lue française, expéditeur authentifié sans Reply-To différent, intention `hors_perimetre` ou `autre_sav`, aucun n° ni pièce ni citation, aucune famille du §2.1, aucun signal ni signalement, ni litige (`litigeLu`), ni offre de service, ni urgence R9. T160 à T164 : premier message du fil ou nouvelle demande de suite ; T165 : suite de type relance (ou nouvelle demande) après T160 à T163 sur un fil `AUTO`, sans faute alléguée. Une seconde relance (après T165) ou le même modèle une deuxième fois : l'exception (garde `memeModele` de `avecEnvoi`).
+
+Restent à l'équipe (exception inchangée) : formateur qui a déjà donné deux des trois éléments (programme, nombre d'élèves, marques), litige (décision 18), instruction à l'IA, expéditeur non authentifié, fil pris en main, deux familles dans un même message, code qui ne fonctionne pas (panier), langue autre que le français. Le démarchage pur garde `demarchage_sans_reponse`. Scénarios r190 à r198 (r176 réécrit en T160).
+
 ### 3.2 Compatibilité catégorie du formulaire × intention
 
 | Catégorie | Intentions compatibles | Si A = B hors de cet ensemble |

@@ -47,6 +47,8 @@ export const FLUX_DU_CODE: Readonly<Record<string, string>> = {
   // Signalements (Simon, 2026-11-24) : accusés T140 à T143 rangés dans un flux existant (aucune clé de mode nouvelle). Seuls, ils ne partent que choisis
   // par le recours (en ombre) ; fusionnés, la décision garde le flux de sa réponse de fond. Un flux propre est une suite (SIGNALEMENT-FLUX, tasks/todo.md).
   T140: 'remboursement_annulation', T141: 'remboursement_annulation', T142: 'remboursement_annulation', T143: 'remboursement_annulation',
+  // NEGO-1201 (2026-12-01) : négociation commerciale, rangée dans les flux de ses voisins (aucun flux nouveau) ; route du jour exception (MODELES_OMBRE_SEULE).
+  T160: 'partenariat', T161: 'professionnel', T162: 'code_promo_fidelite', T163: 'code_promo_fidelite', T164: 'partenariat', T165: 'partenariat',
 };
 
 // Route d'abord, sinon le code du message, mais seulement pour une route modele_brow_x : exception et aucune_action restent sans flux.

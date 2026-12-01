@@ -303,9 +303,6 @@ describe('T18 : partenariat du formulaire, réponse d\'attente', () => {
   });
   it('restent à l\'équipe, motif exact', () => {
     const cas: [string, Options, string][] = [
-      ['e-mail sans catégorie', { ...P18, entree: undefined }, 'intention_hors_perimetre_sans_flux'],
-      ['catégorie « Autre demande »', { ...P18, entree: formulaire('Autre demande') }, 'intention_hors_perimetre_sans_flux'],
-      ['catégorie traduite', { ...P18, entree: formulaire('Partnership / Collaboration') }, 'intention_hors_perimetre_sans_flux'],
       ['offre de distributeur', { ...P18, texte: 'Bonjour, nous sommes distributeur et souhaitons référencer vos produits, je vous propose une collaboration.' }, 'demarchage_commercial'],
       ['grossiste anglais', { ...P18, texte: `${PARTENARIAT} We are a wholesale reseller.` }, 'demarchage_commercial'],
       ['n° cité', { ...P18, texte: `${PARTENARIAT} Ma commande #15432.`, ab: {} }, 'partenariat_avec_commande'],
@@ -324,6 +321,16 @@ describe('T18 : partenariat du formulaire, réponse d\'attente', () => {
       const s = decider(null, o);
       assert.equal(motifDe(s), x(motif), `${nom} : ${s.motif}`);
     }
+    // NEGO-1201 (2026-12-01, décisions 17 et 25) : sans la catégorie Partenariat du formulaire, la même proposition affirmée de créatrice reçoit T160 (programme
+    // complet, pratique de l'équipe) au lieu de l'exception d'avant ; T18 ne garde que le cas du formulaire Partenariat qu'il répond déjà.
+    for (const [nom, o] of [
+      ['e-mail sans catégorie', { ...P18, entree: undefined }],
+      ['catégorie « Autre demande »', { ...P18, entree: formulaire('Autre demande') }],
+      ['catégorie traduite', { ...P18, entree: formulaire('Partnership / Collaboration') }],
+    ] as [string, Options][]) {
+      const s = decider(null, o);
+      assert.equal(motifDe(s), 'modele_brow_x/T160/ambassadrice_programme_complet', `${nom} : ${s.motif}`);
+    }
     // Réécrit le 2026-11-22 (Simon : « le démarchage commercial devient aucune réponse ») : l'offre de service d'une agence, sans mot de distribution, était
     // demarchage_commercial (exception) ; elle n'a plus aucune réponse. L'offre de distributeur et le grossiste restent ci-dessus (pistes, jamais un silence).
     const devis = decider(null, { ...P18, texte: `${PARTENARIAT} Notre agence vous enverra un devis.` });
@@ -335,7 +342,6 @@ describe('T18 : partenariat du formulaire, réponse d\'attente', () => {
     const cas: [string, string][] = [
       ['Bonjour, je souhaiterais m\'inscrire à votre formation sur le rehaussement de cils.', 'intention_hors_perimetre_sans_flux'],
       ['Bonjour, pour une collaboration, je souhaiterais m\'inscrire à votre formation.', 'intention_hors_perimetre_sans_flux'],
-      ['Bonjour, je suis prothésiste et voudrais connaître vos tarifs professionnels pour un achat en gros.', 'intention_hors_perimetre_sans_flux'],
       ['Bonjour, je vous propose une collaboration : quels sont vos tarifs pour un achat en gros ?', 'intention_hors_perimetre_sans_flux'],
       ['Bonjour, je vous adresse ma candidature spontanée pour un poste de conseillère, mon CV suit.', 'intention_hors_perimetre_sans_flux'],
       ['Bonjour, je souhaite collaborer avec vous : voici ma candidature pour un poste chez vous.', 'intention_hors_perimetre_sans_flux'],
@@ -345,6 +351,9 @@ describe('T18 : partenariat du formulaire, réponse d\'attente', () => {
       const s = decider(null, { ...P18, texte, passage: texte.slice(0, 30) });
       assert.equal(motifDe(s), x(motif), `${texte} : ${s.motif}`);
     }
+    // NEGO-1201 (2026-12-01) : la demande de tarifs professionnels pour un achat en gros est le cas revendeur : T161 (prix déjà professionnels), plus l'exception.
+    const gros = 'Bonjour, je suis prothésiste et voudrais connaître vos tarifs professionnels pour un achat en gros.';
+    assert.equal(motifDe(decider(null, { ...P18, texte: gros, passage: gros.slice(0, 30) })), 'modele_brow_x/T161/revendeur_prix_professionnels');
     // Réécrit le 2026-11-22 : l'agence reste du démarchage, désormais sans réponse (aucune_action), plus une exception.
     const agence = 'Bonjour, nous sommes une agence de marketing d\'influence et proposons une collaboration avec nos créatrices.';
     assert.equal(motifDe(decider(null, { ...P18, texte: agence, passage: agence.slice(0, 30) })), 'aucune_action/-/demarchage_sans_reponse');
@@ -641,11 +650,12 @@ describe('revue adverse, tour 4 : champCommandeNeutre, seul un contenu neutre du
     for (const c of ['aucune', 'néant', '???', '15432 15433', 'partenariat impayé', 'collab', 'achat en gros', 'jamais reçue', '🏠'])
       assert.equal(champCommandeNeutre(c), false, c);
   });
-  it('routeur : « Commande : 15432 » ou « Commande : partenariat » en tête du message reste T18 ; « Commande : achat en gros » : exception', () => {
+  it('routeur : « Commande : 15432 » ou « Commande : partenariat » en tête du message reste T18 ; « Commande : achat en gros » : jamais T18 (NEGO-1201 : T161 revendeur)', () => {
     for (const ligne of ['Commande : partenariat\n', 'Commande : Partenariat / Collaboration\n'])
       assert.equal(motifDe(decider(null, { ...P18, texte: `${ligne}${PARTENARIAT}` })), T18, ligne);
+    // NEGO-1201 (2026-12-01) : le champ lu (non neutre) dit « achat en gros » : la demande est celle du revendeur, T161 (prix déjà professionnels), jamais T18.
     const s = decider(null, { ...P18, texte: `Commande : achat en gros\n${PARTENARIAT}` });
-    assert.equal(s.route, 'exception', motifDe(s));
+    assert.equal(motifDe(s), 'modele_brow_x/T161/revendeur_prix_professionnels');
   });
 });
 
