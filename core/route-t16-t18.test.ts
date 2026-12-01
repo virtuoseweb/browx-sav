@@ -201,9 +201,12 @@ describe('T16 : reste à l\'équipe', () => {
     const texte = 'Hello, my order #15432: the dye tube arrived broken.';
     assert.equal(motifDe(decider({}, { texte, passage: 'the dye tube arrived broken', ab: { langue: 'en' } })), x('defaut_non_visible'));
   });
-  it('sans n° : numero_absent', () => {
+  // NUMERO-ABSENT-QUESTION-1201 (2026-12-01) : sans n°, le défaut demande le n° (T9 numero_commande) ; numero_absent ne reste que pour les intentions non joignables.
+  it('sans n° : T9 numero_commande (le signal défaut est la demande), plus numero_absent', () => {
     const s = decider({}, { texte: 'Bonjour, le tube de teinture reçu fuit, il est ouvert à l\'arrière.', ab: SANS_NUMERO });
-    assert.equal(motifDe(s), x('numero_absent'));
+    assert.equal(motifDe(s), 'modele_brow_x/T9/t9_precision');
+    assert.equal(s.codeMessage, 'T9');
+    assert.equal(s.variante, 'numero_commande');
   });
   it('commande pas livrée (40), colis mêlés ou sans colis : produit_defectueux_non_livre', () => {
     const cas: Partial<CommandeLue>[] = [

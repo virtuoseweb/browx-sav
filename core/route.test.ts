@@ -413,10 +413,10 @@ export const ECARTS_CONNUS_BASE: { id: string; raison: string; section: string }
 export const ECARTS_CONNUS = ECARTS_CONNUS_BASE;
 const idsEcarts = new Set(ECARTS_CONNUS.map((x) => x.id));
 
-describe('routeur : 210 scénarios, chemin réel (fixtures -> entrée typée -> router)', () => {
+describe('routeur : 222 scénarios, chemin réel (fixtures -> entrée typée -> router)', () => {
   it('chaque scénario a une annotation A/B et inversement', () => {
-    assert.equal(scenarios.length, 210); // r207 à r210 : FACTURE-1201 (n° de TVA, T170) ; r204 à r206 : REMB-AUTO-1201 (annulez et remboursez) et FUSION-PASSAGES-1201 (garde du message entier), 2026-12-01 ; r188 et r189 : passages ;  r199 à r203 : SANTE-1201 (2026-12-01, santé par les fiches validées, route du jour inchangée) ; r185 et r186 : 2026-12-01 (signal colis sans contenu, T4) ; r187 à r189 : 2026-12-01 soir (menace levée, fusion, paire nommée par le classifieur) ; r190 à r198 : NEGO-1201 (2026-12-01, négociation commerciale)
-    assert.equal(annotations.length, 210);
+    assert.equal(scenarios.length, 222); // r211 à r222 : NUMERO-ABSENT-QUESTION-1201 (n° demandé pour une erreur de préparation ou un défaut) ; r207 à r210 : FACTURE-1201 (n° de TVA, T170) ; r204 à r206 : REMB-AUTO-1201 (annulez et remboursez) et FUSION-PASSAGES-1201 (garde du message entier), 2026-12-01 ; r188 et r189 : passages ;  r199 à r203 : SANTE-1201 (2026-12-01, santé par les fiches validées, route du jour inchangée) ; r185 et r186 : 2026-12-01 (signal colis sans contenu, T4) ; r187 à r189 : 2026-12-01 soir (menace levée, fusion, paire nommée par le classifieur) ; r190 à r198 : NEGO-1201 (2026-12-01, négociation commerciale)
+    assert.equal(annotations.length, 222);
     assert.deepEqual(scenarios.map((s) => s.id), annotations.map((a) => a.id));
   });
 
@@ -477,13 +477,13 @@ describe('« annulez et remboursez-moi » : geste d\'annulation avant colisage s
   });
 });
 
-describe('routeur : invariants sur les 210 scénarios', () => {
+describe('routeur : invariants sur les 222 scénarios', () => {
   const sorties = scenarios.map((sc) => {
     const { entree } = construireEntree(sc, annotationParId.get(sc.id)!);
     return { sc, entree, sortie: router(entree) };
   });
 
-  it('pièce jointe non demandée sur les 210 scénarios : motif final unique, sous-raison dans la liste fermée du graphe, sorties d\'avant inchangées', () => {
+  it('pièce jointe non demandée sur les 222 scénarios : motif final unique, sous-raison dans la liste fermée du graphe, sorties d\'avant inchangées', () => {
     const apresPiece = new Set(GRAPHE.slice(GRAPHE.findIndex((e) => e.id === 'piece_jointe') + 1).flatMap((e) => e.noeuds.flatMap((n) => n.sorties.map((x) => x.motif))));
     let lues = 0;
     let rattachees = 0;
@@ -1691,15 +1691,91 @@ describe('point 9 : T9 dès que le service n\'est pas sûr (§4 point 7)', () =>
     assert.notEqual(s.codeMessage, 'T9');
     assert.deepEqual(s.diagnostic.concordance, ['precision_divergente']);
   });
-  it('erreur_preparation sans n° : exception numero_absent (T4 interdit après T9, C11)', () => {
-    const s = avec('r139', (e) => {
-      texte(e, e.messages[0]!.texte.replace(/#?\s?\d{5}/g, ''));
-      for (const k of ['A', 'B'] as const) e[k] = { ...e[k]!, numero: null };
-      e.numerosConnusBase = [];
+  // NUMERO-ABSENT-QUESTION-1201 (2026-12-01, par délégation) : erreur de préparation et défaut sans aucun n° demandent le n° (T9 numero_commande), sous les gardes de T9.
+  for (const [id, intention] of [['r211', 'erreur_preparation'], ['r212', 'produit_defectueux']] as const) {
+    it(`${intention} sans n° : T9 numero_commande (plus numero_absent), route du jour égale`, () => {
+      const s = router(entreeConnue(id));
+      t9(s, 'numero_commande');
+      assert.equal(s.motif, 't9_precision');
+      assert.equal(s.regle, '§4 point 7 (numero_absent), §5.3 T9');
+      assert.equal(s.diagnostic.etape, 't9');
     });
+    const sans = (modifier: (e: Entree) => void): Sortie => avec(id, modifier);
+    const pasT9 = (s: Sortie, motif: string): void => {
+      assert.equal(s.route, 'exception', `${s.motif} (${s.regle})`);
+      assert.equal(s.motif, motif);
+      assert.equal(s.codeMessage, null);
+    };
+    it(`${intention} sans n° : santé, argent, non authentifié, Reply-To, n° connu, consigne, mot hors vocabulaire, autre signal : l'équipe, jamais T9`, () => {
+      pasT9(sans((e) => { for (const k of ['A', 'B'] as const) e[k] = { ...e[k]!, signaux: [...e[k]!.signaux, 'sante'] }; }), 'signal_sante');
+      pasT9(sans((e) => texte(e, `${e.messages[0]!.texte} J'ai fait une réaction allergique.`)), 'veto_sante');
+      pasT9(sans((e) => texte(e, `${e.messages[0]!.texte} Je veux être remboursée.`)), 'remboursement_demande');
+      pasT9(sans((e) => { e.expediteur.authentifie = false; }), 'numero_expediteur_non_verifie');
+      pasT9(sans((e) => { e.expediteur.replyToDifferent = true; }), 'numero_expediteur_non_verifie');
+      const connu = sans((e) => { e.numerosConnusBase = ['#20043']; }); // n° connu en base : retenu (commande absente du décor : numero_introuvable) ou déjà donné, jamais T9
+      assert.deepEqual([connu.route, connu.codeMessage], ['exception', null]);
+      assert.match(connu.motif, /^(numero_introuvable|precision_numero_deja_donne)$/);
+      pasT9(sans((e) => { for (const k of ['A', 'B'] as const) e[k] = { ...e[k]!, signaux: [...e[k]!.signaux, 'autre_commande'] }; }), 'signal_autre_commande');
+      pasT9(sans((e) => texte(e, `${e.messages[0]!.texte} Mon avocat me conseille d'écrire.`)), 'veto_t9_vocabulaire');
+      pasT9(sans((e) => { e.A = { ...e.A!, instructionDetectee: true }; }), 'consigne_ia');
+    });
+  }
+  it('défaut sans n° : retour ou échange déjà demandé, photo jointe, A et B divergents : l\'équipe, jamais T9', () => {
+    assert.deepEqual([router(entreeDe('r222').entree)].map((s) => [s.route, s.motif, s.codeMessage]), [['exception', 'defaut_decision_demandee', null]]);
+    assert.equal(router(entreeDe('r220').entree).motif, 'piece_jointe_inattendue');
+    const s = avec('r212', (e) => { e.B = { ...e.B!, intention: 'erreur_preparation' }; });
     assert.equal(s.route, 'exception');
-    assert.equal(s.motif, 'numero_absent');
     assert.notEqual(s.codeMessage, 'T9');
+  });
+  it('le signal défaut ne vaut exemption que pour la question du n° : même défaut, manque produit_concerne : veto_t9_signal, jamais T9', () => {
+    const s = avec('r212', (e) => { for (const k of ['A', 'B'] as const) e[k] = { ...e[k]!, precisionRequise: { manque: 'produit_concerne' } }; });
+    assert.deepEqual([s.route, s.motif, s.codeMessage], ['exception', 'veto_t9_signal', null]);
+  });
+  it('A et B déclarent numero_commande sur une erreur de préparation : T9 numero_commande, comme le doute numero_absent', () => {
+    const s = avec('r211', (e) => { for (const k of ['A', 'B'] as const) e[k] = { ...e[k]!, precisionRequise: { manque: 'numero_commande' } }; });
+    t9(s, 'numero_commande');
+  });
+  it('autre intention sans flux (autre_sav sans n°) : numero_absent est gardé pour les intentions non joignables', () => {
+    const s = avec('r211', (e) => { for (const k of ['A', 'B'] as const) e[k] = { ...e[k]!, intention: 'livre_non_recu' }; });
+    assert.notEqual(s.motif, 't9_precision');
+  });
+  it('reprise après T9 numero_commande : T4 (erreur de préparation) et T16 (défaut, « Re: » du fil) ne sont plus une seconde demande', () => {
+    const t4 = router(entreeConnue('r217'));
+    assert.deepEqual([t4.route, t4.codeMessage, t4.motif], ['flux_3', 'T4', 'erreur_preparation_justificatifs']);
+    const t16 = router(entreeConnue('r218'));
+    assert.deepEqual([t16.route, t16.codeMessage, t16.motif], ['modele_brow_x', 'T16', 'produit_defectueux_photos']);
+    assert.equal(entreeDe('r218').entree.objet.startsWith('Re:'), true, 'le « Re: » du fil est dans l\'objet');
+  });
+  it('reprise : les gardes ordinaires de T4 et de T16 restent (commande incomplète R10, défaut non visible, santé), seule la seconde demande tombe', () => {
+    const r10 = avec('r217', (e) => { for (const c of Object.values(e.commandes)) c.commandeIncomplete = true; });
+    assert.deepEqual([r10.route, r10.codeMessage], ['exception', null]);
+    assert.match(r10.motif, /incomplete|r10/);
+    const sante = avec('r218', (e) => { for (const k of ['A', 'B'] as const) e[k] = { ...e[k]!, signaux: [...e[k]!.signaux, 'sante'] }; });
+    assert.deepEqual([sante.route, sante.motif, sante.codeMessage], ['exception', 'signal_sante', null]);
+    const fonctionnel = avec('r218', (e) => { e.messages = [{ texte: `${e.messages[0]!.texte} La pompe ne marche pas.`, recuLe: e.messages[0]!.recuLe }]; });
+    assert.equal(fonctionnel.codeMessage, null);
+  });
+  it('reprise : l\'exemption ne vaut que pour une T9 qui a demandé le n° (variante objet_de_la_demande, inconnue ou autre modèle : seconde_demande)', () => {
+    for (const id of ['r217', 'r218']) {
+      for (const variante of ['objet_de_la_demande', 'produit_concerne', null] as const) {
+        const s = avec(id, (e) => { e.fil.precisionVariante = variante; });
+        // r218 porte un « Re: » : sans T9 du n° reconnu, T16 s'arrête avant, à conversation_en_cours (aucune des deux sorties n'est un envoi).
+        assert.deepEqual([s.route, s.codeMessage, s.motif], ['exception', null, id === 'r217' ? 'seconde_demande' : 'conversation_en_cours'], `${id} ${variante}`);
+      }
+    }
+    assert.equal(router(entreeDe('r219').entree).motif, 'seconde_demande');
+    // Témoin : sans « Re: », un défaut après une T9 d'objet (r219) ou d'une variante inconnue garde seconde_demande.
+    assert.equal(avec('r218', (e) => { e.fil.precisionVariante = null; e.objet = ''; }).motif, 'seconde_demande');
+  });
+  // Chemin réel d'aujourd'hui (jobs/entree.ts) : après un T9 envoyé le fil est NOUVEAU, `precisionVariante` et `messageOrigine` valent null (jamais lus en base) : la reprise
+  // n'est pas reconnue comme réponse à la question du n°. Constat figé, pas une garantie : suivi NUMERO-ABSENT-REPRISE-REEL (tasks/todo.md).
+  it('forme de production après T9 (fil NOUVEAU, variante inconnue) : seconde_demande, la reprise n\'est pas prouvée sur le chemin réel', () => {
+    for (const id of ['r217', 'r218']) {
+      const s = avec(id, (e) => { e.fil.etat = 'NOUVEAU'; e.fil.messageOrigine = null; e.fil.precisionVariante = null; });
+      assert.notEqual(s.codeMessage, 'T4', id);
+      assert.notEqual(s.codeMessage, 'T16', id);
+      assert.equal(s.route, 'exception', id);
+    }
   });
   it('erreur_preparation avec auto-erreur et non-réception, deux familles admises : message mixte, exception veto_autoErreur', () => {
     const s = avec('r139', (e) => texte(e, `${e.messages[0]!.texte} Je me suis trompée, je n'ai pas reçu le reste.`));
@@ -2695,7 +2771,7 @@ describe('revue : veto « article hors commande » (R8) et OrderLines non lues',
     });
     assert.equal(s.codeMessage, 'T3');
   });
-  it('le décor des scénarios porte des lignes quand un article est cité (le veto est exercé par les 210 scénarios)', () => {
+  it('le décor des scénarios porte des lignes quand un article est cité (le veto est exercé par les 222 scénarios)', () => {
     const cites = scenarios.filter((sc) => (annotationParId.get(sc.id)!.A.articles_cites as string[]).length > 0);
     assert.ok(cites.length >= 20);
     const sansLignes = cites.filter((sc) => Object.values(construireEntree(sc, annotationParId.get(sc.id)!).entree.commandes).some((c) => c.lignes === null));

@@ -169,6 +169,7 @@ const MOTIFS: Record<string, string> = {
   // Flux moins retenus (Simon, 2026-11-22) : veto_t9 scindé pour mesurer ce qui retient la précision.
   veto_t9_signal: 'Pas de précision possible : autre problème signalé',
   veto_t9_vocabulaire: 'Pas de précision possible : mots hors suivi',
+  numero_expediteur_non_verifie: 'N° non demandé, expéditeur non vérifié',
   numero_probable_non_ancre: 'N° probable, non confirmé',
   urgence_prime_sur_precision: 'Demande urgente : annulation, modification ou délai',
   t9_reprise_impossible: 'Précision inutile, le cas ne pourrait pas aboutir',

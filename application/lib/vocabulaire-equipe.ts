@@ -574,7 +574,7 @@ export const MOTIFS_RESERVES_ADMIN: readonly string[] = [
   'divergence_numero_ab', 'deux_numeros', 'ecart_numero_schema_code', 'numeros_connus_multiples', 'doublon_rattache', 'relance_apres_envoi',
   'numero_introuvable', 'precision_numero_deja_donne', 'veto_sante', 'sous_type_article_en_trop', 'sous_type_colis_vide', 'veto_t9_signal', 'veto_t9_vocabulaire',
   'numero_probable_non_ancre', 'urgence_prime_sur_precision', 'sans_demande_non_close', 'sans_demande_clos', 't6_deja_envoye', 'numero_connu_base',
-  'e_mail_a_numero_absent', 'numero_absent', 'code_transporteur_inconnu', 'commande_deja_traitee', 'commande_annulee',
+  'e_mail_a_numero_absent', 'numero_absent', 'numero_expediteur_non_verifie', 'code_transporteur_inconnu', 'commande_deja_traitee', 'commande_annulee',
   'reference_temporelle_non_verifiee', 'reference_temporelle_incompatible', 'pas_la_plus_recente', 'commande_concurrente_plausible',
   'identite_non_confirmee', 'ecart_parcel_lines_autre_intention', 'suivi_90_ambigu',
   'trente_non_colise_sans_ligne', 'colisee_en_attente', 'commande_en_preparation', 'colis_en_acheminement', 'colis_au_point_relais', 'colis_indique_livre', 'ambassadrice_programme_complet', 'revendeur_prix_professionnels', 'code_premiere_commande', 'geste_commercial_refuse', 'formateur_trois_questions', 'negociation_position_inchangee', 'colis_immobile_reclamation', 'preuve_transporteur_absente',

@@ -20,7 +20,7 @@ import {
 import { sortieFusionnee } from './fusion.ts';
 import {
   FORMULES_CLOTURE, langueDetectee, langueHorsListe, lire, MOTS_COMMERCIAUX, partenariatEcrit, partenariatPositif, plusieursCommandesEvoquees, preuveDemandeRetour,
-  champCommandeNeutre, demandeTvaSeule, propositionPartenariat, sansRaisonT13, vocabulaireFerme, VOCABULAIRE_T13, VOCABULAIRE_T13_EN, VOCABULAIRE_T16, VOCABULAIRE_T18, VOCABULAIRE_T9, VOCABULAIRE_T150, voixEntreprise,
+  champCommandeNeutre, demandeTvaSeule, propositionPartenariat, sansRaisonT13, vocabulaireFerme, VOCABULAIRE_T13, VOCABULAIRE_T13_EN, VOCABULAIRE_T16, VOCABULAIRE_T18, VOCABULAIRE_T9, VOCABULAIRE_T9_NUMERO, VOCABULAIRE_T150, voixEntreprise,
   delaiDemande, motExpress, paysTiersDouaneEcrit, questionBoutique, questionDouane, questionObtention, vetosFaq, motsDeReprise, nomsRenseignesEcrits,
   offreDeServiceSeule, sujetProduitEcrit, signalementLu, litigeLu,
 } from './route/lexiques.ts';
@@ -277,6 +277,11 @@ const BLOQUE_PAR: Record<'suivi' | 'T3' | 'T4' | 'T6' | 'T7' | 'T13' | 'T16' | '
 // entrera qu'avec un T14 branché. Le veto levable de la branche des familles reste limité à suivi_colis et retractation.
 const JOIGNABLES_APRES_T9: readonly Intention[] = ['suivi_colis', 'retractation'];
 const FAMILLES_ADMISES_T9: readonly string[] = ['autoErreur', 'nonReception'];
+// NUMERO-ABSENT-QUESTION-1201 (2026-12-01, par délégation) : une erreur de préparation ou un défaut sans aucun n° (ni écrit, ni connu en base, ni non ancré)
+// demande le n° par T9 `numero_commande`, une question ouverte qui ne promet ni action ni date. Liste à part : JOIGNABLES_APRES_T9 reste celle des doutes de
+// toute nature (divergences, vetos de famille) ; seules la sortie `numero_absent` et le dernier contrôle de T9 (manque `numero_commande`) lisent celle-ci. Le n° reçu,
+// la reprise reste T4 ou T16 (exemptés de la seconde demande, avecEnvoi) sous les gardes ordinaires de chaque route.
+const JOIGNABLES_PAR_NUMERO: readonly Intention[] = ['erreur_preparation', 'produit_defectueux'];
 // Constat 7 généralisé : dans une divergence, chaque lecture doit être joignable après T9 ou sans flux. Une lecture sans
 // flux, si elle est juste, mène après la reprise à l'équipe sans contradiction (autre_sav et hors_perimetre admis, jamais
 // joignables : une T9 suivie d'une réponse d'attente ferait deux messages automatiques sans contenu ; lot 2, 2026-11-16) ; produit_defectueux non : un défaut est une
@@ -678,6 +683,8 @@ function routerSansInterrupteur(e: Entree): Sortie {
   // R12 b : seul un « Re: » sur une notification Shopify ouvre CLOS en premier message (ni « TR: », ni « Fwd: », ni objet nu).
   const premierMessageSurNotification = objetNotification && /^\s*re\s*:/i.test(e.objet) && !objetAMarqueur(e.objet);
   const enPrecision = e.fil.etat === 'EN_ATTENTE_PRECISION';
+  // NUMERO-ABSENT-QUESTION-1201 : notre T9 n'a demandé que le n° de commande (variante lue du fil ; null = inconnue, jamais présumée) : la reprise peut demander des photos (T4, T16).
+  const apresT9Numero = e.fil.precisionVariante === 'numero_commande' && e.fil.modeleDejaEnvoye === 'T9';
   const texteReponse = e.messages.map((m) => m.texte).join('\n');
   const parties = partiesDeLUnite(e, objetSansPrefixe, objetNotification);
   const uniteBrute = parties.join('\n');
@@ -1914,7 +1921,7 @@ function routerSansInterrupteur(e: Entree): Sortie {
   if (enReprise && numeroRetenu === null) return remise(null); // reprise sans n° : gardes passées
   if (numeroRetenu === null) {
     // Point 9 : le n° manque et la route en a besoin ; T9 le demande si la reprise peut aboutir (T4 est interdit après T9).
-    if (!JOIGNABLES_APRES_T9.includes(intention)) return exception('numero_absent', '§4 ligne n° absent, C11');
+    if (!JOIGNABLES_APRES_T9.includes(intention) && !JOIGNABLES_PAR_NUMERO.includes(intention)) return exception('numero_absent', '§4 ligne n° absent, C11');
     doute = 'numero_absent';
     return demanderPrecision('numero_commande');
   }
@@ -2294,7 +2301,8 @@ function routerSansInterrupteur(e: Entree): Sortie {
       // T16 (lot 6, 2026-11-16, docs/routage.md §3.1) : demande de photos avant toute décision, seulement là où le modèle est juste. Les vetos (santé,
       // menace, familles), les signaux (BLOQUE_PAR.T16), R5, R6 (plausible : livrée dans la fenêtre) et l'identité sont passés plus haut.
       // Une conversation déjà ouverte avec l'équipe (« Re: » hors notification de la boutique) : l'équipe poursuit.
-      if (PREFIXES_REPONSE.test(e.objet) && !objetNotification) return exception('conversation_en_cours', '§3.1 produit défectueux, T16 (conversation en cours)');
+      // Exception : la réponse à notre T9 du n° (« Re: » est le nôtre, aucune personne n'a écrit : le fil n'est pas HUMAIN).
+      if (PREFIXES_REPONSE.test(e.objet) && !objetNotification && !apresT9Numero) return exception('conversation_en_cours', '§3.1 produit défectueux, T16 (conversation en cours)');
       // Un remboursement, un retour, un échange ou une annulation demandé (ou la catégorie « Retour / Remboursement ») : une décision que l'équipe prend.
       // Revue finale (2026-11-17) : l'argent rendu se lit aussi par le lexique élargi de la garde de T9 (« ranboursée », « mon argent »).
       if (L.autreIntentionProuvee || L.remboursement || (e.canal === 'formulaire' && categorieCanonique(e.categorie) === CATEGORIE_RETOUR))
@@ -2343,9 +2351,24 @@ function routerSansInterrupteur(e: Entree): Sortie {
     const sousTypeR8 = [e.A?.sousType, e.B?.sousType].map((st) => sousTypeLu(st ?? null)).find((st) => st !== null);
     if (sousTypeR8 === 'portail_en_echec') return exception('sous_type_portail_en_echec', 'R8 parcours_deja_tente, §5.3 T9');
     if (sousTypeR8 !== undefined) return exception(`sous_type_${sousTypeR8}`, 'R8 veto par les données, §5.3 T9');
-    const bloquantes = famillesActives.filter((f) => !FAMILLES_ADMISES_T9.includes(f));
+    // NUMERO-ABSENT-QUESTION-1201 : pour la question du n° seule (manque `numero_commande`, erreur de préparation ou défaut concordants), la famille et le signal qui SONT la
+    // demande ne bloquent pas, comme pour la table (propres[intention], BLOQUE_PAR.T16 sans `defaut`, sansContenuEstLaDemande pour T4) ; toute autre famille ou signal bloque.
+    const parNumero = manque === 'numero_commande' && JOIGNABLES_PAR_NUMERO.includes(intention);
+    // Cette seule question, pour ces deux intentions, n'est jamais posée à un expéditeur non authentifié ni à un Reply-To différent (R13 a) : l'équipe lit.
+    // La T9 des autres intentions (suivi, rétractation, message flou) garde sa règle d'avant.
+    if (parNumero && (!e.expediteur.authentifie || e.expediteur.replyToDifferent)) return exception('numero_expediteur_non_verifie', '§4 point 7 (numero_absent), R13 a');
+    // Un défaut dont la cliente demande déjà une décision (retour, échange, annulation) : T16 la renverrait à l'équipe après le n° ; la question serait inutile (§4 bis.1).
+    if (parNumero && intention === 'produit_defectueux' && !L.remboursement && (L.autreIntentionProuvee || (e.canal === 'formulaire' && categorieCanonique(e.categorie) === CATEGORIE_RETOUR)))
+      return exception('defaut_decision_demandee', '§3.1 produit défectueux, T16 (décision demandée)');
+    const proprePar = parNumero ? (propres[intention] ?? []) as readonly string[] : [];
+    const bloquantes = famillesActives.filter((f) => !FAMILLES_ADMISES_T9.includes(f) && !proprePar.includes(f));
     // Décision de Simon du 2026-11-22 : deux motifs pour mesurer les deux origines de veto_t9 (familles ou signaux ici, vocabulaire fermé plus bas).
-    if (bloquantes.length > 0 || famillesActives.length > 1 || livreNonRecu || signauxEffectifs().size > 0)
+    // Même condition que `sansContenuEstLaDemande` (A et B erreur_preparation, un sous-type d'article manquant chacun), recalculée ici : T9 peut être appelée avant sa définition.
+    const articleManquantAB = e.A !== null && e.B !== null && e.A.intention === 'erreur_preparation' && e.B.intention === 'erreur_preparation' &&
+      SOUS_TYPES_ARTICLE_MANQUANT.includes(sousTypeBrut(e.A.sousType) ?? '') && SOUS_TYPES_ARTICLE_MANQUANT.includes(sousTypeBrut(e.B.sousType) ?? '');
+    const signauxT9 = [...signauxEffectifs()].filter((sg) => !(parNumero && ((intention === 'produit_defectueux' && sg === 'defaut') ||
+      (articleManquantAB && sg === 'colis_recu_sans_contenu'))));
+    if (bloquantes.length > 0 || famillesActives.filter((f) => !proprePar.includes(f)).length > 1 || livreNonRecu || signauxT9.length > 0)
       return exception('veto_t9_signal', '§5.3 T9');
     // Liste du point 9 (Simon, 2026-11-06) : une demande de remboursement reste à l'équipe, jamais T9 (lot 2, 2026-11-16). Après la santé
     // et les vetos, pour toutes les T9 (deux manques, doute, numero_absent) ; exception() recalcule l'urgence R9 (t9Candidat), comme pour
@@ -2364,13 +2387,13 @@ function routerSansInterrupteur(e: Entree): Sortie {
     // ou sans divergence (sonde PE : A = B, même manque). La reprise mènerait à T4, T6 ou T7, interdits après T9 (C11), ou à un
     // défaut que l'équipe lit sans question. Les divergences sortent plus haut (divergence_non_joignable) ; dernier contrôle,
     // il ne remplace aucun autre motif.
-    if ([e.A, e.B].some((c) => c !== null && !admiseT9(c.intention)))
+    if ([e.A, e.B].some((c) => c !== null && !admiseT9(c.intention) && !(manque === 'numero_commande' && JOIGNABLES_PAR_NUMERO.includes(c.intention))))
       return exception('t9_reprise_impossible', '§4 point 7, §4 bis.1, C11');
     // Revue adverse (2026-11-17) : dernière porte, condition positive : chaque mot dans le vocabulaire fermé de T9. Un mot d'argent absent du lexique
     // (« rembouser », « recréditer », « montant », « reintegro »), une autre langue, un lieu : la demande reste à l'équipe, jamais une question.
     // Placée après les autres contrôles : leur motif (urgence, remboursement, reprise impossible) reste celui de la décision. Sous la garde de lecture
     // (texte masqué, autre écriture, en-tête de la boutique), fin() change déjà tout envoi en l'exception de la base, dont le motif reste.
-    if (!(gardeDeLecture && motifDeLaBase !== null) && !vocabulaireFerme(texteLu, VOCABULAIRE_T9, nomsAdmis())) {
+    if (!(gardeDeLecture && motifDeLaBase !== null) && !vocabulaireFerme(texteLu, parNumero ? VOCABULAIRE_T9_NUMERO : VOCABULAIRE_T9, nomsAdmis())) {
       // Non-réception sans commande identifiée (2026-12-01, r028) : T9 butait sur le vocabulaire fermé (« Bordeaux » après un code postal) et la demande partait à
       // l'équipe. Quand A et B lisent la même intention de suivi (suivi_colis, point_relais), le message dit la non-réception, le n° manque (déclaré par A et B, par un seul, ou par aucun : `numero_absent`,
       // aucun autre doute, premier message d'un fil neuf) et tous les contrôles ci-dessus sont passés (santé, signaux, argent, n° connu ou non ancré), l'e-mail A (T6)
@@ -2465,7 +2488,10 @@ function routerSansInterrupteur(e: Entree): Sortie {
     // d'un suivi dont le n° manquait aboutit à la ligne A, B ou point relais). T9 a sa garde propre (seconde_t9_interdite).
     // Étape suite (directive de Simon du 2026-11-23 après-midi : « jamais deux questions » n'est plus une raison de rendre la main) : la demande qui débloque
     // le dossier part, sous les gardes de la suite (même modèle, plafond), en ombre tant que `suite_envoi` n'est pas `envoi`.
-    if ((e.fil.etat === 'EN_ATTENTE_PRECISION' || e.fil.modeleDejaEnvoye === 'T9') && code !== 'T9' && NATURE_APRES_T9[code] === 'demande') {
+    // NUMERO-ABSENT-QUESTION-1201 : exemptés, T4 et T16 après un T9 qui n'a demandé que le n° (variante `numero_commande`) : la demande de photos ou de justificatifs
+    // est une autre demande que le n° déjà obtenu, pas une seconde question sur le même manque. Toute autre variante (ou inconnue) garde seconde_demande.
+    const apresNumero = (code === 'T4' || code === 'T16') && apresT9Numero;
+    if ((e.fil.etat === 'EN_ATTENTE_PRECISION' || e.fil.modeleDejaEnvoye === 'T9') && code !== 'T9' && NATURE_APRES_T9[code] === 'demande' && !apresNumero) {
       if (!enSuite) return exception('seconde_demande', 'C11, §5.3 T9');
       parSuite = true;
     }

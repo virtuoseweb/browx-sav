@@ -616,7 +616,14 @@ export const VOCABULAIRE_T16 = vocabulaire(`${POLITESSE} commande colis le la l'
   arrivé arrivée arrivés arrivées reçu reçue reçus dans avec mais bon état j'ai ai souci produit produits flacon flacons tube tubes pot pots
   bouchon capuchon couvercle pompe pinceau brosse teinture colle gel crème sérum lotion bouteille fiole recharge applicateur cassé cassée cassés
   cassées casse abîmé abîmée abîmés fuit fuient fuite coule coulé écrasé écrasée écrasés endommagé endommagée ouvert ouverte l'arrière arrière
-  inutilisable boîte votre expédiée confirmée code postal mon ma`);
+  inutilisable boîte votre expédiée confirmée code postal mon ma voici numéro`);
+// NUMERO-ABSENT-QUESTION-1201 : vocabulaire de la question du n° (T9 `numero_commande`) pour une erreur de préparation ou un défaut sans n° : celui de T9, celui de T16
+// (le dommage et les produits) et les seuls mots d'un article manquant ou d'une erreur de lot. Même fermeture que les autres : aucun mot d'argent, de santé, de lieu,
+// de date, de quantité chiffrée ni de négation hors liste n'y entre ; un mot hors liste laisse la demande à l'équipe (veto_t9_vocabulaire). Non mesuré sur les cas réels.
+export const VOCABULAIRE_T9_NUMERO: ReadonlySet<string> = new Set([
+  ...VOCABULAIRE_T9, ...VOCABULAIRE_T16,
+  ...vocabulaire('manque manquent manquant manquants manquante manquantes oublié oubliée oubliés oubliées erreur erreurs lot lots bon bonne regarder regardiez'),
+]);
 // T18 (partenariat) : une créatrice qui se présente et propose ; jamais une fin, un contrat, une plainte, une image, une arnaque.
 export const VOCABULAIRE_T18 = vocabulaire(`${POLITESSE} je j' suis créatrice créateur de d' contenu contenus et vous propose proposer une un
   collaboration collaborer autour vos votre produits produit influenceuse influenceur beauté j'aimerais aimerais devenir ambassadrice ambassadeur

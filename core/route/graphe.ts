@@ -330,6 +330,13 @@ export const GRAPHE: readonly Etape[] = [
         sorties: [x('remboursement_demande', '§4 point 4, liste du point 9 (remboursement)')],
         branche: 't9',
       },
+      {
+        id: 't9-numero-expediteur',
+        condition: 'Question du n° : expéditeur non authentifié ou Reply-To différent',
+        sorties: [x('numero_expediteur_non_verifie', '§4 point 7 (numero_absent), R13 a')],
+        gardeFou: 'veto',
+        branche: 't9',
+      },
       { id: 't9-non-ancre', condition: 'N° probable non ancré', sorties: [x('numero_probable_non_ancre', 'R5')], branche: 't9' },
       {
         id: 't9-urgence',
