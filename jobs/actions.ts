@@ -60,8 +60,8 @@ import { poserPreuveDuPremierClic } from '../store/reglages.ts';
 import type { IssuePreuveClic } from '../store/reglages.ts';
 import { CLE_RELANCE_CLIENTE, CLE_REPONSE_RECLAMATION, deuxPositionsDeValeur } from '../core/gestes-positions.ts';
 import { estCodeRelance } from '../core/conversation.ts';
-import { CLES_PREUVES, CLE_DISJONCTEUR_GESTES, CLE_GESTE_REMBOURSEMENT, CLE_REMBOURSEMENT_PERIMETRE, disjoncteurGestesOuvert, perimetreRemboursementDeValeur, plafondActionDeValeur, preuveDeValeur } from '../core/gestes-positions.ts';
-import type { PerimetreRemboursement } from '../core/gestes-positions.ts';
+import { CLES_PREUVES, CLE_DISJONCTEUR_GESTES, CLE_GESTE_REMBOURSEMENT, CLE_REMBOURSEMENT_PERIMETRE, disjoncteurGestesOuvert, perimetreRemboursementDeValeur, plafondActionDeValeur, plafondRemboursementDeValeur, preuveDeValeur, SANS_PLAFOND } from '../core/gestes-positions.ts';
+import type { PerimetreRemboursement, PlafondRemboursement } from '../core/gestes-positions.ts';
 import { gesteDeDecision, ficheDeDecision, MOTIF_PHOTOS_DEFAUT_VISIBLES, renvoiDeDecision } from '../core/preparation.ts';
 import { apresAnnulation, cheminRemboursement, CONFIRMATION_DE_REGLE, euros, FLUX_DE_REGLE, ficheDansLePerimetre, montantPropose, montantShopify, montantsPourFiche, REFUS_PLAFOND_DURABLES, remboursementPermis } from '../core/remboursement.ts';
 import type { CheminRemboursement } from '../core/remboursement.ts';
@@ -409,8 +409,8 @@ export interface ReglagesRemboursement {
   envoiActif: boolean;
   disjoncteurGestes: boolean;
   preuve: boolean; // preuve_refundcreate
-  plafondUnite: number | null; // remboursement_auto_max_centimes
-  plafondJour: number | null; // remboursement_auto_max_jour_centimes
+  plafondUnite: PlafondRemboursement; // remboursement_auto_max_centimes (`sans_plafond` : aucune limite, posée par l'administration)
+  plafondJour: PlafondRemboursement; // remboursement_auto_max_jour_centimes
   versionApi: string | null; // passages.version_api_shopify relue sur la ligne du passage (correction 7), jamais l'environnement
   perimetre: PerimetreRemboursement; // remboursement_perimetre (H13) ; illisible : le défaut étroit (annulations du service)
   // Flux coupés par leur interrupteur (`marche_<flux>`, écran des flux) ; illisible : tous coupés. Une fiche dont la règle appartient à un flux coupé
@@ -2347,7 +2347,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       return void compter(`remboursement_${permis.code}`);
     }
     // Intention : sous verrou du jour, la somme engagée est relue (faites + en cours + ambiguës) ; plafond du jour seulement en automatique.
-    const res = await g.depot.reserverRemboursement(f.id, position === 'auto' ? r.plafondJour : null, o.outils.horloge(), f.gesteId === null ? f.decisionId : null);
+    const res = await g.depot.reserverRemboursement(f.id, position === 'auto' && r.plafondJour !== SANS_PLAFOND ? r.plafondJour : null, o.outils.horloge(), f.gesteId === null ? f.decisionId : null);
     if (!res.ok) return void compter(`remboursement_${res.code}`);
     let issue: IssueEcriture<{ refundId: string | null }>;
     try {
@@ -3201,8 +3201,8 @@ export function depotGestesReel(db: Db, passageId: number, versionRouteur: strin
         position, arret: m.arret, envoiManuelActif: m.actif, envoiActif: e?.valeur === 'oui',
         disjoncteurGestes: await lu(CLE_DISJONCTEUR_GESTES, disjoncteurGestesOuvert, true),
         preuve: await lu(CLES_PREUVES.refundcreate, preuveDeValeur, false),
-        plafondUnite: await lu('remboursement_auto_max_centimes', (v) => plafondActionDeValeur('remboursement_auto_max_centimes', v), null),
-        plafondJour: await lu('remboursement_auto_max_jour_centimes', (v) => plafondActionDeValeur('remboursement_auto_max_jour_centimes', v), null),
+        plafondUnite: await lu('remboursement_auto_max_centimes', (v) => plafondRemboursementDeValeur('remboursement_auto_max_centimes', v), null),
+        plafondJour: await lu('remboursement_auto_max_jour_centimes', (v) => plafondRemboursementDeValeur('remboursement_auto_max_jour_centimes', v), null),
         versionApi: p?.v ?? null,
         perimetre: await lu(CLE_REMBOURSEMENT_PERIMETRE, perimetreRemboursementDeValeur, 'annulations_du_service' as PerimetreRemboursement),
         fluxCoupes: await fluxCoupes(db).catch(() => [...FLUX]),

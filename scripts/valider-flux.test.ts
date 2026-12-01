@@ -51,7 +51,7 @@ describe('valider-flux : à blanc', () => {
 
   it('--tous : aucune divergence (r028 atteint T6 depuis le 2026-12-01), sans faux positif de flux', async () => {
     const r = await valider(scenarios, annotations, classifieursAnnotes(annotations), { ...OPTIONS, tous: true });
-    assert.equal(total(r, 'scenarios'), 203); // r199 à r203 : SANTE-1201
+    assert.equal(total(r, 'scenarios'), 206); // r199 à r203 : SANTE-1201 ; r204 à r206 : REMB-AUTO-1201, FUSION-PASSAGES-1201
     assert.deepEqual(r.divergences.map((d) => d.id), []);
     assert.deepEqual(r.fauxPositifs, []);
   });

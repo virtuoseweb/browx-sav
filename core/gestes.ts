@@ -13,10 +13,11 @@
 // Aucun appel, aucune base, aucune écriture : l'exécuteur (jobs/actions.ts, lot D) les appelle. Isolé du routeur comme core/remboursement.ts : il lit
 // seulement les lexiques (core/route/lexiques.ts), jamais core/route.ts. Le lexique d'adresse du routeur (ADRESSE_OU_RELAIS, LIEU_ADRESSE_CONTACT, non
 // exportés) n'est PAS recopié : son constat arrive en entrée (`lexiqueAdresse`), calculé par l'exécuteur sur la liste exportée du routeur (lot D).
+import { plier } from './route/texte.ts';
 import { langueDetectee, lire, plusieursCommandesEvoquees, sansRaisonT13, VOCABULAIRE_T13, VOCABULAIRE_T13_EN, vocabulaireFerme } from './route/lexiques.ts';
 import { chiffres } from './route/numero.ts';
-import { DEFAUT_BASE_PAR_JOUR, DEFAUT_BASE_PAR_PASSAGE } from './gestes-positions.ts';
-import type { PerimetreRemboursement, PositionGeste, PreuvePremierAppel, Preuves, TypeGeste } from './gestes-positions.ts';
+import { DEFAUT_BASE_PAR_JOUR, DEFAUT_BASE_PAR_PASSAGE, SANS_PLAFOND } from './gestes-positions.ts';
+import type { PerimetreRemboursement, PlafondRemboursement, PositionGeste, PreuvePremierAppel, Preuves, TypeGeste } from './gestes-positions.ts';
 
 export { AUCUNE_PREUVE, CLES_GESTES, CLES_PREUVES, POSITIONS_GESTE, TYPES_GESTE, positionDeValeur } from './gestes-positions.ts';
 export type { PositionGeste, PreuvePremierAppel, Preuves, TypeGeste } from './gestes-positions.ts';
@@ -130,6 +131,32 @@ function communRouteur(e: EntreeRouteur, demande: 'annulation' | 'modification')
   return null;
 }
 
+// Remboursement conséquence d'une annulation (décisions de Simon du 2026-12-01, points 15 et 23) : après le verbe d'annulation, une formulation fermée
+// (« et être remboursée », « et remboursez-moi », « et me rembourser », « merci de me rembourser », « avec remboursement », « et le remboursement »).
+// Rend le texte SANS ces formulations (`reste`, relu par le lexique de l'argent et par le vocabulaire fermé de T13) et si l'une d'elles a été retirée.
+// Une formulation écrite avant le verbe (« remboursez-moi, annulez ma commande »), niée (« et ne me remboursez pas ») ou plus large reste dans le reste.
+const CONSEQUENCES: readonly RegExp[] = [
+  /(?:\b(?:et|puis|et aussi|et donc)\s+|\bmerci de\s+|\bveuillez\s+|\bpouvez[- ]vous\s+|\bje vous prie de\s+)(?:de\s+)?(?:me\s+|m['’]\s*)?(?:la\s+|le\s+|un\s+)?(?:[eéê]tre\s+)?rembours[\p{L}]*(?:[- ]moi)?/giu,
+  /\bavec\s+(?:un\s+)?remboursement\b/giu,
+];
+// Précisions d'argent qui ne sont pas la conséquence de l'annulation : le reste de la demande va à l'équipe.
+const ARGENT_PRECISE = /\b(?:partiel\w*|moitie|difference|montant|euros?|frais|port|avoir|bon|geste|dedommag\w*|compensation|supplement\w*|\d+ ?e|\d+ ?eur\w*)\b|€/;
+export function remboursementConsequence(texte: string): { reste: string; consequence: boolean } {
+  const t = texte.normalize('NFKC');
+  const verbe = /\bannul\w*/iu.exec(t);
+  if (verbe === null) return { reste: t, consequence: false };
+  const avant = t.slice(0, verbe.index + verbe[0].length);
+  let apres = t.slice(verbe.index + verbe[0].length);
+  let consequence = false;
+  for (const m of CONSEQUENCES) {
+    apres = apres.replace(m, () => {
+      consequence = true;
+      return ' ';
+    });
+  }
+  return { reste: `${avant}${apres}`, consequence };
+}
+
 export function conclureGeste(e: EntreeConclusion): Conclusion {
   const commun = communRouteur(e, e.demande);
   if (commun !== null) return { aucun: commun };
@@ -144,10 +171,16 @@ export function conclureGeste(e: EntreeConclusion): Conclusion {
   }
   // Annulation : gardes de T13 rejouées (le routeur sort avant elles), comme l'exigent F6 et T54 (core/catalogue-modeles.ts).
   if (e.lexiqueAdresse) return { aucun: 'adresse_ou_relais' };
-  if (lire(e.texte).remboursement) return { aucun: 'remboursement_mele' };
-  const langue = langueDetectee(e.texte);
+  // « Annulez et remboursez-moi » (décisions de Simon du 2026-12-01, points 15 et 23) : le remboursement est la CONSÉQUENCE de l'annulation, pas une seconde
+  // demande. Seules des formulations fermées, écrites après le verbe d'annulation, comptent ; tout autre mot d'argent (partiel, frais, dédommagement, geste,
+  // avoir, montant, autre commande) garde `remboursement_mele`. L'annulation ne rembourse jamais : la fiche de remboursement est rattachée après elle (jobs/actions.ts).
+  const argent = remboursementConsequence(e.texte);
+  if (lire(argent.reste).remboursement || (argent.consequence && (ARGENT_PRECISE.test(plier(argent.reste)) || /[€$£]/.test(argent.reste)))) return { aucun: 'remboursement_mele' };
+  // Pas encore colisée : états 1 et 25 de Futurlog sans colis ; l'état 30 (colisage engagé) laisse la demande d'argent à l'équipe.
+  if (argent.consequence && (e.futurlog.colis || (e.futurlog.etat !== 1 && e.futurlog.etat !== 25))) return { aucun: 'remboursement_mele' };
+  const langue = langueDetectee(argent.reste);
   const liste = langue === 'fr' || langue === 'indetermine' ? VOCABULAIRE_T13 : langue === 'en' ? VOCABULAIRE_T13_EN : null;
-  if (liste === null || !vocabulaireFerme(sansRaisonT13(e.texte), liste, e.noms, new Set([chiffres(e.numero)]))) return { aucun: 'hors_vocabulaire' };
+  if (liste === null || !vocabulaireFerme(sansRaisonT13(argent.reste), liste, e.noms, new Set([chiffres(e.numero)]))) return { aucun: 'hors_vocabulaire' };
   if (e.shopify.annulee) return { aucun: 'deja_annulee' };
   if (e.shopify.rembourse || e.shopify.retour) return { aucun: 'deja_traitee' };
   if (e.shopify.expedition !== 'UNFULFILLED') return { aucun: 'shopify_expediee' };
@@ -539,8 +572,8 @@ export interface EtatReglages {
   envoiManuelActif: boolean;
   modeCron: 'ombre' | 'brouillon' | 'envoi';
   disjoncteurOuvert: boolean;
-  plafondJour: number | null; // gestes_max_par_jour, renvois_max_par_jour, remboursement_auto_max_jour_centimes ou reponse_base_auto_max_jour
-  plafondUnite?: number | null; // remboursement_auto_max_centimes (remboursement seulement)
+  plafondJour: PlafondRemboursement; // gestes_max_par_jour, renvois_max_par_jour, remboursement_auto_max_jour_centimes ou reponse_base_auto_max_jour ; `sans_plafond` : remboursement seulement
+  plafondUnite?: PlafondRemboursement; // remboursement_auto_max_centimes (remboursement seulement)
   preuve?: boolean; // preuve du premier appel de l'action (remboursement : refundcreate)
   versionApiPermise?: boolean; // remboursement : version de l'API écrite par le dernier passage permise (core/remboursement.ts versionApiPermise)
   perimetre?: PerimetreRemboursement; // remboursement : `remboursement_perimetre` (absent : défaut étroit, annulations du service)
@@ -657,7 +690,9 @@ function effetDeBase(action: ActionReglee, e: EtatReglages): { code: CodeEffet; 
     return r('auto_sans_plafond', 'Automatique demandé, mais aucun plafond n’est fixé : les fiches attendent un clic.');
   }
   const pb = e.plafondsBase ?? { parPassage: DEFAUT_BASE_PAR_PASSAGE, parJour: DEFAUT_BASE_PAR_JOUR };
-  const plafondEffectif = base ? Math.min(e.plafondJour, pb.parJour) : e.plafondJour;
+  // `sans_plafond` (remboursement seulement, décision du 2026-12-01) : la limite du jour ne retient rien ; le calcul local n'écrit nulle part ce nombre.
+  const plafondJour = e.plafondJour === SANS_PLAFOND ? Number.POSITIVE_INFINITY : e.plafondJour;
+  const plafondEffectif = base ? Math.min(plafondJour, pb.parJour) : plafondJour;
   if (e.aujourdhui >= plafondEffectif) {
     return r('auto_plafond_atteint', base
       ? 'Plafond du jour atteint : les questions suivantes reçoivent la réponse d’attente jusqu’à demain.'
@@ -669,7 +704,11 @@ function effetDeBase(action: ActionReglee, e: EtatReglages): { code: CodeEffet; 
   }
   if (remb) {
     const quoi = e.perimetre === 'fiches_a_montant' ? 'toute fiche dont le montant est ferme et relu dans Shopify, même hors de ses annulations' : 'les annulations qu’il a faites';
-    return r('auto', `Le service rembourse seul ${quoi}, ${centimesEnEuros(e.plafondUnite!)} par remboursement et ${centimesEnEuros(e.plafondJour)} par jour au plus (aujourd’hui : ${centimesEnEuros(e.aujourdhui)}) ; les autres fiches attendent votre validation.`);
+    const sansUnite = e.plafondUnite === SANS_PLAFOND;
+    const sansJour = e.plafondJour === SANS_PLAFOND;
+    const limites = sansUnite && sansJour ? 'sans aucune limite de montant, ni par remboursement ni par jour'
+      : `${sansUnite ? 'sans limite par remboursement' : `${centimesEnEuros(e.plafondUnite as number)} par remboursement`} et ${sansJour ? 'sans limite par jour' : `${centimesEnEuros(e.plafondJour as number)} par jour au plus`}`;
+    return r('auto', `Le service rembourse seul ${quoi}, ${limites} (aujourd’hui : ${centimesEnEuros(e.aujourdhui)}) ; les autres fiches attendent votre validation.`);
   }
   if (base) {
     return r('auto', `Le service répond seul aux questions sur un produit, ${plafondEffectif} par jour au plus et ${pb.parPassage} par tournée au plus (aujourd’hui : ${e.aujourdhui}) ; sinon, la réponse d’attente part comme avant.`);

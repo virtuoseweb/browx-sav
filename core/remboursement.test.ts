@@ -329,6 +329,24 @@ describe('H13 : remboursement par le service (refundCreate), règles pures', () 
     assert.equal(code({ sommeDuJourCentimes: 7010 }), 'permis');
     assert.equal(code({ position: 'confirme', clicDonne: true, plafonds: { parRemboursementCentimes: null, parJourCentimes: null } }), 'permis', 'à confirmer : la personne décide, pas de plafond');
   });
+  it('« sans plafond » (décision du 2026-12-01, points 15 et 23) : valeur explicite, jamais le vide ; chaque côté se lit seul', () => {
+    const SANS = { parRemboursementCentimes: 'sans_plafond', parJourCentimes: 'sans_plafond' } as const;
+    // Permis : aucun côté ne limite, même un montant très au-dessus des plafonds de référence et une somme du jour déjà haute.
+    assert.equal(code({ plafonds: SANS }), 'permis');
+    assert.equal(code({ plafonds: SANS, sommeDuJourCentimes: 99_999_999 }), 'permis');
+    assert.equal(plafondRemboursement(9_999_999, SANS, 5_000_000), null);
+    // Vide reste coupé, même quand l'autre côté est sans plafond (sécurité inchangée) ; un nombre garde son comportement.
+    assert.equal(code({ plafonds: { parRemboursementCentimes: 'sans_plafond', parJourCentimes: null } }), 'plafond_vide');
+    assert.equal(code({ plafonds: { parRemboursementCentimes: null, parJourCentimes: 'sans_plafond' } }), 'plafond_vide');
+    assert.equal(code({ plafonds: { parRemboursementCentimes: 'sans_plafond', parJourCentimes: 2989 } }), 'plafond_depasse');
+    assert.equal(code({ plafonds: { parRemboursementCentimes: 2989, parJourCentimes: 'sans_plafond' } }), 'plafond_depasse');
+    assert.equal(code({ plafonds: { parRemboursementCentimes: 'sans_plafond', parJourCentimes: 10000 }, sommeDuJourCentimes: 7011 }), 'plafond_atteint');
+    assert.equal(code({ plafonds: { parRemboursementCentimes: 5000, parJourCentimes: 'sans_plafond' }, sommeDuJourCentimes: 7011 }), 'permis');
+    // Le reste des gardes tient : sans plafond n'ouvre ni la position coupée, ni la preuve, ni la relecture du montant.
+    assert.equal(code({ plafonds: SANS, position: 'coupe' }), 'position_coupee');
+    assert.equal(code({ plafonds: SANS, preuve: false }), 'sans_preuve');
+    assert.equal(code({ plafonds: SANS, relu: { suggereCentimes: 3000 } }), 'montant_change');
+  });
 });
 
 describe('vérification de H13 (constat 2) : chemin du remboursement, partagé par l’exécuteur et la fiche', () => {

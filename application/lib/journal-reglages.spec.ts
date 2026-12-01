@@ -21,6 +21,8 @@ describe('journal des réglages', () => {
     assert.equal(phraseJournal({ cle: 'geste_remboursement', avant: null, apres: 'coupe', motif: null }).changement, 'par défaut → coupé');
     assert.equal(phraseJournal({ cle: 'remboursement_auto_max_centimes', avant: null, apres: '5000', motif: 'panneau' }).changement, 'par défaut → 50,00 €');
     assert.equal(phraseJournal({ cle: 'gestes_max_par_jour', avant: '3', apres: 'aucun', motif: 'panneau' }).changement, '3 par jour → aucun plafond');
+    assert.equal(phraseJournal({ cle: 'remboursement_auto_max_jour_centimes', avant: '9000', apres: 'sans_plafond', motif: 'panneau' }).changement, '90,00 € → sans plafond');
+    assert.equal(phraseJournal({ cle: 'remboursement_auto_max_centimes', avant: 'aucun', apres: 'sans_plafond', motif: 'panneau' }).changement, 'aucun plafond → sans plafond');
     assert.equal(phraseJournal({ cle: 'preuve_refundcreate', avant: null, apres: 'oui', motif: 'panneau' }).changement, 'par défaut → prouvé');
     assert.equal(phraseJournal({ cle: 'disjoncteur_gestes', avant: 'ferme', apres: 'ouvert', motif: null }).changement, 'fermé → ouvert');
     assert.equal(phraseJournal({ cle: 'geste_annulation', avant: 'confirme', apres: 'auto', motif: 'panneau;mesure:40/38/0' }).motif, 'panneau confirmé, mesure : 40 jugées, 38 accords, 0 désaccord grave');

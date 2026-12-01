@@ -219,7 +219,7 @@ function valeur(cle: string, v: string): string {
   if (cle === 'geste_reponse_base') return Object.hasOwn(POSITION_GESTE, v) ? POSITION_GESTE[v]! : v;
   if (Object.hasOwn(LIBELLES_GESTES, cle)) return Object.hasOwn(POSITION_ACTION, v) ? POSITION_ACTION[v]! : v;
   if (Object.hasOwn(LIBELLES_PLAFONDS_BASE, cle)) return /^\d+$/.test(v) ? `${v}${cle.endsWith('passage') ? ' par tournée' : ' par jour'}` : v;
-  if (Object.hasOwn(LIBELLES_PLAFONDS, cle)) return v === 'aucun' ? 'aucun plafond' : !/^\d+$/.test(v) ? v : PLAFONDS_ARGENT.has(cle) ? centimes(v) : `${v}${SUFFIXE_PLAFOND[cle] ?? ''}`;
+  if (Object.hasOwn(LIBELLES_PLAFONDS, cle)) return v === 'aucun' ? 'aucun plafond' : v === 'sans_plafond' ? 'sans plafond' : !/^\d+$/.test(v) ? v : PLAFONDS_ARGENT.has(cle) ? centimes(v) : `${v}${SUFFIXE_PLAFOND[cle] ?? ''}`;
   if (Object.hasOwn(LIBELLES_PREUVES, cle)) return v === 'oui' ? 'prouvé' : v === 'non' ? 'non prouvé' : v;
   if (cle === 'moteur_envoi') return MOTEUR_ENVOI_JOURNAL[v] ?? v;
   if (cle === 'recours_actif') return v === 'oui' ? 'ouvert' : v === 'non' ? 'coupé' : v;

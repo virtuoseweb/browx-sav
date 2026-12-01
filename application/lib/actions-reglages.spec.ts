@@ -58,6 +58,16 @@ describe('effet réel = porte de l’exécuteur', () => {
     assert.equal(c.effet.code, 'auto');
     assert.match(c.effet.phrase, /50,00 € par remboursement et 200,00 € par jour au plus \(aujourd’hui : 25,00 €\)/);
     assert.equal(carteAction('remboursement', await reglages({ ...base, preuve_refundcreate: 'oui', remboursement_auto_max_centimes: 'aucun' }), VERSION).effet.code, 'auto_sans_plafond');
+    // « Sans plafond » (décision du 2026-12-01) : la carte dit auto, nomme l'absence de limite, et l'équipe la lit en mots d'équipe ; « aucun » reste « sans plafond fixé ».
+    const sans = { ...base, preuve_refundcreate: 'oui', remboursement_auto_max_centimes: 'sans_plafond', remboursement_auto_max_jour_centimes: 'sans_plafond' };
+    const cs = carteAction('remboursement', await reglages(sans), { ...VERSION, aujourdhui: { remboursement: 999_999 } });
+    assert.equal(cs.effet.code, 'auto');
+    assert.match(cs.effet.phrase, /sans aucune limite de montant/);
+    assert.match(cs.effetEquipe, /sans limite par jour/);
+    assert.doesNotMatch(cs.effetEquipe + cs.effet.phrase, /NaN/);
+    assert.equal(carteAction('remboursement', await reglages({ ...sans, remboursement_auto_max_jour_centimes: 'aucun' }), VERSION).effet.code, 'auto_sans_plafond');
+    assert.match(phrasesPlafond('remboursement_auto_max_jour_centimes').sansLimite ?? '', /Aucune limite/);
+    assert.equal(phrasesPlafond('gestes_max_par_jour').sansLimite, undefined, 'les autres plafonds n\'ont pas cette valeur');
     // Revue de H13 : version d'API absente ou trop ancienne : jamais le code « auto » (le service ne rembourserait pas, remboursementPermis).
     for (const v of [FAITS, { ...FAITS, versionApi: { valeur: '2025-10', le: null } }]) {
       const x = carteAction('remboursement', await reglages({ ...base, preuve_refundcreate: 'oui' }), v);

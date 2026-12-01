@@ -3,7 +3,7 @@
 // (position « à confirmer », pas de pause, envois depuis l'application ouverts) et si l'étape a une suite (H13 : aucune preuve ne ferme plus un clic).
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { NUMERO_RENVOI_A_VENIR, clicDeFiche, clicPermis, modeRemboursement, plafondNonFixe, porteAutoOuverte, porteEnCours, reglagesClicDe, rendreReponseGeste, reponseDeFiche, suiteAnnulation } from './gestes-ecran.ts';
+import { NUMERO_RENVOI_A_VENIR, clicDeFiche, clicPermis, modeRemboursement, plafondNonFixe, plafondRemboursementLu, porteAutoOuverte, porteEnCours, reglagesClicDe, rendreReponseGeste, reponseDeFiche, suiteAnnulation } from './gestes-ecran.ts';
 import type { ReglagesClic } from './gestes-ecran.ts';
 import { sourceFichiers } from '../../core/modeles.ts';
 
@@ -137,6 +137,23 @@ describe('qui rembourse une fiche (H13 §5 : la fiche dit si son clic fait parti
     assert.equal(modeRemboursement(LIEE, r, { ...M, actif: false }, '2026-04'), 'service_seul');
     assert.equal(modeRemboursement(LIEE, { ...r, ...lu({ remboursement_auto_max_jour_centimes: 'aucun' }) }, { ...M, actif: false }, '2026-04'), 'personne');
     assert.equal(modeRemboursement(LIEE, { ...r, ...lu({ disjoncteur_gestes: 'ouvert' }) }, M, '2026-04'), 'service_au_clic');
+  });
+  it('« sans plafond » (décision du 2026-12-01) : les deux côtés sans plafond, le service rembourse seul, même un gros montant ; un côté « aucun » reste bloqué et signalé', () => {
+    const r = { ...PROD, ...lu({ preuve_refundcreate: 'oui', geste_remboursement: 'auto', envoi_actif: 'oui', mode_cron: 'envoi', remboursement_auto_max_centimes: 'sans_plafond', remboursement_auto_max_jour_centimes: 'sans_plafond' }) };
+    const gros = { ...LIEE, montantProposeCentimes: 9_999_999 };
+    assert.equal(modeRemboursement(gros, r, { ...M, actif: false }, '2026-04'), 'service_seul');
+    assert.equal(modeRemboursement(LIEE, r, { ...M, actif: false }, '2026-04'), 'service_seul', 'montant encore inconnu : les deux côtés sont posés');
+    assert.equal(plafondNonFixe(gros, r, '2026-04'), false, 'rien ne manque : pas « limite non fixée »');
+    for (const k of ['remboursement_auto_max_centimes', 'remboursement_auto_max_jour_centimes']) {
+      const vide = { ...r, ...lu({ [k]: 'aucun' }) };
+      assert.notEqual(modeRemboursement(gros, vide, { ...M, actif: false }, '2026-04'), 'service_seul', `${k} : « aucun » reste coupé`);
+      assert.equal(plafondNonFixe(gros, vide, '2026-04'), true, k);
+      const chiffre = { ...r, ...lu({ [k]: '2999' }) };
+      assert.equal(modeRemboursement({ ...gros, montantProposeCentimes: 3000 }, chiffre, { ...M, actif: false }, '2026-04'), 'personne', `${k} chiffré : son plafond tient`);
+    }
+    assert.equal(plafondRemboursementLu('sans_plafond'), 'sans_plafond');
+    for (const x of [null, 'aucun', 'Sans_plafond', 'abc', '']) assert.equal(plafondRemboursementLu(x), null, String(x));
+    assert.equal(plafondRemboursementLu('5000'), 5000);
   });
   it('vérification de H13 (constat 1) : montant au-dessus d’un plafond (par remboursement ou du jour à lui seul) : jamais « le service rembourse seul »', () => {
     const r = { ...PROD, ...lu({ preuve_refundcreate: 'oui', geste_remboursement: 'auto', envoi_actif: 'oui', mode_cron: 'envoi', remboursement_auto_max_centimes: '2999', remboursement_auto_max_jour_centimes: '9000' }) };

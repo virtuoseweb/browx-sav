@@ -13,7 +13,7 @@ import type { EntreeConclusion, EtatReglages, FaitsShopifyGeste, PorteReponse, R
 import * as positions from './gestes-positions.ts';
 import {
   AUCUNE_PREUVE, CLES_GESTES, CLES_POSITION, CLES_PREUVES_LISTE, CLES_PLAFONDS, CLES_PLAFONDS_BASE, CLE_GESTE_REPONSE_BASE, DEFAUTS_POSITION, DEFAUT_BASE_PAR_JOUR, DEFAUT_BASE_PAR_PASSAGE,
-  POSITIONS_GESTE, TYPES_GESTE, CLE_RENVOI_APRES_PERTE, CLE_REMBOURSEMENT_PERIMETRE, PERIMETRES_REMBOURSEMENT, perimetreRemboursementDeValeur, disjoncteurGestesOuvert, ecritureProtegee, renvoiApresPerteDeValeur, CLE_MANQUE_PAR_LIGNES, manqueParLignesDeValeur, CLE_RENVOI_SUR_MANQUE, renvoiSurManqueDeValeur, CLE_MOTEUR_ENVOI, CLE_BROUILLONS_OUVERTS, CODES_BROUILLONS, moteurEnvoiDeValeur, brouillonsOuvertsDeValeur, plafondActionDeValeur, plafondBaseDeValeur, positionDeValeur, preuveDeValeur,
+  POSITIONS_GESTE, TYPES_GESTE, SANS_PLAFOND, plafondRemboursementDeValeur, CLE_RENVOI_APRES_PERTE, CLE_REMBOURSEMENT_PERIMETRE, PERIMETRES_REMBOURSEMENT, perimetreRemboursementDeValeur, disjoncteurGestesOuvert, ecritureProtegee, renvoiApresPerteDeValeur, CLE_MANQUE_PAR_LIGNES, manqueParLignesDeValeur, CLE_RENVOI_SUR_MANQUE, renvoiSurManqueDeValeur, CLE_MOTEUR_ENVOI, CLE_BROUILLONS_OUVERTS, CODES_BROUILLONS, moteurEnvoiDeValeur, brouillonsOuvertsDeValeur, plafondActionDeValeur, plafondBaseDeValeur, positionDeValeur, preuveDeValeur,
 } from './gestes-positions.ts';
 import { CLE_GESTE_REPONSE_BASE as CLE_BASE_CONNAISSANCE, POSITIONS_GESTE as POSITIONS_BASE } from '../store/connaissance-reglages.ts';
 import { rendreNouveauDe } from './modeles.ts';
@@ -73,6 +73,24 @@ describe('positions et clés des actions (H12 f, H13)', () => {
     assert.throws(() => plafondActionDeValeur('reponse_base_auto_max_jour', '101'), /hors bornes/);
     for (const v of ['0', '-1', '1.5', ' 5', '05', 'Aucun', '']) assert.throws(() => plafondActionDeValeur('gestes_max_par_jour', v), /plafond/, v);
     assert.throws(() => plafondActionDeValeur('plafond_inconnu', '5'), /clé inconnue/);
+  });
+  it('« sans plafond » : valeur explicite des deux plafonds du remboursement seulement ; vide et « aucun » restent coupés', () => {
+    for (const c of ['remboursement_auto_max_centimes', 'remboursement_auto_max_jour_centimes']) {
+      assert.equal(plafondRemboursementDeValeur(c, 'sans_plafond'), SANS_PLAFOND, c);
+      assert.equal(plafondRemboursementDeValeur(c, null), null, `${c} absent : coupé`);
+      assert.equal(plafondRemboursementDeValeur(c, 'aucun'), null, `${c} retiré : coupé`);
+      assert.equal(plafondRemboursementDeValeur(c, '5000'), 5000, `${c} nombre : inchangé`);
+      assert.throws(() => plafondRemboursementDeValeur(c, '100001'), /hors bornes/);
+      assert.throws(() => plafondActionDeValeur(c, 'sans_plafond'), /plafond/, `${c} : la lecture générale ne l'accepte pas`);
+    }
+    for (const c of CLES_PLAFONDS.filter((x) => !x.startsWith('remboursement_auto'))) {
+      assert.throws(() => plafondRemboursementDeValeur(c, 'sans_plafond'), /clé inconnue/, `${c} : jamais « sans plafond »`);
+      assert.throws(() => plafondActionDeValeur(c, 'sans_plafond'), /plafond/, c);
+    }
+    assert.equal(ecritureProtegee('remboursement_auto_max_centimes', 'sans_plafond'), true, 'administration, panneau, journal');
+    assert.equal(ecritureProtegee('remboursement_auto_max_jour_centimes', 'sans_plafond'), true);
+    // Aucun défaut ne le pose : un plafond absent se lit null.
+    assert.equal(plafondRemboursementDeValeur('remboursement_auto_max_jour_centimes', null), null);
   });
   it('disjoncteur des actions : absent ou fermé = fermé ; ouvert ; illisible lève', () => {
     assert.equal(disjoncteurGestesOuvert(null), false);
@@ -181,12 +199,41 @@ describe('conclureGeste : annulation (§5.1)', () => {
     assert.equal(aucun(annulation({ texte: 'Bonjour, je souhaite annuler ma commande 15432 et la faire livrer chez ma mère.' })), 'hors_vocabulaire');
     assert.equal(aucun(annulation({ texte: 'Bonjour, je ne souhaite pas annuler ma commande 15432.' })), 'hors_vocabulaire');
     assert.equal(aucun(annulation({ texte: 'Bonjour, si possible annuler ma commande 15432 sinon tant pis.' })), 'hors_vocabulaire');
-    assert.equal(aucun(annulation({ texte: 'Bonjour, je souhaite annuler ma commande 15432 et être remboursée.' })), 'remboursement_mele');
+    assert.equal(aucun(annulation({ texte: 'Bonjour, je souhaite annuler ma commande 15432 et être remboursée.' })), 'geste:annulation:ticket_f6', 'conséquence de l\'annulation : voir le test dédié');
     assert.equal(aucun(annulation({ texte: 'Hola, quiero cancelar mi pedido 15432 por favor, gracias.' })), 'hors_vocabulaire');
     assert.equal(aucun(annulation({ texte: 'Hello, please cancel my order 15432, thank you' })), 'geste:annulation:ticket_f6');
     assert.equal(aucun(annulation({ texte: 'Bonjour, je souhaite annuler ma commande 15432 et 15433.' })), 'hors_vocabulaire', 'seul le n° retenu est un nombre admis');
     assert.equal(aucun(annulation({ texte: 'Bonjour, je souhaite annuler ma commande 15432, je n\'en ai plus besoin.' })), 'geste:annulation:ticket_f6');
     assert.equal(aucun(annulation({ lexiqueAdresse: true })), 'adresse_ou_relais');
+  });
+  it('« annulez et remboursez-moi » (décisions du 2026-12-01, points 15 et 23) : le remboursement conséquence de l\'annulation suit le chemin d\'annulation ; toute autre demande d\'argent reste à l\'équipe', () => {
+    const conseq = [
+      'Bonjour, annulez ma commande 15432 et remboursez-moi, s\'il vous plaît.', 'Bonjour, je souhaite annuler ma commande 15432 et être remboursée. Merci',
+      'Bonjour, je voudrais annuler la commande 15432. Merci de me rembourser.', 'Bonjour, annulation de la commande 15432 avec remboursement, merci',
+      'Bonjour, annuler ma commande 15432 et me rembourser, merci', 'Bonjour, merci d\'annuler ma commande 15432 et le remboursement.',
+    ];
+    for (const texte of conseq) assert.equal(aucun(annulation({ texte })), 'geste:annulation:ticket_f6', texte);
+    // L'argent qui n'est pas la conséquence de l'annulation : à l'équipe.
+    for (const texte of [
+      'Bonjour, remboursez-moi, annulez ma commande 15432.', // l'argent d'abord : pas une conséquence
+      'Bonjour, annulez ma commande 15432 et ne me remboursez pas.', 'Bonjour, annulez ma commande 15432 et envoyez-moi un avoir.',
+      'Bonjour, annulez ma commande 15432 et remboursez-moi les frais de port.', 'Bonjour, annulez ma commande 15432 et remboursez-moi 20 euros.',
+      'Bonjour, annulez ma commande 15432 et remboursez-moi partiellement.', 'Bonjour, annulez ma commande 15432 et un dédommagement pour le retard.',
+      'Bonjour, annulez ma commande 15432, remboursez-moi, et un geste commercial.', 'Bonjour, annulez ma commande 15432 et remboursez-moi 20 €.',
+    ]) assert.equal(aucun(annulation({ texte })), 'remboursement_mele', texte);
+    // Commande pas encore colisée seulement : état 30 (colisage engagé) ou colis né avec une demande d'argent : à l'équipe ; sans argent, l'état 30 passe encore (inchangé).
+    const T = 'Bonjour, annulez ma commande 15432 et remboursez-moi.';
+    assert.equal(aucun(annulation({ texte: T, futurlog: { etat: 25, colis: false } })), 'geste:annulation:ticket_f6');
+    assert.equal(aucun(annulation({ texte: T, futurlog: { etat: 30, colis: false } })), 'remboursement_mele');
+    assert.equal(aucun(annulation({ texte: T, futurlog: { etat: 1, colis: true } })), 'remboursement_mele');
+    // Les autres gardes tiennent encore avec la conséquence : déjà remboursée, expédiée, paiement non encaissé, identité, mot hors vocabulaire.
+    assert.equal(aucun(annulation({ texte: T, shopify: { ...SHOPIFY, rembourse: true } })), 'deja_traitee');
+    assert.equal(aucun(annulation({ texte: T, shopify: { ...SHOPIFY, expedition: 'FULFILLED' } })), 'shopify_expediee');
+    assert.equal(aucun(annulation({ texte: T, shopify: { ...SHOPIFY, financier: 'AUTHORIZED' } })), 'paiement_non_encaisse');
+    assert.equal(aucun(annulation({ texte: T, voieIdentite: 2 })), 'identite_voie');
+    assert.equal(aucun(annulation({ texte: 'Bonjour, annulez ma commande 15432 et remboursez-moi, livrez chez ma mère.' })), 'hors_vocabulaire');
+    // La modification d'adresse ne change pas : un mot d'argent reste mêlé.
+    assert.equal(aucun(modification({ texte: 'Je me suis trompée d\'adresse, sinon remboursez-moi la commande 15432.' })), 'remboursement_mele');
   });
   it('Shopify : déjà annulée, remboursée ou retour, expédiée, paiement seulement autorisé ou en attente : aucun geste', () => {
     assert.equal(aucun(annulation({ shopify: { ...SHOPIFY, annulee: true } })), 'deja_annulee');
@@ -588,6 +635,14 @@ describe('effetReel (H13 §3.3) : la phrase de la page dit ce qui se passe vraim
     assert.equal(code('remboursement', { position: 'auto', plafondUnite: null }), 'auto_sans_plafond');
     assert.equal(code('annulation', { position: 'auto', aujourdhui: 10 }), 'auto_plafond_atteint');
     assert.equal(code('annulation', { position: 'auto', aujourdhui: 9 }), 'auto');
+  });
+  it('remboursement « sans plafond » : la carte dit « auto » et le nomme ; un côté vide ou absent reste « rien ne part seul »', () => {
+    const sans = { ...OUVERT, position: 'auto' as const, plafondUnite: SANS_PLAFOND, plafondJour: SANS_PLAFOND, aujourdhui: 999_999_999 };
+    assert.equal(effetReel('remboursement', sans).code, 'auto', 'aucune limite du jour : jamais « atteint »');
+    assert.match(effetReel('remboursement', sans).phrase, /sans aucune limite de montant, ni par remboursement ni par jour/);
+    assert.match(effetReel('remboursement', { ...sans, plafondJour: 10000, aujourdhui: 0 }).phrase, /sans limite par remboursement et 100,00 € par jour au plus/);
+    assert.equal(effetReel('remboursement', { ...sans, plafondUnite: null }).code, 'auto_sans_plafond');
+    assert.equal(effetReel('remboursement', { ...sans, plafondJour: null }).code, 'auto_sans_plafond');
   });
   it('égalité avec la porte : `auto` seulement quand porteReponseGeste est ouverte', () => {
     for (const envoiActif of [true, false]) for (const modeCron of ['ombre', 'brouillon', 'envoi'] as const) for (const disjoncteurOuvert of [true, false]) {

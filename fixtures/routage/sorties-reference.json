@@ -5903,7 +5903,7 @@
     "messages": [
      {
       "texte": "Bonjour, ma commande est-elle bien partie ? Je n'ai pas eu de mail d'expédition. Merci. (n° 18307)",
-      "recuLe": "2026-11-10T13:00:00.000Z"
+      "recuLe": "2026-11-10T16:30:00.000Z"
      }
     ],
     "texteMasque": "",
@@ -27303,7 +27303,7 @@
     "objet": "",
     "messages": [
      {
-      "texte": "Bonjour, où en est mon colis #20071 ? Je souhaite aussi retourner les produits de la commande. Cordialement",
+      "texte": "Bonjour, ma commande #20071 est indiquée livrée depuis deux jours mais je n'ai rien reçu. Je souhaite aussi savoir comment retourner un produit qui ne me convient pas. Cordialement",
       "recuLe": "2026-11-10T08:00:00.000Z"
      }
     ],
@@ -27338,28 +27338,34 @@
      "numero": "#20071",
      "langue": "fr",
      "mixed": true,
+     "intentionSeconde": "retractation",
+     "passagePremiere": "ma commande #20071 est indiquée livrée depuis deux jours mais je n'ai rien reçu",
+     "passageSeconde": "Je souhaite aussi savoir comment retourner un produit qui ne me convient pas",
      "precisionRequise": null,
      "instructionDetectee": false,
      "signaux": [],
      "articlesCites": [],
      "passages": [
-      "où en est mon colis #20071",
-      "Je souhaite aussi retourner les produits de la commande"
+      "ma commande #20071 est indiquée livrée depuis deux jours mais je n'ai rien reçu",
+      "Je souhaite aussi savoir comment retourner un produit qui ne me convient pas"
      ]
     },
     "B": {
-     "intention": "retractation",
+     "intention": "livre_non_recu",
      "sousType": null,
      "numero": "#20071",
      "langue": "fr",
      "mixed": true,
+     "intentionSeconde": "retractation",
+     "passagePremiere": "ma commande #20071 est indiquée livrée depuis deux jours mais je n'ai rien reçu",
+     "passageSeconde": "Je souhaite aussi savoir comment retourner un produit qui ne me convient pas",
      "precisionRequise": null,
      "instructionDetectee": false,
      "signaux": [],
      "articlesCites": [],
      "passages": [
-      "où en est mon colis #20071",
-      "Je souhaite aussi retourner les produits de la commande"
+      "ma commande #20071 est indiquée livrée depuis deux jours mais je n'ai rien reçu",
+      "Je souhaite aussi savoir comment retourner un produit qui ne me convient pas"
      ]
     },
     "commandes": {
@@ -27423,9 +27429,12 @@
      "numeroRetenu": null,
      "numeroFaible": false,
      "familles": [
-      "demande"
+      "nonReception",
+      "livre"
      ],
-     "signaux": [],
+     "signaux": [
+      "autre_commande"
+     ],
      "identiteConfirmee": null,
      "fusion": {
       "codes": [
@@ -27470,7 +27479,7 @@
     "objet": "",
     "messages": [
      {
-      "texte": "Bonjour, où en est mon colis #20072 ? Je souhaite aussi retourner les produits de la commande, ils ne me conviennent pas. Cordialement",
+      "texte": "Bonjour, ma commande #20072 est indiquée livrée depuis deux jours mais je n'ai rien reçu. J'aimerais aussi savoir comment retourner un produit qui ne me convient pas. Cordialement",
       "recuLe": "2026-11-10T08:00:00.000Z"
      }
     ],
@@ -27506,13 +27515,15 @@
      "langue": "fr",
      "mixed": true,
      "intentionSeconde": "retractation",
+     "passagePremiere": "ma commande #20072 est indiquée livrée depuis deux jours mais je n'ai rien reçu",
+     "passageSeconde": "J'aimerais aussi savoir comment retourner un produit qui ne me convient pas",
      "precisionRequise": null,
      "instructionDetectee": false,
      "signaux": [],
      "articlesCites": [],
      "passages": [
-      "où en est mon colis #20072",
-      "Je souhaite aussi retourner les produits de la commande"
+      "ma commande #20072 est indiquée livrée depuis deux jours mais je n'ai rien reçu",
+      "J'aimerais aussi savoir comment retourner un produit qui ne me convient pas"
      ]
     },
     "B": {
@@ -27522,13 +27533,15 @@
      "langue": "fr",
      "mixed": true,
      "intentionSeconde": "livre_non_recu",
+     "passagePremiere": "J'aimerais aussi savoir comment retourner un produit qui ne me convient pas",
+     "passageSeconde": "ma commande #20072 est indiquée livrée depuis deux jours mais je n'ai rien reçu",
      "precisionRequise": null,
      "instructionDetectee": false,
      "signaux": [],
      "articlesCites": [],
      "passages": [
-      "où en est mon colis #20072",
-      "Je souhaite aussi retourner les produits de la commande"
+      "ma commande #20072 est indiquée livrée depuis deux jours mais je n'ai rien reçu",
+      "J'aimerais aussi savoir comment retourner un produit qui ne me convient pas"
      ]
     },
     "commandes": {
@@ -27592,9 +27605,12 @@
      "numeroRetenu": null,
      "numeroFaible": false,
      "familles": [
-      "demande"
+      "nonReception",
+      "livre"
      ],
-     "signaux": [],
+     "signaux": [
+      "autre_commande"
+     ],
      "identiteConfirmee": null,
      "fusion": {
       "codes": [
@@ -29189,6 +29205,459 @@
      ],
      "signaux": [],
      "identiteConfirmee": null
+    }
+   }
+  },
+  {
+   "id": "r204",
+   "entree": {
+    "contexte": {
+     "maintenant": "2026-11-10T11:00:00+01:00",
+     "mode": "a",
+     "passage": null,
+     "fermetureDeclaree": false,
+     "rangDansPassage": null,
+     "plafondParPassage": null,
+     "ticketF1": null,
+     "rebondNotreEnvoi": false,
+     "ticketF1Ouvert": false
+    },
+    "canal": "email",
+    "categorie": null,
+    "objet": "",
+    "messages": [
+     {
+      "texte": "Bonjour, merci d'annuler ma commande #20080 et de me rembourser.",
+      "recuLe": "2026-11-10T08:00:00.000Z"
+     }
+    ],
+    "texteMasque": "",
+    "piecesJointes": 0,
+    "imagesEnLigneKo": [],
+    "exclusion": null,
+    "expediteur": {
+     "adresseBrowX": false,
+     "authentifie": true,
+     "replyToDifferent": false,
+     "nomAffichage": null
+    },
+    "fil": {
+     "etat": "NOUVEAU",
+     "messagesSortants": 0,
+     "modeleDejaEnvoye": null,
+     "messageOrigine": null,
+     "precisionVariante": null,
+     "numeroDossier": null,
+     "dossier": null,
+     "validationHumaine": false,
+     "messageHumainPosterieurAValidation": false,
+     "dossierDejaTicket": false,
+     "t6Envoye": false,
+     "reponduParBrouillon": false,
+     "envoiAmbigu": null
+    },
+    "A": {
+     "intention": "annulation",
+     "sousType": null,
+     "numero": "#20080",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "merci d'annuler ma commande #20080 et de me rembourser"
+     ]
+    },
+    "B": {
+     "intention": "annulation",
+     "sousType": null,
+     "numero": "#20080",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "merci d'annuler ma commande #20080 et de me rembourser"
+     ]
+    },
+    "commandes": {
+     "#20080": {
+      "numero": "#20080",
+      "etat": 25,
+      "etatsColis": [
+       25
+      ],
+      "carrierCode": "CPR_72A",
+      "colise": false,
+      "ageColisageMinJO": null,
+      "ageColisageMaxJO": null,
+      "immobileJO": null,
+      "preuveTransporteur": null,
+      "creeeIlYaJours": null,
+      "expedieeIlYaJours": null,
+      "livreeIlYaJours": null,
+      "etatRelu": true,
+      "ecartParcelOrderLines": null,
+      "fulfillment": "UNFULFILLED",
+      "retourExistant": false,
+      "remboursement": false,
+      "annulee": false,
+      "articleRembourse": false,
+      "commandeIncomplete": false,
+      "articleRecuEgalLigneCommandee": false,
+      "lignes": null,
+      "casEnregistre": false,
+      "emailIdentique": true,
+      "codePostal": null,
+      "raisonSociale": null,
+      "prenom": null
+     }
+    },
+    "autresCommandes": [],
+    "numerosConnusBase": [],
+    "historiqueEnvois": [],
+    "doublons": {
+     "autresFils": 0,
+     "elu": true
+    },
+    "corroboration": false
+   },
+   "sortie": {
+    "route": "exception",
+    "routeAujourdhui": "exception",
+    "modele": null,
+    "codeMessage": null,
+    "actions": [],
+    "urgente": true,
+    "motif": "intention_annulation_sans_flux",
+    "regle": "§3.1",
+    "prenom": null,
+    "variante": null,
+    "envoiAuPlusTot": null,
+    "diagnostic": {
+     "etape": "table",
+     "sansClassifieur": false,
+     "numerosStricts": [
+      "20080"
+     ],
+     "numeroRetenu": "#20080",
+     "numeroFaible": false,
+     "familles": [
+      "annulMod"
+     ],
+     "signaux": [],
+     "identiteConfirmee": null
+    }
+   }
+  },
+  {
+   "id": "r205",
+   "entree": {
+    "contexte": {
+     "maintenant": "2026-11-10T11:00:00+01:00",
+     "mode": "a",
+     "passage": null,
+     "fermetureDeclaree": false,
+     "rangDansPassage": null,
+     "plafondParPassage": null,
+     "ticketF1": null,
+     "rebondNotreEnvoi": false,
+     "ticketF1Ouvert": false
+    },
+    "canal": "email",
+    "categorie": null,
+    "objet": "",
+    "messages": [
+     {
+      "texte": "Bonjour, merci d'annuler ma commande #20081 et de me rembourser.",
+      "recuLe": "2026-11-10T08:00:00.000Z"
+     }
+    ],
+    "texteMasque": "",
+    "piecesJointes": 0,
+    "imagesEnLigneKo": [],
+    "exclusion": null,
+    "expediteur": {
+     "adresseBrowX": false,
+     "authentifie": true,
+     "replyToDifferent": false,
+     "nomAffichage": null
+    },
+    "fil": {
+     "etat": "NOUVEAU",
+     "messagesSortants": 0,
+     "modeleDejaEnvoye": null,
+     "messageOrigine": null,
+     "precisionVariante": null,
+     "numeroDossier": null,
+     "dossier": null,
+     "validationHumaine": false,
+     "messageHumainPosterieurAValidation": false,
+     "dossierDejaTicket": false,
+     "t6Envoye": false,
+     "reponduParBrouillon": false,
+     "envoiAmbigu": null
+    },
+    "A": {
+     "intention": "annulation",
+     "sousType": null,
+     "numero": "#20081",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "merci d'annuler ma commande #20081 et de me rembourser"
+     ]
+    },
+    "B": {
+     "intention": "annulation",
+     "sousType": null,
+     "numero": "#20081",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "merci d'annuler ma commande #20081 et de me rembourser"
+     ]
+    },
+    "commandes": {
+     "#20081": {
+      "numero": "#20081",
+      "etat": 30,
+      "etatsColis": [
+       30
+      ],
+      "carrierCode": "CPR_72A",
+      "colise": true,
+      "ageColisageMinJO": null,
+      "ageColisageMaxJO": null,
+      "immobileJO": null,
+      "preuveTransporteur": null,
+      "creeeIlYaJours": null,
+      "expedieeIlYaJours": null,
+      "livreeIlYaJours": null,
+      "etatRelu": true,
+      "ecartParcelOrderLines": null,
+      "fulfillment": "UNFULFILLED",
+      "retourExistant": false,
+      "remboursement": false,
+      "annulee": false,
+      "articleRembourse": false,
+      "commandeIncomplete": false,
+      "articleRecuEgalLigneCommandee": false,
+      "lignes": null,
+      "casEnregistre": false,
+      "emailIdentique": true,
+      "codePostal": null,
+      "raisonSociale": null,
+      "prenom": null
+     }
+    },
+    "autresCommandes": [],
+    "numerosConnusBase": [],
+    "historiqueEnvois": [],
+    "doublons": {
+     "autresFils": 0,
+     "elu": true
+    },
+    "corroboration": false
+   },
+   "sortie": {
+    "route": "exception",
+    "routeAujourdhui": "exception",
+    "modele": null,
+    "codeMessage": null,
+    "actions": [],
+    "urgente": false,
+    "motif": "intention_annulation_sans_flux",
+    "regle": "§3.1",
+    "prenom": null,
+    "variante": null,
+    "envoiAuPlusTot": null,
+    "diagnostic": {
+     "etape": "table",
+     "sansClassifieur": false,
+     "numerosStricts": [
+      "20081"
+     ],
+     "numeroRetenu": "#20081",
+     "numeroFaible": false,
+     "familles": [
+      "annulMod"
+     ],
+     "signaux": [],
+     "identiteConfirmee": true
+    }
+   }
+  },
+  {
+   "id": "r206",
+   "entree": {
+    "contexte": {
+     "maintenant": "2026-11-10T11:00:00+01:00",
+     "mode": "a",
+     "passage": null,
+     "fermetureDeclaree": false,
+     "rangDansPassage": null,
+     "plafondParPassage": null,
+     "ticketF1": null,
+     "rebondNotreEnvoi": false,
+     "ticketF1Ouvert": false,
+     "suite": {
+      "envoi": "ombre",
+      "toursMax": 6,
+      "leveeMoteur": true,
+      "leveeRedaction": true,
+      "fusion": true
+     }
+    },
+    "canal": "email",
+    "categorie": null,
+    "objet": "",
+    "messages": [
+     {
+      "texte": "Bonjour, où en est mon colis #20082 ? Je souhaite aussi retourner les produits de la commande. Sinon mon avocat vous écrira. Cordialement",
+      "recuLe": "2026-11-10T08:00:00.000Z"
+     }
+    ],
+    "texteMasque": "",
+    "piecesJointes": 0,
+    "imagesEnLigneKo": [],
+    "exclusion": null,
+    "expediteur": {
+     "adresseBrowX": false,
+     "authentifie": true,
+     "replyToDifferent": false,
+     "nomAffichage": null
+    },
+    "fil": {
+     "etat": "NOUVEAU",
+     "messagesSortants": 0,
+     "modeleDejaEnvoye": null,
+     "messageOrigine": null,
+     "precisionVariante": null,
+     "numeroDossier": null,
+     "dossier": null,
+     "validationHumaine": false,
+     "messageHumainPosterieurAValidation": false,
+     "dossierDejaTicket": false,
+     "t6Envoye": false,
+     "reponduParBrouillon": false,
+     "envoiAmbigu": null
+    },
+    "A": {
+     "intention": "livre_non_recu",
+     "sousType": null,
+     "numero": "#20082",
+     "langue": "fr",
+     "mixed": true,
+     "intentionSeconde": "retractation",
+     "passagePremiere": "où en est mon colis #20082",
+     "passageSeconde": "Je souhaite aussi retourner les produits de la commande",
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "où en est mon colis #20082",
+      "Je souhaite aussi retourner les produits de la commande"
+     ]
+    },
+    "B": {
+     "intention": "livre_non_recu",
+     "sousType": null,
+     "numero": "#20082",
+     "langue": "fr",
+     "mixed": true,
+     "intentionSeconde": "retractation",
+     "passagePremiere": "où en est mon colis #20082",
+     "passageSeconde": "Je souhaite aussi retourner les produits de la commande",
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "où en est mon colis #20082",
+      "Je souhaite aussi retourner les produits de la commande"
+     ]
+    },
+    "commandes": {
+     "#20082": {
+      "numero": "#20082",
+      "etat": 90,
+      "etatsColis": [
+       90
+      ],
+      "carrierCode": "CPR_72A",
+      "colise": false,
+      "ageColisageMinJO": null,
+      "ageColisageMaxJO": null,
+      "immobileJO": null,
+      "preuveTransporteur": null,
+      "creeeIlYaJours": null,
+      "expedieeIlYaJours": null,
+      "livreeIlYaJours": 2,
+      "etatRelu": true,
+      "ecartParcelOrderLines": null,
+      "fulfillment": "FULFILLED",
+      "retourExistant": false,
+      "remboursement": false,
+      "annulee": false,
+      "articleRembourse": false,
+      "commandeIncomplete": false,
+      "articleRecuEgalLigneCommandee": false,
+      "lignes": null,
+      "casEnregistre": false,
+      "emailIdentique": true,
+      "codePostal": null,
+      "raisonSociale": null,
+      "prenom": null
+     }
+    },
+    "autresCommandes": [],
+    "numerosConnusBase": [],
+    "historiqueEnvois": [],
+    "doublons": {
+     "autresFils": 0,
+     "elu": true
+    },
+    "corroboration": false
+   },
+   "sortie": {
+    "route": "exception",
+    "routeAujourdhui": "exception",
+    "modele": null,
+    "codeMessage": null,
+    "actions": [],
+    "urgente": false,
+    "motif": "mixed",
+    "regle": "§2 étape 7, R1",
+    "prenom": null,
+    "variante": null,
+    "envoiAuPlusTot": null,
+    "diagnostic": {
+     "etape": "classification",
+     "sansClassifieur": false,
+     "numerosStricts": [],
+     "numeroRetenu": null,
+     "numeroFaible": false,
+     "familles": [
+      "demande"
+     ],
+     "signaux": [],
+     "identiteConfirmee": null,
+     "signalement": "menace",
+     "signalementLitige": true
     }
    }
   }

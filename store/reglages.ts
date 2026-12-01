@@ -47,7 +47,7 @@ import {
   ouvertDeValeur, positionGesteDeValeur, recherchesParExecutionDeValeur,
 } from './connaissance-reglages.ts';
 import {
-  CLES_DEUX_POSITIONS, CLES_GESTES, CLES_GESTES_LISTE, CLES_PLAFONDS, CLES_PLAFONDS_BASE, CLES_PREUVES, CLES_PREUVES_LISTE, CLE_CLOTURE_FORMULE, CLE_DISJONCTEUR_GESTES, CLE_GESTE_REMBOURSEMENT,
+  CLES_DEUX_POSITIONS, CLES_GESTES, CLES_GESTES_LISTE, CLES_PLAFONDS, CLES_PLAFONDS_BASE, CLES_PLAFONDS_REMBOURSEMENT, plafondRemboursementDeValeur, CLES_PREUVES, CLES_PREUVES_LISTE, CLE_CLOTURE_FORMULE, CLE_DISJONCTEUR_GESTES, CLE_GESTE_REMBOURSEMENT,
   CLE_BROUILLONS_OUVERTS, CLE_MOTEUR_ENVOI, brouillonsOuvertsDeValeur, moteurEnvoiDeValeur,
   CLE_CONSTAT_LU_FUTURLOG, CLE_MANQUE_PAR_LIGNES, CLE_RELANCE_CLIENTE, CLE_RENVOI_SUR_MANQUE, CLE_REMBOURSEMENT_PERIMETRE, CLE_RENVOI_APRES_PERTE, CLE_REPONSE_RECLAMATION, CLE_SUIVI_LIVRE, deuxPositionsDeValeur, disjoncteurGestesOuvert, ecritureProtegee, perimetreRemboursementDeValeur, plafondActionDeValeur, plafondBaseDeValeur, positionDeValeur,
   constatLuDeValeur, manqueParLignesDeValeur, preuveDeValeur, renvoiApresPerteDeValeur, renvoiSurManqueDeValeur, suiviLivreDeValeur,
@@ -260,6 +260,8 @@ export function valeurEffective(cle: string, brute: string | null): string {
   if (cle === CLE_GESTE_BASE) return positionGesteDeValeur(brute);
   if (estCleGeste(cle)) return positionDeValeur(cle, brute);
   // Plafond absent ou retiré : « aucun » (rien d'automatique) ; preuve absente ou retirée : « non ».
+  // `sans_plafond` : valeur explicite des deux plafonds du remboursement automatique (core/gestes-positions.ts), distincte d'« aucun » (rien d'automatique).
+  if (CLES_PLAFONDS_REMBOURSEMENT.includes(cle)) return String(plafondRemboursementDeValeur(cle, brute) ?? 'aucun');
   if (estClePlafond(cle)) return String(plafondActionDeValeur(cle, brute) ?? 'aucun');
   if (estClePlafondBase(cle)) return String(plafondBaseDeValeur(cle, brute));
   if (estClePreuve(cle)) return preuveDeValeur(brute) ? 'oui' : 'non';

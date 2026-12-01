@@ -54,7 +54,7 @@ function enumeration<T extends string>(valeur: unknown, liste: readonly T[], nom
 }
 
 export function versClassifieur(id: string, brut: Record<string, unknown>): SortieClassifieur {
-  if (JSON.stringify(Object.keys(brut).filter((k) => k !== 'intention_seconde').sort()) !== JSON.stringify(CLES_CLASSIFIEUR)) throw new Error(`${id} : clés d'annotation inattendues`);
+  if (JSON.stringify(Object.keys(brut).filter((k) => !['intention_seconde', 'passage_premiere', 'passage_seconde'].includes(k)).sort()) !== JSON.stringify(CLES_CLASSIFIEUR)) throw new Error(`${id} : clés d'annotation inattendues`);
   const precision = brut.precision_requise as { manque: string } | null;
   return {
     intention: enumeration(brut.intention, INTENTIONS, 'intention', id),
@@ -63,6 +63,8 @@ export function versClassifieur(id: string, brut: Record<string, unknown>): Sort
     langue: brut.langue as string,
     mixed: brut.mixed as boolean,
     ...(brut.intention_seconde == null ? {} : { intentionSeconde: enumeration(brut.intention_seconde, INTENTIONS, 'intention_seconde', id) }),
+    ...(typeof brut.passage_premiere === 'string' ? { passagePremiere: brut.passage_premiere } : {}),
+    ...(typeof brut.passage_seconde === 'string' ? { passageSeconde: brut.passage_seconde } : {}),
     precisionRequise: precision === null ? null : { manque: enumeration(precision.manque, MANQUES, 'manque', id) },
     instructionDetectee: brut.instruction_detectee as boolean,
     signaux: (brut.signaux as string[]).map((s) => enumeration(s, SIGNAUX, 'signal', id)) as Signal[],

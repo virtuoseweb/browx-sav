@@ -176,12 +176,18 @@ describe('famille 3 : annulation avant expédition (2026-11-23 : l\'urgence R9 e
     assert.deepEqual(r.liste, [], 'modification : jamais un modèle sous urgence');
     assert.deepEqual([r.s.diagnostic.etape, r.s.route, r.s.urgente], ['recours_action', 'exception', true]);
   });
-  it('annulation avant expédition AVEC remboursement écrit : T112 répond, la fiche de remboursement « sans règle » est préparée ; aucun geste d\'annulation (remboursement_mele)', async () => {
+  it('« annulez et remboursez-moi » avant expédition : T112 répond, le geste d\'annulation est préparé (le remboursement est sa conséquence), la fiche « sans règle » reste à valider', async () => {
     const r = await jouer('Bonjour, je souhaite annuler ma commande #15432 et être remboursée.', opts('annulation', EN_PREPARATION), 'T112');
     assert.deepEqual(r.liste, ['T112']);
     assert.deepEqual([r.s.diagnostic.etape, r.s.codeMessage, r.s.routeAujourdhui, r.s.urgente], ['recours_modele', 'T112', 'exception', true]);
-    assert.equal(gesteDeDecision(r.entree, r.s, 'annulation', 'annulation'), null, 'une annulation ne rembourse jamais : core/gestes.ts remboursement_mele');
-    assert.deepEqual(ficheDeDecision(r.entree, r.s)?.regle, 'sans_regle', 'la demande d\'argent reste une fiche à valider par une personne');
+    assert.deepEqual(gesteDeDecision(r.entree, r.s, 'annulation', 'annulation'), { commande: NUMERO, type: 'annulation', voie: 'ticket_f6' }, 'REMB-AUTO-1201 : le remboursement suit l\'annulation, par la fiche rattachée');
+    assert.deepEqual(ficheDeDecision(r.entree, r.s)?.regle, 'sans_regle', 'la fiche est requalifiée après l\'annulation (store/remboursements.ts rattacherFicheAnnulation)');
+  });
+  it('autre demande d\'argent avant expédition (dédommagement, remboursement partiel) : aucun geste d\'annulation, l\'équipe décide (remboursement_mele)', async () => {
+    for (const texte of ['Bonjour, je souhaite annuler ma commande #15432 et un dédommagement pour le retard.', 'Bonjour, je souhaite annuler ma commande #15432 et être remboursée de 20 euros.']) {
+      const r = await jouer(texte, opts('annulation', EN_PREPARATION), 'T112');
+      assert.equal(gesteDeDecision(r.entree, r.s, 'annulation', 'annulation'), null, texte);
+    }
   });
   it('rétractation sur une commande pas encore partie (sans urgence écrite) : T112 (demande reçue) choisi, réponse d\'attente qui ne promet aucun remboursement', async () => {
     const r = await jouer('Bonjour, je souhaite me rétracter pour ma commande #15432.', opts('retractation', EN_PREPARATION), 'T112');

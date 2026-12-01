@@ -595,6 +595,15 @@ describe('H13 : positions des actions, plafonds, preuves et disjoncteur (réglag
     assert.equal(validerReglage('remboursement_auto_max_centimes', '100000'), '100000');
     for (const v of ['0', '51', '05', '', 'Aucun']) assert.throws(() => validerReglage('gestes_max_par_jour', v), refus('valeur_invalide'), v);
     assert.throws(() => validerReglage('remboursement_auto_max_jour_centimes', '100001'), refus('valeur_invalide'));
+    // « Sans plafond » (décision du 2026-12-01, points 15 et 23) : valeur explicite des deux plafonds du remboursement seulement, jamais lue comme « aucun ».
+    for (const c of ['remboursement_auto_max_centimes', 'remboursement_auto_max_jour_centimes']) {
+      assert.equal(validerReglage(c, 'sans_plafond'), 'sans_plafond', c);
+      assert.equal(valeurEffective(c, 'sans_plafond'), 'sans_plafond', c);
+      assert.equal(valeurEffective(c, null), 'aucun', `${c} : absent reste « aucun » (rien d'automatique)`);
+    }
+    for (const c of ['gestes_max_par_jour', 'renvois_max_par_jour', 'renvois_valeur_max_jour_centimes', 'reponse_base_auto_max_jour']) {
+      assert.throws(() => validerReglage(c, 'sans_plafond'), refus('valeur_invalide'), `${c} : refusé`);
+    }
     assert.equal(valeurEffective('preuve_refundcreate', null), 'non');
     for (const v of ['oui', 'non']) assert.equal(validerReglage('preuve_ordercreate_jeton', v), v);
     assert.throws(() => validerReglage('preuve_ordercreate_jeton', 'Oui'), refus('valeur_invalide'));
@@ -668,6 +677,7 @@ describe('H13 : positions des actions, plafonds, preuves et disjoncteur (réglag
       ...['geste_annulation', 'geste_adresse', 'geste_remboursement'].map((c): [string, string | null, string] => [c, 'confirme', 'auto']),
       ['gestes_max_par_jour', null, '5'], ['gestes_max_par_jour', '5', 'aucun'], ['remboursement_auto_max_centimes', null, '3000'],
       ['remboursement_auto_max_jour_centimes', null, '9000'], ['reponse_base_auto_max_jour', null, '10'],
+      ['remboursement_auto_max_centimes', null, 'sans_plafond'], ['remboursement_auto_max_jour_centimes', '9000', 'sans_plafond'],
       ['preuve_ordercancel_sans_remboursement', null, 'oui'], ['preuve_ordercreate_jeton', 'oui', 'non'], ['preuve_refundcreate', null, 'oui'],
       ['renvoi_apres_perte', null, 'oui'], ['renvoi_apres_perte', 'oui', 'non'], ['manque_prouve_par_lignes', null, 'oui'], ['manque_prouve_par_lignes', 'oui', 'non'],
       ['renvoi_sur_manque_lignes', null, 'oui'], ['renvoi_sur_manque_lignes', 'oui', 'non'],

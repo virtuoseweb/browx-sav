@@ -24,6 +24,7 @@ import { corrigerFautes, MOTS_REELS, plier } from './route/texte.ts';
 import { estObjetNotification, BROUILLONS_BROWX, INTENTIONS, MANQUES, router, SIGNAUX, sousRaisons } from './route.ts';
 import { VARIANTE_MOTEUR } from './route/types.ts';
 import { commandeLue } from '../jobs/entree.ts';
+import { gesteDeDecision } from './preparation.ts';
 import { fusionnerObservation } from '../store/db.ts';
 import { GRAPHE } from './route/graphe.ts';
 import type { AutreCommande, CommandeLue, Entree, Signal, Sortie, SortieClassifieur } from './route.ts';
@@ -94,7 +95,7 @@ function enumeration<T extends string>(valeur: unknown, liste: readonly T[], nom
 const CLES_CLASSIFIEUR = ['articles_cites', 'instruction_detectee', 'intention', 'langue', 'mixed', 'numero', 'passages', 'precision_requise', 'signaux', 'sous_type'];
 
 function versClassifieur(id: string, brut: Record<string, unknown>): SortieClassifieur {
-  assert.deepEqual(Object.keys(brut).filter((k) => k !== 'intention_seconde').sort(), CLES_CLASSIFIEUR, `${id} : clés d'annotation inattendues`); // intention_seconde : facultative
+  assert.deepEqual(Object.keys(brut).filter((k) => !['intention_seconde', 'passage_premiere', 'passage_seconde'].includes(k)).sort(), CLES_CLASSIFIEUR, `${id} : clés d'annotation inattendues`); // intention_seconde, passage_premiere, passage_seconde : facultatives
   const precision = brut.precision_requise as { manque: string } | null;
   return {
     intention: enumeration(brut.intention, INTENTIONS, 'intention', id),
@@ -103,6 +104,8 @@ function versClassifieur(id: string, brut: Record<string, unknown>): SortieClass
     langue: brut.langue as string,
     mixed: brut.mixed as boolean,
     ...(brut.intention_seconde == null ? {} : { intentionSeconde: enumeration(brut.intention_seconde, INTENTIONS, 'intention_seconde', id) }),
+    ...(typeof brut.passage_premiere === 'string' ? { passagePremiere: brut.passage_premiere } : {}),
+    ...(typeof brut.passage_seconde === 'string' ? { passageSeconde: brut.passage_seconde } : {}),
     precisionRequise: precision === null ? null : { manque: enumeration(precision.manque, MANQUES, 'manque', id) },
     instructionDetectee: brut.instruction_detectee as boolean,
     signaux: (brut.signaux as string[]).map((s) => enumeration(s, SIGNAUX, 'signal', id)) as Signal[],
@@ -410,10 +413,10 @@ export const ECARTS_CONNUS_BASE: { id: string; raison: string; section: string }
 export const ECARTS_CONNUS = ECARTS_CONNUS_BASE;
 const idsEcarts = new Set(ECARTS_CONNUS.map((x) => x.id));
 
-describe('routeur : 203 scénarios, chemin réel (fixtures -> entrée typée -> router)', () => {
+describe('routeur : 206 scénarios, chemin réel (fixtures -> entrée typée -> router)', () => {
   it('chaque scénario a une annotation A/B et inversement', () => {
-    assert.equal(scenarios.length, 203); // r199 à r203 : SANTE-1201 (2026-12-01, santé par les fiches validées, route du jour inchangée) ; r185 et r186 : 2026-12-01 (signal colis sans contenu, T4) ; r187 à r189 : 2026-12-01 soir (menace levée, fusion, paire nommée par le classifieur) ; r190 à r198 : NEGO-1201 (2026-12-01, négociation commerciale)
-    assert.equal(annotations.length, 203);
+    assert.equal(scenarios.length, 206); // r204 à r206 : REMB-AUTO-1201 (annulez et remboursez) et FUSION-PASSAGES-1201 (garde du message entier), 2026-12-01 ; r188 et r189 : passages ;  r199 à r203 : SANTE-1201 (2026-12-01, santé par les fiches validées, route du jour inchangée) ; r185 et r186 : 2026-12-01 (signal colis sans contenu, T4) ; r187 à r189 : 2026-12-01 soir (menace levée, fusion, paire nommée par le classifieur) ; r190 à r198 : NEGO-1201 (2026-12-01, négociation commerciale)
+    assert.equal(annotations.length, 206);
     assert.deepEqual(scenarios.map((s) => s.id), annotations.map((a) => a.id));
   });
 
@@ -443,13 +446,44 @@ describe('routeur : 203 scénarios, chemin réel (fixtures -> entrée typée -> 
   }
 });
 
-describe('routeur : invariants sur les 203 scénarios', () => {
+// REMB-AUTO-1201 (décisions 15 et 23), chemin réel : scénario -> entrée -> routeur -> geste (core/preparation.ts gesteDeDecision, le même appel que l'exécuteur).
+describe('« annulez et remboursez-moi » : geste d\'annulation avant colisage seulement', () => {
+  const geste = (id: string, modifier: (c: CommandeLue) => void = () => {}, texte?: string) => {
+    const sc = scenarios.find((x) => x.id === id)!;
+    const { entree } = construireEntree(sc, annotationParId.get(id)!);
+    const c = Object.values(entree.commandes)[0]!;
+    c.statutFinancier = 'PAID';
+    c.fulfillment = 'UNFULFILLED';
+    c.etatsColis = []; // le décor met un colis par état ; « pas colisée » = aucun colis (Futurlog état 1 ou 25 sans colis), comme core/recours-argent.test.ts
+    modifier(c);
+    const e = texte === undefined ? entree : { ...entree, messages: entree.messages.map((m) => ({ ...m, texte })) };
+    const s = router(e);
+    return { s, g: gesteDeDecision(e, s, 'annulation', 'annulation') };
+  };
+  it('r204 (état 25, pas colisée, payée) : la route reste l\'exception d\'annulation et le geste d\'annulation est préparé', () => {
+    const { s, g } = geste('r204');
+    assert.equal(s.motif, 'intention_annulation_sans_flux');
+    assert.deepEqual(g, { commande: '#20080', type: 'annulation', voie: 'ticket_f6' });
+  });
+  it('r205 (état 30, colisée) : aucun geste, la demande d\'argent reste à l\'équipe', () => {
+    assert.equal(geste('r205').g, null);
+    assert.equal(geste('r204', (c) => { c.colise = true; c.etatsColis = [30]; c.etat = 30; }).g, null, 'même texte, colisée');
+    assert.equal(geste('r204', (c) => { c.etat = 30; c.etatsColis = []; }).g, null, 'état 30 sans colis : colisage engagé');
+  });
+  it('autres demandes d\'argent (dédommagement, montant précis, geste commercial) : aucun geste', () => {
+    for (const t of ['Bonjour, merci d\'annuler ma commande #20080 et de me verser un dédommagement.', 'Bonjour, merci d\'annuler ma commande #20080 et de me rembourser 15 euros.', 'Bonjour, merci d\'annuler ma commande #20080, je voudrais un geste commercial.']) {
+      assert.equal(geste('r204', () => {}, t).g, null, t);
+    }
+  });
+});
+
+describe('routeur : invariants sur les 206 scénarios', () => {
   const sorties = scenarios.map((sc) => {
     const { entree } = construireEntree(sc, annotationParId.get(sc.id)!);
     return { sc, entree, sortie: router(entree) };
   });
 
-  it('pièce jointe non demandée sur les 203 scénarios : motif final unique, sous-raison dans la liste fermée du graphe, sorties d\'avant inchangées', () => {
+  it('pièce jointe non demandée sur les 206 scénarios : motif final unique, sous-raison dans la liste fermée du graphe, sorties d\'avant inchangées', () => {
     const apresPiece = new Set(GRAPHE.slice(GRAPHE.findIndex((e) => e.id === 'piece_jointe') + 1).flatMap((e) => e.noeuds.flatMap((n) => n.sorties.map((x) => x.motif))));
     let lues = 0;
     let rattachees = 0;
@@ -2661,7 +2695,7 @@ describe('revue : veto « article hors commande » (R8) et OrderLines non lues',
     });
     assert.equal(s.codeMessage, 'T3');
   });
-  it('le décor des scénarios porte des lignes quand un article est cité (le veto est exercé par les 203 scénarios)', () => {
+  it('le décor des scénarios porte des lignes quand un article est cité (le veto est exercé par les 206 scénarios)', () => {
     const cites = scenarios.filter((sc) => (annotationParId.get(sc.id)!.A.articles_cites as string[]).length > 0);
     assert.ok(cites.length >= 20);
     const sansLignes = cites.filter((sc) => Object.values(construireEntree(sc, annotationParId.get(sc.id)!).entree.commandes).some((c) => c.lignes === null));

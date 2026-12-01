@@ -11,7 +11,8 @@ import { plier } from './route/texte.ts';
 import { STATUTS_PAYES } from './route/statuts-financiers.ts';
 import { porteReponseGeste } from './gestes.ts';
 import type { MotifPorte, ReglagesPorte } from './gestes.ts';
-import type { PerimetreRemboursement, PositionGeste } from './gestes-positions.ts';
+import { SANS_PLAFOND } from './gestes-positions.ts';
+import type { PerimetreRemboursement, PlafondRemboursement, PositionGeste } from './gestes-positions.ts';
 
 // Règles de montant du registre (liste fermée, e-mail 19) ; `sans_regle` : demande lue, aucune règle applicable (« Un colis bloqué sans motif lu donne
 // une fiche sans règle », modèle REMBOURSEMENT_DEMANDE_TRANSMISE).
@@ -313,7 +314,7 @@ export interface EntreeRemboursement {
     // montantPropose, la même règle qu'à la création de la fiche) ; absent ou différent du montant de la fiche : la commande a changé, rien.
     montantRecalculeCentimes?: number | null;
   };
-  plafonds: { parRemboursementCentimes: number | null; parJourCentimes: number | null };
+  plafonds: { parRemboursementCentimes: PlafondRemboursement; parJourCentimes: PlafondRemboursement };
   sommeDuJourCentimes: number; // faites par le service + en cours + ambiguës (correction 13)
 }
 export type RefusRemboursement =
@@ -377,12 +378,14 @@ export function ficheDansLePerimetre(p: PerimetreRemboursement, f: { gesteId: nu
 // déborde, passager (demain, elle repart de zéro). Lu par l'exécuteur (jobs/actions.ts rembourserUne) et par la fiche (lib/gestes-ecran.ts).
 export type RefusPlafond = 'plafond_vide' | 'plafond_depasse' | 'plafond_atteint';
 export const REFUS_PLAFOND_DURABLES: ReadonlySet<RefusRemboursement> = new Set<RefusRemboursement>(['plafond_vide', 'plafond_depasse']);
+// `sans_plafond` (décision de Simon du 2026-12-01, points 15 et 23 ; valeur posée par l'administration seule) : ce côté ne limite rien ; l'autre côté, vide
+// ou nombre, garde son sens. Un côté vide reste `plafond_vide`, même quand l'autre est sans plafond.
 export function plafondRemboursement(
-  montant: number, p: { parRemboursementCentimes: number | null; parJourCentimes: number | null }, sommeDuJourCentimes: number,
+  montant: number, p: { parRemboursementCentimes: PlafondRemboursement; parJourCentimes: PlafondRemboursement }, sommeDuJourCentimes: number,
 ): RefusPlafond | null {
   if (p.parRemboursementCentimes === null || p.parJourCentimes === null) return 'plafond_vide';
-  if (montant > p.parRemboursementCentimes || montant > p.parJourCentimes) return 'plafond_depasse';
-  if (sommeDuJourCentimes + montant > p.parJourCentimes) return 'plafond_atteint';
+  if ((p.parRemboursementCentimes !== SANS_PLAFOND && montant > p.parRemboursementCentimes) || (p.parJourCentimes !== SANS_PLAFOND && montant > p.parJourCentimes)) return 'plafond_depasse';
+  if (p.parJourCentimes !== SANS_PLAFOND && sommeDuJourCentimes + montant > p.parJourCentimes) return 'plafond_atteint';
   return null;
 }
 

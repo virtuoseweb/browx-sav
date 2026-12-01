@@ -14,7 +14,7 @@ import {
   ETAT_SUJET_EQUIPE, FAIT_REGLAGE_AUTRE, FAIT_REGLAGE_EQUIPE, INCHANGE_REGLAGE, MODELE_EQUIPE, PHRASES as PHRASES_EQUIPE, REGLAGES_EQUIPE,
 } from '../../../lib/vocabulaire-equipe.ts';
 import { dollars } from '../../../lib/vocabulaire-couts.ts';
-import { CLES_PLAFONDS_BASE } from '../../../../core/gestes-positions.ts';
+import { CLES_PLAFONDS_BASE, CLES_PLAFONDS_REMBOURSEMENT, SANS_PLAFOND } from '../../../../core/gestes-positions.ts';
 import type { PerimetreRemboursement } from '../../../../core/gestes-positions.ts';
 import { euros } from '../../../../core/remboursement.ts';
 import { sensDuChangement } from '../../../../store/reglages.ts';
@@ -247,6 +247,7 @@ function ArretActions({ e, c }: { e: Entree; c: Contexte }) {
 const PAS_FIXEE = 'Pas encore fixée';
 function valeurLue(e: Entree, v: string): string {
   if (v === 'aucun') return PAS_FIXEE;
+  if (v === SANS_PLAFOND) return 'Sans plafond';
   if (argent(e.cle)) return euros(Number(v));
   if (DELAIS_JOURS.includes(e.cle)) return REGLAGES_EQUIPE.relanceJours(Number(v));
   const u = typeof e.unite === 'string' ? e.unite : e.unite?.[Number(v) > 1 ? 1 : 0];
@@ -262,7 +263,8 @@ function Nombre({ e, c }: { e: Entree; c: Contexte }) {
   // Phrases d'effet du code (phrasesPlafond) pour les plafonds et les limites de la réponse tirée de la base ; les autres, de l'inventaire. Aucun repli
   // générique : une limite sans phrase n'en affiche pas. « Au-delà » seulement quand une valeur est fixée.
   const ph = plafond || CLES_PLAFONDS_BASE.includes(e.cle) ? phrasesPlafond(e.cle) : null;
-  const duCode = v === null ? undefined : v === 'aucun' ? ph?.sans : ph?.avec;
+  const duCode = v === null ? undefined : v === 'aucun' ? ph?.sans : v === SANS_PLAFOND ? ph?.sansLimite : ph?.avec;
+  const sansPlafondPossible = plafond && CLES_PLAFONDS_REMBOURSEMENT.includes(e.cle) && c.role === 'admin';
   const phrase = (duCode !== undefined && duCode !== '' ? duCode : undefined) ?? (e.cle === 'relance_delai_jours_ouvres' ? REGLAGES_EQUIPE.relancePhrase
     : v === null ? undefined : e.phrases?.[v] ?? e.phrases?.['*']);
   const relance = DELAIS_JOURS.includes(e.cle);
@@ -281,13 +283,18 @@ function Nombre({ e, c }: { e: Entree; c: Contexte }) {
       controle={peutChanger ? (
         <div className="rg-gestes">
           <ChampValeur ancre={e.ancre} libelle={argent(e.cle) ? 'Montant en euros' : relance ? REGLAGES_EQUIPE.relanceChamp : baisse !== null ? 'Nouvelle limite, plus basse' : 'Nombre'} bornes={b}
-            actuelle={v === 'aucun' ? null : baisse !== null ? String(baisse.max) : v} effet={baisse !== null ? EFFET_BAISSE : ph?.fixer ?? 'Le nouveau nombre s’applique dès la tournée suivante.'}
-            protege={plafond} euros={euroBornes} action={c.action} bouton={baisse !== null ? 'Baisser' : plafond && v === 'aucun' ? 'Fixer' : 'Changer'} />
+            actuelle={v === 'aucun' || v === SANS_PLAFOND ? null : baisse !== null ? String(baisse.max) : v} effet={baisse !== null ? EFFET_BAISSE : ph?.fixer ?? 'Le nouveau nombre s’applique dès la tournée suivante.'}
+            protege={plafond} euros={euroBornes} action={c.action} bouton={baisse !== null ? 'Baisser' : plafond && (v === 'aucun' || v === SANS_PLAFOND) ? 'Fixer' : 'Changer'} />
           {plafond && c.role === 'admin' && v !== 'aucun' && v !== null && <a className="rg-lien" href={`#${idPanneau(e.ancre, 'aucun')}`}>Retirer la limite</a>}
+          {sansPlafondPossible && v !== SANS_PLAFOND && v !== null && <a className="rg-lien" href={`#${idPanneau(e.ancre, SANS_PLAFOND)}`}>Mettre sans plafond</a>}
         </div>
       ) : null}
-      panneaux={plafond && c.role === 'admin' && v !== 'aucun' && v !== null
-        ? <Panneau ancre={e.ancre} valeur="aucun" effet={ph!.retirer} oui="Oui, retirer la limite" action={c.action} protege /> : null}>
+      panneaux={<>
+        {plafond && c.role === 'admin' && v !== 'aucun' && v !== null
+          ? <Panneau ancre={e.ancre} valeur="aucun" effet={ph!.retirer} oui="Oui, retirer la limite" action={c.action} protege /> : null}
+        {sansPlafondPossible && v !== SANS_PLAFOND && v !== null
+          ? <Panneau ancre={e.ancre} valeur={SANS_PLAFOND} effet={ph!.mettreSansLimite!} oui="Oui, mettre sans plafond" action={c.action} protege /> : null}
+      </>}>
       {phrase !== undefined && <p className="marge-nulle secondaire">{typo(phrase)}</p>}
       {volume !== null && <p className="marge-nulle rg-usage">{volume}</p>}
     </Rangee>

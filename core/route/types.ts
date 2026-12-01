@@ -161,6 +161,10 @@ export interface SortieClassifieur {
   mixed: boolean;
   // Intention de la SECONDE demande quand `mixed` est vrai (core/classifieurs.ts, facultatif : absent = null, annotations d'avant). Lue par la seule fusion.
   intentionSeconde?: Intention | null;
+  // Passages des DEUX demandes quand `mixed` est vrai (core/classifieurs.ts, facultatifs : absents = null, annotations d'avant) : extraits exacts du message, mêmes règles
+  // que `passages`. Lus par la seule fusion (core/route.ts fusionDeDeuxDemandes) : chaque demande est lue sur son passage ; absents ou en désaccord : le texte entier.
+  passagePremiere?: string | null;
+  passageSeconde?: string | null;
   precisionRequise: { manque: Manque } | null;
   instructionDetectee: boolean;
   signaux: Signal[];
@@ -374,6 +378,10 @@ export interface AutreCommande {
 }
 
 export interface Entree {
+  // Passage d'UNE demande d'un message à deux demandes (décision de Simon du 2026-12-01, point 21) : posé par la seule fusion (core/route.ts fusionDeDeuxDemandes) pour
+  // router chaque demande sur son extrait ; le routeur le lit à la place du texte pour les lexiques, vetos et familles. N° de commande, identité, langue, dates et
+  // faits de la commande restent ceux du message entier. Jamais posé par un appelant.
+  passageLu?: string;
   contexte: Contexte;
   canal: Canal;
   categorie: string | null; // libellé exact de la catégorie du formulaire, sinon null

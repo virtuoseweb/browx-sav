@@ -119,6 +119,17 @@ export function plafondActionDeValeur(cle: string, brute: string | null): number
   return n;
 }
 
+// « Sans plafond » (décision de Simon du 2026-12-01, points 15 et 23 : remboursement d'une commande pas encore colisée, aucun plafond) : valeur EXPLICITE,
+// acceptée seulement par les deux plafonds du remboursement automatique. Vide (absent) ou `aucun` reste « rien d'automatique » (plafond_vide) ; un nombre
+// garde son comportement. Jamais posée par le code (ni défaut, ni migration, ni semis) : l'administration la pose, avec le panneau et le journal.
+export const SANS_PLAFOND = 'sans_plafond' as const;
+export type PlafondRemboursement = number | null | typeof SANS_PLAFOND;
+export const CLES_PLAFONDS_REMBOURSEMENT: readonly string[] = ['remboursement_auto_max_centimes', 'remboursement_auto_max_jour_centimes'];
+export function plafondRemboursementDeValeur(cle: string, brute: string | null): PlafondRemboursement {
+  if (!CLES_PLAFONDS_REMBOURSEMENT.includes(cle)) throw new Error('plafond du remboursement : clé inconnue');
+  return brute === SANS_PLAFOND ? SANS_PLAFOND : plafondActionDeValeur(cle, brute);
+}
+
 // Disjoncteur des actions automatiques (correction 10) : `ouvert` arrête tout ce qui part seul (annulation, adresse, renvoi, remboursement) ; absent
 // ou `ferme` = fermé. Réglé comme les disjoncteurs des flux : l'ouvrir est permis à toute l'équipe, le refermer est réservé à l'administration avec la
 // case de vérification.

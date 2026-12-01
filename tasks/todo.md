@@ -1,5 +1,13 @@
 # Suivi · Brow.X SAV
 
+## Remboursement automatique et fusion par passages (REMB-AUTO-1201, FUSION-PASSAGES-1201, 2026-12-01, en ombre)
+
+- [ ] `REMB-AUTO-1201-REFERENCE` : régénérer `fixtures/routage/sorties-reference.json` (r204 à r206, r188 et r189 réécrits) et passer les compteurs des deux tests de parité (`core/route-parite-*.test.ts`) de 203 à 206 (Simon).
+- [ ] `REMB-AUTO-1201-PLAFONDS` : la valeur `sans_plafond` des deux plafonds de remboursement n'est posée nulle part (ni défaut, ni migration, ni semis) ; à régler par Simon dans Réglages (lien « Mettre sans plafond », administration). Vide reste coupé (`plafond_vide`).
+- [ ] `REMB-AUTO-1201-ETAT30` : « annulez et remboursez » à l'état 30 sans colis, ou colisée, reste à l'équipe ; à décider si le colisage engagé doit aussi passer.
+- [ ] `FUSION-PASSAGES-1201-TRACE` : le découpage retenu (passages) n'est pas tracé au diagnostic ; `core/recours.ts` (`relireLectures`) ignore les passages ; pas de second essai sur le texte entier quand un passage échoue ; l'urgence R9 d'une demande est lue sur son seul passage.
+- [ ] `FUSION-PASSAGES-1201-VALIDER` : mesurer avec les vrais classifieurs (`scripts/valider-flux.ts`) que A et B citent des passages exacts et s'accordent ; rien n'a été appelé ici (aucun appel modèle).
+
 ## Santé par les fiches validées (SANTE-1201, 2026-12-01, en ombre)
 
 - [ ] `SANTE-1201-REFERENCE` : régénérer `fixtures/routage/sorties-reference.json` (r199 à r203) et passer les compteurs des deux tests de parité de 198 à 203 (Simon).
@@ -200,7 +208,7 @@ Diagnostic de ref15 (104 fils non verts) : les 95 gabarits de la voie C n'ont qu
   - `OUVARG-AB-DIVERGENTS` : A et B en désaccord sur l'argent, ou A absent : aucun fait (`recours_sans_faits`), à l'équipe.
   - [x] `OUVARG-URGENCE-ANNULATION` (fait le 2026-11-23, en ombre, `recours-5`) : sous urgence R9, une annulation (`intention_annulation_sans_flux`, intention `annulation`, commande ni colisée ni avec un colis, sans santé) reçoit l'accusé T112 seul dans la liste du recours (`core/recours.ts urgenceRecours`, `CODES_SOUS_URGENCE`) ; la sortie garde `urgente` ; une action accompagnée d'un code rend ce code ; l'annulation « à confirmer » naît de l'exception du routeur (`TraceRecours.origine`, `core/preparation.ts sortieDuRouteurSeul`). Modification de commande, rétractation, message mêlé, santé : inchangés. Annulation et remboursement mêlés : T112 et la fiche « sans règle », sans geste d'annulation (`remboursement_mele`, ci-dessous). Tests : `core/recours-argent.test.ts` famille 3, `jobs/ombre-humain.test.ts` (« annulation avant expédition sous urgence R9 ») ; six mutants tués.
   - `OUVARG-T112-REEL` : T112 n'est jamais une route du jour. Le recours ne tourne qu'en ombre (`ParametresPassage.recours` posé par `jobs/ombre-humain.ts` seul, jamais par `main` ; `routeAujourdhui: 'exception'` en dur dans `deciderRecours`). En réel, l'annulation est déjà préparée « à confirmer » sur l'exception du routeur (`jobs/actions.ts` apresDecision) ; passer `geste_annulation` à `auto` l'exécuterait (sous `envoi_actif`, mode du passage `envoi`, `disjoncteur_gestes` fermé, plafond `gestes_max_par_jour` posé, preuve `preuve_ordercancel_sans_remboursement` ou clic), sans T112 avant. À construire : une voie réelle de l'accusé (réglage d'envoi du recours ou fiche T112 au routeur), décision de Simon, après mesure au rejeu (`OUVARG-REJEU`).
-  - `OUVARG-GESTE-ARGENT` : `core/gestes.ts remboursement_mele` non assoupli : une annulation avec remboursement écrit n'a pas de geste préparé.
+  - `OUVARG-GESTE-ARGENT` : assoupli le 2026-12-01 (REMB-AUTO-1201) pour la seule formulation fermée « annulez et remboursez-moi » avant colisage ; tout autre mot d'argent garde `remboursement_mele`.
   - `OUVARG-T1` : le veto remboursement de T1 reste fermé (hors décision).
   - `OUVARG-OUTREMER-BANQUE` : marqueurs remplacés le 2026-11-23 (outre-mer 25 €, délai bancaire indicatif 5 à 10 jours ouvrés) ; deux valeurs à confirmer par Brow.X au rendez-vous de livraison, modifiables dans l'application.
   - `OUVARG-REJEU` : mesurer T110 à T116 au rejeu ref1 avant toute ouverture d'envoi ; `FM-CATEGORIE-OMBRE` vaut aussi pour ce flux.

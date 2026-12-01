@@ -1797,6 +1797,33 @@ describe('exécuteur des gestes de H12 b (lot D) sur base jetable', { skip: URL_
     assert.equal(await modeDe(fiche), 'service_seul');
   });
 
+  it('« sans plafond » (décision du 2026-12-01, points 15 et 23) : les deux côtés sans plafond, le service rembourse seul même sous un jour déjà chargé ; un côté vide ou chiffré refuse comme avant', async () => {
+    const SANS = { remboursement_auto_max_centimes: 'sans_plafond', remboursement_auto_max_jour_centimes: 'sans_plafond', envoi_manuel_actif: 'non' };
+    // Un remboursement du service déjà fait aujourd'hui, très au-dessus de tout plafond chiffré : il ne retient rien sous « sans plafond ».
+    const dejaFait = async () => base.sql`insert into fiches_remboursement (dossier_id, commande, regle, simulee, montant_propose_centimes, total_paye_centimes, deja_rembourse_centimes, manques, etat,
+      faite_par_service, faite_le, cle_idempotence, rembourse_le) values (${dossierId}, '#15499', 'annulation_avant_expedition', false, 99999, 99999, 0, '[]'::jsonb, 'faite', true, ${HORLOGE.toISOString()},
+      gen_random_uuid(), ${HORLOGE.toISOString()})`;
+    const { fiche } = await ficheAutomatique(SANS);
+    await dejaFait();
+    assert.equal(await modeDe(fiche), 'service_seul', 'la fiche le dit : le service rembourse seul');
+    await quatrePassages();
+    assert.equal(appels.filter((a) => a === 'rembourser').length, 1, 'remboursé une fois, sans plafond');
+    assert.deepEqual((await detailsFiches()).sort(), ['faite:-', 'faite:-']);
+    assert.deepEqual(await exceptionsUrgentes(), []);
+    // Contre-épreuves, mêmes faits : « aucun » (retiré) et vide refusent encore ; un côté chiffré trop bas refuse encore.
+    for (const [nom, plafonds, code] of [
+      ['unité retirée, jour sans plafond', { ...SANS, remboursement_auto_max_centimes: 'aucun' }, 'plafond_vide'],
+      ['jour retiré, unité sans plafond', { ...SANS, remboursement_auto_max_jour_centimes: 'aucun' }, 'plafond_vide'],
+      ['unité chiffrée trop basse, jour sans plafond', { ...SANS, remboursement_auto_max_centimes: '2999' }, 'plafond_depasse'],
+      ['jour chiffré trop bas, unité sans plafond', { ...SANS, remboursement_auto_max_jour_centimes: '2999' }, 'plafond_depasse'],
+    ] as const) {
+      await ficheAutomatique(plafonds);
+      await quatrePassages();
+      assert.equal(appels.filter((a) => a === 'rembourser').length, 0, nom);
+      assert.deepEqual(await detailsFiches(), [`a_valider:a_la_main_${code}`], nom);
+    }
+  });
+
   it('vérification de H13 (constat 2) : automatique, envois depuis l’application coupés, « Je valide » : la porte automatique reste ouverte, le service rembourse une fois', async () => {
     const { fiche } = await ficheAutomatique({ envoi_manuel_actif: 'non' });
     assert.equal(await modeDe(fiche), 'service_seul');

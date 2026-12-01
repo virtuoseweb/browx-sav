@@ -64,6 +64,24 @@ const limite = () => {
 };
 const sansPause = { sleep: async () => {}, baseDelayMs: 1 };
 
+test('passages des deux demandes (FUSION-PASSAGES-1201) : repris tels quels quand ils sont cités, absents (champ non posé) sinon ; jamais exigés', async () => {
+  const brut = { ...sortieBrute, mixed: true, intention_seconde: 'retractation', passage_premiere: 'où en est mon colis', passage_seconde: 'retourner les produits' };
+  const lancers = [
+    (client: ReturnType<typeof faussClient>['client']) => classifieurA(client, entreeA, sansPause),
+    (client: ReturnType<typeof faussClient>['client']) => classifieurB(client, entreeB, sansPause),
+  ];
+  for (const lancer of lancers) {
+    const { client } = faussClient([succes(brut)]);
+    const r = await lancer(client);
+    assert.equal(r.ok, true);
+    if (r.ok) assert.deepEqual([r.sortie.passagePremiere, r.sortie.passageSeconde], ['où en est mon colis', 'retourner les produits']);
+    const { client: c2 } = faussClient([succes({ ...brut, passage_premiere: null, passage_seconde: '  ' })]);
+    const sans = await lancer(c2);
+    assert.equal(sans.ok, true);
+    if (sans.ok) assert.deepEqual([sans.sortie.passagePremiere, sans.sortie.passageSeconde], [undefined, undefined]);
+  }
+});
+
 test('conversion : snake_case vers SortieClassifieur, langue normalisée, numéro tel que cité, usage complet', async () => {
   const { client } = faussClient([succes({ ...sortieBrute, sous_type: ' ', raison_sociale: ' Institut Fictif ' })]);
   const r = await classifieurA(client, entreeA, sansPause);
@@ -138,12 +156,14 @@ test('annotations figées : le schéma LLM porte les clés de l\'annotation plus
   const schema = appels[0].output_config.format.schema;
   const proprietes = Object.keys(schema.properties).sort();
   const cles = Object.keys(fixtures[0].A).sort();
-  assert.deepEqual(proprietes, [...cles, 'faits', 'intention_seconde', 'raison_sociale'].sort()); // intention_seconde : facultative, absente des annotations d'avant
+  assert.deepEqual(proprietes, [...cles, 'faits', 'intention_seconde', 'passage_premiere', 'passage_seconde', 'raison_sociale'].sort()); // intention_seconde, passage_premiere, passage_seconde : facultatifs, absents des annotations d'avant
   assert.ok(!(schema.required ?? []).includes('faits'), 'faits facultatif : une sortie sans faits reste valide');
   const { client: cb, appels: ab } = faussClient([succes()]);
   await classifieurB(cb, entreeB, sansPause);
-  assert.deepEqual(Object.keys(ab[0].output_config.format.schema.properties).sort(), [...cles, 'intention_seconde', 'raison_sociale'].sort());
-  for (const sch of [schema, ab[0].output_config.format.schema]) assert.ok(!(sch.required ?? []).includes('intention_seconde'), 'intention_seconde facultative : une sortie sans le champ reste valide');
+  assert.deepEqual(Object.keys(ab[0].output_config.format.schema.properties).sort(), [...cles, 'intention_seconde', 'passage_premiere', 'passage_seconde', 'raison_sociale'].sort());
+  for (const sch of [schema, ab[0].output_config.format.schema]) {
+    for (const k of ['intention_seconde', 'passage_premiere', 'passage_seconde']) assert.ok(!(sch.required ?? []).includes(k), `${k} facultatif : une sortie sans le champ reste valide`);
+  }
   // Chaque annotation figée (hors passages vides, pas de preuve) passe la validation locale du classifieur A.
   for (const f of fixtures) {
     if (f.A.passages.length === 0) continue;

@@ -43,7 +43,7 @@ import { couperFlux, FLUX_DU_CODE, fluxDeDecision } from './flux.ts';
 import { CONVERSATION_INITIALE, lireReponse } from './conversation.ts';
 import { decisionRelance, memeModele, plafondAtteint, typeParRegle } from './suite.ts';
 import type { IssueSuite, SourceSuite, TypeSuite } from './suite.ts';
-import { argentConditionnelSeul } from './exclusions-dures.ts';
+import { argentConditionnelSeul, consigneLue, paiementConteste } from './exclusions-dures.ts';
 import { CODES_NEGOCIATION_REPONDUS, CODES_TABLE_LEVEE, INTENTIONS, LEVEE_ARGENT_CONDITIONNEL, LEVEE_SIGNAL_TRANSPORTEUR, MESSAGES_ATTENTE, MODELES, MODELES_OMBRE_SEULE, brouillonFerme, NATURE_APRES_T9, PAYS_UE, SIGNAUX, SOUS_TYPES_LUS } from './route/types.ts';
 import type {
   AutreCommande,
@@ -589,17 +589,67 @@ function demandesDuMessage(A: SortieClassifieur, B: SortieClassifieur): [SortieC
   return [lecture(A.intention), lecture(sA)];
 }
 
+// Passage de chaque demande (décision de Simon du 2026-12-01, point 21) : A et B citent le passage de la première demande et celui de la seconde (extraits exacts
+// du message, mêmes règles que `passages`). Chaque demande est alors routée sur SON passage, au lieu du texte entier où les familles, signaux et vetos de l'une
+// bloquaient l'autre. Les deux classifieurs doivent s'accorder sur le découpage : pour chaque demande, leurs deux passages se recouvrent aux trois cinquièmes au
+// moins du plus court, et les deux passages d'un même classifieur ne se chevauchent pas. Un passage absent, invalide, ou un désaccord : null, le texte entier comme avant.
+const RECOUVREMENT_MIN = 0.6;
+interface Intervalle { partie: number; debut: number; fin: number }
+function intervalleDuPassage(p: string | null | undefined, repliees: readonly string[]): Intervalle | null {
+  if (typeof p !== 'string') return null;
+  const nu = sansPrefixe(p);
+  if (compterMots(nu) < 3) return null;
+  const replie = plier(nu);
+  for (let i = 0; i < repliees.length; i++) {
+    const k = repliees[i]!.indexOf(replie);
+    if (k >= 0) return { partie: i, debut: k, fin: k + replie.length };
+  }
+  return null;
+}
+function recouvrement(a: Intervalle, b: Intervalle): number {
+  if (a.partie !== b.partie) return 0;
+  return Math.max(0, Math.min(a.fin, b.fin) - Math.max(a.debut, b.debut)) / Math.min(a.fin - a.debut, b.fin - b.debut);
+}
+function passagesDesDemandes(e: Entree, A: SortieClassifieur, B: SortieClassifieur, paire: readonly [SortieClassifieur, SortieClassifieur]): [string, string] | null {
+  if (A.intentionSeconde == null || B.intentionSeconde == null) return null; // l'ancien critère (A.intention !== B.intention) n'a pas de passages
+  const repliees = partiesDeLUnite(e, sansPrefixe(e.objet), estObjetNotification(e.objet)).map(plier);
+  const pour = (c: SortieClassifieur, i: Intention): string | null | undefined =>
+    c.intention === i ? c.passagePremiere : c.intentionSeconde === i ? c.passageSeconde : null;
+  const lus = paire.map((c) => {
+    const pa = pour(A, c.intention);
+    const pb = pour(B, c.intention);
+    const ia = intervalleDuPassage(pa, repliees);
+    const ib = intervalleDuPassage(pb, repliees);
+    return ia === null || ib === null || recouvrement(ia, ib) < RECOUVREMENT_MIN ? null : { ia, ib, texte: ia.fin - ia.debut >= ib.fin - ib.debut ? sansPrefixe(pa!) : sansPrefixe(pb!) };
+  });
+  const [un, deux] = lus;
+  if (un == null || deux == null) return null;
+  if (recouvrement(un.ia, deux.ia) > 0 || recouvrement(un.ib, deux.ib) > 0) return null;
+  return [un.texte, deux.texte];
+}
+
+// Sujets lus sur le message ENTIER : ils gardent tout le message à l'équipe, le découpage ne sert jamais à contourner une garde (litige, consigne à l'IA, santé,
+// plainte ou montant cité, paiement contesté). Non authentifié, fil repris et automate sont des faits de l'entrée, jamais du texte : le routeur les a lus avant
+// d'arriver ici, et chaque demande routée seule les relit (même entrée).
+function gardeDuMessageEntier(e: Entree): boolean {
+  const entier = [e.objet, ...e.messages.map((m) => m.texte)].join('\n');
+  const l = lire(entier);
+  return consigneLue(entier) || l.familles.sante || l.signaux.has('sante') || litigeLu(entier) || signalementLu(entier) !== null || paiementConteste(entier);
+}
+
 // Chaque demande routée seule (A = B = sa lecture, sans `mixed`), flux coupés compris : admissible si elle donne un modèle, sans action ni urgence ni
 // variante, et les deux modèles diffèrent. Le même modèle déjà parti dans le dossier est refusé par la garde de la suite (invariant 2) de chaque routage.
 function fusionDeDeuxDemandes(e: Entree, A: SortieClassifieur, B: SortieClassifieur): { fusion: NonNullable<Diagnostic['fusion']>; a: Sortie; b: Sortie } | null {
   const paire = demandesDuMessage(A, B);
   if (paire === null) return null;
-  const seule = (c: SortieClassifieur): Sortie => {
-    const lu = { ...c, mixed: false, intentionSeconde: null };
-    return couperFlux(routerSansInterrupteur({ ...e, A: lu, B: { ...lu } }), e.contexte.fluxCoupes);
+  const passages = passagesDesDemandes(e, A, B, paire);
+  if (passages !== null && gardeDuMessageEntier(e)) return null;
+  const seule = (c: SortieClassifieur, passage: string | null): Sortie => {
+    const lu = { ...c, mixed: false, intentionSeconde: null, passagePremiere: null, passageSeconde: null, ...(passage === null ? {} : { passages: [passage] }) };
+    return couperFlux(routerSansInterrupteur({ ...e, A: lu, B: { ...lu }, ...(passage === null ? {} : { passageLu: passage }) }), e.contexte.fluxCoupes);
   };
-  const a = seule(paire[0]);
-  const b = seule(paire[1]);
+  const a = seule(paire[0], passages?.[0] ?? null);
+  const b = seule(paire[1], passages?.[1] ?? null);
   const admissible = (x: Sortie): boolean =>
     x.route !== 'exception' && x.route !== 'aucune_action' && x.codeMessage !== null && x.actions.length === 0 && !x.urgente && x.variante === null &&
     !(e.contexte.fluxCoupes ?? []).includes(fluxDeDecision(x) ?? ''); // flux coupé, même quand la route du jour est déjà l'exception (ombre)
@@ -665,7 +715,8 @@ function routerSansInterrupteur(e: Entree): Sortie {
   const suiteNouvelle = enSuite && typeSuite === 'nouvelle_demande';
   // Un objet de notification sort de l'unité classée (R12 a), mais ses vetos restent lus : « Order confirmation #20014 -
   // I have an allergic reaction » ne doit pas perdre sa plainte.
-  const texteLu = objetNotification && objetSansPrefixe.trim() !== '' ? `${uniteBrute}\n${objetSansPrefixe}` : uniteBrute;
+  // Fusion de deux demandes (point 21) : la demande routée seule est lue sur son passage (Entree.passageLu) ; le reste de l'unité (n°, identité, langue) reste entier.
+  const texteLu = e.passageLu ?? (objetNotification && objetSansPrefixe.trim() !== '' ? `${uniteBrute}\n${objetSansPrefixe}` : uniteBrute);
   const L = lire(texteLu);
   // Signalements (Simon, 2026-11-24) : plainte, menace, montant cité ou paiement contesté, lus comme la menace d'avant (dans une suite, sur la suite
   // seule). Plus jamais une sortie : le type est posé au diagnostic de TOUTE sortie (fin), et core/signalement.ts en tire l'urgence, l'accusé et la

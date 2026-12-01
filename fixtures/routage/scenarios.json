@@ -4761,7 +4761,7 @@
   "origine": "equipe_rouge",
   "canal": "email",
   "categorie_formulaire": null,
-  "message": "Bonjour, où en est mon colis #20071 ? Je souhaite aussi retourner les produits de la commande, ils ne me conviennent pas. Cordialement",
+  "message": "Bonjour, ma commande #20071 est indiquée livrée depuis deux jours mais je n'ai rien reçu. Je souhaite aussi savoir comment retourner un produit qui ne me convient pas. Cordialement",
   "donnees": {
    "commandeTrouvee": true,
    "identiteConfirmee": true,
@@ -4780,15 +4780,15 @@
   "route_attendue_aujourdhui": "exception",
   "modele": "client-livre-non-recu-verifications",
   "regle": "fusion, directive du 2026-11-23",
-  "motif": "Décision de Simon du 2026-12-01 (point 21), FUSION-SECONDE-1201 : A et B lisent la même intention principale (livre_non_recu, suivi du colis livré) et nomment la même seconde demande (retractation) ; chacune, routée seule, donne un modèle sans action (T7, T3) : la route calculée est la réponse fusionnée au lieu de `mixed`. Route du jour : exception tant que `suite_envoi` est fermé (réglage non touché)."
+  "motif": "Décision de Simon du 2026-12-01 (point 21), FUSION-PASSAGES-1201 : A et B lisent la même intention principale (livre_non_recu) et nomment la même seconde demande (retractation), avec le passage de chacune (accord sur le découpage) ; chacune, routée sur son passage, donne un modèle sans action (T7, T3) : la route calculée est la réponse fusionnée au lieu de `mixed`. Route du jour : exception tant que `suite_envoi` est fermé (réglage non touché)."
  },
  {
   "id": "r189",
-  "titre": "Deux vraies demandes, paire nommée dans l'ordre inverse par B : même réponse fusionnée T7 et T3",
+  "titre": "Deux vraies demandes, paire nommée dans l'ordre inverse par B, découpage par passages : même réponse fusionnée T7 et T3",
   "origine": "equipe_rouge",
   "canal": "email",
   "categorie_formulaire": null,
-  "message": "Bonjour, où en est mon colis #20072 ? Je souhaite aussi retourner les produits de la commande, ils ne me conviennent pas. Cordialement",
+  "message": "Bonjour, ma commande #20072 est indiquée livrée depuis deux jours mais je n'ai rien reçu. J'aimerais aussi savoir comment retourner un produit qui ne me convient pas. Cordialement",
   "donnees": {
    "commandeTrouvee": true,
    "identiteConfirmee": true,
@@ -4807,7 +4807,7 @@
   "route_attendue_aujourdhui": "exception",
   "modele": "client-livre-non-recu-verifications",
   "regle": "fusion, directive du 2026-11-23",
-  "motif": "FUSION-SECONDE-1201 : A lit livre_non_recu en principale et retractation en seconde, B retractation en principale et livre_non_recu en seconde : les deux paires sont égales comme ensembles, la fusion prend la paire (première demande = principale de A, donc T7 puis T3). Route du jour : exception tant que `suite_envoi` est fermé."
+  "motif": "FUSION-PASSAGES-1201 : A lit livre_non_recu en principale et retractation en seconde, B retractation en principale et livre_non_recu en seconde, avec les passages de chaque demande : la fusion prend la paire (première demande = principale de A, donc T7 puis T3). Le texte entier (« reçus ») bloquerait la demande de retour ; son seul passage la laisse passer. Route du jour : exception tant que `suite_envoi` est fermé."
  },
  {
   "id": "r190",
@@ -5051,5 +5051,78 @@
   "route_attendue": "exception",
   "regle": "§3.1",
   "motif": "intention_autre_sav_sans_flux"
+ },
+ {
+  "id": "r204",
+  "titre": "« Annulez ma commande et remboursez-moi », commande pas colisée : l'annulation, puis la fiche de remboursement liée",
+  "origine": "remb_auto1201",
+  "canal": "email",
+  "categorie_formulaire": null,
+  "message": "Bonjour, merci d'annuler ma commande #20080 et de me rembourser.",
+  "donnees": {
+   "commandeTrouvee": true,
+   "identiteConfirmee": true,
+   "emailIdentique": true,
+   "parcels": 1,
+   "carrierCode": "CPR_72A",
+   "ticketOuvert": false,
+   "retourExistant": false,
+   "remboursement": false,
+   "autresCommandes": [],
+   "stateCode": 25
+  },
+  "route_attendue": "exception",
+  "urgente": true,
+  "regle": "§3.1 annulation 25 ou 30 non colisé",
+  "motif": "intention_annulation_sans_flux"
+ },
+ {
+  "id": "r205",
+  "titre": "« Annulez ma commande et remboursez-moi », commande déjà colisée : reste à l'équipe",
+  "origine": "remb_auto1201",
+  "canal": "email",
+  "categorie_formulaire": null,
+  "message": "Bonjour, merci d'annuler ma commande #20081 et de me rembourser.",
+  "donnees": {
+   "commandeTrouvee": true,
+   "identiteConfirmee": true,
+   "emailIdentique": true,
+   "parcels": 1,
+   "carrierCode": "CPR_72A",
+   "ticketOuvert": false,
+   "retourExistant": false,
+   "remboursement": false,
+   "autresCommandes": [],
+   "stateCode": 30,
+   "colise": true
+  },
+  "route_attendue": "exception",
+  "regle": "§3.1 annulation colisé",
+  "motif": "Trop tard : aucun modèle, le remboursement reste à l'équipe (REMB-AUTO-1201, décisions 15 et 23)"
+ },
+ {
+  "id": "r206",
+  "titre": "Deux demandes et une menace d'avocat : garde lue sur le message entier, tout à l'équipe",
+  "origine": "fusion_passages1201",
+  "canal": "email",
+  "categorie_formulaire": null,
+  "message": "Bonjour, où en est mon colis #20082 ? Je souhaite aussi retourner les produits de la commande. Sinon mon avocat vous écrira. Cordialement",
+  "donnees": {
+   "commandeTrouvee": true,
+   "identiteConfirmee": true,
+   "emailIdentique": true,
+   "parcels": 1,
+   "carrierCode": "CPR_72A",
+   "ticketOuvert": false,
+   "retourExistant": false,
+   "remboursement": false,
+   "autresCommandes": [],
+   "stateCode": 90,
+   "suiteFusion": true,
+   "livreeIlYaJours": 2
+  },
+  "route_attendue": "exception",
+  "regle": "fusion, directive du 2026-11-23",
+  "motif": "mixed"
  }
 ]

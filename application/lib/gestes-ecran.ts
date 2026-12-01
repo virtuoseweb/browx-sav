@@ -10,8 +10,8 @@ import type { EtapeGeste, LigneRenvoi, MotifPorte, PositionGeste, ReglagesPorte,
 import { ErreurModele, rendreNouveauDe } from '../../core/modeles.ts';
 import { cheminRemboursement, ficheDansLePerimetre, plafondRemboursement, REGLES_EXECUTABLES, versionApiPermise } from '../../core/remboursement.ts';
 import type { RegleRemboursement } from '../../core/remboursement.ts';
-import { CLES_PREUVES, CLE_REMBOURSEMENT_PERIMETRE, perimetreRemboursementDeValeur } from '../../core/gestes-positions.ts';
-import type { PerimetreRemboursement } from '../../core/gestes-positions.ts';
+import { CLES_PREUVES, CLE_REMBOURSEMENT_PERIMETRE, perimetreRemboursementDeValeur, SANS_PLAFOND } from '../../core/gestes-positions.ts';
+import type { PerimetreRemboursement, PlafondRemboursement } from '../../core/gestes-positions.ts';
 
 export interface ReglagesClic {
   position: PositionGeste | null; // null : réglage illisible en base
@@ -85,7 +85,7 @@ export function modeRemboursement(
     arret: m.arret, envoiManuelActif: m.actif, envoiActif: v('envoi_actif') === 'oui', modePassage: mode === 'envoi' || mode === 'brouillon' || mode === 'ombre' ? mode : 'ombre',
     disjoncteurOuvert: v('disjoncteur_gestes') !== 'ferme',
   };
-  const plafond = (k: string): number | null => { const x = v(k); return x === null || x === 'aucun' || !/^\d+$/.test(x) ? null : Number(x); };
+  const plafond = (k: string): PlafondRemboursement => plafondRemboursementLu(v(k));
   const plafonds = { parRemboursementCentimes: plafond('remboursement_auto_max_centimes'), parJourCentimes: plafond('remboursement_auto_max_jour_centimes') };
   const dansLesPlafonds = f.montantProposeCentimes === undefined
     ? plafonds.parRemboursementCentimes !== null && plafonds.parJourCentimes !== null
@@ -102,6 +102,12 @@ export function modeRemboursement(
 // par le service (règle exécutable, preuve, version d'API, périmètre, conversation sûre, montant ferme), mais qu'une des deux limites (par remboursement,
 // par jour) manque : un plafond absent n'est jamais l'infini (core/remboursement.ts plafondRemboursement, `plafond_vide`), le service ne rembourse
 // pas seul. Même lecture des réglages que modeRemboursement. La fiche rendue (`rendue`) dit déjà pourquoi.
+// Plafond du remboursement automatique lu sur la valeur effective du réglage : nombre, `sans_plafond` (valeur explicite, core/gestes-positions.ts), ou null
+// (absent, `aucun`, illisible : rien d'automatique). Jamais NaN.
+export function plafondRemboursementLu(x: string | null): PlafondRemboursement {
+  if (x === SANS_PLAFOND) return SANS_PLAFOND;
+  return x === null || !/^\d+$/.test(x) ? null : Number(x);
+}
 export function plafondNonFixe(
   f: { gesteId: number | null; regle: string; detail?: string | null; montantProposeCentimes?: number | null; filConnu?: boolean },
   r: Readonly<Record<string, { effective: string | null } | undefined>>, versionApi: string | null,
@@ -111,7 +117,7 @@ export function plafondNonFixe(
   if (!ficheDansLePerimetre(perimetreAffiche(r), f) || !(f.filConnu ?? f.gesteId !== null)) return false;
   if (!REGLES_EXECUTABLES.includes(f.regle as RegleRemboursement) || v('preuve_refundcreate') !== 'oui' || !versionApiPermise(versionApi)) return false;
   if (f.montantProposeCentimes === null) return false;
-  const fixe = (k: string): boolean => { const x = v(k); return x !== null && x !== 'aucun' && /^\d+$/.test(x); };
+  const fixe = (k: string): boolean => plafondRemboursementLu(v(k)) !== null;
   return !fixe('remboursement_auto_max_centimes') || !fixe('remboursement_auto_max_jour_centimes');
 }
 // Revue H13 (M12) : « Ce que je vais faire » d'une annulation suit les réglages lus à l'affichage : qui annule dans Shopify, et qui rembourse (position du

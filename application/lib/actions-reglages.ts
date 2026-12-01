@@ -10,9 +10,10 @@ import { effetReel, limitesRenvoiManquantes } from '../../core/gestes.ts';
 import type { ActionReglee, CodeEffet, EtatReglages, LimiteRenvoi, PositionGeste } from '../../core/gestes.ts';
 import {
   CLES_GESTES, CLES_PLAFONDS_BASE, CLES_PREUVES, CLE_CONSTAT_LU_FUTURLOG, CLE_DISJONCTEUR_GESTES, CLE_GESTE_REMBOURSEMENT, CLE_GESTE_REPONSE_BASE, CLE_REMBOURSEMENT_PERIMETRE, CLE_RENVOI_APRES_PERTE,
-  perimetreRemboursementDeValeur, plafondBaseDeValeur,
+  CLES_PLAFONDS_REMBOURSEMENT, perimetreRemboursementDeValeur, plafondBaseDeValeur, SANS_PLAFOND,
 } from '../../core/gestes-positions.ts';
-import type { PerimetreRemboursement } from '../../core/gestes-positions.ts';
+import type { PerimetreRemboursement, PlafondRemboursement } from '../../core/gestes-positions.ts';
+import { plafondRemboursementLu } from './gestes-ecran.ts';
 import { REGLES_EXECUTABLES, versionApiPermise } from '../../core/remboursement.ts';
 import type { ReglageAffiche } from '../../store/reglages.ts';
 
@@ -98,7 +99,7 @@ const ILLISIBLE = 'Un réglage est illisible en base : par prudence, rien ne par
 const PROPOSEE = '« Proposer une réponse » peut insérer une réponse tirée de ce que le service sait. Elle ne part que si une personne clique sur Envoyer.';
 
 // Phrases de l'équipe (vue de /reglages pour Myriam et Cindy) : le même code que l'effet, en mots de l'équipe.
-function phraseEquipe(action: ActionCarte, code: CodeCarte, phraseAdmin: string, plafond: number | null, aujourdhui: number, manquants?: readonly LimiteRenvoi[], large = false): string {
+function phraseEquipe(action: ActionCarte, code: CodeCarte, phraseAdmin: string, plafond: number | null, aujourdhui: number, manquants?: readonly LimiteRenvoi[], large = false, sansLimiteJour = false): string {
   const remb = action === 'remboursement';
   switch (code) {
     case 'illisible': return 'Je n’arrive pas à lire un réglage : par prudence, rien n’est fait.';
@@ -125,7 +126,7 @@ function phraseEquipe(action: ActionCarte, code: CodeCarte, phraseAdmin: string,
         : 'Automatique demandé, mais aucune limite par jour n’est fixée : les fiches attendent votre clic.';
     case 'auto_plafond_atteint': return action === 'reponse_base' ? 'Limite du jour atteinte : les questions suivantes reçoivent la réponse d’attente jusqu’à demain.'
       : 'Limite du jour atteinte : les suivantes attendent votre clic jusqu’à demain.';
-    case 'auto': return remb ? `Le service rembourse seul ${large ? 'quand le montant est sûr, même si l’annulation ne vient pas de lui' : 'les annulations qu’il a faites'}, dans une limite par jour (aujourd’hui : ${euros(aujourdhui)}).`
+    case 'auto': return remb ? `Le service rembourse seul ${large ? 'quand le montant est sûr, même si l’annulation ne vient pas de lui' : 'les annulations qu’il a faites'}, ${sansLimiteJour ? 'sans limite par jour' : 'dans une limite par jour'} (aujourd’hui : ${euros(aujourdhui)}).`
       : action === 'adresse' ? `Dès que vous saisissez la nouvelle adresse dans Shopify, le service demande seul le changement à Futurlog, ${plafond ?? 0} par jour au plus (aujourd’hui : ${aujourdhui}).`
         : action === 'renvoi' ? `Quand vous dites que Futurlog reconnaît l’erreur, le service crée seul le renvoi à la tournée suivante, ${plafond ?? 0} par jour au plus (aujourd’hui : ${aujourdhui}) ; au-delà d’une limite, il attend votre clic.`
           : action === 'reponse_base' ? `Le service répond seul aux questions sur un produit, ${plafond ?? 0} par jour au plus (aujourd’hui : ${aujourdhui}) ; sinon, la réponse d’attente part comme avant.`
@@ -135,6 +136,8 @@ function phraseEquipe(action: ActionCarte, code: CodeCarte, phraseAdmin: string,
 }
 const euros = (c: number): string => `${Math.floor(c / 100)},${String(c % 100).padStart(2, '0')} €`;
 const plafondDe = (v: string | null | undefined): number | null => (v === undefined || v === null || v === 'aucun' ? null : Number(v));
+// Plafonds du remboursement : `sans_plafond` (valeur explicite de l'administration) se lit comme tel, jamais comme NaN (lib/gestes-ecran.ts plafondRemboursementLu).
+const plafondRembDe = (v: string | null | undefined): PlafondRemboursement => plafondRemboursementLu(v ?? null);
 // Périmètre lu comme l'exécuteur (jobs/actions.ts reglagesRemboursement) : illisible = défaut étroit, mais la carte le dit illisible.
 const perimetreLu = (v: string | null): PerimetreRemboursement | null => {
   try {
@@ -177,8 +180,8 @@ export function carteAction(action: ActionCarte, r: Readonly<Record<string, Regl
     envoiManuelActif: v('envoi_manuel_actif') === 'oui',
     modeCron: base ? plusBas(v('mode_cron')!, v('mode_question_produit')!) : v('mode_cron') as EtatReglages['modeCron'],
     disjoncteurOuvert: (base ? v('disjoncteur_question_produit') : v(CLE_DISJONCTEUR_GESTES)) === 'ouvert',
-    plafondJour: plafondDe(v(CLE_PLAFOND_JOUR[action])),
-    ...(remb ? { plafondUnite: plafondDe(v(CLE_PLAFOND_UNITE)), preuve: v(CLES_PREUVES.refundcreate) === 'oui', versionApiPermise: versionApiPermise(faits.versionApi?.valeur ?? null), perimetre: per } : {}),
+    plafondJour: remb ? plafondRembDe(v(CLE_PLAFOND_JOUR[action])) : plafondDe(v(CLE_PLAFOND_JOUR[action])),
+    ...(remb ? { plafondUnite: plafondRembDe(v(CLE_PLAFOND_UNITE)), preuve: v(CLES_PREUVES.refundcreate) === 'oui', versionApiPermise: versionApiPermise(faits.versionApi?.valeur ?? null), perimetre: per } : {}),
     ...(constatLuOuvert ? { constatLu: true } : {}),
     ...(renvoi ? { preuve: v(CLES_PREUVES.ordercreate) === 'oui', plafondsRenvoiComplets: CLES_PLAFONDS_RENVOI.every((k) => plafondDe(v(k)) !== null), plafondsRenvoiManquants: manquants } : {}),
     ...(base && pb !== null ? { plafondsBase: pb, plafondIa: faits.plafondIa ?? null, appelsBaseJour: faits.appelsBaseDuJour ?? 0 } : {}),
@@ -240,14 +243,14 @@ export function carteAction(action: ActionCarte, r: Readonly<Record<string, Regl
   const plafondEquipe = pb !== null && plafondJour !== null ? Math.min(plafondJour, pb.parJour) : plafondJour;
   return {
     action, cle, position, parDefaut: lu?.brute === null, effet,
-    effetEquipe: compteDouteux ? 'Automatique ; le compte du jour n’a pas pu être lu.' : phraseEquipe(action, effet.code, effet.phrase, plafondEquipe, aujourdhui, manquants, perimetre === 'fiches_a_montant') + constatLuEquipe,
+    effetEquipe: compteDouteux ? 'Automatique ; le compte du jour n’a pas pu être lu.' : phraseEquipe(action, effet.code, effet.phrase, plafondEquipe, aujourdhui, manquants, perimetre === 'fiches_a_montant', remb && v(CLE_PLAFOND_JOUR.remboursement) === SANS_PLAFOND) + constatLuEquipe,
     positionsOffertes: offertes, effetSiAuto, effetSiConfirme, complements, complementsEquipe, ...(carteperimetre === undefined ? {} : { perimetre: carteperimetre }),
   };
 }
 
 // Phrases de la rangée d'une limite (app/(app)/reglages/rangees.tsx Nombre) : la réponse tirée de la base n'a pas de fiche (revue de H13, fin) ; sans son
 // plafond propre à l'automatique, la réponse d'attente part comme avant.
-export function phrasesPlafond(cle: string): { sans: string; avec: string; fixer: string; retirer: string } {
+export function phrasesPlafond(cle: string): { sans: string; avec: string; fixer: string; retirer: string; sansLimite?: string; mettreSansLimite?: string } {
   // Limites de la réponse tirée de la base (toujours un nombre, jamais « aucune ») : par tournée, le compteur naît à chaque passage (jobs/actions.ts
   // compteurDeBase) ; par jour, toutes les rédactions du jour de Paris comptent (store/connaissance.ts appelsReponseBaseDuJour).
   if (cle === 'reponse_base_max_par_passage') {
@@ -276,8 +279,14 @@ export function phrasesPlafond(cle: string): { sans: string; avec: string; fixer
   const avec = cle === CLE_PLAFOND_UNITE ? 'Au-delà de ce montant, la fiche attend un clic.'
     : cle === CLES_PLAFONDS_RENVOI[1] ? 'Au-delà, le renvoi suivant pour la même cliente attend un clic ; le compte porte sur les 90 derniers jours.'
       : 'Au-delà, la fiche suivante attend un clic ; le compte repart à minuit, heure de Paris.';
+  const remboursement = CLES_PLAFONDS_REMBOURSEMENT.includes(cle);
   return {
     sans: 'Sans plafond, rien ne part seul : chaque fiche automatique attend un clic.',
+    // Valeur explicite « sans plafond » (décision de Simon du 2026-12-01, remboursement d'une commande pas encore colisée) : posée par l'administration seule.
+    ...(remboursement ? {
+      sansLimite: 'Aucune limite : le service rembourse seul, sans limite de montant, tant que les autres conditions sont réunies.',
+      mettreSansLimite: 'Le service rembourse seul sans aucune limite de montant (ni par remboursement ni par jour), dès que les autres conditions sont réunies : commande annulée par lui, pièces vérifiées, position automatique.',
+    } : {}),
     avec,
     fixer: 'Dans la limite de ce plafond, les actions en position automatique partent seules, sans clic de l’équipe.',
     retirer: 'Plus rien ne part seul pour cette action : chaque fiche automatique attendra un clic.',
