@@ -285,6 +285,11 @@ describe('jointure au ticket Futurlog (fonction pure, non branchée)', () => {
       { rang: 1, nom: 'piece-1.pdf', type: 'application/pdf' }, { rang: 2, nom: 'piece-2.jpg', type: 'image/jpeg' },
     ]);
   });
+  it('flux 3 : les deux attestations de T4 ne sont pas jointes au ticket (seules les photos le sont) et ne comptent pas dans les 3 pièces', () => {
+    assert.deepEqual(piecesPourTicket([lue(1, 'jpeg'), lue(2, 'pdf', 'attestation'), lue(3, 'pdf', 'attestation'), lue(4, 'png'), lue(5, 'jpeg')], 'flux_3'), [
+      { rang: 1, nom: 'piece-1.jpg', type: 'image/jpeg' }, { rang: 4, nom: 'piece-2.png', type: 'image/png' }, { rang: 5, nom: 'piece-3.jpg', type: 'image/jpeg' },
+    ]);
+  });
   it('plus de 3 pièces retenues : null (traitement humain, aucune fusion)', () => {
     assert.equal(piecesPourTicket([1, 2, 3, 4].map((i) => lue(i, 'jpeg')), 'flux_3'), null);
     assert.equal(piecesPourTicket([1, 2, 3].map((i) => lue(i, 'jpeg')), 'flux_3')?.length, 3);

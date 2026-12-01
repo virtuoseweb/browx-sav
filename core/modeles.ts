@@ -121,31 +121,33 @@ export type Variables = Record<string, string | null | undefined>;
 // fichier remplacé ou altéré n'est jamais joint.
 const EMPREINTES: Record<string, string> = {
   'attestation-non-detention-produits.pdf': '372d2f0f6bb0a8541470898bc0d4c53acd4526413856b9f2ebfc0c590674d80c',
-  'attestation-non-conformite-commande.pdf': '0c7cbd89dfdf8799384e71ddf96c88c65f09c679d8f65b472c9ac0a842865332',
+  'attestation-non-conformite-commande.pdf': '8f0cb7feba57bb848905bead3538b8502e0a9fd4b1679cdead499beee40ca145',
   'attestation-non-reception-dpd.pdf': 'fa3065b64b3459369f1b34d034ded8448b97cda5bb925abda2cea6afe0131481',
   'attestation-non-reception-generique.pdf': 'a202a554c47080918f4c24caabb79649e9c859c84f99246d86d24ec7d93df38e',
   'attestation-non-reception-gls.pdf': 'd986f1656b69dc83fd4b9005089f5580ed10743b7c8fd5a4267190d247eb9682',
 };
 
-// T4 (décision G5 de Simon, 2026-11-16, tranchée au lot 1) : l'« Attestation sur l'honneur de non détention des produits » que Brow.X a envoyée le
-// 2026-11-10 en réponse au point 3 (« Remplacer par le modèle en pièce jointe »), nommée par le texte de T4. Copie de
-// docs/sources/brow-x/attestation-non-detention-produits-2026-11-10.pdf dont seules les valeurs d'auteur (/Author et dc:creator du XMP, nom d'une
-// personne du prestataire) sont remplacées par des espaces de même longueur : contenu visible, taille et offsets inchangés. Écarts notés pour Brow.X
-// (docs/flux-erreur-produit.md §8) : texte de non-réception pour une erreur de produit, en-tête d'exemple pré-rempli. Ni le formulaire GLS (.docx, que
-// piece() ne sait pas joindre, et que Brow.X a remplacé) ni notre attestation de non-conformité (qui imprime « Modèle à valider par Brow.X »).
+// T4 joint DEUX attestations (réunion Brow.X du 2026-11-30, confirmé par Simon : « les deux ») : (1) l'« Attestation sur l'honneur de non détention des
+// produits » que Brow.X a envoyée le 2026-11-10 (décision G5, 2026-11-16), copie de docs/sources/brow-x/attestation-non-detention-produits-2026-11-10.pdf
+// dont seules les valeurs d'auteur (/Author et dc:creator du XMP) sont remplacées par des espaces de même longueur ; écarts notés pour Brow.X
+// (docs/flux-erreur-produit.md §8) ; (2) l'attestation de non-conformité de commande, prête sans mention « Modèle à valider ». Ni le formulaire GLS
+// (.docx, que piece() ne sait pas joindre, et que Brow.X a remplacé).
 export const ATTESTATION_T4 = 'attestation-non-detention-produits.pdf';
+export const ATTESTATION_T4_CONFORMITE = 'attestation-non-conformite-commande.pdf';
+export const ATTESTATIONS_T4: readonly string[] = [ATTESTATION_T4, ATTESTATION_T4_CONFORMITE];
 
 const piece = (nom: string, dossier: URL): PieceJointe => ({ nom, chemin: new URL(`pieces-jointes/${nom}`, dossier), type: 'application/pdf' });
 
-// Table de docs/flux-livre-non-recu.md §5. DPD (formulaire incomplet, point 16), Mondial Relay (pas d'e-mail B, point 10),
-// code inconnu ou absent, plusieurs colis : refus, jamais la générique.
+// Table de docs/flux-livre-non-recu.md §5 (réunion Brow.X du 2026-11-30) : GLS son formulaire, DPD le sien (confirmé), Mondial Relay et les autres
+// transporteurs connus l'attestation générique (« tous les transporteurs, exception GLS / DPD »). Plusieurs colis : permis seulement si `transporteur`
+// est le code commun à tous les colis (null sinon) ; que tous soient livrés est jugé par le routeur, qui seul voit les états. Code inconnu ou absent,
+// aucun colis : refus, jamais la générique.
 export function attestationLivreNonRecu(transporteur: string | null, colis: number, dossier: URL = DOSSIER_MODELES): PieceJointe {
-  if (colis !== 1) throw new ErreurModele('piece_refusee', ['colis_multiples']);
+  if (colis < 1) throw new ErreurModele('piece_refusee', ['colis_multiples']);
   const t = transporteur ?? '';
   if (/^(?:GLS_|GLD_)/.test(t)) return piece('attestation-non-reception-gls.pdf', dossier);
-  if (/^(?:DPD_|DPC_)/.test(t)) throw new ErreurModele('piece_refusee', ['attestation_dpd_incomplete']);
-  if (/^MRE/.test(t)) throw new ErreurModele('piece_refusee', ['livre_non_recu_mondial_relay']);
-  if (/^(?:CPR|UPS|CHR|COL|DHL)/.test(t)) return piece('attestation-non-reception-generique.pdf', dossier);
+  if (/^(?:DPD_|DPC_)/.test(t)) return piece('attestation-non-reception-dpd.pdf', dossier);
+  if (/^(?:MRE|CPR|UPS|CHR|COL|DHL)/.test(t)) return piece('attestation-non-reception-generique.pdf', dossier);
   throw new ErreurModele('piece_refusee', ['transporteur_inconnu']);
 }
 
@@ -258,7 +260,7 @@ export interface VariablesMessage {
   variante?: string | null; // T3 : 'sans_numero'
   transporteur?: string | null; // CarrierCode (T7)
   colis?: number; // nombre de colis de la commande (T7)
-  lien_suivi?: string | null; // T11, T12 : TrackingUrl de Futurlog validée par core/route/lien-suivi.ts, insérée telle quelle
+  lien_suivi?: string | null; // T11, T12 (obligatoire), T1, T2 (paragraphe ajouté si présent) : TrackingUrl de Futurlog validée par core/route/lien-suivi.ts, insérée telle quelle
 }
 
 export function rendreMessage(code: CodeMessage, v: VariablesMessage, dossier: URL = DOSSIER_MODELES): Rendu {
@@ -292,10 +294,23 @@ function rendreMessageInterne(code: CodeMessage, md: string, v: VariablesMessage
     gabarit = lignes.join('\n');
     vars.numero_commande = null;
   }
+  if ((code === 'T1' || code === 'T2') && !absente(v.lien_suivi)) {
+    // Lien de suivi (réunion Brow.X du 2026-11-30 : « se servir du lien tracking pour répondre avec précision ») : le paragraphe ajouté n'existe que si
+    // un lien conforme est donné (core/route/lien-suivi.ts, validé par l'appelant, puis par FORMATS.lien_suivi au remplissage) ; sans lien, le texte est
+    // celui d'avant, jamais un lien vide. La phrase vient du fichier du modèle (ligne « Avec un lien de suivi conforme… »), pas du code.
+    const ajout = /^Avec un lien de suivi conforme, paragraphe ajouté après celui qui commence par `([^`]+)` : `([^`]+)`$/m.exec(md);
+    if (ajout !== null) {
+      const lignes = gabarit.split('\n');
+      const i = lignes.findIndex((l) => l.startsWith(ajout[1]!));
+      if (i < 0 || lignes.filter((l) => l.startsWith(ajout[1]!)).length !== 1) throw new ErreurModele('modele_illisible', [fichier]);
+      lignes.splice(i + 1, 0, '', ajout[2]!);
+      gabarit = lignes.join('\n');
+    }
+  }
   const brut = objetDuModele(md);
   const [corps, objet = null] = remplir(brut === null ? [gabarit] : [gabarit, brut], vars, apercu);
   const pieces = code === 'T7' ? [attestationLivreNonRecu(v.transporteur ?? null, v.colis ?? 0, dossier)]
-    : code === 'T4' ? [piece(ATTESTATION_T4, dossier)] : [];
+    : code === 'T4' ? ATTESTATIONS_T4.map((n) => piece(n, dossier)) : [];
   return { code, fichier, empreinteModele: empreinteModele(md), objet, corps, pieces, ...aRenseignerDe(apercu, [gabarit, brut ?? '']) };
 }
 // T66 : interlocuteurs selon le ticket de la réclamation (templates/client-delai-reclamation.fr.md, section Variables).

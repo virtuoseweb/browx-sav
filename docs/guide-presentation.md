@@ -52,9 +52,9 @@ Pour chacun : la demande type, ce que le service lit, ce qu'il décide, ce qu'il
 
 **Flux 4 · Indiqué livré, non reçu**
 - Numéro absent : demande du numéro. Statut « livré » vérifié : vérifications à faire par la cliente et attestation du bon transporteur
-  (GLS, DPD, générique).
+  (GLS, DPD, générique pour tous les autres, Mondial Relay compris : décision de Brow.X du 30 novembre).
 - Pièces reçues : ticket Futurlog, suivi, puis proposition (réexpédition ou remboursement) après validation de Brow.X.
-- À l'équipe : Mondial Relay (décision de Brow.X du 10 novembre), DPD tant que le formulaire complet manque, plusieurs colis, refus du transporteur.
+- À l'équipe : transporteur inconnu ou plusieurs transporteurs, colis dont les états sont mêlés, refus du transporteur (Mondial Relay, DPD, plusieurs colis livrés d'un même transporteur et demande de remboursement suivent la procédure depuis le 30 novembre ; le remboursement reste validé par une personne).
 
 ### 4. Les garde-fous (3 minutes)
 

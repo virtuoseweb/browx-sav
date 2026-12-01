@@ -715,10 +715,10 @@ describe('exécution d\'un envoi dû', () => {
   it('C13 : le rendu refusé à l\'envoi (pièce, transporteur inconnu) annule sans rien envoyer', async () => {
     const w = monde();
     const l = await planifie(w, 'f1', 'T6');
-    Object.assign(l, { codeMessage: 'T7', transporteur: 'MRE_X', colis: 1, commande: '#15400', route: 'flux_4' }); // ligne dont le rendu devient impossible
+    Object.assign(l, { codeMessage: 'T7', transporteur: 'ENL_COL', colis: 1, commande: '#15400', route: 'flux_4' }); // ligne dont le rendu devient impossible
     await w.ecriture.executerDus();
     assert.deepEqual([l.statut, w.envoyes.length], ['annule', 0]);
-    assert.match(l.detail!, /^rendu:piece_refusee:livre_non_recu_mondial_relay$/);
+    assert.match(l.detail!, /^rendu:piece_refusee:transporteur_inconnu$/);
   });
 });
 
@@ -1370,7 +1370,7 @@ describe('issue non nominale : une exception du fil au moment même, jamais un s
     assert.equal(exceptionDe(perdu, e)?.motif, 'envoi_annule_message_introuvable');
     const rendu = monde();
     const f = await planifie(rendu, 'f', 'T6');
-    Object.assign(f, { codeMessage: 'T7', transporteur: 'MRE_X', colis: 1, commande: '#15400', route: 'flux_4' });
+    Object.assign(f, { codeMessage: 'T7', transporteur: 'ENL_COL', colis: 1, commande: '#15400', route: 'flux_4' });
     await rendu.ecriture.executerDus();
     assert.match(exceptionDe(rendu, f)?.motif ?? '', /^envoi_annule_rendu:piece_refusee/);
     // Aucune de ces exceptions n'a de n° ni d'adresse : l'exception n'alimente ni R4 ni R11 f.
@@ -3126,4 +3126,41 @@ describe('F2 et F3 après validation humaine : relecture complète, un seul tick
     await v.ecriture.reconcilier();
     assert.deepEqual(v.exceptions, [], 'la ligne T5 suit le ticket F2');
   });
+});
+
+// --- Réunion Brow.X du 2026-11-30 : T1 (colisée) et T2 (réclamation) donnent le lien de suivi quand il est conforme ---
+describe('T1 et T2 à l\'exécution : lien de suivi relu, paragraphe ajouté seulement s\'il est conforme', () => {
+  const PHRASE = `Vous pouvez suivre son évolution ici : ${LIEN_SUIVI}.`;
+  const COLIS_CONFORME = [{ numeroSuivi: 'SUIVI0001', url: LIEN_SUIVI, dateExpedition: null }];
+  const envoyee = async (code: 'T1' | 'T2', relu: Awaited<ReturnType<OutilsEcriture['suivi']>> | Error): Promise<{ w: Monde; l: LigneTest }> => {
+    const w = monde();
+    w.suivis.set(COMMANDE, relu as never);
+    const l = await planifie(w, 'f', code, { sortie: { diagnostic: diagnostic(COMMANDE) } });
+    await w.ecriture.executerDus();
+    return { w, l };
+  };
+  for (const code of ['T1', 'T2'] as const) {
+    it(`${code} : lien conforme relu, le paragraphe est dans le corps envoyé (rouge avant : aucune lecture du suivi pour ${code})`, async () => {
+      const { w, l } = await envoyee(code, { etats: [30, 30], colise: true, colis: COLIS_CONFORME });
+      assert.deepEqual([l.statut, l.detail, w.envoyes.length], ['envoye', null, 1]);
+      assert.ok(w.envoyes[0]!.texte.includes(PHRASE), 'phrase avec le lien');
+      assert.equal(w.envoyes[0]!.texte, corpsDe(code, { numero_commande: COMMANDE, lien_suivi: LIEN_SUIVI }));
+      assert.notEqual(w.envoyes[0]!.texte, corpsDe(code, { numero_commande: COMMANDE }));
+    });
+    for (const [nom, relu] of [
+      ['commande absente de Futurlog', null],
+      ['lien absent', { etats: [30, 30], colise: true, colis: [{ numeroSuivi: 'SUIVI0001', url: null, dateExpedition: null }] }],
+      ['lien d\'un hôte hors liste', { etats: [30, 30], colise: true, colis: [{ numeroSuivi: 'SUIVI0001', url: 'https://suivi.example/SUIVI0001', dateExpedition: null }] }],
+      ['lien sans le n° de suivi', { etats: [30, 30], colise: true, colis: [{ numeroSuivi: 'AUTRE', url: LIEN_SUIVI, dateExpedition: null }] }],
+      ['lecture du suivi en échec (hors accès refusé)', new Error('réseau')],
+    ] as const) {
+      it(`${code} : ${nom} : le message part comme avant, sans le paragraphe ni lien vide`, async () => {
+        const { w, l } = await envoyee(code, relu as never);
+        assert.deepEqual([l.statut, l.detail, w.envoyes.length], ['envoye', null, 1]);
+        assert.equal(w.envoyes[0]!.texte, corpsDe(code, { numero_commande: COMMANDE }));
+        assert.ok(!w.envoyes[0]!.texte.includes('Vous pouvez suivre'), 'aucune phrase de lien');
+        assert.ok(!/https?:\/\//.test(w.envoyes[0]!.texte), 'aucun lien');
+      });
+    }
+  }
 });

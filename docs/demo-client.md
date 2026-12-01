@@ -96,7 +96,7 @@ comprises). Ce sont les sources dont les spécifications du dépôt sont déjà 
 | 1. Où est mon colis | vidéos | `docs/flux-ou-est-mon-colis.md` §1 bis | seuil gardé à 2 jours ouvrés (1 colisé), confirmé par Simon le 2026-11-29 |
 | 2. Rétractation | e-mail du 19/10 | `docs/flux-retractation.md`, `templates/client-retractation-retour.fr.md` | aucun : texte, lien du portail et frais (5,99 €, 7,99 €, 25 €) repris |
 | 3. Erreur de produit | e-mail du 19/10 et attestation | `docs/flux-erreur-produit.md`, six modèles client, deux modèles Futurlog | attestation GLS remplacée par l'attestation de non-détention (Brow.X, 2026-11-10) |
-| 4. Livré non reçu | fiche du 20/10, annexes A, B, C | `docs/flux-livre-non-recu.md`, e-mails A, B, C, trois attestations | Mondial Relay (62 % des colis) sans e-mail B, passé à l'équipe (Brow.X, 2026-11-10) ; DPD en exception tant que le formulaire complet manque ; relance Futurlog du 4e jour ouvré retirée (H10 c) |
+| 4. Livré non reçu | fiche du 20/10, annexes A, B, C | `docs/flux-livre-non-recu.md`, e-mails A, B, C, trois attestations | Mondial Relay (62 % des colis) et DPD suivent la procédure depuis la réunion Brow.X du 2026-11-30 (générique, formulaire DPD confirmé), plusieurs colis livrés d'un même transporteur aussi ; relance Futurlog du 4e jour ouvré retirée (H10 c) |
 
 Tests rejoués le 2026-11-29 : fichiers touchant `flux_2` 1 244 sur 1 244, `flux_3` 1 603 sur 1 603, `flux_4` 1 475 sur 1 475 ; flux 1 : 608 sur 608.
 Reste : validation sur cas réels ou joués avec les vrais modèles (étape 2).
@@ -116,8 +116,10 @@ obtiennent la route attendue ; les 43 de route `flux_*` et les 4 de l'e-mail A (
 vers l'équipe : r176 (partenariat déclaré « Question sur un produit » : les modèles lisent hors périmètre, que la règle de T15 laisse à
 l'équipe, `core/route-t13-t15.test.ts` ; règle gardée, décision de Simon du 30 novembre). r143 (signature inconnue, vocabulaire fermé de T16) : scénario
 réaligné sur l'équipe le 30 novembre, sans nouvel appel aux modèles (la route obtenue, mesurée, ne change pas). r076 (« pas
-eu le paquet… rembourser svp ») : une demande de remboursement écrite sur un livré non reçu part à l'équipe depuis le 30 novembre
-(`livre_non_recu_remboursement_demande`). Passe du 29 novembre : r016 et r116 partaient à l'équipe au lieu de recevoir
+eu le paquet… rembourser svp ») n'est plus un écart : le matin du 30 novembre une demande de remboursement écrite sur un livré non reçu partait à l'équipe
+(`livre_non_recu_remboursement_demande`), puis Brow.X a tranché à la réunion du soir, « il suit la procédure » (T7) ; le scénario attend désormais le flux 4
+(annotation lue « livré non reçu », comme les modèles). r110 (deux colis livrés, un seul transporteur) suit aussi T7 depuis cette réunion. Les 45 scénarios
+de route `flux_*` du fichier de fixtures en comptent deux de plus que la passe du 30 novembre (43, mesurée avant) : non rejoués avec les modèles. Passe du 29 novembre : r016 et r116 partaient à l'équipe au lieu de recevoir
 T6, bloqués par deux signaux réservés à T7 (« vérifications déjà faites », « événement du transporteur ») ; corrigé le 30 novembre (`core/route.ts`,
 `core/route-flux4-gardes.test.ts`), T6 n'est plus bloqué que par ses signaux (`docs/routage.md` §5.3 T6).
 Le canvas (`/canvas`, espace Simon) lit ce fichier : chaque nœud est « vérifié », « vérifié, en écart » ou « non vérifié » (`application/lib/verification.ts`),
@@ -132,7 +134,7 @@ Deux défauts trouvés et corrigés avant ces passes (41 sur 43 au premier essai
 
 Écarts restants, tous vers l'équipe sauf un : r121 (flux 2, une passe sur trois en Haiku), r010 (flux 4, les deux passes en Sonnet). r076 (« pas eu le
 paquet… rembourser svp », commande livrée) : les modèles lisent « livré non reçu » et le service répond par la procédure du flux 4, alors que
-l'annotation attendait l'équipe ; à juger avec Simon. Limite : scénarios écrits à la main, pas des messages réels ; l'ombre de production
+l'annotation attendait l'équipe ; tranché ensuite par Brow.X le 30 novembre : la procédure du flux 4 est la bonne réponse. Limite : scénarios écrits à la main, pas des messages réels ; l'ombre de production
 reste la mesure sur le réel.
 
 ## 5. Ce que l'étape 2 attend de Simon

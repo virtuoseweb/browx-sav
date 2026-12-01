@@ -39,8 +39,6 @@ L’équipe Brow.X Professionnel ✨
 
 Envoyé tel que fourni (décision de Simon, 2026-10-29). La phrase « Nous revenons vers vous dès que nous avons du nouveau. » remplace « Nous vous tiendrons informée. » (Brow.X, 2026-11-10, point 6, D2). Le canal sécurisé reste l'e-mail (décision de Simon du 2026-11-06, confirmée par le point 4) : la note « bloquant » est levée.
 
-Actif après ombre pour les autres transporteurs connus.
+Actif après ombre pour tous les transporteurs connus (réunion Brow.X du 2026-11-30 : Mondial Relay avec l'attestation générique, « à utiliser pour tous les transporteurs, exception GLS / DPD » ; DPD avec son formulaire confirmé ; plusieurs colis tous livrés d'un même transporteur ; demande de remboursement écrite comprise).
 
-Exception humaine : colis Mondial Relay (`CarrierCode` MRE). Ce modèle n'y est pas envoyé : Brow.X ne veut pas de version point relais (point 10). Un ticket Futurlog doit ouvrir une réclamation auprès de Mondial Relay. Motif : `livre_non_recu_mondial_relay`. Ce cas reste exception humaine tant que le point 9 (date et signature du ticket F3) n'est pas tranché.
-
-T7 n'est pas envoyé non plus pour DPD (`DPD_*`, `DPC_*`) tant que Brow.X n'a pas envoyé le formulaire DPD complet (point 16) : exception `attestation_dpd_incomplete`.
+Historique, levé le 2026-11-30 : colis Mondial Relay (`CarrierCode` MRE) en exception humaine (motif `livre_non_recu_mondial_relay`, point 10) et DPD en exception (`attestation_dpd_incomplete`, point 16) ; ces deux motifs n'existent plus au routeur.

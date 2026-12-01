@@ -104,11 +104,24 @@ describe('modèles clients T1 à T9 (§5.1, C12)', () => {
       ['attestation-non-reception-generique.pdf']);
   });
 
-  it('T7 : DPD, Mondial Relay, code inconnu ou absent, plusieurs colis : aucune pièce, jamais la générique', () => {
+  it('T7 : DPD, Mondial Relay et plusieurs colis d\'un même transporteur suivent la procédure (réunion Brow.X du 2026-11-30)', () => {
+    const attendu: [string, number, string][] = [
+      ['DPD_CLA', 1, 'attestation-non-reception-dpd.pdf'], ['DPC_X', 1, 'attestation-non-reception-dpd.pdf'],
+      ['MRE_24R', 1, 'attestation-non-reception-generique.pdf'], ['MRE_24R', 3, 'attestation-non-reception-generique.pdf'],
+      ['GLS_DEU', 2, 'attestation-non-reception-gls.pdf'], ['UPS_STD', 2, 'attestation-non-reception-generique.pdf'],
+    ];
+    for (const [t, n, nom] of attendu) {
+      assert.equal(attestationLivreNonRecu(t, n).nom, nom, `${t} ${n}`);
+      assert.deepEqual(rendreMessage('T7', { numero_commande: '#15400', transporteur: t, colis: n }).pieces.map((p) => p.nom), [nom]);
+    }
+    // Les empreintes concordent : DPD (formulaire confirmé) et générique (Mondial Relay) se joignent sans pièce altérée.
+    for (const t of ['DPD_CLA', 'MRE_24R']) assert.ok(lirePiece(attestationLivreNonRecu(t, 1)).length > 1000, t);
+  });
+
+  it('T7 : code inconnu ou absent, aucun colis : aucune pièce, jamais la générique', () => {
     const cas: [string | null, number, string][] = [
-      ['DPD_CLA', 1, 'attestation_dpd_incomplete'], ['DPC_X', 1, 'attestation_dpd_incomplete'],
-      ['MRE_24R', 1, 'livre_non_recu_mondial_relay'], ['ENL_COL', 1, 'transporteur_inconnu'], [null, 1, 'transporteur_inconnu'],
-      ['GLS_DEU', 2, 'colis_multiples'], ['UPS_STD', 0, 'colis_multiples'],
+      ['ENL_COL', 1, 'transporteur_inconnu'], [null, 1, 'transporteur_inconnu'], [null, 2, 'transporteur_inconnu'], ['ENL_COL', 2, 'transporteur_inconnu'],
+      ['UPS_STD', 0, 'colis_multiples'],
     ];
     for (const [t, n, motif] of cas) {
       assert.throws(() => attestationLivreNonRecu(t, n), erreur('piece_refusee', [motif]), String(t));
@@ -117,10 +130,40 @@ describe('modèles clients T1 à T9 (§5.1, C12)', () => {
     assert.throws(() => rendreMessage('T7', { numero_commande: '#15400' }), erreur('piece_refusee', ['colis_multiples']));
   });
 
-  it('T4 : attestation de non-détention de Brow.X jointe (question 8 tranchée par G5, 2026-11-16)', () => {
+  it('T4 : les deux attestations jointes, non-détention puis non-conformité (réunion Brow.X du 2026-11-30)', () => {
     const r = rendreMessage('T4', { prenom: 'Camille', numero_commande: '#15400' });
     assert.equal(r.objet, 'Suivi de votre commande n°#15400');
-    assert.deepEqual(r.pieces.map((p) => [p.nom, p.type]), [['attestation-non-detention-produits.pdf', 'application/pdf']]);
+    assert.deepEqual(r.pieces.map((p) => [p.nom, p.type]), [
+      ['attestation-non-detention-produits.pdf', 'application/pdf'], ['attestation-non-conformite-commande.pdf', 'application/pdf'],
+    ]);
+    // Empreintes concordantes : lirePiece ne refuse ni l'une ni l'autre, et les deux fichiers diffèrent.
+    const [a, b] = r.pieces.map((p) => lirePiece(p));
+    assert.ok(a!.length > 1000 && b!.length > 1000);
+    assert.notDeepEqual(a, b);
+    assert.match(r.corps, /des deux attestations sur l'honneur/);
+    assert.match(r.corps, /non-détention des produits/);
+    assert.match(r.corps, /non-conformité de la commande/);
+  });
+
+  it('T1 et T2 : le paragraphe du lien de suivi n\'existe qu\'avec un lien (réunion Brow.X du 2026-11-30), placé après le bon paragraphe, sans date promise', () => {
+    const lien = 'https://www.chronopost.fr/tracking-no-cms/suivi-page?listeNumerosLT=SUIVI0001';
+    const phrase = `Vous pouvez suivre son évolution ici : ${lien}.`;
+    for (const [code, ancre] of [['T1', 'Votre commande a été colisée'], ['T2', 'De notre côté']] as const) {
+      const sans = rendreMessage(code, { prenom: 'Camille', numero_commande: '#15400' });
+      const avec = rendreMessage(code, { prenom: 'Camille', numero_commande: '#15400', lien_suivi: lien });
+      assert.ok(!sans.corps.includes('Vous pouvez suivre'), `${code} sans lien`);
+      assert.ok(!/https?:\/\//.test(sans.corps), `${code} sans lien : aucun lien`);
+      for (const vide of [null, '', '   ']) assert.equal(rendreMessage(code, { prenom: 'Camille', numero_commande: '#15400', lien_suivi: vide }).corps, sans.corps, `${code} lien vide`);
+      assert.ok(avec.corps.includes(phrase), `${code} avec lien`);
+      const paragraphes = avec.corps.split('\n\n');
+      const i = paragraphes.findIndex((p) => p.startsWith(ancre));
+      assert.equal(paragraphes[i + 1], phrase, `${code} : après « ${ancre} »`);
+      // Hors le paragraphe ajouté, le texte est celui d'avant, au caractère près.
+      assert.equal(avec.corps.replace(`\n\n${phrase}`, ''), sans.corps, code);
+      assert.doesNotMatch(avec.corps, /\b(demain|aujourd'hui sera|d'ici \d)/i);
+    }
+    // Un lien au format refusé par le rendu (espace, accolade) n'est jamais inséré.
+    assert.throws(() => rendreMessage('T1', { prenom: 'Camille', lien_suivi: 'https://www.chronopost.fr/a b' }), erreur('variable_invalide', ['lien_suivi']));
   });
 
   it('C13 : une pièce dont l\'empreinte diffère de la valeur enregistrée est refusée', () => {
@@ -316,7 +359,7 @@ describe('lot 1 : signature ✨ des modèles clients (G2)', () => {
 describe('lot 1 : pièce jointe de T4 (G5)', () => {
   it('T4 joint l\'attestation de non-détention de Brow.X, empreinte vérifiée, sans auteur dans les métadonnées', () => {
     const r = rendreMessage('T4', { prenom: 'Camille', numero_commande: '#10001' });
-    assert.deepEqual(r.pieces.map((p) => [p.nom, p.type]), [['attestation-non-detention-produits.pdf', 'application/pdf']]);
+    assert.deepEqual(r.pieces.map((p) => p.nom), ['attestation-non-detention-produits.pdf', 'attestation-non-conformite-commande.pdf']);
     const octets = lirePiece(r.pieces[0]!);
     const latin = octets.toString('latin1');
     // « Modèle à valider » (pied de notre attestation de non-conformité) n'est pas cherché dans les octets : le texte des PDF est compressé, la
@@ -327,6 +370,18 @@ describe('lot 1 : pièce jointe de T4 (G5)', () => {
     const createurs = [...latin.matchAll(/<dc:creator>\s*<rdf:Seq>\s*<rdf:li>([^<]*)<\/rdf:li>/g)].map((m) => m[1]!);
     assert.equal(createurs.length, 1, 'dc:creator présent (sinon vert creux)');
     assert.ok(createurs.every((a) => a.trim() === ''), 'créateur XMP vide');
+  });
+
+  it('seconde pièce de T4 altérée : refusée (piece_alteree)', () => {
+    const dossier = mkdtempSync(join(tmpdir(), 'modeles-'));
+    try {
+      cpSync(new URL('./', DOSSIER_MODELES), dossier, { recursive: true });
+      writeFileSync(join(dossier, 'pieces-jointes', 'attestation-non-conformite-commande.pdf'), 'faux');
+      const p = rendreMessage('T4', { prenom: 'Camille', numero_commande: '#10001' }, pathToFileURL(`${dossier}/`)).pieces[1]!;
+      assert.throws(() => lirePiece(p), erreur('piece_alteree', ['attestation-non-conformite-commande.pdf']));
+    } finally {
+      rmSync(dossier, { recursive: true, force: true });
+    }
   });
 
   it('pièce de T4 altérée : refusée (piece_alteree)', () => {

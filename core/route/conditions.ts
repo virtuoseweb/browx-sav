@@ -72,7 +72,7 @@ export const PREDICATS: Readonly<Record<CodeCondition, Predicat>> = {
     const c = commandeLue(e, f);
     return c !== null && [25, 30].includes(c.etat) && c.etatsColis.every((x) => x === 25 || x === 30) && c.fulfillment === 'UNFULFILLED';
   },
-  // T59 : livraison Mondial Relay (CarrierCode MRE, docs/flux-livre-non-recu.md §5 ; même préfixe que la branche livre_non_recu_mondial_relay).
+  // T59 : livraison Mondial Relay (CarrierCode MRE, docs/flux-livre-non-recu.md §5 ; Mondial Relay n'est plus une exception du livré non reçu depuis le 2026-11-30).
   mondial_relay: (e, f) => {
     const c = commandeLue(e, f);
     return c !== null && typeof c.carrierCode === 'string' && c.carrierCode.startsWith('MRE');

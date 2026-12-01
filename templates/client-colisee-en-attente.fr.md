@@ -18,9 +18,16 @@ Belle journée à vous,
 L’équipe Brow.X Professionnel ✨
 ```
 
+## Variante avec lien de suivi
+
+Réunion Brow.X du 2026-11-30 : « se servir du lien tracking pour répondre avec précision quand le lien est généré ; état colisé = il y a forcément un lien ». Phrase de T11 (`client-colis-en-acheminement.fr.md`), sans date promise. Ajoutée seulement quand le lien de Futurlog est conforme (`core/route/lien-suivi.ts`) ; sinon le texte ci-dessus part tel quel.
+
+Avec un lien de suivi conforme, paragraphe ajouté après celui qui commence par `Votre commande a été colisée` : `Vous pouvez suivre son évolution ici : {lien_suivi}.`
+
 ## Variables
 
 - `{prenom}` : prénom de la commande Shopify, après contrôle d'identité (§5). Absent ou douteux : « Bonjour, ».
+- `{lien_suivi}` : seulement dans la variante ci-dessus, `Parcels[].TrackingUrl` validée (`core/route/lien-suivi.ts`), insérée telle quelle.
 
 ## Conditions d'envoi
 

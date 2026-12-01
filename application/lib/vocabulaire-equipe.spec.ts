@@ -232,6 +232,8 @@ describe('motifs : chaque motif de libelles.ts est traduit ou réservé, jamais 
     'ticket_commande_deja_traitee', 'ticket_commande_illisible', 'mail_futurlog_a_lire', 'reclamation_colis_livre', 'echeance_sans_reponse',
     ...MOTIFS_CONSTAT_LU,
     'commande_en_preparation_trop_ancienne', 'intention_produit_defectueux_sans_flux',
+    // Réunion Brow.X du 2026-11-30 : motifs supprimés du routeur (Mondial Relay, DPD, remboursement demandé sur un livré non reçu), gardés pour les décisions en base.
+    'livre_non_recu_mondial_relay', 'attestation_dpd_incomplete', 'livre_non_recu_remboursement_demande',
     // Revue de la vague 3 : motifs de l'exécuteur traduits en mots d'équipe (MOTIFS_EQUIPE), faute de quoi l'équipe lisait « Demande à lire ».
     ...MOTIFS_EXECUTEUR_EQUIPE, ...EMIS.motifs, ...HORS.motifs,
   ];

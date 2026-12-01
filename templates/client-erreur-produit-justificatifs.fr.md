@@ -20,7 +20,7 @@ Une photo du produit reçu et de son emballage ;
 
 Une photo du code-barres, si un code-barres est présent sur le produit reçu.
 
-Une photo ou un scan de l'attestation sur l'honneur de non-détention du produit, complétée et signée (document disponible en pièce jointe)
+Une photo ou un scan des deux attestations sur l'honneur, complétées et signées : l'attestation de non-détention des produits et l'attestation de non-conformité de la commande (documents disponibles en pièces jointes)
 
 Ces éléments nous permettront d’effectuer les vérifications nécessaires auprès de notre prestataire logistique.
 
@@ -35,12 +35,11 @@ L’équipe Brow.X Professionnel ✨
 
 ## Notes
 
-Pièce jointe (tranchée au lot 1, 2026-11-16, décision G5) : `pieces-jointes/attestation-non-detention-produits.pdf`, l'« Attestation sur l'honneur de non
-détention des produits » que Brow.X a envoyée le 2026-11-10 (point 3, D17 : « Remplacer par le modèle en pièce jointe »), copie de
-`docs/sources/brow-x/attestation-non-detention-produits-2026-11-10.pdf` sans nom d'auteur dans les métadonnées (`core/modeles.ts`, `ATTESTATION_T4`).
-C'est la pièce que ce texte nomme. Ni `attestation-honneur-gls.docx` (retiré par Brow.X, et un .docx ne peut pas être joint), ni
-`attestation-non-conformite-commande.pdf` (« Modèle à valider par Brow.X »). Écarts notés pour Brow.X (`docs/flux-erreur-produit.md` §8) : le texte de
-l'attestation parle de produits non reçus alors que la cliente a reçu un autre produit ; son en-tête porte un exemple pré-rempli.
+Pièces jointes (deux depuis la réunion Brow.X du 2026-11-30, confirmé par Simon : « les deux ») : `pieces-jointes/attestation-non-detention-produits.pdf`, l'« Attestation sur
+l'honneur de non détention des produits » que Brow.X a envoyée le 2026-11-10 (point 3, D17 ; décision G5, 2026-11-16 ; copie de
+`docs/sources/brow-x/attestation-non-detention-produits-2026-11-10.pdf` sans nom d'auteur dans les métadonnées), et `pieces-jointes/attestation-non-conformite-commande.pdf`,
+l'attestation de non-conformité de commande que Brow.X veut systématiquement (`core/modeles.ts`, `ATTESTATIONS_T4`). Ni `attestation-honneur-gls.docx`
+(retiré par Brow.X, et un .docx ne peut pas être joint). Écarts notés pour Brow.X (`docs/flux-erreur-produit.md` §8) : le texte de l'attestation de non-détention parle de produits non reçus alors que la cliente a reçu un autre produit ; son en-tête porte un exemple pré-rempli.
 Envoi : seulement quand le premier message de la cliente est sans pièce jointe (§3 de la spec).
 
 ## Statut

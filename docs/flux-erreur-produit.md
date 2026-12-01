@@ -36,7 +36,7 @@ Conséquences :
 | Étape de la procédure | Service | Condition |
 | --- | --- | --- |
 | 1. Analyser la demande | classification du sous-type ; lecture Shopify (lignes, SKU, variante) et Futurlog (`OrderLines`, `ParcelLines`, `GetProductInfo`) | identité confirmée (`flux-ou-est-mon-colis.md` §5), sinon exceptions |
-| 2. Demander les justificatifs | e-mail n° 1 avec l'attestation jointe | premier message **sans** pièce jointe. Avec pièces jointes : directement à la validation humaine (étape 3 bis), qui juge ce qui manque |
+| 2. Demander les justificatifs | e-mail n° 1 avec les deux attestations jointes (non-détention et non-conformité, Brow.X, 2026-11-30) | premier message **sans** pièce jointe. Avec pièces jointes : directement à la validation humaine (étape 3 bis), qui juge ce qui manque |
 | 3. Constituer le dossier | rattachement des pièces reçues au dossier ; préparation de la fiche de validation : photos, code-barres attendu (`GetProductInfo`), lignes commandées et expédiées | jamais de troisième demande automatique |
 | **3 bis. Valider les preuves** | **humain** (Brow.X, 2026-10-29) : vérifie photos, code-barres et autres pièces, puis valide ou refuse | refus : réponse humaine au client (exceptions) ; le service ne juge jamais une photo seul |
 | 4. Contacter Futurlog | ticket `CreateSupportRequest` avec le texte du modèle n° 2, pièces jointes, commande liée | dossier validé par l'humain ; une seule fois par (commande, motif) |
@@ -84,7 +84,7 @@ partir en exceptions. Brow.X ne prévoit pas de relance du client qui n'envoie r
 ## 5. Contraintes techniques
 
 - **Pièces jointes Futurlog** : `CreateSupportRequest` accepte 3 fichiers de 5 Mo au plus ; `ReplySupportRequest` n'en accepte pas.
-  Jusqu'à 5 pièces sont demandées : elles sont regroupées à la création (par exemple photos et attestation dans un seul PDF).
+  Jusqu'à 5 pièces sont demandées (6 avec les deux attestations de T4 depuis le 2026-11-30) : elles sont regroupées à la création (par exemple photos et attestations dans un seul PDF) ; le service ne joint aujourd'hui que 3 photos au plus.
 - **Message du client** recopié dans le ticket : `Message` limité à 10 000 caractères, tronqué avec mention si besoin.
 - **Dédoublonnage** : clé (n° de commande, motif), pas le seul n° de commande, car une commande peut avoir un ticket « où est le colis »
   et un ticket « erreur de préparation ».
@@ -113,14 +113,18 @@ attend un texte validé par Brow.X.
 - Client : `templates/client-erreur-produit-justificatifs.fr.md` (n° 1), `client-erreur-produit-prise-en-charge.fr.md` (n° 4),
   `client-erreur-produit-reexpedition.fr.md` (n° 5), `client-erreur-produit-resolution.fr.md` (n° 6).
 - Futurlog : `templates/futurlog-erreur-preparation.md` (n° 2), `futurlog-erreur-preparation-relance.md` (n° 3).
-- Pièce jointe (tranchée au lot 1, 2026-11-16, décision G5 de Simon) : `templates/pieces-jointes/attestation-non-detention-produits.pdf`, copie de
+- Pièces jointes (deux depuis la réunion Brow.X du 2026-11-30, confirmé par Simon : « les deux » ; Brow.X veut l'attestation de non-conformité de commande
+  systématiquement) : (1) `templates/pieces-jointes/attestation-non-detention-produits.pdf` (tranchée au lot 1, 2026-11-16, décision G5), copie de
   `docs/sources/brow-x/attestation-non-detention-produits-2026-11-10.pdf`, l'« Attestation sur l'honneur de non détention des produits » que Brow.X a
-  envoyée le 2026-11-10 en réponse au point 3 (« Remplacer par le modèle en pièce jointe »). Seules les valeurs d'auteur des métadonnées (`/Author`,
-  `dc:creator`, nom d'une personne du prestataire) sont remplacées par des espaces de même longueur : texte visible, taille et offsets inchangés,
-  empreinte enregistrée dans `core/modeles.ts` (`ATTESTATION_T4`, `EMPREINTES`). Justification : c'est la pièce que Brow.X a demandé de joindre, et
-  celle que le texte de T4 nomme ; Simon demande « l'attestation qu'ils nous ont demandé de donner, même si c'est incorrect ». Écartés : le formulaire
-  GLS `attestation-honneur-gls.docx` (remplacé par Brow.X, et `piece()` ne joint que des PDF) et notre `attestation-non-conformite-commande.pdf`
-  (proposition B, qui imprime « Modèle à valider par Brow.X »).
+  envoyée le 2026-11-10 en réponse au point 3 (« Remplacer par le modèle en pièce jointe ») ; seules les valeurs d'auteur des métadonnées (`/Author`,
+  `dc:creator`, nom d'une personne du prestataire) sont remplacées par des espaces de même longueur : texte visible, taille et offsets inchangés ;
+  (2) `templates/pieces-jointes/attestation-non-conformite-commande.pdf` (source `.md` voisine), sans la mention « Modèle à valider par Brow.X » retirée le
+  2026-11-30. Empreintes enregistrées dans `core/modeles.ts` (`ATTESTATIONS_T4`, `EMPREINTES`) : une pièce altérée n'est jamais jointe. Le modèle n° 1 les nomme
+  toutes les deux. Écarté : le formulaire GLS `attestation-honneur-gls.docx` (remplacé par Brow.X, et `piece()` ne joint que des PDF).
+  **Complétude de la lecture des pièces (inchangée par le 2026-11-30)** : un dossier de ce flux est conforme quand une photo du produit reçu est lue avec une
+  étiquette lisible (`issueDesPieces`, `core/route/pieces.ts`) ; aucune attestation n'est exigée et aucune ne rend le dossier incomplet ni « pièce inattendue »
+  (type `attestation` : jamais lu comme non conforme par sa seule présence). Les attestations reçues ne sont pas jointes au ticket F2 (`piecesPourTicket`,
+  `flux_3` : photos seulement, 3 au plus) ; elles restent dans Gmail. À décider avec Brow.X : exiger ou joindre les attestations au ticket.
   **Écarts à signaler à Brow.X (notés, non bloquants)** : (1) le texte de l'attestation est celui d'une non-réception (« ne pas avoir reçu les produits
   de la commande »), alors que la cliente d'une erreur de produit a reçu un autre produit ; (2) son en-tête porte un exemple pré-rempli (nom et
   adresse fictifs), non retouché. T4 est ouvert au routeur depuis le 2026-11-16 (lot 3, décision G1), retenu à l'envoi par les

@@ -167,12 +167,12 @@ export function vetoPieceSansCode(l: LecturePieces): VetoPiece | null {
 // Pièces conformes : aucune exception, la sortie d'avant (pieces_rattachees, fiche de validation humaine), marquée `lues_conformes`.
 export const MOTIFS_PIECES = ['pieces_a_lire', 'pieces_non_conformes', 'pieces_non_lues', 'consigne_ia'] as const;
 
-// Attestation attendue selon le transporteur (docs/flux-livre-non-recu.md §5) ; null : aucune (Mondial Relay, code absent ou inconnu).
+// Attestation attendue selon le transporteur (docs/flux-livre-non-recu.md §5) ; null : aucune (code absent ou inconnu). Mondial Relay : la générique (2026-11-30).
 export function formulaireAttendu(carrierCode: string | null): Formulaire | null {
   if (carrierCode === null) return null;
   if (/^(?:GLS_|GLD_)/.test(carrierCode)) return 'non_reception_gls';
   if (/^(?:DPD_|DPC_)/.test(carrierCode)) return 'non_reception_dpd';
-  if (/^(?:CPR|UPS|CHR|COL|DHL)/.test(carrierCode)) return 'non_reception_generique';
+  if (/^(?:MRE|CPR|UPS|CHR|COL|DHL)/.test(carrierCode)) return 'non_reception_generique';
   return null;
 }
 

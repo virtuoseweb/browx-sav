@@ -251,10 +251,7 @@ const MOTIFS: Record<string, string> = {
   lignes_non_lues: 'Article cité, commande non relue',
   // Livré non reçu
   livre_non_recu_verifications: 'Livré non reçu : vérifications demandées',
-  livre_non_recu_mondial_relay: 'Livré non reçu par Mondial Relay',
-  attestation_dpd_incomplete: 'Livré non reçu : attestation DPD incomplète',
-  livre_non_recu_remboursement_demande: 'Livré non reçu : remboursement demandé',
-  a_verifier_colis_multiples_ou_code_inconnu: 'Livré non reçu : plusieurs colis ou transporteur inconnu',
+  a_verifier_colis_multiples_ou_code_inconnu: 'Livré non reçu : colis non livrés ou transporteur incertain',
   autre_commande_probable: 'Livré non reçu, commande pas encore expédiée',
   etat_en_retard_possible: 'Livré non reçu, colis encore en transit',
   point_relais_ou_annulee: 'Livré non reçu, point relais ou commande annulée',
@@ -465,6 +462,10 @@ const MOTIFS_HISTORIQUES: Record<string, string> = {
   commande_en_preparation_trop_ancienne: 'Commande en préparation depuis trop longtemps',
   // Lot 6 (2026-11-16) : le produit défectueux a un flux (T16), le motif « sans traitement automatique » ne sort plus.
   intention_produit_defectueux_sans_flux: 'Produit défectueux, sans traitement automatique',
+  // Réunion Brow.X du 2026-11-30 : Mondial Relay, DPD et la demande de remboursement suivent la procédure (T7), plus d'exception.
+  livre_non_recu_mondial_relay: 'Livré non reçu par Mondial Relay (avant le 30 novembre)',
+  attestation_dpd_incomplete: 'Livré non reçu : attestation DPD incomplète (avant le 30 novembre)',
+  livre_non_recu_remboursement_demande: 'Livré non reçu : remboursement demandé (avant le 30 novembre)',
 };
 
 // Décisions écrites hors du routeur par jobs/passage.ts (exceptionHorsRouteur), absentes du graphe : libellé d'administration de chacune.

@@ -3057,7 +3057,7 @@ describe('revue : sonde de brouillage, passages valides (la décision ne tient p
 // r044 y entre le 2026-11-24 (signalements) : sa menace n'est plus une exception de l'étape 1 (§2) ; il reste une exception, par l'âge du colisage (§3.1).
 const REGLES_DIVERGENTES = [
   'r003', 'r008', 'r022', 'r023', 'r044', 'r052', 'r053', 'r055', 'r056', 'r057', 'r058', 'r068', 'r075',
-  'r076', 'r092', 'r111', 'r129', 'r142', 'r158', 'r170',
+  'r092', 'r111', 'r129', 'r142', 'r158', 'r170',
 ];
 const SECTIONS = /§\s?\d+(?:\.\d+)?|\bR\d+(?:\.\d+)?[a-z]?\b|\bC\d+\b/g;
 const sections = (r: string): string[] => [...r.matchAll(SECTIONS)].map((m) => m[0].replace(/\s/g, ''));
@@ -3092,23 +3092,44 @@ describe('T7 débloquée (Brow.X, 2026-11-10) : livré non reçu à 90', () => {
     for (const c of Object.values(e.commandes)) c.carrierCode = code;
     return router(e);
   };
-  it('transporteur Mondial Relay (MRE) : exception livre_non_recu_mondial_relay, jamais T7', () => {
+  it('transporteur Mondial Relay (MRE) : T7 avec la générique, plus d\'exception (réunion Brow.X du 2026-11-30)', () => {
     for (const code of ['MRE_24R', 'MRE']) {
       const s = aTransporteur('r010', code);
-      assert.equal(s.route, 'exception', code);
-      assert.equal(s.routeAujourdhui, 'exception', code);
-      assert.equal(s.motif, 'livre_non_recu_mondial_relay', code);
-      assert.notEqual(s.codeMessage, 'T7', code);
+      assert.equal(s.route, 'flux_4', code);
+      assert.equal(s.routeAujourdhui, 'flux_4', code);
+      assert.equal(s.codeMessage, 'T7', code);
+      assert.equal(s.motif, 'livre_non_recu_verifications', code);
     }
   });
-  it('transporteur DPD (DPD_, DPC_) : exception attestation_dpd_incomplete, jamais T7 (point 16 sans réponse)', () => {
+  it('transporteur DPD (DPD_, DPC_) : T7 avec le formulaire DPD confirmé, plus d\'exception', () => {
     for (const code of ['DPD_72A', 'DPC_24R']) {
       const s = aTransporteur('r010', code);
-      assert.equal(s.route, 'exception', code);
-      assert.equal(s.routeAujourdhui, 'exception', code);
-      assert.equal(s.motif, 'attestation_dpd_incomplete', code);
-      assert.notEqual(s.codeMessage, 'T7', code);
+      assert.equal(s.route, 'flux_4', code);
+      assert.equal(s.codeMessage, 'T7', code);
+      assert.equal(s.motif, 'livre_non_recu_verifications', code);
     }
+  });
+  it('plusieurs colis : T7 seulement si tous livrés (90) et un seul transporteur connu ; sinon l\'équipe', () => {
+    const avec = (colis: number[], carrier: string | null, etat?: number): Sortie => {
+      const e = entreeDe('r010').entree;
+      for (const c of Object.values(e.commandes)) { c.etatsColis = colis; c.carrierCode = carrier; if (etat !== undefined) c.etat = etat; }
+      return router(e);
+    };
+    for (const code of ['CPR_72A', 'MRE_24R', 'DPD_72A', 'GLS_DEU']) {
+      const s = avec([90, 90], code);
+      assert.deepEqual([s.route, s.codeMessage, s.motif], ['flux_4', 'T7', 'livre_non_recu_verifications'], code);
+      assert.equal(avec([90, 90, 90], code).codeMessage, 'T7', code);
+    }
+    // Plusieurs transporteurs : carrierCode est null (jobs/entree.ts transporteurCommun) ; code inconnu ; aucun colis lu.
+    for (const [colis, code] of [[[90, 90], null], [[], 'CPR_72A']] as [number[], string | null][]) {
+      const s = avec(colis, code);
+      assert.deepEqual([s.route, s.codeMessage, s.motif], ['exception', null, 'a_verifier_colis_multiples_ou_code_inconnu'], `${colis} ${code}`);
+    }
+    assert.deepEqual([avec([90, 90], 'ENL_COL').route, avec([90, 90], 'ENL_COL').motif], ['exception', 'code_transporteur_inconnu']); // refusé plus haut (C15)
+    // États mêlés : jamais T7, même si l'état de la commande se lit encore 90 (garde propre à la table, pas seulement celle de l'état minimal).
+    assert.deepEqual([avec([90, 70], 'CPR_72A', 90).route, avec([90, 70], 'CPR_72A', 90).motif], ['exception', 'a_verifier_colis_multiples_ou_code_inconnu']);
+    assert.equal(avec([90, 55], 'CPR_72A', 55).route, 'exception');
+    assert.equal(avec([90, 70], 'CPR_72A').route, 'exception');
   });
   it('GLS_ et CPR : T7 active, la route d\'aujourd\'hui égale la route', () => {
     for (const code of ['GLS_72A', 'CPR_72A']) {

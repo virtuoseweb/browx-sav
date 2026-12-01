@@ -1923,18 +1923,12 @@ function routerSansInterrupteur(e: Entree): Sortie {
     }
     case 'livre_non_recu': {
       if (etat === 90) {
-        if (cmd.etatsColis.length !== 1 || cmd.carrierCode === null || !CARRIER_CONNU.test(cmd.carrierCode))
+        // Réunion Brow.X du 2026-11-30 : Mondial Relay (attestation générique), DPD (formulaire confirmé) et plusieurs colis ne sont plus des exceptions.
+        // Plusieurs colis : tous livrés (90) et un seul code transporteur connu (`carrierCode` est le code COMMUN à tous les colis, null sinon, jobs/entree.ts) ;
+        // états mêlés, code inconnu, absent ou plusieurs transporteurs restent à l'équipe. La demande de remboursement écrite suit aussi T7 (le remboursement
+        // reste validé par une personne, H13).
+        if (cmd.etatsColis.length < 1 || !cmd.etatsColis.every((c) => c === 90) || cmd.carrierCode === null || !CARRIER_CONNU.test(cmd.carrierCode))
           return exception('a_verifier_colis_multiples_ou_code_inconnu', '§3.1 livré non reçu 90');
-        // Point 10 (Brow.X, 2026-11-10) : pas de T7 pour Mondial Relay ; un ticket Futurlog ouvre la réclamation. Décidé au
-        // point 9 (Simon, 2026-11-10) : le livré non reçu, Mondial Relay compris, reste à l'équipe.
-        if (cmd.carrierCode.startsWith('MRE'))
-          return exception('livre_non_recu_mondial_relay', '§3.1 livré non reçu 90 Mondial Relay (Brow.X, 2026-11-10)');
-        // Point 16 sans réponse : le formulaire DPD joint à T7 a une adresse de retour vide.
-        if (cmd.carrierCode.startsWith('DPD_') || cmd.carrierCode.startsWith('DPC_'))
-          return exception('attestation_dpd_incomplete', '§5.1 T7, formulaire DPD incomplet (Brow.X, point 16 sans réponse)');
-        // Demande de remboursement écrite (Simon, 2026-11-30, mesure r076 : « pas eu le paquet… rembourser svp ») : T7 répondrait à côté d'une demande
-        // d'argent ; elle part à l'équipe, comme le veto remboursement du suivi (T1, T10 à T12). Après les gardes du transporteur : leurs motifs restent.
-        if (L.remboursement) return exception('livre_non_recu_remboursement_demande', '§3.1 livré non reçu 90, remboursement demandé (2026-11-30)');
         return avecEnvoi({
           route: 'flux_4',
           codeMessage: 'T7',

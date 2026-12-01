@@ -50,12 +50,15 @@ describe('T6 : signaux qui ne bloquent que T7', () => {
   });
 });
 
-// Flux 4, commande livrée : une demande de remboursement écrite part à l'équipe (Simon, 2026-11-30, mesure r076 : les vrais modèles lisent
-// « livré non reçu » là où l'annotation lisait un suivi ; T7 répondrait à côté d'une demande d'argent).
-describe('T7 : remboursement demandé', () => {
+// Flux 4, commande livrée : une demande de remboursement écrite suit la procédure (Brow.X, réunion du 2026-11-30 : « il suit la procédure »). Elle partait
+// à l'équipe le matin même (mesure r076, `livre_non_recu_remboursement_demande`) ; le remboursement reste validé par une personne, hors de ce message.
+describe('T7 : remboursement demandé (suit la procédure)', () => {
   const LNR = { intention: 'livre_non_recu' };
-  it('r075 et r076 lus « livré non reçu » par A et B : l\'équipe, jamais T7', () => {
-    for (const id of ['r075', 'r076']) assert.equal(decider(id, LNR, LNR), 'exception/-/livre_non_recu_remboursement_demande', id);
+  it('r075 et r076 lus « livré non reçu » par A et B : T7, plus de motif livre_non_recu_remboursement_demande', () => {
+    for (const id of ['r075', 'r076']) assert.equal(decider(id, LNR, LNR), 'flux_4/T7/livre_non_recu_verifications', id);
+  });
+  it('r076 tel que l\'annotation le lit maintenant (livré non reçu, sans surcharge) : T7', () => {
+    assert.equal(decider('r076'), 'flux_4/T7/livre_non_recu_verifications');
   });
   it('sans demande de remboursement, T7 part comme avant', () => {
     const reference = lire<{ scenarios: { id: string; sortie: { route: string; codeMessage: string | null } }[] }>('sorties-reference.json');

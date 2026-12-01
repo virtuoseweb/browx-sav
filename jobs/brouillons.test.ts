@@ -110,19 +110,47 @@ describe('mode brouillon : un brouillon par décision qui porte un modèle', () 
     assert.equal(lu, false);
   });
 
-  it('T7 : pièce choisie par transporteur et lue (empreinte vérifiée) ; Mondial Relay refusé sans brouillon', async () => {
+  it('T7 : pièce choisie par transporteur et lue (empreinte vérifiée) ; Mondial Relay générique, code inconnu refusé sans brouillon', async () => {
     const f = faux();
     const apres = creerApresDecision({ depot: f.depot, outils: f.outils });
     const t7 = sortie({ route: 'flux_4', codeMessage: 'T7', modele: 'client-livre-non-recu-verifications', prenom: null });
     await apres(contexte({ sortie: t7, commande: commande('GLS_DEU') }));
     assert.deepEqual(f.demandes[0]!.pieces.map((p) => p.nom), ['attestation-non-reception-gls.pdf']);
     assert.equal(Buffer.from(f.demandes[0]!.pieces[0]!.contenu.subarray(0, 4)).toString('latin1'), '%PDF');
-    await apres(contexte({ sortie: t7, commande: commande('MRE_24R') }));
-    assert.deepEqual(f.lignes[1], {
-      passageId: 1, decisionId: 10, filId: 'f1', messageGmail: 'm2', codeMessage: 'T7', modele: 'client-livre-non-recu-verifications.fr.md',
-      statut: 'erreur', detail: 'piece_refusee:livre_non_recu_mondial_relay',
+    // Réunion Brow.X du 2026-11-30 : Mondial Relay et DPD suivent la procédure (générique, formulaire DPD).
+    await apres(contexte({ sortie: t7, commande: commande('MRE_24R'), decisionId: 11 }));
+    assert.deepEqual(f.demandes[1]!.pieces.map((p) => p.nom), ['attestation-non-reception-generique.pdf']);
+    await apres(contexte({ sortie: t7, commande: commande('DPD_CLA'), decisionId: 12 }));
+    assert.deepEqual(f.demandes[2]!.pieces.map((p) => p.nom), ['attestation-non-reception-dpd.pdf']);
+    await apres(contexte({ sortie: t7, commande: commande('ENL_COL'), decisionId: 13 }));
+    assert.deepEqual(f.lignes[3], {
+      passageId: 1, decisionId: 13, filId: 'f1', messageGmail: 'm2', codeMessage: 'T7', modele: 'client-livre-non-recu-verifications.fr.md',
+      statut: 'erreur', detail: 'piece_refusee:transporteur_inconnu',
     });
-    assert.equal(f.demandes.length, 1);
+    assert.equal(f.demandes.length, 3);
+  });
+
+  it('T1 et T2 : le brouillon porte le lien de suivi conforme ; lien d\'un hôte hors liste ou absent : texte d\'avant, sans lien', async () => {
+    const LIEN = 'https://www.chronopost.fr/tracking-no-cms/suivi-page?listeNumerosLT=SUIVI0001';
+    const avecSuivi = (colisSuivi: { numeroSuivi: string | null; url: string | null }[]): CommandeLue => ({ carrierCode: 'CHR_STD', etatsColis: [30], colisSuivi }) as unknown as CommandeLue;
+    for (const code of ['T1', 'T2'] as const) {
+      const rendre = async (commande: CommandeLue | null, decisionId: number): Promise<string> => {
+        const f = faux();
+        await creerApresDecision({ depot: f.depot, outils: f.outils })(contexte({ sortie: sortie({ codeMessage: code }), ...(commande === null ? {} : { commande }), decisionId }));
+        return f.demandes[0]!.texte;
+      };
+      const avec = await rendre(avecSuivi([{ numeroSuivi: 'SUIVI0001', url: LIEN }]), 20);
+      assert.ok(avec.includes(`Vous pouvez suivre son évolution ici : ${LIEN}.`), code);
+      for (const [nom, c] of [
+        ['hôte hors liste', avecSuivi([{ numeroSuivi: 'SUIVI0001', url: 'https://suivi.example/SUIVI0001' }])],
+        ['lien absent', avecSuivi([{ numeroSuivi: 'SUIVI0001', url: null }])],
+        ['commande sans colis', avecSuivi([])],
+      ] as const) {
+        const texte = await rendre(c, 21);
+        assert.ok(!texte.includes('Vous pouvez suivre') && !/https?:\/\//.test(texte), `${code} ${nom}`);
+        assert.equal(avec.replace(/\n\nVous pouvez suivre son évolution ici : [^\n]+/, ''), texte, `${code} ${nom} : texte d'avant`);
+      }
+    }
   });
 
   it(`plafond par passage (${PLAFOND_BROUILLONS}) : au-delà, une ligne sans appel Gmail`, async () => {

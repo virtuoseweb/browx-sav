@@ -55,7 +55,9 @@ describe('ticket préparé', () => {
     assert.deepEqual(t.pieces.map((p) => p.nom), ['attestation-non-reception-gls.pdf']);
     assert.equal(Buffer.from(t.pieces[0]!.contenu.subarray(0, 4)).toString('latin1'), '%PDF');
     assert.match(t.message, /\nDate de livraison indiquée : 2026-11-03\nLivraison avec ou sans signature : avec signature\n/);
-    assert.throws(() => preparerTicketTest(a, [expedition('MRE_24R')]), (e: ErreurModele) => e.detail === 'piece_refusee:livre_non_recu_mondial_relay');
+    assert.deepEqual(preparerTicketTest(a, [expedition('MRE_24R')]).pieces.map((p) => p.nom), ['attestation-non-reception-generique.pdf']);
+    assert.deepEqual(preparerTicketTest(a, [expedition('DPD_CLA')]).pieces.map((p) => p.nom), ['attestation-non-reception-dpd.pdf']);
+    assert.throws(() => preparerTicketTest(a, [expedition('ENL_COL')]), (e: ErreurModele) => e.detail === 'piece_refusee:transporteur_inconnu');
   });
 
   it('commande absente de Futurlog ou à plusieurs colis : refus', () => {

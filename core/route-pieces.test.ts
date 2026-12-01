@@ -116,7 +116,7 @@ describe('pièce non demandée (premier message), texte hors codes ouvrables : j
     ['erreur de produit, livrée', {}],
     ['produit défectueux, livrée', { intention: 'produit_defectueux' }],
     ['livré non reçu à l\'état 40', { intention: 'livre_non_recu', commande: { etat: 40, etatsColis: [40] } }],
-    ['livré non reçu Mondial Relay', { intention: 'livre_non_recu', commande: { carrierCode: 'MRE_24R' } }],
+    ['livré non reçu, colis d\'états mêlés', { intention: 'livre_non_recu', commande: { etat: 70, etatsColis: [90, 70] } }],
     ['écart ParcelLines', { commande: { ecartParcelOrderLines: true } }],
     ['erreur de produit à l\'état 1', { commande: { etat: 1, etatsColis: [], fulfillment: 'UNFULFILLED', livreeIlYaJours: null } }],
     ['erreur de produit remboursée', { commande: { remboursement: true } }],
@@ -179,6 +179,21 @@ describe('fil en attente des pièces demandées : lecture ouverte', () => {
       assert.deepEqual(sousRaisons(e, s), ['lues_conformes']);
     }
   });
+  it('flux 3 avec les deux attestations de T4 (2026-11-30) : ni incomplet ni inattendu ; la règle de complétude reste « photo du produit et étiquette lisible »', () => {
+    const coupee = router(attente('JUSTIFICATIFS_DEMANDES', { lecture: false }));
+    const nonDetention = attestation({ attestation_formulaire: 'non_detention' });
+    const nonConformite = attestation({ attestation_formulaire: 'non_conformite' });
+    for (const l of [lues(photo(), nonDetention, nonConformite), lues(nonConformite, photo(), nonDetention), lues(photo(), nonConformite)]) {
+      const e = attente('JUSTIFICATIFS_DEMANDES', { lecture: true, pieces: l });
+      const s = router(e);
+      assert.deepEqual([s.route, s.motif, s.actions], [coupee.route, coupee.motif, coupee.actions]);
+      assert.deepEqual(sousRaisons(e, s), ['lues_conformes']);
+    }
+    // Les attestations seules ne complètent pas le dossier (elles ne le rendent pas non plus exigeant : sans elles, la photo suffit, test d'avant).
+    for (const l of [lues(nonDetention, nonConformite), lues(nonConformite), lues(nonDetention, identite())]) {
+      exception(router(attente('JUSTIFICATIFS_DEMANDES', { lecture: true, pieces: l })), 'pieces_non_conformes');
+    }
+  });
   it('flux 3 non conforme : étiquette illisible, produit absent, code-barres seul, facture, pièce d\'identité seule', () => {
     for (const l of [lues(photo({ etiquette_lisible: 'illisible' })), lues(photo({ produit_visible: false })), lues(codes({ code_barres_concorde: 'oui' })),
       lues(photo({ type_piece: 'facture' })), lues(identite())]) {
@@ -197,7 +212,11 @@ describe('fil en attente des pièces demandées : lecture ouverte', () => {
     exception(flux4(lues(attestation({ attestation_remplie: 'illisible' }))), 'pieces_non_conformes');
     exception(flux4(lues(attestation(), identite({ nom_concordant: 'non' }))), 'pieces_non_conformes'); // nom contraire : l'équipe regarde
     exception(flux4(lues(identite())), 'pieces_non_conformes');
-    exception(flux4(lues(attestation()), { carrierCode: 'MRE_24R' }), 'pieces_non_conformes'); // aucun formulaire connu
+    // Réunion Brow.X du 2026-11-30 : Mondial Relay attend l'attestation générique, DPD la sienne ; la GLS ne vaut pas pour eux.
+    assert.equal(flux4(lues(attestation({ attestation_formulaire: 'non_reception_generique' })), { carrierCode: 'MRE_24R' }).motif, 'pieces_rattachees');
+    assert.equal(flux4(lues(attestation({ attestation_formulaire: 'non_reception_dpd' })), { carrierCode: 'DPD_CLA' }).motif, 'pieces_rattachees');
+    exception(flux4(lues(attestation()), { carrierCode: 'MRE_24R' }), 'pieces_non_conformes'); // le formulaire GLS n'est pas la générique
+    exception(flux4(lues(attestation({ attestation_formulaire: 'non_reception_generique' })), { carrierCode: 'ENL_COL' }), 'pieces_non_conformes'); // aucun formulaire connu
     exception(router(attente('ATTESTATION_ATTENDUE', { lecture: true, pieces: lues(attestation()), commande: null })), 'pieces_non_conformes'); // commande absente
   });
   it('pièce non lue : pieces_non_lues avec sa sous-raison, même si une autre pièce est conforme', () => {
@@ -274,7 +293,8 @@ describe('règles pures (core/route/pieces.ts)', () => {
     assert.equal(formulaireAttendu('GLD_X'), 'non_reception_gls');
     assert.equal(formulaireAttendu('DPD_FR'), 'non_reception_dpd');
     assert.equal(formulaireAttendu('CPR_72A'), 'non_reception_generique');
-    assert.equal(formulaireAttendu('MRE_24R'), null);
+    assert.equal(formulaireAttendu('MRE_24R'), 'non_reception_generique');
+    assert.equal(formulaireAttendu('ENL_COL'), null);
     assert.equal(formulaireAttendu(null), null);
   });
   it('aucune pièce lue sans raison : pieces_non_lues sans_piece', () => {

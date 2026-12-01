@@ -98,6 +98,8 @@ envoi (la corroboration seule ne suffit pas : aucune variante sans n°). `{lien_
 `routage.md` §5.1). Le format de `{numero_commande}` reste la question 14 du §10 de `routage.md`. Aucun envoi réel tant que le lien n'est pas relu à l'exécution. T13 (commande trop avancée), la facture (T14) et la
 question produit (T15) relèvent de `capacites-sav.md` §2.
 
+**Lien de suivi pour T1 et T2 (Brow.X, réunion du 2026-11-30 : « se servir du lien tracking pour répondre avec précision quand le lien est généré ; état colisé = il y a forcément un lien »)** : les réponses `client-colisee-en-attente.fr.md` (T1) et `client-reclamation-en-cours.fr.md` (T2) ajoutent le paragraphe « Vous pouvez suivre son évolution ici : {lien_suivi}. » (phrase de T11, aucune date promise) quand le lien de Futurlog est conforme (même validateur, `core/route/lien-suivi.ts`). Sans lien conforme (absent, hôte hors liste, n° de suivi absent du lien, lecture du suivi en échec), le message part comme avant, sans la phrase : jamais de lien vide, jamais de message bloqué pour cette raison (contrairement à T11 et T12, où le lien est obligatoire). Le lien est relu dans Futurlog à l'envoi (`jobs/actions.ts`) ; le brouillon le prend dans la commande lue au passage. Le paragraphe est décrit dans le fichier du modèle (ligne « Avec un lien de suivi conforme… »), lue par le rendu (`core/modeles.ts`). La lecture des pages de statut des transporteurs reste un lot séparé.
+
 ### 4 bis. Fermetures et jours non ouvrés (Brow.X, 2026-11-10)
 
 Brow.X accepte les envois pendant ses congés, les jours fériés et les ponts. La fermeture déclarée par Brow.X et les jours fériés ne

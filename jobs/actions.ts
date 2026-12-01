@@ -1272,6 +1272,19 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
         if (code === 'T13' && suivi!.etats[0] === 30 && statutShopify !== 'UNFULFILLED') return annuler('etat_change');
         lienSuivi = permis.lien;
       }
+      // T1 et T2 (réunion Brow.X du 2026-11-30) : le lien de suivi conforme s'ajoute au texte s'il existe ; jamais une raison de bloquer. Lecture en échec
+      // (hors accès refusé), commande absente ou lien non conforme : le message part comme avant, sans le paragraphe. Aucun contrôle d'état ici : celui
+      // des lignes A2 et C reste celui du routeur.
+      if ((code === 'T1' || code === 'T2') && l.commande !== null) {
+        try {
+          const s = await o.outils.suivi(l.commande);
+          const lien = lienSuiviConforme(s?.colis);
+          lienSuivi = lien.ok ? lien.lien : null;
+        } catch (e) {
+          if (e instanceof ErreurAuthFuturlog) throw e;
+          lienSuivi = null;
+        }
+      }
       // Contenu actif relu à l'instant (une version enregistrée depuis la décision part) ; base en échec : relancée, la ligne reste planifie.
       // Réponse d'un geste : le CarrierCode gardé sur la ligne est traduit par la table fixe (core/gestes.ts nomTransporteur) ; T58 sans nom connu
       // (aucun colis à l'état 1, code inconnu) n'est jamais rendue : annulation avec exception, jamais le code brut à la cliente.

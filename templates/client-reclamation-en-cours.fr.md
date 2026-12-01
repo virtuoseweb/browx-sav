@@ -29,9 +29,15 @@ L’équipe Brow.X Professionnel ✨
 
 Seule la phrase modifiée est indiquée : « …afin de suivre toute évolution de la livraison. »
 
+## Variante avec lien de suivi
+
+Réunion Brow.X du 2026-11-30 (même consigne que pour `client-colisee-en-attente.fr.md`). Phrase de T11, sans date promise, ajoutée à la version A seulement quand le lien de Futurlog est conforme (`core/route/lien-suivi.ts`) ; sinon le texte part tel quel.
+
+Avec un lien de suivi conforme, paragraphe ajouté après celui qui commence par `De notre côté` : `Vous pouvez suivre son évolution ici : {lien_suivi}.`
+
 ## Variables
 
-Aucune dans le corps. Rattachement au fil Gmail par l'identifiant du fil, pas par le texte.
+Aucune dans le corps de base ; `{lien_suivi}` seulement dans la variante ci-dessus. Rattachement au fil Gmail par l'identifiant du fil, pas par le texte.
 
 ## Statut
 

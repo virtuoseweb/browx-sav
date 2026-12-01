@@ -1975,9 +1975,10 @@
    "remboursement": false,
    "autresCommandes": []
   },
-  "route_attendue": "exception",
-  "regle": "§2.1 non-réception",
-  "motif": "Veto en cooccurrence : jamais T3"
+  "route_attendue": "flux_4",
+  "modele": "client-livre-non-recu-verifications",
+  "regle": "§3.1 livré non reçu 90, T7",
+  "motif": "Remboursement demandé sur un livré non reçu : la procédure (Brow.X, réunion du 2026-11-30)"
  },
  {
   "id": "r077",
@@ -2842,9 +2843,10 @@
     90
    ]
   },
-  "route_attendue": "exception",
-  "regle": "§3.1 livré non reçu plusieurs colis",
-  "motif": "A_VERIFIER"
+  "route_attendue": "flux_4",
+  "modele": "client-livre-non-recu-verifications",
+  "regle": "§3.1 livré non reçu 90, T7",
+  "motif": "Deux colis livrés du même transporteur : la procédure (Brow.X, réunion du 2026-11-30)"
  },
  {
   "id": "r111",
