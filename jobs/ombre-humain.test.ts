@@ -934,8 +934,8 @@ describe('ombre : réponse tirée de la base de connaissance', () => {
   const REDIGE = { couverte: true, phrases: [{ contenu: 'Brow.X Professionnel vend ses produits en ligne seulement.', informations: [7] }],
     question_reformulee: 'Existe-t-il une boutique physique ?', citations: ['avez-vous un magasin où je peux'], confiance: 'haute' };
   const repondre = (brut: unknown) => ({ stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(brut) }], usage: { input_tokens: 10, output_tokens: 5 } });
-  function monter(o: { moteur?: boolean; base?: { ouvert: boolean; atteint?: boolean; appelsJour?: number; plafondJour?: number }; sansClient?: boolean } = {}) {
-    const f = faux([cible('k')], { k: filBoutique('k') }, { classifier: () => ok(autre) });
+  function monter(o: { moteur?: boolean; base?: { ouvert: boolean; atteint?: boolean; appelsJour?: number; plafondJour?: number }; sansClient?: boolean; fil?: FilGmail; candidates?: CandidateBase[]; redige?: unknown } = {}) {
+    const f = faux([cible('k')], { k: o.fil ?? filBoutique('k') }, { classifier: () => ok(autre) });
     const versions: unknown[][] = [];
     const appelsBase: unknown[] = [];
     const ecrites: LigneBase[] = [];
@@ -949,13 +949,13 @@ describe('ombre : réponse tirée de la base de connaissance', () => {
       f.deps.moteur = async () => ({ ouvert: true, valides: new Set<string>(), plafondMensuelAtteint: false });
       f.deps.ecrireAppelMoteur = async () => true;
     }
-    if (!o.sansClient) f.src.sources.clientPieces = { messages: { async create(params: unknown) { appelsBase.push(params); return repondre(REDIGE); }, async countTokens() { return { input_tokens: 0 }; } } };
+    if (!o.sansClient) f.src.sources.clientPieces = { messages: { async create(params: unknown) { appelsBase.push(params); return repondre(o.redige ?? REDIGE); }, async countTokens() { return { input_tokens: 0 }; } } };
     if (o.base !== undefined) {
       const b = o.base;
       f.deps.connaissance = async () => ({ ouvert: b.ouvert, plafondMensuelAtteint: b.atteint ?? false, appelsJour: b.appelsJour ?? 0, ...(b.plafondJour === undefined ? {} : { plafondJour: b.plafondJour }) });
       f.deps.depotBase = (passageId) => ({
         titres: async () => [],
-        candidates: async () => [INFO],
+        candidates: async () => o.candidates ?? [INFO],
         noterQuestion: async () => 1,
         ecrire: async (l) => { ecrites.push(l); return 99; },
         enregistrerAppel: async (u) => { couts.push([passageId, u.inputTokens]); return true; },
@@ -964,6 +964,36 @@ describe('ombre : réponse tirée de la base de connaissance', () => {
     return { f, versions, appelsBase, ecrites, couts };
   }
   const resume = (x: LigneSimulation) => [x.route, x.routeAujourdhui, x.motif, x.codeMessage, x.etape];
+
+  // QUESTION-PRODUIT-FICHE-1201 : question produit du formulaire (T15 d'attente du routeur) ; la fiche admissible la remplace en ombre, sans fiche T15.
+  const QP = 'Bonjour, avez-vous un magasin où je peux venir acheter vos produits directement, sans passer par internet ?';
+  const filFormulaire = (id: string, texte: string): FilGmail => ({ id, messages: [{
+    ...msg({ id: `${id}-c1`, texte: ['Nom: Cliente Fictive', 'E-mail: cliente-qp@exemple.test', 'Numéro de commande: ', 'Quel est le sujet: Question sur un produit', `Message: ${texte}`].join('\n'), objet: 'Nouveau message de client' }),
+    entetes: { 'message-id': `<${id}-c1@shopify.com>`, 'authentication-results': 'mx.google.com; dmarc=pass (p=REJECT) header.from=shopify.com' },
+    de: { nom: 'Brow.X', adresse: 'mailer@shopify.com' }, repondreA: { nom: 'Cliente Fictive', adresse: 'cliente-qp@exemple.test' },
+  }, equipe(`${id}-e1`)] });
+  it('question produit du formulaire : une fiche admissible remplace la T15 d\'attente (route cible BASE, route du jour T15) ; sans fiche couverte, T15 ; argent : T15 inchangée', async () => {
+    const lire = (m: ReturnType<typeof monter>) => m.f.simulations.map((x) => [x.route, x.routeAujourdhui, x.motif, x.codeMessage]);
+    const avec = monter({ moteur: false, base: { ouvert: true }, fil: filFormulaire('k', QP) });
+    assert.equal((await executerOmbre(avec.f.deps, CHAINE)).issue, 'fait');
+    assert.deepEqual(lire(avec), [['modele_brow_x', 'modele_brow_x', 'question_produit_attente', 'BASE']]);
+    assert.equal(avec.ecrites.length, 1);
+    assert.deepEqual([avec.f.simulations[0]!.etatSimule?.modeleDejaEnvoye, avec.f.simulations[0]!.etatSimule?.messagesSortants], ['BASE', 1]);
+    const coupee = monter({ moteur: false, fil: filFormulaire('k', QP) });
+    await executerOmbre(coupee.f.deps, CHAINE);
+    assert.deepEqual(lire(coupee), [['modele_brow_x', 'modele_brow_x', 'question_produit_attente', 'T15']], 'base coupée : T15 comme aujourd\'hui');
+    const sansFiche = monter({ moteur: false, base: { ouvert: true }, fil: filFormulaire('k', QP), redige: { ...REDIGE, couverte: false, phrases: [] } });
+    await executerOmbre(sansFiche.f.deps, CHAINE);
+    assert.deepEqual(lire(sansFiche), [['modele_brow_x', 'modele_brow_x', 'question_produit_attente', 'T15']], 'aucune fiche ne répond : T15');
+    const sante = monter({ moteur: false, base: { ouvert: true }, fil: filFormulaire('k', `${QP} Mes yeux ont gonflé après la pose, est-ce une allergie ?`) });
+    await executerOmbre(sante.f.deps, CHAINE);
+    assert.equal(lire(sante).some((l) => l[3] === 'BASE'), false, 'sujet santé : jamais la réponse par fiche ordinaire sur la question produit');
+    const TEXTE_ARGENT = `${QP} Je voudrais aussi un remboursement de 20 euros.`;
+    const argent = monter({ moteur: false, base: { ouvert: true }, fil: filFormulaire('k', TEXTE_ARGENT) });
+    await executerOmbre(argent.f.deps, CHAINE);
+    assert.deepEqual(lire(argent), [['modele_brow_x', 'exception', 'question_produit_attente', 'T15']], 'demande d\'argent (urgente) : T15 comme aujourd\'hui');
+    assert.equal(argent.ecrites.length, 1, 'la base est tentée comme avant, sa réponse n\'est pas projetée sur la T15 urgente');
+  });
 
   it('absente ou coupée : aucun appel, version d\'avant (deux arguments), aucune ligne', async () => {
     for (const base of [undefined, { ouvert: false }]) {

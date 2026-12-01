@@ -311,7 +311,13 @@ export function stockageOmbre(e: EcrivainOmbre, c: ContexteOmbre): Stockage {
       const dure = d.sortie.route !== 'exception' || d.entree == null ? null
         : exclusionDure({ entree: d.entree, sortie: d.sortie, texte: stripQuoted(d.entree.messages.map((m) => m.texte).join('\n\n')), ombre: true });
       // VOIEC-SECONDE-1124 : exception signalée restée sans réponse (ni base ni voie C) : l'accusé T140 à T143 seul, en ombre (core/signalement.ts).
-      const repondue = d.sortie.route !== 'exception' ? null : c.voieCRepondue?.get(d.filId) ?? (c.baseRepondue?.has(d.filId) === true ? 'BASE' : null);
+      // QUESTION-PRODUIT-FICHE-1201 (décisions 14 et 16) : l'attente T15 d'une question produit (`question_produit_attente`) cède aussi à la réponse tirée de la base
+      // quand une fiche admissible a répondu (passage.ts l'a déjà tentée sur ce T15, admissibleBase). Seule la base y répond : la voie C n'est jamais tentée sur un T15
+      // (redaction `exception` seulement). Route du jour inchangée (T15), sans fiche la simulation reste T15 ; un dossier urgent (demande d'argent signalée) garde T15.
+      const attenteProduit = d.sortie.route === 'modele_brow_x' && d.sortie.codeMessage === 'T15' && d.sortie.motif === 'question_produit_attente'
+        && !d.sortie.urgente && d.sortie.routeAujourdhui === 'modele_brow_x'; // urgent (argent, signalement) : T15 comme avant
+      const repondue = d.sortie.route === 'exception' ? c.voieCRepondue?.get(d.filId) ?? (c.baseRepondue?.has(d.filId) === true ? 'BASE' : null)
+        : attenteProduit && c.baseRepondue?.has(d.filId) === true ? 'BASE' : null;
       const accuse = repondue === null && d.sortie.route === 'exception' ? accuseSeulOmbre(d.sortie, d.entree, dure) : null;
       if (accuse !== null) c.signalement?.('accuse_seul_ombre');
       const reponseSimulee = repondue ?? accuse;
