@@ -58,6 +58,8 @@ messages sur un produit défectueux. La question décisive est l'origine du reto
 | Le client répond après l'envoi du modèle | exceptions, jamais de second envoi dans le fil |
 | Toute autre intention ou confiance sous le seuil | exceptions |
 
+**Les faits de la commande départagent rétractation et annulation (2026-12-01, mandat de Simon, décision par délégation, à valider)** : les vrais modèles lisent parfois `annulation` pour « je n'en ai plus besoin » (r120, une fois sur trois) ; la divergence A ≠ B tombait en exception. La commande lue tranche, comme pour le suivi et la non-réception (`docs/routage.md` §2, concordance (b ter)) : tous les colis livrés (90) : `retractation`, flux 2 et tous ses vetos et gardes (délai de 14 jours, retour ou remboursement déjà présent, preuve de retour, identité) ; commande pas encore expédiée (1, 25, 30) : `annulation`, route d'avant (exception urgente à 1, 25 ou 30 non colisé, T13 si colisée depuis un jour ouvré au plus), aucun geste ni règle d'argent changés. Une annulation lue sur un colis livré n'est pas basculée si le message dit la non-réception ou demande l'argent. En route (40 à 70) : rien ne change (l'annulation y garde T13, la rétractation l'exception du §4 bis). Sans commande lue : comme avant. Scénarios r183 et r184 ; tests `core/route-retractation-faits.test.ts`.
+
 ## 4 bis. Colis déjà expédié (Brow.X, 2026-11-10, point 13)
 
 Aucun modèle fourni : cas humain. Procédure indiquée par Brow.X, selon le transporteur :

@@ -123,12 +123,17 @@ describe('T13 : reste à l\'équipe', () => {
   it('états où le modèle serait faux (1, 25, 30 non colisé, 70, 90) : exception d\'avant', () => {
     const cas: Partial<CommandeLue>[] = [
       { etat: 1, etatsColis: [], fulfillment: 'UNFULFILLED' }, { etat: 25, etatsColis: [], fulfillment: 'UNFULFILLED' },
-      { etat: 30, etatsColis: [], colise: false, fulfillment: 'UNFULFILLED' }, { etat: 70, etatsColis: [70] }, { etat: 90, etatsColis: [90], livreeIlYaJours: 1 },
+      { etat: 30, etatsColis: [], colise: false, fulfillment: 'UNFULFILLED' }, { etat: 70, etatsColis: [70] },
     ];
     for (const c of cas) {
       assert.equal(motifDe(decider(c)), 'exception/-/intention_annulation_sans_flux', JSON.stringify(c));
       assert.equal(motifDe(decider(c, MODIF)), 'exception/-/intention_modification_sans_flux', JSON.stringify(c));
     }
+  });
+  it('états où le modèle serait faux (90) : une annulation lue sur un colis livré est lue rétractation par les faits (2026-12-01), flux 2 sans veto, sinon le veto d\'annulation', () => {
+    const livree: Partial<CommandeLue> = { etat: 90, etatsColis: [90], livreeIlYaJours: 1 };
+    assert.equal(motifDe(decider(livree)), 'exception/-/veto_annulMod');
+    assert.equal(motifDe(decider(livree, MODIF)), 'exception/-/intention_modification_sans_flux');
   });
   it('annulation à l\'état 1 ou 30 non colisé : urgente (R9)', () => {
     assert.equal(decider({ etat: 1, etatsColis: [], fulfillment: 'UNFULFILLED' }).urgente, true);

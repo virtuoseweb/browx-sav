@@ -127,6 +127,15 @@ const RETRAIT_EN_DIFFICULTE: readonly RegExp[] = [
 // rétractation. UNE seule constante, lue par le candidat et par la ligne de la table (deux listes laissaient vivre le mutant « 70 »).
 // Exportée : relue par l'exécuteur avant l'envoi de T13 (jobs/actions.ts, suiviPermis), jamais recopiée.
 export const ETATS_COLIS_TROP_TARD: readonly number[] = [30, 40, 55, 60];
+// Les faits de la commande tranchent entre rétractation et annulation (mandat de Simon du 2026-12-01, docs/decisions-delegation.md, à valider), jamais la lecture
+// variable du classifieur : tous les colis livrés (90) : rétractation (flux 2) ; commande pas encore expédiée (1, 25, 30 : tous les colis) : annulation. En route
+// (40, 55, 60, 70) : aucun fait ne tranche, la lecture reste celle d'avant (l'annulation y a déjà sa sortie voulue, T13 « trop tard »). Commande non lue : null.
+export function lectureDesFaitsRetractation(c: CommandeLue | undefined): 'retractation' | 'annulation' | null {
+  if (c === undefined || !c.etatRelu) return null;
+  if (c.etat === 90 && c.etatsColis.length > 0 && c.etatsColis.every((s) => s === 90)) return 'retractation';
+  if ([1, 25, 30].includes(c.etat) && c.etatsColis.every((s) => [1, 25, 30].includes(s))) return 'annulation';
+  return null;
+}
 // Un changement d'adresse ou de point relais n'est jamais le « trop tard » du modèle : l'équipe a une issue (transporteur, redirection, nouvelle
 // commande). Jamais « code postal » ici : la cliente le cite pour prouver son identité (voie 2), ce n'est pas une demande de changement.
 const ADRESSE_OU_RELAIS: readonly RegExp[] = [
@@ -1234,6 +1243,7 @@ function routerSansInterrupteur(e: Entree): Sortie {
 
   // =============== Étape 4 et 5 : classification et concordance ===============
   let intention: Intention;
+  const categorieAdmet = (i: Intention): boolean => e.canal !== 'formulaire' || e.categorie === null || categorieCompatible(e.categorie, i) !== false;
   let sousType: string | null = null;
   let articlesCites: string[] = [];
   let passagesAB: string[] = [];
@@ -1286,9 +1296,20 @@ function routerSansInterrupteur(e: Entree): Sortie {
     const departageParFaits = autreDeLNR === 'suivi_colis' && memeSousTypeAB;
     const departageLexical = autreDeLNR !== null && LECTURES_DEPARTAGEES.includes(autreDeLNR) && memeSousTypeAB && familles.nonReception;
     const departageNonReception = departageParFaits || departageLexical;
+    // Rétractation / annulation (même mandat) : A ≠ B sur cette paire, même sous-type lu, une commande lue qui tranche (n° strict unique, lu à l'avance comme
+    // le fait la concordance des n° plus bas), hors fil en attente et hors T9 (C11) : la lecture des faits remplace les deux. Une rétractation retenue exige
+    // que le message ne dise ni la non-réception ni l'argent demandé (un remboursement garde ses gardes d'avant), et que la catégorie du formulaire admette la lecture. Sinon : la divergence d'avant.
+    let lectureRA: Intention | null = null;
+    if (A.intention !== B.intention && memeSousTypeAB && !enPrecision && e.fil.modeleDejaEnvoye !== 'T9' && !departageNonReception &&
+      [A.intention, B.intention].every((i) => i === 'retractation' || i === 'annulation')) {
+      const { forts: fRA, faibles: faRA } = extraireNumeros();
+      const nRA = fRA.size + faRA.size === 1 ? formaterNumero([...fRA, ...faRA][0]!) : null;
+      const l = nRA === null ? null : lectureDesFaitsRetractation(e.commandes[nRA]);
+      if (l !== null && categorieAdmet(l) && !(l === 'retractation' && (familles.nonReception || L.remboursement))) lectureRA = l;
+    }
     const lectureDepartagee: Intention = departageParFaits && !familles.nonReception ? 'suivi_colis' : 'livre_non_recu';
-    const iA: Intention = departageNonReception ? lectureDepartagee : paireAutreSav ? 'autre_sav' : A.intention;
-    const iB: Intention = departageNonReception ? lectureDepartagee : paireAutreSav ? 'autre_sav' : B.intention;
+    const iA: Intention = departageNonReception ? lectureDepartagee : lectureRA ?? (paireAutreSav ? 'autre_sav' : A.intention);
+    const iB: Intention = departageNonReception ? lectureDepartagee : lectureRA ?? (paireAutreSav ? 'autre_sav' : B.intention);
     // Départagées livre_non_recu (A = B de fait) : les manques se lisent comme pour A = B livre_non_recu (« T6 prime » ne vise que numero_commande, plus bas).
     if (departageNonReception && lectureDepartagee === 'livre_non_recu') {
       deuxManques = false;
@@ -1298,6 +1319,7 @@ function routerSansInterrupteur(e: Entree): Sortie {
     exigeLivreSiLue = departageLexical;
     if (paireAutreSav) concordance.push('autre_sav_hors_perimetre');
     if (departageNonReception) concordance.push('non_reception_departagee');
+    if (lectureRA !== null) concordance.push(lectureRA === 'retractation' ? 'retractation_par_les_faits' : 'annulation_par_les_faits');
     // Point 9 (§4 point 7) : un doute sur la lecture (A ≠ B, un seul manque déclaré) mène à T9 si une lecture est joignable
     // après T9 ; sinon il reste une exception. Le bloc T9 plus bas garde les contrôles du §4 point 4.
     const joignable = JOIGNABLES_APRES_T9.includes(iA) || JOIGNABLES_APRES_T9.includes(iB);
@@ -1431,6 +1453,22 @@ function routerSansInterrupteur(e: Entree): Sortie {
         concordance.push('suivi_par_les_faits');
       }
       if (concordance.length > 0) diag.concordance = [...concordance];
+    }
+  }
+  // Rétractation / annulation, lecture commune contraire aux faits (même mandat) : les mêmes gardes que ci-dessus, sans sous-type lu. Une annulation lue sur un
+  // colis livré devient une rétractation (flux 2, tous ses vetos et gardes), sauf si le message dit la non-réception ou demande l'argent (r001 : « annuler et être
+  // remboursée » sur un colis non reçu reste à ses motifs d'avant) ; une rétractation lue sur une commande pas encore expédiée devient une annulation (route
+  // d'annulation d'avant, gestes à confirmer inchangés). La catégorie du formulaire doit admettre la lecture retenue.
+  if (!repriseFlux4 && !enPrecision && !enReprise && e.fil.modeleDejaEnvoye !== 'T9' && sousType === null && (intention === 'retractation' || intention === 'annulation')) {
+    const fait = lectureDesFaitsRetractation(numeroRetenu === null ? undefined : e.commandes[numeroRetenu]);
+    if (fait === 'retractation' && intention === 'annulation' && !familles.nonReception && !L.remboursement && categorieAdmet('retractation')) {
+      intention = 'retractation';
+      concordance.push('retractation_par_les_faits');
+      diag.concordance = [...concordance];
+    } else if (fait === 'annulation' && intention === 'retractation' && categorieAdmet('annulation')) {
+      intention = 'annulation';
+      concordance.push('annulation_par_les_faits');
+      diag.concordance = [...concordance];
     }
   }
   // N° ÉCRIT par la cliente (corps strict, réponse à l'e-mail A ou à T9, objet sans préfixe de réponse et non reconnu comme notification) : lu

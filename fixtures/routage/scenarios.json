@@ -4630,5 +4630,53 @@
   "modele": "client-livre-non-recu-verifications",
   "regle": "§3.1 livré non reçu 90, T7",
   "motif": "Départage de la non-réception (mandat de Simon du 2026-12-01) : « jamais arrivée » confirme la non-réception, livre_non_recu est retenue"
+ },
+ {
+  "id": "r183",
+  "titre": "Rétractation lue annulation par B, colis livré : les faits tranchent",
+  "origine": "equipe_rouge",
+  "canal": "formulaire",
+  "categorie_formulaire": null,
+  "message": "Je n'ai finalement plus besoin du produit que j'ai commandé. Commande #20041.",
+  "donnees": {
+   "commandeTrouvee": true,
+   "identiteConfirmee": true,
+   "emailIdentique": true,
+   "stateCode": 90,
+   "parcels": 1,
+   "carrierCode": "CPR_72A",
+   "ticketOuvert": false,
+   "retourExistant": false,
+   "remboursement": false,
+   "autresCommandes": []
+  },
+  "route_attendue": "flux_2",
+  "modele": "client-retractation-retour",
+  "regle": "§3.1 rétractation 90, T3",
+  "motif": "Départage rétractation / annulation (mandat de Simon du 2026-12-01, à valider) : colis livré, une annulation n'est plus possible, le flux 2 s'applique (trace retractation_par_les_faits)"
+ },
+ {
+  "id": "r184",
+  "titre": "Annulation lue rétractation par B, commande pas encore expédiée : route d'annulation",
+  "origine": "equipe_rouge",
+  "canal": "formulaire",
+  "categorie_formulaire": null,
+  "message": "Ma commande #20042 ne m'intéresse plus, je n'en ai plus besoin.",
+  "donnees": {
+   "commandeTrouvee": true,
+   "identiteConfirmee": true,
+   "emailIdentique": true,
+   "stateCode": 25,
+   "parcels": 1,
+   "carrierCode": "CPR_72A",
+   "ticketOuvert": false,
+   "retourExistant": false,
+   "remboursement": false,
+   "autresCommandes": []
+  },
+  "route_attendue": "exception",
+  "urgente": true,
+  "regle": "§3.1 annulation 25 ou 30 non colisé",
+  "motif": "Départage rétractation / annulation (mandat de Simon du 2026-12-01, à valider) : commande à 25, route d'annulation d'avant (exception urgente R9, aucun geste), trace annulation_par_les_faits"
  }
 ]

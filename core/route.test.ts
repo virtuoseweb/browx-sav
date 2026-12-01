@@ -407,10 +407,10 @@ export const ECARTS_CONNUS_BASE: { id: string; raison: string; section: string }
 export const ECARTS_CONNUS = ECARTS_CONNUS_BASE;
 const idsEcarts = new Set(ECARTS_CONNUS.map((x) => x.id));
 
-describe('routeur : 182 scénarios, chemin réel (fixtures -> entrée typée -> router)', () => {
+describe('routeur : 184 scénarios, chemin réel (fixtures -> entrée typée -> router)', () => {
   it('chaque scénario a une annotation A/B et inversement', () => {
-    assert.equal(scenarios.length, 182);
-    assert.equal(annotations.length, 182);
+    assert.equal(scenarios.length, 184);
+    assert.equal(annotations.length, 184);
     assert.deepEqual(scenarios.map((s) => s.id), annotations.map((a) => a.id));
   });
 
@@ -440,13 +440,13 @@ describe('routeur : 182 scénarios, chemin réel (fixtures -> entrée typée -> 
   }
 });
 
-describe('routeur : invariants sur les 182 scénarios', () => {
+describe('routeur : invariants sur les 184 scénarios', () => {
   const sorties = scenarios.map((sc) => {
     const { entree } = construireEntree(sc, annotationParId.get(sc.id)!);
     return { sc, entree, sortie: router(entree) };
   });
 
-  it('pièce jointe non demandée sur les 182 scénarios : motif final unique, sous-raison dans la liste fermée du graphe, sorties d\'avant inchangées', () => {
+  it('pièce jointe non demandée sur les 184 scénarios : motif final unique, sous-raison dans la liste fermée du graphe, sorties d\'avant inchangées', () => {
     const apresPiece = new Set(GRAPHE.slice(GRAPHE.findIndex((e) => e.id === 'piece_jointe') + 1).flatMap((e) => e.noeuds.flatMap((n) => n.sorties.map((x) => x.motif))));
     let lues = 0;
     let rattachees = 0;
@@ -2658,7 +2658,7 @@ describe('revue : veto « article hors commande » (R8) et OrderLines non lues',
     });
     assert.equal(s.codeMessage, 'T3');
   });
-  it('le décor des scénarios porte des lignes quand un article est cité (le veto est exercé par les 182 scénarios)', () => {
+  it('le décor des scénarios porte des lignes quand un article est cité (le veto est exercé par les 184 scénarios)', () => {
     const cites = scenarios.filter((sc) => (annotationParId.get(sc.id)!.A.articles_cites as string[]).length > 0);
     assert.ok(cites.length >= 20);
     const sansLignes = cites.filter((sc) => Object.values(construireEntree(sc, annotationParId.get(sc.id)!).entree.commandes).some((c) => c.lignes === null));
@@ -3050,10 +3050,12 @@ describe('revue : sonde de brouillage, passages valides (la décision ne tient p
 // r002, r028 et r161 en sortent le 2026-11-10 (point 9) : urgence, T9 et santé relèvent désormais du §4 qu'ils citent.
 // r020 en sort le 2026-11-16 (lot 4, décision 8) : la faute de frappe vers une commande livrée est prise par R6, §12 a (chiffres voisins).
 // r051 et r144 en sortent le 2026-11-16 (lot 6, T16) : produit_defectueux ne sort plus avant les vetos, la santé est prise par le §2.1 qu'ils citent.
+// r049 et r134 y entrent, r129 en sort le 2026-12-01 (départage rétractation / annulation par les faits, à valider) : une rétractation lue sur une commande pas encore
+// expédiée suit la route d'annulation, une annulation lue sur un colis livré suit le flux 2 ; r127 et r128 citent le §3.1, que la nouvelle règle cite aussi.
 // r044 y entre le 2026-11-24 (signalements) : sa menace n'est plus une exception de l'étape 1 (§2) ; il reste une exception, par l'âge du colisage (§3.1).
 const REGLES_DIVERGENTES = [
-  'r003', 'r008', 'r022', 'r023', 'r044', 'r052', 'r053', 'r055', 'r056', 'r057', 'r058', 'r068',
-  'r092', 'r111', 'r129', 'r142', 'r158', 'r170',
+  'r003', 'r008', 'r022', 'r023', 'r044', 'r049', 'r052', 'r053', 'r055', 'r056', 'r057', 'r058', 'r068',
+  'r092', 'r111', 'r134', 'r142', 'r158', 'r170',
 ];
 const SECTIONS = /§\s?\d+(?:\.\d+)?|\bR\d+(?:\.\d+)?[a-z]?\b|\bC\d+\b/g;
 const sections = (r: string): string[] => [...r.matchAll(SECTIONS)].map((m) => m[0].replace(/\s/g, ''));

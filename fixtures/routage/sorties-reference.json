@@ -7201,13 +7201,13 @@
     "codeMessage": null,
     "actions": [],
     "urgente": true,
-    "motif": "identite_non_confirmee",
-    "regle": "R13 c, §4 ligne rétractation identité non confirmée",
+    "motif": "intention_annulation_sans_flux",
+    "regle": "§3.1",
     "prenom": null,
     "variante": null,
     "envoiAuPlusTot": null,
     "diagnostic": {
-     "etape": "donnees",
+     "etape": "table",
      "sansClassifieur": false,
      "numerosStricts": [
       "18640"
@@ -7218,7 +7218,10 @@
       "autoErreur"
      ],
      "signaux": [],
-     "identiteConfirmee": false
+     "identiteConfirmee": null,
+     "concordance": [
+      "annulation_par_les_faits"
+     ]
     }
    }
   },
@@ -18763,8 +18766,8 @@
     "codeMessage": null,
     "actions": [],
     "urgente": false,
-    "motif": "retractation_hors_etat_90",
-    "regle": "§3.1 rétractation",
+    "motif": "intention_annulation_sans_flux",
+    "regle": "§3.1",
     "prenom": null,
     "variante": null,
     "envoiAuPlusTot": null,
@@ -18778,7 +18781,10 @@
      "numeroFaible": false,
      "familles": [],
      "signaux": [],
-     "identiteConfirmee": true
+     "identiteConfirmee": null,
+     "concordance": [
+      "annulation_par_les_faits"
+     ]
     }
    }
   },
@@ -18907,8 +18913,8 @@
     "codeMessage": null,
     "actions": [],
     "urgente": true,
-    "motif": "retractation_commande_1_annulation",
-    "regle": "§3.1 rétractation 1",
+    "motif": "intention_annulation_sans_flux",
+    "regle": "§3.1",
     "prenom": null,
     "variante": null,
     "envoiAuPlusTot": null,
@@ -18922,7 +18928,10 @@
      "numeroFaible": false,
      "familles": [],
      "signaux": [],
-     "identiteConfirmee": true
+     "identiteConfirmee": null,
+     "concordance": [
+      "annulation_par_les_faits"
+     ]
     }
    }
   },
@@ -19051,8 +19060,8 @@
     "codeMessage": null,
     "actions": [],
     "urgente": false,
-    "motif": "aucune_preuve_de_retour",
-    "regle": "§5.3 T3",
+    "motif": "intention_annulation_sans_flux",
+    "regle": "§3.1",
     "prenom": null,
     "variante": null,
     "envoiAuPlusTot": null,
@@ -19068,7 +19077,10 @@
       "demande"
      ],
      "signaux": [],
-     "identiteConfirmee": true
+     "identiteConfirmee": true,
+     "concordance": [
+      "annulation_par_les_faits"
+     ]
     }
    }
   },
@@ -19781,13 +19793,13 @@
     "codeMessage": null,
     "actions": [],
     "urgente": false,
-    "motif": "intention_annulation_sans_flux",
-    "regle": "§3.1",
+    "motif": "veto_annulMod",
+    "regle": "§2.1",
     "prenom": null,
     "variante": null,
     "envoiAuPlusTot": null,
     "diagnostic": {
-     "etape": "table",
+     "etape": "vetos",
      "sansClassifieur": false,
      "numerosStricts": [
       "20038"
@@ -19798,7 +19810,10 @@
       "annulMod"
      ],
      "signaux": [],
-     "identiteConfirmee": null
+     "identiteConfirmee": null,
+     "concordance": [
+      "retractation_par_les_faits"
+     ]
     }
    }
   },
@@ -26502,6 +26517,300 @@
      "identiteConfirmee": true,
      "concordance": [
       "non_reception_departagee"
+     ]
+    }
+   }
+  },
+  {
+   "id": "r183",
+   "entree": {
+    "contexte": {
+     "maintenant": "2026-11-10T11:00:00+01:00",
+     "mode": "a",
+     "passage": null,
+     "fermetureDeclaree": false,
+     "rangDansPassage": null,
+     "plafondParPassage": null,
+     "ticketF1": null,
+     "rebondNotreEnvoi": false,
+     "ticketF1Ouvert": false
+    },
+    "canal": "formulaire",
+    "categorie": null,
+    "objet": "",
+    "messages": [
+     {
+      "texte": "Je n'ai finalement plus besoin du produit que j'ai commandé. Commande #20041.",
+      "recuLe": "2026-11-10T08:00:00.000Z"
+     }
+    ],
+    "texteMasque": "",
+    "piecesJointes": 0,
+    "imagesEnLigneKo": [],
+    "exclusion": null,
+    "expediteur": {
+     "adresseBrowX": false,
+     "authentifie": true,
+     "replyToDifferent": false,
+     "nomAffichage": null
+    },
+    "fil": {
+     "etat": "NOUVEAU",
+     "messagesSortants": 0,
+     "modeleDejaEnvoye": null,
+     "messageOrigine": null,
+     "precisionVariante": null,
+     "numeroDossier": null,
+     "dossier": null,
+     "validationHumaine": false,
+     "messageHumainPosterieurAValidation": false,
+     "dossierDejaTicket": false,
+     "t6Envoye": false,
+     "reponduParBrouillon": false,
+     "envoiAmbigu": null
+    },
+    "A": {
+     "intention": "retractation",
+     "sousType": null,
+     "numero": "#20041",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "je n'ai finalement plus besoin du produit"
+     ]
+    },
+    "B": {
+     "intention": "annulation",
+     "sousType": null,
+     "numero": "#20041",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "je n'ai finalement plus besoin du produit"
+     ]
+    },
+    "commandes": {
+     "#20041": {
+      "numero": "#20041",
+      "etat": 90,
+      "etatsColis": [
+       90
+      ],
+      "carrierCode": "CPR_72A",
+      "colise": false,
+      "ageColisageMinJO": null,
+      "ageColisageMaxJO": null,
+      "immobileJO": null,
+      "preuveTransporteur": null,
+      "creeeIlYaJours": null,
+      "expedieeIlYaJours": null,
+      "livreeIlYaJours": null,
+      "etatRelu": true,
+      "ecartParcelOrderLines": null,
+      "fulfillment": "FULFILLED",
+      "retourExistant": false,
+      "remboursement": false,
+      "annulee": false,
+      "articleRembourse": false,
+      "commandeIncomplete": false,
+      "articleRecuEgalLigneCommandee": false,
+      "lignes": null,
+      "casEnregistre": false,
+      "emailIdentique": true,
+      "codePostal": null,
+      "raisonSociale": null,
+      "prenom": null
+     }
+    },
+    "autresCommandes": [],
+    "numerosConnusBase": [],
+    "historiqueEnvois": [],
+    "doublons": {
+     "autresFils": 0,
+     "elu": true
+    },
+    "corroboration": false
+   },
+   "sortie": {
+    "route": "flux_2",
+    "routeAujourdhui": "flux_2",
+    "modele": "client-retractation-retour",
+    "codeMessage": "T3",
+    "actions": [],
+    "urgente": false,
+    "motif": "retractation_retour",
+    "regle": "§3.1 rétractation 90, T3",
+    "prenom": null,
+    "variante": null,
+    "envoiAuPlusTot": "2026-11-10T10:00:00.000Z",
+    "diagnostic": {
+     "etape": "table",
+     "sansClassifieur": false,
+     "numerosStricts": [
+      "20041"
+     ],
+     "numeroRetenu": "#20041",
+     "numeroFaible": false,
+     "familles": [],
+     "signaux": [],
+     "identiteConfirmee": true,
+     "concordance": [
+      "retractation_par_les_faits"
+     ]
+    }
+   }
+  },
+  {
+   "id": "r184",
+   "entree": {
+    "contexte": {
+     "maintenant": "2026-11-10T11:00:00+01:00",
+     "mode": "a",
+     "passage": null,
+     "fermetureDeclaree": false,
+     "rangDansPassage": null,
+     "plafondParPassage": null,
+     "ticketF1": null,
+     "rebondNotreEnvoi": false,
+     "ticketF1Ouvert": false
+    },
+    "canal": "formulaire",
+    "categorie": null,
+    "objet": "",
+    "messages": [
+     {
+      "texte": "Ma commande #20042 ne m'intéresse plus, je n'en ai plus besoin.",
+      "recuLe": "2026-11-10T08:00:00.000Z"
+     }
+    ],
+    "texteMasque": "",
+    "piecesJointes": 0,
+    "imagesEnLigneKo": [],
+    "exclusion": null,
+    "expediteur": {
+     "adresseBrowX": false,
+     "authentifie": true,
+     "replyToDifferent": false,
+     "nomAffichage": null
+    },
+    "fil": {
+     "etat": "NOUVEAU",
+     "messagesSortants": 0,
+     "modeleDejaEnvoye": null,
+     "messageOrigine": null,
+     "precisionVariante": null,
+     "numeroDossier": null,
+     "dossier": null,
+     "validationHumaine": false,
+     "messageHumainPosterieurAValidation": false,
+     "dossierDejaTicket": false,
+     "t6Envoye": false,
+     "reponduParBrouillon": false,
+     "envoiAmbigu": null
+    },
+    "A": {
+     "intention": "annulation",
+     "sousType": null,
+     "numero": "#20042",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "ne m'intéresse plus"
+     ]
+    },
+    "B": {
+     "intention": "retractation",
+     "sousType": null,
+     "numero": "#20042",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "ne m'intéresse plus"
+     ]
+    },
+    "commandes": {
+     "#20042": {
+      "numero": "#20042",
+      "etat": 25,
+      "etatsColis": [
+       25
+      ],
+      "carrierCode": "CPR_72A",
+      "colise": false,
+      "ageColisageMinJO": null,
+      "ageColisageMaxJO": null,
+      "immobileJO": null,
+      "preuveTransporteur": null,
+      "creeeIlYaJours": null,
+      "expedieeIlYaJours": null,
+      "livreeIlYaJours": null,
+      "etatRelu": true,
+      "ecartParcelOrderLines": null,
+      "fulfillment": "UNFULFILLED",
+      "retourExistant": false,
+      "remboursement": false,
+      "annulee": false,
+      "articleRembourse": false,
+      "commandeIncomplete": false,
+      "articleRecuEgalLigneCommandee": false,
+      "lignes": null,
+      "casEnregistre": false,
+      "emailIdentique": true,
+      "codePostal": null,
+      "raisonSociale": null,
+      "prenom": null
+     }
+    },
+    "autresCommandes": [],
+    "numerosConnusBase": [],
+    "historiqueEnvois": [],
+    "doublons": {
+     "autresFils": 0,
+     "elu": true
+    },
+    "corroboration": false
+   },
+   "sortie": {
+    "route": "exception",
+    "routeAujourdhui": "exception",
+    "modele": null,
+    "codeMessage": null,
+    "actions": [],
+    "urgente": true,
+    "motif": "intention_annulation_sans_flux",
+    "regle": "§3.1",
+    "prenom": null,
+    "variante": null,
+    "envoiAuPlusTot": null,
+    "diagnostic": {
+     "etape": "table",
+     "sansClassifieur": false,
+     "numerosStricts": [
+      "20042"
+     ],
+     "numeroRetenu": "#20042",
+     "numeroFaible": false,
+     "familles": [],
+     "signaux": [],
+     "identiteConfirmee": null,
+     "concordance": [
+      "annulation_par_les_faits"
      ]
     }
    }
