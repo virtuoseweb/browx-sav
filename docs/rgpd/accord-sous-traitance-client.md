@@ -1,20 +1,20 @@
-# Accord de sous-traitance de données personnelles (article 28 du RGPD)
+# Accord de sous-traitance de données personnelles et d'usage de l'intelligence artificielle (article 28 du RGPD, règlement européen sur l'IA)
 
 Version du 1er décembre 2026, soumise à l'accord de Brow.X.
 
-Copie du dépôt : le nom de la signataire et l'adresse de contact n'y figurent pas. Ils sont reportés dans le PDF, hors dépôt.
+Copie du dépôt : le nom de la signataire, l'adresse de contact et le téléphone n'y figurent pas. Ils sont reportés dans le PDF, hors dépôt.
 
-Les informations données par Brow.X le 1er décembre 2026 sont reportées. Les seuls champs entre crochets restent à remplir par Brow.X : la fonction de la signataire, un téléphone en cas d'incident et la date de signature.
+Les informations données par Brow.X le 1er décembre 2026 sont reportées. Le seul champ entre crochets qui reste à remplir est la date de signature.
 
 ## Parties
 
-**Le responsable de traitement** : Brow.X Professionnel, société à responsabilité limitée au capital de 500 euros, immatriculée au RCS de Montpellier sous le numéro SIREN 988 826 954, dont le siège est situé 104 rue Le Tintoret, 34000 Montpellier, représentée par [signataire], [fonction]. Ci-après « Brow.X ».
+**Le responsable de traitement** : Brow.X Professionnel, société à responsabilité limitée au capital de 500 euros, immatriculée au RCS de Montpellier sous le numéro SIREN 988 826 954, dont le siège est situé 104 rue Le Tintoret, 34000 Montpellier, représentée par [signataire], gérante associée. Ci-après « Brow.X ».
 
 **Le sous-traitant** : Simon Beros, entrepreneur individuel exerçant sous le nom commercial Waimia, SIREN 890 426 307, établi 221 avenue de la République, 33200 Bordeaux. Contact : bonjour@waimia.com. Ci-après « Waimia ».
 
 ## Article 1. Objet
 
-Waimia construit et exploite pour Brow.X un service automatisé de service après-vente (« le Service »). Le présent accord fixe les règles de protection des données personnelles que Waimia traite pour le compte de Brow.X dans ce cadre. Il complète la prestation convenue entre les parties. En cas de contradiction sur la protection des données, il prévaut.
+Waimia construit et exploite pour Brow.X un service automatisé de service après-vente (« le Service »). Le présent accord fixe les règles de protection des données personnelles que Waimia traite pour le compte de Brow.X dans ce cadre. Il fixe aussi la répartition des obligations du règlement européen sur l'intelligence artificielle (article 12). Il complète la prestation convenue entre les parties. En cas de contradiction sur la protection des données, il prévaut.
 
 ## Article 2. Durée
 
@@ -54,7 +54,7 @@ L'accord prend effet à sa signature et dure autant que la prestation. Il couvre
 Brow.X, responsable de traitement :
 
 1. dispose d'une base légale pour ces traitements : l'exécution du contrat de vente pour le service après-vente, et son intérêt légitime pour la mesure du service et l'analyse des ventes ;
-2. informe ses clientes, dans sa politique de confidentialité (https://browxprofessionnel.com/policies/privacy-policy) et sur son formulaire de contact, du recours à un prestataire et à un modèle d'intelligence artificielle, et du transfert de données vers les États-Unis ;
+2. informe ses clientes du recours à un prestataire et à un modèle d'intelligence artificielle, et du transfert de données vers les États-Unis : elle publie les textes de l'annexe 3 dans sa politique de confidentialité (https://browxprofessionnel.com/policies/privacy-policy) et sur son formulaire de contact, dans les 15 jours qui suivent la signature ;
 3. donne ses instructions par écrit, notamment pour ouvrir un envoi automatique, flux par flux, et pour lancer une campagne ;
 4. est titulaire des comptes listés à l'annexe 1, partie A, accepte leurs conditions et en règle les abonnements ;
 5. peut retirer à tout moment les accès qu'elle a donnés à Waimia ;
@@ -118,11 +118,22 @@ Dans les 30 jours qui suivent la fin de la prestation, au choix de Brow.X :
 2. **Suppression** : Waimia supprime ses copies locales et ses accès sous 30 jours, et remet une attestation écrite ;
 3. **Comptes** : les comptes de l'annexe 1, partie A, appartiennent à Brow.X et lui restent ; Waimia lui en remet tous les accès. Les comptes de la partie B encore tenus par Waimia sont transférés à Brow.X, ou fermés après la restitution, à son choix.
 
-## Article 12. Responsabilité
+## Article 12. Règlement européen sur l'intelligence artificielle
 
-Chaque partie répond de ses propres manquements au RGPD, selon son article 82. Brow.X répond du choix des finalités, de l'information de ses clientes, de ses instructions et des comptes dont elle est titulaire. Waimia répond du respect de ses obligations de sous-traitant et des instructions reçues ; elle n'est pas responsable d'un dommage qui résulte d'une instruction de Brow.X ou d'un fournisseur de l'annexe 1, partie A.
+Règlement (UE) 2024/1689.
 
-## Article 13. Droit applicable
+1. **Nature du Service** : le Service utilise un modèle d'intelligence artificielle pour lire et classer les messages. Il ne relève ni des pratiques interdites, ni des systèmes à haut risque. Une fois un envoi automatique ouvert, il relève de l'obligation de transparence de l'article 50.
+2. **Rôle de Brow.X** : Brow.X fait développer le Service, décide de son usage et le met en service sous son nom, pour ses propres clientes. Entre les parties, elle assume les obligations que le règlement attache à cette mise en service et à cet usage.
+3. **Mention d'intelligence artificielle** : tout message envoyé à une cliente sans relecture par une personne indique clairement qu'il vient d'un service automatisé qui utilise une intelligence artificielle. Brow.X valide par écrit le texte de cette mention (annexe 3). Waimia l'insère dans chaque message concerné et n'ouvre aucun envoi automatique sans elle.
+4. **Jamais une personne** : le Service ne se présente pas comme une personne. Si une cliente demande à qui elle parle, la demande est transmise à l'équipe.
+5. **Formation de l'équipe** (article 4) : Brow.X veille à ce que les personnes qui utilisent l'application sachent ce que le Service fait et ne fait pas. Waimia remet le mode d'emploi et forme l'équipe à la mise en service.
+6. **Évolutions** : Waimia prévient Brow.X avant toute évolution qui changerait la nature du Service au regard du règlement (texte rédigé par le modèle et envoyé sans relecture, décision automatique de remboursement, lecture d'un visage). Une telle évolution exige une instruction écrite.
+
+## Article 13. Responsabilité
+
+Chaque partie répond de ses propres manquements au RGPD, selon son article 82. Brow.X répond du choix des finalités, de l'information de ses clientes et de la publication des textes de l'annexe 3, de ses instructions, des textes de réponse qu'elle a rédigés, de la décision d'ouvrir un envoi automatique et des comptes dont elle est titulaire. Waimia répond du respect de ses obligations de sous-traitant et des instructions reçues ; elle n'est pas responsable d'un dommage qui résulte d'une instruction de Brow.X, d'un texte que Brow.X a rédigé ou validé, d'un défaut d'information des clientes, ou d'un fournisseur de l'annexe 1, partie A.
+
+## Article 14. Droit applicable
 
 Droit français. Autorité de contrôle : la CNIL. Tout litige relève du tribunal de commerce de Bordeaux.
 
@@ -131,10 +142,10 @@ Droit français. Autorité de contrôle : la CNIL. Tout litige relève du tribun
 | Champ | Réponse |
 | --- | --- |
 | Numéro SIREN | 988 826 954 |
-| Signataire | [signataire], [fonction] |
+| Signataire | [signataire], gérante associée |
 | Contact protection des données | [signataire], [e-mail de contact] |
 | Délégué à la protection des données | non désigné |
-| E-mail et téléphone à prévenir en cas d'incident | [e-mail de contact] ; téléphone : [ ] |
+| E-mail et téléphone à prévenir en cas d'incident | [e-mail de contact] ; téléphone : [téléphone] |
 | Analyse du détail des commandes (article 3) | oui |
 
 ## Signatures
@@ -143,7 +154,7 @@ Fait le [date], en deux exemplaires.
 
 | Pour Brow.X Professionnel | Pour Waimia |
 | --- | --- |
-| [signataire], [fonction] | Simon Beros, entrepreneur individuel |
+| [signataire], gérante associée | Simon Beros, entrepreneur individuel |
 | Bon pour accord : | Bon pour accord : |
 
 ## Annexe 1. Fournisseurs
@@ -177,3 +188,19 @@ Le poste de travail de Waimia sert au développement et aux essais en mode ombre
 ## Annexe 2. Instructions de Brow.X
 
 Sont des instructions de Brow.X : le présent accord ; les procédures et les textes de réponse qu'elle a transmis pour les quatre flux ; ses décisions écrites du 10 et du 15 novembre 2026 sur les pièces jointes et la pièce d'identité ; toute demande écrite ultérieure. L'analyse du détail des commandes est demandée par le présent accord. L'ouverture d'un envoi automatique et chaque campagne exigent une instruction écrite distincte.
+
+## Annexe 3. Textes d'information à publier par Brow.X
+
+Brow.X peut adapter la forme de ces textes. Elle en garde le fond.
+
+**1. Politique de confidentialité, paragraphe à ajouter**
+
+> Service après-vente. Pour répondre plus vite à vos demandes, vos messages et les informations de votre commande sont lus par un service automatisé qui utilise un modèle d'intelligence artificielle. Il classe votre demande, vérifie l'état de votre commande et de votre colis, et vous envoie une réponse rédigée par notre équipe, ou transmet votre demande à l'une de ses membres. Ce service est exploité pour notre compte par notre prestataire Waimia (Simon Beros, Bordeaux). Le modèle d'intelligence artificielle est fourni par Anthropic. L'application est hébergée par Vercel et GitHub, et sa base de données par Neon, en Allemagne. Vos données peuvent être traitées aux États-Unis, sur la base des clauses contractuelles types de la Commission européenne, dont vous pouvez demander une copie à info@browxprofessionnel.com. Elles ne servent pas à entraîner des modèles d'intelligence artificielle. Le suivi de votre demande est conservé 12 mois après sa clôture. Aucune décision de refus n'est prise sans l'intervention d'une personne. Vous pouvez à tout moment demander qu'une personne traite votre demande, en répondant à nos messages ou en écrivant à info@browxprofessionnel.com. Vous disposez des droits d'accès, de rectification, d'effacement et d'opposition, à exercer à la même adresse, et du droit de saisir la CNIL.
+
+**2. Formulaire de contact, sous le bouton d'envoi**
+
+> Votre message est d'abord lu par notre service d'assistance automatisé, qui utilise une intelligence artificielle. Les demandes qui le nécessitent sont traitées par notre équipe. En savoir plus : politique de confidentialité.
+
+**3. Mention en bas de chaque message envoyé sans relecture** (à valider avant l'ouverture du premier envoi automatique)
+
+> Cette réponse vous a été envoyée automatiquement : notre service d'assistance utilise une intelligence artificielle pour lire votre demande et choisir la réponse, dont le texte est rédigé par notre équipe. Pour qu'une personne de l'équipe reprenne votre demande, répondez simplement à ce message.
