@@ -1,12 +1,14 @@
 # Accord de sous-traitance de données personnelles (article 28 du RGPD)
 
-Version du 30 novembre 2026, soumise à l'accord de Brow.X.
+Version du 1er décembre 2026, soumise à l'accord de Brow.X.
 
-Les seuls champs entre crochets sont ceux que Brow.X doit remplir ou confirmer. Ils sont repris dans le tableau « À compléter par Brow.X », juste avant les signatures.
+Copie du dépôt : le nom de la signataire et l'adresse de contact n'y figurent pas. Ils sont reportés dans le PDF, hors dépôt.
+
+Les informations données par Brow.X le 1er décembre 2026 sont reportées. Les seuls champs entre crochets restent à remplir par Brow.X : la fonction de la signataire, un téléphone en cas d'incident et la date de signature.
 
 ## Parties
 
-**Le responsable de traitement** : Brow.X Professionnel, société à responsabilité limitée au capital de 500 euros, immatriculée au RCS de Montpellier sous le numéro SIREN [988 826 954, à confirmer], dont le siège est situé 104 rue Le Tintoret, 34000 Montpellier, représentée par [nom et fonction du signataire]. Ci-après « Brow.X ».
+**Le responsable de traitement** : Brow.X Professionnel, société à responsabilité limitée au capital de 500 euros, immatriculée au RCS de Montpellier sous le numéro SIREN 988 826 954, dont le siège est situé 104 rue Le Tintoret, 34000 Montpellier, représentée par [signataire], [fonction]. Ci-après « Brow.X ».
 
 **Le sous-traitant** : Simon Beros, entrepreneur individuel exerçant sous le nom commercial Waimia, SIREN 890 426 307, établi 221 avenue de la République, 33200 Bordeaux. Contact : bonjour@waimia.com. Ci-après « Waimia ».
 
@@ -23,7 +25,7 @@ L'accord prend effet à sa signature et dure autant que la prestation. Il couvre
 - **Finalité principale** : traiter les demandes de service après-vente des clientes de Brow.X (suivi de colis, rétractation avec retour, erreur de produit, colis indiqué livré mais non reçu), et mesurer ce travail (volumes, délais, demandes traitées seules, demandes passées à l'équipe, coût).
 - **Opérations** : lecture des messages de la boîte SAV, classement et extraction par un modèle d'intelligence artificielle, lecture de la commande dans Shopify et du suivi chez Futurlog, décision par des règles fixes, préparation ou envoi d'une réponse rédigée par Brow.X, ouverture ou relance d'un ticket chez Futurlog, transmission à l'équipe, tenue d'un journal.
 - **Fiche cliente et chiffres** : l'application montre à l'équipe de Brow.X, pour chaque cliente, ses commandes et ses demandes, ainsi que des chiffres de ventes et de demandes.
-- **Analyse du détail des commandes** (option) : calcul des produits achetés ensemble, du réachat et des demandes liées à un produit. Les clientes y sont repérées par un code, sans nom ni adresse. Cette analyse reste coupée tant que Brow.X ne l'a pas demandée par écrit.
+- **Analyse du détail des commandes** (option) : calcul des produits achetés ensemble, du réachat et des demandes liées à un produit. Les clientes y sont repérées par un code, sans nom ni adresse. Brow.X la demande par le présent accord : Waimia l'active après la signature.
 - **Campagnes et e-mails aux clientes** : construits, fermés. Chaque campagne exige une instruction écrite de Brow.X, qui répond du consentement des destinataires.
 - **Aucun usage propre à Waimia** : Waimia n'utilise pas ces données pour son compte, ne les croise pas avec celles d'autres clients et ne s'en sert pas pour entraîner un modèle.
 
@@ -52,8 +54,8 @@ L'accord prend effet à sa signature et dure autant que la prestation. Il couvre
 Brow.X, responsable de traitement :
 
 1. dispose d'une base légale pour ces traitements : l'exécution du contrat de vente pour le service après-vente, et son intérêt légitime pour la mesure du service et l'analyse des ventes ;
-2. informe ses clientes, dans sa politique de confidentialité et sur son formulaire de contact, du recours à un prestataire et à un modèle d'intelligence artificielle, et du transfert de données vers les États-Unis ;
-3. donne ses instructions par écrit, notamment pour ouvrir un envoi automatique, flux par flux, pour activer l'analyse du détail des commandes et pour lancer une campagne ;
+2. informe ses clientes, dans sa politique de confidentialité (https://browxprofessionnel.com/policies/privacy-policy) et sur son formulaire de contact, du recours à un prestataire et à un modèle d'intelligence artificielle, et du transfert de données vers les États-Unis ;
+3. donne ses instructions par écrit, notamment pour ouvrir un envoi automatique, flux par flux, et pour lancer une campagne ;
 4. est titulaire des comptes listés à l'annexe 1, partie A, accepte leurs conditions et en règle les abonnements ;
 5. peut retirer à tout moment les accès qu'elle a donnés à Waimia ;
 6. décide s'il y a lieu de réaliser une analyse d'impact, avec les éléments que Waimia lui fournit.
@@ -124,16 +126,16 @@ Chaque partie répond de ses propres manquements au RGPD, selon son article 82. 
 
 Droit français. Autorité de contrôle : la CNIL. Tout litige relève du tribunal de commerce de Bordeaux.
 
-## À compléter par Brow.X
+## Informations de Brow.X
 
 | Champ | Réponse |
 | --- | --- |
-| Numéro SIREN (le site affiche 988 826 954, et 931 232 110 dans le numéro de TVA) | [ ] |
-| Nom et fonction du signataire | [ ] |
-| Contact protection des données (nom, e-mail) | [ ] |
-| Délégué à la protection des données (coordonnées, ou « non désigné ») | [ ] |
-| E-mail et téléphone à prévenir en cas d'incident | [ ] |
-| Analyse du détail des commandes (article 3) : oui ou non | [ ] |
+| Numéro SIREN | 988 826 954 |
+| Signataire | [signataire], [fonction] |
+| Contact protection des données | [signataire], [e-mail de contact] |
+| Délégué à la protection des données | non désigné |
+| E-mail et téléphone à prévenir en cas d'incident | [e-mail de contact] ; téléphone : [ ] |
+| Analyse du détail des commandes (article 3) | oui |
 
 ## Signatures
 
@@ -141,7 +143,7 @@ Fait le [date], en deux exemplaires.
 
 | Pour Brow.X Professionnel | Pour Waimia |
 | --- | --- |
-| [nom, fonction] | Simon Beros, entrepreneur individuel |
+| [signataire], [fonction] | Simon Beros, entrepreneur individuel |
 | Bon pour accord : | Bon pour accord : |
 
 ## Annexe 1. Fournisseurs
@@ -174,4 +176,4 @@ Le poste de travail de Waimia sert au développement et aux essais en mode ombre
 
 ## Annexe 2. Instructions de Brow.X
 
-Sont des instructions de Brow.X : le présent accord ; les procédures et les textes de réponse qu'elle a transmis pour les quatre flux ; ses décisions écrites du 10 et du 15 novembre 2026 sur les pièces jointes et la pièce d'identité ; toute demande écrite ultérieure. L'ouverture d'un envoi automatique, l'analyse du détail des commandes et chaque campagne exigent une instruction écrite distincte.
+Sont des instructions de Brow.X : le présent accord ; les procédures et les textes de réponse qu'elle a transmis pour les quatre flux ; ses décisions écrites du 10 et du 15 novembre 2026 sur les pièces jointes et la pièce d'identité ; toute demande écrite ultérieure. L'analyse du détail des commandes est demandée par le présent accord. L'ouverture d'un envoi automatique et chaque campagne exigent une instruction écrite distincte.
