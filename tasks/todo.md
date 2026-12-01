@@ -1,5 +1,10 @@
 # Suivi · Brow.X SAV
 
+## Correction du rejeu et accusé de montant (2026-12-01)
+
+- [ ] `COUVERTURE-TRACE-1201` : instrumentation seule (aucune règle changée). `scripts/correction-rejeu.ts` compte, pour chaque fil `deja_couverte`, `couverte_base_sans_tentative`, `couverte_base_fiche_candidate_issue_<issue>` et `couverte_base_fiche_absente_issue_<issue>` d'après la ligne `reponses_base` de la même simulation (`store/correction-rejeu.ts tentativeBase`, lecture seule ; `[I<n>]` = `connaissance_entrees.id` = élément de `reponses_base.entrees`). Prouvé par doublures et base jetable ; RESTE À FAIRE : relancer la phase 3 sur ref29 (appel de modèle, hors de ce lot) pour lire les 21 fils.
+- [x] `LIVRAISON-MONTANT-1201` : `signalementLu` (`core/route/lexiques.ts`) ne rend plus `montant` (accusé T143 « contrôle du paiement ») quand le message cite des montants à propos de la livraison ou de l'expédition sans mot de paiement contesté (`MOTS_PAIEMENT_MONTANT`, double prélèvement) ; il retombe sur `plainte` (T140). Scénario r223, référence régénérée (223 scénarios). Limite : un montant cité avec « livraison » mais une contestation sans mot de la liste (« alors que c'était gratuit ») n'est plus un signalement `montant`.
+
 ## Facture : numéro de TVA seul (FACTURE-1201, décision n° 20, 2026-12-01, en ombre)
 
 - [ ] `FACTURE-1201` : geste `tva` (T170, migration 0077, `connectors/shopify-ecriture.ts` `poserTva`, `core/tva.ts`) construit et prouvé par doublures et base jetable ; AUCUN appel réel à Shopify. Restent à Simon : lancer `scripts/essai-tva.ts --commande <n°> --tva <valeur> --accord-simon` sur la boutique de développement, puis poser `preuve_orderupdate_tva`, puis ouvrir le geste (aucune position `auto`, aucune preuve, aucun plafond posés par le code).

@@ -13,9 +13,9 @@ import { empreinteGabarit } from '../core/redaction.ts';
 import type { Apprentissage, LigneRedaction, SortieJuge } from '../core/redaction.ts';
 import { hacherId } from '../eval/extract.ts';
 import { enregistrerAppel } from '../store/appels-ia.ts';
-import { candidates, creerInformation } from '../store/connaissance.ts';
+import { candidates, creerInformation, ecrireReponseBase } from '../store/connaissance.ts';
 import {
-  derniereExecutionReussie, ficheEquipeConnue, fichesGeneralesConnues, modeleServi, simulationACorriger, texteServi, verdictsNonVerts,
+  derniereExecutionReussie, ficheEquipeConnue, fichesGeneralesConnues, modeleServi, simulationACorriger, tentativeBase, texteServi, verdictsNonVerts,
 } from '../store/correction-rejeu.ts';
 import type { ModeleServi, SimulationACorriger, VerdictNonVert } from '../store/correction-rejeu.ts';
 import { ouvrir } from '../store/db.ts';
@@ -166,6 +166,42 @@ describe('correction du rejeu : doublures', () => {
     assert.deepEqual([b.comptes.regle_refus_filtre_date_delai, b.comptes.regle_doublon, b.comptes.deja_couverte, b.comptes.non_generalisable_sante], [1, 1, 1, 1]);
     assert.equal(b.comptes.deja_couverte_service_A_question_produit_facture, 1, 'déjà couverte comptée par ce que le service a servi et son motif');
     assert.equal(b.nouveautes, 0, 'stagnation dite');
+  });
+
+  it('COUVERTURE-TRACE-1201 : déjà couverte comptée par tentative de la base (sans tentative, fiche candidate, fiche absente, issue hors liste), en codes seulement', async () => {
+    const [a, b2, c, d, e] = ENSEIGNES;
+    const f = faux({ [a!]: 'couverte', [b2!]: 'couverte', [c!]: 'couverte', [d!]: 'couverte', [e!]: 'couverte' },
+      [verdict(a!, 1), verdict(b2!, 2), verdict(c!, 3), verdict(d!, 4), verdict(e!, 5)],
+      [simulation(1, a!), simulation(2, b2!), simulation(3, c!), simulation(4, d!), simulation(5, e!, { versionOmbre: 'autre-version' })]);
+    const lues: string[] = [];
+    // fiche couvrante = 7 (faux Claude). a : base sans tentative ; b2 : 7 candidate, non_couverte ; c : 7 absente, non_couverte ; d : 7 candidate, issue ok ; e : issue inconnue.
+    const tentatives: Record<string, { issue: string; entrees: number[] } | null> = {
+      [a!]: null, [b2!]: { issue: 'non_couverte', entrees: [3, 7] }, [c!]: { issue: 'non_couverte', entrees: [3, 8] }, [d!]: { issue: 'ok', entrees: [7] },
+      [e!]: { issue: `ZORGLUB ${NOM}`, entrees: [] },
+    };
+    f.deps.tentativeBase = async (filId, rang, versionOmbre) => { lues.push(`${rang}:${versionOmbre}`); return tentatives[filId] ?? null; };
+    const b = await corrigerFils(f.deps, OPTIONS);
+    const couverts = Object.entries(b.comptes).filter(([k]) => k.startsWith('couverte_base_')).sort();
+    assert.deepEqual(couverts, [
+      ['couverte_base_fiche_absente_issue_autre', 1], ['couverte_base_fiche_absente_issue_non_couverte', 1],
+      ['couverte_base_fiche_candidate_issue_non_couverte', 1], ['couverte_base_fiche_candidate_issue_ok', 1], ['couverte_base_sans_tentative', 1],
+    ]);
+    assert.equal(b.comptes.deja_couverte, 5);
+    assert.ok(lues.includes('1:autre-version'), 'même rang et même version d\'ombre que la simulation');
+    const rapport = rapportCorrection(b);
+    assert.ok(!rapport.includes('ZORGLUB') && !rapport.includes('Quintabelle'), 'aucun texte dans les compteurs');
+  });
+
+  it('COUVERTURE-TRACE-1201 : lecture de la tentative en échec comptée sans arrêter la correction ; sans lecteur, rien compté', async () => {
+    const [a, b2] = ENSEIGNES;
+    const f = faux({ [a!]: 'couverte', [b2!]: 'couverte' }, [verdict(a!, 1), verdict(b2!, 2)], [simulation(1, a!), simulation(2, b2!)]);
+    f.deps.tentativeBase = async () => { throw new Error('base en panne'); };
+    const b = await corrigerFils(f.deps, OPTIONS);
+    assert.equal(b.comptes.couverte_base_lecture_echouee, 2);
+    assert.equal(b.comptes.deja_couverte, 2);
+    const g = faux({ [a!]: 'couverte' }, [verdict(a!, 1)], [simulation(1, a!)]);
+    const c = await corrigerFils(g.deps, OPTIONS);
+    assert.deepEqual(Object.keys(c.comptes).filter((k) => k.startsWith('couverte_base_')), []);
   });
 
   it('gabarit : contrôles de la voie C, juge, puis naissance sous la version de la correction ; juge qui refuse : rien ne naît', async () => {
@@ -368,6 +404,25 @@ describe('correction du rejeu sur Postgres (vrai stockage)', { skip: URL_BASE ? 
     assert.equal(n!.n, 1);
     const [c] = await base.sql`select count(*)::int as n, bool_and(usage = 'autre') as autre from appels_ia`;
     assert.deepEqual({ ...c }, { n: 2, autre: true });
+  });
+
+  it('COUVERTURE-TRACE-1201 : la tentative reponses_base de la même étape (fil, rang, version d\'ombre) est relue ; une autre version ou aucune ligne : sans tentative', async () => {
+    const [a, b2, c] = ENSEIGNES;
+    const sa = await simuler(a!);
+    const sb = await simuler(b2!);
+    const sc = await simuler(c!);
+    // a : la base a vu la fiche 7 et rendu non_couverte ; b2 : la base a tenté avec d'autres fiches ; c : une ligne d'une AUTRE version d'ombre seulement.
+    await ecrireReponseBase(base.db, { chemin: 'ombre', jeu: 'confirme', issue: 'non_couverte', simulation: { filId: a!, rang: 1, versionOmbre: 'v-ombre~ref1' }, entrees: [3, 7] });
+    await ecrireReponseBase(base.db, { chemin: 'ombre', jeu: 'confirme', issue: 'ok', simulation: { filId: b2!, rang: 1, versionOmbre: 'v-ombre~ref1' }, entrees: [3], gabarit: 'Texte.' });
+    await ecrireReponseBase(base.db, { chemin: 'ombre', jeu: 'confirme', issue: 'ok', simulation: { filId: c!, rang: 1, versionOmbre: 'v-ombre~autre' }, entrees: [7], gabarit: 'Texte.' });
+    await mesurer([[a!, sa, 'mesure', 'rouge'], [b2!, sb, 'mesure', 'rouge'], [c!, sc, 'mesure', 'rouge']]);
+    assert.deepEqual(await tentativeBase(base.db, a!, 1, 'v-ombre~ref1'), { issue: 'non_couverte', entrees: [3, 7] });
+    assert.equal(await tentativeBase(base.db, a!, 2, 'v-ombre~ref1'), null);
+    const f = faux({ [a!]: 'couverte', [b2!]: 'couverte', [c!]: 'couverte' }, [], []);
+    const b = await corrigerFils({ ...depsBase(f), fiches: f.deps.fiches, tentativeBase: (x, r, v) => tentativeBase(base.db, x, r, v) }, OPTIONS);
+    assert.deepEqual(Object.entries(b.comptes).filter(([k]) => k.startsWith('couverte_base_')).sort(), [
+      ['couverte_base_fiche_absente_issue_ok', 1], ['couverte_base_fiche_candidate_issue_non_couverte', 1], ['couverte_base_sans_tentative', 1],
+    ]);
   });
 
   it('gabarit né même quand la voie C a déjà écrit sa ligne pour la simulation ; relancer ne le fait pas renaître', async () => {

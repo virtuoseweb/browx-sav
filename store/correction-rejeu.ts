@@ -16,6 +16,7 @@ import { executionsMesure, verdictsFil } from './schema-mesure.ts';
 import { modelesAppris } from './schema-redaction.ts';
 import type { EtapeMesuree } from './schema-mesure.ts';
 import { simulations } from './schema-simulations.ts';
+import { reponsesBase } from './schema-connaissance.ts';
 
 // Dernière exécution RÉUSSIE de l'étiquette (mode rejeu) : une exécution en échec ou en cours n'a pas tous ses verdicts.
 export async function derniereExecutionReussie(db: Pick<Db, 'select'>, etiquette: string): Promise<number | null> {
@@ -79,4 +80,16 @@ export async function modeleServi(db: Pick<Db, 'select'>, id: number): Promise<M
   const [l] = await db.select({ id: modelesAppris.id, etat: modelesAppris.etat, intention: modelesAppris.intention, acte: modelesAppris.acte, socle: modelesAppris.socle,
     gabarit: modelesAppris.gabarit, version: modelesAppris.version }).from(modelesAppris).where(eq(modelesAppris.id, id)).limit(1);
   return l ?? null;
+}
+
+// COUVERTURE-TRACE-1201 : la tentative de la réponse tirée de la base à la même étape simulée (même fil, même rang, même version d'ombre : index unique
+// `reponses_base_simulation`). Lecture seule, codes seulement : l'issue et les identifiants des fiches montrées à l'IA (`entrees`, colonne qui reçoit
+// `candidates.map((c) => c.id)` dans core/connaissance-reponse.ts : fiches générales puis classées). Ces identifiants sont ceux de `connaissance_entrees.id`,
+// les mêmes que le numéro `[I<id>]` du préfixe de la correction (blocGenerales -> rendreInformations, CandidateBase.id = candidateDe(e).id = e.id).
+// Aucune ligne : null (la base n'a pas tenté cette étape). `entrees` nul (aucune candidate) : liste vide.
+export interface TentativeBase { issue: string; entrees: number[] }
+export async function tentativeBase(db: Pick<Db, 'select'>, filId: string, rang: number, versionOmbre: string): Promise<TentativeBase | null> {
+  const [l] = await db.select({ issue: reponsesBase.issue, entrees: reponsesBase.entrees }).from(reponsesBase)
+    .where(and(eq(reponsesBase.simulee, true), eq(reponsesBase.filId, filId), eq(reponsesBase.rang, rang), eq(reponsesBase.versionOmbre, versionOmbre))).limit(1);
+  return l === undefined ? null : { issue: l.issue, entrees: l.entrees ?? [] };
 }

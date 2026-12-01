@@ -31831,6 +31831,151 @@
      "identiteConfirmee": null
     }
    }
+  },
+  {
+   "id": "r223",
+   "entree": {
+    "contexte": {
+     "maintenant": "2026-11-10T11:00:00+01:00",
+     "mode": "a",
+     "passage": null,
+     "fermetureDeclaree": false,
+     "rangDansPassage": null,
+     "plafondParPassage": null,
+     "ticketF1": null,
+     "rebondNotreEnvoi": false,
+     "ticketF1Ouvert": false
+    },
+    "canal": "formulaire",
+    "categorie": "Livraison / Suivi de colis",
+    "objet": "",
+    "messages": [
+     {
+      "texte": "Commande : #20097\nBonjour, je ne suis pas contente avec la livraison de cette commande. J'ai passé commande pour plus de 200 € de produits et j'ai sélectionné une livraison express à 35 € !! Elle n'est jamais arrivée en express et je trouve ça inadmissible. J'avais besoin de ces produits au plus vite et malheureusement je suis vraiment déçue !",
+      "recuLe": "2026-11-10T08:00:00.000Z"
+     }
+    ],
+    "texteMasque": "",
+    "piecesJointes": 0,
+    "imagesEnLigneKo": [],
+    "exclusion": null,
+    "expediteur": {
+     "adresseBrowX": false,
+     "authentifie": true,
+     "replyToDifferent": false,
+     "nomAffichage": null
+    },
+    "fil": {
+     "etat": "NOUVEAU",
+     "messagesSortants": 0,
+     "modeleDejaEnvoye": null,
+     "messageOrigine": null,
+     "precisionVariante": null,
+     "numeroDossier": null,
+     "dossier": null,
+     "validationHumaine": false,
+     "messageHumainPosterieurAValidation": false,
+     "dossierDejaTicket": false,
+     "t6Envoye": false,
+     "reponduParBrouillon": false,
+     "envoiAmbigu": null
+    },
+    "A": {
+     "intention": "autre_sav",
+     "sousType": null,
+     "numero": "#20097",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "je ne suis pas contente avec la livraison de cette commande"
+     ]
+    },
+    "B": {
+     "intention": "autre_sav",
+     "sousType": null,
+     "numero": "#20097",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "je ne suis pas contente avec la livraison de cette commande"
+     ]
+    },
+    "commandes": {
+     "#20097": {
+      "numero": "#20097",
+      "etat": 70,
+      "etatsColis": [
+       70
+      ],
+      "carrierCode": "CPR_72A",
+      "colise": false,
+      "ageColisageMinJO": null,
+      "ageColisageMaxJO": null,
+      "immobileJO": null,
+      "preuveTransporteur": null,
+      "creeeIlYaJours": null,
+      "expedieeIlYaJours": null,
+      "livreeIlYaJours": null,
+      "etatRelu": true,
+      "ecartParcelOrderLines": null,
+      "fulfillment": "FULFILLED",
+      "retourExistant": false,
+      "remboursement": false,
+      "annulee": false,
+      "articleRembourse": false,
+      "commandeIncomplete": false,
+      "articleRecuEgalLigneCommandee": false,
+      "lignes": null,
+      "casEnregistre": false,
+      "emailIdentique": true,
+      "codePostal": null,
+      "raisonSociale": null,
+      "prenom": null
+     }
+    },
+    "autresCommandes": [],
+    "numerosConnusBase": [],
+    "historiqueEnvois": [],
+    "doublons": {
+     "autresFils": 0,
+     "elu": true
+    },
+    "corroboration": false
+   },
+   "sortie": {
+    "route": "exception",
+    "routeAujourdhui": "exception",
+    "modele": null,
+    "codeMessage": null,
+    "actions": [],
+    "urgente": false,
+    "motif": "categorie_incompatible",
+    "regle": "§3.2",
+    "prenom": null,
+    "variante": null,
+    "envoiAuPlusTot": null,
+    "diagnostic": {
+     "etape": "classification",
+     "sansClassifieur": false,
+     "numerosStricts": [],
+     "numeroRetenu": null,
+     "numeroFaible": false,
+     "familles": [
+      "nonReception"
+     ],
+     "signaux": [],
+     "identiteConfirmee": null,
+     "signalement": "plainte"
+    }
+   }
   }
  ],
  "directes": [

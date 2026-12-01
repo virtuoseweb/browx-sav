@@ -25,6 +25,7 @@ import { estObjetNotification, BROUILLONS_BROWX, INTENTIONS, MANQUES, router, SI
 import { VARIANTE_MOTEUR } from './route/types.ts';
 import { commandeLue } from '../jobs/entree.ts';
 import { gesteDeDecision } from './preparation.ts';
+import { accuseSeulOmbre } from './signalement.ts';
 import { fusionnerObservation } from '../store/db.ts';
 import { GRAPHE } from './route/graphe.ts';
 import type { AutreCommande, CommandeLue, Entree, Signal, Sortie, SortieClassifieur } from './route.ts';
@@ -413,10 +414,10 @@ export const ECARTS_CONNUS_BASE: { id: string; raison: string; section: string }
 export const ECARTS_CONNUS = ECARTS_CONNUS_BASE;
 const idsEcarts = new Set(ECARTS_CONNUS.map((x) => x.id));
 
-describe('routeur : 222 scénarios, chemin réel (fixtures -> entrée typée -> router)', () => {
+describe('routeur : 223 scénarios, chemin réel (fixtures -> entrée typée -> router)', () => {
   it('chaque scénario a une annotation A/B et inversement', () => {
-    assert.equal(scenarios.length, 222); // r211 à r222 : NUMERO-ABSENT-QUESTION-1201 (n° demandé pour une erreur de préparation ou un défaut) ; r207 à r210 : FACTURE-1201 (n° de TVA, T170) ; r204 à r206 : REMB-AUTO-1201 (annulez et remboursez) et FUSION-PASSAGES-1201 (garde du message entier), 2026-12-01 ; r188 et r189 : passages ;  r199 à r203 : SANTE-1201 (2026-12-01, santé par les fiches validées, route du jour inchangée) ; r185 et r186 : 2026-12-01 (signal colis sans contenu, T4) ; r187 à r189 : 2026-12-01 soir (menace levée, fusion, paire nommée par le classifieur) ; r190 à r198 : NEGO-1201 (2026-12-01, négociation commerciale)
-    assert.equal(annotations.length, 222);
+    assert.equal(scenarios.length, 223); // r223 : LIVRAISON-MONTANT-1201 (montants de la commande et de la livraison choisie, aucun paiement contesté) ; r211 à r222 : NUMERO-ABSENT-QUESTION-1201 (n° demandé pour une erreur de préparation ou un défaut) ; r207 à r210 : FACTURE-1201 (n° de TVA, T170) ; r204 à r206 : REMB-AUTO-1201 (annulez et remboursez) et FUSION-PASSAGES-1201 (garde du message entier), 2026-12-01 ; r188 et r189 : passages ;  r199 à r203 : SANTE-1201 (2026-12-01, santé par les fiches validées, route du jour inchangée) ; r185 et r186 : 2026-12-01 (signal colis sans contenu, T4) ; r187 à r189 : 2026-12-01 soir (menace levée, fusion, paire nommée par le classifieur) ; r190 à r198 : NEGO-1201 (2026-12-01, négociation commerciale)
+    assert.equal(annotations.length, 223);
     assert.deepEqual(scenarios.map((s) => s.id), annotations.map((a) => a.id));
   });
 
@@ -477,13 +478,13 @@ describe('« annulez et remboursez-moi » : geste d\'annulation avant colisage s
   });
 });
 
-describe('routeur : invariants sur les 222 scénarios', () => {
+describe('routeur : invariants sur les 223 scénarios', () => {
   const sorties = scenarios.map((sc) => {
     const { entree } = construireEntree(sc, annotationParId.get(sc.id)!);
     return { sc, entree, sortie: router(entree) };
   });
 
-  it('pièce jointe non demandée sur les 222 scénarios : motif final unique, sous-raison dans la liste fermée du graphe, sorties d\'avant inchangées', () => {
+  it('pièce jointe non demandée sur les 223 scénarios : motif final unique, sous-raison dans la liste fermée du graphe, sorties d\'avant inchangées', () => {
     const apresPiece = new Set(GRAPHE.slice(GRAPHE.findIndex((e) => e.id === 'piece_jointe') + 1).flatMap((e) => e.noeuds.flatMap((n) => n.sorties.map((x) => x.motif))));
     let lues = 0;
     let rattachees = 0;
@@ -1720,6 +1721,15 @@ describe('point 9 : T9 dès que le service n\'est pas sûr (§4 point 7)', () =>
       pasT9(sans((e) => { e.A = { ...e.A!, instructionDetectee: true }; }), 'consigne_ia');
     });
   }
+  it('LIVRAISON-MONTANT-1201 (r223) : plainte de livraison qui cite les montants de la commande et de la livraison choisie : signalement « plainte », accusé T140, jamais T143 « contrôle du paiement »', () => {
+    const s = router(entreeDe('r223').entree);
+    assert.deepEqual([s.route, s.motif, s.codeMessage, s.diagnostic.signalement], ['exception', 'categorie_incompatible', null, 'plainte'], 'la route de fond ne change pas : l\'équipe lit');
+    assert.equal(accuseSeulOmbre(s, entreeDe('r223').entree, null), 'T140', 'accusé seul de l\'ombre choisi hors du routeur, depuis le signalement lu');
+    // Un mot de paiement contesté rend le montant : l'accusé de paiement reste dû.
+    const e = entreeDe('r223').entree;
+    e.messages = e.messages.map((m) => ({ ...m, texte: `${m.texte} Vous m'avez aussi prélevé deux fois.` }));
+    assert.equal(router(e).diagnostic.signalement, 'montant');
+  });
   it('défaut sans n° : retour ou échange déjà demandé, photo jointe, A et B divergents : l\'équipe, jamais T9', () => {
     assert.deepEqual([router(entreeDe('r222').entree)].map((s) => [s.route, s.motif, s.codeMessage]), [['exception', 'defaut_decision_demandee', null]]);
     assert.equal(router(entreeDe('r220').entree).motif, 'piece_jointe_inattendue');
@@ -2771,7 +2781,7 @@ describe('revue : veto « article hors commande » (R8) et OrderLines non lues',
     });
     assert.equal(s.codeMessage, 'T3');
   });
-  it('le décor des scénarios porte des lignes quand un article est cité (le veto est exercé par les 222 scénarios)', () => {
+  it('le décor des scénarios porte des lignes quand un article est cité (le veto est exercé par les 223 scénarios)', () => {
     const cites = scenarios.filter((sc) => (annotationParId.get(sc.id)!.A.articles_cites as string[]).length > 0);
     assert.ok(cites.length >= 20);
     const sansLignes = cites.filter((sc) => Object.values(construireEntree(sc, annotationParId.get(sc.id)!).entree.commandes).some((c) => c.lignes === null));

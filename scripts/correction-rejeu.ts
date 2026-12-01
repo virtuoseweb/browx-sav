@@ -25,7 +25,7 @@ import { sansNosBrouillons } from '../connectors/gmail-brouillons.ts';
 import { anonymize, collectNames, normaliserEspaces, stripQuoted, stripSignature } from '../core/anonymize.ts';
 import { executerStructure } from '../core/classifieurs.ts';
 import type { ResultatStructure, UsageClassifieur } from '../core/classifieurs.ts';
-import { AUTEUR_SERVICE } from '../core/connaissance-controle.ts';
+import { AUTEUR_SERVICE, ISSUES_REPONSE_BASE } from '../core/connaissance-controle.ts';
 import type { Source } from '../core/connaissance-controle.ts';
 import { blocGenerales } from '../core/connaissance-reponse.ts';
 import type { CandidateBase } from '../core/connaissance-reponse.ts';
@@ -46,9 +46,9 @@ import { deNotreCote, rangsDuFil } from '../jobs/ombre-rangs.ts';
 import { enregistrerAppel } from '../store/appels-ia.ts';
 import { creerInformation, RefusConnaissance } from '../store/connaissance.ts';
 import {
-  derniereExecutionReussie, ficheEquipeConnue, fichesGeneralesConnues, modeleServi, simulationACorriger, texteServi, verdictsNonVerts,
+  derniereExecutionReussie, ficheEquipeConnue, fichesGeneralesConnues, modeleServi, simulationACorriger, tentativeBase, texteServi, verdictsNonVerts,
 } from '../store/correction-rejeu.ts';
-import type { ModeleServi, SimulationACorriger, VerdictNonVert } from '../store/correction-rejeu.ts';
+import type { ModeleServi, SimulationACorriger, TentativeBase, VerdictNonVert } from '../store/correction-rejeu.ts';
 import { erreurCourte, ouvrir } from '../store/db.ts';
 import { corrigerAppris, deposerRedaction, RefusAppris } from '../store/redactions.ts';
 import { cadencer, gardesRejeu, lireOptionsRejeuFil, PAUSE_LECTURE_FIL_MS, VARIABLES_REJEU } from './rapport-rejeu-fil.ts';
@@ -71,6 +71,7 @@ export interface DepsCorrection {
   texteEcrit?(simulationId: number, modeleId: number): Promise<string | null>; // texte écrit par la voie C pour cette étape (store/mesure-fil.ts gabaritEcrit)
   texteServi(code: string | null, simulationId: number): Promise<string | null>; // texte servi à l'étape : écrit pour elle (voie C), sinon celui du modèle (A<id>, T<n>) ; null sinon
   modele(id: number): Promise<ModeleServi | null>;
+  tentativeBase?(filId: string, rang: number, versionOmbre: string): Promise<TentativeBase | null>; // COUVERTURE-TRACE-1201 : tentative `reponses_base` de la même étape simulée
   remplacer(m: { id: number; gabarit: string; versionVue: number }): Promise<EtatAppris>; // lève RefusAppris sur un refus
   journaliserCout(usage: UsageCout, modele: string, u: UsageClassifieur): Promise<void>;
   maintenant(): Date;
@@ -105,6 +106,19 @@ export function paireAnonymisee(fil: FilGmail, s: SimulationACorriger, boite: st
 }
 
 const INTENTION = /^[a-z_]{1,40}$/;
+
+// COUVERTURE-TRACE-1201 (instrumentation, aucune règle changée) : pour un fil jugé « déjà couvert », la fiche couvrante faisait-elle partie des candidates de la
+// tentative de la réponse tirée de la base à la même étape simulée, et quelle issue la base a-t-elle rendue ? Correspondance : le numéro rendu par l'IA
+// (`[I12]` du préfixe, blocGenerales) est `connaissance_entrees.id`, identifiant que `reponses_base.entrees` porte pour chaque fiche montrée à la base.
+// Codes seulement : `couverte_base_sans_tentative`, `couverte_base_fiche_candidate_issue_<issue>`, `couverte_base_fiche_absente_issue_<issue>` (issue hors liste fermée : `autre`).
+async function tracerCouverture(d: DepsCorrection, s: SimulationACorriger, fiche: number, compter: (cle: string) => void): Promise<void> {
+  if (d.tentativeBase === undefined) return;
+  const t = await d.tentativeBase(s.filId, s.rang, s.versionOmbre).catch(() => 'echec' as const);
+  if (t === 'echec') { compter('couverte_base_lecture_echouee'); return; }
+  if (t === null) { compter('couverte_base_sans_tentative'); return; }
+  const issue = (ISSUES_REPONSE_BASE as readonly string[]).includes(t.issue) ? t.issue : 'autre';
+  compter(`couverte_base_fiche_${t.entrees.includes(fiche) ? 'candidate' : 'absente'}_issue_${issue}`);
+}
 
 export async function corrigerFils(d: DepsCorrection, o: Pick<OptionsRejeuFil, 'etiquette' | 'maxFils' | 'budgetUsd'>): Promise<BilanCorrection> {
   const comptes: Record<string, number> = {};
@@ -175,6 +189,7 @@ export async function corrigerFils(d: DepsCorrection, o: Pick<OptionsRejeuFil, '
     if (dec.type === 'deja_couverte') {
       // Pourquoi la fiche connue n'a pas servi : ce que le service a répondu et le motif de la chaîne.
       compter(`deja_couverte_service_${servi}_${s.motif.replace(/[^a-z0-9_]/gi, '_').slice(0, 60)}`);
+      await tracerCouverture(d, s, dec.fiche, compter);
       issue('deja_couverte');
       continue;
     }
@@ -357,6 +372,7 @@ export function lancementCorrectionReel(v: Record<(typeof VARIABLES_REJEU)[numbe
         deposerGabarit: (l, a) => deposerRedaction(db, l, a),
         texteServi: (code, simulationId) => texteServi(db, code, simulationId), texteEcrit: (simulationId, modeleId) => gabaritEcrit(db, simulationId, modeleId),
         modele: (id) => modeleServi(db, id),
+        tentativeBase: (filId, rang, versionOmbre) => tentativeBase(db, filId, rang, versionOmbre),
         // Auteur : la boîte du service (la colonne exige une adresse ; jamais une personne de l'équipe).
         remplacer: (m) => corrigerAppris(db, { ...m, auteur: v.SAV_MAILBOX }),
         journaliserCout: async (usage, modele, jetons) => { await enregistrerAppel(db, { usage, modele, jetons }); },

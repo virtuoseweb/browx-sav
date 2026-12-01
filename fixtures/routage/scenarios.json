@@ -5528,5 +5528,28 @@
   "route_attendue": "exception",
   "regle": "§3.1 produit défectueux, T16 (décision demandée)",
   "motif": "Une décision déjà demandée (retour) est lue par l'équipe : la question du n° serait inutile"
+ },
+ {
+  "id": "r223",
+  "titre": "Plainte de livraison express avec montants cités, aucun paiement contesté : l'équipe, accusé de plainte et non de paiement (LIVRAISON-MONTANT-1201)",
+  "origine": "livraison_montant1201",
+  "canal": "formulaire",
+  "categorie_formulaire": "Livraison / Suivi de colis",
+  "message": "Commande : #20097\nBonjour, je ne suis pas contente avec la livraison de cette commande. J'ai passé commande pour plus de 200 € de produits et j'ai sélectionné une livraison express à 35 € !! Elle n'est jamais arrivée en express et je trouve ça inadmissible. J'avais besoin de ces produits au plus vite et malheureusement je suis vraiment déçue !",
+  "donnees": {
+   "commandeTrouvee": true,
+   "identiteConfirmee": true,
+   "emailIdentique": true,
+   "stateCode": 70,
+   "parcels": 1,
+   "carrierCode": "CPR_72A",
+   "ticketOuvert": false,
+   "retourExistant": false,
+   "remboursement": false,
+   "autresCommandes": []
+  },
+  "route_attendue": "exception",
+  "regle": "§3.2 catégorie incompatible, signalement plainte",
+  "motif": "Un montant cité pour décrire la commande et la livraison choisie n'est pas un paiement contesté : la route de fond reste l'équipe, le signalement lu est la plainte (T140)"
  }
 ]

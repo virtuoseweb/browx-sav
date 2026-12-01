@@ -18,8 +18,8 @@ const json = (s: Sortie): unknown => JSON.parse(JSON.stringify(s));
 const SANS_FLUX = /^intention_[a-z_]+_sans_flux$/;
 
 describe('G1 : moteur coupé, sorties identiques à la référence d\'avant la tranche 2', () => {
-  it('la référence couvre les 222 scénarios et les 7 intentions sans flux', () => {
-    assert.equal(reference.scenarios.length, 222);
+  it('la référence couvre les 223 scénarios et les 7 intentions sans flux', () => {
+    assert.equal(reference.scenarios.length, 223);
     assert.deepEqual(reference.directes.map((d) => d.sortie.motif).sort(), [
       'intention_annulation_sans_flux', 'intention_autre_sav_sans_flux', 'intention_facture_sans_flux', 'intention_hors_perimetre_sans_flux',
       'intention_modification_sans_flux', 'intention_point_relais_sans_flux', 'intention_suivi_retour_sans_flux',

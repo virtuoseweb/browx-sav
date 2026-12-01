@@ -13,6 +13,11 @@ describe('signalementLu', () => {
     assert.equal(signalementLu('Ma facture indique 89 € au lieu de 59 €.'), 'montant');
     assert.equal(signalementLu('Facture de 89 € : j\'ai été prélevée deux fois.'), 'montant');
     assert.equal(signalementLu('Ma commande de 89 € n\'est pas arrivée.'), 'montant');
+    // LIVRAISON-MONTANT-1201 : montants de la commande et de la livraison choisie, sans mot de paiement : plainte de livraison, pas un paiement à contrôler.
+    assert.equal(signalementLu('J\'ai passé commande pour plus de 200 € de produits et j\'ai sélectionné une livraison express à 35 € ! Elle n\'est jamais arrivée en express, c\'est inadmissible.'), 'plainte');
+    assert.equal(signalementLu('Livraison express à 35 € : je suis déçue du délai.'), null);
+    assert.equal(signalementLu('J\'ai payé la livraison express 35 € et vous m\'avez prélevé deux fois.'), 'montant');
+    assert.equal(signalementLu('Livraison à 35 € trop chère, remboursez-moi.'), 'montant');
     assert.equal(signalementLu('Je conteste le paiement de ma commande.'), 'paiement_conteste');
     assert.equal(signalementLu('Je vais faire opposition auprès de ma banque.'), 'paiement_conteste');
     assert.equal(signalementLu('Sinon je laisse un avis négatif sur Trustpilot.'), 'menace');
