@@ -51,7 +51,7 @@ function depot(f: { sante?: boolean } = {}) {
 const simulation = { filId: 'fil-1', rang: 1, versionOmbre: 'v' };
 
 describe('fiches santé : liste semée', () => {
-  it('18 fiches F01 à F18, questions uniques et distinctes des 81 fiches générales, prudences de la rédaction', () => {
+  it('18 fiches F01 à F18, questions uniques et distinctes des 91 fiches générales, prudences de la rédaction', () => {
     assert.equal(FICHES_SANTE.length, 18);
     assert.deepEqual(FICHES_SANTE.map((f) => f.code), Array.from({ length: 18 }, (_, i) => `F${String(i + 1).padStart(2, '0')}`));
     assert.equal(new Set(FICHES_SANTE.map((f) => f.question)).size, 18);

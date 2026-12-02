@@ -1,6 +1,6 @@
 {
  "version": "h12a-valeurs-2026-11-19-critique+lot-V",
- "note": "Copie réduite de h12/valeurs.json (hors dépôt) : clé, valeur, confiance et sources relisibles (fiche Shopify publique, page du site) seulement ; aucune référence aux demandes passées. tarif_livraison_zone n'est pas proposée (revue adverse du lot V, V9) : 14,99 € n'est le tarif que de l'Union européenne et rien ne le lie à la zone choisie ; l'équipe l'écrit avec la zone.",
+ "note": "Copie réduite de h12/valeurs.json (hors dépôt) : clé, valeur, confiance et sources relisibles (fiche Shopify publique, page du site) seulement ; aucune référence aux demandes passées. tarif_livraison_zone n'est pas proposée (revue adverse du lot V, V9) : 14,99 € n'est le tarif que de l'Union européenne et rien ne le lie à la zone choisie ; l'équipe l'écrit avec la zone. gammes_distribution_ouvertes (2026-12-02, décision 38 de Simon) : valeur donnée par l'équipe Brow.X ; la source relisible ne prouve que les noms des gammes, pas leur ouverture à la distribution (d'où « probable », À vérifier).",
  "valeurs": [
   {
    "cle": "titres_livraison_express",
@@ -250,6 +250,19 @@
      "url": "https://browxprofessionnel.com/products/pure-k-lash-brow-powder-free",
      "extrait": "Korean Lash Lift & Brow Lamination",
      "lu_le": "2026-11-19"
+    }
+   ]
+  },
+  {
+   "cle": "gammes_distribution_ouvertes",
+   "valeur": "Brow.X et Pure K",
+   "confiance": "probable",
+   "sources": [
+    {
+     "type": "shopify",
+     "url": "https://browxprofessionnel.com/products/pure-k-lash-brow-powder-free",
+     "extrait": "Brow.X Pro - PURE K Step 1 & 2 Lash & Brow Powder Free",
+     "lu_le": "2026-12-02"
     }
    ]
   }

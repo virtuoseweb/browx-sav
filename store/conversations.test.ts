@@ -306,7 +306,7 @@ describe('conversations (tranche 3c) sur base jetable', { skip: URL_BASE ? false
     const [xt] = await base.sql`insert into decisions (passage_id, fil_id, message_gmail, version_routeur, route, route_aujourdhui, actions, motif, regle, urgente, dossier_id, decide_le)
       values (${p!.id}, ${t.fil}, 'm2', 'v', 'flux_1_C', 'flux_1_C', '["F1"]'::jsonb, 'colis_immobile', 'x', false, ${t.id}, ${plus(1).toISOString()}::timestamptz) returning id`;
     await base.sql`insert into tickets (passage_id, decision_id, commande, code_action, statut, dossier_id, cree_le) values (${p!.id}, ${xt!.id}, '#15402', 'F1', 'cree', ${t.id}, ${plus(1).toISOString()}::timestamptz)`;
-    assert.deepEqual((await dossiersEnAttente(base.db)).map((y) => [y.dossierId, y.attenteDe, y.source]).sort(), [[d.id, 'equipe', 'conversation'], [t.id, 'futurlog', 'ticket']].sort());
+    assert.deepEqual((await dossiersEnAttente(base.db, plus(3))).map((y) => [y.dossierId, y.attenteDe, y.source]).sort(), [[d.id, 'equipe', 'conversation'], [t.id, 'futurlog', 'ticket']].sort());
     const j = await lireJournal(base.db, plus(0), plus(2), plus(3), LECTURES);
     assert.deepEqual(j.modelesIncomplets, [{ dossierId: d.id, code: 'T21' }]);
     assert.deepEqual(j.attentesConversation, [{ attenteDe: 'equipe', nombre: 1, plusAncienJours: 2 }]);

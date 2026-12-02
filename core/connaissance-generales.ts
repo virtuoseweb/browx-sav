@@ -6,7 +6,9 @@
 // Règles d'écriture : aucune valeur inventée là où l'équipe ne l'a pas donnée (marqueur « [à personnaliser : …] », core/a-personnaliser.ts, non bloquant
 // en ombre, bloquant à l'envoi réel) ; aucune date ni délai promis ; aucun montant (la réponse tirée de la base refuse tout montant) ; aucun code promo
 // créé ni offert (Simon) ; aucun geste commercial, remboursement, échange ni renvoi promis ; chaque réponse passe telle quelle les gardes de la réponse
-// tirée de la base (prouvé par core/connaissance-generales.test.ts). Module pur, sans import.
+// tirée de la base (prouvé par core/connaissance-generales.test.ts). Module pur ; seul import : la liste des pays livrés (core/pays-livres.ts, donnée pure).
+
+import { PAYS_LIVRES } from './pays-livres.ts';
 
 export interface FicheGenerale {
   sujet: string;
@@ -23,6 +25,36 @@ const RETOURS = page('refund-policy', 'Politique de retour du site Brow.X Profes
 const CGV = page('terms-of-sale', 'Conditions générales de vente du site Brow.X Professionnel');
 
 const PRATIQUES_1126 = { type: 'equipe', url: null, titre: 'Pratiques de l’équipe Brow.X (synthèse anonymisée de la boîte SAV)', lu_le: '2026-11-26' } as const;
+
+// Décisions 36 et 37 de Simon (2026-12-02, revue des 35 fils du rejeu ref29) : liens et réponses de l'équipe relevés par Simon ce jour-là, aucune lecture réseau.
+const SIMON_1202 = { type: 'equipe', url: null, titre: 'Décision de Simon du 2026-12-02 (revue des fils du rejeu ref29)', lu_le: '2026-12-02' } as const;
+const lienSimon = (url: string, titre: string) => ({ type: 'equipe', url, titre, lu_le: '2026-12-02' }) as const;
+
+// Zones de livraison : la liste entière dépasse ce qu'une réponse de la base porte (PHRASE_MAX 250 par phrase et 4 phrases au plus, core/connaissance-reponse.ts).
+// Elle est découpée en groupes alphabétiques, chacun une phrase qui tient seule et nomme son premier et son dernier pays (la base en cite une seule pour
+// répondre « oui »), puis en fiches de 4 phrases au plus. Aucun frais ni délai.
+const PHRASE_PAYS_MAX = 235;
+const PHRASES_PAR_FICHE = 4;
+const entetePays = (g: readonly string[]) => `La boutique livre dans ces pays, de ${g[0]} à ${g.at(-1)} : ${g.join(', ')}.`;
+// Deux mots capitalisés de suite (« Costa Rica », « Sri Lanka ») sont lus comme un nom de personne probable par la barrière de fuite (core/leak-check.ts) et
+// feraient refuser toute phrase de la fiche : écrits ici avec un trait d'union (« Costa-Rica »), un seul jeton. La liste de Simon reste intacte.
+// « Îles mineures éloignées des États-Unis » : « mineures » est dans SENSIBLE_BASE (core/connaissance-controle.ts, questions de mineures) et rendrait la fiche sensible, jamais candidate ;
+// le nom est écrit « Îles éloignées des États-Unis » (limite nommée au rapport du lot).
+export const ecrirePays = (nom: string): string => nom.replace(/^Îles mineures éloignées/, 'Îles éloignées').replace(/(\p{Lu}[\p{Ll}'’-]+) (?=\p{Lu}[\p{Ll}'’-]+)/gu, '$1-');
+const GROUPES_PAYS: readonly (readonly string[])[] = PAYS_LIVRES.map(ecrirePays).reduce<string[][]>((groupes, p) => {
+  const g = groupes.at(-1);
+  if (g !== undefined && entetePays([...g, p]).length <= PHRASE_PAYS_MAX) g.push(p); else groupes.push([p]);
+  return groupes;
+}, []);
+const FICHES_ZONES: readonly FicheGenerale[] = Array.from({ length: Math.ceil(GROUPES_PAYS.length / PHRASES_PAR_FICHE) }, (_, i) => {
+  const groupes = GROUPES_PAYS.slice(i * PHRASES_PAR_FICHE, (i + 1) * PHRASES_PAR_FICHE);
+  return {
+    sujet: 'Livraison, pays livrés',
+    question: `Livrez-vous dans mon pays, de ${groupes[0]![0]} à ${groupes.at(-1)!.at(-1)} dans l’ordre alphabétique ?`,
+    reponse: groupes.map(entetePays).join(' '),
+    sources: [lienSimon('https://browxprofessionnel.com', 'Liste des pays du sélecteur de la boutique, donnée par Simon le 2026-12-02')],
+  };
+});
 
 export const FICHES_GENERALES: readonly FicheGenerale[] = [
   // Facture
@@ -524,5 +556,40 @@ export const FICHES_GENERALES: readonly FicheGenerale[] = [
     question: 'Que fournir pour que l’équipe retrouve ma commande ?',
     reponse: 'Les commandes sont retrouvées à partir de l’adresse e-mail utilisée. Si rien n’apparaît, la cliente doit vérifier si la commande a été passée avec une autre adresse e-mail, ou transmettre son numéro de commande.',
     sources: [PRATIQUES_1126],
+  },
+  // Décisions 36 et 37 de Simon (2026-12-02)
+  ...FICHES_ZONES,
+  {
+    sujet: 'Formations de la boutique et partenaire de formation',
+    question: 'La boutique propose-t-elle des formations, et peut-on être conseillée ou suivie par téléphone ?',
+    reponse: 'La boutique propose des formations, à retrouver dans la collection « Formation beauté du regard » : https://browxprofessionnel.com/collections/formation-beaute-du-regard. Son partenaire de formation est BrowRenaissance Academy : https://browrenaissanceacademy.com/fr. Brow.X ne propose ni conseil ni suivi personnalisé par téléphone : la formation est recommandée, et un guide est fourni à l’achat des produits concernés.',
+    sources: [
+      lienSimon('https://browxprofessionnel.com/collections/formation-beaute-du-regard', 'Collection Formation beauté du regard (lien donné par Simon le 2026-12-02)'),
+      lienSimon('https://browrenaissanceacademy.com/fr', 'BrowRenaissance Academy, partenaire de formation (lien donné par Simon le 2026-12-02)'),
+    ],
+  },
+  {
+    sujet: 'Composition des produits',
+    question: 'Où trouver la composition complète d’un produit ?',
+    reponse: 'La composition complète de chaque produit se lit sur sa fiche produit, sur le site. Si le produit n’est pas nommé dans le message, il faut demander lequel.',
+    sources: [SIMON_1202],
+  },
+  {
+    sujet: 'Livraison et paiement, informations visibles sur le site',
+    question: 'Où voir les options de livraison, les destinations et les moyens de paiement avant de commander ?',
+    reponse: 'Les options de livraison, les destinations et les moyens de paiement sont affichés sur le site et à l’étape du paiement. Le délai dépend du transporteur choisi : aucun délai exact n’est donné.',
+    sources: [SIMON_1202],
+  },
+  {
+    sujet: 'Produit en rupture de stock, retour',
+    question: 'Quand un produit en rupture de stock sera-t-il de nouveau disponible ?',
+    reponse: 'Un produit en rupture de stock est de nouveau proposé sur le site lorsqu’il est réapprovisionné, sans échéance annoncée. Une alerte de retour en stock peut être activée sur la fiche du produit.',
+    sources: [SIMON_1202],
+  },
+  {
+    sujet: 'Distribution, gammes ouvertes',
+    question: 'Pour quelles gammes la distribution est-elle ouverte ?',
+    reponse: 'La distribution est actuellement ouverte uniquement pour les gammes Brow.X et Pure K.',
+    sources: [{ type: 'equipe', url: null, titre: 'Réponse de l’équipe Brow.X relevée par Simon le 2026-12-02', lu_le: '2026-12-02' }],
   },
 ];

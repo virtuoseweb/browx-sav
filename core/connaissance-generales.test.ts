@@ -3,8 +3,9 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { marqueursAPersonnaliser, porteUnMarqueur } from './a-personnaliser.ts';
-import { FICHES_GENERALES } from './connaissance-generales.ts';
-import { controlerInformation, informationSensible } from './connaissance-controle.ts';
+import { ecrirePays, FICHES_GENERALES } from './connaissance-generales.ts';
+import { cleRecherche, controlerInformation, informationSensible, motsPlies } from './connaissance-controle.ts';
+import { PAYS_LIVRES } from './pays-livres.ts';
 import { redigerDepuisBase, type CandidateBase } from './connaissance-reponse.ts';
 
 const phrasesDe = (t: string): string[] => t.split(/(?<=[\p{Ll}\]»)][.])\s+/u);
@@ -13,9 +14,9 @@ const client = (phrases: string[], id: number) => ({ messages: { async create() 
 } } });
 
 describe('fiches générales de la base', () => {
-  it('81 fiches, questions uniques, thèmes du brief tous couverts', () => {
-    assert.equal(FICHES_GENERALES.length, 81);
-    assert.equal(new Set(FICHES_GENERALES.map((f) => f.question)).size, 81);
+  it('91 fiches, questions uniques, thèmes du brief tous couverts', () => {
+    assert.equal(FICHES_GENERALES.length, 91);
+    assert.equal(new Set(FICHES_GENERALES.map((f) => f.question)).size, 91);
     const sujets = FICHES_GENERALES.map((f) => f.sujet.toLowerCase()).join(' | ');
     for (const t of ['facture', 'modification de commande', 'non retiré', 'livraison', 'utilisation', 'formation', 'professionnel', 'partenariat', 'code']) assert.ok(sujets.includes(t), t);
   });
@@ -46,5 +47,43 @@ describe('fiches générales de la base', () => {
       assert.doesNotMatch(f.reponse, /\p{Nd}{5}|@/u, f.question);
       assert.doesNotMatch(f.reponse, /voici (?:un|votre) code|code [A-Z0-9]{4,}/u, f.question);
     }
+  });
+});
+
+// Décisions 36 à 38 de Simon (2026-12-02) : zones de livraison, formations, composition, livraison et paiement, rupture, distribution.
+describe('fiches de la revue du 2026-12-02', () => {
+  const zones = FICHES_GENERALES.filter((f) => f.sujet === 'Livraison, pays livrés');
+  const cles = zones.map((f) => cleRecherche(f.sujet, null, f.question, f.reponse));
+  const trouvee = (question: string): boolean => {
+    const mots = motsPlies(question, 50);
+    return mots.length > 0 && cles.some((c) => mots.every((m) => (c.match(/[\p{L}\p{N}]+/gu) ?? ([] as string[])).includes(m)));
+  };
+
+  it('la liste de Simon : 234 pays, sans doublon, chacun écrit dans exactement une fiche de zones, aucun frais ni délai', () => {
+    assert.equal(PAYS_LIVRES.length, 234);
+    assert.equal(new Set(PAYS_LIVRES).size, 234);
+    for (const pays of PAYS_LIVRES) assert.equal(zones.filter((f) => f.reponse.includes(`${ecrirePays(pays)}, `) || f.reponse.includes(`${ecrirePays(pays)}.`) || f.reponse.includes(`: ${ecrirePays(pays)}`)).length >= 1, true, pays);
+    for (const f of zones) assert.doesNotMatch(f.reponse, /\p{Nd}|[€$%]|délai|frais|jour/u, f.question);
+  });
+
+  it('la question « livrez-vous en <pays> ? » trouve une fiche de zones, pour chacun des 234 pays (seule entorse : « mineures », mot sensible, retiré du nom)', () => {
+    for (const pays of PAYS_LIVRES) assert.equal(trouvee(`Livrez-vous en ${pays.replace(/^Îles mineures éloignées/, 'Îles éloignées')} ?`), true, pays);
+    assert.equal(trouvee('Livrez-vous en Atlantide ?'), false);
+    assert.equal(trouvee('Livrez-vous au Costa Rica ?'), true);
+  });
+
+  it('les cinq autres fiches : sujet, lien ou source attendus, jamais de délai exact ni de numéro de téléphone', () => {
+    const f = (sujet: string) => FICHES_GENERALES.find((x) => x.sujet === sujet)!;
+    const formations = f('Formations de la boutique et partenaire de formation');
+    assert.match(formations.reponse, /collections\/formation-beaute-du-regard/);
+    assert.match(formations.reponse, /browrenaissanceacademy\.com\/fr/);
+    assert.match(formations.reponse, /ni conseil ni suivi personnalisé par téléphone/);
+    assert.match(f('Composition des produits').reponse, /fiche produit/);
+    assert.match(f('Composition des produits').reponse, /demander lequel/);
+    assert.match(f('Livraison et paiement, informations visibles sur le site').reponse, /moyens de paiement/);
+    assert.match(f('Livraison et paiement, informations visibles sur le site').reponse, /aucun délai exact/);
+    assert.match(f('Produit en rupture de stock, retour').reponse, /alerte de retour en stock/);
+    assert.equal(f('Distribution, gammes ouvertes').reponse, 'La distribution est actuellement ouverte uniquement pour les gammes Brow.X et Pure K.');
+    assert.equal(f('Distribution, gammes ouvertes').sources[0]!.lu_le, '2026-12-02');
   });
 });

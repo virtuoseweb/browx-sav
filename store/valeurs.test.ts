@@ -89,13 +89,13 @@ describe('valeurs proposées sur base jetable', { skip: URL_BASE ? false : 'SAV_
     assert.equal((await base.sql`select count(*)::int as n from valeurs_proposees`)[0]!.n, 1);
   });
 
-  it('chargement : les 12 posées, relue nulle (rien d\'utilisable), un journal chacune ; rejoué : rien d\'écrasé ; retirée : jamais recréée', async () => {
+  it('chargement : les 13 posées, relue nulle (rien d\'utilisable), un journal chacune ; rejoué : rien d\'écrasé ; retirée : jamais recréée', async () => {
     for (const p of PROPOSEES) assert.equal(await poserValeurProposee(base.db, p, undefined, MAINTENANT), 'posee', p.cle);
     const lignes = await lireLignesValeurs(base.db);
-    assert.equal(lignes.length, 12);
+    assert.equal(lignes.length, 13);
     assert.ok(lignes.every((l) => l.origine === 'delegation' && l.relueLe === null && l.poseePar === 'service'));
     assert.equal((await lireValeursUtilisables(base.db, MAINTENANT)).size, 0);
-    assert.equal((await journal()).filter((j) => j[1] === 'proposition').length, 12);
+    assert.equal((await journal()).filter((j) => j[1] === 'proposition').length, 13);
     for (const p of PROPOSEES) assert.equal(await poserValeurProposee(base.db, p, undefined, MAINTENANT), 'existe');
     await corrigerValeur(base.db, { cle: 'organisme_formation', version: 1, valeur: 'Brow Renaissance Academy', auteur: MYRIAM });
     assert.equal(await poserValeurProposee(base.db, proposee('organisme_formation')), 'existe');

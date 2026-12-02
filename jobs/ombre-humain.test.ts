@@ -1693,9 +1693,9 @@ describe('route d\'ombre sur Postgres (depsReelles, vrai stockage)', { skip: URL
   it('fiches générales semées « À vérifier » : idempotentes, lues en ombre seulement, réponse de la base rendue sur une demande de facture', async () => {
     await base.sql`truncate appels_ia, reponses_base, connaissance_versions, connaissance_entrees, connaissance_questions restart identity cascade`;
     try {
-      assert.deepEqual(await semerFichesGenerales(base.db, FICHES_GENERALES), { creees: 81, existantes: 0 });
-      assert.deepEqual(await semerFichesGenerales(base.db, FICHES_GENERALES), { creees: 0, existantes: 81 });
-      assert.deepEqual((await base.sql`select etat, origine, count(*)::int as n from connaissance_entrees group by 1, 2`).map((l) => [l.etat, l.origine, l.n]), [['proposee', 'equipe', 81]]);
+      assert.deepEqual(await semerFichesGenerales(base.db, FICHES_GENERALES), { creees: 91, existantes: 0 });
+      assert.deepEqual(await semerFichesGenerales(base.db, FICHES_GENERALES), { creees: 0, existantes: 91 });
+      assert.deepEqual((await base.sql`select etat, origine, count(*)::int as n from connaissance_entrees group by 1, 2`).map((l) => [l.etat, l.origine, l.n]), [['proposee', 'equipe', 91]]);
       const depot = depotBase(base.db, async () => true);
       const mots = ['facture', 'commande'];
       assert.equal((await depot.candidates({ mots, produitIds: [], jeu: 'confirme', limite: 12 })).length, 0, 'hors ombre : jamais une fiche à vérifier');

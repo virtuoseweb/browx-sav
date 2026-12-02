@@ -85,14 +85,15 @@ describe('candidates élargies aux fiches générales (base réelle)', { skip: U
   });
 
   it('plafond GENERALES_MAX : les plus récemment modifiées d\'abord, les plus anciennes hors du bloc ; une fiche avec produit reste classée', async () => {
-    for (let i = 0; i < 45; i++) {
+    const ajoutees = GENERALES_MAX + 6 - FICHES_GENERALES.length; // total = GENERALES_MAX + 5 quel que soit le nombre de fiches semées
+    for (let i = 0; i < ajoutees; i++) {
       await creerInformation(base.db, { origine: 'equipe', sujet: 'Divers', question: `Question générale ${nomDe(i)} de la boutique ?`, reponse: `Réponse générale ${nomDe(i)}.`, sources: [], auteur: EQUIPE });
     }
     const anciennes = await base.sql`update connaissance_entrees set modifie_le = now() - interval '30 days'
       where id in (select id from connaissance_entrees where origine = 'equipe' and question <> ${CANARIES} order by id limit 5) returning id`;
     await base.sql`update connaissance_entrees set produit_id = 9500, produit_titre = 'Sérum zz' where question = ${CANARIES}`;
     const [total] = await base.sql`select count(*)::int as n from connaissance_entrees where origine = 'equipe' and produit_id is null`;
-    assert.equal(total!.n, FICHES_GENERALES.length + 45 - 1);
+    assert.equal(total!.n, FICHES_GENERALES.length + ajoutees - 1);
     assert.ok(total!.n > GENERALES_MAX);
     const l = await candidates(base.db, { mots: ['tortue'], produitIds: [9500], jeu: 'confirme', ombre: true, limite: CANDIDATES_MAX });
     const generales = l.filter((c) => c.generale === true);

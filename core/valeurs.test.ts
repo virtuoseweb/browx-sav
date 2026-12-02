@@ -84,8 +84,8 @@ describe('forme fermée et contrôle d\'une valeur', () => {
     assert.equal(FORME_VALEUR.produit_lot, 'produits');
   });
   // Revue adverse du lot V (V9) : aucun montant proposé par le service ; 14,99 € ne vaut que pour l'Union européenne, rien ne le lie à la zone choisie.
-  it('le fichier de chargement : 12 valeurs, toutes acceptées, aucune source corpus, chacune relisible, aucun montant', () => {
-    assert.equal(PROPOSEES.length, 12);
+  it('le fichier de chargement : 13 valeurs, toutes acceptées, aucune source corpus, chacune relisible, aucun montant', () => {
+    assert.equal(PROPOSEES.length, 13);
     assert.ok(!PROPOSEES.some((p) => p.cle.startsWith('tarif')));
     for (const p of PROPOSEES) {
       const r = controlerValeur(p.cle, p.valeur);
@@ -166,10 +166,10 @@ describe('règle d\'usage (valeurUtilisable)', () => {
 });
 
 describe('valeurs vides : ce qu\'il manque au service', () => {
-  it('24 valeurs vides une fois les 12 propositions posées, triées par demandes bloquées ; pièces jointes et T85 sans saisie', () => {
+  it('23 valeurs vides une fois les 13 propositions posées, triées par demandes bloquées ; pièces jointes et T85 sans saisie', () => {
     const vides = valeursVides(new Set(PROPOSEES.map((p) => p.cle)));
-    assert.equal(vides.length, 24);
-    assert.deepEqual(vides.map((v) => v.cle).sort(), Object.keys(DEMANDES_BLOQUEES).sort());
+    assert.equal(vides.length, 23);
+    assert.deepEqual(vides.map((v) => v.cle).sort(), Object.keys(DEMANDES_BLOQUEES).filter((k) => k !== 'gammes_distribution_ouvertes').sort());
     for (let i = 1; i < vides.length; i += 1) assert.ok(vides[i - 1]!.demandes >= vides[i]!.demandes);
     assert.equal(vides.at(-1)!.cle, 'tarifs_hors_france');
     assert.deepEqual(vides.filter((v) => !v.saisissable).map((v) => v.cle).sort(), ['fichier_certificat', 'fichier_notification', 'marque_non_distribuee']);
@@ -212,9 +212,9 @@ describe('mesure stricte « prêt avec valeur proposée »', () => {
     assert.deepEqual(pretsAvecValeurProposee([e()], [l({ cle: 'contenu_lot', verifieePar: 'myriam@exemple.test' })], MAINTENANT), []);
     assert.deepEqual(pretsAvecValeurProposee([e({ marqueurs: [] })], [], MAINTENANT), []);
   });
-  it('vaut 0 sur le vrai catalogue : aucune fiche admissible ne déclare de valeur du texte', () => {
+  it('sur le vrai catalogue : seul T69 est « prêt avec valeur proposée » (gammes_distribution_ouvertes, décision 38 du 2026-12-02), aucune autre fiche', () => {
     const entrees = CATALOGUE.map((f) => ({ code: f.code, admissible: true, valide: true, marqueurs: valeursDuTexte(f.code) }));
     const toutes = PROPOSEES.map((p) => l({ cle: p.cle, valeur: p.valeur as LigneValeur['valeur'] }));
-    assert.deepEqual(pretsAvecValeurProposee(entrees, toutes, MAINTENANT), []);
+    assert.deepEqual(pretsAvecValeurProposee(entrees, toutes, MAINTENANT), ['T69']);
   });
 });
