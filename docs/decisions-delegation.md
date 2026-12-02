@@ -1257,3 +1257,11 @@ ce genre de cas. Les numéros entre parenthèses sont ceux des fils de la revue.
 40. **Modèle manquant** (35) : non-réception avec retour au transporteur en cours, l'équipe propose un renvoi gratuit. Geste d'argent : préparé pour
     l'équipe tant qu'aucune règle chiffrée n'existe (décision par délégation, à valider).
 41. **Formulaire de contact** (24) : Simon demande la liste des modifications recommandées du formulaire Shopify pour éviter `formulaire_non_conforme`.
+42. **Relire et revérifier selon le besoin, pas à chaque fois** (Simon, 2026-12-02). Relire le fil et refaire les recherches (Shopify, page de suivi du
+    transporteur, bordereau et état chez Futurlog) n'est pas toujours utile. Règle : une question simple (information, fiche) ne relit rien de plus que
+    le message. Un dossier qui doit évoluer (colis en route ou bloqué, réclamation Futurlog ouverte, retour attendu) est suivi : à chaque nouveau message
+    et à chaque passage qui lit la réponse d'un ticket Futurlog, le service relit l'état de la commande, le suivi du transporteur par son lien, le
+    bordereau d'expédition ou de livraison, et le fil utile pour savoir où en est le dossier. Le contexte lu est proportionné au cas.
+43. **Fiches montrées au modèle** (Simon, 2026-12-02 : « il doit se servir uniquement de ce qui est utile ») : les fiches générales sont classées par
+    pertinence comme les fiches produit, au lieu d'être toutes envoyées ; recherche en français avec accents ; Postgres suffit, pas d'Elasticsearch.
+    La recherche par sens (vecteurs) ne se décide qu'après mesure des fiches ratées pour une question en langue étrangère.
