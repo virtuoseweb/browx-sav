@@ -547,6 +547,13 @@
       "when": 1799700000000,
       "tag": "0077_geste_tva",
       "breakpoints": true
+    },
+    {
+      "idx": 78,
+      "version": "7",
+      "when": 1799800000000,
+      "tag": "0078_recherche_francais",
+      "breakpoints": true
     }
   ]
 }

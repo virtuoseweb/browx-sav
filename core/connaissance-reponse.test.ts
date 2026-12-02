@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
   admissibleBase, ancrageRefuse, compteurBase, contenuReponseBase, produitsNommes, questionNotable, redigerDepuisBase, traiterParLaBase,
-  corpsReponseBase, gardesEnvoiBase, masquerAncres, sujetReserveEquipe, CANDIDATES_MAX, GENERALES_MAX, SYSTEME_REPONSE_BASE, SYSTEME_REPONSE_BASE_OMBRE,
+  corpsReponseBase, gardesEnvoiBase, masquerAncres, sujetReserveEquipe, CANDIDATES_MAX, GENERALES_CLASSEES_MAX, SYSTEME_REPONSE_BASE, SYSTEME_REPONSE_BASE_OMBRE,
 } from './connaissance-reponse.ts';
 import { VERSION_REPONSE_BASE } from './connaissance-controle.ts';
 import type { CandidateBase, DepotBase, EntreeAdmissibilite, LigneBase } from './connaissance-reponse.ts';
@@ -275,6 +275,16 @@ describe('orchestration : inadmissible sans appel, plafonds, disjoncteur, questi
     assert.deepEqual([d.lignes.length, comptes], [0, ['base_inadmissible_defaut']]);
   });
 
+  it('KB-PERTINENCE-1202 : compteur du nombre de fiches générales montrées (0, 1 à 5, 6 à 15), un seul par appel', async () => {
+    for (const [n, attendu] of [[0, 'base_generales_montrees_0'], [1, 'base_generales_montrees_1_5'], [5, 'base_generales_montrees_1_5'], [6, 'base_generales_montrees_6_15'], [GENERALES_CLASSEES_MAX, 'base_generales_montrees_6_15']] as const) {
+      const { depot } = fabrique();
+      const generales = Array.from({ length: n }, (_, i) => ({ ...KIT, id: 300 + i, generale: true }));
+      const comptes: string[] = [];
+      await traiterParLaBase({ ...depot, candidates: async () => [KIT, ...generales] }, client(sortie([], { couverte: false })), demande(), compteurBase(5, 0), (k) => comptes.push(k));
+      assert.deepEqual(comptes.filter((k) => k.startsWith('base_generales_montrees_')), [attendu], `n = ${n}`);
+    }
+  });
+
   it('non couverte : ligne écrite, question notée (origine du chemin), coût écrit ; plafond : arrêt sans appel', async () => {
     const { d, depot } = fabrique();
     const cpt = compteurBase(1, 0);
@@ -381,31 +391,32 @@ describe('KB-CANDIDATES-1126 : fiches générales en bloc stable, réponse parti
     return { c, r: redigerDepuisBase(c, { objet: 'Question', texte, candidates, titresCatalogue: ['Kit Lash Lift Pro'], noms: [] }) };
   };
 
-  it('deux questions, une seule couverte : ok avec la seule phrase couverte ; bloc stable en tête, mis en cache, la partie variable ensuite', async () => {
+  it('deux questions, une seule couverte : ok avec la seule phrase couverte ; générales classées d\'abord, puis classées, dans le contenu variable, aucun point de cache dessus', async () => {
     const { c, r } = appel(partielle());
     const res = await r;
     assert.equal(res.issue, 'ok');
     assert.equal(res.gabarit, 'Bonjour {prenom},\n\nOui, la boutique livre aux îles Canaries.');
     assert.deepEqual(res.citees, [101]);
-    assert.deepEqual([...res.entrees].sort((a, b) => a - b), [1, 2, 3, 4, 5, 6, 7, 8, 101, ...GENERALES.slice(1).map((g) => g.id)], 'toutes les générales, 8 classées');
-    const [stable, variable] = c.params[0].messages[0].content as { type: string; text: string; cache_control?: unknown }[];
-    assert.deepEqual(stable!.cache_control, { type: 'ephemeral' });
-    assert.match(stable!.text, /^<base>\n\[I101\]/);
-    assert.ok(GENERALES.every((g) => stable!.text.includes(`[I${g.id}]`)));
-    assert.doesNotMatch(stable!.text, /Tenerife|\[I1\]/);
-    assert.equal(variable!.cache_control, undefined);
-    assert.match(variable!.text, /Tenerife/);
-    assert.ok([1, 8].every((id) => variable!.text.includes(`[I${id}]`)) && !variable!.text.includes('[I9]') && !variable!.text.includes('[I101]'));
+    assert.deepEqual([...res.entrees].sort((a, b) => a - b), [1, 2, 3, 4, 5, 6, 7, 8, 101, ...GENERALES.slice(1).map((g) => g.id)], 'toutes les générales reçues, 8 classées');
+    // KB-PERTINENCE-1202 : le bloc des générales change à chaque message ; un seul message de texte, aucun cache_control dessus ; seule la consigne système, stable, est en cache.
+    const contenu = c.params[0].messages[0].content as string;
+    assert.equal(typeof contenu, 'string');
+    assert.doesNotMatch(JSON.stringify(c.params[0].messages), /cache_control/);
+    assert.deepEqual(c.params[0].system[0].cache_control, { type: 'ephemeral' });
+    assert.match(contenu, /Tenerife/);
+    assert.ok(GENERALES.every((g) => contenu.includes(`[I${g.id}]`)) && [1, 8].every((id) => contenu.includes(`[I${id}]`)) && !contenu.includes('[I9]'));
+    assert.ok(contenu.indexOf('[I101]') < contenu.indexOf('[I1]'), 'générales avant classées');
     assert.match(c.params[0].system[0].text, /une phrase par question couverte/);
     assert.match(c.params[0].system[0].text, /ne les invente jamais/);
   });
 
-  it('bloc stable identique d\'un message à l\'autre, quel que soit l\'ordre reçu ; sans générale, contenu en chaîne comme avant', async () => {
+  it('le contenu suit la sélection du message : deux messages, deux blocs différents, la consigne système identique et seule en cache', async () => {
     const a = appel(partielle());
-    const b = appel(partielle({ citations: ['quel est le délai de livraison'] }), [...[...GENERALES].reverse(), ...CLASSEES], 'Bonjour, quel est le délai de livraison pour la Belgique ?');
+    const b = appel(partielle({ citations: ['quel est le délai de livraison'] }), [...GENERALES.slice(2, 5), ...CLASSEES], 'Bonjour, quel est le délai de livraison pour la Belgique ?');
     await Promise.all([a.r, b.r]);
-    assert.equal(a.c.params[0].messages[0].content[0].text, b.c.params[0].messages[0].content[0].text);
-    assert.notEqual(a.c.params[0].messages[0].content[1].text, b.c.params[0].messages[0].content[1].text);
+    assert.notEqual(a.c.params[0].messages[0].content, b.c.params[0].messages[0].content);
+    assert.ok(!(b.c.params[0].messages[0].content as string).includes('[I101]'), 'fiche non sélectionnée : absente');
+    assert.deepEqual(a.c.params[0].system, b.c.params[0].system);
     const seul = appel(partielle(), CLASSEES);
     await seul.r;
     assert.equal(typeof seul.c.params[0].messages[0].content, 'string');
@@ -423,14 +434,15 @@ describe('KB-CANDIDATES-1126 : fiches générales en bloc stable, réponse parti
     for (const [s, attendu] of cas) assert.equal((await appel(s).r).issue, attendu, JSON.stringify(s));
   });
 
-  it(`plafonds : ${GENERALES_MAX} générales et ${CANDIDATES_MAX} classées au plus ; une générale au-delà n'est ni montrée ni citable`, async () => {
-    const beaucoup = Array.from({ length: GENERALES_MAX + 5 }, (_, i) => generale(1000 + i, `Question générale ${i} ?`, `Réponse générale ${i}.`));
-    const { c, r } = appel(partielle({ phrases: [{ contenu: 'Réponse générale.', informations: [1000 + GENERALES_MAX] }] }), [...beaucoup, ...CLASSEES]);
+  it(`plafonds : ${GENERALES_CLASSEES_MAX} générales classées et ${CANDIDATES_MAX} classées au plus ; une générale au-delà n'est ni montrée ni citable`, async () => {
+    const beaucoup = Array.from({ length: GENERALES_CLASSEES_MAX + 5 }, (_, i) => generale(1000 + i, `Question générale ${i} ?`, `Réponse générale ${i}.`));
+    const { c, r } = appel(partielle({ phrases: [{ contenu: 'Réponse générale.', informations: [1000 + GENERALES_CLASSEES_MAX] }] }), [...beaucoup, ...CLASSEES]);
     const res = await r;
     assert.equal(res.issue, 'hors_base');
-    assert.equal(res.entrees.length, GENERALES_MAX + CANDIDATES_MAX);
-    assert.equal((c.params[0].messages[0].content[0].text.match(/\[I\d+\]/g) ?? []).length, GENERALES_MAX);
+    assert.equal(res.entrees.length, GENERALES_CLASSEES_MAX + CANDIDATES_MAX);
+    assert.equal(((c.params[0].messages[0].content as string).match(/\[I\d+\]/g) ?? []).length, GENERALES_CLASSEES_MAX + CANDIDATES_MAX);
     assert.equal(CANDIDATES_MAX, 8);
+    assert.equal(GENERALES_CLASSEES_MAX, 15);
   });
 });
 
@@ -471,8 +483,8 @@ describe('BASE-COUVERTURE-1201 : couverture en ombre, marqueur, solidité de la 
   const application = (texte: string) => ({ chemin: 'application' as const, jeu: 'confirme' as const, admissibilite: base({ texte }), message: { objet: 'q', texte }, noms: [], dossierId: 1 });
   const reformulee = { question_reformulee: 'Où se trouve le centre de formation ?', citations: ['où se trouve votre centre de formation'] };
 
-  it('version reponse-base-4 ; la consigne de couverture de l’ombre part au modèle par traiterParLaBase en ombre, jamais hors ombre', async () => {
-    assert.equal(VERSION_REPONSE_BASE, 'reponse-base-4');
+  it('version reponse-base-5 ; la consigne de couverture de l’ombre part au modèle par traiterParLaBase en ombre, jamais hors ombre', async () => {
+    assert.equal(VERSION_REPONSE_BASE, 'reponse-base-5');
     const ok = sortie([{ contenu: 'Le kit permet environ 20 poses.', informations: [5] }]);
     const co = client(ok);
     const ro = await traiterParLaBase(fabrique([KIT]).depot, co, ombre(QUESTION), compteurBase(5, 0), () => {});

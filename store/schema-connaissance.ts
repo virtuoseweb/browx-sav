@@ -71,7 +71,7 @@ export const connaissanceEntrees = pgTable('connaissance_entrees', {
 }, (t) => [
   index('connaissance_entrees_etat').on(t.etat, t.creeLe.desc()),
   index('connaissance_entrees_produit').on(t.produitId),
-  index('connaissance_entrees_recherche').using('gin', sql`to_tsvector('simple', ${t.cleRecherche})`),
+  index('connaissance_entrees_recherche').using('gin', sql`to_tsvector('french', ${t.cleRecherche})`),
   uniqueIndex('connaissance_entrees_fiche').on(t.produitId).where(sql`${t.origine} = 'fiche_shopify'`),
   check('connaissance_entrees_sujet', sql`char_length(${t.sujet}) between 1 and 120`),
   check('connaissance_entrees_produit_titre', sql`${t.produitTitre} is null or char_length(${t.produitTitre}) between 1 and 300`),

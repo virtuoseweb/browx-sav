@@ -15,6 +15,7 @@ import type { ResultatClassifieur } from '../core/classifieurs.ts';
 import { choisirModele, MODELE_MOTEUR } from '../core/moteur.ts';
 import { choisirRecours, VERSION_RECOURS } from '../core/recours.ts';
 import { DEFAUT_BASE_PAR_JOUR } from '../core/connaissance-reponse.ts';
+import { GENERALES_CLASSEES_MAX } from '../core/connaissance-controle.ts';
 import type { CandidateBase, LigneBase } from '../core/connaissance-reponse.ts';
 import { FICHES_GENERALES } from '../core/connaissance-generales.ts';
 import { ficheApprise } from '../core/redaction.ts';
@@ -1730,23 +1731,24 @@ describe('route d\'ombre sur Postgres (depsReelles, vrai stockage)', { skip: URL
       await base.sql`truncate appels_ia, reponses_base, connaissance_versions, connaissance_entrees, connaissance_questions restart identity cascade`;
     }
   });
-  // VOIEC-GARDES-REF7, remplacé par KB-CANDIDATES-1126 (rejeu ref16 : la bonne fiche générale hors des 8 places) : en ombre, TOUTES les fiches générales
-  // sont montrées, en plus des 8 classées. Décor : des fiches Shopify en ligne qui citent « livrez » plusieurs fois saturent le classement plein texte
-  // (limite 8) ; « livrez » ne figure dans aucune fiche générale. Toutes les fiches de livraison entrent quand même ; hors ombre, aucune (« À vérifier »).
-  it('fiches générales : toutes montrées en ombre, en plus des 8 fiches Shopify qui saturent le classement', async () => {
+  // VOIEC-GARDES-REF7, KB-CANDIDATES-1126 (rejeu ref16 : la bonne fiche générale hors des 8 places), puis KB-PERTINENCE-1202 : en ombre, les fiches générales
+  // PERTINENTES (un mot en commun, au plus GENERALES_CLASSEES_MAX) sont montrées, en plus des 8 classées. Décor : des fiches Shopify en ligne qui citent « livrez »
+  // plusieurs fois saturent le classement plein texte (limite 8) ; « livrez » ne figure dans aucune fiche générale, « livraison » dans celles qui restent.
+  // Les fiches de livraison entrent quand même ; hors ombre, aucune (« À vérifier »).
+  it('fiches générales : les pertinentes montrées en ombre, en plus des 8 fiches Shopify qui saturent le classement', async () => {
     await base.sql`truncate appels_ia, reponses_base, connaissance_versions, connaissance_entrees, connaissance_questions restart identity cascade`;
     try {
       await semerFichesGenerales(base.db, FICHES_GENERALES);
       await base.sql`update connaissance_entrees set origine = 'fiche_shopify', produit_id = 1000 + id, empreinte_fiche = empreinte, produit_en_ligne = true, etat = 'verifiee', verifiee_par = 'equipe', verifiee_le = now(), cle_recherche = cle_recherche || ' livrez livrez livrez'
         where question not like '%livraison%'`;
       const depot = depotBase(base.db, async () => true);
-      const lues = async (ombre: boolean) => depot.candidates({ mots: ['livrez'], produitIds: [], jeu: 'confirme', ombre, limite: 8 });
+      const lues = async (ombre: boolean) => depot.candidates({ mots: ['livrez', 'livraison'], produitIds: [], jeu: 'confirme', ombre, limite: 8 });
       const enOmbre = await lues(true);
       const [equipe] = await base.sql`select count(*)::int as n from connaissance_entrees where origine = 'equipe'`;
       // KB-BOUTIQUE-1126 : 81 fiches ; les fiches restées « équipe » ici sont celles dont la question dit « livraison », plus nombreuses que les 8 places.
       assert.ok(equipe!.n > 8, String(equipe!.n));
       const generales = enOmbre.filter((c) => c.generale === true).map((c) => c.question);
-      assert.equal(generales.length, equipe!.n, JSON.stringify(generales));
+      assert.equal(generales.length, Math.min(equipe!.n, GENERALES_CLASSEES_MAX), JSON.stringify(generales));
       assert.ok(generales.includes('Combien coûtent les frais de livraison ?') && generales.every((q) => q.includes('livraison')), JSON.stringify(generales));
       assert.equal(enOmbre.filter((c) => c.generale !== true).length, 8, 'les 8 places du classement restent aux fiches Shopify');
       assert.ok(!(await lues(false)).some((c) => c.question.includes('livraison')), 'hors ombre : aucune fiche à vérifier');

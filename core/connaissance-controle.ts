@@ -38,10 +38,14 @@ export type IssueReponseBase = (typeof ISSUES_REPONSE_BASE)[number];
 // reponse-base-3 (SANTE-1201) : chemin santé, fiches santé validées à texte fixe, et fiches santé hors du chemin ordinaire.
 // reponse-base-4 (BASE-COUVERTURE-1201) : en ombre, prompt de couverture assoupli (acte demandé en plus, confiance, marqueur), texte à marqueur
 // refusé ; sortie de l'API lue plus largement (confiance, citations, question reformulée) ; branche de refus gardée dans `regles`.
-export const VERSION_REPONSE_BASE = 'reponse-base-4';
-// Candidates montrées à l'IA (KB-CANDIDATES-1126) : CANDIDATES_MAX classées (produits nommés, recherche plein texte), plus GENERALES_MAX fiches générales
-// (origine `equipe`, sans produit) au plus ; ENTREES_MAX borne la colonne reponses_base.entrees (migration 0074).
+// reponse-base-5 (KB-PERTINENCE-1202, décision 43) : fiches générales classées par pertinence (GENERALES_CLASSEES_MAX), plus envoyées toutes ;
+// recherche en configuration `french` (racines : pluriels).
+export const VERSION_REPONSE_BASE = 'reponse-base-5';
+// Candidates montrées à l'IA (KB-PERTINENCE-1202) : CANDIDATES_MAX classées (produits nommés, recherche plein texte), plus GENERALES_CLASSEES_MAX fiches
+// générales (origine `equipe`, sans produit) classées par pertinence. GENERALES_MAX n'est plus une sélection : c'est le plafond des fiches générales lues
+// entières (voie C, correcteur du rejeu) et, avec CANDIDATES_MAX, la borne de la colonne reponses_base.entrees (ENTREES_MAX, migration 0074).
 export const CANDIDATES_MAX = 8;
+export const GENERALES_CLASSEES_MAX = 15;
 export const GENERALES_MAX = 120;
 export const ENTREES_MAX = CANDIDATES_MAX + GENERALES_MAX;
 

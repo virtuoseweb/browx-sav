@@ -11,7 +11,7 @@ import { z } from 'zod';
 import { plier } from './anonymize.ts';
 import { contenuUtilisateur, executerStructure, MODELE_B } from './classifieurs.ts';
 import type { UsageClassifieur } from './classifieurs.ts';
-import { CANDIDATES_MAX, controlerInformation, GABARIT_BASE_MAX, GENERALES_MAX, motsPlies, santeLue, sensibleBase, VERSION_REPONSE_BASE } from './connaissance-controle.ts';
+import { CANDIDATES_MAX, controlerInformation, GABARIT_BASE_MAX, GENERALES_CLASSEES_MAX, GENERALES_MAX, motsPlies, santeLue, sensibleBase, VERSION_REPONSE_BASE } from './connaissance-controle.ts';
 import type { CheminReponse, IssueReponseBase, JeuReponse, OrigineQuestion, Source } from './connaissance-controle.ts';
 import { borne, DelaiDepasse } from './enquete.ts';
 import type { ClientEnquete } from './enquete.ts';
@@ -35,7 +35,7 @@ export const PLAFOND_BASE_OMBRE = 500; // par exécution d'ombre (PLAFONDS-LEVES
 export const PLAFOND_BASE_REJEU = 5000; // rejeu complet (base jetable seule) : par exécution et par jour, à la place de 20 et du réglage
 export const ECHECS_BASE_MAX = 3;
 export const DELAI_REPONSE_BASE_MS = 45_000;
-export { CANDIDATES_MAX, GENERALES_MAX }; // classées, puis fiches générales en bloc stable (KB-CANDIDATES-1126, core/connaissance-controle.ts)
+export { CANDIDATES_MAX, GENERALES_CLASSEES_MAX, GENERALES_MAX }; // fiches générales classées, puis classées (KB-PERTINENCE-1202, core/connaissance-controle.ts)
 export const QUESTION_REFORMULEE_MAX = 200;
 export const PHRASE_MAX = 250;
 // Décision 4 (tranchée par délégation sur la recommandation, docs/decisions-delegation.md) : avant de rejouer le filtre complet, masquer les
@@ -164,7 +164,7 @@ export interface CandidateBase {
   sources: Source[];
   empreinte: string;
   proposee?: boolean; // information de l'équipe « À vérifier », candidate en ombre seule (mesure)
-  generale?: boolean; // fiche générale (origine `equipe`, sans produit) : montrée dans le bloc stable, mis en cache (KB-CANDIDATES-1126)
+  generale?: boolean; // fiche générale (origine `equipe`, sans produit) : classée par pertinence comme les autres (KB-PERTINENCE-1202)
 }
 
 export const SCHEMA_REPONSE_BASE = z.object({
@@ -263,13 +263,15 @@ const neutraliserClient = (t: string): string => t.replace(/<\s*\/?\s*base\b/gi,
 const rendreInformations = (candidates: readonly CandidateBase[]): string => candidates.map((c) => `[I${c.id}] Sujet : ${c.sujet}${c.produitTitre ? ` ; produit : ${c.produitTitre}` : ''}\nQuestion : ${c.question}\nRéponse : ${c.reponse}`
   + `${c.sources.length > 0 ? `\nSources : ${c.sources.map((s) => s.url ?? s.titre).join(' ; ')}` : ''}`).join('\n\n');
 
-// Partie variable : le message de la cliente (neutralisé) et les candidates classées pour lui.
+// Le message de la cliente (neutralisé) et les candidates classées pour lui. KB-PERTINENCE-1202 : les fiches générales sont classées pour chaque message
+// (fiches générales d'abord, puis classées), le bloc change donc à chaque appel : aucun point de cache n'est posé dessus ; seule la consigne système, stable,
+// reste en cache (core/classifieurs.ts executerStructure).
 export function contenuReponseBase(message: { objet: string; texte: string }, candidates: readonly CandidateBase[]): string {
   return `${contenuUtilisateur({ objet: neutraliserClient(message.objet), texte: neutraliserClient(message.texte) })}\n<base>\n${rendreInformations(candidates)}\n</base>`;
 }
 
-// Partie stable (KB-CANDIDATES-1126) : les fiches générales, par id croissant, rien du message ; placée AVANT la partie variable et mise en cache
-// (executerStructure, `prefixeStable`) : identique d'un appel à l'autre tant que la base ne change pas.
+// Bloc stable des fiches générales (par id croissant, rien du message) : plus employé par la réponse tirée de la base (KB-PERTINENCE-1202), conservé pour
+// les appelants qui lisent toutes les fiches générales.
 export const blocGenerales = (generales: readonly CandidateBase[]): string =>
   `<base>\n${rendreInformations([...generales].sort((a, b) => a.id - b.id))}\n</base>`;
 
@@ -360,15 +362,15 @@ export async function redigerDepuisBase(
   o: { delaiMs?: number; masquage?: boolean; chemin?: CheminReponse } = {},
 ): Promise<ResultatReponseBase> {
   const ombre = o.chemin === 'ombre';
-  // Fiches générales (bloc stable, GENERALES_MAX au plus) puis classées (CANDIDATES_MAX au plus) : toutes montrées, toutes citables (garde 2).
-  const generales = e.candidates.filter((c) => c.generale === true).slice(0, GENERALES_MAX);
+  // Fiches générales classées (GENERALES_CLASSEES_MAX au plus) puis classées (CANDIDATES_MAX au plus) : toutes montrées, toutes citables (garde 2).
+  const generales = e.candidates.filter((c) => c.generale === true).slice(0, GENERALES_CLASSEES_MAX);
   const classees = e.candidates.filter((c) => c.generale !== true).slice(0, CANDIDATES_MAX);
   const candidates = [...generales, ...classees];
   const empreinte = candidates.length > 0 ? empreinteEntrees(candidates) : null;
   const delai = o.delaiMs ?? DELAI_REPONSE_BASE_MS;
   let horsDelai = false;
   const borneClient = { messages: { create: (p: unknown) => borne((signal) => client.messages.create(p, { timeout: delai, signal }), delai).catch((x) => { if (x instanceof DelaiDepasse) horsDelai = true; throw x; }) } };
-  const r = await executerStructure(borneClient, { modele: MODELE_REPONSE_BASE, systeme: systemeReponseBase(o.chemin), schema: SCHEMA_REPONSE_BASE_API, contenu: contenuReponseBase(e, classees), ...(generales.length > 0 ? { prefixeStable: blocGenerales(generales) } : {}), versSortie: normaliserSortieBase }, { maxAttempts: 2, baseDelayMs: 500 });
+  const r = await executerStructure(borneClient, { modele: MODELE_REPONSE_BASE, systeme: systemeReponseBase(o.chemin), schema: SCHEMA_REPONSE_BASE_API, contenu: contenuReponseBase(e, candidates), versSortie: normaliserSortieBase }, { maxAttempts: 2, baseDelayMs: 500 });
   const res = (issue: IssueReponseBase, extra: Partial<ResultatReponseBase> = {}): ResultatReponseBase => ({
     issue, fatale: false, gabarit: null, entrees: candidates.map((c) => c.id), citees: [], empreinteEntrees: empreinte, questionReformulee: null, regles: [], usage: r.usage ?? USAGE_NUL, ...extra,
   });
@@ -651,6 +653,9 @@ export async function traiterParLaBase(
   // en plus, jamais en passage ni dans l'application (jeu inchangé, drapeau posé ici seulement).
   const cands = await depot.candidates({ mots: motsPlies(d.message.texte), produitIds: produitsNommes(d.message.texte, titres), jeu: d.jeu, limite: CANDIDATES_MAX, ...(d.chemin === 'ombre' ? { ombre: true } : {}) });
   if (cands.some((x) => x.proposee === true)) compter('base_candidates_proposees_ombre');
+  // KB-PERTINENCE-1202 : fiches générales montrées à l'IA (mesure du prochain rejeu).
+  const nGenerales = cands.filter((x) => x.generale === true).length;
+  compter(nGenerales === 0 ? 'base_generales_montrees_0' : nGenerales <= 5 ? 'base_generales_montrees_1_5' : 'base_generales_montrees_6_15');
   const r = await redigerDepuisBase(client, { ...d.message, candidates: cands, titresCatalogue: titres.map((t) => t.titre), noms: d.noms }, { ...o, chemin: d.chemin });
   c.appels += 1;
   c.appelsJour += 1;

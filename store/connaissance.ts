@@ -3,11 +3,11 @@
 // d'entrée sont refaits ici, côté serveur, quel que soit l'appelant (core/connaissance-controle.ts) ; `sensible` est recalculé à chaque écriture,
 // jamais lu de la saisie. Aucune écriture n'est faite tant que les réglages qui l'appellent sont absents : ce module ne lit aucun réglage lui-même,
 // sauf `lirePositionGeste` et `lireReglagesConnaissance`, lectures pures de la table `parametres`.
-import { and, desc, eq, inArray, isNull, notInArray, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, not, notInArray, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import {
   AUTEUR_SERVICE, controlerInformation, motsDeTitres, cleRecherche, empreinteInformation, empreinteQuestion, exigerAuteurConnaissance, informationSensible,
-  CANDIDATES_MAX, GENERALES_MAX, QUESTION_FILE_MAX, VERSION_REPONSE_BASE,
+  CANDIDATES_MAX, GENERALES_CLASSEES_MAX, GENERALES_MAX, QUESTION_FILE_MAX, VERSION_REPONSE_BASE,
 } from '../core/connaissance-controle.ts';
 import type {
   CheminReponse, EtatInformation, EtatQuestion, IssueReponseBase, JeuReponse, MotifVersion, OrigineInformation, OrigineQuestion, RefusInformation, Source,
@@ -84,12 +84,17 @@ export interface FiltreInformations {
   decalage?: number;
 }
 
+// KB-PERTINENCE-1202 : recherche en français. `cle_recherche` est déjà pliée (core/connaissance-controle.ts cleRecherche : accents et casse retirés), la
+// configuration `french` de Postgres en tire la racine (pluriels : « livraisons » trouve « livraison ») ; l'expression est celle de l'index de la
+// migration 0078 : l'écrire ailleurs autrement le rendrait inutilisé.
+const vecteurRecherche = sql`to_tsvector('french', ${connaissanceEntrees.cleRecherche})`;
+
 const conditions = (f: Omit<FiltreInformations, 'limite' | 'decalage'>, requete: SQL | null): SQL[] => [
   ...(f.produitId === undefined ? [] : [eq(connaissanceEntrees.produitId, f.produitId)]),
   ...(f.etat === undefined ? [] : [eq(connaissanceEntrees.etat, f.etat)]),
   ...(f.origine === undefined ? [] : [eq(connaissanceEntrees.origine, f.origine)]),
   ...(f.depuis === undefined ? [] : [sql`${connaissanceEntrees.creeLe} >= ${f.depuis.toISOString()}::timestamptz`]),
-  ...(requete === null ? [] : [sql`to_tsvector('simple', ${connaissanceEntrees.cleRecherche}) @@ ${requete}`]),
+  ...(requete === null ? [] : [sql`${vecteurRecherche} @@ ${requete}`]),
 ];
 
 // Requête plein texte : union des mots pliés (lettres et chiffres seuls), jamais le texte brut dans la syntaxe tsquery. `prefixe` (écran seulement,
@@ -98,7 +103,7 @@ const conditions = (f: Omit<FiltreInformations, 'limite' | 'decalage'>, requete:
 export function requeteMots(mots: readonly string[], prefixe = false): SQL | null {
   const propres = mots.map((m) => m.replace(/[^\p{L}\p{N}]/gu, '')).filter((m) => m !== '')
     .map((m) => (prefixe ? `${m.length > 3 ? m.replace(/[sx]$/, '') : m}:*` : m));
-  return propres.length === 0 ? null : sql`to_tsquery('simple', ${propres.join(' | ')})`;
+  return propres.length === 0 ? null : sql`to_tsquery('french', ${propres.join(' | ')})`;
 }
 
 // Tri : les plus récentes en tête ; avec une recherche, par rang puis par date. Rend aussi le total pour la pagination.
@@ -107,7 +112,7 @@ export async function listerInformations(db: Pick<Db, 'select'>, f: FiltreInform
   const ou = and(...conditions(f, requete));
   const tri = requete === null
     ? [desc(connaissanceEntrees.creeLe), desc(connaissanceEntrees.id)]
-    : [sql`ts_rank(to_tsvector('simple', ${connaissanceEntrees.cleRecherche}), ${requete}) desc`, desc(connaissanceEntrees.creeLe)];
+    : [sql`ts_rank(${vecteurRecherche}, ${requete}) desc`, desc(connaissanceEntrees.creeLe)];
   const lignes = await db.select().from(connaissanceEntrees).where(ou).orderBy(...tri).limit(f.limite).offset(f.decalage ?? 0);
   const [n] = await db.select({ n: sql<number>`count(*)::int` }).from(connaissanceEntrees).where(ou);
   return { lignes, total: n?.n ?? 0 };
@@ -216,26 +221,26 @@ export async function informationsRelues(db: Pick<Db, 'select'>, ids: readonly n
   return lues.map((e) => ({ id: e.id, question: e.question, etat: e.etat as EtatInformation, candidate: ok.has(e.id) }));
 }
 
-// KB-CANDIDATES-1126 (rejeu ref16 : 125 « non couverte » sur 147 réponses, la bonne fiche générale hors des 8 places, prises par les fiches Shopify) :
-// deux groupes. (1) Fiches générales : TOUTES les informations admissibles d'origine `equipe` sans produit (en ombre, jeu `confirme` : « À vérifier »
-// comprises ; ailleurs, vérifiées seules : l'admissibilité ne change pas), GENERALES_MAX au plus (les plus récemment modifiées d'abord au-delà),
-// rendues par id croissant : bloc stable d'un appel à l'autre, mis en cache par l'appel (core/connaissance-reponse.ts). (2) Classées, CANDIDATES_MAX au
-// plus, comme avant : produits nommés, puis recherche plein texte par rang ; une fiche du premier groupe n'y prend jamais de place. Texte complet.
+// KB-PERTINENCE-1202 (décision 43 de Simon ; remplace KB-CANDIDATES-1126, où toutes les fiches générales étaient envoyées, les plus récemment modifiées
+// d'abord au-delà de GENERALES_MAX) : deux groupes. (1) Fiches générales (admissibles d'origine `equipe` sans produit ; en ombre, jeu `confirme` : « À vérifier »
+// comprises) CLASSÉES par pertinence comme les autres : même requête de mots (requeteMots, union « | » : au moins un mot significatif en commun), rang
+// décroissant, GENERALES_CLASSEES_MAX au plus ; aucun mot utile, aucune fiche générale (limite connue : question en langue étrangère). (2) Classées,
+// CANDIDATES_MAX au plus : produits nommés, puis recherche plein texte par rang ; une fiche générale n'y prend jamais de place. Texte complet.
+const estGenerale = (): SQL => and(eq(connaissanceEntrees.origine, 'equipe'), isNull(connaissanceEntrees.produitId))!;
+
 export async function candidates(db: Pick<Db, 'select'>, d: DemandeCandidates): Promise<(Information & { generale?: true })[]> {
   const limite = Math.min(d.limite ?? CANDIDATES_MAX, CANDIDATES_MAX);
   const base = admissibleCandidate(d.jeu, d.jeu === 'confirme' && d.ombre === true);
-  const generales = (await db.select().from(connaissanceEntrees)
-    .where(and(base, eq(connaissanceEntrees.origine, 'equipe'), isNull(connaissanceEntrees.produitId)))
-    .orderBy(desc(connaissanceEntrees.modifieLe), desc(connaissanceEntrees.id)).limit(GENERALES_MAX))
-    .sort((a, b) => a.id - b.id);
-  const ids = generales.map((g) => g.id);
-  const classable = ids.length === 0 ? base : and(base, notInArray(connaissanceEntrees.id, ids))!;
+  const requete = requeteMots(d.mots);
+  const generales = requete === null ? [] : await db.select().from(connaissanceEntrees)
+    .where(and(base, estGenerale(), sql`${vecteurRecherche} @@ ${requete}`))
+    .orderBy(sql`ts_rank(${vecteurRecherche}, ${requete}) desc`, desc(connaissanceEntrees.id)).limit(GENERALES_CLASSEES_MAX);
+  const classable = and(base, not(estGenerale()))!;
   const nommes = d.produitIds.length === 0 ? [] : await db.select().from(connaissanceEntrees)
     .where(and(classable, inArray(connaissanceEntrees.produitId, [...d.produitIds]))).orderBy(desc(connaissanceEntrees.modifieLe), desc(connaissanceEntrees.id)).limit(limite);
-  const requete = requeteMots(d.mots);
   const lexicales = requete === null ? [] : await db.select().from(connaissanceEntrees)
-    .where(and(classable, sql`to_tsvector('simple', ${connaissanceEntrees.cleRecherche}) @@ ${requete}`))
-    .orderBy(sql`ts_rank(to_tsvector('simple', ${connaissanceEntrees.cleRecherche}), ${requete}) desc`, desc(connaissanceEntrees.id)).limit(limite);
+    .where(and(classable, sql`${vecteurRecherche} @@ ${requete}`))
+    .orderBy(sql`ts_rank(${vecteurRecherche}, ${requete}) desc`, desc(connaissanceEntrees.id)).limit(limite);
   const vus = new Set<number>();
   const classees: Information[] = [];
   for (const l of [...nommes, ...lexicales]) {
@@ -244,6 +249,14 @@ export async function candidates(db: Pick<Db, 'select'>, d: DemandeCandidates): 
     classees.push(l);
   }
   return [...generales.map((g) => ({ ...g, generale: true as const })), ...classees];
+}
+
+// Toutes les fiches générales admissibles (GENERALES_MAX au plus, les plus récemment modifiées d'abord), par id croissant : lues entières par la voie C
+// (VOIEC-LIT-LA-BASE-1126) et le correcteur du rejeu, qui gardent leur bloc stable ; la réponse tirée de la base les classe (`candidates`).
+export async function toutesGeneralesAdmissibles(db: Pick<Db, 'select'>, d: { jeu: JeuReponse; ombre?: boolean }): Promise<Information[]> {
+  const base = admissibleCandidate(d.jeu, d.jeu === 'confirme' && d.ombre === true);
+  return (await db.select().from(connaissanceEntrees).where(and(base, estGenerale()))
+    .orderBy(desc(connaissanceEntrees.modifieLe), desc(connaissanceEntrees.id)).limit(GENERALES_MAX)).sort((a, b) => a.id - b.id);
 }
 
 // Titres de produits connus de la base (pour reconnaître un produit nommé dans un message et l'ancrage des phrases).
@@ -689,7 +702,7 @@ export const candidateDe = (e: Information): CandidateBase => ({
 export function depotBase(db: Db, enregistrerAppel: (usage: UsageClassifieur) => Promise<boolean>): DepotBase {
   return {
     titres: () => titresProduits(db),
-    // Ombre : une information « À vérifier » de l'équipe est marquée (mesure : base_candidates_proposees_ombre). Fiche générale : marquée aussi (bloc stable).
+    // Ombre : une information « À vérifier » de l'équipe est marquée (mesure : base_candidates_proposees_ombre). Fiche générale : marquée aussi.
     candidates: async (d) => (await candidates(db, d)).map((e) => ({
       ...candidateDe(e), ...(d.ombre === true && e.etat === 'proposee' && e.origine === 'equipe' ? { proposee: true } : {}), ...(e.generale === true ? { generale: true } : {}),
     })),
@@ -714,5 +727,5 @@ const EXECUTEUR_CONNAISSANCE = new RegExp(`^(${PREFIXES_EXECUTEUR.join('|')}):`)
 // Fiches générales lues en ombre (jeu `confirme`, « À vérifier » de l'équipe comprises) : bloc stable de la réponse tirée de la base, de la voie C
 // (VOIEC-LIT-LA-BASE-1126) et du correcteur du rejeu.
 export async function fichesGeneralesConnues(db: Pick<Db, 'select'>): Promise<CandidateBase[]> {
-  return (await candidates(db, { mots: [], produitIds: [], jeu: 'confirme', ombre: true })).filter((e) => e.generale === true).map(candidateDe);
+  return (await toutesGeneralesAdmissibles(db, { jeu: 'confirme', ombre: true })).map(candidateDe);
 }
