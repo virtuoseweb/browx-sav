@@ -227,6 +227,8 @@ const MOTIFS: Record<string, string> = {
   colis_en_route_lu: 'Colis en route selon le transporteur : réponse type',
   suivi_tentative_echouee: 'Tentative de livraison échouée selon le transporteur',
   suivi_transporteur_contredit: 'Transporteur et Futurlog ne disent pas la même chose',
+  // SUIVI-COLIS-RECLAMATION (2026-12-02, décision 27) : immobilité lue chez le transporteur, ligne C en ombre seule.
+  colis_immobile_suivi_lu: 'Colis immobile selon le transporteur : réclamation ouverte',
   // NEGO-1201 (2026-12-01) : négociation commerciale (T160 à T165).
   ambassadrice_programme_complet: 'Ambassadrice : programme complet',
   revendeur_prix_professionnels: 'Revendeur : prix professionnels',
@@ -240,6 +242,7 @@ const MOTIFS: Record<string, string> = {
   annulation_trop_tard_retour: 'Annulation trop tardive : retour demandé',
   colis_non_retire_revenu: 'Colis non retiré revenu : réexpédition au choix',
   erreur_enseigne: 'Numéro d’une autre enseigne',
+  produit_en_rupture_lu: 'Produit en rupture de stock (stock lu) : réponse type',
   trente_non_colise_sans_ligne: 'Commande préparée, pas encore remise au transporteur',
   etat_incoherent_futurlog_shopify: 'États logistique et boutique incohérents',
   colisee_en_attente: 'Colis en attente chez le transporteur',
@@ -273,6 +276,7 @@ const MOTIFS: Record<string, string> = {
   lignes_non_lues: 'Article cité, commande non relue',
   // Livré non reçu
   livre_non_recu_verifications: 'Livré non reçu : vérifications demandées',
+  livre_non_recu_suivi_lu: 'Livré non reçu selon le transporteur : vérifications',
   a_verifier_colis_multiples_ou_code_inconnu: 'Livré non reçu : colis non livrés ou transporteur incertain',
   autre_commande_probable: 'Livré non reçu, commande pas encore expédiée',
   etat_en_retard_possible: 'Livré non reçu, colis encore en transit',

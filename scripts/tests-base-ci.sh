@@ -55,7 +55,8 @@ set -u
 # MODELES-MANQUANTS-1202 (2026-12-02) : jobs/passage.test.ts 211 (+2 : formulaire sans catégorie lu comme un e-mail libre, retour Futurlog relevé puis T181) ; MIN_TOTAL 2347 + 2 = 2349.
 # F9-TICKET-RETOUR-1202 (2026-12-02) : fichiers neufs jobs/gestes-retour.test.ts 12 (préparation, ticket F9 puis T180, P1, alerte du colis revenu) et store/migration-0080.test.ts 3 ; MIN_TOTAL 2349 + 15 = 2364.
 # NOMS-PRODUITS-SKU-1202 (2026-12-02) : fichiers neufs store/variantes-shopify.test.ts 6 et store/migration-0081.test.ts 3 ; application/lib/logistique-rendu.spec.ts 5 (+1) ; MIN_TOTAL 2364 + 10 = 2374 (suite complète rejouée sur 148 fichiers, préfixe sku1202 : 2373 passés dont jobs/parcours/retours-stocks.test.ts 2 sur 3, garde de source du câblage des lecteurs mise à jour puis rejouée seule sur base neuve : 3 sur 3).
-MIN_TOTAL=2374
+# COLIS-BLOQUE-RUPTURE-1202 (2026-12-02) : jobs/passage.test.ts 214 (+3 : fait « stock du produit » posé par le vrai passage, T38 en ombre seule ; ligne C du suivi lu et T7 départagée, jamais en envoi), store/logistique.test.ts 10 (+1 : stockDuProduit sur base) ; MIN_TOTAL 2374 + 4 = 2378.
+MIN_TOTAL=2378
 # Plancher de tests passés PAR FICHIER, un pour chaque fichier trouvé (mesure du 2026-11-16, Postgres.app 18) ; un fichier sans plancher fait échouer le script.
 # Ajouter un fichier sur base = ajouter sa ligne ici (le message d'échec donne le nombre mesuré) et remonter MIN_TOTAL.
 plancher_de() {
@@ -111,7 +112,7 @@ plancher_de() {
     jobs/connaissance-recherche.test.ts) echo 6 ;;
     jobs/connaissance-boite.test.ts) echo 20 ;;
     jobs/valeurs-relecture.test.ts) echo 8 ;;
-    jobs/passage.test.ts) echo 211 ;;
+    jobs/passage.test.ts) echo 214 ;;
     jobs/porte-t66.test.ts) echo 5 ;;
     jobs/portail-futurlog.test.ts) echo 8 ;;
     jobs/dus-moteur-nouveau.test.ts) echo 2 ;;
@@ -185,7 +186,7 @@ plancher_de() {
     store/migration-0081.test.ts) echo 3 ;;
     store/variantes-shopify.test.ts) echo 6 ;;
     jobs/gestes-retour.test.ts) echo 12 ;;
-    store/logistique.test.ts) echo 9 ;;
+    store/logistique.test.ts) echo 10 ;;
     jobs/parcours/retours-stocks.test.ts) echo 3 ;;
     application/lib/logistique-rendu.spec.ts) echo 5 ;;
     store/relances-futurlog.test.ts) echo 6 ;;

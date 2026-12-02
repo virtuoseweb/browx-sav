@@ -73,6 +73,8 @@ export function variablesMessage(c: ContexteDecision): VariablesMessage {
     // transporteur, jugée à l'instant de la décision (dateLivraisonCitable : jamais une date à venir). Sans entrée ni suivi lu : null, le texte sans date.
     livre_le: c.sortie.codeMessage === 'T150' && c.sortie.motif === 'colis_livre_date_lue' && c.entree != null
       ? dateLivraisonCitable(c.commande?.suiviTransporteur, new Date(c.entree.contexte.maintenant)) : null,
+    // COLIS-BLOQUE-RUPTURE-1202 : T38 seulement, titre du produit du fait « stock du produit » lu en rupture (jamais le message) ; sinon null, aucun texte.
+    nom_produit: c.sortie.codeMessage === 'T38' && c.entree?.contexte.stockProduit?.etat === 'rupture' ? c.entree.contexte.stockProduit.titre : null,
   };
 }
 

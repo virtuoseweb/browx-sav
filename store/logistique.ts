@@ -7,6 +7,7 @@ import { normaliserSku } from '../core/sku.ts';
 import type { VarianteShopify } from '../connectors/shopify-variantes.ts';
 import type { RetourFuturlog } from '../connectors/futurlog.ts';
 import type { StockFuturlog } from '../connectors/futurlog-stocks.ts';
+import type { LigneStockProduit } from '../core/stock-produit.ts';
 import { ecrireDecision } from './db.ts';
 import type { Db, DecisionEntree } from './db.ts';
 import { CLE_FICHES_CONNAISSANCE, ouvertDeValeur } from './connaissance-reglages.ts';
@@ -236,6 +237,27 @@ export async function retoursDesCommandes(db: Pick<Db, 'select'>, numeros: reado
     if (deja === undefined) par.set(l.commande, [l]); else deja.push(l);
   }
   return par;
+}
+
+// COLIS-BLOQUE-RUPTURE-1202 (décision 37) : variantes Shopify d'un produit et leur stock Futurlog relié par SKU (core/sku.ts normaliserSku, même clé que
+// l'écran « Stocks »), pour le fait « stock du produit » (core/stock-produit.ts etatStockProduit). Une variante sans ligne de stock : non reliée (stock null).
+// Deux codes d'entrepôt de même clé : disponible illisible (null), donc fait inconnu, jamais une somme devinée. Lecture seule, tables locales.
+export async function stockDuProduit(db: Pick<Db, 'select'>, produitId: number): Promise<LigneStockProduit[]> {
+  const variantes = await db.select({ sku: variantesShopify.sku, titreProduit: variantesShopify.titreProduit }).from(variantesShopify)
+    .where(eq(variantesShopify.produitId, produitId)).orderBy(asc(variantesShopify.sku));
+  if (variantes.length === 0) return [];
+  const parCle = new Map<string, { disponible: number | null; luLe: Date }>();
+  const doublons = new Set<string>();
+  for (const s of await db.select({ code: stocksFuturlog.code, disponible: stocksFuturlog.disponible, luLe: stocksFuturlog.luLe }).from(stocksFuturlog)) {
+    const cle = normaliserSku(s.code);
+    if (cle === null) continue;
+    if (parCle.has(cle)) doublons.add(cle);
+    parCle.set(cle, { disponible: s.disponible, luLe: s.luLe });
+  }
+  return variantes.map((v) => {
+    const s = parCle.get(v.sku);
+    return { titreProduit: v.titreProduit, stock: s === undefined ? null : doublons.has(v.sku) ? { disponible: null, luLe: s.luLe } : s };
+  });
 }
 
 export function requeteStocks(db: Pick<Db, 'select'>) {

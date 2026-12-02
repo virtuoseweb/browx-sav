@@ -22,7 +22,7 @@ import {
   FORMULES_CLOTURE, LANGUES_COMPRISES, langueDetectee, langueHorsListe, preuveDeLangue, lire, MOTS_COMMERCIAUX, partenariatEcrit, partenariatPositif, plusieursCommandesEvoquees, preuveDemandeRetour,
   champCommandeNeutre, demandeTvaSeule, propositionPartenariat, sansRaisonT13, vocabulaireFerme, VOCABULAIRE_T13, VOCABULAIRE_T13_EN, VOCABULAIRE_T16, VOCABULAIRE_T18, VOCABULAIRE_T9, VOCABULAIRE_T9_NUMERO, VOCABULAIRE_T150, voixEntreprise,
   delaiDemande, motExpress, paysTiersDouaneEcrit, questionBoutique, questionDouane, questionObtention, vetosFaq, motsDeReprise, nomsRenseignesEcrits,
-  offreDeServiceSeule, sujetProduitEcrit, signalementLu, litigeLu, dommageEcrit,
+  offreDeServiceSeule, sujetProduitEcrit, SUJETS_PRODUIT, signalementLu, litigeLu, dommageEcrit,
 } from './route/lexiques.ts';
 import type { Familles, LangueComprise } from './route/lexiques.ts';
 import {
@@ -38,7 +38,7 @@ import {
   referencesTemporelles,
 } from './route/numero.ts';
 import { lienSuiviConforme } from './route/lien-suivi.ts';
-import { dateLivraisonCitable } from './suivi-transporteur.ts';
+import { dateLivraisonCitable, immobiliteLue } from './suivi-transporteur.ts';
 import type { SuiviTransporteur } from './suivi-transporteur.ts';
 import { familleNegociation, familleProAnglaise, formateurADocumente, lecturePartenariat, relanceNegociation, sansGesteCommercial } from './route/negociation.ts';
 import { contexteDesPieces, estCodeOuvrablePiece, issueDesPieces, vetoPieceNonDemandee, vetoPieceSansCode } from './route/pieces.ts';
@@ -75,6 +75,8 @@ const FENETRE_R6_JOURS = 15; // N : valeur de départ, à recaler avec M1 (R6)
 // pas une réclamation « en cours » dont la cliente demande l'avancement : la relance R4 garde l'exception. Valeur prudente, à confirmer (T66-DELAI-MIN).
 export const DELAI_MIN_T66_JOURS = 1;
 export const IMMOBILE_N_JO = 2; // N = 2 jours ouvrés (§3.1, ligne C, Brow.X, 2026-11-10, point 7)
+// Colis non enlevé : réclamation après plus de 1 jour ouvré (§3.1 ligne C, colisée ; SUIVI-COLIS-RECLAMATION la lit aussi chez le transporteur).
+export const NON_ENLEVE_N_JO = 1;
 export const RECENT_N_JO = 2; // N = 2 jours ouvrés : « mouvement récent » de la ligne B, T11 (Simon, 2026-11-15, à confirmer par Brow.X) ; strictement moins de N
 // T10 : garde d'âge de la ligne A du §3.1 (« créée il y a 15 jours au plus »), la fenêtre R6 en JOURS CALENDAIRES (date de création Shopify, comme
 // R5 et R6), non les jours ouvrés des seuils de suivi ; au-delà, une commande « en préparation » est une anomalie, pas un message d'attente.
@@ -758,6 +760,12 @@ function routerSansInterrupteur(e: Entree): Sortie {
   // MODELES-MANQUANTS-1202 : règle nouvelle en ombre seule sur tout le chemin (points 5 et 8) : fin() garde la route simulée, la route du jour est l'exception.
   let cheminEnOmbre = false;
   let nonRetireEstLaDemande = false; // MODELES-MANQUANTS-1202 (point 2) : posé à la garde des signaux, relu à la branche de T181
+  // SUIVI-COLIS-1202, suite : divergence livré non reçu départagée par la livraison lue chez le transporteur (posé au départage, relu par le flux 4).
+  let livreNonRecuParSuivi = false;
+  // Livraison lue chez le transporteur, date passée (dateLivraisonCitable). Mondial Relay en livré non reçu reste à l'équipe sur ce chemin (décision du
+  // 2026-11-10, rappelée par le brief du lot ; aucun suivi Mondial Relay n'est lu aujourd'hui, décision 46) : garde explicite.
+  const livraisonLueCitable = (c: CommandeLue): boolean =>
+    c.suiviTransporteur?.etape === 'livre' && dateLivraisonCitable(c.suiviTransporteur, maintenant) !== null && !/^MRE/i.test(c.carrierCode ?? '');
   // Vocabulaire fermé (revue adverse, 2026-11-17) : prénom Shopify et nom d'affichage de l'expéditeur, admis hors liste.
   const nomsAdmis = (): (string | null)[] => [e.expediteur.nomAffichage, ...Object.values(e.commandes).map((c) => c.prenom)];
   const pieceEnLigne = e.imagesEnLigneKo.some((ko) => ko > PIECE_MIN_KO);
@@ -1584,9 +1592,19 @@ function routerSansInterrupteur(e: Entree): Sortie {
     const lue = cmdFaits !== undefined && cmdFaits.etatRelu && cmdFaits.etatsColis.length > 0;
     if (exigeCommandeLue && !lue) return exception('divergence_livre_non_recu', '§2 étape 5, §4 point 7, C11');
     if (lue) {
-      const livree = cmdFaits.etat === 90 && cmdFaits.etatsColis.every((c) => c === 90);
+      const livreeFuturlog = cmdFaits.etat === 90 && cmdFaits.etatsColis.every((c) => c === 90);
+      // SUIVI-COLIS-1202, suite (décision 27 : `divergence_livre_non_recu` n'est plus une raison de rendre la main quand l'état se lit) : départage lexical
+      // (A ≠ B, une lecture livre_non_recu, non-réception écrite), commande lue mais pas encore livrée chez Futurlog, livraison lue chez le transporteur à
+      // une date passée (livraisonLueCitable : jamais Mondial Relay) : la commande vaut livrée, le dossier suit le flux 4 (T7 et ses gardes, table plus bas),
+      // en ombre seule (cheminEnOmbre). Toute autre naissance de la divergence reste à l'équipe.
+      const livreeParSuivi = exigeLivreSiLue && !livreeFuturlog && livraisonLueCitable(cmdFaits);
+      const livree = livreeFuturlog || livreeParSuivi;
       if (exigeLivreSiLue && !livree) return exception('divergence_livre_non_recu', '§2 étape 5, §4 point 7, C11');
-      if (livree && intention === 'suivi_colis' && (familles.nonReception || concordance.includes('non_reception_departagee'))) {
+      if (livreeParSuivi) {
+        livreNonRecuParSuivi = true;
+        cheminEnOmbre = true;
+        concordance.push('livre_non_recu_par_le_suivi');
+      } else if (livree && intention === 'suivi_colis' && (familles.nonReception || concordance.includes('non_reception_departagee'))) {
         intention = 'livre_non_recu';
         concordance.push('livre_non_recu_par_les_faits');
       } else if (!livree && intention === 'livre_non_recu' && !familles.livre) {
@@ -1798,6 +1816,17 @@ function routerSansInterrupteur(e: Entree): Sortie {
     famillesActives.length === 0 && !livreNonRecu && signauxEffectifs().size === 0 && sousType === null && e.expediteur.authentifie && !citationPresente &&
     ((e.fil.etat === 'NOUVEAU' && e.fil.messagesSortants === 0 && !(PREFIXES_REPONSE.test(e.objet) && !objetNotification)) || suiteNouvelle)
   ) {
+    // COLIS-BLOQUE-RUPTURE-1202 (décision 37 de Simon du 2026-12-02) : question de disponibilité d'UN produit (seul sujet produit lu : sujet_disponibilite),
+    // stock lu en rupture par le passage (Contexte.stockProduit, core/stock-produit.ts : un seul produit nommé, toutes ses variantes reliées à zéro ou moins,
+    // relevé de moins de 24 h) : T38, texte de l'équipe, en ombre seule. Hors formulaire « question produit » (sa T15 du jour reste la sortie), sans Reply-To
+    // différent, sans demande d'argent ni signalement. Stock disponible ou inconnu : la suite d'avant (T127 reste au moteur, rien de nouveau).
+    const sujetsProduit = motsDeReprise(texteFaq).filter((m) => SUJETS_PRODUIT.includes(m));
+    const questionProduitDeclaree = e.canal === 'formulaire' && e.categorie !== null && plier(e.categorie) === plier(CATEGORIE_QUESTION_PRODUIT);
+    if (e.contexte.stockProduit?.etat === 'rupture' && (e.contexte.stockProduit.titre ?? '').trim() !== '' && sujetsProduit.length === 1 &&
+      sujetsProduit[0] === 'sujet_disponibilite' && !questionProduitDeclaree && !e.expediteur.replyToDifferent && !L.remboursement && signalement === null) {
+      diag.etape = 'table';
+      return avecEnvoi({ route: 'modele_brow_x', codeMessage: 'T38', motif: 'produit_en_rupture_lu', regle: '§3.1 autre_sav, T38 rupture de stock lue (décision 37, COLIS-BLOQUE-RUPTURE-1202)' }); // ombre seule : MODELES_OMBRE_SEULE
+    }
     if (!e.expediteur.replyToDifferent && !clienteACommandeAvantLeMessage() && questionDouane(texteFaq, nomsAdmis())) {
       diag.etape = 'table';
       return avecEnvoi({ route: 'modele_brow_x', codeMessage: 'T20', motif: 'info_douane', regle: '§3.1 autre_sav, T20 (lot 12, 2026-11-17)' });
@@ -2299,7 +2328,17 @@ function routerSansInterrupteur(e: Entree): Sortie {
           return avecEnvoi({ route: 'modele_brow_x', codeMessage: 'T11', motif: 'colis_en_acheminement', regle: '§3.1 B, T11 (2026-11-15)', prenom });
         }
         if (cmd.immobileJO <= IMMOBILE_N_JO) return exception('mouvement_recent_cas_b', '§3.1 suivi 40/55/60 récent');
-        if (etat !== 40 && cmd.preuveTransporteur !== true) return exception('preuve_transporteur_absente', 'R14 b');
+        if (etat !== 40 && cmd.preuveTransporteur !== true) {
+          // SUIVI-COLIS-RECLAMATION (décision 27 de Simon du 2026-12-02) : la preuve du transporteur (R14 b) est la date du dernier événement lu chez lui
+          // (core/suivi-transporteur.ts immobiliteLue), aux délais de la ligne C (IMMOBILE_N_JO en route, NON_ENLEVE_N_JO non enlevé ; aucun délai
+          // changé). Ligne C d'avant (gardes R6 et ticket ambigu, action F1 puis T2), en ombre seule : route du jour l'exception, aucun ticket (jobs/actions.ts
+          // n'ouvre F1 qu'en mode envoi, jamais atteint quand la route du jour diffère, store/db.ts modeEffectif). Tentative échouée lue : le motif du lot
+          // suivi, l'équipe. Rien de lu, mouvement récent chez le transporteur, livré ou au relais : l'exception d'avant.
+          const lue = suiviLu === null ? null : immobiliteLue(suiviLu, maintenant, { enRoute: IMMOBILE_N_JO, nonEnleve: NON_ENLEVE_N_JO });
+          if (lue === 'tentative') return exception('suivi_tentative_echouee', '§3.1 suivi, état lu chez le transporteur (SUIVI-COLIS-1202)');
+          if (lue === 'immobile') return ligneC(true);
+          return exception('preuve_transporteur_absente', 'R14 b');
+        }
         return ligneC();
       }
       return exception('etat_sans_ligne', '§3.1 règle générale');
@@ -2319,6 +2358,11 @@ function routerSansInterrupteur(e: Entree): Sortie {
           regle: '§3.1 livré non reçu 90, T7',
         });
       }
+      // SUIVI-COLIS-1202, suite : divergence départagée par la livraison lue chez le transporteur (Futurlog en retard, 40, 55 ou 60) : T7 comme à 90, un seul
+      // colis (le fait lu est celui d'un colis), code transporteur présent (un code inconnu est déjà écarté, C15) ; Mondial Relay écarté au départage
+      // (livraisonLueCitable) ; ombre seule (cheminEnOmbre). Sinon l'exception d'avant.
+      if (livreNonRecuParSuivi && [40, 55, 60].includes(etat) && cmd.etatsColis.length === 1 && cmd.carrierCode !== null)
+        return avecEnvoi({ route: 'flux_4', codeMessage: 'T7', motif: 'livre_non_recu_suivi_lu', regle: '§3.1 livré non reçu, T7, livraison lue chez le transporteur (SUIVI-COLIS-1202)' });
       if ([40, 55, 60].includes(etat)) return exception('etat_en_retard_possible', '§3.1 livré non reçu 40/55/60');
       if ([1, 25, 30].includes(etat)) return exception('autre_commande_probable', '§3.1 livré non reçu 1/25/30');
       return exception('point_relais_ou_annulee', '§3.1 livré non reçu 70 ; 6');
@@ -2577,10 +2621,21 @@ function routerSansInterrupteur(e: Entree): Sortie {
   }
 
   // --- Ligne C : ticket Futurlog puis modèle de réclamation ---
-  function ligneC(): Sortie {
+  // SUIVI-COLIS-RECLAMATION : `parSuivi` (immobilité lue chez le transporteur) garde les gardes et l'action, change le motif et la règle, en ombre seule.
+  function ligneC(parSuivi = false): Sortie {
     // F1 ouvre un ticket Futurlog : une erreur de commande y coûte davantage, R6 garde le veto plein (docs/routage.md R6, 2026-11-16).
     if (r6PourF1EtT1) return exception('commande_concurrente_plausible', 'R6 (F1, T1 : veto plein)', { lecture: false });
     if (e.contexte.ticketF1 === 'ambigu') return exception('ecriture_futurlog_ambigue', '§6');
+    if (parSuivi) {
+      return avecEnvoi({
+        route: 'flux_1_C',
+        codeMessage: 'T2',
+        motif: 'colis_immobile_suivi_lu',
+        regle: '§3.1 ligne C, F1 puis T2, immobilité lue chez le transporteur (SUIVI-COLIS-RECLAMATION)',
+        actions: ['F1'],
+        ombreSeule: true,
+      });
+    }
     return avecEnvoi({
       route: 'flux_1_C',
       codeMessage: 'T2',

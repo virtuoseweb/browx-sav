@@ -74,6 +74,8 @@ export const ISSUE_DU_CODE: Readonly<Record<CodeMessage, Issue>> = {
   T180: { classe: 'information', theme: 'sans_objet', processus: ['annulation', 'retour_retractation', 'remboursement'] },
   T181: { classe: 'question', theme: 'sans_objet', processus: ['point_relais', 'renvoi_remplacement', 'demande_precision'] },
   T182: { classe: 'information', theme: 'sans_objet', processus: ['redirection', 'demande_precision', 'autre'] },
+  // COLIS-BLOQUE-RUPTURE-1202 (2026-12-02) : jamais émis par le routeur avant ce lot, ombre seule : VERSION_GRAVITE inchangée.
+  T38: { classe: 'information', theme: 'sans_objet', processus: ['information_produit', 'autre'] },
 };
 
 // Processus attendus d'un ticket Futurlog du service (F1 à F5).

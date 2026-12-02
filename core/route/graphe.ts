@@ -362,6 +362,8 @@ export const GRAPHE: readonly Etape[] = [
     titre: 'Intention sans flux',
     diag: ['table'],
     noeuds: [
+      // COLIS-BLOQUE-RUPTURE-1202 (décision 37, 2026-12-02) : question de disponibilité d'un produit dont le stock lu est en rupture (ombre seule).
+      { id: 'faq-rupture', condition: 'autre_sav : disponibilité d\'un produit, stock lu en rupture : T38 (ombre)', sorties: [envoi('modele_brow_x', 'T38', 'produit_en_rupture_lu', '§3.1 autre_sav, T38 rupture de stock lue (décision 37, COLIS-BLOQUE-RUPTURE-1202)')] },
       { id: 'faq-douane', condition: 'autre_sav : douane vers la Suisse, sans commande ni n° : T20', sorties: [envoi('modele_brow_x', 'T20', 'info_douane', '§3.1 autre_sav, T20 (lot 12, 2026-11-17)')] },
       { id: 'faq-boutique', condition: 'autre_sav : boutique physique ou retrait sur place, sans n° : T21', sorties: [envoi('modele_brow_x', 'T21', 'boutique_physique', '§3.1 autre_sav, T21 (lot 12, 2026-11-17)')] },
       { id: 'faq-obtention', condition: 'autre_sav : comment obtenir les produits, sans commande ni n° : T22', sorties: [envoi('modele_brow_x', 'T22', 'orientation_commande_site', '§3.1 autre_sav, T22 (lot 12, 2026-11-17)')] },
@@ -580,6 +582,9 @@ export const GRAPHE: readonly Etape[] = [
       { id: 'suivi-t19', condition: 'En transit, mouvement récent, mot de délai sans express : T19', sorties: [envoi('modele_brow_x', 'T19', 'delai_livraison', '§3.1 B, T19 (lot 12, 2026-11-17)')], branche: 'suivi_colis' },
       { id: 'suivi-t11', condition: 'En transit, mouvement récent : T11', sorties: [envoi('modele_brow_x', 'T11', 'colis_en_acheminement', '§3.1 B, T11 (2026-11-15)')], branche: 'suivi_colis' },
       { id: 'suivi-preuve', condition: 'Immobile, sans preuve du transporteur', sorties: [x('preuve_transporteur_absente', 'R14 b')], gardeFou: 'preuve', branche: 'suivi_colis' },
+      // SUIVI-COLIS-RECLAMATION (décision 27, 2026-12-02) : immobilité prouvée par la date du dernier événement lu chez le transporteur (R14 b), ligne C en
+      // ombre seule ; une tentative échouée lue garde le nœud suivi-lu-tentative.
+      { id: 'suivi-lu-c', condition: 'Immobile selon le transporteur : ticket F1 puis T2 (ombre seule)', sorties: [envoi('flux_1_C', 'T2', 'colis_immobile_suivi_lu', '§3.1 ligne C, F1 puis T2, immobilité lue chez le transporteur (SUIVI-COLIS-RECLAMATION)')], branche: 'suivi_colis' },
       { id: 'suivi-f1-ambigu', condition: 'Ticket F1 déjà tenté, issue ambiguë', sorties: [x('ecriture_futurlog_ambigue', '§6')], gardeFou: 'idempotence', branche: 'suivi_colis' },
       {
         id: 'suivi-c',
@@ -616,6 +621,8 @@ export const GRAPHE: readonly Etape[] = [
         branche: 'livre_non_recu',
       },
       { id: 'lnr-t7', condition: 'Livré non reçu : T7 (transporteur connu, tous colis livrés)', sorties: [envoi('flux_4', 'T7', 'livre_non_recu_verifications', '§3.1 livré non reçu 90, T7')], branche: 'livre_non_recu' },
+      // SUIVI-COLIS-1202, suite (décision 27) : divergence livré non reçu départagée par la livraison lue chez le transporteur, Futurlog en retard (ombre seule).
+      { id: 'lnr-t7-suivi-lu', condition: 'Livré non reçu, livré selon le transporteur, Futurlog en transit : T7 (ombre)', sorties: [envoi('flux_4', 'T7', 'livre_non_recu_suivi_lu', '§3.1 livré non reçu, T7, livraison lue chez le transporteur (SUIVI-COLIS-1202)')], branche: 'livre_non_recu' },
       { id: 'lnr-transit', condition: 'Livré non reçu, encore en transit', sorties: [x('etat_en_retard_possible', '§3.1 livré non reçu 40/55/60')], branche: 'livre_non_recu' },
       { id: 'lnr-pas-expediee', condition: 'Livré non reçu, pas encore expédiée', sorties: [x('autre_commande_probable', '§3.1 livré non reçu 1/25/30')], branche: 'livre_non_recu' },
       { id: 'lnr-relais', condition: 'Livré non reçu, point relais ou annulée', sorties: [x('point_relais_ou_annulee', '§3.1 livré non reçu 70 ; 6')], branche: 'livre_non_recu' },

@@ -54,6 +54,8 @@ export const FLUX_DU_CODE: Readonly<Record<string, string>> = {
   // MODELES-MANQUANTS-1202 (2026-12-02) : rangés dans les flux de leurs voisins (aucun flux nouveau) ; route du jour exception (MODELES_OMBRE_SEULE).
   // T180 comme T13 (annulation trop tardive), T181 comme T12 (point relais), T182 au flux 1 (demande sur une commande).
   T180: 'flux_1', T181: 'flux_1', T182: 'flux_1',
+  // COLIS-BLOQUE-RUPTURE-1202 (2026-12-02, décision 37) : rupture de stock lue, flux des questions produit ; route du jour exception (MODELES_OMBRE_SEULE).
+  T38: 'question_produit',
 };
 
 // Route d'abord, sinon le code du message, mais seulement pour une route modele_brow_x : exception et aucune_action restent sans flux.

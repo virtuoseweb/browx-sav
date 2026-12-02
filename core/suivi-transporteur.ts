@@ -3,7 +3,7 @@
 // page publique du lien de suivi Colis Privé. Aucun lecteur pour Mondial Relay, Colissimo, Chronopost, GLS ni DHL.
 // Un événement ne garde que son étape (liste fermée) et sa date : ni ville, ni adresse, ni phrase, ni nom de signataire. Une phrase ou un statut inconnu
 // devient l'étape `inconnu` (comptée par l'appelant), jamais devinée. Aucune date promise n'est lue (estimatedDeliveryAt n'est pas demandé à Shopify).
-import { partiesParis } from './route/calendrier.ts';
+import { joursOuvresEntreInstants, partiesParis } from './route/calendrier.ts';
 
 export const ETAPES_SUIVI = [
   'preparation', 'pris_en_charge', 'en_transit', 'en_livraison', 'tentative_echouee', 'point_relais', 'livre', 'inconnu',
@@ -58,6 +58,25 @@ export function dateLivraisonCitable(f: SuiviTransporteur | null | undefined, ma
   if (jour === null || aujourdhui === null || jour > aujourdhui) return null;
   const [a, m, j] = jour.split('-');
   return `${j}/${m}/${a}`;
+}
+
+// SUIVI-COLIS-RECLAMATION (décision 27 de Simon du 2026-12-02 : « colis bloqué ou immobile : réclamation Futurlog ouverte par le service ») : preuve
+// d'immobilité lue chez le transporteur (R14 b), aux délais de la ligne C passés par le routeur (jamais redéfinis ici) : colis non enlevé (étape
+// `preparation`) depuis plus de `seuilNonEnleve` jours ouvrés, colis en route (pris en charge, en transit, en distribution) sans événement depuis plus de
+// `seuilEnRoute` jours ouvrés. Jours ouvrés français (fériés compris) entre le jour de Paris du dernier événement et `maintenant`. Une tentative de
+// livraison échouée n'est pas une immobilité : `tentative` (l'appelant garde son motif). Date illisible ou à venir, étape livrée, au relais ou inconnue :
+// null, aucune preuve.
+export function immobiliteLue(
+  f: SuiviTransporteur, maintenant: Date, seuils: { enRoute: number; nonEnleve: number },
+): 'immobile' | 'tentative' | null {
+  if (f.etape === 'tentative_echouee') return 'tentative';
+  const seuil = f.etape === 'preparation' ? seuils.nonEnleve
+    : f.etape === 'pris_en_charge' || f.etape === 'en_transit' || f.etape === 'en_livraison' ? seuils.enRoute : null;
+  if (seuil === null) return null;
+  const jour = jourParisDe(f.dernierEvenementLe);
+  if (jour === null) return null;
+  const jours = joursOuvresEntreInstants(new Date(`${jour}T12:00:00Z`), maintenant);
+  return jours !== null && jours > seuil ? 'immobile' : null;
 }
 
 // Rejeu (core/faits-a-la-date.ts, jobs/rejeu-fil.ts) : événements connus au message rejoué. Un instant est gardé s'il est au plus tard à t ; un jour

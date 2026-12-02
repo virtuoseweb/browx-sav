@@ -25,14 +25,14 @@ const remplacer = (md: string, valeurs: Record<string, string>): string =>
 describe('catalogue H10 : codes, fichiers, données', () => {
   // Flux manquants (2026-11-23) : onze codes nouveaux de plus (T86, T91 à T96, T98 à T101) ; T87 à T90 et T97 non livrés (tasks/todo.md).
   // Questions produit (2026-11-23) : neuf de plus (T120 à T128) ; argent : sept de plus (T110 à T116).
-  it('114 modèles, codes uniques à la forme T<n> ou F<n> ; T18 à T22, T66, T150, T160 à T165, T170 et T180 à T182 du routeur, les 97 autres nouveaux (T14, F6, F7, F9, T23 à T92 sauf T66, T86, T98 à T96, T98 à T101, T110 à T116, T120 à T128, T140 à T143) ; aucun nouveau dans MODELES', () => {
+  it('114 modèles, codes uniques à la forme T<n> ou F<n> ; T18 à T22, T66, T150, T160 à T165, T170, T180 à T182 et T38 du routeur, les 96 autres nouveaux (T14, F6, F7, F9, T23 à T92 sauf T38 et T66, T86, T98 à T96, T98 à T101, T110 à T116, T120 à T128, T140 à T143) ; aucun nouveau dans MODELES', () => {
     assert.equal(MODELES_CATALOGUE.length, 114); // F9-TICKET-RETOUR-1202 (2026-12-02) : F9, code nouveau ; MODELES-MANQUANTS-1202 (2026-12-02) : T180 à T182, codes du routeur ; FACTURE-1201 (2026-12-01) : T170, code du routeur ; signalements (2026-11-24) : T140 à T143 ; SUIVI-LIVRE-1126 (2026-11-26) : T150, code du routeur ; NEGO-1201 (2026-12-01) : T160 à T165, codes du routeur
     const codes = MODELES_CATALOGUE.map((m) => m.code);
     assert.equal(new Set(codes).size, 114);
     for (const c of codes) assert.match(c, FORMAT_CODE_MODELE, c);
     for (const c of CODES_MODELE) assert.match(c, FORMAT_CODE_MODELE, c);
-    assert.deepEqual(codes.filter((c) => Object.hasOwn(MODELES, c)).sort(), ['T150', 'T160', 'T161', 'T162', 'T163', 'T164', 'T165', 'T170', 'T18', 'T180', 'T181', 'T182', 'T19', 'T20', 'T21', 'T22', 'T66']);
-    assert.equal(CODES_NOUVEAUX.length, 97); // F9 : F9-TICKET-RETOUR-1202
+    assert.deepEqual(codes.filter((c) => Object.hasOwn(MODELES, c)).sort(), ['T150', 'T160', 'T161', 'T162', 'T163', 'T164', 'T165', 'T170', 'T18', 'T180', 'T181', 'T182', 'T19', 'T20', 'T21', 'T22', 'T38', 'T66']);
+    assert.equal(CODES_NOUVEAUX.length, 96); // COLIS-BLOQUE-RUPTURE-1202 : T38, code du routeur (décision 37) ; F9 : F9-TICKET-RETOUR-1202
     for (const c of CODES_NOUVEAUX) assert.ok(!Object.hasOwn(MODELES, c) && estCodeModele(c) && estCodeNouveau(c), c);
     assert.ok(!estCodeModele('T87') && !estCodeModele('T97') && !estCodeModele('T17'));
     assert.ok(estCodeModele('F9') && estCodeNouveau('F9')); // F9-TICKET-RETOUR-1202 : ticket du geste « retour »

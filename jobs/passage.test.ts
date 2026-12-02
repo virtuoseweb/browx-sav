@@ -1058,6 +1058,40 @@ describe('executerPassage', () => {
     assert.equal(b.d.entree?.commandes['#15400']?.colisRetourne, undefined);
   });
 
+  it('COLIS-BLOQUE-RUPTURE-1202 (décision 37) : question de disponibilité d\'un produit nommé, stock lu en rupture : T38 en ombre seule ; disponible, deux produits, panne, rejeu ou autre sujet : rien de nouveau', async () => {
+    const texte = 'Bonjour, le Sérum Fictif est-il en rupture de stock ? Merci';
+    const lu: SortieClassifieur = { ...suivi, intention: 'autre_sav', numero: null, passages: ['le Sérum Fictif est-il en rupture de stock'] };
+    const AUTH = { 'authentication-results': `mx.google.com; dmarc=pass (p=NONE) header.from=${CLIENTE.split('@')[1]}` }; // R13 a : expéditeur authentifié
+    const titres = [{ produitId: 7001, titre: 'Sérum Fictif' }, { produitId: 7002, titre: 'Baume Fictif' }];
+    const ligne = (disponible: number) => ({ titreProduit: 'Sérum Fictif', stock: { disponible, luLe: new Date(MAINTENANT.getTime() - 3_600_000) } });
+    const jouer = async (o: { texte?: string; disponible?: number; panne?: boolean; rejeu?: number; sansCrochets?: boolean } = {}) => {
+      const t = o.texte ?? texte;
+      const f = faux({ client: { id: 'client', messages: [msg({ id: 'c1', texte: t, entetes: AUTH })] } }, { classifier: () => ok({ ...lu, passages: [t.replace(/^Bonjour, | Merci$/g, '')] }) });
+      const demandes: number[] = [];
+      if (o.sansCrochets !== true) {
+        f.stockage.titresProduits = async () => titres;
+        f.stockage.stockDuProduit = async (id) => { demandes.push(id); if (o.panne === true) throw new Error('panne'); return [ligne(o.disponible ?? 0), ligne(o.disponible ?? -1)]; };
+      }
+      const bilan = await executerPassage(f.sources, f.stockage, parametres(f, o.rejeu === undefined ? {} : { rejeu: o.rejeu }));
+      return { d: f.enregistres[0]!.d, c: bilan.comptes, demandes };
+    };
+    const a = await jouer();
+    assert.deepEqual([a.d.sortie.route, a.d.sortie.codeMessage, a.d.sortie.motif, a.d.sortie.routeAujourdhui], ['modele_brow_x', 'T38', 'produit_en_rupture_lu', 'exception']);
+    assert.deepEqual([a.demandes, a.c.stock_produit_rupture, a.d.entree?.contexte.stockProduit], [[7001], 1, { etat: 'rupture', titre: 'Sérum Fictif' }]);
+    const dispo = await jouer({ disponible: 3 });
+    assert.deepEqual([dispo.d.sortie.codeMessage, dispo.c.stock_produit_disponible, dispo.d.entree?.contexte.stockProduit?.etat], [null, 1, 'disponible']);
+    const deux = await jouer({ texte: 'Bonjour, le Sérum Fictif et le Baume Fictif sont-ils en rupture de stock ? Merci' });
+    assert.deepEqual([deux.d.sortie.codeMessage, deux.demandes, deux.c.stock_produit_non_identifie, deux.d.entree?.contexte.stockProduit?.etat], [null, [], 1, 'inconnu']);
+    const panne = await jouer({ panne: true });
+    assert.deepEqual([panne.d.sortie.codeMessage, panne.c.stock_produit_lecture_en_echec, panne.d.entree?.contexte.stockProduit?.etat], [null, 1, 'inconnu']);
+    const autre = await jouer({ texte: 'Bonjour, quel est le temps de pose du Sérum Fictif ? Merci' });
+    assert.deepEqual([autre.demandes, autre.d.entree?.contexte.stockProduit], [[], undefined]);
+    const rejeu = await jouer({ rejeu: 3 });
+    assert.deepEqual([rejeu.demandes, rejeu.d.entree?.contexte.stockProduit], [[], undefined]);
+    const sans = await jouer({ sansCrochets: true });
+    assert.equal(sans.d.entree?.contexte.stockProduit, undefined);
+  });
+
   it('point d\'extension : apresDecision reçoit l\'entrée, la sortie, l\'id et les données lues ; aucun effet par défaut', async () => {
     const f = faux({ humain: fils.humain!, client: fils.client! });
     const vus: ContexteDecision[] = [];
@@ -1525,6 +1559,7 @@ describe('mode effectif par flux (phase 2) : plafond du passage, mode_<flux> en 
       T160: 'partenariat', T161: 'professionnel', T162: 'code_promo_fidelite', T163: 'code_promo_fidelite', T164: 'partenariat', T165: 'partenariat', // NEGO-1201 (2026-12-01)
       T170: 'facture', // FACTURE-1201 (2026-12-01)
       T180: 'flux_1', T181: 'flux_1', T182: 'flux_1', // MODELES-MANQUANTS-1202 (2026-12-02)
+      T38: 'question_produit', // COLIS-BLOQUE-RUPTURE-1202 (2026-12-02, décision 37)
     });
     // Interrupteur marche/arrêt : un flux coupé (diagnostic.fluxCoupe) est en ombre, quel que soit son mode (ni brouillon ni envoi).
     assert.equal(modeEffectif('envoi', { route: 'modele_brow_x', routeAujourdhui: 'exception', codeMessage: 'T6', diagnostic: { fluxCoupe: 'flux_4' } }, { ...OMBRE, flux_4: 'envoi' }), 'ombre');
@@ -3204,18 +3239,18 @@ describe('executerPassage : suivi lu chez le transporteur (SUIVI-COLIS-1202)', (
     colis: [{ transporteur: 'CPR_STD', numeroSuivi: suiviN, urlSuivi: url, dateExpedition: '2026-11-03', etat: null, codeEtat, lignes: null }],
   });
   const LIVRE: LectureColisPrive = { issue: 'lu', evenements: [{ etape: 'livre', le: '2026-11-09' }, { etape: 'en_livraison', le: '2026-11-09' }] };
-  async function jouer(o: { intention?: SortieClassifieur['intention']; lecture?: () => Promise<LectureColisPrive>; fils?: number; url?: string | null; codeEtat?: number | null; texte?: string } = {}) {
+  async function jouer(o: { intention?: SortieClassifieur['intention']; lecture?: () => Promise<LectureColisPrive>; fils?: number; url?: string | null; codeEtat?: number | null; texte?: string; envoi?: boolean; etatVuDepuis?: Date; intentionB?: SortieClassifieur['intention'] } = {}) {
     const nbFils = o.fils ?? 1;
     const fils: Record<string, FilGmail> = {};
     const numeros = Array.from({ length: nbFils }, (_, i) => String(15400 + i));
     for (const [i, num] of numeros.entries()) fils[`f${i}`] = { id: `f${i}`, messages: [msg({ id: `m${i}`, de: `cliente${i}@exemple.test`, entetes: { 'authentication-results': 'mx.google.com; dmarc=pass (p=NONE) header.from=exemple.test' }, texte: o.texte?.replace('NUM', num) ?? `Bonjour, où en est ma commande ${num} ? Merci` })] };
     const f = faux(fils);
-    const classer = async (e: { texte: string }) => {
+    const classer = (intention: SortieClassifieur['intention']) => async (e: { texte: string }) => {
       const num = /\d{5}/.exec(e.texte)![0];
-      return ok({ ...suivi, intention: o.intention ?? 'suivi_colis', numero: num, passages: [/où se trouve mon colis/.test(e.texte) ? 'où se trouve mon colis' : `ma commande ${num}`] });
+      return ok({ ...suivi, intention, numero: num, passages: [/où se trouve mon colis/.test(e.texte) ? 'où se trouve mon colis' : `ma commande ${num}`] });
     };
-    f.sources.classifierA = classer;
-    f.sources.classifierB = classer;
+    f.sources.classifierA = classer(o.intention ?? 'suivi_colis');
+    f.sources.classifierB = classer(o.intentionB ?? o.intention ?? 'suivi_colis');
     f.sources.lireExpeditions = async () => numeros.map((n) => exp(`#${n}`, `AB${n}00`, o.url === undefined ? LIEN(`AB${n}00`) : o.url, o.codeEtat === undefined ? 90 : o.codeEtat));
     f.sources.commandeParNom = async (nom) => ({ ...commande, numero: nom, email: `cliente${Number(nom.slice(1)) - 15400}@exemple.test` });
     f.sources.commandesDuClient = async () => [];
@@ -3226,11 +3261,24 @@ describe('executerPassage : suivi lu chez le transporteur (SUIVI-COLIS-1202)', (
       liens.push(lien);
       return o.lecture === undefined ? LIVRE : o.lecture();
     };
-    const bilan = await executerPassage(f.sources, f.stockage, parametres(f));
+    // COLIS-BLOQUE-RUPTURE-1202 : état vu inchangé depuis `etatVuDepuis` par nos passages (vraie fusion des observations), immobilité datée.
+    const depuis = o.etatVuDepuis;
+    if (depuis !== undefined) {
+      f.stockage.observer = async (vues, instant) => new Map<string, PaireObservation>(vues.map((v) => {
+        const ancienne = fusionnerObservation(null, v, depuis);
+        return [v.commande, { ancienne, nouvelle: fusionnerObservation(ancienne, v, instant) }];
+      }));
+    }
+    // COLIS-BLOQUE-RUPTURE-1202 : réglages au plus haut (envoi partout) pour lire le mode effectif reçu par jobs/actions.ts (apresDecision).
+    const modes: ContexteDecision['mode'][] = [];
+    const reglages = o.envoi === true
+      ? { mode: 'envoi' as const, modesFlux: { flux_1: 'envoi', flux_2: 'envoi', flux_3: 'envoi', flux_4: 'envoi' } as const, apresDecision: async (c: ContexteDecision) => { modes.push(c.mode); } }
+      : {};
+    const bilan = await executerPassage(f.sources, f.stockage, parametres(f, reglages));
     const suivis = f.enregistres.map((e) => Object.values(e.d.entree?.commandes ?? {})[0]?.suiviTransporteur);
     const comptes = Object.fromEntries(Object.entries(bilan.comptes).filter(([k]) => k.startsWith('suivi_transporteur_')));
     const sorties = f.enregistres.map((e) => `${e.d.sortie.route}/${e.d.sortie.routeAujourdhui}:${e.d.sortie.codeMessage ?? '-'}:${e.d.sortie.motif}`);
-    return { bilan, lus, liens, suivis, comptes, f, sorties };
+    return { bilan, lus, liens, suivis, comptes, f, sorties, modes };
   }
 
   it('suivi de colis, lien Colis Privé : une lecture, le fait posé sur la commande vue par le routeur, compteur lu', async () => {
@@ -3292,6 +3340,25 @@ describe('executerPassage : suivi lu chez le transporteur (SUIVI-COLIS-1202)', (
     const transit = await jouer({ texte, lecture: async () => ({ issue: 'lu', evenements: [{ etape: 'en_transit', le: '2026-11-09' }] }) });
     assert.deepEqual(transit.sorties, ['exception/exception:-:suivi_transporteur_contredit']);
   });
+  // COLIS-BLOQUE-RUPTURE-1202 (décision 27) : réglages au plus haut, la ligne C du suivi lu reste en ombre seule : mode effectif brouillon au plus, donc aucun
+  // ticket F1 (jobs/actions.ts n'ouvre un ticket qu'en mode envoi).
+  it('COLIS-BLOQUE-RUPTURE-1202 : état 60, page lue « en transit » depuis 3 JO : F1 puis T2 enregistrés, jamais en envoi même tout réglé en envoi', async () => {
+    const r = await jouer({ codeEtat: 60, envoi: true, etatVuDepuis: new Date('2026-11-04T10:00:00Z'), lecture: async () => ({ issue: 'lu', evenements: [{ etape: 'en_transit', le: '2026-11-05' }] }) });
+    assert.deepEqual(r.sorties, ['flux_1_C/exception:T2:colis_immobile_suivi_lu']);
+    assert.deepEqual(r.f.enregistres[0]!.d.sortie.actions, ['F1']);
+    assert.equal(r.modes.length, 1);
+    assert.notEqual(r.modes[0], 'envoi');
+  });
+
+  // COLIS-BLOQUE-RUPTURE-1202 : livré non reçu (A) contre une autre lecture (B), non-réception écrite, Futurlog à 60, page lue « livré » le 9 : T7 en ombre seule.
+  it('COLIS-BLOQUE-RUPTURE-1202 : divergence livré non reçu départagée par la page lue « livré » : T7 enregistrée, jamais en envoi', async () => {
+    const texte = 'Bonjour, je n\'ai jamais reçu ma commande NUM, que se passe-t-il ? Merci';
+    const r = await jouer({ codeEtat: 60, envoi: true, intention: 'livre_non_recu', intentionB: 'autre_sav', texte });
+    assert.deepEqual(r.sorties, ['flux_4/exception:T7:livre_non_recu_suivi_lu']);
+    assert.equal(r.modes.length, 1);
+    assert.notEqual(r.modes[0], 'envoi');
+  });
+
   it('porte et n° de suivi : intentions de suivi ou réclamation ouverte seulement ; un seul colis Colis Privé de forme stricte', () => {
     assert.equal(suiviTransporteurUtile(['suivi_colis', null], false), true);
     assert.equal(suiviTransporteurUtile([null, 'point_relais'], false), true);

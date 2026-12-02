@@ -22,6 +22,7 @@ import { filtrerGabarit, normaliserPourFiltre, SALUTATION, SIGNATURE_CODE } from
 import type { RegleFiltre } from './filtre-texte-ia.ts';
 import { lire, litigeLu, vetosFaq } from './route/lexiques.ts';
 import { porteUnMarqueur } from './a-personnaliser.ts';
+import { produitsNommes } from './produits-nommes.ts';
 import { EMPREINTES_SANTE_ACTIVES, sujetSanteLu } from './connaissance-sante.ts';
 import type { PrudenceSante } from './connaissance-sante.ts';
 import { paiementConteste } from './exclusions-dures.ts';
@@ -141,17 +142,8 @@ export function sujetReserveEquipe(texte: string): 'sante' | 'litige' | null {
 
 // --- 5.1 Sélection : produits nommés ---
 
-// Produits dont tous les mots significatifs du titre, pliés, figurent dans le texte plié ; le plus long l'emporte ; trois au plus.
-export function produitsNommes(texte: string, titres: readonly { produitId: number; titre: string }[]): number[] {
-  const mots = new Set(plier(texte.normalize('NFKC')).match(/[\p{L}\p{N}]+/gu) ?? []);
-  return titres
-    .map((t) => ({ id: t.produitId, sig: motsPlies(t.titre, 50) }))
-    .filter((t) => t.sig.length > 0 && t.sig.every((m) => mots.has(m)))
-    .sort((a, b) => b.sig.length - a.sig.length || a.id - b.id)
-    .map((t) => t.id)
-    .filter((id, i, l) => l.indexOf(id) === i)
-    .slice(0, 3);
-}
+// Identification sortie dans core/produits-nommes.ts (COLIS-BLOQUE-RUPTURE-1202 : le passage lit la même, sans importer ce module) ; ré-exportée ici.
+export { produitsNommes };
 
 // --- 5.2 Rédaction et gardes ---
 

@@ -589,12 +589,12 @@ export const MOTIFS_RESERVES_ADMIN: readonly string[] = [
   'e_mail_a_numero_absent', 'numero_absent', 'numero_expediteur_non_verifie', 'code_transporteur_inconnu', 'commande_deja_traitee', 'commande_annulee',
   'reference_temporelle_non_verifiee', 'reference_temporelle_incompatible', 'pas_la_plus_recente', 'commande_concurrente_plausible',
   'identite_non_confirmee', 'ecart_parcel_lines_autre_intention', 'suivi_90_ambigu',
-  'trente_non_colise_sans_ligne', 'colisee_en_attente', 'commande_en_preparation', 'colis_en_acheminement', 'colis_au_point_relais', 'colis_indique_livre', 'colis_livre_date_lue', 'colis_au_point_relais_lu', 'colis_en_route_lu', 'ambassadrice_programme_complet', 'revendeur_prix_professionnels', 'code_premiere_commande', 'geste_commercial_refuse', 'formateur_trois_questions', 'negociation_position_inchangee', 'colis_immobile_reclamation', 'preuve_transporteur_absente',
+  'trente_non_colise_sans_ligne', 'colisee_en_attente', 'commande_en_preparation', 'colis_en_acheminement', 'colis_au_point_relais', 'colis_indique_livre', 'colis_livre_date_lue', 'colis_au_point_relais_lu', 'colis_en_route_lu', 'ambassadrice_programme_complet', 'revendeur_prix_professionnels', 'code_premiere_commande', 'geste_commercial_refuse', 'formateur_trois_questions', 'negociation_position_inchangee', 'colis_immobile_reclamation', 'colis_immobile_suivi_lu', 'preuve_transporteur_absente',
   'historique_colisage_insuffisant', 'historique_insuffisant', 'mouvement_recent_cas_b', 'etat_sans_ligne', 'intention_sans_ligne',
   'parcel_lines_inconnues', 't1_report_jour_non_ouvre', 'retractation_retour',
   'retractation_commande_1_annulation', 'retractation_hors_etat_90', 'aucune_preuve_de_retour', 'retour_ou_remboursement_existant',
   'erreur_preparation_justificatifs', 'article_manquant_renvoi', 'erreur_preparation_hors_90', 'colis_multiples_c8', 'commande_incomplete_r10', 'article_hors_commande',
-  'lignes_non_lues', 'livre_non_recu_verifications', 'livre_non_recu_mondial_relay', 'attestation_dpd_incomplete', 'livre_non_recu_remboursement_demande',
+  'lignes_non_lues', 'livre_non_recu_verifications', 'livre_non_recu_suivi_lu', 'livre_non_recu_mondial_relay', 'attestation_dpd_incomplete', 'livre_non_recu_remboursement_demande',
   'a_verifier_colis_multiples_ou_code_inconnu', 'autre_commande_probable', 'etat_en_retard_possible', 'point_relais_ou_annulee', 'seconde_demande',
   'signal_defaut', 'signal_sante', 'signal_colis_recu_sans_contenu', 'signal_evenement_transporteur', 'signal_retour_deja_poste',
   'signal_parcours_deja_tente', 'signal_verifications_deja_faites', 'signal_autre_commande', 'veto_autoErreur', 'veto_envoiErrone', 'veto_defaut',
@@ -607,7 +607,7 @@ export const MOTIFS_RESERVES_ADMIN: readonly string[] = [
   'livraison_zone_oui', 'livraison_zone_et_iles', 'formation_commande_introuvable', 'orientation_formation', 'faq_usage_video',
   'douane_a_charge_destinataire', 'point_relais_non_modifiable', 'demarchage_sans_reponse', 'distribution_gammes', 'distribution_infos', 'partenariat_infos',
   // Flux manquants, lot du 2026-11-23.
-  'guide_numerique', 'appel_telephonique_refuse', 'livraison_frais_et_delai', 'facture_espace_client', 'facture_informations_demandees', 'facture_a_refaire', 'facture_tva_a_ajouter', 'annulation_trop_tard_retour', 'colis_non_retire_revenu', 'erreur_enseigne', 'professionnel_prix_du_site',
+  'guide_numerique', 'appel_telephonique_refuse', 'livraison_frais_et_delai', 'facture_espace_client', 'facture_informations_demandees', 'facture_a_refaire', 'facture_tva_a_ajouter', 'annulation_trop_tard_retour', 'colis_non_retire_revenu', 'erreur_enseigne', 'produit_en_rupture_lu', 'professionnel_prix_du_site',
   'partenariat_programme_complet', 'partenariat_message_transmis', 'formation_produits_separes', 'code_promo_refuse', 'code_promo_demande', 'frais_retour_par_zone',
   // Questions produit (2026-11-23).
   'question_produit_protocole', 'question_produit_temps_de_pose', 'question_produit_resultat_decevant', 'question_produit_choix_gamme', 'question_produit_composition',
@@ -921,6 +921,8 @@ export const MODELE_EQUIPE: Readonly<Record<string, string>> = {
   T170: 'Facture : n° de TVA ajouté à la commande',
   // MODELES-MANQUANTS-1202 (2026-12-02) : ombre seule (noms du catalogue, core/catalogue-modeles.ts).
   T180: 'Annulation trop tardive : retour demandé, remboursement à réception', T181: 'Colis non retiré revenu : réexpédition au choix', T182: 'Numéro d’une autre enseigne',
+  // COLIS-BLOQUE-RUPTURE-1202 (2026-12-02) : rupture de stock lue, ombre seule (nom du catalogue, core/catalogue-modeles.ts).
+  T38: 'Produit en rupture de stock',
   // Lot V6 : la réponse tirée de la base (code d'envoi BASE, jamais un modèle de la page /modeles : NOM_MODELE ne parcourt que MODELES) est nommée dans le rapport, le journal et les écrans.
   BASE: 'Réponse tirée de la base',
 };

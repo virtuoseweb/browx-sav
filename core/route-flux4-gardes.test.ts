@@ -42,13 +42,15 @@ describe('T6 : signaux qui ne bloquent que T7', () => {
   it('avec un n° retenu (chemin de T7) : « vérifications déjà faites » bloque toujours ; « événement du transporteur » seulement si le lexique le confirme', () => {
     // Scénarios de route flux_4 avec modèle T7 : la sortie de référence ; un signal de T7 posé par A et B mène à l'équipe.
     const reference = lire<{ scenarios: { id: string; sortie: { route: string; codeMessage: string | null } }[] }>('sorties-reference.json');
+    // r249 (COLIS-BLOQUE-RUPTURE-1202) : T7 dont la livraison est lue chez le transporteur, motif propre livre_non_recu_suivi_lu.
+    const motifT7 = new Map(reference.scenarios.map((x) => [x.id, (x.sortie as { motif?: string }).motif]));
     const t7 = reference.scenarios.filter((x) => x.sortie.route === 'flux_4' && x.sortie.codeMessage === 'T7' && (x.sortie as { motif?: string }).motif !== 'fusion_deux_demandes').map((x) => x.id);
     assert.ok(t7.length > 0);
     for (const id of t7) {
       assert.equal(decider(id, { signaux: ['verifications_deja_faites'] }, { signaux: ['verifications_deja_faites'] }), 'exception/-/signal_verifications_deja_faites', id);
       // Signal des seuls modèles (« indiquée livrée par Mondial Relay ») : ignoré, compté (2026-12-01).
       for (const [a, b] of [[['evenement_transporteur'], ['evenement_transporteur']], [['evenement_transporteur'], []], [[], ['evenement_transporteur']]]) {
-        assert.equal(decider(id, { signaux: a }, { signaux: b }), 'flux_4/T7/livre_non_recu_verifications', `${id} ${a}/${b}`);
+        assert.equal(decider(id, { signaux: a }, { signaux: b }), `flux_4/T7/${motifT7.get(id)}`, `${id} ${a}/${b}`);
       }
     }
   });
@@ -87,7 +89,7 @@ describe('T7 : remboursement demandé (suit la procédure)', () => {
   });
   it('sans demande de remboursement, T7 part comme avant', () => {
     const reference = lire<{ scenarios: { id: string; sortie: { route: string; codeMessage: string | null } }[] }>('sorties-reference.json');
-    for (const x of reference.scenarios.filter((s) => s.sortie.codeMessage === 'T7' && (s.sortie as { motif?: string }).motif !== 'fusion_deux_demandes')) assert.equal(decider(x.id), 'flux_4/T7/livre_non_recu_verifications', x.id);
+    for (const x of reference.scenarios.filter((s) => s.sortie.codeMessage === 'T7' && (s.sortie as { motif?: string }).motif !== 'fusion_deux_demandes')) assert.equal(decider(x.id), `flux_4/T7/${(x.sortie as { motif?: string }).motif === 'livre_non_recu_suivi_lu' ? 'livre_non_recu_suivi_lu' : 'livre_non_recu_verifications'}`, x.id);
   });
 });
 

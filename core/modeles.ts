@@ -267,6 +267,9 @@ export interface VariablesMessage {
   // T150 (SUIVI-COLIS-1202) : date de livraison PASSÉE lue chez le transporteur, JJ/MM/AAAA (core/suivi-transporteur.ts dateLivraisonCitable : jamais une
   // date à venir, jamais estimatedDeliveryAt, que Shopify n'est même pas prié de rendre). Absente : le texte d'avant, sans date.
   livre_le?: string | null;
+  // T38 (COLIS-BLOQUE-RUPTURE-1202) : titre Shopify du produit en rupture, lu par le code (core/stock-produit.ts), jamais tiré du message ni fourni par l'IA.
+  // Absent : variable_manquante, aucun texte.
+  nom_produit?: string | null;
 }
 
 export function rendreMessage(code: CodeMessage, v: VariablesMessage, dossier: URL = DOSSIER_MODELES): Rendu {
@@ -282,6 +285,7 @@ function rendreMessageInterne(code: CodeMessage, md: string, v: VariablesMessage
   const fichier = fichierMessage(code);
   let gabarit = blocUnique(md, fichier);
   const vars: Variables = { prenom: v.prenom, numero_commande: v.numero_commande, lien_portail: LIEN_PORTAIL, lien_suivi: v.lien_suivi };
+  if (code === 'T38') vars.nom_produit = v.nom_produit; // COLIS-BLOQUE-RUPTURE-1202
   if (code === 'T66') {
     // {interlocuteurs} : type du ticket ouvert, porté par la variante du routeur (F1, F2 ou F3), liste fermée du gabarit. Toute autre variante lève
     // à l'envoi ; l'aperçu sans variante montre celle de F1.
@@ -416,6 +420,7 @@ const VARIABLES_PERMISES_ENVOYABLES: Record<CodeMessage | CodeTicket, readonly s
   T160: ['prenom'], T161: ['prenom'], T162: ['prenom'], T163: ['prenom'], T164: ['prenom'], T165: ['prenom'], // NEGO-1201
   T170: ['prenom', 'numero_commande'], // FACTURE-1201
   T180: ['prenom', 'numero_commande'], T181: ['prenom', 'numero_commande'], T182: ['prenom'], // MODELES-MANQUANTS-1202
+  T38: ['prenom', 'nom_produit'], // COLIS-BLOQUE-RUPTURE-1202 : nom_produit = titre Shopify du fait « stock du produit », jamais du message
   F1: ['order_number', 'tracking_number'],
   F2: ['numero_commande', 'sku', 'quantite', 'produit_et_quantite_commandes', 'produit_et_quantite_recus', 'message_client'],
   F3: ['numero_commande', 'numero_suivi', 'transporteur', 'date_livraison', 'signature_livraison'],
@@ -433,6 +438,7 @@ export const VARIABLES_PERMISES: Record<CodeModele, readonly string[]> = {
 export const EXEMPLE_MESSAGE: Required<VariablesMessage> = {
   prenom: 'Camille', numero_commande: '#10001', variante: null, transporteur: 'CPR_EXEMPLE', colis: 1,
   lien_suivi: 'https://www.chronopost.fr/tracking-no-cms/suivi-page?listeNumerosLT=EXEMPLE0001', livre_le: '03/11/2026',
+  nom_produit: 'Produit fictif',
 };
 export const EXEMPLE_TICKET: Variables = {
   numero_commande: '#10001', numero_suivi: 'SUIVI-EXEMPLE', transporteur: 'GLS_EXEMPLE', date_livraison: '2026-11-03',

@@ -104,7 +104,12 @@ import type { BilanPassage, Db, DecisionEntree, EnvoiLu, EnvoisDuFil, EtatDuFil,
 import { MOTIFS_EQUIPE } from '../store/categories.ts';
 import { conversationDuFil, enregistrerEtRattacher } from '../store/dossiers.ts';
 import type { ContexteRattachement } from '../store/dossiers.ts';
-import { retoursDesCommandes } from '../store/logistique.ts';
+import { retoursDesCommandes, stockDuProduit } from '../store/logistique.ts';
+import { titresProduits } from '../store/connaissance.ts';
+import { produitsNommes } from '../core/produits-nommes.ts';
+import { etatStockProduit, INCONNU, produitUnique } from '../core/stock-produit.ts';
+import type { LigneStockProduit, StockProduit } from '../core/stock-produit.ts';
+import { motsDeReprise } from '../core/route/lexiques.ts';
 import type { RetourDeCommande } from '../store/logistique.ts';
 import { NOMS_MAX_PAR_PASSAGE, identifierClient, pistesDesFaits } from './identite.ts';
 import type { IdentiteClient, SourcesIdentite } from './identite.ts';
@@ -404,6 +409,10 @@ export interface Stockage {
   // MODELES-MANQUANTS-1202 (point 2, décision 29) : retours Futurlog relevés (store/logistique.ts retoursDesCommandes, table retours_futurlog), lus pour poser
   // CommandeLue.colisRetourne. Jamais en rejeu (le relevé est celui d'aujourd'hui). Optionnel : un faux stockage sans lui ne pose rien (routeur d'avant).
   retoursDesCommandes?(numeros: readonly string[]): Promise<Map<string, RetourDeCommande[]>>;
+  // COLIS-BLOQUE-RUPTURE-1202 (décision 37) : titres des fiches produit de la base de connaissance (store/connaissance.ts titresProduits) et stock d'un produit
+  // (store/logistique.ts stockDuProduit), lus pour poser Contexte.stockProduit d'une question de disponibilité. Jamais en rejeu. Optionnels : absents, rien n'est posé.
+  titresProduits?(): Promise<{ produitId: number; titre: string }[]>;
+  stockDuProduit?(produitId: number): Promise<LigneStockProduit[]>;
   // id de la décision ; écrit l'état du fil, remet ses échecs à 0 et rattache la décision à un dossier (store/dossiers.ts), le tout dans une
   // transaction ; sauf etat null (rejeu : ni état du fil ni dossier)
   enregistrer(d: DecisionEntree, etat: EtatFil | null, rattachement: ContexteRattachement): Promise<number>;
@@ -1353,6 +1362,30 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
     return sortie;
   }
 
+  // COLIS-BLOQUE-RUPTURE-1202 (décision 37 ; décision 42 : une question simple ne relit que ce qui lui sert) : fait « stock du produit » posé au contexte pour
+  // une question de disponibilité seulement (sujet `sujet_disponibilite` lu dans le message, A ou B autre_sav), jamais en rejeu (le stock est celui
+  // d'aujourd'hui). Produit identifié comme par la base de connaissance (produitsNommes sur les titres des fiches) : exactement un, sinon inconnu.
+  // Une panne ne pose que `inconnu` et un compteur, jamais un échec du passage. Compteurs `stock_produit_<etat>`.
+  let titresDuPassage: { produitId: number; titre: string }[] | null = null;
+  async function avecStockProduit(A: SortieClassifieur | null, B: SortieClassifieur | null, e: Entree): Promise<Entree> {
+    if (rejeu !== null || stockage.titresProduits === undefined || stockage.stockDuProduit === undefined) return e;
+    if (A?.intention !== 'autre_sav' && B?.intention !== 'autre_sav') return e;
+    const texte = [e.objet, ...e.messages.map((m) => m.texte)].join('\n');
+    if (!motsDeReprise(texte).includes('sujet_disponibilite')) return e;
+    let fait: StockProduit;
+    try {
+      titresDuPassage ??= await stockage.titresProduits();
+      const produit = produitUnique(produitsNommes(texte, titresDuPassage));
+      fait = produit === null ? INCONNU : etatStockProduit(await stockage.stockDuProduit(produit), maintenant);
+      if (produit === null) compter('stock_produit_non_identifie');
+    } catch {
+      compter('stock_produit_lecture_en_echec');
+      fait = INCONNU;
+    }
+    compter(`stock_produit_${fait.etat}`);
+    return { ...e, contexte: { ...e.contexte, stockProduit: fait } };
+  }
+
   // Les doublons après leur élu (stable pour le reste) : le dossier de l'élu existe quand ils le rejoignent.
   const ordre = [...prepares.filter((x) => !(x.type === 'classe' && elus.has(x.f.filId))), ...prepares.filter((x) => x.type === 'classe' && elus.has(x.f.filId))];
   for (const x of ordre) {
@@ -1396,6 +1429,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
         ...(x.lectureSuite === undefined ? {} : { lectureSuite: x.lectureSuite }),
       }));
       if (x.pieces !== undefined) entree = { ...entree, pieces: x.pieces }; // G4 : codes lus à la préparation, jamais relus
+      entree = await avecStockProduit(x.A, x.B, entree); // COLIS-BLOQUE-RUPTURE-1202
       // Moteur (lot 3, tranche 2) : interrupteur et budget lus au routage final seulement ; absent, l'entrée d'avant (aucune clé posée).
       // Budget épuisé ici : l'ombre s'arrête avant (jobs/ombre-humain.ts) ; si cela arrivait, compté, jamais silencieux.
       if (p.moteur !== undefined && sources.choisirModele !== undefined) {
@@ -1938,6 +1972,8 @@ export function stockageReel(db: Db): Stockage {
     conversationDuFil: (filId) => conversationDuFil(db, filId, new Date()),
     reclamationsOuvertes: (commandes) => reclamationsOuvertes(db, commandes),
     retoursDesCommandes: (numeros) => retoursDesCommandes(db, numeros),
+    titresProduits: () => titresProduits(db),
+    stockDuProduit: (produitId) => stockDuProduit(db, produitId),
     nosEnvoisDuFil: (filId) => nosEnvoisDuFil(db, filId),
     ecrireDernierAuteur: (filId, auteur, le) => ecrireDernierAuteur(db, filId, auteur, le),
     exceptionRebond: (d) => ecrireExceptionRebond(db, d),

@@ -293,6 +293,29 @@ describe('T150 datée : la date de livraison lue chez le transporteur arrive au 
   });
 });
 
+// COLIS-BLOQUE-RUPTURE-1202 (décision 37) : {nom_produit} de T38 tiré du seul fait « stock du produit » en rupture (titre Shopify), jamais du message.
+describe('T38 : le titre du produit lu en rupture arrive au texte rendu', () => {
+  const t38 = sortie({ route: 'modele_brow_x', routeAujourdhui: 'exception', codeMessage: 'T38', motif: 'produit_en_rupture_lu', modele: 'client-produit-indisponible' });
+  async function rendu(stockProduit: unknown) {
+    const f = faux();
+    const entree = { contexte: { maintenant: '2026-11-10T10:00:00Z', ...(stockProduit === undefined ? {} : { stockProduit }) } } as unknown as Entree;
+    await creerApresDecision({ depot: f.depot, outils: f.outils })(contexte({ sortie: t38, entree }));
+    return f;
+  }
+  it('rupture lue : le titre dans le brouillon', async () => {
+    const f = await rendu({ etat: 'rupture', titre: 'Sérum Fictif' });
+    assert.equal(f.demandes.length, 1, JSON.stringify(f.lignes));
+    assert.match(f.demandes[0]!.texte, /Sérum Fictif/);
+  });
+  it('fait absent ou non en rupture : aucun titre inventé', async () => {
+    for (const s of [undefined, { etat: 'disponible', titre: 'Sérum Fictif' }]) {
+      const f = await rendu(s);
+      // Variable absente : variable_manquante (core/modeles.ts), aucun brouillon ; jamais « null », « undefined » ni le marqueur dans un texte.
+      assert.equal(f.demandes.length, 0, JSON.stringify(s));
+    }
+  });
+});
+
 describe('tickets simulés', () => {
   it('F3 d\'un dossier validé : n° du dossier, pièces de l\'unité comptées, modèle null tant que date et signature manquent', async () => {
     const f = faux();

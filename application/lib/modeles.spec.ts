@@ -49,7 +49,7 @@ describe('lot U7 : texte des réponses types pour l\'équipe', () => {
   it('tous les messages du routeur (T1 à T13, T15, T16, T18 à T22, T66, T150) : découpe, segments et recollage rendent le fichier à l\'identique ; le corps est celui que rend le moteur', () => {
     // Source unique : tout code que le routeur peut émettre est un code d'équipe (lisible et corrigeable), et rien d'autre.
     assert.deepEqual([...CODES_EQUIPE], Object.keys(MODELES));
-    assert.equal(CODES_EQUIPE.length, 32); // MODELES-MANQUANTS-1202 (2026-12-02) : T180 à T182
+    assert.equal(CODES_EQUIPE.length, 33); // COLIS-BLOQUE-RUPTURE-1202 (2026-12-02) : T38 ; MODELES-MANQUANTS-1202 (2026-12-02) : T180 à T182
     for (const c of ['T10', 'T11', 'T12', 'T13', 'T15', 'T16', 'T18', 'T19', 'T20', 'T21', 'T22', 'T66', 'T150', 'T160', 'T161', 'T162', 'T163', 'T164', 'T165', 'T170']) assert.ok(estCodeEquipe(c) && estCodeModele(c), c);
     // Chaque variable proposée à l'équipe a son libellé en mots (jamais le nom brut).
     for (const c of CODES_EQUIPE) for (const v of VARIABLES_PERMISES[c]) assert.notEqual(libelleVariable(v), v.replace(/_/g, ' '), `${c} ${v}`);
@@ -64,7 +64,7 @@ describe('lot U7 : texte des réponses types pour l\'équipe', () => {
       assert.equal(signesTapes(segmentsDe(d.corps)), false, c);
       // Le corps découpé est le gabarit du moteur : le remplir à la main donne le rendu d'exemple.
       const rendu = rendreExemple(c, md).corps;
-      const vars: Record<string, string> = { prenom: EXEMPLE_MESSAGE.prenom!, numero_commande: EXEMPLE_MESSAGE.numero_commande!, lien_portail: LIEN_PORTAIL, lien_suivi: EXEMPLE_MESSAGE.lien_suivi!, interlocuteurs: INTERLOCUTEURS_T66.F1! };
+      const vars: Record<string, string> = { prenom: EXEMPLE_MESSAGE.prenom!, numero_commande: EXEMPLE_MESSAGE.numero_commande!, lien_portail: LIEN_PORTAIL, lien_suivi: EXEMPLE_MESSAGE.lien_suivi!, interlocuteurs: INTERLOCUTEURS_T66.F1!, nom_produit: EXEMPLE_MESSAGE.nom_produit! }; // nom_produit : T38 (COLIS-BLOQUE-RUPTURE-1202)
       assert.equal(d.corps.replace(/\{([a-z_]+)\}/g, (_m, n: string) => vars[n]!), rendu, c);
     }
   });

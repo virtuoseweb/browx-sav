@@ -10,9 +10,10 @@ import type { StockFuturlog } from '../connectors/futurlog-stocks.ts';
 import { ouvrir } from './db.ts';
 import type { Base } from './db.ts';
 import {
-  garderRetours, ligneRetour, ligneStock, remplacerStocks, requeteGarderRetours, requeteRetours, requeteRetoursDesCommandes, retoursDesCommandes, retoursGardes, retoursUniques,
-  stocksGardes,
+  garderRetours, ligneRetour, ligneStock, remplacerStocks, remplacerVariantes, requeteGarderRetours, requeteRetours, requeteRetoursDesCommandes, retoursDesCommandes, retoursGardes,
+  retoursUniques, stockDuProduit, stocksGardes,
 } from './logistique.ts';
+import { etatStockProduit } from '../core/stock-produit.ts';
 
 const BRUTE = process.env.SAV_TEST_DATABASE_URL;
 const URL_BASE = BRUTE && /^postgres(ql)?:\/\/[^/]*@(localhost|127\.0\.0\.1)(:\d+)?\//.test(BRUTE) ? BRUTE : undefined;
@@ -114,5 +115,27 @@ describe('retours et stocks sur Postgres', { skip: URL_BASE ? false : 'SAV_TEST_
     const s = await stocksGardes(base.db);
     assert.deepEqual(s.lignes.map((l) => l.code), ['B', 'C']);
     assert.equal(s.luLe!.toISOString(), '2026-12-02T10:00:00.000Z');
+  });
+
+  // COLIS-BLOQUE-RUPTURE-1202 (décision 37) : stock d'un produit, variantes Shopify du produit croisées par SKU normalisé avec le dernier relevé Futurlog.
+  it('stock du produit : variantes du seul produit, SKU relié normalisé, variante sans stock non reliée, code en double illisible ; puis rupture ou disponible', async () => {
+    const T = new Date('2026-12-05T10:00:00Z');
+    await remplacerVariantes(base.db, [
+      { varianteId: 1, sku: 'PK-1', titreVariante: null, produitId: 9001, titreProduit: 'Produit fictif', statut: 'ACTIVE' },
+      { varianteId: 2, sku: 'pk-2', titreVariante: 'Grand', produitId: 9001, titreProduit: 'Produit fictif', statut: 'ACTIVE' },
+      { varianteId: 3, sku: 'PK-3', titreVariante: 'Petit', produitId: 9001, titreProduit: 'Produit fictif', statut: 'ACTIVE' },
+      { varianteId: 4, sku: 'AUTRE-1', titreVariante: null, produitId: 9002, titreProduit: 'Autre produit', statut: 'ACTIVE' },
+    ], T);
+    await remplacerStocks(base.db, [stock('pk-1 ', 0), stock('PK-2', -1), stock('AUTRE-1', 9)], T);
+    const lignes = await stockDuProduit(base.db, 9001);
+    assert.deepEqual(lignes.map((l) => [l.titreProduit, l.stock?.disponible ?? 'non reliée']), [['Produit fictif', 0], ['Produit fictif', -1], ['Produit fictif', 'non reliée']]);
+    assert.deepEqual(etatStockProduit(lignes, new Date('2026-12-05T12:00:00Z')), { etat: 'rupture', titre: 'Produit fictif' });
+    assert.equal(etatStockProduit(lignes, new Date('2026-12-06T10:00:01Z')).etat, 'inconnu', 'relevé de plus de 24 h');
+    assert.equal(etatStockProduit(await stockDuProduit(base.db, 9002), new Date('2026-12-05T12:00:00Z')).etat, 'disponible');
+    assert.deepEqual(await stockDuProduit(base.db, 9999), []);
+    await remplacerStocks(base.db, [stock('PK-1', 4), stock('pk-1', 0), stock('PK-2', 0)], T);
+    const doubles = await stockDuProduit(base.db, 9001);
+    assert.deepEqual(doubles.map((l) => (l.stock === null ? 'non reliée' : l.stock.disponible)), [null, 0, 'non reliée'], 'deux codes pour un SKU : illisible');
+    assert.equal(etatStockProduit(doubles, new Date('2026-12-05T12:00:00Z')).etat, 'inconnu');
   });
 });

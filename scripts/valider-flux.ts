@@ -210,6 +210,8 @@ export function construireEntree(sc: Scenario, A: SortieClassifieur | null, B: S
   const mode = prendre<string>('mode');
   const modeEnvoi = prendre<string>('modeEnvoi');
   const futurlogReponse = prendre<string>('futurlogReponse');
+  // COLIS-BLOQUE-RUPTURE-1202 : fait « stock du produit » posé par le passage ; même décor que core/route.test.ts (prendre ne rend une clé qu'une fois).
+  const stockProduit = prendre<Entree['contexte']['stockProduit']>('stockProduit');
   const contexte: Entree['contexte'] = {
     maintenant,
     mode: modeBrouillon === 'b' || mode === 'b' || modeEnvoi === 'b' ? 'b' : 'a',
@@ -222,6 +224,7 @@ export function construireEntree(sc: Scenario, A: SortieClassifieur | null, B: S
     ticketF1Ouvert: prendre<boolean>('ticketOuvert') ?? false,
     // Étape suite à ses défauts (fusion de deux demandes, point 21 du 2026-12-01) : même décor que core/route.test.ts.
     ...(prendre<boolean>('suiteFusion') === true ? { suite: { envoi: 'ombre' as const, toursMax: 6, leveeMoteur: true, leveeRedaction: true, fusion: true } } : {}),
+    ...(stockProduit === undefined ? {} : { stockProduit }),
   };
 
   const filsConcurrents = prendre<number>('filsConcurrents') ?? 0;

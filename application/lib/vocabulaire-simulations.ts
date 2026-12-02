@@ -155,6 +155,8 @@ export const TYPES_SANS_ATTENDU: Readonly<Record<string, string>> = { T66: 'Réc
   T170: 'Facture : n° de TVA ajouté à la commande',
   // MODELES-MANQUANTS-1202 (2026-12-02) : même cas que T150.
   T180: 'Annulation trop tardive : retour demandé, remboursement à réception', T181: 'Colis non retiré revenu : réexpédition au choix', T182: 'Numéro d’une autre enseigne',
+  // COLIS-BLOQUE-RUPTURE-1202 (2026-12-02) : même cas que T150.
+  T38: 'Produit en rupture de stock',
 };
 export const libelleReponse = (code: string): string | null => libelleType(code) ?? (Object.hasOwn(TYPES_SANS_ATTENDU, code) ? TYPES_SANS_ATTENDU[code]! : null);
 
@@ -249,12 +251,17 @@ export const MOTIFS_REPONSE: Record<string, string> = {
   annulation_trop_tard_retour: 'Annulation demandée trop tard : la réponse type annonce la demande de retour et le remboursement à réception.',
   colis_non_retire_revenu: 'Colis non retiré, revenu à l’entrepôt : la réponse type propose la réexpédition et demande le mode choisi.',
   erreur_enseigne: 'Le numéro donné n’est pas une commande Brow.X : la réponse type parle d’une autre enseigne.',
+  // COLIS-BLOQUE-RUPTURE-1202 (2026-12-02) : stock lu, ombre seule.
+  produit_en_rupture_lu: 'Le produit demandé est en rupture de stock d’après le stock lu : la réponse type propose l’alerte de retour en stock sur sa fiche.',
   colis_immobile_reclamation: 'Le colis ne bouge plus depuis plusieurs jours : réclamation chez Futurlog, puis réponse à la cliente.',
+  // SUIVI-COLIS-RECLAMATION (2026-12-02) : immobilité lue chez le transporteur, en ombre seule.
+  colis_immobile_suivi_lu: 'Le transporteur n’indique plus aucun mouvement depuis plusieurs jours : réclamation chez Futurlog, puis réponse à la cliente.',
   e_mail_a_numero_absent: 'Aucun n° de commande trouvé : la réponse le demande à la cliente.',
   retractation_retour: 'Rétractation dans le délai : la réponse explique le retour.',
   erreur_preparation_justificatifs: 'Erreur de produit signalée : la réponse demande les justificatifs.',
   article_manquant_renvoi: 'Article manquant prouvé par les lignes de Futurlog : un renvoi serait préparé, puis la réponse l’annoncerait.',
   livre_non_recu_verifications: 'Colis livré mais non reçu : la réponse demande les vérifications d’usage.',
+  livre_non_recu_suivi_lu: 'Le transporteur indique le colis livré, la cliente dit ne pas l’avoir reçu : la réponse demande les vérifications d’usage.',
   t9_precision: 'Le message n’est pas clair : la réponse demande une précision.',
   dossier_valide_f2_t5: 'Demande déjà validée par votre équipe : prise en charge de l’erreur de produit.',
   dossier_valide_f3_t8: 'Demande déjà validée par votre équipe : réclamation du colis non reçu ouverte chez Futurlog, sans e-mail à la cliente.',

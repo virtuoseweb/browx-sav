@@ -2,6 +2,7 @@
 import type { LecturePieces } from './pieces.ts';
 import type { NomPassage } from './calendrier.ts';
 import type { SuiviTransporteur } from '../suivi-transporteur.ts';
+import type { StockProduit } from '../stock-produit.ts';
 import type { IssueSuite, LectureSuite, ReglagesSuite, SourceSuite, TypeSuite } from '../suite.ts';
 // l'instant courant est une entrée (`contexte.maintenant`).
 
@@ -75,7 +76,10 @@ export type CodeMessage =
   // MODELES-MANQUANTS-1202 (2026-12-02, décisions 28 à 30 de Simon) : réponses de l'équipe jusque-là sans modèle ; ombre seule (MODELES_OMBRE_SEULE). Plage T180 à
   // T189. T180 annulation trop tardive (retour demandé, remboursement à réception, décision 28), T181 colis non retiré revenu (réexpédition au choix, décision 29),
   // T182 numéro d'une autre enseigne (décision 30).
-  | 'T180' | 'T181' | 'T182';
+  | 'T180' | 'T181' | 'T182'
+  // COLIS-BLOQUE-RUPTURE-1202 (2026-12-02, décision 37 de Simon) : produit en rupture de stock lue (fait « stock du produit », Contexte.stockProduit), texte
+  // de l'équipe ; ombre seule (MODELES_OMBRE_SEULE). Code du registre H9 (core/catalogue-modeles.ts), sorti de CODES_NOUVEAUX : émis par le routeur seul.
+  | 'T38';
 // F6 (annulation) et F7 (modification d'adresse) : tickets des écritures de H12 b, ouverts par jobs/actions.ts (traiterGestes) seul, jamais émis par le
 // routeur (CodeMessage n'est pas élargi : c'est l'ensemble des codes que le routeur peut émettre). F9 (F9-TICKET-RETOUR-1202, décision 28) : demande de retour
 // du colis d'une annulation trop tardive, ticket du geste « retour », ouvert de même par l'exécuteur seul.
@@ -95,7 +99,7 @@ export const CODES_NEGOCIATION_REPONDUS: readonly string[] = ['T160', 'T161', 'T
 // la clé `brouillons_ouverts` absente les ouvre tous (core/gestes-positions.ts). L'ouverture est une décision de Simon après la mesure, en code.
 // MODELES-MANQUANTS-1202 (2026-12-02) : les trois codes de la plage T180 à T189, dans l'ordre.
 export const CODES_MODELES_MANQUANTS: readonly CodeMessage[] = ['T180', 'T181', 'T182'];
-export const MODELES_OMBRE_SEULE: readonly CodeMessage[] = ['T150', ...CODES_NEGOCIATION, 'T170', ...CODES_MODELES_MANQUANTS];
+export const MODELES_OMBRE_SEULE: readonly CodeMessage[] = ['T150', ...CODES_NEGOCIATION, 'T170', ...CODES_MODELES_MANQUANTS, 'T38'];
 // Variante des décisions que le moteur de conversation a choisies (étape `moteur_choix`, core/moteur.ts) : la provenance d'une ligne d'envoi, relue à l'exécution
 // (jobs/actions.ts, LigneDue.moteur). Un motif seul ne la dirait pas : T20 à T22 sont aussi des sorties du routeur. Aucune sortie du routeur ne la pose (core/moteur.test.ts).
 export const VARIANTE_MOTEUR = 'moteur';
@@ -153,6 +157,7 @@ export const MODELES: Record<CodeMessage, string> = {
   T180: 'client-annulation-trop-tard-retour',
   T181: 'client-colis-non-retire-reexpedition',
   T182: 'client-erreur-enseigne',
+  T38: 'client-produit-indisponible',
 };
 
 // Nature de chaque message après une demande de précision (C11, §5.3 T9, docs/routage.md) : source unique de la garde seconde_demande de
@@ -166,6 +171,7 @@ export const NATURE_APRES_T9: Readonly<Record<CodeMessage, 'demande' | 'reponse'
   T160: 'reponse', T161: 'demande', T162: 'reponse', T163: 'reponse', T164: 'demande', T165: 'reponse',
   T170: 'reponse',
   T180: 'reponse', T181: 'demande', T182: 'reponse',
+  T38: 'reponse',
 };
 
 // Sortie d'un classifieur (A ou B), après validation de forme par l'appelant.
@@ -288,6 +294,9 @@ export interface Contexte {
   // F9-TICKET-RETOUR-1202 : demande de retour du colis (geste `retour`, ticket F9) coupée dans les réglages : une annulation trop tardive reçoit T13, jamais
   // T180 (dont le texte s'appuie sur le ticket de retour). Absent : T180 (sorties d'avant à l'identique).
   retourCoupe?: boolean;
+  // COLIS-BLOQUE-RUPTURE-1202 (décision 37) : stock du produit nommé, posé par le passage pour une question de disponibilité seulement (core/stock-produit.ts) ;
+  // jamais en rejeu. Absent : non lu, sorties d'avant à l'identique.
+  stockProduit?: StockProduit;
 }
 
 // Levées du moteur partout (docs/decisions-delegation.md, 2026-11-23) : une garde de texte qu'on peut lever note son exception et la chaîne continue ;
@@ -525,7 +534,7 @@ export interface Diagnostic {
   // `codeMessage` : le modèle que le texte aurait envoyé (G4 : le passage ne lit la pièce que pour un code de CODES_OUVRABLES_PIECE ; mesure).
   texteInattendu?: { route: Route; motif: string; lu: boolean; codeMessage: CodeMessage | null };
   // Concordances de A et B levées par la décision de Simon du 2026-11-22 (core/route.ts, étape 5) : `precision_divergente` (même lecture, un seul
-  // manque déclaré), `autre_sav_hors_perimetre` (lecture retenue autre_sav), `numero_un_seul` (n° d'un seul classifieur, égal à l'extracteur strict), `non_reception_departagee` (A ≠ B autour de `livre_non_recu`, non-réception confirmée par le lexique : 2026-12-01), `non_reception_sans_numero` (e-mail A sans n°), `livre_non_recu_par_les_faits` et `suivi_par_les_faits` (commande lue, 2026-12-01), `signal_evenement_modele_seul` (T7), `signal_colis_sans_contenu_est_la_demande` (T4, produit_manquant ou quantite : 2026-12-01).
+  // manque déclaré), `autre_sav_hors_perimetre` (lecture retenue autre_sav), `numero_un_seul` (n° d'un seul classifieur, égal à l'extracteur strict), `non_reception_departagee` (A ≠ B autour de `livre_non_recu`, non-réception confirmée par le lexique : 2026-12-01), `non_reception_sans_numero` (e-mail A sans n°), `livre_non_recu_par_les_faits` et `suivi_par_les_faits` (commande lue, 2026-12-01), `livre_non_recu_par_le_suivi` (divergence départagée par la livraison lue chez le transporteur, SUIVI-COLIS-1202), `signal_evenement_modele_seul` (T7), `signal_colis_sans_contenu_est_la_demande` (T4, produit_manquant ou quantite : 2026-12-01).
   // Absent quand aucune ne joue (les sorties de référence restent identiques).
   concordance?: string[];
   // Reprise par le moteur de conversation (Entree.moteurActif vrai seulement) : toutes les gardes sont passées, la sortie reste l'exception d'origine.
