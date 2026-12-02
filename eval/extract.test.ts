@@ -128,6 +128,14 @@ test('le contrôle de fuite attrape un enregistrement non anonymisé', () => {
   assert.ok(somme(scanner(sale, [])) > 0);
 });
 
+test('parserFormulaire : champ « Nom de l’entreprise » connu, sa valeur ne passe ni dans le nom ni dans le message (ref33)', () => {
+  const f = parserFormulaire('Nom:\nAda Fictive\nNom De L\'entreprise:\nInstitut Exemple\nE-mail:\na@b.invalid\nQuel Est Le Sujet De Votre Demande ?:\nAutre demande\nMessage:\nbonjour');
+  assert.equal(f?.nom, 'Ada Fictive');
+  assert.equal(f?.categorie, 'Autre demande');
+  assert.equal(f?.message, 'bonjour');
+  assert.equal(JSON.stringify(f).includes('Institut'), false);
+});
+
 test('parserFormulaire : valeur sur la ligne suivante ou sur la même ligne', () => {
   const f = parserFormulaire('Nom:\nAda Fictive\nE-mail:\na@b.invalid\nMessage: bonjour\nsuite');
   assert.deepEqual(f, { nom: 'Ada Fictive', categorie: null, commande: null, message: 'bonjour\nsuite', email: 'a@b.invalid', telephone: null, pays: null });

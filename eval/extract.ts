@@ -35,6 +35,8 @@ export interface Formulaire {
 const CHAMPS: Array<[string, RegExp]> = [
   ['pays', /^(indicatif|prefisso|codigo de pais|country code|prefijo)/],
   ['nom', /^(nom|nome|nombre|name|cognome|apellido)$/],
+  // Champ du formulaire vu dans le courrier réel (rejeu ref33, 2 fils) : connu, valeur jamais lue ni rendue (ni nom, ni texte du message).
+  ['entreprise', /^(nom de l'entreprise|nom de l’entreprise|nom de votre entreprise|raison sociale|societe|company name|company|nome dell'azienda|azienda|nombre de la empresa|empresa)$/],
   ['email', /^(e-?mail|email|correo|indirizzo email|correo electronico)/],
   ['telephone', /^(tel|phone|telefono|telefon|numero de telephone)/],
   ['commande', /^(numero de commande|numero d'ordine|numero de pedido|order number|order)/],
