@@ -2055,7 +2055,10 @@ export const DEPS_PASSAGE_REELLES: DepsPassage = {
   diffusion: (db, c) => diffusionReelle(db, gmailDe(c)),
   claude: (c) => createClient(c.ANTHROPIC_API_KEY),
   resume: ecrireResume,
-  logistique: (c) => lecteursReels({ baseUrl: c.FUTURLOG_API_BASE_URL, merchantCode: c.FUTURLOG_MERCHANT_CODE, login: c.FUTURLOG_LOGIN, apiKey: c.FUTURLOG_API_KEY }),
+  logistique: (c) => lecteursReels(
+    { baseUrl: c.FUTURLOG_API_BASE_URL, merchantCode: c.FUTURLOG_MERCHANT_CODE, login: c.FUTURLOG_LOGIN, apiKey: c.FUTURLOG_API_KEY },
+    { handle: c.SHOPIFY_STORE_HANDLE, clientId: c.SHOPIFY_CLIENT_ID, clientSecret: c.SHOPIFY_CLIENT_SECRET, version: c.SHOPIFY_API_VERSION },
+  ),
 };
 
 function passageManuelsSeuls(base: ReturnType<typeof ouvrir>, config: Config, d: DepsPassage): Promise<number> {

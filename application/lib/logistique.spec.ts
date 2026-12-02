@@ -3,8 +3,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
-  SEUIL_STOCK_BAS, adresseRetours, adresseRetoursDeCommande, adresseStocks, articlesDuRetour, compterParEtat, compterRetoursEnCours, correspondRetour, correspondStock, decouper, etatRetour, filtreRetours,
-  filtreStocks, lectureAncienne, pastilleStock, retourEnCours, retoursAffiches, stocksAffiches, trierRetours, trierStocks,
+  SEUIL_STOCK_BAS, adresseRetours, adresseRetoursDeCommande, adresseFicheProduit, adresseStocks, articlesDuRetour, compterParEtat, compterRetoursEnCours, correspondRetour, correspondStock, decouper, etatRetour, filtreRetours,
+  filtreStocks, lectureAncienne, nommerStocks, pastilleStock, retourEnCours, retoursAffiches, stocksAffiches, trierRetours, trierStocks,
 } from './logistique.ts';
 import type { RetourEcran, StockLu } from './logistique.ts';
 import { trouverMotsInterdits } from './mots-equipe.ts';
@@ -51,6 +51,27 @@ describe('stocks', () => {
     assert.deepEqual(decouper(l, 2, 3), { lignes: [3, 4, 5], page: 2, pages: 3 });
     assert.deepEqual(decouper(l, 9, 3), { lignes: [6], page: 3, pages: 3 });
     assert.deepEqual(decouper([], 1, 3), { lignes: [], page: 1, pages: 1 });
+  });
+});
+
+describe('noms des produits (NOMS-PRODUITS-SKU-1202)', () => {
+  const variantes = [
+    { sku: 'LL0000001', produitId: 101, titreProduit: 'Sérum fictif', titreVariante: '30 ml', fiche: true },
+    { sku: 'LL0000002', produitId: 102, titreProduit: 'Colle fictive', titreVariante: null, fiche: false },
+  ];
+  it('relie un code d\'entrepôt à sa variante par la clé commune (majuscules, sans espace) ; code sans variante : produit null, jamais un nom deviné', () => {
+    const n = nommerStocks([s('ll 0000001', 3), s('LL0000002', 0), s('LL0000099', 5), s('Sérum fictif', 1)], variantes);
+    assert.deepEqual(n.map((x) => x.produit), [{ produitId: 101, titre: 'Sérum fictif', variante: '30 ml', fiche: true }, { produitId: 102, titre: 'Colle fictive', variante: null, fiche: false }, null, null]);
+  });
+  it('recherche par nom du produit ou de la variante, sans casse ni accent, tous les mots ; un code sans variante reste cherchable par son code', () => {
+    const n = nommerStocks([s('LL0000001', 3), s('LL0000002', 0), s('LL0000099', 5)], variantes);
+    assert.deepEqual(stocksAffiches(n, filtreStocks({ q: 'serum 30' })).map((x) => x.code), ['LL0000001']);
+    assert.deepEqual(stocksAffiches(n, filtreStocks({ q: 'COLLE' })).map((x) => x.code), ['LL0000002']);
+    assert.deepEqual(stocksAffiches(n, filtreStocks({ q: 'LL0000099' })).map((x) => x.code), ['LL0000099']);
+    assert.deepEqual(stocksAffiches(n, filtreStocks({ q: 'serum colle' })), []);
+  });
+  it('fiche du produit : clé `p:<id>` encodée, comme celle de « Mes chiffres »', () => {
+    assert.equal(adresseFicheProduit(101), '/business/produits/p%3A101');
   });
 });
 
@@ -119,6 +140,7 @@ describe('mots de l\'équipe', () => {
     return [];
   };
   it('aucun mot interdit, aucun tiret long, dans les deux écrans, leurs états et la date de lecture', () => {
+    assert.ok(textes(STOCKS, 'STOCKS').some(([c]) => c === 'STOCKS.nonRelie'));
     const tous = [...textes(STOCKS, 'STOCKS'), ...textes(COLIS_REVENUS, 'COLIS_REVENUS'), ...textes(ETAT_RETOUR, 'ETAT_RETOUR'), ...textes(LECTURE, 'LECTURE'), ...textes(RETOUR_FICHE, 'RETOUR_FICHE')];
     assert.ok(tous.length > 60);
     for (const [chemin, t] of tous) {

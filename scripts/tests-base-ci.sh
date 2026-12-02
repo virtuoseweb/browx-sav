@@ -54,7 +54,8 @@ set -u
 # MIN_TOTAL 2347 = mesure sur 144 fichiers (suite complète rejouée, préfixe sc1202, aucun rouge).
 # MODELES-MANQUANTS-1202 (2026-12-02) : jobs/passage.test.ts 211 (+2 : formulaire sans catégorie lu comme un e-mail libre, retour Futurlog relevé puis T181) ; MIN_TOTAL 2347 + 2 = 2349.
 # F9-TICKET-RETOUR-1202 (2026-12-02) : fichiers neufs jobs/gestes-retour.test.ts 12 (préparation, ticket F9 puis T180, P1, alerte du colis revenu) et store/migration-0080.test.ts 3 ; MIN_TOTAL 2349 + 15 = 2364.
-MIN_TOTAL=2364
+# NOMS-PRODUITS-SKU-1202 (2026-12-02) : fichiers neufs store/variantes-shopify.test.ts 6 et store/migration-0081.test.ts 3 ; application/lib/logistique-rendu.spec.ts 5 (+1) ; MIN_TOTAL 2364 + 10 = 2374 (suite complète rejouée sur 148 fichiers, préfixe sku1202 : 2373 passés dont jobs/parcours/retours-stocks.test.ts 2 sur 3, garde de source du câblage des lecteurs mise à jour puis rejouée seule sur base neuve : 3 sur 3).
+MIN_TOTAL=2374
 # Plancher de tests passés PAR FICHIER, un pour chaque fichier trouvé (mesure du 2026-11-16, Postgres.app 18) ; un fichier sans plancher fait échouer le script.
 # Ajouter un fichier sur base = ajouter sa ligne ici (le message d'échec donne le nombre mesuré) et remonter MIN_TOTAL.
 plancher_de() {
@@ -181,10 +182,12 @@ plancher_de() {
     store/migration-0078.test.ts) echo 3 ;;
     store/migration-0079.test.ts) echo 3 ;;
     store/migration-0080.test.ts) echo 3 ;;
+    store/migration-0081.test.ts) echo 3 ;;
+    store/variantes-shopify.test.ts) echo 6 ;;
     jobs/gestes-retour.test.ts) echo 12 ;;
     store/logistique.test.ts) echo 9 ;;
     jobs/parcours/retours-stocks.test.ts) echo 3 ;;
-    application/lib/logistique-rendu.spec.ts) echo 4 ;;
+    application/lib/logistique-rendu.spec.ts) echo 5 ;;
     store/relances-futurlog.test.ts) echo 6 ;;
     store/constats-lus.test.ts) echo 22 ;;
     store/juge-lignes.test.ts) echo 10 ;;

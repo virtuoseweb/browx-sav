@@ -3,12 +3,13 @@
 // « Ruptures seulement », tri, pagination, date de la dernière lecture. Le nom du produit n'est pas relié (aucune correspondance code ↔ produit
 // Shopify en base) : la page le dit. Une lecture en échec se dit, jamais une liste vide trompeuse.
 import Link from 'next/link';
-import { EnTete, EtatVide, Pagination, Section } from '../../../lib/affichage.tsx';
+import { EnTete, EtatVide, Pagination, Section, dateParis } from '../../../lib/affichage.tsx';
 import { base } from '../../../lib/base.ts';
-import { PAR_PAGE_STOCKS, adresseStocks, decouper, estRupture, filtreStocks, filtreStocksActif, stocksAffiches, TRIS_STOCKS } from '../../../lib/logistique.ts';
+import { PAR_PAGE_STOCKS, adresseStocks, decouper, estRupture, filtreStocks, filtreStocksActif, nommerStocks, stocksAffiches, TRIS_STOCKS } from '../../../lib/logistique.ts';
 import { STOCKS } from '../../../lib/vocabulaire-logistique.ts';
 import { DerniereLecture, TableauStocks } from '../../../components/logistique-vues.tsx';
-import { stocksGardes } from '../../../../store/logistique.ts';
+import { stocksGardes, variantesGardees } from '../../../../store/logistique.ts';
+import { lireCatalogue } from '../../../../store/ventes.ts';
 import './logistique.css';
 
 export const dynamic = 'force-dynamic';
@@ -35,7 +36,13 @@ export default async function PageStocks({ searchParams }: { searchParams: Promi
       </>
     );
   }
-  const affiches = stocksAffiches(releve.lignes, f);
+  // Noms de la boutique : une lecture en échec ou jamais faite laisse la page lisible par codes (jamais une page en erreur pour un nom).
+  const variantes = await variantesGardees(base().db).catch(() => null);
+  const noms = variantes !== null && variantes.lignes.length > 0;
+  // Lien vers la fiche : seulement pour un produit du catalogue des ventes (sans lui la page du produit rend 404) ; catalogue illisible : noms sans lien.
+  const fiches = noms ? new Set((await lireCatalogue(base().db).catch(() => [])).map((c) => c.produitId)) : new Set<number>();
+  const lignes = noms ? nommerStocks(releve.lignes, variantes.lignes.map((v) => ({ sku: v.sku, produitId: v.produitId, titreProduit: v.titreProduit, titreVariante: v.titreVariante, fiche: fiches.has(v.produitId) }))) : releve.lignes;
+  const affiches = stocksAffiches(lignes, f);
   const p = decouper(affiches, f.page, PAR_PAGE_STOCKS);
   const ruptures = releve.lignes.filter(estRupture).length;
   return (
@@ -45,7 +52,8 @@ export default async function PageStocks({ searchParams }: { searchParams: Promi
         <DerniereLecture luLe={releve.luLe} maintenant={maintenant} />
         <p className="secondaire marge-nulle" data-total-stocks={releve.lignes.length} data-ruptures={ruptures}>{STOCKS.nombre(releve.lignes.length)}, {STOCKS.ruptures(ruptures)}.</p>
       </div>
-      <p className="caption secondaire marge-nulle">{STOCKS.nomsAbsents}</p>
+      {noms ? <p className="caption secondaire marge-nulle" data-noms-lus={variantes.luLe?.toISOString() ?? ''}>{variantes.luLe === null ? '' : STOCKS.nomsLusLe(dateParis(variantes.luLe))}</p>
+        : <p className="caption secondaire marge-nulle" data-noms-absents>{STOCKS.nomsAbsents}</p>}
       <Section titre={STOCKS.titre} id="lg-stocks">
         <form className="filtres" method="get" action="/stocks" role="search" aria-label={STOCKS.titre}>
           <label className="champ-etiquete">

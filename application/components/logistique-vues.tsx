@@ -3,7 +3,7 @@
 // fiches de remboursement (<details>).
 import Link from 'next/link';
 import { Marqueur, dateParis } from '../lib/affichage.tsx';
-import { articlesDuRetour, lectureAncienne, pastilleStock } from '../lib/logistique.ts';
+import { adresseFicheProduit, articlesDuRetour, lectureAncienne, pastilleStock } from '../lib/logistique.ts';
 import type { RetourEcran, StockLu } from '../lib/logistique.ts';
 import { texteSurPourEquipe } from '../lib/mots-equipe.ts';
 import { COLIS_REVENUS, LECTURE, STOCKS } from '../lib/vocabulaire-logistique.ts';
@@ -47,6 +47,20 @@ function Lots({ s }: { s: StockLu }) {
   );
 }
 
+// Nom du produit et de sa variante au-dessus du code, avec le lien vers sa fiche quand elle existe ; code sans variante : « non relié à la boutique ».
+// Un relevé de variantes jamais lu (`produit` absent) n'écrit rien par ligne : la page le dit une fois.
+function NomDuProduit({ s }: { s: StockLu }) {
+  if (s.produit === undefined) return null;
+  if (s.produit === null) return <span className="caption secondaire lg-sous" data-non-relie>{STOCKS.nonRelie}<br /></span>;
+  const nom = s.produit.variante === null ? s.produit.titre : `${s.produit.titre} · ${s.produit.variante}`;
+  return (
+    <span className="lg-sous" data-nom-produit={s.produit.produitId}>
+      {s.produit.fiche ? <Link href={adresseFicheProduit(s.produit.produitId)} title={STOCKS.voirFiche} data-lien-fiche>{nom}</Link> : nom}
+      <br />
+    </span>
+  );
+}
+
 export function TableauStocks({ lignes }: { lignes: readonly StockLu[] }) {
   return (
     <div className="tableau-cadre">
@@ -63,7 +77,7 @@ export function TableauStocks({ lignes }: { lignes: readonly StockLu[] }) {
         <tbody>
           {lignes.map((s) => (
             <tr key={s.code} data-stock={s.code}>
-              <td data-libelle={STOCKS.colonnes.produit}><span className="code fort">{s.code}</span>{s.codeBarre !== null && <span className="caption secondaire lg-sous"> {s.codeBarre}</span>}</td>
+              <td data-libelle={STOCKS.colonnes.produit}><NomDuProduit s={s} /><span className="code fort">{s.code}</span>{s.codeBarre !== null && <span className="caption secondaire lg-sous"> {s.codeBarre}</span>}</td>
               <td data-libelle={STOCKS.colonnes.disponible} className="nombre" data-disponible={s.disponible ?? ''}>{nombre(s.disponible)}</td>
               <td data-libelle={STOCKS.colonnes.reserve} className="nombre">{nombre(s.reserve)}</td>
               <td data-libelle={STOCKS.colonnes.etat}><PastilleStock disponible={s.disponible} /></td>

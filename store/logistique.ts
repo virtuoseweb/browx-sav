@@ -3,12 +3,15 @@
 // Chaque ligne est reconstruite champ par champ depuis l'objet du connecteur (jamais une copie) : aucune donnée de cliente ne peut y entrer.
 import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { normaliserNumero } from '../connectors/futurlog.ts';
+import { normaliserSku } from '../core/sku.ts';
+import type { VarianteShopify } from '../connectors/shopify-variantes.ts';
 import type { RetourFuturlog } from '../connectors/futurlog.ts';
 import type { StockFuturlog } from '../connectors/futurlog-stocks.ts';
 import { ecrireDecision } from './db.ts';
 import type { Db, DecisionEntree } from './db.ts';
-import { curseurs } from './schema.ts';
-import { CLE_RELEVE_RETOURS, CLE_RELEVE_STOCKS, retoursFuturlog, stocksFuturlog } from './schema-logistique.ts';
+import { CLE_FICHES_CONNAISSANCE, ouvertDeValeur } from './connaissance-reglages.ts';
+import { curseurs, parametres } from './schema.ts';
+import { CLE_RELEVE_RETOURS, CLE_RELEVE_STOCKS, CLE_RELEVE_VARIANTES, retoursFuturlog, stocksFuturlog, variantesShopify } from './schema-logistique.ts';
 import type { LigneRetourGardee, LotGarde } from './schema-logistique.ts';
 
 const LOT = 500;
@@ -80,6 +83,65 @@ export async function remplacerStocks(db: Db, stocks: StockFuturlog[], maintenan
     await curseur(tx, CLE_RELEVE_STOCKS, maintenant);
   });
   return true;
+}
+
+// --- Variantes Shopify (NOMS-PRODUITS-SKU-1202, migration 0081) : le SKU d'une variante est le code d'entrepôt ---
+
+export type LigneVariante = typeof variantesShopify.$inferInsert;
+const TITRE_MAX = 300;
+const coupe = (t: string): string => [...t].slice(0, TITRE_MAX).join('');
+
+// Une ligne par SKU normalisé. Doublon : la variante d'un produit ACTIF l'emporte, sinon la première lue ; les autres sont comptées. Une variante sans SKU
+// (absent, vide ou trop long pour la clé) ne se rattache à aucun code : comptée à part, jamais gardée.
+export function lignesVariantes(variantes: readonly VarianteShopify[], luLe: Date): { lignes: LigneVariante[]; doublons: number; sansSku: number } {
+  const par = new Map<string, VarianteShopify>();
+  let doublons = 0;
+  let sansSku = 0;
+  for (const v of variantes) {
+    const sku = normaliserSku(v.sku);
+    if (sku === null) { sansSku++; continue; }
+    const deja = par.get(sku);
+    if (deja === undefined) { par.set(sku, v); continue; }
+    doublons++;
+    if (deja.statut?.toUpperCase() !== 'ACTIVE' && v.statut?.toUpperCase() === 'ACTIVE') par.set(sku, v);
+  }
+  const lignes = [...par].map(([sku, v]): LigneVariante => ({
+    sku, varianteId: v.varianteId, produitId: v.produitId, titreProduit: coupe(v.titreProduit), titreVariante: v.titreVariante === null ? null : coupe(v.titreVariante),
+    statut: v.statut === null ? null : [...v.statut].slice(0, 20).join(''), luLe,
+  }));
+  return { lignes, doublons, sansSku };
+}
+
+export interface BilanVariantes { gardees: number; doublons: number; sansSku: number }
+
+// Relevé remplacé en entier dans une transaction, avec la date de lecture. Rien à garder (lecture vide, aucun SKU) : rien n'est remplacé (null), le dernier relevé reste.
+export async function remplacerVariantes(db: Db, variantes: readonly VarianteShopify[], maintenant: Date): Promise<BilanVariantes | null> {
+  const { lignes, doublons, sansSku } = lignesVariantes(variantes, maintenant);
+  if (lignes.length === 0) return null;
+  await db.transaction(async (tx) => {
+    await tx.delete(variantesShopify);
+    for (let i = 0; i < lignes.length; i += LOT) await tx.insert(variantesShopify).values(lignes.slice(i, i + LOT));
+    await curseur(tx, CLE_RELEVE_VARIANTES, maintenant);
+  });
+  return { gardees: lignes.length, doublons, sansSku };
+}
+
+// Réglage qui coupe déjà les lectures Shopify de fiches (`connaissance_fiches_actives`, absent = coupé, valeur inconnue = lève) : il coupe aussi celle-ci.
+export async function variantesAutorisees(db: Pick<Db, 'select'>): Promise<boolean> {
+  const [l] = await db.select({ valeur: parametres.valeur }).from(parametres).where(eq(parametres.cle, CLE_FICHES_CONNAISSANCE));
+  return ouvertDeValeur(l?.valeur ?? null);
+}
+
+export type VarianteLue = Pick<typeof variantesShopify.$inferSelect, 'sku' | 'produitId' | 'titreProduit' | 'titreVariante' | 'statut'>;
+
+// Variantes relevées. « La fiche du produit existe dans Mes chiffres » ne se lit pas ici : le catalogue des ventes est isolé (jobs/ventes-isolement.test.ts), la page
+// le demande à store/ventes.ts lireCatalogue.
+export async function variantesGardees(db: Pick<Db, 'select'>): Promise<Releve<VarianteLue>> {
+  const lignes = await db.select({
+    sku: variantesShopify.sku, produitId: variantesShopify.produitId, titreProduit: variantesShopify.titreProduit, titreVariante: variantesShopify.titreVariante,
+    statut: variantesShopify.statut,
+  }).from(variantesShopify).orderBy(asc(variantesShopify.sku));
+  return { lignes, luLe: await derniereLecture(db, CLE_RELEVE_VARIANTES) };
 }
 
 // --- Retour du colis demandé par le service (F9-TICKET-RETOUR-1202, décision 28 de Simon du 2026-12-02) ---
@@ -180,7 +242,7 @@ export function requeteStocks(db: Pick<Db, 'select'>) {
   return db.select().from(stocksFuturlog).orderBy(asc(stocksFuturlog.code));
 }
 
-export async function derniereLecture(db: Pick<Db, 'select'>, cle: typeof CLE_RELEVE_RETOURS | typeof CLE_RELEVE_STOCKS): Promise<Date | null> {
+export async function derniereLecture(db: Pick<Db, 'select'>, cle: typeof CLE_RELEVE_RETOURS | typeof CLE_RELEVE_STOCKS | typeof CLE_RELEVE_VARIANTES): Promise<Date | null> {
   const [l] = await db.select({ valeur: curseurs.valeur }).from(curseurs).where(eq(curseurs.cle, cle));
   if (l === undefined) return null;
   const d = new Date(l.valeur);

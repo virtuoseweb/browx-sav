@@ -10,7 +10,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import ts from 'typescript';
 import { ouvrir } from '../../store/db.ts';
 import type { Base } from '../../store/db.ts';
-import { garderRetours, remplacerStocks, retoursDesCommandes } from '../../store/logistique.ts';
+import { garderRetours, remplacerStocks, remplacerVariantes, retoursDesCommandes } from '../../store/logistique.ts';
 import { compterRetoursEnCours } from './logistique.ts';
 import { trouverMotsInterdits } from './mots-equipe.ts';
 
@@ -94,6 +94,39 @@ describe('pages « Stocks » et « Colis revenus » rendues pour de vrai', { ski
     assert.deepEqual(lignes(await rendre(stocks, { tri: 'code' }), 'data-stock'), ['LL0000001', 'LL0000002', 'LL0000003', 'XX0000009']);
     assert.match(await rendre(stocks, { q: 'rien' }), /Aucun produit ne correspond/);
     assert.deepEqual(trouverMotsInterdits(texte(html)), []);
+  });
+
+  it('Stocks avec les noms de la boutique (NOMS-PRODUITS-SKU-1202) : nom et variante, lien vers la fiche seulement si elle existe, « non relié à la boutique », recherche par nom', async () => {
+    await base.sql`truncate variantes_shopify`;
+    await base.sql`delete from curseurs where cle = 'shopify:variantes'`;
+    await base.sql`delete from catalogue_produits where produit_id in (101, 102)`;
+    // Avant tout relevé de variantes : la page dit que les noms ne sont pas lus, aucun « non relié » par ligne.
+    const avant = await rendre(stocks);
+    assert.match(avant, /data-noms-absents/);
+    assert.doesNotMatch(avant, /data-non-relie|data-nom-produit/);
+    await base.sql`insert into catalogue_produits (produit_id, titre, lu_le) values (101, 'Sérum fictif', now())`;
+    await remplacerVariantes(base.db, [
+      { varianteId: 1, sku: 'll0000001 ', titreVariante: '30 ml', produitId: 101, titreProduit: 'Sérum fictif', statut: 'ACTIVE' },
+      { varianteId: 2, sku: 'LL0000002', titreVariante: null, produitId: 102, titreProduit: 'Colle fictive', statut: 'ACTIVE' },
+    ], jours(0.05));
+    const html = await rendre(stocks);
+    assert.doesNotMatch(html, /data-noms-absents/);
+    assert.match(html, /data-noms-lus=/);
+    assert.deepEqual(lignes(html, 'data-nom-produit'), ['101', '102']);
+    assert.match(texte(html), /Sérum fictif · 30 ml/);
+    // Lien : la fiche du produit 101 existe au catalogue, pas la 102 (sans elle la page du produit rend 404).
+    assert.deepEqual(lignes(html, 'href').filter((h) => h.startsWith('/business/produits/')), ['/business/produits/p%3A101']);
+    assert.doesNotMatch(texte(html), /pas encore relié/);
+    // Les codes sans variante (XX0000009) disent « non relié à la boutique ».
+    assert.deepEqual(lignes(html, 'data-stock').length, 4);
+    assert.equal((html.match(/data-non-relie/g) ?? []).length, 2);
+    assert.match(texte(html), /non relié à la boutique/);
+    assert.deepEqual(lignes(await rendre(stocks, { q: 'serum 30' }), 'data-stock'), ['LL0000001']);
+    assert.deepEqual(lignes(await rendre(stocks, { q: 'colle' }), 'data-stock'), ['LL0000002']);
+    assert.deepEqual(trouverMotsInterdits(texte(html)), []);
+    await base.sql`truncate variantes_shopify`;
+    await base.sql`delete from curseurs where cle = 'shopify:variantes'`;
+    await base.sql`delete from catalogue_produits where produit_id = 101`;
   });
 
   it('Colis revenus : états en mots d\'équipe, tri par date de retour décroissante, lien commande et demande, articles, filtre par état ; lecture ancienne dite', async () => {

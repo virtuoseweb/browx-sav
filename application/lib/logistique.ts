@@ -1,6 +1,7 @@
 // Écrans « Stocks » et « Colis revenus » (STOCKS-RETOURS-1202) : paramètres d'adresse, filtres, tris, pastilles, états et pagination, sans base ni
 // session (lib/logistique.spec.ts). Les lignes viennent de store/logistique.ts (relevé du passage) ; les listes sont petites (≈ 850 produits,
 // ≈ 150 retours sur 90 jours) : filtrées, triées et découpées ici, en mémoire.
+import { normaliserSku } from '../../core/sku.ts';
 import type { LigneRetourGardee, LotGarde } from '../../store/schema-logistique.ts';
 import { CLE_ETAT_RETOUR, ETATS_RETOUR } from './vocabulaire-logistique.ts';
 import type { EtatRetour } from './vocabulaire-logistique.ts';
@@ -50,7 +51,23 @@ export function adresseStocks(f: FiltreStocks, p = f.page): string {
   return adresse('/stocks', q);
 }
 
-export interface StockLu { code: string; codeBarre: string | null; disponible: number | null; reserve: number | null; lots: LotGarde[] }
+// Produit de la boutique relié au code d'entrepôt (NOMS-PRODUITS-SKU-1202) : `produit` absent ou null = code sans variante connue (« non relié à la boutique »).
+export interface ProduitDuCode { produitId: number; titre: string; variante: string | null; fiche: boolean }
+export interface StockLu { code: string; codeBarre: string | null; disponible: number | null; reserve: number | null; lots: LotGarde[]; produit?: ProduitDuCode | null }
+export interface VarianteDuRelevé { sku: string; produitId: number; titreProduit: string; titreVariante: string | null; fiche: boolean }
+
+// Relie chaque code d'entrepôt à sa variante par la clé commune des deux côtés (core/sku.ts : majuscules, sans espace). Aucune devinette : pas de SKU égal, pas de nom.
+export function nommerStocks<T extends StockLu>(stocks: readonly T[], variantes: readonly VarianteDuRelevé[]): (T & { produit: ProduitDuCode | null })[] {
+  const par = new Map(variantes.map((v) => [v.sku, v]));
+  return stocks.map((s) => {
+    const cle = normaliserSku(s.code);
+    const v = cle === null ? undefined : par.get(cle);
+    return { ...s, produit: v === undefined ? null : { produitId: v.produitId, titre: v.titreProduit, variante: v.titreVariante, fiche: v.fiche } };
+  });
+}
+
+// Fiche du produit dans « Mes chiffres » (clé `p:<id>` de store/ventes-calcul.ts cleProduit) ; la page de chaque produit existe quand il est au catalogue des ventes (`fiche`).
+export const adresseFicheProduit = (produitId: number): string => `/business/produits/${encodeURIComponent(`p:${produitId}`)}`;
 export type PastilleStock = 'rupture' | 'bas' | 'inconnu' | null;
 
 export function pastilleStock(disponible: number | null): PastilleStock {
@@ -61,10 +78,10 @@ export function pastilleStock(disponible: number | null): PastilleStock {
 
 export const estRupture = (s: Pick<StockLu, 'disponible'>): boolean => pastilleStock(s.disponible) === 'rupture';
 
-// Recherche : chaque mot doit se trouver dans le code ou le code-barres, sans casse ni accent.
+// Recherche : chaque mot doit se trouver dans le code, le code-barres ou le nom du produit et de sa variante, sans casse ni accent.
 export function correspondStock(s: StockLu, texte: string): boolean {
   const mots = plier(texte).split(/\s+/).filter((m) => m !== '');
-  const foin = plier(`${s.code} ${s.codeBarre ?? ''}`);
+  const foin = plier(`${s.code} ${s.codeBarre ?? ''} ${s.produit?.titre ?? ''} ${s.produit?.variante ?? ''}`);
   return mots.every((m) => foin.includes(m));
 }
 

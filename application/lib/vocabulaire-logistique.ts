@@ -7,7 +7,7 @@ export const STOCKS = {
   ongletNavigateur: 'Stocks · SAV Brow.X',
   intro: 'Le stock de chaque produit à l’entrepôt, tel que le service l’a lu. Disponible : ce qui peut partir ; réservé : déjà promis à des commandes.',
   chargement: 'Chargement des stocks',
-  filtres: { recherche: 'Chercher', rechercheAide: 'Code ou code-barres du produit', ruptures: 'Ruptures seulement', tri: 'Trier par', appliquer: 'Filtrer', effacer: 'Tout afficher' },
+  filtres: { recherche: 'Chercher', rechercheAide: 'Nom, code ou code-barres du produit', ruptures: 'Ruptures seulement', tri: 'Trier par', appliquer: 'Filtrer', effacer: 'Tout afficher' },
   tris: { disponible: 'Disponible, du plus bas', code: 'Code produit', reserve: 'Réservé, du plus haut' },
   colonnes: { produit: 'Produit', disponible: 'Disponible', reserve: 'Réservé', etat: 'État', lots: 'Lots' },
   rupture: 'Rupture',
@@ -22,7 +22,10 @@ export const STOCKS = {
   vide: 'Le service n’a pas encore lu les stocks de l’entrepôt. Ils apparaîtront après la prochaine tournée.',
   videFiltre: 'Aucun produit ne correspond à ces filtres.',
   indisponible: 'Les stocks n’ont pas pu être lus. Rechargez la page dans un instant.',
-  nomsAbsents: 'Les produits sont nommés par leur code d’entrepôt : le nom de la boutique n’est pas encore relié.',
+  nomsAbsents: 'Les noms de la boutique n’ont pas encore été lus : les produits sont nommés par leur code d’entrepôt.',
+  nomsLusLe: (date: string): string => `Noms lus à la boutique ${date}.`,
+  nonRelie: 'non relié à la boutique',
+  voirFiche: 'Voir la fiche du produit',
 } as const;
 
 export const COLIS_REVENUS = {

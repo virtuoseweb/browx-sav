@@ -5,9 +5,11 @@
 //    la date de retour à l'entrepôt et le n° de suivi évoluent (le n° peut manquer à l'annonce : il ne peut pas servir de clé). Upsert : l'état vu
 //    remplace l'ancien, jamais par une lecture plus ancienne. Un retour sorti de la fenêtre de lecture (90 jours) reste tel qu'il a été vu en dernier.
 //  - `stocks_futurlog` : l'instantané du dernier relevé réussi, remplacé en entier dans une transaction (un produit disparu de Futurlog disparaît).
+//  - `variantes_shopify` (NOMS-PRODUITS-SKU-1202, migration 0081) : une ligne par SKU normalisé (core/sku.ts) de variante Shopify, pour nommer le produit d'un code
+//    d'entrepôt ; remplacée en entier à chaque lecture complète et non vide. Aucune donnée de cliente, aucun prix, aucun stock.
 // Dernière lecture réussie : `curseurs` (`futurlog:retours`, `futurlog:stocks`), écrite dans la même transaction que les lignes.
 import { sql } from 'drizzle-orm';
-import { check, integer, jsonb, pgTable, primaryKey, text, timestamp } from 'drizzle-orm/pg-core';
+import { bigint, check, integer, jsonb, pgTable, primaryKey, text, timestamp } from 'drizzle-orm/pg-core';
 
 const instant = (nom: string) => timestamp(nom, { withTimezone: true, mode: 'date' });
 
@@ -59,3 +61,17 @@ export const stocksFuturlog = pgTable('stocks_futurlog', {
 
 export const CLE_RELEVE_RETOURS = 'futurlog:retours';
 export const CLE_RELEVE_STOCKS = 'futurlog:stocks';
+
+export const CLE_RELEVE_VARIANTES = 'shopify:variantes';
+
+export const variantesShopify = pgTable('variantes_shopify', {
+  sku: text('sku').primaryKey(), // SKU normalisé (majuscules, sans espace) = code d'entrepôt normalisé
+  varianteId: bigint('variante_id', { mode: 'number' }).notNull(),
+  produitId: bigint('produit_id', { mode: 'number' }).notNull(), // id Shopify du produit ; clé de la fiche `p:<id>` de « Mes chiffres »
+  titreProduit: text('titre_produit').notNull(),
+  titreVariante: text('titre_variante'), // null : produit sans déclinaison (« Default Title » retiré)
+  statut: text('statut'), // ACTIVE, ARCHIVED, DRAFT
+  luLe: instant('lu_le').notNull(),
+}, (t) => [
+  check('variantes_shopify_courts', sql`char_length(${t.sku}) between 1 and 80 and char_length(${t.titreProduit}) between 1 and 300 and (${t.titreVariante} is null or char_length(${t.titreVariante}) <= 300) and (${t.statut} is null or char_length(${t.statut}) <= 20)`),
+]);

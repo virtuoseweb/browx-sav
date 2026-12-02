@@ -100,7 +100,7 @@ describe('relevé des retours et des stocks par le vrai passage', { skip: locale
   it('les dépendances réelles branchent les lecteurs sur la configuration Futurlog du passage, comme l\'écriture', () => {
     const source = readFileSync(new URL('../passage.ts', import.meta.url), 'utf8');
     const reelles = source.slice(source.indexOf('export const DEPS_PASSAGE_REELLES'), source.indexOf('function passageManuelsSeuls('));
-    assert.match(reelles, /logistique: \(c\) => lecteursReels\(\{ baseUrl: c\.FUTURLOG_API_BASE_URL, merchantCode: c\.FUTURLOG_MERCHANT_CODE, login: c\.FUTURLOG_LOGIN, apiKey: c\.FUTURLOG_API_KEY \}\),/);
+    assert.match(reelles, /logistique: \(c\) => lecteursReels\(\s*\{ baseUrl: c\.FUTURLOG_API_BASE_URL, merchantCode: c\.FUTURLOG_MERCHANT_CODE, login: c\.FUTURLOG_LOGIN, apiKey: c\.FUTURLOG_API_KEY \},\s*\{ handle: c\.SHOPIFY_STORE_HANDLE, clientId: c\.SHOPIFY_CLIENT_ID, clientSecret: c\.SHOPIFY_CLIENT_SECRET, version: c\.SHOPIFY_API_VERSION \},\s*\),/);
     assert.match(source, /retoursStocksDuPassage\(base\.db, \{ rejeu, fil: filCible, campagne: campagneCible \}, d\.logistique\?\.\(config\) \?\? null, new Date\(\), \{ id: passageId, versionRouteur \}\)/);
   });
 });

@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { pastilleStock, etatRetour } from '../application/lib/logistique.ts';
+import { normaliserSku } from '../core/sku.ts';
 import { donneesDemo, urlLocale } from './semer-logistique-demo.ts';
 
 describe('semis de démonstration', () => {
@@ -14,5 +15,11 @@ describe('semis de démonstration', () => {
     assert.deepEqual(new Set(d.retours.map((r) => etatRetour(r.codeEtat))), new Set(['annonce', 'livre', 'en_stock']));
     assert.deepEqual(new Set(d.stocks.map((s) => pastilleStock(s.disponible))), new Set(['rupture', 'bas', null]));
     assert.doesNotMatch(JSON.stringify(d), /@|adresse|address|nom|phone|telephone/i);
+  });
+  it('variantes (NOMS-PRODUITS-SKU-1202) : chaque code DEMO-* en a une sauf DEMO-BROSSE, laissé sans variante ; un SKU écrit autrement que sa clé', () => {
+    const d = donneesDemo(new Date('2026-12-02T10:00:00Z'));
+    const cles = new Set(d.variantes.map((v) => normaliserSku(v.sku)));
+    assert.deepEqual(d.stocks.filter((s) => !cles.has(normaliserSku(s.code))).map((s) => s.code), ['DEMO-BROSSE']);
+    assert.ok(d.variantes.some((v) => normaliserSku(v.sku) !== v.sku), 'un SKU écrit autrement que la clé');
   });
 });

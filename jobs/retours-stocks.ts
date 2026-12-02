@@ -4,14 +4,21 @@
 // aucune écriture chez Futurlog. Chaque moitié est indépendante : une panne de l'une n'empêche pas l'autre.
 // Une panne (réseau, HTTP, forme inattendue, refus d'accès compris, écriture en base) ne fait JAMAIS échouer le passage : un compte
 // `retours_futurlog_echec_<code>` ou `stocks_futurlog_echec_<code>`, et l'écran garde le dernier relevé réussi avec sa date. Journal : comptes et codes.
+// NOMS-PRODUITS-SKU-1202 : troisième moitié, indépendante, le relevé des variantes Shopify (SKU = code d'entrepôt, connectors/shopify-variantes.ts) pour nommer les
+// produits de l'écran « Stocks ». Coupé par le réglage qui coupe déjà les lectures Shopify de fiches (`connaissance_fiches_actives`, lu AVANT tout appel : coupé,
+// ni jeton ni requête), remplacé en entier seulement après une lecture complète et non vide ; panne ou refus d'accès : un compte `variantes_shopify_echec_<code>`.
 // Bornes : une minute et un réessai par appel (connectors/futurlog.ts BORNES_RELEVE), loin du délai du passage.
 import { ErreurFuturlog, JOURS_RETOURS, lireRetours } from '../connectors/futurlog.ts';
 import type { ConfigFuturlog, RetourFuturlog } from '../connectors/futurlog.ts';
 import { lireStocks } from '../connectors/futurlog-stocks.ts';
+import { obtenirJeton, ErreurShopify } from '../connectors/shopify.ts';
+import type { ConfigShopify } from '../connectors/shopify.ts';
+import { lireVariantes } from '../connectors/shopify-variantes.ts';
+import type { LectureVariantes } from '../connectors/shopify-variantes.ts';
 import type { StockFuturlog } from '../connectors/futurlog-stocks.ts';
 import type { Db } from '../store/db.ts';
-import { garderRetours, remplacerStocks, signalerColisRevenus } from '../store/logistique.ts';
-import type { ColisRevenu } from '../store/logistique.ts';
+import { garderRetours, remplacerStocks, remplacerVariantes, signalerColisRevenus, variantesAutorisees } from '../store/logistique.ts';
+import type { BilanVariantes, ColisRevenu } from '../store/logistique.ts';
 import type { DecisionEntree } from '../store/db.ts';
 
 const JOUR_MS = 86_400_000;
@@ -21,6 +28,8 @@ export interface DepotLogistique {
   remplacerStocks(stocks: StockFuturlog[], maintenant: Date): Promise<boolean>;
   // F9-TICKET-RETOUR-1202 : alerte « Colis revenu : remboursement à décider », une par retour (store/logistique.ts signalerColisRevenus). Absente : aucune alerte.
   signalerColisRevenus?(maintenant: Date): Promise<number>;
+  // NOMS-PRODUITS-SKU-1202 : absent, aucun relevé de variantes (fermé par construction : `actives` et `remplacer` vont ensemble).
+  variantes?: { actives(): Promise<boolean>; remplacer(v: LectureVariantes['variantes'], maintenant: Date): Promise<BilanVariantes | null> };
 }
 
 // Alerte d'un colis revenu : exception urgente du fil (même mécanisme que les exceptions de l'exécuteur : jobs/actions.ts decisionException, appelée par
@@ -36,21 +45,25 @@ export const exceptionColisRevenu = (c: ColisRevenu): { cle: string; filId: stri
 export const depotLogistiqueReel = (db: Db, alerte?: (c: ColisRevenu) => DecisionEntree): DepotLogistique => ({
   garderRetours: (r, m) => garderRetours(db, r, m),
   remplacerStocks: (s, m) => remplacerStocks(db, s, m),
+  variantes: { actives: () => variantesAutorisees(db), remplacer: (v, m) => remplacerVariantes(db, v, m) },
   ...(alerte === undefined ? {} : { signalerColisRevenus: (m: Date) => signalerColisRevenus(db, alerte, m) }),
 });
 
 export interface LecteursLogistique {
   lireRetours(depuis: Date): Promise<RetourFuturlog[]>;
   lireStocks(): Promise<StockFuturlog[]>;
+  lireVariantes?(): Promise<LectureVariantes>; // absent : aucun relevé de variantes (tests, passage sans accès Shopify)
 }
 
-export const lecteursReels = (config: ConfigFuturlog): LecteursLogistique => ({
+// `shopify` absent : pas de relevé de variantes. Le jeton est obtenu à chaque relevé, après le contrôle du réglage (jobs/retours-stocks releverRetoursEtStocks).
+export const lecteursReels = (config: ConfigFuturlog, shopify?: ConfigShopify): LecteursLogistique => ({
   lireRetours: (depuis) => lireRetours(config, depuis),
   lireStocks: () => lireStocks(config),
+  ...(shopify === undefined ? {} : { lireVariantes: async () => lireVariantes(shopify, (await obtenirJeton(shopify)).jeton) }),
 });
 
 // Code court d'une panne : celui du connecteur (sûr par construction), sinon `base` pour une écriture refusée, sinon `interne`.
-const codeDe = (e: unknown, ecriture: boolean): string => (e instanceof ErreurFuturlog ? e.code : ecriture ? 'base' : 'interne');
+const codeDe = (e: unknown, ecriture: boolean): string => (e instanceof ErreurFuturlog || e instanceof ErreurShopify ? e.code : ecriture ? 'base' : 'interne');
 
 // Un relevé. Rend ses comptes. Ne lève jamais.
 export async function releverRetoursEtStocks(
@@ -94,6 +107,36 @@ export async function releverRetoursEtStocks(
     const code = codeDe(e, ecriture);
     comptes[`stocks_futurlog_echec_${code}`] = 1;
     journal(`stocks Futurlog : relevé en échec (${code}), le dernier relevé est gardé`);
+  }
+  // NOMS-PRODUITS-SKU-1202 : variantes Shopify. Réglage lu d'abord ; une panne (réglage illisible compris) ne fait jamais échouer le passage.
+  if (lecteurs.lireVariantes !== undefined && depot.variantes !== undefined) {
+    ecriture = false;
+    try {
+      if (!(await depot.variantes.actives())) {
+        comptes.variantes_shopify_coupees = 1;
+      } else {
+        const lecture = await lecteurs.lireVariantes();
+        if (!lecture.complet) {
+          comptes.variantes_shopify_incompletes = 1;
+          journal(`variantes Shopify : lecture incomplète (${lecture.pages} pages), le dernier relevé est gardé`);
+        } else {
+          ecriture = true;
+          const bilan = await depot.variantes.remplacer(lecture.variantes, maintenant);
+          if (bilan === null) {
+            comptes.variantes_shopify_vides = 1;
+            journal('variantes Shopify : aucun SKU lu, le dernier relevé est gardé');
+          } else {
+            comptes.variantes_shopify_lues = bilan.gardees;
+            if (bilan.doublons > 0) comptes.variantes_shopify_doublons = bilan.doublons;
+            if (bilan.sansSku > 0) comptes.variantes_shopify_sans_sku = bilan.sansSku;
+          }
+        }
+      }
+    } catch (e) {
+      const code = codeDe(e, ecriture);
+      comptes[`variantes_shopify_echec_${code}`] = 1;
+      journal(`variantes Shopify : relevé en échec (${code}), le dernier relevé est gardé`);
+    }
   }
   return comptes;
 }
