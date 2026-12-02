@@ -1218,3 +1218,42 @@ Décisions de Simon, dans ses mots résumés. Elles priment sur le tableau « En
 - **18 fiches semées** à côté des 81 générales, « À vérifier » : 15 actives ; F01 (test cutané), F10 (INCI absente de la fiche), F12 (fiche de données de sécurité) portent une valeur à renseigner (H10 b) et restent inactives tant que le dépôt ne la remplit pas. Prudences : `reaction` F03, F04, F05, F18 ; `non_couvert` F06, F08 ; `info` les autres.
 - **Chemin** : en ombre seulement, dans `traiterParLaBase`. Un message santé (lexique santé, sensibilité de la base, ou liste propre au chemin : péremption, conservation, composition, grossesse, âge, réaction, œil) ouvre le chemin ; l'IA choisit UNE fiche parmi les actives (schéma sans champ de texte, citation ancrée, confiance haute) ; le texte envoyé est la salutation puis le texte fixe de la fiche. Aucune fiche sûre : l'équipe, comme avant. Prudence `reaction` : la réponse part ET la décision devient urgente, route du jour l'exception (`jobs/passage.ts`, `'signaler'`).
 - **Restent à l'équipe** : fil repris, litige, santé mêlée à une demande d'argent (remboursement, paiement contesté, devise), consigne à l'IA, non authentifié, automate, pièces jointes et autres exclusions dures. r051 (réaction et remboursement) reste à l'équipe (`argent`). Voie C : fermée sur la santé, inchangée. Routeur, graphe et R9 inchangés.
+
+## Décisions de Simon du 2026-12-02 : revue des 35 fils rouges et bloqués du rejeu ref29
+
+Source : la revue `data/revues/revue-ref29.md` (locale, hors dépôt), annotée par Simon fil par fil. Principe commun : « le système doit faire de lui-même
+les recherches » (Shopify, Futurlog, lien de suivi du transporteur) et « répondre comme l'équipe » ; la réponse de l'équipe sur un cas devient le modèle de
+ce genre de cas. Les numéros entre parenthèses sont ceux des fils de la revue.
+
+27. **Vérifier avant de répondre, ne plus renvoyer pour un état non lu** (2, 5, 10, 13, 17, 22, 23, 26, 27, 28, 31, 33, 34). Pour toute demande de suivi,
+    de non-réception, de point relais, de modification ou d'annulation, le service lit l'état de la commande (Shopify, Futurlog) et le suivi du transporteur,
+    puis répond selon ce qu'il trouve : colis en route (lien de suivi repartagé, 23), colis déclaré livré (date et lien, 5, 22), colis disponible au point
+    relais (17), colis bloqué ou immobile (réclamation Futurlog ouverte par le service, sujet au nom de la commande, et réponse « nous vérifions avec le
+    transporteur », 2, 27, 28, 31, 33). `etat_non_relu`, `suivi_90_ambigu` et `divergence_livre_non_recu` ne sont plus des raisons de rendre la main quand
+    l'état se lit.
+28. **Trop tard pour modifier ou annuler** (13, 34). Colis colisé ou expédié : le service le dit, propose une nouvelle commande (13) ; pour une annulation,
+    il annonce la demande de retour et le remboursement à réception, ouvre la réclamation Futurlog de retour, puis prévient l'équipe quand le colis est
+    revenu pour qu'elle rembourse et close (34). Le remboursement reste le geste de l'équipe dans ce cas.
+29. **Colis non retiré, renvoyé à l'entrepôt** (19, 26). Le service lit si le colis est revenu, puis répond comme l'équipe : retour non bloquable,
+    réexpédition 5,99 € en point relais ou 7,99 € à domicile (page publique des retours), question du choix ; la réponse de la cliente va à l'équipe.
+    L'envoi d'une facture de réacheminement reste à l'équipe (32).
+30. **Un numéro de commande qui n'est pas le nôtre** (4) : le service le constate et répond « erreur d'enseigne », comme l'équipe.
+31. **Facture demandée** (9) : le service retrouve la facture et la joint, avec le texte de l'équipe.
+32. **Montant cité dans une plainte de livraison** (10) : vérifications de suivi d'abord, puis le modèle de l'équipe pour ce cas (jamais l'accusé « paiement »).
+33. **Produit défectueux, décision demandée** (18) : le service demande d'abord la vidéo ou la preuve (texte de l'équipe) ; la suite (preuve reçue,
+    remboursement exigé) va à l'équipe.
+34. **Article manquant** (20) : le service demande les pièces et joint l'attestation, sans se bloquer sur le numéro absent ; les pièces reçues vont à l'équipe.
+35. **Langue** (21) : une langue étrangère ne bloque plus ; le service vérifie et répond.
+36. **Ce que le service sait** (3, 6, 8, 14, 15, 16, 24). Le service cherche d'abord la réponse dans sa base (recherche ciblée, jamais toute la base lue) ;
+    sans réponse, il laisse l'équipe et APPREND de sa réponse : elle devient une fiche réutilisée la fois suivante. Fiches à créer : zones de livraison
+    (liste des pays de la boutique, 6), formations et partenaire de formation avec leurs liens, pas de conseil par téléphone (8), composition consultable sur
+    la fiche du produit, lien donné si le produit est connu, sinon question du produit (16), informations de livraison et de paiement visibles sur le site (15).
+37. **Rupture de stock** (7) : le texte de l'équipe est le modèle (alerte de retour en stock sur la fiche du produit).
+38. **Professionnels et partenariats** (1, 11, 12, 25). Un professionnel qui demande des prix reçoit le modèle « nos prix sont déjà professionnels », ce
+    n'est plus hors périmètre (25). Demande d'ambassadrice ou de revente simple : texte de l'équipe (programme complet, compte Instagram et site demandés, 11).
+    Distribution : reste à l'équipe tant que Brow.X n'a pas donné les gammes ouvertes ; elles deviennent ensuite une fiche et la garde se lève une fois le
+    test vert (1). Partenariat avec une clientèle déjà établie (centre de formation, volumes) : à l'équipe, signalé comme porteur (12).
+39. **Reste à l'équipe** : fil où l'équipe est intervenue (29, 30) ; facture de réacheminement (32).
+40. **Modèle manquant** (35) : non-réception avec retour au transporteur en cours, l'équipe propose un renvoi gratuit. Geste d'argent : préparé pour
+    l'équipe tant qu'aucune règle chiffrée n'existe (décision par délégation, à valider).
+41. **Formulaire de contact** (24) : Simon demande la liste des modifications recommandées du formulaire Shopify pour éviter `formulaire_non_conforme`.
