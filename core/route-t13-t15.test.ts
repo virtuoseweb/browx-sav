@@ -62,8 +62,12 @@ function decider(c: Partial<CommandeLue> | null, o: Options = {}): Sortie {
   return router(e);
 }
 
-const motifDe = (s: Sortie): string => `${s.route}/${s.codeMessage ?? '-'}/${s.motif}`;
+// MODELES-MANQUANTS-1202 (décision 28 de Simon, 2026-12-02) : une annulation trop tardive reçoit T180 (retour demandé, remboursement à réception), sous les
+// mêmes gardes que T13 ; ce fichier éprouve ces gardes communes : `motifDe` lit la sortie T180 comme la sortie « trop tard » T13. Le code propre à chaque
+// intention est vérifié à part (« décision 28 » ci-dessous).
+const T180 = 'modele_brow_x/T180/annulation_trop_tard_retour';
 const T13 = 'modele_brow_x/T13/commande_trop_avancee';
+const motifDe = (s: Sortie): string => { const m = `${s.route}/${s.codeMessage ?? '-'}/${s.motif}`; return m === T180 ? T13 : m; };
 const MODIF = { texte: 'Bonjour, pouvez-vous ajouter un flacon de colle à ma commande #15432 ?', passage: 'ajouter un flacon de colle', intention: 'modification' as const };
 const EN_ROUTE: Partial<CommandeLue> = { etat: 40, etatsColis: [40], immobileJO: 1, fulfillment: 'FULFILLED' };
 const COLISE: Partial<CommandeLue> = { etat: 30, etatsColis: [30], colise: true, ageColisageMinJO: 0, ageColisageMaxJO: 1, fulfillment: 'UNFULFILLED', immobileJO: null };
@@ -86,23 +90,25 @@ describe('codes T13 et T15', () => {
 });
 
 describe('T13 : répond juste', () => {
-  it('annulation : en route à 40, 55 et 60 avec un changement daté, colisée depuis 1 jour ouvré au plus', () => {
+  it('décision 28 : annulation en route à 40, 55 et 60 avec un changement daté, colisée depuis 1 jour ouvré au plus : T180 en ombre seule (modification : T13)', () => {
     const cas: Partial<CommandeLue>[] = [
       EN_ROUTE, { ...EN_ROUTE, etat: 55, etatsColis: [55], changementEtatDate: true }, { ...EN_ROUTE, etat: 60, etatsColis: [60], changementEtatDate: true }, COLISE,
       { ...COLISE, ageColisageMinJO: 1, ageColisageMaxJO: 1 },
     ];
     for (const c of cas) {
       const s = decider(c);
-      assert.equal(motifDe(s), T13, JSON.stringify(c));
-      assert.equal(s.routeAujourdhui, 'modele_brow_x');
-      assert.equal(s.regle, '§3.1 trop tard, T13 (2026-11-16)');
+      assert.equal(`${s.route}/${s.codeMessage}/${s.motif}`, T180, JSON.stringify(c));
+      assert.equal(s.routeAujourdhui, 'exception', 'ombre seule (MODELES_OMBRE_SEULE)');
+      assert.equal(s.regle, '§3.1 trop tard, T180 (décision 28, MODELES-MANQUANTS-1202)');
       assert.equal(s.urgente, false);
     }
+    const m = decider(EN_ROUTE, MODIF);
+    assert.deepEqual([m.codeMessage, m.routeAujourdhui, m.regle], ['T13', 'modele_brow_x', '§3.1 trop tard, T13 (2026-11-16)']);
   });
   it('modification (ajout d\'un article) en route : T13', () => assert.equal(motifDe(decider(EN_ROUTE, MODIF)), T13));
   it('prénom de Shopify cité par la cliente : gardé', () => {
     const s = decider({ ...EN_ROUTE, prenom: 'Camille' }, { texte: 'Bonjour, merci d\'annuler ma commande #15432. Camille' });
-    assert.equal(s.codeMessage, 'T13');
+    assert.equal(s.codeMessage, 'T180'); // décision 28 : annulation trop tardive
     assert.equal(s.prenom, 'Camille');
   });
   // Revue adverse, tour 3 : « Paris » n'est plus retiré comme signature (fin en forme de nom propre) ; hors vocabulaire, la demande va à l'équipe

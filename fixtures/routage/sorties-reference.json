@@ -31957,22 +31957,25 @@
     "codeMessage": null,
     "actions": [],
     "urgente": false,
-    "motif": "categorie_incompatible",
-    "regle": "§3.2",
+    "motif": "lien_suivi_absent",
+    "regle": "§3.1 suivi 70, T12 (lien de suivi, 2026-11-15)",
     "prenom": null,
     "variante": null,
     "envoiAuPlusTot": null,
     "diagnostic": {
-     "etape": "classification",
+     "etape": "table",
      "sansClassifieur": false,
-     "numerosStricts": [],
-     "numeroRetenu": null,
+     "numerosStricts": [
+      "20097"
+     ],
+     "numeroRetenu": "#20097",
      "numeroFaible": false,
      "familles": [
       "nonReception"
      ],
      "signaux": [],
-     "identiteConfirmee": null,
+     "identiteConfirmee": true,
+     "plainteLivraisonOmbre": true,
      "signalement": "plainte"
     }
    }
@@ -34308,6 +34311,578 @@
      "familles": [],
      "signaux": [],
      "identiteConfirmee": true
+    }
+   }
+  },
+  {
+   "id": "r241",
+   "entree": {
+    "contexte": {
+     "maintenant": "2026-11-10T11:00:00+01:00",
+     "mode": "a",
+     "passage": null,
+     "fermetureDeclaree": false,
+     "rangDansPassage": null,
+     "plafondParPassage": null,
+     "ticketF1": null,
+     "rebondNotreEnvoi": false,
+     "ticketF1Ouvert": false
+    },
+    "canal": "formulaire",
+    "categorie": "Livraison / Suivi de colis",
+    "objet": "",
+    "messages": [
+     {
+      "texte": "Commande : #20141\nBonjour, je ne suis pas contente avec la livraison de cette commande. J'ai passé commande pour plus de 200 € de produits et j'ai sélectionné une livraison express à 35 € !! Elle n'est jamais arrivée en express et je trouve ça inadmissible. J'avais besoin de ces produits au plus vite et malheureusement je suis vraiment déçue !",
+      "recuLe": "2026-11-10T08:00:00.000Z"
+     }
+    ],
+    "texteMasque": "",
+    "piecesJointes": 0,
+    "imagesEnLigneKo": [],
+    "exclusion": null,
+    "expediteur": {
+     "adresseBrowX": false,
+     "authentifie": true,
+     "replyToDifferent": false,
+     "nomAffichage": null
+    },
+    "fil": {
+     "etat": "NOUVEAU",
+     "messagesSortants": 0,
+     "modeleDejaEnvoye": null,
+     "messageOrigine": null,
+     "precisionVariante": null,
+     "numeroDossier": null,
+     "dossier": null,
+     "validationHumaine": false,
+     "messageHumainPosterieurAValidation": false,
+     "dossierDejaTicket": false,
+     "t6Envoye": false,
+     "reponduParBrouillon": false,
+     "envoiAmbigu": null
+    },
+    "A": {
+     "intention": "autre_sav",
+     "sousType": null,
+     "numero": "#20141",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "je ne suis pas contente avec la livraison de cette commande"
+     ]
+    },
+    "B": {
+     "intention": "autre_sav",
+     "sousType": null,
+     "numero": "#20141",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "je ne suis pas contente avec la livraison de cette commande"
+     ]
+    },
+    "commandes": {
+     "#20141": {
+      "numero": "#20141",
+      "etat": 70,
+      "etatsColis": [
+       70
+      ],
+      "carrierCode": "CPR_72A",
+      "colise": false,
+      "ageColisageMinJO": null,
+      "ageColisageMaxJO": null,
+      "immobileJO": null,
+      "preuveTransporteur": null,
+      "creeeIlYaJours": null,
+      "expedieeIlYaJours": null,
+      "livreeIlYaJours": null,
+      "etatRelu": true,
+      "colisSuivi": [
+       {
+        "numeroSuivi": "AB1234567841",
+        "url": "https://colisprive.com/moncolis/pages/detailColis.aspx?numColis=AB1234567841"
+       }
+      ],
+      "ecartParcelOrderLines": null,
+      "fulfillment": "FULFILLED",
+      "retourExistant": false,
+      "remboursement": false,
+      "annulee": false,
+      "articleRembourse": false,
+      "commandeIncomplete": false,
+      "articleRecuEgalLigneCommandee": false,
+      "lignes": null,
+      "casEnregistre": false,
+      "emailIdentique": true,
+      "codePostal": null,
+      "raisonSociale": null,
+      "prenom": null
+     }
+    },
+    "autresCommandes": [],
+    "numerosConnusBase": [],
+    "historiqueEnvois": [],
+    "doublons": {
+     "autresFils": 0,
+     "elu": true
+    },
+    "corroboration": false
+   },
+   "sortie": {
+    "route": "modele_brow_x",
+    "routeAujourdhui": "exception",
+    "modele": "client-colis-point-relais",
+    "codeMessage": "T12",
+    "actions": [],
+    "urgente": false,
+    "motif": "colis_au_point_relais",
+    "regle": "§3.1 suivi 70, T12 (2026-11-15)",
+    "prenom": null,
+    "variante": null,
+    "envoiAuPlusTot": "2026-11-10T10:00:00.000Z",
+    "diagnostic": {
+     "etape": "table",
+     "sansClassifieur": false,
+     "numerosStricts": [
+      "20141"
+     ],
+     "numeroRetenu": "#20141",
+     "numeroFaible": false,
+     "familles": [
+      "nonReception"
+     ],
+     "signaux": [],
+     "identiteConfirmee": true,
+     "plainteLivraisonOmbre": true,
+     "signalement": "plainte"
+    }
+   }
+  },
+  {
+   "id": "r242",
+   "entree": {
+    "contexte": {
+     "maintenant": "2026-11-10T11:00:00+01:00",
+     "mode": "a",
+     "passage": null,
+     "fermetureDeclaree": false,
+     "rangDansPassage": null,
+     "plafondParPassage": null,
+     "ticketF1": null,
+     "rebondNotreEnvoi": false,
+     "ticketF1Ouvert": false
+    },
+    "canal": "email",
+    "categorie": null,
+    "objet": "",
+    "messages": [
+     {
+      "texte": "Bonjour, merci d'annuler ma commande #20142, je n'en ai plus besoin.",
+      "recuLe": "2026-11-10T08:00:00.000Z"
+     }
+    ],
+    "texteMasque": "",
+    "piecesJointes": 0,
+    "imagesEnLigneKo": [],
+    "exclusion": null,
+    "expediteur": {
+     "adresseBrowX": false,
+     "authentifie": true,
+     "replyToDifferent": false,
+     "nomAffichage": null
+    },
+    "fil": {
+     "etat": "NOUVEAU",
+     "messagesSortants": 0,
+     "modeleDejaEnvoye": null,
+     "messageOrigine": null,
+     "precisionVariante": null,
+     "numeroDossier": null,
+     "dossier": null,
+     "validationHumaine": false,
+     "messageHumainPosterieurAValidation": false,
+     "dossierDejaTicket": false,
+     "t6Envoye": false,
+     "reponduParBrouillon": false,
+     "envoiAmbigu": null
+    },
+    "A": {
+     "intention": "annulation",
+     "sousType": null,
+     "numero": "#20142",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "merci d'annuler ma commande #20142"
+     ]
+    },
+    "B": {
+     "intention": "annulation",
+     "sousType": null,
+     "numero": "#20142",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "merci d'annuler ma commande #20142"
+     ]
+    },
+    "commandes": {
+     "#20142": {
+      "numero": "#20142",
+      "etat": 40,
+      "etatsColis": [
+       40
+      ],
+      "carrierCode": "CHR_STD",
+      "colise": false,
+      "ageColisageMinJO": null,
+      "ageColisageMaxJO": null,
+      "immobileJO": 1,
+      "preuveTransporteur": null,
+      "creeeIlYaJours": null,
+      "expedieeIlYaJours": null,
+      "livreeIlYaJours": null,
+      "etatRelu": true,
+      "ecartParcelOrderLines": null,
+      "fulfillment": "FULFILLED",
+      "retourExistant": false,
+      "remboursement": false,
+      "annulee": false,
+      "articleRembourse": false,
+      "commandeIncomplete": false,
+      "articleRecuEgalLigneCommandee": false,
+      "lignes": null,
+      "casEnregistre": false,
+      "emailIdentique": true,
+      "codePostal": null,
+      "raisonSociale": null,
+      "prenom": null
+     }
+    },
+    "autresCommandes": [],
+    "numerosConnusBase": [],
+    "historiqueEnvois": [],
+    "doublons": {
+     "autresFils": 0,
+     "elu": true
+    },
+    "corroboration": false
+   },
+   "sortie": {
+    "route": "modele_brow_x",
+    "routeAujourdhui": "exception",
+    "modele": "client-annulation-trop-tard-retour",
+    "codeMessage": "T180",
+    "actions": [],
+    "urgente": false,
+    "motif": "annulation_trop_tard_retour",
+    "regle": "§3.1 trop tard, T180 (décision 28, MODELES-MANQUANTS-1202)",
+    "prenom": null,
+    "variante": null,
+    "envoiAuPlusTot": "2026-11-10T10:00:00.000Z",
+    "diagnostic": {
+     "etape": "table",
+     "sansClassifieur": false,
+     "numerosStricts": [
+      "20142"
+     ],
+     "numeroRetenu": "#20142",
+     "numeroFaible": false,
+     "familles": [
+      "annulMod"
+     ],
+     "signaux": [],
+     "identiteConfirmee": true
+    }
+   }
+  },
+  {
+   "id": "r243",
+   "entree": {
+    "contexte": {
+     "maintenant": "2026-11-10T11:00:00+01:00",
+     "mode": "a",
+     "passage": null,
+     "fermetureDeclaree": false,
+     "rangDansPassage": null,
+     "plafondParPassage": null,
+     "ticketF1": null,
+     "rebondNotreEnvoi": false,
+     "ticketF1Ouvert": false
+    },
+    "canal": "email",
+    "categorie": null,
+    "objet": "",
+    "messages": [
+     {
+      "texte": "Bonjour, je n'ai pas eu le temps d'aller chercher ma commande #20143 au point relais et elle est retournée à l'expéditeur. Comment faire pour la recevoir ? Merci",
+      "recuLe": "2026-11-10T08:00:00.000Z"
+     }
+    ],
+    "texteMasque": "",
+    "piecesJointes": 0,
+    "imagesEnLigneKo": [],
+    "exclusion": null,
+    "expediteur": {
+     "adresseBrowX": false,
+     "authentifie": true,
+     "replyToDifferent": false,
+     "nomAffichage": null
+    },
+    "fil": {
+     "etat": "NOUVEAU",
+     "messagesSortants": 0,
+     "modeleDejaEnvoye": null,
+     "messageOrigine": null,
+     "precisionVariante": null,
+     "numeroDossier": null,
+     "dossier": null,
+     "validationHumaine": false,
+     "messageHumainPosterieurAValidation": false,
+     "dossierDejaTicket": false,
+     "t6Envoye": false,
+     "reponduParBrouillon": false,
+     "envoiAmbigu": null
+    },
+    "A": {
+     "intention": "point_relais",
+     "sousType": null,
+     "numero": "#20143",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [
+      "evenement_transporteur"
+     ],
+     "articlesCites": [],
+     "passages": [
+      "je n'ai pas eu le temps d'aller chercher ma commande #20143 au point relais"
+     ]
+    },
+    "B": {
+     "intention": "point_relais",
+     "sousType": null,
+     "numero": "#20143",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [
+      "evenement_transporteur"
+     ],
+     "articlesCites": [],
+     "passages": [
+      "elle est retournée à l'expéditeur"
+     ]
+    },
+    "commandes": {
+     "#20143": {
+      "numero": "#20143",
+      "etat": 70,
+      "etatsColis": [
+       70
+      ],
+      "carrierCode": "CPR_72A",
+      "colise": false,
+      "ageColisageMinJO": null,
+      "ageColisageMaxJO": null,
+      "immobileJO": null,
+      "preuveTransporteur": null,
+      "creeeIlYaJours": null,
+      "expedieeIlYaJours": null,
+      "livreeIlYaJours": null,
+      "etatRelu": true,
+      "colisRetourne": {
+       "revenuLe": "2026-11-09T10:00:00.000Z"
+      },
+      "ecartParcelOrderLines": null,
+      "fulfillment": "FULFILLED",
+      "retourExistant": false,
+      "remboursement": false,
+      "annulee": false,
+      "articleRembourse": false,
+      "commandeIncomplete": false,
+      "articleRecuEgalLigneCommandee": false,
+      "lignes": null,
+      "casEnregistre": false,
+      "emailIdentique": true,
+      "codePostal": null,
+      "raisonSociale": null,
+      "prenom": null
+     }
+    },
+    "autresCommandes": [],
+    "numerosConnusBase": [],
+    "historiqueEnvois": [],
+    "doublons": {
+     "autresFils": 0,
+     "elu": true
+    },
+    "corroboration": false
+   },
+   "sortie": {
+    "route": "modele_brow_x",
+    "routeAujourdhui": "exception",
+    "modele": "client-colis-non-retire-reexpedition",
+    "codeMessage": "T181",
+    "actions": [],
+    "urgente": false,
+    "motif": "colis_non_retire_revenu",
+    "regle": "§3.1 suivi, T181 (décision 29, MODELES-MANQUANTS-1202)",
+    "prenom": null,
+    "variante": null,
+    "envoiAuPlusTot": "2026-11-10T10:00:00.000Z",
+    "diagnostic": {
+     "etape": "table",
+     "sansClassifieur": false,
+     "numerosStricts": [
+      "20143"
+     ],
+     "numeroRetenu": "#20143",
+     "numeroFaible": false,
+     "familles": [
+      "demande"
+     ],
+     "signaux": [
+      "verifications_deja_faites",
+      "evenement_transporteur"
+     ],
+     "identiteConfirmee": true,
+     "concordance": [
+      "signal_evenement_non_retire_est_la_demande"
+     ]
+    }
+   }
+  },
+  {
+   "id": "r244",
+   "entree": {
+    "contexte": {
+     "maintenant": "2026-11-10T11:00:00+01:00",
+     "mode": "a",
+     "passage": null,
+     "fermetureDeclaree": false,
+     "rangDansPassage": null,
+     "plafondParPassage": null,
+     "ticketF1": null,
+     "rebondNotreEnvoi": false,
+     "ticketF1Ouvert": false
+    },
+    "canal": "email",
+    "categorie": null,
+    "objet": "",
+    "messages": [
+     {
+      "texte": "Bonjour, je n'ai toujours pas reçu ma commande n° AB-482913, pouvez-vous me dire où elle en est ? Merci",
+      "recuLe": "2026-11-10T08:00:00.000Z"
+     }
+    ],
+    "texteMasque": "",
+    "piecesJointes": 0,
+    "imagesEnLigneKo": [],
+    "exclusion": null,
+    "expediteur": {
+     "adresseBrowX": false,
+     "authentifie": true,
+     "replyToDifferent": false,
+     "nomAffichage": null
+    },
+    "fil": {
+     "etat": "NOUVEAU",
+     "messagesSortants": 0,
+     "modeleDejaEnvoye": null,
+     "messageOrigine": null,
+     "precisionVariante": null,
+     "numeroDossier": null,
+     "dossier": null,
+     "validationHumaine": false,
+     "messageHumainPosterieurAValidation": false,
+     "dossierDejaTicket": false,
+     "t6Envoye": false,
+     "reponduParBrouillon": false,
+     "envoiAmbigu": null
+    },
+    "A": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": null,
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "je n'ai toujours pas reçu ma commande n° AB-482913"
+     ]
+    },
+    "B": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": null,
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "pouvez-vous me dire où elle en est"
+     ]
+    },
+    "commandes": {},
+    "autresCommandes": [],
+    "numerosConnusBase": [],
+    "historiqueEnvois": [],
+    "doublons": {
+     "autresFils": 0,
+     "elu": true
+    },
+    "corroboration": false
+   },
+   "sortie": {
+    "route": "modele_brow_x",
+    "routeAujourdhui": "exception",
+    "modele": "client-erreur-enseigne",
+    "codeMessage": "T182",
+    "actions": [],
+    "urgente": false,
+    "motif": "erreur_enseigne",
+    "regle": "§4 n° absent, T182 (décision 30, MODELES-MANQUANTS-1202)",
+    "prenom": null,
+    "variante": null,
+    "envoiAuPlusTot": "2026-11-10T10:00:00.000Z",
+    "diagnostic": {
+     "etape": "table",
+     "sansClassifieur": false,
+     "numerosStricts": [],
+     "numeroRetenu": null,
+     "numeroFaible": false,
+     "familles": [
+      "nonReception",
+      "demande"
+     ],
+     "signaux": [],
+     "identiteConfirmee": null
     }
    }
   }

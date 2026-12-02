@@ -70,6 +70,10 @@ export const ISSUE_DU_CODE: Readonly<Record<CodeMessage, Issue>> = {
   T165: { classe: 'information', theme: 'sans_objet', processus: ['redirection', 'autre'] },
   // FACTURE-1201 (2026-12-01) : n° de TVA ajouté à la commande, jamais émis avant ce lot, ombre seule : VERSION_GRAVITE inchangée.
   T170: { classe: 'operation', theme: 'sans_objet', processus: ['facture'] },
+  // MODELES-MANQUANTS-1202 (2026-12-02) : jamais émis avant ce lot, ombre seule : VERSION_GRAVITE inchangée.
+  T180: { classe: 'information', theme: 'sans_objet', processus: ['annulation', 'retour_retractation', 'remboursement'] },
+  T181: { classe: 'question', theme: 'sans_objet', processus: ['point_relais', 'renvoi_remplacement', 'demande_precision'] },
+  T182: { classe: 'information', theme: 'sans_objet', processus: ['redirection', 'demande_precision', 'autre'] },
 };
 
 // Processus attendus d'un ticket Futurlog du service (F1 à F5).

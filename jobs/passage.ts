@@ -104,6 +104,8 @@ import type { BilanPassage, Db, DecisionEntree, EnvoiLu, EnvoisDuFil, EtatDuFil,
 import { MOTIFS_EQUIPE } from '../store/categories.ts';
 import { conversationDuFil, enregistrerEtRattacher } from '../store/dossiers.ts';
 import type { ContexteRattachement } from '../store/dossiers.ts';
+import { retoursDesCommandes } from '../store/logistique.ts';
+import type { RetourDeCommande } from '../store/logistique.ts';
 import { NOMS_MAX_PAR_PASSAGE, identifierClient, pistesDesFaits } from './identite.ts';
 import type { IdentiteClient, SourcesIdentite } from './identite.ts';
 import { garderEtatsFuturlog, lignesEtatsFuturlog } from '../store/etats-futurlog.ts';
@@ -116,7 +118,7 @@ import type { AuteurMessage, ModePassage, StatutEnvoiManuel } from '../store/sch
 import {
   SANS_ETAT_STOCKE, SUFFIXE_REJEU, analyserFil, auteurDuDernierMessage, autreCommande, calculerDoublons, commandeLue, construireEntree, couperAvantReponse,
   deuxJoursOuvresAvant, elusDesDoublons, envoiSimule, etatStockeDeSimule, repriseParSuite, exceptionHorsRouteur, faitsModifiablesLus, groupesDoublons, historiqueDesEnvois, lireMailFuturlog, nosEnvois, rebondApresNotreEnvoi,
-  numerosCites, objetClassifieur, texteClassifieur, texteUnite, vueDeExpeditions,
+  numerosCites, objetClassifieur, texteClassifieur, texteUnite, vueDeExpeditions, ombreFormulaire,
 } from './entree.ts';
 import type { CandidatDoublon, Ecart, EtatSimule, EtatStocke, FilAnalyse, MailFuturlog, PaireObservation, ParametresEntree } from './entree.ts';
 import { brouillonsReels, sansNosBrouillons } from './brouillons.ts';
@@ -399,6 +401,9 @@ export interface Stockage {
   // eux ne lit ni attente ni réclamation (routeur d'avant).
   conversationDuFil?(filId: string): Promise<EtatStocke['conversation']>;
   reclamationsOuvertes?(commandes: string[]): Promise<NonNullable<EtatStocke['reclamations']>>;
+  // MODELES-MANQUANTS-1202 (point 2, décision 29) : retours Futurlog relevés (store/logistique.ts retoursDesCommandes, table retours_futurlog), lus pour poser
+  // CommandeLue.colisRetourne. Jamais en rejeu (le relevé est celui d'aujourd'hui). Optionnel : un faux stockage sans lui ne pose rien (routeur d'avant).
+  retoursDesCommandes?(numeros: readonly string[]): Promise<Map<string, RetourDeCommande[]>>;
   // id de la décision ; écrit l'état du fil, remet ses échecs à 0 et rattache la décision à un dossier (store/dossiers.ts), le tout dans une
   // transaction ; sauf etat null (rejeu : ni état du fil ni dossier)
   enregistrer(d: DecisionEntree, etat: EtatFil | null, rattachement: ContexteRattachement): Promise<number>;
@@ -940,9 +945,12 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
       // Lot « faits de la demande » : signaux du formulaire, comptés (aucune valeur journalisée).
       if (f.formulaireLu?.ecartEmail === true) compter('formulaire_email_ecart');
       if (f.formulaireLu?.boucheTrou === true) compter('formulaire_numero_bouche_trou');
-      // Libellé inconnu ou catégorie absente (§2 étape 1, V1) : exception avant toute lecture, sans classifieur.
+      // Libellé inconnu ou catégorie absente (§2 étape 1, V1) : compté. Libellé inconnu : exception avant toute lecture, sans classifieur (le parseur
+      // fusionnerait la ligne inconnue dans le champ précédent, jusqu'à la recopier dans l'unité).
+      // MODELES-MANQUANTS-1202 (point 9, décisions 35 et 41 de Simon du 2026-12-02) : catégorie absente seule : le formulaire est lu comme un e-mail libre
+      // (catégorie nulle, champ n° et message lus par parserFormulaire), routé en entier ; la route du jour reste l'exception (decider, ombre seule).
       if (f.formulaireNonConforme) compter(`sousraison_formulaire_non_conforme_${f.causeFormulaire ?? 'inconnue'}`);
-      if (f.formulaireNonConforme) return { type: 'decide', f, sortie: exceptionHorsRouteur('formulaire_non_conforme', '§2 étape 1, V1'), entree: null };
+      if (f.formulaireNonConforme && f.causeFormulaire !== 'categorie_absente') return { type: 'decide', f, sortie: exceptionHorsRouteur('formulaire_non_conforme', '§2 étape 1, V1'), entree: null };
       const hache = hacherDemandeur(f.demandeur);
       const connus = rejeu !== null ? [...(p.numerosConnusRejeu ?? [])] : hache === null ? [] : await stockage.numerosDuDemandeur(hache, fenetre, f.dernierMessage);
       // Migration 0038 : validation de l'équipe, retenue seulement si elle porte sur le message décidé (message_vu) ; un message plus récent la périme
@@ -1168,9 +1176,16 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
   // Une seule décision par fil : enregistrée, comptée, journalisée, puis passée au point d'extension. etat : état écrit pour
   // le fil, celui du fil lu par défaut.
   async function decider(
-    id: string, f: FilAnalyse | null, sortie: Sortie, entree: Entree | null, A: SortieClassifieur | null, B: SortieClassifieur | null,
+    id: string, f: FilAnalyse | null, sortieRouteur: Sortie, entree: Entree | null, A: SortieClassifieur | null, B: SortieClassifieur | null,
     tokens: { entree: number; sortie: number } | null, etatLu: EtatFil = f?.humain ? 'HUMAIN' : 'NOUVEAU',
   ): Promise<void> {
+    let sortie = sortieRouteur;
+    // MODELES-MANQUANTS-1202 (point 9) : formulaire sans catégorie, routé comme un e-mail libre en ombre seule : la route du jour reste l'exception
+    // (l'équipe le lit comme avant), la route simulée est celle du routeur. Une sortie déjà en exception ou sans action ne change pas.
+    if (ombreFormulaire(f) && sortie.routeAujourdhui !== 'exception' && sortie.routeAujourdhui !== 'aucune_action') {
+      sortie = { ...sortie, routeAujourdhui: 'exception' };
+      compter('formulaire_categorie_absente_ombre');
+    }
     const etat = rejeu === null ? etatLu : null;
     // Fil illisible : id du message inconnu, clé de remplacement unique par épisode (un fil de nouveau illisible plus tard
     // n'entre pas en conflit avec l'ancienne décision).
@@ -1316,6 +1331,28 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
     return sortie;
   }
 
+  // MODELES-MANQUANTS-1202 (point 2) : fait « retour Futurlog annoncé » posé sur les commandes d'un dossier de suivi, de point relais ou de non-réception
+  // (mêmes intentions que suiviTransporteurUtile, sans réclamation), jamais en rejeu : le plus récent annoncé avant le passage. Une panne ne pose qu'un
+  // compteur `colis_retourne_lecture_en_echec` (jamais un échec du passage) ; lu : `colis_retourne_lu` ou `colis_retourne_absent`.
+  async function avecColisRetourne(A: SortieClassifieur | null, B: SortieClassifieur | null, commandes: Record<string, CommandeLue>): Promise<Record<string, CommandeLue>> {
+    const numeros = Object.keys(commandes);
+    if (rejeu !== null || stockage.retoursDesCommandes === undefined || numeros.length === 0 || !suiviTransporteurUtile([A?.intention, B?.intention], false)) return commandes;
+    let lus: Map<string, RetourDeCommande[]>;
+    try {
+      lus = await stockage.retoursDesCommandes(numeros);
+    } catch {
+      compter('colis_retourne_lecture_en_echec');
+      return commandes;
+    }
+    const sortie: Record<string, CommandeLue> = {};
+    for (const [n, c] of Object.entries(commandes)) {
+      const r = (lus.get(n) ?? []).filter((x) => x.annonceLe.getTime() <= maintenant.getTime())[0];
+      compter(r === undefined ? 'colis_retourne_absent' : 'colis_retourne_lu');
+      sortie[n] = { ...c, colisRetourne: r === undefined ? null : { revenuLe: r.revenuLe === null ? null : r.revenuLe.toISOString() } };
+    }
+    return sortie;
+  }
+
   // Les doublons après leur élu (stable pour le reste) : le dossier de l'élu existe quand ils le rejoignent.
   const ordre = [...prepares.filter((x) => !(x.type === 'classe' && elus.has(x.f.filId))), ...prepares.filter((x) => x.type === 'classe' && elus.has(x.f.filId))];
   for (const x of ordre) {
@@ -1346,8 +1383,8 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
     try {
       const cle = groupes.get(x.f.filId) ?? null;
       const autres = citations.filter((o) => o.f.filId !== x.f.filId && (cle === null || o.cle !== cle));
-      const commandes = await avecSuiviTransporteur(x.A, x.B, x.stocke, Object.fromEntries(Object.entries(x.lectures.commandes).map(([n, c]) =>
-        [n, autres.some((o) => o.numeros.includes(n)) ? { ...c, casEnregistre: true } : c])));
+      const commandes = await avecColisRetourne(x.A, x.B, await avecSuiviTransporteur(x.A, x.B, x.stocke, Object.fromEntries(Object.entries(x.lectures.commandes).map(([n, c]) =>
+        [n, autres.some((o) => o.numeros.includes(n)) ? { ...c, casEnregistre: true } : c]))));
       const duDemandeur = x.f.demandeur === '' ? [] : autres.filter((o) => o.f.demandeur === x.f.demandeur).flatMap((o) => o.numeros);
       entree = avecLecture(construireEntree({
         fil: x.f, maintenant, passage: p.passage, rang: x.rang, A: x.A, B: x.B, commandes, autresCommandes: x.lectures.autres, historiqueLu: x.lectures.autresLues,
@@ -1897,6 +1934,7 @@ export function stockageReel(db: Db): Stockage {
     validationDuFil: (filId) => validationDuFil(db, filId),
     conversationDuFil: (filId) => conversationDuFil(db, filId, new Date()),
     reclamationsOuvertes: (commandes) => reclamationsOuvertes(db, commandes),
+    retoursDesCommandes: (numeros) => retoursDesCommandes(db, numeros),
     nosEnvoisDuFil: (filId) => nosEnvoisDuFil(db, filId),
     ecrireDernierAuteur: (filId, auteur, le) => ecrireDernierAuteur(db, filId, auteur, le),
     exceptionRebond: (d) => ecrireExceptionRebond(db, d),

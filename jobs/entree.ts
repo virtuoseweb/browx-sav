@@ -511,6 +511,11 @@ function champSonde(ligne: string): 'message' | 'commande' | 'categorie' | 'conn
 // Non conforme : une ligne « libellé : » inconnue avant le message (parserFormulaire la fusionnerait dans le champ précédent,
 // jusqu'à la recopier dans l'unité), ou le format actuel (champ n° de commande présent) sans catégorie. Les anciens formulaires
 // et les formulaires étrangers n'ont ni n° ni catégorie (docs/formulaire-contact.md) : ils restent conformes.
+// MODELES-MANQUANTS-1202 (point 9) : formulaire du format actuel sans catégorie : lu comme un e-mail libre (catégorie nulle) et routé, route du jour
+// toujours l'exception (jobs/passage.ts decider). Un libellé inconnu reste l'exception formulaire_non_conforme, sans routage.
+export const ombreFormulaire = (f: { formulaireNonConforme: boolean; causeFormulaire?: string | null } | null): boolean =>
+  f !== null && f.formulaireNonConforme && f.causeFormulaire === 'categorie_absente';
+
 export function formulaireNonConforme(corps: string): boolean {
   return causeFormulaireNonConforme(corps) !== null;
 }

@@ -155,6 +155,8 @@ export function construireEntree(sc: Scenario, A: SortieClassifieur | null, B: S
   // ou panne, comptées par le passage).
   const lienSuivi = prendre<{ numeroSuivi: string; url: string }>('lienSuivi');
   const suiviTransporteur = prendre<CommandeLue['suiviTransporteur']>('suiviTransporteur');
+  // MODELES-MANQUANTS-1202 (point 2) : retour Futurlog annoncé pour la commande ; absent du décor : non lu.
+  const colisRetourne = prendre<CommandeLue['colisRetourne']>('colisRetourne');
 
   const etatsColis = stateCodes ?? Array(parcels).fill(stateCode ?? 90);
   const etatMin = Math.min(...etatsColis);
@@ -177,6 +179,7 @@ export function construireEntree(sc: Scenario, A: SortieClassifieur | null, B: S
       etatRelu: !relectureAbsente,
       ...(lienSuivi === undefined ? {} : { colisSuivi: [lienSuivi] }),
       ...(suiviTransporteur === undefined ? {} : { suiviTransporteur }),
+      ...(colisRetourne === undefined ? {} : { colisRetourne }),
       ecartParcelOrderLines: ecart ?? null,
       fulfillment: (fulfillmentDonne ?? (etatMin >= 40 ? 'FULFILLED' : 'UNFULFILLED')) as CommandeLue['fulfillment'],
       retourExistant,

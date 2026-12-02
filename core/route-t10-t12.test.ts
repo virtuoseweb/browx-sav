@@ -248,7 +248,7 @@ describe('T11 : colis en acheminement (ligne B)', () => {
 
 describe('NATURE_APRES_T9 (C11, source unique de seconde_demande, lot 1 du 2026-11-16)', () => {
   it('« demande » : T4, T6, T7, T9 et T16 (photos) ; tout autre code est une réponse', () => {
-    assert.deepEqual(Object.entries(NATURE_APRES_T9).filter(([, n]) => n === 'demande').map(([c]) => c).sort(), ['T16', 'T161', 'T164', 'T4', 'T6', 'T7', 'T9']); // NEGO-1201 (2026-12-01) : T161 et T164 demandent produits, quantités et trois précisions
+    assert.deepEqual(Object.entries(NATURE_APRES_T9).filter(([, n]) => n === 'demande').map(([c]) => c).sort(), ['T16', 'T161', 'T164', 'T181', 'T4', 'T6', 'T7', 'T9']); // MODELES-MANQUANTS-1202 (2026-12-02) : T181 demande le mode de réexpédition ; NEGO-1201 (2026-12-01) : T161 et T164 demandent produits, quantités et trois précisions
     assert.deepEqual(Object.keys(NATURE_APRES_T9).sort(), Object.keys(MODELES).sort());
   });
 });

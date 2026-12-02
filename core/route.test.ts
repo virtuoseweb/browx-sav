@@ -25,7 +25,7 @@ import { estObjetNotification, BROUILLONS_BROWX, INTENTIONS, MANQUES, router, SI
 import { VARIANTE_MOTEUR } from './route/types.ts';
 import { commandeLue } from '../jobs/entree.ts';
 import { gesteDeDecision } from './preparation.ts';
-import { accuseSeulOmbre } from './signalement.ts';
+import { accuseSeulOmbre, traiterSignalement } from './signalement.ts';
 import { fusionnerObservation } from '../store/db.ts';
 import { GRAPHE } from './route/graphe.ts';
 import type { AutreCommande, CommandeLue, Entree, Signal, Sortie, SortieClassifieur } from './route.ts';
@@ -209,6 +209,8 @@ export function construireEntree(sc: Scenario, ann: Annotation): Construit {
   // ou panne, comptées par le passage).
   const lienSuivi = prendre<{ numeroSuivi: string; url: string }>('lienSuivi');
   const suiviTransporteur = prendre<CommandeLue['suiviTransporteur']>('suiviTransporteur');
+  // MODELES-MANQUANTS-1202 (point 2) : retour Futurlog annoncé pour la commande ; absent du décor : non lu.
+  const colisRetourne = prendre<CommandeLue['colisRetourne']>('colisRetourne');
 
   const etatsColis = stateCodes ?? Array(parcels).fill(stateCode ?? 90);
   const etatMin = Math.min(...etatsColis);
@@ -230,6 +232,7 @@ export function construireEntree(sc: Scenario, ann: Annotation): Construit {
       etatRelu: !relectureAbsente,
       ...(lienSuivi === undefined ? {} : { colisSuivi: [lienSuivi] }),
       ...(suiviTransporteur === undefined ? {} : { suiviTransporteur }),
+      ...(colisRetourne === undefined ? {} : { colisRetourne }),
       ecartParcelOrderLines: ecart ?? null,
       fulfillment: (fulfillmentDonne ?? (etatMin >= 40 ? 'FULFILLED' : 'UNFULFILLED')) as CommandeLue['fulfillment'],
       retourExistant,
@@ -420,10 +423,10 @@ export const ECARTS_CONNUS_BASE: { id: string; raison: string; section: string }
 export const ECARTS_CONNUS = ECARTS_CONNUS_BASE;
 const idsEcarts = new Set(ECARTS_CONNUS.map((x) => x.id));
 
-describe('routeur : 240 scénarios, chemin réel (fixtures -> entrée typée -> router)', () => {
+describe('routeur : 244 scénarios, chemin réel (fixtures -> entrée typée -> router)', () => {
   it('chaque scénario a une annotation A/B et inversement', () => {
-    assert.equal(scenarios.length, 240); // r224 à r231 : PRO-PARTENARIAT-1202 (décision 38 : professionnels, débutante, distribution, partenariat porteur) ; r223 : LIVRAISON-MONTANT-1201 (montants de la commande et de la livraison choisie, aucun paiement contesté) ; r211 à r222 : NUMERO-ABSENT-QUESTION-1201 (n° demandé pour une erreur de préparation ou un défaut) ; r207 à r210 : FACTURE-1201 (n° de TVA, T170) ; r204 à r206 : REMB-AUTO-1201 (annulez et remboursez) et FUSION-PASSAGES-1201 (garde du message entier), 2026-12-01 ; r188 et r189 : passages ;  r199 à r203 : SANTE-1201 (2026-12-01, santé par les fiches validées, route du jour inchangée) ; r185 et r186 : 2026-12-01 (signal colis sans contenu, T4) ; r187 à r189 : 2026-12-01 soir (menace levée, fusion, paire nommée par le classifieur) ; r190 à r198 : NEGO-1201 (2026-12-01, négociation commerciale)
-    assert.equal(annotations.length, 240);
+    assert.equal(scenarios.length, 244); // r241 à r244 : MODELES-MANQUANTS-1202 (décision 32, plainte de livraison avec montants, suivi d'abord ; T180 à T182, décisions 28 à 30) ; r224 à r231 : PRO-PARTENARIAT-1202 (décision 38 : professionnels, débutante, distribution, partenariat porteur) ; r223 : LIVRAISON-MONTANT-1201 (montants de la commande et de la livraison choisie, aucun paiement contesté) ; r211 à r222 : NUMERO-ABSENT-QUESTION-1201 (n° demandé pour une erreur de préparation ou un défaut) ; r207 à r210 : FACTURE-1201 (n° de TVA, T170) ; r204 à r206 : REMB-AUTO-1201 (annulez et remboursez) et FUSION-PASSAGES-1201 (garde du message entier), 2026-12-01 ; r188 et r189 : passages ;  r199 à r203 : SANTE-1201 (2026-12-01, santé par les fiches validées, route du jour inchangée) ; r185 et r186 : 2026-12-01 (signal colis sans contenu, T4) ; r187 à r189 : 2026-12-01 soir (menace levée, fusion, paire nommée par le classifieur) ; r190 à r198 : NEGO-1201 (2026-12-01, négociation commerciale)
+    assert.equal(annotations.length, 244);
     assert.deepEqual(scenarios.map((s) => s.id), annotations.map((a) => a.id));
   });
 
@@ -484,13 +487,13 @@ describe('« annulez et remboursez-moi » : geste d\'annulation avant colisage s
   });
 });
 
-describe('routeur : invariants sur les 240 scénarios', () => {
+describe('routeur : invariants sur les 244 scénarios', () => {
   const sorties = scenarios.map((sc) => {
     const { entree } = construireEntree(sc, annotationParId.get(sc.id)!);
     return { sc, entree, sortie: router(entree) };
   });
 
-  it('pièce jointe non demandée sur les 240 scénarios : motif final unique, sous-raison dans la liste fermée du graphe, sorties d\'avant inchangées', () => {
+  it('pièce jointe non demandée sur les 244 scénarios : motif final unique, sous-raison dans la liste fermée du graphe, sorties d\'avant inchangées', () => {
     const apresPiece = new Set(GRAPHE.slice(GRAPHE.findIndex((e) => e.id === 'piece_jointe') + 1).flatMap((e) => e.noeuds.flatMap((n) => n.sorties.map((x) => x.motif))));
     let lues = 0;
     let rattachees = 0;
@@ -1729,12 +1732,28 @@ describe('point 9 : T9 dès que le service n\'est pas sûr (§4 point 7)', () =>
   }
   it('LIVRAISON-MONTANT-1201 (r223) : plainte de livraison qui cite les montants de la commande et de la livraison choisie : signalement « plainte », accusé T140, jamais T143 « contrôle du paiement »', () => {
     const s = router(entreeDe('r223').entree);
-    assert.deepEqual([s.route, s.motif, s.codeMessage, s.diagnostic.signalement], ['exception', 'categorie_incompatible', null, 'plainte'], 'la route de fond ne change pas : l\'équipe lit');
+    // MODELES-MANQUANTS-1202 (décision 32) : le montant ne détourne plus le dossier, les vérifications de suivi passent d'abord ; sans lien de suivi, l'équipe.
+    assert.deepEqual([s.route, s.routeAujourdhui, s.motif, s.codeMessage, s.diagnostic.signalement, s.diagnostic.plainteLivraisonOmbre], ['exception', 'exception', 'lien_suivi_absent', null, 'plainte', true]);
     assert.equal(accuseSeulOmbre(s, entreeDe('r223').entree, null), 'T140', 'accusé seul de l\'ombre choisi hors du routeur, depuis le signalement lu');
     // Un mot de paiement contesté rend le montant : l'accusé de paiement reste dû.
     const e = entreeDe('r223').entree;
     e.messages = e.messages.map((m) => ({ ...m, texte: `${m.texte} Vous m'avez aussi prélevé deux fois.` }));
     assert.equal(router(e).diagnostic.signalement, 'montant');
+  });
+  it('décision 32 (r241) : plainte de livraison avec montants, colis au point relais et lien conforme : T12 en ombre seule, accusé de plainte, jamais de paiement', () => {
+    const s = router(entreeDe('r241').entree);
+    assert.deepEqual([s.route, s.routeAujourdhui, s.codeMessage, s.motif, s.diagnostic.signalement, s.diagnostic.plainteLivraisonOmbre], ['modele_brow_x', 'exception', 'T12', 'colis_au_point_relais', 'plainte', true]);
+    const t = traiterSignalement(s, entreeDe('r241').entree);
+    assert.deepEqual([t.diagnostic.fusion?.codes, t.routeAujourdhui, t.urgente], [['T140', 'T12'], 'exception', true], 'accusé de plainte fusionné à la réponse de fond, dossier urgent');
+    // Gardes fermées : remboursement demandé, deux n° forts, ou un mot de livraison reçue : la sortie d'avant (l'équipe, catégorie incompatible).
+    for (const s2 of [
+      avec('r241', (e) => { e.messages = e.messages.map((m) => ({ ...m, texte: `${m.texte} Je veux être remboursée.` })); }),
+      avec('r241', (e) => { e.messages = e.messages.map((m) => ({ ...m, texte: `${m.texte} Même chose pour la commande #20099.` })); }),
+      avec('r241', (e) => { e.messages = e.messages.map((m) => ({ ...m, texte: `${m.texte} Vous m'avez aussi prélevé deux fois.` })); }),
+    ]) {
+      assert.equal(s2.route, 'exception');
+      assert.equal(s2.diagnostic.plainteLivraisonOmbre, undefined);
+    }
   });
   it('défaut sans n° : retour ou échange déjà demandé, photo jointe, A et B divergents : l\'équipe, jamais T9', () => {
     assert.deepEqual([router(entreeDe('r222').entree)].map((s) => [s.route, s.motif, s.codeMessage]), [['exception', 'defaut_decision_demandee', null]]);
@@ -2787,7 +2806,7 @@ describe('revue : veto « article hors commande » (R8) et OrderLines non lues',
     });
     assert.equal(s.codeMessage, 'T3');
   });
-  it('le décor des scénarios porte des lignes quand un article est cité (le veto est exercé par les 240 scénarios)', () => {
+  it('le décor des scénarios porte des lignes quand un article est cité (le veto est exercé par les 244 scénarios)', () => {
     const cites = scenarios.filter((sc) => (annotationParId.get(sc.id)!.A.articles_cites as string[]).length > 0);
     assert.ok(cites.length >= 20);
     const sansLignes = cites.filter((sc) => Object.values(construireEntree(sc, annotationParId.get(sc.id)!).entree.commandes).some((c) => c.lignes === null));
@@ -2884,6 +2903,19 @@ describe('langues comprises fr, en, es, it, de : preuve positive et concordance 
       assert.equal(langueDetectee(t), 'incertaine', t);
       for (const faux of ['es', 'fr', 'de']) assert.equal(avec('r064', (e) => enLangue(e, t, faux)).motif, 'langue_non_confirmee', t);
     }
+  });
+  // MODELES-MANQUANTS-1202 (point 8, décisions 35 et 45) : détecteur incertain (un seul mot outil), aucun mot hors liste, A = B sur une langue comprise
+  // dont un mot outil est écrit : la chaîne continue avec la langue de A et B, route simulée du français, route du jour l'exception (ombre seule).
+  it('point 8 : anglais à un seul mot outil, A = B = en : route simulée flux_1_A2, aujourd\'hui l\'exception ; A ≠ B ou sans mot de la langue : langue_non_confirmee', () => {
+    const t = 'Good morning, order #15644 tracking shows nothing new since Monday';
+    assert.equal(langueDetectee(t), 'incertaine');
+    const s = avec('r064', (e) => enLangue(e, t, 'en'));
+    assert.equal(`${s.route}/${s.routeAujourdhui}:${s.codeMessage}`, 'flux_1_A2/exception:T1', s.motif);
+    assert.equal(s.diagnostic.langueOmbre, true);
+    const divergents = avec('r064', (e) => { enLangue(e, t, 'en'); e.B = { ...e.B!, langue: 'fr' }; });
+    assert.equal(divergents.motif, 'langue_non_confirmee');
+    // « es » concordant mais aucun mot outil espagnol écrit : aucune preuve, l'exception d'avant.
+    assert.equal(avec('r064', (e) => enLangue(e, t, 'es')).motif, 'langue_non_confirmee');
   });
   it('espagnol courant sans « hola » : lu « es »', () => {
     for (const t of ['No he recibido nada de mi pedido en la dirección que di', 'Me pueden decir en qué estado está mi envío']) {

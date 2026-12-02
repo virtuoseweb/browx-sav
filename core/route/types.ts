@@ -71,7 +71,11 @@ export type CodeMessage =
   | 'T160' | 'T161' | 'T162' | 'T163' | 'T164' | 'T165'
   // FACTURE-1201 (2026-12-01, décision n° 20 de Simon) : n° de TVA ajouté à la commande (orderUpdate du seul `vat_number`), facture à télécharger dans l'espace client ;
   // ombre seule (MODELES_OMBRE_SEULE) : la réponse ne part que de l'exécuteur du geste `tva`, après l'écriture réussie (jobs/actions.ts). Plage T170 à T179 : facture.
-  | 'T170';
+  | 'T170'
+  // MODELES-MANQUANTS-1202 (2026-12-02, décisions 28 à 30 de Simon) : réponses de l'équipe jusque-là sans modèle ; ombre seule (MODELES_OMBRE_SEULE). Plage T180 à
+  // T189. T180 annulation trop tardive (retour demandé, remboursement à réception, décision 28), T181 colis non retiré revenu (réexpédition au choix, décision 29),
+  // T182 numéro d'une autre enseigne (décision 30).
+  | 'T180' | 'T181' | 'T182';
 // F6 (annulation) et F7 (modification d'adresse) : tickets des écritures de H12 b, ouverts par jobs/actions.ts (traiterGestes) seul, jamais émis par le
 // routeur (CodeMessage n'est pas élargi : c'est l'ensemble des codes que le routeur peut émettre).
 export type CodeAction = 'F1' | 'F2' | 'F3' | 'F4' | 'F5' | 'F6' | 'F7' | 'rattachement_pieces' | 'fiche_validation_humaine';
@@ -88,7 +92,9 @@ export const CODES_NEGOCIATION: readonly CodeMessage[] = ['T160', 'T161', 'T162'
 export const CODES_NEGOCIATION_REPONDUS: readonly string[] = ['T160', 'T161', 'T162', 'T163'];
 // Ombre seule (SUIVI-LIVRE-1126, 2026-11-26) : route du jour toujours l'exception, quel que soit un réglage (core/route.ts avecEnvoi). Pas un brouillon :
 // la clé `brouillons_ouverts` absente les ouvre tous (core/gestes-positions.ts). L'ouverture est une décision de Simon après la mesure, en code.
-export const MODELES_OMBRE_SEULE: readonly CodeMessage[] = ['T150', ...CODES_NEGOCIATION, 'T170'];
+// MODELES-MANQUANTS-1202 (2026-12-02) : les trois codes de la plage T180 à T189, dans l'ordre.
+export const CODES_MODELES_MANQUANTS: readonly CodeMessage[] = ['T180', 'T181', 'T182'];
+export const MODELES_OMBRE_SEULE: readonly CodeMessage[] = ['T150', ...CODES_NEGOCIATION, 'T170', ...CODES_MODELES_MANQUANTS];
 // Variante des décisions que le moteur de conversation a choisies (étape `moteur_choix`, core/moteur.ts) : la provenance d'une ligne d'envoi, relue à l'exécution
 // (jobs/actions.ts, LigneDue.moteur). Un motif seul ne la dirait pas : T20 à T22 sont aussi des sorties du routeur. Aucune sortie du routeur ne la pose (core/moteur.test.ts).
 export const VARIANTE_MOTEUR = 'moteur';
@@ -143,6 +149,9 @@ export const MODELES: Record<CodeMessage, string> = {
   T164: 'client-formateur-trois-questions',
   T165: 'client-negociation-position-inchangee',
   T170: 'client-facture-tva-ajoutee',
+  T180: 'client-annulation-trop-tard-retour',
+  T181: 'client-colis-non-retire-reexpedition',
+  T182: 'client-erreur-enseigne',
 };
 
 // Nature de chaque message après une demande de précision (C11, §5.3 T9, docs/routage.md) : source unique de la garde seconde_demande de
@@ -155,6 +164,7 @@ export const NATURE_APRES_T9: Readonly<Record<CodeMessage, 'demande' | 'reponse'
   T19: 'reponse', T20: 'reponse', T21: 'reponse', T22: 'reponse', T66: 'reponse', T150: 'reponse',
   T160: 'reponse', T161: 'demande', T162: 'reponse', T163: 'reponse', T164: 'demande', T165: 'reponse',
   T170: 'reponse',
+  T180: 'reponse', T181: 'demande', T182: 'reponse',
 };
 
 // Sortie d'un classifieur (A ou B), après validation de forme par l'appelant.
@@ -341,6 +351,10 @@ export interface CommandeLue {
   // rien de lisible. Lu par le routeur aux seules sorties `etat_non_relu` et `suivi_90_ambigu`, en ombre seule. `preuveTransporteur` reste null : la
   // ligne C (F1 puis T2) sur ce fait est un lot à part (SUIVI-COLIS-RECLAMATION).
   suiviTransporteur?: SuiviTransporteur | null;
+  // MODELES-MANQUANTS-1202 (point 2, décision 29) : retour Futurlog annoncé pour cette commande (GetReturns relevé à chaque tournée, table retours_futurlog,
+  // store/logistique.ts retoursDesCommandes), le plus récent ; `revenuLe` : date ISO du retour à l'entrepôt, null tant qu'il n'est pas revenu. Absent : non lu
+  // (scénarios et référence inchangés) ; null : lu, aucun retour. Lu par le routeur à la seule réponse T181 (colis non retiré), en ombre seule.
+  colisRetourne?: { revenuLe: string | null } | null;
   creeeIlYaJours: number | null;
   // Jours ouvrés depuis la création Shopify (jobs/entree.ts, joursOuvresEntre : fériés compris, heure de Paris) ; garde de T10 (§3.1 A,
   // 2026-11-16). null : date illisible ; absent : non lu. Dans les deux cas, T10 ne sort pas.
@@ -533,6 +547,10 @@ export interface Diagnostic {
   // Menace qui est aussi un litige (core/route/lexiques.ts litigeLu : avocat, plainte, arnaque, tribunal) : posé avec `signalement: 'menace'` ; le litige reste à
   // l'équipe (Simon, 2026-12-01 soir, point 18), core/signalement.ts garde alors l'urgence et la route du jour exception. Absent : menace seule ou autre type.
   signalementLitige?: true;
+  // MODELES-MANQUANTS-1202 (point 8) : détecteur de langue incertain, aucun mot hors liste ; langue tranchée par A et B concordants, ombre seule.
+  langueOmbre?: true;
+  // MODELES-MANQUANTS-1202 (point 5) : plainte de livraison lue autre_sav (montant ou plainte) relue en suivi de colis, ombre seule.
+  plainteLivraisonOmbre?: true;
 }
 
 // Trace du recours, en codes (jamais de texte) : décision de l'IA, codes choisis, action proposée « à confirmer », raison du passage à l'équipe, refus.

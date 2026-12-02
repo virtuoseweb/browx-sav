@@ -236,6 +236,10 @@ const MOTIFS: Record<string, string> = {
   negociation_position_inchangee: 'Négociation : position inchangée',
   // FACTURE-1201 (2026-12-01) : n° de TVA ajouté à la commande.
   facture_tva_a_ajouter: 'Facture : n° de TVA à ajouter à la commande',
+  // MODELES-MANQUANTS-1202 (2026-12-02, décisions 28 à 30) : réponses de l'équipe devenues modèles, en ombre seule.
+  annulation_trop_tard_retour: 'Annulation trop tardive : retour demandé',
+  colis_non_retire_revenu: 'Colis non retiré revenu : réexpédition au choix',
+  erreur_enseigne: 'Numéro d’une autre enseigne',
   trente_non_colise_sans_ligne: 'Commande préparée, pas encore remise au transporteur',
   etat_incoherent_futurlog_shopify: 'États logistique et boutique incohérents',
   colisee_en_attente: 'Colis en attente chez le transporteur',
@@ -345,6 +349,8 @@ const MOTIFS: Record<string, string> = {
     (['facture', 'autre_sav', 'hors_perimetre', 'point_relais', 'suivi_retour', 'annulation', 'modification'] as const)
       .map((i) => [`intention_${i}_sans_flux`, `${LIBELLE_INTENTION[i]}, sans traitement automatique`]),
   ),
+  // MODELES-MANQUANTS-1202 (décision 31) : la facture ne se lit pas avec les accès du service (docs/capacites-sav.md §5, suivi FACTURE-PDF-1202) : motif précis.
+  intention_facture_sans_flux: 'Facture demandée, introuvable par le service : à envoyer',
 };
 
 export const MOTIFS_LIBELLES: readonly string[] = Object.keys(MOTIFS);

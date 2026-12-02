@@ -317,3 +317,19 @@ export function referencesTemporelles(texte: string, jourSemaineMaintenant: numb
 }
 
 export { distanceEdition1 };
+
+// MODELES-MANQUANTS-1202 (point 3, décision 30 de Simon du 2026-12-02) : référence de commande d'une autre enseigne, écrite juste après une ancre de commande
+// (« commande », « order », « achat », suivis au plus de « n° », « numéro », « number » ou « : » ; un « # » appartient à la référence), qui n'a pas la forme d'un n° Brow.X (# et
+// 5 chiffres) : lettres et 4 à 9 chiffres mêlés, 6 à 9 chiffres seuls, ou # et 3 à 4 chiffres. Jamais 10 chiffres et plus (téléphone, n° de suivi, SIRET).
+// Positive et fermée : sans ancre, aucune référence ; une ancre suivie d'un mot (« commande de 200 € ») n'en donne aucune.
+const ANCRE_ETRANGERE = /(?<![\p{L}\d])(?:commande|order|achat)\s*(?:(?:n°|no\.?|nr\.?|num[ée]ro|number)\s*)?:?\s*(#?[A-Za-z0-9][A-Za-z0-9-]*)/giu;
+export function referenceEtrangere(texte: string): boolean {
+  for (const m of stripQuoted(texte).matchAll(ANCRE_ETRANGERE)) {
+    const brut = m[1]!;
+    const corps = brut.replace(/^#/, '');
+    const nb = corps.replace(/\D/g, '').length;
+    if (nb === 0 || nb >= 10) continue;
+    if (/[A-Za-z]/.test(corps) ? nb >= 4 : (/^\d{6,9}$/.test(corps) || (brut.startsWith('#') && /^\d{3,4}$/.test(corps)))) return true;
+  }
+  return false;
+}

@@ -18,6 +18,7 @@ import { nomDuPays } from '../core/route/sources.ts';
 import type { CodeTicket, Rendu, SourceModeles, VariablesMessage } from '../core/modeles.ts';
 import { composerMessage } from '../core/fusion.ts';
 import { lienSuiviConforme } from '../core/route/lien-suivi.ts';
+import { dateLivraisonCitable } from '../core/suivi-transporteur.ts';
 import type { CodeAction, CodeMessage } from '../core/route/types.ts';
 import { corpsDuBrouillon, creerBrouillon, empreinteTexte, sansNosBrouillons } from '../connectors/gmail-brouillons.ts';
 import type { DemandeBrouillon } from '../connectors/gmail-brouillons.ts';
@@ -68,6 +69,10 @@ export function variablesMessage(c: ContexteDecision): VariablesMessage {
     colis: c.commande?.etatsColis.length ?? 0,
     // T11, T12 : même validateur que le routeur ; une décision rendue sans lien conforme n'existe pas (le routeur l'a refusée).
     lien_suivi: ((l) => (l.ok ? l.lien : null))(lienSuiviConforme(c.commande?.colisSuivi)),
+    // MODELES-MANQUANTS-1202 (reste de SUIVI-COLIS-1202) : T150 datée seulement (motif `colis_livre_date_lue`), date de livraison PASSÉE lue chez le
+    // transporteur, jugée à l'instant de la décision (dateLivraisonCitable : jamais une date à venir). Sans entrée ni suivi lu : null, le texte sans date.
+    livre_le: c.sortie.codeMessage === 'T150' && c.sortie.motif === 'colis_livre_date_lue' && c.entree != null
+      ? dateLivraisonCitable(c.commande?.suiviTransporteur, new Date(c.entree.contexte.maintenant)) : null,
   };
 }
 

@@ -201,9 +201,9 @@ describe('famille 3 : annulation avant expédition (2026-11-23 : l\'urgence R9 e
 });
 
 describe('famille 4 : annulation après expédition', () => {
-  it('sans argent, au vocabulaire fermé : la table répond déjà T13 (trop tard), hors recours', async () => {
+  it('sans argent, au vocabulaire fermé : la table répond déjà T180 (trop tard, retour demandé ; décision 28, MODELES-MANQUANTS-1202), hors recours', async () => {
     const r = await jouer('Bonjour, je souhaite annuler ma commande #15432.', opts('annulation', EN_ROUTE), 'T113');
-    assert.deepEqual([r.avant.route, r.avant.codeMessage, r.appels], ['modele_brow_x', 'T13', 0]);
+    assert.deepEqual([r.avant.route, r.avant.codeMessage, r.appels], ['modele_brow_x', 'T180', 0]);
   });
   it('avec un remboursement demandé : T113 (plus annulable, retour après réception), jamais T112 ; aucun geste d\'annulation', async () => {
     const r = await jouer('Bonjour, je souhaite annuler ma commande #15432 et être remboursée.', opts('annulation', EN_ROUTE), 'T113');

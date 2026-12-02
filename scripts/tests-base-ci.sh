@@ -52,7 +52,8 @@ set -u
 # RETOURS-FICHE-1202 (2026-12-02) : store/logistique.test.ts 9 (+2 : lecture par commandes sans base, n° normalisés sur base), application/lib/logistique-rendu.spec.ts 4 (+1) ; MIN_TOTAL 2335 + 3 = 2338.
 # SUIVI-COLIS-1202 (2026-12-02) : jobs/passage.test.ts 209 (+9 : suivi lu chez le transporteur par le vrai passage, porte, plafond, pannes, décisions enregistrées) ;
 # MIN_TOTAL 2347 = mesure sur 144 fichiers (suite complète rejouée, préfixe sc1202, aucun rouge).
-MIN_TOTAL=2347
+# MODELES-MANQUANTS-1202 (2026-12-02) : jobs/passage.test.ts 211 (+2 : formulaire sans catégorie lu comme un e-mail libre, retour Futurlog relevé puis T181) ; MIN_TOTAL 2347 + 2 = 2349.
+MIN_TOTAL=2349
 # Plancher de tests passés PAR FICHIER, un pour chaque fichier trouvé (mesure du 2026-11-16, Postgres.app 18) ; un fichier sans plancher fait échouer le script.
 # Ajouter un fichier sur base = ajouter sa ligne ici (le message d'échec donne le nombre mesuré) et remonter MIN_TOTAL.
 plancher_de() {
@@ -108,7 +109,7 @@ plancher_de() {
     jobs/connaissance-recherche.test.ts) echo 6 ;;
     jobs/connaissance-boite.test.ts) echo 20 ;;
     jobs/valeurs-relecture.test.ts) echo 8 ;;
-    jobs/passage.test.ts) echo 209 ;;
+    jobs/passage.test.ts) echo 211 ;;
     jobs/porte-t66.test.ts) echo 5 ;;
     jobs/portail-futurlog.test.ts) echo 8 ;;
     jobs/dus-moteur-nouveau.test.ts) echo 2 ;;

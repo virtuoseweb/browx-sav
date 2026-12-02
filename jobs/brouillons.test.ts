@@ -265,6 +265,34 @@ describe('mode brouillon : un brouillon par décision qui porte un modèle', () 
   });
 });
 
+// MODELES-MANQUANTS-1202 (point 11, reste de SUIVI-COLIS-1202) : {livre_le} de T150 raccordé par variablesMessage, source unique des brouillons et de
+// l'exécuteur (jobs/actions.ts). Chemin réel : creerApresDecision rend le texte et le pose en brouillon (faux Gmail).
+describe('T150 datée : la date de livraison lue chez le transporteur arrive au texte rendu', () => {
+  const LIEN = 'https://colisprive.com/moncolis/pages/detailColis.aspx?numColis=AB1540000';
+  const cmd = (livreLe: string | null): CommandeLue => ({
+    carrierCode: 'CPR_STD', etatsColis: [90], colisSuivi: [{ numeroSuivi: 'AB1540000', url: LIEN }],
+    suiviTransporteur: { source: 'colis_prive', etape: 'livre', dernierEvenementLe: livreLe, livreLe },
+  }) as unknown as CommandeLue;
+  const t150 = (motif: string) => sortie({ route: 'modele_brow_x', routeAujourdhui: 'exception', codeMessage: 'T150', motif, modele: 'client-colis-indique-livre' });
+  const entree = { contexte: { maintenant: '2026-11-12T10:00:00Z' } } as unknown as Entree;
+  async function texte(motif: string, livreLe: string | null, e: Entree | null = entree): Promise<string> {
+    const f = faux();
+    await creerApresDecision({ depot: f.depot, outils: f.outils })(contexte({ sortie: t150(motif), commande: cmd(livreLe), entree: e }));
+    assert.equal(f.demandes.length, 1, JSON.stringify(f.lignes));
+    return f.demandes[0]!.texte;
+  }
+  it('motif colis_livre_date_lue, livraison passée : la phrase datée, avec le jour JJ/MM/AAAA', async () => {
+    const t = await texte('colis_livre_date_lue', '2026-11-09');
+    assert.match(t, /a été livrée le 09\/11\/2026 selon le transporteur/);
+  });
+  it('date à venir, entrée absente ou autre motif de T150 : le texte d\'avant, sans date', async () => {
+    for (const t of [await texte('colis_livre_date_lue', '2026-11-20'), await texte('colis_livre_date_lue', '2026-11-09', null), await texte('colis_indique_livre', '2026-11-09')]) {
+      assert.doesNotMatch(t, /livrée le/);
+      assert.match(t, /Après vérification/);
+    }
+  });
+});
+
 describe('tickets simulés', () => {
   it('F3 d\'un dossier validé : n° du dossier, pièces de l\'unité comptées, modèle null tant que date et signature manquent', async () => {
     const f = faux();

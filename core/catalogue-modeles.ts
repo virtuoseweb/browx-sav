@@ -721,6 +721,29 @@ export const MODELES_CATALOGUE: readonly ModeleCatalogue[] = [
     conditionsDeFait: ["Commande ancrée par la voie 1, expéditeur authentifié, commande non annulée", "Le message demande seulement d’ajouter un n° de TVA intracommunautaire (vocabulaire fermé), un seul n° de forme valide (clé française contrôlée) ; un SIRET, un SIREN, deux n°, une adresse ou une raison sociale : l’équipe", "Premier message du fil, ou réponse à la demande d’informations T92", "Aucun `vat_number` différent déjà dans la commande ; la réponse part seulement après l’écriture réussie du geste « n° de TVA » (orderUpdate, un seul appel relu)", "Le n° de TVA n’est jamais répété dans la réponse ni gardé en base ; route du jour : exception (ombre seule)"],
     statut: "actif_ombre", manques: [], feuVertEquipe: false, etapeApres: "close", attenteDe: "aucune",
   },
+  // --- MODELES-MANQUANTS-1202 (2026-12-02, décisions 28 à 30 de Simon) : T180 à T182, codes du routeur (core/route/types.ts MODELES), hors CODES_NOUVEAUX comme
+  // T150. Plage T180 à T189. Ombre seule (MODELES_OMBRE_SEULE). F9 (ticket de retour) : gabarit seul, hors catalogue tant qu'il n'a ni action ni exécuteur. ---
+  {
+    code: "T180", nomRegistre: "ANNULATION_TROP_TARD_RETOUR", nom: "Annulation trop tardive : retour demandé, remboursement à réception", famille: "commande", role: "attente", fichier: "client-annulation-trop-tard-retour.fr.md",
+    variables: ["prenom", "numero_commande"],
+    valeurs: [],
+    conditionsDeFait: ["A et B lisent annulation ; mêmes gardes que T13 (colisée depuis au plus 1 jour ouvré, ou en route avec un mouvement récent daté, tous les colis dans ces états, vocabulaire fermé)", "Identité par la voie 1, 2 ou 3 ; ni remboursement ni retour déjà faits ; aucune demande d’argent écrite", "Une modification garde T13 ; le remboursement reste le geste de l’équipe au retour du colis (décision 28)"],
+    statut: "actif_ombre", manques: ["ticket de retour Futurlog F9 sans action ni exécuteur (templates/futurlog-ticket-retour.md)", "alerte à l’équipe au retour du colis non codée"], feuVertEquipe: false, etapeApres: "attente_retour_colis", attenteDe: "evenement",
+  },
+  {
+    code: "T181", nomRegistre: "COLIS_NON_RETIRE_REEXPEDITION", nom: "Colis non retiré revenu : réexpédition au choix", famille: "livraison", role: "question", fichier: "client-colis-non-retire-reexpedition.fr.md",
+    variables: ["prenom", "numero_commande"],
+    valeurs: [],
+    conditionsDeFait: ["Retour Futurlog annoncé pour la commande (GetReturns, retours_futurlog, lu par le passage)", "Le message dit un colis non retiré ou renvoyé à l’expéditeur (lexique fermé) ; A et B lisent suivi, point relais ou non-réception ; premier message", "Identité par la voie 1, 2 ou 3 ; ni remboursement, ni retour Shopify, ni article remboursé ; aucune demande d’argent écrite, aucun signalement", "Tarifs 5,99 € (point relais) et 7,99 € (domicile) de la page publique des retours, à vérifier (décision 29) ; le choix de la cliente et la facture de réacheminement vont à l’équipe"],
+    statut: "actif_ombre", manques: [], feuVertEquipe: false, etapeApres: "attente_choix", attenteDe: "cliente",
+  },
+  {
+    code: "T182", nomRegistre: "ERREUR_ENSEIGNE", nom: "Numéro d’une autre enseigne", famille: "commande", role: "reponse", fichier: "client-erreur-enseigne.fr.md",
+    variables: ["prenom"],
+    valeurs: [],
+    conditionsDeFait: ["Une référence de commande d’une autre forme qu’un n° Brow.X, écrite après une ancre de commande ; aucun n° Brow.X lu ni connu en base", "Historique Shopify de l’expéditrice lu et vide ; premier message ; expéditeur authentifié, sans Reply-To différent", "Aucun mot « brow », aucun signalement ni urgence ; aucune donnée de commande révélée"],
+    statut: "actif_ombre", manques: [], feuVertEquipe: false, etapeApres: "close", attenteDe: "aucune",
+  },
 ];
 
 // Codes nouveaux (hors routeur) : T14, F6, F7, T23 à T85 sauf T66. T18 à T22 et T66 (lot conversation L2, D-C4) sont des codes du routeur

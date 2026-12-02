@@ -51,6 +51,9 @@ export const FLUX_DU_CODE: Readonly<Record<string, string>> = {
   T160: 'partenariat', T161: 'professionnel', T162: 'code_promo_fidelite', T163: 'code_promo_fidelite', T164: 'partenariat', T165: 'partenariat',
   // FACTURE-1201 (2026-12-01) : n° de TVA ajouté à la commande, flux facture existant ; route du jour exception (MODELES_OMBRE_SEULE), réponse envoyée par le geste.
   T170: 'facture',
+  // MODELES-MANQUANTS-1202 (2026-12-02) : rangés dans les flux de leurs voisins (aucun flux nouveau) ; route du jour exception (MODELES_OMBRE_SEULE).
+  // T180 comme T13 (annulation trop tardive), T181 comme T12 (point relais), T182 au flux 1 (demande sur une commande).
+  T180: 'flux_1', T181: 'flux_1', T182: 'flux_1',
 };
 
 // Route d'abord, sinon le code du message, mais seulement pour une route modele_brow_x : exception et aucune_action restent sans flux.

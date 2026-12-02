@@ -153,6 +153,8 @@ export const TYPES_SANS_ATTENDU: Readonly<Record<string, string>> = { T66: 'Réc
   T164: 'Formateur : trois questions', T165: 'Négociation : position inchangée',
   // FACTURE-1201 (2026-12-01) : n° de TVA ajouté à la commande.
   T170: 'Facture : n° de TVA ajouté à la commande',
+  // MODELES-MANQUANTS-1202 (2026-12-02) : même cas que T150.
+  T180: 'Annulation trop tardive : retour demandé, remboursement à réception', T181: 'Colis non retiré revenu : réexpédition au choix', T182: 'Numéro d’une autre enseigne',
 };
 export const libelleReponse = (code: string): string | null => libelleType(code) ?? (Object.hasOwn(TYPES_SANS_ATTENDU, code) ? TYPES_SANS_ATTENDU[code]! : null);
 
@@ -243,6 +245,10 @@ export const MOTIFS_REPONSE: Record<string, string> = {
   colis_livre_date_lue: 'Le transporteur indique le colis livré à une date passée : la réponse type donne cette date et le lien de suivi.',
   colis_au_point_relais_lu: 'Le transporteur indique le colis au point relais : la réponse type donne le lien de suivi pour le retrait.',
   colis_en_route_lu: 'Le transporteur indique le colis en route : la réponse type donne le lien de suivi.',
+  // MODELES-MANQUANTS-1202 (2026-12-02) : en ombre seule.
+  annulation_trop_tard_retour: 'Annulation demandée trop tard : la réponse type annonce la demande de retour et le remboursement à réception.',
+  colis_non_retire_revenu: 'Colis non retiré, revenu à l’entrepôt : la réponse type propose la réexpédition et demande le mode choisi.',
+  erreur_enseigne: 'Le numéro donné n’est pas une commande Brow.X : la réponse type parle d’une autre enseigne.',
   colis_immobile_reclamation: 'Le colis ne bouge plus depuis plusieurs jours : réclamation chez Futurlog, puis réponse à la cliente.',
   e_mail_a_numero_absent: 'Aucun n° de commande trouvé : la réponse le demande à la cliente.',
   retractation_retour: 'Rétractation dans le délai : la réponse explique le retour.',

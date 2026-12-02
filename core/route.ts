@@ -19,12 +19,12 @@ import {
 } from './route/calendrier.ts';
 import { sortieFusionnee } from './fusion.ts';
 import {
-  FORMULES_CLOTURE, langueDetectee, langueHorsListe, lire, MOTS_COMMERCIAUX, partenariatEcrit, partenariatPositif, plusieursCommandesEvoquees, preuveDemandeRetour,
+  FORMULES_CLOTURE, LANGUES_COMPRISES, langueDetectee, langueHorsListe, preuveDeLangue, lire, MOTS_COMMERCIAUX, partenariatEcrit, partenariatPositif, plusieursCommandesEvoquees, preuveDemandeRetour,
   champCommandeNeutre, demandeTvaSeule, propositionPartenariat, sansRaisonT13, vocabulaireFerme, VOCABULAIRE_T13, VOCABULAIRE_T13_EN, VOCABULAIRE_T16, VOCABULAIRE_T18, VOCABULAIRE_T9, VOCABULAIRE_T9_NUMERO, VOCABULAIRE_T150, voixEntreprise,
   delaiDemande, motExpress, paysTiersDouaneEcrit, questionBoutique, questionDouane, questionObtention, vetosFaq, motsDeReprise, nomsRenseignesEcrits,
   offreDeServiceSeule, sujetProduitEcrit, signalementLu, litigeLu, dommageEcrit,
 } from './route/lexiques.ts';
-import type { Familles } from './route/lexiques.ts';
+import type { Familles, LangueComprise } from './route/lexiques.ts';
 import {
   chiffres,
   chiffresVoisins,
@@ -34,6 +34,7 @@ import {
   numerosLarges,
   numerosNus,
   numerosStricts,
+  referenceEtrangere,
   referencesTemporelles,
 } from './route/numero.ts';
 import { lienSuiviConforme } from './route/lien-suivi.ts';
@@ -124,6 +125,21 @@ const RETRAIT_EN_DIFFICULTE: readonly RegExp[] = [
   'senza codice*',
   'abholcode*|abholnummer*',
   'kein|keinen code*',
+].map((m) => motif(m));
+// MODELES-MANQUANTS-1202 (point 2, décision 29) : colis non retiré, revenu ou renvoyé à l'expéditeur (formes repliées : « dépassé » devient « depase »,
+// « d'aller » devient « daler »). Liste fermée, positive : un retrait encore possible, une adresse ou un point relais à changer n'y sont pas.
+const NON_RETIRE: readonly RegExp[] = [
+  'pas retire*',
+  'pas ete retire*',
+  'non retire*',
+  'pas eu le temps de le|la|les recuper*|retir*|chercher',
+  'pas eu le temps daler le|la|les chercher|recuper*',
+  'pas pu daler le|la|les chercher',
+  'retour* a|chez lexpediteur',
+  'retourne* a|chez lexpediteur',
+  'renvoy* a|chez lexpediteur',
+  'delai* de retrait|garde depase*',
+  'delai* depase*',
 ].map((m) => motif(m));
 
 // T13 (« trop tard », décision de Simon du 2026-11-16, docs/routage.md §3.1 annulation et modification) : états où le modèle est vrai, d'après la
@@ -734,7 +750,14 @@ function routerSansInterrupteur(e: Entree): Sortie {
   const signalement = signalementLu(enSuite ? texteSuite : texteLu);
   let lectureSans: ReturnType<typeof lire> | null = null;
   const Lsans = (): ReturnType<typeof lire> => (lectureSans ??= lire(texteLu, { sansPointRelais: true }));
-  const langue = langueDetectee(uniteBrute);
+  let langue = langueDetectee(uniteBrute);
+  // MODELES-MANQUANTS-1202 (point 8, décisions 35 et 45 de Simon du 2026-12-02 : « une langue étrangère ne bloque plus ; le service vérifie et répond »,
+  // réponses en français) : détecteur « incertaine » sans aucun mot d'une langue hors liste : la langue de A et B (concordante, comprise) la remplace et la
+  // chaîne continue, en ombre seule (route du jour : l'exception, posée par fin()). Un mot hors liste, ou A et B en désaccord : l'exception d'avant.
+  let langueOmbre = false;
+  // MODELES-MANQUANTS-1202 : règle nouvelle en ombre seule sur tout le chemin (points 5 et 8) : fin() garde la route simulée, la route du jour est l'exception.
+  let cheminEnOmbre = false;
+  let nonRetireEstLaDemande = false; // MODELES-MANQUANTS-1202 (point 2) : posé à la garde des signaux, relu à la branche de T181
   // Vocabulaire fermé (revue adverse, 2026-11-17) : prénom Shopify et nom d'affichage de l'expéditeur, admis hors liste.
   const nomsAdmis = (): (string | null)[] => [e.expediteur.nomAffichage, ...Object.values(e.commandes).map((c) => c.prenom)];
   const pieceEnLigne = e.imagesEnLigneKo.some((ko) => ko > PIECE_MIN_KO);
@@ -848,6 +871,8 @@ function routerSansInterrupteur(e: Entree): Sortie {
       if (p.codeMessage != null && typeSuite === 'relance' && plafondAtteint(e.fil.messagesSortants, S.toursMax)) { parSuite = false; return exception('suite_plafond_tours', 'suite, invariant 4'); }
       if (S.envoi !== 'envoi') p = { ...p, routeAujourdhui: 'exception' };
     }
+    // Point 8 (MODELES-MANQUANTS-1202) : langue tranchée par A et B, détecteur incertain : toute sortie qui répond reste en ombre seule.
+    if (cheminEnOmbre && p.route !== 'exception' && p.route !== 'aucune_action') p = { ...p, routeAujourdhui: 'exception' };
     if (lectureSuite !== null) {
       const issue: IssueSuite = p.route === 'exception' ? 'equipe' : p.route === 'aucune_action' ? 'sans_action' : 'traitee';
       diag.suite = { type: lectureSuite.type, source: lectureSuite.source, issue };
@@ -1316,7 +1341,12 @@ function routerSansInterrupteur(e: Entree): Sortie {
 
   // Langue (détecteur déterministe à partir de 4 mots) : fr, en, es, it, de compris, réponse toujours en français
   // (Simon, 2026-11-10). Chaque langue exige une preuve positive : sans elle, ou hors liste, le détecteur ne concorde pas.
-  if (!repriseFlux4 && langue === 'incertaine') return exception('langue_non_confirmee', '§2 étape 1');
+  if (!repriseFlux4 && langue === 'incertaine') {
+    if (langueHorsListe(uniteBrute)) return exception('langue_non_confirmee', '§2 étape 1');
+    langueOmbre = true;
+    cheminEnOmbre = true;
+    diag.langueOmbre = true;
+  }
 
   // N° stricts du texte (étape 3, R5), fonction pure : lue par la concordance des n° de A et B (décision de Simon du 2026-11-22) et par l'étape 3.
   // Textes distincts séparés par une ligne vide (revue adverse du 2026-11-17, tour 2) : un retour à la ligne simple ne borne plus une phrase de
@@ -1370,6 +1400,12 @@ function routerSansInterrupteur(e: Entree): Sortie {
       return exception('mixed', '§2 étape 7, R1');
     }
     // A = B = détecteur ; en deçà de 4 mots, le détecteur ne tranche pas et seul le français passe.
+    // Point 8 (MODELES-MANQUANTS-1202) : détecteur incertain sans mot hors liste : A et B concordants sur une langue comprise ; sinon l'exception d'avant.
+    if (langue === 'incertaine' && langueOmbre) {
+      if (A.langue !== B.langue || !(LANGUES_COMPRISES as readonly string[]).includes(A.langue) || !preuveDeLangue(uniteBrute, A.langue))
+        return exception('langue_non_confirmee', '§2 étape 1');
+      langue = A.langue as LangueComprise;
+    }
     const langueAttendue = langue === 'indetermine' ? 'fr' : langue;
     if (A.langue !== langueAttendue || B.langue !== langueAttendue) return exception('langue_non_concordante', '§2 étape 1');
     lectureValidee = true;
@@ -1483,6 +1519,16 @@ function routerSansInterrupteur(e: Entree): Sortie {
       concordance.push('numero_un_seul');
     }
     intention = iA;
+    // MODELES-MANQUANTS-1202 (point 5, décision 32 de Simon du 2026-12-02 : « vérifications de suivi d'abord ») : plainte de livraison (signalement plainte,
+    // montants cités compris depuis LIVRAISON-MONTANT-1201 ; famille de non-réception lue, un seul n° de commande écrit) lue autre_sav par A et B : le montant
+    // ne détourne plus le dossier, il suit le suivi de colis (état relu, modèles et gardes ordinaires), en ombre seule ; l'accusé reste celui de la plainte
+    // (T140, core/signalement.ts). Un signalement `montant` ou `paiement_conteste` (argent contesté) garde la sortie d'avant : jamais l'accusé « paiement » ici.
+    if (intention === 'autre_sav' && iB === 'autre_sav' && signalement === 'plainte' && familles.nonReception && !familles.livre &&
+      !L.remboursement && extraireNumeros().forts.size === 1) {
+      intention = 'suivi_colis';
+      cheminEnOmbre = true;
+      diag.plainteLivraisonOmbre = true;
+    }
     sousType = sousTypeLu(A.sousType);
     articlesCites = [...A.articlesCites, ...B.articlesCites];
     passagesAB = [...A.passages, ...B.passages];
@@ -1892,7 +1938,18 @@ function routerSansInterrupteur(e: Entree): Sortie {
     concordance.push('signal_colis_sans_contenu_est_la_demande');
     diag.concordance = [...concordance];
   }
-  const bloque = bloqueurs.filter((s) => signaux.has(s) && !(evenementModeleSeul && s === 'evenement_transporteur') && !(sansContenuEstLaDemande && s === 'colis_recu_sans_contenu'));
+  // MODELES-MANQUANTS-1202 (point 2, décision 29) : « retourné à l'expéditeur » est la demande même de T181 quand un retour Futurlog est annoncé pour la
+  // commande retenue et que le message dit le non-retrait (NON_RETIRE) : `evenement_transporteur` ne bloque plus ici, et la seule sortie permise ensuite
+  // est T181 ou cette même exception (nonRetireEstLaDemande, relu à la branche de T181). Premier message, rien de remboursé, aucune réclamation lue.
+  const commandeRetenue = numeroRetenu === null ? undefined : e.commandes[numeroRetenu];
+  nonRetireEstLaDemande = (flux === 'suivi' || versT7) && signaux.has('evenement_transporteur') && commandeRetenue?.colisRetourne != null && premierDuFil() &&
+    signalement === null && !L.remboursement && reclamationDe(numeroRetenu) === undefined && NON_RETIRE.some((m) => contient(plier(texteLu), m));
+  if (nonRetireEstLaDemande) {
+    concordance.push('signal_evenement_non_retire_est_la_demande');
+    diag.concordance = [...concordance];
+  }
+  const bloque = bloqueurs.filter((s) => signaux.has(s) && !(evenementModeleSeul && s === 'evenement_transporteur') && !(sansContenuEstLaDemande && s === 'colis_recu_sans_contenu') &&
+    !(nonRetireEstLaDemande && s === 'evenement_transporteur'));
   // Recours-7 : sur un suivi (ou un point relais), le seul signal `evenement_transporteur` se lève pour le rejeu du recours (levée `signal_transporteur`) :
   // la table continue ; si elle donne T10 à T12, le recours peut le proposer. Autre commande, santé, plusieurs signaux : l'exception d'avant.
   const signalLevable = flux === 'suivi' && bloque.length === 1 && bloque[0] === 'evenement_transporteur' && leveeOuverte(LEVEE_SIGNAL_TRANSPORTEUR);
@@ -1927,6 +1984,16 @@ function routerSansInterrupteur(e: Entree): Sortie {
     return avecEnvoi({ route: 'modele_brow_x', codeMessage: 'T18', motif: 'partenariat_reponse_attente', regle: '§3.1 hors périmètre partenariat, T18 (G1, 2026-11-16)' });
   }
 
+  // MODELES-MANQUANTS-1202 (point 3, décision 30 de Simon du 2026-12-02 : « le service le constate et répond erreur d'enseigne ») : aucun n° Brow.X lu
+  // (ni strict, ni faible, ni non ancré, ni connu en base), une référence d'une autre forme écrite après une ancre de commande (referenceEtrangere),
+  // historique Shopify de l'expéditrice lu et vide, premier message, expéditeur authentifié sans Reply-To différent, aucun mot « brow », aucun
+  // signalement ni urgence R9. Ombre seule (MODELES_OMBRE_SEULE) ; aucune donnée de commande révélée. Sinon la sortie d'avant (T6, T9, numero_absent).
+  if (numeroRetenu === null && !numeroFaible && nonAncres.length === 0 && e.numerosConnusBase.length === 0 && e.historiqueLu !== false &&
+    e.autresCommandes.length === 0 && premierDuFil() && e.messages.length === 1 && e.expediteur.authentifie && !e.expediteur.replyToDifferent &&
+    signalement === null && !urgenceR9(false) && !jetons(plier(texteLu)).some((j) => j.startsWith('brow')) && referenceEtrangere(texteLu)) {
+    diag.etape = 'table';
+    return avecEnvoi({ route: 'modele_brow_x', codeMessage: 'T182', motif: 'erreur_enseigne', regle: '§4 n° absent, T182 (décision 30, MODELES-MANQUANTS-1202)' });
+  }
   // =============== Livré non reçu sans n° : e-mail A (T6) ===============
   if (intention === 'livre_non_recu' && numeroRetenu === null) {
     diag.etape = 'table';
@@ -2109,6 +2176,16 @@ function routerSansInterrupteur(e: Entree): Sortie {
     return exception('ecart_parcel_lines_autre_intention', '§3.1 dernier paragraphe, R7');
   const prenom = prenomPour(cmd, voie1);
   const etat = cmd.etat;
+  // MODELES-MANQUANTS-1202 (point 2, décision 29 de Simon du 2026-12-02) : colis non retiré revenu. Un retour Futurlog est annoncé pour la commande (lu par le
+  // passage, CommandeLue.colisRetourne), la cliente dit un colis non retiré ou renvoyé à l'expéditeur (NON_RETIRE), intention de suivi, de point relais ou
+  // de non-réception, premier message, identité par la voie 1, 2 ou 3, rien de remboursé ni de retourné côté Shopify, aucune demande d'argent écrite, aucun
+  // signalement ni urgence R9 : T181 (réexpédition au choix, ombre seule). Le choix de la cliente va à l'équipe. Sinon la suite d'avant.
+  if ((intention === 'suivi_colis' || intention === 'point_relais' || intention === 'livre_non_recu') && cmd.colisRetourne != null && premierDuFil() &&
+    (voie1 || voie2 || voie3) && !cmd.remboursement && !cmd.retourExistant && !cmd.articleRembourse && !L.remboursement && signalement === null &&
+    !urgenceR9(false) && NON_RETIRE.some((m) => contient(plier(texteLu), m)))
+    return avecEnvoi({ route: 'modele_brow_x', codeMessage: 'T181', motif: 'colis_non_retire_revenu', regle: '§3.1 suivi, T181 (décision 29, MODELES-MANQUANTS-1202)', prenom });
+  // Signal levé pour T181 seul : toute autre sortie de la table est celle d'avant le lot, l'exception du signal.
+  if (nonRetireEstLaDemande) return exception('signal_evenement_transporteur', 'R8');
   // SUIVI-COLIS-1202 : suivi lu chez le transporteur, en ombre seule (route du jour : l'exception ; aucun réglage ne l'ouvre). Rend la réponse que l'étape
   // lue désigne, une exception au motif précis (tentative de livraison échouée, état lu contraire à Futurlog), ou null : rien d'utilisable, la sortie
   // d'avant reste. Gardes communes : identité par la voie 1, 2 ou 3 (le modèle divulgue le n°), rien de déjà traité, aucun mot d'argent, aucun
@@ -2343,6 +2420,11 @@ function routerSansInterrupteur(e: Entree): Sortie {
         if (etat !== 40 && cmd.changementEtatDate !== true) return exception('historique_insuffisant', '§3.1 trop tard, T13 (mouvement daté)');
       }
       if (!(voie1 || voie2 || voie3)) return exception('identite_non_confirmee', 'R13 c, C7 (T13 divulgue le n°)');
+      // MODELES-MANQUANTS-1202 (point 1, décision 28 de Simon du 2026-12-02) : une annulation trop tardive reçoit T180 (retour demandé, remboursement à
+      // réception par l'équipe), ombre seule ; mêmes gardes que T13 ; une modification et une levée du moteur gardent T13. Le ticket de retour (F9) et
+      // l'alerte au retour du colis ne sont pas codés (tasks/todo.md) : le texte ne peut pas partir tant qu'ils manquent.
+      if (intention === 'annulation' && levee === null)
+        return avecEnvoi({ route: 'modele_brow_x', codeMessage: 'T180', motif: 'annulation_trop_tard_retour', regle: '§3.1 trop tard, T180 (décision 28, MODELES-MANQUANTS-1202)', prenom });
       return avecEnvoi({ route: 'modele_brow_x', codeMessage: 'T13', motif: 'commande_trop_avancee', regle: '§3.1 trop tard, T13 (2026-11-16)', prenom });
     }
     case 'produit_defectueux': {

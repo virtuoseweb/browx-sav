@@ -75,6 +75,9 @@ export const ROLES_MODELES: Record<CodeMessage, string> = {
   T164: 'formateur ou centre de formation : programme, nombre d\'élèves et marques demandés',
   T165: 'relance d\'une demande commerciale : la position reste inchangée',
   T170: 'n° de TVA ajouté à la commande : facture mise à jour à télécharger dans l\'espace client',
+  T180: 'annulation trop tardive : retour du colis demandé, remboursement à réception',
+  T181: 'colis non retiré revenu : réexpédition en point relais ou à domicile au choix de la cliente',
+  T182: 'numéro d\'une autre enseigne : aucune commande chez Brow.X, expéditeur de la confirmation à vérifier',
 };
 
 // Exemples de ton : textes Brow.X (templates/) qui passent eux-mêmes le filtre, formule de fin retirée, {numero_commande} devenu {commande}.

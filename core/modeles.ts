@@ -415,6 +415,7 @@ const VARIABLES_PERMISES_ENVOYABLES: Record<CodeMessage | CodeTicket, readonly s
   T150: ['prenom', 'numero_commande', 'lien_suivi'],
   T160: ['prenom'], T161: ['prenom'], T162: ['prenom'], T163: ['prenom'], T164: ['prenom'], T165: ['prenom'], // NEGO-1201
   T170: ['prenom', 'numero_commande'], // FACTURE-1201
+  T180: ['prenom', 'numero_commande'], T181: ['prenom', 'numero_commande'], T182: ['prenom'], // MODELES-MANQUANTS-1202
   F1: ['order_number', 'tracking_number'],
   F2: ['numero_commande', 'sku', 'quantite', 'produit_et_quantite_commandes', 'produit_et_quantite_recus', 'message_client'],
   F3: ['numero_commande', 'numero_suivi', 'transporteur', 'date_livraison', 'signature_livraison'],

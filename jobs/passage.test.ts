@@ -1018,6 +1018,46 @@ describe('executerPassage', () => {
     assert.equal(bilan.comptes.sousraison_formulaire_non_conforme_libelle_inconnu, 1); // IA-1 C : « Objet de votre demande ?: » n'est pas un libellé du jeu
   });
 
+  // MODELES-MANQUANTS-1202 (point 9) : format actuel sans catégorie : lu comme un e-mail libre (catégorie nulle), routé, compteur gardé ; route du jour
+  // toujours l'exception (ombre seule). Le libellé inconnu (test précédent) reste l'exception sans classifieur.
+  it('point 9 : formulaire sans catégorie : classé et routé, catégorie nulle, route du jour l\'exception, compteur gardé', async () => {
+    const corps = ['Nom:', 'Prénom Fictif', 'E-mail:', CLIENTE, 'Numéro De Commande #:', '15400', 'Message:', 'Bonjour, où en est ma commande 15400 ? (75001 Paris) Merci'].join('\n');
+    const form = { client: { id: 'client', messages: [{ ...msg({ id: 'c1', de: 'mailer@shopify.com', objet: 'Nouveau message de client le 10/11/2026', texte: corps }), repondreA: { nom: '', adresse: CLIENTE } }] } };
+    const f = faux(form, { classifier: () => ok({ ...suivi, passages: ['où en est ma commande 15400'] }) });
+    const bilan = await executerPassage(f.sources, f.stockage, parametres(f));
+    const d = f.enregistres[0]!.d;
+    assert.ok(f.appels.classif > 0, 'classifieurs appelés');
+    assert.notEqual(d.sortie.motif, 'formulaire_non_conforme');
+    assert.equal(d.entree?.categorie, null);
+    assert.equal(d.entree?.canal, 'formulaire');
+    assert.equal(d.sortie.routeAujourdhui, 'exception');
+    assert.equal(bilan.comptes.sousraison_formulaire_non_conforme_categorie_absente, 1);
+    // Route simulée : celle du routeur (ligne C, T2) ; aujourd'hui : l'exception, comptée.
+    assert.equal(`${d.sortie.route}:${d.sortie.codeMessage}`, 'flux_1_C:T2');
+    assert.equal(bilan.comptes.formulaire_categorie_absente_ombre, 1);
+  });
+
+  it('point 2 (décision 29) : colis non retiré, retour Futurlog relevé pour la commande : T181 en ombre seule ; sans relevé ni en rejeu, la sortie d\'avant', async () => {
+    const texte = 'Bonjour, ma commande 15400 n\'a pas été retirée à temps au point relais et elle est retournée à l\'expéditeur. (75001 Paris) Merci';
+    const fil = { client: { id: 'client', messages: [msg({ id: 'c1', texte })] } };
+    const lu = { ...suivi, passages: ['ma commande 15400 n\'a pas été retirée à temps au point relais'] };
+    const retour = { commande: '#15400', annonceLe: new Date(MAINTENANT.getTime() - 3 * 86_400_000), etatCode: null, revenuLe: null, transporteur: null, numeroSuivi: null, lignes: [], vuLe: MAINTENANT };
+    const jouer = async (avecRetour: boolean) => {
+      const f = faux(fil, { classifier: () => ok(lu) });
+      const demandes: (readonly string[])[] = [];
+      if (avecRetour) f.stockage.retoursDesCommandes = async (n) => { demandes.push(n); return new Map([['#15400', [retour]]]); };
+      const bilan = await executerPassage(f.sources, f.stockage, parametres(f));
+      return { d: f.enregistres[0]!.d, bilan, demandes };
+    };
+    const a = await jouer(true);
+    assert.deepEqual([a.d.sortie.route, a.d.sortie.codeMessage, a.d.sortie.motif, a.d.sortie.routeAujourdhui], ['modele_brow_x', 'T181', 'colis_non_retire_revenu', 'exception']);
+    assert.deepEqual([a.demandes, a.bilan.comptes.colis_retourne_lu], [[['#15400']], 1]);
+    assert.deepEqual(a.d.entree?.commandes['#15400']?.colisRetourne, { revenuLe: null });
+    const b = await jouer(false);
+    assert.notEqual(b.d.sortie.codeMessage, 'T181');
+    assert.equal(b.d.entree?.commandes['#15400']?.colisRetourne, undefined);
+  });
+
   it('point d\'extension : apresDecision reçoit l\'entrée, la sortie, l\'id et les données lues ; aucun effet par défaut', async () => {
     const f = faux({ humain: fils.humain!, client: fils.client! });
     const vus: ContexteDecision[] = [];
@@ -1484,6 +1524,7 @@ describe('mode effectif par flux (phase 2) : plafond du passage, mode_<flux> en 
       T140: 'remboursement_annulation', T141: 'remboursement_annulation', T142: 'remboursement_annulation', T143: 'remboursement_annulation',
       T160: 'partenariat', T161: 'professionnel', T162: 'code_promo_fidelite', T163: 'code_promo_fidelite', T164: 'partenariat', T165: 'partenariat', // NEGO-1201 (2026-12-01)
       T170: 'facture', // FACTURE-1201 (2026-12-01)
+      T180: 'flux_1', T181: 'flux_1', T182: 'flux_1', // MODELES-MANQUANTS-1202 (2026-12-02)
     });
     // Interrupteur marche/arrêt : un flux coupé (diagnostic.fluxCoupe) est en ombre, quel que soit son mode (ni brouillon ni envoi).
     assert.equal(modeEffectif('envoi', { route: 'modele_brow_x', routeAujourdhui: 'exception', codeMessage: 'T6', diagnostic: { fluxCoupe: 'flux_4' } }, { ...OMBRE, flux_4: 'envoi' }), 'ombre');

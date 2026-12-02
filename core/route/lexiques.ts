@@ -558,6 +558,13 @@ const HORS_LISTE = mots([
 // Listes du détecteur, exposées pour le test de non-chevauchement (mots repliés).
 export const MOTS_DETECTEUR = { FR, EN, ES, IT, DE, HORS_LISTE };
 
+// MODELES-MANQUANTS-1202 (point 8) : preuve positive faible d'une langue comprise : au moins un de ses mots outils dans le texte. Sert seulement quand le
+// détecteur est incertain, sans mot hors liste, et que A et B concordent sur cette langue (core/route.ts) ; un charabia n'en a aucune.
+export function preuveDeLangue(texte: string, code: string): boolean {
+  const liste = code === 'fr' ? FR : AUTRES_LANGUES.find(([c]) => c === code)?.[1];
+  return liste !== undefined && jetons(plier(texte)).some((j) => liste.has(j));
+}
+
 export function langueDetectee(texte: string): LangueComprise | 'incertaine' | 'indetermine' {
   const js = jetons(plier(texte)).filter((j) => /[a-z]/.test(j));
   if (js.length < 4) return 'indetermine';

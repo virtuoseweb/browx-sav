@@ -5531,7 +5531,7 @@
  },
  {
   "id": "r223",
-  "titre": "Plainte de livraison express avec montants cités, aucun paiement contesté : l'équipe, accusé de plainte et non de paiement (LIVRAISON-MONTANT-1201)",
+  "titre": "Plainte de livraison express avec montants cités, aucun paiement contesté : vérifications de suivi d'abord (décision 32), sans lien de suivi l'équipe, accusé de plainte et non de paiement (LIVRAISON-MONTANT-1201, MODELES-MANQUANTS-1202)",
   "origine": "livraison_montant1201",
   "canal": "formulaire",
   "categorie_formulaire": "Livraison / Suivi de colis",
@@ -5549,8 +5549,8 @@
    "autresCommandes": []
   },
   "route_attendue": "exception",
-  "regle": "§3.2 catégorie incompatible, signalement plainte",
-  "motif": "Un montant cité pour décrire la commande et la livraison choisie n'est pas un paiement contesté : la route de fond reste l'équipe, le signalement lu est la plainte (T140)"
+  "regle": "§3.1 suivi, signalement plainte (décision 32)",
+  "motif": "Décision 32 : un montant cité dans une plainte de livraison ne détourne plus le dossier, les vérifications de suivi passent d'abord ; sans lien de suivi, l'équipe (lien_suivi_absent), le signalement lu reste la plainte (T140), jamais le paiement"
  },
  {
   "id": "r224",
@@ -5993,5 +5993,107 @@
   "route_attendue": "exception",
   "regle": "§3.1 suivi, état lu chez le transporteur (SUIVI-COLIS-1202)",
   "motif": "suivi_transporteur_contredit"
+ },
+ {
+  "id": "r241",
+  "titre": "Plainte de livraison avec montants cités, colis au point relais (Futurlog 70) et lien Colis Privé : vérifications de suivi d'abord, T12 en ombre avec l'accusé de plainte (décision 32, MODELES-MANQUANTS-1202)",
+  "origine": "modeles_manquants1202",
+  "canal": "formulaire",
+  "categorie_formulaire": "Livraison / Suivi de colis",
+  "message": "Commande : #20141\nBonjour, je ne suis pas contente avec la livraison de cette commande. J'ai passé commande pour plus de 200 € de produits et j'ai sélectionné une livraison express à 35 € !! Elle n'est jamais arrivée en express et je trouve ça inadmissible. J'avais besoin de ces produits au plus vite et malheureusement je suis vraiment déçue !",
+  "donnees": {
+   "commandeTrouvee": true,
+   "identiteConfirmee": true,
+   "emailIdentique": true,
+   "stateCode": 70,
+   "parcels": 1,
+   "carrierCode": "CPR_72A",
+   "ticketOuvert": false,
+   "retourExistant": false,
+   "remboursement": false,
+   "autresCommandes": [],
+   "lienSuivi": {
+    "numeroSuivi": "AB1234567841",
+    "url": "https://colisprive.com/moncolis/pages/detailColis.aspx?numColis=AB1234567841"
+   }
+  },
+  "route_attendue": "modele_brow_x",
+  "route_attendue_aujourdhui": "exception",
+  "regle": "§3.1 suivi 70, T12, signalement plainte (décision 32)",
+  "motif": "colis_au_point_relais"
+ },
+ {
+  "id": "r242",
+  "titre": "Annulation d'une commande déjà partie (en route, mouvement récent) : T180, retour demandé et remboursement à réception, en ombre seule (décision 28, MODELES-MANQUANTS-1202)",
+  "origine": "modeles_manquants1202",
+  "canal": "email",
+  "categorie_formulaire": null,
+  "message": "Bonjour, merci d'annuler ma commande #20142, je n'en ai plus besoin.",
+  "donnees": {
+   "commandeTrouvee": true,
+   "identiteConfirmee": true,
+   "emailIdentique": true,
+   "stateCode": 40,
+   "parcels": 1,
+   "carrierCode": "CHR_STD",
+   "immobileJoursOuvres": 1,
+   "shopifyFulfillment": "FULFILLED",
+   "ticketOuvert": false,
+   "retourExistant": false,
+   "remboursement": false,
+   "autresCommandes": []
+  },
+  "route_attendue": "modele_brow_x",
+  "route_attendue_aujourdhui": "exception",
+  "regle": "§3.1 trop tard, T180 (décision 28, MODELES-MANQUANTS-1202)",
+  "motif": "annulation_trop_tard_retour"
+ },
+ {
+  "id": "r243",
+  "titre": "Colis non retiré au point relais, retour Futurlog annoncé : T181, réexpédition au choix, en ombre seule (décision 29, MODELES-MANQUANTS-1202)",
+  "origine": "modeles_manquants1202",
+  "canal": "email",
+  "categorie_formulaire": null,
+  "message": "Bonjour, je n'ai pas eu le temps d'aller chercher ma commande #20143 au point relais et elle est retournée à l'expéditeur. Comment faire pour la recevoir ? Merci",
+  "donnees": {
+   "commandeTrouvee": true,
+   "identiteConfirmee": true,
+   "emailIdentique": true,
+   "stateCode": 70,
+   "parcels": 1,
+   "carrierCode": "CPR_72A",
+   "ticketOuvert": false,
+   "retourExistant": false,
+   "remboursement": false,
+   "autresCommandes": [],
+   "colisRetourne": {
+    "revenuLe": "2026-11-09T10:00:00.000Z"
+   }
+  },
+  "route_attendue": "modele_brow_x",
+  "route_attendue_aujourdhui": "exception",
+  "regle": "§3.1 suivi, T181 (décision 29, MODELES-MANQUANTS-1202)",
+  "motif": "colis_non_retire_revenu"
+ },
+ {
+  "id": "r244",
+  "titre": "Numéro de commande d'une autre enseigne, aucune commande chez Brow.X : T182 « erreur d'enseigne », en ombre seule (décision 30, MODELES-MANQUANTS-1202)",
+  "origine": "modeles_manquants1202",
+  "canal": "email",
+  "categorie_formulaire": null,
+  "message": "Bonjour, je n'ai toujours pas reçu ma commande n° AB-482913, pouvez-vous me dire où elle en est ? Merci",
+  "donnees": {
+   "commandeTrouvee": false,
+   "identiteConfirmee": false,
+   "emailIdentique": false,
+   "ticketOuvert": false,
+   "retourExistant": false,
+   "remboursement": false,
+   "autresCommandes": []
+  },
+  "route_attendue": "modele_brow_x",
+  "route_attendue_aujourdhui": "exception",
+  "regle": "§4 n° absent, T182 (décision 30, MODELES-MANQUANTS-1202)",
+  "motif": "erreur_enseigne"
  }
 ]

@@ -485,6 +485,8 @@ export const GRAPHE: readonly Etape[] = [
       },
       { id: 't6-non-ancre', condition: 'Livré non reçu : n° probable non ancré', sorties: [x('numero_probable_non_ancre', 'R5, §5.3 T6')], branche: 'livre_non_recu' },
       { id: 't6-base', condition: 'Livré non reçu : n° connu en base', sorties: [x('numero_connu_base', 'R4, §5.3 T6')], branche: 'livre_non_recu' },
+      // MODELES-MANQUANTS-1202 (décision 30, 2026-12-02) : référence d'une autre enseigne, aucun n° Brow.X lu ni connu, historique vide (ombre seule).
+      { id: 'erreur-enseigne', condition: 'N° d\'une autre enseigne, aucune commande : T182 (ombre seule)', sorties: [envoi('modele_brow_x', 'T182', 'erreur_enseigne', '§4 n° absent, T182 (décision 30, MODELES-MANQUANTS-1202)')] },
       { id: 't6', condition: 'Livré non reçu sans n° : e-mail A', sorties: [envoi('modele_brow_x', 'T6', 'e_mail_a_numero_absent', '§4 e-mail A, T6')], branche: 'livre_non_recu' },
       { id: 'numero-absent', condition: 'N° absent, T9 impossible', sorties: [x('numero_absent', '§4 ligne n° absent, C11')] },
     ],
@@ -552,6 +554,8 @@ export const GRAPHE: readonly Etape[] = [
       { id: 'suivi-t12-lien-absent', condition: 'Point relais : lien de suivi absent', sorties: [x('lien_suivi_absent', '§3.1 suivi 70, T12 (lien de suivi, 2026-11-15)')], gardeFou: 'liste_fermee', branche: 'suivi_colis' },
       { id: 'suivi-t12-lien', condition: 'Point relais : lien de suivi non conforme', sorties: [x('lien_suivi_non_conforme', '§3.1 suivi 70, T12 (lien de suivi, 2026-11-15)')], gardeFou: 'liste_fermee', branche: 'suivi_colis' },
       { id: 'suivi-t12', condition: 'Point relais : T12', sorties: [envoi('modele_brow_x', 'T12', 'colis_au_point_relais', '§3.1 suivi 70, T12 (2026-11-15)')], branche: 'suivi_colis' },
+      // MODELES-MANQUANTS-1202 (décision 29, 2026-12-02) : retour Futurlog annoncé et non-retrait écrit, premier message : T181 (ombre seule).
+      { id: 'suivi-non-retire', condition: 'Non retiré, retour Futurlog annoncé : T181 (ombre seule)', sorties: [envoi('modele_brow_x', 'T181', 'colis_non_retire_revenu', '§3.1 suivi, T181 (décision 29, MODELES-MANQUANTS-1202)')], branche: 'suivi_colis' },
       // SUIVI-COLIS-1202 (décision 27, 2026-12-02) : état lu chez le transporteur (Shopify UPS, page Colis Privé), aux sorties « état non relu » et
       // « suivi 90 ambigu » seulement ; modèles en ombre seule (route du jour : l'exception).
       { id: 'suivi-lu-tentative', condition: 'Suivi lu chez le transporteur : tentative de livraison échouée', sorties: [x('suivi_tentative_echouee', '§3.1 suivi, état lu chez le transporteur (SUIVI-COLIS-1202)')], branche: 'suivi_colis' },
@@ -595,6 +599,8 @@ export const GRAPHE: readonly Etape[] = [
       { id: 'trop-tard-historique', condition: 'Trop tard, en route sans mouvement daté', sorties: [x('historique_insuffisant', '§3.1 trop tard, T13 (mouvement daté)')], gardeFou: 'preuve', branche: 'annulation' },
       { id: 'trop-tard-identite', condition: 'Trop tard : identité par le n° exclu (T13 le divulgue)', sorties: [x('identite_non_confirmee', 'R13 c, C7 (T13 divulgue le n°)')], gardeFou: 'preuve', branche: 'annulation' },
       { id: 'trop-tard', condition: 'Annulation ou modification trop tard, vocabulaire de T13 : T13', sorties: [envoi('modele_brow_x', 'T13', 'commande_trop_avancee', '§3.1 trop tard, T13 (2026-11-16)')], branche: 'annulation' },
+      // MODELES-MANQUANTS-1202 (décision 28, 2026-12-02) : annulation trop tardive, mêmes gardes que T13 : retour demandé, remboursement à réception (ombre seule).
+      { id: 'trop-tard-annulation', condition: 'Annulation trop tard, gardes de T13 : T180 (ombre seule)', sorties: [envoi('modele_brow_x', 'T180', 'annulation_trop_tard_retour', '§3.1 trop tard, T180 (décision 28, MODELES-MANQUANTS-1202)')], branche: 'annulation' },
       // T16 (lot 6, 2026-11-16) : produit défectueux, demande de photos (core/route.ts, case 'produit_defectueux').
       { id: 'defaut-conversation', condition: 'Produit défectueux : conversation déjà ouverte (« Re: » hors notification)', sorties: [x('conversation_en_cours', '§3.1 produit défectueux, T16 (conversation en cours)')], branche: 'produit_defectueux' },
       { id: 'defaut-decision', condition: 'Produit défectueux : argent rendu, retour, échange ou annulation demandé', sorties: [x('defaut_decision_demandee', '§3.1 produit défectueux, T16 (décision demandée)')], gardeFou: 'veto', branche: 'produit_defectueux' },

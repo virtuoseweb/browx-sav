@@ -602,7 +602,7 @@ export const MOTIFS_RESERVES_ADMIN: readonly string[] = [
   'livraison_zone_oui', 'livraison_zone_et_iles', 'formation_commande_introuvable', 'orientation_formation', 'faq_usage_video',
   'douane_a_charge_destinataire', 'point_relais_non_modifiable', 'demarchage_sans_reponse', 'distribution_gammes', 'distribution_infos', 'partenariat_infos',
   // Flux manquants, lot du 2026-11-23.
-  'guide_numerique', 'appel_telephonique_refuse', 'livraison_frais_et_delai', 'facture_espace_client', 'facture_informations_demandees', 'facture_a_refaire', 'facture_tva_a_ajouter', 'professionnel_prix_du_site',
+  'guide_numerique', 'appel_telephonique_refuse', 'livraison_frais_et_delai', 'facture_espace_client', 'facture_informations_demandees', 'facture_a_refaire', 'facture_tva_a_ajouter', 'annulation_trop_tard_retour', 'colis_non_retire_revenu', 'erreur_enseigne', 'professionnel_prix_du_site',
   'partenariat_programme_complet', 'partenariat_message_transmis', 'formation_produits_separes', 'code_promo_refuse', 'code_promo_demande', 'frais_retour_par_zone',
   // Questions produit (2026-11-23).
   'question_produit_protocole', 'question_produit_temps_de_pose', 'question_produit_resultat_decevant', 'question_produit_choix_gamme', 'question_produit_composition',
@@ -914,6 +914,8 @@ export const MODELE_EQUIPE: Readonly<Record<string, string>> = {
   T164: 'Formateur : trois questions', T165: 'Négociation : position inchangée',
   // FACTURE-1201 (2026-12-01) : n° de TVA ajouté à la commande.
   T170: 'Facture : n° de TVA ajouté à la commande',
+  // MODELES-MANQUANTS-1202 (2026-12-02) : ombre seule (noms du catalogue, core/catalogue-modeles.ts).
+  T180: 'Annulation trop tardive : retour demandé, remboursement à réception', T181: 'Colis non retiré revenu : réexpédition au choix', T182: 'Numéro d’une autre enseigne',
   // Lot V6 : la réponse tirée de la base (code d'envoi BASE, jamais un modèle de la page /modeles : NOM_MODELE ne parcourt que MODELES) est nommée dans le rapport, le journal et les écrans.
   BASE: 'Réponse tirée de la base',
 };
