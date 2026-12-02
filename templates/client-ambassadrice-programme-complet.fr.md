@@ -1,6 +1,6 @@
 # Modèle client · Ambassadrice ou collaboration : programme complet (T160)
 
-Catalogue NEGO-1201 (2026-12-01), décisions 17 et 25 de Simon (`docs/decisions-delegation.md`, « Décisions de Simon du 2026-12-01 (soir) ») : texte écrit d’après la pratique de l’équipe relevée sur 39 fils, tel quel ; code du routeur, ombre seule (`MODELES_OMBRE_SEULE`), modifiable par l’équipe dans l’application.
+Catalogue NEGO-1201 (2026-12-01), décisions 17 et 25 de Simon (`docs/decisions-delegation.md`, « Décisions de Simon du 2026-12-01 (soir) ») : texte écrit d’après la pratique de l’équipe relevée sur 39 fils ; demande du compte Instagram et du site ajoutée le 2026-12-02 (décision 44 de Simon, texte de l’équipe) ; code du routeur, ombre seule (`MODELES_OMBRE_SEULE`), modifiable par l’équipe dans l’application.
 
 Objet : `Re: <objet d'origine>` (réponse dans le fil Gmail)
 
@@ -9,7 +9,7 @@ Bonjour {prenom},
 
 Merci pour l’intérêt que vous portez à notre boutique et pour votre proposition de collaboration.
 
-Notre programme d’ambassadrices est actuellement complet. Nous conservons néanmoins votre profil.
+Notre programme d’ambassadrices est actuellement complet. N’hésitez pas à nous transmettre votre compte Instagram ainsi que l’adresse de votre site internet, afin que nous puissions étudier votre demande pour de futures opportunités.
 
 Merci pour votre compréhension.
 
@@ -35,4 +35,4 @@ Aucune.
 ## Statut
 
 `actif_ombre`.
-État après envoi : étape `close`, attente de `aucune`. Une relance de la même demande reçoit T165 une fois ; ensuite l’équipe.
+État après envoi : étape `close`, attente de `aucune` ; la réponse de la cliente (compte, site) va à l’équipe. Une relance de la même demande reçoit T165 une fois ; ensuite l’équipe.

@@ -5,7 +5,7 @@ import { describe, it } from 'node:test';
 import { CODES_NEGOCIATION, MODELES, MODELES_OMBRE_SEULE, NATURE_APRES_T9, router } from './route.ts';
 import { FLUX_DU_CODE } from './flux.ts';
 import { lireMd, rendreMessageDe } from './modeles.ts';
-import { familleNegociation, formateurADocumente, relanceNegociation } from './route/negociation.ts';
+import { familleNegociation, familleProAnglaise, formateurADocumente, lecturePartenariat, relanceNegociation } from './route/negociation.ts';
 import type { ReglagesSuite } from './suite.ts';
 import type { Entree, Sortie, SortieClassifieur } from './route.ts';
 
@@ -152,8 +152,10 @@ describe('NEGO-1201 : gardes qui restent fermées (exception, équipe)', () => {
     assert.equal(s.codeMessage, null);
     assert.equal(s.route, 'exception');
   });
-  it('langue autre que le français : l\'équipe', () => {
-    const s = decider('Hello, I would like to resell your products, do you have a professional price list?', { entree: (e) => { e.A!.langue = 'en'; e.B!.langue = 'en'; } });
+  // PRO-PARTENARIAT-1202 (décision 38 de Simon, 2026-12-02, fil 25 : « y compris en anglais ») : un professionnel qui demande des prix en anglais reçoit T161 ;
+  // tout autre mot (ici l'espagnol) garde l'exception.
+  it('langue autre que le français et l\'anglais : l\'équipe', () => {
+    const s = decider('Hola, quisiera revender sus productos, ¿tienen una lista de precios profesional?', { entree: (e) => { e.A!.langue = 'es'; e.B!.langue = 'es'; } });
     assert.equal(s.codeMessage, null);
   });
   it('un numéro de commande cité : jamais une négociation', () => {
@@ -245,5 +247,106 @@ describe('NEGO-1201 : rendu des gabarits', () => {
     const r = rendreMessageDe('T163', lireMd(FICHIERS.T163!), { prenom: null, numero_commande: null, variante: null, transporteur: null, colis: undefined, lien_suivi: null });
     assert.ok(r.corps.includes('https://browxprofessionnel.com/pages/retours-echanges'));
     assert.ok(r.corps.startsWith('Bonjour,'));
+  });
+});
+
+// PRO-PARTENARIAT-1202 (2026-12-02, décision 38 de Simon, fils 1, 11, 12 et 25) : professionnels et partenariats. Chemin réel : router() sur une entrée typée.
+describe('PRO-PARTENARIAT-1202 : professionnels et partenariats (décision 38)', () => {
+  const PRO_FR = 'Bonjour, je suis esthéticienne et je gère un institut. Pourriez-vous m\'envoyer votre catalogue et votre grille de prix ? Merci';
+  const PRO_EN = 'Hello, I own a beauty salon and I would like to know your professional pricing. Do you offer a wholesale account? Thank you';
+  const DEBUTANTE_AMB = 'Bonjour, je viens de me former au rehaussement de cils et je voudrais devenir ambassadrice de votre marque. Merci';
+  const DEBUTANTE_REV = 'Bonjour, je débute en tant qu\'esthéticienne et j\'aimerais revendre vos produits. Merci';
+  const DISTRIB = 'Bonjour, je souhaiterais devenir distributrice de votre marque en Belgique. Merci';
+  const PORTEUR = 'Bonjour, je dirige un centre de formation avec une soixantaine d\'élèves par an et je souhaiterais un partenariat durable avec des tarifs préférentiels pour équiper le centre. Merci';
+  const en = (e: Entree): void => { e.A!.langue = 'en'; e.B!.langue = 'en'; };
+
+  it('A : professionnel qui demande catalogue ou grille, sans mot de tarif pro : T161 (formulaire comme e-mail)', () => {
+    assert.equal(code(decider(PRO_FR)), 'modele_brow_x>exception/T161');
+    assert.equal(code(decider(PRO_FR, { intention: 'autre_sav' })), 'modele_brow_x>exception/T161');
+    const formulaire = decider(`Commande : partenariat\n${PRO_FR}`, { canal: 'formulaire', categorie: 'Autre demande', passage: 'je suis esthéticienne' });
+    assert.equal(code(formulaire), 'modele_brow_x>exception/T161', formulaire.motif);
+  });
+  it('A : une cliente qui demande le catalogue, sans se dire professionnelle : pas T161', () => {
+    assert.equal(decider('Bonjour, pourriez-vous m\'envoyer votre catalogue ? Merci').codeMessage, null);
+  });
+  it('A : en anglais (professional pricing, wholesale account) : T161, ombre seule', () => {
+    const s = decider(PRO_EN, { entree: en });
+    assert.equal(code(s), 'modele_brow_x>exception/T161', s.motif);
+    assert.equal(familleProAnglaise(PRO_EN), 'revendeur');
+    assert.equal(code(decider('Hello, I would like to resell your products, do you have a professional price list?', { entree: en })), 'modele_brow_x>exception/T161');
+  });
+  it('A : en anglais, plainte ou mot hors du vocabulaire fermé : l\'équipe', () => {
+    for (const t of [
+      'Hello, I ordered wholesale products and they arrived broken, I want a refund. Thanks',
+      'Hello, I never received my wholesale order, please answer. Thanks',
+      'Hello, we would like to become the distributor of your brand, do you offer wholesale pricing? Thanks',
+    ]) {
+      assert.equal(familleProAnglaise(t), null, t);
+      assert.equal(decider(t, { entree: en }).codeMessage, null, t);
+    }
+  });
+  it('B : débutante qui demande l\'ambassadrice ou la revente : T160 (pas T161)', () => {
+    for (const t of [DEBUTANTE_AMB, DEBUTANTE_REV, 'Bonjour, je sors de l\'école d\'esthétique et j\'aimerais devenir ambassadrice de votre marque. Merci']) {
+      assert.equal(lecturePartenariat(t), 'debutante', t);
+      assert.equal(code(decider(t)), 'modele_brow_x>exception/T160', t);
+    }
+  });
+  it('B : débutante avec contrat, faute alléguée ou code demandé : l\'équipe', () => {
+    for (const t of [
+      'Bonjour, je débute et je veux mettre fin à mon contrat d\'ambassadrice. Merci',
+      'Bonjour, je débute, mon colis est abîmé et je voulais devenir ambassadrice. Merci',
+      'Bonjour, je débute, je voudrais devenir ambassadrice et un code de réduction pour ma première commande. Merci',
+    ]) assert.equal(decider(t).codeMessage, null, t);
+  });
+  it('C : distribution de la marque : jamais T161, l\'exception d\'avant (le moteur y choisit T69)', () => {
+    for (const t of [DISTRIB, 'Bonjour, nous aimerions distribuer votre marque en Suisse. Merci', `${REVENDEUR.replace('revendre', 'distribuer')}`]) {
+      const s = decider(t);
+      assert.equal(lecturePartenariat(t), 'distribution', t);
+      assert.equal(s.codeMessage, null, `${t} -> ${s.motif}`);
+      assert.equal(s.motif, 'intention_hors_perimetre_sans_flux', t);
+    }
+  });
+  it('C : « distribuez-vous en Belgique ? » est une question de livraison, pas une revente : jamais T161', () => {
+    const s = decider('Bonjour, distribuez-vous en Belgique ? Merci', { intention: 'autre_sav' });
+    assert.equal(s.codeMessage, null, s.motif);
+  });
+  it('D : partenariat porteur (centre, école, élèves ou volumes) : exception partenariat_porteur, urgente', () => {
+    for (const t of [
+      PORTEUR,
+      'Bonjour, notre école forme 40 élèves par session, nous voudrions une collaboration avec votre marque. Merci',
+      'Bonjour, je dirige une académie et nous commandons en grande quantité, avez-vous des tarifs préférentiels ? Merci',
+    ]) {
+      const s = decider(t);
+      assert.equal(lecturePartenariat(t), 'porteur', t);
+      assert.equal(s.route, 'exception', t);
+      assert.equal(s.motif, 'partenariat_porteur', t);
+      assert.equal(s.urgente, true, t);
+      assert.match(s.regle, /PRO-PARTENARIAT-1202/);
+    }
+  });
+  it('D prime sur A, B et C ; une formatrice employée dans un centre reste T164', () => {
+    assert.equal(lecturePartenariat('Bonjour, je dirige un centre de formation, je débute et je voudrais un partenariat. Merci'), 'porteur');
+    assert.equal(lecturePartenariat('Bonjour, notre école voudrait distribuer vos produits avec un partenariat durable. Merci'), 'porteur');
+    assert.equal(lecturePartenariat(FORMATEUR), null);
+    assert.equal(code(decider(FORMATEUR)), 'modele_brow_x>exception/T164');
+    // « Volume » est une technique de pose (volume russe) : une prothésiste qui demande les tarifs pro reste T161, jamais un porteur.
+    const volumeRusse = 'Bonjour, je suis prothésiste cils, je fais du volume russe, avez-vous des tarifs professionnels ? Merci';
+    assert.equal(lecturePartenariat(volumeRusse), null);
+    assert.equal(code(decider(volumeRusse)), 'modele_brow_x>exception/T161');
+    // Un institut qui demande les tarifs pro n'est pas un porteur : T161.
+    assert.equal(code(decider('Bonjour, dans mon institut nous aimerions connaître vos tarifs professionnels. Merci')), 'modele_brow_x>exception/T161');
+  });
+  it('C prime sur B : une débutante qui veut distribuer la marque n\'est pas T160', () => {
+    const t = 'Bonjour, je débute et je voudrais devenir distributrice de votre marque. Merci';
+    assert.equal(lecturePartenariat(t), 'distribution');
+    assert.equal(decider(t).codeMessage, null);
+  });
+  it('gardes communes : n° de commande, expéditeur non authentifié, fil repris : aucune des quatre lectures ne répond', () => {
+    for (const t of [PRO_FR, DEBUTANTE_AMB, PORTEUR]) {
+      assert.equal(decider(t, { entree: (e) => { e.expediteur = { ...e.expediteur, authentifie: false }; } }).motif === 'partenariat_porteur', false, t);
+      assert.equal(decider(t, { entree: (e) => { e.expediteur = { ...e.expediteur, authentifie: false }; } }).codeMessage, null, t);
+      assert.equal(decider(t, { entree: (e) => { e.fil = { ...e.fil, etat: 'HUMAIN', messagesSortants: 1 }; } }).codeMessage, null, t);
+      assert.equal(decider(t, { entree: (e) => { e.fil = { ...e.fil, etat: 'HUMAIN', messagesSortants: 1 }; } }).motif === 'partenariat_porteur', false, t);
+    }
   });
 });

@@ -75,6 +75,9 @@ const DEFAUT_FONCTIONNEL = compiler([
   'durci*',
   'grumeau*',
 ]);
+// PRO-PARTENARIAT-1202 (T31, décision 33) : un mot de dommage écrit, sans la condition positive de T16 (« cassé et ne fonctionne plus » : dommageVisibleT16
+// est faux dès qu'une négation est lue) ; la vidéo n'est demandée que pour un défaut de fonctionnement sans dommage.
+export const dommageEcrit = (texteBrut: string): boolean => aUnMotif(plier(texteBrut.normalize('NFKC')), DOMMAGE_VISIBLE);
 const DEFAUT = [...DOMMAGE_VISIBLE, ...compiler(['ouvert|ouverts|ouverte|ouvertes', 'defectueu*']), ...DEFAUT_FONCTIONNEL];
 
 // Lecture propre à T16 (revue du lot 6, 2026-11-16) : la famille DEFAUT ci-dessus, qui sert de veto à toutes les intentions, ne change pas.
@@ -1035,6 +1038,56 @@ export function offreDeServiceSeule(texteSansChampCommande: string): boolean {
   const replie = plier(texteSansChampCommande);
   return voixEntreprise(texteSansChampCommande) && aUnMotif(replie, OFFRE_SERVICE) && !aUnMotif(replie, PISTE_DISTRIBUTION);
 }
+// PRO-PARTENARIAT-1202 (décision 38 de Simon, 2026-12-02 : « Professionnels et partenariats ») : vocabulaire fermé des quatre lectures de
+// core/route/negociation.ts (lecturePartenariat, familleProAnglaise). Motifs repliés (texte.ts) ; une alternative `a|b` vaut pour un seul jeton.
+// Partenariat porteur (fil 12) : une structure de formation possédée ou dirigée, des élèves comptés ou des volumes, ET une demande de partenariat durable,
+// de tarifs préférentiels ou professionnels, ou d'équipement. Une formatrice employée « dans un centre de formation » n'y est pas (T164 garde son cas),
+// ni un institut ou un salon (professionnel qui demande les prix : T161).
+export const PORTEUR_STRUCTURE = compiler([
+  'mon|notre centre de formation', 'mon|notre école*|académie*|organisme*', 'dirige* un|une|le|la|notre|mon centre de formation',
+  'dirige* un|une|le|la|notre|mon école*|académie*|organisme*', 'nous formons',
+]);
+// « Volume » seul est une technique de pose de cils (« volume russe », « pose en volume ») : seules les formes commerciales comptent.
+export const PORTEUR_VOLUMES = compiler([
+  'gros volume*', 'volume* important*', 'volume* de commande*', 'grande* quantite*', 'grosse* quantite*', 'grosse* commande*', 'commande* regulier*',
+]);
+// Élèves comptés, sur le texte replié : « 40 élèves », « une soixantaine d'élèves » (l'apostrophe repliée colle « d » au nom).
+export const PORTEUR_ELEVES = /(?:^| )(?:\d+|dix|quinze|vingt|trente|quarante|cinquante|soixante|cent|[a-z]+aine)s? (?:d ?)?(?:eleve|stagiaire|apprenant|etudiant)/;
+export const PORTEUR_DEMANDE = compiler([
+  'partenariat*', 'partenaire*', 'collaborat*', 'collaborer', 'tarif*|prix|condition*|remise* preferentiel*', 'equiper', 'equipement*', 'durable*', 'long terme',
+  'tarif*|prix professionnel*', 'tarif|tarifs|prix|compte pro', 'tarif*|prix de gros',
+]);
+// Distribution d'une marque (fil 1) : devenir distributrice, distribuer la marque ; T69 (gammes ouvertes, moteur) et non T161. « Distribuez-vous en
+// Belgique ? » (une question de livraison) n'y est pas : seules les formes de la personne qui distribue.
+export const DISTRIBUTION_MARQUE = compiler([
+  'distributeur*', 'distributrice*', 'distribuer', 'distribution exclusive*', 'distribution de|des votre|vos|la|les marque*|produit*|gamme*', 'importateur*', 'importatrice*',
+]);
+// Débutante (fil 11) : une personne qui vient de se former ou qui débute, et qui demande l'ambassadrice, un partenariat simple ou la revente : T160.
+export const DEBUTANTE = compiler([
+  'je viens de me former', 'je viens de me lancer', 'je viens de commencer*', 'je viens de terminer ma formation', 'je viens d\'être formée*',
+  'je viens d\'obtenir mon diplôme*|certificat*', 'fraîchement formée*|diplômée*|certifiée*', 'jeune diplômée*', 'je débute*', 'débutante*', 'je me lance',
+  'je sors de formation', 'je sors de l\'école', 'je commence mon activité', 'nouvelle dans le métier',
+]);
+export const DEBUTANTE_DEMANDE = compiler(['ambassad*', 'partenariat*', 'partenaire*', 'collaborat*', 'collaborer', 'revendre', 'revente', 'revendeu*', 'représenter votre|vos marque*|produit*']);
+export const DEBUTANTE_HORS = compiler(['contrat*', 'mettre fin', 'résili*', 'impayé*', 'arnaque*', 'facture*', 'payer', 'paiement*', 'rémunér*', 'salaire*']);
+// Professionnel qui demande les prix (fil 25), au-delà des mots de TARIF_PRO : un catalogue, une grille ou « vos tarifs » demandés par une personne qui se dit
+// professionnelle (salon, institut, esthéticienne, compte pro). Les deux sont requis : une cliente qui demande le catalogue n'est pas une professionnelle.
+export const PRO_MARQUEUR = compiler([
+  'esthéticien*', 'prothésiste*', 'onglerie*', 'mon|notre|un|une salon*|institut*|spa|cabinet*', 'je suis professionnel*|pro', 'en tant que professionnel*|pro',
+  'siret', 'compte pro*|professionnel*',
+]);
+export const PRO_PRIX = compiler(['catalogue*', 'grille*', 'liste de|des prix|tarif*', 'vos tarif*|prix', 'tarification*', 'condition* tarifaire*']);
+// Anglais (fil 25 : « professional pricing », « wholesale account ») : lu seulement pour un message détecté anglais, jamais sur un texte français. Déclencheur
+// et vocabulaire fermé : tout mot hors liste (refund, broken, never, not, distributor…) garde l'exception d'avant. La réponse T161 part en français.
+export const PRO_PRIX_ANGLAIS = compiler([
+  'professional pricing|price*|rate*', 'pro pricing|price*', 'wholesale*', 'trade account*|pricing|price*', 'price list*', 'bulk pricing|price*', 'salon pricing|price*',
+  'resell', 'reseller*',
+]);
+export const VOCABULAIRE_PRO_ANGLAIS = vocabulaire(`hello hi dear good morning afternoon team i i'm we we're am are own run manage have has work at as a an the
+  my our your beauty salon nail nails lash lashes brow brows studio spa institute clinic business professional professionals esthetician beautician
+  technician artist and would like love to know get receive see open set up create account accounts pricing price prices list catalog catalogue
+  wholesale trade rates rate products product range brand do does you offer is there any possible available please thank thanks in advance
+  regards best kind sincerely could can send me us for about interested information info resell reseller i'd we'd also`);
 // T20 : la réponse dit « en dehors de l'Union européenne » ; seul un pays de la liste fermée validée par Brow.X la rend juste (jamais les Canaries ni l'outre-mer).
 export const paysTiersDouaneEcrit = (texteBrut: string): boolean => paysTiersDouane(replieDe(texteBrut));
 

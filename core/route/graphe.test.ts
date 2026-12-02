@@ -277,7 +277,8 @@ describe('graphe du routeur : couverture dans les deux sens', () => {
     // T23 (moteur partout, 2026-11-23) ; T10 à T13 de levée reprennent les clés de la table, émises par le routeur : aucun nœud moteur.
     // Flux manquants (2026-11-23) : treize nœuds de plus (T14, T68, T86, T91 à T96, T98 à T101).
     // Questions produit (2026-11-23) : neuf nœuds de plus (T120 à T128) ; argent : sept de plus (T110 à T116).
-    assert.equal(moteur.size, 45, 'T15 libre et T23, T33, T36, T37, T39, T51, T59, T69, T70, T71, T76, puis T14, T68, T86, T91 à T96, T98 à T101, puis T110 à T116 et T120 à T128, puis T140 à T143 (signalements, 2026-11-24)');
+    // PRO-PARTENARIAT-1202 (2026-12-02) : T31 sous la levée defaut_decision (46).
+    assert.equal(moteur.size, 46, 'T15 libre et T23, T31, T33, T36, T37, T39, T51, T59, T69, T70, T71, T76, puis T14, T68, T86, T91 à T96, T98 à T101, puis T110 à T116 et T120 à T128, puis T140 à T143 (signalements, 2026-11-24)');
     assert.deepEqual(ecart(moteur, fiches), [], 'nœud moteur sans fiche');
     assert.deepEqual(ecart(fiches, new Set([...code, ...moteur])), [], 'fiche sans nœud');
     for (const k of moteur) assert.ok(!code.has(k), `${k} : un nœud moteur est émis par le routeur`);

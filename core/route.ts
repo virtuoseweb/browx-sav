@@ -22,7 +22,7 @@ import {
   FORMULES_CLOTURE, langueDetectee, langueHorsListe, lire, MOTS_COMMERCIAUX, partenariatEcrit, partenariatPositif, plusieursCommandesEvoquees, preuveDemandeRetour,
   champCommandeNeutre, demandeTvaSeule, propositionPartenariat, sansRaisonT13, vocabulaireFerme, VOCABULAIRE_T13, VOCABULAIRE_T13_EN, VOCABULAIRE_T16, VOCABULAIRE_T18, VOCABULAIRE_T9, VOCABULAIRE_T9_NUMERO, VOCABULAIRE_T150, voixEntreprise,
   delaiDemande, motExpress, paysTiersDouaneEcrit, questionBoutique, questionDouane, questionObtention, vetosFaq, motsDeReprise, nomsRenseignesEcrits,
-  offreDeServiceSeule, sujetProduitEcrit, signalementLu, litigeLu,
+  offreDeServiceSeule, sujetProduitEcrit, signalementLu, litigeLu, dommageEcrit,
 } from './route/lexiques.ts';
 import type { Familles } from './route/lexiques.ts';
 import {
@@ -37,7 +37,7 @@ import {
   referencesTemporelles,
 } from './route/numero.ts';
 import { lienSuiviConforme } from './route/lien-suivi.ts';
-import { familleNegociation, formateurADocumente, relanceNegociation, sansGesteCommercial } from './route/negociation.ts';
+import { familleNegociation, familleProAnglaise, formateurADocumente, lecturePartenariat, relanceNegociation, sansGesteCommercial } from './route/negociation.ts';
 import { contexteDesPieces, estCodeOuvrablePiece, issueDesPieces, vetoPieceNonDemandee, vetoPieceSansCode } from './route/pieces.ts';
 import { compterMots, jetons, motif, plier, contient, positions } from './route/texte.ts';
 import { couperFlux, FLUX_DU_CODE, fluxDeDecision } from './flux.ts';
@@ -1657,7 +1657,9 @@ function routerSansInterrupteur(e: Entree): Sortie {
   // Déclencheurs lus sur la partie écrite : la citation d'un historique (« Le … a écrit : », lignes « > ») n'est pas lue, et un texte qui en garde une
   // reste à l'équipe.
   const texteFaq = stripQuoted(texteT18);
-  const citationPresente = texteFaq !== texteT18;
+  // PRO-PARTENARIAT-1202 : comparés repliés. stripQuoted nettoie les blancs : la ligne vide laissée par le retrait du champ « Commande : » neutre d'un
+  // formulaire se lisait comme une citation, et fermait la négociation et les FAQ à tout formulaire dont le champ n° était rempli par un mot neutre.
+  const citationPresente = plier(texteFaq) !== plier(texteT18);
   // Argent au conditionnel (ouvarg, Simon, 2026-11-23) : veto remboursement de T10, T11 (T19 compris) et T12 (revue du 2026-11-17). Sortie inchangée :
   // l'exception d'avant le modèle. Sur le constat du recours seulement (Entree.constatRecours, ombre), quand chaque mot d'argent est dans un cadre
   // conditionnel fermé (core/exclusions-dures.ts argentConditionnelSeul : A = B sur suivi ou point relais, rien dans l'objet ni hors du cadre), le constat
@@ -1708,7 +1710,12 @@ function routerSansInterrupteur(e: Entree): Sortie {
     const filNeuf = e.fil.etat === 'NOUVEAU' && e.fil.messagesSortants === 0 && e.fil.modeleDejaEnvoye === null && !(PREFIXES_REPONSE.test(e.objet) && !objetNotification);
     const deja = e.fil.modeleDejaEnvoye;
     const relance = enSuite && e.fil.etat === 'AUTO' && deja !== null && CODES_NEGOCIATION_REPONDUS.includes(deja) && (typeSuite === 'relance' || typeSuite === 'nouvelle_demande');
-    const famille = langue === 'fr' ? familleNegociation(texteFaq, nomsAdmis()) : null;
+    // PRO-PARTENARIAT-1202 (2026-12-02, décision 38 de Simon) : lecture des professionnels et partenariats avant les familles (core/route/negociation.ts
+    // lecturePartenariat) : partenariat porteur (l'équipe, signalé), distribution (jamais T161 : l'exception d'avant, où le moteur choisit T69 ou T70),
+    // débutante (T160). Un professionnel qui écrit en anglais pour des prix ou un compte de gros : T161 (familleProAnglaise, vocabulaire fermé).
+    const pro = langue === 'fr' ? lecturePartenariat(texteFaq) : null;
+    const famille = pro === 'debutante' ? 'ambassadrice' : pro !== null ? null
+      : langue === 'fr' ? familleNegociation(texteFaq, nomsAdmis()) : langue === 'en' ? familleProAnglaise(texteFaq, nomsAdmis()) : null;
     // Le geste commercial est lu « remboursement » par le lexique de l'argent : seul le reste du texte compte pour les familles et la demande d'argent.
     const reste = famille === 'geste_commercial' ? sansGesteCommercial(texteFaq) : texteFaq;
     const sansAutreDemande = famille === 'geste_commercial'
@@ -1717,6 +1724,12 @@ function routerSansInterrupteur(e: Entree): Sortie {
     if (relance && langue === 'fr' && relanceNegociation(texteFaq, nomsAdmis()) && !L.remboursement && famillesActives.length === 0 && !urgenceR9(false)) {
       diag.etape = 'table';
       return avecEnvoi({ route: 'modele_brow_x', codeMessage: 'T165', motif: 'negociation_position_inchangee', regle: '§3.1 négociation commerciale, T165 (NEGO-1201, 2026-12-01)' });
+    }
+    // Partenariat porteur (fil 12) : centre de formation, école, élèves comptés ou volumes, avec une demande de partenariat, de tarifs ou d'équipement.
+    // L'équipe garde la demande, signalée urgente (patron de retractation_commande_1_annulation) : aucun modèle, aucun prix.
+    if (!relance && (filNeuf || suiteNouvelle) && pro === 'porteur' && famillesActives.length === 0 && !L.remboursement) {
+      diag.etape = 'table';
+      return exception('partenariat_porteur', '§3.1 partenariat porteur (PRO-PARTENARIAT-1202, 2026-12-02)', { urgente: true });
     }
     if (!relance && (filNeuf || suiteNouvelle) && famille !== null && sansAutreDemande && !(famille === 'ambassadrice' && t18Repondrait) && !urgenceR9(false)) {
       diag.etape = 'table';
@@ -2305,8 +2318,18 @@ function routerSansInterrupteur(e: Entree): Sortie {
       if (PREFIXES_REPONSE.test(e.objet) && !objetNotification && !apresT9Numero) return exception('conversation_en_cours', '§3.1 produit défectueux, T16 (conversation en cours)');
       // Un remboursement, un retour, un échange ou une annulation demandé (ou la catégorie « Retour / Remboursement ») : une décision que l'équipe prend.
       // Revue finale (2026-11-17) : l'argent rendu se lit aussi par le lexique élargi de la garde de T9 (« ranboursée », « mon argent »).
-      if (L.autreIntentionProuvee || L.remboursement || (e.canal === 'formulaire' && categorieCanonique(e.categorie) === CATEGORIE_RETOUR))
+      const categorieRetour = e.canal === 'formulaire' && categorieCanonique(e.categorie) === CATEGORIE_RETOUR;
+      if (L.autreIntentionProuvee || L.remboursement || categorieRetour) {
+        // PRO-PARTENARIAT-1202 (décision 33 de Simon, 2026-12-02 : « le service demande d'abord la vidéo ou la preuve ; la suite va à l'équipe ») : un produit qui
+        // ne fonctionne pas (défaut de fonctionnement, aucun mot de dommage : cassé, abîmé… restent à l'équipe), hors catégorie « Retour / Remboursement », au premier message, commande et colis
+        // livrés (90), rien de déjà traité, aucun écart, identité confirmée : sous la levée `defaut_decision` (fermée par défaut), la même exception sort avec
+        // une reprise où le moteur n'admet que T31 (vidéo, code nouveau : il ne sort que par le moteur, route du jour exception). Toute autre garde : l'exception seule.
+        if (L.defautFonctionnel && !L.dommageVisible && !dommageEcrit(texteLu) && !categorieRetour && e.fil.messagesSortants === 0 && leveeOuverte('defaut_decision') &&
+          etat === 90 && cmd.etatsColis.length > 0 && cmd.etatsColis.every((c) => c === 90) && !cmd.remboursement && !cmd.retourExistant && !cmd.articleRembourse &&
+          cmd.ecartParcelOrderLines !== true && (voie1 || voie2 || voie3))
+          diag.reprise = { ...faitsDeReprise('defaut_decision_demandee', true, prenom), levee: 'defaut_decision', codeTable: null };
         return exception('defaut_decision_demandee', '§3.1 produit défectueux, T16 (décision demandée)');
+      }
       // T16 demande « une photo sur laquelle le défaut est visible » : pour une pompe ou un produit qui ne prend pas, l'équipe donne d'abord un conseil.
       // Un défaut écrit dans une autre langue n'est pas découpé (dommageVisible : français seul) : il reste à l'équipe.
       // Revue adverse (2026-11-17) : et chaque mot dans le vocabulaire fermé de T16 (symptôme, soin, négation rare, doute, usage, chute, prix, autre

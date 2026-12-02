@@ -206,6 +206,8 @@ const MOTIFS: Record<string, string> = {
   formation_commande_introuvable: 'Formation achetée, commande introuvable : n° demandé',
   // Moteur partout (Simon, 2026-11-23) : T23, n° cité introuvable (levée numero_introuvable), choisi par le moteur en ombre.
   commande_introuvable_numero: 'N° de commande introuvable : n° redemandé',
+  // PRO-PARTENARIAT-1202 (2026-12-02, décision 33) : T31, produit qui ne fonctionne pas (levée defaut_decision), choisi par le moteur en ombre.
+  video_defaut_demandee: 'Produit qui ne fonctionne pas : vidéo demandée',
   orientation_formation: 'Se former à une technique : réponse type',
   faq_usage_video: 'Usage d\'un produit commandé : vidéo du protocole',
   douane_a_charge_destinataire: 'Douane payée à la livraison : réponse type',
@@ -323,6 +325,8 @@ const MOTIFS: Record<string, string> = {
   retour_enregistre_en_attente: 'Retour enregistré : remboursement après contrôle',
   numero_demande_argent: 'Demande d\'argent : n° de commande demandé',
   partenariat_avec_commande: 'Partenariat avec un n° de commande',
+  // PRO-PARTENARIAT-1202 (décision 38, 2026-12-02) : centre de formation, école, élèves ou volumes ; l'équipe, signalé urgent.
+  partenariat_porteur: 'Partenariat à étudier',
   // Signalements (2026-11-24) : accusés T140 à T143, en ombre.
   plainte_accusee: 'Plainte : accusé de réception',
   menace_accusee: 'Menace d\'avis ou de recours : accusé de réception',

@@ -5551,5 +5551,156 @@
   "route_attendue": "exception",
   "regle": "§3.2 catégorie incompatible, signalement plainte",
   "motif": "Un montant cité pour décrire la commande et la livraison choisie n'est pas un paiement contesté : la route de fond reste l'équipe, le signalement lu est la plainte (T140)"
+ },
+ {
+  "id": "r224",
+  "titre": "Professionnelle (institut) qui demande catalogue et grille de prix, sans « tarif pro » : T161 (PRO-PARTENARIAT-1202, décision 38)",
+  "origine": "pro_partenariat1202",
+  "canal": "email",
+  "categorie_formulaire": null,
+  "message": "Bonjour, je suis esthéticienne et je gère un institut. Pourriez-vous m'envoyer votre catalogue et votre grille de prix ? Merci",
+  "donnees": {
+   "commandeTrouvee": false,
+   "autresCommandes": [],
+   "numeroPresent": false
+  },
+  "route_attendue": "modele_brow_x",
+  "route_attendue_aujourdhui": "exception",
+  "regle": "§3.1 négociation commerciale, T161 (NEGO-1201, 2026-12-01)",
+  "motif": "Un professionnel qui demande des prix reçoit « nos prix sont déjà professionnels » (fil 25)",
+  "modele": "client-revendeur-prix-professionnels",
+  "prenom": null
+ },
+ {
+  "id": "r225",
+  "titre": "Professional pricing et wholesale account en anglais : T161, réponse en français (PRO-PARTENARIAT-1202, décision 38)",
+  "origine": "pro_partenariat1202",
+  "canal": "email",
+  "categorie_formulaire": null,
+  "message": "Hello, I own a beauty salon and I would like to know your professional pricing. Do you offer a wholesale account? Thank you",
+  "donnees": {
+   "commandeTrouvee": false,
+   "autresCommandes": [],
+   "numeroPresent": false
+  },
+  "route_attendue": "modele_brow_x",
+  "route_attendue_aujourdhui": "exception",
+  "regle": "§3.1 négociation commerciale, T161 (NEGO-1201, 2026-12-01)",
+  "motif": "Le professionnel qui écrit en anglais reçoit le même modèle (fil 25, « y compris en anglais ») ; vocabulaire fermé anglais",
+  "modele": "client-revendeur-prix-professionnels",
+  "prenom": null
+ },
+ {
+  "id": "r226",
+  "titre": "Formulaire « Autre demande », champ n° rempli par un mot neutre, salon qui demande les tarifs : T161 (PRO-PARTENARIAT-1202)",
+  "origine": "pro_partenariat1202",
+  "canal": "formulaire",
+  "categorie_formulaire": "Autre demande",
+  "message": "Commande : partenariat\nBonjour, je gère un salon de beauté et j'aimerais connaître vos tarifs professionnels. Merci",
+  "donnees": {
+   "commandeTrouvee": false,
+   "autresCommandes": [],
+   "numeroPresent": false
+  },
+  "route_attendue": "modele_brow_x",
+  "route_attendue_aujourdhui": "exception",
+  "regle": "§3.1 négociation commerciale, T161 (NEGO-1201, 2026-12-01)",
+  "motif": "La ligne vide laissée par le champ « Commande : » neutre ne se lit plus comme une citation (citationPresente comparée repliée)",
+  "modele": "client-revendeur-prix-professionnels",
+  "prenom": null
+ },
+ {
+  "id": "r227",
+  "titre": "Débutante (vient de se former) qui demande à devenir ambassadrice : T160 (PRO-PARTENARIAT-1202, décision 38)",
+  "origine": "pro_partenariat1202",
+  "canal": "email",
+  "categorie_formulaire": null,
+  "message": "Bonjour, je viens de me former au rehaussement de cils et je voudrais devenir ambassadrice de votre marque. Merci",
+  "donnees": {
+   "commandeTrouvee": false,
+   "autresCommandes": [],
+   "numeroPresent": false
+  },
+  "route_attendue": "modele_brow_x",
+  "route_attendue_aujourdhui": "exception",
+  "regle": "§3.1 négociation commerciale, T160 (NEGO-1201, 2026-12-01)",
+  "motif": "Demande d'ambassadrice d'une personne qui débute : texte de l'équipe (fil 11)",
+  "modele": "client-ambassadrice-programme-complet",
+  "prenom": null
+ },
+ {
+  "id": "r228",
+  "titre": "Débutante qui veut revendre les produits : T160, jamais T161 (PRO-PARTENARIAT-1202, décision 38)",
+  "origine": "pro_partenariat1202",
+  "canal": "email",
+  "categorie_formulaire": null,
+  "message": "Bonjour, je débute en tant qu'esthéticienne et j'aimerais revendre vos produits. Merci",
+  "donnees": {
+   "commandeTrouvee": false,
+   "autresCommandes": [],
+   "numeroPresent": false
+  },
+  "route_attendue": "modele_brow_x",
+  "route_attendue_aujourdhui": "exception",
+  "regle": "§3.1 négociation commerciale, T160 (NEGO-1201, 2026-12-01)",
+  "motif": "Revente simple d'une débutante, sans volume ni structure : texte de l'équipe de l'ambassadrice (fil 11)",
+  "modele": "client-ambassadrice-programme-complet",
+  "prenom": null
+ },
+ {
+  "id": "r229",
+  "titre": "Devenir distributrice de la marque en Belgique : plus T161, l'exception d'avant où le moteur choisit T69 (PRO-PARTENARIAT-1202, décision 38)",
+  "origine": "pro_partenariat1202",
+  "canal": "email",
+  "categorie_formulaire": null,
+  "message": "Bonjour, je souhaiterais devenir distributrice de votre marque en Belgique. Merci",
+  "donnees": {
+   "commandeTrouvee": false,
+   "autresCommandes": [],
+   "numeroPresent": false
+  },
+  "route_attendue": "exception",
+  "regle": "§3.1",
+  "motif": "Distribution : T69 (gammes ouvertes, valeur renseignée) par le moteur, T70 sinon ; moteur coupé, l'équipe"
+ },
+ {
+  "id": "r230",
+  "titre": "Centre de formation, soixantaine d'élèves, partenariat durable et tarifs préférentiels : partenariat porteur, urgent (PRO-PARTENARIAT-1202, décision 38)",
+  "origine": "pro_partenariat1202",
+  "canal": "email",
+  "categorie_formulaire": null,
+  "message": "Bonjour, je dirige un centre de formation avec une soixantaine d'élèves par an et je souhaiterais un partenariat durable avec des tarifs préférentiels pour équiper le centre. Merci",
+  "donnees": {
+   "commandeTrouvee": false,
+   "autresCommandes": [],
+   "numeroPresent": false
+  },
+  "route_attendue": "exception",
+  "regle": "§3.1 partenariat porteur (PRO-PARTENARIAT-1202, 2026-12-02)",
+  "motif": "Partenariat avec une clientèle établie : à l'équipe, signalé (fil 12)",
+  "urgente": true
+ },
+ {
+  "id": "r231",
+  "titre": "Appareil qui ne fonctionne pas, échange ou remboursement demandé : moteur coupé, l'équipe ; sous la levée defaut_decision, le moteur n'admet que T31 (vidéo) (PRO-PARTENARIAT-1202, décision 33)",
+  "origine": "pro_partenariat1202",
+  "canal": "email",
+  "categorie_formulaire": null,
+  "message": "Bonjour, pour ma commande #20131, l'appareil de rehaussement ne fonctionne pas, il ne chauffe plus. Je souhaite un échange ou un remboursement. Merci",
+  "donnees": {
+   "commandeTrouvee": true,
+   "identiteConfirmee": true,
+   "emailIdentique": true,
+   "stateCode": 90,
+   "parcels": 1,
+   "carrierCode": "CPR_72A",
+   "ticketOuvert": false,
+   "retourExistant": false,
+   "remboursement": false,
+   "autresCommandes": []
+  },
+  "route_attendue": "exception",
+  "regle": "§3.1 produit défectueux, T16 (décision demandée)",
+  "motif": "T31 est un code nouveau : il ne sort que par le moteur (levée defaut_decision, fermée par défaut) ; la référence est jouée moteur coupé"
  }
 ]

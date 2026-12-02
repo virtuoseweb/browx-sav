@@ -163,6 +163,8 @@ const ARGENT: readonly CodeCondition[] = [
 // Fiches de l'argent : seules fiches du catalogue SANS le veto `aucun_remboursement` (elles répondent à la demande d'argent) ; leur identité est la voie 1
 // seule (`commande_voie1`), à la place de identite_confirmee et commande_ancree (core/route/catalogue.test.ts).
 export const CODES_ARGENT: readonly string[] = ['T110', 'T111', 'T112', 'T113', 'T114', 'T115', 'T116'];
+// Fiche du défaut avec décision demandée (PRO-PARTENARIAT-1202) : sans le veto `aucun_remboursement`, la demande d'argent ou de retour est son déclencheur.
+export const CODES_DEFAUT_DECISION: readonly string[] = ['T31'];
 const VARIABLES_ARGENT: Readonly<Record<string, string>> = { prenom: 'prenom_voie1', numero_commande: 'numero_commande_voie1' };
 const INTENTIONS_ARGENT_ACCUSE: readonly Intention[] = ['suivi_colis', 'point_relais', 'livre_non_recu', 'retractation', 'annulation', 'autre_sav', 'suivi_retour'];
 const REGLE3 = (code: string) => `§3.1 moteur, ${code} (argent, annulation et retour, 2026-11-23)`;
@@ -299,6 +301,15 @@ export const CATALOGUE: readonly FicheModele[] = [
     routeChoisie: 'modele_brow_x', motifChoisi: 'commande_trop_avancee', regleChoisie: '§3.1 trop tard, T13 (2026-11-16)', atteignable: true, porteNumeroLienOuPrenom: true,
     levees: ['veto_famille', 'vocabulaire_t13'],
   },
+  // PRO-PARTENARIAT-1202 (décision 33 de Simon, 2026-12-02) : produit qui ne fonctionne pas, retour, échange ou remboursement demandé ; la levée
+  // `defaut_decision` (core/route.ts, branche produit défectueux) n'est posée qu'au premier message, commande livrée, rien de traité, identité confirmée.
+  // La demande d'argent y est la demande même (pas de veto `aucun_remboursement`, CODES_DEFAUT_DECISION) ; la suite (vidéo reçue, remboursement exigé) : l'équipe.
+  fiche({
+    code: 'T31', role: 'question', description: 'produit qui ne fonctionne pas, retour, échange ou remboursement demandé : courte vidéo du dysfonctionnement demandée avant toute décision',
+    intentions: ['produit_defectueux'], conditions: ['premier_message', 'sans_citation', 'expediteur_authentifie', 'sans_reply_to_different', ...AVEC_COMMANDE],
+    variables: { prenom: 'prenom_voie1' }, processusAttendu: ['justificatifs_produit'], motifChoisi: 'video_defaut_demandee',
+    regleChoisie: '§3.1 moteur, T31 (PRO-PARTENARIAT-1202, 2026-12-02)', porteNumeroLienOuPrenom: true, levees: ['defaut_decision'],
+  }),
   // T23 : n° cité introuvable dans Shopify, aucune commande de l'expéditrice ; rien de la commande n'est révélé (aucune variable que le prénom, absent ici).
   fiche({
     code: 'T23', role: 'question', description: 'aucune commande trouvée avec le numéro indiqué : demande du numéro de la confirmation', intentions: [...INTENTIONS_T23],

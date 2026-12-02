@@ -280,9 +280,11 @@ export interface Contexte {
 //  - `veto_famille` : une seule famille étrangère du §2.1, hors santé (core/route.ts, vetos) ;
 //  - `vocabulaire_t13` : vocabulaire fermé de T13 (et « modification de contenu ») ;
 //  - `numero_introuvable` : n° cité absent de Shopify, fiche T23 (aucune donnée de commande révélée) ;
-//  - `piece_neutre` : une reprise derrière une pièce non demandée lue neutre (G4) garde sa reprise.
+//  - `piece_neutre` : une reprise derrière une pièce non demandée lue neutre (G4) garde sa reprise ;
+//  - `defaut_decision` (PRO-PARTENARIAT-1202, décision 33 de Simon du 2026-12-02) : produit qui ne fonctionne pas, retour, échange ou remboursement demandé,
+//    au premier message, commande livrée, identité confirmée : l'exception `defaut_decision_demandee` sort avec une reprise où seule la fiche T31 (vidéo) est admissible.
 // Jamais : consigne, santé, menace, fil humain, mixte, preuve invalide, divergences, R5, R6, identité, rang 2 et plus, signaux de R8.
-export const LEVEES_MOTEUR = ['veto_famille', 'vocabulaire_t13', 'numero_introuvable', 'piece_neutre'] as const;
+export const LEVEES_MOTEUR = ['veto_famille', 'vocabulaire_t13', 'numero_introuvable', 'piece_neutre', 'defaut_decision'] as const;
 export type LeveeMoteur = (typeof LEVEES_MOTEUR)[number];
 // Argent au conditionnel (ouvarg, Simon, 2026-11-23 : « Rouvrir T10 à T12 aux messages qui mentionnent un remboursement au conditionnel ») : levée du
 // recours SEUL, jamais un réglage (absente de LEVEES_MOTEUR et de `moteur_levees`). Posée par le routeur sur le constat du recours (Entree.constatRecours,

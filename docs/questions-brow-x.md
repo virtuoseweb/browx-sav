@@ -45,4 +45,6 @@ Les questions 11 à 18 restent ouvertes : sans elles, les réponses hors des qua
 22. Quel texte voulez-vous pour la réponse « réclamation ouverte chez le transporteur » ?
 23. Relance de Futurlog tous les 4 jours : jusqu'à combien de relances avant de vous prévenir ?
 
+24. (2026-12-02) Suivi des transporteurs : Shopify ne reçoit l'état de livraison et les étapes que pour UPS. Pouvez-vous demander à Futurlog de rétablir cette remontée pour Mondial Relay, Colissimo, Chronopost, Colis Privé, GLS et DHL, ou de fournir par leur API le dernier événement du transporteur, sa date et la date de livraison ? (message complet remis à Simon le 2026-12-02 ; sans cela, les colis bloqués de ces transporteurs restent à l'équipe)
+
 Sources : `tasks/todo.md` (questions 9 à 15), `docs/guide-presentation.md` (1, 2, 16, 17), `docs/demo-client.md` §4 bis (5 à 8).

@@ -487,6 +487,8 @@ export const MOTIFS_EQUIPE: Record<string, string> = {
   partenariat_expediteur_non_verifie: 'Demande de partenariat, expéditeur à vérifier',
   demarchage_commercial: 'Démarchage commercial : à trier',
   partenariat_avec_commande: 'Partenariat avec un n° de commande : à lire',
+  // PRO-PARTENARIAT-1202 (décision 38, 2026-12-02) : partenariat porteur (centre de formation, école, élèves ou volumes), signalé urgent.
+  partenariat_porteur: 'Partenariat à étudier : centre de formation ou volumes, à votre équipe de répondre',
   // Série 5, T66 (lot conversation L2) : la cliente dont la réclamation est ouverte demande où elle en est.
   reclamation_en_cours: 'Réclamation en cours : point d’avancement',
   reclamation_deja_repondue: 'Réclamation déjà répondue une fois : à vous de répondre',
@@ -607,6 +609,8 @@ export const MOTIFS_RESERVES_ADMIN: readonly string[] = [
   'plainte_accusee', 'menace_accusee', 'paiement_conteste_accuse', 'montant_verifie',
   // Moteur partout (2026-11-23) : T23 choisi par le moteur après la levée numero_introuvable.
   'commande_introuvable_numero',
+  // PRO-PARTENARIAT-1202 (2026-12-02, décision 33) : T31 choisi par le moteur après la levée defaut_decision.
+  'video_defaut_demandee',
 ];
 
 // Mot d'équipe d'un motif : son équivalent, ou le repli générique pour un motif réservé ; `null` pour un code inconnu (jamais deviné).

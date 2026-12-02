@@ -3,14 +3,21 @@
 // Échec fermé : deux familles lues, un mot d'offre de service, une demande de formateur déjà documentée ou un mot de litige rendent `null` (l'équipe garde la
 // demande). Aucun seuil, aucun pourcentage, aucun prix : la lecture ne retient que des mots, jamais des valeurs.
 import { motif, plier } from './texte.ts';
-import { partenariatEcrit, partenariatPositif, propositionPartenariat, vocabulaireFerme, VOCABULAIRE_T18 } from './lexiques.ts';
+import {
+  DEBUTANTE, DEBUTANTE_DEMANDE, DEBUTANTE_HORS, DISTRIBUTION_MARQUE, partenariatEcrit, partenariatPositif, PORTEUR_DEMANDE, PORTEUR_ELEVES, PORTEUR_STRUCTURE,
+  PORTEUR_VOLUMES, PRO_MARQUEUR, PRO_PRIX, PRO_PRIX_ANGLAIS, propositionPartenariat, vocabulaireFerme, VOCABULAIRE_PRO_ANGLAIS, VOCABULAIRE_T18,
+} from './lexiques.ts';
 
 export type FamilleNegociation = 'ambassadrice' | 'revendeur' | 'code_premiere_commande' | 'geste_commercial' | 'formateur';
 
 // Texte replié (lettres doublées réduites : « grossiste » → « grosiste », « commande » → « comande ») ; un jeton finit par « * » pour un préfixe.
 const lu = (replie: string, sources: readonly string[]): boolean => sources.some((s) => new RegExp(motif(s).source).test(replie));
+// Lexiques déjà compilés (core/route/lexiques.ts, PRO-PARTENARIAT-1202).
+const luDe = (replie: string, re: readonly RegExp[]): boolean => re.some((r) => new RegExp(r.source).test(replie));
 
-const REVENTE = ['revend*', 'revente', 'grossiste*', 'distribu*', 'dropship*', 'drop shipping', 'referenc*'];
+// PRO-PARTENARIAT-1202 : « distribu* » n'y est plus. Distribuer la marque est lu par lecturePartenariat (T69 par le moteur, jamais T161) ; « distribuez-vous
+// en Belgique ? » est une question de livraison, pas une revente.
+const REVENTE = ['revend*', 'revente', 'grossiste*', 'dropship*', 'drop shipping', 'referenc*'];
 const TARIF_PRO = [
   'tarif* professionnel*', 'tarif pro', 'tarifs pro', 'prix pro', 'prix professionnel*', 'prix de gros', 'tarif* de gros', 'en gros', 'ingros', 'achat* en gros', 'compte pro',
   'tarif* preferentiel*', 'conditions professionnel*', 'prix revendeur*',
@@ -61,7 +68,8 @@ export function familleNegociation(texte: string, nomsAdmis: readonly (string | 
   const r = replie(texte);
   if (lu(r, OFFRE)) return null;
   const revente = lu(r, REVENTE);
-  const tarifPro = lu(r, TARIF_PRO);
+  // PRO-PARTENARIAT-1202 (décision 38, fil 25) : un catalogue, une grille ou « vos tarifs » demandés par une professionnelle (salon, institut, compte pro).
+  const tarifPro = lu(r, TARIF_PRO) || (luDe(r, PRO_MARQUEUR) && luDe(r, PRO_PRIX));
   const formation = lu(r, FORMATION);
   const code = lu(r, CODE) || (lu(r, PREMIERE_COMMANDE) && lu(r, REMISE));
   const geste = lu(r, GESTE);
@@ -91,4 +99,34 @@ export function relanceNegociation(texte: string, nomsAdmis: readonly (string | 
   const r = replie(texte);
   if (lu(r, OFFRE) || lu(r, FAUTE)) return false;
   return familleNegociation(texte, nomsAdmis) !== null || lu(r, RELANCE);
+}
+
+// PRO-PARTENARIAT-1202 (2026-12-02, décision 38 de Simon : « Professionnels et partenariats », fils 1, 11, 12 et 25) : lecture lue AVANT les familles, dans
+// cet ordre, sur la partie écrite d'un message français. `porteur` : partenariat porteur (structure de formation possédée, élèves comptés ou volumes, et une
+// demande de partenariat, de tarifs ou d'équipement) : l'équipe, signalé. `distribution` : distribuer la marque : jamais T161, l'exception d'avant (le moteur
+// y choisit T69 si les gammes ouvertes sont renseignées, sinon T70). `debutante` : ambassadrice, partenariat simple ou revente d'une personne qui vient de se
+// former ou qui débute : T160. Aucune lecture : null (les familles de familleNegociation, inchangées). Échec fermé : une offre de service, une faute alléguée,
+// un mot de contrat ou d'argent rendent null pour la débutante ; un code ou un geste demandé en même temps rend `deux_demandes` (l'exception d'avant).
+// `deux_demandes` : débutante qui demande aussi un code ou un geste : aucune famille, l'exception d'avant (l'équipe).
+export type LecturePartenariat = 'porteur' | 'distribution' | 'debutante' | 'deux_demandes';
+export function lecturePartenariat(texte: string): LecturePartenariat | null {
+  const r = replie(texte);
+  if (lu(r, OFFRE)) return null;
+  const structure = luDe(r, PORTEUR_STRUCTURE) || luDe(r, PORTEUR_VOLUMES) || PORTEUR_ELEVES.test(r);
+  if (structure && luDe(r, PORTEUR_DEMANDE)) return 'porteur';
+  if (luDe(r, DISTRIBUTION_MARQUE)) return 'distribution';
+  if (luDe(r, DEBUTANTE) && luDe(r, DEBUTANTE_DEMANDE) && !lu(r, FAUTE) && !luDe(r, DEBUTANTE_HORS)) {
+    const f = familleNegociation(texte);
+    if (f === 'code_premiere_commande' || f === 'geste_commercial') return 'deux_demandes';
+    return 'debutante';
+  }
+  return null;
+}
+
+// PRO-PARTENARIAT-1202 (décision 38, fil 25 : « professional pricing », « wholesale account ») : un message détecté anglais qui demande des prix
+// professionnels, un compte de gros ou la revente, chaque mot dans le vocabulaire fermé VOCABULAIRE_PRO_ANGLAIS (aucune négation, aucun mot de litige,
+// de remboursement, de distribution ni de formation) : la famille `revendeur` (T161). Tout autre message anglais : null (l'exception d'avant).
+export function familleProAnglaise(texte: string, nomsAdmis: readonly (string | null)[] = []): FamilleNegociation | null {
+  const r = replie(texte);
+  return luDe(r, PRO_PRIX_ANGLAIS) && vocabulaireFerme(texte, VOCABULAIRE_PRO_ANGLAIS, nomsAdmis) ? 'revendeur' : null;
 }

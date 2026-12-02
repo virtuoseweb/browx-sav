@@ -26,12 +26,12 @@ Aucune.
 
 ## Conditions de fait
 
-- Identité confirmée (commande retrouvée), commande livrée (état 90)
-- Un conseil a déjà été envoyé par le service dans le fil et la cliente répond que le problème persiste
-- Aucune vidéo déjà reçue ; aucune autre demande en cours
+- Identité confirmée (commande retrouvée, voie 1), commande et colis livrés (état 90), rien de déjà remboursé ni retourné
+- Premier message : un produit qui ne fonctionne pas (aucun dommage visible), retour, échange ou remboursement demandé, hors catégorie « Retour / Remboursement »
+- Levée `defaut_decision` ouverte (réglage `moteur_levees`, ou rejeu du recours en ombre) ; choisi par le moteur
 - Aucun signal de santé ni de menace (R8)
 
 ## Statut
 
-`actif_ombre` ; manques : inatteignable tant que le premier conseil d’usage reste à l’équipe (fil HUMAIN).
+`actif_ombre` (PRO-PARTENARIAT-1202, décision 33 de Simon du 2026-12-02 : la vidéo d’abord, la suite à l’équipe).
 État après envoi : étape `attente_pieces`, attente de `cliente`, relance `T26`. Vidéo reçue : fiche à l’équipe (aucun renvoi : la vidéo n’est pas un fait vérifiable par le code).

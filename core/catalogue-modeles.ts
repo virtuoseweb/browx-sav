@@ -122,8 +122,9 @@ export const MODELES_CATALOGUE: readonly ModeleCatalogue[] = [
     code: "T31", nomRegistre: "DEMANDE_VIDEO_DEFAUT", nom: "Produit qui ne fonctionne pas : vidéo", famille: "reclamation", role: "question", fichier: "client-demande-video-defaut.fr.md",
     variables: ["prenom"],
     valeurs: [],
-    conditionsDeFait: ["Identité confirmée (commande retrouvée), commande livrée (état 90)", "Un conseil a déjà été envoyé par le service dans le fil et la cliente répond que le problème persiste", "Aucune vidéo déjà reçue ; aucune autre demande en cours", "Aucun signal de santé ni de menace (R8)"],
-    statut: "actif_ombre", manques: ["inatteignable tant que le premier conseil d’usage reste à l’équipe (fil HUMAIN)"], feuVertEquipe: false, etapeApres: "attente_pieces", attenteDe: "cliente",
+    // PRO-PARTENARIAT-1202 (décision 33 de Simon, 2026-12-02) : premier message d'un produit qui ne fonctionne pas avec retour, échange ou remboursement demandé.
+    conditionsDeFait: ["Identité confirmée (commande retrouvée, voie 1), commande et colis livrés (état 90), rien de déjà remboursé ni retourné", "Premier message : un produit qui ne fonctionne pas (aucun dommage visible), retour, échange ou remboursement demandé, hors catégorie « Retour / Remboursement »", "Levée `defaut_decision` ouverte (réglage `moteur_levees`, ou rejeu du recours en ombre) ; choisi par le moteur", "Aucun signal de santé ni de menace (R8)"],
+    statut: "actif_ombre", manques: [], feuVertEquipe: false, etapeApres: "attente_pieces", attenteDe: "cliente",
   },
   {
     code: "T32", nomRegistre: "MODIF_DEMANDE_INFO", nom: "Changement d’adresse : nouvelle adresse demandée", famille: "commande", role: "question", fichier: "client-modif-demande-info.fr.md",

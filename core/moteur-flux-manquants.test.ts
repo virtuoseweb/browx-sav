@@ -108,6 +108,19 @@ describe('flux manquants : fiches nouvelles admissibles sur leurs faits, et seul
     assert.deepEqual(codes(t, o()), ['T71'], 'valeurs non posées : ni T69 ni T70');
     assert.deepEqual(codes(t, { intention: 'hors_perimetre', a: n, b: n, commande: LIVREE_CH, entree: avecValeurs({}) }), [], 'n° de commande');
   });
+  // PRO-PARTENARIAT-1202 (décision 38 de Simon, 2026-12-02, fil 1) : la distribution n'est plus lue « revendeur » (T161) par le routeur ; historique lu, la
+  // reprise arrive au moteur, où T69 (valeur gammes_distribution_ouvertes posée) ou T70 (vide) est admissible, jamais les deux, jamais T69 sans valeur.
+  it('T69 : « devenir distributrice de votre marque », historique lu, sans négociation : T69 avec les gammes, T70 sans', () => {
+    const t = 'Bonjour, je souhaiterais devenir distributrice de votre marque en Belgique. Merci';
+    const o = (v?: Record<string, string[]>): OptionsReprise => ({ intention: 'hors_perimetre', entree: (e) => { if (v) avecValeurs(v)(e); } });
+    const { sortie } = repris(t, o({ gammes_distribution_ouvertes: ['Brow.X et Pure K'] }));
+    assert.equal(sortie.codeMessage, null, sortie.motif);
+    assert.equal(sortie.motif, 'intention_hors_perimetre_sans_flux');
+    assert.ok(codes(t, o({ gammes_distribution_ouvertes: ['Brow.X et Pure K'] })).includes('T69'));
+    assert.ok(!codes(t, o({ gammes_distribution_ouvertes: ['Brow.X et Pure K'] })).includes('T70'));
+    assert.ok(codes(t, o({})).includes('T70') && !codes(t, o({})).includes('T69'), 'gammes vides : T70, jamais T69');
+    assert.ok(!codes(t, o()).includes('T69'), 'valeurs non posées : jamais T69');
+  });
 });
 
 describe('flux manquants : un code nouveau rendu par l\'exécuteur devient la route du jour (Simon, 2026-11-22) ; T51 aussi depuis que le pays est relu à l\'envoi (SOURCE-PAYS-ENVOI, 2026-11-23)', () => {

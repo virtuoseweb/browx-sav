@@ -6,7 +6,7 @@ import { PROCESSUS_EQUIPE } from '../juge-concordance.ts';
 import { DOSSIER_MODELES, fichierDuModele } from '../modeles.ts';
 import { FORMAT_CODE_MODELE_BASE } from '../../store/schema.ts';
 import { CODES_SIGNALEMENT } from '../signalement.ts';
-import { CATALOGUE, CLE_MOTEUR, CODES_ARGENT, CONDITIONS, ETAPES_CONVERSATION, estCodeNouveauFiche, moteurOuvertDeValeur, SOURCES_VARIABLES } from './catalogue.ts';
+import { CATALOGUE, CLE_MOTEUR, CODES_ARGENT, CODES_DEFAUT_DECISION, CONDITIONS, ETAPES_CONVERSATION, estCodeNouveauFiche, moteurOuvertDeValeur, SOURCES_VARIABLES } from './catalogue.ts';
 import { conditionVraie, PREDICATS } from './conditions.ts';
 import { NOEUDS } from './graphe.ts';
 import { BROUILLONS_BROWX, INTENTIONS } from './types.ts';
@@ -20,7 +20,9 @@ describe('catalogue du moteur : fiches fermées et cohérentes', () => {
   // Réécrit le 2026-11-22 (flux manquants) : l'ancienne liste fermée T15, T19 à T22 reçoit dix codes nouveaux du registre H10.
   // Réécrit le 2026-11-23 (moteur partout) : T10 à T13 (fiches de levée, clés de la table) et T23 (n° introuvable) s'ajoutent.
   it('T15 (lot V4), T19 à T22, les flux manquants (2026-11-22), puis le moteur partout (2026-11-23), codes uniques ; T19 déclaré mais inatteignable (il exige suivi_colis, jamais « sans flux »)', () => {
-    assert.deepEqual(CATALOGUE.map((f) => f.code), ['T15', 'T19', 'T20', 'T21', 'T22', 'T33', 'T76', 'T36', 'T37', 'T39', 'T51', 'T59', 'T69', 'T70', 'T71', 'T10', 'T11', 'T12', 'T13', 'T23',
+    assert.deepEqual(CATALOGUE.map((f) => f.code), ['T15', 'T19', 'T20', 'T21', 'T22', 'T33', 'T76', 'T36', 'T37', 'T39', 'T51', 'T59', 'T69', 'T70', 'T71', 'T10', 'T11', 'T12', 'T13',
+      // PRO-PARTENARIAT-1202 (2026-12-02, décision 33) : T31 sous la levée defaut_decision.
+      'T31', 'T23',
       // Flux manquants (2026-11-23) : treize fiches de plus.
       'T86', 'T101', 'T91', 'T14', 'T92', 'T93', 'T94', 'T68', 'T95', 'T96', 'T98', 'T100', 'T99',
       // Argent, annulation et retour (ouvarg, 2026-11-23) : sept fiches de plus.
@@ -34,7 +36,7 @@ describe('catalogue du moteur : fiches fermées et cohérentes', () => {
       // Ouvarg : T10 à T12 aussi sous la levée du recours `argent_conditionnel` (argent au conditionnel, jamais un réglage) ; recours-7 : et
       // `signal_transporteur` (signal evenement_transporteur levé pour le rejeu du recours seul).
       [['T10', ['veto_famille', 'argent_conditionnel', 'signal_transporteur']], ['T11', ['veto_famille', 'argent_conditionnel', 'signal_transporteur']], ['T12', ['veto_famille', 'argent_conditionnel', 'signal_transporteur']],
-        ['T13', ['veto_famille', 'vocabulaire_t13']], ['T23', ['numero_introuvable']]]);
+        ['T13', ['veto_famille', 'vocabulaire_t13']], ['T31', ['defaut_decision']], ['T23', ['numero_introuvable']]]);
     assert.equal(new Set(CATALOGUE.map((f) => f.code)).size, CATALOGUE.length);
     assert.equal(CATALOGUE.find((f) => f.code === 'T19')!.atteignable, false);
     assert.deepEqual(CATALOGUE.filter((f) => !f.atteignable).map((f) => f.code), ['T19']);
@@ -48,7 +50,8 @@ describe('catalogue du moteur : fiches fermées et cohérentes', () => {
       assert.ok(f.conditions.length > 0 && f.conditions.every((x) => (CONDITIONS as readonly string[]).includes(x)));
       // Ouvarg (2026-11-23) : veto remboursement commun, sauf les fiches de l'argent, qui exigent à la place une demande d'argent ou de retour lue.
       // Signalements (2026-11-24) : les accusés T140 à T143 répondent aussi à qui parle d'argent (montant cité, paiement contesté) : pas de veto remboursement.
-      assert.equal(f.conditions.includes('aucun_remboursement'), !CODES_ARGENT.includes(f.code) && !CODES_SIGNALEMENT.includes(f.code), 'veto remboursement commun, hors fiches de l\'argent et accusés des signalements');
+      // PRO-PARTENARIAT-1202 : T31 (défaut, décision demandée) non plus : la demande de retour ou de remboursement est son déclencheur.
+      assert.equal(f.conditions.includes('aucun_remboursement'), !CODES_ARGENT.includes(f.code) && !CODES_SIGNALEMENT.includes(f.code) && !CODES_DEFAUT_DECISION.includes(f.code), 'veto remboursement commun, hors fiches de l\'argent, accusés des signalements et défaut avec décision');
       assert.equal(f.conditions.includes('demande_argent_ou_retour'), CODES_ARGENT.includes(f.code));
       for (const [nom, source] of Object.entries(f.variables)) assert.ok(SOURCES_VARIABLES.includes(source), `${nom} sans source`);
       // Identité : ancrée et confirmée ; pour les fiches de l'argent, la voie 1 seule (registre H10), qui révèle le n° par sa propre source.
@@ -284,7 +287,8 @@ describe('catalogue H10 : chaque modèle du registre est une fiche admissible ou
     // SUIVI-LIVRE-1126 (2026-11-26) : T150, code du routeur sans fiche du moteur, non admissible (55).
     // NEGO-1201 (2026-12-01) : T160 à T165, codes du routeur sans fiche du moteur, non admissibles (61).
     // FACTURE-1201 (2026-12-01) : T170, code du routeur sans fiche du moteur, non admissible (62).
-    assert.equal(FICHES_NON_ADMISSIBLES.length, 62);
+    // PRO-PARTENARIAT-1202 (2026-12-02) : T31 entre au CATALOGUE (levée defaut_decision), non admissible de moins (61).
+    assert.equal(FICHES_NON_ADMISSIBLES.length, 61);
     for (const m of MODELES_CATALOGUE) {
       assert.ok(admis.has(m.code) !== non.has(m.code), m.code);
       if (non.has(m.code)) assert.ok(non.get(m.code)!.includes(MANQUE_CONDITIONS), m.code);

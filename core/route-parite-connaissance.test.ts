@@ -24,8 +24,8 @@ const client = { messages: { async create() {
 } } };
 
 describe('base de connaissance : sorties du routeur inchangées', () => {
-  it(`les ${tous.length} sorties de référence (223 scénarios) restent égales, lues par admissibleBase et traiterParLaBase sans être modifiées`, async () => {
-    assert.equal(reference.scenarios.length, 223);
+  it(`les ${tous.length} sorties de référence (231 scénarios) restent égales, lues par admissibleBase et traiterParLaBase sans être modifiées`, async () => {
+    assert.equal(reference.scenarios.length, 231);
     for (const c of tous) {
       const s = router(c.entree);
       assert.deepStrictEqual(json(s), c.sortie, c.nom);
