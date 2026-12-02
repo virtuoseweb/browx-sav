@@ -116,6 +116,11 @@ describe('G3 : aucune sortie de reprise ne porte un code de message', () => {
       for (const commande of [null, { etat: 1, etatsColis: [], fulfillment: 'UNFULFILLED' as const, creeeIlYaJours: 0 }, { etat: 40 }, { etat: 70, etatsColis: [70] }, { etat: 90, etatsColis: [90], livreeIlYaJours: 2 }]) {
         const avecN = commande !== null;
         const s = sortie(avecN ? AVEC_NUMERO : NEUTRE, { intention, commande, ...(avecN ? { a: { numero: '15432' }, b: { numero: '15432' } } : {}) });
+        // SUIVI-SANS-LIEN-1202 : un point relais à 70 sans lien de suivi conforme reçoit T185 (variante de T12, ombre seule) ; ce n'est pas une sortie de reprise.
+        if (intention === 'point_relais' && avecN && (commande as { etat?: number }).etat === 70) {
+          assert.deepEqual([s.codeMessage, s.routeAujourdhui], ['T185', 'exception']);
+          continue;
+        }
         assert.equal(s.codeMessage, null, `${intention} ${JSON.stringify(commande)} : ${s.motif}`);
         assert.equal(s.route, 'exception', `${intention} ${s.motif}`);
         if (s.diagnostic.reprise !== undefined) reprises += 1;

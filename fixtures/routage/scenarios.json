@@ -2320,7 +2320,7 @@
   },
   "route_attendue": "exception",
   "regle": "R14 b",
-  "motif": "StateCode inchangé seul : ligne B, jamais F1"
+  "motif": "preuve_transporteur_absente"
  },
  {
   "id": "r090",
@@ -2603,7 +2603,7 @@
  },
  {
   "id": "r101",
-  "titre": "Suivi, état 40 mouvement récent",
+  "titre": "Suivi, état 40 mouvement récent — SUIVI-SANS-LIEN-1202 : sans lien de suivi, T184 en ombre seule",
   "origine": "nominal",
   "canal": "email",
   "categorie_formulaire": null,
@@ -2621,9 +2621,11 @@
    "autresCommandes": [],
    "immobileJoursOuvres": 0
   },
-  "route_attendue": "exception",
-  "regle": "§3.1 suivi 40/55/60 récent",
-  "motif": "Cas B : aucun modèle"
+  "route_attendue": "modele_brow_x",
+  "regle": "§3.1 B, T184 sans lien de suivi (décision 49, SUIVI-SANS-LIEN-1202)",
+  "motif": "colis_en_acheminement_sans_lien",
+  "route_attendue_aujourdhui": "exception",
+  "modele": "client-colis-en-acheminement-sans-lien"
  },
  {
   "id": "r102",
@@ -2704,11 +2706,11 @@
   },
   "route_attendue": "exception",
   "regle": "R14 b",
-  "motif": "Ligne B"
+  "motif": "preuve_transporteur_absente"
  },
  {
   "id": "r105",
-  "titre": "Suivi, état 70",
+  "titre": "Suivi, état 70 — SUIVI-SANS-LIEN-1202 : sans lien de suivi, T185 en ombre seule",
   "origine": "nominal",
   "canal": "email",
   "categorie_formulaire": null,
@@ -2725,9 +2727,11 @@
    "remboursement": false,
    "autresCommandes": []
   },
-  "route_attendue": "exception",
-  "regle": "§3.1 suivi 70",
-  "motif": "Point relais : modèle à écrire"
+  "route_attendue": "modele_brow_x",
+  "regle": "§3.1 suivi 70, T185 sans lien de suivi (décision 49, SUIVI-SANS-LIEN-1202)",
+  "motif": "colis_au_point_relais_sans_lien",
+  "route_attendue_aujourdhui": "exception",
+  "modele": "client-colis-point-relais-sans-lien"
  },
  {
   "id": "r106",
@@ -5532,7 +5536,7 @@
  },
  {
   "id": "r223",
-  "titre": "Plainte de livraison express avec montants cités, aucun paiement contesté : vérifications de suivi d'abord (décision 32), sans lien de suivi l'équipe, accusé de plainte et non de paiement (LIVRAISON-MONTANT-1201, MODELES-MANQUANTS-1202)",
+  "titre": "Plainte de livraison express avec montants cités, aucun paiement contesté : vérifications de suivi d'abord (décision 32), sans lien de suivi l'équipe, accusé de plainte et non de paiement (LIVRAISON-MONTANT-1201, MODELES-MANQUANTS-1202) — SUIVI-SANS-LIEN-1202 : sans lien de suivi, T185 en ombre seule, accusé de plainte T140",
   "origine": "livraison_montant1201",
   "canal": "formulaire",
   "categorie_formulaire": "Livraison / Suivi de colis",
@@ -5549,9 +5553,11 @@
    "remboursement": false,
    "autresCommandes": []
   },
-  "route_attendue": "exception",
-  "regle": "§3.1 suivi, signalement plainte (décision 32)",
-  "motif": "Décision 32 : un montant cité dans une plainte de livraison ne détourne plus le dossier, les vérifications de suivi passent d'abord ; sans lien de suivi, l'équipe (lien_suivi_absent), le signalement lu reste la plainte (T140), jamais le paiement"
+  "route_attendue": "modele_brow_x",
+  "regle": "§3.1 suivi 70, T185 sans lien de suivi (décision 49, SUIVI-SANS-LIEN-1202)",
+  "motif": "colis_au_point_relais_sans_lien",
+  "route_attendue_aujourdhui": "exception",
+  "modele": "client-colis-point-relais-sans-lien"
  },
  {
   "id": "r224",
@@ -6169,7 +6175,7 @@
  },
  {
   "id": "r247",
-  "titre": "Colis Privé, état 60 immobile chez Futurlog, mais événement du transporteur il y a 2 jours ouvrés : pas de preuve, l'exception d'avant",
+  "titre": "Colis Privé, état 60 immobile chez Futurlog, mais événement du transporteur il y a 2 jours ouvrés : pas de preuve, l'exception d'avant — SUIVI-SANS-LIEN-1202 : T187 (pris en charge, ni avancement ni date), plus l'exception R14 b",
   "origine": "suivi_colis_reclamation1202",
   "canal": "email",
   "categorie_formulaire": null,
@@ -6197,9 +6203,11 @@
     "livreLe": null
    }
   },
-  "route_attendue": "exception",
-  "regle": "R14 b",
-  "motif": "preuve_transporteur_absente"
+  "route_attendue": "modele_brow_x",
+  "regle": "§3.1 suivi 40/55/60, T187 sans historique de mouvement (décision 49, SUIVI-SANS-LIEN-1202)",
+  "motif": "colis_pris_en_charge_sans_mouvement",
+  "route_attendue_aujourdhui": "exception",
+  "modele": "client-colis-pris-en-charge"
  },
  {
   "id": "r248",
@@ -6533,7 +6541,7 @@
  },
  {
   "id": "r260",
-  "titre": "Chronopost, Futurlog à 90, aucun suivi lu et aucun lien de suivi de Futurlog : l'équipe, suivi_90_ambigu (inchangé, reste à faire)",
+  "titre": "Chronopost, Futurlog à 90, aucun suivi lu et aucun lien de suivi de Futurlog : T186 (indiqué livré, sans lien) en ombre seule (décision 49, SUIVI-SANS-LIEN-1202 ; l'exception suivi_90_ambigu d'avant est levée)",
   "origine": "suivi_tous_transporteurs1202",
   "canal": "email",
   "categorie_formulaire": null,
@@ -6554,9 +6562,11 @@
     "url": null
    }
   },
-  "route_attendue": "exception",
-  "regle": "§3.1 suivi 90",
-  "motif": "suivi_90_ambigu"
+  "route_attendue": "modele_brow_x",
+  "regle": "§3.1 suivi 90, T186 sans lien de suivi (décision 49, SUIVI-SANS-LIEN-1202)",
+  "motif": "colis_indique_livre_sans_lien",
+  "route_attendue_aujourdhui": "exception",
+  "modele": "client-colis-indique-livre-sans-lien"
  },
  {
   "id": "r261",
@@ -6581,6 +6591,718 @@
     "numeroSuivi": "12345678",
     "url": "https://www.mondialrelay.com/suivi-de-colis?numeroExpedition=12345678"
    }
+  },
+  "route_attendue": "exception",
+  "regle": "R14 a",
+  "motif": "etat_non_relu"
+ },
+ {
+  "id": "r262",
+  "titre": "Colissimo, Futurlog à 90, aucun lien de suivi donné par Futurlog (clé absente), aucun suivi lu : T186 en ombre seule, jamais une date ni une preuve (SUIVI-SANS-LIEN-1202)",
+  "origine": "suivi_sans_lien1202",
+  "canal": "email",
+  "categorie_formulaire": null,
+  "message": "Bonjour, pouvez-vous me dire où en est ma commande #20262 ? Merci",
+  "donnees": {
+   "commandeTrouvee": true,
+   "identiteConfirmee": true,
+   "emailIdentique": true,
+   "parcels": 1,
+   "ticketOuvert": false,
+   "retourExistant": false,
+   "remboursement": false,
+   "autresCommandes": [],
+   "stateCode": 90,
+   "carrierCode": "COL_DOM"
+  },
+  "route_attendue": "modele_brow_x",
+  "route_attendue_aujourdhui": "exception",
+  "modele": "client-colis-indique-livre-sans-lien",
+  "regle": "§3.1 suivi 90, T186 sans lien de suivi (décision 49, SUIVI-SANS-LIEN-1202)",
+  "motif": "colis_indique_livre_sans_lien"
+ },
+ {
+  "id": "r263",
+  "titre": "UPS, Futurlog à 90, lien non conforme (hôte hors liste), suivi lu « livré » : T186 sans date (le suivi lu va dans le même sens, mais sans lien conforme la date n'est pas citée)",
+  "origine": "suivi_sans_lien1202",
+  "canal": "email",
+  "categorie_formulaire": null,
+  "message": "Bonjour, pouvez-vous me dire où en est ma commande #20263 ? Merci",
+  "donnees": {
+   "commandeTrouvee": true,
+   "identiteConfirmee": true,
+   "emailIdentique": true,
+   "parcels": 1,
+   "ticketOuvert": false,
+   "retourExistant": false,
+   "remboursement": false,
+   "autresCommandes": [],
+   "stateCode": 90,
+   "carrierCode": "UPS_STD",
+   "suiviTransporteur": {
+    "source": "shopify",
+    "etape": "livre",
+    "dernierEvenementLe": "2026-11-09",
+    "livreLe": "2026-11-09"
+   },
+   "lienSuivi": {
+    "numeroSuivi": "1Z263000001",
+    "url": "https://suivi.exemple.test/1Z263000001"
+   }
+  },
+  "route_attendue": "modele_brow_x",
+  "route_attendue_aujourdhui": "exception",
+  "modele": "client-colis-indique-livre-sans-lien",
+  "regle": "§3.1 suivi 90, T186 sans lien de suivi (décision 49, SUIVI-SANS-LIEN-1202)",
+  "motif": "colis_indique_livre_sans_lien"
+ },
+ {
+  "id": "r264",
+  "titre": "Chronopost, Futurlog à 90, sans lien conforme, suivi lu « tentative de livraison échouée » : l'équipe, suivi_90_ambigu (inchangé : la réponse affirmerait le contraire du suivi lu)",
+  "origine": "suivi_sans_lien1202",
+  "canal": "email",
+  "categorie_formulaire": null,
+  "message": "Bonjour, pouvez-vous me dire où en est ma commande #20264 ? Merci",
+  "donnees": {
+   "commandeTrouvee": true,
+   "identiteConfirmee": true,
+   "emailIdentique": true,
+   "parcels": 1,
+   "ticketOuvert": false,
+   "retourExistant": false,
+   "remboursement": false,
+   "autresCommandes": [],
+   "stateCode": 90,
+   "carrierCode": "CHR_STD",
+   "suiviTransporteur": {
+    "source": "shopify",
+    "etape": "tentative_echouee",
+    "dernierEvenementLe": "2026-11-09",
+    "livreLe": null
+   },
+   "lienSuivi": {
+    "numeroSuivi": "XY264000001FR",
+    "url": null
+   }
+  },
+  "route_attendue": "exception",
+  "regle": "§3.1 suivi 90",
+  "motif": "suivi_90_ambigu"
+ },
+ {
+  "id": "r265",
+  "titre": "Chronopost, Futurlog à 90, sans lien de suivi, demande de remboursement écrite : l'équipe, suivi_90_ambigu (inchangé, argent)",
+  "origine": "suivi_sans_lien1202",
+  "canal": "email",
+  "categorie_formulaire": null,
+  "message": "Bonjour, pouvez-vous me dire où en est ma commande #20265 ? Sinon je souhaite être remboursée. Merci",
+  "donnees": {
+   "commandeTrouvee": true,
+   "identiteConfirmee": true,
+   "emailIdentique": true,
+   "parcels": 1,
+   "ticketOuvert": false,
+   "retourExistant": false,
+   "remboursement": false,
+   "autresCommandes": [],
+   "stateCode": 90,
+   "carrierCode": "CHR_STD",
+   "lienSuivi": {
+    "numeroSuivi": "XY265000001FR",
+    "url": null
+   }
+  },
+  "route_attendue": "exception",
+  "regle": "§3.1 suivi 90",
+  "motif": "suivi_90_ambigu"
+ },
+ {
+  "id": "r266",
+  "titre": "Mondial Relay, Futurlog à 70, aucun lien de suivi (url nulle) : T185 en ombre seule (SUIVI-SANS-LIEN-1202)",
+  "origine": "suivi_sans_lien1202",
+  "canal": "email",
+  "categorie_formulaire": null,
+  "message": "Bonjour, pouvez-vous me dire où en est ma commande #20266 ? Merci",
+  "donnees": {
+   "commandeTrouvee": true,
+   "identiteConfirmee": true,
+   "emailIdentique": true,
+   "parcels": 1,
+   "ticketOuvert": false,
+   "retourExistant": false,
+   "remboursement": false,
+   "autresCommandes": [],
+   "stateCode": 70,
+   "carrierCode": "MRE_24R",
+   "lienSuivi": {
+    "numeroSuivi": "26600001",
+    "url": null
+   }
+  },
+  "route_attendue": "modele_brow_x",
+  "route_attendue_aujourdhui": "exception",
+  "modele": "client-colis-point-relais-sans-lien",
+  "regle": "§3.1 suivi 70, T185 sans lien de suivi (décision 49, SUIVI-SANS-LIEN-1202)",
+  "motif": "colis_au_point_relais_sans_lien"
+ },
+ {
+  "id": "r267",
+  "titre": "GLS, Futurlog à 70, lien non conforme, intention point_relais lue par A et B : T185 en ombre seule",
+  "origine": "suivi_sans_lien1202",
+  "canal": "email",
+  "categorie_formulaire": null,
+  "message": "Bonjour, mon colis #20267 est-il arrivé au point relais ? Merci",
+  "donnees": {
+   "commandeTrouvee": true,
+   "identiteConfirmee": true,
+   "emailIdentique": true,
+   "parcels": 1,
+   "ticketOuvert": false,
+   "retourExistant": false,
+   "remboursement": false,
+   "autresCommandes": [],
+   "stateCode": 70,
+   "carrierCode": "GLS_STD",
+   "lienSuivi": {
+    "numeroSuivi": "26700001",
+    "url": "https://suivi.exemple.test/26700001"
+   }
+  },
+  "route_attendue": "modele_brow_x",
+  "route_attendue_aujourdhui": "exception",
+  "modele": "client-colis-point-relais-sans-lien",
+  "regle": "§3.1 suivi 70, T185 sans lien de suivi (décision 49, SUIVI-SANS-LIEN-1202)",
+  "motif": "colis_au_point_relais_sans_lien"
+ },
+ {
+  "id": "r268",
+  "titre": "Mondial Relay, Futurlog à 70, aucun lien de suivi, demande de remboursement écrite : l'équipe, lien_suivi_absent (inchangé, argent)",
+  "origine": "suivi_sans_lien1202",
+  "canal": "email",
+  "categorie_formulaire": null,
+  "message": "Bonjour, pouvez-vous me dire où en est ma commande #20268 ? Sinon je souhaite être remboursée. Merci",
+  "donnees": {
+   "commandeTrouvee": true,
+   "identiteConfirmee": true,
+   "emailIdentique": true,
+   "parcels": 1,
+   "ticketOuvert": false,
+   "retourExistant": false,
+   "remboursement": false,
+   "autresCommandes": [],
+   "stateCode": 70,
+   "carrierCode": "MRE_24R",
+   "lienSuivi": {
+    "numeroSuivi": "26800001",
+    "url": null
+   }
+  },
+  "route_attendue": "exception",
+  "regle": "§3.1 suivi 70, T12 (lien de suivi, 2026-11-15)",
+  "motif": "lien_suivi_absent"
+ },
+ {
+  "id": "r269",
+  "titre": "Mondial Relay, deux colis à 70 et 55 (état minimal 55), aucun lien de suivi : l'équipe, historique_insuffisant (inchangé)",
+  "origine": "suivi_sans_lien1202",
+  "canal": "email",
+  "categorie_formulaire": null,
+  "message": "Bonjour, pouvez-vous me dire où en est ma commande #20269 ? Merci",
+  "donnees": {
+   "commandeTrouvee": true,
+   "identiteConfirmee": true,
+   "emailIdentique": true,
+   "parcels": 2,
+   "ticketOuvert": false,
+   "retourExistant": false,
+   "remboursement": false,
+   "autresCommandes": [],
+   "stateCode": 70,
+   "carrierCode": "MRE_24R",
+   "stateCodes": [
+    70,
+    55
+   ]
+  },
+  "route_attendue": "exception",
+  "regle": "§3.1 suivi 40/55/60",
+  "motif": "historique_insuffisant"
+ },
+ {
+  "id": "r270",
+  "titre": "UPS, Futurlog à 40 (expédiée aujourd'hui), aucun lien de suivi : T184 en ombre seule (SUIVI-SANS-LIEN-1202)",
+  "origine": "suivi_sans_lien1202",
+  "canal": "email",
+  "categorie_formulaire": null,
+  "message": "Bonjour, pouvez-vous me dire où en est ma commande #20270 ? Merci",
+  "donnees": {
+   "commandeTrouvee": true,
+   "identiteConfirmee": true,
+   "emailIdentique": true,
+   "parcels": 1,
+   "ticketOuvert": false,
+   "retourExistant": false,
+   "remboursement": false,
+   "autresCommandes": [],
+   "stateCode": 40,
+   "carrierCode": "UPS_STD",
+   "immobileJoursOuvres": 0
+  },
+  "route_attendue": "modele_brow_x",
+  "route_attendue_aujourdhui": "exception",
+  "modele": "client-colis-en-acheminement-sans-lien",
+  "regle": "§3.1 B, T184 sans lien de suivi (décision 49, SUIVI-SANS-LIEN-1202)",
+  "motif": "colis_en_acheminement_sans_lien"
+ },
+ {
+  "id": "r271",
+  "titre": "DHL, Futurlog à 40 (expédiée hier), lien non conforme : T184 en ombre seule",
+  "origine": "suivi_sans_lien1202",
+  "canal": "email",
+  "categorie_formulaire": null,
+  "message": "Bonjour, pouvez-vous me dire où en est ma commande #20271 ? Merci",
+  "donnees": {
+   "commandeTrouvee": true,
+   "identiteConfirmee": true,
+   "emailIdentique": true,
+   "parcels": 1,
+   "ticketOuvert": false,
+   "retourExistant": false,
+   "remboursement": false,
+   "autresCommandes": [],
+   "stateCode": 40,
+   "carrierCode": "DHL_STD",
+   "immobileJoursOuvres": 1,
+   "lienSuivi": {
+    "numeroSuivi": "27100001",
+    "url": "https://www.dhl.com/autre-page"
+   }
+  },
+  "route_attendue": "modele_brow_x",
+  "route_attendue_aujourdhui": "exception",
+  "modele": "client-colis-en-acheminement-sans-lien",
+  "regle": "§3.1 B, T184 sans lien de suivi (décision 49, SUIVI-SANS-LIEN-1202)",
+  "motif": "colis_en_acheminement_sans_lien"
+ },
+ {
+  "id": "r272",
+  "titre": "Colissimo, Futurlog à 40 (expédiée hier), aucun lien de suivi, délai demandé : l'équipe, lien_suivi_absent (inchangé : T19 exige le lien)",
+  "origine": "suivi_sans_lien1202",
+  "canal": "email",
+  "categorie_formulaire": null,
+  "message": "Bonjour, quand vais-je recevoir ma commande #20272 ? Merci",
+  "donnees": {
+   "commandeTrouvee": true,
+   "identiteConfirmee": true,
+   "emailIdentique": true,
+   "parcels": 1,
+   "ticketOuvert": false,
+   "retourExistant": false,
+   "remboursement": false,
+   "autresCommandes": [],
+   "stateCode": 40,
+   "carrierCode": "COL_DOM",
+   "immobileJoursOuvres": 1
+  },
+  "route_attendue": "exception",
+  "regle": "§3.1 B, T11 (lien de suivi, 2026-11-15)",
+  "motif": "lien_suivi_absent"
+ },
+ {
+  "id": "r273",
+  "titre": "Mondial Relay, Futurlog à 40 (expédiée hier), aucun lien de suivi, demande de remboursement écrite : l'équipe, lien_suivi_absent (inchangé, argent)",
+  "origine": "suivi_sans_lien1202",
+  "canal": "email",
+  "categorie_formulaire": null,
+  "message": "Bonjour, pouvez-vous me dire où en est ma commande #20273 ? Sinon je souhaite être remboursée. Merci",
+  "donnees": {
+   "commandeTrouvee": true,
+   "identiteConfirmee": true,
+   "emailIdentique": true,
+   "parcels": 1,
+   "ticketOuvert": false,
+   "retourExistant": false,
+   "remboursement": false,
+   "autresCommandes": [],
+   "stateCode": 40,
+   "carrierCode": "MRE_24R",
+   "immobileJoursOuvres": 1
+  },
+  "route_attendue": "exception",
+  "regle": "§3.1 B, T11 (lien de suivi, 2026-11-15)",
+  "motif": "lien_suivi_absent"
+ },
+ {
+  "id": "r274",
+  "titre": "DHL, Futurlog à 40, date d'expédition illisible, lien conforme : T187 avec le lien, ni avancement ni date (historique_insuffisant levé)",
+  "origine": "suivi_sans_lien1202",
+  "canal": "email",
+  "categorie_formulaire": null,
+  "message": "Bonjour, pouvez-vous me dire où en est ma commande #20274 ? Merci",
+  "donnees": {
+   "commandeTrouvee": true,
+   "identiteConfirmee": true,
+   "emailIdentique": true,
+   "parcels": 1,
+   "ticketOuvert": false,
+   "retourExistant": false,
+   "remboursement": false,
+   "autresCommandes": [],
+   "stateCode": 40,
+   "carrierCode": "DHL_STD",
+   "lienSuivi": {
+    "numeroSuivi": "27400001",
+    "url": "https://www.dhl.com/fr-fr/home/tracking.html?tracking-id=27400001"
+   }
+  },
+  "route_attendue": "modele_brow_x",
+  "route_attendue_aujourdhui": "exception",
+  "modele": "client-colis-pris-en-charge",
+  "regle": "§3.1 suivi 40/55/60, T187 sans historique de mouvement (décision 49, SUIVI-SANS-LIEN-1202)",
+  "motif": "colis_pris_en_charge_sans_mouvement"
+ },
+ {
+  "id": "r275",
+  "titre": "Mondial Relay, Futurlog à 55 depuis 3 jours ouvrés, sans preuve du transporteur, aucun lien : T187 sans lien, aucune réclamation (preuve_transporteur_absente levé)",
+  "origine": "suivi_sans_lien1202",
+  "canal": "email",
+  "categorie_formulaire": null,
+  "message": "Bonjour, pouvez-vous me dire où en est ma commande #20275 ? Merci",
+  "donnees": {
+   "commandeTrouvee": true,
+   "identiteConfirmee": true,
+   "emailIdentique": true,
+   "parcels": 1,
+   "ticketOuvert": false,
+   "retourExistant": false,
+   "remboursement": false,
+   "autresCommandes": [],
+   "stateCode": 55,
+   "carrierCode": "MRE_24R",
+   "immobileJoursOuvres": 3,
+   "preuveTransporteur": false
+  },
+  "route_attendue": "modele_brow_x",
+  "route_attendue_aujourdhui": "exception",
+  "modele": "client-colis-pris-en-charge",
+  "actions": [],
+  "regle": "§3.1 suivi 40/55/60, T187 sans historique de mouvement (décision 49, SUIVI-SANS-LIEN-1202)",
+  "motif": "colis_pris_en_charge_sans_mouvement"
+ },
+ {
+  "id": "r276",
+  "titre": "UPS, Futurlog à 60, mouvement ni récent ni immobile (2 jours ouvrés), lien conforme : T187 avec le lien (mouvement_recent_cas_b levé)",
+  "origine": "suivi_sans_lien1202",
+  "canal": "email",
+  "categorie_formulaire": null,
+  "message": "Bonjour, pouvez-vous me dire où en est ma commande #20276 ? Merci",
+  "donnees": {
+   "commandeTrouvee": true,
+   "identiteConfirmee": true,
+   "emailIdentique": true,
+   "parcels": 1,
+   "ticketOuvert": false,
+   "retourExistant": false,
+   "remboursement": false,
+   "autresCommandes": [],
+   "stateCode": 60,
+   "carrierCode": "UPS_STD",
+   "immobileJoursOuvres": 2,
+   "lienSuivi": {
+    "numeroSuivi": "1Z276000001",
+    "url": "https://wwwapps.ups.com/WebTracking/track?track=yes&trackNums=1Z276000001"
+   }
+  },
+  "route_attendue": "modele_brow_x",
+  "route_attendue_aujourdhui": "exception",
+  "modele": "client-colis-pris-en-charge",
+  "regle": "§3.1 suivi 40/55/60, T187 sans historique de mouvement (décision 49, SUIVI-SANS-LIEN-1202)",
+  "motif": "colis_pris_en_charge_sans_mouvement"
+ },
+ {
+  "id": "r277",
+  "titre": "Chronopost, Futurlog à 40 depuis 3 jours ouvrés : la ligne C garde la priorité (F1 puis T2), jamais T187",
+  "origine": "suivi_sans_lien1202",
+  "canal": "email",
+  "categorie_formulaire": null,
+  "message": "Bonjour, pouvez-vous me dire où en est ma commande #20277 ? Merci",
+  "donnees": {
+   "commandeTrouvee": true,
+   "identiteConfirmee": true,
+   "emailIdentique": true,
+   "parcels": 1,
+   "ticketOuvert": false,
+   "retourExistant": false,
+   "remboursement": false,
+   "autresCommandes": [],
+   "stateCode": 40,
+   "carrierCode": "CHR_STD",
+   "immobileJoursOuvres": 3,
+   "lienSuivi": {
+    "numeroSuivi": "27700001",
+    "url": "https://www.chronopost.fr/tracking-no-cms/suivi-page?listeNumerosLT=27700001"
+   }
+  },
+  "route_attendue": "flux_1_C",
+  "modele": "client-reclamation-en-cours",
+  "actions": [
+   "F1"
+  ],
+  "regle": "§3.1 ligne C, F1 puis T2",
+  "motif": "colis_immobile_reclamation"
+ },
+ {
+  "id": "r278",
+  "titre": "Chronopost, Futurlog à 55 depuis 3 jours ouvrés, preuve du transporteur donnée : la ligne C garde la priorité (F1 puis T2), jamais T187",
+  "origine": "suivi_sans_lien1202",
+  "canal": "email",
+  "categorie_formulaire": null,
+  "message": "Bonjour, pouvez-vous me dire où en est ma commande #20278 ? Merci",
+  "donnees": {
+   "commandeTrouvee": true,
+   "identiteConfirmee": true,
+   "emailIdentique": true,
+   "parcels": 1,
+   "ticketOuvert": false,
+   "retourExistant": false,
+   "remboursement": false,
+   "autresCommandes": [],
+   "stateCode": 55,
+   "carrierCode": "CHR_STD",
+   "immobileJoursOuvres": 3,
+   "preuveTransporteur": true
+  },
+  "route_attendue": "flux_1_C",
+  "modele": "client-reclamation-en-cours",
+  "actions": [
+   "F1"
+  ],
+  "regle": "§3.1 ligne C, F1 puis T2",
+  "motif": "colis_immobile_reclamation"
+ },
+ {
+  "id": "r279",
+  "titre": "Colis Privé, Futurlog à 60 depuis 3 jours ouvrés, dernier événement lu chez le transporteur il y a 3 jours ouvrés : la ligne C par le suivi lu (T2, ombre seule), jamais T187",
+  "origine": "suivi_sans_lien1202",
+  "canal": "email",
+  "categorie_formulaire": null,
+  "message": "Bonjour, pouvez-vous me dire où en est ma commande #20279 ? Merci",
+  "donnees": {
+   "commandeTrouvee": true,
+   "identiteConfirmee": true,
+   "emailIdentique": true,
+   "parcels": 1,
+   "ticketOuvert": false,
+   "retourExistant": false,
+   "remboursement": false,
+   "autresCommandes": [],
+   "stateCode": 60,
+   "carrierCode": "CPR_72A",
+   "immobileJoursOuvres": 3,
+   "suiviTransporteur": {
+    "source": "colis_prive",
+    "etape": "en_transit",
+    "dernierEvenementLe": "2026-11-05",
+    "livreLe": null
+   },
+   "lienSuivi": {
+    "numeroSuivi": "AB1234567279",
+    "url": "https://colisprive.com/moncolis/pages/detailColis.aspx?numColis=AB1234567279"
+   }
+  },
+  "route_attendue": "flux_1_C",
+  "route_attendue_aujourdhui": "exception",
+  "modele": "client-reclamation-en-cours",
+  "actions": [
+   "F1"
+  ],
+  "regle": "§3.1 ligne C, F1 puis T2, immobilité lue chez le transporteur (SUIVI-COLIS-RECLAMATION)",
+  "motif": "colis_immobile_suivi_lu"
+ },
+ {
+  "id": "r280",
+  "titre": "Colis Privé, Futurlog à 55, aucun historique, suivi lu « en préparation » : l'équipe, historique_insuffisant (inchangé : T187 dirait « pris en charge » contre le suivi lu)",
+  "origine": "suivi_sans_lien1202",
+  "canal": "email",
+  "categorie_formulaire": null,
+  "message": "Bonjour, pouvez-vous me dire où en est ma commande #20280 ? Merci",
+  "donnees": {
+   "commandeTrouvee": true,
+   "identiteConfirmee": true,
+   "emailIdentique": true,
+   "parcels": 1,
+   "ticketOuvert": false,
+   "retourExistant": false,
+   "remboursement": false,
+   "autresCommandes": [],
+   "stateCode": 55,
+   "carrierCode": "CPR_72A",
+   "suiviTransporteur": {
+    "source": "colis_prive",
+    "etape": "preparation",
+    "dernierEvenementLe": "2026-11-09",
+    "livreLe": null
+   },
+   "lienSuivi": {
+    "numeroSuivi": "AB1234567280",
+    "url": "https://colisprive.com/moncolis/pages/detailColis.aspx?numColis=AB1234567280"
+   }
+  },
+  "route_attendue": "exception",
+  "regle": "§3.1 suivi 40/55/60",
+  "motif": "historique_insuffisant"
+ },
+ {
+  "id": "r281",
+  "titre": "Mondial Relay, deux colis à 60 et 70, aucun historique : l'équipe, historique_insuffisant (inchangé : T187 exige tous les colis à 40, 55 ou 60)",
+  "origine": "suivi_sans_lien1202",
+  "canal": "email",
+  "categorie_formulaire": null,
+  "message": "Bonjour, pouvez-vous me dire où en est ma commande #20281 ? Merci",
+  "donnees": {
+   "commandeTrouvee": true,
+   "identiteConfirmee": true,
+   "emailIdentique": true,
+   "parcels": 2,
+   "ticketOuvert": false,
+   "retourExistant": false,
+   "remboursement": false,
+   "autresCommandes": [],
+   "stateCode": 60,
+   "carrierCode": "MRE_24R",
+   "stateCodes": [
+    60,
+    70
+   ],
+   "lienSuivi": {
+    "numeroSuivi": "28100001",
+    "url": "https://www.mondialrelay.com/suivi-de-colis?numeroExpedition=28100001"
+   }
+  },
+  "route_attendue": "exception",
+  "regle": "§3.1 suivi 40/55/60",
+  "motif": "historique_insuffisant"
+ },
+ {
+  "id": "r282",
+  "titre": "UPS, Futurlog à 40, date d'expédition illisible, demande de remboursement écrite : l'équipe, historique_insuffisant (inchangé, argent)",
+  "origine": "suivi_sans_lien1202",
+  "canal": "email",
+  "categorie_formulaire": null,
+  "message": "Bonjour, pouvez-vous me dire où en est ma commande #20282 ? Sinon je souhaite être remboursée. Merci",
+  "donnees": {
+   "commandeTrouvee": true,
+   "identiteConfirmee": true,
+   "emailIdentique": true,
+   "parcels": 1,
+   "ticketOuvert": false,
+   "retourExistant": false,
+   "remboursement": false,
+   "autresCommandes": [],
+   "stateCode": 40,
+   "carrierCode": "UPS_STD",
+   "lienSuivi": {
+    "numeroSuivi": "1Z282000001",
+    "url": "https://wwwapps.ups.com/WebTracking/track?track=yes&trackNums=1Z282000001"
+   }
+  },
+  "route_attendue": "exception",
+  "regle": "§3.1 suivi 40/55/60",
+  "motif": "historique_insuffisant"
+ },
+ {
+  "id": "r283",
+  "titre": "DHL, Futurlog à 40, date d'expédition illisible, délai demandé : l'équipe, historique_insuffisant (inchangé : la réponse ne tient aucun délai)",
+  "origine": "suivi_sans_lien1202",
+  "canal": "email",
+  "categorie_formulaire": null,
+  "message": "Bonjour, quand vais-je recevoir ma commande #20283 ? Merci",
+  "donnees": {
+   "commandeTrouvee": true,
+   "identiteConfirmee": true,
+   "emailIdentique": true,
+   "parcels": 1,
+   "ticketOuvert": false,
+   "retourExistant": false,
+   "remboursement": false,
+   "autresCommandes": [],
+   "stateCode": 40,
+   "carrierCode": "DHL_STD",
+   "lienSuivi": {
+    "numeroSuivi": "28300001",
+    "url": "https://www.dhl.com/fr-fr/home/tracking.html?tracking-id=28300001"
+   }
+  },
+  "route_attendue": "exception",
+  "regle": "§3.1 suivi 40/55/60",
+  "motif": "historique_insuffisant"
+ },
+ {
+  "id": "r284",
+  "titre": "Chronopost, commande annulée (état 6) : l'équipe, commande_annulee (inchangé : aucun modèle ne dit « annulée » sans remboursement lu)",
+  "origine": "suivi_sans_lien1202",
+  "canal": "email",
+  "categorie_formulaire": null,
+  "message": "Bonjour, pouvez-vous me dire où en est ma commande #20284 ? Merci",
+  "donnees": {
+   "commandeTrouvee": true,
+   "identiteConfirmee": true,
+   "emailIdentique": true,
+   "parcels": 1,
+   "ticketOuvert": false,
+   "retourExistant": false,
+   "remboursement": false,
+   "autresCommandes": [],
+   "stateCode": 6,
+   "carrierCode": "CHR_STD"
+  },
+  "route_attendue": "exception",
+  "regle": "§3.1",
+  "motif": "commande_annulee"
+ },
+ {
+  "id": "r285",
+  "titre": "Colissimo, Futurlog à 80 (en dédouanement) : l'équipe, state_code_inconnu (inchangé : aucun modèle ne parle du dédouanement)",
+  "origine": "suivi_sans_lien1202",
+  "canal": "email",
+  "categorie_formulaire": null,
+  "message": "Bonjour, pouvez-vous me dire où en est ma commande #20285 ? Merci",
+  "donnees": {
+   "commandeTrouvee": true,
+   "identiteConfirmee": true,
+   "emailIdentique": true,
+   "parcels": 1,
+   "ticketOuvert": false,
+   "retourExistant": false,
+   "remboursement": false,
+   "autresCommandes": [],
+   "stateCode": 80,
+   "carrierCode": "COL_DOM"
+  },
+  "route_attendue": "exception",
+  "regle": "C15",
+  "motif": "state_code_inconnu"
+ },
+ {
+  "id": "r286",
+  "titre": "UPS, Futurlog à 55, état non relu, aucun suivi lu, aucun lien : l'équipe, etat_non_relu (inchangé)",
+  "origine": "suivi_sans_lien1202",
+  "canal": "email",
+  "categorie_formulaire": null,
+  "message": "Bonjour, pouvez-vous me dire où en est ma commande #20286 ? Merci",
+  "donnees": {
+   "commandeTrouvee": true,
+   "identiteConfirmee": true,
+   "emailIdentique": true,
+   "parcels": 1,
+   "ticketOuvert": false,
+   "retourExistant": false,
+   "remboursement": false,
+   "autresCommandes": [],
+   "stateCode": 55,
+   "carrierCode": "UPS_STD",
+   "relectureAbsente": true,
+   "immobileJoursOuvres": 1
   },
   "route_attendue": "exception",
   "regle": "R14 a",

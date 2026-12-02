@@ -102,7 +102,7 @@ export const CARTE = {
 // exclu de la garde, comme un message de cliente). lib/simulation-carte.spec.ts exige un libellé pour chaque variable de templates/.
 export const VARIABLES_CARTE: Record<string, string> = {
   prenom: 'prénom de la cliente', numero_commande: 'n° de commande', order_number: 'n° de commande', lien_portail: 'lien du portail de retour',
-  lien_suivi: 'lien de suivi', numero_suivi: 'n° de suivi', tracking_number: 'n° de suivi', transporteur: 'transporteur',
+  lien_suivi: 'lien de suivi', numero_suivi: 'n° de suivi', tracking_number: 'n° de suivi', transporteur: 'transporteur', nom_transporteur: 'nom du transporteur lu par Futurlog', numero_colis: 'n° de suivi du colis lu par Futurlog',
   date_livraison: 'date de livraison', livre_le: 'date de livraison lue chez le transporteur', date_premiere_demande: 'date de la première demande', signature_livraison: 'signature à la livraison',
   produit_et_quantite: 'produit et quantité', produit_et_quantite_commandes: 'produits et quantités commandés', produit_et_quantite_recus: 'produits et quantités reçus',
   quantite: 'quantité', sku: 'référence du produit', attendu: 'produit attendu', probleme_constate: 'problème constaté', detail_solution: 'solution proposée',
@@ -155,6 +155,8 @@ export const TYPES_SANS_ATTENDU: Readonly<Record<string, string>> = { T66: 'Réc
   T170: 'Facture : n° de TVA ajouté à la commande',
   // MODELES-MANQUANTS-1202 (2026-12-02) : même cas que T150.
   T180: 'Annulation trop tardive : retour demandé, remboursement à réception', T181: 'Colis non retiré revenu : réexpédition au choix', T182: 'Numéro d’une autre enseigne', T183: 'Article manquant sans numéro : numéro, pièces et attestations',
+  // SUIVI-SANS-LIEN-1202 (2026-12-02) : même cas que T150.
+  T184: 'Colis en cours d’acheminement : sans lien de suivi', T185: 'Colis disponible au point relais : sans lien de suivi', T186: 'Colis indiqué livré : sans lien de suivi', T187: 'Colis pris en charge par le transporteur : sans mouvement ni date',
   // COLIS-BLOQUE-RUPTURE-1202 (2026-12-02) : même cas que T150.
   T38: 'Produit en rupture de stock',
 };
@@ -247,6 +249,11 @@ export const MOTIFS_REPONSE: Record<string, string> = {
   colis_livre_date_lue: 'Le transporteur indique le colis livré à une date passée : la réponse type donne cette date et le lien de suivi.',
   colis_au_point_relais_lu: 'Le transporteur indique le colis au point relais : la réponse type donne le lien de suivi pour le retrait.',
   colis_en_route_lu: 'Le transporteur indique le colis en route : la réponse type donne le lien de suivi.',
+  // SUIVI-SANS-LIEN-1202 (2026-12-02) : ombre seule, sans lien de suivi conforme ou sans historique de mouvement.
+  colis_en_acheminement_sans_lien: 'Le colis est en cours d’acheminement chez le transporteur, Futurlog ne donne pas de lien de suivi conforme : la réponse type le dit sans lien.',
+  colis_au_point_relais_sans_lien: 'Le colis attend au point relais, Futurlog ne donne pas de lien de suivi conforme : la réponse type le dit sans lien.',
+  colis_indique_livre_sans_lien: 'Le transporteur indique le colis livré, Futurlog ne donne pas de lien de suivi conforme : la réponse type le dit sans lien ni date, sans l’affirmer comme prouvé.',
+  colis_pris_en_charge_sans_mouvement: 'Le colis est remis au transporteur mais aucun mouvement n’est lu : la réponse type dit seulement qu’il est pris en charge, sans avancement ni date.',
   // MODELES-MANQUANTS-1202 (2026-12-02) : en ombre seule.
   annulation_trop_tard_retour: 'Annulation demandée trop tard : la réponse type annonce la demande de retour et le remboursement à réception.',
   colis_non_retire_revenu: 'Colis non retiré, revenu à l’entrepôt : la réponse type propose la réexpédition et demande le mode choisi.',

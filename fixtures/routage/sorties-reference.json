@@ -15028,17 +15028,17 @@
     "corroboration": false
    },
    "sortie": {
-    "route": "exception",
+    "route": "modele_brow_x",
     "routeAujourdhui": "exception",
-    "modele": null,
-    "codeMessage": null,
+    "modele": "client-colis-en-acheminement-sans-lien",
+    "codeMessage": "T184",
     "actions": [],
     "urgente": false,
-    "motif": "lien_suivi_absent",
-    "regle": "§3.1 B, T11 (lien de suivi, 2026-11-15)",
+    "motif": "colis_en_acheminement_sans_lien",
+    "regle": "§3.1 B, T184 sans lien de suivi (décision 49, SUIVI-SANS-LIEN-1202)",
     "prenom": null,
     "variante": null,
-    "envoiAuPlusTot": null,
+    "envoiAuPlusTot": "2026-11-10T10:00:00.000Z",
     "diagnostic": {
      "etape": "table",
      "sansClassifieur": false,
@@ -15610,17 +15610,17 @@
     "corroboration": false
    },
    "sortie": {
-    "route": "exception",
+    "route": "modele_brow_x",
     "routeAujourdhui": "exception",
-    "modele": null,
-    "codeMessage": null,
+    "modele": "client-colis-point-relais-sans-lien",
+    "codeMessage": "T185",
     "actions": [],
     "urgente": false,
-    "motif": "lien_suivi_absent",
-    "regle": "§3.1 suivi 70, T12 (lien de suivi, 2026-11-15)",
+    "motif": "colis_au_point_relais_sans_lien",
+    "regle": "§3.1 suivi 70, T185 sans lien de suivi (décision 49, SUIVI-SANS-LIEN-1202)",
     "prenom": null,
     "variante": null,
-    "envoiAuPlusTot": null,
+    "envoiAuPlusTot": "2026-11-10T10:00:00.000Z",
     "diagnostic": {
      "etape": "table",
      "sansClassifieur": false,
@@ -31951,17 +31951,17 @@
     "corroboration": false
    },
    "sortie": {
-    "route": "exception",
+    "route": "modele_brow_x",
     "routeAujourdhui": "exception",
-    "modele": null,
-    "codeMessage": null,
+    "modele": "client-colis-point-relais-sans-lien",
+    "codeMessage": "T185",
     "actions": [],
     "urgente": false,
-    "motif": "lien_suivi_absent",
-    "regle": "§3.1 suivi 70, T12 (lien de suivi, 2026-11-15)",
+    "motif": "colis_au_point_relais_sans_lien",
+    "regle": "§3.1 suivi 70, T185 sans lien de suivi (décision 49, SUIVI-SANS-LIEN-1202)",
     "prenom": null,
     "variante": null,
-    "envoiAuPlusTot": null,
+    "envoiAuPlusTot": "2026-11-10T10:00:00.000Z",
     "diagnostic": {
      "etape": "table",
      "sansClassifieur": false,
@@ -35337,17 +35337,17 @@
     "corroboration": false
    },
    "sortie": {
-    "route": "exception",
+    "route": "modele_brow_x",
     "routeAujourdhui": "exception",
-    "modele": null,
-    "codeMessage": null,
+    "modele": "client-colis-pris-en-charge",
+    "codeMessage": "T187",
     "actions": [],
     "urgente": false,
-    "motif": "preuve_transporteur_absente",
-    "regle": "R14 b",
+    "motif": "colis_pris_en_charge_sans_mouvement",
+    "regle": "§3.1 suivi 40/55/60, T187 sans historique de mouvement (décision 49, SUIVI-SANS-LIEN-1202)",
     "prenom": null,
     "variante": null,
-    "envoiAuPlusTot": null,
+    "envoiAuPlusTot": "2026-11-10T10:00:00.000Z",
     "diagnostic": {
      "etape": "table",
      "sansClassifieur": false,
@@ -36349,6 +36349,3780 @@
      "sansClassifieur": false,
      "numerosStricts": [],
      "numeroRetenu": null,
+     "numeroFaible": false,
+     "familles": [
+      "demande"
+     ],
+     "signaux": [],
+     "identiteConfirmee": null
+    }
+   }
+  },
+  {
+   "id": "r262",
+   "entree": {
+    "contexte": {
+     "maintenant": "2026-11-10T11:00:00+01:00",
+     "mode": "a",
+     "passage": null,
+     "fermetureDeclaree": false,
+     "rangDansPassage": null,
+     "plafondParPassage": null,
+     "ticketF1": null,
+     "rebondNotreEnvoi": false,
+     "ticketF1Ouvert": false
+    },
+    "canal": "email",
+    "categorie": null,
+    "objet": "",
+    "messages": [
+     {
+      "texte": "Bonjour, pouvez-vous me dire où en est ma commande #20262 ? Merci",
+      "recuLe": "2026-11-10T08:00:00.000Z"
+     }
+    ],
+    "texteMasque": "",
+    "piecesJointes": 0,
+    "imagesEnLigneKo": [],
+    "exclusion": null,
+    "expediteur": {
+     "adresseBrowX": false,
+     "authentifie": true,
+     "replyToDifferent": false,
+     "nomAffichage": null
+    },
+    "fil": {
+     "etat": "NOUVEAU",
+     "messagesSortants": 0,
+     "modeleDejaEnvoye": null,
+     "messageOrigine": null,
+     "precisionVariante": null,
+     "numeroDossier": null,
+     "dossier": null,
+     "validationHumaine": false,
+     "messageHumainPosterieurAValidation": false,
+     "dossierDejaTicket": false,
+     "t6Envoye": false,
+     "reponduParBrouillon": false,
+     "envoiAmbigu": null
+    },
+    "A": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "#20262",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "pouvez-vous me dire où en est ma commande #20262"
+     ]
+    },
+    "B": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "#20262",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "pouvez-vous me dire où en est ma commande #20262"
+     ]
+    },
+    "commandes": {
+     "#20262": {
+      "numero": "#20262",
+      "etat": 90,
+      "etatsColis": [
+       90
+      ],
+      "carrierCode": "COL_DOM",
+      "colise": false,
+      "ageColisageMinJO": null,
+      "ageColisageMaxJO": null,
+      "immobileJO": null,
+      "preuveTransporteur": null,
+      "creeeIlYaJours": null,
+      "expedieeIlYaJours": null,
+      "livreeIlYaJours": null,
+      "etatRelu": true,
+      "ecartParcelOrderLines": null,
+      "fulfillment": "FULFILLED",
+      "retourExistant": false,
+      "remboursement": false,
+      "annulee": false,
+      "articleRembourse": false,
+      "commandeIncomplete": false,
+      "articleRecuEgalLigneCommandee": false,
+      "lignes": null,
+      "casEnregistre": false,
+      "emailIdentique": true,
+      "codePostal": null,
+      "raisonSociale": null,
+      "prenom": null
+     }
+    },
+    "autresCommandes": [],
+    "numerosConnusBase": [],
+    "historiqueEnvois": [],
+    "doublons": {
+     "autresFils": 0,
+     "elu": true
+    },
+    "corroboration": false
+   },
+   "sortie": {
+    "route": "modele_brow_x",
+    "routeAujourdhui": "exception",
+    "modele": "client-colis-indique-livre-sans-lien",
+    "codeMessage": "T186",
+    "actions": [],
+    "urgente": false,
+    "motif": "colis_indique_livre_sans_lien",
+    "regle": "§3.1 suivi 90, T186 sans lien de suivi (décision 49, SUIVI-SANS-LIEN-1202)",
+    "prenom": null,
+    "variante": null,
+    "envoiAuPlusTot": "2026-11-10T10:00:00.000Z",
+    "diagnostic": {
+     "etape": "table",
+     "sansClassifieur": false,
+     "numerosStricts": [
+      "20262"
+     ],
+     "numeroRetenu": "#20262",
+     "numeroFaible": false,
+     "familles": [
+      "demande"
+     ],
+     "signaux": [],
+     "identiteConfirmee": true
+    }
+   }
+  },
+  {
+   "id": "r263",
+   "entree": {
+    "contexte": {
+     "maintenant": "2026-11-10T11:00:00+01:00",
+     "mode": "a",
+     "passage": null,
+     "fermetureDeclaree": false,
+     "rangDansPassage": null,
+     "plafondParPassage": null,
+     "ticketF1": null,
+     "rebondNotreEnvoi": false,
+     "ticketF1Ouvert": false
+    },
+    "canal": "email",
+    "categorie": null,
+    "objet": "",
+    "messages": [
+     {
+      "texte": "Bonjour, pouvez-vous me dire où en est ma commande #20263 ? Merci",
+      "recuLe": "2026-11-10T08:00:00.000Z"
+     }
+    ],
+    "texteMasque": "",
+    "piecesJointes": 0,
+    "imagesEnLigneKo": [],
+    "exclusion": null,
+    "expediteur": {
+     "adresseBrowX": false,
+     "authentifie": true,
+     "replyToDifferent": false,
+     "nomAffichage": null
+    },
+    "fil": {
+     "etat": "NOUVEAU",
+     "messagesSortants": 0,
+     "modeleDejaEnvoye": null,
+     "messageOrigine": null,
+     "precisionVariante": null,
+     "numeroDossier": null,
+     "dossier": null,
+     "validationHumaine": false,
+     "messageHumainPosterieurAValidation": false,
+     "dossierDejaTicket": false,
+     "t6Envoye": false,
+     "reponduParBrouillon": false,
+     "envoiAmbigu": null
+    },
+    "A": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "#20263",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "pouvez-vous me dire où en est ma commande #20263"
+     ]
+    },
+    "B": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "#20263",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "pouvez-vous me dire où en est ma commande #20263"
+     ]
+    },
+    "commandes": {
+     "#20263": {
+      "numero": "#20263",
+      "etat": 90,
+      "etatsColis": [
+       90
+      ],
+      "carrierCode": "UPS_STD",
+      "colise": false,
+      "ageColisageMinJO": null,
+      "ageColisageMaxJO": null,
+      "immobileJO": null,
+      "preuveTransporteur": null,
+      "creeeIlYaJours": null,
+      "expedieeIlYaJours": null,
+      "livreeIlYaJours": null,
+      "etatRelu": true,
+      "colisSuivi": [
+       {
+        "numeroSuivi": "1Z263000001",
+        "url": "https://suivi.exemple.test/1Z263000001"
+       }
+      ],
+      "suiviTransporteur": {
+       "source": "shopify",
+       "etape": "livre",
+       "dernierEvenementLe": "2026-11-09",
+       "livreLe": "2026-11-09"
+      },
+      "ecartParcelOrderLines": null,
+      "fulfillment": "FULFILLED",
+      "retourExistant": false,
+      "remboursement": false,
+      "annulee": false,
+      "articleRembourse": false,
+      "commandeIncomplete": false,
+      "articleRecuEgalLigneCommandee": false,
+      "lignes": null,
+      "casEnregistre": false,
+      "emailIdentique": true,
+      "codePostal": null,
+      "raisonSociale": null,
+      "prenom": null
+     }
+    },
+    "autresCommandes": [],
+    "numerosConnusBase": [],
+    "historiqueEnvois": [],
+    "doublons": {
+     "autresFils": 0,
+     "elu": true
+    },
+    "corroboration": false
+   },
+   "sortie": {
+    "route": "modele_brow_x",
+    "routeAujourdhui": "exception",
+    "modele": "client-colis-indique-livre-sans-lien",
+    "codeMessage": "T186",
+    "actions": [],
+    "urgente": false,
+    "motif": "colis_indique_livre_sans_lien",
+    "regle": "§3.1 suivi 90, T186 sans lien de suivi (décision 49, SUIVI-SANS-LIEN-1202)",
+    "prenom": null,
+    "variante": null,
+    "envoiAuPlusTot": "2026-11-10T10:00:00.000Z",
+    "diagnostic": {
+     "etape": "table",
+     "sansClassifieur": false,
+     "numerosStricts": [
+      "20263"
+     ],
+     "numeroRetenu": "#20263",
+     "numeroFaible": false,
+     "familles": [
+      "demande"
+     ],
+     "signaux": [],
+     "identiteConfirmee": true
+    }
+   }
+  },
+  {
+   "id": "r264",
+   "entree": {
+    "contexte": {
+     "maintenant": "2026-11-10T11:00:00+01:00",
+     "mode": "a",
+     "passage": null,
+     "fermetureDeclaree": false,
+     "rangDansPassage": null,
+     "plafondParPassage": null,
+     "ticketF1": null,
+     "rebondNotreEnvoi": false,
+     "ticketF1Ouvert": false
+    },
+    "canal": "email",
+    "categorie": null,
+    "objet": "",
+    "messages": [
+     {
+      "texte": "Bonjour, pouvez-vous me dire où en est ma commande #20264 ? Merci",
+      "recuLe": "2026-11-10T08:00:00.000Z"
+     }
+    ],
+    "texteMasque": "",
+    "piecesJointes": 0,
+    "imagesEnLigneKo": [],
+    "exclusion": null,
+    "expediteur": {
+     "adresseBrowX": false,
+     "authentifie": true,
+     "replyToDifferent": false,
+     "nomAffichage": null
+    },
+    "fil": {
+     "etat": "NOUVEAU",
+     "messagesSortants": 0,
+     "modeleDejaEnvoye": null,
+     "messageOrigine": null,
+     "precisionVariante": null,
+     "numeroDossier": null,
+     "dossier": null,
+     "validationHumaine": false,
+     "messageHumainPosterieurAValidation": false,
+     "dossierDejaTicket": false,
+     "t6Envoye": false,
+     "reponduParBrouillon": false,
+     "envoiAmbigu": null
+    },
+    "A": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "#20264",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "pouvez-vous me dire où en est ma commande #20264"
+     ]
+    },
+    "B": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "#20264",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "pouvez-vous me dire où en est ma commande #20264"
+     ]
+    },
+    "commandes": {
+     "#20264": {
+      "numero": "#20264",
+      "etat": 90,
+      "etatsColis": [
+       90
+      ],
+      "carrierCode": "CHR_STD",
+      "colise": false,
+      "ageColisageMinJO": null,
+      "ageColisageMaxJO": null,
+      "immobileJO": null,
+      "preuveTransporteur": null,
+      "creeeIlYaJours": null,
+      "expedieeIlYaJours": null,
+      "livreeIlYaJours": null,
+      "etatRelu": true,
+      "colisSuivi": [
+       {
+        "numeroSuivi": "XY264000001FR",
+        "url": null
+       }
+      ],
+      "suiviTransporteur": {
+       "source": "shopify",
+       "etape": "tentative_echouee",
+       "dernierEvenementLe": "2026-11-09",
+       "livreLe": null
+      },
+      "ecartParcelOrderLines": null,
+      "fulfillment": "FULFILLED",
+      "retourExistant": false,
+      "remboursement": false,
+      "annulee": false,
+      "articleRembourse": false,
+      "commandeIncomplete": false,
+      "articleRecuEgalLigneCommandee": false,
+      "lignes": null,
+      "casEnregistre": false,
+      "emailIdentique": true,
+      "codePostal": null,
+      "raisonSociale": null,
+      "prenom": null
+     }
+    },
+    "autresCommandes": [],
+    "numerosConnusBase": [],
+    "historiqueEnvois": [],
+    "doublons": {
+     "autresFils": 0,
+     "elu": true
+    },
+    "corroboration": false
+   },
+   "sortie": {
+    "route": "exception",
+    "routeAujourdhui": "exception",
+    "modele": null,
+    "codeMessage": null,
+    "actions": [],
+    "urgente": false,
+    "motif": "suivi_90_ambigu",
+    "regle": "§3.1 suivi 90",
+    "prenom": null,
+    "variante": null,
+    "envoiAuPlusTot": null,
+    "diagnostic": {
+     "etape": "table",
+     "sansClassifieur": false,
+     "numerosStricts": [
+      "20264"
+     ],
+     "numeroRetenu": "#20264",
+     "numeroFaible": false,
+     "familles": [
+      "demande"
+     ],
+     "signaux": [],
+     "identiteConfirmee": true
+    }
+   }
+  },
+  {
+   "id": "r265",
+   "entree": {
+    "contexte": {
+     "maintenant": "2026-11-10T11:00:00+01:00",
+     "mode": "a",
+     "passage": null,
+     "fermetureDeclaree": false,
+     "rangDansPassage": null,
+     "plafondParPassage": null,
+     "ticketF1": null,
+     "rebondNotreEnvoi": false,
+     "ticketF1Ouvert": false
+    },
+    "canal": "email",
+    "categorie": null,
+    "objet": "",
+    "messages": [
+     {
+      "texte": "Bonjour, pouvez-vous me dire où en est ma commande #20265 ? Sinon je souhaite être remboursée. Merci",
+      "recuLe": "2026-11-10T08:00:00.000Z"
+     }
+    ],
+    "texteMasque": "",
+    "piecesJointes": 0,
+    "imagesEnLigneKo": [],
+    "exclusion": null,
+    "expediteur": {
+     "adresseBrowX": false,
+     "authentifie": true,
+     "replyToDifferent": false,
+     "nomAffichage": null
+    },
+    "fil": {
+     "etat": "NOUVEAU",
+     "messagesSortants": 0,
+     "modeleDejaEnvoye": null,
+     "messageOrigine": null,
+     "precisionVariante": null,
+     "numeroDossier": null,
+     "dossier": null,
+     "validationHumaine": false,
+     "messageHumainPosterieurAValidation": false,
+     "dossierDejaTicket": false,
+     "t6Envoye": false,
+     "reponduParBrouillon": false,
+     "envoiAmbigu": null
+    },
+    "A": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "#20265",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "pouvez-vous me dire où en est ma commande #20265 ? Sinon je souhaite être remboursée"
+     ]
+    },
+    "B": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "#20265",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "pouvez-vous me dire où en est ma commande #20265 ? Sinon je souhaite être remboursée"
+     ]
+    },
+    "commandes": {
+     "#20265": {
+      "numero": "#20265",
+      "etat": 90,
+      "etatsColis": [
+       90
+      ],
+      "carrierCode": "CHR_STD",
+      "colise": false,
+      "ageColisageMinJO": null,
+      "ageColisageMaxJO": null,
+      "immobileJO": null,
+      "preuveTransporteur": null,
+      "creeeIlYaJours": null,
+      "expedieeIlYaJours": null,
+      "livreeIlYaJours": null,
+      "etatRelu": true,
+      "colisSuivi": [
+       {
+        "numeroSuivi": "XY265000001FR",
+        "url": null
+       }
+      ],
+      "ecartParcelOrderLines": null,
+      "fulfillment": "FULFILLED",
+      "retourExistant": false,
+      "remboursement": false,
+      "annulee": false,
+      "articleRembourse": false,
+      "commandeIncomplete": false,
+      "articleRecuEgalLigneCommandee": false,
+      "lignes": null,
+      "casEnregistre": false,
+      "emailIdentique": true,
+      "codePostal": null,
+      "raisonSociale": null,
+      "prenom": null
+     }
+    },
+    "autresCommandes": [],
+    "numerosConnusBase": [],
+    "historiqueEnvois": [],
+    "doublons": {
+     "autresFils": 0,
+     "elu": true
+    },
+    "corroboration": false
+   },
+   "sortie": {
+    "route": "exception",
+    "routeAujourdhui": "exception",
+    "modele": null,
+    "codeMessage": null,
+    "actions": [],
+    "urgente": false,
+    "motif": "suivi_90_ambigu",
+    "regle": "§3.1 suivi 90",
+    "prenom": null,
+    "variante": null,
+    "envoiAuPlusTot": null,
+    "diagnostic": {
+     "etape": "table",
+     "sansClassifieur": false,
+     "numerosStricts": [
+      "20265"
+     ],
+     "numeroRetenu": "#20265",
+     "numeroFaible": false,
+     "familles": [
+      "demande"
+     ],
+     "signaux": [],
+     "identiteConfirmee": true
+    }
+   }
+  },
+  {
+   "id": "r266",
+   "entree": {
+    "contexte": {
+     "maintenant": "2026-11-10T11:00:00+01:00",
+     "mode": "a",
+     "passage": null,
+     "fermetureDeclaree": false,
+     "rangDansPassage": null,
+     "plafondParPassage": null,
+     "ticketF1": null,
+     "rebondNotreEnvoi": false,
+     "ticketF1Ouvert": false
+    },
+    "canal": "email",
+    "categorie": null,
+    "objet": "",
+    "messages": [
+     {
+      "texte": "Bonjour, pouvez-vous me dire où en est ma commande #20266 ? Merci",
+      "recuLe": "2026-11-10T08:00:00.000Z"
+     }
+    ],
+    "texteMasque": "",
+    "piecesJointes": 0,
+    "imagesEnLigneKo": [],
+    "exclusion": null,
+    "expediteur": {
+     "adresseBrowX": false,
+     "authentifie": true,
+     "replyToDifferent": false,
+     "nomAffichage": null
+    },
+    "fil": {
+     "etat": "NOUVEAU",
+     "messagesSortants": 0,
+     "modeleDejaEnvoye": null,
+     "messageOrigine": null,
+     "precisionVariante": null,
+     "numeroDossier": null,
+     "dossier": null,
+     "validationHumaine": false,
+     "messageHumainPosterieurAValidation": false,
+     "dossierDejaTicket": false,
+     "t6Envoye": false,
+     "reponduParBrouillon": false,
+     "envoiAmbigu": null
+    },
+    "A": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "#20266",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "pouvez-vous me dire où en est ma commande #20266"
+     ]
+    },
+    "B": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "#20266",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "pouvez-vous me dire où en est ma commande #20266"
+     ]
+    },
+    "commandes": {
+     "#20266": {
+      "numero": "#20266",
+      "etat": 70,
+      "etatsColis": [
+       70
+      ],
+      "carrierCode": "MRE_24R",
+      "colise": false,
+      "ageColisageMinJO": null,
+      "ageColisageMaxJO": null,
+      "immobileJO": null,
+      "preuveTransporteur": null,
+      "creeeIlYaJours": null,
+      "expedieeIlYaJours": null,
+      "livreeIlYaJours": null,
+      "etatRelu": true,
+      "colisSuivi": [
+       {
+        "numeroSuivi": "26600001",
+        "url": null
+       }
+      ],
+      "ecartParcelOrderLines": null,
+      "fulfillment": "FULFILLED",
+      "retourExistant": false,
+      "remboursement": false,
+      "annulee": false,
+      "articleRembourse": false,
+      "commandeIncomplete": false,
+      "articleRecuEgalLigneCommandee": false,
+      "lignes": null,
+      "casEnregistre": false,
+      "emailIdentique": true,
+      "codePostal": null,
+      "raisonSociale": null,
+      "prenom": null
+     }
+    },
+    "autresCommandes": [],
+    "numerosConnusBase": [],
+    "historiqueEnvois": [],
+    "doublons": {
+     "autresFils": 0,
+     "elu": true
+    },
+    "corroboration": false
+   },
+   "sortie": {
+    "route": "modele_brow_x",
+    "routeAujourdhui": "exception",
+    "modele": "client-colis-point-relais-sans-lien",
+    "codeMessage": "T185",
+    "actions": [],
+    "urgente": false,
+    "motif": "colis_au_point_relais_sans_lien",
+    "regle": "§3.1 suivi 70, T185 sans lien de suivi (décision 49, SUIVI-SANS-LIEN-1202)",
+    "prenom": null,
+    "variante": null,
+    "envoiAuPlusTot": "2026-11-10T10:00:00.000Z",
+    "diagnostic": {
+     "etape": "table",
+     "sansClassifieur": false,
+     "numerosStricts": [
+      "20266"
+     ],
+     "numeroRetenu": "#20266",
+     "numeroFaible": false,
+     "familles": [
+      "demande"
+     ],
+     "signaux": [],
+     "identiteConfirmee": true
+    }
+   }
+  },
+  {
+   "id": "r267",
+   "entree": {
+    "contexte": {
+     "maintenant": "2026-11-10T11:00:00+01:00",
+     "mode": "a",
+     "passage": null,
+     "fermetureDeclaree": false,
+     "rangDansPassage": null,
+     "plafondParPassage": null,
+     "ticketF1": null,
+     "rebondNotreEnvoi": false,
+     "ticketF1Ouvert": false
+    },
+    "canal": "email",
+    "categorie": null,
+    "objet": "",
+    "messages": [
+     {
+      "texte": "Bonjour, mon colis #20267 est-il arrivé au point relais ? Merci",
+      "recuLe": "2026-11-10T08:00:00.000Z"
+     }
+    ],
+    "texteMasque": "",
+    "piecesJointes": 0,
+    "imagesEnLigneKo": [],
+    "exclusion": null,
+    "expediteur": {
+     "adresseBrowX": false,
+     "authentifie": true,
+     "replyToDifferent": false,
+     "nomAffichage": null
+    },
+    "fil": {
+     "etat": "NOUVEAU",
+     "messagesSortants": 0,
+     "modeleDejaEnvoye": null,
+     "messageOrigine": null,
+     "precisionVariante": null,
+     "numeroDossier": null,
+     "dossier": null,
+     "validationHumaine": false,
+     "messageHumainPosterieurAValidation": false,
+     "dossierDejaTicket": false,
+     "t6Envoye": false,
+     "reponduParBrouillon": false,
+     "envoiAmbigu": null
+    },
+    "A": {
+     "intention": "point_relais",
+     "sousType": null,
+     "numero": "#20267",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "mon colis #20267 est-il arrivé au point relais"
+     ]
+    },
+    "B": {
+     "intention": "point_relais",
+     "sousType": null,
+     "numero": "#20267",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "mon colis #20267 est-il arrivé au point relais"
+     ]
+    },
+    "commandes": {
+     "#20267": {
+      "numero": "#20267",
+      "etat": 70,
+      "etatsColis": [
+       70
+      ],
+      "carrierCode": "GLS_STD",
+      "colise": false,
+      "ageColisageMinJO": null,
+      "ageColisageMaxJO": null,
+      "immobileJO": null,
+      "preuveTransporteur": null,
+      "creeeIlYaJours": null,
+      "expedieeIlYaJours": null,
+      "livreeIlYaJours": null,
+      "etatRelu": true,
+      "colisSuivi": [
+       {
+        "numeroSuivi": "26700001",
+        "url": "https://suivi.exemple.test/26700001"
+       }
+      ],
+      "ecartParcelOrderLines": null,
+      "fulfillment": "FULFILLED",
+      "retourExistant": false,
+      "remboursement": false,
+      "annulee": false,
+      "articleRembourse": false,
+      "commandeIncomplete": false,
+      "articleRecuEgalLigneCommandee": false,
+      "lignes": null,
+      "casEnregistre": false,
+      "emailIdentique": true,
+      "codePostal": null,
+      "raisonSociale": null,
+      "prenom": null
+     }
+    },
+    "autresCommandes": [],
+    "numerosConnusBase": [],
+    "historiqueEnvois": [],
+    "doublons": {
+     "autresFils": 0,
+     "elu": true
+    },
+    "corroboration": false
+   },
+   "sortie": {
+    "route": "modele_brow_x",
+    "routeAujourdhui": "exception",
+    "modele": "client-colis-point-relais-sans-lien",
+    "codeMessage": "T185",
+    "actions": [],
+    "urgente": false,
+    "motif": "colis_au_point_relais_sans_lien",
+    "regle": "§3.1 suivi 70, T185 sans lien de suivi (décision 49, SUIVI-SANS-LIEN-1202)",
+    "prenom": null,
+    "variante": null,
+    "envoiAuPlusTot": "2026-11-10T10:00:00.000Z",
+    "diagnostic": {
+     "etape": "table",
+     "sansClassifieur": false,
+     "numerosStricts": [
+      "20267"
+     ],
+     "numeroRetenu": "#20267",
+     "numeroFaible": false,
+     "familles": [
+      "demande"
+     ],
+     "signaux": [
+      "verifications_deja_faites"
+     ],
+     "identiteConfirmee": true
+    }
+   }
+  },
+  {
+   "id": "r268",
+   "entree": {
+    "contexte": {
+     "maintenant": "2026-11-10T11:00:00+01:00",
+     "mode": "a",
+     "passage": null,
+     "fermetureDeclaree": false,
+     "rangDansPassage": null,
+     "plafondParPassage": null,
+     "ticketF1": null,
+     "rebondNotreEnvoi": false,
+     "ticketF1Ouvert": false
+    },
+    "canal": "email",
+    "categorie": null,
+    "objet": "",
+    "messages": [
+     {
+      "texte": "Bonjour, pouvez-vous me dire où en est ma commande #20268 ? Sinon je souhaite être remboursée. Merci",
+      "recuLe": "2026-11-10T08:00:00.000Z"
+     }
+    ],
+    "texteMasque": "",
+    "piecesJointes": 0,
+    "imagesEnLigneKo": [],
+    "exclusion": null,
+    "expediteur": {
+     "adresseBrowX": false,
+     "authentifie": true,
+     "replyToDifferent": false,
+     "nomAffichage": null
+    },
+    "fil": {
+     "etat": "NOUVEAU",
+     "messagesSortants": 0,
+     "modeleDejaEnvoye": null,
+     "messageOrigine": null,
+     "precisionVariante": null,
+     "numeroDossier": null,
+     "dossier": null,
+     "validationHumaine": false,
+     "messageHumainPosterieurAValidation": false,
+     "dossierDejaTicket": false,
+     "t6Envoye": false,
+     "reponduParBrouillon": false,
+     "envoiAmbigu": null
+    },
+    "A": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "#20268",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "pouvez-vous me dire où en est ma commande #20268 ? Sinon je souhaite être remboursée"
+     ]
+    },
+    "B": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "#20268",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "pouvez-vous me dire où en est ma commande #20268 ? Sinon je souhaite être remboursée"
+     ]
+    },
+    "commandes": {
+     "#20268": {
+      "numero": "#20268",
+      "etat": 70,
+      "etatsColis": [
+       70
+      ],
+      "carrierCode": "MRE_24R",
+      "colise": false,
+      "ageColisageMinJO": null,
+      "ageColisageMaxJO": null,
+      "immobileJO": null,
+      "preuveTransporteur": null,
+      "creeeIlYaJours": null,
+      "expedieeIlYaJours": null,
+      "livreeIlYaJours": null,
+      "etatRelu": true,
+      "colisSuivi": [
+       {
+        "numeroSuivi": "26800001",
+        "url": null
+       }
+      ],
+      "ecartParcelOrderLines": null,
+      "fulfillment": "FULFILLED",
+      "retourExistant": false,
+      "remboursement": false,
+      "annulee": false,
+      "articleRembourse": false,
+      "commandeIncomplete": false,
+      "articleRecuEgalLigneCommandee": false,
+      "lignes": null,
+      "casEnregistre": false,
+      "emailIdentique": true,
+      "codePostal": null,
+      "raisonSociale": null,
+      "prenom": null
+     }
+    },
+    "autresCommandes": [],
+    "numerosConnusBase": [],
+    "historiqueEnvois": [],
+    "doublons": {
+     "autresFils": 0,
+     "elu": true
+    },
+    "corroboration": false
+   },
+   "sortie": {
+    "route": "exception",
+    "routeAujourdhui": "exception",
+    "modele": null,
+    "codeMessage": null,
+    "actions": [],
+    "urgente": false,
+    "motif": "lien_suivi_absent",
+    "regle": "§3.1 suivi 70, T12 (lien de suivi, 2026-11-15)",
+    "prenom": null,
+    "variante": null,
+    "envoiAuPlusTot": null,
+    "diagnostic": {
+     "etape": "table",
+     "sansClassifieur": false,
+     "numerosStricts": [
+      "20268"
+     ],
+     "numeroRetenu": "#20268",
+     "numeroFaible": false,
+     "familles": [
+      "demande"
+     ],
+     "signaux": [],
+     "identiteConfirmee": true
+    }
+   }
+  },
+  {
+   "id": "r269",
+   "entree": {
+    "contexte": {
+     "maintenant": "2026-11-10T11:00:00+01:00",
+     "mode": "a",
+     "passage": null,
+     "fermetureDeclaree": false,
+     "rangDansPassage": null,
+     "plafondParPassage": null,
+     "ticketF1": null,
+     "rebondNotreEnvoi": false,
+     "ticketF1Ouvert": false
+    },
+    "canal": "email",
+    "categorie": null,
+    "objet": "",
+    "messages": [
+     {
+      "texte": "Bonjour, pouvez-vous me dire où en est ma commande #20269 ? Merci",
+      "recuLe": "2026-11-10T08:00:00.000Z"
+     }
+    ],
+    "texteMasque": "",
+    "piecesJointes": 0,
+    "imagesEnLigneKo": [],
+    "exclusion": null,
+    "expediteur": {
+     "adresseBrowX": false,
+     "authentifie": true,
+     "replyToDifferent": false,
+     "nomAffichage": null
+    },
+    "fil": {
+     "etat": "NOUVEAU",
+     "messagesSortants": 0,
+     "modeleDejaEnvoye": null,
+     "messageOrigine": null,
+     "precisionVariante": null,
+     "numeroDossier": null,
+     "dossier": null,
+     "validationHumaine": false,
+     "messageHumainPosterieurAValidation": false,
+     "dossierDejaTicket": false,
+     "t6Envoye": false,
+     "reponduParBrouillon": false,
+     "envoiAmbigu": null
+    },
+    "A": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "#20269",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "pouvez-vous me dire où en est ma commande #20269"
+     ]
+    },
+    "B": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "#20269",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "pouvez-vous me dire où en est ma commande #20269"
+     ]
+    },
+    "commandes": {
+     "#20269": {
+      "numero": "#20269",
+      "etat": 55,
+      "etatsColis": [
+       70,
+       55
+      ],
+      "carrierCode": "MRE_24R",
+      "colise": false,
+      "ageColisageMinJO": null,
+      "ageColisageMaxJO": null,
+      "immobileJO": null,
+      "preuveTransporteur": null,
+      "creeeIlYaJours": null,
+      "expedieeIlYaJours": null,
+      "livreeIlYaJours": null,
+      "etatRelu": true,
+      "ecartParcelOrderLines": null,
+      "fulfillment": "FULFILLED",
+      "retourExistant": false,
+      "remboursement": false,
+      "annulee": false,
+      "articleRembourse": false,
+      "commandeIncomplete": false,
+      "articleRecuEgalLigneCommandee": false,
+      "lignes": null,
+      "casEnregistre": false,
+      "emailIdentique": true,
+      "codePostal": null,
+      "raisonSociale": null,
+      "prenom": null
+     }
+    },
+    "autresCommandes": [],
+    "numerosConnusBase": [],
+    "historiqueEnvois": [],
+    "doublons": {
+     "autresFils": 0,
+     "elu": true
+    },
+    "corroboration": false
+   },
+   "sortie": {
+    "route": "exception",
+    "routeAujourdhui": "exception",
+    "modele": null,
+    "codeMessage": null,
+    "actions": [],
+    "urgente": false,
+    "motif": "historique_insuffisant",
+    "regle": "§3.1 suivi 40/55/60",
+    "prenom": null,
+    "variante": null,
+    "envoiAuPlusTot": null,
+    "diagnostic": {
+     "etape": "table",
+     "sansClassifieur": false,
+     "numerosStricts": [
+      "20269"
+     ],
+     "numeroRetenu": "#20269",
+     "numeroFaible": false,
+     "familles": [
+      "demande"
+     ],
+     "signaux": [],
+     "identiteConfirmee": true
+    }
+   }
+  },
+  {
+   "id": "r270",
+   "entree": {
+    "contexte": {
+     "maintenant": "2026-11-10T11:00:00+01:00",
+     "mode": "a",
+     "passage": null,
+     "fermetureDeclaree": false,
+     "rangDansPassage": null,
+     "plafondParPassage": null,
+     "ticketF1": null,
+     "rebondNotreEnvoi": false,
+     "ticketF1Ouvert": false
+    },
+    "canal": "email",
+    "categorie": null,
+    "objet": "",
+    "messages": [
+     {
+      "texte": "Bonjour, pouvez-vous me dire où en est ma commande #20270 ? Merci",
+      "recuLe": "2026-11-10T08:00:00.000Z"
+     }
+    ],
+    "texteMasque": "",
+    "piecesJointes": 0,
+    "imagesEnLigneKo": [],
+    "exclusion": null,
+    "expediteur": {
+     "adresseBrowX": false,
+     "authentifie": true,
+     "replyToDifferent": false,
+     "nomAffichage": null
+    },
+    "fil": {
+     "etat": "NOUVEAU",
+     "messagesSortants": 0,
+     "modeleDejaEnvoye": null,
+     "messageOrigine": null,
+     "precisionVariante": null,
+     "numeroDossier": null,
+     "dossier": null,
+     "validationHumaine": false,
+     "messageHumainPosterieurAValidation": false,
+     "dossierDejaTicket": false,
+     "t6Envoye": false,
+     "reponduParBrouillon": false,
+     "envoiAmbigu": null
+    },
+    "A": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "#20270",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "pouvez-vous me dire où en est ma commande #20270"
+     ]
+    },
+    "B": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "#20270",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "pouvez-vous me dire où en est ma commande #20270"
+     ]
+    },
+    "commandes": {
+     "#20270": {
+      "numero": "#20270",
+      "etat": 40,
+      "etatsColis": [
+       40
+      ],
+      "carrierCode": "UPS_STD",
+      "colise": false,
+      "ageColisageMinJO": null,
+      "ageColisageMaxJO": null,
+      "immobileJO": 0,
+      "preuveTransporteur": null,
+      "creeeIlYaJours": null,
+      "expedieeIlYaJours": null,
+      "livreeIlYaJours": null,
+      "etatRelu": true,
+      "ecartParcelOrderLines": null,
+      "fulfillment": "FULFILLED",
+      "retourExistant": false,
+      "remboursement": false,
+      "annulee": false,
+      "articleRembourse": false,
+      "commandeIncomplete": false,
+      "articleRecuEgalLigneCommandee": false,
+      "lignes": null,
+      "casEnregistre": false,
+      "emailIdentique": true,
+      "codePostal": null,
+      "raisonSociale": null,
+      "prenom": null
+     }
+    },
+    "autresCommandes": [],
+    "numerosConnusBase": [],
+    "historiqueEnvois": [],
+    "doublons": {
+     "autresFils": 0,
+     "elu": true
+    },
+    "corroboration": false
+   },
+   "sortie": {
+    "route": "modele_brow_x",
+    "routeAujourdhui": "exception",
+    "modele": "client-colis-en-acheminement-sans-lien",
+    "codeMessage": "T184",
+    "actions": [],
+    "urgente": false,
+    "motif": "colis_en_acheminement_sans_lien",
+    "regle": "§3.1 B, T184 sans lien de suivi (décision 49, SUIVI-SANS-LIEN-1202)",
+    "prenom": null,
+    "variante": null,
+    "envoiAuPlusTot": "2026-11-10T10:00:00.000Z",
+    "diagnostic": {
+     "etape": "table",
+     "sansClassifieur": false,
+     "numerosStricts": [
+      "20270"
+     ],
+     "numeroRetenu": "#20270",
+     "numeroFaible": false,
+     "familles": [
+      "demande"
+     ],
+     "signaux": [],
+     "identiteConfirmee": true
+    }
+   }
+  },
+  {
+   "id": "r271",
+   "entree": {
+    "contexte": {
+     "maintenant": "2026-11-10T11:00:00+01:00",
+     "mode": "a",
+     "passage": null,
+     "fermetureDeclaree": false,
+     "rangDansPassage": null,
+     "plafondParPassage": null,
+     "ticketF1": null,
+     "rebondNotreEnvoi": false,
+     "ticketF1Ouvert": false
+    },
+    "canal": "email",
+    "categorie": null,
+    "objet": "",
+    "messages": [
+     {
+      "texte": "Bonjour, pouvez-vous me dire où en est ma commande #20271 ? Merci",
+      "recuLe": "2026-11-10T08:00:00.000Z"
+     }
+    ],
+    "texteMasque": "",
+    "piecesJointes": 0,
+    "imagesEnLigneKo": [],
+    "exclusion": null,
+    "expediteur": {
+     "adresseBrowX": false,
+     "authentifie": true,
+     "replyToDifferent": false,
+     "nomAffichage": null
+    },
+    "fil": {
+     "etat": "NOUVEAU",
+     "messagesSortants": 0,
+     "modeleDejaEnvoye": null,
+     "messageOrigine": null,
+     "precisionVariante": null,
+     "numeroDossier": null,
+     "dossier": null,
+     "validationHumaine": false,
+     "messageHumainPosterieurAValidation": false,
+     "dossierDejaTicket": false,
+     "t6Envoye": false,
+     "reponduParBrouillon": false,
+     "envoiAmbigu": null
+    },
+    "A": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "#20271",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "pouvez-vous me dire où en est ma commande #20271"
+     ]
+    },
+    "B": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "#20271",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "pouvez-vous me dire où en est ma commande #20271"
+     ]
+    },
+    "commandes": {
+     "#20271": {
+      "numero": "#20271",
+      "etat": 40,
+      "etatsColis": [
+       40
+      ],
+      "carrierCode": "DHL_STD",
+      "colise": false,
+      "ageColisageMinJO": null,
+      "ageColisageMaxJO": null,
+      "immobileJO": 1,
+      "preuveTransporteur": null,
+      "creeeIlYaJours": null,
+      "expedieeIlYaJours": null,
+      "livreeIlYaJours": null,
+      "etatRelu": true,
+      "colisSuivi": [
+       {
+        "numeroSuivi": "27100001",
+        "url": "https://www.dhl.com/autre-page"
+       }
+      ],
+      "ecartParcelOrderLines": null,
+      "fulfillment": "FULFILLED",
+      "retourExistant": false,
+      "remboursement": false,
+      "annulee": false,
+      "articleRembourse": false,
+      "commandeIncomplete": false,
+      "articleRecuEgalLigneCommandee": false,
+      "lignes": null,
+      "casEnregistre": false,
+      "emailIdentique": true,
+      "codePostal": null,
+      "raisonSociale": null,
+      "prenom": null
+     }
+    },
+    "autresCommandes": [],
+    "numerosConnusBase": [],
+    "historiqueEnvois": [],
+    "doublons": {
+     "autresFils": 0,
+     "elu": true
+    },
+    "corroboration": false
+   },
+   "sortie": {
+    "route": "modele_brow_x",
+    "routeAujourdhui": "exception",
+    "modele": "client-colis-en-acheminement-sans-lien",
+    "codeMessage": "T184",
+    "actions": [],
+    "urgente": false,
+    "motif": "colis_en_acheminement_sans_lien",
+    "regle": "§3.1 B, T184 sans lien de suivi (décision 49, SUIVI-SANS-LIEN-1202)",
+    "prenom": null,
+    "variante": null,
+    "envoiAuPlusTot": "2026-11-10T10:00:00.000Z",
+    "diagnostic": {
+     "etape": "table",
+     "sansClassifieur": false,
+     "numerosStricts": [
+      "20271"
+     ],
+     "numeroRetenu": "#20271",
+     "numeroFaible": false,
+     "familles": [
+      "demande"
+     ],
+     "signaux": [],
+     "identiteConfirmee": true
+    }
+   }
+  },
+  {
+   "id": "r272",
+   "entree": {
+    "contexte": {
+     "maintenant": "2026-11-10T11:00:00+01:00",
+     "mode": "a",
+     "passage": null,
+     "fermetureDeclaree": false,
+     "rangDansPassage": null,
+     "plafondParPassage": null,
+     "ticketF1": null,
+     "rebondNotreEnvoi": false,
+     "ticketF1Ouvert": false
+    },
+    "canal": "email",
+    "categorie": null,
+    "objet": "",
+    "messages": [
+     {
+      "texte": "Bonjour, quand vais-je recevoir ma commande #20272 ? Merci",
+      "recuLe": "2026-11-10T08:00:00.000Z"
+     }
+    ],
+    "texteMasque": "",
+    "piecesJointes": 0,
+    "imagesEnLigneKo": [],
+    "exclusion": null,
+    "expediteur": {
+     "adresseBrowX": false,
+     "authentifie": true,
+     "replyToDifferent": false,
+     "nomAffichage": null
+    },
+    "fil": {
+     "etat": "NOUVEAU",
+     "messagesSortants": 0,
+     "modeleDejaEnvoye": null,
+     "messageOrigine": null,
+     "precisionVariante": null,
+     "numeroDossier": null,
+     "dossier": null,
+     "validationHumaine": false,
+     "messageHumainPosterieurAValidation": false,
+     "dossierDejaTicket": false,
+     "t6Envoye": false,
+     "reponduParBrouillon": false,
+     "envoiAmbigu": null
+    },
+    "A": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "#20272",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "quand vais-je recevoir ma commande #20272"
+     ]
+    },
+    "B": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "#20272",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "quand vais-je recevoir ma commande #20272"
+     ]
+    },
+    "commandes": {
+     "#20272": {
+      "numero": "#20272",
+      "etat": 40,
+      "etatsColis": [
+       40
+      ],
+      "carrierCode": "COL_DOM",
+      "colise": false,
+      "ageColisageMinJO": null,
+      "ageColisageMaxJO": null,
+      "immobileJO": 1,
+      "preuveTransporteur": null,
+      "creeeIlYaJours": null,
+      "expedieeIlYaJours": null,
+      "livreeIlYaJours": null,
+      "etatRelu": true,
+      "ecartParcelOrderLines": null,
+      "fulfillment": "FULFILLED",
+      "retourExistant": false,
+      "remboursement": false,
+      "annulee": false,
+      "articleRembourse": false,
+      "commandeIncomplete": false,
+      "articleRecuEgalLigneCommandee": false,
+      "lignes": null,
+      "casEnregistre": false,
+      "emailIdentique": true,
+      "codePostal": null,
+      "raisonSociale": null,
+      "prenom": null
+     }
+    },
+    "autresCommandes": [],
+    "numerosConnusBase": [],
+    "historiqueEnvois": [],
+    "doublons": {
+     "autresFils": 0,
+     "elu": true
+    },
+    "corroboration": false
+   },
+   "sortie": {
+    "route": "exception",
+    "routeAujourdhui": "exception",
+    "modele": null,
+    "codeMessage": null,
+    "actions": [],
+    "urgente": false,
+    "motif": "lien_suivi_absent",
+    "regle": "§3.1 B, T11 (lien de suivi, 2026-11-15)",
+    "prenom": null,
+    "variante": null,
+    "envoiAuPlusTot": null,
+    "diagnostic": {
+     "etape": "table",
+     "sansClassifieur": false,
+     "numerosStricts": [
+      "20272"
+     ],
+     "numeroRetenu": "#20272",
+     "numeroFaible": false,
+     "familles": [
+      "demande"
+     ],
+     "signaux": [],
+     "identiteConfirmee": true
+    }
+   }
+  },
+  {
+   "id": "r273",
+   "entree": {
+    "contexte": {
+     "maintenant": "2026-11-10T11:00:00+01:00",
+     "mode": "a",
+     "passage": null,
+     "fermetureDeclaree": false,
+     "rangDansPassage": null,
+     "plafondParPassage": null,
+     "ticketF1": null,
+     "rebondNotreEnvoi": false,
+     "ticketF1Ouvert": false
+    },
+    "canal": "email",
+    "categorie": null,
+    "objet": "",
+    "messages": [
+     {
+      "texte": "Bonjour, pouvez-vous me dire où en est ma commande #20273 ? Sinon je souhaite être remboursée. Merci",
+      "recuLe": "2026-11-10T08:00:00.000Z"
+     }
+    ],
+    "texteMasque": "",
+    "piecesJointes": 0,
+    "imagesEnLigneKo": [],
+    "exclusion": null,
+    "expediteur": {
+     "adresseBrowX": false,
+     "authentifie": true,
+     "replyToDifferent": false,
+     "nomAffichage": null
+    },
+    "fil": {
+     "etat": "NOUVEAU",
+     "messagesSortants": 0,
+     "modeleDejaEnvoye": null,
+     "messageOrigine": null,
+     "precisionVariante": null,
+     "numeroDossier": null,
+     "dossier": null,
+     "validationHumaine": false,
+     "messageHumainPosterieurAValidation": false,
+     "dossierDejaTicket": false,
+     "t6Envoye": false,
+     "reponduParBrouillon": false,
+     "envoiAmbigu": null
+    },
+    "A": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "#20273",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "pouvez-vous me dire où en est ma commande #20273 ? Sinon je souhaite être remboursée"
+     ]
+    },
+    "B": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "#20273",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "pouvez-vous me dire où en est ma commande #20273 ? Sinon je souhaite être remboursée"
+     ]
+    },
+    "commandes": {
+     "#20273": {
+      "numero": "#20273",
+      "etat": 40,
+      "etatsColis": [
+       40
+      ],
+      "carrierCode": "MRE_24R",
+      "colise": false,
+      "ageColisageMinJO": null,
+      "ageColisageMaxJO": null,
+      "immobileJO": 1,
+      "preuveTransporteur": null,
+      "creeeIlYaJours": null,
+      "expedieeIlYaJours": null,
+      "livreeIlYaJours": null,
+      "etatRelu": true,
+      "ecartParcelOrderLines": null,
+      "fulfillment": "FULFILLED",
+      "retourExistant": false,
+      "remboursement": false,
+      "annulee": false,
+      "articleRembourse": false,
+      "commandeIncomplete": false,
+      "articleRecuEgalLigneCommandee": false,
+      "lignes": null,
+      "casEnregistre": false,
+      "emailIdentique": true,
+      "codePostal": null,
+      "raisonSociale": null,
+      "prenom": null
+     }
+    },
+    "autresCommandes": [],
+    "numerosConnusBase": [],
+    "historiqueEnvois": [],
+    "doublons": {
+     "autresFils": 0,
+     "elu": true
+    },
+    "corroboration": false
+   },
+   "sortie": {
+    "route": "exception",
+    "routeAujourdhui": "exception",
+    "modele": null,
+    "codeMessage": null,
+    "actions": [],
+    "urgente": false,
+    "motif": "lien_suivi_absent",
+    "regle": "§3.1 B, T11 (lien de suivi, 2026-11-15)",
+    "prenom": null,
+    "variante": null,
+    "envoiAuPlusTot": null,
+    "diagnostic": {
+     "etape": "table",
+     "sansClassifieur": false,
+     "numerosStricts": [
+      "20273"
+     ],
+     "numeroRetenu": "#20273",
+     "numeroFaible": false,
+     "familles": [
+      "demande"
+     ],
+     "signaux": [],
+     "identiteConfirmee": true
+    }
+   }
+  },
+  {
+   "id": "r274",
+   "entree": {
+    "contexte": {
+     "maintenant": "2026-11-10T11:00:00+01:00",
+     "mode": "a",
+     "passage": null,
+     "fermetureDeclaree": false,
+     "rangDansPassage": null,
+     "plafondParPassage": null,
+     "ticketF1": null,
+     "rebondNotreEnvoi": false,
+     "ticketF1Ouvert": false
+    },
+    "canal": "email",
+    "categorie": null,
+    "objet": "",
+    "messages": [
+     {
+      "texte": "Bonjour, pouvez-vous me dire où en est ma commande #20274 ? Merci",
+      "recuLe": "2026-11-10T08:00:00.000Z"
+     }
+    ],
+    "texteMasque": "",
+    "piecesJointes": 0,
+    "imagesEnLigneKo": [],
+    "exclusion": null,
+    "expediteur": {
+     "adresseBrowX": false,
+     "authentifie": true,
+     "replyToDifferent": false,
+     "nomAffichage": null
+    },
+    "fil": {
+     "etat": "NOUVEAU",
+     "messagesSortants": 0,
+     "modeleDejaEnvoye": null,
+     "messageOrigine": null,
+     "precisionVariante": null,
+     "numeroDossier": null,
+     "dossier": null,
+     "validationHumaine": false,
+     "messageHumainPosterieurAValidation": false,
+     "dossierDejaTicket": false,
+     "t6Envoye": false,
+     "reponduParBrouillon": false,
+     "envoiAmbigu": null
+    },
+    "A": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "#20274",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "pouvez-vous me dire où en est ma commande #20274"
+     ]
+    },
+    "B": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "#20274",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "pouvez-vous me dire où en est ma commande #20274"
+     ]
+    },
+    "commandes": {
+     "#20274": {
+      "numero": "#20274",
+      "etat": 40,
+      "etatsColis": [
+       40
+      ],
+      "carrierCode": "DHL_STD",
+      "colise": false,
+      "ageColisageMinJO": null,
+      "ageColisageMaxJO": null,
+      "immobileJO": null,
+      "preuveTransporteur": null,
+      "creeeIlYaJours": null,
+      "expedieeIlYaJours": null,
+      "livreeIlYaJours": null,
+      "etatRelu": true,
+      "colisSuivi": [
+       {
+        "numeroSuivi": "27400001",
+        "url": "https://www.dhl.com/fr-fr/home/tracking.html?tracking-id=27400001"
+       }
+      ],
+      "ecartParcelOrderLines": null,
+      "fulfillment": "FULFILLED",
+      "retourExistant": false,
+      "remboursement": false,
+      "annulee": false,
+      "articleRembourse": false,
+      "commandeIncomplete": false,
+      "articleRecuEgalLigneCommandee": false,
+      "lignes": null,
+      "casEnregistre": false,
+      "emailIdentique": true,
+      "codePostal": null,
+      "raisonSociale": null,
+      "prenom": null
+     }
+    },
+    "autresCommandes": [],
+    "numerosConnusBase": [],
+    "historiqueEnvois": [],
+    "doublons": {
+     "autresFils": 0,
+     "elu": true
+    },
+    "corroboration": false
+   },
+   "sortie": {
+    "route": "modele_brow_x",
+    "routeAujourdhui": "exception",
+    "modele": "client-colis-pris-en-charge",
+    "codeMessage": "T187",
+    "actions": [],
+    "urgente": false,
+    "motif": "colis_pris_en_charge_sans_mouvement",
+    "regle": "§3.1 suivi 40/55/60, T187 sans historique de mouvement (décision 49, SUIVI-SANS-LIEN-1202)",
+    "prenom": null,
+    "variante": null,
+    "envoiAuPlusTot": "2026-11-10T10:00:00.000Z",
+    "diagnostic": {
+     "etape": "table",
+     "sansClassifieur": false,
+     "numerosStricts": [
+      "20274"
+     ],
+     "numeroRetenu": "#20274",
+     "numeroFaible": false,
+     "familles": [
+      "demande"
+     ],
+     "signaux": [],
+     "identiteConfirmee": true
+    }
+   }
+  },
+  {
+   "id": "r275",
+   "entree": {
+    "contexte": {
+     "maintenant": "2026-11-10T11:00:00+01:00",
+     "mode": "a",
+     "passage": null,
+     "fermetureDeclaree": false,
+     "rangDansPassage": null,
+     "plafondParPassage": null,
+     "ticketF1": null,
+     "rebondNotreEnvoi": false,
+     "ticketF1Ouvert": false
+    },
+    "canal": "email",
+    "categorie": null,
+    "objet": "",
+    "messages": [
+     {
+      "texte": "Bonjour, pouvez-vous me dire où en est ma commande #20275 ? Merci",
+      "recuLe": "2026-11-10T08:00:00.000Z"
+     }
+    ],
+    "texteMasque": "",
+    "piecesJointes": 0,
+    "imagesEnLigneKo": [],
+    "exclusion": null,
+    "expediteur": {
+     "adresseBrowX": false,
+     "authentifie": true,
+     "replyToDifferent": false,
+     "nomAffichage": null
+    },
+    "fil": {
+     "etat": "NOUVEAU",
+     "messagesSortants": 0,
+     "modeleDejaEnvoye": null,
+     "messageOrigine": null,
+     "precisionVariante": null,
+     "numeroDossier": null,
+     "dossier": null,
+     "validationHumaine": false,
+     "messageHumainPosterieurAValidation": false,
+     "dossierDejaTicket": false,
+     "t6Envoye": false,
+     "reponduParBrouillon": false,
+     "envoiAmbigu": null
+    },
+    "A": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "#20275",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "pouvez-vous me dire où en est ma commande #20275"
+     ]
+    },
+    "B": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "#20275",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "pouvez-vous me dire où en est ma commande #20275"
+     ]
+    },
+    "commandes": {
+     "#20275": {
+      "numero": "#20275",
+      "etat": 55,
+      "etatsColis": [
+       55
+      ],
+      "carrierCode": "MRE_24R",
+      "colise": false,
+      "ageColisageMinJO": null,
+      "ageColisageMaxJO": null,
+      "immobileJO": 3,
+      "preuveTransporteur": false,
+      "creeeIlYaJours": null,
+      "expedieeIlYaJours": null,
+      "livreeIlYaJours": null,
+      "etatRelu": true,
+      "ecartParcelOrderLines": null,
+      "fulfillment": "FULFILLED",
+      "retourExistant": false,
+      "remboursement": false,
+      "annulee": false,
+      "articleRembourse": false,
+      "commandeIncomplete": false,
+      "articleRecuEgalLigneCommandee": false,
+      "lignes": null,
+      "casEnregistre": false,
+      "emailIdentique": true,
+      "codePostal": null,
+      "raisonSociale": null,
+      "prenom": null
+     }
+    },
+    "autresCommandes": [],
+    "numerosConnusBase": [],
+    "historiqueEnvois": [],
+    "doublons": {
+     "autresFils": 0,
+     "elu": true
+    },
+    "corroboration": false
+   },
+   "sortie": {
+    "route": "modele_brow_x",
+    "routeAujourdhui": "exception",
+    "modele": "client-colis-pris-en-charge",
+    "codeMessage": "T187",
+    "actions": [],
+    "urgente": false,
+    "motif": "colis_pris_en_charge_sans_mouvement",
+    "regle": "§3.1 suivi 40/55/60, T187 sans historique de mouvement (décision 49, SUIVI-SANS-LIEN-1202)",
+    "prenom": null,
+    "variante": null,
+    "envoiAuPlusTot": "2026-11-10T10:00:00.000Z",
+    "diagnostic": {
+     "etape": "table",
+     "sansClassifieur": false,
+     "numerosStricts": [
+      "20275"
+     ],
+     "numeroRetenu": "#20275",
+     "numeroFaible": false,
+     "familles": [
+      "demande"
+     ],
+     "signaux": [],
+     "identiteConfirmee": true
+    }
+   }
+  },
+  {
+   "id": "r276",
+   "entree": {
+    "contexte": {
+     "maintenant": "2026-11-10T11:00:00+01:00",
+     "mode": "a",
+     "passage": null,
+     "fermetureDeclaree": false,
+     "rangDansPassage": null,
+     "plafondParPassage": null,
+     "ticketF1": null,
+     "rebondNotreEnvoi": false,
+     "ticketF1Ouvert": false
+    },
+    "canal": "email",
+    "categorie": null,
+    "objet": "",
+    "messages": [
+     {
+      "texte": "Bonjour, pouvez-vous me dire où en est ma commande #20276 ? Merci",
+      "recuLe": "2026-11-10T08:00:00.000Z"
+     }
+    ],
+    "texteMasque": "",
+    "piecesJointes": 0,
+    "imagesEnLigneKo": [],
+    "exclusion": null,
+    "expediteur": {
+     "adresseBrowX": false,
+     "authentifie": true,
+     "replyToDifferent": false,
+     "nomAffichage": null
+    },
+    "fil": {
+     "etat": "NOUVEAU",
+     "messagesSortants": 0,
+     "modeleDejaEnvoye": null,
+     "messageOrigine": null,
+     "precisionVariante": null,
+     "numeroDossier": null,
+     "dossier": null,
+     "validationHumaine": false,
+     "messageHumainPosterieurAValidation": false,
+     "dossierDejaTicket": false,
+     "t6Envoye": false,
+     "reponduParBrouillon": false,
+     "envoiAmbigu": null
+    },
+    "A": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "#20276",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "pouvez-vous me dire où en est ma commande #20276"
+     ]
+    },
+    "B": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "#20276",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "pouvez-vous me dire où en est ma commande #20276"
+     ]
+    },
+    "commandes": {
+     "#20276": {
+      "numero": "#20276",
+      "etat": 60,
+      "etatsColis": [
+       60
+      ],
+      "carrierCode": "UPS_STD",
+      "colise": false,
+      "ageColisageMinJO": null,
+      "ageColisageMaxJO": null,
+      "immobileJO": 2,
+      "preuveTransporteur": null,
+      "creeeIlYaJours": null,
+      "expedieeIlYaJours": null,
+      "livreeIlYaJours": null,
+      "etatRelu": true,
+      "colisSuivi": [
+       {
+        "numeroSuivi": "1Z276000001",
+        "url": "https://wwwapps.ups.com/WebTracking/track?track=yes&trackNums=1Z276000001"
+       }
+      ],
+      "ecartParcelOrderLines": null,
+      "fulfillment": "FULFILLED",
+      "retourExistant": false,
+      "remboursement": false,
+      "annulee": false,
+      "articleRembourse": false,
+      "commandeIncomplete": false,
+      "articleRecuEgalLigneCommandee": false,
+      "lignes": null,
+      "casEnregistre": false,
+      "emailIdentique": true,
+      "codePostal": null,
+      "raisonSociale": null,
+      "prenom": null
+     }
+    },
+    "autresCommandes": [],
+    "numerosConnusBase": [],
+    "historiqueEnvois": [],
+    "doublons": {
+     "autresFils": 0,
+     "elu": true
+    },
+    "corroboration": false
+   },
+   "sortie": {
+    "route": "modele_brow_x",
+    "routeAujourdhui": "exception",
+    "modele": "client-colis-pris-en-charge",
+    "codeMessage": "T187",
+    "actions": [],
+    "urgente": false,
+    "motif": "colis_pris_en_charge_sans_mouvement",
+    "regle": "§3.1 suivi 40/55/60, T187 sans historique de mouvement (décision 49, SUIVI-SANS-LIEN-1202)",
+    "prenom": null,
+    "variante": null,
+    "envoiAuPlusTot": "2026-11-10T10:00:00.000Z",
+    "diagnostic": {
+     "etape": "table",
+     "sansClassifieur": false,
+     "numerosStricts": [
+      "20276"
+     ],
+     "numeroRetenu": "#20276",
+     "numeroFaible": false,
+     "familles": [
+      "demande"
+     ],
+     "signaux": [],
+     "identiteConfirmee": true
+    }
+   }
+  },
+  {
+   "id": "r277",
+   "entree": {
+    "contexte": {
+     "maintenant": "2026-11-10T11:00:00+01:00",
+     "mode": "a",
+     "passage": null,
+     "fermetureDeclaree": false,
+     "rangDansPassage": null,
+     "plafondParPassage": null,
+     "ticketF1": null,
+     "rebondNotreEnvoi": false,
+     "ticketF1Ouvert": false
+    },
+    "canal": "email",
+    "categorie": null,
+    "objet": "",
+    "messages": [
+     {
+      "texte": "Bonjour, pouvez-vous me dire où en est ma commande #20277 ? Merci",
+      "recuLe": "2026-11-10T08:00:00.000Z"
+     }
+    ],
+    "texteMasque": "",
+    "piecesJointes": 0,
+    "imagesEnLigneKo": [],
+    "exclusion": null,
+    "expediteur": {
+     "adresseBrowX": false,
+     "authentifie": true,
+     "replyToDifferent": false,
+     "nomAffichage": null
+    },
+    "fil": {
+     "etat": "NOUVEAU",
+     "messagesSortants": 0,
+     "modeleDejaEnvoye": null,
+     "messageOrigine": null,
+     "precisionVariante": null,
+     "numeroDossier": null,
+     "dossier": null,
+     "validationHumaine": false,
+     "messageHumainPosterieurAValidation": false,
+     "dossierDejaTicket": false,
+     "t6Envoye": false,
+     "reponduParBrouillon": false,
+     "envoiAmbigu": null
+    },
+    "A": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "#20277",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "pouvez-vous me dire où en est ma commande #20277"
+     ]
+    },
+    "B": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "#20277",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "pouvez-vous me dire où en est ma commande #20277"
+     ]
+    },
+    "commandes": {
+     "#20277": {
+      "numero": "#20277",
+      "etat": 40,
+      "etatsColis": [
+       40
+      ],
+      "carrierCode": "CHR_STD",
+      "colise": false,
+      "ageColisageMinJO": null,
+      "ageColisageMaxJO": null,
+      "immobileJO": 3,
+      "preuveTransporteur": null,
+      "creeeIlYaJours": null,
+      "expedieeIlYaJours": null,
+      "livreeIlYaJours": null,
+      "etatRelu": true,
+      "colisSuivi": [
+       {
+        "numeroSuivi": "27700001",
+        "url": "https://www.chronopost.fr/tracking-no-cms/suivi-page?listeNumerosLT=27700001"
+       }
+      ],
+      "ecartParcelOrderLines": null,
+      "fulfillment": "FULFILLED",
+      "retourExistant": false,
+      "remboursement": false,
+      "annulee": false,
+      "articleRembourse": false,
+      "commandeIncomplete": false,
+      "articleRecuEgalLigneCommandee": false,
+      "lignes": null,
+      "casEnregistre": false,
+      "emailIdentique": true,
+      "codePostal": null,
+      "raisonSociale": null,
+      "prenom": null
+     }
+    },
+    "autresCommandes": [],
+    "numerosConnusBase": [],
+    "historiqueEnvois": [],
+    "doublons": {
+     "autresFils": 0,
+     "elu": true
+    },
+    "corroboration": false
+   },
+   "sortie": {
+    "route": "flux_1_C",
+    "routeAujourdhui": "flux_1_C",
+    "modele": "client-reclamation-en-cours",
+    "codeMessage": "T2",
+    "actions": [
+     "F1"
+    ],
+    "urgente": false,
+    "motif": "colis_immobile_reclamation",
+    "regle": "§3.1 ligne C, F1 puis T2",
+    "prenom": null,
+    "variante": null,
+    "envoiAuPlusTot": "2026-11-10T10:00:00.000Z",
+    "diagnostic": {
+     "etape": "table",
+     "sansClassifieur": false,
+     "numerosStricts": [
+      "20277"
+     ],
+     "numeroRetenu": "#20277",
+     "numeroFaible": false,
+     "familles": [
+      "demande"
+     ],
+     "signaux": [],
+     "identiteConfirmee": true
+    }
+   }
+  },
+  {
+   "id": "r278",
+   "entree": {
+    "contexte": {
+     "maintenant": "2026-11-10T11:00:00+01:00",
+     "mode": "a",
+     "passage": null,
+     "fermetureDeclaree": false,
+     "rangDansPassage": null,
+     "plafondParPassage": null,
+     "ticketF1": null,
+     "rebondNotreEnvoi": false,
+     "ticketF1Ouvert": false
+    },
+    "canal": "email",
+    "categorie": null,
+    "objet": "",
+    "messages": [
+     {
+      "texte": "Bonjour, pouvez-vous me dire où en est ma commande #20278 ? Merci",
+      "recuLe": "2026-11-10T08:00:00.000Z"
+     }
+    ],
+    "texteMasque": "",
+    "piecesJointes": 0,
+    "imagesEnLigneKo": [],
+    "exclusion": null,
+    "expediteur": {
+     "adresseBrowX": false,
+     "authentifie": true,
+     "replyToDifferent": false,
+     "nomAffichage": null
+    },
+    "fil": {
+     "etat": "NOUVEAU",
+     "messagesSortants": 0,
+     "modeleDejaEnvoye": null,
+     "messageOrigine": null,
+     "precisionVariante": null,
+     "numeroDossier": null,
+     "dossier": null,
+     "validationHumaine": false,
+     "messageHumainPosterieurAValidation": false,
+     "dossierDejaTicket": false,
+     "t6Envoye": false,
+     "reponduParBrouillon": false,
+     "envoiAmbigu": null
+    },
+    "A": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "#20278",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "pouvez-vous me dire où en est ma commande #20278"
+     ]
+    },
+    "B": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "#20278",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "pouvez-vous me dire où en est ma commande #20278"
+     ]
+    },
+    "commandes": {
+     "#20278": {
+      "numero": "#20278",
+      "etat": 55,
+      "etatsColis": [
+       55
+      ],
+      "carrierCode": "CHR_STD",
+      "colise": false,
+      "ageColisageMinJO": null,
+      "ageColisageMaxJO": null,
+      "immobileJO": 3,
+      "preuveTransporteur": true,
+      "creeeIlYaJours": null,
+      "expedieeIlYaJours": null,
+      "livreeIlYaJours": null,
+      "etatRelu": true,
+      "ecartParcelOrderLines": null,
+      "fulfillment": "FULFILLED",
+      "retourExistant": false,
+      "remboursement": false,
+      "annulee": false,
+      "articleRembourse": false,
+      "commandeIncomplete": false,
+      "articleRecuEgalLigneCommandee": false,
+      "lignes": null,
+      "casEnregistre": false,
+      "emailIdentique": true,
+      "codePostal": null,
+      "raisonSociale": null,
+      "prenom": null
+     }
+    },
+    "autresCommandes": [],
+    "numerosConnusBase": [],
+    "historiqueEnvois": [],
+    "doublons": {
+     "autresFils": 0,
+     "elu": true
+    },
+    "corroboration": false
+   },
+   "sortie": {
+    "route": "flux_1_C",
+    "routeAujourdhui": "flux_1_C",
+    "modele": "client-reclamation-en-cours",
+    "codeMessage": "T2",
+    "actions": [
+     "F1"
+    ],
+    "urgente": false,
+    "motif": "colis_immobile_reclamation",
+    "regle": "§3.1 ligne C, F1 puis T2",
+    "prenom": null,
+    "variante": null,
+    "envoiAuPlusTot": "2026-11-10T10:00:00.000Z",
+    "diagnostic": {
+     "etape": "table",
+     "sansClassifieur": false,
+     "numerosStricts": [
+      "20278"
+     ],
+     "numeroRetenu": "#20278",
+     "numeroFaible": false,
+     "familles": [
+      "demande"
+     ],
+     "signaux": [],
+     "identiteConfirmee": true
+    }
+   }
+  },
+  {
+   "id": "r279",
+   "entree": {
+    "contexte": {
+     "maintenant": "2026-11-10T11:00:00+01:00",
+     "mode": "a",
+     "passage": null,
+     "fermetureDeclaree": false,
+     "rangDansPassage": null,
+     "plafondParPassage": null,
+     "ticketF1": null,
+     "rebondNotreEnvoi": false,
+     "ticketF1Ouvert": false
+    },
+    "canal": "email",
+    "categorie": null,
+    "objet": "",
+    "messages": [
+     {
+      "texte": "Bonjour, pouvez-vous me dire où en est ma commande #20279 ? Merci",
+      "recuLe": "2026-11-10T08:00:00.000Z"
+     }
+    ],
+    "texteMasque": "",
+    "piecesJointes": 0,
+    "imagesEnLigneKo": [],
+    "exclusion": null,
+    "expediteur": {
+     "adresseBrowX": false,
+     "authentifie": true,
+     "replyToDifferent": false,
+     "nomAffichage": null
+    },
+    "fil": {
+     "etat": "NOUVEAU",
+     "messagesSortants": 0,
+     "modeleDejaEnvoye": null,
+     "messageOrigine": null,
+     "precisionVariante": null,
+     "numeroDossier": null,
+     "dossier": null,
+     "validationHumaine": false,
+     "messageHumainPosterieurAValidation": false,
+     "dossierDejaTicket": false,
+     "t6Envoye": false,
+     "reponduParBrouillon": false,
+     "envoiAmbigu": null
+    },
+    "A": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "#20279",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "pouvez-vous me dire où en est ma commande #20279"
+     ]
+    },
+    "B": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "#20279",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "pouvez-vous me dire où en est ma commande #20279"
+     ]
+    },
+    "commandes": {
+     "#20279": {
+      "numero": "#20279",
+      "etat": 60,
+      "etatsColis": [
+       60
+      ],
+      "carrierCode": "CPR_72A",
+      "colise": false,
+      "ageColisageMinJO": null,
+      "ageColisageMaxJO": null,
+      "immobileJO": 3,
+      "preuveTransporteur": null,
+      "creeeIlYaJours": null,
+      "expedieeIlYaJours": null,
+      "livreeIlYaJours": null,
+      "etatRelu": true,
+      "colisSuivi": [
+       {
+        "numeroSuivi": "AB1234567279",
+        "url": "https://colisprive.com/moncolis/pages/detailColis.aspx?numColis=AB1234567279"
+       }
+      ],
+      "suiviTransporteur": {
+       "source": "colis_prive",
+       "etape": "en_transit",
+       "dernierEvenementLe": "2026-11-05",
+       "livreLe": null
+      },
+      "ecartParcelOrderLines": null,
+      "fulfillment": "FULFILLED",
+      "retourExistant": false,
+      "remboursement": false,
+      "annulee": false,
+      "articleRembourse": false,
+      "commandeIncomplete": false,
+      "articleRecuEgalLigneCommandee": false,
+      "lignes": null,
+      "casEnregistre": false,
+      "emailIdentique": true,
+      "codePostal": null,
+      "raisonSociale": null,
+      "prenom": null
+     }
+    },
+    "autresCommandes": [],
+    "numerosConnusBase": [],
+    "historiqueEnvois": [],
+    "doublons": {
+     "autresFils": 0,
+     "elu": true
+    },
+    "corroboration": false
+   },
+   "sortie": {
+    "route": "flux_1_C",
+    "routeAujourdhui": "exception",
+    "modele": "client-reclamation-en-cours",
+    "codeMessage": "T2",
+    "actions": [
+     "F1"
+    ],
+    "urgente": false,
+    "motif": "colis_immobile_suivi_lu",
+    "regle": "§3.1 ligne C, F1 puis T2, immobilité lue chez le transporteur (SUIVI-COLIS-RECLAMATION)",
+    "prenom": null,
+    "variante": null,
+    "envoiAuPlusTot": "2026-11-10T10:00:00.000Z",
+    "diagnostic": {
+     "etape": "table",
+     "sansClassifieur": false,
+     "numerosStricts": [
+      "20279"
+     ],
+     "numeroRetenu": "#20279",
+     "numeroFaible": false,
+     "familles": [
+      "demande"
+     ],
+     "signaux": [],
+     "identiteConfirmee": true
+    }
+   }
+  },
+  {
+   "id": "r280",
+   "entree": {
+    "contexte": {
+     "maintenant": "2026-11-10T11:00:00+01:00",
+     "mode": "a",
+     "passage": null,
+     "fermetureDeclaree": false,
+     "rangDansPassage": null,
+     "plafondParPassage": null,
+     "ticketF1": null,
+     "rebondNotreEnvoi": false,
+     "ticketF1Ouvert": false
+    },
+    "canal": "email",
+    "categorie": null,
+    "objet": "",
+    "messages": [
+     {
+      "texte": "Bonjour, pouvez-vous me dire où en est ma commande #20280 ? Merci",
+      "recuLe": "2026-11-10T08:00:00.000Z"
+     }
+    ],
+    "texteMasque": "",
+    "piecesJointes": 0,
+    "imagesEnLigneKo": [],
+    "exclusion": null,
+    "expediteur": {
+     "adresseBrowX": false,
+     "authentifie": true,
+     "replyToDifferent": false,
+     "nomAffichage": null
+    },
+    "fil": {
+     "etat": "NOUVEAU",
+     "messagesSortants": 0,
+     "modeleDejaEnvoye": null,
+     "messageOrigine": null,
+     "precisionVariante": null,
+     "numeroDossier": null,
+     "dossier": null,
+     "validationHumaine": false,
+     "messageHumainPosterieurAValidation": false,
+     "dossierDejaTicket": false,
+     "t6Envoye": false,
+     "reponduParBrouillon": false,
+     "envoiAmbigu": null
+    },
+    "A": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "#20280",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "pouvez-vous me dire où en est ma commande #20280"
+     ]
+    },
+    "B": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "#20280",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "pouvez-vous me dire où en est ma commande #20280"
+     ]
+    },
+    "commandes": {
+     "#20280": {
+      "numero": "#20280",
+      "etat": 55,
+      "etatsColis": [
+       55
+      ],
+      "carrierCode": "CPR_72A",
+      "colise": false,
+      "ageColisageMinJO": null,
+      "ageColisageMaxJO": null,
+      "immobileJO": null,
+      "preuveTransporteur": null,
+      "creeeIlYaJours": null,
+      "expedieeIlYaJours": null,
+      "livreeIlYaJours": null,
+      "etatRelu": true,
+      "colisSuivi": [
+       {
+        "numeroSuivi": "AB1234567280",
+        "url": "https://colisprive.com/moncolis/pages/detailColis.aspx?numColis=AB1234567280"
+       }
+      ],
+      "suiviTransporteur": {
+       "source": "colis_prive",
+       "etape": "preparation",
+       "dernierEvenementLe": "2026-11-09",
+       "livreLe": null
+      },
+      "ecartParcelOrderLines": null,
+      "fulfillment": "FULFILLED",
+      "retourExistant": false,
+      "remboursement": false,
+      "annulee": false,
+      "articleRembourse": false,
+      "commandeIncomplete": false,
+      "articleRecuEgalLigneCommandee": false,
+      "lignes": null,
+      "casEnregistre": false,
+      "emailIdentique": true,
+      "codePostal": null,
+      "raisonSociale": null,
+      "prenom": null
+     }
+    },
+    "autresCommandes": [],
+    "numerosConnusBase": [],
+    "historiqueEnvois": [],
+    "doublons": {
+     "autresFils": 0,
+     "elu": true
+    },
+    "corroboration": false
+   },
+   "sortie": {
+    "route": "exception",
+    "routeAujourdhui": "exception",
+    "modele": null,
+    "codeMessage": null,
+    "actions": [],
+    "urgente": false,
+    "motif": "historique_insuffisant",
+    "regle": "§3.1 suivi 40/55/60",
+    "prenom": null,
+    "variante": null,
+    "envoiAuPlusTot": null,
+    "diagnostic": {
+     "etape": "table",
+     "sansClassifieur": false,
+     "numerosStricts": [
+      "20280"
+     ],
+     "numeroRetenu": "#20280",
+     "numeroFaible": false,
+     "familles": [
+      "demande"
+     ],
+     "signaux": [],
+     "identiteConfirmee": true
+    }
+   }
+  },
+  {
+   "id": "r281",
+   "entree": {
+    "contexte": {
+     "maintenant": "2026-11-10T11:00:00+01:00",
+     "mode": "a",
+     "passage": null,
+     "fermetureDeclaree": false,
+     "rangDansPassage": null,
+     "plafondParPassage": null,
+     "ticketF1": null,
+     "rebondNotreEnvoi": false,
+     "ticketF1Ouvert": false
+    },
+    "canal": "email",
+    "categorie": null,
+    "objet": "",
+    "messages": [
+     {
+      "texte": "Bonjour, pouvez-vous me dire où en est ma commande #20281 ? Merci",
+      "recuLe": "2026-11-10T08:00:00.000Z"
+     }
+    ],
+    "texteMasque": "",
+    "piecesJointes": 0,
+    "imagesEnLigneKo": [],
+    "exclusion": null,
+    "expediteur": {
+     "adresseBrowX": false,
+     "authentifie": true,
+     "replyToDifferent": false,
+     "nomAffichage": null
+    },
+    "fil": {
+     "etat": "NOUVEAU",
+     "messagesSortants": 0,
+     "modeleDejaEnvoye": null,
+     "messageOrigine": null,
+     "precisionVariante": null,
+     "numeroDossier": null,
+     "dossier": null,
+     "validationHumaine": false,
+     "messageHumainPosterieurAValidation": false,
+     "dossierDejaTicket": false,
+     "t6Envoye": false,
+     "reponduParBrouillon": false,
+     "envoiAmbigu": null
+    },
+    "A": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "#20281",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "pouvez-vous me dire où en est ma commande #20281"
+     ]
+    },
+    "B": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "#20281",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "pouvez-vous me dire où en est ma commande #20281"
+     ]
+    },
+    "commandes": {
+     "#20281": {
+      "numero": "#20281",
+      "etat": 60,
+      "etatsColis": [
+       60,
+       70
+      ],
+      "carrierCode": "MRE_24R",
+      "colise": false,
+      "ageColisageMinJO": null,
+      "ageColisageMaxJO": null,
+      "immobileJO": null,
+      "preuveTransporteur": null,
+      "creeeIlYaJours": null,
+      "expedieeIlYaJours": null,
+      "livreeIlYaJours": null,
+      "etatRelu": true,
+      "colisSuivi": [
+       {
+        "numeroSuivi": "28100001",
+        "url": "https://www.mondialrelay.com/suivi-de-colis?numeroExpedition=28100001"
+       }
+      ],
+      "ecartParcelOrderLines": null,
+      "fulfillment": "FULFILLED",
+      "retourExistant": false,
+      "remboursement": false,
+      "annulee": false,
+      "articleRembourse": false,
+      "commandeIncomplete": false,
+      "articleRecuEgalLigneCommandee": false,
+      "lignes": null,
+      "casEnregistre": false,
+      "emailIdentique": true,
+      "codePostal": null,
+      "raisonSociale": null,
+      "prenom": null
+     }
+    },
+    "autresCommandes": [],
+    "numerosConnusBase": [],
+    "historiqueEnvois": [],
+    "doublons": {
+     "autresFils": 0,
+     "elu": true
+    },
+    "corroboration": false
+   },
+   "sortie": {
+    "route": "exception",
+    "routeAujourdhui": "exception",
+    "modele": null,
+    "codeMessage": null,
+    "actions": [],
+    "urgente": false,
+    "motif": "historique_insuffisant",
+    "regle": "§3.1 suivi 40/55/60",
+    "prenom": null,
+    "variante": null,
+    "envoiAuPlusTot": null,
+    "diagnostic": {
+     "etape": "table",
+     "sansClassifieur": false,
+     "numerosStricts": [
+      "20281"
+     ],
+     "numeroRetenu": "#20281",
+     "numeroFaible": false,
+     "familles": [
+      "demande"
+     ],
+     "signaux": [],
+     "identiteConfirmee": true
+    }
+   }
+  },
+  {
+   "id": "r282",
+   "entree": {
+    "contexte": {
+     "maintenant": "2026-11-10T11:00:00+01:00",
+     "mode": "a",
+     "passage": null,
+     "fermetureDeclaree": false,
+     "rangDansPassage": null,
+     "plafondParPassage": null,
+     "ticketF1": null,
+     "rebondNotreEnvoi": false,
+     "ticketF1Ouvert": false
+    },
+    "canal": "email",
+    "categorie": null,
+    "objet": "",
+    "messages": [
+     {
+      "texte": "Bonjour, pouvez-vous me dire où en est ma commande #20282 ? Sinon je souhaite être remboursée. Merci",
+      "recuLe": "2026-11-10T08:00:00.000Z"
+     }
+    ],
+    "texteMasque": "",
+    "piecesJointes": 0,
+    "imagesEnLigneKo": [],
+    "exclusion": null,
+    "expediteur": {
+     "adresseBrowX": false,
+     "authentifie": true,
+     "replyToDifferent": false,
+     "nomAffichage": null
+    },
+    "fil": {
+     "etat": "NOUVEAU",
+     "messagesSortants": 0,
+     "modeleDejaEnvoye": null,
+     "messageOrigine": null,
+     "precisionVariante": null,
+     "numeroDossier": null,
+     "dossier": null,
+     "validationHumaine": false,
+     "messageHumainPosterieurAValidation": false,
+     "dossierDejaTicket": false,
+     "t6Envoye": false,
+     "reponduParBrouillon": false,
+     "envoiAmbigu": null
+    },
+    "A": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "#20282",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "pouvez-vous me dire où en est ma commande #20282 ? Sinon je souhaite être remboursée"
+     ]
+    },
+    "B": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "#20282",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "pouvez-vous me dire où en est ma commande #20282 ? Sinon je souhaite être remboursée"
+     ]
+    },
+    "commandes": {
+     "#20282": {
+      "numero": "#20282",
+      "etat": 40,
+      "etatsColis": [
+       40
+      ],
+      "carrierCode": "UPS_STD",
+      "colise": false,
+      "ageColisageMinJO": null,
+      "ageColisageMaxJO": null,
+      "immobileJO": null,
+      "preuveTransporteur": null,
+      "creeeIlYaJours": null,
+      "expedieeIlYaJours": null,
+      "livreeIlYaJours": null,
+      "etatRelu": true,
+      "colisSuivi": [
+       {
+        "numeroSuivi": "1Z282000001",
+        "url": "https://wwwapps.ups.com/WebTracking/track?track=yes&trackNums=1Z282000001"
+       }
+      ],
+      "ecartParcelOrderLines": null,
+      "fulfillment": "FULFILLED",
+      "retourExistant": false,
+      "remboursement": false,
+      "annulee": false,
+      "articleRembourse": false,
+      "commandeIncomplete": false,
+      "articleRecuEgalLigneCommandee": false,
+      "lignes": null,
+      "casEnregistre": false,
+      "emailIdentique": true,
+      "codePostal": null,
+      "raisonSociale": null,
+      "prenom": null
+     }
+    },
+    "autresCommandes": [],
+    "numerosConnusBase": [],
+    "historiqueEnvois": [],
+    "doublons": {
+     "autresFils": 0,
+     "elu": true
+    },
+    "corroboration": false
+   },
+   "sortie": {
+    "route": "exception",
+    "routeAujourdhui": "exception",
+    "modele": null,
+    "codeMessage": null,
+    "actions": [],
+    "urgente": false,
+    "motif": "historique_insuffisant",
+    "regle": "§3.1 suivi 40/55/60",
+    "prenom": null,
+    "variante": null,
+    "envoiAuPlusTot": null,
+    "diagnostic": {
+     "etape": "table",
+     "sansClassifieur": false,
+     "numerosStricts": [
+      "20282"
+     ],
+     "numeroRetenu": "#20282",
+     "numeroFaible": false,
+     "familles": [
+      "demande"
+     ],
+     "signaux": [],
+     "identiteConfirmee": true
+    }
+   }
+  },
+  {
+   "id": "r283",
+   "entree": {
+    "contexte": {
+     "maintenant": "2026-11-10T11:00:00+01:00",
+     "mode": "a",
+     "passage": null,
+     "fermetureDeclaree": false,
+     "rangDansPassage": null,
+     "plafondParPassage": null,
+     "ticketF1": null,
+     "rebondNotreEnvoi": false,
+     "ticketF1Ouvert": false
+    },
+    "canal": "email",
+    "categorie": null,
+    "objet": "",
+    "messages": [
+     {
+      "texte": "Bonjour, quand vais-je recevoir ma commande #20283 ? Merci",
+      "recuLe": "2026-11-10T08:00:00.000Z"
+     }
+    ],
+    "texteMasque": "",
+    "piecesJointes": 0,
+    "imagesEnLigneKo": [],
+    "exclusion": null,
+    "expediteur": {
+     "adresseBrowX": false,
+     "authentifie": true,
+     "replyToDifferent": false,
+     "nomAffichage": null
+    },
+    "fil": {
+     "etat": "NOUVEAU",
+     "messagesSortants": 0,
+     "modeleDejaEnvoye": null,
+     "messageOrigine": null,
+     "precisionVariante": null,
+     "numeroDossier": null,
+     "dossier": null,
+     "validationHumaine": false,
+     "messageHumainPosterieurAValidation": false,
+     "dossierDejaTicket": false,
+     "t6Envoye": false,
+     "reponduParBrouillon": false,
+     "envoiAmbigu": null
+    },
+    "A": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "#20283",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "quand vais-je recevoir ma commande #20283"
+     ]
+    },
+    "B": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "#20283",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "quand vais-je recevoir ma commande #20283"
+     ]
+    },
+    "commandes": {
+     "#20283": {
+      "numero": "#20283",
+      "etat": 40,
+      "etatsColis": [
+       40
+      ],
+      "carrierCode": "DHL_STD",
+      "colise": false,
+      "ageColisageMinJO": null,
+      "ageColisageMaxJO": null,
+      "immobileJO": null,
+      "preuveTransporteur": null,
+      "creeeIlYaJours": null,
+      "expedieeIlYaJours": null,
+      "livreeIlYaJours": null,
+      "etatRelu": true,
+      "colisSuivi": [
+       {
+        "numeroSuivi": "28300001",
+        "url": "https://www.dhl.com/fr-fr/home/tracking.html?tracking-id=28300001"
+       }
+      ],
+      "ecartParcelOrderLines": null,
+      "fulfillment": "FULFILLED",
+      "retourExistant": false,
+      "remboursement": false,
+      "annulee": false,
+      "articleRembourse": false,
+      "commandeIncomplete": false,
+      "articleRecuEgalLigneCommandee": false,
+      "lignes": null,
+      "casEnregistre": false,
+      "emailIdentique": true,
+      "codePostal": null,
+      "raisonSociale": null,
+      "prenom": null
+     }
+    },
+    "autresCommandes": [],
+    "numerosConnusBase": [],
+    "historiqueEnvois": [],
+    "doublons": {
+     "autresFils": 0,
+     "elu": true
+    },
+    "corroboration": false
+   },
+   "sortie": {
+    "route": "exception",
+    "routeAujourdhui": "exception",
+    "modele": null,
+    "codeMessage": null,
+    "actions": [],
+    "urgente": false,
+    "motif": "historique_insuffisant",
+    "regle": "§3.1 suivi 40/55/60",
+    "prenom": null,
+    "variante": null,
+    "envoiAuPlusTot": null,
+    "diagnostic": {
+     "etape": "table",
+     "sansClassifieur": false,
+     "numerosStricts": [
+      "20283"
+     ],
+     "numeroRetenu": "#20283",
+     "numeroFaible": false,
+     "familles": [
+      "demande"
+     ],
+     "signaux": [],
+     "identiteConfirmee": true
+    }
+   }
+  },
+  {
+   "id": "r284",
+   "entree": {
+    "contexte": {
+     "maintenant": "2026-11-10T11:00:00+01:00",
+     "mode": "a",
+     "passage": null,
+     "fermetureDeclaree": false,
+     "rangDansPassage": null,
+     "plafondParPassage": null,
+     "ticketF1": null,
+     "rebondNotreEnvoi": false,
+     "ticketF1Ouvert": false
+    },
+    "canal": "email",
+    "categorie": null,
+    "objet": "",
+    "messages": [
+     {
+      "texte": "Bonjour, pouvez-vous me dire où en est ma commande #20284 ? Merci",
+      "recuLe": "2026-11-10T08:00:00.000Z"
+     }
+    ],
+    "texteMasque": "",
+    "piecesJointes": 0,
+    "imagesEnLigneKo": [],
+    "exclusion": null,
+    "expediteur": {
+     "adresseBrowX": false,
+     "authentifie": true,
+     "replyToDifferent": false,
+     "nomAffichage": null
+    },
+    "fil": {
+     "etat": "NOUVEAU",
+     "messagesSortants": 0,
+     "modeleDejaEnvoye": null,
+     "messageOrigine": null,
+     "precisionVariante": null,
+     "numeroDossier": null,
+     "dossier": null,
+     "validationHumaine": false,
+     "messageHumainPosterieurAValidation": false,
+     "dossierDejaTicket": false,
+     "t6Envoye": false,
+     "reponduParBrouillon": false,
+     "envoiAmbigu": null
+    },
+    "A": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "#20284",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "pouvez-vous me dire où en est ma commande #20284"
+     ]
+    },
+    "B": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "#20284",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "pouvez-vous me dire où en est ma commande #20284"
+     ]
+    },
+    "commandes": {
+     "#20284": {
+      "numero": "#20284",
+      "etat": 6,
+      "etatsColis": [
+       6
+      ],
+      "carrierCode": "CHR_STD",
+      "colise": false,
+      "ageColisageMinJO": null,
+      "ageColisageMaxJO": null,
+      "immobileJO": null,
+      "preuveTransporteur": null,
+      "creeeIlYaJours": null,
+      "expedieeIlYaJours": null,
+      "livreeIlYaJours": null,
+      "etatRelu": true,
+      "ecartParcelOrderLines": null,
+      "fulfillment": "UNFULFILLED",
+      "retourExistant": false,
+      "remboursement": false,
+      "annulee": true,
+      "articleRembourse": false,
+      "commandeIncomplete": false,
+      "articleRecuEgalLigneCommandee": false,
+      "lignes": null,
+      "casEnregistre": false,
+      "emailIdentique": true,
+      "codePostal": null,
+      "raisonSociale": null,
+      "prenom": null
+     }
+    },
+    "autresCommandes": [],
+    "numerosConnusBase": [],
+    "historiqueEnvois": [],
+    "doublons": {
+     "autresFils": 0,
+     "elu": true
+    },
+    "corroboration": false
+   },
+   "sortie": {
+    "route": "exception",
+    "routeAujourdhui": "exception",
+    "modele": null,
+    "codeMessage": null,
+    "actions": [],
+    "urgente": false,
+    "motif": "commande_annulee",
+    "regle": "§3.1",
+    "prenom": null,
+    "variante": null,
+    "envoiAuPlusTot": null,
+    "diagnostic": {
+     "etape": "donnees",
+     "sansClassifieur": false,
+     "numerosStricts": [
+      "20284"
+     ],
+     "numeroRetenu": "#20284",
+     "numeroFaible": false,
+     "familles": [
+      "demande"
+     ],
+     "signaux": [],
+     "identiteConfirmee": null
+    }
+   }
+  },
+  {
+   "id": "r285",
+   "entree": {
+    "contexte": {
+     "maintenant": "2026-11-10T11:00:00+01:00",
+     "mode": "a",
+     "passage": null,
+     "fermetureDeclaree": false,
+     "rangDansPassage": null,
+     "plafondParPassage": null,
+     "ticketF1": null,
+     "rebondNotreEnvoi": false,
+     "ticketF1Ouvert": false
+    },
+    "canal": "email",
+    "categorie": null,
+    "objet": "",
+    "messages": [
+     {
+      "texte": "Bonjour, pouvez-vous me dire où en est ma commande #20285 ? Merci",
+      "recuLe": "2026-11-10T08:00:00.000Z"
+     }
+    ],
+    "texteMasque": "",
+    "piecesJointes": 0,
+    "imagesEnLigneKo": [],
+    "exclusion": null,
+    "expediteur": {
+     "adresseBrowX": false,
+     "authentifie": true,
+     "replyToDifferent": false,
+     "nomAffichage": null
+    },
+    "fil": {
+     "etat": "NOUVEAU",
+     "messagesSortants": 0,
+     "modeleDejaEnvoye": null,
+     "messageOrigine": null,
+     "precisionVariante": null,
+     "numeroDossier": null,
+     "dossier": null,
+     "validationHumaine": false,
+     "messageHumainPosterieurAValidation": false,
+     "dossierDejaTicket": false,
+     "t6Envoye": false,
+     "reponduParBrouillon": false,
+     "envoiAmbigu": null
+    },
+    "A": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "#20285",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "pouvez-vous me dire où en est ma commande #20285"
+     ]
+    },
+    "B": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "#20285",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "pouvez-vous me dire où en est ma commande #20285"
+     ]
+    },
+    "commandes": {
+     "#20285": {
+      "numero": "#20285",
+      "etat": 80,
+      "etatsColis": [
+       80
+      ],
+      "carrierCode": "COL_DOM",
+      "colise": false,
+      "ageColisageMinJO": null,
+      "ageColisageMaxJO": null,
+      "immobileJO": null,
+      "preuveTransporteur": null,
+      "creeeIlYaJours": null,
+      "expedieeIlYaJours": null,
+      "livreeIlYaJours": null,
+      "etatRelu": true,
+      "ecartParcelOrderLines": null,
+      "fulfillment": "FULFILLED",
+      "retourExistant": false,
+      "remboursement": false,
+      "annulee": false,
+      "articleRembourse": false,
+      "commandeIncomplete": false,
+      "articleRecuEgalLigneCommandee": false,
+      "lignes": null,
+      "casEnregistre": false,
+      "emailIdentique": true,
+      "codePostal": null,
+      "raisonSociale": null,
+      "prenom": null
+     }
+    },
+    "autresCommandes": [],
+    "numerosConnusBase": [],
+    "historiqueEnvois": [],
+    "doublons": {
+     "autresFils": 0,
+     "elu": true
+    },
+    "corroboration": false
+   },
+   "sortie": {
+    "route": "exception",
+    "routeAujourdhui": "exception",
+    "modele": null,
+    "codeMessage": null,
+    "actions": [],
+    "urgente": false,
+    "motif": "state_code_inconnu",
+    "regle": "C15",
+    "prenom": null,
+    "variante": null,
+    "envoiAuPlusTot": null,
+    "diagnostic": {
+     "etape": "donnees",
+     "sansClassifieur": false,
+     "numerosStricts": [
+      "20285"
+     ],
+     "numeroRetenu": "#20285",
+     "numeroFaible": false,
+     "familles": [
+      "demande"
+     ],
+     "signaux": [],
+     "identiteConfirmee": null
+    }
+   }
+  },
+  {
+   "id": "r286",
+   "entree": {
+    "contexte": {
+     "maintenant": "2026-11-10T11:00:00+01:00",
+     "mode": "a",
+     "passage": null,
+     "fermetureDeclaree": false,
+     "rangDansPassage": null,
+     "plafondParPassage": null,
+     "ticketF1": null,
+     "rebondNotreEnvoi": false,
+     "ticketF1Ouvert": false
+    },
+    "canal": "email",
+    "categorie": null,
+    "objet": "",
+    "messages": [
+     {
+      "texte": "Bonjour, pouvez-vous me dire où en est ma commande #20286 ? Merci",
+      "recuLe": "2026-11-10T08:00:00.000Z"
+     }
+    ],
+    "texteMasque": "",
+    "piecesJointes": 0,
+    "imagesEnLigneKo": [],
+    "exclusion": null,
+    "expediteur": {
+     "adresseBrowX": false,
+     "authentifie": true,
+     "replyToDifferent": false,
+     "nomAffichage": null
+    },
+    "fil": {
+     "etat": "NOUVEAU",
+     "messagesSortants": 0,
+     "modeleDejaEnvoye": null,
+     "messageOrigine": null,
+     "precisionVariante": null,
+     "numeroDossier": null,
+     "dossier": null,
+     "validationHumaine": false,
+     "messageHumainPosterieurAValidation": false,
+     "dossierDejaTicket": false,
+     "t6Envoye": false,
+     "reponduParBrouillon": false,
+     "envoiAmbigu": null
+    },
+    "A": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "#20286",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "pouvez-vous me dire où en est ma commande #20286"
+     ]
+    },
+    "B": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "#20286",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "pouvez-vous me dire où en est ma commande #20286"
+     ]
+    },
+    "commandes": {
+     "#20286": {
+      "numero": "#20286",
+      "etat": 55,
+      "etatsColis": [
+       55
+      ],
+      "carrierCode": "UPS_STD",
+      "colise": false,
+      "ageColisageMinJO": null,
+      "ageColisageMaxJO": null,
+      "immobileJO": 1,
+      "preuveTransporteur": null,
+      "creeeIlYaJours": null,
+      "expedieeIlYaJours": null,
+      "livreeIlYaJours": null,
+      "etatRelu": false,
+      "ecartParcelOrderLines": null,
+      "fulfillment": "FULFILLED",
+      "retourExistant": false,
+      "remboursement": false,
+      "annulee": false,
+      "articleRembourse": false,
+      "commandeIncomplete": false,
+      "articleRecuEgalLigneCommandee": false,
+      "lignes": null,
+      "casEnregistre": false,
+      "emailIdentique": true,
+      "codePostal": null,
+      "raisonSociale": null,
+      "prenom": null
+     }
+    },
+    "autresCommandes": [],
+    "numerosConnusBase": [],
+    "historiqueEnvois": [],
+    "doublons": {
+     "autresFils": 0,
+     "elu": true
+    },
+    "corroboration": false
+   },
+   "sortie": {
+    "route": "exception",
+    "routeAujourdhui": "exception",
+    "modele": null,
+    "codeMessage": null,
+    "actions": [],
+    "urgente": false,
+    "motif": "etat_non_relu",
+    "regle": "R14 a",
+    "prenom": null,
+    "variante": null,
+    "envoiAuPlusTot": null,
+    "diagnostic": {
+     "etape": "donnees",
+     "sansClassifieur": false,
+     "numerosStricts": [
+      "20286"
+     ],
+     "numeroRetenu": "#20286",
      "numeroFaible": false,
      "familles": [
       "demande"

@@ -34,7 +34,9 @@ describe('A : immobilité lue chez le transporteur (décision 27)', () => {
     assert.equal(r.routeAujourdhui, 'exception');
   });
   it('borne : 2 JO exactement en route n\'est pas immobile (preuve absente) ; 3 JO l\'est', () => {
-    assert.equal(sortie('r245', suivi('en_transit', '2026-11-06')).motif, 'preuve_transporteur_absente');
+    // SUIVI-SANS-LIEN-1202 : plus d'exception, T187 (pris en charge, ni avancement ni date) ; la ligne C ne s'ouvre toujours pas sans sa preuve (aucune action).
+    const deux = sortie('r245', suivi('en_transit', '2026-11-06'));
+    assert.deepEqual([deux.motif, deux.codeMessage, deux.actions], ['colis_pris_en_charge_sans_mouvement', 'T187', []]);
     assert.equal(sortie('r245', suivi('en_transit', '2026-11-05')).motif, 'colis_immobile_suivi_lu');
     assert.equal(sortie('r245', suivi('en_livraison', '2026-11-05')).motif, 'colis_immobile_suivi_lu');
     assert.equal(sortie('r245', suivi('pris_en_charge', '2026-11-05')).motif, 'colis_immobile_suivi_lu');
@@ -46,7 +48,7 @@ describe('A : immobilité lue chez le transporteur (décision 27)', () => {
   it('tentative échouée : l\'équipe avec son motif ; livré, point relais ou date illisible : rien de nouveau', () => {
     assert.equal(cle(sortie('r248')), 'exception/-/suivi_tentative_echouee');
     for (const etape of ['livre', 'point_relais']) assert.equal(sortie('r245', suivi(etape, '2026-11-01', '2026-11-01')).motif, 'preuve_transporteur_absente', etape);
-    assert.equal(sortie('r245', suivi('en_transit', 'pas une date')).motif, 'preuve_transporteur_absente');
+    assert.equal(sortie('r245', suivi('en_transit', 'pas une date')).motif, 'colis_pris_en_charge_sans_mouvement'); // SUIVI-SANS-LIEN-1202 : T187, jamais la ligne C
   });
   it('preuve Futurlog déjà donnée : la ligne C ordinaire, pas le motif du suivi lu', () => {
     const r = sortie('r245', { preuveTransporteur: true });

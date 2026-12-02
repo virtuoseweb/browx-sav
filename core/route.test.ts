@@ -426,10 +426,10 @@ export const ECARTS_CONNUS_BASE: { id: string; raison: string; section: string }
 export const ECARTS_CONNUS = ECARTS_CONNUS_BASE;
 const idsEcarts = new Set(ECARTS_CONNUS.map((x) => x.id));
 
-describe('routeur : 261 scénarios, chemin réel (fixtures -> entrée typée -> router)', () => {
+describe('routeur : 286 scénarios, chemin réel (fixtures -> entrée typée -> router)', () => {
   it('chaque scénario a une annotation A/B et inversement', () => {
-    assert.equal(scenarios.length, 261); // r258 à r261 : DECISION-49 (suivi de colis, tous transporteurs, sans fait de suivi lu) ; r251 modifié (décision 48, Mondial Relay) ; r255 à r257 : ARTICLE-MANQUANT-SANS-NUMERO-1202 (décision 47, article manquant sans n° : T183 ; r211 modifié : T9 devenu T183) ; r245 à r254 : COLIS-BLOQUE-RUPTURE-1202 (immobilité lue chez le transporteur, livré non reçu départagé par le suivi lu, rupture de stock lue) ; r241 à r244 : MODELES-MANQUANTS-1202 (décision 32, plainte de livraison avec montants, suivi d'abord ; T180 à T182, décisions 28 à 30) ; r224 à r231 : PRO-PARTENARIAT-1202 (décision 38 : professionnels, débutante, distribution, partenariat porteur) ; r223 : LIVRAISON-MONTANT-1201 (montants de la commande et de la livraison choisie, aucun paiement contesté) ; r211 à r222 : NUMERO-ABSENT-QUESTION-1201 (n° demandé pour une erreur de préparation ou un défaut) ; r207 à r210 : FACTURE-1201 (n° de TVA, T170) ; r204 à r206 : REMB-AUTO-1201 (annulez et remboursez) et FUSION-PASSAGES-1201 (garde du message entier), 2026-12-01 ; r188 et r189 : passages ;  r199 à r203 : SANTE-1201 (2026-12-01, santé par les fiches validées, route du jour inchangée) ; r185 et r186 : 2026-12-01 (signal colis sans contenu, T4) ; r187 à r189 : 2026-12-01 soir (menace levée, fusion, paire nommée par le classifieur) ; r190 à r198 : NEGO-1201 (2026-12-01, négociation commerciale)
-    assert.equal(annotations.length, 261);
+    assert.equal(scenarios.length, 286); // r262 à r286 : SUIVI-SANS-LIEN-1202 (complément de la décision 49 : T184 à T187 ; r089, r101, r104, r105, r223, r247 et r260 modifiés) ; r258 à r261 : DECISION-49 (suivi de colis, tous transporteurs, sans fait de suivi lu) ; r251 modifié (décision 48, Mondial Relay) ; r255 à r257 : ARTICLE-MANQUANT-SANS-NUMERO-1202 (décision 47, article manquant sans n° : T183 ; r211 modifié : T9 devenu T183) ; r245 à r254 : COLIS-BLOQUE-RUPTURE-1202 (immobilité lue chez le transporteur, livré non reçu départagé par le suivi lu, rupture de stock lue) ; r241 à r244 : MODELES-MANQUANTS-1202 (décision 32, plainte de livraison avec montants, suivi d'abord ; T180 à T182, décisions 28 à 30) ; r224 à r231 : PRO-PARTENARIAT-1202 (décision 38 : professionnels, débutante, distribution, partenariat porteur) ; r223 : LIVRAISON-MONTANT-1201 (montants de la commande et de la livraison choisie, aucun paiement contesté) ; r211 à r222 : NUMERO-ABSENT-QUESTION-1201 (n° demandé pour une erreur de préparation ou un défaut) ; r207 à r210 : FACTURE-1201 (n° de TVA, T170) ; r204 à r206 : REMB-AUTO-1201 (annulez et remboursez) et FUSION-PASSAGES-1201 (garde du message entier), 2026-12-01 ; r188 et r189 : passages ;  r199 à r203 : SANTE-1201 (2026-12-01, santé par les fiches validées, route du jour inchangée) ; r185 et r186 : 2026-12-01 (signal colis sans contenu, T4) ; r187 à r189 : 2026-12-01 soir (menace levée, fusion, paire nommée par le classifieur) ; r190 à r198 : NEGO-1201 (2026-12-01, négociation commerciale)
+    assert.equal(annotations.length, 286);
     assert.deepEqual(scenarios.map((s) => s.id), annotations.map((a) => a.id));
   });
 
@@ -1742,9 +1742,10 @@ describe('point 9 : T9 dès que le service n\'est pas sûr (§4 point 7)', () =>
   }
   it('LIVRAISON-MONTANT-1201 (r223) : plainte de livraison qui cite les montants de la commande et de la livraison choisie : signalement « plainte », accusé T140, jamais T143 « contrôle du paiement »', () => {
     const s = router(entreeDe('r223').entree);
-    // MODELES-MANQUANTS-1202 (décision 32) : le montant ne détourne plus le dossier, les vérifications de suivi passent d'abord ; sans lien de suivi, l'équipe.
-    assert.deepEqual([s.route, s.routeAujourdhui, s.motif, s.codeMessage, s.diagnostic.signalement, s.diagnostic.plainteLivraisonOmbre], ['exception', 'exception', 'lien_suivi_absent', null, 'plainte', true]);
-    assert.equal(accuseSeulOmbre(s, entreeDe('r223').entree, null), 'T140', 'accusé seul de l\'ombre choisi hors du routeur, depuis le signalement lu');
+    // MODELES-MANQUANTS-1202 (décision 32) : le montant ne détourne plus le dossier, les vérifications de suivi passent d'abord ; sans lien de suivi, l'équipe d'abord
+    // (lien_suivi_absent), depuis SUIVI-SANS-LIEN-1202 T185 en ombre seule (T12 sans lien), accusé de plainte T140 fusionné comme pour r241.
+    assert.deepEqual([s.route, s.routeAujourdhui, s.motif, s.codeMessage, s.diagnostic.signalement, s.diagnostic.plainteLivraisonOmbre], ['modele_brow_x', 'exception', 'colis_au_point_relais_sans_lien', 'T185', 'plainte', true]);
+    assert.deepEqual(traiterSignalement(s, entreeDe('r223').entree).diagnostic.fusion?.codes, ['T140', 'T185'], 'accusé de plainte fusionné à la réponse sans lien');
     // Un mot de paiement contesté rend le montant : l'accusé de paiement reste dû.
     const e = entreeDe('r223').entree;
     e.messages = e.messages.map((m) => ({ ...m, texte: `${m.texte} Vous m'avez aussi prélevé deux fois.` }));

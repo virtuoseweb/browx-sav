@@ -78,6 +78,14 @@ const envoi = (s: Sortie, code: 'T10' | 'T11' | 'T12'): void => {
   assert.equal(s.routeAujourdhui, 'modele_brow_x');
   assert.deepEqual(s.actions, []);
 };
+// SUIVI-SANS-LIEN-1202 : T184, T185 et T187 sont en ombre seule (MODELES_OMBRE_SEULE) : route idéale = le modèle, route du jour = l'exception, aucune action.
+const ombre = (s: Sortie, code: 'T184' | 'T185' | 'T187'): void => {
+  assert.equal(s.route, 'modele_brow_x', `${s.motif} ${s.regle}`);
+  assert.equal(s.codeMessage, code);
+  assert.equal(s.modele, MODELES[code]);
+  assert.equal(s.routeAujourdhui, 'exception');
+  assert.deepEqual(s.actions, []);
+};
 
 // T10 : commande lue complète (commandeIncomplete: false) et créée il y a au plus un jour ouvré. Décor : en production, commandeLue
 // pose commandeIncomplete à true quand GetOrderErrors n'est pas lu ou contient le n° (R10a, jobs/entree.ts) ; jobs/entree.test.ts prouve les deux cas.
@@ -186,16 +194,16 @@ describe('T11 : colis en acheminement (ligne B)', () => {
     for (const immobileJO of [0, 1]) envoi(decider({ etat: 40, immobileJO }), 'T11');
   });
 
-  it('bornes : 2 reste une exception (mouvement_recent_cas_b), 3 est la ligne C inchangée', () => {
-    exception(decider({ etat: 40, immobileJO: 2 }), 'mouvement_recent_cas_b');
+  it('bornes : 2 n\'est ni récent ni immobile : T187 (SUIVI-SANS-LIEN-1202, plus l\'exception mouvement_recent_cas_b), 3 est la ligne C inchangée', () => {
+    ombre(decider({ etat: 40, immobileJO: 2 }), 'T187');
     const c = decider({ etat: 40, immobileJO: 3 });
     assert.equal(c.route, 'flux_1_C');
     assert.equal(c.codeMessage, 'T2');
     assert.deepEqual(c.actions, ['F1']);
   });
 
-  it('40 sans ShippingDate lisible : historique insuffisant', () => {
-    exception(decider({ etat: 40, immobileJO: null }), 'historique_insuffisant');
+  it('40 sans ShippingDate lisible : T187 (SUIVI-SANS-LIEN-1202, plus l\'exception historique_insuffisant)', () => {
+    ombre(decider({ etat: 40, immobileJO: null }), 'T187');
   });
 
   it('55 et 60 : mouvement récent seulement avec un changement d\'état daté par nos passages', () => {
@@ -203,28 +211,37 @@ describe('T11 : colis en acheminement (ligne B)', () => {
       envoi(decider({ etat, etatsColis: [etat], immobileJO: 0, changementEtatDate: true }), 'T11');
       envoi(decider({ etat, etatsColis: [etat], immobileJO: 1, changementEtatDate: true }), 'T11');
       // première vue (borne basse) : ce n'est pas un mouvement daté
-      exception(decider({ etat, etatsColis: [etat], immobileJO: 1, changementEtatDate: false }), 'mouvement_recent_cas_b');
-      exception(decider({ etat, etatsColis: [etat], immobileJO: 1, changementEtatDate: undefined }), 'mouvement_recent_cas_b');
+      // SUIVI-SANS-LIEN-1202 : plus d'exception, T187 (pris en charge, ni avancement ni date) ; la ligne C, elle, exige toujours sa preuve.
+      ombre(decider({ etat, etatsColis: [etat], immobileJO: 1, changementEtatDate: false }), 'T187');
+      ombre(decider({ etat, etatsColis: [etat], immobileJO: 1, changementEtatDate: undefined }), 'T187');
       // sans historique du tout
-      exception(decider({ etat, etatsColis: [etat], immobileJO: null, changementEtatDate: false }), 'historique_insuffisant');
-      // au-delà de N : ligne C inchangée (preuve du transporteur exigée, R14 b)
-      exception(decider({ etat, etatsColis: [etat], immobileJO: 3, changementEtatDate: true }), 'preuve_transporteur_absente');
+      ombre(decider({ etat, etatsColis: [etat], immobileJO: null, changementEtatDate: false }), 'T187');
+      // au-delà de N : pas de ligne C sans preuve du transporteur (R14 b) ; T187 (jamais « le colis avance »), aucune action
+      const sansPreuve = decider({ etat, etatsColis: [etat], immobileJO: 3, changementEtatDate: true });
+      ombre(sansPreuve, 'T187');
+      assert.deepEqual(sansPreuve.actions, []);
     }
   });
 
-  it('lien de suivi absent : exception nommée, jamais T11', () => {
-    exception(decider({ colisSuivi: undefined }), 'lien_suivi_absent');
-    exception(decider({ colisSuivi: [] }), 'lien_suivi_absent');
-    exception(decider({ colisSuivi: [{ numeroSuivi: 'SUIVI0001', url: null }] }), 'lien_suivi_absent');
+  it('lien de suivi absent : jamais T11, T184 (T11 sans lien, SUIVI-SANS-LIEN-1202) ; avec une demande d\'argent, l\'exception nommée d\'avant', () => {
+    for (const colisSuivi of [undefined, [], [{ numeroSuivi: 'SUIVI0001', url: null }]]) {
+      const s = decider({ colisSuivi });
+      ombre(s, 'T184');
+      assert.equal(s.motif, 'colis_en_acheminement_sans_lien');
+      assert.equal(s.routeAujourdhui, 'exception');
+    }
+    exception(decider({ colisSuivi: undefined }, { texte: 'Bonjour, où en est ma commande #15432 ? Sinon je souhaite être remboursée. Camille' }), 'lien_suivi_absent');
   });
 
   it('lien hors liste, sans le n° de suivi, ou deux colis à liens différents : non conforme', () => {
-    exception(decider({ colisSuivi: [{ numeroSuivi: 'SUIVI0001', url: 'https://suivi.example/SUIVI0001' }] }), 'lien_suivi_non_conforme');
-    exception(decider({ colisSuivi: [{ numeroSuivi: 'SUIVI0001', url: 'https://www.dhl.com/autre' }] }), 'lien_suivi_non_conforme');
-    exception(decider({
+    // SUIVI-SANS-LIEN-1202 : T184 (jamais le lien refusé dans le texte) ; l'exception nommée d'avant sous une demande d'argent.
+    ombre(decider({ colisSuivi: [{ numeroSuivi: 'SUIVI0001', url: 'https://suivi.example/SUIVI0001' }] }), 'T184');
+    ombre(decider({ colisSuivi: [{ numeroSuivi: 'SUIVI0001', url: 'https://www.dhl.com/autre' }] }), 'T184');
+    ombre(decider({
       etatsColis: [40, 40],
       colisSuivi: [{ numeroSuivi: 'S1', url: 'https://www.dhl.com/S1' }, { numeroSuivi: 'S2', url: 'https://www.dhl.com/S2' }],
-    }), 'lien_suivi_non_conforme');
+    }), 'T184');
+    exception(decider({ colisSuivi: [{ numeroSuivi: 'SUIVI0001', url: 'https://suivi.example/SUIVI0001' }] }, { texte: 'Bonjour, où en est ma commande #15432 ? Sinon je souhaite être remboursée. Camille' }), 'lien_suivi_non_conforme');
   });
 
   it('deux colis au même lien : T11', () => {
@@ -357,16 +374,17 @@ describe('T12 : colis au point relais (état 70)', () => {
     for (const etat of [1, 25, 40, 55, 90]) exception(decider({ etat, etatsColis: [etat], immobileJO: 1 }, o), 'intention_point_relais_sans_flux');
   });
 
-  it('point_relais à 70 : toute autre issue garde le motif d\'avant, sauf le lien (motif nommé)', () => {
+  it('point_relais à 70 : toute autre issue garde le motif d\'avant, sauf le lien (T185 sans lien, SUIVI-SANS-LIEN-1202)', () => {
     const o = { intention: 'point_relais' as const, texte: 'Bonjour, mon colis #15432 est-il arrivé au point relais ? Merci.', passage: 'est-il arrivé au point relais' };
     exception(decider({ ...C70, remboursement: true }, o), 'intention_point_relais_sans_flux');
     exception(decider({ ...C70, emailIdentique: false }, { ...o, corroboration: false }), 'intention_point_relais_sans_flux');
-    exception(decider({ ...C70, colisSuivi: [] }, o), 'lien_suivi_absent');
+    ombre(decider({ ...C70, colisSuivi: [] }, o), 'T185');
   });
 
-  it('lien absent ou non conforme, colis mélangés, identité : exceptions nommées', () => {
-    exception(decider({ ...C70, colisSuivi: undefined }), 'lien_suivi_absent');
-    exception(decider({ ...C70, colisSuivi: [{ numeroSuivi: 'SUIVI0001', url: 'https://www.dhl.com/xxx' }] }), 'lien_suivi_non_conforme');
+  it('lien absent ou non conforme : T185 ; colis mélangés, identité : exceptions nommées', () => {
+    ombre(decider({ ...C70, colisSuivi: undefined }), 'T185');
+    ombre(decider({ ...C70, colisSuivi: [{ numeroSuivi: 'SUIVI0001', url: 'https://www.dhl.com/xxx' }] }), 'T185');
+    exception(decider({ ...C70, colisSuivi: undefined }, { texte: 'Bonjour, où en est ma commande #15432 ? Sinon je souhaite être remboursée. Camille' }), 'lien_suivi_absent');
     exception(decider({ ...C70, etatsColis: [70, 55], colisSuivi: [{ numeroSuivi: 'SUIVI0001', url: LIEN }, { numeroSuivi: 'SUIVI0001', url: LIEN }] }), 'etats_colis_non_homogenes');
     exception(decider({ ...C70, emailIdentique: false }), 'identite_non_confirmee');
     exception(decider({ ...C70, emailIdentique: false }, { corroboration: true }), 'identite_non_confirmee');

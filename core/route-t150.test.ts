@@ -117,9 +117,13 @@ describe('T150 : commande indiquée livrée, lien de suivi pour vérifier (SUIVI
     avant(decider({ emailIdentique: false }, { corroboration: true }));
   });
 
-  it('lien absent ou non conforme : exception d\'avant', () => {
-    avant(decider({ colisSuivi: [] }));
-    avant(decider({ colisSuivi: [{ numeroSuivi: 'SUIVI0001', url: 'https://suivi.exemple.test/SUIVI0001' }] }));
+  it('lien absent ou non conforme : T186 (T150 sans lien, SUIVI-SANS-LIEN-1202, ombre seule) ; une autre condition qui manque garde l\'exception d\'avant', () => {
+    for (const colisSuivi of [[], [{ numeroSuivi: 'SUIVI0001', url: 'https://suivi.exemple.test/SUIVI0001' }]]) {
+      const s = decider({ colisSuivi });
+      assert.deepEqual([s.route, s.codeMessage, s.modele, s.motif, s.routeAujourdhui, s.actions], ['modele_brow_x', 'T186', 'client-colis-indique-livre-sans-lien', 'colis_indique_livre_sans_lien', 'exception', []]);
+    }
+    avant(decider({ colisSuivi: [], remboursement: true }));
+    avant(decider({ colisSuivi: [], emailIdentique: false }, { corroboration: true }));
   });
 
   it('remboursement, retour ou article remboursé : exception d\'avant', () => {
@@ -179,7 +183,7 @@ describe('T150 : catalogue, rendu et relecture à l\'envoi', () => {
     assert.equal(MODELES.T150, 'client-colis-indique-livre');
     assert.equal(NATURE_APRES_T9.T150, 'reponse');
     assert.equal(FLUX_DU_CODE.T150, 'flux_1');
-    assert.deepEqual(MODELES_OMBRE_SEULE, ['T150', 'T160', 'T161', 'T162', 'T163', 'T164', 'T165', 'T170', 'T180', 'T181', 'T182', 'T183', 'T38']); // ARTICLE-MANQUANT-SANS-NUMERO-1202 : T183 ; COLIS-BLOQUE-RUPTURE-1202 : T38 ; MODELES-MANQUANTS-1202 (2026-12-02) : T180 à T182 ; NEGO-1201 (2026-12-01) : T160 à T165, ombre seule aussi ; FACTURE-1201 : T170
+    assert.deepEqual(MODELES_OMBRE_SEULE, ['T150', 'T160', 'T161', 'T162', 'T163', 'T164', 'T165', 'T170', 'T180', 'T181', 'T182', 'T183', 'T184', 'T185', 'T186', 'T187', 'T38']); // SUIVI-SANS-LIEN-1202 : T184 à T187 ; ARTICLE-MANQUANT-SANS-NUMERO-1202 : T183 ; COLIS-BLOQUE-RUPTURE-1202 : T38 ; MODELES-MANQUANTS-1202 (2026-12-02) : T180 à T182 ; NEGO-1201 (2026-12-01) : T160 à T165, ombre seule aussi ; FACTURE-1201 : T170
   });
 
   it('le gabarit se rend sans date, sans délai, sans chiffre hors n° et lien', () => {

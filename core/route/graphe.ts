@@ -558,6 +558,8 @@ export const GRAPHE: readonly Etape[] = [
       { id: 'suivi-t12-lien-absent', condition: 'Point relais : lien de suivi absent', sorties: [x('lien_suivi_absent', '§3.1 suivi 70, T12 (lien de suivi, 2026-11-15)')], gardeFou: 'liste_fermee', branche: 'suivi_colis' },
       { id: 'suivi-t12-lien', condition: 'Point relais : lien de suivi non conforme', sorties: [x('lien_suivi_non_conforme', '§3.1 suivi 70, T12 (lien de suivi, 2026-11-15)')], gardeFou: 'liste_fermee', branche: 'suivi_colis' },
       { id: 'suivi-t12', condition: 'Point relais : T12', sorties: [envoi('modele_brow_x', 'T12', 'colis_au_point_relais', '§3.1 suivi 70, T12 (2026-11-15)')], branche: 'suivi_colis' },
+      // SUIVI-SANS-LIEN-1202 (décision 49, 2026-12-02) : sans lien de suivi conforme, les variantes sans lien de T12, T150 et T11 ; T187 sans historique (ombre seule).
+      { id: 'suivi-t185', condition: 'Point relais, sans lien de suivi conforme : T185 (ombre seule)', sorties: [envoi('modele_brow_x', 'T185', 'colis_au_point_relais_sans_lien', '§3.1 suivi 70, T185 sans lien de suivi (décision 49, SUIVI-SANS-LIEN-1202)')], branche: 'suivi_colis' },
       // MODELES-MANQUANTS-1202 (décision 29, 2026-12-02) : retour Futurlog annoncé et non-retrait écrit, premier message : T181 (ombre seule).
       { id: 'suivi-non-retire', condition: 'Non retiré, retour Futurlog annoncé : T181 (ombre seule)', sorties: [envoi('modele_brow_x', 'T181', 'colis_non_retire_revenu', '§3.1 suivi, T181 (décision 29, MODELES-MANQUANTS-1202)')], branche: 'suivi_colis' },
       // SUIVI-COLIS-1202 (décision 27, 2026-12-02) : état lu chez le transporteur (Shopify UPS, page Colis Privé), aux sorties « état non relu » et
@@ -569,6 +571,7 @@ export const GRAPHE: readonly Etape[] = [
       { id: 'suivi-lu-t11', condition: 'Suivi lu : colis en route : T11 (ombre seule)', sorties: [envoi('modele_brow_x', 'T11', 'colis_en_route_lu', '§3.1 suivi, T11 état lu chez le transporteur (SUIVI-COLIS-1202)')], branche: 'suivi_colis' },
       { id: 'suivi-90', condition: 'Suivi, livrée, une condition de T150 manque', sorties: [x('suivi_90_ambigu', '§3.1 suivi 90')], branche: 'suivi_colis' },
       { id: 'suivi-t150', condition: 'Suivi, livrée : colis à 90, identité, lien, sans non-réception : T150', sorties: [envoi('modele_brow_x', 'T150', 'colis_indique_livre', '§3.1 suivi 90, T150 (SUIVI-LIVRE-1126)')], branche: 'suivi_colis' },
+      { id: 'suivi-t186', condition: 'Suivi, livrée, sans lien conforme, T150 sinon : T186 (ombre seule)', sorties: [envoi('modele_brow_x', 'T186', 'colis_indique_livre_sans_lien', '§3.1 suivi 90, T186 sans lien de suivi (décision 49, SUIVI-SANS-LIEN-1202)')], branche: 'suivi_colis' },
       { id: 'suivi-traitee', condition: 'Suivi, retour ou remboursement existant', sorties: [x('commande_deja_traitee', '§3.1 règle générale')], gardeFou: 'doublon', branche: 'suivi_colis' },
       { id: 'suivi-30-non-colise', condition: 'Suivi, état 30 non colisé', sorties: [x('trente_non_colise_sans_ligne', '§3.1 règle générale')], branche: 'suivi_colis' },
       { id: 'suivi-incoherent', condition: 'Colisé mais Shopify expédiée', sorties: [x('etat_incoherent_futurlog_shopify', '§3.1 colisé, C9')], branche: 'suivi_colis' },
@@ -583,6 +586,8 @@ export const GRAPHE: readonly Etape[] = [
       { id: 'suivi-t11-lien', condition: 'En transit, mouvement récent : lien de suivi non conforme', sorties: [x('lien_suivi_non_conforme', '§3.1 B, T11 (lien de suivi, 2026-11-15)')], gardeFou: 'liste_fermee', branche: 'suivi_colis' },
       { id: 'suivi-t19', condition: 'En transit, mouvement récent, mot de délai sans express : T19', sorties: [envoi('modele_brow_x', 'T19', 'delai_livraison', '§3.1 B, T19 (lot 12, 2026-11-17)')], branche: 'suivi_colis' },
       { id: 'suivi-t11', condition: 'En transit, mouvement récent : T11', sorties: [envoi('modele_brow_x', 'T11', 'colis_en_acheminement', '§3.1 B, T11 (2026-11-15)')], branche: 'suivi_colis' },
+      { id: 'suivi-t184', condition: 'En transit, mouvement récent, sans lien conforme : T184 (ombre seule)', sorties: [envoi('modele_brow_x', 'T184', 'colis_en_acheminement_sans_lien', '§3.1 B, T184 sans lien de suivi (décision 49, SUIVI-SANS-LIEN-1202)')], branche: 'suivi_colis' },
+      { id: 'suivi-t187', condition: 'En transit, sans mouvement prouvé : T187, pris en charge (ombre seule)', sorties: [envoi('modele_brow_x', 'T187', 'colis_pris_en_charge_sans_mouvement', '§3.1 suivi 40/55/60, T187 sans historique de mouvement (décision 49, SUIVI-SANS-LIEN-1202)')], branche: 'suivi_colis' },
       { id: 'suivi-preuve', condition: 'Immobile, sans preuve du transporteur', sorties: [x('preuve_transporteur_absente', 'R14 b')], gardeFou: 'preuve', branche: 'suivi_colis' },
       // SUIVI-COLIS-RECLAMATION (décision 27, 2026-12-02) : immobilité prouvée par la date du dernier événement lu chez le transporteur (R14 b), ligne C en
       // ombre seule ; une tentative échouée lue garde le nœud suivi-lu-tentative.

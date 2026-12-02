@@ -50,8 +50,8 @@ describe('gravité du juge v2 : listes et issues', () => {
     assert.deepEqual([...THEMES_BASE], [...THEMES]);
     assert.equal(VERSION_GRAVITE, 'gravite-2');
   });
-  it('ISSUE_DU_CODE couvre les 34 codes du routeur (T66, T150, T160 à T165, T170, T180 à T183 et T38 compris) ; T15 avec la base `ok` : information ; sans `ok` : attente', () => {
-    assert.equal(Object.keys(ISSUE_DU_CODE).length, 34); // ARTICLE-MANQUANT-SANS-NUMERO-1202 (2026-12-02) : T183 ; COLIS-BLOQUE-RUPTURE-1202 (2026-12-02) : T38 ; MODELES-MANQUANTS-1202 (2026-12-02) : T180 à T182 ; FACTURE-1201 (2026-12-01) : T170 ; NEGO-1201 (2026-12-01) : T160 à T165 ; SUIVI-LIVRE-1126 (2026-11-26) : T150
+  it('ISSUE_DU_CODE couvre les 38 codes du routeur (T66, T150, T160 à T165, T170, T180 à T187 et T38 compris) ; T15 avec la base `ok` : information ; sans `ok` : attente', () => {
+    assert.equal(Object.keys(ISSUE_DU_CODE).length, 38); // SUIVI-SANS-LIEN-1202 (2026-12-02) : T184 à T187 (même issue que T11, T12 et T150) ; ARTICLE-MANQUANT-SANS-NUMERO-1202 (2026-12-02) : T183 ; COLIS-BLOQUE-RUPTURE-1202 (2026-12-02) : T38 ; MODELES-MANQUANTS-1202 (2026-12-02) : T180 à T182 ; FACTURE-1201 (2026-12-01) : T170 ; NEGO-1201 (2026-12-01) : T160 à T165 ; SUIVI-LIVRE-1126 (2026-11-26) : T150
     assert.deepEqual(issueService(S({ codeMessage: 'T15', issueBase: 'ok' })), { classe: 'information', code: 'BASE', theme: 'autre', processus: ['information_produit', 'autre'], gestes: [] });
     // VOIEC-GARDES-REF7 : la simulation d'ombre porte `BASE` à la place de l'exception ; lue comme la base.
     assert.deepEqual(issueService(S({ codeMessage: 'BASE', issueBase: 'ok' })), { classe: 'information', code: 'BASE', theme: 'autre', processus: ['information_produit', 'autre'], gestes: [] });

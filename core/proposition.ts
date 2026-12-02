@@ -79,6 +79,10 @@ export const ROLES_MODELES: Record<CodeMessage, string> = {
   T181: 'colis non retiré revenu : réexpédition en point relais ou à domicile au choix de la cliente',
   T182: 'numéro d\'une autre enseigne : aucune commande chez Brow.X, expéditeur de la confirmation à vérifier',
   T183: 'article manquant sans numéro de commande : le numéro, les photos et les deux attestations demandés dans un seul message',
+  T184: 'colis en cours d\'acheminement, mouvement récent, sans lien de suivi conforme : réponse sans lien (transporteur et n° de suivi si Futurlog les donne)',
+  T185: 'colis disponible au point relais, sans lien de suivi conforme : réponse sans lien (transporteur et n° de suivi si Futurlog les donne)',
+  T186: 'colis indiqué livré par le transporteur, sans lien de suivi conforme : réponse sans lien, sans affirmer la livraison comme prouvée',
+  T187: 'colis remis au transporteur et pris en charge, sans historique de mouvement : ni avancement ni date, lien de suivi seulement s\'il est conforme',
   T38: 'produit en rupture de stock lue (stock Futurlog du produit nommé) : alerte de retour en stock sur la fiche du produit, aucune date',
 };
 

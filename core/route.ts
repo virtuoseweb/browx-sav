@@ -2251,11 +2251,20 @@ function routerSansInterrupteur(e: Entree): Sortie {
       // avant la table). Route du jour : exception (MODELES_OMBRE_SEULE).
       if (etat === 90) {
         const nombresT150 = new Set([chiffres(numeroRetenu), ...(cmd.codePostal == null ? [] : [chiffres(cmd.codePostal)])]);
-        const livreServi = intention === 'suivi_colis' && cmd.etatsColis.length > 0 && cmd.etatsColis.every((c) => c === 90) && (voie1 || voie2 || voie3) &&
-          lienSuiviConforme(cmd.colisSuivi).ok && !cmd.remboursement && !cmd.retourExistant && !cmd.articleRembourse && !familles.nonReception &&
+        // SUIVI-SANS-LIEN-1202 : les conditions de T150 SAUF le lien, jugées à part ; le lien seul qui manque donne T186 (ombre seule), jamais une autre cause.
+        const livreHorsLien = intention === 'suivi_colis' && cmd.etatsColis.length > 0 && cmd.etatsColis.every((c) => c === 90) && (voie1 || voie2 || voie3) &&
+          !cmd.remboursement && !cmd.retourExistant && !cmd.articleRembourse && !familles.nonReception &&
           !L.remboursement && signalement === null && !urgenceR9(false) && vocabulaireFerme(texteLu, VOCABULAIRE_T150, nomsAdmis(), nombresT150);
+        const livreServi = livreHorsLien && lienSuiviConforme(cmd.colisSuivi).ok;
         // SUIVI-COLIS-1202 : une condition manque, mais le suivi est lu chez le transporteur : la branche de l'étape lue (ombre seule), sinon l'exception d'avant.
-        if (!livreServi) return (suiviLu === null ? null : routeParSuivi(suiviLu, true)) ?? exception('suivi_90_ambigu', '§3.1 suivi 90');
+        if (!livreServi) {
+          const parSuivi = suiviLu === null ? null : routeParSuivi(suiviLu, true);
+          if (parSuivi !== null) return parSuivi;
+          // Sans lien conforme, un suivi lu qui dit autre chose que « livré » garde l'exception : la réponse affirmerait le contraire de ce qui est lu.
+          if (livreHorsLien && (suiviLu === null || suiviLu.etape === 'livre'))
+            return avecEnvoi({ route: 'modele_brow_x', codeMessage: 'T186', motif: 'colis_indique_livre_sans_lien', regle: '§3.1 suivi 90, T186 sans lien de suivi (décision 49, SUIVI-SANS-LIEN-1202)', prenom });
+          return exception('suivi_90_ambigu', '§3.1 suivi 90');
+        }
         return avecEnvoi({ route: 'modele_brow_x', codeMessage: 'T150', motif: 'colis_indique_livre', regle: '§3.1 suivi 90, T150 (SUIVI-LIVRE-1126)', prenom });
       }
       if (cmd.remboursement || cmd.retourExistant) return exception('commande_deja_traitee', '§3.1 règle générale');
@@ -2281,8 +2290,14 @@ function routerSansInterrupteur(e: Entree): Sortie {
         if (cmd.etatsColis.length === 0 || !cmd.etatsColis.every((c) => c === 70)) return exception('etats_colis_non_homogenes', '§3.1 suivi 70, T12');
         if (!(voie1 || voie2 || voie3)) return exception('identite_non_confirmee', 'R13 c, C7 (T12 divulgue le n°)');
         const lien = lienSuiviConforme(cmd.colisSuivi);
-        if (!lien.ok && lien.refus === 'lien_suivi_absent') return exception('lien_suivi_absent', '§3.1 suivi 70, T12 (lien de suivi, 2026-11-15)');
-        if (!lien.ok) return exception('lien_suivi_non_conforme', '§3.1 suivi 70, T12 (lien de suivi, 2026-11-15)');
+        if (!lien.ok) {
+          // SUIVI-SANS-LIEN-1202 : sans lien conforme, T185 (T12 sans la phrase du lien, ombre seule), sauf demande d'argent ou suivi lu qui dit autre chose que « au point
+          // relais » : l'exception du lien d'avant, à l'identique (le veto d'argent venait après le lien, la parité reste celle d'avant).
+          if (!L.remboursement && (suiviLu === null || suiviLu.etape === 'point_relais'))
+            return avecEnvoi({ route: 'modele_brow_x', codeMessage: 'T185', motif: 'colis_au_point_relais_sans_lien', regle: '§3.1 suivi 70, T185 sans lien de suivi (décision 49, SUIVI-SANS-LIEN-1202)', prenom });
+          if (lien.refus === 'lien_suivi_absent') return exception('lien_suivi_absent', '§3.1 suivi 70, T12 (lien de suivi, 2026-11-15)');
+          return exception('lien_suivi_non_conforme', '§3.1 suivi 70, T12 (lien de suivi, 2026-11-15)');
+        }
         // Veto remboursement (revue du 2026-11-17) : sortie d'avant T12.
         if (L.remboursement) return intention === 'point_relais' ? vetoArgent('T12', 'intention_point_relais_sans_flux', exception('intention_point_relais_sans_flux', '§3.1')) : vetoArgent('T12', 'etat_sans_ligne', exception('etat_sans_ligne', '§3.1 règle générale'));
         return avecEnvoi({ route: 'modele_brow_x', codeMessage: 'T12', motif: 'colis_au_point_relais', regle: '§3.1 suivi 70, T12 (2026-11-15)', prenom });
@@ -2309,7 +2324,19 @@ function routerSansInterrupteur(e: Entree): Sortie {
         return exception('historique_colisage_insuffisant', '§3.1 âge du colisage');
       }
       if ([40, 55, 60].includes(etat)) {
-        if (cmd.immobileJO === null) return exception('historique_insuffisant', '§3.1 suivi 40/55/60');
+        // SUIVI-SANS-LIEN-1202 (décision 49) : T184 (T11 sans lien) et T187 (colis pris en charge, sans mouvement ni date), ombre seule. Gardes de T11 rejouées ici : tous les colis
+        // 40, 55 ou 60 (et au moins un), identité par la voie 1, 2 ou 3, aucun mot d'argent, aucun mot de délai hors express (T19 exige le lien), et un suivi lu seulement
+        // s'il va dans le même sens (jamais préparation, livré, point relais ni tentative échouée). Sinon l'exception d'avant, construite au besoin (`avant`).
+        const suiviDansLeSens = suiviLu === null || ['pris_en_charge', 'en_transit', 'en_livraison'].includes(suiviLu.etape);
+        const reponseSansHistoire = cmd.etatsColis.length > 0 && cmd.etatsColis.every((c) => [40, 55, 60].includes(c)) && (voie1 || voie2 || voie3) && !L.remboursement && !familles.nonReception &&
+          !(delaiDemande(texteLu) && !motExpress(texteLu)) && suiviDansLeSens;
+        // T187 n'informe de rien : seulement pour une question de suivi simple (vocabulaire fermé de T150, sans négation ni « n'avance plus » : une cliente qui se plaint
+        // d'un colis bloqué garde l'exception d'avant). T184, qui donne l'état comme T11, n'a pas cette condition.
+        const nombresT187 = new Set([chiffres(numeroRetenu), ...(cmd.codePostal == null ? [] : [chiffres(cmd.codePostal)])]);
+        const priseEnChargeOu = (avant: () => Sortie): Sortie => reponseSansHistoire && vocabulaireFerme(texteLu, VOCABULAIRE_T150, nomsAdmis(), nombresT187)
+          ? avecEnvoi({ route: 'modele_brow_x', codeMessage: 'T187', motif: 'colis_pris_en_charge_sans_mouvement', regle: '§3.1 suivi 40/55/60, T187 sans historique de mouvement (décision 49, SUIVI-SANS-LIEN-1202)', prenom })
+          : avant();
+        if (cmd.immobileJO === null) return priseEnChargeOu(() => exception('historique_insuffisant', '§3.1 suivi 40/55/60'));
         // T11 (cas B, mouvement récent) : 40 depuis la ShippingDate, 55 ou 60 depuis un changement d'état daté par nos passages, moins de
         // RECENT_N_JO jours ouvrés. Au-delà de N (> IMMOBILE_N_JO), la ligne C ne change pas ; entre les deux (égal à N) : exception d'avant.
         const recent = cmd.immobileJO < RECENT_N_JO && (etat === 40 || cmd.changementEtatDate === true);
@@ -2317,8 +2344,13 @@ function routerSansInterrupteur(e: Entree): Sortie {
           if (!cmd.etatsColis.every((c) => [40, 55, 60].includes(c))) return exception('etats_colis_non_homogenes', '§3.1 suivi 40/55/60, T11');
           if (!(voie1 || voie2 || voie3)) return exception('identite_non_confirmee', 'R13 c, C7 (T11 divulgue le n°)');
           const lien = lienSuiviConforme(cmd.colisSuivi);
-          if (!lien.ok && lien.refus === 'lien_suivi_absent') return exception('lien_suivi_absent', '§3.1 B, T11 (lien de suivi, 2026-11-15)');
-          if (!lien.ok) return exception('lien_suivi_non_conforme', '§3.1 B, T11 (lien de suivi, 2026-11-15)');
+          if (!lien.ok) {
+            // Sans lien conforme : T184 (T11 sans la phrase du lien) sous les gardes ci-dessus ; sinon l'exception du lien d'avant (le veto d'argent et le délai venaient après).
+            if (reponseSansHistoire)
+              return avecEnvoi({ route: 'modele_brow_x', codeMessage: 'T184', motif: 'colis_en_acheminement_sans_lien', regle: '§3.1 B, T184 sans lien de suivi (décision 49, SUIVI-SANS-LIEN-1202)', prenom });
+            if (lien.refus === 'lien_suivi_absent') return exception('lien_suivi_absent', '§3.1 B, T11 (lien de suivi, 2026-11-15)');
+            return exception('lien_suivi_non_conforme', '§3.1 B, T11 (lien de suivi, 2026-11-15)');
+          }
           // Veto remboursement (revue du 2026-11-17) : ni T11 ni T19 ; la sortie est celle d'avant T11 (« ni T11 ni la ligne C »).
           if (L.remboursement) return vetoArgent('T11', 'mouvement_recent_cas_b', exception('mouvement_recent_cas_b', '§3.1 suivi 40/55/60 récent'));
           // T19 (lot 12) : mêmes conditions que T11, plus un mot de délai ; un mot d'express (24 h, chrono, livraison rapide…) garde T11.
@@ -2327,7 +2359,7 @@ function routerSansInterrupteur(e: Entree): Sortie {
             return avecEnvoi({ route: 'modele_brow_x', codeMessage: 'T19', motif: 'delai_livraison', regle: '§3.1 B, T19 (lot 12, 2026-11-17)', prenom });
           return avecEnvoi({ route: 'modele_brow_x', codeMessage: 'T11', motif: 'colis_en_acheminement', regle: '§3.1 B, T11 (2026-11-15)', prenom });
         }
-        if (cmd.immobileJO <= IMMOBILE_N_JO) return exception('mouvement_recent_cas_b', '§3.1 suivi 40/55/60 récent');
+        if (cmd.immobileJO <= IMMOBILE_N_JO) return priseEnChargeOu(() => exception('mouvement_recent_cas_b', '§3.1 suivi 40/55/60 récent'));
         if (etat !== 40 && cmd.preuveTransporteur !== true) {
           // SUIVI-COLIS-RECLAMATION (décision 27 de Simon du 2026-12-02) : la preuve du transporteur (R14 b) est la date du dernier événement lu chez lui
           // (core/suivi-transporteur.ts immobiliteLue), aux délais de la ligne C (IMMOBILE_N_JO en route, NON_ENLEVE_N_JO non enlevé ; aucun délai
@@ -2337,7 +2369,7 @@ function routerSansInterrupteur(e: Entree): Sortie {
           const lue = suiviLu === null ? null : immobiliteLue(suiviLu, maintenant, { enRoute: IMMOBILE_N_JO, nonEnleve: NON_ENLEVE_N_JO });
           if (lue === 'tentative') return exception('suivi_tentative_echouee', '§3.1 suivi, état lu chez le transporteur (SUIVI-COLIS-1202)');
           if (lue === 'immobile') return ligneC(true);
-          return exception('preuve_transporteur_absente', 'R14 b');
+          return priseEnChargeOu(() => exception('preuve_transporteur_absente', 'R14 b'));
         }
         return ligneC();
       }

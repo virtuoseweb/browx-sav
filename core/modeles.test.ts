@@ -265,8 +265,8 @@ describe('contenu fourni (versions en base, lot L5a) : même parseur que le fich
     assert.deepEqual(donneesPersonnelles('Belle journée, 14 jours, 5,99 € et 2026'), []);
   });
 
-  it('validerModele : les 136 fichiers actuels passent (signature ✨ comprise, valeurs à renseigner déclarées) ; un contenu invalide, vide ou trop long est refusé ; T3 dans ses deux variantes', () => {
-    assert.equal(CODES_MODELE.length, 136); // ARTICLE-MANQUANT-SANS-NUMERO-1202 (2026-12-02) : T183 ; F9-TICKET-RETOUR-1202 (2026-12-02) : F9 ; MODELES-MANQUANTS-1202 (2026-12-02) : T180 à T182 ; FACTURE-1201 (2026-12-01) : T170 ; NEGO-1201 (2026-12-01) : T160 à T165 ; relances Futurlog (2026-11-30) : F8 ; SUIVI-LIVRE-1126 (2026-11-26) : T150 ; signalements (2026-11-24) : T140 à T143 ; 91, puis onze codes des flux manquants, puis neuf des questions produit et sept de l'argent (2026-11-23)
+  it('validerModele : les 140 fichiers actuels passent (signature ✨ comprise, valeurs à renseigner déclarées) ; un contenu invalide, vide ou trop long est refusé ; T3 dans ses deux variantes', () => {
+    assert.equal(CODES_MODELE.length, 140); // SUIVI-SANS-LIEN-1202 (2026-12-02) : T184 à T187 ; ARTICLE-MANQUANT-SANS-NUMERO-1202 (2026-12-02) : T183 ; F9-TICKET-RETOUR-1202 (2026-12-02) : F9 ; MODELES-MANQUANTS-1202 (2026-12-02) : T180 à T182 ; FACTURE-1201 (2026-12-01) : T170 ; NEGO-1201 (2026-12-01) : T160 à T165 ; relances Futurlog (2026-11-30) : F8 ; SUIVI-LIVRE-1126 (2026-11-26) : T150 ; signalements (2026-11-24) : T140 à T143 ; 91, puis onze codes des flux manquants, puis neuf des questions produit et sept de l'argent (2026-11-23)
     assert.deepEqual([...CODES_MODELE], [...Object.keys(MODELES), ...CODES_TICKET, ...CODES_NOUVEAUX]);
     for (const code of CODES_MODELE) assert.equal(validerModele(code, lireMd(fichierDuModele(code))), lireMd(fichierDuModele(code)), code);
     assert.throws(() => validerModele('T1', ''), erreur('texte_trop_long', ['contenu']));

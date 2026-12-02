@@ -589,7 +589,7 @@ export const MOTIFS_RESERVES_ADMIN: readonly string[] = [
   'e_mail_a_numero_absent', 'numero_absent', 'numero_expediteur_non_verifie', 'code_transporteur_inconnu', 'commande_deja_traitee', 'commande_annulee',
   'reference_temporelle_non_verifiee', 'reference_temporelle_incompatible', 'pas_la_plus_recente', 'commande_concurrente_plausible',
   'identite_non_confirmee', 'ecart_parcel_lines_autre_intention', 'suivi_90_ambigu',
-  'trente_non_colise_sans_ligne', 'colisee_en_attente', 'commande_en_preparation', 'colis_en_acheminement', 'colis_au_point_relais', 'colis_indique_livre', 'colis_livre_date_lue', 'colis_au_point_relais_lu', 'colis_en_route_lu', 'ambassadrice_programme_complet', 'revendeur_prix_professionnels', 'code_premiere_commande', 'geste_commercial_refuse', 'formateur_trois_questions', 'negociation_position_inchangee', 'colis_immobile_reclamation', 'colis_immobile_suivi_lu', 'preuve_transporteur_absente',
+  'trente_non_colise_sans_ligne', 'colisee_en_attente', 'commande_en_preparation', 'colis_en_acheminement', 'colis_au_point_relais', 'colis_indique_livre', 'colis_livre_date_lue', 'colis_au_point_relais_lu', 'colis_en_route_lu', 'colis_en_acheminement_sans_lien', 'colis_au_point_relais_sans_lien', 'colis_indique_livre_sans_lien', 'colis_pris_en_charge_sans_mouvement', 'ambassadrice_programme_complet', 'revendeur_prix_professionnels', 'code_premiere_commande', 'geste_commercial_refuse', 'formateur_trois_questions', 'negociation_position_inchangee', 'colis_immobile_reclamation', 'colis_immobile_suivi_lu', 'preuve_transporteur_absente',
   'historique_colisage_insuffisant', 'historique_insuffisant', 'mouvement_recent_cas_b', 'etat_sans_ligne', 'intention_sans_ligne',
   'parcel_lines_inconnues', 't1_report_jour_non_ouvre', 'retractation_retour',
   'retractation_commande_1_annulation', 'retractation_hors_etat_90', 'aucune_preuve_de_retour', 'retour_ou_remboursement_existant',
@@ -921,6 +921,8 @@ export const MODELE_EQUIPE: Readonly<Record<string, string>> = {
   T170: 'Facture : n° de TVA ajouté à la commande',
   // MODELES-MANQUANTS-1202 (2026-12-02) : ombre seule (noms du catalogue, core/catalogue-modeles.ts).
   T180: 'Annulation trop tardive : retour demandé, remboursement à réception', T181: 'Colis non retiré revenu : réexpédition au choix', T182: 'Numéro d’une autre enseigne', T183: 'Article manquant sans numéro : numéro, pièces et attestations',
+  // SUIVI-SANS-LIEN-1202 (2026-12-02) : ombre seule (noms du catalogue, core/catalogue-modeles.ts).
+  T184: 'Colis en cours d’acheminement : sans lien de suivi', T185: 'Colis disponible au point relais : sans lien de suivi', T186: 'Colis indiqué livré : sans lien de suivi', T187: 'Colis pris en charge par le transporteur : sans mouvement ni date',
   // COLIS-BLOQUE-RUPTURE-1202 (2026-12-02) : rupture de stock lue, ombre seule (nom du catalogue, core/catalogue-modeles.ts).
   T38: 'Produit en rupture de stock',
   // Lot V6 : la réponse tirée de la base (code d'envoi BASE, jamais un modèle de la page /modeles : NOM_MODELE ne parcourt que MODELES) est nommée dans le rapport, le journal et les écrans.

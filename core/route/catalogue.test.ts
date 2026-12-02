@@ -291,7 +291,8 @@ describe('catalogue H10 : chaque modèle du registre est une fiche admissible ou
     // MODELES-MANQUANTS-1202 (2026-12-02) : T180 à T182, codes du routeur sans fiche du moteur, non admissibles (64).
     // F9-TICKET-RETOUR-1202 (2026-12-02) : F9, ticket de retour du colis (comme F6 et F7), non admissible (65).
     // ARTICLE-MANQUANT-SANS-NUMERO-1202 (2026-12-02) : T183, code du routeur sans fiche du moteur, non admissible (66).
-    assert.equal(FICHES_NON_ADMISSIBLES.length, 66);
+    // SUIVI-SANS-LIEN-1202 (2026-12-02) : T184 à T187, codes du routeur sans fiche du moteur, non admissibles (70).
+    assert.equal(FICHES_NON_ADMISSIBLES.length, 70);
     for (const m of MODELES_CATALOGUE) {
       assert.ok(admis.has(m.code) !== non.has(m.code), m.code);
       if (non.has(m.code)) assert.ok(non.get(m.code)!.includes(MANQUE_CONDITIONS), m.code);

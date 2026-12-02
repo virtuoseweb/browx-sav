@@ -1014,7 +1014,7 @@ export const EXCEPTIONS_PREVUES: readonly string[] = [
   // geste trop tard : Futurlog a déjà expédié ou préparé, l'annulation ne se fait plus, la cliente n'est pas prévenue par le service (P5 trop tard, V5-T13-TROP-TARD)
   'geste_trop_tard',
   // preuves et formules : le service ne tranche pas sur un « merci », un transporteur muet, une consigne ou un message hors modèle
-  'preuve_invalide', 'preuve_transporteur_absente', 'cloture_formule', 'consigne_ia', 'veto_t9_signal', 'veto_t9_vocabulaire', 'ecart_numero_schema_code',
+  'preuve_invalide', 'preuve_transporteur_absente', 'colis_pris_en_charge_sans_mouvement' /* T187 en ombre seule, SUIVI-SANS-LIEN-1202 : la route du jour reste l'exception */, 'cloture_formule', 'consigne_ia', 'veto_t9_signal', 'veto_t9_vocabulaire', 'ecart_numero_schema_code',
   // conversation : fin d'attente, réponse après un modèle, relance coupée ou non validée
   'echeance_sans_reponse', 'reponse_apres_modele', 'reponse_attente_suite_equipe', 'relance_apres_envoi', 'envoi_annule_relance_coupee', 'envoi_annule_relance_non_validee',
   'envoi_annule_conversation_relance_hors_echeance', 'envoi_annule_moteur_coupe', 'envoi_annule_brouillon_ferme',

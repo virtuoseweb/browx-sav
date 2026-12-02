@@ -11,7 +11,7 @@
 // une version en base invalide lève ErreurModele comme un fichier invalide, jamais un repli vers le fichier.
 import { eq } from 'drizzle-orm';
 import {
-  CODES_TICKET, ErreurModele, FICHIERS_TICKETS, estCodeNouveau, fichierMessage, lireMd, lirePiece, rendreMessageDe, rendreNouveauDe, rendreTicketDe, sourceFichiers,
+  CODES_TICKET, ErreurModele, FICHIERS_TICKETS, estCodeNouveau, fichierMessage, lireMd, lirePiece, nomDuTransporteur, numeroDeColis, rendreMessageDe, rendreNouveauDe, rendreTicketDe, sourceFichiers,
 } from '../core/modeles.ts';
 import type { CodeNouveau } from '../core/catalogue-modeles.ts';
 import { nomDuPays } from '../core/route/sources.ts';
@@ -73,6 +73,10 @@ export function variablesMessage(c: ContexteDecision): VariablesMessage {
     // transporteur, jugée à l'instant de la décision (dateLivraisonCitable : jamais une date à venir). Sans entrée ni suivi lu : null, le texte sans date.
     livre_le: c.sortie.codeMessage === 'T150' && c.sortie.motif === 'colis_livre_date_lue' && c.entree != null
       ? dateLivraisonCitable(c.commande?.suiviTransporteur, new Date(c.entree.contexte.maintenant)) : null,
+    // SUIVI-SANS-LIEN-1202 : T184 à T187 seulement, nom du transporteur (table fermée d'après le code commun à tous les colis) et n° de suivi du colis unique,
+    // donnés par Futurlog ; sinon null, la phrase du fichier n'existe pas. Jamais le message, jamais une adresse.
+    nom_transporteur: ['T184', 'T185', 'T186', 'T187'].includes(c.sortie.codeMessage ?? '') ? nomDuTransporteur(c.commande?.carrierCode) : null,
+    numero_colis: ['T184', 'T185', 'T186', 'T187'].includes(c.sortie.codeMessage ?? '') ? numeroDeColis(c.commande?.colisSuivi) : null,
     // COLIS-BLOQUE-RUPTURE-1202 : T38 seulement, titre du produit du fait « stock du produit » lu en rupture (jamais le message) ; sinon null, aucun texte.
     nom_produit: c.sortie.codeMessage === 'T38' && c.entree?.contexte.stockProduit?.etat === 'rupture' ? c.entree.contexte.stockProduit.titre : null,
   };

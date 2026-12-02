@@ -186,11 +186,20 @@ function objetDuModele(md: string): string | null {
 // --- Remplissage ---
 
 const absente = (v: string | null | undefined): boolean => v === null || v === undefined || v.trim() === '';
+// Paragraphe ajouté après la ligne du gabarit qui commence par `debut` (une seule, sinon le modèle est illisible).
+function insererApres(gabarit: string, debut: string, phrase: string, fichier: string): string {
+  const lignes = gabarit.split('\n');
+  if (lignes.filter((l) => l.startsWith(debut)).length !== 1) throw new ErreurModele('modele_illisible', [fichier]);
+  lignes.splice(lignes.findIndex((l) => l.startsWith(debut)) + 1, 0, '', phrase);
+  return lignes.join('\n');
+}
 // Tranche 3a (H10) : liens https, montants « n,nn € » (espace ou espace insécable) et n° de renvoi.
 const MONTANT = /^\d{1,5},\d{2}[ \u00a0]€$/;
 const FORMATS: Record<string, RegExp> = {
   numero_commande: /^#\d{5}$/, order_number: /^\d{5}$/, lien_suivi: FORMAT_LIEN_SUIVI, numero_commande_renvoi: /^#\d{5}$/,
   livre_le: /^(0[1-9]|[12]\d|3[01])\/(0[1-9]|1[0-2])\/20\d{2}$/,
+  // SUIVI-SANS-LIEN-1202 : nom d'une table fermée (NOM_TRANSPORTEUR) et n° de suivi borné, jamais une adresse.
+  nom_transporteur: /^(?:Mondial Relay|Colis Privé|UPS|Chronopost|Colissimo|GLS|DHL|DPD)$/, numero_colis: /^[A-Za-z0-9-]{5,40}$/,
   lien_bordereau: /^https:\/\/[^\s<>"]+$/, montant_rembourse: MONTANT, montant_geste: MONTANT, montant_complement: MONTANT, tarif_reexpedition: MONTANT,
 };
 const LIBRES = new Set(['message_client']); // texte de la cliente cité dans un ticket : crochets et accolades permis
@@ -267,10 +276,33 @@ export interface VariablesMessage {
   // T150 (SUIVI-COLIS-1202) : date de livraison PASSÉE lue chez le transporteur, JJ/MM/AAAA (core/suivi-transporteur.ts dateLivraisonCitable : jamais une
   // date à venir, jamais estimatedDeliveryAt, que Shopify n'est même pas prié de rendre). Absente : le texte d'avant, sans date.
   livre_le?: string | null;
+  // T184 à T187 (SUIVI-SANS-LIEN-1202) : nom du transporteur (NOM_TRANSPORTEUR, d'après le code commun à tous les colis) et n° de suivi du colis unique, donnés par
+  // Futurlog. Absents : la phrase correspondante du fichier n'existe pas (jamais « le transporteur est  »). Jamais tirés du message ni de l'IA.
+  nom_transporteur?: string | null;
+  numero_colis?: string | null;
   // T38 (COLIS-BLOQUE-RUPTURE-1202) : titre Shopify du produit en rupture, lu par le code (core/stock-produit.ts), jamais tiré du message ni fourni par l'IA.
   // Absent : variable_manquante, aucun texte.
   nom_produit?: string | null;
 }
+
+// SUIVI-SANS-LIEN-1202 : nom du transporteur d'après le code Futurlog commun à tous les colis (docs/capacites-sav.md : `GetCarriers`). Table fermée limitée aux préfixes de
+// CARRIER_CONNU (core/route.ts) ; un code hors table, absent ou commun à aucun colis (null) : aucun nom, jamais une devinette ni l'hôte d'une adresse.
+const NOM_TRANSPORTEUR: readonly (readonly [RegExp, string])[] = [
+  [/^MRE/, 'Mondial Relay'], [/^CPR/, 'Colis Privé'], [/^UPS/, 'UPS'], [/^CHR/, 'Chronopost'], [/^COL/, 'Colissimo'],
+  [/^(?:GLS_|GLD_)/, 'GLS'], [/^DHL/, 'DHL'], [/^(?:DPD_|DPC_)/, 'DPD'],
+];
+export function nomDuTransporteur(code: string | null | undefined): string | null {
+  if (code === null || code === undefined) return null;
+  return NOM_TRANSPORTEUR.find(([re]) => re.test(code))?.[1] ?? null;
+}
+// N° de suivi donné par Futurlog pour une commande à UN seul colis (plusieurs : aucun, les n° diffèrent), au format borné de FORMATS.numero_colis ; sinon null.
+export function numeroDeColis(colis: readonly { numeroSuivi: string | null }[] | undefined): string | null {
+  if (colis === undefined || colis.length !== 1) return null;
+  const n = colis[0]!.numeroSuivi?.trim() ?? '';
+  return FORMATS.numero_colis!.test(n) ? n : null;
+}
+// Codes des réponses sans lien ou sans mouvement (SUIVI-SANS-LIEN-1202) : phrases transporteur et n° de suivi optionnelles, lues dans le fichier du modèle.
+const CODES_SUIVI_SANS_LIEN: readonly string[] = ['T184', 'T185', 'T186', 'T187'];
 
 export function rendreMessage(code: CodeMessage, v: VariablesMessage, dossier: URL = DOSSIER_MODELES): Rendu {
   return rendreMessageDe(code, lireMd(fichierMessage(code), dossier), v, dossier);
@@ -315,6 +347,24 @@ function rendreMessageInterne(code: CodeMessage, md: string, v: VariablesMessage
       if (i < 0 || lignes.filter((l) => l.startsWith(ajout[1]!)).length !== 1) throw new ErreurModele('modele_illisible', [fichier]);
       lignes.splice(i + 1, 0, '', ajout[2]!);
       gabarit = lignes.join('\n');
+    }
+  }
+  if ((code === 'T187') && !absente(v.lien_suivi)) {
+    // T187 : le paragraphe du lien n'existe que si un lien conforme est donné (même mécanisme que T1 et T2) ; sans lui, aucun lien, aucun paragraphe.
+    const ajout = /^Avec un lien de suivi conforme, paragraphe ajouté après celui qui commence par `([^`]+)` : `([^`]+)`$/m.exec(md);
+    if (ajout !== null) gabarit = insererApres(gabarit, ajout[1]!, ajout[2]!, fichier);
+  }
+  if (CODES_SUIVI_SANS_LIEN.includes(code) && (!absente(v.nom_transporteur) || !absente(v.numero_colis))) {
+    // SUIVI-SANS-LIEN-1202 : la phrase du transporteur et du n° de suivi vient du fichier du modèle, selon ce que Futurlog donne (les deux, l'un ou l'autre).
+    const nom = !absente(v.nom_transporteur);
+    const num = !absente(v.numero_colis);
+    const deux = /^Avec le transporteur nommé et le numéro de suivi du colis donnés par Futurlog, paragraphe ajouté après celui qui commence par `([^`]+)` : `([^`]+)`$/m.exec(md);
+    const seul = nom ? /^Avec le transporteur nommé seul : même paragraphe : `([^`]+)`$/m.exec(md) : /^Avec le numéro de suivi du colis seul : même paragraphe : `([^`]+)`$/m.exec(md);
+    const phrase = nom && num ? deux?.[2] : seul?.[1];
+    if (deux !== null && phrase !== undefined) {
+      gabarit = insererApres(gabarit, deux[1]!, phrase, fichier);
+      if (nom) vars.nom_transporteur = v.nom_transporteur;
+      if (num) vars.numero_colis = v.numero_colis;
     }
   }
   if (code === 'T150' && !absente(v.livre_le)) {
@@ -421,6 +471,7 @@ const VARIABLES_PERMISES_ENVOYABLES: Record<CodeMessage | CodeTicket, readonly s
   T170: ['prenom', 'numero_commande'], // FACTURE-1201
   T180: ['prenom', 'numero_commande'], T181: ['prenom', 'numero_commande'], T182: ['prenom'], // MODELES-MANQUANTS-1202
   T183: ['prenom'], // ARTICLE-MANQUANT-SANS-NUMERO-1202
+  T184: ['prenom', 'numero_commande'], T185: ['prenom', 'numero_commande'], T186: ['prenom', 'numero_commande'], T187: ['prenom', 'numero_commande'], // SUIVI-SANS-LIEN-1202 (T187 : le paragraphe du lien vient du fichier, comme T1 et T2)
   T38: ['prenom', 'nom_produit'], // COLIS-BLOQUE-RUPTURE-1202 : nom_produit = titre Shopify du fait « stock du produit », jamais du message
   F1: ['order_number', 'tracking_number'],
   F2: ['numero_commande', 'sku', 'quantite', 'produit_et_quantite_commandes', 'produit_et_quantite_recus', 'message_client'],
@@ -439,7 +490,7 @@ export const VARIABLES_PERMISES: Record<CodeModele, readonly string[]> = {
 export const EXEMPLE_MESSAGE: Required<VariablesMessage> = {
   prenom: 'Camille', numero_commande: '#10001', variante: null, transporteur: 'CPR_EXEMPLE', colis: 1,
   lien_suivi: 'https://www.chronopost.fr/tracking-no-cms/suivi-page?listeNumerosLT=EXEMPLE0001', livre_le: '03/11/2026',
-  nom_produit: 'Produit fictif',
+  nom_produit: 'Produit fictif', nom_transporteur: 'Chronopost', numero_colis: 'EXEMPLE0001',
 };
 export const EXEMPLE_TICKET: Variables = {
   numero_commande: '#10001', numero_suivi: 'SUIVI-EXEMPLE', transporteur: 'GLS_EXEMPLE', date_livraison: '2026-11-03',
@@ -485,6 +536,7 @@ export function rendreExemple(code: CodeModele, md: string, variante: string | n
     numero_commande: permises.includes('numero_commande') ? EXEMPLE_MESSAGE.numero_commande : null,
     lien_suivi: permises.includes('lien_suivi') ? EXEMPLE_MESSAGE.lien_suivi : null,
     livre_le: null, // aperçu : le texte de base de T150 (la ligne datée ne sert que pour une date lue chez le transporteur)
+    nom_transporteur: null, numero_colis: null, // aperçu : le texte de base de T184 à T187 (les phrases du transporteur ne servent que si Futurlog les donne)
   }, dossier, true);
 }
 

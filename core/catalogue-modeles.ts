@@ -760,6 +760,35 @@ export const MODELES_CATALOGUE: readonly ModeleCatalogue[] = [
     conditionsDeFait: ["A et B lisent erreur de préparation avec un sous-type d’article manquant ; aucun n° de commande écrit, connu en base ni non ancré (aucune commande retenue par l’adresse e-mail)", "Mêmes gardes que la demande de précision T9 : premier message, expéditeur authentifié sans Reply-To différent, ni santé, ni argent, ni urgence, vocabulaire fermé", "Remplace T9 `numero_commande` puis T4 : un seul message qui demande le n°, les photos et les deux attestations"],
     statut: "actif_ombre", manques: [], feuVertEquipe: false, etapeApres: "attente_numero", attenteDe: "cliente",
   },
+  // --- SUIVI-SANS-LIEN-1202 (2026-12-02, complément de la décision 49 de Simon, lecture de l'assistant) : T184 à T187, codes du routeur, ombre seule (MODELES_OMBRE_SEULE). ---
+  {
+    code: "T184", nomRegistre: "COLIS_EN_ACHEMINEMENT_SANS_LIEN", nom: "Colis en cours d’acheminement : sans lien de suivi", famille: "livraison", role: "reponse", fichier: "client-colis-en-acheminement-sans-lien.fr.md",
+    variables: ["prenom", "numero_commande"],
+    valeurs: [],
+    conditionsDeFait: ["Mêmes conditions que T11 (état 40, 55 ou 60 à mouvement récent, tous les colis dans ce groupe, identité par la voie 1, 2 ou 3, aucun mot d’argent, aucun mot de délai)", "Futurlog ne donne aucun lien de suivi, ou un lien non conforme (core/route/lien-suivi.ts)", "Aucun suivi lu chez le transporteur, ou un suivi lu en route ; nom du transporteur et n° de suivi du colis cités seulement quand Futurlog les donne ; aucune date"],
+    statut: "actif_ombre", manques: [], feuVertEquipe: false, etapeApres: "close", attenteDe: "aucune",
+  },
+  {
+    code: "T185", nomRegistre: "COLIS_POINT_RELAIS_SANS_LIEN", nom: "Colis disponible au point relais : sans lien de suivi", famille: "livraison", role: "reponse", fichier: "client-colis-point-relais-sans-lien.fr.md",
+    variables: ["prenom", "numero_commande"],
+    valeurs: [],
+    conditionsDeFait: ["Mêmes conditions que T12 (état 70, tous les colis à 70, identité par la voie 1, 2 ou 3, aucun mot d’argent, aucun retrait en difficulté)", "Futurlog ne donne aucun lien de suivi, ou un lien non conforme (core/route/lien-suivi.ts)", "Aucun suivi lu chez le transporteur, ou un suivi lu au point relais ; nom du transporteur et n° de suivi du colis cités seulement quand Futurlog les donne ; aucune date"],
+    statut: "actif_ombre", manques: [], feuVertEquipe: false, etapeApres: "close", attenteDe: "aucune",
+  },
+  {
+    code: "T186", nomRegistre: "COLIS_INDIQUE_LIVRE_SANS_LIEN", nom: "Colis indiqué livré : sans lien de suivi", famille: "livraison", role: "reponse", fichier: "client-colis-indique-livre-sans-lien.fr.md",
+    variables: ["prenom", "numero_commande"],
+    valeurs: [],
+    conditionsDeFait: ["Mêmes conditions que T150 hors le lien (suivi_colis, commande et tous les colis à l’état 90, identité par la voie 1, 2 ou 3, ni remboursement ni retour, aucun mot de non-réception, d’argent ni de signalement, vocabulaire fermé de T150)", "Futurlog ne donne aucun lien de suivi, ou un lien non conforme (core/route/lien-suivi.ts)", "Aucun suivi lu chez le transporteur, ou un suivi lu « livré » ; le texte dit que le transporteur indique la livraison, sans l’affirmer comme prouvée ; aucune date"],
+    statut: "actif_ombre", manques: [], feuVertEquipe: false, etapeApres: "close", attenteDe: "aucune",
+  },
+  {
+    code: "T187", nomRegistre: "COLIS_PRIS_EN_CHARGE", nom: "Colis pris en charge par le transporteur : sans mouvement ni date", famille: "livraison", role: "reponse", fichier: "client-colis-pris-en-charge.fr.md",
+    variables: ["prenom", "numero_commande"],
+    valeurs: [],
+    conditionsDeFait: ["Suivi de colis, état 40, 55 ou 60 sans historique de mouvement exploitable (historique absent, mouvement ni récent ni prouvé immobile) ; tous les colis dans ce groupe ; identité par la voie 1, 2 ou 3", "Aucun mot d’argent ni de délai ; aucun suivi lu qui dise autre chose que « en route » ; la règle « colis immobile » garde la priorité quand elle s’applique avec ses preuves", "Dit seulement que le colis est remis au transporteur et pris en charge : jamais qu’il avance ni depuis quand, aucune date, aucune réclamation ; lien de suivi seulement s’il est conforme"],
+    statut: "actif_ombre", manques: [], feuVertEquipe: false, etapeApres: "close", attenteDe: "aucune",
+  },
 ];
 
 // Codes nouveaux (hors routeur) : T14, F6, F7, F9 (F9-TICKET-RETOUR-1202), T23 à T85 sauf T66. T18 à T22 et T66 (lot conversation L2, D-C4) sont des codes du routeur

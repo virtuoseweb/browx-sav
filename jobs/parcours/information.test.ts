@@ -160,11 +160,11 @@ describe('parcours d\'information sur base jetable', { skip: locale ? false : 'S
       assert.ok(!d.p.m.journalAppels.some((x) => ['annuler', 'rembourser', 'creerRenvoi', 'gesteCommande', 'montants', 'envoyer', 'creerTicket'].includes(x.outil)), 'aucun appel d\'écriture ni de geste');
       assert.deepEqual(d.p.manquements, []);
     });
-    it('P1c D : états 55 et 60 immobiles, exception preuve_transporteur_absente visible, aucune réponse', async () => {
+    it('P1c D : états 55 et 60 immobiles sans preuve, T187 en ombre (jadis preuve_transporteur_absente), route du jour l\'exception visible, aucune réponse', async () => {
       const f = await photo(h);
       for (const c of [d.c.p1c55, d.c.p1c60]) {
-        const [x] = await h.sql`select id, route, motif from decisions where fil_id = ${c.fil}`;
-        assert.deepEqual([x!.route, x!.motif], ['exception', 'preuve_transporteur_absente']);
+        const [x] = await h.sql`select id, route, route_aujourdhui, code_message, motif from decisions where fil_id = ${c.fil}`;
+        assert.deepEqual([x!.route, x!.route_aujourdhui, x!.code_message, x!.motif], ['modele_brow_x', 'exception', 'T187', 'colis_pris_en_charge_sans_mouvement']);
         assert.ok(f.aTraiter.some((a) => a.id === x!.id));
         assert.deepEqual(await envoisDu(h, c.fil), []);
       }
@@ -238,7 +238,7 @@ describe('parcours d\'information sur base jetable', { skip: locale ? false : 'S
         origine: 'equipe', sujet: 'Coffret', question: 'Le coffret contient-il un miroir ?', reponse: PHRASE_BASE, sources: [], auteur: 'equipe@browx.example', etat: 'verifiee',
       });
       a = await jouer(h, monde(h, {
-        permis: ['envoyer', 'creerTicket', 'claude'],
+        permis: ['envoyer', 'creerTicket', 'claude', 'brouillon'], // T187 (P1c : 55 et 60 immobiles sans preuve) est bloquée aujourd'hui : en tout automatique elle devient un brouillon Gmail pour l'équipe, jamais un envoi (comme T150)
         claude: (requete) => requete.includes('miroir')
           ? { couverte: true, phrases: [{ contenu: PHRASE_BASE, informations: [info.id] }], question_reformulee: 'Miroir dans le coffret ?', citations: ['Ce coffret contient-il un miroir'], confiance: 'haute' }
           : { couverte: false, phrases: [], question_reformulee: 'Pinceau lavable en machine ?', citations: ['Ce pinceau se lave-t-il en machine'], confiance: 'haute' },
@@ -297,9 +297,9 @@ describe('parcours d\'information sur base jetable', { skip: locale ? false : 'S
       // Fidélité du faux Gmail : nos envois sont dans leurs fils, le passage suivant les liste dans in:sent (compte du passage).
       assert.ok((comptesFin.fils_listes_envoyes ?? 0) >= 3, JSON.stringify(comptesFin));
     });
-    it('P1c A : même exception, aucun ticket, aucune réponse', async () => {
+    it('P1c A : même T187 en ombre, aucun ticket, aucune réponse', async () => {
       for (const c of [a.c.p1c55, a.c.p1c60]) {
-        assert.deepEqual((await decisionsDu(h, c.fil)).map((x) => x.motif), ['preuve_transporteur_absente']);
+        assert.deepEqual((await decisionsDu(h, c.fil)).map((x) => x.motif), ['colis_pris_en_charge_sans_mouvement']);
         assert.deepEqual(await envoisDu(h, c.fil), []);
         assert.deepEqual(await ticketsDe(h, c.commande!.numero), []);
       }

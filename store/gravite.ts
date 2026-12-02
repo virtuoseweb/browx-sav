@@ -76,6 +76,11 @@ export const ISSUE_DU_CODE: Readonly<Record<CodeMessage, Issue>> = {
   T182: { classe: 'information', theme: 'sans_objet', processus: ['redirection', 'demande_precision', 'autre'] },
   // ARTICLE-MANQUANT-SANS-NUMERO-1202 (2026-12-02) : jamais émis avant ce lot, ombre seule : VERSION_GRAVITE inchangée.
   T183: { classe: 'question', theme: 'sans_objet', processus: ['justificatifs_produit', 'demande_precision'] },
+  // SUIVI-SANS-LIEN-1202 (2026-12-02) : jamais émis avant ce lot, ombre seule : VERSION_GRAVITE inchangée. Même issue que T11, T12 et T150.
+  T184: { classe: 'information', theme: 'sans_objet', processus: ['suivi_info'] },
+  T185: { classe: 'information', theme: 'sans_objet', processus: ['suivi_info'] },
+  T186: { classe: 'information', theme: 'sans_objet', processus: ['suivi_info'] },
+  T187: { classe: 'information', theme: 'sans_objet', processus: ['suivi_info'] },
   // COLIS-BLOQUE-RUPTURE-1202 (2026-12-02) : jamais émis par le routeur avant ce lot, ombre seule : VERSION_GRAVITE inchangée.
   T38: { classe: 'information', theme: 'sans_objet', processus: ['information_produit', 'autre'] },
 };

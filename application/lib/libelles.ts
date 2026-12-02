@@ -225,6 +225,11 @@ const MOTIFS: Record<string, string> = {
   colis_livre_date_lue: 'Livré selon le transporteur : réponse avec la date',
   colis_au_point_relais_lu: 'Au point relais selon le transporteur : réponse type',
   colis_en_route_lu: 'Colis en route selon le transporteur : réponse type',
+  // SUIVI-SANS-LIEN-1202 (2026-12-02) : réponses sans lien de suivi ou sans historique de mouvement, ombre seule.
+  colis_en_acheminement_sans_lien: 'Colis en acheminement, sans lien de suivi : réponse type',
+  colis_au_point_relais_sans_lien: 'Colis au point relais, sans lien de suivi : réponse type',
+  colis_indique_livre_sans_lien: 'Colis indiqué livré, sans lien de suivi : réponse type',
+  colis_pris_en_charge_sans_mouvement: 'Colis pris en charge, sans historique : réponse type',
   suivi_tentative_echouee: 'Tentative de livraison échouée selon le transporteur',
   suivi_transporteur_contredit: 'Transporteur et Futurlog ne disent pas la même chose',
   // SUIVI-COLIS-RECLAMATION (2026-12-02, décision 27) : immobilité lue chez le transporteur, ligne C en ombre seule.

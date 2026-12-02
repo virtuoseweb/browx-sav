@@ -56,6 +56,8 @@ export const FLUX_DU_CODE: Readonly<Record<string, string>> = {
   T180: 'flux_1', T181: 'flux_1', T182: 'flux_1',
   // ARTICLE-MANQUANT-SANS-NUMERO-1202 (2026-12-02) : T183 au flux 3 comme T4 (erreur de produit, justificatifs) ; route du jour exception (MODELES_OMBRE_SEULE).
   T183: 'flux_3',
+  // SUIVI-SANS-LIEN-1202 (2026-12-02, décision 49) : variantes de T11, T12 et T150 sans lien, et T187, au flux 1 comme leurs voisines ; route du jour exception (MODELES_OMBRE_SEULE).
+  T184: 'flux_1', T185: 'flux_1', T186: 'flux_1', T187: 'flux_1',
   // COLIS-BLOQUE-RUPTURE-1202 (2026-12-02, décision 37) : rupture de stock lue, flux des questions produit ; route du jour exception (MODELES_OMBRE_SEULE).
   T38: 'question_produit',
 };

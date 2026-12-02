@@ -68,7 +68,7 @@ describe('recours-6 : faits relus pour une exception née avant leur lecture', (
   });
 
   it('n° du schéma en désaccord (divergence_numero_ab) : la lecture dont le n° est celui de l\'extracteur donne les faits de la commande lue', () => {
-    const o: OptionsReprise = { intention: 'suivi_colis', commande: {}, a: { numero: '#15999' }, b: { numero: NUMERO } };
+    const o: OptionsReprise = { intention: 'suivi_colis', commande: { remboursement: true }, a: { numero: '#15999' }, b: { numero: NUMERO } }; // remboursement : la commande lue reste une exception à faits (sans lien de suivi, T184 la répondrait, SUIVI-SANS-LIEN-1202)
     const { entree, sortie } = cas(SUIVI, o);
     assert.equal(sortie.motif, 'divergence_numero_ab');
     const r = relireLectures(entree, sortie.motif);
