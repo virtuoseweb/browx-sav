@@ -90,6 +90,7 @@ import type { FilGmail, MessageGmail } from '../connectors/gmail.ts';
 import type { ExpeditionFuturlog, LigneFuturlog } from '../connectors/futurlog.ts';
 import type { CommandeShopify } from '../connectors/shopify.ts';
 import { ETAT_LIVRE } from '../core/suivi-reclamation.ts';
+import { faitDeSuivi } from '../core/suivi-transporteur.ts';
 import { citationDeLaBoutique, enteteDeCitationA, estPiedDeMessagerie, normaliserEspaces, stripQuoted } from '../core/anonymize.ts';
 import { PIECE_MIN_KO, partNonLatine, remerciementSeul } from '../core/route.ts';
 import { CONVERSATION_INITIALE, RELANCE_DE, apresEnvoi, apresReponse, auReposPourFormule, conversationLue, echeancesSimulees, repriseDuNumero } from '../core/conversation.ts';
@@ -964,8 +965,9 @@ export interface LecturesCommande {
 //                            état 55 ou 60 est une borne basse, qui ne prouve pas un mouvement récent (T11)
 // colisSuivi                 n° de suivi et TrackingUrl de chaque colis de l'entrée Futurlog unique (source de {lien_suivi}, core/route/lien-suivi.ts) ;
 //                            vide sans entrée lisible
-// preuveTransporteur         null : page du transporteur non lue (R14 b, question 26), donc 55 et 60 vont en exception ; le lien de T11 et
-//                            T12 n'est qu'une adresse insérée, jamais lue
+// preuveTransporteur         null : la ligne C (F1 puis T2) n'est pas ouverte sur le suivi lu (R14 b ; SUIVI-COLIS-1202, lot à part), donc 55 et 60
+//                            vont en exception ; le lien de T11 et T12 n'est qu'une adresse insérée
+// suiviTransporteur          événements Shopify de la commande (UPS aujourd'hui), s'il y en a ; sinon absent (la page Colis Privé est lue par le passage)
 // creeeIlYaJours             Shopify createdAt, jours calendaires
 // creeeIlYaJO                Shopify createdAt, jours ouvrés (joursOuvresEntre) ; null si la date est illisible (garde de T10)
 // expedieeIlYaJours          ShippingDate la plus récente, jours calendaires ; null sans date
@@ -1067,6 +1069,9 @@ export function commandeLue(l: LecturesCommande): CommandeLue {
     // Lot D : lectures ajoutées, recopiées seulement quand le connecteur les a lues (une commande construite sans elles reste identique).
     ...(s.pays === undefined ? {} : { pays: s.pays }),
     ...(s.statutFinancier === undefined ? {} : { statutFinancier: s.statutFinancier }),
+    // SUIVI-COLIS-1202 : événements Shopify lus avec la commande (même appel, aucune lecture de plus) ; posé seulement quand il y en a. La page
+    // Colis Privé, elle, n'est lue que par le passage, sous sa porte (jobs/passage.ts lireSuivisTransporteur).
+    ...(s.suiviShopify == null || s.suiviShopify.length === 0 ? {} : { suiviTransporteur: faitDeSuivi('shopify', s.suiviShopify) }),
   };
 }
 

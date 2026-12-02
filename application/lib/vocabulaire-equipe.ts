@@ -483,6 +483,9 @@ export const MOTIFS_EQUIPE: Record<string, string> = {
   photos_produit_recues: 'Photos du produit défectueux reçues : à regarder',
   photos_defaut_visibles: 'Photos du produit défectueux lues, défaut visible : remboursement préparé',
   defaut_decision_demandee: 'Produit défectueux, retour ou remboursement demandé : à votre équipe de décider',
+  // SUIVI-COLIS-1202 (2026-12-02) : suivi lu chez le transporteur.
+  suivi_tentative_echouee: 'Le transporteur n’a pas pu livrer le colis : à vous de répondre',
+  suivi_transporteur_contredit: 'Le transporteur et Futurlog ne disent pas la même chose : à vérifier',
   defaut_non_visible: 'Produit défectueux, dommage non affirmé (usage, doute, emballage) : à regarder',
   produit_defectueux_non_livre: 'Produit défectueux, commande pas encore livrée : à vérifier',
   conversation_en_cours: 'Conversation déjà en cours : à vous de répondre',
@@ -581,7 +584,7 @@ export const MOTIFS_RESERVES_ADMIN: readonly string[] = [
   'e_mail_a_numero_absent', 'numero_absent', 'numero_expediteur_non_verifie', 'code_transporteur_inconnu', 'commande_deja_traitee', 'commande_annulee',
   'reference_temporelle_non_verifiee', 'reference_temporelle_incompatible', 'pas_la_plus_recente', 'commande_concurrente_plausible',
   'identite_non_confirmee', 'ecart_parcel_lines_autre_intention', 'suivi_90_ambigu',
-  'trente_non_colise_sans_ligne', 'colisee_en_attente', 'commande_en_preparation', 'colis_en_acheminement', 'colis_au_point_relais', 'colis_indique_livre', 'ambassadrice_programme_complet', 'revendeur_prix_professionnels', 'code_premiere_commande', 'geste_commercial_refuse', 'formateur_trois_questions', 'negociation_position_inchangee', 'colis_immobile_reclamation', 'preuve_transporteur_absente',
+  'trente_non_colise_sans_ligne', 'colisee_en_attente', 'commande_en_preparation', 'colis_en_acheminement', 'colis_au_point_relais', 'colis_indique_livre', 'colis_livre_date_lue', 'colis_au_point_relais_lu', 'colis_en_route_lu', 'ambassadrice_programme_complet', 'revendeur_prix_professionnels', 'code_premiere_commande', 'geste_commercial_refuse', 'formateur_trois_questions', 'negociation_position_inchangee', 'colis_immobile_reclamation', 'preuve_transporteur_absente',
   'historique_colisage_insuffisant', 'historique_insuffisant', 'mouvement_recent_cas_b', 'etat_sans_ligne', 'intention_sans_ligne',
   'parcel_lines_inconnues', 't1_report_jour_non_ouvre', 'retractation_retour',
   'retractation_commande_1_annulation', 'retractation_hors_etat_90', 'aucune_preuve_de_retour', 'retour_ou_remboursement_existant',

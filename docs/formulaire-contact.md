@@ -80,3 +80,19 @@ Conséquences :
 - Qui édite le thème, et existe-t-il un environnement de prévisualisation ?
 - La boîte qui reçoit les messages : quelle adresse, quelle structure d'étiquettes Gmail ?
 - Langues du formulaire (le site Colis Privé propose FR/EN/NL ; Brow.X vend-il à l'étranger ?).
+
+## Modifications recommandées (demande de Simon du 2026-12-02, fil 24 `formulaire_non_conforme`)
+
+Cause du blocage : un formulaire arrivé sans catégorie reconnue est rendu à l'équipe sans être lu. Côté service, il sera lu comme un e-mail libre
+(lot des modèles manquants). Côté formulaire, sur une copie du thème, avec l'accord de Simon puis de Brow.X :
+
+1. Aligner les formulaires es, it et en sur le français (catégorie et n° de commande) : 56 messages sur 150 arrivent sans catégorie.
+2. Garder les libellés de catégorie stables ; toute catégorie renommée ou ajoutée est signalée avant publication.
+3. N° de commande obligatoire seulement pour livraison, produit manquant ou erreur, retour.
+4. Contrôle de format du n° (chiffres, `#` toléré) : exploitable dans 67 cas sur 150 aujourd'hui.
+5. Sous-question « Livraison » : pas de mise à jour du suivi, indiqué livré mais non reçu, retard, modifier l'adresse, autre.
+6. Champs « Partenariat » : compte Instagram et site internet (demandés par la réponse type depuis le 2026-12-02).
+7. Code postal pour les sujets logistiques.
+8. Accusé de réception avec le délai de réponse.
+
+Les points 1 à 4 suppriment le blocage ; 5 à 8 améliorent la précision.

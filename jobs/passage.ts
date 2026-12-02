@@ -64,6 +64,9 @@ import { ErreurAuthFuturlog, indexerParNumero, lireErreursCommandes, lireExpedit
 import type { ExpeditionFuturlog } from '../connectors/futurlog.ts';
 import { ErreurAuthShopify, ErreurShopify, FENETRE_JOURS, clientParNomExact, clientParTelephone, clientsDesCommandes, commandeParNom, commandesDuClient, montantsDeCommande, obtenirJeton, suiviDeCommande } from '../connectors/shopify.ts';
 import type { CommandeShopify, MontantsShopify, SuiviShopify } from '../connectors/shopify.ts';
+import { lireSuiviColisPrive, NUMERO_COLIS_PRIVE } from '../connectors/colis-prive-suivi.ts';
+import type { LectureColisPrive } from '../connectors/colis-prive-suivi.ts';
+import { faitDeSuivi } from '../core/suivi-transporteur.ts';
 import { executerEnquetes } from '../core/enquete.ts';
 import { executerSousCategories } from '../core/sous-categorie.ts';
 import { budgetNeuf, lirePiecesDuFil, MODELE_PIECES_RECOURS } from '../core/lecture-pieces.ts';
@@ -340,6 +343,34 @@ export interface Sources extends SourcesIdentite {
   // absents, une pièce à lire devient pieces_non_lues (raison `arret`), jamais une décision sans lecture.
   lirePiece?(messageId: string, attachmentId: string, max: number): Promise<Uint8Array>;
   clientPieces?: ClientPieces;
+  // SUIVI-COLIS-1202 (décisions 42 et 46) : page publique Colis Privé d'un n° de suivi (connectors/colis-prive-suivi.ts), lue sous la porte de
+  // suiviTransporteurUtile, au plus PLAFOND_SUIVI_TRANSPORTEUR fois par passage. Rend une issue, ne lève jamais. Absente : jamais lue.
+  lireSuiviColisPrive?(numeroSuivi: string, lien?: string | null): Promise<LectureColisPrive>;
+}
+
+// SUIVI-COLIS-1202 : pages Colis Privé lues au plus par passage (≈ 20 demandes par jour sur deux passages, une sur deux de suivi ; chaque lecture est
+// bornée par DELAI_COLIS_PRIVE_MS). Au-delà : compté `suivi_transporteur_colis_prive_plafond`, le dossier est routé sans le fait (comme avant).
+export const PLAFOND_SUIVI_TRANSPORTEUR = 15;
+const INTENTIONS_SUIVI_TRANSPORTEUR: readonly string[] = ['suivi_colis', 'point_relais', 'livre_non_recu'];
+
+// Décision 42 : l'état du colis ne se relit que pour un dossier où il compte : intention de suivi, de point relais ou de non-réception lue par A ou B,
+// ou réclamation Futurlog ouverte pour ce n° (dossier qui évolue). Jamais pour une question simple (information, fiche).
+export function suiviTransporteurUtile(intentions: readonly (string | null | undefined)[], reclamationOuverte: boolean): boolean {
+  return reclamationOuverte || intentions.some((i) => i != null && INTENTIONS_SUIVI_TRANSPORTEUR.includes(i));
+}
+
+// N° de suivi Colis Privé d'une commande : un seul colis, son lien Futurlog sur colisprive.com (le lien que la cliente clique), n° de forme stricte.
+// Plusieurs colis, autre transporteur ou lien illisible : null (aucune lecture ; décision 46 : aucun lecteur pour les autres transporteurs).
+export function numeroColisPrive(c: Pick<CommandeLue, 'colisSuivi'>): string | null {
+  const colis = c.colisSuivi ?? [];
+  if (colis.length !== 1) return null;
+  const { numeroSuivi, url } = colis[0]!;
+  if (numeroSuivi === null || url === null || !NUMERO_COLIS_PRIVE.test(numeroSuivi.trim())) return null;
+  try {
+    return new URL(url.trim()).hostname === 'colisprive.com' ? numeroSuivi.trim() : null;
+  } catch {
+    return null;
+  }
 }
 
 export interface Stockage {
@@ -1246,6 +1277,45 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
     await decider(id, f, exceptionHorsRouteur('lecture_impossible', `§2 étape 6 : ${ECHECS_MAX} passages en échec de suite`), null, null, null, null, etat);
   }
 
+  // SUIVI-COLIS-1202 : fait « suivi transporteur » posé sur les commandes d'un dossier où l'état compte (suiviTransporteurUtile). Le fait Shopify (UPS) est
+  // déjà lu avec la commande ; sinon la page Colis Privé du colis unique, une fois par n° et par passage, sous le plafond. Une panne, une page sans ligne ou
+  // le plafond ne posent qu'un compteur `suivi_transporteur_<source>_<issue>` : jamais un échec du passage, jamais une exception nouvelle.
+  const suivisDuPassage = new Map<string, LectureColisPrive>();
+  let lecturesSuivi = 0;
+  async function avecSuiviTransporteur(A: SortieClassifieur | null, B: SortieClassifieur | null, stocke: EtatStocke, commandes: Record<string, CommandeLue>): Promise<Record<string, CommandeLue>> {
+    const sortie: Record<string, CommandeLue> = {};
+    for (const [n, c] of Object.entries(commandes)) {
+      sortie[n] = c;
+      if (!suiviTransporteurUtile([A?.intention, B?.intention], stocke.reclamations?.[n] !== undefined)) continue;
+      if (c.suiviTransporteur != null) {
+        compter(`suivi_transporteur_${c.suiviTransporteur.source}_lu`);
+        if (c.suiviTransporteur.etape === 'inconnu') compter(`suivi_transporteur_${c.suiviTransporteur.source}_etape_inconnue`);
+        continue;
+      }
+      const numeroSuivi = numeroColisPrive(c);
+      if (numeroSuivi === null || sources.lireSuiviColisPrive === undefined) continue;
+      let lu = suivisDuPassage.get(numeroSuivi);
+      if (lu === undefined) {
+        if (lecturesSuivi >= PLAFOND_SUIVI_TRANSPORTEUR) {
+          compter('suivi_transporteur_colis_prive_plafond');
+          continue;
+        }
+        lecturesSuivi++;
+        try {
+          lu = await sources.lireSuiviColisPrive(numeroSuivi, c.colisSuivi?.[0]?.url ?? null);
+        } catch {
+          lu = { issue: 'reseau' };
+        }
+        suivisDuPassage.set(numeroSuivi, lu);
+        compter(`suivi_transporteur_colis_prive_${lu.issue}`);
+      }
+      const fait = lu.issue === 'lu' ? faitDeSuivi('colis_prive', lu.evenements) : null;
+      if (fait?.etape === 'inconnu') compter('suivi_transporteur_colis_prive_etape_inconnue');
+      sortie[n] = { ...c, suiviTransporteur: fait };
+    }
+    return sortie;
+  }
+
   // Les doublons après leur élu (stable pour le reste) : le dossier de l'élu existe quand ils le rejoignent.
   const ordre = [...prepares.filter((x) => !(x.type === 'classe' && elus.has(x.f.filId))), ...prepares.filter((x) => x.type === 'classe' && elus.has(x.f.filId))];
   for (const x of ordre) {
@@ -1276,8 +1346,8 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
     try {
       const cle = groupes.get(x.f.filId) ?? null;
       const autres = citations.filter((o) => o.f.filId !== x.f.filId && (cle === null || o.cle !== cle));
-      const commandes = Object.fromEntries(Object.entries(x.lectures.commandes).map(([n, c]) =>
-        [n, autres.some((o) => o.numeros.includes(n)) ? { ...c, casEnregistre: true } : c]));
+      const commandes = await avecSuiviTransporteur(x.A, x.B, x.stocke, Object.fromEntries(Object.entries(x.lectures.commandes).map(([n, c]) =>
+        [n, autres.some((o) => o.numeros.includes(n)) ? { ...c, casEnregistre: true } : c])));
       const duDemandeur = x.f.demandeur === '' ? [] : autres.filter((o) => o.f.demandeur === x.f.demandeur).flatMap((o) => o.numeros);
       entree = avecLecture(construireEntree({
         fil: x.f, maintenant, passage: p.passage, rang: x.rang, A: x.A, B: x.B, commandes, autresCommandes: x.lectures.autres, historiqueLu: x.lectures.autresLues,
@@ -1868,6 +1938,7 @@ export async function sourcesReelles(c: Config): Promise<Sources> {
     montantsDeCommande: (numero) => montantsDeCommande(shopify, jeton, numero, { essais: 2 }),
     lirePiece: (messageId, attachmentId, max) => getAttachment(gmail, messageId, attachmentId, max),
     clientPieces: claude,
+    lireSuiviColisPrive: (numeroSuivi, lien) => lireSuiviColisPrive(numeroSuivi, { lien }),
   };
 }
 

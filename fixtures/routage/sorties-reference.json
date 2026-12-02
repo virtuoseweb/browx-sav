@@ -1,5 +1,5 @@
 {
- "genere": "routeur du 2026-11-17 avant la tranche 2 du lot 3 : arbre de travail, PAS le commit 8e46d0d ; il comprend le veto remboursement de T1, T10, T11, T12 (lot voisin non commité, tasks/todo.md), dont les six entrées « remboursement » ajoutées à la revue de la tranche 2 ; régénéré le 2026-11-24 (signalements : exception « menace » retirée de l'étape 1, diagnostic.signalement posé)",
+ "genere": "routeur du 2026-11-17 avant la tranche 2 du lot 3 : arbre de travail, PAS le commit 8e46d0d ; il comprend le veto remboursement de T1, T10, T11, T12 (lot voisin non commité, tasks/todo.md), dont les six entrées « remboursement » ajoutées à la revue de la tranche 2 ; régénéré le 2026-11-24 (signalements : exception « menace » retirée de l'étape 1, diagnostic.signalement posé) ; r232 à r240 ajoutés le 2026-12-02 (SUIVI-COLIS-1202, suivi lu chez le transporteur), sorties d'avant inchangées",
  "scenarios": [
   {
    "id": "r001",
@@ -32905,6 +32905,1408 @@
      "signaux": [
       "defaut"
      ],
+     "identiteConfirmee": true
+    }
+   }
+  },
+  {
+   "id": "r232",
+   "entree": {
+    "contexte": {
+     "maintenant": "2026-11-10T11:00:00+01:00",
+     "mode": "a",
+     "passage": null,
+     "fermetureDeclaree": false,
+     "rangDansPassage": null,
+     "plafondParPassage": null,
+     "ticketF1": null,
+     "rebondNotreEnvoi": false,
+     "ticketF1Ouvert": false
+    },
+    "canal": "email",
+    "categorie": null,
+    "objet": "",
+    "messages": [
+     {
+      "texte": "Bonjour, pouvez-vous me dire où en est ma commande #20132 ? Merci",
+      "recuLe": "2026-11-10T08:00:00.000Z"
+     }
+    ],
+    "texteMasque": "",
+    "piecesJointes": 0,
+    "imagesEnLigneKo": [],
+    "exclusion": null,
+    "expediteur": {
+     "adresseBrowX": false,
+     "authentifie": true,
+     "replyToDifferent": false,
+     "nomAffichage": null
+    },
+    "fil": {
+     "etat": "NOUVEAU",
+     "messagesSortants": 0,
+     "modeleDejaEnvoye": null,
+     "messageOrigine": null,
+     "precisionVariante": null,
+     "numeroDossier": null,
+     "dossier": null,
+     "validationHumaine": false,
+     "messageHumainPosterieurAValidation": false,
+     "dossierDejaTicket": false,
+     "t6Envoye": false,
+     "reponduParBrouillon": false,
+     "envoiAmbigu": null
+    },
+    "A": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "#20132",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "pouvez-vous me dire où en est ma commande #20132"
+     ]
+    },
+    "B": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "#20132",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "pouvez-vous me dire où en est ma commande #20132"
+     ]
+    },
+    "commandes": {
+     "#20132": {
+      "numero": "#20132",
+      "etat": 90,
+      "etatsColis": [
+       90
+      ],
+      "carrierCode": "UPS",
+      "colise": false,
+      "ageColisageMinJO": null,
+      "ageColisageMaxJO": null,
+      "immobileJO": null,
+      "preuveTransporteur": null,
+      "creeeIlYaJours": null,
+      "expedieeIlYaJours": null,
+      "livreeIlYaJours": null,
+      "etatRelu": false,
+      "colisSuivi": [
+       {
+        "numeroSuivi": "1Z999AA10123456784",
+        "url": "https://wwwapps.ups.com/WebTracking/track?trackNums=1Z999AA10123456784"
+       }
+      ],
+      "suiviTransporteur": {
+       "source": "shopify",
+       "etape": "en_transit",
+       "dernierEvenementLe": "2026-11-09T14:20:00Z",
+       "livreLe": null
+      },
+      "ecartParcelOrderLines": null,
+      "fulfillment": "FULFILLED",
+      "retourExistant": false,
+      "remboursement": false,
+      "annulee": false,
+      "articleRembourse": false,
+      "commandeIncomplete": false,
+      "articleRecuEgalLigneCommandee": false,
+      "lignes": null,
+      "casEnregistre": false,
+      "emailIdentique": true,
+      "codePostal": null,
+      "raisonSociale": null,
+      "prenom": null
+     }
+    },
+    "autresCommandes": [],
+    "numerosConnusBase": [],
+    "historiqueEnvois": [],
+    "doublons": {
+     "autresFils": 0,
+     "elu": true
+    },
+    "corroboration": false
+   },
+   "sortie": {
+    "route": "modele_brow_x",
+    "routeAujourdhui": "exception",
+    "modele": "client-colis-en-acheminement",
+    "codeMessage": "T11",
+    "actions": [],
+    "urgente": false,
+    "motif": "colis_en_route_lu",
+    "regle": "§3.1 suivi, T11 état lu chez le transporteur (SUIVI-COLIS-1202)",
+    "prenom": null,
+    "variante": null,
+    "envoiAuPlusTot": "2026-11-10T10:00:00.000Z",
+    "diagnostic": {
+     "etape": "table",
+     "sansClassifieur": false,
+     "numerosStricts": [
+      "20132"
+     ],
+     "numeroRetenu": "#20132",
+     "numeroFaible": false,
+     "familles": [
+      "demande"
+     ],
+     "signaux": [],
+     "identiteConfirmee": true
+    }
+   }
+  },
+  {
+   "id": "r233",
+   "entree": {
+    "contexte": {
+     "maintenant": "2026-11-10T11:00:00+01:00",
+     "mode": "a",
+     "passage": null,
+     "fermetureDeclaree": false,
+     "rangDansPassage": null,
+     "plafondParPassage": null,
+     "ticketF1": null,
+     "rebondNotreEnvoi": false,
+     "ticketF1Ouvert": false
+    },
+    "canal": "email",
+    "categorie": null,
+    "objet": "",
+    "messages": [
+     {
+      "texte": "Bonjour, je voudrais savoir où se trouve mon colis, commande #20133, je l'attends pour un rendez-vous important. Merci",
+      "recuLe": "2026-11-10T08:00:00.000Z"
+     }
+    ],
+    "texteMasque": "",
+    "piecesJointes": 0,
+    "imagesEnLigneKo": [],
+    "exclusion": null,
+    "expediteur": {
+     "adresseBrowX": false,
+     "authentifie": true,
+     "replyToDifferent": false,
+     "nomAffichage": null
+    },
+    "fil": {
+     "etat": "NOUVEAU",
+     "messagesSortants": 0,
+     "modeleDejaEnvoye": null,
+     "messageOrigine": null,
+     "precisionVariante": null,
+     "numeroDossier": null,
+     "dossier": null,
+     "validationHumaine": false,
+     "messageHumainPosterieurAValidation": false,
+     "dossierDejaTicket": false,
+     "t6Envoye": false,
+     "reponduParBrouillon": false,
+     "envoiAmbigu": null
+    },
+    "A": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "#20133",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "je voudrais savoir où se trouve mon colis, commande #20133, je l'attends pour un rendez-vous important. Merci"
+     ]
+    },
+    "B": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "#20133",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "je voudrais savoir où se trouve mon colis, commande #20133, je l'attends pour un rendez-vous important. Merci"
+     ]
+    },
+    "commandes": {
+     "#20133": {
+      "numero": "#20133",
+      "etat": 90,
+      "etatsColis": [
+       90
+      ],
+      "carrierCode": "CPR_72A",
+      "colise": false,
+      "ageColisageMinJO": null,
+      "ageColisageMaxJO": null,
+      "immobileJO": null,
+      "preuveTransporteur": null,
+      "creeeIlYaJours": null,
+      "expedieeIlYaJours": null,
+      "livreeIlYaJours": null,
+      "etatRelu": true,
+      "colisSuivi": [
+       {
+        "numeroSuivi": "AB1234567833",
+        "url": "https://colisprive.com/moncolis/pages/detailColis.aspx?numColis=AB1234567833"
+       }
+      ],
+      "suiviTransporteur": {
+       "source": "colis_prive",
+       "etape": "livre",
+       "dernierEvenementLe": "2026-11-09",
+       "livreLe": "2026-11-09"
+      },
+      "ecartParcelOrderLines": null,
+      "fulfillment": "FULFILLED",
+      "retourExistant": false,
+      "remboursement": false,
+      "annulee": false,
+      "articleRembourse": false,
+      "commandeIncomplete": false,
+      "articleRecuEgalLigneCommandee": false,
+      "lignes": null,
+      "casEnregistre": false,
+      "emailIdentique": true,
+      "codePostal": null,
+      "raisonSociale": null,
+      "prenom": null
+     }
+    },
+    "autresCommandes": [],
+    "numerosConnusBase": [],
+    "historiqueEnvois": [],
+    "doublons": {
+     "autresFils": 0,
+     "elu": true
+    },
+    "corroboration": false
+   },
+   "sortie": {
+    "route": "modele_brow_x",
+    "routeAujourdhui": "exception",
+    "modele": "client-colis-indique-livre",
+    "codeMessage": "T150",
+    "actions": [],
+    "urgente": false,
+    "motif": "colis_livre_date_lue",
+    "regle": "§3.1 suivi, T150 date lue chez le transporteur (SUIVI-COLIS-1202)",
+    "prenom": null,
+    "variante": null,
+    "envoiAuPlusTot": "2026-11-10T10:00:00.000Z",
+    "diagnostic": {
+     "etape": "table",
+     "sansClassifieur": false,
+     "numerosStricts": [
+      "20133"
+     ],
+     "numeroRetenu": "#20133",
+     "numeroFaible": false,
+     "familles": [],
+     "signaux": [],
+     "identiteConfirmee": true
+    }
+   }
+  },
+  {
+   "id": "r234",
+   "entree": {
+    "contexte": {
+     "maintenant": "2026-11-10T11:00:00+01:00",
+     "mode": "a",
+     "passage": null,
+     "fermetureDeclaree": false,
+     "rangDansPassage": null,
+     "plafondParPassage": null,
+     "ticketF1": null,
+     "rebondNotreEnvoi": false,
+     "ticketF1Ouvert": false
+    },
+    "canal": "email",
+    "categorie": null,
+    "objet": "",
+    "messages": [
+     {
+      "texte": "Bonjour, pouvez-vous me dire où en est ma commande #20134 ? Merci",
+      "recuLe": "2026-11-10T08:00:00.000Z"
+     }
+    ],
+    "texteMasque": "",
+    "piecesJointes": 0,
+    "imagesEnLigneKo": [],
+    "exclusion": null,
+    "expediteur": {
+     "adresseBrowX": false,
+     "authentifie": true,
+     "replyToDifferent": false,
+     "nomAffichage": null
+    },
+    "fil": {
+     "etat": "NOUVEAU",
+     "messagesSortants": 0,
+     "modeleDejaEnvoye": null,
+     "messageOrigine": null,
+     "precisionVariante": null,
+     "numeroDossier": null,
+     "dossier": null,
+     "validationHumaine": false,
+     "messageHumainPosterieurAValidation": false,
+     "dossierDejaTicket": false,
+     "t6Envoye": false,
+     "reponduParBrouillon": false,
+     "envoiAmbigu": null
+    },
+    "A": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "#20134",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "pouvez-vous me dire où en est ma commande #20134"
+     ]
+    },
+    "B": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "#20134",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "pouvez-vous me dire où en est ma commande #20134"
+     ]
+    },
+    "commandes": {
+     "#20134": {
+      "numero": "#20134",
+      "etat": 90,
+      "etatsColis": [
+       90
+      ],
+      "carrierCode": "CPR_72A",
+      "colise": false,
+      "ageColisageMinJO": null,
+      "ageColisageMaxJO": null,
+      "immobileJO": null,
+      "preuveTransporteur": null,
+      "creeeIlYaJours": null,
+      "expedieeIlYaJours": null,
+      "livreeIlYaJours": null,
+      "etatRelu": false,
+      "colisSuivi": [
+       {
+        "numeroSuivi": "AB1234567834",
+        "url": "https://colisprive.com/moncolis/pages/detailColis.aspx?numColis=AB1234567834"
+       }
+      ],
+      "suiviTransporteur": {
+       "source": "colis_prive",
+       "etape": "en_livraison",
+       "dernierEvenementLe": "2026-11-10",
+       "livreLe": null
+      },
+      "ecartParcelOrderLines": null,
+      "fulfillment": "FULFILLED",
+      "retourExistant": false,
+      "remboursement": false,
+      "annulee": false,
+      "articleRembourse": false,
+      "commandeIncomplete": false,
+      "articleRecuEgalLigneCommandee": false,
+      "lignes": null,
+      "casEnregistre": false,
+      "emailIdentique": true,
+      "codePostal": null,
+      "raisonSociale": null,
+      "prenom": null
+     }
+    },
+    "autresCommandes": [],
+    "numerosConnusBase": [],
+    "historiqueEnvois": [],
+    "doublons": {
+     "autresFils": 0,
+     "elu": true
+    },
+    "corroboration": false
+   },
+   "sortie": {
+    "route": "modele_brow_x",
+    "routeAujourdhui": "exception",
+    "modele": "client-colis-en-acheminement",
+    "codeMessage": "T11",
+    "actions": [],
+    "urgente": false,
+    "motif": "colis_en_route_lu",
+    "regle": "§3.1 suivi, T11 état lu chez le transporteur (SUIVI-COLIS-1202)",
+    "prenom": null,
+    "variante": null,
+    "envoiAuPlusTot": "2026-11-10T10:00:00.000Z",
+    "diagnostic": {
+     "etape": "table",
+     "sansClassifieur": false,
+     "numerosStricts": [
+      "20134"
+     ],
+     "numeroRetenu": "#20134",
+     "numeroFaible": false,
+     "familles": [
+      "demande"
+     ],
+     "signaux": [],
+     "identiteConfirmee": true
+    }
+   }
+  },
+  {
+   "id": "r235",
+   "entree": {
+    "contexte": {
+     "maintenant": "2026-11-10T11:00:00+01:00",
+     "mode": "a",
+     "passage": null,
+     "fermetureDeclaree": false,
+     "rangDansPassage": null,
+     "plafondParPassage": null,
+     "ticketF1": null,
+     "rebondNotreEnvoi": false,
+     "ticketF1Ouvert": false
+    },
+    "canal": "email",
+    "categorie": null,
+    "objet": "",
+    "messages": [
+     {
+      "texte": "Bonjour, pouvez-vous me dire où en est ma commande #20135 ? Merci",
+      "recuLe": "2026-11-10T08:00:00.000Z"
+     }
+    ],
+    "texteMasque": "",
+    "piecesJointes": 0,
+    "imagesEnLigneKo": [],
+    "exclusion": null,
+    "expediteur": {
+     "adresseBrowX": false,
+     "authentifie": true,
+     "replyToDifferent": false,
+     "nomAffichage": null
+    },
+    "fil": {
+     "etat": "NOUVEAU",
+     "messagesSortants": 0,
+     "modeleDejaEnvoye": null,
+     "messageOrigine": null,
+     "precisionVariante": null,
+     "numeroDossier": null,
+     "dossier": null,
+     "validationHumaine": false,
+     "messageHumainPosterieurAValidation": false,
+     "dossierDejaTicket": false,
+     "t6Envoye": false,
+     "reponduParBrouillon": false,
+     "envoiAmbigu": null
+    },
+    "A": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "#20135",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "pouvez-vous me dire où en est ma commande #20135"
+     ]
+    },
+    "B": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "#20135",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "pouvez-vous me dire où en est ma commande #20135"
+     ]
+    },
+    "commandes": {
+     "#20135": {
+      "numero": "#20135",
+      "etat": 90,
+      "etatsColis": [
+       90
+      ],
+      "carrierCode": "CPR_72A",
+      "colise": false,
+      "ageColisageMinJO": null,
+      "ageColisageMaxJO": null,
+      "immobileJO": null,
+      "preuveTransporteur": null,
+      "creeeIlYaJours": null,
+      "expedieeIlYaJours": null,
+      "livreeIlYaJours": null,
+      "etatRelu": false,
+      "colisSuivi": [
+       {
+        "numeroSuivi": "AB1234567835",
+        "url": "https://colisprive.com/moncolis/pages/detailColis.aspx?numColis=AB1234567835"
+       }
+      ],
+      "suiviTransporteur": {
+       "source": "colis_prive",
+       "etape": "tentative_echouee",
+       "dernierEvenementLe": "2026-11-09",
+       "livreLe": null
+      },
+      "ecartParcelOrderLines": null,
+      "fulfillment": "FULFILLED",
+      "retourExistant": false,
+      "remboursement": false,
+      "annulee": false,
+      "articleRembourse": false,
+      "commandeIncomplete": false,
+      "articleRecuEgalLigneCommandee": false,
+      "lignes": null,
+      "casEnregistre": false,
+      "emailIdentique": true,
+      "codePostal": null,
+      "raisonSociale": null,
+      "prenom": null
+     }
+    },
+    "autresCommandes": [],
+    "numerosConnusBase": [],
+    "historiqueEnvois": [],
+    "doublons": {
+     "autresFils": 0,
+     "elu": true
+    },
+    "corroboration": false
+   },
+   "sortie": {
+    "route": "exception",
+    "routeAujourdhui": "exception",
+    "modele": null,
+    "codeMessage": null,
+    "actions": [],
+    "urgente": false,
+    "motif": "suivi_tentative_echouee",
+    "regle": "§3.1 suivi, état lu chez le transporteur (SUIVI-COLIS-1202)",
+    "prenom": null,
+    "variante": null,
+    "envoiAuPlusTot": null,
+    "diagnostic": {
+     "etape": "table",
+     "sansClassifieur": false,
+     "numerosStricts": [
+      "20135"
+     ],
+     "numeroRetenu": "#20135",
+     "numeroFaible": false,
+     "familles": [
+      "demande"
+     ],
+     "signaux": [],
+     "identiteConfirmee": true
+    }
+   }
+  },
+  {
+   "id": "r236",
+   "entree": {
+    "contexte": {
+     "maintenant": "2026-11-10T11:00:00+01:00",
+     "mode": "a",
+     "passage": null,
+     "fermetureDeclaree": false,
+     "rangDansPassage": null,
+     "plafondParPassage": null,
+     "ticketF1": null,
+     "rebondNotreEnvoi": false,
+     "ticketF1Ouvert": false
+    },
+    "canal": "email",
+    "categorie": null,
+    "objet": "",
+    "messages": [
+     {
+      "texte": "Bonjour, mon colis de la commande #20136 est-il arrivé au point relais ? Merci",
+      "recuLe": "2026-11-10T08:00:00.000Z"
+     }
+    ],
+    "texteMasque": "",
+    "piecesJointes": 0,
+    "imagesEnLigneKo": [],
+    "exclusion": null,
+    "expediteur": {
+     "adresseBrowX": false,
+     "authentifie": true,
+     "replyToDifferent": false,
+     "nomAffichage": null
+    },
+    "fil": {
+     "etat": "NOUVEAU",
+     "messagesSortants": 0,
+     "modeleDejaEnvoye": null,
+     "messageOrigine": null,
+     "precisionVariante": null,
+     "numeroDossier": null,
+     "dossier": null,
+     "validationHumaine": false,
+     "messageHumainPosterieurAValidation": false,
+     "dossierDejaTicket": false,
+     "t6Envoye": false,
+     "reponduParBrouillon": false,
+     "envoiAmbigu": null
+    },
+    "A": {
+     "intention": "point_relais",
+     "sousType": null,
+     "numero": "#20136",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "mon colis de la commande #20136 est-il arrivé au point relais"
+     ]
+    },
+    "B": {
+     "intention": "point_relais",
+     "sousType": null,
+     "numero": "#20136",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "mon colis de la commande #20136 est-il arrivé au point relais"
+     ]
+    },
+    "commandes": {
+     "#20136": {
+      "numero": "#20136",
+      "etat": 90,
+      "etatsColis": [
+       90
+      ],
+      "carrierCode": "CPR_72A",
+      "colise": false,
+      "ageColisageMinJO": null,
+      "ageColisageMaxJO": null,
+      "immobileJO": null,
+      "preuveTransporteur": null,
+      "creeeIlYaJours": null,
+      "expedieeIlYaJours": null,
+      "livreeIlYaJours": null,
+      "etatRelu": false,
+      "colisSuivi": [
+       {
+        "numeroSuivi": "AB1234567836",
+        "url": "https://colisprive.com/moncolis/pages/detailColis.aspx?numColis=AB1234567836"
+       }
+      ],
+      "suiviTransporteur": {
+       "source": "colis_prive",
+       "etape": "point_relais",
+       "dernierEvenementLe": "2026-11-09",
+       "livreLe": null
+      },
+      "ecartParcelOrderLines": null,
+      "fulfillment": "FULFILLED",
+      "retourExistant": false,
+      "remboursement": false,
+      "annulee": false,
+      "articleRembourse": false,
+      "commandeIncomplete": false,
+      "articleRecuEgalLigneCommandee": false,
+      "lignes": null,
+      "casEnregistre": false,
+      "emailIdentique": true,
+      "codePostal": null,
+      "raisonSociale": null,
+      "prenom": null
+     }
+    },
+    "autresCommandes": [],
+    "numerosConnusBase": [],
+    "historiqueEnvois": [],
+    "doublons": {
+     "autresFils": 0,
+     "elu": true
+    },
+    "corroboration": false
+   },
+   "sortie": {
+    "route": "modele_brow_x",
+    "routeAujourdhui": "exception",
+    "modele": "client-colis-point-relais",
+    "codeMessage": "T12",
+    "actions": [],
+    "urgente": false,
+    "motif": "colis_au_point_relais_lu",
+    "regle": "§3.1 suivi, T12 état lu chez le transporteur (SUIVI-COLIS-1202)",
+    "prenom": null,
+    "variante": null,
+    "envoiAuPlusTot": "2026-11-10T10:00:00.000Z",
+    "diagnostic": {
+     "etape": "table",
+     "sansClassifieur": false,
+     "numerosStricts": [
+      "20136"
+     ],
+     "numeroRetenu": "#20136",
+     "numeroFaible": false,
+     "familles": [
+      "demande"
+     ],
+     "signaux": [
+      "verifications_deja_faites"
+     ],
+     "identiteConfirmee": true
+    }
+   }
+  },
+  {
+   "id": "r237",
+   "entree": {
+    "contexte": {
+     "maintenant": "2026-11-10T11:00:00+01:00",
+     "mode": "a",
+     "passage": null,
+     "fermetureDeclaree": false,
+     "rangDansPassage": null,
+     "plafondParPassage": null,
+     "ticketF1": null,
+     "rebondNotreEnvoi": false,
+     "ticketF1Ouvert": false
+    },
+    "canal": "email",
+    "categorie": null,
+    "objet": "",
+    "messages": [
+     {
+      "texte": "Bonjour, je voudrais savoir où se trouve mon colis, commande #20137, je l'attends pour un rendez-vous important. Merci",
+      "recuLe": "2026-11-10T08:00:00.000Z"
+     }
+    ],
+    "texteMasque": "",
+    "piecesJointes": 0,
+    "imagesEnLigneKo": [],
+    "exclusion": null,
+    "expediteur": {
+     "adresseBrowX": false,
+     "authentifie": true,
+     "replyToDifferent": false,
+     "nomAffichage": null
+    },
+    "fil": {
+     "etat": "NOUVEAU",
+     "messagesSortants": 0,
+     "modeleDejaEnvoye": null,
+     "messageOrigine": null,
+     "precisionVariante": null,
+     "numeroDossier": null,
+     "dossier": null,
+     "validationHumaine": false,
+     "messageHumainPosterieurAValidation": false,
+     "dossierDejaTicket": false,
+     "t6Envoye": false,
+     "reponduParBrouillon": false,
+     "envoiAmbigu": null
+    },
+    "A": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "#20137",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "je voudrais savoir où se trouve mon colis, commande #20137, je l'attends pour un rendez-vous important. Merci"
+     ]
+    },
+    "B": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "#20137",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "je voudrais savoir où se trouve mon colis, commande #20137, je l'attends pour un rendez-vous important. Merci"
+     ]
+    },
+    "commandes": {
+     "#20137": {
+      "numero": "#20137",
+      "etat": 90,
+      "etatsColis": [
+       90
+      ],
+      "carrierCode": "CPR_72A",
+      "colise": false,
+      "ageColisageMinJO": null,
+      "ageColisageMaxJO": null,
+      "immobileJO": null,
+      "preuveTransporteur": null,
+      "creeeIlYaJours": null,
+      "expedieeIlYaJours": null,
+      "livreeIlYaJours": null,
+      "etatRelu": true,
+      "colisSuivi": [
+       {
+        "numeroSuivi": "AB1234567837",
+        "url": "https://colisprive.com/moncolis/pages/detailColis.aspx?numColis=AB1234567837"
+       }
+      ],
+      "suiviTransporteur": null,
+      "ecartParcelOrderLines": null,
+      "fulfillment": "FULFILLED",
+      "retourExistant": false,
+      "remboursement": false,
+      "annulee": false,
+      "articleRembourse": false,
+      "commandeIncomplete": false,
+      "articleRecuEgalLigneCommandee": false,
+      "lignes": null,
+      "casEnregistre": false,
+      "emailIdentique": true,
+      "codePostal": null,
+      "raisonSociale": null,
+      "prenom": null
+     }
+    },
+    "autresCommandes": [],
+    "numerosConnusBase": [],
+    "historiqueEnvois": [],
+    "doublons": {
+     "autresFils": 0,
+     "elu": true
+    },
+    "corroboration": false
+   },
+   "sortie": {
+    "route": "exception",
+    "routeAujourdhui": "exception",
+    "modele": null,
+    "codeMessage": null,
+    "actions": [],
+    "urgente": false,
+    "motif": "suivi_90_ambigu",
+    "regle": "§3.1 suivi 90",
+    "prenom": null,
+    "variante": null,
+    "envoiAuPlusTot": null,
+    "diagnostic": {
+     "etape": "table",
+     "sansClassifieur": false,
+     "numerosStricts": [
+      "20137"
+     ],
+     "numeroRetenu": "#20137",
+     "numeroFaible": false,
+     "familles": [],
+     "signaux": [],
+     "identiteConfirmee": true
+    }
+   }
+  },
+  {
+   "id": "r238",
+   "entree": {
+    "contexte": {
+     "maintenant": "2026-11-10T11:00:00+01:00",
+     "mode": "a",
+     "passage": null,
+     "fermetureDeclaree": false,
+     "rangDansPassage": null,
+     "plafondParPassage": null,
+     "ticketF1": null,
+     "rebondNotreEnvoi": false,
+     "ticketF1Ouvert": false
+    },
+    "canal": "email",
+    "categorie": null,
+    "objet": "",
+    "messages": [
+     {
+      "texte": "Bonjour, pouvez-vous me dire où en est ma commande #20138 ? Merci",
+      "recuLe": "2026-11-10T08:00:00.000Z"
+     }
+    ],
+    "texteMasque": "",
+    "piecesJointes": 0,
+    "imagesEnLigneKo": [],
+    "exclusion": null,
+    "expediteur": {
+     "adresseBrowX": false,
+     "authentifie": true,
+     "replyToDifferent": false,
+     "nomAffichage": null
+    },
+    "fil": {
+     "etat": "NOUVEAU",
+     "messagesSortants": 0,
+     "modeleDejaEnvoye": null,
+     "messageOrigine": null,
+     "precisionVariante": null,
+     "numeroDossier": null,
+     "dossier": null,
+     "validationHumaine": false,
+     "messageHumainPosterieurAValidation": false,
+     "dossierDejaTicket": false,
+     "t6Envoye": false,
+     "reponduParBrouillon": false,
+     "envoiAmbigu": null
+    },
+    "A": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "#20138",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "pouvez-vous me dire où en est ma commande #20138"
+     ]
+    },
+    "B": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "#20138",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "pouvez-vous me dire où en est ma commande #20138"
+     ]
+    },
+    "commandes": {
+     "#20138": {
+      "numero": "#20138",
+      "etat": 90,
+      "etatsColis": [
+       90
+      ],
+      "carrierCode": "CPR_72A",
+      "colise": false,
+      "ageColisageMinJO": null,
+      "ageColisageMaxJO": null,
+      "immobileJO": null,
+      "preuveTransporteur": null,
+      "creeeIlYaJours": null,
+      "expedieeIlYaJours": null,
+      "livreeIlYaJours": null,
+      "etatRelu": false,
+      "colisSuivi": [
+       {
+        "numeroSuivi": "AB1234567838",
+        "url": "https://colisprive.com/moncolis/pages/detailColis.aspx?numColis=AB1234567838"
+       }
+      ],
+      "suiviTransporteur": null,
+      "ecartParcelOrderLines": null,
+      "fulfillment": "FULFILLED",
+      "retourExistant": false,
+      "remboursement": false,
+      "annulee": false,
+      "articleRembourse": false,
+      "commandeIncomplete": false,
+      "articleRecuEgalLigneCommandee": false,
+      "lignes": null,
+      "casEnregistre": false,
+      "emailIdentique": true,
+      "codePostal": null,
+      "raisonSociale": null,
+      "prenom": null
+     }
+    },
+    "autresCommandes": [],
+    "numerosConnusBase": [],
+    "historiqueEnvois": [],
+    "doublons": {
+     "autresFils": 0,
+     "elu": true
+    },
+    "corroboration": false
+   },
+   "sortie": {
+    "route": "exception",
+    "routeAujourdhui": "exception",
+    "modele": null,
+    "codeMessage": null,
+    "actions": [],
+    "urgente": false,
+    "motif": "etat_non_relu",
+    "regle": "R14 a",
+    "prenom": null,
+    "variante": null,
+    "envoiAuPlusTot": null,
+    "diagnostic": {
+     "etape": "donnees",
+     "sansClassifieur": false,
+     "numerosStricts": [
+      "20138"
+     ],
+     "numeroRetenu": "#20138",
+     "numeroFaible": false,
+     "familles": [
+      "demande"
+     ],
+     "signaux": [],
+     "identiteConfirmee": null
+    }
+   }
+  },
+  {
+   "id": "r239",
+   "entree": {
+    "contexte": {
+     "maintenant": "2026-11-10T11:00:00+01:00",
+     "mode": "a",
+     "passage": null,
+     "fermetureDeclaree": false,
+     "rangDansPassage": null,
+     "plafondParPassage": null,
+     "ticketF1": null,
+     "rebondNotreEnvoi": false,
+     "ticketF1Ouvert": false
+    },
+    "canal": "email",
+    "categorie": null,
+    "objet": "",
+    "messages": [
+     {
+      "texte": "Bonjour, pouvez-vous me dire où en est ma commande #20139 ? Merci",
+      "recuLe": "2026-11-10T08:00:00.000Z"
+     }
+    ],
+    "texteMasque": "",
+    "piecesJointes": 0,
+    "imagesEnLigneKo": [],
+    "exclusion": null,
+    "expediteur": {
+     "adresseBrowX": false,
+     "authentifie": true,
+     "replyToDifferent": false,
+     "nomAffichage": null
+    },
+    "fil": {
+     "etat": "NOUVEAU",
+     "messagesSortants": 0,
+     "modeleDejaEnvoye": null,
+     "messageOrigine": null,
+     "precisionVariante": null,
+     "numeroDossier": null,
+     "dossier": null,
+     "validationHumaine": false,
+     "messageHumainPosterieurAValidation": false,
+     "dossierDejaTicket": false,
+     "t6Envoye": false,
+     "reponduParBrouillon": false,
+     "envoiAmbigu": null
+    },
+    "A": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "#20139",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "pouvez-vous me dire où en est ma commande #20139"
+     ]
+    },
+    "B": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "#20139",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "pouvez-vous me dire où en est ma commande #20139"
+     ]
+    },
+    "commandes": {
+     "#20139": {
+      "numero": "#20139",
+      "etat": 90,
+      "etatsColis": [
+       90
+      ],
+      "carrierCode": "MRE_24R",
+      "colise": false,
+      "ageColisageMinJO": null,
+      "ageColisageMaxJO": null,
+      "immobileJO": null,
+      "preuveTransporteur": null,
+      "creeeIlYaJours": null,
+      "expedieeIlYaJours": null,
+      "livreeIlYaJours": null,
+      "etatRelu": false,
+      "colisSuivi": [
+       {
+        "numeroSuivi": "12345678",
+        "url": "https://www.mondialrelay.com/suivi-de-colis?numeroExpedition=12345678"
+       }
+      ],
+      "ecartParcelOrderLines": null,
+      "fulfillment": "FULFILLED",
+      "retourExistant": false,
+      "remboursement": false,
+      "annulee": false,
+      "articleRembourse": false,
+      "commandeIncomplete": false,
+      "articleRecuEgalLigneCommandee": false,
+      "lignes": null,
+      "casEnregistre": false,
+      "emailIdentique": true,
+      "codePostal": null,
+      "raisonSociale": null,
+      "prenom": null
+     }
+    },
+    "autresCommandes": [],
+    "numerosConnusBase": [],
+    "historiqueEnvois": [],
+    "doublons": {
+     "autresFils": 0,
+     "elu": true
+    },
+    "corroboration": false
+   },
+   "sortie": {
+    "route": "exception",
+    "routeAujourdhui": "exception",
+    "modele": null,
+    "codeMessage": null,
+    "actions": [],
+    "urgente": false,
+    "motif": "etat_non_relu",
+    "regle": "R14 a",
+    "prenom": null,
+    "variante": null,
+    "envoiAuPlusTot": null,
+    "diagnostic": {
+     "etape": "donnees",
+     "sansClassifieur": false,
+     "numerosStricts": [
+      "20139"
+     ],
+     "numeroRetenu": "#20139",
+     "numeroFaible": false,
+     "familles": [
+      "demande"
+     ],
+     "signaux": [],
+     "identiteConfirmee": null
+    }
+   }
+  },
+  {
+   "id": "r240",
+   "entree": {
+    "contexte": {
+     "maintenant": "2026-11-10T11:00:00+01:00",
+     "mode": "a",
+     "passage": null,
+     "fermetureDeclaree": false,
+     "rangDansPassage": null,
+     "plafondParPassage": null,
+     "ticketF1": null,
+     "rebondNotreEnvoi": false,
+     "ticketF1Ouvert": false
+    },
+    "canal": "email",
+    "categorie": null,
+    "objet": "",
+    "messages": [
+     {
+      "texte": "Bonjour, je voudrais savoir où se trouve mon colis, commande #20140, je l'attends pour un rendez-vous important. Merci",
+      "recuLe": "2026-11-10T08:00:00.000Z"
+     }
+    ],
+    "texteMasque": "",
+    "piecesJointes": 0,
+    "imagesEnLigneKo": [],
+    "exclusion": null,
+    "expediteur": {
+     "adresseBrowX": false,
+     "authentifie": true,
+     "replyToDifferent": false,
+     "nomAffichage": null
+    },
+    "fil": {
+     "etat": "NOUVEAU",
+     "messagesSortants": 0,
+     "modeleDejaEnvoye": null,
+     "messageOrigine": null,
+     "precisionVariante": null,
+     "numeroDossier": null,
+     "dossier": null,
+     "validationHumaine": false,
+     "messageHumainPosterieurAValidation": false,
+     "dossierDejaTicket": false,
+     "t6Envoye": false,
+     "reponduParBrouillon": false,
+     "envoiAmbigu": null
+    },
+    "A": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "#20140",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "je voudrais savoir où se trouve mon colis, commande #20140, je l'attends pour un rendez-vous important. Merci"
+     ]
+    },
+    "B": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "#20140",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "je voudrais savoir où se trouve mon colis, commande #20140, je l'attends pour un rendez-vous important. Merci"
+     ]
+    },
+    "commandes": {
+     "#20140": {
+      "numero": "#20140",
+      "etat": 90,
+      "etatsColis": [
+       90
+      ],
+      "carrierCode": "CPR_72A",
+      "colise": false,
+      "ageColisageMinJO": null,
+      "ageColisageMaxJO": null,
+      "immobileJO": null,
+      "preuveTransporteur": null,
+      "creeeIlYaJours": null,
+      "expedieeIlYaJours": null,
+      "livreeIlYaJours": null,
+      "etatRelu": true,
+      "colisSuivi": [
+       {
+        "numeroSuivi": "AB1234567840",
+        "url": "https://colisprive.com/moncolis/pages/detailColis.aspx?numColis=AB1234567840"
+       }
+      ],
+      "suiviTransporteur": {
+       "source": "colis_prive",
+       "etape": "en_transit",
+       "dernierEvenementLe": "2026-11-09",
+       "livreLe": null
+      },
+      "ecartParcelOrderLines": null,
+      "fulfillment": "FULFILLED",
+      "retourExistant": false,
+      "remboursement": false,
+      "annulee": false,
+      "articleRembourse": false,
+      "commandeIncomplete": false,
+      "articleRecuEgalLigneCommandee": false,
+      "lignes": null,
+      "casEnregistre": false,
+      "emailIdentique": true,
+      "codePostal": null,
+      "raisonSociale": null,
+      "prenom": null
+     }
+    },
+    "autresCommandes": [],
+    "numerosConnusBase": [],
+    "historiqueEnvois": [],
+    "doublons": {
+     "autresFils": 0,
+     "elu": true
+    },
+    "corroboration": false
+   },
+   "sortie": {
+    "route": "exception",
+    "routeAujourdhui": "exception",
+    "modele": null,
+    "codeMessage": null,
+    "actions": [],
+    "urgente": false,
+    "motif": "suivi_transporteur_contredit",
+    "regle": "§3.1 suivi, état lu chez le transporteur (SUIVI-COLIS-1202)",
+    "prenom": null,
+    "variante": null,
+    "envoiAuPlusTot": null,
+    "diagnostic": {
+     "etape": "table",
+     "sansClassifieur": false,
+     "numerosStricts": [
+      "20140"
+     ],
+     "numeroRetenu": "#20140",
+     "numeroFaible": false,
+     "familles": [],
+     "signaux": [],
      "identiteConfirmee": true
     }
    }

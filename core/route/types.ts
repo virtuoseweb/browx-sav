@@ -1,6 +1,7 @@
 // Types du routeur déterministe (docs/routage.md). Aucun I/O, aucune horloge implicite :
 import type { LecturePieces } from './pieces.ts';
 import type { NomPassage } from './calendrier.ts';
+import type { SuiviTransporteur } from '../suivi-transporteur.ts';
 import type { IssueSuite, LectureSuite, ReglagesSuite, SourceSuite, TypeSuite } from '../suite.ts';
 // l'instant courant est une entrée (`contexte.maintenant`).
 
@@ -335,6 +336,11 @@ export interface CommandeLue {
   // core/route/lien-suivi.ts. Absent : non lu (lien_suivi_absent).
   colisSuivi?: { numeroSuivi: string | null; url: string | null }[];
   preuveTransporteur: boolean | null; // dernier événement daté lu côté transporteur (R14 b)
+  // SUIVI-COLIS-1202 (décisions 27, 42 et 46 de Simon, 2026-12-02) : suivi lu chez le transporteur (core/suivi-transporteur.ts : événements Shopify, UPS
+  // aujourd'hui, ou page publique Colis Privé lue par le passage sous sa porte). Absent : non tenté (scénarios et référence inchangés) ; null : tenté,
+  // rien de lisible. Lu par le routeur aux seules sorties `etat_non_relu` et `suivi_90_ambigu`, en ombre seule. `preuveTransporteur` reste null : la
+  // ligne C (F1 puis T2) sur ce fait est un lot à part (SUIVI-COLIS-RECLAMATION).
+  suiviTransporteur?: SuiviTransporteur | null;
   creeeIlYaJours: number | null;
   // Jours ouvrés depuis la création Shopify (jobs/entree.ts, joursOuvresEntre : fériés compris, heure de Paris) ; garde de T10 (§3.1 A,
   // 2026-11-16). null : date illisible ; absent : non lu. Dans les deux cas, T10 ne sort pas.

@@ -37,6 +37,8 @@ import {
   referencesTemporelles,
 } from './route/numero.ts';
 import { lienSuiviConforme } from './route/lien-suivi.ts';
+import { dateLivraisonCitable } from './suivi-transporteur.ts';
+import type { SuiviTransporteur } from './suivi-transporteur.ts';
 import { familleNegociation, familleProAnglaise, formateurADocumente, lecturePartenariat, relanceNegociation, sansGesteCommercial } from './route/negociation.ts';
 import { contexteDesPieces, estCodeOuvrablePiece, issueDesPieces, vetoPieceNonDemandee, vetoPieceSansCode } from './route/pieces.ts';
 import { compterMots, jetons, motif, plier, contient, positions } from './route/texte.ts';
@@ -1779,7 +1781,10 @@ function routerSansInterrupteur(e: Entree): Sortie {
   }
   // T12 : un point relais lu sur une commande à l'état 70 continue vers la table ; tout autre cas garde l'exception d'avant.
   const etatDuNumero = numeroRetenu === null ? undefined : e.commandes[numeroRetenu]?.etat;
-  const candidatT12 = (intention === 'point_relais' || intention === 'suivi_colis') && etatDuNumero === 70;
+  // SUIVI-COLIS-1202 : état Futurlog non relu, mais page du transporteur lue « au relais » : même candidat (routeParSuivi, ombre seule).
+  const cmdDuNumero = numeroRetenu === null ? undefined : e.commandes[numeroRetenu];
+  const relaisLu = cmdDuNumero !== undefined && !cmdDuNumero.etatRelu && cmdDuNumero.suiviTransporteur?.etape === 'point_relais';
+  const candidatT12 = (intention === 'point_relais' || intention === 'suivi_colis') && (etatDuNumero === 70 || relaisLu);
   if (candidatT12) sansPointRelais = true;
   if (intention === 'point_relais' && candidatT12) pointRelaisAGarder = true;
   // T59 (flux manquants, 2026-11-22) : en reprise seulement (moteur ouvert), un changement de point relais sur une commande à l'état 25 ou 30 ne lit pas le
@@ -1948,10 +1953,17 @@ function routerSansInterrupteur(e: Entree): Sortie {
       diag.reprise = { ...faitsDeReprise('numero_introuvable', null, null), levee: 'numero_introuvable', codeTable: null, numeroIntrouvable: true };
     return exception('numero_introuvable', '§2 étape 3, §4');
   }
-  if (!cmd.etatRelu) return exception('etat_non_relu', 'R14 a');
+  // SUIVI-COLIS-1202 (décision 27 de Simon du 2026-12-02 : « ne plus renvoyer pour un état non lu » quand l'état se lit) : suivi lu chez le transporteur
+  // (étape connue), suivi ou point relais, historique du demandeur lu (sinon R6 jugerait à l'aveugle). La chaîne continue sans état Futurlog (C15 sur
+  // l'état sauté : il n'y en a pas) ; les gardes ordinaires entre R14 a et la table jouent (identité, R5, R6, écart de lignes : leur exception, plus précise,
+  // remplace etat_non_relu) ; la table suit alors l'étape lue (routeParSuivi), en ombre seule, et rien d'utilisable rend etat_non_relu. Sans suivi lu :
+  // l'exception d'avant, à l'identique.
+  const suiviLu = cmd.suiviTransporteur != null && cmd.suiviTransporteur.etape !== 'inconnu' ? cmd.suiviTransporteur : null;
+  const suiviSansEtat = !cmd.etatRelu && suiviLu !== null && (intention === 'suivi_colis' || intention === 'point_relais') && e.historiqueLu !== false;
+  if (!cmd.etatRelu && !suiviSansEtat) return exception('etat_non_relu', 'R14 a');
   // C15 : CarrierCode et StateCode dans les listes connues ; une valeur inconnue est une exception (et une alerte).
   if (cmd.carrierCode !== null && !CARRIER_CONNU.test(cmd.carrierCode)) return exception('code_transporteur_inconnu', 'C15');
-  if (![cmd.etat, ...cmd.etatsColis].every((c) => STATE_CODES_CONNUS.includes(c))) return exception('state_code_inconnu', 'C15');
+  if (!suiviSansEtat && ![cmd.etat, ...cmd.etatsColis].every((c) => STATE_CODES_CONNUS.includes(c))) return exception('state_code_inconnu', 'C15');
   if (cmd.casEnregistre) return exception('commande_deja_traitee', 'R11 f');
   if (cmd.annulee || cmd.etat === 6) return exception('commande_annulee', '§3.1');
 
@@ -2097,6 +2109,28 @@ function routerSansInterrupteur(e: Entree): Sortie {
     return exception('ecart_parcel_lines_autre_intention', '§3.1 dernier paragraphe, R7');
   const prenom = prenomPour(cmd, voie1);
   const etat = cmd.etat;
+  // SUIVI-COLIS-1202 : suivi lu chez le transporteur, en ombre seule (route du jour : l'exception ; aucun réglage ne l'ouvre). Rend la réponse que l'étape
+  // lue désigne, une exception au motif précis (tentative de livraison échouée, état lu contraire à Futurlog), ou null : rien d'utilisable, la sortie
+  // d'avant reste. Gardes communes : identité par la voie 1, 2 ou 3 (le modèle divulgue le n°), rien de déjà traité, aucun mot d'argent, aucun
+  // signalement, aucune urgence R9, lien de suivi conforme. Une date n'est citée que livrée et passée (dateLivraisonCitable), jamais une date promise.
+  function routeParSuivi(f: SuiviTransporteur, livreeFuturlog: boolean): Sortie | null {
+    if (!(voie1 || voie2 || voie3) || cmd!.remboursement || cmd!.retourExistant || cmd!.articleRembourse) return null;
+    if (L.remboursement || signalement !== null || urgenceR9(false) || !lienSuiviConforme(cmd!.colisSuivi).ok) return null;
+    if (f.etape === 'tentative_echouee') return exception('suivi_tentative_echouee', '§3.1 suivi, état lu chez le transporteur (SUIVI-COLIS-1202)');
+    if (f.etape === 'livre') {
+      if (intention !== 'suivi_colis' || familles.nonReception || dateLivraisonCitable(f, maintenant) === null) return null;
+      return avecEnvoi({ route: 'modele_brow_x', codeMessage: 'T150', motif: 'colis_livre_date_lue', regle: '§3.1 suivi, T150 date lue chez le transporteur (SUIVI-COLIS-1202)', prenom, ombreSeule: true });
+    }
+    if (livreeFuturlog) return exception('suivi_transporteur_contredit', '§3.1 suivi, état lu chez le transporteur (SUIVI-COLIS-1202)');
+    if (f.etape === 'point_relais') {
+      if (RETRAIT_EN_DIFFICULTE.some((m) => contient(plier(texteLu), m))) return null;
+      return avecEnvoi({ route: 'modele_brow_x', codeMessage: 'T12', motif: 'colis_au_point_relais_lu', regle: '§3.1 suivi, T12 état lu chez le transporteur (SUIVI-COLIS-1202)', prenom, ombreSeule: true });
+    }
+    if (intention === 'suivi_colis' && (f.etape === 'pris_en_charge' || f.etape === 'en_transit' || f.etape === 'en_livraison'))
+      return avecEnvoi({ route: 'modele_brow_x', codeMessage: 'T11', motif: 'colis_en_route_lu', regle: '§3.1 suivi, T11 état lu chez le transporteur (SUIVI-COLIS-1202)', prenom, ombreSeule: true });
+    return null;
+  }
+  if (suiviSansEtat) return routeParSuivi(suiviLu!, false) ?? exception('etat_non_relu', 'R14 a');
   switch (intention) {
     case 'point_relais':
     case 'suivi_colis': {
@@ -2114,7 +2148,8 @@ function routerSansInterrupteur(e: Entree): Sortie {
         const livreServi = intention === 'suivi_colis' && cmd.etatsColis.length > 0 && cmd.etatsColis.every((c) => c === 90) && (voie1 || voie2 || voie3) &&
           lienSuiviConforme(cmd.colisSuivi).ok && !cmd.remboursement && !cmd.retourExistant && !cmd.articleRembourse && !familles.nonReception &&
           !L.remboursement && signalement === null && !urgenceR9(false) && vocabulaireFerme(texteLu, VOCABULAIRE_T150, nomsAdmis(), nombresT150);
-        if (!livreServi) return exception('suivi_90_ambigu', '§3.1 suivi 90');
+        // SUIVI-COLIS-1202 : une condition manque, mais le suivi est lu chez le transporteur : la branche de l'étape lue (ombre seule), sinon l'exception d'avant.
+        if (!livreServi) return (suiviLu === null ? null : routeParSuivi(suiviLu, true)) ?? exception('suivi_90_ambigu', '§3.1 suivi 90');
         return avecEnvoi({ route: 'modele_brow_x', codeMessage: 'T150', motif: 'colis_indique_livre', regle: '§3.1 suivi 90, T150 (SUIVI-LIVRE-1126)', prenom });
       }
       if (cmd.remboursement || cmd.retourExistant) return exception('commande_deja_traitee', '§3.1 règle générale');
@@ -2504,6 +2539,7 @@ function routerSansInterrupteur(e: Entree): Sortie {
     actions?: CodeAction[];
     prenom?: string | null;
     variante?: string | null;
+    ombreSeule?: boolean; // SUIVI-COLIS-1202 : règle nouvelle en ombre seule, route du jour toujours l'exception
   }): Sortie {
     const code = p.codeMessage;
     // C11, §5.3 T9 : après T9, jamais un message de nature « demande » (NATURE_APRES_T9, core/route/types.ts, source unique : T4, T6, T7, T16) ;
@@ -2521,7 +2557,7 @@ function routerSansInterrupteur(e: Entree): Sortie {
     // T66 : route du jour ouverte seulement par le réglage `reponse_reclamation_en_cours` à `auto` (D-C4), coupé par défaut.
     // T150 (SUIVI-LIVRE-1126) : ombre seule, route du jour toujours l'exception (MODELES_OMBRE_SEULE), aucun réglage ne l'ouvre.
     const bloqueAujourdhui = brouillonFerme(code, e.contexte.brouillonsOuverts ?? []) || (code === 'T66' && e.contexte.reponseReclamationActive !== true) ||
-      MODELES_OMBRE_SEULE.includes(code);
+      MODELES_OMBRE_SEULE.includes(code) || p.ombreSeule === true;
     const recuLe = recuLeDe(e.messages, maintenant);
     // D14 : un passage peut tourner un jour férié, mais Futurlog n'y enlève rien ; T1 attend sans compteur le passage suivant
     // d'un jour ouvré (A0), où la décision est recalculée. Ni exception ni « après enlèvement ».

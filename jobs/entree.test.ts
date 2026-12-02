@@ -415,6 +415,14 @@ describe('commandeLue : valeurs prudentes', () => {
     assert.equal(c.expedieeIlYaJours, 7);
   });
 
+  it('SUIVI-COLIS-1202 : événements Shopify lus : fait « suivi transporteur » du plus récent ; absents ou vides : aucun fait', () => {
+    const c = commandeLue(lectures({ shopify: shopify({ suiviShopify: [{ etape: 'en_livraison', le: '2026-11-09T08:00:00Z' }, { etape: 'en_transit', le: '2026-11-08T08:00:00Z' }] }) }));
+    assert.deepEqual(c.suiviTransporteur, { source: 'shopify', etape: 'en_livraison', dernierEvenementLe: '2026-11-09T08:00:00Z', livreLe: null });
+    assert.equal('suiviTransporteur' in commandeLue(lectures()), false);
+    assert.equal('suiviTransporteur' in commandeLue(lectures({ shopify: shopify({ suiviShopify: [] }) })), false);
+    assert.equal('suiviTransporteur' in commandeLue(lectures({ shopify: shopify({ suiviShopify: null }) })), false);
+  });
+
   it('état non relu : aucune expédition, plusieurs entrées, code illisible ou historique du demandeur incomplet', () => {
     assert.equal(commandeLue(lectures({ expeditions: undefined })).etatRelu, false);
     assert.equal(commandeLue(lectures({ expeditions: [expedition(), expedition()] })).etatRelu, false);

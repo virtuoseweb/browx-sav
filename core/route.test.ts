@@ -205,6 +205,10 @@ export function construireEntree(sc: Scenario, ann: Annotation): Construit {
   const fulfillmentDonne = prendre<string>('shopifyFulfillment');
   const casExistant = prendre<boolean>('casExistantTraiteMain') ?? false;
   const relectureAbsente = prendre<boolean>('relectureAbsente') ?? false;
+  // SUIVI-COLIS-1202 : lien de suivi du colis (Futurlog TrackingUrl) et fait lu chez le transporteur (Shopify ou page Colis Privé ; null : page sans ligne
+  // ou panne, comptées par le passage).
+  const lienSuivi = prendre<{ numeroSuivi: string; url: string }>('lienSuivi');
+  const suiviTransporteur = prendre<CommandeLue['suiviTransporteur']>('suiviTransporteur');
 
   const etatsColis = stateCodes ?? Array(parcels).fill(stateCode ?? 90);
   const etatMin = Math.min(...etatsColis);
@@ -224,6 +228,8 @@ export function construireEntree(sc: Scenario, ann: Annotation): Construit {
       expedieeIlYaJours: null,
       livreeIlYaJours: livreeIlYa ?? null,
       etatRelu: !relectureAbsente,
+      ...(lienSuivi === undefined ? {} : { colisSuivi: [lienSuivi] }),
+      ...(suiviTransporteur === undefined ? {} : { suiviTransporteur }),
       ecartParcelOrderLines: ecart ?? null,
       fulfillment: (fulfillmentDonne ?? (etatMin >= 40 ? 'FULFILLED' : 'UNFULFILLED')) as CommandeLue['fulfillment'],
       retourExistant,
@@ -414,10 +420,10 @@ export const ECARTS_CONNUS_BASE: { id: string; raison: string; section: string }
 export const ECARTS_CONNUS = ECARTS_CONNUS_BASE;
 const idsEcarts = new Set(ECARTS_CONNUS.map((x) => x.id));
 
-describe('routeur : 231 scénarios, chemin réel (fixtures -> entrée typée -> router)', () => {
+describe('routeur : 240 scénarios, chemin réel (fixtures -> entrée typée -> router)', () => {
   it('chaque scénario a une annotation A/B et inversement', () => {
-    assert.equal(scenarios.length, 231); // r224 à r231 : PRO-PARTENARIAT-1202 (décision 38 : professionnels, débutante, distribution, partenariat porteur) ; r223 : LIVRAISON-MONTANT-1201 (montants de la commande et de la livraison choisie, aucun paiement contesté) ; r211 à r222 : NUMERO-ABSENT-QUESTION-1201 (n° demandé pour une erreur de préparation ou un défaut) ; r207 à r210 : FACTURE-1201 (n° de TVA, T170) ; r204 à r206 : REMB-AUTO-1201 (annulez et remboursez) et FUSION-PASSAGES-1201 (garde du message entier), 2026-12-01 ; r188 et r189 : passages ;  r199 à r203 : SANTE-1201 (2026-12-01, santé par les fiches validées, route du jour inchangée) ; r185 et r186 : 2026-12-01 (signal colis sans contenu, T4) ; r187 à r189 : 2026-12-01 soir (menace levée, fusion, paire nommée par le classifieur) ; r190 à r198 : NEGO-1201 (2026-12-01, négociation commerciale)
-    assert.equal(annotations.length, 231);
+    assert.equal(scenarios.length, 240); // r224 à r231 : PRO-PARTENARIAT-1202 (décision 38 : professionnels, débutante, distribution, partenariat porteur) ; r223 : LIVRAISON-MONTANT-1201 (montants de la commande et de la livraison choisie, aucun paiement contesté) ; r211 à r222 : NUMERO-ABSENT-QUESTION-1201 (n° demandé pour une erreur de préparation ou un défaut) ; r207 à r210 : FACTURE-1201 (n° de TVA, T170) ; r204 à r206 : REMB-AUTO-1201 (annulez et remboursez) et FUSION-PASSAGES-1201 (garde du message entier), 2026-12-01 ; r188 et r189 : passages ;  r199 à r203 : SANTE-1201 (2026-12-01, santé par les fiches validées, route du jour inchangée) ; r185 et r186 : 2026-12-01 (signal colis sans contenu, T4) ; r187 à r189 : 2026-12-01 soir (menace levée, fusion, paire nommée par le classifieur) ; r190 à r198 : NEGO-1201 (2026-12-01, négociation commerciale)
+    assert.equal(annotations.length, 240);
     assert.deepEqual(scenarios.map((s) => s.id), annotations.map((a) => a.id));
   });
 
@@ -478,13 +484,13 @@ describe('« annulez et remboursez-moi » : geste d\'annulation avant colisage s
   });
 });
 
-describe('routeur : invariants sur les 231 scénarios', () => {
+describe('routeur : invariants sur les 240 scénarios', () => {
   const sorties = scenarios.map((sc) => {
     const { entree } = construireEntree(sc, annotationParId.get(sc.id)!);
     return { sc, entree, sortie: router(entree) };
   });
 
-  it('pièce jointe non demandée sur les 231 scénarios : motif final unique, sous-raison dans la liste fermée du graphe, sorties d\'avant inchangées', () => {
+  it('pièce jointe non demandée sur les 240 scénarios : motif final unique, sous-raison dans la liste fermée du graphe, sorties d\'avant inchangées', () => {
     const apresPiece = new Set(GRAPHE.slice(GRAPHE.findIndex((e) => e.id === 'piece_jointe') + 1).flatMap((e) => e.noeuds.flatMap((n) => n.sorties.map((x) => x.motif))));
     let lues = 0;
     let rattachees = 0;
@@ -2781,7 +2787,7 @@ describe('revue : veto « article hors commande » (R8) et OrderLines non lues',
     });
     assert.equal(s.codeMessage, 'T3');
   });
-  it('le décor des scénarios porte des lignes quand un article est cité (le veto est exercé par les 231 scénarios)', () => {
+  it('le décor des scénarios porte des lignes quand un article est cité (le veto est exercé par les 240 scénarios)', () => {
     const cites = scenarios.filter((sc) => (annotationParId.get(sc.id)!.A.articles_cites as string[]).length > 0);
     assert.ok(cites.length >= 20);
     const sansLignes = cites.filter((sc) => Object.values(construireEntree(sc, annotationParId.get(sc.id)!).entree.commandes).some((c) => c.lignes === null));
@@ -3544,5 +3550,43 @@ describe('calendrier : passages de 11 h et 19 h 30, dimanche 19 h 30, fenêtre j
       });
       assert.deepEqual([s.route, s.motif, s.envoiAuPlusTot], ['exception', 't1_apres_enlevement', null]);
     });
+  });
+});
+
+// SUIVI-COLIS-1202 (point C) : gardes de la branche « suivi lu chez le transporteur », chemin réel (scénario -> entrée -> router). Chaque garde rend la
+// sortie d'avant (etat_non_relu, suivi_90_ambigu), jamais une réponse ; la route du jour reste l'exception (ombre seule).
+describe('suivi lu chez le transporteur : gardes (SUIVI-COLIS-1202)', () => {
+  const jouer = (id: string, modifier: (e: Entree, c: CommandeLue) => void = () => {}) => {
+    const sc = scenarios.find((x) => x.id === id)!;
+    const { entree } = construireEntree(sc, annotationParId.get(id)!);
+    modifier(entree, Object.values(entree.commandes)[0]!);
+    const s = router(entree);
+    return `${s.route}/${s.routeAujourdhui}:${s.codeMessage ?? '-'}:${s.motif}`;
+  };
+  it('références : T11, T150 datée, T12 lus en ombre seule', () => {
+    assert.equal(jouer('r232'), 'modele_brow_x/exception:T11:colis_en_route_lu');
+    assert.equal(jouer('r233'), 'modele_brow_x/exception:T150:colis_livre_date_lue');
+    assert.equal(jouer('r236'), 'modele_brow_x/exception:T12:colis_au_point_relais_lu');
+  });
+  it('état non relu : étape inconnue, historique du demandeur non lu, intention de non-réception, identité non confirmée, lien non conforme : etat_non_relu', () => {
+    const avant = 'exception/exception:-:etat_non_relu';
+    assert.equal(jouer('r232', (_e, c) => { c.suiviTransporteur = { ...c.suiviTransporteur!, etape: 'inconnu' }; }), avant);
+    assert.equal(jouer('r232', (e) => { e.historiqueLu = false; }), avant);
+    assert.equal(jouer('r232', (e) => { e.A = { ...e.A!, intention: 'livre_non_recu' }; e.B = { ...e.B!, intention: 'livre_non_recu' }; }), avant);
+    // Identité non confirmée : la garde ordinaire d'identité, jouée comme pour un état relu (plus précise que etat_non_relu, toujours l'équipe).
+    assert.equal(jouer('r232', (_e, c) => { c.emailIdentique = false; }), 'exception/exception:-:identite_non_confirmee');
+    assert.equal(jouer('r232', (_e, c) => { c.colisSuivi = [{ numeroSuivi: '1Z999AA10123456784', url: 'https://suivi.exemple.test/1Z999AA10123456784' }]; }), avant);
+    assert.equal(jouer('r232', (_e, c) => { c.remboursement = true; }), avant);
+    assert.equal(jouer('r232', (_e, c) => { c.suiviTransporteur = { ...c.suiviTransporteur!, etape: 'preparation' }; }), avant);
+  });
+  it('livré lu : date à venir ou commande remboursée : suivi_90_ambigu (jamais une date promise ni une réponse)', () => {
+    const avant = 'exception/exception:-:suivi_90_ambigu';
+    assert.equal(jouer('r233', (_e, c) => { c.suiviTransporteur = { ...c.suiviTransporteur!, dernierEvenementLe: '2026-11-11', livreLe: '2026-11-11' }; }), avant);
+    assert.equal(jouer('r233', (_e, c) => { c.articleRembourse = true; }), avant);
+    // Étape inconnue sur une commande livrée chez Futurlog : jamais lue comme une contradiction.
+    assert.equal(jouer('r233', (_e, c) => { c.suiviTransporteur = { ...c.suiviTransporteur!, etape: 'inconnu', livreLe: null }; }), avant);
+  });
+  it('au relais lu : retrait en difficulté écrit : la sortie d\'avant d\'un point relais', () => {
+    assert.equal(jouer('r236', (e) => { e.messages = e.messages.map((m) => ({ ...m, texte: `${m.texte} Je n'ai pas reçu de code pour le retirer.` })); }), 'exception/exception:-:intention_point_relais_sans_flux');
   });
 });

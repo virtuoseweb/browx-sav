@@ -495,7 +495,7 @@ export const GRAPHE: readonly Etape[] = [
     diag: ['donnees'],
     noeuds: [
       { id: 'introuvable', condition: 'N° introuvable', sorties: [x('numero_introuvable', '§2 étape 3, §4')] },
-      { id: 'non-relu', condition: 'État de la commande non relu', sorties: [x('etat_non_relu', 'R14 a')], gardeFou: 'preuve' },
+      { id: 'non-relu', condition: 'État non relu (sauf suivi lu chez le transporteur)', sorties: [x('etat_non_relu', 'R14 a')], gardeFou: 'preuve' },
       { id: 'transporteur-inconnu', condition: 'Code transporteur inconnu', sorties: [x('code_transporteur_inconnu', 'C15')], gardeFou: 'liste_fermee' },
       { id: 'state-inconnu', condition: 'Code d\'état Futurlog inconnu', sorties: [x('state_code_inconnu', 'C15')], gardeFou: 'liste_fermee' },
       { id: 'deja-traitee', condition: 'Autre cas déjà enregistré', sorties: [x('commande_deja_traitee', 'R11 f')], gardeFou: 'doublon' },
@@ -552,6 +552,13 @@ export const GRAPHE: readonly Etape[] = [
       { id: 'suivi-t12-lien-absent', condition: 'Point relais : lien de suivi absent', sorties: [x('lien_suivi_absent', '§3.1 suivi 70, T12 (lien de suivi, 2026-11-15)')], gardeFou: 'liste_fermee', branche: 'suivi_colis' },
       { id: 'suivi-t12-lien', condition: 'Point relais : lien de suivi non conforme', sorties: [x('lien_suivi_non_conforme', '§3.1 suivi 70, T12 (lien de suivi, 2026-11-15)')], gardeFou: 'liste_fermee', branche: 'suivi_colis' },
       { id: 'suivi-t12', condition: 'Point relais : T12', sorties: [envoi('modele_brow_x', 'T12', 'colis_au_point_relais', '§3.1 suivi 70, T12 (2026-11-15)')], branche: 'suivi_colis' },
+      // SUIVI-COLIS-1202 (décision 27, 2026-12-02) : état lu chez le transporteur (Shopify UPS, page Colis Privé), aux sorties « état non relu » et
+      // « suivi 90 ambigu » seulement ; modèles en ombre seule (route du jour : l'exception).
+      { id: 'suivi-lu-tentative', condition: 'Suivi lu chez le transporteur : tentative de livraison échouée', sorties: [x('suivi_tentative_echouee', '§3.1 suivi, état lu chez le transporteur (SUIVI-COLIS-1202)')], branche: 'suivi_colis' },
+      { id: 'suivi-lu-contredit', condition: 'Suivi lu : colis pas encore livré, Futurlog le dit livré', sorties: [x('suivi_transporteur_contredit', '§3.1 suivi, état lu chez le transporteur (SUIVI-COLIS-1202)')], branche: 'suivi_colis' },
+      { id: 'suivi-lu-t150', condition: 'Suivi lu : livré à une date passée : T150 avec la date (ombre seule)', sorties: [envoi('modele_brow_x', 'T150', 'colis_livre_date_lue', '§3.1 suivi, T150 date lue chez le transporteur (SUIVI-COLIS-1202)')], branche: 'suivi_colis' },
+      { id: 'suivi-lu-t12', condition: 'Suivi lu : colis au point relais : T12 (ombre seule)', sorties: [envoi('modele_brow_x', 'T12', 'colis_au_point_relais_lu', '§3.1 suivi, T12 état lu chez le transporteur (SUIVI-COLIS-1202)')], branche: 'suivi_colis' },
+      { id: 'suivi-lu-t11', condition: 'Suivi lu : colis en route : T11 (ombre seule)', sorties: [envoi('modele_brow_x', 'T11', 'colis_en_route_lu', '§3.1 suivi, T11 état lu chez le transporteur (SUIVI-COLIS-1202)')], branche: 'suivi_colis' },
       { id: 'suivi-90', condition: 'Suivi, livrée, une condition de T150 manque', sorties: [x('suivi_90_ambigu', '§3.1 suivi 90')], branche: 'suivi_colis' },
       { id: 'suivi-t150', condition: 'Suivi, livrée : colis à 90, identité, lien, sans non-réception : T150', sorties: [envoi('modele_brow_x', 'T150', 'colis_indique_livre', '§3.1 suivi 90, T150 (SUIVI-LIVRE-1126)')], branche: 'suivi_colis' },
       { id: 'suivi-traitee', condition: 'Suivi, retour ou remboursement existant', sorties: [x('commande_deja_traitee', '§3.1 règle générale')], gardeFou: 'doublon', branche: 'suivi_colis' },

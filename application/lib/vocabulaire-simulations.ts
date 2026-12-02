@@ -103,7 +103,7 @@ export const CARTE = {
 export const VARIABLES_CARTE: Record<string, string> = {
   prenom: 'prénom de la cliente', numero_commande: 'n° de commande', order_number: 'n° de commande', lien_portail: 'lien du portail de retour',
   lien_suivi: 'lien de suivi', numero_suivi: 'n° de suivi', tracking_number: 'n° de suivi', transporteur: 'transporteur',
-  date_livraison: 'date de livraison', date_premiere_demande: 'date de la première demande', signature_livraison: 'signature à la livraison',
+  date_livraison: 'date de livraison', livre_le: 'date de livraison lue chez le transporteur', date_premiere_demande: 'date de la première demande', signature_livraison: 'signature à la livraison',
   produit_et_quantite: 'produit et quantité', produit_et_quantite_commandes: 'produits et quantités commandés', produit_et_quantite_recus: 'produits et quantités reçus',
   quantite: 'quantité', sku: 'référence du produit', attendu: 'produit attendu', probleme_constate: 'problème constaté', detail_solution: 'solution proposée',
   solution_appliquee: 'solution appliquée', message_client: 'message de la cliente', numero_ticket: 'n° de réclamation',
@@ -239,6 +239,10 @@ export const MOTIFS_REPONSE: Record<string, string> = {
   orientation_commande_site: 'Question sur la façon d’obtenir les produits : la réponse oriente vers la commande sur le site.',
   colis_au_point_relais: 'Le colis attend au point relais.',
   colis_indique_livre: 'Le transporteur indique le colis livré : la réponse type donne le lien de suivi pour vérifier, sans date.',
+  // SUIVI-COLIS-1202 (2026-12-02) : état lu chez le transporteur, en ombre seule.
+  colis_livre_date_lue: 'Le transporteur indique le colis livré à une date passée : la réponse type donne cette date et le lien de suivi.',
+  colis_au_point_relais_lu: 'Le transporteur indique le colis au point relais : la réponse type donne le lien de suivi pour le retrait.',
+  colis_en_route_lu: 'Le transporteur indique le colis en route : la réponse type donne le lien de suivi.',
   colis_immobile_reclamation: 'Le colis ne bouge plus depuis plusieurs jours : réclamation chez Futurlog, puis réponse à la cliente.',
   e_mail_a_numero_absent: 'Aucun n° de commande trouvé : la réponse le demande à la cliente.',
   retractation_retour: 'Rétractation dans le délai : la réponse explique le retour.',

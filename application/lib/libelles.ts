@@ -221,6 +221,12 @@ const MOTIFS: Record<string, string> = {
   lien_suivi_non_conforme: 'Lien de suivi du colis non conforme',
   retrait_en_difficulte: 'Colis au point relais, retrait impossible pour la cliente',
   suivi_90_ambigu: 'Commande livrée, suivi demandé',
+  // SUIVI-COLIS-1202 (2026-12-02, décision 27) : état lu chez le transporteur (Shopify UPS, page Colis Privé), modèles en ombre seule.
+  colis_livre_date_lue: 'Livré selon le transporteur : réponse avec la date',
+  colis_au_point_relais_lu: 'Au point relais selon le transporteur : réponse type',
+  colis_en_route_lu: 'Colis en route selon le transporteur : réponse type',
+  suivi_tentative_echouee: 'Tentative de livraison échouée selon le transporteur',
+  suivi_transporteur_contredit: 'Transporteur et Futurlog ne disent pas la même chose',
   // NEGO-1201 (2026-12-01) : négociation commerciale (T160 à T165).
   ambassadrice_programme_complet: 'Ambassadrice : programme complet',
   revendeur_prix_professionnels: 'Revendeur : prix professionnels',

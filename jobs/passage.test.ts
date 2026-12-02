@@ -27,8 +27,9 @@ import type { EtatSimule, PaireObservation } from './entree.ts';
 import {
   ECHECS_MAX, ErreurArret, FICHIERS_DECISIFS, PLAFOND_FILS, VARIABLES, choisirFils, clotureDuPassage, creneauParis, estArret, executerPassage,
   clorePuisControler, clotureManuelsSeuls, executerManuelsSeuls, executerPassageManuels, lireConfig, fichiersDeVersion, lireMode, lireRejeu, modeDuPassage, resumeMarkdown, versionDuRouteur,
-  enqueterApresEnvois,
+  enqueterApresEnvois, numeroColisPrive, PLAFOND_SUIVI_TRANSPORTEUR, suiviTransporteurUtile,
 } from './passage.ts';
+import type { LectureColisPrive } from '../connectors/colis-prive-suivi.ts';
 import * as passageModule from './passage.ts';
 import { creerApresDecision } from './brouillons.ts';
 import type { DemandeBrouillon } from '../connectors/gmail-brouillons.ts';
@@ -1688,6 +1689,8 @@ describe('mode ombre par construction', () => {
     'sansNosBrouillons', 'brouillonsReels',
     // Lecture des pièces par l'IA (R2.2) : lecture d'une pièce jointe Gmail, en mémoire seulement.
     'getAttachment',
+    // SUIVI-COLIS-1202 : page publique Colis Privé (GET seul, une tentative), sous la porte de la décision 42.
+    'lireSuiviColisPrive', 'NUMERO_COLIS_PRIVE', 'LectureColisPrive',
   ]);
   const IMPORT_CONNECTEUR = /import (?:type )?\{([^}]*)\} from '(?:\.\.\/connectors\/[a-z-]+|\.\/brouillons)\.ts'/g;
   for (const fichier of ['passage.ts', 'entree.ts']) {
@@ -3148,5 +3151,118 @@ describe('executerPassage : livreeLe borné par l\'observation (T64)', () => {
   });
   it('message reçu avant la première vue de l\'état livré (lundi 9, 10 h) : pas de borne, T4', async () => {
     assert.equal(await decision(t(6), '2026-11-09T08:00:00Z'), 'flux_3:T4:erreur_preparation_justificatifs');
+  });
+});
+
+// SUIVI-COLIS-1202 (décisions 42 et 46) : page Colis Privé lue par le vrai passage, sous la porte, une fois par n° et par passage, sous le plafond ; une panne
+// ou une page sans ligne n'est qu'un compteur, jamais un échec du passage. Faux lecteur injecté : aucun appel réseau.
+describe('executerPassage : suivi lu chez le transporteur (SUIVI-COLIS-1202)', () => {
+  const LIEN = (n: string) => `https://colisprive.com/moncolis/pages/detailColis.aspx?numColis=${n}`;
+  const exp = (numero: string, suiviN: string, url: string | null = LIEN(suiviN), codeEtat: number | null = 90): ExpeditionFuturlog => ({
+    numero, etat: 'Livrée', codeEtat, lignesCommande: null,
+    colis: [{ transporteur: 'CPR_STD', numeroSuivi: suiviN, urlSuivi: url, dateExpedition: '2026-11-03', etat: null, codeEtat, lignes: null }],
+  });
+  const LIVRE: LectureColisPrive = { issue: 'lu', evenements: [{ etape: 'livre', le: '2026-11-09' }, { etape: 'en_livraison', le: '2026-11-09' }] };
+  async function jouer(o: { intention?: SortieClassifieur['intention']; lecture?: () => Promise<LectureColisPrive>; fils?: number; url?: string | null; codeEtat?: number | null; texte?: string } = {}) {
+    const nbFils = o.fils ?? 1;
+    const fils: Record<string, FilGmail> = {};
+    const numeros = Array.from({ length: nbFils }, (_, i) => String(15400 + i));
+    for (const [i, num] of numeros.entries()) fils[`f${i}`] = { id: `f${i}`, messages: [msg({ id: `m${i}`, de: `cliente${i}@exemple.test`, entetes: { 'authentication-results': 'mx.google.com; dmarc=pass (p=NONE) header.from=exemple.test' }, texte: o.texte?.replace('NUM', num) ?? `Bonjour, où en est ma commande ${num} ? Merci` })] };
+    const f = faux(fils);
+    const classer = async (e: { texte: string }) => {
+      const num = /\d{5}/.exec(e.texte)![0];
+      return ok({ ...suivi, intention: o.intention ?? 'suivi_colis', numero: num, passages: [/où se trouve mon colis/.test(e.texte) ? 'où se trouve mon colis' : `ma commande ${num}`] });
+    };
+    f.sources.classifierA = classer;
+    f.sources.classifierB = classer;
+    f.sources.lireExpeditions = async () => numeros.map((n) => exp(`#${n}`, `AB${n}00`, o.url === undefined ? LIEN(`AB${n}00`) : o.url, o.codeEtat === undefined ? 90 : o.codeEtat));
+    f.sources.commandeParNom = async (nom) => ({ ...commande, numero: nom, email: `cliente${Number(nom.slice(1)) - 15400}@exemple.test` });
+    f.sources.commandesDuClient = async () => [];
+    const lus: string[] = [];
+    const liens: (string | null | undefined)[] = [];
+    f.sources.lireSuiviColisPrive = async (numeroSuivi, lien) => {
+      lus.push(numeroSuivi);
+      liens.push(lien);
+      return o.lecture === undefined ? LIVRE : o.lecture();
+    };
+    const bilan = await executerPassage(f.sources, f.stockage, parametres(f));
+    const suivis = f.enregistres.map((e) => Object.values(e.d.entree?.commandes ?? {})[0]?.suiviTransporteur);
+    const comptes = Object.fromEntries(Object.entries(bilan.comptes).filter(([k]) => k.startsWith('suivi_transporteur_')));
+    const sorties = f.enregistres.map((e) => `${e.d.sortie.route}/${e.d.sortie.routeAujourdhui}:${e.d.sortie.codeMessage ?? '-'}:${e.d.sortie.motif}`);
+    return { bilan, lus, liens, suivis, comptes, f, sorties };
+  }
+
+  it('suivi de colis, lien Colis Privé : une lecture, le fait posé sur la commande vue par le routeur, compteur lu', async () => {
+    const r = await jouer();
+    assert.equal(r.bilan.reussi, true);
+    assert.deepEqual(r.lus, ['AB1540000']);
+    assert.deepEqual(r.liens, [LIEN('AB1540000')], 'le lien de Futurlog part avec le n° : la page ne répond qu\'à lui');
+    assert.deepEqual(r.suivis, [{ source: 'colis_prive', etape: 'livre', dernierEvenementLe: '2026-11-09', livreLe: '2026-11-09' }]);
+    assert.deepEqual(r.comptes, { suivi_transporteur_colis_prive_lu: 1 });
+  });
+  it('décision 42 : question hors suivi (retractation) : aucune lecture, aucun compteur, aucun fait', async () => {
+    const r = await jouer({ intention: 'retractation' });
+    assert.deepEqual(r.lus, []);
+    assert.deepEqual(r.comptes, {});
+    assert.deepEqual(r.suivis, [undefined]);
+  });
+  it('autre transporteur (lien Mondial Relay) : aucun lecteur, aucune lecture', async () => {
+    const r = await jouer({ url: 'https://www.mondialrelay.com/suivi-de-colis?numeroExpedition=AB1540000' });
+    assert.deepEqual(r.lus, []);
+    assert.deepEqual(r.comptes, {});
+  });
+  it('panne (le lecteur lève), page sans ligne, délai : compteur par issue, fait null, passage réussi et dossier décidé', async () => {
+    for (const [lecture, cle] of [
+      [async () => { throw new TypeError('fetch failed'); }, 'suivi_transporteur_colis_prive_reseau'],
+      [async () => ({ issue: 'sans_ligne' as const }), 'suivi_transporteur_colis_prive_sans_ligne'],
+      [async () => ({ issue: 'delai' as const }), 'suivi_transporteur_colis_prive_delai'],
+    ] as const) {
+      const r = await jouer({ lecture });
+      assert.equal(r.bilan.reussi, true, cle);
+      assert.deepEqual(r.comptes, { [cle]: 1 }, cle);
+      assert.deepEqual(r.suivis, [null], cle);
+      assert.equal(r.f.enregistres.length, 1, cle);
+      assert.equal(r.bilan.comptes.echecs ?? 0, 0, cle);
+    }
+  });
+  it('étape inconnue : comptée à part, le fait garde l\'étape inconnue (le routeur l\'ignore)', async () => {
+    const r = await jouer({ lecture: async () => ({ issue: 'lu', evenements: [{ etape: 'inconnu', le: '2026-11-09' }] }) });
+    assert.deepEqual(r.comptes, { suivi_transporteur_colis_prive_lu: 1, suivi_transporteur_colis_prive_etape_inconnue: 1 });
+    assert.equal(r.suivis[0]?.etape, 'inconnu');
+  });
+  it(`plafond : au plus ${PLAFOND_SUIVI_TRANSPORTEUR} pages par passage, la suivante comptée plafond et routée sans le fait`, async () => {
+    const r = await jouer({ fils: PLAFOND_SUIVI_TRANSPORTEUR + 2 });
+    assert.equal(r.bilan.reussi, true);
+    assert.equal(r.lus.length, PLAFOND_SUIVI_TRANSPORTEUR);
+    assert.deepEqual(r.comptes, { suivi_transporteur_colis_prive_lu: PLAFOND_SUIVI_TRANSPORTEUR, suivi_transporteur_colis_prive_plafond: 2 });
+    assert.equal(r.suivis.filter((x) => x === undefined).length, 2);
+    assert.equal(r.f.enregistres.length, PLAFOND_SUIVI_TRANSPORTEUR + 2);
+  });
+  // Chemin réel jusqu'à la décision enregistrée (aucune doublure du routeur) : état Futurlog illisible sur l'unique entrée (le lien de suivi reste lu).
+  it('décision enregistrée : état Futurlog illisible, page lue « en distribution » : T11 en ombre seule ; page en panne : etat_non_relu', async () => {
+    const lu = await jouer({ codeEtat: null, lecture: async () => ({ issue: 'lu', evenements: [{ etape: 'en_livraison', le: '2026-11-10' }] }) });
+    assert.deepEqual(lu.sorties, ['modele_brow_x/exception:T11:colis_en_route_lu']);
+    const panne = await jouer({ codeEtat: null, lecture: async () => ({ issue: 'reseau' }) });
+    assert.deepEqual(panne.sorties, ['exception/exception:-:etat_non_relu']);
+  });
+  it('décision enregistrée : livrée chez Futurlog, message hors du vocabulaire de T150 : T150 datée lue ; page encore en transit : contredit', async () => {
+    const texte = 'Bonjour, je voudrais savoir où se trouve mon colis, commande NUM, je l\'attends pour un rendez-vous important. Merci';
+    assert.deepEqual((await jouer({ texte })).sorties, ['modele_brow_x/exception:T150:colis_livre_date_lue']);
+    const transit = await jouer({ texte, lecture: async () => ({ issue: 'lu', evenements: [{ etape: 'en_transit', le: '2026-11-09' }] }) });
+    assert.deepEqual(transit.sorties, ['exception/exception:-:suivi_transporteur_contredit']);
+  });
+  it('porte et n° de suivi : intentions de suivi ou réclamation ouverte seulement ; un seul colis Colis Privé de forme stricte', () => {
+    assert.equal(suiviTransporteurUtile(['suivi_colis', null], false), true);
+    assert.equal(suiviTransporteurUtile([null, 'point_relais'], false), true);
+    assert.equal(suiviTransporteurUtile(['livre_non_recu'], false), true);
+    assert.equal(suiviTransporteurUtile(['facture', 'retractation'], false), false);
+    assert.equal(suiviTransporteurUtile(['facture'], true), true);
+    const c = (colisSuivi: { numeroSuivi: string | null; url: string | null }[]) => numeroColisPrive({ colisSuivi });
+    assert.equal(c([{ numeroSuivi: 'AB12345678', url: LIEN('AB12345678') }]), 'AB12345678');
+    assert.equal(c([{ numeroSuivi: 'AB12345678', url: LIEN('AB12345678') }, { numeroSuivi: 'AB12345679', url: LIEN('AB12345679') }]), null);
+    assert.equal(c([{ numeroSuivi: 'AB1234&x=1', url: LIEN('AB1234') }]), null);
+    assert.equal(c([{ numeroSuivi: 'AB12345678', url: 'https://colisprive.com.exemple.test/x?numColis=AB12345678' }]), null);
+    assert.equal(c([{ numeroSuivi: 'AB12345678', url: null }]), null);
+    assert.equal(numeroColisPrive({}), null);
   });
 });

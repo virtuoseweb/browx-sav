@@ -76,6 +76,28 @@ describe('sourcesALaDate (jobs/rejeu-fil.ts) : enrobage des sources du rejeu', (
   });
 });
 
+// SUIVI-COLIS-1202 (point E) : aucun événement de transport postérieur au message rejoué, ni par Shopify (instants) ni par la page Colis Privé (jours).
+describe('suivi lu chez le transporteur, à la date du message rejoué', () => {
+  it('Shopify : événements postérieurs à t retirés, antérieurs gardés dans l\'ordre ; aucun masque', () => {
+    const r = commandeALaDate(cmd({ suiviShopify: [{ etape: 'livre', le: APRES }, { etape: 'en_transit', le: AVANT }, { etape: 'pris_en_charge', le: '2026-11-08T10:00:00Z' }] }), T);
+    assert.deepEqual(r.commande?.suiviShopify, [{ etape: 'en_transit', le: AVANT }, { etape: 'pris_en_charge', le: '2026-11-08T10:00:00Z' }]);
+    assert.deepEqual(r.masques, []);
+    assert.equal(commandeALaDate(cmd(), T).commande?.suiviShopify, undefined, 'absent : rien posé');
+  });
+  it('Colis Privé : lignes du jour du message et d\'après retirées ; plus aucune ligne : sans_ligne ; panne : telle quelle ; source d\'origine intacte', async () => {
+    const page = { issue: 'lu' as const, evenements: [{ etape: 'livre' as const, le: '2026-11-12' }, { etape: 'en_livraison' as const, le: '2026-11-10' }, { etape: 'en_transit' as const, le: '2026-11-09' }] };
+    const base = { lireSuiviColisPrive: async () => page } as unknown as Sources;
+    const s = sourcesALaDate(base, T, async () => [], () => {});
+    assert.deepEqual(await s.lireSuiviColisPrive!('AB12345678'), { issue: 'lu', evenements: [{ etape: 'en_transit', le: '2026-11-09' }] });
+    assert.equal(page.evenements.length, 3);
+    const tot = sourcesALaDate(base, new Date('2026-11-09T12:00:00Z'), async () => [], () => {});
+    assert.deepEqual(await tot.lireSuiviColisPrive!('AB12345678'), { issue: 'sans_ligne' });
+    const panne = sourcesALaDate({ lireSuiviColisPrive: async () => ({ issue: 'delai' }) } as unknown as Sources, T, async () => [], () => {});
+    assert.deepEqual(await panne.lireSuiviColisPrive!('AB12345678'), { issue: 'delai' });
+    assert.equal(sourcesALaDate({} as Sources, T, async () => [], () => {}).lireSuiviColisPrive, undefined, 'source sans lecteur : aucun lecteur ajouté');
+  });
+});
+
 describe('REJEU-FAITS-DATES-1126 : faits datés par Fulfillment.createdAt, ShippingDate et deliveredAt ; masques posés pour les seuls n° consultés', () => {
   const MINUIT_DU_10 = new Date('2026-11-09T23:00:00Z'); // 10 novembre 2026, 0 h à Paris (UTC+1)
   const f = (creeeLe: string, annulee = false) => ({ creeeLe, annulee });

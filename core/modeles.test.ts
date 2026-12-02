@@ -464,3 +464,20 @@ describe('lot 12 : T19 à T22 déclarés', () => {
     }
   });
 });
+
+// SUIVI-COLIS-1202 (2026-12-02) : T150 cite la date d'une livraison déjà faite, lue chez le transporteur ; sans date, le texte d'avant.
+describe('T150 avec la date de livraison lue', () => {
+  const v = { prenom: 'Camille', numero_commande: '#15400', lien_suivi: 'https://colisprive.com/moncolis/pages/detailColis.aspx?numColis=AB12345678' };
+  it('date passée JJ/MM/AAAA : la phrase datée remplace la ligne « Après vérification » ; un seul jour cité', () => {
+    const r = rendreMessage('T150', { ...v, livre_le: '12/11/2026' });
+    assert.match(r.corps, /votre commande #15400 a été livrée le 12\/11\/2026 selon le transporteur\. Vous pouvez consulter le détail de la livraison avec ce lien : https:\/\/colisprive\.com\//);
+    assert.ok(!r.corps.includes('indiquée comme livrée'));
+    assert.equal((r.corps.match(/\d{2}\/\d{2}\/\d{4}/g) ?? []).length, 1);
+  });
+  it('sans date : texte d\'avant ; date hors format : refusée (variable_invalide)', () => {
+    assert.match(rendreMessage('T150', v).corps, /est indiquée comme livrée par le transporteur/);
+    assert.match(rendreMessage('T150', { ...v, livre_le: null }).corps, /est indiquée comme livrée/);
+    for (const d of ['2026-11-12', '12/11', 'demain', '32/11/2026'])
+      assert.throws(() => rendreMessage('T150', { ...v, livre_le: d }), (e: ErreurModele) => e.code === 'variable_invalide', d);
+  });
+});

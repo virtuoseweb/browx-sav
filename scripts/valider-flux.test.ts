@@ -51,7 +51,7 @@ describe('valider-flux : à blanc', () => {
 
   it('--tous : aucune divergence (r028 atteint T6 depuis le 2026-12-01), sans faux positif de flux', async () => {
     const r = await valider(scenarios, annotations, classifieursAnnotes(annotations), { ...OPTIONS, tous: true });
-    assert.equal(total(r, 'scenarios'), 231); // r224 à r231 : PRO-PARTENARIAT-1202 ; r223 : LIVRAISON-MONTANT-1201 ; r211 à r222 : NUMERO-ABSENT-QUESTION-1201 ; r207 à r210 : FACTURE-1201 ; r199 à r203 : SANTE-1201 ; r204 à r206 : REMB-AUTO-1201, FUSION-PASSAGES-1201
+    assert.equal(total(r, 'scenarios'), 240); // r232 à r240 : SUIVI-COLIS-1202 ; r224 à r231 : PRO-PARTENARIAT-1202 ; r223 : LIVRAISON-MONTANT-1201 ; r211 à r222 : NUMERO-ABSENT-QUESTION-1201 ; r207 à r210 : FACTURE-1201 ; r199 à r203 : SANTE-1201 ; r204 à r206 : REMB-AUTO-1201, FUSION-PASSAGES-1201
     assert.deepEqual(r.divergences.map((d) => d.id), []);
     assert.deepEqual(r.fauxPositifs, []);
   });

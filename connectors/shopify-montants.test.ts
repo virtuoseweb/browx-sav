@@ -195,12 +195,20 @@ describe('coût des requêtes (lot D)', () => {
   it('fragment étendu : commande par nom et page de commandes d\'un client restent sous les 1000 points ; ajout du lot D mesuré', () => {
     const source = readFileSync(new URL('./shopify.ts', import.meta.url), 'utf8');
     const champs = /const CHAMPS = `([\s\S]*?)`;/.exec(source)![1]!;
-    const doc = (nom: string) => `${new RegExp(`const REQUETE_${nom} = \x60([^\x60]*?)\\$\\{CHAMPS\\}\x60`).exec(source)![1]!}${champs}`;
+    // SUIVI-COLIS-1202 : la recherche par n° ajoute le fragment SuiviExpeditions (événements d'expédition), la page du client non.
+    const suivi = /const SUIVI_EXPEDITIONS = `([\s\S]*?)`;/.exec(source)![1]!;
+    const doc = (nom: string) => {
+      const m = new RegExp(`const REQUETE_${nom} = \x60([^\x60]*?)\\$\\{CHAMPS\\}(\\$\\{SUIVI_EXPEDITIONS\\})?\x60`).exec(source)!;
+      return `${m[1]!}${champs}${m[2] === undefined ? '' : suivi}`;
+    };
     const avant = champs.replace(' displayFinancialStatus', '').replace(' countryCodeV2', '').replace(/\n  refunds\(first: 5\) \{ createdAt \}/, '')
       .replace(/\n  shippingLines\(first: 5\) \{ nodes \{ title \} pageInfo \{ hasNextPage \} \}/, '');
     const parNom = coutDemande(doc('PAR_NOM'));
     const duClient = coutDemande(doc('DU_CLIENT'));
     assert.ok(parNom < 1000 && duClient < 1000, `${parNom} ${duClient}`);
+    assert.ok(doc('PAR_NOM').includes('...SuiviExpeditions') && !doc('DU_CLIENT').includes('SuiviExpeditions'));
+    // Point D (SUIVI-COLIS-1202) : aucune date promise demandée à Shopify, ni ville, adresse ou message d'événement.
+    for (const champ of ['estimatedDeliveryAt', 'city', 'address1', 'message', 'province', 'zip']) assert.ok(!new RegExp(`\\b${champ}\\b`).test(suivi), champ);
     // Lot D : refunds (5 × 1) et shippingLines (2 + 5 × 1) par commande, scalaires gratuits.
     assert.equal(coutDemande(`query X { orders(first: 5) { nodes { ...ChampsCommande } } }${champs}`) - coutDemande(`query X { orders(first: 5) { nodes { ...ChampsCommande } } }${avant}`), 5 * 12);
   });

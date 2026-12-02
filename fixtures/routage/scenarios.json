@@ -5702,5 +5702,296 @@
   "route_attendue": "exception",
   "regle": "§3.1 produit défectueux, T16 (décision demandée)",
   "motif": "T31 est un code nouveau : il ne sort que par le moteur (levée defaut_decision, fermée par défaut) ; la référence est jouée moteur coupé"
+ },
+ {
+  "id": "r232",
+  "titre": "UPS, état Futurlog non relu, événements Shopify : colis en transit, T11 en ombre seule",
+  "origine": "suivi_colis1202",
+  "canal": "email",
+  "categorie_formulaire": null,
+  "message": "Bonjour, pouvez-vous me dire où en est ma commande #20132 ? Merci",
+  "donnees": {
+   "commandeTrouvee": true,
+   "identiteConfirmee": true,
+   "emailIdentique": true,
+   "stateCode": 90,
+   "parcels": 1,
+   "carrierCode": "UPS",
+   "ticketOuvert": false,
+   "retourExistant": false,
+   "remboursement": false,
+   "autresCommandes": [],
+   "relectureAbsente": true,
+   "lienSuivi": {
+    "numeroSuivi": "1Z999AA10123456784",
+    "url": "https://wwwapps.ups.com/WebTracking/track?trackNums=1Z999AA10123456784"
+   },
+   "suiviTransporteur": {
+    "source": "shopify",
+    "etape": "en_transit",
+    "dernierEvenementLe": "2026-11-09T14:20:00Z",
+    "livreLe": null
+   }
+  },
+  "route_attendue": "modele_brow_x",
+  "route_attendue_aujourdhui": "exception",
+  "regle": "§3.1 suivi, T11 état lu chez le transporteur (SUIVI-COLIS-1202)",
+  "motif": "colis_en_route_lu"
+ },
+ {
+  "id": "r233",
+  "titre": "Colis Privé indiqué livré, message hors du vocabulaire de T150 : page lue livrée le 09/11, T150 avec la date en ombre seule",
+  "origine": "suivi_colis1202",
+  "canal": "email",
+  "categorie_formulaire": null,
+  "message": "Bonjour, je voudrais savoir où se trouve mon colis, commande #20133, je l'attends pour un rendez-vous important. Merci",
+  "donnees": {
+   "commandeTrouvee": true,
+   "identiteConfirmee": true,
+   "emailIdentique": true,
+   "stateCode": 90,
+   "parcels": 1,
+   "carrierCode": "CPR_72A",
+   "ticketOuvert": false,
+   "retourExistant": false,
+   "remboursement": false,
+   "autresCommandes": [],
+   "lienSuivi": {
+    "numeroSuivi": "AB1234567833",
+    "url": "https://colisprive.com/moncolis/pages/detailColis.aspx?numColis=AB1234567833"
+   },
+   "suiviTransporteur": {
+    "source": "colis_prive",
+    "etape": "livre",
+    "dernierEvenementLe": "2026-11-09",
+    "livreLe": "2026-11-09"
+   }
+  },
+  "route_attendue": "modele_brow_x",
+  "route_attendue_aujourdhui": "exception",
+  "regle": "§3.1 suivi, T150 date lue chez le transporteur (SUIVI-COLIS-1202)",
+  "motif": "colis_livre_date_lue"
+ },
+ {
+  "id": "r234",
+  "titre": "Colis Privé, état Futurlog non relu, page lue : en cours de distribution, T11 en ombre seule",
+  "origine": "suivi_colis1202",
+  "canal": "email",
+  "categorie_formulaire": null,
+  "message": "Bonjour, pouvez-vous me dire où en est ma commande #20134 ? Merci",
+  "donnees": {
+   "commandeTrouvee": true,
+   "identiteConfirmee": true,
+   "emailIdentique": true,
+   "stateCode": 90,
+   "parcels": 1,
+   "carrierCode": "CPR_72A",
+   "ticketOuvert": false,
+   "retourExistant": false,
+   "remboursement": false,
+   "autresCommandes": [],
+   "relectureAbsente": true,
+   "lienSuivi": {
+    "numeroSuivi": "AB1234567834",
+    "url": "https://colisprive.com/moncolis/pages/detailColis.aspx?numColis=AB1234567834"
+   },
+   "suiviTransporteur": {
+    "source": "colis_prive",
+    "etape": "en_livraison",
+    "dernierEvenementLe": "2026-11-10",
+    "livreLe": null
+   }
+  },
+  "route_attendue": "modele_brow_x",
+  "route_attendue_aujourdhui": "exception",
+  "regle": "§3.1 suivi, T11 état lu chez le transporteur (SUIVI-COLIS-1202)",
+  "motif": "colis_en_route_lu"
+ },
+ {
+  "id": "r235",
+  "titre": "Colis Privé, état Futurlog non relu, page lue : tentative de livraison échouée, l'équipe avec le motif précis",
+  "origine": "suivi_colis1202",
+  "canal": "email",
+  "categorie_formulaire": null,
+  "message": "Bonjour, pouvez-vous me dire où en est ma commande #20135 ? Merci",
+  "donnees": {
+   "commandeTrouvee": true,
+   "identiteConfirmee": true,
+   "emailIdentique": true,
+   "stateCode": 90,
+   "parcels": 1,
+   "carrierCode": "CPR_72A",
+   "ticketOuvert": false,
+   "retourExistant": false,
+   "remboursement": false,
+   "autresCommandes": [],
+   "relectureAbsente": true,
+   "lienSuivi": {
+    "numeroSuivi": "AB1234567835",
+    "url": "https://colisprive.com/moncolis/pages/detailColis.aspx?numColis=AB1234567835"
+   },
+   "suiviTransporteur": {
+    "source": "colis_prive",
+    "etape": "tentative_echouee",
+    "dernierEvenementLe": "2026-11-09",
+    "livreLe": null
+   }
+  },
+  "route_attendue": "exception",
+  "regle": "§3.1 suivi, état lu chez le transporteur (SUIVI-COLIS-1202)",
+  "motif": "suivi_tentative_echouee"
+ },
+ {
+  "id": "r236",
+  "titre": "Colis Privé, état Futurlog non relu, page lue : le colis attend au relais, T12 en ombre seule",
+  "origine": "suivi_colis1202",
+  "canal": "email",
+  "categorie_formulaire": null,
+  "message": "Bonjour, mon colis de la commande #20136 est-il arrivé au point relais ? Merci",
+  "donnees": {
+   "commandeTrouvee": true,
+   "identiteConfirmee": true,
+   "emailIdentique": true,
+   "stateCode": 90,
+   "parcels": 1,
+   "carrierCode": "CPR_72A",
+   "ticketOuvert": false,
+   "retourExistant": false,
+   "remboursement": false,
+   "autresCommandes": [],
+   "relectureAbsente": true,
+   "lienSuivi": {
+    "numeroSuivi": "AB1234567836",
+    "url": "https://colisprive.com/moncolis/pages/detailColis.aspx?numColis=AB1234567836"
+   },
+   "suiviTransporteur": {
+    "source": "colis_prive",
+    "etape": "point_relais",
+    "dernierEvenementLe": "2026-11-09",
+    "livreLe": null
+   }
+  },
+  "route_attendue": "modele_brow_x",
+  "route_attendue_aujourdhui": "exception",
+  "regle": "§3.1 suivi, T12 état lu chez le transporteur (SUIVI-COLIS-1202)",
+  "motif": "colis_au_point_relais_lu"
+ },
+ {
+  "id": "r237",
+  "titre": "Colis Privé indiqué livré, page sans ligne (aucun fait, compteur du passage) : l'exception d'avant, suivi_90_ambigu",
+  "origine": "suivi_colis1202",
+  "canal": "email",
+  "categorie_formulaire": null,
+  "message": "Bonjour, je voudrais savoir où se trouve mon colis, commande #20137, je l'attends pour un rendez-vous important. Merci",
+  "donnees": {
+   "commandeTrouvee": true,
+   "identiteConfirmee": true,
+   "emailIdentique": true,
+   "stateCode": 90,
+   "parcels": 1,
+   "carrierCode": "CPR_72A",
+   "ticketOuvert": false,
+   "retourExistant": false,
+   "remboursement": false,
+   "autresCommandes": [],
+   "lienSuivi": {
+    "numeroSuivi": "AB1234567837",
+    "url": "https://colisprive.com/moncolis/pages/detailColis.aspx?numColis=AB1234567837"
+   },
+   "suiviTransporteur": null
+  },
+  "route_attendue": "exception",
+  "regle": "§3.1 suivi 90",
+  "motif": "suivi_90_ambigu"
+ },
+ {
+  "id": "r238",
+  "titre": "Colis Privé, état Futurlog non relu, page en panne (aucun fait, compteur du passage) : l'exception d'avant, etat_non_relu",
+  "origine": "suivi_colis1202",
+  "canal": "email",
+  "categorie_formulaire": null,
+  "message": "Bonjour, pouvez-vous me dire où en est ma commande #20138 ? Merci",
+  "donnees": {
+   "commandeTrouvee": true,
+   "identiteConfirmee": true,
+   "emailIdentique": true,
+   "stateCode": 90,
+   "parcels": 1,
+   "carrierCode": "CPR_72A",
+   "ticketOuvert": false,
+   "retourExistant": false,
+   "remboursement": false,
+   "autresCommandes": [],
+   "relectureAbsente": true,
+   "lienSuivi": {
+    "numeroSuivi": "AB1234567838",
+    "url": "https://colisprive.com/moncolis/pages/detailColis.aspx?numColis=AB1234567838"
+   },
+   "suiviTransporteur": null
+  },
+  "route_attendue": "exception",
+  "regle": "R14 a",
+  "motif": "etat_non_relu"
+ },
+ {
+  "id": "r239",
+  "titre": "Mondial Relay, état Futurlog non relu : transporteur non lisible (aucun lecteur, décision 46), l'exception d'avant",
+  "origine": "suivi_colis1202",
+  "canal": "email",
+  "categorie_formulaire": null,
+  "message": "Bonjour, pouvez-vous me dire où en est ma commande #20139 ? Merci",
+  "donnees": {
+   "commandeTrouvee": true,
+   "identiteConfirmee": true,
+   "emailIdentique": true,
+   "stateCode": 90,
+   "parcels": 1,
+   "carrierCode": "MRE_24R",
+   "ticketOuvert": false,
+   "retourExistant": false,
+   "remboursement": false,
+   "autresCommandes": [],
+   "relectureAbsente": true,
+   "lienSuivi": {
+    "numeroSuivi": "12345678",
+    "url": "https://www.mondialrelay.com/suivi-de-colis?numeroExpedition=12345678"
+   }
+  },
+  "route_attendue": "exception",
+  "regle": "R14 a",
+  "motif": "etat_non_relu"
+ },
+ {
+  "id": "r240",
+  "titre": "Colis Privé indiqué livré par Futurlog, page lue : encore en transit, état contredit, l'équipe avec le motif précis",
+  "origine": "suivi_colis1202",
+  "canal": "email",
+  "categorie_formulaire": null,
+  "message": "Bonjour, je voudrais savoir où se trouve mon colis, commande #20140, je l'attends pour un rendez-vous important. Merci",
+  "donnees": {
+   "commandeTrouvee": true,
+   "identiteConfirmee": true,
+   "emailIdentique": true,
+   "stateCode": 90,
+   "parcels": 1,
+   "carrierCode": "CPR_72A",
+   "ticketOuvert": false,
+   "retourExistant": false,
+   "remboursement": false,
+   "autresCommandes": [],
+   "lienSuivi": {
+    "numeroSuivi": "AB1234567840",
+    "url": "https://colisprive.com/moncolis/pages/detailColis.aspx?numColis=AB1234567840"
+   },
+   "suiviTransporteur": {
+    "source": "colis_prive",
+    "etape": "en_transit",
+    "dernierEvenementLe": "2026-11-09",
+    "livreLe": null
+   }
+  },
+  "route_attendue": "exception",
+  "regle": "§3.1 suivi, état lu chez le transporteur (SUIVI-COLIS-1202)",
+  "motif": "suivi_transporteur_contredit"
  }
 ]

@@ -4,6 +4,8 @@
 import { delaiRetryAfter } from './gmail.ts';
 import { normaliserNumero } from './futurlog.ts';
 import { enCentimes } from '../core/montant.ts';
+import { etapeShopify } from '../core/suivi-transporteur.ts';
+import type { EvenementSuivi } from '../core/suivi-transporteur.ts';
 import { AsyncLocalStorage } from 'node:async_hooks';
 
 export const reessaisShopify = { max: 4, attenteBaseMs: 500 };
@@ -69,6 +71,10 @@ export interface CommandeShopify {
   // REJEU-FAITS-DATES-1126 : Fulfillment.createdAt (non nul) de chaque expédition, annulées comprises (annulee : status CANCELLED ou displayStatus CANCELED) ;
   // lu pour dater le statut d'expédition au rejeu (core/faits-a-la-date.ts), jamais par le routeur. null = 5 lues ou plus (peut-être tronquée), absente ou illisible.
   expeditionsCreeesLe?: { creeeLe: string; annulee: boolean }[] | null;
+  // SUIVI-COLIS-1202 : événements de l'unique expédition active (étape et date, la plus récente en premier ; connectors/shopify.ts suiviDesExpeditions),
+  // lus par commandeParNom seule. Absent : non demandé (historique du client) ; null : aucune expédition active unique, aucun événement (transporteurs
+  // autres qu'UPS mesurés le 2026-12-02) ou forme illisible.
+  suiviShopify?: EvenementSuivi[] | null;
 }
 
 const forme = (statut = 200): ErreurShopify => new ErreurShopify(statut, 'Shopify : réponse illisible (forme inattendue)', 'forme_inattendue');
@@ -262,9 +268,17 @@ fragment ChampsCommande on Order {
 }`;
 
 // Trois commandes au plus par recherche de nom, cinq par page pour un client : le coût demandé reste sous les 1000 points d'une requête.
+// SUIVI-COLIS-1202 : événements d'expédition (statut et date seulement, jamais message, ville ni adresse ; jamais estimatedDeliveryAt), lus par la seule
+// recherche par n° : le fragment partagé reste celui de l'historique du client (cinq commandes par page, chaque nœud imbriqué coûte). Même champ et mêmes
+// arguments que dans ChampsCommande : GraphQL fusionne les deux sélections. `reverse` : les dix événements les plus récents.
+const SUIVI_EXPEDITIONS = `
+fragment SuiviExpeditions on Order {
+  fulfillments(first: 5) { status displayStatus events(first: 10, reverse: true) { nodes { status happenedAt } } }
+}`;
+
 const REQUETE_PAR_NOM = `query CommandeParNom($recherche: String!) {
-  orders(first: 3, query: $recherche) { nodes { ...ChampsCommande } }
-}${CHAMPS}`;
+  orders(first: 3, query: $recherche) { nodes { ...ChampsCommande ...SuiviExpeditions } }
+}${CHAMPS}${SUIVI_EXPEDITIONS}`;
 
 const REQUETE_DU_CLIENT = `query CommandesDuClient($recherche: String!, $apres: String) {
   orders(first: 5, after: $apres, query: $recherche, sortKey: CREATED_AT, reverse: true) {
@@ -349,7 +363,24 @@ export function decoderCommande(brut: unknown): CommandeShopify {
     prenom: texte(client?.firstName),
     lignes: tronquees ? null : lignes.map((l) => l.nom),
     ...lecturesAjoutees(brut, adresse, tronquees),
+    ...suiviDesExpeditions(brut),
   };
+}
+
+// SUIVI-COLIS-1202 : rien n'est posé si aucune expédition ne porte `events` (requête sans le fragment SuiviExpeditions). Une seule expédition active
+// (non annulée) avec au moins un événement, chacun au statut et à la date lisibles ; sinon null. Plusieurs expéditions actives : null (jamais mêlées).
+function suiviDesExpeditions(brut: Record<string, unknown>): Pick<CommandeShopify, 'suiviShopify'> {
+  if (!Array.isArray(brut.fulfillments) || !brut.fulfillments.some((f) => estObjet(f) && 'events' in f)) return {};
+  const actives = brut.fulfillments.filter((f) => !(estObjet(f) && (f.status === 'CANCELLED' || f.displayStatus === 'CANCELED')));
+  const f = actives.length === 1 ? actives[0] : null;
+  if (!estObjet(f) || !estObjet(f.events) || !Array.isArray(f.events.nodes) || f.events.nodes.length === 0) return { suiviShopify: null };
+  const lus = f.events.nodes.map((n) => {
+    const statut = estObjet(n) ? texte(n.status) : null;
+    const le = estObjet(n) ? texte(n.happenedAt) : null;
+    return statut === null || le === null || Number.isNaN(Date.parse(le)) ? null : { etape: etapeShopify(statut), le };
+  });
+  if (lus.some((x) => x === null)) return { suiviShopify: null };
+  return { suiviShopify: (lus as EvenementSuivi[]).sort((a, b) => Date.parse(b.le) - Date.parse(a.le)) };
 }
 
 // Lot D : champs ajoutés au fragment (scalaires, et deux petites listes bornées). Tolérants : un champ absent ou illisible vaut null (« non lu »), il ne

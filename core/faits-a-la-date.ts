@@ -1,7 +1,8 @@
 // Faits « à la date » du message rejoué (lot R1 du rejeu par fil entier, conception du rejeu, 2026-11-23). Module pur : ni base ni réseau.
 // Le rejeu lit Shopify et Futurlog AUJOURD'HUI : une annulation, un remboursement, un retour ou un état Futurlog posés par l'équipe APRÈS le message
 // rejoué fuiraient dans la décision (Simon : « ni état de la base postérieur à la date du message »). Règle :
-//  - un fait DATÉ postérieur à `t` disparaît (il n'existait pas encore) : commande créée après t, annulation, remboursement, livraison ;
+//  - un fait DATÉ postérieur à `t` disparaît (il n'existait pas encore) : commande créée après t, annulation, remboursement, livraison, événement du
+//    transporteur (SUIVI-COLIS-1202 : un jour Colis Privé égal à celui du message est retiré aussi) ;
 //  - un fait NON DATÉ qui a pu naître après `t` est MASQUÉ : neutralisé (retours, remboursement sans date, statut financier remboursé) et son code noté ;
 //  - un fait non daté qu'aucune valeur neutre ne remplace sans deviner (statut d'expédition Shopify que Fulfillment.createdAt ne date pas, état Futurlog que
 //    ni les observations ni les faits ne datent) est gardé tel quel et son code noté : la décision qui le lit n'est jamais « rouge », seulement non mesurable.
@@ -15,6 +16,7 @@
 import type { ExpeditionFuturlog } from '../connectors/futurlog.ts';
 import type { CommandeShopify } from '../connectors/shopify.ts';
 import { instantParis } from './route/calendrier.ts';
+import { evenementsALaDate } from './suivi-transporteur.ts';
 
 export const CODES_MASQUE = [
   'commande_posterieure', 'remboursement_non_date', 'article_rembourse_non_date', 'statut_financier_non_date', 'retours_non_dates',
@@ -30,6 +32,9 @@ export function commandeALaDate(c: CommandeShopify, t: Date): { commande: Comman
   const masques: CodeMasque[] = [];
   const x: CommandeShopify = { ...c, annuleeLe: avantOuA(c.annuleeLe, t) ? c.annuleeLe : null };
   if (c.livraisonLe !== undefined) x.livraisonLe = avantOuA(c.livraisonLe, t) ? c.livraisonLe : null;
+  // SUIVI-COLIS-1202 : événements du transporteur datés un par un (core/suivi-transporteur.ts evenementsALaDate) ; un événement postérieur au message
+  // disparaît, le fait est recalculé sur ceux qui restent (aucun code de masque : rien n'est non daté).
+  if (c.suiviShopify != null) x.suiviShopify = evenementsALaDate(c.suiviShopify, t);
   // Remboursements : datés un par un (Refund.createdAt) ; liste absente ou tronquée avec un remboursement : masqué.
   let rembourseAvant: boolean | null = null; // null : inconnu
   if (Array.isArray(c.remboursementsLe)) {

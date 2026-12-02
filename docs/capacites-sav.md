@@ -73,6 +73,14 @@ Historique client (limite « une fois par client », récidive) : étiquettes et
    (200 numéros) avec 20 colis réels, en n'envoyant que le n° de suivi et le code postal. À vérifier : prix officiel, DPA et
    hébergement ; à défaut de DPA, Ship24 (≈ 84 $/mois). Question à Futurlog : transmet-il les événements transporteur (webhook,
    EDI) ? Si oui, aucun agrégateur n'est nécessaire.
+   **Mise à jour du 2026-12-02 (décision 46, `SUIVI-COLIS-1202`)** : deux lectures en place, sans contourner aucune protection.
+   Shopify : `fulfillments.events` (statut et date seulement, jamais ville, adresse ni message ; rempli pour UPS), demandé par la seule recherche par
+   n° (`connectors/shopify.ts`, fragment `SuiviExpeditions`). Colis Privé : la page publique du lien Futurlog
+   (`colisprive.com/moncolis/pages/detailColis.aspx?numColis=<n°>`, `connectors/colis-prive-suivi.ts`) : GET unique, délai 8 s, agent utilisateur de
+   navigateur, sans cookie ; une réponse autre que 200 ou une redirection hors du domaine est une panne comptée, jamais réessayée ; seules l'étape (liste
+   fermée de `core/suivi-transporteur.ts`) et la date de chaque ligne sont gardées. Lue seulement pour un suivi, un point relais, une non-réception
+   ou une réclamation ouverte, au plus 15 pages par passage (`PLAFOND_SUIVI_TRANSPORTEUR`) ; compteurs `suivi_transporteur_<source>_<issue>`.
+   Aucun lecteur pour Mondial Relay, Colissimo, Chronopost, GLS ni DHL (question 24 posée à Futurlog).
 2. **Étiquette de retour** : aucune méthode Futurlog ne la génère. À décider avec Brow.X : étiquette Mondial Relay prépayée,
    retour à la charge du client, ou procédure Futurlog.
 3. **Facture d'avoir** (obligatoire en France après un remboursement) : vérifier que Simple Invoice la produit

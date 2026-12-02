@@ -190,6 +190,7 @@ const absente = (v: string | null | undefined): boolean => v === null || v === u
 const MONTANT = /^\d{1,5},\d{2}[ \u00a0]€$/;
 const FORMATS: Record<string, RegExp> = {
   numero_commande: /^#\d{5}$/, order_number: /^\d{5}$/, lien_suivi: FORMAT_LIEN_SUIVI, numero_commande_renvoi: /^#\d{5}$/,
+  livre_le: /^(0[1-9]|[12]\d|3[01])\/(0[1-9]|1[0-2])\/20\d{2}$/,
   lien_bordereau: /^https:\/\/[^\s<>"]+$/, montant_rembourse: MONTANT, montant_geste: MONTANT, montant_complement: MONTANT, tarif_reexpedition: MONTANT,
 };
 const LIBRES = new Set(['message_client']); // texte de la cliente cité dans un ticket : crochets et accolades permis
@@ -263,6 +264,9 @@ export interface VariablesMessage {
   transporteur?: string | null; // CarrierCode (T7)
   colis?: number; // nombre de colis de la commande (T7)
   lien_suivi?: string | null; // T11, T12 (obligatoire), T1, T2 (paragraphe ajouté si présent) : TrackingUrl de Futurlog validée par core/route/lien-suivi.ts, insérée telle quelle
+  // T150 (SUIVI-COLIS-1202) : date de livraison PASSÉE lue chez le transporteur, JJ/MM/AAAA (core/suivi-transporteur.ts dateLivraisonCitable : jamais une
+  // date à venir, jamais estimatedDeliveryAt, que Shopify n'est même pas prié de rendre). Absente : le texte d'avant, sans date.
+  livre_le?: string | null;
 }
 
 export function rendreMessage(code: CodeMessage, v: VariablesMessage, dossier: URL = DOSSIER_MODELES): Rendu {
@@ -307,6 +311,19 @@ function rendreMessageInterne(code: CodeMessage, md: string, v: VariablesMessage
       if (i < 0 || lignes.filter((l) => l.startsWith(ajout[1]!)).length !== 1) throw new ErreurModele('modele_illisible', [fichier]);
       lignes.splice(i + 1, 0, '', ajout[2]!);
       gabarit = lignes.join('\n');
+    }
+  }
+  if (code === 'T150' && !absente(v.livre_le)) {
+    // SUIVI-COLIS-1202 : avec une date de livraison lue (passée), la ligne indiquée du fichier est remplacée par la phrase datée du fichier (pas du code).
+    // Sans la ligne d'instruction (version enregistrée plus ancienne) : le texte d'avant, sans date.
+    const datee = /^Avec une date de livraison lue chez le transporteur, ligne qui commence par `([^`]+)` remplacée par : `([^`]+)`$/m.exec(md);
+    if (datee !== null) {
+      const lignes = gabarit.split('\n');
+      const i = lignes.findIndex((l) => l.startsWith(datee[1]!));
+      if (i < 0 || lignes.filter((l) => l.startsWith(datee[1]!)).length !== 1) throw new ErreurModele('modele_illisible', [fichier]);
+      lignes[i] = datee[2]!;
+      gabarit = lignes.join('\n');
+      vars.livre_le = v.livre_le;
     }
   }
   const brut = objetDuModele(md);
@@ -414,7 +431,7 @@ export const VARIABLES_PERMISES: Record<CodeModele, readonly string[]> = {
 // Variables d'exemple fictives : celles de l'aperçu et de la validation. Toutes synthétiques (aucun client réel).
 export const EXEMPLE_MESSAGE: Required<VariablesMessage> = {
   prenom: 'Camille', numero_commande: '#10001', variante: null, transporteur: 'CPR_EXEMPLE', colis: 1,
-  lien_suivi: 'https://www.chronopost.fr/tracking-no-cms/suivi-page?listeNumerosLT=EXEMPLE0001',
+  lien_suivi: 'https://www.chronopost.fr/tracking-no-cms/suivi-page?listeNumerosLT=EXEMPLE0001', livre_le: '03/11/2026',
 };
 export const EXEMPLE_TICKET: Variables = {
   numero_commande: '#10001', numero_suivi: 'SUIVI-EXEMPLE', transporteur: 'GLS_EXEMPLE', date_livraison: '2026-11-03',
@@ -459,6 +476,7 @@ export function rendreExemple(code: CodeModele, md: string, variante: string | n
     ...EXEMPLE_MESSAGE, variante, prenom: prenom ? EXEMPLE_MESSAGE.prenom : null,
     numero_commande: permises.includes('numero_commande') ? EXEMPLE_MESSAGE.numero_commande : null,
     lien_suivi: permises.includes('lien_suivi') ? EXEMPLE_MESSAGE.lien_suivi : null,
+    livre_le: null, // aperçu : le texte de base de T150 (la ligne datée ne sert que pour une date lue chez le transporteur)
   }, dossier, true);
 }
 

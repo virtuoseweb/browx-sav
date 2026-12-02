@@ -247,6 +247,33 @@ describe('commande par nom', () => {
     assert.equal(await lire(undefined), null, 'champ absent');
   });
 
+  it('SUIVI-COLIS-1202 : événements de l\'expédition active unique, étape et date seulement, le plus récent en premier ; sinon null', async () => {
+    const lire = async (fulfillments: unknown) => (await commandeParNom(config(fauxFetch([reponseOrders([noeud(fulfillments === undefined ? {} : { fulfillments })])]).fetch), JETON, '#15400'))?.suiviShopify;
+    const ev = (status: unknown, happenedAt: unknown, message = 'PARIS FR') => ({ status, happenedAt, message, city: 'PARIS' });
+    const ups = { status: 'SUCCESS', displayStatus: 'DELIVERED', events: { nodes: [ev('IN_TRANSIT', '2026-11-10T08:00:00Z'), ev('DELIVERED', '2026-11-12T09:00:00Z'), ev('CONFIRMED', '2026-11-09T08:00:00Z')] } };
+    const lu = await lire([ups]);
+    assert.deepEqual(lu, [{ etape: 'livre', le: '2026-11-12T09:00:00Z' }, { etape: 'en_transit', le: '2026-11-10T08:00:00Z' }, { etape: 'preparation', le: '2026-11-09T08:00:00Z' }]);
+    assert.ok(!JSON.stringify(lu).includes('PARIS'), 'ni message ni ville gardés');
+    assert.deepEqual(await lire([{ status: 'CANCELLED', events: { nodes: [] } }, ups]), lu, 'annulée ignorée');
+    assert.equal(await lire([{ status: 'SUCCESS', events: { nodes: [] } }]), null, 'aucun événement (autres transporteurs)');
+    assert.equal(await lire([ups, ups]), null, 'deux expéditions actives');
+    assert.equal(await lire([{ status: 'SUCCESS', events: { nodes: [ev('IN_TRANSIT', 'pas une date')] } }]), null);
+    assert.equal(await lire([{ status: 'SUCCESS', events: { nodes: [ev(null, '2026-11-10T08:00:00Z')] } }]), null);
+    assert.deepEqual(await lire([{ status: 'SUCCESS', events: { nodes: [ev('DELAYED', '2026-11-10T08:00:00Z')] } }]), [{ etape: 'inconnu', le: '2026-11-10T08:00:00Z' }]);
+    assert.equal(await lire([{ status: 'SUCCESS', deliveredAt: null }]), undefined, 'events non demandé : rien posé');
+    const { fetch, appels } = fauxFetch([reponseOrders([noeud()])]);
+    await commandeParNom(config(fetch), JETON, '#15400');
+    const q = corpsGraphql(appels[0]!).query;
+    assert.match(q, /events\(first: 10, reverse: true\) \{ nodes \{ status happenedAt \} \}/);
+    assert.ok(!/estimatedDeliveryAt|message|city|address/i.test(q.replace(/shippingAddress|billingAddress/g, '')), 'ni date promise, ni message, ni ville');
+  });
+
+  it('SUIVI-COLIS-1202 : la requête de l\'historique du client ne demande pas les événements (coût)', async () => {
+    const { fetch, appels } = fauxFetch([reponseOrders([noeud()], { hasNextPage: false, endCursor: null })]);
+    await commandesDuClient(config(fetch), JETON, 'cliente@exemple.test', new Date('2026-11-10T12:00:00Z'));
+    assert.ok(!corpsGraphql(appels[0]!).query.includes('events'));
+  });
+
   it('nom hostile : refusé avant tout appel', async () => {
     const { fetch, appels } = fauxFetch([reponseOrders([])]);
     for (const nom of ['', '#', '15400 OR name:*', 'x"y', '15400\nemail:a@b.c', 'a'.repeat(40)]) {

@@ -5,11 +5,13 @@
 // REJEU-MASQUES-FENETRE : le passage lit toutes les expéditions de la fenêtre (60 jours) avant les commandes ; le masque d'une expédition (non datée ou
 // retirée) n'est posé que quand son n° est consulté par la décision : commande lue par n° (commande du fil, piste par suivi), commande de la cliente.
 // Une expédition de la fenêtre qu'aucune lecture ne consulte ne masque rien. L'ordre des lectures est indifférent (n° consulté avant ou après la fenêtre).
-// La livraison Shopify (livraisonLe) de la commande consultée date un état 90 au moment de la consultation.
+// La livraison Shopify (livraisonLe) de la commande consultée date un état 90 au moment de la consultation. Suivi transporteur (SUIVI-COLIS-1202) :
+// événements Shopify et lignes de la page Colis Privé postérieurs au message retirés.
 import { normaliserNumero } from '../connectors/futurlog.ts';
 import type { ExpeditionFuturlog } from '../connectors/futurlog.ts';
 import type { CommandeShopify } from '../connectors/shopify.ts';
 import { commandeALaDate, expeditionALaDate } from '../core/faits-a-la-date.ts';
+import { evenementsALaDate } from '../core/suivi-transporteur.ts';
 import type { CodeMasque, ObservationDatee } from '../core/faits-a-la-date.ts';
 import type { Sources } from './passage.ts';
 
@@ -43,6 +45,16 @@ export function sourcesALaDate(
   };
   return {
     ...base,
+    // SUIVI-COLIS-1202 : la page Colis Privé lue aujourd'hui ne garde que les lignes antérieures au jour du message rejoué (core/suivi-transporteur.ts
+    // evenementsALaDate) ; aucune ligne avant : sans_ligne, comme une page vide.
+    ...(base.lireSuiviColisPrive === undefined ? {} : {
+      async lireSuiviColisPrive(numeroSuivi: string, lien?: string | null) {
+        const r = await base.lireSuiviColisPrive!(numeroSuivi, lien);
+        if (r.issue !== 'lu') return r;
+        const gardes = evenementsALaDate(r.evenements, t);
+        return gardes.length === 0 ? { issue: 'sans_ligne' as const } : { issue: 'lu' as const, evenements: gardes };
+      },
+    }),
     async commandeParNom(nom) {
       const c = await base.commandeParNom(nom);
       // Le n° demandé est consulté même introuvable dans Shopify (prudent : son expédition a pu être lue).

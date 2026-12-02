@@ -151,6 +151,10 @@ export function construireEntree(sc: Scenario, A: SortieClassifieur | null, B: S
   const fulfillmentDonne = prendre<string>('shopifyFulfillment');
   const casExistant = prendre<boolean>('casExistantTraiteMain') ?? false;
   const relectureAbsente = prendre<boolean>('relectureAbsente') ?? false;
+  // SUIVI-COLIS-1202 : lien de suivi du colis (Futurlog TrackingUrl) et fait lu chez le transporteur (Shopify ou page Colis Privé ; null : page sans ligne
+  // ou panne, comptées par le passage).
+  const lienSuivi = prendre<{ numeroSuivi: string; url: string }>('lienSuivi');
+  const suiviTransporteur = prendre<CommandeLue['suiviTransporteur']>('suiviTransporteur');
 
   const etatsColis = stateCodes ?? Array(parcels).fill(stateCode ?? 90);
   const etatMin = Math.min(...etatsColis);
@@ -171,6 +175,8 @@ export function construireEntree(sc: Scenario, A: SortieClassifieur | null, B: S
       expedieeIlYaJours: null,
       livreeIlYaJours: livreeIlYa ?? null,
       etatRelu: !relectureAbsente,
+      ...(lienSuivi === undefined ? {} : { colisSuivi: [lienSuivi] }),
+      ...(suiviTransporteur === undefined ? {} : { suiviTransporteur }),
       ecartParcelOrderLines: ecart ?? null,
       fulfillment: (fulfillmentDonne ?? (etatMin >= 40 ? 'FULFILLED' : 'UNFULFILLED')) as CommandeLue['fulfillment'],
       retourExistant,
