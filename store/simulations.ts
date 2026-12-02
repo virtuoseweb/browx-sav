@@ -101,7 +101,7 @@ export interface LigneAJuger {
   geste: GesteService | null;
   issueBase: string | null; // simulation : issue de la réponse tirée de la base de connaissance (reponses_base), sinon null
 }
-export type GesteService = 'annulation' | 'adresse' | 'renvoi' | 'remboursement' | 'tva' | 'inconnu';
+export type GesteService = 'annulation' | 'adresse' | 'renvoi' | 'remboursement' | 'tva' | 'retour' | 'inconnu';
 // Motifs sous lesquels une simulation peut préparer un geste (core/preparation.ts, gesteDeDecision).
 const MOTIFS_GESTE = ['intention_annulation_sans_flux', 'intention_modification_sans_flux'] as const;
 

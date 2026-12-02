@@ -5,7 +5,7 @@
 //  - ficheDeDecision : un remboursement conclu dû (core/remboursement.ts conclureRemboursement), voie 1 seule, jamais sur le flux 2.
 // Identité : voie 1 seule (même adresse que la commande, expéditeur authentifié, sans Reply-To différent, n° fort). Commande lue par le routeur.
 import { argentConditionnelSeul } from './exclusions-dures.ts';
-import { conclureGeste } from './gestes.ts';
+import { conclureGeste, ETATS_RETOUR_DEMANDABLE } from './gestes.ts';
 import type { TypeGeste, VoieGeste } from './gestes.ts';
 import { conclureRemboursement } from './remboursement.ts';
 import type { MontantsLus, RegleRemboursement } from './remboursement.ts';
@@ -43,6 +43,16 @@ export function gesteDeDecision(
     if (cT.annulee || cT.remboursement || cT.articleRembourse || cT.retourExistant) return null;
     if (!extraireTva(entree.messages.map((m) => m.texte).join('\n')).ok) return null;
     return { commande: nT, type: 'tva', voie: 'orderupdate' };
+  }
+  // F9-TICKET-RETOUR-1202 (décision 28) : la fiche « retour » naît du modèle T180 du routeur SEUL (annulation trop tardive, gardes de T13 et identité par la voie
+  // 1, 2 ou 3 jouées par le routeur), sur les faits de l'entrée : commande lue, colisée ou en route, ni annulée, ni remboursée, ni en retour. Le ticket F9 ne
+  // porte que le n° de commande (comme F6) ; T180 part après lui (jobs/actions.ts). Coupée dans Réglages, le routeur rend T13 et rien ne naît ici.
+  if (r.codeMessage === 'T180' && r.motif === 'annulation_trop_tard_retour') {
+    const nR = s.diagnostic.numeroRetenu;
+    const cR = nR === null ? undefined : entree.commandes[nR];
+    if (nR === null || cR === undefined || !cR.etatRelu || !ETATS_RETOUR_DEMANDABLE.includes(cR.etat)) return null;
+    if (cR.annulee || cR.remboursement || cR.articleRembourse || cR.retourExistant) return null;
+    return { commande: nR, type: 'retour', voie: 'ticket_f9' };
   }
   const demande = r.route !== 'exception' ? null : r.motif === 'intention_annulation_sans_flux' ? 'annulation' : r.motif === 'intention_modification_sans_flux' ? 'modification' : null;
   const numero = s.diagnostic.numeroRetenu;

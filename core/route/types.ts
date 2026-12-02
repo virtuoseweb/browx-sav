@@ -77,8 +77,9 @@ export type CodeMessage =
   // T182 numéro d'une autre enseigne (décision 30).
   | 'T180' | 'T181' | 'T182';
 // F6 (annulation) et F7 (modification d'adresse) : tickets des écritures de H12 b, ouverts par jobs/actions.ts (traiterGestes) seul, jamais émis par le
-// routeur (CodeMessage n'est pas élargi : c'est l'ensemble des codes que le routeur peut émettre).
-export type CodeAction = 'F1' | 'F2' | 'F3' | 'F4' | 'F5' | 'F6' | 'F7' | 'rattachement_pieces' | 'fiche_validation_humaine';
+// routeur (CodeMessage n'est pas élargi : c'est l'ensemble des codes que le routeur peut émettre). F9 (F9-TICKET-RETOUR-1202, décision 28) : demande de retour
+// du colis d'une annulation trop tardive, ticket du geste « retour », ouvert de même par l'exécuteur seul.
+export type CodeAction = 'F1' | 'F2' | 'F3' | 'F4' | 'F5' | 'F6' | 'F7' | 'F9' | 'rattachement_pieces' | 'fiche_validation_humaine';
 
 // Brouillons de Brow.X (lot V4, H13 : plus aucune fermeture en dur) : T19 à T22 sont des textes non validés par Brow.X, dont les flux (flux_1, question_produit)
 // portent des modèles validés. Chacun reste fermé (route du jour : exception ; core/route.ts avecEnvoi, core/moteur.ts, jobs/actions.ts à la planification
@@ -284,6 +285,9 @@ export interface Contexte {
   // Étape « suite » (lot suites, Simon, 2026-11-23, core/suite.ts) : réglages lus une fois par passage, posés seulement si `suite_active` est ouvert.
   // Absent : sorties d'avant, à l'identique (test de parité, core/route-suite.test.ts).
   suite?: ReglagesSuite;
+  // F9-TICKET-RETOUR-1202 : demande de retour du colis (geste `retour`, ticket F9) coupée dans les réglages : une annulation trop tardive reçoit T13, jamais
+  // T180 (dont le texte s'appuie sur le ticket de retour). Absent : T180 (sorties d'avant à l'identique).
+  retourCoupe?: boolean;
 }
 
 // Levées du moteur partout (docs/decisions-delegation.md, 2026-11-23) : une garde de texte qu'on peut lever note son exception et la chaîne continue ;

@@ -1749,7 +1749,7 @@ describe('mode ombre par construction', () => {
   // modules ci-dessous l'importent, avec ces noms exactement ; aucun n'importe un module d'écriture (gmail-envoi, futurlog-support) ni
   // n'appelle une API lui-même. Un nouvel importeur, ou un nom de plus, fait échouer ce test : on l'ajoute ici en connaissance de cause.
   const IMPORTS_ACTIONS: Record<string, string[]> = {
-    'passage.ts': ['Ecriture', 'diffuserAlertes', 'diffusionReelle', 'ecritureReelle'],
+    'passage.ts': ['Ecriture', 'decisionException', 'diffuserAlertes', 'diffusionReelle', 'ecritureReelle'], // decisionException : alerte du colis revenu (F9-TICKET-RETOUR-1202)
     'disjoncteur.ts': ['accesDiffusion', 'diffuserAlertes', 'diffusionReelle'],
     'veille.ts': ['accesDiffusion', 'diffuserAlertes', 'diffusionReelle'],
     'recapitulatif.ts': ['accesDiffusion', 'dateParis', 'diffuserRecapitulatif', 'diffusionReelle'],

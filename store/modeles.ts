@@ -121,7 +121,7 @@ export async function modelesEffectifs(db: Pick<Db, 'select'>, dossier: URL = DO
 // la valeur déjà lue par l'appelant (une seule lecture par passage : l'empreinte et la décision voient la même) ; absente, lue ici.
 export async function empreinteConfiguration(
   db: Pick<Db, 'select'>, dossier: URL = DOSSIER_MODELES, piecesOuvertes?: boolean, manqueOuvert?: boolean, renvoiSurManque?: boolean, moteurEnvoi?: boolean, brouillons?: readonly string[],
-  reponses?: ReglagesRouteur['reglagesReponses'], parcours?: Pick<ReglagesRouteur, 'fluxCoupes' | 'suitePiecesSansValidation' | 'valeursRenseignees' | 'leveesMoteur'>,
+  reponses?: ReglagesRouteur['reglagesReponses'], parcours?: Pick<ReglagesRouteur, 'fluxCoupes' | 'suitePiecesSansValidation' | 'valeursRenseignees' | 'leveesMoteur' | 'retourCoupe'>,
 ): Promise<string> {
   const modeles = await modelesEffectifs(db, dossier);
   const cles = FLUX.map((f) => `mode_${f}`);
@@ -180,6 +180,8 @@ export interface ReglagesRouteur {
   suitePiecesSansValidation?: boolean;
   valeursRenseignees?: Readonly<Record<string, readonly string[]>>;
   leveesMoteur?: readonly string[];
+  // F9-TICKET-RETOUR-1202 : position `geste_retour` à « Coupé » (ou illisible) : le routeur garde T13 au lieu de T180, dont le texte annonce le ticket de retour.
+  retourCoupe?: boolean;
   // Suites (lot suites, 2026-11-23) : réglages de l'étape suite (core/suite.ts) ; null : `suite_active` coupé (sorties d'avant).
   suite?: ReglagesSuite | null;
 }
@@ -192,8 +194,17 @@ export async function lireReglagesDuRouteur(db: Pick<Db, 'select'>, maintenant: 
   return {
     piecesOuvertes, manqueParLignes, renvoiSurManque, moteurEnvoi, brouillonsOuverts: brouillons, reglagesReponses: await reglagesReponsesLus(db),
     fluxCoupes: await fluxCoupes(db), suitePiecesSansValidation: await suitePiecesOuverte(db), valeursRenseignees: await valeursRenseignees(db, maintenant),
-    leveesMoteur: await leveesMoteurLues(db), suite: await reglagesSuiteLus(db),
+    leveesMoteur: await leveesMoteurLues(db), suite: await reglagesSuiteLus(db), retourCoupe: await retourCoupeLu(db),
   };
+}
+// F9-TICKET-RETOUR-1202 : demande de retour du colis coupée (`geste_retour` à « Coupé ») ; absente : « À confirmer » (non coupée) ; illisible ou lecture en
+// échec : coupée (T180 ne promet jamais un ticket que le service ne fera pas).
+export async function retourCoupeLu(db: Pick<Db, 'select'>): Promise<boolean> {
+  try {
+    return positionDeValeur(CLES_GESTES.retour, (await requeteParametre(db, CLES_GESTES.retour))[0]?.valeur ?? null) === 'coupe';
+  } catch {
+    return true;
+  }
 }
 // Réglages des suites : les six clés lues en une requête (core/suite.ts reglagesSuiteDeValeurs). `suite_active` absent = actif en ombre ; lecture en
 // échec : coupé (jamais une étape supposée ouverte).
@@ -237,7 +248,8 @@ export async function valeursRenseignees(db: Pick<Db, 'select'>, maintenant: Dat
   return out;
 }
 // Entrées de l'empreinte pour ces réglages : seulement quand ils diffèrent du défaut ou portent une valeur (sinon rien : l'empreinte d'avant reste).
-export const reglagesDesParcours = (r: Pick<ReglagesRouteur, 'fluxCoupes' | 'suitePiecesSansValidation' | 'valeursRenseignees' | 'leveesMoteur'>): [string, string][] => [
+export const reglagesDesParcours = (r: Pick<ReglagesRouteur, 'fluxCoupes' | 'suitePiecesSansValidation' | 'valeursRenseignees' | 'leveesMoteur' | 'retourCoupe'>): [string, string][] => [
+  ...(r.retourCoupe === true ? [[CLES_GESTES.retour, 'coupe'] as [string, string]] : []),
   ...((r.fluxCoupes ?? []).length > 0 ? [['flux_coupes', [...r.fluxCoupes!].sort().join(',')] as [string, string]] : []),
   ...(r.suitePiecesSansValidation === true ? [[CLE_SUITE_PIECES, 'oui'] as [string, string]] : []),
   ...((r.leveesMoteur ?? []).length > 0 ? [[CLE_MOTEUR_LEVEES, [...r.leveesMoteur!].sort().join(',')] as [string, string]] : []),
@@ -252,7 +264,7 @@ export async function reglagesReponsesLus(db: Pick<Db, 'select'>): Promise<Regla
 }
 // Entrées de la version de l'ombre pour les réglages de décision : seulement ouverts (fermés, rien : l'empreinte d'avant reste inchangée). `moteur_envoi` n'y entre pas :
 // il ne change que la date d'envoi, jamais la route ni l'étape, et l'ombre n'écrit jamais de date.
-export const reglagesDeDecision = (r: Pick<ReglagesRouteur, 'manqueParLignes' | 'renvoiSurManque' | 'brouillonsOuverts' | 'reglagesReponses' | 'fluxCoupes' | 'suitePiecesSansValidation' | 'valeursRenseignees' | 'leveesMoteur'>): [string, string][] => [
+export const reglagesDeDecision = (r: Pick<ReglagesRouteur, 'manqueParLignes' | 'renvoiSurManque' | 'brouillonsOuverts' | 'reglagesReponses' | 'fluxCoupes' | 'suitePiecesSansValidation' | 'valeursRenseignees' | 'leveesMoteur' | 'retourCoupe'>): [string, string][] => [
   ...reglageManqueParLignes(r.manqueParLignes), ...reglageRenvoiSurManque(r.renvoiSurManque), ...reglageBrouillonsOuverts(r.brouillonsOuverts),
   ...reglagesDesReponses(r.reglagesReponses), ...reglagesDesParcours(r),
 ];

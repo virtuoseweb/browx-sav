@@ -333,8 +333,9 @@ export const envois = pgTable('envois', {
 // `leve` (migration 0048, LEVEE-TICKET-AMBIGU) : ticket `prevu` ou `ambigu` levé par l'administration ; ni ouvert, ni repris.
 export const STATUTS_TICKET = ['prevu', 'cree', 'ambigu', 'echec', 'leve'] as const;
 export type StatutTicket = (typeof STATUTS_TICKET)[number];
-// F6 et F7 (H12 b, migration 0052) : tickets des gestes d'annulation et de modification d'adresse (jobs/actions.ts traiterGestes).
-export const CODES_TICKET = ['F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7'] as const satisfies readonly CodeAction[];
+// F6 et F7 (H12 b, migration 0052) : tickets des gestes d'annulation et de modification d'adresse (jobs/actions.ts traiterGestes). F9 (migration 0080) : demande
+// de retour du geste « retour » (F9-TICKET-RETOUR-1202).
+export const CODES_TICKET = ['F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7', 'F9'] as const satisfies readonly CodeAction[];
 
 // Un ticket Futurlog réel (CreateSupportRequest). Futurlog ne se relit pas : cette table est la source de vérité des tickets
 // ouverts (AGENTS.md). `ticketFuturlog` et `logId` : identifiants rendus par Futurlog. Un ticket par commande et code d'action.

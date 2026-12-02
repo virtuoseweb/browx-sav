@@ -517,6 +517,7 @@ export const MOTIFS_EQUIPE: Record<string, string> = {
   // (annulations de détail, motifs de geste et de remboursement non listés ici) garde le repli : suite V4-MOTIFS-EQUIPE-RESTE.
   preparation_impossible_annulation: 'Annulation impossible à préparer : à vous de répondre à la cliente',
   preparation_impossible_adresse: 'Changement d’adresse impossible à préparer : à vous de répondre à la cliente',
+  preparation_impossible_retour: 'Retour du colis impossible à préparer : à vous de répondre à la cliente',
   fiche_produit_endommage_impossible: 'Produit endommagé, remboursement impossible à préparer : à vous de répondre à la cliente',
   geste_saisie_adresse_attendue: 'Adresse à saisir dans Shopify : la cliente attend',
   geste_renvoi_manque_position_coupee: 'Article manquant prouvé, renvoi coupé : à vous de répondre à la cliente',
@@ -543,6 +544,10 @@ export const MOTIFS_EQUIPE: Record<string, string> = {
   geste_tva_illisible: 'Numéro de TVA illisible dans Shopify ou le message : à vous',
   geste_tva_deja_identique: 'Le numéro de TVA était déjà sur la commande : rien n’est changé',
   geste_tva_relue_differente: 'Le numéro de TVA relu a changé depuis la préparation : à vous',
+  // F9-TICKET-RETOUR-1202 (décision 28) : demande de retour du colis à Futurlog, puis colis revenu (relevé des retours).
+  colis_revenu_remboursement: 'Colis revenu : remboursement à décider',
+  geste_retour_deja_annonce: 'Un retour est déjà annoncé chez Futurlog : rien n’est redemandé',
+  geste_retour_non_relu: 'Retours Futurlog illisibles : rien n’est demandé, à vous',
   geste_renvoi_relu_non_conforme: 'Renvoi du service non conforme : vérifiez dans Shopify',
   geste_remboursement_a_faire: 'Annulée, remboursement coupé : à faire dans Shopify',
   geste_ticket_ouvert_suite_a_faire: 'Demande à Futurlog envoyée, la suite est à faire',
@@ -1439,6 +1444,7 @@ export const FAIT_REGLAGE_EQUIPE: Record<string, string> = {
   geste_adresse: 'Les changements d’adresse sont coupés. Seul Simon peut les rouvrir.',
   geste_renvoi: 'Les renvois sont coupés. Seul Simon peut les rouvrir.',
   geste_tva: 'Les ajouts de numéro de TVA sont coupés. Seul Simon peut les rouvrir.',
+  geste_retour: 'Les demandes de retour du colis sont coupées. Seul Simon peut les rouvrir.',
 };
 export const FAIT_REGLAGE_AUTRE = 'C’est enregistré.';
 export const INCHANGE_REGLAGE = 'Rien à changer : c’était déjà fait.';
@@ -2108,6 +2114,8 @@ const PLUS_POSSIBLE_DE: Readonly<Record<DetailClos, string>> = {
   tva_differente: 'La commande porte déjà un autre numéro de TVA : rien n’est changé, l’équipe tranche.',
   tva_illisible: 'Je n’arrive pas à relire le numéro de TVA dans le message ou dans Shopify : rien n’est changé.',
   tva_relue_differente: 'Le numéro de TVA de la commande a changé depuis la préparation : rien n’est changé.',
+  retour_non_relu: 'Je n’ai pas pu relire les retours annoncés chez Futurlog : rien n’est demandé.',
+  retour_deja_annonce: 'Un retour de cette commande est déjà annoncé chez Futurlog : rien n’est demandé une seconde fois.',
 };
 const ECHEC_DE: Readonly<Record<DetailEchec, string>> = {
   annulee_futurlog_pas_shopify: 'Annulée chez Futurlog, mais pas dans Shopify. Annulez-la dans Shopify à la main, sans rembourser.',
@@ -2117,6 +2125,7 @@ const ECHEC_DE: Readonly<Record<DetailEchec, string>> = {
   ticket_f7_refuse: 'Futurlog a refusé la demande de changement d’adresse : rien n’est changé chez Futurlog.',
   ordercreate_refuse: 'Shopify a refusé le renvoi : rien n’est créé.',
   orderupdate_refuse: 'Shopify a refusé l’ajout du numéro de TVA : rien n’est changé sur la commande.',
+  ticket_f9_refuse: 'Futurlog a refusé la demande de retour du colis : rien n’est demandé.',
 };
 // Issue inconnue : où vérifier, selon la voie (la demande à Futurlog se vérifie dans MyFuturLog et la boîte, pas dans Shopify).
 const AMBIGU_DE: Readonly<Record<VoieGeste, string>> = {
@@ -2124,6 +2133,7 @@ const AMBIGU_DE: Readonly<Record<VoieGeste, string>> = {
   ticket_f7: 'Je ne sais pas si la demande de changement d’adresse est bien partie chez Futurlog. Regardez dans MyFuturLog et dans la boîte avant toute autre action.',
   ordercreate: 'Je n’ai pas pu vérifier si le renvoi a été créé. Cherchez-le dans Shopify avant toute autre action.',
   orderupdate: 'Je ne sais pas si le numéro de TVA a bien été ajouté à la commande. Regardez-la dans Shopify avant toute autre action.',
+  ticket_f9: 'Je ne sais pas si la demande de retour du colis est bien partie chez Futurlog. Regardez dans MyFuturLog et dans la boîte avant toute autre action.',
 };
 // Revue H13 (M11) : l'issue inconnue vient de l'annulation dans Shopify (après « Futurlog a annulé »), pas de la demande à Futurlog : où regarder.
 const AMBIGU_ORDERCANCEL = 'Futurlog a annulé, mais je ne sais pas si la commande est bien annulée dans Shopify. Regardez-la dans Shopify avant toute autre action. Je ne rembourse rien : si elle est annulée, faites le remboursement vous-même.';
@@ -2153,7 +2163,7 @@ export const GESTE = {
   voirListe: 'Voir tout ce qui est à confirmer',
   voirDemande: 'Voir la demande',
   essai: 'Essai',
-  type: { annulation: 'Annulation', adresse: 'Changement d’adresse', renvoi: 'Renvoi', tva: 'Numéro de TVA' },
+  type: { annulation: 'Annulation', adresse: 'Changement d’adresse', renvoi: 'Renvoi', tva: 'Numéro de TVA', retour: 'Retour du colis' },
   titre: (commande: string, type: string) => `Commande ${commande}, ${type.toLocaleLowerCase('fr-FR')}`,
   etat: {
     a_confirmer: 'À confirmer', confirme: 'Confirmé', attente_futurlog: 'Demandé à Futurlog', fait: 'Fait', trop_tard: 'Trop tard', refuse: 'Refusé',
@@ -2164,6 +2174,7 @@ export const GESTE = {
     adresse: 'La cliente demande à changer l’adresse de livraison.',
     renvoi: 'Futurlog reconnaît une erreur : le service prépare un renvoi gratuit.',
     tva: 'La cliente donne son numéro de TVA pour la facture : seul ce numéro est ajouté à la commande.',
+    retour: 'La cliente veut annuler, mais le colis est déjà parti : le service demande son retour à Futurlog.',
   },
   // État Futurlog lu à la préparation (la voie en vient), avec son heure : jamais présenté comme lu à l'instant.
   situation: {
@@ -2171,6 +2182,7 @@ export const GESTE = {
     ticket_f7: (le: string) => `À la préparation, ${le}, la commande n’était pas encore en préparation chez Futurlog.`,
     ordercreate: (_le: string) => 'Le renvoi part à la même adresse que la commande d’origine.',
     orderupdate: (_le: string) => 'La commande n’a pas encore de numéro de TVA dans Shopify.',
+    ticket_f9: (le: string) => `À la préparation, ${le}, le colis était déjà parti de chez Futurlog : il ne peut plus être arrêté, seulement revenir.`,
   },
   ceQueJeVaisFaire: 'Ce que je vais faire',
   etapes: {
@@ -2179,13 +2191,15 @@ export const GESTE = {
     ticket_f7: ['Vous changez l’adresse dans Shopify.', 'Je relis l’adresse dans Shopify, puis je demande le changement à Futurlog.', 'Quand Futurlog répond, vous me dites ce qu’il a fait.'],
     ordercreate: ['Créer dans Shopify une commande de renvoi à 0 €, avec les mêmes articles.', 'Envoyer à la cliente la réponse prête ci-dessous.'],
     orderupdate: ['Relire la commande dans Shopify : si elle porte déjà un autre numéro de TVA, rien n’est changé et la demande vous revient.', 'Ajouter le numéro de TVA écrit par la cliente à la commande, sans toucher à l’adresse, au nom ni au montant.', 'Envoyer à la cliente la réponse prête ci-dessous, une fois l’ajout confirmé.'],
+    ticket_f9: ['Relire la commande chez Futurlog et dans Shopify : si un retour est déjà annoncé, rien n’est redemandé.', 'Demander à Futurlog le retour du colis à l’entrepôt, une seule fois.', 'Envoyer à la cliente la réponse prête ci-dessous, une fois la demande faite.', 'Vous prévenir quand le colis est revenu : le remboursement reste à vous.'],
   },
-  bouton: { ticket_f6: 'Demander l’annulation à Futurlog', ticket_f7: 'C’est fait dans Shopify', ordercreate: 'Créer le renvoi', orderupdate: 'Ajouter le numéro de TVA' },
+  bouton: { ticket_f6: 'Demander l’annulation à Futurlog', ticket_f7: 'C’est fait dans Shopify', ordercreate: 'Créer le renvoi', orderupdate: 'Ajouter le numéro de TVA', ticket_f9: 'Demander le retour à Futurlog' },
   confirme: {
     annulation: 'Je confirme l’annulation de cette commande',
     adresse: 'Je confirme : la nouvelle adresse est enregistrée dans Shopify',
     renvoi: 'Je confirme ce renvoi gratuit',
     tva: 'Je confirme : ce numéro de TVA est celui de la cliente',
+    retour: 'Je confirme : la cliente veut annuler et le colis doit revenir',
   },
   consigneAdresse: 'Faites le changement dans Shopify, puis dites-le moi.',
   ouvrirShopify: 'Ouvrir la commande dans Shopify',
@@ -2261,7 +2275,7 @@ export const GESTE = {
   jeMEnOccupe: 'Je m’en occupe.',
   enCours: EN_COURS,
   attente: (le: string) => `Demande envoyée à Futurlog, ${le}. Quand Futurlog répond dans la boîte, dites-moi ce qu’il a fait :`,
-  constat: { annulation: 'Futurlog a annulé', adresse: 'Futurlog a fait le changement', renvoi: 'Futurlog a fait le changement', tva: 'Futurlog a fait le changement', trop_tard: 'Futurlog dit que c’est trop tard', repris: 'Je reprends la main' },
+  constat: { annulation: 'Futurlog a annulé', adresse: 'Futurlog a fait le changement', renvoi: 'Futurlog a fait le changement', tva: 'Futurlog a fait le changement', retour: 'Futurlog a fait le changement', trop_tard: 'Futurlog dit que c’est trop tard', repris: 'Je reprends la main' },
   constatDit: (par: string, le: string) => `${par} me l’a dit, ${le}.`,
   constatRepris: (par: string, le: string) => `Vous avez repris la main (${par}, ${le}) : rien d’autre n’est fait.`,
   fait: {
@@ -2269,6 +2283,7 @@ export const GESTE = {
     adresse: (le: string) => `Fait, ${le} : Futurlog a changé l’adresse.`,
     renvoi: (le: string) => `Fait, ${le} : le renvoi est créé dans Shopify.`,
     tva: (le: string) => `Fait, ${le} : le numéro de TVA est ajouté à la commande dans Shopify.`,
+    retour: (le: string) => `Fait, ${le} : le retour du colis est demandé à Futurlog. Je vous préviens quand il est revenu ; le remboursement reste à vous.`,
   },
   // Revue H13 (M8) : ce qui suit l'annulation, selon ce que le service a relu dans Shopify (`detail` du geste, jobs/actions.ts annulationConclue).
   faitAnnulationDe: {
@@ -2282,6 +2297,7 @@ export const GESTE = {
     adresse: 'Futurlog dit que c’est trop tard : le colis part à l’adresse d’origine. Remettez-la dans Shopify. La demande vous revient.',
     renvoi: 'Trop tard. La demande vous revient.',
     tva: 'Trop tard. La demande vous revient.',
+    retour: 'Trop tard. La demande vous revient.',
   },
   // Revue de la vague 4 : annulation automatique, T13 planifiée ou partie (store/gestes.ts reponseT13) : rien ne revient à l'équipe.
   tropTardReponse: {
@@ -2350,7 +2366,7 @@ export const GESTE = {
     titre: 'Actions sur les commandes',
     titreTechnique: 'Actions du service',
     phrase: 'Chaque action dit ce qui se passe aujourd’hui. Vous pouvez couper une action ; seul Simon l’ouvre ou la passe en automatique.',
-    nom: { annulation: 'Annulation', adresse: 'Changement d’adresse', renvoi: 'Renvoi', remboursement: 'Remboursement', tva: 'Numéro de TVA' },
+    nom: { annulation: 'Annulation', adresse: 'Changement d’adresse', renvoi: 'Renvoi', remboursement: 'Remboursement', tva: 'Numéro de TVA', retour: 'Retour du colis' },
     position: { coupe: 'Coupé', confirme: 'À confirmer', auto: 'Automatique' },
     illisible: 'illisible',
     couper: (type: string) => `Couper : ${type.toLocaleLowerCase('fr-FR')}`,

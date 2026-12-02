@@ -81,11 +81,12 @@ const PROCESSUS_DU_TICKET: Readonly<Record<string, readonly ProcessusEquipe[]>> 
   F1: ['enquete_transporteur'], F2: ['renvoi_remplacement', 'justificatifs_produit'], F3: ['livre_non_recu_procedure', 'enquete_transporteur'],
   F4: ['enquete_transporteur'], F5: ['enquete_transporteur'],
 };
-const GESTE_DU_SERVICE: Readonly<Record<'annulation' | 'adresse' | 'renvoi' | 'remboursement' | 'tva', { classe: ClasseIssue; gestes: readonly GesteEquipe[]; processus: readonly ProcessusEquipe[] }>> = {
+const GESTE_DU_SERVICE: Readonly<Record<'annulation' | 'adresse' | 'renvoi' | 'remboursement' | 'tva' | 'retour', { classe: ClasseIssue; gestes: readonly GesteEquipe[]; processus: readonly ProcessusEquipe[] }>> = {
   annulation: { classe: 'operation', gestes: ['annulation'], processus: ['annulation'] },
   adresse: { classe: 'operation', gestes: ['modification_adresse'], processus: ['modification_commande'] },
   renvoi: { classe: 'operation', gestes: ['renvoi'], processus: ['renvoi_remplacement'] },
   tva: { classe: 'operation', gestes: ['facture'], processus: ['facture'] },
+  retour: { classe: 'operation', gestes: ['ticket_transporteur'], processus: ['annulation', 'retour_retractation'] }, // F9-TICKET-RETOUR-1202 : demande de retour (ticket F9)
   remboursement: { classe: 'argent', gestes: ['remboursement_fait', 'remboursement_annonce'], processus: ['remboursement'] },
 };
 

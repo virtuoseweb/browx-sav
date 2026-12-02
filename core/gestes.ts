@@ -25,7 +25,8 @@ export type { PositionGeste, PreuvePremierAppel, Preuves, TypeGeste } from './ge
 // ---------- listes fermées (relues par store/schema-gestes.ts pour les CHECK de la migration 0052) ----------
 // Voie `cancelorder` retirée (H13, §7) : la forme de CancelOrder chez Futurlog n'est pas documentée (suite H13-CANCELORDER-DIRECT) ; l'état 1 passe par
 // la demande F6, comme 25 et 30.
-export const VOIES_GESTE = ['ticket_f6', 'ticket_f7', 'ordercreate', 'orderupdate'] as const;
+// `ticket_f9` (F9-TICKET-RETOUR-1202, décision 28) : demande de retour du colis à Futurlog, pour une annulation trop tardive.
+export const VOIES_GESTE = ['ticket_f6', 'ticket_f7', 'ordercreate', 'orderupdate', 'ticket_f9'] as const;
 export type VoieGeste = (typeof VOIES_GESTE)[number];
 // `a_confirmer` : préparé, attend le clic ; `confirme` : clic donné (ou position automatique), en cours ; `attente_futurlog` : demande envoyée à
 // Futurlog, la suite est un constat d'une personne ; `fait`, `trop_tard`, `refuse` (par une personne, motif), `sans_objet` (écart relu, ou « Je reprends
@@ -56,6 +57,7 @@ export const ETAPES_GESTE = [
   'ticket_f7', 'attente_constat_f7', 'attente_transporteur',
   'ordercreate', 'renvoi_shopify_main', 'attente_expedition_renvoi',
   'orderupdate',
+  'ticket_f9',
 ] as const;
 export type EtapeGeste = (typeof ETAPES_GESTE)[number];
 const ETAPES_DU_TYPE: Readonly<Record<TypeGeste, readonly EtapeGeste[]>> = {
@@ -63,9 +65,10 @@ const ETAPES_DU_TYPE: Readonly<Record<TypeGeste, readonly EtapeGeste[]>> = {
   adresse: ['ticket_f7', 'attente_constat_f7', 'attente_transporteur'],
   renvoi: ['ordercreate', 'renvoi_shopify_main', 'attente_expedition_renvoi'],
   tva: ['orderupdate'],
+  retour: ['ticket_f9'],
 };
 // Étapes qui font le premier appel externe d'un geste : le fil y est relu (§8.2).
-const PREMIERS_APPELS: readonly EtapeGeste[] = ['ticket_f6', 'ticket_f7', 'ordercreate', 'orderupdate'];
+const PREMIERS_APPELS: readonly EtapeGeste[] = ['ticket_f6', 'ticket_f7', 'ordercreate', 'orderupdate', 'ticket_f9'];
 
 // ---------- preuves du premier appel (H13 V3 : réglages, plus jamais une liste en dur) ----------
 // Étape Shopify et la preuve qui permet au SERVICE de la faire ; sans elle, `sans_preuve` : l'étape passe à une personne (etapeSuivante).
@@ -334,13 +337,15 @@ export interface RelectureGeste {
   // FACTURE-1201 : attribut `vat_number` de la commande relu (`absente`, `identique` à la valeur relue du message, `differente`), et message relu : la valeur est re-extraite
   // du message du geste par core/tva.ts (`unique` : un seul candidat valide, sinon `autre`). Jamais la valeur elle-même.
   tva?: { attribut: 'absente' | 'identique' | 'differente'; message: 'unique' | 'autre' };
+  // F9-TICKET-RETOUR-1202 : un retour de cette commande est déjà annoncé chez Futurlog (`retours_futurlog`, relevé du passage) : aucune demande de retour. Absent : non relu.
+  retourAnnonce?: boolean;
   preuves: Preuves; // réglages `preuve_*` relus à l'instant (core/gestes-positions.ts), jamais une constante
   clicHumain?: boolean; // fiche confirmée par le clic d'une personne (`confirmePar`) : la preuve absente ne retient pas l'appel (premier clic vaut preuve)
 }
 export type MotifRelecture =
   | 'porte_fermee' | 'etape_hors_geste' | 'sans_preuve' | 'nouveau_message' | 'reponse_equipe' | 'fil_humain' | 'conversation_gelee'
   | 'etat_change' | 'deja_fait' | 'absente_du_releve' | 'adresse_inchangee' | 'adresse_illisible' | 'pays_change' | 'renvoi_non_relu'
-  | 'recherche_incertaine' | 'stock' | 'tva_deja_identique' | 'tva_differente' | 'tva_illisible' | 'tva_relue_differente';
+  | 'recherche_incertaine' | 'stock' | 'tva_deja_identique' | 'tva_differente' | 'tva_illisible' | 'tva_relue_differente' | 'retour_non_relu' | 'retour_deja_annonce';
 export type Permission = { permis: true } | { permis: false; motif: MotifRelecture };
 // Codes `detail` qu'écrit le service quand il clôt un geste `sans_objet` (relecture, ou chemin fermé de l'exécuteur) ; `repris` : « Je reprends la main » ;
 // `ambigu_verifie` : une personne a vérifié une issue inconnue puis clos la fiche. L'écran a une phrase pour chacun (vocabulaire GESTE.plusPossibleDe).
@@ -348,8 +353,12 @@ export type Permission = { permis: true } | { permis: false; motif: MotifRelectu
 export type DetailClos = Exclude<MotifRelecture, 'porte_fermee' | 'sans_preuve'> | 'commande_introuvable' | 'ticket_rendu_impossible' | 'ticket_deja_ligne'
   | 'executeur_non_construit' | 'colis_parti' | 'lignes_hors_commande';
 // Codes `detail` d'un geste `echec` (TABLE ci-dessous : refus sûr d'un appel, job en échec).
-export type DetailEchec = 'annulee_futurlog_pas_shopify' | 'ordercancel_refuse' | 'ordercancel_echec' | 'ticket_f6_refuse' | 'ticket_f7_refuse' | 'ordercreate_refuse' | 'orderupdate_refuse';
+export type DetailEchec = 'annulee_futurlog_pas_shopify' | 'ordercancel_refuse' | 'ordercancel_echec' | 'ticket_f6_refuse' | 'ticket_f7_refuse' | 'ordercreate_refuse' | 'orderupdate_refuse' | 'ticket_f9_refuse';
 const non = (motif: MotifRelecture): Permission => ({ permis: false, motif });
+
+// États Futurlog où une demande de retour a un sens (F9) : colisée (30) ou en route (40, 55, 60), recopie de core/route.ts ETATS_COLIS_TROP_TARD (ce module
+// n'importe pas le routeur ; égalité testée par core/gestes.test.ts). Livrée, annulée ou absente : la demande va à l'équipe.
+export const ETATS_RETOUR_DEMANDABLE: readonly number[] = [30, 40, 55, 60];
 
 function shopifyAnnulable(s: FaitsShopifyGeste): Permission | null {
   if (s.annulee || s.rembourse || s.retour) return non('deja_fait');
@@ -405,6 +414,16 @@ export function gestePermis(r: RelectureGeste): Permission {
       if (t.attribut === 'differente') return non('tva_differente');
       return { permis: true };
     }
+    case 'ticket_f9': {
+      // F9-TICKET-RETOUR-1202 (décision 28) : le colis est parti (colisé ou en route, comme T13 et T180) ; jamais deux demandes de retour : un retour déjà annoncé chez
+      // Futurlog, déjà ouvert ou fait dans Shopify, ou une commande annulée ou remboursée : rien n'est demandé (un seul ticket F9 par commande : tickets_commande_code).
+      if (f.etat === null) return non('absente_du_releve');
+      if (!ETATS_RETOUR_DEMANDABLE.includes(f.etat)) return non('etat_change');
+      if (r.retourAnnonce === undefined) return non('retour_non_relu');
+      if (r.retourAnnonce) return non('retour_deja_annonce');
+      if (r.shopify.annulee || r.shopify.rembourse || r.shopify.retour) return non('deja_fait');
+      return { permis: true };
+    }
     case 'attente_constat_f6':
     case 'attente_constat_f7':
     case 'ordercancel_job':
@@ -456,10 +475,11 @@ export function etapeInitiale(type: TypeGeste, voie: VoieGeste): EtapeGeste {
   if (type === 'adresse' && voie === 'ticket_f7') return 'ticket_f7';
   if (type === 'renvoi' && voie === 'ordercreate') return 'ordercreate';
   if (type === 'tva' && voie === 'orderupdate') return 'orderupdate';
+  if (type === 'retour' && voie === 'ticket_f9') return 'ticket_f9';
   throw new Error('geste : voie hors geste');
 }
 
-const APPELS: readonly EtapeGeste[] = ['ordercancel_apres_f6', 'ticket_f6', 'ticket_f7', 'ordercreate', 'orderupdate'];
+const APPELS: readonly EtapeGeste[] = ['ordercancel_apres_f6', 'ticket_f6', 'ticket_f7', 'ordercreate', 'orderupdate', 'ticket_f9'];
 // Revue H13 (M10) : étapes `confirme` où une personne peut dire « Je reprends la main » (TABLE `repris`). Jamais une étape d'appel ni orderCancel
 // lancé (`ordercancel_job`) : une annulation demandée à Shopify ne se reprend pas, son issue est relue.
 export const ETAPES_REPRENABLES = ['annulation_shopify_main', 'attente_transporteur', 'renvoi_shopify_main', 'attente_expedition_renvoi'] as const satisfies readonly EtapeGeste[];
@@ -539,6 +559,12 @@ const TABLE: Partial<Record<EtapeGeste, Partial<Record<IssueEtape, Suite>>>> = {
     accepte: { etape: null, etat: 'fait' },
     deja_pose: { etape: null, etat: 'fait' },
     refuse_sur: { etape: null, etat: 'echec', detail: 'orderupdate_refuse' },
+  },
+  // F9-TICKET-RETOUR-1202 : un seul appel, la demande de retour ; créée, la fiche est faite et T180 part (jobs/actions.ts). Le retour du colis se lit ensuite au relevé
+  // des retours (jobs/retours-stocks.ts) qui prévient l'équipe une fois ; le remboursement reste son geste (décision 28).
+  ticket_f9: {
+    accepte: { etape: null, etat: 'fait' },
+    refuse_sur: { etape: null, etat: 'echec', detail: 'ticket_f9_refuse' },
   },
 };
 

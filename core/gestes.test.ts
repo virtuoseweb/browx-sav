@@ -9,6 +9,8 @@ import {
   nomTransporteur, renvoiMainConforme, leveeDuGesteConclu, PREPARE_PAR_CONSTAT_LU, PREPARE_PAR_SERVICE, articlesManquants, reponseDuRenvoi,
 } from './gestes.ts';
 import type { LigneOrigine } from './gestes.ts';
+import { ETATS_RETOUR_DEMANDABLE } from './gestes.ts';
+import { ETATS_COLIS_TROP_TARD } from './route.ts';
 import type { EntreeConclusion, EtatReglages, FaitsShopifyGeste, PorteReponse, ReglagesPorte, RelectureGeste } from './gestes.ts';
 import * as positions from './gestes-positions.ts';
 import {
@@ -34,19 +36,19 @@ const modification = (p: Partial<Extract<EntreeConclusion, { demande: 'modificat
 const aucun = (e: EntreeConclusion) => { const c = conclureGeste(e); return 'aucun' in c ? c.aucun : `geste:${c.type}:${c.voie}`; };
 
 describe('positions et clés des actions (H12 f, H13)', () => {
-  it('quatre gestes (tva : FACTURE-1201), trois positions identiques au contrat de la base de connaissance ; valeur inconnue lève', () => {
-    assert.deepEqual([...TYPES_GESTE], ['annulation', 'adresse', 'renvoi', 'tva']);
+  it('cinq gestes (tva : FACTURE-1201 ; retour : F9-TICKET-RETOUR-1202), trois positions identiques au contrat de la base de connaissance ; valeur inconnue lève', () => {
+    assert.deepEqual([...TYPES_GESTE], ['annulation', 'adresse', 'renvoi', 'tva', 'retour']); // retour : F9-TICKET-RETOUR-1202
     assert.deepEqual([...POSITIONS_GESTE], [...POSITIONS_BASE]);
     assert.equal(CLE_GESTE_REPONSE_BASE, CLE_BASE_CONNAISSANCE);
-    assert.deepEqual(Object.values(CLES_GESTES), ['geste_annulation', 'geste_adresse', 'geste_renvoi', 'geste_tva']);
-    assert.deepEqual([...CLES_POSITION], ['geste_annulation', 'geste_adresse', 'geste_renvoi', 'geste_tva', 'geste_remboursement', 'geste_reponse_base']);
+    assert.deepEqual(Object.values(CLES_GESTES), ['geste_annulation', 'geste_adresse', 'geste_renvoi', 'geste_tva', 'geste_retour']);
+    assert.deepEqual([...CLES_POSITION], ['geste_annulation', 'geste_adresse', 'geste_renvoi', 'geste_tva', 'geste_retour', 'geste_remboursement', 'geste_reponse_base']);
     for (const c of CLES_POSITION) for (const p of POSITIONS_GESTE) assert.equal(positionDeValeur(c, p), p, c);
     for (const v of ['', 'Auto', 'confirmation', 'oui']) assert.throws(() => positionDeValeur('geste_annulation', v), /position inconnue/, v);
     assert.throws(() => positionDeValeur('geste_inconnu', null), /clé de position inconnue/);
   });
   it('H13 : absent = annulation préparée puis confirmée, remboursement validé par une personne, tout le reste coupé', () => {
     assert.deepEqual(Object.fromEntries(CLES_POSITION.map((c) => [c, positionDeValeur(c, null)])), {
-      geste_annulation: 'confirme', geste_adresse: 'coupe', geste_renvoi: 'coupe', geste_tva: 'confirme', geste_remboursement: 'confirme', geste_reponse_base: 'coupe',
+      geste_annulation: 'confirme', geste_adresse: 'coupe', geste_renvoi: 'coupe', geste_tva: 'confirme', geste_retour: 'confirme', geste_remboursement: 'confirme', geste_reponse_base: 'coupe',
     });
     assert.deepEqual(Object.keys(DEFAUTS_POSITION).sort(), [...CLES_POSITION].sort());
   });
@@ -175,7 +177,7 @@ describe('positions et clés des actions (H12 f, H13)', () => {
 describe('conclureGeste : annulation (§5.1)', () => {
   it('H13 : états 1, 25 et 30 sans colis, Shopify non expédiée et payée : demande F6 (voie CancelOrder retirée, forme non documentée)', () => {
     assert.equal(aucun(annulation()), 'geste:annulation:ticket_f6');
-    assert.deepEqual([...VOIES_GESTE], ['ticket_f6', 'ticket_f7', 'ordercreate', 'orderupdate']);
+    assert.deepEqual([...VOIES_GESTE], ['ticket_f6', 'ticket_f7', 'ordercreate', 'orderupdate', 'ticket_f9']);
     assert.equal(aucun(annulation({ futurlog: { etat: 25, colis: false } })), 'geste:annulation:ticket_f6');
     assert.equal(aucun(annulation({ futurlog: { etat: 30, colis: false } })), 'geste:annulation:ticket_f6');
   });
@@ -494,6 +496,38 @@ describe('gestePermis : orderUpdate du n° de TVA (FACTURE-1201)', () => {
     assert.throws(() => etapeSuivante('orderupdate', 'sans_preuve'), /issue sans sens/);
     assert.equal(etapeInitiale('tva', 'orderupdate'), 'orderupdate');
     assert.throws(() => etapeInitiale('tva', 'ordercreate' as never));
+  });
+});
+
+describe('gestePermis : ticket F9, demande de retour du colis (F9-TICKET-RETOUR-1202)', () => {
+  const retour = (p: Partial<RelectureGeste> = {}): RelectureGeste =>
+    relecture({ type: 'retour', etape: 'ticket_f9', futurlog: { etat: 40, colis: true }, shopify: { ...SHOPIFY, expedition: 'FULFILLED' }, retourAnnonce: false, ...p });
+  it('permis : colis colisé ou en route (30, 40, 55, 60), aucun retour annoncé, commande ni annulée ni remboursée ; aucune preuve requise', () => {
+    for (const etat of [30, 40, 55, 60]) assert.equal(permis(retour({ futurlog: { etat, colis: true } })), 'permis', String(etat));
+    assert.equal(permis(retour({ preuves: AUCUNE_PREUVE })), 'permis');
+    assert.deepEqual([...ETATS_RETOUR_DEMANDABLE], [...ETATS_COLIS_TROP_TARD], 'mêmes états que T13 et T180 dans le routeur');
+  });
+  it('jamais deux retours : retour déjà annoncé chez Futurlog, retour ouvert, annulée, remboursée ; relevé non relu : rien', () => {
+    assert.equal(permis(retour({ retourAnnonce: true })), 'retour_deja_annonce');
+    assert.equal(permis(retour({ retourAnnonce: undefined })), 'retour_non_relu');
+    assert.equal(permis(retour({ shopify: { ...SHOPIFY, retour: true } })), 'deja_fait');
+    assert.equal(permis(retour({ shopify: { ...SHOPIFY, annulee: true } })), 'deja_fait');
+    assert.equal(permis(retour({ shopify: { ...SHOPIFY, rembourse: true } })), 'deja_fait');
+  });
+  it('état changé : livrée (90), annulée (6), à préparer (1) ; absente du relevé ; fil repris, nouveau message ; porte fermée', () => {
+    for (const etat of [90, 6, 1, 25, 70]) assert.equal(permis(retour({ futurlog: { etat, colis: true } })), 'etat_change', String(etat));
+    assert.equal(permis(retour({ futurlog: { etat: null, colis: false } })), 'absente_du_releve');
+    assert.equal(permis(retour({ fil: { ...FIL, humain: true } })), 'fil_humain');
+    assert.equal(permis(retour({ fil: { ...FIL, messageClienteApres: true } })), 'nouveau_message');
+    assert.equal(permis(retour({ porte: { ouverte: false, motif: 'envoi_manuel_coupe' } })), 'porte_fermee');
+    assert.equal(permis(retour({ type: 'annulation' })), 'etape_hors_geste');
+  });
+  it('table : accepté = fait (T180 part ensuite) ; refus sûr = échec nommé ; issue inconnue = ambigu, jamais rejouée', () => {
+    assert.deepEqual(etapeSuivante('ticket_f9', 'accepte'), { etape: null, etat: 'fait' });
+    assert.deepEqual(etapeSuivante('ticket_f9', 'refuse_sur'), { etape: null, etat: 'echec', detail: 'ticket_f9_refuse' });
+    assert.equal(etapeSuivante('ticket_f9', 'ambigu').etat, 'ambigu');
+    assert.equal(etapeInitiale('retour', 'ticket_f9'), 'ticket_f9');
+    assert.throws(() => etapeInitiale('retour', 'ticket_f6' as never));
   });
 });
 

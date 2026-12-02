@@ -41,6 +41,7 @@ export const LIBELLES_GESTES: Record<string, string> = {
   geste_adresse: 'Changements d’adresse par le service',
   geste_renvoi: 'Renvois par le service',
   geste_tva: 'Ajouts de numéro de TVA par le service',
+  geste_retour: 'Demandes de retour du colis par le service',
   geste_remboursement: 'Remboursements par le service',
 };
 export const LIBELLES_PLAFONDS: Record<string, string> = {

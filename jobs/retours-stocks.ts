@@ -10,18 +10,33 @@ import type { ConfigFuturlog, RetourFuturlog } from '../connectors/futurlog.ts';
 import { lireStocks } from '../connectors/futurlog-stocks.ts';
 import type { StockFuturlog } from '../connectors/futurlog-stocks.ts';
 import type { Db } from '../store/db.ts';
-import { garderRetours, remplacerStocks } from '../store/logistique.ts';
+import { garderRetours, remplacerStocks, signalerColisRevenus } from '../store/logistique.ts';
+import type { ColisRevenu } from '../store/logistique.ts';
+import type { DecisionEntree } from '../store/db.ts';
 
 const JOUR_MS = 86_400_000;
 
 export interface DepotLogistique {
   garderRetours(retours: RetourFuturlog[], maintenant: Date): Promise<number>;
   remplacerStocks(stocks: StockFuturlog[], maintenant: Date): Promise<boolean>;
+  // F9-TICKET-RETOUR-1202 : alerte « Colis revenu : remboursement à décider », une par retour (store/logistique.ts signalerColisRevenus). Absente : aucune alerte.
+  signalerColisRevenus?(maintenant: Date): Promise<number>;
 }
 
-export const depotLogistiqueReel = (db: Db): DepotLogistique => ({
+// Alerte d'un colis revenu : exception urgente du fil (même mécanisme que les exceptions de l'exécuteur : jobs/actions.ts decisionException, appelée par
+// jobs/passage.ts, seul importeur permis d'actions.ts ; clé `geste:retour:…`, PREFIXES_EXECUTEUR), une par retour (commande et date d'annonce). Aucun
+// remboursement préparé : l'équipe décide.
+export const MOTIF_COLIS_REVENU = 'colis_revenu_remboursement';
+export const exceptionColisRevenu = (c: ColisRevenu): { cle: string; filId: string; motif: string; regle: string; urgente: boolean; demandeurHache: string | null } => ({
+  cle: `geste:retour:${c.commande}:${c.annonceLe.toISOString()}`, filId: c.filId, motif: MOTIF_COLIS_REVENU,
+  regle: 'décision 28 (2026-12-02) colis revenu', urgente: true, demandeurHache: c.demandeurHache,
+});
+
+// `alerte` : décision d'exception d'un colis revenu (jobs/passage.ts) ; absente, aucune alerte.
+export const depotLogistiqueReel = (db: Db, alerte?: (c: ColisRevenu) => DecisionEntree): DepotLogistique => ({
   garderRetours: (r, m) => garderRetours(db, r, m),
   remplacerStocks: (s, m) => remplacerStocks(db, s, m),
+  ...(alerte === undefined ? {} : { signalerColisRevenus: (m: Date) => signalerColisRevenus(db, alerte, m) }),
 });
 
 export interface LecteursLogistique {
@@ -52,6 +67,19 @@ export async function releverRetoursEtStocks(
     const code = codeDe(e, ecriture);
     comptes[`retours_futurlog_echec_${code}`] = 1;
     journal(`retours Futurlog : relevé en échec (${code}), le dernier relevé est gardé`);
+  }
+  // F9-TICKET-RETOUR-1202 : colis revenus à signaler, sur le relevé gardé (celui de ce passage s'il a réussi, sinon le dernier) ; ne lève jamais.
+  if (depot.signalerColisRevenus !== undefined) {
+    try {
+      const n = await depot.signalerColisRevenus(maintenant);
+      if (n > 0) {
+        comptes.colis_revenus_signales = n;
+        journal(`retours Futurlog : ${n} colis revenu(s) signalé(s) à l'équipe`);
+      }
+    } catch {
+      comptes.colis_revenus_signalement_en_echec = 1;
+      journal('retours Futurlog : signalement des colis revenus en échec, repris au passage suivant');
+    }
   }
   ecriture = false;
   try {

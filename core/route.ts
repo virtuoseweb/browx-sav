@@ -2421,9 +2421,9 @@ function routerSansInterrupteur(e: Entree): Sortie {
       }
       if (!(voie1 || voie2 || voie3)) return exception('identite_non_confirmee', 'R13 c, C7 (T13 divulgue le n°)');
       // MODELES-MANQUANTS-1202 (point 1, décision 28 de Simon du 2026-12-02) : une annulation trop tardive reçoit T180 (retour demandé, remboursement à
-      // réception par l'équipe), ombre seule ; mêmes gardes que T13 ; une modification et une levée du moteur gardent T13. Le ticket de retour (F9) et
-      // l'alerte au retour du colis ne sont pas codés (tasks/todo.md) : le texte ne peut pas partir tant qu'ils manquent.
-      if (intention === 'annulation' && levee === null)
+      // réception par l'équipe), ombre seule ; mêmes gardes que T13 ; une modification et une levée du moteur gardent T13. F9-TICKET-RETOUR-1202 : T180 part
+      // après le ticket de retour F9 (geste `retour`, jobs/actions.ts) ; demande de retour coupée dans les réglages (Contexte.retourCoupe) : T13.
+      if (intention === 'annulation' && levee === null && e.contexte.retourCoupe !== true)
         return avecEnvoi({ route: 'modele_brow_x', codeMessage: 'T180', motif: 'annulation_trop_tard_retour', regle: '§3.1 trop tard, T180 (décision 28, MODELES-MANQUANTS-1202)', prenom });
       return avecEnvoi({ route: 'modele_brow_x', codeMessage: 'T13', motif: 'commande_trop_avancee', regle: '§3.1 trop tard, T13 (2026-11-16)', prenom });
     }

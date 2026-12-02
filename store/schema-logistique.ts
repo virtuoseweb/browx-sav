@@ -36,6 +36,9 @@ export const retoursFuturlog = pgTable('retours_futurlog', {
   lignes: jsonb('lignes').$type<LigneRetourGardee[]>().notNull(),
   premiereVue: instant('premiere_vue').notNull(),
   vuLe: instant('vu_le').notNull(),
+  // F9-TICKET-RETOUR-1202 (migration 0080) : instant où l'équipe a été prévenue que CE retour est revenu (jobs/retours-stocks.ts, store/logistique.ts
+  // signalerColisRevenus) ; jamais réécrit (une seule alerte par retour), jamais touché par l'upsert du relevé.
+  signaleLe: instant('signale_le'),
 }, (t) => [
   primaryKey({ name: 'retours_futurlog_pk', columns: [t.commande, t.annonceLe] }),
   check('retours_futurlog_courts', sql`char_length(${t.commande}) between 2 and 40 and (${t.etat} is null or char_length(${t.etat}) <= 80) and (${t.transporteur} is null or char_length(${t.transporteur}) <= 80) and (${t.numeroSuivi} is null or char_length(${t.numeroSuivi}) <= 80)`),

@@ -30,9 +30,12 @@ const montee = instructions.join('\n');
 // FACTURE-1201 (0077) redéfinit gestes_type, gestes_voie et gestes_etape (geste « tva ») : la dernière définition fait foi.
 const montee77 = readFileSync(new URL('./migrations/0077_geste_tva.sql', import.meta.url), 'utf8').split('--> statement-breakpoint')
   .map((x) => x.split('\n').filter((l) => !l.startsWith('--')).join('\n').trim()).filter((x) => x !== '').join('\n');
+// F9-TICKET-RETOUR-1202 (0080) redéfinit de même gestes_type, gestes_voie, gestes_etape (geste « retour ») et tickets_code_action (F9).
+const montee80 = readFileSync(new URL('./migrations/0080_geste_retour.sql', import.meta.url), 'utf8').split('--> statement-breakpoint')
+  .map((x) => x.split('\n').filter((l) => !l.startsWith('--')).join('\n').trim()).filter((x) => x !== '').join('\n');
 const listeDe = (contrainte: string): string[] => {
   const re = new RegExp(`"${contrainte}" CHECK \\((?:"\\w+" is null or )?"\\w+" in \\(([^)]*)\\)`);
-  const m = re.exec(montee77) ?? re.exec(montee53) ?? re.exec(montee);
+  const m = re.exec(montee80) ?? re.exec(montee77) ?? re.exec(montee53) ?? re.exec(montee);
   return [...(m?.[1] ?? '').matchAll(/'(\w+)'/g)].map((x) => x[1]!);
 };
 const retourDe = (texte: string): string[] => texte.split('\n').filter((l) => /^--\s+(DELETE FROM|ALTER TABLE|DROP TABLE|DROP INDEX|CREATE UNIQUE INDEX) /.test(l)).map((l) => l.replace(/^--\s+/, ''));
@@ -61,7 +64,7 @@ describe('migration 0052 : fichier, journal et schéma', () => {
     assert.deepEqual(listeDe('gestes_position'), [...POSITIONS_FICHE]);
     assert.deepEqual(listeDe('gestes_constat'), CONSTATS_GESTE.filter((c) => c !== 'renvoi_cree_main'), 'renvoi_cree_main : migration 0054');
     assert.deepEqual(listeDe('gestes_mesure'), [...MESURES_GESTE]);
-    assert.deepEqual(listeDe('tickets_code_action'), ['F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7']);
+    assert.deepEqual(listeDe('tickets_code_action'), ['F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7', 'F9']); // F9 : migration 0080 (F9-TICKET-RETOUR-1202)
     const ouverts = [...montee.matchAll(/WHERE "etat" in \(([^)]*)\)/g)].map((m) => [...m[1]!.matchAll(/'(\w+)'/g)].map((x) => x[1]));
     assert.deepEqual(ouverts, [[...ETATS_OUVERTS_GESTE], [...ETATS_OUVERTS_GESTE]]);
   });

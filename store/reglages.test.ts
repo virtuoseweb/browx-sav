@@ -42,7 +42,7 @@ describe('réglages de l\'application : clés et valeurs', () => {
       // Juge de l'ombre (H12 e, lot J1).
       'juge_actif',
       // Écritures de H12 b (lot A) : une position par geste ; H13 : remboursement, plafonds, preuves du premier appel, disjoncteur des actions.
-      'geste_annulation', 'geste_adresse', 'geste_renvoi', 'geste_tva', 'geste_remboursement',
+      'geste_annulation', 'geste_adresse', 'geste_renvoi', 'geste_tva', 'geste_retour', 'geste_remboursement',
       'gestes_max_par_jour', 'renvois_max_par_jour', 'renvois_valeur_max_jour_centimes', 'renvois_max_par_demandeur_90_jours', 'remboursement_auto_max_centimes',
       'remboursement_auto_max_jour_centimes', 'reponse_base_auto_max_jour',
       'preuve_ordercancel_sans_remboursement', 'preuve_ordercreate_jeton', 'preuve_refundcreate', 'preuve_orderupdate_tva', 'disjoncteur_gestes',
@@ -336,6 +336,7 @@ describe('sens de sûreté : ce qui arrête est permis à tous, ce qui peut fair
       ['geste_adresse', null, 'confirme', 'depart'], ['geste_adresse', 'confirme', 'coupe', 'arret'],
       ['geste_renvoi', null, 'confirme', 'depart'], ['geste_renvoi', 'confirme', 'coupe', 'arret'],
       ['geste_tva', null, 'confirme', 'depart'], ['geste_tva', 'confirme', 'coupe', 'arret'], ['geste_tva', 'confirme', 'auto', 'depart'], // FACTURE-1201
+      ['geste_retour', null, 'confirme', 'depart'], ['geste_retour', 'confirme', 'coupe', 'arret'], ['geste_retour', 'confirme', 'auto', 'depart'], // F9-TICKET-RETOUR-1202
       // H13 : remboursement comme les gestes ; automatique = départ ; plafonds et preuves : départ dans les deux sens (retirer compris) ;
       // disjoncteur des actions : ouvrir = arrêt (toute l'équipe), refermer = départ.
       ['geste_remboursement', null, 'coupe', 'arret'], ['geste_remboursement', 'coupe', 'confirme', 'depart'], ['geste_annulation', 'confirme', 'auto', 'depart'],

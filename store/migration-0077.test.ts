@@ -26,13 +26,14 @@ describe('migration 0077 : fichier, journal et schéma', () => {
   it('quatre contraintes redéfinies, rien d\'autre ; listes égales aux constantes de core/gestes.ts ; schéma drizzle identique', () => {
     assert.equal(ordres.length, 8);
     assert.doesNotMatch(montee, /\b(INSERT|UPDATE|DELETE|TRUNCATE|CREATE TABLE|ADD COLUMN|parametres)\b/);
-    assert.deepEqual(liste('gestes_type'), [...TYPES_GESTE]);
-    assert.deepEqual(liste('gestes_voie'), [...VOIES_GESTE]);
-    assert.deepEqual(liste('gestes_etape'), [...ETAPES_GESTE]);
+    // 0080 (F9-TICKET-RETOUR-1202) ajoute `retour`, `ticket_f9` : listes d'alors, sans eux.
+    assert.deepEqual(liste('gestes_type'), TYPES_GESTE.filter((x) => x !== 'retour'));
+    assert.deepEqual(liste('gestes_voie'), VOIES_GESTE.filter((x) => x !== 'ticket_f9'));
+    assert.deepEqual(liste('gestes_etape'), ETAPES_GESTE.filter((x) => x !== 'ticket_f9'));
     const tv = ordres.find((x) => x.includes('"gestes_type_voie" CHECK'))!;
     assert.match(tv, /when 'tva' then "voie" = 'orderupdate' else false end/);
     const schema = lire('./schema-gestes.ts');
-    assert.match(schema, /when 'tva' then \$\{t\.voie\} = 'orderupdate' else false end/);
+    assert.match(schema, /when 'tva' then \$\{t\.voie\} = 'orderupdate' (when 'retour' then \$\{t\.voie\} = 'ticket_f9' )?else false end/); // 0080 : retour à la suite
   });
   it('journal : idx 77 juste après la 0076, `when` au-dessus de toutes les entrées d\'avant, retour arrière nommé', () => {
     const i = JOURNAL.findIndex((x) => x.tag === '0077_geste_tva');

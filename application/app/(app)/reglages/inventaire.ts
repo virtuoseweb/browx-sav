@@ -102,6 +102,8 @@ const SEUL: Entree[] = [
       'Plus aucun renvoi n’est préparé après une perte ; les fiches déjà préparées restent à leur place.'),
   },
   { cle: 'geste_tva', ancre: 'numero-tva', section: 'seul', groupe: GROUPE_ACTIONS, libelle: 'Numéro de TVA sur la commande', genre: 'action', equipeVoit: true, equipeVers: 'coupe', ...couperAction },
+  // F9-TICKET-RETOUR-1202 (décision 28) : demande de retour du colis à Futurlog pour une annulation trop tardive ; « à confirmer » par défaut.
+  { cle: 'geste_retour', ancre: 'demande-retour', section: 'seul', groupe: GROUPE_ACTIONS, libelle: 'Demande de retour du colis à Futurlog', genre: 'action', equipeVoit: true, equipeVers: 'coupe', ...couperAction },
   { cle: 'geste_remboursement', ancre: 'remboursement', section: 'seul', groupe: GROUPE_ACTIONS, libelle: 'Remboursement', genre: 'action', equipeVoit: true, equipeVers: 'coupe', ...couperAction },
   { cle: 'remboursement_perimetre', ancre: 'fiches-remboursees', section: 'seul', parent: 'remboursement', libelle: 'Fiches remboursées par le service', genre: 'perimetre', equipeVoit: true },
   // Une réponse à la cliente, sous la porte du sujet Question produit (pas l'arrêt des actions) : rangée parmi les réponses.
@@ -682,7 +684,7 @@ export function phraseArretActions(valeur: string | null, cartes: ReadonlyMap<st
 // Tête « En ce moment » (§3.2) : ce qui part sans clic, sur deux sources seulement (sujets qui répondent seuls, actions d'effet `auto`).
 const NOMBRES = ['', 'une seule', 'deux', 'trois', 'quatre', 'cinq', 'six', 'sept', 'huit', 'neuf', 'dix'];
 const QUOI_ACTION: Readonly<Record<string, string>> = {
-  annulation: 'les annulations de commande', adresse: 'les changements d’adresse', renvoi: 'les renvois de produit', remboursement: 'les remboursements', tva: 'les ajouts de numéro de TVA',
+  annulation: 'les annulations de commande', adresse: 'les changements d’adresse', renvoi: 'les renvois de produit', remboursement: 'les remboursements', tva: 'les ajouts de numéro de TVA', retour: 'les demandes de retour du colis',
   reponse_base: 'les réponses tirées de ce que le service sait',
 };
 export interface PartSeul { ancre: string; nom: string; quoi: string; groupe: string }

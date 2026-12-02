@@ -532,6 +532,14 @@ export const MODELES_CATALOGUE: readonly ModeleCatalogue[] = [
     conditionsDeFait: ["État Futurlog 1 relu juste avant le ticket", "Adresse mise à jour dans Shopify et relue (orderUpdate)", "Ticket ouvert par CreateSupportRequest, un seul par commande, LinkedEntities = la commande", "Identité par la voie 1 seule : même adresse que la commande, expéditeur authentifié, sans Reply-To différent (core/route.ts:1616-1618) ; en voie 2 ou 3, la demande va à l’équipe"],
     statut: "inactif_connecteur", manques: ["orderUpdate non codé : l’équipe change l’adresse dans Shopify puis confirme dans « À confirmer » ; premier ticket réel réservé à Simon"], feuVertEquipe: false, etapeApres: "reclamation_ouverte", attenteDe: "futurlog",
   },
+  // F9-TICKET-RETOUR-1202 (2026-12-02, décision 28 de Simon) : demande de retour du colis d'une annulation trop tardive, ticket du geste « retour » (jobs/actions.ts).
+  {
+    code: "F9", nomRegistre: "TICKET_RETOUR", nom: "Demande de retour d’un colis parti", famille: "commande", role: "ticket", fichier: "futurlog-ticket-retour.md",
+    variables: ["order_number"],
+    valeurs: [],
+    conditionsDeFait: ["Annulation trop tardive (T180 du routeur) : état Futurlog 30, 40, 55 ou 60 relu juste avant le ticket", "Aucun retour déjà annoncé chez Futurlog (relevé des retours), ni ouvert dans Shopify ; commande ni annulée ni remboursée", "Ticket ouvert par CreateSupportRequest, un seul par commande, LinkedEntities = la commande ; une issue inconnue n’est jamais rejouée", "Identité par la voie 1, 2 ou 3 du routeur (gardes de T180)"],
+    statut: "actif_ombre", manques: ["ouvert seulement par une fiche « À confirmer » (position par défaut) ; premier ticket réel réservé à Simon"], feuVertEquipe: false, etapeApres: "attente_retour_colis", attenteDe: "evenement",
+  },
   // --- Flux manquants, lot du 2026-11-23 (Simon) : T86, T91 à T96, T98 à T101 (T97, T87 à T90 non livrés : tasks/todo.md FLUX-MANQUANTS-RESTE). ---
   {
     code: "T86", nomRegistre: "GUIDE_NUMERIQUE", nom: "Guide d’utilisation numérique", famille: "produits", role: "reponse", fichier: "client-guide-numerique.fr.md",
@@ -722,13 +730,13 @@ export const MODELES_CATALOGUE: readonly ModeleCatalogue[] = [
     statut: "actif_ombre", manques: [], feuVertEquipe: false, etapeApres: "close", attenteDe: "aucune",
   },
   // --- MODELES-MANQUANTS-1202 (2026-12-02, décisions 28 à 30 de Simon) : T180 à T182, codes du routeur (core/route/types.ts MODELES), hors CODES_NOUVEAUX comme
-  // T150. Plage T180 à T189. Ombre seule (MODELES_OMBRE_SEULE). F9 (ticket de retour) : gabarit seul, hors catalogue tant qu'il n'a ni action ni exécuteur. ---
+  // T150. Plage T180 à T189. Ombre seule (MODELES_OMBRE_SEULE). F9 (ticket de retour) : code nouveau depuis F9-TICKET-RETOUR-1202 (plus haut, après F7). ---
   {
     code: "T180", nomRegistre: "ANNULATION_TROP_TARD_RETOUR", nom: "Annulation trop tardive : retour demandé, remboursement à réception", famille: "commande", role: "attente", fichier: "client-annulation-trop-tard-retour.fr.md",
     variables: ["prenom", "numero_commande"],
     valeurs: [],
     conditionsDeFait: ["A et B lisent annulation ; mêmes gardes que T13 (colisée depuis au plus 1 jour ouvré, ou en route avec un mouvement récent daté, tous les colis dans ces états, vocabulaire fermé)", "Identité par la voie 1, 2 ou 3 ; ni remboursement ni retour déjà faits ; aucune demande d’argent écrite", "Une modification garde T13 ; le remboursement reste le geste de l’équipe au retour du colis (décision 28)"],
-    statut: "actif_ombre", manques: ["ticket de retour Futurlog F9 sans action ni exécuteur (templates/futurlog-ticket-retour.md)", "alerte à l’équipe au retour du colis non codée"], feuVertEquipe: false, etapeApres: "attente_retour_colis", attenteDe: "evenement",
+    statut: "actif_ombre", manques: [], feuVertEquipe: false, etapeApres: "attente_retour_colis", attenteDe: "evenement",
   },
   {
     code: "T181", nomRegistre: "COLIS_NON_RETIRE_REEXPEDITION", nom: "Colis non retiré revenu : réexpédition au choix", famille: "livraison", role: "question", fichier: "client-colis-non-retire-reexpedition.fr.md",
@@ -746,7 +754,7 @@ export const MODELES_CATALOGUE: readonly ModeleCatalogue[] = [
   },
 ];
 
-// Codes nouveaux (hors routeur) : T14, F6, F7, T23 à T85 sauf T66. T18 à T22 et T66 (lot conversation L2, D-C4) sont des codes du routeur
+// Codes nouveaux (hors routeur) : T14, F6, F7, F9 (F9-TICKET-RETOUR-1202), T23 à T85 sauf T66. T18 à T22 et T66 (lot conversation L2, D-C4) sont des codes du routeur
 // (core/route/types.ts MODELES) ; le registre hors dépôt h9/catalogue.json garde T66 parmi les nouveaux (écart à reporter par son propriétaire).
-export const CODES_NOUVEAUX = ["T23", "T24", "T25", "T26", "T27", "T28", "T29", "T30", "T31", "T32", "T33", "T34", "T35", "T36", "T37", "T38", "T39", "T40", "T41", "T42", "T43", "T44", "T45", "T46", "T47", "T48", "T49", "T50", "T51", "T52", "T53", "T54", "T55", "T56", "T57", "T58", "T59", "T60", "T61", "T62", "T63", "T64", "T65", "T67", "T68", "T69", "T70", "T71", "T14", "T72", "T73", "T74", "T75", "T76", "T77", "T78", "T79", "T80", "T81", "T82", "T83", "T84", "T85", "F6", "F7", "T86", "T91", "T92", "T93", "T94", "T95", "T96", "T98", "T100", "T99", "T101", "T110", "T111", "T112", "T113", "T114", "T115", "T116", "T120", "T121", "T122", "T123", "T124", "T125", "T126", "T127", "T128", "T140", "T141", "T142", "T143"] as const;
+export const CODES_NOUVEAUX = ["T23", "T24", "T25", "T26", "T27", "T28", "T29", "T30", "T31", "T32", "T33", "T34", "T35", "T36", "T37", "T38", "T39", "T40", "T41", "T42", "T43", "T44", "T45", "T46", "T47", "T48", "T49", "T50", "T51", "T52", "T53", "T54", "T55", "T56", "T57", "T58", "T59", "T60", "T61", "T62", "T63", "T64", "T65", "T67", "T68", "T69", "T70", "T71", "T14", "T72", "T73", "T74", "T75", "T76", "T77", "T78", "T79", "T80", "T81", "T82", "T83", "T84", "T85", "F6", "F7", "F9", "T86", "T91", "T92", "T93", "T94", "T95", "T96", "T98", "T100", "T99", "T101", "T110", "T111", "T112", "T113", "T114", "T115", "T116", "T120", "T121", "T122", "T123", "T124", "T125", "T126", "T127", "T128", "T140", "T141", "T142", "T143"] as const;
 export type CodeNouveau = (typeof CODES_NOUVEAUX)[number];

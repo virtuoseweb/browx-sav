@@ -666,9 +666,11 @@ describe('migrations', () => {
     assert.deepEqual(valeurs('tickets_statut'), STATUTS_TICKET.filter((x) => x !== 'leve')); // liste d'origine ; 0048 ajoute `leve`
     const sql48 = readFileSync(new URL('./migrations/0048_tickets_leves.sql', import.meta.url), 'utf8');
     assert.match(sql48, new RegExp(`ADD CONSTRAINT "tickets_statut" CHECK \\("statut" in \\(${STATUTS_TICKET.map((x) => `'${x}'`).join(', ')}\\)\\)`));
-    assert.deepEqual(valeurs('tickets_code_action'), CODES_TICKET.filter((x) => x !== 'F6' && x !== 'F7')); // liste d'origine ; 0052 ajoute F6 et F7
+    assert.deepEqual(valeurs('tickets_code_action'), CODES_TICKET.filter((x) => x !== 'F6' && x !== 'F7' && x !== 'F9')); // liste d'origine ; 0052 ajoute F6 et F7, 0080 F9
     const sql52 = readFileSync(new URL('./migrations/0052_gestes.sql', import.meta.url), 'utf8');
-    assert.match(sql52, new RegExp(`ADD CONSTRAINT "tickets_code_action" CHECK \\("code_action" in \\(${CODES_TICKET.map((x) => `'${x}'`).join(', ')}\\)\\)`));
+    assert.match(sql52, new RegExp(`ADD CONSTRAINT "tickets_code_action" CHECK \\("code_action" in \\(${CODES_TICKET.filter((x) => x !== 'F9').map((x) => `'${x}'`).join(', ')}\\)\\)`));
+    const sql80 = readFileSync(new URL('./migrations/0080_geste_retour.sql', import.meta.url), 'utf8');
+    assert.match(sql80, new RegExp(`ADD CONSTRAINT "tickets_code_action" CHECK \\("code_action" in \\(${CODES_TICKET.map((x) => `'${x}'`).join(', ')}\\)\\)`));
   });
 
   const sql4 = readFileSync(`${DOSSIER_MIGRATIONS}0004_envois_planifies.sql`, 'utf8');

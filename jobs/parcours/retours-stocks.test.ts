@@ -101,6 +101,6 @@ describe('relevé des retours et des stocks par le vrai passage', { skip: locale
     const source = readFileSync(new URL('../passage.ts', import.meta.url), 'utf8');
     const reelles = source.slice(source.indexOf('export const DEPS_PASSAGE_REELLES'), source.indexOf('function passageManuelsSeuls('));
     assert.match(reelles, /logistique: \(c\) => lecteursReels\(\{ baseUrl: c\.FUTURLOG_API_BASE_URL, merchantCode: c\.FUTURLOG_MERCHANT_CODE, login: c\.FUTURLOG_LOGIN, apiKey: c\.FUTURLOG_API_KEY \}\),/);
-    assert.match(source, /retoursStocksDuPassage\(base\.db, \{ rejeu, fil: filCible, campagne: campagneCible \}, d\.logistique\?\.\(config\) \?\? null, new Date\(\)\)/);
+    assert.match(source, /retoursStocksDuPassage\(base\.db, \{ rejeu, fil: filCible, campagne: campagneCible \}, d\.logistique\?\.\(config\) \?\? null, new Date\(\), \{ id: passageId, versionRouteur \}\)/);
   });
 });

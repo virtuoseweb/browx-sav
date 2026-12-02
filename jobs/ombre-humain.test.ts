@@ -1201,6 +1201,7 @@ const DEFAUTS: ReglagesRouteur = {
   ...FERMES, piecesOuvertes: true, brouillonsOuverts: ['T19', 'T20', 'T21', 'T22'], fluxCoupes: [], suitePiecesSansValidation: true, valeursRenseignees: {},
   leveesMoteur: [], // moteur partout (2026-11-23) : absent = aucune levée
   suite: { envoi: 'ombre', toursMax: 6, leveeMoteur: true, leveeRedaction: true, fusion: true }, // lot suites (2026-11-23) : absent = actif en ombre
+  retourCoupe: false, // F9-TICKET-RETOUR-1202 : `geste_retour` absent = « à confirmer », T180 possible
 };
 describe('ombre : réglages de décision de la vague 3 (R10B-OMBRE-REGLAGE)', () => {
   const AUTH = { 'authentication-results': 'mx.google.com; dmarc=pass (p=NONE) header.from=exemple.test' };
@@ -2016,8 +2017,14 @@ describe('route d\'ombre sur Postgres (depsReelles, vrai stockage)', { skip: URL
     for (const [cle, valeur] of OUVERTS) await base.db.insert(s.parametres).values({ cle, valeur });
     assert.deepEqual(await lireReglagesDuRouteur(base.db), {
       piecesOuvertes: false, manqueParLignes: true, renvoiSurManque: true, moteurEnvoi: true, brouillonsOuverts: ['T21', 'T22'], reglagesReponses: { reponseReclamation: true, clotureFormule: true },
-      fluxCoupes: [], suitePiecesSansValidation: true, valeursRenseignees: {}, leveesMoteur: [], suite: DEFAUTS.suite,
+      fluxCoupes: [], suitePiecesSansValidation: true, valeursRenseignees: {}, leveesMoteur: [], suite: DEFAUTS.suite, retourCoupe: false,
     });
+    // F9-TICKET-RETOUR-1202 : demande de retour coupée : lue coupée (T13 au lieu de T180) ; valeur illisible : coupée (jamais un ticket promis supposé).
+    await base.db.insert(s.parametres).values({ cle: 'geste_retour', valeur: 'coupe' });
+    assert.equal((await lireReglagesDuRouteur(base.db)).retourCoupe, true);
+    await base.sql`update parametres set valeur = 'tout' where cle = 'geste_retour'`;
+    assert.equal((await lireReglagesDuRouteur(base.db)).retourCoupe, true);
+    await base.sql`delete from parametres where cle = 'geste_retour'`;
     // Lot suites : `suite_active` coupé : null (sorties d'avant) ; `suite_envoi` illisible : ombre (jamais un envoi supposé).
     await base.db.insert(s.parametres).values({ cle: 'suite_envoi', valeur: 'tout' });
     assert.equal((await lireReglagesDuRouteur(base.db)).suite!.envoi, 'ombre');

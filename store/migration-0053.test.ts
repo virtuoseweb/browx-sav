@@ -29,8 +29,8 @@ const QUAND = 1797300000000;
 
 describe('migration 0053 : fichier, journal et schéma', () => {
   it('listes des CHECK égales aux constantes de core/gestes.ts et core/remboursement.ts', () => {
-    assert.deepEqual(listeDe('gestes_voie'), VOIES_GESTE.filter((v) => v !== 'orderupdate'), 'orderupdate : migration 0077');
-    assert.deepEqual(listeDe('gestes_etape'), ETAPES_GESTE.filter((e) => e !== 'orderupdate'), 'orderupdate : migration 0077');
+    assert.deepEqual(listeDe('gestes_voie'), VOIES_GESTE.filter((v) => v !== 'orderupdate' && v !== 'ticket_f9'), 'orderupdate : migration 0077 ; ticket_f9 : migration 0080');
+    assert.deepEqual(listeDe('gestes_etape'), ETAPES_GESTE.filter((e) => e !== 'orderupdate' && e !== 'ticket_f9'), 'orderupdate : migration 0077 ; ticket_f9 : migration 0080');
     assert.deepEqual(listeDe('gestes_motif_attente'), MOTIFS_ATTENTE.filter((m) => m !== 'valeur_inconnue'), 'valeur_inconnue : migration 0054');
     assert.deepEqual(/"reponse_vue_code" in \(([^)]*)\)/.exec(montee)![1]!.match(/T\d+/g), [...REPONSES_VUES]);
     assert.deepEqual(listeDe('fiches_remboursement_etat'), [...ETATS_FICHE]);

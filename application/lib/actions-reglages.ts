@@ -18,15 +18,15 @@ import { REGLES_EXECUTABLES, versionApiPermise } from '../../core/remboursement.
 import type { ReglageAffiche } from '../../store/reglages.ts';
 
 export type ActionCarte = ActionReglee;
-export const ACTIONS_CARTES: readonly ActionCarte[] = ['annulation', 'adresse', 'renvoi', 'remboursement', 'reponse_base', 'tva'];
+export const ACTIONS_CARTES: readonly ActionCarte[] = ['annulation', 'adresse', 'renvoi', 'remboursement', 'reponse_base', 'tva', 'retour'];
 export const CLE_ACTION: Readonly<Record<ActionCarte, string>> = {
   annulation: CLES_GESTES.annulation, adresse: CLES_GESTES.adresse, renvoi: CLES_GESTES.renvoi, remboursement: CLE_GESTE_REMBOURSEMENT, reponse_base: CLE_GESTE_REPONSE_BASE,
-  tva: CLES_GESTES.tva,
+  tva: CLES_GESTES.tva, retour: CLES_GESTES.retour,
 };
 // Plafond du jour lu par la porte de chaque action (core/gestes-positions.ts PLAFONDS).
 export const CLE_PLAFOND_JOUR: Readonly<Record<ActionCarte, string>> = {
   annulation: 'gestes_max_par_jour', adresse: 'gestes_max_par_jour', renvoi: 'renvois_max_par_jour', remboursement: 'remboursement_auto_max_jour_centimes',
-  reponse_base: 'reponse_base_auto_max_jour', tva: 'gestes_max_par_jour',
+  reponse_base: 'reponse_base_auto_max_jour', tva: 'gestes_max_par_jour', retour: 'gestes_max_par_jour',
 };
 export const CLE_PLAFOND_UNITE = 'remboursement_auto_max_centimes';
 // Renvoi (H13, fin) : deux plafonds de plus, relus à l'intention avec celui du jour (store/gestes.ts reserverIntentionRenvoi).

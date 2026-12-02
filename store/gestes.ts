@@ -284,13 +284,13 @@ export async function rendreGesteAConfirmer(db: Pick<Db, 'update'>, id: number, 
   return r.length > 0;
 }
 
-// Ticket d'un geste (F6, F7) réservé AVANT l'appel (C16), dans une transaction, verrous dans l'ordre de reserverTicket : le fil (HUMAIN : refus), puis
+// Ticket d'un geste (F6, F7, F9) réservé AVANT l'appel (C16), dans une transaction, verrous dans l'ordre de reserverTicket : le fil (HUMAIN : refus), puis
 // le geste (toujours `confirme`, à la même étape, sans ticket : sinon un autre passage l'a pris), puis la ligne tickets `prevu` (une par commande et
 // code, reprise seulement après `echec`). Le n° de la ligne est écrit sur le geste dans la même transaction : il ne peut plus revenir à confirmer.
 export type ReservationTicketGeste = number | 'fil_repris' | 'pris' | 'deja_ligne';
 export async function reserverTicketGeste(
   db: Db, g: { id: number; etape: EtapeGeste; filId: string },
-  ligne: { passageId: number; decisionId: number; commande: string; codeAction: 'F6' | 'F7'; modeleEmpreinte: string },
+  ligne: { passageId: number; decisionId: number; commande: string; codeAction: 'F6' | 'F7' | 'F9'; modeleEmpreinte: string },
 ): Promise<ReservationTicketGeste> {
   return db.transaction(async (tx) => {
     if ((await etatFilVerrouille(tx, g.filId)) === 'HUMAIN') return 'fil_repris' as const;
@@ -367,7 +367,7 @@ export function debutJourParis(maintenant: Date): Date {
 }
 
 // Types qui partagent un plafond du jour (gestes_max_par_jour : annulation et adresse ; renvois_max_par_jour : renvoi).
-const TYPES_DU_PLAFOND: Readonly<Record<TypeGeste, readonly TypeGeste[]>> = { annulation: ['annulation', 'adresse'], adresse: ['annulation', 'adresse'], renvoi: ['renvoi'], tva: ['tva'] };
+const TYPES_DU_PLAFOND: Readonly<Record<TypeGeste, readonly TypeGeste[]>> = { annulation: ['annulation', 'adresse'], adresse: ['annulation', 'adresse'], renvoi: ['renvoi'], tva: ['tva'], retour: ['retour'] };
 
 // Fiche RÉELLE préparée par le service (H13 §4.1, H13-PLAFOND-COMPTE). Position `confirme` : fiche à confirmer. Position `auto` : dans UNE transaction,
 // sous verrou consultatif du plafond, les fiches automatiques du jour (créées depuis minuit à Paris, quel que soit leur état : engagées, faites ou

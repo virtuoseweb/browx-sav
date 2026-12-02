@@ -385,6 +385,9 @@ function MOTIFS_ACTIONS(): Record<string, string> {
     geste_renvoi_relu_non_conforme: 'Renvoi du service non conforme : vérifiez dans Shopify',
     geste_lignes_hors_commande: `${rien} : articles absents de la commande d'origine`,
     geste_renvoi_non_transmis: 'Renvoi pas expédié par Futurlog : voir MyFuturLog',
+    // F9-TICKET-RETOUR-1202 (décision 28) : demande de retour du colis à Futurlog (geste « retour »), puis colis revenu lu par le relevé des retours (jobs/retours-stocks.ts).
+    geste_retour_deja_annonce: `${rien} : un retour est déjà annoncé chez Futurlog`, geste_retour_non_relu: `${rien} : retours Futurlog illisibles`,
+    colis_revenu_remboursement: 'Colis revenu : remboursement à décider',
     // Lot V5 : changement d'adresse automatique, la nouvelle adresse n'est pas encore saisie dans Shopify ; rien n'est demandé à Futurlog avant.
     geste_saisie_adresse_attendue: 'Adresse à saisir dans Shopify : la cliente attend',
     // Lot V2 (D-V2) : un manque prouvé par les lignes dont le renvoi n'a pas pu être préparé (jobs/actions.ts, preparer) ; la cliente n'a reçu aucune réponse.
@@ -476,6 +479,7 @@ const MOTIFS_ECRITURE: Record<string, string> = {
   // Lot V5 (jobs/actions.ts, preparer) : l'annulation ou le changement d'adresse demandé n'a pas pu être préparé ; la cliente n'a reçu aucune réponse.
   preparation_impossible_annulation: 'Annulation impossible à préparer : répondez à la cliente',
   preparation_impossible_adresse: 'Changement d’adresse impossible à préparer : répondez à la cliente',
+  preparation_impossible_retour: 'Retour du colis impossible à préparer : répondez à la cliente',
   fiche_produit_endommage_impossible: 'Produit endommagé, remboursement impossible à préparer : répondez à la cliente',
   // Lot L4 (jobs/echeances.ts) : échéance d'une conversation passée sans réponse de la cliente, rendue à l'équipe.
   echeance_sans_reponse: 'Échéance passée sans réponse de la cliente',

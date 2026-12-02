@@ -7,6 +7,7 @@ import { router } from './route.ts';
 import type { Entree, Sortie, SortieClassifieur } from './route/types.ts';
 import { referenceEtrangere } from './route/numero.ts';
 import { construireEntree } from '../scripts/valider-flux.ts';
+import { gesteDeDecision } from './preparation.ts';
 
 type Annotation = { id: string; A: Record<string, unknown>; B: Record<string, unknown> };
 const R = new URL('../fixtures/routage/', import.meta.url);
@@ -111,5 +112,45 @@ describe('T180 (décision 28) : annulation trop tardive', () => {
     });
     assert.equal(modif.codeMessage, 'T13');
     assert.equal(jouer('r242', (e) => texte(e, 'Bonjour, merci d\'annuler ma commande #20142 et de me rembourser.')).route, 'exception');
+  });
+});
+
+// F9-TICKET-RETOUR-1202 : T180 annonce le ticket de retour F9 ; la demande de retour coupée dans les réglages (`geste_retour` à « Coupé », Contexte.retourCoupe),
+// le routeur garde T13 (jamais un texte qui promet un ticket que le service ne fera pas). Parité : sur toutes les entrées de référence, seules les sorties T180
+// changent, et toutes en T13 ; absent ou faux : sorties d'avant à l'identique.
+describe('T180 et la demande de retour coupée (F9-TICKET-RETOUR-1202)', () => {
+  it('r242 : retour coupé, T13 (commande trop avancée) ; non coupé, T180', () => {
+    assert.equal(cle(jouer('r242', (e) => { e.contexte = { ...e.contexte, retourCoupe: true }; })), 'modele_brow_x/modele_brow_x/T13/commande_trop_avancee');
+    assert.equal(cle(jouer('r242', (e) => { e.contexte = { ...e.contexte, retourCoupe: false }; })), 'modele_brow_x/exception/T180/annulation_trop_tard_retour');
+  });
+  it('parité sur les entrées de référence : retour coupé ne change que T180, en T13', () => {
+    const reference = JSON.parse(readFileSync(new URL('sorties-reference.json', R), 'utf8')) as { scenarios: { id: string; entree: Entree }[]; directes: { id: string; entree: Entree }[]; remboursement: { id: string; entree: Entree }[] };
+    const cas = [...reference.scenarios, ...reference.directes, ...reference.remboursement];
+    let t180 = 0;
+    for (const c of cas) {
+      const avant = router(structuredClone(c.entree));
+      const e = structuredClone(c.entree);
+      e.contexte = { ...e.contexte, retourCoupe: true };
+      const apres = router(e);
+      if (avant.codeMessage === 'T180') {
+        t180++;
+        assert.equal(`${apres.codeMessage}/${apres.motif}`, 'T13/commande_trop_avancee', c.id);
+      } else assert.equal(cle(apres), cle(avant), c.id);
+    }
+    assert.ok(t180 >= 1, 'au moins une sortie T180 éprouvée');
+  });
+  it('préparation : T180 fait naître la fiche « retour » (ticket F9) ; T13 (retour coupé), retour existant, commande remboursée : aucune fiche', () => {
+    const e = entree('r242');
+    assert.deepEqual(gesteDeDecision(e, router(e), 'annulation', 'annulation'), { commande: '#20142', type: 'retour', voie: 'ticket_f9' });
+    const coupe = entree('r242');
+    coupe.contexte = { ...coupe.contexte, retourCoupe: true };
+    assert.equal(gesteDeDecision(coupe, router(coupe), 'annulation', 'annulation'), null);
+    for (const champ of ['retourExistant', 'remboursement', 'annulee', 'articleRembourse'] as const) {
+      const x = entree('r242');
+      const s0 = router(x);
+      const n = s0.diagnostic.numeroRetenu!;
+      x.commandes = { ...x.commandes, [n]: { ...x.commandes[n]!, [champ]: true } };
+      assert.equal(gesteDeDecision(x, s0, 'annulation', 'annulation'), null, champ);
+    }
   });
 });

@@ -38,7 +38,7 @@ type Lecture = Pick<Db, 'select'>;
 const JOUR_MS = 86_400_000;
 
 // États d'un dossier qui attend la cliente (numéro, justificatifs, attestation, précision).
-const CODES_TICKET = new Set(['F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7']); // F6, F7 : tickets d'un geste (H12 b), ouverts par l'exécuteur seul
+const CODES_TICKET = new Set(['F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7', 'F9']); // F6, F7, F9 : tickets d'un geste (H12 b, F9-TICKET-RETOUR-1202), ouverts par l'exécuteur seul
 const RELANCES = new Set(['F4', 'F5']);
 
 export type EtatObservation = 'observation' | 'reel' | 'illisible';

@@ -57,7 +57,8 @@ describe('inventaire des réglages : une place par clé, aucune orpheline', () =
     // Atelier de contenu (lot M2, 2026-11-24) : + marketing_contenu_max_jour = 118. Ventes attribuées (lot M3, 2026-11-26) : + marketing_attribution_jours = 119.
     // Relances Futurlog (Brow.X, 2026-11-30) : + relance_futurlog_active, delai_relance_futurlog_jours, relance_futurlog_max = 122.
     // Numéro de TVA (FACTURE-1201, 2026-12-01) : + geste_tva, preuve_orderupdate_tva = 124.
-    assert.equal(cles.length, 124);
+    // Demande de retour du colis (F9-TICKET-RETOUR-1202, 2026-12-02) : + geste_retour = 125.
+    assert.equal(cles.length, 125);
     assert.equal(new Set(INVENTAIRE.map((e) => e.ancre)).size, INVENTAIRE.length, 'ancres uniques');
     for (const k of [...HORS_PAGE, ...CLES_JOURNAL]) assert.ok(!cles.includes(k), k);
     for (const e of INVENTAIRE) {

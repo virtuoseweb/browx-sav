@@ -34,7 +34,7 @@
 // `courant`, `fil` et `campagne` (lot L12 : un créneau perdu n'est jamais un succès muet ; prendreVerrouDuPassage).
 import { echeancesOuvertes } from '../store/conversations.ts';
 import { configPortailDeEnv, releverPortail } from './portail-futurlog.ts';
-import { depotLogistiqueReel, lecteursReels, releverRetoursEtStocks } from './retours-stocks.ts';
+import { depotLogistiqueReel, exceptionColisRevenu, lecteursReels, releverRetoursEtStocks } from './retours-stocks.ts';
 import type { LecteursLogistique } from './retours-stocks.ts';
 import { jouerEcheances } from './echeances.ts';
 import type { PassageEcheances } from './echeances.ts';
@@ -122,7 +122,7 @@ import {
 } from './entree.ts';
 import type { CandidatDoublon, Ecart, EtatSimule, EtatStocke, FilAnalyse, MailFuturlog, PaireObservation, ParametresEntree } from './entree.ts';
 import { brouillonsReels, sansNosBrouillons } from './brouillons.ts';
-import { diffuserAlertes, diffusionReelle, ecritureReelle } from './actions.ts';
+import { decisionException, diffuserAlertes, diffusionReelle, ecritureReelle } from './actions.ts';
 import { requeteFilsManuelsEnAttente } from '../store/envois-manuels.ts';
 import { ID_CAMPAGNE, ecrireIssuesPassage, requeteCiblesARelancer, requeteTypeCampagne } from '../store/campagnes.ts';
 import { lireBlocagesRelance } from '../store/relance-fil.ts';
@@ -553,14 +553,14 @@ export interface ParametresPassage {
   brouillonsOuverts?: readonly string[];
   // Flux manquants et parcours autonomes (Simon, 2026-11-22) : flux coupés, suite sans validation, valeurs renseignées (ParametresEntree.parcours), lus une fois par
   // passage par main (store/modeles.ts lireReglagesDuRouteur), dans l'empreinte. Absent : contexte d'avant.
-  parcours?: { fluxCoupes?: readonly string[]; suitePiecesSansValidation?: boolean; valeursRenseignees?: Readonly<Record<string, readonly string[]>>; leveesMoteur?: readonly string[] };
+  parcours?: { fluxCoupes?: readonly string[]; suitePiecesSansValidation?: boolean; valeursRenseignees?: Readonly<Record<string, readonly string[]>>; leveesMoteur?: readonly string[]; retourCoupe?: boolean };
 }
 // Les réglages de décision lus (store/modeles.ts lireReglagesDuRouteur) rendus en paramètres de executerPassage : UNE définition pour main et pour l'ombre (R10B-OMBRE-REGLAGE),
 // pour que l'ombre route comme le passage. `moteurEnvoi` n'y figure pas : il règle le moteur propre à chacun (moteurDuPassage ici, `ombre` vrai sans date pour l'ombre).
 export function parametresDesReglages(r: ReglagesRouteur): Pick<ParametresPassage, 'reglagesReponses' | 'manqueParLignes' | 'renvoiSurManque' | 'brouillonsOuverts' | 'parcours'> {
   return {
     reglagesReponses: r.reglagesReponses, manqueParLignes: r.manqueParLignes, renvoiSurManque: r.renvoiSurManque, brouillonsOuverts: r.brouillonsOuverts,
-    parcours: { fluxCoupes: r.fluxCoupes ?? [], suitePiecesSansValidation: r.suitePiecesSansValidation === true, valeursRenseignees: r.valeursRenseignees ?? {}, ...((r.leveesMoteur ?? []).length > 0 ? { leveesMoteur: r.leveesMoteur } : {}), ...(r.suite ? { suite: r.suite } : {}) },
+    parcours: { fluxCoupes: r.fluxCoupes ?? [], suitePiecesSansValidation: r.suitePiecesSansValidation === true, valeursRenseignees: r.valeursRenseignees ?? {}, ...((r.leveesMoteur ?? []).length > 0 ? { leveesMoteur: r.leveesMoteur } : {}), ...(r.retourCoupe === true ? { retourCoupe: true } : {}), ...(r.suite ? { suite: r.suite } : {}) },
   };
 }
 // Lot V4 : moteur du passage réel. Lu une fois par passage par main : `moteurEnvoi` = `moteur_actif` oui ET `moteur_envoi` `envoi` (store/modeles.ts moteurEnvoiOuvert).
@@ -1748,12 +1748,15 @@ export async function echeancesDuPassage(
 // APRÈS les envois dus et les échéances (un relevé lent ne retarde aucune réponse), jamais en rejeu, pour un fil ou une campagne. Lecture seule, aucun
 // geste. Ne fait JAMAIS échouer le passage : le relevé ne lève pas, et une erreur imprévue devient le compte `retours_stocks_en_echec`.
 // Lecteurs absents (dépendances de test sans eux) : aucun appel, aucun compte.
+// F9-TICKET-RETOUR-1202 : `passage` (n° et version du routeur) donné, le relevé signale aussi les colis revenus d'un dossier T180 ou F9 (une alerte par retour).
 export async function retoursStocksDuPassage(
   db: Db, p: { rejeu: number | null; fil: string | null; campagne: number | null }, lecteurs: LecteursLogistique | null, maintenant: Date,
+  passage?: { id: number; versionRouteur: string },
 ): Promise<Record<string, number>> {
   if (p.rejeu !== null || p.fil !== null || p.campagne !== null || lecteurs === null) return {};
   try {
-    return await releverRetoursEtStocks(depotLogistiqueReel(db), lecteurs, maintenant);
+    const alerte = passage === undefined ? undefined : (c: Parameters<typeof exceptionColisRevenu>[0]) => decisionException(exceptionColisRevenu(c), passage.id, passage.versionRouteur);
+    return await releverRetoursEtStocks(depotLogistiqueReel(db, alerte), lecteurs, maintenant);
   } catch {
     return { retours_stocks_en_echec: 1 };
   }
@@ -2209,7 +2212,7 @@ export async function main(argv: string[], env: Record<string, string | undefine
         // Il n'écrit jamais dans `envois` : une relance due est journalisée `prevu` (jobs/echeances.ts). Comptes : echeances_*.
         bilan.comptes = { ...bilan.comptes, ...await echeancesDuPassage(base.db, { rejeu, fil: filCible, campagne: campagneCible }, new Date(), { id: passageId, versionRouteur, boite: config.SAV_MAILBOX }) };
         // STOCKS-RETOURS-1202 : retours et stocks Futurlog pour l'application, après les envois et les échéances ; ne lève jamais.
-        bilan.comptes = { ...bilan.comptes, ...await retoursStocksDuPassage(base.db, { rejeu, fil: filCible, campagne: campagneCible }, d.logistique?.(config) ?? null, new Date()) };
+        bilan.comptes = { ...bilan.comptes, ...await retoursStocksDuPassage(base.db, { rejeu, fil: filCible, campagne: campagneCible }, d.logistique?.(config) ?? null, new Date(), { id: passageId, versionRouteur }) };
         // Lot IA-2 (S7) : l'enquête préparée, APRÈS ces envois (et les manuels du début) : un appel lent à Claude ne retarde aucun envoi.
         await enqueterApresEnvois(bilan);
         await classerApresEnvois(bilan);

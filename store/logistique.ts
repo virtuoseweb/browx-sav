@@ -1,11 +1,12 @@
 // Retours et stocks Futurlog gardés en base (STOCKS-RETOURS-1202, migration 0079, store/schema-logistique.ts). Écrits par le relevé du passage
 // (jobs/retours-stocks.ts), lus par les écrans « Colis revenus » et « Stocks » de l'application : l'application n'appelle jamais Futurlog.
 // Chaque ligne est reconstruite champ par champ depuis l'objet du connecteur (jamais une copie) : aucune donnée de cliente ne peut y entrer.
-import { asc, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { normaliserNumero } from '../connectors/futurlog.ts';
 import type { RetourFuturlog } from '../connectors/futurlog.ts';
 import type { StockFuturlog } from '../connectors/futurlog-stocks.ts';
-import type { Db } from './db.ts';
+import { ecrireDecision } from './db.ts';
+import type { Db, DecisionEntree } from './db.ts';
 import { curseurs } from './schema.ts';
 import { CLE_RELEVE_RETOURS, CLE_RELEVE_STOCKS, retoursFuturlog, stocksFuturlog } from './schema-logistique.ts';
 import type { LigneRetourGardee, LotGarde } from './schema-logistique.ts';
@@ -79,6 +80,52 @@ export async function remplacerStocks(db: Db, stocks: StockFuturlog[], maintenan
     await curseur(tx, CLE_RELEVE_STOCKS, maintenant);
   });
   return true;
+}
+
+// --- Retour du colis demandé par le service (F9-TICKET-RETOUR-1202, décision 28 de Simon du 2026-12-02) ---
+
+// Un retour de la commande est déjà annoncé chez Futurlog (une ligne du relevé, quel que soit son état) : l'exécuteur ne demande jamais un second retour
+// (jobs/actions.ts, étape `ticket_f9`, motif `retour_deja_annonce`). N° illisible : erreur, le geste attend (jamais un ticket sur une lecture douteuse).
+export async function retourAnnonce(db: Pick<Db, 'select'>, numero: string): Promise<boolean> {
+  const commande = normaliserNumero(numero);
+  if (commande === null) throw new Error('numero_illisible');
+  const r = await db.select({ commande: retoursFuturlog.commande }).from(retoursFuturlog).where(eq(retoursFuturlog.commande, commande)).limit(1);
+  return r.length > 0;
+}
+
+// Colis revenu (état 215 livré à l'entrepôt ou 300 remis en stock) d'une commande dont le dossier a reçu T180 (décision du routeur, rejeux exclus) ou pour
+// laquelle le service a ouvert un ticket F9 (créé, ou d'issue inconnue) : l'équipe est prévenue UNE fois par retour (« Colis revenu : remboursement à
+// décider »), sur le fil de la dernière de ces décisions. Le remboursement reste son geste : rien n'est préparé ni lancé ici.
+export const ETATS_COLIS_REVENU: readonly number[] = [215, 300];
+export interface ColisRevenu { commande: string; annonceLe: Date; filId: string; demandeurHache: string | null }
+
+export function requeteColisRevenusASignaler(db: Pick<Db, 'select'>) {
+  const derniere = sql<string | null>`(select "d"."fil_id" from "decisions" "d" where "d"."dossier_id" is not null and (("d"."code_message" = 'T180' and "d"."numero_retenu" = "retours_futurlog"."commande") or "d"."id" in (select "t"."decision_id" from "tickets" "t" where "t"."code_action" = 'F9' and "t"."commande" = "retours_futurlog"."commande" and "t"."statut" in ('cree', 'ambigu'))) order by "d"."id" desc limit 1)`;
+  const demandeur = sql<string | null>`(select "d"."demandeur_hache" from "decisions" "d" where "d"."dossier_id" is not null and (("d"."code_message" = 'T180' and "d"."numero_retenu" = "retours_futurlog"."commande") or "d"."id" in (select "t"."decision_id" from "tickets" "t" where "t"."code_action" = 'F9' and "t"."commande" = "retours_futurlog"."commande" and "t"."statut" in ('cree', 'ambigu'))) order by "d"."id" desc limit 1)`;
+  return db.select({ commande: retoursFuturlog.commande, annonceLe: retoursFuturlog.annonceLe, filId: derniere, demandeurHache: demandeur })
+    .from(retoursFuturlog)
+    .where(and(inArray(retoursFuturlog.etatCode, [...ETATS_COLIS_REVENU]), isNull(retoursFuturlog.signaleLe), sql`${derniere} is not null`))
+    .orderBy(asc(retoursFuturlog.annonceLe), asc(retoursFuturlog.commande)).limit(LOT);
+}
+
+// Une transaction par retour : `signale_le` posé seulement s'il est encore vide (jamais deux alertes, même entre deux passages concurrents), et l'exception
+// écrite dans la même transaction (jamais un retour marqué « signalé » sans son alerte). Rend le nombre d'alertes écrites.
+export async function signalerColisRevenus(db: Db, exception: (c: ColisRevenu) => DecisionEntree, maintenant: Date): Promise<number> {
+  let n = 0;
+  for (const c of await requeteColisRevenusASignaler(db)) {
+    if (c.filId === null) continue;
+    const colis: ColisRevenu = { commande: c.commande, annonceLe: c.annonceLe, filId: c.filId, demandeurHache: c.demandeurHache };
+    const ecrite = await db.transaction(async (tx) => {
+      const pris = await tx.update(retoursFuturlog).set({ signaleLe: maintenant })
+        .where(and(eq(retoursFuturlog.commande, c.commande), eq(retoursFuturlog.annonceLe, c.annonceLe), isNull(retoursFuturlog.signaleLe)))
+        .returning({ commande: retoursFuturlog.commande });
+      if (pris.length === 0) return false;
+      await ecrireDecision(tx, exception(colis));
+      return true;
+    });
+    if (ecrite) n++;
+  }
+  return n;
 }
 
 // --- Lectures de l'application ---

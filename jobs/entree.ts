@@ -60,6 +60,7 @@
 // contexte.reclamations         lot L2 (D-C4) : réclamations ouvertes des n° cités ou connus (EtatStocke.reclamations) ; absentes : aucune
 // contexte.brouillonsOuverts   lot V4 : réglage `brouillons_ouverts` (ParametresEntree.brouillonsOuverts, lu par store/modeles.ts : absent en base = T19 à T22 ouverts) ; vide : fermés (brouillonFerme)
 // contexte.fluxCoupes, suitePiecesSansValidation, valeursRenseignees   Simon, 2026-11-22 : ParametresEntree.parcours (interrupteurs des flux, suite des pièces, valeurs renseignées)
+// contexte.retourCoupe        F9-TICKET-RETOUR-1202 : ParametresEntree.parcours.retourCoupe (`geste_retour` coupé) ; absent : T180 comme avant
 // contexte.renvoiSurManque      lot V2 : réglage `renvoi_sur_manque_lignes` ouvert (ParametresEntree.renvoiSurManque) ; absent : fermé, T4 comme avant
 // contexte.reponseReclamationActive, contexte.clotureFormuleActive : réglages `reponse_reclamation_en_cours` et `cloture_sur_remerciement`
 //                               (ParametresEntree.reglages) ; la clôture exige aussi la conversation au repos. Absents : coupés
@@ -1170,7 +1171,7 @@ export interface ParametresEntree {
   brouillonsOuverts?: readonly string[];
   // Flux manquants et parcours autonomes (Simon, 2026-11-22, store/modeles.ts lireReglagesDuRouteur) : flux coupés, suite sans validation après des pièces
   // lues conformes, valeurs renseignées des conditions du moteur. Absent : contexte d'avant (aucune clé posée).
-  parcours?: { fluxCoupes?: readonly string[]; suitePiecesSansValidation?: boolean; valeursRenseignees?: Readonly<Record<string, readonly string[]>>; leveesMoteur?: readonly string[]; suite?: ReglagesSuite };
+  parcours?: { fluxCoupes?: readonly string[]; suitePiecesSansValidation?: boolean; valeursRenseignees?: Readonly<Record<string, readonly string[]>>; leveesMoteur?: readonly string[]; suite?: ReglagesSuite; retourCoupe?: boolean };
   // Suites : type lu par le classifieur de suite (core/suite.ts suiteDeLIa), porté jusqu'au routage final ; absent : la règle seule.
   lectureSuite?: LectureSuite;
 }
@@ -1224,7 +1225,7 @@ export interface EtatSimule {
 }
 export const CODES_TICKET_SIMULE = ['F1', 'F2', 'F3', 'F4', 'F5'] as const;
 export type CodeTicketSimule = (typeof CODES_TICKET_SIMULE)[number];
-export const TYPES_GESTE_SIMULE = ['annulation', 'adresse', 'renvoi', 'tva'] as const; // copie de core/gestes-positions.ts TYPES_GESTE (fichier non décisif)
+export const TYPES_GESTE_SIMULE = ['annulation', 'adresse', 'renvoi', 'tva', 'retour'] as const; // copie de core/gestes-positions.ts TYPES_GESTE (fichier non décisif)
 export type TypeGesteSimule = (typeof TYPES_GESTE_SIMULE)[number];
 export const ETAT_SIMULE_VIDE: EtatSimule = { modeleDejaEnvoye: null, messagesSortants: 0, envois: [], ticketF1: null };
 const ENVOIS_SIMULES_MAX = 20;
@@ -1459,6 +1460,7 @@ export function construireEntree(p: ParametresEntree): Entree {
       ...(p.parcours?.valeursRenseignees === undefined || Object.keys(p.parcours.valeursRenseignees).length === 0 ? {} : { valeursRenseignees: p.parcours.valeursRenseignees }),
       ...(p.parcours?.leveesMoteur === undefined || p.parcours.leveesMoteur.length === 0 ? {} : { leveesMoteur: p.parcours.leveesMoteur }),
       ...(p.parcours?.suite ? { suite: p.parcours.suite } : {}),
+      ...(p.parcours?.retourCoupe === true ? { retourCoupe: true } : {}),
     },
     canal: f.canal,
     categorie: f.categorie,
