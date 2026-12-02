@@ -49,7 +49,8 @@ set -u
 # jobs/parcours/retours-stocks.test.ts 3 et application/lib/logistique-rendu.spec.ts 3 ; plancher manquant de store/migration-0078.test.ts posé (3) ;
 # MIN_TOTAL 2333 = mesure sur 144 fichiers (suite complète rejouée, préfixe sr_ci), avec deux rouges préexistants identiques sur HEAD 09b08ff :
 # scripts/correction-rejeu.test.ts 17 sur 18 et store/connaissance-sante.test.ts 3 sur 4.
-MIN_TOTAL=2335
+# RETOURS-FICHE-1202 (2026-12-02) : store/logistique.test.ts 9 (+2 : lecture par commandes sans base, n° normalisés sur base), application/lib/logistique-rendu.spec.ts 4 (+1) ; MIN_TOTAL 2335 + 3 = 2338.
+MIN_TOTAL=2338
 # Plancher de tests passés PAR FICHIER, un pour chaque fichier trouvé (mesure du 2026-11-16, Postgres.app 18) ; un fichier sans plancher fait échouer le script.
 # Ajouter un fichier sur base = ajouter sa ligne ici (le message d'échec donne le nombre mesuré) et remonter MIN_TOTAL.
 plancher_de() {
@@ -175,9 +176,9 @@ plancher_de() {
     store/migration-0077.test.ts) echo 3 ;;
     store/migration-0078.test.ts) echo 3 ;;
     store/migration-0079.test.ts) echo 3 ;;
-    store/logistique.test.ts) echo 7 ;;
+    store/logistique.test.ts) echo 9 ;;
     jobs/parcours/retours-stocks.test.ts) echo 3 ;;
-    application/lib/logistique-rendu.spec.ts) echo 3 ;;
+    application/lib/logistique-rendu.spec.ts) echo 4 ;;
     store/relances-futurlog.test.ts) echo 6 ;;
     store/constats-lus.test.ts) echo 22 ;;
     store/juge-lignes.test.ts) echo 10 ;;

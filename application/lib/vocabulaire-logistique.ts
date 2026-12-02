@@ -66,3 +66,14 @@ export const LECTURE = {
   jamais: 'Pas encore lu à l’entrepôt.',
   ancienne: 'La dernière lecture date de plus d’un jour : la lecture suivante a pu échouer.',
 } as const;
+
+// Retours montrés sur la fiche cliente, la page d'une commande et celle d'une demande (RETOURS-FICHE-1202) : même état en pastille que « Colis revenus ».
+export const RETOUR_FICHE = {
+  colonne: 'Retour',
+  titre: 'Retour',
+  enCours: (n: number): string => (n === 1 ? '1 retour en cours' : `${n} retours en cours`),
+  revenuLe: (date: string): string => `revenu le ${date}`,
+  pasEncoreRevenu: 'pas encore revenu',
+  voir: 'Voir dans Colis revenus',
+  champs: { annonce: 'Annoncé le', revenu: 'Revenu le', etat: 'État', transporteur: 'Transporteur', suivi: 'N° de suivi', articles: 'Articles', lecture: 'Dernière lecture' },
+} as const;

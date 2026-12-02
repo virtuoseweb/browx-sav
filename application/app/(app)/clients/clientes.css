@@ -94,7 +94,8 @@
 .fc-demande-corps a:not(.fc-lien-carte) { position: relative; z-index: 1; }
 
 /* Ses commandes : tableau au bureau ; sous 1100 px, une carte de trois rangées (n°, date et montant ; expédition et transporteur ; Futurlog). */
-.fc-commandes td.fc-c-expedition, .fc-commandes td.fc-c-futurlog { white-space: normal; }
+.fc-commandes td.fc-c-expedition, .fc-commandes td.fc-c-futurlog, .fc-commandes td.fc-c-retour { white-space: normal; }
+.fc-commandes td.fc-c-retour a { position: relative; z-index: 1; } /* le lien vers « Colis revenus » reste cliquable sous le lien étiré de la carte */
 @media (max-width: 1099px) {
   .tableau-cadre.fc-cadre { background: transparent; box-shadow: none; overflow-x: visible; }
   table.fc-commandes, .fc-commandes tbody { display: grid; gap: var(--e-3); }
@@ -113,6 +114,7 @@
   .fc-commandes .fc-c-expedition { order: 20; }
   .fc-commandes .fc-c-transporteur { order: 21; }
   .fc-commandes .fc-c-futurlog { order: 30; white-space: normal; }
+  .fc-commandes .fc-c-retour { order: 31; white-space: normal; }
   .fc-commandes td:empty { display: none; }
 }
 /* Téléphone : chaque carte de commande et chaque ligne de demande est une cible entière (le lien s'étend à la carte), au lieu du lien de

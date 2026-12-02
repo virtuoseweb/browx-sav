@@ -15,6 +15,10 @@ import { base } from '../../../../lib/base.ts';
 import { statut } from '../../../../lib/libelles.ts';
 import { lireCommandeShopify, lireLivraisonShopify } from '../../../../lib/lecture-directe.ts';
 import { commande, lecteurSql, numeroDeRecherche } from '../../../../../store/vue-client.ts';
+import { retoursDesCommandes } from '../../../../../store/logistique.ts';
+import type { RetourDeCommande } from '../../../../../store/logistique.ts';
+import { BlocRetourCommande } from '../../../../components/retour-commande.tsx';
+import { RETOUR_FICHE } from '../../../../lib/vocabulaire-logistique.ts';
 import type { DossierResume } from '../../../../../store/vue-client.ts';
 import { EtatFuturlog } from '../etat-futurlog.tsx';
 import { LivraisonSuivi } from '../../../../components/livraison-suivi.tsx';
@@ -119,10 +123,21 @@ async function DemandesNommees({ dossiers, maintenant, intentions, groupes }: { 
   return <ListeDemandes demandes={dossiers} maintenant={maintenant} intentions={intentions} groupes={groupes} nom={(d) => nomAffiche(noms, d.client, 'equipe')} />;
 }
 
+// Retour de la commande (RETOURS-FICHE-1202), gardé en base par le passage ; aucun retour, ou lecture en panne : pas de bloc, la page se lit sans lui.
+async function retourDeLaCommande(numero: string): Promise<RetourDeCommande[]> {
+  return (await retoursDesCommandes(base().db, [numero]).catch(() => new Map<string, RetourDeCommande[]>())).get(numero) ?? [];
+}
+
+function SectionRetour({ numero, retours }: { numero: string; retours: RetourDeCommande[] }) {
+  if (retours.length === 0) return null;
+  return <Section titre={RETOUR_FICHE.titre} id="titre-retour"><BlocRetourCommande numero={numero} retours={retours} /></Section>;
+}
+
 export default async function Commande({ params }: { params: Promise<{ numero: string }> }) {
   const numero = numeroDeRecherche(decodeURIComponent((await params).numero));
   if (numero === null) notFound();
   const dossiers = await commande(lecteurSql(base().db), numero);
+  const retours = await retourDeLaCommande(numero);
   const maintenant = new Date();
   if (((await roleCourant()) ?? 'equipe') === 'equipe') {
     const lectureP = lireCommandeShopify(process.env, numero);
@@ -147,6 +162,7 @@ export default async function Commande({ params }: { params: Promise<{ numero: s
         <Section titre={LIVRAISON.titre} id="titre-livraison">
           <Suspense fallback={<Squelette lignes={4} hauteur={32} libelle={LIVRAISON.lectureEnCours} />}><LivraisonSuivi numero={numero} role="equipe" lectureP={livraisonP} avecFuturlog={false} /></Suspense>
         </Section>
+        <SectionRetour numero={numero} retours={retours} />
         <Section titre={FICHE_CLIENTE.titreDemandesLiees} id="titre-demandes">
           {dossiers.length === 0 ? <EtatVide variante="ligne">{FICHE_CLIENTE.aucuneDemandeLiee}</EtatVide> : (
             <div className="carte fc-carte">
@@ -171,6 +187,7 @@ export default async function Commande({ params }: { params: Promise<{ numero: s
       <Section titre={LIVRAISON.titre} id="titre-livraison" action={<span className="secondaire">lu en direct</span>}>
         <Suspense fallback={<Squelette lignes={4} hauteur={32} libelle={LIVRAISON.lectureEnCours} />}><LivraisonSuivi numero={numero} avecFuturlog={false} /></Suspense>
       </Section>
+      <SectionRetour numero={numero} retours={retours} />
       <Section titre="Dossiers qui la citent" id="titre-dossiers">
         {dossiers.length === 0
           ? <EtatVide variante="ligne" action={<Link href="/dossiers">Voir les dossiers</Link>}>Aucun dossier ne cite cette commande.</EtatVide>

@@ -30,6 +30,8 @@ import { correctionVue } from '../../../../lib/correction-vue.ts';
 import { cleDeCible, lireCartes, lireCorrections } from '../../../../../store/revue-simulations.ts';
 import { lireCartesAVerifier } from '../../../../lib/simule-base.ts';
 import { etatsFuturlogDe } from '../../../../../store/etats-futurlog.ts';
+import { retoursDesCommandes } from '../../../../../store/logistique.ts';
+import type { RetourDeCommande } from '../../../../../store/logistique.ts';
 import { etatsMain } from '../../../../../store/reglages.ts';
 import { lireFaitsFreres, motifFreres } from '../../../../../store/relance-fil.ts';
 import { STATUTS_MANUEL_BLOQUANT, decisions, observationsColis } from '../../../../../store/schema.ts';
@@ -196,7 +198,7 @@ export default async function Demande({ params, searchParams }: { params: Promis
   const numeros = retrouvees.length > 0 ? retrouvees : d.commandes.slice(0, COMMANDES_MAX);
   const shopify = d.client === null || numeros.length === 0 ? null : lireClientShopify(process.env, d.client, numeros, maintenant);
   const filsReponse = fils.slice(0, FILS_MAX);
-  const [mains, aTraiter, futurlog, observations, faitsParFil, enqueteLue, agentActif, marques] = await Promise.all([
+  const [mains, aTraiter, futurlog, observations, faitsParFil, enqueteLue, agentActif, marques, retours] = await Promise.all([
     etatsMain(db, fils),
     // Toutes les exceptions du jour de la demande sans suite, avec leur marque « C'est réglé » (une par décision), lues en une requête.
     (async () => {
@@ -217,6 +219,8 @@ export default async function Demande({ params, searchParams }: { params: Promis
     agentBoutiqueOuvert(),
     // Lot M3 : la cliente a répondu à un e-mail marketing dans un fil de la demande (module coupé ou lecture en échec : aucune marque).
     marquesMarketing({ filIds: fils }),
+    // RETOURS-FICHE-1202 : retours gardés des commandes citées, par le seul n° de commande ; lecture en panne : la page sans ce bloc.
+    retoursDesCommandes(db, numeros).catch(() => new Map<string, RetourDeCommande[]>()),
   ]);
   // Avec un n° de commande, les lignes par commande suivent le bloc : leurs faits n'y sont pas redits.
   const enquete = enqueteDeLaDemande(enqueteLue, numeros.length > 0);
@@ -289,6 +293,7 @@ export default async function Demande({ params, searchParams }: { params: Promis
       tickets: chronologie.flatMap((e) => (e.genre === 'ticket' ? [{ commande: e.commande, statut: e.statut, le: e.le }] : [])),
     },
     identiteId: identite?.clientShopifyId ?? null,
+    retours,
     recherche, maintenant,
   };
   return (

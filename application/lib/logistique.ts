@@ -145,3 +145,15 @@ export function compterParEtat(lignes: readonly Pick<RetourEcran, 'etatCode'>[])
 }
 
 export const lectureAncienne = (luLe: Date | null, maintenant: Date): boolean => luLe !== null && maintenant.getTime() - luLe.getTime() > LECTURE_ANCIENNE_MS;
+
+// --- Retours sur les fiches (RETOURS-FICHE-1202) : l'état du retour d'une commande se lit depuis la fiche cliente, la commande et la demande ---
+
+// Retour pas encore remis en stock (annoncé, livré à l'entrepôt ou dans un autre état) : « en cours ».
+export const retourEnCours = (r: Pick<RetourEcran, 'etatCode'>): boolean => etatRetour(r.etatCode) !== 'en_stock';
+export const compterRetoursEnCours = (parCommande: ReadonlyMap<string, readonly Pick<RetourEcran, 'etatCode'>[]>): number => {
+  let n = 0;
+  for (const liste of parCommande.values()) n += liste.filter(retourEnCours).length;
+  return n;
+};
+// Lien vers « Colis revenus » filtré sur la commande (n° sans « # » : la recherche ne garde que les chiffres et lettres).
+export const adresseRetoursDeCommande = (numero: string): string => adresseRetours({ etat: null, recherche: numero.replace(/^\s*#\s*/, '').trim(), page: 1 });

@@ -18,6 +18,11 @@ import { lireClientShopify, lireNomsClients, lireNomsParIds } from '../../../../
 import type { CommandeAffichee } from '../../../../lib/lecture-directe.ts';
 import { statut } from '../../../../lib/libelles.ts';
 import { clientParEmpreinte, estOuvert, lecteurSql } from '../../../../../store/vue-client.ts';
+import { retoursDesCommandes } from '../../../../../store/logistique.ts';
+import type { RetourDeCommande } from '../../../../../store/logistique.ts';
+import { CelluleRetour, RetoursEnCours } from '../../../../components/retour-commande.tsx';
+import { compterRetoursEnCours } from '../../../../lib/logistique.ts';
+import { RETOUR_FICHE } from '../../../../lib/vocabulaire-logistique.ts';
 import { categoriesFormulaireDesDossiers, identitesParEmpreintes } from '../../../../../store/identite.ts';
 import type { IdentiteLue } from '../../../../../store/identite.ts';
 import { IDENTITE } from '../../../../lib/vocabulaire-identite.ts';
@@ -44,12 +49,12 @@ export const metadata = { title: 'Cliente · SAV Brow.X' };
 // Format de hacherDemandeur : HMAC-SHA256 en hexadécimal.
 const EMPREINTE = /^[0-9a-f]{64}$/;
 
-function Commandes({ commandes }: { commandes: CommandeAffichee[] }) {
+function Commandes({ commandes, retours }: { commandes: CommandeAffichee[]; retours: ReadonlyMap<string, readonly RetourDeCommande[]> }) {
   return (
     <div className="tableau-cadre">
       <table className="empilable">
         <caption className="masque">Commandes Shopify du client</caption>
-        <thead><tr><th>Commande</th><th>Créée</th><th>Expédition</th><th>Remboursement</th><th>Retours</th></tr></thead>
+        <thead><tr><th>Commande</th><th>Créée</th><th>Expédition</th><th>Remboursement</th><th>Retours</th><th>{RETOUR_FICHE.colonne} entrepôt</th></tr></thead>
         <tbody>
           {commandes.map((c) => (
             <tr key={c.numero}>
@@ -58,6 +63,7 @@ function Commandes({ commandes }: { commandes: CommandeAffichee[] }) {
               <td data-libelle="Expédition">{c.annuleeLe ? 'annulée' : <span title={c.statutExpedition}>{statut('expeditionShopify', c.statutExpedition).libelle}</span>}</td>
               <td data-libelle="Remboursement">{c.remboursement ? 'oui' : 'non'}</td>
               <td data-libelle="Retours" className="code">{c.statutsRetours.join(', ') || <Vide />}</td>
+              <td data-libelle={`${RETOUR_FICHE.colonne} entrepôt`}><CelluleRetour numero={c.numero} retours={retours.get(c.numero)} /></td>
             </tr>
           ))}
         </tbody>
@@ -88,6 +94,8 @@ async function BlocShopify({ lecture: promesse }: { lecture: LectureClient }) {
   const lecture = await promesse;
   if (lecture.etat !== 'ok') return <SourceIndisponible source="Shopify" lecture={lecture} />;
   const { client, fiches, historique } = lecture.valeur;
+  // Retours gardés des commandes listées (RETOURS-FICHE-1202), par le seul n° de commande ; lecture en panne : le tableau sans cette colonne.
+  const retours = historique === null || historique.length === 0 ? new Map<string, RetourDeCommande[]>() : await retoursDesCommandes(base().db, historique.map((c) => c.numero)).catch(() => new Map<string, RetourDeCommande[]>());
   return (
     <div className="pile" data-source="shopify">
       <div className="carte">
@@ -110,7 +118,8 @@ async function BlocShopify({ lecture: promesse }: { lecture: LectureClient }) {
           ))}
         </div>
       </div>
-      {historique !== null && historique.length > 0 && <Commandes commandes={historique} />}
+      <RetoursEnCours n={compterRetoursEnCours(retours)} />
+      {historique !== null && historique.length > 0 && <Commandes commandes={historique} retours={retours} />}
     </div>
   );
 }

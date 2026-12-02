@@ -25,6 +25,9 @@ import { OUVERTURE, libelleFlux, minusculeInitiale, statut } from '../lib/libell
 import type { CommandeAffichee, NomDeClient } from '../lib/lecture-directe.ts';
 import { ETATS_DEMANDE, EXPEDITION_EQUIPE, FICHE_CLIENTE, LIVRAISON, OUVERTURE_EQUIPE, PHRASES, transporteurEquipe } from '../lib/vocabulaire-equipe.ts';
 import { baseDeReexpedition } from '../lib/livraison.ts';
+import type { RetourDeCommande } from '../../store/logistique.ts';
+import { CelluleRetour } from './retour-commande.tsx';
+import { RETOUR_FICHE } from '../lib/vocabulaire-logistique.ts';
 
 // Lien de fiche commande sans « # » (un « # » dans le chemin deviendrait un fragment).
 export const hrefCommande = (numero: string): string => `/commandes/${encodeURIComponent(numero.replace(/^#/, ''))}`;
@@ -298,8 +301,9 @@ export function FriseAchats({ commandes, prochaine, enRetard, maintenant }: { co
 // Futurlog suit la règle unique de lib/fiche-cliente.ts `suiviFuturlog` (la même que la page commande) : une commande annulée ou de plus de
 // 60 jours n'attend rien (cellules vides, et une seule note sous le tableau) ; seule une commande récente non vue dit « pas encore ».
 // Au téléphone, une carte par commande (app/(app)/clients/clientes.css).
-export function CommandesCliente({ commandes, montants, futurlog, maintenant }: {
+export function CommandesCliente({ commandes, montants, futurlog, maintenant, retours }: {
   commandes: CommandeAffichee[]; montants: Map<string, string> | null; futurlog: Map<string, LigneEtatFuturlog>; maintenant: Date;
+  retours?: ReadonlyMap<string, readonly RetourDeCommande[]>; // retours gardés par commande (RETOURS-FICHE-1202) ; absent ou vide : colonne vide
 }) {
   const lignes = commandes.map((c) => ({ c, l: futurlog.get(c.numero), suivi: suiviFuturlog(c, futurlog.has(c.numero), maintenant) }));
   const horsSuivi = lignes.some((x) => x.suivi === 'hors-suivi');
@@ -308,7 +312,7 @@ export function CommandesCliente({ commandes, montants, futurlog, maintenant }: 
       <div className="tableau-cadre fc-cadre">
         <table className="fc-commandes">
           <caption className="masque">Ses commandes, les plus récentes d&apos;abord</caption>
-          <thead><tr><th>Commande</th><th>Passée le</th><th className="nombre">Montant</th><th>Expédition</th><th>Transporteur</th><th>Futurlog</th></tr></thead>
+          <thead><tr><th>Commande</th><th>Passée le</th><th className="nombre">Montant</th><th>Expédition</th><th>Transporteur</th><th>Futurlog</th><th>{RETOUR_FICHE.colonne}</th></tr></thead>
           <tbody>
             {lignes.map(({ c, l, suivi }) => {
               const colis = l?.expeditions.flatMap((e) => e.colis) ?? [];
@@ -331,6 +335,7 @@ export function CommandesCliente({ commandes, montants, futurlog, maintenant }: 
                     {transporteurs.length > 0 ? transporteurs.join(', ') : suivi === 'vue' ? <Vide>{FICHE_CLIENTE.transporteurPasEncore}</Vide> : attendu ? <Vide>{FICHE_CLIENTE.transporteurInconnu}</Vide> : null}
                   </td>
                   <td className="fc-c-futurlog">{l ? <span className="secondaire" title={dateParis(l.vuLe)}>{fraicheurFuturlog(l.vuLe, maintenant)}</span> : attendu ? <Vide>{PHRASES.futurlogAbsent}</Vide> : null}</td>
+                  <td className="fc-c-retour"><CelluleRetour numero={c.numero} retours={retours?.get(c.numero)} /></td>
                 </tr>
               );
             })}

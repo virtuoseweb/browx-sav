@@ -10,7 +10,8 @@ import type { StockFuturlog } from '../connectors/futurlog-stocks.ts';
 import { ouvrir } from './db.ts';
 import type { Base } from './db.ts';
 import {
-  garderRetours, ligneRetour, ligneStock, remplacerStocks, requeteGarderRetours, requeteRetours, retoursGardes, retoursUniques, stocksGardes,
+  garderRetours, ligneRetour, ligneStock, remplacerStocks, requeteGarderRetours, requeteRetours, requeteRetoursDesCommandes, retoursDesCommandes, retoursGardes, retoursUniques,
+  stocksGardes,
 } from './logistique.ts';
 
 const BRUTE = process.env.SAV_TEST_DATABASE_URL;
@@ -45,6 +46,11 @@ describe('lignes et requêtes (sans base)', () => {
     assert.match(q, /where excluded\.vu_le >= "retours_futurlog"\."vu_le"$/);
     assert.match(requeteRetours(faux).toSQL().sql, /\(select max\("d"\."id"\) from "dossiers" "d" where "d"\."commande" = "retours_futurlog"\."commande"\)/);
   });
+  it('lecture par commandes (fiche, commande, demande) : une requête sur la seule table des retours, bornée, du plus récent au plus ancien, sans jointure vers une cliente', () => {
+    const q = requeteRetoursDesCommandes(faux, ['#29501', '#29502']).toSQL().sql;
+    assert.match(q, /where "retours_futurlog"\."commande" in \(\$1, \$2\) order by "retours_futurlog"\."annonce_le" desc, "retours_futurlog"\."commande" asc limit \$3$/);
+    assert.doesNotMatch(q, /dossiers|join|e_?mail|adresse|nom\b/i);
+  });
 });
 
 describe('retours et stocks sur Postgres', { skip: URL_BASE ? false : 'SAV_TEST_DATABASE_URL absente ou non locale' }, () => {
@@ -78,6 +84,17 @@ describe('retours et stocks sur Postgres', { skip: URL_BASE ? false : 'SAV_TEST_
     assert.deepEqual(r.lignes.map((l) => [l.commande, l.demande]), [['#29502', null], ['#29501', d!.id]], 'tri : annonce la plus récente d\'abord');
     assert.equal(r.luLe!.toISOString(), '2026-12-02T10:00:00.000Z');
     assert.deepEqual(r.lignes[1]!.lignes, retour().lignes);
+  });
+
+  it('retours par commandes : n° normalisés comme à l\'écriture (avec ou sans #, espaces), du plus récent au plus ancien, rien pour une commande sans retour ni pour un n° illisible', async () => {
+    await garderRetours(base.db, [retour({ annonceLe: new Date('2026-12-01T09:00:00Z'), codeEtat: 215, etat: 'Livré' })], new Date('2026-12-02T10:00:00Z')); // second retour de #29501
+    const r = await retoursDesCommandes(base.db, ['29501', ' #29501 ', '29502', '#29999', '', 'a b']);
+    assert.deepEqual([...r.keys()].sort(), ['#29501', '#29502']);
+    assert.deepEqual(r.get('#29501')!.map((l) => [l.annonceLe.toISOString(), l.etatCode]), [['2026-12-01T09:00:00.000Z', 215], ['2026-11-20T09:00:00.000Z', 300]]);
+    assert.deepEqual(r.get('#29502')!.map((l) => l.etatCode), [200]);
+    assert.deepEqual(Object.keys(r.get('#29502')![0]!).sort(), ['annonceLe', 'commande', 'etatCode', 'lignes', 'numeroSuivi', 'revenuLe', 'transporteur', 'vuLe'], 'aucune donnée de cliente, aucune demande');
+    assert.equal((await retoursDesCommandes(base.db, [])).size, 0);
+    assert.equal((await retoursDesCommandes(base.db, ['', ' '])).size, 0);
   });
 
   it('stocks : remplacés en entier (un produit disparu disparaît) ; une réponse vide ne remplace rien ni la date', async () => {

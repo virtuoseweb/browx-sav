@@ -1,7 +1,8 @@
 // Retours et stocks Futurlog gardés en base (STOCKS-RETOURS-1202, migration 0079, store/schema-logistique.ts). Écrits par le relevé du passage
 // (jobs/retours-stocks.ts), lus par les écrans « Colis revenus » et « Stocks » de l'application : l'application n'appelle jamais Futurlog.
 // Chaque ligne est reconstruite champ par champ depuis l'objet du connecteur (jamais une copie) : aucune donnée de cliente ne peut y entrer.
-import { asc, desc, eq, sql } from 'drizzle-orm';
+import { asc, desc, eq, inArray, sql } from 'drizzle-orm';
+import { normaliserNumero } from '../connectors/futurlog.ts';
 import type { RetourFuturlog } from '../connectors/futurlog.ts';
 import type { StockFuturlog } from '../connectors/futurlog-stocks.ts';
 import type { Db } from './db.ts';
@@ -100,6 +101,32 @@ export function requeteRetours(db: Pick<Db, 'select'>) {
     transporteur: retoursFuturlog.transporteur, numeroSuivi: retoursFuturlog.numeroSuivi, lignes: retoursFuturlog.lignes, vuLe: retoursFuturlog.vuLe,
     demande: sql<number | null>`(select max("d"."id") from "dossiers" "d" where "d"."commande" = "retours_futurlog"."commande")`.mapWith((v) => (v === null ? null : Number(v))),
   }).from(retoursFuturlog).orderBy(desc(retoursFuturlog.annonceLe), asc(retoursFuturlog.commande));
+}
+
+// Retours d'une ou plusieurs commandes (fiche cliente, page commande, page demande : RETOURS-FICHE-1202). Le lien avec la cliente se fait par le seul n° de
+// commande : rien d'autre n'est gardé sur elle, son identité reste lue dans Shopify à l'affichage. Les n° sont normalisés par la fonction qui écrit
+// `retours_futurlog.commande` (connectors/futurlog.ts normaliserNumero : « 15400 », « #15400 » et « #15400 » (avec espaces) donnent « #15400 »), la clé du résultat est
+// ce n° normalisé. Une requête, bornée ; du plus récent au plus ancien (annonce), puis par commande.
+export const COMMANDES_RETOURS_MAX = 500;
+export const RETOURS_PAR_LECTURE_MAX = 1000;
+export type RetourDeCommande = Omit<RetourLu, 'demande'>;
+
+export function requeteRetoursDesCommandes(db: Pick<Db, 'select'>, numeros: string[]) {
+  return db.select({
+    commande: retoursFuturlog.commande, annonceLe: retoursFuturlog.annonceLe, etatCode: retoursFuturlog.etatCode, revenuLe: retoursFuturlog.revenuLe,
+    transporteur: retoursFuturlog.transporteur, numeroSuivi: retoursFuturlog.numeroSuivi, lignes: retoursFuturlog.lignes, vuLe: retoursFuturlog.vuLe,
+  }).from(retoursFuturlog).where(inArray(retoursFuturlog.commande, numeros)).orderBy(desc(retoursFuturlog.annonceLe), asc(retoursFuturlog.commande)).limit(RETOURS_PAR_LECTURE_MAX);
+}
+
+export async function retoursDesCommandes(db: Pick<Db, 'select'>, numeros: readonly string[]): Promise<Map<string, RetourDeCommande[]>> {
+  const cles = [...new Set(numeros.flatMap((n) => { const c = normaliserNumero(n); return c === null ? [] : [c]; }))].slice(0, COMMANDES_RETOURS_MAX);
+  const par = new Map<string, RetourDeCommande[]>();
+  if (cles.length === 0) return par;
+  for (const l of await requeteRetoursDesCommandes(db, cles)) {
+    const deja = par.get(l.commande);
+    if (deja === undefined) par.set(l.commande, [l]); else deja.push(l);
+  }
+  return par;
 }
 
 export function requeteStocks(db: Pick<Db, 'select'>) {

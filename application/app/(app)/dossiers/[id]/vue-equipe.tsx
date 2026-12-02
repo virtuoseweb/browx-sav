@@ -30,6 +30,9 @@ import type { PositionGeste } from '../../../../../store/connaissance-reglages.t
 import { texteAEnregistrer, valeursDeLaDemande } from '../../../../lib/reponses-equipe.ts';
 import type { Valeurs } from '../../../../lib/variables-reponse.ts';
 import { FIL, dateCitee } from '../../../../lib/vocabulaire-fil.ts';
+import { RETOUR_FICHE } from '../../../../lib/vocabulaire-logistique.ts';
+import { CelluleRetour } from '../../../../components/retour-commande.tsx';
+import type { RetourDeCommande } from '../../../../../store/logistique.ts';
 import { Marqueur, SourceIndisponible, Squelette } from '../../../../lib/affichage.tsx';
 import type { Famille } from '../../../../lib/affichage.tsx';
 import { messagesEquipe, reponseDeLEquipe } from '../../../../lib/conversation.ts';
@@ -95,6 +98,7 @@ export interface DonneesDemande {
   boite: string | null;
   shopify: Promise<Lecture<ClientShopify>> | null;
   verifiees: Omit<EntreesVerifiees, 'shopify'>;
+  retours?: ReadonlyMap<string, readonly RetourDeCommande[]>; // retours gardés des commandes citées (RETOURS-FICHE-1202), par le seul n° de commande
   identiteId?: string | null; // client Shopify retrouvé par le passage (decisions.client_shopify_id) : son nom, quand aucune commande citée ne le donne
   recherche: Record<string, string | string[] | undefined>;
   maintenant: Date;
@@ -466,6 +470,15 @@ function Verifie({ x, enquete, autres }: { x: DonneesDemande; enquete: ReactNode
             <FaitsLus x={x} />
           </Suspense>
         )}
+        {x.verifiees.numeros.map((n) => {
+          const r = x.retours?.get(n);
+          return r === undefined || r.length === 0 ? null : (
+            <section key={n} className="dm-autres" data-retour-demande={n} aria-label={`${RETOUR_FICHE.titre}, commande ${n}`}>
+              <h3 className="dm-etiquette">{RETOUR_FICHE.titre} · <span className="code">{n}</span></h3>
+              <CelluleRetour numero={n} retours={r} />
+            </section>
+          );
+        })}
         {autres !== null && (
           <section className="dm-autres" data-autres-demandes aria-labelledby="titre-autres-demandes">
             <h3 id="titre-autres-demandes" className="dm-etiquette">{DEMANDE.autresDemandes}</h3>

@@ -3,12 +3,12 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
-  SEUIL_STOCK_BAS, adresseRetours, adresseStocks, articlesDuRetour, compterParEtat, correspondRetour, correspondStock, decouper, etatRetour, filtreRetours,
-  filtreStocks, lectureAncienne, pastilleStock, retoursAffiches, stocksAffiches, trierRetours, trierStocks,
+  SEUIL_STOCK_BAS, adresseRetours, adresseRetoursDeCommande, adresseStocks, articlesDuRetour, compterParEtat, compterRetoursEnCours, correspondRetour, correspondStock, decouper, etatRetour, filtreRetours,
+  filtreStocks, lectureAncienne, pastilleStock, retourEnCours, retoursAffiches, stocksAffiches, trierRetours, trierStocks,
 } from './logistique.ts';
 import type { RetourEcran, StockLu } from './logistique.ts';
 import { trouverMotsInterdits } from './mots-equipe.ts';
-import { COLIS_REVENUS, ETAT_RETOUR, LECTURE, STOCKS } from './vocabulaire-logistique.ts';
+import { COLIS_REVENUS, ETAT_RETOUR, LECTURE, RETOUR_FICHE, STOCKS } from './vocabulaire-logistique.ts';
 
 const s = (code: string, disponible: number | null, reserve: number | null = 0, codeBarre: string | null = null): StockLu => ({ code, codeBarre, disponible, reserve, lots: [] });
 const j = (iso: string) => new Date(`${iso}T10:00:00Z`);
@@ -92,6 +92,25 @@ describe('colis revenus', () => {
   });
 });
 
+describe('retours sur les fiches (RETOURS-FICHE-1202)', () => {
+  it('« en cours » : tout retour pas encore remis en stock (annoncé, livré à l\'entrepôt, autre état) ; remis en stock : non', () => {
+    assert.deepEqual([200, 215, 300, 999, null].map((etatCode) => retourEnCours({ etatCode })), [true, true, false, true, true]);
+  });
+  it('compte des retours en cours sur toutes les commandes d\'une fiche', () => {
+    const m = new Map([['#1', [{ etatCode: 200 }, { etatCode: 300 }]], ['#2', [{ etatCode: 215 }]], ['#3', [{ etatCode: 300 }]]]);
+    assert.equal(compterRetoursEnCours(m), 2);
+    assert.equal(compterRetoursEnCours(new Map()), 0);
+    assert.equal(RETOUR_FICHE.enCours(1), '1 retour en cours');
+    assert.equal(RETOUR_FICHE.enCours(2), '2 retours en cours');
+  });
+  it('lien vers « Colis revenus » filtré sur la commande, sans « # » (un « # » deviendrait un fragment) ; la recherche de cet écran la retrouve', () => {
+    assert.equal(adresseRetoursDeCommande('#29501'), '/colis-revenus?q=29501');
+    assert.equal(adresseRetoursDeCommande('29501'), '/colis-revenus?q=29501');
+    assert.ok(correspondRetour({ commande: '#29501' }, '29501'));
+    assert.ok(!correspondRetour({ commande: '#29502' }, '29501'));
+  });
+});
+
 describe('mots de l\'équipe', () => {
   const textes = (o: unknown, chemin: string): [string, string][] => {
     if (typeof o === 'string') return [[chemin, o]];
@@ -100,7 +119,7 @@ describe('mots de l\'équipe', () => {
     return [];
   };
   it('aucun mot interdit, aucun tiret long, dans les deux écrans, leurs états et la date de lecture', () => {
-    const tous = [...textes(STOCKS, 'STOCKS'), ...textes(COLIS_REVENUS, 'COLIS_REVENUS'), ...textes(ETAT_RETOUR, 'ETAT_RETOUR'), ...textes(LECTURE, 'LECTURE')];
+    const tous = [...textes(STOCKS, 'STOCKS'), ...textes(COLIS_REVENUS, 'COLIS_REVENUS'), ...textes(ETAT_RETOUR, 'ETAT_RETOUR'), ...textes(LECTURE, 'LECTURE'), ...textes(RETOUR_FICHE, 'RETOUR_FICHE')];
     assert.ok(tous.length > 60);
     for (const [chemin, t] of tous) {
       assert.deepEqual(trouverMotsInterdits(t), [], `${chemin} : ${t}`);

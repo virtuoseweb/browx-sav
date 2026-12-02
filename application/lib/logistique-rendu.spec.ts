@@ -10,7 +10,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import ts from 'typescript';
 import { ouvrir } from '../../store/db.ts';
 import type { Base } from '../../store/db.ts';
-import { garderRetours, remplacerStocks } from '../../store/logistique.ts';
+import { garderRetours, remplacerStocks, retoursDesCommandes } from '../../store/logistique.ts';
+import { compterRetoursEnCours } from './logistique.ts';
 import { trouverMotsInterdits } from './mots-equipe.ts';
 
 const BRUTE = process.env.SAV_TEST_DATABASE_URL;
@@ -40,6 +41,7 @@ globalThis.fetch = (async () => { appelsReseau += 1; throw new Error('réseau in
 type Page = { default: (p: { searchParams: Promise<Record<string, string>> }) => Promise<unknown> };
 const stocks = (await import(new URL('../app/(app)/stocks/page.tsx', import.meta.url).href)) as Page;
 const retours = (await import(new URL('../app/(app)/colis-revenus/page.tsx', import.meta.url).href)) as Page;
+const composants = (await import(new URL('../components/retour-commande.tsx', import.meta.url).href)) as typeof import('../components/retour-commande.tsx');
 const rendre = async (p: Page, q: Record<string, string> = {}): Promise<string> => renderToStaticMarkup((await p.default({ searchParams: Promise.resolve(q) })) as never);
 const lignes = (html: string, attr: string): string[] => [...html.matchAll(new RegExp(`${attr}="([^"]*)"`, 'g'))].map((m) => m[1]!);
 const texte = (html: string): string => html.replace(/<[^>]+>/g, ' ').replace(/&#x27;|&amp;/g, (x) => (x === '&amp;' ? '&' : "'")).replace(/\s+/g, ' ');
@@ -115,6 +117,28 @@ describe('pages « Stocks » et « Colis revenus » rendues pour de vrai', { ski
     assert.deepEqual(lignes(await rendre(retours, { etat: 'en-stock' }), 'data-retour'), ['#29801']);
     assert.deepEqual(lignes(await rendre(retours, { q: '29802' }), 'data-retour'), ['#29802']);
     assert.deepEqual(trouverMotsInterdits(t), []);
+    assert.equal(appelsReseau, 0);
+  });
+  it('fiches (RETOURS-FICHE-1202) : la colonne, le bloc d\'une commande et « N retours en cours » lisent les retours gardés par le seul n° de commande, dans les mots de l\'équipe', async () => {
+    const lus = await retoursDesCommandes(base.db, ['29802', '#29801', ' 29803 ', '#29999']);
+    assert.deepEqual([...lus.keys()].sort(), ['#29801', '#29802', '#29803']);
+    const annonce = texte(renderToStaticMarkup(composants.CelluleRetour({ numero: '#29802', retours: lus.get('#29802') })));
+    const htmlAnnonce = renderToStaticMarkup(composants.CelluleRetour({ numero: '#29802', retours: lus.get('#29802') }));
+    assert.match(htmlAnnonce, /data-etat-retour="annonce"/);
+    assert.ok(annonce.includes('Retour annoncé') && annonce.includes('pas encore revenu'), annonce);
+    assert.match(htmlAnnonce, /href="\/colis-revenus\?q=29802"/);
+    const stock = texte(renderToStaticMarkup(composants.CelluleRetour({ numero: '#29801', retours: lus.get('#29801') })));
+    assert.match(stock, /✓ Remis en stock revenu le \d{2}\/\d{2}\/\d{4}/);
+    assert.equal(renderToStaticMarkup(composants.CelluleRetour({ numero: '#29999', retours: lus.get('#29999') })), '', 'aucun retour : cellule vide');
+    const bloc = renderToStaticMarkup(composants.BlocRetourCommande({ numero: '#29801', retours: lus.get('#29801')! }));
+    const t = texte(bloc);
+    for (const m of ['Annoncé le', 'Revenu le', 'Colissimo retour', '8R000000001', '2 articles, dont 1 abîmé', 'Lu à l’entrepôt']) assert.ok(t.includes(m), m);
+    assert.match(bloc, /data-lecture-retour="[^"]+"/);
+    assert.doesNotMatch(texte(renderToStaticMarkup(composants.BlocRetourCommande({ numero: '#29802', retours: lus.get('#29802')! }))), /COL_RET/, 'un code de transporteur n\'est jamais montré');
+    assert.equal(compterRetoursEnCours(lus), 2, 'annoncé et livré à l\'entrepôt : en cours ; remis en stock : non');
+    assert.match(texte(renderToStaticMarkup(composants.RetoursEnCours({ n: 1 }))), /^ ?1 retour en cours ?$/);
+    assert.equal(renderToStaticMarkup(composants.RetoursEnCours({ n: 0 })), '');
+    assert.deepEqual(trouverMotsInterdits(`${annonce} ${stock} ${t}`), []);
     assert.equal(appelsReseau, 0);
   });
 });

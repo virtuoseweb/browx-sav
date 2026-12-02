@@ -48,7 +48,7 @@ Myriam et Cindy ont le rôle `equipe`. La liste des adresses admin reste à tran
 | Demandes | `/dossiers`, `/dossiers/[id]` | toutes les conversations, filtrées par état et par sujet | Dossiers, File (pour l'équipe) |
 | À confirmer | `/remboursements` | ce qui attend un clic : actions préparées par le service (annulation, changement d'adresse, renvoi ; H12 b, lot F, D7), puis fiches de feu vert des remboursements ; compteur = remboursements à valider + actions à confirmer (`compteurRemboursements` ; une lecture en échec : « ? » en rouge, précédé du compte connu, jamais « rien ») | « Remboursements » (D7, 2026-11-20) ; lien seul depuis Aujourd'hui |
 | Clientes | `/clients`, `/clients/shopify/[id]`, `/commandes/[numero]` | carnet, fiche, commande | Clients, fiche par empreinte |
-| Colis revenus | `/colis-revenus` (STOCKS-RETOURS-1202) | retours lus à l'entrepôt par le passage (90 jours) : état en mots d'équipe, dates d'annonce et de retour, transporteur, n° de suivi, articles revenus et abîmés, liens vers la commande et la demande ; lecture seule | rien (manque) |
+| Colis revenus | `/colis-revenus` (STOCKS-RETOURS-1202) | retours lus à l'entrepôt par le passage (90 jours) : état en mots d'équipe, dates d'annonce et de retour, transporteur, n° de suivi, articles revenus et abîmés, liens vers la commande et la demande ; lecture seule ; l'état du retour est repris par le n° de commande sur la fiche cliente (colonne « Retour », « N retours en cours » en tête), la page commande (bloc « Retour ») et la page demande (RETOURS-FICHE-1202) | rien (manque) |
 | Stocks | `/stocks` (STOCKS-RETOURS-1202) | stock de chaque produit à l'entrepôt (disponible, réservé), pastilles « Rupture » et « Bas », lots dépliables, date de la dernière lecture ; produit nommé par son code (aucun nom relié) ; lecture seule | rien (manque) |
 | Mes chiffres | `/business` | période au choix, comparaison dite, cartes par sujet, à regarder ; pages Ventes, Produits, Clientèle, SAV, Relances | Business |
 | E-mails clientes | `/emails` (nouvelle) | préparer un envoi groupé dans Shopify Email | rien (manque) |
@@ -407,7 +407,11 @@ Sonia B.       3 commandes      420 €    dernière le 2 mai
 
 **Contenu de la fiche.**
 - En-tête : nom, « Cliente depuis mars 2024. 8 commandes, 1 240 € au total. » [existe] ; « Professionnelle » si l'étiquette pro est
-  posée [existe, nom à confirmer].
+  posée [existe, nom à confirmer]. « 1 retour en cours » dessous tant qu'un retour de ses commandes n'est pas remis en stock
+  (RETOURS-FICHE-1202, lu en base par le seul n° de commande, jamais stocké sur la cliente).
+- Dans le tableau de ses commandes, colonne « Retour » : même pastille et mêmes mots que Colis revenus, « revenu le … » ou
+  « pas encore revenu », lien vers Colis revenus filtré sur la commande ; vide sans retour. Le bloc « Retour » de la page commande et la
+  ligne « Retour · #n » de la page demande disent la même chose ; une lecture en panne les retire sans casser la page.
 - Rythme d'achat, à partir d'`activite()` (`lib/business.ts`) [existe] :
   - « Elle rachète environ tous les 45 jours. »
   - Date passée : « Elle aurait dû recommander vers le 14 février : 9 mois de retard. »

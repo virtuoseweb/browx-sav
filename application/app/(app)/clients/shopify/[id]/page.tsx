@@ -41,6 +41,10 @@ import type { DossierResume } from '../../../../../../store/vue-client.ts';
 import { etatsFuturlogDe, joursDepuis } from '../../../../../../store/etats-futurlog.ts';
 import type { LigneEtatFuturlog } from '../../../../../../store/etats-futurlog.ts';
 import { clientParEmpreintes, estOuvert, lecteurSql } from '../../../../../../store/vue-client.ts';
+import { retoursDesCommandes } from '../../../../../../store/logistique.ts';
+import type { RetourDeCommande } from '../../../../../../store/logistique.ts';
+import { RetoursEnCours } from '../../../../../components/retour-commande.tsx';
+import { compterRetoursEnCours } from '../../../../../lib/logistique.ts';
 import { categoriesFormulaireDesDossiers, empreintesDuClientShopify } from '../../../../../../store/identite.ts';
 import '../../clientes.css';
 // Suivi de la cliente (components/suivi-cliente.tsx) : ses lignes ont leurs règles dans la feuille de Demandes, chargée aussi en accès direct.
@@ -223,11 +227,11 @@ async function Rythme({ activiteP, maintenant, role }: { activiteP: LectureActiv
 }
 
 // Ses commandes : rendues tout de suite (fiche lue), montants ajoutés quand l'activité arrive (fallback sans montants).
-async function CommandesLues({ activiteP, f, futurlog, maintenant }: { activiteP: LectureActivite; f: FicheClientAffichee; futurlog: Map<string, LigneEtatFuturlog>; maintenant: Date }) {
+async function CommandesLues({ activiteP, f, futurlog, maintenant, retours }: { activiteP: LectureActivite; f: FicheClientAffichee; futurlog: Map<string, LigneEtatFuturlog>; maintenant: Date; retours: ReadonlyMap<string, readonly RetourDeCommande[]> }) {
   const lue = await activiteP;
   const v = lue.etat === 'ok' ? lue.valeur : null;
   const montants = new Map((v?.commandes ?? []).flatMap((x) => (x.total === null ? [] : [[x.numero, formaterMontant(x.total.montant, x.total.devise)] as const])));
-  return <CommandesCliente commandes={f.commandes} montants={montants} futurlog={futurlog} maintenant={maintenant} />;
+  return <CommandesCliente commandes={f.commandes} montants={montants} futurlog={futurlog} maintenant={maintenant} retours={retours} />;
 }
 
 async function DetailsLus(p: { activiteP: LectureActivite; f: FicheClientAffichee; dossiers: DossierResume[]; futurlog: Map<string, LigneEtatFuturlog>; depuis: Date | null; maintenant: Date }) {
@@ -251,10 +255,12 @@ async function Fiche({ id, role }: { id: string; role: Role }) {
   const maintenant = new Date();
   const db = base().db;
   const empreintesP = empreintesDuClientShopify(db, id).catch(() => [] as string[]).then((rattachees) => [...new Set([...f.empreintes, ...rattachees])]);
-  const [dossiers, etats] = await Promise.all([
+  const [dossiers, etats, retours] = await Promise.all([
     // Adresses des commandes Shopify, plus celles d'où la cliente a écrit au SAV, rattachées à ce client au passage (autre adresse, même nom).
     empreintesP.then((empreintes) => clientParEmpreintes(lecteurSql(db), empreintes)),
     etatsFuturlogDe(db, f.commandes.map((c) => c.numero)),
+    // Retours de ses commandes (RETOURS-FICHE-1202), liés par le seul n° de commande ; lecture en panne : la fiche se lit sans cette colonne, jamais une 500.
+    retoursDesCommandes(db, f.commandes.map((c) => c.numero)).catch(() => new Map<string, RetourDeCommande[]>()),
   ]);
   const idsDemandes = dossiers.map((d) => d.id);
   const [intentions, groupes, categories, dates, reclamations, marques] = await Promise.all([
@@ -289,7 +295,8 @@ async function Fiche({ id, role }: { id: string; role: Role }) {
     </>
   );
   const a2 = achats(f.commandes);
-  const tableauSansMontants = <CommandesCliente commandes={f.commandes} montants={null} futurlog={futurlog} maintenant={maintenant} />;
+  const tableauSansMontants = <CommandesCliente commandes={f.commandes} montants={null} futurlog={futurlog} maintenant={maintenant} retours={retours} />;
+  const enCoursRetour = compterRetoursEnCours(retours);
   return (
     <>
       <EnTeteEquipe
@@ -304,6 +311,7 @@ async function Fiche({ id, role }: { id: string; role: Role }) {
               {depuis && <span data-depuis={depuis.toISOString().slice(0, 10)}>Cliente depuis {moisAnnee(depuis)}. </span>}
               <Suspense fallback={null}><ResumeCommandes activiteP={activiteP} compte={c} /></Suspense>
             </p>
+            <RetoursEnCours n={enCoursRetour} />
             {(f.emails.length > 0 || f.telephone) && (
               <p className="fc-contact secondaire marge-nulle">
                 {f.emails.map((e, i) => <span key={e} data-adresse={i}>{e}</span>)}
@@ -338,7 +346,7 @@ async function Fiche({ id, role }: { id: string; role: Role }) {
       <Section titre={FICHE_CLIENTE.titreCommandes} id="titre-commandes">
         {f.commandes.length === 0 ? <EtatVide variante="ligne">{FICHE_CLIENTE.aucunAchat}</EtatVide> : (
           <>
-            <Suspense fallback={tableauSansMontants}><CommandesLues activiteP={activiteP} f={f} futurlog={futurlog} maintenant={maintenant} /></Suspense>
+            <Suspense fallback={tableauSansMontants}><CommandesLues activiteP={activiteP} f={f} futurlog={futurlog} maintenant={maintenant} retours={retours} /></Suspense>
             {f.commandesNonLues && <p className="caption secondaire marge-nulle">{FICHE_CLIENTE.commandesPlusAnciennes}</p>}
           </>
         )}
