@@ -29,7 +29,7 @@ S’il dit « Connexion impossible : erreur de configuration ou de Google », r�
 
 ## 3. Les repères de l’écran
 
-**À gauche**, les entrées : Aujourd’hui, Demandes, À confirmer, Clientes, Mes chiffres, E-mails clientes, Ce que le service sait, Réglages. À côté de « À confirmer », un nombre dit combien de remboursements et d’actions attendent votre clic (rien quand il n’y en a aucun). Un « ? » en rouge veut dire que le service n’a pas pu compter : ouvrez « À confirmer » pour voir ce qui attend, et prévenez Simon si le « ? » reste. « 1 ? » veut dire : au moins 1 chose attend, le reste n’a pas pu être compté.
+**À gauche**, les entrées : Aujourd’hui, Demandes, À confirmer, Clientes, Colis revenus, Stocks, Mes chiffres, E-mails clientes, Ce que le service sait, Réglages. À côté de « À confirmer », un nombre dit combien de remboursements et d’actions attendent votre clic (rien quand il n’y en a aucun). Un « ? » en rouge veut dire que le service n’a pas pu compter : ouvrez « À confirmer » pour voir ce qui attend, et prévenez Simon si le « ? » reste. « 1 ? » veut dire : au moins 1 chose attend, le reste n’a pas pu être compté.
 
 **En haut**, sur un grand écran : une zone pour chercher, une phrase qui dit ce que fait le service, et le bouton « Compte » (votre adresse, « Se déconnecter »).
 Sur un écran plus étroit, la phrase passe en haut du menu de gauche.
@@ -336,6 +336,12 @@ Cliquez son nom.
   La dernière colonne dit « Futurlog vérifié il y a 2 h » quand Futurlog a vu la commande. Sinon, « Pas encore de nouvelle de Futurlog », ou rien pour une commande de plus de 60 jours ou annulée : Futurlog ne suit que les 60 derniers jours.
 
 Cliquez un numéro pour ouvrir la commande et les demandes qui la citent. Sur la page de la commande, la réclamation Futurlog de cette commande s’affiche sous l’expédition, avec « Voir la demande ». En haut, « Clientes > son nom » ramène à sa fiche.
+
+## 8 bis. Colis revenus et Stocks
+
+**Colis revenus** liste les retours des clientes lus à l’entrepôt, à chaque tournée, sur les 90 derniers jours. Chaque ligne donne la commande (cliquez-la pour l’ouvrir), l’état du retour (« Retour annoncé », « Retour livré à l’entrepôt », « Remis en stock »), la date d’annonce, la date de retour à l’entrepôt (« pas encore » tant que le colis n’est pas revenu), le transporteur, le n° de suivi, le nombre d’articles revenus et abîmés, et « Voir la demande » quand une demande cite la commande. Les retours revenus le plus récemment viennent d’abord ; le filtre « État » et la recherche par n° de commande réduisent la liste. Le lien de suivi n’est pas repris : il contient souvent le code postal de la cliente.
+
+**Stocks** donne, pour chaque produit de l’entrepôt, le disponible (ce qui peut partir) et le réservé (déjà promis à des commandes). « Rupture » marque un disponible à 0 ou moins, « Bas » un disponible de 1 à 5. « Ruptures seulement » ne garde que les ruptures ; la recherche prend le code ou le code-barres ; « Trier par » range par disponible, par code ou par réservé. « 2 lots » se déplie pour montrer chaque lot et sa date limite de vente. Les produits sont nommés par leur code d’entrepôt. Sur les deux pages, la phrase « Lu à l’entrepôt le … » donne la dernière lecture réussie ; si elle date de plus d’un jour, la page le signale : prévenez Simon.
 
 ## 9. Mes chiffres
 

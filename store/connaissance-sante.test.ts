@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, describe, it } from 'node:test';
 import { ouvrir } from './db.ts';
-import { candidates, candidatesSante, creerInformation, depotBase, modifierInformation, semerFichesGenerales, verifierInformation } from './connaissance.ts';
+import { candidates, candidatesSante, creerInformation, depotBase, modifierInformation, semerFichesGenerales, toutesGeneralesAdmissibles, verifierInformation } from './connaissance.ts';
 import { CANDIDATES_MAX } from '../core/connaissance-controle.ts';
 import { FICHES_GENERALES } from '../core/connaissance-generales.ts';
 import { EMPREINTES_SANTE, FICHES_SANTE, FICHES_SANTE_ACTIVES } from '../core/connaissance-sante.ts';
@@ -35,8 +35,9 @@ describe('fiches santé validées (base réelle)', { skip: URL_BASE === undefine
       const l = await candidates(base.db, { mots: ['peremption', 'grossesse', 'allergie', 'ouverture'], produitIds: [], limite: CANDIDATES_MAX, ...d });
       assert.equal(l.filter((c) => EMPREINTES_SANTE.includes(c.empreinte)).length, 0, JSON.stringify(d));
     }
-    const ombre = await candidates(base.db, { mots: [], produitIds: [], jeu: 'confirme', ombre: true, limite: CANDIDATES_MAX });
-    assert.equal(ombre.filter((c) => c.generale === true).length, FICHES_GENERALES.length);
+    // KB-PERTINENCE-1202 : sans mot utile, `candidates` ne montre plus aucune fiche générale ; l'ensemble admissible se lit à part.
+    assert.equal((await candidates(base.db, { mots: [], produitIds: [], jeu: 'confirme', ombre: true, limite: CANDIDATES_MAX })).filter((c) => c.generale === true).length, 0);
+    assert.equal((await toutesGeneralesAdmissibles(base.db, { jeu: 'confirme', ombre: true })).length, FICHES_GENERALES.length);
   });
 
   it('chemin santé : les 15 actives en ombre, aucune inactive ; hors ombre, les vérifiées seules (jeu confirme et auto)', async () => {

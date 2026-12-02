@@ -1,0 +1,110 @@
+// Écrans « Stocks » et « Colis revenus » (STOCKS-RETOURS-1202) : fonctions pures (paramètres, filtres, tris, pastilles, états, articles, pagination)
+// et mots de l'équipe. Le rendu réel des deux pages sur base : lib/logistique-rendu.spec.ts.
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import {
+  SEUIL_STOCK_BAS, adresseRetours, adresseStocks, articlesDuRetour, compterParEtat, correspondRetour, correspondStock, decouper, etatRetour, filtreRetours,
+  filtreStocks, lectureAncienne, pastilleStock, retoursAffiches, stocksAffiches, trierRetours, trierStocks,
+} from './logistique.ts';
+import type { RetourEcran, StockLu } from './logistique.ts';
+import { trouverMotsInterdits } from './mots-equipe.ts';
+import { COLIS_REVENUS, ETAT_RETOUR, LECTURE, STOCKS } from './vocabulaire-logistique.ts';
+
+const s = (code: string, disponible: number | null, reserve: number | null = 0, codeBarre: string | null = null): StockLu => ({ code, codeBarre, disponible, reserve, lots: [] });
+const j = (iso: string) => new Date(`${iso}T10:00:00Z`);
+const r = (commande: string, etatCode: number | null, annonce: string, revenu: string | null, lignes: RetourEcran['lignes'] = []): RetourEcran => ({
+  commande, etatCode, annonceLe: j(annonce), revenuLe: revenu === null ? null : j(revenu), lignes,
+});
+const ligne = (revenue: number | null, abimee: number | null) => ({ codeProduit: 'A', quantiteRevenue: revenue, quantiteAbimee: abimee, motifCode: null, motifLibelle: null });
+
+describe('stocks', () => {
+  it('pastilles : rupture à 0 ou moins, « Bas » jusqu\'au seuil (5), rien au-dessus, inconnu si illisible', () => {
+    assert.equal(SEUIL_STOCK_BAS, 5);
+    assert.deepEqual([-3, 0, 1, 5, 6, null].map(pastilleStock), ['rupture', 'rupture', 'bas', 'bas', null, 'inconnu']);
+  });
+  it('paramètres sur liste fermée : tri inconnu = disponible, ruptures seulement si « oui », page bornée ; adresse sans les valeurs par défaut', () => {
+    assert.deepEqual(filtreStocks({}), { recherche: '', ruptures: false, tri: 'disponible', page: 1 });
+    assert.deepEqual(filtreStocks({ q: '  LL12 ', ruptures: 'oui', tri: 'reserve', page: '3' }), { recherche: 'LL12', ruptures: true, tri: 'reserve', page: 3 });
+    assert.deepEqual(filtreStocks({ tri: 'nom; drop', ruptures: '1', page: '0' }), { recherche: '', ruptures: false, tri: 'disponible', page: 1 });
+    assert.equal(adresseStocks(filtreStocks({})), '/stocks');
+    assert.equal(adresseStocks(filtreStocks({ q: 'LL 1', ruptures: 'oui', tri: 'code' }), 2), '/stocks?q=LL+1&ruptures=oui&tri=code&page=2');
+  });
+  it('recherche par code ou code-barres, sans casse, tous les mots', () => {
+    const x = s('LL1274980', 4, 0, '3700000000017');
+    assert.ok(correspondStock(x, 'll127'));
+    assert.ok(correspondStock(x, '37000 4980'));
+    assert.ok(!correspondStock(x, 'LL9'));
+  });
+  it('tri : disponible du plus bas (ruptures d\'abord, inconnu en dernier), réservé du plus haut, code naturel ; égalités par code', () => {
+    const l = [s('B10', 3, 1), s('B2', null, 9), s('A', -1, 0), s('C', 3, null), s('B1', 40, 2)];
+    assert.deepEqual(trierStocks(l, 'disponible').map((x) => x.code), ['A', 'B10', 'C', 'B1', 'B2']);
+    assert.deepEqual(trierStocks(l, 'reserve').map((x) => x.code), ['B2', 'B1', 'B10', 'A', 'C']);
+    assert.deepEqual(trierStocks(l, 'code').map((x) => x.code), ['A', 'B1', 'B2', 'B10', 'C']);
+  });
+  it('« Ruptures seulement » et recherche combinées', () => {
+    const l = [s('LL1', 0), s('LL2', 3), s('XX3', -2), s('LL4', null)];
+    assert.deepEqual(stocksAffiches(l, filtreStocks({ ruptures: 'oui' })).map((x) => x.code), ['XX3', 'LL1']);
+    assert.deepEqual(stocksAffiches(l, filtreStocks({ ruptures: 'oui', q: 'll' })).map((x) => x.code), ['LL1']);
+  });
+  it('pagination : page bornée à la dernière', () => {
+    const l = Array.from({ length: 7 }, (_, i) => i);
+    assert.deepEqual(decouper(l, 2, 3), { lignes: [3, 4, 5], page: 2, pages: 3 });
+    assert.deepEqual(decouper(l, 9, 3), { lignes: [6], page: 3, pages: 3 });
+    assert.deepEqual(decouper([], 1, 3), { lignes: [], page: 1, pages: 1 });
+  });
+});
+
+describe('colis revenus', () => {
+  it('états en mots d\'équipe : 200 annoncé, 215 livré à l\'entrepôt, 300 remis en stock ; tout autre code : autre, jamais le libellé brut', () => {
+    assert.deepEqual([200, 215, 300, 6, null].map(etatRetour), ['annonce', 'livre', 'en_stock', 'autre', 'autre']);
+    assert.deepEqual(ETAT_RETOUR, { annonce: 'Retour annoncé', livre: 'Retour livré à l’entrepôt', en_stock: 'Remis en stock', autre: 'Autre état' });
+  });
+  it('tri : date de retour la plus récente d\'abord, puis les retours pas encore revenus, par annonce la plus récente', () => {
+    const l = [r('#1', 200, '2026-11-20', null), r('#2', 300, '2026-11-01', '2026-11-10'), r('#3', 200, '2026-11-25', null), r('#4', 215, '2026-11-02', '2026-11-28')];
+    assert.deepEqual(trierRetours(l).map((x) => x.commande), ['#4', '#2', '#3', '#1']);
+  });
+  it('filtre par état (adresse en mots simples) et recherche par n° de commande, avec ou sans « # »', () => {
+    const l = [r('#15400', 200, '2026-11-20', null), r('#15401', 300, '2026-11-01', '2026-11-10'), r('#16000', 300, '2026-11-02', '2026-11-12')];
+    assert.deepEqual(filtreRetours({ etat: 'en-stock' }), { etat: 'en_stock', recherche: '', page: 1 });
+    assert.deepEqual(filtreRetours({ etat: 'en_stock' }).etat, null, 'clé d\'adresse inconnue ignorée');
+    assert.deepEqual(retoursAffiches(l, filtreRetours({ etat: 'en-stock' })).map((x) => x.commande), ['#16000', '#15401']);
+    assert.deepEqual(retoursAffiches(l, filtreRetours({ q: '#154' })).map((x) => x.commande), ['#15401', '#15400']);
+    assert.ok(correspondRetour({ commande: '#15400BIS' }, '15400bis'));
+    assert.equal(adresseRetours(filtreRetours({ etat: 'en-stock', q: '154' }), 2), '/colis-revenus?etat=en-stock&q=154&page=2');
+    assert.equal(adresseRetours(filtreRetours({})), '/colis-revenus');
+  });
+  it('articles revenus et abîmés : somme des lignes ; une quantité illisible rend le total inconnu, jamais faux', () => {
+    assert.deepEqual(articlesDuRetour([ligne(2, 1), ligne(3, 0)]), { revenus: 5, abimes: 1 });
+    assert.deepEqual(articlesDuRetour([ligne(2, null), ligne(1, 0)]), { revenus: 3, abimes: null });
+    assert.deepEqual(articlesDuRetour([]), { revenus: null, abimes: null });
+    assert.equal(COLIS_REVENUS.articles(5, 1), '5 articles, dont 1 abîmé');
+    assert.equal(COLIS_REVENUS.articles(1, 0), '1 article');
+    assert.equal(COLIS_REVENUS.articles(4, 2), '4 articles, dont 2 abîmés');
+  });
+  it('compte par état', () => {
+    assert.deepEqual(compterParEtat([r('#1', 200, '2026-11-20', null), r('#2', 300, '2026-11-01', '2026-11-10'), r('#3', 9, '2026-11-01', null)]), { annonce: 1, livre: 0, en_stock: 1, autre: 1 });
+  });
+  it('lecture ancienne : plus d\'un jour sans lecture réussie', () => {
+    const t = new Date('2026-12-02T12:00:00Z');
+    assert.equal(lectureAncienne(new Date('2026-12-01T11:00:00Z'), t), true);
+    assert.equal(lectureAncienne(new Date('2026-12-01T19:30:00Z'), t), false);
+    assert.equal(lectureAncienne(null, t), false);
+  });
+});
+
+describe('mots de l\'équipe', () => {
+  const textes = (o: unknown, chemin: string): [string, string][] => {
+    if (typeof o === 'string') return [[chemin, o]];
+    if (typeof o === 'function') return [[chemin, String((o as (...a: unknown[]) => unknown)(3, 1))], [`${chemin}(1)`, String((o as (...a: unknown[]) => unknown)(1, 0))]];
+    if (o !== null && typeof o === 'object') return Object.entries(o).flatMap(([k, v]) => textes(v, `${chemin}.${k}`));
+    return [];
+  };
+  it('aucun mot interdit, aucun tiret long, dans les deux écrans, leurs états et la date de lecture', () => {
+    const tous = [...textes(STOCKS, 'STOCKS'), ...textes(COLIS_REVENUS, 'COLIS_REVENUS'), ...textes(ETAT_RETOUR, 'ETAT_RETOUR'), ...textes(LECTURE, 'LECTURE')];
+    assert.ok(tous.length > 60);
+    for (const [chemin, t] of tous) {
+      assert.deepEqual(trouverMotsInterdits(t), [], `${chemin} : ${t}`);
+      assert.doesNotMatch(t, /[—–]|Futurlog|SKU/, chemin);
+    }
+  });
+});

@@ -1,0 +1,5 @@
+/* « Stocks » et « Colis revenus » (STOCKS-RETOURS-1202) : composants de docs/design.md §7 ; seules les mises en page propres à ces pages sont ici. */
+.lg-tableau .lg-sous { margin-left: var(--e-1); }
+.lg-lots > summary { cursor: pointer; color: var(--body); }
+.lg-lots-liste { list-style: none; margin: var(--e-1) 0 0; padding: 0; display: grid; gap: var(--e-1); white-space: normal; }
+.lg-resume { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-2) var(--e-4); }

@@ -38,6 +38,8 @@ export const NAVIGATION = {
   reglages: 'Réglages',
   reponsesTypes: 'Réponses types',
   journal: 'Journal du jour',
+  colisRevenus: 'Colis revenus', // STOCKS-RETOURS-1202 : retours lus à l'entrepôt
+  stocks: 'Stocks', // STOCKS-RETOURS-1202 : stock de chaque produit à l'entrepôt
 } as const;
 
 export const RECHERCHE_INDICATIF = 'Nom, e-mail ou n° de commande';

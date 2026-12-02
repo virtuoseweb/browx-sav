@@ -193,7 +193,7 @@ au plus égal aux remises, remboursé ≤ total, somme des remboursements = remb
 avec l'écart nommé (`core/remboursement.ts` `incoherenceDe`).
 
 Futurlog : tous les champs documentés de `GetShipments` sont déjà décodés (`connectors/futurlog.ts`) ; aucun champ daté d'historique
-d'états n'y existe. L'historique viendra de nos passages (`FUTURLOG-HISTORIQUE-ETATS`) ; `GetReturns` reste à brancher (`GETRETURNS-CONNECTEUR`).
+d'états n'y existe. L'historique viendra de nos passages (`FUTURLOG-HISTORIQUE-ETATS`) ; `GetReturns` est lu en lecture seule depuis le 2026-12-02 (`connectors/futurlog.ts` `lireRetours`, relevé du passage pour l'écran « Colis revenus », STOCKS-RETOURS-1202), sans encore servir au routage (T42, T45, T55), et `GetStocks` aussi (`connectors/futurlog-stocks.ts`, écran « Stocks »).
 
 Exclues tant qu'aucune politique ne les demande : `write_draft_orders`, `write_customers`, `write_discounts` (code de geste
 commercial), `write_gift_cards` et transactions de crédit en boutique (avoir en bon d'achat), `write_products`,

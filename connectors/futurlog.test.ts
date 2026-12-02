@@ -11,6 +11,10 @@ import {
   normaliserNumero,
   normaliserReponse,
   reessaisFuturlog,
+  dateUtc,
+  lireRetours,
+  normaliserRetours,
+  MOTIF_MAX,
   type ConfigFuturlog,
 } from './futurlog.ts';
 
@@ -245,8 +249,8 @@ describe('lecture seule par construction', () => {
   it('une seule méthode HTTP : GET', () => {
     assert.deepEqual([...source.matchAll(/method:\s*'([A-Z]+)'/g)].map((m) => m[1]), ['GET']);
   });
-  it('deux chemins d\'API, deux lectures : GetShipments et GetOrderErrors (R10a)', () => {
-    assert.deepEqual([...source.matchAll(/\/v2\/([A-Za-z]+\/[A-Za-z]+)/g)].map((m) => m[1]), ['Order/GetShipments', 'Order/GetOrderErrors']);
+  it('trois chemins d\'API, trois lectures : GetShipments, GetOrderErrors (R10a) et GetReturns (écran « Colis revenus ») ; GetStocks à part', () => {
+    assert.deepEqual([...source.matchAll(/\/v2\/([A-Za-z]+\/[A-Za-z]+)/g)].map((m) => m[1]), ['Order/GetShipments', 'Order/GetOrderErrors', 'Order/GetReturns']);
   });
 });
 
@@ -334,5 +338,73 @@ describe('lireErreursCommandes (R10a)', () => {
     for (const r of [json({}, 401), json({}, 403), json({ Error: { Code: 'E_UNKNOWN_USER_OR_KEY' } })]) {
       await assert.rejects(lireErreursCommandes(config(fauxFetch([r]).fetch)), (e: unknown) => e instanceof ErreurAuthFuturlog);
     }
+  });
+});
+
+// Retours (GetReturns, écran « Colis revenus ») : forme mesurée le 2026-12-02 ; valeurs fictives. `Address` et `Billing` portent des marqueurs uniques
+// qui ne doivent apparaître nulle part dans l'objet rendu (INVARIANT : aucune adresse, aucun nom, e-mail ni téléphone de cliente).
+const PERSO = ['Prenomfictif', 'Nomfictif', 'rue Fictive 12', '99123', 'Villefictive', 'cliente.fictive@exemple.test', '+33600000099', 'CUST-998877'];
+const retourBrut = (extra: Record<string, unknown> = {}) => ({
+  OrderNumber: '15400', CustomerNumber: 'CUST-998877', Brand: 'BX', Language: 'fr', MerchantCarrierCode: 'COL_RET', MerchantCarrierLabel: 'Colissimo retour',
+  State: 'Retournée au stock', StateCode: 300, CreationDateUtc: '2026-11-20T09:15:00', DateUtc: '2026-11-26T14:02:31.27',
+  TrackingNumber: '8R000000001', TrackingUrl: 'https://www.laposte.fr/outils/suivre-vos-envois?code=8R000000001&cp=99123',
+  OrderLines: [{ ProductCode: 'LL0000001', InitialQuantity: 2 }],
+  ReturnLines: [{ ProductCode: 'LL0000001', QuantityReturned: 2, QuantityReturnedDamaged: 1, ReturnReasonCode: 'R03', ReturnReasonLabel: 'Ne convient pas' }],
+  Address: { FirstName: 'Prenomfictif', LastName: 'Nomfictif', Street: 'rue Fictive 12', ZipCode: '99123', City: 'Villefictive', Email: 'cliente.fictive@exemple.test', Phone: '+33600000099' },
+  Billing: { FirstName: 'Prenomfictif', LastName: 'Nomfictif', Address1: 'rue Fictive 12', ZipCode: '99123', Email: 'cliente.fictive@exemple.test', Phone: '+33600000099' },
+  ...extra,
+});
+
+describe('retours Futurlog (GetReturns)', () => {
+  it('GET sur GetReturns, en-têtes, date sans millisecondes ; bornes du relevé : un seul réessai', async () => {
+    const { fetch, appels } = fauxFetch([json({}, 500)]);
+    await assert.rejects(lireRetours(config(fetch), new Date('2026-09-03T08:30:15.123Z'), { delaiMs: 1000, essais: 1 }), (e: ErreurFuturlog) => e.code === 'HTTP_500');
+    assert.equal(appels.length, 2, 'un appel et un réessai, pas les réessais du passage');
+    assert.equal(appels[0]!.url, 'https://jws.exemple.test/v2/Order/GetReturns/BRW/2026-09-03T08:30:15');
+    assert.equal(appels[0]!.init.method, 'GET');
+    assert.equal(appels[0]!.init.body, undefined);
+    assert.equal((appels[0]!.init.headers as Record<string, string>)['X-FuturLog-Key'], CLE);
+  });
+
+  it('INVARIANT : l\'adresse, la facturation, le n° client et le lien de suivi ne sont nulle part dans le retour rendu', async () => {
+    const { fetch } = fauxFetch([json({ Data: [retourBrut()], LogId: 7 })]);
+    const [r] = await lireRetours(config(fetch), new Date('2026-09-03T00:00:00Z'));
+    assert.deepEqual(r, {
+      commande: '#15400', etat: 'Retournée au stock', codeEtat: 300, annonceLe: new Date('2026-11-20T09:15:00Z'), revenuLe: new Date('2026-11-26T14:02:31.270Z'),
+      transporteur: 'Colissimo retour', numeroSuivi: '8R000000001',
+      lignes: [{ codeProduit: 'LL0000001', quantiteRevenue: 2, quantiteAbimee: 1, motifCode: 'R03', motifLibelle: 'Ne convient pas' }],
+    });
+    const rendu = JSON.stringify(r);
+    for (const p of PERSO) assert.ok(!rendu.includes(p), p);
+    assert.doesNotMatch(rendu, /laposte|Address|Billing|Customer/);
+  });
+
+  it('retour annoncé : DateUtc nulle ou vide = pas encore revenu ; transporteur au code si le libellé manque ; lignes absentes = []', () => {
+    const [a, b] = normaliserRetours({ Data: [retourBrut({ StateCode: 200, DateUtc: null, ReturnLines: null, MerchantCarrierLabel: '' }), retourBrut({ DateUtc: '' })] });
+    assert.deepEqual([a!.revenuLe, a!.transporteur, a!.lignes], [null, 'COL_RET', []]);
+    assert.equal(b!.revenuLe, null);
+  });
+
+  it('forme stricte : sans n° ou sans date d\'annonce, date illisible, lignes non tableau, Data non tableau : erreur typée ; Error métier levée', () => {
+    const forme = (e: ErreurFuturlog) => e.code === 'forme_inattendue';
+    for (const extra of [{ OrderNumber: '' }, { OrderNumber: null }, { CreationDateUtc: null }, { CreationDateUtc: 'hier' }, { DateUtc: '26/11/2026' }, { ReturnLines: {} }, { ReturnLines: ['x'] }]) {
+      assert.throws(() => normaliserRetours({ Data: [retourBrut(extra)] }), forme, JSON.stringify(extra));
+    }
+    assert.throws(() => normaliserRetours({ Data: {} }), forme);
+    assert.throws(() => normaliserRetours('x'), forme);
+    assert.throws(() => normaliserRetours({ Error: { Code: 'E_UNKNOWN_USER_OR_KEY' } }), (e: unknown) => e instanceof ErreurAuthFuturlog);
+    assert.deepEqual(normaliserRetours({ Data: null }), []);
+    assert.equal(normaliserRetours([retourBrut()]).length, 1, 'tableau nu accepté');
+  });
+
+  it('dates : sans fuseau = UTC, avec fuseau respecté, fractions tronquées à la milliseconde ; motif borné', () => {
+    assert.equal(dateUtc('2026-11-20', null)!.toISOString(), '2026-11-20T00:00:00.000Z');
+    assert.equal(dateUtc('2026-11-20T10:00:00+01:00', null)!.toISOString(), '2026-11-20T09:00:00.000Z');
+    assert.equal(dateUtc('2026-11-20T10:00:00.1234567Z', null)!.toISOString(), '2026-11-20T10:00:00.123Z');
+    assert.equal(dateUtc(undefined, null), null);
+    assert.throws(() => dateUtc(1732000000, null));
+    const [r] = normaliserRetours([retourBrut({ ReturnLines: [{ ProductCode: 'A', ReturnReasonLabel: 'x'.repeat(500), ReturnReasonCode: 4 }] })]);
+    assert.equal(r!.lignes[0]!.motifLibelle!.length, MOTIF_MAX);
+    assert.equal(r!.lignes[0]!.motifCode, '4');
   });
 });

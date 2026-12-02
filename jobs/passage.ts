@@ -34,6 +34,8 @@
 // `courant`, `fil` et `campagne` (lot L12 : un créneau perdu n'est jamais un succès muet ; prendreVerrouDuPassage).
 import { echeancesOuvertes } from '../store/conversations.ts';
 import { configPortailDeEnv, releverPortail } from './portail-futurlog.ts';
+import { depotLogistiqueReel, lecteursReels, releverRetoursEtStocks } from './retours-stocks.ts';
+import type { LecteursLogistique } from './retours-stocks.ts';
 import { jouerEcheances } from './echeances.ts';
 import type { PassageEcheances } from './echeances.ts';
 import { lireReponse } from '../core/conversation.ts';
@@ -1635,6 +1637,21 @@ export async function echeancesDuPassage(
   };
 }
 
+// STOCKS-RETOURS-1202 : relevé des retours et des stocks Futurlog pour les écrans « Colis revenus » et « Stocks » (jobs/retours-stocks.ts), lancé par main
+// APRÈS les envois dus et les échéances (un relevé lent ne retarde aucune réponse), jamais en rejeu, pour un fil ou une campagne. Lecture seule, aucun
+// geste. Ne fait JAMAIS échouer le passage : le relevé ne lève pas, et une erreur imprévue devient le compte `retours_stocks_en_echec`.
+// Lecteurs absents (dépendances de test sans eux) : aucun appel, aucun compte.
+export async function retoursStocksDuPassage(
+  db: Db, p: { rejeu: number | null; fil: string | null; campagne: number | null }, lecteurs: LecteursLogistique | null, maintenant: Date,
+): Promise<Record<string, number>> {
+  if (p.rejeu !== null || p.fil !== null || p.campagne !== null || lecteurs === null) return {};
+  try {
+    return await releverRetoursEtStocks(depotLogistiqueReel(db), lecteurs, maintenant);
+  } catch {
+    return { retours_stocks_en_echec: 1 };
+  }
+}
+
 // Envois dus de fin de passage, APRÈS le contrôle du disjoncteur sur les décisions qui viennent d'être écrites (jobs/actions.ts relit l'état
 // avant chaque envoi : il doit déjà être ouvert). Contrôle en échec : aucun envoi, ils restent dus pour le passage suivant (jamais un envoi
 // sous un disjoncteur aveugle). Rend les lignes du contrôle pour le résumé de fin.
@@ -1908,6 +1925,8 @@ export interface DepsPassage {
   claude(c: Config): ClientEnquete;
   resume(texte: string): void;
   portail?: typeof configPortailDeEnv; // configuration du portail MyFuturLog ; absente : lue dans l'environnement (tests : faux fetch)
+  // STOCKS-RETOURS-1202 : lecteurs des retours et des stocks Futurlog (lecture seule) pour l'application ; absents : aucun relevé (tests et parcours).
+  logistique?(c: Config): LecteursLogistique | null;
 }
 
 const gmailDe = (c: Config) => ({ boite: c.SAV_MAILBOX, refreshToken: c.GOOGLE_REFRESH_TOKEN, clientId: c.GOOGLE_CLIENT_ID, clientSecret: c.GOOGLE_CLIENT_SECRET });
@@ -1924,6 +1943,7 @@ export const DEPS_PASSAGE_REELLES: DepsPassage = {
   diffusion: (db, c) => diffusionReelle(db, gmailDe(c)),
   claude: (c) => createClient(c.ANTHROPIC_API_KEY),
   resume: ecrireResume,
+  logistique: (c) => lecteursReels({ baseUrl: c.FUTURLOG_API_BASE_URL, merchantCode: c.FUTURLOG_MERCHANT_CODE, login: c.FUTURLOG_LOGIN, apiKey: c.FUTURLOG_API_KEY }),
 };
 
 function passageManuelsSeuls(base: ReturnType<typeof ouvrir>, config: Config, d: DepsPassage): Promise<number> {
@@ -2079,6 +2099,8 @@ export async function main(argv: string[], env: Record<string, string | undefine
         // ECHEANCE-BRANCHEMENT : job d'échéance des conversations, sous son interrupteur (coupé par défaut), jamais en rejeu, pour un fil ou une campagne.
         // Il n'écrit jamais dans `envois` : une relance due est journalisée `prevu` (jobs/echeances.ts). Comptes : echeances_*.
         bilan.comptes = { ...bilan.comptes, ...await echeancesDuPassage(base.db, { rejeu, fil: filCible, campagne: campagneCible }, new Date(), { id: passageId, versionRouteur, boite: config.SAV_MAILBOX }) };
+        // STOCKS-RETOURS-1202 : retours et stocks Futurlog pour l'application, après les envois et les échéances ; ne lève jamais.
+        bilan.comptes = { ...bilan.comptes, ...await retoursStocksDuPassage(base.db, { rejeu, fil: filCible, campagne: campagneCible }, d.logistique?.(config) ?? null, new Date()) };
         // Lot IA-2 (S7) : l'enquête préparée, APRÈS ces envois (et les manuels du début) : un appel lent à Claude ne retarde aucun envoi.
         await enqueterApresEnvois(bilan);
         await classerApresEnvois(bilan);

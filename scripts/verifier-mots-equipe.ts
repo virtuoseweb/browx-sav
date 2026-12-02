@@ -52,6 +52,8 @@ export const ROUTES: readonly RouteEquipe[] = [
   { nom: '/connaissance' },
   { nom: '/connaissance/nouvelle' },
   { nom: '/connaissance/[id]', lien: /^\/connaissance\/\d+$/ },
+  { nom: '/colis-revenus' },
+  { nom: '/stocks' },
 ];
 
 export const COQUILLE = 'coquille';

@@ -1,4 +1,5 @@
-// Connecteur Futurlog en lecture seule : une seule méthode d'API (GetShipments), aucune dépendance.
+// Connecteur Futurlog en lecture seule : GetShipments, GetOrderErrors et GetReturns (méthode GET seule), aucune dépendance. GetStocks, qui se lit
+// par une autre méthode HTTP sans effet, vit à part (connectors/futurlog-stocks.ts) pour que ce fichier reste « GET seul » par construction.
 // Authentification par en-têtes (mode 2) ; ni le login ni la clé n'entrent jamais dans l'URL ni dans un message d'erreur.
 // Les noms de champs viennent de la documentation technique Futurlog (lue le 2026-11-10), pas encore d'un appel réel
 // sur les listes de lignes : tout champ absent se normalise en null, jamais en valeur inventée.
@@ -58,14 +59,14 @@ export interface ExpeditionFuturlog {
   lignesCommande: LigneFuturlog[] | null; // OrderLines ; null = non lues
 }
 
-const forme = (statut: number, logId: number | null = null): ErreurFuturlog =>
+export const forme = (statut: number, logId: number | null = null): ErreurFuturlog =>
   new ErreurFuturlog(statut, 'Futurlog : réponse illisible (forme inattendue)', 'forme_inattendue', logId);
 
-const estObjet = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+export const estObjet = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
-const texte = (v: unknown): string | null => (typeof v === 'string' && v.trim() !== '' ? v.trim() : null);
+export const texte = (v: unknown): string | null => (typeof v === 'string' && v.trim() !== '' ? v.trim() : null);
 
-function entier(v: unknown): number | null {
+export function entier(v: unknown): number | null {
   if (typeof v === 'number') return Number.isInteger(v) ? v : null;
   if (typeof v === 'string' && /^-?\d{1,9}$/.test(v.trim())) return Number(v);
   return null;
@@ -135,18 +136,22 @@ function expedition(brut: unknown, logId: number | null): ExpeditionFuturlog {
   };
 }
 
+// Erreur métier de Futurlog (HTTP 200, { Error: { Code }, LogId }) : levée avec un code sûr, jamais le « Message » libre. Partagée avec GetStocks.
+export function leverRefusMetier(corps: Record<string, unknown>, logId: number | null): void {
+  if (corps.Error === undefined || corps.Error === null) return;
+  const brutCode = estObjet(corps.Error) ? corps.Error.Code : undefined;
+  const code = typeof brutCode === 'string' && CODE_SUR.test(brutCode) ? brutCode : 'inconnue';
+  const classe = CODES_AUTH.has(code) ? ErreurAuthFuturlog : ErreurFuturlog;
+  throw new classe(200, `Futurlog a refusé la lecture (${code})`, code, logId);
+}
+
 // Corps déjà décodé : tableau nu, ou { Data, LogId }, ou { Error, LogId } (les erreurs métier arrivent en HTTP 200).
 // Une liste omise (propriété nulle non sérialisée) vaut « aucune commande modifiée ».
 export function normaliserReponse(corps: unknown): ExpeditionFuturlog[] {
   if (Array.isArray(corps)) return corps.map((e) => expedition(e, null));
   if (!estObjet(corps)) throw forme(200);
   const logId = typeof corps.LogId === 'number' ? corps.LogId : null;
-  if (corps.Error !== undefined && corps.Error !== null) {
-    const brutCode = estObjet(corps.Error) ? corps.Error.Code : undefined;
-    const code = typeof brutCode === 'string' && CODE_SUR.test(brutCode) ? brutCode : 'inconnue';
-    const classe = CODES_AUTH.has(code) ? ErreurAuthFuturlog : ErreurFuturlog;
-    throw new classe(200, `Futurlog a refusé la lecture (${code})`, code, logId);
-  }
+  leverRefusMetier(corps, logId);
   const data = corps.Data;
   if (data === undefined || data === null) return [];
   if (!Array.isArray(data)) throw forme(200, logId);
@@ -155,16 +160,23 @@ export function normaliserReponse(corps: unknown): ExpeditionFuturlog[] {
 
 const attendre = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
+// Bornes d'un appel : délai et nombre de réessais. Défaut : celles du passage (GetShipments, décisif). Les relevés de l'écran (retours, stocks) ont
+// les leurs, plus courtes : un relevé lent ne doit jamais allonger le passage jusqu'à son délai (.github/workflows/passage.yml).
+export interface BornesAppel { delaiMs: number; essais: number }
+export const BORNES_RELEVE: BornesAppel = { delaiMs: 60_000, essais: 1 };
+
 // GET seulement, avec réessais sur erreur réseau, 429 et 5xx (Retry-After respecté, borné à 60 s).
-async function lire(config: ConfigFuturlog, url: string): Promise<unknown> {
+async function lire(config: ConfigFuturlog, url: string, bornes?: BornesAppel): Promise<unknown> {
   const appeler = config.fetch ?? globalThis.fetch;
   const entetes = { 'X-FuturLog-Login': config.login, 'X-FuturLog-Key': config.apiKey, accept: 'application/json' };
+  const delai = bornes?.delaiMs ?? DELAI_MAX_APPEL_MS;
+  const essais = bornes?.essais ?? reessaisFuturlog.max;
   for (let tentative = 0; ; tentative++) {
     let res: Response | null = null;
     try {
-      res = await appeler(url, { method: 'GET', headers: entetes, signal: AbortSignal.timeout(DELAI_MAX_APPEL_MS) });
+      res = await appeler(url, { method: 'GET', headers: entetes, signal: AbortSignal.timeout(delai) });
     } catch {
-      if (tentative >= reessaisFuturlog.max) throw new ErreurFuturlog(0, 'Futurlog : réseau indisponible', 'reseau');
+      if (tentative >= essais) throw new ErreurFuturlog(0, 'Futurlog : réseau indisponible', 'reseau');
     }
     if (res) {
       if (res.ok) return res.json().catch(() => {
@@ -172,7 +184,7 @@ async function lire(config: ConfigFuturlog, url: string): Promise<unknown> {
       });
       const code = `HTTP_${res.status}`;
       if (res.status === 401 || res.status === 403) throw new ErreurAuthFuturlog(res.status, `Futurlog HTTP ${res.status}`, code);
-      if ((res.status !== 429 && res.status < 500) || tentative >= reessaisFuturlog.max) {
+      if ((res.status !== 429 && res.status < 500) || tentative >= essais) {
         throw new ErreurFuturlog(res.status, `Futurlog HTTP ${res.status}`, code);
       }
       const apres = delaiRetryAfter(res.headers.get('retry-after'));
@@ -263,4 +275,91 @@ export function indexerParNumero(expeditions: ExpeditionFuturlog[]): Map<string,
     else index.set(e.numero, [e]);
   }
   return index;
+}
+
+// --- Retours (GetReturns, lecture seule) ---
+// Forme mesurée le 2026-12-02 (95 retours sur 60 jours) : { Data: [ { OrderNumber, CustomerNumber, Brand, Language, MerchantCarrierCode,
+// MerchantCarrierLabel, State, StateCode, CreationDateUtc, DateUtc, TrackingNumber, TrackingUrl, OrderLines, ReturnLines, Address, Billing } ], LogId }.
+// États vus : 200 « Retour annoncé », 215 « Retour : Livré », 300 « Retournée au stock » (DateUtc posée). INVARIANT : chaque retour est reconstruit champ
+// par champ, jamais une copie de l'élément ; `Address`, `Billing` et `CustomerNumber` (nom, adresse, e-mail, téléphone de la cliente) ne sont jamais lus.
+// `TrackingUrl` n'est pas lu non plus : il porte souvent le code postal (même règle que store/etats-futurlog.ts) ; le n° de suivi suffit à l'équipe.
+export interface LigneRetourFuturlog {
+  codeProduit: string | null;
+  quantiteRevenue: number | null; // QuantityReturned
+  quantiteAbimee: number | null; // QuantityReturnedDamaged
+  motifCode: string | null; // ReturnReasonCode
+  motifLibelle: string | null; // ReturnReasonLabel, borné à MOTIF_MAX caractères
+}
+
+export interface RetourFuturlog {
+  commande: string; // '#15400'
+  etat: string | null;
+  codeEtat: number | null;
+  annonceLe: Date; // CreationDateUtc : naissance du retour chez Futurlog, fixe ensuite (clé de l'écriture idempotente avec la commande)
+  revenuLe: Date | null; // DateUtc : retour à l'entrepôt ; null tant que le colis n'est pas revenu
+  transporteur: string | null; // MerchantCarrierLabel, sinon MerchantCarrierCode
+  numeroSuivi: string | null;
+  lignes: LigneRetourFuturlog[]; // ReturnLines ; absentes : []
+}
+
+export const MOTIF_MAX = 120;
+export const JOURS_RETOURS = 90;
+
+// Date « UTC » de Futurlog : yyyy-MM-dd[THH:mm[:ss[.fff]]] avec ou sans fuseau ; sans fuseau, lue en UTC. Absente ou vide : null. Présente mais
+// illisible : forme inattendue (jamais une date inventée ni une date omise en silence).
+export function dateUtc(v: unknown, logId: number | null): Date | null {
+  if (v === undefined || v === null || (typeof v === 'string' && v.trim() === '')) return null;
+  if (typeof v !== 'string') throw forme(200, logId);
+  const t = v.trim();
+  const m = /^(\d{4}-\d{2}-\d{2})(?:[T ](\d{2}:\d{2}(?::\d{2}(?:\.\d{1,7})?)?))?(Z|[+-]\d{2}:?\d{2})?$/.exec(t);
+  if (m === null) throw forme(200, logId);
+  const heure = m[2] ?? '00:00:00';
+  const fuseau = m[3] === undefined ? 'Z' : m[3].length === 5 ? `${m[3].slice(0, 3)}:${m[3].slice(3)}` : m[3];
+  const d = new Date(`${m[1]}T${heure.replace(/(\.\d{3})\d+$/, '$1')}${fuseau}`);
+  if (Number.isNaN(d.getTime())) throw forme(200, logId);
+  return d;
+}
+
+const borne = (v: string | null, max: number): string | null => (v === null ? null : [...v].slice(0, max).join(''));
+
+function retour(brut: unknown, logId: number | null): RetourFuturlog {
+  if (!estObjet(brut)) throw forme(200, logId);
+  const numero = normaliserNumero(typeof brut.OrderNumber === 'string' ? brut.OrderNumber : typeof brut.OrderNumber === 'number' ? String(brut.OrderNumber) : '');
+  const annonceLe = dateUtc(brut.CreationDateUtc, logId);
+  // Sans n° ni date d'annonce, un retour ne s'identifie pas : lecture incomplète, jamais un retour ignoré en silence.
+  if (numero === null || annonceLe === null) throw forme(200, logId);
+  const brutes = brut.ReturnLines;
+  if (brutes !== undefined && brutes !== null && !Array.isArray(brutes)) throw forme(200, logId);
+  const lignes = (brutes ?? []).map((l: unknown): LigneRetourFuturlog => {
+    if (!estObjet(l)) throw forme(200, logId);
+    return {
+      codeProduit: texte(l.ProductCode), quantiteRevenue: entier(l.QuantityReturned), quantiteAbimee: entier(l.QuantityReturnedDamaged),
+      motifCode: texte(typeof l.ReturnReasonCode === 'number' ? String(l.ReturnReasonCode) : l.ReturnReasonCode), motifLibelle: borne(texte(l.ReturnReasonLabel), MOTIF_MAX),
+    };
+  });
+  return {
+    commande: numero, etat: texte(brut.State), codeEtat: entier(brut.StateCode), annonceLe, revenuLe: dateUtc(brut.DateUtc, logId),
+    transporteur: texte(brut.MerchantCarrierLabel) ?? texte(brut.MerchantCarrierCode), numeroSuivi: texte(brut.TrackingNumber), lignes,
+  };
+}
+
+// Corps déjà décodé : { Data, LogId } ou tableau nu ; { Error } levée comme pour les expéditions. Data absente ou nulle : aucun retour.
+export function normaliserRetours(corps: unknown): RetourFuturlog[] {
+  if (Array.isArray(corps)) return corps.map((r) => retour(r, null));
+  if (!estObjet(corps)) throw forme(200);
+  const logId = typeof corps.LogId === 'number' ? corps.LogId : null;
+  leverRefusMetier(corps, logId);
+  if (corps.Data === undefined || corps.Data === null) return [];
+  if (!Array.isArray(corps.Data)) throw forme(200, logId);
+  return corps.Data.map((r) => retour(r, logId));
+}
+
+// Retours rendus par GetReturns pour la date de départ `depuisUtc` (filtre exact de Futurlog non documenté ; relevé de l'écran « Colis revenus », jobs/retours-stocks.ts). Bornes du relevé : un appel lent
+// ne retarde jamais le passage au-delà d'une minute et d'un réessai.
+export async function lireRetours(config: ConfigFuturlog, depuisUtc: Date, bornes: BornesAppel = BORNES_RELEVE): Promise<RetourFuturlog[]> {
+  if (Number.isNaN(depuisUtc.getTime())) throw new ErreurFuturlog(0, 'Futurlog : date de départ invalide', 'date_invalide');
+  const depuis = depuisUtc.toISOString().slice(0, 19);
+  const base = config.baseUrl.replace(/\/+$/, '');
+  const url = `${base}/v2/Order/GetReturns/${encodeURIComponent(config.merchantCode)}/${depuis}`;
+  return normaliserRetours(await lire(config, url, bornes));
 }

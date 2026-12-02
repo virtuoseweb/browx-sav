@@ -40,7 +40,7 @@ Le rôle vient de `roleDe(adresse, autorisee, ADRESSES_ADMIN)` (`store/reglages.
 `lib/role.ts`) et passe à la coquille le menu de ce rôle (`menuDe(role)`) ; `components/navigation.tsx` ne filtre rien. Hypothèse :
 Myriam et Cindy ont le rôle `equipe`. La liste des adresses admin reste à trancher par Simon.
 
-### Équipe : huit entrées, un seul groupe sans intitulé
+### Équipe : dix entrées, un seul groupe sans intitulé
 
 | Entrée | Route | Contient | Remplace |
 |---|---|---|---|
@@ -48,6 +48,8 @@ Myriam et Cindy ont le rôle `equipe`. La liste des adresses admin reste à tran
 | Demandes | `/dossiers`, `/dossiers/[id]` | toutes les conversations, filtrées par état et par sujet | Dossiers, File (pour l'équipe) |
 | À confirmer | `/remboursements` | ce qui attend un clic : actions préparées par le service (annulation, changement d'adresse, renvoi ; H12 b, lot F, D7), puis fiches de feu vert des remboursements ; compteur = remboursements à valider + actions à confirmer (`compteurRemboursements` ; une lecture en échec : « ? » en rouge, précédé du compte connu, jamais « rien ») | « Remboursements » (D7, 2026-11-20) ; lien seul depuis Aujourd'hui |
 | Clientes | `/clients`, `/clients/shopify/[id]`, `/commandes/[numero]` | carnet, fiche, commande | Clients, fiche par empreinte |
+| Colis revenus | `/colis-revenus` (STOCKS-RETOURS-1202) | retours lus à l'entrepôt par le passage (90 jours) : état en mots d'équipe, dates d'annonce et de retour, transporteur, n° de suivi, articles revenus et abîmés, liens vers la commande et la demande ; lecture seule | rien (manque) |
+| Stocks | `/stocks` (STOCKS-RETOURS-1202) | stock de chaque produit à l'entrepôt (disponible, réservé), pastilles « Rupture » et « Bas », lots dépliables, date de la dernière lecture ; produit nommé par son code (aucun nom relié) ; lecture seule | rien (manque) |
 | Mes chiffres | `/business` | période au choix, comparaison dite, cartes par sujet, à regarder ; pages Ventes, Produits, Clientèle, SAV, Relances | Business |
 | E-mails clientes | `/emails` (nouvelle) | préparer un envoi groupé dans Shopify Email | rien (manque) |
 | Ce que le service sait | `/connaissance`, `/connaissance/[id]`, `/connaissance/nouvelle` | les informations dont le service se sert pour répondre (fiches produits, recherches, ajouts de l'équipe), à vérifier, préciser ou écarter ; questions de clientes sans réponse ; compteur des informations À vérifier (lot K5, 2026-11-19, `compteurConnaissance`) ; questions sans réponse sous le tableau, pour que la recherche reste en haut à 390 px | rien (manque) |
@@ -57,7 +59,7 @@ Les routes existantes sont gardées : seuls les libellés, les titres et le cont
 s'ouvre depuis Réglages. Cindy garde l'édition de ses textes (`store/modeles.ts:10`, `modeles/commandes-modeles.ts:15`) : seule
 l'activation reste à l'administration quand le sujet est en réponse automatique.
 
-### Administration : les huit entrées, plus « Espace Simon »
+### Administration : les dix entrées, plus « Espace Simon »
 
 Espace Simon : File `/file`, Exceptions `/exceptions`, Alertes `/alertes`, Passages `/passages`, Canvas `/canvas`, Campagnes SAV `/campagnes`,
 Coûts IA `/couts-ia`, Mise en service `/mise-en-service` (§3.9 bis). Un seul nom pour l'écran des campagnes (`NOM_CAMPAGNES`, `lib/noms-ecrans.ts`) : menu, titre, onglet, fil d'Ariane, lien des dossiers ; « Relances » seul est l'entrée de Mes chiffres (marketing), sans rapport. Ces pages gardent leur vocabulaire technique. Dans les pages de l'équipe, l'administration voit en plus le bloc

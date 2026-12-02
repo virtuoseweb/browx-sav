@@ -1,0 +1,120 @@
+// Pages « Stocks » et « Colis revenus » (STOCKS-RETOURS-1202) par le RENDU RÉEL : les server components rendus par react-dom/server sur une base locale
+// jetable (SAV_TEST_DATABASE_URL, migrée), remplie par les vraies écritures du relevé (store/logistique.ts garderRetours, remplacerStocks). Seuls la base de
+// l'application (lib/base.ts) et `server-only` sont remplacés. Aucun appel réseau (fetch global rejeté). Données fictives ; sans base, ce fichier ne fait rien.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { registerHooks } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import { after, before, describe, it } from 'node:test';
+import { renderToStaticMarkup } from 'react-dom/server';
+import ts from 'typescript';
+import { ouvrir } from '../../store/db.ts';
+import type { Base } from '../../store/db.ts';
+import { garderRetours, remplacerStocks } from '../../store/logistique.ts';
+import { trouverMotsInterdits } from './mots-equipe.ts';
+
+const BRUTE = process.env.SAV_TEST_DATABASE_URL;
+const URL_BASE = BRUTE && /^postgres(ql)?:\/\/[^/]*@(localhost|127\.0\.0\.1)(:\d+)?\//.test(BRUTE) ? BRUTE : undefined;
+let reelle: Base | null = null;
+let appelsReseau = 0;
+(globalThis as unknown as Record<string, unknown>).__logistique = { base: () => { if (reelle === null) throw new Error('base lue'); return reelle; } };
+registerHooks({
+  resolve(specifier, context, suite) {
+    if (specifier === 'server-only') return { url: 'data:text/javascript,export {}', shortCircuit: true };
+    if (specifier === 'next/link') return suite('next/link.js', context);
+    if (specifier.endsWith('/lib/base.ts')) return { url: `data:text/javascript,${encodeURIComponent('export const base = (...a) => globalThis.__logistique.base(...a);')}`, shortCircuit: true };
+    return suite(specifier, context);
+  },
+  load(url, context, suite) {
+    if (url.startsWith('file:') && url.endsWith('.css')) return { format: 'module', source: 'export default {};', shortCircuit: true };
+    if (!url.startsWith('file:') || !url.endsWith('.tsx')) return suite(url, context);
+    const { outputText } = ts.transpileModule(readFileSync(fileURLToPath(url), 'utf8'), {
+      fileName: fileURLToPath(url), compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+    });
+    return { format: 'module', source: outputText, shortCircuit: true };
+  },
+});
+const fetchOrigine = globalThis.fetch;
+globalThis.fetch = (async () => { appelsReseau += 1; throw new Error('réseau interdit'); }) as typeof fetch;
+
+type Page = { default: (p: { searchParams: Promise<Record<string, string>> }) => Promise<unknown> };
+const stocks = (await import(new URL('../app/(app)/stocks/page.tsx', import.meta.url).href)) as Page;
+const retours = (await import(new URL('../app/(app)/colis-revenus/page.tsx', import.meta.url).href)) as Page;
+const rendre = async (p: Page, q: Record<string, string> = {}): Promise<string> => renderToStaticMarkup((await p.default({ searchParams: Promise.resolve(q) })) as never);
+const lignes = (html: string, attr: string): string[] => [...html.matchAll(new RegExp(`${attr}="([^"]*)"`, 'g'))].map((m) => m[1]!);
+const texte = (html: string): string => html.replace(/<[^>]+>/g, ' ').replace(/&#x27;|&amp;/g, (x) => (x === '&amp;' ? '&' : "'")).replace(/\s+/g, ' ');
+
+const MAINTENANT = new Date();
+const jours = (n: number) => new Date(MAINTENANT.getTime() - n * 86_400_000);
+const L = (q: number, a: number) => [{ codeProduit: 'LL0000001', quantiteRevenue: q, quantiteAbimee: a, motifCode: 'R1', motifLibelle: 'Ne convient pas' }];
+
+describe('pages « Stocks » et « Colis revenus » rendues pour de vrai', { skip: URL_BASE ? false : 'SAV_TEST_DATABASE_URL absente ou non locale' }, () => {
+  let base: Base;
+  let demande = 0;
+  before(async () => {
+    base = ouvrir(URL_BASE!);
+    reelle = base;
+    await base.sql`truncate retours_futurlog, stocks_futurlog`;
+    await base.sql`delete from curseurs where cle like 'futurlog:%'`;
+  });
+  after(async () => {
+    globalThis.fetch = fetchOrigine;
+    await base?.fermer();
+  });
+
+  it('jamais lus : chaque page dit que rien n\'a encore été lu, sans tableau', async () => {
+    for (const p of [stocks, retours]) {
+      const html = await rendre(p);
+      assert.match(html, /data-derniere-lecture="jamais"/);
+      assert.match(texte(html), /pas encore lu/);
+      assert.doesNotMatch(html, /<table/);
+    }
+  });
+
+  it('Stocks : tri par disponible, pastilles Rupture et Bas, filtre « Ruptures seulement », recherche, date de lecture, lots dépliables', async () => {
+    const lot = [{ numero: 'L2026-11', quantite: 15, dateLimite: '2027-06-30T00:00:00' }];
+    await remplacerStocks(base.db, [
+      { code: 'LL0000003', codeBarre: '3700000000031', disponible: 40, reserve: 0, lots: lot },
+      { code: 'LL0000001', codeBarre: null, disponible: 0, reserve: 2, lots: [] },
+      { code: 'LL0000002', codeBarre: null, disponible: 3, reserve: 0, lots: [] },
+      { code: 'XX0000009', codeBarre: null, disponible: -1, reserve: 0, lots: [] },
+    ], jours(0.1));
+    const html = await rendre(stocks);
+    assert.deepEqual(lignes(html, 'data-stock'), ['XX0000009', 'LL0000001', 'LL0000002', 'LL0000003']);
+    assert.deepEqual(lignes(html, 'data-pastille'), ['rupture', 'rupture', 'bas']);
+    assert.match(html, /data-ruptures="2"/);
+    assert.match(html, /data-lots="1"/);
+    assert.match(texte(html), /À vendre avant 30\/06\/2027/);
+    assert.match(texte(html), /Lu à l’entrepôt \d{2}\/\d{2}\/\d{4}/);
+    assert.doesNotMatch(html, /data-lecture-ancienne/);
+    assert.deepEqual(lignes(await rendre(stocks, { ruptures: 'oui' }), 'data-stock'), ['XX0000009', 'LL0000001']);
+    assert.deepEqual(lignes(await rendre(stocks, { q: '3700000000031' }), 'data-stock'), ['LL0000003']);
+    assert.deepEqual(lignes(await rendre(stocks, { tri: 'code' }), 'data-stock'), ['LL0000001', 'LL0000002', 'LL0000003', 'XX0000009']);
+    assert.match(await rendre(stocks, { q: 'rien' }), /Aucun produit ne correspond/);
+    assert.deepEqual(trouverMotsInterdits(texte(html)), []);
+  });
+
+  it('Colis revenus : états en mots d\'équipe, tri par date de retour décroissante, lien commande et demande, articles, filtre par état ; lecture ancienne dite', async () => {
+    const [d] = await base.sql`insert into dossiers (commande, etat) values ('#29801', 'AUTO') returning id`;
+    demande = d!.id as number;
+    await garderRetours(base.db, [
+      { commande: '#29801', etat: 'x', codeEtat: 300, annonceLe: jours(20), revenuLe: jours(5), transporteur: 'Colissimo retour', numeroSuivi: '8R000000001', lignes: L(2, 1) },
+      { commande: '#29802', etat: 'x', codeEtat: 200, annonceLe: jours(2), revenuLe: null, transporteur: 'COL_RET', numeroSuivi: null, lignes: L(1, 0) },
+      { commande: '#29803', etat: 'x', codeEtat: 215, annonceLe: jours(10), revenuLe: jours(1), transporteur: null, numeroSuivi: '8R000000003', lignes: [] },
+    ], jours(2));
+    const html = await rendre(retours);
+    assert.deepEqual(lignes(html, 'data-retour'), ['#29803', '#29801', '#29802']);
+    assert.deepEqual(lignes(html, 'data-etat-retour'), ['livre', 'en_stock', 'annonce']);
+    const t = texte(html);
+    for (const m of ['Retour livré à l’entrepôt', 'Remis en stock', 'Retour annoncé', '2 articles, dont 1 abîmé', 'pas encore', 'non précisé']) assert.ok(t.includes(m), m);
+    assert.doesNotMatch(t, /COL_RET/, 'un code de transporteur n\'est jamais montré à l\'équipe');
+    assert.match(html, /href="\/commandes\/29801"/);
+    assert.match(html, new RegExp(`href="/dossiers/${demande}"`));
+    assert.equal([...html.matchAll(/href="\/dossiers\/\d+"/g)].length, 1, 'une seule demande liée');
+    assert.match(html, /data-lecture-ancienne/, 'relevé de plus d\'un jour : dit');
+    assert.deepEqual(lignes(await rendre(retours, { etat: 'en-stock' }), 'data-retour'), ['#29801']);
+    assert.deepEqual(lignes(await rendre(retours, { q: '29802' }), 'data-retour'), ['#29802']);
+    assert.deepEqual(trouverMotsInterdits(t), []);
+    assert.equal(appelsReseau, 0);
+  });
+});

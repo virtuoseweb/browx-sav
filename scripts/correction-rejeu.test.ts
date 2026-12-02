@@ -13,7 +13,7 @@ import { empreinteGabarit } from '../core/redaction.ts';
 import type { Apprentissage, LigneRedaction, SortieJuge } from '../core/redaction.ts';
 import { hacherId } from '../eval/extract.ts';
 import { enregistrerAppel } from '../store/appels-ia.ts';
-import { candidates, creerInformation, ecrireReponseBase } from '../store/connaissance.ts';
+import { candidates, creerInformation, ecrireReponseBase, toutesGeneralesAdmissibles } from '../store/connaissance.ts';
 import {
   derniereExecutionReussie, ficheEquipeConnue, fichesGeneralesConnues, modeleServi, simulationACorriger, tentativeBase, texteServi, verdictsNonVerts,
 } from '../store/correction-rejeu.ts';
@@ -392,8 +392,10 @@ describe('correction du rejeu sur Postgres (vrai stockage)', { skip: URL_BASE ? 
     assert.deepEqual([b.comptes.fils_non_verts, b.comptes.regle_creee, b.comptes.fiches_generales_avant, b.comptes.fiches_generales_apres], [1, 1, 0, 1]);
     const lignes = await base.sql`select origine, etat, produit_id, sensible, cree_par, question from connaissance_entrees`;
     assert.deepEqual(lignes.map((x) => ({ ...x })), [{ origine: 'equipe', etat: 'proposee', produit_id: null, sensible: false, cree_par: 'service', question: REGLE.question }]);
-    const ombre = await candidates(base.db, { mots: [], produitIds: [], jeu: 'confirme', ombre: true });
+    // KB-PERTINENCE-1202 : une fiche générale n'est montrée que si la question partage un mot avec elle.
+    const ombre = await candidates(base.db, { mots: ['facture'], produitIds: [], jeu: 'confirme', ombre: true });
     assert.equal(ombre.filter((e) => e.generale === true).length, 1, 'candidate en ombre (KB-CANDIDATES-1126)');
+    assert.equal((await toutesGeneralesAdmissibles(base.db, { jeu: 'confirme', ombre: true })).length, 1);
     assert.equal((await candidates(base.db, { mots: ['facture'], produitIds: [], jeu: 'confirme' })).length, 0, 'hors ombre : jamais candidate tant qu\'elle n\'est pas vérifiée');
     // Second tour, la fiche existe : l'IA reformulerait-elle à l'identique, le doublon est refusé par la base, rien n'est recréé.
     const g = faux({ [a!]: 'regle' }, [], []);

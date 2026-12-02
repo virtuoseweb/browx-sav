@@ -82,6 +82,9 @@ const EQUIPE: readonly EntreeMenu[] = [
   // REMBOURSEMENTS-ECRAN-ALLEGE (lot C) : entrée à part, avec le nombre à valider ; s'ouvre aussi depuis Aujourd'hui et une demande.
   { href: '/remboursements', libelle: NAVIGATION.remboursements, compteur: 'remboursements' },
   { href: '/clients', libelle: NAVIGATION.clientes, aussi: ['/commandes'] },
+  // STOCKS-RETOURS-1202 : retours et stocks lus à l'entrepôt (relevé du passage), lecture seule, après Clientes et leurs commandes.
+  { href: '/colis-revenus', libelle: NAVIGATION.colisRevenus },
+  { href: '/stocks', libelle: NAVIGATION.stocks },
   { href: '/business', libelle: NAVIGATION.chiffres },
   ...(EMAILS_PRETE ? [{ href: '/emails', libelle: NAVIGATION.emails }] : []),
   // Ce que le service sait (H12 c et d, lot K5, décision 5) : juste avant Réglages, avec le nombre d'informations À vérifier.
