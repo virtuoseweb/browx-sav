@@ -242,6 +242,7 @@ const MOTIFS: Record<string, string> = {
   annulation_trop_tard_retour: 'Annulation trop tardive : retour demandé',
   colis_non_retire_revenu: 'Colis non retiré revenu : réexpédition au choix',
   erreur_enseigne: 'Numéro d’une autre enseigne',
+  article_manquant_sans_numero: 'Article manquant sans numéro : tout demandé en un message',
   produit_en_rupture_lu: 'Produit en rupture de stock (stock lu) : réponse type',
   trente_non_colise_sans_ligne: 'Commande préparée, pas encore remise au transporteur',
   etat_incoherent_futurlog_shopify: 'États logistique et boutique incohérents',

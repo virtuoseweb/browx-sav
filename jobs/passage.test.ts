@@ -1559,6 +1559,7 @@ describe('mode effectif par flux (phase 2) : plafond du passage, mode_<flux> en 
       T160: 'partenariat', T161: 'professionnel', T162: 'code_promo_fidelite', T163: 'code_promo_fidelite', T164: 'partenariat', T165: 'partenariat', // NEGO-1201 (2026-12-01)
       T170: 'facture', // FACTURE-1201 (2026-12-01)
       T180: 'flux_1', T181: 'flux_1', T182: 'flux_1', // MODELES-MANQUANTS-1202 (2026-12-02)
+      T183: 'flux_3', // ARTICLE-MANQUANT-SANS-NUMERO-1202 (2026-12-02)
       T38: 'question_produit', // COLIS-BLOQUE-RUPTURE-1202 (2026-12-02, décision 37)
     });
     // Interrupteur marche/arrêt : un flux coupé (diagnostic.fluxCoupe) est en ombre, quel que soit son mode (ni brouillon ni envoi).

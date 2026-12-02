@@ -1,6 +1,6 @@
 // COLIS-BLOQUE-RUPTURE-1202 (2026-12-02) : gardes des trois levées, par le vrai routeur sur le décor des scénarios r245 à r254.
 // A (décision 27) : immobilité lue chez le transporteur, ligne C (F1 puis T2) en ombre seule, mêmes délais (2 JO en route, 1 JO non enlevé).
-// B : livré non reçu contre une autre lecture, livraison lue chez le transporteur à une date passée : T7 en ombre seule ; Mondial Relay reste à l'équipe.
+// B : livré non reçu contre une autre lecture, livraison lue chez le transporteur à une date passée : T7 en ombre seule, tous transporteurs dont Mondial Relay (décision 48).
 // C (décision 37) : question de disponibilité d'un seul produit, stock lu en rupture : T38 en ombre seule ; formulaire « question produit » inchangé (T15).
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -74,11 +74,22 @@ describe('B : livré non reçu départagé par le suivi lu', () => {
     assert.equal(r.routeAujourdhui, 'exception');
     assert.deepEqual(r.diagnostic.concordance, ['non_reception_departagee', 'livre_non_recu_par_le_suivi']);
   });
-  it('suivi pas « livré », livraison à une date future, ou Mondial Relay : divergence inchangée', () => {
+  it('suivi pas « livré » ou livraison à une date future : divergence inchangée', () => {
     assert.equal(sortie('r249', suivi('en_transit', '2026-11-06')).motif, 'divergence_livre_non_recu');
     assert.equal(sortie('r249', suivi('livre', '2026-11-12', '2026-11-12')).motif, 'divergence_livre_non_recu');
-    assert.equal(cle(sortie('r251')), 'exception/-/divergence_livre_non_recu');
-    assert.equal(sortie('r249', { carrierCode: 'MRE_24R' }).motif, 'divergence_livre_non_recu');
+    
+  });
+  // r251 (Mondial Relay, livré lu par Shopify) : T7 en ombre seule depuis la décision 48 (modifié : exception avant).
+  // LNR-MONDIAL-RELAY-SUIVI (décision 48, 2026-12-02 : « Oui, inclure Mondial Relay ») : l'exclusion est levée ; le chemin ne s'ouvre que sur un fait « livré » à date passée.
+  it('Mondial Relay, livré lu à une date passée, cliente qui n\'a rien reçu : flux 4 (T7) en ombre seule ; sans fait livré ou date future : divergence', () => {
+    assert.equal(cle(sortie('r251')), 'flux_4/T7/livre_non_recu_suivi_lu');
+    const r = sortie('r249', { carrierCode: 'MRE_24R' });
+    assert.equal(cle(r), 'flux_4/T7/livre_non_recu_suivi_lu');
+    assert.equal(r.routeAujourdhui, 'exception');
+    assert.deepEqual(r.diagnostic.concordance, ['non_reception_departagee', 'livre_non_recu_par_le_suivi']);
+    assert.equal(sortie('r249', { carrierCode: 'MRE_24R', ...suivi('en_transit', '2026-11-06') }).motif, 'divergence_livre_non_recu');
+    assert.equal(sortie('r249', { carrierCode: 'MRE_24R', ...suivi('livre', '2026-11-12', '2026-11-12') }).motif, 'divergence_livre_non_recu');
+    assert.equal(sortie('r249', { carrierCode: 'MRE_24R', suiviTransporteur: undefined }).motif, 'divergence_livre_non_recu');
   });
   it('deux colis ou transporteur absent : jamais le T7 du suivi lu, l\'exception d\'avant ; code inconnu : C15 comme avant', () => {
     assert.equal(sortie('r249', { parcels: 2 }).motif, 'etat_en_retard_possible');

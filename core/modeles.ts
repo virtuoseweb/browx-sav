@@ -333,7 +333,7 @@ function rendreMessageInterne(code: CodeMessage, md: string, v: VariablesMessage
   const brut = objetDuModele(md);
   const [corps, objet = null] = remplir(brut === null ? [gabarit] : [gabarit, brut], vars, apercu);
   const pieces = code === 'T7' ? [attestationLivreNonRecu(v.transporteur ?? null, v.colis ?? 0, dossier)]
-    : code === 'T4' ? ATTESTATIONS_T4.map((n) => piece(n, dossier)) : [];
+    : code === 'T4' || code === 'T183' ? ATTESTATIONS_T4.map((n) => piece(n, dossier)) : [];
   return { code, fichier, empreinteModele: empreinteModele(md), objet, corps, pieces, ...aRenseignerDe(apercu, [gabarit, brut ?? '']) };
 }
 // T66 : interlocuteurs selon le ticket de la réclamation (templates/client-delai-reclamation.fr.md, section Variables).
@@ -420,6 +420,7 @@ const VARIABLES_PERMISES_ENVOYABLES: Record<CodeMessage | CodeTicket, readonly s
   T160: ['prenom'], T161: ['prenom'], T162: ['prenom'], T163: ['prenom'], T164: ['prenom'], T165: ['prenom'], // NEGO-1201
   T170: ['prenom', 'numero_commande'], // FACTURE-1201
   T180: ['prenom', 'numero_commande'], T181: ['prenom', 'numero_commande'], T182: ['prenom'], // MODELES-MANQUANTS-1202
+  T183: ['prenom'], // ARTICLE-MANQUANT-SANS-NUMERO-1202
   T38: ['prenom', 'nom_produit'], // COLIS-BLOQUE-RUPTURE-1202 : nom_produit = titre Shopify du fait « stock du produit », jamais du message
   F1: ['order_number', 'tracking_number'],
   F2: ['numero_commande', 'sku', 'quantite', 'produit_et_quantite_commandes', 'produit_et_quantite_recus', 'message_client'],

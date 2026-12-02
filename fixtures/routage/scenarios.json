@@ -5222,7 +5222,7 @@
  },
  {
   "id": "r211",
-  "titre": "Erreur de préparation sans n° : T9 numero_commande",
+  "titre": "Article manquant sans n° : UN message T183 (n°, pièces, attestations), en ombre seule (décision 47, ARTICLE-MANQUANT-SANS-NUMERO-1202)",
   "origine": "numero_absent_question1201",
   "canal": "email",
   "categorie_formulaire": null,
@@ -5241,9 +5241,10 @@
    "numeroPresent": false
   },
   "route_attendue": "modele_brow_x",
-  "modele": "client-demande-precision",
-  "regle": "§4 point 7 (numero_absent), §5.3 T9 (NUMERO-ABSENT-QUESTION-1201)",
-  "motif": "Aucun n° écrit, connu ni non ancré : la question ouverte T9 demande le n°, sans promettre d'action ni de date"
+  "route_attendue_aujourdhui": "exception",
+  "modele": "client-article-manquant-sans-numero",
+  "regle": "§4 n° absent, T183 (décision 47, ARTICLE-MANQUANT-SANS-NUMERO-1202)",
+  "motif": "article_manquant_sans_numero"
  },
  {
   "id": "r212",
@@ -6303,7 +6304,7 @@
  },
  {
   "id": "r251",
-  "titre": "Même divergence, Mondial Relay indiqué livré : reste à l'équipe (décision du 2026-11-10 rappelée), divergence_livre_non_recu",
+  "titre": "Même divergence, Mondial Relay indiqué livré (fait lu à date passée) : flux 4 (T7) en ombre seule, comme les autres transporteurs (décision 48)",
   "origine": "suivi_colis_reclamation1202",
   "canal": "email",
   "categorie_formulaire": null,
@@ -6330,9 +6331,10 @@
     "livreLe": "2026-11-06T09:00:00Z"
    }
   },
-  "route_attendue": "exception",
-  "regle": "§2 étape 5, §4 point 7, C11",
-  "motif": "divergence_livre_non_recu"
+  "route_attendue": "flux_4",
+  "route_attendue_aujourdhui": "exception",
+  "regle": "§3.1 livré non reçu, T7, livraison lue chez le transporteur (SUIVI-COLIS-1202)",
+  "motif": "livre_non_recu_suivi_lu"
  },
  {
   "id": "r252",
@@ -6394,5 +6396,194 @@
   "route_attendue": "exception",
   "regle": "§3.1",
   "motif": "intention_autre_sav_sans_flux"
+ },
+ {
+  "id": "r255",
+  "titre": "Article manquant sans n°, sous-types article_manquant (A) et quantité (B) : T183 en ombre seule (décision 47)",
+  "origine": "article_manquant_sans_numero1202",
+  "canal": "email",
+  "categorie_formulaire": null,
+  "message": "Bonjour, il manque un article dans le colis que j'ai reçu. Merci",
+  "donnees": {
+   "commandeTrouvee": false,
+   "identiteConfirmee": false,
+   "emailIdentique": false,
+   "stateCode": 90,
+   "parcels": 1,
+   "carrierCode": "CPR_72A",
+   "ticketOuvert": false,
+   "retourExistant": false,
+   "remboursement": false,
+   "autresCommandes": [],
+   "numeroPresent": false
+  },
+  "route_attendue": "modele_brow_x",
+  "route_attendue_aujourdhui": "exception",
+  "modele": "client-article-manquant-sans-numero",
+  "regle": "§4 n° absent, T183 (décision 47, ARTICLE-MANQUANT-SANS-NUMERO-1202)",
+  "motif": "article_manquant_sans_numero"
+ },
+ {
+  "id": "r256",
+  "titre": "Article manquant avec n° écrit : T4 inchangé, jamais T183 (décision 47)",
+  "origine": "article_manquant_sans_numero1202",
+  "canal": "email",
+  "categorie_formulaire": null,
+  "message": "Bonjour, il manque un produit dans le colis de ma commande #20091. Merci",
+  "donnees": {
+   "commandeTrouvee": true,
+   "identiteConfirmee": true,
+   "emailIdentique": true,
+   "stateCode": 90,
+   "parcels": 1,
+   "carrierCode": "CPR_72A",
+   "ticketOuvert": false,
+   "retourExistant": false,
+   "remboursement": false,
+   "autresCommandes": [],
+   "parcelLinesDifferentOrderLines": true,
+   "commandeComplete": true
+  },
+  "route_attendue": "flux_3",
+  "modele": "client-erreur-produit-justificatifs",
+  "regle": "§3.1 erreur de préparation 90, T4",
+  "motif": "Le n° est écrit : la route d'avant (T4, route du jour ouverte), aucun T183"
+ },
+ {
+  "id": "r257",
+  "titre": "Article manquant sans n°, A et B en désaccord (B lit un livré non reçu) : l'équipe, jamais T183 ni T9 (décision 47)",
+  "origine": "article_manquant_sans_numero1202",
+  "canal": "email",
+  "categorie_formulaire": null,
+  "message": "Bonjour, il manque un produit dans le colis que j'ai reçu. Pouvez-vous regarder svp ? Merci",
+  "donnees": {
+   "commandeTrouvee": false,
+   "identiteConfirmee": false,
+   "emailIdentique": false,
+   "stateCode": 90,
+   "parcels": 1,
+   "carrierCode": "CPR_72A",
+   "ticketOuvert": false,
+   "retourExistant": false,
+   "remboursement": false,
+   "autresCommandes": [],
+   "numeroPresent": false
+  },
+  "route_attendue": "exception",
+  "regle": "§2 étape 5, §4 point 7, C11",
+  "motif": "A lit une erreur de préparation, B un livré non reçu : divergence_livre_non_recu, jamais T183 ni T9"
+ },
+ {
+  "id": "r258",
+  "titre": "Mondial Relay, Futurlog en transit (40), aucun suivi lu chez le transporteur : T11 par l'état Futurlog et le lien de Futurlog (décision 49)",
+  "origine": "suivi_tous_transporteurs1202",
+  "canal": "email",
+  "categorie_formulaire": null,
+  "message": "Bonjour, pouvez-vous me dire où en est ma commande #20258 ? Merci",
+  "donnees": {
+   "commandeTrouvee": true,
+   "identiteConfirmee": true,
+   "emailIdentique": true,
+   "parcels": 1,
+   "ticketOuvert": false,
+   "retourExistant": false,
+   "remboursement": false,
+   "autresCommandes": [],
+   "stateCode": 40,
+   "carrierCode": "MRE_24R",
+   "immobileJoursOuvres": 1,
+   "lienSuivi": {
+    "numeroSuivi": "20258001",
+    "url": "https://www.mondialrelay.com/suivi-de-colis?numeroExpedition=20258001"
+   }
+  },
+  "route_attendue": "modele_brow_x",
+  "modele": "client-colis-en-acheminement",
+  "regle": "§3.1 B, T11 (2026-11-15)",
+  "motif": "colis_en_acheminement"
+ },
+ {
+  "id": "r259",
+  "titre": "Chronopost, Futurlog à 90, aucun suivi lu, lien de Futurlog conforme : T150 (indiqué livré, lien pour vérifier) en ombre seule (décision 49)",
+  "origine": "suivi_tous_transporteurs1202",
+  "canal": "email",
+  "categorie_formulaire": null,
+  "message": "Bonjour, pouvez-vous me dire où en est ma commande #20259 ? Merci",
+  "donnees": {
+   "commandeTrouvee": true,
+   "identiteConfirmee": true,
+   "emailIdentique": true,
+   "parcels": 1,
+   "ticketOuvert": false,
+   "retourExistant": false,
+   "remboursement": false,
+   "autresCommandes": [],
+   "stateCode": 90,
+   "carrierCode": "CHR_STD",
+   "lienSuivi": {
+    "numeroSuivi": "XY259000001FR",
+    "url": "https://www.chronopost.fr/tracking-no-cms/suivi-page?listeNumerosLT=XY259000001FR"
+   }
+  },
+  "route_attendue": "modele_brow_x",
+  "route_attendue_aujourdhui": "exception",
+  "modele": "client-colis-indique-livre",
+  "regle": "§3.1 suivi 90, T150 (SUIVI-LIVRE-1126)",
+  "motif": "colis_indique_livre"
+ },
+ {
+  "id": "r260",
+  "titre": "Chronopost, Futurlog à 90, aucun suivi lu et aucun lien de suivi de Futurlog : l'équipe, suivi_90_ambigu (inchangé, reste à faire)",
+  "origine": "suivi_tous_transporteurs1202",
+  "canal": "email",
+  "categorie_formulaire": null,
+  "message": "Bonjour, pouvez-vous me dire où en est ma commande #20260 ? Merci",
+  "donnees": {
+   "commandeTrouvee": true,
+   "identiteConfirmee": true,
+   "emailIdentique": true,
+   "parcels": 1,
+   "ticketOuvert": false,
+   "retourExistant": false,
+   "remboursement": false,
+   "autresCommandes": [],
+   "stateCode": 90,
+   "carrierCode": "CHR_STD",
+   "lienSuivi": {
+    "numeroSuivi": "XY260000001FR",
+    "url": null
+   }
+  },
+  "route_attendue": "exception",
+  "regle": "§3.1 suivi 90",
+  "motif": "suivi_90_ambigu"
+ },
+ {
+  "id": "r261",
+  "titre": "Mondial Relay, état Futurlog non relu, aucun suivi lu : l'équipe, etat_non_relu (inchangé)",
+  "origine": "suivi_tous_transporteurs1202",
+  "canal": "email",
+  "categorie_formulaire": null,
+  "message": "Bonjour, pouvez-vous me dire où en est ma commande #20261 ? Merci",
+  "donnees": {
+   "commandeTrouvee": true,
+   "identiteConfirmee": true,
+   "emailIdentique": true,
+   "parcels": 1,
+   "ticketOuvert": false,
+   "retourExistant": false,
+   "remboursement": false,
+   "autresCommandes": [],
+   "stateCode": 90,
+   "carrierCode": "MRE_24R",
+   "relectureAbsente": true,
+   "lienSuivi": {
+    "numeroSuivi": "12345678",
+    "url": "https://www.mondialrelay.com/suivi-de-colis?numeroExpedition=12345678"
+   }
+  },
+  "route_attendue": "exception",
+  "regle": "R14 a",
+  "motif": "etat_non_relu"
  }
 ]

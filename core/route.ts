@@ -762,10 +762,10 @@ function routerSansInterrupteur(e: Entree): Sortie {
   let nonRetireEstLaDemande = false; // MODELES-MANQUANTS-1202 (point 2) : posé à la garde des signaux, relu à la branche de T181
   // SUIVI-COLIS-1202, suite : divergence livré non reçu départagée par la livraison lue chez le transporteur (posé au départage, relu par le flux 4).
   let livreNonRecuParSuivi = false;
-  // Livraison lue chez le transporteur, date passée (dateLivraisonCitable). Mondial Relay en livré non reçu reste à l'équipe sur ce chemin (décision du
-  // 2026-11-10, rappelée par le brief du lot ; aucun suivi Mondial Relay n'est lu aujourd'hui, décision 46) : garde explicite.
+  // Livraison lue chez le transporteur, date passée (dateLivraisonCitable). Mondial Relay y est inclus (décision 48 de Simon du 2026-12-02 : « Oui, inclure
+  // Mondial Relay ») ; aucun suivi Mondial Relay n'étant lu aujourd'hui (décision 46), le chemin ne s'ouvre que si un fait « livré » à date passée existe réellement.
   const livraisonLueCitable = (c: CommandeLue): boolean =>
-    c.suiviTransporteur?.etape === 'livre' && dateLivraisonCitable(c.suiviTransporteur, maintenant) !== null && !/^MRE/i.test(c.carrierCode ?? '');
+    c.suiviTransporteur?.etape === 'livre' && dateLivraisonCitable(c.suiviTransporteur, maintenant) !== null;
   // Vocabulaire fermé (revue adverse, 2026-11-17) : prénom Shopify et nom d'affichage de l'expéditeur, admis hors liste.
   const nomsAdmis = (): (string | null)[] => [e.expediteur.nomAffichage, ...Object.values(e.commandes).map((c) => c.prenom)];
   const pieceEnLigne = e.imagesEnLigneKo.some((ko) => ko > PIECE_MIN_KO);
@@ -1595,7 +1595,7 @@ function routerSansInterrupteur(e: Entree): Sortie {
       const livreeFuturlog = cmdFaits.etat === 90 && cmdFaits.etatsColis.every((c) => c === 90);
       // SUIVI-COLIS-1202, suite (décision 27 : `divergence_livre_non_recu` n'est plus une raison de rendre la main quand l'état se lit) : départage lexical
       // (A ≠ B, une lecture livre_non_recu, non-réception écrite), commande lue mais pas encore livrée chez Futurlog, livraison lue chez le transporteur à
-      // une date passée (livraisonLueCitable : jamais Mondial Relay) : la commande vaut livrée, le dossier suit le flux 4 (T7 et ses gardes, table plus bas),
+      // une date passée (livraisonLueCitable, Mondial Relay compris : décision 48) : la commande vaut livrée, le dossier suit le flux 4 (T7 et ses gardes, table plus bas),
       // en ombre seule (cheminEnOmbre). Toute autre naissance de la divergence reste à l'équipe.
       const livreeParSuivi = exigeLivreSiLue && !livreeFuturlog && livraisonLueCitable(cmdFaits);
       const livree = livreeFuturlog || livreeParSuivi;
@@ -2359,8 +2359,8 @@ function routerSansInterrupteur(e: Entree): Sortie {
         });
       }
       // SUIVI-COLIS-1202, suite : divergence départagée par la livraison lue chez le transporteur (Futurlog en retard, 40, 55 ou 60) : T7 comme à 90, un seul
-      // colis (le fait lu est celui d'un colis), code transporteur présent (un code inconnu est déjà écarté, C15) ; Mondial Relay écarté au départage
-      // (livraisonLueCitable) ; ombre seule (cheminEnOmbre). Sinon l'exception d'avant.
+      // colis (le fait lu est celui d'un colis), code transporteur présent (un code inconnu est déjà écarté, C15) ; Mondial Relay compris au départage
+      // (livraisonLueCitable, décision 48) ; ombre seule (cheminEnOmbre). Sinon l'exception d'avant.
       if (livreNonRecuParSuivi && [40, 55, 60].includes(etat) && cmd.etatsColis.length === 1 && cmd.carrierCode !== null)
         return avecEnvoi({ route: 'flux_4', codeMessage: 'T7', motif: 'livre_non_recu_suivi_lu', regle: '§3.1 livré non reçu, T7, livraison lue chez le transporteur (SUIVI-COLIS-1202)' });
       if ([40, 55, 60].includes(etat)) return exception('etat_en_retard_possible', '§3.1 livré non reçu 40/55/60');
@@ -2592,6 +2592,12 @@ function routerSansInterrupteur(e: Entree): Sortie {
       }
       return exception('veto_t9_vocabulaire', '§5.3 T9');
     }
+    // ARTICLE-MANQUANT-SANS-NUMERO-1202 (décision 47 de Simon du 2026-12-02 : « Oui, un message ») : un article manquant lu par A et B (articleManquantAB) sans aucun n°
+    // reçoit UN message (T183 : le n°, les pièces et les deux attestations) au lieu de T9 `numero_commande` puis T4. « Aucun n° » est tenu plus haut, pour tout manque
+    // `numero_commande` : n° écrit (precision_numero_deja_donne), connu en base (R4), non ancré (R5) ; aucune commande n'est retenue par l'adresse e-mail (arbitrage 9).
+    // Toutes les gardes de T9 ont joué (santé, argent, urgence, expéditeur, vocabulaire fermé, premier message). Ombre seule : route du jour l'exception (MODELES_OMBRE_SEULE).
+    if (parNumero && intention === 'erreur_preparation' && articleManquantAB)
+      return avecEnvoi({ route: 'modele_brow_x', codeMessage: 'T183', motif: 'article_manquant_sans_numero', regle: '§4 n° absent, T183 (décision 47, ARTICLE-MANQUANT-SANS-NUMERO-1202)' });
     const cmdT9 = numeroRetenu === null ? undefined : e.commandes[numeroRetenu];
     return avecEnvoi({
       route: 'modele_brow_x',

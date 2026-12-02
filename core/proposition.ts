@@ -78,6 +78,7 @@ export const ROLES_MODELES: Record<CodeMessage, string> = {
   T180: 'annulation trop tardive : retour du colis demandé, remboursement à réception',
   T181: 'colis non retiré revenu : réexpédition en point relais ou à domicile au choix de la cliente',
   T182: 'numéro d\'une autre enseigne : aucune commande chez Brow.X, expéditeur de la confirmation à vérifier',
+  T183: 'article manquant sans numéro de commande : le numéro, les photos et les deux attestations demandés dans un seul message',
   T38: 'produit en rupture de stock lue (stock Futurlog du produit nommé) : alerte de retour en stock sur la fiche du produit, aucune date',
 };
 

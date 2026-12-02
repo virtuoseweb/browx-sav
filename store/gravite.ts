@@ -74,6 +74,8 @@ export const ISSUE_DU_CODE: Readonly<Record<CodeMessage, Issue>> = {
   T180: { classe: 'information', theme: 'sans_objet', processus: ['annulation', 'retour_retractation', 'remboursement'] },
   T181: { classe: 'question', theme: 'sans_objet', processus: ['point_relais', 'renvoi_remplacement', 'demande_precision'] },
   T182: { classe: 'information', theme: 'sans_objet', processus: ['redirection', 'demande_precision', 'autre'] },
+  // ARTICLE-MANQUANT-SANS-NUMERO-1202 (2026-12-02) : jamais émis avant ce lot, ombre seule : VERSION_GRAVITE inchangée.
+  T183: { classe: 'question', theme: 'sans_objet', processus: ['justificatifs_produit', 'demande_precision'] },
   // COLIS-BLOQUE-RUPTURE-1202 (2026-12-02) : jamais émis par le routeur avant ce lot, ombre seule : VERSION_GRAVITE inchangée.
   T38: { classe: 'information', theme: 'sans_objet', processus: ['information_produit', 'autre'] },
 };

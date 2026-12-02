@@ -154,7 +154,7 @@ export const TYPES_SANS_ATTENDU: Readonly<Record<string, string>> = { T66: 'Réc
   // FACTURE-1201 (2026-12-01) : n° de TVA ajouté à la commande.
   T170: 'Facture : n° de TVA ajouté à la commande',
   // MODELES-MANQUANTS-1202 (2026-12-02) : même cas que T150.
-  T180: 'Annulation trop tardive : retour demandé, remboursement à réception', T181: 'Colis non retiré revenu : réexpédition au choix', T182: 'Numéro d’une autre enseigne',
+  T180: 'Annulation trop tardive : retour demandé, remboursement à réception', T181: 'Colis non retiré revenu : réexpédition au choix', T182: 'Numéro d’une autre enseigne', T183: 'Article manquant sans numéro : numéro, pièces et attestations',
   // COLIS-BLOQUE-RUPTURE-1202 (2026-12-02) : même cas que T150.
   T38: 'Produit en rupture de stock',
 };
@@ -251,6 +251,7 @@ export const MOTIFS_REPONSE: Record<string, string> = {
   annulation_trop_tard_retour: 'Annulation demandée trop tard : la réponse type annonce la demande de retour et le remboursement à réception.',
   colis_non_retire_revenu: 'Colis non retiré, revenu à l’entrepôt : la réponse type propose la réexpédition et demande le mode choisi.',
   erreur_enseigne: 'Le numéro donné n’est pas une commande Brow.X : la réponse type parle d’une autre enseigne.',
+  article_manquant_sans_numero: 'Un article manque et aucun numéro de commande n’est connu : un seul message demande le numéro, les photos et les deux attestations.',
   // COLIS-BLOQUE-RUPTURE-1202 (2026-12-02) : stock lu, ombre seule.
   produit_en_rupture_lu: 'Le produit demandé est en rupture de stock d’après le stock lu : la réponse type propose l’alerte de retour en stock sur sa fiche.',
   colis_immobile_reclamation: 'Le colis ne bouge plus depuis plusieurs jours : réclamation chez Futurlog, puis réponse à la cliente.',

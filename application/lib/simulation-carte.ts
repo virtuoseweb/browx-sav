@@ -124,7 +124,7 @@ function rendre(code: string, md: string | null, c: CarteLue): { texte: TexteRen
   if (md === null) return { texte: null, illisible: true, titreTexte };
   const g = /^F\d$/.test(code) ? gabaritTicket(code, md) : gabaritMessage(code, md, c);
   if (g === null) return { texte: null, illisible: true, titreTexte };
-  const pieces = code === 'T4' ? [CARTE.piece('attestation de non-détention des produits'), CARTE.piece('attestation de non-conformité de la commande')] : code === 'T7' ? [CARTE.pieceSelonTransporteur] : [];
+  const pieces = code === 'T4' || code === 'T183' ? [CARTE.piece('attestation de non-détention des produits'), CARTE.piece('attestation de non-conformité de la commande')] : code === 'T7' ? [CARTE.pieceSelonTransporteur] : [];
   return { texte: { objet: g.objet === null ? null : segmentsRendus(g.objet, c), corps: segmentsRendus(g.corps, c), pieces }, illisible: false, titreTexte };
 }
 

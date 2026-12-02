@@ -752,6 +752,14 @@ export const MODELES_CATALOGUE: readonly ModeleCatalogue[] = [
     conditionsDeFait: ["Une référence de commande d’une autre forme qu’un n° Brow.X, écrite après une ancre de commande ; aucun n° Brow.X lu ni connu en base", "Historique Shopify de l’expéditrice lu et vide ; premier message ; expéditeur authentifié, sans Reply-To différent", "Aucun mot « brow », aucun signalement ni urgence ; aucune donnée de commande révélée"],
     statut: "actif_ombre", manques: [], feuVertEquipe: false, etapeApres: "close", attenteDe: "aucune",
   },
+  // --- ARTICLE-MANQUANT-SANS-NUMERO-1202 (2026-12-02, décision 47 de Simon) : T183, code du routeur, ombre seule (MODELES_OMBRE_SEULE). ---
+  {
+    code: "T183", nomRegistre: "ARTICLE_MANQUANT_SANS_NUMERO", nom: "Article manquant sans numéro : numéro, pièces et attestations", famille: "reclamation", role: "question", fichier: "client-article-manquant-sans-numero.fr.md",
+    variables: ["prenom"],
+    valeurs: [],
+    conditionsDeFait: ["A et B lisent erreur de préparation avec un sous-type d’article manquant ; aucun n° de commande écrit, connu en base ni non ancré (aucune commande retenue par l’adresse e-mail)", "Mêmes gardes que la demande de précision T9 : premier message, expéditeur authentifié sans Reply-To différent, ni santé, ni argent, ni urgence, vocabulaire fermé", "Remplace T9 `numero_commande` puis T4 : un seul message qui demande le n°, les photos et les deux attestations"],
+    statut: "actif_ombre", manques: [], feuVertEquipe: false, etapeApres: "attente_numero", attenteDe: "cliente",
+  },
 ];
 
 // Codes nouveaux (hors routeur) : T14, F6, F7, F9 (F9-TICKET-RETOUR-1202), T23 à T85 sauf T66. T18 à T22 et T66 (lot conversation L2, D-C4) sont des codes du routeur

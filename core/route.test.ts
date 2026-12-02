@@ -426,10 +426,10 @@ export const ECARTS_CONNUS_BASE: { id: string; raison: string; section: string }
 export const ECARTS_CONNUS = ECARTS_CONNUS_BASE;
 const idsEcarts = new Set(ECARTS_CONNUS.map((x) => x.id));
 
-describe('routeur : 254 scénarios, chemin réel (fixtures -> entrée typée -> router)', () => {
+describe('routeur : 261 scénarios, chemin réel (fixtures -> entrée typée -> router)', () => {
   it('chaque scénario a une annotation A/B et inversement', () => {
-    assert.equal(scenarios.length, 254); // r245 à r254 : COLIS-BLOQUE-RUPTURE-1202 (immobilité lue chez le transporteur, livré non reçu départagé par le suivi lu, rupture de stock lue) ; r241 à r244 : MODELES-MANQUANTS-1202 (décision 32, plainte de livraison avec montants, suivi d'abord ; T180 à T182, décisions 28 à 30) ; r224 à r231 : PRO-PARTENARIAT-1202 (décision 38 : professionnels, débutante, distribution, partenariat porteur) ; r223 : LIVRAISON-MONTANT-1201 (montants de la commande et de la livraison choisie, aucun paiement contesté) ; r211 à r222 : NUMERO-ABSENT-QUESTION-1201 (n° demandé pour une erreur de préparation ou un défaut) ; r207 à r210 : FACTURE-1201 (n° de TVA, T170) ; r204 à r206 : REMB-AUTO-1201 (annulez et remboursez) et FUSION-PASSAGES-1201 (garde du message entier), 2026-12-01 ; r188 et r189 : passages ;  r199 à r203 : SANTE-1201 (2026-12-01, santé par les fiches validées, route du jour inchangée) ; r185 et r186 : 2026-12-01 (signal colis sans contenu, T4) ; r187 à r189 : 2026-12-01 soir (menace levée, fusion, paire nommée par le classifieur) ; r190 à r198 : NEGO-1201 (2026-12-01, négociation commerciale)
-    assert.equal(annotations.length, 254);
+    assert.equal(scenarios.length, 261); // r258 à r261 : DECISION-49 (suivi de colis, tous transporteurs, sans fait de suivi lu) ; r251 modifié (décision 48, Mondial Relay) ; r255 à r257 : ARTICLE-MANQUANT-SANS-NUMERO-1202 (décision 47, article manquant sans n° : T183 ; r211 modifié : T9 devenu T183) ; r245 à r254 : COLIS-BLOQUE-RUPTURE-1202 (immobilité lue chez le transporteur, livré non reçu départagé par le suivi lu, rupture de stock lue) ; r241 à r244 : MODELES-MANQUANTS-1202 (décision 32, plainte de livraison avec montants, suivi d'abord ; T180 à T182, décisions 28 à 30) ; r224 à r231 : PRO-PARTENARIAT-1202 (décision 38 : professionnels, débutante, distribution, partenariat porteur) ; r223 : LIVRAISON-MONTANT-1201 (montants de la commande et de la livraison choisie, aucun paiement contesté) ; r211 à r222 : NUMERO-ABSENT-QUESTION-1201 (n° demandé pour une erreur de préparation ou un défaut) ; r207 à r210 : FACTURE-1201 (n° de TVA, T170) ; r204 à r206 : REMB-AUTO-1201 (annulez et remboursez) et FUSION-PASSAGES-1201 (garde du message entier), 2026-12-01 ; r188 et r189 : passages ;  r199 à r203 : SANTE-1201 (2026-12-01, santé par les fiches validées, route du jour inchangée) ; r185 et r186 : 2026-12-01 (signal colis sans contenu, T4) ; r187 à r189 : 2026-12-01 soir (menace levée, fusion, paire nommée par le classifieur) ; r190 à r198 : NEGO-1201 (2026-12-01, négociation commerciale)
+    assert.equal(annotations.length, 261);
     assert.deepEqual(scenarios.map((s) => s.id), annotations.map((a) => a.id));
   });
 
@@ -490,13 +490,13 @@ describe('« annulez et remboursez-moi » : geste d\'annulation avant colisage s
   });
 });
 
-describe('routeur : invariants sur les 254 scénarios', () => {
+describe('routeur : invariants sur les 261 scénarios', () => {
   const sorties = scenarios.map((sc) => {
     const { entree } = construireEntree(sc, annotationParId.get(sc.id)!);
     return { sc, entree, sortie: router(entree) };
   });
 
-  it('pièce jointe non demandée sur les 254 scénarios : motif final unique, sous-raison dans la liste fermée du graphe, sorties d\'avant inchangées', () => {
+  it('pièce jointe non demandée sur les 261 scénarios : motif final unique, sous-raison dans la liste fermée du graphe, sorties d\'avant inchangées', () => {
     const apresPiece = new Set(GRAPHE.slice(GRAPHE.findIndex((e) => e.id === 'piece_jointe') + 1).flatMap((e) => e.noeuds.flatMap((n) => n.sorties.map((x) => x.motif))));
     let lues = 0;
     let rattachees = 0;
@@ -1706,8 +1706,15 @@ describe('point 9 : T9 dès que le service n\'est pas sûr (§4 point 7)', () =>
   });
   // NUMERO-ABSENT-QUESTION-1201 (2026-12-01, par délégation) : erreur de préparation et défaut sans aucun n° demandent le n° (T9 numero_commande), sous les gardes de T9.
   for (const [id, intention] of [['r211', 'erreur_preparation'], ['r212', 'produit_defectueux']] as const) {
-    it(`${intention} sans n° : T9 numero_commande (plus numero_absent), route du jour égale`, () => {
+    it(`${intention} sans n° : ${intention === 'erreur_preparation' ? 'article manquant : UN message T183 (décision 47, ombre seule)' : 'T9 numero_commande (plus numero_absent), route du jour égale'}`, () => {
       const s = router(entreeConnue(id));
+      if (intention === 'erreur_preparation') {
+        // ARTICLE-MANQUANT-SANS-NUMERO-1202 : r211 est un article manquant lu par A et B (produit_manquant) : T183 à la place de T9, route du jour l'exception.
+        assert.deepEqual([s.route, s.routeAujourdhui, s.codeMessage, s.motif, s.variante], ['modele_brow_x', 'exception', 'T183', 'article_manquant_sans_numero', null]);
+        assert.equal(s.modele, 'client-article-manquant-sans-numero');
+        assert.equal(s.diagnostic.etape, 't9');
+        return;
+      }
       t9(s, 'numero_commande');
       assert.equal(s.motif, 't9_precision');
       assert.equal(s.regle, '§4 point 7 (numero_absent), §5.3 T9');
@@ -1769,9 +1776,19 @@ describe('point 9 : T9 dès que le service n\'est pas sûr (§4 point 7)', () =>
     const s = avec('r212', (e) => { for (const k of ['A', 'B'] as const) e[k] = { ...e[k]!, precisionRequise: { manque: 'produit_concerne' } }; });
     assert.deepEqual([s.route, s.motif, s.codeMessage], ['exception', 'veto_t9_signal', null]);
   });
-  it('A et B déclarent numero_commande sur une erreur de préparation : T9 numero_commande, comme le doute numero_absent', () => {
+  it('A et B déclarent numero_commande sur une erreur de préparation qui n\'est pas un article manquant (sous-type absent) : T9 numero_commande, comme le doute numero_absent', () => {
+    // ARTICLE-MANQUANT-SANS-NUMERO-1202 : r211 (article manquant) rend désormais T183 ; sans sous-type d'article manquant chez A et B, T9 puis T4 comme avant.
+    // Message d'un autre produit reçu : T9 puis T4, la décision 47 ne vise que l'article manquant (un « il manque » sans sous-type d'article manquant garde son signal d'avant, signal_colis_recu_sans_contenu).
+    assert.equal(avec('r211', (e) => { for (const k of ['A', 'B'] as const) e[k] = { ...e[k]!, sousType: null }; }).motif, 'signal_colis_recu_sans_contenu');
+    const autre = avec('r211', (e) => {
+      texte(e, 'Bonjour, erreur sur le produit reçu. Merci');
+      for (const k of ['A', 'B'] as const) e[k] = { ...e[k]!, sousType: null, passages: ['erreur sur le produit reçu'] };
+    });
+    t9(autre, 'numero_commande');
+  });
+  it('A et B déclarent numero_commande sur un article manquant : T183 comme le doute numero_absent (décision 47)', () => {
     const s = avec('r211', (e) => { for (const k of ['A', 'B'] as const) e[k] = { ...e[k]!, precisionRequise: { manque: 'numero_commande' } }; });
-    t9(s, 'numero_commande');
+    assert.deepEqual([s.codeMessage, s.motif, s.routeAujourdhui], ['T183', 'article_manquant_sans_numero', 'exception']);
   });
   it('autre intention sans flux (autre_sav sans n°) : numero_absent est gardé pour les intentions non joignables', () => {
     const s = avec('r211', (e) => { for (const k of ['A', 'B'] as const) e[k] = { ...e[k]!, intention: 'livre_non_recu' }; });
@@ -2809,7 +2826,7 @@ describe('revue : veto « article hors commande » (R8) et OrderLines non lues',
     });
     assert.equal(s.codeMessage, 'T3');
   });
-  it('le décor des scénarios porte des lignes quand un article est cité (le veto est exercé par les 254 scénarios)', () => {
+  it('le décor des scénarios porte des lignes quand un article est cité (le veto est exercé par les 261 scénarios)', () => {
     const cites = scenarios.filter((sc) => (annotationParId.get(sc.id)!.A.articles_cites as string[]).length > 0);
     assert.ok(cites.length >= 20);
     const sansLignes = cites.filter((sc) => Object.values(construireEntree(sc, annotationParId.get(sc.id)!).entree.commandes).some((c) => c.lignes === null));

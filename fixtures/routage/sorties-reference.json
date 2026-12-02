@@ -30339,15 +30339,15 @@
    },
    "sortie": {
     "route": "modele_brow_x",
-    "routeAujourdhui": "modele_brow_x",
-    "modele": "client-demande-precision",
-    "codeMessage": "T9",
+    "routeAujourdhui": "exception",
+    "modele": "client-article-manquant-sans-numero",
+    "codeMessage": "T183",
     "actions": [],
     "urgente": false,
-    "motif": "t9_precision",
-    "regle": "§4 point 7 (numero_absent), §5.3 T9",
+    "motif": "article_manquant_sans_numero",
+    "regle": "§4 n° absent, T183 (décision 47, ARTICLE-MANQUANT-SANS-NUMERO-1202)",
     "prenom": null,
-    "variante": "numero_commande",
+    "variante": null,
     "envoiAuPlusTot": "2026-11-10T10:00:00.000Z",
     "diagnostic": {
      "etape": "t9",
@@ -35978,19 +35978,19 @@
     "corroboration": false
    },
    "sortie": {
-    "route": "exception",
+    "route": "flux_4",
     "routeAujourdhui": "exception",
-    "modele": null,
-    "codeMessage": null,
+    "modele": "client-livre-non-recu-verifications",
+    "codeMessage": "T7",
     "actions": [],
     "urgente": false,
-    "motif": "divergence_livre_non_recu",
-    "regle": "§2 étape 5, §4 point 7, C11",
+    "motif": "livre_non_recu_suivi_lu",
+    "regle": "§3.1 livré non reçu, T7, livraison lue chez le transporteur (SUIVI-COLIS-1202)",
     "prenom": null,
     "variante": null,
-    "envoiAuPlusTot": null,
+    "envoiAuPlusTot": "2026-11-10T10:00:00.000Z",
     "diagnostic": {
-     "etape": "numero",
+     "etape": "table",
      "sansClassifieur": false,
      "numerosStricts": [
       "20151"
@@ -36002,9 +36002,10 @@
       "demande"
      ],
      "signaux": [],
-     "identiteConfirmee": null,
+     "identiteConfirmee": true,
      "concordance": [
-      "non_reception_departagee"
+      "non_reception_departagee",
+      "livre_non_recu_par_le_suivi"
      ]
     }
    }

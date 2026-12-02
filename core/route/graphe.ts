@@ -355,6 +355,8 @@ export const GRAPHE: readonly Etape[] = [
         ],
         branche: 't9',
       },
+      // ARTICLE-MANQUANT-SANS-NUMERO-1202 (décision 47, 2026-12-02) : article manquant lu par A et B sans aucun n° : T183 à la place de T9 puis T4 (ombre seule).
+      { id: 't9-article-manquant-sans-numero', condition: 'Article manquant sans aucun n° : un seul message T183 (ombre seule)', sorties: [envoi('modele_brow_x', 'T183', 'article_manquant_sans_numero', '§4 n° absent, T183 (décision 47, ARTICLE-MANQUANT-SANS-NUMERO-1202)')], branche: 'erreur_preparation' },
     ],
   },
   {

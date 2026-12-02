@@ -77,6 +77,9 @@ export type CodeMessage =
   // T189. T180 annulation trop tardive (retour demandé, remboursement à réception, décision 28), T181 colis non retiré revenu (réexpédition au choix, décision 29),
   // T182 numéro d'une autre enseigne (décision 30).
   | 'T180' | 'T181' | 'T182'
+  // ARTICLE-MANQUANT-SANS-NUMERO-1202 (2026-12-02, décision 47 de Simon : « Oui, un message ») : article manquant sans aucun n° de commande, UN message qui demande
+  // le n°, les pièces et les deux attestations, à la place de T9 `numero_commande` puis T4 ; ombre seule (MODELES_OMBRE_SEULE), route du jour l'exception.
+  | 'T183'
   // COLIS-BLOQUE-RUPTURE-1202 (2026-12-02, décision 37 de Simon) : produit en rupture de stock lue (fait « stock du produit », Contexte.stockProduit), texte
   // de l'équipe ; ombre seule (MODELES_OMBRE_SEULE). Code du registre H9 (core/catalogue-modeles.ts), sorti de CODES_NOUVEAUX : émis par le routeur seul.
   | 'T38';
@@ -98,7 +101,7 @@ export const CODES_NEGOCIATION_REPONDUS: readonly string[] = ['T160', 'T161', 'T
 // Ombre seule (SUIVI-LIVRE-1126, 2026-11-26) : route du jour toujours l'exception, quel que soit un réglage (core/route.ts avecEnvoi). Pas un brouillon :
 // la clé `brouillons_ouverts` absente les ouvre tous (core/gestes-positions.ts). L'ouverture est une décision de Simon après la mesure, en code.
 // MODELES-MANQUANTS-1202 (2026-12-02) : les trois codes de la plage T180 à T189, dans l'ordre.
-export const CODES_MODELES_MANQUANTS: readonly CodeMessage[] = ['T180', 'T181', 'T182'];
+export const CODES_MODELES_MANQUANTS: readonly CodeMessage[] = ['T180', 'T181', 'T182', 'T183']; // T183 : ARTICLE-MANQUANT-SANS-NUMERO-1202
 export const MODELES_OMBRE_SEULE: readonly CodeMessage[] = ['T150', ...CODES_NEGOCIATION, 'T170', ...CODES_MODELES_MANQUANTS, 'T38'];
 // Variante des décisions que le moteur de conversation a choisies (étape `moteur_choix`, core/moteur.ts) : la provenance d'une ligne d'envoi, relue à l'exécution
 // (jobs/actions.ts, LigneDue.moteur). Un motif seul ne la dirait pas : T20 à T22 sont aussi des sorties du routeur. Aucune sortie du routeur ne la pose (core/moteur.test.ts).
@@ -157,6 +160,7 @@ export const MODELES: Record<CodeMessage, string> = {
   T180: 'client-annulation-trop-tard-retour',
   T181: 'client-colis-non-retire-reexpedition',
   T182: 'client-erreur-enseigne',
+  T183: 'client-article-manquant-sans-numero',
   T38: 'client-produit-indisponible',
 };
 
@@ -170,7 +174,7 @@ export const NATURE_APRES_T9: Readonly<Record<CodeMessage, 'demande' | 'reponse'
   T19: 'reponse', T20: 'reponse', T21: 'reponse', T22: 'reponse', T66: 'reponse', T150: 'reponse',
   T160: 'reponse', T161: 'demande', T162: 'reponse', T163: 'reponse', T164: 'demande', T165: 'reponse',
   T170: 'reponse',
-  T180: 'reponse', T181: 'demande', T182: 'reponse',
+  T180: 'reponse', T181: 'demande', T182: 'reponse', T183: 'demande',
   T38: 'reponse',
 };
 
