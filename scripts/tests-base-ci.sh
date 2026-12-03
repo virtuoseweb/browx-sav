@@ -59,7 +59,8 @@ set -u
 # APPRENTISSAGE-EQUIPE-1203 (2026-12-03) : jobs/connaissance-boite.test.ts 29 (+9 : question notée, fil d'argent, accusés et modèles du service, sélection) ; MIN_TOTAL 2378 + 9 = 2387 = mesure (suite complète rejouée, préfixe app1203, 148 fichiers, aucun rouge).
 # REPRISE-APRES-DEMANDE-1203 (2026-12-03) : fichier neuf jobs/parcours/reprise-t9.test.ts 18 (réponse à T9 relue sur le chemin réel : ombre, envoi, gardes, parité) ; MIN_TOTAL 2387 + 18 = 2405.
 # Revue du lot (2026-12-03) : reprise-t9 18 -> 24 (gardes avant A et B, identité, préparation du jour, état du dossier, configuration par défaut) ; MIN_TOTAL 2405 + 6 = 2411.
-MIN_TOTAL=2411
+# PIECE-JOINTE-OMBRE-PERSISTANCE (2026-12-03) : jobs/ombre-humain.test.ts 143 (+4 : ligne du rejeu complet par le vrai routeur, câblage), scripts/rapport-rejeu-fil.test.ts 10 (+1, section photo), store/simulations-texte.test.ts 12 (+2, contraintes et chemin réel sur la base) ; MIN_TOTAL 2411 + 7 = 2418.
+MIN_TOTAL=2418
 # Plancher de tests passés PAR FICHIER, un pour chaque fichier trouvé (mesure du 2026-11-16, Postgres.app 18) ; un fichier sans plancher fait échouer le script.
 # Ajouter un fichier sur base = ajouter sa ligne ici (le message d'échec donne le nombre mesuré) et remonter MIN_TOTAL.
 plancher_de() {
@@ -107,7 +108,7 @@ plancher_de() {
     jobs/marketing.test.ts) echo 21 ;;
     application/lib/marketing-contenu-base.spec.ts) echo 9 ;;
     application/lib/desinscription.spec.ts) echo 5 ;;
-    jobs/ombre-humain.test.ts) echo 139 ;;
+    jobs/ombre-humain.test.ts) echo 143 ;;
     jobs/gestes-executeur.test.ts) echo 102 ;;
     jobs/gestes-tva.test.ts) echo 12 ;;
     jobs/reponse-base-auto.test.ts) echo 9 ;;
@@ -142,7 +143,7 @@ plancher_de() {
     jobs/ventes-isolement.test.ts) echo 25 ;;
     jobs/ventes.test.ts) echo 42 ;;
     jobs/verrou-planifie.test.ts) echo 3 ;;
-    scripts/rapport-rejeu-fil.test.ts) echo 9 ;;
+    scripts/rapport-rejeu-fil.test.ts) echo 10 ;;
     scripts/correction-rejeu.test.ts) echo 15 ;;
     scripts/rattraper-dates-messages.test.ts) echo 4 ;;
     store/agent.test.ts) echo 7 ;;
@@ -205,7 +206,7 @@ plancher_de() {
     store/remboursements.test.ts) echo 29 ;;
     store/reponses-equipe.test.ts) echo 8 ;;
     store/revue-simulations.test.ts) echo 38 ;;
-    store/simulations-texte.test.ts) echo 10 ;;
+    store/simulations-texte.test.ts) echo 12 ;;
     store/sous-categories.test.ts) echo 9 ;;
     store/suivi-reclamation.test.ts) echo 15 ;;
     store/traitement.test.ts) echo 14 ;;

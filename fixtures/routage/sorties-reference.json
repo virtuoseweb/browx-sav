@@ -41287,6 +41287,7 @@
       "regle": "§3.1 suivi, T11 état lu chez le transporteur (SUIVI-COLIS-1202)",
       "code": "T11",
       "variante": null,
+      "prenomPresent": false,
       "actions": [],
       "veto": null
      }
@@ -41458,6 +41459,7 @@
       "regle": "§3.1 question produit, T15 (2026-11-16)",
       "code": "T15",
       "variante": null,
+      "prenomPresent": false,
       "actions": [],
       "veto": null
      }

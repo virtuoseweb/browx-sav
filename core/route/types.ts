@@ -529,6 +529,7 @@ export interface PieceIgnoreeOmbre {
   regle: string;
   code: CodeMessage | null; // modèle que le texte aurait envoyé
   variante: string | null;
+  prenomPresent: boolean; // la décision d'ombre porte un prénom (jamais le prénom lui-même : lu en direct à l'affichage)
   actions: CodeAction[];
   veto: string | null;
 }

@@ -28,6 +28,7 @@ import { appelsRedactionDuJour, depotRedaction, fichesApprises, lireReglagesReda
 import type { ResultatStructure } from '../core/classifieurs.ts';
 import { budgetNeuf, PIECES_MAX_PAR_EXECUTION_OMBRE } from '../core/lecture-pieces.ts';
 import type { AppelPiece } from '../core/lecture-pieces.ts';
+import { reglePieceOmbre } from '../core/route/pieces.ts';
 import type { CodesPiece } from '../core/route/pieces.ts';
 import type { Entree, FaitsReprise, Sortie } from '../core/route/types.ts';
 import { montantsPourFiche } from '../core/remboursement.ts';
@@ -212,6 +213,10 @@ export interface ContexteOmbre {
   reponses: ReadonlyMap<string, ReponseEquipe>;
   rang: RangFil;
   rangsDuFil: number; // rangs du fil lu (rangsDuFil(...).rangs.length), écrit sur chaque simulation
+  // PIECE-JOINTE-OMBRE-PERSISTANCE : rejeu complet seulement (--rejeu-complet --etiquette, base jetable marquée). Vrai : la simulation d'un fil à image jointe
+  // enregistre la décision que le texte aurait rendue sans la garde des pièces (Diagnostic.pieceIgnoreeOmbre), route du jour toujours l'exception. Absent ou
+  // faux (ombre de la chaîne, rattrapage, première lecture routes_ombre) : la ligne reste l'exception de la garde, comme avant.
+  rejeuComplet?: boolean;
   ecrites: { n: number; simulations: number };
   // Rejeu chaîné (lot 3, tranche 1) : état laissé par le rang précédent (null : rang 1), états des rangs du fil (mis à jour à chaque écriture), décisions qui
   // ont lu un fait modifiable (posé par executerPassage, par fil) et instant du calcul. Absents (doublure de test) : rang sans état précédent, faits non lus = lus.
@@ -321,20 +326,27 @@ export function stockageOmbre(e: EcrivainOmbre, c: ContexteOmbre): Stockage {
       const accuse = repondue === null && d.sortie.route === 'exception' ? accuseSeulOmbre(d.sortie, d.entree, dure) : null;
       if (accuse !== null) c.signalement?.('accuse_seul_ombre');
       const reponseSimulee = repondue ?? accuse;
-      const vue: Sortie = reponseSimulee === null ? d.sortie : { ...d.sortie, route: 'modele_brow_x', codeMessage: reponseSimulee as Sortie['codeMessage'] };
+      // PIECE-JOINTE-OMBRE-PERSISTANCE : la décision d'ombre de la garde des pièces, rejeu complet seulement et seulement si rien d'autre n'a répondu à ce rang.
+      // Comme les autres décisions d'ombre seule (T150, T180 à T187) : route CIBLE et code dans la ligne, route du jour l'exception ; le motif reste
+      // piece_jointe_inattendue (neutralisation des lectures, contrainte texte_inattendu), la marque est le préfixe de la règle (reglePieceOmbre).
+      const ombrePiece = c.rejeuComplet === true && reponseSimulee === null && d.sortie.route === 'exception' && d.sortie.motif === 'piece_jointe_inattendue'
+        ? diag.pieceIgnoreeOmbre ?? null : null;
+      const vue: Sortie = ombrePiece !== null
+        ? { ...d.sortie, route: ombrePiece.route, codeMessage: ombrePiece.code, variante: ombrePiece.variante, actions: ombrePiece.actions }
+        : reponseSimulee === null ? d.sortie : { ...d.sortie, route: 'modele_brow_x', codeMessage: reponseSimulee as Sortie['codeMessage'] };
       // VOIEC-PIECE-LUE (B2) : une exclusion dure n'est écrite que sur une simulation restée en exception. La voie C peut répondre malgré
       // `pieces_rattachees` (pièce lue levée pour elle seule) : la simulation porte alors sa réponse, plus « mis de côté » (core/comparateur-etape.ts),
       // et le CHECK `simulations_exclusion_dure` (route = exception) refuserait la ligne.
-      const dureEcrite = reponseSimulee === null ? dure : null;
+      const dureEcrite = reponseSimulee === null && ombrePiece === null ? dure : null;
       const etatApres = etatApresRang(c.etatPrecedent ?? null, vue, messageLe ?? c.maintenant ?? new Date(), c.echeances, {
         projection: 'cible', base: c.baseRepondue?.has(d.filId) === true, geste: geste?.type ?? null,
       });
       const simulee = await e.ecrireSimulation({
         decisionId: cible.decisionId, filId: d.filId, rang: c.rang.rang, rangsDuFil: c.rangsDuFil, messageGmail: d.messageGmail, messageLe,
         reponseEquipeGmailId: reponse.id, reponseEquipeLe: reponse.le, contexteEquipeRetire: c.rang.contexteEquipeRetire, versionOmbre: c.versionOmbre,
-        passageId: d.passageId, route: vue.route, routeAujourdhui: d.sortie.routeAujourdhui, codeMessage: vue.codeMessage, actions: d.sortie.actions,
-        urgente: d.sortie.urgente, motif: borne200(d.sortie.motif), regle: borne200(d.sortie.regle), flux: fluxDeDecision(d.sortie), intentionA: d.A?.intention ?? null,
-        intentionB: d.B?.intention ?? null, numeroRetenu: diag.numeroRetenu, prenomPresent: d.sortie.prenom !== null, variante: d.sortie.variante,
+        passageId: d.passageId, route: vue.route, routeAujourdhui: d.sortie.routeAujourdhui, codeMessage: vue.codeMessage, actions: ombrePiece !== null ? ombrePiece.actions : d.sortie.actions,
+        urgente: d.sortie.urgente, motif: borne200(d.sortie.motif), regle: ombrePiece !== null ? reglePieceOmbre(ombrePiece) : borne200(d.sortie.regle), flux: fluxDeDecision(ombrePiece !== null ? vue : d.sortie), intentionA: d.A?.intention ?? null,
+        intentionB: d.B?.intention ?? null, numeroRetenu: diag.numeroRetenu, prenomPresent: ombrePiece !== null ? ombrePiece.prenomPresent : d.sortie.prenom !== null, variante: vue.variante,
         etape: borne200(diag.etape), signaux: codesBornes(diag.signaux), familles: codesBornes(diag.familles), identiteConfirmee: diag.identiteConfirmee,
         sansClassifieur: d.tokens === null, source: c.source,
         // Seulement sous le motif de la pièce non demandée (le diagnostic ne le porte que là) ; le motif est assaini à la classe de la contrainte (motifTexteBorne) : un motif hors classe ne fait jamais refuser la ligne.
@@ -674,7 +686,7 @@ async function executerOmbreVerrouillee(d: DepsOmbre, o: OptionsResolues, sortie
         // Lot R1 : faits lus « à la date » du dernier message de la cliente de ce rang (core/faits-a-la-date.ts) ; les faits masqués sont comptés par code et,
         // lot R3, écrits sur la simulation (le set est rempli par les lectures, avant l'écriture de la ligne).
         const masques = new Set<CodeMasque>();
-        const stockage = stockageOmbre(d, { cibles: [cible], versionOmbre, source: o.source, reponses, rang, rangsDuFil: rangs.length, ecrites, etatPrecedent: precedent, etatsSimules: etats, faitsLus, maintenant, baseRepondue, voieCRepondue, faitsMasques: masques,
+        const stockage = stockageOmbre(d, { cibles: [cible], versionOmbre, source: o.source, ...(o.etiquette === undefined ? {} : { rejeuComplet: true }), reponses, rang, rangsDuFil: rangs.length, ecrites, etatPrecedent: precedent, etatsSimules: etats, faitsLus, maintenant, baseRepondue, voieCRepondue, faitsMasques: masques,
           echeances: { relanceValidee: (code) => moteurLu?.valides.has(code) === true, garde: true, ...(delais === undefined ? {} : { delais }), refus }, fiche, geste, signalement,
           ...(base.montantsDeCommande === undefined ? {} : { montants: { lire: base.montantsDeCommande, budget: budgetMontants, compter: compterMontants } }) });
         const t = new Date(Math.max(...rang.fil.messages.map((m) => m.date)));

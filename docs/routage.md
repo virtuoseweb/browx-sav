@@ -584,8 +584,15 @@ T4 est ouvert au routeur depuis le 2026-11-16 (lot 3, §5.1). Depuis la vague 3 
   (`aucune_action`), fil repris (`HUMAIN`), adresse Brow.X, consigne (`consigne_ia`, lue dans le texte ou la pièce), texte masqué. Un veto de lecture est noté dans
   `veto` (`type`, `defaut`, `contradiction`…) ; une pièce neutre laisse passer la route du texte comme avant (G4), sans ombre.
   **Compteur** : `sousraison_piece_jointe_inattendue_piece_jointe_ignoree_en_ombre` (tous ces fils) et `..._piece_jointe_ignoree_en_ombre_<code>` (modèle du texte, en
-  minuscules, `t11`), dans le bilan du passage et donc du rejeu. Le diagnostic n'est pas écrit en base : l'ombre ne s'isole que par ces comptes, pas par fil
-  (suite nommée `PIECE-JOINTE-OMBRE-PERSISTANCE` dans `tasks/todo.md`). Parité du réel : `core/route.test.ts` rejoue les 299 scénarios avec une image jointe, drapeau
+  minuscules, `t11`), dans le bilan du passage et donc du rejeu. Écriture en base (`PIECE-JOINTE-OMBRE-PERSISTANCE`, 2026-12-03, sans migration) : dans le **rejeu complet seulement** (`jobs/ombre-humain.ts --rejeu-complet --etiquette`,
+  base jetable marquée ; jamais la chaîne, le rattrapage ni `jobs/passage.ts`), la ligne `simulations` d'un fil dont le diagnostic porte `pieceIgnoreeOmbre` enregistre la décision
+  d'ombre : route cible et code du texte (`T11`…), variante, actions, `route_aujourdhui` = `exception` comme T150 et T180 à T187. Le motif reste `piece_jointe_inattendue`
+  (la contrainte `simulations_texte_inattendu` et la neutralisation des lectures A et B l'exigent) ; la marque lisible est le préfixe de la règle :
+  `piece_jointe_ignoree_en_ombre : <motif du texte> : <règle>` (`reglePieceOmbre`, `estPieceOmbre` de `core/route/pieces.ts`, 200 caractères au plus). Aucune exclusion dure n'est écrite
+  sur cette ligne (réservée aux exceptions, CHECK `simulations_exclusion_dure`). Une réponse de la base, de la voie C ou l'accusé seul du même rang reste prioritaire. La ligne
+  `routes_ombre` du rang 1 (première lecture) et la table `decisions` ne changent pas. Le rapport du rejeu (`scripts/rapport-rejeu-fil.ts`) ajoute la section « Photo ignorée en ombre » :
+  nombre de fils (mesure, contrôle à part) et verdicts vert, écart, rouge, bloqué ; aucun identifiant ni texte. Limite : le comparateur juge la route cible comme une réponse
+  (aucune section dédiée de `scripts/juge-concordance.ts`), la marque de la règle est le seul repérage par fil. Parité du réel : `core/route.test.ts` rejoue les 299 scénarios avec une image jointe, drapeau
   posé ou non (même sortie champ pour champ, seul le diagnostic d'ombre et le compteur changent) ; scénarios r293 à r299 (suivi, question produit, flux 3 inchangé,
   PDF, santé, non authentifié, réponse à l'e-mail A).
   (4) **Sous-catégorie d'un veto de lecture** (P5) : pour `texte_masque` et `ecriture_non_latine`, et pour `moins_de_3_mots` d'un texte récupéré

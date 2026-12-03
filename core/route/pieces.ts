@@ -214,11 +214,17 @@ export function issueDesPieces(l: LecturePieces, intention: ContextePiecesDemand
 // PIECE-JOINTE-OMBRE-1203 : enregistrement d'ombre seule d'une décision du texte (core/route.ts pieceIgnoreeEnOmbre). Construit ici : la décision n'est jamais
 // écrite comme une sortie du routeur (graphe.test.ts lit les motifs et codes littéraux de core/route.ts).
 export function decisionPieceIgnoree(
-  p: { route: Route; motif: string; regle: string; codeMessage?: CodeMessage | null; variante?: string | null; actions?: CodeAction[] },
+  p: { route: Route; motif: string; regle: string; codeMessage?: CodeMessage | null; variante?: string | null; prenom?: string | null; actions?: CodeAction[] },
   veto: string | null,
 ): PieceIgnoreeOmbre {
   return {
     ombreSeule: true, route: p.route, routeAujourdhui: 'exception', motif: p.motif, regle: p.regle, code: p.codeMessage ?? null,
-    variante: p.variante ?? null, actions: [...(p.actions ?? [])], veto,
+    variante: p.variante ?? null, prenomPresent: (p.prenom ?? null) !== null, actions: [...(p.actions ?? [])], veto,
   };
 }
+
+// PIECE-JOINTE-OMBRE-PERSISTANCE : marque lisible, dans la règle de la ligne `simulations` du rejeu complet, d'une décision d'ombre posée à la place de la
+// garde des pièces (motif inchangé : piece_jointe_inattendue, que la contrainte `simulations_texte_inattendu` et la neutralisation des lectures exigent).
+export const MARQUE_REGLE_PIECE_OMBRE = 'piece_jointe_ignoree_en_ombre';
+export const reglePieceOmbre = (o: Pick<PieceIgnoreeOmbre, 'motif' | 'regle'>): string => `${MARQUE_REGLE_PIECE_OMBRE} : ${o.motif} : ${o.regle}`.slice(0, 200);
+export const estPieceOmbre = (regle: string): boolean => regle.startsWith(`${MARQUE_REGLE_PIECE_OMBRE} : `);

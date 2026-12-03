@@ -19,6 +19,7 @@ import type { NouveauVerdictFil } from '../store/mesure-fil.ts';
 import * as s from '../store/schema.ts';
 import { ecrireSimulation, requeteLignesJuge } from '../store/simulations.ts';
 import type { LigneAJuger, LigneSimulation } from '../store/simulations.ts';
+import { reglePieceOmbre } from '../core/route/pieces.ts';
 import { compteursRejeu, lancementReel, lancerRejeuFil, lireOptionsRejeuFil, mesurerFils, rapportRejeuFil, VARIABLES_REJEU } from './rapport-rejeu-fil.ts';
 import type { DepsRejeuFil, Lancement } from './rapport-rejeu-fil.ts';
 
@@ -171,6 +172,25 @@ describe('rejeu par fil : comparaison étape par étape et verdict du fil', () =
     assert.match(r, /fiabilité du juge \(même verdict et même rupture au second jugement\) : 1 sur 1 \(100\.0 %\)/);
     assert.doesNotMatch(r, new RegExp(hacherId('fil1')), 'aucune chaîne du fil de contrôle dans le rapport');
     assert.match(compteursRejeu(b), /mesure=1 controle=1 vert=1 /);
+  });
+  it('photo ignorée en ombre : fils portant une ligne à règle marquée comptés par verdict dans une section du rapport, sans identifiant ; autres fils et fils de contrôle non comptés', async () => {
+    const marque = { regle: reglePieceOmbre({ motif: 'colis_en_route_lu', regle: '§3.1 suivi' }), motif: 'piece_jointe_inattendue' };
+    const lignes = [
+      ligne('fil1', 1, marque), ligne('fil1', 2, MUET), // photo, puis silence : rouge
+      ligne('fil2', 1, { ...marque, route: 'exception', codeMessage: null, flux: 'flux_3' }), // photo, ombre sans réponse : bloqué
+      ligne('fil3', 1), // sans photo : vert, hors de la section
+      ligne('fil4', 1, marque), // photo, vert
+      ligne('fil5', 1, marque), // photo, fil de contrôle : compté à part
+    ];
+    const f = faux(lignes, { fil1: fil('fil1'), fil2: fil('fil2'), fil3: fil('fil3'), fil4: fil('fil4'), fil5: fil('fil5') }, { controle: (id) => id === 'fil5' });
+    const b = await mesurerFils(f.deps, OPTIONS);
+    const r = rapportRejeuFil(b);
+    const debut = r.indexOf('## Photo ignorée en ombre');
+    const section = r.slice(debut, r.indexOf('\n## ', debut + 5));
+    assert.match(section, /- fils : 3 \(mesure\), 1 \(contrôle, hors verdicts\)/);
+    assert.deepEqual(['vert', 'ecart', 'rouge', 'bloque'].map((v) => new RegExp(`- ${v} : (\\d+)`).exec(section)![1]), ['1', '0', '1', '1']);
+    assert.doesNotMatch(section, /fil\d|[0-9a-f]{16}/, 'la section ne porte aucun identifiant');
+    assert.doesNotMatch(r, new RegExp(hacherId('fil5')), 'fil de contrôle absent du rapport');
   });
   it('budget atteint : fils suivants comptés hors budget ; --max-fils ; deux versions sous une étiquette : refus ; aucune ligne : aucun_fil sans exécution', async () => {
     const lignes = [ligne('fil1', 1), ligne('fil2', 1), ligne('fil3', 1)];

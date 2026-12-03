@@ -22,7 +22,9 @@ import { ficheApprise } from '../core/redaction.ts';
 import type { Apprentissage, LigneRedaction } from '../core/redaction.ts';
 import { CATALOGUE } from '../core/route/catalogue.ts';
 import type { FicheModele } from '../core/route/catalogue.ts';
-import type { SortieClassifieur } from '../core/route/types.ts';
+import type { Entree, SortieClassifieur } from '../core/route/types.ts';
+import { estPieceOmbre } from '../core/route/pieces.ts';
+import { router } from '../core/route.ts';
 import type { FilGmail, MessageGmail } from '../connectors/gmail.ts';
 import type { ExpeditionFuturlog } from '../connectors/futurlog.ts';
 import type { CommandeShopify } from '../connectors/shopify.ts';
@@ -2999,5 +3001,61 @@ describe('ombre : VOIEC-GARDES-REF7, gardes ouvertes et base élargie, la simula
     assert.ok(!j.appelsClaude.includes('redaction'), JSON.stringify(j.appelsClaude));
     assert.equal(j.nes.length, 0);
     assert.deepEqual(j.f.simulations.map((x) => [x.route, x.exclusionDure ?? null]), [['exception', 'pieces_rattachees']]);
+  });
+});
+
+// PIECE-JOINTE-OMBRE-PERSISTANCE : la décision d'ombre de la garde des pièces (Diagnostic.pieceIgnoreeOmbre) n'entre dans la ligne `simulations` que dans le
+// rejeu complet. Chemin réel : router() sur les entrées de référence r293 (image seule, suivi lu : T11) et r296 (garde sans ombre), stockageOmbre().enregistrer.
+describe('ombre : photo ignorée, persistance au rejeu complet seulement', () => {
+  const reference = JSON.parse(readFileSync(new URL('../fixtures/routage/sorties-reference.json', import.meta.url), 'utf8')) as { scenarios: { id: string; entree: Entree }[] };
+  const entreeDe = (id: string): Entree => structuredClone(reference.scenarios.find((c) => c.id === id)!.entree);
+  async function ecrire(entree: Entree, o: { rejeuComplet?: boolean; baseRepondue?: boolean } = {}) {
+    const simulations: LigneSimulation[] = [];
+    const routes: LigneOmbre[] = [];
+    const c = cible('pj');
+    const st = stockageOmbre(
+      { lireObservations: async () => [], ecrire: async (l) => { routes.push(l); return true; }, ecrireSimulation: async (l) => { simulations.push(l); return true; } },
+      { cibles: [c], versionOmbre: 'v~x', source: 'chaine', reponses: new Map(), rang: RANG_1, rangsDuFil: 1, ecrites: { n: 0, simulations: 0 },
+        ...(o.rejeuComplet === undefined ? {} : { rejeuComplet: o.rejeuComplet }), ...(o.baseRepondue === true ? { baseRepondue: new Set(['pj']) } : {}) },
+    );
+    const sortie = router(entree);
+    await st.enregistrer({ passageId: 1, filId: 'pj', messageGmail: c.messageGmail, versionRouteur: 'v', sortie, A: null, B: null, tokens: null, demandeurHache: null, numerosExtraits: [], entree } as never, null, {} as never);
+    return { sortie, ligne: simulations[0]!, route1: routes[0]! };
+  }
+
+  it('rejeu complet : route cible et code de l\'ombre, route du jour = exception, marque dans la règle, motif de la garde, aucune exclusion dure ; routes_ombre inchangée', async () => {
+    const e = entreeDe('r293');
+    const sans = await ecrire(e, { rejeuComplet: false });
+    const avec = await ecrire(e, { rejeuComplet: true });
+    assert.equal(avec.sortie.diagnostic.pieceIgnoreeOmbre?.code, 'T11');
+    assert.deepEqual([sans.ligne.route, sans.ligne.routeAujourdhui, sans.ligne.codeMessage, sans.ligne.exclusionDure ?? null], ['exception', 'exception', null, 'pieces_rattachees'], 'sans le rejeu complet : la garde, comme avant');
+    assert.deepEqual([avec.ligne.route, avec.ligne.routeAujourdhui, avec.ligne.codeMessage, avec.ligne.exclusionDure ?? null], ['modele_brow_x', 'exception', 'T11', null]);
+    assert.equal(avec.ligne.motif, 'piece_jointe_inattendue');
+    assert.ok(estPieceOmbre(avec.ligne.regle) && avec.ligne.regle.length <= 200, avec.ligne.regle);
+    assert.ok(avec.ligne.regle.includes(avec.sortie.diagnostic.pieceIgnoreeOmbre!.regle.slice(0, 40)));
+    assert.equal(estPieceOmbre(sans.ligne.regle), false);
+    assert.ok(avec.ligne.texteInattendu !== null && avec.ligne.texteInattendu !== undefined, 'contrainte simulations_texte_inattendu : motif de la garde gardé');
+    assert.deepEqual({ ...avec.route1, decisionId: 0 }, { ...sans.route1, decisionId: 0 }, 'première lecture routes_ombre : strictement la même ligne');
+    assert.deepEqual([avec.route1.route, avec.route1.codeMessage, avec.route1.motif], ['exception', null, 'piece_jointe_inattendue']);
+  });
+
+  it('r296 (garde sans décision d\'ombre) : la ligne du rejeu complet est celle de la garde, sans marque', async () => {
+    const e = entreeDe('r296');
+    const sans = await ecrire(e, { rejeuComplet: false });
+    const avec = await ecrire(e, { rejeuComplet: true });
+    assert.equal(avec.sortie.diagnostic.pieceIgnoreeOmbre, undefined);
+    assert.deepEqual({ ...avec.ligne, decisionId: 0 }, { ...sans.ligne, decisionId: 0 });
+  });
+
+  it('une réponse de la base ou de l\'accusé reste prioritaire : la ligne porte BASE, pas l\'ombre de la pièce', async () => {
+    const e = entreeDe('r293');
+    const base = await ecrire(e, { rejeuComplet: true, baseRepondue: true });
+    assert.equal(base.ligne.codeMessage, 'BASE');
+    assert.equal(estPieceOmbre(base.ligne.regle), false);
+  });
+  it('câblage : le drapeau n\'est posé que par --etiquette (rejeu complet), jamais par la chaîne ni le rattrapage', () => {
+    const source = readFileSync(new URL('./ombre-humain.ts', import.meta.url), 'utf8');
+    assert.match(source, /\.\.\.\(o\.etiquette === undefined \? \{\} : \{ rejeuComplet: true \}\)/);
+    assert.equal(source.split('rejeuComplet: true').length - 1, 1, 'un seul point de pose');
   });
 });

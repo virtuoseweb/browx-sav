@@ -5,6 +5,10 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { after, before, beforeEach, describe, it } from 'node:test';
 import { PgDialect, getTableConfig } from 'drizzle-orm/pg-core';
+import { router } from '../core/route.ts';
+import type { Entree } from '../core/route/types.ts';
+import { estPieceOmbre, reglePieceOmbre } from '../core/route/pieces.ts';
+import { stockageOmbre } from '../jobs/ombre-humain.ts';
 import { ouvrir } from './db.ts';
 import type { Base } from './db.ts';
 import { ecartTexteDe } from './ecarts.ts';
@@ -127,6 +131,37 @@ describe('simulations.texte_inattendu sur Postgres', { skip: URL_BASE ? false : 
     assert.deepEqual(lignes.map((l) => [l.filId, l.cible.genre, l.texteInattendu]), [
       ['F1', 'simulation', { route: 'flux_4', motif: 'livre_non_recu', lu: true }], ['F2', 'simulation', null], ['F3', 'decision', null],
     ]);
+  });
+  // PIECE-JOINTE-OMBRE-PERSISTANCE : la ligne du rejeu complet pour une photo ignorée (route modèle, motif de la garde, règle marquée) passe les contraintes ;
+  // la même ligne avec une exclusion dure (réservée aux exceptions) est refusée ; la règle marquée est relue par requeteLignesJuge.
+  const ombre = (filId: string, p: Partial<LigneSimulation> = {}): LigneSimulation => sim(filId, {
+    route: 'modele_brow_x', codeMessage: 'T11', regle: reglePieceOmbre({ motif: 'colis_en_route_lu', regle: '§3.1 suivi' }), texteInattendu: { route: 'modele_brow_x', motif: 'colis_en_route_lu', lu: true }, ...p,
+  });
+
+  it('photo ignorée en ombre : route modèle sous le motif de la pièce, règle marquée et texte lu acceptés ; exclusion dure refusée avec cette route', async () => {
+    assert.equal(await ecrireSimulation(base.db, ombre('F1')), true);
+    const [l] = await base.db.select().from(simulations);
+    assert.deepEqual([l!.route, l!.routeAujourdhui, l!.codeMessage, l!.motif, estPieceOmbre(l!.regle)], ['modele_brow_x', 'exception', 'T11', 'piece_jointe_inattendue', true]);
+    await rejetteBase(() => ecrireSimulation(base.db, ombre('F2', { exclusionDure: 'non_authentifie' })), /simulations_exclusion_dure/);
+    await rejetteBase(() => ecrireSimulation(base.db, ombre('F3', { texteInattendu: null, route: 'modele_brow_x', motif: 'piece_jointe_inattendue', regle: 'x'.repeat(201) })), /simulations_codes|value too long/);
+  });
+
+  it('photo ignorée en ombre, chemin réel : stockageOmbre écrit la ligne par la vraie base au rejeu complet seulement, requeteLignesJuge relit la règle marquée', async () => {
+    const reference = JSON.parse(readFileSync(new URL('../fixtures/routage/sorties-reference.json', import.meta.url), 'utf8')) as { scenarios: { id: string; entree: Entree }[] };
+    const entree = reference.scenarios.find((c) => c.id === 'r293')!.entree;
+    const sortie = router(entree);
+    assert.equal(sortie.diagnostic.pieceIgnoreeOmbre?.code, 'T11');
+    for (const [filId, complet] of [['F2', false], ['F3', true]] as const) {
+      const st = stockageOmbre(
+        { lireObservations: async () => [], ecrire: async () => true, ecrireSimulation: (l) => ecrireSimulation(base.db, l) },
+        { cibles: [{ decisionId, filId, messageGmail: `${filId}-1`, versionRouteur: 'reel' }], versionOmbre: 'v~x', source: 'chaine', reponses: new Map(), rejeuComplet: complet,
+          rang: { rang: 1, reponseId: null, reponseLe: null, contexteEquipeRetire: false, fil: { id: filId, messages: [] } }, rangsDuFil: 1, ecrites: { n: 0, simulations: 0 } },
+      );
+      await st.enregistrer({ passageId, filId, messageGmail: `${filId}-1`, versionRouteur: 'reel', sortie, A: null, B: null, tokens: null, demandeurHache: null, numerosExtraits: [], entree } as never, null, {} as never);
+    }
+    const lignes = await requeteLignesJuge(base.db, 'juge-test');
+    assert.deepEqual(lignes.map((l) => [l.filId, l.route, l.codeMessage, estPieceOmbre(l.regle)]), [['F2', 'exception', null, false], ['F3', 'modele_brow_x', 'T11', true]]);
+    assert.deepEqual((await base.db.select().from(simulations)).map((l) => l.routeAujourdhui), ['exception', 'exception']);
   });
 });
 

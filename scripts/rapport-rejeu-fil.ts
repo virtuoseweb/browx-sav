@@ -20,6 +20,7 @@ import { exigerCleHachage } from '../core/hachage.ts';
 import { juger, MODELE_JUGE } from '../core/juge-concordance.ts';
 import type { EntreeJuge, ResultatJuge } from '../core/juge-concordance.ts';
 import { CODES_MODELE } from '../core/modeles.ts';
+import { estPieceOmbre } from '../core/route/pieces.ts';
 import type { CodeModele } from '../core/modeles.ts';
 import { coutUsd } from '../core/prix-claude.ts';
 import { dansControle, verdictFil, VERDICTS_FIL } from '../core/verdict-fil.ts';
@@ -120,6 +121,8 @@ export interface FilMesure {
   echantillon: 'mesure' | 'controle';
   resultat: ResultatFil;
   controle: ResultatFil | null;
+  // PIECE-JOINTE-OMBRE-PERSISTANCE : une étape du fil porte la décision d'ombre posée à la place de la garde des pièces (règle marquée, estPieceOmbre).
+  photoOmbre?: boolean;
 }
 export interface BilanRejeuFil {
   etiquette: string;
@@ -258,7 +261,7 @@ export async function mesurerFils(d: DepsRejeuFil, o: Pick<OptionsRejeuFil, 'eti
         accordControle: controle === null ? null : controle.verdict === resultat.verdict && controle.etapeRupture === resultat.etapeRupture,
         flux, coutUsd: cout(usageFil),
       });
-      bilan.fils.push({ filId, flux, echantillon, resultat, controle });
+      bilan.fils.push({ filId, flux, echantillon, resultat, controle, photoOmbre: triees.some((l) => estPieceOmbre(l.regle)) });
     }
   } catch (e) {
     statut = 'echec';
@@ -297,6 +300,11 @@ export function rapportRejeuFil(b: BilanRejeuFil): string {
   for (const [k, n] of Object.entries(b.comptes).sort()) if (k !== 'fils_etiquette') l.push(`- ${code(k)} : ${n}`);
   l.push('', '## Verdicts des fils de mesure', '');
   for (const v of VERDICTS_FIL) l.push(`- ${v} : ${mesure.filter((f) => f.resultat.verdict === v).length}`);
+  // PIECE-JOINTE-OMBRE-PERSISTANCE : fils dont une étape est la décision d'ombre posée à la place de la garde des pièces (image jointe, rejeu complet) ; verdicts de
+  // ces fils de mesure seulement (le contrôle n'entre qu'en nombre). Comptes seulement : aucun fil, aucun texte.
+  const photo = mesure.filter((f) => f.photoOmbre === true);
+  l.push('', '## Photo ignorée en ombre (image jointe, garde des pièces non levée)', '', `- fils : ${photo.length} (mesure), ${ctrl.filter((f) => f.photoOmbre === true).length} (contrôle, hors verdicts)`,
+    ...VERDICTS_FIL.map((v) => `- ${v} : ${photo.filter((f) => f.resultat.verdict === v).length}`));
   l.push('', '## Par flux', '', '| Flux | ' + VERDICTS_FIL.join(' | ') + ' |', '| --- | ' + VERDICTS_FIL.map(() => '---').join(' | ') + ' |');
   for (const flux of [...new Set(mesure.map((f) => f.flux ?? 'sans_flux'))].sort()) {
     const du = mesure.filter((f) => (f.flux ?? 'sans_flux') === flux);
