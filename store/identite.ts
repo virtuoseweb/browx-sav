@@ -2,7 +2,7 @@
 // pour l'application. Aucune donnée personnelle : un identifiant Shopify, des n° de commande, un libellé de catégorie du jeu fermé.
 // Valeur la plus récente d'abord : une décision sans identité (Shopify indisponible ce jour-là) n'efface pas celle d'avant.
 import type { CheminIdentite } from './schema.ts';
-import { and, desc, eq, inArray, isNotNull } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, isNull, ne, or } from 'drizzle-orm';
 import type { Db } from './db.ts';
 import { decisions } from './schema.ts';
 
@@ -61,4 +61,21 @@ export async function empreintesDuClientShopify(db: Lecture, clientShopifyId: st
       db.selectDistinctOn([decisions.demandeurHache], { cle: decisions.demandeurHache }).from(decisions).where(eq(decisions.clientShopifyId, clientShopifyId)))))
     .orderBy(decisions.demandeurHache, desc(decisions.decideLe), desc(decisions.id));
   return lignes.flatMap((l) => (l.cle !== null && l.id === clientShopifyId ? [l.cle] : []));
+}
+
+// Clients Shopify distincts auxquels une empreinte a été rattachée par le passage. Un rattachement par le seul nom (« à confirmer ») ne
+// compte pas : une cliente jamais confirmée n'est pas réunie à une autre. Une seule ligne par client, jamais l'adresse.
+export async function clientsShopifyDeLEmpreinte(db: Lecture, empreinte: string): Promise<string[]> {
+  const lignes = await db.selectDistinctOn([decisions.clientShopifyId], { id: decisions.clientShopifyId }).from(decisions)
+    .where(and(eq(decisions.demandeurHache, empreinte), isNotNull(decisions.clientShopifyId), or(isNull(decisions.retrouvePar), ne(decisions.retrouvePar, 'nom'))))
+    .orderBy(decisions.clientShopifyId);
+  return lignes.flatMap((l) => (l.id === null ? [] : [l.id]));
+}
+
+// Toutes les empreintes d'une même cliente d'après son client Shopify (CRM-FICHE-EMPREINTE-RELIEE) : l'empreinte seule quand elle n'est
+// rattachée à aucun client, ou à plusieurs (ambiguïté : jamais mêler deux personnes) ; sinon elle et celles que ce client réunit.
+export async function empreintesReliees(db: Lecture, empreinte: string): Promise<string[]> {
+  const clients = await clientsShopifyDeLEmpreinte(db, empreinte);
+  if (clients.length !== 1) return [empreinte];
+  return [...new Set([empreinte, ...await empreintesDuClientShopify(db, clients[0]!)])];
 }

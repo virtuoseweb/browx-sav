@@ -1150,6 +1150,8 @@ export const FICHE_CLIENTE = {
   titreRythme: 'Rythme d’achat',
   titreAchats: 'Ce qu’elle achète',
   titreDemandes: 'Ses demandes',
+  // CRM-FICHE-EMPREINTE-RELIEE : la fiche réunit les demandes de ses autres adresses quand Shopify les relie au même client (aucune adresse montrée).
+  autresAdressesIncluses: 'Les demandes de ses autres adresses sont incluses.',
   // VUE CLIENT (lot C, 2026-11-19) : ce qui attend, et ses remboursements, sur sa fiche (components/suivi-cliente.tsx).
   titreSuivi: 'Ce qui attend, et ses remboursements',
   rienEnAttente: 'Rien n’attend pour elle : ni réponse, ni Futurlog, ni geste de votre part.',

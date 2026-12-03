@@ -17,13 +17,13 @@ import { base } from '../../../../lib/base.ts';
 import { lireClientShopify, lireNomsClients, lireNomsParIds } from '../../../../lib/lecture-directe.ts';
 import type { CommandeAffichee } from '../../../../lib/lecture-directe.ts';
 import { statut } from '../../../../lib/libelles.ts';
-import { clientParEmpreinte, estOuvert, lecteurSql } from '../../../../../store/vue-client.ts';
+import { clientParEmpreinte, clientParEmpreintes, estOuvert, lecteurSql } from '../../../../../store/vue-client.ts';
 import { retoursDesCommandes } from '../../../../../store/logistique.ts';
 import type { RetourDeCommande } from '../../../../../store/logistique.ts';
 import { CelluleRetour, RetoursEnCours } from '../../../../components/retour-commande.tsx';
 import { compterRetoursEnCours } from '../../../../lib/logistique.ts';
 import { RETOUR_FICHE } from '../../../../lib/vocabulaire-logistique.ts';
-import { categoriesFormulaireDesDossiers, identitesParEmpreintes } from '../../../../../store/identite.ts';
+import { categoriesFormulaireDesDossiers, empreintesReliees, identitesParEmpreintes } from '../../../../../store/identite.ts';
 import type { IdentiteLue } from '../../../../../store/identite.ts';
 import { IDENTITE } from '../../../../lib/vocabulaire-identite.ts';
 import type { DossierResume } from '../../../../../store/vue-client.ts';
@@ -125,17 +125,19 @@ async function BlocShopify({ lecture: promesse }: { lecture: LectureClient }) {
 }
 
 // Vue de l'équipe : ses demandes seules, le titre dit ce que la recherche Shopify permet d'affirmer.
-async function VueEquipe({ empreinte, dossiers, maintenant }: { empreinte: string; dossiers: DossierResume[]; maintenant: Date }) {
+// `propres` : ses demandes à cette adresse seule (la recherche Shopify ne cite que ses commandes) ; `dossiers` : avec celles de ses autres adresses
+// reliées par son client Shopify (CRM-FICHE-EMPREINTE-RELIEE), `reliees` les empreintes de toutes ses adresses.
+async function VueEquipe({ empreinte, propres, dossiers, reliees, maintenant }: { empreinte: string; propres: DossierResume[]; dossiers: DossierResume[]; reliees: string[]; maintenant: Date }) {
   const [identite, categories] = await Promise.all([
     identitesParEmpreintes(base().db, [empreinte]).then((m) => m.get(empreinte) ?? null).catch(() => null),
     categoriesFormulaireDesDossiers(base().db, dossiers.map((d) => d.id)).catch(() => new Map<number, string>()),
   ]);
-  const commandes = [...new Set(dossiers.flatMap((d) => d.commandes))].sort();
+  const commandes = [...new Set(propres.flatMap((d) => d.commandes))].sort();
   const cherchee = commandes.some((n) => numeroCommandeValide(n) !== null);
   const [lecture, intentions, groupes, marques] = await Promise.all([
     cherchee ? lireNomsClients(process.env, [{ empreinte, numeros: commandes }]) : Promise.resolve(null),
     intentionsDesDossiers(dossiers.map((d) => d.id)), groupesDesDemandes(base().db, dossiers.map((d) => d.id), maintenant),
-    marquesMarketing({ empreintes: [empreinte] }), // lot M3 : réponses à un e-mail marketing (module coupé : aucune)
+    marquesMarketing({ empreintes: reliees }), // lot M3 : réponses à un e-mail marketing (module coupé : aucune)
   ]);
   const issue = issueRecherche({ cherchee, lue: lecture?.etat === 'ok', trouve: lecture?.etat === 'ok' ? lecture.valeur[empreinte] : undefined });
   if (issue.genre === 'fiche') redirect(hrefClientShopify(issue.id));
@@ -148,6 +150,7 @@ async function VueEquipe({ empreinte, dossiers, maintenant }: { empreinte: strin
   const phrase = lecture !== null && lecture.etat !== 'ok' ? <SourceIndisponible source="Shopify" lecture={lecture} role="equipe" />
     : existe ? <p className="secondaire marge-nulle">{IDENTITE.fichePossible} <Link href={hrefClientShopify(idRetrouve!)} data-fiche-possible>{IDENTITE.ouvrirFiche}</Link>.</p>
     : <p className="secondaire marge-nulle">{issue.genre === 'sans-compte' ? FICHE_CLIENTE.sansComptePhrase : issue.genre === 'non-retrouvee' ? FICHE_CLIENTE.nonRetrouveePhrase : FICHE_CLIENTE.nonChercheePhrase}</p>;
+  const autresAdresses = dossiers.some((d) => d.client !== empreinte);
   const comptes = comptesDesDemandes(dossiers, groupes); // un e-mail ignoré n'y compte pas, comme dans Demandes
   return (
     <>
@@ -155,6 +158,7 @@ async function VueEquipe({ empreinte, dossiers, maintenant }: { empreinte: strin
       <Section titre={FICHE_CLIENTE.titreDemandes} id="titre-demandes">
         <div className="carte fc-carte" data-demandes={demandesVisibles(dossiers, groupes).length} data-recherche={issue.genre}>
           <p className="fc-phrase-demandes marge-nulle">{phraseDemandes(comptes, null)}</p>
+          {autresAdresses && <p className="secondaire marge-nulle" data-autres-adresses>{FICHE_CLIENTE.autresAdressesIncluses}</p>}
           <MarquesMarketing marques={marques} admin={false} quand={(le) => quand(le, maintenant)} />
           <ListeDemandes demandes={dossiers} maintenant={maintenant} intentions={intentions} groupes={groupes} categories={categories} />
         </div>
@@ -177,17 +181,22 @@ function SansDemande() {
 export default async function Client({ params }: { params: Promise<{ empreinte: string }> }) {
   const empreinte = (await params).empreinte;
   if (!EMPREINTE.test(empreinte)) notFound();
-  const dossiers = await clientParEmpreinte(lecteurSql(base().db), empreinte);
-  if (dossiers.length === 0) return <SansDemande />;
+  const propres = await clientParEmpreinte(lecteurSql(base().db), empreinte);
+  if (propres.length === 0) return <SansDemande />;
   const maintenant = new Date();
-  if (((await roleCourant()) ?? 'equipe') === 'equipe') return <VueEquipe empreinte={empreinte} dossiers={dossiers} maintenant={maintenant} />;
+  // CRM-FICHE-EMPREINTE-RELIEE : les autres adresses du même client Shopify (une seule personne sûre, sinon cette adresse seule) ; lecture de la
+  // base seule, en échec la fiche se lit à son adresse comme avant.
+  const reliees = await empreintesReliees(base().db, empreinte).catch(() => [empreinte]);
+  const dossiers = reliees.length > 1 ? await clientParEmpreintes(lecteurSql(base().db), reliees).catch(() => propres) : propres;
+  if (((await roleCourant()) ?? 'equipe') === 'equipe') return <VueEquipe empreinte={empreinte} propres={propres} dossiers={dossiers} reliees={reliees} maintenant={maintenant} />;
   const ouverts = dossiers.filter((d) => estOuvert(d, maintenant));
   const clos = dossiers.filter((d) => !estOuvert(d, maintenant));
   const commandes = [...new Set(dossiers.flatMap((d) => d.commandes))].sort();
-  const lecture = lireClientShopify(process.env, empreinte, commandes, maintenant);
+  // La lecture Shopify garde les commandes de cette adresse seule : celles des autres adresses y seraient marquées « autre adresse ».
+  const lecture = lireClientShopify(process.env, empreinte, [...new Set(propres.flatMap((d) => d.commandes))].sort(), maintenant);
   const [identite, marques] = await Promise.all([
     identitesParEmpreintes(base().db, [empreinte]).then((m) => m.get(empreinte) ?? null).catch(() => null),
-    marquesMarketing({ empreintes: [empreinte] }),
+    marquesMarketing({ empreintes: reliees }),
   ]);
   return (
     <>
@@ -206,6 +215,7 @@ export default async function Client({ params }: { params: Promise<{ empreinte: 
         <div><dt>Envois</dt><dd>{dossiers.reduce((n, d) => n + d.envois, 0)}</dd></div>
         <div><dt>Tickets</dt><dd>{dossiers.reduce((n, d) => n + d.tickets, 0)}</dd></div>
       </dl>
+      {dossiers.some((d) => d.client !== empreinte) && <p className="secondaire" data-autres-adresses>{FICHE_CLIENTE.autresAdressesIncluses}</p>}
       <MarquesMarketing marques={marques} admin quand={(le) => quand(le, maintenant)} />
 
       <Section titre="Dossiers ouverts" id="titre-ouverts">

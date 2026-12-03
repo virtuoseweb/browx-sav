@@ -71,8 +71,11 @@ describe('suivi de la cliente : rendu', () => {
     const shopify = readFileSync(new URL('../app/(app)/clients/shopify/[id]/page.tsx', import.meta.url), 'utf8');
     assert.equal((empreinte.match(/<SuiviCliente ids=\{dossiers\.map\(\(d\) => d\.id\)\}/g) ?? []).length, 2, 'vue de l’équipe et de l’administration');
     assert.match(shopify, /<SuiviCliente ids=\{visibles\.map\(\(d\) => d\.id\)\}/);
-    assert.match(empreinte, /if \(dossiers\.length === 0\) return <SansDemande \/>;/);
-    assert.doesNotMatch(empreinte, /dossiers\.length === 0\) notFound\(\)/);
+    assert.match(empreinte, /if \(propres\.length === 0\) return <SansDemande \/>;/);
+    assert.doesNotMatch(empreinte, /length === 0\) notFound\(\)/);
+    // CRM-FICHE-EMPREINTE-RELIEE : les autres adresses du même client Shopify, et la phrase qui le dit, dans les deux vues.
+    assert.match(empreinte, /empreintesReliees\(base\(\)\.db, empreinte\)/);
+    assert.equal((empreinte.match(/FICHE_CLIENTE\.autresAdressesIncluses/g) ?? []).length, 2, 'vue de l’équipe et de l’administration');
   });
   it('revue adverse : la fiche d’une cliente ne dit pas la phrase de l’onglet (ni « cet onglet », ni le Journal du jour)', () => {
     const html = rendre({ attentes: [{ dossierId: 9, attenteDe: 'cliente', depuis: j(2), gelee: false, source: 'liste' }], fiches: [], maintenant: MAINTENANT });
