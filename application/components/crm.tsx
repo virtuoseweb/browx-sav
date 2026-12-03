@@ -43,15 +43,21 @@ export function LienCommande({ numero, className }: { numero: string; className?
 }
 // Groupe de clientes illisible (Shopify ne répond pas) : dit la cause, propose de réessayer (`href` : la même adresse) et, pour l'administration,
 // mène à la vue « Avec un dossier SAV ». Jamais la liste des dossiers SAV sous le titre d'un groupe : ces clientes ne sont pas « à risque ».
+// CRM-AUDIT-VISUEL-1203 : « Réessayer » seulement pour une panne passagère (délai, erreur, quota) ; Shopify non branché ou accès refusé dit
+// « Prévenez Simon », qu'un nouvel essai ne change pas : le bouton contredirait la phrase.
+const PANNE_PASSAGERE: readonly Indisponible['raison'][] = ['delai', 'erreur', 'quota'];
 export function GroupeIllisible({ groupe, href, lecture, role }: { groupe: string; href: string; lecture: Indisponible; role: 'admin' | 'equipe' }) {
+  const reessayer = PANNE_PASSAGERE.includes(lecture.raison);
   return (
     <div className="groupe-illisible" data-groupe-illisible>
       <SourceIndisponible source="Shopify" lecture={lecture} role={role} />
       <p className="fort marge-nulle">{GROUPE_ILLISIBLE.titre(groupe)}</p>
-      <p className="marge-nulle">
-        <Link className="bouton bouton-principal" href={href} data-reessayer>{GROUPE_ILLISIBLE.reessayer}</Link>
-        {role === 'admin' && <>{' '}<Link className="bouton bouton-secondaire" href="/clients?vue=sav">{GROUPE_ILLISIBLE.dossiers}</Link></>}
-      </p>
+      {(reessayer || role === 'admin') && (
+        <p className="groupe-illisible-actions marge-nulle">
+          {reessayer && <Link className="bouton bouton-principal" href={href} data-reessayer>{GROUPE_ILLISIBLE.reessayer}</Link>}
+          {role === 'admin' && <Link className={`bouton ${reessayer ? 'bouton-secondaire' : 'bouton-principal'}`} href="/clients?vue=sav">{GROUPE_ILLISIBLE.dossiers}</Link>}
+        </p>
+      )}
     </div>
   );
 }

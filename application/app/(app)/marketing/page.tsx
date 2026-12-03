@@ -91,7 +91,8 @@ export default async function Marketing({ searchParams }: { searchParams: Promis
                     <Link href={`/marketing?liste=${l.code}`} className="fort">{l.nom}</Link>
                     <span className="secondaire"> · {l.but}</span>
                   </td>
-                  <td data-libelle="Critère" data-rang="2" className="secondaire">{l.critere}</td>
+                  {/* Rang 3 : une phrase longue passe à la ligne dans la carte compacte (601 à 1099 px), jamais au-delà de la carte. */}
+                  <td data-libelle="Critère" data-rang="3" className="secondaire">{l.critere}</td>
                   <Suspense fallback={attente}><Chiffres l={l} r={r} /></Suspense>
                   <td data-libelle="Campagne" data-rang="2"><Link href={`/marketing/campagnes/nouvelle?liste=${l.code}`} className="bouton bouton-secondaire">Préparer</Link></td>
                 </tr>

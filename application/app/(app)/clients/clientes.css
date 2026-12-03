@@ -13,6 +13,9 @@
   .carnet td.carnet-nom a:focus-visible { outline-offset: -2px; } /* la cellule rogne : le contour reste dedans */
 }
 .carnet .carnet-unite, .carnet .carnet-prefixe { display: none; }
+/* Groupe illisible (components/crm.tsx GroupeIllisible) : la cause, puis la phrase serrée (8 px), puis un écart plus large avant les actions (docs/design.md §4). */
+.groupe-illisible { display: grid; gap: var(--e-2); justify-items: stretch; }
+.groupe-illisible-actions { display: flex; flex-wrap: wrap; gap: var(--e-2); margin-top: var(--e-2); }
 /* Colonne « Demandes » : le bilan (« 2 en cours, dont 1 à vous de répondre, 1 réglée ») passe à la ligne ; jamais d'empreinte ici. */
 .carnet td.carnet-demandes { white-space: normal; min-width: 14ch; }
 .carnet-filtres .filtre > span { font-size: 14px; line-height: 20px; letter-spacing: -0.28px; color: var(--body); }

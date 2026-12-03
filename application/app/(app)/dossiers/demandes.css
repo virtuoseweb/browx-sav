@@ -90,6 +90,9 @@
 .dm-fait { display: grid; gap: 2px; padding: var(--e-2) 0; }
 .dm-fait + .dm-fait { border-top: 1px solid var(--hairline); }
 .dm-autres { display: grid; gap: var(--e-2); }
+/* Colonne latérale de 340 px (dès 1200 px) : la colonne fixe du marqueur (11rem, clientes.css) laissait au sujet ~115 px, « commande #90101 »
+   se coupait mot à mot ; le marqueur passe au-dessus, comme au téléphone (CRM-AUDIT-VISUEL-1203). En dessous, le panneau a la pleine largeur. */
+@media (min-width: 1200px) { .dm-autres .fc-demande { grid-template-columns: minmax(0, 1fr); } }
 .dm-fait[data-alerte] > span:first-child { color: var(--warning-deep); font-weight: 500; }
 .dm-cote .panneau-resume { min-height: 48px; }
 

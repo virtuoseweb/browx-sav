@@ -139,6 +139,19 @@ describe('Shopify fiable · quota, groupe illisible, liens de commande', () => {
     propreEquipe(equipe, ['THROTTLED']);
   });
 
+  it('CRM-AUDIT-VISUEL-1203 : Shopify non branché ou refusé dit « Prévenez Simon » sans bouton Réessayer qui le contredirait ; l’administration garde la vue des dossiers SAV en action principale', () => {
+    for (const raison of ['non_configure', 'refus'] as const) {
+      const lecture: Indisponible = { etat: 'indisponible', raison, code: null };
+      const equipe = rendre(crm.GroupeIllisible, { groupe: 'Toutes', href: '/clients', lecture, role: 'equipe' as const });
+      assert.match(equipe, /Prévenez Simon/);
+      assert.doesNotMatch(equipe, /Réessayer|data-reessayer|groupe-illisible-actions/, raison);
+      const admin = rendre(crm.GroupeIllisible, { groupe: 'Acheteurs', href: '/clients', lecture, role: 'admin' as const });
+      assert.doesNotMatch(admin, /Réessayer/, raison);
+      assert.match(admin, /<a class="bouton bouton-principal" href="\/clients\?vue=sav">/, raison);
+    }
+    assert.match(rendre(crm.GroupeIllisible, { groupe: 'Acheteurs', href: '/clients', lecture: delai, role: 'admin' as const }), /<a class="bouton bouton-secondaire" href="\/clients\?vue=sav">/);
+  });
+
   it('lien de commande : seulement un n° que /commandes/[numero] sait afficher ; une référence non standard reste du texte', () => {
     for (const [n, href] of [['15400', '/commandes/15400'], ['#15400', '/commandes/15400'], ['1', '/commandes/1']] as const) {
       assert.equal(crm.commandeAffichable(n), true);

@@ -245,11 +245,38 @@ function TeteAttente({ id, role }: { id: string; role: Role }) {
   return <EnTeteEquipe ariane={ARIANE} titre={<>Cliente Shopify <span className="code">{id}</span></>} courant={`Cliente Shopify ${id}`} />;
 }
 
+// CRM-AUDIT-VISUEL-1203 : Shopify sans réponse ou non branché, la fiche garde les demandes que la base connaît pour ce client (adresses rattachées
+// par le passage, store/identite.ts), comme « Ses autres demandes » de la page d'une demande : « Voir sa fiche » ne mène plus à une page vide.
+// Ni nom, ni commandes, ni montants : Shopify seul les donne. Aucune adresse rattachée : rien de plus que la phrase de la source.
+async function DemandesEnBase({ id }: { id: string }) {
+  const db = base().db;
+  const maintenant = new Date();
+  const empreintes = await empreintesDuClientShopify(db, id).catch(() => [] as string[]);
+  const dossiers = empreintes.length === 0 ? [] : await clientParEmpreintes(lecteurSql(db), empreintes).catch(() => [] as DossierResume[]);
+  if (dossiers.length === 0) return null;
+  const ids = dossiers.map((d) => d.id);
+  const [intentions, groupes, categories] = await Promise.all([
+    intentionsDesDossiers(ids), groupesDesDemandes(db, ids, maintenant), categoriesFormulaireDesDossiers(db, ids).catch(() => new Map<number, string>()),
+  ]);
+  const visibles = demandesVisibles(dossiers, groupes);
+  return (
+    <>
+      <Section titre={FICHE_CLIENTE.titreDemandes} id="titre-demandes">
+        <div className="carte fc-carte" data-demandes={visibles.length} data-source="base">
+          <p className="fc-phrase-demandes marge-nulle">{phraseDemandes(comptesDesDemandes(dossiers, groupes), null)}</p>
+          {visibles.length > 0 && <ListeDemandes demandes={dossiers} maintenant={maintenant} intentions={intentions} groupes={groupes} categories={categories} />}
+        </div>
+      </Section>
+      <Suspense fallback={<Squelette lignes={2} hauteur={32} libelle={FICHE_CLIENTE.titreSuivi} />}><SuiviCliente ids={visibles.map((d) => d.id)} maintenant={maintenant} /></Suspense>
+    </>
+  );
+}
+
 async function Fiche({ id, role }: { id: string; role: Role }) {
   // Les deux lectures partent ensemble ; seule la fiche est attendue ici (borner ne rejette jamais : une promesse non attendue ne fuit pas).
   const activiteP = lireActiviteClient(process.env, id);
   const lecture = await lireFicheClient(process.env, id);
-  if (lecture.etat !== 'ok') return <><TeteAttente id={id} role={role} /><SourceIndisponible source="Shopify" lecture={lecture} role={role} /></>;
+  if (lecture.etat !== 'ok') return <><TeteAttente id={id} role={role} /><SourceIndisponible source="Shopify" lecture={lecture} role={role} /><DemandesEnBase id={id} /></>;
   const f = lecture.valeur;
   if (f === null) return <><TeteAttente id={id} role={role} /><EtatVide action={<Link href="/clients">Voir les clientes</Link>}>Aucune cliente Shopify ne porte ce numéro.</EtatVide></>;
   const maintenant = new Date();
