@@ -9,16 +9,18 @@
 import { anonymize, plier, stripQuoted, stripSignature } from './anonymize.ts';
 import { controlerInformation, motsDeTitres, motsPlies, sansTitresProduits, santeLue, sensibleBase } from './connaissance-controle.ts';
 import type { Source } from './connaissance-controle.ts';
+import { paiementConteste } from './exclusions-dures.ts';
 import { filtrerGabarit, REGLES_FILTRE, SALUTATION } from './filtre-texte-ia.ts';
 import type { RegleFiltre } from './filtre-texte-ia.ts';
 import { scan } from './leak-check.ts';
 import { donneesPersonnelles } from './modeles.ts';
+import { lire, litigeLu } from './route/lexiques.ts';
 
-export const REFUS_BOITE = ['vide', 'donnee_personnelle', 'sante', 'sans_phrase', 'sans_produit', 'controle'] as const;
+export const REFUS_BOITE = ['vide', 'donnee_personnelle', 'sante', 'argent_litige', 'sans_phrase', 'sans_produit', 'controle'] as const;
 export type RefusBoite = (typeof REFUS_BOITE)[number];
 type RegleGardee = Exclude<RegleFiltre, 'salutation' | 'signature'>;
 const REGLES_GARDEES = REGLES_FILTRE.filter((r): r is RegleGardee => r !== 'salutation' && r !== 'signature');
-export const ECARTS_PHRASE = ['politesse', 'courte', 'reprise', 'son_cas', 'longue', ...REGLES_GARDEES] as const;
+export const ECARTS_PHRASE = ['politesse', 'courte', 'reprise', 'modele_service', 'son_cas', 'longue', ...REGLES_GARDEES] as const;
 export type EcartPhrase = (typeof ECARTS_PHRASE)[number];
 
 export const REPONSE_BOITE_MAX = 600;
@@ -29,14 +31,21 @@ export const TITRE_SOURCE_BOITE = 'Réponse passée de l’équipe';
 export const QUESTION_BOITE = (titre: string): string => `Que répond l’équipe à propos de ${titre} ?`;
 
 export interface ProduitConnu { produitId: number; titre: string; sujet: string }
+// APPRENTISSAGE-EQUIPE-1203 : question que le service a notée quand il a laissé la demande à l'équipe (connaissance_questions : reformulée, sans nom ni
+// recopie, contrôlée par CHECK). Elle remplace la question fixe autour du titre ; son produit (ou l'absence de produit : fiche générale) remplace
+// l'ancrage par le texte. Jamais un mot de la cliente.
+export interface AncreQuestion { question: string; produitId: number | null }
+export const SUJET_GENERAL_BOITE = 'Réponse passée de l’équipe';
 // `demande` : texte du message de la cliente auquel l'équipe répond (ancrage du produit) ; `cliente` : tous ses messages du fil avant la réponse, demande
 // comprise (santé et reprise y sont cherchées : la réponse répond au fil entier, revue K9 S3) ; `reponse` : texte brut du message de l'équipe (citation et
 // signature comprises) ; `noms` : noms affichés des en-têtes du fil et noms lus dans les signatures. Tout reste en mémoire.
-export interface ReponseLue { demande: string; cliente: readonly string[]; reponse: string; noms: readonly string[] }
+// `service` (ACCUSES-CONNAISSANCE-BOITE) : textes des modèles d'attente et d'accusé du service (T15, T18, T140 à T143…) ; une phrase qui en reprend cinq mots de suite est
+// celle du service, pas celle de l'équipe (un envoi du service que le journal des envois ne connaît pas, un modèle recopié à la main).
+export interface ReponseLue { demande: string; cliente: readonly string[]; reponse: string; noms: readonly string[]; service?: readonly string[] }
 export interface InformationBoite {
   sujet: string;
-  produitId: number;
-  produitTitre: string;
+  produitId: number | null;
+  produitTitre: string | null;
   question: string;
   reponse: string;
   sources: Source[];
@@ -114,6 +123,12 @@ const SANTE_BOITE = new RegExp(`\\b(?:${[
 // « traitement contre la chute », « traitement capillaire »). Texte plié, apostrophes normalisées.
 const COSMETIQUE = /\btraitements? (?:(?:des|du|de la|de l'|d') ?(?:cils|sourcils|cheveux|ongles|poils|peau|visage|barbe|levres)|contre la chute|capillaires?|cosmetiques?|anti ?chute|de beaute|de lissage|keratine|fortifiants?|reparateurs?)/g;
 const PRUDENCE_CLIENTE = /\btraitements?\b|\bmedic\w*|\bordonnance|\bmedecin|\bdocteur|\bhopital|\bclinique\b|\boper(?:ation|ee?\b)|\bgreffe|\bdiagnosti|\binfection|\bsymptom|\bsoigne|\bgrossesse|\benceinte|\ballait|\bpathologi/;
+// Fil fermé à l'apprentissage (APPRENTISSAGE-EQUIPE-1203) : argent (remboursement, paiement contesté), litige ou plainte, menace. Une question d'information sur les moyens de paiement ou un prix n'est pas un fil d'argent (décision 36, informations de paiement). Lu sur les messages de la
+// cliente (la réponse de l'équipe garde son tri phrase par phrase : montant, remboursement, geste). L'identité douteuse de l'expéditrice n'est pas lisible ici.
+const argentOuLitige = (t: string): boolean => {
+  const l = lire(t);
+  return l.remboursement || l.menace || litigeLu(t) || paiementConteste(t);
+};
 const normalise = (t: string): string => plier(t.normalize('NFKC')).replace(/[’‘ʼ]/g, "'");
 const sante = (t: string): boolean => santeLue(t) || sensibleBase(t) || SANTE_BOITE.test(normalise(t));
 const santeCliente = (t: string): boolean => sante(t) || PRUDENCE_CLIENTE.test(normalise(t).replace(COSMETIQUE, ' '));
@@ -137,17 +152,18 @@ function telephoneEnLettres(phrase: string): boolean {
   return false;
 }
 
-function ecartDe(phrase: string, cliente: readonly string[], noms: string[], motsProduits: ReadonlySet<string>): EcartPhrase | null {
+function ecartDe(phrase: string, cliente: readonly string[], service: readonly string[], noms: string[], motsProduits: ReadonlySet<string>): EcartPhrase | null {
   const p = plier(phrase.normalize('NFKC').replace(/[’‘ʼ]/g, "'"));
   if (POLITESSE.test(p)) return 'politesse';
   if (mots(phrase).length < MOTS_MIN) return 'courte';
   if (reprend(phrase, cliente)) return 'reprise';
+  if (service.length > 0 && reprend(phrase, service)) return 'modele_service';
   if (SON_CAS.test(p)) return 'son_cas';
   const regle = filtrerGabarit(`${SALUTATION}\n${sansTitresProduits(phrase, motsProduits)}`, noms).find((r): r is RegleGardee => r !== 'salutation' && r !== 'signature');
   return regle ?? null;
 }
 
-export function lireReponseEquipe(r: ReponseLue, produits: readonly ProduitConnu[], maintenant: Date): IssueBoite {
+export function lireReponseEquipe(r: ReponseLue, produits: readonly ProduitConnu[], maintenant: Date, ancre?: AncreQuestion): IssueBoite {
   const ecarts = ecartsVides();
   const non = (refus: RefusBoite): IssueBoite => ({ ok: false, refus, ecarts });
   const demande = stripQuoted(r.demande.normalize('NFC'));
@@ -160,6 +176,7 @@ export function lireReponseEquipe(r: ReponseLue, produits: readonly ProduitConnu
   if (phrases.length === 0) return non('vide');
   // La réponse répond implicitement à une question de santé : refusée, même si ses phrases n'en parlent pas.
   if (cliente.some(santeCliente)) return non('sante');
+  if (cliente.some(argentOuLitige)) return non('argent_litige');
   const noms = [...new Set(r.noms.map((n) => n.trim()).filter((n) => n !== ''))];
   const motsProduits = motsDeTitres(produits.map((p) => p.titre));
   for (const p of phrases) {
@@ -168,7 +185,7 @@ export function lireReponseEquipe(r: ReponseLue, produits: readonly ProduitConnu
   }
   const gardees: string[] = [];
   for (const p of phrases) {
-    const e = ecartDe(p, cliente, noms, motsProduits);
+    const e = ecartDe(p, cliente, r.service ?? [], noms, motsProduits);
     if (e !== null) { ecarts[e]++; continue; }
     if (gardees.length >= PHRASES_MAX) continue;
     if (longueur([...gardees, p].join(' ')) > REPONSE_BOITE_MAX) { ecarts.longue++; continue; }
@@ -176,12 +193,20 @@ export function lireReponseEquipe(r: ReponseLue, produits: readonly ProduitConnu
   }
   if (gardees.length === 0) return non('sans_phrase');
   const reponse = gardees.join(' ');
-  const ids = produitsNommesBoite(`${demande}\n${texte}`, produits.map((p) => ({ produitId: p.produitId, titre: p.titre })));
-  if (ids.length !== 1) return non('sans_produit');
-  const produit = produits.find((p) => p.produitId === ids[0])!;
+  // Ancrage : sans question notée, exactement un produit nommé dans la demande et la réponse ; avec elle, le produit de la question, ou aucun (fiche générale).
+  let produit: ProduitConnu | undefined;
+  if (ancre === undefined) {
+    const ids = produitsNommesBoite(`${demande}\n${texte}`, produits.map((p) => ({ produitId: p.produitId, titre: p.titre })));
+    if (ids.length !== 1) return non('sans_produit');
+    produit = produits.find((p) => p.produitId === ids[0])!;
+  } else if (ancre.produitId !== null) {
+    produit = produits.find((p) => p.produitId === ancre.produitId);
+    if (produit === undefined) return non('sans_produit');
+  }
   const information: InformationBoite = {
-    sujet: produit.sujet.trim() === '' ? 'Produit' : produit.sujet, produitId: produit.produitId, produitTitre: produit.titre,
-    question: QUESTION_BOITE(produit.titre), reponse,
+    sujet: produit === undefined ? SUJET_GENERAL_BOITE : produit.sujet.trim() === '' ? 'Produit' : produit.sujet,
+    produitId: produit?.produitId ?? null, produitTitre: produit?.titre ?? null,
+    question: ancre?.question ?? QUESTION_BOITE(produit!.titre), reponse,
     // Date du jour de lecture seulement (jamais celle de la réponse), aucun lien : la source ne mène à aucun fil.
     sources: [{ type: 'equipe', url: null, titre: TITRE_SOURCE_BOITE, lu_le: maintenant.toISOString().slice(0, 10) }],
   };

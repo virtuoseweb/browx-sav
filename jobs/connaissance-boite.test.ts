@@ -6,12 +6,14 @@ import { after, afterEach, before, beforeEach, describe, it } from 'node:test';
 import { ErreurGmail, reessais } from '../connectors/gmail.ts';
 import type { FilGmail, MessageGmail } from '../connectors/gmail.ts';
 import type { Source } from '../core/connaissance-controle.ts';
-import { candidates, creerInformation, ecarterInformation, modifierInformation, verifierInformation } from '../store/connaissance.ts';
+import { candidates, creerInformation, ecarterInformation, ecrireReponseBase, modifierInformation, noterQuestion, verifierInformation } from '../store/connaissance.ts';
 import { CLE_CURSEUR_BOITE } from '../store/connaissance-boite.ts';
 import { ouvrir } from '../store/db.ts';
 import type { Base } from '../store/db.ts';
 import { ecrireDernierAuteur } from '../store/dernier-auteur.ts';
-import { ingererBoite, main, pairesDuFil } from './connaissance-boite.ts';
+import { lireReponseEquipe } from '../core/connaissance-boite.ts';
+import { MESSAGES_ATTENTE } from '../core/route/types.ts';
+import { ingererBoite, main, pairesDuFil, texteDuModele, textesDuService } from './connaissance-boite.ts';
 import { nosEnvois } from './entree.ts';
 
 const BRUTE = process.env.SAV_TEST_DATABASE_URL;
@@ -25,6 +27,7 @@ const P2 = 'Il faut bien nettoyer et sécher les sourcils avant d’appliquer le
 // Demande piégée : nom, e-mail, téléphone, adresse, n° de commande dans le message de la cliente ; rien de cela ne doit entrer en base.
 const DEMANDE = 'Bonjour, comment utiliser la teinture sourcils brun ? Ma commande #15400.\nJeanne Fictive\n12 rue des Lilas, 75011 Paris\n06 12 34 56 78\njeanne.fictive@exemple.test';
 const REPONSE = `Bonjour Jeanne,\n\n${P1}\n${P2}\n\nBelle journée à vous,\nCamille Exemplaire\nL’équipe Brow.X Professionnel\n\nLe ven. 20 nov. 2026 à 10:00, Jeanne Fictive <jeanne.fictive@exemple.test> a écrit :\n> ${DEMANDE.split('\n').join('\n> ')}`;
+const QUESTION_FIXE = 'Que répond l’équipe à propos de Teinture Sourcils Brun ?';
 const PIEGES = ['Jeanne', 'Fictive', 'Camille', 'Exemplaire', '15400', 'Lilas', '75011', '06 12', 'exemple.test', 'browx-fictif'];
 
 const message = (id: string, de: { nom: string; adresse: string }, a: { nom: string; adresse: string }[], texte: string, date: number, labels: string[] = ['INBOX']): MessageGmail => ({
@@ -51,6 +54,20 @@ describe('réponses passées de l’équipe : formulaire de contact (sans base)'
     assert.equal(paires[0]!.demande, 'Comment utiliser la teinture sourcils brun ?');
     assert.ok(paires[0]!.noms.some((n) => /fictive/i.test(n)), JSON.stringify(paires[0]!.noms));
     assert.equal(paires[0]!.reponse, `Bonjour,\n\n${P1}`);
+  });
+});
+
+describe('ACCUSES-CONNAISSANCE-BOITE : les messages du service ne deviennent jamais une fiche (sans base)', () => {
+  const produits = [{ produitId: 101, titre: 'Teinture Sourcils Brun', sujet: 'Teintures' }];
+  const modele = (code: string): string => texteDuModele(code).replace(/\{prenom\}/g, '').replace(/\{[a-z_]+\}/g, 'exemple');
+  const lue = (code: string, service: readonly string[] | undefined) => lireReponseEquipe(
+    { demande: 'Bonjour, comment utiliser la teinture sourcils brun ?', cliente: [], reponse: modele(code), noms: [], ...(service ? { service } : {}) }, produits, MAINTENANT);
+
+  it('chaque modèle d’attente ou d’accusé (T15, T18, T93, T95, T111, T112, T115, T140 à T143), rendu tel quel, n’est jamais une fiche ; sans la garde, T18 en serait une', () => {
+    const service = textesDuService();
+    assert.equal(service.length, MESSAGES_ATTENTE.length, 'un texte par modèle, aucun fichier ignoré');
+    for (const code of MESSAGES_ATTENTE) assert.ok(!lue(code, service).ok, code);
+    assert.ok(lue('T18', undefined).ok, 'témoin : sans la garde, le modèle de partenariat passe tous les autres filtres');
   });
 });
 
@@ -382,6 +399,140 @@ describe('réponses passées de l’équipe vers la base, sur Postgres', { skip:
     await ingerer({ max: 50 });
     assert.deepEqual([...new Set(lus)].sort(), ids);
     assert.equal(lus.length, 60);
+  });
+
+  // APPRENTISSAGE-EQUIPE-1203 : la demande laissée à l'équipe (ligne `reponses_base` non_couverte, question notée par le vrai magasin) puis la réponse de l'équipe.
+  describe('APPRENTISSAGE-EQUIPE-1203 : question notée par le service, réponse de l’équipe', () => {
+    const Q_PAIEMENT = 'Quels moyens de paiement sont acceptés sur la boutique ?';
+    const R_PAIEMENT = 'La boutique accepte les cartes bancaires et PayPal pour régler les commandes.';
+    const DEMANDE_PAIEMENT = 'Bonjour, quels moyens de paiement acceptez-vous sur votre boutique ?';
+    const filPaiement = (id: string, reponse = `Bonjour,\n\n${R_PAIEMENT}\n\nBelle journée,\nL’équipe Brow.X Professionnel`, labels = ['SENT']): FilGmail => ({
+      id, messages: [
+        message(`${id}-m1`, CLIENTE, [{ nom: '', adresse: BOITE }], DEMANDE_PAIEMENT, Date.parse('2026-11-20T09:00:00Z')),
+        message(`${id}-m2`, EQUIPE, [CLIENTE], reponse, Date.parse('2026-11-20T10:00:00Z'), labels),
+      ],
+    });
+    // Fil où le service a laissé la demande à l'équipe : décision sans code (exception), ligne d'ombre non_couverte reliée à la question notée.
+    async function filLaisse(id: string, o: { question?: string | null; produitId?: number | null; issue?: 'non_couverte' | 'sans_candidate' | 'hors_base'; vu?: string; urgente?: boolean; code?: string | null } = {}) {
+      const d = await filEnBase(id, { code: o.code === undefined ? null : o.code, vu: o.vu });
+      if (o.urgente) await base.sql`update decisions set urgente = true where id = ${d}`;
+      const qid = o.question === null ? null : await noterQuestion(base.db, { question: o.question ?? Q_PAIEMENT, produitId: o.produitId ?? null, origine: 'ombre' });
+      await ecrireReponseBase(base.db, { chemin: 'ombre', jeu: 'confirme', issue: o.issue ?? 'non_couverte', simulation: { filId: id, rang: 1, versionOmbre: 'v-test' }, questionId: qid });
+      return qid;
+    }
+    const etatQuestion = async (id: number) => (await base.sql<{ etat: string; entree_id: number | null }[]>`select etat, entree_id from connaissance_questions where id = ${id}`)[0]!;
+
+    it('parcours : la réponse de l’équipe à une question notée devient une fiche « À vérifier » reliée à la question, lue en ombre seulement, jamais en réel ni en auto', async () => {
+      await ouvrirBoite();
+      const qid = await filLaisse('q1');
+      fils.set('q1', filPaiement('q1'));
+      const b = await ingerer();
+      assert.deepEqual([b.etat, b.reponses, b.retenues, b.ecrites, b.liees, b.sansQuestion], ['fait', 1, 1, 1, 1, 0]);
+      const [e] = await entrees();
+      assert.equal(e!.etat, 'proposee');
+      assert.equal(e!.cree_par, 'service');
+      assert.equal(e!.question, Q_PAIEMENT, 'la question est celle du service, jamais un mot de la cliente');
+      assert.equal(e!.produit_id, null, 'fiche générale : aucun produit');
+      assert.equal(e!.reponse, R_PAIEMENT);
+      assert.deepEqual(await etatQuestion(qid!), { etat: 'trouvee', entree_id: e!.id }, 'la question est reliée : plus de recherche web payante');
+      const demande = { mots: ['moyens', 'paiement', 'cartes'], produitIds: [] as number[] };
+      assert.ok(!(await candidates(base.db, { ...demande, jeu: 'confirme' })).some((c) => c.id === e!.id), 'réel : jamais avant la vérification');
+      assert.ok(!(await candidates(base.db, { ...demande, jeu: 'auto' })).some((c) => c.id === e!.id), 'auto : jamais avant la vérification');
+      assert.ok((await candidates(base.db, { ...demande, jeu: 'confirme', ombre: true })).some((c) => c.id === e!.id), 'ombre : réutilisable la fois suivante (règle d’admissibilité en place)');
+      const tout = JSON.stringify([e, journal]);
+      for (const piege of PIEGES) assert.ok(!tout.includes(piege), piege);
+    });
+
+    it('question notée d’un produit connu : la fiche porte ce produit même sans qu’il soit nommé ; à blanc, rien n’est écrit ni la question fermée', async () => {
+      await ouvrirBoite();
+      const qid = await filLaisse('q2', { question: 'Combien de temps laisser agir la teinture sur les sourcils ?', produitId: 101 });
+      fils.set('q2', filPaiement('q2', `Bonjour,\n\n${P2}\n\nBelle journée,\nL’équipe Brow.X Professionnel`));
+      const blanc = await ingerer({ ecrire: false });
+      assert.deepEqual([blanc.retenues, blanc.ecrites, blanc.liees], [1, 0, 0]);
+      assert.equal((await entrees()).length, 0);
+      assert.equal((await etatQuestion(qid!)).etat, 'a_chercher');
+      await base.sql`delete from curseurs where cle = ${CLE_CURSEUR_BOITE}`;
+      await ingerer();
+      const [e] = await entrees();
+      assert.equal(e!.produit_id, '101');
+      assert.equal(e!.question, 'Combien de temps laisser agir la teinture sur les sourcils ?');
+    });
+
+    it('sélection : sans question notée, hors_base, urgente ou accusée d’un signalement, le fil n’est jamais lu ; deux questions ou question déjà trouvée : sauté, curseur dépassé', async () => {
+      await ouvrirBoite();
+      await filLaisse('sans-question', { question: null, issue: 'hors_base' }); // aucune question notée : rien à relier
+      await filLaisse('urgent', { urgente: true, vu: '2026-11-20T10:00:01Z' });
+      for (const [k, code] of [['plainte', 'T140'], ['menace', 'T141'], ['paiement', 'T142'], ['montant', 'T143']] as const) await filLaisse(`sig-${k}`, { code, vu: `2026-11-20T10:00:0${k.length % 5 + 2}Z` });
+      await filLaisse('deux', { vu: '2026-11-20T10:00:09Z' });
+      await ecrireReponseBase(base.db, { chemin: 'ombre', jeu: 'confirme', issue: 'sans_candidate', simulation: { filId: 'deux', rang: 2, versionOmbre: 'v-test' }, questionId: await noterQuestion(base.db, { question: 'Faites-vous des formations ?', produitId: null, origine: 'ombre' }) });
+      const dejaTrouvee = await filLaisse('trouvee', { question: 'Quels sont les pays livrés par la boutique ?', vu: '2026-11-20T10:00:10Z' });
+      await base.sql`update connaissance_questions set etat = 'ecartee' where id = ${dejaTrouvee!}`;
+      for (const id of ['sans-question', 'urgent', 'sig-plainte', 'sig-menace', 'sig-paiement', 'sig-montant', 'deux', 'trouvee']) fils.set(id, filPaiement(id));
+      const b = await ingerer();
+      assert.deepEqual(lus, [], 'aucun de ces fils n’est lu');
+      assert.deepEqual([b.fils, b.sansQuestion, b.ecrites], [2, 2, 0], 'deux et trouvée : retenus par leur question, sautés');
+      assert.ok((await curseur())?.endsWith('|trouvee'), 'le curseur dépasse les fils sautés');
+      assert.equal((await entrees()).length, 0);
+    });
+
+    it('fil T15 et question notée : la fiche est reliée ; fil T15 à deux questions : ancrage par le texte comme avant, sans lien', async () => {
+      await ouvrirBoite();
+      const q = await filLaisse('t15-une', { code: 'T15', question: 'Comment utiliser la teinture sourcils brun avec l’oxydant ?', produitId: 101 });
+      fils.set('t15-une', filFictif('t15-une'));
+      await filLaisse('t15-deux', { code: 'T15', vu: '2026-11-20T10:00:05Z' });
+      await ecrireReponseBase(base.db, { chemin: 'ombre', jeu: 'confirme', issue: 'sans_candidate', simulation: { filId: 't15-deux', rang: 2, versionOmbre: 'v-test' }, questionId: await noterQuestion(base.db, { question: 'Autre question ?', produitId: null, origine: 'ombre' }) });
+      fils.set('t15-deux', { id: 't15-deux', messages: filFictif('t15-deux').messages.map((m) => ({ ...m, texte: m.texte })) });
+      const b = await ingerer();
+      assert.deepEqual([b.liees, b.ecrites], [1, 2]);
+      const l = await entrees();
+      assert.equal(l.length, 2);
+      assert.equal((await etatQuestion(q!)).etat, 'trouvee');
+      assert.ok(l.some((e) => e.question === QUESTION_FIXE), 'le fil à deux questions garde la question fixe du titre');
+    });
+
+    it('une question n’a qu’une réponse : deux réponses de l’équipe dans le fil, une seule fiche', async () => {
+      await ouvrirBoite();
+      await filLaisse('q3');
+      const f = filPaiement('q3');
+      f.messages.push(message('q3-m3', EQUIPE, [CLIENTE], 'Bonjour,\n\nLe paiement en trois fois n’existe pas sur la boutique pour le moment.', Date.parse('2026-11-20T11:00:00Z'), ['SENT']));
+      fils.set('q3', f);
+      const b = await ingerer();
+      assert.deepEqual([b.reponses, b.ecrites], [1, 1], 'la première réponse retenue ferme la question');
+      assert.equal((await entrees()).length, 1);
+    });
+
+    it('fil d’argent ou de litige : jamais appris, même avec une question notée', async () => {
+      await ouvrirBoite();
+      await filLaisse('arg');
+      const f = filPaiement('arg');
+      f.messages[0] = { ...f.messages[0]!, texte: `${DEMANDE_PAIEMENT} Je veux aussi un remboursement.` };
+      fils.set('arg', f);
+      const b = await ingerer();
+      assert.deepEqual([b.reponses, b.refus.argent_litige, b.ecrites], [1, 1, 0]);
+    });
+
+    it('ACCUSES-CONNAISSANCE-BOITE : un modèle du service (T18, T140…) parti hors du journal des envois n’est jamais lu comme la réponse de l’équipe, par le vrai relevé', async () => {
+      await ouvrirBoite();
+      await filLaisse('mod');
+      fils.set('mod', filPaiement('mod', texteDuModele('T18').replace(/\{prenom\}/g, '')));
+      const b = await ingerer();
+      assert.deepEqual([b.reponses, b.retenues, b.ecrites, b.refus.sans_phrase, b.ecarts.modele_service > 0], [1, 0, 0, 1, true]);
+      assert.equal((await entrees()).length, 0);
+    });
+
+    it('ACCUSES-CONNAISSANCE-BOITE : l’accusé de la boutique (reconnu à ses phrases, sans en-tête) n’est jamais une réponse de l’équipe ; une vraie réponse qui le cite reste l’équipe', async () => {
+      await ouvrirBoite();
+      await filLaisse('acc');
+      const accuse = 'Nous avons bien reçu votre message et notre équipe vous répondra dans les meilleurs délais.\nNous nous efforçons de répondre à toutes les demandes sous 2 jours ouvrés.';
+      fils.set('acc', filPaiement('acc', accuse));
+      const b = await ingerer();
+      assert.deepEqual([b.reponses, b.ecrites], [0, 0]);
+      await base.sql`delete from curseurs where cle = ${CLE_CURSEUR_BOITE}`;
+      await filLaisse('acc2', { vu: '2026-11-20T10:00:07Z' });
+      fils.set('acc2', filPaiement('acc2', `Bonjour,\n\n${R_PAIEMENT}\n\n> ${accuse.replace(/\n/g, '\n> ')}`));
+      const c = await ingerer();
+      assert.deepEqual([c.reponses, c.ecrites], [1, 1]);
+    });
   });
 
   describe('main : vrai connecteur Gmail sur un fetch bouchonné, aucun appel d’IA', () => {

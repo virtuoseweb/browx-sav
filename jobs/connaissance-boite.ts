@@ -9,17 +9,20 @@
 import { accessToken, ErreurGmail, estQuotaJournalier, getThread } from '../connectors/gmail.ts';
 import type { FilGmail, MessageGmail } from '../connectors/gmail.ts';
 import { collectNames } from '../core/anonymize.ts';
+import { lireMd } from '../core/modeles.ts';
+import { MODELES_CATALOGUE } from '../core/catalogue-modeles.ts';
+import { MESSAGES_ATTENTE, MODELES } from '../core/route/types.ts';
 import { ECARTS_PHRASE, lireReponseEquipe, REFUS_BOITE } from '../core/connaissance-boite.ts';
 import type { EcartPhrase, ProduitConnu, RefusBoite } from '../core/connaissance-boite.ts';
 import { AUTEUR_SERVICE, empreinteInformation } from '../core/connaissance-controle.ts';
 import { estFormulaire, estRebond, estReponseAutomatique, parserFormulaire } from '../eval/extract.ts';
 import { creerInformation, RefusConnaissance } from '../store/connaissance.ts';
-import { boiteOuverte, ecrireCurseurBoite, empreinteBoiteConnue, empreintesVersionsBoite, filsDeLaBoite, lireCurseurBoite, produitsConnus } from '../store/connaissance-boite.ts';
+import { boiteOuverte, ecrireCurseurBoite, empreinteBoiteConnue, empreintesVersionsBoite, filsDeLaBoite, lireCurseurBoite, produitsConnus, questionDuFil } from '../store/connaissance-boite.ts';
 import type { PositionBoite } from '../store/connaissance-boite.ts';
 import { exigerTables, lireInterrupteur, ouvrir } from '../store/db.ts';
 import type { Db } from '../store/db.ts';
 import { nosEnvoisDuFil } from '../store/dernier-auteur.ts';
-import { estAdresseBrowX, estNotreEnvoi, nosEnvois } from './entree.ts';
+import { estAccuseAutomatique, estAdresseBrowX, estNotreEnvoi, nosEnvois } from './entree.ts';
 import type { NosEnvois } from './entree.ts';
 import { deNotreCote } from './ombre-rangs.ts';
 
@@ -37,6 +40,8 @@ export interface BilanBoite {
   sautes: number; // fil refusé pour de bon par Gmail (autre 4xx propre au fil, 400 surtout) : sauté, compté, le curseur le dépasse ; jamais 401, 403, 408, 429 ni 5xx
   reponses: number; // réponses de l'équipe trouvées (ni envoi connu, ni brouillon, ni réponse automatique, adressées à une cliente du fil)
   sansDemande: number; // réponse sans message de la cliente avant elle
+  sansQuestion: number; // fil retenu par sa seule question notée, sans question unique et ouverte : sauté, le curseur le dépasse
+  liees: number; // informations écrites reliées à la question notée par le service (0 à blanc)
   retenues: number; // informations prêtes après le filtre (doublons compris)
   doublons: number;
   ecrites: number; // 0 à blanc
@@ -47,7 +52,7 @@ export interface BilanBoite {
 export interface SourcesBoite { lireFil(id: string): Promise<FilGmail> }
 
 const bilanVide = (ecrire: boolean): BilanBoite => ({
-  etat: 'fait', mode: ecrire ? 'ecrire' : 'a_blanc', fils: 0, lus: 0, illisibles: 0, introuvables: 0, sautes: 0, reponses: 0, sansDemande: 0, retenues: 0, doublons: 0, ecrites: 0,
+  etat: 'fait', mode: ecrire ? 'ecrire' : 'a_blanc', fils: 0, lus: 0, illisibles: 0, introuvables: 0, sautes: 0, reponses: 0, sansDemande: 0, sansQuestion: 0, liees: 0, retenues: 0, doublons: 0, ecrites: 0,
   refus: Object.fromEntries([...REFUS_BOITE, 'controle_base'].map((r) => [r, 0])) as BilanBoite['refus'],
   ecarts: Object.fromEntries(ECARTS_PHRASE.map((e) => [e, 0])) as Record<EcartPhrase, number>,
 });
@@ -60,6 +65,14 @@ export async function porteBoite(db: Db): Promise<'arret' | 'coupe' | 'ouvert'> 
 
 const adresse = (m: MessageGmail): string => (estFormulaire(m) ? m.repondreA?.adresse ?? '' : m.de.adresse).trim().toLowerCase();
 const parasite = (m: MessageGmail): boolean => estRebond(m) || estReponseAutomatique(m);
+
+// Textes des modèles d'attente et d'accusé du service (MESSAGES_ATTENTE : T15, T18, T93, T95, T111, T112, T115, T140 à T143), lus dans le dossier des modèles :
+// bloc entre ``` de chaque fichier. Un modèle illisible lève (jamais ignoré : la garde s'ouvrirait en silence).
+export function texteDuModele(code: string): string {
+  const fichier = MODELES_CATALOGUE.find((m) => m.code === code)?.fichier ?? `${MODELES[code as keyof typeof MODELES]}.fr.md`;
+  return [...lireMd(fichier).matchAll(/```\n([\s\S]*?)```/g)].map((m) => m[1]!).join('\n');
+}
+export const textesDuService = (): string[] => MESSAGES_ATTENTE.map(texteDuModele).filter((t) => t.trim() !== '');
 
 interface PaireLue { demande: string; cliente: string[]; reponse: string; noms: string[] }
 
@@ -77,7 +90,8 @@ export function pairesDuFil(fil: FilGmail, boite: string, nos: NosEnvois): { pai
   const paires: PaireLue[] = [];
   let sansDemande = 0;
   ms.forEach((m, i) => {
-    if (!deNotreCote(m, boite) || m.labelIds.includes('DRAFT') || estNotreEnvoi(m, nos) || parasite(m)) return;
+    // Un accusé de réception de la boutique reconnu à ses phrases (sans en-tête) n'est pas la réponse de l'équipe (ACCUSES-CONNAISSANCE-BOITE, estAccuseAutomatique).
+    if (!deNotreCote(m, boite) || m.labelIds.includes('DRAFT') || estNotreEnvoi(m, nos) || parasite(m) || estAccuseAutomatique(m, boite)) return;
     if (!m.a.some((d) => clientes.has(d.adresse.trim().toLowerCase()))) return;
     // Tous les messages de la cliente avant la réponse (santé, reprise) ; le dernier est la demande (ancrage du produit).
     const avant = ms.slice(0, i).filter((x) => !deNotreCote(x, boite) && !parasite(x));
@@ -104,6 +118,7 @@ export async function ingererBoite(o: {
   const max = Math.min(Math.max(1, Math.trunc(o.max)), MAX_ABSOLU);
   const cibles = await filsDeLaBoite(o.db, await lireCurseurBoite(o.db), max);
   bilan.fils = cibles.length;
+  const service = textesDuService();
   const produits: ProduitConnu[] = await produitsConnus(o.db);
   const connues = await empreintesVersionsBoite(o.db); // toutes les versions des entrées de la boîte, texte d'origine d'une entrée corrigée compris
   const vues = new Set<string>(); // empreintes déjà retenues dans cette tournée (à blanc : rien n'est écrit entre deux fils)
@@ -111,6 +126,13 @@ export async function ingererBoite(o: {
   for (const cible of cibles) {
     const encore = await porteBoite(o.db);
     if (encore !== 'ouvert') { bilan.etat = encore; break; }
+    // Question notée par le service (une seule, encore ouverte) : la fiche lui est reliée. Un fil retenu par elle seule sans question utilisable n'est pas lu.
+    const noteeDuFil = await questionDuFil(o.db, cible.id);
+    if (cible.parQuestion && noteeDuFil === null) {
+      bilan.sansQuestion++;
+      if (o.ecrire && !curseurBloque) await ecrireCurseurBoite(o.db, { le: cible.le, id: cible.id });
+      continue;
+    }
     let fil: FilGmail;
     try {
       fil = await o.sources.lireFil(cible.id);
@@ -137,7 +159,7 @@ export async function ingererBoite(o: {
     bilan.sansDemande += sansDemande;
     for (const p of paires) {
       bilan.reponses++;
-      const r = lireReponseEquipe(p, produits, o.maintenant);
+      const r = lireReponseEquipe({ ...p, service }, produits, o.maintenant, noteeDuFil === null ? undefined : { question: noteeDuFil.question, produitId: noteeDuFil.produitId });
       for (const e of ECARTS_PHRASE) bilan.ecarts[e] += r.ecarts[e];
       if (!r.ok) { bilan.refus[r.refus]++; continue; }
       bilan.retenues++;
@@ -145,14 +167,18 @@ export async function ingererBoite(o: {
       const empreinte = empreinteInformation(i.question, i.reponse, i.sources);
       if (vues.has(empreinte) || connues.has(empreinte) || await empreinteBoiteConnue(o.db, empreinte)) { bilan.doublons++; continue; }
       vues.add(empreinte);
-      if (!o.ecrire) continue;
+      if (!o.ecrire) { if (noteeDuFil !== null) break; continue; }
       try {
-        await creerInformation(o.db, { origine: 'equipe', auteur: AUTEUR_SERVICE, ...i });
+        await creerInformation(o.db, { origine: 'equipe', auteur: AUTEUR_SERVICE, ...i, questionId: noteeDuFil?.id ?? null });
         bilan.ecrites++;
+        if (noteeDuFil !== null) bilan.liees++;
       } catch (e) {
         if (!(e instanceof RefusConnaissance)) throw e;
         bilan.refus.controle_base++;
+        continue;
       }
+      // Une question n'a qu'une réponse : la première réponse retenue de l'équipe la ferme (creerInformation la passe à `trouvee`).
+      if (noteeDuFil !== null) break;
     }
     if (o.ecrire && !curseurBloque) await ecrireCurseurBoite(o.db, cible satisfies PositionBoite);
   }
@@ -192,7 +218,7 @@ export async function main(argv: string[], env: Record<string, string | undefine
   const base = ouvrir(env.DATABASE_URL!);
   try {
     await exigerTables(base.sql as unknown as Parameters<typeof exigerTables>[0], [
-      'connaissance_entrees', 'connaissance_versions', 'curseurs', 'parametres', 'fils', 'decisions', 'sous_categories', 'envois', 'envois_manuels',
+      'connaissance_entrees', 'connaissance_versions', 'connaissance_questions', 'reponses_base', 'curseurs', 'parametres', 'fils', 'decisions', 'sous_categories', 'envois', 'envois_manuels',
     ]);
     // Porte lue avant d'obtenir un jeton : coupé ou arrêté, aucun appel à Google.
     const porte = await porteBoite(base.db);

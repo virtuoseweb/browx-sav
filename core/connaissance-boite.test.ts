@@ -277,7 +277,60 @@ describe('réponses passées de l’équipe : filtre pur', () => {
   });
 
   it('listes fermées : codes de refus et d’écart, jamais un texte', () => {
-    assert.deepEqual([...REFUS_BOITE], ['vide', 'donnee_personnelle', 'sante', 'sans_phrase', 'sans_produit', 'controle']);
+    assert.deepEqual([...REFUS_BOITE], ['vide', 'donnee_personnelle', 'sante', 'argent_litige', 'sans_phrase', 'sans_produit', 'controle']);
     assert.ok(ECARTS_PHRASE.includes('reprise') && !ECARTS_PHRASE.includes('salutation' as never) && !ECARTS_PHRASE.includes('signature' as never));
+  });
+
+  // APPRENTISSAGE-EQUIPE-1203 : question notée par le service, fil d'argent ou de litige.
+  it('APPRENTISSAGE-EQUIPE-1203 : une question notée remplace la question fixe ; produit connu ou aucun produit (fiche générale)', () => {
+    const q = 'Quels sont les moyens de paiement acceptés sur la boutique ?';
+    const generale = lireReponseEquipe({ demande: 'Bonjour, quels moyens de paiement acceptez-vous ?', cliente: [], reponse: reponse('La boutique accepte les cartes bancaires et PayPal pour régler les commandes.'), noms: NOMS }, PRODUITS, MAINTENANT, { question: q, produitId: null });
+    assert.equal(generale.ok, true, JSON.stringify(generale));
+    if (!generale.ok) return;
+    assert.deepEqual([generale.information.question, generale.information.produitId, generale.information.produitTitre, generale.information.sujet], [q, null, null, 'Réponse passée de l’équipe']);
+    // Produit de la question : retenu même si ni la demande ni la réponse ne le nomment.
+    const produit = lireReponseEquipe({ demande: 'Bonjour, combien de temps garder le produit sur les sourcils ?', cliente: [], reponse: reponse(P2), noms: NOMS }, PRODUITS, MAINTENANT, { question: 'Combien de temps garder la teinture sur les sourcils ?', produitId: 101 });
+    assert.equal(produit.ok && produit.information.produitId, 101);
+    // Produit de la question retiré de la boutique (absent de la liste) : refus, jamais une fiche sans produit par erreur.
+    const retire = lireReponseEquipe({ demande: DEMANDE, cliente: [], reponse: reponse(P2), noms: NOMS }, PRODUITS, MAINTENANT, { question: 'Quelle question ?', produitId: 999 });
+    assert.deepEqual(retire.ok ? 'ok' : retire.refus, 'sans_produit');
+    // Sans question notée : l'ancrage par le texte reste exigé (un fil sans produit nommé est refusé).
+    assert.deepEqual((() => { const r = lire(reponse('La boutique accepte les cartes bancaires et PayPal pour régler les commandes.'), 'Bonjour, quels moyens de paiement acceptez-vous ?'); return r.ok ? 'ok' : r.refus; })(), 'sans_produit');
+  });
+
+  it('APPRENTISSAGE-EQUIPE-1203 : une question notée ne lève aucune garde de texte (donnée personnelle, santé) ni le contrôle final', () => {
+    const q = 'Quels sont les moyens de paiement acceptés sur la boutique ?';
+    const ancre = { question: q, produitId: null };
+    const perso = lireReponseEquipe({ demande: 'Bonjour, quels moyens de paiement ?', cliente: [], reponse: reponse('Écrivez à conseil.fictif@exemple.test pour connaître les moyens acceptés.'), noms: NOMS }, PRODUITS, MAINTENANT, ancre);
+    assert.deepEqual(perso.ok ? 'ok' : perso.refus, 'donnee_personnelle');
+    const sante = lireReponseEquipe({ demande: 'Bonjour, quels moyens de paiement ? Je suis enceinte.', cliente: [], reponse: reponse('La boutique accepte les cartes bancaires et PayPal pour régler les commandes.'), noms: NOMS }, PRODUITS, MAINTENANT, ancre);
+    assert.deepEqual(sante.ok ? 'ok' : sante.refus, 'sante');
+    // Question notée qui porterait un nom de la cliente : le contrôle final la refuse.
+    const nom = lireReponseEquipe({ demande: 'Bonjour, quels moyens de paiement ?', cliente: [], reponse: reponse('La boutique accepte les cartes bancaires et PayPal pour régler les commandes.'), noms: NOMS }, PRODUITS, MAINTENANT, { question: 'Que répond l’équipe à Jeanne Fictive ?', produitId: null });
+    assert.deepEqual(nom.ok ? 'ok' : nom.refus, 'controle');
+  });
+
+  it('APPRENTISSAGE-EQUIPE-1203 : un fil d’argent, de litige, de plainte ou de menace n’apprend rien, avec ou sans question notée', () => {
+    const REP = reponse(P1, P2);
+    const fils = [
+      'Bonjour, je veux un remboursement de la teinture sourcils brun.',
+      'Bonjour, mon avocat va vous écrire au sujet de la teinture sourcils brun.',
+      'Bonjour, je conteste le paiement de la teinture sourcils brun auprès de ma banque.',
+      'Bonjour, je vous envoie une mise en demeure au sujet de la teinture sourcils brun.',
+      'Bonjour, je vais porter plainte au sujet de la teinture sourcils brun.',
+    ];
+    for (const demande of fils) {
+      for (const ancre of [undefined, { question: 'Comment utiliser la teinture ?', produitId: 101 }]) {
+        const r = lireReponseEquipe({ demande, cliente: [demande], reponse: REP, noms: NOMS }, PRODUITS, MAINTENANT, ancre);
+        assert.deepEqual(r.ok ? 'ok' : r.refus, 'argent_litige', demande);
+      }
+    }
+    // Un message plus ancien du fil suffit.
+    const ancien = lireReponseEquipe({ demande: DEMANDE, cliente: ['Bonjour, je veux être remboursée.'], reponse: REP, noms: NOMS }, PRODUITS, MAINTENANT);
+    assert.deepEqual(ancien.ok ? 'ok' : ancien.refus, 'argent_litige');
+    // Témoin : la même réponse à une question d'usage passe.
+    assert.equal(lire(REP).ok, true);
+    // Une question d'information sur les moyens de paiement n'est pas un fil d'argent (décision 36).
+    assert.equal(lireReponseEquipe({ demande: 'Bonjour, quels moyens de paiement acceptez-vous ?', cliente: [], reponse: reponse('La boutique accepte les cartes bancaires et PayPal pour régler les commandes.'), noms: NOMS }, PRODUITS, MAINTENANT, { question: 'Quels moyens de paiement ?', produitId: null }).ok, true);
   });
 });

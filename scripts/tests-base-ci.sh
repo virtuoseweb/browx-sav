@@ -56,7 +56,8 @@ set -u
 # F9-TICKET-RETOUR-1202 (2026-12-02) : fichiers neufs jobs/gestes-retour.test.ts 12 (préparation, ticket F9 puis T180, P1, alerte du colis revenu) et store/migration-0080.test.ts 3 ; MIN_TOTAL 2349 + 15 = 2364.
 # NOMS-PRODUITS-SKU-1202 (2026-12-02) : fichiers neufs store/variantes-shopify.test.ts 6 et store/migration-0081.test.ts 3 ; application/lib/logistique-rendu.spec.ts 5 (+1) ; MIN_TOTAL 2364 + 10 = 2374 (suite complète rejouée sur 148 fichiers, préfixe sku1202 : 2373 passés dont jobs/parcours/retours-stocks.test.ts 2 sur 3, garde de source du câblage des lecteurs mise à jour puis rejouée seule sur base neuve : 3 sur 3).
 # COLIS-BLOQUE-RUPTURE-1202 (2026-12-02) : jobs/passage.test.ts 214 (+3 : fait « stock du produit » posé par le vrai passage, T38 en ombre seule ; ligne C du suivi lu et T7 départagée, jamais en envoi), store/logistique.test.ts 10 (+1 : stockDuProduit sur base) ; MIN_TOTAL 2374 + 4 = 2378.
-MIN_TOTAL=2378
+# APPRENTISSAGE-EQUIPE-1203 (2026-12-03) : jobs/connaissance-boite.test.ts 29 (+9 : question notée, fil d'argent, accusés et modèles du service, sélection) ; MIN_TOTAL 2378 + 9 = 2387 = mesure (suite complète rejouée, préfixe app1203, 148 fichiers, aucun rouge).
+MIN_TOTAL=2387
 # Plancher de tests passés PAR FICHIER, un pour chaque fichier trouvé (mesure du 2026-11-16, Postgres.app 18) ; un fichier sans plancher fait échouer le script.
 # Ajouter un fichier sur base = ajouter sa ligne ici (le message d'échec donne le nombre mesuré) et remonter MIN_TOTAL.
 plancher_de() {
@@ -110,7 +111,7 @@ plancher_de() {
     jobs/reponse-base-auto.test.ts) echo 9 ;;
     jobs/connaissance-fiches.test.ts) echo 6 ;;
     jobs/connaissance-recherche.test.ts) echo 6 ;;
-    jobs/connaissance-boite.test.ts) echo 20 ;;
+    jobs/connaissance-boite.test.ts) echo 29 ;;
     jobs/valeurs-relecture.test.ts) echo 8 ;;
     jobs/passage.test.ts) echo 214 ;;
     jobs/porte-t66.test.ts) echo 5 ;;

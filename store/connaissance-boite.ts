@@ -35,13 +35,33 @@ export async function ecrireCurseurBoite(db: Pick<Db, 'insert'>, p: PositionBoit
 }
 
 // Fils retenus après `apres`, au plus `max`, dans l'ordre du curseur. `question_avant_achat` exclu en v1 (prix, disponibilité : pas de fait durable).
-export async function filsDeLaBoite(db: Pick<Db, 'execute'>, apres: PositionBoite | null, max: number): Promise<PositionBoite[]> {
+// APPRENTISSAGE-EQUIPE-1203 : s'ajoutent les fils où le service a laissé la demande à l'équipe en notant une question (ligne `reponses_base` `non_couverte` ou
+// `sans_candidate`, qui porte `question_id`), sauf un fil dont une décision est urgente ou porte l'accusé d'un signalement (T140 à T143 : plainte, menace,
+// paiement contesté, montant). `parQuestion` : retenu par cette seule voie (jamais T15 ni `question_produit`).
+export const CODES_SIGNALEMENT = ['T140', 'T141', 'T142', 'T143'] as const;
+export interface FilDeLaBoite extends PositionBoite { parQuestion: boolean }
+export async function filsDeLaBoite(db: Pick<Db, 'execute'>, apres: PositionBoite | null, max: number): Promise<FilDeLaBoite[]> {
   const suite = apres === null ? sql`true` : sql`(coalesce(f.dernier_message_le, f.vu_le), f.id) > (${apres.le}::timestamptz, ${apres.id})`;
-  const lignes = await db.execute(sql`select f.id, coalesce(f.dernier_message_le, f.vu_le)::text as le from fils f
-    where ${suite} and exists (select 1 from decisions d left join sous_categories s on s.decision_id = d.id
-      where d.fil_id = f.id and (d.code_message = 'T15' or (s.source = 'ia' and s.sous_categorie = 'question_produit')))
-    order by coalesce(f.dernier_message_le, f.vu_le), f.id limit ${max}`) as unknown as { id: string; le: string }[];
-  return lignes.map((l) => ({ id: l.id, le: l.le }));
+  const t15 = sql`exists (select 1 from decisions d left join sous_categories s on s.decision_id = d.id
+      where d.fil_id = f.id and (d.code_message = 'T15' or (s.source = 'ia' and s.sous_categorie = 'question_produit')))`;
+  const notee = sql`exists (select 1 from reponses_base r where r.fil_id = f.id and r.question_id is not null and r.issue in ('non_couverte', 'sans_candidate'))
+      and not exists (select 1 from decisions d where d.fil_id = f.id and (d.urgente or d.code_message in (${sql.join(CODES_SIGNALEMENT.map((c) => sql`${c}`), sql`, `)})))`;
+  const lignes = await db.execute(sql`select f.id, coalesce(f.dernier_message_le, f.vu_le)::text as le, not ${t15} as par_question from fils f
+    where ${suite} and (${t15} or (${notee}))
+    order by coalesce(f.dernier_message_le, f.vu_le), f.id limit ${max}`) as unknown as { id: string; le: string; par_question: boolean }[];
+  return lignes.map((l) => ({ id: l.id, le: l.le, parQuestion: l.par_question }));
+}
+
+export interface QuestionDuFil { id: number; question: string; produitId: number | null }
+// Question notée de CE fil : une seule question distincte (sinon on ne sait pas à laquelle l'équipe répond) et encore ouverte (`a_chercher` ou `sans_resultat` :
+// jamais une question déjà trouvée, écartée ou en cours de recherche). Sinon null.
+export async function questionDuFil(db: Pick<Db, 'execute'>, filId: string): Promise<QuestionDuFil | null> {
+  const lignes = await db.execute(sql`select distinct q.id, q.question, q.produit_id::text as produit_id, q.etat from reponses_base r
+    join connaissance_questions q on q.id = r.question_id
+    where r.fil_id = ${filId} and r.issue in ('non_couverte', 'sans_candidate')`) as unknown as { id: number; question: string; produit_id: string | null; etat: string }[];
+  const l = lignes[0];
+  if (lignes.length !== 1 || l === undefined || (l.etat !== 'a_chercher' && l.etat !== 'sans_resultat')) return null;
+  return { id: l.id, question: l.question, produitId: l.produit_id === null ? null : Number(l.produit_id) };
 }
 
 // Une entrée de la boîte au même texte existe-t-elle déjà, quel que soit son état ? Une entrée écartée par l'équipe n'est jamais recréée.

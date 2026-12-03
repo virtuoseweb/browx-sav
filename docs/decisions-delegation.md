@@ -1249,6 +1249,15 @@ ce genre de cas. Les numéros entre parenthèses sont ceux des fils de la revue.
     sans réponse, il laisse l'équipe et APPREND de sa réponse : elle devient une fiche réutilisée la fois suivante. Fiches à créer : zones de livraison
     (liste des pays de la boutique, 6), formations et partenaire de formation avec leurs liens, pas de conseil par téléphone (8), composition consultable sur
     la fiche du produit, lien donné si le produit est connu, sinon question du produit (16), informations de livraison et de paiement visibles sur le site (15).
+    Complément `APPRENTISSAGE-EQUIPE-1203` (2026-12-03, par délégation, aucun nouvel appel de modèle) : l'apprentissage existait pour les seuls fils T15 ou
+    `question_produit`, un produit nommé, à la main (`jobs/connaissance-boite.ts`, poste de Simon). Il couvre désormais aussi le fil où le service a laissé la
+    demande à l'équipe en notant une question (ligne `reponses_base` `non_couverte` ou `sans_candidate`, question reformulée de `connaissance_questions`) :
+    la réponse de l'équipe devient une fiche `equipe` écrite par `service`, « À vérifier », reliée à cette question (qui passe à `trouvee`, donc plus de
+    recherche web payante), avec le produit de la question ou sans produit (fiche générale). Une question = une réponse (la première retenue), et une seule
+    question distincte et encore ouverte par fil. Statut et réutilisation inchangés : candidate en ombre seulement (`admissibleCandidate`), jamais en réel ni
+    en `auto` avant la vérification d'une personne. Jamais apprises : un fil dont une décision est urgente ou porte T140 à T143, un fil dont la cliente parle de
+    santé (déjà), de remboursement, de litige, de paiement contesté ou de menace (refus `argent_litige`), une réponse à donnée personnelle (déjà), un accusé
+    reconnu à ses phrases, un message qui reprend cinq mots d'un modèle d'attente ou d'accusé du service (`MESSAGES_ATTENTE`, écart `modele_service`).
 37. **Rupture de stock** (7) : le texte de l'équipe est le modèle (alerte de retour en stock sur la fiche du produit).
 38. **Professionnels et partenariats** (1, 11, 12, 25). Un professionnel qui demande des prix reçoit le modèle « nos prix sont déjà professionnels », ce
     n'est plus hors périmètre (25). Demande d'ambassadrice ou de revente simple : texte de l'équipe (programme complet, compte Instagram et site demandés, 11).
