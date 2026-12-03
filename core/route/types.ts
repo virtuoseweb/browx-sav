@@ -447,6 +447,9 @@ export interface Entree {
   // Mail.ru, citation sous laquelle la signature est posée) ; ajouté au compte de l'unité lue, il rend le seuil de la base (garde).
   lecture?: { sousEnteteBoutique: number; masquesDansOriginal: number; nonLatineRetiree?: number };
   piecesJointes: number;
+  // PIECE-JOINTE-OMBRE-1203 : toutes les pièces de l'unité sont décrites par l'arbre MIME et sont des images (hors e-mail joint) ; posé par jobs/entree.ts.
+  // Absent : inconnu ou une pièce non image (PDF, document : elle peut porter une demande que le service ne lit pas), la garde reste sans ombre.
+  piecesImagesSeules?: true;
   // Lecture des pièces jointes par l'IA (Réglages, `lecture_pieces_active`, 2026-11-15). Absent ou faux : coupée, routeur d'avant. Vrai : les
   // pièces que le flux a demandées (fil JUSTIFICATIFS_DEMANDES ou ATTESTATION_ATTENDUE) sont lues ; une pièce non demandée l'est aussi (G4,
   // 2026-11-16) quand le TEXTE mène à un code de CODES_OUVRABLES_PIECE, et ne fait que maintenir le veto ou laisser passer cette route.
@@ -518,6 +521,18 @@ export interface FaitsReprise {
   pieceNeutre?: boolean;
 }
 
+export interface PieceIgnoreeOmbre {
+  ombreSeule: true;
+  route: Route; // route que le texte aurait rendue (jamais exception ni aucune_action)
+  routeAujourdhui: 'exception'; // toujours : la garde tient
+  motif: string; // motif du texte
+  regle: string;
+  code: CodeMessage | null; // modèle que le texte aurait envoyé
+  variante: string | null;
+  actions: CodeAction[];
+  veto: string | null;
+}
+
 export interface Diagnostic {
   etape: string; // dernière étape de la chaîne atteinte
   // Pièce non demandée lue neutre sur une exception née avant le constat (lot des pièces, ombre) : les faits relus par le recours la portent
@@ -545,6 +560,11 @@ export interface Diagnostic {
   // `lu` : faux quand le texte n'a rien donné de fiable (A et B arrêtés à une porte de classification, ou classifieurs non appelés) : leurs lectures ne sont pas écrites.
   // `codeMessage` : le modèle que le texte aurait envoyé (G4 : le passage ne lit la pièce que pour un code de CODES_OUVRABLES_PIECE ; mesure).
   texteInattendu?: { route: Route; motif: string; lu: boolean; codeMessage: CodeMessage | null };
+  // PIECE-JOINTE-OMBRE-1203 (ombre seule, mesure : la levée de la garde des pièces reste une décision de Simon) : ce que le TEXTE aurait répondu sans la garde
+  // `piece_jointe_inattendue`, images seules, restrictions fermées (core/route.ts pieceIgnoreeEnOmbre). La sortie, elle, reste l'exception de la garde, champ
+  // pour champ : route du jour toujours l'exception, aucun envoi, aucun geste, aucun ticket (`actions` ici n'est qu'un constat). `veto` : sous-raison de la
+  // pièce (`veto_<code>`, `non_tentee_<raison>`), null si la pièce n'a pas été lue. Absent : la restriction a joué, ou le texte n'aurait pas répondu.
+  pieceIgnoreeOmbre?: PieceIgnoreeOmbre;
   // Concordances de A et B levées par la décision de Simon du 2026-11-22 (core/route.ts, étape 5) : `precision_divergente` (même lecture, un seul
   // manque déclaré), `autre_sav_hors_perimetre` (lecture retenue autre_sav), `numero_un_seul` (n° d'un seul classifieur, égal à l'extracteur strict), `non_reception_departagee` (A ≠ B autour de `livre_non_recu`, non-réception confirmée par le lexique : 2026-12-01), `non_reception_sans_numero` (e-mail A sans n°), `livre_non_recu_par_les_faits` et `suivi_par_les_faits` (commande lue, 2026-12-01), `livre_non_recu_par_le_suivi` (divergence départagée par la livraison lue chez le transporteur, SUIVI-COLIS-1202), `signal_evenement_modele_seul` (T7), `signal_colis_sans_contenu_est_la_demande` (T4, produit_manquant ou quantite : 2026-12-01).
   // Absent quand aucune ne joue (les sorties de référence restent identiques).

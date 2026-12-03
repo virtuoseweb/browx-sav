@@ -567,6 +567,27 @@ T4 est ouvert au routeur depuis le 2026-11-16 (lot 3, §5.1). Depuis la vague 3 
     rejoué par ce lot, la lecture réelle des pièces étant coûteuse) ; le gain porte sur les demandes futures.
   - **Limites** : mesuré en ombre seulement (lecture réelle coûteuse) ; un « non » erroné sur `defaut_visible` laisserait passer une réponse juste
     au texte mais manquerait le défaut ; la jonction des pièces aux tickets Futurlog (G4, `Attachments`) n'est pas branchée (aucun exécuteur F2 ou F3).
+  (3 quinquies) **Pièce non demandée, image seule : ce que le texte aurait répondu sans la garde, en ombre seule (`PIECE-JOINTE-OMBRE-1203`, 2026-12-03, mesure seulement)**.
+  Lever la garde des pièces reste une décision de Simon, NON prise : ce lot ne change ni la route du jour, ni le motif, ni un envoi, un geste ou un ticket.
+  Quand la sortie est `piece_jointe_inattendue` (veto d'une pièce lue, pièce non lue, lecture coupée) et que la route du TEXTE répond (modèle ou flux, jamais
+  `exception` ni `aucune_action`), le routeur pose `Diagnostic.pieceIgnoreeOmbre` : `{ ombreSeule: true, route, routeAujourdhui: 'exception', motif, regle, code,
+  variante, actions, veto }`. Porteur : le diagnostic (patron de `texteInattendu` et `lectureElargie`), pas la sortie : ni `MODELES_OMBRE_SEULE` ni `ombreSeule`
+  de `avecEnvoi` ne conviennent (ils placent le modèle dans `route` et dans `motif`, que la sortie, le recours, `exclusions-dures.ts` et les compteurs lisent
+  comme `exception` et `piece_jointe_inattendue`). `actions` n'est qu'un constat de ce que le texte aurait préparé : la sortie garde `actions: []`.
+  **Restrictions fermées** (échec fermé, `pieceIgnoreeEnOmbre`, `core/route.ts`) : (1) images seules : `Entree.piecesImagesSeules`, posé par `jobs/entree.ts`
+  (`piecesImagesSeules`) quand chaque message de l'unité qui porte une pièce la décrit et que toutes sont `image/*` hors e-mail joint ; un PDF, un document, un
+  calendrier, une pièce non décrite : pas de drapeau, comportement d'avant (une demande peut y être écrite que le service ne lit pas) ; (2) expéditeur
+  authentifié et sans Reply-To différent ; (3) aucune santé (ceinture : la chaîne du texte la tient déjà, mutant équivalent) ; (4) pas de réponse à une attente :
+  e-mail A (`EN_ATTENTE_NUMERO_COMMANDE`) et demande de précision T9 (`EN_ATTENTE_PRECISION`) ; les pièces attendues des flux 3 et 4 passent par une autre branche, et le
+  premier message d'erreur de préparation à pièce reste P3b (flux 3, `pieces_rattachees`) ; (5) pas d'objet de notification ; (6) pas de texte sous garde de
+  lecture, pas de reprise. Tenues en amont, jamais atteintes ici (prouvées par scénario, sans garde redondante) : exclusions et réponses automatiques
+  (`aucune_action`), fil repris (`HUMAIN`), adresse Brow.X, consigne (`consigne_ia`, lue dans le texte ou la pièce), texte masqué. Un veto de lecture est noté dans
+  `veto` (`type`, `defaut`, `contradiction`…) ; une pièce neutre laisse passer la route du texte comme avant (G4), sans ombre.
+  **Compteur** : `sousraison_piece_jointe_inattendue_piece_jointe_ignoree_en_ombre` (tous ces fils) et `..._piece_jointe_ignoree_en_ombre_<code>` (modèle du texte, en
+  minuscules, `t11`), dans le bilan du passage et donc du rejeu. Le diagnostic n'est pas écrit en base : l'ombre ne s'isole que par ces comptes, pas par fil
+  (suite nommée `PIECE-JOINTE-OMBRE-PERSISTANCE` dans `tasks/todo.md`). Parité du réel : `core/route.test.ts` rejoue les 299 scénarios avec une image jointe, drapeau
+  posé ou non (même sortie champ pour champ, seul le diagnostic d'ombre et le compteur changent) ; scénarios r293 à r299 (suivi, question produit, flux 3 inchangé,
+  PDF, santé, non authentifié, réponse à l'e-mail A).
   (4) **Sous-catégorie d'un veto de lecture** (P5) : pour `texte_masque` et `ecriture_non_latine`, et pour `moins_de_3_mots` d'un texte récupéré
   sous un en-tête de la boutique, quand le texte lu a 3 mots au moins, la sous-catégorie vient du classifieur de sous-catégorie
   (`core/sous-categorie-codes.ts`, `motifADetaillerSiLisible`) ; le motif reste dans la décision. Seul le texte visible lu est transmis, jamais

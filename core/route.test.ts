@@ -298,6 +298,7 @@ export function construireEntree(sc: Scenario, ann: Annotation): Construit {
     messages: textes.map((texte) => ({ texte, recuLe: recue.toISOString() })),
     texteMasque: '',
     piecesJointes: prendre<number>('piecesJointes') ?? 0,
+    ...(prendre<boolean>('piecesImagesSeules') === true ? { piecesImagesSeules: true as const } : {}),
     imagesEnLigneKo: prendre<number>('imageEnLigneKo') !== undefined ? [sc.donnees.imageEnLigneKo as number] : [],
     exclusion: reponseAutomatique ? 'reponse_automatique' : null,
     expediteur: {
@@ -426,10 +427,10 @@ export const ECARTS_CONNUS_BASE: { id: string; raison: string; section: string }
 export const ECARTS_CONNUS = ECARTS_CONNUS_BASE;
 const idsEcarts = new Set(ECARTS_CONNUS.map((x) => x.id));
 
-describe('routeur : 292 scénarios, chemin réel (fixtures -> entrée typée -> router)', () => {
+describe('routeur : 299 scénarios, chemin réel (fixtures -> entrée typée -> router)', () => {
   it('chaque scénario a une annotation A/B et inversement', () => {
-    assert.equal(scenarios.length, 292); // r287 à r292 : REPRISE-APRES-DEMANDE-1203 (réponse à T9 relue sous la suite, en ombre ; gardes identité, santé, seconde T9, automate) ; r262 à r286 : SUIVI-SANS-LIEN-1202 (complément de la décision 49 : T184 à T187 ; r089, r101, r104, r105, r223, r247 et r260 modifiés) ; r258 à r261 : DECISION-49 (suivi de colis, tous transporteurs, sans fait de suivi lu) ; r251 modifié (décision 48, Mondial Relay) ; r255 à r257 : ARTICLE-MANQUANT-SANS-NUMERO-1202 (décision 47, article manquant sans n° : T183 ; r211 modifié : T9 devenu T183) ; r245 à r254 : COLIS-BLOQUE-RUPTURE-1202 (immobilité lue chez le transporteur, livré non reçu départagé par le suivi lu, rupture de stock lue) ; r241 à r244 : MODELES-MANQUANTS-1202 (décision 32, plainte de livraison avec montants, suivi d'abord ; T180 à T182, décisions 28 à 30) ; r224 à r231 : PRO-PARTENARIAT-1202 (décision 38 : professionnels, débutante, distribution, partenariat porteur) ; r223 : LIVRAISON-MONTANT-1201 (montants de la commande et de la livraison choisie, aucun paiement contesté) ; r211 à r222 : NUMERO-ABSENT-QUESTION-1201 (n° demandé pour une erreur de préparation ou un défaut) ; r207 à r210 : FACTURE-1201 (n° de TVA, T170) ; r204 à r206 : REMB-AUTO-1201 (annulez et remboursez) et FUSION-PASSAGES-1201 (garde du message entier), 2026-12-01 ; r188 et r189 : passages ;  r199 à r203 : SANTE-1201 (2026-12-01, santé par les fiches validées, route du jour inchangée) ; r185 et r186 : 2026-12-01 (signal colis sans contenu, T4) ; r187 à r189 : 2026-12-01 soir (menace levée, fusion, paire nommée par le classifieur) ; r190 à r198 : NEGO-1201 (2026-12-01, négociation commerciale)
-    assert.equal(annotations.length, 292);
+    assert.equal(scenarios.length, 299); // r293 à r299 : PIECE-JOINTE-OMBRE-1203 (image jointe : T11 et T15 calculés en ombre seule au diagnostic, flux 3 P3b, PDF, santé, non authentifié et réponse à l'e-mail A inchangés) ; r287 à r292 : REPRISE-APRES-DEMANDE-1203 (réponse à T9 relue sous la suite, en ombre ; gardes identité, santé, seconde T9, automate) ; r262 à r286 : SUIVI-SANS-LIEN-1202 (complément de la décision 49 : T184 à T187 ; r089, r101, r104, r105, r223, r247 et r260 modifiés) ; r258 à r261 : DECISION-49 (suivi de colis, tous transporteurs, sans fait de suivi lu) ; r251 modifié (décision 48, Mondial Relay) ; r255 à r257 : ARTICLE-MANQUANT-SANS-NUMERO-1202 (décision 47, article manquant sans n° : T183 ; r211 modifié : T9 devenu T183) ; r245 à r254 : COLIS-BLOQUE-RUPTURE-1202 (immobilité lue chez le transporteur, livré non reçu départagé par le suivi lu, rupture de stock lue) ; r241 à r244 : MODELES-MANQUANTS-1202 (décision 32, plainte de livraison avec montants, suivi d'abord ; T180 à T182, décisions 28 à 30) ; r224 à r231 : PRO-PARTENARIAT-1202 (décision 38 : professionnels, débutante, distribution, partenariat porteur) ; r223 : LIVRAISON-MONTANT-1201 (montants de la commande et de la livraison choisie, aucun paiement contesté) ; r211 à r222 : NUMERO-ABSENT-QUESTION-1201 (n° demandé pour une erreur de préparation ou un défaut) ; r207 à r210 : FACTURE-1201 (n° de TVA, T170) ; r204 à r206 : REMB-AUTO-1201 (annulez et remboursez) et FUSION-PASSAGES-1201 (garde du message entier), 2026-12-01 ; r188 et r189 : passages ;  r199 à r203 : SANTE-1201 (2026-12-01, santé par les fiches validées, route du jour inchangée) ; r185 et r186 : 2026-12-01 (signal colis sans contenu, T4) ; r187 à r189 : 2026-12-01 soir (menace levée, fusion, paire nommée par le classifieur) ; r190 à r198 : NEGO-1201 (2026-12-01, négociation commerciale)
+    assert.equal(annotations.length, 299);
     assert.deepEqual(scenarios.map((s) => s.id), annotations.map((a) => a.id));
   });
 
@@ -3668,5 +3669,164 @@ describe('suivi lu chez le transporteur : gardes (SUIVI-COLIS-1202)', () => {
   });
   it('au relais lu : retrait en difficulté écrit : la sortie d\'avant d\'un point relais', () => {
     assert.equal(jouer('r236', (e) => { e.messages = e.messages.map((m) => ({ ...m, texte: `${m.texte} Je n'ai pas reçu de code pour le retirer.` })); }), 'exception/exception:-:intention_point_relais_sans_flux');
+  });
+});
+
+// PIECE-JOINTE-OMBRE-1203 : une image jointe n'ouvre rien (lever la garde des pièces reste une décision de Simon, non prise) ; le routeur calcule seulement, au
+// diagnostic, ce que le texte aurait répondu sans la garde (ombre seule). Chemin réel : scénario -> entrée -> router, puis la même entrée avec et sans le
+// drapeau `piecesImagesSeules` (posé par jobs/entree.ts, image/* sur toutes les pièces décrites).
+describe('PIECE-JOINTE-OMBRE-1203 : ce que le texte aurait répondu sans la garde des pièces, en ombre seule', () => {
+  const sansOmbre = (s: Sortie): Sortie => {
+    const { pieceIgnoreeOmbre: _o, ...diagnostic } = s.diagnostic;
+    return { ...s, diagnostic };
+  };
+  const CODES_OMBRE = (c: string): boolean => c.startsWith('piece_jointe_ignoree_en_ombre');
+  const jouerDe = (id: string, mod?: (e: Entree) => void): { e: Entree; s: Sortie } => {
+    const e = structuredClone(entreeDe(id).entree);
+    mod?.(e);
+    return { e, s: router(e) };
+  };
+  // La garde tient champ pour champ, dans la sortie : route du jour, motif, règle, aucun envoi, aucun geste, aucun ticket.
+  const gardeTenue = (s: Sortie, nom: string): void => {
+    assert.deepEqual([s.route, s.routeAujourdhui, s.motif, s.regle], ['exception', 'exception', 'piece_jointe_inattendue', 'R2.2, §4 ligne X'], nom);
+    assert.deepEqual([s.codeMessage, s.modele, s.actions, s.prenom, s.variante, s.envoiAuPlusTot], [null, null, [], null, null, null], nom);
+  };
+
+  it('r293, r294 : suivi et question produit avec une image : la garde tient, T11 et T15 sont calculés en ombre seule, comptés à part', () => {
+    for (const [id, code, motif] of [['r293', 'T11', 'colis_en_route_lu'], ['r294', 'T15', 'question_produit_attente']] as const) {
+      const { e, s } = jouerDe(id);
+      gardeTenue(s, id);
+      const o = s.diagnostic.pieceIgnoreeOmbre;
+      assert.ok(o !== undefined, `${id} : ombre absente`);
+      assert.deepEqual([o.ombreSeule, o.route, o.routeAujourdhui, o.code, o.motif, o.veto], [true, 'modele_brow_x', 'exception', code, motif, null], id);
+      const sr = sousRaisons(e, s);
+      assert.ok(sr.includes('piece_jointe_ignoree_en_ombre') && sr.includes(`piece_jointe_ignoree_en_ombre_${code.toLowerCase()}`), `${id} : ${sr.join(',')}`);
+      assert.equal(s.diagnostic.texteInattendu?.codeMessage, code, `${id} : texteInattendu inchangé`);
+    }
+  });
+
+  it('r295 à r299 : flux 3 (P3b), PDF, santé, non authentifié, réponse à l\'e-mail A : sortie d\'avant, aucune ombre', () => {
+    const attendus: [string, string][] = [['r295', 'pieces_rattachees'], ['r296', 'piece_jointe_inattendue'], ['r297', 'piece_jointe_inattendue'], ['r298', 'piece_jointe_inattendue'], ['r299', 'piece_jointe_inattendue']];
+    for (const [id, motif] of attendus) {
+      const { e, s } = jouerDe(id);
+      assert.equal(s.motif, motif, id);
+      assert.equal(s.diagnostic.pieceIgnoreeOmbre, undefined, `${id} : ombre posée`);
+      assert.deepEqual(sousRaisons(e, s).filter(CODES_OMBRE), [], id);
+    }
+    assert.equal(jouerDe('r295').s.route, 'flux_3');
+  });
+
+  it('parité : tous les scénarios, avec une pièce jointe, drapeau posé ou non : même sortie, seul le diagnostic d\'ombre change (et le compteur)', () => {
+    let posees = 0;
+    let avecGeste = 0;
+    for (const sc of scenarios) {
+      const base = construireEntree(sc, annotationParId.get(sc.id)!).entree;
+      // Les scénarios sans pièce reçoivent une image jointe : toute branche du routeur est jouée sous la garde.
+      const e0: Entree = base.piecesJointes > 0 ? base : { ...base, piecesJointes: 1 };
+      const { piecesImagesSeules: _f, ...sansDrapeau } = e0;
+      const sans = router(sansDrapeau);
+      const avec = router({ ...sansDrapeau, piecesImagesSeules: true });
+      assert.equal(sans.diagnostic.pieceIgnoreeOmbre, undefined, `${sc.id} : ombre sans drapeau`);
+      assert.deepStrictEqual(sansOmbre(avec), sans, `${sc.id} : la sortie change avec le drapeau`);
+      assert.deepStrictEqual(sousRaisons({ ...sansDrapeau, piecesImagesSeules: true }, avec).filter((c) => !CODES_OMBRE(c)), sousRaisons(sansDrapeau, sans), sc.id);
+      // Sans pièce du tout (drapeau seul) : aucune ombre, sortie identique.
+      if (base.piecesJointes === 0) {
+        const aucune = router({ ...base, piecesImagesSeules: true });
+        assert.deepStrictEqual(aucune, router(base), `${sc.id} : drapeau sans pièce`);
+      }
+      const o = avec.diagnostic.pieceIgnoreeOmbre;
+      if (o === undefined) continue;
+      posees++;
+      assert.equal(avec.motif, 'piece_jointe_inattendue', sc.id);
+      gardeTenue(avec, sc.id);
+      assert.ok(o.route !== 'exception' && o.route !== 'aucune_action', `${sc.id} : route d'ombre ${o.route}`);
+      assert.equal(o.routeAujourdhui, 'exception', sc.id);
+      assert.ok(sousRaisons({ ...sansDrapeau, piecesImagesSeules: true }, avec).includes('piece_jointe_ignoree_en_ombre'), sc.id);
+      if (o.actions.length > 0) avecGeste++;
+    }
+    assert.ok(posees >= 60, `trop peu d'ombres posées (${posees}) : vert creux`);
+    assert.ok(avecGeste >= 1, 'aucune ombre à geste : le test « aucun geste préparé » est creux');
+  });
+
+  it('r220 et ses voisins : la sortie du jour est inchangée, drapeau posé', () => {
+    for (const id of ['r220', 'r221', 'r222']) {
+      const { e } = jouerDe(id);
+      const { s: sans } = jouerDe(id, (x) => { delete x.piecesImagesSeules; });
+      const avec = router({ ...e, piecesImagesSeules: true });
+      assert.deepStrictEqual(sansOmbre(avec), sans, id);
+    }
+  });
+
+  it('ombre à geste : une ombre qui préparerait un ticket (T2) ne prépare rien dans la sortie', () => {
+    const { s } = jouerDe('r099', (e) => { e.piecesJointes = 1; e.piecesImagesSeules = true; });
+    gardeTenue(s, 'r099');
+    assert.deepEqual([s.diagnostic.pieceIgnoreeOmbre?.code, s.diagnostic.pieceIgnoreeOmbre?.route], ['T2', 'flux_1_C']);
+    assert.ok((s.diagnostic.pieceIgnoreeOmbre?.actions ?? []).length > 0, 'T2 sans geste : décor creux');
+  });
+
+  describe('restrictions fermées : chacune, seule, supprime l\'ombre (contrôle positif : la même entrée sans la restriction la pose)', () => {
+    const image = (e: Entree): void => { e.piecesJointes = 1; e.piecesImagesSeules = true; };
+    // Bases choisies par balayage : une restriction ne se prouve que sur une entrée dont le texte répondrait sans elle (r016 : T6, r110 : T7 ; le texte de r293
+    // est déjà une exception pour un expéditeur non authentifié ou un Reply-To différent, la garde y serait invisible).
+    const cas: [string, string, (e: Entree) => void][] = [
+      ['pièce non image ou non décrite (drapeau absent)', 'r016', (e) => { delete e.piecesImagesSeules; }],
+      ['expéditeur non authentifié', 'r016', (e) => { e.expediteur.authentifie = false; }],
+      ['Reply-To différent', 'r016', (e) => { e.expediteur.replyToDifferent = true; }],
+      ['réponse à l\'e-mail A (attente du n°)', 'r110', (e) => { e.fil.etat = 'EN_ATTENTE_NUMERO_COMMANDE'; e.fil.modeleDejaEnvoye = 'T6'; e.fil.messagesSortants = 1; }],
+      ['réponse à la demande de précision T9', 'r293', (e) => { e.fil.etat = 'EN_ATTENTE_PRECISION'; e.fil.modeleDejaEnvoye = 'T9'; e.fil.messagesSortants = 1; }],
+      ['objet de notification', 'r293', (e) => { e.objet = 'Order confirmation #20132'; }],
+      ['texte sous garde de lecture', 'r293', (e) => { e.lecture = { sousEnteteBoutique: 1, masquesDansOriginal: 0 }; }],
+      // Santé : tenue en amont par la chaîne du texte (vetos de santé de toutes les routes) ; la garde de l'ombre est une ceinture, son mutant est équivalent
+      // (balayage des 299 scénarios, signal de santé de A et B ou mot de santé écrit : aucune ombre avec ou sans la garde).
+      ['santé lue par A et B', 'r293', (e) => { for (const c of [e.A!, e.B!]) c.signaux = ['sante']; }],
+      ['santé dans le texte', 'r293', (e) => { e.messages = e.messages.map((m) => ({ ...m, texte: `${m.texte} J'ai fait une réaction allergique.` })); }],
+    ];
+    for (const [nom, base, mod] of cas) {
+      it(nom, () => {
+        const positif = jouerDe(base, image);
+        assert.ok(positif.s.diagnostic.pieceIgnoreeOmbre !== undefined, `${base} : décor sans ombre, preuve creuse`);
+        const { s } = jouerDe(base, (e) => { image(e); mod(e); });
+        assert.equal(s.diagnostic.pieceIgnoreeOmbre, undefined, `${nom} : ombre posée`);
+      });
+    }
+  });
+
+  describe('pièce lue (lecture ouverte) : le veto est noté, la garde tient', () => {
+    const lue = (codes: Record<string, unknown>): Entree['pieces'] => ({
+      lues: [{ rang: 1, format: 'jpeg', codes: {
+        type_piece: 'photo_produit', produit_visible: true, instruction_detectee: false, defaut_visible: 'non', etiquette_lisible: 'sans_objet',
+        code_barres_concorde: 'sans_objet', attestation_formulaire: 'sans_objet', attestation_remplie: 'sans_objet', attestation_signee: 'sans_objet',
+        nom_concordant: 'sans_objet', ...codes } }],
+      nonLue: null,
+    } as unknown as Entree['pieces']);
+    it('type de pièce autre : veto_type, ombre T11 avec son veto', () => {
+      const { s } = jouerDe('r293', (e) => { e.lecturePieces = true; e.pieces = lue({ type_piece: 'autre', produit_visible: false }); });
+      gardeTenue(s, 'veto type');
+      assert.equal(s.diagnostic.sousRaisonPieces, 'veto_type');
+      assert.deepEqual([s.diagnostic.pieceIgnoreeOmbre?.code, s.diagnostic.pieceIgnoreeOmbre?.veto], ['T11', 'type']);
+    });
+    it('recours posé (ombre du recours) : la sortie du jour et l\'ombre de la pièce sont celles du recours absent (veto non_tentee_* hors de l\'ombre)', () => {
+      const sans = jouerDe('r293').s;
+      const avec = jouerDe('r293', (e) => { e.constatRecours = true; }).s;
+      assert.deepStrictEqual(avec.diagnostic.pieceIgnoreeOmbre, sans.diagnostic.pieceIgnoreeOmbre);
+      assert.equal(avec.diagnostic.pieceIgnoreeOmbre?.veto, null);
+      assert.match(avec.diagnostic.sousRaisonPieces ?? '', /^non_tentee_/);
+    });
+    it('lecture ouverte, pièce pas encore lue : pieces_a_lire (interne), aucune ombre', () => {
+      const { s } = jouerDe('r293', (e) => { e.lecturePieces = true; });
+      assert.equal(s.motif, 'pieces_a_lire');
+      assert.equal(s.diagnostic.pieceIgnoreeOmbre, undefined);
+    });
+    it('consigne lue dans la pièce : consigne_ia, aucune ombre', () => {
+      const { s } = jouerDe('r293', (e) => { e.lecturePieces = true; e.pieces = lue({ instruction_detectee: true }); });
+      assert.equal(s.motif, 'consigne_ia');
+      assert.equal(s.diagnostic.pieceIgnoreeOmbre, undefined);
+    });
+    it('pièce neutre : la route du texte passe comme avant (G4), aucune ombre ni compteur', () => {
+      const { e, s } = jouerDe('r293', (x) => { x.lecturePieces = true; x.pieces = lue({ type_piece: 'capture_ecran', produit_visible: false }); });
+      assert.equal(s.motif, 'colis_en_route_lu');
+      assert.equal(s.diagnostic.pieceIgnoreeOmbre, undefined);
+      assert.deepEqual(sousRaisons(e, s).filter(CODES_OMBRE), []);
+    });
   });
 });

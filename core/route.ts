@@ -41,7 +41,7 @@ import { lienSuiviConforme } from './route/lien-suivi.ts';
 import { dateLivraisonCitable, immobiliteLue } from './suivi-transporteur.ts';
 import type { SuiviTransporteur } from './suivi-transporteur.ts';
 import { familleNegociation, familleProAnglaise, formateurADocumente, lecturePartenariat, relanceNegociation, sansGesteCommercial } from './route/negociation.ts';
-import { contexteDesPieces, estCodeOuvrablePiece, issueDesPieces, vetoPieceNonDemandee, vetoPieceSansCode } from './route/pieces.ts';
+import { contexteDesPieces, decisionPieceIgnoree, estCodeOuvrablePiece, issueDesPieces, vetoPieceNonDemandee, vetoPieceSansCode } from './route/pieces.ts';
 import { compterMots, jetons, motif, plier, contient, positions } from './route/texte.ts';
 import { couperFlux, FLUX_DU_CODE, fluxDeDecision } from './flux.ts';
 import { CONVERSATION_INITIALE, lireReponse } from './conversation.ts';
@@ -59,6 +59,7 @@ import type {
   FaitsReprise,
   Intention,
   LeveeFiche,
+  PieceIgnoreeOmbre,
   Route,
   Signal,
   Sortie,
@@ -540,6 +541,12 @@ export function sousRaisons(e: Entree, sortie: Sortie): string[] {
   }
   // Pièce non demandée, texte lu : ce que le texte aurait donné, motif d'une étape du graphe située après la pièce jointe (veto éventuel : sousRaisonPieces).
   if (sortie.motif === 'piece_jointe_inattendue' && sortie.diagnostic.texteInattendu !== undefined) codes.push(`texte_${sortie.diagnostic.texteInattendu.motif}`);
+  // PIECE-JOINTE-OMBRE-1203 : fil à pièce non demandée dont le texte aurait répondu sans la garde (ombre seule) ; un compteur isole ces fils, un second par modèle.
+  const ombrePiece = sortie.motif === 'piece_jointe_inattendue' ? sortie.diagnostic.pieceIgnoreeOmbre : undefined;
+  if (ombrePiece !== undefined) {
+    codes.push('piece_jointe_ignoree_en_ombre');
+    if (ombrePiece.code !== null) codes.push(`piece_jointe_ignoree_en_ombre_${ombrePiece.code.toLowerCase()}`);
+  }
   // Lecture des pièces demandées (2026-11-15) : raison d'une pièce non lue, consigne lue dans une pièce, pièces lues conformes (codes fermés).
   if (sortie.diagnostic.sousRaisonPieces !== undefined) codes.push(sortie.diagnostic.sousRaisonPieces);
   // Lot « faits de la demande » : niveau de concordance d'une identité non confirmée (`sousraison_identite_non_confirmee_concordance_<niveau>`).
@@ -868,6 +875,22 @@ function routerSansInterrupteur(e: Entree): Sortie {
     }
     return 'en_ligne_non_incluse';
   }
+  // PIECE-JOINTE-OMBRE-1203 (Simon : lever la garde des pièces est une décision, NON prise ; ce lot mesure seulement) : décision que le TEXTE aurait rendue sans la
+  // garde `piece_jointe_inattendue`, en ombre seule (route du jour : l'exception, motif inchangé), pour que le rejeu la juge contre l'équipe. Porteur : le
+  // diagnostic (patron de `texteInattendu` et `lectureElargie`), jamais la route ni le motif de la sortie (sorties, recours, exclusions dures et compteurs
+  // lisent `route === 'exception'` et ce motif). Restrictions fermées, échec fermé : images seules (l'entrée le dit, jamais présumé ; un PDF ou un document peut
+  // porter une demande que le service ne lit pas), expéditeur authentifié sans Reply-To différent, aucune santé, pas de réponse à une attente (e-mail A, T9 ;
+  // pièces des flux 3 et 4 : autre branche), pas d'objet de notification, pas de texte sous garde de lecture, pas de reprise. Déjà tenues en amont (atteintes
+  // jamais ici) : exclusions et réponses automatiques, fil repris, adresse Brow.X, consigne, texte masqué (tests de scénario, pas de garde redondante).
+  // Seule une route qui répond (modèle, flux) est notée : exception et aucune action n'apprennent rien de plus que `texteInattendu`.
+  function pieceIgnoreeEnOmbre(p: Fin, veto: string | null): PieceIgnoreeOmbre | null {
+    if (e.piecesImagesSeules !== true || p.route === 'exception' || p.route === 'aucune_action') return null;
+    if (enReprise || (gardeDeLecture && motifDeLaBase !== null)) return null;
+    if (e.fil.etat === 'EN_ATTENTE_NUMERO_COMMANDE' || e.fil.etat === 'EN_ATTENTE_PRECISION') return null;
+    if (!e.expediteur.authentifie || e.expediteur.replyToDifferent || objetNotification) return null;
+    if (familles.sante || L.signaux.has('sante') || signauxEffectifs().has('sante')) return null;
+    return decisionPieceIgnoree(p, veto === 'non_lue' ? null : veto);
+  }
   function fin(p: Fin): Sortie {
     // Étape suite : gardes de la sortie ouverte par la suite (invariants 2 et 4 de core/suite.ts), puis ombre tant que `suite_envoi` n'est pas `envoi`.
     // Le flag est retiré avant l'exception rendue (une seule passe).
@@ -964,6 +987,7 @@ function routerSansInterrupteur(e: Entree): Sortie {
         const rendue = exception('piece_jointe_inattendue', 'R2.2, §4 ligne X', { urgente: urgencePiece });
         return { ...rendue, diagnostic: { ...diagPiece, sansClassifieur: diag.sansClassifieur, texteInattendu, sousRaisonPieces: 'inattendues_neutres', pieceNeutre: true } };
       }
+      const vetoDeLaPiece = veto; // avant le compteur `non_tentee_*` du recours (ombre seule) : l'ombre de la pièce ne dépend pas du recours posé
       if (veto === 'non_lue' && !tentee && e.constatRecours === true) {
         // Compteur fin d'une lecture jamais tentée (`sousraison_piece_jointe_inattendue_non_tentee_<raison>`), une raison par cas, en codes. Mesure de
         // l'ombre seule (recours posé) : les sorties de main et de l'ombre sans recours restent celles d'avant (parités).
@@ -988,10 +1012,13 @@ function routerSansInterrupteur(e: Entree): Sortie {
         return { ...s, diagnostic: sansReprise({ ...s.diagnostic, texteInattendu }) };
       }
       if (veto !== null) {
+        // PIECE-JOINTE-OMBRE-1203 : ce que le texte aurait rendu sans la garde, en ombre seule, posé au diagnostic (jamais dans la sortie). Calculé AVANT que la
+        // garde de lecture soit levée (elle fait partie des restrictions) ; la sortie rendue reste, champ pour champ, celle d'avant.
+        const ombrePiece = pieceIgnoreeEnOmbre(p, vetoDeLaPiece);
         gardeDeLecture = false;
         const rendue = exception('piece_jointe_inattendue', 'R2.2, §4 ligne X', { urgente: urgencePiece });
         const sousRaison = veto === 'non_lue' ? {} : { sousRaisonPieces: veto.startsWith('non_tentee_') ? veto : `veto_${veto}` };
-        return { ...rendue, diagnostic: { ...diagPiece, sansClassifieur: diag.sansClassifieur, texteInattendu, ...sousRaison } };
+        return { ...rendue, diagnostic: { ...diagPiece, sansClassifieur: diag.sansClassifieur, texteInattendu, ...sousRaison, ...(ombrePiece === null ? {} : { pieceIgnoreeOmbre: ombrePiece }) } };
       }
       diag.sousRaisonPieces = 'inattendues_neutres'; // aucun veto : la sortie du texte passe, avec les gardes qui suivent
     }

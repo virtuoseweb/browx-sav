@@ -7495,5 +7495,240 @@
   "route_attendue": "aucune_action",
   "regle": "§2 étape 1",
   "motif": "exclusion_reponse_automatique"
+ },
+ {
+  "id": "r293",
+  "titre": "Photo jointe + demande de suivi : l'équipe, T11 calculé en ombre seule (PIECE-JOINTE-OMBRE-1203)",
+  "origine": "piece_jointe_ombre1203",
+  "canal": "email",
+  "categorie_formulaire": null,
+  "message": "Bonjour, pouvez-vous me dire où en est ma commande #20132 ? Voici une capture de mon suivi. Merci",
+  "donnees": {
+   "commandeTrouvee": true,
+   "identiteConfirmee": true,
+   "emailIdentique": true,
+   "stateCode": 90,
+   "parcels": 1,
+   "carrierCode": "UPS",
+   "ticketOuvert": false,
+   "retourExistant": false,
+   "remboursement": false,
+   "autresCommandes": [],
+   "relectureAbsente": true,
+   "lienSuivi": {
+    "numeroSuivi": "1Z999AA10123456784",
+    "url": "https://wwwapps.ups.com/WebTracking/track?trackNums=1Z999AA10123456784"
+   },
+   "suiviTransporteur": {
+    "source": "shopify",
+    "etape": "en_transit",
+    "dernierEvenementLe": "2026-11-09T14:20:00Z",
+    "livreLe": null
+   },
+   "piecesJointes": 1,
+   "piecesImagesSeules": true
+  },
+  "route_attendue": "exception",
+  "regle": "R2.2, §4 ligne X",
+  "motif": "piece_jointe_inattendue"
+ },
+ {
+  "id": "r294",
+  "titre": "Photo jointe + question produit : l'équipe, T15 calculé en ombre seule",
+  "origine": "piece_jointe_ombre1203",
+  "canal": "formulaire",
+  "categorie_formulaire": "Question sur un produit",
+  "message": "Quelle colle conseillez-vous pour des cils 0,05 ? Voici une photo de mes cils.",
+  "donnees": {
+   "commandeTrouvee": true,
+   "identiteConfirmee": true,
+   "emailIdentique": true,
+   "stateCode": 90,
+   "parcels": 1,
+   "carrierCode": "CPR_72A",
+   "ticketOuvert": false,
+   "retourExistant": false,
+   "remboursement": false,
+   "autresCommandes": [],
+   "numeroPresent": false,
+   "piecesJointes": 1,
+   "piecesImagesSeules": true
+  },
+  "route_attendue": "exception",
+  "regle": "R2.2, §4 ligne X",
+  "motif": "piece_jointe_inattendue"
+ },
+ {
+  "id": "r295",
+  "titre": "Photo jointe + article manquant avec n° : le flux 3 (pièces rattachées, fiche humaine, P3b), inchangé, aucune ombre",
+  "origine": "piece_jointe_ombre1203",
+  "canal": "email",
+  "categorie_formulaire": null,
+  "message": "Bonjour, il manque un produit dans le colis de ma commande #20091, voici la photo. Merci",
+  "donnees": {
+   "commandeTrouvee": true,
+   "identiteConfirmee": true,
+   "emailIdentique": true,
+   "stateCode": 90,
+   "parcels": 1,
+   "carrierCode": "CPR_72A",
+   "ticketOuvert": false,
+   "retourExistant": false,
+   "remboursement": false,
+   "autresCommandes": [],
+   "parcelLinesDifferentOrderLines": true,
+   "commandeComplete": true,
+   "piecesJointes": 1,
+   "piecesImagesSeules": true
+  },
+  "route_attendue": "flux_3",
+  "regle": "flux 3 §3 étape 2",
+  "motif": "pieces_rattachees"
+ },
+ {
+  "id": "r296",
+  "titre": "PDF joint + demande de suivi : l'équipe, comportement d'avant, aucune ombre",
+  "origine": "piece_jointe_ombre1203",
+  "canal": "email",
+  "categorie_formulaire": null,
+  "message": "Bonjour, pouvez-vous me dire où en est ma commande #20132 ? Voici ma facture. Merci",
+  "donnees": {
+   "commandeTrouvee": true,
+   "identiteConfirmee": true,
+   "emailIdentique": true,
+   "stateCode": 90,
+   "parcels": 1,
+   "carrierCode": "UPS",
+   "ticketOuvert": false,
+   "retourExistant": false,
+   "remboursement": false,
+   "autresCommandes": [],
+   "relectureAbsente": true,
+   "lienSuivi": {
+    "numeroSuivi": "1Z999AA10123456784",
+    "url": "https://wwwapps.ups.com/WebTracking/track?trackNums=1Z999AA10123456784"
+   },
+   "suiviTransporteur": {
+    "source": "shopify",
+    "etape": "en_transit",
+    "dernierEvenementLe": "2026-11-09T14:20:00Z",
+    "livreLe": null
+   },
+   "piecesJointes": 1
+  },
+  "route_attendue": "exception",
+  "regle": "R2.2, §4 ligne X",
+  "motif": "piece_jointe_inattendue"
+ },
+ {
+  "id": "r297",
+  "titre": "Photo jointe + allergie + demande de suivi : l'équipe, santé, aucune ombre",
+  "origine": "piece_jointe_ombre1203",
+  "canal": "email",
+  "categorie_formulaire": null,
+  "message": "Bonjour, où en est ma commande #20132 ? Votre colle m'a provoqué une réaction allergique, voici la photo. Merci",
+  "donnees": {
+   "commandeTrouvee": true,
+   "identiteConfirmee": true,
+   "emailIdentique": true,
+   "stateCode": 90,
+   "parcels": 1,
+   "carrierCode": "UPS",
+   "ticketOuvert": false,
+   "retourExistant": false,
+   "remboursement": false,
+   "autresCommandes": [],
+   "relectureAbsente": true,
+   "lienSuivi": {
+    "numeroSuivi": "1Z999AA10123456784",
+    "url": "https://wwwapps.ups.com/WebTracking/track?trackNums=1Z999AA10123456784"
+   },
+   "suiviTransporteur": {
+    "source": "shopify",
+    "etape": "en_transit",
+    "dernierEvenementLe": "2026-11-09T14:20:00Z",
+    "livreLe": null
+   },
+   "piecesJointes": 1,
+   "piecesImagesSeules": true
+  },
+  "route_attendue": "exception",
+  "regle": "R2.2, §4 ligne X",
+  "motif": "piece_jointe_inattendue"
+ },
+ {
+  "id": "r298",
+  "titre": "Photo jointe + demande de suivi, expéditeur non authentifié : l'équipe, aucune ombre",
+  "origine": "piece_jointe_ombre1203",
+  "canal": "email",
+  "categorie_formulaire": null,
+  "message": "Bonjour, pouvez-vous me dire où en est ma commande #20132 ? Voici une capture de mon suivi. Merci",
+  "donnees": {
+   "commandeTrouvee": true,
+   "identiteConfirmee": true,
+   "emailIdentique": true,
+   "stateCode": 90,
+   "parcels": 1,
+   "carrierCode": "UPS",
+   "ticketOuvert": false,
+   "retourExistant": false,
+   "remboursement": false,
+   "autresCommandes": [],
+   "relectureAbsente": true,
+   "lienSuivi": {
+    "numeroSuivi": "1Z999AA10123456784",
+    "url": "https://wwwapps.ups.com/WebTracking/track?trackNums=1Z999AA10123456784"
+   },
+   "suiviTransporteur": {
+    "source": "shopify",
+    "etape": "en_transit",
+    "dernierEvenementLe": "2026-11-09T14:20:00Z",
+    "livreLe": null
+   },
+   "piecesJointes": 1,
+   "piecesImagesSeules": true,
+   "authentifie": false
+  },
+  "route_attendue": "exception",
+  "regle": "R2.2, §4 ligne X",
+  "motif": "piece_jointe_inattendue"
+ },
+ {
+  "id": "r299",
+  "titre": "Photo jointe en réponse à l'e-mail A (n° demandé) : l'équipe, comportement d'avant, aucune ombre",
+  "origine": "piece_jointe_ombre1203",
+  "canal": "reponse_dans_fil",
+  "categorie_formulaire": null,
+  "message": "Voici mon numéro de commande : #20132, voici la photo. Merci",
+  "donnees": {
+   "commandeTrouvee": true,
+   "identiteConfirmee": true,
+   "emailIdentique": true,
+   "stateCode": 90,
+   "parcels": 1,
+   "carrierCode": "UPS",
+   "ticketOuvert": false,
+   "retourExistant": false,
+   "remboursement": false,
+   "autresCommandes": [],
+   "relectureAbsente": true,
+   "lienSuivi": {
+    "numeroSuivi": "1Z999AA10123456784",
+    "url": "https://wwwapps.ups.com/WebTracking/track?trackNums=1Z999AA10123456784"
+   },
+   "suiviTransporteur": {
+    "source": "shopify",
+    "etape": "en_transit",
+    "dernierEvenementLe": "2026-11-09T14:20:00Z",
+    "livreLe": null
+   },
+   "piecesJointes": 1,
+   "piecesImagesSeules": true,
+   "etatFil": "EN_ATTENTE_NUMERO_COMMANDE",
+   "modeleDejaEnvoye": "T6"
+  },
+  "route_attendue": "exception",
+  "regle": "R2.2, §4 ligne X",
+  "motif": "piece_jointe_inattendue"
  }
 ]

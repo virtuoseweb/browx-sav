@@ -240,6 +240,7 @@ export function construireEntree(sc: Scenario, A: SortieClassifieur | null, B: S
     messages: textes.map((texte) => ({ texte, recuLe: recue.toISOString() })),
     texteMasque: '',
     piecesJointes: prendre<number>('piecesJointes') ?? 0,
+    ...(prendre<boolean>('piecesImagesSeules') === true ? { piecesImagesSeules: true as const } : {}), // PIECE-JOINTE-OMBRE-1203 : même décor que core/route.test.ts
     imagesEnLigneKo: prendre<number>('imageEnLigneKo') !== undefined ? [sc.donnees.imageEnLigneKo as number] : [],
     exclusion: reponseAutomatique ? 'reponse_automatique' : null,
     expediteur: {

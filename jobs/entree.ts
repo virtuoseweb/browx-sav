@@ -272,6 +272,8 @@ export interface FilAnalyse {
   masqueSansPlace: boolean;
   lecture: LectureTexte;
   piecesJointes: number;
+  // PIECE-JOINTE-OMBRE-1203 : chaque message de l'unité qui porte une pièce la décrit, et toutes sont des images (hors e-mail joint). Posé seulement à true.
+  piecesImagesSeules?: true;
   // Tailles des images en ligne de l'unité, en Ko (R12 d, lot conversation L2) ; absent : aucune lue (fils construits hors analyserFil).
   imagesEnLigneKo?: number[];
   // Noms de fichier des pièces de l'unité, en mémoire seulement : retirés du texte et de l'objet transmis aux modèles (texteClassifieur).
@@ -613,6 +615,7 @@ export function analyserFil(fil: FilGmail, boite: string, nos: NosEnvois = SANS_
         nonLatineRetiree: textes.reduce((n, x) => n + x.nonLatineRetiree, 0),
       },
       piecesJointes: unite.filter((m) => m.piecesJointes).length,
+      ...(piecesImagesSeules(unite) ? { piecesImagesSeules: true as const } : {}),
       imagesEnLigneKo: unite.flatMap((m) => (m.pieces ?? []).filter((p) => p.enLigne && p.type.startsWith('image/')).map(tailleEnLigneKo)),
       nomsPieces: [...new Set(ms.flatMap((m) => m.nomsPieces ?? []))], // tout le fil : une citation reprend le nom d'une pièce d'un message précédent
       pieceDansLeFil: ms.some((m) => m.piecesJointes),
@@ -664,6 +667,13 @@ export function dernierRemerciementSeul(apres: readonly MessageGmail[], boite: s
     piecesJointes: m.piecesJointes ? 1 : 0,
   }));
   return seuls ? demandes[demandes.length - 1]! : null;
+}
+
+// PIECE-JOINTE-OMBRE-1203 : vrai si au moins un message de l'unité porte une pièce et que chacun de ces messages la décrit (liste non vide, tous types image/*, aucun
+// e-mail joint). Une pièce non décrite (fixture antérieure, liste absente) ou non image (PDF, document, calendrier) rend faux : échec fermé.
+export function piecesImagesSeules(unite: readonly Pick<MessageGmail, 'piecesJointes' | 'pieces'>[]): boolean {
+  const avec = unite.filter((m) => m.piecesJointes);
+  return avec.length > 0 && avec.every((m) => (m.pieces ?? []).length > 0 && (m.pieces ?? []).every((p) => p.type.startsWith('image/') && !p.emailJoint));
 }
 
 // R13 a (question 21 mesurée le 2026-11-10 : 150 messages reçus sur 150 portent l'en-tête de mx.google.com, dmarc=pass sur 149).
@@ -1513,6 +1523,7 @@ export function construireEntree(p: ParametresEntree): Entree {
     texteMasque: f.texteMasque,
     lecture: f.lecture,
     piecesJointes: f.piecesJointes,
+    ...(f.piecesImagesSeules === true ? { piecesImagesSeules: true as const } : {}),
     imagesEnLigneKo: f.imagesEnLigneKo ?? [],
     exclusion: f.exclusion,
     expediteur: f.expediteur,

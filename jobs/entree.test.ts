@@ -1303,3 +1303,48 @@ describe('REPRISE-APRES-DEMANDE-1203 : réponse à la demande de précision T9',
     assert.deepEqual([e.fil.etat, e.fil.messageOrigine], ['HUMAIN', null]);
   });
 });
+
+// PIECE-JOINTE-OMBRE-1203 : le drapeau « images seules » de l'entrée (ombre seule de la garde des pièces) est posé par l'arbre MIME décrit, jamais présumé.
+describe('PIECE-JOINTE-OMBRE-1203 : piecesImagesSeules', () => {
+  const piece = (type: string, p: Record<string, unknown> = {}) => ({ cle: '1', nom: 'x', type, taille: 1000, attachmentId: 'a', enLigne: false, emailJoint: false, ...p });
+  const avec = (...pieces: ReturnType<typeof piece>[]): MessageGmail => ({ ...msg({ piecesJointes: true }), pieces }); // msg() ne recopie pas `pieces`
+  const drapeau = (...ms: MessageGmail[]) => retenu(fil(...ms)).piecesImagesSeules;
+  it('une ou plusieurs images : vrai ; passe jusqu\'à l\'entrée du routeur', () => {
+    assert.equal(drapeau(avec(piece('image/jpeg'))), true);
+    assert.equal(drapeau(avec(piece('image/jpeg'), piece('image/png', { cle: '2' }))), true);
+  });
+  it('un PDF, un document, un calendrier ou un e-mail joint, seul ou avec une image : faux', () => {
+    for (const autre of [piece('application/pdf'), piece('application/vnd.openxmlformats-officedocument.wordprocessingml.document'), piece('text/calendar'), piece('message/rfc822', { emailJoint: true }), piece('')]) {
+      assert.equal(drapeau(avec(autre)), undefined, autre.type);
+      assert.equal(drapeau(avec(piece('image/jpeg'), { ...autre, cle: '2' })), undefined, `${autre.type} avec une image`);
+    }
+    assert.equal(drapeau(avec(piece('image/jpeg', { emailJoint: true }))), undefined);
+  });
+  it('pièces non décrites (liste absente ou vide) ou aucune pièce : faux, jamais présumé image', () => {
+    assert.equal(drapeau(msg({ piecesJointes: true })), undefined);
+    assert.equal(drapeau({ ...msg({ piecesJointes: true }), pieces: [] }), undefined);
+    assert.equal(drapeau(msg({ piecesJointes: false })), undefined);
+  });
+  it('chemin réel : message -> analyserFil -> construireEntree -> router : le drapeau arrive à l\'entrée, la sortie reste la garde ; un PDF : pas de drapeau, aucune ombre', () => {
+    const route = (m: MessageGmail) => {
+      const e = construireEntree(base(retenu(fil(m))));
+      return { e, s: router(e) };
+    };
+    const image = route(avec(piece('image/jpeg')));
+    assert.equal(image.e.piecesImagesSeules, true);
+    assert.deepEqual([image.s.route, image.s.routeAujourdhui, image.s.motif], ['exception', 'exception', 'piece_jointe_inattendue']);
+    const pdf = route(avec(piece('application/pdf')));
+    assert.ok(!('piecesImagesSeules' in pdf.e));
+    assert.equal(pdf.s.motif, 'piece_jointe_inattendue');
+    assert.equal(pdf.s.diagnostic.pieceIgnoreeOmbre, undefined);
+    assert.deepEqual(image.s.actions, []);
+  });
+  it('plusieurs messages dans l\'unité : chaque message qui porte une pièce doit la décrire en image', () => {
+    const m1 = { ...msg({ id: 'p1', date: '2026-11-09T08:00:00Z', piecesJointes: true }), pieces: [piece('image/jpeg')] };
+    const m2 = { ...msg({ id: 'p2', date: '2026-11-09T08:30:00Z', piecesJointes: true }), pieces: [piece('application/pdf')] };
+    const m3 = msg({ id: 'p3', date: '2026-11-09T08:45:00Z', piecesJointes: false });
+    assert.equal(drapeau(m1, m3), true);
+    assert.equal(drapeau(m1, m2), undefined);
+  });
+});
+

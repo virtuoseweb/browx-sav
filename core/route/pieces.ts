@@ -4,7 +4,7 @@
 // (liste b) la sortie d'avant (pieces_rattachees, fiche de validation humaine), jamais un envoi, un ticket ni une clôture. Une pièce non demandée
 // (G4, 2026-11-16) n'est lue que si le texte mène à un code ouvrable, et ne fait que maintenir le veto ou laisser passer la route du texte
 // (vetoPieceNonDemandee). Le contrôle des faits (formulaire attendu selon le transporteur) est fait ici, par le code.
-import type { Entree } from './types.ts';
+import type { CodeAction, CodeMessage, Entree, PieceIgnoreeOmbre, Route } from './types.ts';
 
 // Interrupteur (Réglages, « Lecture des pièces jointes par l'IA ») : absente ou `oui` : ouverte ; toute autre valeur (`non`, valeur inconnue) :
 // coupée. Lu une fois par passage ; sa valeur effective entre dans l'empreinte de configuration (store/modeles.ts) et dans celle de l'ombre.
@@ -209,4 +209,16 @@ export function issueDesPieces(l: LecturePieces, intention: ContextePiecesDemand
     return attestation && !nomContraire;
   })();
   return { issue: conforme ? 'pieces_conformes' : 'pieces_non_conformes', sousRaison: null };
+}
+
+// PIECE-JOINTE-OMBRE-1203 : enregistrement d'ombre seule d'une décision du texte (core/route.ts pieceIgnoreeEnOmbre). Construit ici : la décision n'est jamais
+// écrite comme une sortie du routeur (graphe.test.ts lit les motifs et codes littéraux de core/route.ts).
+export function decisionPieceIgnoree(
+  p: { route: Route; motif: string; regle: string; codeMessage?: CodeMessage | null; variante?: string | null; actions?: CodeAction[] },
+  veto: string | null,
+): PieceIgnoreeOmbre {
+  return {
+    ombreSeule: true, route: p.route, routeAujourdhui: 'exception', motif: p.motif, regle: p.regle, code: p.codeMessage ?? null,
+    variante: p.variante ?? null, actions: [...(p.actions ?? [])], veto,
+  };
 }
