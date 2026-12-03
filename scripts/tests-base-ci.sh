@@ -277,6 +277,8 @@ for f in "${FICHIERS[@]}"; do
   fi
   if [ "$r" -ne 0 ]; then
     grep -E '^\s*✖' "$JOURNAL/$n.log" | head -10
+    # Le détail des assertions (valeur attendue et reçue) : sans lui, un rouge de CI ne se diagnostique pas (CI-INSTABLES-1203).
+    sed -n '/^✖ failing tests:/,$p' "$JOURNAL/$n.log" | grep -vE '^\s+at ' | head -60
     rc=1
   fi
   total=$((total + ${passes:-0}))

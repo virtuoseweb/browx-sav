@@ -36,18 +36,22 @@ const URL_BASE = BRUTE && /^postgres(ql)?:\/\/[^/]*@(localhost|127\.0\.0\.1)(:\d
 describe('Actualiser sur Postgres', { skip: URL_BASE ? false : 'SAV_TEST_DATABASE_URL absente ou non locale' }, () => {
   let base: Base;
   let b: ReturnType<typeof boutiqueFactice>;
-  const connexions = async (): Promise<number> => {
-    const [l] = await base.sql`select count(*)::int as n from pg_stat_activity where datname = current_database() and pid <> pg_backend_pid()`;
-    return l!.n as number;
+  // Connexions ouvertes vers cette base (hors la nôtre), par numéro de processus. Un compte brut serait faux : le processus d'une connexion fermée par un
+  // test précédent disparaît de pg_stat_activity avec un retard variable (runner lent), donc un « avant » compté trop tôt dépasse « après » sans fuite.
+  const connexions = async (): Promise<Set<number>> => {
+    const l = await base.sql`select pid::int as pid from pg_stat_activity where datname = current_database() and pid <> pg_backend_pid()`;
+    return new Set(l.map((x) => x.pid as number));
   };
-  // Une connexion fermée côté client disparaît de pg_stat_activity avec un léger retard : attendre (2 s au plus) que le compte retombe avant d'asserter.
-  const connexionsStables = async (avant: number): Promise<number> => {
-    for (let i = 0; i < 40; i++) {
-      const n = await connexions();
-      if (n <= avant) return n;
+  // Les connexions apparues depuis `avant` et encore ouvertes : on attend leur départ (10 s au plus, borne d'une fuite, jamais atteinte sans fuite) ;
+  // celles d'avant, qu'elles restent ou partent, ne comptent pas.
+  const nouvellesConnexions = async (avant: Set<number>): Promise<number[]> => {
+    let restantes: number[] = [];
+    for (let i = 0; i < 200; i++) {
+      restantes = [...await connexions()].filter((pid) => !avant.has(pid));
+      if (restantes.length === 0) return [];
       await new Promise((r) => setTimeout(r, 50));
     }
-    return connexions();
+    return restantes;
   };
   // Le verrou est-il libre ? Pris et rendu aussitôt par une autre session, sous la clé littérale commune avec jobs/ventes.ts.
   const verrouLibre = async (): Promise<boolean> => {
@@ -143,7 +147,7 @@ describe('Actualiser sur Postgres', { skip: URL_BASE ? false : 'SAV_TEST_DATABAS
     assert.deepEqual(forces.map((l) => l.jour), joursDe(jourPlus(AUJOURDHUI, -2), AUJOURDHUI));
     assert.ok(b.appels.every((a) => /^query /.test(a.query)), 'lecture seule');
     assert.equal(await verrouLibre(), true);
-    assert.equal(await connexionsStables(avant), avant, 'la connexion courte est fermée');
+    assert.deepEqual(await nouvellesConnexions(avant), [], 'la connexion courte est fermée');
   });
 
   it('anti-rafale (MD14) : une seconde actualisation dans les 120 s répond trop_tot sans lecture ; deux simultanées : une seule lit ; après 120 s, de nouveau ok', async () => {
@@ -173,7 +177,12 @@ describe('Actualiser sur Postgres', { skip: URL_BASE ? false : 'SAV_TEST_DATABAS
       assert.equal(r.etat, 'occupe');
       assert.equal(r.majLe?.toISOString(), DEPART.toISOString());
       assert.equal(b.appels.length, 0);
-    } finally { await autre.fermer(); }
+    } finally {
+      // Verrou rendu par un ordre, pas par la mort du processus : fermer la connexion le libérerait avec un retard, et le test suivant verrait « occupe ».
+      await autre.sql`select pg_advisory_unlock(hashtext('browx-sav:ventes'))`;
+      await autre.fermer();
+    }
+    assert.equal(await verrouLibre(), true, 'verrou rendu par l\'autre lancement');
   });
 
   it('erreurs (MD15) : jeton refusé shopify_auth, base qui refuse base, délai épuisé delai ; jamais de message brut, verrou rendu et connexion fermée chaque fois', async () => {
@@ -185,7 +194,7 @@ describe('Actualiser sur Postgres', { skip: URL_BASE ? false : 'SAV_TEST_DATABAS
     assert.deepEqual({ etat: auth.etat, code: auth.code }, { etat: 'erreur', code: 'shopify_auth' });
     assert.doesNotMatch(JSON.stringify(auth), /secret|invalid_client|HTTP/);
     assert.equal(await verrouLibre(), true, 'verrou rendu après une erreur');
-    assert.equal(await connexionsStables(avant), avant);
+    assert.deepEqual(await nouvellesConnexions(avant), [], 'aucune connexion laissée ouverte');
     b.config.fetch = fetchVrai;
 
     await base.sql.unsafe(`create or replace function test_actualiser_refus() returns trigger language plpgsql as $$ begin raise exception 'refus synthétique'; end $$`);
@@ -199,7 +208,7 @@ describe('Actualiser sur Postgres', { skip: URL_BASE ? false : 'SAV_TEST_DATABAS
     const delai = await actualiser(plus(400), { signal: AbortSignal.abort() });
     assert.deepEqual({ etat: delai.etat, code: delai.code }, { etat: 'erreur', code: 'delai' });
     assert.equal(await verrouLibre(), true);
-    assert.equal(await connexionsStables(avant), avant);
+    assert.deepEqual(await nouvellesConnexions(avant), [], 'aucune connexion laissée ouverte');
   });
 
   it('borne : le budget épuisé rend borne, le reste repart au lancement suivant ; jours hors 1 à 7 : erreur usage sans ouvrir la base', async () => {

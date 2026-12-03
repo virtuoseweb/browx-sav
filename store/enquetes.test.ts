@@ -95,13 +95,13 @@ describe('lot IA-2 sur base réelle (Postgres jetable)', { skip: URL_BASE === un
   }) as any;
 
   // Le branchement de main (jobs/passage.ts) : executerPassage, puis les envois dus de fin (doublure `envoisDus`), puis enqueterApresEnvois.
-  type Temps = { delaiAppelMs?: number; budgetMs?: number; maintenant?: Date };
+  type Temps = { delaiAppelMs?: number; budgetMs?: number; maintenant?: Date; horloge?: () => number };
   async function passage(fils: string[], claude: { client: any }, o: { fil?: string; envoisDus?: () => Promise<string[]> } & Temps = {}) {
     const [p] = await base.sql`insert into passages (statut, mode) values ('en_cours', 'ombre') returning id`;
     const passageId = p!.id as number;
     const bilan = await executerPassage(sources(fils), stockageReel(base.db), {
       boite: BOITE, maintenant: HORLOGE, curseur: null, passageId, passage: null, versionRouteur: 'v', journal: () => {}, fil: o.fil ?? null,
-      enquetes: (outils) => executerEnquetes(depotEnqueteReel(base.db), { ...outils, client: claude.client }, { passageId, maintenant: o.maintenant ?? HORLOGE, delaiAppelMs: o.delaiAppelMs, budgetMs: o.budgetMs }),
+      enquetes: (outils) => executerEnquetes(depotEnqueteReel(base.db), { ...outils, client: claude.client }, { passageId, maintenant: o.maintenant ?? HORLOGE, delaiAppelMs: o.delaiAppelMs, budgetMs: o.budgetMs, ...(o.horloge ? { horloge: o.horloge } : {}) }),
     });
     await o.envoisDus?.();
     await enqueterApresEnvois(bilan, () => {});
@@ -278,17 +278,22 @@ describe('lot IA-2 sur base réelle (Postgres jetable)', { skip: URL_BASE === un
     const { dossier0 } = await decor();
     await base.sql`insert into parametres (cle, valeur) values ('enquete_active', 'oui')`;
     // Client qui ne répond jamais et ignore le signal d'arrêt : seule la course du délai l'arrête.
+    // Horloge du budget injectée (OptionsEnquete.horloge) : elle n'avance que du délai accordé à un appel coupé, jamais du temps réel passé à lire la base
+    // (sur un runner lent, ce temps épuisait le budget de 100 ms avant le second dossier : enquete_budget_temps au lieu de enquete_echec_delai).
+    let temps = 0;
     const ordre: string[] = [];
     const recus: any[] = [];
-    const lent = { client: { messages: { create(_p: any, opt: any) { ordre.push('claude'); recus.push(opt); return new Promise(() => {}); } } } };
+    const lent = { client: { messages: { create(_p: any, opt: any) { ordre.push('claude'); recus.push(opt); opt.signal.addEventListener('abort', () => { temps += opt.timeout; }); return new Promise(() => {}); } } } };
     const envoisDus = async () => { ordre.push('envois_dus'); return []; };
     const debut = Date.now();
-    const bilan = await passage([C1], lent, { envoisDus, delaiAppelMs: 60, budgetMs: 100 });
+    const bilan = await passage([C1], lent, { envoisDus, delaiAppelMs: 60, budgetMs: 100, horloge: () => temps });
     const duree = Date.now() - debut;
     assert.deepEqual(ordre.slice(0, 2), ['envois_dus', 'claude'], 'les envois dus partent avant tout appel à Claude');
     assert.ok(recus.every((o) => o.timeout <= 60 && o.signal instanceof AbortSignal && o.signal.aborted), 'délai et signal transmis au SDK, signal coupé');
     // Deux dossiers : le premier coupé à 60 ms, le second borné par le reste du budget (40 ms), puis plus rien.
     assert.equal(bilan.comptes.enquete_echec_delai, 2, JSON.stringify(bilan.comptes));
+    assert.deepEqual(recus.map((o) => o.timeout), [60, 40], 'le second appel est borné par le reste du budget, pas par le délai entier');
+    assert.equal(temps, 100, 'budget consommé exactement');
     assert.ok(duree < 2000, `budget tenu (${duree} ms)`);
     assert.deepEqual((await base.sql`select issue from enquetes_appels order by id`).map((r) => r.issue), ['delai', 'delai']);
     assert.equal((await base.sql`select count(*)::int as n from enquetes`)[0]!.n, 0);

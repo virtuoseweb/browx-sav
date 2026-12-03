@@ -788,13 +788,22 @@ describe('agent sur base réelle', { skip: URL_BASE ? false : 'SAV_TEST_DATABASE
     assert.deepEqual(erreurs, [['agent_journal_echec']]);
   });
 
-  it('plafond d’équipe : cinq personnes simultanées (cinq connexions), plafond proche, une seule passe ; en_cours compté au forfait', async () => {
+  it('plafond d’équipe : cinq personnes simultanées (cinq connexions), plafond proche, une seule passe ; en_cours compté au forfait', { timeout: 30_000 }, async () => {
     await base.sql`insert into parametres (cle, valeur) values ('agent_jetons_jour', '2000')`;
-    const f = faux([async () => { await new Promise((r) => setTimeout(r, 50)); return tour(repondre('Rien à signaler.'))(); }]);
+    // Le seul appel au modèle reste en vol (ligne `en_cours`, comptée au forfait) tant que les quatre autres n'ont pas reçu leur refus : un événement, pas un
+    // délai. Avec un délai fixe, la question passée pouvait finir (1 050 jetons réels, sous le plafond de 2 000) avant la réservation des autres, qui passaient aussi.
+    // La barrière tombe aussi dès qu'un second appel au modèle arrive (plafond non tenu), et quand les quatre autres questions sont terminées quel que soit
+    // leur état : une régression échoue sur les assertions, elle ne bloque jamais la suite.
+    let liberer!: () => void;
+    const barriere = new Promise<void>((r) => { liberer = r; });
+    const f = faux([async () => { if (f.recus.length > 1) liberer(); await barriere; return tour(repondre('Rien à signaler.'))(); }]);
+    let termines = 0;
     const bases = Array.from({ length: 5 }, () => ouvrir(URL_BASE!));
     const rs = await Promise.all(bases.map((b, i) => poserQuestion({ db: b.db, env: ENV, client: () => f.client, maintenant: () => MAINTENANT },
-      { auteur: `p${i}@equipe.test`, portee: 'boutique', dossierId: null, question: 'Combien ?' }))).finally(() => Promise.all(bases.map((b) => b.sql.end())));
+      { auteur: `p${i}@equipe.test`, portee: 'boutique', dossierId: null, question: 'Combien ?' }).finally(() => { if (++termines === 4) liberer(); })))
+      .finally(() => Promise.all(bases.map((b) => b.sql.end())));
     assert.deepEqual(rs.map((r) => r.etat).sort(), ['quota', 'quota', 'quota', 'quota', 'reponse']);
+    assert.equal(f.recus.length, 1);
     assert.ok(JETONS_QUESTION_MAX >= TOURS_MAX * 4096);
   });
 
