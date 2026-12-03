@@ -1,5 +1,5 @@
 // Lot 3, tranche 2 (G1) : interrupteur du moteur coupé = sorties d'aujourd'hui, à l'identique, diagnostic compris.
-// Référence : fixtures/routage/sorties-reference.json, produite par le routeur AVANT tout code de la tranche (scénarios de fixtures/routage/scenarios.json : 279 au 2026-12-02 (r262 à r286 : SUIVI-SANS-LIEN-1202, six sorties mises à jour : r089, r101, r104, r105, r223, r247 ; r245 à r254 : COLIS-BLOQUE-RUPTURE-1202 ; r241 à r244 : MODELES-MANQUANTS-1202 ; r232 à r240 : SUIVI-COLIS-1202),
+// Référence : fixtures/routage/sorties-reference.json, produite par le routeur AVANT tout code de la tranche (scénarios de fixtures/routage/scenarios.json : 285 au 2026-12-03 (r287 à r292 : REPRISE-APRES-DEMANDE-1203, ajoutés sans régénération ; r262 à r286 : SUIVI-SANS-LIEN-1202, six sorties mises à jour : r089, r101, r104, r105, r223, r247 ; r245 à r254 : COLIS-BLOQUE-RUPTURE-1202 ; r241 à r244 : MODELES-MANQUANTS-1202 ; r232 à r240 : SUIVI-COLIS-1202),
 // entrées construites par core/route.test.ts construireEntree, plus 7 entrées directes, une par intention sans flux du §3.1, plus 6 entrées
 // « remboursement » de core/route-remboursement-suivi.test.ts). La référence est celle de l'ARBRE DE TRAVAIL, pas du commit 8e46d0d : elle comprend le veto
 // remboursement de T1, T10, T11, T12 (lot voisin non commité), que les 185 premières entrées n'exercent pas. Le fichier garde l'entrée
@@ -18,8 +18,8 @@ const json = (s: Sortie): unknown => JSON.parse(JSON.stringify(s));
 const SANS_FLUX = /^intention_[a-z_]+_sans_flux$/;
 
 describe('G1 : moteur coupé, sorties identiques à la référence d\'avant la tranche 2', () => {
-  it('la référence couvre les 279 scénarios et les 7 intentions sans flux', () => {
-    assert.equal(reference.scenarios.length, 279); // SUIVI-SANS-LIEN-1202 : r262 à r286 ajoutés ; r089, r101, r104, r105, r223 et r247 mis à jour (la sortie devient une réponse en ombre seule)
+  it('la référence couvre les 285 scénarios et les 7 intentions sans flux', () => {
+    assert.equal(reference.scenarios.length, 285); // REPRISE-APRES-DEMANDE-1203 : r287 à r292 ajoutés, aucune sortie d'avant modifiée ; SUIVI-SANS-LIEN-1202 : r262 à r286 ajoutés ; r089, r101, r104, r105, r223 et r247 mis à jour (la sortie devient une réponse en ombre seule)
     assert.deepEqual(reference.directes.map((d) => d.sortie.motif).sort(), [
       'intention_annulation_sans_flux', 'intention_autre_sav_sans_flux', 'intention_facture_sans_flux', 'intention_hors_perimetre_sans_flux',
       'intention_modification_sans_flux', 'intention_point_relais_sans_flux', 'intention_suivi_retour_sans_flux',

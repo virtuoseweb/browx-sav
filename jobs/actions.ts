@@ -2662,10 +2662,14 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
   async function preparer(c: ContexteDecision): Promise<void> {
     const g = o.gestes;
     if (g === undefined || c.rejeu) return;
+    // REPRISE-APRES-DEMANDE-1203 : une décision remplacée par la reprise après T9 en ombre prépare ce que la décision du jour aurait préparé, jamais ce que la
+    // reprise a calculé (sa route n'est qu'une mesure).
+    const d = c.preparationDuJour ?? c;
+    if (c.preparationDuJour !== undefined) compter('preparation_decision_du_jour');
     try {
-      const gd = c.intentions === undefined ? null : gesteDeDecision(c.entree, c.sortie, c.intentions.A, c.intentions.B);
-      const fd = ficheDeDecision(c.entree, c.sortie);
-      const rd = renvoiDeDecision(c.entree, c.sortie); // lot V2 : manque prouvé par les lignes, le routeur a décidé `article_manquant_renvoi`
+      const gd = d.intentions === undefined ? null : gesteDeDecision(d.entree, d.sortie, d.intentions.A, d.intentions.B);
+      const fd = ficheDeDecision(d.entree, d.sortie);
+      const rd = renvoiDeDecision(d.entree, d.sortie); // lot V2 : manque prouvé par les lignes, le routeur a décidé `article_manquant_renvoi`
       if (gd === null && fd === null && rd === null) return;
       const r = await g.depot.reglages(gd?.type ?? (rd === null ? 'annulation' : 'renvoi'));
       if (r.modeCron === null || !preparationReelle(r.modeCron)) return void compter('preparation_ombre');
@@ -2711,7 +2715,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       if (fd !== null) {
         // PRODUIT-DEFECTUEUX-SUITE : la décision des photos conformes n'a ni réponse ni exception ; une fiche qui ne naît pas (position coupée, dossier
         // absent, fiche déjà ouverte) ne doit pas disparaître en silence : une exception de l'équipe, une par message.
-        const photos = c.sortie.motif === MOTIF_PHOTOS_DEFAUT_VISIBLES;
+        const photos = d.sortie.motif === MOTIF_PHOTOS_DEFAUT_VISIBLES;
         const sansFiche = async (raison: string): Promise<void> => {
           compter(`preparation_fiche_produit_endommage_${raison}`);
           await lever({ cle: `fiche:photos:${c.messageGmail}`, filId: c.filId, motif: 'fiche_produit_endommage_impossible', regle: '§8 H13, série 4 (produit endommagé)', demandeurHache: c.demandeurHache });

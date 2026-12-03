@@ -1,5 +1,5 @@
 {
- "genere": "routeur du 2026-11-17 avant la tranche 2 du lot 3 : arbre de travail, PAS le commit 8e46d0d ; il comprend le veto remboursement de T1, T10, T11, T12 (lot voisin non commité, tasks/todo.md), dont les six entrées « remboursement » ajoutées à la revue de la tranche 2 ; régénéré le 2026-11-24 (signalements : exception « menace » retirée de l'étape 1, diagnostic.signalement posé) ; r232 à r240 ajoutés le 2026-12-02 (SUIVI-COLIS-1202, suivi lu chez le transporteur), sorties d'avant inchangées ; r245 à r254 ajoutés le 2026-12-02 (COLIS-BLOQUE-RUPTURE-1202 : immobilité lue chez le transporteur, livré non reçu départagé par le suivi lu, rupture de stock lue), sorties d'avant inchangées",
+ "genere": "routeur du 2026-11-17 avant la tranche 2 du lot 3 : arbre de travail, PAS le commit 8e46d0d ; il comprend le veto remboursement de T1, T10, T11, T12 (lot voisin non commité, tasks/todo.md), dont les six entrées « remboursement » ajoutées à la revue de la tranche 2 ; régénéré le 2026-11-24 (signalements : exception « menace » retirée de l'étape 1, diagnostic.signalement posé) ; r232 à r240 ajoutés le 2026-12-02 (SUIVI-COLIS-1202, suivi lu chez le transporteur), sorties d'avant inchangées ; r245 à r254 ajoutés le 2026-12-02 (COLIS-BLOQUE-RUPTURE-1202 : immobilité lue chez le transporteur, livré non reçu départagé par le suivi lu, rupture de stock lue), sorties d'avant inchangées ; r287 à r292 ajoutés le 2026-12-03 (REPRISE-APRES-DEMANDE-1203 : réponse à T9 relue sous la suite, en ombre), sorties d'avant inchangées",
  "scenarios": [
   {
    "id": "r001",
@@ -40128,6 +40128,993 @@
       "demande"
      ],
      "signaux": [],
+     "identiteConfirmee": null
+    }
+   }
+  },
+  {
+   "id": "r287",
+   "entree": {
+    "contexte": {
+     "maintenant": "2026-11-10T11:00:00+01:00",
+     "mode": "a",
+     "passage": null,
+     "fermetureDeclaree": false,
+     "rangDansPassage": null,
+     "plafondParPassage": null,
+     "ticketF1": null,
+     "rebondNotreEnvoi": false,
+     "ticketF1Ouvert": false,
+     "suite": {
+      "envoi": "ombre",
+      "toursMax": 6,
+      "leveeMoteur": true,
+      "leveeRedaction": true,
+      "fusion": true
+     }
+    },
+    "canal": "reponse_dans_fil",
+    "categorie": null,
+    "objet": "",
+    "messages": [
+     {
+      "texte": "Voici mon numéro de commande : #20091. Merci",
+      "recuLe": "2026-11-10T08:00:00.000Z"
+     }
+    ],
+    "texteMasque": "",
+    "piecesJointes": 0,
+    "imagesEnLigneKo": [],
+    "exclusion": null,
+    "expediteur": {
+     "adresseBrowX": false,
+     "authentifie": true,
+     "replyToDifferent": false,
+     "nomAffichage": null
+    },
+    "fil": {
+     "etat": "EN_ATTENTE_PRECISION",
+     "messagesSortants": 1,
+     "modeleDejaEnvoye": "T9",
+     "messageOrigine": "Bonjour, il manque un produit dans le colis que j'ai reçu. Pouvez-vous regarder svp ? Merci",
+     "precisionVariante": "numero_commande",
+     "numeroDossier": null,
+     "dossier": null,
+     "validationHumaine": false,
+     "messageHumainPosterieurAValidation": false,
+     "dossierDejaTicket": false,
+     "t6Envoye": false,
+     "reponduParBrouillon": false,
+     "envoiAmbigu": null
+    },
+    "A": {
+     "intention": "erreur_preparation",
+     "sousType": "produit_manquant",
+     "numero": "#20091",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [
+      "produit"
+     ],
+     "passages": [
+      "il manque un produit dans le colis"
+     ]
+    },
+    "B": {
+     "intention": "erreur_preparation",
+     "sousType": "produit_manquant",
+     "numero": "#20091",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [
+      "produit"
+     ],
+     "passages": [
+      "il manque un produit dans le colis"
+     ]
+    },
+    "commandes": {
+     "#20091": {
+      "numero": "#20091",
+      "etat": 90,
+      "etatsColis": [
+       90
+      ],
+      "carrierCode": "CPR_72A",
+      "colise": false,
+      "ageColisageMinJO": null,
+      "ageColisageMaxJO": null,
+      "immobileJO": null,
+      "preuveTransporteur": null,
+      "creeeIlYaJours": null,
+      "expedieeIlYaJours": null,
+      "livreeIlYaJours": null,
+      "etatRelu": true,
+      "ecartParcelOrderLines": true,
+      "fulfillment": "FULFILLED",
+      "retourExistant": false,
+      "remboursement": false,
+      "annulee": false,
+      "articleRembourse": false,
+      "commandeIncomplete": false,
+      "articleRecuEgalLigneCommandee": false,
+      "lignes": [
+       "produit"
+      ],
+      "casEnregistre": false,
+      "emailIdentique": true,
+      "codePostal": null,
+      "raisonSociale": null,
+      "prenom": null
+     }
+    },
+    "autresCommandes": [],
+    "numerosConnusBase": [],
+    "historiqueEnvois": [],
+    "doublons": {
+     "autresFils": 0,
+     "elu": true
+    },
+    "corroboration": false
+   },
+   "sortie": {
+    "route": "flux_3",
+    "routeAujourdhui": "exception",
+    "modele": "client-erreur-produit-justificatifs",
+    "codeMessage": "T4",
+    "actions": [],
+    "urgente": false,
+    "motif": "erreur_preparation_justificatifs",
+    "regle": "§3.1 erreur de préparation 90, T4",
+    "prenom": null,
+    "variante": null,
+    "envoiAuPlusTot": "2026-11-10T10:00:00.000Z",
+    "diagnostic": {
+     "etape": "table",
+     "sansClassifieur": false,
+     "numerosStricts": [
+      "20091"
+     ],
+     "numeroRetenu": "#20091",
+     "numeroFaible": false,
+     "familles": [
+      "envoiErrone",
+      "demande"
+     ],
+     "signaux": [
+      "colis_recu_sans_contenu"
+     ],
+     "identiteConfirmee": true,
+     "concordance": [
+      "signal_colis_sans_contenu_est_la_demande"
+     ]
+    }
+   }
+  },
+  {
+   "id": "r288",
+   "entree": {
+    "contexte": {
+     "maintenant": "2026-11-10T11:00:00+01:00",
+     "mode": "a",
+     "passage": null,
+     "fermetureDeclaree": false,
+     "rangDansPassage": null,
+     "plafondParPassage": null,
+     "ticketF1": null,
+     "rebondNotreEnvoi": false,
+     "ticketF1Ouvert": false,
+     "suite": {
+      "envoi": "ombre",
+      "toursMax": 6,
+      "leveeMoteur": true,
+      "leveeRedaction": true,
+      "fusion": true
+     }
+    },
+    "canal": "reponse_dans_fil",
+    "categorie": null,
+    "objet": "Re: Mon colis",
+    "messages": [
+     {
+      "texte": "Voici mon numéro de commande : #20092. Merci",
+      "recuLe": "2026-11-10T08:00:00.000Z"
+     }
+    ],
+    "texteMasque": "",
+    "piecesJointes": 0,
+    "imagesEnLigneKo": [],
+    "exclusion": null,
+    "expediteur": {
+     "adresseBrowX": false,
+     "authentifie": true,
+     "replyToDifferent": false,
+     "nomAffichage": null
+    },
+    "fil": {
+     "etat": "EN_ATTENTE_PRECISION",
+     "messagesSortants": 1,
+     "modeleDejaEnvoye": "T9",
+     "messageOrigine": "Bonjour, le flacon est arrivé cassé dans mon colis. Merci",
+     "precisionVariante": "numero_commande",
+     "numeroDossier": null,
+     "dossier": null,
+     "validationHumaine": false,
+     "messageHumainPosterieurAValidation": false,
+     "dossierDejaTicket": false,
+     "t6Envoye": false,
+     "reponduParBrouillon": false,
+     "envoiAmbigu": null
+    },
+    "A": {
+     "intention": "produit_defectueux",
+     "sousType": null,
+     "numero": "#20092",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [
+      "defaut"
+     ],
+     "articlesCites": [
+      "flacon"
+     ],
+     "passages": [
+      "le flacon est arrivé cassé"
+     ]
+    },
+    "B": {
+     "intention": "produit_defectueux",
+     "sousType": null,
+     "numero": "#20092",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [
+      "defaut"
+     ],
+     "articlesCites": [
+      "flacon"
+     ],
+     "passages": [
+      "le flacon est arrivé cassé"
+     ]
+    },
+    "commandes": {
+     "#20092": {
+      "numero": "#20092",
+      "etat": 90,
+      "etatsColis": [
+       90
+      ],
+      "carrierCode": "CPR_72A",
+      "colise": false,
+      "ageColisageMinJO": null,
+      "ageColisageMaxJO": null,
+      "immobileJO": null,
+      "preuveTransporteur": null,
+      "creeeIlYaJours": null,
+      "expedieeIlYaJours": null,
+      "livreeIlYaJours": null,
+      "etatRelu": true,
+      "ecartParcelOrderLines": null,
+      "fulfillment": "FULFILLED",
+      "retourExistant": false,
+      "remboursement": false,
+      "annulee": false,
+      "articleRembourse": false,
+      "commandeIncomplete": false,
+      "articleRecuEgalLigneCommandee": false,
+      "lignes": [
+       "flacon"
+      ],
+      "casEnregistre": false,
+      "emailIdentique": true,
+      "codePostal": null,
+      "raisonSociale": null,
+      "prenom": null
+     }
+    },
+    "autresCommandes": [],
+    "numerosConnusBase": [],
+    "historiqueEnvois": [],
+    "doublons": {
+     "autresFils": 0,
+     "elu": true
+    },
+    "corroboration": false
+   },
+   "sortie": {
+    "route": "modele_brow_x",
+    "routeAujourdhui": "exception",
+    "modele": "client-produit-defectueux-photos",
+    "codeMessage": "T16",
+    "actions": [],
+    "urgente": false,
+    "motif": "produit_defectueux_photos",
+    "regle": "§3.1 produit défectueux, T16 (G1, 2026-11-16)",
+    "prenom": null,
+    "variante": null,
+    "envoiAuPlusTot": "2026-11-10T10:00:00.000Z",
+    "diagnostic": {
+     "etape": "table",
+     "sansClassifieur": false,
+     "numerosStricts": [
+      "20092"
+     ],
+     "numeroRetenu": "#20092",
+     "numeroFaible": false,
+     "familles": [
+      "defaut"
+     ],
+     "signaux": [
+      "defaut"
+     ],
+     "identiteConfirmee": true
+    }
+   }
+  },
+  {
+   "id": "r289",
+   "entree": {
+    "contexte": {
+     "maintenant": "2026-11-10T11:00:00+01:00",
+     "mode": "a",
+     "passage": null,
+     "fermetureDeclaree": false,
+     "rangDansPassage": null,
+     "plafondParPassage": null,
+     "ticketF1": null,
+     "rebondNotreEnvoi": false,
+     "ticketF1Ouvert": false,
+     "suite": {
+      "envoi": "ombre",
+      "toursMax": 6,
+      "leveeMoteur": true,
+      "leveeRedaction": true,
+      "fusion": true
+     }
+    },
+    "canal": "reponse_dans_fil",
+    "categorie": null,
+    "objet": "",
+    "messages": [
+     {
+      "texte": "Voici mon numéro de commande : #20091. Merci",
+      "recuLe": "2026-11-10T08:00:00.000Z"
+     }
+    ],
+    "texteMasque": "",
+    "piecesJointes": 0,
+    "imagesEnLigneKo": [],
+    "exclusion": null,
+    "expediteur": {
+     "adresseBrowX": false,
+     "authentifie": true,
+     "replyToDifferent": false,
+     "nomAffichage": null
+    },
+    "fil": {
+     "etat": "EN_ATTENTE_PRECISION",
+     "messagesSortants": 1,
+     "modeleDejaEnvoye": "T9",
+     "messageOrigine": "Bonjour, il manque un produit dans le colis que j'ai reçu. Pouvez-vous regarder svp ? Merci",
+     "precisionVariante": "numero_commande",
+     "numeroDossier": null,
+     "dossier": null,
+     "validationHumaine": false,
+     "messageHumainPosterieurAValidation": false,
+     "dossierDejaTicket": false,
+     "t6Envoye": false,
+     "reponduParBrouillon": false,
+     "envoiAmbigu": null
+    },
+    "A": {
+     "intention": "erreur_preparation",
+     "sousType": "produit_manquant",
+     "numero": "#20091",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [
+      "produit"
+     ],
+     "passages": [
+      "il manque un produit dans le colis"
+     ]
+    },
+    "B": {
+     "intention": "erreur_preparation",
+     "sousType": "produit_manquant",
+     "numero": "#20091",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [
+      "produit"
+     ],
+     "passages": [
+      "il manque un produit dans le colis"
+     ]
+    },
+    "commandes": {
+     "#20091": {
+      "numero": "#20091",
+      "etat": 90,
+      "etatsColis": [
+       90
+      ],
+      "carrierCode": "CPR_72A",
+      "colise": false,
+      "ageColisageMinJO": null,
+      "ageColisageMaxJO": null,
+      "immobileJO": null,
+      "preuveTransporteur": null,
+      "creeeIlYaJours": null,
+      "expedieeIlYaJours": null,
+      "livreeIlYaJours": null,
+      "etatRelu": true,
+      "ecartParcelOrderLines": true,
+      "fulfillment": "FULFILLED",
+      "retourExistant": false,
+      "remboursement": false,
+      "annulee": false,
+      "articleRembourse": false,
+      "commandeIncomplete": false,
+      "articleRecuEgalLigneCommandee": false,
+      "lignes": [
+       "produit"
+      ],
+      "casEnregistre": false,
+      "emailIdentique": false,
+      "codePostal": null,
+      "raisonSociale": null,
+      "prenom": null
+     }
+    },
+    "autresCommandes": [],
+    "numerosConnusBase": [],
+    "historiqueEnvois": [],
+    "doublons": {
+     "autresFils": 0,
+     "elu": true
+    },
+    "corroboration": false
+   },
+   "sortie": {
+    "route": "exception",
+    "routeAujourdhui": "exception",
+    "modele": null,
+    "codeMessage": null,
+    "actions": [],
+    "urgente": false,
+    "motif": "identite_non_confirmee",
+    "regle": "R13 c, §4 ligne rétractation identité non confirmée",
+    "prenom": null,
+    "variante": null,
+    "envoiAuPlusTot": null,
+    "diagnostic": {
+     "etape": "donnees",
+     "sansClassifieur": false,
+     "numerosStricts": [
+      "20091"
+     ],
+     "numeroRetenu": "#20091",
+     "numeroFaible": false,
+     "familles": [
+      "envoiErrone",
+      "demande"
+     ],
+     "signaux": [
+      "colis_recu_sans_contenu"
+     ],
+     "identiteConfirmee": false,
+     "concordance": [
+      "signal_colis_sans_contenu_est_la_demande"
+     ]
+    }
+   }
+  },
+  {
+   "id": "r290",
+   "entree": {
+    "contexte": {
+     "maintenant": "2026-11-10T11:00:00+01:00",
+     "mode": "a",
+     "passage": null,
+     "fermetureDeclaree": false,
+     "rangDansPassage": null,
+     "plafondParPassage": null,
+     "ticketF1": null,
+     "rebondNotreEnvoi": false,
+     "ticketF1Ouvert": false,
+     "suite": {
+      "envoi": "ombre",
+      "toursMax": 6,
+      "leveeMoteur": true,
+      "leveeRedaction": true,
+      "fusion": true
+     }
+    },
+    "canal": "reponse_dans_fil",
+    "categorie": null,
+    "objet": "",
+    "messages": [
+     {
+      "texte": "Voici mon numéro de commande : #20092. J'ai eu une réaction allergique. Merci",
+      "recuLe": "2026-11-10T08:00:00.000Z"
+     }
+    ],
+    "texteMasque": "",
+    "piecesJointes": 0,
+    "imagesEnLigneKo": [],
+    "exclusion": null,
+    "expediteur": {
+     "adresseBrowX": false,
+     "authentifie": true,
+     "replyToDifferent": false,
+     "nomAffichage": null
+    },
+    "fil": {
+     "etat": "EN_ATTENTE_PRECISION",
+     "messagesSortants": 1,
+     "modeleDejaEnvoye": "T9",
+     "messageOrigine": "Bonjour, le flacon est arrivé cassé dans mon colis. Merci",
+     "precisionVariante": "numero_commande",
+     "numeroDossier": null,
+     "dossier": null,
+     "validationHumaine": false,
+     "messageHumainPosterieurAValidation": false,
+     "dossierDejaTicket": false,
+     "t6Envoye": false,
+     "reponduParBrouillon": false,
+     "envoiAmbigu": null
+    },
+    "A": {
+     "intention": "produit_defectueux",
+     "sousType": null,
+     "numero": "#20092",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [
+      "defaut",
+      "sante"
+     ],
+     "articlesCites": [
+      "flacon"
+     ],
+     "passages": [
+      "le flacon est arrivé cassé"
+     ]
+    },
+    "B": {
+     "intention": "produit_defectueux",
+     "sousType": null,
+     "numero": "#20092",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [
+      "defaut",
+      "sante"
+     ],
+     "articlesCites": [
+      "flacon"
+     ],
+     "passages": [
+      "le flacon est arrivé cassé"
+     ]
+    },
+    "commandes": {
+     "#20092": {
+      "numero": "#20092",
+      "etat": 90,
+      "etatsColis": [
+       90
+      ],
+      "carrierCode": "CPR_72A",
+      "colise": false,
+      "ageColisageMinJO": null,
+      "ageColisageMaxJO": null,
+      "immobileJO": null,
+      "preuveTransporteur": null,
+      "creeeIlYaJours": null,
+      "expedieeIlYaJours": null,
+      "livreeIlYaJours": null,
+      "etatRelu": true,
+      "ecartParcelOrderLines": null,
+      "fulfillment": "FULFILLED",
+      "retourExistant": false,
+      "remboursement": false,
+      "annulee": false,
+      "articleRembourse": false,
+      "commandeIncomplete": false,
+      "articleRecuEgalLigneCommandee": false,
+      "lignes": [
+       "flacon"
+      ],
+      "casEnregistre": false,
+      "emailIdentique": true,
+      "codePostal": null,
+      "raisonSociale": null,
+      "prenom": null
+     }
+    },
+    "autresCommandes": [],
+    "numerosConnusBase": [],
+    "historiqueEnvois": [],
+    "doublons": {
+     "autresFils": 0,
+     "elu": true
+    },
+    "corroboration": false
+   },
+   "sortie": {
+    "route": "exception",
+    "routeAujourdhui": "exception",
+    "modele": null,
+    "codeMessage": null,
+    "actions": [],
+    "urgente": true,
+    "motif": "veto_sante",
+    "regle": "§2.1",
+    "prenom": null,
+    "variante": null,
+    "envoiAuPlusTot": null,
+    "diagnostic": {
+     "etape": "vetos",
+     "sansClassifieur": false,
+     "numerosStricts": [
+      "20092"
+     ],
+     "numeroRetenu": "#20092",
+     "numeroFaible": false,
+     "familles": [
+      "defaut",
+      "sante"
+     ],
+     "signaux": [
+      "defaut",
+      "sante"
+     ],
+     "identiteConfirmee": null
+    }
+   }
+  },
+  {
+   "id": "r291",
+   "entree": {
+    "contexte": {
+     "maintenant": "2026-11-10T11:00:00+01:00",
+     "mode": "a",
+     "passage": null,
+     "fermetureDeclaree": false,
+     "rangDansPassage": null,
+     "plafondParPassage": null,
+     "ticketF1": null,
+     "rebondNotreEnvoi": false,
+     "ticketF1Ouvert": false,
+     "suite": {
+      "envoi": "ombre",
+      "toursMax": 6,
+      "leveeMoteur": true,
+      "leveeRedaction": true,
+      "fusion": true
+     }
+    },
+    "canal": "reponse_dans_fil",
+    "categorie": null,
+    "objet": "",
+    "messages": [
+     {
+      "texte": "Je ne retrouve pas mon numéro, désolée. Merci",
+      "recuLe": "2026-11-10T08:00:00.000Z"
+     }
+    ],
+    "texteMasque": "",
+    "piecesJointes": 0,
+    "imagesEnLigneKo": [],
+    "exclusion": null,
+    "expediteur": {
+     "adresseBrowX": false,
+     "authentifie": true,
+     "replyToDifferent": false,
+     "nomAffichage": null
+    },
+    "fil": {
+     "etat": "EN_ATTENTE_PRECISION",
+     "messagesSortants": 1,
+     "modeleDejaEnvoye": "T9",
+     "messageOrigine": "Bonjour, il manque un produit dans le colis que j'ai reçu. Pouvez-vous regarder svp ? Merci",
+     "precisionVariante": "numero_commande",
+     "numeroDossier": null,
+     "dossier": null,
+     "validationHumaine": false,
+     "messageHumainPosterieurAValidation": false,
+     "dossierDejaTicket": false,
+     "t6Envoye": false,
+     "reponduParBrouillon": false,
+     "envoiAmbigu": null
+    },
+    "A": {
+     "intention": "erreur_preparation",
+     "sousType": "produit_manquant",
+     "numero": null,
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [
+      "produit"
+     ],
+     "passages": [
+      "il manque un produit dans le colis"
+     ]
+    },
+    "B": {
+     "intention": "erreur_preparation",
+     "sousType": "produit_manquant",
+     "numero": null,
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [
+      "produit"
+     ],
+     "passages": [
+      "il manque un produit dans le colis"
+     ]
+    },
+    "commandes": {
+     "#90000": {
+      "numero": "#90000",
+      "etat": 90,
+      "etatsColis": [
+       90
+      ],
+      "carrierCode": "CPR_72A",
+      "colise": false,
+      "ageColisageMinJO": null,
+      "ageColisageMaxJO": null,
+      "immobileJO": null,
+      "preuveTransporteur": null,
+      "creeeIlYaJours": null,
+      "expedieeIlYaJours": null,
+      "livreeIlYaJours": null,
+      "etatRelu": true,
+      "ecartParcelOrderLines": true,
+      "fulfillment": "FULFILLED",
+      "retourExistant": false,
+      "remboursement": false,
+      "annulee": false,
+      "articleRembourse": false,
+      "commandeIncomplete": false,
+      "articleRecuEgalLigneCommandee": false,
+      "lignes": [
+       "produit"
+      ],
+      "casEnregistre": false,
+      "emailIdentique": true,
+      "codePostal": null,
+      "raisonSociale": null,
+      "prenom": null
+     }
+    },
+    "autresCommandes": [],
+    "numerosConnusBase": [],
+    "historiqueEnvois": [],
+    "doublons": {
+     "autresFils": 0,
+     "elu": true
+    },
+    "corroboration": false
+   },
+   "sortie": {
+    "route": "exception",
+    "routeAujourdhui": "exception",
+    "modele": null,
+    "codeMessage": null,
+    "actions": [],
+    "urgente": false,
+    "motif": "seconde_t9_interdite",
+    "regle": "§4 point 5",
+    "prenom": null,
+    "variante": null,
+    "envoiAuPlusTot": null,
+    "diagnostic": {
+     "etape": "t9",
+     "sansClassifieur": false,
+     "numerosStricts": [],
+     "numeroRetenu": null,
+     "numeroFaible": false,
+     "familles": [
+      "envoiErrone",
+      "demande"
+     ],
+     "signaux": [
+      "colis_recu_sans_contenu"
+     ],
+     "identiteConfirmee": null,
+     "concordance": [
+      "signal_colis_sans_contenu_est_la_demande"
+     ]
+    }
+   }
+  },
+  {
+   "id": "r292",
+   "entree": {
+    "contexte": {
+     "maintenant": "2026-11-10T11:00:00+01:00",
+     "mode": "a",
+     "passage": null,
+     "fermetureDeclaree": false,
+     "rangDansPassage": null,
+     "plafondParPassage": null,
+     "ticketF1": null,
+     "rebondNotreEnvoi": false,
+     "ticketF1Ouvert": false,
+     "suite": {
+      "envoi": "ombre",
+      "toursMax": 6,
+      "leveeMoteur": true,
+      "leveeRedaction": true,
+      "fusion": true
+     }
+    },
+    "canal": "reponse_dans_fil",
+    "categorie": null,
+    "objet": "",
+    "messages": [
+     {
+      "texte": "Voici mon numéro de commande : #20091. Merci",
+      "recuLe": "2026-11-10T08:00:00.000Z"
+     }
+    ],
+    "texteMasque": "",
+    "piecesJointes": 0,
+    "imagesEnLigneKo": [],
+    "exclusion": "reponse_automatique",
+    "expediteur": {
+     "adresseBrowX": false,
+     "authentifie": true,
+     "replyToDifferent": false,
+     "nomAffichage": null
+    },
+    "fil": {
+     "etat": "EN_ATTENTE_PRECISION",
+     "messagesSortants": 1,
+     "modeleDejaEnvoye": "T9",
+     "messageOrigine": "Bonjour, il manque un produit dans le colis que j'ai reçu. Pouvez-vous regarder svp ? Merci",
+     "precisionVariante": "numero_commande",
+     "numeroDossier": null,
+     "dossier": null,
+     "validationHumaine": false,
+     "messageHumainPosterieurAValidation": false,
+     "dossierDejaTicket": false,
+     "t6Envoye": false,
+     "reponduParBrouillon": false,
+     "envoiAmbigu": null
+    },
+    "A": {
+     "intention": "erreur_preparation",
+     "sousType": "produit_manquant",
+     "numero": "#20091",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [
+      "produit"
+     ],
+     "passages": [
+      "il manque un produit dans le colis"
+     ]
+    },
+    "B": {
+     "intention": "erreur_preparation",
+     "sousType": "produit_manquant",
+     "numero": "#20091",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [
+      "produit"
+     ],
+     "passages": [
+      "il manque un produit dans le colis"
+     ]
+    },
+    "commandes": {
+     "#20091": {
+      "numero": "#20091",
+      "etat": 90,
+      "etatsColis": [
+       90
+      ],
+      "carrierCode": "CPR_72A",
+      "colise": false,
+      "ageColisageMinJO": null,
+      "ageColisageMaxJO": null,
+      "immobileJO": null,
+      "preuveTransporteur": null,
+      "creeeIlYaJours": null,
+      "expedieeIlYaJours": null,
+      "livreeIlYaJours": null,
+      "etatRelu": true,
+      "ecartParcelOrderLines": true,
+      "fulfillment": "FULFILLED",
+      "retourExistant": false,
+      "remboursement": false,
+      "annulee": false,
+      "articleRembourse": false,
+      "commandeIncomplete": false,
+      "articleRecuEgalLigneCommandee": false,
+      "lignes": [
+       "produit"
+      ],
+      "casEnregistre": false,
+      "emailIdentique": true,
+      "codePostal": null,
+      "raisonSociale": null,
+      "prenom": null
+     }
+    },
+    "autresCommandes": [],
+    "numerosConnusBase": [],
+    "historiqueEnvois": [],
+    "doublons": {
+     "autresFils": 0,
+     "elu": true
+    },
+    "corroboration": false
+   },
+   "sortie": {
+    "route": "aucune_action",
+    "routeAujourdhui": "aucune_action",
+    "modele": null,
+    "codeMessage": null,
+    "actions": [],
+    "urgente": false,
+    "motif": "exclusion_reponse_automatique",
+    "regle": "§2 étape 1",
+    "prenom": null,
+    "variante": null,
+    "envoiAuPlusTot": null,
+    "diagnostic": {
+     "etape": "pre_filtre",
+     "sansClassifieur": true,
+     "numerosStricts": [],
+     "numeroRetenu": null,
+     "numeroFaible": false,
+     "familles": [
+      "envoiErrone",
+      "demande"
+     ],
+     "signaux": [
+      "colis_recu_sans_contenu"
+     ],
      "identiteConfirmee": null
     }
    }

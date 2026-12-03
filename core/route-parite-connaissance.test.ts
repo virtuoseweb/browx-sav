@@ -24,8 +24,8 @@ const client = { messages: { async create() {
 } } };
 
 describe('base de connaissance : sorties du routeur inchangées', () => {
-  it(`les ${tous.length} sorties de référence (279 scénarios) restent égales, lues par admissibleBase et traiterParLaBase sans être modifiées`, async () => {
-    assert.equal(reference.scenarios.length, 279); // SUIVI-SANS-LIEN-1202 : r262 à r286 ajoutés, six sorties mises à jour
+  it(`les ${tous.length} sorties de référence (285 scénarios) restent égales, lues par admissibleBase et traiterParLaBase sans être modifiées`, async () => {
+    assert.equal(reference.scenarios.length, 285); // REPRISE-APRES-DEMANDE-1203 : r287 à r292 ajoutés ; SUIVI-SANS-LIEN-1202 : r262 à r286 ajoutés, six sorties mises à jour
     for (const c of tous) {
       const s = router(c.entree);
       assert.deepStrictEqual(json(s), c.sortie, c.nom);

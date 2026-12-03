@@ -426,10 +426,10 @@ export const ECARTS_CONNUS_BASE: { id: string; raison: string; section: string }
 export const ECARTS_CONNUS = ECARTS_CONNUS_BASE;
 const idsEcarts = new Set(ECARTS_CONNUS.map((x) => x.id));
 
-describe('routeur : 286 scénarios, chemin réel (fixtures -> entrée typée -> router)', () => {
+describe('routeur : 292 scénarios, chemin réel (fixtures -> entrée typée -> router)', () => {
   it('chaque scénario a une annotation A/B et inversement', () => {
-    assert.equal(scenarios.length, 286); // r262 à r286 : SUIVI-SANS-LIEN-1202 (complément de la décision 49 : T184 à T187 ; r089, r101, r104, r105, r223, r247 et r260 modifiés) ; r258 à r261 : DECISION-49 (suivi de colis, tous transporteurs, sans fait de suivi lu) ; r251 modifié (décision 48, Mondial Relay) ; r255 à r257 : ARTICLE-MANQUANT-SANS-NUMERO-1202 (décision 47, article manquant sans n° : T183 ; r211 modifié : T9 devenu T183) ; r245 à r254 : COLIS-BLOQUE-RUPTURE-1202 (immobilité lue chez le transporteur, livré non reçu départagé par le suivi lu, rupture de stock lue) ; r241 à r244 : MODELES-MANQUANTS-1202 (décision 32, plainte de livraison avec montants, suivi d'abord ; T180 à T182, décisions 28 à 30) ; r224 à r231 : PRO-PARTENARIAT-1202 (décision 38 : professionnels, débutante, distribution, partenariat porteur) ; r223 : LIVRAISON-MONTANT-1201 (montants de la commande et de la livraison choisie, aucun paiement contesté) ; r211 à r222 : NUMERO-ABSENT-QUESTION-1201 (n° demandé pour une erreur de préparation ou un défaut) ; r207 à r210 : FACTURE-1201 (n° de TVA, T170) ; r204 à r206 : REMB-AUTO-1201 (annulez et remboursez) et FUSION-PASSAGES-1201 (garde du message entier), 2026-12-01 ; r188 et r189 : passages ;  r199 à r203 : SANTE-1201 (2026-12-01, santé par les fiches validées, route du jour inchangée) ; r185 et r186 : 2026-12-01 (signal colis sans contenu, T4) ; r187 à r189 : 2026-12-01 soir (menace levée, fusion, paire nommée par le classifieur) ; r190 à r198 : NEGO-1201 (2026-12-01, négociation commerciale)
-    assert.equal(annotations.length, 286);
+    assert.equal(scenarios.length, 292); // r287 à r292 : REPRISE-APRES-DEMANDE-1203 (réponse à T9 relue sous la suite, en ombre ; gardes identité, santé, seconde T9, automate) ; r262 à r286 : SUIVI-SANS-LIEN-1202 (complément de la décision 49 : T184 à T187 ; r089, r101, r104, r105, r223, r247 et r260 modifiés) ; r258 à r261 : DECISION-49 (suivi de colis, tous transporteurs, sans fait de suivi lu) ; r251 modifié (décision 48, Mondial Relay) ; r255 à r257 : ARTICLE-MANQUANT-SANS-NUMERO-1202 (décision 47, article manquant sans n° : T183 ; r211 modifié : T9 devenu T183) ; r245 à r254 : COLIS-BLOQUE-RUPTURE-1202 (immobilité lue chez le transporteur, livré non reçu départagé par le suivi lu, rupture de stock lue) ; r241 à r244 : MODELES-MANQUANTS-1202 (décision 32, plainte de livraison avec montants, suivi d'abord ; T180 à T182, décisions 28 à 30) ; r224 à r231 : PRO-PARTENARIAT-1202 (décision 38 : professionnels, débutante, distribution, partenariat porteur) ; r223 : LIVRAISON-MONTANT-1201 (montants de la commande et de la livraison choisie, aucun paiement contesté) ; r211 à r222 : NUMERO-ABSENT-QUESTION-1201 (n° demandé pour une erreur de préparation ou un défaut) ; r207 à r210 : FACTURE-1201 (n° de TVA, T170) ; r204 à r206 : REMB-AUTO-1201 (annulez et remboursez) et FUSION-PASSAGES-1201 (garde du message entier), 2026-12-01 ; r188 et r189 : passages ;  r199 à r203 : SANTE-1201 (2026-12-01, santé par les fiches validées, route du jour inchangée) ; r185 et r186 : 2026-12-01 (signal colis sans contenu, T4) ; r187 à r189 : 2026-12-01 soir (menace levée, fusion, paire nommée par le classifieur) ; r190 à r198 : NEGO-1201 (2026-12-01, négociation commerciale)
+    assert.equal(annotations.length, 292);
     assert.deepEqual(scenarios.map((s) => s.id), annotations.map((a) => a.id));
   });
 
@@ -457,6 +457,33 @@ describe('routeur : 286 scénarios, chemin réel (fixtures -> entrée typée -> 
       assert.notDeepEqual(ecartsDuScenario(sc, router(entree)), [], `${ecart.id} passe désormais : retirer l'écart`);
     });
   }
+});
+
+// REPRISE-APRES-DEMANDE-1203 : réponse à T9 relue sous la suite (r287, r288), chemin réel scénario -> entrée -> routeur. La reprise est une sortie de la suite :
+// même modèle jamais renvoyé, ombre tant que `suite_envoi` n'est pas `envoi`, et hors suite (r217, r218) la reprise d'avant, inchangée.
+describe('REPRISE-APRES-DEMANDE-1203 : la reprise après T9 sous la suite', () => {
+  const cle = (s: Sortie) => `${s.route}>${s.routeAujourdhui}/${s.codeMessage ?? '-'}/${s.motif}`;
+  it('suite_envoi ouvert (envoi) : la reprise décide la route du jour (T4, T16)', () => {
+    for (const [id, attendu] of [['r287', 'flux_3>flux_3/T4/erreur_preparation_justificatifs'], ['r288', 'modele_brow_x>modele_brow_x/T16/produit_defectueux_photos']] as const) {
+      const { entree } = entreeDe(id);
+      assert.equal(cle(router({ ...entree, contexte: { ...entree.contexte, suite: { ...entree.contexte.suite!, envoi: 'envoi' } } })), attendu, id);
+    }
+  });
+  it('jamais deux fois le même modèle : T4 déjà parti dans le dossier, suite_meme_modele, même suite_envoi ouvert', () => {
+    for (const envoi of ['ombre', 'envoi'] as const) {
+      const { entree } = entreeDe('r287');
+      const s = router({ ...entree, historiqueEnvois: [{ modele: 'T4', ilYaJours: 1 }], contexte: { ...entree.contexte, suite: { ...entree.contexte.suite!, envoi } } });
+      assert.equal(cle(s), 'exception>exception/-/suite_meme_modele', envoi);
+    }
+  });
+  it('hors suite : r217 et r218, même entrée sans `suite`, la sortie d avant (route du jour inchangée)', () => {
+    for (const [id, avant] of [['r287', 'r217'], ['r288', 'r218']] as const) {
+      const { entree } = entreeDe(id);
+      const { suite: _retire, ...contexte } = entree.contexte;
+      const sans = router({ ...entree, contexte });
+      assert.deepEqual(sans, router(entreeDe(avant).entree), id);
+    }
+  });
 });
 
 // REMB-AUTO-1201 (décisions 15 et 23), chemin réel : scénario -> entrée -> routeur -> geste (core/preparation.ts gesteDeDecision, le même appel que l'exécuteur).

@@ -418,11 +418,12 @@ describe('mode d\'envoi du service sur base réelle (§H.5)', { skip: URL_BASE ?
   });
 
   it('la décision synthétique suit le routeur : route d\'aujourd\'hui = celle des scénarios (la route, ou son exception du jour), comme dans les scénarios que core/route.test.ts rejoue', () => {
-    const scenarios: { route_attendue: string; modele?: string | null; route_attendue_aujourdhui?: string }[] = JSON.parse(readFileSync(new URL('../../fixtures/routage/scenarios.json', import.meta.url), 'utf8'));
+    const scenarios: { route_attendue: string; modele?: string | null; route_attendue_aujourdhui?: string; donnees?: { suiteFusion?: boolean; etatFil?: string } }[] = JSON.parse(readFileSync(new URL('../../fixtures/routage/scenarios.json', import.meta.url), 'utf8'));
     const codeDuModele = new Map(Object.entries(MODELES).map(([code, modele]) => [modele, code]));
     let compares = 0;
     for (const sc of scenarios) {
-      if (sc.route_attendue !== 'modele_brow_x' || !sc.modele) continue;
+      // REPRISE-APRES-DEMANDE-1203 : réponse à T9 relue sous l'étape suite en ombre (r288, seul cas) : l'exception du jour vient de `suite_envoi` fermé, pas du code.
+      if (sc.route_attendue !== 'modele_brow_x' || !sc.modele || (sc.donnees?.suiteFusion === true && sc.donnees.etatFil === 'EN_ATTENTE_PRECISION')) continue;
       const code = codeDuModele.get(sc.modele)!;
       const flux = Object.entries(FLUX_DU_CODE).find(([c]) => c === code)![1];
       const synthetique = sortiesDuFlux(flux).find((x) => x.codeMessage === code)!;

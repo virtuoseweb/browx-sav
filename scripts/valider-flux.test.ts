@@ -41,8 +41,8 @@ function faux(modifierA?: (id: string, brut: Record<string, unknown>) => Record<
 describe('valider-flux : à blanc', () => {
   it('les scénarios flux_* des fixtures concordent à 100 % avec les classifications annotées', async () => {
     const r = await valider(scenarios, annotations, classifieursAnnotes(annotations), OPTIONS);
-    assert.equal(total(r, 'scenarios'), 64); // SUIVI-SANS-LIEN-1202 : r277, r278, r279 (la ligne C garde la priorité sur T187) ; r251 : décision 48 (Mondial Relay, T7 du suivi lu) ; r256 : ARTICLE-MANQUANT-SANS-NUMERO-1202 (T4 avec n° écrit, jamais T183) ; r245, r246, r249 : COLIS-BLOQUE-RUPTURE-1202 ; r217 : NUMERO-ABSENT-QUESTION-1201 (T4 après T9 du n°)
-    assert.equal(total(r, 'concordants'), 64);
+    assert.equal(total(r, 'scenarios'), 65); // r287 : REPRISE-APRES-DEMANDE-1203 (réponse à T9 sous la suite, T4) ; SUIVI-SANS-LIEN-1202 : r277, r278, r279 (la ligne C garde la priorité sur T187) ; r251 : décision 48 (Mondial Relay, T7 du suivi lu) ; r256 : ARTICLE-MANQUANT-SANS-NUMERO-1202 (T4 avec n° écrit, jamais T183) ; r245, r246, r249 : COLIS-BLOQUE-RUPTURE-1202 ; r217 : NUMERO-ABSENT-QUESTION-1201 (T4 après T9 du n°)
+    assert.equal(total(r, 'concordants'), 65);
     assert.equal(r.divergences.length, 0);
     assert.equal(r.erreurs.length, 0);
     assert.equal(codeSortie(r), 0);
@@ -51,7 +51,7 @@ describe('valider-flux : à blanc', () => {
 
   it('--tous : aucune divergence (r028 atteint T6 depuis le 2026-12-01), sans faux positif de flux', async () => {
     const r = await valider(scenarios, annotations, classifieursAnnotes(annotations), { ...OPTIONS, tous: true });
-    assert.equal(total(r, 'scenarios'), 286); // r262 à r286 : SUIVI-SANS-LIEN-1202 ; r258 à r261 : DECISION-49 ; r255 à r257 : ARTICLE-MANQUANT-SANS-NUMERO-1202 ; r245 à r254 : COLIS-BLOQUE-RUPTURE-1202 ; r241 à r244 : MODELES-MANQUANTS-1202 ; r232 à r240 : SUIVI-COLIS-1202 ; r224 à r231 : PRO-PARTENARIAT-1202 ; r223 : LIVRAISON-MONTANT-1201 ; r211 à r222 : NUMERO-ABSENT-QUESTION-1201 ; r207 à r210 : FACTURE-1201 ; r199 à r203 : SANTE-1201 ; r204 à r206 : REMB-AUTO-1201, FUSION-PASSAGES-1201
+    assert.equal(total(r, 'scenarios'), 292); // r287 à r292 : REPRISE-APRES-DEMANDE-1203 ; r262 à r286 : SUIVI-SANS-LIEN-1202 ; r258 à r261 : DECISION-49 ; r255 à r257 : ARTICLE-MANQUANT-SANS-NUMERO-1202 ; r245 à r254 : COLIS-BLOQUE-RUPTURE-1202 ; r241 à r244 : MODELES-MANQUANTS-1202 ; r232 à r240 : SUIVI-COLIS-1202 ; r224 à r231 : PRO-PARTENARIAT-1202 ; r223 : LIVRAISON-MONTANT-1201 ; r211 à r222 : NUMERO-ABSENT-QUESTION-1201 ; r207 à r210 : FACTURE-1201 ; r199 à r203 : SANTE-1201 ; r204 à r206 : REMB-AUTO-1201, FUSION-PASSAGES-1201
     assert.deepEqual(r.divergences.map((d) => d.id), []);
     assert.deepEqual(r.fauxPositifs, []);
   });
@@ -98,10 +98,10 @@ describe('valider-flux : plafond, erreurs, code de sortie', () => {
     const cl = faux();
     const r = await valider(scenarios, annotations, cl, { ...OPTIONS, aBlanc: false, maxUsd: 0.01, concurrence: 1 });
     assert.equal(r.arret, 'plafond');
-    assert.equal(total(r, 'nonJoues'), 64 - cl.appels.length / 2);
-    assert.ok(cl.appels.length / 2 < 64);
+    assert.equal(total(r, 'nonJoues'), 65 - cl.appels.length / 2);
+    assert.ok(cl.appels.length / 2 < 65);
     assert.ok(r.coutUsd > 0.01 && r.coutUsd < 0.03, `coût ${r.coutUsd}`);
-    assert.equal(total(r, 'scenarios'), 64);
+    assert.equal(total(r, 'scenarios'), 65);
     assert.equal(codeSortie(r), 1);
   });
 
@@ -117,7 +117,7 @@ describe('valider-flux : plafond, erreurs, code de sortie', () => {
     };
     const r = await valider(scenarios, annotations, cl, { ...OPTIONS, aBlanc: false });
     assert.equal(total(r, 'erreurs'), 1);
-    assert.equal(total(r, 'concordants'), 63);
+    assert.equal(total(r, 'concordants'), 64);
     assert.deepEqual(r.erreurs, [{ id: cible.id, classifieur: 'A', motif: 'api' }]);
     assert.equal(r.arret, null);
     assert.equal(codeSortie(r), 1);

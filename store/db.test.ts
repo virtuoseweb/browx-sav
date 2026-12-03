@@ -6,7 +6,7 @@ import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 import {
   PLAFOND_ENVOIS_DEFAUT, demarrerPassage, deverrouiller, erreurCourte, exigerTables, fusionnerObservation, hacherDemandeur, interrupteurDeValeur, ligneDecision,
-  normaliserUrl, plafondDeValeur, reglagesDeLignes, reglagesOuverts, requeteAutreCas, requeteDecision, requeteEchec, requeteEnvoisDuFil, requeteEnvoisRecents,
+  normaliserUrl, plafondDeValeur, reglagesDeLignes, reglagesOuverts, requeteAutreCas, requeteDecision, requeteEchec, requeteDerniereDemandeDuFil, requeteEnvoisDuFil, requeteEnvoisRecents,
   requeteModeCron, requeteModesFlux, requeteNumerosDuDemandeur, requeteReglagesAvantEcriture, requeteTicketsF1, resumerEnvoisDuFil,
   resumerTicketsF1, verrouiller, requeteAnnulerEnvoi, requeteEnvoisAReconcilier, requeteEnvoisDus, requeteIssueEnvoi, requeteIssueTicket,
   requeteMarquerPrevu, requeteRendrePlanifie, requeteDecisionsSansLigne, requeteEnvoisEnAttente, requeteTicketsAReconcilier, requeteTicketsCreesSansEmail, requetePlanifierEnvoi, requeteReporterEnvoi, requeteReserverTicket,
@@ -310,6 +310,15 @@ describe('envois et tickets réels : lectures du passage (phase 1)', () => {
     assert.deepEqual(t15.nos.attente, ['<q@x>', 'g9']);
     // La requête lit les deux identifiants (sans eux, rien ne reconnaîtrait nos envois dans le fil).
     assert.match(requeteEnvoisDuFil(db, 'f').toSQL().sql, /^select "code_message", "statut", coalesce\("envoye_le", "cree_le"\), "message_id", "gmail_message_id" from "envois"/);
+  });
+
+  it('REPRISE-APRES-DEMANDE-1203 : dernière T9 envoyée du fil, jointe à sa décision (variante et message d origine), codes et identifiants seuls', () => {
+    const q = requeteDerniereDemandeDuFil(db, 'fil1', 'msg9').toSQL();
+    assert.equal(q.sql, 'select "envois"."message_id", "envois"."gmail_message_id", "decisions"."message_gmail", "decisions"."variante", '
+      + '(select count(*)::int from decisions d where d.fil_id = "envois"."fil_id" and d.id > "envois"."decision_id" and d.message_gmail <> $1) from "envois" '
+      + 'inner join "decisions" on "decisions"."id" = "envois"."decision_id" where ("envois"."fil_id" = $2 and "envois"."statut" = $3 and "envois"."code_message" = $4) '
+      + 'order by coalesce("envois"."envoye_le", "envois"."cree_le") desc limit $5');
+    assert.deepEqual(q.params, ['msg9', 'fil1', 'envoye', 'T9', 1]);
   });
 
   it('envois du fil : statuts lus envoye, prevu, ambigu (jamais echec), du plus récent au plus ancien', () => {

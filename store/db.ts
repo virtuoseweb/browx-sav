@@ -627,6 +627,27 @@ export async function envoisMarketingDuFil(db: Pick<Db, 'select'>, filId: string
   return l.flatMap((x) => (x.g ? [x.g] : []));
 }
 
+// REPRISE-APRES-DEMANDE-1203 : la dernière demande de précision (T9) partie dans ce fil, lue en base : identifiants de notre envoi (pour situer la demande
+// dans le fil Gmail), message décidé et variante de la décision qui l'a fait partir, et le nombre de décisions du fil prises après elle sur un autre message
+// que `message` (le message lu maintenant) : une seule reprise. Des codes et des identifiants seulement, jamais un texte : le message d'origine se relit
+// dans le fil Gmail (jobs/entree.ts origineDeLaDemande). Aucune : null.
+export interface DemandeDuFil { messageId: string | null; gmailMessageId: string | null; messageGmail: string | null; variante: string | null; decisionsApres: number }
+export function requeteDerniereDemandeDuFil(db: Pick<Db, 'select'>, filId: string, message: string) {
+  return db.select({
+    messageId: envois.messageId, gmailMessageId: envois.gmailMessageId, messageGmail: decisions.messageGmail, variante: decisions.variante,
+    decisionsApres: sqlBrut<number>`(select count(*)::int from decisions d where d.fil_id = ${envois.filId} and d.id > ${envois.decisionId} and d.message_gmail <> ${message})`,
+  })
+    .from(envois).innerJoin(decisions, eq(decisions.id, envois.decisionId))
+    .where(and(eq(envois.filId, filId), eq(envois.statut, 'envoye'), eq(envois.codeMessage, 'T9')))
+    .orderBy(desc(instantEnvoi)).limit(1);
+}
+export async function derniereDemandeDuFil(db: Pick<Db, 'select'>, filId: string, message: string): Promise<DemandeDuFil | null> {
+  const [l] = await requeteDerniereDemandeDuFil(db, filId, message);
+  return l === undefined ? null : {
+    messageId: l.messageId ?? null, gmailMessageId: l.gmailMessageId ?? null, messageGmail: l.messageGmail ?? null, variante: l.variante ?? null, decisionsApres: Number(l.decisionsApres),
+  };
+}
+
 export async function envoisDuFil(db: Db, filId: string): Promise<EnvoisDuFil> {
   const r = resumerEnvoisDuFil(await requeteEnvoisDuFil(db, filId));
   const marketing = await envoisMarketingDuFil(db, filId);

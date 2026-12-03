@@ -486,12 +486,12 @@ function passagesValides(c: SortieClassifieur, parties: string[]): boolean {
 
 // Parties de l'unité où une citation doit se trouver (R1, R12 a) : l'objet sans préfixe (hors formulaire et notification), le message
 // d'origine en attente de précision, les messages.
-function partiesDeLUnite(e: Entree, objetSansPrefixe: string, objetNotification: boolean): string[] {
+function partiesDeLUnite(e: Entree, objetSansPrefixe: string, objetNotification: boolean, sansOrigine = false): string[] {
   // Étape suite : une nouvelle demande se lit sur la suite seule ; l'objet « Re: … » est celui de la première demande (S3, lot suites).
   const objetDansUnite = e.canal !== 'formulaire' && objetSansPrefixe.trim() !== '' && !objetNotification && !nouvelleDemandeDeSuite(e);
   return [
     ...(objetDansUnite ? [objetSansPrefixe] : []),
-    ...(e.fil.etat === 'EN_ATTENTE_PRECISION' && e.fil.messageOrigine ? [e.fil.messageOrigine] : []),
+    ...(e.fil.etat === 'EN_ATTENTE_PRECISION' && e.fil.messageOrigine && !sansOrigine ? [e.fil.messageOrigine] : []),
     ...e.messages.map((m) => m.texte),
   ];
 }
@@ -1302,6 +1302,9 @@ function routerSansInterrupteur(e: Entree): Sortie {
     repriseFlux4 = true;
   } else if (enPrecision) {
     diag.etape = 'r3_precision';
+    // REPRISE-APRES-DEMANDE-1203 : la réponse à T9 relue sur le chemin réel (jobs/entree.ts) n'existe que sous l'étape suite ; la reprise y est une sortie
+    // de la suite (même modèle refusé, ombre tant que `suite_envoi` n'est pas `envoi`). Hors suite (scénarios r217, r218) : la reprise d'avant, inchangée.
+    if (enSuite) parSuite = true;
     const seul = numeroSeul(texteReponse, null);
     if (seul !== null) {
       if (e.fil.precisionVariante !== 'numero_commande') return exception('numero_seul_ne_repond_pas', 'R3 cas 3');
@@ -2148,7 +2151,10 @@ function routerSansInterrupteur(e: Entree): Sortie {
 
   // Identité (C7, R13).
   const voie1 = premiereVoie(cmd);
-  const voie2 = cmd.codePostal !== null && codesPostaux(uniteBrute).includes(cmd.codePostal);
+  // REPRISE-APRES-DEMANDE-1203 : reprise après T9 sous l'étape suite : l'identité (voies 2 et 3, prénom lu) se juge sur la réponse et les faits de la commande,
+  // comme pour un premier message, jamais sur un élément écrit seulement dans le message d'origine relu (dérogation de R1 bornée à la lecture de la demande).
+  const uniteIdentite = enPrecision && enSuite ? partiesDeLUnite(e, objetSansPrefixe, objetNotification, true).join('\n') : uniteBrute;
+  const voie2 = cmd.codePostal !== null && codesPostaux(uniteIdentite).includes(cmd.codePostal);
   // Voie 3 : raison sociale déclarée par A et B (sortie du schéma), égale à celle de Shopify et lue en mots entiers dans le texte.
   const rsShopify = cmd.raisonSociale === null ? '' : plier(cmd.raisonSociale);
   const voie3 =
@@ -2157,7 +2163,7 @@ function routerSansInterrupteur(e: Entree): Sortie {
     e.B?.raisonSociale != null &&
     plier(e.A.raisonSociale) === rsShopify &&
     plier(e.B.raisonSociale) === rsShopify &&
-    suiteDeMots(jetons(plier(uniteBrute)), jetons(rsShopify));
+    suiteDeMots(jetons(plier(uniteIdentite)), jetons(rsShopify));
   const corrobore = !(voie1 || voie2 || voie3) && e.corroboration;
   const confirmee = voie1 || voie2 || voie3 || e.corroboration;
   diag.identiteConfirmee = confirmee;
@@ -2165,7 +2171,7 @@ function routerSansInterrupteur(e: Entree): Sortie {
   // le nom affiché, n° écrit par la cliente. Sans effet sur la sortie : la réponse à l'adresse de la commande n'est pas construite (tasks/todo.md).
   if (cmd.emailProche !== undefined) {
     const prenomLu = cmd.prenom !== null && plier(cmd.prenom) !== '' &&
-      (jetons(plier(uniteBrute)).includes(plier(cmd.prenom)) || (e.expediteur.nomAffichage !== null && jetons(plier(e.expediteur.nomAffichage)).includes(plier(cmd.prenom))));
+      (jetons(plier(uniteIdentite)).includes(plier(cmd.prenom)) || (e.expediteur.nomAffichage !== null && jetons(plier(e.expediteur.nomAffichage)).includes(plier(cmd.prenom))));
     diag.concordanceIdentite = voie1 ? 'identique' : voie2 || voie3 ? 'concordante' : cmd.emailProche && prenomLu && numeroEcrit ? 'proche' : 'differente';
   }
   if (!confirmee) {

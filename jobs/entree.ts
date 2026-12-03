@@ -57,6 +57,10 @@
 //                               store/dossiers.ts), dans le même fil, quand le dernier envoi est le modèle attendu : T6 donne
 //                               EN_ATTENTE_NUMERO_COMMANDE, T4 avec la commande du dossier JUSTIFICATIFS_DEMANDES (flux_3), T7 avec la commande
 //                               ATTESTATION_ATTENDUE (flux_4) ; numeroDossier et dossier suivent. HUMAIN et VALIDE_HUMAIN priment (etatDAttente)
+// fil.etat (précision)          REPRISE-APRES-DEMANDE-1203 : sous l'étape suite seule (ParametresEntree.parcours.suite), dernier envoi T9 et attente T9
+//                               de la conversation : EN_ATTENTE_PRECISION avec fil.precisionVariante (decisions.variante de la dernière T9) et
+//                               fil.messageOrigine (unité décidée avant notre T9, relue dans le fil Gmail par origineDeLaDemande, jamais écrite) ;
+//                               ParametresEntree.demande absente, suite coupée, HUMAIN ou VALIDE_HUMAIN : état d'avant, null et null
 // contexte.reclamations         lot L2 (D-C4) : réclamations ouvertes des n° cités ou connus (EtatStocke.reclamations) ; absentes : aucune
 // contexte.brouillonsOuverts   lot V4 : réglage `brouillons_ouverts` (ParametresEntree.brouillonsOuverts, lu par store/modeles.ts : absent en base = T19 à T22 ouverts) ; vide : fermés (brouillonFerme)
 // contexte.fluxCoupes, suitePiecesSansValidation, valeursRenseignees   Simon, 2026-11-22 : ParametresEntree.parcours (interrupteurs des flux, suite des pièces, valeurs renseignées)
@@ -104,8 +108,9 @@ import { estJourOuvre, partiesParis } from '../core/route/calendrier.ts';
 import type { NomPassage } from '../core/route/calendrier.ts';
 import { chiffres, formaterNumero, numerosStricts } from '../core/route/numero.ts';
 import type {
-  AutreCommande, Canal, CommandeLue, Contexte, Entree, EtatFil, Exclusion, Expediteur, Message, Sortie, SortieClassifieur,
+  AutreCommande, Canal, CommandeLue, Contexte, Entree, EtatFil, Exclusion, Expediteur, Manque, Message, Sortie, SortieClassifieur,
 } from '../core/route/types.ts';
+import { MANQUES } from '../core/route/types.ts';
 import { estFormulaire, estRebond, estReponseAutomatique, exclusionDuMessage, parserFormulaire } from '../eval/extract.ts';
 import { emailProche, extraireFaits, numeroBoucheTrou } from '../core/faits.ts';
 import type { Fait, MessageCliente } from '../core/faits.ts';
@@ -764,6 +769,10 @@ export function retirerNomsDePieces(texte: string, noms: readonly string[] | und
 // en ligne `data:` et un fichier joint n'entrent pas dans le texte décodé (connectors/gmail.ts).
 const avecPiece = (f: FilAnalyse): boolean => f.piecesJointes > 0 || f.pieceDansLeFil === true;
 export const texteClassifieur = (f: FilAnalyse): string => (avecPiece(f) ? retirerNomsDePieces(texteUnite(f), f.nomsPieces) : texteUnite(f));
+// REPRISE-APRES-DEMANDE-1203 : réponse à T9 (EN_ATTENTE_PRECISION, dérogation bornée de R1) : le message d'origine relu puis la réponse, séparés par une ligne vide,
+// noms de pièces retirés de même ; sans origine, le texte d'avant octet pour octet.
+export const texteClassifieurAvecOrigine = (f: FilAnalyse, origine: string | null): string =>
+  origine === null ? texteClassifieur(f) : `${avecPiece(f) ? retirerNomsDePieces(origine, f.nomsPieces) : origine}\n\n${texteClassifieur(f)}`;
 export function objetClassifieur(f: FilAnalyse): string {
   if (!avecPiece(f)) return f.objet;
   const r = retirerNomsDePieces(f.objet, f.nomsPieces, ' ');
@@ -1148,6 +1157,23 @@ export function elusDesDoublons(candidats: CandidatDoublon[]): Map<string, strin
   return new Map([...elireDansGroupes(candidats)].filter(([filId, g]) => g.taille > 1 && g.elu !== filId).map(([filId, g]) => [filId, g.elu]));
 }
 
+// --- Réponse à la demande de précision (REPRISE-APRES-DEMANDE-1203) ---
+// La demande T9 partie dans ce fil (store/db.ts derniereDemandeDuFil : identifiants de notre envoi, message décidé, variante de la décision, lus en base)
+// est située dans le fil Gmail ; le message d'origine est l'unité que le routeur a décidée (R1, analyserFil sur le fil coupé avant notre T9), relue dans
+// Gmail à chaque passage, jamais écrite. null (aucune reprise, état d'avant) : variante absente ou hors liste, notre envoi introuvable dans le fil, unité
+// d'origine qui n'est pas celle de la décision (autre message décidé), ou déjà reprise par l'équipe avant la demande.
+export interface DemandeEnBase { messageId: string | null; gmailMessageId: string | null; messageGmail: string | null; variante: string | null }
+export interface DemandeLue { variante: Manque; origine: string; demandeur: string; numeros: string[] }
+export function origineDeLaDemande(fil: FilGmail, boite: string, nos: NosEnvois, d: DemandeEnBase, accuses: readonly string[] = ACCUSES_PAR_DEFAUT): DemandeLue | null {
+  if (d.variante === null || !(MANQUES as readonly string[]).includes(d.variante) || d.messageGmail === null) return null;
+  const notre = { messageIds: new Set(d.messageId === null ? [] : [idNormalise(d.messageId)]), gmailIds: new Set(d.gmailMessageId === null ? [] : [d.gmailMessageId]) };
+  const i = fil.messages.findIndex((m) => estNotreEnvoi(m, notre));
+  if (i <= 0) return null;
+  const a = analyserFil({ ...fil, messages: fil.messages.slice(0, i) }, boite, nos, accuses);
+  if (a.type !== 'retenu' || a.fil.dernierMessage !== d.messageGmail || a.fil.humain) return null;
+  return { variante: d.variante as Manque, origine: texteUnite(a.fil), demandeur: a.fil.demandeur, numeros: numerosCites(a.fil, null, null) };
+}
+
 // --- Entree ---
 
 export interface ParametresEntree {
@@ -1174,6 +1200,8 @@ export interface ParametresEntree {
   parcours?: { fluxCoupes?: readonly string[]; suitePiecesSansValidation?: boolean; valeursRenseignees?: Readonly<Record<string, readonly string[]>>; leveesMoteur?: readonly string[]; suite?: ReglagesSuite; retourCoupe?: boolean };
   // Suites : type lu par le classifieur de suite (core/suite.ts suiteDeLIa), porté jusqu'au routage final ; absent : la règle seule.
   lectureSuite?: LectureSuite;
+  // REPRISE-APRES-DEMANDE-1203 : demande de précision T9 de ce fil relue (origineDeLaDemande), et sa réponse par la même expéditrice ; absente : aucune reprise.
+  demande?: { variante: Manque; origine: string };
 }
 
 // Entrées lues dans l'état stocké du service (envois et tickets réels, plafond) par jobs/passage.ts ; le rejeu ne lit pas l'état.
@@ -1432,11 +1460,27 @@ export function etatDAttente(
 // Taille d'une image en ligne en Ko (R12 d) ; inconnue ou nulle : juste au-dessus du seuil (prudent, une pièce), jamais Infinity.
 const tailleEnLigneKo = (p: { taille: number | null }): number => (p.taille === null || p.taille <= 0 ? PIECE_MIN_KO + 1 : Math.ceil(p.taille / 1024));
 
+// REPRISE-APRES-DEMANDE-1203 : la réponse est-elle la précision attendue après notre T9 ? Une seule fonction, lue par le passage AVANT tout appel de A et B
+// (préparation et routage final) et par construireEntree : étape suite présente (suite_active ; coupée : parité, fil NOUVEAU d'avant), dernier envoi du fil T9,
+// la conversation attend encore la cliente sur T9 (ni gelée, ni rendue à l'équipe par l'échéance, un seul dossier ouvert : conversationDuFil rend null sinon),
+// aucune validation de l'équipe ni reprise humaine, et un expéditeur authentifié, seul dans l'unité (R13 a : un autre demandeur rend authentifie faux),
+// sans Reply-To différent du From.
+export function attendLaPrecision(
+  f: Pick<FilAnalyse, 'humain' | 'expediteur'>, stocke: { validation?: unknown; conversation?: EtatStocke['conversation']; modeleDejaEnvoye: EtatStocke['modeleDejaEnvoye'] },
+  parcours: ParametresEntree['parcours'],
+): boolean {
+  if (f.humain || (stocke.validation ?? null) !== null || parcours?.suite === undefined) return false;
+  if (!f.expediteur.authentifie || f.expediteur.replyToDifferent) return false;
+  if (etatDAttente(stocke.conversation?.attente, stocke.modeleDejaEnvoye) !== null) return false;
+  return stocke.modeleDejaEnvoye === 'T9' && stocke.conversation?.attente?.modele === 'T9';
+}
+
 export function construireEntree(p: ParametresEntree): Entree {
   const f = p.fil;
   // Un fil humain le reste : une validation ne l'emporte jamais sur une reprise par l'équipe (R11 a avant R11 c).
   const v = f.humain ? null : p.stocke.validation ?? null;
   const att = f.humain || v !== null ? null : etatDAttente(p.stocke.conversation?.attente, p.stocke.modeleDejaEnvoye);
+  const precision = p.demande !== undefined && attendLaPrecision(f, p.stocke, p.parcours) ? p.demande : null;
   return {
     contexte: {
       maintenant: p.maintenant.toISOString(),
@@ -1473,11 +1517,11 @@ export function construireEntree(p: ParametresEntree): Entree {
     exclusion: f.exclusion,
     expediteur: f.expediteur,
     fil: {
-      etat: f.humain ? 'HUMAIN' : v !== null ? 'VALIDE_HUMAIN' : att?.etat ?? etatApresEnvoi(p.stocke.modeleDejaEnvoye),
+      etat: f.humain ? 'HUMAIN' : v !== null ? 'VALIDE_HUMAIN' : precision !== null ? 'EN_ATTENTE_PRECISION' : att?.etat ?? etatApresEnvoi(p.stocke.modeleDejaEnvoye),
       messagesSortants: f.messagesSortants,
       modeleDejaEnvoye: p.stocke.modeleDejaEnvoye,
-      messageOrigine: null,
-      precisionVariante: null,
+      messageOrigine: precision?.origine ?? null,
+      precisionVariante: precision?.variante ?? null,
       numeroDossier: v?.numero ?? att?.numero ?? null,
       dossier: v?.dossier ?? att?.dossier ?? null,
       validationHumaine: v !== null,

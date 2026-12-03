@@ -9,8 +9,9 @@ import { fusionnerObservation } from '../store/db.ts';
 import {
   SANS_ETAT_STOCKE, analyserFil, nosEnvois, rebondApresNotreEnvoi, etatApresRang, etatStockeDeSimule, historiqueDesEnvois, autreCommande, calculerDoublons, elusDesDoublons, commandeLue, construireEntree, couperAvantReponse, deuxJoursOuvresAvant, ecartLignes, manquePur, etatApresEnvoi,
   authentifieParGoogle, estAdresseBrowX, etatFuturlog, vueDeExpeditions, formulaireNonConforme, causeFormulaireNonConforme, joursOuvresEntre, numerosCites, objetClassifieur, retirerCitationFinale, retirerNomsDePieces, texteClassifieur, texteUnite,
+  origineDeLaDemande, texteClassifieurAvecOrigine,
 } from './entree.ts';
-import type { FilAnalyse, LecturesCommande } from './entree.ts';
+import type { EtatStocke, FilAnalyse, LecturesCommande } from './entree.ts';
 
 // Données fictives seulement : domaines réservés (.test, .example), aucun client réel.
 const BOITE = 'sav@browx.example';
@@ -1223,5 +1224,82 @@ describe('R10b : manque pur prouvé par les lignes', () => {
       const droit = lire(suivre([[[60, 60], '2026-11-04T10:00:00Z'], [[90, 90], '2026-11-05T10:00:00Z']]), msgLe);
       assert.equal(droit.livreeLe, '2026-11-04T10:00:00.000Z', 'témoin : première entrée en 90, borne posée');
     });
+  });
+});
+
+// REPRISE-APRES-DEMANDE-1203 : la réponse à notre T9 relue par le chemin réel (origineDeLaDemande, construireEntree, router). Données fictives.
+describe('REPRISE-APRES-DEMANDE-1203 : réponse à la demande de précision T9', () => {
+  const AR = { 'authentication-results': AR_GMAIL('exemple.test') };
+  const origine = msg({ id: 'o1', date: '2026-11-09T09:00:00Z', entetes: AR, texte: 'Bonjour, il manque un produit dans mon colis, que faire ?' });
+  const t9 = msg({ id: 'g-t9', de: BOITE, labelIds: ['SENT'], date: '2026-11-09T10:00:00Z', entetes: { 'message-id': '<t9@browx.example>' }, texte: 'Pourriez-vous nous préciser votre numéro de commande ?' });
+  const reponse = msg({ id: 'r1', date: '2026-11-09T11:00:00Z', entetes: AR, texte: 'C\'est la commande 15400.' });
+  const nos = nosEnvois({ messageIds: ['<t9@browx.example>'], gmailIds: ['g-t9'] });
+  const enBase = { messageId: '<t9@browx.example>', gmailMessageId: 'g-t9', messageGmail: 'o1', variante: 'numero_commande' };
+  const lu = () => origineDeLaDemande(fil(origine, t9, reponse), BOITE, nos, enBase);
+
+  it('origine relue dans le fil Gmail (unité décidée avant notre T9), variante lue en base, n° cités de l origine', () => {
+    const d = lu();
+    assert.ok(d !== null);
+    assert.equal(d.variante, 'numero_commande');
+    assert.match(d.origine, /il manque un produit/);
+    assert.equal(d.demandeur, CLIENTE);
+    assert.deepEqual(d.numeros, []);
+  });
+  it('aucune reprise : variante nulle ou hors liste, message décidé absent ou autre, notre T9 introuvable ou en tête, équipe avant la T9', () => {
+    const f = fil(origine, t9, reponse);
+    assert.equal(origineDeLaDemande(f, BOITE, nos, { ...enBase, variante: null }), null);
+    assert.equal(origineDeLaDemande(f, BOITE, nos, { ...enBase, variante: 'texte_libre' }), null);
+    assert.equal(origineDeLaDemande(f, BOITE, nos, { ...enBase, messageGmail: null }), null);
+    assert.equal(origineDeLaDemande(f, BOITE, nos, { ...enBase, messageGmail: 'r1' }), null);
+    assert.equal(origineDeLaDemande(f, BOITE, nos, { ...enBase, messageId: '<autre@browx.example>', gmailMessageId: 'g-autre' }), null);
+    assert.equal(origineDeLaDemande(fil(t9, reponse), BOITE, nos, enBase), null);
+    // Le message d'origine reconnu par son seul Message-ID (id Gmail absent en base) : relu.
+    assert.notEqual(origineDeLaDemande(f, BOITE, nos, { ...enBase, gmailMessageId: null }), null);
+    const equipe = msg({ id: 'e1', de: 'equipe@alias-browx.test', labelIds: ['SENT'], date: '2026-11-09T09:30:00Z', texte: 'Nous regardons.' });
+    assert.equal(origineDeLaDemande(fil(origine, equipe, t9, reponse), BOITE, nos, enBase), null);
+  });
+  it('texte des classifieurs : origine, ligne vide, réponse ; sans origine, le texte d avant octet pour octet', () => {
+    const f = retenu(fil(origine, t9, reponse));
+    assert.equal(texteClassifieurAvecOrigine(f, null), texteClassifieur(f));
+    assert.equal(texteClassifieurAvecOrigine(f, 'ORIGINE'), `ORIGINE\n\n${texteClassifieur(f)}`);
+  });
+
+  const SUITE = { envoi: 'ombre' as const, toursMax: 3, leveeMoteur: false, leveeRedaction: false, fusion: false };
+  const stocke: EtatStocke = { ...SANS_ETAT_STOCKE, modeleDejaEnvoye: 'T9', conversation: { attente: { modele: 'T9', commande: null }, auRepos: false } };
+  const entree = (p: { suite?: boolean; demande?: boolean; stocke?: EtatStocke; f?: FilAnalyse; validation?: boolean } = {}) => {
+    const f = p.f ?? (() => { const a = analyserFil(fil(origine, t9, reponse), BOITE, nos); assert.equal(a.type, 'retenu'); return (a as { fil: FilAnalyse }).fil; })();
+    const st = { ...(p.stocke ?? stocke), ...(p.validation ? { validation: { dossier: 'flux_3' as const, numero: '#15400', dejaTicket: false } } : {}) };
+    return construireEntree({
+      ...base(f), stocke: st,
+      ...(p.suite === false ? {} : { parcours: { suite: SUITE } }),
+      ...(p.demande === false ? {} : { demande: { variante: 'numero_commande' as const, origine: lu()!.origine } }),
+    });
+  };
+  it('construireEntree : suite active, T9 dernier envoi et attente T9 : EN_ATTENTE_PRECISION avec variante et origine', () => {
+    const e = entree();
+    assert.deepEqual([e.fil.etat, e.fil.precisionVariante], ['EN_ATTENTE_PRECISION', 'numero_commande']);
+    assert.match(e.fil.messageOrigine ?? '', /il manque un produit/);
+  });
+  it('construireEntree : parité sans suite, sans demande, sans attente T9, dernier envoi autre, validation : état d avant, aucune origine', () => {
+    for (const e of [
+      entree({ suite: false }), entree({ demande: false }),
+      entree({ stocke: { ...stocke, conversation: { attente: null, auRepos: false } } }),
+      entree({ stocke: { ...stocke, conversation: null } }),
+      entree({ stocke: { ...stocke, modeleDejaEnvoye: 'T6' } }),
+    ]) {
+      assert.notEqual(e.fil.etat, 'EN_ATTENTE_PRECISION');
+      assert.deepEqual([e.fil.messageOrigine, e.fil.precisionVariante], [null, null]);
+    }
+    const v = entree({ validation: true });
+    assert.deepEqual([v.fil.etat, v.fil.messageOrigine], ['VALIDE_HUMAIN', null]);
+    // Sans suite, l'entrée est celle d'avant : même entrée qu'en l'absence de demande.
+    assert.deepEqual(entree({ suite: false }), entree({ suite: false, demande: false }));
+  });
+  it('construireEntree : équipe après la T9 (fil humain) : HUMAIN, aucune reprise (gel)', () => {
+    const equipe = msg({ id: 'e2', de: 'equipe@alias-browx.test', labelIds: ['SENT'], date: '2026-11-09T12:00:00Z', texte: 'Nous regardons.' });
+    const a = analyserFil(fil(origine, t9, reponse, equipe), BOITE, nos);
+    assert.equal(a.type, 'retenu');
+    const e = entree({ f: (a as { fil: FilAnalyse }).fil });
+    assert.deepEqual([e.fil.etat, e.fil.messageOrigine], ['HUMAIN', null]);
   });
 });

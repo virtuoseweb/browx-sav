@@ -96,11 +96,11 @@ import type { IssueRattachement } from '../store/enquetes.ts';
 import { createClient } from '../eval/classify-run.ts';
 import { cleErreurLecture, hacherId, mapLimite } from '../eval/extract.ts';
 import {
-  clorePassage as clorePassageDuMagasin, compterEchec, deverrouiller, demarrerPassage, enregistrerDecision, envoisDuFil, envoisRecents, ecrireEtatFil, erreurCourte,
+  clorePassage as clorePassageDuMagasin, compterEchec, derniereDemandeDuFil, deverrouiller, demarrerPassage, enregistrerDecision, envoisDuFil, envoisRecents, ecrireEtatFil, erreurCourte,
   etatDuFil, fusionnerObservation, hacherDemandeur, lireCurseur, lireInterrupteur, lireModeCron, lireModesFlux, modeEffectif, numerosDuDemandeur, ouvrir,
   reclamationsOuvertes, requeteAutreCas, requetePassagesPlanifies, ticketF1, verrouiller,
 } from '../store/db.ts';
-import type { BilanPassage, Db, DecisionEntree, EnvoiLu, EnvoisDuFil, EtatDuFil, Observation, TicketF1, VueColis } from '../store/db.ts';
+import type { BilanPassage, Db, DecisionEntree, DemandeDuFil, EnvoiLu, EnvoisDuFil, EtatDuFil, Observation, TicketF1, VueColis } from '../store/db.ts';
 import { MOTIFS_EQUIPE } from '../store/categories.ts';
 import { conversationDuFil, enregistrerEtRattacher } from '../store/dossiers.ts';
 import type { ContexteRattachement } from '../store/dossiers.ts';
@@ -123,9 +123,9 @@ import type { AuteurMessage, ModePassage, StatutEnvoiManuel } from '../store/sch
 import {
   SANS_ETAT_STOCKE, SUFFIXE_REJEU, analyserFil, auteurDuDernierMessage, autreCommande, calculerDoublons, commandeLue, construireEntree, couperAvantReponse,
   deuxJoursOuvresAvant, elusDesDoublons, envoiSimule, etatStockeDeSimule, repriseParSuite, exceptionHorsRouteur, faitsModifiablesLus, groupesDoublons, historiqueDesEnvois, lireMailFuturlog, nosEnvois, rebondApresNotreEnvoi,
-  numerosCites, objetClassifieur, texteClassifieur, texteUnite, vueDeExpeditions, ombreFormulaire,
+  attendLaPrecision, numerosCites, objetClassifieur, origineDeLaDemande, texteClassifieur, texteClassifieurAvecOrigine, texteUnite, vueDeExpeditions, ombreFormulaire,
 } from './entree.ts';
-import type { CandidatDoublon, Ecart, EtatSimule, EtatStocke, FilAnalyse, MailFuturlog, PaireObservation, ParametresEntree } from './entree.ts';
+import type { CandidatDoublon, DemandeLue, Ecart, EtatSimule, EtatStocke, FilAnalyse, MailFuturlog, PaireObservation, ParametresEntree } from './entree.ts';
 import { brouillonsReels, sansNosBrouillons } from './brouillons.ts';
 import { decisionException, diffuserAlertes, diffusionReelle, ecritureReelle } from './actions.ts';
 import { requeteFilsManuelsEnAttente } from '../store/envois-manuels.ts';
@@ -405,6 +405,9 @@ export interface Stockage {
   // commande, repos) et réclamations F1, F2, F3 ouvertes par n° (store/db.ts reclamationsOuvertes). Jamais en rejeu. Optionnels : un faux stockage sans
   // eux ne lit ni attente ni réclamation (routeur d'avant).
   conversationDuFil?(filId: string): Promise<EtatStocke['conversation']>;
+  // REPRISE-APRES-DEMANDE-1203 : dernière T9 partie dans le fil (store/db.ts derniereDemandeDuFil : identifiants, message décidé, variante). Jamais en rejeu.
+  // Optionnel : un faux stockage sans elle ne relit aucune demande (réponse à T9 routée comme avant, fil NOUVEAU).
+  derniereDemandeDuFil?(filId: string, message: string): Promise<DemandeDuFil | null>;
   reclamationsOuvertes?(commandes: string[]): Promise<NonNullable<EtatStocke['reclamations']>>;
   // MODELES-MANQUANTS-1202 (point 2, décision 29) : retours Futurlog relevés (store/logistique.ts retoursDesCommandes, table retours_futurlog), lus pour poser
   // CommandeLue.colisRetourne. Jamais en rejeu (le relevé est celui d'aujourd'hui). Optionnel : un faux stockage sans lui ne pose rien (routeur d'avant).
@@ -450,7 +453,12 @@ export interface ContexteDecision {
   // Intentions lues par les classifieurs A et B (H13, lot X : préparation réelle d'une fiche d'action, A = B exigé par core/gestes.ts conclureGeste) ;
   // absentes : aucune fiche (jamais une intention supposée).
   intentions?: { A: string | null; B: string | null };
+  // REPRISE-APRES-DEMANDE-1203 : décision remplacée par la reprise après T9 en ombre (`suite_envoi` fermé) : jobs/actions.ts prépare gestes, fiches et renvois
+  // sur la décision du jour (gesteDeDecision, ficheDeDecision et renvoiDeDecision lisent la route calculée, pas la route du jour) : la reprise ne prépare rien.
+  preparationDuJour?: DecisionDuJour;
 }
+// REPRISE-APRES-DEMANDE-1203 : la décision du jour qu'une reprise en ombre a remplacée dans la ligne de décision (mesure) ; tout effet en reste tiré.
+export interface DecisionDuJour { entree: Entree; sortie: Sortie; intentions: { A: string | null; B: string | null } }
 
 // Arrêt du passage : authentification ou droit refusés par un système, ou erreur fatale d'un classifieur (clé, modèle).
 export class ErreurArret extends Error {
@@ -562,7 +570,7 @@ export interface ParametresPassage {
   brouillonsOuverts?: readonly string[];
   // Flux manquants et parcours autonomes (Simon, 2026-11-22) : flux coupés, suite sans validation, valeurs renseignées (ParametresEntree.parcours), lus une fois par
   // passage par main (store/modeles.ts lireReglagesDuRouteur), dans l'empreinte. Absent : contexte d'avant.
-  parcours?: { fluxCoupes?: readonly string[]; suitePiecesSansValidation?: boolean; valeursRenseignees?: Readonly<Record<string, readonly string[]>>; leveesMoteur?: readonly string[]; retourCoupe?: boolean };
+  parcours?: ParametresEntree['parcours'];
 }
 // Les réglages de décision lus (store/modeles.ts lireReglagesDuRouteur) rendus en paramètres de executerPassage : UNE définition pour main et pour l'ombre (R10B-OMBRE-REGLAGE),
 // pour que l'ombre route comme le passage. `moteurEnvoi` n'y figure pas : il règle le moteur propre à chacun (moteurDuPassage ici, `ombre` vrai sans date pour l'ombre).
@@ -599,9 +607,11 @@ function parcoursSansSuite(p: NonNullable<ParametresEntree['parcours']>): NonNul
   const { suite: _retire, ...reste } = p;
   return reste;
 }
-function suiteDeBase(b: Pick<ParametresEntree, 'lectureSuite' | 'parcours'>): { lectureSuite?: LectureSuite; sansSuite?: true } {
-  if (b.lectureSuite !== undefined) return { lectureSuite: b.lectureSuite };
-  return b.parcours !== undefined && b.parcours.suite === undefined ? { sansSuite: true } : {};
+// REPRISE-APRES-DEMANDE-1203 : la demande T9 relue à la préparation suit l'étape suite jusqu'au routage final (construireEntree ne la lit que sous elle).
+function suiteDeBase(b: Pick<ParametresEntree, 'lectureSuite' | 'parcours' | 'demande'>): { lectureSuite?: LectureSuite; sansSuite?: true; demande?: ParametresEntree['demande'] } {
+  const demande = b.demande === undefined ? {} : { demande: b.demande };
+  if (b.lectureSuite !== undefined) return { lectureSuite: b.lectureSuite, ...demande };
+  return b.parcours !== undefined && b.parcours.suite === undefined ? { sansSuite: true } : demande;
 }
 type Prepare =
   | { type: 'ignore'; compte: string; dejaCompte?: boolean } // dejaCompte : compte déjà posé (pieces_reportees, par la lecture des pièces)
@@ -613,6 +623,8 @@ type Prepare =
       pieces?: LecturePieces; // pièce non demandée lue sans veto (G4) : codes reposés sur l'entrée du routage avec doublons, jamais relus
       lectureSuite?: LectureSuite; // lot suites : type lu une fois à la préparation, reposé au routage final (jamais un second appel)
       sansSuite?: true; // lot suites : la lecture a échoué ou manque, le fil est routé sans l'étape suite jusqu'au bout
+      demande?: ParametresEntree['demande']; // REPRISE-APRES-DEMANDE-1203 : demande T9 relue à la préparation, reposée au routage final
+      repriseOmbre?: DemandeLue; // REPRISE-APRES-DEMANDE-1203 : demande T9 relue, `suite_envoi` fermé : jouée au routage final si la route du jour est l'exception
     };
 
 interface Lectures {
@@ -885,6 +897,50 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
   const sourcesIdentite: SourcesIdentite = { ...sources, commandesParEmail: (email) => sources.commandesDuClient(email, maintenant) };
   const budgetNoms = { restant: NOMS_MAX_PAR_PASSAGE };
   const clientsConnus = new Map<string, boolean | null>(); // lot L16 : par fil, lu par decider (absent : décision sans lecture, null)
+  // REPRISE-APRES-DEMANDE-1203 : demande T9 du fil relue (base, puis fil Gmail) ; comptée (lue ou écartée), jamais journalisée en texte.
+  async function relireDemande(f: FilAnalyse, fil: FilGmail, duFil: EnvoisDuFil, lireEnBase: (filId: string, message: string) => Promise<DemandeDuFil | null>) {
+    const enBase = await lireEnBase(f.filId, f.dernierMessage);
+    // Une seule reprise : une décision du fil prise après la T9 sur un autre message que celui-ci (la réponse déjà lue) arrête la relecture.
+    if (enBase !== null && enBase.decisionsApres > 0) {
+      compter('reprise_t9_deja_faite');
+      return null;
+    }
+    const lue = enBase === null ? null : origineDeLaDemande(fil, p.boite, nosEnvois(duFil.nos), enBase);
+    const retenue = lue !== null && lue.demandeur !== '' && lue.demandeur === f.demandeur ? lue : null;
+    compter(retenue === null ? 'reprise_t9_non_relue' : 'reprise_t9_relue');
+    return retenue;
+  }
+  // REPRISE-APRES-DEMANDE-1203 : la reprise jouée en ombre au routage final. A et B classent le message d'origine plus la réponse (une paire d'appels de plus,
+  // comptée), les n° de la demande et de A et B sont lus, puis le routeur décide sur la demande relue. null (décision du jour gardée) : A ou B en
+  // échec, lecture de suite ou de pièces demandée, ou une route du jour qui ne serait pas l'exception.
+  async function repriseEnOmbre(
+    f: FilAnalyse, d: DemandeLue, lectures: Lectures,
+    construire: (a: SortieClassifieur | null, b: SortieClassifieur | null, l: Lectures, demande: ParametresEntree['demande']) => Promise<Entree>,
+  ): Promise<{ entree: Entree; sortie: Sortie; A: SortieClassifieur; B: SortieClassifieur; tokens: { entree: number; sortie: number } } | null> {
+    const texte = texteClassifieurAvecOrigine(f, d.origine);
+    const objet = objetClassifieur(f);
+    const [rA, rB] = await Promise.all([sources.classifierA({ objet, texte }), sources.classifierB({ objet, texte, categorie: f.categorie })]);
+    compter('appels_classifieur', 2);
+    for (const [nom, r] of [['A', rA], ['B', rB]] as const) compterJetons(nom, r.usage);
+    for (const r of [rA, rB]) if (!r.ok && r.erreur.fatale) throw new ErreurArret(`classifieur_${r.erreur.motif}`);
+    if (!rA.ok || !rB.ok) return null;
+    const demande = { variante: d.variante, origine: d.origine };
+    let lu = lectures;
+    const nouveaux = [...new Set([...d.numeros, ...numerosCites(f, rA.sortie, rB.sortie)])].filter((n) => !lu.cites.includes(n));
+    if (nouveaux.length > 0) lu = await lire(f, nouveaux, lu);
+    // Aucune relecture du n° retenu (au contraire du premier routage, sans A ni B) : R5 n'en retient un que si A ou B le rend, et il est déjà lu ci-dessus.
+    const entree = await construire(rA.sortie, rB.sortie, lu, demande);
+    // L'entrée construite doit être la précision attendue (attendLaPrecision dans construireEntree) : sinon le routeur déciderait en NOUVEAU ou VALIDE_HUMAIN
+    // avec des A et B qui ont lu l'origine. Jamais atteint après la garde du routage final (même fonction) : filet, compté.
+    if (entree.fil.etat !== 'EN_ATTENTE_PRECISION') {
+      compter('reprise_t9_hors_attente');
+      return null;
+    }
+    const sortie = router(entree);
+    if (sortie.motif === 'suite_a_classer' || sortie.motif === 'pieces_a_lire' || sortie.routeAujourdhui !== 'exception') return null;
+    const tokens = { entree: entrants(rA.usage) + entrants(rB.usage), sortie: rA.usage.outputTokens + rB.usage.outputTokens };
+    return { entree, sortie, A: rA.sortie, B: rB.sortie, tokens };
+  }
   async function preparer(id: string, rang: number): Promise<Prepare> {
     if (arrete) return { type: 'ignore', compte: 'non_lu_apres_arret' };
     let f: FilAnalyse | null = null;
@@ -966,10 +1022,21 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
       // et le fil est décidé comme tout autre. Sa commande est lue (le routeur relit son état, F3 exige 90, et le prénom de T5 ou T8).
       const lueValidation = rejeu === null && stockage.validationDuFil ? await stockage.validationDuFil(f.filId) : null;
       const validation = lueValidation !== null && lueValidation.messageVu === f.dernierMessage ? lueValidation : null;
-      // R4 : un seul n° connu devient le n° retenu d'un fil qui n'en cite pas (core/route.ts) ; il est lu. Plusieurs : exception.
-      const cites = numerosCites(f, null, null);
+      // REPRISE-APRES-DEMANDE-1203 : réponse à notre T9, sous l'étape suite seulement (`parcours.suite`, suite_active) : la demande est relue en base (variante,
+      // message décidé) et son message d'origine dans le fil Gmail (origineDeLaDemande), écrit par la même expéditrice que la réponse. Rien n'est écrit.
+      // Le n° éventuel du message d'origine est lu comme un n° cité (le routeur lit l'unité d'origine plus la réponse).
+      // Route du jour inchangée tant que `suite_envoi` est fermé : la décision du jour se calcule comme avant (réponse seule, fil NOUVEAU) ; la reprise n'est jouée
+      // qu'au routage final, et seulement quand la route du jour est déjà l'exception (repriseEnOmbre). `suite_envoi` à `envoi` : la reprise décide d'emblée.
       // Lot L5 : conversation du dossier du fil, lue avant le routage (jamais en rejeu) ; la commande d'une attente (T4, T7) est lue comme un n° cité.
+      // Lue avant la demande T9 : la reprise exige l'attente T9 de cette conversation (attendLaPrecision, la même fonction que construireEntree).
       const conversation = rejeu === null && stockage.conversationDuFil ? await stockage.conversationDuFil(f.filId) : null;
+      const relue = rejeu === null && duFil !== null && stockage.derniereDemandeDuFil &&
+        attendLaPrecision(f, { validation, conversation, modeleDejaEnvoye: duFil.dernierEnvoye }, p.parcours)
+        ? await relireDemande(f, fil, duFil, stockage.derniereDemandeDuFil) : null;
+      const demande = relue !== null && p.parcours?.suite?.envoi === 'envoi' ? relue : null;
+      const repriseOmbre = relue !== null && demande === null ? relue : null;
+      // R4 : un seul n° connu devient le n° retenu d'un fil qui n'en cite pas (core/route.ts) ; il est lu. Plusieurs : exception.
+      const cites = demande === null ? numerosCites(f, null, null) : [...new Set([...numerosCites(f, null, null), ...demande.numeros])];
       const deLAttente = conversation?.attente?.commande ?? null;
       const aLire0 = connus.length === 1 && !cites.includes(connus[0]!) ? [...cites, connus[0]!] : cites;
       const aLire = deLAttente === null || aLire0.includes(deLAttente) ? aLire0 : [...aLire0, deLAttente];
@@ -1001,6 +1068,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
         ...(p.reglagesReponses === undefined ? {} : { reglages: p.reglagesReponses }), ...(p.renvoiSurManque === true ? { renvoiSurManque: true } : {}),
         ...(p.brouillonsOuverts === undefined ? {} : { brouillonsOuverts: p.brouillonsOuverts }),
         ...(p.parcours === undefined ? {} : { parcours: p.parcours }),
+        ...(demande === null ? {} : { demande: { variante: demande.variante, origine: demande.origine } }),
       };
       // Premier routage sans classifieur : exclusion, fil humain, texte trop court… décident avant A et B, sans coût.
       let entreeSans = avecLecture(construireEntree({ ...base, A: null, B: null, doublons: { autresFils: 0, elu: true }, stocke: avant }));
@@ -1030,7 +1098,8 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
       if (sans.diagnostic.sansClassifieur && sans.motif !== 'piece_jointe_inattendue') return { type: 'decide', f, sortie: sans, entree: entreeSans };
       // Appel de A et B, une fois chacun : comptes, jetons, erreur fatale, panne passagère (relu au passage suivant), échec définitif (la décision
       // dit classification_absente, ou garde piece_jointe_inattendue). Le texte transmis ne contient aucun nom de pièce (texteClassifieur).
-      const texte = texteClassifieur(f);
+      // REPRISE-APRES-DEMANDE-1203 (dérogation de R1, docs/routage.md) : en réponse à T9, A et B classent le message d'origine plus la réponse, comme le routeur.
+      const texte = texteClassifieurAvecOrigine(f, entreeSans.fil.etat === 'EN_ATTENTE_PRECISION' ? entreeSans.fil.messageOrigine : null);
       const objet = objetClassifieur(f);
       const [rA, rB] = await Promise.all([
         sources.classifierA({ objet, texte }),
@@ -1119,7 +1188,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
           // y rend la même exception (route du jour inchangée), le recours et la base restent fermés par l'exclusion dure. En réel : rien ne change.
           const accusable = constatDemande && r.entree.pieces !== undefined && pieceLueAccusable(r.entree, r.sortie) !== null;
           if (r.entree.pieces !== undefined && ((r.sortie.motif !== 'piece_jointe_inattendue' && r.sortie.motif !== 'consigne_ia') || sansObjet || accusable)) {
-            return { type: 'classe', f, rang, A, B, tokens, lectures, connus, stocke: apres, pieces: r.entree.pieces, ...suiteDeBase(base) };
+            return { type: 'classe', f, rang, A, B, tokens, lectures, connus, stocke: apres, pieces: r.entree.pieces, ...suiteDeBase(base), ...(repriseOmbre === null ? {} : { repriseOmbre }) };
           }
           ({ entree: entreeLue, sortie: lue } = r);
         }
@@ -1141,7 +1210,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
         const lu = lue.diagnostic.texteInattendu?.lu === true;
         return { type: 'decide', f, sortie, entree: entreeLue, A: lu ? A : null, B: lu ? B : null, tokens };
       }
-      return { type: 'classe', f, rang, A, B, tokens, lectures, connus, stocke: apres, ...suiteDeBase(base) };
+      return { type: 'classe', f, rang, A, B, tokens, lectures, connus, stocke: apres, ...suiteDeBase(base), ...(repriseOmbre === null ? {} : { repriseOmbre }) };
     } catch (e) {
       if (estArret(e)) {
         arrete = true;
@@ -1187,6 +1256,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
   async function decider(
     id: string, f: FilAnalyse | null, sortieRouteur: Sortie, entree: Entree | null, A: SortieClassifieur | null, B: SortieClassifieur | null,
     tokens: { entree: number; sortie: number } | null, etatLu: EtatFil = f?.humain ? 'HUMAIN' : 'NOUVEAU',
+    jour: DecisionDuJour | null = null, // REPRISE-APRES-DEMANDE-1203 : non null : décision remplacée par la reprise en ombre (état du dossier et préparation du jour)
   ): Promise<void> {
     let sortie = sortieRouteur;
     // MODELES-MANQUANTS-1202 (point 9) : formulaire sans catégorie, routé comme un e-mail libre en ombre seule : la route du jour reste l'exception
@@ -1222,7 +1292,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
       etat,
       // État du dossier : celui que le routeur a vu (AUTO après un envoi du fil), pas celui, plus pauvre, écrit pour le fil.
       {
-        maintenant, eluFilId: elus.get(id) ?? filDeLaLignePlanifiee(sortie, entree), etatDossier: entree?.fil.etat ?? etatLu,
+        maintenant, eluFilId: elus.get(id) ?? filDeLaLignePlanifiee(sortie, entree), etatDossier: jour?.entree.fil.etat ?? entree?.fil.etat ?? etatLu,
         numeroDeRattachement,
         historyId: f === null || rejeu !== null ? null : lusHistoryIds.get(id) ?? null, clientConnu: clientsConnus.get(id) ?? null,
         identite: identites.get(id) ?? null,
@@ -1235,7 +1305,9 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
           // jobs/entree.ts etatDAttente) et la route du jour envoie (envoiSimule, comme l'ombre). La conversation repart sans attente, T7 peut suivre.
           reponse: {
             lire: (c: EtatConversation) => lireReponse(c, { texte: texteUnite(f), pieces: f.piecesJointes }), langue: A?.langue ?? B?.langue ?? null, le: new Date(f.recuLe),
-            reprise: (entree?.fil.etat === 'EN_ATTENTE_NUMERO_COMMANDE' && envoiSimule(sortie)) || repriseParSuite(sortie),
+            // REPRISE-APRES-DEMANDE-1203 : même reprise après la réponse à T9 relue (EN_ATTENTE_PRECISION, posé par construireEntree sous la suite seule) quand
+            // la route du jour envoie (`suite_envoi` = envoi) : l'attente de T9 se termine, le modèle de la reprise (T4, T16) peut poser sa question.
+            reprise: ((entree?.fil.etat === 'EN_ATTENTE_NUMERO_COMMANDE' || entree?.fil.etat === 'EN_ATTENTE_PRECISION') && envoiSimule(sortie)) || repriseParSuite(sortie),
           },
         }),
       },
@@ -1276,6 +1348,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
         rejeu: rejeu !== null, demandeurHache: f === null ? null : hacherDemandeur(f.demandeur),
         commande: numero === null ? null : entree?.commandes[numero] ?? null, expeditions: numero === null ? [] : index.get(numero) ?? [],
         intentions: { A: A?.intention ?? null, B: B?.intention ?? null },
+        ...(jour === null ? {} : { preparationDuJour: jour }),
       });
     } catch (e) {
       if (estArret(e)) throw e;
@@ -1413,31 +1486,56 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
     const nonAuthentifie = doublons.get(x.f.filId)!.autresFils > 0 && !x.f.expediteur.authentifie;
     let entree: Entree;
     let sortie: Sortie;
+    let A = x.A;
+    let B = x.B;
+    let tokens = x.tokens;
+    let jour: DecisionDuJour | null = null; // REPRISE-APRES-DEMANDE-1203 : décision du jour remplacée par la reprise en ombre (état du dossier, préparation)
     try {
       const cle = groupes.get(x.f.filId) ?? null;
       const autres = citations.filter((o) => o.f.filId !== x.f.filId && (cle === null || o.cle !== cle));
-      const commandes = await avecColisRetourne(x.A, x.B, await avecSuiviTransporteur(x.A, x.B, x.stocke, Object.fromEntries(Object.entries(x.lectures.commandes).map(([n, c]) =>
-        [n, autres.some((o) => o.numeros.includes(n)) ? { ...c, casEnregistre: true } : c]))));
       const duDemandeur = x.f.demandeur === '' ? [] : autres.filter((o) => o.f.demandeur === x.f.demandeur).flatMap((o) => o.numeros);
-      entree = avecLecture(construireEntree({
-        fil: x.f, maintenant, passage: p.passage, rang: x.rang, A: x.A, B: x.B, commandes, autresCommandes: x.lectures.autres, historiqueLu: x.lectures.autresLues,
-        doublons: nonAuthentifie ? { autresFils: 0, elu: true } : doublons.get(x.f.filId)!,
-        numerosConnusBase: [...new Set([...x.connus, ...duDemandeur])].sort(), stocke: x.stocke,
-        ...(p.reglagesReponses === undefined ? {} : { reglages: p.reglagesReponses }), ...(p.renvoiSurManque === true ? { renvoiSurManque: true } : {}),
-        ...(p.brouillonsOuverts === undefined ? {} : { brouillonsOuverts: p.brouillonsOuverts }),
-        ...(p.parcours === undefined ? {} : { parcours: x.sansSuite ? parcoursSansSuite(p.parcours) : p.parcours }),
-        ...(x.lectureSuite === undefined ? {} : { lectureSuite: x.lectureSuite }),
-      }));
-      if (x.pieces !== undefined) entree = { ...entree, pieces: x.pieces }; // G4 : codes lus à la préparation, jamais relus
-      entree = await avecStockProduit(x.A, x.B, entree); // COLIS-BLOQUE-RUPTURE-1202
-      // Moteur (lot 3, tranche 2) : interrupteur et budget lus au routage final seulement ; absent, l'entrée d'avant (aucune clé posée).
-      // Budget épuisé ici : l'ombre s'arrête avant (jobs/ombre-humain.ts) ; si cela arrivait, compté, jamais silencieux.
-      if (p.moteur !== undefined && sources.choisirModele !== undefined) {
-        if (moteurActif(true, p.moteur.budget)) entree = { ...entree, moteurActif: true };
-        else compter('moteur_plafond_routage');
-      }
-      if (p.recours !== undefined && sources.choisirRecours !== undefined) entree = { ...entree, constatRecours: true };
+      // Entrée du routage final pour ces lectures de A et B (REPRISE-APRES-DEMANDE-1203 : une seconde fois, en ombre, avec la demande T9 relue).
+      const entreeFinale = async (a: SortieClassifieur | null, b: SortieClassifieur | null, lectures: Lectures, demande: ParametresEntree['demande']): Promise<Entree> => {
+        const commandes = await avecColisRetourne(a, b, await avecSuiviTransporteur(a, b, x.stocke, Object.fromEntries(Object.entries(lectures.commandes).map(([n, c]) =>
+          [n, autres.some((o) => o.numeros.includes(n)) ? { ...c, casEnregistre: true } : c]))));
+        let e = avecLecture(construireEntree({
+          fil: x.f, maintenant, passage: p.passage, rang: x.rang, A: a, B: b, commandes, autresCommandes: lectures.autres, historiqueLu: lectures.autresLues,
+          doublons: nonAuthentifie ? { autresFils: 0, elu: true } : doublons.get(x.f.filId)!,
+          numerosConnusBase: [...new Set([...x.connus, ...duDemandeur])].sort(), stocke: x.stocke,
+          ...(p.reglagesReponses === undefined ? {} : { reglages: p.reglagesReponses }), ...(p.renvoiSurManque === true ? { renvoiSurManque: true } : {}),
+          ...(p.brouillonsOuverts === undefined ? {} : { brouillonsOuverts: p.brouillonsOuverts }),
+          ...(p.parcours === undefined ? {} : { parcours: x.sansSuite ? parcoursSansSuite(p.parcours) : p.parcours }),
+          ...(x.lectureSuite === undefined ? {} : { lectureSuite: x.lectureSuite }),
+          ...(demande === undefined ? {} : { demande }),
+        }));
+        if (x.pieces !== undefined) e = { ...e, pieces: x.pieces }; // G4 : codes lus à la préparation, jamais relus
+        e = await avecStockProduit(a, b, e); // COLIS-BLOQUE-RUPTURE-1202
+        // Moteur (lot 3, tranche 2) : interrupteur et budget lus au routage final seulement ; absent, l'entrée d'avant (aucune clé posée).
+        // Budget épuisé ici : l'ombre s'arrête avant (jobs/ombre-humain.ts) ; si cela arrivait, compté, jamais silencieux.
+        if (p.moteur !== undefined && sources.choisirModele !== undefined) {
+          if (moteurActif(true, p.moteur.budget)) e = { ...e, moteurActif: true };
+          else compter('moteur_plafond_routage');
+        }
+        if (p.recours !== undefined && sources.choisirRecours !== undefined) e = { ...e, constatRecours: true };
+        return e;
+      };
+      entree = await entreeFinale(x.A, x.B, x.lectures, x.demande);
       sortie = router(entree);
+      // REPRISE-APRES-DEMANDE-1203 : réponse à T9, `suite_envoi` fermé. La décision du jour est celle d'avant ; elle n'est remplacée par la reprise que si sa route
+      // du jour est déjà l'exception (l'équipe lit dans les deux cas : rien ne change pour la cliente) et que la reprise garde l'exception pour route du jour.
+      // Gardes AVANT l'appel de A et B (aucun coût sinon) : les mêmes que l'entrée du routeur (attendLaPrecision : attente T9, aucune validation, étape suite,
+      // expéditeur authentifié), lecture de suite réussie (sansSuite : le fil est routé sans l'étape suite), ni doublon non authentifié, ni pièce lue.
+      if (x.repriseOmbre !== undefined) {
+        const admise = !nonAuthentifie && x.pieces === undefined && x.sansSuite !== true && sortie.routeAujourdhui === 'exception' && attendLaPrecision(x.f, x.stocke, p.parcours);
+        const r = admise ? await repriseEnOmbre(x.f, x.repriseOmbre, x.lectures, entreeFinale) : null;
+        if (r === null) compter('reprise_t9_route_du_jour_gardee');
+        else {
+          jour = { entree, sortie, intentions: { A: A?.intention ?? null, B: B?.intention ?? null } };
+          ({ entree, sortie, A, B } = r);
+          tokens = tokens === null ? r.tokens : { entree: tokens.entree + r.tokens.entree, sortie: tokens.sortie + r.tokens.sortie };
+          compter('reprise_t9_ombre');
+        }
+      }
       // Lot suites : une suite non lue à la préparation (rare : la branche n'était pas atteinte sans A et B) est lue ici, une fois.
       if (sortie.motif === 'suite_a_classer') {
         const lu = await routerAvecSuite(entree, sortie, x.f, router);
@@ -1526,12 +1624,18 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
     if (nonAuthentifie) {
       compter('doublon_non_authentifie');
       const exception = { ...exceptionHorsRouteur('doublon_non_authentifie', 'R11 e'), urgente: sortie.urgente };
-      await decider(x.f.filId, x.f, exception, null, x.A, x.B, x.tokens);
+      await decider(x.f.filId, x.f, exception, null, A, B, tokens);
       continue;
     }
     // Signalements (Simon, 2026-11-24) : après toute la chaîne, un point unique (core/signalement.ts) : urgence, accusé fusionné, route du jour exception.
     sortie = traiterSignalement(sortie, entree, compter);
-    await decider(x.f.filId, x.f, sortie, entree, x.A, x.B, x.tokens);
+    // REPRISE-APRES-DEMANDE-1203 : une décision remplacée par la reprise en ombre garde la route du jour l'exception après toute la chaîne (moteur, base,
+    // recours), l'état du dossier de la décision du jour, et ne prépare que ce que la décision du jour aurait préparé (decider).
+    if (jour !== null && sortie.routeAujourdhui !== 'exception') {
+      sortie = { ...sortie, routeAujourdhui: 'exception' };
+      compter('reprise_t9_route_du_jour_forcee');
+    }
+    await decider(x.f.filId, x.f, sortie, entree, A, B, tokens, undefined, jour);
   }
 
   // Lot E1 : auteur du dernier message de chaque fil lu, après les décisions (la ligne `fils` d'un fil décidé dans ce passage existe alors).
@@ -1970,6 +2074,7 @@ export function stockageReel(db: Db): Stockage {
     blocagesRelance: (filId) => lireBlocagesRelance(db, filId),
     validationDuFil: (filId) => validationDuFil(db, filId),
     conversationDuFil: (filId) => conversationDuFil(db, filId, new Date()),
+    derniereDemandeDuFil: (filId, message) => derniereDemandeDuFil(db, filId, message),
     reclamationsOuvertes: (commandes) => reclamationsOuvertes(db, commandes),
     retoursDesCommandes: (numeros) => retoursDesCommandes(db, numeros),
     titresProduits: () => titresProduits(db),

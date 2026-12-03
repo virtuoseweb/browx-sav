@@ -57,7 +57,9 @@ set -u
 # NOMS-PRODUITS-SKU-1202 (2026-12-02) : fichiers neufs store/variantes-shopify.test.ts 6 et store/migration-0081.test.ts 3 ; application/lib/logistique-rendu.spec.ts 5 (+1) ; MIN_TOTAL 2364 + 10 = 2374 (suite complète rejouée sur 148 fichiers, préfixe sku1202 : 2373 passés dont jobs/parcours/retours-stocks.test.ts 2 sur 3, garde de source du câblage des lecteurs mise à jour puis rejouée seule sur base neuve : 3 sur 3).
 # COLIS-BLOQUE-RUPTURE-1202 (2026-12-02) : jobs/passage.test.ts 214 (+3 : fait « stock du produit » posé par le vrai passage, T38 en ombre seule ; ligne C du suivi lu et T7 départagée, jamais en envoi), store/logistique.test.ts 10 (+1 : stockDuProduit sur base) ; MIN_TOTAL 2374 + 4 = 2378.
 # APPRENTISSAGE-EQUIPE-1203 (2026-12-03) : jobs/connaissance-boite.test.ts 29 (+9 : question notée, fil d'argent, accusés et modèles du service, sélection) ; MIN_TOTAL 2378 + 9 = 2387 = mesure (suite complète rejouée, préfixe app1203, 148 fichiers, aucun rouge).
-MIN_TOTAL=2387
+# REPRISE-APRES-DEMANDE-1203 (2026-12-03) : fichier neuf jobs/parcours/reprise-t9.test.ts 18 (réponse à T9 relue sur le chemin réel : ombre, envoi, gardes, parité) ; MIN_TOTAL 2387 + 18 = 2405.
+# Revue du lot (2026-12-03) : reprise-t9 18 -> 24 (gardes avant A et B, identité, préparation du jour, état du dossier, configuration par défaut) ; MIN_TOTAL 2405 + 6 = 2411.
+MIN_TOTAL=2411
 # Plancher de tests passés PAR FICHIER, un pour chaque fichier trouvé (mesure du 2026-11-16, Postgres.app 18) ; un fichier sans plancher fait échouer le script.
 # Ajouter un fichier sur base = ajouter sa ligne ici (le message d'échec donne le nombre mesuré) et remonter MIN_TOTAL.
 plancher_de() {
@@ -128,6 +130,7 @@ plancher_de() {
     jobs/parcours/rebond.test.ts) echo 9 ;;
     jobs/parcours/recours.test.ts) echo 5 ;;
     jobs/parcours/redaction.test.ts) echo 18 ;;
+    jobs/parcours/reprise-t9.test.ts) echo 24 ;;
     jobs/parcours/suites.test.ts) echo 12 ;;
     jobs/parcours/socle.test.ts) echo 31 ;;
     jobs/parcours/validations.test.ts) echo 45 ;;
