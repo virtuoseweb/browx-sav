@@ -2384,14 +2384,16 @@ const suiviT11 = (etat: number, dateExpedition: string | null): SuiviRelu => ({ 
 
 // Décision au passage `decision` (planification par le vrai planificateur, creeLe = instant de décision), message reçu à `recu`, échéance calculée par
 // le vrai calendrier (prochainEnvoi). Relectures posées : suivi Futurlog, création Shopify.
-async function planifieLe(w: Monde, code: 'T10' | 'T11' | 'T19', p: { decision: Date; recu: Date; suivi: SuiviRelu; creeeLe?: string }): Promise<LigneTest> {
+async function planifieLe(w: Monde, code: 'T10' | 'T11' | 'T19' | 'T184' | 'T185' | 'T186' | 'T187', p: { decision: Date; recu: Date; suivi: SuiviRelu; creeeLe?: string }): Promise<LigneTest> {
   w.horloge.now = p.decision;
   w.fils.f = filClient('f', [], { date: p.recu.toISOString() });
   w.suivis.set(COMMANDE, p.suivi);
   if (p.creeeLe) w.creations.set(COMMANDE, p.creeeLe);
   const echeance = prochainEnvoi(p.decision, p.recu).toISOString();
   const commande = { carrierCode: 'CHR_STD', etatsColis: p.suivi.etats.slice(1), colisSuivi: p.suivi.colis };
-  await w.planifier(contexte('f', sortie(code, { diagnostic: diagnostic(COMMANDE), envoiAuPlusTot: echeance }), { commande: commande as unknown as ContexteDecision['commande'] }));
+  // T184 à T187 : ombre seule au routeur (route du jour exception, jamais planifiés aujourd'hui) ; la route du jour est posée ici pour prouver les gardes de l'exécuteur
+  // le jour où l'administration les ouvrira.
+  await w.planifier(contexte('f', sortie(code, { route: 'modele_brow_x', routeAujourdhui: 'modele_brow_x', diagnostic: diagnostic(COMMANDE), envoiAuPlusTot: echeance }), { commande: commande as unknown as ContexteDecision['commande'] }));
   const l = w.envois.find((e) => e.filId === 'f' && e.codeMessage === code);
   assert.ok(l, `${code} planifié`);
   assert.equal(l.creeLe!.toISOString(), p.decision.toISOString(), 'creeLe = instant de la décision');
@@ -2523,6 +2525,145 @@ describe('gardes d\'âge de T10 et T11 rejouées à l\'exécution (revue du lot 
     assert.equal(gardeTemporelle('T12', null, null, DIMANCHE_19H30, LUNDI_11H), null);
     assert.equal(gardeTemporelle('T6', null, null, DIMANCHE_19H30, LUNDI_11H), null);
     assert.equal(gardeTemporelle('T11', null, null, LUNDI_11H, LUNDI_11H), 'mouvement_plus_recent');
+  });
+});
+
+// SUIVI-SANS-LIEN-OUVERTURE (2026-12-03) : T184 (T11 sans lien), T185 (T12 sans lien), T186 (T150 sans lien), T187 (états 40, 55, 60 sans historique) relisent le suivi
+// Futurlog juste avant l'envoi. Règle inverse du lien pour T184 à T186 (un lien devenu conforme refuse), le lien n'est jamais une cause de refus pour T187.
+// Preuves par le vrai exécuteur (executerDus, faux dépôt) ; ces codes sont en ombre seule au routeur : aucun réglage d'envoi n'est touché.
+describe('T184 à T187 : suivi relu à l\'exécution (SUIVI-SANS-LIEN-OUVERTURE)', () => {
+  const SANS_LIEN = (etat: number, date: string | null = '2026-11-13'): SuiviRelu => ({ etats: [etat, etat], colise: false, colis: [{ numeroSuivi: 'SUIVI0001', url: null, dateExpedition: date }] });
+  const LIEN_HORS_LISTE = 'https://suivi.exemple.test/colis?n=SUIVI0001'; // hôte hors liste fermée : non conforme
+  const NON_CONFORME = (etat: number): SuiviRelu => ({ etats: [etat, etat], colise: false, colis: [{ numeroSuivi: 'SUIVI0001', url: LIEN_HORS_LISTE, dateExpedition: '2026-11-13' }] });
+  const AVEC_LIEN = (etat: number, date: string | null = '2026-11-13'): SuiviRelu => ({ etats: [etat, etat], colise: false, colis: [{ numeroSuivi: 'SUIVI0001', url: LIEN_SUIVI, dateExpedition: date }] });
+  const ETATS: Record<'T184' | 'T185' | 'T186', number[]> = { T184: [40, 55, 60], T185: [70], T186: [90] };
+
+  it('suiviPermis T184 à T186 : bon état et lien absent ou non conforme : permis sans lien ; lien conforme : refusé lien_suivi_change (mutant : règle du lien non inversée)', () => {
+    for (const code of ['T184', 'T185', 'T186'] as const) {
+      for (const etat of ETATS[code]) {
+        assert.deepEqual(suiviPermis(code, SANS_LIEN(etat)), { ok: true, lien: null }, `${code} ${etat} sans lien`);
+        assert.deepEqual(suiviPermis(code, NON_CONFORME(etat)), { ok: true, lien: null }, `${code} ${etat} lien non conforme`);
+        assert.deepEqual(suiviPermis(code, AVEC_LIEN(etat)), { ok: false, motif: 'lien_suivi_change' }, `${code} ${etat} lien devenu conforme`);
+      }
+    }
+  });
+
+  it('suiviPermis T184 à T187 : autre état, colis absents, état mêlé, suivi absent : refusé etat_change (mutant : ensemble d\'états d\'une voisine)', () => {
+    const autres: Record<'T184' | 'T185' | 'T186' | 'T187', number[]> = { T184: [1, 25, 30, 70, 90], T185: [30, 40, 55, 60, 90], T186: [30, 40, 55, 60, 70], T187: [1, 25, 30, 70, 90] };
+    for (const code of ['T184', 'T185', 'T186', 'T187'] as const) {
+      for (const etat of autres[code]) assert.deepEqual(suiviPermis(code, SANS_LIEN(etat)), { ok: false, motif: 'etat_change' }, `${code} ${etat}`);
+      const bon = code === 'T185' ? 70 : code === 'T186' ? 90 : 40;
+      assert.deepEqual(suiviPermis(code, { ...SANS_LIEN(bon), colis: [] }), { ok: false, motif: 'etat_change' }, `${code} sans colis`);
+      assert.deepEqual(suiviPermis(code, { ...SANS_LIEN(bon), etats: [bon, bon, code === 'T185' ? 40 : 70] }), { ok: false, motif: 'etat_change' }, `${code} un colis d'un autre état`);
+      assert.deepEqual(suiviPermis(code, { ...SANS_LIEN(bon), etats: [] }), { ok: false, motif: 'etat_change' }, `${code} sans état`);
+      assert.deepEqual(suiviPermis(code, null), { ok: false, motif: 'etat_change' }, `${code} suivi absent`);
+    }
+  });
+
+  it('suiviPermis T187 : le lien n\'est jamais une cause de refus : conforme rendu, absent ou non conforme sans lien (mutant : règle de T11 appliquée)', () => {
+    for (const etat of [40, 55, 60]) {
+      assert.deepEqual(suiviPermis('T187', SANS_LIEN(etat)), { ok: true, lien: null }, `${etat} sans lien`);
+      assert.deepEqual(suiviPermis('T187', NON_CONFORME(etat)), { ok: true, lien: null }, `${etat} lien non conforme`);
+      assert.deepEqual(suiviPermis('T187', AVEC_LIEN(etat)), { ok: true, lien: LIEN_SUIVI }, `${etat} lien conforme`);
+    }
+  });
+
+  it('gardeTemporelle : T184 comme T11 ; T187 à 40 refuse une date apparue, à 55 et 60 refuse dès qu\'un jour ouvré sépare la décision de l\'envoi', () => {
+    // T184 : mêmes cas que T11 (expédiée jeudi : 2 jours ouvrés le lundi, refusée ; vendredi : 1, permise ; suivi absent : refusée).
+    assert.equal(gardeTemporelle('T184', SANS_LIEN(40, '2026-11-12'), null, DIMANCHE_19H30, LUNDI_11H), 'mouvement_plus_recent');
+    assert.equal(gardeTemporelle('T184', SANS_LIEN(40, '2026-11-13'), null, DIMANCHE_19H30, LUNDI_11H), null);
+    assert.equal(gardeTemporelle('T184', SANS_LIEN(55), null, DIMANCHE_19H30, LUNDI_11H), 'mouvement_plus_recent');
+    assert.equal(gardeTemporelle('T184', SANS_LIEN(55), null, LUNDI_11H, LUNDI_11H), null);
+    assert.equal(gardeTemporelle('T184', null, null, LUNDI_11H, LUNDI_11H), 'mouvement_plus_recent');
+    // T185 et T186 : aucune garde d'âge (comme T12 et T150).
+    assert.equal(gardeTemporelle('T185', SANS_LIEN(70), null, DIMANCHE_19H30, LUNDI_11H), null);
+    assert.equal(gardeTemporelle('T186', SANS_LIEN(90), null, DIMANCHE_19H30, LUNDI_11H), null);
+    // T187 : à 40, sans date relue = toujours sans historique ; une date apparue refuse ; à 55 et 60, le jour même seulement.
+    assert.equal(gardeTemporelle('T187', SANS_LIEN(40, null), null, DIMANCHE_19H30, LUNDI_11H), null);
+    assert.equal(gardeTemporelle('T187', SANS_LIEN(40, '2026-11-13'), null, DIMANCHE_19H30, LUNDI_11H), 'mouvement_plus_recent');
+    for (const etat of [55, 60]) {
+      assert.equal(gardeTemporelle('T187', SANS_LIEN(etat, null), null, LUNDI_11H, LUNDI_11H), null, `${etat} le jour même`);
+      assert.equal(gardeTemporelle('T187', SANS_LIEN(etat, null), null, DIMANCHE_19H30, LUNDI_11H), 'mouvement_plus_recent', `${etat} un jour ouvré plus tard`);
+    }
+    assert.equal(gardeTemporelle('T187', null, null, LUNDI_11H, LUNDI_11H), 'mouvement_plus_recent');
+  });
+
+  it('T184, T185, T186 : suivi relu sans lien, même état : envoyé, aucun lien dans le texte ; le suivi est relu (mutant : code hors de la liste des codes relus)', async () => {
+    for (const [code, suivi] of [['T184', SANS_LIEN(40)], ['T185', SANS_LIEN(70)], ['T186', SANS_LIEN(90)]] as const) {
+      const w = monde();
+      const l = await planifieLe(w, code, { decision: LUNDI_11H, recu: new Date('2026-11-16T07:00:00Z'), suivi });
+      await w.ecriture.executerDus();
+      assert.deepEqual([l.statut, w.envoyes.length], ['envoye', 1], code);
+      assert.ok(!w.envoyes[0]!.texte.includes('https://'), `${code} : aucun lien`);
+      assert.deepEqual(w.suivisLus, [COMMANDE], `${code} : le suivi est relu avant l'envoi`);
+    }
+  });
+
+  it('T184, T185, T186 : Futurlog a donné un lien conforme depuis la décision : annulée lien_suivi_change, rien ne part, exception (mutant : règle inverse retirée)', async () => {
+    for (const [code, decide, relu] of [['T184', SANS_LIEN(40), AVEC_LIEN(40)], ['T185', SANS_LIEN(70), AVEC_LIEN(70)], ['T186', SANS_LIEN(90), AVEC_LIEN(90)]] as const) {
+      const w = monde();
+      const l = await planifieLe(w, code, { decision: LUNDI_11H, recu: new Date('2026-11-16T07:00:00Z'), suivi: decide });
+      w.suivis.set(COMMANDE, relu);
+      await w.ecriture.executerDus();
+      assert.deepEqual([l.statut, l.detail, w.envoyes.length], ['annule', 'lien_suivi_change', 0], code);
+      assert.equal(exceptionDe(w, l)?.motif, 'envoi_annule_lien_suivi_change', code);
+    }
+  });
+
+  it('T184, T185, T186 : l\'état relu a changé depuis la décision : annulée etat_change, rien ne part', async () => {
+    for (const [code, decide, relu] of [['T184', SANS_LIEN(40), SANS_LIEN(90)], ['T185', SANS_LIEN(70), SANS_LIEN(90)], ['T186', SANS_LIEN(90), SANS_LIEN(70)]] as const) {
+      const w = monde();
+      const l = await planifieLe(w, code, { decision: LUNDI_11H, recu: new Date('2026-11-16T07:00:00Z'), suivi: decide });
+      w.suivis.set(COMMANDE, relu);
+      await w.ecriture.executerDus();
+      assert.deepEqual([l.statut, l.detail, w.envoyes.length], ['annule', 'etat_change', 0], code);
+    }
+  });
+
+  it('T184 : expédiée jeudi, exécutée lundi : annulée mouvement_plus_recent ; vendredi : envoyée (mutant : T184 retiré de gardeTemporelle)', async () => {
+    const w = monde();
+    const l = await planifieLe(w, 'T184', { decision: DIMANCHE_19H30, recu: RECU_DIMANCHE_19H08, suivi: SANS_LIEN(40, '2026-11-12') });
+    w.horloge.now = LUNDI_11H;
+    await w.ecriture.executerDus();
+    assert.deepEqual([l.statut, l.detail, w.envoyes.length], ['annule', 'mouvement_plus_recent', 0]);
+    const w2 = monde();
+    const l2 = await planifieLe(w2, 'T184', { decision: DIMANCHE_19H30, recu: RECU_DIMANCHE_19H08, suivi: SANS_LIEN(40, '2026-11-13') });
+    w2.horloge.now = LUNDI_11H;
+    await w2.ecriture.executerDus();
+    assert.deepEqual([l2.statut, w2.envoyes.length], ['envoye', 1]);
+  });
+
+  it('T187 : relu au même état sans historique : envoyée, avec le lien relu s\'il est conforme, sans lien sinon ; jamais refusée pour le lien', async () => {
+    const w = monde();
+    const l = await planifieLe(w, 'T187', { decision: LUNDI_11H, recu: new Date('2026-11-16T07:00:00Z'), suivi: SANS_LIEN(55, null) });
+    await w.ecriture.executerDus();
+    assert.deepEqual([l.statut, w.envoyes.length], ['envoye', 1]);
+    assert.ok(!w.envoyes[0]!.texte.includes('https://'), 'aucun lien relu : aucun paragraphe du lien');
+    assert.deepEqual(w.suivisLus, [COMMANDE]);
+    const w2 = monde();
+    const l2 = await planifieLe(w2, 'T187', { decision: LUNDI_11H, recu: new Date('2026-11-16T07:00:00Z'), suivi: SANS_LIEN(40, null) });
+    w2.suivis.set(COMMANDE, AVEC_LIEN(40, null));
+    await w2.ecriture.executerDus();
+    assert.deepEqual([l2.statut, w2.envoyes.length], ['envoye', 1]);
+    assert.ok(w2.envoyes[0]!.texte.includes(LIEN_SUIVI), 'lien conforme relu : rendu');
+  });
+
+  it('T187 : l\'état relu sort de 40, 55, 60 : annulée etat_change ; une ShippingDate apparue à 40 : annulée mouvement_plus_recent ; un jour ouvré écoulé à 55 : annulée', async () => {
+    const w = monde();
+    const l = await planifieLe(w, 'T187', { decision: LUNDI_11H, recu: new Date('2026-11-16T07:00:00Z'), suivi: SANS_LIEN(55, null) });
+    w.suivis.set(COMMANDE, SANS_LIEN(90, null));
+    await w.ecriture.executerDus();
+    assert.deepEqual([l.statut, l.detail, w.envoyes.length], ['annule', 'etat_change', 0]);
+    const w2 = monde();
+    const l2 = await planifieLe(w2, 'T187', { decision: LUNDI_11H, recu: new Date('2026-11-16T07:00:00Z'), suivi: SANS_LIEN(40, null) });
+    w2.suivis.set(COMMANDE, SANS_LIEN(40, '2026-11-13'));
+    await w2.ecriture.executerDus();
+    assert.deepEqual([l2.statut, l2.detail, w2.envoyes.length], ['annule', 'mouvement_plus_recent', 0]);
+    const w3 = monde();
+    const l3 = await planifieLe(w3, 'T187', { decision: DIMANCHE_19H30, recu: RECU_DIMANCHE_19H08, suivi: SANS_LIEN(55, null) });
+    w3.horloge.now = LUNDI_11H;
+    await w3.ecriture.executerDus();
+    assert.deepEqual([l3.statut, l3.detail, w3.envoyes.length], ['annule', 'mouvement_plus_recent', 0]);
   });
 });
 

@@ -605,8 +605,19 @@ export function suiviDe(expeditions: ExpeditionFuturlog[] | undefined): SuiviRel
 // T16 (revue du lot 6) : comme le routeur, la commande et au moins un colis, tous à 90 (livrés) ; aucun lien.
 // T19 (lot 12, délai de livraison) relit les mêmes faits que T11.
 // T150 (SUIVI-LIVRE-1126) : comme le routeur, la commande et au moins un colis, tous à 90 (livrés), puis le lien relu conforme (comme T12).
-type CodeSuiviRelu = 'T10' | 'T11' | 'T12' | 'T13' | 'T16' | 'T19' | 'T150';
-const ETATS_SUIVI: Record<CodeSuiviRelu, readonly number[]> = { T10: [1, 25, 30], T11: [40, 55, 60], T19: [40, 55, 60], T12: [70], T13: ETATS_COLIS_TROP_TARD, T16: [90], T150: [90] };
+// SUIVI-SANS-LIEN-OUVERTURE (2026-12-03) : T184 (T11 sans lien), T185 (T12 sans lien), T186 (T150 sans lien) relisent les mêmes états que leur voisine, mais la règle du
+// lien est INVERSE : le lien relu doit toujours manquer ou être non conforme ; un lien devenu conforme (Futurlog l'a donné depuis la décision) refuse l'envoi
+// (`lien_suivi_change`), la voisine avec lien est alors la bonne réponse. T187 (états 40, 55, 60 sans historique de mouvement) : mêmes états que T11, le lien
+// n'est jamais une raison de refuser (rendu seulement s'il est conforme, comme T1 et T2) ; le « sans historique » se garde à part (gardeTemporelle, colisSansDate).
+type CodeSuiviRelu = 'T10' | 'T11' | 'T12' | 'T13' | 'T16' | 'T19' | 'T150' | 'T184' | 'T185' | 'T186' | 'T187';
+export const CODES_SUIVI_SANS_LIEN: readonly string[] = ['T184', 'T185', 'T186']; // lien relu : doit manquer ou être non conforme
+const ETATS_SUIVI: Record<CodeSuiviRelu, readonly number[]> = {
+  T10: [1, 25, 30], T11: [40, 55, 60], T19: [40, 55, 60], T12: [70], T13: ETATS_COLIS_TROP_TARD, T16: [90], T150: [90],
+  T184: [40, 55, 60], T185: [70], T186: [90], T187: [40, 55, 60],
+};
+// Codes dont l'exécuteur relit le suivi Futurlog avant l'envoi (liste unique : la relecture et suiviPermis ne se désaccordent pas).
+export const CODES_SUIVI_RELU: readonly string[] = Object.keys(ETATS_SUIVI);
+const estCodeSuiviRelu = (c: string): c is CodeSuiviRelu => CODES_SUIVI_RELU.includes(c);
 export function suiviPermis(code: CodeSuiviRelu, s: SuiviRelu | null): { ok: true; lien: string | null } | { ok: false; motif: 'etat_change' | 'lien_suivi_change' } {
   if (s === null || s.etats.length === 0 || !s.etats.every((e) => ETATS_SUIVI[code].includes(e))) return { ok: false, motif: 'etat_change' };
   if (code === 'T13') return s.etats.length >= 2 && (s.etats[0] !== 30 || s.colise) ? { ok: true, lien: null } : { ok: false, motif: 'etat_change' };
@@ -618,6 +629,10 @@ export function suiviPermis(code: CodeSuiviRelu, s: SuiviRelu | null): { ok: tru
   }
   if (s.colis.length === 0) return { ok: false, motif: 'etat_change' };
   const lien = lienSuiviConforme(s.colis);
+  // T184 à T186 : la règle inverse. Un lien conforme relu refuse (la variante avec lien dit la même chose et donne le lien) ; sans lien conforme, rien à rendre.
+  if (CODES_SUIVI_SANS_LIEN.includes(code)) return lien.ok ? { ok: false, motif: 'lien_suivi_change' } : { ok: true, lien: null };
+  // T187 : le lien conforme est rendu s'il existe, jamais une cause de refus.
+  if (code === 'T187') return { ok: true, lien: lien.ok ? lien.lien : null };
   return lien.ok ? { ok: true, lien: lien.lien } : { ok: false, motif: 'lien_suivi_change' };
 }
 
@@ -633,6 +648,7 @@ export function suiviPermis(code: CodeSuiviRelu, s: SuiviRelu | null): { ok: tru
 //  - T13 (revue du lot 5), sur l'état RELU : à 40, au plus IMMOBILE_N_JO jours ouvrés depuis la ShippingDate la plus récente (même seuil que la ligne
 //    C du routeur ; sans date : annulation) ; colisée (30), 55 ou 60 : l'âge (colisage, première vue de l'état) se compte en base, Futurlog ne le
 //    redonne pas : même raisonnement additif que T11, aucun jour ouvré entre la décision et l'envoi. Motif `trop_tard_a_revoir`.
+//  - T184 : comme T11 (mouvement récent). T187 : voir le bloc ci-dessous (aucune date apparue à 40, aucun jour ouvré écoulé à 55 et 60).
 export function gardeTemporelle(
   code: CodeMessage, suivi: SuiviRelu | null, creeeLe: string | null, decideLe: Date, maintenant: Date,
 ): 'commande_en_preparation_en_retard' | 'mouvement_plus_recent' | 'trop_tard_a_revoir' | null {
@@ -648,7 +664,16 @@ export function gardeTemporelle(
     const age = joursOuvresDepuisDate(creeeLe, maintenant);
     return age === null || age > COMMANDE_EN_PREPARATION_MAX_JO ? 'commande_en_preparation_en_retard' : null;
   }
-  if (code === 'T11' || code === 'T19') {
+  // T187 (SUIVI-SANS-LIEN-OUVERTURE) : décidée « sans historique de mouvement ». À 40, l'historique relu est la ShippingDate (même source que le routeur) : une date
+  // apparue depuis la décision refuse. À 55 ou 60 il ne se relit pas dans Futurlog (nos observations, etatDepuis, vivent en base) : même raisonnement additif que
+  // T11, aucun jour ouvré entre la décision et l'envoi, sinon une observation a pu naître depuis. Motif `mouvement_plus_recent` (le tableau du mouvement a changé).
+  if (code === 'T187') {
+    if (suivi === null || suivi.etats.length === 0) return 'mouvement_plus_recent';
+    if (suivi.etats[0] === 40) return derniereDate(suivi.colis.map((c) => c.dateExpedition)) === null ? null : 'mouvement_plus_recent';
+    return joursOuvresDepuis(decideLe, maintenant) === 0 ? null : 'mouvement_plus_recent';
+  }
+  // T184 (T11 sans lien) garde la garde de mouvement récent de T11 : sans elle, « en cours d'acheminement » partirait sur un mouvement devenu ancien.
+  if (code === 'T11' || code === 'T19' || code === 'T184') {
     if (suivi === null || suivi.etats.length === 0) return 'mouvement_plus_recent';
     const age = suivi.etats[0] === 40
       ? joursOuvresDepuisDate(derniereDate(suivi.colis.map((c) => c.dateExpedition)), maintenant)
@@ -1301,10 +1326,10 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
         // Le prénom relu doit être celui que le routeur a jugé sûr (R13 d : filtres chiffres, @, mots commerciaux, présence dans le texte).
         if (l.prenomHache === null || hmac(prenom.trim()) !== l.prenomHache) return annuler('prenom_change');
       }
-      // T10, T11, T12 : suivi relu dans Futurlog (suiviPermis). Lecture en échec : la ligne reste planifie (relue au passage suivant), un refus
+      // T10 à T12, T150, T184 à T187 (CODES_SUIVI_RELU) : suivi relu dans Futurlog (suiviPermis). Lecture en échec : la ligne reste planifie (relue au passage suivant), un refus
       // d'accès est relancé ; état ou lien changés : annulation avec exception, jamais un texte faux.
       let lienSuivi: string | null = null;
-      if (code === 'T10' || code === 'T11' || code === 'T12' || code === 'T13' || code === 'T16' || code === 'T19' || code === 'T150') {
+      if (estCodeSuiviRelu(code)) {
         if (l.commande === null) return annuler('etat_change');
         try {
           suivi = await o.outils.suivi(l.commande);
