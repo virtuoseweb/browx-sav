@@ -108,6 +108,12 @@ ordre ; chacune débloque la suivante. Aucune n'est faite par Claude sans son ac
    Retirer un accès plus tard : enlever l'adresse de `ADRESSES_AUTORISEES` (ou `ADRESSES_ADMIN`) dans Vercel **puis redéployer**
    (« Deployments », « Redeploy ») : un déploiement garde les variables de sa création, la session de la personne est coupée au
    redéploiement suivant, pas avant. Ne pas revenir ensuite à un ancien déploiement (« Instant Rollback ») : il rendrait l'ancienne liste.
+   **Fait le 2026-12-03** : projet `browx-sav` dans l'équipe Vercel `simonberos-projects` (plan Pro, pas Hobby), relié à `main`, Root Directory
+   `application`, Next.js, Node 24.x ; domaine `browx-sav.vercel.app` (public : la protection Vercel ne couvre que les adresses de déploiement).
+   18 variables de Production posées par Simon (`~/.claude/handoffs/browx-outils/vercel-env.sh`, depuis `application/.env.local`, `AUTH_SECRET`
+   neuf, `MARKETING_URL_PUBLIQUE` = le domaine). Base Neon : 82 migrations sur 82. Mesuré : build `READY`, pages redirigées vers `/connexion`
+   sans session, `/api/auth/providers` 200. Reste : URI de redirection du domaine dans Google Cloud (`redirect_uri_mismatch` constaté), contrôle
+   des listes d'adresses, puis la preuve (connexion, tableau de bord, `/modeles`) par Simon. Tout push sur `main` redéploie la production.
 3. **Envoi de test d'un message manuel** (écriture externe : accord de Simon). Simon écrit au SAV depuis sa propre adresse ; au passage
    suivant le fil a un dossier ; Simon (admin) ouvre « Envoi manuel » dans `/reglages`, répond depuis le dossier, et lit la réponse dans sa
    propre boîte. Preuve : ligne `envois_manuels` `envoye`, message reçu dans le bon fil, brouillon marqué supprimé.
