@@ -19,7 +19,7 @@ const SANS_FLUX = /^intention_[a-z_]+_sans_flux$/;
 
 describe('G1 : moteur coupé, sorties identiques à la référence d\'avant la tranche 2', () => {
   it('la référence couvre les 285 scénarios et les 7 intentions sans flux', () => {
-    assert.equal(reference.scenarios.length, 292); // PIECE-JOINTE-OMBRE-1203 : r293 à r299 ajoutés sans régénération, aucune sortie d'avant modifiée ; REPRISE-APRES-DEMANDE-1203 : r287 à r292 ajoutés, aucune sortie d'avant modifiée ; SUIVI-SANS-LIEN-1202 : r262 à r286 ajoutés ; r089, r101, r104, r105, r223 et r247 mis à jour (la sortie devient une réponse en ombre seule)
+    assert.equal(reference.scenarios.length, 303); // SUITE-AUTRE-OMBRE-1203 : r300 à r310 ajoutés sans régénération, aucune sortie d'avant modifiée ; PIECE-JOINTE-OMBRE-1203 : r293 à r299 ajoutés sans régénération, aucune sortie d'avant modifiée ; REPRISE-APRES-DEMANDE-1203 : r287 à r292 ajoutés, aucune sortie d'avant modifiée ; SUIVI-SANS-LIEN-1202 : r262 à r286 ajoutés ; r089, r101, r104, r105, r223 et r247 mis à jour (la sortie devient une réponse en ombre seule)
     assert.deepEqual(reference.directes.map((d) => d.sortie.motif).sort(), [
       'intention_annulation_sans_flux', 'intention_autre_sav_sans_flux', 'intention_facture_sans_flux', 'intention_hors_perimetre_sans_flux',
       'intention_modification_sans_flux', 'intention_point_relais_sans_flux', 'intention_suivi_retour_sans_flux',

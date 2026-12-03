@@ -46,7 +46,7 @@ import { inArray, sql as sqlBrut } from 'drizzle-orm';
 import { classifieurA, classifieurB } from '../core/classifieurs.ts';
 import { classifieurSuite } from '../core/suite-classifieur.ts';
 import type { EntreeSuite } from '../core/suite-classifieur.ts';
-import { suiteDeLIa } from '../core/suite.ts';
+import { causeLevee, lectureDeSuite } from '../core/suite.ts';
 import type { LectureSuite, SortieClassifieurSuite } from '../core/suite.ts';
 import { stripQuoted } from '../core/anonymize.ts';
 import type { EntreeA, EntreeB, ResultatClassifieur, ResultatStructure, UsageClassifieur } from '../core/classifieurs.ts';
@@ -510,6 +510,10 @@ export interface ParametresPassage {
   // jobs/passage-recours.test.ts). Absent : Entree.constatRecours n'est pas posé (parité stricte des sorties), aucun appel. Tenté sur une exception
   // après le moteur, un appel d'IA au plus par message ; la route du jour reste `exception`. `ombre` : fil_humain n'exclut pas (rejeu coupé avant l'équipe).
   recours?: { valides: ReadonlySet<string>; ombre: boolean; budget: BudgetRecours; ecrireAppel?: (r: ResultatStructure<SortieRecours>) => Promise<unknown>; motifsSouples?: readonly string[]; appris?: ParametresDecision['appris'] };
+  // SUITE-AUTRE-OMBRE-1203 (lecture de l'assistant, à confirmer par Simon) : posé par l'ombre seule (jobs/ombre-humain.ts), JAMAIS par main (test de source,
+  // jobs/passage-suite-autre.test.ts). Vrai : une suite `autre` lue par l'IA pour une cause sûre (core/suite.ts CAUSES_AUTRE_LEVEES) porte LectureSuite.leveeOmbre,
+  // et le routeur la route comme une nouvelle demande à l'étape reponse_apres_modele, route du jour l'exception. Absent : sorties d'avant, à l'identique.
+  suiteAutreOmbre?: true;
   apresDecision?: (c: ContexteDecision) => Promise<void>;
   // Réponse tirée de la base de connaissance, EN OMBRE (H12 d, conception `connaissance.md` §5.4) : posée par l'ombre seule (jobs/ombre-humain.ts,
   // interrupteur connaissance_ombre_active), JAMAIS par main (test de source, jobs/passage-connaissance.test.ts). Appelée après le moteur, AVANT le recours
@@ -706,8 +710,14 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
       compter(`echec_classifieur_suite_${r.erreur.motif}`);
       return sansSuite();
     }
-    const lectureSuite: LectureSuite = { type: suiteDeLIa(r.sortie, texte), source: 'ia' };
+    // SUITE-AUTRE-OMBRE-1203 : la cause d'un `autre` est portée (mesure) et comptée ; la levée n'est marquée que par l'ombre (p.suiteAutreOmbre, jamais main).
+    const lue = lectureDeSuite(r.sortie, texte);
+    const lectureSuite: LectureSuite = {
+      type: lue.type, source: 'ia', ...(lue.cause === null ? {} : { cause: lue.cause }),
+      ...(p.suiteAutreOmbre === true && causeLevee(lue.cause) ? { leveeOmbre: true as const } : {}),
+    };
     compter(`suite_lue_${lectureSuite.type}`);
+    if (lue.cause !== null) compter(`suite_autre_${lue.cause}`);
     const e2: Entree = { ...entree, lectureSuite };
     const s2 = routerFn(e2);
     return s2.motif === 'suite_a_classer' ? sansSuite() : { entree: e2, sortie: s2 };

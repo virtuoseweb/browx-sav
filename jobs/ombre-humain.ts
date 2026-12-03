@@ -30,6 +30,8 @@ import { budgetNeuf, PIECES_MAX_PAR_EXECUTION_OMBRE } from '../core/lecture-piec
 import type { AppelPiece } from '../core/lecture-pieces.ts';
 import { reglePieceOmbre } from '../core/route/pieces.ts';
 import type { CodesPiece } from '../core/route/pieces.ts';
+import { regleSuiteAutre } from '../core/suite.ts';
+import type { IssueLevee } from '../core/suite.ts';
 import type { Entree, FaitsReprise, Sortie } from '../core/route/types.ts';
 import { montantsPourFiche } from '../core/remboursement.ts';
 import { ficheDeDecision, gesteDeDecision, sortieDuRouteurSeul } from '../core/preparation.ts';
@@ -338,6 +340,14 @@ export function stockageOmbre(e: EcrivainOmbre, c: ContexteOmbre): Stockage {
       // `pieces_rattachees` (pièce lue levée pour elle seule) : la simulation porte alors sa réponse, plus « mis de côté » (core/comparateur-etape.ts),
       // et le CHECK `simulations_exclusion_dure` (route = exception) refuserait la ligne.
       const dureEcrite = reponseSimulee === null && ombrePiece === null ? dure : null;
+      // SUITE-AUTRE-OMBRE-1203 : cause d'une suite `autre` lue par l'IA, au rang > 1, marquée dans la règle (regleSuiteAutre, sans migration) ; la marque de la
+      // garde des pièces l'emporte (une seule marque par ligne).
+      // Une levée (diag.suite.leveeOmbre) porte aussi son issue (core/suite.ts ISSUES_LEVEE) : la sortie du routeur, ou ce qui a répondu à son exception.
+      const causeAutre = c.rang.rang > 1 ? diag.suite?.cause ?? null : null;
+      const issueLevee: IssueLevee | undefined = diag.suite?.leveeOmbre !== true ? undefined
+        : repondue === 'BASE' ? 'base' : repondue !== null ? 'voie_c' : accuse !== null ? 'accuse'
+        : diag.suite.issue === 'traitee' ? (d.sortie.codeMessage != null ? 'modele' : 'sans_modele')
+        : diag.suite.issue === 'sans_action' ? 'sans_action' : d.sortie.route !== 'exception' ? 'recours' : 'equipe';
       const etatApres = etatApresRang(c.etatPrecedent ?? null, vue, messageLe ?? c.maintenant ?? new Date(), c.echeances, {
         projection: 'cible', base: c.baseRepondue?.has(d.filId) === true, geste: geste?.type ?? null,
       });
@@ -345,7 +355,7 @@ export function stockageOmbre(e: EcrivainOmbre, c: ContexteOmbre): Stockage {
         decisionId: cible.decisionId, filId: d.filId, rang: c.rang.rang, rangsDuFil: c.rangsDuFil, messageGmail: d.messageGmail, messageLe,
         reponseEquipeGmailId: reponse.id, reponseEquipeLe: reponse.le, contexteEquipeRetire: c.rang.contexteEquipeRetire, versionOmbre: c.versionOmbre,
         passageId: d.passageId, route: vue.route, routeAujourdhui: d.sortie.routeAujourdhui, codeMessage: vue.codeMessage, actions: ombrePiece !== null ? ombrePiece.actions : d.sortie.actions,
-        urgente: d.sortie.urgente, motif: borne200(d.sortie.motif), regle: ombrePiece !== null ? reglePieceOmbre(ombrePiece) : borne200(d.sortie.regle), flux: fluxDeDecision(ombrePiece !== null ? vue : d.sortie), intentionA: d.A?.intention ?? null,
+        urgente: d.sortie.urgente, motif: borne200(d.sortie.motif), regle: ombrePiece !== null ? reglePieceOmbre(ombrePiece) : causeAutre !== null ? regleSuiteAutre(causeAutre, d.sortie.regle, issueLevee) : borne200(d.sortie.regle), flux: fluxDeDecision(ombrePiece !== null ? vue : d.sortie), intentionA: d.A?.intention ?? null,
         intentionB: d.B?.intention ?? null, numeroRetenu: diag.numeroRetenu, prenomPresent: ombrePiece !== null ? ombrePiece.prenomPresent : d.sortie.prenom !== null, variante: vue.variante,
         etape: borne200(diag.etape), signaux: codesBornes(diag.signaux), familles: codesBornes(diag.familles), identiteConfirmee: diag.identiteConfirmee,
         sansClassifieur: d.tokens === null, source: c.source,
@@ -696,6 +706,7 @@ async function executerOmbreVerrouillee(d: DepsOmbre, o: OptionsResolues, sortie
         const r = await executerPassage(sourcesOmbre(sourcesDuRang, [cible], reponses, rang), stockage, {
           boite: d.boite, maintenant, curseur: null, passageId, passage: creneauParis(maintenant), versionRouteur: versionOmbre, mode: 'ombre',
           modesFlux: {}, rejeu: 1, plafond: 1, journal: d.journal, etatSimule: precedent, faitsLus: (filId, lus) => faitsLus.set(filId, lus),
+          suiteAutreOmbre: true, // SUITE-AUTRE-OMBRE-1203 : levée des suites `autre` sûres, ombre seule (jobs/passage.ts ParametresPassage.suiteAutreOmbre)
           ...(rang.anterieurs === undefined ? {} : { numerosConnusRejeu: numerosAnterieurs(rang.anterieurs, cible.filId, d.boite) }),
           // Mêmes réglages de décision que le passage (R10B-OMBRE-REGLAGE) ; `moteur_envoi` ne change que la date d'envoi, que l'ombre ne pose jamais (moteur `ombre`, sans `envoi`).
           ...(reglages === undefined ? {} : parametresDesReglages(reglages)),

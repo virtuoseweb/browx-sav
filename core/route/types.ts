@@ -3,7 +3,7 @@ import type { LecturePieces } from './pieces.ts';
 import type { NomPassage } from './calendrier.ts';
 import type { SuiviTransporteur } from '../suivi-transporteur.ts';
 import type { StockProduit } from '../stock-produit.ts';
-import type { IssueSuite, LectureSuite, ReglagesSuite, SourceSuite, TypeSuite } from '../suite.ts';
+import type { CauseAutre, IssueSuite, LectureSuite, ReglagesSuite, SourceSuite, TypeSuite } from '../suite.ts';
 // l'instant courant est une entrée (`contexte.maintenant`).
 
 export const ROUTES = [
@@ -579,7 +579,9 @@ export interface Diagnostic {
   // Flux coupé par son interrupteur marche/arrêt (core/flux.ts couperFlux, Contexte.fluxCoupes) : la route calculée reste, la route du jour est l'exception.
   fluxCoupe?: string;
   // Étape « suite » (Contexte.suite posé) : type lu, sa source et l'issue (mesure : colonnes suite_* de simulations, migration 0063). Absent : pas une suite.
-  suite?: { type: TypeSuite; source: SourceSuite; issue: IssueSuite };
+  // SUITE-AUTRE-OMBRE-1203 : `cause` d'un type `autre` lu par l'IA (LectureSuite.cause, mesure) ; `leveeOmbre` : levée en ombre seule jouée (route du jour
+  // l'exception). Absents : sorties d'avant, à l'identique.
+  suite?: { type: TypeSuite; source: SourceSuite; issue: IssueSuite; cause?: CauseAutre; leveeOmbre?: true };
   // Fusion (directive de Simon du 2026-11-23 après-midi, « UN message complet ») : deux modèles admissibles pour un message mêlé de deux demandes, rendus en
   // UN message (core/fusion.ts) ; `codeMessage` porte le premier, ce champ les deux. Depuis le 2026-12-01 (point 21) la route calculée est la réponse fusionnée ; la route du jour suit `suite_envoi`.
   fusion?: { codes: [CodeMessage, CodeMessage]; intentions: [Intention, Intention]; motifs?: [string, string] }; // motifs : concordance, où chaque demande aboutit seule

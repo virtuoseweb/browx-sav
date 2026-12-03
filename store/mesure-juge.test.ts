@@ -6,6 +6,7 @@ import { NOEUDS } from '../core/route/graphe.ts';
 import { ECHANTILLON_SEMAINE, cartesAVerifier, debutSemaineIso, etatPartJuste, graviteParType, mesureDuSite, rapportMesureJuge, semaineIso, sortiesException } from './mesure-juge.ts';
 import { fiabiliteJuge, versionJugeCourante, versionsCourantes } from './mesure-simulations.ts';
 import type { LigneMesureSimulation } from './revue-simulations.ts';
+import { regleSuiteAutre } from '../core/suite.ts';
 
 let n = 0;
 const conc = (gravite: string, cause: string, versionJuge = 'jv2', codeEquipe = 'aucun') => ({
@@ -53,6 +54,21 @@ describe('mesure du juge v2', () => {
     for (const x of sites) assert.ok(x.premierArret <= x.demandes, `${x.motif} : premier arrêt ${x.premierArret} sur ${x.demandes} demandes`);
     assert.deepEqual([sites[0]!.justes, sites[0]!.automatisables, sites[0]!.codesEquipe], [1, 1, [{ code: 'T13', n: 1 }]]);
     assert.deepEqual(sortiesException(lignes, versionsCourantes(lignes), 'jv2', new Map()).map((x) => x.motif), ['motif_disparu', s.motif], 'sans premier arrêt : par étapes');
+  });
+  it('SUITE-AUTRE-OMBRE-1203 : règle marquée par la cause d\'une suite `autre` : site distinct, même nœud du graphe ; marque hors code : hors graphe', () => {
+    const lignes = [
+      ligne({ route: 'exception', motif: 'reponse_apres_modele', regle: '§4 ligne réponse après un autre modèle', dossierId: 1 }),
+      ligne({ route: 'exception', motif: 'reponse_apres_modele', regle: regleSuiteAutre('consigne', '§4 ligne réponse après un autre modèle'), dossierId: 2 }),
+      ligne({ route: 'exception', motif: 'reponse_apres_modele', regle: 'suite_autre_inventee : §4 ligne réponse après un autre modèle', dossierId: 3 }),
+      ligne({ route: 'exception', motif: 'reponse_apres_modele', regle: regleSuiteAutre('ia_autre', '§4 ligne réponse après un autre modèle', 'equipe'), dossierId: 4 }),
+    ];
+    const sites = sortiesException(lignes, versionsCourantes(lignes), 'jv2', new Map());
+    const noeud = (r: string) => sites.find((x) => x.regle === r)!.noeud?.id ?? null;
+    assert.equal(sites.length, 4);
+    assert.notEqual(noeud('§4 ligne réponse après un autre modèle'), null, 'témoin : le site sans marque a son nœud');
+    assert.equal(noeud(regleSuiteAutre('consigne', '§4 ligne réponse après un autre modèle')), noeud('§4 ligne réponse après un autre modèle'));
+    assert.equal(noeud(regleSuiteAutre('ia_autre', '§4 ligne réponse après un autre modèle', 'equipe')), noeud('§4 ligne réponse après un autre modèle'));
+    assert.equal(noeud('suite_autre_inventee : §4 ligne réponse après un autre modèle'), null);
   });
   it('versions du juge : une concordance plus récente d\'une autre version (J2, puis J3, puis J2) ne masque jamais celle de la version courante', () => {
     const at = (h: number) => new Date(Date.UTC(2026, 10, 20, h));

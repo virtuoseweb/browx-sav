@@ -29,6 +29,7 @@ import { accuseSeulOmbre, traiterSignalement } from './signalement.ts';
 import { fusionnerObservation } from '../store/db.ts';
 import { GRAPHE } from './route/graphe.ts';
 import type { AutreCommande, CommandeLue, Entree, Signal, Sortie, SortieClassifieur } from './route.ts';
+import type { LectureSuite } from './suite.ts';
 
 // ---------------------------------------------------------------------------------------------------------
 // Fixtures
@@ -282,8 +283,12 @@ export function construireEntree(sc: Scenario, ann: Annotation): Construit {
     ticketF1Ouvert: prendre<boolean>('ticketOuvert') ?? false,
     ...(stockProduit === undefined ? {} : { stockProduit }),
     // Étape suite à ses défauts (suite_active et suite_fusion_active absents = actifs en ombre, `suite_envoi` fermé) : la fusion de deux demandes (point 21, 2026-12-01).
-    ...(prendre<boolean>('suiteFusion') === true ? { suite: { envoi: 'ombre' as const, toursMax: 6, leveeMoteur: true, leveeRedaction: true, fusion: true } } : {}),
+    // SUITE-AUTRE-OMBRE-1203 : `suiteEnvoi` (`envoi`) ouvre l'envoi des suites, pour prouver qu'une levée reste en ombre seule.
+    ...(prendre<boolean>('suiteFusion') === true
+      ? { suite: { envoi: prendre<'envoi'>('suiteEnvoi') ?? ('ombre' as const), toursMax: 6, leveeMoteur: true, leveeRedaction: true, fusion: true } } : {}),
   };
+  // SUITE-AUTRE-OMBRE-1203 : lecture de la suite par l'IA (type, cause d'un `autre`, marque d'ombre posée par le passage d'ombre seul).
+  const lectureSuite = prendre<Omit<LectureSuite, 'source'>>('lectureSuite');
 
   const filsConcurrents = prendre<number>('filsConcurrents') ?? 0;
   const filElu = prendre<boolean>('filElu') ?? true;
@@ -330,6 +335,7 @@ export function construireEntree(sc: Scenario, ann: Annotation): Construit {
     historiqueEnvois: a2 !== undefined ? [{ modele: 'client-colisee-en-attente', ilYaJours: a2 }] : [],
     doublons: { autresFils: filsConcurrents, elu: filElu },
     corroboration: false,
+    ...(lectureSuite === undefined ? {} : { lectureSuite: { ...lectureSuite, source: 'ia' as const } }),
   };
 
   // --- Clés redondantes : vérifiées contre le diagnostic du routeur (jamais lues par lui) ---
@@ -427,10 +433,10 @@ export const ECARTS_CONNUS_BASE: { id: string; raison: string; section: string }
 export const ECARTS_CONNUS = ECARTS_CONNUS_BASE;
 const idsEcarts = new Set(ECARTS_CONNUS.map((x) => x.id));
 
-describe('routeur : 299 scénarios, chemin réel (fixtures -> entrée typée -> router)', () => {
+describe('routeur : 310 scénarios, chemin réel (fixtures -> entrée typée -> router)', () => {
   it('chaque scénario a une annotation A/B et inversement', () => {
-    assert.equal(scenarios.length, 299); // r293 à r299 : PIECE-JOINTE-OMBRE-1203 (image jointe : T11 et T15 calculés en ombre seule au diagnostic, flux 3 P3b, PDF, santé, non authentifié et réponse à l'e-mail A inchangés) ; r287 à r292 : REPRISE-APRES-DEMANDE-1203 (réponse à T9 relue sous la suite, en ombre ; gardes identité, santé, seconde T9, automate) ; r262 à r286 : SUIVI-SANS-LIEN-1202 (complément de la décision 49 : T184 à T187 ; r089, r101, r104, r105, r223, r247 et r260 modifiés) ; r258 à r261 : DECISION-49 (suivi de colis, tous transporteurs, sans fait de suivi lu) ; r251 modifié (décision 48, Mondial Relay) ; r255 à r257 : ARTICLE-MANQUANT-SANS-NUMERO-1202 (décision 47, article manquant sans n° : T183 ; r211 modifié : T9 devenu T183) ; r245 à r254 : COLIS-BLOQUE-RUPTURE-1202 (immobilité lue chez le transporteur, livré non reçu départagé par le suivi lu, rupture de stock lue) ; r241 à r244 : MODELES-MANQUANTS-1202 (décision 32, plainte de livraison avec montants, suivi d'abord ; T180 à T182, décisions 28 à 30) ; r224 à r231 : PRO-PARTENARIAT-1202 (décision 38 : professionnels, débutante, distribution, partenariat porteur) ; r223 : LIVRAISON-MONTANT-1201 (montants de la commande et de la livraison choisie, aucun paiement contesté) ; r211 à r222 : NUMERO-ABSENT-QUESTION-1201 (n° demandé pour une erreur de préparation ou un défaut) ; r207 à r210 : FACTURE-1201 (n° de TVA, T170) ; r204 à r206 : REMB-AUTO-1201 (annulez et remboursez) et FUSION-PASSAGES-1201 (garde du message entier), 2026-12-01 ; r188 et r189 : passages ;  r199 à r203 : SANTE-1201 (2026-12-01, santé par les fiches validées, route du jour inchangée) ; r185 et r186 : 2026-12-01 (signal colis sans contenu, T4) ; r187 à r189 : 2026-12-01 soir (menace levée, fusion, paire nommée par le classifieur) ; r190 à r198 : NEGO-1201 (2026-12-01, négociation commerciale)
-    assert.equal(annotations.length, 299);
+    assert.equal(scenarios.length, 310); // r300 à r310 : SUITE-AUTRE-OMBRE-1203 (suite « autre » de l'IA : trois causes levées en ombre seule, causes douteuses, même modèle, réel, envoi ouvert, attente des pièces, plafond) ; r293 à r299 : PIECE-JOINTE-OMBRE-1203 (image jointe : T11 et T15 calculés en ombre seule au diagnostic, flux 3 P3b, PDF, santé, non authentifié et réponse à l'e-mail A inchangés) ; r287 à r292 : REPRISE-APRES-DEMANDE-1203 (réponse à T9 relue sous la suite, en ombre ; gardes identité, santé, seconde T9, automate) ; r262 à r286 : SUIVI-SANS-LIEN-1202 (complément de la décision 49 : T184 à T187 ; r089, r101, r104, r105, r223, r247 et r260 modifiés) ; r258 à r261 : DECISION-49 (suivi de colis, tous transporteurs, sans fait de suivi lu) ; r251 modifié (décision 48, Mondial Relay) ; r255 à r257 : ARTICLE-MANQUANT-SANS-NUMERO-1202 (décision 47, article manquant sans n° : T183 ; r211 modifié : T9 devenu T183) ; r245 à r254 : COLIS-BLOQUE-RUPTURE-1202 (immobilité lue chez le transporteur, livré non reçu départagé par le suivi lu, rupture de stock lue) ; r241 à r244 : MODELES-MANQUANTS-1202 (décision 32, plainte de livraison avec montants, suivi d'abord ; T180 à T182, décisions 28 à 30) ; r224 à r231 : PRO-PARTENARIAT-1202 (décision 38 : professionnels, débutante, distribution, partenariat porteur) ; r223 : LIVRAISON-MONTANT-1201 (montants de la commande et de la livraison choisie, aucun paiement contesté) ; r211 à r222 : NUMERO-ABSENT-QUESTION-1201 (n° demandé pour une erreur de préparation ou un défaut) ; r207 à r210 : FACTURE-1201 (n° de TVA, T170) ; r204 à r206 : REMB-AUTO-1201 (annulez et remboursez) et FUSION-PASSAGES-1201 (garde du message entier), 2026-12-01 ; r188 et r189 : passages ;  r199 à r203 : SANTE-1201 (2026-12-01, santé par les fiches validées, route du jour inchangée) ; r185 et r186 : 2026-12-01 (signal colis sans contenu, T4) ; r187 à r189 : 2026-12-01 soir (menace levée, fusion, paire nommée par le classifieur) ; r190 à r198 : NEGO-1201 (2026-12-01, négociation commerciale)
+    assert.equal(annotations.length, 310);
     assert.deepEqual(scenarios.map((s) => s.id), annotations.map((a) => a.id));
   });
 

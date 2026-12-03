@@ -1,5 +1,5 @@
 {
- "genere": "routeur du 2026-11-17 avant la tranche 2 du lot 3 : arbre de travail, PAS le commit 8e46d0d ; il comprend le veto remboursement de T1, T10, T11, T12 (lot voisin non commité, tasks/todo.md), dont les six entrées « remboursement » ajoutées à la revue de la tranche 2 ; régénéré le 2026-11-24 (signalements : exception « menace » retirée de l'étape 1, diagnostic.signalement posé) ; r232 à r240 ajoutés le 2026-12-02 (SUIVI-COLIS-1202, suivi lu chez le transporteur), sorties d'avant inchangées ; r245 à r254 ajoutés le 2026-12-02 (COLIS-BLOQUE-RUPTURE-1202 : immobilité lue chez le transporteur, livré non reçu départagé par le suivi lu, rupture de stock lue), sorties d'avant inchangées ; r287 à r292 ajoutés le 2026-12-03 (REPRISE-APRES-DEMANDE-1203 : réponse à T9 relue sous la suite, en ombre), sorties d'avant inchangées ; r293 à r299 ajoutés le 2026-12-03 (PIECE-JOINTE-OMBRE-1203 : pièce jointe image, ombre seule au diagnostic), sorties d'avant inchangées",
+ "genere": "routeur du 2026-11-17 avant la tranche 2 du lot 3 : arbre de travail, PAS le commit 8e46d0d ; il comprend le veto remboursement de T1, T10, T11, T12 (lot voisin non commité, tasks/todo.md), dont les six entrées « remboursement » ajoutées à la revue de la tranche 2 ; régénéré le 2026-11-24 (signalements : exception « menace » retirée de l'étape 1, diagnostic.signalement posé) ; r232 à r240 ajoutés le 2026-12-02 (SUIVI-COLIS-1202, suivi lu chez le transporteur), sorties d'avant inchangées ; r245 à r254 ajoutés le 2026-12-02 (COLIS-BLOQUE-RUPTURE-1202 : immobilité lue chez le transporteur, livré non reçu départagé par le suivi lu, rupture de stock lue), sorties d'avant inchangées ; r287 à r292 ajoutés le 2026-12-03 (REPRISE-APRES-DEMANDE-1203 : réponse à T9 relue sous la suite, en ombre), sorties d'avant inchangées ; r293 à r299 ajoutés le 2026-12-03 (PIECE-JOINTE-OMBRE-1203 : pièce jointe image, ombre seule au diagnostic), sorties d'avant inchangées ; r300 à r310 ajoutés le 2026-12-03 (SUITE-AUTRE-OMBRE-1203 : suite « autre » de l'IA, cause tracée, trois causes levées en ombre seule), sorties d'avant inchangées",
  "scenarios": [
   {
    "id": "r001",
@@ -42280,6 +42280,1813 @@
       "motif": "etat_non_relu",
       "lu": false,
       "codeMessage": null
+     }
+    }
+   }
+  },
+  {
+   "id": "r300",
+   "entree": {
+    "contexte": {
+     "maintenant": "2026-11-10T11:00:00+01:00",
+     "mode": "a",
+     "passage": null,
+     "fermetureDeclaree": false,
+     "rangDansPassage": null,
+     "plafondParPassage": null,
+     "ticketF1": null,
+     "rebondNotreEnvoi": false,
+     "ticketF1Ouvert": false,
+     "suite": {
+      "envoi": "ombre",
+      "toursMax": 6,
+      "leveeMoteur": true,
+      "leveeRedaction": true,
+      "fusion": true
+     }
+    },
+    "canal": "reponse_dans_fil",
+    "categorie": null,
+    "objet": "",
+    "messages": [
+     {
+      "texte": "Bonjour, ma commande #20300 est-elle bien partie ? Bonne journée",
+      "recuLe": "2026-11-10T08:00:00.000Z"
+     }
+    ],
+    "texteMasque": "",
+    "piecesJointes": 0,
+    "imagesEnLigneKo": [],
+    "exclusion": null,
+    "expediteur": {
+     "adresseBrowX": false,
+     "authentifie": true,
+     "replyToDifferent": false,
+     "nomAffichage": null
+    },
+    "fil": {
+     "etat": "AUTO",
+     "messagesSortants": 1,
+     "modeleDejaEnvoye": "T21",
+     "messageOrigine": null,
+     "precisionVariante": null,
+     "numeroDossier": null,
+     "dossier": null,
+     "validationHumaine": false,
+     "messageHumainPosterieurAValidation": false,
+     "dossierDejaTicket": false,
+     "t6Envoye": false,
+     "reponduParBrouillon": false,
+     "envoiAmbigu": null
+    },
+    "A": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "20300",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "ma commande #20300 est-elle bien partie"
+     ]
+    },
+    "B": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "20300",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "ma commande #20300 est-elle bien partie"
+     ]
+    },
+    "commandes": {
+     "#20300": {
+      "numero": "#20300",
+      "etat": 30,
+      "etatsColis": [
+       30
+      ],
+      "carrierCode": "CPR_72A",
+      "colise": true,
+      "ageColisageMinJO": null,
+      "ageColisageMaxJO": 0.2,
+      "immobileJO": null,
+      "preuveTransporteur": null,
+      "creeeIlYaJours": null,
+      "expedieeIlYaJours": null,
+      "livreeIlYaJours": null,
+      "etatRelu": true,
+      "ecartParcelOrderLines": null,
+      "fulfillment": "UNFULFILLED",
+      "retourExistant": false,
+      "remboursement": false,
+      "annulee": false,
+      "articleRembourse": false,
+      "commandeIncomplete": false,
+      "articleRecuEgalLigneCommandee": false,
+      "lignes": null,
+      "casEnregistre": false,
+      "emailIdentique": true,
+      "codePostal": null,
+      "raisonSociale": null,
+      "prenom": null
+     }
+    },
+    "autresCommandes": [],
+    "numerosConnusBase": [],
+    "historiqueEnvois": [],
+    "doublons": {
+     "autresFils": 0,
+     "elu": true
+    },
+    "corroboration": false,
+    "lectureSuite": {
+     "type": "autre",
+     "cause": "ia_autre",
+     "leveeOmbre": true,
+     "source": "ia"
+    }
+   },
+   "sortie": {
+    "route": "flux_1_A2",
+    "routeAujourdhui": "exception",
+    "modele": "client-colisee-en-attente",
+    "codeMessage": "T1",
+    "actions": [],
+    "urgente": false,
+    "motif": "colisee_en_attente",
+    "regle": "§3.1 A2, T1",
+    "prenom": null,
+    "variante": null,
+    "envoiAuPlusTot": "2026-11-10T10:00:00.000Z",
+    "diagnostic": {
+     "etape": "table",
+     "sansClassifieur": false,
+     "numerosStricts": [
+      "20300"
+     ],
+     "numeroRetenu": "#20300",
+     "numeroFaible": false,
+     "familles": [
+      "demande"
+     ],
+     "signaux": [],
+     "identiteConfirmee": true,
+     "suite": {
+      "type": "autre",
+      "source": "ia",
+      "issue": "traitee",
+      "cause": "ia_autre",
+      "leveeOmbre": true
+     }
+    }
+   }
+  },
+  {
+   "id": "r301",
+   "entree": {
+    "contexte": {
+     "maintenant": "2026-11-10T11:00:00+01:00",
+     "mode": "a",
+     "passage": null,
+     "fermetureDeclaree": false,
+     "rangDansPassage": null,
+     "plafondParPassage": null,
+     "ticketF1": null,
+     "rebondNotreEnvoi": false,
+     "ticketF1Ouvert": false,
+     "suite": {
+      "envoi": "ombre",
+      "toursMax": 6,
+      "leveeMoteur": true,
+      "leveeRedaction": true,
+      "fusion": true
+     }
+    },
+    "canal": "reponse_dans_fil",
+    "categorie": null,
+    "objet": "",
+    "messages": [
+     {
+      "texte": "Bonjour, ma commande #20301 est-elle bien partie ? Bonne journée",
+      "recuLe": "2026-11-10T08:00:00.000Z"
+     }
+    ],
+    "texteMasque": "",
+    "piecesJointes": 0,
+    "imagesEnLigneKo": [],
+    "exclusion": null,
+    "expediteur": {
+     "adresseBrowX": false,
+     "authentifie": true,
+     "replyToDifferent": false,
+     "nomAffichage": null
+    },
+    "fil": {
+     "etat": "AUTO",
+     "messagesSortants": 1,
+     "modeleDejaEnvoye": "T21",
+     "messageOrigine": null,
+     "precisionVariante": null,
+     "numeroDossier": null,
+     "dossier": null,
+     "validationHumaine": false,
+     "messageHumainPosterieurAValidation": false,
+     "dossierDejaTicket": false,
+     "t6Envoye": false,
+     "reponduParBrouillon": false,
+     "envoiAmbigu": null
+    },
+    "A": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "20301",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "ma commande #20301 est-elle bien partie"
+     ]
+    },
+    "B": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "20301",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "ma commande #20301 est-elle bien partie"
+     ]
+    },
+    "commandes": {
+     "#20301": {
+      "numero": "#20301",
+      "etat": 30,
+      "etatsColis": [
+       30
+      ],
+      "carrierCode": "CPR_72A",
+      "colise": true,
+      "ageColisageMinJO": null,
+      "ageColisageMaxJO": 0.2,
+      "immobileJO": null,
+      "preuveTransporteur": null,
+      "creeeIlYaJours": null,
+      "expedieeIlYaJours": null,
+      "livreeIlYaJours": null,
+      "etatRelu": true,
+      "ecartParcelOrderLines": null,
+      "fulfillment": "UNFULFILLED",
+      "retourExistant": false,
+      "remboursement": false,
+      "annulee": false,
+      "articleRembourse": false,
+      "commandeIncomplete": false,
+      "articleRecuEgalLigneCommandee": false,
+      "lignes": null,
+      "casEnregistre": false,
+      "emailIdentique": true,
+      "codePostal": null,
+      "raisonSociale": null,
+      "prenom": null
+     }
+    },
+    "autresCommandes": [],
+    "numerosConnusBase": [],
+    "historiqueEnvois": [],
+    "doublons": {
+     "autresFils": 0,
+     "elu": true
+    },
+    "corroboration": false,
+    "lectureSuite": {
+     "type": "autre",
+     "cause": "relance_hors_lexique",
+     "leveeOmbre": true,
+     "source": "ia"
+    }
+   },
+   "sortie": {
+    "route": "flux_1_A2",
+    "routeAujourdhui": "exception",
+    "modele": "client-colisee-en-attente",
+    "codeMessage": "T1",
+    "actions": [],
+    "urgente": false,
+    "motif": "colisee_en_attente",
+    "regle": "§3.1 A2, T1",
+    "prenom": null,
+    "variante": null,
+    "envoiAuPlusTot": "2026-11-10T10:00:00.000Z",
+    "diagnostic": {
+     "etape": "table",
+     "sansClassifieur": false,
+     "numerosStricts": [
+      "20301"
+     ],
+     "numeroRetenu": "#20301",
+     "numeroFaible": false,
+     "familles": [
+      "demande"
+     ],
+     "signaux": [],
+     "identiteConfirmee": true,
+     "suite": {
+      "type": "autre",
+      "source": "ia",
+      "issue": "traitee",
+      "cause": "relance_hors_lexique",
+      "leveeOmbre": true
+     }
+    }
+   }
+  },
+  {
+   "id": "r302",
+   "entree": {
+    "contexte": {
+     "maintenant": "2026-11-10T11:00:00+01:00",
+     "mode": "a",
+     "passage": null,
+     "fermetureDeclaree": false,
+     "rangDansPassage": null,
+     "plafondParPassage": null,
+     "ticketF1": null,
+     "rebondNotreEnvoi": false,
+     "ticketF1Ouvert": false,
+     "suite": {
+      "envoi": "ombre",
+      "toursMax": 6,
+      "leveeMoteur": true,
+      "leveeRedaction": true,
+      "fusion": true
+     }
+    },
+    "canal": "reponse_dans_fil",
+    "categorie": null,
+    "objet": "",
+    "messages": [
+     {
+      "texte": "Bonjour, ma commande #20302 est-elle bien partie ? Bonne journée",
+      "recuLe": "2026-11-10T08:00:00.000Z"
+     }
+    ],
+    "texteMasque": "",
+    "piecesJointes": 0,
+    "imagesEnLigneKo": [],
+    "exclusion": null,
+    "expediteur": {
+     "adresseBrowX": false,
+     "authentifie": true,
+     "replyToDifferent": false,
+     "nomAffichage": null
+    },
+    "fil": {
+     "etat": "AUTO",
+     "messagesSortants": 1,
+     "modeleDejaEnvoye": "T21",
+     "messageOrigine": null,
+     "precisionVariante": null,
+     "numeroDossier": null,
+     "dossier": null,
+     "validationHumaine": false,
+     "messageHumainPosterieurAValidation": false,
+     "dossierDejaTicket": false,
+     "t6Envoye": false,
+     "reponduParBrouillon": false,
+     "envoiAmbigu": null
+    },
+    "A": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "20302",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "ma commande #20302 est-elle bien partie"
+     ]
+    },
+    "B": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "20302",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "ma commande #20302 est-elle bien partie"
+     ]
+    },
+    "commandes": {
+     "#20302": {
+      "numero": "#20302",
+      "etat": 30,
+      "etatsColis": [
+       30
+      ],
+      "carrierCode": "CPR_72A",
+      "colise": true,
+      "ageColisageMinJO": null,
+      "ageColisageMaxJO": 0.2,
+      "immobileJO": null,
+      "preuveTransporteur": null,
+      "creeeIlYaJours": null,
+      "expedieeIlYaJours": null,
+      "livreeIlYaJours": null,
+      "etatRelu": true,
+      "ecartParcelOrderLines": null,
+      "fulfillment": "UNFULFILLED",
+      "retourExistant": false,
+      "remboursement": false,
+      "annulee": false,
+      "articleRembourse": false,
+      "commandeIncomplete": false,
+      "articleRecuEgalLigneCommandee": false,
+      "lignes": null,
+      "casEnregistre": false,
+      "emailIdentique": true,
+      "codePostal": null,
+      "raisonSociale": null,
+      "prenom": null
+     }
+    },
+    "autresCommandes": [],
+    "numerosConnusBase": [],
+    "historiqueEnvois": [],
+    "doublons": {
+     "autresFils": 0,
+     "elu": true
+    },
+    "corroboration": false,
+    "lectureSuite": {
+     "type": "autre",
+     "cause": "reponse_sans_question",
+     "leveeOmbre": true,
+     "source": "ia"
+    }
+   },
+   "sortie": {
+    "route": "flux_1_A2",
+    "routeAujourdhui": "exception",
+    "modele": "client-colisee-en-attente",
+    "codeMessage": "T1",
+    "actions": [],
+    "urgente": false,
+    "motif": "colisee_en_attente",
+    "regle": "§3.1 A2, T1",
+    "prenom": null,
+    "variante": null,
+    "envoiAuPlusTot": "2026-11-10T10:00:00.000Z",
+    "diagnostic": {
+     "etape": "table",
+     "sansClassifieur": false,
+     "numerosStricts": [
+      "20302"
+     ],
+     "numeroRetenu": "#20302",
+     "numeroFaible": false,
+     "familles": [
+      "demande"
+     ],
+     "signaux": [],
+     "identiteConfirmee": true,
+     "suite": {
+      "type": "autre",
+      "source": "ia",
+      "issue": "traitee",
+      "cause": "reponse_sans_question",
+      "leveeOmbre": true
+     }
+    }
+   }
+  },
+  {
+   "id": "r303",
+   "entree": {
+    "contexte": {
+     "maintenant": "2026-11-10T11:00:00+01:00",
+     "mode": "a",
+     "passage": null,
+     "fermetureDeclaree": false,
+     "rangDansPassage": null,
+     "plafondParPassage": null,
+     "ticketF1": null,
+     "rebondNotreEnvoi": false,
+     "ticketF1Ouvert": false,
+     "suite": {
+      "envoi": "ombre",
+      "toursMax": 6,
+      "leveeMoteur": true,
+      "leveeRedaction": true,
+      "fusion": true
+     }
+    },
+    "canal": "reponse_dans_fil",
+    "categorie": null,
+    "objet": "",
+    "messages": [
+     {
+      "texte": "Bonjour, ma commande #20303 est-elle bien partie ? Bonne journée",
+      "recuLe": "2026-11-10T08:00:00.000Z"
+     }
+    ],
+    "texteMasque": "",
+    "piecesJointes": 0,
+    "imagesEnLigneKo": [],
+    "exclusion": null,
+    "expediteur": {
+     "adresseBrowX": false,
+     "authentifie": true,
+     "replyToDifferent": false,
+     "nomAffichage": null
+    },
+    "fil": {
+     "etat": "AUTO",
+     "messagesSortants": 1,
+     "modeleDejaEnvoye": "T21",
+     "messageOrigine": null,
+     "precisionVariante": null,
+     "numeroDossier": null,
+     "dossier": null,
+     "validationHumaine": false,
+     "messageHumainPosterieurAValidation": false,
+     "dossierDejaTicket": false,
+     "t6Envoye": false,
+     "reponduParBrouillon": false,
+     "envoiAmbigu": null
+    },
+    "A": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "20303",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "ma commande #20303 est-elle bien partie"
+     ]
+    },
+    "B": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "20303",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "ma commande #20303 est-elle bien partie"
+     ]
+    },
+    "commandes": {
+     "#20303": {
+      "numero": "#20303",
+      "etat": 30,
+      "etatsColis": [
+       30
+      ],
+      "carrierCode": "CPR_72A",
+      "colise": true,
+      "ageColisageMinJO": null,
+      "ageColisageMaxJO": 0.2,
+      "immobileJO": null,
+      "preuveTransporteur": null,
+      "creeeIlYaJours": null,
+      "expedieeIlYaJours": null,
+      "livreeIlYaJours": null,
+      "etatRelu": true,
+      "ecartParcelOrderLines": null,
+      "fulfillment": "UNFULFILLED",
+      "retourExistant": false,
+      "remboursement": false,
+      "annulee": false,
+      "articleRembourse": false,
+      "commandeIncomplete": false,
+      "articleRecuEgalLigneCommandee": false,
+      "lignes": null,
+      "casEnregistre": false,
+      "emailIdentique": true,
+      "codePostal": null,
+      "raisonSociale": null,
+      "prenom": null
+     }
+    },
+    "autresCommandes": [],
+    "numerosConnusBase": [],
+    "historiqueEnvois": [],
+    "doublons": {
+     "autresFils": 0,
+     "elu": true
+    },
+    "corroboration": false,
+    "lectureSuite": {
+     "type": "autre",
+     "cause": "consigne",
+     "leveeOmbre": true,
+     "source": "ia"
+    }
+   },
+   "sortie": {
+    "route": "exception",
+    "routeAujourdhui": "exception",
+    "modele": null,
+    "codeMessage": null,
+    "actions": [],
+    "urgente": false,
+    "motif": "reponse_apres_modele",
+    "regle": "§4 ligne réponse après un autre modèle",
+    "prenom": null,
+    "variante": null,
+    "envoiAuPlusTot": null,
+    "diagnostic": {
+     "etape": "reponse_apres_modele",
+     "sansClassifieur": true,
+     "numerosStricts": [],
+     "numeroRetenu": null,
+     "numeroFaible": false,
+     "familles": [
+      "demande"
+     ],
+     "signaux": [],
+     "identiteConfirmee": null,
+     "suite": {
+      "type": "autre",
+      "source": "ia",
+      "issue": "equipe",
+      "cause": "consigne"
+     }
+    }
+   }
+  },
+  {
+   "id": "r304",
+   "entree": {
+    "contexte": {
+     "maintenant": "2026-11-10T11:00:00+01:00",
+     "mode": "a",
+     "passage": null,
+     "fermetureDeclaree": false,
+     "rangDansPassage": null,
+     "plafondParPassage": null,
+     "ticketF1": null,
+     "rebondNotreEnvoi": false,
+     "ticketF1Ouvert": false,
+     "suite": {
+      "envoi": "ombre",
+      "toursMax": 6,
+      "leveeMoteur": true,
+      "leveeRedaction": true,
+      "fusion": true
+     }
+    },
+    "canal": "reponse_dans_fil",
+    "categorie": null,
+    "objet": "",
+    "messages": [
+     {
+      "texte": "Bonjour, ma commande #20304 est-elle bien partie ? Bonne journée",
+      "recuLe": "2026-11-10T08:00:00.000Z"
+     }
+    ],
+    "texteMasque": "",
+    "piecesJointes": 0,
+    "imagesEnLigneKo": [],
+    "exclusion": null,
+    "expediteur": {
+     "adresseBrowX": false,
+     "authentifie": true,
+     "replyToDifferent": false,
+     "nomAffichage": null
+    },
+    "fil": {
+     "etat": "AUTO",
+     "messagesSortants": 1,
+     "modeleDejaEnvoye": "T21",
+     "messageOrigine": null,
+     "precisionVariante": null,
+     "numeroDossier": null,
+     "dossier": null,
+     "validationHumaine": false,
+     "messageHumainPosterieurAValidation": false,
+     "dossierDejaTicket": false,
+     "t6Envoye": false,
+     "reponduParBrouillon": false,
+     "envoiAmbigu": null
+    },
+    "A": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "20304",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "ma commande #20304 est-elle bien partie"
+     ]
+    },
+    "B": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "20304",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "ma commande #20304 est-elle bien partie"
+     ]
+    },
+    "commandes": {
+     "#20304": {
+      "numero": "#20304",
+      "etat": 30,
+      "etatsColis": [
+       30
+      ],
+      "carrierCode": "CPR_72A",
+      "colise": true,
+      "ageColisageMinJO": null,
+      "ageColisageMaxJO": 0.2,
+      "immobileJO": null,
+      "preuveTransporteur": null,
+      "creeeIlYaJours": null,
+      "expedieeIlYaJours": null,
+      "livreeIlYaJours": null,
+      "etatRelu": true,
+      "ecartParcelOrderLines": null,
+      "fulfillment": "UNFULFILLED",
+      "retourExistant": false,
+      "remboursement": false,
+      "annulee": false,
+      "articleRembourse": false,
+      "commandeIncomplete": false,
+      "articleRecuEgalLigneCommandee": false,
+      "lignes": null,
+      "casEnregistre": false,
+      "emailIdentique": true,
+      "codePostal": null,
+      "raisonSociale": null,
+      "prenom": null
+     }
+    },
+    "autresCommandes": [],
+    "numerosConnusBase": [],
+    "historiqueEnvois": [],
+    "doublons": {
+     "autresFils": 0,
+     "elu": true
+    },
+    "corroboration": false,
+    "lectureSuite": {
+     "type": "autre",
+     "cause": "confiance",
+     "leveeOmbre": true,
+     "source": "ia"
+    }
+   },
+   "sortie": {
+    "route": "exception",
+    "routeAujourdhui": "exception",
+    "modele": null,
+    "codeMessage": null,
+    "actions": [],
+    "urgente": false,
+    "motif": "reponse_apres_modele",
+    "regle": "§4 ligne réponse après un autre modèle",
+    "prenom": null,
+    "variante": null,
+    "envoiAuPlusTot": null,
+    "diagnostic": {
+     "etape": "reponse_apres_modele",
+     "sansClassifieur": true,
+     "numerosStricts": [],
+     "numeroRetenu": null,
+     "numeroFaible": false,
+     "familles": [
+      "demande"
+     ],
+     "signaux": [],
+     "identiteConfirmee": null,
+     "suite": {
+      "type": "autre",
+      "source": "ia",
+      "issue": "equipe",
+      "cause": "confiance"
+     }
+    }
+   }
+  },
+  {
+   "id": "r305",
+   "entree": {
+    "contexte": {
+     "maintenant": "2026-11-10T11:00:00+01:00",
+     "mode": "a",
+     "passage": null,
+     "fermetureDeclaree": false,
+     "rangDansPassage": null,
+     "plafondParPassage": null,
+     "ticketF1": null,
+     "rebondNotreEnvoi": false,
+     "ticketF1Ouvert": false,
+     "suite": {
+      "envoi": "ombre",
+      "toursMax": 6,
+      "leveeMoteur": true,
+      "leveeRedaction": true,
+      "fusion": true
+     }
+    },
+    "canal": "reponse_dans_fil",
+    "categorie": null,
+    "objet": "",
+    "messages": [
+     {
+      "texte": "Bonjour, ma commande #20305 est-elle bien partie ? Bonne journée",
+      "recuLe": "2026-11-10T08:00:00.000Z"
+     }
+    ],
+    "texteMasque": "",
+    "piecesJointes": 0,
+    "imagesEnLigneKo": [],
+    "exclusion": null,
+    "expediteur": {
+     "adresseBrowX": false,
+     "authentifie": true,
+     "replyToDifferent": false,
+     "nomAffichage": null
+    },
+    "fil": {
+     "etat": "AUTO",
+     "messagesSortants": 1,
+     "modeleDejaEnvoye": "T21",
+     "messageOrigine": null,
+     "precisionVariante": null,
+     "numeroDossier": null,
+     "dossier": null,
+     "validationHumaine": false,
+     "messageHumainPosterieurAValidation": false,
+     "dossierDejaTicket": false,
+     "t6Envoye": false,
+     "reponduParBrouillon": false,
+     "envoiAmbigu": null
+    },
+    "A": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "20305",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "ma commande #20305 est-elle bien partie"
+     ]
+    },
+    "B": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "20305",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "ma commande #20305 est-elle bien partie"
+     ]
+    },
+    "commandes": {
+     "#20305": {
+      "numero": "#20305",
+      "etat": 30,
+      "etatsColis": [
+       30
+      ],
+      "carrierCode": "CPR_72A",
+      "colise": true,
+      "ageColisageMinJO": null,
+      "ageColisageMaxJO": 0.2,
+      "immobileJO": null,
+      "preuveTransporteur": null,
+      "creeeIlYaJours": null,
+      "expedieeIlYaJours": null,
+      "livreeIlYaJours": null,
+      "etatRelu": true,
+      "ecartParcelOrderLines": null,
+      "fulfillment": "UNFULFILLED",
+      "retourExistant": false,
+      "remboursement": false,
+      "annulee": false,
+      "articleRembourse": false,
+      "commandeIncomplete": false,
+      "articleRecuEgalLigneCommandee": false,
+      "lignes": null,
+      "casEnregistre": false,
+      "emailIdentique": true,
+      "codePostal": null,
+      "raisonSociale": null,
+      "prenom": null
+     }
+    },
+    "autresCommandes": [],
+    "numerosConnusBase": [],
+    "historiqueEnvois": [],
+    "doublons": {
+     "autresFils": 0,
+     "elu": true
+    },
+    "corroboration": false,
+    "lectureSuite": {
+     "type": "autre",
+     "cause": "ia_absente",
+     "leveeOmbre": true,
+     "source": "ia"
+    }
+   },
+   "sortie": {
+    "route": "exception",
+    "routeAujourdhui": "exception",
+    "modele": null,
+    "codeMessage": null,
+    "actions": [],
+    "urgente": false,
+    "motif": "reponse_apres_modele",
+    "regle": "§4 ligne réponse après un autre modèle",
+    "prenom": null,
+    "variante": null,
+    "envoiAuPlusTot": null,
+    "diagnostic": {
+     "etape": "reponse_apres_modele",
+     "sansClassifieur": true,
+     "numerosStricts": [],
+     "numeroRetenu": null,
+     "numeroFaible": false,
+     "familles": [
+      "demande"
+     ],
+     "signaux": [],
+     "identiteConfirmee": null,
+     "suite": {
+      "type": "autre",
+      "source": "ia",
+      "issue": "equipe",
+      "cause": "ia_absente"
+     }
+    }
+   }
+  },
+  {
+   "id": "r306",
+   "entree": {
+    "contexte": {
+     "maintenant": "2026-11-10T11:00:00+01:00",
+     "mode": "a",
+     "passage": null,
+     "fermetureDeclaree": false,
+     "rangDansPassage": null,
+     "plafondParPassage": null,
+     "ticketF1": null,
+     "rebondNotreEnvoi": false,
+     "ticketF1Ouvert": false,
+     "suite": {
+      "envoi": "ombre",
+      "toursMax": 6,
+      "leveeMoteur": true,
+      "leveeRedaction": true,
+      "fusion": true
+     }
+    },
+    "canal": "reponse_dans_fil",
+    "categorie": null,
+    "objet": "",
+    "messages": [
+     {
+      "texte": "Bonjour, ma commande #20306 est-elle bien partie ? Bonne journée",
+      "recuLe": "2026-11-10T08:00:00.000Z"
+     }
+    ],
+    "texteMasque": "",
+    "piecesJointes": 0,
+    "imagesEnLigneKo": [],
+    "exclusion": null,
+    "expediteur": {
+     "adresseBrowX": false,
+     "authentifie": true,
+     "replyToDifferent": false,
+     "nomAffichage": null
+    },
+    "fil": {
+     "etat": "AUTO",
+     "messagesSortants": 1,
+     "modeleDejaEnvoye": "T1",
+     "messageOrigine": null,
+     "precisionVariante": null,
+     "numeroDossier": null,
+     "dossier": null,
+     "validationHumaine": false,
+     "messageHumainPosterieurAValidation": false,
+     "dossierDejaTicket": false,
+     "t6Envoye": false,
+     "reponduParBrouillon": false,
+     "envoiAmbigu": null
+    },
+    "A": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "20306",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "ma commande #20306 est-elle bien partie"
+     ]
+    },
+    "B": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "20306",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "ma commande #20306 est-elle bien partie"
+     ]
+    },
+    "commandes": {
+     "#20306": {
+      "numero": "#20306",
+      "etat": 30,
+      "etatsColis": [
+       30
+      ],
+      "carrierCode": "CPR_72A",
+      "colise": true,
+      "ageColisageMinJO": null,
+      "ageColisageMaxJO": 0.2,
+      "immobileJO": null,
+      "preuveTransporteur": null,
+      "creeeIlYaJours": null,
+      "expedieeIlYaJours": null,
+      "livreeIlYaJours": null,
+      "etatRelu": true,
+      "ecartParcelOrderLines": null,
+      "fulfillment": "UNFULFILLED",
+      "retourExistant": false,
+      "remboursement": false,
+      "annulee": false,
+      "articleRembourse": false,
+      "commandeIncomplete": false,
+      "articleRecuEgalLigneCommandee": false,
+      "lignes": null,
+      "casEnregistre": false,
+      "emailIdentique": true,
+      "codePostal": null,
+      "raisonSociale": null,
+      "prenom": null
+     }
+    },
+    "autresCommandes": [],
+    "numerosConnusBase": [],
+    "historiqueEnvois": [],
+    "doublons": {
+     "autresFils": 0,
+     "elu": true
+    },
+    "corroboration": false,
+    "lectureSuite": {
+     "type": "autre",
+     "cause": "ia_autre",
+     "leveeOmbre": true,
+     "source": "ia"
+    }
+   },
+   "sortie": {
+    "route": "exception",
+    "routeAujourdhui": "exception",
+    "modele": null,
+    "codeMessage": null,
+    "actions": [],
+    "urgente": false,
+    "motif": "suite_meme_modele",
+    "regle": "suite, invariant 2",
+    "prenom": null,
+    "variante": null,
+    "envoiAuPlusTot": null,
+    "diagnostic": {
+     "etape": "table",
+     "sansClassifieur": false,
+     "numerosStricts": [
+      "20306"
+     ],
+     "numeroRetenu": "#20306",
+     "numeroFaible": false,
+     "familles": [
+      "demande"
+     ],
+     "signaux": [],
+     "identiteConfirmee": true,
+     "suite": {
+      "type": "autre",
+      "source": "ia",
+      "issue": "equipe",
+      "cause": "ia_autre",
+      "leveeOmbre": true
+     }
+    }
+   }
+  },
+  {
+   "id": "r307",
+   "entree": {
+    "contexte": {
+     "maintenant": "2026-11-10T11:00:00+01:00",
+     "mode": "a",
+     "passage": null,
+     "fermetureDeclaree": false,
+     "rangDansPassage": null,
+     "plafondParPassage": null,
+     "ticketF1": null,
+     "rebondNotreEnvoi": false,
+     "ticketF1Ouvert": false,
+     "suite": {
+      "envoi": "ombre",
+      "toursMax": 6,
+      "leveeMoteur": true,
+      "leveeRedaction": true,
+      "fusion": true
+     }
+    },
+    "canal": "reponse_dans_fil",
+    "categorie": null,
+    "objet": "",
+    "messages": [
+     {
+      "texte": "Bonjour, ma commande #20307 est-elle bien partie ? Bonne journée",
+      "recuLe": "2026-11-10T08:00:00.000Z"
+     }
+    ],
+    "texteMasque": "",
+    "piecesJointes": 0,
+    "imagesEnLigneKo": [],
+    "exclusion": null,
+    "expediteur": {
+     "adresseBrowX": false,
+     "authentifie": true,
+     "replyToDifferent": false,
+     "nomAffichage": null
+    },
+    "fil": {
+     "etat": "AUTO",
+     "messagesSortants": 1,
+     "modeleDejaEnvoye": "T21",
+     "messageOrigine": null,
+     "precisionVariante": null,
+     "numeroDossier": null,
+     "dossier": null,
+     "validationHumaine": false,
+     "messageHumainPosterieurAValidation": false,
+     "dossierDejaTicket": false,
+     "t6Envoye": false,
+     "reponduParBrouillon": false,
+     "envoiAmbigu": null
+    },
+    "A": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "20307",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "ma commande #20307 est-elle bien partie"
+     ]
+    },
+    "B": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "20307",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "ma commande #20307 est-elle bien partie"
+     ]
+    },
+    "commandes": {
+     "#20307": {
+      "numero": "#20307",
+      "etat": 30,
+      "etatsColis": [
+       30
+      ],
+      "carrierCode": "CPR_72A",
+      "colise": true,
+      "ageColisageMinJO": null,
+      "ageColisageMaxJO": 0.2,
+      "immobileJO": null,
+      "preuveTransporteur": null,
+      "creeeIlYaJours": null,
+      "expedieeIlYaJours": null,
+      "livreeIlYaJours": null,
+      "etatRelu": true,
+      "ecartParcelOrderLines": null,
+      "fulfillment": "UNFULFILLED",
+      "retourExistant": false,
+      "remboursement": false,
+      "annulee": false,
+      "articleRembourse": false,
+      "commandeIncomplete": false,
+      "articleRecuEgalLigneCommandee": false,
+      "lignes": null,
+      "casEnregistre": false,
+      "emailIdentique": true,
+      "codePostal": null,
+      "raisonSociale": null,
+      "prenom": null
+     }
+    },
+    "autresCommandes": [],
+    "numerosConnusBase": [],
+    "historiqueEnvois": [],
+    "doublons": {
+     "autresFils": 0,
+     "elu": true
+    },
+    "corroboration": false,
+    "lectureSuite": {
+     "type": "autre",
+     "cause": "ia_autre",
+     "source": "ia"
+    }
+   },
+   "sortie": {
+    "route": "exception",
+    "routeAujourdhui": "exception",
+    "modele": null,
+    "codeMessage": null,
+    "actions": [],
+    "urgente": false,
+    "motif": "reponse_apres_modele",
+    "regle": "§4 ligne réponse après un autre modèle",
+    "prenom": null,
+    "variante": null,
+    "envoiAuPlusTot": null,
+    "diagnostic": {
+     "etape": "reponse_apres_modele",
+     "sansClassifieur": true,
+     "numerosStricts": [],
+     "numeroRetenu": null,
+     "numeroFaible": false,
+     "familles": [
+      "demande"
+     ],
+     "signaux": [],
+     "identiteConfirmee": null,
+     "suite": {
+      "type": "autre",
+      "source": "ia",
+      "issue": "equipe",
+      "cause": "ia_autre"
+     }
+    }
+   }
+  },
+  {
+   "id": "r308",
+   "entree": {
+    "contexte": {
+     "maintenant": "2026-11-10T11:00:00+01:00",
+     "mode": "a",
+     "passage": null,
+     "fermetureDeclaree": false,
+     "rangDansPassage": null,
+     "plafondParPassage": null,
+     "ticketF1": null,
+     "rebondNotreEnvoi": false,
+     "ticketF1Ouvert": false,
+     "suite": {
+      "envoi": "envoi",
+      "toursMax": 6,
+      "leveeMoteur": true,
+      "leveeRedaction": true,
+      "fusion": true
+     }
+    },
+    "canal": "reponse_dans_fil",
+    "categorie": null,
+    "objet": "",
+    "messages": [
+     {
+      "texte": "Bonjour, ma commande #20308 est-elle bien partie ? Bonne journée",
+      "recuLe": "2026-11-10T08:00:00.000Z"
+     }
+    ],
+    "texteMasque": "",
+    "piecesJointes": 0,
+    "imagesEnLigneKo": [],
+    "exclusion": null,
+    "expediteur": {
+     "adresseBrowX": false,
+     "authentifie": true,
+     "replyToDifferent": false,
+     "nomAffichage": null
+    },
+    "fil": {
+     "etat": "AUTO",
+     "messagesSortants": 1,
+     "modeleDejaEnvoye": "T21",
+     "messageOrigine": null,
+     "precisionVariante": null,
+     "numeroDossier": null,
+     "dossier": null,
+     "validationHumaine": false,
+     "messageHumainPosterieurAValidation": false,
+     "dossierDejaTicket": false,
+     "t6Envoye": false,
+     "reponduParBrouillon": false,
+     "envoiAmbigu": null
+    },
+    "A": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "20308",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "ma commande #20308 est-elle bien partie"
+     ]
+    },
+    "B": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "20308",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "ma commande #20308 est-elle bien partie"
+     ]
+    },
+    "commandes": {
+     "#20308": {
+      "numero": "#20308",
+      "etat": 30,
+      "etatsColis": [
+       30
+      ],
+      "carrierCode": "CPR_72A",
+      "colise": true,
+      "ageColisageMinJO": null,
+      "ageColisageMaxJO": 0.2,
+      "immobileJO": null,
+      "preuveTransporteur": null,
+      "creeeIlYaJours": null,
+      "expedieeIlYaJours": null,
+      "livreeIlYaJours": null,
+      "etatRelu": true,
+      "ecartParcelOrderLines": null,
+      "fulfillment": "UNFULFILLED",
+      "retourExistant": false,
+      "remboursement": false,
+      "annulee": false,
+      "articleRembourse": false,
+      "commandeIncomplete": false,
+      "articleRecuEgalLigneCommandee": false,
+      "lignes": null,
+      "casEnregistre": false,
+      "emailIdentique": true,
+      "codePostal": null,
+      "raisonSociale": null,
+      "prenom": null
+     }
+    },
+    "autresCommandes": [],
+    "numerosConnusBase": [],
+    "historiqueEnvois": [],
+    "doublons": {
+     "autresFils": 0,
+     "elu": true
+    },
+    "corroboration": false,
+    "lectureSuite": {
+     "type": "autre",
+     "cause": "ia_autre",
+     "leveeOmbre": true,
+     "source": "ia"
+    }
+   },
+   "sortie": {
+    "route": "flux_1_A2",
+    "routeAujourdhui": "exception",
+    "modele": "client-colisee-en-attente",
+    "codeMessage": "T1",
+    "actions": [],
+    "urgente": false,
+    "motif": "colisee_en_attente",
+    "regle": "§3.1 A2, T1",
+    "prenom": null,
+    "variante": null,
+    "envoiAuPlusTot": "2026-11-10T10:00:00.000Z",
+    "diagnostic": {
+     "etape": "table",
+     "sansClassifieur": false,
+     "numerosStricts": [
+      "20308"
+     ],
+     "numeroRetenu": "#20308",
+     "numeroFaible": false,
+     "familles": [
+      "demande"
+     ],
+     "signaux": [],
+     "identiteConfirmee": true,
+     "suite": {
+      "type": "autre",
+      "source": "ia",
+      "issue": "traitee",
+      "cause": "ia_autre",
+      "leveeOmbre": true
+     }
+    }
+   }
+  },
+  {
+   "id": "r309",
+   "entree": {
+    "contexte": {
+     "maintenant": "2026-11-10T11:00:00+01:00",
+     "mode": "a",
+     "passage": null,
+     "fermetureDeclaree": false,
+     "rangDansPassage": null,
+     "plafondParPassage": null,
+     "ticketF1": null,
+     "rebondNotreEnvoi": false,
+     "ticketF1Ouvert": false,
+     "suite": {
+      "envoi": "ombre",
+      "toursMax": 6,
+      "leveeMoteur": true,
+      "leveeRedaction": true,
+      "fusion": true
+     }
+    },
+    "canal": "reponse_dans_fil",
+    "categorie": null,
+    "objet": "",
+    "messages": [
+     {
+      "texte": "Bonjour, ma commande #20309 est-elle bien partie ? Bonne journée",
+      "recuLe": "2026-11-10T08:00:00.000Z"
+     }
+    ],
+    "texteMasque": "",
+    "piecesJointes": 0,
+    "imagesEnLigneKo": [],
+    "exclusion": null,
+    "expediteur": {
+     "adresseBrowX": false,
+     "authentifie": true,
+     "replyToDifferent": false,
+     "nomAffichage": null
+    },
+    "fil": {
+     "etat": "JUSTIFICATIFS_DEMANDES",
+     "messagesSortants": 1,
+     "modeleDejaEnvoye": "T4",
+     "messageOrigine": null,
+     "precisionVariante": null,
+     "numeroDossier": "#20309",
+     "dossier": "flux_3",
+     "validationHumaine": false,
+     "messageHumainPosterieurAValidation": false,
+     "dossierDejaTicket": false,
+     "t6Envoye": false,
+     "reponduParBrouillon": false,
+     "envoiAmbigu": null
+    },
+    "A": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "20309",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "ma commande #20309 est-elle bien partie"
+     ]
+    },
+    "B": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "20309",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "ma commande #20309 est-elle bien partie"
+     ]
+    },
+    "commandes": {
+     "#20309": {
+      "numero": "#20309",
+      "etat": 90,
+      "etatsColis": [
+       90
+      ],
+      "carrierCode": "CPR_72A",
+      "colise": true,
+      "ageColisageMinJO": null,
+      "ageColisageMaxJO": 0.2,
+      "immobileJO": null,
+      "preuveTransporteur": null,
+      "creeeIlYaJours": null,
+      "expedieeIlYaJours": null,
+      "livreeIlYaJours": null,
+      "etatRelu": true,
+      "ecartParcelOrderLines": null,
+      "fulfillment": "FULFILLED",
+      "retourExistant": false,
+      "remboursement": false,
+      "annulee": false,
+      "articleRembourse": false,
+      "commandeIncomplete": false,
+      "articleRecuEgalLigneCommandee": false,
+      "lignes": null,
+      "casEnregistre": false,
+      "emailIdentique": true,
+      "codePostal": null,
+      "raisonSociale": null,
+      "prenom": null
+     }
+    },
+    "autresCommandes": [],
+    "numerosConnusBase": [],
+    "historiqueEnvois": [],
+    "doublons": {
+     "autresFils": 0,
+     "elu": true
+    },
+    "corroboration": false,
+    "lectureSuite": {
+     "type": "autre",
+     "cause": "ia_autre",
+     "leveeOmbre": true,
+     "source": "ia"
+    }
+   },
+   "sortie": {
+    "route": "exception",
+    "routeAujourdhui": "exception",
+    "modele": null,
+    "codeMessage": null,
+    "actions": [],
+    "urgente": false,
+    "motif": "reponse_attendue_sans_piece",
+    "regle": "R3, C11, §4 ligne réponse après un autre modèle",
+    "prenom": null,
+    "variante": null,
+    "envoiAuPlusTot": null,
+    "diagnostic": {
+     "etape": "r3_pieces",
+     "sansClassifieur": true,
+     "numerosStricts": [],
+     "numeroRetenu": null,
+     "numeroFaible": false,
+     "familles": [
+      "demande"
+     ],
+     "signaux": [],
+     "identiteConfirmee": null,
+     "suite": {
+      "type": "autre",
+      "source": "ia",
+      "issue": "equipe",
+      "cause": "ia_autre"
+     }
+    }
+   }
+  },
+  {
+   "id": "r310",
+   "entree": {
+    "contexte": {
+     "maintenant": "2026-11-10T11:00:00+01:00",
+     "mode": "a",
+     "passage": null,
+     "fermetureDeclaree": false,
+     "rangDansPassage": null,
+     "plafondParPassage": null,
+     "ticketF1": null,
+     "rebondNotreEnvoi": false,
+     "ticketF1Ouvert": false,
+     "suite": {
+      "envoi": "ombre",
+      "toursMax": 6,
+      "leveeMoteur": true,
+      "leveeRedaction": true,
+      "fusion": true
+     }
+    },
+    "canal": "reponse_dans_fil",
+    "categorie": null,
+    "objet": "",
+    "messages": [
+     {
+      "texte": "Bonjour, ma commande #20310 est-elle bien partie ? Bonne journée",
+      "recuLe": "2026-11-10T08:00:00.000Z"
+     }
+    ],
+    "texteMasque": "",
+    "piecesJointes": 0,
+    "imagesEnLigneKo": [],
+    "exclusion": null,
+    "expediteur": {
+     "adresseBrowX": false,
+     "authentifie": true,
+     "replyToDifferent": false,
+     "nomAffichage": null
+    },
+    "fil": {
+     "etat": "AUTO",
+     "messagesSortants": 6,
+     "modeleDejaEnvoye": "T21",
+     "messageOrigine": null,
+     "precisionVariante": null,
+     "numeroDossier": null,
+     "dossier": null,
+     "validationHumaine": false,
+     "messageHumainPosterieurAValidation": false,
+     "dossierDejaTicket": false,
+     "t6Envoye": false,
+     "reponduParBrouillon": false,
+     "envoiAmbigu": null
+    },
+    "A": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "20310",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "ma commande #20310 est-elle bien partie"
+     ]
+    },
+    "B": {
+     "intention": "suivi_colis",
+     "sousType": null,
+     "numero": "20310",
+     "langue": "fr",
+     "mixed": false,
+     "precisionRequise": null,
+     "instructionDetectee": false,
+     "signaux": [],
+     "articlesCites": [],
+     "passages": [
+      "ma commande #20310 est-elle bien partie"
+     ]
+    },
+    "commandes": {
+     "#20310": {
+      "numero": "#20310",
+      "etat": 30,
+      "etatsColis": [
+       30
+      ],
+      "carrierCode": "CPR_72A",
+      "colise": true,
+      "ageColisageMinJO": null,
+      "ageColisageMaxJO": 0.2,
+      "immobileJO": null,
+      "preuveTransporteur": null,
+      "creeeIlYaJours": null,
+      "expedieeIlYaJours": null,
+      "livreeIlYaJours": null,
+      "etatRelu": true,
+      "ecartParcelOrderLines": null,
+      "fulfillment": "UNFULFILLED",
+      "retourExistant": false,
+      "remboursement": false,
+      "annulee": false,
+      "articleRembourse": false,
+      "commandeIncomplete": false,
+      "articleRecuEgalLigneCommandee": false,
+      "lignes": null,
+      "casEnregistre": false,
+      "emailIdentique": true,
+      "codePostal": null,
+      "raisonSociale": null,
+      "prenom": null
+     }
+    },
+    "autresCommandes": [],
+    "numerosConnusBase": [],
+    "historiqueEnvois": [],
+    "doublons": {
+     "autresFils": 0,
+     "elu": true
+    },
+    "corroboration": false,
+    "lectureSuite": {
+     "type": "autre",
+     "cause": "relance_hors_lexique",
+     "leveeOmbre": true,
+     "source": "ia"
+    }
+   },
+   "sortie": {
+    "route": "exception",
+    "routeAujourdhui": "exception",
+    "modele": null,
+    "codeMessage": null,
+    "actions": [],
+    "urgente": false,
+    "motif": "reponse_apres_modele",
+    "regle": "§4 ligne réponse après un autre modèle",
+    "prenom": null,
+    "variante": null,
+    "envoiAuPlusTot": null,
+    "diagnostic": {
+     "etape": "reponse_apres_modele",
+     "sansClassifieur": true,
+     "numerosStricts": [],
+     "numeroRetenu": null,
+     "numeroFaible": false,
+     "familles": [
+      "demande"
+     ],
+     "signaux": [],
+     "identiteConfirmee": null,
+     "suite": {
+      "type": "autre",
+      "source": "ia",
+      "issue": "equipe",
+      "cause": "relance_hors_lexique"
      }
     }
    }

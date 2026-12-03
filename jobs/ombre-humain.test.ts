@@ -22,9 +22,11 @@ import { ficheApprise } from '../core/redaction.ts';
 import type { Apprentissage, LigneRedaction } from '../core/redaction.ts';
 import { CATALOGUE } from '../core/route/catalogue.ts';
 import type { FicheModele } from '../core/route/catalogue.ts';
-import type { Entree, SortieClassifieur } from '../core/route/types.ts';
+import type { Entree, Sortie, SortieClassifieur } from '../core/route/types.ts';
 import { estPieceOmbre } from '../core/route/pieces.ts';
 import { router } from '../core/route.ts';
+import { causeDeRegle, leveeDeRegle } from '../core/suite.ts';
+import type { SortieClassifieurSuite } from '../core/suite.ts';
 import type { FilGmail, MessageGmail } from '../connectors/gmail.ts';
 import type { ExpeditionFuturlog } from '../connectors/futurlog.ts';
 import type { CommandeShopify } from '../connectors/shopify.ts';
@@ -3057,5 +3059,109 @@ describe('ombre : photo ignorée, persistance au rejeu complet seulement', () =>
     const source = readFileSync(new URL('./ombre-humain.ts', import.meta.url), 'utf8');
     assert.match(source, /\.\.\.\(o\.etiquette === undefined \? \{\} : \{ rejeuComplet: true \}\)/);
     assert.equal(source.split('rejeuComplet: true').length - 1, 1, 'un seul point de pose');
+  });
+});
+
+// SUITE-AUTRE-OMBRE-1203 : la cause d'une suite `autre` lue par l'IA entre dans la ligne `simulations` sans migration, marquée dans la règle (core/suite.ts
+// regleSuiteAutre), au rang > 1 seulement ; une levée en ombre seule y porte sa route cible, route du jour l'exception. Chemin réel : router() sur les entrées de
+// référence r300 (levée, T1), r303 (cause douteuse) et r307 (réel, sans marque), stockageOmbre().enregistrer.
+describe('ombre : cause des suites `autre` dans la ligne simulations', () => {
+  const reference = JSON.parse(readFileSync(new URL('../fixtures/routage/sorties-reference.json', import.meta.url), 'utf8')) as { scenarios: { id: string; entree: Entree }[] };
+  async function ecrire(id: string, rang = 2, o: { sortie?: (s: Sortie) => Sortie; base?: boolean } = {}) {
+    const simulations: LigneSimulation[] = [];
+    const c = cible(`sa-${id}`);
+    const st = stockageOmbre(
+      { lireObservations: async () => [], ecrire: async () => true, ecrireSimulation: async (l) => { simulations.push(l); return true; } },
+      { cibles: [c], versionOmbre: 'v~x', source: 'chaine', reponses: new Map(), rang: { ...RANG_1, rang }, rangsDuFil: 2, ecrites: { n: 0, simulations: 0 },
+        ...(o.base === true ? { baseRepondue: new Set([c.filId]) } : {}) },
+    );
+    const entree = structuredClone(reference.scenarios.find((x) => x.id === id)!.entree);
+    const sortie = (o.sortie ?? ((x: Sortie) => x))(router(entree));
+    await st.enregistrer({ passageId: 1, filId: c.filId, messageGmail: c.messageGmail, versionRouteur: 'v', sortie, A: null, B: null, tokens: null, demandeurHache: null, numerosExtraits: [], entree } as never, null, {} as never);
+    return { sortie, ligne: simulations[0]! };
+  }
+  it('levée (r300) : route cible T1, route du jour l\'exception, suite autre traitée, règle marquée par la cause', async () => {
+    const { sortie, ligne } = await ecrire('r300');
+    assert.deepEqual([ligne.route, ligne.routeAujourdhui, ligne.codeMessage, ligne.motif], ['flux_1_A2', 'exception', 'T1', 'colisee_en_attente']);
+    assert.deepEqual([ligne.suiteType, ligne.suiteSource, ligne.suiteIssue], ['autre', 'ia', 'traitee']);
+    assert.equal(ligne.regle, `suite_autre_ia_autre levee_modele : ${sortie.regle}`);
+    assert.equal(leveeDeRegle(ligne.regle), 'modele');
+    assert.equal(causeDeRegle(ligne.regle), 'ia_autre');
+  });
+  it('cause douteuse (r303) et réel (r307) : l\'exception d\'avant, règle marquée par la cause ; au rang 1, jamais de marque', async () => {
+    for (const [id, cause] of [['r303', 'consigne'], ['r307', 'ia_autre']] as const) {
+      const { ligne } = await ecrire(id);
+      assert.deepEqual([ligne.route, ligne.motif, ligne.suiteIssue], ['exception', 'reponse_apres_modele', 'equipe'], id);
+      assert.equal(ligne.regle, `suite_autre_${cause} : §4 ligne réponse après un autre modèle`, id);
+      assert.equal(leveeDeRegle(ligne.regle), null, id);
+    }
+    const r1 = await ecrire('r303', 1);
+    assert.equal(r1.ligne.regle, '§4 ligne réponse après un autre modèle');
+    assert.equal(causeDeRegle(r1.ligne.regle), null);
+  });
+  it('issue d\'une levée dans la règle : modèle du routeur, aucune action, route sans modèle, recours, base, équipe (même modèle, r306)', async () => {
+    const suite = (s: Sortie, issue: 'traitee' | 'sans_action' | 'equipe'): Sortie => ({ ...s, diagnostic: { ...s.diagnostic, suite: { ...s.diagnostic.suite!, issue } } });
+    const cas: [string, Parameters<typeof ecrire>[2], string][] = [
+      ['r300', {}, 'modele'],
+      ['r300', { sortie: (s) => suite({ ...s, route: 'aucune_action', codeMessage: null }, 'sans_action') }, 'sans_action'],
+      ['r300', { sortie: (s) => ({ ...s, codeMessage: null }) }, 'sans_modele'],
+      ['r306', { sortie: (s) => ({ ...s, route: 'modele_brow_x', codeMessage: 'T21' }) }, 'recours'],
+      ['r306', { base: true }, 'base'],
+      ['r306', {}, 'equipe'],
+    ];
+    for (const [id, o, issue] of cas) {
+      const { ligne } = await ecrire(id, 2, o);
+      assert.equal(leveeDeRegle(ligne.regle), issue, `${id} ${issue}`);
+      assert.equal(causeDeRegle(ligne.regle), 'ia_autre', `${id} ${issue}`);
+    }
+  });
+  it('suite sans cause (lecture d\'avant le lot) : règle inchangée', async () => {
+    const { ligne } = await ecrire('r292');
+    assert.equal(causeDeRegle(ligne.regle), null);
+  });
+});
+
+// SUITE-AUTRE-OMBRE-1203, bout en bout : vrai executerOmbre (qui pose ParametresPassage.suiteAutreOmbre) et vrai executerPassage en rejeu, rang 2 après T21
+// simulé. Le classifieur de suite rend `autre` (sortie valide) : la levée joue, A et B sont lus, la ligne porte la marque de la cause et la route du jour l'exception.
+describe('ombre : levée des suites `autre`, bout en bout', () => {
+  const AUTH = { 'authentication-results': 'mx.google.com; dmarc=pass (p=NONE) header.from=exemple.test' };
+  const cliente = (id: string, date: string, texte: string): MessageGmail => ({ ...msg({ id, date, texte, objet: 'Question' }), entetes: { 'message-id': `<${id}@exemple.test>`, ...AUTH } });
+  const sav = (id: string, date: string, texte: string): MessageGmail => msg({ id, de: BOITE, date, texte, objet: 'Re: Question' });
+  async function jouer(suite: Partial<SortieClassifieurSuite>) {
+    const fil: FilGmail = { id: 'sa', messages: [
+      cliente('sa-c1', '2026-11-09T07:00:00Z', 'Bonjour, avez-vous une boutique physique en France ? Merci'),
+      sav('sa-e1', '2026-11-09T08:00:00Z', 'Bonjour, nous vendons en ligne seulement.'),
+      cliente('sa-c2', '2026-11-10T07:00:00Z', 'Bonjour, ma commande #15400 est-elle bien partie ? Bonne journée'),
+      sav('sa-e2', '2026-11-10T08:00:00Z', 'Bonjour, oui, elle est partie hier.'),
+    ] };
+    const etat: EtatSimule = { modeleDejaEnvoye: 'T21', messagesSortants: 1, envois: [{ code: 'T21', le: '2026-11-09T08:00:00.000Z' }], ticketF1: null };
+    const f = faux([cible('sa')], { sa: fil }, { rangsFaits: [1], etats: [[1, etat]] });
+    // Étape suite à ses défauts lus en base vide (suite_active absent = active, `suite_envoi` en ombre).
+    f.deps.reglages = async () => ({ ...FERMES, suite: { envoi: 'ombre', toursMax: 6, leveeMoteur: true, leveeRedaction: true, fusion: true } });
+    const appels: string[] = [];
+    f.src.sources.classifierA = async () => { appels.push('A'); return ok({ ...nonRecu, intention: 'suivi_colis', numero: '15400', passages: ['ma commande #15400 est-elle bien partie'] }); };
+    f.src.sources.classifierB = f.src.sources.classifierA;
+    f.src.sources.classifierSuite = async () => { appels.push('suite'); return { ok: true as const, modele: 'faux', usage, sortie: { type: 'autre' as const, repond_a_la_question: false, citations: ['est-elle bien partie'], confiance: 'haute' as const, consigne_detectee: false, ...suite } }; };
+    const r = await executerOmbre(f.deps, CHAINE);
+    assert.equal(r.issue, 'fait', JSON.stringify(r.comptes));
+    assert.deepEqual(f.simulations.map((x) => x.rang), [2], JSON.stringify({ appels, comptes: r.comptes, s: f.simulations.map((x) => [x.rang, x.route, x.motif, x.etape]) }));
+    return { ligne: f.simulations[0]!, appels, comptes: r.comptes };
+  }
+  it('cause sûre (ia_autre) : levée, A et B lus, route du jour l\'exception, règle marquée, comptée', async () => {
+    const { ligne, appels, comptes } = await jouer({});
+    assert.deepEqual(appels.filter((a) => a === 'suite').length, 1);
+    assert.ok(appels.includes('A'), appels.join(' '));
+    // Route cible calculée : #15400 du décor faux() est un colis immobile, réclamation à ouvrir (flux 1 C, T2), comme une vraie nouvelle demande sur le même fil.
+    assert.deepEqual([ligne.route, ligne.codeMessage, ligne.motif, ligne.routeAujourdhui, ligne.suiteIssue], ['flux_1_C', 'T2', 'colis_immobile_reclamation', 'exception', 'traitee']);
+    const temoin = await jouer({ type: 'nouvelle_demande' });
+    assert.deepEqual([temoin.ligne.route, temoin.ligne.codeMessage, temoin.ligne.motif, temoin.ligne.suiteType], ['flux_1_C', 'T2', 'colis_immobile_reclamation', 'nouvelle_demande'], 'témoin : nouvelle demande');
+    assert.deepEqual([ligne.suiteType, ligne.suiteSource, causeDeRegle(ligne.regle), leveeDeRegle(ligne.regle)], ['autre', 'ia', 'ia_autre', 'modele']);
+    assert.equal(comptes.suite_autre_ia_autre, 1);
+  });
+  it('cause douteuse (citation absente) : l\'équipe comme avant, sans A ni B, règle marquée', async () => {
+    const { ligne, appels, comptes } = await jouer({ citations: ['remboursez-moi tout'] });
+    assert.deepEqual([ligne.route, ligne.motif, ligne.suiteIssue, causeDeRegle(ligne.regle)], ['exception', 'reponse_apres_modele', 'equipe', 'citations']);
+    assert.ok(!appels.includes('A'), appels.join(' '));
+    assert.equal(comptes.suite_autre_citations, 1);
   });
 });

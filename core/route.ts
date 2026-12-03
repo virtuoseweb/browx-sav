@@ -45,7 +45,7 @@ import { contexteDesPieces, decisionPieceIgnoree, estCodeOuvrablePiece, issueDes
 import { compterMots, jetons, motif, plier, contient, positions } from './route/texte.ts';
 import { couperFlux, FLUX_DU_CODE, fluxDeDecision } from './flux.ts';
 import { CONVERSATION_INITIALE, lireReponse } from './conversation.ts';
-import { decisionRelance, memeModele, plafondAtteint, typeParRegle } from './suite.ts';
+import { causeLevee, decisionRelance, memeModele, plafondAtteint, typeParRegle } from './suite.ts';
 import type { IssueSuite, SourceSuite, TypeSuite } from './suite.ts';
 import { argentConditionnelSeul, consigneLue, paiementConteste } from './exclusions-dures.ts';
 import { CODES_NEGOCIATION_REPONDUS, CODES_TABLE_LEVEE, INTENTIONS, LEVEE_ARGENT_CONDITIONNEL, LEVEE_SIGNAL_TRANSPORTEUR, MESSAGES_ATTENTE, MODELES, MODELES_OMBRE_SEULE, brouillonFerme, NATURE_APRES_T9, PAYS_UE, SIGNAUX, SOUS_TYPES_LUS } from './route/types.ts';
@@ -500,7 +500,19 @@ function partiesDeLUnite(e: Entree, objetSansPrefixe: string, objetNotification:
 // Étape suite (lot suites, core/suite.ts) : la suite d'une conversation où le service a déjà écrit (un envoi du fil, ou un modèle déjà envoyé), réglages posés.
 export const estSuite = (e: Entree): boolean => e.contexte.suite !== undefined && (e.fil.messagesSortants >= 1 || e.fil.modeleDejaEnvoye !== null);
 // Une suite typée `nouvelle_demande` par le classifieur de suite (jamais par règle : aucune règle ne la rend) : routage ordinaire sur la suite seule.
-const nouvelleDemandeDeSuite = (e: Entree): boolean => estSuite(e) && e.lectureSuite?.type === 'nouvelle_demande';
+// SUITE-AUTRE-OMBRE-1203 (lecture de l'assistant, à confirmer par Simon, ombre seule) : une suite `autre` lue par l'IA pour une cause sûre (CAUSES_AUTRE_LEVEES),
+// marquée par le passage d'ombre seul (LectureSuite.leveeOmbre), à l'étape `reponse_apres_modele` seulement (fil AUTO, modèle déjà envoyé, sans réclamation
+// ouverte), sans pièce, sous le plafond de tours (au plafond : aucune levée, la sortie du réel, aucun appel de A ni de B) : routée comme une nouvelle demande,
+// route du jour l'exception. Jamais aux étapes r3_* ni sur la reprise d'une réclamation. Cause `relance_hors_lexique` : la table état du dossier
+// (decisionRelance) s'applique comme à une relance.
+const reclamationOuverteDe = (e: Entree): boolean =>
+  e.fil.modeleDejaEnvoye !== null && MODELES_RECLAMATION.includes(e.fil.modeleDejaEnvoye) && Object.keys(e.contexte.reclamations ?? {}).length > 0;
+const leveeSuiteAutre = (e: Entree): boolean =>
+  estSuite(e) && e.lectureSuite?.type === 'autre' && e.lectureSuite.source === 'ia' && e.lectureSuite.leveeOmbre === true && causeLevee(e.lectureSuite.cause)
+  && e.fil.etat === 'AUTO' && e.fil.modeleDejaEnvoye !== null && !reclamationOuverteDe(e)
+  && e.piecesJointes === 0 && !e.imagesEnLigneKo.some((ko) => ko > PIECE_MIN_KO)
+  && !plafondAtteint(e.fil.messagesSortants, e.contexte.suite!.toursMax);
+const nouvelleDemandeDeSuite = (e: Entree): boolean => estSuite(e) && (e.lectureSuite?.type === 'nouvelle_demande' || leveeSuiteAutre(e));
 
 // Sous-raison d'une preuve invalide, pour le seul compteur du passage (jamais de texte client) : code fermé.
 function sousRaisonPreuve(c: SortieClassifieur, parties: string[]): string | null {
@@ -741,7 +753,9 @@ function routerSansInterrupteur(e: Entree): Sortie {
     : typeParRegle(lireReponse(CONVERSATION_INITIALE, { texte: texteSuite, pieces: 0 }), texteSuite);
   const lectureSuite: { type: TypeSuite; source: SourceSuite } | null = !enSuite ? null
     : typeRegle !== null ? { type: typeRegle, source: 'regle' } : e.lectureSuite ?? null;
-  const typeSuite: TypeSuite | null = lectureSuite?.type ?? null;
+  // SUITE-AUTRE-OMBRE-1203 : levée en ombre seule (leveeSuiteAutre) : le type lu reste `autre` (diagnostic, mesure), le routage le lit comme une nouvelle demande.
+  const leveeAutre = typeRegle === null && lectureSuite?.source === 'ia' && leveeSuiteAutre(e);
+  const typeSuite: TypeSuite | null = leveeAutre ? 'nouvelle_demande' : lectureSuite?.type ?? null;
   let parSuite = false;
   // Directive de Simon (2026-11-23) : l'exclusion « rang 2 et plus » du moteur est levée pour une suite typée `nouvelle_demande` ou `relance`, sous le
   // réglage `suite_levee_moteur`. Les autres gardes du moteur (levées listées, urgence, réclamation, lecture de la base) restent.
@@ -766,6 +780,7 @@ function routerSansInterrupteur(e: Entree): Sortie {
   let langueOmbre = false;
   // MODELES-MANQUANTS-1202 : règle nouvelle en ombre seule sur tout le chemin (points 5 et 8) : fin() garde la route simulée, la route du jour est l'exception.
   let cheminEnOmbre = false;
+  let leveeAutreJouee = false; // SUITE-AUTRE-OMBRE-1203 : posé à l'étape reponse_apres_modele seule, relu par fin()
   let nonRetireEstLaDemande = false; // MODELES-MANQUANTS-1202 (point 2) : posé à la garde des signaux, relu à la branche de T181
   // SUIVI-COLIS-1202, suite : divergence livré non reçu départagée par la livraison lue chez le transporteur (posé au départage, relu par le flux 4).
   let livreNonRecuParSuivi = false;
@@ -903,10 +918,12 @@ function routerSansInterrupteur(e: Entree): Sortie {
       if (S.envoi !== 'envoi') p = { ...p, routeAujourdhui: 'exception' };
     }
     // Point 8 (MODELES-MANQUANTS-1202) : langue tranchée par A et B, détecteur incertain : toute sortie qui répond reste en ombre seule.
-    if (cheminEnOmbre && p.route !== 'exception' && p.route !== 'aucune_action') p = { ...p, routeAujourdhui: 'exception' };
+    // SUITE-AUTRE-OMBRE-1203 : sur une levée, toute sortie autre qu'une exception (aucune action comprise) garde la route du jour à l'exception.
+    if (cheminEnOmbre && p.route !== 'exception' && (p.route !== 'aucune_action' || leveeAutreJouee)) p = { ...p, routeAujourdhui: 'exception' };
     if (lectureSuite !== null) {
       const issue: IssueSuite = p.route === 'exception' ? 'equipe' : p.route === 'aucune_action' ? 'sans_action' : 'traitee';
-      diag.suite = { type: lectureSuite.type, source: lectureSuite.source, issue };
+      const cause = lectureSuite.source === 'ia' && lectureSuite.type === 'autre' ? e.lectureSuite?.cause : undefined;
+      diag.suite = { type: lectureSuite.type, source: lectureSuite.source, issue, ...(cause === undefined ? {} : { cause }), ...(leveeAutreJouee ? { leveeOmbre: true as const } : {}) };
     }
     // Moteur partout : une levée en attente rend toujours l'exception d'origine, avec le diagnostic du point de levée. La reprise n'est posée que si la
     // chaîne a abouti à un modèle de CODES_TABLE_LEVEE, sans action ni variante ; toute autre sortie (exception, T9, clôture, refus d'envoi) : rien.
@@ -1364,8 +1381,9 @@ function routerSansInterrupteur(e: Entree): Sortie {
       if (typeSuite === null) return exception('suite_a_classer', 'suite, lecture de la suite');
       if (typeSuite === 'remerciement') { parSuite = true; return aucuneAction('suite_remerciement', 'suite, remerciement'); }
       if (typeSuite === 'autre') return exception('reponse_apres_modele', '§4 ligne réponse après un autre modèle');
+      if (leveeAutre) { leveeAutreJouee = true; cheminEnOmbre = true; } // SUITE-AUTRE-OMBRE-1203 : ombre seule, route du jour l'exception
       {
-        if (typeSuite === 'relance') {
+        if (typeSuite === 'relance' || (leveeAutre && e.lectureSuite?.cause === 'relance_hors_lexique')) {
           const r = decisionRelance({ reclamation: null, rembourse: Object.values(e.commandes).some((c) => c.remboursement) });
           if ('equipe' in r) return exception('suite_relance_rembourse', 'suite, relance (table état du dossier)');
         }

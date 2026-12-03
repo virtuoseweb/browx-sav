@@ -223,7 +223,8 @@ export function construireEntree(sc: Scenario, A: SortieClassifieur | null, B: S
     rebondNotreEnvoi: prendre<boolean>('rebondDeNotreEnvoi') ?? false,
     ticketF1Ouvert: prendre<boolean>('ticketOuvert') ?? false,
     // Étape suite à ses défauts (fusion de deux demandes, point 21 du 2026-12-01) : même décor que core/route.test.ts.
-    ...(prendre<boolean>('suiteFusion') === true ? { suite: { envoi: 'ombre' as const, toursMax: 6, leveeMoteur: true, leveeRedaction: true, fusion: true } } : {}),
+    ...(prendre<boolean>('suiteFusion') === true
+      ? { suite: { envoi: prendre<'envoi'>('suiteEnvoi') ?? ('ombre' as const), toursMax: 6, leveeMoteur: true, leveeRedaction: true, fusion: true } } : {}),
     ...(stockProduit === undefined ? {} : { stockProduit }),
   };
 
@@ -232,6 +233,8 @@ export function construireEntree(sc: Scenario, A: SortieClassifieur | null, B: S
   const a2 = prendre<number>('a2EnvoyeIlYaJours');
   const reponseAutomatique = prendre<boolean>('reponseAutomatique') ?? false;
 
+  // SUITE-AUTRE-OMBRE-1203 : lecture de la suite par l'IA, même décor que core/route.test.ts.
+  const lectureSuite = prendre<Omit<NonNullable<Entree['lectureSuite']>, 'source'>>('lectureSuite');
   const entree: Entree = {
     contexte,
     canal: sc.canal,
@@ -272,6 +275,7 @@ export function construireEntree(sc: Scenario, A: SortieClassifieur | null, B: S
     historiqueEnvois: a2 !== undefined ? [{ modele: 'client-colisee-en-attente', ilYaJours: a2 }] : [],
     doublons: { autresFils: filsConcurrents, elu: filElu },
     corroboration: false,
+    ...(lectureSuite === undefined ? {} : { lectureSuite: { ...lectureSuite, source: 'ia' as const } }),
   };
 
   // Clés redondantes du décor : consommées sans effet (leurs vérifications restent dans core/route.test.ts).

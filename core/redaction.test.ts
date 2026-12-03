@@ -2,6 +2,7 @@
 // (core/banc-reprise.ts), deciderMoteur() réel pour l'étape, puis exclusionRedaction(), rediger() sur un client doublé (aucun appel réseau),
 // deciderNaissance() et admissibles() avec la fiche apprise. Données synthétiques seulement.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import Anthropic from '@anthropic-ai/sdk';
 import { describe, it } from 'node:test';
 import { entreeReprise } from './banc-reprise.ts';
@@ -75,6 +76,31 @@ describe('exclusions fermées, avant tout appel', () => {
     assert.equal(exclusionRedaction({ ...re([]), texte: FORMATION, levees: l }), null);
     assert.deepEqual(l, ['rang_sans_envoi']);
     assert.equal(exclusionRedaction({ ...re([{ modele: 'T21', ilYaJours: 2 }]), texte: FORMATION, levees: [] }), 'rang');
+  });
+  it('SUITE-AUTRE-OMBRE-1203 : une suite `autre` levée en ombre (diagnostic.suite.leveeOmbre) garde l\'exclusion `rang`, même sous suite_levee_redaction (garde-fou « rang 2 et plus », levé pour nouvelle_demande et relance seules)', () => {
+    const avec = (suite: NonNullable<Sortie['diagnostic']['suite']>, leveeRedaction: boolean) => {
+      const { entree, sortie } = reprise(FORMATION, { entree: (e) => { e.contexte.suite = { envoi: 'ombre', toursMax: 6, leveeMoteur: true, leveeRedaction, fusion: true }; } });
+      entree.fil.messagesSortants = 1; // un envoi du service dans le fil, posé après le routage de la reprise
+      return exclusionRedaction({ entree, sortie: { ...sortie, diagnostic: { ...sortie.diagnostic, suite } } as Sortie, texte: FORMATION, levees: [] });
+    };
+    const LEVEE = { type: 'autre' as const, source: 'ia' as const, issue: 'traitee' as const, cause: 'ia_autre' as const, leveeOmbre: true as const };
+    assert.equal(avec({ type: 'nouvelle_demande', source: 'ia', issue: 'equipe' }, true), null, 'témoin : nouvelle demande levée');
+    assert.equal(avec(LEVEE, true), 'rang');
+    assert.equal(avec(LEVEE, false), 'rang');
+    for (const cause of ['relance_hors_lexique', 'reponse_sans_question'] as const) assert.equal(avec({ ...LEVEE, cause }, true), 'rang', cause);
+  });
+  it('SUITE-AUTRE-OMBRE-1203 : r300 levé et r310 (au plafond, non levé), A = B autre_sav, facture ou hors_perimetre : la voie C reste fermée (`etape` à la sortie du routeur, aucune reprise)', () => {
+    const ref: { scenarios: { id: string; entree: Entree }[] } = JSON.parse(readFileSync(new URL('../fixtures/routage/sorties-reference.json', import.meta.url), 'utf8'));
+    for (const id of ['r300', 'r310']) for (const intention of ['autre_sav', 'facture', 'hors_perimetre'] as const) {
+      const e0 = ref.scenarios.find((c) => c.id === id)!.entree;
+      const A = { ...e0.A!, intention };
+      const entree = { ...e0, A, B: { ...A } };
+      const sortie = router(entree);
+      // r310 (6 envois, plafond 6) : aucune levée au plafond, la sortie du réel (reponse_apres_modele) ; r300 : levée.
+      assert.equal(sortie.diagnostic.suite?.leveeOmbre, id === 'r300' ? true : undefined, `${id} ${intention} : témoin`);
+      assert.equal(sortie.diagnostic.reprise, undefined, `${id} ${intention}`);
+      assert.equal(exclusionRedaction({ entree, sortie, texte: e0.messages.at(-1)?.texte ?? '', levees: [] }), 'etape', `${id} ${intention}`);
+    }
   });
   it('chaque exclusion refuse, avec son code', () => {
     const cas: [string, OptionsReprise, string?, string?, string?][] = [

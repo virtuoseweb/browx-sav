@@ -395,3 +395,58 @@ describe('menace : la demande de fond est traitée, quatre cas restent à l\'éq
     assert.deepEqual([s.route, s.routeAujourdhui], ['exception', 'exception']);
   });
 });
+
+// SUITE-AUTRE-OMBRE-1203 (lecture de l'assistant, à confirmer par Simon, ombre seule) : une suite `autre` lue par l'IA pour une cause sûre, marquée par le passage
+// d'ombre (LectureSuite.leveeOmbre), suit le routage d'une nouvelle demande à l'étape reponse_apres_modele ; route du jour toujours l'exception, même `suite_envoi`
+// ouvert. Sans la marque (réel) ou pour une cause douteuse : la sortie d'avant. Jamais sur la reprise d'une réclamation ouverte ni avec une pièce.
+describe('SUITE-AUTRE-OMBRE-1203 : levée en ombre seule des suites `autre` sûres', () => {
+  const lev = (cause: NonNullable<LectureSuite['cause']>, leveeOmbre = true): LectureSuite => ({ type: 'autre', source: 'ia', cause, ...(leveeOmbre ? { leveeOmbre: true as const } : {}) });
+  const BASE = { texte: N, ab: abN, cmd: IMMOBILE, stocke: { modeleDejaEnvoye: 'T10' } } as const;
+  it('trois causes levées : la route, le modèle et le motif d\'une nouvelle demande, route du jour l\'exception, cause au diagnostic', () => {
+    const nouvelle = decider({ ...BASE, lecture: NOUVELLE });
+    for (const cause of ['ia_autre', 'relance_hors_lexique', 'reponse_sans_question'] as const) {
+      const s = decider({ ...BASE, lecture: lev(cause) });
+      assert.deepEqual([s.route, s.codeMessage, s.motif, s.regle], [nouvelle.route, nouvelle.codeMessage, nouvelle.motif, nouvelle.regle], cause);
+      assert.equal(cle(s), 'flux_1_C>exception/T2/colis_immobile_reclamation', cause);
+      assert.deepEqual(s.diagnostic.suite, { type: 'autre', source: 'ia', issue: 'traitee', cause, leveeOmbre: true }, cause);
+    }
+  });
+  it('`suite_envoi` ouvert : la nouvelle demande part, la levée reste en ombre seule (route du jour l\'exception)', () => {
+    const envoi = { ...SUITE, envoi: 'envoi' as const };
+    assert.equal(cle(decider({ ...BASE, lecture: NOUVELLE, suite: envoi })), 'flux_1_C>flux_1_C/T2/colis_immobile_reclamation');
+    assert.equal(cle(decider({ ...BASE, lecture: lev('ia_autre'), suite: envoi })), 'flux_1_C>exception/T2/colis_immobile_reclamation');
+  });
+  it('réel (sans marque) ou cause douteuse marquée : l\'équipe, reponse_apres_modele, cause au diagnostic seulement', () => {
+    for (const [cause, marque] of [['ia_autre', false], ['relance_hors_lexique', false], ['consigne', true], ['confiance', true], ['citations', true], ['type_inconnu', true], ['ia_absente', true]] as const) {
+      const s = decider({ ...BASE, lecture: lev(cause, marque) });
+      assert.equal(cle(s), 'exception>exception/-/reponse_apres_modele', cause);
+      assert.deepEqual(s.diagnostic.suite, { type: 'autre', source: 'ia', issue: 'equipe', cause }, cause);
+    }
+  });
+  it('même modèle refusé après la levée (T2 déjà envoyé) ; au plafond de tours, aucune levée : la sortie du réel', () => {
+    assert.equal(cle(decider({ ...BASE, lecture: lev('ia_autre'), stocke: { modeleDejaEnvoye: 'T10', historiqueEnvois: [{ modele: 'T2', ilYaJours: 2 }] } })), 'exception>exception/-/suite_meme_modele');
+    const fil = { ...filDe(N), messagesSortants: 6 }; // messagesSortants vient du fil analysé (patron du test du plafond)
+    for (const cause of ['ia_autre', 'relance_hors_lexique', 'reponse_sans_question'] as const) {
+      const s = decider({ ...BASE, lecture: lev(cause), fil });
+      assert.deepEqual(s, decider({ ...BASE, lecture: lev(cause, false), fil }), cause);
+      assert.deepEqual([s.motif, s.diagnostic.suite?.leveeOmbre], ['reponse_apres_modele', undefined], cause);
+    }
+    assert.equal(decider({ ...BASE, lecture: lev('ia_autre'), fil: { ...filDe(N), messagesSortants: 5 } }).diagnostic.suite?.leveeOmbre, true, 'témoin : sous le plafond, levée');
+    // Témoin : la nouvelle demande au même nombre de réponses n'a pas de plafond (directive 4).
+    assert.equal(decider({ ...BASE, lecture: NOUVELLE, fil }).codeMessage, 'T2');
+  });
+  it('réclamation ouverte après un modèle de réclamation : jamais levée (sortie de la même lecture sans marque ; pièce jointe : core/route-parite-suite-autre.test.ts)', () => {
+    for (const [nom, c] of [['réclamation', { ...BASE, stocke: { modeleDejaEnvoye: 'T2' }, reclamation: F1, reglages: OUVERT }]] as [string, Cas][]) {
+      const s = decider({ ...c, lecture: lev('ia_autre') });
+      assert.deepEqual(s, decider({ ...c, lecture: lev('ia_autre', false) }), nom);
+      assert.equal(s.diagnostic.suite?.leveeOmbre, undefined);
+    }
+    // L'objet « Re: … » reste dans l'unité lue sur la reprise d'une réclamation (citation de A et B prise dans l'objet) : jamais lue comme une nouvelle demande.
+    const OBJET = 'Ma commande est bloquée depuis longtemps';
+    const abObjet = classe('suivi_colis', OBJET);
+    const c: Cas = { ...BASE, ab: abObjet, stocke: { modeleDejaEnvoye: 'T2' }, reclamation: F1, reglages: OUVERT, fil: { ...filDe(N), objet: `Re: ${OBJET}` } };
+    const marque = decider({ ...c, lecture: lev('ia_autre') });
+    assert.notEqual(marque.motif, 'preuve_invalide', 'témoin : la citation de l\'objet est lue');
+    assert.deepEqual(marque, decider({ ...c, lecture: lev('ia_autre', false) }));
+  });
+});

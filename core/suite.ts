@@ -25,7 +25,21 @@ export const CONFIANCES_SUITE = ['haute', 'moyenne', 'basse'] as const;
 export interface LectureSuite {
   type: TypeSuite;
   source: SourceSuite;
+  // SUITE-AUTRE-OMBRE-1203 : cause, en code fermé, d'un type `autre` rendu par la lecture de l'IA (lectureDeSuite) ; absente : lecture d'avant le lot, ou type
+  // autre que `autre`. `leveeOmbre` : posé par le passage d'ombre SEUL (ParametresPassage.suiteAutreOmbre, jamais par main) pour une cause de CAUSES_AUTRE_LEVEES ;
+  // le routeur relit la cause avant de lever (core/route.ts leveeSuiteOmbre).
+  cause?: CauseAutre;
+  leveeOmbre?: true;
 }
+
+// SUITE-AUTRE-OMBRE-1203 : causes du type `autre`, dans l'ordre des gardes de suiteDeLIa (la première qui échoue nomme la cause ; une sortie `autre` qui échoue
+// aussi une garde porte la garde, jamais `ia_autre`). `ia_autre` : sortie valide, l'IA a rendu `autre` elle-même.
+export const CAUSES_AUTRE = ['ia_absente', 'type_inconnu', 'consigne', 'confiance', 'citations', 'relance_hors_lexique', 'reponse_sans_question', 'ia_autre'] as const;
+export type CauseAutre = (typeof CAUSES_AUTRE)[number];
+// Lecture sûre sans traitement du type : levée en ombre seule (lecture de l'assistant, à confirmer par Simon, docs/decisions-delegation.md). Les autres
+// causes (lecture douteuse) restent à l'équipe.
+export const CAUSES_AUTRE_LEVEES: readonly CauseAutre[] = ['ia_autre', 'relance_hors_lexique', 'reponse_sans_question'];
+export const causeLevee = (c: CauseAutre | null | undefined): boolean => c != null && CAUSES_AUTRE_LEVEES.includes(c);
 
 // --- Réglages (tous modifiables dans l'application, store/reglages.ts ; aucune constante métier en dur) ---
 //  - `suite_active` : absent ou `oui` = l'étape joue (en ombre tant que `suite_envoi` est `ombre`) ; seul `non` coupe : les sorties d'avant, à l'identique
@@ -124,15 +138,46 @@ export interface SortieClassifieurSuite {
 // Toute sortie douteuse devient `autre` (l'équipe) : confiance autre que `haute`, consigne lue, aucune citation ou une citation absente du texte (sous-
 // chaîne exacte, espaces normalisées), `relance` sans le lexique de relance, `reponse_attendue` sans `repond_a_la_question`.
 export function suiteDeLIa(s: SortieClassifieurSuite | null, texte: string): TypeSuite {
-  if (s === null || !(TYPES_SUITE as readonly string[]).includes(s.type)) return 'autre';
-  if (s.consigne_detectee || s.confiance !== 'haute') return 'autre';
+  return lectureDeSuite(s, texte).type;
+}
+
+// SUITE-AUTRE-OMBRE-1203 : même vérification, avec la cause d'un `autre` (null pour tout autre type). suiteDeLIa en est le seul `.type`.
+export function lectureDeSuite(s: SortieClassifieurSuite | null, texte: string): { type: TypeSuite; cause: CauseAutre | null } {
+  const autre = (cause: CauseAutre): { type: TypeSuite; cause: CauseAutre } => ({ type: 'autre', cause });
+  if (s === null) return autre('ia_absente');
+  if (!(TYPES_SUITE as readonly string[]).includes(s.type)) return autre('type_inconnu');
+  if (s.consigne_detectee) return autre('consigne');
+  if (s.confiance !== 'haute') return autre('confiance');
   const norme = (x: string): string => x.replace(/\s+/g, ' ').trim().toLowerCase();
   const t = norme(texte);
-  if (s.citations.length === 0 || s.citations.length > 3 || !s.citations.every((c) => norme(c).length >= 3 && t.includes(norme(c)))) return 'autre';
-  if (s.type === 'relance' && !lexiqueRelance(texte)) return 'autre';
-  if (s.type === 'reponse_attendue' && !s.repond_a_la_question) return 'autre';
-  return s.type;
+  if (s.citations.length === 0 || s.citations.length > 3 || !s.citations.every((c) => norme(c).length >= 3 && t.includes(norme(c)))) return autre('citations');
+  if (s.type === 'relance' && !lexiqueRelance(texte)) return autre('relance_hors_lexique');
+  if (s.type === 'reponse_attendue' && !s.repond_a_la_question) return autre('reponse_sans_question');
+  if (s.type === 'autre') return autre('ia_autre');
+  return { type: s.type, cause: null };
 }
+
+// SUITE-AUTRE-OMBRE-1203 : marque de la cause dans la règle de la ligne `simulations` (patron de reglePieceOmbre : sans migration), posée par jobs/ombre-humain.ts
+// sur toute suite `autre` lue par l'IA, levée ou non ; relue par scripts/rapport-rejeu-fil.ts (compte par cause) et retirée par store/mesure-juge.ts pour
+// retrouver le nœud du graphe.
+// Une levée (diagnostic.suite.leveeOmbre) ajoute son issue : `suite_autre_<cause> levee_<issue> : `. `modele` : la sortie du ROUTEUR porte un modèle ; `base`,
+// `voie_c`, `accuse` : réponse simulée de la base, de la voie C ou l'accusé seul sur l'exception du routeur ; `recours` : modèle choisi par le recours sur
+// cette exception ; `sans_action` : aucune action ; `sans_modele` : route sans code de message ; `equipe` : l'exception reste à l'équipe.
+export const ISSUES_LEVEE = ['modele', 'base', 'voie_c', 'accuse', 'recours', 'sans_action', 'sans_modele', 'equipe'] as const;
+export type IssueLevee = (typeof ISSUES_LEVEE)[number];
+const MARQUE_SUITE_AUTRE = /^suite_autre_([a-z_]+)(?: levee_([a-z_]+))? : /;
+export const regleSuiteAutre = (cause: CauseAutre, regle: string, levee?: IssueLevee): string =>
+  `suite_autre_${cause}${levee === undefined ? '' : ` levee_${levee}`} : ${regle}`.slice(0, 200);
+export function leveeDeRegle(regle: string): IssueLevee | null {
+  const m = MARQUE_SUITE_AUTRE.exec(regle);
+  const cause = causeDeRegle(regle);
+  return m !== null && cause !== null && causeLevee(cause) && m[2] !== undefined && (ISSUES_LEVEE as readonly string[]).includes(m[2]) ? (m[2] as IssueLevee) : null;
+}
+export function causeDeRegle(regle: string): CauseAutre | null {
+  const c = MARQUE_SUITE_AUTRE.exec(regle)?.[1];
+  return c !== undefined && (CAUSES_AUTRE as readonly string[]).includes(c) ? (c as CauseAutre) : null;
+}
+export const regleSansCause = (regle: string): string => (causeDeRegle(regle) === null ? regle : regle.replace(MARQUE_SUITE_AUTRE, ''));
 
 // --- Relance : table état du dossier → issue ---
 // `reclamation` : réclamation ouverte lue pour la commande (core/route/types.ts ReclamationLue, `mailDepuis` : Futurlog a répondu, par e-mail ou au

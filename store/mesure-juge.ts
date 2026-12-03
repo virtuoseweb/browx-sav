@@ -7,6 +7,7 @@ import { code, concordanceDeVersion, estCourante, fiabiliteJuge, typeDeReponse, 
 import type { VersionsCourantes } from './mesure-simulations.ts';
 import type { ConcordanceMesure, LigneMesureSimulation } from './revue-simulations.ts';
 import { CAUSES_A_REVOIR } from './schema-simulations.ts';
+import { regleSansCause } from '../core/suite.ts';
 
 export const ECHANTILLON_SEMAINE = 5;
 
@@ -105,7 +106,8 @@ export function sortiesException(lignes: readonly LigneMesureSimulation[], versi
   const sites: SiteException[] = [];
   for (const [k, ls] of parSite) {
     const [motif, regle] = JSON.parse(k) as [string, string];
-    const n = NOEUDS.find((x) => x.sorties.some((s) => s.motif === motif && s.regle === regle));
+    // SUITE-AUTRE-OMBRE-1203 : la marque de cause d'une suite `autre` (core/suite.ts regleSuiteAutre) est retirée pour retrouver le nœud ; le site reste distinct par cause.
+    const n = NOEUDS.find((x) => x.sorties.some((s) => s.motif === motif && s.regle === regleSansCause(regle)));
     const juges = ls.filter((l) => jugeePar(l, versionJuge));
     const cv = (l: LigneMesureSimulation) => v2De(l, versionJuge)!;
     const codes = new Map<string, number>();

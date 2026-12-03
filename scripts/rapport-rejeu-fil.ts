@@ -21,6 +21,8 @@ import { juger, MODELE_JUGE } from '../core/juge-concordance.ts';
 import type { EntreeJuge, ResultatJuge } from '../core/juge-concordance.ts';
 import { CODES_MODELE } from '../core/modeles.ts';
 import { estPieceOmbre } from '../core/route/pieces.ts';
+import { CAUSES_AUTRE, causeDeRegle, causeLevee, leveeDeRegle } from '../core/suite.ts';
+import type { IssueLevee } from '../core/suite.ts';
 import type { CodeModele } from '../core/modeles.ts';
 import { coutUsd } from '../core/prix-claude.ts';
 import { dansControle, verdictFil, VERDICTS_FIL } from '../core/verdict-fil.ts';
@@ -134,6 +136,9 @@ export interface BilanRejeuFil {
   usage: UsageClassifieur;
   coutUsd: number;
   statut: 'reussi' | 'echec' | 'aucun_fil';
+  // SUITE-AUTRE-OMBRE-1203 : étapes des fils de MESURE traités (sous --max-fils et le budget, contrôle exclu) dont la suite `autre` porte sa cause (règle marquée,
+  // core/suite.ts causeDeRegle) : `lignes` marquées, `levees` (marque d'issue, leveeDeRegle) et, par issue de la levée (ISSUES_LEVEE), leur nombre. Absent : aucune.
+  causesSuiteAutre?: Record<string, { lignes: number; levees: number } & Partial<Record<IssueLevee, number>>>;
 }
 
 const USAGE_NUL = (): UsageClassifieur => ({ inputTokens: 0, outputTokens: 0, cacheCreationTokens: 0, cacheReadTokens: 0 });
@@ -262,6 +267,14 @@ export async function mesurerFils(d: DepsRejeuFil, o: Pick<OptionsRejeuFil, 'eti
         flux, coutUsd: cout(usageFil),
       });
       bilan.fils.push({ filId, flux, echantillon, resultat, controle, photoOmbre: triees.some((l) => estPieceOmbre(l.regle)) });
+      if (echantillon === 'mesure') for (const l of lignes) {
+        const c = causeDeRegle(l.regle);
+        if (c === null) continue;
+        const k = (bilan.causesSuiteAutre ??= {})[c] ??= { lignes: 0, levees: 0 };
+        k.lignes += 1;
+        const issue = leveeDeRegle(l.regle);
+        if (issue !== null) { k.levees += 1; k[issue] = (k[issue] ?? 0) + 1; }
+      }
     }
   } catch (e) {
     statut = 'echec';
@@ -305,6 +318,19 @@ export function rapportRejeuFil(b: BilanRejeuFil): string {
   const photo = mesure.filter((f) => f.photoOmbre === true);
   l.push('', '## Photo ignorée en ombre (image jointe, garde des pièces non levée)', '', `- fils : ${photo.length} (mesure), ${ctrl.filter((f) => f.photoOmbre === true).length} (contrôle, hors verdicts)`,
     ...VERDICTS_FIL.map((v) => `- ${v} : ${photo.filter((f) => f.resultat.verdict === v).length}`));
+  // SUITE-AUTRE-OMBRE-1203 : causes du type `autre` des suites (étapes des fils de mesure traités, contrôle exclu), levées en ombre ou restées à l'équipe. Codes seulement.
+  // « Modèle (routeur) » : la sortie du routeur porte un modèle ; base, voie C, accusé seul et recours : ce qui a répondu à l'exception du routeur, à part ;
+  // aucune action et route sans modèle ne répondent pas. Une cause non levable n'a jamais de levée.
+  const causes = b.causesSuiteAutre ?? {};
+  const COLONNES: [IssueLevee, string][] = [['modele', 'Modèle (routeur)'], ['base', 'Base'], ['voie_c', 'Voie C'], ['accuse', 'Accusé seul'], ['recours', 'Recours'],
+    ['sans_action', 'Aucune action'], ['sans_modele', 'Sans modèle'], ['equipe', 'Équipe']];
+  l.push('', '## Suites `autre` par cause (étapes des fils de mesure)', '',
+    `| Cause | Levable | Étapes | Levées | ${COLONNES.map(([, t]) => t).join(' | ')} |`, `| --- | --- | --- | --- | ${COLONNES.map(() => '---').join(' | ')} |`,
+    ...CAUSES_AUTRE.filter((c) => causes[c] !== undefined).map((c) => {
+      const k = causes[c]!;
+      return `| ${c} | ${causeLevee(c) ? 'oui' : 'non'} | ${k.lignes} | ${k.levees} | ${COLONNES.map(([i]) => k[i] ?? 0).join(' | ')} |`;
+    }));
+  if (Object.keys(causes).length === 0) l.push(`| aucune |${' |'.repeat(3 + COLONNES.length)}`);
   l.push('', '## Par flux', '', '| Flux | ' + VERDICTS_FIL.join(' | ') + ' |', '| --- | ' + VERDICTS_FIL.map(() => '---').join(' | ') + ' |');
   for (const flux of [...new Set(mesure.map((f) => f.flux ?? 'sans_flux'))].sort()) {
     const du = mesure.filter((f) => (f.flux ?? 'sans_flux') === flux);

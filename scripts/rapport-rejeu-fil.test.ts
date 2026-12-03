@@ -20,6 +20,7 @@ import * as s from '../store/schema.ts';
 import { ecrireSimulation, requeteLignesJuge } from '../store/simulations.ts';
 import type { LigneAJuger, LigneSimulation } from '../store/simulations.ts';
 import { reglePieceOmbre } from '../core/route/pieces.ts';
+import { regleSuiteAutre } from '../core/suite.ts';
 import { compteursRejeu, lancementReel, lancerRejeuFil, lireOptionsRejeuFil, mesurerFils, rapportRejeuFil, VARIABLES_REJEU } from './rapport-rejeu-fil.ts';
 import type { DepsRejeuFil, Lancement } from './rapport-rejeu-fil.ts';
 
@@ -191,6 +192,40 @@ describe('rejeu par fil : comparaison étape par étape et verdict du fil', () =
     assert.deepEqual(['vert', 'ecart', 'rouge', 'bloque'].map((v) => new RegExp(`- ${v} : (\\d+)`).exec(section)![1]), ['1', '0', '1', '1']);
     assert.doesNotMatch(section, /fil\d|[0-9a-f]{16}/, 'la section ne porte aucun identifiant');
     assert.doesNotMatch(r, new RegExp(hacherId('fil5')), 'fil de contrôle absent du rapport');
+  });
+  it('SUITE-AUTRE-OMBRE-1203 : causes des suites `autre` par cause et par issue de levée, fils de mesure traités seuls (contrôle et --max-fils exclus), codes seuls ; aucune : « aucune »', async () => {
+    const R = '§3.1 A2, T1';
+    const autre = (cause: Parameters<typeof regleSuiteAutre>[0], levee?: Parameters<typeof regleSuiteAutre>[2], p: Partial<LigneAJuger> = {}) => ({ regle: regleSuiteAutre(cause, R, levee), ...p });
+    const EXC = { route: 'exception' as const, codeMessage: null, motif: 'reponse_apres_modele' };
+    const lignes = [
+      ligne('fil1', 1), ligne('fil1', 2, autre('ia_autre', 'modele')), ligne('fil1', 3, autre('ia_autre', 'sans_action', { route: 'aucune_action', codeMessage: null })),
+      ligne('fil1', 4, autre('ia_autre', undefined, EXC)),
+      ligne('fil2', 1), ligne('fil2', 2, autre('consigne', undefined, EXC)),
+      ligne('fil2', 3, { ...EXC, regle: `suite_autre_consigne levee_modele : ${R}` }), // marque d'issue forgée sur une cause non levable : jamais une levée
+      ligne('fil2', 4, autre('reponse_sans_question', 'base')),
+      ligne('fil3', 1, { regle: '§4 ligne réponse après un autre modèle', ...EXC }), // sans marque : hors de la section
+      ligne('fil4', 1), ligne('fil4', 2, autre('ia_autre', 'modele')), // fil de contrôle : exclu
+      ligne('fil5', 1), ligne('fil5', 2, autre('ia_autre', 'modele')), // au-delà de --max-fils : exclu
+    ];
+    const f = faux(lignes, { fil1: fil('fil1'), fil2: fil('fil2'), fil3: fil('fil3'), fil4: fil('fil4'), fil5: fil('fil5') }, { controle: (id) => id === 'fil4' });
+    const b = await mesurerFils(f.deps, { ...OPTIONS, maxFils: 4 });
+    assert.equal(b.comptes.fils_hors_max, 1, 'témoin : fil5 hors --max-fils');
+    assert.deepEqual(b.causesSuiteAutre, {
+      ia_autre: { lignes: 3, levees: 2, modele: 1, sans_action: 1 },
+      consigne: { lignes: 2, levees: 0 },
+      reponse_sans_question: { lignes: 1, levees: 1, base: 1 },
+    });
+    const r = rapportRejeuFil(b);
+    const debut = r.indexOf('## Suites `autre` par cause');
+    const section = r.slice(debut, r.indexOf('\n## ', debut + 5));
+    assert.match(section, /\| Cause \| Levable \| Étapes \| Levées \| Modèle \(routeur\) \| Base \| Voie C \| Accusé seul \| Recours \| Aucune action \| Sans modèle \| Équipe \|/);
+    assert.match(section, /\| consigne \| non \| 2 \| 0 \| 0 \| 0 \| 0 \| 0 \| 0 \| 0 \| 0 \| 0 \|/);
+    assert.match(section, /\| ia_autre \| oui \| 3 \| 2 \| 1 \| 0 \| 0 \| 0 \| 0 \| 1 \| 0 \| 0 \|/);
+    assert.match(section, /\| reponse_sans_question \| oui \| 1 \| 1 \| 0 \| 1 \| 0 \| 0 \| 0 \| 0 \| 0 \| 0 \|/);
+    assert.ok(section.indexOf('consigne') < section.indexOf('ia_autre'), 'ordre du code fermé');
+    assert.doesNotMatch(section, /fil\d|[0-9a-f]{16}/, 'aucun identifiant');
+    const vide = rapportRejeuFil(await mesurerFils(faux([ligne('fil1', 1)], { fil1: fil('fil1') }).deps, OPTIONS));
+    assert.match(vide, /## Suites `autre` par cause[^#]*\| aucune \|( \|){11}/);
   });
   it('budget atteint : fils suivants comptés hors budget ; --max-fils ; deux versions sous une étiquette : refus ; aucune ligne : aucun_fil sans exécution', async () => {
     const lignes = [ligne('fil1', 1), ligne('fil2', 1), ligne('fil3', 1)];

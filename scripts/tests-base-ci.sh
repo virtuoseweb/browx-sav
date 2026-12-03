@@ -60,7 +60,8 @@ set -u
 # REPRISE-APRES-DEMANDE-1203 (2026-12-03) : fichier neuf jobs/parcours/reprise-t9.test.ts 18 (réponse à T9 relue sur le chemin réel : ombre, envoi, gardes, parité) ; MIN_TOTAL 2387 + 18 = 2405.
 # Revue du lot (2026-12-03) : reprise-t9 18 -> 24 (gardes avant A et B, identité, préparation du jour, état du dossier, configuration par défaut) ; MIN_TOTAL 2405 + 6 = 2411.
 # PIECE-JOINTE-OMBRE-PERSISTANCE (2026-12-03) : jobs/ombre-humain.test.ts 143 (+4 : ligne du rejeu complet par le vrai routeur, câblage), scripts/rapport-rejeu-fil.test.ts 10 (+1, section photo), store/simulations-texte.test.ts 12 (+2, contraintes et chemin réel sur la base) ; MIN_TOTAL 2411 + 7 = 2418.
-MIN_TOTAL=2418
+# SUITE-AUTRE-OMBRE-1203 (2026-12-03) : +7 (cause d'une suite `autre`, levée en ombre seule, règle marquée de la ligne d'ombre).
+MIN_TOTAL=2425
 # Plancher de tests passés PAR FICHIER, un pour chaque fichier trouvé (mesure du 2026-11-16, Postgres.app 18) ; un fichier sans plancher fait échouer le script.
 # Ajouter un fichier sur base = ajouter sa ligne ici (le message d'échec donne le nombre mesuré) et remonter MIN_TOTAL.
 plancher_de() {
