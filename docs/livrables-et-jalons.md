@@ -112,8 +112,9 @@ ordre ; chacune débloque la suivante. Aucune n'est faite par Claude sans son ac
    `application`, Next.js, Node 24.x ; domaine `browx-sav.vercel.app` (public : la protection Vercel ne couvre que les adresses de déploiement).
    18 variables de Production posées par Simon (`~/.claude/handoffs/browx-outils/vercel-env.sh`, depuis `application/.env.local`, `AUTH_SECRET`
    neuf, `MARKETING_URL_PUBLIQUE` = le domaine). Base Neon : 82 migrations sur 82. Mesuré : build `READY`, pages redirigées vers `/connexion`
-   sans session, `/api/auth/providers` 200. Reste : URI de redirection du domaine dans Google Cloud (`redirect_uri_mismatch` constaté), contrôle
-   des listes d'adresses, puis la preuve (connexion, tableau de bord, `/modeles`) par Simon. Tout push sur `main` redéploie la production.
+   sans session, `/api/auth/providers` 200. URI de redirection du domaine ajoutée par Simon dans Google Cloud le 2026-12-04 : Google
+   affiche sa page de connexion, plus de `redirect_uri_mismatch` (mesuré sans se connecter). Reste : contrôle des listes d'adresses, puis
+   la preuve (connexion, tableau de bord, `/modeles`) par Simon. Tout push sur `main` redéploie la production.
 3. **Envoi de test d'un message manuel** (écriture externe : accord de Simon). Simon écrit au SAV depuis sa propre adresse ; au passage
    suivant le fil a un dossier ; Simon (admin) ouvre « Envoi manuel » dans `/reglages`, répond depuis le dossier, et lit la réponse dans sa
    propre boîte. Preuve : ligne `envois_manuels` `envoye`, message reçu dans le bon fil, brouillon marqué supprimé.
