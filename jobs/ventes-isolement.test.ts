@@ -241,11 +241,15 @@ describe('interrupteur VENTES_DETAIL : sources, workflow, modèles d\'environnem
     assert.ok(appels >= 2, `${appels} appels vus`);
   });
 
-  it('le workflow ne pose pas VENTES_DETAIL (GM11 : à ajouter seulement après la validation de Brow.X) mais le dit en commentaire', () => {
+  it('le workflow pose VENTES_DETAIL: oui sur les pas Ventes et Maturité du job ventes seulement (GM11 : ouvert le 2026-12-04 après l\'accord de Brow.X), et le dit en commentaire', () => {
     const yml = lire('.github/workflows/passage.yml');
-    const code = yml.replace(/^\s*#.*$/gm, '').replace(/\s#.*$/gm, ''); // la variable n'est posée par aucune clé (le commentaire peut la nommer)
-    assert.doesNotMatch(code, /VENTES_DETAIL/);
-    assert.match(yml, /#[^\n]*VENTES_DETAIL[^\n]*\n(?:\s*#[^\n]*\n)*?\s*#[^\n]*Brow\.X/);
+    const code = yml.replace(/^\s*#.*$/gm, '').replace(/\s#.*$/gm, '');
+    assert.deepEqual(code.match(/^.*VENTES_DETAIL.*$/gm)?.map((l) => l.trim()), ['VENTES_DETAIL: oui', 'VENTES_DETAIL: oui']); // valeur exacte, deux pas, rien d'autre
+    const debut = code.indexOf('\n  ventes:\n');
+    assert.ok(debut > 0 && !code.slice(0, debut).includes('VENTES_DETAIL'), 'aucun autre job ne pose la variable avant le job ventes');
+    const job = code.slice(debut + 1).split(/\n  [a-z-]+:\n/)[1] ?? code.slice(debut);
+    assert.equal(job.match(/VENTES_DETAIL: oui/g)?.length, 2, 'les deux poses sont dans le job ventes');
+    assert.match(yml, /#[^\n]*Brow\.X[^\n]*VENTES_DETAIL|#[^\n]*VENTES_DETAIL[^\n]*\n(?:\s*#[^\n]*\n)*?\s*#[^\n]*Brow\.X/);
   });
 
   it('.env.example et application/.env.example listent VENTES_DETAIL vide (jamais « oui » : une copie ne doit pas ouvrir le traitement), avec une phrase', () => {
@@ -257,10 +261,10 @@ describe('interrupteur VENTES_DETAIL : sources, workflow, modèles d\'environnem
     }
   });
 
-  it('les trois documents disent l\'interrupteur et l\'état actuel (coupé)', () => {
+  it('les trois documents disent l\'interrupteur et l\'état actuel (ouvert)', () => {
     for (const f of ['docs/rgpd/registre-traitement.md', 'docs/architecture.md', 'docs/capacites-sav.md']) {
       const src = lire(f);
-      assert.match(src, /`VENTES_DETAIL`[\s\S]{0,900}coupé/, `${f} : l'interrupteur et l'état actuel (coupé)`);
+      assert.match(src, /`VENTES_DETAIL`[\s\S]{0,900}tat actuel : ouvert depuis le 2026-12-04/, `${f} : l'interrupteur et l'état actuel (ouvert)`);
     }
   });
 });

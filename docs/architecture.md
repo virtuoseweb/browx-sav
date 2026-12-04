@@ -449,8 +449,8 @@ incrémentale en lecture seule. ShopifyQL et `read_reports` ne sont pas retenus.
   et `client_cle` (HMAC sur `ventes-client:<gid client>`, nulle sans compte), 64 hexadécimaux imposés par `CHECK`. Le calcul (`store/ventes-calcul.ts`) reste pur :
   le hacheur lui est passé (`hacheurDeLEnvironnement`, `store/ventes.ts`). Une rotation de la clé impose `jobs/ventes-histo.ts --reecrire` sur toute la plage.
   `SAV_CLE_HACHAGE` est exigée par `jobs/ventes.ts` et `jobs/ventes-histo.ts` avant toute lecture (sortie 1).
-- **Interrupteur RGPD du détail par commande (`VENTES_DETAIL`)** : la finalité « pilotage commercial » n'est pas validée par Brow.X (`docs/rgpd/registre-traitement.md`,
-  paragraphe 2 bis). **État actuel : coupé.** Seule la valeur exacte `oui` autorise l'écriture de `ventes_commandes` et `ventes_commandes_lignes` (ni `Oui`, ni `true`, ni `1`).
+- **Interrupteur RGPD du détail par commande (`VENTES_DETAIL`)** : finalité « pilotage commercial » (`docs/rgpd/registre-traitement.md`,
+  paragraphe 2 bis). **État actuel : ouvert depuis le 2026-12-04** (décision de Simon après l'accord de Brow.X ; `oui` dans le workflow, Vercel posé par Simon). Seule la valeur exacte `oui` autorise l'écriture de `ventes_commandes` et `ventes_commandes_lignes` (ni `Oui`, ni `true`, ni `1`).
   Une seule fonction pure décide (`detailAutorise`, `store/ventes-calcul.ts`), lue par `jobs/ventes.ts` (par `optionsDuCli(env)`, la décision du pas CLI du cron, testée), `jobs/ventes-histo.ts` et `jobs/ventes-actualiser.ts` (aucun appelant ne peut imposer la décision : l'option `detail` d'`actualiserVentes` n'existe plus) et passée
   explicitement à `ecrireJour(…, { detail })` (le store ne lit jamais l'environnement ; `detail` absent = coupé). Coupé : le jour et les produits s'écrivent comme avant,
   aucune ligne de commande, `detail_le` nul, aucune clé de commande ni de cliente calculée (le hacheur n'est même pas appelé), et un jour recalculé perd le niveau commande
