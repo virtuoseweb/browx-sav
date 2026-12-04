@@ -115,7 +115,7 @@ ordre ; chacune débloque la suivante. Aucune n'est faite par Claude sans son ac
    sans session, `/api/auth/providers` 200. URI de redirection du domaine ajoutée par Simon dans Google Cloud le 2026-12-04 : Google
    affiche sa page de connexion, plus de `redirect_uri_mismatch` (mesuré sans se connecter). Connexion Google réelle et tableau de bord sur la
    base Neon confirmés par Simon le 2026-12-04 (capture : accueil admin, file « À vous de répondre », bandeau « Je trie, rien ne part »).
-   Reste à confirmer par Simon : `/clients` (fiche et dossiers) et `/modeles`. Tout push sur `main` redéploie la production.
+   Fiche cliente avec ses dossiers confirmée par Simon le même jour (sur parole, sans capture). Reste à confirmer : `/modeles`. Tout push sur `main` redéploie la production.
 3. **Envoi de test d'un message manuel** (écriture externe : accord de Simon). Simon écrit au SAV depuis sa propre adresse ; au passage
    suivant le fil a un dossier ; Simon (admin) ouvre « Envoi manuel » dans `/reglages`, répond depuis le dossier, et lit la réponse dans sa
    propre boîte. Preuve : ligne `envois_manuels` `envoye`, message reçu dans le bon fil, brouillon marqué supprimé.
