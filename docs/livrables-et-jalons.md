@@ -126,7 +126,7 @@ ordre ; chacune débloque la suivante. Aucune n'est faite par Claude sans son ac
    sans destinataire, ni alerte ni récapitulatif de 20 h 15 ne part.
 5. **Accord de traitement avec Brow.X** pour garder le texte des messages chiffré en base (`docs/application.md` §3). Sans lui, l'application
    reste en « métadonnées seules » : le texte se lit dans Gmail à l'affichage. **Accord de Brow.X reçu, déclaré par Simon le 2026-12-04**
-   (pièce hors dépôt). Le réglage du stockage du texte reste à poser par Simon dans `/reglages`. État lu en base le même jour : aucun
+   (pièce hors dépôt). Correction du 2026-12-04 : aucun réglage de stockage du texte n'existe dans `/reglages` (recherche dans le code : ni chiffrement ni écriture du texte) ; l'application fonctionne en « métadonnées seules », rien n'est à poser par Simon. Garder le texte chiffré en base serait un lot à part, non requis pour la mise en service. État lu en base le même jour : aucun
    envoi manuel, `envoi_actif` non posé, disjoncteurs ouverts : rien ne part.
 6. **Ménage** : fait le 2026-12-04. Branche Neon `essai-ecriture-20261111` supprimée sur accord de Simon, absence vérifiée dans la liste des branches.
 7. **Remise à Brow.X** : mode d'emploi `docs/mode-emploi.md` (livrable L3), une séance de prise en main, adresses autorisées confirmées.
