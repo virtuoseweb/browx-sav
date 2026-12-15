@@ -322,6 +322,20 @@ const TEXTES: Entree[] = [
     equipeVers: 'equipe', equipeBouton: 'La demande me revient',
     equipeEffet: 'Une demande restée sans réponse après la relance vous reviendra au lieu de se terminer seule. Seul Simon peut remettre « La demande se termine ».',
   },
+  // TRADUCTION-1215 (Simon, 2026-12-15) : réponse type et réponse proposée posées dans la langue de la cliente ; rien ne part sans votre clic.
+  {
+    cle: 'reponses_langue_cliente', ancre: 'langue-de-la-cliente', section: 'textes', libelle: 'Répondre dans la langue de la cliente', genre: 'deux_positions', equipeVoit: true,
+    valeurs: ['non', 'oui'], mots: { non: 'En français', oui: 'Dans sa langue' },
+    phrases: {
+      non: 'Les réponses types et les réponses proposées sont posées en français. Le bouton « Traduire » reste là.',
+      oui: 'Quand la cliente écrit dans une autre langue, la réponse type ou proposée est traduite dans le champ. Vous la relisez avant d’envoyer.',
+    },
+    effets: {
+      non: 'Les réponses seront posées en français.',
+      oui: 'Les réponses types et proposées seront traduites dans la langue de la cliente, dans le champ. Rien ne part sans votre clic.',
+    },
+    equipeVers: 'non', equipeBouton: 'Répondre en français', equipeEffet: 'Les réponses seront posées en français. Seul Simon peut remettre la traduction automatique.',
+  },
 ];
 
 const interrupteurAdmin = (cle: string, ancre: string, groupe: string, libelle: string, effets: { oui: string; non: string }): Entree => ({

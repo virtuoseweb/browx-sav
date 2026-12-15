@@ -66,6 +66,10 @@ import { sujetAffine, texteParleDe } from '../../../../lib/vocabulaire-categorie
 import type { SousCategorieLue } from '../../../../lib/vocabulaire-categories.ts';
 import type { DossierResume, ElementChronologie } from '../../../../../store/vue-client.ts';
 import { annuler, repondre } from './commandes-envoi-manuel.ts';
+import { traduireMessage } from './commandes-traduction.ts';
+import { cleMessageEnFrancais, texteATraduire } from '../../../../lib/traduction.ts';
+import { TRADUCTION } from '../../../../lib/vocabulaire-traduction.ts';
+import { lireTraductions, reponsesDansLaLangue } from '../../../../../store/traductions.ts';
 import { prendre, rendre } from './commandes-main.ts';
 import { rouvrir, traiter } from '../../exceptions/commandes-exceptions.ts';
 import '../demandes.css';
@@ -203,9 +207,11 @@ function Origine({ e, rang }: { e: Extract<ElementFil<MessageFil>, { genre: 'ori
   return <OrigineFil resume={FIL.origine(e.nature, dateCitee(e.entete), e.par === 'nous')} detail={detail === '' ? null : detail} texte={e.texte} id={`texte-origine-${rang}`} />;
 }
 
-export function Message({ m, propre, cite, nom, demandeur, maintenant, rang, dossierId, carte, enregistrer = null }: {
+export function Message({ m, propre, cite, nom, demandeur, maintenant, rang, dossierId, carte, enregistrer = null, traduction = null }: {
   m: MessageDeLaConversation<MessageFil>; propre: string; cite: string | null; nom: string; demandeur: string | null; maintenant: Date; rang: number; dossierId: number;
   carte: string | null; enregistrer?: ReactNode; // le bouton « Enregistrer comme réponse type », posé seulement sur un message de l'équipe
+  // TRADUCTION-1215 : message reçu dans une autre langue ; `faite` : le français gardé en base, l'original replié dessous ; sinon le bouton.
+  traduction?: { faite: { texte: string; langue: string } | null; source: string } | null;
 }) {
   const nous = m.auteur.de === 'nous';
   const par = m.auteur.de === 'nous' ? { service: DEMANDE.parService, equipe: DEMANDE.parVous, gmail: DEMANDE.dansGmail }[m.auteur.par] : null;
@@ -221,7 +227,28 @@ export function Message({ m, propre, cite, nom, demandeur, maintenant, rang, dos
         <time className="caption secondaire dm-message-heure" dateTime={le.toISOString()}>{quandCourt(le, maintenant)}</time>
       </div>
       {/* Aucun identifiant Gmail dans la page : l'ancre du texte est son rang. */}
-      <TexteMessage texte={propre} id={`texte-message-${rang}`} />
+      {traduction?.faite != null ? (
+        <>
+          <p className="caption secondaire marge-nulle" data-traduit={traduction.faite.langue}>{TRADUCTION.traduitDe(traduction.faite.langue)}</p>
+          <TexteMessage texte={traduction.faite.texte} id={`texte-message-${rang}`} />
+          <details className="dm-original" data-original>
+            <summary className="caption">{TRADUCTION.original}</summary>
+            <TexteMessage texte={propre} id={`texte-original-${rang}`} />
+          </details>
+        </>
+      ) : (
+        <>
+          <TexteMessage texte={propre} id={`texte-message-${rang}`} />
+          {traduction != null && (
+            <form action={traduireMessage} className="form-ligne" data-traduire>
+              <input type="hidden" name="dossier" value={dossierId} />
+              <input type="hidden" name="texte" value={traduction.source} />
+              <input type="hidden" name="rang" value={rang} />
+              <BoutonAction className="bouton bouton-secondaire" attributs={{ 'data-traduire-message': String(rang) }}>{TRADUCTION.traduire}</BoutonAction>
+            </form>
+          )}
+        </>
+      )}
       {cite !== null && <CiteRepliee texte={cite} id={`texte-cite-${rang}`} resume={FIL.voirCite} />}
       {/* Les liens des pièces portent des empreintes (components/pieces-jointes.tsx), jamais un identifiant Gmail. Sans description des pièces
           (fixture ancienne), le simple rappel reste. */}
@@ -271,6 +298,20 @@ async function ConversationLue({ demande, lecture, chronologie, boite, demandeur
     );
   }
   const messages = messagesEquipe(chronologie, messagesDe(l.valeur), boite, (a) => deNous(a, boite));
+  // TRADUCTION-1215 : messages reçus dans une autre langue (jamais les nôtres), avec leur traduction déjà gardée en base (collecte ou clic).
+  const aTraduire = new Map(messages.filter((m) => m.auteur.de !== 'nous').flatMap((m) => {
+    const t = texteATraduire(m.message.texte);
+    return t === null ? [] : [[m.message.id, t] as const];
+  }));
+  const traduites = aTraduire.size === 0 ? new Map() : await lireTraductions(base().db, [...aTraduire.values()].map(cleMessageEnFrancais)).catch(() => new Map());
+  const traductionDe = (id: string) => {
+    const t = aTraduire.get(id);
+    if (t === undefined) return null;
+    const g = traduites.get(cleMessageEnFrancais(t));
+    // Gardé « fr » : le message était déjà en français (le détecteur s'est trompé), rien à montrer.
+    if (g !== undefined && g.langueSource === 'fr') return null;
+    return { faite: g === undefined ? null : { texte: g.texte, langue: g.langueSource }, source: t };
+  };
   const derniere = dernierDeLaCliente(l.valeur, boite, demandeur);
   const nom = nomCourt(derniere?.de) ?? DEMANDE.cliente;
   if (messages.length === 0) return <p className="secondaire marge-nulle">{DEMANDE.conversationVide}</p>;
@@ -280,6 +321,7 @@ async function ConversationLue({ demande, lecture, chronologie, boite, demandeur
         {filAvecOrigine(messages, (a) => deNous(a, boite) || estLaDemandeuse(a, demandeur)).map((x, i) => x.genre === 'origine'
           ? <Origine key={i} e={x} rang={i + 1} />
           : <Message key={i} m={x.m} propre={x.propre} cite={x.cite} nom={nom} demandeur={demandeur} maintenant={maintenant} rang={i + 1} dossierId={dossierId}
+            traduction={traductionDe(x.m.message.id)}
             enregistrer={<Suspense fallback={null}><EnregistrerLu x={demande} texte={texteAEnregistrer(x.m.message.texte)} /></Suspense>}
             carte={x.m.auteur.de === 'nous' ? cartesParReponse.get(x.m.message.id) ?? null : null} />)}
       </ol>
@@ -338,7 +380,17 @@ async function ReponsesTypesLues({ x }: { x: DonneesDemande }) {
   ]);
   // Lot K6 : avec le geste « à confirmer », la réponse tirée de ce que le service sait reste possible quand le proposeur d'avant est coupé.
   const proposition = etatBoutonProposer(avant, geste);
-  return <ReponsesTypes dossierId={x.d.id} choix={choix} valeurs={valeursLues(x, lecture, shopify)} proposition={proposition} />;
+  return <ReponsesTypes dossierId={x.d.id} choix={choix} valeurs={valeursLues(x, lecture, shopify)} proposition={proposition}
+    langue={await langueDeLaCliente(x, lecture)} traduireAuto={await reponsesDansLaLangue(db).catch(() => false)} />;
+}
+
+// TRADUCTION-1215 : langue du dernier message de la cliente, lue dans sa traduction gardée ; null en français, sans traduction ou langue inconnue.
+async function langueDeLaCliente(x: DonneesDemande, lecture: LectureGmailPage): Promise<string | null> {
+  const derniere = lecture?.etat === 'ok' ? dernierDeLaCliente(lecture.valeur, x.boite, x.d.client) : null;
+  const t = derniere === null ? null : texteATraduire(derniere.texte);
+  if (t === null) return null;
+  const g = (await lireTraductions(base().db, [cleMessageEnFrancais(t)]).catch(() => new Map())).get(cleMessageEnFrancais(t));
+  return g === undefined || g.langueSource === 'fr' || g.langueSource === 'xx' ? null : g.langueSource;
 }
 
 // Lot L3 : « Voir la réponse que le service aurait écrite », sous la carte « Le service aurait… » d'une demande qu'il vous aurait laissée. Mêmes valeurs

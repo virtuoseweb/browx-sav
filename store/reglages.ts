@@ -146,6 +146,9 @@ const estCleMarche = (cle: string): boolean => CLES_MARCHE.includes(cle);
 export const CLE_VALEURS_RELECTURE = 'valeurs_relecture_active';
 // Juge de l'ombre (H12 e, lot J1, jobs/juge-ombre.ts) : seul `oui` ouvre, réservé à l'administration dans les deux sens, il fait travailler l'IA.
 export const CLE_JUGE = 'juge_actif';
+// TRADUCTION-1215 : réponse proposée dans la langue de la cliente (réponse type, proposition) : traduite dans le champ, envoyée au clic seulement.
+// Absente = coupée.
+export const CLE_REPONSES_LANGUE_CLIENTE = 'reponses_langue_cliente';
 // Relevé des tickets Futurlog au portail MyFuturLog (jobs/portail-futurlog.ts), réservé à l'administration dans les deux sens (il se connecte au
 // portail avec un mot de passe, par une interface non documentée). Actif par défaut (Simon, 2026-11-23) : absent ou `oui` ouvre, seul `non` coupe ;
 // toute autre valeur (illisible) coupe, comme les autres interrupteurs prudents (une valeur abîmée ne rouvre jamais une connexion). Coupé : ni
@@ -186,6 +189,7 @@ export const CLES_REGLABLES: readonly string[] = [
   // Module Marketing (lot M1, 2026-11-24, core/marketing-reglages.ts) : module (coupé par défaut, administration), envoi (ombre ; envoi : administration,
   // panneau), quota du jour (30 au plus) et fréquence par cliente ; lot M2 : appels à l'agent de contenu par jour ; lot M3 : fenêtre d'attribution des ventes.
   CLE_MARKETING_ACTIF, CLE_MARKETING_ENVOI, CLE_MARKETING_QUOTA, CLE_MARKETING_FREQUENCE, CLE_MARKETING_CONTENU_MAX, CLE_MARKETING_ATTRIBUTION,
+  CLE_REPONSES_LANGUE_CLIENTE,
 ];
 export { CLE_MARKETING_ACTIF, CLE_MARKETING_ENVOI, CLE_MARKETING_QUOTA, CLE_MARKETING_FREQUENCE, CLE_MARKETING_CONTENU_MAX, CLE_MARKETING_ATTRIBUTION };
 export { CLE_RECOURS_ACTIF, CLE_RECOURS_ENVOI, CLE_RECOURS_MAX_JOUR, CLE_RECOURS_MOTIFS };
@@ -233,7 +237,7 @@ export function valeurEffective(cle: string, brute: string | null): string {
   if (cle === CLE_SUITE_PIECES) return suitePiecesDeValeur(brute) ? 'oui' : 'non';
   if (cle === CLE_VALIDATION_TEXTES) return validationTextesDeValeur(brute) ? 'oui' : 'non';
   if (estCleAgent(cle)) return valeurAgent(cle, brute);
-  if (cle === CLE_ENQUETE || cle === CLE_PROPOSITION || cle === CLE_SOUS_CATEGORIE || cle === CLE_MOTEUR || cle === CLE_VALEURS_RELECTURE || cle === CLE_JUGE) return brute === 'oui' ? 'oui' : 'non';
+  if (cle === CLE_ENQUETE || cle === CLE_PROPOSITION || cle === CLE_SOUS_CATEGORIE || cle === CLE_MOTEUR || cle === CLE_VALEURS_RELECTURE || cle === CLE_JUGE || cle === CLE_REPONSES_LANGUE_CLIENTE) return brute === 'oui' ? 'oui' : 'non';
   if (cle === CLE_PORTAIL_FUTURLOG) return brute === null || brute === 'oui' ? 'oui' : 'non';
   if (cle === CLE_RELANCE_FUTURLOG_ACTIVE) return relanceActiveDeValeur(brute) ? 'oui' : 'non';
   if (cle === CLE_DELAI_RELANCE_FUTURLOG) return String(delaiRelanceFuturlogDeValeur(brute));
@@ -336,6 +340,7 @@ export function sensDuChangement(cle: string, avant: string | null, apres: strin
   if (estCleAgent(cle)) return sensAgent(cle, avant, apres);
   if (estCleMarche(cle)) return apres === 'arret' ? 'arret' : 'depart'; // couper un flux : toute l'équipe ; le remettre en marche : administration
   if (cle === CLE_SUITE_PIECES) return apres === 'non' ? 'arret' : 'depart'; // rendre la suite à la fiche de validation : arrêt
+  if (cle === CLE_REPONSES_LANGUE_CLIENTE) return apres === 'non' ? 'arret' : 'depart'; // couper : toute l'équipe ; ouvrir : administration
   if (cle === CLE_VALIDATION_TEXTES) return apres === 'oui' ? 'arret' : 'depart'; // exiger la validation des textes : arrêt ; la lever : administration
   if (cle === CLE_ENQUETE || cle === CLE_PROPOSITION || cle === CLE_SOUS_CATEGORIE || cle === CLE_LECTURE_PIECES || cle === CLE_MOTEUR || cle === CLE_VALEURS_RELECTURE || cle === CLE_JUGE || cle === CLE_PORTAIL_FUTURLOG) return apres === 'oui' ? 'depart' : 'arret';
   if (cle === CLE_FILS_REJOUES) return 'depart'; // jamais un arrêt : réservé à l'administration dans les deux sens (changerReglage)

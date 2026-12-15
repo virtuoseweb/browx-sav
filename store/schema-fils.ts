@@ -59,3 +59,18 @@ export const notificationsEcartees = pgTable('notifications_ecartees', {
   check('notifications_ecartees_cle', sql`${t.cle} ~ '^[a-z_]{1,30}:[0-9]{1,10}:[0-9A-Za-z_-]{1,40}$'`),
   check('notifications_ecartees_auteur', sql`char_length(${t.auteur}) <= 200`),
 ]);
+
+// Traductions (migration 0087, store/traductions.ts, core/traduction.ts) : une ligne par texte et langue cible, en clair comme les fils, purgée par date.
+export const traductions = pgTable('traductions', {
+  cle: text('cle').primaryKey(),
+  langueSource: text('langue_source').notNull(),
+  vers: text('vers').notNull(),
+  traduction: text('traduction').notNull(),
+  le: instant('le').notNull().defaultNow(),
+}, (t) => [
+  check('traductions_cle', sql`${t.cle} ~ '^message:[0-9a-f]{40}:[a-z]{2}$'`),
+  check('traductions_langue_source', sql`${t.langueSource} ~ '^[a-z]{2}$'`),
+  check('traductions_vers', sql`${t.vers} ~ '^[a-z]{2}$'`),
+  check('traductions_longueur', sql`char_length(${t.traduction}) <= 8000`),
+  index('traductions_le').on(t.le),
+]);

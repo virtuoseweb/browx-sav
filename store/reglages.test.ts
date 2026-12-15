@@ -85,6 +85,8 @@ describe('réglages de l\'application : clés et valeurs', () => {
       'marketing_contenu_max_jour',
       // Lot M3 (ventes attribuées) : fenêtre d'attribution après l'envoi.
       'marketing_attribution_jours',
+      // TRADUCTION-1215 : réponse posée dans la langue de la cliente (au clic seulement).
+      'reponses_langue_cliente',
     ]);
     assert.ok(FLUX.includes('precision') && FLUX.includes('flux_4'));
   });
@@ -401,6 +403,7 @@ describe('sens de sûreté : ce qui arrête est permis à tous, ce qui peut fair
       ['marketing_frequence_jours', null, '15', 'arret'], ['marketing_frequence_jours', null, '13', 'depart'], ['marketing_frequence_jours', 'x', '90', 'depart'],
       ['marketing_contenu_max_jour', null, '49', 'arret'], ['marketing_contenu_max_jour', null, '50', 'depart'], ['marketing_contenu_max_jour', 'x', '1', 'depart'],
       ['marketing_attribution_jours', null, '3', 'depart'], ['marketing_attribution_jours', '7', '30', 'depart'],
+      ['reponses_langue_cliente', null, 'oui', 'depart'], ['reponses_langue_cliente', 'oui', 'non', 'arret'],
     ];
     for (const f of FLUX) {
       cas.push([`mode_${f}`, 'envoi', 'ombre', 'arret'], [`mode_${f}`, null, 'brouillon', 'depart'], [`mode_${f}`, null, 'envoi', 'depart']);

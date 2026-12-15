@@ -40,7 +40,7 @@ describe('vocabulaire des coûts IA', () => {
 
   it('chaque usage de la table et chaque modèle du service a un libellé ; aucun tiret cadratin dans les textes', () => {
     for (const u of [...USAGES_IA, 'tri_estime']) assert.notEqual(libelleUsage(u), u, u);
-    for (const m of ['claude-haiku-5-5', 'claude-sonnet-5-5', 'mixte']) assert.notEqual(libelleModele(m), m, m);
+    for (const m of ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5', 'mixte']) assert.notEqual(libelleModele(m), m, m);
     assert.ok(!/[—–]/.test(JSON.stringify(COUTS) + lire('./vocabulaire-couts.ts').replace(/\/\/.*$/gm, '')));
   });
 

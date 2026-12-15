@@ -1,0 +1,67 @@
+// Traductions gardées (TRADUCTION-1215) et traduction à l'avance par la collecte (jobs/traduction-messages.ts) : une fois par message, jamais nos
+// messages en français, coût écrit, purge par date. Base Postgres jetable locale (SAV_TEST_DATABASE_URL) ; sans elle, la partie base est sautée.
+import assert from 'node:assert/strict';
+import { after, before, describe, it } from 'node:test';
+import { ouvrir } from './db.ts';
+import type { Base } from './db.ts';
+import { garderTraduction, lireTraductions, purgerTraductions } from './traductions.ts';
+import { traduireMessages } from '../jobs/traduction-messages.ts';
+import { cleMessageEnFrancais } from '../application/lib/traduction.ts';
+import type { ClientEnquete } from '../core/enquete.ts';
+import type { FilGmail } from '../connectors/gmail.ts';
+
+const URL_BASE = /^postgres(ql)?:\/\/[^@]*@(localhost|127\.0\.0\.1)[:/]/.test(process.env.SAV_TEST_DATABASE_URL ?? '') ? process.env.SAV_TEST_DATABASE_URL : undefined;
+
+const message = (id: string, texte: string) => ({ id, labelIds: [], date: Date.parse('2026-12-15T10:00:00Z'), entetes: {}, de: { nom: null, adresse: 'cliente@exemple.test' }, repondreA: null, a: [], objet: 'Commande', texte }) as any;
+
+describe('traductions sur base réelle', { skip: URL_BASE ? false : 'SAV_TEST_DATABASE_URL absente ou non locale' }, () => {
+  let base: Base;
+  before(async () => { base = ouvrir(URL_BASE!); await base.sql`truncate traductions`; await base.sql`delete from appels_ia where usage = 'traduction'`; });
+  after(async () => { await base.fermer(); });
+
+  it('collecte : un appel par message étranger, aucun pour le français, rien de retraduit ; coût écrit ; clé refusée par la base hors forme', async () => {
+    let appels = 0;
+    const client: ClientEnquete = {
+      messages: {
+        create: async () => {
+          appels++;
+          return { stop_reason: 'end_turn', usage: { input_tokens: 100, output_tokens: 30 }, content: [{ type: 'text', text: JSON.stringify({ langue_source: 'es', traduction: 'Bonjour, je n’ai pas encore reçu ma commande 4521.' }) }] };
+        },
+      },
+    };
+    const fils: FilGmail[] = [{ id: 'fil1', messages: [
+      message('m1', 'Hola, todavía no he recibido mi pedido 4521.'),
+      message('m2', 'Bonjour, votre commande est partie ce matin, vous recevrez le suivi bientôt.'),
+    ] }];
+    assert.deepEqual(await traduireMessages(base.db, client, fils), { traduits: 1, echecs: 0 });
+    assert.deepEqual(await traduireMessages(base.db, client, fils), { traduits: 0, echecs: 0 });
+    assert.equal(appels, 1);
+    const cle = cleMessageEnFrancais('Hola, todavía no he recibido mi pedido 4521.');
+    const t = (await lireTraductions(base.db, [cle, 'pas une clé'])).get(cle);
+    assert.deepEqual(t, { langueSource: 'es', vers: 'fr', texte: 'Bonjour, je n’ai pas encore reçu ma commande 4521.' });
+    const [{ n }] = await base.sql`select count(*)::int as n from appels_ia where usage = 'traduction' and modele = 'claude-opus-5-5'`;
+    assert.equal(n, 1);
+    assert.equal(await garderTraduction(base.db, 'message:abc:fr', { langueSource: 'es', vers: 'fr', texte: 'x' }), false);
+    await assert.rejects(base.sql`insert into traductions (cle, langue_source, vers, traduction) values ('autre:1', 'es', 'fr', 'x')`);
+  });
+
+  it('un n° changé par le modèle : rien gardé, échec compté', async () => {
+    await base.sql`truncate traductions`;
+    let appels = 0;
+    const faux: ClientEnquete = { messages: { create: async () => { appels++; return { stop_reason: 'end_turn', usage: { input_tokens: 1, output_tokens: 1 }, content: [{ type: 'text', text: JSON.stringify({ langue_source: 'en', traduction: 'Commande 999' }) }] }; } } };
+    const fils: FilGmail[] = [{ id: 'fil2', messages: [message('a', 'Hello, my order 123 has not arrived yet.'), message('b', 'Hello again, my order 124 is still missing.')] }];
+    assert.deepEqual(await traduireMessages(base.db, faux, fils), { traduits: 0, echecs: 2 });
+    assert.equal(appels, 2);
+    const [{ n }] = await base.sql`select count(*)::int as n from traductions`;
+    assert.equal(n, 0);
+  });
+
+  it('purge : seules les traductions de plus de 30 jours partent', async () => {
+    await base.sql`truncate traductions`;
+    const maintenant = new Date('2026-12-15T12:00:00Z');
+    await garderTraduction(base.db, `message:${'a'.repeat(40)}:fr`, { langueSource: 'en', vers: 'fr', texte: 'ancienne' }, new Date('2026-11-01T00:00:00Z'));
+    await garderTraduction(base.db, `message:${'b'.repeat(40)}:fr`, { langueSource: 'en', vers: 'fr', texte: 'récente' }, new Date('2026-12-10T00:00:00Z'));
+    assert.equal(await purgerTraductions(base.db, maintenant), 1);
+    assert.equal((await lireTraductions(base.db, [`message:${'b'.repeat(40)}:fr`])).size, 1);
+  });
+});

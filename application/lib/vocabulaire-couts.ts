@@ -46,6 +46,7 @@ export const LIBELLE_USAGE: Record<string, string> = {
   suite: 'Lecture d’un message suivant (essai)',
   recours: 'Choix de réponse en dernier recours (essai)',
   marketing_contenu: 'Atelier de contenu (Marketing)',
+  traduction: 'Traduction des messages et des réponses',
   enquete: 'Enquête et proposition de réponse',
   agent: 'Agent SAV',
   juge: 'Juge de concordance',
@@ -56,6 +57,7 @@ export const LIBELLE_USAGE: Record<string, string> = {
 export const LIBELLE_MODELE: Record<string, string> = {
   'claude-haiku-5-5': 'Haiku 5.5',
   'claude-sonnet-5-5': 'Sonnet 5.5',
+  'claude-opus-5-5': 'Opus 5.5',
   mixte: 'Haiku et Sonnet (estimé)',
 };
 
