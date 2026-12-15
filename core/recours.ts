@@ -179,13 +179,15 @@ export function sousRaisonDuVide(raison: string, e: Entree, sortie: Sortie, f: F
 // schéma en écart avec l'extracteur) n'a aucun fait. Chaque lecture (A, puis B) est alors routée SEULE par le vrai routeur (A = B = cette lecture, sans
 // `mixed`, sans précision demandée, constat demandé) : les faits sont ceux que le routeur LIT (commande, expédition, texte), jamais devinés ; une commande
 // introuvable ne donne que les fiches sans commande. L'union des listes des deux intentions est ouverte (listeRecours lit A et B), l'IA choisit ou rend
-// la main. Restent sans faits, chacun compté : preuve invalide, consigne, intention inconnue, langue, deux n°, et tout motif hors de cette liste.
+// la main. Restent sans faits, chacun compté : preuve invalide, consigne, intention inconnue, deux n°, et tout motif hors de cette liste.
 export const MOTIFS_RELUS: ReadonlySet<string> = new Set([
   'divergence_ab', 'divergence_non_joignable', 'divergence_livre_non_recu', 'precision_divergente', 'manques_differents', 'manques_differents_livre_non_recu',
   'veto_t9_livre_non_recu', 'categorie_incompatible', 'divergence_numero_ab', 'ecart_numero_schema_code', 'mixed',
   // Recours-7 : une preuve invalide ne tient qu'à la citation d'UN classifieur ; la lecture dont la preuve est valide se relit seule (celle qui ne l'est
   // pas rend encore preuve_invalide, sans faits, et son intention n'entre pas dans la liste). Les deux invalides : aucun fait.
   'preuve_invalide',
+  // Simon, 2026-12-15 : la langue ne bloque plus jamais l'IA ; la lecture se relit sans porte de langue (core/route.ts, langueLibre).
+  'langue_non_confirmee', 'langue_non_concordante', 'ecriture_non_latine',
 ]);
 // Exceptions de la demande de précision (étape t9, core/route.ts demanderPrecision) : la T9 refusée ne change aucun fait, la relecture sans précision les lit.
 export const ETAPES_RELUES: ReadonlySet<string> = new Set(['t9']);

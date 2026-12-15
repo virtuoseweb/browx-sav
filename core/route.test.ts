@@ -3021,6 +3021,13 @@ describe('langues comprises fr, en, es, it, de : preuve positive et concordance 
     const t = 'Bonjour, ma commande #15644 хочу отменить заказ, merci';
     assert.equal(avec('r064', (e) => enLangue(e, t, 'fr')).motif, 'ecriture_non_latine');
   });
+  it('relecture du recours (leveesRecours) : aucune porte de langue (Simon, 2026-12-15 : la langue ne bloque plus jamais l\'IA)', () => {
+    const t = 'Bonjour, ma commande #15644 хочу отменить заказ, merci';
+    const s = avec('r064', (e) => { enLangue(e, t, 'fr'); e.leveesRecours = true; });
+    assert.ok(!['ecriture_non_latine', 'langue_non_confirmee', 'langue_non_concordante'].includes(s.motif), s.motif);
+    const d = avec('r064', (e) => { enLangue(e, 'Hola, ¿dónde está mi pedido 15644? Gracias', 'fr'); e.leveesRecours = true; });
+    assert.notEqual(d.motif, 'langue_non_concordante');
+  });
   it('n° de commande ancré en en, es, it, de : « order 15644 », « pedido 15644 », « ordine 15644 », « Bestellung 15644 »', () => {
     for (const t of ['my order 15644 please', 'mi pedido 15644 gracias', 'il mio ordine 15644 grazie', 'meine Bestellung 15644 bitte', 'Bestellung Nr. 15644']) {
       assert.deepEqual(numerosStricts(t), ['15644'], t);
