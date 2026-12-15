@@ -479,6 +479,8 @@ const MOTIFS_ECRITURE: Record<string, string> = {
   // un constat que le service n'a pas pu faire (la réponse de Futurlog reste à lire).
   constat_lu_renvoi_prepare: 'Futurlog reconnaît l\'erreur : renvoi préparé par le service',
   constat_lu_adresse_constatee: 'Futurlog a modifié l\'adresse : constat fait par le service',
+  // L9, voie B (migration 0091, store/campagnes-reclamations.ts) : ancre d'une réclamation Futurlog ouverte par une campagne `message` (aucune exception).
+  campagne_reclamation_ancree: 'Réclamation Futurlog ouverte par une campagne',
   constat_lu_position_coupee: 'Constat lu de Futurlog non appliqué : action coupée',
   constat_lu_deja_ouvert: 'Constat lu de Futurlog non appliqué : renvoi déjà ouvert ou traité',
   constat_lu_deja_constate: 'Constat lu de Futurlog non appliqué : constat déjà fait par une personne',
@@ -652,7 +654,7 @@ export const EXPEDITION_SHOPIFY: Record<string, Statut> = {
 };
 
 // Campagnes SAV (lot L9) : type, statut, et issue d'une cible.
-export const TYPE_CAMPAGNE: Record<TypeCampagne, string> = { message: 'Message de l\'équipe', relance: 'Relance du flux' };
+export const TYPE_CAMPAGNE: Record<TypeCampagne, string> = { message: 'Message de l\'équipe', relance: 'Relance de l\'analyse' };
 export const STATUT_CAMPAGNE: Record<StatutCampagne, Statut> = {
   en_cours: { libelle: 'en cours', famille: 'etat-brouillon' },
   terminee: { libelle: 'terminée', famille: 'etat-envoi' },
@@ -703,6 +705,28 @@ const ISSUES_CAMPAGNE: Record<string, Statut> = {
   // Lot L12 : sort du message d'une cible `message` (store/campagnes.ts, issueSuivie), lu dans sa ligne envois_manuels.
   ...Object.fromEntries(Object.entries(SUIVI_MESSAGE).map(([code, s]) => [`message_${code}`, s])),
 };
+// Réclamation Futurlog d'une cible de campagne `message` (L9, voie B, migration 0091 ; store/campagnes-reclamations.ts issueReclamation) : l'issue de
+// l'intention, ou `ticket_<statut>` de sa ligne tickets une fois réservée. Mots de l'équipe : ni flux, ni fil, ni dossier, ni passage, ni ticket.
+const ISSUES_RECLAMATION: Record<string, Statut> = {
+  a_faire: { libelle: 'réclamation à ouvrir', famille: 'etat-brouillon' },
+  sans_commande: { libelle: 'pas de réclamation : aucune commande', famille: 'etat-ombre' },
+  deja_ouverte: { libelle: 'réclamation déjà ouverte', famille: 'etat-envoi' },
+  simulee: { libelle: 'réclamation simulée (service en observation)', famille: 'etat-ombre' },
+  commande_illisible: { libelle: 'pas de réclamation : commande illisible', famille: 'etat-attention' },
+  commande_deja_traitee: { libelle: 'pas de réclamation : commande déjà traitée', famille: 'etat-ombre' },
+  suivi_illisible: { libelle: 'pas de réclamation : suivi Futurlog illisible', famille: 'etat-attention' },
+  etat_change: { libelle: 'pas de réclamation : le colis a bougé', famille: 'etat-ombre' },
+  rendu_impossible: { libelle: 'pas de réclamation : texte incomplet', famille: 'etat-attention' },
+  ticket_prevu: { libelle: 'réclamation en cours d\'ouverture', famille: 'etat-brouillon' },
+  ticket_cree: { libelle: 'réclamation ouverte', famille: 'etat-envoi' },
+  ticket_echec: { libelle: 'réclamation refusée par Futurlog', famille: 'etat-echec' },
+  ticket_ambigu: { libelle: 'réclamation incertaine : à vérifier dans MyFuturLog', famille: 'etat-attention' },
+};
+export function issueReclamationCampagne(issue: string | null): Statut {
+  if (issue === null) return ISSUES_RECLAMATION.a_faire!;
+  return Object.hasOwn(ISSUES_RECLAMATION, issue) ? ISSUES_RECLAMATION[issue]! : { libelle: issue, famille: 'etat-ombre' }; // jamais un libellé deviné
+}
+
 export function issueCampagne(issue: string | null): Statut {
   if (issue === null || issue === 'a_traiter') return { libelle: 'à traiter', famille: 'etat-ombre' };
   if (Object.hasOwn(ISSUES_CAMPAGNE, issue)) return ISSUES_CAMPAGNE[issue]!;

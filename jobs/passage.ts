@@ -2038,8 +2038,11 @@ export async function creneauDejaReussi(db: Pick<Db, 'select'>, instant: Date): 
 // amendé par H12 b (conception `h12/ecritures.md` §6.1) : seules partent ici, en plus des messages de l'équipe, les réponses d'un geste sous la porte
 // de ce geste (core/gestes.ts porteReponseGeste : position « à confirmer », envoi manuel ouvert et clic d'une personne qui a vu le texte). Le contrôle
 // du disjoncteur ne s'y ajoute pas : il protège les envois automatiques, un message manuel ou un geste confirmé est une décision humaine.
-export async function executerManuelsSeuls(ecriture: Pick<Ecriture, 'reconcilier' | 'traiterManuels' | 'traiterGestes' | 'comptes'>): Promise<Record<string, number>> {
+// Réclamations des campagnes `message` à case cochée (L9, voie B, décision de Brow.X du 2026-12-15) : après la réconciliation, avant les envois manuels
+// (le F1 d'abord, comme F1 puis T2) ; la porte est `mode_cron` et le flux 1, jamais le mode de ce passage (jobs/actions.ts reclamationsCampagnes).
+export async function executerManuelsSeuls(ecriture: Pick<Ecriture, 'reconcilier' | 'traiterManuels' | 'traiterGestes' | 'comptes' | 'reclamationsCampagnes'>): Promise<Record<string, number>> {
   await ecriture.reconcilier();
+  await ecriture.reclamationsCampagnes?.();
   await ecriture.traiterManuels();
   await ecriture.traiterGestes();
   return { manuels_seulement: 1, ...ecriture.comptes };
@@ -2182,7 +2185,7 @@ function ecrireResume(texte: string): void {
 // Dépendances du passage `manuels` : tout ce qui touche la base ou Gmail passe par elles, pour que le test exerce le vrai enchaînement sur des doublures.
 export interface DepsManuels {
   demarrer(comptes: Record<string, number>): Promise<number>;
-  ouvrirEcriture(passageId: number): Promise<Pick<Ecriture, 'reconcilier' | 'traiterManuels' | 'traiterGestes' | 'comptes'>>;
+  ouvrirEcriture(passageId: number): Promise<Pick<Ecriture, 'reconcilier' | 'traiterManuels' | 'traiterGestes' | 'comptes' | 'reclamationsCampagnes'>>;
   clore(passageId: number, bilan: BilanPassage, controles: () => Promise<string[]>): Promise<void>;
   controles(): Promise<string[]>;
   resume(texte: string): void;

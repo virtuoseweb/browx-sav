@@ -16,6 +16,7 @@ import { motifRefusRelance } from '../../jobs/relance-fil.ts';
 import type { MotifRefusRelance } from '../../jobs/relance-fil.ts';
 import { CIBLES_MAX, RefusCritere, creerCampagneEnBase, criteresDuGroupe, lireApercu, lireGroupesSuggeres, requeteCampagne, requeteCiblesARelancer, requeteEcrireIssue, requeteLibererCible, requeteManuelDeLaCible, requetePrendreCible, requeteTerminer, APERCU_MAX, ID_CAMPAGNE } from '../../store/campagnes.ts';
 import type { Criteres, GroupeSuggere, LigneApercu, NouvelleCampagne } from '../../store/campagnes.ts';
+import { ecrireIntentionReclamation } from '../../store/campagnes-reclamations.ts';
 import { reglagesEnvoiManuel } from '../../store/db.ts';
 import type { Db, ReglagesEnvoiManuel } from '../../store/db.ts';
 import type { Role } from '../../store/reglages.ts';
@@ -152,6 +153,8 @@ export interface DemandeCampagne {
   confirme: boolean;
   nombre: number | null; // nombre de cibles nommé par la case de confirmation
   texte: string | null; // `message` seulement : la saisie, jamais gardée
+  // `message` seulement (voie B, décision de Brow.X du 2026-12-15) : case « Ouvrir aussi la réclamation Futurlog de chaque commande », gardée sur la campagne.
+  reclamation?: boolean;
   maintenant?: Date;
 }
 
@@ -179,7 +182,7 @@ export async function creerCampagne(d: DepotCampagne, q: DemandeCampagne): Promi
   if (a.cibles.length > CIBLES_MAX) return refus('plus_de_50_cibles');
   // La case nomme un nombre : s'il n'est plus celui de la sélection recalculée (un dossier a bougé entre l'aperçu et la confirmation), refus.
   if (q.nombre !== a.cibles.length) return refus('selection_changee');
-  const c = await d.creer({ type: q.type, auteur, criteres: q.criteres, empreinte, cibles: a.cibles });
+  const c = await d.creer({ type: q.type, auteur, criteres: q.criteres, empreinte, cibles: a.cibles, reclamation: q.type === 'message' && q.reclamation === true });
   return { ok: true, id: c.id, type: q.type, cibles: a.cibles.length, journalId: c.journalId };
 }
 
@@ -197,7 +200,7 @@ export function codeCritere(e: unknown): CodeRefusCampagne | null {
 
 // --- `message` : une cible ---
 
-export interface CampagneLue { id: number; type: TypeCampagne; empreinte: string | null; statut: string }
+export interface CampagneLue { id: number; type: TypeCampagne; empreinte: string | null; statut: string; reclamation?: boolean }
 
 export interface DepotCible {
   campagne(id: number): Promise<CampagneLue | null>;
@@ -209,6 +212,8 @@ export interface DepotCible {
   // Valeurs des balises de CETTE cible, lues au moment du traitement (valeurs-campagne.ts) ; null : lecture nécessaire indisponible (la cible reste à
   // traiter). Absente : aucune valeur, donc toute balise reste vide et la cible est refusée.
   valeurs?(dossierId: number, filId: string, maintenant: Date, balises: readonly BaliseCampagne[]): Promise<Valeurs | null>;
+  // Voie B (migration 0091) : intention de réclamation Futurlog de la cible, écrite une fois (store/campagnes-reclamations.ts). Absent : aucune intention.
+  ecrireReclamation?(campagneId: number, filId: string, dossierId: number): Promise<unknown>;
 }
 
 export interface DemandeCible {
@@ -224,6 +229,8 @@ export type IssueCible = { ok: true; issue: string } | { ok: false; code: CodeRe
 
 // Refus de l'envoi manuel qui ne disent rien de la cible : la cible reste à traiter et la boucle du navigateur s'arrête (reprise plus tard).
 export const REFUS_PASSAGERS = ['arret_actif', 'envoi_manuel_coupe', 'configuration_absente', 'gmail_indisponible'] as const;
+
+const ISSUES_MESSAGE_VIVANT: readonly string[] = ['brouillon_prevu', 'planifie', 'prevu', 'envoye', 'ambigu'].map((st) => `manuel_${st}`);
 
 // Une cible d'une campagne `message`. Avant toute prise : droits, campagne `message` en cours, texte posté = texte confirmé (empreinte).
 export async function traiterCibleMessage(
@@ -264,6 +271,11 @@ export async function traiterCibleMessage(
       return { ok: false, code: 'interrompue', passager: r.code };
     }
     issue = r.issue === 'accepte' ? 'planifie' : `refus_${r.code}${r.detail ? `:${r.detail}` : ''}`;
+  }
+  // Voie B : case cochée à la création, et le message de la cible existe (planifié maintenant, ou ligne déjà née d'un clic coupé, ni annulée ni en échec) : UNE
+  // intention de réclamation, avec l'état Futurlog gardé en base à cet instant (aucun appel Futurlog d'ici). Le passage `manuels` l'exécute.
+  if (c.reclamation === true && d.ecrireReclamation !== undefined && (issue === 'planifie' || ISSUES_MESSAGE_VIVANT.includes(issue))) {
+    await d.ecrireReclamation(q.campagneId, q.filId, prise.dossierId);
   }
   await d.ecrireIssue(q.campagneId, q.filId, issue);
   return { ok: true, issue };
@@ -314,7 +326,7 @@ export function depotCibleReel(db: Db, env: Record<string, string | undefined> =
     valeurs: (dossierId, filId, maintenant, balises) => lireValeursCampagne(lectures, dossierId, filId, maintenant, balises),
     async campagne(id) {
       const [c] = await requeteCampagne(db, id);
-      return c === undefined ? null : { id: c.id, type: c.type, empreinte: c.empreinte, statut: c.statut };
+      return c === undefined ? null : { id: c.id, type: c.type, empreinte: c.empreinte, statut: c.statut, reclamation: c.reclamationF1 };
     },
     async prendre(campagneId, filId, maintenant) {
       const [r] = await requetePrendreCible(db, campagneId, filId, maintenant);
@@ -333,6 +345,7 @@ export function depotCibleReel(db: Db, env: Record<string, string | undefined> =
     async terminer(id) {
       return (await requeteTerminer(db, id)).length > 0;
     },
+    ecrireReclamation: (campagneId, filId, dossierId) => ecrireIntentionReclamation(db, { campagneId, filId, dossierId }),
   };
 }
 

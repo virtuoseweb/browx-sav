@@ -53,6 +53,7 @@ export async function creer(f: FormData): Promise<IssueCreation> {
   const r = await creerCampagne(depotCampagneReel(db), {
     role: m.role, auteur: m.adresse, type: champ(f, 'type'), criteres, confirme: champ(f, 'confirme') === 'oui', nombre,
     texte: champ(f, 'type') === 'message' ? champ(f, 'texte') : null,
+    reclamation: champ(f, 'type') === 'message' && champ(f, 'reclamation') === 'oui', // voie B : gardée sur la campagne, jamais reposée par cible
   });
   if (!r.ok) return r;
   if (r.type === 'message') {

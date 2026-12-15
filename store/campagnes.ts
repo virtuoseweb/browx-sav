@@ -220,6 +220,8 @@ export interface NouvelleCampagne {
   criteres: Criteres;
   empreinte: string | null; // `message` seulement
   cibles: { dossierId: number; filId: string }[];
+  // `message` seulement (migration 0091, voie B) : case « Ouvrir aussi la réclamation Futurlog de chaque commande », gardée ici une fois pour toutes.
+  reclamation?: boolean;
 }
 
 // Campagne, cibles et ligne de journal dans une seule transaction. Le nombre de cibles est borné par la contrainte (1 à 50) ET ici.
@@ -227,7 +229,7 @@ export async function creerCampagneEnBase(db: Db, n: NouvelleCampagne): Promise<
   if (n.cibles.length < 1 || n.cibles.length > CIBLES_MAX) throw new RefusCritere('nombre_de_cibles');
   return db.transaction(async (tx) => {
     const [c] = await tx.insert(campagnes).values({
-      type: n.type, auteur: n.auteur, criteres: { ...n.criteres }, empreinte: n.empreinte, nbCibles: n.cibles.length,
+      type: n.type, auteur: n.auteur, criteres: { ...n.criteres }, empreinte: n.empreinte, nbCibles: n.cibles.length, reclamationF1: n.type === 'message' && n.reclamation === true,
     }).returning({ id: campagnes.id });
     await tx.insert(campagnesCibles).values(n.cibles.map((x) => ({ campagneId: c!.id, dossierId: x.dossierId, filId: x.filId })));
     const [j] = await tx.insert(journalReglages).values({ auteur: n.auteur, cle: CLE_CAMPAGNE, avant: n.type, apres: `${c!.id}:${n.cibles.length}`, motif: 'demande' })
@@ -239,7 +241,7 @@ export async function creerCampagneEnBase(db: Db, n: NouvelleCampagne): Promise<
 export function requeteCampagne(db: Pick<Db, 'select'>, id: number) {
   return db.select({
     id: campagnes.id, type: campagnes.type, auteur: campagnes.auteur, creeLe: campagnes.creeLe, criteres: campagnes.criteres, empreinte: campagnes.empreinte,
-    nbCibles: campagnes.nbCibles, statut: campagnes.statut,
+    nbCibles: campagnes.nbCibles, statut: campagnes.statut, reclamationF1: campagnes.reclamationF1,
   }).from(campagnes).where(eq(campagnes.id, id));
 }
 

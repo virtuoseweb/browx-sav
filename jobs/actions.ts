@@ -125,13 +125,15 @@ import type { Piste, ReglagesRelance } from '../core/relance-futurlog.ts';
 import { exceptionUnique, faitsRelanceDuTicket, issueRelance, lireReglagesRelance, relancesAReconcilier, reserverRelance, ticketsARelancer } from '../store/relances-futurlog.ts';
 import type { ContexteLecture, DemandeReservation, FaitsTicketRelance, IssueRelance, ReservationRelance } from '../store/relances-futurlog.ts';
 import { validationsDossier } from '../store/schema.ts';
-import type { StatutEnvoi, StatutEnvoiManuel } from '../store/schema.ts';
+import type { ExpeditionGardee, IssueReclamationCampagne, ModePassage, StatutEnvoi, StatutEnvoiManuel } from '../store/schema.ts';
+import { MOTIF_ANCRE_RECLAMATION, REGLE_RECLAMATION_CAMPAGNE, intentionsAFaire, reclamationDejaOuverte, requeteIssueIntention, reserverReclamationCampagne } from '../store/campagnes-reclamations.ts';
+import type { IntentionReclamation } from '../store/campagnes-reclamations.ts';
 import { lireModeCron, reglagesEnvoiManuel, reglagesOuverts, requeteParametre } from '../store/db.ts';
 import type { ReglagesEnvoiManuel } from '../store/db.ts';
 import { controlerFilManuel } from './envoi-manuel.ts';
 import { relireFreres } from './freres-gmail.ts';
 import type { SigneFrere } from './freres-gmail.ts';
-import { analyserFil, deLEquipe, deNotreCoteBrut, dernierRemerciementSeul, derniereDate, estAdresseBrowX, estNotreEnvoi, etatFuturlog, exceptionHorsRouteur, joursOuvresDepuis, joursOuvresDepuisDate, nosEnvois } from './entree.ts';
+import { analyserFil, aucuneActionHorsRouteur, deLEquipe, deNotreCoteBrut, dernierRemerciementSeul, derniereDate, estAdresseBrowX, estNotreEnvoi, etatFuturlog, exceptionHorsRouteur, joursOuvresDepuis, joursOuvresDepuisDate, nosEnvois } from './entree.ts';
 import { COMMANDE_EN_PREPARATION_MAX_JO, ETATS_COLIS_TROP_TARD, IMMOBILE_N_JO, RECENT_N_JO } from '../core/route.ts';
 import { numeroDuCas, rendreTicketSimule, variablesMessage } from './brouillons.ts';
 import type { ContexteDecision } from './passage.ts';
@@ -356,6 +358,18 @@ export interface OptionsEcriture {
   reponseBase?: { depot: DepotBase & DepotBaseAuto; client: ClientEnquete | null };
   // Relances des réclamations Futurlog (décision de Brow.X du 2026-11-30) ; absent (tests d'avant) : relancerFuturlog ne fait rien.
   relances?: DepotRelances;
+  // Réclamations des campagnes `message` (L9, voie B, 2026-12-15) ; absent (tests d'avant) : reclamationsCampagnes ne fait rien.
+  campagnes?: DepotReclamationsCampagne;
+}
+
+// Accès à la base des réclamations de campagne (store/campagnes-reclamations.ts) ; implémenté par depotReclamationsCampagneReel, remplacé par un faux dans les tests.
+export interface DepotReclamationsCampagne {
+  modeCron(): Promise<ModePassage>; // relu à chaque usage ; illisible : la lecture lève (jamais une position supposée)
+  aFaire(): Promise<IntentionReclamation[]>;
+  dejaOuverte(commande: string): Promise<boolean>;
+  // Ancre, ligne tickets `prevu` et intention `reservee`, une transaction (le dépôt pose le passage) ; 'pris' : intention déjà traitée.
+  reserver(i: IntentionReclamation, modeleEmpreinte: string): Promise<number | 'deja_ouverte' | 'pris'>;
+  issue(id: number, issue: Exclude<IssueReclamationCampagne, 'reservee'>): Promise<boolean>; // écrite une fois ; vrai si écrite
 }
 
 // Accès à la base des relances Futurlog (store/relances-futurlog.ts) ; implémenté par depotRelancesReel, remplacé par un faux dans les tests.
@@ -702,6 +716,8 @@ export interface Ecriture {
   // Revue de H13 : écritures des actions laissées en cours par un passage mort (aussi appelée par reconcilier) ; au début d'un passage, sous le verrou.
   reconcilierGestes?(): Promise<void>;
   traiterManuels(): Promise<void>; // envois manuels : tout passage non rejeu, quel que soit son mode (lot L6)
+  // Réclamations Futurlog des campagnes `message` à case cochée (L9, voie B) : passage `manuels` seulement (jobs/passage.ts executerManuelsSeuls).
+  reclamationsCampagnes?(): Promise<void>;
   traiterGestes(): Promise<void>; // gestes de H12 b et leurs réponses : tout passage non rejeu, au début et après les décisions (lot D)
   // Lot L5 (défaut 2) : `relances: false` au début du passage : une relance de la cliente ne part qu'après les décisions du passage (fin), jamais avant
   // qu'un message arrivé entre-temps soit décidé. Absent : toutes les lignes dues.
@@ -719,6 +735,23 @@ export function messagesApresGeste(apres: readonly FilGmail['messages'][number][
     messageClienteApres: apres === null || apres.some((m) => !deNotreCoteBrut(m, boite)),
     reponseEquipeApres: apres !== null && apres.some((m) => deLEquipe(m, boite)),
   };
+}
+
+// Relecture du noyau d'une réclamation (noyauTicket) : refus nommés, sans appel. Pour une décision, les motifs d'avant l'extraction du noyau.
+type RefusRelecture = 'commande_illisible' | 'commande_deja_traitee' | 'suivi_illisible' | 'etat_change';
+const MOTIF_RELECTURE_DECISION: Readonly<Record<RefusRelecture, string>> = {
+  commande_illisible: 'ticket_commande_illisible', commande_deja_traitee: 'ticket_commande_deja_traitee', suivi_illisible: 'ticket_suivi_illisible', etat_change: 'ticket_etat_change',
+};
+const R_CAMPAGNE = REGLE_RECLAMATION_CAMPAGNE;
+
+// État de référence d'une réclamation de campagne : les entrées Futurlog gardées en base au clic (etats_futurlog, réduites : ni lien ni lignes de produits),
+// remises dans la forme lue par suiviDe et rendreTicketSimule. null : aucun état gardé (la relecture refuse : `etat_change`).
+export function expeditionsDeReference(commande: string, reference: readonly ExpeditionGardee[] | null): ExpeditionFuturlog[] | undefined {
+  if (reference === null) return undefined;
+  return reference.map((e) => ({
+    numero: commande, etat: e.etat, codeEtat: e.codeEtat, lignesCommande: null,
+    colis: e.colis.map((c) => ({ transporteur: c.transporteur, numeroSuivi: c.numeroSuivi, urlSuivi: null, dateExpedition: c.dateExpedition, etat: c.etat, codeEtat: c.codeEtat, lignes: null })),
+  }));
 }
 
 export function creerEcriture(o: OptionsEcriture): Ecriture {
@@ -900,63 +933,158 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     if ('erreur' in r) return ticketSansEmail(c, 'ticket_rendu_impossible');
     if (!reglagesOuverts(await o.depot.reglages(flux))) return ticketSansEmail(c, 'ticket_reglages_fermes');
     // Relecture d'exécution du ticket F1 (invariant « relecture avant chaque appel », lot L5) : la décision a lu la commande et le suivi à l'analyse, avant
-    // le classement ; juste avant la réservation, la commande est relue dans Shopify (une lecture par appel, jamais en cache) et le suivi dans Futurlog.
-    // Commande absente, annulée, remboursée ou avec un retour (mêmes faits que T13) : `ticket_commande_deja_traitee` ; état Futurlog différent de celui
-    // décidé : `ticket_etat_change`. Lecture en échec : aucun ticket, exception (refus d'accès relancé). Rien n'est réservé.
-    if (code === 'F1') {
+    // le classement ; juste avant la réservation, la commande est relue dans Shopify et le suivi dans Futurlog (noyauTicket), comparé à l'état DÉCIDÉ.
+    // Mêmes motifs qu'avant l'extraction du noyau (L9, voie B) : `ticket_commande_deja_traitee`, `ticket_etat_change`, lectures en échec.
+    const n = await noyauTicket({
+      code, commande, rendu: r.rendu, pieces, filId: c.filId,
+      relecture: code === 'F1' ? { etats: suiviDe(c.expeditions.length === 0 ? undefined : c.expeditions)?.etats ?? null } : null,
+      reserver: () => o.depot.reserverTicket({
+        passageId: c.passageId, decisionId: c.decisionId, commande, codeAction: code, modeleEmpreinte: r.rendu.empreinteModele, filId: c.filId, validation,
+      }),
+      exception: (id, sur) => ({
+        cle: `ticket:${id}:${c.decisionId}`, filId: c.filId, motif: sur ? 'ticket_refuse' : 'ecriture_futurlog_ambigue', regle: '§6', urgente: !sur, demandeurHache: c.demandeurHache,
+      }),
+      issueEnEchec: (id) => ticketOuvertSansEmail(c, id),
+    });
+    if ('refus' in n) return ticketSansEmail(c, MOTIF_RELECTURE_DECISION[n.refus]);
+    // Mêmes motifs que les gardes d'avant la relecture : l'équipe a pris la main, ou annulé (ou refait) la validation, pendant la relecture.
+    if ('reservation' in n) {
+      if (n.reservation === 'fil_repris') return ticketSansEmail(c, 'envoi_annule_fil_repris');
+      if (n.reservation === 'validation_retiree') return ticketSansEmail(c, 'ticket_sans_validation');
+      return ticketSansEmail(c, 'ticket_deja_ligne');
+    }
+    return n.issue === 'cree' ? n.id : null;
+  }
+
+  // --- Noyau d'une réclamation Futurlog (L9, voie B, décision de Brow.X du 2026-12-15) ---
+  // Partagé par les décisions (ouvrirTicket) et les campagnes `message` (reclamationsCampagnes), sans rien lire d'une décision :
+  //  1. relecture (F1 seulement) : la commande relue dans Shopify (une lecture par appel, jamais en cache ; absente, annulée, remboursée ou avec un retour,
+  //     mêmes faits que T13 : `commande_deja_traitee`), puis le suivi relu dans Futurlog, comparé à l'état de référence de l'appelant (état décidé, ou état
+  //     gardé en base au clic de la campagne ; absent : `etat_change`). Lecture en échec : refus nommé, un refus d'accès est relancé. Rien n'est réservé.
+  //  2. réservation par l'appelant (ligne tickets `prevu` AVANT l'appel) ; un refus de réservation est rendu tel quel ;
+  //  3. UN appel. Refus sûr : rien n'est créé (`echec`) ; tout le reste (coupure, 5xx, réponse sans n°, erreur inconnue) : `ambigu`, jamais rejoué. Issue et
+  //     exception (clé de l'appelant) dans la même transaction : un ticket `ambigu` sans exception ne serait jamais repris ; si elle échoue, le ticket reste
+  //     `prevu` et la réconciliation le reprend. Écrite avant de relancer un refus d'accès ;
+  //  4. `cree` : issue écrite ; en échec, le ticket existe chez Futurlog mais sa ligne reste `prevu` : l'appelant le signale tout de suite, l'erreur est relancée.
+  async function noyauTicket<R>(x: {
+    code: CodeTicketExecute; commande: string; rendu: Rendu; pieces: PieceTicket[]; filId: string;
+    relecture: { etats: readonly number[] | null } | null;
+    reserver(): Promise<number | R>;
+    exception(id: number, sur: boolean): ExceptionEnvoi;
+    issueEnEchec(id: number): Promise<void>;
+  }): Promise<{ refus: RefusRelecture } | { reservation: R } | { id: number; issue: 'cree' | 'echec' | 'ambigu' }> {
+    if (x.relecture !== null) {
       let lue: CommandeRelue | null;
       let suivi: SuiviRelu | null;
       try {
-        lue = await o.outils.commandeShopify(commande);
+        lue = await o.outils.commandeShopify(x.commande);
       } catch (e) {
         if (e instanceof ErreurAuthShopify) throw e;
-        return ticketSansEmail(c, 'ticket_commande_illisible');
+        return { refus: 'commande_illisible' };
       }
-      if (lue === null || lue.annulee || lue.remboursement || lue.retourExistant) return ticketSansEmail(c, 'ticket_commande_deja_traitee');
+      if (lue === null || lue.annulee || lue.remboursement || lue.retourExistant) return { refus: 'commande_deja_traitee' };
       try {
-        suivi = await o.outils.suivi(commande);
+        suivi = await o.outils.suivi(x.commande);
       } catch (e) {
         if (e instanceof ErreurAuthFuturlog) throw e;
-        return ticketSansEmail(c, 'ticket_suivi_illisible');
+        return { refus: 'suivi_illisible' };
       }
-      const decide = suiviDe(c.expeditions.length === 0 ? undefined : c.expeditions);
-      if (suivi === null || decide === null || suivi.etats.join(',') !== decide.etats.join(',')) return ticketSansEmail(c, 'ticket_etat_change');
+      if (suivi === null || x.relecture.etats === null || suivi.etats.join(',') !== x.relecture.etats.join(',')) return { refus: 'etat_change' };
     }
-    const id = await o.depot.reserverTicket({
-      passageId: c.passageId, decisionId: c.decisionId, commande, codeAction: code, modeleEmpreinte: r.rendu.empreinteModele, filId: c.filId, validation,
-    });
-    // Mêmes motifs que les gardes d'avant la relecture : l'équipe a pris la main, ou annulé (ou refait) la validation, pendant la relecture.
-    if (id === 'fil_repris') return ticketSansEmail(c, 'envoi_annule_fil_repris');
-    if (id === 'validation_retiree') return ticketSansEmail(c, 'ticket_sans_validation');
-    if (id === null) return ticketSansEmail(c, 'ticket_deja_ligne');
+    const id = await x.reserver();
+    if (typeof id !== 'number') return { reservation: id };
     let cree: { ticket: string; logId: number | null };
     try {
-      cree = await o.outils.creerTicket({ sujet: r.rendu.objet ?? '', message: r.rendu.corps, commande, pieces });
+      cree = await o.outils.creerTicket({ sujet: x.rendu.objet ?? '', message: x.rendu.corps, commande: x.commande, pieces: x.pieces });
     } catch (e) {
-      // Refus sûr : rien n'est créé. Tout le reste (coupure, 5xx, réponse sans n°, erreur inconnue) : issue inconnue, jamais rejouée.
       const sur = e instanceof ErreurFuturlog && e.code !== 'ticket_ambigu';
       const detail = `${sur ? 'refus' : 'ambigu'}:${e instanceof ErreurFuturlog ? e.code : erreurCourte(e)}`.slice(0, 200);
-      // Issue et exception dans la même transaction : un ticket `ambigu` sans exception ne serait jamais repris. Si elle échoue, le ticket
-      // reste `prevu` et la réconciliation le reprend. Ambigu : le ticket est peut-être ouvert, urgente. Écrite avant de relancer un refus d'accès.
-      await o.depot.issueTicketEtException(id, { statut: sur ? 'echec' : 'ambigu', detail, logId: e instanceof ErreurFuturlog && e.logId !== null ? String(e.logId) : null }, {
-        cle: `ticket:${id}:${c.decisionId}`, filId: c.filId, motif: sur ? 'ticket_refuse' : 'ecriture_futurlog_ambigue', regle: '§6', urgente: !sur, demandeurHache: c.demandeurHache,
-      });
+      await o.depot.issueTicketEtException(id, { statut: sur ? 'echec' : 'ambigu', detail, logId: e instanceof ErreurFuturlog && e.logId !== null ? String(e.logId) : null }, x.exception(id, sur));
       compter(sur ? 'ticket_echec' : 'ticket_ambigu');
       compter('exception_envoi');
       levees++;
-      journal(`fil ${hacherId(c.filId)} : ticket ${code} sans e-mail (${detail})`);
+      journal(`fil ${hacherId(x.filId)} : ticket ${x.code} sans e-mail (${detail})`);
       if (arretFuturlog(e)) throw e;
-      return null;
+      return { id, issue: sur ? 'echec' : 'ambigu' };
     }
     try {
       await o.depot.issueTicket(id, { statut: 'cree', ticketFuturlog: cree.ticket, logId: cree.logId === null ? null : String(cree.logId) });
     } catch (e) {
-      // Le ticket existe chez Futurlog mais sa ligne reste `prevu` : l'équipe doit le savoir tout de suite (jamais un silence).
-      await auMieux(ticketOuvertSansEmail(c, id));
+      await auMieux(x.issueEnEchec(id));
       throw e;
     }
     compter('ticket_cree');
-    return id;
+    return { id, issue: 'cree' };
+  }
+
+  // Réclamations des campagnes `message` à case cochée (L9, voie B, décision de Brow.X du 2026-12-15 ; store/campagnes-reclamations.ts). Passage `manuels`,
+  // après la réconciliation. Pour chaque intention écrite au clic, dans l'ordre :
+  //  - réclamation F1 déjà là pour la commande (hors `echec`) : `deja_ouverte`, aucun appel (jamais deux F1 pour une commande) ;
+  //  - porte : interrupteur levé (sinon arrêt, rien n'est consommé), puis `mode_cron` = envoi ET flux 1 ouvert (reglagesOuverts) ; sinon `simulee`, comptée, aucune
+  //    lecture ni appel. Le passage `manuels` est ouvert en ombre : sa piste (passageMode) n'est JAMAIS lue ici ;
+  //  - rendu du F1 (n° de commande, colis unique de l'état de référence) ; impossible : `rendu_impossible` ;
+  //  - noyau : relecture Shopify et Futurlog contre l'état de référence, porte relue juste avant la réservation (changée : l'intention reste à faire), réservation
+  //    ancrée (store/campagnes-reclamations.ts), UN appel ; refus sûr ou issue inconnue : exception à la clé de la cible, jamais rejouée.
+  async function reclamationsCampagnes(): Promise<void> {
+    const k = o.campagnes;
+    if (k === undefined) return;
+    const porte = async (): Promise<'arret' | 'reelle' | 'simulee'> => {
+      const re = await o.depot.reglages('flux_1');
+      if (re.arret) return 'arret';
+      return (await k.modeCron()) === 'envoi' && reglagesOuverts(re) ? 'reelle' : 'simulee';
+    };
+    const finir = async (i: IntentionReclamation, issue: Exclude<IssueReclamationCampagne, 'reservee'>): Promise<void> => {
+      if (await k.issue(i.id, issue)) compter(`campagne_reclamation_${issue}`);
+      journal(`fil ${hacherId(i.filId)} : réclamation de la campagne ${i.campagneId} : ${issue}`);
+    };
+    for (const i of await k.aFaire()) {
+      if (await k.dejaOuverte(i.commande)) {
+        await finir(i, 'deja_ouverte');
+        continue;
+      }
+      const p = await porte();
+      if (p === 'arret') return void compter('campagne_reclamation_arret');
+      if (p === 'simulee') {
+        await finir(i, 'simulee');
+        continue;
+      }
+      const reference = expeditionsDeReference(i.commande, i.reference);
+      const etatsReference = suiviDe(reference)?.etats ?? null;
+      // Aucun état gardé au clic, ou plusieurs entrées (reliquat) : rien à comparer, comme un état décidé absent (`etat_change`), sans lecture.
+      if (etatsReference === null) {
+        await finir(i, 'etat_change');
+        continue;
+      }
+      let rendu: Rendu;
+      try {
+        const r = rendreTicketSimule('F1', i.commande, reference ?? [], await modeles('F1'));
+        if ('erreur' in r) {
+          await finir(i, 'rendu_impossible');
+          continue;
+        }
+        rendu = r.rendu;
+      } catch (e) {
+        if (!(e instanceof ErreurModele)) throw e;
+        await finir(i, 'rendu_impossible');
+        continue;
+      }
+      const cle = `campagne:${i.campagneId}:${i.filId}`;
+      const n = await noyauTicket<'deja_ouverte' | 'pris' | 'porte_changee'>({
+        code: 'F1', commande: i.commande, rendu, pieces: [], filId: i.filId,
+        relecture: { etats: etatsReference },
+        reserver: async () => ((await porte()) === 'reelle' ? k.reserver(i, rendu.empreinteModele) : 'porte_changee'),
+        exception: (_id, sur) => ({
+          cle, filId: i.filId, motif: sur ? 'ticket_refuse' : 'ecriture_futurlog_ambigue', regle: R_CAMPAGNE, urgente: !sur, demandeurHache: i.demandeurHache,
+        }),
+        issueEnEchec: () => lever({ cle, filId: i.filId, motif: 'ecriture_futurlog_ambigue', regle: R_CAMPAGNE, urgente: true, demandeurHache: i.demandeurHache }),
+      });
+      if ('refus' in n) await finir(i, n.refus);
+      else if ('reservation' in n) compter(`campagne_reclamation_${n.reservation}`);
+      else {
+        compter(`campagne_reclamation_ticket_${n.issue}`);
+        journal(`fil ${hacherId(i.filId)} : réclamation de la campagne ${i.campagneId} : ticket ${n.issue}`);
+      }
+    }
   }
 
   // Toute erreur avant la ligne (réglages ou réservation du ticket illisibles, rendu, base) : la décision est écrite et le fil ne sera pas
@@ -3015,7 +3143,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
   }
 
   return {
-    comptes, reconcilier, reconcilierGestes, traiterManuels, traiterGestes, executerDus, relancerFuturlog,
+    comptes, reconcilier, reconcilierGestes, traiterManuels, traiterGestes, executerDus, relancerFuturlog, reclamationsCampagnes,
     async apresDecision(c) {
       await planifier(c);
       await preparer(c);
@@ -3552,8 +3680,23 @@ export async function ecritureSurConnecteurs(
     gestes: { depot: depotGestesReel(db, passage.passageId, passage.versionRouteur), passageId: passage.passageId, outils: c.gestes },
     manuel: { depot: depotManuelReel(db, passage.passageId, passage.versionRouteur), outils: c.manuel },
     relances: depotRelancesReel(db, passage.passageId, passage.versionRouteur),
+    campagnes: depotReclamationsCampagneReel(db, passage.passageId, passage.versionRouteur),
     outils: c.ecriture,
   });
+}
+
+// Réclamations des campagnes `message` (store/campagnes-reclamations.ts) : lectures et écritures à l'appel, jamais gardées ; l'ancre est une décision
+// `aucune_action` de l'exécuteur (MOTIF_ANCRE_RECLAMATION), écrite dans la transaction de la réservation.
+export function depotReclamationsCampagneReel(db: Db, passageId: number, versionRouteur: string): DepotReclamationsCampagne {
+  return {
+    modeCron: () => lireModeCron(db),
+    aFaire: () => intentionsAFaire(db),
+    dejaOuverte: (commande) => reclamationDejaOuverte(db, commande),
+    reserver: (i, modeleEmpreinte) => reserverReclamationCampagne(db, i, {
+      passageId, versionRouteur, modeleEmpreinte, sortieAncre: aucuneActionHorsRouteur(MOTIF_ANCRE_RECLAMATION, REGLE_RECLAMATION_CAMPAGNE),
+    }),
+    issue: async (id, issue) => (await requeteIssueIntention(db, id, issue, passageId)).length > 0,
+  };
 }
 
 // `reponseBase` (K8) : client Claude du service pour la réponse tirée de la base ; absent ou null : rien n'est tenté (T15 comme avant).

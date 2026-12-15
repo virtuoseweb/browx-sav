@@ -101,6 +101,15 @@ describe('creerCampagne : droits, case et nombre revérifiés côté serveur, pl
     });
   }
 
+  it('voie B : la case « réclamation Futurlog » est gardée sur une campagne `message`, jamais sur une `relance`', async () => {
+    const d = depotCampagne([ligne(1), ligne(2)]);
+    await creerCampagne(d, { ...demande, reclamation: true });
+    await creerCampagne(d, demande);
+    const r = depotCampagne([ligne(1)]);
+    await creerCampagne(r, { ...demande, type: 'relance', texte: null, nombre: 1, reclamation: true });
+    assert.deepEqual([d.crees[0]!.reclamation, d.crees[1]!.reclamation, r.crees[0]!.reclamation], [true, false, false]);
+  });
+
   it('relance : sans texte ni empreinte, envoi manuel coupé indifférent ; arrêt toujours refusé', async () => {
     const d = depotCampagne([ligne(1)], { actif: false });
     assert.deepEqual(await creerCampagne(d, { ...demande, type: 'relance', texte: null, nombre: 1 }), { ok: true, id: 12, type: 'relance', cibles: 1, journalId: 40 });
@@ -174,11 +183,13 @@ function depotManuel(o: { actif?: boolean; arret?: boolean; autoEnAttente?: bool
   };
 }
 
-function depotCible(c: CampagneLue | null, o: { existant?: string | null } = {}): DepotCible & { issues: Map<string, string | null>; journal: string[] } {
+function depotCible(c: CampagneLue | null, o: { existant?: string | null } = {}): DepotCible & { issues: Map<string, string | null>; journal: string[]; reclamations: string[] } {
   const issues = new Map<string, string | null>([['f1', null]]);
   const journal: string[] = [];
+  const reclamations: string[] = [];
   return {
-    issues, journal,
+    issues, journal, reclamations,
+    async ecrireReclamation(id, filId, dossierId) { reclamations.push(`${id}:${filId}:${dossierId}`); },
     async campagne(id) { journal.push(`campagne:${id}`); return c; },
     async prendre(_id, filId) {
       if (!issues.has(filId) || issues.get(filId) !== null) return null;
@@ -255,6 +266,26 @@ describe('traiterCibleMessage : le travail de l\'envoi manuel de L6, cible par c
     assert.equal(d.issues.get('f1'), null);
     assert.deepEqual(await traiterCibleMessage(d, depotManuel(), null, qCible), { ok: false, code: 'interrompue', passager: 'configuration_absente' });
     assert.deepEqual([...REFUS_PASSAGERS].sort(), ['arret_actif', 'configuration_absente', 'envoi_manuel_coupe', 'gmail_indisponible']);
+  });
+
+  it('voie B : case cochée et message planifié (ou déjà né d\'un clic coupé) : UNE intention de réclamation par cible ; case non cochée, message refusé ou annulé : aucune', async () => {
+    simule(routesOk());
+    const avec = depotCible({ ...CAMPAGNE(), reclamation: true });
+    assert.deepEqual(await traiterCibleMessage(avec, depotManuel(), outilsEnvoiManuelReels(ENV), qCible), { ok: true, issue: 'planifie' });
+    assert.deepEqual(avec.reclamations, ['12:f1:7']);
+    simule(routesOk());
+    const sans = depotCible(CAMPAGNE());
+    await traiterCibleMessage(sans, depotManuel(), outilsEnvoiManuelReels(ENV), qCible);
+    assert.deepEqual(sans.reclamations, []);
+    simule(routesOk());
+    const refusee = depotCible({ ...CAMPAGNE(), reclamation: true });
+    assert.deepEqual(await traiterCibleMessage(refusee, depotManuel({ autoEnAttente: true }), outilsEnvoiManuelReels(ENV), qCible), { ok: true, issue: 'refus_reponse_automatique_en_attente' });
+    assert.deepEqual(refusee.reclamations, []);
+    for (const [existant, n] of [['planifie', 1], ['envoye', 1], ['annule', 0], ['echec', 0]] as const) {
+      const r = depotCible({ ...CAMPAGNE(), reclamation: true }, { existant });
+      await traiterCibleMessage(r, depotManuel(), outilsEnvoiManuelReels(ENV), qCible);
+      assert.equal(r.reclamations.length, n, existant);
+    }
   });
 
   it('reprise : une ligne d\'envoi manuel déjà née de la cible fait l\'issue, sans nouvel appel', async () => {

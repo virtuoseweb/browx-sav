@@ -934,6 +934,9 @@ export function requeteTicketsCreesSansEmail(db: Pick<Db, 'select'>, passageId: 
       // E-mail qui suit chaque ticket : T2 après F1, T5 après F2 (core/route.ts) ; écrit en littéraux (aucun paramètre dans le CASE).
       sqlBrut`not exists (select 1 from "envois" e where e."fil_id" = ${decisions.filId} and e."code_message" = (case "tickets"."code_action" when 'F1' then 'T2' when 'F2' then 'T5' end) and e."cree_le" >= ${tickets.creeLe})`,
       sqlBrut`not exists (select 1 from "decisions" x where x."message_gmail" = 'ticket:' || ${tickets.id} || ':' || ${tickets.decisionId})`,
+      // F1 d'une campagne `message` (migration 0091, store/campagnes-reclamations.ts) : le message de la campagne l'annonce, aucun T2 n'est attendu ; SEULEMENT tant
+      // que ce message existe (ligne envois_manuels de la campagne sur ce fil, ni annulée ni en échec), sinon le ticket reste signalé. Littéraux.
+      sqlBrut`not exists (select 1 from "campagnes_reclamations" cr inner join "envois_manuels" cm on cm."campagne_id" = cr."campagne_id" and cm."fil_id" = cr."fil_id" where cr."ticket_id" = "tickets"."id" and cm."statut" not in ('annule', 'echec'))`,
     ));
 }
 
