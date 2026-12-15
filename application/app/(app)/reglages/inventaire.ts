@@ -627,7 +627,7 @@ export const sectionDeCle = (cle: string): string => {
 // Réglages dans chaque écran (Simon, 2026-12-15 : « Réglages dans chaque écran, avec moins de texte ») : l'association écran → réglages vit ICI seulement.
 // Une clé de rangée de premier niveau (jamais une sous-rangée : elle suit sa parente), possible sur plusieurs écrans ; les rangées, droits et gestes sont
 // ceux de /reglages (RangeeDe). Un écran sans entrée (Stocks, Mes chiffres : aucun réglage de l'inventaire ne les concerne) n'affiche aucun bouton.
-export const ECRANS_REGLAGES = ['aujourdhui', 'demandes', 'a_confirmer', 'stocks', 'chiffres', 'connaissance', 'reponses_types', 'campagnes'] as const;
+export const ECRANS_REGLAGES = ['aujourdhui', 'demandes', 'a_confirmer', 'stocks', 'chiffres', 'connaissance', 'reponses_types', 'campagnes', 'parcours'] as const;
 export type EcranReglage = typeof ECRANS_REGLAGES[number];
 export const REGLAGES_PAR_ECRAN: Readonly<Record<EcranReglage, readonly string[]>> = {
   aujourdhui: ['envoi_actif', 'alertes_actives', 'plafond_envois_passage'],
@@ -641,6 +641,8 @@ export const REGLAGES_PAR_ECRAN: Readonly<Record<EcranReglage, readonly string[]
     'connaissance_recherche_active', 'connaissance_recherches_par_execution', 'connaissance_ombre_active', 'connaissance_boite_active'],
   reponses_types: ['reponses_langue_cliente', 'validation_textes_requise', 'modeles_appris_actifs', 'modeles_appris_max', 'redaction_ombre_active', 'redaction_envoi', 'redaction_max_jour'],
   campagnes: ['relance_futurlog_active', 'delai_relance_futurlog_jours', 'relance_futurlog_max'],
+  // Parcours (PARCOURS-MODIFIABLE-1215) : chaque sujet se règle là où on le lit (qui répond par sujet, et ce que le service fait de chaque sujet).
+  parcours: INVENTAIRE.filter((e) => e.parent === undefined && (e.genre === 'etiquette' || e.genre === 'sujet')).map((e) => e.cle),
 };
 export const entreesDeEcran = (ecran: EcranReglage): Entree[] => REGLAGES_PAR_ECRAN[ecran].flatMap((k) => PAR_CLE.get(k) ?? []);
 // Ce que ce rôle voit dans le panneau d'un écran : tout pour Simon, pour l'équipe ce que equipeVoitRangee lui ouvre (même règle que la page Réglages).
@@ -649,7 +651,7 @@ export const entreesVisibles = (ecran: EcranReglage, role: 'equipe' | 'admin', c
 export const estEcranReglage = (v: unknown): v is EcranReglage => typeof v === 'string' && (ECRANS_REGLAGES as readonly string[]).includes(v);
 export const CHEMIN_ECRAN: Readonly<Record<EcranReglage, string>> = {
   aujourdhui: '/', demandes: '/dossiers', a_confirmer: '/remboursements', stocks: '/stocks', chiffres: '/business',
-  connaissance: '/connaissance', reponses_types: '/modeles', campagnes: '/campagnes',
+  connaissance: '/connaissance', reponses_types: '/modeles', campagnes: '/campagnes', parcours: '/parcours',
 };
 export const entreesDe = (section: SectionReglages): Entree[] => INVENTAIRE.filter((e) => e.section === section && e.parent === undefined);
 export const sousRangees = (ancre: string): Entree[] => INVENTAIRE.filter((e) => e.parent === ancre);

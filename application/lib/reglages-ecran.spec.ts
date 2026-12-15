@@ -28,7 +28,7 @@ async function panneau(ecran: (typeof ECRANS_REGLAGES)[number], role: 'equipe' |
 
 describe('association écran → réglages (inventaire.ts)', () => {
   it('les huit écrans sont décrits ; chaque réglage existe dans l\'inventaire, est réglable, de premier niveau, sans doublon dans l\'écran', () => {
-    assert.deepEqual([...ECRANS_REGLAGES].sort(), ['a_confirmer', 'aujourdhui', 'campagnes', 'chiffres', 'connaissance', 'demandes', 'reponses_types', 'stocks']);
+    assert.deepEqual([...ECRANS_REGLAGES].sort(), ['a_confirmer', 'aujourdhui', 'campagnes', 'chiffres', 'connaissance', 'demandes', 'parcours', 'reponses_types', 'stocks']);
     assert.deepEqual(Object.keys(REGLAGES_PAR_ECRAN).sort(), [...ECRANS_REGLAGES].sort());
     assert.deepEqual(Object.keys(CHEMIN_ECRAN).sort(), [...ECRANS_REGLAGES].sort());
     for (const ecran of ECRANS_REGLAGES) {
@@ -54,6 +54,7 @@ describe('association écran → réglages (inventaire.ts)', () => {
     const pages: Record<string, string> = {
       aujourdhui: '../app/(app)/page.tsx', demandes: '../app/(app)/dossiers/(liste)/page.tsx', a_confirmer: '../app/(app)/remboursements/page.tsx',
       connaissance: '../app/(app)/connaissance/page.tsx', reponses_types: '../app/(app)/modeles/(liste)/page.tsx', campagnes: '../app/(app)/campagnes/page.tsx',
+      parcours: '../app/(app)/parcours/page.tsx',
     };
     for (const ecran of ECRANS_REGLAGES.filter((e) => REGLAGES_PAR_ECRAN[e].length > 0)) {
       const src = readFileSync(new URL(pages[ecran]!, import.meta.url), 'utf8');
@@ -120,5 +121,13 @@ describe('« Apprendre de l\'historique » : administration seulement, ombre seu
     assert.match(src, /const historique = ecran === 'reponses_types' && role === 'admin';/);
     assert.equal(src.split('<ApprendreHistorique').length - 1, 1);
     assert.match(src, /\{historique && <ApprendreHistorique q=\{q\} \/>\}/);
+  });
+});
+
+describe('Parcours réglable (PARCOURS-MODIFIABLE-1215)', () => {
+  it('le panneau de Parcours porte qui répond et le mode de chaque sujet, rien d’autre', () => {
+    const cles = REGLAGES_PAR_ECRAN.parcours;
+    assert.ok(cles.includes('etiquette_sante') && cles.some((k) => k.startsWith('mode_')), cles.join());
+    assert.deepEqual(cles.filter((k) => !k.startsWith('etiquette_') && !k.startsWith('mode_')), []);
   });
 });
