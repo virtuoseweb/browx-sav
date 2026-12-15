@@ -1663,16 +1663,16 @@ describe('passage manuels seulement (lancé par l\'application, lot L6)', () => 
     for (const v of ['Manuels', 'manuel', 'manuels ']) assert.throws(() => lireMode(['--mode', v], {}), /^Error: mode inconnu /, v);
   });
 
-  it('executerManuelsSeuls : réconciliation puis envois manuels, et rien d\'autre (un accès à apresDecision ou executerDus lève)', async () => {
+  it('executerManuelsSeuls : réconciliation, réclamations des campagnes, puis envois manuels, et rien d\'autre (un accès à apresDecision ou executerDus lève)', async () => {
     const ordre: string[] = [];
-    const ecriture = new Proxy({ comptes: { manuel_envoye: 1 }, reconcilier: async () => void ordre.push('reconcilier'), traiterManuels: async () => void ordre.push('traiterManuels'), traiterGestes: async () => void ordre.push('traiterGestes') }, {
+    const ecriture = new Proxy({ comptes: { manuel_envoye: 1 }, reconcilier: async () => void ordre.push('reconcilier'), reclamationsCampagnes: async () => void ordre.push('reclamationsCampagnes'), traiterManuels: async () => void ordre.push('traiterManuels'), traiterGestes: async () => void ordre.push('traiterGestes') }, {
       get(cible, nom) {
         if (!(nom in cible)) throw new Error(`appel interdit : ${String(nom)}`);
         return cible[nom as keyof typeof cible];
       },
     });
     const comptes = await executerManuelsSeuls(ecriture);
-    assert.deepEqual(ordre, ['reconcilier', 'traiterManuels', 'traiterGestes']);
+    assert.deepEqual(ordre, ['reconcilier', 'reclamationsCampagnes', 'traiterManuels', 'traiterGestes'], 'L9 voie B : les réclamations de campagne après la réconciliation, avant les envois manuels');
     assert.deepEqual(comptes, { manuels_seulement: 1, manuel_envoye: 1 });
     assert.throws(() => (ecriture as unknown as { executerDus: unknown }).executerDus, /appel interdit : executerDus/, 'la doublure refuse bien un envoi automatique');
   });
@@ -1697,7 +1697,7 @@ describe('passage manuels seulement (lancé par l\'application, lot L6)', () => 
     const ordre: string[] = [];
     const bilans: BilanPassage[] = [];
     const ouverts: Record<string, number>[] = [];
-    const ecriture = new Proxy({ comptes: { manuel_envoye: 1 }, reconcilier: async () => void ordre.push('reconcilier'), traiterManuels: async () => void ordre.push('traiterManuels'), traiterGestes: async () => void ordre.push('traiterGestes') }, {
+    const ecriture = new Proxy({ comptes: { manuel_envoye: 1 }, reconcilier: async () => void ordre.push('reconcilier'), reclamationsCampagnes: async () => void ordre.push('reclamationsCampagnes'), traiterManuels: async () => void ordre.push('traiterManuels'), traiterGestes: async () => void ordre.push('traiterGestes') }, {
       get(cible, nom) {
         if (nom === 'then') return undefined; // la doublure traverse un await
         if (!(nom in cible)) throw new Error(`appel interdit : ${String(nom)}`);
@@ -1713,7 +1713,7 @@ describe('passage manuels seulement (lancé par l\'application, lot L6)', () => 
     });
     assert.equal(rc, 0);
     assert.deepEqual(ouverts, [{ manuels_seulement: 1 }], 'le marqueur est posé à l\'ouverture, avant toute lecture');
-    assert.deepEqual(ordre, ['demarrer', 'ecriture:7', 'reconcilier', 'traiterManuels', 'traiterGestes', 'clore:7']);
+    assert.deepEqual(ordre, ['demarrer', 'ecriture:7', 'reconcilier', 'reclamationsCampagnes', 'traiterManuels', 'traiterGestes', 'clore:7']);
     assert.deepEqual(bilans, [{ statut: 'reussi', comptes: { manuels_seulement: 1, manuel_envoye: 1 } }]);
     assert.equal('curseurs' in bilans[0]!, false);
   });

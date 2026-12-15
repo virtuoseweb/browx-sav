@@ -507,6 +507,8 @@ export const MOTIFS_EQUIPE: Record<string, string> = {
   // Lot V3a : Futurlog a écrit qu'il reconnaît l'erreur ou qu'il a modifié l'adresse. Les deux premiers : le service l'a constaté à votre place ; les autres : à vous de lire sa réponse.
   constat_lu_renvoi_prepare: 'Futurlog reconnaît l’erreur : renvoi préparé pour vous',
   constat_lu_adresse_constatee: 'Futurlog a modifié l’adresse : constaté pour vous',
+  // L9, voie B : réclamation Futurlog ouverte par une campagne (trace, aucune exception).
+  campagne_reclamation_ancree: 'Réclamation Futurlog ouverte pour vous',
   constat_lu_position_coupee: 'Futurlog a répondu : l’action est coupée, à vous de lire',
   constat_lu_deja_ouvert: 'Futurlog a répondu : un renvoi existe déjà, à vérifier',
   constat_lu_deja_constate: 'Futurlog a répondu : déjà constaté par vous, à vérifier',

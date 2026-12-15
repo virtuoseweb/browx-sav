@@ -504,6 +504,8 @@ describe('écriture : requêtes de planification, d\'exécution et de réconcili
     assert.match(q.sql, /not exists \(select 1 from "envois" e where e\."fil_id" = "decisions"\."fil_id" and e\."code_message" = \(case "tickets"\."code_action" when 'F1' then 'T2' when 'F2' then 'T5' end\) and e\."cree_le" >= "tickets"\."cree_le"\)/);
     assert.match(q.sql, /not exists \(select 1 from "decisions" x where x\."message_gmail" = 'ticket:' \|\| "tickets"\."id" \|\| ':' \|\| "tickets"\."decision_id"\)/);
     assert.match(q.sql, /"tickets"\."code_action" in \('F1', 'F2'\) and/, 'un ticket de geste (F6, F7) ni un F3 (rupture 9, aucun e-mail à l\'ouverture) n\'attend d\'e-mail de ticket');
+    // Migration 0091 : un F1 de campagne n'attend pas de T2 tant que le message de SA campagne existe sur SON fil (ni annulé ni en échec).
+    assert.match(q.sql, /not exists \(select 1 from "campagnes_reclamations" cr inner join "envois_manuels" cm on cm\."campagne_id" = cr\."campagne_id" and cm\."fil_id" = cr\."fil_id" where cr\."ticket_id" = "tickets"\."id" and "decisions"\."message_gmail" = 'campagne:' \|\| cr\."campagne_id" \|\| ':' \|\| cr\."fil_id" \|\| ':ancre' and cm\."statut" not in \('annule', 'echec'\)\)/);
   });
 
   it('refus de débit de Google : prevu redevient planifie (empreinte effacée), seulement depuis prevu', () => {

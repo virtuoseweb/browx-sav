@@ -3,7 +3,7 @@
 // des n° de commande, des routes, des motifs (codes), des dates et des états.
 import { sql } from 'drizzle-orm';
 import {
-  boolean, check, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uniqueIndex,
+  boolean, check, foreignKey, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uniqueIndex,
 } from 'drizzle-orm/pg-core';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import type { CodeAction, CodeMessage, EtatFil, Route } from '../core/route/types.ts';
@@ -658,8 +658,12 @@ export const campagnes = pgTable('campagnes', {
   empreinte: text('empreinte'), // `message` seulement : HMAC du texte normalisé (connectors/gmail-brouillons.ts, empreinteTexte)
   nbCibles: integer('nb_cibles').notNull(),
   statut: text('statut').$type<StatutCampagne>().notNull().default('en_cours'),
+  // Migration 0091 (décision de Brow.X du 2026-12-15, voie B) : `message` seulement, la case « Ouvrir aussi la réclamation Futurlog de chaque commande »,
+  // gardée à la création (jamais reposée par cible). Vrai : chaque cible traitée écrit une intention dans campagnes_reclamations.
+  reclamationF1: boolean('reclamation_f1').notNull().default(false),
 }, (t) => [
   check('campagnes_type', sql`${t.type} in (${liste(TYPES_CAMPAGNE)})`),
+  check('campagnes_reclamation_f1', sql`not ${t.reclamationF1} or ${t.type} = 'message'`),
   check('campagnes_statut', sql`${t.statut} in (${liste(STATUTS_CAMPAGNE)})`),
   check('campagnes_auteur_court', sql`char_length(${t.auteur}) <= 200`),
   check('campagnes_nb_cibles', sql`${t.nbCibles} between 1 and ${sql.raw(String(CIBLES_MAX))}`),
@@ -679,6 +683,39 @@ export const campagnesCibles = pgTable('campagnes_cibles', {
   primaryKey({ columns: [t.campagneId, t.filId] }),
   check('campagnes_cibles_issue', sql`${t.issue} ~ '^[a-z0-9_:]{1,80}$'`),
   index('campagnes_cibles_dossier').on(t.dossierId),
+]);
+
+// Migration 0091 : intention de réclamation Futurlog (F1) d'une cible d'une campagne `message` à case cochée, écrite au clic qui traite la cible
+// (store/campagnes-reclamations.ts) ; exécutée par le passage `manuels` (jobs/actions.ts, reclamationsCampagnes). `reference` : état Futurlog gardé en base
+// (etats_futurlog) au moment du clic, comparé à l'état relu avant l'appel. `issue` : null = à faire ; `reservee` = la ligne tickets porte la suite ; sinon
+// un refus nommé, sans appel.
+export const ISSUES_RECLAMATION_CAMPAGNE = [
+  'sans_commande', 'deja_ouverte', 'simulee', 'reservee', 'commande_illisible', 'commande_deja_traitee', 'suivi_illisible', 'etat_change', 'rendu_impossible',
+] as const;
+export type IssueReclamationCampagne = (typeof ISSUES_RECLAMATION_CAMPAGNE)[number];
+
+export const campagnesReclamations = pgTable('campagnes_reclamations', {
+  id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
+  campagneId: integer('campagne_id').notNull(),
+  filId: text('fil_id').notNull(),
+  dossierId: integer('dossier_id').notNull().references(() => dossiers.id),
+  commande: text('commande'),
+  reference: jsonb('reference').$type<ExpeditionGardee[]>(),
+  referenceVuLe: instant('reference_vu_le'),
+  issue: text('issue').$type<IssueReclamationCampagne>(),
+  ticketId: integer('ticket_id').references(() => tickets.id),
+  passageId: integer('passage_id').references(() => passages.id),
+  creeLe: instant('cree_le').notNull().defaultNow(),
+  majLe: instant('maj_le').notNull().defaultNow(),
+}, (t) => [
+  unique('campagnes_reclamations_cible').on(t.campagneId, t.filId),
+  foreignKey({ name: 'campagnes_reclamations_cible_fk', columns: [t.campagneId, t.filId], foreignColumns: [campagnesCibles.campagneId, campagnesCibles.filId] }),
+  check('campagnes_reclamations_issue', sql`${t.issue} is null or ${t.issue} in (${liste(ISSUES_RECLAMATION_CAMPAGNE)})`),
+  check('campagnes_reclamations_ticket', sql`(${t.ticketId} is not null) = (${t.issue} is not distinct from 'reservee')`),
+  check('campagnes_reclamations_commande', sql`${t.commande} is not null or ${t.issue} is not distinct from 'sans_commande'`),
+  check('campagnes_reclamations_commande_courte', sql`char_length(${t.commande}) <= 40`),
+  check('campagnes_reclamations_reference', sql`${t.reference} is null or jsonb_typeof(${t.reference}) = 'array'`),
+  index('campagnes_reclamations_ticket').on(t.ticketId),
 ]);
 
 // --- E-mails écartés (lot L16) : fils que le passage n'envoie pas au routeur (jobs/entree.ts, analyserFil) ---

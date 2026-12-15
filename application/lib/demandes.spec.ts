@@ -364,7 +364,7 @@ describe('requêtes de la liste : exclus, sujet du routeur, date du dernier mess
     for (const x of [t, c]) assert.match(x, /like 'exclusion\\_%'/);
   });
   it('le sujet et la date ne lisent que les décisions du routeur (jamais celles de l’exécuteur des envois)', () => {
-    assert.match(t, /"dsu"\."message_gmail" !~ '\^\(envoi\|ticket\|decision\|manuel\|attente\|geste\):'/);
+    assert.match(t, /"dsu"\."message_gmail" !~ '\^\(envoi\|ticket\|decision\|manuel\|attente\|geste\|campagne\):'/);
     assert.match(t, /"dmx"\."message_gmail" !~ /);
     assert.match(t, /order by coalesce\(\(select "fc"\."dernier_message_le"/, 'tri sur la date affichée : la date Gmail du message de la cliente d\'abord');
     assert.match(t, /"fc"\."dernier_auteur" = 'cliente'/, 'jamais la date d\'un message de l\'équipe');

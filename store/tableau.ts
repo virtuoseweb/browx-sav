@@ -149,7 +149,7 @@ export interface FiltresFile {
 // ou `geste:<id>:<motif>` (exécuteur des gestes de H12 b, jobs/actions.ts traiterGestes)
 // tient lieu de message Gmail (un id Gmail est hexadécimal). Certaines ont la clé de sortie d'une décision du routeur (même route,
 // motif et règle) : seul ce préfixe les distingue, sans migration. Constantes, jamais une valeur reçue : texte SQL littéral.
-export const PREFIXES_EXECUTEUR = ['envoi', 'ticket', 'decision', 'manuel', 'attente', 'geste'] as const;
+export const PREFIXES_EXECUTEUR = ['envoi', 'ticket', 'decision', 'manuel', 'attente', 'geste', 'campagne'] as const; // campagne : réclamation d'une campagne `message` (store/campagnes-reclamations.ts)
 export const decisionDeLExecuteur = sql<boolean>`${decisions.messageGmail} ~ ${sql.raw(`'^(${PREFIXES_EXECUTEUR.join('|')}):'`)}`;
 
 // --- Catégorie d'une décision (lot L16), en SQL : la définition de store/categories.ts (categorieDe), même ordre, mêmes tables ---

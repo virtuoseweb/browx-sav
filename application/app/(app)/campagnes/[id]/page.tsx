@@ -10,10 +10,11 @@ import { exigerAdmin } from '../../../../lib/role.ts';
 import { NOM_CAMPAGNES } from '../../../../lib/noms-ecrans.ts';
 import { ID_CAMPAGNE } from '../../../../lib/campagnes.ts';
 import { EnTete, Marqueur, Section, StatutMarqueur, Vide, dateParis } from '../../../../lib/affichage.tsx';
-import { LIBELLE_ROUTE, TYPE_CAMPAGNE, issueCampagne, libelleFlux, libelleMotif, statutCampagneAffiche } from '../../../../lib/libelles.ts';
+import { LIBELLE_ROUTE, TYPE_CAMPAGNE, issueCampagne, issueReclamationCampagne, libelleFlux, libelleMotif, statutCampagneAffiche } from '../../../../lib/libelles.ts';
 import type { ReactNode } from 'react';
 import { Issues } from '../issues.tsx';
 import { REPRISE_EN_COURS_MS, issueSuivie, messagesEnAttente, requeteCampagne, requeteCiblesDe, requeteManuelsDeLaCampagne, suiviDesMessages } from '../../../../../store/campagnes.ts';
+import { reclamationsParFil, requeteReclamationsDeLaCampagne } from '../../../../../store/campagnes-reclamations.ts';
 import { roleDe } from '../../../../../store/reglages.ts';
 import { ReprendreCampagne } from '../campagne-client.tsx';
 import { reprendreRelance } from '../commandes-campagne.ts';
@@ -57,8 +58,12 @@ export default async function Campagne({ params, searchParams }: {
   if (!ID_CAMPAGNE.test(brut)) notFound();
   const id = Number(brut);
   const { db } = base();
-  const [[c], cibles, manuels] = await Promise.all([requeteCampagne(db, id), requeteCiblesDe(db, id), requeteManuelsDeLaCampagne(db, id)]);
+  const [[c], cibles, manuels, lignesReclamation] = await Promise.all([
+    requeteCampagne(db, id), requeteCiblesDe(db, id), requeteManuelsDeLaCampagne(db, id), requeteReclamationsDeLaCampagne(db, id),
+  ]);
   if (c === undefined) notFound();
+  // Voie B (migration 0091) : réclamation Futurlog de chaque cible d'une campagne `message` à case cochée ; sans intention encore : « réclamation à ouvrir ».
+  const reclamations = reclamationsParFil(lignesReclamation);
   const suivi = suiviDesMessages(manuels);
   const issueDe = (x: { filId: string; issue: string | null }): string | null => issueSuivie(c.type, x.issue, suivi.get(x.filId));
   const session = await auth();
@@ -85,6 +90,7 @@ export default async function Campagne({ params, searchParams }: {
         <div><dt>Cibles</dt><dd>{c.nbCibles}</dd></div>
         <div><dt>Critères</dt><dd>{criteres.length === 0 ? <Vide /> : <Criteres criteres={criteres} />}</dd></div>
         <div><dt>Issues</dt><dd><Issues issues={issues} /></dd></div>
+        {c.reclamationF1 && <div><dt>Réclamation Futurlog</dt><dd>ouverte aussi pour chaque commande</dd></div>}
       </dl>
 
       {c.type === 'message' && c.statut === 'en_cours' && restantes.length > 0 && (
@@ -96,7 +102,7 @@ export default async function Campagne({ params, searchParams }: {
       )}
 
       {c.type === 'relance' && c.statut === 'en_cours' && sansIssue > 0 && (
-        <Section titre="Relancer le passage" id="titre-relancer">
+        <Section titre="Relancer l'analyse" id="titre-relancer">
           <p className="secondaire marge-nulle">
             {sansIssue} cible{sansIssue > 1 ? 's' : ''} sans issue (lancement incertain ou refusé, verrou tenu, lecture Gmail en échec passager). Le passage
             « campagne » les relit seules et refait tous les contrôles avant de décider.
@@ -107,7 +113,7 @@ export default async function Campagne({ params, searchParams }: {
             ? (
               <form action={reprendreRelance} data-relancer={c.id}>
                 <input type="hidden" name="campagne" value={c.id} />
-                <button type="submit" className="bouton bouton-principal">Relancer le passage</button>
+                <button type="submit" className="bouton bouton-principal">Relancer l&apos;analyse</button>
               </form>
             )
             : <p className="secondaire marge-nulle">Relance réservée aux adresses d&apos;administration.</p>}
@@ -118,13 +124,20 @@ export default async function Campagne({ params, searchParams }: {
         <div className="tableau-cadre">
           <table className="empilable compacte">
             <caption className="masque">Cibles de la campagne et leur issue</caption>
-            <thead><tr><th>Dossier</th><th>Fil</th><th>Issue</th><th>Mise à jour</th></tr></thead>
+            <thead><tr><th>Dossier</th><th>Fil</th><th>Issue</th>{c.reclamationF1 && <th>Réclamation</th>}<th>Mise à jour</th></tr></thead>
             <tbody>
               {cibles.map((x) => (
                 <tr key={x.filId} data-fil={x.filId} data-issue={issueDe(x) ?? 'a_traiter'}>
                   <td data-libelle="Dossier" data-rang="1" className="td-court"><Link href={`/dossiers/${x.dossierId}`} className="code fort">n°&nbsp;{x.dossierId}</Link></td>
                   <td data-libelle="Fil" data-rang="2" className="code">{x.filId}</td>
                   <td data-libelle="Issue" data-rang="1" className="td-souple"><Marqueur famille={issueCampagne(issueDe(x)).famille} titre={issueDe(x) ?? 'a_traiter'}>{issueCampagne(issueDe(x)).libelle}</Marqueur></td>
+                  {c.reclamationF1 && (
+                    <td data-libelle="Réclamation" data-rang="1" className="td-souple" data-reclamation={reclamations.get(x.filId) ?? 'a_faire'}>
+                      <Marqueur famille={issueReclamationCampagne(reclamations.get(x.filId) ?? null).famille} titre={reclamations.get(x.filId) ?? 'a_faire'}>
+                        {issueReclamationCampagne(reclamations.get(x.filId) ?? null).libelle}
+                      </Marqueur>
+                    </td>
+                  )}
                   <td data-libelle="Mise à jour" data-rang="1" className="code">{dateParis(x.majLe)}</td>
                 </tr>
               ))}

@@ -460,7 +460,7 @@ type LecteurSql = Pick<Db, 'execute'>;
 // Vérification de la page Réglages : une seule T53 par fil (index des envois). Tant que le service n'a pas réservé la fiche (`faite_par_service`), sa conversation n'est donc sûre que
 // si aucune autre fiche réelle encore vivante (ni refusée ni sans objet) ne vise ce fil et qu'aucune T53 n'y est déjà écrite ; sinon le service
 // rembourserait deux fois pour un seul message, au montant de la première : les deux fiches restent à une personne.
-export const PREFIXES_CLES_EXECUTEUR = ['envoi', 'ticket', 'decision', 'manuel', 'attente', 'geste'] as const;
+export const PREFIXES_CLES_EXECUTEUR = ['envoi', 'ticket', 'decision', 'manuel', 'attente', 'geste', 'campagne'] as const;
 const CLE_EXECUTEUR = sql.raw(`'^(${PREFIXES_CLES_EXECUTEUR.join('|')}):'`);
 // Listes SQL tirées des constantes du cœur (jamais recopiées) : règles exécutables, codes de confirmation, code de confirmation de chaque règle.
 const litteral = (v: string): string => {
