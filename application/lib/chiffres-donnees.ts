@@ -4,6 +4,7 @@
 // les comptes des relances (groupes et paniers abandonnés, §K.8) sont lus dans Shopify, gardés cinq minutes et partagés par l'index et /business/relances.
 // Chaque lecture secondaire (produits, clientèle, SAV) est isolée : un échec rend { etat: 'indisponible' } avec un code, journalisé côté serveur sans message
 // brut, et n'efface pas le reste de la page.
+import { lectureChiffres } from './lecture-gardee-serveur.ts';
 import type { Db } from '../../store/db.ts';
 import { lireMinutesParDemande } from '../../store/chiffres-reglages.ts';
 import { lireCatalogue, lireCommandes, lireCouverture, lireJours, lireLignes, lireProduitsDesCommandes, lireProduitsParMois, lireProduitsPeriode, NUMEROS_PAR_APPEL_MAX } from '../../store/ventes.ts';
@@ -30,7 +31,7 @@ import type { EtatDetail, IssueMinutes, RaisonSansProjection } from './chiffres-
 import { montantCsv } from './chiffres-csv.ts';
 import type { CelluleCsv } from './chiffres-csv.ts';
 import type { ResultatActualisation } from '../../jobs/ventes-actualiser.ts';
-import { lectureCourteShopify, PROPOSITIONS_EMAIL } from './business.ts';
+import { PROPOSITIONS_EMAIL } from './business.ts';
 import type { Groupe } from './business.ts';
 import { roleDe } from '../../store/reglages.ts';
 import { lireConsentementSegment, lirePaniersAbandonnes } from './lecture-directe.ts';
@@ -446,8 +447,8 @@ export function chargerSav(db: Lecteur, b: BaseChiffres): Promise<Lu<SortieSav>>
 // ---------- relances (§K.8) : comptes Shopify partagés par l'index et la page des relances (mêmes clés de cache, cinq minutes) ----------
 
 export const cleConsentement = (g: Groupe): string => `consentement:${g.cle}${g.filtres.produit ? `:${g.filtres.produit.id}:${g.filtres.produit.depuisJours}:${g.filtres.produit.jusquaJours}` : ''}`;
-export const lireConsentementGroupe = (g: Groupe): Promise<Lecture<ConsentementSegment>> => lectureCourteShopify(cleConsentement(g), () => lireConsentementSegment(process.env, g.segment, g.filtres));
-export const lirePaniersPartages = (): Promise<Lecture<PaniersAbandonnes>> => lectureCourteShopify('paniers-abandonnes', () => lirePaniersAbandonnes(process.env, new Date()));
+export const lireConsentementGroupe = (g: Groupe): Promise<Lecture<ConsentementSegment>> => lectureChiffres(cleConsentement(g), () => lireConsentementSegment(process.env, g.segment, g.filtres));
+export const lirePaniersPartages = (): Promise<Lecture<PaniersAbandonnes>> => lectureChiffres('paniers-abandonnes', () => lirePaniersAbandonnes(process.env, new Date()));
 
 // Demandes par mois civil (§K.7, volume sur 12 mois) : jusqu'à D, comme la plage. Un mois fini avant la première demande enregistrée n'a pas de compte (null,
 // jamais 0) ; le mois d'ouverture et le mois en cours sont partiels.

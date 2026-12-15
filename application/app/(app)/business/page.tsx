@@ -8,13 +8,14 @@
 import Link from 'next/link';
 import { Suspense } from 'react';
 import type { ReactNode } from 'react';
+import { lectureChiffres, lectureGardee } from '../../../lib/lecture-gardee-serveur.ts';
 import 'server-only';
 import { formaterNombre } from '../../../components/crm.tsx';
 import { TopClients } from '../../../components/top-clients.tsx';
 import { MiniCourbe } from '../../../components/graphiques/mini-courbe.tsx';
 import { EnTete, EtatVide, Section, SourceIndisponible, SqueletteTableau, Vide } from '../../../lib/affichage.tsx';
 import { base } from '../../../lib/base.ts';
-import { QUI_RELANCER, hrefListe, lectureCourteShopify, lireEtatListe, nomGroupe } from '../../../lib/business.ts';
+import { QUI_RELANCER, hrefListe, lireEtatListe, nomGroupe } from '../../../lib/business.ts';
 import type { Groupe } from '../../../lib/business.ts';
 import { lireComptesSegments, lireNombreCommandes, lireSegment } from '../../../lib/lecture-directe.ts';
 import { evaluerAxes } from '../../../lib/chiffres-axes.ts';
@@ -246,7 +247,7 @@ const SEGMENTS_CARTES: Segment[] = ['acheteurs', 'fideles', 'grands_comptes', 'a
 const TOP = 10;
 
 async function CartesClients() {
-  const l = await lectureCourteShopify(`comptes:${SEGMENTS_CARTES.join()}`, () => lireComptesSegments(process.env, SEGMENTS_CARTES));
+  const l = await lectureChiffres(`comptes:${SEGMENTS_CARTES.join()}`, () => lireComptesSegments(process.env, SEGMENTS_CARTES));
   if (l.etat !== 'ok') return <SourceIndisponible source="Shopify" lecture={l} />;
   return (
     <div className="cartes cartes-business">
@@ -265,7 +266,7 @@ async function CartesClients() {
 }
 
 async function CarteCommandesTotales() {
-  const l = await lectureCourteShopify('commandes', () => lireNombreCommandes(process.env));
+  const l = await lectureChiffres('commandes', () => lireNombreCommandes(process.env));
   if (l.etat !== 'ok') return <SourceIndisponible source="Shopify" lecture={l} />;
   return (
     <div className="carte carte-synthese" data-carte="commandes-totales">
@@ -277,7 +278,7 @@ async function CarteCommandesTotales() {
 
 // Meilleurs clients : les lignes portent le nom des clientes, qui ne vivent que le temps du rendu (jamais dans le cache de processus).
 async function Top({ tri, titre }: { tri: Tri; titre: string }) {
-  const l = await lireSegment(process.env, { segment: 'acheteurs', tri, inverse: true, taille: TOP });
+  const l = await lectureGardee('liste', `top:${tri}:${TOP}`, () => lireSegment(process.env, { segment: 'acheteurs', tri, inverse: true, taille: TOP }));
   if (l.etat !== 'ok') return <SourceIndisponible source="Shopify" lecture={l} />;
   if (l.valeur.lignes.length === 0) return <EtatVide variante="ligne">Aucun acheteur.</EtatVide>;
   return <TopClients lignes={l.valeur.lignes} tri={tri} titre={titre} />;

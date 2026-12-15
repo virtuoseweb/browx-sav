@@ -34,3 +34,4 @@ export const sansAdresse = (c: ClientShopify): ClientShopify => ({
 export const cleClientDossier = (dossierId: number): string => `shopify:client:${dossierId}`;
 export const cleActivite = (clientId: string): string => `shopify:activite:${clientId}`;
 export const cleNom = (clientId: string): string => `shopify:nom:${clientId}`;
+
