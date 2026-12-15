@@ -6,22 +6,28 @@
 // - `message` : une cible à la fois (une Server Action par cible, appelée en boucle par le navigateur). Chaque appel refait les droits,
 //   compare l'empreinte du texte posté à celle de la campagne, prend la cible (atomique), puis fait EXACTEMENT le travail de l'envoi manuel
 //   du lot L6 (preparerEnvoiManuel, lib/envoi-manuel.ts : mêmes contrôles, mêmes refus, brouillon marqué, ligne `envois_manuels` avec
-//   `campagne_id`). Le texte n'est jamais en base ni dans une réponse.
+//   `campagne_id`). Le texte n'est jamais en base ni dans une réponse. Le texte est un GABARIT : seules `{prenom}`, `{numero_commande}` et
+//   `{numero_suivi}` sont permises ; l'empreinte de la campagne est celle du gabarit, chaque cible est remplie côté serveur (valeurs-campagne.ts)
+//   juste avant l'envoi manuel, le texte rempli n'est jamais gardé ; une balise sans valeur refuse la seule cible (`refus_variable_restante`).
 // - `relance` : la règle d'exclusion est celle de la relance d'un fil (jobs/relance-fil.ts) ; le passage `campagne` la rejoue avant de décider.
 // Pas de `server-only` ici : le fichier est testé par node --test (lib/campagnes.spec.ts) ; seules les Server Actions l'importent.
 import { empreinteTexte } from '../../connectors/gmail-brouillons.ts';
 import { motifRefusRelance } from '../../jobs/relance-fil.ts';
 import type { MotifRefusRelance } from '../../jobs/relance-fil.ts';
-import { CIBLES_MAX, RefusCritere, creerCampagneEnBase, lireApercu, requeteCampagne, requeteCiblesARelancer, requeteEcrireIssue, requeteLibererCible, requeteManuelDeLaCible, requetePrendreCible, requeteTerminer, APERCU_MAX, ID_CAMPAGNE } from '../../store/campagnes.ts';
-import type { Criteres, LigneApercu, NouvelleCampagne } from '../../store/campagnes.ts';
+import { CIBLES_MAX, RefusCritere, creerCampagneEnBase, criteresDuGroupe, lireApercu, lireGroupesSuggeres, requeteCampagne, requeteCiblesARelancer, requeteEcrireIssue, requeteLibererCible, requeteManuelDeLaCible, requetePrendreCible, requeteTerminer, APERCU_MAX, ID_CAMPAGNE } from '../../store/campagnes.ts';
+import type { Criteres, GroupeSuggere, LigneApercu, NouvelleCampagne } from '../../store/campagnes.ts';
 import { reglagesEnvoiManuel } from '../../store/db.ts';
 import type { Db, ReglagesEnvoiManuel } from '../../store/db.ts';
 import type { Role } from '../../store/reglages.ts';
 import type { TypeCampagne } from '../../store/schema.ts';
 import { preparerEnvoiManuel, validerTexte } from './envoi-manuel.ts';
+import { BALISES_CAMPAGNE, lireValeursCampagne, lecturesReelles } from './valeurs-campagne.ts';
+import type { BaliseCampagne, LecturesValeurs } from './valeurs-campagne.ts';
+import { remplir } from './variables-reponse.ts';
+import type { Valeurs } from './variables-reponse.ts';
 import type { DepotEnvoiManuel, OutilsEnvoiManuel } from './envoi-manuel.ts';
 
-export { CIBLES_MAX, APERCU_MAX, ID_CAMPAGNE };
+export { CIBLES_MAX, APERCU_MAX, ID_CAMPAGNE, BALISES_CAMPAGNE };
 
 // --- Aperçu ---
 
@@ -66,11 +72,66 @@ export function apercuDe(lus: LigneApercu[]): Apercu {
   };
 }
 
+
+// --- Suggestions : demandes ouvertes qui attendent la même chose ---
+
+export const SUGGESTIONS_MAX = 5;
+
+export interface Suggestion { criteres: Criteres; cibles: number }
+
+export interface DepotSuggestions {
+  groupes(maintenant: Date): Promise<GroupeSuggere[]>;
+  apercu(c: Criteres, maintenant: Date): Promise<LigneApercu[]>;
+}
+
+// Groupes candidats lus en SQL (store/campagnes.ts, requeteGroupesSuggeres), puis chacun REJOUÉ par l'aperçu avec les critères du lien : le nombre
+// affiché est celui que l'aperçu donnera après le clic (un fil ou une cliente déjà ciblés ne comptent pas). Garde les groupes de deux cibles au moins
+// et de CIBLES_MAX au plus (au-delà, la campagne serait refusée). Lecture en échec : aucune suggestion, jamais une page en erreur.
+export async function suggestions(d: DepotSuggestions, maintenant: Date): Promise<Suggestion[]> {
+  const groupes = await d.groupes(maintenant).catch(() => [] as GroupeSuggere[]);
+  const jouees = await Promise.all(groupes.map(async (g) => {
+    const criteres = criteresDuGroupe(g);
+    const a = await d.apercu(criteres, maintenant).then(apercuDe).catch(() => null);
+    return a === null || a.trop || a.cibles.length < 2 || a.cibles.length > CIBLES_MAX ? [] : [{ criteres, cibles: a.cibles.length }];
+  }));
+  return jouees.flat().sort((a, b) => b.cibles - a.cibles).slice(0, SUGGESTIONS_MAX);
+}
+
+export function depotSuggestionsReel(db: Db): DepotSuggestions {
+  return { groupes: (maintenant) => lireGroupesSuggeres(db, maintenant), apercu: (c, maintenant) => lireApercu(db, c, maintenant) };
+}
+
+export const CRITERES_DU_LIEN = ['flux', 'etat', 'route', 'motif', 'exception', 'du', 'au', 'commande'] as const;
+
+// Lien de la suggestion : les critères en paramètres d'URL, lus par la page (mêmes noms que le formulaire) ; `voir` ouvre l'aperçu.
+export function lienDeSuggestion(c: Criteres): string {
+  const p = new URLSearchParams();
+  for (const k of CRITERES_DU_LIEN) if (c[k] !== null) p.set(k, String(c[k]));
+  p.set('voir', '1');
+  return `/campagnes/nouvelle?${p.toString()}`;
+}
+
 // --- Création ---
+
+// --- Gabarit d'une campagne `message` ---
+
+const BALISE_PERMISE = new RegExp(`\\{(${BALISES_CAMPAGNE.join('|')})\\}`, 'g');
+export const balisesDuTexte = (texte: string): BaliseCampagne[] => [...new Set([...texte.matchAll(BALISE_PERMISE)].map((m) => m[1] as BaliseCampagne))];
+
+// Gabarit saisi : toute accolade qui n'est pas l'une des trois balises est refusée (`balise_interdite`) ; le reste suit les règles de l'envoi
+// manuel (validerTexte) sur le texte où chaque balise tient la place d'un mot de même longueur. `gabarit` : le texte posté, fins de ligne unifiées,
+// dont l'empreinte est celle de la campagne.
+export function validerGabarit(brut: string): { ok: true; gabarit: string; balises: BaliseCampagne[] } | { ok: false; code: 'texte_vide' | 'texte_trop_long' | 'texte_caracteres' | 'variable_restante' | 'balise_interdite' } {
+  const gabarit = brut.replace(/\r\n?/g, '\n');
+  if (/[{}]/.test(gabarit.replace(BALISE_PERMISE, ''))) return { ok: false, code: 'balise_interdite' };
+  const t = validerTexte(gabarit.replace(BALISE_PERMISE, (b) => 'x'.repeat(b.length)));
+  if (!t.ok) return t;
+  return { ok: true, gabarit, balises: balisesDuTexte(gabarit) };
+}
 
 export type CodeRefusCampagne =
   | 'reserve_admin' | 'confirmation_requise' | 'type_inconnu' | 'arret_actif' | 'envoi_manuel_coupe' | 'texte_vide' | 'texte_trop_long'
-  | 'texte_caracteres' | 'variable_restante' | 'aucune_cible' | 'plus_de_50_cibles' | 'selection_trop_large' | 'selection_changee' | 'auteur_invalide'
+  | 'texte_caracteres' | 'variable_restante' | 'balise_interdite' | 'aucune_cible' | 'plus_de_50_cibles' | 'selection_trop_large' | 'selection_changee' | 'auteur_invalide'
   | 'campagne_inconnue' | 'campagne_terminee' | 'interrompue' | 'texte_different' | 'cible_inconnue' | 'cible_deja_traitee' | 'cibles_restantes'
   | `critere_${string}`;
 
@@ -105,9 +166,9 @@ export async function creerCampagne(d: DepotCampagne, q: DemandeCampagne): Promi
   if (!AUTEUR.test(auteur) || auteur.length > 200) return refus('auteur_invalide');
   let empreinte: string | null = null;
   if (q.type === 'message') {
-    const t = validerTexte(q.texte ?? '');
-    if (!t.ok) return refus(t.code);
-    empreinte = empreinteTexte(t.texte); // le calcul de L6 (envois_manuels.empreinte) : comparable ligne à ligne
+    const g = validerGabarit(q.texte ?? '');
+    if (!g.ok) return refus(g.code);
+    empreinte = empreinteTexte(g.gabarit); // le calcul de L6, sur le GABARIT : celle de chaque ligne envois_manuels est celle du texte rempli de sa cible
   }
   const r = await d.reglages().catch(() => ({ arret: true, actif: false })); // illisible : fermé
   if (r.arret) return refus('arret_actif');
@@ -145,6 +206,9 @@ export interface DepotCible {
   ecrireIssue(campagneId: number, filId: string, issue: string): Promise<void>;
   liberer(campagneId: number, filId: string): Promise<void>; // refus passager : la cible redevient à traiter
   terminer(id: number): Promise<boolean>;
+  // Valeurs des balises de CETTE cible, lues au moment du traitement (valeurs-campagne.ts) ; null : lecture nécessaire indisponible (la cible reste à
+  // traiter). Absente : aucune valeur, donc toute balise reste vide et la cible est refusée.
+  valeurs?(dossierId: number, filId: string, maintenant: Date, balises: readonly BaliseCampagne[]): Promise<Valeurs | null>;
 }
 
 export interface DemandeCible {
@@ -169,8 +233,8 @@ export async function traiterCibleMessage(
   const c = await d.campagne(q.campagneId);
   if (c === null || c.type !== 'message') return refus('campagne_inconnue');
   if (c.statut !== 'en_cours') return refus('campagne_terminee');
-  const t = validerTexte(q.texte);
-  if (!t.ok || c.empreinte === null || empreinteTexte(t.texte) !== c.empreinte) return refus('texte_different');
+  const g = validerGabarit(q.texte);
+  if (!g.ok || c.empreinte === null || empreinteTexte(g.gabarit) !== c.empreinte) return refus('texte_different');
   const maintenant = q.maintenant ?? new Date();
   const prise = await d.prendre(q.campagneId, q.filId, maintenant);
   if (prise === null) return refus('cible_deja_traitee');
@@ -179,7 +243,22 @@ export async function traiterCibleMessage(
   let issue: string;
   if (existant !== null) issue = `manuel_${existant}`;
   else {
-    const r = await preparerEnvoiManuel(manuel, o, { auteur: q.auteur, dossierId: prise.dossierId, filId: q.filId, texte: q.texte, maintenant, campagneId: q.campagneId });
+    // Le texte de CETTE cible : le gabarit rempli de ses valeurs, jamais gardé. Une balise restée vide refuse la seule cible (jamais un envoi avec un trou).
+    let texte = g.gabarit;
+    if (g.balises.length > 0) {
+      const lues = d.valeurs === undefined ? {} : await d.valeurs(prise.dossierId, q.filId, maintenant, g.balises);
+      if (lues === null) {
+        await d.liberer(q.campagneId, q.filId);
+        return { ok: false, code: 'interrompue', passager: 'valeurs_indisponibles' };
+      }
+      const rempli = remplir(g.gabarit, lues);
+      if (rempli.restantes.length > 0) {
+        await d.ecrireIssue(q.campagneId, q.filId, 'refus_variable_restante');
+        return { ok: true, issue: 'refus_variable_restante' };
+      }
+      texte = rempli.texte;
+    }
+    const r = await preparerEnvoiManuel(manuel, o, { auteur: q.auteur, dossierId: prise.dossierId, filId: q.filId, texte, maintenant, campagneId: q.campagneId });
     if (r.issue === 'refus' && (REFUS_PASSAGERS as readonly string[]).includes(r.code)) {
       await d.liberer(q.campagneId, q.filId);
       return { ok: false, code: 'interrompue', passager: r.code };
@@ -230,8 +309,9 @@ export function depotRelanceCampagneReel(db: Db): DepotRelanceCampagne {
   };
 }
 
-export function depotCibleReel(db: Db): DepotCible {
+export function depotCibleReel(db: Db, env: Record<string, string | undefined> = {}, lectures: LecturesValeurs = lecturesReelles(db, env)): DepotCible {
   return {
+    valeurs: (dossierId, filId, maintenant, balises) => lireValeursCampagne(lectures, dossierId, filId, maintenant, balises),
     async campagne(id) {
       const [c] = await requeteCampagne(db, id);
       return c === undefined ? null : { id: c.id, type: c.type, empreinte: c.empreinte, statut: c.statut };

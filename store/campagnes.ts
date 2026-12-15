@@ -152,6 +152,42 @@ order by "d"."maj_le" desc, "d"."id" desc
 limit ${limite}`;
 }
 
+// --- Suggestions : groupes de demandes ouvertes qui attendent la même chose ---
+
+// Groupes candidats, en SQL pur (aucun modèle) : les lignes de l'aperçu lui-même (requeteApercu : mêmes critères, mêmes blocages lus) des demandes
+// ouvertes dont la dernière décision est encore une exception, regroupées par (flux, dernière réponse, dernier motif). Chaque colonne de la clé est
+// un critère exprimable : une valeur absente ou hors des listes fermées (motif historique) écarte le groupe, jamais un critère vide qui élargirait
+// la sélection. Deux demandes au moins, sans fil, sans demandeur ni blocage « jamais deux réponses » (les mêmes colonnes que exclusionDe).
+// Le nombre ici est un majorant : l'aperçu retire ensuite un fil ou une cliente déjà ciblés (apercuDe), qui donne le nombre affiché.
+export const GROUPES_SUGGERES_MAX = 8;
+export const LIGNES_SUGGESTIONS_MAX = 5000;
+export interface GroupeSuggere { flux: string; route: Route; motif: string; nombre: number }
+
+export const criteresDuGroupe = (g: Pick<GroupeSuggere, 'flux' | 'route' | 'motif'>): Criteres => ({
+  ...CRITERES_VIDES, flux: g.flux, etat: 'ouvert', route: g.route, motif: g.motif, exception: 'oui',
+});
+
+export function requeteGroupesSuggeres(maintenant: Date, groupes = GROUPES_SUGGERES_MAX): SQL {
+  const base = { ...CRITERES_VIDES, etat: 'ouvert' as const, exception: 'oui' as const };
+  return sql`select "a"."flux" as "flux", "a"."route" as "route", "a"."motif" as "motif", count(*)::int as "nombre"
+from (${requeteApercu(base, maintenant, LIGNES_SUGGESTIONS_MAX)}) as "a"
+where "a"."flux" in (${liste(FLUX)}) and "a"."route" in (${liste(ROUTES)}) and "a"."motif" in (${liste(MOTIFS_DU_GRAPHE)})
+  and "a"."fil_id" is not null and "a"."avec_demandeur"
+  and cardinality("a"."autos") = 0 and cardinality("a"."manuels") = 0 and cardinality("a"."tickets_f1") = 0
+  and cardinality("a"."fr_autos") = 0 and cardinality("a"."fr_manuels") = 0 and cardinality("a"."fr_tickets") = 0
+group by "a"."flux", "a"."route", "a"."motif" having count(*) >= 2
+order by count(*) desc, "a"."flux", "a"."route", "a"."motif"
+limit ${groupes}`;
+}
+
+export async function lireGroupesSuggeres(db: Pick<Db, 'execute'>, maintenant: Date): Promise<GroupeSuggere[]> {
+  const lignes = await db.execute(requeteGroupesSuggeres(maintenant));
+  return [...lignes].map((r) => {
+    const x = r as Record<string, unknown>;
+    return { flux: String(x.flux), route: String(x.route) as Route, motif: String(x.motif), nombre: Number(x.nombre) };
+  });
+}
+
 // Tableau Postgres : rendu en tableau par le pilote ; texte « {a,b} » si un pilote le laisse brut.
 function tableau<T extends string>(v: unknown): T[] {
   if (Array.isArray(v)) return v as T[];

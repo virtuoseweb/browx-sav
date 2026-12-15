@@ -7,6 +7,7 @@ import { useState } from 'react';
 import { creer, terminer, traiterCible } from './commandes-campagne.ts';
 import { TEXTE_PREREMPLI } from '../../../lib/libelles.ts';
 import { Issues } from './issues.tsx';
+import { BALISES_AIDE, refusCreation } from '../../../lib/vocabulaire-campagnes.ts';
 
 interface Progression { faites: number; total: number; issues: Record<string, number>; arret: string | null; fin: string | null }
 
@@ -115,8 +116,9 @@ export function FormulaireCampagne({ criteres, nombre, raison, envoiManuelActif 
         </div>
         {type === 'message' && (
           <label className="champ-etiquete">
-            <span className="caption-mono secondaire">Texte, écrit par l&apos;équipe (le même pour chaque cliente, sans variable)</span>
+            <span className="caption-mono secondaire">{BALISES_AIDE.libelle}</span>
             <textarea name="texte" className="champ cp-texte" rows={6} maxLength={5000} required value={texte} onChange={(e) => setTexte(e.target.value)} />
+            <span className="secondaire" data-aide-balises>{BALISES_AIDE.precision}</span>
           </label>
         )}
         {type === 'message' && !envoiManuelActif && <p className="secondaire marge-nulle" role="note">L&apos;envoi manuel est coupé (réglage <span title="envoi_manuel_actif">« Envoi manuel depuis les dossiers »</span>).</p>}
@@ -127,7 +129,7 @@ export function FormulaireCampagne({ criteres, nombre, raison, envoiManuelActif 
         <button type="submit" className="bouton bouton-principal">{type === 'message' ? `Envoyer à ${nombre} dossiers` : `Relancer ${nombre} dossiers`}</button>
       </fieldset>
       {raison !== null && <p className="secondaire marge-nulle" role="note">{raison}</p>}
-      {refus !== null && <p className="cp-alerte" role="alert">Refusé : {refus}</p>}
+      {refus !== null && <p className="cp-alerte" role="alert">Refusé : {refusCreation(refus)}</p>}
     </form>
   );
 }

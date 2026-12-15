@@ -695,6 +695,8 @@ export function statutCampagneAffiche(statut: StatutCampagne, messagesEnAttente:
 const ISSUES_CAMPAGNE: Record<string, Statut> = {
   en_cours: { libelle: 'en cours', famille: 'etat-brouillon' },
   planifie: { libelle: 'message planifié', famille: 'etat-brouillon' },
+  // Balise sans valeur pour cette cliente (campagne `message`, lib/campagnes.ts) : la cible est refusée, rien n'est parti.
+  refus_variable_restante: { libelle: 'refusé : information manquante', famille: 'etat-attention' },
   ...Object.fromEntries(Object.entries(STATUT_ENVOI_MANUEL).map(([code, s]) => [
     `manuel_${code}`, { libelle: code === 'ambigu' ? s.libelle : `message ${s.libelle}`, famille: s.famille },
   ])),
