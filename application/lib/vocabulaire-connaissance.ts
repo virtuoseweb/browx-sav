@@ -42,6 +42,7 @@ export const CONNAISSANCE = {
     question: 'Question type', questionAide: 'La question telle qu’une cliente pourrait la poser.',
     reponse: 'Réponse', reponseAide: 'Une réponse valable pour toutes les clientes, sans ce qui est propre à une commande.',
     produit: 'Produit', aucunProduit: 'Aucun produit précis',
+    produits: 'Produits', produitsAide: 'Plusieurs produits : la même information est ajoutée pour chacun.',
     sources: 'Sources', sourcesAide: 'Une adresse https par ligne, cinq au plus. Facultatif.',
     enregistrer: 'Enregistrer',
     creer: 'Ajouter cette information',

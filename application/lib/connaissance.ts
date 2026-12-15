@@ -82,6 +82,23 @@ export const sourcesEnTexte = (sources: readonly Source[]): string => sources.fl
 
 export interface SaisieInformation { sujet: string; question: string; reponse: string; produit: { id: number; titre: string } | null; sources: Source[] }
 
+// Produits cochés d'une nouvelle information (components/choix-produits.tsx, un champ `produit` par produit) : chaque identifiant relu dans le
+// catalogue, sans doublon, PRODUITS_CHOISIS_MAX au plus ; un identifiant inconnu est ignoré, jamais un titre posté.
+export const PRODUITS_CHOISIS_MAX = 50;
+export function produitsChoisis(f: FormData, produits: readonly { produitId: number; titre: string }[]): { id: number; titre: string }[] {
+  const vus = new Set<number>();
+  const r: { id: number; titre: string }[] = [];
+  for (const v of f.getAll('produit')) {
+    if (typeof v !== 'string' || !/^\d{1,15}$/.test(v) || vus.has(Number(v))) continue;
+    const p = produits.find((x) => x.produitId === Number(v));
+    if (p === undefined) continue;
+    vus.add(p.produitId);
+    r.push({ id: p.produitId, titre: p.titre });
+    if (r.length >= PRODUITS_CHOISIS_MAX) break;
+  }
+  return r;
+}
+
 // Champs du formulaire d'une information. Le produit vient d'une liste fermée relue en base par l'appelant (`produits`), jamais d'un titre posté.
 export function saisieDeFormulaire(
   f: FormData, produits: readonly { produitId: number; titre: string }[], maintenant: Date, sourcesGardees: readonly Source[] = [],

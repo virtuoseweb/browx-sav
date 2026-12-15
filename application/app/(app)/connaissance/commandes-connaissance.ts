@@ -8,7 +8,7 @@ import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { auth, autorisee } from '../../../auth.ts';
 import { base } from '../../../lib/base.ts';
-import { saisieDeFormulaire } from '../../../lib/connaissance.ts';
+import { produitsChoisis, saisieDeFormulaire } from '../../../lib/connaissance.ts';
 import type { CodeRetour } from '../../../lib/connaissance.ts';
 import { roleDe } from '../../../../store/reglages.ts';
 import {
@@ -59,8 +59,12 @@ export async function ajouterInformation(f: FormData): Promise<void> {
   const questionId = entier(f, 'question_id');
   const retourErreur = questionId === null ? '/connaissance/nouvelle' : `/connaissance/nouvelle?question=${questionId}`;
   const { db } = base();
-  const s = saisieDeFormulaire(f, await titresProduits(db), new Date());
+  const catalogue = await titresProduits(db);
+  const s = saisieDeFormulaire(f, catalogue, new Date());
   if (!s.ok) return finir(retourErreur, s.code);
+  // Plusieurs produits cochés (components/choix-produits.tsx) : une information par produit, chacun relu dans le catalogue ; aucun : sans produit.
+  const choisis = produitsChoisis(f, catalogue);
+  const sujetSaisi = typeof f.get('sujet') === 'string' ? String(f.get('sujet')).trim() : '';
   if (questionId !== null) {
     const q = await lireQuestion(db, questionId);
     if (q === null || !['a_chercher', 'en_cours', 'sans_resultat'].includes(q.etat)) return finir('/connaissance', 'question_introuvable');
@@ -69,11 +73,14 @@ export async function ajouterInformation(f: FormData): Promise<void> {
   let code: CodeRetour = 'creee';
   try {
     // Écrite par une personne de l'équipe : elle en répond, l'information naît vérifiée (décision 12 de docs/decisions-delegation.md).
-    const e = await creerInformation(db, {
-      origine: 'equipe', sujet: s.valeurs.sujet, produitId: s.valeurs.produit?.id ?? null, produitTitre: s.valeurs.produit?.titre ?? null,
-      question: s.valeurs.question, reponse: s.valeurs.reponse, sources: s.valeurs.sources, auteur, etat: 'verifiee', questionId,
-    });
-    id = e.id;
+    for (const [i, p] of (choisis.length === 0 ? [null] : choisis).entries()) {
+      const e = await creerInformation(db, {
+        origine: 'equipe', sujet: sujetSaisi === '' && p !== null ? [...p.titre].slice(0, 120).join('') : s.valeurs.sujet, produitId: p?.id ?? null, produitTitre: p?.titre ?? null,
+        question: s.valeurs.question, reponse: s.valeurs.reponse, sources: s.valeurs.sources, auteur, etat: 'verifiee',
+        questionId: i === 0 ? questionId : null, // la question en attente est close une fois, par la première information
+      });
+      id ??= e.id;
+    }
   } catch (e) {
     code = codeDe(e);
   }

@@ -7,7 +7,11 @@ import { startTransition, useActionState, useEffect, useId, useRef, useState } f
 import { apercuReponse, enregistrerReponse } from '../app/(app)/dossiers/[id]/commandes-reponses.ts';
 import type { EtatEnregistrement } from '../app/(app)/dossiers/[id]/commandes-reponses.ts';
 import type { Valeurs } from '../lib/variables-reponse.ts';
-import { REPONDRE } from '../lib/vocabulaire-repondre.ts';
+import { REPONDRE, libelleVariable } from '../lib/vocabulaire-repondre.ts';
+import { VARIABLES_REPONSE } from '../lib/variables-reponse.ts';
+import { ChampsDynamiques } from './champs-dynamiques.tsx';
+
+const enMajuscule = (t: string): string => t.charAt(0).toLocaleUpperCase('fr-FR') + t.slice(1);
 
 const ENREGISTREMENT_VIDE: EtatEnregistrement = { statut: 'repos', apercu: '', messages: [], version: 0 };
 
@@ -75,6 +79,10 @@ export function PanneauEnregistrement({ valeurs, texteDepart = null, onEnregistr
           <span className="dm-etiquette">{REPONDRE.texteReponse}</span>
           <textarea id={`${id}-texte`} ref={texte} className="champ zone dm-zone" rows={8} maxLength={5000} defaultValue={texteDepart} data-texte-a-enregistrer />
         </label>
+      )}
+      {texteDepart !== null && (
+        <ChampsDynamiques cible="[data-texte-a-enregistrer]" mode="marqueur"
+          champs={VARIABLES_REPONSE.map((n) => ({ nom: n, libelle: enMajuscule(libelleVariable(n)) }))} />
       )}
       <label className="champ-etiquete" htmlFor={`${id}-titre`}>
         <span className="dm-etiquette">{REPONDRE.nomReponse}</span>

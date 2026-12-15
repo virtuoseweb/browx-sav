@@ -1476,7 +1476,7 @@ export const REPONSES_TYPES = {
   aide: 'Les cases grises sont remplies pour chaque cliente. Elles ne se tapent pas : écrivez autour. « Ajouter » en pose une là où se trouve le curseur.',
   // Parcours réel (2026-11-18, défaut 6) : les cases « À renseigner » sont orange, et se remplissent par leur champ, pas dans le texte.
   aideValeurs: 'Les cases orange « À renseigner » ne se tapent pas non plus : écrivez leur valeur dans son champ, sous le texte.',
-  ajouter: 'Ajouter',
+  ajouter: 'Ajouter un champ',
   confirmer: 'Je confirme : ce texte remplace l’ancien pour les prochaines réponses.',
   enregistrer: 'Enregistrer',
   enregistrement: 'Enregistrement…',

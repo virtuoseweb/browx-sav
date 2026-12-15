@@ -10,7 +10,12 @@ import type { EtatProposer } from '../app/(app)/dossiers/[id]/commandes-reponses
 import { PanneauEnregistrement } from './enregistrer-reponse.tsx';
 import { remplir, variablesRestantes } from '../lib/variables-reponse.ts';
 import type { Valeurs } from '../lib/variables-reponse.ts';
-import { REPONDRE } from '../lib/vocabulaire-repondre.ts';
+import { REPONDRE, libelleVariable } from '../lib/vocabulaire-repondre.ts';
+import { ChampsDynamiques } from './champs-dynamiques.tsx';
+
+// Champs posés par leur valeur dans la réponse à cette cliente (jamais e-mail, téléphone ni adresse : rien à recopier dans un message).
+const CHAMPS_REPONSE = ['prenom', 'nom', 'numero_commande', 'numero_suivi', 'lien_suivi'] as const;
+const enMajuscule = (t: string): string => t.charAt(0).toLocaleUpperCase('fr-FR') + t.slice(1);
 
 export interface ChoixReponseClient { cle: string; groupe: 'browx' | 'equipe'; titre: string; texte: string }
 export type EtatPropositionClient = 'ouverte' | 'coupee' | 'plafond';
@@ -124,6 +129,8 @@ export function ReponsesTypes({ dossierId, choix, valeurs, proposition }: {
         </button>
       </div>
       <p id={`${id}-aide`} className="caption secondaire marge-nulle">{REPONDRE.aideInserer}</p>
+      <ChampsDynamiques cible="#reponse-texte" mode="valeur" titre="Insérer dans votre réponse"
+        champs={CHAMPS_REPONSE.map((n) => ({ nom: n, libelle: enMajuscule(libelleVariable(n)), valeur: valeurs[n] ?? null }))} />
       {raisonProposition !== null && <p id={`${id}-raison`} className="dm-raison marge-nulle" data-raison-proposition>{raisonProposition}</p>}
       <div role="status" className="dm-statut">
         {etatProp.statut === 'ok' && <p className="marge-nulle" data-proposee={etatProp.base ? 'base' : 'ia'}><span className="dm-badge">{etatProp.base ? REPONDRE.badgeBase : REPONDRE.badgeProposee}</span> {etatProp.message}</p>}

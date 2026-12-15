@@ -7,6 +7,7 @@ import { domaine, extrait, sourcesEnTexte } from '../lib/connaissance.ts';
 import { CONNAISSANCE, ETAT_INFORMATION, ETAT_QUESTION, MOTIF_CHANGEMENT, ORIGINE_INFORMATION, RETOUR_CONNAISSANCE } from '../lib/vocabulaire-connaissance.ts';
 import { BoutonAction, MessageFocalise } from './conversation-client.tsx';
 import { ChampSources } from './champ-sources.tsx';
+import { ChoixProduits } from './choix-produits.tsx';
 import type { Information, QuestionEnAttente, VersionInformation } from '../../store/connaissance.ts';
 import type { Source } from '../../core/connaissance-controle.ts';
 
@@ -118,13 +119,14 @@ export function QuestionsSansReponse({ questions, titres }: { questions: readonl
 }
 
 // Formulaire d'une information (nouvelle ou existante). Champs de 40 px, réponse en zone de texte, produit sur la liste des produits connus.
-export function FormulaireInformation({ action, valeurs, produits, cache, libelle, produitFixe }: {
+export function FormulaireInformation({ action, valeurs, produits, cache, libelle, produitFixe, plusieurs = false }: {
   action: (f: FormData) => Promise<void>;
   valeurs: { sujet: string; question: string; reponse: string; produitId: number | null; sources: readonly Source[] };
   produits: readonly { produitId: number; titre: string }[];
   cache: Record<string, string>;
   libelle: string;
   produitFixe?: string | null; // fiche Shopify : le produit ne se change pas
+  plusieurs?: boolean; // nouvelle information : plusieurs produits, une information par produit
 }) {
   return (
     <form action={action} className="formulaire kc-formulaire">
@@ -141,13 +143,9 @@ export function FormulaireInformation({ action, valeurs, produits, cache, libell
       </label>
       <div className="kc-deux">
         {produitFixe === undefined ? (
-          <label className="champ-etiquete">
-            <span className="fort">{CONNAISSANCE.formulaire.produit}</span>
-            <select className="champ" name="produit" defaultValue={valeurs.produitId === null ? '' : String(valeurs.produitId)}>
-              <option value="">{CONNAISSANCE.formulaire.aucunProduit}</option>
-              {produits.map((p) => <option key={p.produitId} value={p.produitId}>{p.titre}</option>)}
-            </select>
-          </label>
+          <ChoixProduits produits={produits} plusieurs={plusieurs} initiaux={valeurs.produitId === null ? [] : [valeurs.produitId]}
+            libelle={plusieurs ? CONNAISSANCE.formulaire.produits : CONNAISSANCE.formulaire.produit} aucun={CONNAISSANCE.formulaire.aucunProduit}
+            aide={plusieurs ? CONNAISSANCE.formulaire.produitsAide : undefined} />
         ) : (
           <div className="champ-etiquete"><span className="fort">{CONNAISSANCE.formulaire.produit}</span><span>{produitFixe ?? CONNAISSANCE.sansProduit}</span></div>
         )}
