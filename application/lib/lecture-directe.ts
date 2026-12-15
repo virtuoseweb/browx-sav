@@ -455,12 +455,6 @@ export async function lireFicheClient(env: Env, id: string, o: Options = {}): Pr
   }), o.delaiMs ?? DELAI_LECTURE_MS);
 }
 
-// E-mail et téléphone de la fiche, lus en direct à part de la fiche gardée (jamais gardés).
-export async function lireContactClient(env: Env, id: string, o: Options = {}): Promise<Lecture<{ emails: string[]; telephone: string | null } | null>> {
-  const r = await lireFicheClient(env, id, o);
-  if (r.etat !== 'ok') return r;
-  return { etat: 'ok', valeur: r.valeur === null ? null : { emails: r.valeur.emails, telephone: r.valeur.telephone } };
-}
 
 export interface NomDeClient { id: string | null; nom: string | null }
 

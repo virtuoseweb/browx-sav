@@ -29,8 +29,8 @@ import { activite, adresseShopify, enCentimes, panierMoyen, tauxSav } from '../.
 import type { Activite } from '../../../../../lib/business.ts';
 import { achats, clienteDepuis, demandeEnCours, estPro, moisAnnee, phraseCommandes, phraseDemandes, phrasePanierMoyen, phraseSansRythme, rythmeAchat } from '../../../../../lib/fiche-cliente.ts';
 import { intentionsDesDossiers } from '../../../../../lib/intentions-dossiers.ts';
-import { lireActiviteClient, lireContactClient, lireFicheClient } from '../../../../../lib/lecture-directe.ts';
-import { ficheGardee } from '../../../../../lib/lecture-gardee.ts';
+import { lireActiviteClient, lireFicheClient } from '../../../../../lib/lecture-directe.ts';
+import { avecGarde, cleActivite, ficheGardee } from '../../../../../lib/lecture-gardee.ts';
 import type { FicheGardee } from '../../../../../lib/lecture-gardee.ts';
 import { after } from 'next/server';
 import type { ActiviteClient, ClientAffiche, Lecture } from '../../../../../lib/lecture-directe.ts';
@@ -203,15 +203,13 @@ async function ResumeCommandes({ activiteP, compte }: { activiteP: LectureActivi
   return <><span data-commandes-base={v !== null ? 'lues' : 'compte'}>{texte}</span>{panier !== null && <span data-panier-moyen> {panier}</span>}</>;
 }
 
-// E-mail et téléphone : lus en direct, jamais gardés, hors du chemin de la page ; lecture en échec ou client absent : rien, la page reste affichée.
-async function Contact({ id }: { id: string }) {
-  const lue = await lireContactClient(process.env, id).catch(() => null);
-  const v = lue !== null && lue.etat === 'ok' ? lue.valeur : null;
-  if (v === null || (v.emails.length === 0 && !v.telephone)) return null;
+// E-mail et téléphone : gardés avec la fiche (Simon, 2026-12-15), affichés sans attendre.
+function Contact({ f }: { f: FicheGardee }) {
+  if (f.emails.length === 0 && !f.telephone) return null;
   return (
     <p className="fc-contact secondaire marge-nulle" data-contact>
-      {v.emails.map((e, i) => <span key={e} data-adresse={i}>{e}</span>)}
-      {v.telephone && <span>{v.telephone}</span>}
+      {f.emails.map((e, i) => <span key={e} data-adresse={i}>{e}</span>)}
+      {f.telephone && <span>{f.telephone}</span>}
     </p>
   );
 }
@@ -290,7 +288,8 @@ async function DemandesEnBase({ id }: { id: string }) {
 
 async function Fiche({ id, role }: { id: string; role: Role }) {
   // Les deux lectures partent ensemble ; seule la fiche est attendue ici (borner ne rejette jamais : une promesse non attendue ne fuit pas).
-  const activiteP = lireActiviteClient(process.env, id);
+  // Activité gardée aussi (même clé que la page d'une demande) : affichée sans attendre Shopify, relue après coup.
+  const activiteP = avecGarde({ db: base().db, differer: after }, cleActivite(id), () => lireActiviteClient(process.env, id));
   const lecture = await ficheGardee({ db: base().db, differer: after }, id, () => lireFicheClient(process.env, id));
   if (lecture.etat !== 'ok') return <><TeteAttente id={id} role={role} /><SourceIndisponible source="Shopify" lecture={lecture} role={role} /><DemandesEnBase id={id} /></>;
   const f = lecture.valeur;
@@ -355,7 +354,7 @@ async function Fiche({ id, role }: { id: string; role: Role }) {
               <Suspense fallback={null}><ResumeCommandes activiteP={activiteP} compte={c} /></Suspense>
             </p>
             <RetoursEnCours n={enCoursRetour} />
-            <Suspense fallback={null}><Contact id={id} /></Suspense>
+            <Contact f={f} />
           </div>
         }
       />

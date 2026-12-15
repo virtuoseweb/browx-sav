@@ -36,20 +36,20 @@ export const cleActivite = (clientId: string): string => `shopify:activite:${cli
 export const cleNom = (clientId: string): string => `shopify:nom:${clientId}`;
 
 
-// Fiche cliente gardée (shopify:fiche:<id>) : jamais d'e-mail, de téléphone, d'adresse ni de code postal. Les empreintes (hachées) restent : elles
-// joignent les dossiers. E-mail et téléphone se lisent en direct, à part (lireContactClient).
-export type FicheGardee = Omit<FicheClientAffichee, 'emails' | 'telephone'>;
+// Fiche cliente gardée (shopify:fiche:<id>) : e-mail et téléphone gardés, en clair comme les messages (Simon, 2026-12-15 : « 100% sans chargement
+// une fois sur l'app ») ; jamais d'adresse postale : ni code postal, ni société, ni pays (invariant « aucune adresse en base »).
+export type CommandeGardee = Omit<FicheClientAffichee['commandes'][number], 'pays'>;
+export type FicheGardee = Omit<FicheClientAffichee, 'commandes'> & { commandes: CommandeGardee[] };
 export const cleFiche = (clientId: string): string => `shopify:fiche:${clientId}`;
-export function sansContact(f: FicheClientAffichee | FicheGardee): FicheGardee {
-  const { emails: _emails, telephone: _telephone, ...reste } = f as FicheClientAffichee;
+export function sansAdresseFiche(f: FicheClientAffichee | FicheGardee): FicheGardee {
   return {
-    ...reste,
-    commandes: reste.commandes.map((c) => {
-      const { pays: _pays, ...sans } = sansAdresseCommande(c);
+    ...f,
+    commandes: f.commandes.map((c) => {
+      const { pays: _pays, ...sans } = sansAdresseCommande(c as FicheClientAffichee['commandes'][number]);
       return sans;
     }),
   };
 }
-const sansContactOuNul = (f: FicheGardee | null): FicheGardee | null => (f === null ? null : sansContact(f));
+const sansAdresseOuNul = (f: FicheGardee | null): FicheGardee | null => (f === null ? null : sansAdresseFiche(f));
 export const ficheGardee = (g: Garde | undefined, clientId: string, lire: () => Promise<Lecture<FicheClientAffichee | null>>): Promise<Lecture<FicheGardee | null>> =>
-  avecGarde<FicheGardee | null>(g, cleFiche(clientId), async () => { const r = await lire(); return r.etat === 'ok' ? { etat: 'ok', valeur: sansContactOuNul(r.valeur) } : r; }, sansContactOuNul);
+  avecGarde<FicheGardee | null>(g, cleFiche(clientId), async () => { const r = await lire(); return r.etat === 'ok' ? { etat: 'ok', valeur: sansAdresseOuNul(r.valeur) } : r; }, sansAdresseOuNul);
