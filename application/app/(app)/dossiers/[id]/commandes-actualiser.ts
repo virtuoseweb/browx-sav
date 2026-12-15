@@ -7,8 +7,22 @@ import { redirect } from 'next/navigation';
 import { auth, autorisee } from '../../../../auth.ts';
 import { base } from '../../../../lib/base.ts';
 import { lireFils } from '../../../../lib/lecture-directe.ts';
+import { inArray } from 'drizzle-orm';
+import { cleActivite, cleClientDossier, cleNom } from '../../../../lib/lecture-gardee.ts';
+import type { ClientShopify } from '../../../../lib/lecture-directe.ts';
+import { lireLectureGardee } from '../../../../../store/lectures-gardees.ts';
+import { lecturesGardees } from '../../../../../store/schema-fils.ts';
+import { identiteDuDossier } from '../../../../../store/identite.ts';
 import { roleDe } from '../../../../../store/reglages.ts';
 import { dossier, lecteurSql } from '../../../../../store/vue-client.ts';
+
+// Shopify : les lectures gardées du dossier sont oubliées ; la page les relit en direct (squelette pendant la lecture) et les garde de nouveau.
+async function oublierShopify(db: ReturnType<typeof base>['db'], dossierId: number): Promise<void> {
+  const client = await lireLectureGardee<ClientShopify>(db, cleClientDossier(dossierId)).catch(() => null);
+  const identite = await identiteDuDossier(db, dossierId).catch(() => null);
+  const cles = [cleClientDossier(dossierId), ...(client?.valeur.client?.id ? [cleActivite(client.valeur.client.id)] : []), ...(identite?.clientShopifyId ? [cleNom(identite.clientShopifyId)] : [])];
+  await db.delete(lecturesGardees).where(inArray(lecturesGardees.cle, cles)).catch(() => {});
+}
 
 export interface EtatActualiserDossier { phrase: string | null }
 
@@ -24,10 +38,12 @@ export async function actualiserDossier(_e: EtatActualiserDossier, f: FormData):
   if (vue.fils.length > 0) {
     const r = await lireFils(process.env, vue.fils, { garde: { db, differer: after }, forcer: true });
     if (r.etat !== 'ok' || r.valeur.manquants.length > 0) {
+      await oublierShopify(db, Number(brut));
       revalidatePath(`/dossiers/${brut}`);
       return { phrase: 'Gmail n’a pas répondu pour tous les messages : la page montre la dernière version gardée. Réessayez dans un instant.' };
     }
   }
+  await oublierShopify(db, Number(brut));
   revalidatePath(`/dossiers/${brut}`);
   return { phrase: 'À jour.' };
 }

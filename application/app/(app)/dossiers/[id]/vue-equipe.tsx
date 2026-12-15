@@ -14,6 +14,8 @@ import { Suspense } from 'react';
 import type { ReactNode } from 'react';
 import 'server-only';
 import { BoutonAction, ChampReponse, CiteRepliee, Notification, OrigineFil, PanneauRepliable, TexteMessage } from '../../../../components/conversation-client.tsx';
+import { avecGarde, cleActivite, cleNom } from '../../../../lib/lecture-gardee.ts';
+import { after } from 'next/server';
 import { ActualiserDossier } from './bouton-actualiser.tsx';
 import { GesteRegle } from '../../../../components/geste-regle.tsx';
 import { PiecesJointes } from '../../../../components/pieces-jointes.tsx';
@@ -148,14 +150,14 @@ async function TitreLu({ perimetre = null, sujet, lecture, shopify, boite, deman
   perimetre?: Perimetre | null; sujet: string; lecture: DonneesDemande['lecture']; shopify: DonneesDemande['shopify']; boite: string | null; demandeur: string | null; maintenant: Date; identiteId?: string | null;
   recuLe: Date; recuSource: 'gmail' | 'lecture';
 }) {
-  const [g, s, parId] = await Promise.all([lecture ?? Promise.resolve(null), shopify ?? Promise.resolve(null), identiteId === null ? Promise.resolve(null) : lireNomsParIds(process.env, [identiteId])]);
+  const [g, s, parId] = await Promise.all([lecture ?? Promise.resolve(null), shopify ?? Promise.resolve(null), identiteId === null ? Promise.resolve(null) : avecGarde({ db: base().db, differer: after }, cleNom(identiteId), () => lireNomsParIds(process.env, [identiteId]))]);
   const derniere = g?.etat === 'ok' ? dernierDeLaCliente(g.valeur, boite, demandeur) : null;
   const client = s?.etat === 'ok' ? s.valeur.client : null;
   // Nom Shopify (commande citée, puis client retrouvé par le passage), sinon le nom lu dans l'e-mail (en-tête ou champ « Nom » du formulaire).
   const nomRetrouve = parId?.etat === 'ok' && identiteId !== null ? parId.valeur[identiteId] ?? null : null;
   const nom = nomCourt(client?.nom) ?? nomCourt(nomRetrouve) ?? nomCourt(derniere?.de);
   // Même compte que la fiche (lireActiviteClient, annulées retirées et dites à part) ; lecture en échec : aucun nombre plutôt qu'un autre.
-  const activite = client?.id ? await lireActiviteClient(process.env, client.id) : null;
+  const activite = client?.id ? await avecGarde({ db: base().db, differer: after }, cleActivite(client.id), () => lireActiviteClient(process.env, client.id!)) : null;
   const v = activite?.etat === 'ok' ? activite.valeur?.ventes ?? null : null;
   const partiel = activite?.etat === 'ok' && activite.valeur !== null && activite.valeur.partiel;
   // Même date que la liste, la vue par cliente et l'accueil (une seule source, lib/demandes-base.ts dateDemandeEnBase) : celle de Gmail quand la base la connaît,

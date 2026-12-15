@@ -22,6 +22,7 @@ import { faitsDeLaDemande, marquesDesDecisions, traitementsDesDemandes } from '.
 import { filDejaLu, sujetAffiche } from '../../../../lib/demandes.ts';
 import { empreintesDuClientShopify, identiteDuDossier } from '../../../../../store/identite.ts';
 import { COMMANDES_MAX, FILS_MAX, boiteSav, lireClientShopify, lireFils } from '../../../../lib/lecture-directe.ts';
+import { avecGarde, cleClientDossier, sansAdresse } from '../../../../lib/lecture-gardee.ts';
 import { roleCourant } from '../../../../lib/role.ts';
 import { DEMANDE } from '../../../../lib/vocabulaire-equipe.ts';
 import { reglagesEnvoiManuel } from '../../../../../store/db.ts';
@@ -200,7 +201,8 @@ export default async function Demande({ params, searchParams }: { params: Promis
   const lies = rattachements.suiteDe !== null || rattachements.reprisesDans.length > 0;
   const retrouvees = d.commandes.length === 0 && identite !== null ? identite.commandes.slice(0, COMMANDES_RETROUVEES_AFFICHEES) : [];
   const numeros = retrouvees.length > 0 ? retrouvees : d.commandes.slice(0, COMMANDES_MAX);
-  const shopify = d.client === null || numeros.length === 0 ? null : lireClientShopify(process.env, d.client, numeros, maintenant);
+  const shopify = d.client === null || numeros.length === 0 ? null
+    : avecGarde({ db, differer: after }, cleClientDossier(d.id), () => lireClientShopify(process.env, d.client!, numeros, maintenant), sansAdresse);
   const filsReponse = fils.slice(0, FILS_MAX);
   const [mains, aTraiter, futurlog, observations, faitsParFil, enqueteLue, agentActif, marques, retours] = await Promise.all([
     etatsMain(db, fils),

@@ -589,6 +589,13 @@
       "when": 1800300000000,
       "tag": "0083_reprises_api",
       "breakpoints": true
+    },
+    {
+      "idx": 84,
+      "version": "7",
+      "when": 1800400000000,
+      "tag": "0084_lectures_gardees",
+      "breakpoints": true
     }
   ]
 }

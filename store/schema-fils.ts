@@ -42,3 +42,10 @@ export const reprisesApi = pgTable('reprises_api', {
   check('reprises_api_essais', sql`${t.essais} >= 1`),
   uniqueIndex('reprises_api_ouverte').on(t.source, t.operation, t.objet).where(sql`${t.resoluLe} IS NULL`),
 ]);
+
+// Lectures Shopify gardées (migration 0084, store/lectures-gardees.ts) : dernière lecture par clé, jamais d'adresse ni d'e-mail.
+export const lecturesGardees = pgTable('lectures_gardees', {
+  cle: text('cle').primaryKey(),
+  valeur: jsonb('valeur').notNull(),
+  luLe: instant('lu_le').notNull().defaultNow(),
+}, (t) => [check('lectures_gardees_cle', sql`${t.cle} ~ '^[a-z]{1,20}:[a-z]{1,20}:[A-Za-z0-9_:-]{1,120}$'`)]);
