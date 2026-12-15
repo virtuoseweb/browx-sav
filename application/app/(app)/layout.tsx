@@ -14,6 +14,7 @@ import type { ReactNode } from 'react';
 import { auth, signOut } from '../../auth.ts';
 import { Compteur, CompteurConnaissance, EtatService } from '../../components/etat-service.tsx';
 import { CompteurRemboursements } from '../../components/compteur-remboursements.tsx';
+import { CompteurNotifications } from '../../components/compteur-notifications.tsx';
 import { CoquilleNavigation } from '../../components/navigation.tsx';
 import { Recherche } from '../../components/recherche.tsx';
 import { agentBoutiqueOuvert } from '../../components/agent-boutique.ts';
@@ -52,6 +53,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
       compteurs={{
         remboursements: <Suspense fallback={null}><CompteurRemboursements /></Suspense>,
         connaissance: <Suspense fallback={null}><CompteurConnaissance /></Suspense>,
+        notifications: <Suspense fallback={null}><CompteurNotifications /></Suspense>,
         ...(role === 'admin' ? {
           urgentes: <Suspense fallback={null}><Compteur de="urgentes" /></Suspense>,
           alertes: <Suspense fallback={null}><Compteur de="alertes" /></Suspense>,

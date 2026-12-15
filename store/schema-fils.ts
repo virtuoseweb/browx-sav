@@ -49,3 +49,13 @@ export const lecturesGardees = pgTable('lectures_gardees', {
   valeur: jsonb('valeur').notNull(),
   luLe: instant('lu_le').notNull().defaultNow(),
 }, (t) => [check('lectures_gardees_cle', sql`${t.cle} ~ '^[a-z]{1,20}:[a-z]{1,20}:[A-Za-z0-9_:-]{1,120}$'`)]);
+
+// Notifications écartées par l'équipe (migration 0085, store/regler-demandes.ts).
+export const notificationsEcartees = pgTable('notifications_ecartees', {
+  cle: text('cle').primaryKey(),
+  auteur: text('auteur').notNull(),
+  le: instant('le').notNull().defaultNow(),
+}, (t) => [
+  check('notifications_ecartees_cle', sql`${t.cle} ~ '^[a-z_]{1,30}:[0-9]{1,10}:[0-9A-Za-z_-]{1,40}$'`),
+  check('notifications_ecartees_auteur', sql`char_length(${t.auteur}) <= 200`),
+]);

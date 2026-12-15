@@ -64,7 +64,7 @@ export interface EntreeMenu {
   href: string;
   libelle: string;
   // Compteur de la ligne : exceptions urgentes, alertes non acquittées (administration) ; remboursements à valider (équipe et administration, lot C).
-  compteur?: 'urgentes' | 'alertes' | 'remboursements' | 'connaissance';
+  compteur?: 'urgentes' | 'alertes' | 'remboursements' | 'connaissance' | 'notifications';
   // Autres débuts de chemin où la ligne est active (Clientes sur une commande, Réglages sur les réponses types, Aujourd'hui sur le journal du jour).
   aussi?: readonly string[];
   // Étiquette de périmètre de la démonstration, ajoutée par le layout quand DEMO_PERIMETRE vaut « oui » (lib/perimetre.ts) ; jamais dans les constantes.
@@ -78,6 +78,8 @@ export const EMAILS_PRETE = true;
 
 const EQUIPE: readonly EntreeMenu[] = [
   { href: '/', libelle: NAVIGATION.aujourdhui, aussi: ['/journal'] }, // le Journal du jour s'ouvre depuis Aujourd'hui (tranche 4)
+  // NOTIFICATIONS-1215 : ce qui demande un geste (passer en Réglée, cliente qui réécrit, rappels), avec leur nombre.
+  { href: '/notifications', libelle: 'Notifications', compteur: 'notifications' },
   { href: '/dossiers', libelle: NAVIGATION.demandes },
   // REMBOURSEMENTS-ECRAN-ALLEGE (lot C) : entrée à part, avec le nombre à valider ; s'ouvre aussi depuis Aujourd'hui et une demande.
   { href: '/remboursements', libelle: NAVIGATION.remboursements, compteur: 'remboursements' },

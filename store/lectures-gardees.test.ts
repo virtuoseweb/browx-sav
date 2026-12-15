@@ -35,12 +35,12 @@ describe('lecture gardée sur base réelle', { skip: URL_BASE ? false : 'SAV_TES
     assert.deepEqual(await avecGarde(g, 'shopify:client:1', lire), { etat: 'ok', valeur: { v: 'v1' } });
     assert.equal(lectures, 1);
     assert.equal(differees.length, 0);
-    await base.sql`update lectures_gardees set lu_le = now() - interval '1 hour' where cle = 'shopify:client:1'`;
+    await base.sql`update lectures_gardees set lu_le = ${new Date(Date.now() - 3_600_000).toISOString()}::timestamptz where cle = 'shopify:client:1'`;
     assert.deepEqual(await avecGarde(g, 'shopify:client:1', lire), { etat: 'ok', valeur: { v: 'v1' } });
     assert.equal(differees.length, 1);
     await differees[0]!();
     assert.deepEqual(await avecGarde(g, 'shopify:client:1', lire), { etat: 'ok', valeur: { v: 'v2' } });
-    await base.sql`update lectures_gardees set lu_le = now() - interval '1 hour'`;
+    await base.sql`update lectures_gardees set lu_le = ${new Date(Date.now() - 3_600_000).toISOString()}::timestamptz`;
     const panne = async () => ({ etat: 'indisponible' as const, raison: 'delai' as const, code: null });
     assert.deepEqual(await avecGarde(g, 'shopify:client:1', panne), { etat: 'ok', valeur: { v: 'v2' } });
     assert.equal((await avecGarde(g, 'shopify:client:2', panne)).etat, 'indisponible');

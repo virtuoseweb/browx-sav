@@ -16,6 +16,7 @@ import 'server-only';
 import { BoutonAction, ChampReponse, CiteRepliee, Notification, OrigineFil, PanneauRepliable, TexteMessage } from '../../../../components/conversation-client.tsx';
 import { avecGarde, cleActivite, cleNom } from '../../../../lib/lecture-gardee.ts';
 import { after } from 'next/server';
+import { regler as reglerDemandeAction, rouvrir as rouvrirDemandeAction } from '../../notifications/commandes-notifications.ts';
 import { ActualiserDossier } from './bouton-actualiser.tsx';
 import { GesteRegle } from '../../../../components/geste-regle.tsx';
 import { PiecesJointes } from '../../../../components/pieces-jointes.tsx';
@@ -571,6 +572,14 @@ export function VueEquipe({ x, enquete = null, demander = null, autres = null, s
           </Marqueur>
           <GestesMain dossierId={d.id} mains={x.mains} />
           <GesteRegle dossierId={d.id} aTraiter={x.aTraiter} clienteAttend={x.clienteAttend === true} traiter={traiter} rouvrir={rouvrir} />
+          {/* NOTIFICATIONS-1215 : sans exception du jour à marquer, « C'est réglé » clôt la demande elle-même ; réglée, « Rouvrir ». */}
+          {x.aTraiter.length === 0 && (
+            <form action={groupe === 'reglees' ? rouvrirDemandeAction : reglerDemandeAction} className="form-ligne">
+              <input type="hidden" name="dossier" value={d.id} />
+              <input type="hidden" name="retour" value={`/dossiers/${d.id}`} />
+              <BoutonAction className="bouton bouton-secondaire" attributs={{ 'data-regler-demande': groupe === 'reglees' ? 'rouvrir' : 'regler' }}>{groupe === 'reglees' ? 'Rouvrir' : 'C’est réglé'}</BoutonAction>
+            </form>
+          )}
         </div>
         {priseParVous && <p className="caption secondaire marge-nulle dm-main" data-main-etat="prise">{DEMANDE.vousVousEnOccupez}</p>}
         {ligneEntete !== null && (ligneEntete.marque === 'reponse-gmail'

@@ -113,7 +113,7 @@ Pas de 64, 100 ni 9999 px dans l'application. Seul cercle permis : la pastille d
     pleine largeur, et son panneau s'ouvre en place sous elle, au niveau 1 (menu visible d'emblée de 601 à 900 px, derrière « Menu » au téléphone).
   - L'état, le champ et les compteurs sont lus par le layout : ils datent du dernier chargement complet de la page, pas de la navigation interne.
 - **Menu latéral** : 240 px, collant sous la barre, défile seul ; lignes de 32 px en `body-sm`, rayon 6 px ; ligne active en `ink`, graisse
-  500, avec un indicateur d'encre de 2 px à gauche (sans rayon), inactive en `body`. **Équipe** : dix entrées (Aujourd'hui, Demandes,
+  500, avec un indicateur d'encre de 2 px à gauche (sans rayon), inactive en `body`. **Équipe** : onze entrées (Aujourd'hui, Notifications, Demandes,
   À confirmer, Clientes, Colis revenus, Stocks, Mes chiffres, E-mails clientes, Ce que le service sait, Réglages) en un seul groupe **sans intitulé** ;
   À confirmer (route `/remboursements` ; remboursements à valider et actions à confirmer) et Ce que le service sait (informations à vérifier)
   portent leur compteur, absent à zéro, « ? » en `etat-echec` si la lecture échoue ; pour À confirmer, si une seule des deux lectures échoue,

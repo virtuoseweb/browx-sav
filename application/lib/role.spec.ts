@@ -116,11 +116,11 @@ describe('menu par rôle', () => {
     assert.equal(m.length, 1);
     assert.equal(m[0]!.titre, null);
     assert.deepEqual(m[0]!.entrees.map((e) => [e.libelle, e.href]), [
-      ['Aujourd’hui', '/'], ['Demandes', '/dossiers'], ['À confirmer', '/remboursements'], ['Clientes', '/clients'], ['Colis revenus', '/colis-revenus'], ['Stocks', '/stocks'], ['Mes chiffres', '/business'],
+      ['Aujourd’hui', '/'], ['Notifications', '/notifications'], ['Demandes', '/dossiers'], ['À confirmer', '/remboursements'], ['Clientes', '/clients'], ['Colis revenus', '/colis-revenus'], ['Stocks', '/stocks'], ['Mes chiffres', '/business'],
       ...(EMAILS_PRETE ? [['E-mails clientes', '/emails']] : []), ['Ce que le service sait', '/connaissance'], ['Réglages', '/reglages'],
     ]);
-    assert.deepEqual(m[0]!.entrees.filter((e) => e.compteur !== undefined).map((e) => [e.href, e.compteur]), [['/remboursements', 'remboursements'], ['/connaissance', 'connaissance']],
-      'deux compteurs pour l\'équipe : « À confirmer », remboursements à valider et actions à confirmer (lot C, D7), les informations à vérifier (lot K5)');
+    assert.deepEqual(m[0]!.entrees.filter((e) => e.compteur !== undefined).map((e) => [e.href, e.compteur]), [['/notifications', 'notifications'], ['/remboursements', 'remboursements'], ['/connaissance', 'connaissance']],
+      'trois compteurs pour l\'équipe : les notifications (NOTIFICATIONS-1215), « À confirmer », remboursements à valider et actions à confirmer (lot C, D7), les informations à vérifier (lot K5)');
   });
   it('administration : les mêmes, puis « Espace Simon » (File, Exceptions, Alertes, Passages, Canvas, Campagnes SAV, Coûts IA, Mise en service, Preuves)', () => {
     const [commun, espace] = menuDe('admin');
