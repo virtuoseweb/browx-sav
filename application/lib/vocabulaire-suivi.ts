@@ -136,23 +136,23 @@ export const MANQUES = {
   aideEcrire: 'Depuis la demande, enregistrez la réponse de votre équipe comme réponse type.',
 } as const;
 
-// Boucle de jugement d'une étape (lot S2, §4) : « C'est juste » garde l'exemple, « À corriger » enregistre ce que vous auriez fait à la place, proposé
-// et en attente de rejeu ; rien n'agit avant.
+// Boucle de jugement d'une étape (lot S2, §4) : « C'est juste » garde l'exemple, « À corriger » enregistre ce que vous auriez fait à la place. Depuis le
+// 2026-12-15 (CONSIGNES-OMBRE-1215, core/consignes-equipe.ts), la correction est appliquée en ombre aux cas semblables, sauf si un exemple gardé la contredit.
 export const CORRECTION = {
   champTexte: 'Ce que vous auriez fait à la place',
   aideTexte: 'Facultatif, 1 000 caractères au plus. Sans nom ni coordonnées de la cliente, sans lien ni n° de commande.',
   exempleGarde: 'Gardé comme exemple : le service doit continuer à faire ainsi.',
   enregistree: 'Votre correction est enregistrée.',
-  etats: { rejeu_prevu: 'En attente de rejeu', gardee: 'Gardée, sans effet ici' },
+  etats: { rejeu_prevu: 'Suivie sur les demandes semblables, sans rien envoyer', gardee: 'Gardée, sans effet ici' },
   propose: 'Ce que le service propose de changer',
   preferer: (nom: string): string => `Préférer « ${nom} » dans ce cas.`,
   exclure: (nom: string): string => `Ne plus proposer « ${nom} » dans ce cas.`,
   laisser: 'Vous laisser la demande dans ce cas.',
-  attente: 'Rien ne change tant qu’un rejeu n’a pas montré que votre correction règle ce cas sans défaire un exemple que vous avez gardé.',
+  attente: 'Le service suit votre correction sur les demandes semblables (même sujet, même raison), sans rien envoyer : les prochaines étapes montrent ce qu’il aurait fait, comparé à la réponse de votre équipe. Un exemple « C’est juste » contraire l’arrête.',
   limites: 'Une correction ne peut ni ouvrir l’envoi, ni lever un plafond de remboursement, ni changer ce qui est mis de côté par sécurité : cela reste à Simon.',
   securite: 'Cette étape est mise de côté par sécurité : le service ne la traite jamais seul. Votre correction est gardée pour Simon, elle ne change rien ici.',
   votreTexte: 'Votre texte',
-  autres: (n: number): string => (n === 1 ? 'Une autre correction en attente de rejeu.' : `${n} autres corrections en attente de rejeu.`),
+  autres: (n: number): string => (n === 1 ? 'Une autre correction suivie sur les demandes semblables.' : `${n} autres corrections suivies sur les demandes semblables.`),
 } as const;
 
 // Frise de la page d'une demande (§3) : une étape par réponse de l'équipe, son verdict d'abord, son détail replié sauf l'étape de rupture.

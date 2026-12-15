@@ -586,7 +586,7 @@ export const HORS_PAGE: readonly string[] = ['chiffres_minutes_par_demande', 'ra
 // Clés du journal des réglages, jamais des réglages de `parametres`.
 export const CLES_JOURNAL: readonly string[] = [
   'passage_lance', 'relance_fil', 'campagne', 'main_prise', 'main_rendue', 'envoi_manuel_leve', 'envoi_automatique_leve', 'ticket_futurlog_leve', 'reclamation_reglee',
-  'remboursement_validation_annulee', 'remboursement_sans_objet', 'exception_traitee', 'alerte_acquittee', CLE_JOURNAL_MARKETING, CLE_JOURNAL_CHECKLIST,
+  'remboursement_validation_annulee', 'remboursement_sans_objet', 'exception_traitee', 'alerte_acquittee', CLE_JOURNAL_MARKETING, CLE_JOURNAL_CHECKLIST, 'purge_fils',
 ];
 
 const PAR_CLE = new Map(INVENTAIRE.map((e) => [e.cle, e]));

@@ -74,6 +74,8 @@ import { budgetMoteurNeuf, choisirModele, deciderMoteur, moteurActif } from '../
 import { CATALOGUE } from '../core/route/catalogue.ts';
 import type { BudgetMoteur, ChoisirModele, ChoixMoteur, ParametresDecision } from '../core/moteur.ts';
 import { DECISIONS_RECOURS, choisirRecours, deciderRecours } from '../core/recours.ts';
+import { appliquerConsigne, cleDeCas } from '../core/consignes-equipe.ts';
+import type { ConsigneActive } from '../core/consignes-equipe.ts';
 import { pieceLueAccusable } from '../core/exclusions-dures.ts';
 import { traiterSignalement } from '../core/signalement.ts';
 import type { BudgetRecours, ChoisirRecours, SortieRecours } from '../core/recours.ts';
@@ -515,6 +517,9 @@ export interface ParametresPassage {
   // jobs/passage-suite-autre.test.ts). Vrai : une suite `autre` lue par l'IA pour une cause sûre (core/suite.ts CAUSES_AUTRE_LEVEES) porte LectureSuite.leveeOmbre,
   // et le routeur la route comme une nouvelle demande à l'étape reponse_apres_modele, route du jour l'exception. Absent : sorties d'avant, à l'identique.
   suiteAutreOmbre?: true;
+  // Corrections de l'équipe (CONSIGNES-OMBRE-1215, core/consignes-equipe.ts), EN OMBRE : posées par l'ombre seule (jobs/ombre-humain.ts), JAMAIS par main
+  // (test de source). Appliquées en dernier, avant les signalements, sur la clé de codes du cas (motif, lectures A et B) ; route du jour l'exception.
+  consignes?: { actives: ReadonlyMap<string, ConsigneActive>; valides: ReadonlySet<string> };
   apresDecision?: (c: ContexteDecision) => Promise<void>;
   // Réponse tirée de la base de connaissance, EN OMBRE (H12 d, conception `connaissance.md` §5.4) : posée par l'ombre seule (jobs/ombre-humain.ts,
   // interrupteur connaissance_ombre_active), JAMAIS par main (test de source, jobs/passage-connaissance.test.ts). Appelée après le moteur, AVANT le recours
@@ -1638,6 +1643,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
       await decider(x.f.filId, x.f, exception, null, A, B, tokens);
       continue;
     }
+    if (p.consignes !== undefined) sortie = appliquerConsigne(sortie, cleDeCas(sortie.motif, A?.intention ?? null, B?.intention ?? null), p.consignes.actives, p.consignes.valides, compter);
     // Signalements (Simon, 2026-11-24) : après toute la chaîne, un point unique (core/signalement.ts) : urgence, accusé fusionné, route du jour exception.
     sortie = traiterSignalement(sortie, entree, compter);
     // REPRISE-APRES-DEMANDE-1203 : une décision remplacée par la reprise en ombre garde la route du jour l'exception après toute la chaîne (moteur, base,

@@ -422,7 +422,7 @@ describe('réponses passées de l’équipe vers la base, sur Postgres', { skip:
     }
     const etatQuestion = async (id: number) => (await base.sql<{ etat: string; entree_id: number | null }[]>`select etat, entree_id from connaissance_questions where id = ${id}`)[0]!;
 
-    it('parcours : la réponse de l’équipe à une question notée devient une fiche « À vérifier » reliée à la question, lue en ombre seulement, jamais en réel ni en auto', async () => {
+    it('parcours : la réponse de l’équipe à une question notée devient une fiche « À vérifier » reliée à la question, jamais lue (ombre, réel, auto) tant qu’elle n’est pas vérifiée', async () => {
       await ouvrirBoite();
       const qid = await filLaisse('q1');
       fils.set('q1', filPaiement('q1'));
@@ -438,7 +438,10 @@ describe('réponses passées de l’équipe vers la base, sur Postgres', { skip:
       const demande = { mots: ['moyens', 'paiement', 'cartes'], produitIds: [] as number[] };
       assert.ok(!(await candidates(base.db, { ...demande, jeu: 'confirme' })).some((c) => c.id === e!.id), 'réel : jamais avant la vérification');
       assert.ok(!(await candidates(base.db, { ...demande, jeu: 'auto' })).some((c) => c.id === e!.id), 'auto : jamais avant la vérification');
-      assert.ok((await candidates(base.db, { ...demande, jeu: 'confirme', ombre: true })).some((c) => c.id === e!.id), 'ombre : réutilisable la fois suivante (règle d’admissibilité en place)');
+      assert.ok(!(await candidates(base.db, { ...demande, jeu: 'confirme', ombre: true })).some((c) => c.id === e!.id), 'ombre : « À vérifier » jamais lue non plus (décision du 2026-12-15)');
+      assert.ok(!(await candidates(base.db, { ...demande, jeu: 'auto', ombre: true })).some((c) => c.id === e!.id), 'auto en ombre : jamais');
+      await base.sql`update connaissance_entrees set etat = 'verifiee', verifiee_par = 'equipe@exemple.test', verifiee_le = now() where id = ${e!.id}`;
+      for (const jeu of ['confirme', 'auto'] as const) assert.ok((await candidates(base.db, { ...demande, jeu, ombre: true })).some((c) => c.id === e!.id), `vérifiée : candidate (${jeu})`);
       const tout = JSON.stringify([e, journal]);
       for (const piege of PIEGES) assert.ok(!tout.includes(piege), piege);
     });

@@ -89,6 +89,9 @@ export const MANQUE_INCERTAIN = 'Je ne sais pas ce qu’il manque pour répondre
 // Motifs dont le mot ne dépend que du motif : ce qui manque, l'état du message, la reprise dans Gmail.
 const FIXES: Record<string, string> = {
   precision_divergente: MANQUE_INCERTAIN,
+  // Corrections de l'équipe suivies en ombre (CONSIGNES-OMBRE-1215).
+  consigne_exclure: 'Votre correction sur un cas semblable : ne plus proposer cette réponse',
+  consigne_laisser: 'Votre correction sur un cas semblable : vous laisser la demande',
   // Motifs T9 où aucune question n'est envoyée : l'équipe ne doit pas attendre une réponse de la cliente.
   seconde_t9_interdite: 'Une question a déjà été posée à la cliente',
   t9_pas_premier_envoi: 'Une réponse est déjà partie à la cliente',
