@@ -63,6 +63,24 @@ export async function noterAbandon(db: Pick<Db, 'insert' | 'update'>, r: Reprise
     console.error('reprises_api_ecriture_echec');
   }
 }
+// Fils Gmail abandonnés (supprimés dans Gmail) parmi `ids` : la page ne les redemande plus à Gmail. Lecture en échec : aucun (la page relit, comme avant).
+export async function filsAbandonnes(db: Pick<Db, 'select'>, ids: readonly string[]): Promise<Set<string>> {
+  const sur = ids.filter((o) => OBJET.test(o));
+  if (sur.length === 0) return new Set();
+  try {
+    const l = await db.select({ objet: reprisesApi.objet }).from(reprisesApi)
+      .where(and(eq(reprisesApi.source, 'gmail'), eq(reprisesApi.operation, 'lecture'), eq(reprisesApi.abandonnee, true), inArray(reprisesApi.objet, sur)));
+    return new Set(l.map((x) => x.objet));
+  } catch {
+    return new Set();
+  }
+}
+// Fils Gmail abandonnés depuis `depuis` (« Aujourd'hui » les nomme avec leur dossier).
+export async function lireFilsAbandonnesRecents(db: Pick<Db, 'selectDistinct'>, depuis: Date, limite = 20): Promise<string[]> {
+  const l = await db.selectDistinct({ objet: reprisesApi.objet }).from(reprisesApi)
+    .where(and(eq(reprisesApi.source, 'gmail'), eq(reprisesApi.operation, 'lecture'), eq(reprisesApi.abandonnee, true), gte(reprisesApi.resoluLe, depuis))).limit(limite);
+  return l.map((x) => x.objet);
+}
 export async function compterAbandonsRecents(db: Pick<Db, 'select'>, depuis: Date): Promise<{ source: SourceApi; n: number }[]> {
   return db.select({ source: reprisesApi.source, n: sql<number>`count(*)`.mapWith(Number) }).from(reprisesApi)
     .where(and(eq(reprisesApi.abandonnee, true), gte(reprisesApi.resoluLe, depuis))).groupBy(reprisesApi.source);

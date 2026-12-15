@@ -273,12 +273,12 @@ export function messagesDuRouteur(chronologie: ElementChronologie[]): Extract<El
     return true;
   });
 }
-function MessagesSansCorps({ chronologie }: { chronologie: ElementChronologie[] }) {
+function MessagesSansCorps({ chronologie, supprimee = false }: { chronologie: ElementChronologie[]; supprimee?: boolean }) {
   const recus = messagesDuRouteur(chronologie);
   if (recus.length === 0) return null;
   return (
     <ol className="dm-messages">
-      {recus.map((e) => <li key={e.id} className="dm-message" data-auteur="cliente"><p className="secondaire dm-sans-corps">{DEMANDE.texteNonLu}</p></li>)}
+      {recus.map((e) => <li key={e.id} className="dm-message" data-auteur="cliente"><p className="secondaire dm-sans-corps">{supprimee ? DEMANDE.texteSupprime : DEMANDE.texteNonLu}</p></li>)}
     </ol>
   );
 }
@@ -289,6 +289,15 @@ async function ConversationLue({ demande, lecture, chronologie, boite, demandeur
   cartesParReponse: ReadonlyMap<string, string>;
 }) {
   const l = await lecture;
+  // Conversation supprimée dans Gmail (404) : dite comme telle, jamais « réessayez » ; le service ne la redemande plus.
+  if (l.etat !== 'ok' && l.statut === 404) {
+    return (
+      <>
+        <p className="message-etat etat-attention" data-conversation-supprimee>{DEMANDE.conversationSupprimee}</p>
+        <MessagesSansCorps chronologie={chronologie} supprimee />
+      </>
+    );
+  }
   if (l.etat !== 'ok') {
     return (
       <>

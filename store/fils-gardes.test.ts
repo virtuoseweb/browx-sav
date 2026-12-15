@@ -6,7 +6,7 @@ import type { FilGmail } from '../connectors/gmail.ts';
 import { CLE_PURGE_FILS, compterFilsGardes, dateDePurge, garderFils, lireFilsGardes, purgerFilsGardes, purgerFilsJournalise } from './fils-gardes.ts';
 import { CLE_CURSEUR_COLLECTE, collecter, lireAvecReessais } from '../jobs/collecte.ts';
 import { ouvrir } from './db.ts';
-import { compterAbandonsRecents, lireReprisesOuvertes, prochaineCollecte } from './reprises-api.ts';
+import { compterAbandonsRecents, filsAbandonnes, lireFilsAbandonnesRecents, lireReprisesOuvertes, prochaineCollecte } from './reprises-api.ts';
 import { ErreurGmail } from '../connectors/gmail.ts';
 import type { Base } from './db.ts';
 import { lireFils, viderJetons } from '../application/lib/lecture-directe.ts';
@@ -127,13 +127,13 @@ describe('fils gardés sur base réelle', { skip: URL_BASE ? false : 'SAV_TEST_D
     const m = new Date('2026-12-15T12:00:00Z');
     const ok = { lister: async () => [{ id: 'c1' }, { id: 'c2' }], lire: async (id: string) => fil(id, Date.parse('2026-12-15T11:00:00Z')), attendre: async () => {} };
     const r = await collecter(base.db, ok, m);
-    assert.deepEqual(r, { lus: 2, gardes: 2, echecs: 0, curseurAvance: true });
+    assert.deepEqual(r, { lus: 2, gardes: 2, echecs: 0, curseurAvance: true, traduits: 0 }); // sans traducteur : rien traduit
     const [c] = await base.sql`select valeur from curseurs where cle = ${CLE_CURSEUR_COLLECTE}`;
     assert.equal(c!.valeur, m.toISOString());
     let requete = '';
     const ko = { lister: async (q: string) => { requete = q; return [{ id: 'c3' }]; }, lire: async () => { throw new Error('quota'); }, attendre: async () => {} };
     const r2 = await collecter(base.db, ko, new Date('2026-12-15T12:20:00Z'));
-    assert.deepEqual(r2, { lus: 1, gardes: 0, echecs: 1, curseurAvance: false });
+    assert.deepEqual(r2, { lus: 1, gardes: 0, echecs: 1, curseurAvance: false, traduits: 0 });
     // Fenêtre : depuis le curseur moins la marge de 10 minutes.
     assert.match(requete, new RegExp(`after:${Math.floor((m.getTime() - 600_000) / 1000)}$`));
     const [c2] = await base.sql`select valeur from curseurs where cle = ${CLE_CURSEUR_COLLECTE}`;
@@ -152,6 +152,9 @@ describe('fils gardés sur base réelle', { skip: URL_BASE ? false : 'SAV_TEST_D
     assert.equal((await collecter(base.db, supprime, new Date('2026-12-15T13:10:00Z'))).curseurAvance, true);
     assert.equal((await lireReprisesOuvertes(base.db, 'gmail')).length, 0);
     assert.deepEqual(await compterAbandonsRecents(base.db, new Date('2026-12-15T00:00:00Z')), [{ source: 'gmail', n: 1 }]);
+    // La page ne le redemande plus à Gmail, et « Aujourd'hui » le nomme.
+    assert.deepEqual([...await filsAbandonnes(base.db, ['c9', 'c3'])], ['c9']);
+    assert.deepEqual(await lireFilsAbandonnesRecents(base.db, new Date('2026-12-15T00:00:00Z')), ['c9']);
     // Un fil toujours en échec ne fige pas le curseur : le premier échec le retient, ensuite la reprise porte le réessai.
     const toujours = { lister: async () => [{ id: 'c7' }], lire: async () => { throw new Error('x'); }, attendre: async () => {} };
     assert.equal((await collecter(base.db, toujours, new Date('2026-12-15T13:15:00Z'))).curseurAvance, false);

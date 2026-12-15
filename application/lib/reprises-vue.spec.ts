@@ -30,7 +30,7 @@ describe('phrases d’équipe sans mot technique', () => {
   it('reprises, abandons, passage et blocage passent le contrôle des mots', () => {
     const textes = [
       ...phrasesReprises([r('f1', 2, 'reseau'), r('acces', 1, 'code_inconnu_x')], M).flatMap((p) => [p.phrase, p.detail]),
-      phraseAbandons([{ source: 'gmail', n: 2 }])!, phrasePassageEnEchec({ debut: M, erreur: 'Error:reseau' }, M, M)!,
+      phraseAbandons(2)!, phraseAbandons(1)!, phrasePassageEnEchec({ debut: M, erreur: 'Error:reseau' }, M, M)!,
       phraseBlocage({ motif: 'veto_t9_vocabulaire', messageGmail: 'm', intentionA: null, intentionB: null, langue: 'es' }, undefined, 'b')!,
       phraseBlocage({ motif: 'veto_t9_vocabulaire', messageGmail: 'm', intentionA: null, intentionB: null }, undefined, 'b')!,
     ];
@@ -55,5 +55,13 @@ describe('reprises des lectures Shopify et Futurlog du passage', () => {
     let m = 0;
     await assert.rejects(lectureAvecReprise(undefined, { source: 'futurlog', operation: 'lecture', objet: 'expeditions' }, async () => { m++; throw new ErreurAuthFuturlog('refus'); }, { attendre: async () => {} }));
     assert.equal(m, 1);
+  });
+});
+
+describe('conversations supprimées dans Gmail', () => {
+  it('rien sans abandon ; une ou plusieurs : expliquées, sans nouvel essai', () => {
+    assert.equal(phraseAbandons(0), null);
+    assert.match(phraseAbandons(1)!, /^1 conversation a été supprimée dans Gmail : son texte n’existe plus, le service ne la relit plus/);
+    assert.match(phraseAbandons(2)!, /^2 conversations ont été supprimées dans Gmail : leur texte/);
   });
 });
