@@ -547,7 +547,7 @@ interface TexteDuMessage {
   texte: string; illisible: boolean; nonConforme: boolean; cause: 'libelle_inconnu' | 'categorie_absente' | null;
   texteMasque: string; masqueSansPlace: boolean; sousEnteteBoutique: boolean; masquesDansOriginal: number; nonLatineRetiree: number;
 }
-function texteDuMessage(m: MessageGmail, boite: string): TexteDuMessage {
+export function texteDuMessage(m: MessageGmail, boite: string): TexteDuMessage {
   const masque = { texteMasque: m.texteMasque ?? '', masqueSansPlace: (m.texteMasque ?? '') !== '', sousEnteteBoutique: false, masquesDansOriginal: 0, nonLatineRetiree: 0 };
   if (!estFormulaire(m)) return { ...lireTexteMessage(m, boite), illisible: false, nonConforme: false, cause: null };
   const f = parserFormulaire(m.texte);

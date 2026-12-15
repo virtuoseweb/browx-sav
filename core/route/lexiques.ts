@@ -718,14 +718,22 @@ const NOMBRE = /^(?:#|no)?(\d+)$/;
 export function vocabulaireFerme(
   texteBrut: string, liste: ReadonlySet<string>, noms: readonly (string | null)[] = [], nombres?: ReadonlySet<string>,
 ): boolean {
+  const r = horsVocabulaire(texteBrut, liste, noms, nombres);
+  return r.jetons > 0 && r.refuses.length === 0;
+}
+// Les jetons (repliés) du texte qui sont hors de la liste, dans l'ordre, sans doublon : la même lecture que vocabulaireFerme, pour dire à l'équipe quels
+// mots ont bloqué (écran d'une demande). `jetons` : nombre de jetons lus (0 : texte vide, refusé lui aussi).
+export function horsVocabulaire(
+  texteBrut: string, liste: ReadonlySet<string>, noms: readonly (string | null)[] = [], nombres?: ReadonlySet<string>,
+): { jetons: number; refuses: string[] } {
   const admisNoms = new Set(noms.flatMap((n) => (n === null ? [] : jetons(plier(n)))));
   const js = jetons(plier(sansSignaturePolitesse(sansSignatureConnue(texteBrut.normalize('NFKC'), admisNoms))));
-  if (js.length === 0) return false;
-  return js.every((j) => {
+  const refuses = js.filter((j) => {
     const n = NOMBRE.exec(j);
-    if (n !== null) return nombres === undefined || nombres.has(n[1]!);
-    return liste.has(j);
+    if (n !== null) return !(nombres === undefined || nombres.has(n[1]!));
+    return !liste.has(j);
   });
+  return { jetons: js.length, refuses: [...new Set(refuses)] };
 }
 
 // T18, champ « Commande » du formulaire (revue adverse, tour 4, 2026-11-17) : ce champ est un texte libre ; le retirer en entier avant les gardes

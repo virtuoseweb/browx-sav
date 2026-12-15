@@ -139,6 +139,7 @@ export const RAISONS_SIMULEES = {
   lecture_en_echec: 'Lecture automatique en échec',
   lecture_incertaine: 'Les deux lectures du message ne s’accordent pas',
   information_manquante: 'Il manque une information pour répondre (n° de commande, précision…)',
+  precision_bloquee: 'Une question de précision était prévue, mais le message contient des mots ou un signal que le service ne traite pas seul',
   remboursement: 'Rétractation, retour ou remboursement, c’est à votre équipe de décider',
   sensible: 'Message à regarder par une personne (pièce jointe, signal d’alerte…)',
   reprise: 'Votre équipe avait déjà repris la conversation',
@@ -155,7 +156,7 @@ const MOTIF_LECTURE_INCERTAINE = /^(divergence_|preuve_invalide$|mixed$|langue_|
 // trop_tard_colis_immobile (lot 5) reste « autre » pour la même raison : âge du colisage ou du mouvement lu, colis immobile à traiter par l'équipe.
 // Lot 6 (T16, T18) : retour ou remboursement demandé pour un défaut = remboursement ; photos reçues et défaut d'usage = sensible (le produit est en cause) ;
 // commande non livrée = information manquante (rien à photographier) ; conversation en cours = reprise ; démarchage et partenariat = autre.
-const MOTIF_INFORMATION_MANQUANTE = /^(precision_|seconde_t9|t9_|veto_t9|numero_|numeros_|sans_numero|e_mail_a_numero|reference_temporelle|historique_|deux_numeros|second_numero|lignes_non_lues|parcel_lines|moins_de_3_mots|lien_suivi|etats_colis|ecart_numero|commande_en_preparation_incomplete$|produit_defectueux_non_livre$)/;
+const MOTIF_INFORMATION_MANQUANTE = /^(precision_|seconde_t9|t9_|numero_|numeros_|sans_numero|e_mail_a_numero|reference_temporelle|historique_|deux_numeros|second_numero|lignes_non_lues|parcel_lines|moins_de_3_mots|lien_suivi|etats_colis|ecart_numero|commande_en_preparation_incomplete$|produit_defectueux_non_livre$)/;
 const MOTIF_REMBOURSEMENT = /^(retractation_|retour_ou_remboursement|aucune_preuve_de_retour|remboursement_|defaut_decision_demandee$)/;
 const MOTIF_SENSIBLE = /^(menace$|veto_|signal_|piece_jointe|texte_masque$|consigne_ia$|pieces_|texte_a_lire_pieces$|reponse_attendue_sans_piece$|retrait_en_difficulte$|photos_produit_recues$|defaut_non_visible$)/;
 
@@ -167,6 +168,7 @@ export function raisonSimulee(motif: string, routePrevue: string, routeAujourdhu
   if (MOTIF_SANS_MODELE.test(motif)) return 'sans_modele';
   if (MOTIF_REMBOURSEMENT.test(motif)) return 'remboursement';
   if (MOTIF_LECTURE_INCERTAINE.test(motif)) return 'lecture_incertaine';
+  if (motif === 'veto_t9_vocabulaire' || motif === 'veto_t9_signal') return 'precision_bloquee';
   if (MOTIF_INFORMATION_MANQUANTE.test(motif)) return 'information_manquante';
   if (MOTIF_SENSIBLE.test(motif)) return 'sensible';
   return 'autre';

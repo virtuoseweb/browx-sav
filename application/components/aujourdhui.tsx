@@ -11,7 +11,10 @@ import { Suspense, cache } from 'react';
 import { and, desc, eq, gte, inArray, isNull, not, sql } from 'drizzle-orm';
 import { reglagesEnvoiManuel } from '../../store/db.ts';
 import { lectureRetenue } from '../../store/categories.ts';
-import { decisions, ecartes, envois } from '../../store/schema.ts';
+import { decisions, ecartes, envois, passages } from '../../store/schema.ts';
+import { lireReprisesOuvertes } from '../../store/reprises-api.ts';
+import { prochainPassage } from '../../core/route/calendrier.ts';
+import { phrasePassageEnEchec, phrasesReprises } from '../lib/reprises-vue.ts';
 import {
   SANS_FILTRE, categorieEnBase, conditionsFile, decisionDeLExecuteur, exceptionNonTraitee, reglages,
 } from '../../store/tableau.ts';
@@ -432,6 +435,35 @@ async function LienGestesAujourdhui() {
   return <LienGestes n={n} />;
 }
 
+// --- Ce qui n'a pas pu être fait (REPRISES-API-1215) : prestataire en panne malgré les réessais, nombre d'essais et prochain essai ; dernier passage
+// planifié en échec. Rien quand tout va bien ; lecture en échec : rien non plus (la barre d'état dit déjà une base illisible).
+async function BlocReprises() {
+  const { db } = base();
+  const maintenant = new Date();
+  const [ouvertes, dernier] = await Promise.all([
+    lireReprisesOuvertes(db).catch(() => []),
+    db.select({ debut: passages.debut, statut: passages.statut, erreur: passages.erreur }).from(passages).where(eq(passages.planifie, true))
+      .orderBy(desc(passages.debut)).limit(1).catch(() => []),
+  ]);
+  const reprises = phrasesReprises(ouvertes, maintenant);
+  const p = dernier[0]?.statut === 'echec' ? dernier[0] : null;
+  const passage = phrasePassageEnEchec(p, prochainPassage(maintenant, new Date(0)), maintenant);
+  if (reprises.length === 0 && passage === null) return null;
+  return (
+    <section className="section aj-reprises" aria-labelledby="titre-reprises" data-aujourdhui="reprises">
+      <h2 id="titre-reprises" className="display-sm">Ce qui n’a pas pu être fait</h2>
+      <ul className="liste-simple">
+        {passage !== null && <li className="message-etat etat-attention" data-reprise="passage">{passage}</li>}
+        {reprises.map((r) => (
+          <li key={r.source} className="message-etat etat-attention" data-reprise={r.source}>
+            <strong>{r.phrase}</strong> <span className="caption">{r.detail}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 // --- Écran ---
 
 function SqueletteListe() {
@@ -461,6 +493,10 @@ export function Aujourdhui({ role, prenom, maintenant }: { role: Role; prenom: s
           <AVousDeRepondre role={role} />
         </Suspense>
       </section>
+
+      <Suspense fallback={null}>
+        <BlocReprises />
+      </Suspense>
 
       <Suspense fallback={null}>
         <BlocAgent />

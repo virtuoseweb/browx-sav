@@ -69,6 +69,7 @@ export interface CarteLue {
   retrouvePar: string | null;
   commandesRetrouvees?: readonly string[] | null; // décision seulement : n° retrouvés par le passage (adresse, nom) quand le message n'en cite aucun
   categorieFormulaire: string | null;
+  langue?: string | null; // décision seulement : langue lue par le routeur (fr, en, es…)
   sansClassifieur: boolean | null;
   // Décision : ce que le service a réellement fait (d'après les envois et les tickets) ; simulation : toujours rien (rien n'est parti).
   agi: { envoye: boolean; ticket: boolean; brouillon: boolean };
@@ -180,7 +181,7 @@ export async function lireCartes(db: Lecture, filIds: readonly string[]): Promis
       cible, filId: d.filId, messageGmail: d.messageGmail, le: d.decideLe, rang: null, contexteEquipeRetire: false, versionRouteur: d.versionRouteur, route: d.route,
       routeAujourdhui: d.routeAujourdhui, codeMessage: d.codeMessage, actions: d.actions, motif: d.motif, regle: d.regle, urgente: d.urgente,
       flux: null, intentionA: d.intentionA, intentionB: d.intentionB, numeroRetenu: d.numeroRetenu, prenomPresent: d.prenomPresent, variante: d.variante,
-      etape: null, signaux: [], familles: [], identiteConfirmee: null, clientConnu: d.clientConnu, retrouvePar: d.retrouvePar, commandesRetrouvees: d.commandesRetrouvees, categorieFormulaire: d.categorieFormulaire,
+      etape: null, signaux: [], familles: [], identiteConfirmee: null, clientConnu: d.clientConnu, retrouvePar: d.retrouvePar, commandesRetrouvees: d.commandesRetrouvees, categorieFormulaire: d.categorieFormulaire, langue: d.langue,
       sansClassifieur: null, agi: aAgi(d.id), reponseEquipeLe: null, reponseEquipe: false, reponseEquipeGmailId: null,
       concordance: concordanceDe.get(cleDeCible(cible)) ?? null, avis: avisDe.get(cleDeCible(cible)) ?? [],
     });

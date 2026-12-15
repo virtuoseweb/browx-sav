@@ -12,6 +12,8 @@ import type { FilGmail } from '../connectors/gmail.ts';
 import { ouvrir } from '../store/db.ts';
 import type { Db } from '../store/db.ts';
 import { garderFils } from '../store/fils-gardes.ts';
+import { lireReprisesOuvertes, noterEchec, noterReussite, prochaineCollecte } from '../store/reprises-api.ts';
+import { ErreurGmail } from '../connectors/gmail.ts';
 import { curseurs } from '../store/schema.ts';
 import { eq, sql } from 'drizzle-orm';
 
@@ -27,12 +29,13 @@ export interface SourcesCollecte {
   attendre(ms: number): Promise<void>;
 }
 
-// Relit un fil jusqu'à `essais` fois (attente 2 s, 8 s, …) ; rend null après le dernier échec.
-export async function lireAvecReessais(s: SourcesCollecte, id: string, essais = ESSAIS): Promise<FilGmail | null> {
+// Relit un fil jusqu'à `essais` fois (attente 2 s, 8 s, …) ; rend null après le dernier échec. `panne.code` : code court du dernier échec.
+export async function lireAvecReessais(s: SourcesCollecte, id: string, essais = ESSAIS, panne: { code: string | null } = { code: null }): Promise<FilGmail | null> {
   for (let i = 0; i < essais; i++) {
     try {
       return await s.lire(id);
-    } catch {
+    } catch (e) {
+      panne.code = e instanceof ErreurGmail ? e.code : 'reseau';
       if (i < essais - 1) await s.attendre(2000 * 4 ** i);
     }
   }
@@ -44,17 +47,44 @@ export async function collecter(db: Db, s: SourcesCollecte, maintenant: Date = n
   const [c] = await db.select({ valeur: curseurs.valeur }).from(curseurs).where(eq(curseurs.cle, CLE_CURSEUR_COLLECTE));
   const plancher = maintenant.getTime() - FENETRE_MAX_JOURS * 86_400_000;
   const depuis = Math.max(plancher, (c ? Date.parse(c.valeur) : plancher) - MARGE_MS);
-  const liste = (await s.lister(`in:anywhere -in:spam -in:trash after:${Math.floor(depuis / 1000)}`)).slice(0, FILS_MAX_PAR_COLLECTE);
+  const prochain = prochaineCollecte(maintenant);
+  // La liste elle-même : réessayée comme un fil ; en échec, notée (« Aujourd'hui » le dit) et la collecte s'arrête (le curseur reste).
+  const panneListe = { code: null as string | null };
+  let listes: { id: string }[] | null = null;
+  for (let i = 0; i < ESSAIS && listes === null; i++) {
+    try {
+      listes = await s.lister(`in:anywhere -in:spam -in:trash after:${Math.floor(depuis / 1000)}`);
+    } catch (e) {
+      panneListe.code = e instanceof ErreurGmail ? e.code : 'reseau';
+      if (i < ESSAIS - 1) await s.attendre(2000 * 4 ** i);
+    }
+  }
+  if (listes === null) {
+    await noterEchec(db, { source: 'gmail', operation: 'lecture', objet: 'liste', code: panneListe.code, prochainEssai: prochain }, maintenant);
+    throw new Error('collecte : liste Gmail illisible');
+  }
+  await noterReussite(db, 'gmail', 'lecture', ['liste'], maintenant);
+  // Les fils restés en échec (collecte précédente, page de l'application) sont relus d'abord, même hors de la fenêtre.
+  const enReprise = (await lireReprisesOuvertes(db, 'gmail').catch(() => [])).filter((r) => r.operation === 'lecture' && r.objet !== 'liste').map((r) => r.objet);
+  const liste = [...new Set([...enReprise, ...listes.map((f) => f.id)])].slice(0, FILS_MAX_PAR_COLLECTE).map((id) => ({ id }));
   let gardes = 0;
   let echecs = 0;
   const lot: FilGmail[] = [];
+  const reussis: string[] = [];
   for (const f of liste) {
-    const fil = await lireAvecReessais(s, f.id);
-    if (fil === null) { echecs++; continue; }
+    const panne = { code: null as string | null };
+    const fil = await lireAvecReessais(s, f.id, ESSAIS, panne);
+    if (fil === null) {
+      echecs++;
+      await noterEchec(db, { source: 'gmail', operation: 'lecture', objet: f.id, code: panne.code, prochainEssai: prochain }, maintenant);
+      continue;
+    }
     lot.push(fil);
+    reussis.push(f.id);
     if (lot.length >= 20) gardes += await garderFils(db, lot.splice(0), maintenant);
   }
   gardes += await garderFils(db, lot, maintenant);
+  await noterReussite(db, 'gmail', 'lecture', reussis, maintenant);
   // Le curseur n'avance que si tout a été lu ET gardé : sinon la prochaine collecte reprend la même fenêtre.
   const curseurAvance = echecs === 0 && gardes === liste.length;
   if (curseurAvance) {
@@ -73,7 +103,14 @@ async function principal(): Promise<number> {
   }
   const base = ouvrir(env.DATABASE_URL!);
   try {
-    const jeton = await accessToken(env.GOOGLE_REFRESH_TOKEN!, env.GOOGLE_CLIENT_ID!, env.GOOGLE_CLIENT_SECRET!);
+    let jeton: string;
+    try {
+      jeton = await accessToken(env.GOOGLE_REFRESH_TOKEN!, env.GOOGLE_CLIENT_ID!, env.GOOGLE_CLIENT_SECRET!);
+    } catch (e) {
+      await noterEchec(base.db, { source: 'gmail', operation: 'lecture', objet: 'acces', code: e instanceof ErreurGmail ? e.code : 'reseau', prochainEssai: prochaineCollecte(new Date()) });
+      throw e;
+    }
+    await noterReussite(base.db, 'gmail', 'lecture', ['acces']);
     const r = await collecter(base.db, {
       lister: (q) => listThreads(jeton, q),
       lire: (id) => getThread(jeton, id),

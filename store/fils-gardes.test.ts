@@ -6,6 +6,7 @@ import type { FilGmail } from '../connectors/gmail.ts';
 import { CLE_PURGE_FILS, compterFilsGardes, dateDePurge, garderFils, lireFilsGardes, purgerFilsGardes, purgerFilsJournalise } from './fils-gardes.ts';
 import { CLE_CURSEUR_COLLECTE, collecter, lireAvecReessais } from '../jobs/collecte.ts';
 import { ouvrir } from './db.ts';
+import { lireReprisesOuvertes, prochaineCollecte } from './reprises-api.ts';
 import type { Base } from './db.ts';
 
 const fil = (id: string, date: number, texte = 'Bonjour, où est mon colis ?'): FilGmail => ({
@@ -29,6 +30,14 @@ describe('fils gardés : sans base', () => {
   });
 });
 
+describe('reprises : prochaine collecte (sans base)', () => {
+  it('toutes les 20 minutes de 7 h à 19 h UTC, du lundi au samedi', () => {
+    assert.equal(prochaineCollecte(new Date('2026-12-15T10:05:00Z')).toISOString(), '2026-12-15T10:20:00.000Z');
+    assert.equal(prochaineCollecte(new Date('2026-12-15T19:45:00Z')).toISOString(), '2026-12-16T07:00:00.000Z');
+    assert.equal(prochaineCollecte(new Date('2026-12-19T20:00:00Z')).toISOString(), '2026-12-21T07:00:00.000Z'); // samedi soir : lundi
+  });
+});
+
 describe('purge : date choisie (sans base)', () => {
   it('refuse une date invalide ou de moins de 30 jours', () => {
     const m = new Date('2026-12-15T12:00:00Z');
@@ -46,7 +55,7 @@ let base: Base;
 describe('fils gardés sur base réelle', { skip: URL_BASE ? false : 'SAV_TEST_DATABASE_URL absente ou non locale' }, () => {
   before(async () => {
     base = ouvrir(URL_BASE!);
-    await base.sql`truncate fils_gardes`;
+    await base.sql`truncate fils_gardes, reprises_api`;
     await base.sql`delete from curseurs where cle = ${CLE_CURSEUR_COLLECTE}`;
   });
   after(async () => { await base.fermer(); });
@@ -101,5 +110,17 @@ describe('fils gardés sur base réelle', { skip: URL_BASE ? false : 'SAV_TEST_D
     assert.match(requete, new RegExp(`after:${Math.floor((m.getTime() - 600_000) / 1000)}$`));
     const [c2] = await base.sql`select valeur from curseurs where cle = ${CLE_CURSEUR_COLLECTE}`;
     assert.equal(c2!.valeur, m.toISOString());
+    // Le fil en échec est noté : un essai, prochain essai à la collecte suivante ; relu à la collecte d'après, même hors de la liste, puis fermé.
+    const [r1] = await lireReprisesOuvertes(base.db, 'gmail');
+    assert.deepEqual([r1!.objet, r1!.essais, r1!.code, r1!.prochainEssaiLe?.toISOString()], ['c3', 1, 'reseau', '2026-12-15T12:40:00.000Z']);
+    await collecter(base.db, { ...ko, lister: async () => [] }, new Date('2026-12-15T12:40:00Z'));
+    assert.equal((await lireReprisesOuvertes(base.db, 'gmail'))[0]!.essais, 2);
+    const relus: string[] = [];
+    await collecter(base.db, { lister: async () => [], lire: async (id: string) => { relus.push(id); return fil(id, Date.parse('2026-12-15T11:00:00Z')); }, attendre: async () => {} }, new Date('2026-12-15T13:00:00Z'));
+    assert.deepEqual(relus, ['c3']);
+    assert.equal((await lireReprisesOuvertes(base.db, 'gmail')).length, 0);
+    // Liste illisible : notée, la collecte s'arrête.
+    await assert.rejects(collecter(base.db, { lister: async () => { throw new Error('x'); }, lire: async () => fil('z', 1), attendre: async () => {} }, new Date('2026-12-15T13:20:00Z')));
+    assert.equal((await lireReprisesOuvertes(base.db, 'gmail'))[0]!.objet, 'liste');
   });
 });

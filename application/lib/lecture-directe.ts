@@ -29,6 +29,7 @@ import type { ComparaisonVentes, EvolutionProduit, ProduitVendu, Ventes } from '
 import { and, asc, eq, gte, inArray } from 'drizzle-orm';
 import type { Db } from '../../store/db.ts';
 import { garderFils, lireFilsGardes } from '../../store/fils-gardes.ts';
+import { noterEchec, noterReussite, prochaineCollecte } from '../../store/reprises-api.ts';
 import type { FilGarde } from '../../store/fils-gardes.ts';
 import { etatsFuturlog, observationsColis } from '../../store/schema.ts';
 import type { ExpeditionGardee } from '../../store/schema.ts';
@@ -229,7 +230,7 @@ export const filAffiche = (f: FilGmail): FilAffiche => ({
 // FRAICHEUR_FIL_MS est montré tel quel ; plus ancien, il est montré aussi, et relu dans Gmail APRÈS la réponse (`differer`, `after` de Next) pour la vue
 // suivante. Un fil absent de la base est lu dans Gmail tout de suite (comme avant) puis gardé.
 export const FRAICHEUR_FIL_MS = 10 * 60_000;
-export interface GardeFils { db: Pick<Db, 'select' | 'insert'>; differer?: (tache: () => Promise<void>) => void }
+export interface GardeFils { db: Pick<Db, 'select' | 'insert' | 'update'>; differer?: (tache: () => Promise<void>) => void }
 
 // Le jeton d'abord : refusé, toute la source est indisponible. Puis chaque fil à part : un fil supprimé dans Gmail (404) ne masque pas
 // les autres. Tous illisibles : indisponible, classé par borner sur la première erreur (une portée retirée reste un refus).
@@ -265,6 +266,17 @@ export async function lireFils(env: Env, filIds: string[], o: Options & { garde?
       nonLus: filIds.length - lus.length,
     };
   }), o.delaiMs ?? DELAI_LECTURE_MS);
+  // Reprises (REPRISES-API-1215) : un fil que Gmail n'a pas rendu est noté, avec son prochain essai (la collecte suivante le relit) ; un fil lu ferme
+  // sa reprise. Après la réponse (`differer`) : la page n'attend pas cette écriture.
+  if (g !== undefined) {
+    const prochainEssai = prochaineCollecte(new Date());
+    const enEchec = lecture.etat === 'ok' ? lecture.valeur.manquants : aLire.map((id) => ({ id, code: lecture.etat === 'indisponible' ? lecture.code : null }));
+    const lusOk = lecture.etat === 'ok' ? lecture.valeur.fils.map((f) => f.id).filter((id) => aLire.includes(id)) : [];
+    (g.differer ?? ((t) => { void t().catch(() => {}); }))(async () => {
+      for (const m of enEchec) await noterEchec(g.db, { source: 'gmail', operation: 'lecture', objet: m.id, code: m.code, prochainEssai });
+      await noterReussite(g.db, 'gmail', 'lecture', lusOk);
+    });
+  }
   // Gmail en panne alors qu'une partie est gardée : la base est montrée, le reste signalé manquant.
   if (lecture.etat !== 'ok' && deBase.length > 0) return { etat: 'ok', valeur: { fils: deBase, manquants: aLire.map((id) => ({ id, code: null })), nonLus: filIds.length - lus.length } };
   return lecture;

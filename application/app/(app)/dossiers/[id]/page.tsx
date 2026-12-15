@@ -4,6 +4,9 @@
 // n'est pas rendu du tout (ni replié, ni caché), son HTML ne part pas.
 // Pas de loading.tsx sur ce segment ni au-dessus (la liste a le sien dans le groupe (liste)) : un notFound() venu après le début du flux partirait
 // avec un statut 200.
+import { phraseBlocage } from '../../../../lib/mots-bloquants.ts';
+import { lireFilsGardes } from '../../../../../store/fils-gardes.ts';
+import type { FilGarde } from '../../../../../store/fils-gardes.ts';
 import { notFound } from 'next/navigation';
 import { Suspense, cache } from 'react';
 import 'server-only';
@@ -255,9 +258,13 @@ export default async function Demande({ params, searchParams }: { params: Promis
   const suivis = suiviDesCartes(lues);
   // Lot S2 : correction et exemple de la personne connectée sur chaque étape (relus après rechargement) ; lecture en échec : la carte sans eux.
   const corrections = await lireCorrections(db, lues.map((c) => c.cible)).catch(() => new Map());
+  // Mots qui ont bloqué une question de précision : relus sur les messages gardés en base (jamais Gmail ici) ; lecture en échec : la phrase le dit.
+  const aExpliquer = lues.filter((c) => c.motif === 'veto_t9_vocabulaire');
+  const gardesPourMots = aExpliquer.length === 0 ? new Map<string, FilGarde>() : await lireFilsGardes(db, aExpliquer.map((c) => c.filId)).catch(() => new Map<string, FilGarde>());
   const cartes = lues.map((c, i) => {
     const dejaLu = filDejaLu({ id: c.cible.genre === 'decision' ? c.cible.id : -1, le: c.le, filId: c.filId }, decisionsLues);
-    const v = { ...carteVue(c, modeles, adresse, dejaLu, echantillon), suivi: suivis[i]!, correction: correctionVue(corrections.get(cleDeCible(c.cible)), adresse) };
+    const precis = phraseBlocage(c, gardesPourMots.get(c.filId)?.fil, process.env.SAV_MAILBOX ?? '');
+    const v = { ...carteVue(c, modeles, adresse, dejaLu, echantillon, precis), suivi: suivis[i]!, correction: correctionVue(corrections.get(cleDeCible(c.cible)), adresse) };
     return i === lues.length - 1 ? v : { ...v, manque: null };
   });
   const laisseeParLaCarte = cartes.length > 0 && cartes[cartes.length - 1]!.manque !== null;
