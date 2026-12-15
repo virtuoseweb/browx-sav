@@ -1,6 +1,6 @@
 // Collecte des fils Gmail en base (FILS-GARDES-1215, demande de Simon du 2026-12-15 : « chaque passage alimente directement la base, pour que
 // l'utilisateur n'ait plus de temps de chargement, avec des réessais automatiques si Gmail bloque »). LECTURE SEULE de Gmail : aucune décision, aucun
-// appel d'IA hors la traduction des messages reçus dans une autre langue (TRADUCTION-1215), aucun envoi, aucune étiquette. Lancée souvent (.github/workflows/collecte.yml, toutes les 20 minutes en journée) : l'application lit ensuite
+// appel d'IA hors la traduction des messages reçus dans une autre langue (TRADUCTION-1215), aucun envoi, aucune étiquette. Lancée à la fin de chaque passage planifié ou « Tout actualiser maintenant » (job `collecte` de .github/workflows/passage.yml ; plus de collecte toutes les 20 minutes, décision de Brow.X du 2026-12-15) : l'application lit ensuite
 // les messages en base (application/lib/lecture-directe.ts lireFils).
 //
 // Fenêtre : les fils modifiés depuis la dernière collecte réussie (curseur `collecte:fils`), moins une marge, au plus FENETRE_MAX_JOURS jours.
@@ -14,7 +14,7 @@ import { ouvrir } from '../store/db.ts';
 import type { Db } from '../store/db.ts';
 import { garderFils } from '../store/fils-gardes.ts';
 import { purgerLecturesAnciennes } from '../store/lectures-gardees.ts';
-import { lireReprisesOuvertes, noterAbandon, noterEchec, noterReussite, prochaineCollecte } from '../store/reprises-api.ts';
+import { lireReprisesOuvertes, noterAbandon, noterEchec, noterReussite, prochainPassage } from '../store/reprises-api.ts';
 import { ErreurGmail } from '../connectors/gmail.ts';
 import { curseurs } from '../store/schema.ts';
 import { eq, sql } from 'drizzle-orm';
@@ -57,7 +57,7 @@ export async function collecter(db: Db, s: SourcesCollecte, maintenant: Date = n
   const [c] = await db.select({ valeur: curseurs.valeur }).from(curseurs).where(eq(curseurs.cle, CLE_CURSEUR_COLLECTE));
   const plancher = maintenant.getTime() - FENETRE_MAX_JOURS * 86_400_000;
   const depuis = Math.max(plancher, (c ? Date.parse(c.valeur) : plancher) - MARGE_MS);
-  const prochain = prochaineCollecte(maintenant);
+  const prochain = prochainPassage(maintenant);
   // La liste elle-même : réessayée comme un fil ; en échec, notée (« Aujourd'hui » le dit) et la collecte s'arrête (le curseur reste).
   const panneListe = { code: null as string | null };
   let listes: { id: string }[] | null = null;
@@ -143,7 +143,7 @@ async function principal(): Promise<number> {
     try {
       jeton = await accessToken(env.GOOGLE_REFRESH_TOKEN!, env.GOOGLE_CLIENT_ID!, env.GOOGLE_CLIENT_SECRET!);
     } catch (e) {
-      await noterEchec(base.db, { source: 'gmail', operation: 'lecture', objet: 'acces', code: e instanceof ErreurGmail ? e.code : 'reseau', prochainEssai: prochaineCollecte(new Date()) });
+      await noterEchec(base.db, { source: 'gmail', operation: 'lecture', objet: 'acces', code: e instanceof ErreurGmail ? e.code : 'reseau', prochainEssai: prochainPassage(new Date()) });
       throw e;
     }
     await noterReussite(base.db, 'gmail', 'lecture', ['acces']);

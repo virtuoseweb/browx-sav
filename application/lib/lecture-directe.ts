@@ -29,7 +29,7 @@ import type { ComparaisonVentes, EvolutionProduit, ProduitVendu, Ventes } from '
 import { and, asc, eq, gte, inArray } from 'drizzle-orm';
 import type { Db } from '../../store/db.ts';
 import { garderFils, lireFilsGardes } from '../../store/fils-gardes.ts';
-import { filsAbandonnes, noterAbandon, noterEchec, noterReussite, prochaineCollecte } from '../../store/reprises-api.ts';
+import { filsAbandonnes, noterAbandon, noterEchec, noterReussite, prochainPassage } from '../../store/reprises-api.ts';
 import type { FilGarde } from '../../store/fils-gardes.ts';
 import { etatsFuturlog, observationsColis } from '../../store/schema.ts';
 import type { ExpeditionGardee } from '../../store/schema.ts';
@@ -276,7 +276,7 @@ export async function lireFils(env: Env, filIds: string[], o: Options & { garde?
   // Reprises (REPRISES-API-1215) : un fil que Gmail n'a pas rendu est noté, avec son prochain essai (la collecte suivante le relit) ; un fil lu ferme
   // sa reprise. Après la réponse (`differer`) : la page n'attend pas cette écriture.
   if (g !== undefined) {
-    const prochainEssai = prochaineCollecte(new Date());
+    const prochainEssai = prochainPassage(new Date());
     const enEchec = lecture.etat === 'ok' ? lecture.valeur.manquants : aLire.map((id) => ({ id, code: lecture.etat !== 'indisponible' ? null : lecture.statut === 404 ? 'notFound' : lecture.code }));
     const lusOk = lecture.etat === 'ok' ? lecture.valeur.fils.map((f) => f.id).filter((id) => aLire.includes(id)) : [];
     (g.differer ?? ((t) => { void t().catch(() => {}); }))(async () => {

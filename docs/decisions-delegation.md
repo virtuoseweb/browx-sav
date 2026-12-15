@@ -1329,7 +1329,7 @@ Source : « Réponses validées par Brow.X, 2026-12-15 » (document `reponses-sa
 ## Décisions de Simon du 2026-12-15
 
 - **Messages Gmail gardés en base, en clair** (« je préfère garder en clair pas de chiffrement on fait au plus simple ») : table `fils_gardes` (0082), purge par date dans « Données » (administration, 30 jours au moins, journalisée).
-- **Données instantanées** : l'application lit la base ; collecte Gmail toutes les 20 minutes et tournées l'alimentent ; « Actualiser » relit à la demande. Toute écriture ou geste relit les sources en direct avant l'appel (invariant H13 inchangé).
+- **Données instantanées** : l'application lit la base ; les passages et leur collecte Gmail (job `collecte` après chaque passage planifié ou « Tout actualiser maintenant », réessais compris ; plus de collecte toutes les 20 minutes, Brow.X, 2026-12-15) l'alimentent ; « Actualiser » relit à la demande. Toute écriture ou geste relit les sources en direct avant l'appel (invariant H13 inchangé).
 - **Reprises des API** : échecs notés (`reprises_api`, 0083) et affichés dans « Aujourd'hui » avec le nombre d'essais et le prochain essai.
 - **Apprentissage** : une correction de l'équipe est suivie sur les demandes semblables, en ombre seulement ; un exemple « C'est juste » contraire l'arrête.
 - **Base de connaissance** : seules les fiches vérifiées servent (service et agent).

@@ -105,6 +105,43 @@ jobs:
           FUTURLOG_PORTAIL_LOGIN: ${{ secrets.FUTURLOG_PORTAIL_LOGIN }}
           FUTURLOG_PORTAIL_MOT_DE_PASSE: ${{ secrets.FUTURLOG_PORTAIL_MOT_DE_PASSE }}
           FUTURLOG_PORTAIL_MARCHAND_ID: ${{ secrets.FUTURLOG_PORTAIL_MARCHAND_ID }}
+  # Collecte des fils Gmail en base (jobs/collecte.ts, FILS-GARDES-1215) : après chaque passage planifié ou « Tout actualiser maintenant » (courant), même s'il a
+  # échoué (repli : l'application garde des messages à jour en base). Remplace la collecte toutes les 20 minutes (décision de Brow.X du 2026-12-15). Lecture
+  # seule de Gmail, traduction des messages étrangers, aucune décision ni envoi. Réessais : chaque fil 3 fois dans la collecte, puis toute la collecte
+  # jusqu'à 4 fois (1, 2 puis 4 minutes d'attente) si Gmail ou la base refusent (codes 2 et 3) ; un fil encore en échec reste noté dans les reprises
+  # (« Aujourd'hui ») et la collecte du passage suivant le relit. Son échec ne fait jamais échouer le run.
+  collecte:
+    needs: passage
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || inputs.mode == 'planifie' || inputs.mode == 'courant') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '25.9.0'
+          cache: npm
+      - run: npm ci
+      - name: Collecte
+        timeout-minutes: 20
+        run: |
+          attente=60
+          for essai in 1 2 3 4; do
+            node jobs/collecte.ts && exit 0
+            code=$?
+            [ "$code" -eq 1 ] && exit 1
+            [ "$essai" -eq 4 ] && exit 2
+            echo "Essai $essai en échec (code $code), nouvel essai dans $attente s."
+            sleep $attente
+            attente=$((attente * 2))
+          done
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
   # Route d'ombre fil_humain (jobs/ombre-humain.ts, docs/architecture.md) : job à part, après le passage (même run, donc même groupe de concurrence),
   # avec son propre délai : les 20 minutes du passage restent les siennes. Le nombre de conversations rejouées vient du réglage ombre_fils_par_passage
   # (page Réglages, 1 à 100) : ≈ 6 s par conversation mesurées (6 en 35 s), soit ≈ 10 min à 100 ; étape 20 min, juge 10 min, job 35 min (marge plus checkout et npm ci). Coupée tant que ombre_humain_active ≠ oui en base (absent = coupé) :
