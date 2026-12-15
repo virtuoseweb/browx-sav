@@ -67,6 +67,14 @@ describe('recours-6 : faits relus pour une exception née avant leur lecture', (
     assert.equal(r.comptes.recours_faits_relus, 1);
   });
 
+  it('langue (Simon, 2026-12-15 : la langue ne bloque plus jamais l\'IA) : écriture non latine relue, faits lus, modèle choisi en ombre', async () => {
+    const texte = 'Здравствуйте, есть ли у вас магазин в Швейцарии? Avez-vous un magasin en Suisse ?';
+    const o: OptionsReprise = { a: { langue: 'ru' as never, passages: ['Avez-vous un magasin en Suisse'] }, b: { langue: 'ru' as never, passages: ['Avez-vous un magasin en Suisse'] } };
+    assert.equal(cas(texte, o).sortie.motif, 'ecriture_non_latine');
+    const r = await decider(texte, rep({ citations: ['Avez-vous un magasin en Suisse'] }), o);
+    assert.equal(r.comptes.recours_faits_relus, 1, JSON.stringify(r.comptes));
+    assert.equal(r.s.diagnostic.etape, 'recours_modele', JSON.stringify(r.comptes));
+  });
   it('n° du schéma en désaccord (divergence_numero_ab) : la lecture dont le n° est celui de l\'extracteur donne les faits de la commande lue', () => {
     const o: OptionsReprise = { intention: 'suivi_colis', commande: { remboursement: true }, a: { numero: '#15999' }, b: { numero: NUMERO } }; // remboursement : la commande lue reste une exception à faits (sans lien de suivi, T184 la répondrait, SUIVI-SANS-LIEN-1202)
     const { entree, sortie } = cas(SUIVI, o);
