@@ -131,6 +131,23 @@ export async function lireCartesAVerifier(db: Pick<Db, 'select'>, maintenant: Da
   const lignes = await lireLignesMesure(db);
   return cartesAVerifier(lignes, versionsCourantes(lignes), versionJugeCourante(lignes), semaineIso(maintenant));
 }
+// Page d'une demande : la même liste, gardée 2 minutes par instance (la lecture des lignes de mesure prend 0,2 à 0,6 s, à chaque ouverture sinon).
+// Un avis donné l'oublie (lib/avis-action.ts) ; une lecture en échec n'est jamais gardée ; la semaine qui change la relit.
+const GARDE_CARTES_MS = 120_000;
+let cartesGardees: { le: number; semaine: string; cartes: Promise<CarteAVerifier[]> } | null = null;
+export function lireCartesAVerifierGardees(db: Pick<Db, 'select'>, maintenant: Date): Promise<CarteAVerifier[]> {
+  const semaine = semaineIso(maintenant);
+  const g = cartesGardees;
+  if (g !== null && g.semaine === semaine && maintenant.getTime() - g.le < GARDE_CARTES_MS) return g.cartes;
+  const cartes = lireCartesAVerifier(db, maintenant);
+  const garde = { le: maintenant.getTime(), semaine, cartes };
+  cartesGardees = garde;
+  cartes.catch(() => { if (cartesGardees === garde) cartesGardees = null; });
+  return cartes;
+}
+export function oublierCartesAVerifier(): void {
+  cartesGardees = null;
+}
 export async function lireCiblesAVerifier(db: Pick<Db, 'select'>, maintenant: Date): Promise<Cible[]> {
   return (await lireCartesAVerifier(db, maintenant)).map((c) => c.cible);
 }

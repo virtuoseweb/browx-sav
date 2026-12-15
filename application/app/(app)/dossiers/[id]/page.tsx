@@ -32,7 +32,7 @@ import { modelesDesCartes } from '../../../../lib/modeles-cartes.ts';
 import { retourAvis } from '../../../../lib/simulation-carte.ts';
 import { correctionVue } from '../../../../lib/correction-vue.ts';
 import { cleDeCible, lireCartes, lireCorrections } from '../../../../../store/revue-simulations.ts';
-import { lireCartesAVerifier } from '../../../../lib/simule-base.ts';
+import { lireCartesAVerifierGardees } from '../../../../lib/simule-base.ts';
 import { etatsFuturlogDe } from '../../../../../store/etats-futurlog.ts';
 import { retoursDesCommandes } from '../../../../../store/logistique.ts';
 import type { RetourDeCommande } from '../../../../../store/logistique.ts';
@@ -189,21 +189,39 @@ export default async function Demande({ params, searchParams }: { params: Promis
   const { dossier: d, fils, chronologie } = vue;
   // Lectures en direct lancées ici, attendues sous Suspense : la page de la base s'affiche sans les attendre.
   const lecture = fils.length === 0 ? null : lireFils(process.env, fils, { garde: { db, differer: after } });
+  // Lectures de la base qui ne dépendent pas les unes des autres : lancées toutes ici, ensemble (elles se faisaient une à une, une quinzaine
+  // d'allers-retours à la file). Chacune garde son repli ; celles sans repli sont marquées lues pour ne jamais lever hors de leur `await`.
+  const filsReponse = fils.slice(0, FILS_MAX);
+  const lancee = <T,>(p: Promise<T>): Promise<T> => { p.catch(() => undefined); return p; };
+  const pIdentite = identiteDuDossier(db, d.id).catch(() => null);
+  const pRattachements = lireRattachements(db, d.id).catch(() => ({ suiteDe: null, reprisesDans: [] as number[] }));
+  const pSousCategorie = lireSousCategoriesDeDossiers(db, [d.id]).catch(() => new Map<number, SousCategorieLue>());
+  const pTraitement = traitementsDesDemandes(db, [d.id]).catch(() => new Map());
+  const pActions = db.select({ id: decisions.id, actions: decisions.actions }).from(decisions).where(eq(decisions.dossierId, d.id)).catch(() => []);
+  const pSession = lancee(auth());
+  const pLues = lireCartes(db, fils).catch(() => []);
+  const pEchantillon = lireCartesAVerifierGardees(db, new Date()).catch(() => []);
+  const pFiches = fichesDuDossier(db, d.id).catch(() => null);
+  const pGestes = gestesDuDossier(db, d.id).then((l) => lireGestesAffiches(db, l)).catch(() => null);
+  const pRenvoi = lancee(reglagesRenvoi(db));
+  const pValidations = validationsDuDossier(db, d.id).catch(() => []);
+  const pOffres = lancee(Promise.all(filsReponse.map(async (f) => ({ f, o: ficheDeDecision(await derniereDecisionDuFil(db, d.id, f).catch(() => null)) }))));
+  const pEnvoiF2 = reglagesAvantEcriture(db, FLUX_DU_TICKET.F2).then(reglagesOuverts, () => false);
+  const pEnvoiF3 = reglagesAvantEcriture(db, FLUX_DU_TICKET.F3).then(reglagesOuverts, () => false);
   // Lot « identité de la cliente » : sans n° cité, les commandes retrouvées par le passage (adresse, ou nom à confirmer) tiennent lieu de n° :
   // mêmes lectures Shopify et Futurlog, et « Ce que j'ai vérifié » dit comment elles ont été retrouvées.
-  const identite = await identiteDuDossier(db, d.id).catch(() => null);
+  const identite = await pIdentite;
   // Ses autres demandes, ouvertes d'abord : celles du même demandeur et celles de ses autres adresses rattachées au même client Shopify
   // (store/identite.ts empreintesDuClientShopify). Lecture de la base seule ; en échec, la page se lit sans elles.
   const empreintes = d.client === null ? [] : [...new Set([d.client, ...(identite?.clientShopifyId ? await empreintesDuClientShopify(db, identite.clientShopifyId).catch(() => []) : [])])];
   const autres = empreintes.length === 0 ? [] : autresDemandes(await clientParEmpreintes(lecteurSql(db), empreintes).catch(() => []), d.id, (x) => estOuvert(x, maintenant));
   // RATTACHEMENT-TARDIF-LECTURE : la demande close reprise, et celles qui reprennent celle-ci ; en échec, la page se lit sans eux.
-  const rattachements = await lireRattachements(db, d.id).catch(() => ({ suiteDe: null, reprisesDans: [] as number[] }));
+  const rattachements = await pRattachements;
   const lies = rattachements.suiteDe !== null || rattachements.reprisesDans.length > 0;
   const retrouvees = d.commandes.length === 0 && identite !== null ? identite.commandes.slice(0, COMMANDES_RETROUVEES_AFFICHEES) : [];
   const numeros = retrouvees.length > 0 ? retrouvees : d.commandes.slice(0, COMMANDES_MAX);
   const shopify = d.client === null || numeros.length === 0 ? null
     : avecGarde({ db, differer: after }, cleClientDossier(d.id), () => lireClientShopify(process.env, d.client!, numeros, maintenant), sansAdresse);
-  const filsReponse = fils.slice(0, FILS_MAX);
   const [mains, aTraiter, futurlog, observations, faitsParFil, enqueteLue, agentActif, marques, retours] = await Promise.all([
     etatsMain(db, fils),
     // Toutes les exceptions du jour de la demande sans suite, avec leur marque « C'est réglé » (une par décision), lues en une requête.
@@ -238,16 +256,16 @@ export default async function Demande({ params, searchParams }: { params: Promis
   const ambigus = [...new Set(faitsParFil.flatMap((x) => x.faits.ambigus))].filter((id) => id !== d.id).sort((a, b) => a - b);
   // Détail de « Autre » : la ligne de la dernière décision du routeur du dossier qui en porte une, sinon le motif de la dernière (même lecture que la liste :
 // lireSousCategoriesDeDossiers). Lecture en échec : le sujet seul.
-  const sousCategorie = (await lireSousCategoriesDeDossiers(db, [d.id]).catch(() => new Map<number, SousCategorieLue>())).get(d.id) ?? null;
+  const sousCategorie = (await pSousCategorie).get(d.id) ?? null;
   // Journal « Ce que le service a fait » : codes d'action des décisions et ce que le routeur aurait fait avant la réponse de l'équipe (lecture en échec : le journal sans ces lignes).
-  const traitement = (await traitementsDesDemandes(db, [d.id]).catch(() => new Map())).get(d.id);
+  const traitement = (await pTraitement).get(d.id);
   const actionsDesDecisions = new Map<number, readonly string[]>(
-    (await db.select({ id: decisions.id, actions: decisions.actions }).from(decisions).where(eq(decisions.dossierId, d.id)).catch(() => [])).map((l) => [l.id, l.actions]),
+    (await pActions).map((l) => [l.id, l.actions]),
   );
   // Cartes « Le service aurait… » : lecture de la base seule, jamais de Gmail ; en échec, la page se lit sans elles. Chaque modèle utilisé est relu
   // (version active de la base, sinon fichier) : un modèle illisible dit qu'il l'est, jamais un texte supposé.
-  const adresse = (await auth())?.user?.email?.trim().toLowerCase() ?? '';
-  const lues = await lireCartes(db, fils).catch(() => []);
+  const adresse = (await pSession)?.user?.email?.trim().toLowerCase() ?? '';
+  const lues = await pLues;
   // T10 à T12 compris (lus depuis templates/) : le même chargeur que son spec (lib/modeles-cartes.ts).
   const modeles = await modelesDesCartes(db, lues, DOSSIER_MODELES_APP);
   // Décisions réelles du dossier, pour la nuance « répondu avant ma lecture » de chaque carte (une simulation n'a jamais lu le fil à sa place).
@@ -255,7 +273,7 @@ export default async function Demande({ params, searchParams }: { params: Promis
   // Lot L3 : « Ce qui manque pour qu'il réponde seul » et « Voir la réponse que le service aurait écrite » ne s'affichent que sur la carte la plus récente,
   // et seulement si CETTE carte est une demande laissée : la raison est la sienne (son motif, son fil), jamais celle d'une autre conversation de la demande.
   // Étapes de l'échantillon de la semaine (même source que le filtre « À vérifier ») : marquées tant qu'aucun avis n'est donné ; lecture en échec : aucune marque.
-  const echantillon = echantillonDe(await lireCartesAVerifier(db, new Date()).catch(() => []));
+  const echantillon = echantillonDe(await pEchantillon);
   // Lot S1 : verdict de chaque étape de la frise, par la même règle que la liste du Suivi du service (lib/suivi.ts).
   const suivis = suiviDesCartes(lues);
   // Lot S2 : correction et exemple de la personne connectée sur chaque étape (relus après rechargement) ; lecture en échec : la carte sans eux.
@@ -273,16 +291,11 @@ export default async function Demande({ params, searchParams }: { params: Promis
   const avisRetour = retourAvis(recherche);
   const cartesParReponse = new Map(lues.flatMap((c) => (c.cible.genre === 'simulation' && c.reponseEquipeGmailId !== null ? [[c.reponseEquipeGmailId, `simulation-${c.cible.id}`] as const] : [])));
   // Fiche de validation : ouverte par la dernière décision du routeur d'un fil (pièces rattachées, flux_3 ou flux_4) ; lectures en échec : pas de fiche.
-  const fichesRemboursement = await fichesDuDossier(db, d.id).catch(() => null);
-  const [gestesDemande, renvoi] = await Promise.all([gestesDuDossier(db, d.id).then((l) => lireGestesAffiches(db, l)).catch(() => null), reglagesRenvoi(db)]);
+  const fichesRemboursement = await pFiches;
+  const [gestesDemande, renvoi] = await Promise.all([pGestes, pRenvoi]);
   const modes = fichesRemboursement === null ? new Map<number, ModeDeFiche>() : await modesDesFiches(db, fichesRemboursement);
   const t53 = fichesRemboursement === null ? new Map<number, ReponseRendue>() : await reponsesT53(db, fichesRemboursement, modes).catch(() => new Map<number, ReponseRendue>());
-  const [validations, offres, envoiF2, envoiF3] = await Promise.all([
-    validationsDuDossier(db, d.id).catch(() => []),
-    Promise.all(filsReponse.map(async (f) => ({ f, o: ficheDeDecision(await derniereDecisionDuFil(db, d.id, f).catch(() => null)) }))),
-    reglagesAvantEcriture(db, FLUX_DU_TICKET.F2).then(reglagesOuverts, () => false),
-    reglagesAvantEcriture(db, FLUX_DU_TICKET.F3).then(reglagesOuverts, () => false),
-  ]);
+  const [validations, offres, envoiF2, envoiF3] = await Promise.all([pValidations, pOffres, pEnvoiF2, pEnvoiF3]);
   const offre = offres.find((x) => x.o !== null) ?? null;
   const enAttente = validations.find((v) => v.statut === 'validee' && v.ticket === null) ?? null;
   const ficheProps: PropsFiche = {

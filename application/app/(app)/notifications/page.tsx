@@ -6,7 +6,7 @@ import Link from 'next/link';
 import { desc, inArray } from 'drizzle-orm';
 import { EnTete, EtatVide } from '../../../lib/affichage.tsx';
 import { base } from '../../../lib/base.ts';
-import { notificationsEquipe } from '../../../lib/notifications.ts';
+import { notificationsDeLaRequete } from '../../../components/compteur-notifications.tsx';
 import type { NotificationEquipe } from '../../../lib/notifications.ts';
 import { clientesDesDecisions, nomAffiche, nomsDesClientes } from '../../../lib/noms-clients.ts';
 import { nomLuDuFil } from '../../../lib/nom-affiche.ts';
@@ -56,7 +56,7 @@ async function apercus(ids: number[], role: 'admin' | 'equipe'): Promise<Map<num
 export default async function Notifications({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const [r, role] = await Promise.all([searchParams, roleCourant()]);
   const reglees = typeof r.reglees === 'string' ? Number(r.reglees) : null;
-  const liste = await notificationsEquipe(base().db, new Date()).catch(() => null);
+  const liste = await notificationsDeLaRequete().catch(() => null);
   const vus = liste === null ? new Map<number, Apercu>()
     : await apercus([...new Set(liste.flatMap((n) => (n.dossier === null ? [] : [n.dossier])))], role ?? 'equipe').catch(() => new Map<number, Apercu>());
   return (
