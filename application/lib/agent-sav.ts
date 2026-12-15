@@ -443,7 +443,9 @@ const outilRepondre = (actions: readonly string[]) => ({
     properties: {
       phrase: { type: 'string', description: `Une phrase en français, texte brut, ${PHRASE_MAX} caractères au plus, avec les chiffres.` },
       lignes_de: { type: ['string', 'null'], description: 'Identifiant (r1, r2…) d’un résultat d’outil d’un tour précédent, dont le code affichera les lignes ; null sinon.' },
-      action: { type: ['string', 'null'], enum: [...actions, null], description: 'Page de l’application à proposer, ou null.' },
+      // anyOf et non `type: ['string', 'null']` + enum : l'API refuse depuis décembre 2026 un enum de chaînes sous un type multiple
+      // (« Enum value … does not match declared type », 400 sur chaque question, journal `api` du 2026-12-15).
+      action: { anyOf: [{ type: 'string', enum: [...actions] }, { type: 'null' }], description: 'Page de l’application à proposer, ou null.' },
       relance: { type: ['string', 'null'], description: `Une question de relance courte (${RELANCE_MAX} caractères au plus), ou null.` },
     },
     required: ['phrase', 'lignes_de', 'action', 'relance'],
@@ -503,7 +505,14 @@ const REPERE_FUTUR = new RegExp([
   '\\b(?:dans|sous)\\s+\\d+\\s+jours?\\b', '\\bd[\'’]ici\\b', '\\bsemaine\\s+prochaine\\b', '\\b\\d{1,2}\\s*\\/\\s*\\d{1,2}\\b',
   '\\ble\\s+\\d{1,2}(?:er)?\\s+(?:janv|févr|fevr|mars|avr|mai|juin|juil|août|aout|sept|oct|nov|déc|dec)',
 ].join('|'), 'iu');
-const promesse = (p: string): boolean => FUTUR_DIRECT.test(p) || (MOT_LIVRAISON.test(p.replace(PASSE_COMPOSE, ' ')) && REPERE_FUTUR.test(p));
+// Date d'un fait passé (« expédié le 1 décembre », « état lu le 15/12/2026 », « depuis le 3 déc. ») : ce n'est pas un repère futur. Sans ce
+// retrait, toute réponse sur un colis en cours (« en cours de livraison, expédié le 1 décembre ») tombait au repli (constat du 2026-12-15).
+const DATE_PASSEE = /\b(?:expédi\p{L}*|lue?s?|reçue?s?|livrée?s?|passée?s?|créée?s?|ouverte?s?|envoyée?s?|depuis|en\s+date\s+du)\s+(?:le\s+)?\d{1,2}(?:er)?(?:\s*\/\s*\d{1,2}(?:\s*\/\s*\d{2,4})?|\s+\p{L}+\.?(?:\s+\d{4})?)/giu;
+const promesse = (p: string): boolean => {
+  if (FUTUR_DIRECT.test(p)) return true;
+  const sansPasse = p.replace(DATE_PASSEE, ' ');
+  return MOT_LIVRAISON.test(sansPasse.replace(PASSE_COMPOSE, ' ')) && REPERE_FUTUR.test(sansPasse);
+};
 
 export function phraseSure(t: string): boolean {
   if (/[\p{Cf}\rⓐⒶ]/u.test(t)) return false;
