@@ -1,6 +1,6 @@
 // Lectures Shopify gardées (LECTURES-GARDEES-1215, migration 0084) : écrire et relire la dernière lecture d'une clé. Ne lève jamais à l'écriture :
 // une base indisponible laisse la page lire en direct.
-import { eq, sql } from 'drizzle-orm';
+import { eq, inArray, sql } from 'drizzle-orm';
 import type { Db } from './db.ts';
 import { lecturesGardees } from './schema-fils.ts';
 
@@ -20,4 +20,12 @@ export async function garderLecture(db: Pick<Db, 'insert'>, cle: string, valeur:
   } catch {
     return false;
   }
+}
+
+export async function lireLecturesGardees<T>(db: Pick<Db, 'select'>, cles: string[]): Promise<Map<string, { valeur: T; luLe: Date }>> {
+  const r = new Map<string, { valeur: T; luLe: Date }>();
+  if (cles.length === 0) return r;
+  const lignes = await db.select({ cle: lecturesGardees.cle, valeur: lecturesGardees.valeur, luLe: lecturesGardees.luLe }).from(lecturesGardees).where(inArray(lecturesGardees.cle, cles));
+  for (const l of lignes) r.set(l.cle, { valeur: l.valeur as T, luLe: l.luLe });
+  return r;
 }
