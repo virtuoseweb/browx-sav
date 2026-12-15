@@ -1,4 +1,4 @@
-// « Ce que le service sait » (H12 c et d, lot K5) : lectures des paramètres d'adresse et des formulaires, sans base ni session (testées par
+// « Base de connaissance » (H12 c et d, lot K5) : lectures des paramètres d'adresse et des formulaires, sans base ni session (testées par
 // lib/connaissance.spec.ts). Les écritures passent par app/(app)/connaissance/commandes-connaissance.ts, qui refait ici chaque contrôle côté serveur.
 import { ETATS_INFORMATION, ORIGINES_INFORMATION, SOURCES_MAX, TITRE_SOURCE_MAX, urlHttps } from '../../core/connaissance-controle.ts';
 import type { EtatInformation, OrigineInformation, Source } from '../../core/connaissance-controle.ts';

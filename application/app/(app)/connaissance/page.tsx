@@ -1,4 +1,4 @@
-// « Ce que le service sait » (H12 c et d, lot K5 ; conception connaissance.md §6.1, docs/ux-equipe.md). Page de l'équipe : mesures, ajouts de la
+// « Base de connaissance » (H12 c et d, lot K5 ; conception connaissance.md §6.1, docs/ux-equipe.md). Page de l'équipe : mesures, ajouts de la
 // semaine, questions sans réponse, puis toutes les informations filtrées. Lecture seule ici ; les gestes passent par commandes-connaissance.ts.
 // Une lecture en échec se dit (« n'a pas pu être lu »), jamais une liste vide trompeuse.
 import Link from 'next/link';
@@ -13,6 +13,8 @@ import { chiffresConnaissance, listerInformations, questionsEnAttente, titresPro
 import type { Chiffres, Information, QuestionEnAttente } from '../../../../store/connaissance.ts';
 import { ETATS_INFORMATION, ORIGINES_INFORMATION } from '../../../../core/connaissance-controle.ts';
 import './connaissance.css';
+import { BoutonAction } from '../../../components/conversation-client.tsx';
+import { verifierLaSelection } from './commandes-connaissance.ts';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: CONNAISSANCE.ongletNavigateur };
@@ -82,7 +84,16 @@ export default async function PageConnaissance({ searchParams }: { searchParams:
             </form>
             {liste === null ? <EtatVide variante="ligne">{CONNAISSANCE.indisponible}</EtatVide>
               : liste.total === 0 ? <EtatVide variante="ligne">{CONNAISSANCE.videFiltre}</EtatVide>
-                : <TableauInformations lignes={liste.lignes} quand={date} />}
+                : (
+                  <>
+                    <TableauInformations lignes={liste.lignes} quand={date} lot="kc-lot" />
+                    {liste.lignes.some((e) => e.etat === 'proposee') && (
+                      <form id="kc-lot" action={verifierLaSelection} className="kc-geste">
+                        <BoutonAction className="bouton bouton-principal">{CONNAISSANCE.verifierSelection}</BoutonAction>
+                      </form>
+                    )}
+                  </>
+                )}
             {liste !== null && liste.total > 0 && <p className="caption secondaire marge-nulle">{CONNAISSANCE.nombre(liste.total)}</p>}
             {liste !== null && (
               <Pagination premiere={f.page > 1 ? adresseListe(f, 1) : null} suivante={f.page * PAR_PAGE_CONNAISSANCE < liste.total ? adresseListe(f, f.page + 1) : null} />

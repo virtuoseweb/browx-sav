@@ -1,14 +1,14 @@
-// Mots de l'équipe pour « Ce que le service sait » (H12 c et d, lot K5 ; conception connaissance.md §6). Sans « base », « entrée », « IA » ni mot
+// Mots de l'équipe pour « Base de connaissance » (H12 c et d, lot K5 ; conception connaissance.md §6). Sans « base », « entrée », « IA » ni mot
 // technique : la garde des mots (scripts/verifier-mots-equipe.ts) lit les pages rendues. Une information, ses états, ses origines.
 import type { EtatInformation, OrigineInformation, EtatQuestion } from '../../core/connaissance-controle.ts';
 
 export const CONNAISSANCE = {
-  menu: 'Ce que le service sait',
-  titre: 'Ce que le service sait',
-  ongletNavigateur: 'Ce que le service sait',
-  intro: 'Tout ce que le service a appris pour répondre aux clientes. Ce qu’il ajoute arrive ici, à vérifier. Vous pouvez tout préciser ou écarter.',
+  menu: 'Base de connaissance',
+  titre: 'Base de connaissance',
+  ongletNavigateur: 'Base de connaissance',
+  intro: 'Base de connaissance pour répondre aux clientes. Seules les informations vérifiées servent. Ce qu’il ajoute arrive ici, à vérifier.',
   ajouter: 'Ajouter une information',
-  chargement: 'Chargement de ce que le service sait',
+  chargement: 'Chargement de la base de connaissance',
   chargementFiche: 'Chargement de l’information',
   mesures: { ajoutees: 'Ajoutées cette semaine', aVerifier: 'À vérifier', verifiees: 'Vérifiées', questions: 'Questions sans réponse' },
   semaine: 'Ajouté cette semaine',
@@ -22,7 +22,7 @@ export const CONNAISSANCE = {
   // Revue adverse du lot K : le total de la liste, et les questions qui ne tiennent pas dans l'écran.
   nombre: (n: number): string => (n === 1 ? '1 information' : `${n.toLocaleString('fr-FR')} informations`),
   questionsAffichees: (montrees: number, total: number): string => `Les ${montrees} plus récentes sur ${total.toLocaleString('fr-FR')}.`,
-  indisponible: 'Ce que le service sait n’a pas pu être lu. Rechargez la page dans un instant.',
+  indisponible: 'La base de connaissance n’a pas pu être lue. Rechargez la page dans un instant.',
   questions: 'Questions sans réponse',
   questionsIntro: 'Des clientes ont posé ces questions et le service ne sait pas encore y répondre.',
   questionsVide: 'Aucune question en attente.',
@@ -49,6 +49,9 @@ export const CONNAISSANCE = {
     annuler: 'Annuler',
   },
   verifier: 'Vérifier',
+  // Validation par lots depuis la liste (Simon, 2026-12-15) : seules les informations « À vérifier » ont une case, aucune n'est cochée d'avance.
+  verifierSelection: 'Vérifier les informations cochées',
+  choisir: (q: string): string => `Choisir : ${q}`,
   verifierAide: 'Le texte est juste : le service pourra s’en servir. Une fiche de la boutique encore à vérifier lui sert déjà.',
   ecarter: 'Écarter',
   ecarterConfirme: 'Le service ne s’en servira plus.',
@@ -59,7 +62,7 @@ export const CONNAISSANCE = {
   enVigueur: 'en vigueur',
   revenir: 'Revenir à cette version',
   revenirAide: 'Le texte de cette version revient, à vérifier.',
-  ariane: 'Ce que le service sait',
+  ariane: 'Base de connaissance',
   introuvable: 'Cette information n’existe plus.',
   sourcesTitre: 'Sources',
   sansSource: 'Aucune source.',

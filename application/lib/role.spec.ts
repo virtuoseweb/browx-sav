@@ -117,7 +117,7 @@ describe('menu par rôle', () => {
     assert.equal(m[0]!.titre, null);
     assert.deepEqual(m[0]!.entrees.map((e) => [e.libelle, e.href]), [
       ['Aujourd’hui', '/'], ['Notifications', '/notifications'], ['Demandes', '/dossiers'], ['À confirmer', '/remboursements'], ['Clientes', '/clients'], ['Colis revenus', '/colis-revenus'], ['Stocks', '/stocks'], ['Mes chiffres', '/business'],
-      ...(EMAILS_PRETE ? [['E-mails clientes', '/emails']] : []), ['Ce que le service sait', '/connaissance'], ['Réglages', '/reglages'],
+      ...(EMAILS_PRETE ? [['E-mails clientes', '/emails']] : []), ['Base de connaissance', '/connaissance'], ['Réglages', '/reglages'],
     ]);
     assert.deepEqual(m[0]!.entrees.filter((e) => e.compteur !== undefined).map((e) => [e.href, e.compteur]), [['/notifications', 'notifications'], ['/remboursements', 'remboursements'], ['/connaissance', 'connaissance']],
       'trois compteurs pour l\'équipe : les notifications (NOTIFICATIONS-1215), « À confirmer », remboursements à valider et actions à confirmer (lot C, D7), les informations à vérifier (lot K5)');

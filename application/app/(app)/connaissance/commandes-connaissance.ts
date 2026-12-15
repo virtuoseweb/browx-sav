@@ -1,5 +1,5 @@
 'use server';
-// Server Actions de « Ce que le service sait » (H12 c et d, lot K5). Session relue côté serveur, ouvertes à toute personne autorisée (équipe ou
+// Server Actions de « Base de connaissance » (H12 c et d, lot K5). Session relue côté serveur, ouvertes à toute personne autorisée (équipe ou
 // administration) ; hors liste : renvoi vers /connexion avant toute lecture de la base. Chaque écriture refait côté serveur les contrôles du magasin
 // (store/connaissance.ts : controlerInformation, auteur, état attendu) et le contrôle d'empreinte : l'empreinte postée est celle vue à l'ouverture de la
 // page ; changée entre-temps, rien n'est écrit (« Quelqu'un vient de modifier cette information »). Aucun autre champ caché n'est cru : le produit est
@@ -148,4 +148,22 @@ export async function revenirAUneVersion(f: FormData): Promise<void> {
     code = codeDe(e);
   }
   return finir(`/connaissance/${id}`, code);
+}
+
+// Validation par lots (Simon, 2026-12-15) : chaque case porte « id.version.empreinte » de l'information vue ; chacune passe par le même geste que
+// « Vérifier » sur sa fiche (version vue relue, refus si elle a changé). Au plus 100 ; une seule refusée suffit à le dire.
+export async function verifierLaSelection(f: FormData): Promise<void> {
+  const auteur = await membre();
+  const choix = f.getAll('choix').filter((v): v is string => typeof v === 'string').slice(0, 100)
+    .map((v) => /^(\d{1,9})\.(\d{1,9})\.([0-9a-f]{64})$/.exec(v)).filter((m): m is RegExpExecArray => m !== null);
+  if (choix.length === 0) return finir('/connaissance', 'introuvable');
+  let code: CodeRetour = 'verifiee';
+  for (const m of choix) {
+    try {
+      await verifierInformation(base().db, { id: Number(m[1]), versionVue: Number(m[2]), empreinteVue: m[3]!, auteur });
+    } catch (e) {
+      code = codeDe(e);
+    }
+  }
+  return finir('/connaissance', code);
 }

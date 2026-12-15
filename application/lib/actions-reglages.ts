@@ -97,7 +97,7 @@ export const perimetreVuParLEquipe = (c: CarteAction): boolean => c.perimetre?.e
 export const REGLES_PERIMETRE_LARGE: readonly string[] = REGLES_EXECUTABLES;
 
 const ILLISIBLE = 'Un réglage est illisible en base : par prudence, rien ne part seul et aucun clic n’agit.';
-const PROPOSEE = '« Proposer une réponse » peut insérer une réponse tirée de ce que le service sait. Elle ne part que si une personne clique sur Envoyer.';
+const PROPOSEE = '« Proposer une réponse » peut insérer une réponse tirée de la base de connaissance. Elle ne part que si une personne clique sur Envoyer.';
 
 // Phrases de l'équipe (vue de /reglages pour Myriam et Cindy) : le même code que l'effet, en mots de l'équipe.
 function phraseEquipe(action: ActionCarte, code: CodeCarte, phraseAdmin: string, plafond: number | null, aujourdhui: number, manquants?: readonly LimiteRenvoi[], large = false, sansLimiteJour = false): string {
@@ -235,8 +235,8 @@ export function carteAction(action: ActionCarte, r: Readonly<Record<string, Regl
     complements.push('Un seul renvoi par commande ; le renvoi part à l’adresse de la commande d’origine, jamais une adresse gardée par le service.');
   }
   if (base) {
-    if (pb !== null) complements.push(`Limites de la réponse tirée de ce que le service sait : ${pb.parPassage} par tournée et ${pb.parJour} par jour au plus (réglables plus bas) ; en automatique, la plus basse des limites du jour s’applique.`);
-    complements.push('En automatique, seule la première question d’une cliente reçoit une réponse tirée de ce que le service sait, relue juste avant l’envoi ; sinon, ou si un doute reste, la réponse d’attente part et la demande vous revient.');
+    if (pb !== null) complements.push(`Limites de la réponse tirée de la base de connaissance : ${pb.parPassage} par tournée et ${pb.parJour} par jour au plus (réglables plus bas) ; en automatique, la plus basse des limites du jour s’applique.`);
+    complements.push('En automatique, seule la première question d’une cliente reçoit une réponse tirée de la base de connaissance, relue juste avant l’envoi ; sinon, ou si un doute reste, la réponse d’attente part et la demande vous revient.');
   }
   const constatLuEquipe = constatLuOuvert && ['apres_clic', 'a_vous_dans_shopify', 'auto'].includes(effet.code)
     ? (renvoi ? ' Le service fait aussi ce constat seul quand Futurlog écrit qu’il reconnaît l’erreur.' : ' Le service fait aussi ce constat seul quand Futurlog écrit que l’adresse est modifiée.') : '';
@@ -264,16 +264,16 @@ export function phrasesPlafond(cle: string): { sans: string; avec: string; fixer
   if (cle === 'reponse_base_max_par_jour') {
     return {
       sans: '', retirer: '',
-      avec: 'Les essais et « Proposer une réponse » comptent aussi. Au-delà, plus aucune réponse tirée de ce que le service sait n’est écrite ce jour-là : la question reçoit la réponse d’attente ; le compte repart à minuit, heure de Paris.',
+      avec: 'Les essais et « Proposer une réponse » comptent aussi. Au-delà, plus aucune réponse tirée de la base de connaissance n’est écrite ce jour-là : la question reçoit la réponse d’attente ; le compte repart à minuit, heure de Paris.',
       fixer: 'Le nouveau nombre s’applique dès la tournée suivante.',
     };
   }
   if (cle === CLE_PLAFOND_JOUR.reponse_base) {
     return {
-      sans: 'Sans plafond, aucune réponse tirée de ce que le service sait ne part seule : la réponse d’attente part comme avant.',
+      sans: 'Sans plafond, aucune réponse tirée de la base de connaissance ne part seule : la réponse d’attente part comme avant.',
       avec: 'Au-delà, la question reçoit la réponse d’attente ; le compte repart à minuit, heure de Paris.',
       fixer: 'Dans la limite de ce plafond, les réponses tirées de ce que le service sait partent seules, sans action de l’équipe.',
-      retirer: 'Plus aucune réponse tirée de ce que le service sait ne part seule : la réponse d’attente partira comme avant.',
+      retirer: 'Plus aucune réponse tirée de la base de connaissance ne part seule : la réponse d’attente partira comme avant.',
     };
   }
   // Plafond par fiche (montant d'un remboursement) ou sur 90 jours (renvois d'une même cliente) : aucun compte du jour, donc pas de « minuit ».

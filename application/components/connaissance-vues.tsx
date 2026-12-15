@@ -1,4 +1,4 @@
-// « Ce que le service sait » (H12 c et d, lot K5 ; docs/design.md §7) : composants serveur purs, les lectures sont faites par les pages. Mots de
+// « Base de connaissance » (H12 c et d, lot K5 ; docs/design.md §7) : composants serveur purs, les lectures sont faites par les pages. Mots de
 // l'équipe seulement (lib/vocabulaire-connaissance.ts) ; aucun code, aucune empreinte affichée à l'équipe. Les empreintes vont dans un champ caché
 // (contrôle de conflit refait côté serveur) et, pour l'administration seule, dans « Détails techniques ».
 import Link from 'next/link';
@@ -70,12 +70,14 @@ export function AjoutsRecents({ lignes, quand, qui }: { lignes: readonly Informa
   );
 }
 
-export function TableauInformations({ lignes, quand }: { lignes: readonly Information[]; quand: (d: Date) => string }) {
+// `lot` : identifiant du formulaire « Vérifier les informations cochées » ; chaque information « À vérifier » porte sa case (id, version vue, empreinte).
+export function TableauInformations({ lignes, quand, lot }: { lignes: readonly Information[]; quand: (d: Date) => string; lot?: string }) {
   return (
     <div className="tableau-cadre">
       <table className="kc-tableau" aria-label={CONNAISSANCE.toutes}>
         <thead>
           <tr>
+            {lot !== undefined && <th scope="col"><span className="masque">{CONNAISSANCE.verifier}</span></th>}
             <th scope="col">{CONNAISSANCE.colonnes.question}</th>
             <th scope="col">{CONNAISSANCE.colonnes.produit}</th>
             <th scope="col">{CONNAISSANCE.colonnes.reponse}</th>
@@ -86,6 +88,11 @@ export function TableauInformations({ lignes, quand }: { lignes: readonly Inform
         <tbody>
           {lignes.map((e) => (
             <tr key={e.id} data-information={e.id}>
+              {lot !== undefined && (
+                <td className="kc-case">
+                  {e.etat === 'proposee' && <input type="checkbox" form={lot} name="choix" value={`${e.id}.${e.version}.${e.empreinte}`} aria-label={CONNAISSANCE.choisir(e.question)} />}
+                </td>
+              )}
               <td className="kc-question"><Link href={`/connaissance/${e.id}`} className="fort">{e.question}</Link></td>
               <td data-libelle={CONNAISSANCE.colonnes.produit}>{e.produitTitre ?? <span className="vide">{CONNAISSANCE.sansProduit}</span>}</td>
               <td className="kc-extrait">{extrait(e.reponse)}<span className="caption secondaire kc-source">{origineEnMots(e)}</span></td>

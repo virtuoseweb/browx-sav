@@ -34,7 +34,7 @@ export const NAVIGATION = {
   clientes: 'Clientes',
   chiffres: 'Mes chiffres',
   emails: 'E-mails clientes',
-  connaissance: 'Ce que le service sait',
+  connaissance: 'Base de connaissance',
   reglages: 'Réglages',
   reponsesTypes: 'Réponses types',
   journal: 'Journal du jour',

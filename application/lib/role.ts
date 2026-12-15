@@ -89,7 +89,7 @@ const EQUIPE: readonly EntreeMenu[] = [
   { href: '/stocks', libelle: NAVIGATION.stocks },
   { href: '/business', libelle: NAVIGATION.chiffres },
   ...(EMAILS_PRETE ? [{ href: '/emails', libelle: NAVIGATION.emails }] : []),
-  // Ce que le service sait (H12 c et d, lot K5, décision 5) : juste avant Réglages, avec le nombre d'informations À vérifier.
+  // Base de connaissance (H12 c et d, lot K5, décision 5) : juste avant Réglages, avec le nombre d'informations À vérifier.
   { href: '/connaissance', libelle: NAVIGATION.connaissance, compteur: 'connaissance' },
   { href: '/reglages', libelle: NAVIGATION.reglages, aussi: ['/modeles'] },
 ];
