@@ -44,11 +44,14 @@ export const passages = pgTable('passages', {
   // Migration 0053 (H13, correction 7) : version de l'API Shopify utilisée par ce passage (écrite par le passage, jamais un réglage) ; la page Réglages
   // affiche la dernière relue, jamais sa propre variable d'environnement.
   versionApiShopify: text('version_api_shopify'),
+  // Migration 0086 : étape en cours, lue par l'écran de progression de l'application (code court, jamais un texte).
+  etape: text('etape'),
 }, (t) => [
   check('passages_statut', sql`${t.statut} in (${liste(STATUTS_PASSAGE)})`),
   check('passages_version_api_shopify', sql`${t.versionApiShopify} is null or ${t.versionApiShopify} ~ '^[0-9]{4}-[0-9]{2}$'`),
   check('passages_erreur_courte', sql`char_length(${t.erreur}) <= 200`),
   check('passages_mode', sql`${t.mode} in (${liste(MODES_PASSAGE)})`),
+  check('passages_etape', sql`${t.etape} is null or ${t.etape} ~ '^[a-z_]{1,30}$'`),
 ]);
 
 // Dernier instant (ISO) lu par source (« gmail », « futurlog ») lors d'un passage réussi.

@@ -24,7 +24,7 @@ export async function avecGarde<T>(g: Garde | undefined, cle: string, lire: () =
 }
 
 // Ce que la page d'une demande garde de Shopify : jamais le code postal ni la raison sociale (« aucune adresse en base »).
-import type { ClientShopify, CommandeAffichee } from './lecture-directe.ts';
+import type { ClientShopify, CommandeAffichee, FicheClientAffichee } from './lecture-directe.ts';
 const sansAdresseCommande = (c: CommandeAffichee): CommandeAffichee => ({ ...c, codePostal: null, raisonSociale: null });
 export const sansAdresse = (c: ClientShopify): ClientShopify => ({
   ...c,
@@ -35,3 +35,21 @@ export const cleClientDossier = (dossierId: number): string => `shopify:client:$
 export const cleActivite = (clientId: string): string => `shopify:activite:${clientId}`;
 export const cleNom = (clientId: string): string => `shopify:nom:${clientId}`;
 
+
+// Fiche cliente gardée (shopify:fiche:<id>) : e-mail et téléphone gardés, en clair comme les messages (Simon, 2026-12-15 : « 100% sans chargement
+// une fois sur l'app ») ; jamais d'adresse postale : ni code postal, ni société, ni pays (invariant « aucune adresse en base »).
+export type CommandeGardee = Omit<FicheClientAffichee['commandes'][number], 'pays'>;
+export type FicheGardee = Omit<FicheClientAffichee, 'commandes'> & { commandes: CommandeGardee[] };
+export const cleFiche = (clientId: string): string => `shopify:fiche:${clientId}`;
+export function sansAdresseFiche(f: FicheClientAffichee | FicheGardee): FicheGardee {
+  return {
+    ...f,
+    commandes: f.commandes.map((c) => {
+      const { pays: _pays, ...sans } = sansAdresseCommande(c as FicheClientAffichee['commandes'][number]);
+      return sans;
+    }),
+  };
+}
+const sansAdresseOuNul = (f: FicheGardee | null): FicheGardee | null => (f === null ? null : sansAdresseFiche(f));
+export const ficheGardee = (g: Garde | undefined, clientId: string, lire: () => Promise<Lecture<FicheClientAffichee | null>>): Promise<Lecture<FicheGardee | null>> =>
+  avecGarde<FicheGardee | null>(g, cleFiche(clientId), async () => { const r = await lire(); return r.etat === 'ok' ? { etat: 'ok', valeur: sansAdresseOuNul(r.valeur) } : r; }, sansAdresseOuNul);

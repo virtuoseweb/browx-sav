@@ -455,6 +455,7 @@ export async function lireFicheClient(env: Env, id: string, o: Options = {}): Pr
   }), o.delaiMs ?? DELAI_LECTURE_MS);
 }
 
+
 export interface NomDeClient { id: string | null; nom: string | null }
 
 // Nom du client Shopify de chaque empreinte de la base, retrouvé par les commandes que ses dossiers citent (une requête pour la page).

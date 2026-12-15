@@ -8,8 +8,10 @@ const NOMS: Record<string, string> = { gmail: 'Gmail', shopify: 'Shopify', futur
 const CODES: Record<string, string> = {
   reseau: 'réseau coupé ou trop lent', invalid_grant: 'accès refusé, à reconnecter', PERMISSION_DENIED: 'accès refusé',
   RESOURCE_EXHAUSTED: 'quota dépassé', rateLimitExceeded: 'quota dépassé', userRateLimitExceeded: 'quota dépassé', UNAVAILABLE: 'service indisponible',
-  backendError: 'service indisponible', notFound: 'conversation supprimée dans Gmail',
+  backendError: 'service indisponible', quota: 'quota dépassé', notFound: 'conversation supprimée dans Gmail',
 };
+// Lectures du passage réessayées (store/reprises-api.ts lectureAvecReprise) : leur nom pour l'équipe.
+const LECTURES: Record<string, string> = { expeditions: 'le suivi des colis', erreurs_commandes: 'les commandes en erreur', commandes: 'les commandes' };
 const jour = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', weekday: 'long', day: 'numeric', month: 'long' });
 const quand = (d: Date, maintenant: Date): string =>
   jour.format(d) === jour.format(maintenant) ? `aujourd’hui vers ${heure(d)}` : `${jour.format(d)} vers ${heure(d)}`;
@@ -23,7 +25,10 @@ export function phrasesReprises(ouvertes: readonly RepriseOuverte[], maintenant:
     const nom = NOMS[source] ?? source;
     const acces = rs.some((r) => r.objet === 'acces' || r.objet === 'liste');
     const objets = rs.filter((r) => r.objet !== 'acces' && r.objet !== 'liste');
-    const quoi = acces && objets.length === 0 ? 'ne répond pas' : `${objets.length} conversation${objets.length > 1 ? 's' : ''} n’${objets.length > 1 ? 'ont' : 'a'} pas pu être lue${objets.length > 1 ? 's' : ''}`;
+    const lectures = [...new Set(objets.map((r) => LECTURES[r.objet]).filter((x): x is string => x !== undefined))];
+    const quoi = acces && objets.length === 0 ? 'ne répond pas'
+      : source !== 'gmail' && lectures.length > 0 ? `${lectures.join(', ')} n’${lectures.length > 1 ? 'ont' : 'a'} pas pu être lu${lectures.length > 1 ? 's' : ''}`
+        : `${objets.length} conversation${objets.length > 1 ? 's' : ''} n’${objets.length > 1 ? 'ont' : 'a'} pas pu être lue${objets.length > 1 ? 's' : ''}`;
     const essais = Math.max(...rs.map((r) => r.essais));
     const prochains = rs.map((r) => r.prochainEssaiLe).filter((d): d is Date => d !== null).sort((a, b) => a.getTime() - b.getTime());
     const codes = [...new Set(rs.map((r) => r.code).filter((c): c is string => c !== null).map((c) => CODES[c] ?? 'erreur du service'))];

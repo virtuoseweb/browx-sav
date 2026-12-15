@@ -37,3 +37,23 @@ describe('phrases d’équipe sans mot technique', () => {
     for (const t of textes) assert.deepEqual(trouverMotsInterdits(t).map((x) => x.mot), [], t);
   });
 });
+
+describe('reprises des lectures Shopify et Futurlog du passage', () => {
+  it('Futurlog : le suivi des colis nommé, essais et cause dits ; aucune « conversation »', async () => {
+    const { phrasesReprises } = await import('./reprises-vue.ts');
+    const t = new Date('2026-12-15T13:00:00Z');
+    const [p] = phrasesReprises([{ source: 'futurlog', operation: 'lecture', objet: 'expeditions', essais: 2, code: 'reseau', premierEchecLe: t, dernierEssaiLe: t, prochainEssaiLe: null } as never], t);
+    assert.match(p!.phrase, /^Futurlog : le suivi des colis n’a pas pu être lu malgré 2 essais\.$/);
+    assert.match(p!.detail, /réseau coupé ou trop lent/);
+  });
+  it('lectureAvecReprise : réessaie une lecture, refus d’accès jamais réessayé', async () => {
+    const { lectureAvecReprise } = await import('../../store/reprises-api.ts');
+    let n = 0;
+    const r = await lectureAvecReprise(undefined, { source: 'futurlog', operation: 'lecture', objet: 'expeditions' }, async () => { n++; if (n === 1) throw new Error('fetch failed'); return 7; }, { attendre: async () => {} });
+    assert.deepEqual([r, n], [7, 2]);
+    class ErreurAuthFuturlog extends Error {}
+    let m = 0;
+    await assert.rejects(lectureAvecReprise(undefined, { source: 'futurlog', operation: 'lecture', objet: 'expeditions' }, async () => { m++; throw new ErreurAuthFuturlog('refus'); }, { attendre: async () => {} }));
+    assert.equal(m, 1);
+  });
+});

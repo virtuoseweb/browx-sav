@@ -603,6 +603,13 @@
       "when": 1800500000000,
       "tag": "0085_notifications_vues",
       "breakpoints": true
+    },
+    {
+      "idx": 86,
+      "version": "7",
+      "when": 1800600000000,
+      "tag": "0086_passages_etape",
+      "breakpoints": true
     }
   ]
 }

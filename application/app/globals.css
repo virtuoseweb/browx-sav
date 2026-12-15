@@ -906,3 +906,12 @@ td.td-court .rangee { flex-wrap: nowrap; }
   .champs-dynamiques .rt-ajout, .choix-produits .rt-ajout { min-height: var(--cible-tactile); }
 }
 .kc-deux > .choix-produits { grid-column: 1 / -1; }
+
+/* Écran de progression d'un passage forcé (PASSAGE-FORCE-1215) : une étape par ligne, glyphe et mot (jamais la couleur seule). */
+.liste-etapes { list-style: none; padding: 0; margin: 16px 0; display: grid; gap: 8px; }
+.liste-etapes .etape { display: flex; align-items: baseline; gap: 8px; }
+.liste-etapes .etape-marque { inline-size: 1.25em; text-align: center; font-weight: 600; }
+.liste-etapes .etape-faite .etape-marque { color: var(--success-deep); }
+.liste-etapes .etape-a_venir .etape-libelle { color: var(--ink-muted, inherit); opacity: .7; }
+.liste-etapes .etape-en_cours .etape-libelle { font-weight: 600; }
+.aj-actualiser { margin-block-start: 8px; }

@@ -46,7 +46,17 @@ describe('seul déclencheur de passage du dépôt', () => {
 
   it('sept appelants seulement, chacun avec son mode littéral : réglages (courant), envoi manuel de l\'équipe (manuels), relance d\'un fil (fil), validation d\'une réclamation (fil), campagnes (campagne, manuels), actions à confirmer et remboursement fait (manuels, H12 b lot F)', () => {
     const racine = new URL('../../', import.meta.url);
-    const appelants = sources().filter((f) => f !== MODULE && /\blancerPassage\(/.test(readFileSync(new URL(f, racine), 'utf8'))).sort();
+    const tous = sources().filter((f) => f !== MODULE && /\blancerPassage\(/.test(readFileSync(new URL(f, racine), 'utf8'))).sort();
+    // « Tout actualiser » (PASSAGE-FORCE-1215, Simon, 2026-12-15) : le passage dans le mode en vigueur, comme les Réglages, intention journalisée
+    // avant l'appel, issue notée après, une seule fois.
+    const ACTUALISER = 'application/app/(app)/actualisation/commandes-actualisation.ts';
+    assert.ok(tous.includes(ACTUALISER));
+    const act = readFileSync(new URL(ACTUALISER, racine), 'utf8');
+    assert.deepEqual([...act.matchAll(/lancerPassage\(([^)]*)\)/g)].map((m) => m[1]), ["jeton, 'courant'"]);
+    const oa = ["journaliserLancement(db, { auteur: adresse, role, mode: 'courant' })", "lancerPassage(jeton, 'courant')", 'noterIssueLancement(db, id, issue)'].map((x) => act.indexOf(x));
+    assert.ok(oa.every((i) => i > 0), String(oa));
+    assert.deepEqual([...oa].sort((a, b) => a - b), oa);
+    const appelants = tous.filter((f) => f !== ACTUALISER);
     assert.deepEqual(appelants, [
       'application/app/(app)/campagnes/commandes-campagne.ts',
       'application/app/(app)/dossiers/[id]/commandes-envoi-manuel.ts', 'application/app/(app)/dossiers/[id]/commandes-relance.ts',

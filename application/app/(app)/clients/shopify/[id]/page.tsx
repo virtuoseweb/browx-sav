@@ -30,7 +30,10 @@ import type { Activite } from '../../../../../lib/business.ts';
 import { achats, clienteDepuis, demandeEnCours, estPro, moisAnnee, phraseCommandes, phraseDemandes, phrasePanierMoyen, phraseSansRythme, rythmeAchat } from '../../../../../lib/fiche-cliente.ts';
 import { intentionsDesDossiers } from '../../../../../lib/intentions-dossiers.ts';
 import { lireActiviteClient, lireFicheClient } from '../../../../../lib/lecture-directe.ts';
-import type { ActiviteClient, FicheClientAffichee, Lecture } from '../../../../../lib/lecture-directe.ts';
+import { avecGarde, cleActivite, ficheGardee } from '../../../../../lib/lecture-gardee.ts';
+import type { FicheGardee } from '../../../../../lib/lecture-gardee.ts';
+import { after } from 'next/server';
+import type { ActiviteClient, ClientAffiche, Lecture } from '../../../../../lib/lecture-directe.ts';
 import type { CommandeLegere } from '../../../../../../connectors/shopify.ts';
 import { libellePalier, libelleRfm, statut } from '../../../../../lib/libelles.ts';
 import { roleCourant } from '../../../../../lib/role.ts';
@@ -70,7 +73,7 @@ function CelluleFuturlog({ ligne, depuis, maintenant }: { ligne: LigneEtatFuturl
   );
 }
 
-function CommandesTechniques({ f, futurlog, depuis, maintenant }: { f: FicheClientAffichee; futurlog: Map<string, LigneEtatFuturlog>; depuis: Date | null; maintenant: Date }) {
+function CommandesTechniques({ f, futurlog, depuis, maintenant }: { f: FicheGardee; futurlog: Map<string, LigneEtatFuturlog>; depuis: Date | null; maintenant: Date }) {
   if (f.commandes.length === 0) return null;
   return (
     <div className="tableau-cadre">
@@ -140,7 +143,7 @@ function Chronologie({ commandes, dossiers }: { commandes: CommandeLegere[]; dos
 }
 
 function DetailsTechniques({ f, activiteLue, a, dossiers, futurlog, depuis, maintenant }: {
-  f: FicheClientAffichee; activiteLue: Lecture<ActiviteClient | null>; a: Activite | null; dossiers: DossierResume[]; futurlog: Map<string, LigneEtatFuturlog>;
+  f: FicheGardee; activiteLue: Lecture<ActiviteClient | null>; a: Activite | null; dossiers: DossierResume[]; futurlog: Map<string, LigneEtatFuturlog>;
   depuis: Date | null; maintenant: Date;
 }) {
   const c = f.client;
@@ -186,7 +189,7 @@ const activiteDe = (lue: Lecture<ActiviteClient | null>, maintenant: Date): Acti
 
 // Nombre de commandes et montant de l'en-tête, sur la même base (lib/fiche-cliente.ts `phraseCommandes`) : les commandes lues, annulées
 // retirées des deux ; sans lecture, les compteurs du compte Shopify, dits comme tels.
-async function ResumeCommandes({ activiteP, compte }: { activiteP: LectureActivite; compte: FicheClientAffichee['client'] }) {
+async function ResumeCommandes({ activiteP, compte }: { activiteP: LectureActivite; compte: ClientAffiche }) {
   const lue = await activiteP;
   const v = lue.etat === 'ok' ? lue.valeur : null;
   const texte = v !== null
@@ -198,6 +201,17 @@ async function ResumeCommandes({ activiteP, compte }: { activiteP: LectureActivi
   const panier = phrasePanierMoyen({ source: v !== null ? 'lues' : 'compte', montant: centimes === null ? null : formaterCentimes(centimes, devise), partiel: v?.partiel ?? false });
   if (texte === null && panier === null) return null;
   return <><span data-commandes-base={v !== null ? 'lues' : 'compte'}>{texte}</span>{panier !== null && <span data-panier-moyen> {panier}</span>}</>;
+}
+
+// E-mail et téléphone : gardés avec la fiche (Simon, 2026-12-15), affichés sans attendre.
+function Contact({ f }: { f: FicheGardee }) {
+  if (f.emails.length === 0 && !f.telephone) return null;
+  return (
+    <p className="fc-contact secondaire marge-nulle" data-contact>
+      {f.emails.map((e, i) => <span key={e} data-adresse={i}>{e}</span>)}
+      {f.telephone && <span>{f.telephone}</span>}
+    </p>
+  );
 }
 
 async function Rythme({ activiteP, maintenant, role }: { activiteP: LectureActivite; maintenant: Date; role: Role }) {
@@ -227,14 +241,14 @@ async function Rythme({ activiteP, maintenant, role }: { activiteP: LectureActiv
 }
 
 // Ses commandes : rendues tout de suite (fiche lue), montants ajoutés quand l'activité arrive (fallback sans montants).
-async function CommandesLues({ activiteP, f, futurlog, maintenant, retours }: { activiteP: LectureActivite; f: FicheClientAffichee; futurlog: Map<string, LigneEtatFuturlog>; maintenant: Date; retours: ReadonlyMap<string, readonly RetourDeCommande[]> }) {
+async function CommandesLues({ activiteP, f, futurlog, maintenant, retours }: { activiteP: LectureActivite; f: FicheGardee; futurlog: Map<string, LigneEtatFuturlog>; maintenant: Date; retours: ReadonlyMap<string, readonly RetourDeCommande[]> }) {
   const lue = await activiteP;
   const v = lue.etat === 'ok' ? lue.valeur : null;
   const montants = new Map((v?.commandes ?? []).flatMap((x) => (x.total === null ? [] : [[x.numero, formaterMontant(x.total.montant, x.total.devise)] as const])));
   return <CommandesCliente commandes={f.commandes} montants={montants} futurlog={futurlog} maintenant={maintenant} retours={retours} />;
 }
 
-async function DetailsLus(p: { activiteP: LectureActivite; f: FicheClientAffichee; dossiers: DossierResume[]; futurlog: Map<string, LigneEtatFuturlog>; depuis: Date | null; maintenant: Date }) {
+async function DetailsLus(p: { activiteP: LectureActivite; f: FicheGardee; dossiers: DossierResume[]; futurlog: Map<string, LigneEtatFuturlog>; depuis: Date | null; maintenant: Date }) {
   const lue = await p.activiteP;
   return <DetailsTechniques f={p.f} activiteLue={lue} a={activiteDe(lue, p.maintenant)} dossiers={p.dossiers} futurlog={p.futurlog} depuis={p.depuis} maintenant={p.maintenant} />;
 }
@@ -274,8 +288,9 @@ async function DemandesEnBase({ id }: { id: string }) {
 
 async function Fiche({ id, role }: { id: string; role: Role }) {
   // Les deux lectures partent ensemble ; seule la fiche est attendue ici (borner ne rejette jamais : une promesse non attendue ne fuit pas).
-  const activiteP = lireActiviteClient(process.env, id);
-  const lecture = await lireFicheClient(process.env, id);
+  // Activité gardée aussi (même clé que la page d'une demande) : affichée sans attendre Shopify, relue après coup.
+  const activiteP = avecGarde({ db: base().db, differer: after }, cleActivite(id), () => lireActiviteClient(process.env, id));
+  const lecture = await ficheGardee({ db: base().db, differer: after }, id, () => lireFicheClient(process.env, id));
   if (lecture.etat !== 'ok') return <><TeteAttente id={id} role={role} /><SourceIndisponible source="Shopify" lecture={lecture} role={role} /><DemandesEnBase id={id} /></>;
   const f = lecture.valeur;
   if (f === null) return <><TeteAttente id={id} role={role} /><EtatVide action={<Link href="/clients">Voir les clientes</Link>}>Aucune cliente Shopify ne porte ce numéro.</EtatVide></>;
@@ -339,12 +354,7 @@ async function Fiche({ id, role }: { id: string; role: Role }) {
               <Suspense fallback={null}><ResumeCommandes activiteP={activiteP} compte={c} /></Suspense>
             </p>
             <RetoursEnCours n={enCoursRetour} />
-            {(f.emails.length > 0 || f.telephone) && (
-              <p className="fc-contact secondaire marge-nulle">
-                {f.emails.map((e, i) => <span key={e} data-adresse={i}>{e}</span>)}
-                {f.telephone && <span>{f.telephone}</span>}
-              </p>
-            )}
+            <Contact f={f} />
           </div>
         }
       />
