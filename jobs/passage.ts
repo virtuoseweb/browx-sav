@@ -702,8 +702,10 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
   // classifieur, ou sur un échec définitif : le fil est routé sans l'étape suite (sorties d'avant à l'identique, aucune lecture supposée). Panne
   // passagère : 'reporte' (relu au passage suivant). Erreur fatale : arrêt du passage, comme A et B.
   async function routerAvecSuite(entree: Entree, sortie: Sortie, f: FilAnalyse, routerFn: (e: Entree) => Sortie): Promise<{ entree: Entree; sortie: Sortie } | 'reporte'> {
-    if (sortie.motif !== 'suite_a_classer') return { entree, sortie };
-    const sansSuite = (): { entree: Entree; sortie: Sortie } => {
+    const derrierePiece = suiteDerrierePiece(sortie);
+    if (sortie.motif !== 'suite_a_classer' && !derrierePiece) return { entree, sortie };
+    // SUITE-PIECE-OMBRE-1215 : derrière une pièce, un échec ou une suite restée à classer rend la sortie d'avant (contexte intact), jamais sansSuite.
+    const sansSuite = derrierePiece ? (): { entree: Entree; sortie: Sortie } => ({ entree, sortie }) : (): { entree: Entree; sortie: Sortie } => {
       const { suite: _retire, ...contexte } = entree.contexte;
       const e2: Entree = { ...entree, contexte };
       return { entree: e2, sortie: routerFn(e2) };
@@ -735,7 +737,13 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
     if (lue.cause !== null) compter(`suite_autre_${lue.cause}`);
     const e2: Entree = { ...entree, lectureSuite };
     const s2 = routerFn(e2);
-    return s2.motif === 'suite_a_classer' ? sansSuite() : { entree: e2, sortie: s2 };
+    return s2.motif === 'suite_a_classer' || suiteDerrierePiece(s2) ? sansSuite() : { entree: e2, sortie: s2 };
+  }
+  // SUITE-PIECE-OMBRE-1215 (ombre seule, sous p.suiteAutreOmbre que main ne pose jamais) : une suite arrivée avec une pièce non demandée sortait en
+  // piece_jointe_inattendue (ou pieces_a_lire) avec le texte resté `suite_a_classer` : le classifieur de suite n'était jamais appelé (121 cas en
+  // 30 jours, ombre du 2026-12-15). Ici la suite est lue comme toute suite, puis le fil est routé de nouveau ; la garde de la pièce reste entière.
+  function suiteDerrierePiece(s: Sortie): boolean {
+    return p.suiteAutreOmbre === true && (s.motif === 'piece_jointe_inattendue' || s.motif === 'pieces_a_lire') && s.diagnostic.texteInattendu?.motif === 'suite_a_classer';
   }
   // Rejeu : version distincte (un passage ordinaire du même message ne la remplace pas), ni état du fil, ni échecs, ni R4 ni
   // R11 f, ni envois ni tickets lus en base (SANS_ETAT_STOCKE) ; Futurlog, Shopify et maintenant restent ceux d'aujourd'hui
@@ -1111,7 +1119,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
         sans = premierRoutage(entreeSans);
       }
       // Lot suites : type de la suite lu (une fois), porté par `base` jusqu'au routage final.
-      if (sans.motif === 'suite_a_classer') {
+      if (sans.motif === 'suite_a_classer' || suiteDerrierePiece(sans)) {
         const lu = await routerAvecSuite(entreeSans, sans, f, premierRoutage);
         if (lu === 'reporte') return { type: 'ignore', compte: 'suite_reportee' };
         ({ entree: entreeSans, sortie: sans } = lu);
@@ -1565,7 +1573,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
         }
       }
       // Lot suites : une suite non lue à la préparation (rare : la branche n'était pas atteinte sans A et B) est lue ici, une fois.
-      if (sortie.motif === 'suite_a_classer') {
+      if (sortie.motif === 'suite_a_classer' || suiteDerrierePiece(sortie)) {
         const lu = await routerAvecSuite(entree, sortie, x.f, router);
         if (lu === 'reporte') {
           issues.set(x.f.filId, 'suite_reportee');

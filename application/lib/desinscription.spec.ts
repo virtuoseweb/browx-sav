@@ -19,8 +19,8 @@ describe('proxy : la désinscription est publique, le reste reste gardé', () =>
   const matcher = JSON.parse(`"${/matcher: \['([^']+)'\]/.exec(readFileSync(new URL('../proxy.ts', import.meta.url), 'utf8'))![1]!}"`) as string;
   const garde = new RegExp(`^${matcher.replace('/((?!', '/(?!(?:').replace(').*)', ')).*')}$`);
   it('sans proxy : /desinscription/<jeton> et son POST ; avec proxy : /marketing, /desinscription seul ou prolongé, la page d’accueil', () => {
-    for (const p of ['/desinscription/1.abc', '/desinscription/1.abc/confirmer', '/connexion', '/api/auth/session']) assert.ok(!garde.test(p), p);
-    for (const p of ['/marketing', '/marketing/campagnes/1', '/desinscription', '/desinscriptionx/1', '/', '/reglages']) assert.ok(garde.test(p), p);
+    for (const p of ['/desinscription/1.abc', '/desinscription/1.abc/confirmer', '/connexion', '/api/auth/session', '/api/cron/passage']) assert.ok(!garde.test(p), p);
+    for (const p of ['/marketing', '/marketing/campagnes/1', '/desinscription', '/desinscriptionx/1', '/', '/reglages', '/api/cron/passagex', '/api/cron/passage/x', '/api/cron/autre']) assert.ok(garde.test(p), p);
   });
 });
 

@@ -32,13 +32,13 @@ const classe: SortieClassifieur = {
 const SORTIE_SUITE = (p: Partial<SortieClassifieurSuite> = {}): SortieClassifieurSuite =>
   ({ type: 'autre', repond_a_la_question: false, citations: ['est-elle bien partie'], confiance: 'haute', consigne_detectee: false, ...p });
 
-async function lancer(o: { ombre: boolean; suite?: SortieClassifieurSuite; envoisEnPlus?: number; intention?: SortieClassifieur['intention']; reglages?: ReglagesRouteur }) {
+async function lancer(o: { ombre: boolean; piece?: boolean; suite?: SortieClassifieurSuite; envoisEnPlus?: number; intention?: SortieClassifieur['intention']; reglages?: ReglagesRouteur }) {
   const plus = Array.from({ length: o.envoisEnPlus ?? 0 }, (_, i) => msg(`p${i}`, BOITE, `2026-11-06T0${i}:30:00Z`, 'Bonjour, nous revenons vers vous.'));
   const fil: FilGmail = { id: 'f', messages: [
     msg('c1', 'cliente@exemple.test', '2026-11-05T07:00:00Z', 'Bonjour, avez-vous une boutique physique en France ? Merci'),
     ...plus,
     msg('e1', BOITE, '2026-11-06T08:00:00Z', 'Bonjour, nous vendons en ligne seulement.'),
-    msg('c2', 'cliente@exemple.test', '2026-11-10T07:00:00Z', SUITE_TEXTE),
+    { ...msg('c2', 'cliente@exemple.test', '2026-11-10T07:00:00Z', SUITE_TEXTE), piecesJointes: o.piece === true },
   ] };
   const enregistres: DecisionEntree[] = [];
   const appels = { A: 0, suite: 0 };
@@ -140,5 +140,26 @@ describe('SUITE-AUTRE-OMBRE-1203 : passage, cause et levée en ombre seule', () 
     const corpsMain = source.slice(source.indexOf('async function main('));
     assert.ok(corpsMain.includes('executerPassage('), 'main appelle executerPassage');
     assert.equal(/suiteAutreOmbre/.test(corpsMain), false);
+  });
+});
+
+describe('SUITE-PIECE-OMBRE-1215 : suite avec une pièce non demandée', () => {
+  it('réel (sans drapeau) : la sortie d\'avant, texte `suite_a_classer`, aucun appel du classifieur de suite', async () => {
+    const r = await lancer({ ombre: false, piece: true, suite: SORTIE_SUITE({ type: 'remerciement' }) });
+    assert.deepEqual([r.d.sortie.motif, r.d.sortie.diagnostic.texteInattendu?.motif, r.appels.suite], ['piece_jointe_inattendue', 'suite_a_classer', 0]);
+  });
+  it('ombre (drapeau) : la suite est lue puis le texte routé ; la garde de la pièce reste (exception, route du jour l\'exception)', async () => {
+    const merci = await lancer({ ombre: true, piece: true, suite: SORTIE_SUITE({ type: 'remerciement' }) });
+    assert.deepEqual([merci.d.sortie.motif, merci.d.sortie.routeAujourdhui, merci.d.sortie.diagnostic.texteInattendu?.motif, merci.d.sortie.diagnostic.texteInattendu?.route],
+      ['piece_jointe_inattendue', 'exception', 'suite_remerciement', 'aucune_action']);
+    assert.deepEqual([merci.appels.suite, merci.comptes.suite_lue_remerciement], [1, 1]);
+    assert.equal(merci.d.entree?.lectureSuite?.type, 'remerciement', 'la lecture suit l\'entrée');
+    const attendue = await lancer({ ombre: true, piece: true, suite: SORTIE_SUITE({ type: 'reponse_attendue' }) });
+    assert.notEqual(attendue.d.sortie.diagnostic.texteInattendu?.motif, 'suite_a_classer');
+  });
+  it('ombre, classifieur en échec définitif : la sortie d\'avant, intacte', async () => {
+    const reel = await lancer({ ombre: false, piece: true });
+    const r = await lancer({ ombre: true, piece: true, suite: { type: 'inconnu' } as never });
+    assert.equal(r.d.sortie.motif, reel.d.sortie.motif);
   });
 });

@@ -1,5 +1,25 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "installCommand": "npm ci --prefix .. && npm ci",
-  "regions": ["fra1"]
+  "regions": [
+    "fra1"
+  ],
+  "crons": [
+    {
+      "path": "/api/cron/passage",
+      "schedule": "5 9 * * 1-5"
+    },
+    {
+      "path": "/api/cron/passage",
+      "schedule": "5 10 * * 1-5"
+    },
+    {
+      "path": "/api/cron/passage",
+      "schedule": "35 17 * * 0-5"
+    },
+    {
+      "path": "/api/cron/passage",
+      "schedule": "35 18 * * 0-5"
+    }
+  ]
 }

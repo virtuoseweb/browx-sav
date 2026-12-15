@@ -1,7 +1,7 @@
 // Déclencheur de passage avec un fetch simulé : aucun appel réseau (le fetch global est remplacé par un refus pendant chaque test).
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
-import { URL_DISPATCH, corpsDispatch, jetonDeclencheur, lancerPassage } from './declencheur.ts';
+import { URL_DISPATCH, autoriseCron, corpsDispatch, jetonDeclencheur, lancerPassage } from './declencheur.ts';
 
 const JETON = 'jeton-fictif-0123456789';
 interface Appel { url: string; init: RequestInit }
@@ -84,5 +84,21 @@ describe('lancer un passage (workflow_dispatch)', () => {
     assert.equal(await lancerPassage(JETON, 'fil', fetch), 'refus_fil_invalide', 'le mode fil sans fil');
     assert.equal(appels.length, 1, 'un seul appel : celui du fil valide');
     assert.equal(appelsGlobaux, 0);
+  });
+});
+
+describe('cron de Vercel (DECLENCHEUR-VERCEL-1215)', () => {
+  it('planifie n’est jamais forcé ; les autres modes le restent', () => {
+    assert.deepEqual(JSON.parse(corpsDispatch('planifie')), { ref: 'main', inputs: { mode: 'planifie', force: 'false' } });
+    assert.equal(JSON.parse(corpsDispatch('courant')).inputs.force, 'true');
+  });
+  it('le secret doit exister, faire 16 caractères au moins et être exact', () => {
+    const S = 'secret-de-cron-0123456789';
+    assert.equal(autoriseCron(`Bearer ${S}`, S), true);
+    assert.equal(autoriseCron(`Bearer ${S}x`, S), false);
+    assert.equal(autoriseCron(null, S), false);
+    assert.equal(autoriseCron('Bearer ', ''), false);
+    assert.equal(autoriseCron('Bearer undefined', undefined), false);
+    assert.equal(autoriseCron('Bearer court', 'court'), false);
   });
 });

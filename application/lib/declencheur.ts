@@ -28,6 +28,8 @@ type Demande = string | DemandeFil | DemandeCampagne;
 // Corps de passage.yml (entrées `mode`, `force` et, pour `fil`, `fil`, pour `campagne`, `campagne` ; .github/workflows/passage.yml) : force = lancé
 // tout de suite, hors filtre horaire.
 export function corpsDispatch(demande: Demande): string {
+  // `planifie` (cron de Vercel, DECLENCHEUR-VERCEL-1215) : jamais forcé, le passage garde son filtre horaire et ne repasse pas un créneau réussi.
+  if (demande === 'planifie') return JSON.stringify({ ref: 'main', inputs: { mode: 'planifie', force: 'false' } });
   if (typeof demande === 'string') return JSON.stringify({ ref: 'main', inputs: { mode: demande, force: 'true' } });
   if (demande.mode === 'campagne') return JSON.stringify({ ref: 'main', inputs: { mode: 'campagne', force: 'true', campagne: String(demande.campagne) } });
   return JSON.stringify({ ref: 'main', inputs: { mode: 'fil', force: 'true', fil: demande.fil } });
@@ -59,4 +61,10 @@ export async function lancerPassage(jeton: string, demande: Demande, f: typeof f
   await res.body?.cancel().catch(() => {});
   if (res.status === 204) return 'accepte';
   return res.status >= 500 ? 'ambigu' : `refus_HTTP_${res.status}`;
+}
+
+// Cron de Vercel (app/api/cron/passage/route.ts) : Vercel pose `Authorization: Bearer <CRON_SECRET>`. Secret absent ou court : toujours refusé.
+export function autoriseCron(entete: string | null, secret: string | undefined): boolean {
+  const s = secret?.trim() ?? '';
+  return s.length >= 16 && entete === `Bearer ${s}`;
 }
