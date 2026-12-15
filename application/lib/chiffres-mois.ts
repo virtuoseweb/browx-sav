@@ -87,17 +87,25 @@ const fmtPct = (t: number): string => `${(t * 100).toFixed(2).replace('.', ',')}
 
 export interface Anomalie { jour: string; motif: string; commande: CommandeTva; taux: number | null }
 
+// Union européenne (TVA due au taux du pays de livraison, guichet unique) ; hors UE, une commande sans TVA est normale (export).
+export const PAYS_UE = new Set(['AT', 'BE', 'BG', 'CY', 'CZ', 'DE', 'DK', 'EE', 'ES', 'FI', 'FR', 'GR', 'HR', 'HU', 'IE', 'IT', 'LT', 'LU', 'LV', 'MT', 'NL', 'PL', 'PT', 'RO', 'SE', 'SI', 'SK']);
+// Taux réels relevés : pas d'anomalie de taux pour un autre pays de l'UE (son taux local s'applique) ; en France, seuls 0, 2,1, 5,5, 10 et 20 %.
+const TAUX_FRANCE = [0, 0.021, 0.055, 0.1, 0.2];
+
 export function anomaliesDe(commandes: readonly CommandeTva[]): Anomalie[] {
   const sortie: Anomalie[] = [];
   for (const c of commandes) {
     const lt = lignesTaux(c);
+    const pays = paysDe(c);
     const taux = lt === null ? null : lt.lignes.length === 1 ? lt.lignes[0]!.taux : tauxImplicite(c);
-    const autre = lt === null ? undefined : lt.lignes.find((x) => groupeDeTaux(x.taux) === 'autre');
+    const autre = lt === null ? undefined : lt.reel
+      ? (pays === 'FR' ? lt.lignes.find((x) => !TAUX_FRANCE.some((k) => Math.abs(x.taux - k) < 0.0005)) : undefined)
+      : lt.lignes.find((x) => groupeDeTaux(x.taux) === 'autre');
     const ajout = (motif: string) => sortie.push({ jour: c.jour, motif, commande: c, taux });
     if (c.totalCentimes === null || c.taxeCentimes === null || lt === null) ajout('Montant illisible');
-    if (c.taxeCentimes === 0 && c.totalCentimes !== null && c.totalCentimes > 0) ajout('Taxe nulle sur une commande non nulle');
+    if (c.taxeCentimes === 0 && c.totalCentimes !== null && c.totalCentimes > 0 && (pays === null || PAYS_UE.has(pays))) ajout(pays === null ? 'Taxe nulle sur une commande non nulle' : `Taxe nulle sur une commande livrée dans l'UE (${pays})`);
     if (c.devise !== 'EUR') ajout(c.devise === null ? 'Devise absente' : `Devise autre que EUR (${c.devise})`);
-    if (autre !== undefined) ajout(`Taux hors 0 %, 5,5 %, 10 %, 20 % (${fmtPct(autre.taux)})`);
+    if (autre !== undefined) ajout(lt!.reel ? `Taux inattendu en France (${fmtPct(autre.taux)})` : `Taux hors 0 %, 5,5 %, 10 %, 20 % (${fmtPct(autre.taux)})`);
     if (c.totalCentimes !== null && c.rembourseCentimes !== null && c.rembourseCentimes > c.totalCentimes) ajout('Remboursé supérieur au total');
   }
   return sortie;
@@ -131,43 +139,44 @@ export function feuillesRapportTva(e: EntreeRapportTva): FeuilleXlsx[] {
   };
 
   const lt = e.commandes.map(lignesTaux);
-  const groupes = [...ETIQUETTES_TAUX, 'autre', 'illisible'] as const;
-  const idx = (t: number): number => { const g = groupeDeTaux(t); return g === 'autre' ? 4 : g === 'illisible' ? 5 : g; };
+  // Groupe d'un taux : le taux réel tel quel (21 %, 19 %…) s'il est relevé ; un taux implicite est ramené à 0, 5,5, 10 ou 20 %, sinon « Autre ».
+  const groupe = (t: number, reel: boolean): string => {
+    if (reel) return etiquetteTaux(t);
+    const g = groupeDeTaux(t);
+    return g === 'autre' ? 'Autre' : g === 'illisible' ? 'Illisible' : ETIQUETTES_TAUX[g]!;
+  };
+  const valeurGroupe = (g: string): number => (g === 'Autre' ? 1e6 : g === 'Illisible' ? 2e6 : Number(g.replace(' %', '').replace(',', '.')));
   interface Cumul { n: number; total: number; taxe: number; ht: number; multi: number }
   const vide = (): Cumul => ({ n: 0, total: 0, taxe: 0, ht: 0, multi: 0 });
-  const cumul = groupes.map(vide);
+  const cumul = new Map<string, Cumul>();
   const parPays = new Map<string, Cumul>();
+  const prendre = (m: Map<string, Cumul>, k: string): Cumul => { if (!m.has(k)) m.set(k, vide()); return m.get(k)!; };
   const ajouter = (x: Cumul, c: CommandeTva, ligne: LigneTaux, seule: boolean) => {
     x.n += 1; x.taxe += ligne.centimes;
     if (seule) { x.total += c.totalCentimes!; x.ht += c.taxesIncluses === false ? c.totalCentimes! : c.totalCentimes! - ligne.centimes; } else x.multi += 1; // plusieurs taux : le total n'est pas réparti
   };
   e.commandes.forEach((c, i) => {
     const l = lt[i]!;
-    if (l === null || c.totalCentimes === null) { cumul[5]!.n += 1; return; }
+    if (l === null || c.totalCentimes === null) { prendre(cumul, 'Illisible').n += 1; return; }
     const seule = l.lignes.length === 1;
     for (const ligne of l.lignes) {
-      ajouter(cumul[idx(ligne.taux)]!, c, ligne, seule);
-      const cle = `${paysDe(c) ?? 'non relevé'}\u0000${idx(ligne.taux)}`;
-      if (!parPays.has(cle)) parPays.set(cle, vide());
-      ajouter(parPays.get(cle)!, c, ligne, seule);
+      const g = groupe(ligne.taux, l.reel);
+      ajouter(prendre(cumul, g), c, ligne, seule);
+      ajouter(prendre(parPays, `${paysDe(c) ?? 'non relevé'}\u0000${g}`), c, ligne, seule);
     }
   });
-  const nomGroupe = (k: number): string => (k === 4 ? 'Autre' : k === 5 ? 'Illisible' : ETIQUETTES_TAUX[k]!);
-  const rangsTaux: CelluleXlsx[][] = groupes.flatMap((_, k) => {
-    const x = cumul[k]!;
-    if (k === 5 && x.n === 0) return [];
-    return [[nomGroupe(k), x.n, k === 5 ? null : eur(x.total), k === 5 ? null : eur(x.taxe), k === 5 ? null : eur(x.ht)]];
-  });
-  const multi = cumul.reduce((s, x) => s + x.multi, 0);
+  const rangsTaux: CelluleXlsx[][] = [...cumul.entries()].sort(([a], [b]) => valeurGroupe(a) - valeurGroupe(b)).map(([g, x]) =>
+    g === 'Illisible' ? [g, x.n, null, null, null] : [g, x.n, eur(x.total), eur(x.taxe), eur(x.ht)]);
+  const multi = [...cumul.values()].reduce((s, x) => s + x.multi, 0);
   const parTaux: FeuilleXlsx = {
     nom: 'Par taux', largeurs: [24, 12, 16, 16, 16],
     lignes: [['Taux', 'Commandes', 'Total TTC', 'TVA', 'HT'], ...rangsTaux, [],
       ['Taux réels lus dans le détail de la commande s\'ils sont connus, sinon taux implicite. Commandes du détail du mois seulement (voir le Résumé).'],
       ...(multi > 0 ? [[`${multi} ligne(s) de commandes à plusieurs taux : TVA comptée, total et HT non répartis.`]] : [])],
   };
-  const paysRangs: CelluleXlsx[][] = [...parPays.entries()].sort(([a], [b]) => (a < b ? -1 : 1)).map(([cle, x]) => {
-    const [pays, k] = cle.split('\u0000');
-    return [pays!, nomGroupe(Number(k)), x.n, eur(x.taxe), eur(x.total)];
+  const paysRangs: CelluleXlsx[][] = [...parPays.entries()].sort(([a], [b]) => { const [pa, ga] = a.split('\u0000'); const [pb, gb] = b.split('\u0000'); return pa!.localeCompare(pb!) || valeurGroupe(ga!) - valeurGroupe(gb!); }).map(([cle, x]) => {
+    const [pays, g] = cle.split('\u0000');
+    return [pays!, g!, x.n, eur(x.taxe), eur(x.total)];
   });
   const parPaysEtTaux: FeuilleXlsx = { nom: 'Par pays et taux', largeurs: [16, 14, 12, 16, 16], lignes: [['Pays', 'Taux', 'Commandes', 'TVA', 'Total TTC'], ...paysRangs] };
 

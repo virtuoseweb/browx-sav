@@ -50,6 +50,11 @@ describe('taux et anomalies', () => {
     assert.match(m(cmd({ rembourseCentimes: 13000 })), /Remboursé supérieur/);
     assert.match(m(cmd({ totalCentimes: null })), /illisible/);
     assert.equal(m(cmd()), '');
+    // taux réels : 21 % en Belgique est normal, 21 % en France ne l'est pas ; hors UE une taxe nulle est normale
+    assert.equal(m(cmd({ pays: 'BE', taxes: [{ taux: 21, centimes: 2083 }], taxeCentimes: 2083 })), '');
+    assert.match(m(cmd({ pays: 'FR', taxes: [{ taux: 21, centimes: 2083 }], taxeCentimes: 2083 })), /Taux inattendu en France/);
+    assert.equal(m(cmd({ pays: 'CH', taxeCentimes: 0, taxes: [{ taux: 0, centimes: 0 }] })), '');
+    assert.match(m(cmd({ pays: 'DE', taxeCentimes: 0 })), /livrée dans l'UE \(DE\)/);
   });
 });
 
@@ -62,7 +67,7 @@ describe('feuilles du rapport', () => {
     assert.deepEqual(s.map((x) => x.nom), ['Résumé', 'Par taux', 'Par pays et taux', 'Commandes', 'Anomalies']);
     assert.match(String(s[0]!.lignes[0]![0]), /Pays : pas encore relevé/);
     assert.equal(s[3]!.lignes[1]![1], 'non relevé');
-    assert.equal(s[1]!.lignes[4]![1], 1); // 20 %
+    assert.equal(s[1]!.lignes.find((r) => r[0] === '20 %')![1], 1);
     assert.doesNotMatch(JSON.stringify(s), /client|cle/i);
   });
   it('pays et taux réels (taxes jsonb) : plusieurs taux répartis par taux, ligne Pays retirée', () => {
