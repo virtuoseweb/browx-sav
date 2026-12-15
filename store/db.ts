@@ -45,8 +45,10 @@ export function normaliserUrl(url: string): string {
 
 // Une seule connexion : le passage est séquentiel et le verrou de session doit rester sur la même. Pas de recyclage
 // de la connexion (max_lifetime) pendant un passage, sinon le verrou partirait avec elle.
-export function ouvrir(url: string): Base {
-  const client = postgres(normaliserUrl(url), { max: 1, max_lifetime: null });
+// `connexions` : l'application (lecture seule de pages, jamais le verrou de session) en ouvre plusieurs pour que les blocs d'une page se lisent en
+// parallèle ; le passage et les jobs gardent une seule connexion (défaut).
+export function ouvrir(url: string, connexions = 1): Base {
+  const client = postgres(normaliserUrl(url), { max: connexions, max_lifetime: null });
   return { sql: client, db: drizzle({ client }), fermer: () => client.end({ timeout: 5 }) };
 }
 

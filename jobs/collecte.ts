@@ -27,6 +27,7 @@ export const FENETRE_MAX_JOURS = 30;
 export const MARGE_MS = 10 * 60_000;
 export const ESSAIS = 3;
 export const FILS_MAX_PAR_COLLECTE = 500;
+export const LECTURES_PARALLELES = 8; // Gmail : 250 unités par seconde et par utilisateur, threads.get en coûte 10
 
 export interface SourcesCollecte {
   lister(requete: string): Promise<{ id: string }[]>;
@@ -83,9 +84,16 @@ export async function collecter(db: Db, s: SourcesCollecte, maintenant: Date = n
   const lot: FilGmail[] = [];
   const lusCeTour: FilGmail[] = [];
   const reussis: string[] = [];
-  for (const f of liste) {
-    const panne: { code: string | null; definitif?: boolean } = { code: null };
-    const fil = await lireAvecReessais(s, f.id, ESSAIS, panne);
+  // Lectures Gmail par paquets de LECTURES_PARALLELES (mesure du 2026-12-15 : 500 fils lus un à un dépassaient les 10 minutes du job, annulé sans
+  // rien garder) ; les écritures restent dans l'ordre de la liste.
+  const lectures: { f: { id: string }; fil: FilGmail | null; panne: { code: string | null; definitif?: boolean } }[] = [];
+  for (let i = 0; i < liste.length; i += LECTURES_PARALLELES) {
+    lectures.push(...await Promise.all(liste.slice(i, i + LECTURES_PARALLELES).map(async (f) => {
+      const panne: { code: string | null; definitif?: boolean } = { code: null };
+      return { f, fil: await lireAvecReessais(s, f.id, ESSAIS, panne), panne };
+    })));
+  }
+  for (const { f, fil, panne } of lectures) {
     if (fil === null) {
       if (panne.definitif) {
         await noterAbandon(db, { source: 'gmail', operation: 'lecture', objet: f.id, code: panne.code }, maintenant);
