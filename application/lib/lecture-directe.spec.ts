@@ -216,7 +216,7 @@ describe('Gmail en direct (fetch global simulé)', () => {
     const r = await lireFils(ENV_GMAIL, ['f1', 'f2']);
     assert.ok(r.etat === 'ok', JSON.stringify(r));
     assert.deepEqual(r.valeur.fils.map((f) => [f.id, f.messages.map((m) => m.id)]), [['f1', ['m1']]]);
-    assert.deepEqual(r.valeur.manquants, [{ id: 'f2', code: 'NOT_FOUND' }]);
+    assert.deepEqual(r.valeur.manquants, [{ id: 'f2', code: 'notFound' }]); // 404 : code unique, fil abandonné sans réessai
   });
 
   it('tous les fils en erreur : indisponible, classé comme une lecture seule (portée retirée : refus)', async () => {

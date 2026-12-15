@@ -31,9 +31,9 @@ describe('migration 0072 : atelier de contenu du module Marketing', () => {
     assert.doesNotMatch(montee(SQL), /"(email|adresse|nom|prenom|first_name|destinataire|client_shopify|empreinte)"\s/);
   });
   it('usages de la montée = USAGES_IA, dont `marketing_contenu` en dernier ; le retour arrière remet la liste sans lui', () => {
-    assert.deepEqual(listeSql('appels_ia_usage'), [...USAGES_IA]);
-    assert.equal(USAGES_IA.at(-1), 'marketing_contenu');
-    assert.deepEqual(listeSql('appels_ia_usage', RETOUR), USAGES_IA.filter((u) => u !== 'marketing_contenu'));
+    assert.deepEqual(listeSql('appels_ia_usage'), USAGES_IA.filter((u) => u !== 'traduction')); // 0087 ajoute `traduction`
+    assert.equal(USAGES_IA.at(-2), 'marketing_contenu');
+    assert.deepEqual(listeSql('appels_ia_usage', RETOUR), USAGES_IA.filter((u) => u !== 'marketing_contenu' && u !== 'traduction'));
   });
   it('listes fermées de la migration = celles du schéma et du cœur', () => {
     assert.deepEqual(listeSql('marketing_contenus_type'), [...TYPES_CONTENU_MARKETING]);

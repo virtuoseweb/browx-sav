@@ -15,7 +15,7 @@ const liste = (valeurs: readonly string[]) => sql.raw(valeurs.map((v) => `'${v}'
 // connaissance : recherche web de la base de connaissance, hors passage (core/connaissance-recherche.ts, migration 0050), une ligne par requête avec
 // ses recherches facturées ; reponse_base : rédaction d'une réponse tirée de la base (core/connaissance-reponse.ts), une ligne par appel.
 // marketing_contenu : atelier de contenu du module Marketing (core/marketing-contenu.ts, migration 0072), une ligne par appel.
-export const USAGES_IA = ['tri_A', 'tri_B', 'sous_categorie', 'enquete', 'agent', 'juge', 'evaluation', 'autre', 'pieces', 'moteur', 'connaissance', 'reponse_base', 'redaction', 'juge_redaction', 'suite', 'recours', 'marketing_contenu'] as const;
+export const USAGES_IA = ['tri_A', 'tri_B', 'sous_categorie', 'enquete', 'agent', 'juge', 'evaluation', 'autre', 'pieces', 'moteur', 'connaissance', 'reponse_base', 'redaction', 'juge_redaction', 'suite', 'recours', 'marketing_contenu', 'traduction'] as const;
 export type UsageIA = (typeof USAGES_IA)[number];
 
 export const appelsIa = pgTable('appels_ia', {

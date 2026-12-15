@@ -12,6 +12,9 @@ import { remplir, variablesRestantes } from '../lib/variables-reponse.ts';
 import type { Valeurs } from '../lib/variables-reponse.ts';
 import { REPONDRE, libelleVariable } from '../lib/vocabulaire-repondre.ts';
 import { ChampsDynamiques } from './champs-dynamiques.tsx';
+import { traduireReponse } from '../app/(app)/dossiers/[id]/commandes-traduction.ts';
+import type { EtatTraduction } from '../app/(app)/dossiers/[id]/commandes-traduction.ts';
+import { TRADUCTION } from '../lib/vocabulaire-traduction.ts';
 
 // Champs posés par leur valeur dans la réponse à cette cliente (jamais e-mail, téléphone ni adresse : rien à recopier dans un message).
 const CHAMPS_REPONSE = ['prenom', 'nom', 'numero_commande', 'numero_suivi', 'lien_suivi'] as const;
@@ -21,6 +24,7 @@ export interface ChoixReponseClient { cle: string; groupe: 'browx' | 'equipe'; t
 export type EtatPropositionClient = 'ouverte' | 'coupee' | 'plafond';
 
 const PROPOSER_VIDE: EtatProposer = { statut: 'repos', texte: '', message: '', restantes: [], version: 0 };
+const TRADUIRE_VIDE: EtatTraduction = { statut: 'repos', texte: '', message: '', version: 0 };
 
 const zone = (): HTMLTextAreaElement | null => document.getElementById('reponse-texte') as HTMLTextAreaElement | null;
 const filCourant = (): string => (document.querySelector('form[data-envoi-manuel] [name="fil"]') as HTMLInputElement | HTMLSelectElement | null)?.value ?? '';
@@ -41,8 +45,10 @@ function poser(texte: string): void {
   z.focus();
 }
 
-export function ReponsesTypes({ dossierId, choix, valeurs, proposition }: {
+export function ReponsesTypes({ dossierId, choix, valeurs, proposition, langue = null, traduireAuto = false }: {
   dossierId: number; choix: ChoixReponseClient[]; valeurs: Valeurs; proposition: EtatPropositionClient;
+  langue?: string | null; // TRADUCTION-1215 : langue de la cliente (hors français), lue dans la traduction de son dernier message
+  traduireAuto?: boolean; // réglage « Répondre dans la langue de la cliente » : réponse type et proposition traduites dans le champ dès qu'elles sont posées
 }) {
   const id = useId();
   const [restantes, setRestantes] = useState<string[]>([]);
@@ -51,6 +57,26 @@ export function ReponsesTypes({ dossierId, choix, valeurs, proposition }: {
   const [enregistree, setEnregistree] = useState<string | null>(null);
   const [etatProp, lancerProposition, propEnCours] = useActionState(proposer, PROPOSER_VIDE);
   const jsonValeurs = JSON.stringify(valeurs);
+  // TRADUCTION-1215 : « Traduire en <langue> » pose la traduction dans le champ ; « Revenir au français » repose le texte d'avant.
+  const [etatTrad, lancerTraduction, tradEnCours] = useActionState(traduireReponse, TRADUIRE_VIDE);
+  const [francaisAvant, setFrancaisAvant] = useState<string | null>(null);
+  const traduireLeChamp = () => {
+    const z = zone();
+    if (z === null || langue === null) return;
+    const f = new FormData();
+    f.set('texte', z.value);
+    f.set('vers', langue);
+    setFrancaisAvant(z.value);
+    setDit(null);
+    startTransition(() => lancerTraduction(f));
+  };
+  const derniereTrad = useRef(0);
+  useEffect(() => {
+    if (etatTrad.version === derniereTrad.current) return;
+    derniereTrad.current = etatTrad.version;
+    if (etatTrad.statut === 'ok') poser(etatTrad.texte);
+    else setFrancaisAvant(null);
+  }, [etatTrad]);
 
   // Variables restantes : relues à chaque frappe ; le bouton Envoyer est coupé tant qu'il en reste (le serveur refuse aussi).
   const majRestantes = useCallback(() => {
@@ -79,6 +105,7 @@ export function ReponsesTypes({ dossierId, choix, valeurs, proposition }: {
     poser(remplir(c.texte, valeurs).texte);
     marquerBase(null);
     setDit(REPONDRE.insere);
+    if (traduireAuto) traduireLeChamp();
   };
 
   const demander = () => {
@@ -94,7 +121,7 @@ export function ReponsesTypes({ dossierId, choix, valeurs, proposition }: {
   useEffect(() => {
     if (etatProp.version === derniere.current) return;
     derniere.current = etatProp.version;
-    if (etatProp.statut === 'ok') { poser(etatProp.texte); marquerBase(etatProp.base?.ligneId ?? null); }
+    if (etatProp.statut === 'ok') { poser(etatProp.texte); marquerBase(etatProp.base?.ligneId ?? null); if (traduireAuto) traduireLeChamp(); }
   }, [etatProp]);
 
   const raisonProposition = proposition === 'coupee' ? REPONDRE.coupee : proposition === 'plafond' ? REPONDRE.plafond : null;
@@ -124,11 +151,20 @@ export function ReponsesTypes({ dossierId, choix, valeurs, proposition }: {
           aria-describedby={raisonProposition === null ? undefined : `${id}-raison`} data-proposer>
           {propEnCours ? REPONDRE.proposerEnCours : REPONDRE.proposer}
         </button>
+        {langue !== null && (francaisAvant !== null && etatTrad.statut === 'ok' && !tradEnCours
+          ? <button type="button" className="bouton bouton-secondaire" onClick={() => { poser(francaisAvant); setFrancaisAvant(null); }} data-revenir-francais>{TRADUCTION.revenirFrancais}</button>
+          : <button type="button" className="bouton bouton-secondaire" onClick={traduireLeChamp} disabled={tradEnCours} data-traduire-reponse={langue}>
+            {tradEnCours ? TRADUCTION.traduireEnCours : TRADUCTION.traduireReponse(langue)}
+          </button>)}
         <button type="button" className="bouton bouton-secondaire" onClick={() => { setEnregistree(null); setOuvert((o) => !o); }} aria-expanded={ouvert} data-enregistrer-type>
           {REPONDRE.enregistrer}
         </button>
       </div>
       <p id={`${id}-aide`} className="caption secondaire marge-nulle">{REPONDRE.aideInserer}</p>
+      {langue !== null && <p className="caption secondaire marge-nulle" data-aide-traduction>{TRADUCTION.aideReponse(langue)}</p>}
+      {etatTrad.statut !== 'repos' && etatTrad.message !== '' && (
+        <p className={`marge-nulle${etatTrad.statut === 'refus' ? ' dm-raison' : ''}`} role="status" data-traduction={etatTrad.statut}>{etatTrad.message}</p>
+      )}
       <ChampsDynamiques cible="#reponse-texte" mode="valeur" titre="Insérer dans votre réponse"
         champs={CHAMPS_REPONSE.map((n) => ({ nom: n, libelle: enMajuscule(libelleVariable(n)), valeur: valeurs[n] ?? null }))} />
       {raisonProposition !== null && <p id={`${id}-raison`} className="dm-raison marge-nulle" data-raison-proposition>{raisonProposition}</p>}

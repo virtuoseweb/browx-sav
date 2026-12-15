@@ -14,9 +14,9 @@ import { and, desc, eq, gte, inArray, isNull, not, sql } from 'drizzle-orm';
 import { reglagesEnvoiManuel } from '../../store/db.ts';
 import { lectureRetenue } from '../../store/categories.ts';
 import { decisions, ecartes, envois, passages } from '../../store/schema.ts';
-import { compterAbandonsRecents, lireReprisesOuvertes } from '../../store/reprises-api.ts';
+import { filsAbandonnes, lireFilsAbandonnesRecents, lireReprisesOuvertes } from '../../store/reprises-api.ts';
 import { prochainPassage } from '../../core/route/calendrier.ts';
-import { phraseAbandons, phrasePassageEnEchec, phrasesReprises } from '../lib/reprises-vue.ts';
+import { phraseAbandons, phrasePassageEnEchec, phrasesReprises, REPRISES } from '../lib/reprises-vue.ts';
 import {
   SANS_FILTRE, categorieEnBase, conditionsFile, decisionDeLExecuteur, exceptionNonTraitee, reglages,
 } from '../../store/tableau.ts';
@@ -443,20 +443,54 @@ async function LienGestesAujourdhui() {
 
 // --- Ce qui n'a pas pu être fait (REPRISES-API-1215) : prestataire en panne malgré les réessais, nombre d'essais et prochain essai ; dernier passage
 // planifié en échec. Rien quand tout va bien ; lecture en échec : rien non plus (la barre d'état dit déjà une base illisible).
+// Conversations Gmail en échec ou supprimées : nommées avec leur demande (« Elodie G. · Ouvrir la demande »), pour que l'équipe sache de qui il s'agit.
+interface FilNomme { fil: string; dossier: number | null; nom: string }
+async function filsNommes(fils: readonly string[]): Promise<FilNomme[]> {
+  if (fils.length === 0) return [];
+  const { db } = base();
+  const l = await db.select({ fil: decisions.filId, id: decisions.id, dossier: decisions.dossierId }).from(decisions)
+    .where(inArray(decisions.filId, [...fils])).orderBy(desc(decisions.id));
+  const derniere = new Map<string, { id: number; dossier: number | null }>();
+  for (const x of l) if (!derniere.has(x.fil)) derniere.set(x.fil, { id: x.id, dossier: x.dossier });
+  const clientes = await clientesDesDecisions([...derniere.values()].map((d) => d.id)).catch(() => new Map());
+  const noms = await nomsDesClientes(clientes).catch(() => null);
+  return fils.map((fil) => {
+    const d = derniere.get(fil);
+    return { fil, dossier: d?.dossier ?? null, nom: d === undefined ? REPRISES.clienteInconnue : nomAffiche(noms, clientes.get(d.id)?.empreinte ?? null) };
+  });
+}
+function ListeFilsNommes({ fils, attr }: { fils: FilNomme[]; attr: string }) {
+  if (fils.length === 0) return null;
+  return (
+    <ul className="liste-simple aj-reprises-fils" data-reprise-fils={attr}>
+      {fils.map((f) => (
+        <li key={f.fil}>
+          {f.nom}{f.dossier !== null && <> · <Link href={`/dossiers/${f.dossier}`}>{REPRISES.ouvrirDemande}</Link></>}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 async function BlocReprises() {
   const { db } = base();
   const maintenant = new Date();
-  const [ouvertes, abandons, dernier] = await Promise.all([
+  const [toutesOuvertes, abandonnes, dernier] = await Promise.all([
     lireReprisesOuvertes(db).catch(() => []),
-    compterAbandonsRecents(db, new Date(maintenant.getTime() - 86_400_000)).catch(() => []),
+    lireFilsAbandonnesRecents(db, new Date(maintenant.getTime() - 86_400_000)).catch(() => []),
     db.select({ debut: passages.debut, statut: passages.statut, erreur: passages.erreur }).from(passages).where(eq(passages.planifie, true))
       .orderBy(desc(passages.debut)).limit(1).catch(() => []),
   ]);
+  // Un fil déjà reconnu supprimé n'est plus « en panne » : il n'est dit qu'une fois, avec les conversations supprimées.
+  const supprimes = await filsAbandonnes(db, toutesOuvertes.filter((r) => r.source === 'gmail').map((r) => r.objet));
+  const ouvertes = toutesOuvertes.filter((r) => !(r.source === 'gmail' && supprimes.has(r.objet)));
   const reprises = phrasesReprises(ouvertes, maintenant);
   const p = dernier[0]?.statut === 'echec' ? dernier[0] : null;
   const passage = phrasePassageEnEchec(p, prochainPassage(maintenant, new Date(0)), maintenant);
-  const abandon = phraseAbandons(abandons);
+  const abandon = phraseAbandons(abandonnes.length);
   if (reprises.length === 0 && passage === null && abandon === null) return null;
+  const filsEnEchec = ouvertes.filter((r) => r.source === 'gmail' && r.objet !== 'acces' && r.objet !== 'liste').map((r) => r.objet);
+  const [nommesEchec, nommesSupprimes] = await Promise.all([filsNommes(filsEnEchec).catch(() => []), filsNommes(abandonnes).catch(() => [])]);
   return (
     <section className="section aj-reprises" aria-labelledby="titre-reprises" data-aujourdhui="reprises">
       <h2 id="titre-reprises" className="display-sm">Ce qui n’a pas pu être fait</h2>
@@ -465,9 +499,15 @@ async function BlocReprises() {
         {reprises.map((r) => (
           <li key={r.source} className="message-etat etat-attention" data-reprise={r.source}>
             <strong>{r.phrase}</strong> <span className="caption">{r.detail}</span>
+            {r.source === 'gmail' && <ListeFilsNommes fils={nommesEchec} attr="echec" />}
           </li>
         ))}
-        {abandon !== null && <li className="caption" data-reprise="abandons">{abandon}</li>}
+        {abandon !== null && (
+          <li className="caption" data-reprise="abandons">
+            {abandon}
+            <ListeFilsNommes fils={nommesSupprimes} attr="supprimes" />
+          </li>
+        )}
       </ul>
     </section>
   );

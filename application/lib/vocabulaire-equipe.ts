@@ -1054,6 +1054,9 @@ export const DEMANDE = {
   pieceJointe: 'Pièce jointe',
   // Gmail indisponible : un message de la cliente lu par le service, sans heure de réception (la base ne la garde pas).
   texteNonLu: 'Un message de la cliente. Son texte s’affichera quand Gmail répondra.',
+  // Conversation supprimée dans Gmail (404) : le texte n'existe plus, rien à réessayer.
+  conversationSupprimee: 'Cette conversation a été supprimée dans Gmail : son texte n’existe plus. Ce que le service a fait reste ci-dessous. Si la demande est close, cliquez « C’est réglé ».',
+  texteSupprime: 'Un message de la cliente, supprimé depuis dans Gmail.',
   autreExpediteur: 'Autre expéditeur',
   conversationVide: 'Aucun message pour l’instant.',
   conversationsNonLues: (n: number) => `${n} autre${n > 1 ? 's' : ''} conversation${n > 1 ? 's' : ''} non affichée${n > 1 ? 's' : ''}.`,

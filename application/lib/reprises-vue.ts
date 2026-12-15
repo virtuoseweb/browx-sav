@@ -48,8 +48,10 @@ export function phrasePassageEnEchec(p: { debut: Date; erreur: string | null } |
   return `La tournée de ${quand(p.debut, maintenant).replace('aujourd’hui vers ', '')} a échoué${cause ? ` (${cause})` : ''} : les messages non lus et les réponses non envoyées seront repris à la tournée suivante, ${quand(prochain, maintenant)}.`;
 }
 
-// Fils abandonnés depuis un jour (supprimés dans Gmail) : dits une fois, aucun nouvel essai.
-export function phraseAbandons(abandons: readonly { source: string; n: number }[]): string | null {
-  const n = abandons.filter((a) => a.source === 'gmail').reduce((t, a) => t + a.n, 0);
-  return n === 0 ? null : `${n} conversation${n > 1 ? 's' : ''} supprimée${n > 1 ? 's' : ''} dans Gmail depuis hier : plus de nouvel essai, rien à faire.`;
+// Fils abandonnés depuis un jour (supprimés dans Gmail) : dits une fois avec leur explication, aucun nouvel essai, nommés avec leur demande.
+export function phraseAbandons(n: number): string | null {
+  return n === 0 ? null
+    : `${n} conversation${n > 1 ? 's ont' : ' a'} été supprimée${n > 1 ? 's' : ''} dans Gmail : ${n > 1 ? 'leur' : 'son'} texte n’existe plus, le service ne ${n > 1 ? 'les' : 'la'} relit plus. Rien ne se perd côté service : ouvrez la demande pour la régler si besoin.`;
 }
+
+export const REPRISES = { ouvrirDemande: 'Ouvrir la demande', clienteInconnue: 'Conversation sans demande' } as const;

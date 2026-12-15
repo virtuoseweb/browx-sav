@@ -29,7 +29,7 @@ import type { ComparaisonVentes, EvolutionProduit, ProduitVendu, Ventes } from '
 import { and, asc, eq, gte, inArray } from 'drizzle-orm';
 import type { Db } from '../../store/db.ts';
 import { garderFils, lireFilsGardes } from '../../store/fils-gardes.ts';
-import { noterEchec, noterReussite, prochaineCollecte } from '../../store/reprises-api.ts';
+import { filsAbandonnes, noterAbandon, noterEchec, noterReussite, prochainPassage } from '../../store/reprises-api.ts';
 import type { FilGarde } from '../../store/fils-gardes.ts';
 import { etatsFuturlog, observationsColis } from '../../store/schema.ts';
 import type { ExpeditionGardee } from '../../store/schema.ts';
@@ -240,7 +240,9 @@ export async function lireFils(env: Env, filIds: string[], o: Options & { garde?
   const g = o.garde;
   const gardes = g === undefined ? new Map<string, FilGarde>() : await lireFilsGardes(g.db, lus).catch(() => new Map<string, FilGarde>());
   const maintenant = Date.now();
-  const aLire = o.forcer === true ? lus : lus.filter((id) => !gardes.has(id));
+  // Fil supprimé dans Gmail (reprise abandonnée, 404) : jamais redemandé ; dit « supprimée dans Gmail » (ConversationLue), sans nouvel essai.
+  const supprimes = g === undefined ? new Set<string>() : await filsAbandonnes(g.db, lus.filter((id) => !gardes.has(id)));
+  const aLire = (o.forcer === true ? lus : lus.filter((id) => !gardes.has(id))).filter((id) => !supprimes.has(id));
   const perimes = o.forcer === true ? [] : lus.filter((id) => { const x = gardes.get(id); return x !== undefined && maintenant - x.luLe.getTime() > FRAICHEUR_FIL_MS; });
   const acces = accesGmail(env);
   if (g !== undefined && perimes.length > 0 && acces !== null) {
@@ -251,7 +253,11 @@ export async function lireFils(env: Env, filIds: string[], o: Options & { garde?
     (g.differer ?? ((t) => { void t().catch(() => {}); }))(relire);
   }
   const deBase = lus.flatMap((id) => { const x = gardes.get(id); return x === undefined ? [] : [filAffiche(x.fil)]; });
-  if (aLire.length === 0) return { etat: 'ok', valeur: { fils: deBase, manquants: [], nonLus: filIds.length - lus.length } };
+  const manquantsSupprimes = [...supprimes].map((id) => ({ id, code: 'notFound' as string | null }));
+  if (aLire.length === 0) {
+    if (deBase.length === 0 && supprimes.size > 0) return { etat: 'indisponible', raison: 'erreur', code: 'notFound', statut: 404 };
+    return { etat: 'ok', valeur: { fils: deBase, manquants: manquantsSupprimes, nonLus: filIds.length - lus.length } };
+  }
   if (acces === null) return deBase.length > 0 ? { etat: 'ok', valeur: { fils: deBase, manquants: aLire.map((id) => ({ id, code: null })), nonLus: filIds.length - lus.length } } : nonConfigure;
   const lecture = await borner(() => avecJetonGmail(acces, o, async (token) => {
     const resultats = await Promise.allSettled(aLire.map((id) => getThread(token, id)));
@@ -263,18 +269,22 @@ export async function lireFils(env: Env, filIds: string[], o: Options & { garde?
     return {
       fils: lus.flatMap((id) => { const f = parId.get(id); return f === undefined ? [] : [f]; }),
       // Code court sûr du connecteur seulement, jamais le message de l'erreur.
-      manquants: echecs.map(({ id, erreur }) => ({ id, code: erreur instanceof ErreurGmail ? erreur.code : null })),
+      manquants: echecs.map(({ id, erreur }) => ({ id, code: erreur instanceof ErreurGmail ? (erreur.statut === 404 ? 'notFound' : erreur.code) : null })),
       nonLus: filIds.length - lus.length,
     };
   }), o.delaiMs ?? DELAI_LECTURE_MS);
   // Reprises (REPRISES-API-1215) : un fil que Gmail n'a pas rendu est noté, avec son prochain essai (la collecte suivante le relit) ; un fil lu ferme
   // sa reprise. Après la réponse (`differer`) : la page n'attend pas cette écriture.
   if (g !== undefined) {
-    const prochainEssai = prochaineCollecte(new Date());
-    const enEchec = lecture.etat === 'ok' ? lecture.valeur.manquants : aLire.map((id) => ({ id, code: lecture.etat === 'indisponible' ? lecture.code : null }));
+    const prochainEssai = prochainPassage(new Date());
+    const enEchec = lecture.etat === 'ok' ? lecture.valeur.manquants : aLire.map((id) => ({ id, code: lecture.etat !== 'indisponible' ? null : lecture.statut === 404 ? 'notFound' : lecture.code }));
     const lusOk = lecture.etat === 'ok' ? lecture.valeur.fils.map((f) => f.id).filter((id) => aLire.includes(id)) : [];
     (g.differer ?? ((t) => { void t().catch(() => {}); }))(async () => {
-      for (const m of enEchec) await noterEchec(g.db, { source: 'gmail', operation: 'lecture', objet: m.id, code: m.code, prochainEssai });
+      // Supprimé dans Gmail (404) : abandon, jamais réessayé ; toute autre panne : réessai à la collecte suivante.
+      for (const m of enEchec) {
+        if (m.code === 'notFound') await noterAbandon(g.db, { source: 'gmail', operation: 'lecture', objet: m.id, code: m.code });
+        else await noterEchec(g.db, { source: 'gmail', operation: 'lecture', objet: m.id, code: m.code, prochainEssai });
+      }
       await noterReussite(g.db, 'gmail', 'lecture', lusOk);
     });
   }

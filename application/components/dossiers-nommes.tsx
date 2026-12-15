@@ -12,9 +12,8 @@ import type { Famille } from '../lib/affichage.tsx';
 import { dateAffichee, etatEnMots, nomCourt, sujetAffiche, titreDate, traitementDemande } from '../lib/demandes.ts';
 import type { LigneDemande, TraitementLu } from '../lib/demandes-base.ts';
 import { sujetAffine } from '../lib/vocabulaire-categories.ts';
-import { lireNomsClients } from '../lib/lecture-directe.ts';
 import { nomAffiche } from '../lib/nom-affiche.ts';
-import { avecIdentites, regrouper } from '../lib/noms-clients.ts';
+import { nomsDesCitations, regrouper } from '../lib/noms-clients.ts';
 import type { NomsClients } from '../lib/noms-clients.ts';
 import { DEMANDES } from '../lib/vocabulaire-equipe.ts';
 import { LignesSimulees } from './demandes-simulees.tsx';
@@ -82,13 +81,13 @@ function Lignes({ lignes, noms, maintenant, legende = DEMANDES.legende, traiteme
   );
 }
 
-// Noms des clientes d'une liste de demandes (une lecture Shopify pour la page, puis l'identité gardée et le message) ; `panne` : Shopify n'a pas
-// répondu, la phrase de la lecture indisponible (§4) dit pourquoi les noms manquent. Partagé avec l'affichage par cliente (demandes-par-cliente.tsx).
+// Noms des clientes d'une liste de demandes : les noms gardés en base d'abord (lib/noms-clients.ts nomsDesCitations : les manquants et les anciens
+// relus après la réponse), une lecture Shopify attendue seulement si aucun n'est gardé ; `panne` : cette lecture n'a pas répondu, la phrase de la
+// lecture indisponible (§4) dit pourquoi les noms manquent. Partagé avec l'affichage par cliente (demandes-par-cliente.tsx).
 export async function lireNomsDesDemandes(lignes: readonly Pick<LigneDemande, 'id' | 'client' | 'commande'>[], cites: Map<number, string[]>) {
   const citations = regrouper(lignes.map((l) => ({ empreinte: l.client, numeros: [...(l.commande === null ? [] : [l.commande]), ...(cites.get(l.id) ?? [])] })));
-  const lecture = citations.length === 0 ? null : await lireNomsClients(process.env, citations).catch(() => null);
-  const noms: NomsClients = citations.length === 0 ? {} : lecture?.etat === 'ok' ? await avecIdentites(lecture.valeur, citations.map((c) => c.empreinte)) : null;
-  const panne = citations.length > 0 && lecture?.etat !== 'ok' ? (lecture ?? { etat: 'indisponible' as const, raison: 'erreur' as const, code: null }) : null;
+  const noms: NomsClients = citations.length === 0 ? {} : await nomsDesCitations(citations).catch(() => null);
+  const panne = citations.length > 0 && noms === null ? { etat: 'indisponible' as const, raison: 'erreur' as const, code: null } : null;
   return { noms, panne };
 }
 

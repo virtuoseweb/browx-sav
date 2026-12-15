@@ -99,7 +99,7 @@ export async function CompteurConnaissance() {
 export const compteurs = cache(async (): Promise<Compteurs> => {
   try {
     const { db } = base();
-    const [[e], [a]] = [await requeteComptesExceptions(db, new Date(Date.now() - 7 * 86_400_000)), await requeteComptesAlertes(db)];
+    const [[e], [a]] = await Promise.all([requeteComptesExceptions(db, new Date(Date.now() - 7 * 86_400_000)), requeteComptesAlertes(db)]);
     return { urgentes: e?.urgentes ?? 0, alertes: a?.nonAcquittees ?? 0 };
   } catch {
     return null;

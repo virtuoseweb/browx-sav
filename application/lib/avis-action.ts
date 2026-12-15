@@ -8,6 +8,7 @@ import { RefusAvis, cleDeCible, ecrireAvis, lireCartes } from '../../store/revue
 import { ATTENDUS } from '../../store/schema-simulations.ts';
 import { dossier as vueDossier, lecteurSql } from '../../store/vue-client.ts';
 import { lireId } from './filtres.ts';
+import { oublierCartesAVerifier } from './simule-base.ts';
 
 const champ = (f: FormData, nom: string): string => {
   const v = f.get(nom);
@@ -34,6 +35,7 @@ export async function traiterAvis(db: Db, auteur: string, f: FormData): Promise<
   try {
     // Lot S2 : « Ce que vous auriez fait à la place » (`texte`) écrit la consigne de la personne, avec l'avis, dans la même transaction (store/revue-simulations.ts).
     const issue = await ecrireAvis(db, { auteur, cible, verdict: champ(f, 'verdict'), attendu: attendu || null, note: champ(f, 'note'), texte: champ(f, 'texte') });
+    oublierCartesAVerifier(); // l'échantillon gardé par la page de la demande se relit : la carte n'y reste pas marquée
     return { url: retour(`avis=${issue}&avis_carte=${carte}`, `avis-${carte}`), dossierId, ecrit: true };
   } catch (e) {
     if (!(e instanceof RefusAvis)) throw e;

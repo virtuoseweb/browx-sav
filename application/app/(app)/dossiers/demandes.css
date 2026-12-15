@@ -329,3 +329,7 @@
   .dm-case { min-height: var(--cible-tactile); align-items: center; }
   .dm-case input { width: 20px; height: 20px; margin: 0; }
 }
+/* TRADUCTION-1215 : message traduit, original replié dessous ; bouton « Traduire » sous un message pas encore traduit. */
+.dm-original { margin-top: var(--e-2); }
+.dm-original summary { cursor: pointer; min-height: var(--cible-tactile); display: flex; align-items: center; }
+[data-traduire] { margin-top: var(--e-2); }

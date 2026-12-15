@@ -75,8 +75,8 @@ async function nomsEnDirect(citations: Citation[]): Promise<NomsClients> {
 }
 
 // Noms gardés en base (LECTURES-GARDEES-1215, décisions de Simon du 2026-12-15 : les listes s'affichent sans attendre Shopify ni Gmail) : une ligne
-// par cliente (`noms:cliente:<empreinte>`). Toutes gardées : rendues tout de suite, relues après la réponse si l'une a plus de 10 minutes ;
-// une manquante : lecture directe de toute la liste, puis gardée. Lecture directe en échec : les noms gardés, sinon null comme avant.
+// par cliente (`noms:cliente:<empreinte>`). Les gardées sont rendues tout de suite ; les manquantes et celles de plus de 10 minutes sont relues après
+// la réponse. Aucune gardée : lecture directe, puis gardée ; en échec, null comme avant.
 const cleNomCliente = (empreinte: string): string => `noms:cliente:${empreinte}`;
 async function garderNoms(r: NomsClients): Promise<void> {
   if (r === null) return;
@@ -91,9 +91,15 @@ async function noms(citations: Citation[]): Promise<NomsClients> {
     const g = gardes.get(cleNomCliente(c.empreinte));
     return g === undefined ? [] : [[c.empreinte, g.valeur]];
   }));
-  if (gardes.size === citations.length) {
-    if ([...gardes.values()].some((g) => Date.now() - g.luLe.getTime() > FRAICHEUR_LECTURE_MS)) {
-      const relire = async (): Promise<void> => { await garderNoms(await nomsEnDirect(citations)); };
+  // Au moins un nom gardé : la liste s'affiche tout de suite avec eux ; les noms manquants (cliente pas encore lue, ou sans fiche Shopify) et les
+  // trop anciens sont relus après la réponse, pour la page suivante. Aucun gardé : lecture directe, attendue (première ouverture).
+  if (gardes.size > 0) {
+    const aRelire = citations.filter((c) => {
+      const g = gardes.get(cleNomCliente(c.empreinte));
+      return g === undefined || Date.now() - g.luLe.getTime() > FRAICHEUR_LECTURE_MS;
+    });
+    if (aRelire.length > 0) {
+      const relire = async (): Promise<void> => { await garderNoms(await nomsEnDirect(aRelire)); };
       // `after` de Next (chargé à la demande : le fichier reste testable par node --test) ; hors Next, la relecture part sans être attendue.
       await import('next/server').then(({ after }) => after(relire), () => { void relire().catch(() => {}); });
     }
@@ -104,6 +110,8 @@ async function noms(citations: Citation[]): Promise<NomsClients> {
   await garderNoms(r);
   return r;
 }
+
+export const nomsDesCitations = (citations: Citation[]): Promise<NomsClients> => noms(citations);
 
 export const nomsDesDossiers = (dossiers: DossierResume[]): Promise<NomsClients> =>
   noms(regrouper(dossiers.map((d) => ({ empreinte: d.client, numeros: d.commandes }))));

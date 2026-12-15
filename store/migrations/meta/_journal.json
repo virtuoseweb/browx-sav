@@ -610,6 +610,13 @@
       "when": 1800600000000,
       "tag": "0086_passages_etape",
       "breakpoints": true
+    },
+    {
+      "idx": 87,
+      "version": "7",
+      "when": 1800700000000,
+      "tag": "0087_traductions",
+      "breakpoints": true
     }
   ]
 }

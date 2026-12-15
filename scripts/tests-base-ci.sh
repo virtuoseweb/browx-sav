@@ -62,7 +62,8 @@ set -u
 # PIECE-JOINTE-OMBRE-PERSISTANCE (2026-12-03) : jobs/ombre-humain.test.ts 143 (+4 : ligne du rejeu complet par le vrai routeur, câblage), scripts/rapport-rejeu-fil.test.ts 10 (+1, section photo), store/simulations-texte.test.ts 12 (+2, contraintes et chemin réel sur la base) ; MIN_TOTAL 2411 + 7 = 2418.
 # SUITE-AUTRE-OMBRE-1203 (2026-12-03) : +7 (cause d'une suite `autre`, levée en ombre seule, règle marquée de la ligne d'ombre).
 # CRM-FICHE-EMPREINTE-RELIEE (2026-12-03) : fichier neuf store/empreintes-reliees-base.test.ts 3 (adresses reliées par le client Shopify, nom seul, deux clients) ; MIN_TOTAL 2425 + 3 = 2428.
-MIN_TOTAL=2442
+# TRADUCTION-1215 (2026-12-15) : fichier neuf store/traductions.test.ts 3 (traduction à la collecte avec son coût, chiffre changé jamais gardé, purge à 30 jours) ; MIN_TOTAL 2442 + 3 = 2445.
+MIN_TOTAL=2445
 # Plancher de tests passés PAR FICHIER, un pour chaque fichier trouvé (mesure du 2026-11-16, Postgres.app 18) ; un fichier sans plancher fait échouer le script.
 # Ajouter un fichier sur base = ajouter sa ligne ici (le message d'échec donne le nombre mesuré) et remonter MIN_TOTAL.
 plancher_de() {
@@ -207,6 +208,7 @@ plancher_de() {
     store/propositions.test.ts) echo 12 ;;
     store/rebonds.test.ts) echo 5 ;;
     store/tickets-portail.test.ts) echo 6 ;;
+    store/traductions.test.ts) echo 3 ;;
     store/reglages.test.ts) echo 57 ;;
     store/relance-fil.test.ts) echo 7 ;;
     store/remboursements.test.ts) echo 29 ;;

@@ -1,33 +1,40 @@
 // Collecte des fils Gmail en base (FILS-GARDES-1215, demande de Simon du 2026-12-15 : « chaque passage alimente directement la base, pour que
 // l'utilisateur n'ait plus de temps de chargement, avec des réessais automatiques si Gmail bloque »). LECTURE SEULE de Gmail : aucune décision, aucun
-// appel d'IA, aucun envoi, aucune étiquette. Lancée souvent (.github/workflows/collecte.yml, toutes les 20 minutes en journée) : l'application lit ensuite
+// appel d'IA hors la traduction des messages reçus dans une autre langue (TRADUCTION-1215), aucun envoi, aucune étiquette. Lancée à la fin de chaque passage planifié ou « Tout actualiser maintenant » (job `collecte` de .github/workflows/passage.yml ; plus de collecte toutes les 20 minutes, décision de Brow.X du 2026-12-15) : l'application lit ensuite
 // les messages en base (application/lib/lecture-directe.ts lireFils).
 //
 // Fenêtre : les fils modifiés depuis la dernière collecte réussie (curseur `collecte:fils`), moins une marge, au plus FENETRE_MAX_JOURS jours.
 // Réessais : chaque fil est relu jusqu'à ESSAIS fois avec une attente croissante (quota, réseau) ; le connecteur attend déjà le Retry-After de
 // Google. Un fil encore en échec laisse le curseur en place : la collecte suivante le relit (réessai automatique, sans perte).
 // Codes de sortie : 0 fait (ou rien à faire), 1 configuration manquante, 2 échec partiel (curseur non avancé), 3 échec total.
+import Anthropic from '@anthropic-ai/sdk';
 import { accessToken, getThread, listThreads } from '../connectors/gmail.ts';
 import type { FilGmail } from '../connectors/gmail.ts';
 import { ouvrir } from '../store/db.ts';
 import type { Db } from '../store/db.ts';
 import { garderFils } from '../store/fils-gardes.ts';
 import { purgerLecturesAnciennes } from '../store/lectures-gardees.ts';
-import { lireReprisesOuvertes, noterAbandon, noterEchec, noterReussite, prochaineCollecte } from '../store/reprises-api.ts';
+import { lireReprisesOuvertes, noterAbandon, noterEchec, noterReussite, prochainPassage } from '../store/reprises-api.ts';
 import { ErreurGmail } from '../connectors/gmail.ts';
 import { curseurs } from '../store/schema.ts';
 import { eq, sql } from 'drizzle-orm';
+import type { ClientEnquete } from '../core/enquete.ts';
+import { traduireMessages } from './traduction-messages.ts';
+import { purgerTraductions } from '../store/traductions.ts';
 
 export const CLE_CURSEUR_COLLECTE = 'collecte:fils';
 export const FENETRE_MAX_JOURS = 30;
 export const MARGE_MS = 10 * 60_000;
 export const ESSAIS = 3;
 export const FILS_MAX_PAR_COLLECTE = 500;
+export const LECTURES_PARALLELES = 8; // Gmail : 250 unités par seconde et par utilisateur, threads.get en coûte 10
 
 export interface SourcesCollecte {
   lister(requete: string): Promise<{ id: string }[]>;
   lire(id: string): Promise<FilGmail>;
   attendre(ms: number): Promise<void>;
+  // Traduction à l'avance des messages reçus dans une autre langue (TRADUCTION-1215) : absente (pas de clé Claude), rien n'est traduit.
+  traducteur?: ClientEnquete | null;
 }
 
 // Relit un fil jusqu'à `essais` fois (attente 2 s, 8 s, …) ; rend null après le dernier échec. `panne.code` : code court du dernier échec.
@@ -46,11 +53,11 @@ export async function lireAvecReessais(s: SourcesCollecte, id: string, essais = 
 }
 
 export async function collecter(db: Db, s: SourcesCollecte, maintenant: Date = new Date()):
-  Promise<{ lus: number; gardes: number; echecs: number; curseurAvance: boolean }> {
+  Promise<{ lus: number; gardes: number; echecs: number; curseurAvance: boolean; traduits: number }> {
   const [c] = await db.select({ valeur: curseurs.valeur }).from(curseurs).where(eq(curseurs.cle, CLE_CURSEUR_COLLECTE));
   const plancher = maintenant.getTime() - FENETRE_MAX_JOURS * 86_400_000;
   const depuis = Math.max(plancher, (c ? Date.parse(c.valeur) : plancher) - MARGE_MS);
-  const prochain = prochaineCollecte(maintenant);
+  const prochain = prochainPassage(maintenant);
   // La liste elle-même : réessayée comme un fil ; en échec, notée (« Aujourd'hui » le dit) et la collecte s'arrête (le curseur reste).
   const panneListe = { code: null as string | null };
   let listes: { id: string }[] | null = null;
@@ -75,10 +82,18 @@ export async function collecter(db: Db, s: SourcesCollecte, maintenant: Date = n
   let echecs = 0;
   let echecsFenetre = 0; // seul un premier échec retient le curseur : un fil déjà en reprise porte son propre réessai (jamais un curseur figé)
   const lot: FilGmail[] = [];
+  const lusCeTour: FilGmail[] = [];
   const reussis: string[] = [];
-  for (const f of liste) {
-    const panne: { code: string | null; definitif?: boolean } = { code: null };
-    const fil = await lireAvecReessais(s, f.id, ESSAIS, panne);
+  // Lectures Gmail par paquets de LECTURES_PARALLELES (mesure du 2026-12-15 : 500 fils lus un à un dépassaient les 10 minutes du job, annulé sans
+  // rien garder) ; les écritures restent dans l'ordre de la liste.
+  const lectures: { f: { id: string }; fil: FilGmail | null; panne: { code: string | null; definitif?: boolean } }[] = [];
+  for (let i = 0; i < liste.length; i += LECTURES_PARALLELES) {
+    lectures.push(...await Promise.all(liste.slice(i, i + LECTURES_PARALLELES).map(async (f) => {
+      const panne: { code: string | null; definitif?: boolean } = { code: null };
+      return { f, fil: await lireAvecReessais(s, f.id, ESSAIS, panne), panne };
+    })));
+  }
+  for (const { f, fil, panne } of lectures) {
     if (fil === null) {
       if (panne.definitif) {
         await noterAbandon(db, { source: 'gmail', operation: 'lecture', objet: f.id, code: panne.code }, maintenant);
@@ -90,6 +105,7 @@ export async function collecter(db: Db, s: SourcesCollecte, maintenant: Date = n
       continue;
     }
     lot.push(fil);
+    lusCeTour.push(fil);
     reussis.push(f.id);
     if (lot.length >= 20) gardes += await garderFils(db, lot.splice(0), maintenant);
   }
@@ -102,7 +118,16 @@ export async function collecter(db: Db, s: SourcesCollecte, maintenant: Date = n
       .onConflictDoUpdate({ target: curseurs.cle, set: { valeur: maintenant.toISOString(), majLe: sql`now()` } });
   }
   await purgerLecturesAnciennes(db, maintenant).catch(() => 0);
-  return { lus: liste.length, gardes, echecs, curseurAvance };
+  await purgerTraductions(db, maintenant).catch(() => 0);
+  // Après la garde des fils : une traduction en échec n'empêche ni la garde ni le curseur.
+  const traduction = s.traducteur ? await traduireMessages(db, s.traducteur, lusCeTour, maintenant).catch(() => ({ traduits: 0, echecs: 0 })) : { traduits: 0, echecs: 0 };
+  return { lus: liste.length, gardes, echecs, curseurAvance, traduits: traduction.traduits };
+}
+
+// Clé Claude du service : absente ou provisoire, la collecte ne traduit rien (elle garde les fils quand même).
+function clientClaude(cle: string | undefined): ClientEnquete | null {
+  const c = cle?.trim() ?? '';
+  return c === '' || c.startsWith('REMPLACER_') ? null : new Anthropic({ apiKey: c, maxRetries: 1 }) as unknown as ClientEnquete;
 }
 
 async function principal(): Promise<number> {
@@ -118,7 +143,7 @@ async function principal(): Promise<number> {
     try {
       jeton = await accessToken(env.GOOGLE_REFRESH_TOKEN!, env.GOOGLE_CLIENT_ID!, env.GOOGLE_CLIENT_SECRET!);
     } catch (e) {
-      await noterEchec(base.db, { source: 'gmail', operation: 'lecture', objet: 'acces', code: e instanceof ErreurGmail ? e.code : 'reseau', prochainEssai: prochaineCollecte(new Date()) });
+      await noterEchec(base.db, { source: 'gmail', operation: 'lecture', objet: 'acces', code: e instanceof ErreurGmail ? e.code : 'reseau', prochainEssai: prochainPassage(new Date()) });
       throw e;
     }
     await noterReussite(base.db, 'gmail', 'lecture', ['acces']);
@@ -126,8 +151,9 @@ async function principal(): Promise<number> {
       lister: (q) => listThreads(jeton, q),
       lire: (id) => getThread(jeton, id),
       attendre: (ms) => new Promise((ok) => setTimeout(ok, ms)),
+      traducteur: clientClaude(env.ANTHROPIC_API_KEY),
     });
-    console.log(`collecte : ${r.lus} fils lus, ${r.gardes} gardés, ${r.echecs} en échec${r.curseurAvance ? '' : ' (curseur gardé, reprise à la prochaine collecte)'}`);
+    console.log(`collecte : ${r.lus} fils lus, ${r.gardes} gardés, ${r.echecs} en échec, ${r.traduits} traduits${r.curseurAvance ? '' : ' (curseur gardé, reprise à la prochaine collecte)'}`);
     return r.lus > 0 && r.gardes === 0 ? 3 : r.curseurAvance ? 0 : 2;
   } catch (e) {
     console.error(`collecte : échec (${e instanceof Error ? e.name : 'inconnu'})`);
