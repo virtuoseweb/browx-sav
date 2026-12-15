@@ -10,6 +10,7 @@ import { STOCKS } from '../../../lib/vocabulaire-logistique.ts';
 import { DerniereLecture, TableauStocks } from '../../../components/logistique-vues.tsx';
 import { stocksGardes, variantesGardees } from '../../../../store/logistique.ts';
 import { lireCatalogue } from '../../../../store/ventes.ts';
+import { OngletsStocks } from './onglets.tsx';
 import './logistique.css';
 
 export const dynamic = 'force-dynamic';
@@ -48,6 +49,7 @@ export default async function PageStocks({ searchParams }: { searchParams: Promi
   return (
     <>
       <EnTete titre={STOCKS.titre} phrase={STOCKS.intro} />
+      <OngletsStocks actif="stock" />
       <div className="lg-resume">
         <DerniereLecture luLe={releve.luLe} maintenant={maintenant} />
         <p className="secondaire marge-nulle" data-total-stocks={releve.lignes.length} data-ruptures={ruptures}>{STOCKS.nombre(releve.lignes.length)}, {STOCKS.ruptures(ruptures)}.</p>

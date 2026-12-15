@@ -617,6 +617,13 @@
       "when": 1800700000000,
       "tag": "0087_traductions",
       "breakpoints": true
+    },
+    {
+      "idx": 90,
+      "version": "7",
+      "when": 1800950000000,
+      "tag": "0090_ventes_pays_taxes",
+      "breakpoints": true
     }
   ]
 }
