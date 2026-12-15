@@ -126,7 +126,6 @@ export async function ecrireJour(db: Db, jour: string, c: JourCalcule, maintenan
       const ids = (await tx.insert(ventesCommandes).values(paquet.map((x) => ({
         jour, creeLe: new Date(x.creeeLe), cleCommande: x.commandeCle, cleAcheteuse: x.clientCle, totalCentimes: x.totalCentimes, remisesCentimes: x.remisesCentimes,
         portCentimes: x.portCentimes, taxeCentimes: x.taxeCentimes, rembourseCentimes: x.rembourseCentimes, devise: x.devise, taxesIncluses: x.taxesIncluses,
-        pays: x.pays ?? null, taxes: x.taxes ?? null,
       }))).returning({ id: ventesCommandes.id })).map((r) => r.id).sort((a, b) => a - b);
       if (ids.length !== paquet.length) throw new Error('ventes_commandes : identifiants rendus incomplets');
       const lignes = paquet.flatMap((x, k) => x.lignes.map((l) => ({

@@ -211,7 +211,7 @@ describe('commandesDuJour', () => {
     for (const a of [...m.appels, ...j.appels, ...c.appels]) {
       assert.match(a.query, /^query \w+/);
       // Deux motifs permis, dans CommandesDuJour seulement (§D.10) : `customer { id }` (haché, jamais écrit) et la ligne qui porte `name` (numéro, haché).
-      const reste = a.query.replace('customer { id }', '').replace('shippingAddress { countryCodeV2 }', '').replace('id name createdAt cancelledAt taxesIncluded', '');
+      const reste = a.query.replace('customer { id }', '').replace('id name createdAt cancelledAt taxesIncluded', '');
       assert.doesNotMatch(reste, /mutation|email|customer|shippingAddress|billingAddress|phone|\bname\b|\bnote\b/i, a.query);
     }
   });
@@ -306,11 +306,6 @@ describe('commandesDuJour (§D.4) : champs de Mes chiffres et décodage', () => 
     assert.deepEqual([c.nom, c.clientId, c.taxesIncluses, c.remises, c.port, c.taxe], [null, null, null, null, null, null]);
     assert.deepEqual([c.lignes[0]!.varianteId, c.lignes[0]!.total], [null, null]);
     for (const nom of ['#12', '#1234567890', ' #15400', 42, null]) assert.equal(decoderCommandeDuJour(commande(1, { name: nom })).commande.nom, null, String(nom));
-    // 0090 : pays (deux lettres seulement) et lignes de taxe
-    const t = decoderCommandeDuJour(commande(1, { shippingAddress: { countryCodeV2: 'BE' }, taxLines: [{ ratePercentage: 21, priceSet: { shopMoney: { amount: '3.47' } } }, { ratePercentage: 'x' }] })).commande;
-    assert.equal(t.pays, 'BE');
-    assert.deepEqual(t.taxes, [{ taux: 21, montant: '3.47' }]);
-    assert.equal(decoderCommandeDuJour(commande(1, { shippingAddress: { countryCodeV2: 'bel' } })).commande.pays, undefined);
     assert.equal(decoderCommandeDuJour(commande(1, { customer: null })).commande.clientId, null);
     assert.equal(decoderCommandeDuJour(commande(1, { customer: { id: 'gid://shopify/Customer/12' } })).commande.clientId, 'gid://shopify/Customer/12');
     assert.equal(decoderCommandeDuJour(commande(1, {}, [ligne('Gel', 1, 7, 1, null)])).commande.lignes[0]!.varianteId, null, 'variante supprimée');

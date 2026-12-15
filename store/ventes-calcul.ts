@@ -31,7 +31,6 @@ export interface CommandeAgregable {
   taxesIncluses: boolean | null;
   nom: string | null; // numéro « #15400 », haché, jamais écrit
   clientId: string | null; // gid client, haché, jamais écrit ; null : achat sans compte
-  pays?: string | null; taxes?: { taux: number; montant: string | null }[] | null; // 0090 : pays de livraison (deux lettres) et lignes de taxe
   lignes: LigneAgregable[];
 }
 export interface LigneCalculee { ligne: number; produitCle: string; varianteId: number | null; quantite: number; caCentimes: number | null; coutCentimes: number | null }
@@ -39,7 +38,6 @@ export interface CommandeCalculee {
   creeeLe: string; commandeCle: string | null; clientCle: string | null;
   totalCentimes: number | null; remisesCentimes: number | null; portCentimes: number | null; taxeCentimes: number | null; rembourseCentimes: number | null;
   devise: string | null; taxesIncluses: boolean | null; lignes: LigneCalculee[];
-  pays?: string | null; taxes?: { taux: number; centimes: number | null }[] | null; // 0090
 }
 export interface ProduitJour { cle: string; produitId: number | null; titre: string; quantite: number; caCentimes: number | null; coutCentimes: number | null }
 export interface JourCalcule {
@@ -193,7 +191,6 @@ export function agregerJour(commandes: readonly CommandeAgregable[], hacheur?: H
       clientCle: hacheur && typeof c.clientId === 'string' ? hacheur.client(c.clientId) : null,
       totalCentimes: c.total === null ? null : positif(c.total.montant), remisesCentimes: positif(c.remises), portCentimes: positif(c.port), taxeCentimes: positif(c.taxe),
       rembourseCentimes: c.rembourse === null ? null : positif(c.rembourse), devise: deviseCommande, taxesIncluses: typeof c.taxesIncluses === 'boolean' ? c.taxesIncluses : null, lignes,
-      pays: c.pays ?? null, taxes: c.taxes == null ? null : c.taxes.map((t) => ({ taux: t.taux, centimes: t.montant === null ? null : positif(t.montant) })),
     });
   }
   return {

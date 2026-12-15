@@ -1495,8 +1495,6 @@ const REQUETE_COMMANDES_DU_JOUR = `query CommandesDuJour($recherche: String!, $a
       totalDiscountsSet { shopMoney { amount } }
       totalShippingPriceSet { shopMoney { amount } }
       totalTaxSet { shopMoney { amount } }
-      shippingAddress { countryCodeV2 }
-      taxLines { ratePercentage priceSet { shopMoney { amount } } }
       lineItems(first: ${LIGNES_PAR_COMMANDE_JOUR}) { nodes { ${CHAMPS_LIGNE_JOUR} } pageInfo { hasNextPage } }
     }
     pageInfo { hasNextPage endCursor }
@@ -1519,8 +1517,6 @@ export interface CommandeDuJour {
   taxesIncluses: boolean | null;
   nom: string | null; // '#15400' seulement si /^#\d{3,9}$/, sinon null (jamais lancer) ; haché, jamais écrit
   clientId: string | null; // gid brut /^gid:\/\/shopify\/Customer\/[1-9]\d{0,19}$/ ; null : sans compte ; JAMAIS écrit en base
-  pays?: string | null; // shippingAddress.countryCodeV2 seul (deux lettres) ; jamais une adresse
-  taxes?: { taux: number; montant: string | null }[] | null; // taxLines : ratePercentage et priceSet ; null si illisible
   lignes: LigneDuJour[];
 }
 
@@ -1546,18 +1542,6 @@ const varianteId = (brut: unknown): number | null => {
 const NOM_COMMANDE = /^#\d{3,9}$/;
 const GID_CLIENT = /^gid:\/\/shopify\/Customer\/[1-9]\d{0,19}$/;
 
-// Pays de livraison : seul le code à deux lettres est lu (jamais une adresse) ; absent ou autre forme : null.
-const paysCommande = (adresse: unknown): string | null => {
-  const c = champ(adresse, 'countryCodeV2');
-  return typeof c === 'string' && /^[A-Z]{2}$/.test(c) ? c : null;
-};
-// Lignes de taxe (Order.taxLines : ratePercentage, priceSet) ; tableau illisible : null, ligne illisible : ignorée.
-const lignesTaxe = (brut: unknown): { taux: number; montant: string | null }[] | null => {
-  if (!Array.isArray(brut)) return null;
-  return brut.flatMap((t) => (typeof champ(t, 'ratePercentage') === 'number' && Number.isFinite(champ(t, 'ratePercentage') as number)
-    ? [{ taux: champ(t, 'ratePercentage') as number, montant: montantDecimal(champ(t, 'priceSet')) }] : []));
-};
-
 function decoderLigneDuJour(l: unknown): LigneDuJour {
   if (!estObjet(l) || typeof l.title !== 'string' || typeof l.currentQuantity !== 'number' || !Number.isSafeInteger(l.currentQuantity) || l.currentQuantity < 0) throw forme();
   if (typeof l.quantity !== 'number' || !Number.isSafeInteger(l.quantity) || l.quantity < l.currentQuantity) throw forme();
@@ -1577,9 +1561,6 @@ export function decoderCommandeDuJour(brut: unknown): { id: string; commande: Co
       taxesIncluses: typeof brut.taxesIncluded === 'boolean' ? brut.taxesIncluded : null,
       nom: typeof brut.name === 'string' && NOM_COMMANDE.test(brut.name) ? brut.name : null,
       clientId: typeof champ(brut.customer, 'id') === 'string' && GID_CLIENT.test(champ(brut.customer, 'id') as string) ? (champ(brut.customer, 'id') as string) : null,
-      // 0090 : clés posées seulement si lues (une commande sans adresse ni taxes garde sa forme d'avant)
-      ...(paysCommande(brut.shippingAddress) === null ? {} : { pays: paysCommande(brut.shippingAddress) }),
-      ...(lignesTaxe(brut.taxLines) === null ? {} : { taxes: lignesTaxe(brut.taxLines) }),
       lignes: noeuds(brut.lineItems).map(decoderLigneDuJour),
     },
     lignesSuite: infoPage(brut.lineItems).suite,
