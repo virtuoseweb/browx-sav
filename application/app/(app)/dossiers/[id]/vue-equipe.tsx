@@ -527,7 +527,7 @@ export function VueEquipe({ x, enquete = null, demander = null, autres = null, s
   x: DonneesDemande; enquete?: ReactNode; demander?: ReactNode; autres?: ReactNode; service?: ReactNode; validation?: ReactNode; remboursement?: ReactNode; marketing?: ReactNode;
 }) {
   const { d, groupe, sujet, chronologie, maintenant } = x;
-  const libelleSujet = sujetAffine(sujetAffiche(sujet), x.sousCategorie);
+  const libelleSujet = sujetAffine(sujetAffiche(sujet), x.sousCategorie, groupe === 'aVous');
   const bref = enBref(sujet);
   // Raison du passage de main : la décision ouverte la plus récente.
   const ouverte = [...x.aTraiter].reverse().find((a) => a.marque === null);

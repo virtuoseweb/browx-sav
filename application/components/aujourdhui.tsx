@@ -155,7 +155,7 @@ async function lignesDe(demandes: Demande[]): Promise<LigneDemande[]> {
     const raison = raisonExacte(l.motif, { a: l.a, b: l.b, langue: l.langue ?? retenue.langue, filDejaLu: dejaLu });
     return [{
       depuis: d.depuis, recuLe: d.recuLe, recuSource: d.recuSource, decision: l.id, source, dossier: d.dossier, fil: l.fil, nombre: d.nombre,
-      sujet: sujetAffine(cle === null ? SUJET_AUTRE : sujetAffiche(cle), sousLues.get(d.dossier)),
+      sujet: sujetAffine(cle === null ? SUJET_AUTRE : sujetAffiche(cle), sousLues.get(d.dossier), true),
       // La raison générique (« Demande à lire ») n'apprend rien de plus que la ligne elle-même : tue.
       // Sans exception en attente (prise, envoi incertain), le motif de la dernière décision n'est pas une raison d'attendre.
       raison: d.nombre === 0 || raison === null || raison === PHRASES.motifALire ? null : raison,

@@ -52,7 +52,11 @@ export function libelleSousCategorie(s: SousCategorieLue | null | undefined): st
 
 // Sujet affiché : le sujet du dossier, sauf quand il dit « Autre », « Question avant achat » ou « Demande » (aucun sujet connu : les mots qui cachent le
 // plus) et que le détail existe. Un sujet précis (suivi de colis, facture…) n'est jamais remplacé.
-export function sujetAffine(sujet: string, s: SousCategorieLue | null | undefined): string {
+// `aVous` : la demande attend l'équipe. « Répondu dans Gmail avant ma lecture » y serait faux (la cliente a réécrit après la réponse de l'équipe,
+// sinon la demande serait traitée) : le mot dit alors ce qui attend (Simon, 2026-12-15).
+export const CLIENTE_A_REECRIT = 'La cliente a réécrit après votre réponse';
+export function sujetAffine(sujet: string, s: SousCategorieLue | null | undefined, aVous = false): string {
+  if (aVous && s?.sousCategorie === 'repondu_dans_gmail' && (sujet === AUTRE || sujet === DEMANDE.sujetInconnu)) return CLIENTE_A_REECRIT;
   if (sujet !== AUTRE && sujet !== SUJET_QUESTION_AVANT_ACHAT && sujet !== DEMANDE.sujetInconnu) return sujet;
   // « Répondu dans Gmail » est un état, jamais une catégorie : il ne passe pas devant un sujet que le dossier sait (ici « Question avant achat », lu
   // d'une décision antérieure ou du formulaire) ni devant « Demande » (le mot neutre d'un dossier sans sujet, qui ne disait pas « Répondu dans Gmail » avant
