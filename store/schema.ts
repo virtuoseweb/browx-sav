@@ -148,6 +148,7 @@ export const decisions = pgTable('decisions', {
   langue: text('langue'),
   intentionA: text('intention_a'),
   intentionB: text('intention_b'),
+  contexteCas: text('contexte_cas'), // APPRENTISSAGE-FIN-1215 (0088) : contexte du cas en codes, core/consignes-equipe.ts contexteDeCas
   tokensEntree: integer('tokens_entree'),
   tokensSortie: integer('tokens_sortie'),
   dossierId: integer('dossier_id').references(() => dossiers.id), // null : décision d'un rejeu, ou d'avant les dossiers

@@ -74,8 +74,8 @@ import { budgetMoteurNeuf, choisirModele, deciderMoteur, moteurActif } from '../
 import { CATALOGUE } from '../core/route/catalogue.ts';
 import type { BudgetMoteur, ChoisirModele, ChoixMoteur, ParametresDecision } from '../core/moteur.ts';
 import { DECISIONS_RECOURS, choisirRecours, deciderRecours } from '../core/recours.ts';
-import { appliquerConsigne, cleDeCas } from '../core/consignes-equipe.ts';
-import type { ConsigneActive } from '../core/consignes-equipe.ts';
+import { appliquerConsigne, cleFine, contexteDeCas, jugementsProches } from '../core/consignes-equipe.ts';
+import type { ConsigneActive, ExempleGarde } from '../core/consignes-equipe.ts';
 import { pieceLueAccusable } from '../core/exclusions-dures.ts';
 import { traiterSignalement } from '../core/signalement.ts';
 import type { BudgetRecours, ChoisirRecours, SortieRecours } from '../core/recours.ts';
@@ -521,7 +521,9 @@ export interface ParametresPassage {
   suiteAutreOmbre?: true;
   // Corrections de l'équipe (CONSIGNES-OMBRE-1215, core/consignes-equipe.ts), EN OMBRE : posées par l'ombre seule (jobs/ombre-humain.ts), JAMAIS par main
   // (test de source). Appliquées en dernier, avant les signalements, sur la clé de codes du cas (motif, lectures A et B) ; route du jour l'exception.
-  consignes?: { actives: ReadonlyMap<string, ConsigneActive>; valides: ReadonlySet<string> };
+  // APPRENTISSAGE-FIN-1215 : appliquées sur la clé FINE (avec le contexte du cas) ; `jugements` (toutes les corrections et exemples) donne au recours
+  // les jugements de l'équipe sur des cas proches.
+  consignes?: { actives: ReadonlyMap<string, ConsigneActive>; valides: ReadonlySet<string>; jugements?: { consignes: readonly ConsigneActive[]; exemples: readonly ExempleGarde[] } };
   apresDecision?: (c: ContexteDecision) => Promise<void>;
   // Réponse tirée de la base de connaissance, EN OMBRE (H12 d, conception `connaissance.md` §5.4) : posée par l'ombre seule (jobs/ombre-humain.ts,
   // interrupteur connaissance_ombre_active), JAMAIS par main (test de source, jobs/passage-connaissance.test.ts). Appelée après le moteur, AVANT le recours
@@ -1625,6 +1627,9 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
         sortie, entree, message: { objet: objetClassifieur(x.f), texte: texteClassifieur(x.f) }, valides: r.valides, ombre: r.ombre, budget: r.budget,
         choisir: sources.choisirRecours, compter, ...(r.ecrireAppel ? { ecrireAppel: r.ecrireAppel } : {}),
         ...(r.motifsSouples === undefined ? {} : { motifsSouples: r.motifsSouples }), ...(r.appris === undefined ? {} : { appris: r.appris }),
+        ...(p.consignes?.jugements === undefined ? {} : {
+          jugements: jugementsProches(cleFine(sortie.motif, A?.intention ?? null, B?.intention ?? null, contexteDeCas(sortie, entree)), p.consignes.jugements.consignes, p.consignes.jugements.exemples),
+        }),
       });
     }
     const recoursADecide = DECISIONS_RECOURS.has(sortie.diagnostic.etape ?? '');
@@ -1648,7 +1653,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
       await decider(x.f.filId, x.f, exception, null, A, B, tokens);
       continue;
     }
-    if (p.consignes !== undefined) sortie = appliquerConsigne(sortie, cleDeCas(sortie.motif, A?.intention ?? null, B?.intention ?? null), p.consignes.actives, p.consignes.valides, compter);
+    if (p.consignes !== undefined) sortie = appliquerConsigne(sortie, cleFine(sortie.motif, A?.intention ?? null, B?.intention ?? null, contexteDeCas(sortie, entree)), p.consignes.actives, p.consignes.valides, compter);
     // Signalements (Simon, 2026-11-24) : après toute la chaîne, un point unique (core/signalement.ts) : urgence, accusé fusionné, route du jour exception.
     sortie = traiterSignalement(sortie, entree, compter);
     // REPRISE-APRES-DEMANDE-1203 : une décision remplacée par la reprise en ombre garde la route du jour l'exception après toute la chaîne (moteur, base,

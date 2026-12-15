@@ -8,7 +8,7 @@
 // Aucune influence sur la décision réelle, les envois, l'écran, le disjoncteur ni le curseur. Interrupteur ombre_humain_active absent ou ≠ 'oui' :
 // ni verrou, ni écriture, ni appel externe. Verrou du passage tenu seulement le temps d'ouvrir la ligne `passages` (marqueur `rejeu` posé à
 // l'ouverture) : le calcul tourne sans lui, pour ne jamais retarder un passage `manuels`, `fil` ou `campagne` de l'équipe.
-import { consignesApplicables } from '../core/consignes-equipe.ts';
+import { consignesApplicables, contexteDeCas } from '../core/consignes-equipe.ts';
 import { MODELES } from '../core/route/types.ts';
 import { lireConsignesPourOmbre } from '../store/revue-simulations.ts';
 import type { ConsigneActive, ExempleGarde } from '../core/consignes-equipe.ts';
@@ -360,7 +360,7 @@ export function stockageOmbre(e: EcrivainOmbre, c: ContexteOmbre): Stockage {
         reponseEquipeGmailId: reponse.id, reponseEquipeLe: reponse.le, contexteEquipeRetire: c.rang.contexteEquipeRetire, versionOmbre: c.versionOmbre,
         passageId: d.passageId, route: vue.route, routeAujourdhui: d.sortie.routeAujourdhui, codeMessage: vue.codeMessage, actions: ombrePiece !== null ? ombrePiece.actions : d.sortie.actions,
         urgente: d.sortie.urgente, motif: borne200(d.sortie.motif), regle: ombrePiece !== null ? reglePieceOmbre(ombrePiece) : causeAutre !== null ? regleSuiteAutre(causeAutre, d.sortie.regle, issueLevee) : borne200(d.sortie.regle), flux: fluxDeDecision(ombrePiece !== null ? vue : d.sortie), intentionA: d.A?.intention ?? null,
-        intentionB: d.B?.intention ?? null, numeroRetenu: diag.numeroRetenu, prenomPresent: ombrePiece !== null ? ombrePiece.prenomPresent : d.sortie.prenom !== null, variante: vue.variante,
+        intentionB: d.B?.intention ?? null, contexteCas: contexteDeCas(d.sortie, d.entree), numeroRetenu: diag.numeroRetenu, prenomPresent: ombrePiece !== null ? ombrePiece.prenomPresent : d.sortie.prenom !== null, variante: vue.variante,
         etape: borne200(diag.etape), signaux: codesBornes(diag.signaux), familles: codesBornes(diag.familles), identiteConfirmee: diag.identiteConfirmee,
         sansClassifieur: d.tokens === null, source: c.source,
         // Seulement sous le motif de la pièce non demandée (le diagnostic ne le porte que là) ; le motif est assaini à la classe de la contrainte (motifTexteBorne) : un motif hors classe ne fait jamais refuser la ligne.
@@ -715,7 +715,9 @@ async function executerOmbreVerrouillee(d: DepsOmbre, o: OptionsResolues, sortie
         const r = await executerPassage(sourcesOmbre(sourcesDuRang, [cible], reponses, rang), stockage, {
           boite: d.boite, maintenant, curseur: null, passageId, passage: creneauParis(maintenant), versionRouteur: versionOmbre, mode: 'ombre',
           modesFlux: {}, rejeu: 1, plafond: 1, journal: d.journal, etatSimule: precedent, faitsLus: (filId, lus) => faitsLus.set(filId, lus),
-          ...(applicables === null || applicables.actives.size === 0 ? {} : { consignes: { actives: applicables.actives, valides: new Set(Object.keys(MODELES)) } }),
+          ...(applicables === null || (applicables.actives.size === 0 && consignesLues!.consignes.length === 0 && consignesLues!.exemples.length === 0) ? {} : {
+            consignes: { actives: applicables.actives, valides: new Set(Object.keys(MODELES)), jugements: { consignes: consignesLues!.consignes, exemples: consignesLues!.exemples } },
+          }),
           suiteAutreOmbre: true, // SUITE-AUTRE-OMBRE-1203 : levée des suites `autre` sûres, ombre seule (jobs/passage.ts ParametresPassage.suiteAutreOmbre)
           ...(rang.anterieurs === undefined ? {} : { numerosConnusRejeu: numerosAnterieurs(rang.anterieurs, cible.filId, d.boite) }),
           // Mêmes réglages de décision que le passage (R10B-OMBRE-REGLAGE) ; `moteur_envoi` ne change que la date d'envoi, que l'ombre ne pose jamais (moteur `ombre`, sans `envoi`).

@@ -1,5 +1,15 @@
 # Suivi · Brow.X SAV
 
+## File du 2026-12-15 au soir (ordre de Simon)
+
+- [x] Vitesse : fra1, lectures parallèles, noms gardés, collecte après chaque passage (20 minutes supprimées), 669/676 fils en base
+- [ ] Apprentissage fin des avis : clé de cas avec les faits (état commande, transporteur, délai, intention), application aux seuls cas comparables, en ombre
+- [ ] Étiquettes ; apprentissage depuis l'historique ; réglages par écran ; campagnes groupées ; éditeur de flux (design d'abord)
+- [ ] Flux qui laissent moins à l'équipe (classement des motifs sur 30 jours) ; chemin de chaque décision affiché
+- [ ] Chiffres : export CSV ; marge par mois ; rapport TVA Excel ; stocks (couverture, à commander, ruptures demandées) ; contrôle catalogue hebdo ; revendeuses pro
+- [ ] Bilan de ce qui manque
+- Neon : depuis la fin de la collecte 20 min, la base peut s'endormir entre passages (+0,4 s à la première ouverture) : réglage de mise en veille à proposer à Simon (coût)
+
 ## Menu de l'administration replié (MENU-ADMIN-REPLIE, 2026-12-15)
 
 - [x] `MENU-ADMIN-REPLIE` : l'Espace Simon est un groupe dépliant, replié par défaut (l'équipe partage le compte d'administration) ; compteurs visibles replié ; déplié d'office sur une de ses pages (`application/components/navigation.tsx`). Vérifié en local sur base de démonstration : replié, dépliage, repliage, ouverture sur /passages, aucune erreur console.

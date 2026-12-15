@@ -1,5 +1,6 @@
 // Accès à la base du service (Postgres, Neon). DATABASE_URL est lue par l'appelant, jamais ici.
 // Aucun texte client ne transite : seulement des identifiants, des codes, des dates et des états.
+import { contexteDeCas } from '../core/consignes-equipe.ts';
 import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, lte, ne, not, like, or, sql as sqlBrut } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
@@ -432,6 +433,7 @@ export function ligneDecision(d: DecisionEntree): typeof decisions.$inferInsert 
     langue: d.A?.langue ?? d.B?.langue ?? null,
     intentionA: d.A?.intention ?? null,
     intentionB: d.B?.intention ?? null,
+    contexteCas: contexteDeCas(d.sortie, d.entree ?? null),
     tokensEntree: d.tokens?.entree ?? null,
     tokensSortie: d.tokens?.sortie ?? null,
   };
