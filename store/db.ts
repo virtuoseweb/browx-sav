@@ -935,8 +935,9 @@ export function requeteTicketsCreesSansEmail(db: Pick<Db, 'select'>, passageId: 
       sqlBrut`not exists (select 1 from "envois" e where e."fil_id" = ${decisions.filId} and e."code_message" = (case "tickets"."code_action" when 'F1' then 'T2' when 'F2' then 'T5' end) and e."cree_le" >= ${tickets.creeLe})`,
       sqlBrut`not exists (select 1 from "decisions" x where x."message_gmail" = 'ticket:' || ${tickets.id} || ':' || ${tickets.decisionId})`,
       // F1 d'une campagne `message` (migration 0091, store/campagnes-reclamations.ts) : le message de la campagne l'annonce, aucun T2 n'est attendu ; SEULEMENT tant
-      // que ce message existe (ligne envois_manuels de la campagne sur ce fil, ni annulée ni en échec), sinon le ticket reste signalé. Littéraux.
-      sqlBrut`not exists (select 1 from "campagnes_reclamations" cr inner join "envois_manuels" cm on cm."campagne_id" = cr."campagne_id" and cm."fil_id" = cr."fil_id" where cr."ticket_id" = "tickets"."id" and cm."statut" not in ('annule', 'echec'))`,
+      // que ce message existe (ligne envois_manuels de la campagne sur ce fil, ni annulée ni en échec) ET que le ticket porte encore l'ancre de la cible (repris
+      // après un échec par une décision du routeur, il attend son T2 comme tout F1 : revue du 2026-12-15), sinon le ticket reste signalé. Littéraux.
+      sqlBrut`not exists (select 1 from "campagnes_reclamations" cr inner join "envois_manuels" cm on cm."campagne_id" = cr."campagne_id" and cm."fil_id" = cr."fil_id" where cr."ticket_id" = "tickets"."id" and ${decisions.messageGmail} = 'campagne:' || cr."campagne_id" || ':' || cr."fil_id" || ':ancre' and cm."statut" not in ('annule', 'echec'))`,
     ));
 }
 

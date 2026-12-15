@@ -160,5 +160,20 @@ describe('réclamations des campagnes `message` sur Postgres réel jetable (migr
     assert.deepEqual(await lus(), [F[0]], 'message annulé : de nouveau signalé');
     await base.sql`update envois_manuels set statut = 'envoye', campagne_id = ${autreCampagne} where message_id = '<m-l9b@browx.example>'`;
     assert.deepEqual(await lus(), [F[0]], 'message d\'une AUTRE campagne : signalé');
+    // Revue du 2026-12-15 : ticket repris par une décision du routeur (même id, requeteReserverTicket après un `echec`) : ce n'est plus celui de la campagne.
+    await base.sql`update envois_manuels set campagne_id = ${campagne} where message_id = '<m-l9b@browx.example>'`;
+    assert.deepEqual(await lus(), [], 'témoin : de nouveau annoncé par sa campagne');
+    const [{ id: ticket, decision_id: ancre }] = await base.sql`select id, decision_id from tickets where commande = '#25401'` as unknown as [{ id: number; decision_id: number }];
+    const [{ id: routeur }] = await base.sql`select id from decisions where id <> ${ancre} order by id limit 1` as unknown as [{ id: number }];
+    await base.sql`update tickets set decision_id = ${routeur} where id = ${ticket}`;
+    assert.ok((await requeteTicketsCreesSansEmail(d, autre)).some((x) => x.id === ticket), 'repris par le routeur : signalé (T2 attendu)');
+    assert.equal(new Map(reclamationsParFil(await requeteReclamationsDeLaCampagne(d, campagne))).get(F[0]!), 'ticket_echec', 'la page ne s\'attribue pas le ticket repris');
+    await base.sql`update tickets set decision_id = ${ancre} where id = ${ticket}`;
+  });
+
+  it('revue du 2026-12-15 : l\'ancre ne porte aucun n° (R4 et R11 f ne la lisent pas)', async () => {
+    const n = [...await base.sql`select numeros_extraits from decisions where message_gmail like 'campagne:%:ancre'`].map((r) => r.numeros_extraits);
+    assert.ok(n.length >= 1, 'témoin : des ancres existent');
+    assert.ok(n.every((x) => Array.isArray(x) && x.length === 0), JSON.stringify(n));
   });
 });

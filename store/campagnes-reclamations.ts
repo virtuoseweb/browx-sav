@@ -92,7 +92,7 @@ export async function reserverReclamationCampagne(
       const [ancre] = await tx.select({ id: decisions.id }).from(decisions).where(eq(decisions.messageGmail, cle)).limit(1);
       const decisionId = ancre?.id ?? await ecrireDecision(tx, {
         passageId: ctx.passageId, filId: i.filId, messageGmail: cle, versionRouteur: ctx.versionRouteur, sortie: ctx.sortieAncre,
-        A: null, B: null, tokens: null, demandeurHache: i.demandeurHache, numerosExtraits: [i.commande],
+        A: null, B: null, tokens: null, demandeurHache: i.demandeurHache, numerosExtraits: [], // jamais un n° : R4 et R11 f ne lisent pas l'ancre (revue du 2026-12-15)
       });
       const [t] = await requeteReserverTicket(tx, { passageId: ctx.passageId, decisionId, commande: i.commande, codeAction: 'F1', modeleEmpreinte: ctx.modeleEmpreinte });
       if (t === undefined) throw new DejaOuverte(); // ligne apparue entre la relecture et l'insertion : rien n'est gardé (ancre comprise)
@@ -111,14 +111,17 @@ export async function reserverReclamationCampagne(
 
 export function requeteReclamationsDeLaCampagne(db: Pick<Db, 'select'>, campagneId: number) {
   return db.select({ filId: campagnesReclamations.filId, issue: campagnesReclamations.issue, statutTicket: tickets.statut })
-    .from(campagnesReclamations).leftJoin(tickets, eq(tickets.id, campagnesReclamations.ticketId))
+    // Le ticket n'est celui de la campagne que tant qu'il porte SON ancre : repris après un `echec` par une décision du routeur (même id, requeteReserverTicket),
+    // il n'est plus le sien (revue du 2026-12-15) ; la cible affiche alors l'échec de sa propre tentative.
+    .from(campagnesReclamations).leftJoin(tickets, and(eq(tickets.id, campagnesReclamations.ticketId),
+      sql`${tickets.decisionId} = (select d.id from decisions d where d.message_gmail = 'campagne:' || ${campagnesReclamations.campagneId} || ':' || ${campagnesReclamations.filId} || ':ancre')`))
     .where(eq(campagnesReclamations.campagneId, campagneId));
 }
 
 // Issue affichée d'une réclamation : le statut de SA ligne tickets quand elle est réservée (prevu, cree, echec, ambigu), sinon l'issue de l'intention ;
 // null : à faire.
 export function issueReclamation(l: { issue: string | null; statutTicket: string | null }): string | null {
-  return l.issue === 'reservee' ? `ticket_${l.statutTicket ?? 'prevu'}` : l.issue;
+  return l.issue === 'reservee' ? `ticket_${l.statutTicket ?? 'echec'}` : l.issue; // sans ligne à son ancre : reprise par le routeur après un échec
 }
 
 export function reclamationsParFil(lignes: { filId: string; issue: string | null; statutTicket: string | null }[]): Map<string, string> {
