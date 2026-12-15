@@ -44,7 +44,7 @@ describe('seul déclencheur de passage du dépôt', () => {
     assert.doesNotMatch(source, /console\.|NEXT_PUBLIC_/);
   });
 
-  it('huit appelants seulement, chacun avec son mode littéral : réglages (courant), apprentissage de l\'historique (ombre_historique, administration), envoi manuel de l\'équipe (manuels), relance d\'un fil (fil), validation d\'une réclamation (fil), campagnes (campagne, manuels), actions à confirmer et remboursement fait (manuels, H12 b lot F)', () => {
+  it('huit appelants seulement plus le cron de Vercel (planifie), chacun avec son mode littéral : réglages (courant), apprentissage de l\'historique (ombre_historique, administration), envoi manuel de l\'équipe (manuels), relance d\'un fil (fil), validation d\'une réclamation (fil), campagnes (campagne, manuels), actions à confirmer et remboursement fait (manuels, H12 b lot F)', () => {
     const racine = new URL('../../', import.meta.url);
     const tous = sources().filter((f) => f !== MODULE && /\blancerPassage\(/.test(readFileSync(new URL(f, racine), 'utf8'))).sort();
     // « Tout actualiser » (PASSAGE-FORCE-1215, Simon, 2026-12-15) : le passage dans le mode en vigueur, comme les Réglages, intention journalisée
@@ -56,7 +56,13 @@ describe('seul déclencheur de passage du dépôt', () => {
     const oa = ["journaliserLancement(db, { auteur: adresse, role, mode: 'courant' })", "lancerPassage(jeton, 'courant')", 'noterIssueLancement(db, id, issue)'].map((x) => act.indexOf(x));
     assert.ok(oa.every((i) => i > 0), String(oa));
     assert.deepEqual([...oa].sort((a, b) => a - b), oa);
-    const appelants = tous.filter((f) => f !== ACTUALISER);
+    // Cron de Vercel (DECLENCHEUR-VERCEL-1215) : `planifie` seulement, jamais forcé, gardé par CRON_SECRET avant tout appel.
+    const CRON = 'application/app/api/cron/passage/route.ts';
+    assert.ok(tous.includes(CRON));
+    const cron = readFileSync(new URL(CRON, racine), 'utf8');
+    assert.deepEqual([...cron.matchAll(/lancerPassage\(([^)]*)\)/g)].map((m) => m[1]), ["jeton, 'planifie'"]);
+    assert.ok(cron.indexOf('autoriseCron(') > 0 && cron.indexOf('autoriseCron(') < cron.indexOf('lancerPassage(jeton'));
+    const appelants = tous.filter((f) => f !== ACTUALISER && f !== CRON);
     assert.deepEqual(appelants, [
       'application/app/(app)/campagnes/commandes-campagne.ts',
       'application/app/(app)/dossiers/[id]/commandes-envoi-manuel.ts', 'application/app/(app)/dossiers/[id]/commandes-relance.ts',
