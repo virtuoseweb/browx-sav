@@ -21,6 +21,8 @@ const lire = (c: string): string => readFileSync(`${RACINE}/${c}`, 'utf8');
 export const MODULES_VENTES = new Set([
   'store/schema-ventes.ts', 'store/ventes.ts', 'store/ventes-calcul.ts', 'jobs/ventes.ts', 'jobs/ventes-boutique-factice.ts',
   'jobs/ventes-histo.ts', 'jobs/ventes-catalogue.ts', 'jobs/ventes-actualiser.ts',
+  // 2026-12-15 : lecteurs en lecture seule de « Par mois » (TVA, marge), « Couverture » (ventes par variante) et « Revendeuses » (commandes par cliente hachée)
+  'application/lib/chiffres-mois-donnees.ts', 'store/couverture.ts', 'store/revendeuses.ts',
 ]);
 const IDENTIFIANTS = new RegExp([
   'ventes_jours|ventesJours|ventesJoursProduits|ventes:maj|CLE_MAJ\\b|marquerJoursManquants|CLE_VERROU_VENTES',
@@ -112,7 +114,7 @@ describe('agrégat des ventes : aucune donnée personnelle, aucune écriture Sho
   // CommandesDuJour seulement, la ligne de tête `id name createdAt cancelledAt taxesIncluded` (le numéro « #… », haché avant écriture).
   const LIGNE_NOM = 'id name createdAt cancelledAt taxesIncluded';
   const nomDe = (d: string): string => /^query (\w+)/.exec(d)![1]!;
-  const sansPermis = (d: string): string => (nomDe(d) === 'CommandesDuJour' ? d.replace(LIGNE_NOM, '') : d).replace(/customer \{ id \}/g, '');
+  const sansPermis = (d: string): string => (nomDe(d) === 'CommandesDuJour' ? d.replace(LIGNE_NOM, '') : d).replace(/customer \{ id \}/g, '').replace(/shippingAddress \{ countryCodeV2 \}/g, ''); // 0090 : le pays seul
 
   it('documents GraphQL : requêtes `query` seulement, sans email, customer, shippingAddress, billingAddress, phone, name ni mutation (hors les deux motifs permis)', () => {
     for (const d of documents) {
