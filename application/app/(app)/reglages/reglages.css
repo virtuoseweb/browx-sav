@@ -160,3 +160,12 @@ a.rg-seg:hover { background: var(--canvas-soft-2); color: var(--ink); }
   .rg-admin > .rg-section { padding: var(--e-4); }
   .rg-lien { display: inline-flex; align-items: center; min-height: var(--cible-tactile); }
 }
+
+/* Panneau « Réglages » d'un écran (components/reglages-ecran.tsx) : un bouton, la liste des rangées de /reglages, une phrase chacune. */
+.rg-ecran { margin: 0 0 var(--e-4); }
+.rg-ecran-bouton { display: inline-flex; align-items: center; gap: var(--e-2); cursor: pointer; }
+.rg-ecran-icone { flex: none; }
+.rg-ecran-corps { display: grid; gap: var(--e-3); margin-top: var(--e-3); max-width: 56rem; }
+/* Moins de texte : la première phrase de chaque rangée seulement (l'effet détaillé reste sur /reglages). */
+.rg-ecran .rg-rangee-texte > p:not(.rg-message) ~ p:not(.rg-message), .rg-ecran .rg-rangee-texte > .caption { display: none; }
+.rg-ecran-historique { display: grid; gap: var(--e-2); justify-items: start; }

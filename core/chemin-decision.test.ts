@@ -15,6 +15,9 @@ test('chemin : modèle appris, agent IA, moteur', () => {
   assert.equal(s({ etape: 'recours_modele', route: 'modele_brow_x', codeMessage: 'T20' }).par, 'agent_ia');
   assert.equal(s({ etape: 'recours_equipe' }).par, 'agent_ia');
   assert.equal(s({ etape: ETAPE_APRES_RECOURS }).par, 'agent_ia');
+  // Refus ou erreur de l'agent : il n'a rien tranché.
+  assert.equal(s({ etape: 'recours_refus' }).par, 'regles');
+  assert.equal(s({ etape: 'recours_erreur' }).par, 'regles');
   const m = s({ etape: 'moteur_choix', route: 'modele_brow_x', codeMessage: 'T20' });
   assert.equal(m.par, 'moteur'); assert.equal(m.flux, 'question_produit');
 });

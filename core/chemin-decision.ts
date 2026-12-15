@@ -24,6 +24,8 @@ export interface Chemin {
 export const estCodeAppris = (c: string): boolean => /^A\d{1,6}$/.test(c);
 export const ETAPE_APRES_RECOURS = 'voie_c_apres_recours';
 
+const ETAPES_RECOURS_DECIDEES: ReadonlySet<string> = new Set(['recours_modele', 'recours_cloture', 'recours_equipe', 'recours_action']);
+
 export interface SortieLue { route: string; codeMessage: string | null; regle: string; etape: string | null }
 
 export function cheminDecision(s: SortieLue): Chemin {
@@ -34,7 +36,8 @@ export function cheminDecision(s: SortieLue): Chemin {
   if (consigne !== null) return { ...base, par: 'correction', consigne: Number(consigne[1]) };
   if (code !== null && estCodeAppris(code)) return { ...base, par: 'modele_appris' };
   const e = s.etape ?? '';
-  if (e.startsWith('recours_') || e === ETAPE_APRES_RECOURS) return { ...base, par: 'agent_ia' };
+  // Seules les étapes où l'agent a vraiment tranché (core/recours.ts) ; un refus ou une erreur laisse la sortie des règles.
+  if (ETAPES_RECOURS_DECIDEES.has(e) || e === ETAPE_APRES_RECOURS) return { ...base, par: 'agent_ia' };
   if (e === 'moteur_choix' || e === 'moteur_valeur_a_renseigner') return { ...base, par: 'moteur' };
   if (flux !== null) return { ...base, par: 'flux' };
   return { ...base, par: 'regles' };

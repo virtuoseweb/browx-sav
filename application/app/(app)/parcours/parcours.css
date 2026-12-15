@@ -1,0 +1,8 @@
+/* Écran Parcours (flux en blocs) : cartes en grille de quatre blocs, jetons de docs/design.md seulement. */
+.fb-ecran { display: grid; gap: var(--e-6); }
+.fb-liste { list-style: none; padding: 0; margin: 0; display: grid; gap: var(--e-3); }
+.fb-modele { display: grid; gap: var(--e-3); grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+.fb-bloc { display: grid; gap: var(--e-1); align-content: start; }
+.fb-bloc ul { padding-left: 1.1em; }
+.fb-action { display: flex; flex-wrap: wrap; gap: var(--e-2); justify-content: space-between; align-items: baseline; }
+.fb-sommaire ul { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: var(--e-2) var(--e-4); }

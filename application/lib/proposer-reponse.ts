@@ -48,7 +48,9 @@ export interface DepotProposer {
 // Enquête de repli : une demande sans enquête (exception pas encore étudiée) donne au proposeur des faits vides, rien d'inventé.
 export const ENQUETE_VIDE: Omit<EnqueteCodee, 'empreinte'> = { faits: [], etat: 'indetermine', prochaineAction: 'repondre_client', modeleConseille: 'aucun' };
 
-export interface DemandeProposer { dossierId: number; fil: string; maintenant: Date; valeurs: Valeurs }
+// `santeAValider` (ETIQUETTES-1215) : l'équipe a mis le sujet santé « À valider » dans Réglages ; seule la garde d'entrée santé tombe (pas le litige),
+// la réponse reste contrôlée en sortie (santeLue, sensibleBase) et ne part qu'au clic d'une personne.
+export interface DemandeProposer { dossierId: number; fil: string; maintenant: Date; valeurs: Valeurs; santeAValider?: boolean }
 
 const empreinteManuelle = (dossierId: number, maintenant: Date): string =>
   createHash('sha256').update(JSON.stringify(['manuel', VERSION_PROPOSITION, dossierId, maintenant.getTime()])).digest('hex');
@@ -61,7 +63,8 @@ export async function proposerPourLaDemande(d: DepotProposer, client: ClientEnqu
   if (message === null) return { ok: false, refus: 'sans_message' };
   // Parcours réel du lot K/V (défaut 2) : santé, allergie, grossesse ou litige restent à l'équipe, comme sur le chemin de la base (mêmes lectures,
   // core/connaissance-reponse.ts sujetReserveEquipe), sur la partie écrite du message et son objet. Aucun appel, rien de compté.
-  if (sujetReserveEquipe(`${message.objet ?? ''}\n${stripQuoted(message.texte)}`) !== null) return { ok: false, refus: 'reserve_equipe' };
+  const reserve = sujetReserveEquipe(`${message.objet ?? ''}\n${stripQuoted(message.texte)}`);
+  if (reserve !== null && !(reserve === 'sante' && q.santeAValider === true)) return { ok: false, refus: 'reserve_equipe' };
   const enquete = (await d.enquete(q.dossierId).catch(() => null)) ?? ENQUETE_VIDE;
   const noms = [q.valeurs.prenom, q.valeurs.nom].filter((n): n is string => typeof n === 'string' && n.trim() !== '');
   const r = await proposerReponse(client, enquete, message, noms, DELAI_PROPOSITION_MANUELLE_MS);

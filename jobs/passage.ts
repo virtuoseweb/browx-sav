@@ -76,6 +76,8 @@ import type { BudgetMoteur, ChoisirModele, ChoixMoteur, ParametresDecision } fro
 import { DECISIONS_RECOURS, choisirRecours, deciderRecours } from '../core/recours.ts';
 import { appliquerConsigne, cleFine, contexteDeCas, jugementsProches } from '../core/consignes-equipe.ts';
 import type { ConsigneActive, ExempleGarde } from '../core/consignes-equipe.ts';
+import { appliquerEtiquette } from '../core/etiquettes.ts';
+import type { PositionEtiquette } from '../core/etiquettes.ts';
 import { pieceLueAccusable } from '../core/exclusions-dures.ts';
 import { traiterSignalement } from '../core/signalement.ts';
 import type { BudgetRecours, ChoisirRecours, SortieRecours } from '../core/recours.ts';
@@ -524,6 +526,9 @@ export interface ParametresPassage {
   // APPRENTISSAGE-FIN-1215 : appliquées sur la clé FINE (avec le contexte du cas) ; `jugements` (toutes les corrections et exemples) donne au recours
   // les jugements de l'équipe sur des cas proches.
   consignes?: { actives: ReadonlyMap<string, ConsigneActive>; valides: ReadonlySet<string>; jugements?: { consignes: readonly ConsigneActive[]; exemples: readonly ExempleGarde[] } };
+  // Étiquettes de l'équipe par sujet (ETIQUETTES-1215, core/etiquettes.ts), EN OMBRE : posées par l'ombre seule (jobs/ombre-humain.ts), JAMAIS par main
+  // (test de source, core/etiquettes.test.ts). Après les corrections, avant les signalements : « à valider » ou « équipe » rend la demande à l'équipe.
+  etiquettes?: ReadonlyMap<string, PositionEtiquette>;
   apresDecision?: (c: ContexteDecision) => Promise<void>;
   // Réponse tirée de la base de connaissance, EN OMBRE (H12 d, conception `connaissance.md` §5.4) : posée par l'ombre seule (jobs/ombre-humain.ts,
   // interrupteur connaissance_ombre_active), JAMAIS par main (test de source, jobs/passage-connaissance.test.ts). Appelée après le moteur, AVANT le recours
@@ -1654,6 +1659,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
       continue;
     }
     if (p.consignes !== undefined) sortie = appliquerConsigne(sortie, cleFine(sortie.motif, A?.intention ?? null, B?.intention ?? null, contexteDeCas(sortie, entree)), p.consignes.actives, p.consignes.valides, compter);
+    if (p.etiquettes !== undefined) sortie = appliquerEtiquette(sortie, A?.intention ?? null, B?.intention ?? null, p.etiquettes, compter);
     // Signalements (Simon, 2026-11-24) : après toute la chaîne, un point unique (core/signalement.ts) : urgence, accusé fusionné, route du jour exception.
     sortie = traiterSignalement(sortie, entree, compter);
     // REPRISE-APRES-DEMANDE-1203 : une décision remplacée par la reprise en ombre garde la route du jour l'exception après toute la chaîne (moteur, base,
