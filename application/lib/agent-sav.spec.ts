@@ -124,7 +124,8 @@ describe('filtre de la phrase (sans base)', () => {
   it('date d’un fait passé (expédié le, lu le) : pas une promesse ; une date seule près d’un mot de livraison le reste (2026-12-15)', () => {
     for (const p of ['Le colis est en cours de livraison par UPS, expédié le 1er décembre 2026, selon Futurlog lu le 15 décembre 2026 à 10 h 07.',
       'Selon Futurlog, le colis est en cours de livraison, expédié le 01/12/2026 ; état lu le 15/12/2026.']) assert.equal(phraseSure(p), true, p);
-    for (const p of ['Livraison le 18 décembre.', 'Le colis est en cours de livraison, expédié le 1 déc., arrivée le 18/12.']) assert.equal(phraseSure(p), false, p);
+    for (const p of ['Livraison le 18 décembre.', 'Le colis est en cours de livraison, expédié le 1 déc., arrivée le 18/12.', 'Vous l’aurez reçue le 18 décembre.',
+      'Livrée le 20 décembre.', 'Le colis sera expédié le 18 décembre.', 'Le colis en livraison sera envoyé le 18/12.']) assert.equal(phraseSure(p), false, p);
   });
 
   it('contournements : pleine chasse, largeur nulle, RLO, retour chariot, domaine quelconque, arobase en lettres, « at », téléphone', () => {

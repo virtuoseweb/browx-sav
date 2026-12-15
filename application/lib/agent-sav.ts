@@ -497,17 +497,19 @@ const INTERDITS_PHRASE: RegExp[] = [
 // être livré, va arriver). Refusé aussi : un mot de livraison (livr…, arriv…, recev…, reçoi…, attendu) avec un repère futur ou une date
 // (demain, jour de semaine, prévu, dans, sous ou d'ici N jours, semaine prochaine, « le 3 déc. », 15/11), sauf si ce mot est au passé composé
 // explicite (« a été livré », « est arrivé », « a reçu ») : l'état connu daté reste permis.
-const FUTUR_DIRECT = /\b(?:livrer|arriver|recevr)(?:a|ai|as|ez|ons|ont)\b|\b(?:ser(?:a|ont)|devr(?:ait|aient|a|ont)|va|vont)\s+(?:être\s+)?(?:livr|arriv|re[çc]|expédi)\p{L}*/iu;
+const FUTUR_DIRECT = /\b(?:livrer|arriver|recevr)(?:a|ai|as|ez|ons|ont)\b|\b(?:ser(?:a|ont)|devr(?:ait|aient|a|ont)|va|vont)\s+(?:être\s+)?(?:livr|arriv|re[çc]|expédi|envoy)\p{L}*|\baur(?:a|ai|as|ez|ons|ont)\s+(?:été\s+)?(?:livr|arriv|re[çc]u|expédi)\p{L}*/iu;
 const PASSE_COMPOSE = /\b(?:a|ont|est|sont|avait|avaient|était|étaient)\s+(?:bien\s+)?(?:été\s+)?(?:livr|arriv|reçu|expédi)\p{L}*/giu;
-const MOT_LIVRAISON = /\b(?:livr|arriv|recev|re[çc]oi|attendu)\p{L}*/iu;
+const MOT_LIVRAISON = /\b(?:livr|arriv|recev|re[çc]oi|re[çc]u|attendu)\p{L}*/iu;
 const REPERE_FUTUR = new RegExp([
   '\\bdemain\\b', '\\baprès-demain\\b', '\\b(?:lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)\\b', '\\bprévue?s?\\b',
   '\\b(?:dans|sous)\\s+\\d+\\s+jours?\\b', '\\bd[\'’]ici\\b', '\\bsemaine\\s+prochaine\\b', '\\b\\d{1,2}\\s*\\/\\s*\\d{1,2}\\b',
   '\\ble\\s+\\d{1,2}(?:er)?\\s+(?:janv|févr|fevr|mars|avr|mai|juin|juil|août|aout|sept|oct|nov|déc|dec)',
 ].join('|'), 'iu');
-// Date d'un fait passé (« expédié le 1 décembre », « état lu le 15/12/2026 », « depuis le 3 déc. ») : ce n'est pas un repère futur. Sans ce
+// Date d'un fait passé (« expédié le 1 décembre », « état lu le 15/12/2026 », « depuis le 3 déc. ») : ce n'est pas un repère futur. Liste
+// fermée de mots qui ne disent ici que le passé (jamais « reçue le », « livrée le » : « vous l'aurez reçue le 18 » est une promesse) ; « sera expédié »
+// reste refusé par FUTUR_DIRECT. Sans ce
 // retrait, toute réponse sur un colis en cours (« en cours de livraison, expédié le 1 décembre ») tombait au repli (constat du 2026-12-15).
-const DATE_PASSEE = /\b(?:expédi\p{L}*|lue?s?|reçue?s?|livrée?s?|passée?s?|créée?s?|ouverte?s?|envoyée?s?|depuis|en\s+date\s+du)\s+(?:le\s+)?\d{1,2}(?:er)?(?:\s*\/\s*\d{1,2}(?:\s*\/\s*\d{2,4})?|\s+\p{L}+\.?(?:\s+\d{4})?)/giu;
+const DATE_PASSEE = /\b(?:expédiée?s?|lue?s?|relevée?s?|depuis|en\s+date\s+du)\s+(?:le\s+)?\d{1,2}(?:er)?(?:\s*\/\s*\d{1,2}(?:\s*\/\s*\d{2,4})?|\s+\p{L}+\.?(?:\s+\d{4})?)/giu;
 const promesse = (p: string): boolean => {
   if (FUTUR_DIRECT.test(p)) return true;
   const sansPasse = p.replace(DATE_PASSEE, ' ');
