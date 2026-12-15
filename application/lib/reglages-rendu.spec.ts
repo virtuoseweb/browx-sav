@@ -15,7 +15,7 @@ import { extraire } from '../../scripts/verifier-mots-equipe.ts';
 const { CLES_HORS_LISTE, CLES_JOURNAL, HORS_PAGE, INVENTAIRE, cleDeAncre, familleEffet, protege } = I;
 // Constantes `CLE_…` qui ne nomment pas une clé de `parametres` (groupe de relance, verrous, étiquettes de cache), et l'interrupteur de la route d'ombre :
 // l'application ne le nomme jamais (jobs/ombre-isolement.test.ts), il n'a donc pas de rangée.
-const NON_CLES = ['reachat_produit', 'browx-sav:ventes', 'connaissance:fiches', 'connaissance:boite', 'ventes:actualise', 'ventes:catalogue', 'ventes:maj', 'futurlog:retours', 'futurlog:stocks', 'shopify:variantes', 'collecte:fils'];
+const NON_CLES = ['reachat_produit', 'browx-sav:ventes', 'connaissance:fiches', 'connaissance:boite', 'ventes:actualise', 'ventes:catalogue', 'ventes:maj', 'futurlog:retours', 'futurlog:stocks', 'shopify:variantes', 'collecte:fils', 'catalogue:fiches:variantes'];
 const ISOLEES = ['ombre_humain_' + 'active'];
 
 const POSE: Record<string, string> = {
@@ -59,7 +59,8 @@ describe('inventaire des réglages : une place par clé, aucune orpheline', () =
     // Numéro de TVA (FACTURE-1201, 2026-12-01) : + geste_tva, preuve_orderupdate_tva = 124.
     // Demande de retour du colis (F9-TICKET-RETOUR-1202, 2026-12-02) : + geste_retour = 125.
     // Traduction (TRADUCTION-1215, 2026-12-15) : + reponses_langue_cliente = 126.
-    assert.equal(cles.length, 126);
+    // Étiquettes par sujet (ETIQUETTES-1215, 2026-12-15) : + etiquette_<sujet>, 13 intentions et la santé = 140.
+    assert.equal(cles.length, 140);
     assert.equal(new Set(INVENTAIRE.map((e) => e.ancre)).size, INVENTAIRE.length, 'ancres uniques');
     for (const k of [...HORS_PAGE, ...CLES_JOURNAL]) assert.ok(!cles.includes(k), k);
     for (const e of INVENTAIRE) {

@@ -5,6 +5,7 @@
 // Aucune donnée de la cliente au-delà du n° de commande ; une lecture en échec se dit.
 import { EnTete } from '../../../lib/affichage.tsx';
 import { auth } from '../../../auth.ts';
+import { ReglagesEcran } from '../../../components/reglages-ecran.tsx';
 import { base } from '../../../lib/base.ts';
 import { roleCourant } from '../../../lib/role.ts';
 import { adresseShopify } from '../../../lib/business.ts';
@@ -66,6 +67,7 @@ export default async function PageAConfirmer({ searchParams }: { searchParams: P
   return (
     <>
       <EnTete titre={GESTE.titrePage} phrase={GESTE.intro} />
+      <ReglagesEcran ecran="a_confirmer" q={r} />
       <MessageRetourGeste code={typeof r.action === 'string' ? r.action : null} />
       <MessageRetour code={typeof r.remboursement === 'string' ? r.remboursement : null} />
       <ListeGestes reels={gestes === null ? null : gestes.map((x) => x.g)} fiche={ficheGeste} />

@@ -91,6 +91,8 @@ const EQUIPE: readonly EntreeMenu[] = [
   ...(EMAILS_PRETE ? [{ href: '/emails', libelle: NAVIGATION.emails }] : []),
   // Base de connaissance (H12 c et d, lot K5, décision 5) : juste avant Réglages, avec le nombre d'informations À vérifier.
   { href: '/connaissance', libelle: NAVIGATION.connaissance, compteur: 'connaissance' },
+  // Parcours (éditeur de flux en blocs, 2026-12-15) : juste avant Réglages, dont il montre et relie les positions des sujets et des actions.
+  { href: '/parcours', libelle: NAVIGATION.parcours },
   { href: '/reglages', libelle: NAVIGATION.reglages, aussi: ['/modeles'] },
 ];
 

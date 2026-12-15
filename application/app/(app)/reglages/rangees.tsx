@@ -11,6 +11,7 @@ import { MODELES_AGENT, etatEnvois } from '../../../lib/journal-reglages.ts';
 import { MODE_PASSAGE } from '../../../lib/libelles.ts';
 import { texteSurPourEquipe } from '../../../lib/mots-equipe.ts';
 import {
+  ETIQUETTES_EQUIPE,
   ETAT_SUJET_EQUIPE, FAIT_REGLAGE_AUTRE, FAIT_REGLAGE_EQUIPE, INCHANGE_REGLAGE, MODELE_EQUIPE, PHRASES as PHRASES_EQUIPE, REGLAGES_EQUIPE,
 } from '../../../lib/vocabulaire-equipe.ts';
 import { dollars } from '../../../lib/vocabulaire-couts.ts';
@@ -21,6 +22,7 @@ import { sensDuChangement } from '../../../../store/reglages.ts';
 import type { ReglageAffiche, Role } from '../../../../store/reglages.ts';
 import { MODELES_AGENT_BASE, MODES_PASSAGE } from '../../../../store/schema.ts';
 import { LEVEES_TOUTES } from '../../../../core/route/types.ts';
+import { POSITIONS_ETIQUETTE, SUJET_SANTE } from '../../../../core/etiquettes.ts';
 import { Case, ChampValeur, Etat, GesteConfirme, ILLISIBLE_REGLAGE, MessageReglage, Panneau, Positions, Rangee, SousRangee, idPanneau, typo } from './gabarits.tsx';
 import type { Action } from './gabarits.tsx';
 import { texteDuRefus } from './refus-reglage.ts';
@@ -434,6 +436,27 @@ function Phrases({ e, c }: { e: Entree; c: Contexte }) {
   );
 }
 
+// Étiquettes par sujet (ETIQUETTES-1215) : l'état, sa phrase, et un bouton par autre position, confirmé (toute l'équipe : sensDuChangement rend
+// un arrêt ; une valeur illisible : administration seule). La santé n'a jamais « Le service répond » (refusé au magasin, core/etiquettes.ts).
+function Etiquette({ e, c }: { e: Entree; c: Contexte }) {
+  const lu = c.r[e.cle]!;
+  const v = lu.effective;
+  const sante = e.cle === `etiquette_${SUJET_SANTE}`;
+  // Valeur illisible : le magasin réserve tout changement à l'administration (changerReglage) ; l'équipe ne voit alors aucun bouton.
+  const choix = v === null && c.role !== 'admin' ? [] : POSITIONS_ETIQUETTE.filter((p) => p !== v && !(sante && p === 'service'));
+  const famille = v === null ? 'etat-echec' : v === 'service' ? 'etat-envoi' : v === 'a_valider' ? 'etat-attention' : 'etat-clos';
+  return (
+    <Rangee ancre={e.ancre} titre={e.libelle} titreInfobulle={infobulle(e, c)} retour={retourDe(e, c)}
+      etat={v === null ? <Etat famille="etat-echec" mot={ILLISIBLE_REGLAGE} /> : <Etat famille={famille} mot={e.mots![v] ?? v} parDefaut={parDefautVu(c, lu.brute === null)} />}
+      controle={<span className="rg-etiquettes">{choix.map((p) => (
+        <GesteConfirme key={p} ancre={e.ancre} valeur={p} bouton={e.mots![p]!} oui={`Oui, ${e.mots![p]!.toLocaleLowerCase('fr-FR')}`} effet={e.effets![p]!} destructif={false} action={c.action} />
+      ))}</span>}>
+      {v !== null && e.phrases?.[v] !== undefined && <p className="marge-nulle secondaire">{typo(e.phrases[v]!)}</p>}
+      {sante && <p className="marge-nulle secondaire">{typo(ETIQUETTES_EQUIPE.phraseSante)}</p>}
+    </Rangee>
+  );
+}
+
 export function RangeeDe({ e, c }: { e: Entree; c: Contexte }): ReactNode {
   if (c.r[e.cle] === undefined || (c.role !== 'admin' && !equipeVoitRangee(e, c.cartes))) return null;
   switch (e.genre) {
@@ -448,6 +471,7 @@ export function RangeeDe({ e, c }: { e: Entree; c: Contexte }): ReactNode {
     case 'lecture': return <Lecture e={e} c={c} />;
     case 'phrases': return <Phrases e={e} c={c} />;
     case 'brouillons': return <Brouillons e={e} c={c} />;
+    case 'etiquette': return <Etiquette e={e} c={c} />;
     default: return null;
   }
 }

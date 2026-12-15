@@ -40,6 +40,7 @@ export const NAVIGATION = {
   journal: 'Journal du jour',
   colisRevenus: 'Colis revenus', // STOCKS-RETOURS-1202 : retours lus à l'entrepôt
   stocks: 'Stocks', // STOCKS-RETOURS-1202 : stock de chaque produit à l'entrepôt
+  parcours: 'Parcours', // éditeur de flux en blocs (2026-12-15) : chaque sujet et ses réponses, construits depuis le code
 } as const;
 
 export const RECHERCHE_INDICATIF = 'Nom, e-mail ou n° de commande';
@@ -2387,5 +2388,24 @@ export const GESTE = {
     illisible: 'illisible',
     couper: (type: string) => `Couper : ${type.toLocaleLowerCase('fr-FR')}`,
     confirmerCouper: (type: string) => `${type} : plus rien n’est fait, même une action déjà confirmée qui n’a pas commencé. Seul Simon peut rouvrir.`,
+  },
+} as const;
+
+// Étiquettes par sujet (ETIQUETTES-1215, décision de Simon du 2026-12-15, 12 h 33) : l'équipe choisit, sujet par sujet, qui répond.
+// Pendant l'essai, le service applique ce choix sur ce qu'il aurait fait (simulation) ; rien de plus ne part.
+export const ETIQUETTES_EQUIPE = {
+  groupe: 'Qui répond, par sujet',
+  sante: 'Santé (allergie, réaction, grossesse)',
+  mots: { service: 'Le service répond', a_valider: 'À valider', equipe: 'L’équipe garde' },
+  phrases: {
+    service: 'Le service traite ce sujet comme aujourd’hui.',
+    a_valider: 'Le service prépare la réponse ; rien ne part sans le clic d’une personne de l’équipe.',
+    equipe: 'Le service vous laisse la demande, sans rien préparer.',
+  },
+  phraseSante: 'La santé ne part jamais seule : vous choisissez seulement si une réponse est préparée pour vous.',
+  effets: {
+    service: 'Le service traitera de nouveau ce sujet comme aujourd’hui.',
+    a_valider: 'Le service préparera la réponse de ce sujet ; elle attendra votre clic. Pendant l’essai, cela se voit d’abord dans les simulations.',
+    equipe: 'Le service vous laissera les demandes de ce sujet, sans rien préparer. Pendant l’essai, cela se voit d’abord dans les simulations.',
   },
 } as const;

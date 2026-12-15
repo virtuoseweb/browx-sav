@@ -8,9 +8,11 @@
 // Aucune influence sur la décision réelle, les envois, l'écran, le disjoncteur ni le curseur. Interrupteur ombre_humain_active absent ou ≠ 'oui' :
 // ni verrou, ni écriture, ni appel externe. Verrou du passage tenu seulement le temps d'ouvrir la ligne `passages` (marqueur `rejeu` posé à
 // l'ouverture) : le calcul tourne sans lui, pour ne jamais retarder un passage `manuels`, `fil` ou `campagne` de l'équipe.
-import { consignesApplicables } from '../core/consignes-equipe.ts';
+import { consignesApplicables, contexteDeCas } from '../core/consignes-equipe.ts';
 import { MODELES } from '../core/route/types.ts';
 import { lireConsignesPourOmbre } from '../store/revue-simulations.ts';
+import { lireEtiquettes } from '../store/etiquettes.ts';
+import type { PositionEtiquette } from '../core/etiquettes.ts';
 import type { ConsigneActive, ExempleGarde } from '../core/consignes-equipe.ts';
 import { appelsMoteurDuJour, appelsRecoursDuJour, enregistrerAppel, journaliserCoutsDuPassage, lireCouts } from '../store/appels-ia.ts';
 import { codesIncomplets, codesValides, lecturePiecesOuverte, lireReglagesDuRouteur, moteurOuvert } from '../store/modeles.ts';
@@ -135,6 +137,10 @@ function valeur(argv: string[], nom: string): string | undefined {
 // l'écrit pas). Absente, illisible ou autre valeur : le rejeu complet est refusé (production fermée par défaut).
 export const REJEU_COMPLET_MARQUE = 'rejeu_complet_base_jetable';
 const ETIQUETTE = /^[a-z0-9][a-z0-9-]{0,23}$/;
+// « Apprendre de l'historique » (Simon, 2026-12-15) : le bouton de l'application (administration) lance passage.yml en mode `ombre_historique`, dont l'étape
+// pose OMBRE_HISTORIQUE=oui. Seule cette variable rejoue le rattrapage sur GitHub ; le cron, lui, reste refusé (premier contrôle de lireOptionsOmbre). Ombre seulement : aucun envoi.
+const historiqueDemande = (env: Record<string, string | undefined>): boolean => env.OMBRE_HISTORIQUE === 'oui';
+
 export function lireOptionsOmbre(argv: string[], env: Record<string, string | undefined>): OptionsOmbre {
   const complet = argv.includes('--rejeu-complet');
   const etiquette = valeur(argv, '--etiquette');
@@ -161,7 +167,7 @@ export function lireOptionsOmbre(argv: string[], env: Record<string, string | un
     const depuis = valeur(argv, '--depuis-jours');
     return { jours: depuis === undefined ? OMBRE_JOURS : entier(depuis, 1, OMBRE_JOURS, '--depuis-jours'), max: null, maxSimulations: null, source: 'chaine' };
   }
-  if (env.GITHUB_EVENT_NAME === 'schedule' || env.GITHUB_ACTIONS === 'true') throw new Error('ombre : rattrapage refusé hors lancement manuel local');
+  if (env.GITHUB_EVENT_NAME === 'schedule' || (env.GITHUB_ACTIONS === 'true' && !historiqueDemande(env))) throw new Error('ombre : rattrapage refusé hors lancement manuel local');
   const max = entier(valeur(argv, '--max'), 1, RATTRAPAGE_MAX_FILS, '--max');
   const simulations = valeur(argv, '--max-simulations');
   return {
@@ -360,7 +366,7 @@ export function stockageOmbre(e: EcrivainOmbre, c: ContexteOmbre): Stockage {
         reponseEquipeGmailId: reponse.id, reponseEquipeLe: reponse.le, contexteEquipeRetire: c.rang.contexteEquipeRetire, versionOmbre: c.versionOmbre,
         passageId: d.passageId, route: vue.route, routeAujourdhui: d.sortie.routeAujourdhui, codeMessage: vue.codeMessage, actions: ombrePiece !== null ? ombrePiece.actions : d.sortie.actions,
         urgente: d.sortie.urgente, motif: borne200(d.sortie.motif), regle: ombrePiece !== null ? reglePieceOmbre(ombrePiece) : causeAutre !== null ? regleSuiteAutre(causeAutre, d.sortie.regle, issueLevee) : borne200(d.sortie.regle), flux: fluxDeDecision(ombrePiece !== null ? vue : d.sortie), intentionA: d.A?.intention ?? null,
-        intentionB: d.B?.intention ?? null, numeroRetenu: diag.numeroRetenu, prenomPresent: ombrePiece !== null ? ombrePiece.prenomPresent : d.sortie.prenom !== null, variante: vue.variante,
+        intentionB: d.B?.intention ?? null, contexteCas: contexteDeCas(d.sortie, d.entree), numeroRetenu: diag.numeroRetenu, prenomPresent: ombrePiece !== null ? ombrePiece.prenomPresent : d.sortie.prenom !== null, variante: vue.variante,
         etape: borne200(diag.etape), signaux: codesBornes(diag.signaux), familles: codesBornes(diag.familles), identiteConfirmee: diag.identiteConfirmee,
         sansClassifieur: d.tokens === null, source: c.source,
         // Seulement sous le motif de la pièce non demandée (le diagnostic ne le porte que là) ; le motif est assaini à la classe de la contrainte (motifTexteBorne) : un motif hors classe ne fait jamais refuser la ligne.
@@ -442,6 +448,8 @@ export interface DepsOmbre extends EcrivainOmbre {
   appris?(): Promise<FicheModele[]>;
   // Corrections de l'équipe et exemples gardés (CONSIGNES-OMBRE-1215), lus une fois par exécution ; illisibles : aucune correction (compté).
   consignes?(): Promise<{ consignes: ConsigneActive[]; exemples: ExempleGarde[] }>;
+  // Étiquettes de l'équipe par sujet (ETIQUETTES-1215, core/etiquettes.ts), lues une fois par exécution ; lecture en échec : aucune étiquette.
+  etiquettes?(): Promise<ReadonlyMap<string, PositionEtiquette>>;
   // RELANCE-SIMULEE-DELAI : délais de relance et de fin d'attente réglés par l'équipe (store/conversations.ts lireDelais), lus une fois par exécution ;
   // absents : délais par défaut du registre.
   delais?(): Promise<Delais>;
@@ -539,6 +547,7 @@ async function executerOmbreVerrouillee(d: DepsOmbre, o: OptionsResolues, sortie
   // Corrections de l'équipe (CONSIGNES-OMBRE-1215) : appliquées aux cas semblables, en ombre, hors version (comme les modèles appris : limite nommée).
   const consignesLues = await d.consignes?.().catch(() => null);
   const applicables = consignesLues === null || consignesLues === undefined ? null : consignesApplicables(consignesLues.consignes, consignesLues.exemples);
+  const etiquettes = await d.etiquettes?.().catch(() => null);
   let apprisPerimes = false;
   const moteurVersion = moteurLu === undefined ? undefined : { ouvert: true, valides: moteurLu.valides, ...(moteurLu.incomplets ? { incomplets: moteurLu.incomplets } : {}) };
   // Recours (lot 1) : comme le moteur, plafond mensuel atteint au départ = exécution sous la version « recours coupé », sans appel.
@@ -715,7 +724,10 @@ async function executerOmbreVerrouillee(d: DepsOmbre, o: OptionsResolues, sortie
         const r = await executerPassage(sourcesOmbre(sourcesDuRang, [cible], reponses, rang), stockage, {
           boite: d.boite, maintenant, curseur: null, passageId, passage: creneauParis(maintenant), versionRouteur: versionOmbre, mode: 'ombre',
           modesFlux: {}, rejeu: 1, plafond: 1, journal: d.journal, etatSimule: precedent, faitsLus: (filId, lus) => faitsLus.set(filId, lus),
-          ...(applicables === null || applicables.actives.size === 0 ? {} : { consignes: { actives: applicables.actives, valides: new Set(Object.keys(MODELES)) } }),
+          ...(applicables === null || (applicables.actives.size === 0 && consignesLues!.consignes.length === 0 && consignesLues!.exemples.length === 0) ? {} : {
+            consignes: { actives: applicables.actives, valides: new Set(Object.keys(MODELES)), jugements: { consignes: consignesLues!.consignes, exemples: consignesLues!.exemples } },
+          }),
+          ...(etiquettes === null || etiquettes === undefined || etiquettes.size === 0 ? {} : { etiquettes }),
           suiteAutreOmbre: true, // SUITE-AUTRE-OMBRE-1203 : levée des suites `autre` sûres, ombre seule (jobs/passage.ts ParametresPassage.suiteAutreOmbre)
           ...(rang.anterieurs === undefined ? {} : { numerosConnusRejeu: numerosAnterieurs(rang.anterieurs, cible.filId, d.boite) }),
           // Mêmes réglages de décision que le passage (R10B-OMBRE-REGLAGE) ; `moteur_envoi` ne change que la date d'envoi, que l'ombre ne pose jamais (moteur `ombre`, sans `envoi`).
@@ -884,6 +896,7 @@ export function depsReelles(base: Base, boite: string, sources: () => Promise<So
     fichesRedaction: () => fichesGeneralesConnues(db),
     // `modeles_appris_actifs` = non : aucun modèle appris au catalogue (réglage relu à chaque exécution).
     consignes: () => lireConsignesPourOmbre(db),
+    etiquettes: () => lireEtiquettes(db),
     appris: async () => ((await tablesRedactionPresentes(db)) && (await lireReglagesRedaction(db)).apprisActifs ? fichesApprises(db) : []),
     // Recours (lot 1) : réglages relus (illisible : lève, l'exécution échoue sans appel) ; plafond mensuel ou appels du jour illisibles : atteints.
     recours: async () => {

@@ -18,12 +18,15 @@ import {
   LIBELLES_CONNAISSANCE, LIBELLES_PLAFONDS, LIBELLES_PLAFONDS_BASE, LIBELLES_PREUVES, LIBELLE_ECHEANCES, LIBELLE_JUGE, LIBELLE_PORTAIL_FUTURLOG, LIBELLES_RELANCE_FUTURLOG, LIBELLE_OMBRE_FILS, LIBELLE_RELECTURE_VALEURS,
   LIBELLE_BROUILLONS_OUVERTS, LIBELLE_CONSTAT_LU, LIBELLE_MANQUE_PAR_LIGNES, LIBELLE_MOTEUR_ENVOI, LIBELLE_RENVOI_SUR_MANQUE, LIBELLE_SOUS_CATEGORIE, LIBELLES_MARKETING,
 } from '../../../lib/journal-reglages.ts';
-import { FLUX_EQUIPE, REGLAGES_EQUIPE, SUJETS_COMPLEMENT } from '../../../lib/vocabulaire-equipe.ts';
+import { ETIQUETTES_EQUIPE, FLUX_EQUIPE, REGLAGES_EQUIPE, SUJETS_COMPLEMENT } from '../../../lib/vocabulaire-equipe.ts';
+import { LIBELLE_INTENTION } from '../../../lib/libelles.ts';
+import { SUJETS_ETIQUETTE, SUJET_SANTE } from '../../../../core/etiquettes.ts';
+import type { Intention } from '../../../../core/route/types.ts';
 
 export type SectionReglages = 'seul' | 'prepare' | 'limites' | 'textes' | 'administration';
 export type Genre =
   | 'pause' | 'interrupteur' | 'sujet' | 'pause_sujet' | 'action' | 'perte' | 'perimetre' | 'arret_actions' | 'plafond' | 'nombre' | 'liste'
-  | 'choix' | 'preuve' | 'lecture' | 'deux_positions' | 'phrases' | 'brouillons';
+  | 'choix' | 'preuve' | 'lecture' | 'deux_positions' | 'phrases' | 'brouillons' | 'etiquette';
 
 export interface Entree {
   cle: string;
@@ -588,9 +591,16 @@ function ancreSujet(f: string): string {
   return (FLUX_EQUIPE[f] ?? f).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 }
 
+// Étiquettes par sujet (ETIQUETTES-1215, core/etiquettes.ts) : une rangée par sujet, trois positions, toute l'équipe dans les trois sens.
+const ETIQUETTES: Entree[] = SUJETS_ETIQUETTE.map((sujet): Entree => ({
+  cle: `etiquette_${sujet}`, ancre: `etiquette-${sujet.replace(/_/g, '-')}`, section: 'seul', groupe: ETIQUETTES_EQUIPE.groupe,
+  libelle: sujet === SUJET_SANTE ? ETIQUETTES_EQUIPE.sante : LIBELLE_INTENTION[sujet as Intention] ?? sujet, genre: 'etiquette', equipeVoit: true,
+  mots: ETIQUETTES_EQUIPE.mots, phrases: ETIQUETTES_EQUIPE.phrases, effets: ETIQUETTES_EQUIPE.effets,
+}));
+
 export const INVENTAIRE: readonly Entree[] = [
   { cle: 'interrupteur_arret', ancre: 'pause', section: 'tete', libelle: 'Pause du service', genre: 'pause', equipeVoit: true },
-  ...SEUL, ...PREPARE, ...LIMITES, ...TEXTES, ...ADMINISTRATION,
+  ...SEUL, ...ETIQUETTES, ...PREPARE, ...LIMITES, ...TEXTES, ...ADMINISTRATION,
 ];
 export const CLES_HORS_LISTE: readonly string[] = INVENTAIRE.filter((e) => e.hors === true).map((e) => e.cle);
 
@@ -613,6 +623,33 @@ export const cleDeAncre = (ancre: string): string | null => PAR_ANCRE.get(ancre)
 export const sectionDeCle = (cle: string): string => {
   const e = PAR_CLE.get(cle);
   return e === undefined ? 'seul' : e.section === 'tete' ? 'haut' : e.section;
+};
+// Réglages dans chaque écran (Simon, 2026-12-15 : « Réglages dans chaque écran, avec moins de texte ») : l'association écran → réglages vit ICI seulement.
+// Une clé de rangée de premier niveau (jamais une sous-rangée : elle suit sa parente), possible sur plusieurs écrans ; les rangées, droits et gestes sont
+// ceux de /reglages (RangeeDe). Un écran sans entrée (Stocks, Mes chiffres : aucun réglage de l'inventaire ne les concerne) n'affiche aucun bouton.
+export const ECRANS_REGLAGES = ['aujourdhui', 'demandes', 'a_confirmer', 'stocks', 'chiffres', 'connaissance', 'reponses_types', 'campagnes'] as const;
+export type EcranReglage = typeof ECRANS_REGLAGES[number];
+export const REGLAGES_PAR_ECRAN: Readonly<Record<EcranReglage, readonly string[]>> = {
+  aujourdhui: ['envoi_actif', 'alertes_actives', 'plafond_envois_passage'],
+  demandes: ['envoi_manuel_actif', 'proposition_active', 'enquete_active', 'lecture_pieces_active', 'agent_actif', 'agent_questions_jour',
+    'relance_cliente', 'relance_delai_jours_ouvres', 'cloture_apres_relance_jours_ouvres', 'fin_attente_sans_reponse'],
+  a_confirmer: ['geste_annulation', 'geste_adresse', 'geste_renvoi', 'geste_retour', 'geste_tva', 'geste_remboursement', 'disjoncteur_gestes',
+    'gestes_max_par_jour', 'renvois_max_par_jour', 'renvois_valeur_max_jour_centimes', 'renvois_max_par_demandeur_90_jours', 'remboursement_auto_max_centimes', 'remboursement_auto_max_jour_centimes'],
+  stocks: [],
+  chiffres: [],
+  connaissance: ['geste_reponse_base', 'reponse_base_max_par_passage', 'reponse_base_max_par_jour', 'reponse_base_auto_max_jour', 'connaissance_fiches_actives',
+    'connaissance_recherche_active', 'connaissance_recherches_par_execution', 'connaissance_ombre_active', 'connaissance_boite_active'],
+  reponses_types: ['reponses_langue_cliente', 'validation_textes_requise', 'modeles_appris_actifs', 'modeles_appris_max', 'redaction_ombre_active', 'redaction_envoi', 'redaction_max_jour'],
+  campagnes: ['relance_futurlog_active', 'delai_relance_futurlog_jours', 'relance_futurlog_max'],
+};
+export const entreesDeEcran = (ecran: EcranReglage): Entree[] => REGLAGES_PAR_ECRAN[ecran].flatMap((k) => PAR_CLE.get(k) ?? []);
+// Ce que ce rôle voit dans le panneau d'un écran : tout pour Simon, pour l'équipe ce que equipeVoitRangee lui ouvre (même règle que la page Réglages).
+export const entreesVisibles = (ecran: EcranReglage, role: 'equipe' | 'admin', cartes: ReadonlyMap<string, CarteAction>): Entree[] =>
+  entreesDeEcran(ecran).filter((e) => role === 'admin' || equipeVoitRangee(e, cartes));
+export const estEcranReglage = (v: unknown): v is EcranReglage => typeof v === 'string' && (ECRANS_REGLAGES as readonly string[]).includes(v);
+export const CHEMIN_ECRAN: Readonly<Record<EcranReglage, string>> = {
+  aujourdhui: '/', demandes: '/dossiers', a_confirmer: '/remboursements', stocks: '/stocks', chiffres: '/business',
+  connaissance: '/connaissance', reponses_types: '/modeles', campagnes: '/campagnes',
 };
 export const entreesDe = (section: SectionReglages): Entree[] => INVENTAIRE.filter((e) => e.section === section && e.parent === undefined);
 export const sousRangees = (ancre: string): Entree[] => INVENTAIRE.filter((e) => e.parent === ancre);

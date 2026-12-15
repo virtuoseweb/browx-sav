@@ -521,6 +521,16 @@ crm (shopify) »).** Troisième onglet de `/marketing` (« Contenu »), administ
   Gmail et Shopify doublés), `application/lib/marketing-ventes.spec.ts`.
 - Suites dans `tasks/todo.md` (section M3).
 
+## 3 nonies. « Parcours » : flux en blocs (Simon, 2026-12-15)
+
+Écran `/parcours` de l'équipe (entrée juste avant Réglages ; « flux » est un mot interdit pour l'équipe) : chaque sujet (flux 1 à 4 d'abord, puis les autres
+sujets, puis « Autres réponses » pour les codes hors `FLUX_DU_CODE`) et chacune de ses réponses en quatre blocs, construits depuis le code par
+`application/lib/flux-blocs.ts` (`CODES_MODELE`, `FLUX_DU_CODE`, `core/catalogue-modeles.ts`, `core/gestes-positions.ts`, ancres de `reglages/inventaire.ts`).
+Première version : lecture seule ; l'édition passe par les écrans existants (texte dans Réponses types, mode du sujet et position des actions dans Réglages,
+marche d'un flux sur le Canvas pour l'administration). Aucune règle de routage n'est créée depuis l'écran. Limites : les actions sont montrées pour tout
+l'écran (aucune table code → action dans le code), les conditions de fait du registre (en codes) ne sont pas montrées, les réponses du routeur hors
+registre (T1 à T13…) n'ont pas encore de bloc « Le service vérifie » détaillé.
+
 ## 3 bis. Canvas des flux (Simon, 2026-11-11)
 
 Chaque flux se lit dans un canvas, en diagramme d'étapes à la manière de n8n ou d'un éditeur de séquences e-mail : déclencheurs,

@@ -288,7 +288,8 @@ function issue(motif: string | null): string | null {
 export function phraseJournal(l: LigneJournal): { changement: string; motif: string | null; codes: string } {
   const codes = [`avant : ${l.avant ?? 'absent'}`, `après : ${l.apres}`, l.motif && `motif : ${l.motif}`].filter(Boolean).join(' · ');
   if (l.cle === CLE_LANCEMENT) {
-    const changement = l.avant === 'envoi_manuel' && l.apres === 'manuels' ? 'Passage des messages de l\'équipe' : `Passage en ${valeur('mode_', l.apres)}`;
+    const changement = l.avant === 'envoi_manuel' && l.apres === 'manuels' ? 'Passage des messages de l\'équipe'
+      : l.apres === 'ombre_historique' ? 'Apprentissage lancé depuis l\'historique' : `Passage en ${valeur('mode_', l.apres)}`;
     return { changement, motif: issue(l.motif), codes };
   }
   if (l.cle === CLE_RELANCE_FIL) return { changement: `Fil ${(l.avant ?? '').slice(0, 8)} redécidé`, motif: issue(l.motif), codes };

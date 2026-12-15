@@ -31,6 +31,7 @@ import { dossier as vueDossier, lecteurSql } from '../../../../../store/vue-clie
 import { resoudreFil } from '../../../../lib/demandes-base.ts';
 import type { Db } from '../../../../../store/db.ts';
 import { roleDe } from '../../../../../store/reglages.ts';
+import { lireEtiquettes } from '../../../../../store/etiquettes.ts';
 
 async function membre(): Promise<string> {
   const session = await auth();
@@ -88,11 +89,14 @@ export async function proposer(avant: EtatProposer, f: FormData): Promise<EtatPr
   const phraseNonCouverte = etatNonCouverte === 'notee' ? REPONDRE.baseNonCouverte : REPONDRE.baseNonCouverteSansNote;
   const issue = await proposerPourLaDemande(
     depotProposerReel(db, { enquete: (id) => enqueteCodeeDuDossier(id, maintenant), message: dernierMessageDeLaCliente, modele: modeleActif(db) }),
-    clientAnthropic(), { dossierId, fil: champ(f, 'fil'), maintenant, valeurs: valeursPostees(f) },
+    clientAnthropic(), { dossierId, fil: champ(f, 'fil'), maintenant, valeurs: valeursPostees(f), santeAValider: await santeAValider(db) },
   ).catch(() => ({ ok: false as const, refus: 'indisponible' as const }));
   if (!issue.ok) return { statut: 'refus', texte: '', message: nonCouverte ? phraseNonCouverte : REPONDRE[issue.refus === 'sans_message' ? 'sansMessage' : issue.refus === 'reserve_equipe' ? 'reserveEquipe' : issue.refus], restantes: [], version, nonCouverte };
   return { statut: 'ok', texte: issue.texte, message: nonCouverte ? `${phraseNonCouverte} ${REPONDRE.proposee}` : REPONDRE.proposee, restantes: issue.restantes, version, nonCouverte };
 }
+
+// ETIQUETTES-1215 : la santé « À valider » dans Réglages lève la seule garde d'entrée santé de la réponse proposée ; lecture en échec : réservée.
+const santeAValider = async (db: Db): Promise<boolean> => (await lireEtiquettes(db).catch(() => new Map<string, string>())).get('sante') === 'a_valider';
 
 // Dépôt réel de la réponse tirée de la base (lot K6) : lectures du magasin, coût `reponse_base` dans appels_ia (sans passage).
 function depotProposerBaseReel(db: Db): DepotProposerBase {
@@ -135,7 +139,7 @@ export async function simulerReponse(avant: EtatProposer, f: FormData): Promise<
   const maintenant = new Date();
   const issue = await simulerReponseDuService(
     depotProposerReel(db, { enquete: (id) => enqueteCodeeDuDossier(id, maintenant), message: dernierMessageDeLaCliente, modele: modeleActif(db) }),
-    clientAnthropic(), { dossierId, fil: champ(f, 'fil'), maintenant, valeurs: valeursPostees(f) },
+    clientAnthropic(), { dossierId, fil: champ(f, 'fil'), maintenant, valeurs: valeursPostees(f), santeAValider: await santeAValider(db) },
   ).catch(() => ({ ok: false as const, message: REPONDRE.indisponible }));
   if (!issue.ok) return { statut: 'refus', texte: '', message: issue.message, restantes: [], version };
   return { statut: 'ok', texte: issue.texte, message: '', restantes: issue.restantes, version };

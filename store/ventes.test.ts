@@ -29,7 +29,7 @@ const COLONNES_0033 = {
 const COLONNES_PERMISES = {
   ventes_jours: [...COLONNES_0033.ventes_jours, 'remises_centimes', 'port_centimes', 'taxe_centimes', 'ca_produits_centimes', 'cout_centimes', 'ca_sans_cout_centimes', 'detail_le'],
   ventes_jours_produits: [...COLONNES_0033.ventes_jours_produits, 'ca_centimes', 'cout_centimes'],
-  ventes_commandes: ['id', 'jour', 'cree_le', 'commande_cle', 'client_cle', 'total_centimes', 'remises_centimes', 'port_centimes', 'taxe_centimes', 'rembourse_centimes', 'devise', 'taxes_incluses'],
+  ventes_commandes: ['id', 'jour', 'cree_le', 'commande_cle', 'client_cle', 'total_centimes', 'remises_centimes', 'port_centimes', 'taxe_centimes', 'rembourse_centimes', 'devise', 'taxes_incluses', 'pays', 'taxes'],
   ventes_commandes_lignes: ['commande_ref', 'ligne', 'produit_cle', 'variante_id', 'quantite', 'ca_centimes', 'cout_centimes'],
   catalogue_produits: ['produit_id', 'titre', 'statut', 'cree_le', 'lu_le'],
   catalogue_variantes: ['variante_id', 'produit_id', 'cout_centimes', 'cout_devise', 'stock', 'stock_suivi', 'lu_le'],

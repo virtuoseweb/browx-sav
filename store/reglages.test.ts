@@ -1,4 +1,5 @@
 import { after, before, describe, it } from 'node:test';
+import { CLES_ETIQUETTES } from '../core/etiquettes.ts';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { drizzle } from 'drizzle-orm/postgres-js';
@@ -87,8 +88,20 @@ describe('réglages de l\'application : clés et valeurs', () => {
       'marketing_attribution_jours',
       // TRADUCTION-1215 : réponse posée dans la langue de la cliente (au clic seulement).
       'reponses_langue_cliente',
+      // ETIQUETTES-1215 : une position par sujet (le service répond, à valider, l'équipe garde), en ombre.
+      ...CLES_ETIQUETTES,
     ]);
     assert.ok(FLUX.includes('precision') && FLUX.includes('flux_4'));
+  });
+
+  it('ETIQUETTES-1215 : trois positions par sujet ; la santé ne peut jamais être « le service répond »', () => {
+    assert.equal(valeurEffective('etiquette_suivi_colis', null), 'service');
+    assert.equal(valeurEffective('etiquette_sante', null), 'equipe');
+    for (const v of ['service', 'a_valider', 'equipe']) assert.equal(validerReglage('etiquette_facture', v), v);
+    assert.equal(validerReglage('etiquette_sante', 'a_valider'), 'a_valider');
+    assert.throws(() => validerReglage('etiquette_sante', 'service'), (e: unknown) => e instanceof RefusReglage && e.code === 'valeur_invalide');
+    assert.throws(() => validerReglage('etiquette_facture', 'auto'), (e: unknown) => e instanceof RefusReglage && e.code === 'valeur_invalide');
+    assert.throws(() => validerReglage('etiquette_inconnu', 'equipe'), (e: unknown) => e instanceof RefusReglage && e.code === 'cle_inconnue');
   });
 
   it('lot L13, mode_cron : valeur du moteur (absent = ombre, inconnue refusée) ; alertes_destinataires : forme canonique du moteur, 10 au plus', () => {
@@ -404,6 +417,9 @@ describe('sens de sûreté : ce qui arrête est permis à tous, ce qui peut fair
       ['marketing_contenu_max_jour', null, '49', 'arret'], ['marketing_contenu_max_jour', null, '50', 'depart'], ['marketing_contenu_max_jour', 'x', '1', 'depart'],
       ['marketing_attribution_jours', null, '3', 'depart'], ['marketing_attribution_jours', '7', '30', 'depart'],
       ['reponses_langue_cliente', null, 'oui', 'depart'], ['reponses_langue_cliente', 'oui', 'non', 'arret'],
+      // ETIQUETTES-1215 : toute l'équipe, dans les trois sens (décision de Simon du 2026-12-15, 12 h 33).
+      ['etiquette_suivi_colis', null, 'equipe', 'arret'], ['etiquette_suivi_colis', 'equipe', 'service', 'arret'], ['etiquette_sante', null, 'a_valider', 'arret'],
+      ...CLES_ETIQUETTES.map((c): [string, string | null, string, 'arret' | 'depart'] => [c, null, 'equipe', 'arret']),
     ];
     for (const f of FLUX) {
       cas.push([`mode_${f}`, 'envoi', 'ombre', 'arret'], [`mode_${f}`, null, 'brouillon', 'depart'], [`mode_${f}`, null, 'envoi', 'depart']);
@@ -810,7 +826,7 @@ describe('rôle (ADRESSES_ADMIN)', () => {
 
 describe('passage lancé : journal', () => {
   it('ouvert à l\'équipe (lot L15), le seul mode courant (lot L7a : jamais ombre, brouillon, envoi, planifie, manuels ni fil), avant toute base', async () => {
-    assert.deepEqual([...MODES_LANCEMENT], ['courant']);
+    assert.deepEqual([...MODES_LANCEMENT], ['courant', 'ombre_historique']); // + « Apprendre de l'historique » (administration, ombre seulement)
     const lignes: Record<string, unknown>[] = [];
     const fausse = { insert: () => ({ values: (v: Record<string, unknown>) => { lignes.push(v); return { returning: async () => [{ id: 3 }] }; } }) } as unknown as Db;
     assert.equal(await journaliserLancement(fausse, { auteur: 'equipe@exemple.test', role: 'equipe', mode: 'courant' }), 3);
@@ -819,6 +835,14 @@ describe('passage lancé : journal', () => {
       await assert.rejects(journaliserLancement(sansBase, { auteur: 'admin@exemple.test', role: 'admin', mode }), refus('valeur_invalide'), mode);
     }
     await assert.rejects(noterIssueLancement(sansBase, 1, 'refus_HTTP 401' as 'ambigu'), refus('valeur_invalide'));
+  });
+
+  it('« Apprendre de l\'historique » : réservé à l\'administration (refus avant toute base) ; ligne journalisée après = ombre_historique, motif demande', async () => {
+    await assert.rejects(journaliserLancement(sansBase, { auteur: 'equipe@exemple.test', role: 'equipe', mode: 'ombre_historique' }), refus('reserve_admin'));
+    const lignes: Record<string, unknown>[] = [];
+    const fausse = { insert: () => ({ values: (v: Record<string, unknown>) => { lignes.push(v); return { returning: async () => [{ id: 9 }] }; } }) } as unknown as Db;
+    assert.equal(await journaliserLancement(fausse, { auteur: 'admin@exemple.test', role: 'admin', mode: 'ombre_historique' }), 9);
+    assert.deepEqual([lignes[0]!.cle, lignes[0]!.apres, lignes[0]!.motif], ['passage_lance', 'ombre_historique', 'demande']);
   });
 
   it('lancement par l\'envoi manuel (lot L6) : auteur invalide refusé avant la base ; ligne journalisée avant = envoi_manuel, après = manuels, motif demande', async () => {

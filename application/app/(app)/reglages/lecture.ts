@@ -19,7 +19,8 @@ import { nombreAValider } from '../../../../store/remboursements.ts';
 import { reglagesAffiches, requeteJournal } from '../../../../store/reglages.ts';
 import type { ReglageAffiche, Role } from '../../../../store/reglages.ts';
 import { agentQuestions, parametres } from '../../../../store/schema.ts';
-import { CLES_HORS_LISTE } from './inventaire.ts';
+import { CLES_HORS_LISTE, entreesDeEcran } from './inventaire.ts';
+import type { EcranReglage } from './inventaire.ts';
 import { lireEtatService } from './etat-lu.ts';
 
 export interface UsageAgent { questionsPersonne: number; jetonsEquipe: number; questionsEquipe: number; enCours: number }
@@ -98,4 +99,29 @@ export async function lireReglagesPage(adresse: string, role: Role): Promise<Lec
     jeton: jetonDeclencheur(process.env) !== null,
     journal,
   };
+}
+
+// Lectures du panneau « Réglages » d'un écran : seulement ce que ses rangées affichent (les réglages, l'état du service, les faits des actions et
+// l'usage de l'agent si l'écran les porte). Aucune ne lève : une lecture en échec rend null, la rangée le dit (comme /reglages).
+export interface LecturesEcran {
+  r: Readonly<Record<string, ReglageAffiche>> | null;
+  etat: PhraseEtat;
+  faits: FaitsReglages | null;
+  usage: UsageAgent | null;
+  depenseMois: number | null;
+}
+
+export async function lireReglagesEcran(adresse: string, ecran: EcranReglage): Promise<LecturesEcran> {
+  const { db } = base();
+  const entrees = entreesDeEcran(ecran);
+  const a = (genre: string) => entrees.some((e) => e.genre === genre);
+  const [reglables, hors, etat, faits, usage, couts] = await Promise.all([
+    ou(reglagesAffiches(db)),
+    entrees.some((e) => e.hors === true) ? ou(horsListe()) : Promise.resolve(null),
+    lireEtatService(),
+    a('action') || a('arret_actions') ? ou(faitsReglages(db, new Date())) : Promise.resolve(null),
+    entrees.some((e) => e.cle === 'agent_actif') ? ou(usageAgent(adresse)) : Promise.resolve(null),
+    a('lecture') ? ou(lireCouts(db, new Date())) : Promise.resolve(null),
+  ]);
+  return { r: reglables === null ? null : { ...reglables, ...(hors ?? {}) }, etat, faits, usage, depenseMois: couts === null ? null : couts.synthese.mois.haut };
 }

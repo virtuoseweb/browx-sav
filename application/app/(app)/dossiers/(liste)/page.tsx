@@ -4,6 +4,7 @@
 // (lib/demandes-base.ts) ; le nom de la cliente arrive de Shopify ensuite, sans retenir la page.
 // Administration : l'ancienne liste (filtres flux et état, tableau des dossiers) reste entière dans les Détails techniques, rendus pour elle seule.
 import { EtiquetteEcran } from '../../../../components/etiquette-ecran.tsx';
+import { ReglagesEcran } from '../../../../components/reglages-ecran.tsx';
 import { perimetreActif } from '../../../../lib/perimetre.ts';
 import Link from 'next/link';
 import { base } from '../../../../lib/base.ts';
@@ -173,6 +174,7 @@ export default async function Demandes({ searchParams }: { searchParams: Promise
           ? <div className="entete-titre"><h1 className="display-md">{DEMANDES.titre}</h1><EtiquetteEcran /></div>
           : <h1 className="display-md">{DEMANDES.titre}</h1>}
       </header>
+      <ReglagesEcran ecran="demandes" q={r} />
 
       <div className="dm-liste-outils">
         <nav className="segmente" aria-label={DEMANDES.vues}>

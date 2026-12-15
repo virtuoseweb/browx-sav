@@ -44,7 +44,7 @@ describe('seul déclencheur de passage du dépôt', () => {
     assert.doesNotMatch(source, /console\.|NEXT_PUBLIC_/);
   });
 
-  it('sept appelants seulement, chacun avec son mode littéral : réglages (courant), envoi manuel de l\'équipe (manuels), relance d\'un fil (fil), validation d\'une réclamation (fil), campagnes (campagne, manuels), actions à confirmer et remboursement fait (manuels, H12 b lot F)', () => {
+  it('huit appelants seulement, chacun avec son mode littéral : réglages (courant), apprentissage de l\'historique (ombre_historique, administration), envoi manuel de l\'équipe (manuels), relance d\'un fil (fil), validation d\'une réclamation (fil), campagnes (campagne, manuels), actions à confirmer et remboursement fait (manuels, H12 b lot F)', () => {
     const racine = new URL('../../', import.meta.url);
     const tous = sources().filter((f) => f !== MODULE && /\blancerPassage\(/.test(readFileSync(new URL(f, racine), 'utf8'))).sort();
     // « Tout actualiser » (PASSAGE-FORCE-1215, Simon, 2026-12-15) : le passage dans le mode en vigueur, comme les Réglages, intention journalisée
@@ -60,12 +60,12 @@ describe('seul déclencheur de passage du dépôt', () => {
     assert.deepEqual(appelants, [
       'application/app/(app)/campagnes/commandes-campagne.ts',
       'application/app/(app)/dossiers/[id]/commandes-envoi-manuel.ts', 'application/app/(app)/dossiers/[id]/commandes-relance.ts',
-      'application/app/(app)/dossiers/[id]/commandes-validation.ts', 'application/app/(app)/reglages/commandes-reglages.ts',
+      'application/app/(app)/dossiers/[id]/commandes-validation.ts', 'application/app/(app)/reglages/commandes-historique.ts', 'application/app/(app)/reglages/commandes-reglages.ts',
       'application/app/(app)/remboursements/commandes-geste.ts', 'application/app/(app)/remboursements/commandes-remboursement.ts',
     ]);
     // H12 b, lot F : un clic sur une action préparée, et « Je l'ai fait dans Shopify » d'une fiche née d'une annulation, lancent `manuels` seulement,
     // une fois, intention journalisée avant l'appel et issue notée ensuite (comme l'envoi manuel).
-    for (const f of appelants.slice(5)) {
+    for (const f of appelants.slice(6)) {
       const src = readFileSync(new URL(f, racine), 'utf8');
       assert.deepEqual([...src.matchAll(/lancerPassage\(([^)]*)\)/g)].map((m) => m[1]), ["jeton, 'manuels'"], f);
       const o = ['jetonDeclencheur(process.env)', 'journaliserLancementManuel(db', "lancerPassage(jeton, 'manuels')", 'noterIssueLancement(db'].map((x) => src.indexOf(x));
@@ -101,7 +101,13 @@ describe('seul déclencheur de passage du dépôt', () => {
     const ordreV = ['export async function valider(', 'jetonDeclencheur(process.env) === null', 'preparerValidation(', 'reserverValidation(db', 'await lancer(db'].map((x) => validation.indexOf(x, validation.indexOf('export async function valider(')));
     assert.ok(ordreV.every((i) => i > 0), String(ordreV));
     assert.deepEqual([...ordreV].sort((a, b) => a - b), ordreV);
-    const reglages = readFileSync(new URL(appelants[4]!, racine), 'utf8');
+    // Apprentissage de l'historique : administration seule, intention journalisée avant l'appel, issue notée ensuite, un seul appel, mode littéral.
+    const hist = readFileSync(new URL(appelants[4]!, racine), 'utf8');
+    assert.deepEqual([...hist.matchAll(/lancerPassage\(([^)]*)\)/g)].map((m) => m[1]), ["jeton, 'ombre_historique'"]);
+    const oh = ["role !== 'admin'", 'jetonDeclencheur(process.env)', "mode: 'ombre_historique'", "lancerPassage(jeton, 'ombre_historique')", 'noterIssueLancement(db, id, issue)'].map((x) => hist.indexOf(x));
+    assert.ok(oh.every((i) => i > 0), String(oh));
+    assert.deepEqual([...oh].sort((a, b) => a - b), oh);
+    const reglages = readFileSync(new URL(appelants[5]!, racine), 'utf8');
     assert.deepEqual([...reglages.matchAll(/lancerPassage\(jeton, [^;]*;/g)].map((m) => m[0]), ["lancerPassage(jeton, 'courant');"]);
     assert.match(reglages, /journaliserLancement\(db, \{ auteur: adresse, role, mode: 'courant' \}\)/);
     assert.doesNotMatch(reglages, /manuels|champ\(f, 'mode'\)/);
@@ -116,7 +122,7 @@ describe('seul déclencheur de passage du dépôt', () => {
     // Lot L9 : un groupe par campagne, comme par fil (un groupe unique remplacerait en silence un run en attente).
     assert.match(yml, /group: \$\{\{ inputs\.mode == 'manuels' && 'passage-manuels' \|\| inputs\.mode == 'fil' && format\('passage-fil-\{0\}', inputs\.fil\) \|\| inputs\.mode == 'campagne' && format\('passage-campagne-\{0\}', inputs\.campagne\) \|\| 'passage' \}\}/);
     const reglages = readFileSync(new URL('store/reglages.ts', new URL('../../', import.meta.url)), 'utf8');
-    assert.match(reglages, /export const MODES_LANCEMENT = \['courant'\] as const;/);
+    assert.match(reglages, /export const MODES_LANCEMENT = \['courant', 'ombre_historique'\] as const;/);
     const schema = readFileSync(new URL('store/schema.ts', new URL('../../', import.meta.url)), 'utf8');
     assert.match(schema, /export const MODES_PASSAGE = \['ombre', 'brouillon', 'envoi'\] as const;/);
   });

@@ -382,3 +382,13 @@ describe('carte d’une décision réelle : jamais « Non simulé »', () => {
     assert.ok(simulee.nonSimule.length > 0 && simulee.relance !== null);
   });
 });
+
+describe('chemin de décision (CHEMIN-DECISION-1215)', () => {
+  it('nomme le sujet et qui a tranché : règles écrites, IA qui choisit un modèle, agent IA, correction', () => {
+    assert.equal(vue(carte()).chemin, 'Sujet « Suivi de colis ». Les règles écrites de ce sujet, sans IA.');
+    assert.match(vue(carte({ codeMessage: 'T20', etape: 'moteur_choix' })).chemin, /^Sujet « Question produit »\. L’IA a choisi la réponse/);
+    assert.match(vue(carte({ route: 'exception', routeAujourdhui: 'exception', codeMessage: null, etape: 'recours_equipe' })).chemin, /^L’agent IA, en dernier recours/);
+    assert.match(vue(carte({ regle: 'consigne 4' })).chemin, /Votre correction n° 4/);
+    assert.equal(vue(carte({ route: 'exception', routeAujourdhui: 'exception', codeMessage: null, etape: null })).chemin, 'Les règles générales du service (sécurité, attente, cas à ne pas traiter seul).');
+  });
+});

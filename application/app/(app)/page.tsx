@@ -8,6 +8,7 @@ import { Suspense } from 'react';
 import type { ReactNode } from 'react';
 import { auth } from '../../auth.ts';
 import { Aujourdhui } from '../../components/aujourdhui.tsx';
+import { ReglagesEcran } from '../../components/reglages-ecran.tsx';
 import { base } from '../../lib/base.ts';
 import { prenomDe } from '../../lib/aujourdhui.ts';
 import { roleCourant } from '../../lib/role.ts';
@@ -167,6 +168,7 @@ export default async function PageAujourdhui({ searchParams }: { searchParams: P
   const r = role ?? 'equipe';
   return (
     <>
+      <ReglagesEcran ecran="aujourdhui" q={sp} />
       <Aujourdhui role={r} prenom={prenomDe(session?.user?.name)} maintenant={new Date()} recents={sp.ordre === 'recents'} />
       {r === 'admin' && <DetailsTechniques />}
     </>

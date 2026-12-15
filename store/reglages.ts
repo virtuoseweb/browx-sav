@@ -7,6 +7,7 @@
 // disjoncteur ouvert, plafond baissé) est permis à toute adresse autorisée ; ce qui peut faire partir des envois (tout le reste) est réservé
 // au rôle admin (ADRESSES_ADMIN). Fermer un disjoncteur exige en plus la case « jeu d'or et 20 actions en ombre vérifiés » (docs/routage.md
 // §8.4), notée dans le journal comme --accord-simon de jobs/disjoncteur.ts. Toute modification exige une confirmation explicite.
+import { CLES_ETIQUETTES, positionDeValeur as positionEtiquetteDeValeur, sujetDeCle as sujetEtiquette } from '../core/etiquettes.ts';
 import { CLE_CONSTAT_FUTURLOG } from '../core/futurlog-constat.ts';
 import { CLES_RELANCE_FUTURLOG, CLE_DELAI_RELANCE_FUTURLOG, CLE_RELANCE_FUTURLOG_ACTIVE, CLE_RELANCE_FUTURLOG_MAX, delaiRelanceFuturlogDeValeur, relanceActiveDeValeur, relanceFuturlogMaxDeValeur } from '../core/relance-futurlog.ts';
 import { CLES_MARCHE, CLE_SUITE_PIECES, CLE_VALIDATION_TEXTES, marcheDeValeur, suitePiecesDeValeur, validationTextesDeValeur } from '../core/flux.ts';
@@ -190,6 +191,8 @@ export const CLES_REGLABLES: readonly string[] = [
   // panneau), quota du jour (30 au plus) et fréquence par cliente ; lot M2 : appels à l'agent de contenu par jour ; lot M3 : fenêtre d'attribution des ventes.
   CLE_MARKETING_ACTIF, CLE_MARKETING_ENVOI, CLE_MARKETING_QUOTA, CLE_MARKETING_FREQUENCE, CLE_MARKETING_CONTENU_MAX, CLE_MARKETING_ATTRIBUTION,
   CLE_REPONSES_LANGUE_CLIENTE,
+  // Étiquettes de l'équipe par sujet (ETIQUETTES-1215, core/etiquettes.ts) : une clé par sujet, trois positions, appliquées en ombre seulement.
+  ...CLES_ETIQUETTES,
 ];
 export { CLE_MARKETING_ACTIF, CLE_MARKETING_ENVOI, CLE_MARKETING_QUOTA, CLE_MARKETING_FREQUENCE, CLE_MARKETING_CONTENU_MAX, CLE_MARKETING_ATTRIBUTION };
 export { CLE_RECOURS_ACTIF, CLE_RECOURS_ENVOI, CLE_RECOURS_MAX_JOUR, CLE_RECOURS_MOTIFS };
@@ -211,7 +214,9 @@ export const CLE_LANCEMENT = 'passage_lance'; // ligne de journal d'un passage l
 // Lot L7a (Simon, 2026-11-12) : le bouton de l'application ne lance que le passage dans le mode en vigueur (`courant` : mode_cron en base, comme le
 // planifié, mais tout de suite et non planifié). Plus de choix ombre, brouillon ou envoi : un passage en ombre décidait les fils nouveaux, qui
 // n'auraient plus reçu de réponse automatique une fois l'envoi ouvert. Le lancement à la main depuis GitHub garde ses options.
-export const MODES_LANCEMENT = ['courant'] as const;
+// « Apprendre de l'historique » (2026-12-15, administration seule, application/app/(app)/reglages/commandes-historique.ts) : `ombre_historique` lance
+// seulement le rejeu en ombre de conversations passées (jamais un passage, jamais un envoi).
+export const MODES_LANCEMENT = ['courant', 'ombre_historique'] as const;
 
 export type CodeRefus =
   | 'cle_inconnue' | 'valeur_invalide' | 'reserve_admin' | 'confirmation_requise' | 'verification_requise' | 'auteur_invalide' | 'panneau_requis';
@@ -238,6 +243,7 @@ export function valeurEffective(cle: string, brute: string | null): string {
   if (cle === CLE_VALIDATION_TEXTES) return validationTextesDeValeur(brute) ? 'oui' : 'non';
   if (estCleAgent(cle)) return valeurAgent(cle, brute);
   if (cle === CLE_ENQUETE || cle === CLE_PROPOSITION || cle === CLE_SOUS_CATEGORIE || cle === CLE_MOTEUR || cle === CLE_VALEURS_RELECTURE || cle === CLE_JUGE || cle === CLE_REPONSES_LANGUE_CLIENTE) return brute === 'oui' ? 'oui' : 'non';
+  if (sujetEtiquette(cle) !== null) return positionEtiquetteDeValeur(sujetEtiquette(cle)!, brute); // santé : jamais `service` (lève)
   if (cle === CLE_PORTAIL_FUTURLOG) return brute === null || brute === 'oui' ? 'oui' : 'non';
   if (cle === CLE_RELANCE_FUTURLOG_ACTIVE) return relanceActiveDeValeur(brute) ? 'oui' : 'non';
   if (cle === CLE_DELAI_RELANCE_FUTURLOG) return String(delaiRelanceFuturlogDeValeur(brute));
@@ -340,6 +346,9 @@ export function sensDuChangement(cle: string, avant: string | null, apres: strin
   if (estCleAgent(cle)) return sensAgent(cle, avant, apres);
   if (estCleMarche(cle)) return apres === 'arret' ? 'arret' : 'depart'; // couper un flux : toute l'équipe ; le remettre en marche : administration
   if (cle === CLE_SUITE_PIECES) return apres === 'non' ? 'arret' : 'depart'; // rendre la suite à la fiche de validation : arrêt
+  // Étiquettes (décision de Simon du 2026-12-15, 12 h 33 : « c'est à l'équipe de statuer elle-même ») : toute l'équipe, dans les trois sens. Elles ne
+  // s'appliquent qu'en ombre et ne font que rendre une demande à l'équipe ; la santé ne peut jamais être `service` (valeurEffective lève).
+  if (sujetEtiquette(cle) !== null) return 'arret';
   if (cle === CLE_REPONSES_LANGUE_CLIENTE) return apres === 'non' ? 'arret' : 'depart'; // couper : toute l'équipe ; ouvrir : administration
   if (cle === CLE_VALIDATION_TEXTES) return apres === 'oui' ? 'arret' : 'depart'; // exiger la validation des textes : arrêt ; la lever : administration
   if (cle === CLE_ENQUETE || cle === CLE_PROPOSITION || cle === CLE_SOUS_CATEGORIE || cle === CLE_LECTURE_PIECES || cle === CLE_MOTEUR || cle === CLE_VALEURS_RELECTURE || cle === CLE_JUGE || cle === CLE_PORTAIL_FUTURLOG) return apres === 'oui' ? 'depart' : 'arret';
@@ -621,6 +630,7 @@ const ISSUE_LANCEMENT = /^(?:accepte|ambigu|refus_[A-Za-z0-9_]{1,40})$/;
 export async function journaliserLancement(db: Db, d: { auteur: string; role: Role; mode: string }): Promise<number> {
   const auteur = exigerAuteur(d.auteur);
   if (!(MODES_LANCEMENT as readonly string[]).includes(d.mode)) throw new RefusReglage('valeur_invalide');
+  if (d.mode === 'ombre_historique' && d.role !== 'admin') throw new RefusReglage('reserve_admin'); // apprentissage sur l'historique : administration seule
   const [l] = await db.insert(journalReglages).values({ auteur, cle: CLE_LANCEMENT, avant: null, apres: d.mode, motif: 'demande' })
     .returning({ id: journalReglages.id });
   return l!.id;

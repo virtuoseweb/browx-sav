@@ -84,6 +84,23 @@ describe('proposerPourLaDemande : santé, allergie et litige restent à l\'équi
       assert.deepEqual([appels.length, journal.length], [0, 0]);
     });
   }
+  it('santé « À valider » (ETIQUETTES-1215) : la garde d’entrée santé tombe, pas celle du litige ; la réponse reste contrôlée en sortie', async () => {
+    const sante = { objet: 'Question', texte: 'Bonjour, j’ai eu une réaction allergique après le rehaussement, que faire ?' };
+    const ok = fauxClient({ choix: 'texte_ia', gabarit: BON });
+    const r = await proposerPourLaDemande(fauxDepot({ message: sante }).d, ok.client, { ...q, santeAValider: true });
+    assert.equal(r.ok, true);
+    assert.equal(ok.appels.length, 1);
+    // Sans le choix de l'équipe : réservée, aucun appel.
+    const sans = fauxClient({ choix: 'texte_ia', gabarit: BON });
+    assert.deepEqual(await proposerPourLaDemande(fauxDepot({ message: sante }).d, sans.client, q), { ok: false, refus: 'reserve_equipe' });
+    assert.equal(sans.appels.length, 0);
+    // Litige : toujours réservé.
+    const litige = { objet: 'Commande #10001', texte: 'Bonjour, je vais porter plainte, c\'est une arnaque.' };
+    assert.deepEqual(await proposerPourLaDemande(fauxDepot({ message: litige }).d, fauxClient({ choix: 'texte_ia', gabarit: BON }).client, { ...q, santeAValider: true }), { ok: false, refus: 'reserve_equipe' });
+    // Une réponse qui parle de santé reste refusée en sortie.
+    const parle = fauxClient({ choix: 'texte_ia', gabarit: 'Bonjour {prenom},\n\nCe produit est hypoallergénique et sans danger.' });
+    assert.deepEqual(await proposerPourLaDemande(fauxDepot({ message: sante }).d, parle.client, { ...q, santeAValider: true }), { ok: false, refus: 'refusee' });
+  });
   it('message ordinaire, réponse proposée qui parle de santé : refusée (comme le chemin de la base), rien n\'est posé, l\'appel est compté', async () => {
     const ordinaire = { objet: 'Question kit', texte: 'Bonjour, le kit découverte convient-il pour débuter ? Merci' };
     for (const gabarit of [
