@@ -537,6 +537,8 @@ export const minusculeInitiale = (t: string): string => (t === '' || NOMS_PROPRE
 // Flux d'envoi (store/db.ts FLUX) : « Flux 1 », « Précision » ; une valeur inconnue garde son code.
 // Flux du lot 1 (2026-11-16, store/db.ts FLUX_DU_CODE) : leur nom, jamais la clé à tiret bas.
 const FLUX_NOMMES: Record<string, string> = {
+  // Les quatre premiers flux nommés par ce qu'ils font (demande de Simon, 2026-12-15), mêmes mots que l'écran Preuves (motDuFlux).
+  flux_1: 'Suivi de colis', flux_2: 'Rétractation', flux_3: 'Erreur de produit', flux_4: 'Livré non reçu',
   precision: 'Précision', question_produit: 'Question produit', produit_defectueux: 'Produit défectueux', partenariat: 'Partenariat',
   // Flux manquants (2026-11-23).
   livraison_avant_achat: 'Livraison avant achat', facture: 'Facture', professionnel: 'Professionnelle', formation: 'Formation', code_promo_fidelite: 'Code promo et fidélité', frais_retour: 'Frais de retour',
