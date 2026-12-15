@@ -434,6 +434,7 @@ export function ligneDecision(d: DecisionEntree): typeof decisions.$inferInsert 
     intentionA: d.A?.intention ?? null,
     intentionB: d.B?.intention ?? null,
     contexteCas: contexteDeCas(d.sortie, d.entree ?? null),
+    etape: /^[a-z0-9_]{1,60}$/.test(d.sortie.diagnostic.etape ?? '') ? d.sortie.diagnostic.etape : null,
     tokensEntree: d.tokens?.entree ?? null,
     tokensSortie: d.tokens?.sortie ?? null,
   };

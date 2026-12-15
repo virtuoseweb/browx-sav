@@ -16,6 +16,17 @@ export const CARTE = {
   introduction: 'Juste avant chaque réponse de votre équipe, le service rejoue sa décision. Rien n’est envoyé et aucun brouillon n’est créé. Vos avis servent à mesurer le service avant qu’il réponde seul.',
   titreSimulation: 'Ce que le service aurait fait',
   titreDecision: 'Ce que le service a décidé',
+  // Chemin de décision (CHEMIN-DECISION-1215) : qui a tranché, et dans quel flux (core/chemin-decision.ts). Une phrase, sans code.
+  chemin: 'Comment il a décidé',
+  cheminPar: {
+    correction: (n: number) => `Votre correction n° ${n} : elle s’applique aux cas de même contexte.`,
+    modele_appris: 'Un modèle appris : rédigé une fois par l’IA, contrôlé, puis réutilisé.',
+    agent_ia: 'L’agent IA, en dernier recours : aucune règle écrite ne savait répondre.',
+    moteur: 'L’IA a choisi la réponse dans la liste des modèles Brow.X ; le code a vérifié les faits.',
+    flux: 'Les règles écrites de ce sujet, sans IA.',
+    regles: 'Les règles générales du service (sécurité, attente, cas à ne pas traiter seul).',
+  },
+  cheminFlux: (nom: string) => `Sujet « ${nom} ».`,
   rang: (k: number) => `Réponse n° ${k} de votre équipe`,
   rangOuvert: 'Dernier message de la cliente, pas encore de réponse de votre équipe',
   sansReponsesPrecedentes: 'Simulé sans vos réponses précédentes : le service ne voit que les messages de la cliente.',

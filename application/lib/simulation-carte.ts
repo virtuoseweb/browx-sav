@@ -10,7 +10,8 @@ import { estJourOuvre } from '../../core/route/calendrier.ts';
 import type { AvisLu, CarteLue } from '../../store/revue-simulations.ts';
 import type { EtatEtape, SourceEtat } from './suivi.ts';
 import type { CorrectionVue } from './correction-vue.ts';
-import { FAMILLE_ETRANGERE, SIGNAL, libelleIntention } from './libelles.ts';
+import { FAMILLE_ETRANGERE, SIGNAL, libelleFlux, libelleIntention } from './libelles.ts';
+import { cheminDecision } from '../../core/chemin-decision.ts';
 import { decouperBloc, objetDe, segmentsDe } from './modeles.ts';
 import { raisonLaissee } from './demandes.ts';
 import { RAISONS_SIMULEES, estRaisonGenerique, raisonExacte, raisonSimulee } from './vocabulaire-categories.ts';
@@ -48,6 +49,7 @@ export interface CarteVue {
   gestes: Geste[];
   gestesSiAutorise: boolean; // les gestes ne sont pas permis aujourd'hui : ils ne partiraient pas
   pourquoi: string[]; // règles et motif, en mots
+  chemin: string; // CHEMIN-DECISION-1215 : qui a tranché (flux nommé, IA, correction), une phrase
   faits: string[]; // ce que le service a vérifié
   arret: string | null; // où la chaîne s'est arrêtée
   relance: string | null;
@@ -220,6 +222,9 @@ export function carteVue(c: CarteLue, modeles: Readonly<Record<string, string | 
   }
   if (bloque) pourquoi.push(`Ce type de réponse n’est pas encore ouvert au service${nom === null ? '' : ` (${nom.toLocaleLowerCase('fr-FR')})`} : il vous l’aurait laissée.`);
   if (precis === null) pourquoi.push(...reglesEquipe(c.regle));
+  const ch = cheminDecision({ route: c.route, codeMessage: c.codeMessage, regle: c.regle, etape: c.etape });
+  const parQui = ch.par === 'correction' ? CARTE.cheminPar.correction(ch.consigne!) : CARTE.cheminPar[ch.par];
+  const chemin = ch.flux === null ? parQui : `${CARTE.cheminFlux(libelleFlux(ch.flux))} ${parQui}`;
   const raisonCle = laissee ? raisonSimulee(c.motif, c.route, c.routeAujourdhui) : null;
   const gestesFuturlog = gestes.some((g) => g.genre === 'reclamation' || g.genre === 'relance');
   // « Non simulé » ne se dit que d'une simulation : une décision réelle dit ce qui a eu lieu.
@@ -257,7 +262,7 @@ export function carteVue(c: CarteLue, modeles: Readonly<Record<string, string | 
     titre: reel ? CARTE.titreDecision : CARTE.titreSimulation,
     rang, rangPhrase: rang === null ? null : rang > 1 && c.reponseEquipeLe === null ? CARTE.rangOuvert : CARTE.rang(rang), sansReponsesPrecedentes: !reel && c.contexteEquipeRetire,
     laissee, rien: rien || (!laissee && aucunGeste), headline, gestes: bloque || !laissee ? gestes : [], gestesSiAutorise: bloque,
-    pourquoi, faits: faitsDe(c), arret: laissee ? etape : null,
+    pourquoi, chemin, faits: faitsDe(c), arret: laissee ? etape : null,
     manque: raisonCle === null ? null : RAISONS_SIMULEES[raisonCle], nonSimule,
     relance: tickets && !laissee && !reel ? CARTE.relance : null,
     sortie, comparaison, reponseLe: reel ? null : c.reponseEquipeLe, avis: { mon: mon === undefined ? null : avisVue(mon), autres: c.avis.filter((a) => a.auteur !== moi).length },
