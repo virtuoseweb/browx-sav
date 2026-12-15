@@ -178,6 +178,15 @@ a { color: var(--link-deep); text-decoration: none; }
 .menu-compte { gap: var(--e-3); justify-items: start; padding-top: var(--e-4); border-top: 1px solid var(--hairline); }
 .menu-groupe { display: grid; gap: var(--e-1); }
 .menu-groupe-titre { margin: 0; padding: 0 var(--e-3); color: var(--body); }
+.menu-groupe-bascule {
+  display: flex; align-items: center; gap: var(--e-2); width: 100%; height: 32px; border: 0; border-radius: var(--r-sm); background: none;
+  font-family: inherit; text-align: left; cursor: pointer; transition: background-color 120ms, color 120ms;
+}
+.menu-groupe-bascule > span:first-child { flex: 1; }
+.menu-groupe-bascule:hover { background: var(--canvas-soft-2); color: var(--ink); }
+.menu-chevron { display: inline-block; font-size: 16px; line-height: 1; transition: transform 120ms; }
+.menu-groupe[data-deplie='true'] .menu-chevron { transform: rotate(90deg); }
+.menu-groupe[data-deplie='false'] > ul { display: none; }
 .menu ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
 /* Lignes du menu bornées à .menu-groupe : `.menu a` (0,1,1) attraperait aussi le lien de l'état du service posé en tête du menu
    entre 601 et 900 px et au téléphone (hauteur figée, marqueurs empilés sur les groupes). */
@@ -545,7 +554,7 @@ td.td-court .rangee { flex-wrap: nowrap; }
     padding: var(--e-4) var(--gouttiere) var(--e-8); overflow-y: auto; overscroll-behavior: contain;
   }
   .menu-compte { display: grid; }
-  .menu-groupe a { height: 48px; }
+  .menu-groupe a, .menu-groupe-bascule { height: 48px; }
   .etat-menu .etat-bouton { min-height: 48px; }
   .etat-pause .bouton { min-height: var(--cible-tactile); }
   .case { min-height: var(--cible-tactile); align-items: center; }

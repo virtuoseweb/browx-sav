@@ -110,6 +110,16 @@ export function CoquilleNavigation({ etat, etatMenu, compte, email, recherche, c
   const chemin = usePathname();
   const [menu, setMenu] = useState(false);
   const [rechercheOuverte, setRechercheOuverte] = useState(false);
+  // Groupes titrés (Espace Simon) : repliés par défaut, pour que l'équipe, qui partage le compte d'administration, ne voie que ses
+  // écrans. Une page du groupe ouverte le déplie ; le bouton le replie ou le déplie à la main.
+  const [deplies, setDeplies] = useState<Record<string, boolean>>({});
+  useEffect(() => {
+    setDeplies((d) => {
+      let n = d;
+      for (const g of groupes) if (g.titre !== null && d[g.titre] !== true && g.entrees.some((e) => estActif(e, chemin))) n = { ...n, [g.titre]: true };
+      return n;
+    });
+  }, [chemin, groupes]);
   const boutonMenu = useRef<HTMLButtonElement>(null);
   const boutonRecherche = useRef<HTMLButtonElement>(null);
   const cadreRecherche = useRef<HTMLDivElement>(null);
@@ -172,11 +182,22 @@ export function CoquilleNavigation({ etat, etatMenu, compte, email, recherche, c
         <nav className="menu" id="menu-principal" aria-label="Sections" data-ouvert={menu}>
           <div className="menu-etat">{etatMenu}</div>
           {groupes.map((g, i) => {
-            const idTitre = g.titre === null ? undefined : `menu-groupe-${i}`;
+            const titre = g.titre;
+            const idTitre = titre === null ? undefined : `menu-groupe-${i}`;
+            const deplie = titre === null || deplies[titre] === true;
             return (
-              <div key={g.titre ?? i} className="menu-groupe" data-groupe={g.titre === null ? 'commun' : 'espace'}>
-                {g.titre !== null && <p className="menu-groupe-titre" id={idTitre}>{g.titre}</p>}
-                <ul aria-labelledby={idTitre}>
+              <div key={titre ?? i} className="menu-groupe" data-groupe={titre === null ? 'commun' : 'espace'} data-deplie={deplie}>
+                {titre !== null && (
+                  <button
+                    type="button" className="menu-groupe-titre menu-groupe-bascule" id={idTitre} aria-expanded={deplie} aria-controls={`${idTitre}-liste`}
+                    onClick={() => setDeplies((d) => ({ ...d, [titre]: !deplie }))}
+                  >
+                    <span>{titre}</span>
+                    {!deplie && g.entrees.map((s) => (s.compteur !== undefined ? <span key={s.href}>{compteurs[s.compteur]}</span> : null))}
+                    <span className="menu-chevron" aria-hidden="true">›</span>
+                  </button>
+                )}
+                <ul aria-labelledby={idTitre} id={idTitre === undefined ? undefined : `${idTitre}-liste`}>
                   {g.entrees.map((s) => (
                     <li key={s.href}>
                       <Link href={s.href} aria-current={estActif(s, chemin) ? 'page' : undefined} data-perimetre={s.perimetre} onClick={() => { versContenu.current = menu; setMenu(false); }}>
