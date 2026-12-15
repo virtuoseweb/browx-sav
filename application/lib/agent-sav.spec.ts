@@ -646,7 +646,8 @@ describe('agent sur base réelle', { skip: URL_BASE ? false : 'SAV_TEST_DATABASE
     const r = await poser(f.client, { portee: 'demande', dossierId: dossierA, question: 'Tout lire ?' });
     assert.ok(Date.now() - debut < 5000);
     assert.equal(r.etat, 'reponse');
-    assert.deepEqual(filsLus, ['fA'], 'Gmail lu une seule fois');
+    // Le fil gardé en base sert d'abord (LECTURES-GARDEES-1215) : Gmail lu au plus une fois, jamais une fois par appel.
+    assert.ok(filsLus.length <= 1 && filsLus.every((f) => f === 'fA'), 'Gmail lu au plus une fois');
     const retours = f.recus[1].messages.at(-1).content as any[];
     assert.equal(retours.length, 40);
     assert.ok(retours.filter((x) => !x.is_error).length <= 5);
