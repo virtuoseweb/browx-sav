@@ -207,6 +207,12 @@ describe('correction d’une étape : proposition fermée et garde-fous', () => 
     assert.deepEqual(motsDe(html.replace(/<p data-texte-cliente[\s\S]*?<\/p>/g, '')), []);
   });
 
+  it('rendu : la carte dit comment le service a décidé (CHEMIN-DECISION-1215), sans mot interdit', () => {
+    const html = rendreCarte(carte({ chemin: 'Sujet « Suivi de colis ». Les règles écrites de ce sujet, sans IA.' }));
+    assert.match(html, /<p class="marge-nulle" data-chemin="true"><strong>Comment il a décidé : <\/strong>Sujet « Suivi de colis »\. Les règles écrites de ce sujet, sans IA\.<\/p>/);
+    assert.deepEqual(motsDe(html.replace(/<p data-texte-cliente[\s\S]*?<\/p>/g, '')), []);
+  });
+
   it('rendu : étape mise de côté par sécurité, la correction est gardée et le dit, aucune proposition', () => {
     const html = rendreCarte(carte({ avis: { mon, autres: 0 }, correction: { etat: 'gardee', texte: null, proposition: null, exemple: false, autres: 0 } }));
     assert.ok(html.includes(CORRECTION.securite));

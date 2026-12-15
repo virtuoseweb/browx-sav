@@ -27,6 +27,9 @@ export const FENETRE_MAX_JOURS = 30;
 export const MARGE_MS = 10 * 60_000;
 export const ESSAIS = 3;
 export const FILS_MAX_PAR_COLLECTE = 500;
+// Fils des demandes jamais gardés (demandes plus anciennes que la fenêtre, ouvertes avant la collecte) : ajoutés à chaque collecte, les plus
+// récentes d'abord, jusqu'à ce que toutes les demandes s'ouvrent depuis la base. Un fil supprimé dans Gmail (abandonné) n'est jamais repris.
+export const MANQUANTS_PAR_COLLECTE = 200;
 export const LECTURES_PARALLELES = 8; // Gmail : 250 unités par seconde et par utilisateur, threads.get en coûte 10
 
 export interface SourcesCollecte {
@@ -76,7 +79,12 @@ export async function collecter(db: Db, s: SourcesCollecte, maintenant: Date = n
   await noterReussite(db, 'gmail', 'lecture', ['liste'], maintenant);
   // Les fils restés en échec (collecte précédente, page de l'application) sont relus d'abord, même hors de la fenêtre.
   const enReprise = (await lireReprisesOuvertes(db, 'gmail').catch(() => [])).filter((r) => r.operation === 'lecture' && r.objet !== 'liste').map((r) => r.objet);
-  const liste = [...new Set([...enReprise, ...listes.map((f) => f.id)])].slice(0, FILS_MAX_PAR_COLLECTE).map((id) => ({ id }));
+  const manquants = await db.execute<{ fil_id: string }>(sql`
+    select df.fil_id from dossiers_fils df join dossiers d on d.id = df.dossier_id
+    where not exists (select 1 from fils_gardes g where g.fil_id = df.fil_id)
+      and not exists (select 1 from reprises_api r where r.source = 'gmail' and r.operation = 'lecture' and r.objet = df.fil_id and r.abandonnee)
+    group by df.fil_id order by max(d.maj_le) desc limit ${MANQUANTS_PAR_COLLECTE}`).then((r) => [...r].map((l) => l.fil_id), () => [] as string[]);
+  const liste = [...new Set([...enReprise, ...listes.map((f) => f.id), ...manquants])].slice(0, FILS_MAX_PAR_COLLECTE).map((id) => ({ id }));
   const dejaEnReprise = new Set(enReprise);
   let gardes = 0;
   let echecs = 0;

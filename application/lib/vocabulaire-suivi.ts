@@ -148,7 +148,7 @@ export const CORRECTION = {
   preferer: (nom: string): string => `Préférer « ${nom} » dans ce cas.`,
   exclure: (nom: string): string => `Ne plus proposer « ${nom} » dans ce cas.`,
   laisser: 'Vous laisser la demande dans ce cas.',
-  attente: 'Le service suit votre correction sur les demandes semblables (même sujet, même raison), sans rien envoyer : les prochaines étapes montrent ce qu’il aurait fait, comparé à la réponse de votre équipe. Un exemple « C’est juste » contraire l’arrête.',
+  attente: 'Le service applique votre correction aux seules demandes de même contexte (même sujet, même état de la commande, même transporteur, même délai, même genre de message), sans rien envoyer. Quand un détail diffère, l’IA s’en sert comme repère et juge si la différence change la réponse. Une étape jugée avant le 15 décembre n’a pas ce contexte : sa correction sert seulement de repère. Un exemple « C’est juste » contraire l’arrête.',
   limites: 'Une correction ne peut ni ouvrir l’envoi, ni lever un plafond de remboursement, ni changer ce qui est mis de côté par sécurité : cela reste à Simon.',
   securite: 'Cette étape est mise de côté par sécurité : le service ne la traite jamais seul. Votre correction est gardée pour Simon, elle ne change rien ici.',
   votreTexte: 'Votre texte',

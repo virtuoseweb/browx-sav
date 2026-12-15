@@ -2,6 +2,7 @@
 // Une campagne agit sur une sélection de dossiers existants, chacun dans son fil ; la création est réservée à l'administration.
 import Link from 'next/link';
 import { base } from '../../../lib/base.ts';
+import { ReglagesEcran } from '../../../components/reglages-ecran.tsx';
 import { exigerAdmin } from '../../../lib/role.ts';
 import { NOM_CAMPAGNES } from '../../../lib/noms-ecrans.ts';
 import { EnTete, EtatVide, Section, StatutMarqueur, dateParis } from '../../../lib/affichage.tsx';
@@ -15,8 +16,9 @@ export const metadata = { title: `${NOM_CAMPAGNES} · SAV Brow.X` };
 
 const LIGNES = 50;
 
-export default async function Campagnes() {
+export default async function Campagnes({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   await exigerAdmin(); // Espace Simon : l'équipe est renvoyée vers / (lib/role.ts)
+  const q = await searchParams;
   const liste = await requeteCampagnes(base().db, LIGNES);
   return (
     <>
@@ -24,6 +26,7 @@ export default async function Campagnes() {
         titre={NOM_CAMPAGNES}
         phrase="Un message de l'équipe ou une relance du flux, sur une sélection de dossiers existants. Chaque dossier reçoit dans son propre fil, jamais deux réponses."
       />
+      <ReglagesEcran ecran="campagnes" q={q} />
       <Section titre={`${liste.length} campagne${liste.length > 1 ? 's' : ''}`} id="titre-campagnes"
         action={<Link href="/campagnes/nouvelle" className="bouton bouton-principal">Nouvelle campagne</Link>}>
         {liste.length === 0

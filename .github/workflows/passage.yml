@@ -32,7 +32,7 @@ on:
         type: boolean
         default: false
       mode:
-        description: 'Plafond du passage, appliqué flux par flux avec mode_flux_N (ombre si absent). brouillon : brouillons Gmail adressés à la boîte SAV, sans envoi ; nettoyer ensuite avec jobs/nettoyer.ts. envoi : envois réels et tickets Futurlog par jobs/actions.ts, flux par flux, seulement si envoi_actif = oui, mode_flux_N = envoi et disjoncteur fermé (un flux sans réglage reste en ombre), au plus plafond_envois_passage envois ; jamais en rejeu ; accord de Simon requis (AGENTS.md). planifie : comme le cron (mode_cron en base, filtre horaire), pour le déclencheur externe. manuels : réconciliation et envois manuels de l''application seulement, sans lecture de fils ni décision, lancé par l''application. courant : le mode en vigueur (mode_cron en base), tout de suite, non planifié, lancé par l''application. fil : le seul fil de l''entrée fil, décidé de nouveau dans le mode en vigueur, sans liste ni curseur, lancé par l''application. campagne : les cibles encore sans issue de la campagne de l''entrée campagne, chacune décidée de nouveau comme fil, lancé par l''application'
+        description: 'Plafond du passage, appliqué flux par flux avec mode_flux_N (ombre si absent). brouillon : brouillons Gmail adressés à la boîte SAV, sans envoi ; nettoyer ensuite avec jobs/nettoyer.ts. envoi : envois réels et tickets Futurlog par jobs/actions.ts, flux par flux, seulement si envoi_actif = oui, mode_flux_N = envoi et disjoncteur fermé (un flux sans réglage reste en ombre), au plus plafond_envois_passage envois ; jamais en rejeu ; accord de Simon requis (AGENTS.md). planifie : comme le cron (mode_cron en base, filtre horaire), pour le déclencheur externe. manuels : réconciliation et envois manuels de l''application seulement, sans lecture de fils ni décision, lancé par l''application. courant : le mode en vigueur (mode_cron en base), tout de suite, non planifié, lancé par l''application. fil : le seul fil de l''entrée fil, décidé de nouveau dans le mode en vigueur, sans liste ni curseur, lancé par l''application. campagne : les cibles encore sans issue de la campagne de l''entrée campagne, chacune décidée de nouveau comme fil, lancé par l''application. ombre_historique : saute le passage et lance seulement le job ombre (rattrapage : conversations des 30 derniers jours déjà répondues par l''équipe, 50 au plus, ombre seulement, aucun envoi), lancé par le bouton « Apprendre de l''historique » (administration)'
         type: choice
         options:
           - ombre
@@ -43,6 +43,7 @@ on:
           - courant
           - fil
           - campagne
+          - ombre_historique
         default: ombre
       fil:
         description: 'Mode fil seulement : identifiant du fil Gmail (16 caractères hexadécimaux), validé par le passage'
@@ -69,6 +70,7 @@ concurrency:
 
 jobs:
   passage:
+    if: ${{ inputs.mode != 'ombre_historique' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -148,7 +150,7 @@ jobs:
   # ni verrou, ni écriture, ni appel externe. Ne tourne pas après une annulation ; son échec ne fait jamais échouer le run.
   ombre:
     needs: passage
-    if: ${{ !cancelled() && (github.event_name == 'schedule' || inputs.mode == 'planifie' || inputs.mode == 'courant') }}
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || inputs.mode == 'planifie' || inputs.mode == 'courant' || inputs.mode == 'ombre_historique') }}
     runs-on: ubuntu-latest
     timeout-minutes: 35
     continue-on-error: true
@@ -161,8 +163,32 @@ jobs:
       - run: npm ci
       - name: Ombre fil_humain
         timeout-minutes: 20 # tué au-delà ; la ligne `passages` restée en_cours est close par le passage suivant
+        if: ${{ inputs.mode != 'ombre_historique' }}
         run: node jobs/ombre-humain.ts
         env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          FUTURLOG_API_BASE_URL: ${{ secrets.FUTURLOG_API_BASE_URL }}
+          FUTURLOG_MERCHANT_CODE: ${{ secrets.FUTURLOG_MERCHANT_CODE }}
+          FUTURLOG_LOGIN: ${{ secrets.FUTURLOG_LOGIN }}
+          FUTURLOG_API_KEY: ${{ secrets.FUTURLOG_API_KEY }}
+          SAV_MAILBOX: ${{ secrets.SAV_MAILBOX }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          SHOPIFY_STORE_HANDLE: ${{ secrets.SHOPIFY_STORE_HANDLE }}
+          SHOPIFY_CLIENT_ID: ${{ secrets.SHOPIFY_CLIENT_ID }}
+          SHOPIFY_CLIENT_SECRET: ${{ secrets.SHOPIFY_CLIENT_SECRET }}
+          SHOPIFY_API_VERSION: ${{ secrets.SHOPIFY_API_VERSION }}
+          SAV_CLE_HACHAGE: ${{ secrets.SAV_CLE_HACHAGE }}
+      # « Apprendre de l'historique » (bouton de l'application, administration) : même job, sans le passage ; rattrapage de 30 jours, 50 conversations au plus
+      # (≈ 5 min à 6 s chacune), ombre seulement. OMBRE_HISTORIQUE=oui est la seule voie qui lève, sur GitHub, le refus du rattrapage (jobs/ombre-humain.ts).
+      - name: Ombre historique
+        timeout-minutes: 20
+        if: ${{ inputs.mode == 'ombre_historique' }}
+        run: node jobs/ombre-humain.ts --rattrapage 30 --max 50
+        env:
+          OMBRE_HISTORIQUE: 'oui'
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           FUTURLOG_API_BASE_URL: ${{ secrets.FUTURLOG_API_BASE_URL }}
           FUTURLOG_MERCHANT_CODE: ${{ secrets.FUTURLOG_MERCHANT_CODE }}

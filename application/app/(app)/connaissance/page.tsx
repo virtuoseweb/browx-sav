@@ -4,6 +4,7 @@
 import Link from 'next/link';
 import { EnTete, EtatVide, Pagination, Section } from '../../../lib/affichage.tsx';
 import { auth } from '../../../auth.ts';
+import { ReglagesEcran } from '../../../components/reglages-ecran.tsx';
 import { base } from '../../../lib/base.ts';
 import { quand } from '../../../lib/demandes.ts';
 import { adresseListe, codeRetour, filtreActif, filtreDeParametres, motsDeRecherche, PAR_PAGE_CONNAISSANCE, parQui } from '../../../lib/connaissance.ts';
@@ -45,6 +46,7 @@ export default async function PageConnaissance({ searchParams }: { searchParams:
   return (
     <>
       <EnTete titre={CONNAISSANCE.titre} phrase={CONNAISSANCE.intro} actions={ajouter} />
+      <ReglagesEcran ecran="connaissance" q={p} />
       <RetourConnaissance code={codeRetour(p.info)} />
       {vide ? <EtatVide action={ajouter}>{CONNAISSANCE.vide}</EtatVide> : (
         <>

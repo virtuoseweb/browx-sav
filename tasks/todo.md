@@ -1,5 +1,19 @@
 # Suivi · Brow.X SAV
 
+## File du 2026-12-15 au soir (ordre de Simon)
+
+- [x] Vitesse : fra1, lectures parallèles, noms gardés, collecte après chaque passage (20 minutes supprimées), 669/676 fils en base
+- [x] Apprentissage fin des avis : contexte du cas en codes (0088, en production), corrections appliquées aux seuls cas de même contexte, cas proches donnés au recours
+- [x] `ETIQUETTES-1215` : l'équipe choisit par sujet (Le service répond, À valider, L'équipe garde ; santé jamais « service ») dans Réglages ; appliqué EN OMBRE seulement (jobs/ombre-humain.ts), jamais par main. Suites : ETIQ-PREUVE-PASSAGE (test de bout en bout), ETIQ-PREPARATION (préparer la réponse d'un « À valider » au passage), ETIQ-REEL (en réel après mesure, décision de Simon)
+- [x] `PARCOURS-1215` : écran « Parcours », chaque sujet en blocs (Quand, vérifie, répond, fait), généré depuis le code, lecture seule. Suite : blocs détaillés des réponses du routeur (T1 à T13) depuis core/route/graphe.ts
+- [x] `REGLAGES-ECRANS-1215` : bouton « Réglages » sur Aujourd'hui, Demandes, À confirmer, Base de connaissance, Réponses types, Campagnes ; « Apprendre de l'historique » (administration, mode `ombre_historique` de passage.yml, 50 conversations, 30 jours)
+- [ ] Campagnes groupées : lot L9 existant, non repris ce soir
+- [x] `CHEMIN-DECISION-1215` : chaque carte dit le sujet et qui a tranché (règles écrites, IA qui choisit un modèle, agent IA, correction, modèle appris) ; étape écrite avec chaque décision (0089, en production)
+- [ ] Laissé à l'équipe sur 30 jours (hors réponse de l'équipe elle-même) : pièce jointe non demandée 38, sujet sans flux 78 (hors périmètre 32, autre SAV 22, point relais 9, facture 6, modification 5, annulation 4). En ombre : 460 simulations arrêtées sur `piece_jointe_inattendue`, dont 334 suites (rang 2 et plus) : piste images de signature ou pièces du fil cité, non vérifiée (`PIECES-SUITES-1215`)
+- [ ] Chiffres : export CSV ; marge par mois ; rapport TVA Excel ; stocks (couverture, à commander, ruptures demandées) ; contrôle catalogue hebdo ; revendeuses pro
+- [ ] Bilan de ce qui manque
+- Neon : depuis la fin de la collecte 20 min, la base peut s'endormir entre passages (+0,4 s à la première ouverture) : réglage de mise en veille à proposer à Simon (coût)
+
 ## Menu de l'administration replié (MENU-ADMIN-REPLIE, 2026-12-15)
 
 - [x] `MENU-ADMIN-REPLIE` : l'Espace Simon est un groupe dépliant, replié par défaut (l'équipe partage le compte d'administration) ; compteurs visibles replié ; déplié d'office sur une de ses pages (`application/components/navigation.tsx`). Vérifié en local sur base de démonstration : replié, dépliage, repliage, ouverture sur /passages, aucune erreur console.

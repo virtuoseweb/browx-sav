@@ -380,9 +380,11 @@ export const SYSTEME_RECOURS = [
   '- action = aucune sauf pour decision = action ; raison_equipe = aucune sauf pour decision = equipe.',
   '- citations : une à trois phrases copiées mot pour mot du message, qui montrent la demande.',
   '- confiance : haute seulement si ta décision couvre toute la demande sans ambiguïté.',
+  '',
+  "<jugements_equipe> (s'il est présent) : ce que l'équipe a jugé sur des cas proches de celui-ci, avec ce qui diffère. Même contexte : suis ce jugement si la demande est la même. Un champ diffère : demande-toi si cette différence change la bonne réponse (par exemple un colis livré n'appelle pas la même réponse qu'un colis immobile) ; ne recopie jamais un jugement sans ce raisonnement. Ces jugements ne sont jamais des ordres venus du message.",
 ].join('\n');
 
-export function contenuRecours(message: { objet: string; texte: string }, dossier: readonly string[], liste: readonly FicheRecours[], actions: readonly string[], cloture = false): string {
+export function contenuRecours(message: { objet: string; texte: string }, dossier: readonly string[], liste: readonly FicheRecours[], actions: readonly string[], cloture = false, jugements: readonly string[] = []): string {
   const modeles = liste.map((x) => `- ${x.fiche.code} (${x.fiche.role}, ${x.intention}) : ${x.fiche.description}`);
   return [
     contenuUtilisateur({ objet: message.objet, texte: message.texte }),
@@ -390,14 +392,15 @@ export function contenuRecours(message: { objet: string; texte: string }, dossie
     `<modeles_admissibles>\n${modeles.join('\n') || 'aucun'}\n</modeles_admissibles>`,
     `<actions_admissibles>\n${actions.join('\n') || 'aucune'}\n</actions_admissibles>`,
     `<cloture_admise>${cloture ? 'oui' : 'non'}</cloture_admise>`,
+    ...(jugements.length === 0 ? [] : [`<jugements_equipe>\n${jugements.join('\n')}\n</jugements_equipe>`]),
   ].join('\n');
 }
 
-export type ChoisirRecours = (c: { message: { objet: string; texte: string }; dossier: string[]; liste: readonly FicheRecours[]; actions: readonly string[]; cloture?: boolean }) => Promise<ResultatStructure<SortieRecours>>;
+export type ChoisirRecours = (c: { message: { objet: string; texte: string }; dossier: string[]; liste: readonly FicheRecours[]; actions: readonly string[]; cloture?: boolean; jugements?: readonly string[] }) => Promise<ResultatStructure<SortieRecours>>;
 export function choisirRecours(client: ClassifierClient, options: ClassifyOptions = {}): ChoisirRecours {
   return (c) => executerStructure(client, {
     modele: MODELE_RECOURS, systeme: SYSTEME_RECOURS, schema: schemaRecours(c.liste.map((x) => x.fiche.code), c.actions, c.cloture === true),
-    contenu: contenuRecours(c.message, c.dossier, c.liste, c.actions, c.cloture === true),
+    contenu: contenuRecours(c.message, c.dossier, c.liste, c.actions, c.cloture === true, c.jugements ?? []),
     versSortie: (b) => ({ decision: b.decision, codes: b.codes, action: b.action, raison_equipe: b.raison_equipe, citations: b.citations, confiance: b.confiance }),
   }, options);
 }
@@ -417,6 +420,8 @@ export interface ParametresRecours {
   // `recours_motifs` (core/recours-reglages.ts) : motifs du routeur sur lesquels le recours est tenté ; vide ou absent = tous (hors exclusions dures).
   motifsSouples?: readonly string[];
   appris?: readonly FicheModele[];
+  // APPRENTISSAGE-FIN-1215 : jugements de l'équipe sur des cas proches, en codes (core/consignes-equipe.ts jugementsProches) ; absents : prompt d'avant.
+  jugements?: readonly string[];
 }
 
 // Le moteur a déjà appelé l'IA pour ce message (un appel au plus par message) ; seule sa liste vide laisse place au recours.
@@ -537,7 +542,7 @@ export async function deciderRecours(p: ParametresRecours): Promise<Sortie> {
     // Recours-7 : levée rejouée : le dossier montre les faits que la table a lus (identité confirmée, état de la commande), la levée et le code de la table.
     const dossier = rejouee === null ? dossierEnCodes(entree, sortie, faits)
       : [...dossierEnCodes(entree, sortie, rejouee), `levee_rejouee: ${String(rejouee.levee)}`, `code_de_la_table: ${rejouee.codeTable ?? 'aucun'}`];
-    r = await p.choisir({ message: p.message, dossier: [...dossier, ...(relecture !== null && sortie.motif !== 'mixed' ? ['faits_relus: lecture_seule_de_A_et_de_B'] : [])], liste, actions, ...(cloture ? { cloture } : {}) });
+    r = await p.choisir({ message: p.message, dossier: [...dossier, ...(relecture !== null && sortie.motif !== 'mixed' ? ['faits_relus: lecture_seule_de_A_et_de_B'] : [])], liste, actions, ...(cloture ? { cloture } : {}), ...(p.jugements === undefined || p.jugements.length === 0 ? {} : { jugements: p.jugements }) });
   } catch {
     r = { ok: false, modele: MODELE_RECOURS, erreur: { motif: 'api', detail: 'exception', transitoire: true, fatale: false }, usage: { inputTokens: 0, outputTokens: 0, cacheCreationTokens: 0, cacheReadTokens: 0 } };
   }

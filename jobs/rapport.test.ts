@@ -150,7 +150,7 @@ const decision = (id: number, filId: string, messageGmail: string, extra: Partia
   id, passageId: 7, filId, messageGmail, versionRouteur: 'v-test', route: 'flux_1_A2', routeAujourdhui: 'flux_1_A2', codeMessage: 'T1',
   actions: [], motif: 'colisee_en_attente', regle: '§3.1 A2, T1', urgente: false, numeroRetenu: '#15400', numerosExtraits: ['#15400'],
   demandeurHache: 'h'.repeat(64), variante: null, modele: 'client-colisee-en-attente', prenomPresent: true, langue: 'fr',
-  intentionA: 'suivi_colis', intentionB: 'suivi_colis', tokensEntree: 2000, tokensSortie: 100, decideLe: T0,
+  intentionA: 'suivi_colis', intentionB: 'suivi_colis', contexteCas: null, etape: null, tokensEntree: 2000, tokensSortie: 100, decideLe: T0,
   dossierId: null, clientConnu: null, clientShopifyId: null, commandesRetrouvees: null, retrouvePar: null, categorieFormulaire: null, ...extra,
 });
 const brouillon = (id: number, d: Decision, statut: Brouillon['statut'], extra: Partial<Brouillon> = {}): Brouillon => ({

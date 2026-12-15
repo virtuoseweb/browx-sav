@@ -53,6 +53,7 @@ Myriam et Cindy ont le rôle `equipe`. La liste des adresses admin reste à tran
 | Mes chiffres | `/business` | période au choix, comparaison dite, cartes par sujet, à regarder ; pages Ventes, Produits, Clientèle, SAV, Relances | Business |
 | E-mails clientes | `/emails` (nouvelle) | préparer un envoi groupé dans Shopify Email | rien (manque) |
 | Base de connaissance | `/connaissance`, `/connaissance/[id]`, `/connaissance/nouvelle` | les informations dont le service se sert pour répondre (fiches produits, recherches, ajouts de l'équipe), à vérifier, préciser ou écarter ; questions de clientes sans réponse ; compteur des informations À vérifier (lot K5, 2026-11-19, `compteurConnaissance`) ; questions sans réponse sous le tableau, pour que la recherche reste en haut à 390 px | rien (manque) |
+| Parcours | `/parcours` | chaque sujet et ses réponses en blocs « Quand », « Le service vérifie », « Il répond », « Il fait », construits depuis le code (`lib/flux-blocs.ts`) ; liens vers le texte d'une réponse type et vers les positions dans Réglages ; aucune règle nouvelle créée ici (2026-12-15) | rien : il montre et relie |
 | Réglages | `/reglages` (rendue selon le rôle) | pause, envoi depuis l'application, réponses types, signature | part de l'équipe des Réglages |
 
 Les routes existantes sont gardées : seuls les libellés, les titres et le contenu changent. « Réponses types » (`/modeles`, vue équipe)

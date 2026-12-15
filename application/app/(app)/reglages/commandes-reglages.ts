@@ -10,7 +10,8 @@ import { base } from '../../../lib/base.ts';
 import { jetonDeclencheur, lancerPassage } from '../../../lib/declencheur.ts';
 import { eurosEnCentimes } from '../../../lib/actions-reglages.ts';
 import { CLES_MAIL_FUTURLOG } from '../../../../core/futurlog-mail.ts';
-import { ancreDeCle, cleDeAncre, sectionDeCle } from './inventaire.ts';
+import { CHEMIN_ECRAN, ancreDeCle, cleDeAncre, estEcranReglage, sectionDeCle } from './inventaire.ts';
+import type { EcranReglage } from './inventaire.ts';
 import { texteDuRefus } from './refus-reglage.ts';
 import type { EtatSaisie } from './refus-reglage.ts';
 import { RefusReglage, brouillonsCanoniques, changerReglage, destinatairesCanoniques, journaliserLancement, noterIssueLancement, roleDe } from '../../../../store/reglages.ts';
@@ -32,13 +33,14 @@ const champ = (f: FormData, nom: string): string => {
 // Retour par ancre (conception `h12/reglages-h13.md` §5) : jamais la clé dans l'URL ; le fragment mène à la rangée (`#r-<ancre>`), où le message est
 // rendu sous son état ; la pause, à la tête de la page.
 const fragmentDe = (cle: string, ancre: string): string => (sectionDeCle(cle) === 'haut' ? '#haut' : `#r-${ancre}`);
-const retour = (cle: string, q: string): string => {
+const retour = (cle: string, q: string, chemin: string): string => {
   const ancre = ancreDeCle(cle);
-  return ancre === null ? `/reglages?${q}=${encodeURIComponent(cle)}` : `/reglages?${q}=${encodeURIComponent(ancre)}${fragmentDe(cle, ancre)}`;
+  return ancre === null ? `${chemin}?${q}=${encodeURIComponent(cle)}` : `${chemin}?${q}=${encodeURIComponent(ancre)}${fragmentDe(cle, ancre)}`;
 };
 
 // Le geste commun : relit la session, juge par le magasin, rend la cible de la redirection (jamais la saisie) et, en cas de refus, la clé et le code.
-async function appliquer(f: FormData): Promise<{ cible: string; cle: string; refus: string | null }> {
+// `chemin` : l'écran qui porte le panneau « Réglages » d'où part le geste (changerDepuis) ; /reglages pour la page elle-même.
+async function appliquer(f: FormData, chemin = '/reglages'): Promise<{ cible: string; cle: string; refus: string | null }> {
   const { adresse, role } = await membre();
   // Les formulaires de la page postent l'ancre (`a`) ; une ancre inconnue ne devient jamais une clé (le magasin refuse : cle_inconnue).
   const a = champ(f, 'a');
@@ -58,11 +60,11 @@ async function appliquer(f: FormData): Promise<{ cible: string; cle: string; ref
       panneau: champ(f, 'panneau') === 'oui', mesure: null,
       equipe: adressesAutorisees(process.env.ADRESSES_AUTORISEES), // alertes_destinataires : adresses de l'équipe seulement (store/reglages.ts)
     });
-    return { cible: retour(cle, issue.issue === 'change' ? 'fait' : 'inchange'), cle, refus: null };
+    return { cible: retour(cle, issue.issue === 'change' ? 'fait' : 'inchange', chemin), cle, refus: null };
   } catch (e) {
     if (!(e instanceof RefusReglage)) throw e;
     const ancre = ancreDeCle(cle);
-    return { cible: ancre === null ? `/reglages?refus=${e.code}` : `/reglages?refus=${e.code}&a=${encodeURIComponent(ancre)}${fragmentDe(cle, ancre)}`, cle, refus: e.code };
+    return { cible: ancre === null ? `${chemin}?refus=${e.code}` : `${chemin}?refus=${e.code}&a=${encodeURIComponent(ancre)}${fragmentDe(cle, ancre)}`, cle, refus: e.code };
   }
 }
 
@@ -70,6 +72,15 @@ export async function changer(f: FormData): Promise<void> {
   const { cible } = await appliquer(f);
   revalidatePath('/', 'layout'); // la barre d'état et les pastilles du menu (layout) se relisent : sans cela, elles gardent l'état d'avant jusqu'au rechargement (lot L13)
   redirect(cible); // hors du try : redirect lève NEXT_REDIRECT
+}
+
+// Panneau « Réglages » d'un écran : le même geste (mêmes droits, même magasin, même journal), seul le retour change : l'écran d'où il part. L'écran est un
+// argument lié de l'action (signé par Next) et revalidé ici : un écran inconnu retombe sur /reglages.
+export async function changerDepuis(ecran: EcranReglage, f: FormData): Promise<void> {
+  const chemin = estEcranReglage(ecran) ? CHEMIN_ECRAN[ecran] : '/reglages';
+  const { cible } = await appliquer(f, chemin);
+  revalidatePath('/', 'layout');
+  redirect(cible);
 }
 
 // SAISIE-PHRASES-PERDUE : même geste pour les phrases de Futurlog, rendu à `useActionState` (formulaire client). Un refus ne redirige pas : l'état rend le

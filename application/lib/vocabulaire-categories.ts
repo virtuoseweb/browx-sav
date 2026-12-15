@@ -96,6 +96,9 @@ const FIXES: Record<string, string> = {
   // Corrections de l'équipe suivies en ombre (CONSIGNES-OMBRE-1215).
   consigne_exclure: 'Votre correction sur un cas semblable : ne plus proposer cette réponse',
   consigne_laisser: 'Votre correction sur un cas semblable : vous laisser la demande',
+  // Étiquettes par sujet (ETIQUETTES-1215) : votre choix dans Réglages, « Qui répond, par sujet ».
+  etiquette_a_valider: 'Votre choix pour ce sujet : réponse à valider par vous',
+  etiquette_equipe: 'Votre choix pour ce sujet : vous gardez la demande',
   // Motifs T9 où aucune question n'est envoyée : l'équipe ne doit pas attendre une réponse de la cliente.
   seconde_t9_interdite: 'Une question a déjà été posée à la cliente',
   t9_pas_premier_envoi: 'Une réponse est déjà partie à la cliente',

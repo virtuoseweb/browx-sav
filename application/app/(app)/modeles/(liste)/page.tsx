@@ -6,6 +6,7 @@
 // /modeles/[code].
 import Link from 'next/link';
 import { EnTeteEquipe } from '../../../../components/crm.tsx';
+import { ReglagesEcran } from '../../../../components/reglages-ecran.tsx';
 import { base } from '../../../../lib/base.ts';
 import { DOSSIER_MODELES_APP } from '../../../../lib/dossier-modeles.ts';
 import { Marqueur, dateParis, familleMode } from '../../../../lib/affichage.tsx';
@@ -164,6 +165,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
     <>
       <EnTeteEquipe ariane={[{ href: '/reglages', libelle: NAVIGATION.reglages }]} titre={REPONSES_TYPES.titre} courant={REPONSES_TYPES.titre}
         phrase={<p className="secondaire marge-nulle">{REPONSES_TYPES.intro}</p>} />
+      <ReglagesEcran ecran="reponses_types" q={recherche} />
       {etatDit !== null && etatDit !== undefined && <p className={`rg-message rt-message rt-etat marge-nulle ${p.cas === 'marche' ? 'etat-ombre' : 'etat-echec'}`} data-cas={p.cas}>{etatDit}</p>}
       <ListeEquipe modeles={modeles} p={p} courante={session?.user?.email ?? ''} />
       <Catalogue lignes={lignes} filtre={filtre} valeursIllisibles={lignesValeurs === null} />

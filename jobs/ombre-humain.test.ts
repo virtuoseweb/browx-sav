@@ -620,6 +620,23 @@ describe('executerOmbre sur doublures (vrai executerPassage en rejeu)', () => {
     }
     assert.throws(() => lireOptionsOmbre(['--rattrapage', '3', '--max', '3'], { GITHUB_EVENT_NAME: 'schedule' }), /rattrapage refusé/);
     assert.throws(() => lireOptionsOmbre(['--rattrapage', '3', '--max', '3'], { GITHUB_ACTIONS: 'true' }), /rattrapage refusé/);
+    // « Apprendre de l'historique » : seule OMBRE_HISTORIQUE=oui lève le refus sur GitHub ; jamais le cron.
+    const gh = { GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'workflow_dispatch' };
+    assert.deepEqual(lireOptionsOmbre(['--rattrapage', '30', '--max', '50'], { ...gh, OMBRE_HISTORIQUE: 'oui' }), { jours: 30, max: 50, maxSimulations: 100, source: 'rattrapage' });
+    assert.throws(() => lireOptionsOmbre(['--rattrapage', '30', '--max', '50'], gh), /rattrapage refusé/, 'un lancement manuel sans OMBRE_HISTORIQUE reste refusé');
+    assert.throws(() => lireOptionsOmbre(['--rattrapage', '30', '--max', '50'], { ...gh, OMBRE_HISTORIQUE: 'non' }), /rattrapage refusé/);
+    assert.throws(() => lireOptionsOmbre(['--rattrapage', '30', '--max', '50'], { GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'schedule', OMBRE_HISTORIQUE: 'oui' }), /rattrapage refusé/, 'jamais au cron');
+  });
+
+  it('workflow : le mode ombre_historique saute le passage, lance seulement le job ombre (étape dédiée, 30 jours, 50 conversations, OMBRE_HISTORIQUE) ; les autres modes gardent l\'étape chaîne', () => {
+    const yml = readFileSync(new URL('../.github/workflows/passage.yml', import.meta.url), 'utf8');
+    assert.match(yml, /\n {2}passage:\n {4}if: \$\{\{ inputs\.mode != 'ombre_historique' \}\}\n/);
+    const job = yml.slice(yml.indexOf('\n  ombre:\n'), yml.indexOf('\n  ventes:\n'));
+    assert.match(job, /inputs\.mode == 'courant' \|\| inputs\.mode == 'ombre_historique'/);
+    assert.match(job, /- name: Ombre fil_humain\n(?: {8}[^\n]+\n)*? {8}if: \$\{\{ inputs\.mode != 'ombre_historique' \}\}\n {8}run: node jobs\/ombre-humain\.ts\n/);
+    assert.match(job, /- name: Ombre historique\n {8}timeout-minutes: 20\n {8}if: \$\{\{ inputs\.mode == 'ombre_historique' \}\}\n {8}run: node jobs\/ombre-humain\.ts --rattrapage 30 --max 50\n {8}env:\n {10}OMBRE_HISTORIQUE: 'oui'\n/);
+    // Aucun envoi : l'étape n'a ni secret d'envoi propre au passage ni appel d'actions ; collecte et ventes ne tournent pas dans ce mode.
+    for (const j of ['collecte', 'ventes']) assert.doesNotMatch(yml.slice(yml.indexOf(`\n  ${j}:\n`)).split('\n').slice(0, 4).join('\n'), /ombre_historique/, j);
   });
 
   it('options : rejeu complet, étiquette stricte exigée, bornes du rattrapage, refusé au cron et sur GitHub, jamais avec --rattrapage', () => {
