@@ -115,11 +115,11 @@ interface LigneDemande {
 // compte que /dossiers?vue=a-vous), une ligne par demande, les plus anciennes d'abord, sans borne de date (une cliente sans réponse ne
 // disparaît jamais en silence). Une exception sans dossier (conversation rattachée à aucune demande : requeteDecision, store/db.ts) n'a ni page ni suite possible
 // pour l'équipe : comptée à part (une par conversation) et dite en mots, jamais nommée ni comptée dans « Voir les N ».
-async function demandesEnAttente(): Promise<{ demandes: Demande[]; plus: boolean; sansPage: number }> {
+async function demandesEnAttente(recents: boolean): Promise<{ demandes: Demande[]; plus: boolean; sansPage: number }> {
   const { db } = base();
   const enAttente = and(conditionsFile({ ...SANS_FILTRE, exception: true }), exceptionNonTraitee);
   const [lignes, [sans]] = await Promise.all([
-    requeteAVousAccueil(db, new Date(), DEMANDES_COMPTEES_MAX + 1),
+    requeteAVousAccueil(db, new Date(), DEMANDES_COMPTEES_MAX + 1, recents),
     db.select({ n: sql<number>`count(distinct ${decisions.filId})`.mapWith(Number) }).from(decisions).where(and(enAttente, isNull(decisions.dossierId))),
   ]);
   return { demandes: lignes.slice(0, DEMANDES_COMPTEES_MAX), plus: lignes.length > DEMANDES_COMPTEES_MAX, sansPage: sans?.n ?? 0 };
@@ -176,8 +176,8 @@ function SansPage({ n, role, seule }: { n: number; role: Role; seule: boolean })
   return <p className="aj-sans-page" data-sans-page={n}>{phraseSansDossier(n, seule)}</p>;
 }
 
-async function AVousDeRepondre({ role }: { role: Role }) {
-  const { demandes, plus, sansPage } = await demandesEnAttente();
+async function AVousDeRepondre({ role, recents }: { role: Role; recents: boolean }) {
+  const { demandes, plus, sansPage } = await demandesEnAttente(recents);
   if (demandes.length === 0) {
     // Rien pour l'équipe ; une demande sans page attend Simon : l'état vide reste vrai (« Rien ne vous attend »), la phrase suit.
     return (
@@ -192,6 +192,9 @@ async function AVousDeRepondre({ role }: { role: Role }) {
   const total = demandes.length;
   return (
     <>
+      <p className="aj-ordre secondaire marge-nulle">
+        <Link href={recents ? '/' : '/?ordre=recents'} data-ordre={recents ? 'recents' : 'anciens'}>{recents ? 'Voir les plus anciennes d’abord' : 'Voir les plus récentes d’abord'}</Link>
+      </p>
       <Suspense fallback={<ListeDemandes lignes={lignes} maintenant={maintenant} role={role} noms={undefined} fils={undefined} />}>
         <ListeNommee lignes={lignes} maintenant={maintenant} role={role} />
       </Suspense>
@@ -473,7 +476,7 @@ function SqueletteListe() {
   return <Squelette lignes={3} hauteur={88} libelle={AUJOURDHUI.titreAVous} />;
 }
 
-export function Aujourdhui({ role, prenom, maintenant }: { role: Role; prenom: string | null; maintenant: Date }) {
+export function Aujourdhui({ role, prenom, maintenant, recents = false }: { role: Role; prenom: string | null; maintenant: Date; recents?: boolean }) {
   return (
     <div className="aujourdhui">
       <header className="aj-entete">
@@ -493,7 +496,7 @@ export function Aujourdhui({ role, prenom, maintenant }: { role: Role; prenom: s
           <LienRemboursementsAujourdhui />
         </Suspense>
         <Suspense fallback={<SqueletteListe />}>
-          <AVousDeRepondre role={role} />
+          <AVousDeRepondre role={role} recents={recents} />
         </Suspense>
       </section>
 

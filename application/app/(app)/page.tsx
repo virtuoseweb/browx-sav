@@ -161,13 +161,13 @@ function DetailsTechniques() {
   );
 }
 
-export default async function PageAujourdhui() {
-  const [role, session] = await Promise.all([roleCourant(), auth()]);
+export default async function PageAujourdhui({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const [role, session, sp] = await Promise.all([roleCourant(), auth(), searchParams]);
   // Le layout renvoie déjà vers /connexion hors liste ; null ici ne montre que l'écran de l'équipe, jamais les détails.
   const r = role ?? 'equipe';
   return (
     <>
-      <Aujourdhui role={r} prenom={prenomDe(session?.user?.name)} maintenant={new Date()} />
+      <Aujourdhui role={r} prenom={prenomDe(session?.user?.name)} maintenant={new Date()} recents={sp.ordre === 'recents'} />
       {r === 'admin' && <DetailsTechniques />}
     </>
   );

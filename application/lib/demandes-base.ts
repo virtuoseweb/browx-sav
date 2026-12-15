@@ -228,7 +228,8 @@ export async function compterAVousDeRepondre(db: Pick<Db, 'select'>, maintenant:
 const enAttenteSql = sql`${decisions.dossierId} = ${DOSSIER} and ${conditionsFile({ ...SANS_FILTRE, exception: true })} and ${exceptionNonTraitee}`;
 const enDate = (v: unknown): Date => (v instanceof Date ? v : new Date(String(v)));
 const enDateOuNull = (v: unknown): Date | null => (v === null || v === undefined ? null : enDate(v));
-export function requeteAVousAccueil(db: Pick<Db, 'select'>, maintenant: Date, limite: number) {
+// `recents` : les plus récentes d'abord (choix de l'équipe dans Aujourd'hui, Simon, 2026-12-15) ; par défaut les plus anciennes.
+export function requeteAVousAccueil(db: Pick<Db, 'select'>, maintenant: Date, limite: number, recents = false) {
   return db.select({
     dossier: dossiers.id,
     depuis: sql<Date>`coalesce((select min(${decisions.decideLe}) from ${decisions} where ${enAttenteSql}), ${recuLeEnBase})`.mapWith(enDate),
@@ -241,7 +242,7 @@ export function requeteAVousAccueil(db: Pick<Db, 'select'>, maintenant: Date, li
       ${sql.raw(derniereDecisionRouteurSql)},
       (select max("dz"."id") from "decisions" "dz" where "dz"."dossier_id" = "dossiers"."id"))`.mapWith((v) => (v === null ? null : Number(v))),
     nombre: sql<number>`(select count(*) from ${decisions} where ${enAttenteSql})`.mapWith(Number),
-  }).from(dossiers).where(aVousDeRepondreEnBase(maintenant)).orderBy(sql`${dateDemandeEnBase} asc`, sql`1 asc`).limit(limite);
+  }).from(dossiers).where(aVousDeRepondreEnBase(maintenant)).orderBy(recents ? sql`${dateDemandeEnBase} desc` : sql`${dateDemandeEnBase} asc`, recents ? sql`1 desc` : sql`1 asc`).limit(limite);
 }
 
 // Sujet (règle partagée avec la fiche cliente, lib/demandes.ts cleSujetDuDossier, concordance : lib/demandes-base.spec.ts) : le flux de la réponse
