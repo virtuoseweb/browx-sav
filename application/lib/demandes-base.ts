@@ -32,7 +32,7 @@
 import { and, asc, desc, eq, inArray, like, not, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import type { Db } from '../../store/db.ts';
-import { closEnSql } from '../../store/dossiers.ts';
+import { closEnSql, reclamationOuverteDe } from '../../store/dossiers.ts';
 import { dossiersEnAttente } from '../../store/attentes.ts';
 import type { DossierEnAttente } from '../../store/attentes.ts';
 import { CLE_MAIN_PRISE, CLE_MAIN_RENDUE, empreinteFil } from '../../store/reglages.ts';
@@ -228,7 +228,8 @@ export async function compterAVousDeRepondre(db: Pick<Db, 'select'>, maintenant:
 const enAttenteSql = sql`${decisions.dossierId} = ${DOSSIER} and ${conditionsFile({ ...SANS_FILTRE, exception: true })} and ${exceptionNonTraitee}`;
 const enDate = (v: unknown): Date => (v instanceof Date ? v : new Date(String(v)));
 const enDateOuNull = (v: unknown): Date | null => (v === null || v === undefined ? null : enDate(v));
-export function requeteAVousAccueil(db: Pick<Db, 'select'>, maintenant: Date, limite: number) {
+// `recents` : les plus récentes d'abord (choix de l'équipe dans Aujourd'hui, Simon, 2026-12-15) ; par défaut les plus anciennes.
+export function requeteAVousAccueil(db: Pick<Db, 'select'>, maintenant: Date, limite: number, recents = false) {
   return db.select({
     dossier: dossiers.id,
     depuis: sql<Date>`coalesce((select min(${decisions.decideLe}) from ${decisions} where ${enAttenteSql}), ${recuLeEnBase})`.mapWith(enDate),
@@ -241,7 +242,7 @@ export function requeteAVousAccueil(db: Pick<Db, 'select'>, maintenant: Date, li
       ${sql.raw(derniereDecisionRouteurSql)},
       (select max("dz"."id") from "decisions" "dz" where "dz"."dossier_id" = "dossiers"."id"))`.mapWith((v) => (v === null ? null : Number(v))),
     nombre: sql<number>`(select count(*) from ${decisions} where ${enAttenteSql})`.mapWith(Number),
-  }).from(dossiers).where(aVousDeRepondreEnBase(maintenant)).orderBy(sql`${dateDemandeEnBase} asc`, sql`1 asc`).limit(limite);
+  }).from(dossiers).where(aVousDeRepondreEnBase(maintenant)).orderBy(recents ? sql`${dateDemandeEnBase} desc` : sql`${dateDemandeEnBase} asc`, recents ? sql`1 desc` : sql`1 asc`).limit(limite);
 }
 
 // Sujet (règle partagée avec la fiche cliente, lib/demandes.ts cleSujetDuDossier, concordance : lib/demandes-base.spec.ts) : le flux de la réponse
@@ -305,6 +306,7 @@ export interface LigneDemande {
   groupe: GroupeDemandes;
   sujet: string | null;
   prise: boolean; // une conversation prise par « Je m'en occupe »
+  futurlog?: boolean; // une réclamation ou un ticket du portail encore chez Futurlog (attendFuturlogEnBase) ; absent : non lu
   sousCategorie?: SousCategorieLue | null; // détail de « Autre » (lireDemandes) ; absent : le sujet seul
   repondueLe?: Date | null; // onglet « En attente de la cliente » seulement : la date de notre dernière réponse (repondueLeEnBase) ; null ou absent : date de la ligne inchangée
 }
@@ -339,8 +341,14 @@ export function conditionNonReglees(n: SeuilNonReglees): SQL {
   return sql.raw(`"etx"."nr" >= ${n}`);
 }
 const seuilDe = (f: FiltresDemandes): SeuilNonReglees | null => f.nonReglees ?? null;
-const segmentEtat = (groupe: GroupeDemandes, sujet: string | null, seuil: SeuilNonReglees | null): SQL | undefined =>
-  and(sql`"etx"."groupe" = ${groupe}`, conditionSujet(sujet), seuil === null ? undefined : conditionNonReglees(seuil));
+// Filtre « En attente de Futurlog » (paramètre `futurlog=1`, demande de Simon, 2026-12-15) : une réclamation ouverte par le service (reclamationOuverteDe,
+// la règle de l'onglet Réglées), OU un ticket du portail MyFuturLog encore chez Futurlog (`en_cours`, `attente_futurlog` ; relevé par
+// jobs/portail-futurlog.ts), rattaché à la demande ou à sa commande. Les tickets ouverts à la main par l'équipe n'existent que dans ce relevé.
+export const STATUTS_PORTAIL_CHEZ_FUTURLOG = ['en_cours', 'attente_futurlog'] as const;
+export const attendFuturlogEnBase = sql<boolean>`(${reclamationOuverteDe(dossiers.id)} or exists (select 1 from "tickets_portail" "tpf" where "tpf"."statut" in (${sql.raw(STATUTS_PORTAIL_CHEZ_FUTURLOG.map((x) => `'${x}'`).join(', '))}) and ("tpf"."dossier_id" = "dossiers"."id" or ("tpf"."commande" is not null and "tpf"."commande" = "dossiers"."commande"))))`;
+export const conditionFuturlog = (f: FiltresDemandes): SQL | undefined => (f.futurlog === true ? attendFuturlogEnBase : undefined);
+const segmentEtat = (groupe: GroupeDemandes, sujet: string | null, seuil: SeuilNonReglees | null, f: FiltresDemandes = {}): SQL | undefined =>
+  and(sql`"etx"."groupe" = ${groupe}`, conditionSujet(sujet), seuil === null ? undefined : conditionNonReglees(seuil), conditionFuturlog(f));
 
 // Bilan de plusieurs clientes (clés cleClienteEnBase), sur toutes leurs demandes non ignorées : jamais déduit des lignes lues en mémoire.
 export function requeteEtatClientes(db: Pick<Db, 'select'>, cles: readonly string[], maintenant: Date) {
@@ -370,12 +378,12 @@ export async function etatsParEmpreintes(db: Pick<Db, 'select'>, empreintes: rea
 
 // Segment de la liste (groupe, sujet), hors e-mails ignorés : la même condition pour la liste, les comptes et l'affichage par cliente. Avec le
 // filtre « Demandes non réglées », la même chose lue sur la jointure "etx" (segmentEtat).
-export const conditionSegment = (groupe: GroupeDemandes, sujet: string | null, maintenant: Date): SQL | undefined =>
-  and(not(exclueEnBase), sql`${groupeEnBase(maintenant)} = ${groupe}`, conditionSujet(sujet));
+export const conditionSegment = (groupe: GroupeDemandes, sujet: string | null, maintenant: Date, f: FiltresDemandes = {}): SQL | undefined =>
+  and(not(exclueEnBase), sql`${groupeEnBase(maintenant)} = ${groupe}`, conditionSujet(sujet), conditionFuturlog(f));
 
 const colonnesDemande = (maintenant: Date, avecReponse = false) => ({
   id: dossiers.id, client: dossiers.demandeurHache, commande: dossiers.commande, recuLe: dateDemandeEnBase.mapWith(enDate), recuSource: sourceDateEnBase, etat: dossiers.etat,
-  groupe: groupeEnBase(maintenant), sujet: sujetEnBase, prise: priseEnBase,
+  groupe: groupeEnBase(maintenant), sujet: sujetEnBase, prise: priseEnBase, futurlog: attendFuturlogEnBase,
   // Lue seulement pour l'onglet « En attente de la cliente » (jamais pour les autres, ni pour l'historique).
   repondueLe: (avecReponse ? repondueLeEnBase.mapWith(enDateOuNull) : sql<null>`null`) as SQL<Date | null>,
 });
@@ -389,10 +397,10 @@ export function requeteDemandes(db: Pick<Db, 'select'>, groupe: GroupeDemandes, 
   const seuil = seuilDe(filtres);
   if (seuil !== null) {
     return db.select({ ...colonnesDemande(maintenant, groupe === 'attente'), groupe: sql<GroupeDemandes>`"etx"."groupe"` }).from(dossiers).innerJoin(etatDesDemandes(maintenant), joindreEtat)
-      .where(segmentEtat(groupe, sujet, seuil)).orderBy(...ordreDemandes(tri)).limit(limite).offset(decalage);
+      .where(segmentEtat(groupe, sujet, seuil, filtres)).orderBy(...ordreDemandes(tri)).limit(limite).offset(decalage);
   }
   return db.select(colonnesDemande(maintenant, groupe === 'attente')).from(dossiers)
-    .where(conditionSegment(groupe, sujet, maintenant))
+    .where(conditionSegment(groupe, sujet, maintenant, filtres))
     .orderBy(...ordreDemandes(tri)).limit(limite).offset(decalage);
 }
 
@@ -407,9 +415,9 @@ export async function demandesEnAttenteCliente(db: Pick<Db, 'select'>, maintenan
   const colonnes = { dossierId: dossiers.id, depuis: sql<Date>`coalesce(${repondueLeEnBase}, ${dateDemandeEnBase})`.mapWith(enDate) };
   const seuil = seuilDe(filtres);
   if (seuil !== null) {
-    return db.select(colonnes).from(dossiers).innerJoin(etatDesDemandes(maintenant), joindreEtat).where(segmentEtat('attente', sujet, seuil)).orderBy(asc(dossiers.id));
+    return db.select(colonnes).from(dossiers).innerJoin(etatDesDemandes(maintenant), joindreEtat).where(segmentEtat('attente', sujet, seuil, filtres)).orderBy(asc(dossiers.id));
   }
-  return db.select(colonnes).from(dossiers).where(conditionSegment('attente', sujet, maintenant)).orderBy(asc(dossiers.id));
+  return db.select(colonnes).from(dossiers).where(conditionSegment('attente', sujet, maintenant, filtres)).orderBy(asc(dossiers.id));
 }
 
 // « Ce que le service attend » (onglet « En attente », components/attentes-conversation.tsx) : la cliente par la lecture ci-dessus ; Futurlog, un geste de
@@ -420,11 +428,11 @@ export async function lireAttentesDuService(db: Pick<Db, 'select'>, maintenant: 
   const [lues, cliente] = await Promise.all([dossiersEnAttente(db, maintenant), demandesEnAttenteCliente(db, maintenant, sujet, filtres)]);
   let autres = lues.filter((a) => a.attenteDe !== 'cliente');
   const seuil = seuilDe(filtres);
-  if ((sujet !== null || seuil !== null) && autres.length > 0) {
+  if ((sujet !== null || seuil !== null || filtres.futurlog === true) && autres.length > 0) {
     const ids = [...new Set(autres.map((a) => a.dossierId))];
     const gardes = new Set((seuil === null
-      ? await db.select({ id: dossiers.id }).from(dossiers).where(and(inArray(dossiers.id, ids), conditionSujet(sujet)))
-      : await db.select({ id: dossiers.id }).from(dossiers).innerJoin(etatDesDemandes(maintenant), joindreEtat).where(and(inArray(dossiers.id, ids), conditionSujet(sujet), conditionNonReglees(seuil)))
+      ? await db.select({ id: dossiers.id }).from(dossiers).where(and(inArray(dossiers.id, ids), conditionSujet(sujet), conditionFuturlog(filtres)))
+      : await db.select({ id: dossiers.id }).from(dossiers).innerJoin(etatDesDemandes(maintenant), joindreEtat).where(and(inArray(dossiers.id, ids), conditionSujet(sujet), conditionNonReglees(seuil), conditionFuturlog(filtres)))
     ).map((l) => l.id));
     autres = autres.filter((a) => gardes.has(a.dossierId));
   }
@@ -446,10 +454,10 @@ export function requeteComptesDemandes(db: Pick<Db, 'select'>, sujet: string | n
   const seuil = seuilDe(filtres);
   if (seuil !== null) {
     return db.select({ groupe: sql<GroupeDemandes>`"etx"."groupe"`, n: sql<number>`count(*)`.mapWith(Number) }).from(dossiers).innerJoin(etatDesDemandes(maintenant), joindreEtat)
-      .where(and(conditionSujet(sujet), conditionNonReglees(seuil))).groupBy(sql`1`);
+      .where(and(conditionSujet(sujet), conditionNonReglees(seuil), conditionFuturlog(filtres))).groupBy(sql`1`);
   }
   const g = groupeEnBase(maintenant);
-  return db.select({ groupe: g, n: sql<number>`count(*)`.mapWith(Number) }).from(dossiers).where(and(not(exclueEnBase), conditionSujet(sujet))).groupBy(sql`1`);
+  return db.select({ groupe: g, n: sql<number>`count(*)`.mapWith(Number) }).from(dossiers).where(and(not(exclueEnBase), conditionSujet(sujet), conditionFuturlog(filtres))).groupBy(sql`1`);
 }
 
 // Numéros de commande cités par les décisions des demandes (pour retrouver le nom de la cliente dans Shopify, lib/noms-clients.ts).
@@ -601,9 +609,9 @@ export function requeteClientesDuSegment(db: Pick<Db, 'select'>, groupe: GroupeD
   const seuil = seuilDe(filtres);
   if (seuil !== null || tri === 'nombre') {
     return db.select({ cle: sql<string>`"etx"."cle"`, ...comptes }).from(dossiers).innerJoin(etatDesDemandes(maintenant), joindreEtat)
-      .where(segmentEtat(groupe, sujet, seuil)).groupBy(sql`1`).orderBy(ordre).limit(limite);
+      .where(segmentEtat(groupe, sujet, seuil, filtres)).groupBy(sql`1`).orderBy(ordre).limit(limite);
   }
-  return db.select({ cle: cleClienteEnBase, ...comptes }).from(dossiers).where(conditionSegment(groupe, sujet, maintenant)).groupBy(sql`1`).orderBy(ordre).limit(limite);
+  return db.select({ cle: cleClienteEnBase, ...comptes }).from(dossiers).where(conditionSegment(groupe, sujet, maintenant, filtres)).groupBy(sql`1`).orderBy(ordre).limit(limite);
 }
 
 const parmiCles = (cles: readonly string[]): SQL => sql`${cleClienteEnBase} in (${sql.join(cles.map((c) => sql`${c}`), sql`, `)})`;

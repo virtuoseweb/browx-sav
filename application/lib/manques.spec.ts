@@ -195,7 +195,7 @@ describe('correction d’une étape : proposition fermée et garde-fous', () => 
   }));
   const mon = { auteur: 'moi@exemple.test', verdict: 'a_corriger' as const, attendu: 'T19', note: null };
 
-  it('rendu : champ « Ce que vous auriez fait à la place » (1 000 caractères, prérempli), état « En attente de rejeu », proposition et limites dites', () => {
+  it('rendu : champ « Ce que vous auriez fait à la place » (1 000 caractères, prérempli), état « Suivie sur les demandes semblables », proposition et limites dites', () => {
     const html = rendreCarte(carte({ avis: { mon, autres: 0 }, correction: { etat: 'rejeu_prevu', texte: 'J’aurais donné le délai.', proposition: CORRECTION.laisser, exemple: false, autres: 0 } }));
     assert.match(html, /<textarea name="texte"[^>]*maxLength="1000"[^>]*>J’aurais donné le délai\.<\/textarea>/);
     // Liste obligatoire pour « À corriger » (le texte saisi n'est pas perdu sur un oubli), jamais pour « C'est juste » (formNoValidate).

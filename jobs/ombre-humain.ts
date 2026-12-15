@@ -8,6 +8,10 @@
 // Aucune influence sur la décision réelle, les envois, l'écran, le disjoncteur ni le curseur. Interrupteur ombre_humain_active absent ou ≠ 'oui' :
 // ni verrou, ni écriture, ni appel externe. Verrou du passage tenu seulement le temps d'ouvrir la ligne `passages` (marqueur `rejeu` posé à
 // l'ouverture) : le calcul tourne sans lui, pour ne jamais retarder un passage `manuels`, `fil` ou `campagne` de l'équipe.
+import { consignesApplicables } from '../core/consignes-equipe.ts';
+import { MODELES } from '../core/route/types.ts';
+import { lireConsignesPourOmbre } from '../store/revue-simulations.ts';
+import type { ConsigneActive, ExempleGarde } from '../core/consignes-equipe.ts';
 import { appelsMoteurDuJour, appelsRecoursDuJour, enregistrerAppel, journaliserCoutsDuPassage, lireCouts } from '../store/appels-ia.ts';
 import { codesIncomplets, codesValides, lecturePiecesOuverte, lireReglagesDuRouteur, moteurOuvert } from '../store/modeles.ts';
 import type { ReglagesRouteur } from '../store/modeles.ts';
@@ -436,6 +440,8 @@ export interface DepsOmbre extends EcrivainOmbre {
   ecrireAppelRecours?(r: ResultatStructure<SortieRecours>, passageId: number): Promise<boolean>;
   // Fiches des modèles appris actifs (R5), ajoutées au catalogue du moteur de l'ombre, lues une fois par exécution.
   appris?(): Promise<FicheModele[]>;
+  // Corrections de l'équipe et exemples gardés (CONSIGNES-OMBRE-1215), lus une fois par exécution ; illisibles : aucune correction (compté).
+  consignes?(): Promise<{ consignes: ConsigneActive[]; exemples: ExempleGarde[] }>;
   // RELANCE-SIMULEE-DELAI : délais de relance et de fin d'attente réglés par l'équipe (store/conversations.ts lireDelais), lus une fois par exécution ;
   // absents : délais par défaut du registre.
   delais?(): Promise<Delais>;
@@ -530,6 +536,9 @@ async function executerOmbreVerrouillee(d: DepsOmbre, o: OptionsResolues, sortie
   // Un modèle né pendant l'exécution (voie C, `redaction_naissance_creer`) est relu avant la simulation suivante (2026-11-24 : « réutilisé ensuite », même
   // rejeu) : le moteur et le recours des simulations suivantes le voient au catalogue.
   let appris = moteurLu === undefined ? undefined : fluxVoieCCoupe ? [] : await d.appris?.();
+  // Corrections de l'équipe (CONSIGNES-OMBRE-1215) : appliquées aux cas semblables, en ombre, hors version (comme les modèles appris : limite nommée).
+  const consignesLues = await d.consignes?.().catch(() => null);
+  const applicables = consignesLues === null || consignesLues === undefined ? null : consignesApplicables(consignesLues.consignes, consignesLues.exemples);
   let apprisPerimes = false;
   const moteurVersion = moteurLu === undefined ? undefined : { ouvert: true, valides: moteurLu.valides, ...(moteurLu.incomplets ? { incomplets: moteurLu.incomplets } : {}) };
   // Recours (lot 1) : comme le moteur, plafond mensuel atteint au départ = exécution sous la version « recours coupé », sans appel.
@@ -706,6 +715,7 @@ async function executerOmbreVerrouillee(d: DepsOmbre, o: OptionsResolues, sortie
         const r = await executerPassage(sourcesOmbre(sourcesDuRang, [cible], reponses, rang), stockage, {
           boite: d.boite, maintenant, curseur: null, passageId, passage: creneauParis(maintenant), versionRouteur: versionOmbre, mode: 'ombre',
           modesFlux: {}, rejeu: 1, plafond: 1, journal: d.journal, etatSimule: precedent, faitsLus: (filId, lus) => faitsLus.set(filId, lus),
+          ...(applicables === null || applicables.actives.size === 0 ? {} : { consignes: { actives: applicables.actives, valides: new Set(Object.keys(MODELES)) } }),
           suiteAutreOmbre: true, // SUITE-AUTRE-OMBRE-1203 : levée des suites `autre` sûres, ombre seule (jobs/passage.ts ParametresPassage.suiteAutreOmbre)
           ...(rang.anterieurs === undefined ? {} : { numerosConnusRejeu: numerosAnterieurs(rang.anterieurs, cible.filId, d.boite) }),
           // Mêmes réglages de décision que le passage (R10B-OMBRE-REGLAGE) ; `moteur_envoi` ne change que la date d'envoi, que l'ombre ne pose jamais (moteur `ombre`, sans `envoi`).
@@ -873,6 +883,7 @@ export function depsReelles(base: Base, boite: string, sources: () => Promise<So
     depotRedaction: (passageId) => depotRedaction(db, (usage, modele, jetons) => enregistrerAppel(db, { usage, modele, jetons, passageId })),
     fichesRedaction: () => fichesGeneralesConnues(db),
     // `modeles_appris_actifs` = non : aucun modèle appris au catalogue (réglage relu à chaque exécution).
+    consignes: () => lireConsignesPourOmbre(db),
     appris: async () => ((await tablesRedactionPresentes(db)) && (await lireReglagesRedaction(db)).apprisActifs ? fichesApprises(db) : []),
     // Recours (lot 1) : réglages relus (illisible : lève, l'exécution échoue sans appel) ; plafond mensuel ou appels du jour illisibles : atteints.
     recours: async () => {

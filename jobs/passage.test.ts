@@ -1634,7 +1634,7 @@ describe('H0.1 : main injectable, branchements réels inchangés', () => {
   it('DEPS_PASSAGE_REELLES compose les vrais connecteurs, un pour un, comme main le faisait', () => {
     assert.ok(reelles.length > 0);
     assert.match(reelles, /ouvrirBase: \(c\) => ouvrir\(c\.DATABASE_URL\),/);
-    assert.match(reelles, /sources: \(c\) => sourcesReelles\(c\),/);
+    assert.match(reelles, /sources: \(c, db\) => sourcesReelles\(c, db\),/);
     assert.match(reelles, /brouillons: \(db, c\) => brouillonsReels\(db, gmailDe\(c\)\),/);
     assert.match(reelles, /ecriture: \(db, c, mode, passage, reponseBase\) => ecritureReelle\(db, \{\s*\.\.\.gmailDe\(c\),\s*futurlog: \{ baseUrl: c\.FUTURLOG_API_BASE_URL, merchantCode: c\.FUTURLOG_MERCHANT_CODE, login: c\.FUTURLOG_LOGIN, apiKey: c\.FUTURLOG_API_KEY \},\s*shopify: \{ handle: c\.SHOPIFY_STORE_HANDLE, clientId: c\.SHOPIFY_CLIENT_ID, clientSecret: c\.SHOPIFY_CLIENT_SECRET, version: c\.SHOPIFY_API_VERSION \},\s*\}, mode, passage, undefined, reponseBase\),/);
     assert.match(reelles, /diffusion: \(db, c\) => diffusionReelle\(db, gmailDe\(c\)\),/);

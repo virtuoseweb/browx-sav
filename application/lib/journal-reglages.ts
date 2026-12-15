@@ -172,10 +172,10 @@ const SUIVI_LIVRE_JOURNAL: Record<string, string> = { equipe: 'la demande revien
 const jours = (v: string): string => (/^\d+$/.test(v) ? `${v} jour${v === '1' ? '' : 's'} ouvré${v === '1' ? '' : 's'}` : v);
 // Base de connaissance (H12 c, d, f et h, lots K0 et K9) : réglés par l'administration, sauf la position du geste que l'équipe peut couper.
 export const LIBELLES_CONNAISSANCE: Record<string, string> = {
-  connaissance_fiches_actives: 'Ce que le service sait : lecture des fiches produit Shopify',
-  connaissance_recherche_active: 'Ce que le service sait : recherche sur internet',
+  connaissance_fiches_actives: 'Base de connaissance : lecture des fiches produit Shopify',
+  connaissance_recherche_active: 'Base de connaissance : recherche sur internet',
   connaissance_recherches_par_execution: 'Questions cherchées sur internet par exécution',
-  connaissance_ombre_active: 'Ce que le service sait : mesure en ombre des réponses',
+  connaissance_ombre_active: 'Base de connaissance : mesure en ombre des réponses',
   recours_actif: 'Dernier recours de l’IA (essai)',
   recours_envoi: 'Envoi des réponses du dernier recours',
   recours_max_jour: 'Appels du dernier recours par jour',
@@ -192,7 +192,7 @@ export const LIBELLES_CONNAISSANCE: Record<string, string> = {
   suite_levee_moteur: 'Choix de l’IA sur les messages suivants (essai)',
   suite_levee_redaction: 'Réponses rédigées sur les messages suivants (essai)',
   suite_fusion_active: 'Deux demandes dans un message : une seule réponse (essai)',
-  connaissance_boite_active: 'Ce que le service sait : réponses passées de l’équipe',
+  connaissance_boite_active: 'Base de connaissance : réponses passées de l’équipe',
   geste_reponse_base: 'Réponse tirée de ce que le service sait',
 };
 const POSITION_GESTE: Record<string, string> = { coupe: 'coupée', confirme: 'préparée puis confirmée', auto: 'automatique' };

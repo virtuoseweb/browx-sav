@@ -6,6 +6,7 @@
 //  - Lecture d'une liste : le nombre de clientes de la liste, puis ses abonnées (adresse, prénom, consentement relus), au plus 900, gardés cinq
 //    minutes en mémoire du processus (jamais en base ni sur disque) ; l'aperçu et la planification lisent la même lecture, pour que le nombre
 //    confirmé soit celui qui est planifié.
+import { lectureChiffres } from './lecture-gardee-serveur.ts';
 import { cache } from 'react';
 import { calculerApercu, lireReglagesMarketing, marquesDeLaCliente, marquesDesFils } from '../../store/marketing.ts';
 import type { Apercu, MarqueReponse } from '../../store/marketing.ts';
@@ -16,7 +17,6 @@ import { abonneesDeLaListe, listeDeCode } from '../../connectors/shopify-marketi
 import type { CodeListe, LectureListe } from '../../connectors/shopify-marketing.ts';
 import { compterSegment } from '../../connectors/shopify.ts';
 import { base } from './base.ts';
-import { lectureCourteShopify } from './business.ts';
 import { boiteSav, lireAvecShopify } from './lecture-directe.ts';
 import type { Lecture } from './lecture-directe.ts';
 
@@ -52,7 +52,7 @@ export interface ListeLue { totalListe: number; lecture: LectureListe }
 export function lireListe(code: CodeListe, env: Record<string, string | undefined> = process.env): Promise<Lecture<ListeLue>> {
   const l = listeDeCode(code);
   if (l === null) throw new Error('liste inconnue');
-  return lectureCourteShopify(`marketing:${code}`, () => lireAvecShopify(env, async (config, jeton) => {
+  return lectureChiffres(`marketing:${code}`, () => lireAvecShopify(env, async (config, jeton) => {
     const [totalListe, lecture] = await Promise.all([compterSegment(config, jeton, l.segment, l.filtres), abonneesDeLaListe(config, jeton, l)]);
     return { totalListe, lecture };
   }, { delaiMs: DELAI_LISTE_MS }));

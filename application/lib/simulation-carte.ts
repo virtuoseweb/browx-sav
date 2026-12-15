@@ -196,7 +196,9 @@ const avisVue = (a: AvisLu): AvisVue => ({ auteur: a.auteur, verdict: a.verdict,
 // `modeles` : texte (.md) actif de chaque code, tel que la page l'a lu (null : illisible). `moi` : adresse de la personne connectée, en minuscules.
 // `dejaLu` : une décision antérieure du même fil a déjà lu le message (lib/demandes.ts, filDejaLu) ; le motif `fil_humain` ne dit alors plus « avant ma lecture ».
 // `echantillon` : clés (`simulation-12`) des étapes tirées par l'échantillon de la semaine (echantillonDe, même source que le filtre « À vérifier »). Sans lui, aucune carte n'est marquée.
-export function carteVue(c: CarteLue, modeles: Readonly<Record<string, string | null>>, moi: string, dejaLu = false, echantillon: ReadonlySet<string> = new Set()): CarteVue {
+// `precis` : la raison exacte d'une demande laissée, calculée par la page (mots qui ont bloqué : lib/mots-bloquants.ts) ; elle remplace la raison générique
+// et les sections de règle (« Contrôles propres au geste prévu ») qui n'apprennent rien.
+export function carteVue(c: CarteLue, modeles: Readonly<Record<string, string | null>>, moi: string, dejaLu = false, echantillon: ReadonlySet<string> = new Set(), precis: string | null = null): CarteVue {
   const reel = c.cible.genre === 'decision';
   const md = (code: string): string | null => (Object.hasOwn(modeles, code) ? modeles[code]! : null);
   const aujourdhui = c.routeAujourdhui;
@@ -209,14 +211,15 @@ export function carteVue(c: CarteLue, modeles: Readonly<Record<string, string | 
   const etape = c.etape !== null && Object.hasOwn(ETAPES_EQUIPE, c.etape) ? ETAPES_EQUIPE[c.etape]! : null;
   const tickets = c.actions.some((a) => (GESTES_TICKET as readonly string[]).includes(a));
   const pourquoi: string[] = [];
-  if (raison !== null) pourquoi.push(raison);
+  if (precis !== null) pourquoi.push(precis);
+  else if (raison !== null) pourquoi.push(raison);
   // Carte qui répond : la raison de la réponse (motif), puis les règles citées (§ et R), jamais un code.
   if (!laissee) {
     const exacte = Object.hasOwn(MOTIFS_REPONSE, c.motif) ? MOTIFS_REPONSE[c.motif]! : raisonExacte(c.motif, { a: c.intentionA, b: c.intentionB });
     if (exacte !== null && !estRaisonGenerique(exacte)) pourquoi.push(/[.!?]$/.test(exacte) ? exacte : `${exacte}.`);
   }
   if (bloque) pourquoi.push(`Ce type de réponse n’est pas encore ouvert au service${nom === null ? '' : ` (${nom.toLocaleLowerCase('fr-FR')})`} : il vous l’aurait laissée.`);
-  pourquoi.push(...reglesEquipe(c.regle));
+  if (precis === null) pourquoi.push(...reglesEquipe(c.regle));
   const raisonCle = laissee ? raisonSimulee(c.motif, c.route, c.routeAujourdhui) : null;
   const gestesFuturlog = gestes.some((g) => g.genre === 'reclamation' || g.genre === 'relance');
   // « Non simulé » ne se dit que d'une simulation : une décision réelle dit ce qui a eu lieu.

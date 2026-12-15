@@ -1043,8 +1043,8 @@ function routerSansInterrupteur(e: Entree): Sortie {
       diag.lectureElargie = { route: p.route, motif: p.motif };
       gardeDeLecture = false;
       if (motifDeLaBase === 'texte_masque') return exception('texte_masque', 'R2.1');
-      if (motifDeLaBase === 'ecriture_non_latine') return exception('ecriture_non_latine', '§2 étape 1');
-      return exception('moins_de_3_mots', 'R2.5');
+      if (motifDeLaBase === 'ecriture_non_latine' && e.leveesRecours !== true) return exception('ecriture_non_latine', '§2 étape 1');
+      if (motifDeLaBase !== 'ecriture_non_latine') return exception('moins_de_3_mots', 'R2.5');
     }
     // G3 : en reprise, aucune sortie autre qu'une exception (ni modèle, ni T9, ni clôture) ; elle redevient l'exception d'origine, sans marqueur.
     if (enReprise && p.route !== 'exception') {
@@ -1217,9 +1217,13 @@ function routerSansInterrupteur(e: Entree): Sortie {
   // le signalement est posé au diagnostic (const signalement, plus haut) et traité après la chaîne (core/signalement.ts). Motif `menace` historique.
   // Langues comprises (§2 étape 1) : une écriture non latine n'est lue par aucun lexique. Dans un fil d'attente, la réponse
   // seule doit être dans une langue comprise : le détecteur de l'étape 1 lit aussi le message d'origine et la reprise R3 le saute.
-  if (ecritureNonLatine(uniteBrute) || ecritureNonLatine(e.objet)) return exception('ecriture_non_latine', '§2 étape 1');
+  // Simon, 2026-12-15 : « la langue du message reçu ne doit plus jamais être un blocage de l'agent IA ». Sous Entree.leveesRecours (relecture du recours,
+  // ombre seule), aucune porte de langue ne ferme : la langue non lue devient « indéterminée » et l'IA du recours choisit sur les faits.
+  const langueLibre = e.leveesRecours === true;
+  if (langueLibre && (langue === 'incertaine' || ecritureNonLatine(uniteBrute) || ecritureNonLatine(e.objet))) langue = 'indetermine';
+  if (!langueLibre && (ecritureNonLatine(uniteBrute) || ecritureNonLatine(e.objet))) return exception('ecriture_non_latine', '§2 étape 1');
   const filEnAttente = ['EN_ATTENTE_NUMERO_COMMANDE', 'EN_ATTENTE_PRECISION', 'JUSTIFICATIFS_DEMANDES', 'ATTESTATION_ATTENDUE'].includes(e.fil.etat);
-  if (filEnAttente && langueHorsListe(texteReponse))
+  if (!langueLibre && filEnAttente && langueHorsListe(texteReponse))
     return exception('langue_non_confirmee', '§2 étape 1, R3');
 
   const dossier = e.fil.dossier;
@@ -1463,7 +1467,7 @@ function routerSansInterrupteur(e: Entree): Sortie {
       langue = A.langue as LangueComprise;
     }
     const langueAttendue = langue === 'indetermine' ? 'fr' : langue;
-    if (A.langue !== langueAttendue || B.langue !== langueAttendue) return exception('langue_non_concordante', '§2 étape 1');
+    if (!langueLibre && (A.langue !== langueAttendue || B.langue !== langueAttendue)) return exception('langue_non_concordante', '§2 étape 1');
     lectureValidee = true;
     // Décision de Simon du 2026-11-22 (docs/decisions-delegation.md) : une lecture autre_sav contre hors_perimetre (dans les deux sens) n'est plus une
     // divergence ; la lecture retenue est autre_sav (table, reprise du moteur, vetos de vetosFaq). Le partenariat déclaré par le formulaire (T18,

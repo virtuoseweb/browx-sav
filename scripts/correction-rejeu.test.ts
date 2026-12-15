@@ -380,7 +380,7 @@ describe('correction du rejeu sur Postgres (vrai stockage)', { skip: URL_BASE ? 
   });
   after(async () => { await base?.fermer(); });
 
-  it('fiche créée « À vérifier », candidate en ombre seulement ; relancer ne la recrée pas (doublon) ; vert et exécution en échec ignorés', async () => {
+  it('fiche créée « À vérifier », jamais candidate ni montrée à l\'IA tant qu\'elle n\'est pas vérifiée ; relancer ne la recrée pas (doublon) ; vert et exécution en échec ignorés', async () => {
     const [a, v] = ENSEIGNES;
     const sa = await simuler(a!);
     const sv = await simuler(v!);
@@ -389,23 +389,37 @@ describe('correction du rejeu sur Postgres (vrai stockage)', { skip: URL_BASE ? 
     await mesurer([[a!, sa, 'mesure', 'vert']], 'echec'); // plus récente, en échec : jamais lue
     const f = faux({ [a!]: 'regle', [v!]: 'regle' }, [], []);
     const b = await corrigerFils(depsBase(f), OPTIONS);
-    assert.deepEqual([b.comptes.fils_non_verts, b.comptes.regle_creee, b.comptes.fiches_generales_avant, b.comptes.fiches_generales_apres], [1, 1, 0, 1]);
+    assert.deepEqual([b.comptes.fils_non_verts, b.comptes.regle_creee, b.comptes.fiches_generales_avant, b.comptes.fiches_generales_apres], [1, 1, 0, 0]); // la fiche créée est « À vérifier » : jamais lue, donc non comptée après
     const lignes = await base.sql`select origine, etat, produit_id, sensible, cree_par, question from connaissance_entrees`;
     assert.deepEqual(lignes.map((x) => ({ ...x })), [{ origine: 'equipe', etat: 'proposee', produit_id: null, sensible: false, cree_par: 'service', question: REGLE.question }]);
     // KB-PERTINENCE-1202 : une fiche générale n'est montrée que si la question partage un mot avec elle.
-    const ombre = await candidates(base.db, { mots: ['facture'], produitIds: [], jeu: 'confirme', ombre: true });
-    assert.equal(ombre.filter((e) => e.generale === true).length, 1, 'candidate en ombre (KB-CANDIDATES-1126)');
-    assert.equal((await toutesGeneralesAdmissibles(base.db, { jeu: 'confirme', ombre: true })).length, 1);
-    assert.equal((await candidates(base.db, { mots: ['facture'], produitIds: [], jeu: 'confirme' })).length, 0, 'hors ombre : jamais candidate tant qu\'elle n\'est pas vérifiée');
+    // Décision du 2026-12-15 : « À vérifier » jamais candidate, en ombre comme en réel, quel que soit le jeu.
+    for (const d of [{ jeu: 'confirme' as const, ombre: true }, { jeu: 'confirme' as const }, { jeu: 'auto' as const, ombre: true }, { jeu: 'auto' as const }]) {
+      assert.equal((await candidates(base.db, { mots: ['facture'], produitIds: [], ...d })).length, 0, `jamais candidate tant qu'elle n'est pas vérifiée : ${JSON.stringify(d)}`);
+      assert.equal((await toutesGeneralesAdmissibles(base.db, d)).length, 0, `non admissible : ${JSON.stringify(d)}`);
+    }
+    // Vérifiée par l'équipe, la même fiche est candidate (le tour suivant la montre toujours : voir ci-dessous).
+    await base.sql`update connaissance_entrees set etat = 'verifiee', verifiee_par = 'equipe@exemple.test', verifiee_le = now()`;
+    assert.equal((await candidates(base.db, { mots: ['facture'], produitIds: [], jeu: 'confirme', ombre: true })).filter((e) => e.generale === true).length, 1, 'vérifiée : candidate');
+    assert.equal((await toutesGeneralesAdmissibles(base.db, { jeu: 'auto' })).length, 1);
+    await base.sql`update connaissance_entrees set etat = 'proposee', verifiee_par = null, verifiee_le = null`;
     // Second tour, la fiche existe : l'IA reformulerait-elle à l'identique, le doublon est refusé par la base, rien n'est recréé.
     const g = faux({ [a!]: 'regle' }, [], []);
     const b2 = await corrigerFils(depsBase(g), OPTIONS);
     assert.deepEqual([b2.comptes.regle_doublon, b2.comptes.regle_creee], [1, undefined]);
-    assert.match(g.prefixes[0]!, /Où trouver la facture/, 'la fiche « À vérifier » créée est montrée au tour suivant');
+    assert.doesNotMatch(g.prefixes[0]!, /Où trouver la facture/, 'la fiche « À vérifier » créée n\'est pas montrée au tour suivant');
     const [n] = await base.sql`select count(*)::int as n from connaissance_entrees`;
     assert.equal(n!.n, 1);
+    // Vérifiée par l'équipe, la même fiche est montrée au tour suivant et le doublon reste refusé.
+    await base.sql`update connaissance_entrees set etat = 'verifiee', verifiee_par = 'equipe@exemple.test', verifiee_le = now()`;
+    const h = faux({ [a!]: 'regle' }, [], []);
+    const b3 = await corrigerFils(depsBase(h), OPTIONS);
+    assert.deepEqual([b3.comptes.regle_doublon, b3.comptes.regle_creee], [1, undefined]);
+    assert.match(h.prefixes[0]!, /Où trouver la facture/, 'la fiche vérifiée est montrée au tour suivant');
+    const [n2] = await base.sql`select count(*)::int as n from connaissance_entrees`;
+    assert.equal(n2!.n, 1);
     const [c] = await base.sql`select count(*)::int as n, bool_and(usage = 'autre') as autre from appels_ia`;
-    assert.deepEqual({ ...c }, { n: 2, autre: true });
+    assert.deepEqual({ ...c }, { n: 3, autre: true });
   });
 
   it('COUVERTURE-TRACE-1201 : la tentative reponses_base de la même étape (fil, rang, version d\'ombre) est relue ; une autre version ou aucune ligne : sans tentative', async () => {

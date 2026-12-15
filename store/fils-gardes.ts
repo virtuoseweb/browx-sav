@@ -1,0 +1,92 @@
+// Fils Gmail gardés en base (migration 0082, FILS-GARDES-1215, demande de Simon du 2026-12-15) : l'application lit les messages en base au lieu
+// d'appeler Gmail à chaque page ; le passage, la collecte (jobs/collecte.ts) et les lectures de l'application les écrivent au fil de l'eau.
+//
+// Règles tenues ici :
+// - le fil est gardé EN CLAIR (jsonb), choix de Simon du 2026-12-15 (« je préfère garder en clair pas de chiffrement on fait au plus simple ») ;
+//   la base Neon reste la seule copie hors Gmail, purgeable par date ;
+// - une écriture qui échoue n'interrompt jamais l'appelant (garderFils ne lève pas : le passage et la page continuent) ;
+// - la purge ne touche que cette table (jamais envois, décisions, tickets, gestes, journal : « jamais deux réponses » et le doublon 7 jours les lisent).
+import { inArray, sql } from 'drizzle-orm';
+import type { FilGmail } from '../connectors/gmail.ts';
+import type { Db } from './db.ts';
+import { filsGardes } from './schema-fils.ts';
+import { journalReglages } from './schema.ts';
+
+const dernierMessage = (f: FilGmail): Date | null => {
+  const dates = f.messages.map((m) => m.date).filter((d) => Number.isFinite(d) && d > 0);
+  return dates.length === 0 ? null : new Date(Math.max(...dates));
+};
+
+// Écrit ou remplace les fils lus (le plus récent gagne). Ne lève jamais : rend le nombre de fils écrits, 0 en échec.
+export async function garderFils(db: Pick<Db, 'insert'>, fils: readonly FilGmail[], maintenant: Date = new Date()): Promise<number> {
+  if (fils.length === 0) return 0;
+  try {
+    const lignes = fils.filter((f) => /^[A-Za-z0-9_-]{1,100}$/.test(f.id)).map((f) => ({
+      filId: f.id, fil: f, messages: f.messages.length, dernierMessageLe: dernierMessage(f), luLe: maintenant,
+    }));
+    if (lignes.length === 0) return 0;
+    await db.insert(filsGardes).values(lignes).onConflictDoUpdate({
+      target: filsGardes.filId,
+      set: { fil: sql`excluded.fil`, messages: sql`excluded.messages`, dernierMessageLe: sql`excluded.dernier_message_le`, luLe: sql`excluded.lu_le` },
+      // Une lecture plus ancienne (passage lent) n'écrase pas une lecture plus récente.
+      setWhere: sql`${filsGardes.luLe} <= excluded.lu_le`,
+    });
+    return lignes.length;
+  } catch {
+    console.error('fils_gardes_ecriture_echec');
+    return 0;
+  }
+}
+
+export interface FilGarde { fil: FilGmail; luLe: Date }
+
+// Fils gardés, par id ; un fil absent ou mal formé n'est pas dans la carte (l'appelant relit Gmail).
+export async function lireFilsGardes(db: Pick<Db, 'select'>, ids: readonly string[]): Promise<Map<string, FilGarde>> {
+  const r = new Map<string, FilGarde>();
+  if (ids.length === 0) return r;
+  const lues = await db.select({ filId: filsGardes.filId, fil: filsGardes.fil, luLe: filsGardes.luLe }).from(filsGardes)
+    .where(inArray(filsGardes.filId, [...new Set(ids)]));
+  for (const l of lues) {
+    const fil = l.fil as FilGmail | null;
+    if (fil?.id === l.filId && Array.isArray(fil.messages)) r.set(l.filId, { fil, luLe: l.luLe });
+  }
+  return r;
+}
+
+// Purge (écran Données de l'administration) : fils dont le dernier message est antérieur à `avant`. Un fil sans date n'est retiré que s'il a été lu avant.
+const anterieurs = (avant: Date) => sql`coalesce(${filsGardes.dernierMessageLe}, ${filsGardes.luLe}) < ${avant.toISOString()}::timestamptz`;
+export async function compterFilsGardes(db: Pick<Db, 'select'>, avant: Date | null = null): Promise<{ fils: number; octets: number }> {
+  const [l] = await db.select({ fils: sql<number>`count(*)`.mapWith(Number), octets: sql<number>`coalesce(sum(pg_column_size(${filsGardes.fil})), 0)`.mapWith(Number) })
+    .from(filsGardes).where(avant === null ? undefined : anterieurs(avant));
+  return { fils: l?.fils ?? 0, octets: l?.octets ?? 0 };
+}
+export async function purgerFilsGardes(db: Pick<Db, 'delete'>, avant: Date): Promise<number> {
+  const r = await db.delete(filsGardes).where(anterieurs(avant)).returning({ filId: filsGardes.filId });
+  return r.length;
+}
+
+
+// Purge depuis l'écran « Données » : administration seule, date au format AAAA-MM-JJ, au moins 30 jours avant aujourd'hui (un fil récent sert
+// encore aux suites et à l'agent), confirmation cochée. Retrait et ligne de journal (`purge_fils`, avant = date, après = nombre) dans une transaction.
+export const CLE_PURGE_FILS = 'purge_fils';
+export const PURGE_JOURS_MIN = 30;
+export type RefusPurge = 'reserve_admin' | 'date_invalide' | 'date_recente' | 'confirmation_requise';
+export function dateDePurge(texte: string, maintenant: Date = new Date()): Date | RefusPurge {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(texte)) return 'date_invalide';
+  const d = new Date(`${texte}T00:00:00Z`);
+  if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== texte) return 'date_invalide';
+  if (d.getTime() > maintenant.getTime() - PURGE_JOURS_MIN * 86_400_000) return 'date_recente';
+  return d;
+}
+export async function purgerFilsJournalise(db: Db, p: { auteur: string; role: 'admin' | 'equipe'; date: string; confirme: boolean; maintenant?: Date }):
+  Promise<{ retires: number } | { refus: RefusPurge }> {
+  if (p.role !== 'admin') return { refus: 'reserve_admin' };
+  const avant = dateDePurge(p.date, p.maintenant);
+  if (typeof avant === 'string') return { refus: avant };
+  if (!p.confirme) return { refus: 'confirmation_requise' };
+  return db.transaction(async (tx) => {
+    const retires = await purgerFilsGardes(tx, avant);
+    await tx.insert(journalReglages).values({ auteur: p.auteur.slice(0, 200), cle: CLE_PURGE_FILS, avant: p.date, apres: String(retires), motif: 'demande' });
+    return { retires };
+  });
+}

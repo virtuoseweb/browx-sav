@@ -360,6 +360,6 @@ describe('isolement', () => {
     assert.match(main, /mode !== 'ombre' \? await d\.brouillons\(base\.db, config\)/);
     assert.match(source, /brouillons: \(db, c\) => brouillonsReels\(db, gmailDe\(c\)\)/);
     assert.match(source, /mode: modeEffectif\(p\.mode \?\? 'ombre', sortie, p\.modesFlux \?\? \{\}\)/);
-    assert.match(source, /lireFil: \(id\) => getThread\(gmail, id\)\.then\(sansNosBrouillons\)/);
+    assert.match(source, /lireFil: \(id\) => getThread\(gmail, id\)\.then\(async \(f\) => \{ if \(db !== undefined\) await garderFils\(db, \[f\]\); return sansNosBrouillons\(f\); \}\)/);
   });
 });

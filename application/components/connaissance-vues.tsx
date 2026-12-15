@@ -1,4 +1,4 @@
-// « Ce que le service sait » (H12 c et d, lot K5 ; docs/design.md §7) : composants serveur purs, les lectures sont faites par les pages. Mots de
+// « Base de connaissance » (H12 c et d, lot K5 ; docs/design.md §7) : composants serveur purs, les lectures sont faites par les pages. Mots de
 // l'équipe seulement (lib/vocabulaire-connaissance.ts) ; aucun code, aucune empreinte affichée à l'équipe. Les empreintes vont dans un champ caché
 // (contrôle de conflit refait côté serveur) et, pour l'administration seule, dans « Détails techniques ».
 import Link from 'next/link';
@@ -7,6 +7,7 @@ import { domaine, extrait, sourcesEnTexte } from '../lib/connaissance.ts';
 import { CONNAISSANCE, ETAT_INFORMATION, ETAT_QUESTION, MOTIF_CHANGEMENT, ORIGINE_INFORMATION, RETOUR_CONNAISSANCE } from '../lib/vocabulaire-connaissance.ts';
 import { BoutonAction, MessageFocalise } from './conversation-client.tsx';
 import { ChampSources } from './champ-sources.tsx';
+import { ChoixProduits } from './choix-produits.tsx';
 import type { Information, QuestionEnAttente, VersionInformation } from '../../store/connaissance.ts';
 import type { Source } from '../../core/connaissance-controle.ts';
 
@@ -69,12 +70,14 @@ export function AjoutsRecents({ lignes, quand, qui }: { lignes: readonly Informa
   );
 }
 
-export function TableauInformations({ lignes, quand }: { lignes: readonly Information[]; quand: (d: Date) => string }) {
+// `lot` : identifiant du formulaire « Vérifier les informations cochées » ; chaque information « À vérifier » porte sa case (id, version vue, empreinte).
+export function TableauInformations({ lignes, quand, lot }: { lignes: readonly Information[]; quand: (d: Date) => string; lot?: string }) {
   return (
     <div className="tableau-cadre">
       <table className="kc-tableau" aria-label={CONNAISSANCE.toutes}>
         <thead>
           <tr>
+            {lot !== undefined && <th scope="col"><span className="masque">{CONNAISSANCE.verifier}</span></th>}
             <th scope="col">{CONNAISSANCE.colonnes.question}</th>
             <th scope="col">{CONNAISSANCE.colonnes.produit}</th>
             <th scope="col">{CONNAISSANCE.colonnes.reponse}</th>
@@ -85,6 +88,11 @@ export function TableauInformations({ lignes, quand }: { lignes: readonly Inform
         <tbody>
           {lignes.map((e) => (
             <tr key={e.id} data-information={e.id}>
+              {lot !== undefined && (
+                <td className="kc-case">
+                  {e.etat === 'proposee' && <input type="checkbox" form={lot} name="choix" value={`${e.id}.${e.version}.${e.empreinte}`} aria-label={CONNAISSANCE.choisir(e.question)} />}
+                </td>
+              )}
               <td className="kc-question"><Link href={`/connaissance/${e.id}`} className="fort">{e.question}</Link></td>
               <td data-libelle={CONNAISSANCE.colonnes.produit}>{e.produitTitre ?? <span className="vide">{CONNAISSANCE.sansProduit}</span>}</td>
               <td className="kc-extrait">{extrait(e.reponse)}<span className="caption secondaire kc-source">{origineEnMots(e)}</span></td>
@@ -118,13 +126,14 @@ export function QuestionsSansReponse({ questions, titres }: { questions: readonl
 }
 
 // Formulaire d'une information (nouvelle ou existante). Champs de 40 px, réponse en zone de texte, produit sur la liste des produits connus.
-export function FormulaireInformation({ action, valeurs, produits, cache, libelle, produitFixe }: {
+export function FormulaireInformation({ action, valeurs, produits, cache, libelle, produitFixe, plusieurs = false }: {
   action: (f: FormData) => Promise<void>;
   valeurs: { sujet: string; question: string; reponse: string; produitId: number | null; sources: readonly Source[] };
   produits: readonly { produitId: number; titre: string }[];
   cache: Record<string, string>;
   libelle: string;
   produitFixe?: string | null; // fiche Shopify : le produit ne se change pas
+  plusieurs?: boolean; // nouvelle information : plusieurs produits, une information par produit
 }) {
   return (
     <form action={action} className="formulaire kc-formulaire">
@@ -141,13 +150,9 @@ export function FormulaireInformation({ action, valeurs, produits, cache, libell
       </label>
       <div className="kc-deux">
         {produitFixe === undefined ? (
-          <label className="champ-etiquete">
-            <span className="fort">{CONNAISSANCE.formulaire.produit}</span>
-            <select className="champ" name="produit" defaultValue={valeurs.produitId === null ? '' : String(valeurs.produitId)}>
-              <option value="">{CONNAISSANCE.formulaire.aucunProduit}</option>
-              {produits.map((p) => <option key={p.produitId} value={p.produitId}>{p.titre}</option>)}
-            </select>
-          </label>
+          <ChoixProduits produits={produits} plusieurs={plusieurs} initiaux={valeurs.produitId === null ? [] : [valeurs.produitId]}
+            libelle={plusieurs ? CONNAISSANCE.formulaire.produits : CONNAISSANCE.formulaire.produit} aucun={CONNAISSANCE.formulaire.aucunProduit}
+            aide={plusieurs ? CONNAISSANCE.formulaire.produitsAide : undefined} />
         ) : (
           <div className="champ-etiquete"><span className="fort">{CONNAISSANCE.formulaire.produit}</span><span>{produitFixe ?? CONNAISSANCE.sansProduit}</span></div>
         )}

@@ -416,7 +416,7 @@ export function groupesPeuventSeRecouper(a: Groupe, b: Groupe): boolean {
 // simultanés partagent la même lecture. La clé est choisie par l'appelant : jamais une variable d'environnement ni un jeton.
 export function cacheCourt(dureeMs: number, horloge: () => number = Date.now) {
   const memoire = new Map<string, { jusqua: number; valeur: Promise<{ etat: string }> }>();
-  return <T extends { etat: string }>(cle: string, lire: () => Promise<T>): Promise<T> => {
+  const lireCache = <T extends { etat: string }>(cle: string, lire: () => Promise<T>): Promise<T> => {
     const t = horloge();
     const e = memoire.get(cle);
     if (e !== undefined && e.jusqua > t) return e.valeur as Promise<T>;
@@ -426,6 +426,8 @@ export function cacheCourt(dureeMs: number, horloge: () => number = Date.now) {
     valeur.then((l) => { if (l.etat !== 'ok') oublier(); }, oublier);
     return valeur;
   };
+  // « Actualiser » : tout oublier, la lecture suivante repart du prestataire.
+  return Object.assign(lireCache, { vider: (): void => memoire.clear() });
 }
 
 // Cache commun aux pages qui lisent les mêmes chiffres bon marché de Shopify (Mes chiffres, onglets de Clientes) : comptes de segments,

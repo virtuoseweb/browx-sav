@@ -11,7 +11,10 @@ import { Suspense, cache } from 'react';
 import { and, desc, eq, gte, inArray, isNull, not, sql } from 'drizzle-orm';
 import { reglagesEnvoiManuel } from '../../store/db.ts';
 import { lectureRetenue } from '../../store/categories.ts';
-import { decisions, ecartes, envois } from '../../store/schema.ts';
+import { decisions, ecartes, envois, passages } from '../../store/schema.ts';
+import { compterAbandonsRecents, lireReprisesOuvertes } from '../../store/reprises-api.ts';
+import { prochainPassage } from '../../core/route/calendrier.ts';
+import { phraseAbandons, phrasePassageEnEchec, phrasesReprises } from '../lib/reprises-vue.ts';
 import {
   SANS_FILTRE, categorieEnBase, conditionsFile, decisionDeLExecuteur, exceptionNonTraitee, reglages,
 } from '../../store/tableau.ts';
@@ -50,6 +53,7 @@ import { AGENT_BOUTIQUE, AUJOURDHUI, BOUTONS, NAVIGATION, PHRASES, REMBOURSEMENT
 import { raisonExacte, sujetAffine } from '../lib/vocabulaire-categories.ts';
 import { lireSousCategoriesDeDossiers } from '../../store/sous-categories-lues.ts';
 import type { SousCategorieLue } from '../../store/sous-categories-lues.ts';
+import { after } from 'next/server';
 
 const JOUR_MS = 86_400_000;
 export const DEMANDES_AFFICHEES = 5;
@@ -111,11 +115,11 @@ interface LigneDemande {
 // compte que /dossiers?vue=a-vous), une ligne par demande, les plus anciennes d'abord, sans borne de date (une cliente sans réponse ne
 // disparaît jamais en silence). Une exception sans dossier (conversation rattachée à aucune demande : requeteDecision, store/db.ts) n'a ni page ni suite possible
 // pour l'équipe : comptée à part (une par conversation) et dite en mots, jamais nommée ni comptée dans « Voir les N ».
-async function demandesEnAttente(): Promise<{ demandes: Demande[]; plus: boolean; sansPage: number }> {
+async function demandesEnAttente(recents: boolean): Promise<{ demandes: Demande[]; plus: boolean; sansPage: number }> {
   const { db } = base();
   const enAttente = and(conditionsFile({ ...SANS_FILTRE, exception: true }), exceptionNonTraitee);
   const [lignes, [sans]] = await Promise.all([
-    requeteAVousAccueil(db, new Date(), DEMANDES_COMPTEES_MAX + 1),
+    requeteAVousAccueil(db, new Date(), DEMANDES_COMPTEES_MAX + 1, recents),
     db.select({ n: sql<number>`count(distinct ${decisions.filId})`.mapWith(Number) }).from(decisions).where(and(enAttente, isNull(decisions.dossierId))),
   ]);
   return { demandes: lignes.slice(0, DEMANDES_COMPTEES_MAX), plus: lignes.length > DEMANDES_COMPTEES_MAX, sansPage: sans?.n ?? 0 };
@@ -151,7 +155,7 @@ async function lignesDe(demandes: Demande[]): Promise<LigneDemande[]> {
     const raison = raisonExacte(l.motif, { a: l.a, b: l.b, langue: l.langue ?? retenue.langue, filDejaLu: dejaLu });
     return [{
       depuis: d.depuis, recuLe: d.recuLe, recuSource: d.recuSource, decision: l.id, source, dossier: d.dossier, fil: l.fil, nombre: d.nombre,
-      sujet: sujetAffine(cle === null ? SUJET_AUTRE : sujetAffiche(cle), sousLues.get(d.dossier)),
+      sujet: sujetAffine(cle === null ? SUJET_AUTRE : sujetAffiche(cle), sousLues.get(d.dossier), true),
       // La raison générique (« Demande à lire ») n'apprend rien de plus que la ligne elle-même : tue.
       // Sans exception en attente (prise, envoi incertain), le motif de la dernière décision n'est pas une raison d'attendre.
       raison: d.nombre === 0 || raison === null || raison === PHRASES.motifALire ? null : raison,
@@ -172,8 +176,8 @@ function SansPage({ n, role, seule }: { n: number; role: Role; seule: boolean })
   return <p className="aj-sans-page" data-sans-page={n}>{phraseSansDossier(n, seule)}</p>;
 }
 
-async function AVousDeRepondre({ role }: { role: Role }) {
-  const { demandes, plus, sansPage } = await demandesEnAttente();
+async function AVousDeRepondre({ role, recents }: { role: Role; recents: boolean }) {
+  const { demandes, plus, sansPage } = await demandesEnAttente(recents);
   if (demandes.length === 0) {
     // Rien pour l'équipe ; une demande sans page attend Simon : l'état vide reste vrai (« Rien ne vous attend »), la phrase suit.
     return (
@@ -188,6 +192,9 @@ async function AVousDeRepondre({ role }: { role: Role }) {
   const total = demandes.length;
   return (
     <>
+      <p className="aj-ordre secondaire marge-nulle">
+        <Link href={recents ? '/' : '/?ordre=recents'} data-ordre={recents ? 'recents' : 'anciens'}>{recents ? 'Voir les plus anciennes d’abord' : 'Voir les plus récentes d’abord'}</Link>
+      </p>
       <Suspense fallback={<ListeDemandes lignes={lignes} maintenant={maintenant} role={role} noms={undefined} fils={undefined} />}>
         <ListeNommee lignes={lignes} maintenant={maintenant} role={role} />
       </Suspense>
@@ -208,7 +215,7 @@ interface FilLu { extrait: string | null; messages: MessageLu[]; nomMail: string
 async function ListeNommee({ lignes, maintenant, role }: { lignes: LigneDemande[]; maintenant: Date; role: Role }) {
   const [noms, lus] = await Promise.all([
     clientesDesDecisions(lignes.map((l) => l.source)).then(async (c) => ({ c, n: await nomsDesClientes(c) })).catch(() => null),
-    lireFils(process.env, [...new Set(lignes.map((l) => l.fil))]),
+    lireFils(process.env, [...new Set(lignes.map((l) => l.fil))], { garde: { db: base().db, differer: after } }),
   ]);
   const boite = boiteSav(process.env);
   const fils = lus.etat === 'ok'
@@ -431,13 +438,45 @@ async function LienGestesAujourdhui() {
   return <LienGestes n={n} />;
 }
 
+// --- Ce qui n'a pas pu être fait (REPRISES-API-1215) : prestataire en panne malgré les réessais, nombre d'essais et prochain essai ; dernier passage
+// planifié en échec. Rien quand tout va bien ; lecture en échec : rien non plus (la barre d'état dit déjà une base illisible).
+async function BlocReprises() {
+  const { db } = base();
+  const maintenant = new Date();
+  const [ouvertes, abandons, dernier] = await Promise.all([
+    lireReprisesOuvertes(db).catch(() => []),
+    compterAbandonsRecents(db, new Date(maintenant.getTime() - 86_400_000)).catch(() => []),
+    db.select({ debut: passages.debut, statut: passages.statut, erreur: passages.erreur }).from(passages).where(eq(passages.planifie, true))
+      .orderBy(desc(passages.debut)).limit(1).catch(() => []),
+  ]);
+  const reprises = phrasesReprises(ouvertes, maintenant);
+  const p = dernier[0]?.statut === 'echec' ? dernier[0] : null;
+  const passage = phrasePassageEnEchec(p, prochainPassage(maintenant, new Date(0)), maintenant);
+  const abandon = phraseAbandons(abandons);
+  if (reprises.length === 0 && passage === null && abandon === null) return null;
+  return (
+    <section className="section aj-reprises" aria-labelledby="titre-reprises" data-aujourdhui="reprises">
+      <h2 id="titre-reprises" className="display-sm">Ce qui n’a pas pu être fait</h2>
+      <ul className="liste-simple">
+        {passage !== null && <li className="message-etat etat-attention" data-reprise="passage">{passage}</li>}
+        {reprises.map((r) => (
+          <li key={r.source} className="message-etat etat-attention" data-reprise={r.source}>
+            <strong>{r.phrase}</strong> <span className="caption">{r.detail}</span>
+          </li>
+        ))}
+        {abandon !== null && <li className="caption" data-reprise="abandons">{abandon}</li>}
+      </ul>
+    </section>
+  );
+}
+
 // --- Écran ---
 
 function SqueletteListe() {
   return <Squelette lignes={3} hauteur={88} libelle={AUJOURDHUI.titreAVous} />;
 }
 
-export function Aujourdhui({ role, prenom, maintenant }: { role: Role; prenom: string | null; maintenant: Date }) {
+export function Aujourdhui({ role, prenom, maintenant, recents = false }: { role: Role; prenom: string | null; maintenant: Date; recents?: boolean }) {
   return (
     <div className="aujourdhui">
       <header className="aj-entete">
@@ -457,9 +496,13 @@ export function Aujourdhui({ role, prenom, maintenant }: { role: Role; prenom: s
           <LienRemboursementsAujourdhui />
         </Suspense>
         <Suspense fallback={<SqueletteListe />}>
-          <AVousDeRepondre role={role} />
+          <AVousDeRepondre role={role} recents={recents} />
         </Suspense>
       </section>
+
+      <Suspense fallback={null}>
+        <BlocReprises />
+      </Suspense>
 
       <Suspense fallback={null}>
         <BlocAgent />

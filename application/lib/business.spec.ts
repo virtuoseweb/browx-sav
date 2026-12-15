@@ -299,23 +299,23 @@ describe('Shopify fiable · cache commun des lectures bon marché', () => {
     const business = lire('../app/(app)/business/page.tsx');
     const clients = lire('../app/(app)/clients/(liste)/page.tsx');
     for (const appel of ['lireComptesSegments', 'lireNombreCommandes']) {
-      assert.match(business, new RegExp(`lectureCourteShopify\\([^\\n]*${appel}`), `business : ${appel}`);
+      assert.match(business, new RegExp(`lectureChiffres\\([^\\n]*${appel}`), `business : ${appel}`);
     }
     // Comptes des relances (§K.8) : partagés par l'index et /business/relances, lus par les deux seules fonctions de lib/chiffres-donnees.ts.
     const donnees = lire('./chiffres-donnees.ts');
-    for (const appel of ['lireConsentementSegment', 'lirePaniersAbandonnes']) assert.match(donnees, new RegExp(`lectureCourteShopify\\([^\\n]*${appel}`), `chiffres-donnees : ${appel}`);
+    for (const appel of ['lireConsentementSegment', 'lirePaniersAbandonnes']) assert.match(donnees, new RegExp(`lectureChiffres\\([^\\n]*${appel}`), `chiffres-donnees : ${appel}`);
     for (const f of ['../app/(app)/business/page.tsx', '../app/(app)/business/relances/page.tsx']) {
       const src = lire(f);
       assert.doesNotMatch(src, /lireConsentementSegment\(|lirePaniersAbandonnes\(/, `${f} : jamais de lecture hors du cache partagé`);
       assert.match(src, /lireConsentementGroupe\(/, f);
     }
-    assert.match(clients, /lectureCourteShopify\([^\n]*lireComptesSegments/);
+    assert.match(clients, /lectureChiffres\([^\n]*lireComptesSegments/);
   });
 
   it('les classements « dix meilleurs » portent des noms de clientes : jamais dans le cache de processus (nom vivant le temps du rendu)', () => {
     const business = readFileSync(new URL('../app/(app)/business/page.tsx', import.meta.url), 'utf8');
     assert.match(business, /lireSegment\(/);
-    assert.doesNotMatch(business, /lectureCourteShopify\([^\n]*lireSegment/);
+    assert.doesNotMatch(business, /lectureChiffres\([^\n]*lireSegment/);
     assert.doesNotMatch(business, /cacheCourt\([^\n]*lireSegment/);
   });
 });
@@ -498,7 +498,7 @@ describe('P · page /emails (lecture du source : la page ne se rend pas sous nod
   });
   it('carte « Paniers abandonnés » : le nombre lu (« au moins » si plafonné), sinon « indisponible », jamais 0 ; aucun bouton ni lien ; avant le choix d\'un groupe', () => {
     const carte = page.slice(page.indexOf('async function CartePaniers'), page.indexOf('export default'));
-    assert.match(carte, /lirePaniersAbandonnes\(process\.env, new Date\(\)\)/);
+    assert.match(carte, /lirePaniersPartages\(\)/);
     assert.match(carte, /l\.etat === 'ok' \?[\s\S]*: <SourceIndisponible source="Shopify" lecture=\{l\}/);
     assert.match(carte, /l\.valeur\.exact \? '' : 'Au moins '/);
     assert.match(carte, /\{M\.paniersPhrase\}/);

@@ -1,4 +1,4 @@
-// « Ce que le service sait » (lot K5) : lectures des paramètres et des formulaires (lib/connaissance.ts), compteur du menu, mots de l'équipe.
+// « Base de connaissance » (lot K5) : lectures des paramètres et des formulaires (lib/connaissance.ts), compteur du menu, mots de l'équipe.
 // Sans base ni session. Les gestes et les droits sont prouvés par appel dans lib/droits-connaissance.spec.ts.
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
@@ -88,6 +88,7 @@ describe('connaissance : affichage', () => {
     parcourir([CONNAISSANCE, ETAT_INFORMATION, ORIGINE_INFORMATION, ETAT_QUESTION, MOTIF_CHANGEMENT, RETOUR_CONNAISSANCE]);
     const trouves = textes.flatMap((t) => trouverMotsInterdits(t).map((m) => `${JSON.stringify(m)} : ${t}`));
     assert.deepEqual(trouves, []);
-    assert.ok(textes.every((t) => !/\b(base|entrée|IA|LLM)\b/i.test(t)), 'ni « base », ni « entrée », ni « IA »');
+    // « Base de connaissance » : le nom de l'écran choisi par Simon (2026-12-15) ; « base » seul reste interdit.
+    assert.ok(textes.every((t) => !/\b(base|entrée|IA|LLM)\b/i.test(t.replace(/base de connaissance/gi, ''))), 'ni « base », ni « entrée », ni « IA »');
   });
 });

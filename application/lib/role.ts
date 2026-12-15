@@ -64,7 +64,7 @@ export interface EntreeMenu {
   href: string;
   libelle: string;
   // Compteur de la ligne : exceptions urgentes, alertes non acquittées (administration) ; remboursements à valider (équipe et administration, lot C).
-  compteur?: 'urgentes' | 'alertes' | 'remboursements' | 'connaissance';
+  compteur?: 'urgentes' | 'alertes' | 'remboursements' | 'connaissance' | 'notifications';
   // Autres débuts de chemin où la ligne est active (Clientes sur une commande, Réglages sur les réponses types, Aujourd'hui sur le journal du jour).
   aussi?: readonly string[];
   // Étiquette de périmètre de la démonstration, ajoutée par le layout quand DEMO_PERIMETRE vaut « oui » (lib/perimetre.ts) ; jamais dans les constantes.
@@ -78,6 +78,8 @@ export const EMAILS_PRETE = true;
 
 const EQUIPE: readonly EntreeMenu[] = [
   { href: '/', libelle: NAVIGATION.aujourdhui, aussi: ['/journal'] }, // le Journal du jour s'ouvre depuis Aujourd'hui (tranche 4)
+  // NOTIFICATIONS-1215 : ce qui demande un geste (passer en Réglée, cliente qui réécrit, rappels), avec leur nombre.
+  { href: '/notifications', libelle: 'Notifications', compteur: 'notifications' },
   { href: '/dossiers', libelle: NAVIGATION.demandes },
   // REMBOURSEMENTS-ECRAN-ALLEGE (lot C) : entrée à part, avec le nombre à valider ; s'ouvre aussi depuis Aujourd'hui et une demande.
   { href: '/remboursements', libelle: NAVIGATION.remboursements, compteur: 'remboursements' },
@@ -87,7 +89,7 @@ const EQUIPE: readonly EntreeMenu[] = [
   { href: '/stocks', libelle: NAVIGATION.stocks },
   { href: '/business', libelle: NAVIGATION.chiffres },
   ...(EMAILS_PRETE ? [{ href: '/emails', libelle: NAVIGATION.emails }] : []),
-  // Ce que le service sait (H12 c et d, lot K5, décision 5) : juste avant Réglages, avec le nombre d'informations À vérifier.
+  // Base de connaissance (H12 c et d, lot K5, décision 5) : juste avant Réglages, avec le nombre d'informations À vérifier.
   { href: '/connaissance', libelle: NAVIGATION.connaissance, compteur: 'connaissance' },
   { href: '/reglages', libelle: NAVIGATION.reglages, aussi: ['/modeles'] },
 ];
@@ -105,6 +107,7 @@ export const ESPACE_SIMON: GroupeMenu = {
     { href: '/couts-ia', libelle: 'Coûts IA' },
     { href: '/mise-en-service', libelle: 'Mise en service' },
     { href: '/preuves', libelle: 'Preuves' },
+    { href: '/donnees', libelle: 'Données' },
   ],
 };
 

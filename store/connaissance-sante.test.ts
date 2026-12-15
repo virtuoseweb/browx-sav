@@ -24,6 +24,8 @@ describe('fiches santé validées (base réelle)', { skip: URL_BASE === undefine
     await semerFichesGenerales(base.db, FICHES_GENERALES);
     assert.deepEqual(await semerFichesGenerales(base.db, FICHES_SANTE), { creees: 18, existantes: 0 });
   });
+  // Décision du 2026-12-15 : seule une fiche « Vérifiée » est candidate ; les fiches semées sont d'abord « À vérifier ».
+  const validerSemees = async () => { await base.sql`update connaissance_entrees set etat = 'verifiee', verifiee_par = ${EQUIPE}, verifiee_le = now() where cree_par = 'service' and origine = 'equipe'`; };
   const ligneDe = async (question: string) => (await base.sql`select id, empreinte, sensible, etat from connaissance_entrees where question = ${question} order by id`)[0]!;
 
   it('semis : 18 fiches « À vérifier », idempotent ; le chemin ordinaire n’en montre aucune, même non sensible', async () => {
@@ -37,22 +39,36 @@ describe('fiches santé validées (base réelle)', { skip: URL_BASE === undefine
     }
     // KB-PERTINENCE-1202 : sans mot utile, `candidates` ne montre plus aucune fiche générale ; l'ensemble admissible se lit à part.
     assert.equal((await candidates(base.db, { mots: [], produitIds: [], jeu: 'confirme', ombre: true, limite: CANDIDATES_MAX })).filter((c) => c.generale === true).length, 0);
-    assert.equal((await toutesGeneralesAdmissibles(base.db, { jeu: 'confirme', ombre: true })).length, FICHES_GENERALES.length);
+    assert.equal((await toutesGeneralesAdmissibles(base.db, { jeu: 'confirme', ombre: true })).length, 0, '« À vérifier » : aucune fiche générale admissible');
+    await validerSemees();
+    assert.equal((await toutesGeneralesAdmissibles(base.db, { jeu: 'confirme', ombre: true })).length, FICHES_GENERALES.length, 'vérifiées : toutes admissibles');
+    // Vérifiées, les fiches santé non sensibles restent hors du chemin ordinaire.
+    for (const d of [{ jeu: 'confirme' as const, ombre: true }, { jeu: 'confirme' as const }, { jeu: 'auto' as const }]) {
+      const l = await candidates(base.db, { mots: ['peremption', 'grossesse', 'allergie', 'ouverture'], produitIds: [], limite: CANDIDATES_MAX, ...d });
+      assert.equal(l.filter((c) => EMPREINTES_SANTE.includes(c.empreinte)).length, 0, `vérifiées : ${JSON.stringify(d)}`);
+    }
   });
 
-  it('chemin santé : les 15 actives en ombre, aucune inactive ; hors ombre, les vérifiées seules (jeu confirme et auto)', async () => {
-    const l = await candidatesSante(base.db, { jeu: 'confirme', ombre: true });
-    assert.deepEqual(l.map((c) => c.question).sort(), FICHES_SANTE_ACTIVES.map((f) => f.question).sort());
-    assert.equal((await candidatesSante(base.db, { jeu: 'confirme' })).length, 0);
-    assert.equal((await candidatesSante(base.db, { jeu: 'auto', ombre: true })).length, 0);
+  it('chemin santé : « À vérifier » jamais utilisée (ombre ou non) ; les 15 actives vérifiées, aucune inactive (jeu confirme et auto)', async () => {
+    assert.equal((await candidatesSante(base.db, { jeu: 'confirme', ombre: true })).length, 0, 'ombre : « À vérifier » jamais utilisée');
+    assert.equal((await depotBase(base.db, async () => true).candidatesSante!({ jeu: 'confirme', ombre: true })).length, 0);
+    // Une seule vérifiée (F06) : seule elle est candidate, en ombre comme hors ombre.
     const f06 = await ligneDe(F06.question);
     await verifierInformation(base.db, { id: f06.id, empreinteVue: f06.empreinte, auteur: EQUIPE });
-    for (const jeu of ['confirme', 'auto'] as const) assert.deepEqual((await candidatesSante(base.db, { jeu })).map((c) => c.id), [f06.id], jeu);
+    for (const d of [{ jeu: 'confirme' as const }, { jeu: 'auto' as const }, { jeu: 'confirme' as const, ombre: true }, { jeu: 'auto' as const, ombre: true }]) {
+      assert.deepEqual((await candidatesSante(base.db, d)).map((c) => c.id), [f06.id], JSON.stringify(d));
+    }
+    await validerSemees();
+    const l = await candidatesSante(base.db, { jeu: 'confirme', ombre: true });
+    assert.deepEqual(l.map((c) => c.question).sort(), FICHES_SANTE_ACTIVES.map((f) => f.question).sort());
+    assert.equal((await candidatesSante(base.db, { jeu: 'confirme' })).length, 15);
+    assert.equal((await candidatesSante(base.db, { jeu: 'auto' })).length, 15);
     // Le dépôt réel l'expose au chemin santé.
     assert.equal((await depotBase(base.db, async () => true).candidatesSante!({ jeu: 'confirme', ombre: true })).length, 15);
   });
 
   it('jamais validée : texte modifié par l’équipe, même texte écrit par l’équipe, par une fiche Shopify ou par la recherche web', async () => {
+    await validerSemees();
     const f03 = await ligneDe(F03.question);
     await modifierInformation(base.db, { id: f03.id, empreinteVue: f03.empreinte, sujet: F03.sujet, question: F03.question, reponse: `${F03.reponse} Merci.`, sources: F03.sources as never, auteur: EQUIPE });
     // Même texte, même empreinte, écrit par l'équipe : jamais validée (auteur).

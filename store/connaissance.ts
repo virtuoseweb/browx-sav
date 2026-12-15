@@ -167,14 +167,11 @@ export async function lireQuestion(db: Pick<Db, 'select'>, id: number): Promise<
   return l ?? null;
 }
 
-// États des candidates par jeu (§5.4, décision 2) : `confirme` = vérifiées, plus les fiches Shopify À vérifier jamais modifiées par l'équipe (texte
-// publié par Brow.X) ; jamais une recherche web non vérifiée. `auto` = vérifiées seules.
-// `ombre` (2026-11-24, posé par core/connaissance-reponse.ts traiterParLaBase au seul chemin `ombre`, jeu `confirme`) : les informations de l'équipe
-// « À vérifier » (origine `equipe`, dont les fiches générales semées par semerFichesGenerales) sont candidates en plus, pour être lues et mesurées en
-// ombre ; jamais en passage, dans l'application, ni pour le jeu `auto` ; jamais une recherche web (injection indirecte possible).
+// États des candidates (décision de Simon du 2026-12-15) : les fiches « Vérifiées » seules, quel que soit le jeu (`confirme` ou `auto`) et en ombre comme en
+// réel ; une fiche « À vérifier » (Shopify, équipe, recherche web) n'est jamais lue. `ombre` reste dans la demande (posé par traiterParLaBase) sans effet d'état.
 export interface DemandeCandidates { mots: readonly string[]; produitIds: readonly number[]; jeu: JeuReponse; limite?: number; ombre?: boolean }
 
-const admissibleCandidate = (jeu: JeuReponse, ombre = false): SQL => and(
+const admissibleCandidate = (_jeu: JeuReponse, _ombre = false): SQL => and(
   eq(connaissanceEntrees.sensible, false),
   // Fiche santé semée (SANTE-1201, core/connaissance-sante.ts) : jamais candidate du chemin ordinaire, même non sensible ; elle ne répond que par son texte
   // fixe, au chemin santé (candidatesSante).
@@ -183,22 +180,19 @@ const admissibleCandidate = (jeu: JeuReponse, ombre = false): SQL => and(
   isNull(connaissanceEntrees.produitRetireLe),
   // Fiche non publiée sur la boutique en ligne : visible, jamais candidate (décision 14).
   sql`not (${connaissanceEntrees.origine} = 'fiche_shopify' and not ${connaissanceEntrees.produitEnLigne})`,
-  jeu === 'auto'
-    ? eq(connaissanceEntrees.etat, 'verifiee')
-    // Fiche changée dans Shopify sans être relue (écartée puis rétablie) : son texte n'est plus celui que Brow.X publie, jamais candidate.
-    : ombre
-      ? sql`(${connaissanceEntrees.etat} = 'verifiee' or (${connaissanceEntrees.etat} = 'proposee' and ${connaissanceEntrees.origine} = 'fiche_shopify' and not ${connaissanceEntrees.modifieeParEquipe} and ${connaissanceEntrees.ficheChangeeLe} is null) or (${connaissanceEntrees.etat} = 'proposee' and ${connaissanceEntrees.origine} = 'equipe'))`
-      : sql`(${connaissanceEntrees.etat} = 'verifiee' or (${connaissanceEntrees.etat} = 'proposee' and ${connaissanceEntrees.origine} = 'fiche_shopify' and not ${connaissanceEntrees.modifieeParEquipe} and ${connaissanceEntrees.ficheChangeeLe} is null))`,
+  // Décision de Simon du 2026-12-15 (« à valider n'est pas pris en compte, si c'est validé la fiche sera bien lue et utilisée ») : seules les fiches
+  // vérifiées par l'équipe sont candidates, quel que soit le jeu, en ombre comme en réel (avant : fiches Shopify « À vérifier » et, en ombre,
+  // informations de l'équipe « À vérifier » comprises). `jeu` et `ombre` restent dans la signature pour les appelants.
+  eq(connaissanceEntrees.etat, 'verifiee'),
 )!;
 
 // Chemin santé (SANTE-1201, décision 16) : les seules fiches santé VALIDÉES (core/connaissance-sante.ts ficheSanteValidee : semées par le dépôt, origine
 // `equipe`, écrites par le service, jamais modifiées par l'équipe, empreinte d'une fiche active), `sensible` ignoré pour elles seules ; mêmes règles
-// d'état que `candidates` pour le jeu (`ombre` : « À vérifier » comprises). Une fiche Shopify, une recherche web ou un texte de l'équipe n'y entrent jamais.
+// d'état que `candidates` (vérifiées seules). Une fiche Shopify, une recherche web ou un texte de l'équipe n'y entrent jamais.
 export async function candidatesSante(db: Pick<Db, 'select'>, d: { jeu: JeuReponse; ombre?: boolean }): Promise<Information[]> {
   const actives = [...EMPREINTES_SANTE_ACTIVES.keys()];
   if (actives.length === 0) return [];
-  const etat = d.jeu === 'auto' ? eq(connaissanceEntrees.etat, 'verifiee')
-    : d.ombre === true ? inArray(connaissanceEntrees.etat, ['verifiee', 'proposee']) : eq(connaissanceEntrees.etat, 'verifiee');
+  const etat = eq(connaissanceEntrees.etat, 'verifiee'); // vérifiées seules (décision du 2026-12-15, admissibleCandidate)
   const l = await db.select().from(connaissanceEntrees).where(and(
     eq(connaissanceEntrees.origine, 'equipe'), eq(connaissanceEntrees.creePar, AUTEUR_SERVICE), eq(connaissanceEntrees.modifieeParEquipe, false),
     isNull(connaissanceEntrees.produitId), isNull(connaissanceEntrees.produitRetireLe), inArray(connaissanceEntrees.empreinte, actives), etat,
@@ -724,7 +718,7 @@ export async function derniereSortieDuDossier(db: Pick<Db, 'select'>, dossierId:
 }
 const EXECUTEUR_CONNAISSANCE = new RegExp(`^(${PREFIXES_EXECUTEUR.join('|')}):`);
 
-// Fiches générales lues en ombre (jeu `confirme`, « À vérifier » de l'équipe comprises) : bloc stable de la réponse tirée de la base, de la voie C
+// Fiches générales vérifiées lues en ombre (jeu `confirme`) : bloc stable de la réponse tirée de la base, de la voie C
 // (VOIEC-LIT-LA-BASE-1126) et du correcteur du rejeu.
 export async function fichesGeneralesConnues(db: Pick<Db, 'select'>): Promise<CandidateBase[]> {
   return (await toutesGeneralesAdmissibles(db, { jeu: 'confirme', ombre: true })).map(candidateDe);

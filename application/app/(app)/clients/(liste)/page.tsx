@@ -12,12 +12,13 @@
 // une carte par cliente (clientes.css). « Préparer un e-mail à ce groupe » n'apparaît qu'avec la page E-mails clientes (EMAILS_PRETE, lot U6).
 import Link from 'next/link';
 import { Suspense } from 'react';
+import { lectureChiffres, lectureGardee } from '../../../../lib/lecture-gardee-serveur.ts';
 import 'server-only';
 import { GroupeIllisible, empreinteCourte, formaterCentimes, formaterMontant, formaterNombre, hrefClient, hrefClientShopify, LienCommande } from '../../../../components/crm.tsx';
 import { EnTete, EtatVide, Section, SourceIndisponible, SqueletteTableau, Vide, dateParis } from '../../../../lib/affichage.tsx';
 import { Recherche } from '../../../../components/recherche.tsx';
 import { base } from '../../../../lib/base.ts';
-import { hrefListe, lectureCourteShopify, lireEtatListe, premierePage } from '../../../../lib/business.ts';
+import { hrefListe, lireEtatListe, premierePage } from '../../../../lib/business.ts';
 import type { EtatListe } from '../../../../lib/business.ts';
 import { etatsParEmpreintes } from '../../../../lib/demandes-base.ts';
 import { COMPTES_VIDES } from '../../../../lib/demandes-etat.ts';
@@ -74,13 +75,14 @@ function Onglets({ etat, comptes, role }: { etat: EtatListe | null; comptes: Par
 }
 
 async function OngletsComptes({ etat, role }: { etat: EtatListe | null; role: Role }) {
-  const l = await lectureCourteShopify(`comptes:${SEGMENTS.join()}`, () => lireComptesSegments(process.env, SEGMENTS));
+  const l = await lectureChiffres(`comptes:${SEGMENTS.join()}`, () => lireComptesSegments(process.env, SEGMENTS));
   return <Onglets etat={etat} role={role} comptes={l.etat === 'ok' ? l.valeur : Object.fromEntries(SEGMENTS.map((s) => [s, null]))} />;
 }
 
 // Carnet de l'équipe : une ligne par cliente (nom, commandes, montant total, panier moyen, dernière commande), triable par en-tête ; au téléphone, une carte.
 async function Carnet({ etat }: { etat: EtatListe }) {
-  const lecture = await lireSegmentPage(process.env, { segment: etat.segment, filtres: etat.filtres, tri: etat.tri, inverse: etat.inverse, apres: etat.apres, taille: etat.taille, page: etat.page });
+  const demande = { segment: etat.segment, filtres: etat.filtres, tri: etat.tri, inverse: etat.inverse, apres: etat.apres, taille: etat.taille, page: etat.page };
+  const lecture = await lectureGardee('liste', `segment:${JSON.stringify(demande)}`, () => lireSegmentPage(process.env, demande));
   if (lecture.etat !== 'ok') return <GroupeIllisible groupe={SEGMENTS_EQUIPE[etat.segment]?.titre ?? etat.segment} href={hrefListe(etat)} lecture={lecture} role="equipe" />;
   const { lignes, total } = lecture.valeur;
   const maintenant = new Date();
@@ -165,7 +167,8 @@ function EnTeteTri({ etat, tri, children }: { etat: EtatListe; tri: Tri; childre
 }
 
 async function ListeSegment({ etat }: { etat: EtatListe }) {
-  const lecture = await lireSegmentPage(process.env, { segment: etat.segment, filtres: etat.filtres, tri: etat.tri, inverse: etat.inverse, apres: etat.apres, taille: etat.taille, page: etat.page });
+  const demande = { segment: etat.segment, filtres: etat.filtres, tri: etat.tri, inverse: etat.inverse, apres: etat.apres, taille: etat.taille, page: etat.page };
+  const lecture = await lectureGardee('liste', `segment:${JSON.stringify(demande)}`, () => lireSegmentPage(process.env, demande));
   if (lecture.etat !== 'ok') {
     return <GroupeIllisible groupe={LIBELLES_SEGMENT[etat.segment]?.titre ?? etat.segment} href={hrefListe(etat)} lecture={lecture} role="admin" />;
   }

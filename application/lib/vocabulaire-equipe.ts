@@ -34,7 +34,7 @@ export const NAVIGATION = {
   clientes: 'Clientes',
   chiffres: 'Mes chiffres',
   emails: 'E-mails clientes',
-  connaissance: 'Ce que le service sait',
+  connaissance: 'Base de connaissance',
   reglages: 'Réglages',
   reponsesTypes: 'Réponses types',
   journal: 'Journal du jour',
@@ -852,6 +852,13 @@ export const DEMANDES = {
     // la commande citée sont comptées chacune à part, et la cliente peut ne pas atteindre le seuil (lib/demandes-base.ts conditionNonReglees).
     limite: 'Une cliente qui écrit depuis deux adresses peut manquer à ce filtre.',
   },
+  // Filtre « En attente de Futurlog » (paramètre `futurlog=1`) : une réclamation Futurlog ouverte, sans réponse de Futurlog.
+  futurlog: {
+    libelle: 'Futurlog',
+    toutes: 'Toutes',
+    attente: 'En attente de Futurlog',
+    vide: 'Aucune demande n’attend Futurlog ici.',
+  },
   legendeTri: (tri: string) => `Demandes, ${tri.charAt(0).toLocaleLowerCase('fr-FR')}${tri.slice(1)}`,
   parCliente: {
     region: (vue: string) => `${vue}, par cliente`,
@@ -1469,7 +1476,7 @@ export const REPONSES_TYPES = {
   aide: 'Les cases grises sont remplies pour chaque cliente. Elles ne se tapent pas : écrivez autour. « Ajouter » en pose une là où se trouve le curseur.',
   // Parcours réel (2026-11-18, défaut 6) : les cases « À renseigner » sont orange, et se remplissent par leur champ, pas dans le texte.
   aideValeurs: 'Les cases orange « À renseigner » ne se tapent pas non plus : écrivez leur valeur dans son champ, sous le texte.',
-  ajouter: 'Ajouter',
+  ajouter: 'Ajouter un champ',
   confirmer: 'Je confirme : ce texte remplace l’ancien pour les prochaines réponses.',
   enregistrer: 'Enregistrer',
   enregistrement: 'Enregistrement…',

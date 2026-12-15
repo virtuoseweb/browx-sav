@@ -27,7 +27,7 @@ export default async function PageNouvelle({ searchParams }: { searchParams: Pro
       <RetourConnaissance code={codeRetour(p.info)} />
       <div className="kc-principal">
         <FormulaireInformation
-          action={ajouterInformation} libelle={CONNAISSANCE.formulaire.creer} produits={produits}
+          action={ajouterInformation} libelle={CONNAISSANCE.formulaire.creer} produits={produits} plusieurs
           cache={ouverte ? { question_id: String(ouverte.id) } : {}}
           valeurs={{ sujet: '', question: ouverte?.question ?? '', reponse: '', produitId: ouverte?.produitId ?? null, sources: [] }}
         />

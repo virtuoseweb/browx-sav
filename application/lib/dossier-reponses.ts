@@ -13,7 +13,10 @@ import { dossier, lecteurSql } from '../../store/vue-client.ts';
 import { base } from './base.ts';
 import { resoudreFil } from './demandes-base.ts';
 import { DOSSIER_MODELES_APP } from './dossier-modeles.ts';
-import { boiteSav, lireFilBrut } from './lecture-directe.ts';
+import { FRAICHEUR_FIL_MS, boiteSav, lireFilBrut } from './lecture-directe.ts';
+import { garderFils, lireFilsGardes } from '../../store/fils-gardes.ts';
+import type { FilGarde } from '../../store/fils-gardes.ts';
+import type { FilGmail } from '../../connectors/gmail.ts';
 import { lireEnqueteDemande } from './enquete-lue.ts';
 import { NOM_MODELE, decouperBloc } from './modeles.ts';
 
@@ -43,8 +46,15 @@ export async function dernierMessageDeLaCliente(dossierId: number, valeurFil: st
   if (vue === null) return null;
   const filId = resoudreFil(vue.fils, valeurFil);
   if (filId === null) return null;
-  const lu = await lireFilBrut(process.env, filId);
-  if (lu.etat !== 'ok') return null;
+  // Base d'abord (fil gardé il y a moins de FRAICHEUR_FIL_MS) ; sinon Gmail, gardé ensuite ; Gmail en échec : la dernière version gardée.
+  const garde = (await lireFilsGardes(db, [filId]).catch(() => new Map<string, FilGarde>())).get(filId);
+  let fil: FilGmail | null = garde !== undefined && Date.now() - garde.luLe.getTime() <= FRAICHEUR_FIL_MS ? garde.fil : null;
+  if (fil === null) {
+    const lu = await lireFilBrut(process.env, filId);
+    if (lu.etat === 'ok') { fil = lu.valeur; await garderFils(db, [fil]); } else fil = garde?.fil ?? null;
+  }
+  if (fil === null) return null;
+  const lu = { valeur: fil };
   const boite = boiteSav(process.env);
   const demandeur = vue.dossier.client;
   const deLaCliente = (adresse: string): boolean => {

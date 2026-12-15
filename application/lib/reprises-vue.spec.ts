@@ -1,0 +1,39 @@
+// « Ce qui n'a pas pu être fait » (REPRISES-API-1215) : nombre d'essais, prochain essai, cause en mots d'équipe.
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { phraseAbandons, phrasePassageEnEchec, phrasesReprises } from './reprises-vue.ts';
+import { phraseBlocage } from './mots-bloquants.ts';
+import { trouverMotsInterdits } from './mots-equipe.ts';
+
+const M = new Date('2026-12-15T12:00:00Z');
+const r = (objet: string, essais: number, code: string | null) => ({
+  source: 'gmail' as const, operation: 'lecture' as const, objet, essais, code,
+  premierEchecLe: new Date('2026-12-15T09:00:00Z'), dernierEssaiLe: M, prochainEssaiLe: new Date('2026-12-15T12:20:00Z'),
+});
+
+describe('reprises affichées dans Aujourd’hui', () => {
+  it('une phrase par prestataire : combien, combien d’essais, quand le prochain', () => {
+    const [p] = phrasesReprises([r('f1', 2, 'reseau'), r('f2', 4, 'RESOURCE_EXHAUSTED')], M);
+    assert.equal(p!.phrase, 'Gmail : 2 conversations n’ont pas pu être lues malgré 4 essais. Prochain essai aujourd’hui vers 13 h 20.');
+    assert.match(p!.detail, /réseau coupé ou trop lent, quota dépassé/);
+  });
+  it('accès refusé : le service ne répond pas ; rien en panne : aucune phrase', () => {
+    assert.match(phrasesReprises([r('acces', 1, 'invalid_grant')], M)[0]!.phrase, /^Gmail : ne répond pas malgré 1 essai\./);
+    assert.deepEqual(phrasesReprises([], M), []);
+    assert.equal(phrasePassageEnEchec(null, M, M), null);
+    assert.match(phrasePassageEnEchec({ debut: new Date('2026-12-15T10:00:00Z'), erreur: 'Error:reseau' }, new Date('2026-12-15T18:30:00Z'), M)!, /tournée de 11 h 00 a échoué \(réseau coupé ou trop lent\).*aujourd’hui vers 19 h 30/);
+    assert.doesNotMatch(phrasePassageEnEchec({ debut: M, erreur: 'TypeError: x is undefined' }, M, M)!, /TypeError/);
+  });
+});
+
+describe('phrases d’équipe sans mot technique', () => {
+  it('reprises, abandons, passage et blocage passent le contrôle des mots', () => {
+    const textes = [
+      ...phrasesReprises([r('f1', 2, 'reseau'), r('acces', 1, 'code_inconnu_x')], M).flatMap((p) => [p.phrase, p.detail]),
+      phraseAbandons([{ source: 'gmail', n: 2 }])!, phrasePassageEnEchec({ debut: M, erreur: 'Error:reseau' }, M, M)!,
+      phraseBlocage({ motif: 'veto_t9_vocabulaire', messageGmail: 'm', intentionA: null, intentionB: null, langue: 'es' }, undefined, 'b')!,
+      phraseBlocage({ motif: 'veto_t9_vocabulaire', messageGmail: 'm', intentionA: null, intentionB: null }, undefined, 'b')!,
+    ];
+    for (const t of textes) assert.deepEqual(trouverMotsInterdits(t).map((x) => x.mot), [], t);
+  });
+});

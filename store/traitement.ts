@@ -5,10 +5,10 @@
 // Acquitter une alerte de disjoncteur ou `controle_en_echec` ne rouvre ni ne ferme aucun flux : le disjoncteur reste dans Réglages, avec sa case.
 // Chaque geste écrit sa ligne de `journal_reglages` dans la même transaction, seulement si une ligne a changé (idempotent) ; ni adresse de cliente
 // ni texte : l'identifiant de la ligne, et avant/après en codes.
-import { and, eq, inArray, isNull, like, not, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull, like, not, sql } from 'drizzle-orm';
 import type { Db } from './db.ts';
 import { RefusReglage, exigerAuteur } from './reglages.ts';
-import { alertes, decisions, exceptionsTraitees, journalReglages } from './schema.ts';
+import { alertes, decisions, dossiers, exceptionsTraitees, journalReglages } from './schema.ts';
 import { MOTIF_VERSION_REJEU } from './tableau.ts';
 
 export type CodeRefusTraitement = 'auteur_invalide' | 'id_invalide' | 'pas_une_exception' | 'alerte_inconnue';
@@ -117,3 +117,44 @@ export async function marqueDeLaDecision(db: Pick<Db, 'select'>, decisionId: num
     .where(and(eq(exceptionsTraitees.decisionId, decisionId), sql`${exceptionsTraitees.traiteeLe} >= ${decisions.decideLe}`));
   return m ?? null;
 }
+
+// « C'est réglé » sur une ou plusieurs demandes (NOTIFICATIONS-1215, Simon, 2026-12-15 : « l'utilisateur puisse indiquer quand il est clôturé ») :
+// dans une transaction par demande, chaque exception encore à traiter est marquée traitée (même marque et même journal que marquerTraitee) et la
+// demande est close (`clos_le`), journalisée `demande_reglee`. Une demande déjà close sans exception ouverte ne bouge pas. Rouvrir retire `clos_le`.
+export const CLE_DEMANDE_REGLEE = 'demande_reglee';
+export const CLE_DEMANDE_ROUVERTE = 'demande_rouverte';
+export const REGLER_MAX = 100;
+
+export async function reglerDemandes(db: Db, d: { auteur: string; dossierIds: number[] }): Promise<number> {
+  const auteur = exigerMembre(d.auteur);
+  const ids = [...new Set(d.dossierIds.filter((i) => Number.isInteger(i) && i > 0 && i <= 2_147_483_647))].slice(0, REGLER_MAX);
+  let reglees = 0;
+  for (const id of ids) {
+    reglees += await db.transaction(async (tx) => {
+      const ouvertes = await tx.select({ id: decisions.id }).from(decisions)
+        .where(and(eq(decisions.dossierId, id), eq(decisions.routeAujourdhui, 'exception'), not(like(decisions.versionRouteur, MOTIF_VERSION_REJEU)),
+          sql`not exists (select 1 from ${exceptionsTraitees} x where x.decision_id = ${decisions.id} and x.traitee_le >= ${decisions.decideLe})`));
+      for (const o of ouvertes) {
+        await tx.insert(exceptionsTraitees).values({ decisionId: o.id, traiteePar: auteur })
+          .onConflictDoUpdate({ target: exceptionsTraitees.decisionId, set: { traiteeLe: sql`now()`, traiteePar: auteur } });
+        await tx.insert(journalReglages).values({ auteur, cle: CLE_EXCEPTION_TRAITEE, avant: 'a_traiter', apres: 'traitee', motif: `decision ${o.id}` });
+      }
+      const [close] = await tx.update(dossiers).set({ closLe: sql`now()` }).where(and(eq(dossiers.id, id), isNull(dossiers.closLe))).returning({ id: dossiers.id });
+      if (close === undefined && ouvertes.length === 0) return 0;
+      await tx.insert(journalReglages).values({ auteur, cle: CLE_DEMANDE_REGLEE, avant: 'ouverte', apres: 'reglee', motif: `dossier ${id}` });
+      return 1;
+    });
+  }
+  return reglees;
+}
+
+export async function rouvrirDemande(db: Db, d: { auteur: string; dossierId: number }): Promise<boolean> {
+  const auteur = exigerMembre(d.auteur);
+  return db.transaction(async (tx) => {
+    const [l] = await tx.update(dossiers).set({ closLe: null }).where(and(eq(dossiers.id, d.dossierId), isNotNull(dossiers.closLe))).returning({ id: dossiers.id });
+    if (l === undefined) return false;
+    await tx.insert(journalReglages).values({ auteur, cle: CLE_DEMANDE_ROUVERTE, avant: 'reglee', apres: 'ouverte', motif: `dossier ${d.dossierId}` });
+    return true;
+  });
+}
+

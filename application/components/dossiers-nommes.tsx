@@ -72,7 +72,7 @@ function Lignes({ lignes, noms, maintenant, legende = DEMANDES.legende, traiteme
               <span className="dm-ligne-nom">{nom ?? <span className="squelette dm-squelette-nom" aria-label={DEMANDES.nomEnCours} />}</span>
               <span className="dm-ligne-sujet">{sujetAffine(sujetAffiche(l.sujet), l.sousCategorie)}<EtiquettePerimetre perimetre={etiquetteSujet(l.sujet)} /></span>
               <time className="dm-ligne-quand" dateTime={(l.repondueLe ?? l.recuLe).toISOString()} title={titreDate(l.recuSource, l.repondueLe ?? null)} data-date-source={l.repondueLe ? 'reponse' : l.recuSource}>{dateAffichee(l.recuLe, l.recuSource, maintenant, l.repondueLe ?? null)}</time>
-              <span className="dm-ligne-etat"><Marqueur famille={FAMILLE_GROUPE[l.groupe]}>{etatEnMots(l.groupe, l.prise)}</Marqueur></span>
+              <span className="dm-ligne-etat"><Marqueur famille={FAMILLE_GROUPE[l.groupe]}>{etatEnMots(l.groupe, l.prise)}</Marqueur>{l.futurlog === true && <Marqueur famille="etat-ombre">{DEMANDES.futurlog.attente}</Marqueur>}</span>
               {traitements !== undefined && <LigneTraitement t={traitements.get(l.id)} maintenant={maintenant} />}
             </Link>
           </li>

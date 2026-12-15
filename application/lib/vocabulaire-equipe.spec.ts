@@ -79,9 +79,9 @@ describe('couverture : chaque clé de libelles.ts affichable à l\'équipe a son
     assert.equal(V.palierAchatEquipe('HIGH'), 'Devrait beaucoup acheter');
   });
 
-  it('chaque flux a sa liste de sujets, différente du libellé d\'administration', () => {
+  it('chaque flux a sa liste de sujets ; les flux numérotés ont un nom en clair (2026-12-15)', () => {
     for (const f of [...FLUX, 'precision']) assert.ok(V.FLUX_EQUIPE[f] !== undefined, f);
-    assert.notEqual(libelleFlux('flux_1'), V.FLUX_EQUIPE.flux_1);
+    for (const f of FLUX) assert.doesNotMatch(libelleFlux(f), /^Flux \d/, f);
     assert.notEqual(libelleFlux('precision'), V.FLUX_EQUIPE.precision);
   });
 });
@@ -394,7 +394,7 @@ describe('refus : chaque code des unions du code a son mot', () => {
 
 describe('dictionnaire du §4 : mots clés', () => {
   it('navigation, états, boutons et sujets', () => {
-    assert.deepEqual(Object.values(V.NAVIGATION).slice(0, 8), ['Aujourd’hui', 'Demandes', 'À confirmer', 'Clientes', 'Mes chiffres', 'E-mails clientes', 'Ce que le service sait', 'Réglages']); // lot C : entrée Remboursements, renommée « À confirmer » (D7) ; lot K5 : Ce que le service sait
+    assert.deepEqual(Object.values(V.NAVIGATION).slice(0, 8), ['Aujourd’hui', 'Demandes', 'À confirmer', 'Clientes', 'Mes chiffres', 'E-mails clientes', 'Base de connaissance', 'Réglages']); // lot C : entrée Remboursements, renommée « À confirmer » (D7) ; lot K5 : Base de connaissance
     assert.equal(V.RECHERCHE_INDICATIF, 'Nom, e-mail ou n° de commande');
     assert.equal(V.MODES_EQUIPE.ombre, 'J’observe');
     assert.equal(V.MODES_EQUIPE.brouillon, 'Je prépare pour essai, rien ne part');

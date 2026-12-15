@@ -20,6 +20,7 @@ import { Copier } from '../copier.tsx';
 import '../../../reglages/reglages.css';
 import '../../../campagnes/campagnes.css';
 import '../contenu.css';
+import { ChampsDynamiques } from '../../../../../components/champs-dynamiques.tsx';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Contenu marketing · SAV Brow.X' };
@@ -92,6 +93,7 @@ export default async function ContenuMarketing({ params, searchParams }: {
                 <textarea name="corps" className="champ cp-texte" rows={18} maxLength={LIMITES_CONTENU.corps} defaultValue={c.texte.corps} disabled={archive}
                   placeholder="Vide : « Écrire » part du brief. Pour revoir un texte existant (une page du blog par exemple), collez-le ici." />
               </label>
+              {!web && !archive && <ChampsDynamiques cible='textarea[name="corps"]' mode="marqueur" champs={[{ nom: 'prenom', libelle: 'Prénom' }]} />}
               {web && (
                 <>
                   <label className="champ-etiquete">

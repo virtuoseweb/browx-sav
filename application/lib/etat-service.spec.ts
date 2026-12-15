@@ -42,7 +42,7 @@ describe('état du service', () => {
     r.flux[0]!.disjoncteur = { valeur: 'ouvert' };
     r.flux[1]!.disjoncteur = { illisible: 'deux lignes' };
     const d = marquesEtat(r).slice(3);
-    assert.deepEqual(d.map((x) => [x.nom, x.texte, x.famille]), [['Disjoncteur Flux 1', 'ouvert', 'etat-echec'], ['Disjoncteur Précision', 'illisible', 'etat-echec']]);
+    assert.deepEqual(d.map((x) => [x.nom, x.texte, x.famille]), [['Disjoncteur Suivi de colis', 'ouvert', 'etat-echec'], ['Disjoncteur Précision', 'illisible', 'etat-echec']]);
   });
 });
 

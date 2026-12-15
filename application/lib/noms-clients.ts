@@ -1,6 +1,6 @@
 // Nom de la cliente dans les tableaux de dossiers et d'exceptions (lot L13) : même enrichissement que l'onglet « Avec un dossier SAV » de /clients
 // (lireNomsClients : nom Shopify retrouvé par les commandes que la cliente a citées, une requête groupée pour toute la page, nom rendu seulement
-// si l'empreinte de l'adresse de la commande est celle de la cliente). Rien en base ni en URL : le nom ne vit que le temps du rendu. Shopify
+// si l'empreinte de l'adresse de la commande est celle de la cliente). Gardé en base depuis le 2026-12-15 (noms(), plus bas), jamais en URL. Shopify
 // indisponible (non configuré, délai, refus) : `null`, l'empreinte courte reste affichée par l'appelant.
 import 'server-only';
 import { desc, inArray } from 'drizzle-orm';
@@ -10,6 +10,8 @@ import { base } from './base.ts';
 import { lireNomsClients, lireNomsDesFils, lireNomsParIds } from './lecture-directe.ts';
 import type { NomDeClient } from './lecture-directe.ts';
 import { identitesParEmpreintes } from '../../store/identite.ts';
+import { garderLecture, lireLecturesGardees } from '../../store/lectures-gardees.ts';
+import { FRAICHEUR_LECTURE_MS } from './lecture-gardee.ts';
 import { fusionnerIdentites, nomUtilisable } from './nom-affiche.ts';
 
 export type { NomsClients } from './nom-affiche.ts';
@@ -67,10 +69,40 @@ export async function avecNomsDesMessages(noms: Record<string, NomDeClient>, emp
   }
 }
 
-async function noms(citations: Citation[]): Promise<NomsClients> {
-  if (citations.length === 0) return {};
+async function nomsEnDirect(citations: Citation[]): Promise<NomsClients> {
   const lecture = await lireNomsClients(process.env, citations);
   return lecture.etat === 'ok' ? avecIdentites(lecture.valeur, citations.map((c) => c.empreinte)) : null;
+}
+
+// Noms gardés en base (LECTURES-GARDEES-1215, décisions de Simon du 2026-12-15 : les listes s'affichent sans attendre Shopify ni Gmail) : une ligne
+// par cliente (`noms:cliente:<empreinte>`). Toutes gardées : rendues tout de suite, relues après la réponse si l'une a plus de 10 minutes ;
+// une manquante : lecture directe de toute la liste, puis gardée. Lecture directe en échec : les noms gardés, sinon null comme avant.
+const cleNomCliente = (empreinte: string): string => `noms:cliente:${empreinte}`;
+async function garderNoms(r: NomsClients): Promise<void> {
+  if (r === null) return;
+  const { db } = base();
+  await Promise.all(Object.entries(r).map(([e, n]) => garderLecture(db, cleNomCliente(e), n)));
+}
+async function noms(citations: Citation[]): Promise<NomsClients> {
+  if (citations.length === 0) return {};
+  const { db } = base();
+  const gardes = await lireLecturesGardees<NomDeClient>(db, citations.map((c) => cleNomCliente(c.empreinte))).catch(() => new Map<string, { valeur: NomDeClient; luLe: Date }>());
+  const depuisBase = (): Record<string, NomDeClient> => Object.fromEntries(citations.flatMap((c) => {
+    const g = gardes.get(cleNomCliente(c.empreinte));
+    return g === undefined ? [] : [[c.empreinte, g.valeur]];
+  }));
+  if (gardes.size === citations.length) {
+    if ([...gardes.values()].some((g) => Date.now() - g.luLe.getTime() > FRAICHEUR_LECTURE_MS)) {
+      const relire = async (): Promise<void> => { await garderNoms(await nomsEnDirect(citations)); };
+      // `after` de Next (chargé à la demande : le fichier reste testable par node --test) ; hors Next, la relecture part sans être attendue.
+      await import('next/server').then(({ after }) => after(relire), () => { void relire().catch(() => {}); });
+    }
+    return depuisBase();
+  }
+  const r = await nomsEnDirect(citations);
+  if (r === null) return gardes.size > 0 ? depuisBase() : null;
+  await garderNoms(r);
+  return r;
 }
 
 export const nomsDesDossiers = (dossiers: DossierResume[]): Promise<NomsClients> =>

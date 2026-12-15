@@ -6,6 +6,8 @@ import { and, asc, desc, eq, inArray, isNotNull, isNull, not, like, or, sql } fr
 import type { SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { CodeAction, CodeMessage } from '../core/route/types.ts';
+import { cleDeCas } from '../core/consignes-equipe.ts';
+import type { ConsigneActive, ExempleGarde } from '../core/consignes-equipe.ts';
 import type { Db } from './db.ts';
 import { exigerAuteur } from './reglages.ts';
 import { RefusReglage } from './reglages.ts';
@@ -69,6 +71,7 @@ export interface CarteLue {
   retrouvePar: string | null;
   commandesRetrouvees?: readonly string[] | null; // décision seulement : n° retrouvés par le passage (adresse, nom) quand le message n'en cite aucun
   categorieFormulaire: string | null;
+  langue?: string | null; // décision seulement : langue lue par le routeur (fr, en, es…)
   sansClassifieur: boolean | null;
   // Décision : ce que le service a réellement fait (d'après les envois et les tickets) ; simulation : toujours rien (rien n'est parti).
   agi: { envoye: boolean; ticket: boolean; brouillon: boolean };
@@ -180,7 +183,7 @@ export async function lireCartes(db: Lecture, filIds: readonly string[]): Promis
       cible, filId: d.filId, messageGmail: d.messageGmail, le: d.decideLe, rang: null, contexteEquipeRetire: false, versionRouteur: d.versionRouteur, route: d.route,
       routeAujourdhui: d.routeAujourdhui, codeMessage: d.codeMessage, actions: d.actions, motif: d.motif, regle: d.regle, urgente: d.urgente,
       flux: null, intentionA: d.intentionA, intentionB: d.intentionB, numeroRetenu: d.numeroRetenu, prenomPresent: d.prenomPresent, variante: d.variante,
-      etape: null, signaux: [], familles: [], identiteConfirmee: null, clientConnu: d.clientConnu, retrouvePar: d.retrouvePar, commandesRetrouvees: d.commandesRetrouvees, categorieFormulaire: d.categorieFormulaire,
+      etape: null, signaux: [], familles: [], identiteConfirmee: null, clientConnu: d.clientConnu, retrouvePar: d.retrouvePar, commandesRetrouvees: d.commandesRetrouvees, categorieFormulaire: d.categorieFormulaire, langue: d.langue,
       sansClassifieur: null, agi: aAgi(d.id), reponseEquipeLe: null, reponseEquipe: false, reponseEquipeGmailId: null,
       concordance: concordanceDe.get(cleDeCible(cible)) ?? null, avis: avisDe.get(cleDeCible(cible)) ?? [],
     });
@@ -438,4 +441,27 @@ export async function lireLignesMesure(db: Lecture): Promise<LigneMesureSimulati
       concordances: toutesDe.get(cleDeCible(cible)) ?? [] });
   }
   return sortie;
+}
+
+// --- Corrections appliquées en ombre (CONSIGNES-OMBRE-1215, core/consignes-equipe.ts) ---
+// Corrections actives (« À corriger » avec une issue fermée, hors garde de sécurité) et exemples « C'est juste » actifs, chacun avec la clé de codes de
+// sa carte (motif, lectures A et B) relue sur la décision ou la simulation corrigée. Lu une fois par exécution de l'ombre (jobs/ombre-humain.ts).
+export async function lireConsignesPourOmbre(db: Pick<Db, 'select'>): Promise<{ consignes: ConsigneActive[]; exemples: ExempleGarde[] }> {
+  const cle = (l: { dMotif: string | null; dA: string | null; dB: string | null; sMotif: string | null; sA: string | null; sB: string | null }): string | null =>
+    l.dMotif !== null ? cleDeCas(l.dMotif, l.dA, l.dB) : l.sMotif !== null ? cleDeCas(l.sMotif, l.sA, l.sB) : null;
+  const colonnes = {
+    dMotif: decisions.motif, dA: decisions.intentionA, dB: decisions.intentionB, sMotif: simulations.motif, sA: simulations.intentionA, sB: simulations.intentionB,
+  };
+  const [lc, le] = await Promise.all([
+    db.select({ id: consignes.id, sens: consignes.sens, code: consignes.code, ...colonnes }).from(consignes)
+      .leftJoin(decisions, eq(decisions.id, consignes.decisionId)).leftJoin(simulations, eq(simulations.id, consignes.simulationId))
+      .where(and(eq(consignes.etat, 'rejeu_prevu'), eq(consignes.garde, 'aucune'), isNotNull(consignes.sens))),
+    db.select({ route: casReference.route, code: casReference.code, ...colonnes }).from(casReference)
+      .leftJoin(decisions, eq(decisions.id, casReference.decisionId)).leftJoin(simulations, eq(simulations.id, casReference.simulationId))
+      .where(eq(casReference.actif, true)),
+  ]);
+  return {
+    consignes: lc.flatMap((l) => { const k = cle(l); return k === null || l.sens === null ? [] : [{ id: l.id, cle: k, sens: l.sens, code: l.code }]; }),
+    exemples: le.flatMap((l) => { const k = cle(l); return k === null ? [] : [{ cle: k, route: l.route, code: l.code }]; }),
+  };
 }

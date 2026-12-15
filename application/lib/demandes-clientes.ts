@@ -39,7 +39,10 @@ export function lireTri(r: Recherche, affichage: Affichage = AFFICHAGE_PAR_DEFAU
 // Filtre « Demandes non réglées » : `nonreglees=2|3` (liste blanche, lib/demandes-etat.ts) ; absent ou inconnu, pas de filtre.
 export const lireNonReglees = (r: Recherche): SeuilNonReglees | null => lireSeuilNonReglees(seule(r.nonreglees));
 // État vide de la liste : il cite ce qui le cause. Sujet et filtre à la fois : les deux, car le vide peut venir de l'un comme de l'autre.
-export function phraseVide(groupe: GroupeDemandes, sujet: string | null, seuil: SeuilNonReglees | null): string {
+// Filtre « En attente de Futurlog » : `futurlog=1` seul l'active.
+export const lireFuturlog = (r: Recherche): boolean => seule(r.futurlog) === '1';
+export function phraseVide(groupe: GroupeDemandes, sujet: string | null, seuil: SeuilNonReglees | null, futurlog = false): string {
+  if (futurlog) return DEMANDES.futurlog.vide;
   if (seuil !== null) return sujet !== null ? DEMANDES.nonReglees.videSujet(seuil) : DEMANDES.nonReglees.vide(seuil);
   return sujet !== null ? DEMANDES.videSujet : DEMANDES.vide[groupe];
 }
@@ -56,7 +59,7 @@ export const libelleTri = (tri: Tri, vue: Vue): string =>
 export const lireVerifier = (r: Recherche): boolean => seule(r.verifier) === '1';
 
 // `suivi` : période, mode, état, étapes et ordre de l'onglet « Suivi du service » (lib/suivi.ts), écrits seulement dans cet onglet.
-export interface EtatListe { vue: Vue; sujet: string | null; affichage: Affichage; tri: Tri; nonReglees?: SeuilNonReglees | null; page?: number; verifier?: boolean; suivi?: FiltreSuivi }
+export interface EtatListe { vue: Vue; sujet: string | null; affichage: Affichage; tri: Tri; nonReglees?: SeuilNonReglees | null; futurlog?: boolean; page?: number; verifier?: boolean; suivi?: FiltreSuivi }
 // Adresse de la liste : seules les valeurs autres que le défaut s'écrivent (`/dossiers` reste `/dossiers`) ; segment, sujet, affichage et tri se
 // suivent d'un contrôle à l'autre.
 export function hrefDemandes(e: EtatListe): string {
@@ -64,6 +67,7 @@ export function hrefDemandes(e: EtatListe): string {
   if (e.vue !== 'a-vous') p.set('vue', e.vue);
   if (e.sujet !== null) p.set('sujet', e.sujet);
   if (e.nonReglees != null) p.set('nonreglees', String(e.nonReglees));
+  if (e.futurlog === true && e.vue !== 'simule') p.set('futurlog', '1');
   if (e.affichage !== AFFICHAGE_PAR_DEFAUT) p.set('affichage', e.affichage);
   if (e.vue === 'simule' && e.verifier === true) p.set('verifier', '1'); // propre à l'onglet Simulé : un autre onglet ne le garde pas
   if (e.vue === 'simule' && e.suivi !== undefined) for (const [k, v] of parametresSuivi(e.suivi)) p.set(k, v);

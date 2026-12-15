@@ -15,7 +15,7 @@ import type { Perimetre } from '../lib/perimetre.ts';
 
 // Menu par rôle : calculé côté serveur (lib/role.ts, menuDe) et reçu en données ; ce module client n'importe pas lib/role.ts (store, base).
 // `perimetre` : étiquette de la démonstration (lib/perimetre.ts), posée par le layout seulement quand DEMO_PERIMETRE vaut « oui ».
-export interface EntreeMenu { href: string; libelle: string; compteur?: 'urgentes' | 'alertes' | 'remboursements' | 'connaissance'; aussi?: readonly string[]; perimetre?: Perimetre }
+export interface EntreeMenu { href: string; libelle: string; compteur?: 'urgentes' | 'alertes' | 'remboursements' | 'connaissance' | 'notifications'; aussi?: readonly string[]; perimetre?: Perimetre }
 export interface GroupeMenu { titre: string | null; entrees: readonly EntreeMenu[] }
 
 const TELEPHONE = '(max-width: 600px)';

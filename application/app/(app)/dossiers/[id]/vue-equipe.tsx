@@ -14,6 +14,10 @@ import { Suspense } from 'react';
 import type { ReactNode } from 'react';
 import 'server-only';
 import { BoutonAction, ChampReponse, CiteRepliee, Notification, OrigineFil, PanneauRepliable, TexteMessage } from '../../../../components/conversation-client.tsx';
+import { avecGarde, cleActivite, cleNom } from '../../../../lib/lecture-gardee.ts';
+import { after } from 'next/server';
+import { regler as reglerDemandeAction, rouvrir as rouvrirDemandeAction } from '../../notifications/commandes-notifications.ts';
+import { ActualiserDossier } from './bouton-actualiser.tsx';
 import { GesteRegle } from '../../../../components/geste-regle.tsx';
 import { PiecesJointes } from '../../../../components/pieces-jointes.tsx';
 import { EnregistrerDepuisMessage } from '../../../../components/enregistrer-reponse.tsx';
@@ -147,14 +151,14 @@ async function TitreLu({ perimetre = null, sujet, lecture, shopify, boite, deman
   perimetre?: Perimetre | null; sujet: string; lecture: DonneesDemande['lecture']; shopify: DonneesDemande['shopify']; boite: string | null; demandeur: string | null; maintenant: Date; identiteId?: string | null;
   recuLe: Date; recuSource: 'gmail' | 'lecture';
 }) {
-  const [g, s, parId] = await Promise.all([lecture ?? Promise.resolve(null), shopify ?? Promise.resolve(null), identiteId === null ? Promise.resolve(null) : lireNomsParIds(process.env, [identiteId])]);
+  const [g, s, parId] = await Promise.all([lecture ?? Promise.resolve(null), shopify ?? Promise.resolve(null), identiteId === null ? Promise.resolve(null) : avecGarde({ db: base().db, differer: after }, cleNom(identiteId), () => lireNomsParIds(process.env, [identiteId]))]);
   const derniere = g?.etat === 'ok' ? dernierDeLaCliente(g.valeur, boite, demandeur) : null;
   const client = s?.etat === 'ok' ? s.valeur.client : null;
   // Nom Shopify (commande citée, puis client retrouvé par le passage), sinon le nom lu dans l'e-mail (en-tête ou champ « Nom » du formulaire).
   const nomRetrouve = parId?.etat === 'ok' && identiteId !== null ? parId.valeur[identiteId] ?? null : null;
   const nom = nomCourt(client?.nom) ?? nomCourt(nomRetrouve) ?? nomCourt(derniere?.de);
   // Même compte que la fiche (lireActiviteClient, annulées retirées et dites à part) ; lecture en échec : aucun nombre plutôt qu'un autre.
-  const activite = client?.id ? await lireActiviteClient(process.env, client.id) : null;
+  const activite = client?.id ? await avecGarde({ db: base().db, differer: after }, cleActivite(client.id), () => lireActiviteClient(process.env, client.id!)) : null;
   const v = activite?.etat === 'ok' ? activite.valeur?.ventes ?? null : null;
   const partiel = activite?.etat === 'ok' && activite.valeur !== null && activite.valeur.partiel;
   // Même date que la liste, la vue par cliente et l'accueil (une seule source, lib/demandes-base.ts dateDemandeEnBase) : celle de Gmail quand la base la connaît,
@@ -523,7 +527,7 @@ export function VueEquipe({ x, enquete = null, demander = null, autres = null, s
   x: DonneesDemande; enquete?: ReactNode; demander?: ReactNode; autres?: ReactNode; service?: ReactNode; validation?: ReactNode; remboursement?: ReactNode; marketing?: ReactNode;
 }) {
   const { d, groupe, sujet, chronologie, maintenant } = x;
-  const libelleSujet = sujetAffine(sujetAffiche(sujet), x.sousCategorie);
+  const libelleSujet = sujetAffine(sujetAffiche(sujet), x.sousCategorie, groupe === 'aVous');
   const bref = enBref(sujet);
   // Raison du passage de main : la décision ouverte la plus récente.
   const ouverte = [...x.aTraiter].reverse().find((a) => a.marque === null);
@@ -562,11 +566,20 @@ export function VueEquipe({ x, enquete = null, demander = null, autres = null, s
           <TitreLu perimetre={etiquetteSujet(sujet)} sujet={libelleSujet} lecture={x.lecture} shopify={x.shopify} boite={x.boite} demandeur={x.d.client} maintenant={maintenant} identiteId={x.identiteId ?? null} recuLe={x.recuLe} recuSource={x.recuSource} />
         </Suspense>
         <div className="dm-entete-gestes">
+          <ActualiserDossier dossierId={x.d.id} />
           <Marqueur famille={FAMILLE_GROUPE[groupe]}>
             <span data-groupe-demande={groupe}>{etatEnMots(groupe, priseParVous)}</span>
           </Marqueur>
           <GestesMain dossierId={d.id} mains={x.mains} />
           <GesteRegle dossierId={d.id} aTraiter={x.aTraiter} clienteAttend={x.clienteAttend === true} traiter={traiter} rouvrir={rouvrir} />
+          {/* NOTIFICATIONS-1215 : sans exception du jour à marquer, « C'est réglé » clôt la demande elle-même ; réglée, « Rouvrir ». */}
+          {x.aTraiter.length === 0 && (
+            <form action={groupe === 'reglees' ? rouvrirDemandeAction : reglerDemandeAction} className="form-ligne">
+              <input type="hidden" name="dossier" value={d.id} />
+              <input type="hidden" name="retour" value={`/dossiers/${d.id}`} />
+              <BoutonAction className="bouton bouton-secondaire" attributs={{ 'data-regler-demande': groupe === 'reglees' ? 'rouvrir' : 'regler' }}>{groupe === 'reglees' ? 'Rouvrir' : 'C’est réglé'}</BoutonAction>
+            </form>
+          )}
         </div>
         {priseParVous && <p className="caption secondaire marge-nulle dm-main" data-main-etat="prise">{DEMANDE.vousVousEnOccupez}</p>}
         {ligneEntete !== null && (ligneEntete.marque === 'reponse-gmail'

@@ -1,4 +1,4 @@
-// « Ce que le service sait » (lot K5) : droits et gestes des actions serveur de /connaissance par un APPEL des actions, jamais par une lecture de la
+// « Base de connaissance » (lot K5) : droits et gestes des actions serveur de /connaissance par un APPEL des actions, jamais par une lecture de la
 // source. Seules la session (auth.ts), la redirection (next/navigation) et le rafraîchissement (next/cache) sont remplacés ; la garde de rôle
 // (roleDe, store/reglages.ts) et le magasin (store/connaissance.ts) sont les vrais. Hors liste : /connexion avant toute lecture de la base. Sur base
 // jetable locale (SAV_TEST_DATABASE_URL, migrations appliquées) : chaque geste écrit, le contrôle d'empreinte refuse un geste sur une version

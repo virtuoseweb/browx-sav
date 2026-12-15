@@ -9,6 +9,9 @@ import { configShopify } from '../../../lib/lecture-directe.ts';
 import { actualiserAvec } from '../../../lib/chiffres-donnees.ts';
 import type { EtatActualiser } from '../../../lib/chiffres-donnees.ts';
 import { roleCourant } from '../../../lib/role.ts';
+import { lectureCourteShopify } from '../../../lib/business.ts';
+import { base } from '../../../lib/base.ts';
+import { oublierLecturesShopifyChiffres } from '../../../../store/lectures-gardees.ts';
 import { hacheurDeLEnvironnement } from '../../../../store/ventes.ts';
 import { actualiserVentes } from '../../../../jobs/ventes-actualiser.ts';
 
@@ -18,7 +21,8 @@ export async function actualiser(precedent: EtatActualiser, _f: FormData): Promi
   return actualiserAvec({
     role: roleCourant,
     relire: (maintenant) => actualiserVentes({ url: process.env.DATABASE_URL ?? '', config: configShopify(process.env), hacheur: hacheurDeLEnvironnement(), maintenant }),
-    rafraichir: () => revalidatePath('/business', 'layout'),
+    // Les chiffres gardés (mémoire du processus et base) sont oubliés : la page suivante relit Shopify, jamais les mêmes chiffres qu'avant le clic.
+    rafraichir: async () => { lectureCourteShopify.vider(); await oublierLecturesShopifyChiffres(base().db).catch(() => {}); revalidatePath('/business', 'layout'); },
     journal: (ligne) => console.error(ligne),
   }, precedent, new Date());
 }

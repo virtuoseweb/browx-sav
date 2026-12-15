@@ -236,6 +236,7 @@ export function reglesEquipe(regle: string): string[] {
 
 // Pourquoi le service aurait répondu (motif d'une décision qui répond), en mots d'équipe : la raison de la réponse, pas seulement la règle.
 export const MOTIFS_REPONSE: Record<string, string> = {
+  consigne_preferer: 'Le service a suivi votre correction sur un cas semblable : il répond avec le modèle que vous aviez choisi.',
   colisee_en_attente: 'Le colis attend chez le transporteur : la réponse type le dit à la cliente.',
   commande_en_preparation: 'La commande est encore en préparation.',
   colis_en_acheminement: 'Le colis est en cours d’acheminement chez le transporteur.',

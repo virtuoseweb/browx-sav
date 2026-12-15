@@ -30,6 +30,7 @@ import {
 } from '../../store/agent.ts';
 import type { CodeOutil, IssueAgent, ModeleAgent, PorteeAgent } from '../../store/agent.ts';
 import { enregistrerAppel } from '../../store/appels-ia.ts';
+import { identiteDuDossier } from '../../store/identite.ts';
 import { decisions, dossiers, dossiersFils, etatsFuturlog, fils as filsGmail, OUTILS_AGENT_BASE, tickets } from '../../store/schema.ts';
 import { SEGMENTS } from '../../connectors/shopify.ts';
 import { estSurPourEquipe, texteSurPourEquipe } from './mots-equipe.ts';
@@ -181,7 +182,11 @@ export interface ContexteDemande {
 export async function outilsDemande(c: ContexteDemande): Promise<{ outils: Outil[]; commande: string | null } | null> {
   const [d] = await c.db.select({ id: dossiers.id, commande: dossiers.commande }).from(dossiers).where(eq(dossiers.id, c.dossierId));
   if (d === undefined) return null;
-  const commande = d.commande;
+  // Sans n° cité dans le message, la commande retrouvée par la tournée (adresse, ou nom à confirmer), comme sur la page de la demande :
+  // l'agent ne dit plus « aucune commande » quand la page en montre une (constat de Simon, 2026-12-15).
+  const identite = d.commande === null ? await identiteDuDossier(c.db, c.dossierId).catch(() => null) : null;
+  const commande = d.commande ?? identite?.commandes[0] ?? null;
+  const retrouvee = d.commande === null && commande !== null ? identite!.retrouvePar : null;
   const o = (ms: number) => ({ delaiMs: Math.min(ms, c.delaiLectureMs ?? ms) });
   const outils: Outil[] = [
     {
@@ -215,7 +220,7 @@ export async function outilsDemande(c: ContexteDemande): Promise<{ outils: Outil
           .where(eq(dossiersFils.dossierId, c.dossierId)).groupBy(dossiersFils.filId, filsGmail.majLe)
           .orderBy(desc(recent), dossiersFils.filId)).map((f) => f.id);
         const lus = tousFils.slice(0, FILS_MAX);
-        const r = await lireFils(c.env, lus, o(ms));
+        const r = await lireFils(c.env, lus, { ...o(ms), garde: { db: c.db } });
         if (r.etat !== 'ok') return luIndisponible('emails', 'Gmail');
         const nonLus = tousFils.length - lus.length + r.valeur.nonLus;
         const illisibles = r.valeur.manquants.length;
@@ -272,10 +277,11 @@ export async function outilsDemande(c: ContexteDemande): Promise<{ outils: Outil
         return {
           source: 'shopify', luLe: c.maintenant,
           donnees: {
-            numero: x.numero, creee_le: x.creeeLe, annulee: x.annuleeLe !== null, expedition: x.statutExpedition, rembourse: x.remboursement,
+            numero: x.numero, retrouvee_par: retrouvee, creee_le: x.creeeLe, annulee: x.annuleeLe !== null, expedition: x.statutExpedition, rembourse: x.remboursement,
             article_rembourse: x.articleRembourse, retours: x.statutsRetours, nombre_articles: x.lignes?.length ?? null,
           },
           lignes: [
+            ...(retrouvee === null ? [] : [retrouvee === 'nom' ? 'Commande retrouvée par le nom de la cliente, à confirmer' : 'Commande retrouvée par l’adresse de la cliente']),
             `Commande ${x.numero} passée le ${jourCourt(new Date(x.creeeLe))}${x.annuleeLe !== null ? ', annulée' : ''}`,
             `Expédition : ${expedition}`,
             `Remboursement : ${x.remboursement ? 'oui' : 'non'}`,
@@ -443,7 +449,9 @@ const outilRepondre = (actions: readonly string[]) => ({
     properties: {
       phrase: { type: 'string', description: `Une phrase en français, texte brut, ${PHRASE_MAX} caractères au plus, avec les chiffres.` },
       lignes_de: { type: ['string', 'null'], description: 'Identifiant (r1, r2…) d’un résultat d’outil d’un tour précédent, dont le code affichera les lignes ; null sinon.' },
-      action: { type: ['string', 'null'], enum: [...actions, null], description: 'Page de l’application à proposer, ou null.' },
+      // anyOf et non `type: ['string', 'null']` + enum : l'API refuse depuis décembre 2026 un enum de chaînes sous un type multiple
+      // (« Enum value … does not match declared type », 400 sur chaque question, journal `api` du 2026-12-15).
+      action: { anyOf: [{ type: 'string', enum: [...actions] }, { type: 'null' }], description: 'Page de l’application à proposer, ou null.' },
       relance: { type: ['string', 'null'], description: `Une question de relance courte (${RELANCE_MAX} caractères au plus), ou null.` },
     },
     required: ['phrase', 'lignes_de', 'action', 'relance'],
@@ -495,15 +503,24 @@ const INTERDITS_PHRASE: RegExp[] = [
 // être livré, va arriver). Refusé aussi : un mot de livraison (livr…, arriv…, recev…, reçoi…, attendu) avec un repère futur ou une date
 // (demain, jour de semaine, prévu, dans, sous ou d'ici N jours, semaine prochaine, « le 3 déc. », 15/11), sauf si ce mot est au passé composé
 // explicite (« a été livré », « est arrivé », « a reçu ») : l'état connu daté reste permis.
-const FUTUR_DIRECT = /\b(?:livrer|arriver|recevr)(?:a|ai|as|ez|ons|ont)\b|\b(?:ser(?:a|ont)|devr(?:ait|aient|a|ont)|va|vont)\s+(?:être\s+)?(?:livr|arriv|re[çc]|expédi)\p{L}*/iu;
+const FUTUR_DIRECT = /\b(?:livrer|arriver|recevr)(?:a|ai|as|ez|ons|ont)\b|\b(?:ser(?:a|ont)|devr(?:ait|aient|a|ont)|va|vont)\s+(?:être\s+)?(?:livr|arriv|re[çc]|expédi|envoy)\p{L}*|\baur(?:a|ai|as|ez|ons|ont)\s+(?:été\s+)?(?:livr|arriv|re[çc]u|expédi)\p{L}*/iu;
 const PASSE_COMPOSE = /\b(?:a|ont|est|sont|avait|avaient|était|étaient)\s+(?:bien\s+)?(?:été\s+)?(?:livr|arriv|reçu|expédi)\p{L}*/giu;
-const MOT_LIVRAISON = /\b(?:livr|arriv|recev|re[çc]oi|attendu)\p{L}*/iu;
+const MOT_LIVRAISON = /\b(?:livr|arriv|recev|re[çc]oi|re[çc]u|attendu)\p{L}*/iu;
 const REPERE_FUTUR = new RegExp([
   '\\bdemain\\b', '\\baprès-demain\\b', '\\b(?:lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)\\b', '\\bprévue?s?\\b',
   '\\b(?:dans|sous)\\s+\\d+\\s+jours?\\b', '\\bd[\'’]ici\\b', '\\bsemaine\\s+prochaine\\b', '\\b\\d{1,2}\\s*\\/\\s*\\d{1,2}\\b',
   '\\ble\\s+\\d{1,2}(?:er)?\\s+(?:janv|févr|fevr|mars|avr|mai|juin|juil|août|aout|sept|oct|nov|déc|dec)',
 ].join('|'), 'iu');
-const promesse = (p: string): boolean => FUTUR_DIRECT.test(p) || (MOT_LIVRAISON.test(p.replace(PASSE_COMPOSE, ' ')) && REPERE_FUTUR.test(p));
+// Date d'un fait passé (« expédié le 1 décembre », « état lu le 15/12/2026 », « depuis le 3 déc. ») : ce n'est pas un repère futur. Liste
+// fermée de mots qui ne disent ici que le passé (jamais « reçue le », « livrée le » : « vous l'aurez reçue le 18 » est une promesse) ; « sera expédié »
+// reste refusé par FUTUR_DIRECT. Sans ce
+// retrait, toute réponse sur un colis en cours (« en cours de livraison, expédié le 1 décembre ») tombait au repli (constat du 2026-12-15).
+const DATE_PASSEE = /\b(?:expédiée?s?|lue?s?|relevée?s?|depuis|en\s+date\s+du)\s+(?:le\s+)?\d{1,2}(?:er)?(?:\s*\/\s*\d{1,2}(?:\s*\/\s*\d{2,4})?|\s+\p{L}+\.?(?:\s+\d{4})?)/giu;
+const promesse = (p: string): boolean => {
+  if (FUTUR_DIRECT.test(p)) return true;
+  const sansPasse = p.replace(DATE_PASSEE, ' ');
+  return MOT_LIVRAISON.test(sansPasse.replace(PASSE_COMPOSE, ' ')) && REPERE_FUTUR.test(sansPasse);
+};
 
 export function phraseSure(t: string): boolean {
   if (/[\p{Cf}\rⓐⒶ]/u.test(t)) return false;

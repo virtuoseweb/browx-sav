@@ -5,6 +5,7 @@
 // cliente qui commande quitte « À relancer »). Lectures « query » seulement : comptes du groupe et abonnées. Distincte de Campagnes,
 // réservé à l'administration. Quatre étapes, une vraie suite, donc numérotées. Paramètre en GET, en liste blanche (lib/business.ts) :
 // `groupe`, une clé de GROUPES_EMAIL (ou un segment suivi de `derniere`) ; hors liste, l'écran le dit et ne lit rien.
+import { lectureChiffres } from '../../../lib/lecture-gardee-serveur.ts';
 import Link from 'next/link';
 import { Suspense } from 'react';
 import type { ReactNode } from 'react';
@@ -14,7 +15,8 @@ import {
   GROUPES_EMAIL, adresseShopify, clientes, definitionGroupe, estGroupeProduit, groupeRefuse, hrefClientesDuGroupe, lireGroupe, nomGroupe, phraseConsentement,
 } from '../../../lib/business.ts';
 import type { Groupe } from '../../../lib/business.ts';
-import { lireComptesSegments, lireConsentementSegment, lirePaniersAbandonnes } from '../../../lib/lecture-directe.ts';
+import { lireComptesSegments } from '../../../lib/lecture-directe.ts';
+import { lireConsentementGroupe, lirePaniersPartages } from '../../../lib/chiffres-donnees.ts';
 import type { ConsentementSegment, Lecture } from '../../../lib/lecture-directe.ts';
 import { roleCourant } from '../../../lib/role.ts';
 import type { Role } from '../../../lib/role.ts';
@@ -83,7 +85,7 @@ async function Suite({ g, role, comptes }: { g: Groupe; role: Role; comptes: Pro
     // Pros à 0 : l'étiquette n'est posée sur aucune cliente (question 2 du §7 pour Brow.X), on le dit sans masquer le groupe.
     let prosVides = false;
     if (g.segment === 'pros') {
-      const t = Object.keys(g.filtres).length === 0 ? { etat: 'ok' as const, valeur: { pros: 0 } } : await lireComptesSegments(process.env, ['pros']);
+      const t = Object.keys(g.filtres).length === 0 ? { etat: 'ok' as const, valeur: { pros: 0 } } : await lectureChiffres('comptes:pros', () => lireComptesSegments(process.env, ['pros']));
       prosVides = t.etat === 'ok' && t.valeur.pros === 0;
     }
     vide = prosVides ? M.prosVide : M.groupeVide;
@@ -161,7 +163,7 @@ function AngleEtChevauchement({ g }: { g: Groupe }) {
 // Paniers abandonnés (proposition n° 9, compte seul) : un nombre sur 30 jours, sans liste ni bouton « Préparer un e-mail ». « Au moins » si Shopify
 // plafonne le compte ; lecture en échec : « indisponible », jamais 0. Montrée avant le choix d'un groupe, à côté de la liste des groupes.
 async function CartePaniers({ role }: { role: Role }) {
-  const l = await lirePaniersAbandonnes(process.env, new Date());
+  const l = await lirePaniersPartages();
   return (
     <section className="carte em-paniers" aria-labelledby="titre-paniers" data-paniers={l.etat === 'ok' ? l.valeur.nombre : 'indisponible'}>
       <h2 className="em-titre" id="titre-paniers">{M.paniersTitre}</h2>
@@ -181,7 +183,7 @@ export default async function EmailsClientes({ searchParams }: { searchParams: P
   const role: Role = (await roleCourant()) ?? 'equipe';
   const g = lireGroupe(p);
   const refuse = groupeRefuse(p);
-  const comptes = g === null ? null : lireConsentementSegment(process.env, g.segment, g.filtres);
+  const comptes = g === null ? null : lireConsentementGroupe(g);
   return (
     <>
       <EnTete titre={M.titre} phrase={M.phrase} />

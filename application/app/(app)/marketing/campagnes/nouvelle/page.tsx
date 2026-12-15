@@ -14,6 +14,7 @@ import { EtatModule } from '../../commun.tsx';
 import { creer } from '../../commandes-marketing.ts';
 import '../../../reglages/reglages.css';
 import '../../../campagnes/campagnes.css';
+import { ChampsDynamiques } from '../../../../../components/champs-dynamiques.tsx';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Nouvelle campagne marketing · SAV Brow.X' };
@@ -63,6 +64,7 @@ export default async function NouvelleCampagneMarketing({ searchParams }: { sear
             <span className="caption-mono secondaire">Texte de l’e-mail ; {'{prenom}'} est remplacé par le prénom de la cliente, ou retiré s’il est inconnu</span>
             <textarea name="contenu" className="champ cp-texte" rows={10} maxLength={LIMITES_TEXTE.contenu} required defaultValue={pre?.contenu ?? 'Bonjour {prenom},\n\n'} />
           </label>
+          <ChampsDynamiques cible='textarea[name="contenu"]' mode="marqueur" champs={[{ nom: 'prenom', libelle: 'Prénom' }]} />
           <p className="secondaire marge-nulle" role="note">
             Ajouté par le service sous votre texte : « {PHRASE_PIED} » suivi du lien de désinscription. Aucun code promo n’est créé ni offert, aucune date de livraison n’est promise par le service.
           </p>

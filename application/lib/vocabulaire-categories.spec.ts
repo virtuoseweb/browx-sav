@@ -172,3 +172,14 @@ describe('sous-catégorie affichée', () => {
     assert.equal(sujetAffine('Suivi de colis', { sousCategorie: 'facture', intention: null }), 'Suivi de colis');
   });
 });
+
+describe('« Répondu dans Gmail » dans une demande qui attend l’équipe', () => {
+  it('À vous : « La cliente a réécrit après votre réponse » ; ailleurs : le mot de l’état ; un sujet connu n’est jamais remplacé', async () => {
+    const { sujetAffine, CLIENTE_A_REECRIT } = await import('./vocabulaire-categories.ts');
+    const { SUJETS } = await import('./vocabulaire-equipe.ts');
+    const s = { sousCategorie: 'repondu_dans_gmail', intention: null } as never;
+    assert.equal(sujetAffine(SUJETS.autre_sav, s, true), CLIENTE_A_REECRIT);
+    assert.equal(sujetAffine(SUJETS.autre_sav, s), 'Répondu dans Gmail avant ma lecture');
+    assert.equal(sujetAffine('Suivi de colis', s, true), 'Suivi de colis');
+  });
+});

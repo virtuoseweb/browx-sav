@@ -575,6 +575,34 @@
       "when": 1800100000000,
       "tag": "0081_variantes_shopify",
       "breakpoints": true
+    },
+    {
+      "idx": 82,
+      "version": "7",
+      "when": 1800200000000,
+      "tag": "0082_fils_gardes",
+      "breakpoints": true
+    },
+    {
+      "idx": 83,
+      "version": "7",
+      "when": 1800300000000,
+      "tag": "0083_reprises_api",
+      "breakpoints": true
+    },
+    {
+      "idx": 84,
+      "version": "7",
+      "when": 1800400000000,
+      "tag": "0084_lectures_gardees",
+      "breakpoints": true
+    },
+    {
+      "idx": 85,
+      "version": "7",
+      "when": 1800500000000,
+      "tag": "0085_notifications_vues",
+      "breakpoints": true
     }
   ]
 }

@@ -890,3 +890,19 @@ td.td-court .rangee { flex-wrap: nowrap; }
 .menu-groupe a[data-perimetre] > span:first-child { flex: 1; min-width: 0; }
 .etiquette-compacte { min-width: 4ch; justify-content: center; }
 .dm-ligne-sujet .etiquette-perimetre, .sv-sujet .etiquette-perimetre, .dc-sujet .etiquette-perimetre { display: flex; width: fit-content; margin-top: var(--e-1); }
+
+/* Champs dynamiques (components/champs-dynamiques.tsx) et choix de produits (components/choix-produits.tsx) : partout où l'on écrit, pas seulement
+   dans /modeles (dont la feuille porte .rt-ajout). Mêmes puces que l'éditeur des réponses types. */
+.champs-dynamiques, .choix-produits-choisis { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-2); margin-block: var(--e-2); }
+.champs-dynamiques .rt-ajout, .choix-produits .rt-ajout {
+  font: inherit; font-size: 14px; line-height: 20px; padding: var(--e-1) var(--e-2); border: 0; border-radius: var(--r-xs); cursor: pointer;
+  background: var(--canvas-soft-2); box-shadow: inset 0 0 0 1px var(--hairline); color: var(--ink);
+}
+.champs-dynamiques .rt-ajout:disabled { cursor: not-allowed; opacity: 0.5; }
+.choix-produits { display: grid; gap: var(--e-2); }
+.choix-produits-liste { list-style: none; margin: 0; padding: var(--e-1) var(--e-2); max-height: 240px; overflow-y: auto; border-radius: var(--r-xs); box-shadow: inset 0 0 0 1px var(--hairline); }
+.choix-produits-liste li { padding-block: 2px; }
+@media (max-width: 767px) {
+  .champs-dynamiques .rt-ajout, .choix-produits .rt-ajout { min-height: var(--cible-tactile); }
+}
+.kc-deux > .choix-produits { grid-column: 1 / -1; }

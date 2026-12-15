@@ -106,7 +106,7 @@ describe('section « Ce que le service attend » (VUE-ATTENTES-CONVERSATION)', (
   it('branchée dans Demandes : onglet « En attente » seulement, lecture en échec rattrapée', () => {
     const page = readFileSync(new URL('../app/(app)/dossiers/(liste)/page.tsx', import.meta.url), 'utf8');
     assert.match(page, /vue === 'attente' \? lireAttentesDuService\(db, maintenant, sujet, filtres\)\.catch\(\(\) => null\) : Promise\.resolve\(undefined\)/, 'les mêmes filtres que l’onglet');
-    assert.match(page, /\{vue === 'attente' && attentes !== undefined && <AttentesNommees attentes=\{attentes\} clientes=\{clientesAttentes\} cites=\{citesAttentes\} maintenant=\{maintenant\} tri=\{tri\} libelles=\{libellesAttentes\} filtre=\{sujet !== null \|\| nonReglees !== null\} banniere=\{lues\.length === 0\} \/>\}/);
+    assert.match(page, /\{vue === 'attente' && attentes !== undefined && <AttentesNommees attentes=\{attentes\} clientes=\{clientesAttentes\} cites=\{citesAttentes\} maintenant=\{maintenant\} tri=\{tri\} libelles=\{libellesAttentes\} filtre=\{sujet !== null \|\| nonReglees !== null \|\| futurlog\} banniere=\{lues\.length === 0\} \/>\}/);
     assert.match(page, /const idsAttentes = \[\.\.\.new Set\(\(attentes \?\? \[\]\)\.filter\(\(x\) => x\.attenteDe !== 'cliente'\)/, 'noms lus pour les seules lignes listées');
     assert.match(page, /sujetsDesDossiers\(db, idsAttentes\)[^]*?nomDuLien\(null, sujetAffiche\(cle\)\)/);
     assert.doesNotMatch(page, /attentesSeules/, 'l’état vide de l’onglet n’est plus masqué par le bloc');

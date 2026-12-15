@@ -74,7 +74,7 @@ describe('libellés du routeur', () => {
   });
 
   it('flux en clair, code gardé hors de la liste', () => {
-    assert.deepEqual(['flux_1', 'flux_4', 'precision', 'autre'].map(libelleFlux), ['Flux 1', 'Flux 4', 'Précision', 'autre']);
+    assert.deepEqual(['flux_1', 'flux_4', 'precision', 'autre'].map(libelleFlux), ['Suivi de colis', 'Livré non reçu', 'Précision', 'autre']);
   });
 
   it('réponse : le modèle quand il y en a un, sinon la route en clair, sinon le code', () => {

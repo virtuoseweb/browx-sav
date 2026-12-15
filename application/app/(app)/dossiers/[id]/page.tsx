@@ -4,6 +4,9 @@
 // n'est pas rendu du tout (ni replié, ni caché), son HTML ne part pas.
 // Pas de loading.tsx sur ce segment ni au-dessus (la liste a le sien dans le groupe (liste)) : un notFound() venu après le début du flux partirait
 // avec un statut 200.
+import { phraseBlocage } from '../../../../lib/mots-bloquants.ts';
+import { lireFilsGardes } from '../../../../../store/fils-gardes.ts';
+import type { FilGarde } from '../../../../../store/fils-gardes.ts';
 import { notFound } from 'next/navigation';
 import { Suspense, cache } from 'react';
 import 'server-only';
@@ -19,6 +22,7 @@ import { faitsDeLaDemande, marquesDesDecisions, traitementsDesDemandes } from '.
 import { filDejaLu, sujetAffiche } from '../../../../lib/demandes.ts';
 import { empreintesDuClientShopify, identiteDuDossier } from '../../../../../store/identite.ts';
 import { COMMANDES_MAX, FILS_MAX, boiteSav, lireClientShopify, lireFils } from '../../../../lib/lecture-directe.ts';
+import { avecGarde, cleClientDossier, sansAdresse } from '../../../../lib/lecture-gardee.ts';
 import { roleCourant } from '../../../../lib/role.ts';
 import { DEMANDE } from '../../../../lib/vocabulaire-equipe.ts';
 import { reglagesEnvoiManuel } from '../../../../../store/db.ts';
@@ -76,6 +80,7 @@ import type { ReponseRendue } from '../../../../lib/gestes-ecran.ts';
 import type { GesteAffiche } from '../../../../lib/gestes-page.ts';
 import { BlocGestesDemande, FicheGeste, PreparerRenvoi } from '../../../../components/fiche-geste.tsx';
 import { confirmerAction, constaterAction, noterRenvoiMainAction, preparerRenvoiAction, refuserAction, sansObjetAction } from '../../remboursements/commandes-geste.ts';
+import { after } from 'next/server';
 
 export const dynamic = 'force-dynamic';
 
@@ -183,7 +188,7 @@ export default async function Demande({ params, searchParams }: { params: Promis
   if (vue === null || faits === null) notFound();
   const { dossier: d, fils, chronologie } = vue;
   // Lectures en direct lancées ici, attendues sous Suspense : la page de la base s'affiche sans les attendre.
-  const lecture = fils.length === 0 ? null : lireFils(process.env, fils);
+  const lecture = fils.length === 0 ? null : lireFils(process.env, fils, { garde: { db, differer: after } });
   // Lot « identité de la cliente » : sans n° cité, les commandes retrouvées par le passage (adresse, ou nom à confirmer) tiennent lieu de n° :
   // mêmes lectures Shopify et Futurlog, et « Ce que j'ai vérifié » dit comment elles ont été retrouvées.
   const identite = await identiteDuDossier(db, d.id).catch(() => null);
@@ -196,7 +201,8 @@ export default async function Demande({ params, searchParams }: { params: Promis
   const lies = rattachements.suiteDe !== null || rattachements.reprisesDans.length > 0;
   const retrouvees = d.commandes.length === 0 && identite !== null ? identite.commandes.slice(0, COMMANDES_RETROUVEES_AFFICHEES) : [];
   const numeros = retrouvees.length > 0 ? retrouvees : d.commandes.slice(0, COMMANDES_MAX);
-  const shopify = d.client === null || numeros.length === 0 ? null : lireClientShopify(process.env, d.client, numeros, maintenant);
+  const shopify = d.client === null || numeros.length === 0 ? null
+    : avecGarde({ db, differer: after }, cleClientDossier(d.id), () => lireClientShopify(process.env, d.client!, numeros, maintenant), sansAdresse);
   const filsReponse = fils.slice(0, FILS_MAX);
   const [mains, aTraiter, futurlog, observations, faitsParFil, enqueteLue, agentActif, marques, retours] = await Promise.all([
     etatsMain(db, fils),
@@ -254,9 +260,13 @@ export default async function Demande({ params, searchParams }: { params: Promis
   const suivis = suiviDesCartes(lues);
   // Lot S2 : correction et exemple de la personne connectée sur chaque étape (relus après rechargement) ; lecture en échec : la carte sans eux.
   const corrections = await lireCorrections(db, lues.map((c) => c.cible)).catch(() => new Map());
+  // Mots qui ont bloqué une question de précision : relus sur les messages gardés en base (jamais Gmail ici) ; lecture en échec : la phrase le dit.
+  const aExpliquer = lues.filter((c) => c.motif === 'veto_t9_vocabulaire');
+  const gardesPourMots = aExpliquer.length === 0 ? new Map<string, FilGarde>() : await lireFilsGardes(db, aExpliquer.map((c) => c.filId)).catch(() => new Map<string, FilGarde>());
   const cartes = lues.map((c, i) => {
     const dejaLu = filDejaLu({ id: c.cible.genre === 'decision' ? c.cible.id : -1, le: c.le, filId: c.filId }, decisionsLues);
-    const v = { ...carteVue(c, modeles, adresse, dejaLu, echantillon), suivi: suivis[i]!, correction: correctionVue(corrections.get(cleDeCible(c.cible)), adresse) };
+    const precis = phraseBlocage(c, gardesPourMots.get(c.filId)?.fil, process.env.SAV_MAILBOX ?? '');
+    const v = { ...carteVue(c, modeles, adresse, dejaLu, echantillon, precis), suivi: suivis[i]!, correction: correctionVue(corrections.get(cleDeCible(c.cible)), adresse) };
     return i === lues.length - 1 ? v : { ...v, manque: null };
   });
   const laisseeParLaCarte = cartes.length > 0 && cartes[cartes.length - 1]!.manque !== null;

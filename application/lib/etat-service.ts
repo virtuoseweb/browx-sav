@@ -66,7 +66,7 @@ export function compteurRemboursements(n: number | null, gestes: number | null =
   return { texte: String(connu), libelle: parties.join(' et '), famille: 'etat-attention' };
 }
 
-// Ce que le service sait (lot K5) : informations À vérifier ; absent à zéro, « ? » si la lecture échoue (docs/design.md §7, Menu latéral).
+// Base de connaissance (lot K5) : informations À vérifier ; absent à zéro, « ? » si la lecture échoue (docs/design.md §7, Menu latéral).
 export function compteurConnaissance(n: number | null): { texte: string; libelle: string; famille: Famille } | null {
   if (n === null) return { texte: '?', libelle: 'Nombre d’informations à vérifier illisible', famille: 'etat-echec' };
   if (!Number.isFinite(n) || n <= 0) return null;

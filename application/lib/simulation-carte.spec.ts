@@ -344,7 +344,7 @@ describe('lot L3 : ce qui manque pour que le service réponde seul, et les étap
   it('une demande laissée dit en clair ce qui manque, jamais un code ; une demande qui répond ne dit rien', () => {
     assert.equal(vue(laissee({ motif: 'intention_facture_sans_flux' })).manque, 'Aucun modèle Brow.X ne correspond à ce cas');
     assert.equal(vue(laissee({ motif: 'classification_absente' })).manque, 'Lecture automatique en échec');
-    assert.equal(vue(laissee({ motif: 'veto_t9_signal' })).manque, 'Il manque une information pour répondre (n° de commande, précision…)');
+    assert.equal(vue(laissee({ motif: 'veto_t9_signal' })).manque, 'Une question de précision était prévue, mais le message contient des mots ou un signal que le service ne traite pas seul');
     assert.equal(vue(carte()).manque, null);
     for (const m of ['intention_facture_sans_flux', 'classification_absente', 'veto_t9_signal', 'veto_t9_vocabulaire', 'menace', 'mixed', 'retractation_retour', 'piece_jointe_inattendue', 'motif_inconnu']) {
       assert.deepEqual(trouverMotsInterdits(vue(laissee({ motif: m })).manque ?? '').map((x) => x.mot), [], m);

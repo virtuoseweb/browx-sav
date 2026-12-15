@@ -1696,7 +1696,7 @@ describe('route d\'ombre sur Postgres (depsReelles, vrai stockage)', { skip: URL
   });
   // Fiches générales semées « À vérifier » (2026-11-24) : vraies candidates en SQL. Le jeu `confirme` ne les voit qu'en ombre, le jeu `auto` jamais ; de
   // bout en bout (depsReelles), une demande de facture sans flux reçoit la fiche facture en ombre, veto « facture » levé, une ligne reponses_base.
-  it('fiches générales semées « À vérifier » : idempotentes, lues en ombre seulement, réponse de la base rendue sur une demande de facture', async () => {
+  it('fiches générales semées « À vérifier » : idempotentes, jamais lues tant qu\'elles ne sont pas vérifiées ; vérifiées, réponse de la base rendue sur une demande de facture', async () => {
     await base.sql`truncate appels_ia, reponses_base, connaissance_versions, connaissance_entrees, connaissance_questions restart identity cascade`;
     try {
       assert.deepEqual(await semerFichesGenerales(base.db, FICHES_GENERALES), { creees: 93, existantes: 0 });
@@ -1704,10 +1704,14 @@ describe('route d\'ombre sur Postgres (depsReelles, vrai stockage)', { skip: URL
       assert.deepEqual((await base.sql`select etat, origine, count(*)::int as n from connaissance_entrees group by 1, 2`).map((l) => [l.etat, l.origine, l.n]), [['proposee', 'equipe', 93]]);
       const depot = depotBase(base.db, async () => true);
       const mots = ['facture', 'commande'];
-      assert.equal((await depot.candidates({ mots, produitIds: [], jeu: 'confirme', limite: 12 })).length, 0, 'hors ombre : jamais une fiche à vérifier');
-      assert.equal((await depot.candidates({ mots, produitIds: [], jeu: 'auto', ombre: true, limite: 12 })).length, 0, 'jeu auto : jamais, même en ombre');
+      // Décision du 2026-12-15 : « À vérifier » jamais lue, en ombre comme en réel, quel que soit le jeu.
+      for (const d of [{ jeu: 'confirme' as const }, { jeu: 'confirme' as const, ombre: true }, { jeu: 'auto' as const }, { jeu: 'auto' as const, ombre: true }]) {
+        assert.equal((await depot.candidates({ mots, produitIds: [], limite: 12, ...d })).length, 0, `« À vérifier » : jamais lue ${JSON.stringify(d)}`);
+      }
+      await base.sql`update connaissance_entrees set etat = 'verifiee', verifiee_par = 'equipe@exemple.test', verifiee_le = now() where origine = 'equipe' and cree_par = 'service'`;
+      for (const jeu of ['confirme', 'auto'] as const) assert.ok((await depot.candidates({ mots, produitIds: [], jeu, ombre: true, limite: 12 })).length >= 1, `vérifiées : lues (${jeu})`);
       const enOmbre = await depot.candidates({ mots, produitIds: [], jeu: 'confirme', ombre: true, limite: 12 });
-      assert.ok(enOmbre.length >= 1 && enOmbre.every((c) => c.proposee === true), JSON.stringify(enOmbre.map((c) => c.question)));
+      assert.ok(enOmbre.length >= 1 && enOmbre.every((c) => c.proposee !== true), JSON.stringify(enOmbre.map((c) => c.question)));
       const facture = enOmbre.find((c) => c.question === 'Où trouver la facture d’une commande ?')!;
       assert.ok(facture, JSON.stringify(enOmbre.map((c) => c.question)));
 
@@ -1727,8 +1731,8 @@ describe('route d\'ombre sur Postgres (depsReelles, vrai stockage)', { skip: URL
       assert.equal(r.issue, 'fait');
       assert.equal(r.comptes.base_issue_ok, 1, JSON.stringify(r.comptes));
       assert.equal(r.comptes.base_veto_leve_facture, 1, JSON.stringify(r.comptes));
-      assert.ok((r.comptes.base_candidates_proposees_ombre ?? 0) >= 1, JSON.stringify(r.comptes));
-      assert.deepEqual(await etat(TABLES), avant, 'fiches inchangées (toujours « À vérifier »), aucune autre table écrite');
+      assert.equal(r.comptes.base_candidates_proposees_ombre ?? 0, 0, 'aucune candidate « À vérifier » : ' + JSON.stringify(r.comptes));
+      assert.deepEqual(await etat(TABLES), avant, 'aucune autre table écrite');
       const lignes = await base.sql`select chemin, jeu, issue, simulee, entrees from reponses_base`;
       assert.deepEqual(lignes.map((l) => [l.chemin, l.jeu, l.issue, l.simulee]), [['ombre', 'confirme', 'ok', true]]);
       assert.ok((lignes[0]!.entrees as number[]).includes(facture.id), JSON.stringify(lignes[0]!.entrees));
@@ -1739,7 +1743,7 @@ describe('route d\'ombre sur Postgres (depsReelles, vrai stockage)', { skip: URL
   // VOIEC-GARDES-REF7, KB-CANDIDATES-1126 (rejeu ref16 : la bonne fiche générale hors des 8 places), puis KB-PERTINENCE-1202 : en ombre, les fiches générales
   // PERTINENTES (un mot en commun, au plus GENERALES_CLASSEES_MAX) sont montrées, en plus des 8 classées. Décor : des fiches Shopify en ligne qui citent « livrez »
   // plusieurs fois saturent le classement plein texte (limite 8) ; « livrez » ne figure dans aucune fiche générale, « livraison » dans celles qui restent.
-  // Les fiches de livraison entrent quand même ; hors ombre, aucune (« À vérifier »).
+  // Les fiches de livraison entrent quand même, une fois vérifiées (décision du 2026-12-15 : « À vérifier » jamais lue, ombre ou non).
   it('fiches générales : les pertinentes montrées en ombre, en plus des 8 fiches Shopify qui saturent le classement', async () => {
     await base.sql`truncate appels_ia, reponses_base, connaissance_versions, connaissance_entrees, connaissance_questions restart identity cascade`;
     try {
@@ -1748,6 +1752,8 @@ describe('route d\'ombre sur Postgres (depsReelles, vrai stockage)', { skip: URL
         where question not like '%livraison%'`;
       const depot = depotBase(base.db, async () => true);
       const lues = async (ombre: boolean) => depot.candidates({ mots: ['livrez', 'livraison'], produitIds: [], jeu: 'confirme', ombre, limite: 8 });
+      assert.equal((await lues(true)).filter((c) => c.generale === true).length, 0, 'fiches de l\'équipe « À vérifier » : jamais montrées, même en ombre');
+      await base.sql`update connaissance_entrees set etat = 'verifiee', verifiee_par = 'equipe@exemple.test', verifiee_le = now() where origine = 'equipe' and cree_par = 'service'`;
       const enOmbre = await lues(true);
       const [equipe] = await base.sql`select count(*)::int as n from connaissance_entrees where origine = 'equipe'`;
       // KB-BOUTIQUE-1126 : 81 fiches ; les fiches restées « équipe » ici sont celles dont la question dit « livraison », plus nombreuses que les 8 places.
@@ -1756,7 +1762,7 @@ describe('route d\'ombre sur Postgres (depsReelles, vrai stockage)', { skip: URL
       assert.equal(generales.length, Math.min(equipe!.n, GENERALES_CLASSEES_MAX), JSON.stringify(generales));
       assert.ok(generales.includes('Combien coûtent les frais de livraison ?') && generales.every((q) => q.includes('livraison')), JSON.stringify(generales));
       assert.equal(enOmbre.filter((c) => c.generale !== true).length, 8, 'les 8 places du classement restent aux fiches Shopify');
-      assert.ok(!(await lues(false)).some((c) => c.question.includes('livraison')), 'hors ombre : aucune fiche à vérifier');
+      assert.deepEqual((await lues(false)).filter((c) => c.generale === true).map((c) => c.question), generales, 'vérifiées : même lecture hors ombre');
     } finally {
       await base.sql`truncate appels_ia, reponses_base, connaissance_versions, connaissance_entrees, connaissance_questions restart identity cascade`;
     }
@@ -1767,6 +1773,7 @@ describe('route d\'ombre sur Postgres (depsReelles, vrai stockage)', { skip: URL
     await base.sql`truncate appels_ia, reponses_base, connaissance_versions, connaissance_entrees, connaissance_questions restart identity cascade`;
     try {
       await semerFichesGenerales(base.db, FICHES_GENERALES);
+      await base.sql`update connaissance_entrees set etat = 'verifiee', verifiee_par = 'equipe@exemple.test', verifiee_le = now() where origine = 'equipe' and cree_par = 'service'`;
       const [fiche] = await base.sql`select id, reponse from connaissance_entrees where question = 'Quel est le délai de livraison d’une commande ?'`;
       await decisionReelle('kl', 'kl-c1');
       await base.sql`insert into parametres (cle, valeur) values ('ombre_humain_active', 'oui'), ('moteur_actif', 'oui'), ('connaissance_ombre_active', 'oui'), ('redaction_ombre_active', 'non')`;
@@ -1808,6 +1815,7 @@ describe('route d\'ombre sur Postgres (depsReelles, vrai stockage)', { skip: URL
       try {
         await semerFichesGenerales(base.db, FICHES_GENERALES);
         await semerFichesGenerales(base.db, FICHES_SANTE);
+        await base.sql`update connaissance_entrees set etat = 'verifiee', verifiee_par = 'equipe@exemple.test', verifiee_le = now() where origine = 'equipe' and cree_par = 'service'`;
         const f = FICHES_SANTE.find((x) => x.code === c.code)!;
         const [fiche] = await base.sql`select id from connaissance_entrees where question = ${f.question}`;
         await decisionReelle(c.fil, `${c.fil}-c1`);

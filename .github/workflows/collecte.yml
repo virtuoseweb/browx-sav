@@ -1,0 +1,45 @@
+# Collecte des fils Gmail en base (jobs/collecte.ts, FILS-GARDES-1215) : lecture seule de Gmail, aucune décision, aucune IA, aucun envoi.
+# Régulièrement (voir le cron), pour que l'application lise les messages en base sans attendre Gmail. Un fil en échec est relu à la collecte suivante.
+name: Collecte des messages
+
+on:
+  schedule:
+    # Toutes les 20 minutes de 8 h à 21 h environ (heure de Paris, 7 h à 19 h UTC), du lundi au samedi : ~1 000 exécutions par mois, à surveiller
+    # dans le quota de minutes GitHub Actions du dépôt. La nuit, la première page ouverte relit Gmail elle-même puis garde le fil.
+    - cron: '*/20 7-19 * * 1-6'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: collecte
+  cancel-in-progress: false
+
+jobs:
+  collecte:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '25.9.0'
+          cache: npm
+      - run: npm ci
+      # Réessai automatique de toute la collecte après une minute si Gmail ou la base refusent (codes 2 et 3) ; une configuration manquante (1) ne réessaie pas.
+      - name: Collecte
+        run: |
+          for essai in 1 2 3; do
+            node jobs/collecte.ts && exit 0
+            code=$?
+            [ "$code" -eq 1 ] && exit 1
+            echo "Essai $essai en échec (code $code), nouvel essai dans 60 s."
+            sleep 60
+          done
+          exit 2
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}

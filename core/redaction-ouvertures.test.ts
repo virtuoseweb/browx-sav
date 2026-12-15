@@ -199,7 +199,8 @@ describe('point 4 : voie C ouverte en ombre sur les exceptions du onzième rejeu
     assert.equal(sortie.motif, 'langue_non_concordante');
     const t = tenter(entree, sortie);
     assert.equal('exclue' in t && t.exclue, null, JSON.stringify(t));
-    assert.ok('levees' in t && t.levees!.includes('langue_discordante') && t.levees!.includes('langue_relue_b'), JSON.stringify(t));
+    // Simon, 2026-12-15 : la relecture du recours n'a plus de porte de langue ; la lecture se relit sans passer par B seul (`langue_relue_b` facultatif).
+    assert.ok('levees' in t && t.levees!.includes('langue_discordante'), JSON.stringify(t));
   });
   it('remise du recours à l\'équipe : `geste_commercial` tentée ; `reclamation` et une action préparée (`recours_action`) restent à l\'équipe', () => {
     const { entree, sortie } = reprise();

@@ -121,6 +121,13 @@ describe('filtre de la phrase (sans base)', () => {
     assert.equal(estSurPourEquipe(REPLI), true);
   });
 
+  it('date d’un fait passé (expédié le, lu le) : pas une promesse ; une date seule près d’un mot de livraison le reste (2026-12-15)', () => {
+    for (const p of ['Le colis est en cours de livraison par UPS, expédié le 1er décembre 2026, selon Futurlog lu le 15 décembre 2026 à 10 h 07.',
+      'Selon Futurlog, le colis est en cours de livraison, expédié le 01/12/2026 ; état lu le 15/12/2026.']) assert.equal(phraseSure(p), true, p);
+    for (const p of ['Livraison le 18 décembre.', 'Le colis est en cours de livraison, expédié le 1 déc., arrivée le 18/12.', 'Vous l’aurez reçue le 18 décembre.',
+      'Livrée le 20 décembre.', 'Le colis sera expédié le 18 décembre.', 'Le colis en livraison sera envoyé le 18/12.']) assert.equal(phraseSure(p), false, p);
+  });
+
   it('contournements : pleine chasse, largeur nulle, RLO, retour chariot, domaine quelconque, arobase en lettres, « at », téléphone', () => {
     for (const p of ['Voir ｂｉｔ．ｌｙ／abc', 'Voir bit.ly/abc', 'Commandez sur browx.shop', 'Écrivez à sav＠browx', 'Écrivez à sav arobase browx', 'Écrivez à sav at browx',
       'Le colis\u200b est en chemin.', 'Le colis \u202eest en chemin.', 'Le colis\u2066 est en chemin.', 'Le colis\rest en chemin.',
@@ -639,7 +646,8 @@ describe('agent sur base réelle', { skip: URL_BASE ? false : 'SAV_TEST_DATABASE
     const r = await poser(f.client, { portee: 'demande', dossierId: dossierA, question: 'Tout lire ?' });
     assert.ok(Date.now() - debut < 5000);
     assert.equal(r.etat, 'reponse');
-    assert.deepEqual(filsLus, ['fA'], 'Gmail lu une seule fois');
+    // Le fil gardé en base sert d'abord (LECTURES-GARDEES-1215) : Gmail lu au plus une fois, jamais une fois par appel.
+    assert.ok(filsLus.length <= 1 && filsLus.every((f) => f === 'fA'), 'Gmail lu au plus une fois');
     const retours = f.recus[1].messages.at(-1).content as any[];
     assert.equal(retours.length, 40);
     assert.ok(retours.filter((x) => !x.is_error).length <= 5);
