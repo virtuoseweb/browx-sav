@@ -12,7 +12,7 @@ import type { FilGmail } from '../connectors/gmail.ts';
 import { ouvrir } from '../store/db.ts';
 import type { Db } from '../store/db.ts';
 import { garderFils } from '../store/fils-gardes.ts';
-import { lireReprisesOuvertes, noterEchec, noterReussite, prochaineCollecte } from '../store/reprises-api.ts';
+import { lireReprisesOuvertes, noterAbandon, noterEchec, noterReussite, prochaineCollecte } from '../store/reprises-api.ts';
 import { ErreurGmail } from '../connectors/gmail.ts';
 import { curseurs } from '../store/schema.ts';
 import { eq, sql } from 'drizzle-orm';
@@ -30,12 +30,14 @@ export interface SourcesCollecte {
 }
 
 // Relit un fil jusqu'à `essais` fois (attente 2 s, 8 s, …) ; rend null après le dernier échec. `panne.code` : code court du dernier échec.
-export async function lireAvecReessais(s: SourcesCollecte, id: string, essais = ESSAIS, panne: { code: string | null } = { code: null }): Promise<FilGmail | null> {
+export async function lireAvecReessais(s: SourcesCollecte, id: string, essais = ESSAIS, panne: { code: string | null; definitif?: boolean } = { code: null }): Promise<FilGmail | null> {
   for (let i = 0; i < essais; i++) {
     try {
       return await s.lire(id);
     } catch (e) {
       panne.code = e instanceof ErreurGmail ? e.code : 'reseau';
+      // Fil supprimé dans Gmail : définitif, aucun nouvel essai.
+      if (e instanceof ErreurGmail && e.statut === 404) { panne.definitif = true; return null; }
       if (i < essais - 1) await s.attendre(2000 * 4 ** i);
     }
   }
@@ -67,15 +69,22 @@ export async function collecter(db: Db, s: SourcesCollecte, maintenant: Date = n
   // Les fils restés en échec (collecte précédente, page de l'application) sont relus d'abord, même hors de la fenêtre.
   const enReprise = (await lireReprisesOuvertes(db, 'gmail').catch(() => [])).filter((r) => r.operation === 'lecture' && r.objet !== 'liste').map((r) => r.objet);
   const liste = [...new Set([...enReprise, ...listes.map((f) => f.id)])].slice(0, FILS_MAX_PAR_COLLECTE).map((id) => ({ id }));
+  const dejaEnReprise = new Set(enReprise);
   let gardes = 0;
   let echecs = 0;
+  let echecsFenetre = 0; // seul un premier échec retient le curseur : un fil déjà en reprise porte son propre réessai (jamais un curseur figé)
   const lot: FilGmail[] = [];
   const reussis: string[] = [];
   for (const f of liste) {
-    const panne = { code: null as string | null };
+    const panne: { code: string | null; definitif?: boolean } = { code: null };
     const fil = await lireAvecReessais(s, f.id, ESSAIS, panne);
     if (fil === null) {
+      if (panne.definitif) {
+        await noterAbandon(db, { source: 'gmail', operation: 'lecture', objet: f.id, code: panne.code }, maintenant);
+        continue;
+      }
       echecs++;
+      if (!dejaEnReprise.has(f.id)) echecsFenetre++;
       await noterEchec(db, { source: 'gmail', operation: 'lecture', objet: f.id, code: panne.code, prochainEssai: prochain }, maintenant);
       continue;
     }
@@ -86,7 +95,7 @@ export async function collecter(db: Db, s: SourcesCollecte, maintenant: Date = n
   gardes += await garderFils(db, lot, maintenant);
   await noterReussite(db, 'gmail', 'lecture', reussis, maintenant);
   // Le curseur n'avance que si tout a été lu ET gardé : sinon la prochaine collecte reprend la même fenêtre.
-  const curseurAvance = echecs === 0 && gardes === liste.length;
+  const curseurAvance = echecsFenetre === 0 && gardes === reussis.length;
   if (curseurAvance) {
     await db.insert(curseurs).values({ cle: CLE_CURSEUR_COLLECTE, valeur: maintenant.toISOString() })
       .onConflictDoUpdate({ target: curseurs.cle, set: { valeur: maintenant.toISOString(), majLe: sql`now()` } });

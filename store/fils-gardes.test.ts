@@ -6,7 +6,8 @@ import type { FilGmail } from '../connectors/gmail.ts';
 import { CLE_PURGE_FILS, compterFilsGardes, dateDePurge, garderFils, lireFilsGardes, purgerFilsGardes, purgerFilsJournalise } from './fils-gardes.ts';
 import { CLE_CURSEUR_COLLECTE, collecter, lireAvecReessais } from '../jobs/collecte.ts';
 import { ouvrir } from './db.ts';
-import { lireReprisesOuvertes, prochaineCollecte } from './reprises-api.ts';
+import { compterAbandonsRecents, lireReprisesOuvertes, prochaineCollecte } from './reprises-api.ts';
+import { ErreurGmail } from '../connectors/gmail.ts';
 import type { Base } from './db.ts';
 
 const fil = (id: string, date: number, texte = 'Bonjour, où est mon colis ?'): FilGmail => ({
@@ -119,8 +120,17 @@ describe('fils gardés sur base réelle', { skip: URL_BASE ? false : 'SAV_TEST_D
     await collecter(base.db, { lister: async () => [], lire: async (id: string) => { relus.push(id); return fil(id, Date.parse('2026-12-15T11:00:00Z')); }, attendre: async () => {} }, new Date('2026-12-15T13:00:00Z'));
     assert.deepEqual(relus, ['c3']);
     assert.equal((await lireReprisesOuvertes(base.db, 'gmail')).length, 0);
+    // Fil supprimé dans Gmail (404) : abandonné tout de suite, sans réessai, et le curseur avance.
+    const supprime = { lister: async () => [{ id: 'c9' }], lire: async () => { throw new ErreurGmail(404, 'absent', 'notFound'); }, attendre: async () => { throw new Error('aucune attente'); } };
+    assert.equal((await collecter(base.db, supprime, new Date('2026-12-15T13:10:00Z'))).curseurAvance, true);
+    assert.equal((await lireReprisesOuvertes(base.db, 'gmail')).length, 0);
+    assert.deepEqual(await compterAbandonsRecents(base.db, new Date('2026-12-15T00:00:00Z')), [{ source: 'gmail', n: 1 }]);
+    // Un fil toujours en échec ne fige pas le curseur : le premier échec le retient, ensuite la reprise porte le réessai.
+    const toujours = { lister: async () => [{ id: 'c7' }], lire: async () => { throw new Error('x'); }, attendre: async () => {} };
+    assert.equal((await collecter(base.db, toujours, new Date('2026-12-15T13:15:00Z'))).curseurAvance, false);
+    assert.equal((await collecter(base.db, toujours, new Date('2026-12-15T13:16:00Z'))).curseurAvance, true);
     // Liste illisible : notée, la collecte s'arrête.
     await assert.rejects(collecter(base.db, { lister: async () => { throw new Error('x'); }, lire: async () => fil('z', 1), attendre: async () => {} }, new Date('2026-12-15T13:20:00Z')));
-    assert.equal((await lireReprisesOuvertes(base.db, 'gmail'))[0]!.objet, 'liste');
+    assert.ok((await lireReprisesOuvertes(base.db, 'gmail')).some((r) => r.objet === 'liste'));
   });
 });

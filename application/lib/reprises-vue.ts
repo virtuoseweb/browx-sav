@@ -26,7 +26,7 @@ export function phrasesReprises(ouvertes: readonly RepriseOuverte[], maintenant:
     const quoi = acces && objets.length === 0 ? 'ne répond pas' : `${objets.length} conversation${objets.length > 1 ? 's' : ''} n’${objets.length > 1 ? 'ont' : 'a'} pas pu être lue${objets.length > 1 ? 's' : ''}`;
     const essais = Math.max(...rs.map((r) => r.essais));
     const prochains = rs.map((r) => r.prochainEssaiLe).filter((d): d is Date => d !== null).sort((a, b) => a.getTime() - b.getTime());
-    const codes = [...new Set(rs.map((r) => r.code).filter((c): c is string => c !== null).map((c) => CODES[c] ?? c))];
+    const codes = [...new Set(rs.map((r) => r.code).filter((c): c is string => c !== null).map((c) => CODES[c] ?? 'erreur du service'))];
     const depuis = new Date(Math.min(...rs.map((r) => r.premierEchecLe.getTime())));
     return {
       source,
@@ -36,8 +36,15 @@ export function phrasesReprises(ouvertes: readonly RepriseOuverte[], maintenant:
   });
 }
 
-// Dernier passage planifié en échec : ce qui n'a pas été lu ni envoyé l'est au passage suivant.
+// Dernier passage planifié en échec (« tournée » pour l'équipe) : ce qui n'a pas été lu ni envoyé l'est au suivant.
 export function phrasePassageEnEchec(p: { debut: Date; erreur: string | null } | null, prochain: Date, maintenant: Date): string | null {
   if (p === null) return null;
-  return `Le passage de ${quand(p.debut, maintenant).replace('aujourd’hui vers ', '')} a échoué${p.erreur ? ` (${p.erreur.slice(0, 80)})` : ''} : les messages non lus et les réponses non envoyées seront repris au prochain passage, ${quand(prochain, maintenant)}.`;
+  const cause = p.erreur === null ? null : /reseau|timeout|fetch|ECONN/i.test(p.erreur) ? 'réseau coupé ou trop lent' : /quota|429/i.test(p.erreur) ? 'quota dépassé' : null;
+  return `La tournée de ${quand(p.debut, maintenant).replace('aujourd’hui vers ', '')} a échoué${cause ? ` (${cause})` : ''} : les messages non lus et les réponses non envoyées seront repris à la tournée suivante, ${quand(prochain, maintenant)}.`;
+}
+
+// Fils abandonnés depuis un jour (supprimés dans Gmail) : dits une fois, aucun nouvel essai.
+export function phraseAbandons(abandons: readonly { source: string; n: number }[]): string | null {
+  const n = abandons.filter((a) => a.source === 'gmail').reduce((t, a) => t + a.n, 0);
+  return n === 0 ? null : `${n} conversation${n > 1 ? 's' : ''} supprimée${n > 1 ? 's' : ''} dans Gmail depuis hier : plus de nouvel essai, rien à faire.`;
 }

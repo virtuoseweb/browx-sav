@@ -1,7 +1,7 @@
 // Reprises des appels aux prestataires (REPRISES-API-1215, migration 0083) : une lecture ou une écriture qui échoue malgré les réessais immédiats est
 // notée ici avec son nombre d'essais et l'heure du prochain ; la réussite la ferme. « Aujourd'hui » les montre (application/lib/reprises-vue.ts).
 // Aucune fonction ne lève : noter une panne ne doit jamais casser la page ou le passage qui la rencontre.
-import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, isNull, sql } from 'drizzle-orm';
 import type { Db } from './db.ts';
 import { reprisesApi } from './schema-fils.ts';
 import type { OperationApi, SourceApi } from './schema-fils.ts';
@@ -50,6 +50,22 @@ export async function noterReussite(db: Pick<Db, 'update'>, source: SourceApi, o
   } catch {
     console.error('reprises_api_ecriture_echec');
   }
+}
+
+// Échec définitif (fil supprimé : 404) : la reprise est fermée sans nouvel essai ; « Aujourd'hui » la montre un jour (lireAbandonsRecents).
+export async function noterAbandon(db: Pick<Db, 'insert' | 'update'>, r: Reprise & { code?: string | null }, maintenant = new Date()): Promise<void> {
+  await noterEchec(db, { ...r, prochainEssai: null }, maintenant);
+  if (!OBJET.test(r.objet)) return;
+  try {
+    await db.update(reprisesApi).set({ resoluLe: maintenant, abandonnee: true })
+      .where(and(eq(reprisesApi.source, r.source), eq(reprisesApi.operation, r.operation), eq(reprisesApi.objet, r.objet), isNull(reprisesApi.resoluLe)));
+  } catch {
+    console.error('reprises_api_ecriture_echec');
+  }
+}
+export async function compterAbandonsRecents(db: Pick<Db, 'select'>, depuis: Date): Promise<{ source: SourceApi; n: number }[]> {
+  return db.select({ source: reprisesApi.source, n: sql<number>`count(*)`.mapWith(Number) }).from(reprisesApi)
+    .where(and(eq(reprisesApi.abandonnee, true), gte(reprisesApi.resoluLe, depuis))).groupBy(reprisesApi.source);
 }
 
 export interface RepriseOuverte extends Reprise { essais: number; code: string | null; premierEchecLe: Date; dernierEssaiLe: Date; prochainEssaiLe: Date | null }

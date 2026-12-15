@@ -1,7 +1,7 @@
 // Fils Gmail gardés en base, en clair (migration 0082, store/fils-gardes.ts). Fichier à part de store/schema.ts : ni le routeur ni un envoi ne lisent
 // cette table (store/schema.ts entre dans la version du routeur, celui-ci non).
 import { sql } from 'drizzle-orm';
-import { check, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core';
+import { boolean, check, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core';
 
 const instant = (colonne: string) => timestamp(colonne, { withTimezone: true, mode: 'date' });
 
@@ -33,6 +33,7 @@ export const reprisesApi = pgTable('reprises_api', {
   dernierEssaiLe: instant('dernier_essai_le').notNull().defaultNow(),
   prochainEssaiLe: instant('prochain_essai_le'),
   resoluLe: instant('resolu_le'),
+  abandonnee: boolean('abandonnee').notNull().default(false),
 }, (t) => [
   check('reprises_api_source', sql`${t.source} in ('gmail', 'shopify', 'futurlog', 'claude')`),
   check('reprises_api_operation', sql`${t.operation} in ('lecture', 'ecriture', 'envoi')`),

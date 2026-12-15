@@ -12,9 +12,9 @@ import { and, desc, eq, gte, inArray, isNull, not, sql } from 'drizzle-orm';
 import { reglagesEnvoiManuel } from '../../store/db.ts';
 import { lectureRetenue } from '../../store/categories.ts';
 import { decisions, ecartes, envois, passages } from '../../store/schema.ts';
-import { lireReprisesOuvertes } from '../../store/reprises-api.ts';
+import { compterAbandonsRecents, lireReprisesOuvertes } from '../../store/reprises-api.ts';
 import { prochainPassage } from '../../core/route/calendrier.ts';
-import { phrasePassageEnEchec, phrasesReprises } from '../lib/reprises-vue.ts';
+import { phraseAbandons, phrasePassageEnEchec, phrasesReprises } from '../lib/reprises-vue.ts';
 import {
   SANS_FILTRE, categorieEnBase, conditionsFile, decisionDeLExecuteur, exceptionNonTraitee, reglages,
 } from '../../store/tableau.ts';
@@ -440,15 +440,17 @@ async function LienGestesAujourdhui() {
 async function BlocReprises() {
   const { db } = base();
   const maintenant = new Date();
-  const [ouvertes, dernier] = await Promise.all([
+  const [ouvertes, abandons, dernier] = await Promise.all([
     lireReprisesOuvertes(db).catch(() => []),
+    compterAbandonsRecents(db, new Date(maintenant.getTime() - 86_400_000)).catch(() => []),
     db.select({ debut: passages.debut, statut: passages.statut, erreur: passages.erreur }).from(passages).where(eq(passages.planifie, true))
       .orderBy(desc(passages.debut)).limit(1).catch(() => []),
   ]);
   const reprises = phrasesReprises(ouvertes, maintenant);
   const p = dernier[0]?.statut === 'echec' ? dernier[0] : null;
   const passage = phrasePassageEnEchec(p, prochainPassage(maintenant, new Date(0)), maintenant);
-  if (reprises.length === 0 && passage === null) return null;
+  const abandon = phraseAbandons(abandons);
+  if (reprises.length === 0 && passage === null && abandon === null) return null;
   return (
     <section className="section aj-reprises" aria-labelledby="titre-reprises" data-aujourdhui="reprises">
       <h2 id="titre-reprises" className="display-sm">Ce qui n’a pas pu être fait</h2>
@@ -459,6 +461,7 @@ async function BlocReprises() {
             <strong>{r.phrase}</strong> <span className="caption">{r.detail}</span>
           </li>
         ))}
+        {abandon !== null && <li className="caption" data-reprise="abandons">{abandon}</li>}
       </ul>
     </section>
   );
