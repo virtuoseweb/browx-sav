@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import { ouvrir } from './db.ts';
+import { garderLecture, lireLectureGardee, oublierLecturesShopifyChiffres, purgerLecturesAnciennes } from './lectures-gardees.ts';
 import type { Base } from './db.ts';
 import { avecGarde, sansAdresse } from '../application/lib/lecture-gardee.ts';
 import type { ClientShopify } from '../application/lib/lecture-directe.ts';
@@ -46,5 +47,20 @@ describe('lecture gardée sur base réelle', { skip: URL_BASE ? false : 'SAV_TES
     assert.equal((await avecGarde(g, 'shopify:client:2', panne)).etat, 'indisponible');
     const [n] = await base.sql`select count(*)::int as n from lectures_gardees`;
     assert.equal(n!.n, 1);
+  });
+
+  it('« Actualiser » de Mes chiffres oublie chiffres et listes, pas le reste ; la collecte purge ce qui n’a pas été relu depuis 30 jours', async () => {
+    await base.sql`delete from lectures_gardees`;
+    await garderLecture(base.db, 'shopify:chiffres:a1', { n: 1 });
+    await garderLecture(base.db, 'shopify:liste:b2', { lignes: [] });
+    await garderLecture(base.db, 'shopify:client:9', { v: 1 });
+    await oublierLecturesShopifyChiffres(base.db);
+    assert.equal(await lireLectureGardee(base.db, 'shopify:chiffres:a1'), null);
+    assert.equal(await lireLectureGardee(base.db, 'shopify:liste:b2'), null);
+    assert.deepEqual((await lireLectureGardee(base.db, 'shopify:client:9'))?.valeur, { v: 1 });
+    await garderLecture(base.db, 'shopify:chiffres:vieux', { n: 2 }, new Date(Date.now() - 31 * 86_400_000));
+    assert.equal(await purgerLecturesAnciennes(base.db), 1);
+    assert.equal(await lireLectureGardee(base.db, 'shopify:chiffres:vieux'), null);
+    assert.notEqual(await lireLectureGardee(base.db, 'shopify:client:9'), null);
   });
 });

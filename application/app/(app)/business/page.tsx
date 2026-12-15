@@ -276,7 +276,7 @@ async function CarteCommandesTotales() {
   );
 }
 
-// Meilleurs clients : les lignes portent le nom des clientes, qui ne vivent que le temps du rendu (jamais dans le cache de processus).
+// Meilleurs clients : les lignes portent le nom des clientes ; jamais dans le cache de processus, gardées en base comme les noms des listes (Simon, 2026-12-15).
 async function Top({ tri, titre }: { tri: Tri; titre: string }) {
   const l = await lectureGardee('liste', `top:${tri}:${TOP}`, () => lireSegment(process.env, { segment: 'acheteurs', tri, inverse: true, taille: TOP }));
   if (l.etat !== 'ok') return <SourceIndisponible source="Shopify" lecture={l} />;

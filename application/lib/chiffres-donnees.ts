@@ -588,7 +588,7 @@ export type EtatActualiser = { phrase: string | null; etat: string | null; essai
 export interface DependancesActualiser {
   role: () => Promise<'admin' | 'equipe' | null>;
   relire: (maintenant: Date) => Promise<ResultatActualisation>;
-  rafraichir: () => void;
+  rafraichir: () => void | Promise<void>;
   journal: (ligne: string) => void;
 }
 export async function actualiserAvec(d: DependancesActualiser, precedent: EtatActualiser, maintenant: Date): Promise<EtatActualiser> {
@@ -596,6 +596,6 @@ export async function actualiserAvec(d: DependancesActualiser, precedent: EtatAc
   if ((await d.role()) === null) return { phrase: TEXTES.sessionExpiree, etat: 'session', essai };
   const r = await d.relire(maintenant);
   if (r.etat === 'erreur') d.journal(`[mes-chiffres] actualiser : ${r.code ?? 'erreur'}`);
-  if (r.etat === 'ok' || r.etat === 'borne') d.rafraichir();
+  if (r.etat === 'ok' || r.etat === 'borne') await d.rafraichir();
   return { phrase: phraseActualisation(r, maintenant, dernierJourDe(r.majLe)), etat: r.etat, essai };
 }

@@ -12,6 +12,7 @@ import type { FilGmail } from '../connectors/gmail.ts';
 import { ouvrir } from '../store/db.ts';
 import type { Db } from '../store/db.ts';
 import { garderFils } from '../store/fils-gardes.ts';
+import { purgerLecturesAnciennes } from '../store/lectures-gardees.ts';
 import { lireReprisesOuvertes, noterAbandon, noterEchec, noterReussite, prochaineCollecte } from '../store/reprises-api.ts';
 import { ErreurGmail } from '../connectors/gmail.ts';
 import { curseurs } from '../store/schema.ts';
@@ -100,6 +101,7 @@ export async function collecter(db: Db, s: SourcesCollecte, maintenant: Date = n
     await db.insert(curseurs).values({ cle: CLE_CURSEUR_COLLECTE, valeur: maintenant.toISOString() })
       .onConflictDoUpdate({ target: curseurs.cle, set: { valeur: maintenant.toISOString(), majLe: sql`now()` } });
   }
+  await purgerLecturesAnciennes(db, maintenant).catch(() => 0);
   return { lus: liste.length, gardes, echecs, curseurAvance };
 }
 

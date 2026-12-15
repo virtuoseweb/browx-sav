@@ -1,6 +1,6 @@
 // Lectures Shopify gardées (LECTURES-GARDEES-1215, migration 0084) : écrire et relire la dernière lecture d'une clé. Ne lève jamais à l'écriture :
 // une base indisponible laisse la page lire en direct.
-import { eq, inArray, sql } from 'drizzle-orm';
+import { eq, inArray, like, lt, or, sql } from 'drizzle-orm';
 import type { Db } from './db.ts';
 import { lecturesGardees } from './schema-fils.ts';
 
@@ -28,4 +28,17 @@ export async function lireLecturesGardees<T>(db: Pick<Db, 'select'>, cles: strin
   const lignes = await db.select({ cle: lecturesGardees.cle, valeur: lecturesGardees.valeur, luLe: lecturesGardees.luLe }).from(lecturesGardees).where(inArray(lecturesGardees.cle, cles));
   for (const l of lignes) r.set(l.cle, { valeur: l.valeur as T, luLe: l.luLe });
   return r;
+}
+
+// « Actualiser » de Mes chiffres : oublie les chiffres et listes gardés (clés shopify:chiffres:*, shopify:liste:*) ; la page suivante relit Shopify.
+export async function oublierLecturesShopifyChiffres(db: Pick<Db, 'delete'>): Promise<void> {
+  await db.delete(lecturesGardees).where(or(like(lecturesGardees.cle, 'shopify:chiffres:%'), like(lecturesGardees.cle, 'shopify:liste:%')));
+}
+
+// Chaque filtre, tri ou page crée sa ligne : la collecte retire celles qui n'ont pas été relues depuis JOURS_LECTURES_GARDEES jours.
+export const JOURS_LECTURES_GARDEES = 30;
+export async function purgerLecturesAnciennes(db: Pick<Db, 'delete'>, maintenant = new Date()): Promise<number> {
+  const avant = new Date(maintenant.getTime() - JOURS_LECTURES_GARDEES * 86_400_000);
+  const r = await db.delete(lecturesGardees).where(lt(lecturesGardees.luLe, sql`${avant.toISOString()}::timestamptz`)).returning({ cle: lecturesGardees.cle });
+  return r.length;
 }
