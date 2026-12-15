@@ -24,7 +24,7 @@ export async function avecGarde<T>(g: Garde | undefined, cle: string, lire: () =
 }
 
 // Ce que la page d'une demande garde de Shopify : jamais le code postal ni la raison sociale (« aucune adresse en base »).
-import type { ClientShopify, CommandeAffichee } from './lecture-directe.ts';
+import type { ClientShopify, CommandeAffichee, FicheClientAffichee } from './lecture-directe.ts';
 const sansAdresseCommande = (c: CommandeAffichee): CommandeAffichee => ({ ...c, codePostal: null, raisonSociale: null });
 export const sansAdresse = (c: ClientShopify): ClientShopify => ({
   ...c,
@@ -35,3 +35,21 @@ export const cleClientDossier = (dossierId: number): string => `shopify:client:$
 export const cleActivite = (clientId: string): string => `shopify:activite:${clientId}`;
 export const cleNom = (clientId: string): string => `shopify:nom:${clientId}`;
 
+
+// Fiche cliente gardée (shopify:fiche:<id>) : jamais d'e-mail, de téléphone, d'adresse ni de code postal. Les empreintes (hachées) restent : elles
+// joignent les dossiers. E-mail et téléphone se lisent en direct, à part (lireContactClient).
+export type FicheGardee = Omit<FicheClientAffichee, 'emails' | 'telephone'>;
+export const cleFiche = (clientId: string): string => `shopify:fiche:${clientId}`;
+export function sansContact(f: FicheClientAffichee | FicheGardee): FicheGardee {
+  const { emails: _emails, telephone: _telephone, ...reste } = f as FicheClientAffichee;
+  return {
+    ...reste,
+    commandes: reste.commandes.map((c) => {
+      const { pays: _pays, ...sans } = sansAdresseCommande(c);
+      return sans;
+    }),
+  };
+}
+const sansContactOuNul = (f: FicheGardee | null): FicheGardee | null => (f === null ? null : sansContact(f));
+export const ficheGardee = (g: Garde | undefined, clientId: string, lire: () => Promise<Lecture<FicheClientAffichee | null>>): Promise<Lecture<FicheGardee | null>> =>
+  avecGarde<FicheGardee | null>(g, cleFiche(clientId), async () => { const r = await lire(); return r.etat === 'ok' ? { etat: 'ok', valeur: sansContactOuNul(r.valeur) } : r; }, sansContactOuNul);
