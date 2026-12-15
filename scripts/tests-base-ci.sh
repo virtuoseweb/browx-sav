@@ -155,6 +155,7 @@ plancher_de() {
     store/agent.test.ts) echo 7 ;;
     store/appels-ia.test.ts) echo 19 ;;
     store/campagnes.test.ts) echo 17 ;;
+    store/campagnes-suggestions.test.ts) echo 3 ;;
     store/categories.test.ts) echo 22 ;;
     store/chiffres-reglages.test.ts) echo 30 ;;
     store/connaissance-candidates.test.ts) echo 4 ;;

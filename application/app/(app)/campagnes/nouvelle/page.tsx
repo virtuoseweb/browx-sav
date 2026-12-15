@@ -6,7 +6,7 @@ import { auth, autorisee } from '../../../../auth.ts';
 import { base } from '../../../../lib/base.ts';
 import { exigerAdmin } from '../../../../lib/role.ts';
 import { NOM_CAMPAGNES } from '../../../../lib/noms-ecrans.ts';
-import { APERCU_MAX, CIBLES_MAX, apercuDe, codeCritere } from '../../../../lib/campagnes.ts';
+import { APERCU_MAX, CIBLES_MAX, apercuDe, codeCritere, depotSuggestionsReel, suggestions } from '../../../../lib/campagnes.ts';
 import type { Apercu } from '../../../../lib/campagnes.ts';
 import { EnTete, EtatVide, Section, Vide } from '../../../../lib/affichage.tsx';
 import { LIBELLE_ROUTE, libelleFlux, libelleMotif } from '../../../../lib/libelles.ts';
@@ -17,6 +17,7 @@ import type { Criteres } from '../../../../../store/campagnes.ts';
 import { FLUX, reglagesEnvoiManuel } from '../../../../../store/db.ts';
 import { roleDe } from '../../../../../store/reglages.ts';
 import { FormulaireCampagne } from '../campagne-client.tsx';
+import { Suggestions } from '../suggestions.tsx';
 import '../../reglages/reglages.css';
 import '../campagnes.css';
 
@@ -101,6 +102,8 @@ export default async function NouvelleCampagne({ searchParams }: { searchParams:
     refusCritere = code;
   }
   const { db } = base();
+  // Suggestions en haut de la page (lecture en échec : aucune, la page reste utilisable) ; réservées à l'administration comme la page.
+  const proposees = role === 'admin' ? await suggestions(depotSuggestionsReel(db), new Date()).catch(() => []) : [];
   const a = demande && refusCritere === null ? apercuDe(await lireApercu(db, criteres, new Date())) : null;
   const r = a !== null && role === 'admin' ? await reglagesEnvoiManuel(db).catch(() => ({ arret: true, actif: false })) : null;
   const raison = a === null ? null
@@ -116,6 +119,8 @@ export default async function NouvelleCampagne({ searchParams }: { searchParams:
         titre="Nouvelle campagne"
         phrase={`Une campagne agit sur des dossiers existants, chacun dans son propre fil avec la cliente. Jamais un envoi hors fil. Au plus ${CIBLES_MAX} cibles.`}
       />
+
+      <Suggestions suggestions={proposees} />
 
       <form className="filtres" method="get" aria-label="Critères de sélection">
         <input type="hidden" name="voir" value="1" />

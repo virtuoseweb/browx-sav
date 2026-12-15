@@ -71,7 +71,7 @@ export async function traiterCible(campagneId: number, filId: string, texte: str
   if (m === null) return { ok: false, code: 'connexion' };
   if (!ID_CAMPAGNE.test(String(campagneId)) || !FIL_GMAIL.test(filId) || typeof texte !== 'string') return { ok: false, code: 'cible_inconnue' };
   const { db } = base();
-  return traiterCibleMessage(depotCibleReel(db), depotEnvoiManuelReel(db), outilsEnvoiManuelReels(process.env), {
+  return traiterCibleMessage(depotCibleReel(db, process.env), depotEnvoiManuelReel(db), outilsEnvoiManuelReels(process.env), {
     role: m.role, auteur: m.adresse, campagneId, filId, texte,
   });
 }
