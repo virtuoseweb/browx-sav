@@ -337,6 +337,7 @@ export default async function MesChiffres({ searchParams }: { searchParams: Prom
         <Suspense fallback={<SqueletteCarte />}><CarteSav b={b} sav={sav} /></Suspense>
         <Suspense fallback={<SqueletteCarte />}><CarteRelances b={b} groupes={groupes} /></Suspense>
         <CarteLien href="/business/mois" titre="Par mois" cle="mois"><span className="secondaire">Marge mois par mois, export CSV et rapport TVA en Excel.</span></CarteLien>
+        <CarteLien href="/business/revendeuses" titre="Revendeuses" cle="revendeuses"><span className="secondaire">Professionnelles qualifiées, commandes et chiffre d&apos;affaires.</span></CarteLien>
       </div>
       <Section titre="À regarder" id="titre-a-regarder">
         <Suspense fallback={<SqueletteTableau lignes={3} libelle="Lecture des constats" />}><ARegarder b={b} produits={produits} clientele={clientele} groupes={groupes} /></Suspense>
