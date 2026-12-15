@@ -50,6 +50,7 @@ import { AGENT_BOUTIQUE, AUJOURDHUI, BOUTONS, NAVIGATION, PHRASES, REMBOURSEMENT
 import { raisonExacte, sujetAffine } from '../lib/vocabulaire-categories.ts';
 import { lireSousCategoriesDeDossiers } from '../../store/sous-categories-lues.ts';
 import type { SousCategorieLue } from '../../store/sous-categories-lues.ts';
+import { after } from 'next/server';
 
 const JOUR_MS = 86_400_000;
 export const DEMANDES_AFFICHEES = 5;
@@ -208,7 +209,7 @@ interface FilLu { extrait: string | null; messages: MessageLu[]; nomMail: string
 async function ListeNommee({ lignes, maintenant, role }: { lignes: LigneDemande[]; maintenant: Date; role: Role }) {
   const [noms, lus] = await Promise.all([
     clientesDesDecisions(lignes.map((l) => l.source)).then(async (c) => ({ c, n: await nomsDesClientes(c) })).catch(() => null),
-    lireFils(process.env, [...new Set(lignes.map((l) => l.fil))]),
+    lireFils(process.env, [...new Set(lignes.map((l) => l.fil))], { garde: { db: base().db, differer: after } }),
   ]);
   const boite = boiteSav(process.env);
   const fils = lus.etat === 'ok'

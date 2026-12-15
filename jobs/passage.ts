@@ -101,6 +101,7 @@ import {
   reclamationsOuvertes, requeteAutreCas, requetePassagesPlanifies, ticketF1, verrouiller,
 } from '../store/db.ts';
 import type { BilanPassage, Db, DecisionEntree, DemandeDuFil, EnvoiLu, EnvoisDuFil, EtatDuFil, Observation, TicketF1, VueColis } from '../store/db.ts';
+import { garderFils } from '../store/fils-gardes.ts';
 import { MOTIFS_EQUIPE } from '../store/categories.ts';
 import { conversationDuFil, enregistrerEtRattacher } from '../store/dossiers.ts';
 import type { ContexteRattachement } from '../store/dossiers.ts';
@@ -2104,7 +2105,7 @@ export function stockageReel(db: Db): Stockage {
   };
 }
 
-export async function sourcesReelles(c: Config): Promise<Sources> {
+export async function sourcesReelles(c: Config, db?: Db): Promise<Sources> {
   const gmail = await accessToken(c.GOOGLE_REFRESH_TOKEN, c.GOOGLE_CLIENT_ID, c.GOOGLE_CLIENT_SECRET);
   const shopify = { handle: c.SHOPIFY_STORE_HANDLE, clientId: c.SHOPIFY_CLIENT_ID, clientSecret: c.SHOPIFY_CLIENT_SECRET, version: c.SHOPIFY_API_VERSION };
   const { jeton } = await obtenirJeton(shopify);
@@ -2113,7 +2114,9 @@ export async function sourcesReelles(c: Config): Promise<Sources> {
   return {
     listerFils: (q) => listThreads(gmail, q),
     // Nos brouillons de test (DRAFT, ligne de test) ne sont ni l'équipe ni la cliente : sans ce filtre, le fil passerait HUMAIN.
-    lireFil: (id) => getThread(gmail, id).then(sansNosBrouillons),
+    // FILS-GARDES-1215 : chaque fil lu est gardé en base (store/fils-gardes.ts) ; l'application le lit sans Gmail.
+    // La garde ne lève jamais : la décision ne dépend pas d'elle.
+    lireFil: (id) => getThread(gmail, id).then(async (f) => { if (db !== undefined) await garderFils(db, [f]); return sansNosBrouillons(f); }),
     lireExpeditions: (depuis) => lireExpeditions(futurlog, depuis),
     lireErreursCommandes: () => lireErreursCommandes(futurlog),
     commandeParNom: (nom) => commandeParNom(shopify, jeton, nom),
@@ -2181,7 +2184,7 @@ export async function executerPassageManuels(d: DepsManuels): Promise<number> {
 // les parcours de bout en bout (jobs/parcours) passent des faux qui gardent les dépôts réels, avec la même composition de production.
 export interface DepsPassage {
   ouvrirBase(c: Config): ReturnType<typeof ouvrir>;
-  sources(c: Config): Promise<Sources>;
+  sources(c: Config, db?: Db): Promise<Sources>;
   brouillons(db: Db, c: Config): Promise<(c: ContexteDecision) => Promise<void>>;
   ecriture(db: Db, c: Config, mode: Parameters<typeof ecritureReelle>[2], passage: { passageId: number; versionRouteur: string }, reponseBase?: ClientEnquete | null): Promise<Ecriture>;
   diffusion(db: Db, c: Config): ReturnType<typeof diffusionReelle>;
@@ -2196,7 +2199,7 @@ const gmailDe = (c: Config) => ({ boite: c.SAV_MAILBOX, refreshToken: c.GOOGLE_R
 
 export const DEPS_PASSAGE_REELLES: DepsPassage = {
   ouvrirBase: (c) => ouvrir(c.DATABASE_URL),
-  sources: (c) => sourcesReelles(c),
+  sources: (c, db) => sourcesReelles(c, db),
   brouillons: (db, c) => brouillonsReels(db, gmailDe(c)),
   ecriture: (db, c, mode, passage, reponseBase) => ecritureReelle(db, {
     ...gmailDe(c),
@@ -2314,7 +2317,7 @@ export async function main(argv: string[], env: Record<string, string | undefine
       };
       try {
         const curseur = plan.curseur ? await lireCurseur(base.db, CLE_CURSEUR) : null;
-        const sources = await d.sources(config);
+        const sources = await d.sources(config, base.db);
         // Brouillon ou envoi : un flux réglé en brouillon y reçoit ses brouillons (mode effectif, executerPassage).
         const brouillons = mode !== 'ombre' ? await d.brouillons(base.db, config) : undefined;
         // Jobs/actions.ts, seul module d'écriture, jamais en rejeu. Les envois MANUELS de l'application (lot L6) partent au début de tout passage non

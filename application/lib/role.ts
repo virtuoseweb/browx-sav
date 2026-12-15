@@ -105,6 +105,7 @@ export const ESPACE_SIMON: GroupeMenu = {
     { href: '/couts-ia', libelle: 'Coûts IA' },
     { href: '/mise-en-service', libelle: 'Mise en service' },
     { href: '/preuves', libelle: 'Preuves' },
+    { href: '/donnees', libelle: 'Données' },
   ],
 };
 

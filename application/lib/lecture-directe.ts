@@ -28,6 +28,8 @@ import { comparerVentes, enCentimes, evolutionProduits, panierMoyen, produitsVen
 import type { ComparaisonVentes, EvolutionProduit, ProduitVendu, Ventes } from './business.ts';
 import { and, asc, eq, gte, inArray } from 'drizzle-orm';
 import type { Db } from '../../store/db.ts';
+import { garderFils, lireFilsGardes } from '../../store/fils-gardes.ts';
+import type { FilGarde } from '../../store/fils-gardes.ts';
 import { etatsFuturlog, observationsColis } from '../../store/schema.ts';
 import type { ExpeditionGardee } from '../../store/schema.ts';
 import { hacherDemandeur } from '../../store/db.ts';
@@ -212,31 +214,60 @@ export function auteurAffiche(m: MessageGmail): { de: string; adresse: string } 
   return { de: m.de.nom || m.de.adresse, adresse: m.de.adresse };
 }
 
+// Fil tel qu'affiché (texte brut, pièces décrites, jamais leur contenu).
+export const filAffiche = (f: FilGmail): FilAffiche => ({
+  id: f.id,
+  messages: f.messages.map((m) => ({ ...auteurAffiche(m), id: m.id, date: m.date, objet: m.objet, texte: m.texte,
+    brouillon: m.labelIds.includes('DRAFT'), piecesJointes: m.piecesJointes, nomsPieces: m.nomsPieces ?? [],
+    pieces: (m.pieces ?? []).map((q) => ({
+      cle: q.cle, nom: q.nom, type: q.type, taille: q.taille, telechargeable: q.attachmentId !== null, enLigne: q.enLigne, emailJoint: q.emailJoint,
+    })),
+  })),
+});
+
+// Fils gardés en base (store/fils-gardes.ts, FILS-GARDES-1215) : la page lit d'abord la base, sans attendre Gmail. Un fil gardé depuis moins de
+// FRAICHEUR_FIL_MS est montré tel quel ; plus ancien, il est montré aussi, et relu dans Gmail APRÈS la réponse (`differer`, `after` de Next) pour la vue
+// suivante. Un fil absent de la base est lu dans Gmail tout de suite (comme avant) puis gardé.
+export const FRAICHEUR_FIL_MS = 10 * 60_000;
+export interface GardeFils { db: Pick<Db, 'select' | 'insert'>; differer?: (tache: () => Promise<void>) => void }
+
 // Le jeton d'abord : refusé, toute la source est indisponible. Puis chaque fil à part : un fil supprimé dans Gmail (404) ne masque pas
 // les autres. Tous illisibles : indisponible, classé par borner sur la première erreur (une portée retirée reste un refus).
-export async function lireFils(env: Env, filIds: string[], o: Options = {}): Promise<Lecture<FilsAffiches>> {
+export async function lireFils(env: Env, filIds: string[], o: Options & { garde?: GardeFils } = {}): Promise<Lecture<FilsAffiches>> {
+  const lus = filIds.slice(0, FILS_MAX);
+  const g = o.garde;
+  const gardes = g === undefined ? new Map<string, FilGarde>() : await lireFilsGardes(g.db, lus).catch(() => new Map<string, FilGarde>());
+  const maintenant = Date.now();
+  const aLire = lus.filter((id) => !gardes.has(id));
+  const perimes = lus.filter((id) => { const x = gardes.get(id); return x !== undefined && maintenant - x.luLe.getTime() > FRAICHEUR_FIL_MS; });
   const acces = accesGmail(env);
-  if (acces === null) return nonConfigure;
-  return borner(() => avecJetonGmail(acces, o, async (token) => {
-    const lus = filIds.slice(0, FILS_MAX);
-    const resultats = await Promise.allSettled(lus.map((id) => getThread(token, id)));
-    const echecs = resultats.flatMap((r, i) => (r.status === 'rejected' ? [{ id: lus[i]!, erreur: r.reason as unknown }] : []));
-    if (lus.length > 0 && echecs.length === lus.length) throw echecs[0]!.erreur;
+  if (g !== undefined && perimes.length > 0 && acces !== null) {
+    const relire = async () => {
+      const r = await borner(() => avecJetonGmail(acces, o, (token) => Promise.allSettled(perimes.map((id) => getThread(token, id)))), o.delaiMs ?? DELAI_LECTURE_MS);
+      if (r.etat === 'ok') await garderFils(g.db, r.valeur.flatMap((x) => (x.status === 'fulfilled' ? [x.value] : [])));
+    };
+    (g.differer ?? ((t) => { void t().catch(() => {}); }))(relire);
+  }
+  const deBase = lus.flatMap((id) => { const x = gardes.get(id); return x === undefined ? [] : [filAffiche(x.fil)]; });
+  if (aLire.length === 0) return { etat: 'ok', valeur: { fils: deBase, manquants: [], nonLus: filIds.length - lus.length } };
+  if (acces === null) return deBase.length > 0 ? { etat: 'ok', valeur: { fils: deBase, manquants: aLire.map((id) => ({ id, code: null })), nonLus: filIds.length - lus.length } } : nonConfigure;
+  const lecture = await borner(() => avecJetonGmail(acces, o, async (token) => {
+    const resultats = await Promise.allSettled(aLire.map((id) => getThread(token, id)));
+    const echecs = resultats.flatMap((r, i) => (r.status === 'rejected' ? [{ id: aLire[i]!, erreur: r.reason as unknown }] : []));
+    if (deBase.length === 0 && echecs.length === aLire.length) throw echecs[0]!.erreur;
+    const vivants = resultats.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []));
+    if (g !== undefined) await garderFils(g.db, vivants);
+    const parId = new Map([...deBase.map((f) => [f.id, f] as const), ...vivants.map((f) => [f.id, filAffiche(f)] as const)]);
     return {
-      fils: resultats.flatMap((r) => (r.status === 'fulfilled' ? [{
-        id: r.value.id,
-        messages: r.value.messages.map((m) => ({ ...auteurAffiche(m), id: m.id, date: m.date, objet: m.objet, texte: m.texte,
-          brouillon: m.labelIds.includes('DRAFT'), piecesJointes: m.piecesJointes, nomsPieces: m.nomsPieces ?? [],
-          pieces: (m.pieces ?? []).map((q) => ({
-            cle: q.cle, nom: q.nom, type: q.type, taille: q.taille, telechargeable: q.attachmentId !== null, enLigne: q.enLigne, emailJoint: q.emailJoint,
-          })),
-        })),
-      }] : [])),
+      fils: lus.flatMap((id) => { const f = parId.get(id); return f === undefined ? [] : [f]; }),
       // Code court sûr du connecteur seulement, jamais le message de l'erreur.
       manquants: echecs.map(({ id, erreur }) => ({ id, code: erreur instanceof ErreurGmail ? erreur.code : null })),
       nonLus: filIds.length - lus.length,
     };
   }), o.delaiMs ?? DELAI_LECTURE_MS);
+  // Gmail en panne alors qu'une partie est gardée : la base est montrée, le reste signalé manquant.
+  if (lecture.etat !== 'ok' && deBase.length > 0) return { etat: 'ok', valeur: { fils: deBase, manquants: aLire.map((id) => ({ id, code: null })), nonLus: filIds.length - lus.length } };
+  return lecture;
 }
 
 // Dernier recours de la cascade du nom (lib/nom-affiche.ts) : nom lu dans le dernier message de la cliente de chaque fil (champ « Nom » du

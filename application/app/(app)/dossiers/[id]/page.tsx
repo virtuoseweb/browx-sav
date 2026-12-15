@@ -76,6 +76,7 @@ import type { ReponseRendue } from '../../../../lib/gestes-ecran.ts';
 import type { GesteAffiche } from '../../../../lib/gestes-page.ts';
 import { BlocGestesDemande, FicheGeste, PreparerRenvoi } from '../../../../components/fiche-geste.tsx';
 import { confirmerAction, constaterAction, noterRenvoiMainAction, preparerRenvoiAction, refuserAction, sansObjetAction } from '../../remboursements/commandes-geste.ts';
+import { after } from 'next/server';
 
 export const dynamic = 'force-dynamic';
 
@@ -183,7 +184,7 @@ export default async function Demande({ params, searchParams }: { params: Promis
   if (vue === null || faits === null) notFound();
   const { dossier: d, fils, chronologie } = vue;
   // Lectures en direct lancées ici, attendues sous Suspense : la page de la base s'affiche sans les attendre.
-  const lecture = fils.length === 0 ? null : lireFils(process.env, fils);
+  const lecture = fils.length === 0 ? null : lireFils(process.env, fils, { garde: { db, differer: after } });
   // Lot « identité de la cliente » : sans n° cité, les commandes retrouvées par le passage (adresse, ou nom à confirmer) tiennent lieu de n° :
   // mêmes lectures Shopify et Futurlog, et « Ce que j'ai vérifié » dit comment elles ont été retrouvées.
   const identite = await identiteDuDossier(db, d.id).catch(() => null);

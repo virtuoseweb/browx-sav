@@ -215,7 +215,7 @@ export async function outilsDemande(c: ContexteDemande): Promise<{ outils: Outil
           .where(eq(dossiersFils.dossierId, c.dossierId)).groupBy(dossiersFils.filId, filsGmail.majLe)
           .orderBy(desc(recent), dossiersFils.filId)).map((f) => f.id);
         const lus = tousFils.slice(0, FILS_MAX);
-        const r = await lireFils(c.env, lus, o(ms));
+        const r = await lireFils(c.env, lus, { ...o(ms), garde: { db: c.db } });
         if (r.etat !== 'ok') return luIndisponible('emails', 'Gmail');
         const nonLus = tousFils.length - lus.length + r.valeur.nonLus;
         const illisibles = r.valeur.manquants.length;
