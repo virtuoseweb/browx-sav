@@ -79,9 +79,9 @@ describe('couverture : chaque clé de libelles.ts affichable à l\'équipe a son
     assert.equal(V.palierAchatEquipe('HIGH'), 'Devrait beaucoup acheter');
   });
 
-  it('chaque flux a sa liste de sujets, différente du libellé d\'administration', () => {
+  it('chaque flux a sa liste de sujets ; les flux numérotés ont un nom en clair (2026-12-15)', () => {
     for (const f of [...FLUX, 'precision']) assert.ok(V.FLUX_EQUIPE[f] !== undefined, f);
-    assert.notEqual(libelleFlux('flux_1'), V.FLUX_EQUIPE.flux_1);
+    for (const f of FLUX) assert.doesNotMatch(libelleFlux(f), /^Flux \d/, f);
     assert.notEqual(libelleFlux('precision'), V.FLUX_EQUIPE.precision);
   });
 });

@@ -852,6 +852,13 @@ export const DEMANDES = {
     // la commande citée sont comptées chacune à part, et la cliente peut ne pas atteindre le seuil (lib/demandes-base.ts conditionNonReglees).
     limite: 'Une cliente qui écrit depuis deux adresses peut manquer à ce filtre.',
   },
+  // Filtre « En attente de Futurlog » (paramètre `futurlog=1`) : une réclamation Futurlog ouverte, sans réponse de Futurlog.
+  futurlog: {
+    libelle: 'Futurlog',
+    toutes: 'Toutes',
+    attente: 'En attente de Futurlog',
+    vide: 'Aucune demande n’attend Futurlog ici.',
+  },
   legendeTri: (tri: string) => `Demandes, ${tri.charAt(0).toLocaleLowerCase('fr-FR')}${tri.slice(1)}`,
   parCliente: {
     region: (vue: string) => `${vue}, par cliente`,

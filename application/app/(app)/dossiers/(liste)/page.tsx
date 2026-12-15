@@ -11,7 +11,7 @@ import { AttentesNommees, LignesSuiviNommees, ListeDemandesNommees, TableDossier
 import { EtatVide } from '../../../../lib/affichage.tsx';
 import { clientesDesDossiers, compterDemandes, lireAttentesDuService, lireDemandes, lireDemandesParCliente, requeteNumerosCites, sujetsDesDossiers, traitementsDesDemandes } from '../../../../lib/demandes-base.ts';
 import { nomDuLien } from '../../../../lib/journal.ts';
-import { AFFICHAGES, hrefDemandes, libelleTri, lireAffichage, lireNonReglees, lireTri, lireVerifier, phraseVide, phraseVideSimule, trisDe } from '../../../../lib/demandes-clientes.ts';
+import { AFFICHAGES, hrefDemandes, libelleTri, lireAffichage, lireFuturlog, lireNonReglees, lireTri, lireVerifier, phraseVide, phraseVideSimule, trisDe } from '../../../../lib/demandes-clientes.ts';
 import type { EtatListe } from '../../../../lib/demandes-clientes.ts';
 import { SEUILS_NON_REGLEES } from '../../../../lib/demandes-etat.ts';
 import { DemandesParCliente } from '../../../../components/demandes-par-cliente.tsx';
@@ -123,14 +123,15 @@ export default async function Demandes({ searchParams }: { searchParams: Promise
   const affichage = lireAffichage(r);
   const tri = lireTri(r, affichage);
   const nonReglees = lireNonReglees(r);
-  const filtres = { nonReglees };
+  const futurlog = lireFuturlog(r);
+  const filtres = { nonReglees, futurlog };
   // Lot L3 : « Simulé » est une vue à part (lib/demandes.ts, VUE_SIMULE) : ni groupe, ni affichage par cliente, ni tri, ni filtre « non réglées ».
   const simule = vue === VUE_SIMULE;
   const page = affichage === 'clientes' && !simule ? 1 : pageDeListe(r.page);
   const verifier = simule && lireVerifier(r); // filtre « À vérifier » : propre à l'onglet Simulé (JUGE-A-VERIFIER)
   // Lot S1 : « Suivi du service » (ancien onglet Simulé, même adresse `vue=simule`) : période, mode, état, étapes et ordre, écrits seulement dans cet onglet.
   const filtreSuivi = lireFiltreSuivi(r);
-  const etat: EtatListe = { vue, sujet, affichage, tri, nonReglees, verifier, suivi: filtreSuivi };
+  const etat: EtatListe = { vue, sujet, affichage, tri, nonReglees, futurlog, verifier, suivi: filtreSuivi };
   const groupe = estVueGroupe(vue) ? GROUPE_DE_VUE[vue] : GROUPE_DE_VUE['a-vous'];
   const maintenant = new Date();
   const { db } = base();
@@ -163,7 +164,7 @@ export default async function Demandes({ searchParams }: { searchParams: Promise
     clientesDesDossiers(db, idsAttentes).catch(() => []),
     numerosCites(db, idsAttentes).catch(() => new Map<number, string[]>()),
   ]);
-  const vide = phraseVide(groupe, sujet, nonReglees);
+  const vide = phraseVide(groupe, sujet, nonReglees, futurlog);
   const ordre = libelleTri(tri, vue);
   return (
     <>
@@ -188,6 +189,7 @@ export default async function Demandes({ searchParams }: { searchParams: Promise
           {affichage !== 'demandes' && <input type="hidden" name="affichage" value={affichage} />}
           {tri !== 'recentes' && <input type="hidden" name="tri" value={tri} />}
           {nonReglees !== null && <input type="hidden" name="nonreglees" value={nonReglees} />}
+          {futurlog && <input type="hidden" name="futurlog" value="1" />}
           {verifier && <input type="hidden" name="verifier" value="1" />}
           <label className="dm-sujet-champ">
             <span className="dm-etiquette">{DEMANDES.sujet}</span>
@@ -230,6 +232,13 @@ export default async function Demandes({ searchParams }: { searchParams: Promise
             ))}
           </nav>
           {nonReglees !== null && <p className="dm-option-aide caption" data-limite-nonreglees>{DEMANDES.nonReglees.limite}</p>}
+        </div>
+        <div className="dm-option">
+          <span className="dm-etiquette" id="dm-futurlog">{DEMANDES.futurlog.libelle}</span>
+          <nav className="segmente" aria-labelledby="dm-futurlog">
+            <Link href={hrefDemandes({ ...etat, futurlog: false })} aria-current={!futurlog ? 'page' : undefined} data-futurlog="toutes">{DEMANDES.futurlog.toutes}</Link>
+            <Link href={hrefDemandes({ ...etat, futurlog: true })} aria-current={futurlog ? 'page' : undefined} data-futurlog="attente">{DEMANDES.futurlog.attente}</Link>
+          </nav>
         </div>
       </div>}
 
@@ -344,7 +353,7 @@ export default async function Demandes({ searchParams }: { searchParams: Promise
         </section>
       ) : null}
 
-      {vue === 'attente' && attentes !== undefined && <AttentesNommees attentes={attentes} clientes={clientesAttentes} cites={citesAttentes} maintenant={maintenant} tri={tri} libelles={libellesAttentes} filtre={sujet !== null || nonReglees !== null} banniere={lues.length === 0} />}
+      {vue === 'attente' && attentes !== undefined && <AttentesNommees attentes={attentes} clientes={clientesAttentes} cites={citesAttentes} maintenant={maintenant} tri={tri} libelles={libellesAttentes} filtre={sujet !== null || nonReglees !== null || futurlog} banniere={lues.length === 0} />}
 
       {/* Revue adverse du lot C : le bloc compte « Réponse de la cliente » comme cet onglet (mêmes filtres) ; un onglet vide dit « Aucune demande… ». */}
       {simule ? null : parCliente !== null ? (

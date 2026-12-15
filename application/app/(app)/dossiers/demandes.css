@@ -173,7 +173,7 @@
 .dm-ligne-nom { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dm-ligne-sujet { color: var(--body); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dm-ligne-quand { color: var(--body); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.dm-ligne-etat { justify-self: end; }
+.dm-ligne-etat { justify-self: end; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--espace-1, 0.25rem); }
 /* « Traitées par le service » : ce que le service a fait ou aurait fait, puis ce que l'équipe a fait, sous la ligne (rangée suivante de la grille). */
 .dm-ligne-traitement { grid-area: auto; grid-column: 1 / -1; display: grid; gap: var(--e-1); font-size: 13px; line-height: 20px; min-width: 0; }
 .dm-traitement-service { color: var(--ink); overflow-wrap: anywhere; }

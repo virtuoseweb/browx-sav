@@ -40,7 +40,7 @@ export const lireSeuilNonReglees = (v: unknown): SeuilNonReglees | null => {
 };
 
 // Filtres de la liste en plus du segment et du sujet. Vide : la liste d'avant, inchangée.
-export interface FiltresDemandes { nonReglees?: SeuilNonReglees | null }
+export interface FiltresDemandes { nonReglees?: SeuilNonReglees | null; futurlog?: boolean }
 
 // Demandes d'une fiche (cliente, commande, autres demandes d'un dossier) : `groupes` vient de lib/demandes-base.ts groupesDesDemandes. Un e-mail
 // ignoré (`exclue`, la même expression que la liste) n'est pas une demande : absent de la liste Demandes, il n'est ni listé ni compté ici non plus.
