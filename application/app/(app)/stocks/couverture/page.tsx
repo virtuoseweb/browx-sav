@@ -5,10 +5,10 @@ import Link from 'next/link';
 import { EnTete, EtatVide, Section } from '../../../../lib/affichage.tsx';
 import { Marqueur } from '../../../../lib/affichage.tsx';
 import { base } from '../../../../lib/base.ts';
-import { COUVERTURE, JOURS_VENTES, aCommander, calculerCouverture, filtreCouverture, lignesAffichees, nombreFr } from '../../../../lib/couverture.ts';
+import { COUVERTURE, JOURS_VENTES, aCommander, calculerCouverture, filtreCouverture, fournisseursParCode, lignesAffichees, nombreFr, parFournisseur } from '../../../../lib/couverture.ts';
 import type { LigneCouverture, StatutCouverture } from '../../../../lib/couverture.ts';
 import { DerniereLecture } from '../../../../components/logistique-vues.tsx';
-import { stocksGardes } from '../../../../../store/logistique.ts';
+import { fichesGardees, stocksGardes } from '../../../../../store/logistique.ts';
 import { variantesAvecId, ventesParVariante } from '../../../../../store/couverture.ts';
 import '../logistique.css';
 import { OngletsStocks } from '../onglets.tsx';
@@ -61,14 +61,17 @@ export default async function PageCouverture({ searchParams }: { searchParams: P
   const releve = await stocksGardes(base().db).catch(() => null);
   if (releve === null) return (<><EnTete titre={COUVERTURE.titre} phrase={COUVERTURE.intro} /><OngletsStocks actif="couverture" /><EtatVide>{COUVERTURE.indisponible}</EtatVide></>);
   if (releve.lignes.length === 0) return (<><EnTete titre={COUVERTURE.titre} phrase={COUVERTURE.intro} /><OngletsStocks actif="couverture" /><DerniereLecture luLe={releve.luLe} maintenant={maintenant} /><EtatVide>{COUVERTURE.vide}</EtatVide></>);
-  const [variantes, ventes] = await Promise.all([
+  const [variantes, ventes, fiches] = await Promise.all([
     variantesAvecId(base().db).catch(() => null),
     ventesParVariante(base().db, JOURS_VENTES).catch(() => null),
+    fichesGardees(base().db).catch(() => null),
   ]);
   // Sans noms ou sans ventes, la couverture serait fausse : la page le dit au lieu d'afficher des « OK » trompeurs.
   if (variantes === null || variantes.length === 0 || ventes === null) return (<><EnTete titre={COUVERTURE.titre} phrase={COUVERTURE.intro} /><OngletsStocks actif="couverture" /><EtatVide>{COUVERTURE.ventesIllisibles}</EtatVide></>);
   const toutes = calculerCouverture(releve.lignes, variantes, ventes.parVariante);
   const urgentes = aCommander(toutes);
+  const parCode = fournisseursParCode(variantes, new Map([...(fiches?.fiches.values() ?? [])].map((x) => [x.varianteId, x.fournisseur])));
+  const groupes = parFournisseur(urgentes, parCode);
   const affichees = lignesAffichees(toutes, f);
   const filtreActif = f.recherche !== '' || f.statut !== 'tous';
   const exportUrl = (() => { const q = new URLSearchParams(); if (f.recherche !== '') q.set('q', f.recherche); if (f.statut !== 'tous') q.set('statut', f.statut); return q.toString() === '' ? '/stocks/couverture/export' : `/stocks/couverture/export?${q.toString()}`; })();
@@ -80,7 +83,13 @@ export default async function PageCouverture({ searchParams }: { searchParams: P
         {ventes.joursCouverts < JOURS_VENTES && <p className="caption secondaire marge-nulle" data-ventes-courtes={ventes.joursCouverts}>{COUVERTURE.ventesCourtes(ventes.joursCouverts)}</p>}
       </div>
       <Section titre={`${COUVERTURE.aCommanderTitre} (${urgentes.length})`} id="cv-a-commander">
-        {urgentes.length === 0 ? <EtatVide variante="ligne">{COUVERTURE.aCommanderVide}</EtatVide> : <Tableau lignes={urgentes} libelle={COUVERTURE.aCommanderTitre} />}
+        {urgentes.length === 0 ? <EtatVide variante="ligne">{COUVERTURE.aCommanderVide}</EtatVide>
+          : groupes.map((g) => (
+            <details key={g.fournisseur} className="carte" data-fournisseur={g.fournisseur} open={groupes.length <= 3}>
+              <summary><span className="fort">{g.fournisseur}</span> <span className="secondaire">· {g.lignes.length} produit{g.lignes.length > 1 ? 's' : ''}</span></summary>
+              <Tableau lignes={g.lignes} libelle={`${COUVERTURE.aCommanderTitre} : ${g.fournisseur}`} />
+            </details>
+          ))}
       </Section>
       <Section titre={COUVERTURE.tableauTitre} id="cv-tous" action={<a className="bouton bouton-secondaire" href={exportUrl}>{COUVERTURE.exporter}</a>}>
         <form className="filtres" method="get" action="/stocks/couverture" role="search" aria-label={COUVERTURE.tableauTitre}>

@@ -1,6 +1,6 @@
 // « Couverture » des stocks : combien de jours le stock de l'entrepôt tient au rythme des ventes des 30 derniers jours, et quoi commander.
 // Calcul pur, sans base (lib/couverture.spec.ts). Les lectures viennent de store/couverture.ts, de store/logistique.ts (stock, noms) : lecture seule.
-// Pas de fournisseur en base : aucune colonne « Fournisseur ».
+// Fournisseur : `vendor` de la fiche Shopify, gardé au relevé des variantes (fichesGardees) ; la liste « à commander » est regroupée par fournisseur.
 import { normaliserSku } from '../../core/sku.ts';
 
 export const JOURS_VENTES = 30; // fenêtre de ventes
@@ -106,3 +106,23 @@ export const COUVERTURE = {
 } as const;
 
 export const nombreFr = (n: number | null, decimales = 0): string => (n === null ? '—' : n.toLocaleString('fr-FR', { maximumFractionDigits: decimales, minimumFractionDigits: decimales }));
+
+// Fournisseur de chaque code (fiche Shopify `vendor` gardée au relevé des variantes) ; inconnu : « Fournisseur non renseigné ».
+export const SANS_FOURNISSEUR = 'Fournisseur non renseigné';
+export function fournisseursParCode(variantes: readonly VarianteEntrante[], fournisseurs: ReadonlyMap<number, string | null>): Map<string, string> {
+  const m = new Map<string, string>();
+  for (const v of variantes) {
+    const f = fournisseurs.get(v.varianteId);
+    if (typeof f === 'string' && f.trim() !== '') m.set(normaliserSku(v.sku) ?? v.sku, f.trim());
+  }
+  return m;
+}
+export const fournisseurDe = (code: string, parCode: ReadonlyMap<string, string>): string => parCode.get(normaliserSku(code) ?? code) ?? SANS_FOURNISSEUR;
+
+// Liste « à commander » regroupée par fournisseur : groupes triés par nombre de lignes, le groupe sans fournisseur en dernier.
+export function parFournisseur(lignes: readonly LigneCouverture[], parCode: ReadonlyMap<string, string>): { fournisseur: string; lignes: LigneCouverture[] }[] {
+  const g = new Map<string, LigneCouverture[]>();
+  for (const l of lignes) { const f = fournisseurDe(l.code, parCode); g.set(f, [...(g.get(f) ?? []), l]); }
+  return [...g.entries()].map(([fournisseur, ls]) => ({ fournisseur, lignes: ls }))
+    .sort((a, b) => Number(a.fournisseur === SANS_FOURNISSEUR) - Number(b.fournisseur === SANS_FOURNISSEUR) || b.lignes.length - a.lignes.length || a.fournisseur.localeCompare(b.fournisseur, 'fr'));
+}

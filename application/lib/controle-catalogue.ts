@@ -87,3 +87,26 @@ export function controlerCatalogue(variantes: readonly VarianteBoutique[], stock
 
   return { sansEan: sansEan.sort(tri), doublons: doublons.sort(tri), sansStock: sansStock.sort(tri), entrepotSeul: entrepotSeul.sort(tri), boutiqueSeule: boutiqueSeule.sort(tri) };
 }
+
+// Prix et fiches (2026-12-15) : fiches Shopify gardées au relevé des variantes (prix, description, image). Produits actifs seulement.
+export const DESCRIPTION_MIN = 50; // sous 50 caractères, la fiche est jugée abîmée
+export interface FicheLue { prix: string | null; description: number | null; image: boolean | null }
+export function controlerFiches(variantes: readonly (VarianteBoutique & { varianteId: number })[], fiches: ReadonlyMap<number, FicheLue>): { prixNul: LigneControle[]; ficheAbimee: LigneControle[] } {
+  const prixNul: LigneControle[] = [];
+  const ficheAbimee: LigneControle[] = [];
+  const produitsVus = new Set<number>();
+  for (const v of variantes) {
+    if (v.statut !== 'ACTIVE') continue;
+    const f = fiches.get(v.varianteId);
+    if (f === undefined) continue;
+    const base = { produit: v.titreProduit, variante: v.titreVariante ?? '—', sku: v.sku };
+    if (f.prix === null) prixNul.push({ ...base, probleme: 'Prix illisible' });
+    else if (Number(f.prix) === 0) prixNul.push({ ...base, probleme: 'Prix à 0 €' });
+    if (produitsVus.has(v.produitId)) continue; // une fiche par produit
+    produitsVus.add(v.produitId);
+    const manques = [f.image === false ? 'sans image' : null, f.description !== null && f.description < DESCRIPTION_MIN ? (f.description === 0 ? 'sans description' : 'description très courte') : null].filter((x) => x !== null);
+    if (manques.length > 0) ficheAbimee.push({ ...base, variante: '—', probleme: manques.join(', ').replace(/^./, (c) => c.toUpperCase()) });
+  }
+  const tri = (a: LigneControle, b: LigneControle) => a.produit.localeCompare(b.produit, 'fr') || a.sku.localeCompare(b.sku, 'fr');
+  return { prixNul: prixNul.sort(tri), ficheAbimee: ficheAbimee.sort(tri) };
+}

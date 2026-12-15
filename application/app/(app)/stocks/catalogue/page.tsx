@@ -2,10 +2,11 @@
 // (jamais Shopify ni Futurlog à l'ouverture). Lecture seule. Prix nuls et fiches abîmées : pas relevés en base, la page le dit sans rien inventer.
 import { EnTete, EtatVide, Section } from '../../../../lib/affichage.tsx';
 import { base } from '../../../../lib/base.ts';
-import { controlerCatalogue } from '../../../../lib/controle-catalogue.ts';
+import { controlerCatalogue, controlerFiches } from '../../../../lib/controle-catalogue.ts';
 import type { LigneControle } from '../../../../lib/controle-catalogue.ts';
 import { DerniereLecture } from '../../../../components/logistique-vues.tsx';
-import { stocksGardes, variantesGardees } from '../../../../../store/logistique.ts';
+import { fichesGardees, stocksGardes, variantesGardees } from '../../../../../store/logistique.ts';
+import { variantesAvecId } from '../../../../../store/couverture.ts';
 import '../logistique.css';
 import { OngletsStocks } from '../onglets.tsx';
 
@@ -63,6 +64,8 @@ export default async function PageControleCatalogue() {
     variantes.lignes.map((v) => ({ sku: v.sku, produitId: v.produitId, titreProduit: v.titreProduit, titreVariante: v.titreVariante, statut: v.statut })),
     stocks.lignes.map((s) => ({ code: s.code, codeBarre: s.codeBarre, disponible: s.disponible })),
   );
+  const [avecId, fiches] = await Promise.all([variantesAvecId(base().db).catch(() => null), fichesGardees(base().db).catch(() => null)]);
+  const f = avecId !== null && fiches !== null ? controlerFiches(avecId, fiches.fiches) : null;
   const luLe = stocks.luLe !== null && variantes.luLe !== null ? (stocks.luLe < variantes.luLe ? stocks.luLe : variantes.luLe) : null;
   const sections: { id: string; titre: string; lignes: LigneControle[] }[] = [
     { id: 'cc-sans-ean', titre: 'Sans code-barres valide', lignes: r.sansEan },
@@ -70,6 +73,7 @@ export default async function PageControleCatalogue() {
     { id: 'cc-sans-stock', titre: 'Produit actif sans stock', lignes: r.sansStock },
     { id: 'cc-entrepot-seul', titre: 'À l’entrepôt, pas dans la boutique', lignes: r.entrepotSeul },
     { id: 'cc-boutique-seule', titre: 'Dans la boutique, pas à l’entrepôt', lignes: r.boutiqueSeule },
+    ...(f === null ? [] : [{ id: 'cc-prix-nul', titre: 'Prix nul', lignes: f.prixNul }, { id: 'cc-fiche-abimee', titre: 'Fiche abîmée', lignes: f.ficheAbimee }]),
   ];
   return (
     <>
@@ -83,9 +87,11 @@ export default async function PageControleCatalogue() {
           <Tableau lignes={s.lignes} nom={s.titre} />
         </Section>
       ))}
-      <Section id="cc-prix" titre="Prix et fiches">
-        <p className="secondaire marge-nulle">Prix et fiches : pas encore relevés.</p>
-      </Section>
+      {f === null && (
+        <Section id="cc-prix" titre="Prix et fiches">
+          <p className="secondaire marge-nulle">Prix et fiches : relevés au prochain passage.</p>
+        </Section>
+      )}
     </>
   );
 }

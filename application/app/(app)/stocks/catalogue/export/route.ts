@@ -4,9 +4,10 @@ import 'server-only';
 import { base } from '../../../../../lib/base.ts';
 import { reponseCsv, versCsv } from '../../../../../lib/chiffres-csv.ts';
 import type { CelluleCsv } from '../../../../../lib/chiffres-csv.ts';
-import { controlerCatalogue } from '../../../../../lib/controle-catalogue.ts';
+import { controlerCatalogue, controlerFiches } from '../../../../../lib/controle-catalogue.ts';
 import { roleCourant } from '../../../../../lib/role.ts';
-import { stocksGardes, variantesGardees } from '../../../../../../store/logistique.ts';
+import { fichesGardees, stocksGardes, variantesGardees } from '../../../../../../store/logistique.ts';
+import { variantesAvecId } from '../../../../../../store/couverture.ts';
 
 export const dynamic = 'force-dynamic';
 
@@ -22,7 +23,10 @@ export async function GET(): Promise<Response> {
       variantes.lignes.map((v) => ({ sku: v.sku, produitId: v.produitId, titreProduit: v.titreProduit, titreVariante: v.titreVariante, statut: v.statut })),
       stocks.lignes.map((s) => ({ code: s.code, codeBarre: s.codeBarre, disponible: s.disponible })),
     );
-    const groupes: [string, typeof r.sansEan][] = [['Sans code-barres valide', r.sansEan], ['Doublons', r.doublons], ['Actif sans stock', r.sansStock], ['Entrepôt sans boutique', r.entrepotSeul], ['Boutique sans entrepôt', r.boutiqueSeule]];
+    const [avecId, fiches] = await Promise.all([variantesAvecId(base().db).catch(() => null), fichesGardees(base().db).catch(() => null)]);
+    const f = avecId !== null && fiches !== null ? controlerFiches(avecId, fiches.fiches) : null;
+    const groupes: [string, typeof r.sansEan][] = [['Sans code-barres valide', r.sansEan], ['Doublons', r.doublons], ['Actif sans stock', r.sansStock], ['Entrepôt sans boutique', r.entrepotSeul], ['Boutique sans entrepôt', r.boutiqueSeule],
+      ...(f === null ? [] : [['Prix nul', f.prixNul], ['Fiche abîmée', f.ficheAbimee]] as [string, typeof r.sansEan][])];
     const lignes = groupes.flatMap(([nom, l]) => l.map((x): CelluleCsv[] => [nom, x.produit, x.variante, x.sku, x.probleme]));
     const jour = new Date().toISOString().slice(0, 10);
     return reponseCsv(versCsv(ENTETES, lignes), `controle-catalogue-${jour}.csv`);

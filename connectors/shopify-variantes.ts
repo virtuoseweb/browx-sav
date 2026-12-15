@@ -13,7 +13,7 @@ export const PAGES_MAX_VARIANTES = 10; // 2 500 variantes ; la boutique en avait
 
 const REQUETE_VARIANTES = `query VariantesShopify($apres: String) {
   productVariants(first: ${VARIANTES_PAR_PAGE}, after: $apres) {
-    nodes { id sku title product { id title status } }
+    nodes { id sku title barcode price product { id title status vendor description(truncateAt: 200) featuredMedia { id } } }
     pageInfo { hasNextPage endCursor }
   }
 }`;
@@ -25,6 +25,12 @@ export interface VarianteShopify {
   produitId: number;
   titreProduit: string;
   statut: string | null; // ACTIVE, ARCHIVED, DRAFT
+  // 2026-12-15 (contrôle du catalogue, à commander par fournisseur) : posés seulement s'ils sont lus
+  fournisseur?: string | null; // product.vendor
+  prix?: string | null; // price (décimal)
+  codeBarre?: string | null; // barcode
+  description?: number; // longueur de product.description (200 au plus)
+  image?: boolean; // product.featuredMedia présent
 }
 
 const forme = (): ErreurShopify => new ErreurShopify(200, 'Shopify : réponse illisible (forme inattendue)', 'forme_inattendue');
@@ -45,6 +51,11 @@ export function decoderVariante(brut: unknown): VarianteShopify {
   const titre = texte(brut.title);
   return {
     varianteId, sku: texte(brut.sku), titreVariante: titre === null || titre === 'Default Title' ? null : titre, produitId, titreProduit, statut: texte(brut.product.status),
+    ...('vendor' in brut.product ? { fournisseur: texte(brut.product.vendor) } : {}),
+    ...('price' in brut ? { prix: typeof brut.price === 'string' && /^\d{1,12}(\.\d{1,6})?$/.test(brut.price) ? brut.price : null } : {}),
+    ...('barcode' in brut ? { codeBarre: texte(brut.barcode) } : {}),
+    ...('description' in brut.product ? { description: typeof brut.product.description === 'string' ? brut.product.description.trim().length : 0 } : {}),
+    ...('featuredMedia' in brut.product ? { image: estObjet(brut.product.featuredMedia) } : {}),
   };
 }
 

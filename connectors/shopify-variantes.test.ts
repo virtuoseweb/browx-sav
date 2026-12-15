@@ -24,6 +24,8 @@ function faux(pages: unknown[]): { config: ConfigShopify; corps: { query: string
 
 describe('decoderVariante', () => {
   it('sku, titre, ids et produit ; « Default Title » devient null ; sku vide devient null', () => {
+    const f = decoderVariante({ id: 'gid://shopify/ProductVariant/9', sku: 'A', title: 'Default Title', barcode: ' 3760000000001 ', price: '0.00', product: { id: 'gid://shopify/Product/8', title: 'P', status: 'ACTIVE', vendor: 'Zola', description: 'court', featuredMedia: null } });
+    assert.deepEqual([f.fournisseur, f.prix, f.codeBarre, f.description, f.image], ['Zola', '0.00', '3760000000001', 5, false]);
     assert.deepEqual(decoderVariante(v(1)), { varianteId: 1, sku: 'SKU-1', titreVariante: null, produitId: 101, titreProduit: 'Produit fictif 1', statut: 'ACTIVE' });
     assert.equal(decoderVariante(v(2, { titre: '30 ml' })).titreVariante, '30 ml');
     assert.equal(decoderVariante(v(3, { sku: '  ' })).sku, null);
@@ -56,13 +58,13 @@ describe('lireVariantes', () => {
     const sansCurseur = { data: { productVariants: { nodes: [v(1)], pageInfo: { hasNextPage: true, endCursor: null } } } };
     await assert.rejects(lireVariantes(faux([sansCurseur]).config, 'j'), (e: { code?: string }) => e.code === 'forme_inattendue');
   });
-  it('requête de lecture seule : un « query », le SKU et les titres, aucun prix, stock, code-barres ni donnée de cliente', async () => {
+  it('requête de lecture seule : un « query », le SKU et les titres, prix, code-barres et fiche du produit (2026-12-15), aucun stock ni donnée de cliente', async () => {
     const f = faux([page([v(1)], false)]);
     await lireVariantes(f.config, 'j');
     const q = f.corps[0]!.query;
     assert.match(q, /^query /);
-    assert.doesNotMatch(q, /mutation|price|inventory|barcode|customer|email|address|order/i);
+    assert.doesNotMatch(q, /mutation|inventory|customer|email|address|order/i);
     assert.match(q, /productVariants\(first: 250, after: \$apres\)/);
-    assert.match(q, /nodes \{ id sku title product \{ id title status \} \}/);
+    assert.match(q, /nodes \{ id sku title barcode price product \{ id title status vendor description\(truncateAt: 200\) featuredMedia \{ id \} \} \}/);
   });
 });

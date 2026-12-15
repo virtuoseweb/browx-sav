@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
-import { controlerCatalogue, eanValide } from './controle-catalogue.ts';
+import { describe, it, test } from 'node:test';
+import { controlerCatalogue, controlerFiches, eanValide } from './controle-catalogue.ts';
 import type { StockEntrepot, VarianteBoutique } from './controle-catalogue.ts';
 
 const v = (sku: string, titreProduit: string, titreVariante: string | null = null, statut: string | null = 'ACTIVE'): VarianteBoutique => ({ sku, produitId: 1, titreProduit, titreVariante, statut });
@@ -56,4 +56,14 @@ test('entrepôt sans boutique et inverse', () => {
   const r = controlerCatalogue([v('A', 'P1'), v('B', 'P2')], [s('A', null), s('Z', null)]);
   assert.deepEqual(r.entrepotSeul.map((l) => l.sku), ['Z']);
   assert.deepEqual(r.boutiqueSeule.map((l) => l.sku), ['B']);
+});
+
+describe('controlerFiches', () => {
+  it('prix à 0 par variante active, fiche abîmée une fois par produit, brouillons ignorés', () => {
+    const v = (varianteId: number, produitId: number, statut = 'ACTIVE') => ({ varianteId, sku: `S${varianteId}`, produitId, titreProduit: `P${produitId}`, titreVariante: null, statut });
+    const fiches = new Map([[1, { prix: '0.00', description: 10, image: true }], [2, { prix: '12.00', description: 10, image: true }], [3, { prix: '0', description: 0, image: false }], [4, { prix: '9.90', description: 300, image: true }]]);
+    const r = controlerFiches([v(1, 10), v(2, 10), v(3, 30, 'DRAFT'), v(4, 40)], fiches);
+    assert.deepEqual(r.prixNul.map((l) => [l.sku, l.probleme]), [['S1', 'Prix à 0 €']]);
+    assert.deepEqual(r.ficheAbimee.map((l) => [l.produit, l.probleme]), [['P10', 'Description très courte']]);
+  });
 });

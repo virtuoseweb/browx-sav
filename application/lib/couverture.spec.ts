@@ -1,7 +1,7 @@
 // Couverture des stocks : calcul pur (statut, couverture, quantité suggérée, tri, filtre).
 import assert from 'node:assert/strict';
-import { describe, it } from 'node:test';
-import { aCommander, calculerCouverture, filtreCouverture, lignesAffichees, statutDe, suggereDe } from './couverture.ts';
+import { describe, it, test } from 'node:test';
+import { SANS_FOURNISSEUR, aCommander, calculerCouverture, filtreCouverture, fournisseursParCode, lignesAffichees, parFournisseur, statutDe, suggereDe } from './couverture.ts';
 import type { VarianteEntrante } from './couverture.ts';
 
 const v = (sku: string, varianteId: number, titre = `Produit ${sku}`, variante: string | null = null): VarianteEntrante => ({ sku, varianteId, produitId: varianteId * 10, titreProduit: titre, titreVariante: variante, statut: 'ACTIVE' });
@@ -55,4 +55,11 @@ describe('couverture', () => {
     assert.deepEqual(lignesAffichees(l, filtreCouverture({ statut: 'ok' })).map((x) => x.code), ['CD2']);
     assert.deepEqual(lignesAffichees(l, filtreCouverture({})).map((x) => x.code), ['AB1', 'CD2']);
   });
+});
+
+test('à commander regroupé par fournisseur, sans fournisseur en dernier', () => {
+  const v = [{ sku: 'A1', varianteId: 1, produitId: 1, titreProduit: 'A', titreVariante: null, statut: 'ACTIVE' }, { sku: 'b 2', varianteId: 2, produitId: 2, titreProduit: 'B', titreVariante: null, statut: 'ACTIVE' }];
+  const parCode = fournisseursParCode(v, new Map([[1, 'ZOLA'], [2, ' ']]));
+  const l = (code: string) => ({ code, produit: code, variante: null, relie: true, disponible: 0, vendus: 3, moyenneParJour: 0.1, couvertureJours: 0, statut: 'rupture' as const, suggere: 6 });
+  assert.deepEqual(parFournisseur([l('B2'), l('A1'), l('C3')], parCode).map((g) => [g.fournisseur, g.lignes.map((x) => x.code)]), [['ZOLA', ['A1']], [SANS_FOURNISSEUR, ['B2', 'C3']]]);
 });

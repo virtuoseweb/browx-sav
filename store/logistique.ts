@@ -11,6 +11,7 @@ import type { LigneStockProduit } from '../core/stock-produit.ts';
 import { ecrireDecision } from './db.ts';
 import type { Db, DecisionEntree } from './db.ts';
 import { CLE_FICHES_CONNAISSANCE, ouvertDeValeur } from './connaissance-reglages.ts';
+import { garderLecture, lireLectureGardee } from './lectures-gardees.ts';
 import { curseurs, parametres } from './schema.ts';
 import { CLE_RELEVE_RETOURS, CLE_RELEVE_STOCKS, CLE_RELEVE_VARIANTES, retoursFuturlog, stocksFuturlog, variantesShopify } from './schema-logistique.ts';
 import type { LigneRetourGardee, LotGarde } from './schema-logistique.ts';
@@ -116,6 +117,14 @@ export function lignesVariantes(variantes: readonly VarianteShopify[], luLe: Dat
 export interface BilanVariantes { gardees: number; doublons: number; sansSku: number }
 
 // Relevé remplacé en entier dans une transaction, avec la date de lecture. Rien à garder (lecture vide, aucun SKU) : rien n'est remplacé (null), le dernier relevé reste.
+export const CLE_FICHES_CATALOGUE = 'catalogue:fiches:variantes';
+export interface FicheVariante { varianteId: number; fournisseur: string | null; prix: string | null; codeBarre: string | null; description: number | null; image: boolean | null }
+export function ficheDesVariantes(variantes: readonly VarianteShopify[]): FicheVariante[] {
+  return variantes.filter((v) => v.fournisseur !== undefined || v.prix !== undefined).map((v) => ({
+    varianteId: v.varianteId, fournisseur: v.fournisseur ?? null, prix: v.prix ?? null, codeBarre: v.codeBarre ?? null, description: v.description ?? null, image: v.image ?? null,
+  }));
+}
+
 export async function remplacerVariantes(db: Db, variantes: readonly VarianteShopify[], maintenant: Date): Promise<BilanVariantes | null> {
   const { lignes, doublons, sansSku } = lignesVariantes(variantes, maintenant);
   if (lignes.length === 0) return null;
@@ -124,6 +133,10 @@ export async function remplacerVariantes(db: Db, variantes: readonly VarianteSho
     for (let i = 0; i < lignes.length; i += LOT) await tx.insert(variantesShopify).values(lignes.slice(i, i + LOT));
     await curseur(tx, CLE_RELEVE_VARIANTES, maintenant);
   });
+  // Fiches (2026-12-15) : fournisseur, prix, code-barres, description, image, gardés à côté (aucune colonne nouvelle), lus par fichesGardees ;
+  // après la transaction : un échec ici ne défait jamais le relevé des variantes.
+  const fiches = ficheDesVariantes(variantes);
+  if (fiches.length > 0) await garderLecture(db, CLE_FICHES_CATALOGUE, fiches, maintenant);
   return { gardees: lignes.length, doublons, sansSku };
 }
 
@@ -281,4 +294,11 @@ export async function retoursGardes(db: Pick<Db, 'select'>): Promise<Releve<Reto
 export async function stocksGardes(db: Pick<Db, 'select'>): Promise<Releve<typeof stocksFuturlog.$inferSelect>> {
   const lignes = await requeteStocks(db);
   return { lignes, luLe: await derniereLecture(db, CLE_RELEVE_STOCKS) };
+}
+
+// Fiches gardées au dernier relevé des variantes (fournisseur, prix, code-barres, description, image) ; jamais lues : null.
+export async function fichesGardees(db: Pick<Db, 'select'>): Promise<{ fiches: Map<number, FicheVariante>; luLe: Date } | null> {
+  const l = await lireLectureGardee<FicheVariante[]>(db, CLE_FICHES_CATALOGUE);
+  if (l === null || !Array.isArray(l.valeur)) return null;
+  return { fiches: new Map(l.valeur.map((f) => [f.varianteId, f])), luLe: l.luLe };
 }
