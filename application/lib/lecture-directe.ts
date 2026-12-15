@@ -234,13 +234,14 @@ export interface GardeFils { db: Pick<Db, 'select' | 'insert' | 'update'>; diffe
 
 // Le jeton d'abord : refusé, toute la source est indisponible. Puis chaque fil à part : un fil supprimé dans Gmail (404) ne masque pas
 // les autres. Tous illisibles : indisponible, classé par borner sur la première erreur (une portée retirée reste un refus).
-export async function lireFils(env: Env, filIds: string[], o: Options & { garde?: GardeFils } = {}): Promise<Lecture<FilsAffiches>> {
+// `forcer` (bouton « Actualiser » d'un dossier) : chaque fil est relu dans Gmail tout de suite, la base ne sert qu'en repli si Gmail échoue.
+export async function lireFils(env: Env, filIds: string[], o: Options & { garde?: GardeFils; forcer?: boolean } = {}): Promise<Lecture<FilsAffiches>> {
   const lus = filIds.slice(0, FILS_MAX);
   const g = o.garde;
   const gardes = g === undefined ? new Map<string, FilGarde>() : await lireFilsGardes(g.db, lus).catch(() => new Map<string, FilGarde>());
   const maintenant = Date.now();
-  const aLire = lus.filter((id) => !gardes.has(id));
-  const perimes = lus.filter((id) => { const x = gardes.get(id); return x !== undefined && maintenant - x.luLe.getTime() > FRAICHEUR_FIL_MS; });
+  const aLire = o.forcer === true ? lus : lus.filter((id) => !gardes.has(id));
+  const perimes = o.forcer === true ? [] : lus.filter((id) => { const x = gardes.get(id); return x !== undefined && maintenant - x.luLe.getTime() > FRAICHEUR_FIL_MS; });
   const acces = accesGmail(env);
   if (g !== undefined && perimes.length > 0 && acces !== null) {
     const relire = async () => {

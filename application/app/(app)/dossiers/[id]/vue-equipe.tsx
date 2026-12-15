@@ -14,6 +14,7 @@ import { Suspense } from 'react';
 import type { ReactNode } from 'react';
 import 'server-only';
 import { BoutonAction, ChampReponse, CiteRepliee, Notification, OrigineFil, PanneauRepliable, TexteMessage } from '../../../../components/conversation-client.tsx';
+import { ActualiserDossier } from './bouton-actualiser.tsx';
 import { GesteRegle } from '../../../../components/geste-regle.tsx';
 import { PiecesJointes } from '../../../../components/pieces-jointes.tsx';
 import { EnregistrerDepuisMessage } from '../../../../components/enregistrer-reponse.tsx';
@@ -562,6 +563,7 @@ export function VueEquipe({ x, enquete = null, demander = null, autres = null, s
           <TitreLu perimetre={etiquetteSujet(sujet)} sujet={libelleSujet} lecture={x.lecture} shopify={x.shopify} boite={x.boite} demandeur={x.d.client} maintenant={maintenant} identiteId={x.identiteId ?? null} recuLe={x.recuLe} recuSource={x.recuSource} />
         </Suspense>
         <div className="dm-entete-gestes">
+          <ActualiserDossier dossierId={x.d.id} />
           <Marqueur famille={FAMILLE_GROUPE[groupe]}>
             <span data-groupe-demande={groupe}>{etatEnMots(groupe, priseParVous)}</span>
           </Marqueur>

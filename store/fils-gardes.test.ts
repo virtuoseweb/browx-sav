@@ -9,6 +9,7 @@ import { ouvrir } from './db.ts';
 import { compterAbandonsRecents, lireReprisesOuvertes, prochaineCollecte } from './reprises-api.ts';
 import { ErreurGmail } from '../connectors/gmail.ts';
 import type { Base } from './db.ts';
+import { lireFils, viderJetons } from '../application/lib/lecture-directe.ts';
 
 const fil = (id: string, date: number, texte = 'Bonjour, où est mon colis ?'): FilGmail => ({
   id, historyId: '1',
@@ -72,6 +73,32 @@ describe('fils gardés sur base réelle', { skip: URL_BASE ? false : 'SAV_TEST_D
     const lu = await lireFilsGardes(base.db, ['f1', 'absent']);
     assert.equal(lu.get('f1')?.fil.messages[0]?.texte, 'nouveau');
     assert.equal(lu.has('absent'), false);
+  });
+
+  it('dossier : la base sert sans appeler Gmail ; « Actualiser » (forcer) relit Gmail et garde la nouvelle version', async () => {
+    await garderFils(base.db, [fil('g1', 1000, 'version gardée')], new Date());
+    const env = { GOOGLE_REFRESH_TOKEN: 'rt', GOOGLE_CLIENT_ID: 'id', GOOGLE_CLIENT_SECRET: 's' };
+    const reel = globalThis.fetch;
+    let lectures = 0;
+    globalThis.fetch = (async (url: string | URL | Request) => {
+      if (/token$/.test(String(url))) return new Response(JSON.stringify({ access_token: 'at', expires_in: 3600 }), { status: 200, headers: { 'content-type': 'application/json' } });
+      lectures++;
+      return new Response(JSON.stringify({ id: 'g1', historyId: '2', messages: [{ id: 'mg1', labelIds: ['INBOX'], internalDate: '2000',
+        payload: { mimeType: 'text/plain', headers: [{ name: 'From', value: 'Cliente <c@exemple.test>' }, { name: 'Subject', value: 'Colis' }], body: { data: Buffer.from('version relue').toString('base64url') } } }] }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }) as typeof fetch;
+    try {
+      viderJetons();
+      const garde = { db: base.db, differer: () => {} };
+      const r1 = await lireFils(env, ['g1'], { garde });
+      assert.ok(r1.etat === 'ok');
+      assert.equal(r1.valeur.fils[0]!.messages[0]!.texte, 'version gardée');
+      assert.equal(lectures, 0);
+      const r2 = await lireFils(env, ['g1'], { garde, forcer: true });
+      assert.ok(r2.etat === 'ok');
+      assert.equal(r2.valeur.fils[0]!.messages[0]!.texte, 'version relue');
+      assert.equal(lectures, 1);
+      assert.equal((await lireFilsGardes(base.db, ['g1'])).get('g1')?.fil.messages[0]?.texte, 'version relue');
+    } finally { globalThis.fetch = reel; await base.sql`delete from fils_gardes where fil_id = 'g1'`; }
   });
 
   it('purge par date du dernier message : compte d’abord, ne retire que les plus anciens', async () => {
