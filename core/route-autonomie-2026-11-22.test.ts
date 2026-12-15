@@ -88,6 +88,17 @@ describe('2026-11-22, point 1 : A = B, un seul manque déclaré, la route contin
     const s = decider(ERREUR, { intention: 'erreur_preparation', commande: LIVREE, a: { ...n, ...manque('produit_concerne') }, b: n });
     assert.equal(code(s), 'flux_3/T4/erreur_preparation_justificatifs');
   });
+  it('REMBOURSEMENT-ERREUR-1215 : erreur_preparation avec remboursement demandé : T4 en ombre (route du jour l\'exception)', () => {
+    const texte = "Bonjour, j'ai reçu le mauvais produit dans ma commande #15432, je souhaite être remboursée.";
+    const s = decider(texte, { intention: 'erreur_preparation', commande: LIVREE, a: { ...n, ...manque('produit_concerne') }, b: n });
+    assert.equal(code(s), 'flux_3/T4/erreur_preparation_justificatifs');
+    assert.equal(s.routeAujourdhui, 'exception');
+    assert.deepEqual(s.diagnostic.concordance, ['precision_divergente', 'remboursement_erreur_preparation']);
+    const sans = decider(texte, { intention: 'erreur_preparation', commande: LIVREE, a: n, b: n });
+    assert.equal(code(sans), 'flux_3/T4/erreur_preparation_justificatifs', 'témoin : sans précision, T4 comme avant');
+    const autre = decider(texte, { intention: 'produit_defectueux', commande: LIVREE, a: { ...n, ...manque('produit_concerne') }, b: n });
+    assert.equal(autre.motif, 'precision_divergente', 'les autres intentions gardent la règle d\'avant');
+  });
   it('livre_non_recu sans n° : T6 (les gardes de faits du flux 4 décident)', () => {
     const s = decider("Bonjour, le suivi indique livré mais je n'ai rien reçu.", { intention: 'livre_non_recu', commande: null, a: manque('numero_commande') });
     assert.equal(code(s), 'modele_brow_x/T6/e_mail_a_numero_absent');

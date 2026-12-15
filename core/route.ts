@@ -1531,8 +1531,16 @@ function routerSansInterrupteur(e: Entree): Sortie {
     // d'argent (lexique du remboursement) aussi : sa garde (remboursement_demande) n'est que sur le chemin de T9, et « remboursée des frais » lu
     // A = B retractation mènerait à T3 (défaut connu hors T9, tasks/todo.md, suites du lot 2).
     const unSeulDeclare = (A.precisionRequise === null) !== (B.precisionRequise === null);
-    const precisionLevee = unSeulDeclare && iA === iB && iA !== 'sans_demande' && !L.remboursement && sousTypeLu(A.sousType) === sousTypeLu(B.sousType);
+    // REMBOURSEMENT-ERREUR-1215 (Simon, 2026-12-15 : « oui répondre par le modèle actuel et dans un écran faire remonter les demandes ») : A = B
+    // erreur_preparation, un seul déclare une précision, une demande d'argent lue : le flux 3 suit son modèle (T4, justificatifs), en ombre seule
+    // (cheminEnOmbre, route du jour l'exception) ; la demande de remboursement remonte en fiche « À confirmer » (core/preparation.ts ficheDeDecision).
+    const remboursementErreur = L.remboursement && iA === 'erreur_preparation';
+    const precisionLevee = unSeulDeclare && iA === iB && iA !== 'sans_demande' && (!L.remboursement || remboursementErreur) && sousTypeLu(A.sousType) === sousTypeLu(B.sousType);
     if (precisionLevee) concordance.push('precision_divergente');
+    if (precisionLevee && remboursementErreur) {
+      concordance.push('remboursement_erreur_preparation');
+      cheminEnOmbre = true;
+    }
     if (unSeulDeclare && !precisionLevee) {
       if (!joignable) return exception('precision_divergente', '§4 point 7');
       manqueT9 = unSeulManque!.manque;
