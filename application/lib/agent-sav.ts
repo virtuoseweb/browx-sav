@@ -30,6 +30,7 @@ import {
 } from '../../store/agent.ts';
 import type { CodeOutil, IssueAgent, ModeleAgent, PorteeAgent } from '../../store/agent.ts';
 import { enregistrerAppel } from '../../store/appels-ia.ts';
+import { identiteDuDossier } from '../../store/identite.ts';
 import { decisions, dossiers, dossiersFils, etatsFuturlog, fils as filsGmail, OUTILS_AGENT_BASE, tickets } from '../../store/schema.ts';
 import { SEGMENTS } from '../../connectors/shopify.ts';
 import { estSurPourEquipe, texteSurPourEquipe } from './mots-equipe.ts';
@@ -181,7 +182,11 @@ export interface ContexteDemande {
 export async function outilsDemande(c: ContexteDemande): Promise<{ outils: Outil[]; commande: string | null } | null> {
   const [d] = await c.db.select({ id: dossiers.id, commande: dossiers.commande }).from(dossiers).where(eq(dossiers.id, c.dossierId));
   if (d === undefined) return null;
-  const commande = d.commande;
+  // Sans n° cité dans le message, la commande retrouvée par la tournée (adresse, ou nom à confirmer), comme sur la page de la demande :
+  // l'agent ne dit plus « aucune commande » quand la page en montre une (constat de Simon, 2026-12-15).
+  const identite = d.commande === null ? await identiteDuDossier(c.db, c.dossierId).catch(() => null) : null;
+  const commande = d.commande ?? identite?.commandes[0] ?? null;
+  const retrouvee = d.commande === null && commande !== null ? identite!.retrouvePar : null;
   const o = (ms: number) => ({ delaiMs: Math.min(ms, c.delaiLectureMs ?? ms) });
   const outils: Outil[] = [
     {
@@ -272,10 +277,11 @@ export async function outilsDemande(c: ContexteDemande): Promise<{ outils: Outil
         return {
           source: 'shopify', luLe: c.maintenant,
           donnees: {
-            numero: x.numero, creee_le: x.creeeLe, annulee: x.annuleeLe !== null, expedition: x.statutExpedition, rembourse: x.remboursement,
+            numero: x.numero, retrouvee_par: retrouvee, creee_le: x.creeeLe, annulee: x.annuleeLe !== null, expedition: x.statutExpedition, rembourse: x.remboursement,
             article_rembourse: x.articleRembourse, retours: x.statutsRetours, nombre_articles: x.lignes?.length ?? null,
           },
           lignes: [
+            ...(retrouvee === null ? [] : [retrouvee === 'nom' ? 'Commande retrouvée par le nom de la cliente, à confirmer' : 'Commande retrouvée par l’adresse de la cliente']),
             `Commande ${x.numero} passée le ${jourCourt(new Date(x.creeeLe))}${x.annuleeLe !== null ? ', annulée' : ''}`,
             `Expédition : ${expedition}`,
             `Remboursement : ${x.remboursement ? 'oui' : 'non'}`,
