@@ -93,6 +93,13 @@ export async function demarrerPassage(db: Db, mode: ModePassage = 'ombre', plani
   });
 }
 
+// Étape en cours d'un passage (0086), pour l'écran de progression ; une panne n'arrête jamais le passage.
+export const ETAPES_PASSAGE = ['colis', 'emails', 'lecture', 'envois'] as const;
+export type EtapePassage = (typeof ETAPES_PASSAGE)[number];
+export async function noterEtape(db: Pick<Db, 'update'>, passageId: number, etape: EtapePassage): Promise<void> {
+  await db.update(passages).set({ etape }).where(eq(passages.id, passageId)).catch(() => {});
+}
+
 // Passages planifiés réussis depuis `depuis` : un second passage planifié du même créneau ne repasse pas (jobs/passage.ts, creneauDejaPasse),
 // sinon plafond, reports et envois d'un créneau seraient consommés deux fois.
 export function requetePassagesPlanifies(db: Pick<Db, 'select'>, depuis: Date) {

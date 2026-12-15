@@ -6,6 +6,8 @@
 // Composant serveur. Chaque bloc a son Suspense : la page s'affiche sans attendre Gmail ni Shopify. Aucune valeur supposée : une lecture en échec
 // se dit (SourceIndisponible, rôle passé explicitement), une donnée absente ne produit pas de bloc. Mots : lib/vocabulaire-equipe.ts (AUJOURDHUI) ;
 // phrases composées et calculs purs : lib/aujourdhui.ts. Le rôle `admin` voit le même écran ; ses détails techniques sont ajoutés par la page.
+import { BoutonAction } from './conversation-client.tsx';
+import { toutActualiser } from '../app/(app)/actualisation/commandes-actualisation.ts';
 import Link from 'next/link';
 import { Suspense, cache } from 'react';
 import { and, desc, eq, gte, inArray, isNull, not, sql } from 'drizzle-orm';
@@ -50,7 +52,7 @@ import type { DecisionLueDuFil } from '../lib/demandes-base.ts';
 import { filDejaLu, sujetAffiche, titreDate } from '../lib/demandes.ts';
 import { agentBoutiqueOuvert } from './agent-boutique.ts';
 import { AGENT_BOUTIQUE, AUJOURDHUI, BOUTONS, NAVIGATION, PHRASES, REMBOURSEMENT, SUJET_AUTRE } from '../lib/vocabulaire-equipe.ts';
-import { raisonExacte, sujetAffine } from '../lib/vocabulaire-categories.ts';
+import { raisonExacte, sujetAffine, CLIENTE_A_REECRIT } from '../lib/vocabulaire-categories.ts';
 import { lireSousCategoriesDeDossiers } from '../../store/sous-categories-lues.ts';
 import type { SousCategorieLue } from '../../store/sous-categories-lues.ts';
 import { after } from 'next/server';
@@ -152,7 +154,8 @@ async function lignesDe(demandes: Demande[]): Promise<LigneDemande[]> {
     const dossierLues = lues2.get(d.dossier) ?? [];
     const decisionMontree = dossierLues.find((x) => x.id === l.id);
     const dejaLu = decisionMontree !== undefined && filDejaLu({ id: l.id, le: decisionMontree.le, filId: l.fil }, dossierLues.map((x) => ({ id: x.id, le: x.le, filId: x.fil, motif: x.motif ?? '' })));
-    const raison = raisonExacte(l.motif, { a: l.a, b: l.b, langue: l.langue ?? retenue.langue, filDejaLu: dejaLu });
+    // « À vous » : une réponse tapée dans Gmail (`fil_humain`) qui revient ici veut dire que la cliente a réécrit après (Simon, 2026-12-15).
+    const raison = l.motif === 'fil_humain' ? CLIENTE_A_REECRIT : raisonExacte(l.motif, { a: l.a, b: l.b, langue: l.langue ?? retenue.langue, filDejaLu: dejaLu });
     return [{
       depuis: d.depuis, recuLe: d.recuLe, recuSource: d.recuSource, decision: l.id, source, dossier: d.dossier, fil: l.fil, nombre: d.nombre,
       sujet: sujetAffine(cle === null ? SUJET_AUTRE : sujetAffiche(cle), sousLues.get(d.dossier), true),
@@ -482,6 +485,10 @@ export function Aujourdhui({ role, prenom, maintenant, recents = false }: { role
       <header className="aj-entete">
         <h1 className="display-md">{salutation(prenom)}</h1>
         <p className="aj-date"><time dateTime={maintenant.toISOString()}>{dateDuJour(maintenant)}</time></p>
+        {/* Passage forcé (PASSAGE-FORCE-1215) : relit Gmail, Futurlog et Shopify maintenant, avec l'écran de progression. */}
+        <form action={toutActualiser} className="aj-actualiser">
+          <BoutonAction className="bouton bouton-secondaire">Tout actualiser maintenant</BoutonAction>
+        </form>
       </header>
       <Suspense fallback={<Squelette lignes={2} hauteur={20} libelle="État du service" />}>
         <PhraseDuJour />
