@@ -2,17 +2,20 @@
 
 Cas T182, lot MODELES-MANQUANTS-1202 (2026-12-02). Provenance : décision 30 de Simon du 2026-12-02 (`docs/decisions-delegation.md`) : le service constate que le numéro n'est pas le nôtre et répond « erreur d'enseigne », comme l'équipe (fil 4). Texte tranché par délégation (H9), modifiable par l'équipe dans l'application. Aucun texte libre généré par l'IA.
 
+Texte aligné le 2026-12-15 (lot `REPONSES-BROWX-1215`) sur les « Réponses validées par Brow.X, 2026-12-15 », fil 4 du document ; signature de la maison gardée.
+
 Objet : `Re: <objet d'origine>` (réponse dans le fil Gmail)
 
 ```
 Bonjour {prenom},
 
-Merci pour votre message.
+Nous avons bien lu votre message. Après vérification, le numéro que vous nous indiquez ne correspond à aucune commande passée sur browxprofessionnel.com : il s’agit d’une autre enseigne.
 
-Après vérification, le numéro que vous nous indiquez ne correspond à aucune commande passée sur notre boutique Brow.X Professionnel. Il s’agit peut-être d’une commande passée auprès d’une autre enseigne : nous vous invitons à vérifier l’expéditeur de votre e-mail de confirmation.
+Nous vous invitons à vérifier l’e-mail de confirmation de votre achat et à contacter le service client du site concerné, qui pourra interroger son transporteur.
 
 Si votre commande a bien été passée chez nous, il vous suffit de répondre à ce message avec son numéro.
 
+Belle journée,
 L’équipe Brow.X Professionnel ✨
 ```
 

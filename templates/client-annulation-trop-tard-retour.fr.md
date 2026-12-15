@@ -2,19 +2,18 @@
 
 Cas T180, lot MODELES-MANQUANTS-1202 (2026-12-02). Provenance : décision 28 de Simon du 2026-12-02 (`docs/decisions-delegation.md`), sur la pratique de l'équipe relevée dans les fils (34) ; phrases reprises de T13 (Cindy, 2026-11-10) et de T42 (remboursement au retour). Texte tranché par délégation (H9), modifiable par l'équipe dans l'application. Aucun texte libre généré par l'IA.
 
+Texte aligné le 2026-12-15 (lot `REPONSES-BROWX-1215`) sur les « Réponses validées par Brow.X, 2026-12-15 », fil 34 du document ; signature de la maison gardée. Le délai de remboursement du document (« sous 5 à 10 jours ouvrés ») n’est pas écrit : le remboursement reste validé par une personne (H13), le délai promis pourrait devenir faux (suivi `REPONSES-34-DELAI-REMBOURSEMENT`).
+
 Objet : `Re: <objet d'origine>` (réponse dans le fil Gmail)
 
 ```
 Bonjour {prenom},
 
-Merci pour votre message ! 💗
+Nous avons bien pris en compte votre demande d’annulation pour la commande n° {numero_commande}. Votre commande étant déjà à un stade avancé de préparation ou d'expédition, nous ne sommes malheureusement plus en mesure de l'annuler directement : nous avons demandé son retour vers notre entrepôt.
 
-Votre commande n° {numero_commande} étant déjà à un stade avancé de préparation ou d'expédition, nous ne sommes malheureusement plus en mesure de l'annuler directement.
+Dès réception et contrôle du colis, nous procédons au remboursement sur votre moyen de paiement d’origine. Nous vous confirmerons le retour puis le remboursement par e-mail.
 
-Nous avons demandé son retour à notre entrepôt. Dès réception du colis retourné, nous procéderons au remboursement de votre commande sur votre moyen de paiement d’origine.
-
-Merci pour votre compréhension et votre confiance.
-
+Belle journée,
 L’équipe Brow.X Professionnel ✨
 ```
 

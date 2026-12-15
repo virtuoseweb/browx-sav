@@ -2,6 +2,8 @@
 
 Cas T13, réponse type n° 4 de Brow.X. Provenance : Brow.X, 2026-11-10 : texte de Brow.X (Cindy), reçu le 2026-11-10 (`docs/propositions-brow-x.md`, section D, point 1). Aucun texte libre généré. Les réponses sont les modèles de Brow.X, pas du texte IA.
 
+Texte aligné le 2026-12-15 (lot `REPONSES-BROWX-1215`) sur les « Réponses validées par Brow.X, 2026-12-15 », fil 13 du document ; signature de la maison gardée.
+
 Objet : `Re: <objet d'origine>` (réponse dans le fil Gmail)
 
 ```
@@ -10,6 +12,8 @@ Bonjour {prenom},
 Merci pour votre message ! 💗
 
 Votre commande n° {numero_commande} étant déjà à un stade avancé de préparation ou d'expédition, nous ne sommes malheureusement plus en mesure de l'annuler ou de la modifier.
+
+Pour recevoir vos produits plus vite, vous pouvez aussi passer une nouvelle commande sur le site.
 
 Merci pour votre compréhension et votre confiance.
 

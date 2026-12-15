@@ -2,17 +2,18 @@
 
 Catalogue H10 (h9-h10-arbitrage-2026-11-17), décision H9 de Simon (2026-11-17) : texte tranché par délégation, actif en ombre, modifiable par l'équipe dans l'application. Sujet du registre : E-mail 12 · Produit qui ne fonctionne pas : demande de vidéo (DEMANDE_VIDEO_DEFAUT).
 
+Texte aligné le 2026-12-15 (lot `REPONSES-BROWX-1215`) sur les « Réponses validées par Brow.X, 2026-12-15 », fil 18 du document ; signature de la maison gardée.
+
 Objet : `Re: <objet d'origine>` (réponse dans le fil Gmail)
 
 ```
 Bonjour {prenom},
 
-Nous avons bien pris en compte votre retour.
+Toutes nos excuses pour ce désagrément. Pour vérifier s’il s’agit d’un défaut du produit, pourriez-vous nous envoyer une courte vidéo montrant le problème, ainsi que votre numéro de commande ?
 
-Afin de pouvoir examiner votre réclamation, pourriez-vous s’il vous plaît nous envoyer une courte vidéo montrant le dysfonctionnement du produit concerné ?
+Si le défaut est confirmé, votre produit est couvert par la garantie légale de conformité : nous procéderons à son remplacement.
 
-Nous vous remercions par avance pour votre aide et votre confiance, et restons à votre disposition.
-
+Belle journée,
 L’équipe Brow.X Professionnel ✨
 ```
 

@@ -2,15 +2,28 @@
 
 Catalogue H10 (h9-h10-arbitrage-2026-11-17), décision H9 de Simon (2026-11-17) : texte tranché par délégation, actif en ombre, modifiable par l'équipe dans l'application. Sujet du registre : E-mail 14 · Livraison par pays : zones, frais et délais.
 
+Texte aligné le 2026-12-15 (lot `REPONSES-BROWX-1215`) sur les « Réponses validées par Brow.X, 2026-12-15 », fil 6 du document ; signature de la maison gardée.
+
 Objet : `Re: <objet d'origine>` (réponse dans le fil Gmail)
 
 ```
 Bonjour {prenom},
 
-Oui, nous livrons {A_RENSEIGNER:zone_livree}.
+Oui, nous livrons {A_RENSEIGNER:zone_livree}. Voici nos tarifs de livraison :
+- France : 7,99 € à domicile avec signature, 9,95 € en express 24 à 48 h (hors week-end), 5,99 € en point relais Mondial Relay ; livraison offerte dès 130 € d’achat, à domicile comme en point relais.
+- Belgique, Luxembourg, Allemagne, Pays-Bas et Portugal : 7,99 € à domicile (offerte dès 130 €), 11,90 € en express, 5,99 € en point relais.
+- Espagne : 9,95 € à domicile (offerte dès 130 €), 14,90 € en express, 5,99 € en point relais. Canaries et Baléares : 14,90 € (offerte dès 130 €), 17,90 € en express.
+- Autres pays de l’Union européenne : 7,99 € à domicile (offerte dès 130 €), 11,90 € en express.
+- Suisse : 14,99 CHF à domicile (offerte dès 190 CHF), 37 € en express.
+- Royaume-Uni : 15,90 £ à domicile, 19,90 £ en express.
+- DOM-TOM : 25 € à domicile (Colissimo), 35 € en express.
+- États-Unis : 34,90 € à domicile, 47,90 € en express.
+- Émirats arabes unis et Arabie saoudite : 39,90 € à domicile.
+- Autres pays : 29,90 € à domicile, 47,90 € en express.
 
-Nous restons à votre disposition si vous avez la moindre question.
+Un numéro de suivi vous est transmis à l’expédition. Hors Union européenne, les frais de douane sont à la charge du destinataire.
 
+Belle journée,
 L’équipe Brow.X Professionnel ✨
 ```
 

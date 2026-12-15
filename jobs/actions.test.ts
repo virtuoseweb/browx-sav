@@ -465,7 +465,7 @@ describe('flux manquants (2026-11-23) : marqueur « à personnaliser » jamais e
     await w.ecriture.executerDus();
     assert.deepEqual(w.envois.map((e) => [e.filId, e.codeMessage, e.statut]), [['ft', 'T94', 'envoye']]);
     assert.equal(w.envoyes.length, 1);
-    assert.ok(w.envoyes[0]!.texte.includes('déjà nos tarifs professionnels') && !w.envoyes[0]!.texte.includes('['));
+    assert.ok(w.envoyes[0]!.texte.includes('tarifs grossistes') && !w.envoyes[0]!.texte.includes('['));
   });
   it('marqueur remis dans le texte actif entre la planification et l\'envoi : annulée rendu:a_personnaliser, rien ne part', async () => {
     const w = monde({ params: OUVERTS });
@@ -474,7 +474,7 @@ describe('flux manquants (2026-11-23) : marqueur « à personnaliser » jamais e
     const l = w.envois.find((e) => e.filId === 'fx')!;
     assert.equal(l.statut, 'planifie');
     const md = readFileSync(new URL('../templates/client-professionnel-prix-du-site.fr.md', import.meta.url), 'utf8')
-      .replace('Vous pouvez passer commande', '[à personnaliser : lien de la page professionnelle] Vous pouvez passer commande');
+      .replace('Ajoutez des produits', '[à personnaliser : lien de la page professionnelle] Ajoutez des produits');
     w.ecriture = creerEcriture({ depot: w.depot, outils: w.outils, boite: BOITE, plafond: PLAFOND_ENVOIS_DEFAUT, passageMode: 'envoi', journal: () => {}, modeles: async () => md });
     await w.ecriture.executerDus();
     assert.deepEqual([l.statut, l.detail, w.envoyes.length], ['annule', 'rendu:a_personnaliser', 0]);

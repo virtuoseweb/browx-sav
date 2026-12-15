@@ -29,6 +29,9 @@ const PRATIQUES_1126 = { type: 'equipe', url: null, titre: 'Pratiques de l’éq
 // Décisions 36 et 37 de Simon (2026-12-02, revue des 35 fils du rejeu ref29) : liens et réponses de l'équipe relevés par Simon ce jour-là, aucune lecture réseau.
 const SIMON_1202 = { type: 'equipe', url: null, titre: 'Décision de Simon du 2026-12-02 (revue des fils du rejeu ref29)', lu_le: '2026-12-02' } as const;
 const lienSimon = (url: string, titre: string) => ({ type: 'equipe', url, titre, lu_le: '2026-12-02' }) as const;
+// Lot REPONSES-BROWX-1215 : réponses types validées par Brow.X le 2026-12-15 (document « Réponses SAV proposées », rejeu ref29, hors dépôt). Les montants
+// et délais de ce document vont dans les modèles (templates/), jamais ici.
+const BROWX_1215 = { type: 'equipe', url: null, titre: 'Réponses validées par Brow.X, 2026-12-15', lu_le: '2026-12-15' } as const;
 
 // Zones de livraison : la liste entière dépasse ce qu'une réponse de la base porte (PHRASE_MAX 250 par phrase et 4 phrases au plus, core/connaissance-reponse.ts).
 // Elle est découpée en groupes alphabétiques, chacun une phrase qui tient seule et nomme son premier et son dernier pays (la base en cite une seule pour
@@ -61,8 +64,8 @@ export const FICHES_GENERALES: readonly FicheGenerale[] = [
   {
     sujet: 'Facture',
     question: 'Où trouver la facture d’une commande ?',
-    reponse: 'Toutes les factures sont disponibles dans l’espace client du site Brow.X Professionnel, dans le détail de chaque commande.',
-    sources: [PRATIQUES],
+    reponse: 'Toutes les factures sont disponibles dans l’espace client du site Brow.X Professionnel, dans le détail de chaque commande. La facture d’une commande est aussi envoyée par e-mail au moment de l’expédition du colis.',
+    sources: [PRATIQUES, BROWX_1215],
   },
   {
     sujet: 'Facture',
@@ -125,8 +128,8 @@ export const FICHES_GENERALES: readonly FicheGenerale[] = [
   {
     sujet: 'Utilisation des produits, assistance',
     question: 'Pouvez-vous m’expliquer comment utiliser un produit ou me conseiller par téléphone ?',
-    reponse: 'Brow.X ne propose pas d’assistance au cas par cas ni de conseil par téléphone : ces produits s’adressent à des professionnelles formées, comme l’indique le site. La rubrique « Utilisation » de chaque fiche produit détaille les étapes du protocole.',
-    sources: [PRATIQUES],
+    reponse: 'Brow.X n’a pas de service téléphonique : toutes les demandes sont traitées par e-mail ou via le formulaire Contact du site. Ces produits s’adressent à des professionnelles formées, comme l’indique le site. La rubrique « Utilisation » de chaque fiche produit et le blog Brow.X Lovers détaillent les étapes du protocole.',
+    sources: [PRATIQUES, BROWX_1215],
   },
   {
     sujet: 'Utilisation des produits, vidéo du protocole',
@@ -175,8 +178,8 @@ export const FICHES_GENERALES: readonly FicheGenerale[] = [
   {
     sujet: 'Professionnel, tarifs',
     question: 'Avez-vous des tarifs professionnels pour les esthéticiennes ?',
-    reponse: 'Les prix affichés sur le site sont déjà des tarifs professionnels, et la commande se fait directement sur le site.',
-    sources: [PRATIQUES],
+    reponse: 'Les prix affichés sur le site sont déjà des tarifs professionnels, et la commande se fait directement sur le site. Pour la redistribution des gammes Brow.X Pro et PURE K, des tarifs grossistes existent à partir d’un minimum de commande, avec un numéro de SIREN actif et un numéro de TVA.',
+    sources: [PRATIQUES, BROWX_1215],
   },
   {
     sujet: 'Professionnel, commande importante',
@@ -187,8 +190,8 @@ export const FICHES_GENERALES: readonly FicheGenerale[] = [
   {
     sujet: 'Professionnel, revente',
     question: 'Peut-on revendre vos produits ou faire du dropshipping ?',
-    reponse: 'La revente est possible pour les seules marques Brow.X et Pure K ; Brow.X ne pratique pas le dropshipping.',
-    sources: [PRATIQUES],
+    reponse: 'La revente est possible pour les seules marques Brow.X et Pure K ; Brow.X ne pratique pas le dropshipping. La collection « À la revente » du site réunit les produits destinés à la revente en salon.',
+    sources: [PRATIQUES, BROWX_1215],
   },
   {
     sujet: 'Partenariat, ambassadrice',
@@ -571,8 +574,8 @@ export const FICHES_GENERALES: readonly FicheGenerale[] = [
   {
     sujet: 'Composition des produits',
     question: 'Où trouver la composition complète d’un produit ?',
-    reponse: 'La composition complète de chaque produit se lit sur sa fiche produit, sur le site. Si le produit n’est pas nommé dans le message, il faut demander lequel.',
-    sources: [SIMON_1202],
+    reponse: 'La composition complète de chaque produit se lit sur sa fiche produit, sur le site. Si le produit ou le kit n’est pas nommé dans le message, il faut demander lequel.',
+    sources: [SIMON_1202, BROWX_1215],
   },
   {
     sujet: 'Livraison et paiement, informations visibles sur le site',
@@ -589,7 +592,19 @@ export const FICHES_GENERALES: readonly FicheGenerale[] = [
   {
     sujet: 'Distribution, gammes ouvertes',
     question: 'Pour quelles gammes la distribution est-elle ouverte ?',
-    reponse: 'La distribution est actuellement ouverte uniquement pour les gammes Brow.X et Pure K.',
-    sources: [{ type: 'equipe', url: null, titre: 'Réponse de l’équipe Brow.X relevée par Simon le 2026-12-02', lu_le: '2026-12-02' }],
+    reponse: 'Pour étudier une demande de distribution, l’équipe demande le compte Instagram et l’adresse du site internet. La distribution est ouverte dans tous les pays, pour tous les produits de la marque Brow.X Professionnel et pour l’ensemble de la gamme PURE K.',
+    sources: [BROWX_1215, { type: 'equipe', url: null, titre: 'Réponse de l’équipe Brow.X relevée par Simon le 2026-12-02', lu_le: '2026-12-02' }],
+  },
+  {
+    sujet: 'Produits pH, neutralisation',
+    question: 'Un produit pH est-il nécessaire après un lash lift ou un brow lift ?',
+    reponse: 'Oui, un produit pH est conseillé pour bien neutraliser les cils après l’application des produits chimiques. L’équipe recommande le PURE K RESET pH Balance de Brow.X Pro, indispensable pour le lash lift coréen et le brow lift.',
+    sources: [BROWX_1215],
+  },
+  {
+    sujet: 'Comparaison de deux marques',
+    question: 'Quelle différence entre les produits de deux marques, et combien de temps se conservent-ils après ouverture ?',
+    reponse: 'Pour comparer les produits de deux marques, la fiche produit et la composition de chaque produit, sur le site, montrent ce qui les distingue. La durée de conservation de chaque produit figure aussi sur sa fiche.',
+    sources: [BROWX_1215],
   },
 ];

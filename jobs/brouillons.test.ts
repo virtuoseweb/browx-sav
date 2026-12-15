@@ -100,7 +100,7 @@ describe('mode brouillon : un brouillon par décision qui porte un modèle', () 
       expeditions: [expedition('SUIVI1')],
     }));
     assert.equal(f.lignes[0]!.statut, 'cree');
-    assert.match(f.demandes[0]!.texte, /^Bonjour,\n\nMerci pour votre message\.\n\nNous sommes actuellement en contact/);
+    assert.match(f.demandes[0]!.texte, /^Bonjour,\n\nMerci pour votre message\.\n\nVotre colis semble bloqué en cours d’acheminement/);
     assert.deepEqual(f.tickets, [{ passageId: 1, decisionId: 10, codeAction: 'F1', commande: '#15400', modele: 'futurlog-ticket-reclamation.md', pieces: 0, modeleEmpreinte: empreinteModele(lireMd('futurlog-ticket-reclamation.md')) }]);
   });
 

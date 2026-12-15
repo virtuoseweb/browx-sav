@@ -209,7 +209,7 @@ export const DEMANDES_BLOQUEES: Readonly<Record<string, number>> = {
   noms_reconnus_zone_livree: 1, zone_livree: 1, lien_formation: 1, fichier_certificat: 1, lien_organisme_formation: 1, lien_video_protocole: 1,
   fichier_notification: 1, marque_conforme: 1, nom_notification: 1, tarifs_hors_france: 0, gammes_distribution_ouvertes: 1, nom_des_iles: 1,
   noms_reconnus_iles: 1, noms_reconnus_zone_principale: 1, zone_principale: 1, tarif_livraison_zone: 1, tarif_livraison_iles: 1, effet_courbure: 1, gamme_pads_naturel: 1,
-  lien_pads_naturel: 1, produit_pads_naturel: 1, gamme_pads_tailles: 1, tailles_suivantes: 1, marque_non_distribuee: 1,
+  lien_pads_naturel: 1, produit_pads_naturel: 1, gamme_pads_tailles: 1, marque_non_distribuee: 1,
 };
 
 // Réponses retirées (registre, décision V-T85) : leur texte n'est pas vrai pour toute valeur que l'équipe pourrait saisir. Aucune saisie de valeur

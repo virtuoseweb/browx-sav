@@ -2,18 +2,24 @@
 
 Cas T181, lot MODELES-MANQUANTS-1202 (2026-12-02). Provenance : décision 29 de Simon du 2026-12-02 (`docs/decisions-delegation.md`), sur la pratique de l'équipe relevée dans les fils (19, 26) ; tarifs de la page publique des retours de Brow.X. Texte tranché par délégation (H9), modifiable par l'équipe dans l'application. Aucun texte libre généré par l'IA.
 
+Texte aligné le 2026-12-15 (lot `REPONSES-BROWX-1215`) sur les « Réponses validées par Brow.X, 2026-12-15 », fils 19, 26 et 32 du document ; signature de la maison gardée.
+
 Objet : `Re: <objet d'origine>` (réponse dans le fil Gmail)
 
 ```
 Bonjour {prenom},
 
-Merci pour votre message.
+Merci pour votre message. Pour rappel, vous disposez de 5 jours pour récupérer votre colis en point relais ; passé ce délai, celui-ci nous est renvoyé. Votre colis de la commande n° {numero_commande} n’ayant pas été retiré à temps, le transporteur le renvoie automatiquement vers notre entrepôt et ce retour ne peut plus être bloqué.
 
-Votre colis de la commande n° {numero_commande} n’a pas été retiré dans le délai imparti et nous est retourné par le transporteur. Ce retour ne peut malheureusement pas être interrompu.
+Deux solutions sont possibles dès le retour de votre colis à notre entrepôt :
+- une réexpédition, à régler d’avance : 5,99 € en point relais Mondial Relay ou 7,99 € à domicile ;
+- un remboursement de vos produits, hors frais de livraison initiaux, qui ne sont pas remboursés pour service rendu.
 
-Nous pouvons vous le réexpédier : 5,99 € pour un envoi en point relais, ou 7,99 € pour une livraison à domicile.
+Si vous souhaitez recevoir vos produits au plus vite, nous vous recommandons de repasser commande directement sur notre site, afin d’éviter d’attendre le retour de votre commande dans notre entrepôt puis sa réexpédition.
 
-Pourriez-vous nous indiquer le mode de réexpédition que vous préférez ?
+Merci de nous indiquer l’option choisie. Pour un envoi en point relais, merci de nous envoyer en capture d’écran le point relais de votre choix, en le choisissant sur le site de Mondial Relay.
+
+Merci de votre confiance et de votre compréhension.
 
 L’équipe Brow.X Professionnel ✨
 ```

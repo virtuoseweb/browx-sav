@@ -78,7 +78,7 @@ describe('forme fermée et contrôle d\'une valeur', () => {
   it('FORME_VALEUR couvre exactement les noms du catalogue ; T76 porte deux montants', () => {
     const noms = [...new Set(MODELES_CATALOGUE.flatMap((m) => m.valeurs.map((v) => v.nom)))].sort();
     assert.deepEqual(Object.keys(FORME_VALEUR).sort(), noms);
-    assert.equal(noms.length, 36);
+    assert.equal(noms.length, 35); // REPONSES-BROWX-1215 : tailles_suivantes retirée avec le texte de T81
     assert.deepEqual(valeursDuTexte('T76').filter((n) => n.startsWith('tarif')), ['tarif_livraison_zone', 'tarif_livraison_iles']);
     assert.equal(FORME_VALEUR.titres_livraison_express, 'textes');
     assert.equal(FORME_VALEUR.produit_lot, 'produits');
@@ -166,9 +166,9 @@ describe('règle d\'usage (valeurUtilisable)', () => {
 });
 
 describe('valeurs vides : ce qu\'il manque au service', () => {
-  it('23 valeurs vides une fois les 13 propositions posées, triées par demandes bloquées ; pièces jointes et T85 sans saisie', () => {
+  it('22 valeurs vides une fois les 13 propositions posées, triées par demandes bloquées ; pièces jointes et T85 sans saisie', () => {
     const vides = valeursVides(new Set(PROPOSEES.map((p) => p.cle)));
-    assert.equal(vides.length, 23);
+    assert.equal(vides.length, 22); // REPONSES-BROWX-1215 : 23 avant le retrait de tailles_suivantes (T81)
     assert.deepEqual(vides.map((v) => v.cle).sort(), Object.keys(DEMANDES_BLOQUEES).filter((k) => k !== 'gammes_distribution_ouvertes').sort());
     for (let i = 1; i < vides.length; i += 1) assert.ok(vides[i - 1]!.demandes >= vides[i]!.demandes);
     assert.equal(vides.at(-1)!.cle, 'tarifs_hors_france');

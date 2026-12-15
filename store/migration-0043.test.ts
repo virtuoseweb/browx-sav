@@ -105,7 +105,7 @@ describe('migration 0043 et catalogue H10 sur base jetable', { skip: URL_BASE ? 
     await base.sql`truncate modeles_versions, journal_reglages restart identity cascade`;
     const md = lireMd(zone.fichier);
     assert.deepEqual([...await codesIncomplets(base.db, [ZONE, 'T21'])], [ZONE]);
-    const garde = md.replace('Nous restons à votre disposition', 'Nous restons bien à votre disposition');
+    const garde = md.replace('Belle journée,', 'Très belle journée,');
     assert.equal((await enregistrerModele(base.db, { auteur: EQUIPE, code: ZONE, contenu: garde, attendue: empreinteModele(md) })).issue, 'change');
     assert.deepEqual([...await codesIncomplets(base.db, [ZONE])], [ZONE]);
     const rempli = garde.replace('{A_RENSEIGNER:zone_livree}', 'en Belgique');
@@ -128,7 +128,7 @@ describe('migration 0043 et catalogue H10 sur base jetable', { skip: URL_BASE ? 
     const trou = md.replace('{A_RENSEIGNER:zone_livree}', '');
     await assert.rejects(enregistrerModele(base.db, { auteur: EQUIPE, code: ZONE, contenu: trou, attendue: empreinteModele(md) }),
       (e) => e instanceof RefusModele && e.code === 'modele_invalide' && e.detail === 'valeur_effacee:zone_livree');
-    const garde = md.replace('Nous restons à votre disposition', 'Nous restons bien à votre disposition');
+    const garde = md.replace('Belle journée,', 'Très belle journée,');
     await enregistrerModele(base.db, { auteur: EQUIPE, code: ZONE, contenu: garde, attendue: empreinteModele(md) });
     await assert.rejects(enregistrerModele(base.db, { auteur: EQUIPE, code: ZONE, contenu: garde.replace(' {A_RENSEIGNER:zone_livree}', ''), attendue: empreinteModele(garde) }),
       (e) => e instanceof RefusModele && e.detail === 'valeur_effacee:zone_livree');

@@ -2,6 +2,8 @@
 
 Cas T10, réponse type n° 1 de Brow.X. Provenance : Brow.X, 2026-11-10 : texte de Brow.X (Cindy), reçu le 2026-11-10 (`docs/propositions-brow-x.md`, section D, point 1). Aucun texte libre généré. Les réponses sont les modèles de Brow.X, pas du texte IA.
 
+Texte aligné le 2026-12-15 (lot `REPONSES-BROWX-1215`) sur les « Réponses validées par Brow.X, 2026-12-15 », fil 21 du document ; signature de la maison gardée.
+
 Objet : `Re: <objet d'origine>` (réponse dans le fil Gmail)
 
 ```
@@ -9,7 +11,7 @@ Bonjour {prenom},
 
 Merci pour votre commande et votre confiance ! 💗
 
-Votre commande n° {numero_commande} est actuellement en cours de préparation par notre équipe logistique.
+Votre commande n° {numero_commande} est actuellement en cours de préparation par notre équipe logistique. Nos commandes sont préparées sous 24 à 48 h ouvrées, hors week-end et jours fériés.
 
 Vous recevrez très prochainement un email contenant votre numéro de suivi dès son expédition.
 

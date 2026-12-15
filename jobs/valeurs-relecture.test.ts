@@ -136,7 +136,7 @@ describe('job de relecture sur base jetable', { skip: URL_BASE ? false : 'SAV_TE
   it('garde de masse : 7 valeurs sur 12 changées = exécution illisible, une seule alerte, rien suspendu ni relu', async () => {
     for (let i = 0; i < 12; i += 1) {
       const cle = ['contenu_lot', 'organisme_formation', 'gamme_pads_coquillage', 'zone_principale', 'nom_des_iles', 'zone_livree', 'effet_courbure',
-        'gamme_pads_naturel', 'tailles_suivantes', 'marque_conforme', 'nom_notification', 'gammes_distribution_ouvertes'][i]!;
+        'gamme_pads_naturel', 'marque_non_distribuee', 'marque_conforme', 'nom_notification', 'gammes_distribution_ouvertes'][i]!;
       await poser(cle, `Valeur ${i}`, [src(`h${i}`, `Valeur ${i}`)]);
       reponses.set(`/products/h${i}.js`, fiche(`h${i}`, i < 7 ? 'Autre chose' : `Valeur ${i}`));
     }

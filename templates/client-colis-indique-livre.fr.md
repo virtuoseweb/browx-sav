@@ -2,6 +2,8 @@
 
 Cas T150, lot SUIVI-LIVRE-1126 (2026-11-26). Provenance : texte tranché par délégation (H9, `docs/decisions-delegation.md`, section « SUIVI-LIVRE-1126 »), sur la réponse que l'équipe donne à chaque fois dans les fils relus (colis indiqué livré, lien de suivi pour vérifier) ; modifiable par l'équipe dans l'application. Aucun texte libre généré par l'IA.
 
+Texte aligné le 2026-12-15 (lot `REPONSES-BROWX-1215`) sur les « Réponses validées par Brow.X, 2026-12-15 », fils 5, 10 et 22 du document ; signature de la maison gardée.
+
 Objet : `Re: <objet d'origine>` (réponse dans le fil Gmail)
 
 ```
@@ -9,8 +11,11 @@ Bonjour {prenom},
 
 Après vérification, votre commande {numero_commande} est indiquée comme livrée par le transporteur. Vous pouvez consulter le détail de la livraison avec ce lien : {lien_suivi}
 
-Si vous ne retrouvez pas votre colis, répondez simplement à ce message et nous regarderons cela avec vous.
+Merci de vérifier votre boîte aux lettres (avis de passage), votre entourage et vos voisins. Si le colis reste introuvable, répondez simplement à ce message : nous déclarerons la perte au transporteur et demanderons une enquête. Une attestation sur l’honneur vous sera alors demandée, ainsi que le partage de votre pièce d’identité.
 
+Merci de votre compréhension et de votre patience.
+
+Belle journée,
 L’équipe Brow.X Professionnel ✨
 ```
 

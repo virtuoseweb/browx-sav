@@ -224,7 +224,7 @@ describe('valeurs à renseigner (H10) : éditeur, saisie, compteur', () => {
     const t21 = MODELES_CATALOGUE.find((m) => m.code === 'T21')!;
     assert.equal(estACompleter(aCompleter(t21.code, '')), false);
     const total = CODES_CATALOGUE_EQUIPE.filter((c) => estACompleter(aCompleter(c, decouperBloc(lireMd(fichierDuModele(c as never)))!.corps))).length;
-    assert.equal(total, 12);
+    assert.equal(total, 11); // REPONSES-BROWX-1215 (2026-12-15) : T81 n'a plus de valeur du texte (tailles_suivantes retirée) ; 12 avant
     // Toutes les valeurs du texte remplies : plus aucune réponse à compléter (14 gardent des valeurs de condition, listées à part).
     const remplies = CODES_CATALOGUE_EQUIPE.map((c) => {
       const corpsC = decouperBloc(lireMd(fichierDuModele(c as never)))!.corps;

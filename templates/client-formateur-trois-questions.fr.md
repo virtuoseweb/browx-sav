@@ -2,17 +2,23 @@
 
 Catalogue NEGO-1201 (2026-12-01), décisions 17 et 25 de Simon (`docs/decisions-delegation.md`, « Décisions de Simon du 2026-12-01 (soir) ») : texte écrit d’après la pratique de l’équipe relevée sur 39 fils, tel quel ; code du routeur, ombre seule (`MODELES_OMBRE_SEULE`), modifiable par l’équipe dans l’application.
 
+Texte aligné le 2026-12-15 (lot `REPONSES-BROWX-1215`) sur les « Réponses validées par Brow.X, 2026-12-15 », fil 12 du document ; signature de la maison gardée.
+
 Objet : `Re: <objet d'origine>` (réponse dans le fil Gmail)
 
 ```
 Bonjour {prenom},
 
-Merci pour l’intérêt que vous portez à notre boutique.
+Merci pour votre message et pour votre projet de collaboration, qui nous intéresse.
 
-Afin d’étudier votre demande, pourriez-vous nous indiquer le programme de votre formation, le nombre d’élèves que vous accueillez par an et les marques que vous utilisez aujourd’hui ?
+Nous pouvons vous proposer une grille tarifaire grossiste, à partir d’un minimum d’achats. Cela peut être intéressant dans le cadre de la création de kits pour vos formations et masterclass, pour votre academy, ou si vous avez une chaîne de salons.
 
-Merci pour votre compréhension.
+Pour étudier votre demande, pourriez-vous nous transmettre :
+- le programme de vos formations cils et sourcils ;
+- le nombre d’élèves accueillies par mois et par an ;
+- les marques avec lesquelles vous formez aujourd’hui.
 
+Belle journée,
 L’équipe Brow.X Professionnel ✨
 ```
 

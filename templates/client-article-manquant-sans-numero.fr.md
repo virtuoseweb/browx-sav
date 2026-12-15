@@ -2,6 +2,8 @@
 
 Cas T183, lot ARTICLE-MANQUANT-SANS-NUMERO-1202 (2026-12-02). Provenance : décision 47 de Simon du 2026-12-02 (`docs/decisions-delegation.md`, question : « pour un article manquant sans numéro de commande, voulez-vous un seul message […] ou garder l'existant en deux messages ? », réponse : « Oui, un message »). Texte de T4 (erreur de produit, justificatifs) adapté : sans numéro en objet, il demande dans le même message le numéro de commande, les pièces et les deux attestations. Texte tranché par délégation (H9), modifiable par l'équipe dans l'application. Aucun texte libre généré par l'IA.
 
+Texte aligné le 2026-12-15 (lot `REPONSES-BROWX-1215`) sur les « Réponses validées par Brow.X, 2026-12-15 », fil 20 du document ; signature de la maison gardée.
+
 Objet : `Re: <objet d'origine>` (réponse dans le fil Gmail)
 
 ```
@@ -20,6 +22,8 @@ Une photo de l’étiquette d’expédition présente sur le carton ;
 Une photo du produit reçu et de son emballage ;
 
 Une photo ou un scan des deux attestations sur l'honneur, complétées et signées : l'attestation de non-détention des produits et l'attestation de non-conformité de la commande (documents disponibles en pièces jointes)
+
+À noter : ces réclamations doivent être faites dans un délai de 2 semaines après la réception du colis.
 
 Dès réception de ces informations, nous reviendrons vers vous dans les meilleurs délais afin de vous proposer une solution adaptée.
 

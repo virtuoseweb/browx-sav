@@ -2,6 +2,7 @@
 
 Flux `docs/flux-livre-non-recu.md`. Texte de la procédure Brow.X (version consolidée du 2026-10-20, transmise par Simon le 2026-10-29),
 recopié tel quel ; seuls les crochets sont remplacés par des variables. Aucun texte libre généré.
+Délai d’enquête aligné le 2026-12-15 (lot `REPONSES-BROWX-1215`) sur les « Réponses validées par Brow.X, 2026-12-15 », fil 5 du document : « 1 à 3 semaines » au lieu de « 2 à 3 semaines ».
 
 Objet : `Réclamation concernant la livraison de votre commande n° {numero_commande}` (réponse dans le fil d'origine)
 
@@ -23,7 +24,7 @@ Si le colis reste introuvable, merci de nous transmettre :
 • L’attestation sur l’honneur de non-réception jointe à cet email, correspondant au transporteur de votre livraison, complétée, datée et signée.
 • Une copie recto verso d’une pièce d’identité en cours de validité, uniquement si elle est requise pour l’enquête, via le canal sécurisé indiqué.
 
-Dès réception des justificatifs nécessaires, nous pourrons ouvrir un dossier de litige auprès de notre service logistique et du transporteur. Le délai de traitement peut aller jusqu’à 2 à 3 semaines, selon la rapidité de leur retour. Nous revenons vers vous dès que nous avons du nouveau.
+Dès réception des justificatifs nécessaires, nous pourrons ouvrir un dossier de litige auprès de notre service logistique et du transporteur. Le délai de traitement peut aller jusqu’à 1 à 3 semaines, selon la rapidité de leur retour. Nous revenons vers vous dès que nous avons du nouveau.
 
 Merci pour votre patience, votre compréhension et votre confiance.
 

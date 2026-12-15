@@ -148,7 +148,7 @@ describe('modèles clients T1 à T9 (§5.1, C12)', () => {
   it('T1 et T2 : le paragraphe du lien de suivi n\'existe qu\'avec un lien (réunion Brow.X du 2026-11-30), placé après le bon paragraphe, sans date promise', () => {
     const lien = 'https://www.chronopost.fr/tracking-no-cms/suivi-page?listeNumerosLT=SUIVI0001';
     const phrase = `Vous pouvez suivre son évolution ici : ${lien}.`;
-    for (const [code, ancre] of [['T1', 'Votre commande a été colisée'], ['T2', 'De notre côté']] as const) {
+    for (const [code, ancre] of [['T1', 'Votre commande a été colisée'], ['T2', 'En attendant']] as const) {
       const sans = rendreMessage(code, { prenom: 'Camille', numero_commande: '#15400' });
       const avec = rendreMessage(code, { prenom: 'Camille', numero_commande: '#15400', lien_suivi: lien });
       assert.ok(!sans.corps.includes('Vous pouvez suivre'), `${code} sans lien`);

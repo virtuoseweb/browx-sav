@@ -1,18 +1,21 @@
-# Modèle client · Réclamation sans photo : attestation et pièce d’identité (T73)
+# Modèle client · Réclamation sans photo : attestation et numéro de réclamation (T73)
 
 Catalogue H10 (h9-h10-arbitrage-2026-11-17), décision H9 de Simon (2026-11-17) : texte tranché par délégation, actif en ombre, modifiable par l'équipe dans l'application. Sujet du registre : E-mail 11 · Colis reçu par erreur : demande de photo.
+
+Texte aligné le 2026-12-15 (lot `REPONSES-BROWX-1215`) sur les « Réponses validées par Brow.X, 2026-12-15 », fil 30 du document ; signature de la maison gardée.
 
 Objet : `Re: <objet d'origine>` (réponse dans le fil Gmail)
 
 ```
 Bonjour {prenom},
 
-Merci pour votre retour.
+Merci pour votre retour. Oui, nous pouvons ouvrir une réclamation auprès du transporteur. Pour cela, merci de nous envoyer :
+- une attestation sur l’honneur de non-réception, complétée, datée et signée (document en pièce jointe) ;
+- votre numéro de réclamation auprès du transporteur, si vous en avez un.
 
-Afin de pouvoir ouvrir une réclamation auprès du transporteur malgré l’absence de photos, nous avons besoin d’une attestation sur l’honneur de non-réception, complétée, datée et signée (document en pièce jointe), ainsi que d’une copie recto verso d’une pièce d’identité en cours de validité.
+Le résultat de l’enquête peut prendre de 1 à 3 semaines ; nous revenons vers vous dès que nous l’avons.
 
-Dès réception de ces justificatifs, nous pourrons ouvrir le dossier de litige auprès de notre service logistique et du transporteur.
-
+Belle journée,
 L’équipe Brow.X Professionnel ✨
 ```
 

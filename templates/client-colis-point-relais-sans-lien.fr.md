@@ -2,6 +2,8 @@
 
 Cas T185, lot SUIVI-SANS-LIEN-1202 (2026-12-02), complément de la décision 49 de Simon (`docs/decisions-delegation.md`, lecture de l'assistant, à confirmer par Simon). Variante de T12 sans la phrase du lien de suivi, pour quand Futurlog n'en donne pas de conforme. Texte repris du modèle T12, tranché par délégation (H9), modifiable par l'équipe dans l'application. Aucun texte libre généré par l'IA.
 
+Texte aligné le 2026-12-15 (lot `REPONSES-BROWX-1215`) sur les « Réponses validées par Brow.X, 2026-12-15 », fil 17 du document ; signature de la maison gardée.
+
 Objet : `Re: <objet d'origine>` (réponse dans le fil Gmail)
 
 ```
@@ -9,7 +11,7 @@ Bonjour {prenom},
 
 Bonne nouvelle ! Votre commande n° {numero_commande} est disponible dans votre point relais. 📦
 
-Nous vous invitons à la récupérer dès que possible, en respectant le délai de garde indiqué par le transporteur.
+Pour rappel, passé le délai de retrait en point relais, votre colis nous est retourné. Merci de vous y rendre rapidement avec votre pièce d’identité pour éviter son retour.
 
 Merci pour votre confiance et belle découverte de vos produits !
 

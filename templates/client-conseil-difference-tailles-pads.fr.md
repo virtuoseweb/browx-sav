@@ -2,17 +2,24 @@
 
 Catalogue H10 (h9-h10-arbitrage-2026-11-17), décision H9 de Simon (2026-11-17) : texte tranché par délégation, actif en ombre, modifiable par l'équipe dans l'application. Sujet du registre : Conseil produit avant achat.
 
+Texte aligné le 2026-12-15 (lot `REPONSES-BROWX-1215`) sur les « Réponses validées par Brow.X, 2026-12-15 », fil 3 du document ; signature de la maison gardée.
+
 Objet : `Re: <objet d'origine>` (réponse dans le fil Gmail)
 
 ```
 Bonjour {prenom},
 
-Merci pour votre message et l’intérêt que vous portez à nos produits.
+Merci pour votre message. La différence entre les pads dépend de la forme que vous souhaitez obtenir et du type d’œil de vos clientes. Nous vous conseillons d’avoir au moins trois formes : une hybride, une plate et une curvy.
 
-La différence entre les tailles réside principalement dans la forme du pad et le niveau de courbure (ou l’effet bombé) souhaité pour le rehaussement. La taille S convient aux cils courts, pour offrir une courbure nette et redressée dès la racine. Les tailles {A_RENSEIGNER:tailles_suivantes} offrent des variantes au niveau de la forme, permettant d’obtenir un rendu légèrement plus bombé ou une courbure plus douce selon la morphologie de l’œil et le résultat recherché.
+Notre kit Brow.X Pro - Kit Pads Essentiels réunit ces trois formes :
+- Wavina Pads Hybride Sans Colle (forme hybride) ;
+- Mini Shell Flat Pads Lash Lift (forme plate) ;
+- Perlina Curvy Pads Lash Lift (forme curvy).
+https://browxprofessionnel.com/products/brow-x-pro-kit-pads-essentiels
 
-N’hésitez pas si vous avez d’autres questions.
+Concernant la taille, tout dépend de la longueur des cils de vos clientes. Choisir la bonne taille demande des connaissances : n’hésitez pas à suivre une formation, car nous ne pouvons pas dispenser une formation complète par message.
 
+Belle journée,
 L’équipe Brow.X Professionnel ✨
 ```
 
@@ -22,7 +29,6 @@ L’équipe Brow.X Professionnel ✨
 
 ## Valeurs à renseigner (H10)
 
-- `{A_RENSEIGNER:tailles_suivantes}` (texte) : Les noms des tailles au-delà de S, séparés par « et »
 - `{A_RENSEIGNER:gamme_pads_tailles}` (condition) : La gamme de pads concernée dans le catalogue
 
 ## Conditions de fait

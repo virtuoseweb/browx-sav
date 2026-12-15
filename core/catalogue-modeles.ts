@@ -395,7 +395,7 @@ export const MODELES_CATALOGUE: readonly ModeleCatalogue[] = [
   {
     code: "T69", nomRegistre: "DISTRIBUTION_GAMMES", nom: "Distribution : gammes ouvertes", famille: "partenariat", role: "question", fichier: "client-distribution-gammes.fr.md",
     variables: ["prenom"],
-    valeurs: [{ nom: "gammes_distribution_ouvertes", description: "Les gammes ouvertes à la distribution, telles qu’elles se lisent après « les gammes »", emplacement: "texte" }],
+    valeurs: [{ nom: "gammes_distribution_ouvertes", description: "Les gammes ouvertes à la distribution, telles qu’elles se lisent après « Gammes disponibles : »", emplacement: "texte" }],
     conditionsDeFait: ["A et B lisent une demande de distribution ou de revente des produits Brow.X", "expéditeur authentifié", "premier message du fil, aucune question déjà en attente", "aucun n° de commande ni signal"],
     statut: "pret_valeur_a_renseigner", manques: [], feuVertEquipe: false, etapeApres: "attente_information", attenteDe: "cliente",
   },
@@ -428,7 +428,7 @@ export const MODELES_CATALOGUE: readonly ModeleCatalogue[] = [
     statut: "actif_ombre", manques: [], feuVertEquipe: false, etapeApres: "inchangee", attenteDe: "cliente",
   },
   {
-    code: "T73", nomRegistre: "RECLAMATION_SANS_PHOTO", nom: "Réclamation sans photo : attestation et pièce d’identité", famille: "reclamation", role: "question", fichier: "client-reclamation-sans-photo.fr.md",
+    code: "T73", nomRegistre: "RECLAMATION_SANS_PHOTO", nom: "Réclamation sans photo : attestation et numéro de réclamation", famille: "reclamation", role: "question", fichier: "client-reclamation-sans-photo.fr.md",
     variables: ["prenom"],
     valeurs: [],
     conditionsDeFait: ["DEMANDE_PHOTO_COLIS_RECU_PAR_ERREUR envoyée et la cliente répond sans pièce jointe ; A et B lisent l’absence de photo", "Transporteur différent de Mondial Relay et de DPD", "Aucune réclamation déjà ouverte ; aucune autre demande en cours", "Identité par la voie 1 seule : même adresse que la commande, expéditeur authentifié, sans Reply-To différent (core/route.ts:1616-1618) ; en voie 2 ou 3, la demande va à l’équipe"],
@@ -486,7 +486,7 @@ export const MODELES_CATALOGUE: readonly ModeleCatalogue[] = [
   {
     code: "T81", nomRegistre: "CONSEIL_DIFFERENCE_TAILLES_PADS", nom: "Conseil : tailles des pads", famille: "produits", role: "reponse", fichier: "client-conseil-difference-tailles-pads.fr.md",
     variables: ["prenom"],
-    valeurs: [{ nom: "tailles_suivantes", description: "Les noms des tailles au-delà de S, séparés par « et »", emplacement: "texte" }, { nom: "gamme_pads_tailles", description: "La gamme de pads concernée dans le catalogue", emplacement: "condition" }],
+    valeurs: [{ nom: "gamme_pads_tailles", description: "La gamme de pads concernée dans le catalogue", emplacement: "condition" }],
     conditionsDeFait: ["Le message demande la différence entre les tailles de pads de la gamme renseignée", "Aucune commande liée, aucune marque tierce citée, une seule question", "Produit renseigné actif au catalogue (relu à l’envoi)", "Premier envoi du fil (aucune réponse déjà envoyée par l’équipe ou le service)", "Un seul sujet dans le message ; aucun signal de santé, d’allergie, de défaut, de remboursement ni de réclamation", "Expéditeur authentifié, ni réponse automatique, ni rebond"],
     statut: "pret_valeur_a_renseigner", manques: [], feuVertEquipe: false, etapeApres: "close", attenteDe: "aucune",
   },

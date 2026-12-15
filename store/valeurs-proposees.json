@@ -1,6 +1,6 @@
 {
  "version": "h12a-valeurs-2026-11-19-critique+lot-V",
- "note": "Copie réduite de h12/valeurs.json (hors dépôt) : clé, valeur, confiance et sources relisibles (fiche Shopify publique, page du site) seulement ; aucune référence aux demandes passées. tarif_livraison_zone n'est pas proposée (revue adverse du lot V, V9) : 14,99 € n'est le tarif que de l'Union européenne et rien ne le lie à la zone choisie ; l'équipe l'écrit avec la zone. gammes_distribution_ouvertes (2026-12-02, décision 38 de Simon) : valeur donnée par l'équipe Brow.X ; la source relisible ne prouve que les noms des gammes, pas leur ouverture à la distribution (d'où « probable », À vérifier).",
+ "note": "Copie réduite de h12/valeurs.json (hors dépôt) : clé, valeur, confiance et sources relisibles (fiche Shopify publique, page du site) seulement ; aucune référence aux demandes passées. tarif_livraison_zone n'est pas proposée (revue adverse du lot V, V9) : 14,99 € n'est le tarif que de l'Union européenne et rien ne le lie à la zone choisie ; l'équipe l'écrit avec la zone. gammes_distribution_ouvertes (2026-12-02, décision 38 de Simon) : valeur donnée par l'équipe Brow.X ; la source relisible ne prouve que les noms des gammes, pas leur ouverture à la distribution (d'où « probable », À vérifier). Formulation alignée le 2026-12-15 sur les « Réponses validées par Brow.X, 2026-12-15 » (fil 1), lue après « Gammes disponibles : » dans T69 ; reste « probable », À vérifier.",
  "valeurs": [
   {
    "cle": "titres_livraison_express",
@@ -255,7 +255,7 @@
   },
   {
    "cle": "gammes_distribution_ouvertes",
-   "valeur": "Brow.X et Pure K",
+   "valeur": "tous les produits de la marque Brow.X Professionnel, ainsi que l’ensemble de la gamme PURE K®",
    "confiance": "probable",
    "sources": [
     {

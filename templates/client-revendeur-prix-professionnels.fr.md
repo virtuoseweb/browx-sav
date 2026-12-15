@@ -2,19 +2,22 @@
 
 Catalogue NEGO-1201 (2026-12-01), décisions 17 et 25 de Simon (`docs/decisions-delegation.md`, « Décisions de Simon du 2026-12-01 (soir) ») : texte écrit d’après la pratique de l’équipe relevée sur 39 fils, tel quel ; code du routeur, ombre seule (`MODELES_OMBRE_SEULE`), modifiable par l’équipe dans l’application.
 
+Texte aligné le 2026-12-15 (lot `REPONSES-BROWX-1215`) sur les « Réponses validées par Brow.X, 2026-12-15 », fils 11 et 25 du document ; signature de la maison gardée.
+
 Objet : `Re: <objet d'origine>` (réponse dans le fil Gmail)
 
 ```
 Bonjour {prenom},
 
-Merci pour l’intérêt que vous portez à notre boutique.
+Merci de l’intérêt que vous portez à notre boutique Brow.X Professionnel et aux marques que nous proposons.
 
-Les prix affichés sur notre site sont déjà nos tarifs professionnels. Nous ne proposons pas la vente à l’unité en dropshipping.
+Nous proposons des produits dédiés à la revente dans vos salons, afin que vous puissiez offrir à vos clientes des produits complémentaires : soins après un lash lift coréen ou un brow lift, gel fixateur pour sourcils. Nous vous invitons à vous rendre sur cette section de notre site : https://browxprofessionnel.com/collections/a-la-revente
 
-Pour préparer votre commande, pourriez-vous nous indiquer les produits et les quantités souhaités ? Vous pouvez aussi consulter les lots affichés sur notre site.
+Ajoutez des produits de qualité à revendre sur votre site ou dans votre institut : des produits testés et validés par des professionnelles du monde entier.
 
-Merci pour votre compréhension.
+Pour la redistribution des produits Brow.X Pro et PURE K, merci de nous en informer en réponse à cet e-mail si c’est votre cas. À noter : un minimum de commande est requis pour bénéficier des tarifs grossistes, avec un numéro de SIREN actif et un numéro de TVA.
 
+Belle journée,
 L’équipe Brow.X Professionnel ✨
 ```
 

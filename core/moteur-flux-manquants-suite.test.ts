@@ -125,7 +125,7 @@ describe('marqueur « à personnaliser » : ombre et simulation au vert, envoi r
   });
   it('validerModele accepte la forme exacte ; un crochet nu, un marqueur non fermé ou imbriqué restent refusés (modele_illisible)', () => {
     assert.equal(validerModele('T86', md('T86')), md('T86'));
-    const refus = (x: string) => assert.throws(() => validerModele('T94', md('T94').replace('Vous pouvez passer', `${x} Vous pouvez passer`)),
+    const refus = (x: string) => assert.throws(() => validerModele('T94', md('T94').replace('Ajoutez des produits', `${x} Ajoutez des produits`)),
       (e: unknown) => e instanceof ErreurModele && e.code === 'modele_illisible', x);
     refus('[x]');
     refus('[à personnaliser : délai');

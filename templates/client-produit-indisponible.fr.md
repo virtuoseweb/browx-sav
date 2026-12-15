@@ -2,17 +2,18 @@
 
 Catalogue H10 (h9-h10-arbitrage-2026-11-17), décision H9 de Simon (2026-11-17) : texte tranché par délégation, actif en ombre, modifiable par l'équipe dans l'application. Sujet du registre : E-mail 17 · Retour en stock d'un produit (réassort).
 
+Texte aligné le 2026-12-15 (lot `REPONSES-BROWX-1215`) sur les « Réponses validées par Brow.X, 2026-12-15 », fil 7 du document ; signature de la maison gardée.
+
 Objet : `Re: <objet d'origine>` (réponse dans le fil Gmail)
 
 ```
 Bonjour {prenom},
 
-Merci pour votre intérêt pour nos produits.
+Merci pour votre intérêt. Le produit {nom_produit} est actuellement en rupture de stock et nous travaillons à le rendre de nouveau disponible au plus vite ; nous n’avons pas encore de date confirmée.
 
-Le produit {nom_produit} est actuellement en rupture de stock, mais nous faisons notre possible pour le rendre de nouveau disponible sur le site dans les plus brefs délais.
+Vous pouvez vous inscrire sur la fiche du produit pour recevoir une alerte : cliquez sur le bouton d’alerte de retour en stock et vous recevrez un e-mail dès que le produit sera de nouveau disponible.
 
-En attendant, vous pouvez configurer une alerte directement sur la fiche du produit sur notre site web. Vous recevrez ainsi une notification automatique dès son retour en stock.
-
+Belle journée,
 L’équipe Brow.X Professionnel ✨
 ```
 

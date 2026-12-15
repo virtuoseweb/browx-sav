@@ -2,6 +2,8 @@
 
 Cas T12, réponse type n° 3 de Brow.X. Provenance : Brow.X, 2026-11-10 : texte de Brow.X (Cindy), reçu le 2026-11-10 (`docs/propositions-brow-x.md`, section D, point 1). Aucun texte libre généré. Les réponses sont les modèles de Brow.X, pas du texte IA.
 
+Texte aligné le 2026-12-15 (lot `REPONSES-BROWX-1215`) sur les « Réponses validées par Brow.X, 2026-12-15 », fil 17 du document ; signature de la maison gardée.
+
 Objet : `Re: <objet d'origine>` (réponse dans le fil Gmail)
 
 ```
@@ -9,7 +11,7 @@ Bonjour {prenom},
 
 Bonne nouvelle ! Votre commande n° {numero_commande} est disponible dans votre point relais. 📦
 
-Nous vous invitons à la récupérer dès que possible, en respectant le délai de garde indiqué par le transporteur.
+Pour rappel, vous avez 5 jours pour récupérer votre colis en point relais ; passé ce délai, celui-ci nous est retourné. Merci de vous y rendre rapidement avec votre pièce d’identité pour éviter son retour.
 
 Vous pouvez consulter les informations de retrait ici : {lien_suivi}.
 

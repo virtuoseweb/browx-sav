@@ -79,7 +79,7 @@ describe('gabarits : rendu sur variables d\'exemple', () => {
       // Toutes les variables d'exemple respectent les formats du parseur (montants, liens, n°).
       for (const v of VARIABLES_PERMISES[code]) assert.ok(typeof EXEMPLE_NOUVEAU[v] === 'string', `${code} ${v}`);
     }
-    assert.equal(avecMarqueur, 12);
+    assert.equal(avecMarqueur, 11); // REPONSES-BROWX-1215 : T81 n'a plus de valeur du texte (tailles_suivantes retirée, fil 3 des réponses validées par Brow.X)
   });
 });
 
@@ -106,7 +106,7 @@ describe('marqueur {A_RENSEIGNER:nom} (H10)', () => {
   });
 
   it('un marqueur non déclaré pour le code est refusé à l\'enregistrement (marqueur_inconnu) ; un code sans valeur déclarée n\'en accepte aucun', () => {
-    assert.throws(() => validerModele(codeMarque, md.replace('Nous restons', '{A_RENSEIGNER:autre_chose} Nous restons')), erreur('marqueur_inconnu', ['autre_chose']));
+    assert.throws(() => validerModele(codeMarque, md.replace('Un numéro de suivi', '{A_RENSEIGNER:autre_chose} Un numéro de suivi')), erreur('marqueur_inconnu', ['autre_chose']));
     const t21 = lireMd(fichierDuModele('T21')).replace('notre e-shop', '{A_RENSEIGNER:nom_boutique}');
     assert.throws(() => validerModele('T21', t21), erreur('marqueur_inconnu', ['nom_boutique']));
   });
