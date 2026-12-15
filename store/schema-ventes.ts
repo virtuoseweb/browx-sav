@@ -9,7 +9,7 @@
 // Une ligne `ventes_jours` sans `calcule_le` est un jour marqué à refaire et jamais calculé : ses compteurs sont nuls (ce n'est PAS un jour à zéro).
 // Toute colonne de 0035 est nullable : NULL = « non lu », jamais zéro ; un jour calculé avant 0035 garde `detail_le` nul jusqu'à son recalcul.
 import { sql } from 'drizzle-orm';
-import { bigint, boolean, check, date, foreignKey, index, integer, pgTable, primaryKey, text, timestamp } from 'drizzle-orm/pg-core';
+import { bigint, boolean, check, date, foreignKey, index, integer, jsonb, pgTable, primaryKey, text, timestamp } from 'drizzle-orm/pg-core';
 
 const instant = (colonne: string) => timestamp(colonne, { withTimezone: true, mode: 'date' });
 const centimes = (colonne: string) => bigint(colonne, { mode: 'number' });
@@ -59,6 +59,8 @@ export const ventesJoursProduits = pgTable('ventes_jours_produits', {
   index('ventes_jours_produits_cle_jour').on(t.produitCle, t.jour),
 ]);
 
+export interface TaxeCommande { taux: number; centimes: number | null }
+
 // Niveau commande (0035) : commandes NON annulées d'un jour calculé, remplacées avec lui. Aucune donnée personnelle en clair : deux clés hachées seulement.
 export const ventesCommandes = pgTable('ventes_commandes', {
   id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
@@ -73,7 +75,11 @@ export const ventesCommandes = pgTable('ventes_commandes', {
   rembourseCentimes: centimes('rembourse_centimes'),
   devise: text('devise'),
   taxesIncluses: boolean('taxes_incluses'),
+  pays: text('pays'), // 0090 : shippingAddress.countryCodeV2 (deux lettres) ; nul : sans adresse ou commande calculée avant 0090
+  taxes: jsonb('taxes').$type<TaxeCommande[]>(), // 0090 : taxLines (taux en %, montant) ; nul : commande calculée avant 0090
 }, (t) => [
+  check('ventes_commandes_pays', sql`"pays" is null or "pays" ~ '^[A-Z]{2}$'`),
+  check('ventes_commandes_taxes', sql`"taxes" is null or jsonb_typeof("taxes") = 'array'`),
   check('ventes_commandes_commande_cle', sql`"commande_cle" is null or "commande_cle" ~ '^[0-9a-f]{64}$'`),
   check('ventes_commandes_client_cle', sql`"client_cle" is null or "client_cle" ~ '^[0-9a-f]{64}$'`),
   check('ventes_commandes_montants', sql`(${t.totalCentimes} is null or ${t.totalCentimes} >= 0) and (${t.remisesCentimes} is null or ${t.remisesCentimes} >= 0)
