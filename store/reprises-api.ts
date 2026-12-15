@@ -76,3 +76,40 @@ export async function lireReprisesOuvertes(db: Pick<Db, 'select'>, source?: Sour
   }).from(reprisesApi).where(and(isNull(reprisesApi.resoluLe), source === undefined ? undefined : eq(reprisesApi.source, source)))
     .orderBy(asc(reprisesApi.premierEchecLe)).limit(limite);
 }
+
+// Lectures Shopify et Futurlog du passage (REPRISES-API-1215, suite) : une LECTURE seulement est réessayée (jamais une écriture, un envoi ou un ticket :
+// leur issue ambiguë revient à l'équipe, invariant H13). `essais` tentatives au plus, pause croissante ; réussie, la reprise ouverte est fermée ;
+// toutes en échec, elle est notée (« Aujourd'hui » le dit) puis l'erreur remonte comme avant.
+export function codeErreurApi(e: unknown): string {
+  const code = (e as { code?: unknown } | null)?.code;
+  if (typeof code === 'string' && /^[A-Za-z0-9_]{1,60}$/.test(code)) return code;
+  const m = e instanceof Error ? `${e.name} ${e.message}` : String(e);
+  if (/timeout|timed out|ECONN|ETIMEDOUT|fetch failed|reseau|réseau|socket|abort/i.test(m)) return 'reseau';
+  if (/429|quota|rate/i.test(m)) return 'quota';
+  return 'erreur';
+}
+const refusDefinitif = (e: unknown): boolean => {
+  const nom = e instanceof Error ? `${e.name} ${e.constructor.name}` : '';
+  const code = codeErreurApi(e);
+  return /Auth|Autorisation|Acces/i.test(nom) || ['invalid_grant', 'PERMISSION_DENIED', 'E_UNKNOWN_USER_OR_KEY', 'E_METHOD_NOT_ALLOWED', 'E_UNKNOWN_MERCHANT', 'unauthorized'].includes(code);
+};
+export async function lectureAvecReprise<T>(db: Pick<Db, 'insert' | 'update'> | undefined, r: Reprise & { operation: 'lecture' }, lire: () => Promise<T>,
+  o: { essais?: number; pauseMs?: number; attendre?: (ms: number) => Promise<void> } = {}): Promise<T> {
+  const essais = Math.max(1, o.essais ?? 2);
+  const attendre = o.attendre ?? ((ms: number) => new Promise<void>((ok) => setTimeout(ok, ms)));
+  let derniere: unknown;
+  for (let i = 1; i <= essais; i++) {
+    try {
+      const v = await lire();
+      if (db !== undefined) await noterReussite(db, r.source, 'lecture', [r.objet]);
+      return v;
+    } catch (e) {
+      derniere = e;
+      // Un refus d'accès ne se règle pas en réessayant : noté tout de suite.
+      if (refusDefinitif(e)) break;
+      if (i < essais) await attendre((o.pauseMs ?? 2000) * i);
+    }
+  }
+  if (db !== undefined) await noterEchec(db, { ...r, code: codeErreurApi(derniere), prochainEssai: null });
+  throw derniere;
+}

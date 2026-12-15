@@ -104,6 +104,7 @@ import {
 } from '../store/db.ts';
 import type { BilanPassage, Db, EtapePassage, DecisionEntree, DemandeDuFil, EnvoiLu, EnvoisDuFil, EtatDuFil, Observation, TicketF1, VueColis } from '../store/db.ts';
 import { garderFils } from '../store/fils-gardes.ts';
+import { lectureAvecReprise } from '../store/reprises-api.ts';
 import { MOTIFS_EQUIPE } from '../store/categories.ts';
 import { conversationDuFil, enregistrerEtRattacher } from '../store/dossiers.ts';
 import type { ContexteRattachement } from '../store/dossiers.ts';
@@ -2118,7 +2119,9 @@ export function stockageReel(db: Db): Stockage {
 export async function sourcesReelles(c: Config, db?: Db): Promise<Sources> {
   const gmail = await accessToken(c.GOOGLE_REFRESH_TOKEN, c.GOOGLE_CLIENT_ID, c.GOOGLE_CLIENT_SECRET);
   const shopify = { handle: c.SHOPIFY_STORE_HANDLE, clientId: c.SHOPIFY_CLIENT_ID, clientSecret: c.SHOPIFY_CLIENT_SECRET, version: c.SHOPIFY_API_VERSION };
-  const { jeton } = await obtenirJeton(shopify);
+  // Lectures réessayées une fois et notées dans « Aujourd'hui » si elles échouent encore (store/reprises-api.ts lectureAvecReprise) ; écritures jamais.
+  const lecture = <T>(source: 'shopify' | 'futurlog', objet: string, lire: () => Promise<T>): Promise<T> => lectureAvecReprise(db, { source, operation: 'lecture', objet }, lire);
+  const { jeton } = await lecture('shopify', 'acces', () => obtenirJeton(shopify));
   const futurlog = { baseUrl: c.FUTURLOG_API_BASE_URL, merchantCode: c.FUTURLOG_MERCHANT_CODE, login: c.FUTURLOG_LOGIN, apiKey: c.FUTURLOG_API_KEY };
   const claude = createClient(c.ANTHROPIC_API_KEY);
   return {
@@ -2127,11 +2130,11 @@ export async function sourcesReelles(c: Config, db?: Db): Promise<Sources> {
     // FILS-GARDES-1215 : chaque fil lu est gardé en base (store/fils-gardes.ts) ; l'application le lit sans Gmail.
     // La garde ne lève jamais : la décision ne dépend pas d'elle.
     lireFil: (id) => getThread(gmail, id).then(async (f) => { if (db !== undefined) await garderFils(db, [f]); return sansNosBrouillons(f); }),
-    lireExpeditions: (depuis) => lireExpeditions(futurlog, depuis),
-    lireErreursCommandes: () => lireErreursCommandes(futurlog),
-    commandeParNom: (nom) => commandeParNom(shopify, jeton, nom),
-    commandesDuClient: (email, maintenant) => commandesDuClient(shopify, jeton, email, maintenant),
-    clientsDesCommandes: (numeros) => clientsDesCommandes(shopify, jeton, numeros),
+    lireExpeditions: (depuis) => lecture('futurlog', 'expeditions', () => lireExpeditions(futurlog, depuis)),
+    lireErreursCommandes: () => lecture('futurlog', 'erreurs_commandes', () => lireErreursCommandes(futurlog)),
+    commandeParNom: (nom) => lecture('shopify', 'commandes', () => commandeParNom(shopify, jeton, nom)),
+    commandesDuClient: (email, maintenant) => lecture('shopify', 'commandes', () => commandesDuClient(shopify, jeton, email, maintenant)),
+    clientsDesCommandes: (numeros) => lecture('shopify', 'commandes', () => clientsDesCommandes(shopify, jeton, numeros)),
     clientParNom: (nom) => clientParNomExact(shopify, jeton, nom),
     clientParTelephone: (telephone) => clientParTelephone(shopify, jeton, telephone),
     classifierA: (e) => classifieurA(claude, e),
