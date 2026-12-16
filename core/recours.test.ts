@@ -243,6 +243,9 @@ describe('schéma strict et refus', () => {
     assert.deepEqual(actionsAdmissibles(entree, f), ['annulation', 'modification_adresse'], 'témoin : commande ancrée, état 25 non expédié');
     assert.deepEqual(actionsAdmissibles(entree, { ...f, numerosNonAncres: 1 }), []);
     assert.deepEqual(actionsAdmissibles(entree, { ...f, numeroIntrouvable: true }), []);
+    // Brow.X, 2026-12-16 : colisée (état 30, colis préparé) : trop tard pour changer l'adresse.
+    const colisee = { ...entree, commandes: { ...entree.commandes, '#15432': { ...entree.commandes['#15432']!, etat: 30, etatsColis: [30], colise: true } } };
+    assert.ok(!actionsAdmissibles(colisee, f).includes('modification_adresse'), 'colisée');
   });
   it('dossier : codes seulement, aucun texte de la cliente', () => {
     const { entree, sortie } = cas(`${BOUTIQUE} MOTSENTINELLE`);

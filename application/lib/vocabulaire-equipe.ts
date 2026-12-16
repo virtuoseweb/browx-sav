@@ -608,7 +608,7 @@ export const MOTIFS_RESERVES_ADMIN: readonly string[] = [
   'delai_livraison', 'info_douane', 'boutique_physique', 'orientation_commande_site',
   // Flux manquants (Simon, 2026-11-22) : fiches du moteur et démarchage sans réponse.
   'livraison_zone_oui', 'livraison_zone_et_iles', 'formation_commande_introuvable', 'orientation_formation', 'faq_usage_video',
-  'douane_a_charge_destinataire', 'point_relais_non_modifiable', 'demarchage_sans_reponse', 'distribution_gammes', 'distribution_infos', 'partenariat_infos',
+  'douane_a_charge_destinataire', 'point_relais_non_modifiable', 'adresse_demandee', 'demarchage_sans_reponse', 'distribution_gammes', 'distribution_infos', 'partenariat_infos',
   // Flux manquants, lot du 2026-11-23.
   'guide_numerique', 'appel_telephonique_refuse', 'livraison_frais_et_delai', 'facture_espace_client', 'facture_informations_demandees', 'facture_a_refaire', 'facture_tva_a_ajouter', 'annulation_trop_tard_retour', 'colis_non_retire_revenu', 'erreur_enseigne', 'article_manquant_sans_numero', 'produit_en_rupture_lu', 'professionnel_prix_du_site',
   'partenariat_programme_complet', 'partenariat_message_transmis', 'formation_produits_separes', 'code_promo_refuse', 'code_promo_demande', 'frais_retour_par_zone',

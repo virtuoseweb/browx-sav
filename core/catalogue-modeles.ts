@@ -131,7 +131,7 @@ export const MODELES_CATALOGUE: readonly ModeleCatalogue[] = [
     variables: ["prenom", "numero_commande"],
     valeurs: [],
     conditionsDeFait: ["État Futurlog 1 (reçue informatiquement) et Shopify UNFULFILLED, relus juste avant l’envoi", "Demande de changement d’adresse ou de point relais, sans adresse ni capture dans le message ; aucun signal R8, aucun remboursement ni retour", "Aucune demande déjà en cours dans le fil (C11)", "Identité par la voie 1 seule : même adresse que la commande, expéditeur authentifié, sans Reply-To différent (core/route.ts:1616-1618) ; en voie 2 ou 3, la demande va à l’équipe", "États 25 et 30 : jamais cette question ; PR_INFO_NON_MODIFIABLE (Mondial Relay) ou T13"],
-    statut: "inactif_connecteur", manques: ["orderUpdate Shopify (write_orders accordée, aucune mutation codée)"], feuVertEquipe: false, etapeApres: "attente_information", attenteDe: "cliente",
+    statut: "actif_ombre", manques: [], feuVertEquipe: false, etapeApres: "attente_information", attenteDe: "cliente",
   },
   {
     code: "T33", nomRegistre: "LIVRAISON_ZONE_OUI", nom: "Livraison dans un pays : oui", famille: "livraison", role: "reponse", fichier: "client-livraison-zone-oui.fr.md",

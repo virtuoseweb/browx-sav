@@ -1364,3 +1364,26 @@ Demande : « même si pièce jointe non demandée cela doit pas bloquer et cela 
 Fait (2026-12-16) : une image collée dans le message est lue par l'IA comme une pièce jointe, recours ou non (`core/route.ts`, `jobs/passage.ts` routerAvecPieces) ; une réponse de la cliente à nos messages qui arrive avec une pièce suit le même chemin que sans pièce (levée en ombre), la garde de la pièce décidant ensuite.
 Inchangé : une consigne lue dans une pièce, une pièce d'identité et la santé restent fermées ; une pièce non lue (format, taille) rend toujours la demande à l'équipe.
 À faire : la pièce envoyée d'avance tient lieu de celle qu'un modèle demanderait (photos du flux 3, attestation du flux 4), en ombre d'abord.
+
+## Règles de la boutique confirmées par Brow.X (`REGLES-BOUTIQUE-1216`, « oui » du 2026-12-16 à 20 h 13)
+
+Tirées des réponses types déjà écrites, aucune inventée :
+1. Changer de point relais ou d'adresse avant l'expédition : on demande la nouvelle adresse, ou le point relais en capture, puis on confirme. Une fois le colis remis au transporteur, plus modifiable, livré au point indiqué.
+2. Annulation : avant l'expédition, transmise au logisticien. Trop tard : la cliente retourne le colis, remboursée à sa réception.
+3. Retours : frais à la charge de la cliente selon le pays (5,99 € France, 7,99 € UE, 25 € hors UE et outre-mer), déduits du remboursement, fait sur le moyen de paiement d'origine dès réception du colis.
+4. Facture envoyée sur demande ; une facture à corriger est refaite par l'équipe, sauf l'ajout d'un n° de TVA, que le service fait seul.
+5. Codes promo : durée limitée selon l'opération ; le code de bienvenue est réservé à la première commande.
+6. Douane à la charge de la destinataire pour la Suisse.
+Sans règle écrite (restent à l'équipe) : ajout d'un produit à une commande validée, colis refusé à la livraison, offres VIP, correction de l'e-mail d'une commande.
+
+Report dans les modèles appris (voie C, `store/redactions.ts corrigerAppris`, auteur `regles-boutique-1216@brow-x`) : 7 sur 53 candidats, passés `actif` (observation seule, `redaction_envoi` absent donc fermé) : 8, 39, 145 (choix du point relais : « indiquez-nous le point relais souhaité, une capture d'écran suffit ; l'équipe vous dit si le changement est encore possible ») ; 59, 114, 149 (facture refaite avec le n° de TVA sur demande) ; 188 (facture faite sur demande).
+Non reportées, à dessein : les règles 1 et 2 dépendent de l'état de la commande ; un modèle appris est choisi sans relire cet état, et le contrôle de correction (`controlerCorrection` : `etat_*`, `commercial`) refuse toute phrase d'expédition, de livraison, de renvoi ou de remboursement (28 refus). Aucun contournement par synonyme : leur place est dans les réponses officielles choisies selon l'état (T13, T32, T54, T59, T180), déjà conformes. Règle 6 non posée sur le modèle 162 (Luxembourg, pas la Suisse).
+
+## Point relais : trop tard dès le colisage (Brow.X, 2026-12-16 à 23 h 24)
+
+Demande : « dès que le colis est préparé par Futurlog "colisé" c'est trop tard ». Précise la règle 1 de `REGLES-BOUTIQUE-1216` (« avant l'expédition »).
+Fait : T59 (« plus possible de modifier le point relais ») n'est choisie que sur une commande colisée (état Futurlog 30 avec colis préparé, tous les colis, Shopify non expédiée) ; à l'état 1, 25 ou 30 sans colis, jamais (`core/route/conditions.ts commande_avant_remise`). Suite (`COLISE-1216`, même soir, « corrige tout ça ») :
+- T32 entre au catalogue du moteur (en ombre, validation de l'équipe requise comme tout code nouveau) : lu point relais ou modification, commande ancrée par la voie 1, pas encore colisée (états 1, 25, ou 30 sans colis préparé, Shopify non expédiée), aucune adresse écrite (numéro puis type de voie) ni pièce lue. La divergence point relais contre modification ne change donc plus la réponse avant le colisage ; T59 ou T13 après.
+- Le point relais n'est plus lu comme un événement du transporteur à l'état 1 (comme 25 et 30), moteur ouvert seulement.
+- Geste d'adresse (ticket F7) et action « modification d'adresse » du recours : ouverts jusqu'au colisage (états 1, 25, 30 sans colis), relecture avant appel comprise ; colisée, jamais.
+- Non fait, à dessein : écrire la nouvelle adresse dans Shopify par l'API (`orderUpdate shippingAddress`). Le connecteur n'admet `orderUpdate` que pour le n° de TVA (décision n° 20 de Simon) ; l'élargir est une décision de Simon. Le changement dans Shopify ne redirige pas le colis (Futurlog détient la commande : c'est le ticket F7 qui compte), et le point relais Mondial Relay n'est pas dans l'adresse de livraison. Le chemin actuel reste : la personne saisit l'adresse dans Shopify, le service le voit et prévient Futurlog.

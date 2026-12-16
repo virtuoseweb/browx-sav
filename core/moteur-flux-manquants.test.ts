@@ -90,15 +90,42 @@ describe('flux manquants : fiches nouvelles admissibles sur leurs faits, et seul
     assert.ok(!codes('Bonjour, j\'ai dû payer la douane pour ma commande #15432, je veux être remboursée.', o).includes('T51'), 'remboursement');
     assert.ok(!codes('Bonjour, ma commande #15432 est bien arrivée, merci, est-ce normal ?', o).includes('T51'), 'sans douane');
   });
-  it('T59 : point relais, état 25 ou 30, Mondial Relay, non expédiée ; autre état ou transporteur : jamais', () => {
+  it('T59 : point relais, colis préparé (colisé, état 30), Mondial Relay, non expédiée ; avant le colisage, autre état ou transporteur : jamais', () => {
     const t = 'Bonjour, je voudrais changer le point relais de ma commande #15432, il est trop loin pour moi.';
-    const PR = { etat: 25, etatsColis: [25], carrierCode: 'MRE_24R', fulfillment: 'UNFULFILLED' as const, expedieeIlYaJours: null };
+    const PR = { etat: 30, etatsColis: [30], colise: true, carrierCode: 'MRE_24R', fulfillment: 'UNFULFILLED' as const, expedieeIlYaJours: null };
     const o: OptionsReprise = { intention: 'point_relais', a: n, b: n, commande: PR };
     assert.deepEqual(codes(t, o), ['T59']);
-    assert.deepEqual(codes(t, { ...o, commande: { ...PR, etat: 30, etatsColis: [30] } }), ['T59']);
+    // Brow.X, 2026-12-16 : avant le colisage, le point relais se change encore ; « plus possible » serait faux.
+    assert.deepEqual(codes(t, { ...o, commande: { ...PR, etat: 25, etatsColis: [25], colise: false } }), ['T32'], 'en préparation, pas colisée : adresse demandée');
+    assert.deepEqual(codes(t, { ...o, commande: { ...PR, colise: false } }), ['T32'], 'état 30 sans colis préparé : adresse demandée');
     assert.deepEqual(codes(t, { ...o, commande: { ...PR, carrierCode: 'CHR_STD' } }), []);
     assert.deepEqual(codes(t, { ...o, commande: { ...PR, etat: 40, etatsColis: [40], fulfillment: 'FULFILLED' } }), []);
     assert.deepEqual(codes(t, { ...o, intention: 'modification' }), [], 'modification : le geste d\'adresse décide, jamais deux réponses');
+  });
+  // Brow.X, 2026-12-16 : « colisé » = trop tard. Avant le colisage, la nouvelle adresse ou le point relais est demandé (T32), lu point relais ou modification.
+  it('T32 : changement d\'adresse ou de point relais avant le colisage, rien d\'écrit : adresse demandée ; colisée, adresse écrite ou pièce : jamais', () => {
+    const t = 'Bonjour, je voudrais changer le point relais de ma commande #15432, il est trop loin pour moi.';
+    const AV = { etat: 25, etatsColis: [25], colise: false, carrierCode: 'MRE_24R', fulfillment: 'UNFULFILLED' as const, expedieeIlYaJours: null };
+    const o: OptionsReprise = { intention: 'point_relais', a: n, b: n, commande: AV };
+    assert.deepEqual(codes(t, o), ['T32']);
+    assert.deepEqual(codes(t, { ...o, intention: 'modification' }), ['T32'], 'lu modification : même réponse');
+    assert.deepEqual(codes(t, { ...o, commande: { ...AV, etat: 1, etatsColis: [1] } }), ['T32'], 'reçue informatiquement');
+    assert.deepEqual(codes(t, { ...o, commande: { ...AV, etat: 30, etatsColis: [30] } }), ['T32'], 'état 30 sans colis préparé');
+    assert.deepEqual(codes(t, { ...o, commande: { ...AV, etat: 30, etatsColis: [30], colise: true } }), ['T59'], 'colisée : trop tard');
+    assert.deepEqual(codes(t, { ...o, commande: { ...AV, fulfillment: 'FULFILLED' } }), [], 'expédiée dans Shopify');
+    assert.deepEqual(codes('Bonjour, pour ma commande #15432 merci de livrer au 12 rue des Lilas à la place.', { ...o, intention: 'modification' }), [], 'adresse écrite');
+  });
+  // POURQUOI-1216 : « changer le point relais » lu en modification, état relu : la mention nue n'est ni un événement du transporteur ni une vérification
+  // déjà faite ; la demande arrive à sa sortie (geste d'adresse, sans flux) au lieu de R8. Un autre mot du transporteur reste bloquant.
+  it('modification du point relais, état relu : plus arrêtée par R8 ; « disponible au point relais » le reste', () => {
+    const t = 'Bonjour, je voudrais changer le point relais de ma commande #15432, il est trop loin pour moi.';
+    for (const etat of [1, 25, 40, 70]) {
+      const { sortie } = repris(t, { intention: 'modification', a: n, b: n, commande: { etat, etatsColis: [etat], carrierCode: 'MRE_24R', fulfillment: etat < 40 ? 'UNFULFILLED' : 'FULFILLED', expedieeIlYaJours: etat < 40 ? null : 2 } });
+      assert.notEqual(sortie.motif, 'signal_evenement_transporteur', `état ${etat}`);
+      assert.ok(!sortie.diagnostic.signaux?.includes('verifications_deja_faites'), `état ${etat}`);
+    }
+    const dispo = 'Bonjour, ma commande #15432 est disponible au point relais, je voudrais la modifier.';
+    assert.equal(repris(dispo, { intention: 'modification', a: n, b: n, commande: { etat: 70, etatsColis: [70] } }).sortie.motif, 'signal_evenement_transporteur');
   });
   it('T69 et T70 : l\'un ou l\'autre selon les gammes renseignées, jamais les deux ; T71 sans valeur', () => {
     const t = 'Bonjour, je souhaiterais distribuer vos produits dans mon pays, quelles sont vos conditions ?';
@@ -126,7 +153,7 @@ describe('flux manquants : fiches nouvelles admissibles sur leurs faits, et seul
 describe('flux manquants : un code nouveau rendu par l\'exécuteur devient la route du jour (Simon, 2026-11-22) ; T51 aussi depuis que le pays est relu à l\'envoi (SOURCE-PAYS-ENVOI, 2026-11-23)', () => {
   it('T59 choisi, validé, envoi ouvert : route du jour modele_brow_x, date d\'envoi posée, variables tirées par le code', async () => {
     const t = 'Bonjour, je voudrais changer le point relais de ma commande #15432, il est trop loin pour moi.';
-    const PR = { etat: 30, etatsColis: [30], carrierCode: 'MRE_24R', fulfillment: 'UNFULFILLED' as const, expedieeIlYaJours: null };
+    const PR = { etat: 30, etatsColis: [30], colise: true, carrierCode: 'MRE_24R', fulfillment: 'UNFULFILLED' as const, expedieeIlYaJours: null };
     const s = await decider(t, 'T59', { entree: { intention: 'point_relais', a: n, b: n, commande: PR }, valides: new Set(['T59']), ombre: false, envoi: true });
     assert.deepEqual([s.route, s.routeAujourdhui, s.codeMessage, s.motif, s.diagnostic.etape, s.modele],
       ['modele_brow_x', 'modele_brow_x', 'T59', 'point_relais_non_modifiable', 'moteur_choix', 'client-pr-info-non-modifiable']);

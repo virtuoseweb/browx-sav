@@ -20,7 +20,7 @@ describe('catalogue du moteur : fiches fermées et cohérentes', () => {
   // Réécrit le 2026-11-22 (flux manquants) : l'ancienne liste fermée T15, T19 à T22 reçoit dix codes nouveaux du registre H10.
   // Réécrit le 2026-11-23 (moteur partout) : T10 à T13 (fiches de levée, clés de la table) et T23 (n° introuvable) s'ajoutent.
   it('T15 (lot V4), T19 à T22, les flux manquants (2026-11-22), puis le moteur partout (2026-11-23), codes uniques ; T19 déclaré mais inatteignable (il exige suivi_colis, jamais « sans flux »)', () => {
-    assert.deepEqual(CATALOGUE.map((f) => f.code), ['T15', 'T19', 'T20', 'T21', 'T22', 'T33', 'T76', 'T36', 'T37', 'T39', 'T51', 'T59', 'T69', 'T70', 'T71', 'T10', 'T11', 'T12', 'T13',
+    assert.deepEqual(CATALOGUE.map((f) => f.code), ['T15', 'T19', 'T20', 'T21', 'T22', 'T33', 'T76', 'T36', 'T37', 'T39', 'T51', 'T59', 'T32', 'T69', 'T70', 'T71', 'T10', 'T11', 'T12', 'T13',
       // PRO-PARTENARIAT-1202 (2026-12-02, décision 33) : T31 sous la levée defaut_decision.
       'T31', 'T23',
       // Flux manquants (2026-11-23) : treize fiches de plus.
@@ -102,7 +102,8 @@ describe('conditions : vrai, faux, non évaluable (faux)', () => {
     historique_lu: [{}, null], aucun_remboursement: [{}, null], identite_confirmee: [{ identiteConfirmee: true }, null],
     commande_ancree: [{ numeroRetenu: '#15432' }, null], aucun_veto_texte: [{}, null], pays_tiers_liste: [{ paysTiersListe: true }, null],
     commande_payee: [{ numeroRetenu: '#15432', identiteConfirmee: true }, payee('PAID')],
-    identite_voie1: [ANCRE, cmd()], aucun_signal_hors_verifications: [{ signaux: ['verifications_deja_faites'] }, null], commande_livree: [ANCRE, cmd()], commande_avant_remise: [ANCRE, cmd({ etat: 25, etatsColis: [30], fulfillment: 'UNFULFILLED' })],
+    identite_voie1: [ANCRE, cmd()], aucun_signal_hors_verifications: [{ signaux: ['verifications_deja_faites'] }, null], commande_livree: [ANCRE, cmd()], commande_avant_remise: [ANCRE, cmd({ etat: 30, etatsColis: [30], colise: true, fulfillment: 'UNFULFILLED' })],
+    avant_colisage: [ANCRE, cmd({ etat: 25, etatsColis: [25], colise: false, fulfillment: 'UNFULFILLED' })], sans_adresse_ecrite: [{ motsLus: [] }, null],
     mondial_relay: [ANCRE, cmd()], pays_livraison_tiers: [ANCRE, cmd()], sans_paiement_ni_plainte: [{ vetosTexte: ['chiffre'] }, null],
     sans_douane_ni_express: [{ motsLus: ['formation'] }, null], douane_ecrite: [{ motsLus: ['douane'] }, null], formation_ecrite: [{ motsLus: ['formation'] }, null],
     sans_partenariat_ni_revente: [{ motsLus: [] }, null], zone_livree_ecrite: [{ nomsRenseignesEcrits: ['noms_reconnus_zone_livree'] }, null],
@@ -184,7 +185,11 @@ describe('conditions : vrai, faux, non évaluable (faux)', () => {
     aucun_signal_hors_verifications: [[{ signaux: ['verifications_deja_faites', 'autre_commande'] }, null], [{ signaux: undefined as unknown as string[] }, null]],
     commande_livree: [[ANCRE, cmd({ etat: 70, etatsColis: [70] })], [ANCRE, cmd({ etatsColis: [90, 60] })], [ANCRE, cmd({ etatRelu: false })], [ANCRE, cmd({ annulee: true })]],
     commande_avant_remise: [[ANCRE, cmd({ etat: 40, etatsColis: [40], fulfillment: 'UNFULFILLED' })], [ANCRE, cmd({ etat: 25, etatsColis: [25], fulfillment: 'FULFILLED' })],
-      [ANCRE, cmd({ etat: 1, etatsColis: [], fulfillment: 'UNFULFILLED' })], [ANCRE, cmd({ etat: 25, etatsColis: [25, 40], fulfillment: 'UNFULFILLED' })]],
+      [ANCRE, cmd({ etat: 1, etatsColis: [], fulfillment: 'UNFULFILLED' })], [ANCRE, cmd({ etat: 25, etatsColis: [25, 40], fulfillment: 'UNFULFILLED' })],
+      [ANCRE, cmd({ etat: 25, etatsColis: [25], colise: true, fulfillment: 'UNFULFILLED' })], [ANCRE, cmd({ etat: 30, etatsColis: [30], colise: false, fulfillment: 'UNFULFILLED' })]],
+    avant_colisage: [[ANCRE, cmd({ etat: 30, etatsColis: [30], colise: true, fulfillment: 'UNFULFILLED' })], [ANCRE, cmd({ etat: 40, etatsColis: [40], fulfillment: 'UNFULFILLED' })],
+      [ANCRE, cmd({ etat: 25, etatsColis: [25], fulfillment: 'FULFILLED' })], [ANCRE, cmd({ etat: 25, etatsColis: [25, 40], fulfillment: 'UNFULFILLED' })]],
+    sans_adresse_ecrite: [[{ motsLus: ['adresse'] }, null], [{ motsLus: [], pieceNeutre: true }, null], [{ motsLus: undefined as unknown as string[] }, null]],
     mondial_relay: [[ANCRE, cmd({ carrierCode: 'CHR_STD' })], [ANCRE, cmd({ carrierCode: null })], [{ ...ANCRE, identiteConfirmee: null }, cmd()]],
     pays_livraison_tiers: [[ANCRE, cmd({ pays: 'FR' })], [ANCRE, cmd({ pays: null })], [ANCRE, cmd({ pays: undefined })]],
     sans_paiement_ni_plainte: [[{ vetosTexte: ['paiement_ou_plainte'] }, null], [{ vetosTexte: undefined as unknown as string[] }, null]],
@@ -292,7 +297,8 @@ describe('catalogue H10 : chaque modèle du registre est une fiche admissible ou
     // F9-TICKET-RETOUR-1202 (2026-12-02) : F9, ticket de retour du colis (comme F6 et F7), non admissible (65).
     // ARTICLE-MANQUANT-SANS-NUMERO-1202 (2026-12-02) : T183, code du routeur sans fiche du moteur, non admissible (66).
     // SUIVI-SANS-LIEN-1202 (2026-12-02) : T184 à T187, codes du routeur sans fiche du moteur, non admissibles (70).
-    assert.equal(FICHES_NON_ADMISSIBLES.length, 70);
+    // COLISE-1216 (2026-12-16) : T32 entre au CATALOGUE (adresse demandée avant le colisage), non admissible de moins (69).
+    assert.equal(FICHES_NON_ADMISSIBLES.length, 69);
     for (const m of MODELES_CATALOGUE) {
       assert.ok(admis.has(m.code) !== non.has(m.code), m.code);
       if (non.has(m.code)) assert.ok(non.get(m.code)!.includes(MANQUE_CONDITIONS), m.code);

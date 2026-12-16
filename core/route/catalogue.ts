@@ -29,7 +29,7 @@ export const CONDITIONS = [
   'premier_message', 'aucune_commande_avant_message', 'historique_lu', 'aucun_remboursement', 'identite_confirmee', 'commande_ancree',
   'aucun_veto_texte', 'pays_tiers_liste', 'commande_payee',
   // Flux manquants (Simon, 2026-11-22) : conditions de fait du registre H10, chacune un prédicat de core/route/conditions.ts.
-  'identite_voie1', 'aucun_signal_hors_verifications', 'commande_livree', 'commande_avant_remise', 'mondial_relay', 'pays_livraison_tiers', 'sans_paiement_ni_plainte', 'sans_douane_ni_express',
+  'identite_voie1', 'aucun_signal_hors_verifications', 'commande_livree', 'commande_avant_remise', 'avant_colisage', 'sans_adresse_ecrite', 'mondial_relay', 'pays_livraison_tiers', 'sans_paiement_ni_plainte', 'sans_douane_ni_express',
   'douane_ecrite', 'formation_ecrite', 'sans_partenariat_ni_revente', 'zone_livree_ecrite', 'zone_ou_iles_ecrite', 'commande_porte_gamme_video',
   'gammes_distribution_renseignees', 'gammes_distribution_vides',
   // Moteur partout (Simon, 2026-11-23) : la table aurait donné ce code sans la garde levée (FaitsReprise.codeTable) ; n° cité introuvable (T23).
@@ -53,7 +53,7 @@ export const GENRE_CONDITION: Readonly<Record<CodeCondition, 'fait' | 'prudence'
   aucun_numero: 'fait', aucune_famille: 'prudence', aucun_signal: 'prudence', sans_sous_type: 'fait', expediteur_authentifie: 'fait',
   sans_reply_to_different: 'fait', sans_citation: 'prudence', premier_message: 'prudence', aucune_commande_avant_message: 'fait', historique_lu: 'fait',
   aucun_remboursement: 'fait', identite_confirmee: 'fait', commande_ancree: 'fait', aucun_veto_texte: 'prudence', pays_tiers_liste: 'fait', commande_payee: 'fait',
-  identite_voie1: 'fait', aucun_signal_hors_verifications: 'fait', commande_livree: 'fait', commande_avant_remise: 'fait', mondial_relay: 'fait',
+  identite_voie1: 'fait', aucun_signal_hors_verifications: 'fait', commande_livree: 'fait', commande_avant_remise: 'fait', avant_colisage: 'fait', sans_adresse_ecrite: 'fait', mondial_relay: 'fait',
   pays_livraison_tiers: 'fait', sans_paiement_ni_plainte: 'fait', sans_douane_ni_express: 'fait', douane_ecrite: 'fait', formation_ecrite: 'fait',
   sans_partenariat_ni_revente: 'fait', zone_livree_ecrite: 'fait', zone_ou_iles_ecrite: 'fait', commande_porte_gamme_video: 'fait',
   gammes_distribution_renseignees: 'fait', gammes_distribution_vides: 'fait', table_donne_T10: 'fait', table_donne_T11: 'fait', table_donne_T12: 'fait',
@@ -249,11 +249,22 @@ export const CATALOGUE: readonly FicheModele[] = [
     processusAttendu: ['information_produit', 'autre'], motifChoisi: 'douane_a_charge_destinataire', regleChoisie: REGLE('T51'), porteNumeroLienOuPrenom: true,
   }),
   fiche({
-    code: 'T59', role: 'reponse', description: 'changer de point relais Mondial Relay avant l\'expédition : plus modifiable, livraison au point indiqué', intentions: ['point_relais'],
+    code: 'T59', role: 'reponse', description: 'changer de point relais Mondial Relay, colis déjà préparé (colisé) : plus modifiable, livraison au point indiqué', intentions: ['point_relais'],
     conditions: ['aucune_famille', 'aucun_signal_hors_verifications', 'sans_sous_type', 'expediteur_authentifie', 'sans_reply_to_different', 'sans_citation',
       'premier_message', 'aucun_remboursement', 'sans_paiement_ni_plainte', ...AVEC_COMMANDE, 'commande_avant_remise', 'mondial_relay'],
     variables: { prenom: 'prenom_voie1', numero_commande: 'numero_commande_ancre' },
     processusAttendu: ['point_relais', 'modification_commande'], motifChoisi: 'point_relais_non_modifiable', regleChoisie: REGLE('T59'), porteNumeroLienOuPrenom: true,
+  }),
+  // T32 (Brow.X, 2026-12-16 : « dès que le colis est préparé par Futurlog "colisé" c'est trop tard ») : changement d'adresse ou de point relais avant le
+  // colisage, nouvelle adresse ni capture encore dans le message : on la demande (question). Point relais ou modification lus : la même réponse avant le
+  // colisage, T59 ou T13 après ; la divergence entre ces deux lectures ne change donc pas la réponse. Le changement lui-même reste le geste d'adresse.
+  fiche({
+    code: 'T32', role: 'question', description: 'changer d\'adresse ou de point relais avant le colisage : nouvelle adresse ou capture du point relais demandée',
+    intentions: ['modification', 'point_relais'],
+    conditions: ['aucune_famille', 'aucun_signal_hors_verifications', 'sans_sous_type', 'expediteur_authentifie', 'sans_reply_to_different', 'sans_citation',
+      'premier_message', 'aucun_remboursement', 'sans_paiement_ni_plainte', ...AVEC_COMMANDE, 'avant_colisage', 'sans_adresse_ecrite'],
+    variables: { prenom: 'prenom_voie1', numero_commande: 'numero_commande_ancre' },
+    processusAttendu: ['point_relais', 'modification_commande'], motifChoisi: 'adresse_demandee', regleChoisie: `§3.1 moteur, T32 (colisé = trop tard, 2026-12-16)`, porteNumeroLienOuPrenom: true,
   }),
   fiche({
     code: 'T69', role: 'question', description: 'demande de distribution ou de revente : gammes ouvertes, présentation du projet demandée', intentions: ['hors_perimetre'],

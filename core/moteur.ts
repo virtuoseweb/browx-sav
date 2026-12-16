@@ -234,6 +234,14 @@ async function deciderMoteurSansInterrupteur(p: ParametresDecision): Promise<Sor
   const liste = repliT15 ? tous.filter((f) => f.code !== 'T15') : tous;
   if (liste.length === 0) {
     p.compter('moteur_aucun_admissible');
+    // POURQUOI-1216 : pour chaque fiche de cette intention, le premier filtre qui l'écarte (codes seuls) : dit quelle condition empêche la réponse type.
+    if (!sortie.urgente) {
+      for (const f of CATALOGUE) {
+        if (!f.intentions.includes(faits.intention)) continue;
+        const b = bloqueurFiche(entree, faits, p.valides, p.ombre, f);
+        if (b !== null) p.compter(`moteur_bloqueur_${faits.intention}_${f.code}_${b}`);
+      }
+    }
     return refus('moteur_aucun_admissible');
   }
   // Plafond atteint entre le routage et ici (une exécution partagée) : aucun appel, la sortie d'aujourd'hui.

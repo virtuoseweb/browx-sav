@@ -295,9 +295,10 @@ export const PREDICATS_ACTION: Readonly<Record<ActionRecours, (e: Entree, f: Fai
     const c = commandeAncree(e, f);
     return c !== null && [1, 25, 30].includes(c.etat) && c.etatsColis.every((x) => [1, 25, 30].includes(x)) && c.fulfillment === 'UNFULFILLED';
   },
+  // Brow.X, 2026-12-16 : trop tard dès le colisage chez Futurlog (état 30 colisé).
   modification_adresse: (e, f) => {
     const c = commandeAncree(e, f);
-    return c !== null && [1, 25, 30].includes(c.etat) && c.etatsColis.every((x) => [1, 25, 30].includes(x)) && c.fulfillment === 'UNFULFILLED';
+    return c !== null && [1, 25, 30].includes(c.etat) && c.etatsColis.every((x) => [1, 25, 30].includes(x)) && !(c.etat === 30 && c.colise) && c.fulfillment === 'UNFULFILLED';
   },
   renvoi: (e, f) => {
     const c = commandeAncree(e, f);
