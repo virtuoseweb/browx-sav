@@ -402,9 +402,9 @@ describe('menace : la demande de fond est traitée, quatre cas restent à l\'éq
 describe('SUITE-AUTRE-OMBRE-1203 : levée en ombre seule des suites `autre` sûres', () => {
   const lev = (cause: NonNullable<LectureSuite['cause']>, leveeOmbre = true): LectureSuite => ({ type: 'autre', source: 'ia', cause, ...(leveeOmbre ? { leveeOmbre: true as const } : {}) });
   const BASE = { texte: N, ab: abN, cmd: IMMOBILE, stocke: { modeleDejaEnvoye: 'T10' } } as const;
-  it('trois causes levées : la route, le modèle et le motif d\'une nouvelle demande, route du jour l\'exception, cause au diagnostic', () => {
+  it('quatre causes levées : la route, le modèle et le motif d\'une nouvelle demande, route du jour l\'exception, cause au diagnostic', () => {
     const nouvelle = decider({ ...BASE, lecture: NOUVELLE });
-    for (const cause of ['ia_autre', 'relance_hors_lexique', 'reponse_sans_question'] as const) {
+    for (const cause of ['ia_autre', 'relance_hors_lexique', 'reponse_sans_question', 'confiance_moyenne'] as const) {
       const s = decider({ ...BASE, lecture: lev(cause) });
       assert.deepEqual([s.route, s.codeMessage, s.motif, s.regle], [nouvelle.route, nouvelle.codeMessage, nouvelle.motif, nouvelle.regle], cause);
       assert.equal(cle(s), 'flux_1_C>exception/T2/colis_immobile_reclamation', cause);
@@ -417,7 +417,7 @@ describe('SUITE-AUTRE-OMBRE-1203 : levée en ombre seule des suites `autre` sûr
     assert.equal(cle(decider({ ...BASE, lecture: lev('ia_autre'), suite: envoi })), 'flux_1_C>exception/T2/colis_immobile_reclamation');
   });
   it('réel (sans marque) ou cause douteuse marquée : l\'équipe, reponse_apres_modele, cause au diagnostic seulement', () => {
-    for (const [cause, marque] of [['ia_autre', false], ['relance_hors_lexique', false], ['consigne', true], ['confiance', true], ['citations', true], ['type_inconnu', true], ['ia_absente', true]] as const) {
+    for (const [cause, marque] of [['ia_autre', false], ['relance_hors_lexique', false], ['confiance_moyenne', false], ['consigne', true], ['confiance', true], ['citations', true], ['type_inconnu', true], ['ia_absente', true]] as const) {
       const s = decider({ ...BASE, lecture: lev(cause, marque) });
       assert.equal(cle(s), 'exception>exception/-/reponse_apres_modele', cause);
       assert.deepEqual(s.diagnostic.suite, { type: 'autre', source: 'ia', issue: 'equipe', cause }, cause);

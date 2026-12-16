@@ -48,7 +48,7 @@ import { CONVERSATION_INITIALE, lireReponse } from './conversation.ts';
 import { causeLevee, decisionRelance, memeModele, plafondAtteint, typeParRegle } from './suite.ts';
 import type { IssueSuite, SourceSuite, TypeSuite } from './suite.ts';
 import { argentConditionnelSeul, consigneLue, paiementConteste } from './exclusions-dures.ts';
-import { CODES_NEGOCIATION_REPONDUS, CODES_TABLE_LEVEE, INTENTIONS, LEVEE_ARGENT_CONDITIONNEL, LEVEE_SIGNAL_TRANSPORTEUR, MESSAGES_ATTENTE, MODELES, MODELES_OMBRE_SEULE, brouillonFerme, NATURE_APRES_T9, PAYS_UE, SIGNAUX, SOUS_TYPES_LUS } from './route/types.ts';
+import { CODES_NEGOCIATION_REPONDUS, INTENTIONS_SANS_PARCOURS, CODES_TABLE_LEVEE, INTENTIONS, LEVEE_ARGENT_CONDITIONNEL, LEVEE_SIGNAL_TRANSPORTEUR, MESSAGES_ATTENTE, MODELES, MODELES_OMBRE_SEULE, brouillonFerme, NATURE_APRES_T9, PAYS_UE, SIGNAUX, SOUS_TYPES_LUS } from './route/types.ts';
 import type {
   AutreCommande,
   CodeAction,
@@ -1759,9 +1759,7 @@ function routerSansInterrupteur(e: Entree): Sortie {
 
   // produit_defectueux n'y est plus (lot 6, 2026-11-16) : il passe les vetos et les signaux, puis sa ligne du §3.1 (T16). Avant, il sortait ici, AVANT
   // les vetos : un défaut avec une allergie sortait en intention_produit_defectueux_sans_flux, jamais en veto_sante (motif gardé pour l'historique).
-  const aucuneIntentionAction: readonly Intention[] = [
-    'facture', 'autre_sav', 'hors_perimetre', 'point_relais', 'suivi_retour', 'annulation', 'modification',
-  ];
+  const aucuneIntentionAction = INTENTIONS_SANS_PARCOURS;
   // T18 (lot 6, 2026-11-16) : seul un partenariat DÉCLARÉ dans le formulaire (catégorie repliée « Partenariat / Collaboration »), lu hors_perimetre
   // par A et B (concordance déjà faite), continue vers les vetos et la branche T18 plus bas ; tout autre hors_perimetre garde l'exception d'avant.
   // Revue du lot 6 : la catégorie n'est qu'une déclaration ; le message lui-même doit parler d'un partenariat (collaboration, ambassadrice, influence,

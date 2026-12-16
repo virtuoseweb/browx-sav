@@ -110,7 +110,9 @@ describe('SUITE-AUTRE-OMBRE-1203 : cause du type autre', () => {
   it('une cause par garde, null hors `autre`', () => {
     const cas: [string, SortieClassifieurSuite | null][] = [
       ['ia_absente', null], ['type_inconnu', sortie({ type: 'rembourser' as never })], ['consigne', sortie({ consigne_detectee: true })],
-      ['confiance', sortie({ confiance: 'basse' })], ['citations', sortie({ citations: [] })], ['citations', sortie({ citations: ['absent du texte'] })],
+      ['confiance', sortie({ confiance: 'basse' })], ['confiance_moyenne', sortie({ confiance: 'moyenne' })],
+      ['confiance', sortie({ confiance: 'moyenne', citations: [] })], ['confiance', sortie({ confiance: 'moyenne', type: 'relance' })],
+      ['confiance', sortie({ confiance: 'moyenne', type: 'reponse_attendue', repond_a_la_question: true })], ['citations', sortie({ citations: [] })], ['citations', sortie({ citations: ['absent du texte'] })],
       ['relance_hors_lexique', sortie({ type: 'relance' })], ['reponse_sans_question', sortie({ type: 'reponse_attendue' })], ['ia_autre', sortie({ type: 'autre' })],
     ];
     for (const [cause, s] of cas) assert.deepEqual(lectureDeSuite(s, TEXTE), { type: 'autre', cause }, cause);
@@ -129,8 +131,8 @@ describe('SUITE-AUTRE-OMBRE-1203 : cause du type autre', () => {
       assert.equal(causeLevee(l.cause), false);
     }
   });
-  it('causes levées : les trois lectures sûres seules', () => {
-    assert.deepEqual([...CAUSES_AUTRE_LEVEES].sort(), ['ia_autre', 'relance_hors_lexique', 'reponse_sans_question']);
+  it('causes levées : les quatre lectures sûres seules', () => {
+    assert.deepEqual([...CAUSES_AUTRE_LEVEES].sort(), ['confiance_moyenne', 'ia_autre', 'relance_hors_lexique', 'reponse_sans_question']);
     for (const c of CAUSES_AUTRE) assert.equal(causeLevee(c), CAUSES_AUTRE_LEVEES.includes(c), c);
     assert.equal(causeLevee(null), false);
     assert.equal(causeLevee(undefined), false);

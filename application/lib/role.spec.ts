@@ -116,7 +116,7 @@ describe('menu par rôle', () => {
     assert.equal(m.length, 1);
     assert.equal(m[0]!.titre, null);
     assert.deepEqual(m[0]!.entrees.map((e) => [e.libelle, e.href]), [
-      ['Aujourd’hui', '/'], ['Notifications', '/notifications'], ['Demandes', '/dossiers'], ['À confirmer', '/remboursements'], ['Clientes', '/clients'], ['Colis revenus', '/colis-revenus'], ['Stocks', '/stocks'], ['Mes chiffres', '/business'],
+      ['Aujourd’hui', '/'], ['Notifications', '/notifications'], ['Demandes', '/dossiers'], ['Pourquoi laissées', '/pourquoi'], ['À confirmer', '/remboursements'], ['Clientes', '/clients'], ['Colis revenus', '/colis-revenus'], ['Stocks', '/stocks'], ['Mes chiffres', '/business'],
       ...(EMAILS_PRETE ? [['E-mails clientes', '/emails']] : []), ['Base de connaissance', '/connaissance'], ['Parcours', '/parcours'], ['Réglages', '/reglages'],
     ]);
     assert.deepEqual(m[0]!.entrees.filter((e) => e.compteur !== undefined).map((e) => [e.href, e.compteur]), [['/notifications', 'notifications'], ['/remboursements', 'remboursements'], ['/connaissance', 'connaissance']],

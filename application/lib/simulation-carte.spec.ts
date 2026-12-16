@@ -8,6 +8,7 @@ import { cartesAVerifier } from '../../store/mesure-juge.ts';
 import { versionsCourantes } from '../../store/mesure-simulations.ts';
 import type { CarteLue, LigneMesureSimulation } from '../../store/revue-simulations.ts';
 import { trouverMotsInterdits } from './mots-equipe.ts';
+import { explicationDe } from './explications-motifs.ts';
 import { ajouterJoursOuvres, carteVue, echantillonDe } from './simulation-carte.ts';
 import { CARTE, ECARTS_EQUIPE, libelleVariableCarte } from './vocabulaire-simulations.ts';
 import type { CarteVue, Geste, SegmentRendu } from './simulation-carte.ts';
@@ -129,7 +130,7 @@ describe('laissée, rien, décision réelle', () => {
     assert.equal(v.laissee, true);
     assert.deepEqual(v.gestes, []);
     assert.ok(v.pourquoi.includes('Je vous la laisse : photos à regarder.'));
-    assert.equal(v.arret, 'Pièce jointe');
+    assert.equal(v.arret, explicationDe('texte_a_lire_pieces')!.arret); // POURQUOI-1216 : la cause exacte, plus l'étape seule
     assert.ok(v.pourquoi.some((p) => p === 'Texte lu et pièces jointes.'));
   });
   it('motif inconnu : aucun mot inventé et aucun code affiché', () => {
@@ -342,9 +343,8 @@ describe('lot L3 : ce qui manque pour que le service réponde seul, et les étap
   const laissee = (p: Partial<CarteLue> = {}): CarteLue => carte({ route: 'exception', routeAujourdhui: 'exception', codeMessage: null, ...p });
   const f1 = carte({ route: 'flux_1_A2', routeAujourdhui: 'flux_1_A2', codeMessage: null, actions: ['F1'] });
   it('une demande laissée dit en clair ce qui manque, jamais un code ; une demande qui répond ne dit rien', () => {
-    assert.equal(vue(laissee({ motif: 'intention_facture_sans_flux' })).manque, 'Aucun modèle Brow.X ne correspond à ce cas');
-    assert.equal(vue(laissee({ motif: 'classification_absente' })).manque, 'Lecture automatique en échec');
-    assert.equal(vue(laissee({ motif: 'veto_t9_signal' })).manque, 'Une question de précision était prévue, mais le message contient des mots ou un signal que le service ne traite pas seul');
+    // POURQUOI-1216 : ce qui manque vient de la cause exacte (lib/explications-motifs.ts), plus du regroupement large.
+    for (const m of ['intention_facture_sans_flux', 'classification_absente', 'veto_t9_signal']) assert.equal(vue(laissee({ motif: m })).manque, explicationDe(m)!.manque, m);
     assert.equal(vue(carte()).manque, null);
     for (const m of ['intention_facture_sans_flux', 'classification_absente', 'veto_t9_signal', 'veto_t9_vocabulaire', 'menace', 'mixed', 'retractation_retour', 'piece_jointe_inattendue', 'motif_inconnu']) {
       assert.deepEqual(trouverMotsInterdits(vue(laissee({ motif: m })).manque ?? '').map((x) => x.mot), [], m);
@@ -390,5 +390,34 @@ describe('chemin de décision (CHEMIN-DECISION-1215)', () => {
     assert.match(vue(carte({ route: 'exception', routeAujourdhui: 'exception', codeMessage: null, etape: 'recours_equipe' })).chemin, /^L’agent IA, en dernier recours/);
     assert.match(vue(carte({ regle: 'consigne 4' })).chemin, /Votre correction n° 4/);
     assert.equal(vue(carte({ route: 'exception', routeAujourdhui: 'exception', codeMessage: null, etape: null })).chemin, 'Les règles générales du service (sécurité, attente, cas à ne pas traiter seul).');
+  });
+});
+
+describe('POURQUOI-1216 : la cause exacte remplace les étiquettes trop larges (dossier 652)', () => {
+  it('message à plusieurs demandes, sujet « point relais » lu par les deux lecteurs : ni « ne s’accordent pas », ni l’étape seule, et le parcours manquant est dit', () => {
+    const v = vue(carte({ route: 'exception', routeAujourdhui: 'exception', motif: 'mixed', regle: '§2 étape 7, R1', etape: 'classification', intentionA: 'point_relais', intentionB: 'point_relais', codeMessage: null, actions: [] }));
+    assert.ok(v.laissee);
+    assert.match(v.arret!, /plusieurs demandes/);
+    assert.doesNotMatch(`${v.arret} ${v.manque}`, /ne s’accordent pas|Lecture du sujet par les deux lecteurs/);
+    assert.match(v.manque!, /pas encore de parcours pour « point relais »/);
+    assert.ok(v.automatiser !== null && v.automatiser.length > 0);
+  });
+  it('sujet sans parcours : la phrase du parcours manquant n’est pas répétée', () => {
+    const v = vue(carte({ route: 'exception', routeAujourdhui: 'exception', motif: 'intention_point_relais_sans_flux', regle: '§3.1', etape: 'table', intentionA: 'point_relais', intentionB: 'point_relais', codeMessage: null, actions: [] }));
+    assert.doesNotMatch(v.manque!, /Et même sans cela/);
+  });
+  it('vrai désaccord des lecteurs : dit comme tel', () => {
+    const v = vue(carte({ route: 'exception', routeAujourdhui: 'exception', motif: 'divergence_ab', regle: '§2 étape 7', etape: 'classification', intentionA: 'suivi_colis', intentionB: 'point_relais', codeMessage: null, actions: [] }));
+    assert.match(v.arret!, /ne lisent pas la même demande/);
+    assert.doesNotMatch(v.manque!, /Et même sans cela/);
+  });
+  it('pièce jointe non demandée, texte qui laisse aussi la demande : la raison du texte est dite ; texte sans phrase ou absent : rien', () => {
+    const base = { route: 'exception', routeAujourdhui: 'exception', motif: 'piece_jointe_inattendue', regle: 'R2.2', etape: 'pieces', codeMessage: null, actions: [] };
+    const v = vue(carte({ ...base, texteDerrierePiece: 'divergence_ab' }));
+    assert.match(v.manque!, /Et même sans la pièce jointe, le texte seul l’aurait arrêté : .*ne lisent pas la même demande/);
+    assert.deepEqual(trouverMotsInterdits(v.manque!).map((m) => m.mot), []);
+    assert.doesNotMatch(vue(carte({ ...base, texteDerrierePiece: 'motif_jamais_vu' })).manque!, /Et même sans la pièce/);
+    assert.doesNotMatch(vue(carte({ ...base, texteDerrierePiece: null })).manque!, /Et même sans la pièce/);
+    assert.doesNotMatch(vue(carte({ ...base, motif: 'mixed', texteDerrierePiece: 'divergence_ab' })).manque!, /Et même sans la pièce/);
   });
 });

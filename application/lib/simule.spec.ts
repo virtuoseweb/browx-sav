@@ -101,7 +101,7 @@ describe('ce que le service aurait fait', () => {
       ['intention_autre_sav_sans_flux', 'exception', 'exception', 'sans_modele'], ['intention_hors_perimetre_sans_flux', 'exception', 'exception', 'sans_modele'],
       ['precision_divergente', 'exception', 'exception', 'information_manquante'], ['veto_t9_signal', 'exception', 'exception', 'precision_bloquee'], ['veto_t9_vocabulaire', 'exception', 'exception', 'precision_bloquee'],
       ['reference_temporelle_non_verifiee', 'exception', 'exception', 'information_manquante'], ['historique_colisage_insuffisant', 'exception', 'exception', 'information_manquante'],
-      ['mixed', 'exception', 'exception', 'lecture_incertaine'], ['preuve_invalide', 'exception', 'exception', 'lecture_incertaine'], ['divergence_ab', 'exception', 'exception', 'lecture_incertaine'],
+      ['mixed', 'exception', 'exception', 'plusieurs_demandes'], ['preuve_invalide', 'exception', 'exception', 'lecture_non_fiable'], ['langue_non_concordante', 'exception', 'exception', 'langue'], ['divergence_ab', 'exception', 'exception', 'lecture_incertaine'],
       ['manques_differents', 'exception', 'exception', 'lecture_incertaine'], ['classification_absente', 'exception', 'exception', 'lecture_en_echec'], ['fil_humain', 'exception', 'exception', 'reprise'],
       ['retractation_retour', 'exception', 'exception', 'remboursement'], ['retour_ou_remboursement_existant', 'exception', 'exception', 'remboursement'], ['remboursement_demande', 'exception', 'exception', 'remboursement'],
       ['t9_precision', 'modele_brow_x', 'exception', 'fermee'], ['commande_en_preparation', 'modele_brow_x', 'exception', 'fermee'], ['motif_jamais_vu', 'exception', 'exception', 'autre'],

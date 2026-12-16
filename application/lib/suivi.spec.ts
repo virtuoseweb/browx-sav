@@ -284,7 +284,7 @@ describe('rendu : synthèse, lignes, bande', () => {
 describe('rendu : frise de la page d’une demande', () => {
   const carte = (id: number, p: Partial<CarteVue> = {}): CarteVue => ({
     genre: 'simulation', id, cle: `simulation-${id}`, le: new Date('2026-11-13T09:00:00Z'), titre: 'Ce que le service aurait fait', rang: id, rangPhrase: `Étape ${id}`, reponseLe: null,
-    headline: 'Le service aurait répondu.', gestes: [], relance: null, nonSimule: [], manque: null, pourquoi: [], arret: null, faits: [], sortie: 'Rien n’est parti.',
+    headline: 'Le service aurait répondu.', gestes: [], relance: null, nonSimule: [], manque: null, automatiser: null, pourquoi: [], arret: null, faits: [], sortie: 'Rien n’est parti.',
     comparaison: null, avis: { mon: null, autres: 0 }, laissee: false, rien: false, sansReponsesPrecedentes: false, gestesSiAutorise: false, genreGeste: null, ...p,
   } as unknown as CarteVue);
   const rendre = (cartes: CarteVue[], carteRetour: string | null = null) => renderToStaticMarkup(createElement(CartesService, {

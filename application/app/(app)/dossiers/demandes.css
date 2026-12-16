@@ -162,7 +162,7 @@
 .dm-lignes { list-style: none; margin: 0; padding: 0; border-radius: var(--r-md); background: var(--canvas); box-shadow: var(--o-1); }
 .dm-ligne + .dm-ligne { border-top: 1px solid var(--hairline); }
 .dm-ligne a {
-  display: grid; grid-template-columns: minmax(140px, 1.2fr) minmax(140px, 1.4fr) minmax(120px, 1fr) minmax(160px, auto); align-items: center;
+  display: grid; grid-template-columns: minmax(140px, 1.2fr) minmax(140px, 1.4fr) minmax(120px, 1fr) 220px; align-items: center; /* colonnes fixes : deux étiquettes ne décalent plus la ligne (Brow.X, 2026-12-16) */
   gap: var(--e-4); min-height: 48px; padding: var(--e-2) var(--e-4); color: var(--ink); transition: background-color 120ms;
 }
 .dm-ligne a:visited { color: var(--ink); }
@@ -173,7 +173,7 @@
 .dm-ligne-nom { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dm-ligne-sujet { color: var(--body); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dm-ligne-quand { color: var(--body); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.dm-ligne-etat { justify-self: end; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--espace-1, 0.25rem); }
+.dm-ligne-etat { justify-self: end; display: flex; flex-direction: column; align-items: flex-end; gap: var(--espace-1, 0.25rem); } /* étiquettes l'une sous l'autre */
 /* « Traitées par le service » : ce que le service a fait ou aurait fait, puis ce que l'équipe a fait, sous la ligne (rangée suivante de la grille). */
 .dm-ligne-traitement { grid-area: auto; grid-column: 1 / -1; display: grid; gap: var(--e-1); font-size: 13px; line-height: 20px; min-width: 0; }
 .dm-traitement-service { color: var(--ink); overflow-wrap: anywhere; }

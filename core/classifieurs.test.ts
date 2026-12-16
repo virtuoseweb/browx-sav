@@ -204,11 +204,11 @@ test('modèles : A et le second tri B sur Haiku 5.5 (TRI-B-HAIKU-1129), MODELE_B
   assert.equal(MODELE_MOTEUR, MODELE_B);
   assert.equal(MODELE_REDACTION, MODELE_B);
   assert.equal(MODELE_PIECES, MODELE_B);
-  assert.equal(MODELE_JUGE, MODELE_B);
+  assert.equal(MODELE_JUGE, MODELE_A); // Brow.X, 2026-12-16 : juge sur Haiku
   assert.equal(MODELE_MOTEUR, 'claude-sonnet-5-5');
   assert.equal(MODELE_REDACTION, 'claude-sonnet-5-5');
   assert.equal(MODELE_PIECES, 'claude-sonnet-5-5');
-  assert.equal(MODELE_JUGE, 'claude-sonnet-5-5');
+  assert.equal(MODELE_JUGE, 'claude-haiku-5-5');
   assert.notEqual(SYSTEME_A, SYSTEME_B);
 });
 

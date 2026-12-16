@@ -626,3 +626,9 @@ export interface Sortie {
   envoiAuPlusTot: string | null; // ISO UTC
   diagnostic: Diagnostic;
 }
+
+// Sujets sans parcours (§3.1) : lus seuls, ils sortent en `intention_<sujet>_sans_flux`, sauf les cas étroits ouverts dans core/route.ts (T12, T13, T18, T170).
+// Exporté pour dire à l'équipe, sur une demande arrêtée plus tôt, que ce sujet n'aurait de toute façon pas eu de réponse (application/lib/simulation-carte.ts) ; utilisé par core/route.ts.
+export const INTENTIONS_SANS_PARCOURS: readonly Intention[] = [
+  'facture', 'autre_sav', 'hors_perimetre', 'point_relais', 'suivi_retour', 'annulation', 'modification',
+];

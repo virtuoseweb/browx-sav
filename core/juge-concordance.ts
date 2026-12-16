@@ -10,12 +10,13 @@ import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
 import { z } from 'zod';
 import { isFatal } from './classify.ts';
 import type { ClassifierClient, ClassifyOptions } from './classify.ts';
-import { DEFINITIONS, MAX_TOKENS_CLASSIFIEUR, MODELE_B } from './classifieurs.ts';
+import { DEFINITIONS, MAX_TOKENS_CLASSIFIEUR, MODELE_A } from './classifieurs.ts';
 import type { ErreurClassifieur, MotifErreur, UsageClassifieur } from './classifieurs.ts';
 import { INTENTIONS } from './route/types.ts';
 import type { Intention } from './route/types.ts';
 
-export const MODELE_JUGE = MODELE_B; // Sonnet 5.5
+// Brow.X, 2026-12-16 (« ok pour 20 pardon avec haiku et pas que les dernières demandes ») : juge sur Haiku 5.5, plafond du mois à 20 $.
+export const MODELE_JUGE = MODELE_A; // Haiku 5.5
 export const TEXTE_MAX = 6000; // caractères gardés par texte (réponse de l'équipe, demande de la cliente)
 
 // Ce que l'équipe a FAIT (liste fermée).

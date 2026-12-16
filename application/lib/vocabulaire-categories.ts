@@ -148,6 +148,10 @@ export const RAISONS_SIMULEES = {
   sans_modele: 'Aucun modèle Brow.X ne correspond à ce cas',
   lecture_en_echec: 'Lecture automatique en échec',
   lecture_incertaine: 'Les deux lectures du message ne s’accordent pas',
+  // POURQUOI-1216 : trois causes autrefois rangées à tort sous « ne s'accordent pas » (les lecteurs peuvent être d'accord sur le sujet).
+  plusieurs_demandes: 'Le message contient plusieurs demandes à la fois',
+  langue: 'La langue ou l’alphabet du message n’est pas sûr',
+  lecture_non_fiable: 'Un lecteur cite des mots qui ne sont pas dans le message',
   information_manquante: 'Il manque une information pour répondre (n° de commande, précision…)',
   precision_bloquee: 'Une question de précision était prévue, mais le message contient des mots ou un signal que le service ne traite pas seul',
   remboursement: 'Rétractation, retour ou remboursement, c’est à votre équipe de décider',
@@ -160,7 +164,8 @@ export const ORDRE_RAISONS_SIMULEES = Object.keys(RAISONS_SIMULEES) as RaisonSim
 
 // changement_adresse_ou_relais (lot 5, 2026-11-16) : aucun modèle Brow.X ne répond à un changement d'adresse sur un colis parti.
 const MOTIF_SANS_MODELE = /^intention_[a-z_]+_sans_flux$|^intention_(inconnue|sans_ligne)$|^changement_adresse_ou_relais$/;
-const MOTIF_LECTURE_INCERTAINE = /^(divergence_|preuve_invalide$|mixed$|langue_|ecriture_non_latine$|manques_differents)/;
+const MOTIF_LECTURE_INCERTAINE = /^(divergence_|manques_differents)/;
+const MOTIF_LANGUE = /^(langue_|ecriture_non_latine$)/;
 // commande_en_preparation_incomplete (2026-11-16) : l'état « incomplète ou stock insuffisant » n'est pas lu (GetOrderErrors), c'est une information
 // manquante pour répondre. commande_en_preparation_en_retard reste « autre » : la donnée est lue, c'est une anomalie à vérifier par l'équipe.
 // trop_tard_colis_immobile (lot 5) reste « autre » pour la même raison : âge du colisage ou du mouvement lu, colis immobile à traiter par l'équipe.
@@ -177,6 +182,9 @@ export function raisonSimulee(motif: string, routePrevue: string, routeAujourdhu
   if (motif === 'fil_humain' || motif === 'conversation_en_cours') return 'reprise';
   if (MOTIF_SANS_MODELE.test(motif)) return 'sans_modele';
   if (MOTIF_REMBOURSEMENT.test(motif)) return 'remboursement';
+  if (motif === 'mixed' || motif === 'fusion_deux_demandes') return 'plusieurs_demandes';
+  if (MOTIF_LANGUE.test(motif)) return 'langue';
+  if (motif === 'preuve_invalide') return 'lecture_non_fiable';
   if (MOTIF_LECTURE_INCERTAINE.test(motif)) return 'lecture_incertaine';
   if (motif === 'veto_t9_vocabulaire' || motif === 'veto_t9_signal') return 'precision_bloquee';
   if (MOTIF_INFORMATION_MANQUANTE.test(motif)) return 'information_manquante';

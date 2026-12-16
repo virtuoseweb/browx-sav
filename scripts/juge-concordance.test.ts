@@ -299,7 +299,7 @@ describe('juge de concordance : rapport', () => {
       }
       assert.ok(r.includes(EN_TETE));
       assert.ok(r.startsWith(`# Concordance de la route d'ombre selon le juge\n\n${EN_TETE}`));
-      const attendu = costUsd('claude-sonnet-5-5', { inputTokens: 3000, outputTokens: 300, cacheCreationTokens: 6000, cacheReadTokens: 9000 });
+      const attendu = costUsd('claude-haiku-5-5', { inputTokens: 3000, outputTokens: 300, cacheCreationTokens: 6000, cacheReadTokens: 9000 });
       assert.match(r, new RegExp(`\\| 3000 \\| 6000 \\| 9000 \\| 300 \\| ${attendu.toFixed(4)} \\|`));
       assert.match(r, /3 ligne\(s\) jugée\(s\), 3 requête\(s\)/);
       assert.match(r, /taux d'indéterminable .*: 1 sur 3 \(33\.3 %\)/);

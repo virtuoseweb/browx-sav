@@ -12,7 +12,8 @@ import { CLE_JUGE, valeurEffective } from '../store/reglages.ts';
 import { compteurs, depsReelles, evaluer, lireVariables } from '../scripts/juge-concordance.ts';
 import type { DepsJuge } from '../scripts/juge-concordance.ts';
 
-export const JUGE_MAX_PAR_EXECUTION = 20;
+// 100 par exécution (Brow.X, 2026-12-16 : « pas que les dernières demandes ») : sur Haiku, environ 0,05 $ ; le retard de 493 étapes se rattrape en quelques passages.
+export const JUGE_MAX_PAR_EXECUTION = 100;
 export type IssueJuge = 'arret' | 'coupe' | 'plafond' | 'juge';
 
 export interface DepsJugeOmbre {
