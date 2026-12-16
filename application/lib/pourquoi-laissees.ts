@@ -18,6 +18,11 @@ export const POURQUOI = {
   indisponible: 'Lecture impossible pour le moment. Rechargez la page.',
 } as const;
 
+// Raison du texte derrière une pièce jointe, en quelques mots : le libellé du motif, sauf l'étape interne de lecture d'une réponse.
+const DERRIERE_COURT: Record<string, string> = { suite_a_classer: 'Réponse de la cliente que le service n’avait pas encore lue' };
+export const derriereCourt = (motif: string, libelle: (m: string) => string | null): string | null =>
+  Object.hasOwn(DERRIERE_COURT, motif) ? DERRIERE_COURT[motif]! : libelle(motif);
+
 const PERIODES = [7, 30, 90] as const;
 export function periodePourquoi(v: string | string[] | undefined): number {
   const n = Number(Array.isArray(v) ? v[0] : v);

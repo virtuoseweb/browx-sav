@@ -354,7 +354,7 @@ const MOTIFS: Record<string, string> = {
   montant_verifie: 'Montant cité : contrôle du paiement',
   // Familles : signal qui bloque l'action, famille de mots étrangère à l'intention, intention sans flux automatique
   ...Object.fromEntries(Object.entries(SIGNAL).map(([k, v]) => [`signal_${k}`, v])),
-  ...Object.fromEntries(Object.entries(FAMILLE_ETRANGERE).map(([k, v]) => [`veto_${k}`, `Le message parle aussi de ${v}`])),
+  ...Object.fromEntries(Object.entries(FAMILLE_ETRANGERE).map(([k, v]) => [`veto_${k}`, `Le message parle aussi de « ${v} »`])),
   ...Object.fromEntries(
     (['facture', 'autre_sav', 'hors_perimetre', 'point_relais', 'suivi_retour', 'annulation', 'modification'] as const)
       .map((i) => [`intention_${i}_sans_flux`, `${LIBELLE_INTENTION[i]}, sans traitement automatique`]),
