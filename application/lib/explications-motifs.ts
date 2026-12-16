@@ -39,7 +39,7 @@ const ECRITES: Record<string, Explication> = {
   fil_humain: e(
     'Une personne de l’équipe avait déjà écrit dans cette conversation : le service se retire alors, par règle.',
     'Rien ne manque pour répondre : c’est la règle qui l’arrête.',
-    'C’est une règle choisie : le service pourrait continuer à répondre dans une conversation déjà reprise, si vous le décidez.',
+    'C’est un garde-fou choisi : le lever se décide avec Simon, après mesure de ce que le service aurait répondu dans ces conversations.',
   ),
   fil_clos_rouvert: e(
     'Ce fil était clos et la cliente vient d’y réécrire.',
