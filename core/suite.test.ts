@@ -112,7 +112,7 @@ describe('SUITE-AUTRE-OMBRE-1203 : cause du type autre', () => {
       ['ia_absente', null], ['type_inconnu', sortie({ type: 'rembourser' as never })], ['consigne', sortie({ consigne_detectee: true })],
       ['confiance', sortie({ confiance: 'basse' })], ['confiance_moyenne', sortie({ confiance: 'moyenne' })],
       ['confiance', sortie({ confiance: 'moyenne', citations: [] })], ['confiance', sortie({ confiance: 'moyenne', type: 'relance' })],
-      ['confiance', sortie({ confiance: 'moyenne', type: 'reponse_attendue', repond_a_la_question: true })], ['citations', sortie({ citations: [] })], ['citations', sortie({ citations: ['absent du texte'] })],
+      ['confiance_moyenne', sortie({ confiance: 'moyenne', type: 'reponse_attendue', repond_a_la_question: true })], ['confiance', sortie({ confiance: 'moyenne', type: 'reponse_attendue', repond_a_la_question: false })], ['confiance', sortie({ confiance: 'moyenne', type: 'remerciement' })], ['citations', sortie({ citations: [] })], ['citations', sortie({ citations: ['absent du texte'] })],
       ['relance_hors_lexique', sortie({ type: 'relance' })], ['reponse_sans_question', sortie({ type: 'reponse_attendue' })], ['ia_autre', sortie({ type: 'autre' })],
     ];
     for (const [cause, s] of cas) assert.deepEqual(lectureDeSuite(s, TEXTE), { type: 'autre', cause }, cause);

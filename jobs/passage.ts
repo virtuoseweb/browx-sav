@@ -740,6 +740,8 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
     };
     compter(`suite_lue_${lectureSuite.type}`);
     if (lue.cause !== null) compter(`suite_autre_${lue.cause}`);
+    // POURQUOI-1216 : ce que l'IA a lu derrière un `autre` (type et confiance, codes fermés du schéma) : dit quelle garde lever, sans texte client.
+    if (lue.cause !== null) compter(`suite_ia_${r.sortie.type}_${r.sortie.confiance}`);
     const e2: Entree = { ...entree, lectureSuite };
     const s2 = routerFn(e2);
     return s2.motif === 'suite_a_classer' || suiteDerrierePiece(s2) ? sansSuite() : { entree: e2, sortie: s2 };
