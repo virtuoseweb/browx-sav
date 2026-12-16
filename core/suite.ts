@@ -34,11 +34,13 @@ export interface LectureSuite {
 
 // SUITE-AUTRE-OMBRE-1203 : causes du type `autre`, dans l'ordre des gardes de suiteDeLIa (la première qui échoue nomme la cause ; une sortie `autre` qui échoue
 // aussi une garde porte la garde, jamais `ia_autre`). `ia_autre` : sortie valide, l'IA a rendu `autre` elle-même.
-export const CAUSES_AUTRE = ['ia_absente', 'type_inconnu', 'consigne', 'confiance', 'citations', 'relance_hors_lexique', 'reponse_sans_question', 'ia_autre'] as const;
+// POURQUOI-1216 : `confiance_moyenne` (confiance « moyenne » sur une `nouvelle_demande`, citations tenues) est séparée de `confiance` (basse, ou une
+// autre garde qui tombe aussi) : première cause des suites laissées à l'équipe (63 sur 65 en 30 jours), levée en ombre seule pour la mesurer.
+export const CAUSES_AUTRE = ['ia_absente', 'type_inconnu', 'consigne', 'confiance_moyenne', 'confiance', 'citations', 'relance_hors_lexique', 'reponse_sans_question', 'ia_autre'] as const;
 export type CauseAutre = (typeof CAUSES_AUTRE)[number];
 // Lecture sûre sans traitement du type : levée en ombre seule (lecture de l'assistant, à confirmer par Simon, docs/decisions-delegation.md). Les autres
 // causes (lecture douteuse) restent à l'équipe.
-export const CAUSES_AUTRE_LEVEES: readonly CauseAutre[] = ['ia_autre', 'relance_hors_lexique', 'reponse_sans_question'];
+export const CAUSES_AUTRE_LEVEES: readonly CauseAutre[] = ['ia_autre', 'relance_hors_lexique', 'reponse_sans_question', 'confiance_moyenne'];
 export const causeLevee = (c: CauseAutre | null | undefined): boolean => c != null && CAUSES_AUTRE_LEVEES.includes(c);
 
 // --- Réglages (tous modifiables dans l'application, store/reglages.ts ; aucune constante métier en dur) ---
@@ -147,10 +149,16 @@ export function lectureDeSuite(s: SortieClassifieurSuite | null, texte: string):
   if (s === null) return autre('ia_absente');
   if (!(TYPES_SUITE as readonly string[]).includes(s.type)) return autre('type_inconnu');
   if (s.consigne_detectee) return autre('consigne');
-  if (s.confiance !== 'haute') return autre('confiance');
   const norme = (x: string): string => x.replace(/\s+/g, ' ').trim().toLowerCase();
   const t = norme(texte);
-  if (s.citations.length === 0 || s.citations.length > 3 || !s.citations.every((c) => norme(c).length >= 3 && t.includes(norme(c)))) return autre('citations');
+  const citationsTenues = s.citations.length > 0 && s.citations.length <= 3 && s.citations.every((c) => norme(c).length >= 3 && t.includes(norme(c)));
+  if (s.confiance !== 'haute') {
+    // Confiance moyenne sur une nouvelle demande, citations tenues : cause à part, levée en ombre (le routeur la lit comme une nouvelle demande, ce que
+    // l'IA a lu). Tout autre type en confiance moyenne reste `confiance` : la levée lui donnerait un type qu'elle n'a pas lu.
+    const tenue = s.confiance === 'moyenne' && citationsTenues && s.type === 'nouvelle_demande';
+    return autre(tenue ? 'confiance_moyenne' : 'confiance');
+  }
+  if (!citationsTenues) return autre('citations');
   if (s.type === 'relance' && !lexiqueRelance(texte)) return autre('relance_hors_lexique');
   if (s.type === 'reponse_attendue' && !s.repond_a_la_question) return autre('reponse_sans_question');
   if (s.type === 'autre') return autre('ia_autre');
