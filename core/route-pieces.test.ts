@@ -579,11 +579,12 @@ describe('pièce non demandée lue (G4) : reste à l\'équipe', () => {
       assert.equal(s.diagnostic.texteInattendu?.codeMessage, c);
     }
   });
-  it('image en ligne au-dessus du seuil avec la pièce jointe : aucune lecture (elle ne serait pas lue)', () => {
-    for (const l of [undefined, lues(capture())]) {
-      const s = router(entree({ ...CAS.T11, lecture: true, ...(l === undefined ? {} : { pieces: l }), entree: (e) => { e.imagesEnLigneKo = [40]; } }));
-      exception(s, 'piece_jointe_inattendue');
-    }
+  it('image en ligne au-dessus du seuil avec la pièce jointe : lue avec elle (POURQUOI-1216), jamais passée sans avoir été lue', () => {
+    const avec = (l?: ReturnType<typeof lues>) => router(entree({ ...CAS.T11, lecture: true, ...(l === undefined ? {} : { pieces: l }), entree: (e) => { e.imagesEnLigneKo = [40]; } }));
+    exception(avec(), 'pieces_a_lire');
+    exception(avec(lues(capture())), 'piece_jointe_inattendue'); // lecture sans l'image en ligne
+    assert.equal(avec({ ...lues(capture()), enLigneIncluses: true }).diagnostic.texteInattendu, undefined);
+    assert.equal(avec({ ...lues(capture()), enLigneIncluses: true }).motif, router(entree({ ...CAS.T11, lecture: true, pieces: lues(capture()) })).motif);
   });
   it('texte lu sous un en-tête de la boutique : la garde de lecture n\'est pas desserrée, aucune lecture', () => {
     for (const l of [undefined, lues(capture())]) {

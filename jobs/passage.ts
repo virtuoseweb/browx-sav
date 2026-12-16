@@ -1763,9 +1763,12 @@ export async function routerAvecPieces(
   if (sortie.motif !== 'pieces_a_lire') return { entree, sortie };
   // PIECES-RECOURS-OUVERTES (ombre seule) : la lecture demandée pour le recours lit aussi les images en ligne lourdes (une image en ligne seule n'a
   // aucune pièce jointe : contexte d'une pièce non demandée). Toute autre lecture : les seules pièces jointes, comme avant.
+  // POURQUOI-1216 (Brow.X, 2026-12-16) : une pièce non demandée est lue avec les images collées dans le message, recours ou non ; les pièces demandées
+  // (photos, attestation) restent lues seules (une image de signature n'est jamais un justificatif).
   const pourRecours = sortie.regle === REGLE_LECTURE_RECOURS;
-  const ctx = contexteLecture(entree) ?? (pourRecours && enLigne.length > 0 ? { intention: 'non_demandee' as const, carrierCode: null, prenom: null } : null);
-  const aLire = pourRecours ? [...pieces, ...enLigne] : pieces;
+  const ctx = contexteLecture(entree) ?? (enLigne.length > 0 ? { intention: 'non_demandee' as const, carrierCode: null, prenom: null } : null);
+  const avecEnLigne = ctx?.intention === 'non_demandee' && enLigne.length > 0;
+  const aLire = avecEnLigne ? [...pieces, ...enLigne] : pieces;
   let lecture: Entree['pieces'];
   if (ctx === null || !d.lireOctets || !d.client) {
     d.compter('pieces_non_lues_arret');
@@ -1780,7 +1783,7 @@ export async function routerAvecPieces(
       ecrireAppel: async (a) => (ecrire ? ecrire(a) : false),
     });
     if (r.type === 'reporte') return null;
-    lecture = pourRecours && enLigne.length > 0 ? { ...r.lecture, enLigneIncluses: true } : r.lecture;
+    lecture = avecEnLigne ? { ...r.lecture, enLigneIncluses: true } : r.lecture;
     if (pourRecours) d.compter(enLigne.length > 0 ? (pieces.length > 0 ? 'pieces_recours_jointes_et_en_ligne' : 'pieces_recours_en_ligne_seules') : 'pieces_recours_jointes_seules');
   }
   const relue = { ...entree, pieces: lecture };
