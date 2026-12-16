@@ -18,7 +18,7 @@ import * as routeur from '../route.ts';
 import { GRAPHE, NOEUDS, SORTIES, cleDeSortie, MOTIFS_DU_GRAPHE, REGLES_DU_GRAPHE } from './graphe.ts';
 import { CATALOGUE } from './catalogue.ts';
 import { CODES_NOUVEAUX } from '../catalogue-modeles.ts';
-import { MODELES, ROUTES, SIGNAUX, SOUS_TYPES_LUS } from './types.ts';
+import { INTENTIONS_SANS_PARCOURS, MODELES, ROUTES, SIGNAUX, SOUS_TYPES_LUS } from './types.ts';
 
 const lire = (chemin: string) => readFileSync(new URL(chemin, import.meta.url), 'utf8');
 const SOURCE_ROUTE = lire('../route.ts');
@@ -203,7 +203,7 @@ function listeLitterale(source: string, debut: RegExp): string[] {
 }
 
 const EXCLUSIONS = [...(/export type Exclusion =([^;]+);/.exec(SOURCE_TYPES)?.[1] ?? '').matchAll(/'([^']+)'/g)].map((x) => x[1]!);
-const SANS_FLUX = listeLitterale(SOURCE_ROUTE, /const aucuneIntentionAction[^=]*=\s*\[/);
+const SANS_FLUX: string[] = [...INTENTIONS_SANS_PARCOURS]; // POURQUOI-1216 : la liste du routeur vit dans types.ts (aucuneIntentionAction = INTENTIONS_SANS_PARCOURS)
 const FAMILLES_T9 = listeLitterale(SOURCE_ROUTE, /const FAMILLES_ADMISES_T9[^=]*=\s*\[/);
 // Familles rendues par familleEtrangere : les clés de `marques` et la famille ajoutée à part.
 const FAMILLES = (() => {
