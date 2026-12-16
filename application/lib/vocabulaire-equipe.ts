@@ -1100,6 +1100,10 @@ export const DEMANDE = {
   // Répondre.
   repondre: 'Répondre',
   champ: 'Votre réponse',
+  // REPONSE-PRETE-1216 : réponse préparée par le service à chaque passage, posée dans le champ, relue par l'équipe avant l'envoi.
+  reponsePrete: 'Réponse préparée : relisez-la avant d’envoyer.',
+  aVerifier: 'À vérifier :',
+  aVerifierGlobal: { questions: 'plusieurs questions', mots: 'réponse longue' } as Record<string, string>,
   signature: 'Votre signature est déjà écrite en bas du message.',
   departImmediat: 'Votre réponse part dans quelques minutes. Juste avant, je relis la conversation : si la cliente a écrit entre-temps, rien ne part.',
   departTournee: 'Votre réponse partira avec la tournée de 11 h ou de 19 h 30. Juste avant, je relis la conversation : si la cliente a écrit entre-temps, rien ne part.',

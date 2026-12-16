@@ -88,6 +88,7 @@ export function appelsDesComptes(comptes: Readonly<Record<string, number>>): App
     ...a_('sous_categorie', MODELE_SOUS_CATEGORIE_COUTS, jetonsDes(comptes, 'jetons_sous_categorie')),
     ...a_('enquete', MODELE_ENQUETE_COUTS, jetonsDes(comptes, 'enquete_jetons')),
     ...a_('enquete', MODELE_ENQUETE_COUTS, jetonsDes(comptes, 'proposition_jetons')),
+    ...a_('enquete', MODELE_ENQUETE_COUTS, jetonsDes(comptes, 'reponse_prete_jetons')), // REPONSE-PRETE-1216 : même modèle que l'enquête
     ...a_('pieces', MODELE_PIECES_COUTS, jetonsDes(comptes, 'pieces_cout_en_echec_jetons')),
     ...a_('suite', MODELE_SUITE_COUTS, jetonsDes(comptes, 'jetons_suite')), // lot suites : classifieur de suite, resté en Sonnet (MODELE_B)
   ];

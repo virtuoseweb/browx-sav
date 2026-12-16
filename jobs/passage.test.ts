@@ -2261,7 +2261,10 @@ describe('lot IA-2 : branchements réels de l\'enquête et du suivi Futurlog', (
   it('IA-5 : main lance les propositions APRÈS la clôture et la libération du verrou, avant la fermeture de la base, une seule fois', () => {
     const source = readFileSync(new URL('./passage.ts', import.meta.url), 'utf8');
     const main = source.slice(source.indexOf('async function main('), source.indexOf('if (import.meta.main)'));
-    assert.match(main, /apresVerrou = \(\) => proposerApresVerrou\(base\.db, passageId, suite\);/);
+    // REPONSE-PRETE-1216 : puis les réponses prêtes, pour un passage ordinaire seulement (ni rejeu, ni fil, ni campagne).
+    assert.match(main, /apresVerrou = async \(\) => \{\n\s+await proposerApresVerrou\(base\.db, passageId, suite\);\n\s+if \(reponsesPretes\) await reponsesPretesApresVerrou\(base\.db, passageId, claudeEnquete, config\.SAV_MAILBOX\);\n\s+\};/);
+    assert.match(main, /const reponsesPretes = rejeu === null && filCible === null && campagneCible === null;/);
+    assert.equal(main.match(/reponsesPretesApresVerrou\(/g)?.length, 1);
     const ordre = ['await enqueterApresEnvois(bilan);', 'clorePassage(base.db, passageId, cloture)', 'await deverrouiller(base.sql)', 'if (apresVerrou !== null) await apresVerrou();', 'await base.fermer();']
       .map((x) => main.lastIndexOf(x));
     assert.ok(ordre.every((i) => i > 0), String(ordre));

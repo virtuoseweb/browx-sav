@@ -98,7 +98,7 @@ export interface DemandeEnvoiManuel {
   // (`nouveau_message_cliente`) : elle a écrit entre-temps, l'équipe ne l'a pas lu. Absente (Gmail non lu par la page, campagne) : aucun contrôle de plus.
   vu?: number;
   // Lot K6 : origine du texte, CALCULÉE par le serveur (lib/proposer-base.ts origineEnvoi), jamais lue du formulaire ; absente : `humain`.
-  origine?: 'humain' | 'base_telle_quelle' | 'base_modifiee';
+  origine?: 'humain' | 'base_telle_quelle' | 'base_modifiee' | 'ia_telle_quelle' | 'ia_modifiee'; // ia_* : réponse préparée par le passage (REPONSE-PRETE-1216)
 }
 
 // Délai du passage lancé par l'application : le déclencheur met environ deux minutes à démarrer (docs/application.md §6). Lot L15 (Simon,

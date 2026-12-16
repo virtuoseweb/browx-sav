@@ -74,3 +74,21 @@ export const traductions = pgTable('traductions', {
   check('traductions_longueur', sql`char_length(${t.traduction}) <= 8000`),
   index('traductions_le').on(t.le),
 ]);
+
+// Réponse prête de chaque demande (migration 0092, store/reponses-pretes.ts) : gabarit relu par une personne avant tout envoi, passages à vérifier.
+export interface PassageAVerifier { regle: string; extrait: string | null }
+export const reponsesPretes = pgTable('reponses_pretes', {
+  dossierId: integer('dossier_id').primaryKey(),
+  filId: text('fil_id').notNull(),
+  empreinte: text('empreinte').notNull(),
+  gabarit: text('gabarit').notNull(),
+  aVerifier: jsonb('a_verifier').$type<PassageAVerifier[]>().notNull().default([]),
+  version: text('version').notNull(),
+  passageId: integer('passage_id'),
+  creeLe: instant('cree_le').notNull().defaultNow(),
+}, (t) => [
+  check('reponses_pretes_gabarit', sql`char_length(${t.gabarit}) between 1 and 2000`),
+  check('reponses_pretes_empreinte', sql`${t.empreinte} ~ '^[0-9a-f]{64}$'`),
+  check('reponses_pretes_a_verifier', sql`jsonb_typeof(${t.aVerifier}) = 'array'`),
+  index('reponses_pretes_cree').on(t.creeLe),
+]);
