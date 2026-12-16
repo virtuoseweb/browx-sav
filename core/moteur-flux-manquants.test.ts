@@ -100,6 +100,18 @@ describe('flux manquants : fiches nouvelles admissibles sur leurs faits, et seul
     assert.deepEqual(codes(t, { ...o, commande: { ...PR, etat: 40, etatsColis: [40], fulfillment: 'FULFILLED' } }), []);
     assert.deepEqual(codes(t, { ...o, intention: 'modification' }), [], 'modification : le geste d\'adresse décide, jamais deux réponses');
   });
+  // POURQUOI-1216 : « changer le point relais » lu en modification, état relu : la mention nue n'est ni un événement du transporteur ni une vérification
+  // déjà faite ; la demande arrive à sa sortie (geste d'adresse, sans flux) au lieu de R8. Un autre mot du transporteur reste bloquant.
+  it('modification du point relais, état relu : plus arrêtée par R8 ; « disponible au point relais » le reste', () => {
+    const t = 'Bonjour, je voudrais changer le point relais de ma commande #15432, il est trop loin pour moi.';
+    for (const etat of [1, 25, 40, 70]) {
+      const { sortie } = repris(t, { intention: 'modification', a: n, b: n, commande: { etat, etatsColis: [etat], carrierCode: 'MRE_24R', fulfillment: etat < 40 ? 'UNFULFILLED' : 'FULFILLED', expedieeIlYaJours: etat < 40 ? null : 2 } });
+      assert.notEqual(sortie.motif, 'signal_evenement_transporteur', `état ${etat}`);
+      assert.ok(!sortie.diagnostic.signaux?.includes('verifications_deja_faites'), `état ${etat}`);
+    }
+    const dispo = 'Bonjour, ma commande #15432 est disponible au point relais, je voudrais la modifier.';
+    assert.equal(repris(dispo, { intention: 'modification', a: n, b: n, commande: { etat: 70, etatsColis: [70] } }).sortie.motif, 'signal_evenement_transporteur');
+  });
   it('T69 et T70 : l\'un ou l\'autre selon les gammes renseignées, jamais les deux ; T71 sans valeur', () => {
     const t = 'Bonjour, je souhaiterais distribuer vos produits dans mon pays, quelles sont vos conditions ?';
     const o = (v?: Record<string, string[]>): OptionsReprise => ({ intention: 'hors_perimetre', entree: (e) => { SANS_NEGOCIATION(e); if (v) avecValeurs(v)(e); } });

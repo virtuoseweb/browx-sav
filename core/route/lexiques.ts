@@ -333,18 +333,21 @@ const SIG_RETOUR_POSTE = compiler([
 ]);
 const PARCOURS_A = compiler(['portail', 'lien', 'site', 'formulaire']);
 const PARCOURS_B = compiler(['erreur', 'bug', 'bloque*', 'impossible', 'plante*', 'refuse*', 'fonctione* pas', 'marche pas']);
-const SIG_VERIFICATIONS = compiler([
+const MOTS_VERIFICATIONS_HORS_POINT_RELAIS = [
   'voisin*',
   'gardien*',
   'boite aux lettres',
   'avis de passage',
   'bureau de poste',
-  'point relais',
   'livreur appele*',
   'la poste na',
   'la poste ma dit',
   'la poste a repondu',
-]);
+];
+const SIG_VERIFICATIONS = compiler(['point relais', ...MOTS_VERIFICATIONS_HORS_POINT_RELAIS]);
+// T12, T59 (POURQUOI-1216) : la dérogation du point relais retire aussi la mention nue de « vérifications déjà faites » ; sans cela, le même mot
+// bloquait encore par l'autre signal (T7, T13) et la dérogation ne servait à rien. Les autres mots restent.
+const SIG_VERIFICATIONS_SANS_POINT_RELAIS = compiler(MOTS_VERIFICATIONS_HORS_POINT_RELAIS);
 const SIG_AUTRE_COMMANDE = compiler([
   'mes comande*',
   'les deux comande*',
@@ -1317,7 +1320,7 @@ export function lire(texteBrut: string, options: { sansPointRelais?: boolean } =
   if (marqueurNonNie(replie, options.sansPointRelais === true ? SIG_EVENEMENT_SANS_POINT_RELAIS : SIG_EVENEMENT)) signaux.add('evenement_transporteur');
   if (aUnMotif(replie, SIG_RETOUR_POSTE)) signaux.add('retour_deja_poste');
   if (cooccurrence(replie, PARCOURS_A, PARCOURS_B, 5)) signaux.add('parcours_deja_tente');
-  if (aUnMotif(replie, SIG_VERIFICATIONS)) signaux.add('verifications_deja_faites');
+  if (aUnMotif(replie, options.sansPointRelais === true ? SIG_VERIFICATIONS_SANS_POINT_RELAIS : SIG_VERIFICATIONS)) signaux.add('verifications_deja_faites');
   if (aUnMotif(replie, SIG_AUTRE_COMMANDE) || cooccurrence(replie, AUTRE_A, AUTRE_B, 3) || suivi(replie, PREMIERE_COMANDE, PAS_ARIVEE, 5))
     signaux.add('autre_commande');
 

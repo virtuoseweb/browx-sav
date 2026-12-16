@@ -1925,6 +1925,9 @@ function routerSansInterrupteur(e: Entree): Sortie {
   // T59 (flux manquants, 2026-11-22) : en reprise seulement (moteur ouvert), un changement de point relais sur une commande à l'état 25 ou 30 ne lit pas le
   // mot « point relais » comme un événement du transporteur (même levée que T12) ; un signal de A ou B reste bloquant. Moteur coupé : rien ne change.
   if (intention === 'point_relais' && e.moteurActif === true && (etatDuNumero === 25 || etatDuNumero === 30)) sansPointRelais = true;
+  // POURQUOI-1216 : une modification lue sur une commande dont l'état est relu (T32, T13) ; « changer mon point relais » est l'objet de la demande,
+  // pas un événement du transporteur. Même levée que T59, moteur ouvert seulement ; un signal de A ou B et les autres mots restent bloquants.
+  if (intention === 'modification' && e.moteurActif === true && etatDuNumero !== undefined) sansPointRelais = true;
   // T13 : une annulation ou une modification sur une commande à un état de ETATS_COLIS_TROP_TARD continue vers la table (vetos, signaux, R5, R6,
   // identité, puis la ligne du §3.1) ; sans n° ou à un autre état (1, 25, 70, 90), l'exception d'avant, urgence R9 comprise.
   const candidatT13 = (intention === 'annulation' || intention === 'modification') && etatDuNumero !== undefined && ETATS_COLIS_TROP_TARD.includes(etatDuNumero);

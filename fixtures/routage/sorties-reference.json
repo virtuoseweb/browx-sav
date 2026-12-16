@@ -33695,9 +33695,7 @@
      "familles": [
       "demande"
      ],
-     "signaux": [
-      "verifications_deja_faites"
-     ],
+     "signaux": [],
      "identiteConfirmee": true
     }
    }
@@ -34763,7 +34761,6 @@
       "demande"
      ],
      "signaux": [
-      "verifications_deja_faites",
       "evenement_transporteur"
      ],
      "identiteConfirmee": true,
@@ -37271,9 +37268,7 @@
      "familles": [
       "demande"
      ],
-     "signaux": [
-      "verifications_deja_faites"
-     ],
+     "signaux": [],
      "identiteConfirmee": true
     }
    }
