@@ -1924,7 +1924,8 @@ function routerSansInterrupteur(e: Entree): Sortie {
   if (intention === 'point_relais' && candidatT12) pointRelaisAGarder = true;
   // T59 (flux manquants, 2026-11-22) : en reprise seulement (moteur ouvert), un changement de point relais sur une commande à l'état 25 ou 30 ne lit pas le
   // mot « point relais » comme un événement du transporteur (même levée que T12) ; un signal de A ou B reste bloquant. Moteur coupé : rien ne change.
-  if (intention === 'point_relais' && e.moteurActif === true && (etatDuNumero === 25 || etatDuNumero === 30)) sansPointRelais = true;
+  // COLISE-1216 : à l'état 1 aussi (T32, adresse demandée avant le colisage) ; rien n'est encore remis au transporteur.
+  if (intention === 'point_relais' && e.moteurActif === true && (etatDuNumero === 1 || etatDuNumero === 25 || etatDuNumero === 30)) sansPointRelais = true;
   // POURQUOI-1216 : une modification lue sur une commande dont l'état est relu (T32, T13) ; « changer mon point relais » est l'objet de la demande,
   // pas un événement du transporteur. Même levée que T59, moteur ouvert seulement ; un signal de A ou B et les autres mots restent bloquants.
   if (intention === 'modification' && e.moteurActif === true && etatDuNumero !== undefined) sansPointRelais = true;

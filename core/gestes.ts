@@ -172,7 +172,8 @@ export function conclureGeste(e: EntreeConclusion): Conclusion {
     if (e.shopify.annulee) return { aucun: 'deja_annulee' };
     if (e.shopify.rembourse || e.shopify.retour) return { aucun: 'deja_traitee' };
     if (e.shopify.expedition !== 'UNFULFILLED') return { aucun: 'shopify_expediee' };
-    if (e.futurlog.etat === 1 && !e.futurlog.colis) return { type: 'adresse', voie: 'ticket_f7' };
+    // Brow.X, 2026-12-16 (« dès que le colis est préparé par Futurlog, colisé, c'est trop tard ») : comme l'annulation, états 1, 25 et 30 sans colis.
+    if (!e.futurlog.colis && (e.futurlog.etat === 1 || e.futurlog.etat === 25 || e.futurlog.etat === 30)) return { type: 'adresse', voie: 'ticket_f7' };
     return { aucun: 'etat_futurlog' };
   }
   // Annulation : gardes de T13 rejouées (le routeur sort avant elles), comme l'exigent F6 et T54 (core/catalogue-modeles.ts).
@@ -388,7 +389,7 @@ export function gestePermis(r: RelectureGeste): Permission {
       if (f.etat !== 6) return non('etat_change');
       return shopifyAnnulable(r.shopify) ?? { permis: true };
     case 'ticket_f7': {
-      if (f.etat !== 1 || f.colis) return non('etat_change');
+      if ((f.etat !== 1 && f.etat !== 25 && f.etat !== 30) || f.colis) return non('etat_change');
       // Annulée, remboursée (ou montant illisible) ou retour ouvert depuis la préparation : la demande est déjà traitée (§5, revue du lot D, S6).
       if (r.shopify.annulee || r.shopify.rembourse || r.shopify.retour) return non('deja_fait');
       if (r.shopify.expedition !== 'UNFULFILLED') return non('etat_change');

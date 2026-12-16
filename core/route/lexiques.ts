@@ -952,6 +952,8 @@ export function motsDeReprise(texteBrut: string): string[] {
   if (motifsDans(MOTS_CODE_PROMO, r)) lus.push('code_promo');
   if (motifsDans(MOTS_CODE_REFUSE, r, 0)) lus.push('code_refuse');
   if (motifsDans(['retour*', 'renvoi*', 'renvoyer', 'return*'], r) && motifsDans(['frais', 'cout*', 'payant*', 'gratuit*', 'combien', 'prix', 'fee|fees', 'cost*'], r)) lus.push('frais_retour');
+  // T32 (2026-12-16) : une adresse écrite (numéro puis type de voie) ; la réponse qui la demande n'est alors jamais choisie.
+  if (/\b\d{1,4}\s*(?:bis|ter)?\s*,?\s+(?:rue|avenue|av|boulevard|bd|bld|chemin|allee|place|impasse|route|quai|cours|residence|lotissement|lieu dit|rte|chem)\b/.test(r)) lus.push('adresse');
   if (motifsDans(MOTS_APPEL, r, 0)) lus.push('appel'); // élision 0 : « m'appeler » se replie en « mapeler »
   // Questions produit (2026-11-23) : sujet d'une question sur un produit, lu par les fiches T120 à T128 et par la fiche T15 (repli seulement quand aucun
   // sujet n'est lu). La formation (T128) reprend le mot `formation` lu plus haut.

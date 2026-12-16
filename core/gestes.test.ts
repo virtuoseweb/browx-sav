@@ -254,8 +254,11 @@ describe('conclureGeste : modification d\'adresse (§5.2)', () => {
   it('seule la sortie intention_modification_sans_flux entre ; changement_adresse_ou_relais n\'est jamais une entrée', () => {
     assert.equal(aucun(modification({ motifRouteur: 'changement_adresse_ou_relais' })), 'sortie_routeur');
   });
-  it('état autre que 1 sans colis, voie 2, A ≠ B, remboursement, Shopify expédiée : aucun geste', () => {
-    for (const etat of [25, 30, 6, 40, 90, null]) assert.equal(aucun(modification({ futurlog: { etat, colis: false } })), 'etat_futurlog', String(etat));
+  // Brow.X, 2026-12-16 : « colisé » = trop tard ; états 1, 25 et 30 sans colis ouvrent le geste, comme l'annulation.
+  it('colisée ou état hors 1, 25, 30, voie 2, A ≠ B, remboursement, Shopify expédiée : aucun geste', () => {
+    for (const etat of [25, 30]) assert.equal(aucun(modification({ futurlog: { etat, colis: false } })), 'geste:adresse:ticket_f7', String(etat));
+    for (const etat of [1, 25, 30]) assert.equal(aucun(modification({ futurlog: { etat, colis: true } })), 'etat_futurlog', `${etat} colisée`);
+    for (const etat of [6, 40, 90, null]) assert.equal(aucun(modification({ futurlog: { etat, colis: false } })), 'etat_futurlog', String(etat));
     assert.equal(aucun(modification({ voieIdentite: 3 })), 'identite_voie');
     assert.equal(aucun(modification({ intentionA: 'annulation' })), 'intentions_divergentes');
     assert.equal(aucun(modification({ texte: 'Je me suis trompée d\'adresse, sinon remboursez-moi la commande 15432.' })), 'remboursement_mele');
@@ -415,10 +418,12 @@ describe('gestePermis : relecture juste avant chaque appel (§8.2)', () => {
     for (const etat of [1, 25, 30]) assert.equal(permis(relecture({ etape: 'ticket_f6', futurlog: { etat, colis: false } })), 'permis', String(etat));
     assert.equal(permis(relecture({ etape: 'ticket_f6', futurlog: { etat: 30, colis: true } })), 'etat_change');
   });
-  it('adresse : état 1 ; adresse Shopify changée par la personne, même pays ; sinon arrêt', () => {
+  it('adresse : état 1, 25 ou 30 sans colis ; adresse Shopify changée par la personne, même pays ; sinon arrêt', () => {
     const adresse = (p: Partial<RelectureGeste> = {}) => relecture({ type: 'adresse', etape: 'ticket_f7', adresse: { empreinteGardee: 'a'.repeat(64), empreinteRelue: 'b'.repeat(64), paysGarde: 'FR', paysRelu: 'FR' }, ...p });
     assert.equal(permis(adresse()), 'permis');
-    assert.equal(permis(adresse({ futurlog: { etat: 25, colis: false } })), 'etat_change');
+    assert.equal(permis(adresse({ futurlog: { etat: 25, colis: false } })), 'permis');
+    assert.equal(permis(adresse({ futurlog: { etat: 30, colis: true } })), 'etat_change', 'colisée');
+    assert.equal(permis(adresse({ futurlog: { etat: 40, colis: false } })), 'etat_change');
     assert.equal(permis(adresse({ adresse: { empreinteGardee: 'a'.repeat(64), empreinteRelue: 'a'.repeat(64), paysGarde: 'FR', paysRelu: 'FR' } })), 'adresse_inchangee');
     assert.equal(permis(adresse({ adresse: { empreinteGardee: 'a'.repeat(64), empreinteRelue: null, paysGarde: 'FR', paysRelu: 'FR' } })), 'adresse_illisible');
     assert.equal(permis(adresse({ adresse: { empreinteGardee: 'a'.repeat(64), empreinteRelue: 'b'.repeat(64), paysGarde: 'FR', paysRelu: 'BE' } })), 'pays_change');

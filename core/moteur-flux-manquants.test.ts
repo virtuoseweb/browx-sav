@@ -96,11 +96,24 @@ describe('flux manquants : fiches nouvelles admissibles sur leurs faits, et seul
     const o: OptionsReprise = { intention: 'point_relais', a: n, b: n, commande: PR };
     assert.deepEqual(codes(t, o), ['T59']);
     // Brow.X, 2026-12-16 : avant le colisage, le point relais se change encore ; « plus possible » serait faux.
-    assert.deepEqual(codes(t, { ...o, commande: { ...PR, etat: 25, etatsColis: [25], colise: false } }), [], 'en préparation, pas colisée');
-    assert.deepEqual(codes(t, { ...o, commande: { ...PR, colise: false } }), [], 'état 30 sans colis préparé');
+    assert.deepEqual(codes(t, { ...o, commande: { ...PR, etat: 25, etatsColis: [25], colise: false } }), ['T32'], 'en préparation, pas colisée : adresse demandée');
+    assert.deepEqual(codes(t, { ...o, commande: { ...PR, colise: false } }), ['T32'], 'état 30 sans colis préparé : adresse demandée');
     assert.deepEqual(codes(t, { ...o, commande: { ...PR, carrierCode: 'CHR_STD' } }), []);
     assert.deepEqual(codes(t, { ...o, commande: { ...PR, etat: 40, etatsColis: [40], fulfillment: 'FULFILLED' } }), []);
     assert.deepEqual(codes(t, { ...o, intention: 'modification' }), [], 'modification : le geste d\'adresse décide, jamais deux réponses');
+  });
+  // Brow.X, 2026-12-16 : « colisé » = trop tard. Avant le colisage, la nouvelle adresse ou le point relais est demandé (T32), lu point relais ou modification.
+  it('T32 : changement d\'adresse ou de point relais avant le colisage, rien d\'écrit : adresse demandée ; colisée, adresse écrite ou pièce : jamais', () => {
+    const t = 'Bonjour, je voudrais changer le point relais de ma commande #15432, il est trop loin pour moi.';
+    const AV = { etat: 25, etatsColis: [25], colise: false, carrierCode: 'MRE_24R', fulfillment: 'UNFULFILLED' as const, expedieeIlYaJours: null };
+    const o: OptionsReprise = { intention: 'point_relais', a: n, b: n, commande: AV };
+    assert.deepEqual(codes(t, o), ['T32']);
+    assert.deepEqual(codes(t, { ...o, intention: 'modification' }), ['T32'], 'lu modification : même réponse');
+    assert.deepEqual(codes(t, { ...o, commande: { ...AV, etat: 1, etatsColis: [1] } }), ['T32'], 'reçue informatiquement');
+    assert.deepEqual(codes(t, { ...o, commande: { ...AV, etat: 30, etatsColis: [30] } }), ['T32'], 'état 30 sans colis préparé');
+    assert.deepEqual(codes(t, { ...o, commande: { ...AV, etat: 30, etatsColis: [30], colise: true } }), ['T59'], 'colisée : trop tard');
+    assert.deepEqual(codes(t, { ...o, commande: { ...AV, fulfillment: 'FULFILLED' } }), [], 'expédiée dans Shopify');
+    assert.deepEqual(codes('Bonjour, pour ma commande #15432 merci de livrer au 12 rue des Lilas à la place.', { ...o, intention: 'modification' }), [], 'adresse écrite');
   });
   // POURQUOI-1216 : « changer le point relais » lu en modification, état relu : la mention nue n'est ni un événement du transporteur ni une vérification
   // déjà faite ; la demande arrive à sa sortie (geste d'adresse, sans flux) au lieu de R8. Un autre mot du transporteur reste bloquant.

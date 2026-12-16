@@ -74,6 +74,14 @@ export const PREDICATS: Readonly<Record<CodeCondition, Predicat>> = {
     const c = commandeLue(e, f);
     return c !== null && c.etat === 30 && c.colise === true && c.etatsColis.length > 0 && c.etatsColis.every((x) => x === 30) && c.fulfillment === 'UNFULFILLED';
   },
+  // T32 : pas encore colisée chez Futurlog (états 1, 25, ou 30 sans colis préparé), tous les colis, aucune expédition Shopify (Brow.X, 2026-12-16).
+  avant_colisage: (e, f) => {
+    const c = commandeLue(e, f);
+    return c !== null && [1, 25, 30].includes(c.etat) && c.etatsColis.every((x) => [1, 25, 30].includes(x)) && !(c.etat === 30 && c.colise === true) &&
+      c.fulfillment === 'UNFULFILLED';
+  },
+  // T32 : aucune adresse écrite (numéro et type de voie) et aucune pièce lue dans le message ; mots non lus : faux.
+  sans_adresse_ecrite: (_e, f) => motLu(f, 'adresse') === false && f.pieceNeutre !== true,
   // T59 : livraison Mondial Relay (CarrierCode MRE, docs/flux-livre-non-recu.md §5 ; Mondial Relay n'est plus une exception du livré non reçu depuis le 2026-11-30).
   mondial_relay: (e, f) => {
     const c = commandeLue(e, f);
