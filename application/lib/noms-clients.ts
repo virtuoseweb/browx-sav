@@ -7,7 +7,8 @@ import { desc, inArray } from 'drizzle-orm';
 import { decisions } from '../../store/schema.ts';
 import type { DossierResume } from '../../store/vue-client.ts';
 import { base } from './base.ts';
-import { lireNomsClients, lireNomsDesFils, lireNomsParIds } from './lecture-directe.ts';
+import { lireNomsClients, lireNomsDesFils, lireNomsParIds, nomDeLaClienteDansLeFil } from './lecture-directe.ts';
+import { lireFilsGardes } from '../../store/fils-gardes.ts';
 import type { NomDeClient } from './lecture-directe.ts';
 import { identitesParEmpreintes } from '../../store/identite.ts';
 import { garderLecture, lireLecturesGardees } from '../../store/lectures-gardees.ts';
@@ -51,21 +52,47 @@ export async function avecIdentites(noms: NomsClients, empreintes: string[]): Pr
 
 const sansNom = (noms: Record<string, NomDeClient>, empreintes: string[]): string[] => [...new Set(empreintes)].filter((e) => !nomUtilisable(noms[e]?.nom));
 
-// Dernier recours : le nom lu dans le dernier fil de chaque cliente encore sans nom (lecture Gmail bornée, lib/lecture-directe.ts lireNomsDesFils).
-// L'identifiant Shopify déjà connu est gardé ; le nom ne vit que le temps du rendu.
-export async function avecNomsDesMessages(noms: Record<string, NomDeClient>, empreintes: string[]): Promise<Record<string, NomDeClient>> {
+// Dernier fil de chaque cliente (décision la plus récente), pour lire son nom dans ses messages.
+async function derniersFils(empreintes: string[]): Promise<{ empreinte: string; filId: string }[]> {
+  const fils = await base().db.selectDistinctOn([decisions.demandeurHache], { empreinte: decisions.demandeurHache, filId: decisions.filId }).from(decisions)
+    .where(inArray(decisions.demandeurHache, empreintes)).orderBy(decisions.demandeurHache, desc(decisions.decideLe), desc(decisions.id));
+  return fils.flatMap((f) => (f.empreinte === null ? [] : [{ filId: f.filId, empreinte: f.empreinte }]));
+}
+
+// NOMS-FILS-GARDES-1216 : nom lu dans le fil gardé en base par le passage (fils_gardes), sans aucun appel à Gmail ni à Shopify. La liste a ainsi
+// un nom dès sa première ouverture, même pour une demande arrivée au dernier passage (« Nom indisponible » sur 12 lignes sur 16 le 2026-12-16).
+export async function nomsDesFilsGardes(noms: Record<string, NomDeClient>, empreintes: string[]): Promise<Record<string, NomDeClient>> {
   const sans = sansNom(noms, empreintes);
   if (sans.length === 0) return noms;
   try {
-    const fils = await base().db.selectDistinctOn([decisions.demandeurHache], { empreinte: decisions.demandeurHache, filId: decisions.filId }).from(decisions)
-      .where(inArray(decisions.demandeurHache, sans)).orderBy(decisions.demandeurHache, desc(decisions.decideLe), desc(decisions.id));
-    const lecture = await lireNomsDesFils(process.env, fils.flatMap((f) => (f.empreinte === null ? [] : [{ filId: f.filId, empreinte: f.empreinte }])));
-    if (lecture.etat !== 'ok') return noms;
+    const fils = await derniersFils(sans);
+    const gardes = await lireFilsGardes(base().db, fils.map((f) => f.filId));
     const r = { ...noms };
-    for (const [e, nom] of Object.entries(lecture.valeur)) r[e] = { id: noms[e]?.id ?? null, nom };
+    for (const f of fils) {
+      const g = gardes.get(f.filId);
+      const nom = g === undefined ? null : nomDeLaClienteDansLeFil(g.fil, f.empreinte);
+      if (nom !== null) r[f.empreinte] = { id: noms[f.empreinte]?.id ?? null, nom };
+    }
     return r;
   } catch {
     return noms;
+  }
+}
+
+// Dernier recours : le nom lu dans le fil gardé en base, puis dans Gmail pour les fils pas encore gardés (lecture bornée, lireNomsDesFils).
+// L'identifiant Shopify déjà connu est gardé.
+export async function avecNomsDesMessages(noms: Record<string, NomDeClient>, empreintes: string[]): Promise<Record<string, NomDeClient>> {
+  const parFils = await nomsDesFilsGardes(noms, empreintes);
+  const sans = sansNom(parFils, empreintes);
+  if (sans.length === 0) return parFils;
+  try {
+    const lecture = await lireNomsDesFils(process.env, await derniersFils(sans));
+    if (lecture.etat !== 'ok') return parFils;
+    const r = { ...parFils };
+    for (const [e, nom] of Object.entries(lecture.valeur)) r[e] = { id: parFils[e]?.id ?? null, nom };
+    return r;
+  } catch {
+    return parFils;
   }
 }
 
@@ -103,7 +130,8 @@ async function noms(citations: Citation[]): Promise<NomsClients> {
       // `after` de Next (chargé à la demande : le fichier reste testable par node --test) ; hors Next, la relecture part sans être attendue.
       await import('next/server').then(({ after }) => after(relire), () => { void relire().catch(() => {}); });
     }
-    return depuisBase();
+    // Clientes pas encore gardées (arrivées depuis la dernière ouverture) : nom lu tout de suite dans leur fil gardé, sans attendre la relecture.
+    return nomsDesFilsGardes(depuisBase(), citations.map((c) => c.empreinte));
   }
   const r = await nomsEnDirect(citations);
   if (r === null) return gardes.size > 0 ? depuisBase() : null;
