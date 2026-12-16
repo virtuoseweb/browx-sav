@@ -5,7 +5,7 @@
 // Les lexiques de toutes les langues s'appliquent à tout message (un message mêle souvent deux langues) ; une entrée
 // étrangère ne doit donc jamais être un mot français courant. Pas d'annulation par négation : « not broken » bloque.
 import type { Signal } from './types.ts';
-import { jetons, motif, positions } from './texte.ts';
+import { jetons, motif, plages, positions, type Plage } from './texte.ts';
 
 export type LangueEtrangere = 'en' | 'es' | 'it' | 'de';
 
@@ -95,10 +95,10 @@ function cooccurrence(replie: string, a: RegExp[], b: RegExp[], fenetre: number)
   return pa.some((i) => pb.some((j) => Math.abs(i - j) <= fenetre));
 }
 
-export function compilerLexique(l: LexiqueBloquant): (replie: string) => MarqueursBloquants {
+function motifsDuLexique(l: LexiqueBloquant) {
   const elision = l.langue === 'it' ? 0 : SANS_ELISION;
   const compiler = (sources: string[]): RegExp[] => sources.map((src) => motif(src, elision));
-  const c = {
+  return {
     autoErreur: compiler(l.autoErreur),
     envoiErrone: compiler(l.envoiErrone),
     defaut: compiler(l.defaut),
@@ -130,6 +130,10 @@ export function compilerLexique(l: LexiqueBloquant): (replie: string) => Marqueu
     remboursement: compiler(l.remboursement),
     retour: compiler(l.retour),
   };
+}
+
+export function compilerLexique(l: LexiqueBloquant): (replie: string) => MarqueursBloquants {
+  const c = motifsDuLexique(l);
   return (replie: string): MarqueursBloquants => {
     const defaut = aUnMotif(replie, c.defaut);
     const sante = aUnMotif(replie, c.sante);
@@ -162,6 +166,44 @@ export function compilerLexique(l: LexiqueBloquant): (replie: string) => Marqueu
       remboursement: aUnMotif(replie, c.remboursement),
       retour: aUnMotif(replie, c.retour),
     };
+  };
+}
+
+// Témoins (2026-12-16, demande de Brow.X : « la raison exacte, le mot qui l'a bloqué ») : plages de jetons qui ont déclenché chaque famille et chaque
+// signal, par les MÊMES motifs que compilerLexique (une plage par condition vraie ; une cooccurrence donne ses deux jetons). Affichage seulement.
+export type CleTemoin = 'autoErreur' | 'envoiErrone' | 'defaut' | 'sante' | 'nonReception' | 'livre' | 'annulMod' | Signal;
+export type Temoins = Partial<Record<CleTemoin, Plage[]>>;
+
+function plagesDe(replie: string, re: RegExp[]): Plage[] {
+  return re.flatMap((r) => plages(replie, r));
+}
+
+// Paires de plages à `fenetre` jetons au plus (ordonnées si `ordre`) : les deux mots de la paire.
+export function plagesCooccurrence(replie: string, a: RegExp[], b: RegExp[], fenetre: number, ordre = false): Plage[] {
+  const pa = plagesDe(replie, a);
+  const pb = plagesDe(replie, b);
+  return pa.flatMap((x) => pb.filter((y) => (ordre ? y.debut - x.debut >= 1 && y.debut - x.debut <= fenetre : Math.abs(x.debut - y.debut) <= fenetre)).flatMap((y) => [x, y]));
+}
+
+export function compilerTemoins(l: LexiqueBloquant): (replie: string) => Temoins {
+  const c = motifsDuLexique(l);
+  return (replie: string): Temoins => {
+    const t: Temoins = {
+      autoErreur: plagesDe(replie, c.autoErreur),
+      envoiErrone: plagesDe(replie, c.envoiErrone),
+      defaut: plagesDe(replie, c.defaut),
+      sante: plagesDe(replie, c.sante),
+      nonReception: [...plagesCooccurrence(replie, c.nrNegations, c.nrVerbes, 4), ...plagesDe(replie, c.nrPhrases)],
+      livre: plagesDe(replie, c.livre),
+      annulMod: [...plagesDe(replie, c.annulMod), ...plagesCooccurrence(replie, c.annulModVerbes, c.annulModObjets, 8)],
+      colis_recu_sans_contenu: plagesDe(replie, c.colisSansContenu),
+      evenement_transporteur: plagesDe(replie, c.evenement),
+      retour_deja_poste: plagesDe(replie, c.retourPoste),
+      parcours_deja_tente: plagesCooccurrence(replie, c.parcoursA, c.parcoursB, 5),
+      verifications_deja_faites: plagesDe(replie, c.verifications),
+      autre_commande: [...plagesDe(replie, c.autreCommande), ...plagesCooccurrence(replie, c.autreA, c.autreB, 3)],
+    };
+    return t;
   };
 }
 

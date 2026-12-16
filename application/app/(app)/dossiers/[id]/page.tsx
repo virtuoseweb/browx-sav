@@ -4,7 +4,7 @@
 // n'est pas rendu du tout (ni replié, ni caché), son HTML ne part pas.
 // Pas de loading.tsx sur ce segment ni au-dessus (la liste a le sien dans le groupe (liste)) : un notFound() venu après le début du flux partirait
 // avec un statut 200.
-import { phraseBlocage } from '../../../../lib/mots-bloquants.ts';
+import { motifAExpliquer, phraseBlocage } from '../../../../lib/mots-bloquants.ts';
 import { lireFilsGardes } from '../../../../../store/fils-gardes.ts';
 import type { FilGarde } from '../../../../../store/fils-gardes.ts';
 import { notFound } from 'next/navigation';
@@ -278,8 +278,8 @@ export default async function Demande({ params, searchParams }: { params: Promis
   const suivis = suiviDesCartes(lues);
   // Lot S2 : correction et exemple de la personne connectée sur chaque étape (relus après rechargement) ; lecture en échec : la carte sans eux.
   const corrections = await lireCorrections(db, lues.map((c) => c.cible)).catch(() => new Map());
-  // Mots qui ont bloqué une question de précision : relus sur les messages gardés en base (jamais Gmail ici) ; lecture en échec : la phrase le dit.
-  const aExpliquer = lues.filter((c) => c.motif === 'veto_t9_vocabulaire');
+  // Mots qui ont bloqué (question de précision, familles du §2.1, signaux de R8) : relus sur les messages gardés en base (jamais Gmail ici) ; lecture en échec : la phrase le dit.
+  const aExpliquer = lues.filter((c) => motifAExpliquer(c.motif));
   const gardesPourMots = aExpliquer.length === 0 ? new Map<string, FilGarde>() : await lireFilsGardes(db, aExpliquer.map((c) => c.filId)).catch(() => new Map<string, FilGarde>());
   const cartes = lues.map((c, i) => {
     const dejaLu = filDejaLu({ id: c.cible.genre === 'decision' ? c.cible.id : -1, le: c.le, filId: c.filId }, decisionsLues);

@@ -2,12 +2,12 @@
 // un veto bloque, il ne choisit jamais. Version du lexique : 2026-11-06.
 import type { Signal } from './types.ts';
 import { sansNumeroTva } from '../tva.ts';
-import { compilerLexique, type LexiqueBloquant } from './lexique-bloquant.ts';
+import { compilerLexique, compilerTemoins, plagesCooccurrence, type CleTemoin, type LexiqueBloquant } from './lexique-bloquant.ts';
 import { LEXIQUE_DE } from './lexique-de.ts';
 import { LEXIQUE_EN } from './lexique-en.ts';
 import { LEXIQUE_ES } from './lexique-es.ts';
 import { LEXIQUE_IT } from './lexique-it.ts';
-import { contient, corrigerFautes, jetons, motif, nie, plier, positions } from './texte.ts';
+import { contient, corrigerFautes, jetons, motif, nie, plages, plier, positions, type Plage } from './texte.ts';
 
 export const VERSION_LEXIQUES = '2026-11-17.8'; // .8 du 17 : revue adverse du lot 12 (T20 vocabulaire fermé, T22 achat déjà fait) ; .7 du 17 : lot 12 (T19 DELAI_DEMANDE et EXPRESS, T20 douane, T21 boutique physique, T22 obtention des produits) ; .6 du 17 : revue adverse de l'annonce, tour 2 (autre commande évoquée par un ordinal ou un adjectif d'altérité : autreCommandeEvoqueeAnnonce) ; .5 du 17 : arbitrage (porte du suivi retirée, pictogramme ignoré, signature après formule de politesse) ; .4 du 17 : revue adverse, tour 4 (nombres admis de T13 et T16, champ « Commande » de T18, pictogramme hors vocabulaire) ; .3 du 17 : revue adverse, tour 3 (vocabulaire fermé du suivi, signature par noms connus, T13 sans négation, T16 par proposition, T9 retour sans négation et à objet unique) ; .2 du 17 : revue adverse (vocabulaires fermés de T9, T13, T16 et T18, retour construit, proposition de partenariat, plusieurs commandes évoquées) ; .1 du 17 : revue finale (argent rendu élargi et retour nié, T16 et T18 par condition positive, symptômes de santé) ; .2 : lot 4 (« mes deux commandes », « mes 2 commandes », « les 2 commandes ») ; .3 : revue du lot 4 (autre commande, plusieurs envois, fr en es it) ; .4 : lot 6 (DEFAUT découpé en dommage visible et défaut fonctionnel, DEMARCHAGE) ; .5 : revue du lot 6 (T16 : « ouvert » hors dommage visible, rien et aucun, emballage, T16_BLOQUANTS ; T18 : PARTENARIAT_ECRIT, PAS_UN_PARTENARIAT, agence)
 
@@ -1341,6 +1341,44 @@ export function lire(texteBrut: string, options: { sansPointRelais?: boolean } =
     defautFonctionnel: aUnMotif(replie, DEFAUT_FONCTIONNEL) || aUnMotif(replie, T16_BLOQUANTS),
     demarchage: aUnMotif(replie, DEMARCHAGE),
   };
+}
+
+// Témoins de lire() (2026-12-16, demande de Brow.X : « la raison exacte, le mot qui l'a bloqué ») : pour chaque famille du §2.1 et chaque signal de R8,
+// les plages de jetons qui l'ont déclenché, par les MÊMES motifs que lire() (français) et les lexiques étrangers (langue notée). Les jetons sont ceux
+// du texte replié avant correction des fautes (un jeton pour un jeton). Affichage seulement, jamais une décision. Test d'invariant : une famille ou un
+// signal vrai dans lire() a au moins une plage ici (core/route/temoins.test.ts).
+export interface TemoinLu extends Plage { langue: 'fr' | LangueComprise }
+export interface TemoinsDeLecture { jetons: string[]; temoins: Partial<Record<CleTemoin, TemoinLu[]>> }
+const TEMOINS_ETRANGERS = LEXIQUES_ETRANGERS.map((l) => ({ langue: l.langue as LangueComprise, lire: compilerTemoins(l) }));
+export function temoinsDeLecture(texteBrut: string, options: { sansPointRelais?: boolean } = {}): TemoinsDeLecture {
+  const avant = jetons(plier(texteBrut));
+  const replie = corrigerFautes(avant, VOCABULAIRE).join(' ');
+  const js = jetons(replie);
+  const de = (re: RegExp[]): Plage[] => re.flatMap((r) => plages(replie, r));
+  const nonNie = (re: RegExp[]): Plage[] => de(re).filter((p) => !nie(js, p.debut));
+  const fr: Partial<Record<CleTemoin, Plage[]>> = {
+    autoErreur: [...de(AUTO_ERREUR), ...plages(replie, PAR_ERREUR)],
+    envoiErrone: de(ENVOI_ERRONE),
+    defaut: nonNie(DEFAUT),
+    sante: de(SANTE),
+    nonReception: [...plagesCooccurrence(replie, NR_NEGATIONS, NR_RECEPTION, 4), ...de(NR_PHRASES)],
+    livre: de(LIVRE),
+    annulMod: [...de(ANNUL_MOD), ...plages(replie, CHANGER)],
+    colis_recu_sans_contenu: de(SIG_COLIS_SANS_CONTENU),
+    evenement_transporteur: nonNie(options.sansPointRelais === true ? SIG_EVENEMENT_SANS_POINT_RELAIS : SIG_EVENEMENT),
+    retour_deja_poste: de(SIG_RETOUR_POSTE),
+    parcours_deja_tente: plagesCooccurrence(replie, PARCOURS_A, PARCOURS_B, 5),
+    verifications_deja_faites: de(SIG_VERIFICATIONS),
+    autre_commande: [...de(SIG_AUTRE_COMMANDE), ...plagesCooccurrence(replie, AUTRE_A, AUTRE_B, 3), ...plagesCooccurrence(replie, PREMIERE_COMANDE, PAS_ARIVEE, 5, true)],
+  };
+  const temoins: Partial<Record<CleTemoin, TemoinLu[]>> = {};
+  const ajouter = (cle: CleTemoin, p: Plage[], langue: TemoinLu['langue']): void => {
+    if (p.length > 0) (temoins[cle] ??= []).push(...p.map((x) => ({ ...x, langue })));
+  };
+  for (const [cle, p] of Object.entries(fr) as [CleTemoin, Plage[]][]) ajouter(cle, p, 'fr');
+  const avantJoint = avant.join(' ');
+  for (const e of TEMOINS_ETRANGERS) for (const [cle, p] of Object.entries(e.lire(avantJoint)) as [CleTemoin, Plage[]][]) ajouter(cle, p, e.langue);
+  return { jetons: avant, temoins };
 }
 
 // Preuve d'une demande de retour dans un passage cité : verbe au présent, futur ou conditionnel (jamais « j'ai renvoyé »).

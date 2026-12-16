@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { FilGmail } from '../../connectors/gmail.ts';
 import { vocabulaireFerme, VOCABULAIRE_T9 } from '../../core/route/lexiques.ts';
-import { motsBloquants, phraseBlocage } from './mots-bloquants.ts';
+import { motifAExpliquer, motsBloquants, phraseBlocage } from './mots-bloquants.ts';
 
 const BOITE = 'sav@exemple.test';
 const fil = (texte: string, objet = 'Ma commande'): FilGmail => ({
@@ -26,5 +26,44 @@ describe('mots qui bloquent la question de précision', () => {
     assert.match(phraseBlocage({ ...d, langue: 'es' }, fil('quiero saber'), BOITE)!, /espagnol/);
     assert.match(phraseBlocage(d, undefined, BOITE)!, /pas gardé en base/);
     assert.match(phraseBlocage(d, fil('Bonjour, je suis à Bordeaux.'), BOITE)!, /« bordeaux »/);
+  });
+});
+
+describe('mots qui bloquent : familles et signaux', () => {
+  const v = { motif: 'veto_livreNonRecu', messageGmail: 'm1', intentionA: 'suivi_colis', intentionB: 'suivi_colis' };
+  it('livré non reçu : les mots exacts et leur langue', () => {
+    const p = phraseBlocage(v, fil('Hello', 'Order not delivered'), BOITE)!;
+    assert.match(p, /colis livré mais non reçu/);
+    assert.match(p, /« not delivered » \(anglais\)/);
+    assert.match(phraseBlocage(v, fil('Bonjour, ma commande n’est pas livrée.'), BOITE)!, /« pas livrée »/);
+  });
+  it('signal : mot du message, sinon la lecture des deux lecteurs ; message absent dit', () => {
+    const s = { ...v, motif: 'signal_evenement_transporteur' };
+    assert.match(phraseBlocage(s, fil('J’ai eu un avis de passage hier.'), BOITE)!, /« avis de passage »/);
+    assert.match(phraseBlocage(s, fil('Où est mon colis ?'), BOITE)!, /lecture des deux lecteurs/);
+    assert.match(phraseBlocage(s, undefined, BOITE)!, /pas gardé en base/);
+    assert.match(phraseBlocage({ ...v, motif: 'veto_t9_signal', signaux: ['sante'] }, fil('J’ai une allergie'), BOITE)!, /« allergie »/);
+  });
+  it('mot trouvé dans un message précédent de la cliente', () => {
+    const f: FilGmail = { id: 'f1', messages: [
+      { ...fil('Je n’ai jamais reçu ma commande.').messages[0]!, id: 'm0' },
+      { ...fil('Merci de me répondre.').messages[0]!, id: 'm1' },
+    ] };
+    assert.match(phraseBlocage({ ...v, motif: 'veto_nonReception' }, f, BOITE)!, /« jamais reçu »/);
+  });
+  it('motifs expliqués', () => {
+    assert.equal(motifAExpliquer('veto_livreNonRecu'), true);
+    assert.equal(motifAExpliquer('signal_sante'), true);
+    assert.equal(motifAExpliquer('veto_t9'), false);
+    assert.equal(motifAExpliquer('numero_absent'), false);
+  });
+});
+
+describe('question de précision bloquée par un autre sujet', () => {
+  it('cite le sujet et ses mots', () => {
+    const d2 = { motif: 'veto_t9_signal', messageGmail: 'm1', intentionA: 'suivi_colis', intentionB: 'suivi_colis', familles: ['nonReception', 'livre', 'demande'], signaux: [] };
+    const p = phraseBlocage(d2, fil('Bonjour', 'Order not delivered'), BOITE)!;
+    assert.match(p, /il parle d’un colis livré mais non reçu/);
+    assert.match(p, /« not delivered » \(anglais\)/);
   });
 });
