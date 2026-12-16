@@ -123,6 +123,26 @@ describe('lot IA-5 : isolement de la proposition en ombre', () => {
     assert.deepEqual(importeurs.map((f) => relative(RACINE, f)).sort(), ['application/lib/proposer-reponse.ts', 'jobs/passage.ts', 'scripts/export-propositions.ts']);
     const proposeur = tout.filter((f) => specs(readFileSync(f, 'utf8')).some((m) => resoudre(f, m) === join(RACINE, 'core/proposition.ts')));
     assert.deepEqual(proposeur.map((f) => relative(RACINE, f)).sort(),
-      ['application/lib/proposer-reponse.ts', 'application/lib/reponses-equipe.ts', 'jobs/passage.ts', 'scripts/export-propositions.ts', 'store/propositions.ts']);
+      ['application/lib/proposer-reponse.ts', 'application/lib/reponses-equipe.ts', 'core/reponse-prete.ts', 'jobs/passage.ts', 'scripts/export-propositions.ts', 'store/propositions.ts']);
+  });
+});
+
+// REPONSE-PRETE-1216 (accord de Brow.X du 2026-12-15) : la réponse préparée par le passage n'a aucun chemin vers un envoi. Le préparateur
+// (core/reponse-prete.ts) et son écriture (store/reponses-pretes.ts) ne sont atteints que par le passage ; l'application lit la ligne gardée par
+// store/reponses-pretes-lues.ts (sans le préparateur) et la pose dans le champ Répondre ; seul le clic Envoyer d'une personne la fait partir.
+describe('réponse prête : préparée par le passage seulement, jamais envoyée sans clic', () => {
+  const PREPARATEUR = ['core/reponse-prete.ts', 'store/reponses-pretes.ts'].map((f) => join(RACINE, f));
+  const tout = ['application', 'core', 'store', 'jobs', 'connectors', 'eval', 'scripts'].flatMap((d) => fichiers(join(RACINE, d))).filter((f) => !estTest(f));
+  it('ni l\'application ni un job autre que le passage n\'atteint le préparateur', () => {
+    const racines = [...fichiers(APPLICATION), ...fichiers(join(RACINE, 'jobs')).filter((f) => !f.endsWith('/passage.ts') && relative(RACINE, f) !== 'jobs/ombre-humain.ts')].filter((f) => !estTest(f));
+    const graphe = atteints(racines);
+    for (const c of PREPARATEUR) assert.ok(!graphe.has(c), `${relative(RACINE, c)} atteint par ${graphe.get(c)?.join(' → ')}`);
+    assert.ok(atteints([join(RACINE, 'jobs/passage.ts')]).has(PREPARATEUR[0]!));
+  });
+  it('écriture seulement dans store/reponses-pretes.ts ; les lectures de l\'application n\'importent pas le préparateur', () => {
+    const ecritures = tout.filter((f) => /insert\(\s*reponsesPretes\b|update\(\s*reponsesPretes\b|insert\s+into\s+"?reponses_pretes|update\s+"?reponses_pretes/i.test(readFileSync(f, 'utf8')));
+    assert.deepEqual(ecritures.map((f) => relative(RACINE, f)), ['store/reponses-pretes.ts']);
+    const lues = atteints([join(RACINE, 'store/reponses-pretes-lues.ts')]);
+    for (const c of [...PREPARATEUR, ...CIBLES.map((x) => join(RACINE, x))]) assert.ok(!lues.has(c), relative(RACINE, c));
   });
 });

@@ -95,7 +95,12 @@ import type { ReglagesMailFuturlog } from '../core/futurlog-mail.ts';
 import { depotEnqueteReel, lireReglagesFuturlog, rattacherMailFuturlog } from '../store/enquetes.ts';
 import { depotSousCategoriesReel } from '../store/sous-categories.ts';
 import { appelsMoteurDuJour, enregistrerAppel, journaliserCoutsDuPassage, lireCouts } from '../store/appels-ia.ts';
-import { ajouterComptesAuPassage, depotPropositionReel } from '../store/propositions.ts';
+import { ajouterComptesAuPassage, depotPropositionReel, propositionActive } from '../store/propositions.ts';
+import { executerReponsesPretes } from '../core/reponse-prete.ts';
+import type { DepotReponsesPretes } from '../core/reponse-prete.ts';
+import { conversationGardee, demandesAPreparer, ecrireReponsePrete } from '../store/reponses-pretes.ts';
+import { contenuActif } from '../store/modeles.ts';
+import { estCodeModele } from '../core/modeles.ts';
 import type { IssueRattachement } from '../store/enquetes.ts';
 import { createClient } from '../eval/classify-run.ts';
 import { cleErreurLecture, hacherId, mapLimite } from '../eval/extract.ts';
@@ -1850,6 +1855,42 @@ export async function proposerApresVerrou(
   return comptes;
 }
 
+// REPONSE-PRETE-1216 (accord de Brow.X du 2026-12-15) : après les propositions, une réponse prête pour chaque demande qui attend l'équipe, gardée
+// en base et posée dans le champ Répondre ; une personne la relit et l'envoie (core/reponse-prete.ts). Même interrupteur que la proposition
+// (`proposition_active`). Bornée (plafond, délai, budget) ; ses comptes et ses coûts rejoignent le passage clos ; jamais levée.
+export function depotReponsesPretesReel(db: Db, boite: string, passageId: number | null): DepotReponsesPretes {
+  return {
+    active: () => propositionActive(db).catch(() => false),
+    demandes: (limite) => demandesAPreparer(db, limite),
+    conversation: (filId) => conversationGardee(db, filId, boite),
+    reponseType: async (code) => {
+      if (!estCodeModele(code)) return null;
+      return /```\n([^]*?)\n```/.exec(await contenuActif(db, code))?.[1] ?? null;
+    },
+    ecrire: (r) => ecrireReponsePrete(db, { ...r, passageId }),
+  };
+}
+export async function reponsesPretesApresVerrou(
+  db: Db, passageId: number, client: ClientEnquete, boite: string, journal: (l: string) => void = console.log,
+): Promise<Record<string, number>> {
+  const comptes: Record<string, number> = {};
+  try {
+    await executerReponsesPretes(depotReponsesPretesReel(db, boite, passageId), { client, comptes });
+  } catch (e) {
+    comptes.reponse_prete_en_echec = (comptes.reponse_prete_en_echec ?? 0) + 1;
+    journal(`réponses prêtes en échec (${cleErreurLecture(e)})`);
+  }
+  if (Object.keys(comptes).length === 0) return comptes;
+  try {
+    await ajouterComptesAuPassage(db, passageId, comptes);
+    journal(`réponses prêtes : ${JSON.stringify(comptes)}`);
+    await journaliserCoutsDuPassage(db, passageId, comptes);
+  } catch (e) {
+    journal(`comptes des réponses prêtes non écrits (${cleErreurLecture(e)})`);
+  }
+  return comptes;
+}
+
 // Lot IA-2 (S7) : l'enquête préparée par executerPassage, lancée par main APRÈS les envois dus de fin (les manuels sont partis au début),
 // bornée dans le temps (core/enquete.ts : délai par appel, budget du passage). Ses comptes rejoignent le bilan ; son échec est compté.
 export async function enqueterApresEnvois(bilan: BilanExecution, journal: (l: string) => void = console.log): Promise<void> {
@@ -2380,7 +2421,12 @@ export async function main(argv: string[], env: Record<string, string | undefine
         const suite = enquetesDuPassage(base.db, claudeEnquete, { passageId, maintenant });
         const enquetes = suite.enquetes;
         // Lot IA-5 : propositions en ombre préparées par l'enquête, lancées après deverrouiller (finally ci-dessous).
-        apresVerrou = () => proposerApresVerrou(base.db, passageId, suite);
+        // REPONSE-PRETE-1216 : puis les réponses prêtes, seulement pour un passage ordinaire (ni rejeu, ni fil, ni campagne).
+        const reponsesPretes = rejeu === null && filCible === null && campagneCible === null;
+        apresVerrou = async () => {
+          await proposerApresVerrou(base.db, passageId, suite);
+          if (reponsesPretes) await reponsesPretesApresVerrou(base.db, passageId, claudeEnquete, config.SAV_MAILBOX);
+        };
         const bilan = await executerPassage(sources, stockageReel(base.db), {
           boite: config.SAV_MAILBOX, maintenant, curseur, passageId, passage, versionRouteur, mode, modesFlux, apresDecision, rejeu, filsManuels, fil: filCible,
           ...parametresDesReglages(reglages), moteur,

@@ -10,7 +10,9 @@ import { jetonDeclencheur, lancerPassage } from '../../../../lib/declencheur.ts'
 import { causeRefusEnvoi } from '../../../../lib/demandes.ts';
 import { annulerEnvoiManuel, depotEnvoiManuelReel, outilsEnvoiManuelReels, preparerEnvoiManuel } from '../../../../lib/envoi-manuel.ts';
 import { journaliserLancementManuel, noterIssueLancement, roleDe } from '../../../../../store/reglages.ts';
-import { origineEnvoi } from '../../../../lib/proposer-base.ts';
+import { origineEnvoi, origineReponsePrete } from '../../../../lib/proposer-base.ts';
+import { gabaritReponsePrete } from '../../../../../store/reponses-pretes-lues.ts';
+import { TEXTE_PREREMPLI } from '../../../../lib/libelles.ts';
 import { lireReponseBase } from '../../../../../store/connaissance.ts';
 
 async function membre(): Promise<string> {
@@ -41,7 +43,10 @@ export async function repondre(f: FormData): Promise<void> {
   const retour = `/dossiers/${dossierId}`;
   const { db } = base();
   // Lot K6 : origine recalculée ici contre le gabarit gardé de la ligne proposée (même dossier, non simulée) ; le formulaire ne poste qu'un id.
-  const origine = await origineEnvoi((id) => lireReponseBase(db, id), champ(f, 'proposition_base'), dossierId, champ(f, 'texte')).catch(() => 'humain' as const);
+  const base_ = await origineEnvoi((id) => lireReponseBase(db, id), champ(f, 'proposition_base'), dossierId, champ(f, 'texte')).catch(() => 'humain' as const);
+  // REPONSE-PRETE-1216 : envoi parti de la réponse préparée (telle quelle ou retouchée), recalculé contre son gabarit gardé.
+  const origine = base_ !== 'humain' ? base_
+    : await origineReponsePrete((id) => gabaritReponsePrete(db, id), champ(f, 'reponse_prete'), dossierId, champ(f, 'texte'), TEXTE_PREREMPLI).catch(() => 'humain' as const);
   const issue = await preparerEnvoiManuel(depotEnvoiManuelReel(db), outilsEnvoiManuelReels(process.env), {
     auteur, dossierId, filId: champ(f, 'fil'), texte: champ(f, 'texte'), origine,
     // Date du dernier message de la cliente que la page montrait (contre-revue U4) : un message d'elle plus récent refuse l'envoi.

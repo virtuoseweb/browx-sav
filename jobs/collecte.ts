@@ -14,6 +14,7 @@ import { ouvrir } from '../store/db.ts';
 import type { Db } from '../store/db.ts';
 import { garderFils } from '../store/fils-gardes.ts';
 import { purgerLecturesAnciennes } from '../store/lectures-gardees.ts';
+import { purgerReponsesPretes } from '../store/reponses-pretes-lues.ts';
 import { lireReprisesOuvertes, noterAbandon, noterEchec, noterReussite, prochainPassage } from '../store/reprises-api.ts';
 import { ErreurGmail } from '../connectors/gmail.ts';
 import { curseurs } from '../store/schema.ts';
@@ -126,6 +127,8 @@ export async function collecter(db: Db, s: SourcesCollecte, maintenant: Date = n
       .onConflictDoUpdate({ target: curseurs.cle, set: { valeur: maintenant.toISOString(), majLe: sql`now()` } });
   }
   await purgerLecturesAnciennes(db, maintenant).catch(() => 0);
+  // REPONSE-PRETE-1216 : réponses préparées de plus de 30 jours (demande réglée ou oubliée) retirées.
+  await purgerReponsesPretes(db, new Date(maintenant.getTime() - 30 * 86_400_000)).catch(() => 0);
   await purgerTraductions(db, maintenant).catch(() => 0);
   // Après la garde des fils : une traduction en échec n'empêche ni la garde ni le curseur.
   const traduction = s.traducteur ? await traduireMessages(db, s.traducteur, lusCeTour, maintenant).catch(() => ({ traduits: 0, echecs: 0 })) : { traduits: 0, echecs: 0 };

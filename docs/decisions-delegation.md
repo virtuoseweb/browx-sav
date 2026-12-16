@@ -1346,3 +1346,10 @@ Source : « Réponses validées par Brow.X, 2026-12-15 » (document `reponses-sa
 - **Remboursement demandé sur une erreur de préparation** (`REMBOURSEMENT-ERREUR-1215`, Simon, 2026-12-15 : « oui répondre par le modèle actuel et dans un écran faire remonter les demandes pour qu'on puisse depuis l'app faire le nécessaire pour optimiser en faisant simplement quelques clics ») :
   - lecture A = B `erreur_preparation`, un seul classifieur déclare une précision, une demande d'argent lue : le flux 3 suit son modèle (T4, justificatifs) au lieu de `precision_divergente` (36 cas en 30 jours) ; en ombre d'abord (route du jour l'exception, concordance `remboursement_erreur_preparation`, `core/route.ts`) ;
   - la demande de remboursement remonte en fiche dans « À confirmer » (`core/preparation.ts` ficheDeDecision, règle `sans_regle`) : valider, refuser ou noter fait dans Shopify en un clic ; le remboursement reste validé par une personne (H13).
+
+## Réponse prête relue par une personne (`REPONSE-PRETE-1216`, accord de Brow.X du 2026-12-15 à 22 h 56)
+
+Question posée par l'audit IA : « les idées 1 et 2 assouplissent deux règles de Simon, seulement pour un brouillon qu'une personne relit avant d'envoyer. Êtes-vous d'accord ? »
+Réponse : « oui accord ». Effet : le brouillon relu est gardé en base (gabarit à variables) et ses passages sensibles sont surlignés au lieu d'être refusés.
+Inchangé : tout ce qui part seul garde le filtre strict ; liens, coordonnées, noms et signature restent refusés même relus ; l'écriture vers Futurlog reste fermée.
+Détail : `docs/agent-ia.md`, « Réponse prête ».

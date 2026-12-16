@@ -2,7 +2,7 @@
 // traiterParLaBase (gardes, admissibilité au chemin `application`) ; dépôt et client de Claude doublés, aucun réseau.
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { etatBoutonProposer, nonCouverteDe, origineEnvoi, proposerDepuisLaBase, texteTelQuel } from './proposer-base.ts';
+import { etatBoutonProposer, nonCouverteDe, origineEnvoi, origineReponsePrete, proposerDepuisLaBase, texteTelQuel } from './proposer-base.ts';
 import type { DepotProposerBase, LigneBaseLue } from './proposer-base.ts';
 import type { LigneBase } from '../../core/connaissance-reponse.ts';
 
@@ -150,5 +150,18 @@ describe('origine d\'un envoi, calculée par le serveur', () => {
   it('une variable vaut une valeur d\'une ligne, jamais un paragraphe ajouté', () => {
     assert.equal(texteTelQuel('Bonjour {prenom},\n\nA.', 'Bonjour Camille,\n\nA.'), true);
     assert.equal(texteTelQuel('Bonjour {prenom},\n\nA.', 'Bonjour Camille,\n\nAutre chose.\n\nA.'), false);
+  });
+});
+
+// REPONSE-PRETE-1216 : origine d'un envoi parti de la réponse préparée, recalculée par le serveur contre le gabarit gardé.
+describe('origine d\'une réponse préparée', () => {
+  const SIG = '\n\nBelle journée à vous,\nL’équipe Brow.X Professionnel ✨';
+  const lire = async (id: number) => (id === 5 ? 'Bonjour {prenom},\n\nVotre retour est arrivé.' : null);
+  it('telle quelle, retouchée, ou humaine (autre dossier, rien de gardé, champ forgé)', async () => {
+    assert.equal(await origineReponsePrete(lire, '5', 5, `Bonjour Camille,\n\nVotre retour est arrivé.${SIG}`, SIG), 'ia_telle_quelle');
+    assert.equal(await origineReponsePrete(lire, '5', 5, `Bonjour Camille,\n\nVotre retour est arrivé, merci.${SIG}`, SIG), 'ia_modifiee');
+    assert.equal(await origineReponsePrete(lire, '6', 5, 'x', SIG), 'humain');
+    assert.equal(await origineReponsePrete(lire, '7', 7, 'x', SIG), 'humain');
+    assert.equal(await origineReponsePrete(lire, '', 5, 'x', SIG), 'humain');
   });
 });

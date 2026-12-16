@@ -77,6 +77,11 @@ Mise en service par mesure (rejeu puis ombre, critères chiffrés fixés avant),
   avec un accusé (T140 à T143), le dossier est urgent et signalé à l'équipe, la route du jour reste l'exception ; la voie C peut rédiger pour une plainte, une menace, un litige, un paiement,
   une demande de remboursement ou une urgence (gabarit contrôlé, juge) ; santé, consigne, texte masqué, pièces, non authentifié, automates et dossier Futurlog ouvert restent fermés,
   le remboursement reste validé par une personne (`docs/decisions-delegation.md`, `core/signalement.ts`).
+  Amendé le 2026-12-16 (Brow.X, « oui accord » du 2026-12-15 à 22 h 56, idées 1 et 2 de l'audit IA ; remplace pour ce seul cas « pas de texte de proposition persisté »
+  et le filtre strict sur le brouillon relu) : le passage prépare une réponse pour chaque demande qui attend l'équipe, gardée en gabarit (`reponses_pretes`, variables
+  remplies à l'affichage) et posée dans le champ Répondre ; dates, montants, remboursement et promesses y sont surlignés « À vérifier » au lieu d'être refusés ;
+  liens, e-mails, téléphones, adresses, noms et signature restent refusés. Elle ne part qu'au clic Envoyer d'une personne (aucun chemin vers un envoi, test statique) ;
+  tout ce qui part seul garde le filtre strict. L'écriture vers Futurlog reste fermée (`core/reponse-prete.ts`).
 
 ## Secrets
 

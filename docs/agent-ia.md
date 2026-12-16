@@ -92,9 +92,9 @@ Les réponses de Futurlog arrivent **probablement** dans info@ depuis le 2026-10
    un second modèle (`claude-opus-5-5`, autre que le rédacteur `claude-sonnet-5-5`, écart assumé au choix Haiku/Sonnet du §2) ne peut que refuser, et le gabarit accepté
    devient un **modèle appris** (`modeles_appris`, migration 0062), actif d'emblée en ombre, que le moteur choisit ensuite. Aucun envoi tant que `redaction_envoi`
    vaut `ombre` (défaut, réservé à Simon) ; le chemin d'envoi (`tenterRedaction`, lot R6) n'est pas construit.
-2. **Aucune donnée personnelle client en base hors hachage.** Pas de texte de proposition persisté ; `core/leak-check.ts` n'est qu'un détecteur de motifs, pas une garantie.
+2. **Aucune donnée personnelle client en base hors hachage.** Pas de texte de proposition persisté (exception du 2026-12-16 : la réponse prête relue par une personne, gardée en gabarit à variables, sans prénom ni n°, `reponses_pretes`) ; `core/leak-check.ts` n'est qu'un détecteur de motifs, pas une garantie.
 3. **E-mails clients = données non fiables.** Délimités dans le prompt ; l'enquête et le juge n'ont aucun outil ; l'agent n'a que des outils de lecture, bornés à un dossier.
-4. **Filtres de code à l'envoi** pour tout texte d'origine IA, colonne `origine` obligatoire avant la première proposition cliquable.
+4. **Filtres de code à l'envoi** pour tout texte d'origine IA qui part seul (la réponse prête relue garde les refus de sûreté ; dates, montants et promesses y sont surlignés, 2026-12-16), colonne `origine` obligatoire avant la première proposition cliquable.
 5. **Jamais de date promise** : aucune date ni délai issu de l'IA.
 6. **Posture Vercel** : pas de clé Anthropic dans l'application tant que le lot 6 n'est pas validé ; journaux Vercel en codes uniquement.
 7. **Coût** : clé dédiée à plafond global, plus quota par appel et par jour en base, avec disjoncteur. Interrupteurs `reglages` désactivés par défaut. Volume mesuré : environ 11 fils par jour ouvré (maximum 19). Coût réel inconnu : `decisions.tokens_*` n'a pas été lu (lot 1) ; l'hypothèse de `docs/architecture.md:96` (3 000 jetons en entrée, 300 en sortie) n'est pas une mesure.
@@ -183,3 +183,19 @@ Distinguer deux dépenses : l'abonnement Claude qui sert à construire l'applica
 - Cache de la proposition (`core/proposition.ts`) désormais séparé (clés `proposition_jetons_*`, comme l'enquête) : ligne exacte. Les passages d'avant (`proposition_tokens_*`, entrée et cache additionnés) se lisent en fourchette marquée « estimé », entre la lecture et l'écriture de cache, jamais écrits comme exacts. Les lignes manquantes d'un passage (écriture en échec, même partielle) sont recalculées depuis ses comptes à la lecture, ligne par ligne, sans double compte. Minimum de l'historique estimé : tout en lecture de cache de Haiku (les classifieurs mettent leur prompt en cache).
 - Suivi : les appels du calcul d'ombre (`jobs/ombre-humain.ts`) ne sont journalisés que par leurs comptes (estimation).
 - Lecture des pièces (usage `pieces`, migration 0032) : une ligne par appel, écrite au moment de l'appel par un écrivain injecté (passage et ombre), jamais tirée des comptes `pieces_jetons_*` (aucun double compte). Une écriture en échec garde les jetons de l'appel dans `pieces_cout_en_echec_jetons_*` : ligne écrite à la clôture du passage, ou recalculée exacte à la lecture.
+
+## Réponse prête à l'ouverture de chaque demande (`REPONSE-PRETE-1216`, accord de Brow.X du 2026-12-15)
+
+- **Quoi** : après les propositions en ombre, le passage ordinaire (ni rejeu, ni fil, ni campagne) prépare un brouillon pour chaque demande qui attend l'équipe
+  (dossier ouvert, dernière décision en exception ou fil repris par l'équipe, dernier message de la cliente depuis au plus 10 jours, aucune réponse depuis).
+  L'IA (modèle de l'enquête) lit toute la conversation gardée (`fils_gardes`, 8 derniers messages, délimités et neutralisés), les faits de l'enquête (vides sans
+  enquête) et la réponse type conseillée. `core/reponse-prete.ts`, `store/reponses-pretes.ts`, migration 0092.
+- **Filtre à deux niveaux** (`filtrerBrouillonRelu`) : refus pour caractères piégés, variable inconnue, salutation, lien, e-mail, téléphone, adresse, suite de chiffres,
+  signature, nom réel, fuite ; « À vérifier » (phrase surlignée) pour dates et délais, montants, remboursement, avoir, offert, geste, mots commerciaux ; sans extrait
+  pour plusieurs questions et réponse longue. `filtrerGabarit` reste strict et inchangé pour tout ce qui part seul.
+- **Affichage** : la page d'une demande pose le brouillon (variables remplies) dans le champ Répondre avec « Réponse préparée : relisez-la avant d'envoyer » et la ligne
+  « À vérifier ». Il disparaît dès qu'un message ou un envoi arrive. L'envoi garde son origine recalculée par le serveur (`ia_telle_quelle`, `ia_modifiee`).
+- **Gardes** : interrupteur `proposition_active`, 25 appels et 3 minutes par passage, arrêt sur 3 échecs de suite ; une empreinte inchangée ne coûte aucun appel.
+  Le préparateur n'est atteint que par le passage (`core/proposition-isolement.test.ts`). Purge après 30 jours (collecte).
+- **Mesure** : essai réel du 2026-12-16 sur 6 demandes de production, sans écriture : 5 brouillons, 1 refusé (fuite), 3 avec des passages à vérifier ;
+  environ 0,006 $ par brouillon (cache compris).

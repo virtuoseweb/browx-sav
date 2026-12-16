@@ -51,6 +51,8 @@ import { hrefFicheCliente } from '../../../../lib/liaison-demande.ts';
 import { lireActiviteClient, lireNomsParIds } from '../../../../lib/lecture-directe.ts';
 import type { ClientShopify, FilsAffiches, Lecture, MessageAffiche } from '../../../../lib/lecture-directe.ts';
 import { TEXTE_PREREMPLI } from '../../../../lib/libelles.ts';
+import { lireReponsePrete } from '../../../../../store/reponses-pretes-lues.ts';
+import { remplir } from '../../../../lib/variables-reponse.ts';
 import { LivraisonSuivi } from '../../../../components/livraison-suivi.tsx';
 import { numerosLivraisonAffichables } from '../../../../lib/livraison.ts';
 import { CARTE } from '../../../../lib/vocabulaire-simulations.ts';
@@ -414,6 +416,35 @@ export async function ReponseSimuleeLue({ x, fil }: { x: DonneesDemande; fil: st
   return <ReponseSimulee dossierId={x.d.id} fil={fil} valeurs={valeursLues(x, lecture, shopify)} proposition={proposition} />;
 }
 
+// REPONSE-PRETE-1216 : la réponse préparée par le passage (gardée en base, encore valable : aucun message ni envoi depuis) est posée dans le champ,
+// variables remplies avec les valeurs de la demande ; les passages à vérifier (date, montant, remboursement…) sont listés juste au-dessus.
+// Le n° du dossier part avec le formulaire : le serveur recalcule l'origine (telle quelle ou retouchée). Rien ne part sans le clic Envoyer.
+async function ChampAvecReponsePrete({ x }: { x: DonneesDemande }) {
+  const d = x.d;
+  const prete = await lireReponsePrete(base().db, d.id).catch(() => null);
+  let defaut = TEXTE_PREREMPLI;
+  if (prete !== null) {
+    const [lecture, shopify] = await Promise.all([
+      x.lecture === null ? null : x.lecture.catch(() => null),
+      x.shopify === null ? null : x.shopify.catch(() => null),
+    ]);
+    defaut = `${remplir(prete.gabarit, valeursLues(x, lecture, shopify)).texte}${TEXTE_PREREMPLI}`;
+  }
+  const aVerifier = prete === null ? [] : [...new Set(prete.aVerifier.map((a) => a.extrait === null ? (DEMANDE.aVerifierGlobal[a.regle] ?? null) : `« ${a.extrait} »`).filter((t): t is string => t !== null))];
+  return (
+    <>
+      {prete !== null && (
+        <div className="dm-reponse-prete" data-reponse-prete={d.id} role="status">
+          <input type="hidden" name="reponse_prete" value={d.id} />
+          <p className="caption marge-nulle fort">{DEMANDE.reponsePrete}</p>
+          {aVerifier.length > 0 && <p className="caption marge-nulle dm-a-verifier" data-a-verifier=""><span className="fort">{DEMANDE.aVerifier}</span> <mark>{aVerifier.join(' · ')}</mark></p>}
+        </div>
+      )}
+      <ChampReponse cle={`reponse-demande-${d.id}`} id="reponse-texte" nom="texte" etiquette={DEMANDE.champ} defaut={defaut} max={5000} decrit="reponse-aide" />
+    </>
+  );
+}
+
 function Repondre({ x }: { x: DonneesDemande }) {
   const { d, fils, reglages, jeton, bloques, autresFils, chronologie, maintenant } = x;
   if (fils.length === 0) return null;
@@ -469,7 +500,9 @@ function Repondre({ x }: { x: DonneesDemande }) {
             </select>
           </label>
         )}
-        <ChampReponse cle={`reponse-demande-${d.id}`} id="reponse-texte" nom="texte" etiquette={DEMANDE.champ} defaut={TEXTE_PREREMPLI} max={5000} decrit="reponse-aide" />
+        <Suspense fallback={<ChampReponse cle={`reponse-demande-${d.id}`} id="reponse-texte" nom="texte" etiquette={DEMANDE.champ} defaut={TEXTE_PREREMPLI} max={5000} decrit="reponse-aide" />}>
+          <ChampAvecReponsePrete x={x} />
+        </Suspense>
         <p id="reponse-aide" className="caption secondaire marge-nulle">{DEMANDE.signature}{ouvert ? ` ${jeton ? DEMANDE.departImmediat : DEMANDE.departTournee}` : ''}</p>
         <div className="dm-envoyer">
           <BoutonAction className="bouton bouton-principal" disabled={!ouvert} decrit={raison === null ? undefined : 'reponse-raison'} attributs={{ 'data-envoyer': '' }}>

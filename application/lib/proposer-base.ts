@@ -132,3 +132,14 @@ export async function origineEnvoi(
   if (l === null || l.simulee || l.dossierId !== dossierId || l.issue !== 'ok' || l.gabarit === null) return 'humain';
   return texteTelQuel(l.gabarit, texte) ? 'base_telle_quelle' : 'base_modifiee';
 }
+
+// REPONSE-PRETE-1216 : origine d'un envoi parti de la réponse préparée par le passage (store/reponses-pretes-lues.ts), recalculée contre son gabarit
+// gardé (signature de l'équipe comprise) : `ia_telle_quelle` ou `ia_modifiee`. Le formulaire ne poste que le n° du dossier, jamais l'origine.
+export async function origineReponsePrete(
+  lireGabarit: (dossierId: number) => Promise<string | null>, propose: string, dossierId: number, texte: string, signature: string,
+): Promise<'humain' | 'ia_telle_quelle' | 'ia_modifiee'> {
+  if (propose !== String(dossierId)) return 'humain';
+  const g = await lireGabarit(dossierId).catch(() => null);
+  if (g === null) return 'humain';
+  return texteTelQuel(`${g}${signature}`, texte) ? 'ia_telle_quelle' : 'ia_modifiee';
+}
