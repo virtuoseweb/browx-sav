@@ -1357,3 +1357,10 @@ Inchangé : tout ce qui part seul garde le filtre strict ; liens, coordonnées, 
 Détail : `docs/agent-ia.md`, « Réponse prête ».
 
 Juge de l'ombre (`POURQUOI-1216`, Brow.X, 2026-12-16 : « oui ouvre », puis « ok pour 20 pardon avec haiku et pas que les dernières demandes ») : juge sur Haiku 5.5 (au lieu de Sonnet 5.5), 100 lignes par exécution (au lieu de 20) pour rattraper tout le retard, plafond mensuel de dépense d'IA à 20 $. L'ouverture de `juge_actif` et le plafond restent des réglages d'administration (Simon, Réglages et Coûts IA).
+
+## Pièce non demandée lue, jamais bloquante seule (`POURQUOI-1216`, Brow.X, 2026-12-16 à 15 h 58)
+
+Demande : « même si pièce jointe non demandée cela doit pas bloquer et cela évite parfois même de demander la pièce car on l'a, donc cela doit répondre pertinemment et vérifier visuellement la preuve dans la pièce jointe avec l'IA ».
+Fait (2026-12-16) : une image collée dans le message est lue par l'IA comme une pièce jointe, recours ou non (`core/route.ts`, `jobs/passage.ts` routerAvecPieces) ; une réponse de la cliente à nos messages qui arrive avec une pièce suit le même chemin que sans pièce (levée en ombre), la garde de la pièce décidant ensuite.
+Inchangé : une consigne lue dans une pièce, une pièce d'identité et la santé restent fermées ; une pièce non lue (format, taille) rend toujours la demande à l'équipe.
+À faire : la pièce envoyée d'avance tient lieu de celle qu'un modèle demanderait (photos du flux 3, attestation du flux 4), en ombre d'abord.

@@ -65,12 +65,13 @@ describe('SUITE-AUTRE-OMBRE-1203 : réel inchangé', () => {
     }
     assert.ok(levees >= 27 && repond >= 24, `levées ${levees}, dont ${repond} qui répondent`);
   });
-  it('pièce jointe ou image en ligne lourde : jamais levée (r300 rejoué avec une pièce, sortie de la même lecture sans marque)', () => {
+  it('pièce jointe ou image en ligne lourde : levée, la garde de la pièce garde le dernier mot (POURQUOI-1216)', () => {
     const r300 = reference.scenarios.find((c) => c.id === 'r300')!.entree;
     for (const e of [{ ...r300, piecesJointes: 1 }, { ...r300, imagesEnLigneKo: [80] }]) {
       const s = router(e);
-      assert.equal(s.diagnostic.suite?.leveeOmbre, undefined);
-      assert.deepStrictEqual(json(s), json(router({ ...e, lectureSuite: { ...e.lectureSuite!, leveeOmbre: undefined } as never })));
+      assert.equal(s.routeAujourdhui, 'exception');
+      // Le texte levé répond (route du texte derrière la pièce) ; pièce jamais lue (lecturePieces absente) : la garde la ferme, sortie pièce non demandée.
+      assert.deepEqual([s.route, s.motif, s.diagnostic.texteInattendu?.route], ['exception', 'piece_jointe_inattendue', router(r300).route]);
     }
     assert.equal(router(r300).diagnostic.suite?.leveeOmbre, true, 'témoin : sans pièce, levée');
   });

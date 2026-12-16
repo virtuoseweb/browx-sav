@@ -82,6 +82,8 @@ Mise en service par mesure (rejeu puis ombre, critères chiffrés fixés avant),
   remplies à l'affichage) et posée dans le champ Répondre ; dates, montants, remboursement et promesses y sont surlignés « À vérifier » au lieu d'être refusés ;
   liens, e-mails, téléphones, adresses, noms et signature restent refusés. Elle ne part qu'au clic Envoyer d'une personne (aucun chemin vers un envoi, test statique) ;
   tout ce qui part seul garde le filtre strict. L'écriture vers Futurlog reste fermée (`core/reponse-prete.ts`).
+  Amendé le 2026-12-16 (Brow.X, « même si pièce jointe non demandée cela doit pas bloquer […] vérifier visuellement la preuve dans la pièce jointe avec l'IA ») :
+  une image collée dans le message est lue comme une pièce jointe ; une pièce lue sans veto ne bloque plus une réponse à nos messages ; consigne, pièce d'identité et santé restent fermées (`docs/decisions-delegation.md`).
 
 ## Secrets
 

@@ -154,8 +154,11 @@ export function lectureDeSuite(s: SortieClassifieurSuite | null, texte: string):
   const citationsTenues = s.citations.length > 0 && s.citations.length <= 3 && s.citations.every((c) => norme(c).length >= 3 && t.includes(norme(c)));
   if (s.confiance !== 'haute') {
     // Confiance moyenne sur une nouvelle demande, citations tenues : cause à part, levée en ombre (le routeur la lit comme une nouvelle demande, ce que
-    // l'IA a lu). Tout autre type en confiance moyenne reste `confiance` : la levée lui donnerait un type qu'elle n'a pas lu.
-    const tenue = s.confiance === 'moyenne' && citationsTenues && s.type === 'nouvelle_demande';
+    // l'IA a lu). POURQUOI-1216 (2026-12-16, rejeu sur 7 jours : première suite encore laissée) : de même une réponse attendue qui donne ce que notre
+    // message demandait (repond_a_la_question) ; la levée la route comme la suite ordinaire d'une réponse attendue (A et B relisent tout). De même un `autre`
+    // en confiance moyenne : `autre` en confiance haute est déjà levé (ia_autre), la levée ne lui donne aucune issue que A et B ne lisent pas. Remerciement et
+    // relance en confiance moyenne restent `confiance` : la levée leur donnerait une issue (rien, ou une relance) qu'aucun lecteur ne confirme.
+    const tenue = s.confiance === 'moyenne' && citationsTenues && (s.type === 'nouvelle_demande' || s.type === 'autre' || (s.type === 'reponse_attendue' && s.repond_a_la_question));
     return autre(tenue ? 'confiance_moyenne' : 'confiance');
   }
   if (!citationsTenues) return autre('citations');

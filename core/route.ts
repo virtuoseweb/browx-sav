@@ -502,7 +502,8 @@ export const estSuite = (e: Entree): boolean => e.contexte.suite !== undefined &
 // Une suite typée `nouvelle_demande` par le classifieur de suite (jamais par règle : aucune règle ne la rend) : routage ordinaire sur la suite seule.
 // SUITE-AUTRE-OMBRE-1203 (lecture de l'assistant, à confirmer par Simon, ombre seule) : une suite `autre` lue par l'IA pour une cause sûre (CAUSES_AUTRE_LEVEES),
 // marquée par le passage d'ombre seul (LectureSuite.leveeOmbre), à l'étape `reponse_apres_modele` seulement (fil AUTO, modèle déjà envoyé, sans réclamation
-// ouverte), sans pièce, sous le plafond de tours (au plafond : aucune levée, la sortie du réel, aucun appel de A ni de B) : routée comme une nouvelle demande,
+// ouverte), sous le plafond de tours (POURQUOI-1216 : avec une pièce aussi ; la garde de la pièce, R2.2, s'applique ensuite à la route levée comme à
+// toute route, et une pièce non lue ou fermée par un veto rend toujours piece_jointe_inattendue) (au plafond : aucune levée, la sortie du réel, aucun appel de A ni de B) : routée comme une nouvelle demande,
 // route du jour l'exception. Jamais aux étapes r3_* ni sur la reprise d'une réclamation. Cause `relance_hors_lexique` : la table état du dossier
 // (decisionRelance) s'applique comme à une relance.
 const reclamationOuverteDe = (e: Entree): boolean =>
@@ -510,7 +511,6 @@ const reclamationOuverteDe = (e: Entree): boolean =>
 const leveeSuiteAutre = (e: Entree): boolean =>
   estSuite(e) && e.lectureSuite?.type === 'autre' && e.lectureSuite.source === 'ia' && e.lectureSuite.leveeOmbre === true && causeLevee(e.lectureSuite.cause)
   && e.fil.etat === 'AUTO' && e.fil.modeleDejaEnvoye !== null && !reclamationOuverteDe(e)
-  && e.piecesJointes === 0 && !e.imagesEnLigneKo.some((ko) => ko > PIECE_MIN_KO)
   && !plafondAtteint(e.fil.messagesSortants, e.contexte.suite!.toursMax);
 const nouvelleDemandeDeSuite = (e: Entree): boolean => estSuite(e) && (e.lectureSuite?.type === 'nouvelle_demande' || leveeSuiteAutre(e));
 
@@ -964,8 +964,10 @@ function routerSansInterrupteur(e: Entree): Sortie {
       // demandée est lue (Haiku), images en ligne lourdes comprises (le passage les décrit alors, LecturePieces.enLigneIncluses). Rejeu ref4 : 36 cas sur
       // 68 n'avaient qu'une image en ligne, jamais décrite, donc jamais lue. Les routes du texte hors exception gardent G4 à l'identique.
       const ouvertRecours = e.constatRecours === true && p.route === 'exception';
-      const enLigneLisible = !pieceEnLigne || (ouvertRecours && (e.pieces === undefined || e.pieces.enLigneIncluses === true));
-      const lisible = e.lecturePieces === true && (e.piecesJointes > 0 || ouvertRecours) && enLigneLisible && !(gardeDeLecture && motifDeLaBase !== null);
+      // POURQUOI-1216 (Brow.X, 2026-12-16 : « même si pièce jointe non demandée cela doit pas bloquer […] vérifier visuellement […] avec l'IA ») : une image
+      // collée dans le message est lue comme une pièce jointe, recours ou non (le passage la joint à la lecture, LecturePieces.enLigneIncluses).
+      const enLigneLisible = !pieceEnLigne || e.pieces === undefined || e.pieces.enLigneIncluses === true;
+      const lisible = e.lecturePieces === true && (e.piecesJointes > 0 || pieceEnLigne || ouvertRecours) && enLigneLisible && !(gardeDeLecture && motifDeLaBase !== null);
       // Moteur partout, levée `piece_neutre` : une reprise (intention sans flux ou levée) derrière la pièce la fait lire ; les vetos qui ne dépendent
       // pas du code jouent ici (vetoPieceSansCode), ceux du code dans core/moteur.ts admissibles (vetoPieceNonDemandee par fiche). Levée fermée : rien,
       // sauf recours posé en ombre (PIECES-RECOURS-OUVERTES : la reprise marquée est lue par le moteur ou le recours, jamais par une route du jour).

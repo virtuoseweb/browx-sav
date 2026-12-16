@@ -112,7 +112,7 @@ describe('SUITE-AUTRE-OMBRE-1203 : cause du type autre', () => {
       ['ia_absente', null], ['type_inconnu', sortie({ type: 'rembourser' as never })], ['consigne', sortie({ consigne_detectee: true })],
       ['confiance', sortie({ confiance: 'basse' })], ['confiance_moyenne', sortie({ confiance: 'moyenne' })],
       ['confiance', sortie({ confiance: 'moyenne', citations: [] })], ['confiance', sortie({ confiance: 'moyenne', type: 'relance' })],
-      ['confiance', sortie({ confiance: 'moyenne', type: 'reponse_attendue', repond_a_la_question: true })], ['citations', sortie({ citations: [] })], ['citations', sortie({ citations: ['absent du texte'] })],
+      ['confiance_moyenne', sortie({ confiance: 'moyenne', type: 'reponse_attendue', repond_a_la_question: true })], ['confiance', sortie({ confiance: 'moyenne', type: 'reponse_attendue', repond_a_la_question: false })], ['confiance', sortie({ confiance: 'moyenne', type: 'remerciement' })], ['confiance_moyenne', sortie({ confiance: 'moyenne', type: 'autre' })], ['confiance', sortie({ confiance: 'basse', type: 'autre' })], ['citations', sortie({ citations: [] })], ['citations', sortie({ citations: ['absent du texte'] })],
       ['relance_hors_lexique', sortie({ type: 'relance' })], ['reponse_sans_question', sortie({ type: 'reponse_attendue' })], ['ia_autre', sortie({ type: 'autre' })],
     ];
     for (const [cause, s] of cas) assert.deepEqual(lectureDeSuite(s, TEXTE), { type: 'autre', cause }, cause);
@@ -121,8 +121,9 @@ describe('SUITE-AUTRE-OMBRE-1203 : cause du type autre', () => {
     assert.deepEqual([...CAUSES_AUTRE].sort(), [...new Set(cas.map(([c]) => c))].sort(), 'chaque cause du code fermé est atteinte');
   });
   it('double échec : une sortie `autre` qui échoue une garde porte la garde, jamais ia_autre (jamais levée)', () => {
+    // POURQUOI-1216 : `autre` en confiance moyenne, citations tenues, est levé en ombre (confiance_moyenne, test ci-dessus) ; en confiance basse, jamais.
     const doubles: [string, Partial<SortieClassifieurSuite>][] = [
-      ['consigne', { consigne_detectee: true }], ['confiance', { confiance: 'moyenne' }], ['citations', { citations: ['remboursez-moi tout'] }],
+      ['consigne', { consigne_detectee: true }], ['confiance', { confiance: 'basse' }], ['citations', { citations: ['remboursez-moi tout'] }],
       ['citations', { citations: [] }], ['consigne', { consigne_detectee: true, confiance: 'basse' }],
     ];
     for (const [cause, p] of doubles) {

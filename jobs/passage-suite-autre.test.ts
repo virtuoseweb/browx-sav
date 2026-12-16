@@ -93,8 +93,9 @@ describe('SUITE-AUTRE-OMBRE-1203 : passage, cause et levée en ombre seule', () 
     assert.deepEqual([r.appels.suite, r.appels.A, r.comptes.suite_autre_ia_autre], [1, 1, 1]);
     assert.equal(r.d.entree?.lectureSuite?.leveeOmbre, true, 'la marque suit l\'entrée jusqu\'au routage final');
   });
-  it('ombre, cause douteuse (confiance) : jamais marquée, la sortie du réel', async () => {
-    const suite = SORTIE_SUITE({ confiance: 'moyenne' });
+  it('ombre, cause douteuse (confiance basse) : jamais marquée, la sortie du réel', async () => {
+    // POURQUOI-1216 : `autre` en confiance moyenne est levé (confiance_moyenne) ; la confiance basse reste douteuse.
+    const suite = SORTIE_SUITE({ confiance: 'basse' });
     const ombre = await lancer({ ombre: true, suite });
     const reel = await lancer({ ombre: false, suite });
     assert.deepEqual(ombre.d.sortie, reel.d.sortie);
