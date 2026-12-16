@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import Anthropic from '@anthropic-ai/sdk';
 import { describe, it } from 'node:test';
-import { MAX_TOKENS_CLASSIFIEUR, MODELE_B } from './classifieurs.ts';
+import { MAX_TOKENS_CLASSIFIEUR, MODELE_A } from './classifieurs.ts';
 import { INTENTIONS } from './route/types.ts';
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
 import {
@@ -21,9 +21,9 @@ const faux = (reponses: (() => unknown)[]) => {
 const SANS_ATTENTE = { sleep: async () => {}, baseDelayMs: 0 };
 
 describe('juge de concordance : appel', () => {
-  it('paramètres : Sonnet 5.5, cache éphémère sur le système, effort low, json_schema, ni temperature, ni thinking, ni outils', () => {
+  it('paramètres : Haiku 5.5 (Brow.X, 2026-12-16), cache éphémère sur le système, effort low, json_schema, ni temperature, ni thinking, ni outils', () => {
     const p = parametresJuge({ reponseEquipe: 'r', demandeCliente: 'd' }) as any;
-    assert.equal(p.model, MODELE_B);
+    assert.equal(p.model, MODELE_A);
     assert.equal(p.max_tokens, MAX_TOKENS_CLASSIFIEUR);
     assert.deepEqual(p.system, [{ type: 'text', text: SYSTEME_JUGE, cache_control: { type: 'ephemeral' } }]);
     assert.equal(p.output_config.effort, 'low');

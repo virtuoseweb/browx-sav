@@ -59,8 +59,8 @@ describe('juge de l\'ombre planifié', () => {
       assert.ok(f.journal.some((l) => /interrupteur d'arrêt/.test(l)));
     }
   });
-  it('budget : 20 requêtes au plus par exécution, écriture demandée', async () => {
-    assert.equal(JUGE_MAX_PAR_EXECUTION, 20);
+  it('budget : 100 requêtes au plus par exécution, écriture demandée', async () => {
+    assert.equal(JUGE_MAX_PAR_EXECUTION, 100);
     const src = readFileSync(new URL('./juge-ombre.ts', import.meta.url), 'utf8');
     assert.match(src, /evaluer\(deps, \{ max: JUGE_MAX_PAR_EXECUTION, ecrire: true \}\)/);
   });

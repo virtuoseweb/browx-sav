@@ -1355,3 +1355,5 @@ Question posée par l'audit IA : « les idées 1 et 2 assouplissent deux règles
 Réponse : « oui accord ». Effet : le brouillon relu est gardé en base (gabarit à variables) et ses passages sensibles sont surlignés au lieu d'être refusés.
 Inchangé : tout ce qui part seul garde le filtre strict ; liens, coordonnées, noms et signature restent refusés même relus ; l'écriture vers Futurlog reste fermée.
 Détail : `docs/agent-ia.md`, « Réponse prête ».
+
+Juge de l'ombre (`POURQUOI-1216`, Brow.X, 2026-12-16 : « oui ouvre », puis « ok pour 20 pardon avec haiku et pas que les dernières demandes ») : juge sur Haiku 5.5 (au lieu de Sonnet 5.5), 100 lignes par exécution (au lieu de 20) pour rattraper tout le retard, plafond mensuel de dépense d'IA à 20 $. L'ouverture de `juge_actif` et le plafond restent des réglages d'administration (Simon, Réglages et Coûts IA).
