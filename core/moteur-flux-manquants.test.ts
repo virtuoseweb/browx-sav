@@ -90,12 +90,14 @@ describe('flux manquants : fiches nouvelles admissibles sur leurs faits, et seul
     assert.ok(!codes('Bonjour, j\'ai dû payer la douane pour ma commande #15432, je veux être remboursée.', o).includes('T51'), 'remboursement');
     assert.ok(!codes('Bonjour, ma commande #15432 est bien arrivée, merci, est-ce normal ?', o).includes('T51'), 'sans douane');
   });
-  it('T59 : point relais, état 25 ou 30, Mondial Relay, non expédiée ; autre état ou transporteur : jamais', () => {
+  it('T59 : point relais, colis préparé (colisé, état 30), Mondial Relay, non expédiée ; avant le colisage, autre état ou transporteur : jamais', () => {
     const t = 'Bonjour, je voudrais changer le point relais de ma commande #15432, il est trop loin pour moi.';
-    const PR = { etat: 25, etatsColis: [25], carrierCode: 'MRE_24R', fulfillment: 'UNFULFILLED' as const, expedieeIlYaJours: null };
+    const PR = { etat: 30, etatsColis: [30], colise: true, carrierCode: 'MRE_24R', fulfillment: 'UNFULFILLED' as const, expedieeIlYaJours: null };
     const o: OptionsReprise = { intention: 'point_relais', a: n, b: n, commande: PR };
     assert.deepEqual(codes(t, o), ['T59']);
-    assert.deepEqual(codes(t, { ...o, commande: { ...PR, etat: 30, etatsColis: [30] } }), ['T59']);
+    // Brow.X, 2026-12-16 : avant le colisage, le point relais se change encore ; « plus possible » serait faux.
+    assert.deepEqual(codes(t, { ...o, commande: { ...PR, etat: 25, etatsColis: [25], colise: false } }), [], 'en préparation, pas colisée');
+    assert.deepEqual(codes(t, { ...o, commande: { ...PR, colise: false } }), [], 'état 30 sans colis préparé');
     assert.deepEqual(codes(t, { ...o, commande: { ...PR, carrierCode: 'CHR_STD' } }), []);
     assert.deepEqual(codes(t, { ...o, commande: { ...PR, etat: 40, etatsColis: [40], fulfillment: 'FULFILLED' } }), []);
     assert.deepEqual(codes(t, { ...o, intention: 'modification' }), [], 'modification : le geste d\'adresse décide, jamais deux réponses');
@@ -138,7 +140,7 @@ describe('flux manquants : fiches nouvelles admissibles sur leurs faits, et seul
 describe('flux manquants : un code nouveau rendu par l\'exécuteur devient la route du jour (Simon, 2026-11-22) ; T51 aussi depuis que le pays est relu à l\'envoi (SOURCE-PAYS-ENVOI, 2026-11-23)', () => {
   it('T59 choisi, validé, envoi ouvert : route du jour modele_brow_x, date d\'envoi posée, variables tirées par le code', async () => {
     const t = 'Bonjour, je voudrais changer le point relais de ma commande #15432, il est trop loin pour moi.';
-    const PR = { etat: 30, etatsColis: [30], carrierCode: 'MRE_24R', fulfillment: 'UNFULFILLED' as const, expedieeIlYaJours: null };
+    const PR = { etat: 30, etatsColis: [30], colise: true, carrierCode: 'MRE_24R', fulfillment: 'UNFULFILLED' as const, expedieeIlYaJours: null };
     const s = await decider(t, 'T59', { entree: { intention: 'point_relais', a: n, b: n, commande: PR }, valides: new Set(['T59']), ombre: false, envoi: true });
     assert.deepEqual([s.route, s.routeAujourdhui, s.codeMessage, s.motif, s.diagnostic.etape, s.modele],
       ['modele_brow_x', 'modele_brow_x', 'T59', 'point_relais_non_modifiable', 'moteur_choix', 'client-pr-info-non-modifiable']);

@@ -249,7 +249,7 @@ export const CATALOGUE: readonly FicheModele[] = [
     processusAttendu: ['information_produit', 'autre'], motifChoisi: 'douane_a_charge_destinataire', regleChoisie: REGLE('T51'), porteNumeroLienOuPrenom: true,
   }),
   fiche({
-    code: 'T59', role: 'reponse', description: 'changer de point relais Mondial Relay avant l\'expédition : plus modifiable, livraison au point indiqué', intentions: ['point_relais'],
+    code: 'T59', role: 'reponse', description: 'changer de point relais Mondial Relay, colis déjà préparé (colisé) : plus modifiable, livraison au point indiqué', intentions: ['point_relais'],
     conditions: ['aucune_famille', 'aucun_signal_hors_verifications', 'sans_sous_type', 'expediteur_authentifie', 'sans_reply_to_different', 'sans_citation',
       'premier_message', 'aucun_remboursement', 'sans_paiement_ni_plainte', ...AVEC_COMMANDE, 'commande_avant_remise', 'mondial_relay'],
     variables: { prenom: 'prenom_voie1', numero_commande: 'numero_commande_ancre' },

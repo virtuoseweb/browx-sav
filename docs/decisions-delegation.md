@@ -1378,3 +1378,8 @@ Sans règle écrite (restent à l'équipe) : ajout d'un produit à une commande 
 
 Report dans les modèles appris (voie C, `store/redactions.ts corrigerAppris`, auteur `regles-boutique-1216@brow-x`) : 7 sur 53 candidats, passés `actif` (observation seule, `redaction_envoi` absent donc fermé) : 8, 39, 145 (choix du point relais : « indiquez-nous le point relais souhaité, une capture d'écran suffit ; l'équipe vous dit si le changement est encore possible ») ; 59, 114, 149 (facture refaite avec le n° de TVA sur demande) ; 188 (facture faite sur demande).
 Non reportées, à dessein : les règles 1 et 2 dépendent de l'état de la commande ; un modèle appris est choisi sans relire cet état, et le contrôle de correction (`controlerCorrection` : `etat_*`, `commercial`) refuse toute phrase d'expédition, de livraison, de renvoi ou de remboursement (28 refus). Aucun contournement par synonyme : leur place est dans les réponses officielles choisies selon l'état (T13, T32, T54, T59, T180), déjà conformes. Règle 6 non posée sur le modèle 162 (Luxembourg, pas la Suisse).
+
+## Point relais : trop tard dès le colisage (Brow.X, 2026-12-16 à 23 h 24)
+
+Demande : « dès que le colis est préparé par Futurlog "colisé" c'est trop tard ». Précise la règle 1 de `REGLES-BOUTIQUE-1216` (« avant l'expédition »).
+Fait : T59 (« plus possible de modifier le point relais ») n'est choisie que sur une commande colisée (état Futurlog 30 avec colis préparé, tous les colis, Shopify non expédiée) ; à l'état 1, 25 ou 30 sans colis, jamais (`core/route/conditions.ts commande_avant_remise`). Avant le colisage, la réponse qui demande la nouvelle adresse ou le point relais (T32) reste inactive : le changement d'adresse dans Shopify n'est pas codé.
