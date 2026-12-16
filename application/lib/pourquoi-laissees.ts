@@ -7,6 +7,7 @@ export const POURQUOI = {
   total: (n: number, j: number): string => `${n} demande${n > 1 ? 's' : ''} laissée${n > 1 ? 's' : ''} sur ${j} jours`,
   compte: (decisions: number, dossiers: number): string => `${decisions} fois${dossiers !== decisions ? ` (${dossiers} dossiers)` : ''} :`,
   reprises: (n: number, total: number): string => `${n === total ? 'Toutes' : `Dont ${n}`} dans des conversations reprises par l’équipe : le service s’en est retiré par règle, et cette raison est celle de la conversation rejouée sans la réponse de l’équipe.`,
+  derriere: 'Et même sans la pièce jointe, le texte seul l’aurait arrêté :',
   manque: 'Ce qui manque :',
   automatiser: 'Pour qu’il le fasse seul :',
   sujets: 'Sujet lu :',

@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { EnTete, EtatVide, Section } from '../../../lib/affichage.tsx';
 import { base } from '../../../lib/base.ts';
 import { explicationDe } from '../../../lib/explications-motifs.ts';
-import { libelleIntention } from '../../../lib/libelles.ts';
+import { libelleIntention, libelleMotif } from '../../../lib/libelles.ts';
 import { POURQUOI, periodePourquoi } from '../../../lib/pourquoi-laissees.ts';
 import { causesLaissees } from '../../../../store/causes-laissees.ts';
 import './pourquoi.css';
@@ -37,6 +37,7 @@ export default async function PagePourquoi({ searchParams }: { searchParams: Pro
                 <li key={c.motif} className="pq-cause" data-motif={c.motif}>
                   <p className="marge-nulle"><span className="fort">{POURQUOI.compte(c.decisions, c.dossiers)}</span> {e?.arret ?? POURQUOI.nonDecrite}</p>
                   {c.reprises > 0 && !c.motif.startsWith('fil_humain') && <p className="caption secondaire marge-nulle" data-reprises={c.reprises}>{POURQUOI.reprises(c.reprises, c.decisions)}</p>}
+                  {c.derriere.length > 0 && <p className="marge-nulle" data-derriere={c.derriere.length}><span className="fort">{POURQUOI.derriere}</span> {c.derriere.map((x) => `${libelleMotif(x.motif) ?? explicationDe(x.motif)?.arret ?? POURQUOI.nonDecrite} (${x.n})`).join(' · ')}</p>}
                   {e !== null && <p className="marge-nulle"><span className="fort">{POURQUOI.manque}</span> {e.manque}</p>}
                   {e !== null && <p className="marge-nulle"><span className="fort">{POURQUOI.automatiser}</span> {e.automatiser}</p>}
                   {sujets.length > 0 && <p className="caption secondaire marge-nulle">{POURQUOI.sujets} {sujets.join(' · ')}</p>}

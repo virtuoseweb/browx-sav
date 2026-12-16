@@ -73,6 +73,8 @@ export interface CarteLue {
   categorieFormulaire: string | null;
   langue?: string | null; // décision seulement : langue lue par le routeur (fr, en, es…)
   sansClassifieur: boolean | null;
+  // POURQUOI-1216 : simulation arrêtée sur une pièce non demandée, motif que le texte seul aurait donné quand il laisse aussi la demande (null sinon).
+  texteDerrierePiece?: string | null;
   // Décision : ce que le service a réellement fait (d'après les envois et les tickets) ; simulation : toujours rien (rien n'est parti).
   agi: { envoye: boolean; ticket: boolean; brouillon: boolean };
   reponseEquipeLe: Date | null; // simulation : la réponse de l'équipe en face
@@ -200,7 +202,8 @@ export async function lireCartes(db: Lecture, filIds: readonly string[]): Promis
       route: s.route, routeAujourdhui: s.routeAujourdhui, codeMessage: s.codeMessage, actions: s.actions, motif: s.motif, regle: s.regle, urgente: s.urgente, flux: s.flux,
       intentionA: s.intentionA, intentionB: s.intentionB, numeroRetenu: s.numeroRetenu, prenomPresent: s.prenomPresent, variante: s.variante, etape: s.etape,
       signaux: s.signaux, familles: s.familles, identiteConfirmee: s.identiteConfirmee, clientConnu: null, retrouvePar: retrouvee?.retrouvePar ?? null, commandesRetrouvees: retrouvee?.commandesRetrouvees ?? null, categorieFormulaire: null,
-      sansClassifieur: s.sansClassifieur, agi: { envoye: false, ticket: false, brouillon: false }, reponseEquipeLe: s.reponseEquipeLe, reponseEquipe: s.reponseEquipeGmailId !== null, reponseEquipeGmailId: s.reponseEquipeGmailId,
+      sansClassifieur: s.sansClassifieur, texteDerrierePiece: s.texteInattendu?.route === 'exception' ? s.texteInattendu.motif : null,
+      agi: { envoye: false, ticket: false, brouillon: false }, reponseEquipeLe: s.reponseEquipeLe, reponseEquipe: s.reponseEquipeGmailId !== null, reponseEquipeGmailId: s.reponseEquipeGmailId,
       concordance: concordanceDe.get(cleDeCible(cible)) ?? null, avis: avisDe.get(cleDeCible(cible)) ?? [],
     });
   }

@@ -179,6 +179,14 @@ function sujetSansParcours(c: CarteLue): string | null {
   return sujet === null ? null : CARTE.sansParcoursAussi(sujet.toLocaleLowerCase('fr-FR'));
 }
 
+// POURQUOI-1216 : arrêtée sur une pièce jointe non demandée alors que le texte seul l'aurait aussi laissée : la pièce n'est pas la seule raison, la
+// carte dit celle du texte (sa phrase exacte). Rien quand le texte n'a pas d'explication (suite pas encore lue, motif inconnu).
+function texteDerrierePiece(c: CarteLue): string | null {
+  if (c.motif !== 'piece_jointe_inattendue' || c.texteDerrierePiece == null) return null;
+  const e = explicationDe(c.texteDerrierePiece);
+  return e === null ? null : CARTE.memeSansPiece(e.arret);
+}
+
 // Causes d'une divergence bénigne établie par la table (store/gravite.ts, règles 4, 8, 13, 15) ; les autres (CAUSES_A_REVOIR) restent à revoir.
 const CAUSES_BENIGNES_CLASSEES = ['accuse_de_plus', 'etape_de_plus', 'autre_question', 'question_de_plus'] as const;
 
@@ -242,6 +250,7 @@ export function carteVue(c: CarteLue, modeles: Readonly<Record<string, string | 
   // (« Lecture du sujet par les deux lecteurs », « Les deux lectures ne s'accordent pas » collés à des causes différentes). Sans phrase : l'ancien affichage.
   const explication = laissee && !bloque ? explicationDe(c.motif) : null;
   const sansParcours = laissee && !bloque ? sujetSansParcours(c) : null;
+  const derrierePiece = laissee && !bloque ? texteDerrierePiece(c) : null;
   const gestesFuturlog = gestes.some((g) => g.genre === 'reclamation' || g.genre === 'relance');
   // « Non simulé » ne se dit que d'une simulation : une décision réelle dit ce qui a eu lieu.
   const nonSimule = reel ? [] : [
@@ -279,7 +288,7 @@ export function carteVue(c: CarteLue, modeles: Readonly<Record<string, string | 
     rang, rangPhrase: rang === null ? null : rang > 1 && c.reponseEquipeLe === null ? CARTE.rangOuvert : CARTE.rang(rang), sansReponsesPrecedentes: !reel && c.contexteEquipeRetire,
     laissee, rien: rien || (!laissee && aucunGeste), headline, gestes: bloque || !laissee ? gestes : [], gestesSiAutorise: bloque,
     pourquoi, chemin, faits: faitsDe(c), arret: laissee ? (explication?.arret ?? etape) : null,
-    manque: raisonCle === null ? null : [explication?.manque ?? RAISONS_SIMULEES[raisonCle], sansParcours].filter((x): x is string => x !== null).join(' '),
+    manque: raisonCle === null ? null : [explication?.manque ?? RAISONS_SIMULEES[raisonCle], derrierePiece, sansParcours].filter((x): x is string => x !== null).join(' '),
     automatiser: explication?.automatiser ?? null, nonSimule,
     relance: tickets && !laissee && !reel ? CARTE.relance : null,
     sortie, comparaison, reponseLe: reel ? null : c.reponseEquipeLe, avis: { mon: mon === undefined ? null : avisVue(mon), autres: c.avis.filter((a) => a.auteur !== moi).length },

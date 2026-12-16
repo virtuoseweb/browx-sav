@@ -411,4 +411,13 @@ describe('POURQUOI-1216 : la cause exacte remplace les étiquettes trop larges (
     assert.match(v.arret!, /ne lisent pas la même demande/);
     assert.doesNotMatch(v.manque!, /Et même sans cela/);
   });
+  it('pièce jointe non demandée, texte qui laisse aussi la demande : la raison du texte est dite ; texte sans phrase ou absent : rien', () => {
+    const base = { route: 'exception', routeAujourdhui: 'exception', motif: 'piece_jointe_inattendue', regle: 'R2.2', etape: 'pieces', codeMessage: null, actions: [] };
+    const v = vue(carte({ ...base, texteDerrierePiece: 'divergence_ab' }));
+    assert.match(v.manque!, /Et même sans la pièce jointe, le texte seul l’aurait arrêté : .*ne lisent pas la même demande/);
+    assert.deepEqual(trouverMotsInterdits(v.manque!).map((m) => m.mot), []);
+    assert.doesNotMatch(vue(carte({ ...base, texteDerrierePiece: 'motif_jamais_vu' })).manque!, /Et même sans la pièce/);
+    assert.doesNotMatch(vue(carte({ ...base, texteDerrierePiece: null })).manque!, /Et même sans la pièce/);
+    assert.doesNotMatch(vue(carte({ ...base, motif: 'mixed', texteDerrierePiece: 'divergence_ab' })).manque!, /Et même sans la pièce/);
+  });
 });
