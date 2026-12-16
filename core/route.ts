@@ -502,7 +502,8 @@ export const estSuite = (e: Entree): boolean => e.contexte.suite !== undefined &
 // Une suite typée `nouvelle_demande` par le classifieur de suite (jamais par règle : aucune règle ne la rend) : routage ordinaire sur la suite seule.
 // SUITE-AUTRE-OMBRE-1203 (lecture de l'assistant, à confirmer par Simon, ombre seule) : une suite `autre` lue par l'IA pour une cause sûre (CAUSES_AUTRE_LEVEES),
 // marquée par le passage d'ombre seul (LectureSuite.leveeOmbre), à l'étape `reponse_apres_modele` seulement (fil AUTO, modèle déjà envoyé, sans réclamation
-// ouverte), sans pièce, sous le plafond de tours (au plafond : aucune levée, la sortie du réel, aucun appel de A ni de B) : routée comme une nouvelle demande,
+// ouverte), sous le plafond de tours (POURQUOI-1216 : avec une pièce aussi ; la garde de la pièce, R2.2, s'applique ensuite à la route levée comme à
+// toute route, et une pièce non lue ou fermée par un veto rend toujours piece_jointe_inattendue) (au plafond : aucune levée, la sortie du réel, aucun appel de A ni de B) : routée comme une nouvelle demande,
 // route du jour l'exception. Jamais aux étapes r3_* ni sur la reprise d'une réclamation. Cause `relance_hors_lexique` : la table état du dossier
 // (decisionRelance) s'applique comme à une relance.
 const reclamationOuverteDe = (e: Entree): boolean =>
@@ -510,7 +511,6 @@ const reclamationOuverteDe = (e: Entree): boolean =>
 const leveeSuiteAutre = (e: Entree): boolean =>
   estSuite(e) && e.lectureSuite?.type === 'autre' && e.lectureSuite.source === 'ia' && e.lectureSuite.leveeOmbre === true && causeLevee(e.lectureSuite.cause)
   && e.fil.etat === 'AUTO' && e.fil.modeleDejaEnvoye !== null && !reclamationOuverteDe(e)
-  && e.piecesJointes === 0 && !e.imagesEnLigneKo.some((ko) => ko > PIECE_MIN_KO)
   && !plafondAtteint(e.fil.messagesSortants, e.contexte.suite!.toursMax);
 const nouvelleDemandeDeSuite = (e: Entree): boolean => estSuite(e) && (e.lectureSuite?.type === 'nouvelle_demande' || leveeSuiteAutre(e));
 
