@@ -71,7 +71,7 @@ describe('périmètre des écrans', () => {
     assert.equal(perimetreEcran('/#haut'), 'v1');
   });
   it('chaque entrée listée par le brief est dans la table', () => {
-    assert.deepEqual(Object.values(PERIMETRE_ECRANS).filter((p) => p === 'v1').length, 10);
+    assert.deepEqual(Object.values(PERIMETRE_ECRANS).filter((p) => p === 'v1').length, 11);
   });
 });
 

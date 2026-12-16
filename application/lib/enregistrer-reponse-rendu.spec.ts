@@ -86,7 +86,7 @@ describe('panneau d\'enregistrement', () => {
 
 const carteVue = (p: Partial<CarteVue>): CarteVue => ({
   genre: 'simulation', id: 1, cle: 'simulation-1', le: new Date('2026-11-13T09:00:00Z'), titre: 'Ce que le service aurait fait', rangPhrase: null, reponseLe: new Date('2026-11-13T10:00:00Z'),
-  headline: 'Le service aurait répondu.', gestes: [], relance: null, nonSimule: [], manque: null, pourquoi: [], arret: null, faits: [], sortie: 'Rien n’est parti.',
+  headline: 'Le service aurait répondu.', gestes: [], relance: null, nonSimule: [], manque: null, automatiser: null, pourquoi: [], arret: null, faits: [], sortie: 'Rien n’est parti.',
   comparaison: { equipe: 'Votre équipe a donné des nouvelles du colis.', service: 'Le service aurait répondu.', ecart: 'Votre équipe a fait la même chose.' },
   avis: { mon: null, autres: 0 }, laissee: false, sansReponsesPrecedentes: false, gestesSiAutorise: false, ...p,
 } as unknown as CarteVue);

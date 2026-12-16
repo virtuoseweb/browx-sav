@@ -26,6 +26,7 @@ export function perimetreSujet(cle: string | null | undefined): Perimetre {
 export const PERIMETRE_ECRANS: Readonly<Record<string, Perimetre>> = {
   '/': 'v1', // Aujourd'hui
   '/dossiers': 'v1', // Demandes
+  '/pourquoi': 'v1', // Pourquoi laissées
   '/remboursements': 'v1', // À confirmer
   '/reglages': 'v1',
   '/file': 'v1',

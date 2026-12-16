@@ -187,7 +187,7 @@ describe('correction d’une étape : proposition fermée et garde-fous', () => 
 
   const carte = (p: Partial<CarteVue>): CarteVue => ({
     genre: 'simulation', id: 1, cle: 'simulation-1', le: new Date('2026-11-13T09:00:00Z'), titre: 'Ce que le service aurait fait', rang: 1, rangPhrase: 'Étape 1', reponseLe: null,
-    headline: 'Le service aurait répondu.', gestes: [], relance: null, nonSimule: [], manque: null, pourquoi: [], arret: null, faits: [], sortie: 'Rien n’est parti.',
+    headline: 'Le service aurait répondu.', gestes: [], relance: null, nonSimule: [], manque: null, automatiser: null, pourquoi: [], arret: null, faits: [], sortie: 'Rien n’est parti.',
     comparaison: null, avis: { mon: null, autres: 0 }, laissee: false, rien: false, sansReponsesPrecedentes: false, gestesSiAutorise: false, suivi: { etat: 'different', source: 'avis' }, ...p,
   } as unknown as CarteVue);
   const rendreCarte = (c: CarteVue) => renderToStaticMarkup(createElement(CartesService, {

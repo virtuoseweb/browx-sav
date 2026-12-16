@@ -147,11 +147,12 @@ function Carte({ c, dossierId, maintenant, retour, reponse }: { c: CarteVue; dos
       ))}
       {c.relance !== null && <p className="secondaire marge-nulle" data-non-simule>{c.relance}</p>}
       {c.nonSimule.map((n) => <p key={n} className="secondaire marge-nulle" data-non-simule>{n}</p>)}
+      {c.arret !== null && <p className="marge-nulle" data-arret-service><strong>{CARTE.arret} : </strong>{c.arret}</p>}
       {c.manque !== null && <p className="marge-nulle" data-manque-service><strong>{CARTE.manque} : </strong>{c.manque.charAt(0).toLocaleLowerCase('fr-FR') + c.manque.slice(1)}</p>}
+      {c.automatiser !== null && <p className="marge-nulle" data-automatiser><strong>{CARTE.automatiser} : </strong>{c.automatiser.charAt(0).toLocaleLowerCase('fr-FR') + c.automatiser.slice(1)}</p>}
       {reponse}
       <p className="marge-nulle" data-chemin><strong>{CARTE.chemin} : </strong>{c.chemin}</p>
       <Liste titre={CARTE.pourquoi} lignes={c.pourquoi} />
-      {c.arret !== null && <p className="secondaire marge-nulle"><strong>{CARTE.arret} : </strong>{c.arret}</p>}
       <Liste titre={CARTE.faits} lignes={c.faits} />
       <p className="caption secondaire marge-nulle">{CARTE.faitsNonLus}</p>
       <p className="caption secondaire marge-nulle">{c.sortie}</p>

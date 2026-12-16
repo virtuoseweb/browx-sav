@@ -8,6 +8,9 @@ import type { VersionsCourantes } from '../../store/mesure-simulations.ts';
 import type { LigneMesureSimulation } from '../../store/revue-simulations.ts';
 import type { BilanParcours } from './simule.ts';
 import { raisonSimulee } from './vocabulaire-categories.ts';
+import type { RaisonSimulee } from './vocabulaire-categories.ts';
+// Lectures à revoir : désaccord des lecteurs, et les trois causes de lecture séparées le 2026-12-16 (POURQUOI-1216) pour l'affichage.
+const LECTURE_A_REVOIR: ReadonlySet<RaisonSimulee> = new Set(['lecture_incertaine', 'plusieurs_demandes', 'langue', 'lecture_non_fiable']);
 import { MISE_EN_SERVICE } from './vocabulaire-simulations.ts';
 
 export const ACTIONS_TRAVAIL = ['brancher_modele', 'ecrire_modele', 'ajouter_entree_base', 'renseigner_valeur', 'revoir_lecture', 'revoir_divergence'] as const;
@@ -72,7 +75,7 @@ export function conclusions(lues: readonly LigneMesureSimulation[], bilan: Bilan
     return renseigne && (baseSansReponse || c.issueService === 'laisser');
   }), (l) => v(l).theme!);
   const valeursARenseigner = bilan.arrets.filter((a) => a.cause === 'valeurARenseigner').map((a): GroupeConclusion => ({ cle: `etape ${a.etape}`, demandes: a.n, etapes: a.n, exemples: [] })).sort(parDemandes);
-  const lecturesIncertaines = groupes(courantes.filter((l) => l.route === 'exception' && raisonSimulee(l.motif, 'exception', 'exception') === 'lecture_incertaine'), (l) => l.motif);
+  const lecturesIncertaines = groupes(courantes.filter((l) => l.route === 'exception' && LECTURE_A_REVOIR.has(raisonSimulee(l.motif, 'exception', 'exception'))), (l) => l.motif);
   const aVerifier = cartesAVerifier(lignes, versions, versionJuge, '').filter((c) => c.raison === 'grave');
   const parCible = new Map(lignes.map((l) => [`${l.cible.genre}:${l.cible.id}`, l]));
   const divergences = groupes(aVerifier.map((c) => parCible.get(`${c.cible.genre}:${c.cible.id}`)!), (l) => v(l).causeGravite ?? '');

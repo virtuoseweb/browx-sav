@@ -14,6 +14,8 @@ import { FAMILLE_ETRANGERE, SIGNAL, libelleFlux, libelleIntention } from './libe
 import { cheminDecision } from '../../core/chemin-decision.ts';
 import { decouperBloc, objetDe, segmentsDe } from './modeles.ts';
 import { raisonLaissee } from './demandes.ts';
+import { explicationDe } from './explications-motifs.ts';
+import { INTENTIONS_SANS_PARCOURS } from '../../core/route/types.ts';
 import { RAISONS_SIMULEES, estRaisonGenerique, raisonExacte, raisonSimulee } from './vocabulaire-categories.ts';
 import { IDENTITE } from './vocabulaire-identite.ts';
 import {
@@ -54,6 +56,7 @@ export interface CarteVue {
   arret: string | null; // où la chaîne s'est arrêtée
   relance: string | null;
   manque: string | null; // laissée : ce qui manque pour que le service réponde seul, en clair (lot L3)
+  automatiser: string | null; // POURQUOI-1216 : ce qu'il faudrait changer pour qu'il le fasse seul (lib/explications-motifs.ts)
   nonSimule: string[]; // étapes qu'on ne simule pas honnêtement : la réponse de Futurlog, la solution finale d'un remboursement
   sortie: string; // ce qui est vraiment parti (décision réelle) ou « rien n'est parti » (simulation)
   // Ce qu'a fait l'équipe selon le juge, ce que le service aurait fait, et l'écart : trois lignes alignées.
@@ -167,6 +170,15 @@ function faitsDe(c: CarteLue): string[] {
   return f;
 }
 
+// POURQUOI-1216 : arrêtée avant l'étape des sujets, sur un sujet lu par les deux lecteurs qui n'a pas de parcours : même sans cet arrêt, le service
+// n'aurait pas répondu seul (dossier 652 : « point relais »). Rien quand la cause est déjà ce manque de parcours, ou quand les lecteurs divergent.
+function sujetSansParcours(c: CarteLue): string | null {
+  if (c.intentionA === null || c.intentionA !== c.intentionB || /^intention_.+_sans_flux$/.test(c.motif)) return null;
+  if (!(INTENTIONS_SANS_PARCOURS as readonly string[]).includes(c.intentionA)) return null;
+  const sujet = libelleIntention(c.intentionA);
+  return sujet === null ? null : CARTE.sansParcoursAussi(sujet.toLocaleLowerCase('fr-FR'));
+}
+
 // Causes d'une divergence bénigne établie par la table (store/gravite.ts, règles 4, 8, 13, 15) ; les autres (CAUSES_A_REVOIR) restent à revoir.
 const CAUSES_BENIGNES_CLASSEES = ['accuse_de_plus', 'etape_de_plus', 'autre_question', 'question_de_plus'] as const;
 
@@ -226,6 +238,10 @@ export function carteVue(c: CarteLue, modeles: Readonly<Record<string, string | 
   const parQui = ch.par === 'correction' ? CARTE.cheminPar.correction(ch.consigne!) : CARTE.cheminPar[ch.par];
   const chemin = ch.flux === null ? parQui : `${CARTE.cheminFlux(libelleFlux(ch.flux))} ${parQui}`;
   const raisonCle = laissee ? raisonSimulee(c.motif, c.route, c.routeAujourdhui) : null;
+  // POURQUOI-1216 : la cause exacte (ce qui a arrêté, ce qui manque, ce qu'il faudrait changer) remplace l'étape et le regroupement, trop larges
+  // (« Lecture du sujet par les deux lecteurs », « Les deux lectures ne s'accordent pas » collés à des causes différentes). Sans phrase : l'ancien affichage.
+  const explication = laissee && !bloque ? explicationDe(c.motif) : null;
+  const sansParcours = laissee && !bloque ? sujetSansParcours(c) : null;
   const gestesFuturlog = gestes.some((g) => g.genre === 'reclamation' || g.genre === 'relance');
   // « Non simulé » ne se dit que d'une simulation : une décision réelle dit ce qui a eu lieu.
   const nonSimule = reel ? [] : [
@@ -262,8 +278,9 @@ export function carteVue(c: CarteLue, modeles: Readonly<Record<string, string | 
     titre: reel ? CARTE.titreDecision : CARTE.titreSimulation,
     rang, rangPhrase: rang === null ? null : rang > 1 && c.reponseEquipeLe === null ? CARTE.rangOuvert : CARTE.rang(rang), sansReponsesPrecedentes: !reel && c.contexteEquipeRetire,
     laissee, rien: rien || (!laissee && aucunGeste), headline, gestes: bloque || !laissee ? gestes : [], gestesSiAutorise: bloque,
-    pourquoi, chemin, faits: faitsDe(c), arret: laissee ? etape : null,
-    manque: raisonCle === null ? null : RAISONS_SIMULEES[raisonCle], nonSimule,
+    pourquoi, chemin, faits: faitsDe(c), arret: laissee ? (explication?.arret ?? etape) : null,
+    manque: raisonCle === null ? null : [explication?.manque ?? RAISONS_SIMULEES[raisonCle], sansParcours].filter((x): x is string => x !== null).join(' '),
+    automatiser: explication?.automatiser ?? null, nonSimule,
     relance: tickets && !laissee && !reel ? CARTE.relance : null,
     sortie, comparaison, reponseLe: reel ? null : c.reponseEquipeLe, avis: { mon: mon === undefined ? null : avisVue(mon), autres: c.avis.filter((a) => a.auteur !== moi).length },
   };
