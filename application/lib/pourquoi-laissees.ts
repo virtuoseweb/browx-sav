@@ -6,6 +6,7 @@ export const POURQUOI = {
   jours: (j: number): string => `${j} jours`,
   total: (n: number, j: number): string => `${n} demande${n > 1 ? 's' : ''} laissée${n > 1 ? 's' : ''} sur ${j} jours`,
   compte: (decisions: number, dossiers: number): string => `${decisions} fois${dossiers !== decisions ? ` (${dossiers} dossiers)` : ''} :`,
+  reprises: (n: number, total: number): string => `${n === total ? 'Toutes' : `Dont ${n}`} dans des conversations reprises par l’équipe : le service s’en est retiré par règle, et cette raison est celle de la conversation rejouée sans la réponse de l’équipe.`,
   manque: 'Ce qui manque :',
   automatiser: 'Pour qu’il le fasse seul :',
   sujets: 'Sujet lu :',

@@ -837,6 +837,18 @@ export const EXPLICATIONS: Record<string, Explication> = { ...ECRITES, ...TABLE,
 
 // Messages écartés sans réponse (route « aucune action »), un par un : jamais devinés.
 const EXCLUSIONS: Record<string, Explication> = {
+  // Page « Pourquoi laissées » (store/causes-laissees.ts) : une conversation reprise par l'équipe est rejouée en ombre comme si personne n'avait répondu ;
+  // sa cause affichée est celle du rejeu. Ces deux issues n'ont pas de motif du routeur.
+  fil_humain_ombre_repond: e(
+    'Une personne de l’équipe avait déjà écrit dans cette conversation, et le service s’est retiré. Rejouée sans cette réponse, il aurait répondu seul.',
+    'Rien ne manque : il avait de quoi répondre.',
+    'Le retrait dès qu’une personne écrit est un garde-fou choisi : le lever se décide avec Simon, d’après ces conversations rejouées.',
+  ),
+  fil_humain_ombre_rien: e(
+    'Une personne de l’équipe avait déjà écrit dans cette conversation, et le service s’est retiré. Rejouée sans cette réponse, il n’aurait rien envoyé : le message n’appelait pas de réponse.',
+    'Rien ne manque.',
+    'Rien à changer : il n’y avait rien à répondre.',
+  ),
   // Hors du routeur (jobs/passage.ts) : le message du formulaire de contact porte un libellé de champ que le service ne connaît pas.
   formulaire_non_conforme: e(
     'Le message vient du formulaire de contact, mais il contient un champ que le service ne connaît pas : il ne peut pas lire le formulaire sûrement.',

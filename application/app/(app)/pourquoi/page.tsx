@@ -36,6 +36,7 @@ export default async function PagePourquoi({ searchParams }: { searchParams: Pro
               return (
                 <li key={c.motif} className="pq-cause" data-motif={c.motif}>
                   <p className="marge-nulle"><span className="fort">{POURQUOI.compte(c.decisions, c.dossiers)}</span> {e?.arret ?? POURQUOI.nonDecrite}</p>
+                  {c.reprises > 0 && !c.motif.startsWith('fil_humain') && <p className="caption secondaire marge-nulle" data-reprises={c.reprises}>{POURQUOI.reprises(c.reprises, c.decisions)}</p>}
                   {e !== null && <p className="marge-nulle"><span className="fort">{POURQUOI.manque}</span> {e.manque}</p>}
                   {e !== null && <p className="marge-nulle"><span className="fort">{POURQUOI.automatiser}</span> {e.automatiser}</p>}
                   {sujets.length > 0 && <p className="caption secondaire marge-nulle">{POURQUOI.sujets} {sujets.join(' · ')}</p>}

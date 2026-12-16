@@ -94,6 +94,11 @@ describe('explications des motifs d’exception', () => {
     assert.equal(explicationDe('exclusion_inventee'), null);
   });
 
+  it('conversation reprise, rejouée en ombre : la cause du rejeu, jamais « rien ne manque » sans dire ce qu\'il aurait fait (POURQUOI-1216)', () => {
+    assert.match(explicationDe('fil_humain_ombre_repond')!.arret, /aurait répondu seul/);
+    assert.match(explicationDe('fil_humain_ombre_rien')!.arret, /n’aurait rien envoyé/);
+  });
+
   it('motif inconnu : null, jamais deviné', () => {
     assert.equal(explicationDe('inconnu_xyz'), null);
     assert.equal(explicationDe('intention_inventee_sans_flux'), null);
