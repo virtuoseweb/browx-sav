@@ -408,7 +408,8 @@ describe('exécuteur des gestes de H12 b (lot D) sur base jetable', { skip: URL_
     await reglages({ geste_adresse: 'confirme', envoi_manuel_actif: 'oui' });
     const cas: [string, () => void, string, typeof ANCIENNE?][] = [
       ['nouveau_message', () => { fil = decoderFil({ id: FIL, historyId: '2', messages: [msgClient('m1', '2026-11-19T08:00:00Z', 'Adresse.'), msgClient('m2', '2026-11-19T09:00:00Z', 'Finalement non.')] }); }, 'nouveau_message'],
-      ['etat_change', () => { suivi = { etats: [25], colise: false, colis: [] }; }, 'etat_change'],
+      // COLISE-1216 : 25 et 30 sans colis restent permis ; colisée (35 relu 30 avec colis), trop tard.
+      ['etat_change', () => { suivi = { etats: [30, 30], colise: true, colis: [{ numeroSuivi: 'X1', url: null, dateExpedition: null }] }; }, 'etat_change'],
       ['adresse_inchangee', () => {}, 'adresse_inchangee', NOUVELLE],
       ['pays_change', () => { commande = { ...commande, adresse: { ...NOUVELLE, countryCode: 'BE' } }; }, 'pays_change'],
       // Revue du lot D, S6 : remboursée, montant remboursé illisible, retour ouvert entre le clic et le passage.

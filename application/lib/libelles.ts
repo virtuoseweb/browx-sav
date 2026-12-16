@@ -212,6 +212,7 @@ const MOTIFS: Record<string, string> = {
   faq_usage_video: 'Usage d\'un produit commandé : vidéo du protocole',
   douane_a_charge_destinataire: 'Douane payée à la livraison : réponse type',
   point_relais_non_modifiable: 'Point relais plus modifiable : réponse type',
+  adresse_demandee: 'Nouvelle adresse ou point relais demandé',
   colis_au_point_relais: 'Colis au point relais : réponse type',
   colis_indique_livre: 'Colis indiqué livré : réponse type avec le lien de suivi',
   commande_en_preparation_en_retard: 'Commande encore en préparation après plus d\'un jour ouvré',
