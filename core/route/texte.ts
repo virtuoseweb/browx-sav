@@ -59,6 +59,22 @@ export function positions(texteReplie: string, re: RegExp): number[] {
   return trouvees;
 }
 
+// Plages de jetons [debut, fin] (fin comprise) où le motif est trouvé : les mots exacts qui ont déclenché une famille ou un signal (lexiques.ts temoinsDeLecture).
+export interface Plage { debut: number; fin: number }
+export function plages(texteReplie: string, re: RegExp): Plage[] {
+  const trouvees: Plage[] = [];
+  const copie = new RegExp(re.source, 'g');
+  let m: RegExpExecArray | null;
+  while ((m = copie.exec(texteReplie)) !== null) {
+    const debut = m.index + (texteReplie[m.index] === ' ' ? 1 : 0);
+    const i = texteReplie.slice(0, debut).split(' ').length - 1;
+    const longueur = texteReplie.slice(debut, m.index + m[0].length).trim().split(' ').filter((j) => j !== '').length;
+    trouvees.push({ debut: i, fin: i + Math.max(0, longueur - 1) });
+    if (m.index === copie.lastIndex) copie.lastIndex++;
+  }
+  return trouvees;
+}
+
 export function contient(texteReplie: string, re: RegExp): boolean {
   return new RegExp(re.source).test(texteReplie);
 }
