@@ -122,7 +122,7 @@ export function saisieDeFormulaire(
 // Retour d'un geste : seul un code de la liste fermée revient dans l'adresse.
 export const CODES_RETOUR = [
   'creee', 'modifiee', 'verifiee', 'ecartee', 'retablie', 'version', 'version_changee', 'controle', 'champs', 'sources', 'confirmation', 'etat_invalide',
-  'introuvable', 'question_introuvable', 'echec',
+  'introuvable', 'question_introuvable', 'echec', 'etiquette_service', 'etiquette_equipe',
 ] as const;
 export type CodeRetour = (typeof CODES_RETOUR)[number];
 export const codeRetour = (v: unknown): CodeRetour | null => (typeof v === 'string' && (CODES_RETOUR as readonly string[]).includes(v) ? (v as CodeRetour) : null);
