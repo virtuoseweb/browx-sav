@@ -100,6 +100,7 @@ export interface LigneAJuger {
   // Décision réelle : geste ou fiche réels, jamais `inconnu`.
   geste: GesteService | null;
   issueBase: string | null; // simulation : issue de la réponse tirée de la base de connaissance (reponses_base), sinon null
+  appris?: { acte: string; intention: string } | null; // JUGE-APPRIS-1218 : modèle appris (code A<id>) : acte et intention, sinon null
 }
 export type GesteService = 'annulation' | 'adresse' | 'renvoi' | 'remboursement' | 'tva' | 'retour' | 'inconnu';
 // Motifs sous lesquels une simulation peut préparer un geste (core/preparation.ts, gesteDeDecision).
@@ -117,6 +118,8 @@ export async function requeteLignesJuge(db: Pick<Db, 'select'>, versionJuge: str
     reponseEquipeLe: simulations.reponseEquipeLe, source: simulations.source, version: simulations.versionOmbre, texteInattendu: simulations.texteInattendu,
     deja: sql<boolean>`exists (select 1 from ${concordances} where ${concordances.simulationId} = ${simulations.id} and ${concordances.versionJuge} = ${versionJuge})`,
     numeroRetenu: simulations.numeroRetenu,
+    appris: sql<{ acte: string; intention: string } | null>`(select json_build_object('acte', m.acte, 'intention', m.intention) from modeles_appris m
+      where ${simulations.codeMessage} ~ '^A[0-9]+$' and m.id = substring(${simulations.codeMessage} from 2)::int)`,
     issueBase: sql<string | null>`(select rb.issue from reponses_base rb where rb.simulee and rb.fil_id = ${simulations.filId} and rb.rang = ${simulations.rang} and rb.version_ombre = ${simulations.versionOmbre} limit 1)`,
     // Rattachement par instant : écrit après ce calcul, aucun autre calcul du même message (geste) ou de la même commande (fiche) entre les deux.
     gesteRattache: sql<string | null>`(select g.type from gestes g where g.simule and g.decision_id = ${simulations.decisionId} and g.message_gmail = ${simulations.messageGmail}
@@ -152,14 +155,14 @@ export async function requeteLignesJuge(db: Pick<Db, 'select'>, versionJuge: str
       cible: { genre: 'simulation', id: s.id }, decisionId: s.decisionId, dossierId: s.dossierId, filId: s.filId, rang: s.rang, messageGmail: s.messageGmail, memeMessage: true,
       route: s.route, codeMessage: s.codeMessage, actions: s.actions, motif: s.motif, regle: s.regle, flux: s.flux, intentionA: s.intentionA, intentionB: s.intentionB,
       sansClassifieur: s.sansClassifieur, reponseEquipeGmailId: s.reponseEquipeGmailId, reponseEquipeLe: s.reponseEquipeLe, source: s.source, versionOmbre: s.version, texteInattendu: s.texteInattendu, jugeeParCetteVersion: s.deja,
-      numeroRetenu: s.numeroRetenu, issueBase: s.issueBase,
+      numeroRetenu: s.numeroRetenu, issueBase: s.issueBase, appris: s.appris,
       geste: (s.gesteRattache as GesteService | null) ?? (s.ficheRattachee ? 'remboursement' : s.anterieur ? 'inconnu' : null),
     })),
     ...decs.map((d): LigneAJuger => ({
       cible: { genre: 'decision', id: d.id }, decisionId: d.id, dossierId: d.dossierId, filId: d.filId, rang: null, messageGmail: d.messageGmail, memeMessage: true, route: d.route,
       codeMessage: d.codeMessage, actions: d.actions, motif: d.motif, regle: d.regle, flux: d.flux, intentionA: d.intentionA, intentionB: d.intentionB, sansClassifieur: false,
       reponseEquipeGmailId: null, reponseEquipeLe: null, source: 'chaine', versionOmbre: d.version, texteInattendu: null, jugeeParCetteVersion: d.deja,
-      numeroRetenu: d.numeroRetenu, issueBase: null, geste: (d.gesteReel as GesteService | null) ?? (d.ficheReelle ? 'remboursement' : null),
+      numeroRetenu: d.numeroRetenu, issueBase: null, appris: null, geste: (d.gesteReel as GesteService | null) ?? (d.ficheReelle ? 'remboursement' : null),
     })),
   ];
 }
