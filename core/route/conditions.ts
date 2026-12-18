@@ -4,7 +4,7 @@
 import type { CodeCondition } from './catalogue.ts';
 import type { Entree, FaitsReprise } from './types.ts';
 import { STATUTS_PAYES } from './statuts-financiers.ts';
-import { commandeVoie1, valeurDe } from './sources.ts';
+import { commandeVoie1, rembourseeVoie1, valeurDe } from './sources.ts';
 import { plier } from './texte.ts';
 import { SUJETS_PRODUIT } from './lexiques.ts';
 
@@ -194,6 +194,9 @@ export const PREDICATS: Readonly<Record<CodeCondition, Predicat>> = {
     const c = commandeVoie1(e, f);
     return c !== null && c.remboursement === true && c.statutFinancier === 'REFUNDED';
   },
+  // REMB-DETAIL-1218 : date et montant du remboursement lisibles (T44) ; l'inverse garde T114, sans date ni montant.
+  remboursement_detaille: (e, f) => valeurDe('date_remboursement_voie1', e, f) !== null && valeurDe('montant_rembourse_voie1', e, f) !== null,
+  remboursement_sans_detail: (e, f) => rembourseeVoie1(e, f) !== null && !(valeurDe('date_remboursement_voie1', e, f) !== null && valeurDe('montant_rembourse_voie1', e, f) !== null),
   // Retour enregistré dans Shopify, aucun remboursement encore (commande ni article).
   retour_enregistre: (e, f) => {
     const c = commandeVoie1(e, f);

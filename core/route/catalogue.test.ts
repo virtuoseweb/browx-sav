@@ -26,7 +26,7 @@ describe('catalogue du moteur : fiches fermées et cohérentes', () => {
       // Flux manquants (2026-11-23) : treize fiches de plus.
       'T86', 'T101', 'T91', 'T14', 'T92', 'T93', 'T94', 'T68', 'T95', 'T96', 'T98', 'T100', 'T99',
       // Argent, annulation et retour (ouvarg, 2026-11-23) : sept fiches de plus.
-      'T110', 'T111', 'T112', 'T113', 'T114', 'T115', 'T116',
+      'T110', 'T111', 'T112', 'T113', 'T114', 'T44', 'T115', 'T116', // T44 : REMB-DETAIL-1218
       // Signalements (2026-11-24) : quatre accusés de plus.
       'T140', 'T141', 'T142', 'T143',
       // Questions produit (2026-11-23) : neuf fiches de plus, à la place de l'attente T15.
@@ -153,6 +153,8 @@ describe('conditions : vrai, faux, non évaluable (faux)', () => {
     livree_dans_14_jours: [ANCRE, livre('2026-10-27T09:00:00+01:00', '2026-11-10T09:00:00+01:00')],
     sans_retour_ni_remboursement: [ANCRE, cmd({ retourExistant: false, remboursement: false, articleRembourse: false })],
     commande_remboursee: [ANCRE, cmd({ retourExistant: true, remboursement: true, articleRembourse: false, statutFinancier: 'REFUNDED' })],
+    remboursement_detaille: [ANCRE, cmd({ remboursement: true, statutFinancier: 'REFUNDED', rembourseLe: '2026-11-03T10:00:00Z', montantRembourse: '12.90' })],
+    remboursement_sans_detail: [ANCRE, cmd({ remboursement: true, statutFinancier: 'REFUNDED', rembourseLe: null, montantRembourse: '12.90' })],
     retour_enregistre: [ANCRE, cmd({ retourExistant: true, remboursement: false, articleRembourse: false })],
     sans_defaut_ni_erreur: [{ familles: ['annulMod'] }, null],
   };
@@ -260,6 +262,10 @@ describe('conditions : vrai, faux, non évaluable (faux)', () => {
     sans_retour_ni_remboursement: [[ANCRE, cmd({ retourExistant: true, remboursement: false, articleRembourse: false })], [ANCRE, cmd({ retourExistant: false, remboursement: true, articleRembourse: false })],
       [ANCRE, cmd({ retourExistant: false, remboursement: false, articleRembourse: true })]],
     commande_remboursee: [[ANCRE, cmd({ remboursement: true, statutFinancier: 'PARTIALLY_REFUNDED' })], [ANCRE, cmd({ remboursement: false, statutFinancier: 'REFUNDED' })]],
+    remboursement_detaille: [[ANCRE, cmd({ remboursement: true, statutFinancier: 'PARTIALLY_REFUNDED', rembourseLe: '2026-11-03T10:00:00Z', montantRembourse: '12.90' })],
+      [ANCRE, cmd({ remboursement: true, statutFinancier: 'REFUNDED', rembourseLe: '2026-11-03T10:00:00Z', montantRembourse: null })],
+      [ANCRE, cmd({ remboursement: true, statutFinancier: 'REFUNDED', rembourseLe: '2026-11-03T10:00:00Z', montantRembourse: '12.90', emailIdentique: false })]],
+    remboursement_sans_detail: [[ANCRE, cmd({ remboursement: true, statutFinancier: 'REFUNDED', rembourseLe: '2026-11-03T10:00:00Z', montantRembourse: '12.90' })]],
     retour_enregistre: [[ANCRE, cmd({ retourExistant: true, remboursement: true, articleRembourse: false })], [ANCRE, cmd({ retourExistant: false, remboursement: false, articleRembourse: false })],
       [ANCRE, cmd({ retourExistant: true, remboursement: false, articleRembourse: true })]],
     sans_defaut_ni_erreur: [[{ familles: ['defaut'] }, null], [{ familles: ['livreNonRecu'] }, null], [{ familles: ['envoiErrone'] }, null], [{ sousType: 'colis_vide' }, null]],
@@ -298,7 +304,8 @@ describe('catalogue H10 : chaque modèle du registre est une fiche admissible ou
     // ARTICLE-MANQUANT-SANS-NUMERO-1202 (2026-12-02) : T183, code du routeur sans fiche du moteur, non admissible (66).
     // SUIVI-SANS-LIEN-1202 (2026-12-02) : T184 à T187, codes du routeur sans fiche du moteur, non admissibles (70).
     // COLISE-1216 (2026-12-16) : T32 entre au CATALOGUE (adresse demandée avant le colisage), non admissible de moins (69).
-    assert.equal(FICHES_NON_ADMISSIBLES.length, 69);
+    // REMB-DETAIL-1218 (2026-12-18) : T44 entre au CATALOGUE (date et montant du remboursement lus), non admissible de moins (68).
+    assert.equal(FICHES_NON_ADMISSIBLES.length, 68);
     for (const m of MODELES_CATALOGUE) {
       assert.ok(admis.has(m.code) !== non.has(m.code), m.code);
       if (non.has(m.code)) assert.ok(non.get(m.code)!.includes(MANQUE_CONDITIONS), m.code);

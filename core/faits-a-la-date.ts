@@ -46,6 +46,11 @@ export function commandeALaDate(c: CommandeShopify, t: Date): { commande: Comman
     x.remboursement = false;
     masques.push('remboursement_non_date');
   }
+  // REMB-DETAIL-1218 : la somme remboursée lue aujourd'hui ne vaut à t que si tous les remboursements datés le précèdent.
+  if (c.montantRembourse !== undefined && c.montantRembourse !== null) {
+    const tous = Array.isArray(c.remboursementsLe) && c.remboursementsLe.length > 0 && c.remboursementsLe.every((d) => avantOuA(d, t));
+    if (!tous) x.montantRembourse = null;
+  }
   // Article remboursé ou retiré : sans date propre. Gardé seulement si un remboursement daté le précède (tous ses remboursements sont ≤ t).
   if (c.articleRembourse) {
     const tousAvant = Array.isArray(c.remboursementsLe) && c.remboursementsLe.length > 0 && c.remboursementsLe.every((d) => avantOuA(d, t));

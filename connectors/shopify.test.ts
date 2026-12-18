@@ -186,6 +186,7 @@ describe('commande par nom', () => {
       titresLignes: ['Produit A', 'Produit B'],
       titresLivraison: ['Livraison fictive en point relais'],
       remboursementsLe: [],
+      montantRembourse: null,
       livraisonLe: null,
       expeditionsCreeesLe: null,
     });

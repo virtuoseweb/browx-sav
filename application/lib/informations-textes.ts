@@ -34,7 +34,7 @@ const ORIGINE: Readonly<Record<string, Origine>> = {
   lien_portail: 'fixe', interlocuteurs: 'fixe',
   nom: 'equipe', email: 'equipe', telephone: 'equipe', adresse: 'equipe',
   tarif_reexpedition: 'sans_source', montant_geste: 'sans_source', code_promo: 'sans_source', lien_bordereau: 'sans_source', nom_kit: 'sans_source',
-  nom_lot: 'sans_source', nom_formation: 'sans_source', date_remboursement: 'sans_source', objet_remboursement: 'sans_source',
+  nom_lot: 'sans_source', nom_formation: 'sans_source', date_remboursement: 'commande', objet_remboursement: 'sans_source',
   commandes_concernees: 'sans_source', retour_colis: 'sans_source', montant_complement: 'sans_source',
 };
 

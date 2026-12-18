@@ -68,6 +68,8 @@ export interface CommandeShopify {
   titresLivraison?: string[] | null; // ShippingLine.title des lignes non retirées ; null = plus de 5 lignes
   livraisonLe?: string | null; // Fulfillment.deliveredAt (lot R10b) : la plus tardive, seulement si toutes les expéditions non annulées (5 au plus lues) sont livrées ; null sinon, sans expédition active ou illisible
   remboursementsLe?: string[] | null; // Refund.createdAt (nullable) ; null = 5 remboursements lus ou plus (liste peut-être tronquée) ou date illisible
+  // REMB-DETAIL-1218 : Order.totalRefundedSet.shopMoney.amount (déjà lu pour `remboursement`), décimal « 12.90 » ; null : illisible ou nul.
+  montantRembourse?: string | null;
   // REJEU-FAITS-DATES-1126 : Fulfillment.createdAt (non nul) de chaque expédition, annulées comprises (annulee : status CANCELLED ou displayStatus CANCELED) ;
   // lu pour dater le statut d'expédition au rejeu (core/faits-a-la-date.ts), jamais par le routeur. null = 5 lues ou plus (peut-être tronquée), absente ou illisible.
   expeditionsCreeesLe?: { creeeLe: string; annulee: boolean }[] | null;
@@ -387,7 +389,7 @@ function suiviDesExpeditions(brut: Record<string, unknown>): Pick<CommandeShopif
 // fait jamais échouer la lecture de la commande, que le routeur lit depuis toujours sans eux.
 const STATUTS_FINANCIERS = ['AUTHORIZED', 'EXPIRED', 'PAID', 'PARTIALLY_PAID', 'PARTIALLY_REFUNDED', 'PENDING', 'REFUNDED', 'VOIDED'] as const;
 export const REMBOURSEMENTS_LUS_MAX = 5;
-function lecturesAjoutees(brut: Record<string, unknown>, adresse: Record<string, unknown> | null, lignesTronquees: boolean): Pick<CommandeShopify, 'statutFinancier' | 'pays' | 'titresLignes' | 'titresLivraison' | 'remboursementsLe' | 'livraisonLe' | 'expeditionsCreeesLe'> {
+function lecturesAjoutees(brut: Record<string, unknown>, adresse: Record<string, unknown> | null, lignesTronquees: boolean): Pick<CommandeShopify, 'statutFinancier' | 'pays' | 'titresLignes' | 'titresLivraison' | 'remboursementsLe' | 'montantRembourse' | 'livraisonLe' | 'expeditionsCreeesLe'> {
   const statut = texte(brut.displayFinancialStatus);
   const pays = texte(adresse?.countryCodeV2);
   const titres = (connexion: unknown, max: number): string[] | null => {
@@ -402,6 +404,8 @@ function lecturesAjoutees(brut: Record<string, unknown>, adresse: Record<string,
     const d = brut.refunds.map((r) => (estObjet(r) ? texte(r.createdAt) : null));
     le = d.every((x): x is string => x !== null && !Number.isNaN(Date.parse(x))) ? d : null;
   }
+  const m = estObjet(brut.totalRefundedSet) && estObjet(brut.totalRefundedSet.shopMoney) ? brut.totalRefundedSet.shopMoney.amount : null;
+  const montantLu = typeof m === 'string' && /^\d{1,7}(\.\d{1,2})?$/.test(m) && Number(m) > 0 ? m : null;
   let livraisonLe: string | null = null;
   if (Array.isArray(brut.fulfillments) && brut.fulfillments.length > 0 && brut.fulfillments.length < 5) {
     // Expéditions annulées (FulfillmentStatus CANCELLED, FulfillmentDisplayStatus CANCELED : deux orthographes de la documentation Admin GraphQL) :
@@ -424,6 +428,7 @@ function lecturesAjoutees(brut: Record<string, unknown>, adresse: Record<string,
     titresLignes: lignesTronquees ? null : titres(brut.lineItems, 50),
     titresLivraison: titres(brut.shippingLines, 5),
     remboursementsLe: le,
+    montantRembourse: montantLu,
     livraisonLe,
     expeditionsCreeesLe,
   };

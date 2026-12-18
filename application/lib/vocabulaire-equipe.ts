@@ -616,7 +616,7 @@ export const MOTIFS_RESERVES_ADMIN: readonly string[] = [
   'question_produit_protocole', 'question_produit_temps_de_pose', 'question_produit_resultat_decevant', 'question_produit_choix_gamme', 'question_produit_composition',
   'question_produit_compatibilite', 'question_produit_conservation', 'question_produit_disponibilite', 'question_produit_formation',
   // Argent, annulation et retour (2026-11-23) : T110 à T116.
-  'retour_dans_le_delai', 'demande_argent_transmise', 'annulation_avant_expedition_recue', 'commande_expediee_retour_apres_reception', 'remboursement_deja_effectue',
+  'retour_dans_le_delai', 'demande_argent_transmise', 'annulation_avant_expedition_recue', 'commande_expediee_retour_apres_reception', 'remboursement_deja_effectue', 'remboursement_deja_effectue_detaille',
   'retour_enregistre_en_attente', 'numero_demande_argent',
   // Signalements (2026-11-24) : T140 à T143.
   'plainte_accusee', 'menace_accusee', 'paiement_conteste_accuse', 'montant_verifie',

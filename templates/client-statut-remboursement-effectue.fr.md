@@ -34,5 +34,5 @@ Aucune.
 
 ## Statut
 
-`inactif_champ_non_lu` ; manques : date_remboursement sans source : refunds.createdAt lu par le connecteur depuis le lot D, pas encore porté jusqu’au moteur (SOURCE-DATE-REMBOURSEMENT) ; remboursement total : totalPriceSet lu par la lecture des montants seulement, pas par le passage.
+`actif_ombre` (REMB-DETAIL-1218, accord de Brow.X du 2026-12-18) : choisi par le moteur, en ombre, à la place de T114 quand la commande de la voie 1 est entièrement remboursée (REFUNDED) et que la date du dernier remboursement et la somme remboursée sont lues dans Shopify (core/route/sources.ts) ; sinon T114, sans date ni montant. L’envoi réel ne relit pas encore ces deux valeurs : le rendu échoue, la demande reste à l’équipe.
 État après envoi : étape `close`, attente de `aucune`. Contestation : équipe.

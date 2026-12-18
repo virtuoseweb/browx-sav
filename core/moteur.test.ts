@@ -378,7 +378,7 @@ describe('tranche 3b : variables remplies par le code', async () => {
   const AVEC = 'Bonjour, ici Camille : je voudrais savoir si la commande 15432 contient bien un catalogue papier.';
   const colis = [{ numeroSuivi: 'XY123', url: 'https://colisprive.com/moncolis/pages/detailColis.aspx?numColis=XY123' }];
   it('registre : prénom, n° de commande, n° sans « # », lien de suivi ; chaque variable de fiche nomme une source du registre', () => {
-    assert.deepEqual([...SOURCES_VARIABLES].sort(), ['lien_suivi_conforme', 'numero_commande_ancre', 'numero_commande_voie1', 'order_number_ancre', 'pays_livraison_ancre', 'prenom_voie1']);
+    assert.deepEqual([...SOURCES_VARIABLES].sort(), ['date_remboursement_voie1', 'lien_suivi_conforme', 'montant_rembourse_voie1', 'numero_commande_ancre', 'numero_commande_voie1', 'order_number_ancre', 'pays_livraison_ancre', 'prenom_voie1']);
     for (const s of Object.values(SOURCE_DE_VARIABLE)) assert.ok(SOURCES_VARIABLES.includes(s));
     for (const f of CATALOGUE) assert.ok(fichesSourcees(f), f.code);
     assert.equal(fichesSourcees({ variables: { pays_livraison: 'pays_shopify' } }), false, 'source hors registre : fiche non admissible');

@@ -1387,3 +1387,11 @@ Fait : T59 (« plus possible de modifier le point relais ») n'est choisie que s
 - Le point relais n'est plus lu comme un événement du transporteur à l'état 1 (comme 25 et 30), moteur ouvert seulement.
 - Geste d'adresse (ticket F7) et action « modification d'adresse » du recours : ouverts jusqu'au colisage (états 1, 25, 30 sans colis), relecture avant appel comprise ; colisée, jamais.
 - Non fait, à dessein : écrire la nouvelle adresse dans Shopify par l'API (`orderUpdate shippingAddress`). Le connecteur n'admet `orderUpdate` que pour le n° de TVA (décision n° 20 de Simon) ; l'élargir est une décision de Simon. Le changement dans Shopify ne redirige pas le colis (Futurlog détient la commande : c'est le ticket F7 qui compte), et le point relais Mondial Relay n'est pas dans l'adresse de livraison. Le chemin actuel reste : la personne saisit l'adresse dans Shopify, le service le voit et prévient Futurlog.
+
+## Date et montant dans la réponse « déjà remboursé » (`REMB-DETAIL-1218`, Brow.X, « oui » du 2026-12-18 à 15 h 12)
+
+Question posée : ajouter la date et le montant à la réponse « déjà remboursé », seulement quand la commande est entièrement remboursée, testé d'abord en simulation. Réponse : oui.
+Appliqué : T44 (texte de Brow.X déjà validé, date et montant) entre au catalogue du moteur, en ombre, aux mêmes conditions que T114 plus `remboursement_detaille` (commande de la voie 1 REFUNDED,
+date du dernier remboursement et somme remboursée lues dans Shopify au passage : `core/route/sources.ts`) ; T114 garde `remboursement_sans_detail`, les deux ne sont jamais admissibles ensemble.
+Confiance `haute` exigée en recours (T44 affirme date et montant). Remplace, pour ce seul cas, « sans date ni montant » de T114 (ouvarg, 2026-11-23). Une date passée n'est pas une date promise.
+Limite : l'envoi réel ne relit pas encore date et montant (le rendu échoue, la demande reste à l'équipe) : suite `REMB-DETAIL-ENVOI` avant toute ouverture.

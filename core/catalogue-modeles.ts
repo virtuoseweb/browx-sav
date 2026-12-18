@@ -215,7 +215,7 @@ export const MODELES_CATALOGUE: readonly ModeleCatalogue[] = [
     variables: ["prenom", "numero_commande", "date_remboursement", "montant_rembourse"],
     valeurs: [],
     conditionsDeFait: ["Au moins un remboursement Shopify sur la commande", "Question de statut lue, aucune contestation du montant", "Identité par la voie 1 seule : même adresse que la commande, expéditeur authentifié, sans Reply-To différent (core/route.ts:1616-1618) ; en voie 2 ou 3, la demande va à l’équipe", "Commande entièrement remboursée (totalRefundedSet égal au total payé) ; aucune fiche ouverte ; aucun retour annoncé non reçu ; sinon STATUT_RETOUR_NON_RECU ou équipe", "Aucune confirmation REMBOURSEMENT_EFFECTUE prévue ou partie depuis le message (exclusion des événements)"],
-    statut: "inactif_champ_non_lu", manques: ["date_remboursement sans source : refunds.createdAt lu par le connecteur depuis le lot D, pas encore porté jusqu’au moteur (SOURCE-DATE-REMBOURSEMENT)", "remboursement total : totalPriceSet lu par la lecture des montants seulement, pas par le passage"], feuVertEquipe: false, etapeApres: "close", attenteDe: "aucune",
+    statut: "actif_ombre", manques: [], feuVertEquipe: false, etapeApres: "close", attenteDe: "aucune",
   },
   {
     code: "T45", nomRegistre: "STATUT_RETOUR_NON_RECU", nom: "Où en est mon remboursement : retour pas encore reçu", famille: "remboursement", role: "reponse", fichier: "client-statut-retour-non-recu.fr.md",
