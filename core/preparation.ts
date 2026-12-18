@@ -131,7 +131,7 @@ export function ficheDeDecision(entree: Entree | null | undefined, s: Sortie): {
 // jobs/actions.ts, jamais un effet dehors. Toute ouverture réelle se décide avec Simon, après la mesure.
 
 // N° de la commande : celui du routeur ; quand le routeur est sorti avant de le retenir (pièce jointe, vetos), la seule commande lue dont les chiffres
-// sont écrits dans le message (jamais une commande devinée parmi plusieurs).
+// sont écrits dans le message, ou, sans n° écrit, la seule commande lue à l'adresse de l'expéditrice (jamais une commande devinée parmi plusieurs).
 export function commandeRetenue(entree: Entree, s: Sortie): string | null {
   if (s.diagnostic.numeroRetenu !== null) return s.diagnostic.numeroFaible ? null : s.diagnostic.numeroRetenu;
   const texte = entree.messages.map((m) => m.texte).join('\n') + '\n' + entree.objet;
@@ -139,44 +139,64 @@ export function commandeRetenue(entree: Entree, s: Sortie): string | null {
     const ch = n.replace(/\D/g, '');
     return ch.length >= 4 && new RegExp(`(?<!\\d)${ch}(?!\\d)`).test(texte);
   });
-  return ecrites.length === 1 ? ecrites[0]! : null;
+  if (ecrites.length === 1) return ecrites[0]!;
+  // Aucun n° écrit : la seule commande lue, si elle porte l'adresse e-mail de l'expéditrice (l'équipe la retrouve de même par l'e-mail).
+  const lues = Object.keys(entree.commandes);
+  return ecrites.length === 0 && lues.length === 1 && entree.commandes[lues[0]!]!.emailIdentique ? lues[0]! : null;
 }
 
-export type MotifRenvoiPropose = 'manque_prouve' | 'produit_nomme' | 'ligne_unique';
+export type MotifRenvoiPropose = 'manque_prouve' | 'produit_nomme' | 'ligne_unique' | 'defaut_nomme' | 'defaut_ligne_unique';
+// Erreur de préparation et produit défectueux : l'équipe renvoie dans les deux cas (mesure du 2026-12-18) ; le défaut est compté à part (motif `defaut_*`).
+export const INTENTIONS_RENVOI: readonly string[] = ['erreur_preparation', 'produit_defectueux'];
 export const LIMITE_IMAGE_EN_LIGNE_KO = 30; // comme R12 d : une image en ligne de plus de 30 Ko est une pièce
 
 // Renvoi proposé sur une erreur de préparation : commande retenue en voie 1, expédiée, ni annulée, ni remboursée, ni retournée ; la cliente ne demande
 // pas l'argent et ne refuse pas le renvoi (renvoiContredit). Lignes : le manque prouvé par les colis de Futurlog s'il existe ; sinon, avec une photo
 // (pièce jointe ou image en ligne), le ou les produits de la commande nommés dans le message (tous les mots du titre), ou la seule ligne de la commande.
 // Une unité par ligne nommée : la personne corrige la quantité avant le clic. Sans SKU lisible : aucune fiche.
+export type RenvoiPropose = { commande: string; lignes: { sku: string; quantite: number }[]; motif: MotifRenvoiPropose };
 export function renvoiProposeDeDecision(
   entree: Entree | null | undefined, s: Sortie, intentionA: string | null, intentionB: string | null,
-): { commande: string; lignes: { sku: string; quantite: number }[]; motif: MotifRenvoiPropose } | null {
-  if (entree === null || entree === undefined) return null;
+): RenvoiPropose | null {
+  const r = conclureRenvoiPropose(entree, s, intentionA, intentionB);
+  return 'aucun' in r ? null : r;
+}
+
+// Même conclusion, avec la raison de l'absence de fiche (code court, compté par l'ombre pour une erreur de préparation ou un défaut).
+export function conclureRenvoiPropose(
+  entree: Entree | null | undefined, s: Sortie, intentionA: string | null, intentionB: string | null,
+): RenvoiPropose | { aucun: string } {
+  if (entree === null || entree === undefined) return { aucun: 'sans_entree' };
+  const erreurA = INTENTIONS_RENVOI.includes(intentionA ?? '');
+  const erreurB = INTENTIONS_RENVOI.includes(intentionB ?? '');
+  if (!erreurA && !erreurB) return { aucun: 'intention' };
   const numero = commandeRetenue(entree, s);
-  if (numero === null) return null;
+  if (numero === null) return { aucun: Object.keys(entree.commandes).length === 0 ? 'aucune_commande_lue' : 'commande_non_retenue' };
   const c = entree.commandes[numero];
-  if (c === undefined || !(c.emailIdentique && entree.expediteur.authentifie && !entree.expediteur.replyToDifferent)) return null;
-  if (c.annulee || c.remboursement || c.articleRembourse || c.retourExistant || c.fulfillment === 'UNFULFILLED') return null;
-  const erreurA = intentionA === 'erreur_preparation';
-  const erreurB = intentionB === 'erreur_preparation';
-  if (!erreurA && !erreurB) return null;
+  if (c === undefined) return { aucun: 'commande_non_lue' };
+  if (!(c.emailIdentique && entree.expediteur.authentifie && !entree.expediteur.replyToDifferent)) return { aucun: 'identite_voie' };
+  if (c.annulee || c.remboursement || c.articleRembourse || c.retourExistant) return { aucun: 'deja_traitee' };
+  if (c.fulfillment === 'UNFULFILLED') return { aucun: 'non_expediee' };
   const texte = entree.messages.map((m) => m.texte).join('\n');
-  if (renvoiContredit(texte)) return null;
+  if (renvoiContredit(texte)) return { aucun: 'argent_ou_refus' };
   if (c.manque != null && c.manque.length > 0) return { commande: numero, lignes: c.manque.map((l) => ({ sku: l.sku, quantite: l.quantite })), motif: 'manque_prouve' };
-  if (!(erreurA && erreurB)) return null;
+  if (!(erreurA && erreurB) || intentionA !== intentionB) return { aucun: 'lectures_divergentes' };
   const photo = entree.piecesJointes > 0 || entree.imagesEnLigneKo.some((k) => k > LIMITE_IMAGE_EN_LIGNE_KO);
+  if (!photo) return { aucun: 'sans_photo' };
   const lignes = c.lignesSku;
-  if (!photo || lignes == null || lignes.length === 0) return null;
+  if (lignes === undefined) return { aucun: 'lignes_non_lues' };
+  if (lignes === null || lignes.length === 0) return { aucun: 'lignes_illisibles' };
   const mots = new Set(motsPlies(texte, 2000));
   const nommees = lignes.filter((l) => {
     const sig = motsPlies(l.titre, 50);
     return sig.length > 0 && sig.every((m) => mots.has(m));
   });
   const retenues = nommees.length > 0 && nommees.length <= 3 ? nommees : lignes.length === 1 ? lignes : null;
-  if (retenues === null || retenues.some((l) => l.sku === null || l.sku.trim() === '')) return null;
+  if (retenues === null) return { aucun: nommees.length > 3 ? 'trop_de_produits_nommes' : 'produit_non_nomme' };
+  if (retenues.some((l) => l.sku === null || l.sku.trim() === '')) return { aucun: 'sku_vide' };
   const skus = [...new Set(retenues.map((l) => l.sku!.trim()))];
-  return { commande: numero, lignes: skus.map((sku) => ({ sku, quantite: 1 })), motif: nommees.length > 0 ? 'produit_nomme' : 'ligne_unique' };
+  const defaut = intentionA === 'produit_defectueux';
+  return { commande: numero, lignes: skus.map((sku) => ({ sku, quantite: 1 })), motif: nommees.length > 0 ? (defaut ? 'defaut_nomme' : 'produit_nomme') : (defaut ? 'defaut_ligne_unique' : 'ligne_unique') };
 }
 
 // Changement d'adresse proposé : la même conclusion que gesteDeDecision (core/gestes.ts conclureGeste, demande `modification` : voie 1, A et B

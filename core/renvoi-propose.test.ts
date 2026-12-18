@@ -2,7 +2,7 @@
 // Chemin réel : router() sur une entrée typée, puis renvoiProposeDeDecision et adresseProposeeDeDecision (core/preparation.ts). Données fictives seulement.
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { adresseProposeeDeDecision, renvoiProposeDeDecision } from './preparation.ts';
+import { adresseProposeeDeDecision, conclureRenvoiPropose, renvoiProposeDeDecision } from './preparation.ts';
 import { router } from './route.ts';
 import type { CommandeLue, Entree, Sortie, SortieClassifieur } from './route.ts';
 
@@ -92,6 +92,25 @@ describe('renvoi proposé (fiche simulée)', () => {
     assert.equal(renvoi({ c: { emailIdentique: false } }), null);
     assert.equal(renvoi({ B: 'produit_defectueux' }), null);
     assert.equal(renvoi({ A: 'suivi_colis' }), null);
+  });
+});
+
+describe('renvoi proposé : défaut et raisons', () => {
+  it('produit défectueux nommé avec photo, deux lectures d\'accord : fiche comptée à part (defaut_nomme)', () => {
+    assert.equal(renvoi({ A: 'produit_defectueux', texte: 'Le Velvet Fix Pad est arrivé cassé, commande #15432, photo jointe.' })?.motif, 'defaut_nomme');
+  });
+  it('raison de l\'absence de fiche, en code', () => {
+    const raison = (p: Parameters<typeof cas>[0]) => {
+      const { e, s } = cas(p);
+      const r = conclureRenvoiPropose(e, s, e.A!.intention, e.B!.intention);
+      return 'aucun' in r ? r.aucun : r.motif;
+    };
+    assert.equal(raison({ pieces: 0 }), 'sans_photo');
+    assert.equal(raison({ A: 'suivi_colis' }), 'intention');
+    assert.equal(raison({ c: { lignesSku: undefined } }), 'lignes_non_lues');
+    assert.equal(raison({ texte: 'Erreur dans ma commande #15432, photo jointe.' }), 'produit_non_nomme');
+    assert.equal(raison({ texte: 'Il manque le Velvet Fix Pad, photo jointe.' }), 'produit_nomme', 'sans n° écrit : la seule commande lue à son adresse');
+    assert.equal(raison({ texte: 'Il manque le Velvet Fix Pad, photo jointe.', c: { emailIdentique: false } }), 'commande_non_retenue');
   });
 });
 

@@ -40,7 +40,7 @@ import { regleSuiteAutre } from '../core/suite.ts';
 import type { IssueLevee } from '../core/suite.ts';
 import type { Entree, FaitsReprise, Sortie } from '../core/route/types.ts';
 import { montantsPourFiche } from '../core/remboursement.ts';
-import { adresseProposeeDeDecision, ficheDeDecision, gesteDeDecision, renvoiProposeDeDecision, sortieDuRouteurSeul } from '../core/preparation.ts';
+import { adresseProposeeDeDecision, conclureRenvoiPropose, ficheDeDecision, gesteDeDecision, sortieDuRouteurSeul } from '../core/preparation.ts';
 import type { LectureMontants, MontantsLus, RegleRemboursement } from '../core/remboursement.ts';
 import { creerFicheSimulee } from '../store/remboursements.ts';
 import type { TypeGeste, VoieGeste } from '../core/gestes.ts';
@@ -399,7 +399,9 @@ export function stockageOmbre(e: EcrivainOmbre, c: ContexteOmbre): Stockage {
       if (g === null && e.creerGesteSimule !== undefined) {
         const A = d.A?.intention ?? null;
         const B = d.B?.intention ?? null;
-        const renvoi = renvoiProposeDeDecision(d.entree, d.sortie, A, B);
+        const conclu = conclureRenvoiPropose(d.entree, d.sortie, A, B);
+        const renvoi = 'aucun' in conclu ? null : conclu;
+        if ('aucun' in conclu && conclu.aucun !== 'intention') c.geste?.(`renvoi_non_${conclu.aucun}`);
         const adresse = renvoi === null ? adresseProposeeDeDecision(d.entree, d.sortie, A, B) : null;
         const propose = renvoi !== null
           ? { commande: renvoi.commande, type: 'renvoi' as const, voie: 'ordercreate' as const, lignes: renvoi.lignes, detail: `propose_${renvoi.motif}` }
