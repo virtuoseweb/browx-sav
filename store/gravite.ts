@@ -120,7 +120,7 @@ export function issueService(s: ServiceLu): IssueService {
   return { classe: issue.classe, code: s.codeMessage, theme: issue.theme, processus: issue.processus, gestes: [] };
 }
 
-// JUGE-APPRIS-1218 : un modèle appris (voie C) n'écrit jamais rien hors du message (core/redaction.ts, ACTES) : son issue suit son acte. Une précision
+// JUGE-APPRIS-1218 (version gravite-2 gardée : les lignes déjà jugées sont recalculées par scripts/regravite-appris.ts) : un modèle appris (voie C) n'écrit jamais rien hors du message (core/redaction.ts, ACTES) : son issue suit son acte. Une précision
 // demandée est une question ; une orientation, une redirection ; une information, l'information du sujet lu. Sans acte lu (modèle supprimé) : non comparable.
 const PROCESSUS_INFORMATION: Readonly<Record<string, readonly ProcessusEquipe[]>> = {
   suivi_colis: ['suivi_info'], retractation: ['retour_retractation'], livre_non_recu: ['livre_non_recu_procedure', 'suivi_info'],
@@ -136,7 +136,14 @@ export function issueDeAppris(a: { acte: string; intention: string } | null): Is
 // Moteur partout (2026-11-23) : un code né d'une levée de garde (fiche du catalogue portant `levees`, T23 aujourd'hui) tire son issue de la fiche
 // (`processusAttendu`, une seule source) ; la classe suit la table de issueEquipe. Seules ces fiches : un code jamais émis avant le lot, aucune ligne
 // déjà jugée ne change d'issue (VERSION_GRAVITE reste gravite-2). Les autres codes sans issue restent non comparables.
+// JUGE-APPRIS-1218 : toute autre fiche du catalogue (réponse type sans levée, absente de ISSUE_DU_CODE : T96, T111, T120, T140, T143…) est un texte,
+// sans écriture : issue « information » et les processus de la fiche. Ces codes étaient non comparables ; la version reste gravite-2 et les lignes déjà
+// jugées sont recalculées par scripts/regravite-appris.ts (sans appel au juge).
 function issueDeFicheLevee(code: string): Issue | undefined {
+  const toute = CATALOGUE.find((f) => f.code === code);
+  if (toute !== undefined && (toute.levees ?? []).length === 0 && toute.processusAttendu.length > 0) {
+    return { classe: 'information', theme: 'sans_objet', processus: toute.processusAttendu as readonly ProcessusEquipe[] };
+  }
   const fiche = CATALOGUE.find((f) => f.code === code && (f.levees ?? []).length > 0);
   if (fiche === undefined) return undefined;
   const processus = fiche.processusAttendu as readonly ProcessusEquipe[];

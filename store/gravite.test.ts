@@ -196,9 +196,9 @@ describe('moteur partout : issue d\'un code né d\'une levée', () => {
   it('T23 : question, processus demande_precision, tiré de processusAttendu (mutant : repli retiré, T23 inconnue)', () => {
     assert.deepEqual(issueService(lu('T23')), { classe: 'question', code: 'T23', theme: 'sans_objet', processus: ['demande_precision'], gestes: [] });
   });
-  it('T11 inchangé (table du routeur) ; une fiche nouvelle sans levée (T36) reste inconnue, comme avant le lot', () => {
+  it('T11 inchangé (table du routeur) ; une fiche sans levée (T36) est un texte : information (JUGE-APPRIS-1218)', () => {
     assert.deepEqual(issueService(lu('T11')), { classe: 'information', code: 'T11', theme: 'sans_objet', processus: ['suivi_info'], gestes: [] });
-    assert.equal(issueService(lu('T36')).classe, 'inconnue');
+    assert.equal(issueService(lu('T36')).classe, 'information');
   });
 });
 
