@@ -1,9 +1,11 @@
 // Lecture des tickets du support Futurlog par le portail MyFuturLog (lecture seule). L'API officielle n'a aucune lecture de ticket (huit chemins
 // candidats en v1 et v2 répondent 404, vérifié le 2026-11-22) ; le portail, lui, a une interface de données NON DOCUMENTÉE, relevée le 2026-11-22
-// dans une session connectée (formes seulement, aucune valeur). Trois chemins seulement : connexion, liste, détail (le contrôle de session
-// IsAuthenticated existe mais n'est pas utilisé : une session refusée en cours de route se lit sur la réponse). Aucun réessai sur la connexion (un mot de passe refusé ne se rejoue pas), aucune écriture (ni réponse, ni ticket nouveau).
-// Rien de ce qui sort d'ici ne porte un texte libre : ni l'objet, ni la description, ni le corps d'un message (données de clientes), ni l'objet
-// `User` d'un message (e-mail, nom, champs de mot de passe) dont seuls trois booléens sont lus (CHAMPS_AUTEUR_FUTURLOG). Le cookie de session reste dans
+// dans une session connectée (formes seulement, aucune valeur). Quatre chemins seulement : connexion, liste, détail, messages plus anciens (le contrôle de session
+// IsAuthenticated existe mais n'est pas utilisé : une session refusée en cours de route se lit sur la réponse). Aucun réessai sur la connexion (un mot de passe refusé ne se rejoue pas), aucune écriture (ni réponse, ni ticket nouveau :
+// un message écrit par l'équipe part par l'API officielle, jobs/tickets-manuels.ts).
+// FIL-FUTURLOG-1218 (Brow.X, 2026-12-18 : « on doit pouvoir voir le fil reconstitué de futurlog comme gmail ») : le corps (`Body`) des messages PUBLICS est
+// lu et rendu (echanges), comme les fils Gmail gardés en clair (décision du 2026-12-15) ; il va en base (store/messages-portail.ts), jamais au journal ni au
+// routeur. L'objet et la description du ticket ne sont toujours pas gardés ; de `User`, seuls trois booléens sont lus (CHAMPS_AUTEUR_FUTURLOG). Le cookie de session reste dans
 // l'objet Session : jamais dans un message d'erreur ni un journal ; le mot de passe n'entre jamais dans une URL.
 import { createHash } from 'node:crypto';
 import { normaliserNumero, numerosDuTitre } from './futurlog.ts';
@@ -74,8 +76,20 @@ export interface DernierMessagePortail {
   empreinte: string; // sha256 de l'Id et de la date du message, jamais du corps
 }
 
+// Message public d'un ticket (FIL-FUTURLOG-1218) : texte tel que le portail l'affiche (borné à TEXTE_MESSAGE_MAX), nombre de pièces jointes (jamais leur contenu).
+export const TEXTE_MESSAGE_MAX = 20_000;
+export interface MessagePortail {
+  id: string;
+  le: Date;
+  auteur: 'futurlog' | 'marchand';
+  texte: string;
+  pieces: number;
+}
+
 export interface DetailPortail extends TicketPortail {
   dernierMessage: DernierMessagePortail | null; // dernier message public ; null : aucun
+  echanges: MessagePortail[]; // messages publics lus, du plus ancien au plus récent (les plus anciens arrivent par lireTicket, GetOlderMessages)
+  curseurAnciens: string | null; // OlderMessagesCursor : des messages plus anciens restent à lire
 }
 
 export interface Session {
@@ -176,25 +190,37 @@ export function auteurDuMessage(m: Record<string, unknown>): 'futurlog' | 'march
   return futurlog ? 'futurlog' : 'marchand';
 }
 
-// Détail : le ticket et son dernier message public (date la plus récente, puis Id). Du message, seuls Id, CreatedAt, Public et les champs d'auteur de
-// `User` (auteurDuMessage) sont lus ; le corps, les pièces et le reste de `User` jamais.
-export function detailDe(brut: unknown): DetailPortail {
-  const t = ticketDe(brut);
-  const liste = (brut as { SupportRequestMessages: Record<string, unknown> }).SupportRequestMessages.SupportRequestMessages;
-  if (liste !== null && liste !== undefined && !Array.isArray(liste)) throw forme('detail.messages', liste);
-  let dernier: { id: number; le: Date; auteur: 'futurlog' | 'marchand' } | null = null;
-  for (const m of liste ?? []) {
-    if (!estObjet(m)) throw forme('detail.message', m);
+// Messages publics d'une page (détail ou GetOlderMessages). Du message : Id, CreatedAt, Public, Body (texte, borné), le nombre d'Attachments et les
+// champs d'auteur de `User` (auteurDuMessage) ; le reste de `User` jamais. Une note interne (Public faux) n'est jamais lue.
+function messagesDe(liste: unknown, lieu: string): MessagePortail[] {
+  if (liste === null || liste === undefined) return [];
+  if (!Array.isArray(liste)) throw forme(lieu, liste);
+  const lus: MessagePortail[] = [];
+  for (const m of liste) {
+    if (!estObjet(m)) throw forme(`${lieu}[]`, m);
     const auteur = auteurDuMessage(m);
     if (m.Public === false) continue;
-    const x = { id: entierPositif(m.Id, 'detail.message.Id'), le: datePortail(m.CreatedAt, 'detail.message.CreatedAt'), auteur };
-    if (dernier === null || x.le.getTime() > dernier.le.getTime() || (x.le.getTime() === dernier.le.getTime() && x.id > dernier.id)) dernier = x;
+    const texte = typeof m.Body === 'string' ? m.Body.replace(/\r\n?/g, '\n').slice(0, TEXTE_MESSAGE_MAX) : '';
+    lus.push({ id: String(entierPositif(m.Id, `${lieu}.Id`)), le: datePortail(m.CreatedAt, `${lieu}.CreatedAt`), auteur, texte, pieces: Array.isArray(m.Attachments) ? m.Attachments.length : 0 });
   }
+  return lus;
+}
+const curseurDe = (v: unknown): string | null => (typeof v === 'string' && /^[A-Za-z0-9+/=_.:-]{1,200}$/.test(v) ? v : null);
+const chronologique = (a: MessagePortail, b: MessagePortail): number => a.le.getTime() - b.le.getTime() || Number(a.id) - Number(b.id);
+
+// Détail : le ticket, ses messages publics et son dernier message public (date la plus récente, puis Id).
+export function detailDe(brut: unknown): DetailPortail {
+  const t = ticketDe(brut);
+  const conteneur = (brut as { SupportRequestMessages: Record<string, unknown> }).SupportRequestMessages;
+  const echanges = messagesDe(conteneur.SupportRequestMessages, 'detail.message').sort(chronologique);
+  const dernier = echanges.at(-1) ?? null;
   return {
     ...t,
     dernierMessage: dernier === null ? null : {
       le: dernier.le, auteur: dernier.auteur, empreinte: createHash('sha256').update(`${t.ticket}:${dernier.id}:${dernier.le.toISOString()}`).digest('hex'),
     },
+    echanges,
+    curseurAnciens: curseurDe(conteneur.OlderMessagesCursor),
   };
 }
 
@@ -296,10 +322,25 @@ export async function listerTickets(config: ConfigPortail, s: Session, pagesMax:
   return { tickets: uniques, total, suiteInconnue };
 }
 
+// Pages de messages plus anciens lues au plus (FIL-FUTURLOG-1218) : au-delà, le fil garde ce qui est lu et `curseurAnciens` reste posé.
+export const PAGES_ANCIENNES_MAX = 10;
+
 export async function lireTicket(config: ConfigPortail, s: Session, ticket: string): Promise<DetailPortail> {
   if (!/^\d{1,12}$/.test(ticket)) throw new ErreurPortail('config_invalide');
   const data = await lireDonnees(config, `${base(config)}/api/SupportRequest/GetById?supportRequestId=${ticket}`, { method: 'GET', headers: entetes(config, s, false) }, 'detail');
   const d = detailDe(data);
   if (d.ticket !== ticket) throw forme('detail.Id_different');
+  // Messages plus anciens (OlderMessagesCursor), comme le portail quand on remonte le fil : GET GetOlderMessages?supportRequestId&cursor, relevé dans le code
+  // public du portail le 2026-12-18 (réponse `Data.SupportRequestMessages` et `Data.OlderMessagesCursor`).
+  const vus = new Set(d.echanges.map((m) => m.id));
+  for (let page = 0; d.curseurAnciens !== null && page < PAGES_ANCIENNES_MAX; page++) {
+    const url = `${base(config)}/api/SupportRequest/GetOlderMessages?supportRequestId=${ticket}&cursor=${encodeURIComponent(d.curseurAnciens)}`;
+    const anciens = await lireDonnees(config, url, { method: 'GET', headers: entetes(config, s, false) }, 'anciens') as Record<string, unknown>;
+    const lus = messagesDe(anciens.SupportRequestMessages, 'anciens.message').filter((m) => !vus.has(m.id));
+    for (const m of lus) vus.add(m.id);
+    d.echanges = [...lus, ...d.echanges].sort(chronologique);
+    const suivant = curseurDe(anciens.OlderMessagesCursor);
+    d.curseurAnciens = suivant === d.curseurAnciens || lus.length === 0 ? null : suivant;
+  }
   return d;
 }

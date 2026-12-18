@@ -159,11 +159,27 @@ describe('portail MyFuturLog : liste et détail', () => {
     // Le corps ne compte pas dans l'empreinte : même Id et même date, autre corps, même empreinte.
     const autre = detailDe({ ...d, SupportRequestMessages: { ...(d.SupportRequestMessages as object), SupportRequestMessages: [messagePortail(3, '2026-11-21T08:00:00Z', true, { Body: 'AUTRE' })] } });
     assert.equal(autre.dernierMessage!.empreinte, lu.dernierMessage!.empreinte);
-    assert.deepEqual(Object.keys(lu).sort(), ['commande', 'creeLe', 'dernierMessage', 'majLe', 'messages', 'statut', 'statutBrut', 'ticket']);
+    assert.deepEqual(Object.keys(lu).sort(), ['commande', 'creeLe', 'curseurAnciens', 'dernierMessage', 'echanges', 'majLe', 'messages', 'statut', 'statutBrut', 'ticket']);
     assert.deepEqual(Object.keys(lu.dernierMessage!).sort(), ['auteur', 'empreinte', 'le']);
+    // FIL-FUTURLOG-1218 : messages publics dans l'ordre, note interne absente, corps lu, pièces comptées (jamais leur nom).
+    assert.deepEqual(lu.echanges.map((m) => [m.id, m.auteur, m.texte, m.pieces]), [['1', 'marchand', 'CORPS-SENTINELLE', 1], ['2', 'marchand', 'CORPS-SENTINELLE', 1], ['3', 'futurlog', 'CORPS-SENTINELLE', 1]]);
+    assert.deepEqual(Object.keys(lu.echanges[0]!).sort(), ['auteur', 'id', 'le', 'pieces', 'texte']);
     sansSentinelle(lu);
     assert.equal(detailDe(elementPortail(5)).dernierMessage, null, 'aucun message : null');
     assert.throws(() => detailDe(elementPortail(5, { SupportRequestMessages: { TotalRequestMessages: 1, SupportRequestMessages: [{ Id: 1, CreatedAt: '2026-11-21T08:00:00Z' }] } })), code('forme_inattendue'), 'User absent');
+  });
+  it('messages plus anciens : lus par curseur jusqu’au bout, sans doublon, dans l’ordre (FIL-FUTURLOG-1218)', async () => {
+    const d = elementPortail(7, { SupportRequestMessages: { TotalRequestMessages: 4, OlderMessagesCursor: 'c1', SupportRequestMessages: [messagePortail(30, '2026-11-21T10:00:00Z', true, { Body: 'trois' })] } });
+    const p = fauxPortail({ details: { 7: d }, anciens: {
+      c1: { SupportRequestMessages: [messagePortail(20, '2026-11-21T09:00:00Z', false, { Body: 'deux' }), messagePortail(30, '2026-11-21T10:00:00Z', true, { Body: 'trois' })], OlderMessagesCursor: 'c2' },
+      c2: { SupportRequestMessages: [messagePortail(10, '2026-11-20T09:00:00Z', false, { Body: 'un\r\nsuite' })], OlderMessagesCursor: null },
+    } });
+    const c = configDe(p.fetch);
+    const lu = await lireTicket(c, await ouvrirSession(c), '7');
+    assert.deepEqual(lu.echanges.map((m) => [m.id, m.texte]), [['10', 'un\nsuite'], ['20', 'deux'], ['30', 'trois']]);
+    assert.equal(lu.curseurAnciens, null);
+    assert.equal(lu.dernierMessage!.auteur, 'futurlog');
+    assert.equal(p.appels.filter((a) => a.chemin.startsWith('/api/SupportRequest/GetOlderMessages')).length, 2);
   });
   it('auteur : chacun des trois champs à true suffit ; tous faux ou absents sauf un faux : marchand ; IsAdmin, e-mail et nom jamais lus', () => {
     const a = (User: unknown) => auteurDuMessage({ Id: 1, User });
@@ -234,7 +250,8 @@ describe('portail MyFuturLog : garde de source', () => {
   // Réécrit le 2026-11-23 : un quatrième chemin, en lecture (GET), pour découvrir le marchand (Simon : FUTURLOG_PORTAIL_MARCHAND_ID facultatif).
   it('lecture seule : quatre chemins permis, aucune réponse ni création, aucun Create, Update ni Delete hors des noms de date', () => {
     const src = readFileSync(new URL('./futurlog-portail.ts', import.meta.url), 'utf8');
-    assert.deepEqual([...new Set([...src.matchAll(/\/api\/[A-Za-z/]+/g)].map((m) => m[0]))].sort(), ['/api/Merchant/GetAll', '/api/SupportRequest/GetAllSupportRequests', '/api/SupportRequest/GetById', '/api/User/LogIn']);
+    assert.deepEqual([...new Set([...src.matchAll(/\/api\/[A-Za-z/]+/g)].map((m) => m[0]))].sort(), ['/api/Merchant/GetAll', '/api/SupportRequest/GetAllSupportRequests', '/api/SupportRequest/GetById', '/api/SupportRequest/GetOlderMessages', '/api/User/LogIn']);
+    assert.match(src, /GetOlderMessages\?supportRequestId=\$\{ticket\}&cursor=[^\n]*\n[^\n]*lireDonnees\(config, url, \{ method: 'GET'/, 'messages anciens : GET seul');
     assert.match(src, /\/api\/Merchant\/GetAll\?isTest=false`, \{ method: 'GET'/, 'découverte du marchand : GET seul');
     assert.doesNotMatch(src, /ReplySupportRequest/);
     assert.doesNotMatch(src.replace(/CreatedAt|UpdatedAt/g, ''), /Create|Update|Delete/);

@@ -511,6 +511,8 @@ export interface ParametresPassage {
   // S0 (lot suites, 2026-11-23) : n° cités par la cliente AVANT la suite simulée (jobs/ombre-rangs.ts `anterieurs`), rendus comme ses n° connus (R4), ce
   // qu'un passage réel lit en base (numerosDuDemandeur). Lu seulement en rejeu ; absent : aucun.
   numerosConnusRejeu?: string[];
+  // REPRISE-EQUIPE-1218 : réponse de l'équipe qui précède la suite simulée (jobs/ombre-rangs.ts `reponseEquipe`), donnée au recours. Lue seulement en rejeu.
+  reponseEquipeRejeu?: string;
   faitsLus?: (filId: string, lus: boolean) => void;
   // Moteur de conversation : posé par l'ombre (jobs/ombre-humain.ts : `ombre` vrai, jamais d'envoi) et, lot V4, par main seulement sous `moteur_actif` ET
   // `moteur_envoi` = `envoi` (moteurDuPassage : `ombre` faux, `envoi` vrai). Absent : le routeur rend les sorties d'avant la tranche (Entree.moteurActif absent), aucun appel.
@@ -1646,6 +1648,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
       sortie = await deciderRecours({
         sortie, entree, message: { objet: objetClassifieur(x.f), texte: texteClassifieur(x.f) }, valides: r.valides, ombre: r.ombre, budget: r.budget,
         choisir: sources.choisirRecours, compter, ...(r.ecrireAppel ? { ecrireAppel: r.ecrireAppel } : {}),
+        ...(p.rejeu != null && p.reponseEquipeRejeu !== undefined ? { reponseEquipe: p.reponseEquipeRejeu } : {}),
         ...(r.motifsSouples === undefined ? {} : { motifsSouples: r.motifsSouples }), ...(r.appris === undefined ? {} : { appris: r.appris }),
         ...(p.consignes?.jugements === undefined ? {} : {
           jugements: jugementsProches(cleFine(sortie.motif, A?.intention ?? null, B?.intention ?? null, contexteDeCas(sortie, entree)), p.consignes.jugements.consignes, p.consignes.jugements.exemples),
@@ -2086,10 +2089,11 @@ export async function creneauDejaReussi(db: Pick<Db, 'select'>, instant: Date): 
 // du disjoncteur ne s'y ajoute pas : il protège les envois automatiques, un message manuel ou un geste confirmé est une décision humaine.
 // Réclamations des campagnes `message` à case cochée (L9, voie B, décision de Brow.X du 2026-12-15) : après la réconciliation, avant les envois manuels
 // (le F1 d'abord, comme F1 puis T2) ; la porte est `mode_cron` et le flux 1, jamais le mode de ce passage (jobs/actions.ts reclamationsCampagnes).
-export async function executerManuelsSeuls(ecriture: Pick<Ecriture, 'reconcilier' | 'traiterManuels' | 'traiterGestes' | 'comptes' | 'reclamationsCampagnes'>): Promise<Record<string, number>> {
+export async function executerManuelsSeuls(ecriture: Pick<Ecriture, 'reconcilier' | 'traiterManuels' | 'traiterGestes' | 'comptes' | 'reclamationsCampagnes' | 'traiterTicketsManuels'>): Promise<Record<string, number>> {
   await ecriture.reconcilier();
   await ecriture.reclamationsCampagnes?.();
   await ecriture.traiterManuels();
+  await ecriture.traiterTicketsManuels?.(); // FIL-FUTURLOG-1218 : messages de l'équipe à Futurlog
   await ecriture.traiterGestes();
   return { manuels_seulement: 1, ...ecriture.comptes };
 }
@@ -2231,7 +2235,7 @@ function ecrireResume(texte: string): void {
 // Dépendances du passage `manuels` : tout ce qui touche la base ou Gmail passe par elles, pour que le test exerce le vrai enchaînement sur des doublures.
 export interface DepsManuels {
   demarrer(comptes: Record<string, number>): Promise<number>;
-  ouvrirEcriture(passageId: number): Promise<Pick<Ecriture, 'reconcilier' | 'traiterManuels' | 'traiterGestes' | 'comptes' | 'reclamationsCampagnes'>>;
+  ouvrirEcriture(passageId: number): Promise<Pick<Ecriture, 'reconcilier' | 'traiterManuels' | 'traiterGestes' | 'comptes' | 'reclamationsCampagnes' | 'traiterTicketsManuels'>>;
   clore(passageId: number, bilan: BilanPassage, controles: () => Promise<string[]>): Promise<void>;
   controles(): Promise<string[]>;
   resume(texte: string): void;
@@ -2449,6 +2453,8 @@ export async function main(argv: string[], env: Record<string, string | undefine
         // Gestes de H12 b, second appel après les décisions (conception §6.1) : un clic donné pendant ce passage (le passage `manuels` qu'il lance trouve
         // le verrou pris et s'arrête) n'attend pas le créneau suivant. Passages `fil` et `campagne` exclus : ils ne touchent aucun autre fil.
         if (ecriture !== null && (plan.debut === 'envoi' || plan.debut === 'manuels')) await ecriture.traiterGestes();
+        // FIL-FUTURLOG-1218 : messages de l'équipe à Futurlog restés en attente (passage `manuels` arrêté par le verrou), mêmes passages que les gestes.
+        if (ecriture !== null && (plan.debut === 'envoi' || plan.debut === 'manuels')) await ecriture.traiterTicketsManuels?.();
         // Relances des réclamations Futurlog (décision de Brow.X du 2026-11-30, jobs/actions.ts relancerFuturlog) : après les décisions, donc après la lecture des
         // e-mails et le relevé du portail de ce passage ; mêmes passages que les gestes (jamais en rejeu, ni pour un fil ou une campagne). Lecture partielle :
         // le service ne sait pas si Futurlog a répondu, aucune relance.

@@ -4,7 +4,7 @@ import { describe, it } from 'node:test';
 import type { FilGmail, MessageGmail } from '../connectors/gmail.ts';
 import { couperAvantReponse } from './entree.ts';
 import { RANG_MAX } from '../store/schema-simulations.ts';
-import { deNotreCote, rangsDuFil } from './ombre-rangs.ts';
+import { REPONSE_EQUIPE_MAX, deNotreCote, rangsDuFil } from './ombre-rangs.ts';
 
 const BOITE = 'sav@browx.example';
 let n = 0;
@@ -119,5 +119,19 @@ describe('rangsDuFil', () => {
   it('un identifiant Gmail de plus de 100 caractères n\'est pas gardé', () => {
     const long = 'x'.repeat(101);
     assert.equal(rangsDuFil(fil(c('c1'), e(long)), BOITE).rangs[0]!.reponseId, null);
+  });
+});
+
+describe('réponse de l\'équipe donnée au recours (REPRISE-EQUIPE-1218)', () => {
+  it('rang > 1 : texte de la réponse de l\'équipe qui précède la suite, sans l\'historique cité ; rang 1 : aucune', () => {
+    const lu = fil(c('c1'), e('e1', { texte: 'Bonjour, votre colis est reparti hier.\n\nLe 10 nov. 2026, cliente a écrit :\n> où est mon colis' }), c('c2'), e('e2', { texte: 'Nous relançons Futurlog.' }), c('c3'));
+    const { rangs } = rangsDuFil(lu, BOITE);
+    assert.deepEqual(rangs.map((r) => r.reponseEquipe), [undefined, 'Bonjour, votre colis est reparti hier.', 'Nous relançons Futurlog.']);
+  });
+  it('texte borné ; réponse vide : absente', () => {
+    const long = fil(c('c1'), e('e1', { texte: 'a'.repeat(5000) }), c('c2'));
+    assert.equal(rangsDuFil(long, BOITE).rangs[1]!.reponseEquipe!.length, REPONSE_EQUIPE_MAX);
+    const vide = fil(c('c1'), e('e1', { texte: '   ' }), c('c2'));
+    assert.equal(rangsDuFil(vide, BOITE).rangs[1]!.reponseEquipe, undefined);
   });
 });

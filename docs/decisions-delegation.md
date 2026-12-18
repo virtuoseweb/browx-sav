@@ -1387,3 +1387,17 @@ Fait : T59 (« plus possible de modifier le point relais ») n'est choisie que s
 - Le point relais n'est plus lu comme un événement du transporteur à l'état 1 (comme 25 et 30), moteur ouvert seulement.
 - Geste d'adresse (ticket F7) et action « modification d'adresse » du recours : ouverts jusqu'au colisage (états 1, 25, 30 sans colis), relecture avant appel comprise ; colisée, jamais.
 - Non fait, à dessein : écrire la nouvelle adresse dans Shopify par l'API (`orderUpdate shippingAddress`). Le connecteur n'admet `orderUpdate` que pour le n° de TVA (décision n° 20 de Simon) ; l'élargir est une décision de Simon. Le changement dans Shopify ne redirige pas le colis (Futurlog détient la commande : c'est le ticket F7 qui compte), et le point relais Mondial Relay n'est pas dans l'adresse de livraison. Le chemin actuel reste : la personne saisit l'adresse dans Shopify, le service le voit et prévient Futurlog.
+
+## Fil Futurlog dans le dossier et messages de l'équipe à Futurlog (`FIL-FUTURLOG-1218`, Brow.X, 2026-12-18)
+
+Demande : « Dans les dossiers sav je vois pas les flux de discussion ni la possibilité d'envoyer directement un ticket futurlog ça doit être possible et on doit
+pouvoir voir le fil reconstitué de futurlog comme gmail ».
+
+- Le relevé du portail MyFuturLog garde le texte des messages PUBLICS de chaque ticket lu (table `messages_portail`, migration 0094, en clair comme les fils
+  Gmail du 2026-12-15), messages anciens compris (`GetOlderMessages`). Notes internes, objet et description jamais gardés. Les tickets déjà rattachés à un dossier
+  sont relus en priorité (30 détails par passage). Ni le routeur ni un envoi ne lisent cette table.
+- Section « Échanges avec Futurlog » du dossier : chaque ticket (rattaché, portant une commande du dossier, ou écrit depuis lui), ses messages, une réponse
+  dans le ticket, et « Ouvrir un ticket Futurlog » (commande du dossier, titre, message).
+- L'application n'appelle jamais Futurlog : elle écrit l'intention (`tickets_manuels`) et lance un passage `manuels`, qui envoie par l'API officielle
+  (CreateSupportRequest, ReplySupportRequest) sous la porte des envois de l'équipe (`envoi_manuel_actif` et l'interrupteur, les mêmes que les réponses aux
+  clientes). Un appel par message, jamais rejoué ; issue inconnue marquée « à vérifier dans MyFuturLog ».

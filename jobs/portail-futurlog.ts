@@ -11,6 +11,7 @@
 // Journal : comptes et codes seulement.
 import { ErreurPortail, URL_PORTAIL_DEFAUT, decouvrirMarchand, lireTicket, listerTickets, ouvrirSession } from '../connectors/futurlog-portail.ts';
 import type { ConfigPortail, DernierMessagePortail } from '../connectors/futurlog-portail.ts';
+import { garderMessagesPortail, ticketsARattraper } from '../store/messages-portail.ts';
 import { requeteParametre } from '../store/db.ts';
 import type { Db } from '../store/db.ts';
 import { CLE_PORTAIL_FUTURLOG, valeurEffective } from '../store/reglages.ts';
@@ -85,16 +86,25 @@ export async function releverPortail(
     if (duTitre > 0) compter('portail_futurlog_commande_du_titre', duTitre);
     if (ecarts > 0) compter('portail_futurlog_ecart_titre', ecarts);
     const lus = await detailsLus(db, liste.tickets.map((t) => t.ticket));
-    let details = 0;
-    for (const t of liste.tickets) {
+    // FIL-FUTURLOG-1218 : un ticket rattaché sans aucun message gardé (relevé avant 0094) est relu, en priorité, pour reconstituer son fil.
+    const rattraper = await ticketsARattraper(db);
+    const aRelireDe = (t: (typeof liste.tickets)[number]): boolean => {
       const garde = lus.get(t.ticket);
-      const aRelire = garde === undefined || garde === null || garde.getTime() !== t.majLe.getTime();
+      return rattraper.has(t.ticket) || garde === undefined || garde === null || garde.getTime() !== t.majLe.getTime();
+    };
+    const ordre = [...liste.tickets.filter((t) => rattraper.has(t.ticket)), ...liste.tickets.filter((t) => !rattraper.has(t.ticket))];
+    let details = 0;
+    for (const t of ordre) {
+      const aRelire = aRelireDe(t);
       let dernier: DernierMessagePortail | null | undefined; // undefined : détail non lu dans ce passage
       if (aRelire && details < BORNES_PORTAIL.details) {
         const d = await lireTicket(config, session, t.ticket);
         details++;
         dernier = d.dernierMessage;
         compter('portail_futurlog_details');
+        compter('portail_futurlog_messages_gardes', await garderMessagesPortail(db, t.ticket, d.echanges));
+        if (d.curseurAnciens !== null) compter('portail_futurlog_fil_incomplet');
+        if (rattraper.has(t.ticket)) compter('portail_futurlog_rattrapes');
         // Le détail fait foi : ses champs remplacent ceux de la liste (lus un instant plus tard).
         Object.assign(t, { statut: d.statut, statutBrut: d.statutBrut, commande: d.commande, creeLe: d.creeLe, majLe: d.majLe, messages: d.messages });
       } else if (aRelire) {
