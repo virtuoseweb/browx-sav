@@ -35,6 +35,7 @@ import type { FiltreCatalogue, LigneCatalogue } from '../../../../components/cat
 import { ValeursManquantes } from '../../../../components/valeurs-modele.tsx';
 import { lireLignesValeurs } from '../../../../../store/valeurs-lecture.ts';
 import { valeursVides } from '../../../../../core/valeurs.ts';
+import { ToutesLesInformations } from '../../../../components/informations-textes.tsx';
 import '../modeles.css';
 import '../../reglages/reglages.css';
 
@@ -175,6 +176,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
         : <ValeursManquantes vides={valeursVides(new Set(lignesValeurs.map((l) => l.cle)), marqueursActifs)} retour={retourValeur} />}
       {appris !== null && <ModelesAppris modeles={appris} retour={typeof recherche.appris === 'string' ? recherche.appris : null} corriger={corriger} couper={couper}
         filtre={recherche['appris-voir'] === 'a-personnaliser' ? 'a_personnaliser' : 'tous'} />}
+      <ToutesLesInformations />
       <ReponsesEquipe reponses={reponses} courante={session?.user?.email ?? ''} retour={typeof recherche.reponse === 'string' ? recherche.reponse : null} />
       {role === 'admin' && <DetailsTechniques modeles={modeles} />}
     </>

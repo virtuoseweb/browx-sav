@@ -135,3 +135,12 @@
 .rt-valeur-proposee .rangee { flex-wrap: wrap; }
 .rt-valeur-geste { margin: 0; }
 .rt-valeur-retrait { display: flex; flex-wrap: wrap; gap: var(--e-2); align-items: center; }
+
+/* Toutes les informations des textes (components/informations-textes.tsx) : repliées par défaut, une ligne par information. */
+.it-cadre { display: grid; gap: var(--e-2); margin-block-start: var(--e-3); }
+.it-cadre > summary { cursor: pointer; min-height: var(--cible-tactile); display: flex; align-items: center; }
+.it-groupe { display: grid; gap: var(--e-1); }
+.it-titre { margin: var(--e-2) 0 0; font-size: inherit; font-weight: 600; }
+.it-liste { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--e-1); }
+.it-ligne { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--e-1) var(--e-2); }
+.it-separation { margin-block-start: var(--e-3); font-weight: 600; }

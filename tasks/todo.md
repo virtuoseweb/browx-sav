@@ -1,5 +1,13 @@
 # Suivi · Brow.X SAV
 
+## Parcours, canvas, informations des textes (PARCOURS-CANVAS-1218, demande de Brow.X du 2026-12-18)
+
+- [x] `INFOS-TEXTES-1218` : « Toutes les informations possibles » sous chaque éditeur de texte (Réponses types, réclamations Futurlog, canvas) et la liste complète sur Réponses types : 43 informations, d'où vient chacune (commande, suivi, action, réclamation, fixe, réponses enregistrées, pas encore lue), exemple fictif, textes qui l'utilisent, raison quand un texte ne peut pas la recevoir (`application/lib/informations-textes.ts`, garde `informations-textes.spec.ts`). Affichage seul : `VARIABLES_PERMISES` inchangé. /parcours nomme aussi les informations des réclamations en mots.
+- [ ] `INFOS-SOURCES` : 12 informations sans source (prix de la réexpédition, bon d'achat, code promo, bordereau, kit, lot, formation, date et objet du remboursement, complément, commandes concernées, moment du remboursement) : chaque source ajoutée rend les textes qui en dépendent admissibles au moteur (`core/route/sources.ts`). Priorité : le montant et la date de remboursement (lus dans Shopify).
+- [ ] `PARCOURS-ACTIONS` : /parcours montre les actions par écran, pas par texte (aucune table code → action) ; les conditions de fait restent cachées. Les dire en mots, et montrer le compte de la semaine par sujet (repris du canvas).
+- [ ] `CANVAS-MESURE` : la vérification affichée date du 2026-11-30 (scénarios r076, r110 et les 45 scénarios de route en écart). Rejouer `scripts/valider-flux.ts` puis dater la mesure à l'écran.
+- [ ] `IA-OMBRE-JUGE` : les replis IA (choix de réponse type, recours, rédaction, base) ne tournent qu'en simulation tant que le juge de l'ombre est fermé (`store/reglages.ts`, administration) : décision de Simon, coût IA à chiffrer.
+
 ## File du 2026-12-15 au soir (ordre de Simon)
 
 - [x] Vitesse : fra1, lectures parallèles, noms gardés, collecte après chaque passage (20 minutes supprimées), 669/676 fils en base

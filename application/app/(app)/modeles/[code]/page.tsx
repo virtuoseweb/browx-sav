@@ -26,6 +26,7 @@ import { reglagesAffiches } from '../../../../../store/reglages.ts';
 import { listerReponses } from '../../../../../store/reponses-equipe.ts';
 import { revenir, validerTexte } from '../commandes-modeles.ts';
 import { RangeesValeurs } from '../../../../components/valeurs-modele.tsx';
+import { InformationsDuTexte } from '../../../../components/informations-textes.tsx';
 import { lireLignesValeurs } from '../../../../../store/valeurs-lecture.ts';
 import { codesDeValeur, REPONSES_RETIREES } from '../../../../../core/valeurs.ts';
 import '../modeles.css';
@@ -176,6 +177,7 @@ export default async function Page({ params, searchParams }: { params: Promise<{
           {manque.texte.length > 0 && <p className="rg-message etat-attention marge-nulle" data-a-completer="">{CATALOGUE_EQUIPE.pretSaufValeur}</p>}
           <EditeurTexte key={attendue} code={code} corps={bloc.corps} attendue={attendue} variables={variables} retour={valide !== undefined ? null : retour} valeurs={valeurs}
             depart={reponsesEnregistrees.map((x) => ({ id: x.id, titre: x.titre, texte: x.texte }))} permises={VARIABLES_PERMISES[code]} />
+          <InformationsDuTexte code={code} />
           {manque.condition.length > 0 && (
             <div className="rt-valeurs" data-valeurs-plus-tard="">
               <span className="rt-etiquette">{VALEURS_EQUIPE.plusTardTitre}</span>
@@ -236,6 +238,7 @@ async function DetailsTechniques({ code, r, actif, attendue }: { code: Parameter
             {exemples.length === 0 && <p className="caption secondaire marge-nulle">Aucune variable pour ce modèle.</p>}
             {exemples.map(([nom, v]) => <div key={nom}><dt className="code">{`{${nom}}`}</dt><dd>{v}</dd></div>)}
           </dl>
+          {estCodeTicket(code) && <InformationsDuTexte code={code} />}
         </aside>
       </section>
 

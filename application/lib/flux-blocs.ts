@@ -10,7 +10,8 @@ import { CODES_MODELE, estCodeModele } from '../../core/modeles.ts';
 import { FLUX, FLUX_DU_CODE, cleMarche } from '../../core/flux.ts';
 import { CLES_POSITION, DEFAUTS_POSITION } from '../../core/gestes-positions.ts';
 import { ancreDeCle, entree } from '../app/(app)/reglages/inventaire.ts';
-import { NOM_MODELE, estCodeEquipe, ficheDuCatalogue, libelleVariable } from './modeles.ts';
+import { NOM_MODELE, estCodeEquipe, ficheDuCatalogue } from './modeles.ts';
+import { libelleInformation } from './informations-textes.ts';
 import { FLUX_EQUIPE } from './vocabulaire-equipe.ts';
 import type { Role } from '../../store/reglages.ts';
 
@@ -83,7 +84,7 @@ export function blocModele(code: string, role: Role): BlocModele {
   const sujet = flux === AUTRES ? null : FLUX_EQUIPE[flux] ?? flux;
   const quand = sujet === null ? `La demande correspond à « ${nom} ».` : `Sujet lu : ${sujet}. La demande correspond à « ${nom} ».`;
   const variables = fiche?.variables ?? [];
-  const verifie = variables.length > 0 ? variables.map((v) => libelleVariable(v)) : [];
+  const verifie = variables.length > 0 ? variables.map((v) => libelleInformation(v)) : [];
   const fait: string[] = [];
   if (fiche !== null) {
     fait.push(ROLE_FAIT[fiche.role] ?? 'Envoie la réponse.');
