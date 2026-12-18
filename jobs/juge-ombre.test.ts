@@ -38,6 +38,21 @@ describe('juge de l\'ombre planifié', () => {
       assert.deepEqual(f.appels, ['arret', 'juge']);
     }
   });
+  it('COPILOTE-1218 : envois tels quels lus après l\'arrêt, même juge coupé ; jamais sous l\'arrêt ; un échec ne lève pas', async () => {
+    const f = faux(async () => false, async () => 'ok');
+    f.d.telsQuels = async () => { f.appels.push('tels_quels'); return { tel_quel_juste: 2 }; };
+    assert.deepEqual(await jugerOmbre(f.d), { issue: 'coupe', rc: 0 });
+    assert.deepEqual(f.appels, ['arret', 'tels_quels', 'juge']);
+    assert.ok(f.journal.some((l) => l.includes('tel_quel_juste')));
+    const g = faux(async () => true, async () => 'ok', async () => true);
+    g.d.telsQuels = async () => { g.appels.push('tels_quels'); return {}; };
+    await jugerOmbre(g.d);
+    assert.ok(!g.appels.includes('tels_quels'));
+    const h = faux(async () => false, async () => 'ok');
+    h.d.telsQuels = async () => { throw new Error('base'); };
+    assert.deepEqual(await jugerOmbre(h.d), { issue: 'coupe', rc: 0 });
+    assert.ok(h.journal.some((l) => l.includes('tel_quel_en_echec')));
+  });
   it('plafond absent, atteint ou illisible : rien n\'est fabriqué, code 0 ; `ok` et `quatre_vingts` laissent juger', async () => {
     for (const plafond of [async () => 'aucun' as const, async () => 'atteint' as const, async () => null, async () => { throw new Error('base'); }]) {
       const f = faux(async () => true, plafond);

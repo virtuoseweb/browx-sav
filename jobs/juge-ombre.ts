@@ -11,6 +11,7 @@ import type { EtatPlafond } from '../store/appels-ia.ts';
 import { CLE_JUGE, valeurEffective } from '../store/reglages.ts';
 import { compteurs, depsReelles, evaluer, lireVariables } from '../scripts/juge-concordance.ts';
 import type { DepsJuge } from '../scripts/juge-concordance.ts';
+import { jugerEnvoisTelsQuels } from '../store/envois-tels-quels.ts';
 
 // 100 par exécution (Brow.X, 2026-12-16 : « pas que les dernières demandes ») : sur Haiku, environ 0,05 $ ; le retard de 493 étapes se rattrape en quelques passages.
 export const JUGE_MAX_PAR_EXECUTION = 100;
@@ -22,6 +23,8 @@ export interface DepsJugeOmbre {
   plafond(): Promise<EtatPlafond | null>; // null : illisible
   fabrique(): Promise<{ deps: DepsJuge; fermer(): Promise<void> }>;
   journal(l: string): void;
+  // COPILOTE-1218 (idée 4) : réponses types envoyées telles quelles, comptées « C'est juste » (store/envois-tels-quels.ts) ; base seule, aucun appel d'IA.
+  telsQuels?(): Promise<Record<string, number>>;
 }
 
 const PLAFOND_PERMIS: readonly EtatPlafond[] = ['ok', 'quatre_vingts'];
@@ -30,6 +33,11 @@ export async function jugerOmbre(d: DepsJugeOmbre): Promise<{ issue: IssueJuge; 
   // Comme le passage et l'ombre : l'arrêt d'urgence coupe tout, avant tout autre réglage ; une lecture impossible ne suppose jamais qu'il est levé.
   const arret = await d.arret().catch(() => true);
   if (arret) { d.journal('Juge de l\'ombre : interrupteur d\'arrêt actif (ou illisible), rien n\'est jugé.'); return { issue: 'arret', rc: 0 }; }
+  // Sans coût d'IA : ni juge_actif ni le plafond ne le retiennent. Un échec est journalisé, jamais levé (le juge passe quand même).
+  if (d.telsQuels !== undefined) {
+    const c = await d.telsQuels().catch(() => ({ tel_quel_en_echec: 1 }));
+    d.journal(`Envois tels quels : ${JSON.stringify(c)}`);
+  }
   const ouvert = await d.juge().catch(() => false);
   if (!ouvert) { d.journal('Juge de l\'ombre : coupé (juge_actif), rien n\'est jugé.'); return { issue: 'coupe', rc: 0 }; }
   const etat = await d.plafond().catch(() => null);
@@ -67,6 +75,7 @@ export async function main(env: Record<string, string | undefined> = process.env
       plafond: () => lireCouts(base.db, new Date()).then((c) => c.etat),
       fabrique: () => depsReelles(lireVariables(env)),
       journal: (l) => console.log(l),
+      telsQuels: () => jugerEnvoisTelsQuels(base.db),
     });
     return r.rc;
   } finally {
