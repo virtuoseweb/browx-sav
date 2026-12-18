@@ -148,9 +148,9 @@ const ECRITES: Record<string, Explication> = {
     'Rien : c’est voulu, le service ne donne jamais d’informations d’une commande à une personne qu’il ne reconnaît pas.',
   ),
   piece_jointe_inattendue: e(
-    'La cliente a joint une pièce que nous n’avions pas demandée, et le service ne sait pas répondre dessus seul : lecture coupée, texte hors liste ou pièce à risque.',
-    'Savoir ce que contient la pièce, et un texte qui mène à une réponse prévue.',
-    'Lire toutes les pièces non demandées et laisser passer celles qui sont sans risque.',
+    'La cliente a joint une pièce que nous n’avions pas demandée. L’IA la lit, et l’a jugée à risque : elle contredit le message, son type n’est pas sûr ou elle n’a pas pu être lue. Ou bien le texte seul aurait aussi arrêté le service sans qu’on sache encore pourquoi.',
+    'Une pièce qui va avec le message, ou la raison du texte.',
+    'La lecture des pièces est déjà ouverte (16 décembre) : regarder la pièce dans les exemples. Quand le texte seul aurait arrêté le service, la demande est rangée sous la raison du texte.',
   ),
 
   // Formule de clôture
@@ -839,10 +839,27 @@ export const EXPLICATIONS: Record<string, Explication> = { ...ECRITES, ...TABLE,
 const EXCLUSIONS: Record<string, Explication> = {
   // Page « Pourquoi laissées » (store/causes-laissees.ts) : une conversation reprise par l'équipe est rejouée en ombre comme si personne n'avait répondu ;
   // sa cause affichée est celle du rejeu. Ces deux issues n'ont pas de motif du routeur.
+  // POURQUOI-VRAIE-1218 : « il avait de quoi répondre » n'est vrai que si la réponse est prouvée ; la réponse rejouée est séparée selon son auteur.
   fil_humain_ombre_repond: e(
-    'Une personne de l’équipe avait déjà écrit dans cette conversation, et le service s’est retiré. Rejouée sans cette réponse, il aurait répondu seul.',
-    'Rien ne manque : il avait de quoi répondre.',
-    'Le retrait dès qu’une personne écrit est un garde-fou choisi : le lever se décide avec Simon, d’après ces conversations rejouées.',
+    'Une personne de l’équipe avait déjà écrit dans cette conversation, et le service s’est retiré. Rejouée sans cette réponse, il aurait envoyé une réponse type écrite par Brow.X.',
+    'La preuve que cette réponse fait ce que l’équipe a fait : le juge compare chaque cas à la réponse de l’équipe.',
+    'Le retrait dès qu’une personne écrit est un garde-fou choisi : le lever se décide avec Simon, d’après le juge sur ces conversations.',
+  ),
+  fil_humain_ombre_repond_appris: e(
+    'Une personne de l’équipe avait déjà écrit dans cette conversation, et le service s’est retiré. Rejouée sans cette réponse, il aurait envoyé un modèle écrit par l’IA, pas encore prouvé.',
+    'Une réponse qui fait ce que l’équipe a fait. Le plus souvent, l’équipe a fait une action (remboursement, renvoi, modification) là où le modèle n’envoyait qu’un texte.',
+    'Rien à ouvrir : ces modèles répondent à côté. Il faut que le service prépare l’action que l’équipe fait, puis la mesurer.',
+  ),
+  fil_humain_ombre_non_rejoue: e(
+    'Une personne de l’équipe avait déjà écrit dans cette conversation, et le service s’est retiré. La conversation n’a pas encore pu être rejouée sans la réponse de l’équipe.',
+    'Le rejeu de cette conversation, pour savoir ce qui aurait encore arrêté le service.',
+    'Rien à changer ici : le rejeu se refait au passage suivant.',
+  ),
+  // Route décidée hors exception (une réponse type), route du jour exception : la réponse n'est pas encore ouverte en envoi seul.
+  reponse_trouvee_non_ouverte: e(
+    'Le service avait trouvé la bonne réponse type, mais elle n’est pas encore autorisée à partir seule.',
+    'Assez de cas où cette réponse fait ce que l’équipe a fait.',
+    'L’ouvrir en envoi seul quand le juge l’a prouvée, sur décision de Simon.',
   ),
   fil_humain_ombre_rien: e(
     'Une personne de l’équipe avait déjà écrit dans cette conversation, et le service s’est retiré. Rejouée sans cette réponse, il n’aurait rien envoyé : le message n’appelait pas de réponse.',
