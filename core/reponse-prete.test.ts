@@ -143,6 +143,32 @@ describe('orchestration du passage', () => {
     assert.equal(g.appels.length, 1);
     assert.equal(c.reponse_prete_arret_fatal, 1);
   });
+  it('COPILOTE-1218 : la base validée est lue une fois par passage et posée en second bloc système, seul point de cache', async () => {
+    const f = fauxClaude();
+    const { d } = depot([D(1), D(2)]);
+    let lectures = 0;
+    d.base = async () => { lectures++; return [{ id: 7, sujet: 'Colle', produitTitre: null, question: 'Temps de pose ?', reponse: 'Huit minutes.' }]; };
+    const c = await executerReponsesPretes(d, { client: f.client as never });
+    assert.equal(lectures, 1);
+    assert.equal(c.reponse_prete_fiches_lues, 1);
+    assert.equal(f.appels.length, 2);
+    for (const p of f.appels) {
+      assert.equal(p.system.length, 2);
+      assert.equal(p.system[0].cache_control, undefined);
+      assert.match(p.system[1].text, /\[F7\][^]*Huit minutes/);
+      assert.deepEqual(p.system[1].cache_control, { type: 'ephemeral' });
+    }
+    assert.equal(f.appels[0].system[1].text, f.appels[1].system[1].text);
+  });
+  it('COPILOTE-1218 : base illisible ou vide, le brouillon part sans base', async () => {
+    const f = fauxClaude();
+    const { d } = depot([D(1)]);
+    d.base = async () => { throw new Error('base'); };
+    const c = await executerReponsesPretes(d, { client: f.client as never });
+    assert.equal(c.reponse_prete_base_illisible, 1);
+    assert.equal(c.reponse_prete_ecrite, 1);
+    assert.equal(f.appels[0].system.length, 1);
+  });
   it('sans conversation gardée : aucun appel', async () => {
     const f = fauxClaude();
     const c = await executerReponsesPretes(depot([D(1)], { conversation: null }).d, { client: f.client as never });
@@ -151,6 +177,6 @@ describe('orchestration du passage', () => {
   });
   it('l\'empreinte change avec le dernier message et la version', () => {
     assert.notEqual(empreinteReponsePrete('f', 'm1', null), empreinteReponsePrete('f', 'm2', null));
-    assert.equal(VERSION_REPONSE_PRETE, 'reponse-prete-1');
+    assert.equal(VERSION_REPONSE_PRETE, 'reponse-prete-2');
   });
 });
