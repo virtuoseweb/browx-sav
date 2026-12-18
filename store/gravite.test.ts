@@ -196,8 +196,24 @@ describe('moteur partout : issue d\'un code né d\'une levée', () => {
   it('T23 : question, processus demande_precision, tiré de processusAttendu (mutant : repli retiré, T23 inconnue)', () => {
     assert.deepEqual(issueService(lu('T23')), { classe: 'question', code: 'T23', theme: 'sans_objet', processus: ['demande_precision'], gestes: [] });
   });
-  it('T11 inchangé (table du routeur) ; une fiche nouvelle sans levée (T36) reste inconnue, comme avant le lot', () => {
+  it('T11 inchangé (table du routeur) ; une fiche sans levée (T36) est un texte : information (JUGE-APPRIS-1218)', () => {
     assert.deepEqual(issueService(lu('T11')), { classe: 'information', code: 'T11', theme: 'sans_objet', processus: ['suivi_info'], gestes: [] });
-    assert.equal(issueService(lu('T36')).classe, 'inconnue');
+    assert.equal(issueService(lu('T36')).classe, 'information');
+  });
+});
+
+// JUGE-APPRIS-1218 : un modèle appris a l'issue de son acte, plus « non comparable ».
+describe('modèle appris (A<id>) : issue de son acte', () => {
+  const base = { route: 'modele_brow_x', actions: [] as string[], geste: null, issueBase: null, sansClassifieur: false };
+  it('information sur le suivi : information, suivi_info ; question de précision : question ; sans acte lu : inconnue', () => {
+    assert.deepEqual(issueService({ ...base, codeMessage: 'A12', appris: { acte: 'information', intention: 'suivi_colis' } }).processus, ['suivi_info']);
+    assert.equal(issueService({ ...base, codeMessage: 'A12', appris: { acte: 'information', intention: 'suivi_colis' } }).classe, 'information');
+    assert.equal(issueService({ ...base, codeMessage: 'A3', appris: { acte: 'question_precision', intention: 'autre_sav' } }).classe, 'question');
+    assert.equal(issueService({ ...base, codeMessage: 'A3', appris: null }).classe, 'inconnue');
+    assert.equal(issueService({ ...base, codeMessage: 'A3' }).classe, 'inconnue');
+  });
+  it('l\'équipe rembourse, le modèle appris informe : écriture manquante, grave', () => {
+    const j = { processus: 'remboursement', intentionTraitee: 'autre_sav', confiance: 'haute', gestes: ['remboursement_fait'], substantielle: true, theme: 'sans_objet' } as never;
+    assert.deepEqual(gravite({ ...base, codeMessage: 'A7', appris: { acte: 'information', intention: 'autre_sav' } }, j, 'aucun'), { gravite: 'divergence_grave', cause: 'ecriture_manquante' });
   });
 });

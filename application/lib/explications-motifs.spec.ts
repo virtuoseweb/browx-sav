@@ -95,7 +95,10 @@ describe('explications des motifs d’exception', () => {
   });
 
   it('conversation reprise, rejouée en ombre : la cause du rejeu, jamais « rien ne manque » sans dire ce qu\'il aurait fait (POURQUOI-1216)', () => {
-    assert.match(explicationDe('fil_humain_ombre_repond')!.arret, /aurait répondu seul/);
+    assert.match(explicationDe('fil_humain_ombre_repond')!.arret, /réponse type écrite par Brow\.X/);
+    assert.match(explicationDe('fil_humain_ombre_repond_appris')!.arret, /pas encore prouvé/);
+    assert.match(explicationDe('fil_humain_ombre_non_rejoue')!.arret, /pas encore pu être rejouée/);
+    assert.match(explicationDe('reponse_trouvee_non_ouverte')!.arret, /pas encore autorisée à partir seule/);
     assert.match(explicationDe('fil_humain_ombre_rien')!.arret, /n’aurait rien envoyé/);
   });
 

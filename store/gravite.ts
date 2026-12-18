@@ -22,6 +22,8 @@ export interface ServiceLu {
   geste: GesteService | null;
   issueBase: string | null;
   sansClassifieur: boolean;
+  // JUGE-APPRIS-1218 : modèle appris (code `A<id>`) : son acte et son intention (modeles_appris), lus par la requête des lignes ; absent ou null sinon.
+  appris?: { acte: string; intention: string } | null;
 }
 export interface IssueService {
   classe: ClasseIssue | 'inconnue';
@@ -111,16 +113,37 @@ export function issueService(s: ServiceLu): IssueService {
   if (s.route === 'aucune_action') return sans('rien');
   // `BASE` (VOIEC-GARDES-REF7, ombre) : réponse de la base simulée à la place d'une exception (jobs/ombre-humain.ts) ; lue comme la base à la place de T15.
   if ((s.codeMessage === 'T15' || s.codeMessage === 'BASE') && s.issueBase === 'ok') return { classe: 'information', code: 'BASE', theme: 'autre', processus: ['information_produit', 'autre'], gestes: [] };
-  const issue = s.codeMessage === null ? undefined : ISSUE_DU_CODE[s.codeMessage as CodeMessage] ?? issueDeFicheLevee(s.codeMessage);
+  const issue = s.codeMessage === null ? undefined
+    : /^A\d+$/.test(s.codeMessage) ? issueDeAppris(s.appris ?? null) : ISSUE_DU_CODE[s.codeMessage as CodeMessage] ?? issueDeFicheLevee(s.codeMessage);
   // Sans code connu (aucune route du routeur n'en sort aujourd'hui) : l'issue n'est pas lisible, la ligne reste non comparable.
   if (issue === undefined) return sans('inconnue');
   return { classe: issue.classe, code: s.codeMessage, theme: issue.theme, processus: issue.processus, gestes: [] };
 }
 
+// JUGE-APPRIS-1218 (version gravite-2 gardée : les lignes déjà jugées sont recalculées par scripts/regravite-appris.ts) : un modèle appris (voie C) n'écrit jamais rien hors du message (core/redaction.ts, ACTES) : son issue suit son acte. Une précision
+// demandée est une question ; une orientation, une redirection ; une information, l'information du sujet lu. Sans acte lu (modèle supprimé) : non comparable.
+const PROCESSUS_INFORMATION: Readonly<Record<string, readonly ProcessusEquipe[]>> = {
+  suivi_colis: ['suivi_info'], retractation: ['retour_retractation'], livre_non_recu: ['livre_non_recu_procedure', 'suivi_info'],
+};
+export function issueDeAppris(a: { acte: string; intention: string } | null): Issue | undefined {
+  if (a === null) return undefined;
+  if (a.acte === 'question_precision') return { classe: 'question', theme: 'sans_objet', processus: ['demande_precision'] };
+  if (a.acte === 'orientation') return { classe: 'information', theme: 'sans_objet', processus: ['redirection', 'autre'] };
+  if (a.acte === 'information') return { classe: 'information', theme: 'sans_objet', processus: PROCESSUS_INFORMATION[a.intention] ?? ['information_produit', 'autre'] };
+  return undefined;
+}
+
 // Moteur partout (2026-11-23) : un code né d'une levée de garde (fiche du catalogue portant `levees`, T23 aujourd'hui) tire son issue de la fiche
 // (`processusAttendu`, une seule source) ; la classe suit la table de issueEquipe. Seules ces fiches : un code jamais émis avant le lot, aucune ligne
 // déjà jugée ne change d'issue (VERSION_GRAVITE reste gravite-2). Les autres codes sans issue restent non comparables.
+// JUGE-APPRIS-1218 : toute autre fiche du catalogue (réponse type sans levée, absente de ISSUE_DU_CODE : T96, T111, T120, T140, T143…) est un texte,
+// sans écriture : issue « information » et les processus de la fiche. Ces codes étaient non comparables ; la version reste gravite-2 et les lignes déjà
+// jugées sont recalculées par scripts/regravite-appris.ts (sans appel au juge).
 function issueDeFicheLevee(code: string): Issue | undefined {
+  const toute = CATALOGUE.find((f) => f.code === code);
+  if (toute !== undefined && (toute.levees ?? []).length === 0 && toute.processusAttendu.length > 0) {
+    return { classe: 'information', theme: 'sans_objet', processus: toute.processusAttendu as readonly ProcessusEquipe[] };
+  }
   const fiche = CATALOGUE.find((f) => f.code === code && (f.levees ?? []).length > 0);
   if (fiche === undefined) return undefined;
   const processus = fiche.processusAttendu as readonly ProcessusEquipe[];
