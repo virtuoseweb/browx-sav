@@ -25,12 +25,18 @@ export async function causesLaissees(db: Pick<Db, 'execute'>, depuis: Date): Pro
         (select s.texte_inattendu->>'motif' from simulations s where s.fil_id = d0.fil_id and s.motif = 'piece_jointe_inattendue'
           and s.texte_inattendu->>'route' = 'exception' order by s.calcule_le desc, s.id desc limit 1) as derriere,
         case when d0.motif = 'fil_humain' then (
-          select case when s.route = 'exception' then s.motif when s.route = 'aucune_action' then 'fil_humain_ombre_rien' else 'fil_humain_ombre_repond' end
+          select case when s.route = 'exception' and s.motif = 'fil_humain' then 'fil_humain_ombre_non_rejoue' when s.route = 'exception' then s.motif
+            when s.route = 'aucune_action' then 'fil_humain_ombre_rien' when s.code_message like 'A%' then 'fil_humain_ombre_repond_appris'
+            else 'fil_humain_ombre_repond' end
           from simulations s where s.fil_id = d0.fil_id order by s.calcule_le desc, s.id desc limit 1) end as rejeu
+        , case when d0.route <> 'exception' then 'reponse_trouvee_non_ouverte' end as retenue
       from decisions d0 where d0.route_aujourdhui = 'exception' and d0.decide_le >= ${depuis.toISOString()}::timestamptz
     ),
-    d as (select coalesce(rejeu, motif) as motif, dossier_id, decide_le, intention, (rejeu is not null) as repris,
-      case when coalesce(rejeu, motif) = 'piece_jointe_inattendue' then derriere end as derriere from brut)
+    -- POURQUOI-VRAIE-1218 : une pièce non demandée dont le texte seul aurait aussi laissé la demande est comptée sous la raison du texte (la pièce n'est
+    -- pas la cause) ; une réponse type trouvée mais retenue (route du jour exception, route décidée hors exception) a sa propre cause.
+    b2 as (select coalesce(retenue, rejeu, motif) as m0, * from brut),
+    d as (select case when m0 = 'piece_jointe_inattendue' and derriere is not null then derriere else m0 end as motif, dossier_id, decide_le, intention,
+      (rejeu is not null) as repris, case when m0 = 'piece_jointe_inattendue' and derriere is not null then 'piece_jointe_inattendue' end as derriere from b2)
     select motif, count(*)::int as decisions, count(*) filter (where repris)::int as reprises, count(distinct dossier_id)::int as dossiers, max(decide_le) as derniere,
       (select coalesce(array_agg(x.dossier_id), '{}') from (
         select dossier_id, max(decide_le) m from d d2 where d2.motif = d.motif and dossier_id is not null group by dossier_id order by m desc limit 5) x) as exemples,

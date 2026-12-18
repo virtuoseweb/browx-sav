@@ -8,6 +8,8 @@ export const POURQUOI = {
   compte: (decisions: number, dossiers: number): string => `${decisions} fois${dossiers !== decisions ? ` (${dossiers} dossiers)` : ''} :`,
   reprises: (n: number, total: number): string => `${n === total ? 'Toutes' : `Dont ${n}`} dans des conversations reprises par l’équipe : le service s’en est retiré par règle, et cette raison est celle de la conversation rejouée sans la réponse de l’équipe.`,
   derriere: 'Et même sans la pièce jointe, le texte seul l’aurait arrêté :',
+  // POURQUOI-VRAIE-1218 : la pièce non demandée n'est pas la cause quand le texte seul aurait aussi laissé la demande ; la raison du texte est la cause.
+  avecPiece: (n: number, total: number): string => `${n === total ? 'Toutes' : `Dont ${n}`} avec une pièce jointe non demandée : la pièce est lue, ce n’est pas elle qui arrête le service, c’est le texte.`,
   manque: 'Ce qui manque :',
   automatiser: 'Pour qu’il le fasse seul :',
   sujets: 'Sujet lu :',
