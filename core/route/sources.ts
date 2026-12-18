@@ -10,7 +10,8 @@
 import { lienSuiviConforme } from './lien-suivi.ts';
 import type { CommandeLue, Entree, FaitsReprise } from './types.ts';
 
-export const SOURCES = ['prenom_voie1', 'numero_commande_ancre', 'order_number_ancre', 'lien_suivi_conforme', 'pays_livraison_ancre', 'numero_commande_voie1'] as const;
+export const SOURCES = ['prenom_voie1', 'numero_commande_ancre', 'order_number_ancre', 'lien_suivi_conforme', 'pays_livraison_ancre', 'numero_commande_voie1',
+  'date_remboursement_voie1', 'montant_rembourse_voie1'] as const;
 
 // Noms des pays de livraison avec leur article (gabarits T51, T52 : « à destination de {pays_livraison} »). Table fermée, celle du réglage
 // pays_tiers_douane du registre (docs/decisions-delegation.md : « contient la Suisse ; l'équipe ajoute d'autres pays ») : un code absent ne donne
@@ -29,6 +30,25 @@ export const DESCRIPTION_SOURCE: Readonly<Record<SourceVariable, string>> = {
   lien_suivi_conforme: 'lien de suivi de la commande ancrée, validé par core/route/lien-suivi.ts (hôte de la liste fermée, un seul lien)',
   pays_livraison_ancre: 'pays de l\'adresse de livraison de la commande ancrée (countryCodeV2), nom avec article de la table fermée PAYS_LIVRAISON',
   numero_commande_voie1: 'n° de la commande ancrée (R5), relue, non annulée, voie 1 de R13 (même adresse, expéditeur authentifié, sans Reply-To différent), identité jamais infirmée',
+  date_remboursement_voie1: 'date du dernier remboursement Shopify (Refund.createdAt, heure de Paris, « 3 novembre 2026 ») de la commande de la voie 1 entièrement remboursée (REFUNDED)',
+  montant_rembourse_voie1: 'somme remboursée dans Shopify (totalRefundedSet, « 12,90 € ») de la commande de la voie 1 entièrement remboursée (REFUNDED)',
+};
+
+// REMB-DETAIL-1218 (Brow.X, 2026-12-18) : date et montant d'un remboursement fait, seulement pour une commande de la voie 1 entièrement remboursée.
+const JOUR = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Europe/Paris' });
+export function dateRemboursement(iso: string | null | undefined): string | null {
+  if (typeof iso !== 'string' || Number.isNaN(Date.parse(iso))) return null;
+  return JOUR.format(new Date(iso)).replace(/^1 /, '1er ');
+}
+export function montantEnEuros(decimal: string | null | undefined): string | null {
+  if (typeof decimal !== 'string' || !/^\d{1,5}(\.\d{1,2})?$/.test(decimal)) return null;
+  const centimes = Math.round(Number(decimal) * 100);
+  if (centimes <= 0) return null;
+  return `${Math.floor(centimes / 100)},${String(centimes % 100).padStart(2, '0')}\u00a0€`;
+}
+export const rembourseeVoie1 = (e: Entree, f: FaitsReprise): CommandeLue | null => {
+  const c = commandeVoie1(e, f);
+  return c !== null && c.remboursement === true && c.statutFinancier === 'REFUNDED' ? c : null;
 };
 
 // Argent, annulation et retour (ouvarg, 2026-11-23) : commande de la voie 1 SEULE (registre H10 : « Identité par la voie 1 seule : même adresse que la
@@ -60,6 +80,8 @@ export function valeurDe(source: string, e: Entree, f: FaitsReprise | undefined)
         return l.ok ? l.lien : null;
       }
       case 'numero_commande_voie1': return commandeVoie1(e, f) === null ? null : f.numeroRetenu;
+      case 'date_remboursement_voie1': return dateRemboursement(rembourseeVoie1(e, f)?.rembourseLe);
+      case 'montant_rembourse_voie1': return montantEnEuros(rembourseeVoie1(e, f)?.montantRembourse);
       case 'pays_livraison_ancre': {
         const n = ancree(f);
         return n === null ? null : nomDuPays(e.commandes[n]?.pays);

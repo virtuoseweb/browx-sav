@@ -827,6 +827,12 @@ export function joursOuvresEntre(depuis: number, maintenant: Date): number {
 
 export const joursOuvresDepuis = (instant: Date, maintenant: Date): number => joursOuvresEntre(jourParis(instant), maintenant);
 
+// REMB-DETAIL-1218 : date du remboursement le plus récent ; null pour une liste tronquée (null), vide ou illisible.
+export function dernierRemboursement(dates: readonly string[] | null): string | null {
+  if (dates === null || dates.length === 0 || dates.some((d) => Number.isNaN(Date.parse(d)))) return null;
+  return dates.reduce((a, b) => (Date.parse(a) >= Date.parse(b) ? a : b));
+}
+
 function joursDepuis(valeur: string | null, maintenant: Date): number | null {
   const j = valeur === null ? null : jourDe(valeur);
   return j === null ? null : Math.max(0, jourParis(maintenant) - j);
@@ -1094,6 +1100,9 @@ export function commandeLue(l: LecturesCommande): CommandeLue {
     // Lot D : lectures ajoutées, recopiées seulement quand le connecteur les a lues (une commande construite sans elles reste identique).
     ...(s.pays === undefined ? {} : { pays: s.pays }),
     ...(s.statutFinancier === undefined ? {} : { statutFinancier: s.statutFinancier }),
+    // REMB-DETAIL-1218 : dernier remboursement daté et somme remboursée, recopiés seulement quand le connecteur les a lus.
+    ...(s.remboursementsLe === undefined ? {} : { rembourseLe: dernierRemboursement(s.remboursementsLe) }),
+    ...(s.montantRembourse === undefined ? {} : { montantRembourse: s.montantRembourse }),
     // SUIVI-COLIS-1202 : événements Shopify lus avec la commande (même appel, aucune lecture de plus) ; posé seulement quand il y en a. La page
     // Colis Privé, elle, n'est lue que par le passage, sous sa porte (jobs/passage.ts lireSuivisTransporteur).
     ...(s.suiviShopify == null || s.suiviShopify.length === 0 ? {} : { suiviTransporteur: faitDeSuivi('shopify', s.suiviShopify) }),

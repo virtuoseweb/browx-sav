@@ -441,7 +441,7 @@ export interface ParametresRecours {
 // d'argent (T110 à T116 : accusés et modalités de remboursement, d'annulation, de retour) et pour un modèle appris (A<n>, pas encore mesuré). `moyenne`
 // suffit pour un modèle ou une fusion de modèles d'INFORMATION du catalogue : sans action, sans argent, en ombre, chacun sous ses conditions de fait et
 // une citation ancrée. `basse` : toujours refusée. Le moteur garde `haute` seule (CONFIANCE_REQUISE, partagé avec le juge).
-export const CODES_ARGENT_RECOURS: readonly string[] = ['T110', 'T111', 'T112', 'T113', 'T114', 'T115', 'T116'];
+export const CODES_ARGENT_RECOURS: readonly string[] = ['T110', 'T111', 'T112', 'T113', 'T114', 'T44', 'T115', 'T116']; // T44 (REMB-DETAIL-1218) affirme date et montant : `haute`
 // Recours-7 (2026-11-24) : parmi les modèles d'argent, ceux qui n'AFFIRMENT rien (accusés T111, T112, T115 : « demande reçue, l'équipe revient vers vous » ;
 // question T116 : le n° de la confirmation) admettent `moyenne` comme un modèle d'information. T110, T113 et T114 énoncent des conditions (délai,
 // remboursement fait, retour possible) : `haute` seule. Modèle appris : `haute` seule (pas encore mesuré).

@@ -11,6 +11,7 @@ import { basculerFlux } from './commandes-flux.ts';
 import { texteDuRefus } from '../reglages/refus-reglage.ts';
 import { debutDePeriode } from '../../../../store/tableau.ts';
 import { Canvas } from '../../../components/canvas.tsx';
+import { InformationsDuTexte } from '../../../components/informations-textes.tsx';
 import { EditeurModele, EditeurTexte } from '../../../components/editeur-modele.tsx';
 import { EtiquettePerimetre } from '../../../components/etiquette-perimetre.tsx';
 import figee from '../../../../docs/preuves/validation-scenarios-2026-11-30.json';
@@ -196,6 +197,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
                     <div className="canvas-texte-editeur">
                       {retourTexte !== null && <p className="rg-message md-fait marge-nulle" role="status" data-retour="">{retourTexte}</p>}
                       <EditeurModele key={editeur.attendue} code={code} contenu={editeur.contenu} attendue={editeur.attendue} origine={origineCanvas(vue, periode)} />
+                      <InformationsDuTexte code={code as CodeModele} />
                     </div>
                   )}
                   {estOuvert && editeur !== null && !editeur.ticket && (
@@ -207,6 +209,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
                       </div>
                       <EditeurTexte key={editeur.attendue} code={code} corps={editeur.corps} attendue={editeur.attendue} variables={editeur.variables} retour={retourTexte}
                         valeurs={editeur.valeurs} depart={editeur.depart} permises={VARIABLES_PERMISES[code as CodeModele]} origine={origineCanvas(vue, periode)} />
+                      <InformationsDuTexte code={code as CodeModele} />
                     </div>
                   )}
                 </li>

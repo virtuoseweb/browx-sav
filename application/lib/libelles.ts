@@ -343,6 +343,7 @@ const MOTIFS: Record<string, string> = {
   annulation_avant_expedition_recue: 'Annulation avant expédition : demande reçue',
   commande_expediee_retour_apres_reception: 'Annulation trop tard : retour après réception',
   remboursement_deja_effectue: 'Remboursement déjà effectué',
+  remboursement_deja_effectue_detaille: 'Remboursement déjà effectué, date et montant',
   retour_enregistre_en_attente: 'Retour enregistré : remboursement après contrôle',
   numero_demande_argent: 'Demande d\'argent : n° de commande demandé',
   partenariat_avec_commande: 'Partenariat avec un n° de commande',

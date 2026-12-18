@@ -39,6 +39,8 @@ export const CONDITIONS = [
   // Argent, annulation et retour (ouvarg, Simon, 2026-11-23) : faits de la commande de la voie 1 (core/route/sources.ts commandeVoie1) et de la demande.
   'demande_argent_ou_retour', 'commande_voie1', 'non_expediee', 'expediee_non_livree', 'livree_dans_14_jours', 'sans_retour_ni_remboursement',
   'commande_remboursee', 'retour_enregistre', 'sans_defaut_ni_erreur',
+  // REMB-DETAIL-1218 : date et montant du remboursement lus (T44) ou non (T114) ; les deux fiches ne sont jamais admissibles ensemble.
+  'remboursement_detaille', 'remboursement_sans_detail',
   // Questions produit (2026-11-23) : sujet lu (core/route/lexiques.ts SUJETS_PRODUIT) ; repli T15 quand aucun sujet n'est lu.
   'sujet_protocole', 'sujet_temps_pose', 'sujet_echec', 'sujet_gamme', 'sujet_composition', 'sujet_compatibilite', 'sujet_conservation', 'sujet_disponibilite', 'sans_sujet_produit',
   // Signalements (Simon, 2026-11-24) : type lu (core/route/lexiques.ts signalementLu, FaitsReprise.motsLus), un code par accusé T140 à T143.
@@ -59,7 +61,7 @@ export const GENRE_CONDITION: Readonly<Record<CodeCondition, 'fait' | 'prudence'
   gammes_distribution_renseignees: 'fait', gammes_distribution_vides: 'fait', table_donne_T10: 'fait', table_donne_T11: 'fait', table_donne_T12: 'fait',
   table_donne_T13: 'fait', numero_cite_introuvable: 'fait',
   demande_argent_ou_retour: 'fait', commande_voie1: 'fait', non_expediee: 'fait', expediee_non_livree: 'fait', livree_dans_14_jours: 'fait',
-  sans_retour_ni_remboursement: 'fait', commande_remboursee: 'fait', retour_enregistre: 'fait', sans_defaut_ni_erreur: 'fait',
+  sans_retour_ni_remboursement: 'fait', commande_remboursee: 'fait', retour_enregistre: 'fait', sans_defaut_ni_erreur: 'fait', remboursement_detaille: 'fait', remboursement_sans_detail: 'fait',
   guide_ecrit: 'fait', livraison_ecrite: 'fait', sans_douane: 'fait', facture_ecrite: 'fait', facture_correction_ecrite: 'fait', sans_facture_correction: 'fait', tva_numero_ecrit: 'fait', tva_numero_absent: 'fait', professionnel_ecrit: 'fait', partenariat_ecrit: 'fait', sans_distribution_revente: 'fait', cliente_connue: 'fait', produits_formation_ecrits: 'fait', code_promo_ecrit: 'fait', code_refuse_ecrit: 'fait', sans_code_refuse: 'fait', frais_retour_ecrit: 'fait', appel_demande: 'fait',
   sujet_protocole: 'fait', sujet_temps_pose: 'fait', sujet_echec: 'fait', sujet_gamme: 'fait', sujet_composition: 'fait', sujet_compatibilite: 'fait',
   sujet_conservation: 'fait', sujet_disponibilite: 'fait', sans_sujet_produit: 'fait',
@@ -75,7 +77,7 @@ export { DESCRIPTION_SOURCE };
 // Variable des gabarits → sa source. Une variable absente d'ici n'a pas de source (manquesDe la nomme ; suites SOURCE-* de tasks/todo.md).
 export const SOURCE_DE_VARIABLE: Readonly<Record<string, SourceVariable>> = {
   prenom: 'prenom_voie1', numero_commande: 'numero_commande_ancre', order_number: 'order_number_ancre', lien_suivi: 'lien_suivi_conforme',
-  pays_livraison: 'pays_livraison_ancre',
+  pays_livraison: 'pays_livraison_ancre', date_remboursement: 'date_remboursement_voie1',
 };
 export const fichesSourcees = (f: Pick<FicheModele, 'variables'>): boolean => Object.values(f.variables).every((source) => estSource(source));
 
@@ -162,7 +164,7 @@ const ARGENT: readonly CodeCondition[] = [
 ];
 // Fiches de l'argent : seules fiches du catalogue SANS le veto `aucun_remboursement` (elles répondent à la demande d'argent) ; leur identité est la voie 1
 // seule (`commande_voie1`), à la place de identite_confirmee et commande_ancree (core/route/catalogue.test.ts).
-export const CODES_ARGENT: readonly string[] = ['T110', 'T111', 'T112', 'T113', 'T114', 'T115', 'T116'];
+export const CODES_ARGENT: readonly string[] = ['T110', 'T111', 'T112', 'T113', 'T114', 'T44', 'T115', 'T116'];
 // Fiche du défaut avec décision demandée (PRO-PARTENARIAT-1202) : sans le veto `aucun_remboursement`, la demande d'argent ou de retour est son déclencheur.
 export const CODES_DEFAUT_DECISION: readonly string[] = ['T31'];
 const VARIABLES_ARGENT: Readonly<Record<string, string>> = { prenom: 'prenom_voie1', numero_commande: 'numero_commande_voie1' };
@@ -425,8 +427,16 @@ export const CATALOGUE: readonly FicheModele[] = [
   }),
   fiche({
     code: 'T114', role: 'reponse', description: 'suivi d\'un remboursement déjà fait : commande entièrement remboursée, délai de la banque (sans date ni montant)', intentions: ['suivi_retour', 'retractation', 'annulation', 'autre_sav'],
-    conditions: [...ARGENT, 'commande_remboursee'], variables: VARIABLES_ARGENT,
+    conditions: [...ARGENT, 'commande_remboursee', 'remboursement_sans_detail'], variables: VARIABLES_ARGENT,
     processusAttendu: ['remboursement', 'suivi_info'], motifChoisi: 'remboursement_deja_effectue', regleChoisie: REGLE3('T114'), porteNumeroLienOuPrenom: true,
+  }),
+  // REMB-DETAIL-1218 (Brow.X, 2026-12-18 : « oui », date et montant seulement quand la commande est entièrement remboursée, en simulation d'abord) :
+  // la même situation que T114, quand la date du dernier remboursement et la somme remboursée sont lues dans Shopify. Date passée, jamais promise.
+  fiche({
+    code: 'T44', role: 'reponse', description: 'suivi d\'un remboursement déjà fait : commande entièrement remboursée, date et montant du remboursement lus dans Shopify, délai de la banque', intentions: ['suivi_retour', 'retractation', 'annulation', 'autre_sav'],
+    conditions: [...ARGENT, 'commande_remboursee', 'remboursement_detaille'],
+    variables: { ...VARIABLES_ARGENT, date_remboursement: 'date_remboursement_voie1', montant_rembourse: 'montant_rembourse_voie1' },
+    processusAttendu: ['remboursement', 'suivi_info'], motifChoisi: 'remboursement_deja_effectue_detaille', regleChoisie: `${REGLE3('T44')} ; REMB-DETAIL-1218`, porteNumeroLienOuPrenom: true,
   }),
   fiche({
     code: 'T115', role: 'accuse', description: 'suivi d\'un retour enregistré, pas encore remboursé : remboursement après réception et contrôle, l\'équipe revient vers la cliente', intentions: ['suivi_retour', 'retractation', 'autre_sav'],

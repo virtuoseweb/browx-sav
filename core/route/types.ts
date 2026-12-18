@@ -414,6 +414,10 @@ export interface CommandeLue {
   // condition `commande_payee`. Jamais lus par le routeur. Absents : non lus (décor de test, scénarios figés) ; null : lus et vides ou illisibles.
   pays?: string | null; // shippingAddress.countryCodeV2, deux lettres
   statutFinancier?: string | null; // displayFinancialStatus
+  // REMB-DETAIL-1218 (Brow.X, 2026-12-18 : date et montant dans la réponse « déjà remboursé », en ombre d'abord) : date ISO du dernier remboursement
+  // (Refund.createdAt) et somme remboursée (totalRefundedSet, « 12.90 »). Absents : non lus (scénarios et référence inchangés) ; null : rien de sûr.
+  rembourseLe?: string | null;
+  montantRembourse?: string | null;
 }
 
 export interface AutreCommande {

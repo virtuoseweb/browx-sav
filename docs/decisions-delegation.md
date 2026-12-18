@@ -1401,3 +1401,11 @@ pouvoir voir le fil reconstitué de futurlog comme gmail ».
 - L'application n'appelle jamais Futurlog : elle écrit l'intention (`tickets_manuels`) et lance un passage `manuels`, qui envoie par l'API officielle
   (CreateSupportRequest, ReplySupportRequest) sous la porte des envois de l'équipe (`envoi_manuel_actif` et l'interrupteur, les mêmes que les réponses aux
   clientes). Un appel par message, jamais rejoué ; issue inconnue marquée « à vérifier dans MyFuturLog ».
+
+## Date et montant dans la réponse « déjà remboursé » (`REMB-DETAIL-1218`, Brow.X, « oui » du 2026-12-18 à 15 h 12)
+
+Question posée : ajouter la date et le montant à la réponse « déjà remboursé », seulement quand la commande est entièrement remboursée, testé d'abord en simulation. Réponse : oui.
+Appliqué : T44 (texte de Brow.X déjà validé, date et montant) entre au catalogue du moteur, en ombre, aux mêmes conditions que T114 plus `remboursement_detaille` (commande de la voie 1 REFUNDED,
+date du dernier remboursement et somme remboursée lues dans Shopify au passage : `core/route/sources.ts`) ; T114 garde `remboursement_sans_detail`, les deux ne sont jamais admissibles ensemble.
+Confiance `haute` exigée en recours (T44 affirme date et montant). Remplace, pour ce seul cas, « sans date ni montant » de T114 (ouvarg, 2026-11-23). Une date passée n'est pas une date promise.
+Limite : l'envoi réel ne relit pas encore date et montant (le rendu échoue, la demande reste à l'équipe) : suite `REMB-DETAIL-ENVOI` avant toute ouverture.
