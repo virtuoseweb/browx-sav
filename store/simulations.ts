@@ -119,7 +119,7 @@ export async function requeteLignesJuge(db: Pick<Db, 'select'>, versionJuge: str
     deja: sql<boolean>`exists (select 1 from ${concordances} where ${concordances.simulationId} = ${simulations.id} and ${concordances.versionJuge} = ${versionJuge})`,
     numeroRetenu: simulations.numeroRetenu,
     appris: sql<{ acte: string; intention: string } | null>`(select json_build_object('acte', m.acte, 'intention', m.intention) from modeles_appris m
-      where ${simulations.codeMessage} ~ '^A[0-9]+$' and m.id = substring(${simulations.codeMessage} from 2)::int)`,
+      where ${simulations.codeMessage} ~ '^A[0-9]+$' and m.id::text = substring(${simulations.codeMessage} from 2))`,
     issueBase: sql<string | null>`(select rb.issue from reponses_base rb where rb.simulee and rb.fil_id = ${simulations.filId} and rb.rang = ${simulations.rang} and rb.version_ombre = ${simulations.versionOmbre} limit 1)`,
     // Rattachement par instant : écrit après ce calcul, aucun autre calcul du même message (geste) ou de la même commande (fiche) entre les deux.
     gesteRattache: sql<string | null>`(select g.type from gestes g where g.simule and g.decision_id = ${simulations.decisionId} and g.message_gmail = ${simulations.messageGmail}

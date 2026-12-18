@@ -11,7 +11,7 @@ const c = postgres(process.env.DATABASE_URL!, { max: 1 });
 const lignes = await c`
   select co.id, co.processus_equipe, co.intention_traitee, co.confiance, co.gestes_equipe, co.substantielle, co.theme, co.code_equipe,
     s.route, s.code_message, s.actions, s.sans_classifieur, m.acte, m.intention
-  from concordances co join simulations s on s.id = co.simulation_id join modeles_appris m on m.id = substring(s.code_message from 2)::int
+  from concordances co join simulations s on s.id = co.simulation_id join modeles_appris m on m.id::text = substring(s.code_message from 2)
   where s.code_message ~ '^A[0-9]+$' and co.cause_gravite = 'geste_non_rattache' and co.processus_equipe is not null`;
 const bilan: Record<string, number> = {};
 for (const l of lignes) {
