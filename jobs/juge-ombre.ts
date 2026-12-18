@@ -39,7 +39,7 @@ export async function jugerOmbre(d: DepsJugeOmbre): Promise<{ issue: IssueJuge; 
   }
   const { deps, fermer } = await d.fabrique();
   try {
-    const bilan = await evaluer(deps, { max: JUGE_MAX_PAR_EXECUTION, ecrire: true });
+    const bilan = await evaluer(deps, { max: JUGE_MAX_PAR_EXECUTION, ecrire: true, recentesDabord: true });
     try {
       await deps.journaliserCouts?.(bilan.usage);
     } catch {

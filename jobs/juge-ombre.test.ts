@@ -62,7 +62,7 @@ describe('juge de l\'ombre planifié', () => {
   it('budget : 100 requêtes au plus par exécution, écriture demandée', async () => {
     assert.equal(JUGE_MAX_PAR_EXECUTION, 100);
     const src = readFileSync(new URL('./juge-ombre.ts', import.meta.url), 'utf8');
-    assert.match(src, /evaluer\(deps, \{ max: JUGE_MAX_PAR_EXECUTION, ecrire: true \}\)/);
+    assert.match(src, /evaluer\(deps, \{ max: JUGE_MAX_PAR_EXECUTION, ecrire: true, recentesDabord: true \}\)/);
   });
   it('workflow : étape « Juge de l\'ombre » dans le job ombre, après « Ombre fil_humain », sans if: always(), commande node jobs/juge-ombre.ts', () => {
     const yml = readFileSync(new URL('../.github/workflows/passage.yml', import.meta.url), 'utf8');

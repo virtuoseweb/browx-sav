@@ -117,8 +117,11 @@ export interface Bilan {
 
 const MOTIF_LIGNE_HUMAINE = 'fil_humain';
 
-export async function evaluer(d: DepsJuge, o: { max: number; ecrire?: boolean }): Promise<Bilan> {
-  const lignes = await d.lignes();
+export async function evaluer(d: DepsJuge, o: { max: number; ecrire?: boolean; recentesDabord?: boolean }): Promise<Bilan> {
+  // Les plus récentes d'abord (JUGE-RECENTES-1218, demande de Brow.X du 2026-12-18 : voir tout de suite si le code du jour avance) : simulations par id
+  // décroissant, puis décisions réelles par id décroissant, sous `recentesDabord` (job planifié). Les anciennes restent jugées aux exécutions suivantes.
+  const lues = await d.lignes();
+  const lignes = o.recentesDabord !== true ? lues : [...lues].sort((a, b) => (a.cible.genre === b.cible.genre ? b.cible.id - a.cible.id : a.cible.genre === 'simulation' ? -1 : 1));
   const bilan: Bilan = { lues: lignes.length, exclues: Object.fromEntries(EXCLUSIONS.map((e) => [e, 0])) as Record<Exclusion, number>, jugees: [], appels: 0, requetes: 0, echecs: 0, usage: emptyUsage(), fatale: false, ecriture: o.ecrire === true, ecrites: 0, ecrituresEchouees: 0 };
   const fils = new Map<string, Promise<FilGmail | null>>();
   const lire = (id: string): Promise<FilGmail | null> => {
