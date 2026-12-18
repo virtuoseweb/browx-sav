@@ -2086,10 +2086,11 @@ export async function creneauDejaReussi(db: Pick<Db, 'select'>, instant: Date): 
 // du disjoncteur ne s'y ajoute pas : il protège les envois automatiques, un message manuel ou un geste confirmé est une décision humaine.
 // Réclamations des campagnes `message` à case cochée (L9, voie B, décision de Brow.X du 2026-12-15) : après la réconciliation, avant les envois manuels
 // (le F1 d'abord, comme F1 puis T2) ; la porte est `mode_cron` et le flux 1, jamais le mode de ce passage (jobs/actions.ts reclamationsCampagnes).
-export async function executerManuelsSeuls(ecriture: Pick<Ecriture, 'reconcilier' | 'traiterManuels' | 'traiterGestes' | 'comptes' | 'reclamationsCampagnes'>): Promise<Record<string, number>> {
+export async function executerManuelsSeuls(ecriture: Pick<Ecriture, 'reconcilier' | 'traiterManuels' | 'traiterGestes' | 'comptes' | 'reclamationsCampagnes' | 'traiterTicketsManuels'>): Promise<Record<string, number>> {
   await ecriture.reconcilier();
   await ecriture.reclamationsCampagnes?.();
   await ecriture.traiterManuels();
+  await ecriture.traiterTicketsManuels?.(); // FIL-FUTURLOG-1218 : messages de l'équipe à Futurlog
   await ecriture.traiterGestes();
   return { manuels_seulement: 1, ...ecriture.comptes };
 }
@@ -2231,7 +2232,7 @@ function ecrireResume(texte: string): void {
 // Dépendances du passage `manuels` : tout ce qui touche la base ou Gmail passe par elles, pour que le test exerce le vrai enchaînement sur des doublures.
 export interface DepsManuels {
   demarrer(comptes: Record<string, number>): Promise<number>;
-  ouvrirEcriture(passageId: number): Promise<Pick<Ecriture, 'reconcilier' | 'traiterManuels' | 'traiterGestes' | 'comptes' | 'reclamationsCampagnes'>>;
+  ouvrirEcriture(passageId: number): Promise<Pick<Ecriture, 'reconcilier' | 'traiterManuels' | 'traiterGestes' | 'comptes' | 'reclamationsCampagnes' | 'traiterTicketsManuels'>>;
   clore(passageId: number, bilan: BilanPassage, controles: () => Promise<string[]>): Promise<void>;
   controles(): Promise<string[]>;
   resume(texte: string): void;
@@ -2449,6 +2450,8 @@ export async function main(argv: string[], env: Record<string, string | undefine
         // Gestes de H12 b, second appel après les décisions (conception §6.1) : un clic donné pendant ce passage (le passage `manuels` qu'il lance trouve
         // le verrou pris et s'arrête) n'attend pas le créneau suivant. Passages `fil` et `campagne` exclus : ils ne touchent aucun autre fil.
         if (ecriture !== null && (plan.debut === 'envoi' || plan.debut === 'manuels')) await ecriture.traiterGestes();
+        // FIL-FUTURLOG-1218 : messages de l'équipe à Futurlog restés en attente (passage `manuels` arrêté par le verrou), mêmes passages que les gestes.
+        if (ecriture !== null && (plan.debut === 'envoi' || plan.debut === 'manuels')) await ecriture.traiterTicketsManuels?.();
         // Relances des réclamations Futurlog (décision de Brow.X du 2026-11-30, jobs/actions.ts relancerFuturlog) : après les décisions, donc après la lecture des
         // e-mails et le relevé du portail de ce passage ; mêmes passages que les gestes (jamais en rejeu, ni pour un fil ou une campagne). Lecture partielle :
         // le service ne sait pas si Futurlog a répondu, aucune relance.

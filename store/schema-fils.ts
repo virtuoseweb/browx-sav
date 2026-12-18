@@ -92,3 +92,56 @@ export const reponsesPretes = pgTable('reponses_pretes', {
   check('reponses_pretes_a_verifier', sql`jsonb_typeof(${t.aVerifier}) = 'array'`),
   index('reponses_pretes_cree').on(t.creeLe),
 ]);
+
+// FIL-FUTURLOG-1218 (migration 0094, store/messages-portail.ts) : messages PUBLICS des tickets Futurlog, lus au portail MyFuturLog par le relevé du passage
+// (jobs/portail-futurlog.ts), gardés en clair comme les fils Gmail (décision du 2026-12-15) pour reconstituer le fil dans le dossier. Ni le routeur ni un envoi
+// ne lisent cette table : texte non fiable, affiché seulement. Une ligne par message (n° de ticket, Id du message chez Futurlog).
+export const AUTEURS_MESSAGE_PORTAIL = ['futurlog', 'marchand'] as const;
+export const messagesPortail = pgTable('messages_portail', {
+  ticketFuturlog: text('ticket_futurlog').notNull(),
+  messageId: text('message_id').notNull(),
+  le: instant('le').notNull(),
+  auteur: text('auteur').$type<(typeof AUTEURS_MESSAGE_PORTAIL)[number]>().notNull(),
+  texte: text('texte').notNull(),
+  pieces: integer('pieces').notNull().default(0),
+  luLe: instant('lu_le').notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex('messages_portail_message').on(t.ticketFuturlog, t.messageId),
+  check('messages_portail_ticket', sql`${t.ticketFuturlog} ~ '^[0-9]{1,12}$'`),
+  check('messages_portail_message_id', sql`${t.messageId} ~ '^[0-9]{1,19}$'`),
+  check('messages_portail_auteur', sql`${t.auteur} in ('futurlog', 'marchand')`),
+  check('messages_portail_texte', sql`char_length(${t.texte}) <= 20000`),
+  check('messages_portail_pieces', sql`${t.pieces} >= 0`),
+  index('messages_portail_le').on(t.ticketFuturlog, t.le),
+]);
+
+// FIL-FUTURLOG-1218 (migration 0094, store/tickets-manuels.ts) : message écrit à Futurlog par une personne de l'équipe depuis le dossier, nouveau ticket
+// (ticket_cible null : CreateSupportRequest, commande obligatoire) ou réponse à un ticket existant (ReplySupportRequest). L'application n'appelle jamais
+// Futurlog : elle écrit la ligne `planifie`, le passage `manuels` l'envoie (jobs/tickets-manuels.ts) : `en_cours` réservé AVANT l'appel, puis `envoye`,
+// `echec` (refus sûr de Futurlog, rien n'est créé) ou `ambigu` (issue inconnue, jamais rejouée). `annule` : retiré par l'équipe avant le passage.
+export const STATUTS_TICKET_MANUEL = ['planifie', 'en_cours', 'envoye', 'echec', 'ambigu', 'annule'] as const;
+export type StatutTicketManuel = (typeof STATUTS_TICKET_MANUEL)[number];
+export const ticketsManuels = pgTable('tickets_manuels', {
+  id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
+  dossierId: integer('dossier_id').notNull(),
+  commande: text('commande'),
+  ticketCible: text('ticket_cible'),
+  sujet: text('sujet'),
+  texte: text('texte').notNull(),
+  auteur: text('auteur').notNull(),
+  statut: text('statut').$type<StatutTicketManuel>().notNull().default('planifie'),
+  ticketFuturlog: text('ticket_futurlog'),
+  logId: text('log_id'),
+  detail: text('detail'),
+  annulePar: text('annule_par'),
+  creeLe: instant('cree_le').notNull().defaultNow(),
+  envoyeLe: instant('envoye_le'),
+}, (t) => [
+  check('tickets_manuels_statut', sql`${t.statut} in ('planifie', 'en_cours', 'envoye', 'echec', 'ambigu', 'annule')`),
+  check('tickets_manuels_cible', sql`(${t.ticketCible} is null and ${t.commande} ~ '^#[0-9]{5}$' and char_length(${t.sujet}) between 1 and 200) or (${t.ticketCible} ~ '^[0-9]{1,12}$')`),
+  check('tickets_manuels_texte', sql`char_length(${t.texte}) between 1 and 5000`),
+  check('tickets_manuels_auteur', sql`char_length(${t.auteur}) <= 200`),
+  check('tickets_manuels_detail', sql`char_length(${t.detail}) <= 200`),
+  index('tickets_manuels_dossier').on(t.dossierId, t.creeLe),
+  index('tickets_manuels_statut').on(t.statut),
+]);
