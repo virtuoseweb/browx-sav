@@ -847,8 +847,8 @@ const EXCLUSIONS: Record<string, Explication> = {
   ),
   fil_humain_ombre_repond_appris: e(
     'Une personne de l’équipe avait déjà écrit dans cette conversation, et le service s’est retiré. Rejouée sans cette réponse, il aurait envoyé un modèle écrit par l’IA, pas encore prouvé.',
-    'Une réponse qui fait ce que l’équipe a fait. Le plus souvent, l’équipe a fait une action (remboursement, renvoi, modification) là où le modèle n’envoyait qu’un texte.',
-    'Rien à ouvrir : ces modèles répondent à côté. Il faut que le service prépare l’action que l’équipe fait, puis la mesurer.',
+    'La preuve que ce modèle fait ce que l’équipe a fait. Souvent, l’équipe a fait une action (remboursement, renvoi, modification) là où le modèle n’envoyait qu’un texte.',
+    'Mesurer ces modèles contre les réponses de l’équipe, et préparer l’action quand l’équipe en fait une. Ne pas les ouvrir avant.',
   ),
   fil_humain_ombre_non_rejoue: e(
     'Une personne de l’équipe avait déjà écrit dans cette conversation, et le service s’est retiré. La conversation n’a pas encore pu être rejouée sans la réponse de l’équipe.',
