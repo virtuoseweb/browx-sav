@@ -13,8 +13,15 @@ export const ETATS_INFORMATION = ['proposee', 'verifiee', 'ecartee'] as const;
 export type EtatInformation = (typeof ETATS_INFORMATION)[number];
 export const ORIGINES_INFORMATION = ['fiche_shopify', 'recherche_web', 'equipe'] as const;
 export type OrigineInformation = (typeof ORIGINES_INFORMATION)[number];
-export const MOTIFS_VERSION = ['creation', 'modification', 'verification', 'ecart', 'retablissement', 'fiche_relue', 'retour_version'] as const;
+export const MOTIFS_VERSION = ['creation', 'modification', 'verification', 'ecart', 'retablissement', 'fiche_relue', 'retour_version', 'etiquette'] as const;
 export type MotifVersion = (typeof MOTIFS_VERSION)[number];
+// Étiquette d'une information choisie par l'équipe (ETIQ-FICHE-1218, décision du 2026-12-15 à 12 h 33 : « c'est à l'équipe de statuer elle-même […] donc
+// pas de blocage comme santé ») : `service` (le service peut s'en servir, même si le lexique de santé la marque `sensible`), `equipe` (jamais lue par le
+// service). Absente (null) : la lecture automatique, `sensible` décide. Jamais recalculée par une écriture du service (relecture Shopify, semis).
+export const ETIQUETTES_INFORMATION = ['service', 'equipe'] as const;
+export type EtiquetteInformation = (typeof ETIQUETTES_INFORMATION)[number];
+export const etiquetteEffective = (e: { etiquette: EtiquetteInformation | null; sensible: boolean }): EtiquetteInformation =>
+  e.etiquette ?? (e.sensible ? 'equipe' : 'service');
 export const TYPES_SOURCE = ['shopify', 'web', 'equipe'] as const;
 export type TypeSource = (typeof TYPES_SOURCE)[number];
 
@@ -80,6 +87,15 @@ const SENSIBLE_RE = SENSIBLE_BASE.map((m) => new RegExp(`(?<![\\p{L}\\p{N}])${m.
 export const sensibleBase = (texte: string): boolean => {
   const p = plier(texte.normalize('NFKC'));
   return SENSIBLE_RE.some((r) => r.test(p)) || AGE_RE.test(p);
+};
+
+// Mots sensibles lus dans un texte (indices dans SENSIBLE_BASE, -1 pour l'âge chiffré) : une phrase tirée d'une information confiée au service par
+// l'équipe (ETIQ-FICHE-1218) ne peut citer que des mots sensibles que cette information porte déjà.
+export const sensiblesLus = (texte: string): Set<number> => {
+  const p = plier(texte.normalize('NFKC'));
+  const lus = new Set<number>(SENSIBLE_RE.flatMap((r, i) => (r.test(p) ? [i] : [])));
+  if (AGE_RE.test(p)) lus.add(-1);
+  return lus;
 };
 
 // Famille santé du lexique du routeur (irritation, réaction, allergie…), lue aussi sur le texte aux apostrophes séparées : le lexique ne lit pas

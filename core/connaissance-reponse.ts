@@ -11,7 +11,7 @@ import { z } from 'zod';
 import { plier } from './anonymize.ts';
 import { contenuUtilisateur, executerStructure, MODELE_B } from './classifieurs.ts';
 import type { UsageClassifieur } from './classifieurs.ts';
-import { CANDIDATES_MAX, controlerInformation, GABARIT_BASE_MAX, GENERALES_CLASSEES_MAX, GENERALES_MAX, motsPlies, santeLue, sensibleBase, VERSION_REPONSE_BASE } from './connaissance-controle.ts';
+import { CANDIDATES_MAX, controlerInformation, GABARIT_BASE_MAX, GENERALES_CLASSEES_MAX, GENERALES_MAX, motsPlies, santeLue, sensibleBase, sensiblesLus, VERSION_REPONSE_BASE } from './connaissance-controle.ts';
 import type { CheminReponse, IssueReponseBase, JeuReponse, OrigineQuestion, Source } from './connaissance-controle.ts';
 import { borne, DelaiDepasse } from './enquete.ts';
 import type { ClientEnquete } from './enquete.ts';
@@ -157,6 +157,7 @@ export interface CandidateBase {
   empreinte: string;
   proposee?: boolean; // information de l'équipe « À vérifier », candidate en ombre seule (mesure)
   generale?: boolean; // fiche générale (origine `equipe`, sans produit) : classée par pertinence comme les autres (KB-PERTINENCE-1202)
+  confieeAuService?: boolean; // étiquette « service » choisie par l'équipe (ETIQ-FICHE-1218) : la garde 5 (santé) ne s'applique pas à une phrase qui ne cite qu'elles
 }
 
 export const SCHEMA_REPONSE_BASE = z.object({
@@ -266,6 +267,17 @@ export function contenuReponseBase(message: { objet: string; texte: string }, ca
 // les appelants qui lisent toutes les fiches générales.
 export const blocGenerales = (generales: readonly CandidateBase[]): string =>
   `<base>\n${rendreInformations([...generales].sort((a, b) => a.id - b.id))}\n</base>`;
+
+const santeRefusee = (phrase: string, citees: readonly CandidateBase[]): boolean => {
+  const sante = santeLue(phrase);
+  const sensibles = sensiblesLus(phrase);
+  if (!sante && sensibles.size === 0) return false;
+  if (citees.length === 0 || !citees.every((c) => c.confieeAuService === true)) return true;
+  const appui = citees.map((c) => `${c.question}\n${c.reponse}`).join('\n');
+  if (sante && !santeLue(appui)) return true;
+  const portes = sensiblesLus(appui);
+  return [...sensibles].some((i) => !portes.has(i));
+};
 
 export const empreinteEntrees = (candidates: readonly CandidateBase[]): string =>
   createHash('sha256').update(JSON.stringify([VERSION_REPONSE_BASE, [...candidates].map((c) => [c.id, c.empreinte]).sort((a, b) => Number(a[0]) - Number(b[0]))])).digest('hex');
@@ -388,7 +400,10 @@ export async function redigerDepuisBase(
   for (const p of s.phrases) {
     const citees = p.informations.map((id) => parId.get(id)!);
     if (ancrageRefuse(p.contenu, citees, e.titresCatalogue)) return res('ancrage', { regles: ['ancrage'] }); // garde 4
-    if (santeLue(p.contenu) || sensibleBase(p.contenu)) return res('sante', { regles: ['sante'] }); // garde 5
+    // Garde 5 : santé. Quand chaque information citée a été confiée au service par l'équipe (ETIQ-FICHE-1218), la phrase peut parler de santé, mais
+    // seulement avec ce que ces informations disent déjà : santé du lexique seulement si elles en parlent, chaque mot sensible (« hypoallergénique »,
+    // « sans danger », grossesse…) seulement s'il y figure. Sinon, refusée comme avant.
+    if (santeRefusee(p.contenu, citees)) return res('sante', { regles: ['sante'] });
     const pp = plie(p.contenu);
     if (COMMERCIAL_BASE.test(pp)) return res('filtre', { regles: ['commercial'] }); // garde 5 bis : aucun geste ni échange promis
     if (DUREE.test(pp) && POSE.test(pp)) return res('temps_de_pose', { regles: ['temps_de_pose'] }); // garde 6

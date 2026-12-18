@@ -490,7 +490,7 @@ En haut, quatre chiffres : ajoutées cette semaine, à vérifier, vérifiées, q
 - **Revenir en arrière.** « Les changements de cette information » liste chaque geste, avec qui et quand. Ouvrez une version plus ancienne puis « Revenir à cette version » : son texte revient, à vérifier.
 - **Chercher.** Sous « Toutes les informations », tapez un mot, choisissez un produit, un état ou une origine, puis « Filtrer ».
 
-L’application refuse un texte qui contient une adresse e-mail, un téléphone, un numéro de commande, un prénom après « Bonjour » ou des accolades : écrivez une réponse valable pour toutes les clientes. Une information qui parle de santé porte « Santé : l’équipe répond toujours » : le service ne s’en sert jamais pour répondre.
+L’application refuse un texte qui contient une adresse e-mail, un téléphone, un numéro de commande, un prénom après « Bonjour » ou des accolades : écrivez une réponse valable pour toutes les clientes. Une information qui parle de santé porte « Santé : l’équipe répond toujours » : le service ne s’en sert pas. Sur la fiche, « Qui répond avec cette information ? » vous laisse choisir : « Le service peut s’en servir » (même si elle parle de santé) ou « Toujours l’équipe » (le service ne s’en sert jamais). Le choix reste quand la fiche Shopify est relue, et il est noté dans « Les changements de cette information ». Une information doit aussi être vérifiée pour servir.
 
 ## 13. En cas de problème
 
