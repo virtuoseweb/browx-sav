@@ -116,7 +116,7 @@ import { MOTIFS_EQUIPE } from '../store/categories.ts';
 import { conversationDuFil, enregistrerEtRattacher } from '../store/dossiers.ts';
 import type { ContexteRattachement } from '../store/dossiers.ts';
 import { retoursDesCommandes, stockDuProduit } from '../store/logistique.ts';
-import { titresProduits } from '../store/connaissance.ts';
+import { fichesValidees, titresProduits } from '../store/connaissance.ts';
 import { produitsNommes } from '../core/produits-nommes.ts';
 import { etatStockProduit, INCONNU, produitUnique } from '../core/stock-produit.ts';
 import type { LigneStockProduit, StockProduit } from '../core/stock-produit.ts';
@@ -1876,6 +1876,7 @@ export function depotReponsesPretesReel(db: Db, boite: string, passageId: number
       return /```\n([^]*?)\n```/.exec(await contenuActif(db, code))?.[1] ?? null;
     },
     ecrire: (r) => ecrireReponsePrete(db, { ...r, passageId }),
+    base: () => fichesValidees(db), // COPILOTE-1218 : toute la base validée, lue une fois par passage
   };
 }
 export async function reponsesPretesApresVerrou(

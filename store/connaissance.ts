@@ -22,6 +22,8 @@ import type { CandidateBase, DepotBase } from '../core/connaissance-reponse.ts';
 import type { FicheGenerale } from '../core/connaissance-generales.ts';
 import { EMPREINTES_SANTE, EMPREINTES_SANTE_ACTIVES, ficheSanteValidee } from '../core/connaissance-sante.ts';
 import type { UsageClassifieur } from '../core/classifieurs.ts';
+import { FICHES_VALIDEES_MAX } from '../core/base-validee.ts';
+import type { FicheValidee } from '../core/base-validee.ts';
 import { requetePlanifierEnvoi, violationUnique } from './db.ts';
 import type { Db, LigneEnvoi } from './db.ts';
 import { connaissanceEntrees, connaissanceQuestions, connaissanceVersions, reponsesBase } from './schema-connaissance.ts';
@@ -252,6 +254,13 @@ export async function toutesGeneralesAdmissibles(db: Pick<Db, 'select'>, d: { je
   const base = admissibleCandidate(d.jeu, d.jeu === 'confirme' && d.ombre === true);
   return (await db.select().from(connaissanceEntrees).where(and(base, estGenerale()))
     .orderBy(desc(connaissanceEntrees.modifieLe), desc(connaissanceEntrees.id)).limit(GENERALES_MAX)).sort((a, b) => a.id - b.id);
+}
+
+// COPILOTE-1218 (idée 5 de l'audit IA) : toutes les fiches candidates (vérifiées par l'équipe, même règle que `candidates`), par id croissant, lues
+// d'un coup par le brouillon préparé et la retouche (core/base-validee.ts) au lieu de la recherche par mots.
+export async function fichesValidees(db: Pick<Db, 'select'>): Promise<FicheValidee[]> {
+  return db.select({ id: connaissanceEntrees.id, sujet: connaissanceEntrees.sujet, produitTitre: connaissanceEntrees.produitTitre, question: connaissanceEntrees.question, reponse: connaissanceEntrees.reponse })
+    .from(connaissanceEntrees).where(admissibleCandidate('confirme')).orderBy(connaissanceEntrees.id).limit(FICHES_VALIDEES_MAX);
 }
 
 // Titres de produits connus de la base (pour reconnaître un produit nommé dans un message et l'ancrage des phrases).
