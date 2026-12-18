@@ -97,7 +97,7 @@ const noeud = (extra: Record<string, unknown> = {}) => ({
   returns: { nodes: [] },
   lineItems: {
     nodes: [
-      { name: 'Produit A - 50', title: 'Produit A', quantity: 1, currentQuantity: 1 },
+      { name: 'Produit A - 50', title: 'Produit A', quantity: 1, currentQuantity: 1, sku: 'PA50' },
       { name: 'Produit B', title: 'Produit B', quantity: 2, currentQuantity: 2 },
     ],
     pageInfo: { hasNextPage: false },
@@ -184,6 +184,7 @@ describe('commande par nom', () => {
       statutFinancier: 'PAID',
       pays: 'FR',
       titresLignes: ['Produit A', 'Produit B'],
+      lignesSku: [{ titre: 'Produit A', sku: 'PA50', quantite: 1 }, { titre: 'Produit B', sku: null, quantite: 2 }],
       titresLivraison: ['Livraison fictive en point relais'],
       remboursementsLe: [],
       montantRembourse: null,

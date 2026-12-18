@@ -40,7 +40,7 @@ import { regleSuiteAutre } from '../core/suite.ts';
 import type { IssueLevee } from '../core/suite.ts';
 import type { Entree, FaitsReprise, Sortie } from '../core/route/types.ts';
 import { montantsPourFiche } from '../core/remboursement.ts';
-import { ficheDeDecision, gesteDeDecision, sortieDuRouteurSeul } from '../core/preparation.ts';
+import { adresseProposeeDeDecision, ficheDeDecision, gesteDeDecision, renvoiProposeDeDecision, sortieDuRouteurSeul } from '../core/preparation.ts';
 import type { LectureMontants, MontantsLus, RegleRemboursement } from '../core/remboursement.ts';
 import { creerFicheSimulee } from '../store/remboursements.ts';
 import type { TypeGeste, VoieGeste } from '../core/gestes.ts';
@@ -211,7 +211,10 @@ export interface EcrivainOmbre {
   creerFicheSimulee?(f: { decisionId: number; commande: string; regle: RegleRemboursement; montants: MontantsLus }): Promise<'creee' | 'existe' | 'sans_dossier'>;
   // Fiche de geste SIMULÉE (H12 b, lot E, store/gestes.ts creerGeste en position `ombre`) : aucun effet dehors, jamais confirmable (CHECK gestes_simule),
   // jamais lue par l'exécuteur (store/gestes.ts gestesAExecuter). Absent : aucune fiche. Aucun outil d'écriture n'est connu de l'ombre.
-  creerGesteSimule?(f: { decisionId: number; filId: string; messageGmail: string; commande: string; type: TypeGeste; voie: VoieGeste }): Promise<'creee' | 'existe' | 'sans_dossier'>;
+  // RENVOI-PROPOSE-1219 : `lignes` pour un renvoi proposé, `detail` pour d'où vient une proposition faite à côté de l'exception.
+  creerGesteSimule?(f: {
+    decisionId: number; filId: string; messageGmail: string; commande: string; type: TypeGeste; voie: VoieGeste; lignes?: { sku: string; quantite: number }[]; detail?: string;
+  }): Promise<'creee' | 'existe' | 'sans_dossier'>;
 }
 
 // Fiche de geste et fiche de remboursement d'un rang d'ombre (H12 b, H9) : conclusion pure partagée avec la préparation réelle (H13, lot X :
@@ -391,6 +394,21 @@ export function stockageOmbre(e: EcrivainOmbre, c: ContexteOmbre): Stockage {
       // H12 b, lot E : un geste que le service aurait préparé devient une fiche SIMULÉE (aucun effet dehors), comptée à part ; un échec d'écriture ne
       // change jamais la simulation (compté, sans cause).
       if (g !== null) c.geste?.(await e.creerGesteSimule!({ decisionId: cible.decisionId, filId: d.filId, messageGmail: d.messageGmail, ...g }).catch(() => 'echec' as const));
+      // RENVOI-PROPOSE-1219 : sans geste de la chaîne, le renvoi ou le changement d'adresse qu'une fiche « à confirmer » aurait proposé à côté de
+      // l'exception (core/preparation.ts), en fiche SIMULÉE ; compté à part par motif, jamais lu par l'exécuteur ni par la route.
+      if (g === null && e.creerGesteSimule !== undefined) {
+        const A = d.A?.intention ?? null;
+        const B = d.B?.intention ?? null;
+        const renvoi = renvoiProposeDeDecision(d.entree, d.sortie, A, B);
+        const adresse = renvoi === null ? adresseProposeeDeDecision(d.entree, d.sortie, A, B) : null;
+        const propose = renvoi !== null
+          ? { commande: renvoi.commande, type: 'renvoi' as const, voie: 'ordercreate' as const, lignes: renvoi.lignes, detail: `propose_${renvoi.motif}` }
+          : adresse !== null ? { ...adresse, detail: 'propose_adresse' } : null;
+        if (propose !== null) {
+          const issue = await e.creerGesteSimule({ decisionId: cible.decisionId, filId: d.filId, messageGmail: d.messageGmail, ...propose }).catch(() => 'echec' as const);
+          c.geste?.(`${propose.detail}_${issue}`);
+        }
+      }
       // Rang 1 : la ligne de la première lecture (routes_ombre) comme avant, premier calcul gagnant. MOTEUR-ROUTES-OMBRE : un choix du moteur (étape
       // moteur_*) n'y entre jamais ; la ligne garde la sortie du routeur seul (l'exception d'origine de la reprise), le choix ne vit que dans la simulation.
       if (c.rang.rang === 1 && cible.etendue !== true) {

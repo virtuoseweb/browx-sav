@@ -1103,6 +1103,8 @@ export function commandeLue(l: LecturesCommande): CommandeLue {
     // REMB-DETAIL-1218 : dernier remboursement daté et somme remboursée, recopiés seulement quand le connecteur les a lus.
     ...(s.remboursementsLe === undefined ? {} : { rembourseLe: dernierRemboursement(s.remboursementsLe) }),
     ...(s.montantRembourse === undefined ? {} : { montantRembourse: s.montantRembourse }),
+    // RENVOI-PROPOSE-1219 : lignes avec SKU, lues par la seule préparation simulée d'un renvoi (core/preparation.ts renvoiProposeDeDecision), jamais par le routeur.
+    ...(s.lignesSku === undefined ? {} : { lignesSku: s.lignesSku }),
     // SUIVI-COLIS-1202 : événements Shopify lus avec la commande (même appel, aucune lecture de plus) ; posé seulement quand il y en a. La page
     // Colis Privé, elle, n'est lue que par le passage, sous sa porte (jobs/passage.ts lireSuivisTransporteur).
     ...(s.suiviShopify == null || s.suiviShopify.length === 0 ? {} : { suiviTransporteur: faitDeSuivi('shopify', s.suiviShopify) }),

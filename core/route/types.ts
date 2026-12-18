@@ -401,6 +401,9 @@ export interface CommandeLue {
   manque?: { sku: string; quantite: number }[] | null;
   livreeLe?: string | null;
   lignes: string[] | null; // OrderLines (libellés) ; null = non lues
+  // RENVOI-PROPOSE-1219 : lignes Shopify (titre du produit, SKU, quantité commandée) ; lues par la préparation simulée d'un renvoi seule (core/preparation.ts),
+  // jamais par le routeur. Absent : non lues ; null : plus de 50 lignes ou illisibles.
+  lignesSku?: { titre: string; sku: string | null; quantite: number }[] | null;
   casEnregistre: boolean; // R11 f : autre cas déjà enregistré sur la commande
   emailIdentique: boolean;
   // Lot « faits de la demande » (concordance d'identité) : e-mail de la commande à une faute de frappe près de celui du demandeur (core/faits.ts
