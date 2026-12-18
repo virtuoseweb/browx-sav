@@ -511,6 +511,8 @@ export interface ParametresPassage {
   // S0 (lot suites, 2026-11-23) : n° cités par la cliente AVANT la suite simulée (jobs/ombre-rangs.ts `anterieurs`), rendus comme ses n° connus (R4), ce
   // qu'un passage réel lit en base (numerosDuDemandeur). Lu seulement en rejeu ; absent : aucun.
   numerosConnusRejeu?: string[];
+  // REPRISE-EQUIPE-1218 : réponse de l'équipe qui précède la suite simulée (jobs/ombre-rangs.ts `reponseEquipe`), donnée au recours. Lue seulement en rejeu.
+  reponseEquipeRejeu?: string;
   faitsLus?: (filId: string, lus: boolean) => void;
   // Moteur de conversation : posé par l'ombre (jobs/ombre-humain.ts : `ombre` vrai, jamais d'envoi) et, lot V4, par main seulement sous `moteur_actif` ET
   // `moteur_envoi` = `envoi` (moteurDuPassage : `ombre` faux, `envoi` vrai). Absent : le routeur rend les sorties d'avant la tranche (Entree.moteurActif absent), aucun appel.
@@ -1646,6 +1648,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
       sortie = await deciderRecours({
         sortie, entree, message: { objet: objetClassifieur(x.f), texte: texteClassifieur(x.f) }, valides: r.valides, ombre: r.ombre, budget: r.budget,
         choisir: sources.choisirRecours, compter, ...(r.ecrireAppel ? { ecrireAppel: r.ecrireAppel } : {}),
+        ...(p.rejeu != null && p.reponseEquipeRejeu !== undefined ? { reponseEquipe: p.reponseEquipeRejeu } : {}),
         ...(r.motifsSouples === undefined ? {} : { motifsSouples: r.motifsSouples }), ...(r.appris === undefined ? {} : { appris: r.appris }),
         ...(p.consignes?.jugements === undefined ? {} : {
           jugements: jugementsProches(cleFine(sortie.motif, A?.intention ?? null, B?.intention ?? null, contexteDeCas(sortie, entree)), p.consignes.jugements.consignes, p.consignes.jugements.exemples),

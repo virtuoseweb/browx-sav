@@ -730,6 +730,7 @@ async function executerOmbreVerrouillee(d: DepsOmbre, o: OptionsResolues, sortie
           ...(etiquettes === null || etiquettes === undefined || etiquettes.size === 0 ? {} : { etiquettes }),
           suiteAutreOmbre: true, // SUITE-AUTRE-OMBRE-1203 : levée des suites `autre` sûres, ombre seule (jobs/passage.ts ParametresPassage.suiteAutreOmbre)
           ...(rang.anterieurs === undefined ? {} : { numerosConnusRejeu: numerosAnterieurs(rang.anterieurs, cible.filId, d.boite) }),
+          ...(rang.reponseEquipe === undefined ? {} : { reponseEquipeRejeu: rang.reponseEquipe }),
           // Mêmes réglages de décision que le passage (R10B-OMBRE-REGLAGE) ; `moteur_envoi` ne change que la date d'envoi, que l'ombre ne pose jamais (moteur `ombre`, sans `envoi`).
           ...(reglages === undefined ? {} : parametresDesReglages(reglages)),
           lecturePieces: {
