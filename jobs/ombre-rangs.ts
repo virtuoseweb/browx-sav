@@ -12,6 +12,7 @@
 // réponses de suite donnent la même simulation, une seule est faite. Au-delà de RANG_MAX, les réponses sont comptées, jamais simulées.
 import type { FilGmail, MessageGmail } from '../connectors/gmail.ts';
 import { estRebond, estReponseAutomatique } from '../eval/extract.ts';
+import { stripQuoted } from '../core/anonymize.ts';
 import { RANG_MAX } from '../store/schema-simulations.ts';
 import { ACCUSES_PAR_DEFAUT, couperAvantReponse, deLEquipe, estAdresseBrowX } from './entree.ts';
 
@@ -23,6 +24,9 @@ export interface RangFil {
   ouvert?: true; // la cliente a écrit après la dernière réponse de l'équipe : aucune réponse associée (pas encore)
   fil: FilGmail; // le fil que le routeur lit pour ce rang
   anterieurs?: MessageGmail[]; // rang > 1 : messages de la cliente d'avant la réponse précédente (n° connus seulement, jamais lus comme texte)
+  // REPRISE-EQUIPE-1218 (demande de Brow.X du 2026-12-18) : rang > 1, texte de la réponse de l'équipe qui précède la suite (citations retirées, borné),
+  // lu par le recours en ombre seulement, pour qu'il reprenne la conversation en sachant ce que l'équipe a déjà dit. Absent : aucune réponse lisible.
+  reponseEquipe?: string;
 }
 export interface RangsDuFil {
   rangs: RangFil[];
@@ -36,6 +40,17 @@ export interface RangsDuFil {
 export const deNotreCote = (m: MessageGmail, boite: string): boolean => estAdresseBrowX(m.de.adresse, boite) || m.labelIds.includes('SENT');
 
 const identifiant = (id: string): string | null => (id.length <= 100 ? id : null);
+export const REPONSE_EQUIPE_MAX = 1500;
+// Dernière réponse de l'équipe avant `fin` (exclu) : texte sans l'historique cité, espaces resserrés, borné. Rien de lisible : undefined.
+export function derniereReponseEquipe(ms: readonly MessageGmail[], fin: number, boite: string, accuses: readonly string[] = ACCUSES_PAR_DEFAUT): string | undefined {
+  for (let i = fin - 1; i >= 0; i--) {
+    const m = ms[i]!;
+    if (!deLEquipe(m, boite, accuses)) continue;
+    const t = stripQuoted(m.texte).replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+    return t === '' ? undefined : t.slice(0, REPONSE_EQUIPE_MAX);
+  }
+  return undefined;
+}
 
 export function rangsDuFil(lu: FilGmail, boite: string, accuses: readonly string[] = ACCUSES_PAR_DEFAUT): RangsDuFil {
   const coupe = couperAvantReponse(lu, boite, accuses);
@@ -48,10 +63,14 @@ export function rangsDuFil(lu: FilGmail, boite: string, accuses: readonly string
   let horsRang = 0;
   let demandeDepuis = false; // la cliente a écrit depuis la réponse précédente
   let debut = coupe.messages.length + 1; // premier message après la réponse précédente
-  const suite = (fin: number) => ({
-    fil: { ...lu, messages: ms.slice(debut, fin).filter((x) => !deNotreCote(x, boite)) },
-    anterieurs: ms.slice(0, debut).filter((x) => !deNotreCote(x, boite)),
-  });
+  const suite = (fin: number) => {
+    const equipe = derniereReponseEquipe(ms, debut, boite, accuses);
+    return {
+      fil: { ...lu, messages: ms.slice(debut, fin).filter((x) => !deNotreCote(x, boite)) },
+      anterieurs: ms.slice(0, debut).filter((x) => !deNotreCote(x, boite)),
+      ...(equipe === undefined ? {} : { reponseEquipe: equipe }),
+    };
+  };
   for (let i = coupe.messages.length + 1; i < ms.length; i++) {
     const m = ms[i]!;
     if (!deNotreCote(m, boite)) {

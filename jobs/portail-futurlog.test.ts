@@ -10,6 +10,7 @@ import type { Base } from '../store/db.ts';
 import { configDe, elementPortail, fauxPortail, messagePortail, SENTINELLES } from '../connectors/faux-portail.test.ts';
 import { valeurEffective } from '../store/reglages.ts';
 import { BORNES_PORTAIL, configPortailDeEnv, releverPortail } from './portail-futurlog.ts';
+import { ticketsDuDossier } from '../store/messages-portail.ts';
 
 const BRUTE = process.env.SAV_TEST_DATABASE_URL;
 const URL_BASE = BRUTE && /^postgres(ql)?:\/\/[^/]*@(localhost|127\.0\.0\.1)(:\d+)?\//.test(BRUTE) ? BRUTE : undefined;
@@ -21,7 +22,7 @@ describe('relevé du portail MyFuturLog par le job, sur base jetable', { skip: U
   before(() => { base = ouvrir(URL_BASE!); });
   after(async () => { await base?.fermer(); });
   beforeEach(async () => {
-    await base.sql`truncate tickets_portail, alertes, journal_reglages, parametres restart identity cascade`;
+    await base.sql`truncate tickets_portail, messages_portail, alertes, journal_reglages, parametres restart identity cascade`;
   });
   const ouvrirPortail = () => base.sql`insert into parametres (cle, valeur) values ('portail_futurlog_actif', 'oui')`;
   const lignes = async () => base.sql`select * from tickets_portail order by ticket_futurlog`;
@@ -39,6 +40,30 @@ describe('relevé du portail MyFuturLog par le job, sur base jetable', { skip: U
     await base.sql`insert into parametres (cle, valeur) values ('portail_futurlog_actif', 'non')`;
     assert.deepEqual(await releverPortail(base.db, configDe(p.fetch), T, muet), {});
     assert.equal(p.appels.length, appels, 'coupé : aucun appel de plus');
+  });
+
+  it('FIL-FUTURLOG-1218 : messages publics gardés au détail (texte, auteur, ordre), relecture idempotente ; ticket rattaché sans message gardé relu en priorité ; fil du dossier', async () => {
+    const T2 = new Date('2026-11-22T10:00:00Z');
+    const H = 'a'.repeat(64);
+    await base.sql`delete from dossiers where commande = '#15466'`;
+    const [d] = await base.sql`insert into dossiers (demandeur_hache, flux, commande) values (${H}, 'flux_1', '#15466') returning id`;
+    const fil = [messagePortail(1, '2026-11-20T09:00:00Z', false, { Body: 'Bonjour, colis bloqué ?' }), messagePortail(2, '2026-11-21T08:00:00Z', true, { Body: 'Nous relançons le transporteur.' }),
+      messagePortail(3, '2026-11-21T09:00:00Z', true, { Public: false, Body: 'note interne' })];
+    const el = elementPortail(106613, { LinkedReferences: [{ Id: 1, Label: '15466', Type: 'order' }], SupportRequestMessages: { TotalRequestMessages: 3, OlderMessagesCursor: null, SupportRequestMessages: fil } });
+    const p = fauxPortail({ liste: [el], details: { 106613: el } });
+    const c1 = await releverPortail(base.db, configDe(p.fetch), T2, muet);
+    assert.equal(c1.portail_futurlog_messages_gardes, 2);
+    const gardes = await base.sql`select message_id, auteur, texte from messages_portail order by le`;
+    assert.deepEqual(gardes.map((m) => [m.message_id, m.auteur, m.texte]), [['1', 'marchand', 'Bonjour, colis bloqué ?'], ['2', 'futurlog', 'Nous relançons le transporteur.']]);
+    const vu = await ticketsDuDossier(base.db, d!.id, ['#15466']);
+    assert.deepEqual(vu.map((t) => [t.ticket, t.messages.map((m) => m.texte)]), [['106613', ['Bonjour, colis bloqué ?', 'Nous relançons le transporteur.']]]);
+    // Rattrapage : messages effacés (ticket relevé avant 0094), liste inchangée : le détail est relu quand même, et seulement lui.
+    await base.sql`delete from messages_portail`;
+    const c2 = await releverPortail(base.db, configDe(p.fetch), T2, muet);
+    assert.equal(c2.portail_futurlog_rattrapes, 1);
+    assert.equal((await base.sql`select count(*)::int as n from messages_portail`)[0]!.n, 2);
+    const c3 = await releverPortail(base.db, configDe(p.fetch), T2, muet);
+    assert.equal(c3.portail_futurlog_details, undefined, 'rien à relire ensuite');
   });
 
   it('sans identifiant ou sans mot de passe dans l’environnement : aucun appel, aucune alerte, un compte portail_sans_identifiants', async () => {

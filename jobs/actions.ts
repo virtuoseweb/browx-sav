@@ -128,6 +128,7 @@ import { validationsDossier } from '../store/schema.ts';
 import type { ExpeditionGardee, IssueReclamationCampagne, ModePassage, StatutEnvoi, StatutEnvoiManuel } from '../store/schema.ts';
 import { MOTIF_ANCRE_RECLAMATION, REGLE_RECLAMATION_CAMPAGNE, intentionsAFaire, reclamationDejaOuverte, requeteIssueIntention, reserverReclamationCampagne } from '../store/campagnes-reclamations.ts';
 import type { IntentionReclamation } from '../store/campagnes-reclamations.ts';
+import { envoyerTicketsManuels } from './tickets-manuels.ts';
 import { lireModeCron, reglagesEnvoiManuel, reglagesOuverts, requeteParametre } from '../store/db.ts';
 import type { ReglagesEnvoiManuel } from '../store/db.ts';
 import { controlerFilManuel } from './envoi-manuel.ts';
@@ -360,6 +361,8 @@ export interface OptionsEcriture {
   relances?: DepotRelances;
   // Réclamations des campagnes `message` (L9, voie B, 2026-12-15) ; absent (tests d'avant) : reclamationsCampagnes ne fait rien.
   campagnes?: DepotReclamationsCampagne;
+  // FIL-FUTURLOG-1218 : messages écrits à Futurlog par l'équipe depuis le dossier (jobs/tickets-manuels.ts) ; absent : traiterTicketsManuels ne fait rien.
+  ticketsManuels?: Db;
 }
 
 // Accès à la base des réclamations de campagne (store/campagnes-reclamations.ts) ; implémenté par depotReclamationsCampagneReel, remplacé par un faux dans les tests.
@@ -718,6 +721,8 @@ export interface Ecriture {
   traiterManuels(): Promise<void>; // envois manuels : tout passage non rejeu, quel que soit son mode (lot L6)
   // Réclamations Futurlog des campagnes `message` à case cochée (L9, voie B) : passage `manuels` seulement (jobs/passage.ts executerManuelsSeuls).
   reclamationsCampagnes?(): Promise<void>;
+  // FIL-FUTURLOG-1218 : messages de l'équipe à Futurlog (nouveau ticket ou réponse), sous la porte des envois de l'équipe ; tout passage non rejeu.
+  traiterTicketsManuels?(): Promise<void>;
   traiterGestes(): Promise<void>; // gestes de H12 b et leurs réponses : tout passage non rejeu, au début et après les décisions (lot D)
   // Lot L5 (défaut 2) : `relances: false` au début du passage : une relance de la cliente ne part qu'après les décisions du passage (fin), jamais avant
   // qu'un message arrivé entre-temps soit décidé. Absent : toutes les lignes dues.
@@ -3142,8 +3147,15 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     }
   }
 
+  async function traiterTicketsManuels(): Promise<void> {
+    if (o.ticketsManuels === undefined) return;
+    const repondre = o.outils.repondreTicket;
+    const outils = repondre === undefined ? null : { creerTicket: (d: DemandeTicket) => o.outils.creerTicket(d), repondreTicket: (t: string, m: string) => repondre(t, m) };
+    for (const [k, n] of Object.entries(await envoyerTicketsManuels(o.ticketsManuels, outils, journal))) comptes[k] = (comptes[k] ?? 0) + n;
+  }
+
   return {
-    comptes, reconcilier, reconcilierGestes, traiterManuels, traiterGestes, executerDus, relancerFuturlog, reclamationsCampagnes,
+    comptes, reconcilier, reconcilierGestes, traiterManuels, traiterGestes, executerDus, relancerFuturlog, reclamationsCampagnes, traiterTicketsManuels,
     async apresDecision(c) {
       await planifier(c);
       await preparer(c);
@@ -3681,6 +3693,7 @@ export async function ecritureSurConnecteurs(
     manuel: { depot: depotManuelReel(db, passage.passageId, passage.versionRouteur), outils: c.manuel },
     relances: depotRelancesReel(db, passage.passageId, passage.versionRouteur),
     campagnes: depotReclamationsCampagneReel(db, passage.passageId, passage.versionRouteur),
+    ticketsManuels: db,
     outils: c.ecriture,
   });
 }

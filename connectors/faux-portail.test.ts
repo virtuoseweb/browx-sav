@@ -2,8 +2,9 @@
 // relevée en session, cookie de session exigé, expiration simulée. Données fictives ; les sentinelles ne doivent jamais sortir du connecteur.
 import type { ConfigPortail } from './futurlog-portail.ts';
 
-// Chaînes sentinelles : aucune ne doit sortir du connecteur.
-export const SENTINELLES = ['SUJET-SENTINELLE', 'DESCRIPTION-SENTINELLE', 'CORPS-SENTINELLE', 'cliente.sentinelle@exemple.test', 'MotDePasseSentinelle', 'NomSentinelle'];
+// Chaînes sentinelles : aucune ne doit sortir du connecteur. Le corps d'un message public (Body, « CORPS-SENTINELLE ») en sort depuis FIL-FUTURLOG-1218,
+// dans `echanges` seulement (vérifié à part).
+export const SENTINELLES = ['SUJET-SENTINELLE', 'DESCRIPTION-SENTINELLE', 'cliente.sentinelle@exemple.test', 'MotDePasseSentinelle', 'NomSentinelle'];
 
 export function elementPortail(id: number, o: Record<string, unknown> = {}): Record<string, unknown> {
   return {
@@ -32,6 +33,7 @@ export interface FauxPortail {
 export function fauxPortail(o: {
   liste?: Record<string, unknown>[]; totalAnnonce?: number; details?: Record<number, Record<string, unknown>>; connexion?: () => Response; expireApres?: number; reponse?: (chemin: string) => Response | null;
   marchands?: Record<string, unknown>[]; // GET /api/Merchant/GetAll?isTest=false (tableau nu, forme relevée le 2026-11-23)
+  anciens?: Record<string, { SupportRequestMessages: Record<string, unknown>[]; OlderMessagesCursor: string | null }>; // GET GetOlderMessages, par curseur
 } = {}): FauxPortail {
   const appels: FauxPortail['appels'] = [];
   let lectures = 0;
@@ -65,6 +67,10 @@ export function fauxPortail(o: {
       const id = Number(url.searchParams.get('supportRequestId'));
       const d = o.details?.[id] ?? (o.liste ?? []).find((x) => x.Id === id);
       return d === undefined ? Response.json({ Data: null, Error: { Code: 'E_NOT_FOUND' } }) : Response.json({ Data: d, Error: null, ErrorParams: [] });
+    }
+    if (url.pathname === '/api/SupportRequest/GetOlderMessages') {
+      const a = o.anciens?.[url.searchParams.get('cursor') ?? ''];
+      return a === undefined ? Response.json({ Data: null, Error: { Code: 'E_NOT_FOUND' } }) : Response.json({ Data: a, Error: null, ErrorParams: [] });
     }
     return new Response('', { status: 404 });
   };

@@ -1,0 +1,157 @@
+// Échanges avec Futurlog dans le dossier (FIL-FUTURLOG-1218, Brow.X 2026-12-18 : « voir le fil reconstitué de futurlog comme gmail » et « envoyer
+// directement un ticket futurlog ») : chaque ticket du dossier avec ses messages (relevés au portail par le passage), une réponse dans le ticket, et un
+// nouveau ticket lié à une commande du dossier. Lu en base : aucun appel à Futurlog depuis la page. Texte des messages affiché en texte seul.
+import 'server-only';
+import { BoutonAction, TexteMessage } from '../../../../components/conversation-client.tsx';
+import { Marqueur } from '../../../../lib/affichage.tsx';
+import { base } from '../../../../lib/base.ts';
+import { quandCourt } from '../../../../lib/demandes.ts';
+import { STATUT_TICKET_PORTAIL } from '../../../../lib/libelles.ts';
+import { reglagesEnvoiManuel } from '../../../../../store/db.ts';
+import { ticketsDuDossier } from '../../../../../store/messages-portail.ts';
+import type { TicketDuDossier } from '../../../../../store/messages-portail.ts';
+import { ticketsManuelsDuDossier } from '../../../../../store/tickets-manuels.ts';
+import type { TicketManuelLu } from '../../../../../store/tickets-manuels.ts';
+import { annulerMessageFuturlog, ecrireAFuturlog } from './commandes-futurlog.ts';
+
+const NOTES: Record<string, { texte: string; erreur: boolean }> = {
+  planifie: { texte: 'Message enregistré : il part vers Futurlog dans quelques minutes.', erreur: false },
+  attente: { texte: 'Message enregistré : il part vers Futurlog au prochain passage du service.', erreur: false },
+  annule: { texte: 'Message retiré : rien n’est parti.', erreur: false },
+  deja_parti: { texte: 'Trop tard pour le retirer : le message est déjà parti ou en cours d’envoi.', erreur: true },
+  texte_vide: { texte: 'Écrivez un message.', erreur: true },
+  texte_trop_long: { texte: 'Message trop long (5 000 caractères au plus).', erreur: true },
+  texte_caracteres: { texte: 'Le message contient un caractère non permis.', erreur: true },
+  sujet_vide: { texte: 'Donnez un titre au ticket.', erreur: true },
+  sujet_trop_long: { texte: 'Titre trop long (200 caractères au plus).', erreur: true },
+  commande_invalide: { texte: 'Choisissez la commande du ticket.', erreur: true },
+  ticket_invalide: { texte: 'Ticket inconnu.', erreur: true },
+  deja_planifie: { texte: 'Un message vers ce ticket attend déjà de partir.', erreur: true },
+};
+
+const ETAT_MANUEL: Record<TicketManuelLu['statut'], string> = {
+  planifie: 'part au prochain passage', en_cours: 'en cours d’envoi', envoye: 'envoyé', echec: 'refusé par Futurlog : rien n’est parti',
+  ambigu: 'issue incertaine : vérifiez dans MyFuturLog avant de le renvoyer', annule: 'retiré',
+};
+
+function MessageManuel({ m, dossierId, maintenant }: { m: TicketManuelLu; dossierId: number; maintenant: Date }) {
+  return (
+    <li className="dm-message" data-auteur="nous" data-futurlog-manuel={m.statut}>
+      <div className="dm-message-tete">
+        <span className="fort">Nous</span>
+        <span className="caption secondaire">{ETAT_MANUEL[m.statut]}</span>
+        <time className="caption secondaire dm-message-heure" dateTime={(m.envoyeLe ?? m.creeLe).toISOString()}>{quandCourt(m.envoyeLe ?? m.creeLe, maintenant)}</time>
+      </div>
+      {m.sujet !== null && <p className="fort marge-nulle">{m.sujet}</p>}
+      <TexteMessage texte={m.texte} id={`texte-futurlog-manuel-${m.id}`} />
+      {m.statut === 'planifie' && (
+        <form action={annulerMessageFuturlog} className="form-ligne">
+          <input type="hidden" name="dossier" value={dossierId} />
+          <input type="hidden" name="id" value={m.id} />
+          <BoutonAction className="bouton bouton-secondaire" attributs={{ 'data-annuler-futurlog': String(m.id) }}>Annuler</BoutonAction>
+        </form>
+      )}
+    </li>
+  );
+}
+
+function Ticket({ t, manuels, dossierId, ouvert, maintenant }: { t: TicketDuDossier; manuels: TicketManuelLu[]; dossierId: number; ouvert: boolean; maintenant: Date }) {
+  const statut = STATUT_TICKET_PORTAIL[t.statut as keyof typeof STATUT_TICKET_PORTAIL] ?? STATUT_TICKET_PORTAIL.autre;
+  // Nos messages déjà relevés au portail y figurent : seuls ceux qui n'y sont pas encore (en attente, ou envoyés depuis le dernier relevé) s'ajoutent.
+  const aAjouter = manuels.filter((m) => m.statut !== 'envoye' || (m.envoyeLe !== null && m.envoyeLe > t.releveLe));
+  const fil = [
+    ...t.messages.map((m) => ({ le: m.le, cle: `p${m.id}`, portail: m, manuel: null })),
+    ...aAjouter.map((m) => ({ le: m.envoyeLe ?? m.creeLe, cle: `m${m.id}`, portail: null, manuel: m })),
+  ].sort((a, b) => a.le.getTime() - b.le.getTime());
+  const manquants = t.messagesChezFuturlog - t.messages.length;
+  return (
+    <article className="dm-futurlog-ticket" data-ticket-futurlog={t.ticket}>
+      <header className="dm-message-tete">
+        <span className="fort">Ticket n°&nbsp;{t.ticket}</span>
+        {t.commande !== null && <span className="caption secondaire">commande {t.commande}</span>}
+        <Marqueur famille={statut.famille}>{statut.libelle}</Marqueur>
+      </header>
+      {fil.length === 0 ? <p className="caption secondaire marge-nulle">Messages pas encore relevés : ils s’affichent après le prochain passage du service.</p> : (
+        <ol className="dm-messages" data-source="futurlog">
+          {fil.map((x) => x.manuel !== null ? <MessageManuel key={x.cle} m={x.manuel} dossierId={dossierId} maintenant={maintenant} /> : (
+            <li key={x.cle} className="dm-message" data-auteur={x.portail!.auteur === 'futurlog' ? 'cliente' : 'nous'}>
+              <div className="dm-message-tete">
+                <span className="fort">{x.portail!.auteur === 'futurlog' ? 'Futurlog' : 'Nous'}</span>
+                <time className="caption secondaire dm-message-heure" dateTime={x.portail!.le.toISOString()}>{quandCourt(x.portail!.le, maintenant)}</time>
+              </div>
+              <TexteMessage texte={x.portail!.texte === '' ? '(message sans texte)' : x.portail!.texte} id={`texte-futurlog-${x.portail!.id}`} />
+              {x.portail!.pieces > 0 && <span className="caption secondaire">{x.portail!.pieces === 1 ? '1 pièce jointe (dans MyFuturLog)' : `${x.portail!.pieces} pièces jointes (dans MyFuturLog)`}</span>}
+            </li>
+          ))}
+        </ol>
+      )}
+      {manquants > 0 && t.messages.length > 0 && <p className="caption secondaire marge-nulle">{manquants} message{manquants > 1 ? 's' : ''} non affiché{manquants > 1 ? 's' : ''} (notes internes ou pas encore relevés).</p>}
+      <form action={ecrireAFuturlog} className="formulaire dm-formulaire" data-futurlog-repondre={t.ticket}>
+        <input type="hidden" name="dossier" value={dossierId} />
+        <input type="hidden" name="ticket" value={t.ticket} />
+        <label className="champ-etiquete">
+          <span className="dm-etiquette">Répondre à Futurlog dans ce ticket</span>
+          <textarea name="texte" className="champ" rows={3} maxLength={5000} required />
+        </label>
+        <BoutonAction className="bouton bouton-secondaire" disabled={!ouvert} attributs={{ 'data-envoyer-futurlog': t.ticket }}>Envoyer à Futurlog</BoutonAction>
+      </form>
+    </article>
+  );
+}
+
+export async function EchangesFuturlog({ dossierId, commandes, recherche, maintenant }: {
+  dossierId: number; commandes: readonly string[]; recherche: Record<string, string | string[] | undefined>; maintenant: Date;
+}) {
+  const { db } = base();
+  const [tickets, manuels, reglages] = await Promise.all([
+    ticketsDuDossier(db, dossierId, commandes).catch(() => null),
+    ticketsManuelsDuDossier(db, dossierId).catch(() => [] as TicketManuelLu[]),
+    reglagesEnvoiManuel(db).catch(() => null),
+  ]);
+  const ouvert = reglages !== null && !reglages.arret && reglages.actif;
+  const coupure = reglages === null ? 'Réglages illisibles : rien ne peut partir.' : reglages.arret ? 'Le service est en pause : rien ne part.' : !reglages.actif ? 'Vos envois depuis l’application sont coupés dans les réglages : rien ne peut partir vers Futurlog.' : null;
+  const note = typeof recherche.futurlog === 'string' ? NOTES[recherche.futurlog] ?? null : null;
+  const valides = commandes.filter((c) => /^#\d{5}$/.test(c));
+  // Nouveaux tickets écrits depuis le dossier : affichés à part tant que le relevé ne les a pas encore rattachés.
+  const connus = new Set((tickets ?? []).map((t) => t.ticket));
+  const nouveaux = manuels.filter((m) => m.ticketCible === null && (m.ticketFuturlog === null || !connus.has(m.ticketFuturlog)) && m.statut !== 'annule');
+  return (
+    <section className="section" aria-labelledby="titre-futurlog" id="futurlog">
+      <h2 id="titre-futurlog" className="display-sm">Échanges avec Futurlog</h2>
+      {note !== null && <p className={`message-etat ${note.erreur ? 'etat-attention' : 'etat-envoi'}`} role="status" data-note-futurlog>{note.texte}</p>}
+      {tickets === null && <p className="message-etat etat-attention">Les tickets Futurlog n’ont pas pu être lus. Réessayez dans un instant.</p>}
+      {tickets !== null && tickets.length === 0 && nouveaux.length === 0 && <p className="secondaire marge-nulle">Aucun ticket Futurlog pour ce dossier.</p>}
+      {(tickets ?? []).map((t) => (
+        <Ticket key={t.ticket} t={t} dossierId={dossierId} ouvert={ouvert} maintenant={maintenant}
+          manuels={manuels.filter((m) => m.statut !== 'annule' && (m.ticketCible === t.ticket || (m.ticketCible === null && m.ticketFuturlog === t.ticket)))} />
+      ))}
+      {nouveaux.length > 0 && <ol className="dm-messages">{nouveaux.map((m) => <MessageManuel key={m.id} m={m} dossierId={dossierId} maintenant={maintenant} />)}</ol>}
+      <details className="dm-futurlog-nouveau" open={tickets !== null && tickets.length === 0}>
+        <summary className="bouton bouton-secondaire">Ouvrir un ticket Futurlog</summary>
+        {valides.length === 0 ? <p className="secondaire marge-nulle">Aucune commande dans ce dossier : un ticket Futurlog porte toujours une commande.</p> : (
+          <form action={ecrireAFuturlog} className="formulaire dm-formulaire" data-futurlog-nouveau>
+            <input type="hidden" name="dossier" value={dossierId} />
+            {valides.length === 1 ? <input type="hidden" name="commande" value={valides[0]} /> : (
+              <label className="champ-etiquete">
+                <span className="dm-etiquette">Commande</span>
+                <select name="commande" className="champ" required defaultValue={valides[0]}>
+                  {valides.map((c) => <option key={c} value={c}>{c}</option>)}
+                </select>
+              </label>
+            )}
+            <label className="champ-etiquete">
+              <span className="dm-etiquette">Titre{valides.length === 1 ? ` (commande ${valides[0]} ajoutée)` : ' (n° de commande ajouté)'}</span>
+              <input name="sujet" className="champ" maxLength={200} required />
+            </label>
+            <label className="champ-etiquete">
+              <span className="dm-etiquette">Message</span>
+              <textarea name="texte" className="champ" rows={4} maxLength={5000} required />
+            </label>
+            <BoutonAction className="bouton bouton-principal" disabled={!ouvert} attributs={{ 'data-creer-ticket-futurlog': '' }}>Envoyer à Futurlog</BoutonAction>
+          </form>
+        )}
+      </details>
+      {coupure !== null && <p className="dm-raison marge-nulle" data-futurlog-coupe>{coupure}</p>}
+    </section>
+  );
+}

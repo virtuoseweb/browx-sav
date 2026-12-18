@@ -69,6 +69,7 @@ import type { SousCategorieLue } from '../../../../lib/vocabulaire-categories.ts
 import type { DossierResume, ElementChronologie } from '../../../../../store/vue-client.ts';
 import { annuler, repondre } from './commandes-envoi-manuel.ts';
 import { traduireMessage } from './commandes-traduction.ts';
+import { EchangesFuturlog } from './echanges-futurlog.tsx';
 import { cleMessageEnFrancais, texteATraduire } from '../../../../lib/traduction.ts';
 import { TRADUCTION } from '../../../../lib/vocabulaire-traduction.ts';
 import { lireTraductions, reponsesDansLaLangue } from '../../../../../store/traductions.ts';
@@ -714,6 +715,10 @@ export function VueEquipe({ x, enquete = null, demander = null, autres = null, s
               </Suspense>
             )}
           </section>
+          {/* FIL-FUTURLOG-1218 : tickets Futurlog du dossier, leurs messages, et l'écriture à Futurlog. */}
+          <Suspense fallback={null}>
+            <EchangesFuturlog dossierId={d.id} commandes={[...new Set([...(d.commande === null ? [] : [d.commande]), ...d.commandes])]} recherche={x.recherche} maintenant={maintenant} />
+          </Suspense>
           {validation}
           {remboursement}
           {/* Cartes « Le service aurait… » : ce que le service aurait fait avant chaque réponse de l'équipe ; indépendantes de la lecture de Gmail. */}

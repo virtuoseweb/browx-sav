@@ -834,7 +834,11 @@ describe('migrations', () => {
     // 0083 : « objet » de reprises_api est un identifiant d'API borné par sa contrainte (^[A-Za-z0-9_:-]{1,100}$), pas un texte client.
     const r0083 = readFileSync(`${DOSSIER_MIGRATIONS}0083_reprises_api.sql`, 'utf8');
     assert.match(r0083, /CHECK \("reprises_api"\."objet" ~ '\^\[A-Za-z0-9_:-\]\{1,100\}\$'\)/);
-    assert.doesNotMatch(toutes.replace(r0083, ''), /"(texte|corps|body|nom|email|adresse|message_texte|prenom|objet|demandeur)"/);
+    // 0094 (FIL-FUTURLOG-1218, Brow.X 2026-12-18) : texte des messages des tickets Futurlog et des messages de l'équipe à Futurlog, gardés en clair comme les
+    // fils Gmail (décision de Simon du 2026-12-15, fils_gardes) ; affichés seulement, jamais lus par le routeur. Seules ces deux tables portent « texte ».
+    const r0094 = readFileSync(`${DOSSIER_MIGRATIONS}0094_fil_futurlog.sql`, 'utf8');
+    assert.deepEqual([...r0094.matchAll(/CREATE TABLE IF NOT EXISTS "([a-z_]+)"/g)].map((m) => m[1]), ['messages_portail', 'tickets_manuels']);
+    assert.doesNotMatch(toutes.replace(r0083, '').replace(r0094, ''), /"(texte|corps|body|nom|email|adresse|message_texte|prenom|objet|demandeur)"/);
   });
 });
 
