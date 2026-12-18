@@ -7,10 +7,10 @@ import { and, desc, eq, inArray, isNull, not, notInArray, sql } from 'drizzle-or
 import type { SQL } from 'drizzle-orm';
 import {
   AUTEUR_SERVICE, controlerInformation, motsDeTitres, cleRecherche, empreinteInformation, empreinteQuestion, exigerAuteurConnaissance, informationSensible,
-  CANDIDATES_MAX, GENERALES_CLASSEES_MAX, GENERALES_MAX, QUESTION_FILE_MAX, VERSION_REPONSE_BASE,
+  CANDIDATES_MAX, ETIQUETTES_INFORMATION, GENERALES_CLASSEES_MAX, GENERALES_MAX, QUESTION_FILE_MAX, VERSION_REPONSE_BASE,
 } from '../core/connaissance-controle.ts';
 import type {
-  CheminReponse, EtatInformation, EtatQuestion, IssueReponseBase, JeuReponse, MotifVersion, OrigineInformation, OrigineQuestion, RefusInformation, Source,
+  CheminReponse, EtatInformation, EtatQuestion, EtiquetteInformation, IssueReponseBase, JeuReponse, MotifVersion, OrigineInformation, OrigineQuestion, RefusInformation, Source,
 } from '../core/connaissance-controle.ts';
 import {
   CLE_FICHES_CONNAISSANCE, CLE_GESTE_REPONSE_BASE, CLE_CONNAISSANCE_EN_OMBRE, CLE_RECHERCHE_CONNAISSANCE, CLE_RECHERCHES_PAR_EXECUTION, ouvertDeValeur,
@@ -172,7 +172,8 @@ export async function lireQuestion(db: Pick<Db, 'select'>, id: number): Promise<
 export interface DemandeCandidates { mots: readonly string[]; produitIds: readonly number[]; jeu: JeuReponse; limite?: number; ombre?: boolean }
 
 const admissibleCandidate = (_jeu: JeuReponse, _ombre = false): SQL => and(
-  eq(connaissanceEntrees.sensible, false),
+  // Étiquette de l'équipe (ETIQ-FICHE-1218) : « service » la rend lisible même marquée santé, « équipe » l'exclut toujours ; sans choix, `sensible` décide.
+  sql`coalesce(${connaissanceEntrees.etiquette}, case when ${connaissanceEntrees.sensible} then 'equipe' else 'service' end) = 'service'`,
   // Fiche santé semée (SANTE-1201, core/connaissance-sante.ts) : jamais candidate du chemin ordinaire, même non sensible ; elle ne répond que par son texte
   // fixe, au chemin santé (candidatesSante).
   notInArray(connaissanceEntrees.empreinte, [...EMPREINTES_SANTE]),
@@ -266,7 +267,7 @@ type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 
 async function ecrireVersion(tx: Tx, e: Information, auteur: string, motif: MotifVersion): Promise<void> {
   await tx.insert(connaissanceVersions).values({
-    entreeId: e.id, version: e.version, question: e.question, reponse: e.reponse, sources: e.sources, etat: e.etat, auteur, motif,
+    entreeId: e.id, version: e.version, question: e.question, reponse: e.reponse, sources: e.sources, etat: e.etat, auteur, motif, etiquette: e.etiquette,
   });
 }
 
@@ -428,6 +429,20 @@ async function changerEtat(db: Db, d: GesteVu, depuis: readonly EtatInformation[
       ...(ficheARelire ? { empreinteFiche: EMPREINTE_FICHE_OUBLIEE } : {}),
     }).where(eq(connaissanceEntrees.id, e.id)).returning();
     await ecrireVersion(tx, n!, auteur, motif);
+    return n!;
+  });
+}
+
+// Étiquette choisie par l'équipe (ETIQ-FICHE-1218) : nouvelle version (motif `etiquette`), texte et état inchangés ; même verrou que les autres gestes.
+export async function etiquetterInformation(db: Db, d: GesteVu & { etiquette: EtiquetteInformation }): Promise<Information> {
+  const auteur = exigerAuteur(d.auteur);
+  if (auteur === AUTEUR_SERVICE) throw new RefusConnaissance('auteur_invalide');
+  if (!(ETIQUETTES_INFORMATION as readonly string[]).includes(d.etiquette)) throw new RefusConnaissance('etat_invalide');
+  return db.transaction(async (tx) => {
+    const e = await verrouiller(tx, d.id, d.empreinteVue, d.versionVue);
+    const [n] = await tx.update(connaissanceEntrees).set({ etiquette: d.etiquette, version: e.version + 1, modifiePar: auteur, modifieLe: new Date() })
+      .where(eq(connaissanceEntrees.id, e.id)).returning();
+    await ecrireVersion(tx, n!, auteur, 'etiquette');
     return n!;
   });
 }
@@ -690,6 +705,7 @@ export async function relireReponseBaseAuto(db: Pick<Db, 'select'>, id: number):
 
 export const candidateDe = (e: Information): CandidateBase => ({
   id: e.id, question: e.question, reponse: e.reponse, sujet: e.sujet, produitTitre: e.produitTitre, sources: e.sources as Source[], empreinte: e.empreinte,
+  ...(e.etiquette === 'service' ? { confieeAuService: true } : {}),
 });
 
 // Branchement réel : lectures et écritures de ce module ; `enregistrerAppel` écrit la ligne appels_ia (usage `reponse_base`) de chaque appel.

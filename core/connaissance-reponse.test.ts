@@ -184,6 +184,28 @@ describe('réponse par la base : sélection et rédaction (§5.1, §5.2)', () =>
   });
 });
 
+describe('étiquette de l’équipe (ETIQ-FICHE-1218) : garde 5 levée pour une information confiée au service', () => {
+  const ZOLA = cand(9, 'La crème apaise les rougeurs et les irritations après une épilation.', { produitTitre: 'Crème Zola' });
+  const phrase = sortie([{ contenu: 'La crème apaise les rougeurs et les irritations après une épilation.', informations: [9] }]);
+  it('sans choix de l’équipe : refusée (santé), comme avant', async () => {
+    assert.equal((await rediger(phrase, { candidates: [ZOLA] })).issue, 'sante');
+  });
+  it('confiée au service : la phrase passe ; les autres gardes restent', async () => {
+    const confiee = { ...ZOLA, confieeAuService: true };
+    assert.equal((await rediger(phrase, { candidates: [confiee] })).issue, 'ok');
+    // Une phrase qui cite aussi une information non confiée reste refusée.
+    const mixte = sortie([{ contenu: 'La crème apaise les rougeurs et les irritations après une épilation.', informations: [9, 5] }]);
+    assert.equal((await rediger(mixte, { candidates: [confiee, KIT] })).issue, 'sante');
+    // L'ancrage (garde 4) s'applique toujours : une affirmation absente de l'information est refusée.
+    const inventee = sortie([{ contenu: 'La crème Zola est hypoallergénique et sans danger.', informations: [9] }]);
+    assert.notEqual((await rediger(inventee, { candidates: [confiee] })).issue, 'ok');
+    // Un mot sensible que l'information porte déjà passe.
+    const hypo = cand(10, 'La crème Zola est hypoallergénique.', { produitTitre: 'Crème Zola', confieeAuService: true });
+    assert.equal((await rediger(sortie([{ contenu: 'La crème Zola est hypoallergénique.', informations: [10] }]), { candidates: [hypo] })).issue, 'ok');
+    assert.equal((await rediger(sortie([{ contenu: 'La crème Zola est hypoallergénique.', informations: [10] }]), { candidates: [{ ...hypo, confieeAuService: undefined }] })).issue, 'sante');
+  });
+});
+
 describe('revue adverse du lot K : délais, nombres en lettres, santé, gestes commerciaux', () => {
   const issue = async (contenu: string): Promise<string> => (await rediger(sortie([{ contenu, informations: [5] }]))).issue;
 

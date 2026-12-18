@@ -32,6 +32,18 @@ export const CONNAISSANCE = {
   par: { service: 'le service', vous: 'vous', equipe: 'l’équipe' },
   nee: 'née d’une question de cliente',
   sensible: 'Santé : l’équipe répond toujours',
+  // Étiquette choisie par l'équipe (ETIQ-FICHE-1218) : qui répond avec cette information.
+  etiquette: {
+    titre: 'Qui répond avec cette information ?',
+    service: 'Le service peut s’en servir',
+    equipe: 'Toujours l’équipe',
+    marqueurService: 'Le service s’en sert',
+    marqueurEquipe: 'Toujours l’équipe',
+    aideService: 'Le service s’en sert pour répondre, même si elle parle de santé.',
+    aideEquipe: 'Le service ne s’en sert jamais : la demande vous revient.',
+    aideAuto: 'Elle parle de santé : le service ne s’en sert pas, sauf si vous le décidez.',
+    aVerifier: 'Elle doit aussi être vérifiée pour servir.',
+  },
   ficheChangee: 'La fiche Shopify a changé depuis votre modification',
   retire: 'Produit retiré de la boutique',
   // Fiche d'une information
@@ -52,7 +64,7 @@ export const CONNAISSANCE = {
   // Validation par lots depuis la liste (Simon, 2026-12-15) : seules les informations « À vérifier » ont une case, aucune n'est cochée d'avance.
   verifierSelection: 'Vérifier les informations cochées',
   choisir: (q: string): string => `Choisir : ${q}`,
-  verifierAide: 'Le texte est juste : le service pourra s’en servir. Une fiche de la boutique encore à vérifier lui sert déjà.',
+  verifierAide: 'Le texte est juste : le service pourra s’en servir.',
   ecarter: 'Écarter',
   ecarterConfirme: 'Le service ne s’en servira plus.',
   ecarterCase: 'Je confirme : le service ne s’en servira plus',
@@ -97,6 +109,7 @@ export const MOTIF_CHANGEMENT: Record<string, string> = {
   retablissement: 'Rétablie',
   fiche_relue: 'Fiche Shopify relue',
   retour_version: 'Retour à une version',
+  etiquette: 'Qui répond, changé',
 };
 
 // Retour d'un geste (`?info=<code>`, liste fermée) : une phrase par issue.
@@ -104,6 +117,8 @@ export const RETOUR_CONNAISSANCE: Record<string, { texte: string; erreur: boolea
   creee: { texte: 'Information ajoutée.', erreur: false },
   modifiee: { texte: 'Information enregistrée.', erreur: false },
   verifiee: { texte: 'Information vérifiée.', erreur: false },
+  etiquette_service: { texte: 'Le service pourra s’en servir.', erreur: false },
+  etiquette_equipe: { texte: 'Le service ne s’en servira plus : l’équipe répond.', erreur: false },
   ecartee: { texte: 'Information écartée : le service ne s’en servira plus.', erreur: false },
   retablie: { texte: 'Information rétablie, à vérifier.', erreur: false },
   version: { texte: 'Version reprise, à vérifier.', erreur: false },

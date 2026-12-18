@@ -654,6 +654,13 @@
       "breakpoints": true
     },
     {
+      "idx": 93,
+      "version": "7",
+      "when": 1801100000000,
+      "tag": "0093_etiquette_information",
+      "breakpoints": true
+    },
+    {
       "idx": 94,
       "version": "7",
       "when": 1801150000000,

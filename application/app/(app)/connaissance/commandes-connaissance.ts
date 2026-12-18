@@ -12,7 +12,7 @@ import { produitsChoisis, saisieDeFormulaire } from '../../../lib/connaissance.t
 import type { CodeRetour } from '../../../lib/connaissance.ts';
 import { roleDe } from '../../../../store/reglages.ts';
 import {
-  RefusConnaissance, creerInformation, ecarterInformation, lireInformation, lireQuestion, modifierInformation, retablirInformation, revenirAVersion,
+  RefusConnaissance, creerInformation, ecarterInformation, etiquetterInformation, lireInformation, lireQuestion, modifierInformation, retablirInformation, revenirAVersion,
   titresProduits, verifierInformation,
 } from '../../../../store/connaissance.ts';
 import type { Source } from '../../../../core/connaissance-controle.ts';
@@ -132,6 +132,25 @@ async function changer(f: FormData, faire: typeof verifierInformation, ok: CodeR
 export async function verifierUneInformation(f: FormData): Promise<void> { await changer(f, verifierInformation, 'verifiee'); }
 export async function ecarterUneInformation(f: FormData): Promise<void> { await changer(f, ecarterInformation, 'ecartee', true); }
 export async function retablirUneInformation(f: FormData): Promise<void> { await changer(f, retablirInformation, 'retablie'); }
+
+// Qui répond avec cette information (ETIQ-FICHE-1218) : `service` ou `equipe`, rien d'autre n'est cru ; même contrôle de version que les autres gestes.
+export async function etiquetterUneInformation(f: FormData): Promise<void> {
+  const auteur = await membre();
+  const id = entier(f, 'id');
+  if (id === null) return finir('/connaissance', 'introuvable');
+  const etiquette = champ(f, 'etiquette');
+  if (etiquette !== 'service' && etiquette !== 'equipe') return finir(`/connaissance/${id}`, 'etat_invalide');
+  const vue = empreinteVue(f);
+  const vv = versionVue(f);
+  if (vue === null || vv === null) return finir(`/connaissance/${id}`, 'version_changee');
+  let code: CodeRetour = etiquette === 'service' ? 'etiquette_service' : 'etiquette_equipe';
+  try {
+    await etiquetterInformation(base().db, { id, empreinteVue: vue, versionVue: vv, auteur, etiquette });
+  } catch (e) {
+    code = codeDe(e);
+  }
+  return finir(`/connaissance/${id}`, code);
+}
 
 export async function revenirAUneVersion(f: FormData): Promise<void> {
   const auteur = await membre();

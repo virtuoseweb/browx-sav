@@ -10,9 +10,9 @@ import { sql } from 'drizzle-orm';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import { bigint, boolean, check, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core';
 import {
-  CHEMINS_REPONSE, ETATS_INFORMATION, ETATS_QUESTION, ISSUES_REPONSE_BASE, JEUX_REPONSE, MOTIFS_VERSION, ORIGINES_INFORMATION, ORIGINES_QUESTION,
+  CHEMINS_REPONSE, ETATS_INFORMATION, ETIQUETTES_INFORMATION, ETATS_QUESTION, ISSUES_REPONSE_BASE, JEUX_REPONSE, MOTIFS_VERSION, ORIGINES_INFORMATION, ORIGINES_QUESTION,
 } from '../core/connaissance-controle.ts';
-import type { EtatInformation, EtatQuestion, IssueReponseBase, MotifVersion, OrigineInformation, Source } from '../core/connaissance-controle.ts';
+import type { EtatInformation, EtatQuestion, EtiquetteInformation, IssueReponseBase, MotifVersion, OrigineInformation, Source } from '../core/connaissance-controle.ts';
 import { dossiers } from './schema.ts';
 
 const instant = (nom: string) => timestamp(nom, { withTimezone: true, mode: 'date' });
@@ -55,6 +55,7 @@ export const connaissanceEntrees = pgTable('connaissance_entrees', {
   origine: text('origine').$type<OrigineInformation>().notNull(),
   etat: text('etat').$type<EtatInformation>().notNull().default('proposee'),
   sensible: boolean('sensible').notNull().default(false),
+  etiquette: text('etiquette').$type<EtiquetteInformation>(), // choix de l'équipe (ETIQ-FICHE-1218) ; null = lecture automatique (`sensible`)
   cleRecherche: text('cle_recherche').notNull(),
   empreinte: text('empreinte').notNull(),
   empreinteFiche: text('empreinte_fiche'),
@@ -85,6 +86,7 @@ export const connaissanceEntrees = pgTable('connaissance_entrees', {
   check('connaissance_entrees_version', sql`${t.version} >= 1`),
   check('connaissance_entrees_auteurs', sql`char_length(${t.creePar}) between 1 and 200 and char_length(${t.modifiePar}) between 1 and 200 and coalesce(char_length(${t.verifieePar}), 1) between 1 and 200`),
   // Vérifiée : l'auteur et l'heure vont ensemble (patron modeles_versions_validation) ; une information vérifiée porte les deux.
+  check('connaissance_entrees_etiquette', sql`${t.etiquette} is null or ${t.etiquette} in (${liste(ETIQUETTES_INFORMATION)})`),
   check('connaissance_entrees_verification', sql`(${t.verifieePar} is null) = (${t.verifieeLe} is null) and (${t.etat} <> 'verifiee' or ${t.verifieePar} is not null)`),
 ]);
 
@@ -99,9 +101,11 @@ export const connaissanceVersions = pgTable('connaissance_versions', {
   auteur: text('auteur').notNull(),
   le: instant('le').notNull().defaultNow(),
   motif: text('motif').$type<MotifVersion>().notNull(),
+  etiquette: text('etiquette').$type<EtiquetteInformation>(),
 }, (t) => [
   uniqueIndex('connaissance_versions_entree_version').on(t.entreeId, t.version),
   check('connaissance_versions_motif', sql`${t.motif} in (${liste(MOTIFS_VERSION)})`),
+  check('connaissance_versions_etiquette', sql`${t.etiquette} is null or ${t.etiquette} in (${liste(ETIQUETTES_INFORMATION)})`),
   check('connaissance_versions_etat', sql`${t.etat} in (${liste(ETATS_INFORMATION)})`),
   check('connaissance_versions_auteur', sql`char_length(${t.auteur}) between 1 and 200`),
   check('connaissance_versions_contenu', sql`char_length(${t.question}) between 1 and 300 and char_length(${t.reponse}) between 1 and 2000 and ${t.question} !~ '(@|[0-9]{5})' and ${t.reponse} !~ '(@|[0-9]{5})'`),

@@ -44,7 +44,7 @@ describe('migration 0050 : fichier et journal', () => {
     assert.deepEqual(listeDe('envois_manuels_origine'), [...ORIGINES_ENVOI_MANUEL]);
     assert.deepEqual(listeDe('connaissance_entrees_etat'), [...ETATS_INFORMATION]);
     assert.deepEqual(listeDe('connaissance_entrees_origine'), [...ORIGINES_INFORMATION]);
-    assert.deepEqual(listeDe('connaissance_versions_motif'), [...MOTIFS_VERSION]);
+    assert.deepEqual(listeDe('connaissance_versions_motif'), MOTIFS_VERSION.filter((m) => m !== 'etiquette')); // 0093 ajoute `etiquette`
     assert.deepEqual(listeDe('connaissance_questions_etat'), [...ETATS_QUESTION]);
     assert.deepEqual(listeDe('connaissance_questions_origine'), [...ORIGINES_QUESTION]);
     assert.deepEqual(listeDe('reponses_base_chemin'), [...CHEMINS_REPONSE]);

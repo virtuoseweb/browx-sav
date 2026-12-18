@@ -12,11 +12,11 @@ import { roleCourant } from '../../../../lib/role.ts';
 import { codeRetour, parQui } from '../../../../lib/connaissance.ts';
 import { CONNAISSANCE } from '../../../../lib/vocabulaire-connaissance.ts';
 import {
-  FormulaireInformation, HistoriqueInformation, MarqueursInformation, RetourConnaissance, SourcesInformation, origineEnMots,
+  ChoixEtiquette, FormulaireInformation, HistoriqueInformation, MarqueursInformation, RetourConnaissance, SourcesInformation, origineEnMots,
 } from '../../../../components/connaissance-vues.tsx';
 import { historiqueInformation, lireInformation, titresProduits } from '../../../../../store/connaissance.ts';
 import type { Source } from '../../../../../core/connaissance-controle.ts';
-import { ecarterUneInformation, enregistrerInformation, retablirUneInformation, revenirAUneVersion, verifierUneInformation } from '../commandes-connaissance.ts';
+import { ecarterUneInformation, enregistrerInformation, etiquetterUneInformation, retablirUneInformation, revenirAUneVersion, verifierUneInformation } from '../commandes-connaissance.ts';
 import '../connaissance.css';
 
 export const dynamic = 'force-dynamic';
@@ -78,6 +78,7 @@ export default async function PageInformation({ params, searchParams }: {
               </details>
             )}
           </section>
+          {e.etat !== 'ecartee' && <section className="carte kc-gestes" aria-label={CONNAISSANCE.etiquette.titre}><ChoixEtiquette e={e} action={etiquetterUneInformation} /></section>}
           <Section titre={CONNAISSANCE.sourcesTitre} id="kc-sources">
             <SourcesInformation sources={e.sources as Source[]} />
           </Section>

@@ -17,6 +17,8 @@
 .kc-cote { display: grid; gap: var(--e-4); }
 .kc-gestes { gap: var(--e-3); }
 .kc-geste { display: grid; gap: var(--e-1); justify-items: start; }
+.kc-etiquette { display: grid; gap: var(--e-2); }
+.kc-etiquette-choix { display: flex; flex-wrap: wrap; gap: var(--e-2); }
 .kc-ecarter > summary { list-style: none; display: inline-flex; align-items: center; cursor: pointer; }
 .kc-ecarter > summary::-webkit-details-marker { display: none; }
 .kc-ecarter[open] > summary { margin-bottom: var(--e-3); }
@@ -44,7 +46,7 @@
   .kc-question-attente { grid-template-columns: minmax(0, 1fr); }
   .kc-question-attente > .bouton { grid-column: 1; grid-row: auto; justify-self: stretch; min-height: var(--cible-tactile); }
   .kc-formulaire .champ { min-height: var(--cible-tactile); }
-  .kc-formulaire .bouton, .kc-geste .bouton, .kc-ecarter > summary { min-height: var(--cible-tactile); }
+  .kc-formulaire .bouton, .kc-geste .bouton, .kc-etiquette .bouton, .kc-ecarter > summary { min-height: var(--cible-tactile); }
   .kc-mesures { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   /* Parcours réel du lot K/V (défaut 6) : liens de question et de source à 44 px de haut au doigt (docs/design.md), jamais 18 px. */
   .kc-recent > a, .kc-tableau .kc-question a { display: flex; align-items: center; min-height: var(--cible-tactile); }

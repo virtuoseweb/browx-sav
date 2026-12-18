@@ -9,6 +9,7 @@ import { BoutonAction, MessageFocalise } from './conversation-client.tsx';
 import { ChampSources } from './champ-sources.tsx';
 import { ChoixProduits } from './choix-produits.tsx';
 import type { Information, QuestionEnAttente, VersionInformation } from '../../store/connaissance.ts';
+import { etiquetteEffective } from '../../core/connaissance-controle.ts';
 import type { Source } from '../../core/connaissance-controle.ts';
 
 export function RetourConnaissance({ code }: { code: string | null }) {
@@ -24,10 +25,35 @@ export function MarqueursInformation({ e }: { e: Information }) {
   return (
     <span className="intentions">
       <MarqueurEtat e={e} />
-      {e.sensible && <Marqueur famille="etat-echec">{CONNAISSANCE.sensible}</Marqueur>}
+      {e.etiquette === 'service' ? <Marqueur famille="etat-envoi">{CONNAISSANCE.etiquette.marqueurService}</Marqueur>
+        : e.etiquette === 'equipe' ? <Marqueur famille="etat-echec">{CONNAISSANCE.etiquette.marqueurEquipe}</Marqueur>
+          : e.sensible && <Marqueur famille="etat-echec">{CONNAISSANCE.sensible}</Marqueur>}
       {e.ficheChangeeLe !== null && <Marqueur famille="etat-attention">{CONNAISSANCE.ficheChangee}</Marqueur>}
       {e.produitRetireLe !== null && <Marqueur famille="etat-clos">{CONNAISSANCE.retire}</Marqueur>}
     </span>
+  );
+}
+
+// Qui répond avec cette information (ETIQ-FICHE-1218) : deux choix, le choix en vigueur en bouton principal (aria-pressed). Sans choix de l'équipe,
+// la lecture automatique (santé détectée : l'équipe) est montrée comme choix en vigueur, avec sa phrase.
+export function ChoixEtiquette({ e, action }: { e: Information; action: (f: FormData) => Promise<void> }) {
+  const effective = etiquetteEffective(e);
+  const aide = e.etiquette === null && e.sensible ? CONNAISSANCE.etiquette.aideAuto
+    : effective === 'service' ? CONNAISSANCE.etiquette.aideService : CONNAISSANCE.etiquette.aideEquipe;
+  return (
+    <form action={action} className="kc-etiquette" aria-labelledby="kc-etiquette-titre" data-etiquette={effective}>
+      <input type="hidden" name="id" value={e.id} />
+      <input type="hidden" name="empreinte" value={e.empreinte} />
+      <input type="hidden" name="version_vue" value={e.version} />
+      <p id="kc-etiquette-titre" className="fort marge-nulle">{CONNAISSANCE.etiquette.titre}</p>
+      <span className="kc-etiquette-choix">
+        {(['service', 'equipe'] as const).map((v) => (
+          <button key={v} type="submit" name="etiquette" value={v} aria-pressed={effective === v}
+            className={`bouton ${effective === v ? 'bouton-principal' : 'bouton-secondaire'}`}>{CONNAISSANCE.etiquette[v]}</button>
+        ))}
+      </span>
+      <span className="caption secondaire">{aide}{effective === 'service' && e.etat !== 'verifiee' ? ` ${CONNAISSANCE.etiquette.aVerifier}` : ''}</span>
+    </form>
   );
 }
 
@@ -200,7 +226,7 @@ export function HistoriqueInformation({ versions, actuelle, quand, qui, revenir,
       {versions.map((v) => (
         <li key={v.version} className="carte kc-version" data-version={v.version} data-active={v.version === actuelle ? 'oui' : 'non'}>
           <span className="kc-ligne-meta">
-            <span className="fort">{MOTIF_CHANGEMENT[v.motif] ?? v.motif}</span>
+            <span className="fort">{v.motif === 'etiquette' && v.etiquette !== null ? (v.etiquette === 'service' ? CONNAISSANCE.etiquette.marqueurService : CONNAISSANCE.etiquette.marqueurEquipe) : MOTIF_CHANGEMENT[v.motif] ?? v.motif}</span>
             <span className="secondaire">{quand(v.le)}, {qui(v.auteur)}</span>
             {v.version === actuelle && <Marqueur famille="etat-envoi">{CONNAISSANCE.enVigueur}</Marqueur>}
           </span>
