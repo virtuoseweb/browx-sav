@@ -62,7 +62,15 @@ describe('seul déclencheur de passage du dépôt', () => {
     const cron = readFileSync(new URL(CRON, racine), 'utf8');
     assert.deepEqual([...cron.matchAll(/lancerPassage\(([^)]*)\)/g)].map((m) => m[1]), ["jeton, 'planifie'"]);
     assert.ok(cron.indexOf('autoriseCron(') > 0 && cron.indexOf('autoriseCron(') < cron.indexOf('lancerPassage(jeton'));
-    const appelants = tous.filter((f) => f !== ACTUALISER && f !== CRON);
+    // Messages de l'équipe à Futurlog (FIL-FUTURLOG-1218) : `manuels` seulement, une fois, intention journalisée avant l'appel, issue notée ensuite.
+    const FUTURLOG = 'application/app/(app)/dossiers/[id]/commandes-futurlog.ts';
+    assert.ok(tous.includes(FUTURLOG));
+    const fl = readFileSync(new URL(FUTURLOG, racine), 'utf8');
+    assert.deepEqual([...fl.matchAll(/lancerPassage\(([^)]*)\)/g)].map((m) => m[1]), ["jeton, 'manuels'"]);
+    const of = ['demanderTicketManuel(', 'jetonDeclencheur(process.env)', 'journaliserLancementManuel(db', "lancerPassage(jeton, 'manuels')", 'noterIssueLancement(db'].map((x) => fl.indexOf(x));
+    assert.ok(of.every((i) => i > 0), String(of));
+    assert.deepEqual([...of].sort((a, b) => a - b), of);
+    const appelants = tous.filter((f) => f !== ACTUALISER && f !== CRON && f !== FUTURLOG);
     assert.deepEqual(appelants, [
       'application/app/(app)/campagnes/commandes-campagne.ts',
       'application/app/(app)/dossiers/[id]/commandes-envoi-manuel.ts', 'application/app/(app)/dossiers/[id]/commandes-relance.ts',
