@@ -12,6 +12,7 @@
 
 - [x] Vitesse : fra1, lectures parallèles, noms gardés, collecte après chaque passage (20 minutes supprimées), 669/676 fils en base
 - [x] Apprentissage fin des avis : contexte du cas en codes (0088, en production), corrections appliquées aux seuls cas de même contexte, cas proches donnés au recours
+- [x] `ETIQ-FICHE-1218` : sur chaque information de la Base de connaissance, l'équipe choisit « Le service peut s'en servir » ou « Toujours l'équipe » (migration 0093, `core/connaissance-controle.ts` etiquetteEffective, garde 5 ancrée). Suite : `ETIQ-MESSAGE-SANTE` (laisser l'équipe ouvrir le chemin de la base à un message de cliente qui parle de santé, décision de Simon).
 - [x] `ETIQUETTES-1215` : l'équipe choisit par sujet (Le service répond, À valider, L'équipe garde ; santé jamais « service ») dans Réglages ; appliqué EN OMBRE seulement (jobs/ombre-humain.ts), jamais par main. Suites : ETIQ-PREUVE-PASSAGE (test de bout en bout), ETIQ-PREPARATION (préparer la réponse d'un « À valider » au passage), ETIQ-REEL (en réel après mesure, décision de Simon)
 - [x] `PARCOURS-1215` : écran « Parcours », chaque sujet en blocs (Quand, vérifie, répond, fait), généré depuis le code, lecture seule. Suite : blocs détaillés des réponses du routeur (T1 à T13) depuis core/route/graphe.ts
 - [x] `REGLAGES-ECRANS-1215` : bouton « Réglages » sur Aujourd'hui, Demandes, À confirmer, Base de connaissance, Réponses types, Campagnes ; « Apprendre de l'historique » (administration, mode `ombre_historique` de passage.yml, 50 conversations, 30 jours)
