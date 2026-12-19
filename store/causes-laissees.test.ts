@@ -98,6 +98,25 @@ describe('causes des demandes laissées sur base jetable', { skip: URL_BASE ? fa
     assert.deepEqual(c, { intention_autre_sav_sans_flux: { decisions: 3, rattrapees: 1 }, fil_humain_ombre_repond_appris: { decisions: 1, rattrapees: 0 } });
   });
 
+  it('comme l\'équipe : simulation du même message qui répond ET dernier jugement comparable ; jamais sur un écart grave, une simulation laissée ou sans jugement', async () => {
+    const juger = async (decisionId: number, gravite: string, cause: string, version: string) => {
+      const [sim] = await base.sql`select id from simulations where decision_id = ${decisionId} order by calcule_le desc, id desc limit 1`;
+      await base.sql`insert into concordances (simulation_id, version_juge, verdict_juge, ecart, code_equipe, gestes_equipe, substantielle, theme, issue_equipe, issue_service, gravite, cause_gravite)
+        values (${sim!.id}, ${version}, 'meme_intention', 'concordant', 'aucun', '{}'::text[], true, 'sans_objet', 'information', 'information', ${gravite}, ${cause})`;
+    };
+    const mk = async (route: string) => {
+      const d = await fil();
+      const x = await decision(d, 'm1', 'intention_autre_sav_sans_flux', 1);
+      await simulation(x, d, { rang: 1, message: 'm1', route, motif: 'reprise', code: route === 'exception' ? undefined : 'A12', h: 2 });
+      return x;
+    };
+    await juger(await mk('modele_brow_x'), 'issue_compatible', 'meme_processus', 'j1'); // compté
+    await juger(await mk('modele_brow_x'), 'divergence_grave', 'ecriture_manquante', 'j1'); // écart net
+    await mk('modele_brow_x'); // pas encore jugé
+    await juger(await mk('exception'), 'laisse', 'laisser_justifie', 'j1'); // laissée aussi
+    const c = Object.fromEntries((await causes()).map((k) => [k.motif, { decisions: k.decisions, rattrapees: k.rattrapees, commeEquipe: k.commeEquipe }]));
+    assert.deepEqual(c, { intention_autre_sav_sans_flux: { decisions: 4, rattrapees: 3, commeEquipe: 1 } });
+  });
   it('pièce non demandée : la raison du texte seul vient de la simulation du même message', async () => {
     const d = await fil();
     const x = await decision(d, 'm1', 'piece_jointe_inattendue', 1);

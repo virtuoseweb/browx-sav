@@ -1,5 +1,5 @@
 // Juge de concordance (core/juge-concordance.ts ; docs/architecture.md « Route d'ombre fil_humain »).
-// `node --env-file=.env scripts/juge-concordance.ts --sortie <chemin> [--max N] [--ecrire]` : pour chaque ligne de la route d'ombre, lit la vraie réponse de
+// `node --env-file=.env scripts/juge-concordance.ts --sortie <chemin> [--max N] [--ecrire] [--etiquette <nom>]` : pour chaque ligne de la route d'ombre, lit la vraie réponse de
 // l'équipe dans Gmail, demande à Claude (juge aveugle) quel processus l'équipe a exécuté, puis compare EN CODE avec la route simulée.
 // Lignes jugées : chaque simulation (une par réponse de l'équipe, rang 1, 2, 3...) et chaque décision réelle « laissée à l'équipe » suivie d'une réponse
 // (store/simulations.ts, requeteLignesJuge). Pour un rang k > 1, la demande lue par le juge est celle que le routeur a vue (sans les réponses précédentes
@@ -381,7 +381,12 @@ export async function lancerJuge(
   const max = lireMax(argv);
   const ecrire = argv.includes('--ecrire');
   const variables = lireVariables(env);
-  const { deps, fermer } = await fabrique(variables);
+  const { deps: depsBase, fermer } = await fabrique(variables);
+  // `--etiquette <nom>` : ne juge que les lignes d'une mesure étiquetée (version d'ombre « …~nom », jobs/ombre-humain.ts --etiquette), pour un rejeu sur branche jetable.
+  const iEt = argv.indexOf('--etiquette');
+  const etiquette = iEt >= 0 ? argv[iEt + 1] : undefined;
+  if (iEt >= 0 && !etiquette) throw new Error('--etiquette <nom> : nom manquant');
+  const deps: DepsJuge = etiquette === undefined ? depsBase : { ...depsBase, lignes: async () => (await depsBase.lignes()).filter((l) => l.versionOmbre.endsWith(`~${etiquette}`)) };
   try {
     const bilan = await evaluer(deps, { max, ecrire });
     // Ne lève jamais : un journal de coûts en échec ne change ni le rapport ni le code de sortie.

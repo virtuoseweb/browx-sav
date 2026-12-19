@@ -137,12 +137,12 @@ describe('réglages de l\'application : clés et valeurs', () => {
     }
   });
 
-  it('lot IA-7, agent : coupé par défaut, Sonnet 5.5 par défaut, 30 questions par personne, 1 000 000 jetons ; formes exactes seulement', () => {
+  it('lot IA-7, agent : coupé par défaut, Haiku 5.5 par défaut (TOUT-HAIKU-1219), 30 questions par personne, 1 000 000 jetons ; formes exactes seulement', () => {
     assert.equal(valeurEffective('agent_actif', null), 'non');
-    assert.equal(valeurEffective('agent_modele', null), 'claude-sonnet-5-5');
+    assert.equal(valeurEffective('agent_modele', null), 'claude-haiku-5-5');
     assert.equal(valeurEffective('agent_questions_jour', null), '30');
     assert.equal(valeurEffective('agent_jetons_jour', null), '1000000');
-    for (const [cle, v] of [['agent_actif', 'oui'], ['agent_actif', 'non'], ['agent_modele', 'claude-haiku-5-5'], ['agent_questions_jour', '1'], ['agent_jetons_jour', '20000000']] as const) {
+    for (const [cle, v] of [['agent_actif', 'oui'], ['agent_actif', 'non'], ['agent_modele', 'claude-haiku-5-5'], ['agent_modele', 'claude-sonnet-5-5'], ['agent_questions_jour', '1'], ['agent_jetons_jour', '20000000']] as const) {
       assert.equal(validerReglage(cle, v), v);
     }
     for (const [cle, v] of [['agent_actif', 'Oui'], ['agent_modele', 'claude-opus-5-5'], ['agent_modele', 'claude-haiku-4-5'], ['agent_questions_jour', '030'],

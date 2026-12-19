@@ -9,6 +9,7 @@ import {
 } from './connaissance-reponse.ts';
 import { VERSION_REPONSE_BASE } from './connaissance-controle.ts';
 import type { CandidateBase, DepotBase, EntreeAdmissibilite, LigneBase } from './connaissance-reponse.ts';
+import { MODELE_B } from './classifieurs.ts';
 import type { ClientEnquete } from './enquete.ts';
 
 const QUESTION = 'Bonjour, combien de poses permet le kit Lash Lift Pro ? Merci beaucoup';
@@ -123,14 +124,15 @@ describe('réponse par la base : sélection et rédaction (§5.1, §5.2)', () =>
     assert.deepEqual(produitsNommes('Bonjour', titres), []);
   });
 
-  it('ok : gabarit « Bonjour {prenom}, » puis les phrases, informations citées, empreinte des entrées ; Sonnet 5.5 à sortie structurée', async () => {
+  it('ok : gabarit « Bonjour {prenom}, » puis les phrases, informations citées, empreinte des entrées ; Haiku 5.5 à sortie structurée (TOUT-HAIKU-1219)', async () => {
     const c = client(sortie([{ contenu: 'Le kit Lash Lift Pro permet environ 20 poses.', informations: [5] }]));
     const r = await redigerDepuisBase(c, { objet: 'Question', texte: QUESTION, candidates: [KIT], titresCatalogue: ['Kit Lash Lift Pro'], noms: ['Camille'] });
     assert.equal(r.issue, 'ok');
     assert.equal(r.gabarit, 'Bonjour {prenom},\n\nLe kit Lash Lift Pro permet environ 20 poses.');
     assert.deepEqual(r.citees, [5]);
     assert.match(r.empreinteEntrees!, /^[0-9a-f]{64}$/);
-    assert.equal(c.params[0].model, 'claude-sonnet-5-5');
+    assert.equal(c.params[0].model, MODELE_B);
+    assert.equal(MODELE_B, 'claude-haiku-5-5');
     assert.equal(c.params[0].output_config.format.type, 'json_schema');
   });
 

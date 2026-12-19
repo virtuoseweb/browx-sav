@@ -93,7 +93,7 @@ Conséquences :
 | --- | --- | --- |
 | Exécution | TypeScript lancé par une tâche planifiée deux fois par jour (GitHub Actions proposé) | une seule application, aucun serveur à maintenir ; exécution hors UE à déclarer comme sous-traitant |
 | Base | Postgres, Neon Free en région Francfort (proposé) | un projet Neon par client : isolation simple, export `pg_dump` pour la passation ; ORM Drizzle (dialecte Postgres) |
-| LLM | API Messages, sorties structurées ; modèle tranché par évaluation entre Haiku 5.5 et Sonnet 5.5 | ordre de grandeur : ≈ 3 000 tokens en entrée, 300 en sortie par e-mail, ≈ 600 e-mails/mois : environ 0,3 $/mois avec Haiku 5.5 et 5 $/mois avec Sonnet 5.5 aux prix de la page API du 2026-10-06 (hypothèses de tokens à mesurer) |
+| LLM | API Messages, sorties structurées ; Haiku 5.5 pour tous les appels (`TOUT-HAIKU-1219`, Brow.X, 2026-12-19) | ordre de grandeur : ≈ 3 000 tokens en entrée, 300 en sortie par e-mail, ≈ 600 e-mails/mois : environ 0,3 $/mois avec Haiku 5.5 et 5 $/mois avec Sonnet 5.5 aux prix de la page API du 2026-10-06 (hypothèses de tokens à mesurer) |
 | E-mail | API Gmail, boîte dédiée, étiquettes `SAV/…` comme machine à états | le formulaire natif envoie un e-mail à champs nommés : parseur déterministe, LLM en repli pour les e-mails libres |
 | Données commande | API Shopify Admin, app personnalisée en lecture | aucun remboursement par le service, jamais (Brow.X, 2026-11-10) ; autre écriture seulement si une politique l'exige |
 | Logistique | API Futurlog (expéditions, tickets) | voir `flux-ou-est-mon-colis.md` §6 |

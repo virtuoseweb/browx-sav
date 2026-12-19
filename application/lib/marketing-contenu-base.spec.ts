@@ -134,7 +134,7 @@ describe('atelier de contenu sur Postgres réel jetable', { skip: URL_BASE === u
     const r = await produire({ db: b.db, client: () => agent, shopify }, { role: 'admin', auteur: SIMON, id, geste: 'ecrire' });
     assert.ok(r.ok, JSON.stringify(r));
     assert.equal(agent.appels.length, 1);
-    assert.equal(agent.appels[0].model, 'claude-sonnet-5-5');
+    assert.equal(agent.appels[0].model, 'claude-haiku-5-5'); // TOUT-HAIKU-1219 : l'agent par défaut
     assert.equal(agent.appels[0].output_config.format.type, 'json_schema');
     const prompt: string = agent.appels[0].messages[0].content;
     assert.match(prompt, /<fiche produit_id="101">[\s\S]*teinture-fictive/);

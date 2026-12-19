@@ -67,7 +67,7 @@ set -u
 # FIL-FUTURLOG-1218 (2026-12-18) : fichier neuf jobs/tickets-manuels.test.ts 4 (porte, échec, ambigu jamais rejoué, annulation) ; jobs/portail-futurlog.test.ts 9 (fil gardé et rattrapé) ; MIN_TOTAL 2454 + 5 = 2459.
 # POURQUOI-LAISSEES-1219 (2026-12-19) : fichier neuf store/causes-laissees.test.ts 6 (sans plancher, la CI échouait) ; jobs/ombre-humain.test.ts 151 ; store/reponses-pretes.test.ts 6 ; MIN_TOTAL 2485 (CI du 2026-12-19 : 2485 passés).
 # RELANCE-NOUVEAU-FIL-1219 (2026-12-19) : fichier neuf store/equipe-ailleurs.test.ts 3 (équipe dernière autrice d'un autre fil du demandeur) ; MIN_TOTAL 2485 + 3 = 2488.
-MIN_TOTAL=2488
+MIN_TOTAL=2489
 # Plancher de tests passés PAR FICHIER, un pour chaque fichier trouvé (mesure du 2026-11-16, Postgres.app 18) ; un fichier sans plancher fait échouer le script.
 # Ajouter un fichier sur base = ajouter sa ligne ici (le message d'échec donne le nombre mesuré) et remonter MIN_TOTAL.
 plancher_de() {
@@ -215,7 +215,7 @@ plancher_de() {
     store/ombre-humain.test.ts) echo 31 ;;
     store/propositions.test.ts) echo 12 ;;
     store/reponses-pretes.test.ts) echo 6 ;;
-    store/causes-laissees.test.ts) echo 6 ;;
+    store/causes-laissees.test.ts) echo 7 ;;
     store/equipe-ailleurs.test.ts) echo 3 ;;
     store/rebonds.test.ts) echo 5 ;;
     store/tickets-portail.test.ts) echo 6 ;;

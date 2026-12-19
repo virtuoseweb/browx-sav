@@ -23,12 +23,14 @@ export default async function PagePourquoi({ searchParams }: { searchParams: Pro
   );
   if (causes === null) return <><EnTete titre={POURQUOI.titre} phrase={POURQUOI.intro} />{periodes}<EtatVide>{POURQUOI.indisponible}</EtatVide></>;
   const total = causes.reduce((s, c) => s + c.decisions, 0);
+  const commeEquipe = causes.reduce((s, c) => s + c.commeEquipe, 0);
   return (
     <>
       <EnTete titre={POURQUOI.titre} phrase={POURQUOI.intro} />
       {periodes}
       {causes.length === 0 ? <EtatVide>{POURQUOI.vide}</EtatVide> : (
         <Section titre={POURQUOI.total(total, jours)} id="pq-causes">
+          <p className="marge-nulle" data-comme-equipe={commeEquipe}><span className="fort">{POURQUOI.commeEquipeTotal(commeEquipe, total)}</span></p>
           <ol className="pq-causes marge-nulle" data-causes={causes.length}>
             {causes.map((c) => {
               const e = explicationDe(c.motif);
@@ -37,6 +39,7 @@ export default async function PagePourquoi({ searchParams }: { searchParams: Pro
                 <li key={c.motif} className="pq-cause" data-motif={c.motif}>
                   <p className="marge-nulle"><span className="fort">{POURQUOI.compte(c.decisions, c.dossiers)}</span> {e?.arret ?? POURQUOI.nonDecrite}</p>
                   {c.reprises > 0 && !c.motif.startsWith('fil_humain') && <p className="caption secondaire marge-nulle" data-reprises={c.reprises}>{POURQUOI.reprises(c.reprises, c.decisions)}</p>}
+                  {c.commeEquipe > 0 && <p className="caption marge-nulle" data-comme-equipe={c.commeEquipe}>{POURQUOI.commeEquipe(c.commeEquipe, c.decisions)}</p>}
                   {c.rattrapees > 0 && <p className="caption secondaire marge-nulle" data-rattrapees={c.rattrapees}>{POURQUOI.rattrapees(c.rattrapees, c.decisions)}</p>}
                   {c.motif !== 'piece_jointe_inattendue' && c.derriere.length > 0 && <p className="caption secondaire marge-nulle" data-avec-piece={c.derriere[0]!.n}>{POURQUOI.avecPiece(c.derriere[0]!.n, c.decisions)}</p>}
                   {c.motif === 'piece_jointe_inattendue' && c.derriere.length > 0 && <p className="marge-nulle" data-derriere={c.derriere.length}><span className="fort">{POURQUOI.derriere}</span> {c.derriere.map((x) => `${derriereCourt(x.motif, libelleMotif) ?? POURQUOI.nonDecrite} (${x.n})`).join(' · ')}</p>}

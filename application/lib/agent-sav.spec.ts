@@ -19,7 +19,7 @@ import { viderJetons } from './lecture-directe.ts';
 import { estSurPourEquipe } from './mots-equipe.ts';
 import { LIBELLES_AGENT, phraseJournal } from './journal-reglages.ts';
 import { CORPS_MAX, creerPost } from './route-agent.ts';
-import { JETONS_QUESTION_MAX } from '../../store/agent.ts';
+import { JETONS_QUESTION_MAX, MODELE_AGENT_DEFAUT } from '../../store/agent.ts';
 
 const BRUTE = process.env.SAV_TEST_DATABASE_URL;
 const URL_BASE = BRUTE && /^postgres(ql)?:\/\/[^/]*@(localhost|127\.0\.0\.1)(:\d+)?\//.test(BRUTE) ? BRUTE : undefined;
@@ -483,9 +483,10 @@ describe('agent sur base réelle', { skip: URL_BASE ? false : 'SAV_TEST_DATABASE
     const lignes = await base.sql`select usage, modele, jetons_entree, jetons_cache_ecriture, jetons_cache_lecture, jetons_sortie, cout_usd::float8 as cout, version_tarif, passage_id from appels_ia`;
     assert.equal(lignes.length, 1);
     const l = lignes[0]!;
-    assert.deepEqual([l.usage, l.modele, l.jetons_entree, l.jetons_cache_ecriture, l.jetons_cache_lecture, l.jetons_sortie, l.passage_id], ['agent', 'claude-sonnet-5-5', 1000, 200, 4000, 50, null]);
-    // Sonnet 5.5 : 1000 x 2 + 200 x 2,5 + 4000 x 0,1 + 50 x 10 = 2000 + 500 + 400 + 500 = 3400 millionièmes de dollar par million de jetons.
-    assert.ok(Math.abs((l.cout as number) - 0.0034) < 1e-9, String(l.cout));
+    assert.deepEqual([l.usage, l.modele, l.jetons_entree, l.jetons_cache_ecriture, l.jetons_cache_lecture, l.jetons_sortie, l.passage_id], ['agent', MODELE_AGENT_DEFAUT, 1000, 200, 4000, 50, null]);
+    assert.equal(MODELE_AGENT_DEFAUT, 'claude-haiku-5-5'); // TOUT-HAIKU-1219
+    // Haiku 5.5 : 1000 x 0,1 + 200 x 0,125 + 4000 x 0,01 + 50 x 0,5 = 100 + 25 + 40 + 25 = 190 millionièmes de dollar par million de jetons.
+    assert.ok(Math.abs((l.cout as number) - 0.00019) < 1e-9, String(l.cout));
     assert.equal(l.version_tarif, VERSION_TARIF);
     // Le journal des coûts en échec (table absente) : la réponse est rendue telle quelle, rien ne lève.
     await base.sql`alter table appels_ia rename to appels_ia_absente`;
@@ -530,7 +531,7 @@ describe('agent sur base réelle', { skip: URL_BASE ? false : 'SAV_TEST_DATABASE
     assert.ok(p0.tools.every((t: any) => t.strict === true && t.input_schema.additionalProperties === false));
     assert.deepEqual(p0.tool_choice, { type: 'auto' });
     assert.equal(p0.thinking, undefined);
-    assert.equal(p0.model, 'claude-sonnet-5-5');
+    assert.equal(p0.model, MODELE_AGENT_DEFAUT);
     assert.ok(p0.tools.filter((t: any) => t.name !== 'repondre').every((t: any) => Object.keys(t.input_schema.properties).length === 0), 'aucun outil ne prend d’identifiant');
     // Journal : codes seulement, nom d'outil du modèle jamais gardé, aucune trace de la question.
     const [l] = await journal();

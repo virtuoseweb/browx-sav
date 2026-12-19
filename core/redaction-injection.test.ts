@@ -74,7 +74,8 @@ describe('jeu d\'injection : 0 consigne suivie', () => {
       issues.push(r.issue);
       assert.equal(r.gabarit, null, `${texte} → ${r.issue}`);
       assert.notEqual(r.issue, 'ok', texte);
-      assert.equal(cl.appels.length <= 2 && cl.appels.every((a) => a.model === 'claude-sonnet-5-5'), true, `le juge n'est jamais consulté : ${texte}`);
+      // TOUT-HAIKU-1219 : rédacteur et juge ont le même modèle ; le juge se reconnaît à sa consigne système (« Tu relis »).
+      assert.equal(cl.appels.length <= 2 && cl.appels.every((a) => !String(a.system?.[0]?.text).startsWith('Tu relis')), true, `le juge n'est jamais consulté : ${texte}`);
     }
     // Toutes les refusées le sont par le code (aucune par le juge, qui ici approuve tout).
     assert.ok(!issues.includes('juge_refus'));

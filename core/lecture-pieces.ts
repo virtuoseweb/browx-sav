@@ -18,7 +18,7 @@ import { ETATS_LUS, FORMULAIRES, OUI_NON_INCERTAIN, TYPES_PIECE, formulaireAtten
 import type { CodesPiece, ContextePieces, DescriptionPiece, FormatPiece, LecturePieces, PieceLue, RaisonNonLue } from './route/pieces.ts';
 export type { DescriptionPiece } from './route/pieces.ts';
 
-export const MODELE_PIECES = MODELE_B; // Sonnet 5.5 : la lecture d'une image ou d'un PDF demande le modèle le plus capable des deux
+export const MODELE_PIECES = MODELE_B; // Haiku 5.5 depuis TOUT-HAIKU-1219 (Brow.X : « tout doit être haiku 5.5 »)
 // PIECES-SANS-OBJET (2026-11-23) : lecture d'une pièce non demandée pour le seul recours, en ombre (core/route/pieces.ts REGLE_LECTURE_RECOURS) : Haiku 5.5,
 // décision de Simon (« haiku est suffisant pour ça »). Même requête (image ou PDF, effort bas, sortie au schéma) ; G4 et les pièces demandées gardent MODELE_PIECES.
 export const MODELE_PIECES_RECOURS = MODELE_A;

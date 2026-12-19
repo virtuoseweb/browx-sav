@@ -9,6 +9,9 @@ export const POURQUOI = {
   reprises: (n: number, total: number): string => `${n === total ? 'Toutes' : `Dont ${n}`} dans des conversations reprises par l’équipe : le service s’en est retiré par règle, et cette raison est celle de la conversation rejouée sans la réponse de l’équipe.`,
   // RATTRAPEES-1219 : demandes décidées en direct, que la simulation du même message aurait fait partir avec le dernier recours du service.
   rattrapees: (n: number, total: number): string => `${n === total ? 'Toutes' : `Dont ${n}`} où le service aurait quand même répondu en simulation, par son dernier recours : une réponse pas encore prouvée, qui ne part pas seule aujourd’hui.`,
+  // COMME-EQUIPE-1219 : le signal de progrès de la page (Brow.X, 2026-12-19). La simulation du même message répond et le juge la trouve comparable à l'équipe.
+  commeEquipe: (n: number, total: number): string => `${n === total ? 'Toutes' : `Dont ${n}`} où le service aurait répondu comme l’équipe : seul l’envoi fermé l’arrête.`,
+  commeEquipeTotal: (n: number, total: number): string => `${n} sur ${total} : le service aurait répondu comme l’équipe, seul l’envoi fermé l’arrête. C’est le chiffre à faire monter.`,
   derriere: 'Et même sans la pièce jointe, le texte seul l’aurait arrêté :',
   // POURQUOI-VRAIE-1218 : la pièce non demandée n'est pas la cause quand le texte seul aurait aussi laissé la demande ; la raison du texte est la cause.
   avecPiece: (n: number, total: number): string => `${n === total ? 'Toutes' : `Dont ${n}`} avec une pièce jointe non demandée : la pièce est lue, ce n’est pas elle qui arrête le service, c’est le texte.`,

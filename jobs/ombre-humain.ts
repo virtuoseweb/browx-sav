@@ -19,6 +19,8 @@ import { codesIncomplets, codesValides, lecturePiecesOuverte, lireReglagesDuRout
 import type { ReglagesRouteur } from '../store/modeles.ts';
 import { CATALOGUE } from '../core/route/catalogue.ts';
 import { stripQuoted } from '../core/anonymize.ts';
+import { blocModelesProches, indexerModeles } from '../core/modeles-proches.ts';
+import { CODES_MODELE, estCodeNouveau, estCodeTicket, estTicketNouveau, fichierDuModele, lireMd } from '../core/modeles.ts';
 import { blocGenerales, compteurBase, MODELE_REPONSE_BASE, PLAFOND_BASE_OMBRE, PLAFOND_BASE_REJEU, traiterParLaBase } from '../core/connaissance-reponse.ts';
 import type { CandidateBase, DepotBase } from '../core/connaissance-reponse.ts';
 import { appelsReponseBaseDuJour, depotBase, fichesGeneralesConnues, lirePlafondsBase, lireReglagesConnaissance } from '../store/connaissance.ts';
@@ -122,6 +124,7 @@ export interface OptionsOmbre {
   // Rejeu restreint (--seulement-non-verts-de <source>, lot REJEU-AUTOCORRECTION-1126, rejeu complet seulement) : seuls les fils non verts de la dernière
   // exécution réussie de mesure de l'étiquette source (phase 2) sont ciblés, sous l'étiquette neuve ; la phase 2 de l'étiquette neuve ne mesure qu'eux.
   nonVertsDe?: string;
+  memesFilsDe?: string; // --memes-fils-que <etiquette> : les fils simulés sous cette étiquette (BOUCLE-MESURE-1219)
 }
 type OptionsResolues = Omit<OptionsOmbre, 'max' | 'maxSimulations'> & { max: number; maxSimulations: number };
 
@@ -158,8 +161,11 @@ export function lireOptionsOmbre(argv: string[], env: Record<string, string | un
     const fils = max === undefined ? RATTRAPAGE_MAX_FILS : entier(max, 1, RATTRAPAGE_MAX_FILS, '--max');
     const source = valeur(argv, '--seulement-non-verts-de');
     if (source !== undefined && (!ETIQUETTE.test(source) || source === etiquette)) throw new Error('ombre : --seulement-non-verts-de veut une étiquette source valide, autre que --etiquette');
+    const memes = valeur(argv, '--memes-fils-que');
+    if (memes !== undefined && (!ETIQUETTE.test(memes) || memes === etiquette)) throw new Error('ombre : --memes-fils-que veut une étiquette source valide, autre que --etiquette');
     return {
       ...(source === undefined ? {} : { nonVertsDe: source }),
+      ...(memes === undefined ? {} : { memesFilsDe: memes }),
       jours: depuis === undefined ? RATTRAPAGE_MAX_JOURS : entier(depuis, 1, RATTRAPAGE_MAX_JOURS, '--depuis-jours'), max: fils, source: 'rattrapage', etiquette,
       maxSimulations: simulations === undefined ? Math.min(2 * fils, RATTRAPAGE_MAX_SIMULATIONS) : entier(simulations, 1, RATTRAPAGE_MAX_SIMULATIONS, '--max-simulations'),
     };
@@ -493,6 +499,8 @@ export interface DepsOmbre extends EcrivainOmbre {
   ecrireAppelRecours?(r: ResultatStructure<SortieRecours>, passageId: number): Promise<boolean>;
   // Fiches des modèles appris actifs (R5), ajoutées au catalogue du moteur de l'ombre, lues une fois par exécution.
   appris?(): Promise<FicheModele[]>;
+  // MODELES-PROCHES-1219 : texte de chaque modèle de la boutique (fichier du dépôt), lu une fois par exécution.
+  modelesTextes?(): Promise<{ code: string; md: string }[]>;
   // Corrections de l'équipe et exemples gardés (CONSIGNES-OMBRE-1215), lus une fois par exécution ; illisibles : aucune correction (compté).
   consignes?(): Promise<{ consignes: ConsigneActive[]; exemples: ExempleGarde[] }>;
   // Étiquettes de l'équipe par sujet (ETIQUETTES-1215, core/etiquettes.ts), lues une fois par exécution ; lecture en échec : aucune étiquette.
@@ -504,7 +512,7 @@ export interface DepsOmbre extends EcrivainOmbre {
   tablePresente(): Promise<boolean>;
   ombreOuverte(): Promise<boolean>;
   filsParPassage(): Promise<number>; // réglage ombre_fils_par_passage (mode chaîne) ; lève si illisible ou si la lecture échoue
-  cibles(o: { jours: number; limite: number; version: string; complet?: boolean; nonVertsDe?: string }): Promise<CibleOmbre[]>;
+  cibles(o: { jours: number; limite: number; version: string; complet?: boolean; nonVertsDe?: string; memesFilsDe?: string }): Promise<CibleOmbre[]>;
   // Rejeu complet : vrai seulement si la base porte la marque REJEU_COMPLET_MARQUE = `oui`. Absente (doublure) : refusé.
   baseJetable?(): Promise<boolean>;
   rangsSimules(filId: string, version: string): Promise<Set<number>>;
@@ -512,7 +520,7 @@ export interface DepsOmbre extends EcrivainOmbre {
   etatsSimules(filId: string, version: string): Promise<Map<number, EtatSimule | null>>;
   rangsOuverts?(filId: string, version: string): Promise<Map<number, Date>>; // lignes ouvertes (rang > 1 sans réponse) : rang -> instant du calcul
   fermerRangOuvert?(filId: string, version: string, rang: number, reponse: ReponseEquipe & { le: Date }): Promise<boolean>;
-  compterCibles?(o: { jours: number; version: string; complet?: boolean; nonVertsDe?: string }): Promise<number>; // cibles éligibles sans plafond
+  compterCibles?(o: { jours: number; version: string; complet?: boolean; nonVertsDe?: string; memesFilsDe?: string }): Promise<number>; // cibles éligibles sans plafond
   // Version de l'ombre : la valeur de l'interrupteur des pièces et, moteur ouvert, les codes validés y entrent (lus une fois par exécution).
   // Base ouverte (lot K4) : l'interrupteur et la version de la réponse tirée de la base y entrent.
   // `reglages` (R10B-OMBRE-REGLAGE) : posé seulement si `reglages()` l'est ; absent, les trois arguments d'avant, rien de plus.
@@ -610,7 +618,7 @@ async function executerOmbreVerrouillee(d: DepsOmbre, o: OptionsResolues, sortie
   // Rejeu complet : l'étiquette entre dans la version (lignes neuves, jamais mêlées à la chaîne) ; essais et espacement ignorés, aucune tentative notée.
   const complet = o.etiquette !== undefined;
   const versionOmbre = complet ? `${versionCalculee}~${o.etiquette}` : versionCalculee;
-  const restreint = complet && o.nonVertsDe !== undefined ? { nonVertsDe: o.nonVertsDe } : {};
+  const restreint = { ...(complet && o.nonVertsDe !== undefined ? { nonVertsDe: o.nonVertsDe } : {}), ...(complet && o.memesFilsDe !== undefined ? { memesFilsDe: o.memesFilsDe } : {}) };
   const cibles = (await d.cibles({ jours: o.jours, limite: o.max, version: versionOmbre, ...(complet ? { complet } : {}), ...restreint })).slice(0, o.max);
   if (cibles.length === 0) return sortie('aucune_cible', 'aucune cible');
   // Le plafond (o.max) laisse de côté les cibles éligibles en plus : comptées, jamais passées sous silence (reprises à une exécution suivante).
@@ -644,6 +652,16 @@ async function executerOmbreVerrouillee(d: DepsOmbre, o: OptionsResolues, sortie
   const fichesDeRedaction = compteurDeRedaction === null || d.fichesRedaction === undefined ? [] : await d.fichesRedaction().catch(() => { comptes.redaction_base_illisible = 1; return []; });
   const baseRedaction = fichesDeRedaction.length > 0 ? blocGenerales(fichesDeRedaction) : undefined;
   if (baseRedaction !== undefined) comptes.redaction_base_fiches = fichesDeRedaction.length;
+  // MODELES-PROCHES-1219 : tous les modèles de la boutique indexés une fois par exécution ; chaque message n'en reçoit que les plus proches.
+  const indexModeles = compteurDeRedaction === null || d.modelesTextes === undefined ? null : indexerModeles(await d.modelesTextes().catch(() => { comptes.redaction_modeles_illisibles = 1; return []; }));
+  if (indexModeles !== null) comptes.redaction_modeles_indexes = indexModeles.modeles.length;
+  const modelesPour = (m: { objet: string; texte: string }): { modeles?: string } => {
+    if (indexModeles === null) return {};
+    const b = blocModelesProches(indexModeles, `${m.objet} ${stripQuoted(m.texte)}`);
+    if (b === undefined) return {};
+    comptes.redaction_modeles_proches = (comptes.redaction_modeles_proches ?? 0) + 1;
+    return { modeles: b.texte };
+  };
   const compteurDeBase = baseLue === undefined ? null
     : complet ? compteurBase(PLAFOND_BASE_REJEU, baseLue.appelsJour, Math.max(baseLue.plafondJour ?? 0, PLAFOND_BASE_REJEU))
       : compteurBase(PLAFOND_BASE_OMBRE, baseLue.appelsJour, baseLue.plafondJour);
@@ -812,6 +830,7 @@ async function executerOmbreVerrouillee(d: DepsOmbre, o: OptionsResolues, sortie
               await traiterRedaction(d.depotRedaction!(passageId), clientBase, {
                 sortie: c.sortie, apres: c.apres, entree: c.entree, message: c.message, texte: stripQuoted(c.message.texte), noms: c.noms,
                 simulation: { filId: c.filId, rang: rang.rang, versionOmbre }, ...(baseRedaction === undefined ? {} : { base: baseRedaction }),
+                ...modelesPour(c.message),
               }, compteurDeRedaction, (cle) => {
                 compterBase(cle);
                 if (cle === 'redaction_naissance_creer' && moteurLu !== undefined && !fluxVoieCCoupe) apprisPerimes = true;
@@ -946,6 +965,7 @@ export function depsReelles(base: Base, boite: string, sources: () => Promise<So
     // `modeles_appris_actifs` = non : aucun modèle appris au catalogue (réglage relu à chaque exécution).
     consignes: () => lireConsignesPourOmbre(db),
     etiquettes: () => lireEtiquettes(db),
+    modelesTextes: async () => CODES_MODELE.filter((code) => !estCodeTicket(code) && !(estCodeNouveau(code) && estTicketNouveau(code))).flatMap((code) => { try { return [{ code, md: lireMd(fichierDuModele(code)) }]; } catch { return []; } }),
     appris: async () => ((await tablesRedactionPresentes(db)) && (await lireReglagesRedaction(db)).apprisActifs ? fichesApprises(db) : []),
     // Recours (lot 1) : réglages relus (illisible : lève, l'exécution échoue sans appel) ; plafond mensuel ou appels du jour illisibles : atteints.
     recours: async () => {

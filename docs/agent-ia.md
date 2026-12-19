@@ -17,7 +17,7 @@ Pour Simon :
 Pour l'équipe technique :
 - Enquête et juge : `messages.parse` + `zodOutputFormat`, comme `core/classifieurs.ts`. Sonnet 5.5 : `tool_choice` forcé renvoie 400 (utiliser `auto` + `strict: true`), `thinking: disabled` renvoie 400 (effort `low`).
 - Agent interrogeable : outils dédiés, typés Zod, sans outil générique. Le `toolRunner` est présent en 1.6.0 mais sous `client.beta.messages` (bêta). Alternative défendable : boucle manuelle bornée sur l'API stable. À trancher au lot 6, avec préférence pour la boucle manuelle (moins de dépendance bêta, bornes explicites).
-- Écarts assumés au skill : modèles Haiku 5.5 et Sonnet 5.5 imposés par la tâche ; pas de `fallbacks: "default"` (un refus donne « pas de proposition »).
+- Écarts assumés au skill : Haiku 5.5 pour tous les appels depuis `TOUT-HAIKU-1219` (Brow.X, 2026-12-19 : « tout doit être haiku 5.5 » ; avant : Haiku ou Sonnet selon la tâche, Opus pour le juge de rédaction et la traduction, les mentions de Sonnet et d'Opus plus bas décrivent cet état d'origine) ; pas de `fallbacks: "default"` (un refus donne « pas de proposition »).
 - Les sorties d'outils sont des données non fiables.
 
 ## 3. Les briques et le suivi Futurlog
@@ -89,7 +89,7 @@ Les réponses de Futurlog arrivent **probablement** dans info@ depuis le 2026-10
 1. **Aucun texte libre ne part sans clic humain.** Seuls les modèles Brow.X peuvent partir seuls, après ombre et critères chiffrés, avec accord de Simon et Brow.X.
    Amendé le 2026-11-23 (Simon, voie C, `AGENTS.md`) : hors des flux et du moteur, l'IA peut rédiger un **gabarit à variables** (`core/redaction.ts`), jamais une valeur ;
    le code le contrôle (filtre `core/filtre-texte-ia.ts`, gardes de santé et d'argent, affirmations d'état non étayées, engagements, langue, variables du registre),
-   un second modèle (`claude-opus-5-5`, autre que le rédacteur `claude-sonnet-5-5`, écart assumé au choix Haiku/Sonnet du §2) ne peut que refuser, et le gabarit accepté
+   un second appel (à l'origine `claude-opus-5-5` face au rédacteur `claude-sonnet-5-5` ; les deux sur `claude-haiku-5-5` depuis `TOUT-HAIKU-1219`, consignes distinctes) ne peut que refuser, et le gabarit accepté
    devient un **modèle appris** (`modeles_appris`, migration 0062), actif d'emblée en ombre, que le moteur choisit ensuite. Aucun envoi tant que `redaction_envoi`
    vaut `ombre` (défaut, réservé à Simon) ; le chemin d'envoi (`tenterRedaction`, lot R6) n'est pas construit.
 2. **Aucune donnée personnelle client en base hors hachage.** Pas de texte de proposition persisté (exception du 2026-12-16 : la réponse prête relue par une personne, gardée en gabarit à variables, sans prénom ni n°, `reponses_pretes`) ; `core/leak-check.ts` n'est qu'un détecteur de motifs, pas une garantie.

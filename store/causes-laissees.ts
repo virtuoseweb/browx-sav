@@ -14,6 +14,7 @@ export interface CauseLaissee {
   // RATTRAPEES-1219 : demandes décidées en direct par le service (pas une reprise) que la simulation du même message, jouée avec le dernier recours (réponses
   // types choisies par l'IA, modèles appris, base), aurait fait partir : la cause du routeur reste la cause, mais elle n'aurait pas arrêté le service.
   rattrapees: number;
+  commeEquipe: number; // COMME-EQUIPE-1219 : la simulation du même message aurait répondu ET le juge la trouve comparable à la réponse de l'équipe
   dossiers: number;
   derniere: Date;
   exemples: number[]; // dossiers les plus récents (au plus 5)
@@ -41,14 +42,19 @@ export async function causesLaissees(db: Pick<Db, 'execute'>, depuis: Date): Pro
         , case when d0.motif <> 'fil_humain' and d0.route = 'exception' then coalesce((
           select s.route not in ('exception', 'aucune_action') from simulations s where s.fil_id = d0.fil_id and s.message_gmail = d0.message_gmail
           order by s.calcule_le desc, s.id desc limit 1), false) else false end as rattrapee
+        -- COMME-EQUIPE-1219 (Brow.X, 2026-12-19 : « la raison devrait devenir : l'écriture n'est pas ouverte, sinon le service aurait fait comme l'équipe ») :
+        -- la simulation la plus récente du MÊME message aurait répondu, et le juge l'a trouvée comparable à la vraie réponse de l'équipe (dernier jugement).
+        , coalesce((select s.route not in ('exception', 'aucune_action') and (select c.gravite in ('issue_compatible', 'meme_issue', 'divergence_benigne')
+            from concordances c where c.simulation_id = s.id order by c.juge_le desc, c.id desc limit 1)
+          from simulations s where s.fil_id = d0.fil_id and s.message_gmail = d0.message_gmail order by s.calcule_le desc, s.id desc limit 1), false) as comme_equipe
       from decisions d0 where d0.route_aujourdhui = 'exception' and d0.decide_le >= ${depuis.toISOString()}::timestamptz
     ),
     -- POURQUOI-VRAIE-1218 : une pièce non demandée dont le texte seul aurait aussi laissé la demande est comptée sous la raison du texte (la pièce n'est
     -- pas la cause) ; une réponse type trouvée mais retenue (route du jour exception, route décidée hors exception) a sa propre cause.
     b2 as (select coalesce(retenue, rejeu, motif) as m0, * from brut),
     d as (select case when m0 = 'piece_jointe_inattendue' and derriere is not null then derriere else m0 end as motif, dossier_id, decide_le, intention,
-      (rejeu is not null) as repris, rattrapee, case when m0 = 'piece_jointe_inattendue' and derriere is not null then 'piece_jointe_inattendue' end as derriere from b2)
-    select motif, count(*)::int as decisions, count(*) filter (where repris)::int as reprises, count(*) filter (where rattrapee)::int as rattrapees, count(distinct dossier_id)::int as dossiers, max(decide_le) as derniere,
+      (rejeu is not null) as repris, rattrapee, comme_equipe, case when m0 = 'piece_jointe_inattendue' and derriere is not null then 'piece_jointe_inattendue' end as derriere from b2)
+    select motif, count(*)::int as decisions, count(*) filter (where repris)::int as reprises, count(*) filter (where rattrapee)::int as rattrapees, count(*) filter (where comme_equipe)::int as comme_equipe, count(distinct dossier_id)::int as dossiers, max(decide_le) as derniere,
       (select coalesce(array_agg(x.dossier_id), '{}') from (
         select dossier_id, max(decide_le) m from d d2 where d2.motif = d.motif and dossier_id is not null group by dossier_id order by m desc limit 5) x) as exemples,
       (select coalesce(json_agg(json_build_object('intention', y.intention, 'n', y.n) order by y.n desc), '[]') from (
@@ -56,10 +62,10 @@ export async function causesLaissees(db: Pick<Db, 'execute'>, depuis: Date): Pro
       (select coalesce(json_agg(json_build_object('motif', z.derriere, 'n', z.n) order by z.n desc), '[]') from (
         select derriere, count(*)::int n from d d4 where d4.motif = d.motif and derriere is not null group by derriere order by n desc limit 5) z) as derriere
     from d group by motif order by decisions desc, motif`)) as unknown as {
-    motif: string; decisions: number; reprises: number; rattrapees: number; dossiers: number; derniere: Date | string; exemples: number[]; intentions: { intention: string; n: number }[]; derriere: { motif: string; n: number }[];
+    motif: string; decisions: number; reprises: number; rattrapees: number; comme_equipe: number; dossiers: number; derniere: Date | string; exemples: number[]; intentions: { intention: string; n: number }[]; derriere: { motif: string; n: number }[];
   }[];
   return lignes.map((l) => ({
-    motif: l.motif, decisions: l.decisions, reprises: l.reprises, rattrapees: l.rattrapees, dossiers: l.dossiers, derniere: new Date(l.derniere),
+    motif: l.motif, decisions: l.decisions, reprises: l.reprises, rattrapees: l.rattrapees, commeEquipe: l.comme_equipe, dossiers: l.dossiers, derniere: new Date(l.derniere),
     exemples: l.exemples.map(Number), intentions: l.intentions, derriere: l.derriere,
   }));
 }

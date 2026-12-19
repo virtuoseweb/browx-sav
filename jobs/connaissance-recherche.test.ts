@@ -50,7 +50,7 @@ describe('job de recherche web sur Postgres', { skip: URL_BASE ? false : 'SAV_TE
     assert.equal((await rechercherQuestions({ db: base.db, client: c, domaines: DOMAINES, maintenant: MAINTENANT, journal: () => {} })).etat, 'plafond_aucun');
     await regler('plafond_cout_mensuel_usd', '10');
     await base.sql`insert into appels_ia (usage, modele, jetons_entree, jetons_cache_ecriture, jetons_cache_lecture, jetons_sortie, cout_usd, version_tarif, le)
-      values ('tri_B', 'claude-sonnet-5-5', 1, 0, 0, 0, 8.5, 't', ${MAINTENANT.toISOString()})`;
+      values ('tri_B', 'claude-haiku-5-5', 1, 0, 0, 0, 8.5, 't', ${MAINTENANT.toISOString()})`;
     assert.equal((await rechercherQuestions({ db: base.db, client: c, domaines: DOMAINES, maintenant: MAINTENANT, journal: () => {} })).etat, 'plafond_quatre_vingts');
     assert.equal(c.appels, 0);
     assert.deepEqual((await base.sql`select etat from connaissance_questions`).map((x) => x.etat), ['a_chercher', 'a_chercher']);
@@ -65,9 +65,9 @@ describe('job de recherche web sur Postgres', { skip: URL_BASE ? false : 'SAV_TE
     const b = await rechercherQuestions({ db: base.db, client: c, domaines: DOMAINES, maintenant: MAINTENANT, journal: () => {} });
     assert.deepEqual([b.etat, b.cherchees, b.trouvees, b.informations], ['fait', 2, 2, 2]);
     const lignes = await base.sql`select usage, recherches_web, cout_usd::float8 as cout from appels_ia order by id`;
-    // 10 000 × 2 $/M + 1 000 × 10 $/M + 2 × 0,01 $ = 0,02 + 0,01 + 0,02 = 0,05 $
-    assert.deepEqual(lignes.map((l) => [l.usage, l.recherches_web, Number(l.cout.toFixed(6))]), [['connaissance', 2, 0.05], ['connaissance', 2, 0.05]]);
-    assert.ok(Math.abs(b.depenseUsd - 0.1) < 1e-9);
+    // Haiku 5.5 (TOUT-HAIKU-1219) : 10 000 × 0,1 $/M + 1 000 × 0,5 $/M + 2 × 0,01 $ = 0,001 + 0,0005 + 0,02 = 0,0215 $
+    assert.deepEqual(lignes.map((l) => [l.usage, l.recherches_web, Number(l.cout.toFixed(6))]), [['connaissance', 2, 0.0215], ['connaissance', 2, 0.0215]]);
+    assert.ok(Math.abs(b.depenseUsd - 0.043) < 1e-9);
     const infos = await base.sql`select origine, etat, question_id from connaissance_entrees order by id`;
     assert.ok(infos.every((i) => i.origine === 'recherche_web' && i.etat === 'proposee' && i.question_id !== null));
     assert.deepEqual((await base.sql`select etat from connaissance_questions order by id`).map((x) => x.etat), ['trouvee', 'trouvee', 'a_chercher']);
@@ -101,7 +101,8 @@ describe('job de recherche web sur Postgres', { skip: URL_BASE ? false : 'SAV_TE
     await regler('connaissance_recherche_active', 'oui');
     await regler('plafond_cout_mensuel_usd', '100');
     const c = client(reponseTrouvee);
-    const b = await rechercherQuestions({ db: base.db, client: c, domaines: DOMAINES, maintenant: MAINTENANT, budgetUsd: 0.05, journal: () => {} });
+    // Une requête (0,0215 $ au prix de Haiku) dépasse le budget de 0,02 $ : la suivante n'est pas lancée.
+    const b = await rechercherQuestions({ db: base.db, client: c, domaines: DOMAINES, maintenant: MAINTENANT, budgetUsd: 0.02, journal: () => {} });
     assert.equal(b.cherchees, 1);
     assert.equal(b.comptes.connaissance_budget_execution, 2);
     assert.deepEqual((await base.sql`select etat, essais from connaissance_questions order by id`).map((x) => [x.etat, x.essais]), [['trouvee', 1], ['a_chercher', 0], ['a_chercher', 0]]);

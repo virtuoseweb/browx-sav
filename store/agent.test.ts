@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import {
-  JETONS_JOUR_DEFAUT, QUESTIONS_JOUR_DEFAUT, agentActifDeValeur, comptesDuJour, empreinteQuestion, jetonsJourDeValeur, journaliserQuestion, jourDeParis,
+  JETONS_JOUR_DEFAUT, MODELE_AGENT_DEFAUT, QUESTIONS_JOUR_DEFAUT, agentActifDeValeur, comptesDuJour, empreinteQuestion, jetonsJourDeValeur, journaliserQuestion, jourDeParis,
   lireReglagesAgent, modeleAgentDeValeur, questionsJourDeValeur, quota,
 } from './agent.ts';
 import { ouvrir } from './db.ts';
@@ -12,11 +12,12 @@ import type { Base } from './db.ts';
 const ENV = { SAV_CLE_HACHAGE: 'cle-de-test-fictive-de-32-caracteres-au-moins' };
 
 describe('agent : réglages et règles pures', () => {
-  it('absent = coupé, Sonnet 5.5, 30 questions, 1 000 000 jetons ; valeur inconnue = lève', () => {
+  it('absent = coupé, Haiku 5.5, 30 questions, 1 000 000 jetons ; valeur inconnue = lève', () => {
     assert.equal(agentActifDeValeur(null), false);
     assert.equal(agentActifDeValeur('oui'), true);
     assert.throws(() => agentActifDeValeur('true'));
-    assert.equal(modeleAgentDeValeur(null), 'claude-sonnet-5-5');
+    assert.equal(modeleAgentDeValeur(null), MODELE_AGENT_DEFAUT);
+    assert.equal(MODELE_AGENT_DEFAUT, 'claude-haiku-5-5');
     assert.throws(() => modeleAgentDeValeur('claude-opus-5-5'));
     assert.equal(questionsJourDeValeur(null), QUESTIONS_JOUR_DEFAUT);
     assert.equal(jetonsJourDeValeur(null), JETONS_JOUR_DEFAUT);
@@ -89,8 +90,8 @@ describe('agent : journal et comptes sur base réelle', { skip: URL_BASE ? false
 
   it('lecture des réglages : illisible = coupé, plafonds à 0', async () => {
     await base.sql`insert into parametres (cle, valeur) values ('agent_actif', 'oui'), ('agent_questions_jour', '12')`;
-    assert.deepEqual(await lireReglagesAgent(base.db), { actif: true, modele: 'claude-sonnet-5-5', questionsJour: 12, jetonsJour: JETONS_JOUR_DEFAUT });
+    assert.deepEqual(await lireReglagesAgent(base.db), { actif: true, modele: 'claude-haiku-5-5', questionsJour: 12, jetonsJour: JETONS_JOUR_DEFAUT });
     await base.sql`update parametres set valeur = 'beaucoup' where cle = 'agent_questions_jour'`;
-    assert.deepEqual(await lireReglagesAgent(base.db), { actif: false, modele: 'claude-sonnet-5-5', questionsJour: 0, jetonsJour: 0 });
+    assert.deepEqual(await lireReglagesAgent(base.db), { actif: false, modele: 'claude-haiku-5-5', questionsJour: 0, jetonsJour: 0 });
   });
 });

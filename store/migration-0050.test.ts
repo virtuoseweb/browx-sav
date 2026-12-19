@@ -123,7 +123,7 @@ describe('base de connaissance sur base jetable', { skip: URL_BASE ? false : 'SA
     assert.equal(await enregistrerAppel(base.db, { usage: 'connaissance', modele: MODELE_B, jetons, recherchesWeb: 2 }, () => {}), true);
     assert.equal(await enregistrerAppel(base.db, { usage: 'reponse_base', modele: MODELE_B, jetons }, () => {}), true);
     const l = await base.sql`select usage, cout_usd::float8 as c, recherches_web as r from appels_ia order by id`;
-    assert.deepEqual(l.map((x) => [x.usage, x.c, x.r]), [['connaissance', 0.02, 2], ['connaissance', 2.02, 2], ['reponse_base', 2, 0]]);
+    assert.deepEqual(l.map((x) => [x.usage, x.c, x.r]), [['connaissance', 0.02, 2], ['connaissance', 0.12, 2], ['reponse_base', 0.1, 0]]); // MODELE_B = Haiku 5.5 (TOUT-HAIKU-1219) : 1 million d'entrée = 0,10 $
     await assert.rejects(base.sql`update appels_ia set usage = 'inconnu'`);
   });
 

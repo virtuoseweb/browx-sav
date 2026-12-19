@@ -18,15 +18,17 @@ export type { UsageIA } from './schema-appels-ia.ts';
 export const MODELE_TRI_A = 'claude-haiku-5-5';
 // TRI-B-HAIKU-1129 : le second tri est sur Haiku ; ses lignes d'avant restent écrites en Sonnet (une ligne par appel porte son modèle, voir appelsManquants).
 export const MODELE_TRI_B = 'claude-haiku-5-5';
-// Classifieur de suite (core/suite-classifieur.ts, MODELE_SUITE = MODELE_B) : reste Sonnet. Sert aussi à la borne haute des passages d'avant le détail des
-// jetons par classifieur (lignesHistoriques) : tous datent de l'ère Sonnet, et la borne haute ne doit pas baisser.
-export const MODELE_SUITE_COUTS = 'claude-sonnet-5-5';
-export const MODELE_ENQUETE_COUTS = 'claude-sonnet-5-5';
+// TOUT-HAIKU-1219 : classifieur de suite (core/suite-classifieur.ts, MODELE_SUITE = MODELE_B), enquête et pièces passent sur Haiku 5.5 ; ces constantes ne servent
+// plus qu'aux appels chiffrés d'après les comptes d'un passage. Les passages d'avant le détail des jetons (tokens_entree, enquete_tokens_*) datent de l'ère
+// Sonnet : leurs fourchettes gardent le prix Sonnet (MODELE_HISTORIQUE_COUTS), la borne haute ne doit pas baisser.
+export const MODELE_SUITE_COUTS = 'claude-haiku-5-5';
+export const MODELE_ENQUETE_COUTS = 'claude-haiku-5-5';
+export const MODELE_HISTORIQUE_COUTS = 'claude-sonnet-5-5';
 export const MODELE_SOUS_CATEGORIE_COUTS = 'claude-haiku-5-5';
 // Lecture des pièces (core/lecture-pieces.ts, MODELE_PIECES) : une ligne par appel, écrite par le passage au moment de l'appel (écrivain injecté),
 // jamais tirée des comptes `pieces_jetons_*` (aucun double compte) ; seuls les appels dont la ligne n'a pas pu s'écrire le sont, depuis
 // `pieces_cout_en_echec_jetons_*` (écrits à la clôture, ou recomptés par lignesHistoriques si la clôture échoue aussi).
-export const MODELE_PIECES_COUTS = 'claude-sonnet-5-5';
+export const MODELE_PIECES_COUTS = 'claude-haiku-5-5';
 
 export const CLE_PLAFOND_COUT = 'plafond_cout_mensuel_usd';
 
@@ -90,7 +92,7 @@ export function appelsDesComptes(comptes: Readonly<Record<string, number>>): App
     ...a_('enquete', MODELE_ENQUETE_COUTS, jetonsDes(comptes, 'proposition_jetons')),
     ...a_('enquete', MODELE_ENQUETE_COUTS, jetonsDes(comptes, 'reponse_prete_jetons')), // REPONSE-PRETE-1216 : même modèle que l'enquête
     ...a_('pieces', MODELE_PIECES_COUTS, jetonsDes(comptes, 'pieces_cout_en_echec_jetons')),
-    ...a_('suite', MODELE_SUITE_COUTS, jetonsDes(comptes, 'jetons_suite')), // lot suites : classifieur de suite, resté en Sonnet (MODELE_B)
+    ...a_('suite', MODELE_SUITE_COUTS, jetonsDes(comptes, 'jetons_suite')), // lot suites : classifieur de suite (MODELE_B)
   ];
 }
 
@@ -135,9 +137,11 @@ const cleAppel = (usage: string, modele: string, j: UsageFacture): string => `${
 // Appels décrits par les comptes d'un passage et pas encore écrits : une écriture en échec (partielle, ou lignes de clôture manquantes alors que celle de la
 // proposition s'est écrite) ne fait jamais disparaître la dépense. Comparaison par multiensemble (usage, modèle, compteurs) : deux lignes identiques comptent deux fois.
 export function appelsManquants(comptes: Readonly<Record<string, number>>, ecrites: readonly LigneEcrite[]): AppelIA[] {
-  // tri_B se rapproche sans le modèle : ses lignes écrites avant TRI-B-HAIKU-1129 portent Sonnet, les comptes le lisent désormais en Haiku ; sans cela chaque
-  // passage d'avant serait chiffré deux fois (sa ligne Sonnet, plus un « manquant » Haiku). Dans un même passage, l'usage fixe déjà l'appel.
-  const cle = (usage: string, modele: string, j: UsageFacture): string => cleAppel(usage, usage === 'tri_B' ? '' : modele, j);
+  // tri_B (TRI-B-HAIKU-1129), enquête, pièces et suite (TOUT-HAIKU-1219) se rapprochent sans le modèle : leurs lignes écrites avant le changement portent Sonnet,
+  // les comptes les lisent désormais en Haiku ; sans cela chaque passage d'avant serait chiffré deux fois (sa ligne Sonnet, plus un « manquant » Haiku).
+  // Dans un même passage, l'usage et les compteurs fixent déjà l'appel. tri_A et sous_categorie n'ont jamais changé de modèle : rapprochés avec lui.
+  const SANS_MODELE = new Set(['tri_B', 'enquete', 'pieces', 'suite']);
+  const cle = (usage: string, modele: string, j: UsageFacture): string => cleAppel(usage, SANS_MODELE.has(usage) ? '' : modele, j);
   const restant = new Map<string, number>();
   for (const e of ecrites) restant.set(cle(e.usage, e.modele, e.jetons), (restant.get(cle(e.usage, e.modele, e.jetons)) ?? 0) + 1);
   return appelsDesComptes(comptes).filter((a) => {
@@ -161,24 +165,24 @@ export function lignesHistoriques(p: PassageSansLigne, ecrites: readonly LigneEc
     const e = c.tokens_entree ?? 0;
     const s = c.tokens_sortie ?? 0;
     const bas = (e * PRICES[MODELE_TRI_A]!.cacheRead + s * PRICES[MODELE_TRI_A]!.output) / 1_000_000;
-    const haut = (e * PRICES[MODELE_SUITE_COUTS]!.input * 1.25 + s * PRICES[MODELE_SUITE_COUTS]!.output) / 1_000_000;
+    const haut = (e * PRICES[MODELE_HISTORIQUE_COUTS]!.input * 1.25 + s * PRICES[MODELE_HISTORIQUE_COUTS]!.output) / 1_000_000;
     sortie.push({ le: p.debut, usage: 'tri_estime', modele: 'mixte', bas, haut, exact: false });
   }
   if (!aDesCles(/^enquete_jetons_/) && ((c.enquete_tokens_entree ?? 0) > 0 || (c.enquete_tokens_sortie ?? 0) > 0)) {
     const e = c.enquete_tokens_entree ?? 0;
     const s = c.enquete_tokens_sortie ?? 0;
-    const p_ = PRICES[MODELE_ENQUETE_COUTS]!;
+    const p_ = PRICES[MODELE_HISTORIQUE_COUTS]!;
     sortie.push({
-      le: p.debut, usage: 'enquete', modele: MODELE_ENQUETE_COUTS, exact: false,
+      le: p.debut, usage: 'enquete', modele: MODELE_HISTORIQUE_COUTS, exact: false,
       bas: (e * p_.cacheRead + s * p_.output) / 1_000_000, haut: (e * p_.cacheWrite + s * p_.output) / 1_000_000,
     });
   }
   if (!aDesCles(/^proposition_jetons_/) && ((c.proposition_tokens_entree ?? 0) > 0 || (c.proposition_tokens_sortie ?? 0) > 0)) {
     const e = c.proposition_tokens_entree ?? 0; // entrée et cache additionnés : le cache n'était pas séparé
     const s = c.proposition_tokens_sortie ?? 0;
-    const p_ = PRICES[MODELE_ENQUETE_COUTS]!;
+    const p_ = PRICES[MODELE_HISTORIQUE_COUTS]!;
     sortie.push({
-      le: p.debut, usage: 'enquete', modele: MODELE_ENQUETE_COUTS, exact: false,
+      le: p.debut, usage: 'enquete', modele: MODELE_HISTORIQUE_COUTS, exact: false,
       bas: (e * p_.cacheRead + s * p_.output) / 1_000_000, haut: (e * p_.cacheWrite + s * p_.output) / 1_000_000,
     });
   }

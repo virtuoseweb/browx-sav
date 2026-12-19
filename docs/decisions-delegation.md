@@ -1448,3 +1448,35 @@ Lien avec l'existant : `S4-HUMAIN-SANS-NUMERO-DECISION` (2026-11-22) retient dé
 Non décidé, à Simon : bloquer toute nouvelle conversation d'une cliente dès que l'équipe a écrit en dernier ailleurs, même sans citation (32 des 246 premiers messages répondus en simulation ; beaucoup sont des demandes sans rapport).
 Limites : 2 des 11 relances certaines échappent (l'équipe n'est plus la dernière autrice, ou plus de 30 jours) ; une relance sans citation n'est pas vue.
 Inchangé : aucune écriture externe ; rien ne part seul.
+
+## Réponse composée à partir des messages types proches (`MODELES-PROCHES-1219`, Brow.X, 2026-12-19)
+
+Demande de Brow.X (15 h 12) : « lorsqu'un message type n'existe pas il prend en compte l'ensemble des messages types + base de connaissance sans tout
+charger inutilement en cherchant intelligemment les modèles qui pourraient être pertinents puis il crée sa réponse et ne reste pas bloqué, il s'en sert
+même si pas encore validé par l'équipe ». Remplace la décision du 2026-12-15 « une fiche à valider n'est jamais utilisée ».
+
+Construit : le rédacteur de la voie C et son juge reçoivent, en plus des fiches générales de la base, le texte des quatre messages types les plus
+proches du message (`core/modeles-proches.ts`, recherche par mots, sans appel de plus ; rien sous le seuil). Le texte est rendu sans variable, sans lien,
+sans salutation ni signature. Les contrôles du code ne changent pas : aucun état non étayé, aucune date, aucun montant, aucune promesse, juge qui ne peut
+que refuser. En ombre seulement ; `redaction_envoi` reste fermé (Simon).
+
+Mesure (boucle, mêmes 59 étapes que `action1219`, 2026-12-19) : témoin sans correction 11 « comme l'équipe », 13 accusés, 6 écarts nets, 21 laissées ;
+avec les messages types proches 11, 8, 7, 25. Le bruit entre deux tours identiques est d'environ 1 par case : « comme l'équipe » ne monte pas, les accusés
+baissent au profit de demandes laissées. Le blocage restant vient des actions (annuler, renvoyer, facture), pas du texte. Non branché au passage réel.
+
+## Tous les appels sur Haiku 5.5 (`TOUT-HAIKU-1219`, Brow.X, 2026-12-19)
+
+Décision de Brow.X (15 h 27) : « tout doit être haiku 5.5 je t'ai jamais demandé d'utiliser autre chose une fois que l'app est prête sinon consomme trop
+de crédit api ». Remplace le choix Haiku/Sonnet par tâche et le juge de rédaction sur un modèle plus fort que le rédacteur.
+
+Construit : `MODELE_B` (moteur, recours, suite, base de connaissance, rédaction, pièces, recherche web), `MODELE_ENQUETE` (enquête, proposition, réponse
+prête, retouche), `MODELE_JUGE_REDACTION` et `MODELE_TRADUCTION` valent `claude-haiku-5-5` ; l'agent interrogeable prend Haiku par défaut (Sonnet reste
+une valeur permise du réglage, à ne plus choisir). Le juge de rédaction reste un appel séparé, avec sa propre consigne, qui ne peut que refuser.
+Coûts (`store/appels-ia.ts`) : les appels nouveaux sont chiffrés au prix Haiku ; les fourchettes des passages d'avant le détail des jetons gardent le
+prix Sonnet (`MODELE_HISTORIQUE_COUTS`) ; enquête, pièces et suite se rapprochent sans le modèle pour ne pas compter deux fois une ligne déjà écrite en Sonnet.
+
+Mesure (même boucle) : Sonnet et Opus avec les messages types proches 11 « comme l'équipe », 8 accusés, 7 écarts nets, 25 laissées, 0,772 $ ;
+tout Haiku 11, 8, 5, 28, 0,097 $. Le tour témoin d'avant coûtait 0,651 $. La justesse mesurée ne baisse pas, le coût est divisé par près de sept.
+
+Limites : la recherche web faite à l'avance (`web_search_20260318`) n'a pas été rejouée par un appel réel sur Haiku 5.5 ; un passage d'avant le
+2026-12-19 au format de comptes actuel et sans ligne écrite est désormais chiffré au prix Haiku, donc en dessous du prix payé (`SUIVI-COUTS-HISTORIQUE-HAIKU`).

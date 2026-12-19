@@ -15,7 +15,8 @@ import { isFatal } from './classify.ts';
 import { CODES_MESSAGE } from './modeles.ts';
 import type { UsageFacture } from './prix-claude.ts';
 
-export const MODELE_ENQUETE = 'claude-sonnet-5-5';
+// TOUT-HAIKU-1219 (Brow.X, 2026-12-19 : « tout doit être haiku 5.5 […] sinon consomme trop de crédit api ») : enquête, proposition, réponse prête et retouche sur Haiku 5.5 (avant : Sonnet 5.5).
+export const MODELE_ENQUETE = 'claude-haiku-5-5';
 export const VERSION_ENQUETE = 'enquete-2'; // entre dans l'empreinte : changer le prompt ou les faits relance les enquêtes (2 : commande retrouvée par l'adresse e-mail)
 export const MAX_TOKENS_ENQUETE = 4096;
 // PLAFONDS-LEVES (2026-11-24, anciens : 10 et 40).

@@ -127,15 +127,15 @@ describe('signatures et sélection', () => {
 });
 
 describe('appel (faux client)', () => {
-  it('modèle Sonnet 5.5, une pièce par appel, image avant la consigne, aucun nom ni identifiant Gmail transmis', async () => {
+  it('modèle Haiku 5.5 (TOUT-HAIKU-1219), une pièce par appel, image avant la consigne, aucun nom ni identifiant Gmail transmis', async () => {
     assert.equal(MODELE_PIECES, MODELE_B);
-    assert.equal(MODELE_PIECES, 'claude-sonnet-5-5');
+    assert.equal(MODELE_PIECES, 'claude-haiku-5-5');
     assert.equal(MODELE_PIECES_COUTS, MODELE_PIECES);
     const c = client(() => reponse(CODES));
     const r = await lireUnePiece(c, JPEG(), 'jpeg', { intention: 'livre_non_recu', carrierCode: 'GLS_DEU', prenom: 'Camille' });
     assert.equal(r.ok, true);
     const p = c.appels[0];
-    assert.equal(p.model, 'claude-sonnet-5-5');
+    assert.equal(p.model, MODELE_PIECES);
     assert.equal(p.output_config.effort, 'low');
     assert.equal(p.tools, undefined);
     assert.equal(p.tool_choice, undefined);
@@ -174,7 +174,7 @@ describe('appel (faux client)', () => {
     assert.match(flux4, /Pièce demandée par ce flux/);
     assert.match(flux4, /Formulaire attendu : attestation de non-réception GLS/);
   });
-  it('paramètres : schéma fermé dans output_config, aucun forçage d\'outil (Sonnet 5.5 le refuse)', () => {
+  it('paramètres : schéma fermé dans output_config, aucun forçage d\'outil (les modèles 5.5 le refusent)', () => {
     const p = parametresPiece(PNG, 'png', CTX) as any;
     assert.equal(p.output_config.format.type, 'json_schema');
     assert.equal(p.output_config.format.schema.additionalProperties, false);
@@ -190,7 +190,7 @@ describe('lecture d\'un fil : plafonds, coûts, report, arrêt', () => {
     assert.deepEqual(r.type === 'lu' ? r.lecture.lues.map((p) => p.rang) : null, [1, 2]);
     assert.equal(c.appels.length, 2);
     assert.equal(lignes.length, 2);
-    for (const l of lignes) assert.deepEqual(l, { modele: 'claude-sonnet-5-5', jetons: { inputTokens: 1800, outputTokens: 90, cacheCreationTokens: 0, cacheReadTokens: 600 } });
+    for (const l of lignes) assert.deepEqual(l, { modele: MODELE_PIECES, jetons: { inputTokens: 1800, outputTokens: 90, cacheCreationTokens: 0, cacheReadTokens: 600 } });
     assert.equal(comptes.pieces_appels, 2);
     assert.equal(comptes.pieces_jetons_entree, 3600);
     assert.equal(comptes.pieces_lues, 2);
