@@ -4,7 +4,7 @@
 // enquête du passage, messages du ticket) et d'une consigne facultative de l'équipe. Le texte revient dans les champs, modifiable ; rien ne part sans le
 // clic « Envoyer à Futurlog » d'une personne (store/tickets-manuels.ts, aucun chemin d'ici vers un envoi).
 // Le modèle n'a aucun outil ; sa sortie est un JSON validé par zod puis contrôlée par le code (controlerBrouillonFuturlog) : aucun nombre, lien ou
-// adresse e-mail qui ne vienne des sources, aucun autre n° de commande dans le titre (le connecteur le refuserait : connectors/futurlog-support.ts).
+// adresse e-mail qui ne vienne des sources, aucun autre n° de commande dans le titre (le connecteur du support Futurlog le refuserait).
 // Même modèle que la retouche (core/retouche.ts), effort `low`. N'importe ni core/proposition.ts ni core/reponse-prete.ts.
 import Anthropic from '@anthropic-ai/sdk';
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
