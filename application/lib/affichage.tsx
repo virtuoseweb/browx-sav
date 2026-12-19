@@ -234,7 +234,7 @@ export function Section({ titre, id, children, action }: { titre: string; id: st
 }
 
 const RAISONS: Record<Indisponible['raison'], string> = {
-  non_configure: 'variables du serveur absentes, aucune lecture faite',
+  non_configure: 'pas encore branché, rien n’a été lu',
   delai: 'pas de réponse dans le délai',
   refus: 'accès refusé',
   erreur: 'erreur de lecture',

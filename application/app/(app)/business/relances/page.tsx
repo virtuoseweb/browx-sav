@@ -13,7 +13,7 @@ import type { ButGroupe, Groupe } from '../../../../lib/business.ts';
 import { chargerBase, chargerProduits, extraReachat, hrefChiffres, hrefFiche, lireConsentementGroupe, lirePaniersPartages } from '../../../../lib/chiffres-donnees.ts';
 import type { BaseChiffres, Lu, Parametres, VueProduits } from '../../../../lib/chiffres-donnees.ts';
 import { produitsAPousser } from '../../../../lib/chiffres-produits.ts';
-import { TEXTES, nombre, raisonAPousser } from '../../../../lib/chiffres-textes.ts';
+import { TEXTES, nombre, raisonAPousser, AUCUN_CHIFFRE } from '../../../../lib/chiffres-textes.ts';
 import { ANGLES_GROUPES_EMAIL, CHIFFRES_EQUIPE as M, EMAILS_EQUIPE as E, GROUPES_EMAIL_EQUIPE } from '../../../../lib/vocabulaire-equipe.ts';
 import { BandeauFraicheur } from '../bandeau-fraicheur.tsx';
 import { Selecteur } from '../selecteur.tsx';
@@ -126,7 +126,7 @@ export default async function Relances({ searchParams }: { searchParams: Promise
     return (<><EnTeteEquipe titre="Relances" courant="Relances" ariane={ariane} /><EtatVide>{TEXTES.sourceIllisible}</EtatVide></>);
   }
   if (b.etat === 'vide') {
-    return (<><EnTeteEquipe titre="Relances" courant="Relances" ariane={ariane} /><BandeauFraicheur couverture={b.couverture} dernierJour={null} /><EtatVide>Aucun chiffre enregistré pour le moment.</EtatVide></>);
+    return (<><EnTeteEquipe titre="Relances" courant="Relances" ariane={ariane} /><BandeauFraicheur couverture={b.couverture} dernierJour={null} /><EtatVide>{AUCUN_CHIFFRE}</EtatVide></>);
   }
   const lu = lireGroupe(params);
   const reachat = lu !== null && estGroupeProduit(lu) ? lu : null;

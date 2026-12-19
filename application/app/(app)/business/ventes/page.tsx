@@ -21,8 +21,7 @@ import type { EcartMesure, MoisSerie } from '../../../../lib/chiffres-ventes.ts'
 import type { Lancements } from '../../../../lib/chiffres-lancements.ts';
 import {
   METHODES_PREVISION, MOIS, TEXTES, ecartEnMots, euros, phraseCroissance, fourchetteFinDeMois, nombre, phraseClientelePartielle, phraseDecomposition, phraseErreurPrevision, phraseEtatPlage, phraseMarge,
-  METHODES_COURTES, NOMS_MOMENTS, effetEnMots, phraseErreurCourte, phraseMoments, plageCourte, phraseMotifPrevision, pourcent, valeurOuAbsence,
-} from '../../../../lib/chiffres-textes.ts';
+  METHODES_COURTES, NOMS_MOMENTS, effetEnMots, phraseErreurCourte, phraseMoments, plageCourte, phraseMotifPrevision, pourcent, valeurOuAbsence, AUCUN_CHIFFRE } from '../../../../lib/chiffres-textes.ts';
 import { CHIFFRES_EQUIPE as M } from '../../../../lib/vocabulaire-equipe.ts';
 import { BandeauFraicheur } from '../bandeau-fraicheur.tsx';
 import { Selecteur } from '../selecteur.tsx';
@@ -247,14 +246,14 @@ export default async function Ventes({ searchParams }: { searchParams: Promise<P
     return (<><EnTeteEquipe titre="Ventes" courant="Ventes" ariane={[{ href: '/business', libelle: M.titre }]} /><EtatVide>{TEXTES.sourceIllisible}</EtatVide></>);
   }
   if (b.etat === 'vide') {
-    return (<><EnTeteEquipe titre="Ventes" courant="Ventes" ariane={[{ href: '/business', libelle: M.titre }]} /><BandeauFraicheur couverture={b.couverture} dernierJour={null} /><EtatVide>Aucun chiffre enregistré pour le moment.</EtatVide></>);
+    return (<><EnTeteEquipe titre="Ventes" courant="Ventes" ariane={[{ href: '/business', libelle: M.titre }]} /><BandeauFraicheur couverture={b.couverture} dernierJour={null} /><EtatVide>{AUCUN_CHIFFRE}</EtatVide></>);
   }
   const clientele = chargerClientele(db, b);
   const lancements = chargerLancements(db, b);
   const extra = extraDe(params.lancements);
   return (
     <>
-      <EnTeteEquipe titre="Ventes" courant="Ventes" ariane={[{ href: hrefChiffres('/business', b.choix, extra), libelle: M.titre }]} actions={<Link href={hrefChiffres(`${CHEMIN}/export`, b.choix, extra)} className="bouton bouton-secondaire" data-export prefetch={false}>Télécharger en CSV</Link>} />
+      <EnTeteEquipe titre="Ventes" courant="Ventes" ariane={[{ href: hrefChiffres('/business', b.choix, extra), libelle: M.titre }]} actions={<Link href={hrefChiffres(`${CHEMIN}/export`, b.choix, extra)} className="bouton bouton-secondaire" data-export prefetch={false}>Télécharger le tableau</Link>} />
       <Selecteur chemin={CHEMIN} choix={b.choix} periode={b.periode} erreurs={b.erreurs} repetees={b.repetees} dernierJour={b.dernierJour} extra={extra} />
       <BandeauFraicheur couverture={b.couverture} dernierJour={b.dernierJour} />
       {b.choix.contre === 'an-dernier' && <p className="cf-message marge-nulle" data-croissance-avertissement>{phraseCroissance(croissance12Mois(b.jours, b.dernierJour))}</p>}

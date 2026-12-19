@@ -28,7 +28,7 @@ export default async function Revendeuses() {
   const t = totauxRevendeuses(lignes);
   return (
     <>
-      <EnTeteEquipe titre="Revendeuses" courant="Revendeuses" ariane={ariane} phrase="Les demandes de professionnelles, leurs commandes depuis la demande et la forme de leurs identifiants." actions={<Link href="/business/revendeuses/export" prefetch={false} className="bouton bouton-secondaire">Exporter en CSV</Link>} />
+      <EnTeteEquipe titre="Revendeuses" courant="Revendeuses" ariane={ariane} phrase="Les demandes de professionnelles, leurs commandes depuis la demande et la forme de leurs identifiants." actions={<Link href="/business/revendeuses/export" prefetch={false} className="bouton bouton-secondaire">Télécharger le tableau</Link>} />
       <Section titre="Résumé" id="resume">
         <p className="marge-nulle" data-total={t.demandes}>
           <span className="cf-nombre">{nombre(t.demandes)}</span> revendeuse{t.demandes > 1 ? 's' : ''}, <span className="cf-nombre">{nombre(t.reliees)}</span> reliée{t.reliees > 1 ? 's' : ''} à une cliente Shopify,{' '}

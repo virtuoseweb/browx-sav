@@ -49,7 +49,7 @@ export function controlerCatalogue(variantes: readonly VarianteBoutique[], stock
     const s = parCode.get(v.sku);
     if (s === undefined) boutiqueSeule.push(ligne(v, 'Dans la boutique, absent de l’entrepôt'));
     const ean = s?.codeBarre?.trim() ?? '';
-    if (s === undefined) sansEan.push(ligne(v, 'Code-barres absent : SKU absent de l’entrepôt'));
+    if (s === undefined) sansEan.push(ligne(v, 'Code-barres absent : code absent de l’entrepôt'));
     else if (ean === '') sansEan.push(ligne(v, 'Code-barres vide à l’entrepôt'));
     else if (!/^\d+$/u.test(ean) || (ean.length !== 8 && ean.length !== 13)) sansEan.push(ligne(v, `Code-barres ${ean} : 8 ou 13 chiffres attendus`));
     else if (!eanValide(ean)) sansEan.push(ligne(v, `Code-barres ${ean} : clé de contrôle fausse`));

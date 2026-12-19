@@ -1,7 +1,7 @@
 // Mots et période de la page « Pourquoi laissées » (POURQUOI-1216). Module pur, testé par pourquoi-laissees.spec.ts.
 export const POURQUOI = {
   titre: 'Pourquoi laissées',
-  intro: 'Chaque raison pour laquelle le service vous a laissé des demandes, la plus fréquente d’abord : ce qui l’a arrêté, ce qui manque et ce qu’il faudrait changer pour qu’il le fasse seul.',
+  intro: 'Pourquoi le service vous a laissé des demandes, la raison la plus fréquente d’abord.',
   periode: 'Période',
   jours: (j: number): string => `${j} jours`,
   total: (n: number, j: number): string => `${n} demande${n > 1 ? 's' : ''} laissée${n > 1 ? 's' : ''} sur ${j} jours`,

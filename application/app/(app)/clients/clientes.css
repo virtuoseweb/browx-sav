@@ -141,3 +141,8 @@
 .fc-details[open] > summary { margin-bottom: var(--e-3); }
 /* Lot U8 : au téléphone, le titre repliable fait 44 px (cible tactile, docs/design.md §8). */
 @media (max-width: 600px) { .fc-details > summary { min-height: var(--cible-tactile); } }
+
+/* Téléphone (lot écrans métier, 2026-12-19) : les deux seuils chiffrés côte à côte, pour que les filtres ne prennent plus tout l'écran. */
+@media (max-width: 600px) {
+  .carnet-filtres .filtre.filtre-demi { flex: 1 1 calc(50% - var(--e-3)); min-width: 0; }
+}
