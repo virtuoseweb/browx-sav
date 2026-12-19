@@ -4,7 +4,7 @@
 // cette largeur, avant la conversation. Rendu serveur replié (la largeur n'est connue qu'au navigateur) : au bureau, il s'ouvre à
 // l'hydratation, dans sa propre colonne, sans déplacer la conversation. Une fois ouvert ou fermé à la main, il garde ce choix.
 // TexteMessage : corps d'un message ; replié, un aperçu sans lignes vides ni formule d'appel (lib/conversation.ts), quatre lignes puis
-// « Lire tout » ; déplié, le texte entier tel qu'écrit.
+// « Lire la suite » ; déplié, le texte entier tel qu'écrit.
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useFormStatus } from 'react-dom';
@@ -40,7 +40,7 @@ export function TexteMessage({ texte, id }: { texte: string; id: string }) {
       <p id={id} data-texte-cliente="" className={`corps-texte${replie ? ' corps-texte-replie' : ''}`}>{replie ? apercuMessage(texte) : texte}</p>
       {long && (
         <button type="button" className="lien-bouton" aria-expanded={entier} aria-controls={id} onClick={() => setEntier(!entier)}>
-          {entier ? 'Réduire' : 'Lire tout'}
+          {entier ? 'Réduire' : 'Lire la suite'}
         </button>
       )}
     </>
