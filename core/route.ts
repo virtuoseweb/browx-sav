@@ -546,6 +546,11 @@ export function sousRaisons(e: Entree, sortie: Sortie): string[] {
     if (e.texteMasque.includes(connus[2]!)) codes.push('invisibles');
     if (e.texteMasque.split('\n').some((l) => l.trim() !== '' && !connus.includes(l))) codes.push('commentaire_ou_bloc');
   }
+  // FUSION-REFUS-1219 : pourquoi un message à plusieurs demandes n'a pas donné une réponse fusionnée (`sousraison_mixed_fusion_<raison>`).
+  if (sortie.motif === 'mixed' && e.contexte.suite?.fusion === true) {
+    const refus = raisonRefusFusion(e);
+    if (refus !== null) codes.push(`fusion_${refus}`);
+  }
   // Garde de lecture élargie : la route que le texte récupéré aurait eue, pour la mesure en ombre (`sousraison_<motif>_lecture_<route>`).
   if (sortie.diagnostic.lectureElargie !== undefined) codes.push(`lecture_${sortie.diagnostic.lectureElargie.route}`);
   if (sortie.motif === 'piece_jointe_inattendue' || sortie.motif === 'texte_a_lire_pieces') {
@@ -684,11 +689,25 @@ function gardeDuMessageEntier(e: Entree): boolean {
 
 // Chaque demande routée seule (A = B = sa lecture, sans `mixed`), flux coupés compris : admissible si elle donne un modèle, sans action ni urgence ni
 // variante, et les deux modèles diffèrent. Le même modèle déjà parti dans le dossier est refusé par la garde de la suite (invariant 2) de chaque routage.
-function fusionDeDeuxDemandes(e: Entree, A: SortieClassifieur, B: SortieClassifieur): { fusion: NonNullable<Diagnostic['fusion']>; a: Sortie; b: Sortie } | null {
+type FusionLue = { fusion: NonNullable<Diagnostic['fusion']>; a: Sortie; b: Sortie };
+function fusionDeDeuxDemandes(e: Entree, A: SortieClassifieur, B: SortieClassifieur): FusionLue | null {
+  const f = lireFusion(e, A, B);
+  return 'refus' in f ? null : f;
+}
+
+// FUSION-REFUS-1219 : la même lecture, avec la raison d'un refus en code court (compteur `sousraison_mixed_fusion_<raison>` du passage, jamais écrite en
+// base) : `seconde_absente` (aucun classifieur ne nomme la seconde demande et les deux lisent la même), `seconde_un_seul`, `seconde_egale`,
+// `paires_differentes`, `garde_message_entier`, `d1_<motif>` ou `d2_<motif>` (la demande, routée seule, ne donne pas un modèle sans action), `meme_modele`.
+function lireFusion(e: Entree, A: SortieClassifieur, B: SortieClassifieur): FusionLue | { refus: string } {
   const paire = demandesDuMessage(A, B);
-  if (paire === null) return null;
+  if (paire === null) {
+    const nomme = (c: SortieClassifieur): boolean => c.mixed && c.intentionSeconde != null;
+    if (!nomme(A) && !nomme(B)) return { refus: 'seconde_absente' };
+    if (nomme(A) !== nomme(B)) return { refus: 'seconde_un_seul' };
+    return { refus: A.intentionSeconde === A.intention || B.intentionSeconde === B.intention ? 'seconde_egale' : 'paires_differentes' };
+  }
   const passages = passagesDesDemandes(e, A, B, paire);
-  if (passages !== null && gardeDuMessageEntier(e)) return null;
+  if (passages !== null && gardeDuMessageEntier(e)) return { refus: 'garde_message_entier' };
   const seule = (c: SortieClassifieur, passage: string | null): Sortie => {
     const lu = { ...c, mixed: false, intentionSeconde: null, passagePremiere: null, passageSeconde: null, ...(passage === null ? {} : { passages: [passage] }) };
     return couperFlux(routerSansInterrupteur({ ...e, A: lu, B: { ...lu }, ...(passage === null ? {} : { passageLu: passage }) }), e.contexte.fluxCoupes);
@@ -698,9 +717,22 @@ function fusionDeDeuxDemandes(e: Entree, A: SortieClassifieur, B: SortieClassifi
   const admissible = (x: Sortie): boolean =>
     x.route !== 'exception' && x.route !== 'aucune_action' && x.codeMessage !== null && x.actions.length === 0 && !x.urgente && x.variante === null &&
     !(e.contexte.fluxCoupes ?? []).includes(fluxDeDecision(x) ?? ''); // flux coupé, même quand la route du jour est déjà l'exception (ombre)
-  if (!admissible(a) || !admissible(b) || a.codeMessage === b.codeMessage) return null;
+  const decoupe = passages === null ? '_sans_decoupage' : '';
+  // Raison d'une demande non admissible : le motif de son exception, sinon sa route (modèle avec action, urgence, variante, flux coupé).
+  const raison = (x: Sortie): string => {
+    if (x.route === 'exception') return x.motif;
+    return ['inadmissible', x.route].join('_');
+  };
+  if (!admissible(a)) return { refus: `d1_${raison(a)}${decoupe}` };
+  if (!admissible(b)) return { refus: `d2_${raison(b)}${decoupe}` };
+  if (a.codeMessage === b.codeMessage) return { refus: 'meme_modele' };
   // Trace de concordance : le motif où chaque demande, routée seule, a abouti (la lecture de A et celle de B sont chacune confirmées par le routage).
   return { fusion: { codes: [a.codeMessage!, b.codeMessage!], intentions: [paire[0].intention, paire[1].intention], motifs: [a.motif, b.motif] }, a, b };
+}
+export function raisonRefusFusion(e: Entree): string | null {
+  if (e.A === null || e.B === null) return null;
+  const f = lireFusion(e, e.A, e.B);
+  return 'refus' in f ? f.refus : null;
 }
 
 function routerSansInterrupteur(e: Entree): Sortie {

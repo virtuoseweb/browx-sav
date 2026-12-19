@@ -6,9 +6,9 @@ import type { FilGmail, MessageGmail } from '../connectors/gmail.ts';
 import { ETAT_SIMULE_VIDE, SANS_ETAT_STOCKE, analyserFil, construireEntree, etatApresRang, nosEnvois } from '../jobs/entree.ts';
 import { CONVERSATION_INITIALE } from './conversation.ts';
 import type { EtatStocke, FilAnalyse, ParametresEntree } from '../jobs/entree.ts';
-import { router } from './route.ts';
+import { raisonRefusFusion, router, sousRaisons } from './route.ts';
 import { traiterSignalement } from './signalement.ts';
-import type { CommandeLue, ReclamationLue, Sortie, SortieClassifieur } from './route.ts';
+import type { CommandeLue, Entree, ReclamationLue, Sortie, SortieClassifieur } from './route.ts';
 import type { LectureSuite, ReglagesSuite } from './suite.ts';
 
 const BOITE = 'sav@browx.example';
@@ -53,14 +53,15 @@ interface Cas extends Partial<Omit<ParametresEntree, 'stocke'>> {
   stocke?: Partial<EtatStocke>; texte: string; avant?: string; suite?: ReglagesSuite | null; lecture?: LectureSuite; ab?: SortieClassifieur | null;
   reclamation?: ReclamationLue; cmd?: Partial<CommandeLue>; pj?: boolean;
 }
-export function decider(o: Cas): Sortie {
+export const decider = (o: Cas): Sortie => router(entreeDe(o));
+function entreeDe(o: Cas): Entree {
   const { stocke, texte, avant, suite = SUITE, lecture, ab = null, reclamation, cmd, ...reste } = o;
-  return router(construireEntree({
+  return construireEntree({
     fil: filDe(texte, avant), maintenant: MAINTENANT, passage: '11h', rang: 1, A: ab, B: ab, commandes: { [NUMERO]: commande(cmd) }, autresCommandes: [],
     doublons: { autresFils: 0, elu: true }, numerosConnusBase: ['15400'], ...reste,
     ...(suite === null ? {} : { parcours: { ...reste.parcours, suite } }), ...(lecture === undefined ? {} : { lectureSuite: lecture }),
     stocke: { ...SANS_ETAT_STOCKE, modeleDejaEnvoye: 'T2', ...(reclamation === undefined ? {} : { reclamations: { [NUMERO]: reclamation } }), ...stocke },
-  }));
+  });
 }
 export const cle = (s: Sortie): string => `${s.route}>${s.routeAujourdhui}/${s.codeMessage ?? '-'}/${s.motif}`;
 
@@ -256,6 +257,34 @@ describe('fusion de deux demandes en un message', () => {
   it('même principale et même seconde, mais une demande réservée : `mixed` (chaque demande est jugée seule)', () => {
     const s = deux({ ab: { ...lnr2, intentionSeconde: 'suivi_colis' }, B: { ...lnr2, intentionSeconde: 'suivi_colis' } });
     assert.equal(s.motif, 'mixed', 'suivi en état 90 : exception pour cette partie');
+  });
+  // FUSION-REFUS-1219 : la raison du refus est comptée (`sousraison_mixed_fusion_<raison>`), sans rien changer à la décision.
+  it('raison du refus de fusion, en code court, et sous-raison du motif `mixed`', () => {
+    const cas: [string, Partial<Cas>, string][] = [
+      ['aucun classifieur ne nomme la seconde demande', { ab: ret }, 'seconde_absente'],
+      ['un seul la nomme', { ab: lnr2, B: { ...ret, intentionSeconde: null } }, 'seconde_un_seul'],
+      ['paires différentes', { ab: lnr2, B: { ...lnr2, intentionSeconde: 'suivi_colis' } }, 'paires_differentes'],
+      ['seconde égale à la principale', { ab: { ...lnr2, intentionSeconde: 'livre_non_recu' }, B: { ...lnr2, intentionSeconde: 'livre_non_recu' } }, 'seconde_egale'],
+      ['première demande à l\'équipe (suivi en état 90)', { ab: classe('suivi_colis', 'Où en est mon colis 15400', { mixed: true }) }, 'd1_'],
+      ['seconde demande à l\'équipe', { ab: { ...lnr2, intentionSeconde: 'suivi_colis' }, B: { ...lnr2, intentionSeconde: 'suivi_colis' } }, 'd2_'],
+    ];
+    for (const [nom, o, attendu] of cas) {
+      const e = entreeDe({ texte: M, ab: lnr, B: ret, lecture: NOUVELLE, cmd: LIVRE, ...o });
+      const s = router(e);
+      assert.equal(s.motif, 'mixed', nom);
+      const refus = raisonRefusFusion(e);
+      assert.ok(refus !== null && refus.startsWith(attendu), `${nom} : ${refus}`);
+      assert.match(refus!, /^[a-z0-9_]+$/, nom);
+      assert.ok(sousRaisons(e, s).includes(`fusion_${refus}`), nom);
+    }
+  });
+  it('fusion aboutie, réglage de fusion coupé ou un seul classifieur : aucune raison de refus comptée', () => {
+    const abouti = entreeDe({ texte: M, ab: lnr, B: ret, lecture: NOUVELLE, cmd: LIVRE });
+    assert.equal(raisonRefusFusion(abouti), null);
+    assert.equal(sousRaisons(abouti, router(abouti)).some((c) => c.startsWith('fusion_')), false);
+    const coupe = entreeDe({ texte: M, ab: ret, B: ret, lecture: NOUVELLE, cmd: LIVRE, suite: { ...SUITE, fusion: false } });
+    assert.equal(sousRaisons(coupe, router(coupe)).some((c) => c.startsWith('fusion_')), false);
+    assert.equal(raisonRefusFusion({ ...abouti, B: null }), null);
   });
 });
 

@@ -978,7 +978,10 @@ export async function traiterRedaction(depot: DepotRedaction, client: ClientEnqu
   // Deux demandes : la seconde intention lue (A ou B, autre que celle des faits) est remise au rédacteur ; le modèle né est rangé sous l'intention
   // `mixte`, que le moteur ne propose jamais à une demande simple (mesure seulement, jamais réemployé tel quel).
   const mixte = levees.includes('mixte');
-  const deuxieme = !mixte ? undefined : [d.entree.A?.intention, d.entree.B?.intention].find((x): x is Intention => x !== undefined && x !== f.intention);
+  // SECONDE-NOMMEE-1219 : les vrais classifieurs lisent presque toujours la même demande principale et nomment la seconde à part (`intentionSeconde`,
+  // FUSION-SECONDE-1201) : sans elle, le rédacteur ne savait rien de la seconde question et n'y répondait pas.
+  const deuxieme = !mixte ? undefined : [d.entree.A?.intention, d.entree.B?.intention, d.entree.A?.intentionSeconde, d.entree.B?.intentionSeconde]
+    .find((x): x is Intention => x != null && x !== f.intention);
   const demande: DemandeRedaction = { message: d.message, intention: f.intention, ...(deuxieme === undefined ? {} : { deuxieme }), faits, noms: d.noms, ...(d.base === undefined ? {} : { base: d.base }) };
   // Chaque appel au rédacteur compte au plafond du passage et du jour, au disjoncteur et au coût (le juge, s'il a été appelé, à son coût).
   const compterAppel = async (x: ResultatRedaction): Promise<void> => {

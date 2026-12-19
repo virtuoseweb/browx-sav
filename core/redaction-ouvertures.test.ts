@@ -9,7 +9,7 @@ import { construireMimeEnvoi } from '../connectors/gmail-envoi.ts';
 import { MARQUEUR_PERSONNALISER, porteUnMarqueur } from './a-personnaliser.ts';
 import { entreeReprise } from './banc-reprise.ts';
 import type { OptionsReprise } from './banc-reprise.ts';
-import { client, FORMATION, JUGE_OK, redige, reprise } from './banc-redaction.ts';
+import { client, CORPS_OK, FORMATION, JUGE_OK, redige, reprise } from './banc-redaction.ts';
 import { filtrerGabarit } from './filtre-texte-ia.ts';
 import { ErreurModele, refuserAPersonnaliser } from './modeles.ts';
 import {
@@ -221,5 +221,26 @@ describe('point 4 : voie C ouverte en ombre sur les exceptions du onzième rejeu
     const r2 = await jouer(client(redige('x'), JUGE_OK), { sortie: sante.sortie, apres: sante.sortie, entree: sante.entree, texte });
     assert.equal(r2.issue, null);
     assert.ok(r2.k.some((x) => /^redaction_(exclue_(dure_)?sante|non_tentee)/.test(x)), JSON.stringify(r2.k));
+  });
+});
+
+// SECONDE-NOMMEE-1219 : les vrais classifieurs lisent la même demande principale et nomment la seconde à part (`intentionSeconde`) ; avant, le rédacteur
+// ne recevait que la principale et ne répondait pas à la seconde question.
+describe('message à deux demandes : la seconde intention nommée par les classifieurs est remise au rédacteur', () => {
+  const contenuDe = (cl: ReturnType<typeof client>): string => JSON.stringify(cl.appels[0]?.messages ?? cl.appels[0]);
+  it('A et B lisent la même principale et nomment la seconde : `<intention>` porte les deux', async () => {
+    // Sortie du cas passant (reprise du moteur), entrée du message mêlé : la garde `mixte` est levée par le code de la rédaction, comme dans redaction.test.ts.
+    const { sortie } = reprise();
+    const entree = entreeReprise(FORMATION, { a: { mixed: true, intentionSeconde: 'facture' }, b: { mixed: true, intentionSeconde: 'facture' } });
+    const cl = client(redige(CORPS_OK), JUGE_OK);
+    const r = await jouer(cl, { sortie, entree });
+    assert.ok(cl.appels.length >= 1, JSON.stringify(r.k));
+    assert.match(contenuDe(cl), /<intention>[a-z_]+ et facture<\/intention>/);
+  });
+  it('message simple : une seule intention, comme avant', async () => {
+    const { entree, sortie } = reprise();
+    const cl = client(redige(CORPS_OK), JUGE_OK);
+    await jouer(cl, { sortie, entree });
+    assert.match(contenuDe(cl), /<intention>[a-z_]+<\/intention>/);
   });
 });
