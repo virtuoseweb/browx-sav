@@ -105,8 +105,10 @@ export function estReponseAutomatique(m: MessageGmail): boolean {
   );
 }
 
+// Formulaire de contact : l'e-mail de Shopify, ou le message déposé par l'application quand la cliente joint des photos (signé,
+// connectors/gmail-formulaire.ts ; même objet, même corps).
 export const estFormulaire = (m: MessageGmail): boolean =>
-  duDomaine(m.de.adresse, 'shopify.com') && OBJET_FORMULAIRE.test(m.objet);
+  (duDomaine(m.de.adresse, 'shopify.com') || m.formulaireSigne === true) && OBJET_FORMULAIRE.test(m.objet);
 
 // Cause d'exclusion du premier message externe, sans regarder le texte.
 export function exclusionDuMessage(m: MessageGmail): Exclusion | null {

@@ -1,4 +1,5 @@
 // Connecteur Gmail en lecture seule : aucune méthode d'écriture ; seule dépendance, parse5 (arbre HTML WHATWG).
+import { ENTETE_SIGNATURE, cleDuProcessus, signatureValide } from './formulaire-signature.ts';
 import { parse, parseFragment } from 'parse5';
 import type { DefaultTreeAdapterTypes } from 'parse5';
 // Les pièces jointes sont décrites depuis l'arbre MIME (nom, type, taille, partId, attachmentId) sans être téléchargées ; leur contenu ne se lit
@@ -55,6 +56,9 @@ export interface MessageGmail {
   // (sans question propre). Le texte ne sert qu'à refuser l'exclusion, jamais à la donner. Présent seulement à true ; exclusionDuMessage en fait
   // une notification. Tout le reste suit le chemin normal (la partie calendrier y est une pièce : piece_jointe_inattendue).
   invitationAgenda?: true;
+  // Message du formulaire de contact avec photos, déposé par l'application dans la boîte (connectors/gmail-formulaire.ts) et signé : vaut, pour la
+  // reconnaissance du formulaire et l'authentification (eval/extract.ts estFormulaire, jobs/entree.ts R13 a), l'e-mail de Shopify. Présent seulement à true.
+  formulaireSigne?: true;
 }
 
 // Une pièce décrite par l'arbre MIME. `cle` : partId de Gmail ('r' pour la racine, dont le partId est vide), stable d'une lecture à l'autre ;
@@ -102,6 +106,8 @@ const ENTETES_UTILES = new Set([
   'precedence', 'list-unsubscribe', 'return-path', 'bcc',
   // R13 a : seule la première occurrence est gardée, celle que Gmail place en tête (jobs/entree.ts, authentifieParGoogle).
   'authentication-results',
+  // Formulaire avec photos déposé par l'application (connectors/gmail-formulaire.ts) : signature vérifiée au décodage, jamais crue telle quelle.
+  ENTETE_SIGNATURE,
 ]);
 
 const attendre = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
@@ -1234,6 +1240,10 @@ export function decoderMessage(brut: BrutMessage): MessageGmail {
     piecesJointes: c.pieces,
     pieces: c.liste,
     nomsPieces: [...new Set(c.noms.flatMap((n) => [n, assainirNomPiece(n)]).filter((n) => n !== ''))],
+    ...(signatureValide(cleDuProcessus(), entetes[ENTETE_SIGNATURE], entetes['message-id'], entetes['reply-to'] ? analyserAdresse(entetes['reply-to']).adresse : undefined,
+      decoderMotsEncodes(entetes.subject ?? ''))
+      ? { formulaireSigne: true as const }
+      : {}),
     ...(c.calendrier && c.liste.every(estPieceAgenda) && sansQuestionPropre(decoderMotsEncodes(entetes.subject ?? ''), visibleHtml === null ? plain : visibleHtml.texte) &&
       invitationPure(decoderMotsEncodes(entetes.subject ?? ''), textesAgenda(plain, brutHtml, visibleHtml === null ? plain : visibleHtml.texte), c.ics, analyserAdresse(entetes.from ?? '').nom)
       ? { invitationAgenda: true as const }

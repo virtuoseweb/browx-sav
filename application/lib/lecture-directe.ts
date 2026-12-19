@@ -116,7 +116,7 @@ const avecJetonShopify = <T>(config: ConfigShopify, o: Options, utiliser: (jeton
     return { jeton: j.jeton, expireLe: j.expireLe };
   }, utiliser, refusShopify, o.maintenant ?? Date.now);
 
-const avecJetonGmail = <T>(acces: { refreshToken: string; clientId: string; clientSecret: string }, o: Options, utiliser: (jeton: string) => Promise<T>): Promise<T> =>
+export const avecJetonGmail = <T>(acces: { refreshToken: string; clientId: string; clientSecret: string }, o: Options, utiliser: (jeton: string) => Promise<T>): Promise<T> =>
   avecJeton(`gmail:${acces.clientId}`, async (now) => {
     const j = await echangerJeton(acces.refreshToken, acces.clientId, acces.clientSecret);
     // Durée absente : pas de cache (expireLe déjà dans la marge), un échange par affichage comme avant.

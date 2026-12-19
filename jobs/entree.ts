@@ -612,7 +612,9 @@ export function analyserFil(fil: FilGmail, boite: string, nos: NosEnvois = SANS_
   const demandeur = demandeurDe(premier);
   // R13 a sur chaque message de l'unité : tous lus sous la même identité, chacun authentifié pour son propre domaine.
   const authentifie = demandeur !== '' && unite.every((m) =>
-    demandeurDe(m) === demandeur && authentifieParGoogle(m, estFormulaire(m) ? 'shopify.com' : domaineDe(m.de.adresse)));
+    demandeurDe(m) === demandeur && (estFormulaire(m) && m.formulaireSigne === true
+      ? true // formulaire avec photos déposé et signé par l'application (connectors/gmail-formulaire.ts) : même garantie que shopify.com
+      : authentifieParGoogle(m, estFormulaire(m) ? 'shopify.com' : domaineDe(m.de.adresse))));
   return {
     type: 'retenu',
     fil: {
