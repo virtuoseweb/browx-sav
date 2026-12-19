@@ -30,6 +30,8 @@
   --error: #ee0000;
   --error-deep: #c50000;
   --error-soft: #f7d4d6;
+  /* Survol du bouton destructif (était écrit en dur dans la règle). */
+  --error-fort: #a00000;
   --warning: #f5a623;
   --warning-deep: #ab570a;
   --warning-soft: #ffefcf;
@@ -250,7 +252,7 @@ a { color: var(--link-deep); text-decoration: none; }
 .bouton-secondaire:hover { border-color: var(--action); background: var(--canvas-soft); }
 .bouton-grand { height: 40px; width: 100%; }
 .bouton-destructif, .bouton-destructif:visited { background: var(--error-deep); color: var(--on-ink); border: 1px solid var(--error-deep); }
-.bouton-destructif:hover { background: #a00000; border-color: #a00000; }
+.bouton-destructif:hover { background: var(--error-fort); border-color: var(--error-fort); }
 .case { display: flex; align-items: flex-start; gap: var(--e-2); cursor: pointer; color: var(--ink); }
 .case input { width: 16px; height: 16px; margin: 2px 0 0; flex: none; accent-color: var(--action); }
 .champ {
@@ -942,7 +944,7 @@ td.td-court .rangee { flex-wrap: nowrap; }
 .liste-etapes .etape { display: flex; align-items: baseline; gap: 8px; }
 .liste-etapes .etape-marque { inline-size: 1.25em; text-align: center; font-weight: 600; }
 .liste-etapes .etape-faite .etape-marque { color: var(--success-deep); }
-.liste-etapes .etape-a_venir .etape-libelle { color: var(--ink-muted, inherit); opacity: .7; }
+.liste-etapes .etape-a_venir .etape-libelle { color: var(--body); opacity: .7; }
 .liste-etapes .etape-en_cours .etape-libelle { font-weight: 600; }
 .aj-actualiser { margin-block-start: 8px; }
 

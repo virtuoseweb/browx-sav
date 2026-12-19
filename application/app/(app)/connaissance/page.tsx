@@ -44,13 +44,15 @@ export default async function PageConnaissance({ searchParams }: { searchParams:
   const date = (d: Date) => quand(d, maintenant);
   const qui = (a: string) => parQui(a, moi);
   const vide = chiffres !== null && liste !== null && liste.total === 0 && !filtreActif(f) && (questions?.length ?? 0) === 0;
-  const ajouter = <Link href="/connaissance/nouvelle" className="bouton bouton-principal">{CONNAISSANCE.ajouter}</Link>;
+  // Un seul bouton principal par écran (tour 2 de la flotte) : base vide, « Ajouter » vit dans l'état vide seul ; base remplie, le geste du jour
+  // est « Vérifier la sélection » (informations à trier), donc « Ajouter » passe en secondaire dans l'en-tête.
+  const ajouter = (variante: 'principal' | 'secondaire') => <Link href="/connaissance/nouvelle" className={`bouton bouton-${variante}`}>{CONNAISSANCE.ajouter}</Link>;
   return (
     <>
-      <EnTete titre={CONNAISSANCE.titre} phrase={CONNAISSANCE.intro} actions={ajouter} />
+      <EnTete titre={CONNAISSANCE.titre} phrase={CONNAISSANCE.intro} {...(vide ? {} : { actions: ajouter('secondaire') })} />
       <ReglagesEcran ecran="connaissance" q={p} />
       <RetourConnaissance code={codeRetour(p.info)} />
-      {vide ? <EtatVide action={ajouter}>{CONNAISSANCE.vide}</EtatVide> : (
+      {vide ? <EtatVide action={ajouter('principal')}>{CONNAISSANCE.vide}</EtatVide> : (
         <>
           <CartesMesure c={chiffres} />
           <Section titre={CONNAISSANCE.semaine} id="kc-semaine">
