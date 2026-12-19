@@ -720,7 +720,7 @@ export function VueEquipe({ x, enquete = null, demander = null, autres = null, s
           </section>
           {/* FIL-FUTURLOG-1218 : tickets Futurlog du dossier, leurs messages, et l'écriture à Futurlog. */}
           <Suspense fallback={null}>
-            <EchangesFuturlog dossierId={d.id} commandes={[...new Set([...(d.commande === null ? [] : [d.commande]), ...d.commandes])]} recherche={x.recherche} maintenant={maintenant} />
+            <EchangesFuturlog dossierId={d.id} commandes={[...new Set([...(d.commande === null ? [] : [d.commande]), ...d.commandes, ...(x.verifiees.retrouvee === 'adresse' ? x.verifiees.numeros : [])])]} recherche={x.recherche} maintenant={maintenant} />
           </Suspense>
           {validation}
           {remboursement}

@@ -39,10 +39,14 @@ describe('rendu de l’écran Parcours', () => {
   it('dit en une phrase qu’aucune règle nouvelle ne se crée ici', () => {
     assert.ok(texte(equipe).includes(PHRASE_SANS_REGLE));
   });
-  it('chaque carte porte ses blocs « Quand », « Le service vérifie », « Il répond »', () => {
+  it('chaque carte porte ses blocs « Quand », « Il répond », et « Le service vérifie » quand il est décrit (jamais une phrase vide)', () => {
     const cartes = equipe.match(/data-code="/g)?.length ?? 0;
     assert.ok(cartes > 100, String(cartes));
-    for (const b of ['Quand', 'Le service vérifie', 'Il répond']) assert.equal(equipe.match(new RegExp(`data-bloc="${b}"`, 'g'))?.length, cartes, b);
+    for (const b of ['Quand', 'Il répond']) assert.equal(equipe.match(new RegExp(`data-bloc="${b}"`, 'g'))?.length, cartes, b);
+    const decrits = construireFlux('equipe').flatMap((f) => f.modeles).filter((m) => m.verifie.length > 0).length;
+    assert.ok(decrits > 0);
+    assert.equal(equipe.match(/data-bloc="Le service vérifie"/g)?.length, decrits);
+    assert.ok(!texte(equipe).includes('pas encore décrit'));
     assert.ok((equipe.match(/data-bloc="Il fait"/g)?.length ?? 0) > 50);
   });
   it('équipe : aucun lien d’édition sur une réclamation Futurlog, aucun lien vers l’écran de marche ; administration : les deux', () => {

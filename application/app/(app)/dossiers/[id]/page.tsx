@@ -21,6 +21,7 @@ import { jetonDeclencheur } from '../../../../lib/declencheur.ts';
 import { faitsDeLaDemande, marquesDesDecisions, traitementsDesDemandes } from '../../../../lib/demandes-base.ts';
 import { filDejaLu, sujetAffiche } from '../../../../lib/demandes.ts';
 import { empreintesDuClientShopify, identiteDuDossier } from '../../../../../store/identite.ts';
+import { commandeParEmailDuDossier } from '../../../../../store/enquetes.ts';
 import { COMMANDES_MAX, FILS_MAX, boiteSav, lireClientShopify, lireFils } from '../../../../lib/lecture-directe.ts';
 import { avecGarde, cleClientDossier, sansAdresse } from '../../../../lib/lecture-gardee.ts';
 import { roleCourant } from '../../../../lib/role.ts';
@@ -194,6 +195,7 @@ export default async function Demande({ params, searchParams }: { params: Promis
   const filsReponse = fils.slice(0, FILS_MAX);
   const lancee = <T,>(p: Promise<T>): Promise<T> => { p.catch(() => undefined); return p; };
   const pIdentite = identiteDuDossier(db, d.id).catch(() => null);
+  const pParEmail = d.commandes.length === 0 ? commandeParEmailDuDossier(db, d.id).catch(() => null) : Promise.resolve(null);
   const pRattachements = lireRattachements(db, d.id).catch(() => ({ suiteDe: null, reprisesDans: [] as number[] }));
   const pSousCategorie = lireSousCategoriesDeDossiers(db, [d.id]).catch(() => new Map<number, SousCategorieLue>());
   const pTraitement = traitementsDesDemandes(db, [d.id]).catch(() => new Map());
@@ -218,7 +220,10 @@ export default async function Demande({ params, searchParams }: { params: Promis
   // RATTACHEMENT-TARDIF-LECTURE : la demande close reprise, et celles qui reprennent celle-ci ; en échec, la page se lit sans eux.
   const rattachements = await pRattachements;
   const lies = rattachements.suiteDe !== null || rattachements.reprisesDans.length > 0;
-  const retrouvees = d.commandes.length === 0 && identite !== null ? identite.commandes.slice(0, COMMANDES_RETROUVEES_AFFICHEES) : [];
+  const parIdentite = d.commandes.length === 0 && identite !== null ? identite.commandes.slice(0, COMMANDES_RETROUVEES_AFFICHEES) : [];
+  // ENQUETE-COMMANDE-EMAIL-1219 : sans n° cité ni commande retrouvée au passage, celle que l'enquête a retrouvée par l'adresse e-mail (une seule).
+  const parEmail = parIdentite.length === 0 ? await pParEmail : null;
+  const retrouvees = parEmail === null ? parIdentite : [parEmail];
   const numeros = retrouvees.length > 0 ? retrouvees : d.commandes.slice(0, COMMANDES_MAX);
   const shopify = d.client === null || numeros.length === 0 ? null
     : avecGarde({ db, differer: after }, cleClientDossier(d.id), () => lireClientShopify(process.env, d.client!, numeros, maintenant), sansAdresse);
@@ -312,7 +317,7 @@ export default async function Demande({ params, searchParams }: { params: Promis
     bloques, autresFils, lecture,
     incertainAutreFil: faitsParFil.some((x) => motifFreres(x.faits, 'manuel') === 'reponse_en_cours_autre_fil' && (x.faits.autos.includes('ambigu') || x.faits.manuels.includes('ambigu'))), boite: boiteSav(process.env)?.toLowerCase() ?? null, shopify,
     verifiees: {
-      numeros, futurlog: futurlog.lignes, observations, retrouvee: retrouvees.length > 0 || identite?.retrouvePar === 'commande' ? identite!.retrouvePar : null,
+      numeros, futurlog: futurlog.lignes, observations, retrouvee: parEmail !== null ? 'adresse' : parIdentite.length > 0 || identite?.retrouvePar === 'commande' ? identite!.retrouvePar : null,
       tickets: chronologie.flatMap((e) => (e.genre === 'ticket' ? [{ commande: e.commande, statut: e.statut, le: e.le }] : [])),
     },
     identiteId: identite?.clientShopifyId ?? null,
