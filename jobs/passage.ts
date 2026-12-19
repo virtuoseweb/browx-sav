@@ -651,6 +651,7 @@ type Prepare =
       sansSuite?: true; // lot suites : la lecture a échoué ou manque, le fil est routé sans l'étape suite jusqu'au bout
       demande?: ParametresEntree['demande']; // REPRISE-APRES-DEMANDE-1203 : demande T9 relue à la préparation, reposée au routage final
       repriseOmbre?: DemandeLue; // REPRISE-APRES-DEMANDE-1203 : demande T9 relue, `suite_envoi` fermé : jouée au routage final si la route du jour est l'exception
+      seule?: CommandeLue; // RENVOI-PROPOSE-1219 : seule commande de l'expéditrice (rejeu), reposée sur l'entrée du routage final (commandeSeuleDuClient)
     };
 
 interface Lectures {
@@ -1100,6 +1101,15 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
       // C14 non alimenté ici (plafondParPassage null, voulu) : le rang du fil compte les fils écartés, déjà décidés ou en exception, et
       // un T1 reporté au-delà du plafond deviendrait une exception sans brouillon. Le plafond (store/db.ts, lirePlafondEnvois) vit dans
       // jobs/actions.ts, sur les envois réels du passage, T1 d'abord, brouillons exclus (docs/routage.md R15 c).
+      // RENVOI-PROPOSE-1219 : en rejeu seulement, sans n° à lire, la seule commande de l'historique déjà lu créée avant le message, pour la préparation
+      // simulée d'un renvoi ou d'une adresse (jamais dans `commandes`, jamais lue par le routeur : COMMANDE-PRESUMEE-1219, mesurée puis retirée). Aucune lecture de plus.
+      const seule = rejeu !== null && aLire.length === 0 ? commandeSeuleAvant(lectures.historique, f.messages[0]?.recuLe ?? null) : null;
+      // Mesure (rejeu, sans n° à lire) : commandes de l'historique créées avant le message (aucune, une seule, plusieurs), en comptes seulement.
+      if (rejeu !== null && aLire.length === 0) {
+        const t0 = Date.parse(f.messages[0]?.recuLe ?? '');
+        const n = Number.isNaN(t0) ? 0 : lectures.historique.filter((c) => Date.parse(c.creeeLe) < t0).length;
+        compter(`commande_seule_historique_${n === 0 ? 'aucune' : n === 1 ? 'une' : 'plusieurs'}`);
+      }
       const avant: EtatStocke = duFil === null ? (p.etatSimule != null ? etatStockeDeSimule(p.etatSimule, maintenant, aLire) : SANS_ETAT_STOCKE) // duFil n'est null qu'en rejeu (ligne 664)
         : {
           ...SANS_ETAT_STOCKE, modeleDejaEnvoye: duFil.dernierEnvoye, envoiTente: duFil.tente,
@@ -1108,9 +1118,6 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
           // routage, sans A ni B, sur cet état), relues après A et B sur tous les n° lus.
           conversation, reclamations: stockage.reclamationsOuvertes ? await stockage.reclamationsOuvertes(aLire) : {},
         };
-      // RENVOI-PROPOSE-1219 : en rejeu seulement, sans n° à lire, la seule commande de l'historique déjà lu créée avant le message, pour la préparation
-      // simulée d'un renvoi ou d'une adresse (jamais dans `commandes`, jamais lue par le routeur). Aucune lecture de plus.
-      const seule = rejeu !== null && aLire.length === 0 ? commandeSeuleAvant(lectures.historique, f.messages[0]?.recuLe ?? null) : null;
       const commandeSeuleDuClient = seule === null ? undefined : commandeLue({
         numero: seule.numero, shopify: seule, expeditions: index.get(seule.numero), erreurs, manqueParLignes: p.manqueParLignes === true, observation: observations.get(seule.numero) ?? null,
         premierMessageLe: f.messages[0]?.recuLe ?? null, demandeur: f.demandeur, autresLues: lectures.autresLues, casEnregistre: false, maintenant,
@@ -1241,7 +1248,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
           // y rend la même exception (route du jour inchangée), le recours et la base restent fermés par l'exclusion dure. En réel : rien ne change.
           const accusable = constatDemande && r.entree.pieces !== undefined && pieceLueAccusable(r.entree, r.sortie) !== null;
           if (r.entree.pieces !== undefined && ((r.sortie.motif !== 'piece_jointe_inattendue' && r.sortie.motif !== 'consigne_ia') || sansObjet || accusable)) {
-            return { type: 'classe', f, rang, A, B, tokens, lectures, connus, stocke: apres, pieces: r.entree.pieces, ...suiteDeBase(base), ...(repriseOmbre === null ? {} : { repriseOmbre }) };
+            return { type: 'classe', f, rang, A, B, tokens, lectures, connus, stocke: apres, pieces: r.entree.pieces, ...suiteDeBase(base), ...(repriseOmbre === null ? {} : { repriseOmbre }), ...(commandeSeuleDuClient === undefined ? {} : { seule: commandeSeuleDuClient }) };
           }
           ({ entree: entreeLue, sortie: lue } = r);
         }
@@ -1263,7 +1270,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
         const lu = lue.diagnostic.texteInattendu?.lu === true;
         return { type: 'decide', f, sortie, entree: entreeLue, A: lu ? A : null, B: lu ? B : null, tokens };
       }
-      return { type: 'classe', f, rang, A, B, tokens, lectures, connus, stocke: apres, ...suiteDeBase(base), ...(repriseOmbre === null ? {} : { repriseOmbre }) };
+      return { type: 'classe', f, rang, A, B, tokens, lectures, connus, stocke: apres, ...suiteDeBase(base), ...(repriseOmbre === null ? {} : { repriseOmbre }), ...(commandeSeuleDuClient === undefined ? {} : { seule: commandeSeuleDuClient }) };
     } catch (e) {
       if (estArret(e)) {
         arrete = true;
@@ -1551,7 +1558,12 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
       const entreeFinale = async (a: SortieClassifieur | null, b: SortieClassifieur | null, lectures: Lectures, demande: ParametresEntree['demande']): Promise<Entree> => {
         const commandes = await avecColisRetourne(a, b, await avecSuiviTransporteur(a, b, x.stocke, Object.fromEntries(Object.entries(lectures.commandes).map(([n, c]) =>
           [n, autres.some((o) => o.numeros.includes(n)) ? { ...c, casEnregistre: true } : c]))));
+        // RENVOI-PROPOSE-1219 : la seule commande de l'expéditrice suit jusqu'à l'entrée finale (elle n'était posée que sur l'entrée d'avant A et B), avec les
+        // mêmes lectures (suivi du transporteur, colis retourné) que les commandes citées.
+        const seule = x.seule === undefined ? undefined
+          : Object.values(await avecColisRetourne(a, b, await avecSuiviTransporteur(a, b, x.stocke, { [x.seule.numero]: x.seule })))[0];
         let e = avecLecture(construireEntree({
+          ...(seule === undefined ? {} : { commandeSeuleDuClient: seule }),
           fil: x.f, maintenant, passage: p.passage, rang: x.rang, A: a, B: b, commandes, autresCommandes: lectures.autres, historiqueLu: lectures.autresLues,
           doublons: nonAuthentifie ? { autresFils: 0, elu: true } : doublons.get(x.f.filId)!,
           numerosConnusBase: [...new Set([...x.connus, ...duDemandeur])].sort(), stocke: x.stocke,
