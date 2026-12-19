@@ -42,7 +42,7 @@ import type { Famille } from '../../../../lib/affichage.tsx';
 import { messagesEquipe, reponseDeLEquipe } from '../../../../lib/conversation.ts';
 import type { MessageDeLaConversation } from '../../../../lib/conversation.ts';
 import {
-  actionsDuService, enBref, etatEnMots, faitsVerifies, nomCourt, notificationDemande, quand, quandCourt, filDejaLu, ligneGmail, raisonLaissee, sujetAffiche, sujetDansTitre,
+  actionsDuService, enBref, etatEnMots, faitsVerifies, nomCourt, notificationDemande, quand, filDejaLu, ligneGmail, raisonLaissee, sujetAffiche, sujetDansTitre,
 } from '../../../../lib/demandes.ts';
 import { valeurFil } from '../../../../lib/demandes-base.ts';
 import type { EntreesVerifiees, Fait } from '../../../../lib/demandes.ts';
@@ -70,6 +70,8 @@ import type { DossierResume, ElementChronologie } from '../../../../../store/vue
 import { annuler, repondre } from './commandes-envoi-manuel.ts';
 import { traduireMessage } from './commandes-traduction.ts';
 import { EchangesFuturlog } from './echanges-futurlog.tsx';
+import { TeteMessage, dateComplete } from './tete-message.tsx';
+import type { Qui } from './tete-message.tsx';
 import { cleMessageEnFrancais, texteATraduire } from '../../../../lib/traduction.ts';
 import { TRADUCTION } from '../../../../lib/vocabulaire-traduction.ts';
 import { lireTraductions, reponsesDansLaLangue } from '../../../../../store/traductions.ts';
@@ -217,18 +219,15 @@ export function Message({ m, propre, cite, nom, demandeur, maintenant, rang, dos
   traduction?: { faite: { texte: string; langue: string } | null; source: string } | null;
 }) {
   const nous = m.auteur.de === 'nous';
-  const par = m.auteur.de === 'nous' ? { service: DEMANDE.parService, equipe: DEMANDE.parVous, gmail: DEMANDE.dansGmail }[m.auteur.par] : null;
   const cliente = !nous && deLaCliente(m.message.adresse, demandeur);
-  // Chaque message porte son expéditeur : la cliente par son nom ; une autre adresse (un transporteur, une copie) par le sien, sinon un libellé neutre.
-  const auteur = nous ? DEMANDE.nous : cliente ? nomCourt(m.message.de) ?? nom : nomCourt(m.message.de) ?? DEMANDE.autreExpediteur;
+  // Réunion du 17/12 : qui a écrit se voit d'un coup d'œil, par une pastille de couleur constante (tete-message.tsx). Nos messages : l'équipe (dans
+  // l'application ou dans Gmail) ou le service automatique ; la cliente par son nom ; une autre adresse (un transporteur, une copie) par le sien.
+  const qui: Qui = nous ? (m.auteur.de === 'nous' ? m.auteur.par : 'equipe') : cliente ? 'cliente' : 'autre';
+  const auteur = nous ? null : cliente ? nomCourt(m.message.de) ?? nom : nomCourt(m.message.de);
   const le = new Date(m.message.date);
   return (
-    <li className="dm-message" data-auteur={nous ? 'nous' : cliente ? 'cliente' : 'autre'} id={carte === null ? undefined : `reponse-${carte}`}>
-      <div className="dm-message-tete">
-        <span className="fort">{auteur}</span>
-        {par !== null && <span className="caption secondaire">{par}</span>}
-        <time className="caption secondaire dm-message-heure" dateTime={le.toISOString()}>{quandCourt(le, maintenant)}</time>
-      </div>
+    <li className="dm-message" data-auteur={nous ? 'nous' : cliente ? 'cliente' : 'autre'} data-qui={qui} id={carte === null ? undefined : `reponse-${carte}`}>
+      <TeteMessage qui={qui} nom={auteur} le={le} maintenant={maintenant} />
       {/* Aucun identifiant Gmail dans la page : l'ancre du texte est son rang. */}
       {traduction?.faite != null ? (
         <>
@@ -281,7 +280,7 @@ function MessagesSansCorps({ chronologie, supprimee = false }: { chronologie: El
   if (recus.length === 0) return null;
   return (
     <ol className="dm-messages">
-      {recus.map((e) => <li key={e.id} className="dm-message" data-auteur="cliente"><p className="secondaire dm-sans-corps">{supprimee ? DEMANDE.texteSupprime : DEMANDE.texteNonLu}</p></li>)}
+      {recus.map((e) => <li key={e.id} className="dm-message" data-auteur="cliente" data-qui="cliente"><p className="secondaire dm-sans-corps">{supprimee ? DEMANDE.texteSupprime : DEMANDE.texteNonLu}</p></li>)}
     </ol>
   );
 }
@@ -606,7 +605,7 @@ function FaitParLeService({ x }: { x: DonneesDemande }) {
             {actions.map((a, i) => (
               <li key={i} className="dm-fait" data-alerte={a.alerte ? '' : undefined}>
                 <span>{a.texte}</span>
-                <time className="caption secondaire" dateTime={a.le.toISOString()}>{quandCourt(a.le, x.maintenant)}</time>
+                <time className="caption secondaire" dateTime={a.le.toISOString()} title={dateComplete(a.le)}>{quand(a.le, x.maintenant)}</time>
               </li>
             ))}
           </ol>
@@ -665,7 +664,7 @@ export function VueEquipe({ x, enquete = null, demander = null, autres = null, s
           <TitreLu perimetre={etiquetteSujet(sujet)} sujet={libelleSujet} lecture={x.lecture} shopify={x.shopify} boite={x.boite} demandeur={x.d.client} maintenant={maintenant} identiteId={x.identiteId ?? null} recuLe={x.recuLe} recuSource={x.recuSource} />
         </Suspense>
         <div className="dm-entete-gestes">
-          <ActualiserDossier dossierId={x.d.id} />
+          {/* L'état d'abord, puis les gestes ; « Actualiser » (relire Gmail et Shopify) en dernier, c'est le moins utilisé. */}
           <Marqueur famille={FAMILLE_GROUPE[groupe]}>
             <span data-groupe-demande={groupe}>{etatEnMots(groupe, priseParVous)}</span>
           </Marqueur>
@@ -679,6 +678,7 @@ export function VueEquipe({ x, enquete = null, demander = null, autres = null, s
               <BoutonAction className="bouton bouton-secondaire" attributs={{ 'data-regler-demande': groupe === 'reglees' ? 'rouvrir' : 'regler' }}>{groupe === 'reglees' ? 'Rouvrir' : 'C’est réglé'}</BoutonAction>
             </form>
           )}
+          <ActualiserDossier dossierId={x.d.id} />
         </div>
         {priseParVous && <p className="caption secondaire marge-nulle dm-main" data-main-etat="prise">{DEMANDE.vousVousEnOccupez}</p>}
         {ligneEntete !== null && (ligneEntete.marque === 'reponse-gmail'
