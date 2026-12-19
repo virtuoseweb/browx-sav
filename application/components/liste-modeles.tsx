@@ -35,6 +35,26 @@ export function ListeModeles({ libelle, chercher, aucune, aCompleter, elements, 
   const rubriques = ordre.filter((r) => vus.some((e) => e.rubrique === r));
   const choisir = (cle: string) => { onChoisir(cle); setOuvert(false); setQ(''); setVu(null); };
   const montre = vus.find((e) => e.cle === vu) ?? null;
+  // Clavier (lot UI 10) : depuis la recherche, ↓ et ↑ montrent la réponse suivante ou précédente dans l'ordre affiché ; Entrée montre la première,
+  // puis insère celle qui est montrée. Rien ne s'insère sans qu'on ait vu son texte.
+  const affiches = rubriques.flatMap((r) => vus.filter((e) => e.rubrique === r));
+  const montrer = (cle: string) => {
+    setVu(cle);
+    boite.current?.querySelector(`[data-choix-modele="${CSS.escape(cle)}"]`)?.scrollIntoView({ block: 'nearest' });
+  };
+  const clavier = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (affiches.length === 0) return;
+    const i = affiches.findIndex((x) => x.cle === montre?.cle);
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      const j = i < 0 ? 0 : (i + (e.key === 'ArrowDown' ? 1 : affiches.length - 1)) % affiches.length;
+      montrer(affiches[j]!.cle);
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      if (montre !== null) choisir(montre.cle);
+      else montrer(affiches[0]!.cle);
+    }
+  };
   return (
     <div className="lm" ref={boite} data-liste-modeles onKeyDown={(e) => { if (e.key === 'Escape') setOuvert(false); }}>
       <button type="button" className="bouton bouton-secondaire lm-bouton" aria-expanded={ouvert} aria-controls={`${id}-liste`} onClick={() => setOuvert((o) => !o)} data-ouvrir-liste>
@@ -42,7 +62,7 @@ export function ListeModeles({ libelle, chercher, aucune, aCompleter, elements, 
       </button>
       {ouvert && (
         <div className="lm-panneau carte" id={`${id}-liste`}>
-          <input ref={champ} type="search" className="champ" placeholder={chercher} aria-label={chercher} value={q} onChange={(e) => setQ(e.target.value)} data-chercher-modele />
+          <input ref={champ} type="search" className="champ" placeholder={chercher} aria-label={chercher} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={clavier} data-chercher-modele />
           <div className="lm-corps">
             <div className="lm-defile">
               {vus.length === 0 && <p className="secondaire marge-nulle">{aucune}</p>}
