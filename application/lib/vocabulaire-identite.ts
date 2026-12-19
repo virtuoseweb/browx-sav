@@ -6,6 +6,7 @@ export const CATEGORIE_FORMULAIRE_EQUIPE: Readonly<Record<string, string>> = {
   'Livraison / Suivi de colis': 'Livraison et suivi',
   'Produit manquant ou erreur de commande': 'Produit manquant ou erreur',
   'Retour / Remboursement': 'Retour ou remboursement',
+  'Produit défectueux': 'Produit défectueux',
   'Partenariat / Collaboration': 'Partenariat',
   'Autre demande': 'Autre demande',
   'Question sur un produit': 'Question sur un produit',

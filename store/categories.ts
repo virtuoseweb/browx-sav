@@ -109,6 +109,7 @@ export const INTENTION_DU_FORMULAIRE: Readonly<Record<string, Intention>> = {
   'Livraison / Suivi de colis': 'suivi_colis',
   'Produit manquant ou erreur de commande': 'erreur_preparation',
   'Retour / Remboursement': 'retractation',
+  'Produit défectueux': 'produit_defectueux',
   'Partenariat / Collaboration': 'hors_perimetre',
   'Question sur un produit': 'hors_perimetre',
 };
