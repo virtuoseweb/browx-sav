@@ -123,6 +123,24 @@ Sous les onglets, trois réglages se lisent d’un coup d’œil :
   Une demande est « non réglée » quand elle est « À vous de répondre » ou « En cours » (en attente de la cliente, ou traitée par le service). Une demande « Réglée » ou « Autre demande » ne compte pas.
   Quand le filtre est actif, une phrase juste sous lui donne sa limite : « Une cliente qui écrit depuis deux adresses peut manquer à ce filtre. » Si aucune cliente ne correspond : « Aucune cliente n’a au moins 2 demandes non réglées ici. » ; avec un sujet choisi en plus : « Aucune demande sur ce sujet ici, parmi les clientes qui ont au moins 2 demandes non réglées. »
 
+## 5 bis. Pourquoi laissées
+
+Le menu « Pourquoi laissées » dit pourquoi le service vous a laissé des demandes. Les raisons sont regroupées, la plus fréquente d’abord. En haut, choisissez la période : 7, 30 ou 90 jours (30 jours à l’ouverture).
+
+Pour chaque raison, vous lisez :
+- le nombre de fois, et ce qui a arrêté le service ;
+- « Ce qui manque : … » ;
+- « Pour qu’il le fasse seul : … » ;
+- « Sujet lu : … », quand le service a reconnu le sujet ;
+- « Exemples : … », des demandes à ouvrir d’un clic.
+
+Trois phrases peuvent s’ajouter :
+- « Dont N dans des conversations reprises par l’équipe » : vous aviez déjà répondu, le service s’est retiré. La raison affichée est celle de la conversation rejouée sans votre réponse.
+- « Dont N où le service aurait quand même répondu en simulation, par son dernier recours » : une réponse pas encore prouvée, qui ne part pas seule aujourd’hui.
+- « Dont N avec une pièce jointe non demandée » : la pièce est lue, c’est le texte qui a arrêté le service.
+
+Rien ne se règle sur cette page : elle sert à voir quoi corriger en premier. Dites à Simon les raisons qui vous semblent fausses.
+
 ## 6. La page d’une demande
 
 Le titre donne le nom et le sujet : « Camille E., suivi de colis ». Dessous : quand elle a écrit (ou, si Gmail ne donne pas la date, « Son message a été lu » suivi de l’heure), son nombre de commandes, l’état et les boutons.
@@ -191,7 +209,7 @@ Le bloc « Ce que j’ai vérifié » s’enrichit :
 Si la cliente écrit de nouveau, ou si le service ne peut pas envoyer une réponse, la conclusion et « À faire » disparaissent jusqu’à la prochaine enquête. Les autres lignes restent.
 Quand la demande est réglée, « À faire » et « Réponse type conseillée » disparaissent.
 
-Rien n’est écrit à votre place dans « Votre réponse » tant que vous ne cliquez pas « Proposer une réponse » (voir « Répondre »). Le service conseille, vous décidez.
+Le service peut avoir déjà écrit une réponse dans « Votre réponse » (voir « Répondre », « Réponse préparée »). Rien ne part sans votre clic sur « Envoyer ». Le service conseille, vous décidez.
 
 ### Répondre
 
@@ -202,6 +220,12 @@ Rien n’est écrit à votre place dans « Votre réponse » tant que vous ne cl
 Une notification dit : « Envoi en cours, il part dans quelques minutes. » Ou : « Envoi en cours. Il partira avec la tournée de 11 h ou de 19 h 30. »
 **Annuler** est possible tant que la réponse n’a pas commencé à partir, dans le bloc « Répondre » ou dans la notification.
 Si la page est restée ouverte longtemps, rechargez-la : un « Annuler » encore affiché peut répondre « Trop tard ».
+
+**Réponse préparée.** À chaque tournée, le service écrit une réponse pour les demandes qui vous attendent. Vous la trouvez déjà dans « Votre réponse », sous la phrase « Réponse préparée : relisez-la avant d’envoyer. ». Rien ne part : corrigez-la, effacez-la ou envoyez-la.
+- « D’habitude, avant d’envoyer : … » rappelle ce que vous faites d’habitude dans cette situation : une réclamation chez Futurlog, le remboursement, l’annulation de la commande, le changement d’adresse, le renvoi du produit, un geste commercial ou la facture. Le service ne fait aucun de ces gestes : c’est à vous, avant d’envoyer.
+- « À vérifier : … » cite, entre guillemets, les passages à relire de près : une date ou un délai, un montant, un remboursement, un avoir, un geste, un produit offert, une promesse. Il peut aussi dire « plusieurs questions » ou « réponse longue ».
+
+La réponse préparée n’est plus affichée dès que la cliente écrit de nouveau ou qu’une réponse est partie. La tournée suivante en prépare une autre si la demande vous attend encore.
 
 **Proposer une réponse.** Dans « Répondre », ce bouton écrit un texte dans « Votre réponse ». Rien ne part : relisez-le, corrigez-le, puis cliquez « Envoyer » si vous le gardez. Quand Simon a ouvert les réponses tirées de « Base de connaissance » (voir la partie 12 bis), une question simple sur un produit ou sur la boutique reçoit d’abord un texte écrit à partir de ces informations : l’étiquette « Tirée de ce que le service sait, à relire » le dit, et « Informations utilisées » donne le lien de chaque information, avec « à vérifier » si personne ne l’a encore vérifiée. Si le service ne sait pas répondre, l’écran dit « Le service ne sait pas encore répondre. La question est notée : elle sera cherchée. », et la question arrive dans « Questions sans réponse ». Quand la question ne peut pas être notée (elle parle de santé, cite un nom ou recopie le message), l’écran dit seulement « Le service ne sait pas répondre à cette demande. » Quand le bouton est grisé, la raison s’écrit dessous. Pour une demande qui parle de santé (allergie, brûlure, grossesse) ou d’un litige (plainte, avocat), aucun texte n’est proposé : l’écran dit « Cette demande parle de santé ou d’un litige : je ne propose pas de réponse. Répondez vous-même, avec soin. » Dans Réglages, la rangée « Réponses tirées de ce que le service sait » dit si elles sont coupées, « Préparées, à confirmer » ou « Envoyées seules » ; « Couper » les arrête, seul Simon peut les rouvrir.
 

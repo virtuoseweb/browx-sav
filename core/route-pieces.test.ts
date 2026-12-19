@@ -2,6 +2,7 @@
 // Chemin réel : router() sur une entrée typée, données synthétiques seulement (n°, noms et codes fictifs).
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { lire } from './route/lexiques.ts';
 import { INTENTIONS, router, sousRaisons } from './route.ts';
 import type { CommandeLue, Entree, Sortie, SortieClassifieur } from './route.ts';
 import { CODES_OUVRABLES_PIECE, contexteDesPieces, contexteLecture, estCodeOuvrablePiece, formulaireAttendu, issueDesPieces, vetoPieceNonDemandee } from './route/pieces.ts';
@@ -242,6 +243,25 @@ describe('fil en attente des pièces demandées : lecture ouverte', () => {
     for (const texte of textes) for (const etat of ['JUSTIFICATIFS_DEMANDES', 'ATTESTATION_ATTENDUE'] as const) for (const pieces of [undefined, lues(photo(), attestation())]) {
       exception(router(attente(etat, { lecture: true, texte, ...(pieces === undefined ? {} : { pieces }) })), 'texte_a_lire_pieces');
     }
+  });
+  // ANNONCE-PIECE-1219 : « vous trouverez ci-joint », « veuillez trouver » annoncent la pièce ; ce n'est pas une cliente qui a retrouvé son colis.
+  it('annonce de la pièce jointe : pas une résolution, la sortie d\'avant (pieces_rattachees) ; une vraie résolution reste lue', () => {
+    const textes = [
+      'Bonjour, vous trouverez ci-joint le document demandé.',
+      'Veuillez trouver ci-joint ce que vous m\'avez demandé.',
+      'Ci-joint vous trouvez le document.',
+      'Merci de trouver en pièce jointe le document.',
+      'Vous trouvez ci-dessous le document, en annexe aussi.',
+    ];
+    for (const texte of textes) for (const etat of ['JUSTIFICATIFS_DEMANDES', 'ATTESTATION_ATTENDUE'] as const) {
+      assert.equal(lire(texte).resolution, false, texte);
+      const sans = router(attente(etat, { lecture: false }));
+      const s = router(attente(etat, { lecture: false, texte }));
+      assert.deepEqual([s.route, s.motif, s.actions], [sans.route, 'pieces_rattachees', sans.actions], texte);
+    }
+    for (const texte of ['Vous trouverez ci-joint le document, mais finalement je l\'ai retrouvé.', 'J\'ai trouvé le colis ce matin.', 'Je l\'ai retrouvé chez le voisin.', 'Je ne trouve pas mon colis.'])
+      assert.equal(lire(texte).resolution, true, texte);
+    exception(router(attente('ATTESTATION_ATTENDUE', { lecture: true, texte: 'Vous trouverez ci-joint le document, mais finalement mon voisin avait le colis.' })), 'texte_a_lire_pieces');
   });
   it('contexte de lecture : intention du flux et transporteur de la commande du dossier, jamais des classifieurs', () => {
     assert.deepEqual(contexteDesPieces(attente('JUSTIFICATIFS_DEMANDES', { lecture: true })), { intention: 'erreur_preparation', carrierCode: 'GLS_DFR', prenom: null });

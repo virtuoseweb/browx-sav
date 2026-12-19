@@ -7,7 +7,7 @@ import { manqueRenvoyable, router } from '../core/route.ts';
 import type { SortieClassifieur } from '../core/route/types.ts';
 import { fusionnerObservation } from '../store/db.ts';
 import {
-  SANS_ETAT_STOCKE, analyserFil, nosEnvois, rebondApresNotreEnvoi, etatApresRang, etatStockeDeSimule, historiqueDesEnvois, autreCommande, calculerDoublons, elusDesDoublons, commandeLue, construireEntree, couperAvantReponse, deuxJoursOuvresAvant, ecartLignes, manquePur, etatApresEnvoi,
+  SANS_ETAT_STOCKE, analyserFil, nosEnvois, rebondApresNotreEnvoi, etatApresRang, etatSimuleLu, commandeAttendueSimulee, etatStockeDeSimule, historiqueDesEnvois, autreCommande, calculerDoublons, elusDesDoublons, commandeLue, construireEntree, couperAvantReponse, deuxJoursOuvresAvant, ecartLignes, manquePur, etatApresEnvoi,
   authentifieParGoogle, estAdresseBrowX, etatFuturlog, vueDeExpeditions, formulaireNonConforme, causeFormulaireNonConforme, joursOuvresEntre, numerosCites, objetClassifieur, retirerCitationFinale, retirerNomsDePieces, texteClassifieur, texteUnite,
   origineDeLaDemande, texteClassifieurAvecOrigine,
 } from './entree.ts';
@@ -997,6 +997,30 @@ describe('conversationApresRang : reprise après T6', () => {
     const f = retenu(fil(msg({ texte: 'Ma commande est la 15400.' })));
     assert.equal(construireEntree({ ...base(f), stocke }).fil.etat, 'EN_ATTENTE_NUMERO_COMMANDE');
     assert.equal(etatStockeDeSimule({ ...t6, conversation: undefined }, MARDI).conversation, null);
+  });
+
+  // ATTENTE-SIMULEE-COMMANDE-1219 : la demande de pièces simulée garde la commande du rang ; la réponse suivante est lue comme la pièce attendue.
+  it('T7 simulée avec un n° retenu : l\'attente du rang suivant porte la commande (ATTESTATION_ATTENDUE, dossier flux 4)', () => {
+    const t7 = etatApresRang(null, { routeAujourdhui: 'flux_4', codeMessage: 'T7', actions: [], diagnostic: { numeroRetenu: '#15400' } }, LUNDI);
+    assert.deepEqual(t7.envois, [{ code: 'T7', le: LUNDI.toISOString(), commande: '#15400' }]);
+    assert.equal(commandeAttendueSimulee(t7), '#15400');
+    assert.deepEqual(etatSimuleLu(JSON.parse(JSON.stringify(t7))), t7, 'relue en base, identique');
+    const stocke = etatStockeDeSimule(t7, MARDI, ['#15400']);
+    assert.deepEqual(stocke.conversation?.attente, { modele: 'T7', commande: '#15400' });
+    const e = construireEntree({ ...base(retenu(fil(msg({ texte: 'Voici mon attestation.' })))), stocke });
+    assert.deepEqual([e.fil.etat, e.fil.numeroDossier, e.fil.dossier], ['ATTESTATION_ATTENDUE', '#15400', 'flux_4']);
+    // T4 de même (flux 3) ; un modèle sans pièces à recevoir (T2) ne garde aucune commande ; sans n° retenu : l'attente reste sans commande, l'état d'avant.
+    const t4 = etatApresRang(null, { routeAujourdhui: 'flux_3', codeMessage: 'T4', actions: [], diagnostic: { numeroRetenu: '#15401' } }, LUNDI);
+    assert.equal(construireEntree({ ...base(retenu(fil(msg({ texte: 'Voici les photos.' })))), stocke: etatStockeDeSimule(t4, MARDI) }).fil.etat, 'JUSTIFICATIFS_DEMANDES');
+    const t2 = etatApresRang(null, { routeAujourdhui: 'modele_brow_x', codeMessage: 'T2', actions: [], diagnostic: { numeroRetenu: '#15400' } }, LUNDI);
+    assert.deepEqual(t2.envois, [{ code: 'T2', le: LUNDI.toISOString() }]);
+    const sans = etatApresRang(null, { routeAujourdhui: 'flux_4', codeMessage: 'T7', actions: [] }, LUNDI);
+    assert.equal(commandeAttendueSimulee(sans), null);
+    assert.equal(construireEntree({ ...base(retenu(fil(msg({ texte: 'Voici mon attestation.' })))), stocke: etatStockeDeSimule(sans, MARDI) }).fil.etat, 'AUTO');
+    // Rang suivant sans envoi : l'attente passe à l'équipe, plus aucune commande attendue ; commande illisible en base : aucun état deviné.
+    assert.equal(commandeAttendueSimulee(etatApresRang(t7, { routeAujourdhui: 'exception', codeMessage: null, actions: [] }, MARDI)), null);
+    assert.equal(etatSimuleLu({ ...t7, envois: [{ code: 'T7', le: LUNDI.toISOString(), commande: 12 }] }), null);
+    assert.equal(etatSimuleLu({ ...t7, envois: [{ code: 'T7', le: LUNDI.toISOString(), commande: 'x'.repeat(41) }] }), null);
   });
 });
 

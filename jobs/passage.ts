@@ -133,7 +133,7 @@ import { MESSAGE_FIL_VIDE, MODES_PASSAGE, ecartes as ecartesTable, observationsC
 import type { AuteurMessage, ModePassage, StatutEnvoiManuel } from '../store/schema.ts';
 import {
   SANS_ETAT_STOCKE, SUFFIXE_REJEU, analyserFil, auteurDuDernierMessage, autreCommande, calculerDoublons, commandeLue, construireEntree, couperAvantReponse,
-  deuxJoursOuvresAvant, elusDesDoublons, envoiSimule, etatStockeDeSimule, repriseParSuite, exceptionHorsRouteur, faitsModifiablesLus, groupesDoublons, historiqueDesEnvois, lireMailFuturlog, nosEnvois, rebondApresNotreEnvoi,
+  deuxJoursOuvresAvant, elusDesDoublons, commandeAttendueSimulee, envoiSimule, etatStockeDeSimule, repriseParSuite, exceptionHorsRouteur, faitsModifiablesLus, groupesDoublons, historiqueDesEnvois, lireMailFuturlog, nosEnvois, rebondApresNotreEnvoi,
   attendLaPrecision, numerosCites, objetClassifieur, origineDeLaDemande, texteClassifieur, texteClassifieurAvecOrigine, texteUnite, vueDeExpeditions, ombreFormulaire,
 } from './entree.ts';
 import type { CandidatDoublon, DemandeLue, Ecart, EtatSimule, EtatStocke, FilAnalyse, MailFuturlog, PaireObservation, ParametresEntree } from './entree.ts';
@@ -1083,7 +1083,8 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
       const repriseOmbre = relue !== null && demande === null ? relue : null;
       // R4 : un seul n° connu devient le n° retenu d'un fil qui n'en cite pas (core/route.ts) ; il est lu. Plusieurs : exception.
       const cites = demande === null ? numerosCites(f, null, null) : [...new Set([...numerosCites(f, null, null), ...demande.numeros])];
-      const deLAttente = conversation?.attente?.commande ?? null;
+      // ATTENTE-SIMULEE-COMMANDE-1219 : en rejeu, la commande de l'attente simulée (demande de pièces du rang d'avant) est lue de la même façon.
+      const deLAttente = conversation?.attente?.commande ?? (rejeu !== null ? commandeAttendueSimulee(p.etatSimule) : null);
       const aLire0 = connus.length === 1 && !cites.includes(connus[0]!) ? [...cites, connus[0]!] : cites;
       const aLire = deLAttente === null || aLire0.includes(deLAttente) ? aLire0 : [...aLire0, deLAttente];
       let lectures = await lire(f, validation === null || aLire.includes(validation.commande) ? aLire : [...aLire, validation.commande], null);

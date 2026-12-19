@@ -1263,7 +1263,8 @@ export const SANS_ETAT_STOCKE: EtatStocke = {
 export interface EtatSimule {
   modeleDejaEnvoye: string | null; // code du dernier envoi simulé (T<n>, modèle appris A<n>, réponse de la base BASE) : T9, T15, T18 y portent l'attente
   messagesSortants: number; // nos envois simulés avant le rang suivant (le fil d'un rang > 1 est lu sans les messages de l'équipe : 0 sans cet état)
-  envois: { code: string; le: string }[]; // envois simulés (T<n>, A<n>, BASE ; une fusion y met ses deux codes), instant ISO
+  // ATTENTE-SIMULEE-COMMANDE-1219 : `commande`, le n° retenu au rang d'une demande de pièces (T4, T7, T16), comme `envois.commande` en base ; absent ailleurs.
+  envois: { code: string; le: string; commande?: string }[]; // envois simulés (T<n>, A<n>, BASE ; une fusion y met ses deux codes), instant ISO
   ticketF1: 'confirme' | null; // une réclamation F1 simulée (jamais lue dans Futurlog)
   // Lot R1 (rejeu par fil entier) : tickets Futurlog simulés F1 à F5 (commande retenue, instant) et gestes préparés simulés (type, instant). Absents : aucun.
   // L'état porte les tickets, pas `tickets_simules` (cette table exige une décision et n'a qu'un écrivain).
@@ -1339,6 +1340,20 @@ function conversationApresRang(avant: EtatSimule | null, sortie: SortieRang, le:
 }
 const estInitiale = (c: EtatConversation): boolean => JSON.stringify(c) === JSON.stringify(CONVERSATION_INITIALE);
 
+// ATTENTE-SIMULEE-COMMANDE-1219 (Brow.X, 2026-12-19) : une demande de pièces simulée garde la commande du rang, comme l'envoi réel garde celle du dossier
+// (store/conversations.ts). Sans elle, la réponse de la cliente au rang suivant (attestation, photos) était lue comme une pièce non demandée.
+export const CODES_ATTENTE_PIECES: readonly string[] = ['T4', 'T7', 'T16'];
+const commandeDeLAttente = (code: string, sortie: SortieRang): { commande?: string } => {
+  const n = sortie.diagnostic?.numeroRetenu ?? null;
+  return CODES_ATTENTE_PIECES.includes(code) && typeof n === 'string' && n.length > 0 && n.length <= 40 ? { commande: n } : {};
+};
+// Commande de l'attente en cours de l'état simulé : celle du dernier envoi du modèle attendu ; null sans attente de la cliente ou sans commande gardée.
+export function commandeAttendueSimulee(e: EtatSimule | null | undefined): string | null {
+  const c = e?.conversation;
+  if (e == null || c === undefined || c.gelee || c.attenteDe !== 'cliente' || c.modeleAttendu === null) return null;
+  return e.envois.findLast((x) => x.code === c.modeleAttendu)?.commande ?? null;
+}
+
 // `f` : porte H8 des codes de relance et garde de fin d'attente ; absent : aucune relance validée et l'équipe reprend (jamais une clôture supposée).
 // `o` (lot R1) : projection de la route cible, réponse de la base, geste préparé ; absent : comportement d'avant (route du jour, ni base ni geste).
 export function etatApresRang(avant: EtatSimule | null, sortie: SortieRang, le: Date, f: FaitsEcheanceSimulee = ECHEANCES_FERMEES, o: ProduitDuRang = {}): EtatSimule {
@@ -1353,7 +1368,7 @@ export function etatApresRang(avant: EtatSimule | null, sortie: SortieRang, le: 
     ...(estInitiale(conversation) ? {} : { conversation }),
     modeleDejaEnvoye: codes.length > 0 ? codes[0]! : base.modeleDejaEnvoye,
     messagesSortants: Math.min(ENVOIS_SIMULES_MAX, base.messagesSortants + (codes.length > 0 ? 1 : 0)),
-    envois: codes.length > 0 ? [...base.envois, ...codes.map((code) => ({ code, le: instant }))].slice(-ENVOIS_SIMULES_MAX) : base.envois,
+    envois: codes.length > 0 ? [...base.envois, ...codes.map((code) => ({ code, le: instant, ...commandeDeLAttente(code, sortie) }))].slice(-ENVOIS_SIMULES_MAX) : base.envois,
     ticketF1: sortie.actions.includes('F1') ? 'confirme' : base.ticketF1,
     ...(tickets.length === 0 ? {} : { tickets }),
     ...(gestes.length === 0 ? {} : { gestes }),
@@ -1372,7 +1387,8 @@ export function etatSimuleLu(brut: unknown): EtatSimule | null {
     if (typeof x !== 'object' || x === null) return null;
     const e = x as Record<string, unknown>;
     if (typeof e.code !== 'string' || !CODE_ENVOI_SIMULE.test(e.code) || !instantLu(e.le)) return null;
-    envois.push({ code: e.code, le: e.le as string });
+    if (e.commande !== undefined && (typeof e.commande !== 'string' || e.commande.length === 0 || e.commande.length > 40)) return null;
+    envois.push({ code: e.code, le: e.le as string, ...(e.commande === undefined ? {} : { commande: e.commande }) });
   }
   if (o.modeleDejaEnvoye !== null && (typeof o.modeleDejaEnvoye !== 'string' || !CODE_ENVOI_SIMULE.test(o.modeleDejaEnvoye))) return null;
   if (typeof o.messagesSortants !== 'number' || !Number.isInteger(o.messagesSortants) || o.messagesSortants < 0 || o.messagesSortants > ENVOIS_SIMULES_MAX) return null;
@@ -1416,14 +1432,14 @@ export function reclamationsDeSimule(e: Pick<EtatSimule, 'ticketF1' | 'envois'> 
 
 // Entrées stockées d'un rang > 1 : l'état simulé tient la place des envois et tickets lus en base par un passage réel. L'instant reste celui du calcul
 // (`maintenant`) : le temps écoulé depuis un envoi simulé est donc surestimé, jamais sous-estimé (tranche 4 : horloge par rang).
-// Lot L2 : la conversation simulée donne l'attente du rang suivant, sans commande (EtatSimule n'en garde pas : seule l'attente de T6 se rejoue).
+// Lot L2 : la conversation simulée donne l'attente du rang suivant ; ATTENTE-SIMULEE-COMMANDE-1219 : avec la commande gardée par l'envoi simulé (T4, T7, T16).
 export function etatStockeDeSimule(e: EtatSimule, maintenant: Date, numeros: string[] = []): EtatStocke {
   const c = e.conversation;
   return {
     ...SANS_ETAT_STOCKE, modeleDejaEnvoye: e.modeleDejaEnvoye, ticketF1: e.ticketF1, ticketF1Ouvert: e.ticketF1 !== null,
     reclamations: reclamationsDeSimule(e, numeros),
     conversation: c === undefined ? null : {
-      attente: !c.gelee && c.attenteDe === 'cliente' && c.modeleAttendu !== null ? { modele: c.modeleAttendu, commande: null } : null,
+      attente: !c.gelee && c.attenteDe === 'cliente' && c.modeleAttendu !== null ? { modele: c.modeleAttendu, commande: commandeAttendueSimulee(e) } : null,
       auRepos: auReposPourFormule(c),
     },
     historiqueEnvois: e.envois.map((x) => ({ modele: x.code, ilYaJours: (maintenant.getTime() - Date.parse(x.le)) / JOUR_MS })),
