@@ -21,7 +21,7 @@ import {
 import { langueDetectee, langueHorsListe, lire, MOTS_DETECTEUR, preuveDemandeRetour } from './route/lexiques.ts';
 import { AVANT_ADMIS, AVANT_REFUSE, codesPostaux, numeroSeul, numerosLarges, numerosStricts, referencesTemporelles, SUITE_ADMISE } from './route/numero.ts';
 import { corrigerFautes, MOTS_REELS, plier } from './route/texte.ts';
-import { estObjetNotification, BROUILLONS_BROWX, INTENTIONS, MANQUES, router, SIGNAUX, sousRaisons } from './route.ts';
+import { categorieCanonique, categorieCompatible, estObjetNotification, BROUILLONS_BROWX, INTENTIONS, MANQUES, router, SIGNAUX, sousRaisons } from './route.ts';
 import { VARIANTE_MOTEUR } from './route/types.ts';
 import { commandeLue } from '../jobs/entree.ts';
 import { gesteDeDecision } from './preparation.ts';
@@ -3227,6 +3227,15 @@ describe('revue : catégorie de formulaire hors du jeu fermé (§2 étape 1, §3
       e.categorie = 'livraison / suivi de colis';
     });
     assert.equal(s.codeMessage, 'T1');
+  });
+  // Rubrique ajoutée le 2026-12-19 (réunion du 2026-12-17) : connue du jeu fermé dans les cinq langues.
+  it('« Produit défectueux » : catégorie connue, compatible avec un défaut', () => {
+    for (const c of ['Produit défectueux', 'produit defectueux', 'Producto defectuoso', 'Defective product', 'Prodotto difettoso', 'Defektes Produkt']) {
+      assert.equal(categorieCanonique(c), 'Produit défectueux', c);
+      assert.equal(categorieCompatible(c, 'produit_defectueux'), true, c);
+      assert.notEqual(avec('r078', (e) => { e.categorie = c; }).motif, 'categorie_inconnue', c);
+    }
+    assert.equal(categorieCompatible('Produit défectueux', 'suivi_colis'), false);
   });
   // Rejeu du 2026-11-10 : la boutique traduit la liste en es, en, it, de (page contact relevée le même jour).
   it('libellés traduits de la boutique : rattachés à leur catégorie française', () => {
