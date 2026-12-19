@@ -88,6 +88,7 @@ import { lienSuiviConforme } from '../core/route/lien-suivi.ts';
 import { ficheDemandeLePays } from '../core/route/catalogue.ts';
 import { nomDuPays } from '../core/route/sources.ts';
 import { hmac } from '../core/hachage.ts';
+import { piecesDuManuel } from './pieces-manuel.ts';
 import { empreinteTexte, lireBrouillon, sansNosBrouillons, supprimerBrouillonManuel, texteDuManuel } from '../connectors/gmail-brouillons.ts';
 import type { BrouillonLu } from '../connectors/gmail-brouillons.ts';
 import { envoyerCourrier, envoyerMarketing, envoyerMessage, nouveauMessageId, trouverEnvoi } from '../connectors/gmail-envoi.ts';
@@ -340,6 +341,7 @@ export interface DepotManuel {
 export interface OutilsManuel {
   lireBrouillon(id: string): Promise<BrouillonLu | null>; // drafts.get ; null : absent
   supprimerBrouillon(id: string, empreinte: string): Promise<'supprime' | 'absent'>; // drafts.delete après relecture (gmail-brouillons.ts)
+  lirePiece?(messageId: string, attachmentId: string, max: number): Promise<Uint8Array>; // FACTURES-1219 : documents joints par l'application
 }
 
 export interface OptionsEcriture {
@@ -1738,6 +1740,10 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     if (brouillon.a.length !== 1 || brouillon.a[0]!.adresse !== o.boite.toLowerCase() || brouillon.entetes.cc || brouillon.entetes.bcc) return annuler('brouillon_destinataire');
     if (brouillon.threadId !== l.filId) return annuler('brouillon_hors_fil');
     if (empreinteTexte(texte) !== l.empreinte) return annuler('brouillon_modifie');
+    // FACTURES-1219 : documents de la commande joints par l'application (facture, avoir…), repris tels quels ; toute autre pièce refuse.
+    const documents = await piecesDuManuel(brouillon, m.outils.lirePiece);
+    if (!documents.ok && documents.raison === 'brouillon_piece_inconnue') return annuler('brouillon_piece_inconnue');
+    if (!documents.ok) return annuler('brouillon_piece_illisible');
     // Fil relu (C4), destinataire relu et même demandeur, rebond, réponse automatique : mêmes contrôles que executerUn (jobs/envoi-manuel.ts).
     let fil: FilGmail;
     try {
@@ -1774,7 +1780,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     let envoye: { id: string };
     try {
       envoye = await o.outils.envoyer({
-        filId: l.filId, destinataire: c.destinataire, messageId: l.messageId, messageIdClient: c.idClient, objetOrigine: c.message.objet, texte, pieces: [],
+        filId: l.filId, destinataire: c.destinataire, messageId: l.messageId, messageIdClient: c.idClient, objetOrigine: c.message.objet, texte, pieces: documents.pieces,
       });
     } catch (e) {
       if (estQuotaJournalier(e) || estLimiteDeDebitEnvoi(e)) {
@@ -3658,6 +3664,7 @@ export async function connecteursReels(a: AccesEcriture): Promise<ConnecteursEcr
     manuel: {
       lireBrouillon: (id) => lireBrouillon({ token, boite: a.boite }, id),
       supprimerBrouillon: (id, empreinte) => supprimerBrouillonManuel({ token, boite: a.boite }, id, empreinte),
+      lirePiece: (messageId, attachmentId, max) => getAttachment(token, messageId, attachmentId, max),
     },
     ecriture: {
       lireFil: (id) => getThread(token, id).then(sansNosBrouillons),

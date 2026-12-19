@@ -22,6 +22,9 @@ import { regler as reglerDemandeAction, rouvrir as rouvrirDemandeAction } from '
 import { ActualiserDossier } from './bouton-actualiser.tsx';
 import { GesteRegle } from '../../../../components/geste-regle.tsx';
 import { PiecesJointes } from '../../../../components/pieces-jointes.tsx';
+import { DocumentsCommande } from '../../../../components/documents-commande.tsx';
+import { extraireTva } from '../../../../../core/tva.ts';
+import { modeFactures } from '../../../../../store/factures.ts';
 import { EnregistrerDepuisMessage } from '../../../../components/enregistrer-reponse.tsx';
 import { ReponsesTypes } from '../../../../components/reponses-types.tsx';
 import { ReponseSimulee } from '../../../../components/reponse-simulee.tsx';
@@ -451,6 +454,17 @@ async function ChampAvecReponsePrete({ x }: { x: DonneesDemande }) {
   );
 }
 
+// FACTURES-1219 : factures et documents des commandes de la demande, à voir, corriger et joindre à la réponse. Le n° de TVA écrit par la cliente
+// (core/tva.ts, un seul candidat valide) est proposé dans la correction ; l'équipe le vérifie.
+async function DocumentsLus({ x }: { x: DonneesDemande }) {
+  const lecture = x.lecture === null ? null : await x.lecture.catch(() => null);
+  const derniere = lecture?.etat === 'ok' ? dernierDeLaCliente(lecture.valeur, x.boite, x.d.client) : null;
+  const tva = derniere === null ? null : extraireTva(derniere.texte);
+  const demande = derniere !== null && /factur|invoice|rechnung|fattura|factura/i.test(derniere.texte);
+  const pro = (await modeFactures(base().db).catch(() => 'simple')) === 'pro';
+  return <DocumentsCommande dossierId={x.d.id} commandes={x.verifiees.numeros} tvaLue={tva?.ok ? tva.valeur : null} ouvert={demande} pro={pro} />;
+}
+
 function Repondre({ x }: { x: DonneesDemande }) {
   const { d, fils, reglages, jeton, bloques, autresFils, chronologie, maintenant } = x;
   if (fils.length === 0) return null;
@@ -509,6 +523,7 @@ function Repondre({ x }: { x: DonneesDemande }) {
         <Suspense fallback={<ChampReponse cle={`reponse-demande-${d.id}`} id="reponse-texte" nom="texte" etiquette={DEMANDE.champ} defaut={TEXTE_PREREMPLI} max={5000} decrit="reponse-aide" />}>
           <ChampAvecReponsePrete x={x} />
         </Suspense>
+        {x.verifiees.numeros.length > 0 && <Suspense fallback={null}><DocumentsLus x={x} /></Suspense>}
         <p id="reponse-aide" className="caption secondaire marge-nulle">{DEMANDE.signature}{ouvert ? ` ${jeton ? DEMANDE.departImmediat : DEMANDE.departTournee}` : ''}</p>
         <div className="dm-envoyer">
           <BoutonAction className="bouton bouton-principal" disabled={!ouvert} decrit={raison === null ? undefined : 'reponse-raison'} attributs={{ 'data-envoyer': '' }}>
