@@ -57,3 +57,11 @@ export async function ticketsDuDossier(db: Pick<Db, 'select' | 'selectDistinct'>
       .map((m) => ({ id: m.messageId, le: m.le, auteur: m.auteur, texte: m.texte, pieces: m.pieces })),
   }));
 }
+
+// RENVOI-FUTURLOG-1219 : messages publics de tous les tickets du portail rattachés à une commande (`#15432`), du plus ancien au plus récent. Lus par la seule
+// préparation SIMULÉE d'un renvoi (jobs/ombre-humain.ts, core/renvoi-futurlog.ts) : jamais par le routeur ni par un envoi.
+export async function messagesFuturlogDeLaCommande(db: Pick<Db, 'select'>, commande: string): Promise<{ le: Date; auteur: 'futurlog' | 'marchand'; texte: string }[]> {
+  return db.select({ le: messagesPortail.le, auteur: messagesPortail.auteur, texte: messagesPortail.texte }).from(messagesPortail)
+    .innerJoin(ticketsPortail, eq(ticketsPortail.ticketFuturlog, messagesPortail.ticketFuturlog))
+    .where(eq(ticketsPortail.commande, commande)).orderBy(asc(messagesPortail.le));
+}

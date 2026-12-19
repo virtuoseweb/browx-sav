@@ -40,11 +40,14 @@ import { regleSuiteAutre } from '../core/suite.ts';
 import type { IssueLevee } from '../core/suite.ts';
 import type { Entree, FaitsReprise, Sortie } from '../core/route/types.ts';
 import { montantsPourFiche } from '../core/remboursement.ts';
-import { adresseProposeeDeDecision, conclureRenvoiPropose, ficheDeDecision, gesteDeDecision, sortieDuRouteurSeul } from '../core/preparation.ts';
+import { adresseProposeeDeDecision, commandeDeLaProposition, conclureRenvoiPropose, ficheDeDecision, gesteDeDecision, sortieDuRouteurSeul } from '../core/preparation.ts';
 import type { LectureMontants, MontantsLus, RegleRemboursement } from '../core/remboursement.ts';
 import { creerFicheSimulee } from '../store/remboursements.ts';
 import type { TypeGeste, VoieGeste } from '../core/gestes.ts';
 import { creerGeste } from '../store/gestes.ts';
+import { conclureRenvoiFuturlog, issueAvant } from '../core/renvoi-futurlog.ts';
+import type { MessageFuturlog } from '../core/renvoi-futurlog.ts';
+import { messagesFuturlogDeLaCommande } from '../store/messages-portail.ts';
 import { decisions, parametres } from '../store/schema.ts';
 import { eq, inArray } from 'drizzle-orm';
 import { exigerCleHachage } from '../core/hachage.ts';
@@ -211,6 +214,8 @@ export interface EcrivainOmbre {
   creerFicheSimulee?(f: { decisionId: number; commande: string; regle: RegleRemboursement; montants: MontantsLus }): Promise<'creee' | 'existe' | 'sans_dossier'>;
   // Fiche de geste SIMULÉE (H12 b, lot E, store/gestes.ts creerGeste en position `ombre`) : aucun effet dehors, jamais confirmable (CHECK gestes_simule),
   // jamais lue par l'exécuteur (store/gestes.ts gestesAExecuter). Absent : aucune fiche. Aucun outil d'écriture n'est connu de l'ombre.
+  // RENVOI-FUTURLOG-1219 : messages publics des tickets Futurlog de la commande, lus en base (store/messages-portail.ts). Absent : jamais lus.
+  messagesFuturlog?(commande: string): Promise<MessageFuturlog[]>;
   // RENVOI-PROPOSE-1219 : `lignes` pour un renvoi proposé, `detail` pour d'où vient une proposition faite à côté de l'exception.
   creerGesteSimule?(f: {
     decisionId: number; filId: string; messageGmail: string; commande: string; type: TypeGeste; voie: VoieGeste; lignes?: { sku: string; quantite: number }[]; detail?: string;
@@ -409,6 +414,21 @@ export function stockageOmbre(e: EcrivainOmbre, c: ContexteOmbre): Stockage {
         if (propose !== null) {
           const issue = await e.creerGesteSimule({ decisionId: cible.decisionId, filId: d.filId, messageGmail: d.messageGmail, ...propose }).catch(() => 'echec' as const);
           c.geste?.(`${propose.detail}_${issue}`);
+        }
+        // RENVOI-FUTURLOG-1219 : sans fiche tirée du message, le renvoi que l'ISSUE lue chez Futurlog aurait fait proposer (core/renvoi-futurlog.ts) : dernier
+        // message de Futurlog du ticket de la commande, écrit avant la réponse de l'équipe de ce rang (ce qui était connu quand elle a agi). Lecture de la base seule.
+        const retenue = propose === null && e.messagesFuturlog !== undefined && d.entree != null ? commandeDeLaProposition(d.entree, d.sortie) : null;
+        if (retenue !== null && d.entree != null) {
+          const messages = await e.messagesFuturlog!(retenue.numero).catch(() => []);
+          const lue = issueAvant(messages, reponse.le ?? c.maintenant ?? new Date());
+          if (lue !== null) {
+            const r = conclureRenvoiFuturlog(d.entree, retenue.numero, retenue.c, lue);
+            if ('aucun' in r) c.geste?.(`renvoi_futurlog_non_${r.aucun}`);
+            else {
+              const issue = await e.creerGesteSimule({ decisionId: cible.decisionId, filId: d.filId, messageGmail: d.messageGmail, commande: r.commande, type: 'renvoi', voie: 'ordercreate', lignes: r.lignes, detail: `propose_${r.motif}` }).catch(() => 'echec' as const);
+              c.geste?.(`propose_${r.motif}_${issue}`);
+            }
+          }
         }
       }
       // Rang 1 : la ligne de la première lecture (routes_ombre) comme avant, premier calcul gagnant. MOTEUR-ROUTES-OMBRE : un choix du moteur (étape
@@ -867,6 +887,7 @@ export function depsReelles(base: Base, boite: string, sources: () => Promise<So
     lireObservations: (commandes) => lireObservations(db, commandes),
     ecrireSimulation: (ligne) => ecrireSimulation(db, ligne),
     creerFicheSimulee: (f) => creerFicheSimulee(db, f),
+    messagesFuturlog: (commande) => messagesFuturlogDeLaCommande(db, commande),
     async creerGesteSimule(f) {
       const [d] = await db.select({ dossierId: decisions.dossierId }).from(decisions).where(eq(decisions.id, f.decisionId)).limit(1);
       if (d?.dossierId == null) return 'sans_dossier';
