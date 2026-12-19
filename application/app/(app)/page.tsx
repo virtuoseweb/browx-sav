@@ -168,8 +168,7 @@ export default async function PageAujourdhui({ searchParams }: { searchParams: P
   const r = role ?? 'equipe';
   return (
     <>
-      <ReglagesEcran ecran="aujourdhui" q={sp} />
-      <Aujourdhui role={r} prenom={prenomDe(session?.user?.name)} maintenant={new Date()} recents={sp.ordre === 'recents'} />
+      <Aujourdhui role={r} prenom={prenomDe(session?.user?.name)} maintenant={new Date()} recents={sp.ordre === 'recents'} reglages={<ReglagesEcran ecran="aujourdhui" q={sp} />} />
       {r === 'admin' && <DetailsTechniques />}
     </>
   );
