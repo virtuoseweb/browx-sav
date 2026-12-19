@@ -47,7 +47,7 @@ export default async function PagePourquoi({ searchParams }: { searchParams: Pro
                   {e !== null && <p className="marge-nulle"><span className="fort">{POURQUOI.manque}</span> {e.manque}</p>}
                   {e !== null && <p className="marge-nulle"><span className="fort">{POURQUOI.automatiser}</span> {e.automatiser}</p>}
                   {sujets.length > 0 && <p className="caption secondaire marge-nulle">{POURQUOI.sujets} {sujets.join(' · ')}</p>}
-                  <p className="caption marge-nulle">{POURQUOI.exemples} {c.exemples.map((id, i) => <span key={id}>{i > 0 && ' · '}<Link href={`/dossiers/${id}`}>{POURQUOI.dossier(id)}</Link></span>)}</p>
+                  <p className="caption marge-nulle">{c.exemples.length === 1 ? POURQUOI.exemple : POURQUOI.exemples} {c.exemples.map((id, i) => <span key={id}>{i > 0 && ' · '}<Link href={`/dossiers/${id}`}>{POURQUOI.dossier(id)}</Link></span>)}</p>
                 </li>
               );
             })}

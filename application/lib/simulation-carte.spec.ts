@@ -399,7 +399,7 @@ describe('POURQUOI-1216 : la cause exacte remplace les étiquettes trop larges (
     assert.ok(v.laissee);
     assert.match(v.arret!, /plusieurs demandes/);
     assert.doesNotMatch(`${v.arret} ${v.manque}`, /ne s’accordent pas|Lecture du sujet par les deux lecteurs/);
-    assert.match(v.manque!, /pas encore de parcours pour « point relais »/);
+    assert.match(v.manque!, /pas encore de parcours pour «\s?point relais\s?»/);
     assert.ok(v.automatiser !== null && v.automatiser.length > 0);
   });
   it('sujet sans parcours : la phrase du parcours manquant n’est pas répétée', () => {

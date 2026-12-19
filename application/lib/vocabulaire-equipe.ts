@@ -308,6 +308,22 @@ export const STATUT_BROUILLON_EQUIPE: Record<StatutBrouillon, string> = {
   supprime: 'Brouillon supprimé',
   envoye: 'Envoyé',
 };
+// Journal d'une demande (lib/demandes.ts actionsDuService) : les mêmes états en phrases entières, qui disent qui a fait quoi (relecture du tour 2).
+export const JOURNAL_ENVOI_SERVICE: Record<StatutEnvoi, string> = {
+  planifie: 'Le service a prévu une réponse, elle partira à la prochaine tournée.',
+  prevu: 'La réponse du service est en train de partir.',
+  envoye: 'Le service a envoyé sa réponse à la cliente.',
+  ambigu: PHRASES.envoiNonConfirme,
+  echec: 'La réponse du service n’est pas partie.',
+  annule: 'La réponse prévue par le service a été annulée avant de partir.',
+};
+export const JOURNAL_BROUILLON_SERVICE: Record<StatutBrouillon, string> = {
+  cree: 'Le service a préparé un brouillon de réponse dans Gmail.',
+  variable_manquante: 'Le service n’a pas préparé de brouillon : il manque une information.',
+  erreur: 'Le service n’a pas pu créer le brouillon dans Gmail.',
+  supprime: 'Le brouillon du service a été supprimé.',
+  envoye: 'Le brouillon du service est parti.',
+};
 export const STATUT_TICKET_EQUIPE: Record<StatutTicket, string> = {
   prevu: 'Réclamation en cours d’envoi à Futurlog',
   cree: 'Réclamation envoyée à Futurlog',
@@ -866,7 +882,7 @@ export const DEMANDES = {
   affichages: { demandes: 'Par demande', clientes: 'Par cliente' },
   tri: 'Trier par',
   reglagesAffichage: 'Affichage et filtres',
-  tris: { recentes: 'Plus récentes d’abord', attente: 'En attente depuis le plus longtemps', anciennes: 'Plus anciennes d’abord', nombre: 'Le plus de demandes non réglées d’abord' },
+  tris: { recentes: 'Plus récentes d’abord', attente: 'Attendent depuis le plus longtemps d’abord', anciennes: 'Plus anciennes d’abord', nombre: 'Le plus de demandes non réglées d’abord' },
   // Filtre « Demandes non réglées » (paramètre `nonreglees`, liste blanche lib/demandes-etat.ts SEUILS_NON_REGLEES) : sur toutes les demandes de la cliente.
   nonReglees: {
     libelle: 'Demandes non réglées',
@@ -997,8 +1013,8 @@ export const TRAITEMENT = {
   reponseVaPartir: 'Votre réponse va partir depuis l’application.',
   vousAvezRepondu: { gmail: (quand: string | null) => `Vous avez répondu dans Gmail${quand === null ? '' : ` ${quand}`}.`, application: (quand: string | null) => `Vous avez répondu depuis l’application${quand === null ? '' : ` ${quand}`}.` },
   // Journal « Ce que le service a fait ».
-  rienDejaRepondu: (quand: string | null) => `Rien : vous aviez déjà répondu dans Gmail${quand === null ? '' : ` ${quand}`}`,
-  luEtTrieAurait: (aurait: string) => `Message lu et trié. ${aurait}`,
+  rienDejaRepondu: (quand: string | null) => `Le service n’a rien fait : vous aviez déjà répondu dans Gmail${quand === null ? '' : ` ${quand}`}.`,
+  luEtTrieAurait: (aurait: string) => `Le service a lu le message. ${aurait}`,
   sansVotreReponse: (aurait: string) => `Avant votre réponse : ${aurait.charAt(0).toLocaleLowerCase('fr-FR')}${aurait.slice(1)}`,
 } as const;
 
@@ -1116,12 +1132,13 @@ export const DEMANDE = {
   voirPrecedente: 'Voir la demande précédente',
   repriseDans: 'Elle a récrit après la clôture de cette demande : la suite est dans une nouvelle demande.',
   voirSuite: 'Voir la nouvelle demande',
-  // Ce que le service a fait.
-  fait: PHRASES.decisionDuService,
-  lu: 'Message lu et trié',
-  laisseePourVous: 'Laissée pour vous',
-  laisseePourVousRaison: (raison: string) => `Laissée pour vous : ${raison}`,
-  marqueeReglee: 'Marquée réglée',
+  // Ce que le service a fait : le résumé (panneau replié) ; le détail étape par étape est la frise (lib/vocabulaire-suivi.ts FRISE.titre).
+  // Relecture du tour 2 : les deux titres étaient presque les mêmes ; les lignes disent ce qui s'est passé et pourquoi, en phrases entières.
+  fait: 'Ce que le service a fait, en résumé',
+  lu: 'Le service a lu le message et l’a classé.',
+  laisseePourVous: 'Le service n’a pas répondu seul : la demande vous attend.',
+  laisseePourVousRaison: (raison: string) => `Le service n’a pas répondu seul, la demande vous attend. Pourquoi : ${raison}.`,
+  marqueeReglee: 'Votre équipe a cliqué « C’est réglé ».',
   rienFait: 'Rien pour l’instant.',
   // Répondre.
   repondre: 'Répondre',

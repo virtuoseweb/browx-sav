@@ -242,7 +242,10 @@ export function requeteAVousAccueil(db: Pick<Db, 'select'>, maintenant: Date, li
       ${sql.raw(derniereDecisionRouteurSql)},
       (select max("dz"."id") from "decisions" "dz" where "dz"."dossier_id" = "dossiers"."id"))`.mapWith((v) => (v === null ? null : Number(v))),
     nombre: sql<number>`(select count(*) from ${decisions} where ${enAttenteSql})`.mapWith(Number),
-  }).from(dossiers).where(aVousDeRepondreEnBase(maintenant)).orderBy(recents ? sql`${dateDemandeEnBase} desc` : sql`${dateDemandeEnBase} asc`, recents ? sql`1 desc` : sql`1 asc`).limit(limite);
+    // Étiquette « Urgente » d'Aujourd'hui : la même lecture que la liste des demandes (urgenteEnBase). Les urgentes passent en tête (relecture du
+    // tour 2 : une urgente récente restait sous les cinq plus anciennes), puis l'ordre choisi.
+    urgente: urgenteEnBase,
+  }).from(dossiers).where(aVousDeRepondreEnBase(maintenant)).orderBy(sql`${urgenteEnBase} desc`, recents ? sql`${dateDemandeEnBase} desc` : sql`${dateDemandeEnBase} asc`, recents ? sql`1 desc` : sql`1 asc`).limit(limite);
 }
 
 // Sujet (règle partagée avec la fiche cliente, lib/demandes.ts cleSujetDuDossier, concordance : lib/demandes-base.spec.ts) : le flux de la réponse
@@ -392,7 +395,7 @@ const colonnesDemande = (maintenant: Date, avecReponse = false) => ({
   repondueLe: (avecReponse ? repondueLeEnBase.mapWith(enDateOuNull) : sql<null>`null`) as SQL<Date | null>,
 });
 
-// Tri (lib/demandes-clientes.ts) : « Plus récentes d'abord » (défaut, l'ordre d'avant) ou « En attente depuis le plus longtemps » : le dernier
+// Tri (lib/demandes-clientes.ts) : « Plus récentes d'abord » (défaut, l'ordre d'avant) ou « Attendent depuis le plus longtemps d’abord » : le dernier
 // message le plus ancien d'abord (la date que montre la ligne, dateDemandeEnBase).
 // « Le plus de demandes non réglées d'abord » (`nombre`) ordonne les clientes ; à l'intérieur, l'ordre récent.
 const ordreDemandes = (tri: Tri): SQL[] => (tri === 'attente' ? [sql`${dateDemandeEnBase} asc`, asc(dossiers.id)] : [sql`${dateDemandeEnBase} desc`, desc(dossiers.id)]);

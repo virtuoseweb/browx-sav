@@ -333,7 +333,8 @@ describe('contre-revue U4 : mots, accords, état et identifiants', () => {
     const le = new Date('2026-11-13T09:00:00Z');
     const textes = (['envoye', 'annule', 'echec', 'ambigu'] as const).map((statut) =>
       actionsDuService([{ genre: 'envoi_manuel', id: 1, filId: 'f', statut, le } as never], [])[0]!.texte);
-    assert.deepEqual(textes, [REPONSE_EQUIPE.envoye, REPONSE_EQUIPE.annule, REPONSE_EQUIPE.echec, REPONSE_EQUIPE.ambigu]);
+    // Tour 2 de la flotte : chaque ligne du journal d'une demande est une phrase entière, terminée par un point.
+    assert.deepEqual(textes, [REPONSE_EQUIPE.envoye, REPONSE_EQUIPE.annule, REPONSE_EQUIPE.echec, REPONSE_EQUIPE.ambigu].map((t) => `${t}.`));
     assert.equal(REPONSE_EQUIPE.envoye, 'Votre réponse est partie');
     assert.equal(REPONSE_EQUIPE.annule, 'Votre réponse a été annulée');
     assert.match(REPONSE_EQUIPE.ambigu, /vérifiez dans Gmail/);

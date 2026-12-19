@@ -65,35 +65,35 @@ describe('journal « Ce que le service a fait » : vrai et au conditionnel', () 
 
   it('réponse tapée dans Gmail avant la lecture : « Rien : vous aviez déjà répondu dans Gmail à 8 h 16 », jamais « Laissée pour vous »', () => {
     const a = actionsDuService([decision(1, 'exception', 'fil_humain', 9)], [], { maintenant: MAINTENANT, reponseGmailLe: le(7, 16), derniereDecision: 1 });
-    assert.equal(a[0]!.texte, 'Rien : vous aviez déjà répondu dans Gmail hier à 8 h 16');
-    assert.doesNotMatch(a[0]!.texte, /Laissée pour vous/);
+    assert.equal(a[0]!.texte, 'Le service n’a rien fait : vous aviez déjà répondu dans Gmail hier à 8 h 16.');
+    assert.doesNotMatch(a[0]!.texte, /la demande vous attend/);
   });
   it('motif `fil_humain` sans date de réponse connue : « Rien : vous aviez déjà répondu dans Gmail » sans heure, jamais « Laissée pour vous » (contre-exemple de la revue)', () => {
     for (const ctx of [{ maintenant: MAINTENANT }, { maintenant: MAINTENANT, reponseGmailLe: null, derniereDecision: 1 }, { maintenant: MAINTENANT, reponseGmailLe: le(11), derniereDecision: 1 }]) {
       const a = actionsDuService([decision(1, 'exception', 'fil_humain', 9)], [], ctx);
-      assert.equal(a[0]!.texte, 'Rien : vous aviez déjà répondu dans Gmail');
+      assert.equal(a[0]!.texte, 'Le service n’a rien fait : vous aviez déjà répondu dans Gmail.');
     }
   });
   it('motif `fil_humain` d\'une décision plus ancienne que la dernière : « Rien » aussi (pas seulement la dernière décision)', () => {
     const a = actionsDuService([decision(1, 'exception', 'fil_humain', 9), decision(2, 'exception', 'photos_a_voir', 12)], [], { maintenant: MAINTENANT, derniereDecision: 2, reponseGmailLe: le(13) });
-    assert.equal(a.find((x) => x.le.getTime() === le(9).getTime())!.texte, 'Rien : vous aviez déjà répondu dans Gmail');
+    assert.equal(a.find((x) => x.le.getTime() === le(9).getTime())!.texte, 'Le service n’a rien fait : vous aviez déjà répondu dans Gmail.');
   });
   it('exception d\'un autre motif : « Laissée pour vous » reste vrai, avec sa raison', () => {
-    assert.match(actionsDuService([decision(1, 'exception', 'texte_a_lire_pieces', 9)], [], { maintenant: MAINTENANT })[0]!.texte, /^Laissée pour vous : photos à regarder/);
+    assert.match(actionsDuService([decision(1, 'exception', 'texte_a_lire_pieces', 9)], [], { maintenant: MAINTENANT })[0]!.texte, /^Le service n’a pas répondu seul, la demande vous attend\. Pourquoi : photos à regarder\.$/);
   });
   it('journal d\'une exception de réclamation ou de Futurlog : « Laissée pour vous : » une seule fois, Futurlog garde sa capitale', () => {
     const texte = (motif: string) => actionsDuService([decision(1, 'exception', motif, 9)], [], { maintenant: MAINTENANT })[0]!.texte;
-    assert.equal(texte('mail_futurlog_a_lire'), 'Laissée pour vous : Futurlog a répondu, à lire dans Gmail');
-    assert.equal(texte('reclamation_mail_futurlog_recu'), 'Laissée pour vous : Futurlog a répondu à la réclamation, à regarder');
-    assert.equal(texte('reclamation_en_cours'), 'Laissée pour vous : réclamation en cours, point d’avancement');
-    assert.equal(texte('reclamation_deja_repondue'), 'Laissée pour vous : réclamation déjà répondue une fois, à vous de répondre');
+    assert.equal(texte('mail_futurlog_a_lire'), 'Le service n’a pas répondu seul, la demande vous attend. Pourquoi : Futurlog a répondu, à lire dans Gmail.');
+    assert.equal(texte('reclamation_mail_futurlog_recu'), 'Le service n’a pas répondu seul, la demande vous attend. Pourquoi : Futurlog a répondu à la réclamation, à regarder.');
+    assert.equal(texte('reclamation_en_cours'), 'Le service n’a pas répondu seul, la demande vous attend. Pourquoi : réclamation en cours, point d’avancement.');
+    assert.equal(texte('reclamation_deja_repondue'), 'Le service n’a pas répondu seul, la demande vous attend. Pourquoi : réclamation déjà répondue une fois, à vous de répondre.');
   });
   it('décision vers une réponse type sans envoi : conditionnel ; avec un envoi lié : la ligne de l\'envoi parle', () => {
     const d = { ...decision(2, 'modele_brow_x', 'suivi_reconnu', 9), codeMessage: 'T3' as const };
     assert.equal(actionsDuService([d], [], { maintenant: MAINTENANT })[0]!.texte, TRAITEMENT.luEtTrieAurait(`Le service aurait envoyé la réponse type « ${MODELE_EQUIPE.T3} ».`));
     const envoi = { genre: 'envoi', le: le(10), id: 5, decisionId: 2, filId: 'f', codeMessage: 'T3', modele: 'm', statut: 'envoye', detail: null } as never;
     const a = actionsDuService([d, envoi], [], { maintenant: MAINTENANT });
-    assert.equal(a[0]!.texte, 'Message lu et trié', 'rien au conditionnel quand une ligne d\'envoi existe');
+    assert.equal(a[0]!.texte, 'Le service a lu le message et l’a classé.', 'rien au conditionnel quand une ligne d\'envoi existe');
     assert.equal(a.length, 2);
   });
   it('réclamation prévue par la décision sans ligne de réclamation : « aurait ouvert »', () => {
