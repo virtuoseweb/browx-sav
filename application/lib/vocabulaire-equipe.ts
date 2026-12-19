@@ -1104,6 +1104,13 @@ export const DEMANDE = {
   reponsePrete: 'Réponse préparée : relisez-la avant d’envoyer.',
   aVerifier: 'À vérifier :',
   aVerifierGlobal: { questions: 'plusieurs questions', mots: 'réponse longue' } as Record<string, string>,
+  // GESTES-CONSEILLES-AFFICHES-1219 : ce que l'équipe fait d'habitude dans cette situation (codes gardés avec la réponse préparée). Le service ne fait rien de
+  // lui-même : la ligne rappelle seulement le geste à faire, avec les boutons du dossier, avant d'envoyer.
+  gestesConseilles: 'D’habitude, avant d’envoyer :',
+  gesteConseille: {
+    ticket_transporteur: 'une réclamation chez Futurlog', remboursement: 'le remboursement', annulation: 'l’annulation de la commande',
+    modification_adresse: 'le changement d’adresse', renvoi: 'le renvoi du produit', geste_commercial: 'un geste commercial', facture: 'la facture',
+  } as Record<string, string>,
   signature: 'Votre signature est déjà écrite en bas du message.',
   departImmediat: 'Votre réponse part dans quelques minutes. Juste avant, je relis la conversation : si la cliente a écrit entre-temps, rien ne part.',
   departTournee: 'Votre réponse partira avec la tournée de 11 h ou de 19 h 30. Juste avant, je relis la conversation : si la cliente a écrit entre-temps, rien ne part.',

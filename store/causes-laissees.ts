@@ -7,8 +7,9 @@ import type { Db } from './db.ts';
 export interface CauseLaissee {
   motif: string;
   decisions: number;
-  // POURQUOI-1216 : conversations reprises par l'équipe (motif `fil_humain`), comptées sous la cause de leur rejeu en ombre (la dernière simulation du
-  // fil, jouée comme si personne n'avait répondu) : le retrait est la règle, la cause du rejeu dit ce qui aurait encore arrêté le service.
+  // POURQUOI-1216 : conversations reprises par l'équipe (motif `fil_humain`), comptées sous la cause de leur rejeu en ombre (jouée comme si personne
+  // n'avait répondu) : le retrait est la règle, la cause du rejeu dit ce qui aurait encore arrêté le service. CAUSE-MEME-MESSAGE-1219 : la simulation
+  // du MÊME message d'abord (la plus récente), sinon la dernière du fil ; avant, un premier message était compté sous la cause d'une suite du fil.
   reprises: number;
   dossiers: number;
   derniere: Date;
@@ -23,12 +24,12 @@ export async function causesLaissees(db: Pick<Db, 'execute'>, depuis: Date): Pro
     with brut as (
       select d0.motif, d0.dossier_id, d0.decide_le, case when d0.intention_a = d0.intention_b then d0.intention_a end as intention,
         (select s.texte_inattendu->>'motif' from simulations s where s.fil_id = d0.fil_id and s.motif = 'piece_jointe_inattendue'
-          and s.texte_inattendu->>'route' = 'exception' order by s.calcule_le desc, s.id desc limit 1) as derriere,
+          and s.texte_inattendu->>'route' = 'exception' order by (s.message_gmail = d0.message_gmail) desc, s.calcule_le desc, s.id desc limit 1) as derriere,
         case when d0.motif = 'fil_humain' then (
           select case when s.route = 'exception' and s.motif = 'fil_humain' then 'fil_humain_ombre_non_rejoue' when s.route = 'exception' then s.motif
             when s.route = 'aucune_action' then 'fil_humain_ombre_rien' when s.code_message like 'A%' then 'fil_humain_ombre_repond_appris'
             else 'fil_humain_ombre_repond' end
-          from simulations s where s.fil_id = d0.fil_id order by s.calcule_le desc, s.id desc limit 1) end as rejeu
+          from simulations s where s.fil_id = d0.fil_id order by (s.message_gmail = d0.message_gmail) desc, s.calcule_le desc, s.id desc limit 1) end as rejeu
         , case when d0.route <> 'exception' then 'reponse_trouvee_non_ouverte' end as retenue
       from decisions d0 where d0.route_aujourdhui = 'exception' and d0.decide_le >= ${depuis.toISOString()}::timestamptz
     ),
