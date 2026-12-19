@@ -24,7 +24,7 @@ const { ErreurFuturlog } = await import('../connectors/futurlog.ts');
 const { ErreurAuthShopify } = await import('../connectors/shopify.ts');
 const { creerEcriture, depotReel, depotGestesReel, ecritureReelle, empreinteAdresse } = await import('./actions.ts');
 const { creerGeste, confirmerGeste, noterRenvoiMain, preparerRenvoiReel } = await import('../store/gestes.ts');
-const { validerFiche, lireFiche } = await import('../store/remboursements.ts');
+const { validerFiche, lireFiche, creerFicheEquipe } = await import('../store/remboursements.ts');
 const { reglerReclamation } = await import('../store/suivi-reclamation.ts');
 const { modesDesFiches } = await import('../application/lib/gestes-page.ts');
 const { entreeReprise } = await import('../core/banc-reprise.ts');
@@ -780,6 +780,105 @@ describe('exécuteur des gestes de H12 b (lot D) sur base jetable', { skip: URL_
       assert.equal(appels.filter((a) => a === 'rembourser').length, 0, nom);
       assert.deepEqual(await fichesR(), [`a_valider:annulation_avant_expedition:${id}:3000:-:false:-`], nom);
     }
+  });
+
+  // REMBOURSEMENT-EQUIPE-1219 : fiche née du bouton « Rembourser » d'une personne (règle `demande_equipe`, montant saisi 12,50 € sur 30,00 €). Le
+  // service la rembourse au clic seulement, en position « à confirmer » : un seul refundCreate, le montant saisi exact sur la transaction relue, aucune
+  // confirmation à la cliente ; jamais en automatique ; au-delà de ce qui reste, plusieurs paiements, déjà remboursé depuis : rendue, aucun appel ;
+  // issue inconnue jamais rejouée.
+  async function decorEquipe(o: { reglages?: Record<string, string>; valider?: boolean; centimes?: number } = {}): Promise<number> {
+    await base.sql`update passages set version_api_shopify = '2026-10' where id = ${passageId}`;
+    await reglages(o.reglages ?? { geste_remboursement: 'confirme', envoi_manuel_actif: 'oui' });
+    rembourse = 0;
+    relu = () => ({ id: commande.id, numero: '#15432', annulee: false, statutFinancier: rembourse > 0 ? 'PARTIALLY_REFUNDED' : 'PAID', remboursable: true, devisePaiement: 'EUR',
+      dejaRembourseCentimes: rembourse, suggereCentimes: 3000 - rembourse, transactions: [{ gateway: 'shopify_payments', parentId: TRANSACTION, maxCentimes: 3000 - rembourse }] });
+    remboursement = async (d) => {
+      rembourse += Math.round(Number(d.montant) * 100);
+      return { issue: 'ok', valeur: { refundId: 'gid://shopify/Refund/78' } };
+    };
+    const c = await creerFicheEquipe(base.db, { dossierId, commande: '#15432', centimes: o.centimes ?? 1250, dejaRembourseCentimes: 0, totalPayeCentimes: 3000, auteur: MYRIAM, motif: 'Geste commercial décidé' });
+    assert.equal(c.issue, 'creee');
+    if (o.valider !== false) assert.equal((await validerFiche(base.db, { id: c.id, auteur: MYRIAM, le: HORLOGE, relu: 0 })).ok, true);
+    return c.id;
+  }
+  const ficheEquipe = async (id: number) => {
+    const [f] = await base.sql`select etat, montant_propose_centimes, difference_relue_centimes, faite_par_service, refund_id, detail from fiches_remboursement where id = ${id}`;
+    return `${f!.etat}:${f!.montant_propose_centimes}:${f!.difference_relue_centimes ?? '-'}:${f!.faite_par_service}:${f!.refund_id ?? '-'}:${f!.detail ?? '-'}`;
+  };
+  const nbRembourser = () => appels.filter((a) => a === 'rembourser').length;
+
+  it('demande de l\'équipe, « Je valide » en position à confirmer : UN refundCreate du montant saisi exact (12.50) sur la transaction relue, rien à la cliente ; jamais rejoué', async () => {
+    const id = await decorEquipe();
+    await ecriture('ombre').traiterGestes();
+    assert.equal(nbRembourser(), 1);
+    assert.deepEqual(demandes.map((d) => [d.montant, d.gateway, d.parentId, d.fiche, d.orderId]), [['12.50', 'shopify_payments', TRANSACTION, id, 'gid://shopify/Order/1']]);
+    assert.ok(!appels.includes('montants'), 'aucun recalcul de règle : le montant est celui de la personne');
+    assert.equal(await ficheEquipe(id), 'faite:1250:1250:true:gid://shopify/Refund/78:-');
+    assert.deepEqual(await lignesEnvois(), [], 'aucune confirmation à la cliente');
+    assert.deepEqual(await preuvesPosees(), [], 'jamais la preuve du premier appel posée par une demande de l\'équipe');
+    for (let i = 0; i < 2; i++) await ecriture('ombre').traiterGestes();
+    assert.equal(nbRembourser(), 1, 'jamais deux remboursements');
+    assert.deepEqual(await exceptionsH13(), []);
+  });
+
+  it('demande de l\'équipe sans clic, ou en automatique même cliquée et plafonds posés : aucun appel, la fiche attend', async () => {
+    const auto = { geste_remboursement: 'auto', envoi_manuel_actif: 'oui', envoi_actif: 'oui', preuve_refundcreate: 'oui', remboursement_auto_max_centimes: 'sans_plafond', remboursement_auto_max_jour_centimes: 'sans_plafond' };
+    for (const [nom, o] of [['sans clic', { valider: false }], ['automatique, non cliquée', { reglages: auto, valider: false }], ['automatique, cliquée', { reglages: auto }]] as const) {
+      await base.sql`truncate fiches_remboursement, parametres restart identity cascade`;
+      appels = []; demandes = [];
+      const id = await decorEquipe(o);
+      for (const mode of ['ombre', 'envoi'] as const) await ecriture(mode).traiterGestes();
+      assert.equal(nbRembourser(), 0, nom);
+      assert.match(await ficheEquipe(id), /^a_(valider|faire_shopify):1250:-:false:-:-$/, nom);
+    }
+  });
+
+  it('demande de l\'équipe : au-delà de ce qui reste, plusieurs paiements, déjà remboursé depuis la fiche : rendue à une personne avec son code, aucun appel', async () => {
+    const cas: [string, () => void, string][] = [
+      ['depasse_le_reste', () => { const r = relu; relu = () => ({ ...r(), suggereCentimes: 1249 }); }, 'a_la_main_depasse_le_reste'],
+      ['max de la transaction', () => { const r = relu; relu = () => ({ ...r(), transactions: [{ gateway: 'shopify_payments', parentId: TRANSACTION, maxCentimes: 1000 }] }); }, 'a_la_main_depasse_le_reste'],
+      ['plusieurs_paiements', () => { const r = relu; relu = () => ({ ...r(), transactions: [...r().transactions, { gateway: 'manual', parentId: 'gid://shopify/OrderTransaction/9002', maxCentimes: 500 }] }); }, 'a_la_main_plusieurs_paiements'],
+      ['deja_rembourse', () => { rembourse = 300; }, 'a_la_main_deja_rembourse'],
+      ['devise', () => { const r = relu; relu = () => ({ ...r(), devisePaiement: 'CHF' }); }, 'a_la_main_devise'],
+    ];
+    for (const [nom, alterer, detail] of cas) {
+      await base.sql`truncate fiches_remboursement, parametres restart identity cascade`;
+      appels = []; demandes = [];
+      const id = await decorEquipe();
+      alterer();
+      await ecriture('ombre').traiterGestes();
+      assert.equal(nbRembourser(), 0, nom);
+      assert.equal(await ficheEquipe(id), `a_faire_shopify:1250:-:false:-:${detail}`, nom);
+      await ecriture('ombre').traiterGestes();
+      assert.equal(nbRembourser(), 0, `${nom} : jamais repris`);
+    }
+  });
+
+  it('demande de l\'équipe, issue inconnue de refundCreate : ambiguë, jamais rejouée ; relue au passage suivant (hausse égale au montant : faite)', async () => {
+    const id = await decorEquipe();
+    remboursement = async (d) => { rembourse += Math.round(Number(d.montant) * 100); return { issue: 'ambigu', code: 'delai' }; };
+    await ecriture('ombre').traiterGestes();
+    assert.equal(nbRembourser(), 1);
+    assert.equal(await ficheEquipe(id), 'ambigu:1250:-:true:-:ambigu_delai');
+    await ecriture('ombre').traiterGestes();
+    assert.equal(nbRembourser(), 1, 'jamais rejouée');
+    assert.equal(await ficheEquipe(id), 'faite:1250:1250:true:-:-', 'hausse relue égale au montant saisi');
+  });
+
+  it('demande de l\'équipe sur une demande à deux conversations (aucune conversation sûre) : remboursée au clic, refus sans exception de fil', async () => {
+    await base.sql`insert into fils (id, etat, dernier_message) values (${FIL2}, 'AUTO', 'm9')`;
+    await base.sql`insert into dossiers_fils (dossier_id, fil_id) values (${dossierId}, ${FIL2})`;
+    const id = await decorEquipe();
+    await ecriture('ombre').traiterGestes();
+    assert.equal(nbRembourser(), 1, 'aucune conversation exigée : rien n\'est écrit à la cliente');
+    assert.equal(await ficheEquipe(id), 'faite:1250:1250:true:gid://shopify/Refund/78:-');
+    await base.sql`truncate fiches_remboursement restart identity cascade`;
+    appels = []; demandes = [];
+    const id2 = await decorEquipe({ centimes: 400 });
+    const r = relu; relu = () => ({ ...r(), suggereCentimes: 100 });
+    await ecriture('ombre').traiterGestes();
+    assert.equal(nbRembourser(), 0);
+    assert.equal(await ficheEquipe(id2), 'a_faire_shopify:400:-:false:-:a_la_main_depasse_le_reste');
   });
 
   // V5-T13-TROP-TARD (h12/auto-validations.md D-V5 « T13 après F6 ») : « trop tard » chez Futurlog après F6 et T54. T13 (code du routeur) est la réponse du geste

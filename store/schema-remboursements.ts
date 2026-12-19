@@ -4,7 +4,7 @@
 // Fiche simulée (ombre) : comptée à part, jamais un geste (CHECK fiches_remboursement_simulee). Aucune colonne de texte de cliente : codes, montants en
 // centimes, dates et adresses de l'équipe ; le motif de refus est écrit par l'équipe et n'entre dans aucun journal ni rapport.
 import { sql } from 'drizzle-orm';
-import { boolean, check, index, integer, jsonb, pgTable, text, timestamp, unique, uniqueIndex } from 'drizzle-orm/pg-core';
+import { boolean, check, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core';
 import { ETATS_FICHE, ETATS_TENANT_LA_COMMANDE, MANQUES, REGLES_REMBOURSEMENT } from '../core/remboursement.ts';
 import { decisions, dossiers } from './schema.ts';
 import { gestes } from './schema-gestes.ts';
@@ -48,9 +48,14 @@ export const fichesRemboursement = pgTable('fiches_remboursement', {
   // Migration 0056 (revue de la page Réglages) : conversation sûre figée à la réservation d'une fiche sans annulation du service (FIL_DE_FICHE) ; la
   // décision porte le fil, le message auquel T53 répond et le demandeur haché. Effacée sur un refus sûr ; null pour toute autre fiche.
   decisionConversationId: integer('decision_conversation_id').references(() => decisions.id),
+  // Migration 0098 (REMBOURSEMENT-EQUIPE-1219) : fiche `demande_equipe` née du bouton « Rembourser » d'une personne de l'équipe : qui l'a demandée
+  // (adresse de la session) et pourquoi (motif court écrit par elle, jamais dans un journal ni dans le rapport) ; null pour toute autre fiche.
+  demandeePar: text('demandee_par'),
+  motifDemande: text('motif_demande'),
 }, (t) => [
   // Aucune fiche en double pour une même commande et une même règle ; une seule fiche ouverte par commande (registre). Fiches simulées à part.
-  unique('fiches_remboursement_commande_regle').on(t.commande, t.regle, t.simulee),
+  // Migration 0098 : partielle, plusieurs demandes de l'équipe peuvent se suivre sur une commande (une seule ouverte à la fois, index suivant).
+  uniqueIndex('fiches_remboursement_commande_regle').on(t.commande, t.regle, t.simulee).where(sql`${t.regle} <> 'demande_equipe'`),
   uniqueIndex('fiches_remboursement_ouverte').on(t.commande, t.simulee).where(sql`${t.etat} in (${liste(ETATS_TENANT_LA_COMMANDE)})`),
   uniqueIndex('fiches_remboursement_cle_idempotence').on(t.cleIdempotence),
   check('fiches_remboursement_geste', sql`${t.gesteId} is null or not ${t.simulee}`),
@@ -64,6 +69,9 @@ export const fichesRemboursement = pgTable('fiches_remboursement', {
   check('fiches_remboursement_regle', sql`${t.regle} in (${liste(REGLES_REMBOURSEMENT)})`),
   check('fiches_remboursement_etat', sql`${t.etat} in (${liste(ETATS_FICHE)})`),
   check('fiches_remboursement_montants', sql`coalesce(${t.montantProposeCentimes}, 0) >= 0 and coalesce(${t.totalPayeCentimes}, 0) >= 0 and coalesce(${t.dejaRembourseCentimes}, 0) >= 0`),
+  check('fiches_remboursement_demande_equipe', sql`case when ${t.regle} = 'demande_equipe' then not ${t.simulee} and ${t.demandeePar} is not null
+    and char_length(${t.demandeePar}) between 1 and 200 and ${t.motifDemande} is not null and char_length(${t.motifDemande}) between 3 and 200
+    and coalesce(${t.montantProposeCentimes}, 0) > 0 and ${t.manques} = '[]'::jsonb else ${t.demandeePar} is null and ${t.motifDemande} is null end`),
   check('fiches_remboursement_sans_regle', sql`${t.regle} <> 'sans_regle' or ${t.montantProposeCentimes} is null`),
   check('fiches_remboursement_manques', sql`coalesce(jsonb_typeof(${t.manques}) = 'array' and jsonb_array_length(${t.manques}) <= 14
     and ${t.manques} <@ jsonb_build_array(${liste(MANQUES)}), false)`),

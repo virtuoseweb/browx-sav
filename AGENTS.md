@@ -94,6 +94,11 @@ Mise en service par mesure (rejeu puis ombre, critères chiffrés fixés avant),
   donnée personnelle (une réponse qui en porte est écartée en entier), jamais comme source de faits ; réglage `reponses_exemples_ia` (ouvert par défaut) ; le routeur, le moteur, la voie C, le dernier recours et les envois automatiques
   restent fermés à ces textes (`docs/decisions-delegation.md`).
 
+  Amendé le 2026-12-19 (Brow.X : « Je veux que le bouton dans notre app pour faire un remboursement soit dispo », `REMBOURSEMENT-EQUIPE-1219`) : une personne de l'équipe peut demander un remboursement
+  depuis une demande (règle `demande_equipe`, montant saisi borné par le reste remboursable relu, motif, case qui nomme le montant) ; le service ne le fait dans Shopify qu'après « Je valide »
+  (position `confirme` exacte, jamais en automatique, quel que soit le périmètre), montant exact, sans remise en stock ; dépassement, plusieurs paiements ou devise autre : rendu à une personne.
+  Aucun texte à la cliente. Invariants de H13 inchangés (`core/remboursement.ts`, migration 0098).
+
 ## Secrets
 
 Dans `.env` (ignoré par git), jamais dans le chat ni dans un fichier suivi. `.env.example` liste

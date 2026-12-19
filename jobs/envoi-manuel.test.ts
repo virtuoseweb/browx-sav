@@ -267,8 +267,8 @@ describe('envoi manuel : le passage envoie le message de l\'équipe après relec
   });
 
   // Décision de Simon (contre-revue L15) : les CAMPAGNES (envoi groupé, ligne avec campagne_id) gardent la fenêtre d'envoi automatique : 10 h 30 à 20 h 30 en semaine, le dimanche 19 h à 20 h 30 seulement, jamais le samedi (Brow.X, 2026-11-30 ; avant : 10 h 30 à 17 h 30, jours ouvrés).
-  it('campagne : à 21 h, un dimanche à 11 h et un samedi, la ligne attend (planifie, compte manuel_report_fenetre, aucun envoi, aucune exception) ; en fenêtre, elle part', async () => {
-    for (const [maintenant, creeLe] of [[PARIS_21H, new Date('2026-11-10T08:00:00Z')], [new Date('2026-11-15T10:00:00Z'), new Date('2026-11-15T08:00:00Z')], [new Date('2026-11-14T10:00:00Z'), new Date('2026-11-14T08:00:00Z')], [new Date('2026-11-14T18:35:00Z'), new Date('2026-11-14T08:00:00Z')]] as const) {
+  it('campagne : à 21 h et un samedi, la ligne attend (planifie, compte manuel_report_fenetre, aucun envoi, aucune exception) ; en fenêtre, elle part', async () => {
+    for (const [maintenant, creeLe] of [[PARIS_21H, new Date('2026-11-10T08:00:00Z')], [new Date('2026-11-14T10:00:00Z'), new Date('2026-11-14T08:00:00Z')], [new Date('2026-11-14T18:35:00Z'), new Date('2026-11-14T08:00:00Z')]] as const) {
       const w = monde({ maintenant, lignes: [{ campagneId: 7, creeLe }] });
       await w.ecriture.traiterManuels();
       assert.equal(w.envoyes.length, 0, maintenant.toISOString());
@@ -280,8 +280,8 @@ describe('envoi manuel : le passage envoie le message de l\'équipe après relec
     await w.ecriture.traiterManuels();
     assert.equal(w.envoyes.length, 1);
     assert.equal(etat(w), 'envoye');
-    // Le dimanche à 19 h 35 (passage du soir) et un soir de semaine à 18 h (fenêtre étendue jusqu'à 20 h 30) : elle part.
-    for (const maintenant of [new Date('2026-11-15T18:35:00Z'), PARIS_18H]) {
+    // Le dimanche à 11 h (passage du matin, Brow.X, réunion du 2026-12-17), à 19 h 35 (passage du soir) et un soir de semaine à 18 h : elle part.
+    for (const maintenant of [new Date('2026-11-15T10:00:00Z'), new Date('2026-11-15T18:35:00Z'), PARIS_18H]) {
       const v = monde({ maintenant, lignes: [{ campagneId: 7, creeLe: new Date(maintenant.getTime() - 3 * 3_600_000) }] });
       await v.ecriture.traiterManuels();
       assert.equal(v.envoyes.length, 1, maintenant.toISOString());

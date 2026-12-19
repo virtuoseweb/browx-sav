@@ -118,6 +118,17 @@ describe('qui rembourse une fiche (H13 §5 : la fiche dit si son clic fait parti
     assert.equal(modeRemboursement(LIEE, { ...auto, ...lu({ preuve_refundcreate: 'oui' }) }, { ...M, actif: false }, '2026-04'), 'service_seul');
     assert.equal(modeRemboursement({ ...LIEE, valideePar: 'myriam@exemple.test' }, auto, M, '2026-04'), 'service_au_clic', 'automatique cliquée : jugée à confirmer');
   });
+  // REMBOURSEMENT-EQUIPE-1219 : même règle que l'exécuteur (jobs/actions.ts rembourserUne) : au clic, en position « à confirmer » seulement.
+  it('demande de l’équipe : au clic en « à confirmer » (périmètre étroit, sans conversation connue, sans preuve) ; jamais seule ni en automatique ; rendue : rendue', () => {
+    const EQUIPE = { gesteId: null, regle: 'demande_equipe', montantProposeCentimes: 1250, filConnu: false };
+    assert.equal(modeRemboursement(EQUIPE, PROD, M, '2026-04'), 'service_au_clic');
+    assert.equal(modeRemboursement(EQUIPE, PROD, { ...M, actif: false }, '2026-04'), 'personne', 'envois depuis l’application coupés');
+    const auto = { ...PROD, ...lu({ geste_remboursement: 'auto', envoi_actif: 'oui', mode_cron: 'envoi', preuve_refundcreate: 'oui', remboursement_auto_max_centimes: '5000', remboursement_auto_max_jour_centimes: '9000' }) };
+    assert.equal(modeRemboursement(EQUIPE, auto, M, '2026-04'), 'personne', 'automatique, non cliquée');
+    assert.equal(modeRemboursement({ ...EQUIPE, valideePar: 'myriam@exemple.test' }, auto, M, '2026-04'), 'personne', 'automatique, même cliquée');
+    assert.equal(modeRemboursement({ ...EQUIPE, detail: 'a_la_main_depasse_le_reste' }, PROD, M, '2026-04'), 'rendue');
+    assert.equal(plafondNonFixe(EQUIPE, auto, '2026-04'), false);
+  });
   it('preuve posée, envois depuis l’application ouverts, fiche liée à une annulation du service : le clic « Je valide » fait rembourser le service', () => {
     const r = { ...PROD, ...lu({ preuve_refundcreate: 'oui' }) };
     assert.equal(modeRemboursement(LIEE, r, M, '2026-04'), 'service_au_clic');

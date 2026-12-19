@@ -1,5 +1,15 @@
 # Suivi · Brow.X SAV
 
+
+## Réunion du 2026-12-17 et demandes du 2026-12-19 au soir
+
+- [x] `PASSAGE-DIMANCHE-MATIN-1219` : 11 h et 19 h 30 du dimanche au vendredi (`core/route/calendrier.ts`, crons GitHub et Vercel). Reste à Simon : étendre au dimanche la tâche cron-job.org de 11 h 07.
+- [x] `COLIS-REVENUS-AGENT-1219` : outil de lecture `colis_revenus` de l'agent SAV (migration 0097). Requête sur base réelle écrite, non rejouée sur une base de test (abstention).
+- [x] `REPONSES-EXEMPLE-IA-1219` : réponses de l'équipe en exemples de la réponse préparée (réglage `reponses_exemples_ia`). Suite `REPONSES-EXEMPLE-IA-MESURE` : qualité des brouillons non mesurée par appel réel.
+- [x] `REMBOURSEMENT-EQUIPE-1219` : bouton « Rembourser » sur une demande (règle `demande_equipe`, migration 0098), le service rembourse après « Je valide ». Non vu à l'écran : formulaire prérempli et mode « le service rembourse » (demandent les clés Shopify) ; aucun remboursement réel essayé. Le remboursement part au passage suivant le clic, pas au clic. Mode d'emploi à compléter.
+- [ ] `SANS-PHOTO-1219` (essai sans effet, retiré) : proposer le renvoi sans photo quand le produit est nommé n'a créé aucune fiche sur 130 conversations rejouées (`gestes1219a` puis `gestes1219b`) : les clientes ne citent pas tous les mots du titre. Renvoi préparé dans 1 conversation sur 21, adresse 0 sur 8 ; le rejeu ne couvre que 17 de ces 28 conversations et masque l'état Futurlog postérieur : à relever en production après la tournée du 2026-12-20.
+- [ ] `CLOTURE-ANCIENNES-1219` : essai à blanc en production le 2026-12-19 à 22 h 41 : 411 demandes à clore (146 à vous, 261 en attente), 22 gardées ; 391 avant le 18. Attend le oui de Brow.X.
+
 ## Causes et gestes visibles par l'équipe (CAUSE-MEME-MESSAGE-1219, GESTES-CONSEILLES-AFFICHES-1219, mandat de Brow.X du 2026-12-19)
 
 - [x] `CAUSE-MEME-MESSAGE-1219` : page « Pourquoi laissées », une demande reprise par l'équipe est comptée sous la cause de la simulation du MÊME message (la plus récente), sinon sous la dernière du fil (`store/causes-laissees.ts`, `store/causes-laissees.test.ts` sur base jetable : 4 tests, 3 échouent sans le correctif). Avant, un premier message portait la cause d'une suite du fil. Lecture en production sur 8 jours (195 demandes laissées, total inchangé) : « réponse après un modèle » 21 → 16, « preuve invalide » 9 → 5, « le service aurait répondu par un modèle appris » 32 → 35.

@@ -336,3 +336,34 @@ describe('PD-REMBOURSEMENT-AUTO, câblage des deux pages (lecture de source : le
     }
   });
 });
+
+// REMBOURSEMENT-EQUIPE-1219 : fiche née du bouton « Rembourser » (qui, pourquoi, la réponse reste à écrire) et formulaire du bouton (la case nomme le
+// montant et la commande, et porte le montant en centimes que l'action serveur compare au montant relu).
+describe('demande de l’équipe : fiche et formulaire du bouton « Rembourser »', () => {
+  it('fiche : qui l’a demandée et pourquoi, montant saisi, « la réponse reste à écrire » ; au clic, le service rembourse ce montant', () => {
+    const f = fiche({ regle: 'demande_equipe', montantProposeCentimes: 1250, demandeePar: 'myriam@exemple.test', motifDemande: 'Geste commercial' });
+    const t = texte(rendre(props(f, { mode: 'service_au_clic' })));
+    assert.match(t, /Demandé par myriam@exemple\.test : Geste commercial/);
+    assert.match(t, /Montant proposé : 12,50 €/);
+    assert.ok(t.includes(REMBOURSEMENT.reponseAEcrire));
+    assert.ok(t.includes(REMBOURSEMENT.serviceAuClic('12,50 €')));
+    assert.deepEqual(trouverMotsInterdits(t), []);
+  });
+  it('formulaire : prérempli avec ce qui reste, case qui nomme le montant et la commande et porte 3000 ; reste inconnu : champ vide, case inactive', async () => {
+    type F = typeof import('../app/(app)/dossiers/[id]/rembourser-formulaire.tsx');
+    const F = await import(new URL('../app/(app)/dossiers/[id]/rembourser-formulaire.tsx', import.meta.url).href) as F;
+    type P = Parameters<F['FormulaireRembourser']>[0];
+    const html = renderToStaticMarkup(createElement(F.FormulaireRembourser as ComponentType<P>, { action: rien, dossierId: 42, commande: '#15432', restantCentimes: 3000 }));
+    assert.match(html, /name="montant"[^>]*value="30,00"/);
+    const caseDe = (h: string): string => /<input type="checkbox"[^>]*>/.exec(h)?.[0] ?? '';
+    assert.match(caseDe(html), /name="confirme" value="3000"/);
+    assert.doesNotMatch(caseDe(html), /disabled/);
+    assert.match(texte(html), /Je confirme : rembourser 30,00 € sur la commande #15432/);
+    assert.match(html, /name="dossier" value="42"/);
+    assert.deepEqual(trouverMotsInterdits(texte(html)), []);
+    const vide = renderToStaticMarkup(createElement(F.FormulaireRembourser as ComponentType<P>, { action: rien, dossierId: 42, commande: '#15432', restantCentimes: null }));
+    assert.match(caseDe(vide), /disabled=""/);
+    assert.match(caseDe(vide), /name="confirme" value=""/);
+    assert.match(texte(vide), /Shopify n’a pas pu être relu/);
+  });
+});

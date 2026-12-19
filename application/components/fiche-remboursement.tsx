@@ -82,7 +82,8 @@ export function FicheRemboursement({ f, lienShopify, retour, quand, actions, lie
         <h3 id={idTitre} className="display-sm marge-nulle">{REMBOURSEMENT.commande(f.commande)}</h3>
         <Marqueur famille={f.simulee ? 'etat-ombre' : FAMILLE[f.etat]}>{f.simulee ? REMBOURSEMENT.essai : f.etat === 'a_faire_shopify' && parLeService(mode) && f.montantProposeCentimes !== null ? REMBOURSEMENT.etatParLeService : REMBOURSEMENT.etat[f.etat]}</Marqueur>
       </div>
-      <p className="marge-nulle" data-pourquoi>{regle.pourquoi}</p>
+      <p className="marge-nulle" data-pourquoi>{f.regle === 'demande_equipe' && f.demandeePar && f.motifDemande ? REMBOURSEMENT.demandeePar(f.demandeePar, f.motifDemande) : regle.pourquoi}</p>
+      {f.regle === 'demande_equipe' && !f.simulee && <p className="caption secondaire marge-nulle" data-reponse-a-ecrire>{REMBOURSEMENT.reponseAEcrire}</p>}
       <p className="marge-nulle" data-montant={f.montantProposeCentimes ?? ''}><span className="dm-etiquette">{REMBOURSEMENT.montant} : </span><span className="fort">{montant ?? (f.simulee ? REMBOURSEMENT.montantEssai : REMBOURSEMENT.montantAFixer)}</span></p>
       {etatRemb !== null && <p className={`marge-nulle fort${etatRemb === 'bloque' ? ' message-etat etat-attention' : ''}`} data-etat-remboursement={etatRemb}>{REMBOURSEMENT.etatDuRemboursement[etatRemb]}</p>}
       {lienDemande && <Link href={`/dossiers/${f.dossierId}`} className="caption">{REMBOURSEMENT.voirDemande}</Link>}

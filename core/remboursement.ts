@@ -18,7 +18,7 @@ import type { PerimetreRemboursement, PlafondRemboursement, PositionGeste } from
 // une fiche sans règle », modèle REMBOURSEMENT_DEMANDE_TRANSMISE).
 export const REGLES_REMBOURSEMENT = [
   'annulation_avant_expedition', 'perte_choix', 'point_relais_trop_tard', 'non_retire_revenu', 'retractation_refus', 'erreur_produit_gardee',
-  'produit_endommage', 'express_retard', 'sans_regle',
+  'produit_endommage', 'express_retard', 'sans_regle', 'demande_equipe',
 ] as const;
 export type RegleRemboursement = (typeof REGLES_REMBOURSEMENT)[number];
 
@@ -44,6 +44,16 @@ export const ETATS_TENANT_LA_COMMANDE: readonly EtatFiche[] = ['a_valider', 'a_f
 // et date de livraison non lues), sans_regle (aucun montant par définition). « Article manquant » n'est pas une règle de remboursement du registre :
 // un manque prouvé mène au renvoi. Être exécutable ne fait rien à soi seul : position, périmètre, preuve du premier appel, plafonds et relecture jugent.
 export const REGLES_EXECUTABLES: readonly RegleRemboursement[] = ['annulation_avant_expedition', 'produit_endommage'];
+// Remboursement à l'initiative d'une personne de l'équipe (bouton « Rembourser » de la page d'une demande, demande de Brow.X du 2026-12-19) : le
+// montant est saisi par la personne (remboursement partiel permis), jamais calculé par une règle ; motif et auteur gardés sur la fiche. Exécutable par
+// le service AU CLIC seulement (position « à confirmer », « Je valide » cliqué) : jamais en automatique, quel que soit le réglage ; dans le périmètre
+// quel que soit `remboursement_perimetre` (elle vient d'une personne). Aucune confirmation à la cliente (pas de modèle écrit par Brow.X) : la personne
+// lui écrit. Hors de REGLES_EXECUTABLES : elle n'entre ni dans le périmètre décrit aux Réglages ni dans la planification de T53 ou T63.
+export const REGLE_EQUIPE = 'demande_equipe' as const satisfies RegleRemboursement;
+// Règles que le service relit et peut rembourser (store/remboursements.ts fichesARembourser, remboursementPermis, lib/gestes-ecran.ts modeRemboursement).
+export const REGLES_DU_SERVICE: readonly RegleRemboursement[] = [...REGLES_EXECUTABLES, REGLE_EQUIPE];
+// Statuts financiers où la personne peut encore rembourser une partie : payée, ou déjà remboursée en partie.
+export const STATUTS_REMBOURSABLES_EQUIPE: readonly string[] = ['PAID', 'PARTIALLY_REFUNDED'];
 // Confirmation à la cliente de chaque règle exécutable (jamais d'argent rendu par le service sans pouvoir le dire, et jamais un texte faux : T53 dit
 // « annulée et remboursée », T63 « remboursement du produit »). Une seule par fil (index des envois).
 export const CONFIRMATION_DE_REGLE: Readonly<Partial<Record<RegleRemboursement, 'T53' | 'T63'>>> = { annulation_avant_expedition: 'T53', produit_endommage: 'T63' };
@@ -88,6 +98,7 @@ export const FORMULES: Readonly<Record<RegleRemboursement, { lit: readonly Exclu
   produit_endommage: { lit: ['prix_ligne'], calcul: (m) => m.prixLigne },
   express_retard: { lit: ['ligne_expedition'], calcul: (m) => m.ligneExpedition },
   sans_regle: { lit: [], calcul: () => null },
+  demande_equipe: { lit: [], calcul: () => null }, // montant saisi par la personne (montantDemandeEquipe), jamais calculé ici
 };
 
 const CHAMP: Readonly<Record<string, Exclude<keyof MontantsLus, 'incoherence'>>> = {
@@ -320,7 +331,7 @@ export interface EntreeRemboursement {
 export type RefusRemboursement =
   | 'position_coupee' | 'sans_preuve' | 'version_api' | 'etat_fiche' | 'regle_non_executable' | 'montant_absent' | 'hors_annulation_du_service'
   | 'clic_manquant' | 'non_annulee' | 'non_payee' | 'non_remboursable' | 'devise' | 'deja_rembourse' | 'montant_change' | 'plusieurs_paiements'
-  | 'plafond_vide' | 'plafond_depasse' | 'plafond_atteint' | 'commande_annulee';
+  | 'plafond_vide' | 'plafond_depasse' | 'plafond_atteint' | 'commande_annulee' | 'depasse_le_reste';
 export type PermissionRemboursement = { permis: true; centimes: number; gateway: string; parentId: string } | { permis: false; code: RefusRemboursement };
 
 // Relecture juste avant refundCreate (§5.3) : tout écart arrête, la fiche reste à une personne avec le code. Ordre : réglages, fiche, faits relus,
@@ -329,11 +340,14 @@ export type PermissionRemboursement = { permis: true; centimes: number; gateway:
 export function remboursementPermis(e: EntreeRemboursement): PermissionRemboursement {
   const non = (code: RefusRemboursement): PermissionRemboursement => ({ permis: false, code });
   if (e.position === 'coupe') return non('position_coupee');
+  // Demande de l'équipe : jamais sans le clic « Je valide » en position « à confirmer », même en automatique (aucun plafond ne la juge).
+  const equipe = e.fiche.regle === REGLE_EQUIPE;
+  if (equipe && (e.position !== 'confirme' || !e.clicDonne)) return non('clic_manquant');
   if (!e.preuve && !(e.position === 'confirme' && e.clicDonne)) return non('sans_preuve');
   if (!versionApiPermise(e.versionApi)) return non('version_api');
   const f = e.fiche;
   if (f.etat !== 'a_valider' && f.etat !== 'a_faire_shopify') return non('etat_fiche');
-  if (!REGLES_EXECUTABLES.includes(f.regle)) return non('regle_non_executable');
+  if (!REGLES_DU_SERVICE.includes(f.regle)) return non('regle_non_executable');
   const montant = f.montantProposeCentimes;
   if (montant === null || !Number.isSafeInteger(montant) || montant <= 0 || f.manques.length > 0) return non('montant_absent');
   // Périmètre réglé, sur les deux chemins (correction 4 devenue réglage, H13) : par défaut, seulement une fiche née d'une annulation faite par le
@@ -343,6 +357,7 @@ export function remboursementPermis(e: EntreeRemboursement): PermissionRembourse
   if (e.position === 'auto' && f.gesteId !== null && !f.gesteFait) return non('hors_annulation_du_service');
   if (e.position === 'confirme' && !e.clicDonne) return non('clic_manquant');
   const r = e.relu;
+  if (equipe) return permisEquipe(r, f.dejaRembourseCentimes, montant);
   if (f.regle === 'annulation_avant_expedition') {
     // Annulation : la commande est annulée, le montant est le remboursement complet que Shopify suggère (total payé, port compris).
     if (!r.annulee) return non('non_annulee');
@@ -364,12 +379,63 @@ export function remboursementPermis(e: EntreeRemboursement): PermissionRembourse
   return { permis: true, centimes: montant, gateway: t.gateway, parentId: t.parentId };
 }
 
+// Demande de l'équipe, relecture juste avant refundCreate : commande payée (ou déjà remboursée en partie) et remboursable, payée en euros, rien
+// remboursé depuis la fiche, un seul paiement lisible ; le montant saisi rembourse exactement cette somme sur cette transaction, borné par ce qui reste
+// à rembourser (suggestedRefund complet) et par le maximum remboursable de la transaction : au-delà, `depasse_le_reste`, la fiche revient à une
+// personne. Une commande annulée depuis n'arrête pas : la personne a décidé, et ce qui reste à rembourser est relu.
+function permisEquipe(r: EntreeRemboursement['relu'], garde: number | null, montant: number): PermissionRemboursement {
+  const non = (code: RefusRemboursement): PermissionRemboursement => ({ permis: false, code });
+  if (r.statutFinancier === null || !STATUTS_REMBOURSABLES_EQUIPE.includes(r.statutFinancier)) return non('non_payee');
+  if (!r.remboursable) return non('non_remboursable');
+  if (r.devisePaiement !== DEVISE_BOUTIQUE) return non('devise');
+  if (garde === null || r.dejaRembourseCentimes !== garde) return non('deja_rembourse');
+  if (r.transactions.length !== 1) return non('plusieurs_paiements');
+  const t = r.transactions[0]!;
+  if (t.gateway === null || t.parentId === null || t.maxCentimes === null) return non('plusieurs_paiements');
+  if (r.suggereCentimes === null || montant > r.suggereCentimes || montant > t.maxCentimes) return non('depasse_le_reste');
+  return { permis: true, centimes: montant, gateway: t.gateway, parentId: t.parentId };
+}
+
+// Montant saisi par une personne pour une demande de l'équipe (« 12,50 », « 12.50 » ou « 12 », en euros) : centimes entiers, strictement positif, au
+// plus ce qui reste à rembourser relu dans Shopify (`restant`, centimes). Restant inconnu : refus (aucune fiche sans borne relue).
+export type MontantEquipe = { ok: true; centimes: number } | { ok: false; code: 'montant_invalide' | 'depasse_le_reste' | 'restant_inconnu' };
+export function montantSaisi(saisi: string): number | null {
+  const m = /^(\d{1,6})(?:[.,](\d{1,2}))?$/.exec(saisi.replace(/[\s\u00a0\u202f€]/g, ''));
+  if (m === null) return null;
+  const centimes = Number(m[1]) * 100 + Number((m[2] ?? '0').padEnd(2, '0'));
+  return Number.isSafeInteger(centimes) && centimes > 0 ? centimes : null;
+}
+export function montantDemandeEquipe(saisi: string, restant: number | null): MontantEquipe {
+  const centimes = montantSaisi(saisi);
+  if (centimes === null) return { ok: false, code: 'montant_invalide' };
+  if (restant === null || !Number.isSafeInteger(restant) || restant < 0) return { ok: false, code: 'restant_inconnu' };
+  return centimes > restant ? { ok: false, code: 'depasse_le_reste' } : { ok: true, centimes };
+}
+
+// Ce qui reste à rembourser d'une commande, depuis la lecture des montants (lib/lecture-directe.ts lireMontantsShopify) : total payé moins déjà
+// remboursé, seulement pour une commande payée (ou remboursée en partie) en euros ; sinon null, avec la raison.
+export type RestantEquipe = { restant: number; dejaRembourse: number; totalPaye: number } | { restant: null; raison: 'devise' | 'non_payee' | 'non_lu' };
+export function restantDemandeEquipe(l: Pick<LectureMontants, 'devise' | 'devisePaiement' | 'statutFinancier' | 'totalPaye' | 'dejaRembourse'>): RestantEquipe {
+  if (l.devisePaiement !== DEVISE_BOUTIQUE || l.devise !== DEVISE_BOUTIQUE) return { restant: null, raison: 'devise' };
+  if (l.statutFinancier === null || !STATUTS_REMBOURSABLES_EQUIPE.includes(l.statutFinancier)) return { restant: null, raison: 'non_payee' };
+  if (!entierLu(l.totalPaye) || !entierLu(l.dejaRembourse) || l.dejaRembourse > l.totalPaye) return { restant: null, raison: 'non_lu' };
+  return { restant: l.totalPaye - l.dejaRembourse, dejaRembourse: l.dejaRembourse, totalPaye: l.totalPaye };
+}
+
+// Motif d'une demande de l'équipe : obligatoire, court (3 à 200 caractères après nettoyage des espaces). Gardé sur la fiche, jamais dans un journal.
+export const MOTIF_DEMANDE_MIN = 3;
+export const MOTIF_DEMANDE_MAX = 200;
+export function motifDemande(brut: string): string | null {
+  const m = brut.replace(/\s+/g, ' ').trim();
+  return m.length >= MOTIF_DEMANDE_MIN && m.length <= MOTIF_DEMANDE_MAX ? m : null;
+}
+
 // Périmètre du remboursement par le service (H13), UNE règle pour l'exécuteur (remboursementPermis, jobs/actions.ts rembourserUne) et la fiche
 // (lib/gestes-ecran.ts modeRemboursement). `annulations_du_service` : fiche liée à une annulation du service (comportement d'avant le réglage) ;
 // `fiches_a_montant` : toute fiche, les autres conditions (règle exécutable, montant ferme, relecture, plafonds, fil de la cliente) restant celles de
 // l'exécuteur.
-export function ficheDansLePerimetre(p: PerimetreRemboursement, f: { gesteId: number | null }): boolean {
-  if (p === 'fiches_a_montant') return true;
+export function ficheDansLePerimetre(p: PerimetreRemboursement, f: { gesteId: number | null; regle?: string }): boolean {
+  if (p === 'fiches_a_montant' || f.regle === REGLE_EQUIPE) return true; // demande de l'équipe : toujours, elle vient d'une personne
   return f.gesteId !== null;
 }
 
