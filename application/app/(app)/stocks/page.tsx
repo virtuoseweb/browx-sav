@@ -3,7 +3,7 @@
 // « Ruptures seulement », tri, pagination, date de la dernière lecture. Le nom du produit n'est pas relié (aucune correspondance code ↔ produit
 // Shopify en base) : la page le dit. Une lecture en échec se dit, jamais une liste vide trompeuse.
 import Link from 'next/link';
-import { EnTete, EtatVide, Pagination, Section, dateParis } from '../../../lib/affichage.tsx';
+import { EnTete, EtatVide, Pagination, dateParis } from '../../../lib/affichage.tsx';
 import { base } from '../../../lib/base.ts';
 import { PAR_PAGE_STOCKS, adresseStocks, decouper, estRupture, filtreStocks, filtreStocksActif, nommerStocks, stocksAffiches, TRIS_STOCKS } from '../../../lib/logistique.ts';
 import { STOCKS } from '../../../lib/vocabulaire-logistique.ts';
@@ -56,7 +56,7 @@ export default async function PageStocks({ searchParams }: { searchParams: Promi
       </div>
       {noms ? <p className="caption secondaire marge-nulle" data-noms-lus={variantes.luLe?.toISOString() ?? ''}>{variantes.luLe === null ? '' : STOCKS.nomsLusLe(dateParis(variantes.luLe))}</p>
         : <p className="caption secondaire marge-nulle" data-noms-absents>{STOCKS.nomsAbsents}</p>}
-      <Section titre={STOCKS.titre} id="lg-stocks">
+      <section className="section" id="lg-stocks" aria-label={STOCKS.titre}>
         <form className="filtres" method="get" action="/stocks" role="search" aria-label={STOCKS.titre}>
           <label className="champ-etiquete">
             <span className="caption secondaire">{STOCKS.filtres.recherche}</span>
@@ -78,7 +78,7 @@ export default async function PageStocks({ searchParams }: { searchParams: Promi
         {affiches.length === 0 ? <EtatVide variante="ligne">{STOCKS.videFiltre}</EtatVide> : <TableauStocks lignes={p.lignes} />}
         {affiches.length > 0 && <p className="caption secondaire marge-nulle" data-affiches={affiches.length}>{STOCKS.nombre(affiches.length)}</p>}
         <Pagination premiere={p.page > 1 ? adresseStocks(f, 1) : null} suivante={p.page < p.pages ? adresseStocks(f, p.page + 1) : null} />
-      </Section>
+      </section>
     </>
   );
 }
