@@ -3,6 +3,7 @@
 // nouveau ticket lié à une commande du dossier. Lu en base : aucun appel à Futurlog depuis la page. Texte des messages affiché en texte seul.
 import 'server-only';
 import { BoutonAction, TexteMessage } from '../../../../components/conversation-client.tsx';
+import { AideFuturlog } from '../../../../components/aide-futurlog.tsx';
 import { Marqueur } from '../../../../lib/affichage.tsx';
 import { base } from '../../../../lib/base.ts';
 import { quandCourt } from '../../../../lib/demandes.ts';
@@ -26,6 +27,7 @@ const NOTES: Record<string, { texte: string; erreur: boolean }> = {
   sujet_trop_long: { texte: 'Titre trop long (200 caractères au plus).', erreur: true },
   commande_invalide: { texte: 'Choisissez la commande du ticket.', erreur: true },
   ticket_invalide: { texte: 'Ticket inconnu.', erreur: true },
+  a_completer: { texte: 'Remplacez d’abord les passages entre crochets : rien n’est parti.', erreur: true },
   deja_planifie: { texte: 'Un message vers ce ticket attend déjà de partir.', erreur: true },
 };
 
@@ -93,6 +95,7 @@ function Ticket({ t, manuels, dossierId, ouvert, maintenant }: { t: TicketDuDoss
           <span className="dm-etiquette">Répondre à Futurlog dans ce ticket</span>
           <textarea name="texte" className="champ" rows={3} maxLength={5000} required />
         </label>
+        <AideFuturlog dossierId={dossierId} ticket={t.ticket} />
         <BoutonAction className="bouton bouton-secondaire" disabled={!ouvert} attributs={{ 'data-envoyer-futurlog': t.ticket }}>Envoyer à Futurlog</BoutonAction>
       </form>
     </article>
@@ -147,6 +150,7 @@ export async function EchangesFuturlog({ dossierId, commandes, recherche, mainte
               <span className="dm-etiquette">Message</span>
               <textarea name="texte" className="champ" rows={4} maxLength={5000} required />
             </label>
+            <AideFuturlog dossierId={dossierId} />
             <BoutonAction className="bouton bouton-principal" disabled={!ouvert} attributs={{ 'data-creer-ticket-futurlog': '' }}>Envoyer à Futurlog</BoutonAction>
           </form>
         )}

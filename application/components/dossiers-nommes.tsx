@@ -61,6 +61,9 @@ function nomDeLigne(noms: NomsClients | undefined, l: LigneDemande): string | nu
 }
 
 function Lignes({ lignes, noms, maintenant, legende = DEMANDES.legende, traitements }: { lignes: LigneDemande[]; noms?: NomsClients; maintenant: Date; legende?: string; traitements?: ReadonlyMap<number, TraitementLu> }) {
+  // UI-1219 : quand toutes les lignes ont le même état (une vue « À vous de répondre », « Réglées »…), l'onglet le dit déjà : le marqueur répété
+  // sur chaque ligne n'apporte rien et n'est pas affiché (le marqueur Futurlog, propre à la ligne, reste).
+  const uniforme = lignes.length > 1 && lignes.every((l) => l.groupe === lignes[0]!.groupe && l.prise === lignes[0]!.prise);
   return (
     <ul className="dm-lignes" aria-label={legende}>
       {lignes.map((l) => {
@@ -71,7 +74,7 @@ function Lignes({ lignes, noms, maintenant, legende = DEMANDES.legende, traiteme
               <span className="dm-ligne-nom">{nom ?? <span className="squelette dm-squelette-nom" aria-label={DEMANDES.nomEnCours} />}</span>
               <span className="dm-ligne-sujet">{sujetAffine(sujetAffiche(l.sujet), l.sousCategorie)}<EtiquettePerimetre perimetre={etiquetteSujet(l.sujet)} /></span>
               <time className="dm-ligne-quand" dateTime={(l.repondueLe ?? l.recuLe).toISOString()} title={titreDate(l.recuSource, l.repondueLe ?? null)} data-date-source={l.repondueLe ? 'reponse' : l.recuSource}>{dateAffichee(l.recuLe, l.recuSource, maintenant, l.repondueLe ?? null)}</time>
-              <span className="dm-ligne-etat"><Marqueur famille={FAMILLE_GROUPE[l.groupe]}>{etatEnMots(l.groupe, l.prise)}</Marqueur>{l.futurlog === true && <Marqueur famille="etat-ombre">{DEMANDES.futurlog.attente}</Marqueur>}</span>
+              <span className="dm-ligne-etat">{!uniforme && <Marqueur famille={FAMILLE_GROUPE[l.groupe]}>{etatEnMots(l.groupe, l.prise)}</Marqueur>}{l.futurlog === true && <Marqueur famille="etat-ombre">{DEMANDES.futurlog.attente}</Marqueur>}</span>
               {traitements !== undefined && <LigneTraitement t={traitements.get(l.id)} maintenant={maintenant} />}
             </Link>
           </li>

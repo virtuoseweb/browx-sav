@@ -344,3 +344,7 @@
 .dm-futurlog-nouveau { display: grid; gap: var(--e-3); margin-top: var(--e-3); }
 .dm-futurlog-nouveau > summary { width: max-content; list-style: none; cursor: pointer; }
 .dm-futurlog-nouveau > summary::-webkit-details-marker { display: none; }
+
+/* UI-1219 : les messages à Futurlog ont la hauteur d'un vrai message (le champ se lisait sur une ligne) ; l'aide IA se range sous le champ. */
+.dm-formulaire[data-futurlog-nouveau] textarea.champ { min-height: 160px; resize: vertical; }
+.dm-formulaire[data-futurlog-repondre] textarea.champ { min-height: 104px; resize: vertical; }

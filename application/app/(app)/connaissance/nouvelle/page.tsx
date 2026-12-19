@@ -22,8 +22,7 @@ export default async function PageNouvelle({ searchParams }: { searchParams: Pro
   const titre = ouverte ? CONNAISSANCE.formulaire.titreReponse : CONNAISSANCE.formulaire.titreNouvelle;
   return (
     <>
-      <EnTeteEquipe titre={titre} courant={titre} ariane={[{ href: '/connaissance', libelle: CONNAISSANCE.ariane }]}
-        phrase={<p className="secondaire marge-nulle">{CONNAISSANCE.formulaire.reponseAide}</p>} />
+      <EnTeteEquipe titre={titre} courant={titre} ariane={[{ href: '/connaissance', libelle: CONNAISSANCE.ariane }]} />
       <RetourConnaissance code={codeRetour(p.info)} />
       <div className="kc-principal">
         <FormulaireInformation

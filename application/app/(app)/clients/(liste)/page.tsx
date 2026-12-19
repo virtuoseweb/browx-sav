@@ -16,7 +16,6 @@ import { lectureChiffres, lectureGardee } from '../../../../lib/lecture-gardee-s
 import 'server-only';
 import { GroupeIllisible, empreinteCourte, formaterCentimes, formaterMontant, formaterNombre, hrefClient, hrefClientShopify, LienCommande } from '../../../../components/crm.tsx';
 import { EnTete, EtatVide, Section, SourceIndisponible, SqueletteTableau, Vide, dateParis } from '../../../../lib/affichage.tsx';
-import { Recherche } from '../../../../components/recherche.tsx';
 import { base } from '../../../../lib/base.ts';
 import { hrefListe, lireEtatListe, premierePage } from '../../../../lib/business.ts';
 import type { EtatListe } from '../../../../lib/business.ts';
@@ -280,7 +279,6 @@ export default async function Clients({ searchParams }: { searchParams: Promise<
     return (
       <>
         <EnTete titre={FICHE_CLIENTE.titreCarnet} />
-        <Recherche variante="page" />
         <Suspense fallback={<Onglets etat={etat} comptes={null} role={role} />}><OngletsComptes etat={etat} role={role} /></Suspense>
         <CadreCarnet etat={etat} emailsPrete={EMAILS_PRETE}>
           <Suspense key={hrefListe(etat)} fallback={<SqueletteTableau lignes={8} libelle="Lecture du carnet" />}><Carnet etat={etat} /></Suspense>
@@ -295,7 +293,6 @@ export default async function Clients({ searchParams }: { searchParams: Promise<
   return (
     <>
       <EnTete titre="Clientes" phrase="La fiche client Shopify tient lieu de CRM : segments, commandes, dossiers SAV de toutes ses adresses. Rien de personnel n'est gardé." />
-      <Recherche variante="page" />
       <Suspense fallback={<Onglets etat={etat} comptes={null} role={role} />}><OngletsComptes etat={etat} role={role} /></Suspense>
       {etat === null ? (
         <Section titre="Clients avec un dossier SAV" id="titre-clients">
