@@ -11,6 +11,8 @@ import type { ReactNode, RefObject } from 'react';
 import { EtiquettePerimetre } from './etiquette-perimetre.tsx';
 import { PerimetreDeLEcran } from './etiquette-ecran.tsx';
 import { perimetreEcran } from '../lib/perimetre.ts';
+// Logo Brow.X (fichier public du site de la marque, recadré) : importé, il est servi par _next/static, hors de la garde de connexion.
+import logoBrowx from './marque-browx.png';
 import type { Perimetre } from '../lib/perimetre.ts';
 
 // Menu par rôle : calculé côté serveur (lib/role.ts, menuDe) et reçu en données ; ce module client n'importe pas lib/role.ts (store, base).
@@ -159,7 +161,11 @@ export function CoquilleNavigation({ etat, etatMenu, compte, email, recherche, c
     <div className="coquille">
       <a className="evitement" href="#contenu">Aller au contenu</a>
       <header className="barre-haut">
-        <Link href="/" className="nom-service">SAV Brow.X</Link>
+        <Link href="/" className="nom-service" aria-label="SAV Brow.X">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={logoBrowx.src} alt="" className="nom-service-logo" width={97} height={26} />
+          <span className="nom-service-mot">SAV</span>
+        </Link>
         <div className="barre-recherche" id="barre-recherche" ref={cadreRecherche} data-ouverte={rechercheOuverte}>{recherche}</div>
         <div className="barre-droite">
           <div className="barre-etat">{etat}</div>

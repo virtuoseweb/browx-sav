@@ -1,15 +1,29 @@
-/* Jetons de docs/design.md, en variables CSS globales. Thème clair seulement en V1 (§8). */
+/* Jetons de docs/design.md, en variables CSS globales. Thème clair seulement en V1 (§8).
+   Habillage Brow.X (réunion du 2026-12-17) : couleurs relevées sur le thème du site browxprofessionnel.com (bordeaux du logo, rose pâle
+   de l'en-tête, vert sauge). Les noms de jetons ne changent pas : seules leurs valeurs suivent la marque. Ratios mesurés en §2 de design.md. */
 :root {
+  /* Marque Brow.X : logo, nom du service, ligne active du menu. Jamais sur un bouton (le rouge reste le destructif). */
+  --marque: #911d2e;
+  --marque-deep: #840113;
+  --marque-soft: #fce9e7;
+  --marque-pale: #fdf4f3;
+  /* Action principale (vert sauge du site, assombri) : un seul bouton par écran ; texte blanc 7,68:1. */
+  --action: #3f5a3a;
+  --action-fort: #2d4229;
+  --on-action: #ffffff;
+  --action-soft: #e6ecde;
   /* §2 Couleurs */
   --ink: #171717;
   --on-ink: #ffffff;
   --body: #4d4d4d;
   --mute: #888888;
-  --hairline: #ebebeb;
-  --hairline-strong: #a1a1a1;
+  --hairline: #e1e3dc;
+  --hairline-strong: #a3a99c;
+  /* Filet d'un bouton secondaire : plus appuyé que le filet de carte, pour qu'un bouton se voie sur la page. */
+  --filet-bouton: #c9cfc1;
   --canvas: #ffffff;
-  --canvas-soft: #fafafa;
-  --canvas-soft-2: #f5f5f5;
+  --canvas-soft: #f3f6ef;
+  --canvas-soft-2: #e9eee3;
   --link: #0070f3;
   --link-deep: #0761d1;
   --link-soft: #d3e5ff;
@@ -27,8 +41,9 @@
   /* Famille bêta (démonstration, docs/design.md §2) : texte --beta-deep sur --beta-soft, 8,1:1 ; distincte de l'attention (orange). */
   --beta-deep: #5b1f9e;
   --beta-soft: #efe5fa;
-  --selection-bg: #f2f2f2;
-  --degrade: linear-gradient(90deg, #007cf0, #00dfd8, #7928ca, #ff0080, #ff4d4d, #f9cb28);
+  --selection-bg: #fce9e7;
+  /* Dégradé de l'écran de connexion aux couleurs Brow.X : rose pâle, bordeaux, sauge. */
+  --degrade: linear-gradient(90deg, #ffe0dd, #911d2e, #fce9e7, #acbf9b, #606b57);
 
   /* §3 Typographie */
   --police: var(--font-geist-sans), Inter, system-ui, sans-serif;
@@ -116,8 +131,16 @@ a { color: var(--link-deep); text-decoration: none; }
 .barre-haut {
   position: sticky; top: 0; z-index: 30; height: var(--hauteur-barre); display: grid; grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center; gap: var(--e-4); padding: 0 var(--gouttiere); background: var(--canvas); border-bottom: 1px solid var(--hairline);
+  /* Liseré de marque : 3 px bordeaux en haut de la barre, comme le bandeau du site. */
+  box-shadow: inset 0 3px 0 var(--marque);
 }
-.nom-service { font-weight: 600; letter-spacing: -0.28px; color: var(--ink); white-space: nowrap; border-radius: var(--r-sm); }
+.nom-service, .nom-service:visited {
+  display: inline-flex; align-items: center; gap: var(--e-2); font-weight: 600; letter-spacing: -0.28px; color: var(--marque-deep); white-space: nowrap;
+  border-radius: var(--r-sm);
+}
+/* Logo Brow.X (fichier public du site de la marque, recadré) : 26 px de haut, le mot « SAV » à côté, séparé par un filet bordeaux. */
+.nom-service-logo { display: block; height: 26px; width: auto; }
+.nom-service-mot { padding-left: var(--e-2); border-left: 1px solid var(--marque-soft); font-size: 13px; letter-spacing: 0.08em; text-transform: uppercase; }
 .barre-recherche { min-width: 0; display: flex; justify-content: center; }
 .barre-droite { display: flex; align-items: center; gap: var(--e-3); color: var(--body); }
 /* Boutons du téléphone : deux classes, sinon `.bouton` (display: inline-flex, déclaré plus bas) les ferait réapparaître au bureau. */
@@ -195,9 +218,10 @@ a { color: var(--link-deep); text-decoration: none; }
   border-radius: var(--r-sm); color: var(--body); transition: background-color 120ms, color 120ms;
 }
 .menu-groupe a:hover { background: var(--canvas-soft-2); color: var(--ink); }
-.menu-groupe a[aria-current='page'] { color: var(--ink); font-weight: 500; }
+/* Ligne active aux couleurs de la marque : fond rose pâle, texte bordeaux (9:1), filet bordeaux à gauche. */
+.menu-groupe a[aria-current='page'] { color: var(--marque-deep); background: var(--marque-soft); font-weight: 600; }
 .menu-groupe a[aria-current='page']::before {
-  content: ''; position: absolute; left: 0; top: 8px; bottom: 8px; width: 2px; background: var(--ink);
+  content: ''; position: absolute; left: 0; top: 6px; bottom: 6px; width: 3px; border-radius: 0 2px 2px 0; background: var(--marque);
 }
 /* Compteur d'une ligne du menu (§7) : caption, chiffres tabulaires, famille échec (urgentes) ou attention (alertes). */
 .compteur {
@@ -209,23 +233,26 @@ a { color: var(--link-deep); text-decoration: none; }
 .contenu:focus { outline: none; }
 .entete-page { display: grid; gap: var(--e-2); }
 
-/* Boutons (§7) */
+/* Boutons (§7), trois variantes seulement (réunion du 2026-12-17 : « boutons simplifiés ») :
+   - principal : vert d'action plein, un seul par écran (le geste du jour) ;
+   - secondaire : blanc, filet --filet-bouton, discret mais visible ;
+   - destructif : rouge plein, toujours précédé d'une confirmation qui nomme l'effet.
+   Survol : seule la teinte change (jamais la taille). Désactivé : demi-opacité, curseur interdit, partout. */
 .bouton {
   display: inline-flex; align-items: center; justify-content: center; gap: var(--e-2); height: 32px; padding: 0 var(--e-3);
-  border-radius: var(--r-sm); font: inherit; font-weight: 500; letter-spacing: -0.28px; cursor: pointer;
-  transition: background-color 120ms, border-color 120ms, opacity 120ms;
+  border-radius: var(--r-sm); font: inherit; font-weight: 500; letter-spacing: -0.28px; cursor: pointer; text-decoration: none;
+  transition: background-color 120ms, border-color 120ms, color 120ms, opacity 120ms;
 }
-.bouton-principal { background: var(--ink); color: var(--on-ink); border: 1px solid var(--ink); }
-/* Survol (§8) : seules la couleur et l'opacité changent ; l'encre reste l'encre, éclaircie par l'opacité (texte blanc toujours au-dessus de 4,5:1). */
-.bouton-principal:hover { opacity: 0.88; }
-.bouton-secondaire { background: var(--canvas); color: var(--ink); border: 1px solid var(--hairline); }
-.bouton-secondaire:hover { border-color: var(--hairline-strong); }
+.bouton:disabled, .bouton[aria-disabled='true'] { cursor: not-allowed; opacity: 0.5; }
+.bouton-principal, .bouton-principal:visited { background: var(--action); color: var(--on-action); border: 1px solid var(--action); }
+.bouton-principal:hover { background: var(--action-fort); border-color: var(--action-fort); }
+.bouton-secondaire, .bouton-secondaire:visited { background: var(--canvas); color: var(--ink); border: 1px solid var(--filet-bouton); }
+.bouton-secondaire:hover { border-color: var(--action); background: var(--canvas-soft); }
 .bouton-grand { height: 40px; width: 100%; }
-/* Bouton destructif (§7 : arrêt), toujours précédé d'une case de confirmation qui nomme l'effet. */
-.bouton-destructif { background: var(--error-deep); color: var(--on-ink); border: 1px solid var(--error-deep); }
-.bouton-destructif:hover { opacity: 0.88; }
+.bouton-destructif, .bouton-destructif:visited { background: var(--error-deep); color: var(--on-ink); border: 1px solid var(--error-deep); }
+.bouton-destructif:hover { background: #a00000; border-color: #a00000; }
 .case { display: flex; align-items: flex-start; gap: var(--e-2); cursor: pointer; color: var(--ink); }
-.case input { width: 16px; height: 16px; margin: 2px 0 0; flex: none; accent-color: var(--ink); }
+.case input { width: 16px; height: 16px; margin: 2px 0 0; flex: none; accent-color: var(--action); }
 .champ {
   height: 40px; padding: 0 var(--e-3); border: 1px solid var(--hairline); border-radius: var(--r-sm); font: inherit;
   background: var(--canvas); color: var(--ink); width: 100%;
@@ -237,7 +264,7 @@ a { color: var(--link-deep); text-decoration: none; }
 .filtres { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--e-3); }
 .filtre { display: grid; gap: var(--e-1); }
 .filtre-case { display: inline-flex; align-items: center; gap: var(--e-2); height: 32px; cursor: pointer; }
-.filtre-case input { width: 16px; height: 16px; margin: 0; accent-color: var(--ink); }
+.filtre-case input { width: 16px; height: 16px; margin: 0; accent-color: var(--action); }
 
 /* Onglets (§5 : rayon 6 px, jamais de pilule) et pagination */
 .onglets { display: flex; flex-wrap: wrap; gap: var(--e-1); }
@@ -258,7 +285,8 @@ a { color: var(--link-deep); text-decoration: none; }
 .segmente a:hover { background: var(--canvas-soft-2); color: var(--ink); }
 .segmente a[aria-current='page'] { background: var(--canvas-soft-2); color: var(--ink); font-weight: 500; }
 .pagination { display: flex; flex-wrap: wrap; gap: var(--e-2); }
-.pagination a.bouton, .pagination a.bouton:visited { color: var(--ink); }
+.pagination a.bouton-secondaire, .pagination a.bouton-secondaire:visited { color: var(--action); border-color: var(--action); font-weight: 600; }
+.pagination a.bouton-secondaire:hover { background: var(--action-soft); }
 
 /* Cartes (§7) */
 .cartes { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--e-4); }
@@ -917,4 +945,4 @@ td.td-court .rangee { flex-wrap: nowrap; }
 .aj-actualiser { margin-block-start: 8px; }
 
 /* UI-1219 : un choix de période ou de vue fait de boutons montre lequel est en cours (il ne se distinguait pas des autres). */
-.bouton-secondaire[aria-current='page'] { background: var(--ink); color: var(--canvas); border-color: var(--ink); }
+.bouton-secondaire[aria-current='page'] { background: var(--action-soft); color: var(--action-fort); border-color: var(--action); font-weight: 600; }
