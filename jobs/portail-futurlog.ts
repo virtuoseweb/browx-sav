@@ -33,7 +33,7 @@ export function configPortailDeEnv(env: Record<string, string | undefined>, f?: 
   const motDePasse = lu('FUTURLOG_PORTAIL_MOT_DE_PASSE');
   const marchandId = lu('FUTURLOG_PORTAIL_MARCHAND_ID');
   if (login === null || motDePasse === null) return null;
-  return { baseUrl: lu('FUTURLOG_PORTAIL_URL') ?? URL_PORTAIL_DEFAUT, login, motDePasse, marchandId, codeMarchand: lu('FUTURLOG_MERCHANT_CODE'), ...(f ? { fetch: f } : {}) };
+  return { baseUrl: lu('FUTURLOG_PORTAIL_URL') ?? URL_PORTAIL_DEFAUT, login, motDePasse, marchandId, codeMarchand: lu('FUTURLOG_MERCHANT_CODE'), ...(f ? { fetch: f, pause: async () => {} } : {}) }; // fetch injecté (tests) : aucune attente entre deux essais
 }
 
 export async function portailOuvert(db: Pick<Db, 'select'>): Promise<boolean> {
@@ -98,15 +98,28 @@ export async function releverPortail(
       const aRelire = aRelireDe(t);
       let dernier: DernierMessagePortail | null | undefined; // undefined : détail non lu dans ce passage
       if (aRelire && details < BORNES_PORTAIL.details) {
-        const d = await lireTicket(config, session, t.ticket);
         details++;
-        dernier = d.dernierMessage;
-        compter('portail_futurlog_details');
-        compter('portail_futurlog_messages_gardes', await garderMessagesPortail(db, t.ticket, d.echanges));
-        if (d.curseurAnciens !== null) compter('portail_futurlog_fil_incomplet');
-        if (rattraper.has(t.ticket)) compter('portail_futurlog_rattrapes');
-        // Le détail fait foi : ses champs remplacent ceux de la liste (lus un instant plus tard).
-        Object.assign(t, { statut: d.statut, statutBrut: d.statutBrut, commande: d.commande, creeLe: d.creeLe, majLe: d.majLe, messages: d.messages });
+        // ALERTES-1219 : le détail illisible d'UN ticket n'arrête plus le relevé des autres (production, 17 et 18 décembre 2026 : tous les tickets
+        // rangés après lui restaient sans relevé). Le ticket est écrit avec les champs de la liste, son détail reste à relire, l'alerte part en fin
+        // de relevé. Toute autre panne (session, réseau, HTTP) touche tous les tickets : elle arrête, comme avant.
+        const d = await lireTicket(config, session, t.ticket).catch((e: unknown) => {
+          if (!(e instanceof ErreurPortail) || e.code !== 'forme_inattendue') throw e;
+          compter('portail_futurlog_detail_illisible');
+          journal(`portail Futurlog : détail illisible (ticket ${t.ticket}) à ${(e.lieu ?? 'lieu_inconnu').slice(0, 600)}`);
+          return null;
+        });
+        if (d !== null) {
+          dernier = d.dernierMessage;
+          compter('portail_futurlog_details');
+          compter('portail_futurlog_messages_gardes', await garderMessagesPortail(db, t.ticket, d.echanges));
+          if (d.curseurAnciens !== null) compter('portail_futurlog_fil_incomplet');
+          if (rattraper.has(t.ticket)) compter('portail_futurlog_rattrapes');
+          // Message public sans auteur lisible (connectors/futurlog-portail.ts pageDeMessages) : écarté, compté ; `dernier` : c'était le plus récent du ticket.
+          if (d.auteursInconnus > 0) compter('portail_futurlog_auteur_inconnu', d.auteursInconnus);
+          if (d.dernierInconnu) compter('portail_futurlog_dernier_auteur_inconnu');
+          // Le détail fait foi : ses champs remplacent ceux de la liste (lus un instant plus tard).
+          Object.assign(t, { statut: d.statut, statutBrut: d.statutBrut, commande: d.commande, creeLe: d.creeLe, majLe: d.majLe, messages: d.messages });
+        }
       } else if (aRelire) {
         compter('portail_futurlog_reportes');
       }
@@ -115,10 +128,11 @@ export async function releverPortail(
       compter(r.dossierId === null ? 'portail_futurlog_non_rattaches' : 'portail_futurlog_rattaches');
     }
     journal(`portail Futurlog : ${JSON.stringify(comptes)}`);
+    if ((comptes.portail_futurlog_detail_illisible ?? 0) > 0) await panne('detail_illisible');
   } catch (e) {
     // Les tickets déjà écrits le restent ; aucune reconnexion dans ce passage. Forme inattendue : le lieu (noms de champs et types, aucune valeur)
     // et les comptes déjà faits vont au journal pour corriger le connecteur.
-    if (e instanceof ErreurPortail && e.lieu !== null) journal(`portail Futurlog : forme inattendue à ${e.lieu.slice(0, 600)} ; comptes ${JSON.stringify(comptes)}`);
+    if (e instanceof ErreurPortail && e.lieu !== null) journal(`portail Futurlog : ${e.code === 'forme_inattendue' ? 'forme inattendue' : e.code} à ${e.lieu.slice(0, 600)} ; comptes ${JSON.stringify(comptes)}`);
     await panne(codeDe(e));
   }
   return comptes;

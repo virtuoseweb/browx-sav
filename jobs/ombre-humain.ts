@@ -24,7 +24,7 @@ import type { CandidateBase, DepotBase } from '../core/connaissance-reponse.ts';
 import { appelsReponseBaseDuJour, depotBase, fichesGeneralesConnues, lirePlafondsBase, lireReglagesConnaissance } from '../store/connaissance.ts';
 import { budgetMoteurNeuf, moteurActif } from '../core/moteur.ts';
 import type { ChoixMoteur } from '../core/moteur.ts';
-import { budgetRecoursNeuf, recoursPossible, VERSION_RECOURS } from '../core/recours.ts';
+import { budgetRecoursNeuf, recoursPossible, ticketDeReclamation, VERSION_RECOURS } from '../core/recours.ts';
 import type { SortieRecours } from '../core/recours.ts';
 import { CLE_RECOURS_ACTIF, CLE_RECOURS_MAX_JOUR, CLE_RECOURS_MOTIFS, CLES_RECOURS, recoursActifDeValeur, recoursMaxJourDeValeur, recoursMotifsDeValeur } from '../core/recours-reglages.ts';
 import { compteurRedaction, faitsDisponibles, FLUX_REDACTION, PLAFOND_REDACTION_REJEU, traiterRedaction } from '../core/redaction.ts';
@@ -40,11 +40,14 @@ import { regleSuiteAutre } from '../core/suite.ts';
 import type { IssueLevee } from '../core/suite.ts';
 import type { Entree, FaitsReprise, Sortie } from '../core/route/types.ts';
 import { montantsPourFiche } from '../core/remboursement.ts';
-import { ficheDeDecision, gesteDeDecision, sortieDuRouteurSeul } from '../core/preparation.ts';
+import { adresseProposeeDeDecision, commandeDeLaProposition, conclureRenvoiPropose, ficheDeDecision, gesteDeDecision, sortieDuRouteurSeul } from '../core/preparation.ts';
 import type { LectureMontants, MontantsLus, RegleRemboursement } from '../core/remboursement.ts';
 import { creerFicheSimulee } from '../store/remboursements.ts';
 import type { TypeGeste, VoieGeste } from '../core/gestes.ts';
 import { creerGeste } from '../store/gestes.ts';
+import { conclureRenvoiFuturlog, issueAvant } from '../core/renvoi-futurlog.ts';
+import type { MessageFuturlog } from '../core/renvoi-futurlog.ts';
+import { messagesFuturlogDeLaCommande } from '../store/messages-portail.ts';
 import { decisions, parametres } from '../store/schema.ts';
 import { eq, inArray } from 'drizzle-orm';
 import { exigerCleHachage } from '../core/hachage.ts';
@@ -211,7 +214,12 @@ export interface EcrivainOmbre {
   creerFicheSimulee?(f: { decisionId: number; commande: string; regle: RegleRemboursement; montants: MontantsLus }): Promise<'creee' | 'existe' | 'sans_dossier'>;
   // Fiche de geste SIMULÉE (H12 b, lot E, store/gestes.ts creerGeste en position `ombre`) : aucun effet dehors, jamais confirmable (CHECK gestes_simule),
   // jamais lue par l'exécuteur (store/gestes.ts gestesAExecuter). Absent : aucune fiche. Aucun outil d'écriture n'est connu de l'ombre.
-  creerGesteSimule?(f: { decisionId: number; filId: string; messageGmail: string; commande: string; type: TypeGeste; voie: VoieGeste }): Promise<'creee' | 'existe' | 'sans_dossier'>;
+  // RENVOI-FUTURLOG-1219 : messages publics des tickets Futurlog de la commande, lus en base (store/messages-portail.ts). Absent : jamais lus.
+  messagesFuturlog?(commande: string): Promise<MessageFuturlog[]>;
+  // RENVOI-PROPOSE-1219 : `lignes` pour un renvoi proposé, `detail` pour d'où vient une proposition faite à côté de l'exception.
+  creerGesteSimule?(f: {
+    decisionId: number; filId: string; messageGmail: string; commande: string; type: TypeGeste; voie: VoieGeste; lignes?: { sku: string; quantite: number }[]; detail?: string;
+  }): Promise<'creee' | 'existe' | 'sans_dossier'>;
 }
 
 // Fiche de geste et fiche de remboursement d'un rang d'ombre (H12 b, H9) : conclusion pure partagée avec la préparation réelle (H13, lot X :
@@ -358,13 +366,20 @@ export function stockageOmbre(e: EcrivainOmbre, c: ContexteOmbre): Stockage {
         : repondue === 'BASE' ? 'base' : repondue !== null ? 'voie_c' : accuse !== null ? 'accuse'
         : diag.suite.issue === 'traitee' ? (d.sortie.codeMessage != null ? 'modele' : 'sans_modele')
         : diag.suite.issue === 'sans_action' ? 'sans_action' : d.sortie.route !== 'exception' ? 'recours' : 'equipe';
+      // RECLAMATION-PROPOSEE-1219 : réclamation Futurlog proposée par le dernier recours (« à confirmer », jamais ouverte) : son ticket est noté dans les actions
+      // de la ligne, pour la mesure contre l'équipe (core/comparateur-etape.ts actionsDuService). L'état simulé laissé au rang suivant ne la porte pas :
+      // une proposition n'ouvre aucune réclamation tant qu'une personne ne l'a pas confirmée.
+      const reclamation = diag.recours?.decision === 'action' && diag.recours.action === 'reclamation_futurlog'
+        ? ticketDeReclamation(d.A?.intention === d.B?.intention ? d.A?.intention ?? null : null) : null; // lectures en désaccord : F1
+      if (reclamation !== null) c.signalement?.(`reclamation_proposee_${reclamation}`);
+      const actionsLigne = ombrePiece !== null ? ombrePiece.actions : reclamation !== null && !d.sortie.actions.includes(reclamation) ? [...d.sortie.actions, reclamation] : d.sortie.actions;
       const etatApres = etatApresRang(c.etatPrecedent ?? null, vue, messageLe ?? c.maintenant ?? new Date(), c.echeances, {
         projection: 'cible', base: c.baseRepondue?.has(d.filId) === true, geste: geste?.type ?? null,
       });
       const simulee = await e.ecrireSimulation({
         decisionId: cible.decisionId, filId: d.filId, rang: c.rang.rang, rangsDuFil: c.rangsDuFil, messageGmail: d.messageGmail, messageLe,
         reponseEquipeGmailId: reponse.id, reponseEquipeLe: reponse.le, contexteEquipeRetire: c.rang.contexteEquipeRetire, versionOmbre: c.versionOmbre,
-        passageId: d.passageId, route: vue.route, routeAujourdhui: d.sortie.routeAujourdhui, codeMessage: vue.codeMessage, actions: ombrePiece !== null ? ombrePiece.actions : d.sortie.actions,
+        passageId: d.passageId, route: vue.route, routeAujourdhui: d.sortie.routeAujourdhui, codeMessage: vue.codeMessage, actions: actionsLigne,
         urgente: d.sortie.urgente, motif: borne200(d.sortie.motif), regle: ombrePiece !== null ? reglePieceOmbre(ombrePiece) : causeAutre !== null ? regleSuiteAutre(causeAutre, d.sortie.regle, issueLevee) : borne200(d.sortie.regle), flux: fluxDeDecision(ombrePiece !== null ? vue : d.sortie), intentionA: d.A?.intention ?? null,
         intentionB: d.B?.intention ?? null, contexteCas: contexteDeCas(d.sortie, d.entree), numeroRetenu: diag.numeroRetenu, prenomPresent: ombrePiece !== null ? ombrePiece.prenomPresent : d.sortie.prenom !== null, variante: vue.variante,
         etape: borne200(diag.etape), signaux: codesBornes(diag.signaux), familles: codesBornes(diag.familles), identiteConfirmee: diag.identiteConfirmee,
@@ -391,6 +406,38 @@ export function stockageOmbre(e: EcrivainOmbre, c: ContexteOmbre): Stockage {
       // H12 b, lot E : un geste que le service aurait préparé devient une fiche SIMULÉE (aucun effet dehors), comptée à part ; un échec d'écriture ne
       // change jamais la simulation (compté, sans cause).
       if (g !== null) c.geste?.(await e.creerGesteSimule!({ decisionId: cible.decisionId, filId: d.filId, messageGmail: d.messageGmail, ...g }).catch(() => 'echec' as const));
+      // RENVOI-PROPOSE-1219 : sans geste de la chaîne, le renvoi ou le changement d'adresse qu'une fiche « à confirmer » aurait proposé à côté de
+      // l'exception (core/preparation.ts), en fiche SIMULÉE ; compté à part par motif, jamais lu par l'exécuteur ni par la route.
+      if (g === null && e.creerGesteSimule !== undefined) {
+        const A = d.A?.intention ?? null;
+        const B = d.B?.intention ?? null;
+        const conclu = conclureRenvoiPropose(d.entree, d.sortie, A, B);
+        const renvoi = 'aucun' in conclu ? null : conclu;
+        if ('aucun' in conclu && conclu.aucun !== 'intention') c.geste?.(`renvoi_non_${conclu.aucun}`);
+        const adresse = renvoi === null ? adresseProposeeDeDecision(d.entree, d.sortie, A, B) : null;
+        const propose = renvoi !== null
+          ? { commande: renvoi.commande, type: 'renvoi' as const, voie: 'ordercreate' as const, lignes: renvoi.lignes, detail: `propose_${renvoi.motif}` }
+          : adresse !== null ? { ...adresse, detail: 'propose_adresse' } : null;
+        if (propose !== null) {
+          const issue = await e.creerGesteSimule({ decisionId: cible.decisionId, filId: d.filId, messageGmail: d.messageGmail, ...propose }).catch(() => 'echec' as const);
+          c.geste?.(`${propose.detail}_${issue}`);
+        }
+        // RENVOI-FUTURLOG-1219 : sans fiche tirée du message, le renvoi que l'ISSUE lue chez Futurlog aurait fait proposer (core/renvoi-futurlog.ts) : dernier
+        // message de Futurlog du ticket de la commande, écrit avant la réponse de l'équipe de ce rang (ce qui était connu quand elle a agi). Lecture de la base seule.
+        const retenue = propose === null && e.messagesFuturlog !== undefined && d.entree != null ? commandeDeLaProposition(d.entree, d.sortie) : null;
+        if (retenue !== null && d.entree != null) {
+          const messages = await e.messagesFuturlog!(retenue.numero).catch(() => []);
+          const lue = issueAvant(messages, reponse.le ?? c.maintenant ?? new Date());
+          if (lue !== null) {
+            const r = conclureRenvoiFuturlog(d.entree, retenue.numero, retenue.c, lue);
+            if ('aucun' in r) c.geste?.(`renvoi_futurlog_non_${r.aucun}`);
+            else {
+              const issue = await e.creerGesteSimule({ decisionId: cible.decisionId, filId: d.filId, messageGmail: d.messageGmail, commande: r.commande, type: 'renvoi', voie: 'ordercreate', lignes: r.lignes, detail: `propose_${r.motif}` }).catch(() => 'echec' as const);
+              c.geste?.(`propose_${r.motif}_${issue}`);
+            }
+          }
+        }
+      }
       // Rang 1 : la ligne de la première lecture (routes_ombre) comme avant, premier calcul gagnant. MOTEUR-ROUTES-OMBRE : un choix du moteur (étape
       // moteur_*) n'y entre jamais ; la ligne garde la sortie du routeur seul (l'exception d'origine de la reprise), le choix ne vit que dans la simulation.
       if (c.rang.rang === 1 && cible.etendue !== true) {
@@ -847,6 +894,7 @@ export function depsReelles(base: Base, boite: string, sources: () => Promise<So
     lireObservations: (commandes) => lireObservations(db, commandes),
     ecrireSimulation: (ligne) => ecrireSimulation(db, ligne),
     creerFicheSimulee: (f) => creerFicheSimulee(db, f),
+    messagesFuturlog: (commande) => messagesFuturlogDeLaCommande(db, commande),
     async creerGesteSimule(f) {
       const [d] = await db.select({ dossierId: decisions.dossierId }).from(decisions).where(eq(decisions.id, f.decisionId)).limit(1);
       if (d?.dossierId == null) return 'sans_dossier';

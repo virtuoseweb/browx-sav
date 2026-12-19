@@ -65,6 +65,8 @@ export interface CommandeShopify {
   statutFinancier?: string | null; // Order.displayFinancialStatus (OrderDisplayFinancialStatus, nullable) : PAID, PARTIALLY_REFUNDED, REFUNDED, PENDING…
   pays?: string | null; // shippingAddress.countryCodeV2 (CountryCode, nullable), deux lettres majuscules
   titresLignes?: string[] | null; // LineItem.title (« titre du produit au moment de la commande ») ; null = plus de 50 lignes
+  // RENVOI-PROPOSE-1219 : LineItem.sku (nullable) et quantité commandée, dans l'ordre de titresLignes ; null = plus de 50 lignes ou titre illisible.
+  lignesSku?: { titre: string; sku: string | null; quantite: number }[] | null;
   titresLivraison?: string[] | null; // ShippingLine.title des lignes non retirées ; null = plus de 5 lignes
   livraisonLe?: string | null; // Fulfillment.deliveredAt (lot R10b) : la plus tardive, seulement si toutes les expéditions non annulées (5 au plus lues) sont livrées ; null sinon, sans expédition active ou illisible
   remboursementsLe?: string[] | null; // Refund.createdAt (nullable) ; null = 5 remboursements lus ou plus (liste peut-être tronquée) ou date illisible
@@ -266,7 +268,7 @@ fragment ChampsCommande on Order {
   refunds(first: 5) { createdAt }
   fulfillments(first: 5) { status displayStatus deliveredAt createdAt }
   shippingLines(first: 5) { nodes { title } pageInfo { hasNextPage } }
-  lineItems(first: 50) { nodes { name title quantity currentQuantity } pageInfo { hasNextPage } }
+  lineItems(first: 50) { nodes { name title quantity currentQuantity sku } pageInfo { hasNextPage } }
 }`;
 
 // Trois commandes au plus par recherche de nom, cinq par page pour un client : le coût demandé reste sous les 1000 points d'une requête.
@@ -389,7 +391,7 @@ function suiviDesExpeditions(brut: Record<string, unknown>): Pick<CommandeShopif
 // fait jamais échouer la lecture de la commande, que le routeur lit depuis toujours sans eux.
 const STATUTS_FINANCIERS = ['AUTHORIZED', 'EXPIRED', 'PAID', 'PARTIALLY_PAID', 'PARTIALLY_REFUNDED', 'PENDING', 'REFUNDED', 'VOIDED'] as const;
 export const REMBOURSEMENTS_LUS_MAX = 5;
-function lecturesAjoutees(brut: Record<string, unknown>, adresse: Record<string, unknown> | null, lignesTronquees: boolean): Pick<CommandeShopify, 'statutFinancier' | 'pays' | 'titresLignes' | 'titresLivraison' | 'remboursementsLe' | 'montantRembourse' | 'livraisonLe' | 'expeditionsCreeesLe'> {
+function lecturesAjoutees(brut: Record<string, unknown>, adresse: Record<string, unknown> | null, lignesTronquees: boolean): Pick<CommandeShopify, 'statutFinancier' | 'pays' | 'titresLignes' | 'lignesSku' | 'titresLivraison' | 'remboursementsLe' | 'montantRembourse' | 'livraisonLe' | 'expeditionsCreeesLe'> {
   const statut = texte(brut.displayFinancialStatus);
   const pays = texte(adresse?.countryCodeV2);
   const titres = (connexion: unknown, max: number): string[] | null => {
@@ -422,10 +424,17 @@ function lecturesAjoutees(brut: Record<string, unknown>, adresse: Record<string,
     });
     expeditionsCreeesLe = l.every((x) => x !== null) ? l : null;
   }
+  const titresLus = lignesTronquees ? null : titres(brut.lineItems, 50);
+  let lignesSku: { titre: string; sku: string | null; quantite: number }[] | null = null;
+  if (titresLus !== null && estObjet(brut.lineItems) && Array.isArray(brut.lineItems.nodes)) {
+    const l = brut.lineItems.nodes.map((n, i) => (estObjet(n) && typeof n.quantity === 'number' ? { titre: titresLus[i]!, sku: texte(n.sku), quantite: n.quantity } : null));
+    lignesSku = l.every((x) => x !== null) ? l : null;
+  }
   return {
     statutFinancier: statut !== null && (STATUTS_FINANCIERS as readonly string[]).includes(statut) ? statut : null,
     pays: pays !== null && /^[A-Z]{2}$/.test(pays) ? pays : null,
-    titresLignes: lignesTronquees ? null : titres(brut.lineItems, 50),
+    titresLignes: titresLus,
+    lignesSku,
     titresLivraison: titres(brut.shippingLines, 5),
     remboursementsLe: le,
     montantRembourse: montantLu,
@@ -628,11 +637,14 @@ export interface SuiviShopify {
   statutExpedition: string; // displayFulfillmentStatus brut
   annulee: boolean;
   expeditions: { statut: string | null; suivis: { transporteur: string | null; numero: string | null }[] }[];
+  // ENQUETE-COMMANDE-EMAIL-1219 : Order.createdAt et Order.displayFinancialStatus (champs déjà lus par ChampsCommande) ; null : illisible.
+  creeeLe?: string | null;
+  statutFinancier?: string | null;
 }
 
 const REQUETE_SUIVI = `query SuiviDeCommande($recherche: String!) {
   orders(first: 3, query: $recherche) {
-    nodes { name displayFulfillmentStatus cancelledAt fulfillments(first: 10) { status trackingInfo(first: 5) { company number } } }
+    nodes { name createdAt displayFulfillmentStatus displayFinancialStatus cancelledAt fulfillments(first: 10) { status trackingInfo(first: 5) { company number } } }
   }
 }`;
 
@@ -645,6 +657,8 @@ export function decoderSuivi(brut: unknown): SuiviShopify {
     numero,
     statutExpedition: statut,
     annulee: texte(brut.cancelledAt) !== null,
+    creeeLe: ((c) => (c !== null && !Number.isNaN(Date.parse(c)) ? c : null))(texte(brut.createdAt)),
+    statutFinancier: texte(brut.displayFinancialStatus),
     expeditions: brut.fulfillments.map((f) => {
       if (!estObjet(f) || !Array.isArray(f.trackingInfo)) throw forme();
       return {

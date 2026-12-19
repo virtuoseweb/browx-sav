@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { describe, it } from 'node:test';
-import { CHAMPS_AUTEUR_FUTURLOG, ErreurPortail, apercu, auteurDuMessage, corpsConnexion, datePortail, detailDe, lireTicket, listerTickets, ouvrirSession, ticketDe } from './futurlog-portail.ts';
+import { CHAMPS_AUTEUR_FUTURLOG, ESSAIS_LECTURE, ErreurPortail, PAUSES_LECTURE_MS, apercu, auteurDuMessage, corpsConnexion, datePortail, detailDe, lireTicket, listerTickets, ouvrirSession, ticketDe } from './futurlog-portail.ts';
 import { SENTINELLES, configDe, elementPortail, fauxPortail, messagePortail } from './faux-portail.test.ts';
 
 const code = (c: string) => (e: unknown): boolean => { assert.ok(e instanceof ErreurPortail, String(e)); assert.equal(e.code, c); return true; };
@@ -159,14 +159,88 @@ describe('portail MyFuturLog : liste et détail', () => {
     // Le corps ne compte pas dans l'empreinte : même Id et même date, autre corps, même empreinte.
     const autre = detailDe({ ...d, SupportRequestMessages: { ...(d.SupportRequestMessages as object), SupportRequestMessages: [messagePortail(3, '2026-11-21T08:00:00Z', true, { Body: 'AUTRE' })] } });
     assert.equal(autre.dernierMessage!.empreinte, lu.dernierMessage!.empreinte);
-    assert.deepEqual(Object.keys(lu).sort(), ['commande', 'creeLe', 'curseurAnciens', 'dernierMessage', 'echanges', 'majLe', 'messages', 'statut', 'statutBrut', 'ticket']);
+    assert.deepEqual(Object.keys(lu).sort(), ['auteursInconnus', 'commande', 'creeLe', 'curseurAnciens', 'dernierInconnu', 'dernierMessage', 'echanges', 'majLe', 'messages', 'statut', 'statutBrut', 'ticket']);
+    assert.deepEqual([lu.auteursInconnus, lu.dernierInconnu], [0, false]);
     assert.deepEqual(Object.keys(lu.dernierMessage!).sort(), ['auteur', 'empreinte', 'le']);
     // FIL-FUTURLOG-1218 : messages publics dans l'ordre, note interne absente, corps lu, pièces comptées (jamais leur nom).
     assert.deepEqual(lu.echanges.map((m) => [m.id, m.auteur, m.texte, m.pieces]), [['1', 'marchand', 'CORPS-SENTINELLE', 1], ['2', 'marchand', 'CORPS-SENTINELLE', 1], ['3', 'futurlog', 'CORPS-SENTINELLE', 1]]);
     assert.deepEqual(Object.keys(lu.echanges[0]!).sort(), ['auteur', 'id', 'le', 'pieces', 'texte']);
     sansSentinelle(lu);
     assert.equal(detailDe(elementPortail(5)).dernierMessage, null, 'aucun message : null');
-    assert.throws(() => detailDe(elementPortail(5, { SupportRequestMessages: { TotalRequestMessages: 1, SupportRequestMessages: [{ Id: 1, CreatedAt: '2026-11-21T08:00:00Z' }] } })), code('forme_inattendue'), 'User absent');
+    assert.throws(() => detailDe(elementPortail(5, { SupportRequestMessages: { TotalRequestMessages: 1, SupportRequestMessages: [{ Id: 1, CreatedAt: '2026-11-21T08:00:00Z', User: 'agent' }] } })), code('forme_inattendue'), 'User présent, non objet');
+  });
+  // ALERTES-1219 : production, 17 et 18 décembre 2026, `detail.message.User(message=objet{Id,Body,Public,CreatedAt,AuthorId,User,Attachments})=null`.
+  describe('message à `User` nul : jamais une forme inattendue, jamais un auteur deviné', () => {
+    const detail = (messages: Record<string, unknown>[], o: Record<string, unknown> = {}) =>
+      elementPortail(8, { SupportRequestMessages: { TotalRequestMessages: messages.length, OlderMessagesCursor: null, SupportRequestMessages: messages, ...o } });
+    it('même `AuthorId` qu\'un autre message du ticket : même auteur, message gardé', () => {
+      const lu = detailDe(detail([
+        messagePortail(1, '2026-12-16T09:00:00Z', true, { AuthorId: 77 }),
+        messagePortail(2, '2026-12-17T09:00:00Z', false, { AuthorId: 12 }),
+        messagePortail(3, '2026-12-17T18:00:00Z', false, { AuthorId: 77, User: null }),
+      ]));
+      assert.deepEqual(lu.echanges.map((m) => [m.id, m.auteur]), [['1', 'futurlog'], ['2', 'marchand'], ['3', 'futurlog']]);
+      assert.deepEqual([lu.dernierMessage!.auteur, lu.auteursInconnus, lu.dernierInconnu], ['futurlog', 0, false]);
+    });
+    it('`AuthorId` inconnu ou absent : message écarté et compté, le reste du ticket est lu ; `dernierInconnu` quand c\'est le plus récent', () => {
+      const lu = detailDe(detail([
+        messagePortail(1, '2026-12-16T09:00:00Z', false, { AuthorId: 12 }),
+        messagePortail(2, '2026-12-17T18:00:00Z', false, { AuthorId: 99, User: null }),
+      ]));
+      assert.deepEqual(lu.echanges.map((m) => m.id), ['1']);
+      assert.deepEqual([lu.dernierMessage!.auteur, lu.auteursInconnus, lu.dernierInconnu], ['marchand', 1, true]);
+      const milieu = detailDe(detail([
+        messagePortail(1, '2026-12-16T09:00:00Z', false, { User: undefined }),
+        messagePortail(2, '2026-12-17T18:00:00Z', true, { AuthorId: 77 }),
+      ]));
+      assert.deepEqual([milieu.echanges.map((m) => m.id), milieu.auteursInconnus, milieu.dernierInconnu], [['2'], 1, false]);
+      const seul = detailDe(detail([messagePortail(1, '2026-12-16T09:00:00Z', false, { AuthorId: 5, User: null })]));
+      assert.deepEqual([seul.dernierMessage, seul.echanges.length, seul.auteursInconnus, seul.dernierInconnu], [null, 0, 1, true]);
+    });
+    it('note interne à `User` nul : ignorée sans être comptée ; `User` présent mais illisible : toujours une forme inattendue', () => {
+      const lu = detailDe(detail([messagePortail(1, '2026-12-16T09:00:00Z', true), messagePortail(2, '2026-12-17T09:00:00Z', false, { Public: false, User: null })]));
+      assert.deepEqual([lu.echanges.map((m) => m.id), lu.auteursInconnus], [['1'], 0]);
+      assert.throws(() => detailDe(detail([messagePortail(1, '2026-12-16T09:00:00Z', true, { User: { IsSuperAdmin: 'oui' } })])), code('forme_inattendue'));
+      assert.throws(() => detailDe(detail([messagePortail(1, '2026-12-16T09:00:00Z', true, { User: {} })])), code('forme_inattendue'));
+    });
+    it('compte nommé par une page plus ancienne du même ticket : le message sans `User` de la première page est attribué', async () => {
+      const d = detail([messagePortail(30, '2026-12-17T18:00:00Z', false, { AuthorId: 77, User: null })], { OlderMessagesCursor: 'c1' });
+      const p = fauxPortail({ details: { 8: d }, anciens: {
+        c1: { SupportRequestMessages: [messagePortail(10, '2026-12-10T09:00:00Z', true, { AuthorId: 77 }), messagePortail(20, '2026-12-11T09:00:00Z', false, { AuthorId: 41, User: null })], OlderMessagesCursor: null },
+      } });
+      const c = configDe(p.fetch);
+      const lu = await lireTicket(c, await ouvrirSession(c), '8');
+      assert.deepEqual(lu.echanges.map((m) => [m.id, m.auteur]), [['10', 'futurlog'], ['30', 'futurlog']]);
+      assert.deepEqual([lu.dernierMessage!.auteur, lu.dernierMessage!.le.toISOString(), lu.auteursInconnus, lu.dernierInconnu], ['futurlog', '2026-12-17T18:00:00.000Z', 1, false]);
+    });
+  });
+  // ALERTES-1219 : production, 16 au 18 décembre 2026, un HTTP 500 sur une page de la liste perdait tout le relevé.
+  describe('lecture en panne passagère : rejouée, deux fois au plus', () => {
+    const liste = [elementPortail(1), elementPortail(2)];
+    const avecPannes = (pannes: number, statut = 500) => {
+      let restantes = pannes;
+      const p = fauxPortail({ liste, reponse: (chemin) => (chemin === '/api/SupportRequest/GetAllSupportRequests' && restantes-- > 0 ? new Response('', { status: statut }) : null) });
+      const pauses: number[] = [];
+      return { p, pauses, c: { ...configDe(p.fetch), pause: async (ms: number) => { pauses.push(ms); } } };
+    };
+    it('un puis deux HTTP 500 : la liste est lue, pauses de 1 s puis 4 s', async () => {
+      for (const [pannes, attendu] of [[1, [1_000]], [2, [1_000, 4_000]]] as const) {
+        const { c, pauses } = avecPannes(pannes);
+        const lu = await listerTickets(c, await ouvrirSession(c), 5);
+        assert.deepEqual([lu.tickets.map((t) => t.ticket), pauses], [['1', '2'], [...attendu]]);
+      }
+      assert.deepEqual([ESSAIS_LECTURE, [...PAUSES_LECTURE_MS]], [3, [1_000, 4_000]]);
+    });
+    it('trois HTTP 500 de suite : HTTP_500 ; session expirée, refus ou 404 : jamais rejoués', async () => {
+      const trois = avecPannes(3);
+      await assert.rejects(async () => listerTickets(trois.c, await ouvrirSession(trois.c), 5), code('HTTP_500'));
+      assert.equal(trois.p.appels.filter((a) => a.chemin === '/api/SupportRequest/GetAllSupportRequests').length, 3);
+      for (const [statut, attendu] of [[401, 'session_expiree'], [404, 'HTTP_404']] as const) {
+        const une = avecPannes(1, statut);
+        await assert.rejects(async () => listerTickets(une.c, await ouvrirSession(une.c), 5), code(attendu));
+        assert.deepEqual([une.pauses, une.p.appels.filter((a) => a.chemin === '/api/SupportRequest/GetAllSupportRequests').length], [[], 1]);
+      }
+    });
   });
   it('messages plus anciens : lus par curseur jusqu’au bout, sans doublon, dans l’ordre (FIL-FUTURLOG-1218)', async () => {
     const d = elementPortail(7, { SupportRequestMessages: { TotalRequestMessages: 4, OlderMessagesCursor: 'c1', SupportRequestMessages: [messagePortail(30, '2026-11-21T10:00:00Z', true, { Body: 'trois' })] } });

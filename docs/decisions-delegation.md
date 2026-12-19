@@ -1409,3 +1409,42 @@ Appliqué : T44 (texte de Brow.X déjà validé, date et montant) entre au catal
 date du dernier remboursement et somme remboursée lues dans Shopify au passage : `core/route/sources.ts`) ; T114 garde `remboursement_sans_detail`, les deux ne sont jamais admissibles ensemble.
 Confiance `haute` exigée en recours (T44 affirme date et montant). Remplace, pour ce seul cas, « sans date ni montant » de T114 (ouvarg, 2026-11-23). Une date passée n'est pas une date promise.
 Limite : l'envoi réel ne relit pas encore date et montant (le rendu échoue, la demande reste à l'équipe) : suite `REMB-DETAIL-ENVOI` avant toute ouverture.
+
+
+## Réclamation Futurlog proposée et confiance d'une action (`RECLAMATION-PROPOSEE-1219`, `ACTION-MOYENNE-1219`, Brow.X, 2026-12-19)
+
+Demandes : « Je veux être sûr que le service […] va faire les tickets futurlog […] sinon assouplir, rendre moins déterministe ou plus de raisonnement » (01 h 07), puis « améliorer corriger étendre les règles générales du service (sécurité, attente, cas à ne pas traiter seul) pour pouvoir traiter en autonomie beaucoup plus de choses » et « autorisation complète […] je te dis oui à l'avance ».
+Décidé par délégation, en ombre seule :
+- Le dernier recours peut proposer « à confirmer » une réclamation chez le logisticien (`reclamation_futurlog`) quand un prédicat de fait est vrai : commande ancrée (n° fort, état relu, identité confirmée), ni annulée, ni remboursée, sans retour ni cas enregistré, sans réclamation déjà ouverte, et un colis existe ou la commande attend sa préparation au-delà du délai. L'IA dit si le message l'appelle ; le code ne crée rien. Un mot d'argent ne la ferme pas (elle ne paie personne) ; le renvoi reste fermé à qui écrit un mot d'argent.
+- Une action seule proposée « à confirmer » admet la confiance `moyenne` (la personne qui confirme est le contrôle) ; une action accompagnée d'une réponse, une remise à l'équipe, un modèle d'argent qui affirme et un modèle appris gardent `haute`.
+Inchangé : santé, consigne, texte masqué, non authentifié, pièce non lue ou d'identité, dossier Futurlog ouvert et fil repris en réel restent fermés ; aucune écriture vers Futurlog ; route du jour toujours l'exception ; seul le flux 1 C ouvre un ticket sans personne, sous sa position.
+Mesure (50 conversations de 8 jours, 57 étapes) : 4 réclamations proposées (0 avant), 2 des 6 conversations où l'équipe en ouvre une, 1 que l'équipe n'a pas ouverte.
+Avant toute ouverture réelle : la proposition doit devenir une fiche « à confirmer » dans la demande (comme l'annulation et le renvoi), avec le texte du ticket préparé ; position réglée par l'administration (H13).
+
+
+## Attente de pièces suivie en simulation, annonce de la pièce jointe ; commande retrouvée par l'adresse essayée puis retirée (`ATTENTE-SIMULEE-COMMANDE-1219`, `ANNONCE-PIECE-1219`, `ANCRAGE-SEULE-1219`, Brow.X, 2026-12-19)
+
+Demande : « améliorer corriger étendre les règles générales du service (sécurité, attente, cas à ne pas traiter seul) pour pouvoir traiter en autonomie beaucoup plus de choses », « autorisation complète […] je te dis oui à l'avance ».
+Décidé par délégation, en ombre seule :
+- Attente. En simulation, une demande de pièces (T4, T7, T16) garde le n° de commande qu'elle concernait ; quand la cliente répond avec ses pièces sans réécrire le n°, la suite retrouve la commande comme en direct (`jobs/entree.ts`, `commandeAttendueSimulee`). Avant, le rejeu perdait la commande et classait la réponse « pièce jointe inattendue ». Rien ne change en direct, où l'attente porte déjà la commande.
+- Annonce de la pièce. « Vous trouverez ci-joint », « veuillez trouver », « merci de trouver en pièce jointe » annoncent la pièce ; ce n'est plus lu comme « j'ai retrouvé mon colis » (`core/route/lexiques.ts`, `sansAnnonceDePiece`). « J'ai trouvé mon colis », « je l'ai retrouvé », « bien reçu » restent des résolutions. Mesure sur 289 messages reçus avec pièce jointe : 90 lus « résolution » avant, 46 après.
+Mesure (50 conversations de 8 jours, 57 étapes, simulation) : une conversation de plus va jusqu'au ticket chez le logisticien par le flux 4 (réponse à la demande d'attestation, pièces jointes annoncées par « vous trouverez »), là où l'équipe en a ouvert un. Tickets : équipe 6 conversations, service 5, communs 3 (2 avant).
+Essayé puis retiré le même jour, `ANCRAGE-SEULE-1219` : sans n° écrit, proposer « à confirmer » une action sur la seule commande trouvée à l'adresse de l'expéditrice (11 étapes sur 57 en avaient une). Résultat : aucune des conversations visées n'a reçu de proposition, et 2 réclamations proposées à tort, toutes deux des relances écrites dans un nouveau fil sur un litige que l'équipe suit déjà chez le transporteur. Cause de fond : les réclamations ouvertes ne sont lues que pour les n° cités ou connus du fil, donc « déjà ouverte » ne peut pas être vu pour une commande retrouvée par l'adresse. Code retiré (`core/recours.ts` reste en `recours-9`).
+Vérifié sans rien changer : la règle « consigne » (injection) sur 1 242 messages reçus touche 9 messages, tous publicitaires ou automatiques, aucune cliente. Les négations (« pas arrivé », « jamais retrouvé ») ne lèveraient que 9 lectures « résolution » sur 249 : non codé. « relais » seul est lu « résolution » dans 95 messages : à trancher avec le classifieur de suite, pas par lexique.
+Inchangé : santé, consigne, texte masqué, non authentifié, pièce non lue ou d'identité, dossier Futurlog ouvert et fil repris en réel restent fermés ; aucune écriture externe ; route du jour toujours l'exception ; rien ne part seul.
+Trouvé à cette occasion, codé le même jour (section suivante, `RELANCE-NOUVEAU-FIL-1219`) : une relance écrite dans une nouvelle conversation sur un dossier que l'équipe suit (citation de sa réponse sous le message) est lue comme un premier message ; mesure : 11 fils sur 1 110, dont 5 reçoivent un modèle en simulation (2 restent à l'équipe, 4 non simulés). Règle proposée : la traiter comme un fil repris par l'équipe.
+
+
+## Relance dans une nouvelle conversation d'un dossier que l'équipe suit (`RELANCE-NOUVEAU-FIL-1219`, Brow.X, 2026-12-19)
+
+Demande : « améliorer corriger étendre les règles générales du service (sécurité, attente, cas à ne pas traiter seul) », « autorisation complète […] je te dis oui à l'avance ».
+Constat : le gel « dès qu'une personne écrit » vaut pour une conversation. Une cliente qui relance en écrivant un nouveau message sous la citation d'une réponse de la boutique ouvre une conversation neuve, que le service lisait comme un premier message et à laquelle il aurait pu répondre par un modèle, alors que l'équipe suit le dossier ailleurs.
+Mesure (1 110 fils gardés, lecture locale anonymisée) : 15 fils réunissent les deux conditions ci-dessous, dont 9 des 11 relances certaines ; en simulation, 7 recevaient un modèle.
+Décidé par délégation (règle fermante : elle retire une réponse automatique, elle n'en ajoute aucune ; appliquée au passage, lui-même en ombre, envoi coupé) :
+- Conditions, toutes deux exigées : (1) le premier message d'une conversation neuve, hors formulaire, cite un message envoyé d'une adresse de la boutique ; (2) l'équipe est la dernière autrice d'une AUTRE conversation de la même cliente (adresse hachée) depuis moins de 30 jours.
+- Effet : la demande revient à l'équipe sous « Elle vous relance : vous lui avez déjà écrit dans une autre conversation » (`relance_dossier_suivi`, R11 a). Aucune réponse automatique, aucun modèle rédigé, aucun dernier recours en réel.
+- Jamais lu en rejeu : les mesures en simulation ne changent pas. Deux comptes au passage (`relance_fil_cite_boutique`, `relance_fil_equipe_ailleurs`) disent combien de fois la règle a joué.
+Lien avec l'existant : `S4-HUMAIN-SANS-NUMERO-DECISION` (2026-11-22) retient déjà, à l'envoi, toute réponse automatique à une cliente dont une conversation SANS n° a été reprise (60 jours). Cette règle couvre le cas voisin : la conversation de l'équipe cite un n°, la relance n'en cite pas.
+Non décidé, à Simon : bloquer toute nouvelle conversation d'une cliente dès que l'équipe a écrit en dernier ailleurs, même sans citation (32 des 246 premiers messages répondus en simulation ; beaucoup sont des demandes sans rapport).
+Limites : 2 des 11 relances certaines échappent (l'équipe n'est plus la dernière autrice, ou plus de 30 jours) ; une relance sans citation n'est pas vue.
+Inchangé : aucune écriture externe ; rien ne part seul.

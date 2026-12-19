@@ -77,6 +77,10 @@ export const traductions = pgTable('traductions', {
 
 // Réponse prête de chaque demande (migration 0092, store/reponses-pretes.ts) : gabarit relu par une personne avant tout envoi, passages à vérifier.
 export interface PassageAVerifier { regle: string; extrait: string | null }
+// Gestes conseillés avec le brouillon (migration 0095) : copie de GESTES_CONSEILLES (core/reponse-prete.ts, que l'application n'atteint jamais) ; un test
+// tient l'égalité (store/reponses-pretes.test.ts).
+export const GESTES_CONSEILLES_BASE = ['ticket_transporteur', 'remboursement', 'annulation', 'modification_adresse', 'renvoi', 'geste_commercial', 'facture'] as const;
+export type GesteConseilleBase = (typeof GESTES_CONSEILLES_BASE)[number];
 export const reponsesPretes = pgTable('reponses_pretes', {
   dossierId: integer('dossier_id').primaryKey(),
   filId: text('fil_id').notNull(),
@@ -86,7 +90,9 @@ export const reponsesPretes = pgTable('reponses_pretes', {
   version: text('version').notNull(),
   passageId: integer('passage_id'),
   creeLe: instant('cree_le').notNull().defaultNow(),
+  gestes: text('gestes').array().$type<GesteConseilleBase[]>().notNull().default(sql`'{}'::text[]`),
 }, (t) => [
+  check('reponses_pretes_gestes', sql`cardinality(${t.gestes}) <= 7 and ${t.gestes} <@ array[${sql.raw(GESTES_CONSEILLES_BASE.map((g) => `'${g}'`).join(', '))}]::text[]`),
   check('reponses_pretes_gabarit', sql`char_length(${t.gabarit}) between 1 and 2000`),
   check('reponses_pretes_empreinte', sql`${t.empreinte} ~ '^[0-9a-f]{64}$'`),
   check('reponses_pretes_a_verifier', sql`jsonb_typeof(${t.aVerifier}) = 'array'`),

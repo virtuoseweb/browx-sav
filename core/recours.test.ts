@@ -13,7 +13,7 @@ import { CLE_RECOURS_ENVOI, DEFAUT_RECOURS_JOUR, MOTIFS_DURS } from './recours-r
 import { admissibles } from './moteur.ts';
 import {
   actionsAdmissibles, budgetRecoursNeuf, choisirRecours, DEFAUT_RECOURS_MAX_JOUR, deciderRecours, dossierEnCodes, ECHECS_API_MAX, etapeOuverteAuRecours, FENETRE_REFUS, MODELE_RECOURS,
-  schemaRecours,
+  schemaRecours, ticketDeReclamation,
 } from './recours.ts';
 import type { BudgetRecours, ChoisirRecours } from './recours.ts';
 import { CONDITIONS, CONDITIONS_FAIT, CONDITIONS_PRUDENCE, GENRE_CONDITION } from './route/catalogue.ts';
@@ -193,8 +193,35 @@ describe('décision : modèle, fusion, action, équipe ; jamais une route du jou
     // Commande déjà remise au transporteur : l'action n'est plus admissible, l'IA ne peut pas la proposer (énumération du schéma).
     const tard = cas(texte, { ...opts, commande: { etat: 40, etatsColis: [40], fulfillment: 'FULFILLED' } });
     const f = tard.sortie.diagnostic.constatRecours!;
-    assert.deepEqual(actionsAdmissibles(tard.entree, f), []);
+    // Recours-9 : sur un colis remis au transporteur, seule la réclamation chez le logisticien reste proposable (l'équipe y demande l'interception).
+    assert.deepEqual(actionsAdmissibles(tard.entree, f), ['reclamation_futurlog']);
     assert.ok(!schemaRecours([], []).safeParse({ decision: 'action', codes: [], action: 'annulation', raison_equipe: 'aucune', citations: ['x'], confiance: 'haute' }).success);
+  });
+  it('réclamation chez le logisticien (recours-9) : prédicat de fait, proposée « à confirmer », jamais créée', async () => {
+    const texte = 'Bonjour, je souhaite annuler ma commande #15432 svp';
+    const base: OptionsReprise = { intention: 'annulation', a: { numero: '#15432' }, b: { numero: '#15432' } };
+    const adm = (commande: Record<string, unknown>, entree?: (e: Entree) => void) => {
+      const c = cas(texte, { ...base, commande, ...(entree ? { entree } : {}) } as OptionsReprise);
+      return actionsAdmissibles(c.entree, c.sortie.diagnostic.constatRecours!).includes('reclamation_futurlog');
+    };
+    // Un colis existe : en route, au point de retrait, livrée.
+    for (const etat of [40, 60, 70, 90]) assert.equal(adm({ etat, etatsColis: [etat], fulfillment: 'FULFILLED' }), true, String(etat));
+    // En préparation : seulement au-delà du délai (créée depuis plus d'un jour ouvré).
+    assert.equal(adm({ etat: 25, etatsColis: [], fulfillment: 'UNFULFILLED', creeeIlYaJO: 0 }), false);
+    assert.equal(adm({ etat: 25, etatsColis: [], fulfillment: 'UNFULFILLED', creeeIlYaJO: 4 }), true);
+    // Déjà traitée, ou réclamation déjà ouverte : jamais.
+    assert.equal(adm({ etat: 40, etatsColis: [40], fulfillment: 'FULFILLED', remboursement: true }), false);
+    assert.equal(adm({ etat: 40, etatsColis: [40], fulfillment: 'FULFILLED', retourExistant: true }), false);
+    assert.equal(adm({ etat: 40, etatsColis: [40], fulfillment: 'FULFILLED', casEnregistre: true }), false);
+    assert.equal(adm({ etat: 40, etatsColis: [40], fulfillment: 'FULFILLED' }, (e) => { e.contexte.ticketF1Ouvert = true; }), false);
+    assert.equal(adm({ etat: 40, etatsColis: [40], fulfillment: 'FULFILLED' }, (e) => { e.contexte.reclamations = { '#15432': {} as never }; }), false);
+    // Identité non confirmée : aucune action.
+    assert.equal(adm({ etat: 40, etatsColis: [40], fulfillment: 'FULFILLED' }, (e) => { e.expediteur.authentifie = false; e.commandes['#15432']!.emailIdentique = false; }), false);
+    // Choisie par l'IA : sortie exception, aucune action exécutée, étape recours_action.
+    const r = await decider(texte, rep({ decision: 'action', codes: [], action: 'reclamation_futurlog', citations: ['je souhaite annuler ma commande'] }), { opts: { ...base, commande: { etat: 40, etatsColis: [40], fulfillment: 'FULFILLED' } } });
+    assert.deepEqual([r.appels.length, r.s.route, r.s.diagnostic.etape, r.s.actions, r.s.routeAujourdhui], [1, 'exception', 'recours_action', [], 'exception']);
+    assert.deepEqual(r.s.diagnostic.recours, { decision: 'action', codes: [], action: 'reclamation_futurlog', raison: null });
+    assert.deepEqual(['erreur_preparation', 'produit_defectueux', 'livre_non_recu', 'suivi', null].map(ticketDeReclamation), ['F2', 'F2', 'F3', 'F1', 'F1']);
   });
   it('équipe : raison en code, sortie exception, étape recours_equipe', async () => {
     const r = await decider(BOUTIQUE, rep({ decision: 'equipe', codes: [], raison_equipe: 'hors_catalogue' }));
@@ -369,10 +396,11 @@ describe('argent nommé ou demandé : aucune exclusion dure, une liste sur les f
     const equipe = rep({ decision: 'equipe', codes: [], raison_equipe: 'doute', citations: ['commande #15432'] });
     const sans = await decider('Bonjour, il manque un article dans ma commande #15432.', equipe, { opts: livree });
     assert.match(JSON.stringify(sans.appels[0].messages), /<actions_admissibles>\\nrenvoi\\n/);
+    // Recours-9 : la réclamation chez le logisticien ne paie personne, elle reste proposable à qui écrit un mot d'argent ; le renvoi, jamais.
     const avec = await decider('Bonjour, il manque un article dans ma commande #15432, je veux un avoir.', equipe, { opts: livree });
-    assert.match(JSON.stringify(avec.appels[0].messages), /<actions_admissibles>\\naucune\\n/);
+    assert.match(JSON.stringify(avec.appels[0].messages), /<actions_admissibles>\\nreclamation_futurlog\\n/);
     const objet = await decider('Bonjour, il manque un article dans ma commande #15432.', equipe, { opts: { ...livree, entree: (e) => { e.objet = 'Re: remboursement'; } } });
-    assert.match(JSON.stringify(objet.appels[0].messages), /<actions_admissibles>\\naucune\\n/);
+    assert.match(JSON.stringify(objet.appels[0].messages), /<actions_admissibles>\\nreclamation_futurlog\\n/);
   });
   it('lecture seule : la mention sans cadre, ou aucun mot d\'argent, ne libère rien', () => {
     const { entree } = cas(SUIVI, suivi());

@@ -209,7 +209,7 @@ describe('famille 4 : annulation après expédition', () => {
     const r = await jouer('Bonjour, je souhaite annuler ma commande #15432 et être remboursée.', opts('annulation', EN_ROUTE), 'T113');
     assert.equal(r.avant.motif, 'intention_annulation_sans_flux');
     assert.deepEqual(r.liste, ['T111', 'T113']);
-    assert.deepEqual(r.actions, []);
+    assert.deepEqual(r.actions, ['reclamation_futurlog']); // recours-9 : colis parti, seule la réclamation chez le logisticien reste proposable ; jamais l'annulation
     ombre(r, 'T113');
     const t = texteDe(r);
     assert.match(t, /déjà été expédiée : nous ne pouvons malheureusement plus l’annuler/);

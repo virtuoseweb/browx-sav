@@ -16,7 +16,7 @@ import { CODES_MESSAGE } from './modeles.ts';
 import type { UsageFacture } from './prix-claude.ts';
 
 export const MODELE_ENQUETE = 'claude-sonnet-5-5';
-export const VERSION_ENQUETE = 'enquete-1'; // entre dans l'empreinte : changer le prompt ou les faits relance les enquêtes
+export const VERSION_ENQUETE = 'enquete-2'; // entre dans l'empreinte : changer le prompt ou les faits relance les enquêtes (2 : commande retrouvée par l'adresse e-mail)
 export const MAX_TOKENS_ENQUETE = 4096;
 // PLAFONDS-LEVES (2026-11-24, anciens : 10 et 40).
 export const PLAFOND_APPELS_PASSAGE = 500;
@@ -67,11 +67,21 @@ export interface SuiviLu {
   statutExpedition: string;
   annulee: boolean;
   expeditions: { statut: string | null; suivis: { transporteur: string | null; numero: string | null }[] }[];
+  creeeLe?: string | null; // date de la commande (ISO) : réduite à une tranche de jours, jamais un fait daté
+  statutFinancier?: string | null; // displayFinancialStatus brut : seuls REFUNDED et PARTIALLY_REFUNDED deviennent un fait
 }
 export interface ExpeditionConnue {
   etat: string | null;
   codeEtat: number | null;
-  colis: { transporteur: string | null; codeEtat: number | null }[];
+  colis: { transporteur: string | null; codeEtat: number | null; dateExpedition?: string | null }[];
+}
+// Ancienneté en tranches de jours (comme core/consignes-equipe.ts) : un fait qui ne change pas à chaque passage, donc une empreinte stable.
+export const TRANCHES_JOURS = ['0_3', '4_7', '8_14', '15_plus'] as const;
+export function trancheJours(depuis: string | null | undefined, maintenant: number | undefined): (typeof TRANCHES_JOURS)[number] | null {
+  const t = depuis == null || maintenant === undefined ? NaN : Date.parse(depuis);
+  if (Number.isNaN(t) || t > maintenant!) return null;
+  const j = Math.floor((maintenant! - t) / 86_400_000);
+  return j <= 3 ? '0_3' : j <= 7 ? '4_7' : j <= 14 ? '8_14' : '15_plus';
 }
 export interface DonneesDossier {
   decision: { motif: string; intention: string | null };
@@ -82,7 +92,13 @@ export interface DonneesDossier {
   tickets: { code: string; statut: string }[];
   // E-mails Futurlog rattachés, du plus récent au plus ancien ; `ticket` (ENQUETE-MAIL-PAR-TICKET) : code d'action du ticket qui le porte, s'il est connu.
   mails: { statut: string; ticket?: string | null }[];
+  // ENQUETE-COMMANDE-EMAIL-1219 : le dossier n'a pas de n° de commande ; commandes Shopify récentes passées avec l'adresse de l'expéditrice.
+  // `seule` : une seule, lue comme la commande du dossier (présumée : la cliente ne l'a pas écrite) ; `plusieurs` ou `aucune` : rien n'est lu.
+  parEmail?: RattachementEmail;
+  maintenant?: number; // ms : pour les tranches d'ancienneté (commande, expédition) ; absent : aucune tranche
 }
+export const RATTACHEMENTS_EMAIL = ['seule', 'plusieurs', 'aucune'] as const;
+export type RattachementEmail = (typeof RATTACHEMENTS_EMAIL)[number];
 
 // Valeur réduite à un code : minuscules, [a-z0-9_], 40 caractères ; vide : `inconnu`.
 export function code(v: string | number | null | undefined): string {
@@ -112,6 +128,7 @@ export function construireFaits(d: DonneesDossier): Fait[] {
   };
   poser('decision', 'motif', d.decision.motif);
   if (d.decision.intention !== null) poser('decision', 'intention', d.decision.intention);
+  if (d.parEmail !== undefined) poser('shopify', 'rattachement', `email_${d.parEmail}`);
   if (d.shopify === null) poser('shopify', 'commande', 'sans_numero');
   else if (typeof d.shopify === 'string') poser('shopify', 'commande', d.shopify);
   else if ('codes' in d.shopify) {
@@ -120,6 +137,10 @@ export function construireFaits(d: DonneesDossier): Fait[] {
     poser('shopify', 'commande', 'connue');
     poser('shopify', 'expedition', d.shopify.statutExpedition);
     if (d.shopify.annulee) poser('shopify', 'annulee', 'oui');
+    const age = trancheJours(d.shopify.creeeLe, d.maintenant);
+    if (age !== null) poser('shopify', 'commande_depuis', age);
+    const paiement = (d.shopify.statutFinancier ?? '').toUpperCase();
+    if (paiement === 'REFUNDED' || paiement === 'PARTIALLY_REFUNDED') poser('shopify', 'remboursement', paiement === 'REFUNDED' ? 'total' : 'partiel');
     const suivis = d.shopify.expeditions.flatMap((e) => e.suivis);
     // Le n° de suivi n'est jamais un fait : seulement sa présence.
     poser('shopify', 'suivi', suivis.some((s) => s.numero !== null) ? 'present' : 'absent');
@@ -134,6 +155,10 @@ export function construireFaits(d: DonneesDossier): Fait[] {
         poser('futurlog', 'transporteur', transporteurFuturlog(c.transporteur));
       }
     }
+    // Colis partis et pas encore livrés (état sous 90) : depuis combien de jours le plus ancien est parti, en tranche.
+    const partis = d.futurlog.flatMap((e) => e.colis).filter((c) => (c.codeEtat ?? 0) < 90).map((c) => c.dateExpedition ?? null).filter((x): x is string => x !== null && !Number.isNaN(Date.parse(x)));
+    const depuis = trancheJours(partis.sort()[0], d.maintenant);
+    if (depuis !== null) poser('futurlog', 'expedie_depuis', depuis);
   }
   if (d.tickets.length === 0) poser('ticket', 'futurlog', 'aucun');
   for (const t of d.tickets) poser('ticket', code(t.code), t.statut);
@@ -162,8 +187,8 @@ export function construireFaits(d: DonneesDossier): Fait[] {
 }
 
 // Faits Shopify seuls, en codes (ceux de construireFaits), gardés dans enquetes_examens pour ne pas relire Shopify à chaque passage.
-export function codesShopify(shopify: DonneesDossier['shopify']): string[] {
-  return construireFaits({ decision: { motif: 'sans_objet', intention: null }, shopify, futurlog: null, tickets: [], mails: [] })
+export function codesShopify(shopify: DonneesDossier['shopify'], maintenant?: number): string[] {
+  return construireFaits({ decision: { motif: 'sans_objet', intention: null }, shopify, futurlog: null, tickets: [], mails: [], ...(maintenant === undefined ? {} : { maintenant }) })
     .filter((f) => f.source === 'shopify').map((f) => f.id);
 }
 
@@ -188,6 +213,8 @@ export const SYSTEME_ENQUETE = [
   `- prochaine_action : une seule parmi ${ACTIONS_ENQUETE.join(', ')}.`,
   `- modele_conseille : le modèle de réponse Brow.X qui conviendrait, parmi ${MODELES_CONSEILLES.join(', ')} ; « aucun » si aucun ne convient.`,
   '- confiance : nombre entre 0 et 1.',
+  "shopify_commande_depuis et futurlog_expedie_depuis : ancienneté en jours, par tranche (0_3, 4_7, 8_14, 15_plus), de la commande et du plus ancien colis parti et pas encore livré. shopify_remboursement : total ou partiel, déjà fait dans Shopify.",
+  "shopify_rattachement:email_seule : la cliente n'a pas écrit de n° de commande ; la commande lue est la seule passée récemment avec son adresse e-mail (présumée). email_plusieurs : plusieurs commandes récentes à son adresse, aucune n'est lue. email_aucune : aucune commande récente à son adresse.",
   "Si les faits ne permettent pas de trancher : etat indetermine, prochaine_action reprise_equipe, modele_conseille aucun.",
 ].join('\n');
 
@@ -320,6 +347,7 @@ export interface DossierAEnqueter {
   intention: string | null;
   dernierFaitLe: number | null; // ms : décision, ticket ou e-mail Futurlog rattaché le plus récent
   shopify: { codes: string[]; luLe: number } | null; // dernière lecture Shopify réussie, codée (enquetes_examens)
+  commandeParEmail?: string | null; // n° retrouvé par l'adresse e-mail au dernier examen : les faits gardés sont alors ceux de ce n°
   tentative: { empreinte: string | null; issue: string; le: number } | null; // dernier appel journalisé (enquetes_appels)
 }
 
@@ -329,7 +357,10 @@ export interface DepotEnquete {
   // Ordre : dossiers aux faits plus récents que leur dernier examen (ou jamais examinés) d'abord, puis le plus anciennement examiné.
   dossiersAEnqueter(limite: number): Promise<DossierAEnqueter[]>;
   // Examen du dossier (appel, inchangé ou sauté), avec les codes Shopify d'une lecture réussie s'il y en a eu une.
-  examiner(e: { dossierId: number; le: Date; shopifyCodes?: string[] }): Promise<void>;
+  // `commandeParEmail` (ENQUETE-COMMANDE-EMAIL-1219) : n° de la seule commande récente de l'expéditrice, null quand il n'y en a pas une seule ; absent : pas cherché.
+  examiner(e: { dossierId: number; le: Date; shopifyCodes?: string[]; commandeParEmail?: string | null }): Promise<void>;
+  // Adresse de l'expéditrice du fil (dernier message qui n'est pas de l'équipe, lu dans les fils gardés) : jamais gardée ailleurs, jamais un fait.
+  demandeur?(filId: string): Promise<string | null>;
   appelsDuJour(maintenant: Date): Promise<number>;
   donnees(d: DossierAEnqueter): Promise<Omit<DonneesDossier, 'shopify' | 'decision'>>;
   derniereEmpreinte(dossierId: number): Promise<string | null>;
@@ -340,6 +371,8 @@ export interface DepotEnquete {
 export interface OutilsEnquete {
   client: ClientEnquete;
   suiviShopify?: (numero: string, signal: AbortSignal) => Promise<SuiviLu | null>;
+  // N° des commandes Shopify récentes passées avec cette adresse (ENQUETE-COMMANDE-EMAIL-1219) ; lecture seule.
+  commandesParEmail?: (email: string, signal: AbortSignal) => Promise<string[]>;
   message: (filId: string) => MessageClient | null; // texte lu dans ce passage seulement ; jamais une relecture Gmail
 }
 
@@ -396,8 +429,28 @@ export async function executerEnquetes(depot: DepotEnquete, outils: OutilsEnquet
     // bornée par 8 s et le reste du budget. En échec, les faits gardés (s'il y en a) plutôt qu'« indisponible » : l'empreinte ne bat pas.
     let shopify: DonneesDossier['shopify'] = null;
     let lus: string[] | undefined;
-    if (d.commande !== null) {
-      const garde = d.shopify;
+    // ENQUETE-COMMANDE-EMAIL-1219 : dossier sans n° de commande (la cliente ne l'a pas écrit, ou le fil a été repris par l'équipe avant toute lecture).
+    // L'équipe retrouve la commande par l'adresse e-mail : le service aussi, en lecture seule. Une seule commande récente : lue comme celle du
+    // dossier, et dite présumée (fait shopify_rattachement) ; plusieurs ou aucune : le fait seul. Le n° du dossier n'est jamais écrit ni deviné.
+    let parEmail: RattachementEmail | undefined;
+    let commande = d.commande;
+    if (commande === null && outils.commandesParEmail && depot.demandeur) {
+      const chercher = outils.commandesParEmail;
+      try {
+        const adresse = await depot.demandeur(d.filId);
+        if (adresse !== null) {
+          const trouvees = [...new Set(await borne((signal) => chercher(adresse, signal), Math.min(delaiShopify, fin - horloge())))];
+          parEmail = trouvees.length === 1 ? 'seule' : trouvees.length === 0 ? 'aucune' : 'plusieurs';
+          compter(`enquete_email_${parEmail}`);
+          if (trouvees.length === 1) commande = trouvees[0]!;
+        }
+      } catch {
+        compter('enquete_email_echec');
+      }
+    }
+    if (commande !== null) {
+      // Faits gardés : repris seulement s'ils sont ceux de la commande lue maintenant (jamais ceux d'une commande présumée pour une autre).
+      const garde = (d.commandeParEmail ?? commande) === commande ? d.shopify : null;
       const frais = garde !== null && maintenant - garde.luLe < FRAICHEUR_SHOPIFY_MS && (d.dernierFaitLe === null || d.dernierFaitLe <= garde.luLe);
       if (frais) {
         shopify = { codes: garde.codes };
@@ -405,20 +458,23 @@ export async function executerEnquetes(depot: DepotEnquete, outils: OutilsEnquet
       } else if (!outils.suiviShopify) shopify = garde !== null ? { codes: garde.codes } : 'indisponible';
       else {
         const suivi = outils.suiviShopify;
-        const commande = d.commande;
+        const numero = commande;
         try {
-          const lu = await borne((signal) => suivi(commande, signal), Math.min(delaiShopify, fin - horloge()));
+          const lu = await borne((signal) => suivi(numero, signal), Math.min(delaiShopify, fin - horloge()));
           shopify = lu ?? 'introuvable';
-          lus = codesShopify(shopify);
+          lus = codesShopify(shopify, maintenant);
         } catch {
           compter('enquete_shopify_echec');
           shopify = garde !== null ? { codes: garde.codes } : 'indisponible';
         }
       }
     }
-    const faits = construireFaits({ ...await depot.donnees(d), decision: { motif: d.motif, intention: d.intention }, shopify });
+    const faits = construireFaits({ ...await depot.donnees({ ...d, commande }), decision: { motif: d.motif, intention: d.intention }, shopify, maintenant, ...(parEmail === undefined ? {} : { parEmail }) });
     const empreinte = empreinteFaits(faits, d.decisionId);
-    await depot.examiner({ dossierId: d.dossierId, le: o.maintenant, ...(lus ? { shopifyCodes: lus } : {}) });
+    await depot.examiner({
+      dossierId: d.dossierId, le: o.maintenant, ...(lus ? { shopifyCodes: lus } : {}),
+      ...(parEmail === undefined ? {} : { commandeParEmail: parEmail === 'seule' ? commande : null }),
+    });
     if ((await depot.derniereEmpreinte(d.dossierId)) === empreinte) {
       compter('enquete_inchangee');
       o.aJour?.(d.dossierId);

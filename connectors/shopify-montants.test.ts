@@ -47,7 +47,7 @@ describe('fragment ChampsCommande : lectures ajoutées (lot D)', () => {
   it('le fragment demande chaque champ ajouté ; aucun MoneyBag nouveau (coût du fragment inchangé hors listes bornées)', () => {
     const source = readFileSync(new URL('./shopify.ts', import.meta.url), 'utf8');
     const fragment = /fragment ChampsCommande on Order \{([\s\S]*?)\n\}`/.exec(source)![1]!;
-    for (const champ of ['displayFinancialStatus', 'countryCodeV2', 'refunds(first: 5) { createdAt }', 'shippingLines(first: 5) { nodes { title } pageInfo { hasNextPage } }', 'nodes { name title quantity currentQuantity }']) {
+    for (const champ of ['displayFinancialStatus', 'countryCodeV2', 'refunds(first: 5) { createdAt }', 'shippingLines(first: 5) { nodes { title } pageInfo { hasNextPage } }', 'nodes { name title quantity currentQuantity sku }']) {
       assert.ok(fragment.includes(champ), champ);
     }
     assert.equal((fragment.match(/shopMoney/g) ?? []).length, 1, 'seul totalRefundedSet, déjà lu');

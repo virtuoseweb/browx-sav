@@ -70,7 +70,8 @@ export const parametres = pgTable('parametres', {
 
 // Lot E1 : auteur du dernier message (hors brouillon) du fil à sa dernière lecture complète, en code fermé, jamais un texte ni une adresse.
 // `service` : un envoi connu (envois, envois_manuels) ; `equipe` : envoyé depuis la boîte (SENT, adresse Brow.X) sans être un envoi connu (une réponse
-// tapée dans Gmail) ; `cliente` : tout autre expéditeur ; `inconnu` : illisible. Sert au seul classement de l'équipe, jamais à une décision du service.
+// tapée dans Gmail) ; `cliente` : tout autre expéditeur ; `inconnu` : illisible. Sert au classement de l'équipe ; une seule lecture par le service, fermante
+// (RELANCE-NOUVEAU-FIL-1219, store/db.ts equipeDerniereAilleurs : elle ne peut que remettre une demande à l'équipe), jamais une décision d'envoi.
 export const AUTEURS_MESSAGE = ['cliente', 'equipe', 'service', 'inconnu'] as const;
 export type AuteurMessage = (typeof AUTEURS_MESSAGE)[number];
 
@@ -864,7 +865,10 @@ export const enquetesExamens = pgTable('enquetes_examens', {
   examineLe: instant('examine_le').notNull(),
   shopifyCodes: text('shopify_codes').array(),
   shopifyLuLe: instant('shopify_lu_le'),
+  // ENQUETE-COMMANDE-EMAIL-1219 (migration 0096) : n° de la seule commande récente de l'expéditrice quand le dossier n'en a pas ; jamais le n° du dossier.
+  commandeParEmail: text('commande_par_email'),
 }, (t) => [
+  check('enquetes_examens_commande_par_email', sql`${t.commandeParEmail} is null or ${t.commandeParEmail} ~ '^#[A-Z0-9-]{1,20}$'`),
   check('enquetes_examens_shopify', sql`${t.shopifyCodes} is null or (cardinality(${t.shopifyCodes}) between 1 and 20 and array_to_string(${t.shopifyCodes}, ',') ~ '^shopify_[a-z_:0-9,]+$')`),
 ]);
 

@@ -7,6 +7,8 @@ export const POURQUOI = {
   total: (n: number, j: number): string => `${n} demande${n > 1 ? 's' : ''} laissée${n > 1 ? 's' : ''} sur ${j} jours`,
   compte: (decisions: number, dossiers: number): string => `${decisions} fois${dossiers !== decisions ? ` (${dossiers} dossiers)` : ''} :`,
   reprises: (n: number, total: number): string => `${n === total ? 'Toutes' : `Dont ${n}`} dans des conversations reprises par l’équipe : le service s’en est retiré par règle, et cette raison est celle de la conversation rejouée sans la réponse de l’équipe.`,
+  // RATTRAPEES-1219 : demandes décidées en direct, que la simulation du même message aurait fait partir avec le dernier recours du service.
+  rattrapees: (n: number, total: number): string => `${n === total ? 'Toutes' : `Dont ${n}`} où le service aurait quand même répondu en simulation, par son dernier recours : une réponse pas encore prouvée, qui ne part pas seule aujourd’hui.`,
   derriere: 'Et même sans la pièce jointe, le texte seul l’aurait arrêté :',
   // POURQUOI-VRAIE-1218 : la pièce non demandée n'est pas la cause quand le texte seul aurait aussi laissé la demande ; la raison du texte est la cause.
   avecPiece: (n: number, total: number): string => `${n === total ? 'Toutes' : `Dont ${n}`} avec une pièce jointe non demandée : la pièce est lue, ce n’est pas elle qui arrête le service, c’est le texte.`,

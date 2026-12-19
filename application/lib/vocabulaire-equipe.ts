@@ -571,6 +571,8 @@ export const MOTIFS_EQUIPE: Record<string, string> = {
   echeance_sans_reponse: 'La cliente n’a pas répondu à temps, à vous de décider',
   reclamation_commande_non_ancree: 'Réclamation : commande pas sûre, à vérifier',
   reclamation_ouverte_autre_demande: 'Réclamation ouverte, autre demande : à lire',
+  // RELANCE-NOUVEAU-FIL-1219 (R11 a) : relance dans une conversation neuve, l'équipe a écrit en dernier dans une autre conversation de la cliente.
+  relance_dossier_suivi: 'Elle vous relance : vous lui avez déjà écrit dans une autre conversation',
 };
 
 // Motifs sans équivalent d'équipe dans le §4 : réservés à l'administration, l'équipe voit `PHRASES.motifALire`. Liste explicite (le test de
@@ -1104,6 +1106,13 @@ export const DEMANDE = {
   reponsePrete: 'Réponse préparée : relisez-la avant d’envoyer.',
   aVerifier: 'À vérifier :',
   aVerifierGlobal: { questions: 'plusieurs questions', mots: 'réponse longue' } as Record<string, string>,
+  // GESTES-CONSEILLES-AFFICHES-1219 : ce que l'équipe fait d'habitude dans cette situation (codes gardés avec la réponse préparée). Le service ne fait rien de
+  // lui-même : la ligne rappelle seulement le geste à faire, avec les boutons du dossier, avant d'envoyer.
+  gestesConseilles: 'D’habitude, avant d’envoyer :',
+  gesteConseille: {
+    ticket_transporteur: 'une réclamation chez Futurlog', remboursement: 'le remboursement', annulation: 'l’annulation de la commande',
+    modification_adresse: 'le changement d’adresse', renvoi: 'le renvoi du produit', geste_commercial: 'un geste commercial', facture: 'la facture',
+  } as Record<string, string>,
   signature: 'Votre signature est déjà écrite en bas du message.',
   departImmediat: 'Votre réponse part dans quelques minutes. Juste avant, je relis la conversation : si la cliente a écrit entre-temps, rien ne part.',
   departTournee: 'Votre réponse partira avec la tournée de 11 h ou de 19 h 30. Juste avant, je relis la conversation : si la cliente a écrit entre-temps, rien ne part.',
@@ -1754,6 +1763,14 @@ export const ENQUETE_FAITS_EQUIPE: Record<string, Record<string, string | null>>
   },
   shopify_commande: { connue: null, indisponible: null, introuvable: 'Commande introuvable dans Shopify', sans_numero: 'Aucun n° de commande dans sa demande' },
   shopify_annulee: { oui: 'Commande annulée dans Shopify' },
+  shopify_commande_depuis: { '0_3': 'Commande passée il y a 3 jours ou moins', '4_7': 'Commande passée il y a 4 à 7 jours', '8_14': 'Commande passée il y a 8 à 14 jours', '15_plus': 'Commande passée il y a plus de 14 jours' },
+  shopify_remboursement: { total: 'Commande déjà remboursée dans Shopify', partiel: 'Commande déjà remboursée en partie dans Shopify' },
+  futurlog_expedie_depuis: { '0_3': 'Colis parti il y a 3 jours ou moins', '4_7': 'Colis parti il y a 4 à 7 jours', '8_14': 'Colis parti il y a 8 à 14 jours, pas encore livré', '15_plus': 'Colis parti il y a plus de 14 jours, pas encore livré' },
+  // ENQUETE-COMMANDE-EMAIL-1219 : dossier sans n° de commande, commande cherchée par l'adresse de l'expéditrice.
+  shopify_rattachement: {
+    email_seule: 'Commande retrouvée avec son adresse e-mail (elle ne l’a pas écrite)', email_plusieurs: 'Plusieurs commandes récentes à son adresse e-mail',
+    email_aucune: 'Aucune commande récente à son adresse e-mail',
+  },
   shopify_suivi: { present: 'N° de suivi présent dans Shopify', absent: 'Pas de n° de suivi dans Shopify' },
   shopify_transporteur: {
     colissimo: 'Transporteur : Colissimo', colis_prive: 'Transporteur : Colis Privé', chronopost: 'Transporteur : Chronopost',

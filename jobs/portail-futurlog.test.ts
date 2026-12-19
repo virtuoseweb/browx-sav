@@ -118,6 +118,40 @@ describe('relevé du portail MyFuturLog par le job, sur base jetable', { skip: U
     assert.equal((await lignes()).length, 0, 'aucune ligne écrite avant la panne de liste');
   });
 
+  // ALERTES-1219 (production, 17 et 18 décembre 2026) : un message à `User` nul dans UN ticket arrêtait le relevé de tous les tickets rangés après lui.
+  it('message sans auteur lisible : écarté et compté, le ticket et les suivants sont relevés, aucune alerte ; détail illisible d\'un ticket : les autres sont relevés, une alerte', async () => {
+    await ouvrirPortail();
+    const messages = (liste: Record<string, unknown>[]) => ({ SupportRequestMessages: { SupportRequestMessages: liste, TotalRequestMessages: liste.length, OlderMessagesCursor: null } });
+    const liste = [elementPortail(1), elementPortail(2), elementPortail(3)];
+    const details = {
+      1: elementPortail(1, messages([messagePortail(10, '2026-11-21T08:00:00Z', false, { AuthorId: 12 }), messagePortail(11, '2026-11-21T09:00:00Z', false, { AuthorId: 99, User: null })])),
+      2: elementPortail(2, messages([messagePortail(20, '2026-11-21T09:00:00Z', true)])),
+      3: elementPortail(3, messages([messagePortail(30, '2026-11-21T09:00:00Z', true)])),
+    };
+    const p = fauxPortail({ liste, details });
+    const c = await releverPortail(base.db, configDe(p.fetch), T, muet);
+    assert.deepEqual([c.portail_futurlog_details, c.portail_futurlog_auteur_inconnu, c.portail_futurlog_dernier_auteur_inconnu, c.portail_futurlog_alerte, c.portail_futurlog_detail_illisible], [3, 1, 1, undefined, undefined]);
+    assert.deepEqual((await lignes()).map((l) => [l.ticket_futurlog, l.dernier_auteur]), [['1', 'marchand'], ['2', 'futurlog'], ['3', 'futurlog']]);
+    assert.deepEqual((await base.sql`select message_id from messages_portail order by message_id`).map((m) => m.message_id), ['10', '20', '30']);
+    assert.equal((await base.sql`select 1 from alertes`).length, 0);
+
+    await base.sql`truncate tickets_portail, messages_portail, alertes restart identity cascade`;
+    const journal: string[] = [];
+    const casse = fauxPortail({ liste, details: { ...details, 2: elementPortail(2, messages([messagePortail(20, '2026-11-21T09:00:00Z', true, { User: { IsSuperAdmin: 'oui' } })])) } });
+    const c2 = await releverPortail(base.db, configDe(casse.fetch), T, (l) => journal.push(l));
+    assert.deepEqual([c2.portail_futurlog_details, c2.portail_futurlog_detail_illisible, c2.portail_futurlog_echec_detail_illisible, c2.portail_futurlog_alerte], [2, 1, 1, 1]);
+    assert.deepEqual((await lignes()).map((l) => [l.ticket_futurlog, l.dernier_auteur, l.detail_maj_le === null]), [['1', 'marchand', false], ['2', null, true], ['3', 'futurlog', false]], 'le ticket illisible est écrit par la liste, son détail reste à relire');
+    assert.deepEqual((await base.sql`select detail from alertes`).map((a) => a.detail), ['portail_futurlog detail_illisible']);
+    assert.ok(journal.some((l) => l.includes('détail illisible (ticket 2)') && l.includes('detail.message.User.IsSuperAdmin')), journal.join(' | '));
+    for (const s of SENTINELLES) assert.ok(!journal.join(' ').includes(s), s);
+    // Panne qui touche tous les tickets (HTTP 500 répété sur un détail) : le relevé s'arrête, comme avant.
+    await base.sql`truncate tickets_portail, messages_portail, alertes restart identity cascade`;
+    const panne = fauxPortail({ liste, details, reponse: (chemin) => (chemin === '/api/SupportRequest/GetById' ? new Response('', { status: 500 }) : null) });
+    const c3 = await releverPortail(base.db, configDe(panne.fetch), T, muet);
+    assert.deepEqual([c3.portail_futurlog_echec_HTTP_500, c3.portail_futurlog_details, (await lignes()).length], [1, undefined, 0]);
+    assert.equal(panne.appels.filter((a) => a.chemin.startsWith('/api/SupportRequest/GetById')).length, 3, 'trois essais du même détail, puis arrêt');
+  });
+
   it('idempotence : deux relevés identiques, mêmes lignes, détails lus une seule fois ; un UpdatedAt changé fait relire ce seul ticket', async () => {
     await ouvrirPortail();
     const liste = [elementPortail(106613), elementPortail(106614, { Status: 'pending', LinkedReferences: [] })];

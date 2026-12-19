@@ -483,6 +483,17 @@ const RESOLUTION = compiler([
   'voisin*',
   'gardien*',
 ]);
+// ANNONCE-PIECE-1219 (Brow.X, 2026-12-19 ; mesure sur 289 messages reçus avec une pièce jointe : 90 lus « résolution », dont 65 par `trouve*`, presque
+// tous « vous trouverez ci-joint » ou « veuillez trouver ») : la formule qui annonce une pièce jointe n'est pas une cliente qui a retrouvé son colis.
+// Ce contexte, et lui seul, est retiré du texte replié avant la lecture de RESOLUTION : « trouverez » (deuxième personne du futur, jamais « j'ai trouvé »),
+// « veuillez / merci de / prie de / voudrez bien trouver », et « trouve, trouver, trouvez » à trois mots au plus de « ci joint », « ci dessous »,
+// « ci apres », « en piece jointe », « en pj » ou « en annexe ». « J'ai trouvé mon colis », « je l'ai retrouvé chez le voisin » restent lus.
+// Formes repliées (core/route/texte.ts plier : ponctuation en espaces, lettres doublées réduites : « veuilez », « desous », « anexe »).
+const CI_JOINT = '(?:ci ?joint\\w*|ci ?desous|ci ?apres|en pieces? jointes?|en pj|en anexe)';
+const ANNONCE_PIECE = new RegExp(
+  '\\btrouverez\\b|\\b(?:veuilez|voudrez bien|merci de|prie de)(?: bien)? trouver\\b'
+  + `|\\btrouve[rz]?\\b(?=(?: \\w+){0,3} ${CI_JOINT}\\b)|(?<=\\b${CI_JOINT} (?:\\w+ ){0,3})trouve[rz]?\\b`, 'g');
+export const sansAnnonceDePiece = (replie: string): string => replie.replace(ANNONCE_PIECE, ' ');
 const AUTRE_INTENTION = compiler(['retourn*', 'renvoy*', 'rembours*', 'annul*', 'echang*']);
 const BLOQUANTS_REPRISE = compiler(['mais', 'par contre', 'sinon', 'aussi', 'ps', 'p s']);
 // R12 c : « PS », « P.S. », « par contre », « mais », « sinon » et « ? », où qu'ils soient, empêchent la formule de clôture.
@@ -1333,7 +1344,7 @@ export function lire(texteBrut: string, options: { sansPointRelais?: boolean } =
     ia: aUnMotif(replie, IA) || ou('ia'),
     menace: aUnMotif(sansAvocatIngredient(replie), MENACE) || ou('menace'),
     indiceTemporel: aUnMotif(replie, TEMPOREL_URGENCE) || ou('indiceTemporel'),
-    resolution: aUnMotif(replie, RESOLUTION) || ou('resolution'),
+    resolution: aUnMotif(sansAnnonceDePiece(replie), RESOLUTION) || ou('resolution'),
     autreIntentionProuvee: aUnMotif(replie, AUTRE_INTENTION) || ou('autreIntentionProuvee'),
     bloquantReprise: aUnMotif(replie, BLOQUANTS_REPRISE) || ou('bloquantReprise') || /\?/.test(texteBrut),
     marqueurCloture: aUnMotif(replie, BLOQUANTS_CLOTURE) || ou('bloquantReprise') || /\?/.test(texteBrut),

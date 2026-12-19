@@ -11,7 +11,8 @@ import { conclureRemboursement } from './remboursement.ts';
 import type { MontantsLus, RegleRemboursement } from './remboursement.ts';
 import { lexiqueAdresse, manqueRenvoyable, renvoiContredit } from './route.ts';
 import { extraireTva } from './tva.ts';
-import type { Entree, Sortie } from './route/types.ts';
+import { motsPlies } from './connaissance-controle.ts';
+import type { CommandeLue, Entree, Sortie } from './route/types.ts';
 
 // MOTEUR-ROUTES-OMBRE : sortie d'un rang sans le choix du moteur. Une étape moteur_* dont la route n'est plus l'exception (choix, valeur à renseigner)
 // redevient l'exception d'origine de la reprise (motif, règle §3.1, aucun code) : celle que le routeur rendait seul.
@@ -55,13 +56,20 @@ export function gesteDeDecision(
     return { commande: nR, type: 'retour', voie: 'ticket_f9' };
   }
   const demande = r.route !== 'exception' ? null : r.motif === 'intention_annulation_sans_flux' ? 'annulation' : r.motif === 'intention_modification_sans_flux' ? 'modification' : null;
-  const numero = s.diagnostic.numeroRetenu;
+  return demande === null ? null : conclusionSurCommande(entree, s, demande, r.motif, intentionA, intentionB);
+}
+
+function conclusionSurCommande(
+  entree: Entree, s: Sortie, demande: 'annulation' | 'modification', motifRouteur: string, intentionA: string | null, intentionB: string | null,
+  numeroLu: string | null = s.diagnostic.numeroRetenu,
+): { commande: string; type: TypeGeste; voie: VoieGeste } | null {
+  const numero = numeroLu;
   const c = numero === null ? undefined : entree.commandes[numero];
-  if (demande === null || numero === null || c === undefined) return null;
+  if (numero === null || c === undefined) return null;
   const texte = entree.messages.map((m) => m.texte).join('\n');
   const voie1 = c.emailIdentique && entree.expediteur.authentifie && !entree.expediteur.replyToDifferent && !s.diagnostic.numeroFaible;
   const conclusion = conclureGeste({
-    demande, motifRouteur: r.motif, voieIdentite: voie1 ? 1 : null, intentionA, intentionB, texte, numero,
+    demande, motifRouteur, voieIdentite: voie1 ? 1 : null, intentionA, intentionB, texte, numero,
     noms: [entree.expediteur.nomAffichage, c.prenom], commandesAncrees: new Set(s.diagnostic.numerosStricts).size, lexiqueAdresse: lexiqueAdresse(texte),
     futurlog: { etat: c.etatRelu ? c.etat : null, colis: c.colise || c.etatsColis.length > 0 },
     shopify: { annulee: c.annulee, expedition: c.fulfillment, financier: c.statutFinancier ?? null, rembourse: c.remboursement || c.articleRembourse, retour: c.retourExistant },
@@ -113,4 +121,109 @@ export function ficheDeDecision(entree: Entree | null | undefined, s: Sortie): {
     commande: c === undefined ? null : { annulee: c.annulee, remboursement: c.remboursement, articleRembourse: c.articleRembourse, etat: c.etat, colise: c.colise, fulfillment: c.fulfillment },
   });
   return conclusion === null ? null : { ...conclusion, montants: { dejaRembourse: 0 } };
+}
+
+// ---------- RENVOI-PROPOSE-1219 : préparations SIMULÉES à côté de l'exception (ombre seule, jamais une fiche réelle) ----------
+// Mesure du 2026-12-18 : l'équipe renvoie (13 conversations sur 7 jours) ou change l'adresse (4) là où le service n'a jamais préparé de fiche, même
+// simulée : le renvoi n'y naît que du constat de Futurlog, l'adresse que de la sortie `intention_modification_sans_flux`, alors que le routeur sort
+// avant (pièce jointe, vetos). Ces deux conclusions jouent la même demande SANS ces sorties, pour mesurer en ombre, fiche par fiche contre l'équipe,
+// ce qu'une fiche « à confirmer » aurait proposé. Elles ne sont lues que par jobs/ombre-humain.ts (fiche `position: 'ombre'`) : jamais par
+// jobs/actions.ts, jamais un effet dehors. Toute ouverture réelle se décide avec Simon, après la mesure.
+
+// N° de la commande : celui du routeur ; quand le routeur est sorti avant de le retenir (pièce jointe, vetos), la seule commande lue dont les chiffres
+// sont écrits dans le message, ou, sans n° écrit, la seule commande lue à l'adresse de l'expéditrice (jamais une commande devinée parmi plusieurs).
+export function commandeRetenue(entree: Entree, s: Sortie): string | null {
+  if (s.diagnostic.numeroRetenu !== null) return s.diagnostic.numeroFaible ? null : s.diagnostic.numeroRetenu;
+  const texte = entree.messages.map((m) => m.texte).join('\n') + '\n' + entree.objet;
+  const ecrites = Object.keys(entree.commandes).filter((n) => {
+    const ch = n.replace(/\D/g, '');
+    return ch.length >= 4 && new RegExp(`(?<!\\d)${ch}(?!\\d)`).test(texte);
+  });
+  if (ecrites.length === 1) return ecrites[0]!;
+  // Aucun n° écrit : la seule commande lue, si elle porte l'adresse e-mail de l'expéditrice (l'équipe la retrouve de même par l'e-mail).
+  const lues = Object.keys(entree.commandes);
+  return ecrites.length === 0 && lues.length === 1 && entree.commandes[lues[0]!]!.emailIdentique ? lues[0]! : null;
+}
+
+// Commande de la préparation simulée : celle de commandeRetenue ; sans commande lue, la seule commande de l'expéditrice créée avant son message
+// (entree.commandeSeuleDuClient, rejeu seulement).
+export function commandeDeLaProposition(entree: Entree, s: Sortie): { numero: string; c: CommandeLue } | null {
+  const numero = commandeRetenue(entree, s);
+  if (numero !== null) {
+    const c = entree.commandes[numero];
+    return c === undefined ? null : { numero, c };
+  }
+  const seule = Object.keys(entree.commandes).length === 0 ? entree.commandeSeuleDuClient : undefined;
+  return seule === undefined || !seule.emailIdentique ? null : { numero: seule.numero, c: seule };
+}
+
+export type MotifRenvoiPropose = 'manque_prouve' | 'produit_nomme' | 'ligne_unique' | 'defaut_nomme' | 'defaut_ligne_unique';
+// Erreur de préparation et produit défectueux : l'équipe renvoie dans les deux cas (mesure du 2026-12-18) ; le défaut est compté à part (motif `defaut_*`).
+export const INTENTIONS_RENVOI: readonly string[] = ['erreur_preparation', 'produit_defectueux'];
+export const LIMITE_IMAGE_EN_LIGNE_KO = 30; // comme R12 d : une image en ligne de plus de 30 Ko est une pièce
+
+// Renvoi proposé sur une erreur de préparation : commande retenue en voie 1, expédiée, ni annulée, ni remboursée, ni retournée ; la cliente ne demande
+// pas l'argent et ne refuse pas le renvoi (renvoiContredit). Lignes : le manque prouvé par les colis de Futurlog s'il existe ; sinon, avec une photo
+// (pièce jointe ou image en ligne), le ou les produits de la commande nommés dans le message (tous les mots du titre), ou la seule ligne de la commande.
+// Une unité par ligne nommée : la personne corrige la quantité avant le clic. Sans SKU lisible : aucune fiche.
+export type RenvoiPropose = { commande: string; lignes: { sku: string; quantite: number }[]; motif: MotifRenvoiPropose };
+export function renvoiProposeDeDecision(
+  entree: Entree | null | undefined, s: Sortie, intentionA: string | null, intentionB: string | null,
+): RenvoiPropose | null {
+  const r = conclureRenvoiPropose(entree, s, intentionA, intentionB);
+  return 'aucun' in r ? null : r;
+}
+
+// Même conclusion, avec la raison de l'absence de fiche (code court, compté par l'ombre pour une erreur de préparation ou un défaut).
+export function conclureRenvoiPropose(
+  entree: Entree | null | undefined, s: Sortie, intentionA: string | null, intentionB: string | null,
+): RenvoiPropose | { aucun: string } {
+  if (entree === null || entree === undefined) return { aucun: 'sans_entree' };
+  const erreurA = INTENTIONS_RENVOI.includes(intentionA ?? '');
+  const erreurB = INTENTIONS_RENVOI.includes(intentionB ?? '');
+  if (!erreurA && !erreurB) return { aucun: 'intention' };
+  const retenue = commandeDeLaProposition(entree, s);
+  if (retenue === null) return { aucun: Object.keys(entree.commandes).length === 0 ? 'aucune_commande_lue' : 'commande_non_retenue' };
+  const { numero, c } = retenue;
+  if (!(c.emailIdentique && entree.expediteur.authentifie && !entree.expediteur.replyToDifferent)) return { aucun: 'identite_voie' };
+  if (c.annulee || c.remboursement || c.articleRembourse || c.retourExistant) return { aucun: 'deja_traitee' };
+  if (c.fulfillment === 'UNFULFILLED') return { aucun: 'non_expediee' };
+  const texte = entree.messages.map((m) => m.texte).join('\n');
+  if (renvoiContredit(texte)) return { aucun: 'argent_ou_refus' };
+  if (c.manque != null && c.manque.length > 0) return { commande: numero, lignes: c.manque.map((l) => ({ sku: l.sku, quantite: l.quantite })), motif: 'manque_prouve' };
+  if (!(erreurA && erreurB) || intentionA !== intentionB) return { aucun: 'lectures_divergentes' };
+  const photo = entree.piecesJointes > 0 || entree.pieceDansLeFil === true || entree.imagesEnLigneKo.some((k) => k > LIMITE_IMAGE_EN_LIGNE_KO);
+  if (!photo) return { aucun: 'sans_photo' };
+  const lignes = c.lignesSku;
+  if (lignes === undefined) return { aucun: 'lignes_non_lues' };
+  if (lignes === null || lignes.length === 0) return { aucun: 'lignes_illisibles' };
+  const mots = new Set(motsPlies(texte, 2000));
+  const nommees = lignes.filter((l) => {
+    const sig = motsPlies(l.titre, 50);
+    return sig.length > 0 && sig.every((m) => mots.has(m));
+  });
+  const retenues = nommees.length > 0 && nommees.length <= 3 ? nommees : lignes.length === 1 ? lignes : null;
+  if (retenues === null) return { aucun: nommees.length > 3 ? 'trop_de_produits_nommes' : 'produit_non_nomme' };
+  if (retenues.some((l) => l.sku === null || l.sku.trim() === '')) return { aucun: 'sku_vide' };
+  const skus = [...new Set(retenues.map((l) => l.sku!.trim()))];
+  const defaut = intentionA === 'produit_defectueux';
+  return { commande: numero, lignes: skus.map((sku) => ({ sku, quantite: 1 })), motif: nommees.length > 0 ? (defaut ? 'defaut_nomme' : 'produit_nomme') : (defaut ? 'defaut_ligne_unique' : 'ligne_unique') };
+}
+
+// Changement d'adresse proposé : la même conclusion que gesteDeDecision (core/gestes.ts conclureGeste, demande `modification` : voie 1, A et B
+// d'accord, une seule commande, lexique d'adresse, ni argent, ni annulée, ni traitée, non expédiée, avant le colisage), jouée sur TOUTE exception du
+// routeur au lieu de la seule sortie `intention_modification_sans_flux` (déjà couverte par gesteDeDecision).
+export function adresseProposeeDeDecision(
+  entree: Entree | null | undefined, s: Sortie, intentionA: string | null, intentionB: string | null,
+): { commande: string; type: TypeGeste; voie: VoieGeste } | null {
+  if (entree === null || entree === undefined) return null;
+  const r = sortieDuRouteurSeul(s);
+  if (r.route !== 'exception' || r.motif === 'intention_modification_sans_flux') return null;
+  const retenue = commandeDeLaProposition(entree, s);
+  if (retenue === null) return null;
+  const numero = retenue.numero;
+  const e = entree.commandes[numero] === undefined ? { ...entree, commandes: { ...entree.commandes, [numero]: retenue.c } } : entree;
+  const g = conclusionSurCommande(e, { ...s, diagnostic: { ...s.diagnostic, numerosStricts: s.diagnostic.numerosStricts.length > 0 ? s.diagnostic.numerosStricts : [numero] } },
+    'modification', 'intention_modification_sans_flux', intentionA, intentionB, numero);
+  return g !== null && g.type === 'adresse' ? g : null;
 }

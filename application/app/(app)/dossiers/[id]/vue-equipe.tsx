@@ -432,12 +432,15 @@ async function ChampAvecReponsePrete({ x }: { x: DonneesDemande }) {
     defaut = `${remplir(prete.gabarit, valeursLues(x, lecture, shopify)).texte}${TEXTE_PREREMPLI}`;
   }
   const aVerifier = prete === null ? [] : [...new Set(prete.aVerifier.map((a) => a.extrait === null ? (DEMANDE.aVerifierGlobal[a.regle] ?? null) : `« ${a.extrait} »`).filter((t): t is string => t !== null))];
+  // GESTES-CONSEILLES-AFFICHES-1219 : les gestes conseillés gardés avec le brouillon, en mots ; un code sans libellé n'est pas montré.
+  const gestes = prete === null ? [] : prete.gestes.map((g) => DEMANDE.gesteConseille[g]).filter((t): t is string => t !== undefined);
   return (
     <>
       {prete !== null && (
         <div className="dm-reponse-prete" data-reponse-prete={d.id} role="status">
           <input type="hidden" name="reponse_prete" value={d.id} />
           <p className="caption marge-nulle fort">{DEMANDE.reponsePrete}</p>
+          {gestes.length > 0 && <p className="caption marge-nulle" data-gestes-conseilles=""><span className="fort">{DEMANDE.gestesConseilles}</span> {gestes.join(' · ')}</p>}
           {aVerifier.length > 0 && <p className="caption marge-nulle dm-a-verifier" data-a-verifier=""><span className="fort">{DEMANDE.aVerifier}</span> <mark>{aVerifier.join(' · ')}</mark></p>}
         </div>
       )}
