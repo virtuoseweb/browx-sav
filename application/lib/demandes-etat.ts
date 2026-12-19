@@ -8,6 +8,7 @@
 //   autre   « Autre demande » : aucune suite à donner (notification, message sans demande). Jamais comptée « en cours » ni « non réglée ».
 // « Non réglée » = aVous + enCours. Le `satisfies` rend l'exhaustivité obligatoire : un sixième groupe ne compile pas sans son statut.
 import type { GroupeDemandes } from './vocabulaire-equipe.ts';
+import type { Famille } from './libelles.ts';
 
 export type Statut = 'aVous' | 'enCours' | 'reglee' | 'autre';
 
@@ -49,3 +50,23 @@ export const demandesVisibles = <T extends { id: number }>(demandes: readonly T[
   demandes.filter((d) => groupes?.get(d.id)?.exclue !== true);
 export const comptesDesDemandes = (demandes: readonly { id: number }[], groupes: ReadonlyMap<number, GroupeLu>): ComptesEtat =>
   comptesDepuisGroupes(demandesVisibles(demandes, groupes).flatMap((d) => groupes.get(d.id)?.groupe ?? []));
+
+// --- Couleur d'un état (réunion du 17/12 : « les étiquettes d'état se lisent mal ») : UNE table pour tout l'outil (liste, par cliente, fiche, page
+// d'une demande, onglets, légende). La couleur dit QUI doit agir, toujours la même :
+//   à vous (action)           etat-brouillon (bleu, la couleur des liens et des actions) : « À vous de répondre », « Vous vous en occupez » ;
+//   on attend quelqu'un        etat-ombre (gris neutre) : la cliente, Futurlog ;
+//   fait par le service        etat-succes (vert) : « Traitée par le service » ;
+//   rien à faire               etat-clos (discret) : « Réglée », « Autre demande » ;
+//   urgent                     etat-echec (rouge, l'alerte), en plus de l'état, jamais à sa place.
+// Les familles sont des noms sémantiques de app/globals.css : la palette (jetons) peut changer sans toucher cette table.
+export const FAMILLE_GROUPE = {
+  aVous: 'etat-brouillon', attente: 'etat-ombre', traitees: 'etat-succes', reglees: 'etat-clos', autre: 'etat-clos',
+} as const satisfies Record<GroupeDemandes, Famille>;
+export const FAMILLE_A_VOUS: Famille = FAMILLE_GROUPE.aVous;
+export const FAMILLE_ATTENTE: Famille = FAMILLE_GROUPE.attente;
+export const FAMILLE_URGENTE: Famille = 'etat-echec';
+
+// Famille du marqueur d'une demande, d'après les mots qu'il montre (lib/demandes.ts etatEnMots) : une demande prise par « Je m'en occupe » dit
+// « Vous vous en occupez », elle prend donc la couleur « à vous », sauf réglée.
+export const familleEtat = (groupe: GroupeDemandes, prise: boolean): Famille =>
+  prise && groupe !== 'reglees' ? FAMILLE_A_VOUS : FAMILLE_GROUPE[groupe];

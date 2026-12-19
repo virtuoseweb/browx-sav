@@ -254,7 +254,7 @@ function ListeDemandes({ lignes, maintenant, role, noms, fils, boite = null }: {
       repondu: fil != null && reponduDansGmail(fil.messages, boite, l.depuis),
     };
   });
-  // Une seule action en encre par écran : la première demande à laquelle il reste à répondre ; les autres en bouton secondaire.
+  // Une seule action en encre par écran : la première demande à laquelle il reste à répondre ; les autres en lien discret, la ligne entière cliquable.
   const encre = vues.findIndex((v) => !v.repondu);
   return (
     <ol className="aj-demandes">
@@ -286,7 +286,9 @@ function ListeDemandes({ lignes, maintenant, role, noms, fils, boite = null }: {
                   </form>
                 )
                 : (
-                  <Link href={`/dossiers/${l.dossier}`} className={`bouton ${i === encre ? 'bouton-principal' : 'bouton-secondaire'}`}>
+                  // Réunion du 17/12 (« boutons redondants ») : la ligne entière ouvre la demande (lien étiré, aj-etire) ; seule la première à
+                  // traiter garde un bouton, les autres disent l'action en lien discret.
+                  <Link href={`/dossiers/${l.dossier}`} className={i === encre ? 'bouton bouton-principal aj-etire' : 'aj-lien-ligne aj-etire'}>
                     {BOUTONS.lireEtRepondre}<span className="masque">{AUJOURDHUI.aCliente(lu)}</span>
                   </Link>
                 )}

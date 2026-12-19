@@ -306,9 +306,10 @@ export interface LigneDemande {
   groupe: GroupeDemandes;
   sujet: string | null;
   prise: boolean; // une conversation prise par « Je m'en occupe »
+  urgente?: boolean; // une décision du routeur l'a marquée urgente (urgenteEnBase) ; absent : non lu
   futurlog?: boolean; // une réclamation ou un ticket du portail encore chez Futurlog (attendFuturlogEnBase) ; absent : non lu
   sousCategorie?: SousCategorieLue | null; // détail de « Autre » (lireDemandes) ; absent : le sujet seul
-  repondueLe?: Date | null; // onglet « En attente de la cliente » seulement : la date de notre dernière réponse (repondueLeEnBase) ; null ou absent : date de la ligne inchangée
+  repondueLe?: Date | null; // onglet « À la cliente de répondre » (groupe attente) seulement : la date de notre dernière réponse (repondueLeEnBase) ; null ou absent : date de la ligne inchangée
 }
 
 // --- État par cliente (spec « états et filtres », lib/demandes-etat.ts) : statuts générés depuis STATUT_DE_GROUPE, en littéraux ---
@@ -345,6 +346,9 @@ const seuilDe = (f: FiltresDemandes): SeuilNonReglees | null => f.nonReglees ?? 
 // la règle de l'onglet Réglées), OU un ticket du portail MyFuturLog encore chez Futurlog (`en_cours`, `attente_futurlog` ; relevé par
 // jobs/portail-futurlog.ts), rattaché à la demande ou à sa commande. Les tickets ouverts à la main par l'équipe n'existent que dans ce relevé.
 export const STATUTS_PORTAIL_CHEZ_FUTURLOG = ['en_cours', 'attente_futurlog'] as const;
+// Réunion du 17/12 (« urgent = alerte ») : une décision du routeur (hors rejeu) a marqué la demande urgente (annulation, plainte, délai…). La liste
+// ne le montre que sur une demande « À vous de répondre » (components/dossiers-nommes.tsx), en plus de l'état, jamais à sa place.
+export const urgenteEnBase = sql.raw(`(exists (select 1 from "decisions" "dxu" where "dxu"."dossier_id" = "dossiers"."id" and "dxu"."urgente" and "dxu"."version_routeur" not like ${texte(MOTIF_VERSION_REJEU)}))`).mapWith(Boolean);
 export const attendFuturlogEnBase = sql<boolean>`(${reclamationOuverteDe(dossiers.id)} or exists (select 1 from "tickets_portail" "tpf" where "tpf"."statut" in (${sql.raw(STATUTS_PORTAIL_CHEZ_FUTURLOG.map((x) => `'${x}'`).join(', '))}) and ("tpf"."dossier_id" = "dossiers"."id" or ("tpf"."commande" is not null and "tpf"."commande" = "dossiers"."commande"))))`;
 export const conditionFuturlog = (f: FiltresDemandes): SQL | undefined => (f.futurlog === true ? attendFuturlogEnBase : undefined);
 const segmentEtat = (groupe: GroupeDemandes, sujet: string | null, seuil: SeuilNonReglees | null, f: FiltresDemandes = {}): SQL | undefined =>
@@ -383,7 +387,7 @@ export const conditionSegment = (groupe: GroupeDemandes, sujet: string | null, m
 
 const colonnesDemande = (maintenant: Date, avecReponse = false) => ({
   id: dossiers.id, client: dossiers.demandeurHache, commande: dossiers.commande, recuLe: dateDemandeEnBase.mapWith(enDate), recuSource: sourceDateEnBase, etat: dossiers.etat,
-  groupe: groupeEnBase(maintenant), sujet: sujetEnBase, prise: priseEnBase, futurlog: attendFuturlogEnBase,
+  groupe: groupeEnBase(maintenant), sujet: sujetEnBase, prise: priseEnBase, futurlog: attendFuturlogEnBase, urgente: urgenteEnBase,
   // Lue seulement pour l'onglet « En attente de la cliente » (jamais pour les autres, ni pour l'historique).
   repondueLe: (avecReponse ? repondueLeEnBase.mapWith(enDateOuNull) : sql<null>`null`) as SQL<Date | null>,
 });

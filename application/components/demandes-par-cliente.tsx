@@ -8,8 +8,8 @@ import { EtiquettePerimetre } from './etiquette-perimetre.tsx';
 import { etiquetteSujet } from '../lib/perimetre.ts';
 import { Suspense } from 'react';
 import Link from 'next/link';
-import { Marqueur, SourceIndisponible } from '../lib/affichage.tsx';
-import { dateAffichee, etatEnMots, ilYa, nomCourt, quand, sujetAffiche, titreDate } from '../lib/demandes.ts';
+import { SourceIndisponible } from '../lib/affichage.tsx';
+import { dateAffichee, ilYa, nomCourt, quand, sujetAffiche, titreDate } from '../lib/demandes.ts';
 import type { Vue } from '../lib/demandes.ts';
 import type { LectureParCliente, LigneDemandeCliente, TraitementLu } from '../lib/demandes-base.ts';
 import { ficheDeCle, regrouperParCliente } from '../lib/demandes-clientes.ts';
@@ -18,7 +18,8 @@ import { nomAffiche } from '../lib/nom-affiche.ts';
 import type { NomsClients } from '../lib/nom-affiche.ts';
 import { sujetAffine } from '../lib/vocabulaire-categories.ts';
 import { DEMANDES } from '../lib/vocabulaire-equipe.ts';
-import { FAMILLE_GROUPE, LigneTraitement, lireNomsDesDemandes } from './dossiers-nommes.tsx';
+import { LigneTraitement, lireNomsDesDemandes } from './dossiers-nommes.tsx';
+import { MarqueurEtat, MarqueurUrgente } from './marqueur-etat.tsx';
 
 const P = DEMANDES.parCliente;
 
@@ -49,7 +50,7 @@ function Demande({ d, maintenant, traitements }: { d: LigneDemandeCliente; maint
         <time className="dc-quand" dateTime={(d.repondueLe ?? d.recuLe).toISOString()} title={titreDate(d.recuSource, d.repondueLe ?? null)} data-date-source={d.repondueLe ? 'reponse' : d.recuSource}>{dateAffichee(d.recuLe, d.recuSource, maintenant, d.repondueLe ?? null)}</time>
         <span className="dc-sujet">{sujetAffine(sujetAffiche(d.sujet), d.sousCategorie)}<EtiquettePerimetre perimetre={etiquetteSujet(d.sujet)} /></span>
         {d.commande !== null ? <span className="dc-commande code">{d.commande}</span> : <span className="dc-commande caption secondaire">{P.sansCommande}</span>}
-        <span className="dc-etat"><Marqueur famille={FAMILLE_GROUPE[d.groupe]}>{etatEnMots(d.groupe, d.prise)}</Marqueur></span>
+        <span className="dc-etat">{d.urgente === true && d.groupe === 'aVous' && <MarqueurUrgente />}<MarqueurEtat groupe={d.groupe} prise={d.prise} /></span>
         {traitements !== undefined && <LigneTraitement t={traitements.get(d.id)} maintenant={maintenant} />}
       </Link>
     </li>

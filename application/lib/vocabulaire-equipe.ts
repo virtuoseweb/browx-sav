@@ -219,7 +219,8 @@ export const ETATS_DEMANDE: Record<EtatDemande, string> = {
 export type GroupeDemandes = 'aVous' | 'attente' | 'traitees' | 'reglees' | 'autre';
 export const GROUPES_DEMANDES: Record<GroupeDemandes, string> = {
   aVous: 'À vous de répondre',
-  attente: 'En attente de la cliente',
+  // Réunion du 17/12 : « En attente de la cliente » se lisait aussi « la cliente attend » ; le libellé dit qui doit agir, comme « À vous de répondre ».
+  attente: 'À la cliente de répondre',
   traitees: 'Traitées par le service',
   reglees: 'Réglées',
   autre: 'Autres demandes',
@@ -227,7 +228,7 @@ export const GROUPES_DEMANDES: Record<GroupeDemandes, string> = {
 // État d'UNE demande, au singulier (« Traitée par le service », « Réglée ») : le libellé pluriel de l'onglet ne dit pas l'état d'une seule demande.
 export const ETAT_UNE_DEMANDE: Record<GroupeDemandes, string> = {
   aVous: 'À vous de répondre',
-  attente: 'En attente de la cliente',
+  attente: GROUPES_DEMANDES.attente,
   traitees: 'Traitée par le service',
   reglees: 'Réglée',
   autre: 'Autre demande',
@@ -264,6 +265,25 @@ export function bilanEtat(c: { aVous: number; enCours: number; reglees: number; 
   if (c.autres > 0) parts.push(accord(c.autres, 'autre demande', 'autres demandes'));
   return parts.join(', ');
 }
+
+// Sens de chaque étiquette d'état (réunion du 17/12 : la cliente lisait mal « À vous de répondre », « En attente de la cliente »…) : une phrase courte
+// qui dit qui doit agir, en infobulle de chaque étiquette et dans la légende repliable de la liste (components/marqueur-etat.tsx). Mêmes mots partout.
+export const SENS_ETATS = {
+  aVous: 'La cliente attend une réponse : c’est à vous.',
+  prise: 'Vous avez pris la main : le service n’écrit plus à cette cliente.',
+  attente: 'Une réponse est partie. Rien à faire tant que la cliente ne réécrit pas.',
+  traitees: 'Le service s’en est chargé seul. Rien à faire.',
+  reglees: 'Terminée. Rien à faire.',
+  autre: 'Pas une question pour le SAV (notification, message sans demande). Rien à faire.',
+  urgente: 'À traiter en premier : annulation, plainte ou délai.',
+  futurlog: 'Une réclamation est ouverte chez Futurlog : on attend sa réponse. Le service relance seul.',
+} as const;
+export const LEGENDE_ETATS = {
+  titre: 'Que veulent dire les étiquettes\u00a0?',
+  urgente: 'Urgente',
+  // Couleurs, dites en mots pour qui ne les distingue pas.
+  couleurs: 'Bleu : à vous. Gris : on attend quelqu’un. Vert : fait par le service. Rouge : urgent.',
+} as const;
 
 // Mode d'un sujet : ce que fait le service.
 export const MODES_EQUIPE: Record<ModePassage, string> = {
@@ -862,7 +882,7 @@ export const DEMANDES = {
   futurlog: {
     libelle: 'Futurlog',
     toutes: 'Toutes',
-    attente: 'En attente de Futurlog',
+    attente: 'À Futurlog de répondre', // réunion du 17/12 : qui doit agir, comme les états des demandes
     vide: 'Aucune demande n’attend Futurlog ici.',
   },
   legendeTri: (tri: string) => `Demandes, ${tri.charAt(0).toLocaleLowerCase('fr-FR')}${tri.slice(1)}`,
@@ -900,7 +920,7 @@ export const DEMANDES = {
   explications: {
     aVous: 'Une réponse est attendue de vous.',
     attente: 'Vous avez répondu (dans Gmail ou depuis l’application) : la cliente n’a pas récrit depuis.',
-    traitees: 'Le service a traité ces demandes, ou les aurait traitées seul : réponse type ou réclamation Futurlog. Tant que l’envoi est coupé, rien ne part : cet onglet ne montre que ce que le service aurait fait, et reste vide s’il n’aurait rien traité seul.',
+    traitees: 'Le service s’en est chargé seul : réponse type ou réclamation Futurlog. Tant que l’envoi est coupé, rien ne part : vous voyez ce qu’il aurait fait.',
     reglees: 'Demandes closes ou marquées réglées.',
     autre: 'Ni une réponse attendue, ni une réponse partie, ni un traitement du service : par exemple une notification ou un message sans demande.',
   },

@@ -352,6 +352,8 @@ td.nombre, th.nombre { text-align: right; }
 .etat-clos { color: var(--body); background: var(--canvas-soft); }
 .etat-succes { color: var(--success-deep); background: var(--success-soft); }
 .etat-succes .pastille { background: var(--success); }
+/* Réunion du 17/12 : « réglé » est discret, sa pastille moins forte que celle de l'attente (gris neutre). */
+.etat-clos .pastille { background: var(--hairline-strong); }
 .etat-beta { color: var(--beta-deep); background: var(--beta-soft); }
 .etat-beta .pastille { background: var(--beta-deep); }
 
