@@ -203,3 +203,10 @@ export async function lireReglagesFuturlog(db: Pick<Db, 'select'>): Promise<Regl
     separateur: separateurDeValeur(brute(CLE_SEPARATEUR)),
   };
 }
+
+// Page d'une demande : n° de commande retrouvé par l'adresse e-mail de l'expéditrice au dernier examen de l'enquête (0096, ENQUETE-COMMANDE-EMAIL-1219),
+// ou null. Une seule commande retrouvée, jamais devinée ; rien d'écrit.
+export async function commandeParEmailDuDossier(db: Db, dossierId: number): Promise<string | null> {
+  const [l] = await db.select({ n: enquetesExamens.commandeParEmail }).from(enquetesExamens).where(eq(enquetesExamens.dossierId, dossierId)).limit(1);
+  return l?.n ?? null;
+}

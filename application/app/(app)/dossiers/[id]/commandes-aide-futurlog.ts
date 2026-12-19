@@ -25,6 +25,15 @@ import { lireFilsGardes } from '../../../../../store/fils-gardes.ts';
 import { stripQuoted } from '../../../../../core/anonymize.ts';
 import { enquetes } from '../../../../../store/schema.ts';
 import { dossier, lecteurSql } from '../../../../../store/vue-client.ts';
+import { commandeParEmailDuDossier } from '../../../../../store/enquetes.ts';
+import { identiteDuDossier } from '../../../../../store/identite.ts';
+
+async function commandesRetrouvees(db: ReturnType<typeof base>['db'], dossierId: number): Promise<string[]> {
+  const identite = await identiteDuDossier(db, dossierId).catch(() => null);
+  if (identite?.retrouvePar === 'adresse' && identite.commandes.length > 0) return identite.commandes.slice(0, 2);
+  const n = await commandeParEmailDuDossier(db, dossierId).catch(() => null);
+  return n === null ? [] : [n];
+}
 
 async function membre(): Promise<void> {
   const session = await auth();
@@ -72,10 +81,12 @@ export async function redigerFuturlog(avant: EtatAideFuturlog, f: FormData): Pro
     ]);
     if (vue === null) return refus(AIDE_FUTURLOG.indisponible);
     const d = vue.dossier;
-    const tickets = await ticketsDuDossier(db, dossierId, d.commandes).catch(() => []);
+    // Sans n° cité : les commandes retrouvées par l'adresse e-mail (passage, puis enquête), comme le formulaire de la page les propose.
+    const commandes = d.commandes.length > 0 ? d.commandes : await commandesRetrouvees(db, dossierId);
+    const tickets = await ticketsDuDossier(db, dossierId, commandes).catch(() => []);
     const vise = ticket === '' ? null : tickets.find((t) => t.ticket === ticket) ?? null;
     if (ticket !== '' && vise === null) return refus(AIDE_FUTURLOG.indisponible);
-    const commande = vise?.commande ?? (/^#\d{5}$/.test(champ(f, 'commande')) && d.commandes.includes(champ(f, 'commande')) ? champ(f, 'commande') : d.commandes[0] ?? '');
+    const commande = vise?.commande ?? (/^#\d{5}$/.test(champ(f, 'commande')) && commandes.includes(champ(f, 'commande')) ? champ(f, 'commande') : commandes[0] ?? '');
     if (!/^#\d{5}$/.test(commande)) return refus(AIDE_FUTURLOG.sansCommande);
     const boite = boiteSav(process.env) ?? '';
     // Conversation gardée par le passage (fils_gardes), brouillons exclus, historique cité retiré ; le SAV est l'équipe, toute autre adresse la cliente.

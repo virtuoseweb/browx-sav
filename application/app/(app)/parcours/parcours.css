@@ -6,3 +6,7 @@
 .fb-bloc ul { padding-left: 1.1em; }
 .fb-action { display: flex; flex-wrap: wrap; gap: var(--e-2); justify-content: space-between; align-items: baseline; }
 .fb-sommaire ul { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: var(--e-2) var(--e-4); }
+.fb-replie { display: grid; gap: var(--e-3); }
+.fb-replie > summary { list-style: none; cursor: pointer; justify-self: start; }
+.fb-replie > summary::-webkit-details-marker { display: none; }
+.fb-replie:not([open]) .fb-ouvert, .fb-replie[open] .fb-ferme { display: none; }

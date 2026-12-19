@@ -7,6 +7,7 @@ import type { Action } from './gabarits.tsx';
 import { PHRASE_ILLISIBLE, PHRASE_PAUSE, entree, partSeul, phraseDeTete, reponsesSeules } from './inventaire.ts';
 import type { LecturesReglages } from './lecture.ts';
 import type { Contexte } from './rangees.tsx';
+import { OuvrirAncre } from './ouvrir-ancre.tsx';
 import { SectionAdministration, SectionLimites, SectionPrepare, SectionSeul, SectionTextes, Sommaire, Tete } from './sections.tsx';
 import type { Retour } from './sections.tsx';
 
@@ -30,6 +31,7 @@ export function VueReglages({ l, role, q, changer, changerPhrases, lancer }: { l
     <div className="rg-page" data-vue={role}>
       <Tete titre={NAVIGATION.reglages} phrase={pause ? PHRASE_PAUSE : phraseDeTete(part)} part={part} pause={pause}
         illisible={false} aConfirmer={l.aConfirmer} aValider={l.aValider} role={role} action={changer} q={q} />
+      <OuvrirAncre />
       <div className="rg-corps">
         <Sommaire role={role} />
         <div className="rg-sections">
