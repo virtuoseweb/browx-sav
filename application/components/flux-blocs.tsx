@@ -21,9 +21,9 @@ export function CarteModele({ m }: { m: BlocModele }) {
       <Bloc titre="Quand"><p className="marge-nulle">{m.quand}</p></Bloc>
       {m.verifie.length > 0 && <Bloc titre="Le service vérifie"><ul className="marge-nulle">{m.verifie.map((v) => <li key={v}>{v}</li>)}</ul></Bloc>}
       <Bloc titre="Il répond">
-        <p className="marge-nulle">{m.nom}</p>
+        <p className="marge-nulle fb-nom">{m.nom}</p>
         {m.lien !== null
-          ? <Link className="bouton bouton-secondaire" href={m.lien} data-lien-modele={m.code}>Voir ou modifier le texte</Link>
+          ? <Link className="bouton bouton-secondaire fb-lien" href={m.lien} data-lien-modele={m.code}>Voir ou modifier le texte</Link>
           : <p className="caption secondaire marge-nulle">Texte réglé par Simon.</p>}
       </Bloc>
       {m.fait.length > 0 && <Bloc titre="Il fait"><ul className="marge-nulle">{m.fait.map((f) => <li key={f}>{f}</li>)}</ul></Bloc>}

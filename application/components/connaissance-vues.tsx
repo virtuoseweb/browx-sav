@@ -35,7 +35,8 @@ export function MarqueursInformation({ e }: { e: Information }) {
   );
 }
 
-// Qui répond avec cette information (ETIQ-FICHE-1218) : deux choix, le choix en vigueur en bouton principal (aria-pressed). Sans choix de l'équipe,
+// Qui répond avec cette information (ETIQ-FICHE-1218) : deux choix, le choix en vigueur marqué (aria-pressed, fond vert pâle : tour 2 de la flotte,
+// un seul bouton principal par écran, et ce n'était pas une action). Sans choix de l'équipe,
 // la lecture automatique (santé détectée : l'équipe) est montrée comme choix en vigueur, avec sa phrase.
 export function ChoixEtiquette({ e, action }: { e: Information; action: (f: FormData) => Promise<void> }) {
   const effective = etiquetteEffective(e);
@@ -50,7 +51,7 @@ export function ChoixEtiquette({ e, action }: { e: Information; action: (f: Form
       <span className="kc-etiquette-choix">
         {(['service', 'equipe'] as const).map((v) => (
           <button key={v} type="submit" name="etiquette" value={v} aria-pressed={effective === v}
-            className={`bouton ${effective === v ? 'bouton-principal' : 'bouton-secondaire'}`}>{CONNAISSANCE.etiquette[v]}</button>
+            className="bouton bouton-secondaire">{CONNAISSANCE.etiquette[v]}</button>
         ))}
       </span>
       <span className="caption secondaire">{aide}{effective === 'service' && e.etat !== 'verifiee' ? ` ${CONNAISSANCE.etiquette.aVerifier}` : ''}</span>
@@ -153,7 +154,7 @@ export function QuestionsSansReponse({ questions, titres }: { questions: readonl
 }
 
 // Formulaire d'une information (nouvelle ou existante). Champs de 40 px, réponse en zone de texte, produit sur la liste des produits connus.
-export function FormulaireInformation({ action, valeurs, produits, cache, libelle, produitFixe, plusieurs = false }: {
+export function FormulaireInformation({ action, valeurs, produits, cache, libelle, produitFixe, plusieurs = false, secondaire = false }: {
   action: (f: FormData) => Promise<void>;
   valeurs: { sujet: string; question: string; reponse: string; produitId: number | null; sources: readonly Source[] };
   produits: readonly { produitId: number; titre: string }[];
@@ -161,6 +162,7 @@ export function FormulaireInformation({ action, valeurs, produits, cache, libell
   libelle: string;
   produitFixe?: string | null; // fiche Shopify : le produit ne se change pas
   plusieurs?: boolean; // nouvelle information : plusieurs produits, une information par produit
+  secondaire?: boolean; // fiche à vérifier : « Vérifier » est le bouton principal de l'écran, « Enregistrer » passe en secondaire
 }) {
   return (
     <form action={action} className="formulaire kc-formulaire">
@@ -196,7 +198,7 @@ export function FormulaireInformation({ action, valeurs, produits, cache, libell
         <span id="aide-sources" className="caption secondaire">{CONNAISSANCE.formulaire.sourcesAide}</span>
       </label>
       {/* Grisé pendant l'envoi : un double clic ne crée pas deux informations (revue adverse du lot K ; le serveur le refuse aussi). */}
-      <BoutonAction className="bouton bouton-principal">{libelle}</BoutonAction>
+      <BoutonAction className={`bouton ${secondaire ? 'bouton-secondaire' : 'bouton-principal'}`}>{libelle}</BoutonAction>
     </form>
   );
 }

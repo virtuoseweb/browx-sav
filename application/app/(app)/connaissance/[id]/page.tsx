@@ -59,6 +59,7 @@ export default async function PageInformation({ params, searchParams }: {
             cache={{ id: String(e.id), empreinte: e.empreinte, version_vue: String(e.version) }}
             valeurs={{ sujet: e.sujet, question: e.question, reponse: e.reponse, produitId: e.produitId, sources: e.sources as Source[] }}
             {...(e.origine === 'fiche_shopify' ? { produitFixe: e.produitTitre } : {})}
+            secondaire={e.etat === 'proposee'}
           />
         </div>
         <aside className="kc-cote">

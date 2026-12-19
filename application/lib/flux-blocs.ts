@@ -80,9 +80,9 @@ export function blocModele(code: string, role: Role): BlocModele {
   // « Ticket » est un mot interdit pour l'équipe (lib/mots-equipe.ts) : le nom des demandes à Futurlog dit « Réclamation ».
   // Code sans nom d'équipe (F8) : un nom générique, jamais le code (mot interdit pour l'équipe).
   const nom = (NOM_MODELE[code] ?? (code.startsWith('F') ? 'Réclamation Futurlog' : 'Réponse sans nom')).replace(/^(?:Ticket|Relance) Futurlog : /, (x) => (x.startsWith('Ticket') ? 'Réclamation Futurlog : ' : 'Relance Futurlog : '));
-  const flux = fluxDuCode(code);
-  const sujet = flux === AUTRES ? null : FLUX_EQUIPE[flux] ?? flux;
-  const quand = sujet === null ? `La demande correspond à « ${nom} ».` : `Sujet lu : ${sujet}. La demande correspond à « ${nom} ».`;
+  // Tour 2 de la flotte (lecture au téléphone) : le sujet est déjà le titre de la section, « Sujet lu : … » le répétait sur chaque carte ;
+  // espaces insécables dans les guillemets, sinon « restait seul en fin de ligne à 390 px.
+  const quand = `La demande correspond à «\u00a0${nom}\u00a0».`;
   const variables = fiche?.variables ?? [];
   const verifie = variables.length > 0 ? variables.map((v) => libelleInformation(v)) : [];
   const fait: string[] = [];

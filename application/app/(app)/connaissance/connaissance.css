@@ -62,3 +62,5 @@
   .kc-pages { flex-direction: column; align-items: stretch; }
   .kc-pages-nav .bouton { flex: 1; justify-content: center; }
 }
+/* Choix « Qui répond » (tour 2) : le choix en vigueur est marqué, sans être un bouton principal (un seul principal par écran). */
+.kc-etiquette-choix .bouton[aria-pressed='true'] { background: var(--action-soft); border-color: var(--action); color: var(--action-fort); font-weight: 600; }
