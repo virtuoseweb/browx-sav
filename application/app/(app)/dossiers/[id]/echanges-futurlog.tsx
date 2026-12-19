@@ -143,7 +143,7 @@ export async function EchangesFuturlog({ dossierId, commandes, recherche, mainte
       ))}
       {nouveaux.length > 0 && <ol className="dm-messages">{nouveaux.map((m) => <MessageManuel key={m.id} m={m} dossierId={dossierId} maintenant={maintenant} />)}</ol>}
       <details className="dm-futurlog-nouveau" open={tickets !== null && tickets.length === 0}>
-        <summary className="bouton bouton-secondaire">Ouvrir un ticket Futurlog</summary>
+        <summary className="bouton bouton-secondaire"><span className="dm-futurlog-ferme">Ouvrir un ticket Futurlog</span><span className="dm-futurlog-ouvert">Ne pas ouvrir de ticket</span></summary>
         {valides.length === 0 ? <p className="secondaire marge-nulle">Aucune commande dans ce dossier : un ticket Futurlog porte toujours une commande.</p> : (
           <form action={ecrireAFuturlog} className="formulaire dm-formulaire" data-futurlog-nouveau>
             <input type="hidden" name="dossier" value={dossierId} />

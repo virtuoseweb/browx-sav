@@ -82,6 +82,8 @@
 @media (max-width: 600px) {
   .dm-outils { padding: var(--e-3); }
   .dm-apercu .bouton { justify-self: stretch; }
+  /* Lot UI 11 : au téléphone, « Dites-lui… » prend toute la ligne (l'exemple était coupé), « Réécrire » passe dessous. */
+  .dm-retouches .dm-choix { flex-basis: 100%; }
 }
 
 /* Colonne de droite : un fait par ligne, sa source en légende ; un fait qui alerte en orange foncé. */
@@ -368,3 +370,6 @@
 .lm-apercu { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 @media (max-width: 760px) { .lm-corps { grid-template-columns: minmax(0, 1fr); } .lm-defile { max-height: 35vh; } .lm-vue { padding-left: 0; border-left: 0; border-top: 1px solid var(--hairline); padding-top: var(--e-3); max-height: 40vh; } }
 @media (max-width: 640px) { .lm-choix { min-height: var(--cible-tactile); } .lm-panneau { position: fixed; left: var(--e-2); right: var(--e-2); top: 8vh; width: auto; } .lm-bouton { width: 100%; justify-content: center; } }
+
+/* Lot UI 11 : le bouton du nouveau ticket dit ce qu'il fait selon que le formulaire est ouvert ou non. */
+.dm-futurlog-nouveau:not([open]) .dm-futurlog-ouvert, .dm-futurlog-nouveau[open] .dm-futurlog-ferme { display: none; }
