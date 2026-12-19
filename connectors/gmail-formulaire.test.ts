@@ -90,7 +90,7 @@ describe('formulaire avec photos : message déposé', () => {
     assert.equal(a.fil.demandeur, 'cliente@exemple.test');
     assert.equal(a.fil.expediteur.authentifie, true);
     assert.equal(a.fil.formulaireNonConforme, false);
-    assert.equal(a.fil.piecesDecrites.length, 2);
+    assert.equal(a.fil.piecesDecrites?.length, 2);
   });
 
   it('sans signature valide : jamais un formulaire (Reply-To changé, autre clé, en-tête absent)', () => {
