@@ -219,7 +219,8 @@ export const ETATS_DEMANDE: Record<EtatDemande, string> = {
 export type GroupeDemandes = 'aVous' | 'attente' | 'traitees' | 'reglees' | 'autre';
 export const GROUPES_DEMANDES: Record<GroupeDemandes, string> = {
   aVous: 'À vous de répondre',
-  attente: 'En attente de la cliente',
+  // Réunion du 17/12 : « En attente de la cliente » se lisait aussi « la cliente attend » ; le libellé dit qui doit agir, comme « À vous de répondre ».
+  attente: 'À la cliente de répondre',
   traitees: 'Traitées par le service',
   reglees: 'Réglées',
   autre: 'Autres demandes',
@@ -227,7 +228,7 @@ export const GROUPES_DEMANDES: Record<GroupeDemandes, string> = {
 // État d'UNE demande, au singulier (« Traitée par le service », « Réglée ») : le libellé pluriel de l'onglet ne dit pas l'état d'une seule demande.
 export const ETAT_UNE_DEMANDE: Record<GroupeDemandes, string> = {
   aVous: 'À vous de répondre',
-  attente: 'En attente de la cliente',
+  attente: GROUPES_DEMANDES.attente,
   traitees: 'Traitée par le service',
   reglees: 'Réglée',
   autre: 'Autre demande',
@@ -265,6 +266,25 @@ export function bilanEtat(c: { aVous: number; enCours: number; reglees: number; 
   return parts.join(', ');
 }
 
+// Sens de chaque étiquette d'état (réunion du 17/12 : la cliente lisait mal « À vous de répondre », « En attente de la cliente »…) : une phrase courte
+// qui dit qui doit agir, en infobulle de chaque étiquette et dans la légende repliable de la liste (components/marqueur-etat.tsx). Mêmes mots partout.
+export const SENS_ETATS = {
+  aVous: 'La cliente attend une réponse : c’est à vous.',
+  prise: 'Vous avez pris la main : le service n’écrit plus à cette cliente.',
+  attente: 'Une réponse est partie. Rien à faire tant que la cliente ne réécrit pas.',
+  traitees: 'Le service s’en est chargé seul. Rien à faire.',
+  reglees: 'Terminée. Rien à faire.',
+  autre: 'Pas une question pour le SAV (notification, message sans demande). Rien à faire.',
+  urgente: 'À traiter en premier : annulation, plainte ou délai.',
+  futurlog: 'Une réclamation est ouverte chez Futurlog : on attend sa réponse. Le service relance seul.',
+} as const;
+export const LEGENDE_ETATS = {
+  titre: 'Que veulent dire les étiquettes\u00a0?',
+  urgente: 'Urgente',
+  // Couleurs, dites en mots pour qui ne les distingue pas.
+  couleurs: 'Bleu : à vous. Gris : on attend quelqu’un. Vert : fait par le service. Rouge : urgent.',
+} as const;
+
 // Mode d'un sujet : ce que fait le service.
 export const MODES_EQUIPE: Record<ModePassage, string> = {
   ombre: 'J’observe',
@@ -287,6 +307,22 @@ export const STATUT_BROUILLON_EQUIPE: Record<StatutBrouillon, string> = {
   erreur: 'Brouillon non créé',
   supprime: 'Brouillon supprimé',
   envoye: 'Envoyé',
+};
+// Journal d'une demande (lib/demandes.ts actionsDuService) : les mêmes états en phrases entières, qui disent qui a fait quoi (relecture du tour 2).
+export const JOURNAL_ENVOI_SERVICE: Record<StatutEnvoi, string> = {
+  planifie: 'Le service a prévu une réponse, elle partira à la prochaine tournée.',
+  prevu: 'La réponse du service est en train de partir.',
+  envoye: 'Le service a envoyé sa réponse à la cliente.',
+  ambigu: PHRASES.envoiNonConfirme,
+  echec: 'La réponse du service n’est pas partie.',
+  annule: 'La réponse prévue par le service a été annulée avant de partir.',
+};
+export const JOURNAL_BROUILLON_SERVICE: Record<StatutBrouillon, string> = {
+  cree: 'Le service a préparé un brouillon de réponse dans Gmail.',
+  variable_manquante: 'Le service n’a pas préparé de brouillon : il manque une information.',
+  erreur: 'Le service n’a pas pu créer le brouillon dans Gmail.',
+  supprime: 'Le brouillon du service a été supprimé.',
+  envoye: 'Le brouillon du service est parti.',
 };
 export const STATUT_TICKET_EQUIPE: Record<StatutTicket, string> = {
   prevu: 'Réclamation en cours d’envoi à Futurlog',
@@ -847,7 +883,7 @@ export const DEMANDES = {
   affichages: { demandes: 'Par demande', clientes: 'Par cliente' },
   tri: 'Trier par',
   reglagesAffichage: 'Affichage et filtres',
-  tris: { recentes: 'Plus récentes d’abord', attente: 'En attente depuis le plus longtemps', anciennes: 'Plus anciennes d’abord', nombre: 'Le plus de demandes non réglées d’abord' },
+  tris: { recentes: 'Plus récentes d’abord', attente: 'Attendent depuis le plus longtemps d’abord', anciennes: 'Plus anciennes d’abord', nombre: 'Le plus de demandes non réglées d’abord' },
   // Filtre « Demandes non réglées » (paramètre `nonreglees`, liste blanche lib/demandes-etat.ts SEUILS_NON_REGLEES) : sur toutes les demandes de la cliente.
   nonReglees: {
     libelle: 'Demandes non réglées',
@@ -863,7 +899,7 @@ export const DEMANDES = {
   futurlog: {
     libelle: 'Futurlog',
     toutes: 'Toutes',
-    attente: 'En attente de Futurlog',
+    attente: 'À Futurlog de répondre', // réunion du 17/12 : qui doit agir, comme les états des demandes
     vide: 'Aucune demande n’attend Futurlog ici.',
   },
   legendeTri: (tri: string) => `Demandes, ${tri.charAt(0).toLocaleLowerCase('fr-FR')}${tri.slice(1)}`,
@@ -901,7 +937,7 @@ export const DEMANDES = {
   explications: {
     aVous: 'Une réponse est attendue de vous.',
     attente: 'Vous avez répondu (dans Gmail ou depuis l’application) : la cliente n’a pas récrit depuis.',
-    traitees: 'Le service a traité ces demandes, ou les aurait traitées seul : réponse type ou réclamation Futurlog. Tant que l’envoi est coupé, rien ne part : cet onglet ne montre que ce que le service aurait fait, et reste vide s’il n’aurait rien traité seul.',
+    traitees: 'Le service s’en est chargé seul : réponse type ou réclamation Futurlog. Tant que l’envoi est coupé, rien ne part : vous voyez ce qu’il aurait fait.',
     reglees: 'Demandes closes ou marquées réglées.',
     autre: 'Ni une réponse attendue, ni une réponse partie, ni un traitement du service : par exemple une notification ou un message sans demande.',
   },
@@ -978,8 +1014,8 @@ export const TRAITEMENT = {
   reponseVaPartir: 'Votre réponse va partir depuis l’application.',
   vousAvezRepondu: { gmail: (quand: string | null) => `Vous avez répondu dans Gmail${quand === null ? '' : ` ${quand}`}.`, application: (quand: string | null) => `Vous avez répondu depuis l’application${quand === null ? '' : ` ${quand}`}.` },
   // Journal « Ce que le service a fait ».
-  rienDejaRepondu: (quand: string | null) => `Rien : vous aviez déjà répondu dans Gmail${quand === null ? '' : ` ${quand}`}`,
-  luEtTrieAurait: (aurait: string) => `Message lu et trié. ${aurait}`,
+  rienDejaRepondu: (quand: string | null) => `Le service n’a rien fait : vous aviez déjà répondu dans Gmail${quand === null ? '' : ` ${quand}`}.`,
+  luEtTrieAurait: (aurait: string) => `Le service a lu le message. ${aurait}`,
   sansVotreReponse: (aurait: string) => `Avant votre réponse : ${aurait.charAt(0).toLocaleLowerCase('fr-FR')}${aurait.slice(1)}`,
 } as const;
 
@@ -1065,6 +1101,8 @@ export const DEMANDE = {
   conversationSupprimee: 'Cette conversation a été supprimée dans Gmail : son texte n’existe plus. Ce que le service a fait reste ci-dessous. Si la demande est close, cliquez « C’est réglé ».',
   texteSupprime: 'Un message de la cliente, supprimé depuis dans Gmail.',
   autreExpediteur: 'Autre expéditeur',
+  // Historique (réunion du 17/12) : qui a écrit, d'un coup d'œil ; une pastille de couleur constante par auteur.
+  qui: { cliente: 'Cliente', equipe: 'Équipe', gmail: 'Équipe, dans Gmail', service: 'Service automatique', futurlog: 'Futurlog', nous: 'Brow.X', autre: 'Autre expéditeur' },
   conversationVide: 'Aucun message pour l’instant.',
   conversationsNonLues: (n: number) => `${n} autre${n > 1 ? 's' : ''} conversation${n > 1 ? 's' : ''} non affichée${n > 1 ? 's' : ''}.`,
   // Ce que j'ai vérifié : seulement les faits qui ont une source.
@@ -1095,12 +1133,13 @@ export const DEMANDE = {
   voirPrecedente: 'Voir la demande précédente',
   repriseDans: 'Elle a récrit après la clôture de cette demande : la suite est dans une nouvelle demande.',
   voirSuite: 'Voir la nouvelle demande',
-  // Ce que le service a fait.
-  fait: PHRASES.decisionDuService,
-  lu: 'Message lu et trié',
-  laisseePourVous: 'Laissée pour vous',
-  laisseePourVousRaison: (raison: string) => `Laissée pour vous : ${raison}`,
-  marqueeReglee: 'Marquée réglée',
+  // Ce que le service a fait : le résumé (panneau replié) ; le détail étape par étape est la frise (lib/vocabulaire-suivi.ts FRISE.titre).
+  // Relecture du tour 2 : les deux titres étaient presque les mêmes ; les lignes disent ce qui s'est passé et pourquoi, en phrases entières.
+  fait: 'Ce que le service a fait, en résumé',
+  lu: 'Le service a lu le message et l’a classé.',
+  laisseePourVous: 'Le service n’a pas répondu seul : la demande vous attend.',
+  laisseePourVousRaison: (raison: string) => `Le service n’a pas répondu seul, la demande vous attend. Pourquoi : ${raison}.`,
+  marqueeReglee: 'Votre équipe a cliqué « C’est réglé ».',
   rienFait: 'Rien pour l’instant.',
   // Répondre.
   repondre: 'Répondre',
@@ -1521,8 +1560,9 @@ export const REPONSES_TYPES = {
 export const DEPART_REPONSE = {
   titre: 'Partir d’une réponse enregistrée',
   choisir: 'Choisir une réponse',
-  reprendre: 'Reprendre ce texte',
-  aide: 'Le texte remplace celui ci-dessous. Relisez-le, puis enregistrez.',
+  reprendre: 'Utiliser ce texte',
+  aide: 'Choisir une réponse montre son texte. «\u00a0Utiliser ce texte\u00a0» le met à la place du texte ci-dessous ; rien n’est enregistré avant «\u00a0Enregistrer\u00a0».',
+  reprise: (titre: string) => `Texte repris de «\u00a0${titre}\u00a0». Pas encore enregistré : cochez la case, puis cliquez sur «\u00a0Enregistrer\u00a0».`,
   sans: (noms: readonly string[]) => `Cette réponse contient ${noms.length > 1 ? 'des informations' : 'une information'} que ce texte ne peut pas recevoir : ${noms.join(', ')}. Retirez-les de la réponse enregistrée ou écrivez le texte ici.`,
   variables: { nom: 'nom de la cliente', email: 'adresse e-mail', telephone: 'n° de téléphone', adresse: 'adresse postale', numero_suivi: 'n° de suivi' } as Record<string, string>,
 } as const;
@@ -2194,7 +2234,7 @@ const EN_COURS: Readonly<Record<MotifClic, string>> = {
 export const GESTE = {
   titrePage: 'À confirmer',
   ongletNavigateur: 'À confirmer · SAV Brow.X',
-  intro: 'Le service prépare chaque action et chaque remboursement. Rien n’est fait sans votre clic, sauf ce que Simon a passé en automatique : la fiche le dit.',
+  intro: 'Le service prépare, vous confirmez. Ce qui passe seul est indiqué sur la fiche.', // raccourcie le 2026-12-19
   titreListe: 'Actions à confirmer',
   vide: 'Rien n’attend votre clic.',
   illisible: 'Les actions à confirmer n’ont pas pu être lues. Rechargez la page.',
@@ -2435,3 +2475,6 @@ export const ETIQUETTES_EQUIPE = {
     equipe: 'Le service vous laissera les demandes de ce sujet, sans rien préparer. Pendant l’essai, cela se voit d’abord dans les simulations.',
   },
 } as const;
+
+// Carte de notification dont la cliente n'a pas de nom lu (ni Shopify, ni son message) : un libellé humain et le n° de la demande, jamais une empreinte.
+export const CLIENTE_SANS_NOM = (dossier: number): string => `Une cliente, demande n° ${dossier}`;

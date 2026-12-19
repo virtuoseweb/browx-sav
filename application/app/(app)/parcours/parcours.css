@@ -10,3 +10,15 @@
 .fb-replie > summary { list-style: none; cursor: pointer; justify-self: start; }
 .fb-replie > summary::-webkit-details-marker { display: none; }
 .fb-replie:not([open]) .fb-ouvert, .fb-replie[open] .fb-ferme { display: none; }
+/* Tour 2 (lecture au téléphone) : le bouton du texte garde sa largeur (il prenait toute la carte), le nom de la réponse ressort. */
+.fb-lien { justify-self: start; }
+.fb-nom { font-weight: 600; color: var(--ink); }
+@media (max-width: 600px) {
+  /* Cartes plus serrées : le sujet en titre, puis des blocs courts ; les liens du sommaire et des sujets restent des cibles de 44 px. */
+  .fb-ecran { gap: var(--e-4); }
+  .fb-modele { gap: var(--e-2); padding: var(--e-3); }
+  .fb-sommaire ul { gap: 0 var(--e-3); }
+  .fb-sommaire a, [data-mode] a { display: inline-flex; align-items: center; min-height: var(--cible-tactile); }
+  .fb-action { display: grid; gap: var(--e-1); }
+  .fb-action a { display: inline-flex; align-items: center; min-height: var(--cible-tactile); }
+}

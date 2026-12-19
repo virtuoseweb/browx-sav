@@ -447,12 +447,12 @@ export function composerJournal(j: JournalLu, o: OptionsComposition): JournalCom
   if (service.length === 0) service.push(...ligne('Rien sur cette période.'));
 
   const attente: LigneJournal[] = [
-    ...(j.attenteFuturlog.length === 0 ? ligne('En attente de Futurlog : aucune.') : ligne(
-      `En attente de Futurlog : ${nDemandes(j.attenteFuturlog.map((x) => x.dossierId))}, la plus ancienne depuis ${plusAncien(j.attenteFuturlog.map((x) => x.depuis))}. Le service attend et suit, sans relance.`,
+    ...(j.attenteFuturlog.length === 0 ? ligne('À Futurlog de répondre : aucune.') : ligne(
+      `À Futurlog de répondre : ${nDemandes(j.attenteFuturlog.map((x) => x.dossierId))}, la plus ancienne depuis ${plusAncien(j.attenteFuturlog.map((x) => x.depuis))}. Sans réponse, le service relance Futurlog tous les 4 jours.`,
       j.attenteFuturlog.map((x) => x.dossierId),
     )),
-    ...(j.attenteCliente.length === 0 ? ligne('En attente de la cliente : aucune.') : ligne(
-      `En attente de la cliente : ${j.attenteCliente.length}, la plus ancienne depuis ${plusAncien(j.attenteCliente.map((x) => x.depuis))}.`,
+    ...(j.attenteCliente.length === 0 ? ligne('À la cliente de répondre : aucune.') : ligne(
+      `À la cliente de répondre : ${j.attenteCliente.length}, la plus ancienne depuis ${plusAncien(j.attenteCliente.map((x) => x.depuis))}.`,
       j.attenteCliente.map((x) => x.dossierId),
     )),
     // Tranche 3c : conversations du moteur (en ombre), par type, ancienneté du plus ancien. Une attente de Futurlog n'est jamais relancée (H10 c).

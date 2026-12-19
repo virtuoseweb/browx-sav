@@ -20,6 +20,10 @@ export const CONNAISSANCE = {
   vide: 'Le service ne sait encore rien. Ajoutez une première information, ou attendez la lecture des fiches produits.',
   videFiltre: 'Aucune information ne correspond à ces filtres.',
   // Revue adverse du lot K : le total de la liste, et les questions qui ne tiennent pas dans l'écran.
+  pages: {
+    nav: 'Pages de la liste', precedente: 'Page précédente', suivante: 'Page suivante', parPage: 'Lignes par page', afficher: 'Afficher',
+    position: (page: number, pages: number): string => `page ${page} sur ${pages}`,
+  },
   nombre: (n: number): string => (n === 1 ? '1 information' : `${n.toLocaleString('fr-FR')} informations`),
   questionsAffichees: (montrees: number, total: number): string => `Les ${montrees} plus récentes sur ${total.toLocaleString('fr-FR')}.`,
   indisponible: 'La base de connaissance n’a pas pu être lue. Rechargez la page dans un instant.',

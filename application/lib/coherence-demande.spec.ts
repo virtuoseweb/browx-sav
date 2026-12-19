@@ -80,9 +80,9 @@ describe('L0 : motif fil_humain et lecture en panne', () => {
   it('journal : une décision fil_humain après une lecture dit que la cliente a écrit, plus « Rien : vous aviez déjà répondu »', () => {
     const chrono = [decision(2, 'formulaire_non_conforme', 9), decision(5, 'fil_humain', 12)];
     const a = actionsDuService(chrono, [], { maintenant: le(20), derniereDecision: 5 });
-    assert.equal(a.find((x) => x.le.getTime() === le(12).getTime())!.texte, 'La cliente a écrit après votre réponse dans Gmail');
+    assert.equal(a.find((x) => x.le.getTime() === le(12).getTime())!.texte, 'La cliente a écrit après votre réponse dans Gmail.');
     // Témoin : sans lecture antérieure, la phrase d'avant.
-    assert.equal(actionsDuService([decision(5, 'fil_humain', 12)], [], { maintenant: le(20), derniereDecision: 5 })[0]!.texte, 'Rien : vous aviez déjà répondu dans Gmail');
+    assert.equal(actionsDuService([decision(5, 'fil_humain', 12)], [], { maintenant: le(20), derniereDecision: 5 })[0]!.texte, 'Le service n’a rien fait : vous aviez déjà répondu dans Gmail.');
   });
   it('classification_absente : « Lecture automatique en échec : à lire », jamais « message pas compris », partout où le motif se lit', () => {
     assert.equal(raisonExacte('classification_absente'), 'Lecture automatique en échec : à lire');

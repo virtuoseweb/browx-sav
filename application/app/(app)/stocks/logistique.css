@@ -3,3 +3,32 @@
 .lg-lots > summary { cursor: pointer; color: var(--body); }
 .lg-lots-liste { list-style: none; margin: var(--e-1) 0 0; padding: 0; display: grid; gap: var(--e-1); white-space: normal; }
 .lg-resume { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-2) var(--e-4); }
+
+/* Téléphone (lot écrans métier, 2026-12-19) : chaque ligne devient une carte courte. La première cellule (produit, commande) sert de titre,
+   sans intitulé ; les autres tiennent sur une ligne, intitulé à gauche en clair, valeur à droite (les chiffres s'alignent d'une carte à
+   l'autre). Une cellule facultative vide (« Aucun lot », pas de demande) n'est pas écrite. */
+@media (max-width: 600px) {
+  .empilable.lg-tableau td, .empilable.lg-tableau td.code, .empilable.lg-tableau td.nombre {
+    display: flex; justify-content: space-between; align-items: center; gap: var(--e-3); min-height: 28px; padding: 2px 0;
+  }
+  .empilable.lg-tableau td > * { justify-self: auto; text-align: right; }
+  .empilable.lg-tableau td::before {
+    flex: 0 0 auto; font-family: var(--police); font-size: 14px; line-height: 20px; text-transform: none; color: var(--body);
+  }
+  .empilable.lg-tableau td.nombre { font-variant-numeric: tabular-nums; }
+  .empilable.lg-tableau td:first-child {
+    display: block; padding: 0 0 var(--e-2); margin-bottom: var(--e-1); border-bottom: 1px solid var(--hairline); font-weight: 500;
+  }
+  .empilable.lg-tableau td:first-child::before { content: none; }
+  .empilable.lg-tableau td:first-child > * { text-align: left; }
+  .empilable.lg-tableau td:first-child .lg-sous { margin-left: 0; font-weight: 400; }
+  .empilable.lg-tableau td.lg-facultatif:has(> .vide) { display: none; }
+  .empilable.lg-tableau td:empty { display: none; }
+  .lg-lots-liste { text-align: left; }
+}
+@media (max-width: 600px) {
+  /* Lots : l'intitulé reste en face du résumé de 44 px ; la liste dépliée s'ouvre dessous, à droite. */
+  .empilable.lg-tableau td:has(> .lg-lots) { align-items: flex-start; }
+  .empilable.lg-tableau td:has(> .lg-lots)::before { line-height: var(--cible-tactile); }
+  .lg-lots > summary { line-height: var(--cible-tactile); text-align: right; }
+}

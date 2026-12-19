@@ -81,7 +81,7 @@ export function TableauStocks({ lignes }: { lignes: readonly StockLu[] }) {
               <td data-libelle={STOCKS.colonnes.disponible} className="nombre" data-disponible={s.disponible ?? ''}>{nombre(s.disponible)}</td>
               <td data-libelle={STOCKS.colonnes.reserve} className="nombre">{nombre(s.reserve)}</td>
               <td data-libelle={STOCKS.colonnes.etat}><PastilleStock disponible={s.disponible} /></td>
-              <td data-libelle={STOCKS.colonnes.lots}><Lots s={s} /></td>
+              <td data-libelle={STOCKS.colonnes.lots} className="lg-facultatif"><Lots s={s} /></td>
             </tr>
           ))}
         </tbody>
@@ -124,7 +124,7 @@ export function TableauRetours({ lignes }: { lignes: readonly RetourAffiche[] })
                 <td data-libelle={COLIS_REVENUS.colonnes.transporteur}>{r.transporteur === null ? <span className="vide">{COLIS_REVENUS.transporteurInconnu}</span> : texteSurPourEquipe(r.transporteur, COLIS_REVENUS.transporteurInconnu)}</td>
                 <td data-libelle={COLIS_REVENUS.colonnes.suivi}>{r.numeroSuivi === null ? <span className="vide">{COLIS_REVENUS.pasEncore}</span> : <span className="code">{r.numeroSuivi}</span>}</td>
                 <td data-libelle={COLIS_REVENUS.colonnes.articles} data-articles={`${a.revenus ?? ''}/${a.abimes ?? ''}`}>{COLIS_REVENUS.articles(a.revenus, a.abimes)}</td>
-                <td data-libelle={COLIS_REVENUS.colonnes.demande}>{r.demande === null ? <span className="vide">{COLIS_REVENUS.aucuneDemande}</span> : <Link href={`/dossiers/${r.demande}`}>{COLIS_REVENUS.voirDemande}</Link>}</td>
+                <td data-libelle={COLIS_REVENUS.colonnes.demande} className="lg-facultatif">{r.demande === null ? <span className="vide">{COLIS_REVENUS.aucuneDemande}</span> : <Link href={`/dossiers/${r.demande}`}>{COLIS_REVENUS.voirDemande}</Link>}</td>
               </tr>
             );
           })}

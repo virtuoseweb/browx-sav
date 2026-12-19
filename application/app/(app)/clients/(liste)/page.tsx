@@ -134,21 +134,21 @@ function Filtres({ etat }: { etat: EtatListe }) {
   const f = etat.filtres;
   const actifs = f.commandesMin !== undefined || f.depenseMin !== undefined || f.derniere !== undefined;
   return (
-    <form className="filtres" method="get" action="/clients" aria-label="Filtres de la liste">
+    <form className="filtres carnet-filtres" method="get" action="/clients" aria-label="Filtres de la liste">
       {etat.segment !== 'acheteurs' && <input type="hidden" name="segment" value={etat.segment} />}
       {etat.tri !== 'depense' && <input type="hidden" name="tri" value={etat.tri} />}
       {!etat.inverse && <input type="hidden" name="sens" value="asc" />}
       {etat.taille !== TAILLE_PAGE_DEFAUT && <input type="hidden" name="taille" value={etat.taille} />}
-      <label className="filtre"><span className="caption-mono secondaire">Commandes au moins</span>
+      <label className="filtre filtre-demi"><span className="caption secondaire">Commandes au moins</span>
         <input className="champ champ-filtre" type="number" name="cmin" min={1} max={100000} step={1} inputMode="numeric" defaultValue={f.commandesMin} /></label>
-      <label className="filtre"><span className="caption-mono secondaire">Dépensé au moins (€)</span>
+      <label className="filtre filtre-demi"><span className="caption secondaire">Dépensé au moins (€)</span>
         <input className="champ champ-filtre" type="number" name="dmin" min={1} max={10000000} step={1} inputMode="numeric" defaultValue={f.depenseMin} /></label>
-      <label className="filtre"><span className="caption-mono secondaire">Dernière commande</span>
+      <label className="filtre"><span className="caption secondaire">Dernière commande</span>
         <select className="champ champ-filtre" name="derniere" defaultValue={f.derniere ?? ''}>
           <option value="">toutes</option>
           {Object.entries(PERIODES_DERNIERE_LIBELLES).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
         </select></label>
-      <button type="submit" className="bouton bouton-principal">Filtrer</button>
+      <button type="submit" className="bouton bouton-secondaire">Filtrer</button>
       {actifs && <Link className="bouton bouton-secondaire" href={hrefListe(premierePage({ ...etat, filtres: {} }))}>Effacer les filtres</Link>}
     </form>
   );
@@ -292,10 +292,10 @@ export default async function Clients({ searchParams }: { searchParams: Promise<
   const libelle = etat === null ? null : LIBELLES_SEGMENT[etat.segment];
   return (
     <>
-      <EnTete titre="Clientes" phrase="La fiche client Shopify tient lieu de CRM : segments, commandes, dossiers SAV de toutes ses adresses. Rien de personnel n'est gardé." />
+      <EnTete titre="Clientes" phrase="Vos clientes par groupe, avec leurs commandes et leurs demandes. Rien de personnel n’est gardé ici." />
       <Suspense fallback={<Onglets etat={etat} comptes={null} role={role} />}><OngletsComptes etat={etat} role={role} /></Suspense>
       {etat === null ? (
-        <Section titre="Clients avec un dossier SAV" id="titre-clients">
+        <Section titre="Clientes avec un dossier SAV" id="titre-clients">
           <Suspense fallback={<SqueletteTableau lignes={6} libelle="Lecture des clients" />}><ListeAvecDossier /></Suspense>
         </Section>
       ) : (

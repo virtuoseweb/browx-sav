@@ -2,5 +2,11 @@
 .liste-notifications { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--e-3); max-width: 760px; }
 .notification-carte { display: grid; gap: var(--e-2); }
 .notification-carte p { margin: 0; }
-.notification-apercu summary { cursor: pointer; color: var(--accent, inherit); }
+.notification-apercu summary { cursor: pointer; color: var(--ink); }
 .notification-apercu p { margin-top: var(--e-2); }
+/* Tri par urgence et catégorie (2026-12-19) : deux contrôles segmentés (.segmente, globals.css), une étiquette d'urgence par carte. */
+.notifications-filtres { display: flex; flex-wrap: wrap; gap: var(--e-2); margin-bottom: var(--e-3); max-width: 760px; }
+.notification-urgence { display: inline-block; font-size: 12px; font-weight: 500; padding: 1px 8px; border-radius: var(--r-sm); background: var(--canvas-soft-2); color: var(--ink); }
+.notification-urgence[data-urgence='urgent'] { background: var(--error-soft); color: var(--error-deep); }
+.notification-urgence[data-urgence='a_traiter'] { background: var(--warning-soft); color: var(--warning-deep); }
+.notification-carte[data-urgence='urgent'] { border-left: 3px solid var(--error-deep); }

@@ -11,7 +11,7 @@ import { modelesFuturlog } from '../../../../lib/dossier-reponses.ts';
 import { etatsFuturlogDe } from '../../../../../store/etats-futurlog.ts';
 import { Marqueur } from '../../../../lib/affichage.tsx';
 import { base } from '../../../../lib/base.ts';
-import { quandCourt } from '../../../../lib/demandes.ts';
+import { TeteMessage } from './tete-message.tsx';
 import { STATUT_TICKET_PORTAIL } from '../../../../lib/libelles.ts';
 import { reglagesEnvoiManuel } from '../../../../../store/db.ts';
 import { ticketsDuDossier } from '../../../../../store/messages-portail.ts';
@@ -43,12 +43,8 @@ const ETAT_MANUEL: Record<TicketManuelLu['statut'], string> = {
 
 function MessageManuel({ m, dossierId, maintenant }: { m: TicketManuelLu; dossierId: number; maintenant: Date }) {
   return (
-    <li className="dm-message" data-auteur="nous" data-futurlog-manuel={m.statut}>
-      <div className="dm-message-tete">
-        <span className="fort">Nous</span>
-        <span className="caption secondaire">{ETAT_MANUEL[m.statut]}</span>
-        <time className="caption secondaire dm-message-heure" dateTime={(m.envoyeLe ?? m.creeLe).toISOString()}>{quandCourt(m.envoyeLe ?? m.creeLe, maintenant)}</time>
-      </div>
+    <li className="dm-message" data-auteur="nous" data-qui="equipe" data-futurlog-manuel={m.statut}>
+      <TeteMessage qui="equipe" detail={ETAT_MANUEL[m.statut]} le={m.envoyeLe ?? m.creeLe} maintenant={maintenant} />
       {m.sujet !== null && <p className="fort marge-nulle">{m.sujet}</p>}
       <TexteMessage texte={m.texte} id={`texte-futurlog-manuel-${m.id}`} />
       {m.statut === 'planifie' && (
@@ -71,6 +67,19 @@ function Ticket({ t, manuels, dossierId, ouvert, maintenant, modeles, valeurs }:
     ...aAjouter.map((m) => ({ le: m.envoyeLe ?? m.creeLe, cle: `m${m.id}`, portail: null, manuel: m })),
   ].sort((a, b) => a.le.getTime() - b.le.getTime());
   const manquants = t.messagesChezFuturlog - t.messages.length;
+  const formulaire = (
+    <form action={ecrireAFuturlog} className="formulaire dm-formulaire" data-futurlog-repondre={t.ticket}>
+      <input type="hidden" name="dossier" value={dossierId} />
+      <input type="hidden" name="ticket" value={t.ticket} />
+      <ModeleFuturlogChoix modeles={modeles} valeurs={valeurs} ticket={{ numero: t.ticket, commande: t.commande }} />
+      <label className="champ-etiquete">
+        <span className="dm-etiquette">Répondre à Futurlog dans ce ticket</span>
+        <textarea name="texte" className="champ" rows={3} maxLength={5000} required />
+      </label>
+      <AideFuturlog dossierId={dossierId} ticket={t.ticket} />
+      <BoutonAction className="bouton bouton-secondaire" disabled={!ouvert} attributs={{ 'data-envoyer-futurlog': t.ticket }}>Envoyer à Futurlog</BoutonAction>
+    </form>
+  );
   return (
     <article className="dm-futurlog-ticket" data-ticket-futurlog={t.ticket}>
       <header className="dm-message-tete">
@@ -81,29 +90,22 @@ function Ticket({ t, manuels, dossierId, ouvert, maintenant, modeles, valeurs }:
       {fil.length === 0 ? <p className="caption secondaire marge-nulle">Messages pas encore relevés : ils s’affichent après le prochain passage du service.</p> : (
         <ol className="dm-messages" data-source="futurlog">
           {fil.map((x) => x.manuel !== null ? <MessageManuel key={x.cle} m={x.manuel} dossierId={dossierId} maintenant={maintenant} /> : (
-            <li key={x.cle} className="dm-message" data-auteur={x.portail!.auteur === 'futurlog' ? 'cliente' : 'nous'}>
-              <div className="dm-message-tete">
-                <span className="fort">{x.portail!.auteur === 'futurlog' ? 'Futurlog' : 'Nous'}</span>
-                <time className="caption secondaire dm-message-heure" dateTime={x.portail!.le.toISOString()}>{quandCourt(x.portail!.le, maintenant)}</time>
-              </div>
+            <li key={x.cle} className="dm-message" data-auteur={x.portail!.auteur === 'futurlog' ? 'futurlog' : 'nous'} data-qui={x.portail!.auteur === 'futurlog' ? 'futurlog' : 'nous'}>
+              <TeteMessage qui={x.portail!.auteur === 'futurlog' ? 'futurlog' : 'nous'} le={x.portail!.le} maintenant={maintenant} />
               <TexteMessage texte={x.portail!.texte === '' ? '(message sans texte)' : x.portail!.texte} id={`texte-futurlog-${x.portail!.id}`} />
-              {x.portail!.pieces > 0 && <span className="caption secondaire">{x.portail!.pieces === 1 ? '1 pièce jointe (dans MyFuturLog)' : `${x.portail!.pieces} pièces jointes (dans MyFuturLog)`}</span>}
+              {x.portail!.pieces > 0 && <span className="caption secondaire dm-piece-ailleurs" data-piece-jointe>{x.portail!.pieces === 1 ? '1 pièce jointe (dans MyFuturLog)' : `${x.portail!.pieces} pièces jointes (dans MyFuturLog)`}</span>}
             </li>
           ))}
         </ol>
       )}
       {manquants > 0 && t.messages.length > 0 && <p className="caption secondaire marge-nulle">{manquants} message{manquants > 1 ? 's' : ''} non affiché{manquants > 1 ? 's' : ''} (notes internes ou pas encore relevés).</p>}
-      <form action={ecrireAFuturlog} className="formulaire dm-formulaire" data-futurlog-repondre={t.ticket}>
-        <input type="hidden" name="dossier" value={dossierId} />
-        <input type="hidden" name="ticket" value={t.ticket} />
-        <ModeleFuturlogChoix modeles={modeles} valeurs={valeurs} ticket={{ numero: t.ticket, commande: t.commande }} />
-        <label className="champ-etiquete">
-          <span className="dm-etiquette">Répondre à Futurlog dans ce ticket</span>
-          <textarea name="texte" className="champ" rows={3} maxLength={5000} required />
-        </label>
-        <AideFuturlog dossierId={dossierId} ticket={t.ticket} />
-        <BoutonAction className="bouton bouton-secondaire" disabled={!ouvert} attributs={{ 'data-envoyer-futurlog': t.ticket }}>Envoyer à Futurlog</BoutonAction>
-      </form>
+      {/* Réunion du 17/12 : le formulaire de réponse est replié derrière un bouton, sauf quand Futurlog attend notre réponse ; le fil se lit d'abord. */}
+      {t.statut === 'attente_nous' ? formulaire : (
+        <details className="dm-futurlog-nouveau dm-futurlog-repondre">
+          <summary className="bouton bouton-secondaire"><span className="dm-futurlog-ferme">Répondre dans ce ticket</span><span className="dm-futurlog-ouvert">Fermer la réponse</span></summary>
+          {formulaire}
+        </details>
+      )}
     </article>
   );
 }
@@ -134,17 +136,20 @@ export async function EchangesFuturlog({ dossierId, commandes, recherche, mainte
   return (
     <section className="section" aria-labelledby="titre-futurlog" id="futurlog">
       <h2 id="titre-futurlog" className="display-sm">Échanges avec Futurlog</h2>
+      {/* Dit avant les boutons grisés, pas après tout le fil. */}
+      {coupure !== null && <p className="dm-raison marge-nulle" data-futurlog-coupe>{coupure}</p>}
       {note !== null && <p className={`message-etat ${note.erreur ? 'etat-attention' : 'etat-envoi'}`} role="status" data-note-futurlog>{note.texte}</p>}
       {tickets === null && <p className="message-etat etat-attention">Les tickets Futurlog n’ont pas pu être lus. Réessayez dans un instant.</p>}
-      {tickets !== null && tickets.length === 0 && nouveaux.length === 0 && <p className="secondaire marge-nulle">Aucun ticket Futurlog pour ce dossier.</p>}
+      {tickets !== null && tickets.length === 0 && nouveaux.length === 0 && <p className="secondaire marge-nulle">Aucun ticket Futurlog pour cette demande.</p>}
       {(tickets ?? []).map((t) => (
         <Ticket key={t.ticket} t={t} dossierId={dossierId} ouvert={ouvert} maintenant={maintenant} modeles={modeles} valeurs={valeurs}
           manuels={manuels.filter((m) => m.statut !== 'annule' && (m.ticketCible === t.ticket || (m.ticketCible === null && m.ticketFuturlog === t.ticket)))} />
       ))}
       {nouveaux.length > 0 && <ol className="dm-messages">{nouveaux.map((m) => <MessageManuel key={m.id} m={m} dossierId={dossierId} maintenant={maintenant} />)}</ol>}
-      <details className="dm-futurlog-nouveau" open={tickets !== null && tickets.length === 0}>
+      {/* Replié par défaut, même sans ticket (réunion du 17/12) : le formulaire ouvert repoussait « Répondre » de 500 px ; un clic l'ouvre. */}
+      <details className="dm-futurlog-nouveau">
         <summary className="bouton bouton-secondaire"><span className="dm-futurlog-ferme">Ouvrir un ticket Futurlog</span><span className="dm-futurlog-ouvert">Ne pas ouvrir de ticket</span></summary>
-        {valides.length === 0 ? <p className="secondaire marge-nulle">Aucune commande dans ce dossier : un ticket Futurlog porte toujours une commande.</p> : (
+        {valides.length === 0 ? <p className="secondaire marge-nulle">Aucune commande dans cette demande  : un ticket Futurlog porte toujours une commande.</p> : (
           <form action={ecrireAFuturlog} className="formulaire dm-formulaire" data-futurlog-nouveau>
             <input type="hidden" name="dossier" value={dossierId} />
             {valides.length === 1 ? <input type="hidden" name="commande" value={valides[0]} /> : (
@@ -165,11 +170,10 @@ export async function EchangesFuturlog({ dossierId, commandes, recherche, mainte
               <textarea name="texte" className="champ" rows={4} maxLength={5000} required />
             </label>
             <AideFuturlog dossierId={dossierId} />
-            <BoutonAction className="bouton bouton-principal" disabled={!ouvert} attributs={{ 'data-creer-ticket-futurlog': '' }}>Envoyer à Futurlog</BoutonAction>
+            <BoutonAction className="bouton bouton-secondaire" disabled={!ouvert} attributs={{ 'data-creer-ticket-futurlog': '' }}>Envoyer à Futurlog</BoutonAction>
           </form>
         )}
       </details>
-      {coupure !== null && <p className="dm-raison marge-nulle" data-futurlog-coupe>{coupure}</p>}
     </section>
   );
 }

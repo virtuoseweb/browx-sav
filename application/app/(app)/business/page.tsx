@@ -25,8 +25,7 @@ import type { BaseChiffres, Lu, Parametres, VueClientele, VueProduits } from '..
 import type { SortieSav } from '../../../lib/chiffres-sav.ts';
 import {
   MOIS, NOTES_SAV, TEXTES, compteGroupeEnMots, ecartEnMots, ecartSavEnMots, euros, fourchetteFinDeMois, nombre, phraseClientelePartielle, phraseConstat, phraseDecomposition, phraseEtatPlage, phraseMotifPrevision, phraseSavCarte,
-  valeurOuAbsence,
-} from '../../../lib/chiffres-textes.ts';
+  valeurOuAbsence, AUCUN_CHIFFRE } from '../../../lib/chiffres-textes.ts';
 import { LIBELLES_SEGMENT } from '../../../lib/libelles.ts';
 import { roleCourant } from '../../../lib/role.ts';
 import type { Role } from '../../../lib/role.ts';
@@ -315,7 +314,7 @@ export default async function MesChiffres({ searchParams }: { searchParams: Prom
       <>
         <EnTete titre={M.titre} />
         <BandeauFraicheur couverture={b.couverture} dernierJour={null} />
-        <EtatVide>Aucun chiffre enregistré pour le moment : la première mise à jour remplira cette page.</EtatVide>
+        <EtatVide>{AUCUN_CHIFFRE}</EtatVide>
       </>
     );
   }

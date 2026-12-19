@@ -16,7 +16,7 @@ import { base } from '../../../../lib/base.ts';
 import { chargerBase, chargerClientele, clienteleLue, hrefChiffres } from '../../../../lib/chiffres-donnees.ts';
 import type { BaseChiffres, Lu, Parametres, Repartition, VueClientele } from '../../../../lib/chiffres-donnees.ts';
 import type { MoisClientele, SortieClientele } from '../../../../lib/chiffres-clientele.ts';
-import { DEFINITIONS_CLIENTELE, MOIS, TEXTES, euros, nombre, phraseClientelePartielle, pourcent, valeurClientele } from '../../../../lib/chiffres-textes.ts';
+import { DEFINITIONS_CLIENTELE, MOIS, TEXTES, euros, nombre, phraseClientelePartielle, pourcent, valeurClientele, AUCUN_CHIFFRE } from '../../../../lib/chiffres-textes.ts';
 import { CHIFFRES_EQUIPE as M } from '../../../../lib/vocabulaire-equipe.ts';
 import { BandeauFraicheur } from '../bandeau-fraicheur.tsx';
 import { Selecteur } from '../selecteur.tsx';
@@ -177,12 +177,12 @@ export default async function Clientele({ searchParams }: { searchParams: Promis
     return (<><EnTeteEquipe titre="Clientèle" courant="Clientèle" ariane={[{ href: '/business', libelle: M.titre }]} /><EtatVide>{TEXTES.sourceIllisible}</EtatVide></>);
   }
   if (b.etat === 'vide') {
-    return (<><EnTeteEquipe titre="Clientèle" courant="Clientèle" ariane={[{ href: '/business', libelle: M.titre }]} /><BandeauFraicheur couverture={b.couverture} dernierJour={null} /><EtatVide>Aucun chiffre enregistré pour le moment.</EtatVide></>);
+    return (<><EnTeteEquipe titre="Clientèle" courant="Clientèle" ariane={[{ href: '/business', libelle: M.titre }]} /><BandeauFraicheur couverture={b.couverture} dernierJour={null} /><EtatVide>{AUCUN_CHIFFRE}</EtatVide></>);
   }
   const clientele = chargerClientele(db, b);
   return (
     <>
-      <EnTeteEquipe titre="Clientèle" courant="Clientèle" ariane={[{ href: hrefChiffres('/business', b.choix), libelle: M.titre }]} actions={<Link href={hrefChiffres(`${CHEMIN}/export`, b.choix)} className="bouton bouton-secondaire" data-export prefetch={false}>Télécharger en CSV</Link>} />
+      <EnTeteEquipe titre="Clientèle" courant="Clientèle" ariane={[{ href: hrefChiffres('/business', b.choix), libelle: M.titre }]} actions={<Link href={hrefChiffres(`${CHEMIN}/export`, b.choix)} className="bouton bouton-secondaire" data-export prefetch={false}>Télécharger le tableau</Link>} />
       <Selecteur chemin={CHEMIN} choix={b.choix} periode={b.periode} erreurs={b.erreurs} repetees={b.repetees} dernierJour={b.dernierJour} />
       <BandeauFraicheur couverture={b.couverture} dernierJour={b.dernierJour} />
       <Suspense fallback={<SqueletteTableau lignes={6} libelle="Lecture de la clientèle" />}><Contenu b={b} clientele={clientele} /></Suspense>

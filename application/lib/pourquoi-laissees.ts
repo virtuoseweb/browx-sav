@@ -1,11 +1,11 @@
 // Mots et période de la page « Pourquoi laissées » (POURQUOI-1216). Module pur, testé par pourquoi-laissees.spec.ts.
 export const POURQUOI = {
   titre: 'Pourquoi laissées',
-  intro: 'Chaque raison pour laquelle le service vous a laissé des demandes, la plus fréquente d’abord : ce qui l’a arrêté, ce qui manque et ce qu’il faudrait changer pour qu’il le fasse seul.',
+  intro: 'Pourquoi le service vous a laissé des demandes, la raison la plus fréquente d’abord.',
   periode: 'Période',
   jours: (j: number): string => `${j} jours`,
   total: (n: number, j: number): string => `${n} demande${n > 1 ? 's' : ''} laissée${n > 1 ? 's' : ''} sur ${j} jours`,
-  compte: (decisions: number, dossiers: number): string => `${decisions} fois${dossiers !== decisions ? ` (${dossiers} dossiers)` : ''} :`,
+  compte: (decisions: number, dossiers: number): string => `${decisions} fois${dossiers !== decisions ? ` (${dossiers} demande${dossiers > 1 ? 's' : ''})` : ''} :`,
   reprises: (n: number, total: number): string => `${n === total ? 'Toutes' : `Dont ${n}`} dans des conversations reprises par l’équipe : le service s’en est retiré par règle, et cette raison est celle de la conversation rejouée sans la réponse de l’équipe.`,
   // RATTRAPEES-1219 : demandes décidées en direct, que la simulation du même message aurait fait partir avec le dernier recours du service.
   rattrapees: (n: number, total: number): string => `${n === total ? 'Toutes' : `Dont ${n}`} où le service aurait quand même répondu en simulation, par son dernier recours : une réponse pas encore prouvée, qui ne part pas seule aujourd’hui.`,
@@ -19,7 +19,8 @@ export const POURQUOI = {
   automatiser: 'Pour qu’il le fasse seul :',
   sujets: 'Sujet lu :',
   exemples: 'Exemples :',
-  dossier: (id: number): string => `dossier ${id}`,
+  exemple: 'Exemple :',
+  dossier: (id: number): string => `demande n° ${id}`, // « dossier » n'est pas un mot de l'équipe (docs/ux-equipe.md §4)
   nonDecrite: 'Raison pas encore décrite en clair.',
   vide: 'Aucune demande laissée sur cette période.',
   indisponible: 'Lecture impossible pour le moment. Rechargez la page.',

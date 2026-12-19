@@ -6,7 +6,8 @@ import { ouvrir } from './db.ts';
 import type { Base } from './db.ts';
 import * as s from './schema.ts';
 import { ecarterNotification, notificationsDejaEcartees, reglerDemandes, rouvrirDemande } from './regler-demandes.ts';
-import { notificationsEquipe } from '../application/lib/notifications.ts';
+import { notificationsEquipe, notificationsTechniques } from '../application/lib/notifications.ts';
+import { cloreAnciennes } from '../application/lib/clore-anciennes.ts';
 
 const BRUTE = process.env.SAV_TEST_DATABASE_URL;
 const URL_BASE = BRUTE && /^postgres(ql)?:\/\/[^/]*@(localhost|127\.0\.0\.1)(:\d+)?\//.test(BRUTE) ? BRUTE : undefined;
@@ -18,7 +19,7 @@ describe('régler des demandes, notifications : sur Postgres', { skip: URL_BASE 
   let passageId = 0;
   let n = 0;
   const maintenant = new Date();
-  async function demande(o: { joursDepuis: number; auteur: 'cliente' | 'equipe' }) {
+  async function demande(o: { joursDepuis: number; auteur: 'cliente' | 'equipe'; urgente?: boolean }) {
     n += 1;
     const le = new Date(maintenant.getTime() - o.joursDepuis * JOUR);
     const filId = `fil-r-${n}`;
@@ -27,7 +28,7 @@ describe('régler des demandes, notifications : sur Postgres', { skip: URL_BASE 
     await base.db.insert(s.dossiersFils).values({ dossierId: d!.id, filId } as never);
     const [dec] = await base.db.insert(s.decisions).values({
       passageId, filId, messageGmail: `m-r-${n}`, versionRouteur: 'v-test', route: 'exception', routeAujourdhui: 'exception', codeMessage: null, actions: [],
-      motif: 'formulaire_non_conforme', regle: '§4', urgente: false, dossierId: d!.id, decideLe: le,
+      motif: 'formulaire_non_conforme', regle: '§4', urgente: o.urgente === true, dossierId: d!.id, decideLe: le,
     }).returning();
     return { dossier: d!.id, decision: dec!.id };
   }
@@ -67,5 +68,32 @@ describe('régler des demandes, notifications : sur Postgres', { skip: URL_BASE 
 
     assert.equal(await rouvrirDemande(base.db, { auteur: EQUIPE, dossierId: vieille.dossier }), true);
     assert.equal(await rouvrirDemande(base.db, { auteur: EQUIPE, dossierId: recente.dossier }), false, 'jamais close : rien à rouvrir');
+  });
+
+  it('urgente d\'abord ; alertes techniques à part ; clore les anciennes : essai sans écriture, puis le geste « C\'est réglé », idempotent', async () => {
+    await base.sql`truncate fils, decisions, dossiers, dossiers_fils, exceptions_traitees, journal_reglages, notifications_ecartees, alertes restart identity cascade`;
+    const simple = await demande({ joursDepuis: 5, auteur: 'cliente' });
+    const plainte = await demande({ joursDepuis: 3, auteur: 'cliente', urgente: true });
+    const l = await notificationsEquipe(base.db, maintenant);
+    assert.deepEqual(l.map((x) => x.type), ['urgente', 'rappel_a_vous'], 'urgente en tête');
+    assert.equal(l[0]!.dossier, plainte.dossier);
+    assert.ok(!l.some((x) => x.type === 'technique'), 'jamais de notification technique pour l\'équipe');
+    assert.deepEqual(await notificationsTechniques(base.db, maintenant), []);
+    await base.db.insert(s.alertes).values({ type: 'passage_manquant', detail: 'test' });
+    assert.equal((await notificationsTechniques(base.db, maintenant)).length, 1);
+
+    const essai = await cloreAnciennes(base.db, { avant: new Date(maintenant.getTime() - 4 * JOUR), appliquer: false }, maintenant);
+    assert.deepEqual(essai.ids, [simple.dossier], 'seulement avant la date');
+    assert.deepEqual(essai.par_statut, { aVous: 1 });
+    assert.equal(essai.closes, 0);
+    assert.equal((await base.db.select().from(s.journalReglages)).length, 0, 'essai : rien d\'écrit');
+    await assert.rejects(cloreAnciennes(base.db, { avant: maintenant, appliquer: true }, maintenant));
+    const fait = await cloreAnciennes(base.db, { avant: maintenant, appliquer: true, auteur: EQUIPE }, maintenant);
+    assert.equal(fait.closes, 2);
+    const journal = (await base.db.select().from(s.journalReglages)).map((j) => `${j.cle}:${j.auteur}`).sort();
+    assert.deepEqual(journal, [`demande_reglee:${EQUIPE}`, `demande_reglee:${EQUIPE}`, `exception_traitee:${EQUIPE}`, `exception_traitee:${EQUIPE}`]);
+    assert.deepEqual(await notificationsEquipe(base.db, maintenant), [], 'plus rien du passé');
+    const encore = await cloreAnciennes(base.db, { avant: maintenant, appliquer: true, auteur: EQUIPE }, maintenant);
+    assert.equal(encore.a_clore + encore.closes, 0, 'idempotent');
   });
 });

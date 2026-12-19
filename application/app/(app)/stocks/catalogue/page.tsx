@@ -11,7 +11,7 @@ import '../logistique.css';
 import { OngletsStocks } from '../onglets.tsx';
 
 export const dynamic = 'force-dynamic';
-export const metadata = { title: 'Contrôle du catalogue' };
+export const metadata = { title: 'Contrôle du catalogue · SAV Brow.X' };
 
 const AFFICHEES = 50;
 
@@ -22,21 +22,21 @@ function Tableau({ lignes, nom }: { lignes: readonly LigneControle[]; nom: strin
       <div className="tableau-cadre">
         <table className="empilable lg-tableau" aria-label={nom}>
           <thead>
-            <tr><th scope="col">Produit</th><th scope="col">Variante</th><th scope="col">SKU</th><th scope="col">Ce qui ne va pas</th></tr>
+            <tr><th scope="col">Produit</th><th scope="col">Variante</th><th scope="col">Code</th><th scope="col">Ce qui ne va pas</th></tr>
           </thead>
           <tbody>
             {lignes.slice(0, AFFICHEES).map((l, i) => (
               <tr key={`${l.sku}-${i}`}>
                 <td data-libelle="Produit">{l.produit}</td>
                 <td data-libelle="Variante">{l.variante}</td>
-                <td data-libelle="SKU"><span className="code">{l.sku}</span></td>
+                <td data-libelle="Code"><span className="code">{l.sku}</span></td>
                 <td data-libelle="Ce qui ne va pas">{l.probleme}</td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
-      {lignes.length > AFFICHEES && <p className="caption secondaire marge-nulle">{AFFICHEES} premières lignes sur {lignes.length} : le fichier CSV les contient toutes.</p>}
+      {lignes.length > AFFICHEES && <p className="caption secondaire marge-nulle">{AFFICHEES} premières lignes sur {lignes.length} : le tableau téléchargé les contient toutes.</p>}
     </>
   );
 }
@@ -70,14 +70,14 @@ export default async function PageControleCatalogue() {
   const sections: { id: string; titre: string; lignes: LigneControle[] }[] = [
     { id: 'cc-sans-ean', titre: 'Sans code-barres valide', lignes: r.sansEan },
     { id: 'cc-doublons', titre: 'Doublons', lignes: r.doublons },
-    { id: 'cc-sans-stock', titre: 'Produit actif sans stock', lignes: r.sansStock },
+    { id: 'cc-sans-stock', titre: 'Actifs sans stock', lignes: r.sansStock },
     { id: 'cc-entrepot-seul', titre: 'À l’entrepôt, pas dans la boutique', lignes: r.entrepotSeul },
     { id: 'cc-boutique-seule', titre: 'Dans la boutique, pas à l’entrepôt', lignes: r.boutiqueSeule },
     ...(f === null ? [] : [{ id: 'cc-prix-nul', titre: 'Prix nul', lignes: f.prixNul }, { id: 'cc-fiche-abimee', titre: 'Fiche abîmée', lignes: f.ficheAbimee }]),
   ];
   return (
     <>
-      <EnTete titre="Contrôle du catalogue" phrase="Ce qui ne colle pas entre la boutique et l’entrepôt, d’après la dernière lecture." actions={<a className="bouton bouton-secondaire" href="/stocks/catalogue/export" data-export-csv>Télécharger en CSV</a>} /><OngletsStocks actif="catalogue" />
+      <EnTete titre="Contrôle du catalogue" phrase="Ce qui ne colle pas entre la boutique et l’entrepôt, d’après la dernière lecture." actions={<a className="bouton bouton-secondaire" href="/stocks/catalogue/export" data-export-csv>Télécharger le tableau</a>} /><OngletsStocks actif="catalogue" />
       <div className="lg-resume">
         <DerniereLecture luLe={luLe} maintenant={maintenant} />
         <p className="secondaire marge-nulle" data-resume-controle>{sections.map((s) => `${s.lignes.length} ${s.titre.toLowerCase()}`).join(' · ')}</p>
@@ -89,7 +89,7 @@ export default async function PageControleCatalogue() {
       ))}
       {f === null && (
         <Section id="cc-prix" titre="Prix et fiches">
-          <p className="secondaire marge-nulle">Prix et fiches : relevés au prochain passage.</p>
+          <p className="secondaire marge-nulle">Relevés au prochain passage.</p>
         </Section>
       )}
     </>

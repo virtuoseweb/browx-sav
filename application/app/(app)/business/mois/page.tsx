@@ -7,7 +7,7 @@ import { EtatVide, Section } from '../../../../lib/affichage.tsx';
 import { base } from '../../../../lib/base.ts';
 import { chargerMois } from '../../../../lib/chiffres-mois-donnees.ts';
 import type { EtatMois, LigneMois } from '../../../../lib/chiffres-mois.ts';
-import { MOIS, TEXTES, euros, nombre, pourcent } from '../../../../lib/chiffres-textes.ts';
+import { MOIS, TEXTES, euros, nombre, pourcent, AUCUN_CHIFFRE } from '../../../../lib/chiffres-textes.ts';
 import { CHIFFRES_EQUIPE as M } from '../../../../lib/vocabulaire-equipe.ts';
 import { BandeauFraicheur } from '../bandeau-fraicheur.tsx';
 
@@ -45,12 +45,12 @@ export default async function ParMois() {
     return (<><EnTeteEquipe titre="Par mois" courant="Par mois" ariane={[{ href: '/business', libelle: M.titre }]} /><EtatVide>{TEXTES.sourceIllisible}</EtatVide></>);
   }
   if (b.etat === 'vide') {
-    return (<><EnTeteEquipe titre="Par mois" courant="Par mois" ariane={[{ href: '/business', libelle: M.titre }]} /><BandeauFraicheur couverture={b.couverture} dernierJour={null} /><EtatVide>Aucun chiffre enregistré pour le moment.</EtatVide></>);
+    return (<><EnTeteEquipe titre="Par mois" courant="Par mois" ariane={[{ href: '/business', libelle: M.titre }]} /><BandeauFraicheur couverture={b.couverture} dernierJour={null} /><EtatVide>{AUCUN_CHIFFRE}</EtatVide></>);
   }
   return (
     <>
       <EnTeteEquipe titre="Par mois" courant="Par mois" ariane={[{ href: '/business', libelle: M.titre }]}
-        actions={<Link href="/business/mois/export" className="bouton bouton-secondaire" data-export prefetch={false}>Télécharger en CSV</Link>} />
+        actions={<Link href="/business/mois/export" className="bouton bouton-secondaire" data-export prefetch={false}>Télécharger le tableau</Link>} />
       <BandeauFraicheur couverture={b.couverture} dernierJour={b.dernierJour} />
       <Section titre="Les 13 derniers mois" id="titre-mois">
         <div className="tableau-cadre" tabIndex={0} role="region" aria-label="Chiffres mois par mois">

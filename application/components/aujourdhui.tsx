@@ -25,6 +25,7 @@ import type { Lu, ReglagesLus } from '../../store/tableau.ts';
 import type { Role } from '../../store/reglages.ts';
 import { base } from '../lib/base.ts';
 import { Marqueur, SourceIndisponible, Squelette } from '../lib/affichage.tsx';
+import { MarqueurUrgente } from './marqueur-etat.tsx';
 import { LienCommande } from './crm.tsx';
 import { ExtraitCliente } from './extrait-cliente.tsx';
 import { traiter } from '../app/(app)/exceptions/commandes-exceptions.ts';
@@ -100,6 +101,7 @@ interface Demande {
   recuSource: 'gmail' | 'lecture';
   derniere: number | null; // exception à montrer (la plus récente du routeur, sinon celle de l'exécuteur), sinon la dernière décision
   nombre: number; // exceptions non réglées : « C'est réglé » d'ici n'en règle qu'une, il n'est proposé que pour une seule (jamais pour 0)
+  urgente?: boolean; // une décision du routeur l'a marquée urgente (lib/demandes-base.ts urgenteEnBase, la même lecture que Demandes)
 }
 interface LigneDemande {
   depuis: Date;
@@ -112,10 +114,11 @@ interface LigneDemande {
   nombre: number;
   sujet: string;
   raison: string | null;
+  urgente: boolean;
 }
 
 // Demandes en attente : l'ensemble « À vous de répondre » de la référence (lib/demandes-base.ts, requeteAVousAccueil : même ensemble et même
-// compte que /dossiers?vue=a-vous), une ligne par demande, les plus anciennes d'abord, sans borne de date (une cliente sans réponse ne
+// compte que /dossiers?vue=a-vous), une ligne par demande, les urgentes puis les plus anciennes d'abord, sans borne de date (une cliente sans réponse ne
 // disparaît jamais en silence). Une exception sans dossier (conversation rattachée à aucune demande : requeteDecision, store/db.ts) n'a ni page ni suite possible
 // pour l'équipe : comptée à part (une par conversation) et dite en mots, jamais nommée ni comptée dans « Voir les N ».
 async function demandesEnAttente(recents: boolean): Promise<{ demandes: Demande[]; plus: boolean; sansPage: number }> {
@@ -158,7 +161,7 @@ async function lignesDe(demandes: Demande[]): Promise<LigneDemande[]> {
     // « À vous » : une réponse tapée dans Gmail (`fil_humain`) qui revient ici veut dire que la cliente a réécrit après (Simon, 2026-12-15).
     const raison = l.motif === 'fil_humain' ? CLIENTE_A_REECRIT : raisonExacte(l.motif, { a: l.a, b: l.b, langue: l.langue ?? retenue.langue, filDejaLu: dejaLu });
     return [{
-      depuis: d.depuis, recuLe: d.recuLe, recuSource: d.recuSource, decision: l.id, source, dossier: d.dossier, fil: l.fil, nombre: d.nombre,
+      depuis: d.depuis, recuLe: d.recuLe, recuSource: d.recuSource, decision: l.id, source, dossier: d.dossier, fil: l.fil, nombre: d.nombre, urgente: d.urgente === true,
       sujet: sujetAffine(cle === null ? SUJET_AUTRE : sujetAffiche(cle), sousLues.get(d.dossier), true),
       // La raison générique (« Demande à lire ») n'apprend rien de plus que la ligne elle-même : tue.
       // Sans exception en attente (prise, envoi incertain), le motif de la dernière décision n'est pas une raison d'attendre.
@@ -254,7 +257,7 @@ function ListeDemandes({ lignes, maintenant, role, noms, fils, boite = null }: {
       repondu: fil != null && reponduDansGmail(fil.messages, boite, l.depuis),
     };
   });
-  // Une seule action en encre par écran : la première demande à laquelle il reste à répondre ; les autres en bouton secondaire.
+  // Une seule action en encre par écran : la première demande à laquelle il reste à répondre ; les autres en lien discret, la ligne entière cliquable.
   const encre = vues.findIndex((v) => !v.repondu);
   return (
     <ol className="aj-demandes">
@@ -265,6 +268,7 @@ function ListeDemandes({ lignes, maintenant, role, noms, fils, boite = null }: {
             <div className="aj-demande-corps">
               <p className="aj-qui">
                 {nom === null ? <span className="squelette aj-squelette-nom" aria-hidden="true" /> : <span className="fort aj-nom">{nom}</span>}
+                {l.urgente && <span className="aj-urgente"><MarqueurUrgente /></span>}
                 <span className="aj-sujet">{l.sujet}</span>
                 {repondu
                   ? <span className="aj-raison"><Marqueur famille="etat-envoi">{AUJOURDHUI.reponduDansGmail}</Marqueur></span>
@@ -286,7 +290,9 @@ function ListeDemandes({ lignes, maintenant, role, noms, fils, boite = null }: {
                   </form>
                 )
                 : (
-                  <Link href={`/dossiers/${l.dossier}`} className={`bouton ${i === encre ? 'bouton-principal' : 'bouton-secondaire'}`}>
+                  // Réunion du 17/12 (« boutons redondants ») : la ligne entière ouvre la demande (lien étiré, aj-etire) ; seule la première à
+                  // traiter garde un bouton, les autres disent l'action en lien discret.
+                  <Link href={`/dossiers/${l.dossier}`} className={i === encre ? 'bouton bouton-principal aj-etire' : 'aj-lien-ligne aj-etire'}>
                     {BOUTONS.lireEtRepondre}<span className="masque">{AUJOURDHUI.aCliente(lu)}</span>
                   </Link>
                 )}

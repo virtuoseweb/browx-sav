@@ -25,10 +25,12 @@ export default async function Revendeuses() {
     console.error(`[mes-chiffres] revendeuses : ${e instanceof Error ? e.name : 'erreur'}`);
     return (<><EnTeteEquipe titre="Revendeuses" courant="Revendeuses" ariane={ariane} /><EtatVide>Les revendeuses sont illisibles pour le moment : réessayez dans quelques minutes.</EtatVide></>);
   }
+  // Aucune revendeuse : un état vide seul, sans résumé à zéro, sans bouton de téléchargement d'un tableau vide ni note de lecture (2026-12-19).
+  if (lignes.length === 0) return (<><EnTeteEquipe titre="Revendeuses" courant="Revendeuses" ariane={ariane} phrase="Les demandes de professionnelles, leurs commandes depuis la demande et la forme de leurs identifiants." /><EtatVide>Aucune demande de revendeuse pour le moment.</EtatVide></>);
   const t = totauxRevendeuses(lignes);
   return (
     <>
-      <EnTeteEquipe titre="Revendeuses" courant="Revendeuses" ariane={ariane} phrase="Les demandes de professionnelles, leurs commandes depuis la demande et la forme de leurs identifiants." actions={<Link href="/business/revendeuses/export" prefetch={false} className="bouton bouton-secondaire">Exporter en CSV</Link>} />
+      <EnTeteEquipe titre="Revendeuses" courant="Revendeuses" ariane={ariane} phrase="Les demandes de professionnelles, leurs commandes depuis la demande et la forme de leurs identifiants." actions={<Link href="/business/revendeuses/export" prefetch={false} className="bouton bouton-secondaire">Télécharger le tableau</Link>} />
       <Section titre="Résumé" id="resume">
         <p className="marge-nulle" data-total={t.demandes}>
           <span className="cf-nombre">{nombre(t.demandes)}</span> revendeuse{t.demandes > 1 ? 's' : ''}, <span className="cf-nombre">{nombre(t.reliees)}</span> reliée{t.reliees > 1 ? 's' : ''} à une cliente Shopify,{' '}

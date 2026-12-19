@@ -7,9 +7,10 @@ import { desc, inArray } from 'drizzle-orm';
 import { EnTete, EtatVide } from '../../../lib/affichage.tsx';
 import { base } from '../../../lib/base.ts';
 import { notificationsDeLaRequete } from '../../../components/compteur-notifications.tsx';
-import type { NotificationEquipe } from '../../../lib/notifications.ts';
-import { clientesDesDecisions, nomAffiche, nomsDesClientes } from '../../../lib/noms-clients.ts';
-import { nomLuDuFil } from '../../../lib/nom-affiche.ts';
+import { CATEGORIES_NOTIFICATION, CLASSEMENT, URGENCES, filtrerNotifications, notificationsTechniques, trierNotifications } from '../../../lib/notifications.ts';
+import type { CategorieNotification, NotificationEquipe, Urgence } from '../../../lib/notifications.ts';
+import { clientesDesDecisions, nomsDesClientes } from '../../../lib/noms-clients.ts';
+import { nomLuDuFil, nomPourCarte } from '../../../lib/nom-affiche.ts';
 import { extraitDeLaCliente } from '../../../lib/aujourdhui.ts';
 import { boiteSav, filAffiche } from '../../../lib/lecture-directe.ts';
 import { lireFilsGardes } from '../../../../store/fils-gardes.ts';
@@ -26,12 +27,22 @@ const TITRE: Record<NotificationEquipe['type'], string> = {
   rappel_a_vous: 'Rappel',
   vieilles_a_vous: 'Demandes anciennes',
   regler_attente: 'Passer en Réglée ?',
+  urgente: 'À regarder en premier',
+  technique: 'Alertes techniques',
+};
+const lire = <K extends string>(v: unknown, cles: Record<K, string>): K | null => (typeof v === 'string' && Object.hasOwn(cles, v) ? (v as K) : null);
+const lienFiltre = (f: { urgence: Urgence | null; categorie: CategorieNotification | null }): string => {
+  const q = new URLSearchParams();
+  if (f.urgence !== null) q.set('urgence', f.urgence);
+  if (f.categorie !== null) q.set('categorie', f.categorie);
+  const t = q.toString();
+  return t === '' ? '/notifications' : `/notifications?${t}`;
 };
 
 interface Apercu { nom: string; extrait: string | null }
 
 // Cliente et dernier message de chaque demande nommée : dernière décision du routeur (empreinte, n° de commande), fils gardés en base.
-async function apercus(ids: number[], role: 'admin' | 'equipe'): Promise<Map<number, Apercu>> {
+async function apercus(ids: number[]): Promise<Map<number, Apercu>> {
   if (ids.length === 0) return new Map();
   const { db } = base();
   const l = await db.select({ id: decisions.id, dossier: decisions.dossierId, fil: decisions.filId }).from(decisions)
@@ -48,7 +59,7 @@ async function apercus(ids: number[], role: 'admin' | 'equipe'): Promise<Map<num
   return new Map([...derniere.entries()].map(([dossier, d]) => {
     const f = fils.get(d.fil);
     const nomMail = f === undefined ? null : nomLuDuFil(f.messages, (a) => boite !== null && estAdresseBrowX(a.trim(), boite));
-    const nom = nomAffiche(noms?.n ?? null, noms?.c.get(d.id)?.empreinte ?? null, role, nomMail);
+    const nom = nomPourCarte(noms?.n ?? null, noms?.c.get(d.id)?.empreinte ?? null, nomMail, dossier);
     return [dossier, { nom, extrait: f === undefined ? null : extraitDeLaCliente(f.messages, boite) }];
   }));
 }
@@ -56,22 +67,54 @@ async function apercus(ids: number[], role: 'admin' | 'equipe'): Promise<Map<num
 export default async function Notifications({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const [r, role] = await Promise.all([searchParams, roleCourant()]);
   const reglees = typeof r.reglees === 'string' ? Number(r.reglees) : null;
-  const liste = await notificationsDeLaRequete().catch(() => null);
+  const urgence = lire(r.urgence, URGENCES);
+  const categorie = lire(r.categorie, CATEGORIES_NOTIFICATION);
+  // L'équipe ne voit que ce qui la concerne ; les alertes techniques (passages, connecteurs) s'ajoutent pour l'administration seule.
+  const [equipe, techniques] = await Promise.all([
+    notificationsDeLaRequete().catch(() => null),
+    role === 'admin' ? notificationsTechniques(base().db, new Date()).catch(() => []) : Promise.resolve([]),
+  ]);
+  const toutes = equipe === null ? null : trierNotifications([...equipe, ...techniques]);
+  const liste = toutes === null ? null : filtrerNotifications(toutes, { urgence, categorie });
+  const compte = (f: { urgence?: Urgence | null; categorie?: CategorieNotification | null }): number => (toutes === null ? 0 : filtrerNotifications(toutes, f).length);
+  // Seulement les catégories présentes (ou celle choisie) : l'équipe ne voit jamais « Technique ».
+  const categoriesVues = (Object.keys(CATEGORIES_NOTIFICATION) as CategorieNotification[]).filter((c) => c === categorie || compte({ categorie: c }) > 0);
   const vus = liste === null ? new Map<number, Apercu>()
-    : await apercus([...new Set(liste.flatMap((n) => (n.dossier === null ? [] : [n.dossier])))], role ?? 'equipe').catch(() => new Map<number, Apercu>());
+    : await apercus([...new Set(liste.flatMap((n) => (n.dossier === null ? [] : [n.dossier])))]).catch(() => new Map<number, Apercu>());
   return (
     <>
       <EnTete titre="Notifications" />
       {reglees !== null && <p className="secondaire" role="status">{reglees === 0 ? 'Rien à changer.' : `${reglees} ${reglees === 1 ? 'demande passée' : 'demandes passées'} en Réglée.`}</p>}
+      {toutes !== null && toutes.length > 0 && (
+        <nav className="notifications-filtres" aria-label="Trier les notifications">
+          <div className="segmente" data-filtre-urgence>
+            <Link href={lienFiltre({ urgence: null, categorie })} aria-current={urgence === null ? 'page' : undefined}>Toutes</Link>
+            {(Object.keys(URGENCES) as Urgence[]).filter((u) => u === urgence || compte({ urgence: u, categorie }) > 0).map((u) => (
+              <Link key={u} href={lienFiltre({ urgence: u, categorie })} aria-current={urgence === u ? 'page' : undefined} data-urgence={u}>
+                {URGENCES[u]} ({compte({ urgence: u, categorie })})
+              </Link>
+            ))}
+          </div>
+          <div className="segmente" data-filtre-categorie>
+            <Link href={lienFiltre({ urgence, categorie: null })} aria-current={categorie === null ? 'page' : undefined}>Tout</Link>
+            {categoriesVues.map((c) => (
+              <Link key={c} href={lienFiltre({ urgence, categorie: c })} aria-current={categorie === c ? 'page' : undefined}>
+                {CATEGORIES_NOTIFICATION[c]} ({compte({ urgence, categorie: c })})
+              </Link>
+            ))}
+          </div>
+        </nav>
+      )}
       {liste === null ? <p className="secondaire">Les notifications ne se lisent pas pour l’instant. Réessayez dans un instant.</p>
-        : liste.length === 0 ? <EtatVide>Rien à signaler.</EtatVide>
+        : liste.length === 0 ? <EtatVide>{toutes !== null && toutes.length > 0 ? 'Rien dans ce choix.' : 'Rien à signaler.'}</EtatVide>
         : (
           <ul className="liste-notifications">
             {liste.map((n) => {
               const a = n.dossier === null ? undefined : vus.get(n.dossier);
               return (
-                <li key={n.cle} className="carte notification-carte" data-notification={n.type}>
+                <li key={n.cle} className="carte notification-carte" data-notification={n.type} data-urgence={CLASSEMENT[n.type].urgence}>
                   <p className="notification-titre">
+                    <span className="notification-urgence" data-urgence={CLASSEMENT[n.type].urgence}>{URGENCES[CLASSEMENT[n.type].urgence]}</span>{' '}
                     <strong>{TITRE[n.type]}</strong>
                     {a !== undefined && <span data-notification-cliente> · {a.nom}</span>}
                   </p>
@@ -83,7 +126,7 @@ export default async function Notifications({ searchParams }: { searchParams: Pr
                     </details>
                   )}
                   <div className="form-ligne">
-                    <Link className="bouton bouton-secondaire" href={n.lien}>{n.type === 'vieilles_a_vous' ? 'Les relire' : 'Ouvrir'}</Link>
+                    <Link className="bouton bouton-secondaire" href={n.lien}>{n.type === 'vieilles_a_vous' ? 'Les relire' : n.type === 'technique' ? 'Voir les alertes' : 'Ouvrir'}</Link>
                     {n.type === 'regler_attente' && (
                       <form action={regler}>
                         {n.dossiers.map((d) => <input key={d} type="hidden" name="dossier" value={d} />)}
@@ -100,6 +143,7 @@ export default async function Notifications({ searchParams }: { searchParams: Pr
             })}
           </ul>
         )}
+      {role === 'admin' && <p className="secondaire"><Link href="/notifications/anciennes">Clore toutes les demandes jusqu’à une date</Link></p>}
     </>
   );
 }

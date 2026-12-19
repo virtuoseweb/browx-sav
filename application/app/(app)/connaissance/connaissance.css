@@ -52,3 +52,15 @@
   .kc-recent > a, .kc-tableau .kc-question a { display: flex; align-items: center; min-height: var(--cible-tactile); }
   .kc-sources a { display: inline-flex; align-items: center; min-height: var(--cible-tactile); }
 }
+/* Pages de la liste (réunion du 2026-12-17) : « Page suivante » en bouton plein, nombre de lignes réglable. */
+.kc-pages { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--e-3); padding-top: var(--e-2); }
+.kc-pages-nav { display: flex; flex-wrap: wrap; gap: var(--e-2); }
+.kc-pages-taille { display: flex; align-items: center; gap: var(--e-2); }
+.kc-pages-choix { display: flex; align-items: center; gap: var(--e-2); }
+.kc-pages-choix .champ { width: auto; min-width: 80px; }
+@media (max-width: 600px) {
+  .kc-pages { flex-direction: column; align-items: stretch; }
+  .kc-pages-nav .bouton { flex: 1; justify-content: center; }
+}
+/* Choix « Qui répond » (tour 2) : le choix en vigueur est marqué, sans être un bouton principal (un seul principal par écran). */
+.kc-etiquette-choix .bouton[aria-pressed='true'] { background: var(--action-soft); border-color: var(--action); color: var(--action-fort); font-weight: 600; }

@@ -5,6 +5,7 @@ import { redirect } from 'next/navigation';
 import { auth, autorisee } from '../../../auth.ts';
 import { base } from '../../../lib/base.ts';
 import { roleDe } from '../../../../store/reglages.ts';
+import { cloreAnciennes, finDuJourParis } from '../../../lib/clore-anciennes.ts';
 import { REGLER_MAX, ecarterNotification, reglerDemandes, rouvrirDemande } from '../../../../store/regler-demandes.ts';
 
 async function membre(): Promise<string> {
@@ -40,4 +41,17 @@ export async function ecarter(f: FormData): Promise<void> {
   if (typeof cle === 'string') await ecarterNotification(base().db, { auteur, cle });
   revalidatePath('/', 'layout');
   redirect(retour(f, '/notifications'));
+}
+
+// Clore toutes les demandes d'avant une date (Brow.X, 2026-12-19) : administration seule, case de confirmation cochée, même geste et même journal
+// que « C'est réglé » (lib/clore-anciennes.ts). Réclamations Futurlog et envois en cours restent ouverts.
+export async function cloreAvant(f: FormData): Promise<void> {
+  const auteur = await membre();
+  if (roleDe(auteur, autorisee(auteur), process.env.ADRESSES_ADMIN) !== 'admin') redirect('/notifications/anciennes');
+  const jour = f.get('avant');
+  const avant = typeof jour === 'string' ? finDuJourParis(jour) : null;
+  if (avant === null || f.get('confirme') !== 'oui') redirect('/notifications/anciennes');
+  const bilan = await cloreAnciennes(base().db, { avant, appliquer: true, auteur });
+  revalidatePath('/', 'layout');
+  redirect(`/notifications/anciennes?reglees=${bilan.closes}`);
 }

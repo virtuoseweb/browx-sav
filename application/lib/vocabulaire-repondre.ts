@@ -62,6 +62,12 @@ export const REPONDRE = {
   enregistrement: 'Enregistrement…',
   annuler: 'Annuler',
   enregistree: 'Réponse enregistrée. Elle est dans la liste « Réponses types », pour toute l’équipe.',
+  // Réunion du 2026-12-17 : un seul bouton par formulaire, l'état dit en clair (enregistrée ou non, et où la retrouver).
+  enregistreeNommee: (titre: string) => `Réponse «\u00a0${titre}\u00a0» enregistrée. Vous la trouvez en tête de «\u00a0Réponses types\u00a0», rubrique «\u00a0Réponses de l’équipe\u00a0».`,
+  boutonEnregistrer: 'Enregistrer',
+  boutonConfirmer: 'Confirmer l’enregistrement',
+  apercuPret: 'Relisez le texte ci-dessus, puis cliquez sur «\u00a0Confirmer l’enregistrement\u00a0».',
+  pasEnregistree: 'Pas enregistrée.',
   // Refus
   refus: {
     vide: 'Écrivez d’abord la réponse à enregistrer.',
@@ -84,6 +90,7 @@ export const REPONDRE = {
 export const REPONSES_EQUIPE = {
   titre: 'Réponses enregistrées par l’équipe',
   intro: 'Elles ne partent jamais seules : on les choisit dans « Répondre », sur une demande, puis on les relit.',
+  illisible: 'Cette liste n’a pas pu être lue. Rechargez la page dans un instant.',
   vide: 'Aucune réponse enregistrée pour l’instant. Sur une demande, écrivez une réponse puis cliquez sur « Enregistrer comme réponse type ».',
   par: (qui: string, date: string) => `Enregistrée par ${qui}, le ${date}`,
   renommer: 'Renommer',
@@ -94,6 +101,13 @@ export const REPONSES_EQUIPE = {
   renommee: 'Nom modifié.',
   supprimee: 'Réponse supprimée.',
   introuvable: 'Cette réponse n’existe plus. Rechargez la page.',
+  // Réunion du 2026-12-17 : ranger une réponse de l'équipe sous le motif d'une réponse type, par un choix clair puis un bouton ; rien n'est remplacé ici.
+  motif: 'Utiliser ce texte pour une réponse type',
+  motifChoisir: 'Choisir le motif',
+  motifOuvrir: 'Ouvrir',
+  motifAide: 'La réponse type s’ouvre avec ce texte à côté. Rien n’est remplacé avant que vous cliquiez sur «\u00a0Enregistrer\u00a0».',
+  motifAutres: 'Autres réponses',
+  gerer: 'Renommer ou supprimer',
 };
 
 // Voie C (Simon, 2026-11-23) : section « Appris par le service » de Réponses types (components/modeles-appris.tsx). Mots simples, sans code.

@@ -4,10 +4,18 @@ Langage visuel fourni par Simon (2026-11-11, DESIGN.md « Vercel Inspired »), r
 tableaux, chronologies, canvas. Le guide d'origine décrit une page marketing ; ses manques (survol, focus, chargement, écrans
 d'application) sont tranchés au §8. Aucun logo ni marque de tiers dans l'application : seulement ce langage.
 
+**Habillage Brow.X (réunion du 2026-12-17, « branding aux couleurs de Brow.X », « plus de couleur », « boutons simplifiés »).** Couleurs et logo
+relevés sur le thème Shopify public de browxprofessionnel.com : bordeaux du logo (`#840113`, titres `#911d2e`), rose pâle de l'en-tête
+(`#fce9e7`), vert sauge de la marque (`#606b57`, `#acbf9b`, fonds `#f3f6ef`). Le site emploie Figtree, Asap et Montserrat ; l'application garde
+Geist (chargée sans réseau au build). Le logo (`application/components/marque-browx.png`, recadré du fichier public `MainLogo.ai.png`) est le
+seul logo de l'application : barre du haut et écran de connexion. Les noms de jetons n'ont pas changé : seules leurs valeurs ont suivi.
+
 ## 1. Principes
 
-- **L'encre est la marque.** `#171717` porte le texte, l'action principale et les surfaces inversées. Aucune couleur d'accent.
-- **Une action principale par écran**, en encre ; tout le reste est secondaire (blanc et filet).
+- **Le bordeaux est la marque, le vert est l'action.** `marque` (bordeaux) signe l'application : logo, liseré de 3 px en haut de la barre,
+  ligne active du menu, titres de groupe des Réglages ; jamais un bouton. `action` (vert sauge foncé) porte le bouton principal. L'encre
+  `ink` reste la couleur du texte.
+- **Une action principale par écran**, en vert ; tout le reste est secondaire (blanc et filet `filet-bouton`), le destructif en rouge plein.
 - **Rayon de 6 px dans l'application, jamais de pilule**, marqueurs et onglets compris (décision de Simon ; le guide prévoit des
   pilules pour le marketing seulement).
 - **Graisse 600 au plus.** La voix des titres vient de l'interlettrage négatif, pas de la graisse.
@@ -19,15 +27,24 @@ d'application) sont tranchés au §8. Aucun logo ni marque de tiers dans l'appli
 
 | Jeton | Valeur | Usage |
 | --- | --- | --- |
-| `ink` | `#171717` | texte principal, bouton principal, surface inversée |
+| `marque` | `#911d2e` | liseré de la barre, filet de la ligne active du menu, filet des titres de section des Réglages |
+| `marque-deep` | `#840113` | texte de marque : « SAV » de la barre, ligne active du menu (9:1 sur `marque-soft`), titres de groupe |
+| `marque-soft` | `#fce9e7` | fond de la ligne active du menu, sélection de texte |
+| `marque-pale` | `#fdf4f3` | en-tête des cartes de lecture des Réglages |
+| `action` | `#3f5a3a` | bouton principal (texte blanc 7,68:1), lien de pagination, case cochée |
+| `action-fort` | `#2d4229` | survol du bouton principal ; texte d'un choix en cours (9:1 sur `action-soft`) |
+| `on-action` | `#ffffff` | texte sur `action` |
+| `action-soft` | `#e6ecde` | fond d'un choix en cours (segment, bouton `aria-current`), survol de la pagination |
+| `filet-bouton` | `#c9cfc1` | filet d'un bouton secondaire (le texte nomme le bouton ; le filet le rend visible sur la page) |
+| `ink` | `#171717` | texte principal, surface inversée (17,9:1 sur blanc, 16,4:1 sur `canvas-soft`) |
 | `on-ink` | `#ffffff` | texte sur encre |
 | `body` | `#4d4d4d` | texte secondaire, liens du menu inactifs |
 | `mute` | `#888888` | indications et texte d'appoint, jamais une information nécessaire (voir §8) |
-| `hairline` | `#ebebeb` | filets, bordures de carte, de champ, lignes de tableau |
-| `hairline-strong` | `#a1a1a1` | filet appuyé, bordure de champ au survol |
+| `hairline` | `#e1e3dc` | filets, bordures de carte, de champ, lignes de tableau |
+| `hairline-strong` | `#a3a99c` | filet appuyé, bordure de champ au survol |
 | `canvas` | `#ffffff` | cartes, fenêtres, champs |
-| `canvas-soft` | `#fafafa` | fond de page, en-tête de tableau |
-| `canvas-soft-2` | `#f5f5f5` | survol, zone en retrait, squelette |
+| `canvas-soft` | `#f3f6ef` | fond de page (sauge pâle : les cartes blanches s'en détachent), en-tête de tableau |
+| `canvas-soft-2` | `#e9eee3` | survol, zone en retrait, squelette |
 | `link` | `#0070f3` | lien, information, focus |
 | `link-deep` | `#0761d1` | lien pressé ou visité |
 | `link-soft` | `#d3e5ff` | fond d'information |
@@ -42,9 +59,9 @@ d'application) sont tranchés au §8. Aucun logo ni marque de tiers dans l'appli
 | `success-soft` | `#ddf3e4` | fond de succès |
 | `beta-deep` | `#5b1f9e` | texte et pastille de l'étiquette « Bêta · proposition » de la démonstration (8,1:1 sur `beta-soft`) |
 | `beta-soft` | `#efe5fa` | fond de l'étiquette bêta ; famille distincte de l'attention (orange) |
-| `selection` | `#171717` sur `#f2f2f2` | sélection de texte |
+| `selection` | `ink` sur `#fce9e7` | sélection de texte |
 
-Dégradé de l'écran de connexion, un seul objet, ordre fixe : `#007cf0` → `#00dfd8`, `#7928ca` → `#ff0080`, `#ff4d4d` → `#f9cb28`.
+Dégradé de l'écran de connexion, un seul objet, ordre fixe, aux couleurs Brow.X : `#ffe0dd` → `#911d2e` → `#fce9e7` → `#acbf9b` → `#606b57`.
 
 ## 3. Typographie
 
@@ -100,8 +117,8 @@ Pas de 64, 100 ni 9999 px dans l'application. Seul cercle permis : la pastille d
 
 ## 7. Composants de l'application
 
-- **Barre du haut** (mesurée au lot U8) : 56 px, collante, fond `canvas`, filet bas. Trois zones : le nom du service à gauche (lien vers
-  Aujourd'hui), un **champ unique** au centre, à droite la **phrase d'état** et le menu Compte (bouton secondaire, panneau de niveau 4 :
+- **Barre du haut** (mesurée au lot U8) : 56 px, collante, fond `canvas`, filet bas, liseré `marque` de 3 px en haut. Trois zones : le logo
+  Brow.X (26 px de haut) et le mot « SAV » en `marque-deep` à gauche (lien vers Aujourd'hui, nom accessible « SAV Brow.X »), un **champ unique** au centre, à droite la **phrase d'état** et le menu Compte (bouton secondaire, panneau de niveau 4 :
   adresse et déconnexion). Un lien d'évitement « Aller au contenu » la précède, visible au focus.
   - Champ unique : 560 px au plus, 32 px, rayon 6 px. Agent ouvert, texte indicatif « Chercher une cliente ou poser une question » : une
     saisie propose deux gestes sous le champ, « Chercher » (fiche d'une cliente ou d'une commande) et « Demander » (panneau de l'agent),
@@ -112,8 +129,8 @@ Pas de 64, 100 ni 9999 px dans l'application. Seul cercle permis : la pastille d
     de l'état (arrêt, envoi réel, mode), qui ne sont plus dans la barre. Jusqu'à 900 px, elle quitte la barre pour la tête du menu, en
     pleine largeur, et son panneau s'ouvre en place sous elle, au niveau 1 (menu visible d'emblée de 601 à 900 px, derrière « Menu » au téléphone).
   - L'état, le champ et les compteurs sont lus par le layout : ils datent du dernier chargement complet de la page, pas de la navigation interne.
-- **Menu latéral** : 240 px, collant sous la barre, défile seul ; lignes de 32 px en `body-sm`, rayon 6 px ; ligne active en `ink`, graisse
-  500, avec un indicateur d'encre de 2 px à gauche (sans rayon), inactive en `body`. **Équipe** : treize entrées (Aujourd'hui, Notifications, Demandes,
+- **Menu latéral** : 240 px, collant sous la barre, défile seul ; lignes de 32 px en `body-sm`, rayon 6 px ; ligne active en `marque-deep`
+  sur `marque-soft`, graisse 600, avec un indicateur `marque` de 3 px à gauche, inactive en `body`. **Équipe** : treize entrées (Aujourd'hui, Notifications, Demandes,
   Pourquoi laissées, À confirmer, Clientes, Colis revenus, Stocks, Mes chiffres, E-mails clientes, Base de connaissance, Parcours, Réglages) en un seul groupe **sans intitulé** ;
   À confirmer (route `/remboursements` ; remboursements à valider et actions à confirmer) et Base de connaissance (informations à vérifier)
   portent leur compteur, absent à zéro, « ? » en `etat-echec` si la lecture échoue ; pour À confirmer, si une seule des deux lectures échoue,
@@ -132,10 +149,15 @@ Pas de 64, 100 ni 9999 px dans l'application. Seul cercle permis : la pastille d
   elle passe sous la conversation et Répondre. En tête, l'enquête en mots d'équipe : l'état en `body-md-strong` (« Colis en chemin, à confirmer »), les faits qui le fondent
   en liste, « À faire : … », la réponse type conseillée, puis « Vérifié le … » en `caption` `body` ; un filet `hairline` la sépare des
   lignes vérifiées, chacune avec sa source en `caption` (Shopify, Futurlog, Service). Suit « Ce que le service a fait », une chronologie.
-- **Bouton principal** : fond `ink`, texte blanc, `body-sm-strong`, hauteur 32 px (40 px dans une fenêtre), rayon 6 px.
-- **Bouton secondaire** : fond `canvas`, filet `hairline`, texte `ink`.
-- **Bouton destructif** (arrêt, ouverture d'un disjoncteur) : fond `error-deep`, texte blanc, toujours suivi d'une confirmation qui
-  nomme l'effet.
+- **Boutons : trois variantes, pas une de plus** (`.bouton-principal`, `.bouton-secondaire`, `.bouton-destructif`, toutes dans `globals.css`).
+  Désactivé : demi-opacité et curseur interdit, pour toutes. Survol : seule la teinte change.
+- **Bouton principal** : fond `action`, texte `on-action`, `body-sm-strong`, hauteur 32 px (40 px dans une fenêtre), rayon 6 px ; survol `action-fort`.
+- **Bouton secondaire** : fond `canvas`, filet `filet-bouton`, texte `ink` ; survol filet `action` sur `canvas-soft`. Choix en cours
+  (`aria-current`) : `action-fort` sur `action-soft`, filet `action`, jamais l'aspect du principal.
+- **Pagination** (« Page suivante », « Suivante ») : boutons secondaires au texte et au filet `action`, graisse 600, pour ne pas se noyer
+  dans le fond (réunion du 2026-12-17).
+- **Bouton destructif** (arrêt, ouverture d'un disjoncteur) : fond `error-deep`, texte blanc (6,2:1), survol `#a00000`, toujours suivi
+  d'une confirmation qui nomme l'effet. Le bordeaux de la marque n'est jamais sur un bouton : le rouge reste le seul signal de danger.
 - **Champ** : hauteur 32 px (filtres) ou 40 px (formulaires), filet `hairline`, `hairline-strong` au survol, rayon 6 px.
 - **Tableau** : en-tête `caption-mono` en capitales sur `canvas-soft`, cellules `body-sm`, filets `hairline` entre lignes, survol
   `canvas-soft-2`, identifiants en `code`. Un motif, une intention ou une route s'écrit en clair (`application/lib/libelles.ts`) ; son
@@ -159,8 +181,11 @@ Pas de 64, 100 ni 9999 px dans l'application. Seul cercle permis : la pastille d
   s'afficher », une phrase d'équipe, deux actions (« Réessayer » par `retry`, « Revenir à l'accueil » par un lien plein). Jamais le message ni
   la pile de l'erreur ; seule la référence (`digest` de Next) peut s'afficher. `global-error` remplace la coquille : HTML simple, sans les styles.
 - **Page introuvable** (`app/(app)/not-found.tsx`) : texte choisi selon le rôle (`lib/coquille.ts`) ; l'équipe lit « Voir les demandes ».
-- **Contrôle segmenté** (période) : filet `hairline` autour, rayon 6 px, segment courant en `canvas-soft-2` et `ink`.
-- **Écran de connexion** : seul endroit du dégradé ; carte de 12 px de rayon, titre `display-lg`, un bouton principal.
+- **Contrôle segmenté** (période) : filet `hairline` autour, rayon 6 px, segment courant en `canvas-soft-2` et `ink` ; dans les Réglages
+  (positions), segment courant en `action-fort` sur `action-soft` avec filet `action`.
+- **Réglages** (présentation) : titre de section précédé d'un filet `marque` de 3 px ; chaque groupe titré (« Réponses aux clientes »…) est une
+  carte blanche, titre en `marque-deep` ; les deux cartes de lecture du haut ont un en-tête `marque-pale`.
+- **Écran de connexion** : seul endroit du dégradé ; carte de 12 px de rayon, logo Brow.X de 40 px, titre `display-lg` « Service client », un bouton principal.
 
 ### Graphiques (Mes chiffres)
 
@@ -173,13 +198,14 @@ Composants serveur minces de `components/graphiques/`, calculs dans `lib/graphiq
   Texte du dessin à 12 px au moins (taille du dessin, sans taille plus fine) ; au bureau le dessin s'élargit à son cadre et son texte grandit
   (18 à 20 px mesurés) ; un graphique large porte sa largeur propre (attribut `width`, égal au viewBox) et ne
   descend jamais dessous (`.graph-svg-large`) : au téléphone le cadre défile au lieu de réduire le texte (`application/lib/plancher-texte.spec.ts`).
+- Teintes (habillage Brow.X, 2026-12-19) : série courante en vert d’action (`--action`), référence en bordeaux de marque éclairci (`--graphe-seconde`), contrastes vérifiés par `lib/graphiques/couleurs.spec.ts`.
 - **Barres mensuelles** : deux barres par mois (courante pleine, référence hachurée), 4 px d'arrondi au sommet, valeur sur la dernière barre.
   Un mois sans donnée n'a pas de barre (page SAV : avant la première demande).
 - **Barres horizontales** : barre de 8 px par ligne de 32 px, libellé tronqué à 36 caractères (texte complet en titre), valeur à droite,
   échelle commune ; période comparée en seconde barre hachurée (motifs SAV).
 - **Courbe** : ligne de 2 px, marqueurs de 8 px, prévision en tirets, scénarios en aplat léger ; un null coupe la ligne.
 - **Mini-courbe** : sans axe, `aria-label` complet, dernière valeur marquée ; la valeur est aussi écrite dans la cellule.
-- **Carte de chaleur** (cohortes) : un bleu en cinq paliers, valeur écrite dans chaque cellule, cellule absente hachurée.
+- **Carte de chaleur** (cohortes) : un vert (celui de l’action) en cinq paliers, valeur écrite dans chaque cellule, cellule absente hachurée.
 
 Composants propres aux pages SAV et Relances (`app/(app)/business/chiffres.css`) :
 - **Table à deux niveaux** (`cf-qui`, « Qui a traité », délais) : un `<tbody>` par groupe, chacun avec son en-tête de groupe (`th scope="rowgroup"`, qui ne couvre que son `<tbody>`), et en-têtes de ligne en
@@ -201,12 +227,13 @@ Composants propres aux pages SAV et Relances (`app/(app)/business/chiffres.css`)
 
 ## 8. Arbitrages (manques du guide)
 
-- **Contraste** (mesuré) : `mute` fait 3,5:1 sur blanc et ne porte jamais une information nécessaire ; `link` fait 4,36:1 sur
-  `canvas-soft`, donc tout lien de texte est en `link-deep` (5,5:1 sur `canvas-soft`), `link` restant la couleur du focus ; `link` sur
+- **Contraste** (mesuré ; fond de page `canvas-soft` sauge depuis l'habillage du 2026-12-17 : `body` 7,7:1, `link-deep` 5,3:1, `error-deep` 5,7:1,
+  `warning-deep` 4,7:1, `success-deep` 6,1:1, `action` 7:1) : `mute` fait 3,5:1 sur blanc et ne porte jamais une information nécessaire ; `link` fait moins de 4,5:1 sur
+  `canvas-soft`, donc tout lien de texte est en `link-deep`, `link` restant la couleur du focus ; `link` sur
   `link-soft` fait 3,6:1, donc texte `link-deep` (4,5:1) sur fond pâle ; `warning` ne sert pas au texte, remplacé par `warning-deep` (4,5:1
   sur `warning-soft`) ; texte d'erreur en `error-deep` (4,6:1 sur `error-soft`). Tout texte respecte 4,5:1.
 - **Focus** : contour de 2 px `link`, décalé de 2 px, sur tout élément actif au clavier ; jamais retiré.
-- **Survol** : fond `canvas-soft-2` ou filet `hairline-strong` ; seuls la couleur et l'opacité changent, jamais la géométrie.
+- **Survol** : fond `canvas-soft-2`, filet `hairline-strong` ou, pour un bouton, filet `action` ; seuls la couleur et l'opacité changent, jamais la géométrie.
 - **Chargement** : squelettes `canvas-soft-2` vers `hairline`, 1,2 s, immobiles si `prefers-reduced-motion` ; calqués sur la page
   (cartes, filtres, tableau) et précédés du titre de la page.
 - **Thème** : clair seulement en V1.

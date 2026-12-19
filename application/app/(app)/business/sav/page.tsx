@@ -19,8 +19,7 @@ import { TRAITEMENTS } from '../../../../lib/chiffres-sav.ts';
 import type { Delai, SortieSav } from '../../../../lib/chiffres-sav.ts';
 import {
   LIBELLES_TRAITEMENT, NOTES_SAV, TEXTES, dureeEnMots, ecartSavEnMots, heuresEnMots, nombre, phraseBaseMinutes, phraseEnTeteSav, phraseProjection, phraseProjectionPotentielle, phraseReglageMinutes, phraseSavLie, phraseTauxSav,
-  pour100Commandes, pourcent,
-} from '../../../../lib/chiffres-textes.ts';
+  pour100Commandes, pourcent, AUCUN_CHIFFRE } from '../../../../lib/chiffres-textes.ts';
 import type { IssueMinutes } from '../../../../lib/chiffres-textes.ts';
 import type { CelluleCsv } from '../../../../lib/chiffres-csv.ts';
 import { sujetAffiche } from '../../../../lib/demandes.ts';
@@ -251,7 +250,7 @@ export default async function Sav({ searchParams }: { searchParams: Promise<Para
     return (<><EnTeteEquipe titre="SAV" courant="SAV" ariane={ariane} /><EtatVide>{TEXTES.sourceIllisible}</EtatVide></>);
   }
   if (b.etat === 'vide') {
-    return (<><EnTeteEquipe titre="SAV" courant="SAV" ariane={ariane} /><BandeauFraicheur couverture={b.couverture} dernierJour={null} /><EtatVide>Aucun chiffre enregistré pour le moment.</EtatVide></>);
+    return (<><EnTeteEquipe titre="SAV" courant="SAV" ariane={ariane} /><BandeauFraicheur couverture={b.couverture} dernierJour={null} /><EtatVide>{AUCUN_CHIFFRE}</EtatVide></>);
   }
   const reglage = typeof params.reglage === 'string' && (ISSUES_MINUTES as readonly string[]).includes(params.reglage) ? params.reglage as IssueMinutes : null;
   const sav = chargerSav(db, b);
@@ -260,7 +259,7 @@ export default async function Sav({ searchParams }: { searchParams: Promise<Para
   return (
     <>
       <EnTeteEquipe titre="SAV" courant="SAV" ariane={[{ href: hrefChiffres('/business', b.choix), libelle: M.titre }]}
-        actions={<Link href={hrefChiffres(`${CHEMIN}/export`, b.choix)} className="bouton bouton-secondaire" data-export prefetch={false}>Télécharger en CSV</Link>} />
+        actions={<Link href={hrefChiffres(`${CHEMIN}/export`, b.choix)} className="bouton bouton-secondaire" data-export prefetch={false}>Télécharger le tableau</Link>} />
       <Selecteur chemin={CHEMIN} choix={b.choix} periode={b.periode} erreurs={b.erreurs} repetees={b.repetees} dernierJour={b.dernierJour} />
       <BandeauFraicheur couverture={b.couverture} dernierJour={b.dernierJour} />
       <Suspense fallback={<SqueletteTableau lignes={6} libelle="Lecture des demandes" />}><Contenu b={b} sav={sav} mois={mois} rattachement={rattachement} reglage={reglage} /></Suspense>
