@@ -149,7 +149,7 @@ export function exceptionsATraiter(chronologie: ElementChronologie[]): { id: num
 }
 
 // Aperçu replié d'un message : sans lignes vides ni formule d'appel seule en tête (« Bonjour, »), pour que les lignes visibles portent la
-// demande. Le texte entier reste derrière « Lire tout ».
+// demande. Le texte entier reste derrière « Lire la suite ».
 const APPEL = /^(bonjour|bonsoir|hello|salut|coucou|madame|monsieur|cher|chère)\b[^.?!]{0,40}[,!.]?$/i;
 export function apercuMessage(texte: string): string {
   const lignes = texte.split('\n').map((l) => l.trim()).filter((l) => l !== '');

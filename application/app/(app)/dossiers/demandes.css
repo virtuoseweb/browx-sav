@@ -38,7 +38,8 @@
 .dm-bref p { font-size: 16px; line-height: 24px; letter-spacing: 0; } /* body-md (§3) ; lot U8 : -0,32 px hors échelle */
 .dm-bref .secondaire { font-size: 14px; line-height: 20px; letter-spacing: -0.28px; }
 
-/* La conversation : la cliente en carte blanche, nos réponses en retrait, sur fond doux. */
+/* La conversation : la cliente en carte blanche, nos réponses en retrait, sur fond doux. Réunion du 17/12 : en plus, une pastille et un filet
+   de couleur constants disent qui a écrit (règles « Historique lisible » plus bas). */
 .dm-messages { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--e-3); }
 .dm-message { display: grid; gap: var(--e-2); padding: var(--e-4); border-radius: var(--r-md); background: var(--canvas); box-shadow: var(--o-1); min-width: 0; }
 .dm-message[data-auteur='nous'] { background: var(--canvas-soft-2); box-shadow: none; margin-left: var(--e-8); }
@@ -373,3 +374,34 @@
 
 /* Lot UI 11 : le bouton du nouveau ticket dit ce qu'il fait selon que le formulaire est ouvert ou non. */
 .dm-futurlog-nouveau:not([open]) .dm-futurlog-ouvert, .dm-futurlog-nouveau[open] .dm-futurlog-ferme { display: none; }
+
+/* Historique lisible (réunion du 17/12, « à l'œil, c'est pas assez lisible ») : une couleur par auteur, la même partout (conversation, Futurlog) :
+   la cliente en bleu, l'équipe en vert, le service automatique en violet, Futurlog en orange, une autre adresse en gris. Pastille en tête du
+   message (tete-message.tsx) et filet à gauche de la carte ; nos messages restent en retrait, à droite, sur fond doux. Jetons seulement. */
+.dm-message { --qui: var(--hairline-strong); --qui-fond: var(--canvas-soft-2); --qui-texte: var(--body); box-shadow: var(--o-1), inset 3px 0 0 var(--qui); }
+.dm-message[data-qui='cliente'] { --qui: var(--link); --qui-fond: var(--link-soft); --qui-texte: var(--link-deep); }
+.dm-message[data-qui='equipe'], .dm-message[data-qui='gmail'], .dm-message[data-qui='nous'] { --qui: var(--success); --qui-fond: var(--success-soft); --qui-texte: var(--success-deep); }
+.dm-message[data-qui='service'] { --qui: var(--beta-deep); --qui-fond: var(--beta-soft); --qui-texte: var(--beta-deep); }
+.dm-message[data-qui='futurlog'] { --qui: var(--warning); --qui-fond: var(--warning-soft); --qui-texte: var(--warning-deep); }
+.dm-message[data-auteur='nous'] { box-shadow: inset 3px 0 0 var(--qui); }
+.dm-message[data-auteur='futurlog'] { background: var(--canvas); }
+.dm-origine { box-shadow: var(--o-1), inset 3px 0 0 var(--hairline-strong); }
+.dm-qui {
+  display: inline-flex; align-items: center; gap: 6px; padding: 0 var(--e-2); border-radius: var(--r-sm); background: var(--qui-fond, var(--canvas-soft-2));
+  color: var(--qui-texte, var(--body)); font-size: 12px; line-height: 20px; font-weight: 500; white-space: nowrap;
+}
+.dm-qui::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--qui, var(--hairline-strong)); flex: none; }
+/* Corps d'un message : lignes un peu plus aérées pour la lecture ; le texte cité replié reste discret, en retrait sous un filet. */
+.dm-message .corps-texte { line-height: 22px; }
+.dm-message .dm-cite { margin: 0; }
+.dm-message .dm-cite > summary { font-size: 12px; line-height: 20px; color: var(--body); }
+.dm-message .dm-cite > p { margin: var(--e-2) 0 0; padding-left: var(--e-3); box-shadow: inset 2px 0 0 var(--hairline); }
+.dm-piece-ailleurs { display: inline-flex; align-items: center; gap: var(--e-1); }
+/* « Enregistrer comme réponse type » sous un de nos messages : un geste d'appoint, pas un appel à l'action ; discret au bureau (lien), cible de 44 px
+   au téléphone (règle générale des boutons). Il reste sur chaque message de l'équipe. */
+@media (min-width: 601px) {
+  .dm-message .dm-message-geste > .bouton { height: auto; min-height: 0; padding: 0; background: none; box-shadow: none; color: var(--body); font-size: 12px; line-height: 20px; text-decoration: underline; text-underline-offset: 2px; }
+  .dm-message .dm-message-geste > .bouton:hover { color: var(--ink); background: none; }
+}
+/* Échanges avec Futurlog : la réponse dans un ticket est repliée derrière son bouton (ouverte quand Futurlog attend notre réponse). */
+.dm-futurlog-repondre { margin-top: 0; }
