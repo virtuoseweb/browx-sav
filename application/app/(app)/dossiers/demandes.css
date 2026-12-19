@@ -19,10 +19,11 @@
 
 .dm-colonnes { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--e-6); align-items: start; }
 .dm-principal { display: grid; gap: var(--e-8); min-width: 0; align-content: start; }
-.dm-cote { display: grid; gap: var(--e-4); min-width: 0; align-content: start; }
+/* Lot UI 6 : sur une seule colonne, « Ce que j'ai vérifié » (commande, état Futurlog) passe en tête, replié, au lieu d'arriver après tout l'historique. */
+.dm-cote { display: grid; gap: var(--e-4); min-width: 0; align-content: start; order: -1; }
 @media (min-width: 1200px) {
   .dm-colonnes { grid-template-columns: minmax(0, 1fr) 340px; gap: var(--e-8); }
-  .dm-cote { position: sticky; top: calc(var(--hauteur-barre) + var(--e-4)); }
+  .dm-cote { position: sticky; top: calc(var(--hauteur-barre) + var(--e-4)); order: 0; }
 }
 
 /* Étiquette d'un champ ou d'un court bloc : body-sm de graisse 500, corps (pas de capitales, pas de mono : ce n'est pas un identifiant).

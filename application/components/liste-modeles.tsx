@@ -3,6 +3,7 @@
 // recherche dans le titre et le texte. Un clic sur une ligne montre le texte entier à côté (Brow.X, 2026-12-19 : « on ne peut pas voir et choisir
 // un message type avant de l'insérer ») ; seul « Insérer ce texte » le pose dans le champ (geste du parent). Rien n'est envoyé.
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { insecables } from '../lib/typographie.ts';
 
 export interface ElementListe { cle: string; rubrique: string; titre: string; apercu: string; texte: string; aCompleter?: boolean; alerte?: string }
 
@@ -66,7 +67,7 @@ export function ListeModeles({ libelle, chercher, aucune, aCompleter, elements, 
                 <>
                   <p className="fort marge-nulle">{montre.titre}</p>
                   {montre.alerte !== undefined && <p className="marge-nulle"><span className="marqueur etat-echec">{montre.alerte}</span></p>}
-                  <div className="lm-texte">{montre.texte}</div>
+                  <div className="lm-texte">{insecables(montre.texte)}</div>
                   <div className="rangee lm-actions">
                     <button type="button" className="bouton bouton-principal" onClick={() => choisir(montre.cle)} data-inserer-modele>Insérer ce texte</button>
                     <span className="caption secondaire">{remplace}</span>
