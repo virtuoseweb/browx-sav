@@ -31,17 +31,18 @@ describe('causes des demandes laissées sur base jetable', { skip: URL_BASE ? fa
   }
   async function decision(d: { id: number; fil: string }, message: string, motif: string, h: number): Promise<number> {
     const [x] = await base.sql`insert into decisions (passage_id, fil_id, message_gmail, version_routeur, route, route_aujourdhui, actions, motif, regle, urgente, dossier_id, decide_le)
-      values (${passage}, ${d.fil}, ${message}, 'v', 'exception', 'exception', '[]'::jsonb, ${motif}, 'x', false, ${d.id}, ${heure(h)}::timestamptz) returning id`;
+      values (${passage}, ${d.fil}, ${`${d.fil}-${message}`}, 'v', 'exception', 'exception', '[]'::jsonb, ${motif}, 'x', false, ${d.id}, ${heure(h)}::timestamptz) returning id`;
     return x!.id as number;
   }
-  async function simulation(decisionId: number, d: { fil: string }, o: { rang: number; message: string; route: string; motif: string; code?: string; h: number; inattendu?: object }): Promise<void> {
+  async function simulation(decisionId: number, d: { fil: string }, o: { rang: number; message: string; route: string; motif: string; code?: string; h: number; inattendu?: object; masques?: string[] }): Promise<void> {
     await base.sql`insert into simulations (decision_id, fil_id, rang, rangs_du_fil, message_gmail, contexte_equipe_retire, version_ombre, passage_id, route, route_aujourdhui,
-      code_message, actions, urgente, motif, regle, prenom_present, etape, sans_classifieur, source, calcule_le, etat_simule, faits_non_dates, reponse_equipe_le, texte_inattendu)
-      values (${decisionId}, ${d.fil}, ${o.rang}, 2, ${o.message}, ${o.rang > 1}, ${`vo${o.h}`}, ${passage}, ${o.route}, 'exception', ${o.code ?? null}, '[]'::jsonb, false, ${o.motif}, 'x', false,
-        'moteur_passe', false, 'chaine', ${heure(o.h)}::timestamptz, null, false, null, ${o.inattendu === undefined ? null : JSON.stringify(o.inattendu)}::jsonb)`;
+      code_message, actions, urgente, motif, regle, prenom_present, etape, sans_classifieur, source, calcule_le, etat_simule, faits_non_dates, reponse_equipe_le, texte_inattendu, faits_masques)
+      values (${decisionId}, ${d.fil}, ${o.rang}, 2, ${`${d.fil}-${o.message}`}, ${o.rang > 1}, ${`vo${o.h}`}, ${passage}, ${o.route}, 'exception', ${o.code ?? null}, '[]'::jsonb, false, ${o.motif}, 'x', false,
+        'moteur_passe', false, 'chaine', ${heure(o.h)}::timestamptz, null, false, null, ${o.inattendu === undefined ? null : JSON.stringify(o.inattendu)}::jsonb, ${o.masques ?? []})`;
   }
+  const causes = async () => causesLaissees(base.db, new Date(T0.getTime() - 3_600_000));
   const parMotif = async (): Promise<Record<string, { decisions: number; reprises: number }>> =>
-    Object.fromEntries((await causesLaissees(base.db, new Date(T0.getTime() - 3_600_000))).map((c) => [c.motif, { decisions: c.decisions, reprises: c.reprises }]));
+    Object.fromEntries((await causes()).map((c) => [c.motif, { decisions: c.decisions, reprises: c.reprises }]));
 
   it('fil repris : le premier message est compté sous la cause de SA simulation, pas sous celle de la suite du fil', async () => {
     const d = await fil();
@@ -68,6 +69,33 @@ describe('causes des demandes laissées sur base jetable', { skip: URL_BASE ? fa
     const seul = await fil();
     await decision(seul, 'm1', 'fil_humain', 1);
     assert.deepEqual(await parMotif(), { fil_humain_ombre_rien: { decisions: 1, reprises: 1 }, fil_humain: { decisions: 1, reprises: 0 } });
+  });
+
+  it('fil repris, état du colis retiré par la simulation : cause à part, jamais « lecture Futurlog en panne » ; sans masque, la cause du routeur reste', async () => {
+    const d = await fil();
+    const x = await decision(d, 'm1', 'fil_humain', 1);
+    await simulation(x, d, { rang: 1, message: 'm1', route: 'exception', motif: 'etat_non_relu', h: 2, masques: ['futurlog_posterieur'] });
+    const e = await fil();
+    const y = await decision(e, 'm1', 'fil_humain', 1);
+    await simulation(y, e, { rang: 1, message: 'm1', route: 'exception', motif: 'etat_non_relu', h: 2, masques: ['futurlog_non_date'] });
+    assert.deepEqual(await parMotif(), { fil_humain_ombre_etat_non_date: { decisions: 1, reprises: 1 }, etat_non_relu: { decisions: 1, reprises: 1 } });
+  });
+
+  it('décision prise en direct : comptée « rattrapée » quand la simulation du même message aurait répondu, jamais pour une reprise ni pour un autre message', async () => {
+    const d = await fil();
+    const x = await decision(d, 'm1', 'intention_autre_sav_sans_flux', 1);
+    await simulation(x, d, { rang: 1, message: 'm1', route: 'modele_brow_x', motif: 'reprise', code: 'A12', h: 2 });
+    const e = await fil();
+    const y = await decision(e, 'm1', 'intention_autre_sav_sans_flux', 1);
+    await simulation(y, e, { rang: 1, message: 'm1', route: 'exception', motif: 'intention_autre_sav_sans_flux', h: 2 });
+    const f = await fil();
+    const z = await decision(f, 'm1', 'intention_autre_sav_sans_flux', 1);
+    await simulation(z, f, { rang: 2, message: 'm2', route: 'modele_brow_x', motif: 'reprise', code: 'T21', h: 2 });
+    const g = await fil();
+    const w = await decision(g, 'm1', 'fil_humain', 1);
+    await simulation(w, g, { rang: 1, message: 'm1', route: 'modele_brow_x', motif: 'reprise', code: 'A12', h: 2 });
+    const c = Object.fromEntries((await causes()).map((k) => [k.motif, { decisions: k.decisions, rattrapees: k.rattrapees }]));
+    assert.deepEqual(c, { intention_autre_sav_sans_flux: { decisions: 3, rattrapees: 1 }, fil_humain_ombre_repond_appris: { decisions: 1, rattrapees: 0 } });
   });
 
   it('pièce non demandée : la raison du texte seul vient de la simulation du même message', async () => {

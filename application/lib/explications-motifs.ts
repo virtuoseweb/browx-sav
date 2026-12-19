@@ -850,6 +850,12 @@ const EXCLUSIONS: Record<string, Explication> = {
     'La preuve que ce modèle fait ce que l’équipe a fait. Souvent, l’équipe a fait une action (remboursement, renvoi, modification) là où le modèle n’envoyait qu’un texte.',
     'Mesurer ces modèles contre les réponses de l’équipe, et préparer l’action quand l’équipe en fait une. Ne pas les ouvrir avant.',
   ),
+  // ETAT-NON-DATE-1219 : la simulation retire un état de colis né après le message ; en direct, le service lit l'état du moment.
+  fil_humain_ombre_etat_non_date: e(
+    'Une personne de l’équipe avait déjà écrit dans cette conversation, et le service s’est retiré. Rejouée après coup, la simulation ne retrouve plus l’état du colis au moment du message : il a changé depuis.',
+    'Rien en direct : le service lit l’état du colis du moment. Seule la simulation est aveugle ici.',
+    'Garder l’état du colis à chaque passage, pour pouvoir rejouer ces conversations.',
+  ),
   fil_humain_ombre_non_rejoue: e(
     'Une personne de l’équipe avait déjà écrit dans cette conversation, et le service s’est retiré. La conversation n’a pas encore pu être rejouée sans la réponse de l’équipe.',
     'Le rejeu de cette conversation, pour savoir ce qui aurait encore arrêté le service.',
