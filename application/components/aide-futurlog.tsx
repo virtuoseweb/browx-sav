@@ -69,8 +69,8 @@ export function AideFuturlog({ dossierId, ticket = null }: { dossierId: number; 
     <div ref={racine} className="dm-retouches" data-aide-futurlog={ticket ?? 'nouveau'}>
       <div className="form-ligne dm-outils-ligne">
         <label className="champ-etiquete dm-choix" htmlFor={`${id}-consigne`}>
-          <span className="dm-etiquette">{AIDE_FUTURLOG.consigne}</span>
-          <input id={`${id}-consigne`} className="champ" value={consigne} maxLength={500} placeholder={AIDE_FUTURLOG.consigneExemple}
+          <span className="dm-etiquette">{ticket === null ? AIDE_FUTURLOG.consigne : AIDE_FUTURLOG.consigneReponse}</span>
+          <input id={`${id}-consigne`} className="champ" value={consigne} maxLength={500} placeholder={ticket === null ? AIDE_FUTURLOG.consigneExemple : AIDE_FUTURLOG.consigneReponseExemple}
             onChange={(e) => setConsigne(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (!enCours) demander(); } }} data-consigne-futurlog />
         </label>
         <button type="button" className="bouton bouton-secondaire" onClick={demander} disabled={enCours} data-rediger-futurlog>

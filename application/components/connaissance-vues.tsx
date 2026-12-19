@@ -7,6 +7,7 @@ import { domaine, extrait, sourcesEnTexte } from '../lib/connaissance.ts';
 import { CONNAISSANCE, ETAT_INFORMATION, ETAT_QUESTION, MOTIF_CHANGEMENT, ORIGINE_INFORMATION, RETOUR_CONNAISSANCE } from '../lib/vocabulaire-connaissance.ts';
 import { BoutonAction, MessageFocalise } from './conversation-client.tsx';
 import { ChampSources } from './champ-sources.tsx';
+import { AideFiche } from './aide-fiche.tsx';
 import { ChoixProduits } from './choix-produits.tsx';
 import type { Information, QuestionEnAttente, VersionInformation } from '../../store/connaissance.ts';
 import { etiquetteEffective } from '../../core/connaissance-controle.ts';
@@ -174,6 +175,7 @@ export function FormulaireInformation({ action, valeurs, produits, cache, libell
         <textarea className="champ kc-zone" name="reponse" required maxLength={2000} rows={6} defaultValue={valeurs.reponse} aria-describedby="aide-reponse" />
         <span id="aide-reponse" className="caption secondaire">{CONNAISSANCE.formulaire.reponseAide}</span>
       </label>
+      <AideFiche produit={produitFixe ?? null} />
       <div className="kc-deux">
         {produitFixe === undefined ? (
           <ChoixProduits produits={produits} plusieurs={plusieurs} initiaux={valeurs.produitId === null ? [] : [valeurs.produitId]}

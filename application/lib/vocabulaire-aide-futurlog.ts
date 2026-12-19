@@ -5,6 +5,8 @@ export const AIDE_FUTURLOG = {
   enCours: 'Rédaction…',
   consigne: 'Que demander à Futurlog ? (facultatif)',
   consigneExemple: 'ex. ouvrir une réclamation transporteur',
+  consigneReponse: 'Que lui répondre ? (facultatif)',
+  consigneReponseExemple: 'ex. la cliente envoie la photo demain',
   annuler: 'Revenir au texte d’avant',
   fait: 'Texte prêt. Relisez-le avant d’envoyer.',
   aCompleter: 'Remplacez les passages entre crochets avant d’envoyer.',
