@@ -28,12 +28,12 @@ const NOTES: Record<string, { texte: string; erreur: boolean }> = {
   texte_vide: { texte: 'Écrivez un message.', erreur: true },
   texte_trop_long: { texte: 'Message trop long (5 000 caractères au plus).', erreur: true },
   texte_caracteres: { texte: 'Le message contient un caractère non permis.', erreur: true },
-  sujet_vide: { texte: 'Donnez un titre à la réclamation.', erreur: true },
+  sujet_vide: { texte: 'Donnez un titre au ticket.', erreur: true },
   sujet_trop_long: { texte: 'Titre trop long (200 caractères au plus).', erreur: true },
-  commande_invalide: { texte: 'Choisissez la commande de la réclamation.', erreur: true },
-  ticket_invalide: { texte: 'Réclamation inconnue.', erreur: true },
+  commande_invalide: { texte: 'Choisissez la commande du ticket.', erreur: true },
+  ticket_invalide: { texte: 'Ticket inconnu.', erreur: true },
   a_completer: { texte: 'Remplacez d’abord les passages entre crochets : rien n’est parti.', erreur: true },
-  deja_planifie: { texte: 'Un message pour cette réclamation attend déjà de partir.', erreur: true },
+  deja_planifie: { texte: 'Un message vers ce ticket attend déjà de partir.', erreur: true },
 };
 
 const ETAT_MANUEL: Record<TicketManuelLu['statut'], string> = {
@@ -73,7 +73,7 @@ function Ticket({ t, manuels, dossierId, ouvert, maintenant, modeles, valeurs }:
       <input type="hidden" name="ticket" value={t.ticket} />
       <ModeleFuturlogChoix modeles={modeles} valeurs={valeurs} ticket={{ numero: t.ticket, commande: t.commande }} />
       <label className="champ-etiquete">
-        <span className="dm-etiquette">Répondre à Futurlog dans cette réclamation</span>
+        <span className="dm-etiquette">Répondre à Futurlog dans ce ticket</span>
         <textarea name="texte" className="champ" rows={3} maxLength={5000} required />
       </label>
       <AideFuturlog dossierId={dossierId} ticket={t.ticket} />
@@ -83,7 +83,7 @@ function Ticket({ t, manuels, dossierId, ouvert, maintenant, modeles, valeurs }:
   return (
     <article className="dm-futurlog-ticket" data-ticket-futurlog={t.ticket}>
       <header className="dm-message-tete">
-        <span className="fort">Réclamation n°&nbsp;{t.ticket}</span>
+        <span className="fort">Ticket n°&nbsp;{t.ticket}</span>
         {t.commande !== null && <span className="caption secondaire">commande {t.commande}</span>}
         <Marqueur famille={statut.famille}>{statut.libelle}</Marqueur>
       </header>
@@ -102,7 +102,7 @@ function Ticket({ t, manuels, dossierId, ouvert, maintenant, modeles, valeurs }:
       {/* Réunion du 17/12 : le formulaire de réponse est replié derrière un bouton, sauf quand Futurlog attend notre réponse ; le fil se lit d'abord. */}
       {t.statut === 'attente_nous' ? formulaire : (
         <details className="dm-futurlog-nouveau dm-futurlog-repondre">
-          <summary className="bouton bouton-secondaire"><span className="dm-futurlog-ferme">Répondre dans cette réclamation</span><span className="dm-futurlog-ouvert">Fermer la réponse</span></summary>
+          <summary className="bouton bouton-secondaire"><span className="dm-futurlog-ferme">Répondre dans ce ticket</span><span className="dm-futurlog-ouvert">Fermer la réponse</span></summary>
           {formulaire}
         </details>
       )}
@@ -139,8 +139,8 @@ export async function EchangesFuturlog({ dossierId, commandes, recherche, mainte
       {/* Dit avant les boutons grisés, pas après tout le fil. */}
       {coupure !== null && <p className="dm-raison marge-nulle" data-futurlog-coupe>{coupure}</p>}
       {note !== null && <p className={`message-etat ${note.erreur ? 'etat-attention' : 'etat-envoi'}`} role="status" data-note-futurlog>{note.texte}</p>}
-      {tickets === null && <p className="message-etat etat-attention">Les réclamations Futurlog n’ont pas pu être lues. Réessayez dans un instant.</p>}
-      {tickets !== null && tickets.length === 0 && nouveaux.length === 0 && <p className="secondaire marge-nulle">Aucune réclamation Futurlog pour cette demande.</p>}
+      {tickets === null && <p className="message-etat etat-attention">Les tickets Futurlog n’ont pas pu être lus. Réessayez dans un instant.</p>}
+      {tickets !== null && tickets.length === 0 && nouveaux.length === 0 && <p className="secondaire marge-nulle">Aucun ticket Futurlog pour cette demande.</p>}
       {(tickets ?? []).map((t) => (
         <Ticket key={t.ticket} t={t} dossierId={dossierId} ouvert={ouvert} maintenant={maintenant} modeles={modeles} valeurs={valeurs}
           manuels={manuels.filter((m) => m.statut !== 'annule' && (m.ticketCible === t.ticket || (m.ticketCible === null && m.ticketFuturlog === t.ticket)))} />
@@ -148,8 +148,8 @@ export async function EchangesFuturlog({ dossierId, commandes, recherche, mainte
       {nouveaux.length > 0 && <ol className="dm-messages">{nouveaux.map((m) => <MessageManuel key={m.id} m={m} dossierId={dossierId} maintenant={maintenant} />)}</ol>}
       {/* Replié par défaut, même sans ticket (réunion du 17/12) : le formulaire ouvert repoussait « Répondre » de 500 px ; un clic l'ouvre. */}
       <details className="dm-futurlog-nouveau">
-        <summary className="bouton bouton-secondaire"><span className="dm-futurlog-ferme">Ouvrir une réclamation Futurlog</span><span className="dm-futurlog-ouvert">Ne pas ouvrir de réclamation</span></summary>
-        {valides.length === 0 ? <p className="secondaire marge-nulle">Aucune commande dans cette demande : une réclamation Futurlog porte toujours une commande.</p> : (
+        <summary className="bouton bouton-secondaire"><span className="dm-futurlog-ferme">Ouvrir un ticket Futurlog</span><span className="dm-futurlog-ouvert">Ne pas ouvrir de ticket</span></summary>
+        {valides.length === 0 ? <p className="secondaire marge-nulle">Aucune commande dans cette demande  : un ticket Futurlog porte toujours une commande.</p> : (
           <form action={ecrireAFuturlog} className="formulaire dm-formulaire" data-futurlog-nouveau>
             <input type="hidden" name="dossier" value={dossierId} />
             {valides.length === 1 ? <input type="hidden" name="commande" value={valides[0]} /> : (
