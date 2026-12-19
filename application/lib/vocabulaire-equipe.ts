@@ -845,6 +845,7 @@ export const DEMANDES = {
   affichage: 'Affichage',
   affichages: { demandes: 'Par demande', clientes: 'Par cliente' },
   tri: 'Trier par',
+  reglagesAffichage: 'Affichage et filtres',
   tris: { recentes: 'Plus récentes d’abord', attente: 'En attente depuis le plus longtemps', anciennes: 'Plus anciennes d’abord', nombre: 'Le plus de demandes non réglées d’abord' },
   // Filtre « Demandes non réglées » (paramètre `nonreglees`, liste blanche lib/demandes-etat.ts SEUILS_NON_REGLEES) : sur toutes les demandes de la cliente.
   nonReglees: {
@@ -1063,6 +1064,8 @@ export const DEMANDE = {
   conversationSupprimee: 'Cette conversation a été supprimée dans Gmail : son texte n’existe plus. Ce que le service a fait reste ci-dessous. Si la demande est close, cliquez « C’est réglé ».',
   texteSupprime: 'Un message de la cliente, supprimé depuis dans Gmail.',
   autreExpediteur: 'Autre expéditeur',
+  // Historique (réunion du 17/12) : qui a écrit, d'un coup d'œil ; une pastille de couleur constante par auteur.
+  qui: { cliente: 'Cliente', equipe: 'Équipe', gmail: 'Équipe, dans Gmail', service: 'Service automatique', futurlog: 'Futurlog', nous: 'Brow.X', autre: 'Autre expéditeur' },
   conversationVide: 'Aucun message pour l’instant.',
   conversationsNonLues: (n: number) => `${n} autre${n > 1 ? 's' : ''} conversation${n > 1 ? 's' : ''} non affichée${n > 1 ? 's' : ''}.`,
   // Ce que j'ai vérifié : seulement les faits qui ont une source.

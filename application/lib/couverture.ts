@@ -101,7 +101,7 @@ export const COUVERTURE = {
   statuts: { rupture: 'Rupture', commander: 'À commander', ok: 'OK', inconnu: 'Inconnu' } as Record<StatutCouverture, string>,
   filtres: { recherche: 'Chercher', rechercheAide: 'Produit, variante ou code', statut: 'Statut', tous: 'Tous', appliquer: 'Filtrer', effacer: 'Tout afficher' },
   nombre: (n: number): string => (n === 1 ? '1 produit' : `${n.toLocaleString('fr-FR')} produits`),
-  exporter: 'Exporter en CSV',
+  exporter: 'Télécharger le tableau',
   jours: (n: number): string => `${n.toLocaleString('fr-FR', { maximumFractionDigits: 0 })} j`,
 } as const;
 

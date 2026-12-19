@@ -15,8 +15,7 @@ import { CHEMIN_PRODUITS, chargerBase, chargerFiche, extraReachat, hrefChiffres,
 import type { BaseChiffres, Parametres, VueFiche } from '../../../../../lib/chiffres-donnees.ts';
 import { MIN_ECHANTILLON_DELAI, MIN_UNITES_VERDICT } from '../../../../../lib/chiffres-produits.ts';
 import {
-  MOIS, TEXTES, euros, jourEnMots, libelleVerdict, nombre, phraseDetail, phraseRecommandation, phraseSavLie, phraseStock, pourcent, statutProduit, tauxPour100,
-} from '../../../../../lib/chiffres-textes.ts';
+  MOIS, TEXTES, euros, jourEnMots, libelleVerdict, nombre, phraseDetail, phraseRecommandation, phraseSavLie, phraseStock, pourcent, statutProduit, tauxPour100, AUCUN_CHIFFRE } from '../../../../../lib/chiffres-textes.ts';
 import { CHIFFRES_EQUIPE as M } from '../../../../../lib/vocabulaire-equipe.ts';
 import { BandeauFraicheur } from '../../bandeau-fraicheur.tsx';
 import { Selecteur } from '../../selecteur.tsx';
@@ -206,7 +205,7 @@ export default async function FicheProduit({ params, searchParams }: { params: P
     return (<><EnTeteEquipe titre="Fiche produit" courant="Fiche produit" ariane={ariane()} /><EtatVide>{TEXTES.sourceIllisible}</EtatVide></>);
   }
   if (b.etat === 'vide') {
-    return (<><EnTeteEquipe titre="Fiche produit" courant="Fiche produit" ariane={ariane()} /><BandeauFraicheur couverture={b.couverture} dernierJour={null} /><EtatVide>Aucun chiffre enregistré pour le moment.</EtatVide></>);
+    return (<><EnTeteEquipe titre="Fiche produit" courant="Fiche produit" ariane={ariane()} /><BandeauFraicheur couverture={b.couverture} dernierJour={null} /><EtatVide>{AUCUN_CHIFFRE}</EtatVide></>);
   }
   let v: VueFiche | null = null;
   let cle = brut;

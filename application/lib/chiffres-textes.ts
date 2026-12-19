@@ -329,6 +329,9 @@ export function phraseErreurPrevision(e: ErreurMesuree | null): string {
 
 // ---------- fraîcheur et couverture ----------
 
+// Page encore vide (aucune mise à jour) : la phrase de fraîcheur dit déjà « jamais mis à jour » ; l'état vide dit seulement quoi faire.
+export const AUCUN_CHIFFRE = 'Cliquez sur «\u00a0Actualiser\u00a0» pour remplir cette page.';
+
 export function phraseFraicheur(majLe: Date | null, dernierJour: string | null): string {
   if (majLe === null || dernierJour === null) return 'Les chiffres n\'ont encore jamais été mis à jour.';
   return `Chiffres à jour jusqu'au ${jourEnMots(dernierJour, false)}. Dernière mise à jour ${momentEnMots(majLe)}.`;

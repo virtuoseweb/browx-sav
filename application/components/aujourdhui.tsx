@@ -10,6 +10,7 @@ import { BoutonAction } from './conversation-client.tsx';
 import { toutActualiser } from '../app/(app)/actualisation/commandes-actualisation.ts';
 import Link from 'next/link';
 import { Suspense, cache } from 'react';
+import type { ReactNode } from 'react';
 import { and, desc, eq, gte, inArray, isNull, not, sql } from 'drizzle-orm';
 import { reglagesEnvoiManuel } from '../../store/db.ts';
 import { lectureRetenue } from '../../store/categories.ts';
@@ -519,7 +520,8 @@ function SqueletteListe() {
   return <Squelette lignes={3} hauteur={88} libelle={AUJOURDHUI.titreAVous} />;
 }
 
-export function Aujourdhui({ role, prenom, maintenant, recents = false }: { role: Role; prenom: string | null; maintenant: Date; recents?: boolean }) {
+// `reglages` (lot UI 8) : le bouton Réglages de l'écran se pose sous la salutation, comme sur les autres écrans (sous le titre), et non au-dessus.
+export function Aujourdhui({ role, prenom, maintenant, recents = false, reglages = null }: { role: Role; prenom: string | null; maintenant: Date; recents?: boolean; reglages?: ReactNode }) {
   return (
     <div className="aujourdhui">
       <header className="aj-entete">
@@ -530,6 +532,7 @@ export function Aujourdhui({ role, prenom, maintenant, recents = false }: { role
           <BoutonAction className="bouton bouton-secondaire">Tout actualiser maintenant</BoutonAction>
         </form>
       </header>
+      {reglages}
       <Suspense fallback={<Squelette lignes={2} hauteur={20} libelle="État du service" />}>
         <PhraseDuJour />
       </Suspense>
