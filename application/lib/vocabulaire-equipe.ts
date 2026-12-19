@@ -1079,6 +1079,7 @@ export const DEMANDE = {
   mouvement: (jours: number) => (jours === 0 ? 'Dernier mouvement aujourd’hui' : `Dernier mouvement il y a ${jours} jour${jours > 1 ? 's' : ''}`),
   ticket: (etat: string, jour: string) => `${etat} le ${jour}`,
   futurlogVu: (quand: string) => `Futurlog vérifié ${quand}`,
+  livreFuturlog: (jour: string) => `Colis livré selon Futurlog, vu le ${jour}`,
   sourceShopify: 'Shopify, lu à l’instant',
   sourceFuturlog: 'Futurlog',
   sourceService: 'Service',

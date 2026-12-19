@@ -9,10 +9,20 @@ export const LIBELLE_VARIABLE: Record<VariableReponse, string> = {
 };
 export const libelleVariable = (nom: string): string => (Object.hasOwn(LIBELLE_VARIABLE, nom) ? LIBELLE_VARIABLE[nom as VariableReponse] : nom.replace(/_/g, ' '));
 
+// Rubriques du sélecteur de réponses types (familles du catalogue des modèles, core/catalogue-modeles.ts), dans l'ordre d'affichage.
+export const RUBRIQUE_REPONSE: Record<'livraison' | 'commande' | 'reclamation' | 'remboursement' | 'formation' | 'produits' | 'partenariat' | 'relances', string> = {
+  livraison: 'Livraison et suivi', commande: 'Commande, facture et adresse', reclamation: 'Réclamation et erreur', remboursement: 'Remboursement et retour',
+  formation: 'Formation', produits: 'Produits', partenariat: 'Partenariat et professionnelles', relances: 'Relances',
+};
+
 export const REPONDRE = {
   // Sélecteur
   inserer: 'Réponses types',
   choisir: 'Choisir une réponse type',
+  chercher: 'Chercher une réponse type',
+  colisDejaLivre: 'Futurlog : déjà livré',
+  aucune: 'Aucune réponse type ne correspond.',
+  nombre: (n: number) => `${n} réponse${n > 1 ? 's' : ''}`,
   groupeBrowX: 'Réponses de Brow.X',
   groupeEquipe: 'Réponses de l’équipe',
   aCompleter: 'à compléter',

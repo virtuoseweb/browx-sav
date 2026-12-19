@@ -310,7 +310,7 @@ export interface EntreesVerifiees {
   // null : Shopify non lu (indisponible, ou demande sans cliente identifiée) ; la page le dit à part.
   shopify: { numero: string; commande: { creeeLe: string; annuleeLe: string | null; statutExpedition: string } | null; duClient: boolean }[] | null;
   futurlog: { commande: string; expeditions: ExpeditionGardee[]; vuLe: Date }[];
-  observations: { commande: string; etat: number; etatDepuis: Date; derniereVue: Date }[];
+  observations: { commande: string; etat: number; etatDepuis: Date; derniereVue: Date; livreeVue?: Date | null }[];
   tickets: { commande: string; statut: string; le: Date }[];
   // Lot « identité de la cliente » : les n° ne sont pas cités, ils ont été retrouvés (decisions.commandes_retrouvees) par l'adresse e-mail de la
   // cliente ou, à confirmer, par son nom. Le fait Shopify le dit, et la commande retrouvée par le nom n'est pas jugée « d'une autre adresse ».
@@ -364,6 +364,8 @@ export function faitsVerifies(e: EntreesVerifiees, maintenant: Date): FaitsComma
       if (o.etat === 40 && j > SEUIL_SUIVI_INTERROMPU_DEMANDE) faits.push({ texte: DEMANDE.suiviInterrompu(j), source: 'futurlog', alerte: true });
       else faits.push(j >= SEUIL_IMMOBILE_DEMANDE ? { texte: DEMANDE.immobile(j), source: 'futurlog', alerte: true } : { texte: DEMANDE.mouvement(j), source: 'futurlog' });
     }
+    // Livré chez Futurlog (état 90) : dit en clair, avec le jour où le service l'a vu livré (sinon le jour de l'état), à côté de l'état Shopify.
+    if (o !== undefined && o.etat === 90) faits.push({ texte: DEMANDE.livreFuturlog(jour(o.livreeVue ?? o.etatDepuis, maintenant)), source: 'futurlog' });
     for (const t of e.tickets.filter((x) => x.commande === numero).sort((a, b) => a.le.getTime() - b.le.getTime())) {
       const etat = Object.hasOwn(STATUT_TICKET_EQUIPE, t.statut) ? STATUT_TICKET_EQUIPE[t.statut as keyof typeof STATUT_TICKET_EQUIPE] : null;
       if (etat !== null) faits.push({ texte: DEMANDE.ticket(etat, jour(t.le, maintenant)), source: 'service', alerte: t.statut === 'echec' || t.statut === 'ambigu' });

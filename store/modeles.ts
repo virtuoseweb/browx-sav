@@ -82,6 +82,22 @@ export async function contenuActif(db: Pick<Db, 'select'>, code: CodeModele, dos
   return v?.contenu ?? lireMd(fichierDuModele(code), dossier);
 }
 
+// Contenus actifs de plusieurs codes en une lecture (sélecteurs de réponses types de la page d'une demande) : version active en base, sinon le
+// fichier ; un fichier illisible est écarté (jamais une erreur sur toute la liste).
+export async function contenusActifs(db: Pick<Db, 'select'>, codes: readonly CodeModele[], dossier: URL = DOSSIER_MODELES): Promise<Map<CodeModele, string>> {
+  const r = new Map<CodeModele, string>();
+  if (codes.length === 0) return r;
+  const lignes = await db.select({ code: modelesVersions.code, contenu: modelesVersions.contenu }).from(modelesVersions)
+    .where(and(eq(modelesVersions.active, true), inArray(modelesVersions.code, [...codes])));
+  const enBase = new Map(lignes.map((l) => [l.code, l.contenu]));
+  for (const code of codes) {
+    const c = enBase.get(code);
+    if (c !== undefined) { r.set(code, c); continue; }
+    try { r.set(code, lireMd(fichierDuModele(code), dossier)); } catch { /* écarté */ }
+  }
+  return r;
+}
+
 // Source des modèles du moteur (jobs/brouillons.ts, jobs/actions.ts) : relue à chaque rendu.
 export const sourceModelesReelle = (db: Pick<Db, 'select'>) => (code: CodeModele): Promise<string> => contenuActif(db, code);
 
