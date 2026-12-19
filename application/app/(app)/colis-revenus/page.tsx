@@ -42,7 +42,7 @@ export default async function PageColisRevenus({ searchParams }: { searchParams:
     <>
       <EnTete titre={COLIS_REVENUS.titre} phrase={COLIS_REVENUS.intro} />
       <DerniereLecture luLe={releve.luLe} maintenant={maintenant} />
-      <Section titre={COLIS_REVENUS.titre} id="lg-retours">
+      <section className="section" id="lg-retours" aria-label={COLIS_REVENUS.titre}>
         <form className="filtres" method="get" action="/colis-revenus" role="search" aria-label={COLIS_REVENUS.titre}>
           <label className="champ-etiquete">
             <span className="caption secondaire">{COLIS_REVENUS.filtres.etat}</span>
@@ -61,7 +61,7 @@ export default async function PageColisRevenus({ searchParams }: { searchParams:
         {affiches.length === 0 ? <EtatVide variante="ligne">{COLIS_REVENUS.videFiltre}</EtatVide> : <TableauRetours lignes={p.lignes} />}
         {affiches.length > 0 && <p className="caption secondaire marge-nulle" data-affiches={affiches.length}>{COLIS_REVENUS.nombre(affiches.length)}</p>}
         <Pagination premiere={p.page > 1 ? adresseRetours(f, 1) : null} suivante={p.page < p.pages ? adresseRetours(f, p.page + 1) : null} />
-      </Section>
+      </section>
     </>
   );
 }
