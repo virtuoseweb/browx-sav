@@ -205,7 +205,16 @@ export default async function Demandes({ searchParams }: { searchParams: Promise
         </form>}
       </div>
 
-      {!simule && <div className="dm-options">
+      {/* Lot UI 6 : au téléphone, les quatre réglages d'affichage (≈ 550 px avant la liste) se replient sous un résumé, comme ceux du Suivi ;
+          ouverts sur ordinateur (résumé masqué par suivi.css). */}
+      {!simule && <details className="sv-reglages" data-reglages-demandes>
+        <summary className="sv-reglages-resume">
+          <span className="sv-reglages-titre">{DEMANDES.reglagesAffichage}</span>
+          <span className="caption secondaire">{[DEMANDES.affichages[affichage], libelleTri(tri, vue),
+            nonReglees === null ? null : DEMANDES.nonReglees.seuil(nonReglees), futurlog ? DEMANDES.futurlog.attente : null].filter((x) => x !== null).join(' · ')}</span>
+        </summary>
+        <div className="sv-reglages-corps">
+      <div className="dm-options">
         <div className="dm-option">
           <span className="dm-etiquette" id="dm-affichage">{DEMANDES.affichage}</span>
           <nav className="segmente" aria-labelledby="dm-affichage">
@@ -243,7 +252,9 @@ export default async function Demandes({ searchParams }: { searchParams: Promise
             <Link href={hrefDemandes({ ...etat, futurlog: true })} aria-current={futurlog ? 'page' : undefined} data-futurlog="attente">{DEMANDES.futurlog.attente}</Link>
           </nav>
         </div>
-      </div>}
+      </div>
+        </div>
+      </details>}
 
       {/* Réglages du Suivi : ouverts sur ordinateur (le résumé est masqué par suivi.css), repliés au téléphone sous un résumé des choix en cours. */}
       {simule && (
