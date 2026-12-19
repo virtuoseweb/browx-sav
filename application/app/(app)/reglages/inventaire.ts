@@ -15,7 +15,7 @@ import type { Famille } from '../../../lib/affichage.tsx';
 import { perimetreVuParLEquipe } from '../../../lib/actions-reglages.ts';
 import type { CarteAction, CodeCarte } from '../../../lib/actions-reglages.ts';
 import {
-  LIBELLES_CONNAISSANCE, LIBELLES_PLAFONDS, LIBELLES_PLAFONDS_BASE, LIBELLES_PREUVES, LIBELLE_ECHEANCES, LIBELLE_JUGE, LIBELLE_PORTAIL_FUTURLOG, LIBELLES_RELANCE_FUTURLOG, LIBELLE_OMBRE_FILS, LIBELLE_RELECTURE_VALEURS,
+  LIBELLES_CONNAISSANCE, LIBELLES_PLAFONDS, LIBELLES_PLAFONDS_BASE, LIBELLES_PREUVES, LIBELLE_ECHEANCES, LIBELLE_JUGE, LIBELLE_PORTAIL_FUTURLOG, LIBELLES_RELANCE_FUTURLOG, LIBELLES_NON_EXPEDIEES, LIBELLE_OMBRE_FILS, LIBELLE_RELECTURE_VALEURS,
   LIBELLE_BROUILLONS_OUVERTS, LIBELLE_CONSTAT_LU, LIBELLE_MANQUE_PAR_LIGNES, LIBELLE_MOTEUR_ENVOI, LIBELLE_RENVOI_SUR_MANQUE, LIBELLE_SOUS_CATEGORIE, LIBELLES_MARKETING,
 } from '../../../lib/journal-reglages.ts';
 import { ETIQUETTES_EQUIPE, FLUX_EQUIPE, REGLAGES_EQUIPE, SUJETS_COMPLEMENT } from '../../../lib/vocabulaire-equipe.ts';
@@ -491,6 +491,12 @@ const ADMINISTRATION: Entree[] = [
     bornes: { min: 1, max: 30 }, unite: ['jour', 'jours'], phrases: { '*': 'Jours entre la réclamation (ou la dernière relance) et la relance suivante, sans réponse de Futurlog. Valeur décidée par Brow.X : 4. Jamais le samedi.' } },
   { cle: 'relance_futurlog_max', ancre: 'relances-futurlog-plafond', section: 'administration', groupe: GROUPE_FUTURLOG, libelle: LIBELLES_RELANCE_FUTURLOG.relance_futurlog_max!, genre: 'nombre', equipeVoit: false,
     bornes: { min: 1, max: 30 }, unite: 'au plus', phrases: { '*': 'Après ce nombre de relances sans réponse, le service s’arrête et la réclamation vous revient.' } },
+  // Commandes payées non expédiées (COMMANDES-NON-EXPEDIEES-1219, core/commandes-non-expediees.ts) : une lecture Shopify et une liste Futurlog par passage, aucun envoi ;
+  // le ticket part au clic d'une personne. Couper : toute l'équipe ; rouvrir et régler le délai : administration.
+  interrupteurAdmin('commandes_non_expediees_actives', 'commandes-non-expediees', 'Commandes non expédiées', LIBELLES_NON_EXPEDIEES.commandes_non_expediees_actives!,
+    ouiNon('À chaque passage, le service relève les commandes payées que Futurlog n’a pas expédiées dans le délai. Il ne crée aucun ticket seul.', 'Le service ne relève plus les commandes non expédiées.')),
+  { cle: 'commandes_non_expediees_jours', ancre: 'commandes-non-expediees-delai', section: 'administration', groupe: 'Commandes non expédiées', libelle: LIBELLES_NON_EXPEDIEES.commandes_non_expediees_jours!, genre: 'nombre', equipeVoit: false,
+    bornes: { min: 1, max: 10 }, unite: ['jour', 'jours'], phrases: { '*': 'Jours ouvrés après la commande au bout desquels une commande payée, non expédiée, apparaît dans la liste. Valeur demandée par Brow.X : 2.' } },
   // Lot A2 (h12/auto-futurlog.md §3) : lecture des e-mails Futurlog, phrases relevées sur de vrais e-mails ; vides en production. Lues par le passage
   // (store/enquetes.ts lireReglagesFuturlog). Administration dans les deux sens, panneau ; journal : un nombre de phrases.
   ...([

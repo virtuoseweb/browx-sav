@@ -34,6 +34,11 @@ export const LIBELLES_RELANCE_FUTURLOG: Record<string, string> = {
   delai_relance_futurlog_jours: 'Délai entre deux relances de Futurlog',
   relance_futurlog_max: 'Relances de Futurlog au plus, sans réponse',
 };
+// Commandes payées non expédiées (COMMANDES-NON-EXPEDIEES-1219) : interrupteur (couper : équipe ; rouvrir : administration) et délai en jours ouvrés (administration).
+export const LIBELLES_NON_EXPEDIEES: Record<string, string> = {
+  commandes_non_expediees_actives: 'Relevé des commandes non expédiées',
+  commandes_non_expediees_jours: 'Délai avant qu’une commande non expédiée soit signalée',
+};
 // H12 b, lot F : position de chaque action préparée (store/reglages.ts CLES_GESTES), en clair dans le journal et sur les cartes de la page.
 // H13 : libellés neutres (la position peut être « automatique ») ; remboursement, plafonds, preuves du premier appel et disjoncteur des actions.
 export const LIBELLES_GESTES: Record<string, string> = {
@@ -110,6 +115,7 @@ export function libelleCleJournal(cle: string): string | null {
   if (cle === CLE_JOURNAL_MARKETING) return 'Campagne marketing';
   if (cle === CLE_JOURNAL_CHECKLIST) return 'Checklist du contenu marketing';
   if (Object.hasOwn(LIBELLES_RELANCE_FUTURLOG, cle)) return LIBELLES_RELANCE_FUTURLOG[cle]!;
+  if (Object.hasOwn(LIBELLES_NON_EXPEDIEES, cle)) return LIBELLES_NON_EXPEDIEES[cle]!;
   if (Object.hasOwn(LIBELLES_CONNAISSANCE, cle)) return LIBELLES_CONNAISSANCE[cle]!;
   if (Object.hasOwn(LIBELLES_CONVERSATION, cle)) return LIBELLES_CONVERSATION[cle]!;
   if (Object.hasOwn(LIBELLES_RECLAMATION, cle)) return LIBELLES_RECLAMATION[cle]!;
@@ -214,6 +220,8 @@ function valeur(cle: string, v: string): string {
   if (cle === 'portail_futurlog_actif') return v === 'oui' ? 'ouverte' : v === 'non' ? 'coupée' : v;
   if (cle === 'relance_futurlog_active') return v === 'oui' ? 'ouvertes' : v === 'non' ? 'coupées' : v;
   if (cle === 'delai_relance_futurlog_jours') return /^\d+$/.test(v) ? `${v} jour${v === '1' ? '' : 's'}` : v;
+  if (cle === 'commandes_non_expediees_actives') return v === 'oui' ? 'ouvert' : v === 'non' ? 'coupé' : v;
+  if (cle === 'commandes_non_expediees_jours') return /^\d+$/.test(v) ? `${v} jour${v === '1' ? '' : 's'} ouvré${v === '1' ? '' : 's'}` : v;
   if (cle === 'relance_futurlog_max') return /^\d+$/.test(v) ? `${v} relance${v === '1' ? '' : 's'}` : v;
   if (cle === 'manque_prouve_par_lignes' || cle === 'renvoi_sur_manque_lignes' || cle === 'constat_lu_futurlog') return v === 'oui' ? 'ouvert' : v === 'non' ? 'coupé' : v;
   if (cle === 'echeances_actives') return v === 'oui' ? 'ouvertes' : v === 'non' ? 'coupées' : v;

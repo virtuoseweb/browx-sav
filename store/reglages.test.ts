@@ -68,6 +68,8 @@ describe('réglages de l\'application : clés et valeurs', () => {
       'portail_futurlog_actif',
       // Relances des réclamations Futurlog (décision de Brow.X du 2026-11-30) : interrupteur, délai, plafond ; administration dans les deux sens.
       'relance_futurlog_active', 'delai_relance_futurlog_jours', 'relance_futurlog_max',
+      // Commandes payées non expédiées (COMMANDES-NON-EXPEDIEES-1219) : interrupteur (absent = coupé) et délai en jours ouvrés (1 à 10, défaut 2).
+      'commandes_non_expediees_actives', 'commandes_non_expediees_jours',
       // Simon, 2026-11-22 : interrupteur marche/arrêt de chaque flux (écran des flux), suite sans validation après des pièces lues conformes, porte H8 réglable.
       ...FLUX.map((f) => `marche_${f}`), 'suite_pieces_sans_validation', 'validation_textes_requise',
       // Moteur partout (Simon, 2026-11-23) : levées de garde ouvertes au moteur (absent = aucune) ; ajouter = administration, retirer = toute l'équipe.
@@ -298,6 +300,24 @@ describe('lot L3 (conversation) : trois réglages à deux positions et deux dél
   });
 });
 
+describe('commandes non expédiées : valeurs exactes, droits', () => {
+  it('valeurs : oui/non et 1 à 10 ; « Oui », 0, 11, 02 refusés ; l\'équipe coupe mais ne rouvre pas ni ne règle le délai', async () => {
+    for (const [cle, v] of [['commandes_non_expediees_actives', 'oui'], ['commandes_non_expediees_actives', 'non'], ['commandes_non_expediees_jours', '1'], ['commandes_non_expediees_jours', '10']]) {
+      assert.equal(validerReglage(cle!, v!), v, `${cle}=${v}`);
+    }
+    for (const [cle, v] of [['commandes_non_expediees_actives', 'Oui'], ['commandes_non_expediees_jours', '0'], ['commandes_non_expediees_jours', '11'], ['commandes_non_expediees_jours', '02']]) {
+      assert.throws(() => validerReglage(cle!, v!), refus('valeur_invalide'), `${cle}=${v}`);
+    }
+    assert.equal(valeurEffective('commandes_non_expediees_actives', null), 'non', 'absent = coupé');
+    assert.equal(valeurEffective('commandes_non_expediees_jours', null), '2');
+    const d = { auteur: 'a@b.fr', confirme: true, verifie: false };
+    await assert.rejects(changerReglage(baseFactice(null).base, { ...d, role: 'equipe', cle: 'commandes_non_expediees_actives', valeur: 'oui' }), refus('reserve_admin'));
+    await assert.rejects(changerReglage(baseFactice('2').base, { ...d, role: 'equipe', cle: 'commandes_non_expediees_jours', valeur: '1' }), refus('reserve_admin'));
+    assert.equal((await changerReglage(baseFactice('oui').base, { ...d, role: 'equipe', cle: 'commandes_non_expediees_actives', valeur: 'non' })).issue, 'change');
+    assert.equal((await changerReglage(baseFactice(null).base, { ...d, role: 'admin', cle: 'commandes_non_expediees_actives', valeur: 'oui' })).issue, 'change');
+  });
+});
+
 describe('sens de sûreté : ce qui arrête est permis à tous, ce qui peut faire partir des envois est réservé', () => {
   it('table exhaustive des valeurs cibles', () => {
     const cas: [string, string | null, string, 'arret' | 'depart'][] = [
@@ -328,6 +348,9 @@ describe('sens de sûreté : ce qui arrête est permis à tous, ce qui peut fair
       ['moteur_actif', null, 'oui', 'depart'], ['moteur_actif', 'oui', 'non', 'arret'],
       // Job d'échéance (lot 3) : ouvrir = départ, couper = arrêt (admin dans les deux sens) ; délai de relance : l'équipe dans les deux sens.
       ['echeances_actives', null, 'oui', 'depart'], ['echeances_actives', 'oui', 'non', 'arret'],
+      // Commandes non expédiées (1219) : couper le relevé = équipe, le rouvrir et régler le délai = administration.
+      ['commandes_non_expediees_actives', null, 'oui', 'depart'], ['commandes_non_expediees_actives', 'oui', 'non', 'arret'],
+      ['commandes_non_expediees_jours', null, '3', 'depart'], ['commandes_non_expediees_jours', '3', '1', 'depart'],
       ['relance_delai_jours_ouvres', null, '6', 'arret'], ['relance_delai_jours_ouvres', '6', '2', 'arret'],
       // Lot L3 : seconde échéance (équipe, deux sens) ; issue sans réponse : `equipe` = arrêt, `clore` = départ ; trois réglages à deux positions.
       ['cloture_apres_relance_jours_ouvres', null, '9', 'arret'], ['cloture_apres_relance_jours_ouvres', '9', '2', 'arret'],

@@ -43,6 +43,7 @@ export const PERIMETRE_ECRANS: Readonly<Record<string, Perimetre>> = {
   '/connaissance': 'beta', // Base de connaissance
   '/colis-revenus': 'beta', // Colis revenus (STOCKS-RETOURS-1202)
   '/stocks': 'beta', // Stocks (STOCKS-RETOURS-1202)
+  '/commandes-non-expediees': 'beta', // Commandes non expédiées (COMMANDES-NON-EXPEDIEES-1219)
   '/canvas': 'beta',
   '/couts-ia': 'beta',
 };

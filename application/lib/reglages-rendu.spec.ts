@@ -15,7 +15,7 @@ import { extraire } from '../../scripts/verifier-mots-equipe.ts';
 const { CLES_HORS_LISTE, CLES_JOURNAL, HORS_PAGE, INVENTAIRE, cleDeAncre, familleEffet, protege } = I;
 // Constantes `CLE_…` qui ne nomment pas une clé de `parametres` (groupe de relance, verrous, étiquettes de cache), et l'interrupteur de la route d'ombre :
 // l'application ne le nomme jamais (jobs/ombre-isolement.test.ts), il n'a donc pas de rangée.
-const NON_CLES = ['reachat_produit', 'browx-sav:ventes', 'connaissance:fiches', 'connaissance:boite', 'ventes:actualise', 'ventes:catalogue', 'ventes:maj', 'futurlog:retours', 'futurlog:stocks', 'shopify:variantes', 'collecte:fils', 'catalogue:fiches:variantes'];
+const NON_CLES = ['reachat_produit', 'browx-sav:ventes', 'connaissance:fiches', 'connaissance:boite', 'ventes:actualise', 'ventes:catalogue', 'ventes:maj', 'futurlog:retours', 'futurlog:stocks', 'shopify:variantes', 'collecte:fils', 'catalogue:fiches:variantes', 'shopify:nonexpedie:liste'];
 const ISOLEES = ['ombre_humain_' + 'active'];
 
 const POSE: Record<string, string> = {
@@ -61,7 +61,8 @@ describe('inventaire des réglages : une place par clé, aucune orpheline', () =
     // Traduction (TRADUCTION-1215, 2026-12-15) : + reponses_langue_cliente = 126.
     // Étiquettes par sujet (ETIQUETTES-1215, 2026-12-15) : + etiquette_<sujet>, 13 intentions et la santé = 140.
     // REPONSES-EXEMPLE-IA-1219 (2026-12-19) : + reponses_exemples_ia = 141 (un autre fil porte déjà ce compteur à 141 sur sa branche : 142 à l'intégration).
-    assert.equal(cles.length, 141);
+    // Commandes payées non expédiées (COMMANDES-NON-EXPEDIEES-1219) : + commandes_non_expediees_actives, commandes_non_expediees_jours = 143.
+    assert.equal(cles.length, 143);
     assert.equal(new Set(INVENTAIRE.map((e) => e.ancre)).size, INVENTAIRE.length, 'ancres uniques');
     for (const k of [...HORS_PAGE, ...CLES_JOURNAL]) assert.ok(!cles.includes(k), k);
     for (const e of INVENTAIRE) {

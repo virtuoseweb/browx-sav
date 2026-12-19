@@ -88,6 +88,8 @@ const EQUIPE: readonly EntreeMenu[] = [
   { href: '/clients', libelle: NAVIGATION.clientes, aussi: ['/commandes'] },
   // STOCKS-RETOURS-1202 : retours et stocks lus à l'entrepôt (relevé du passage), lecture seule, après Clientes et leurs commandes.
   { href: '/colis-revenus', libelle: NAVIGATION.colisRevenus },
+  // COMMANDES-NON-EXPEDIEES-1219 : commandes payées que Futurlog n'a pas expédiées dans le délai, avec le ticket à préparer.
+  { href: '/commandes-non-expediees', libelle: NAVIGATION.commandesNonExpediees },
   { href: '/stocks', libelle: NAVIGATION.stocks },
   { href: '/business', libelle: NAVIGATION.chiffres },
   ...(EMAILS_PRETE ? [{ href: '/emails', libelle: NAVIGATION.emails }] : []),

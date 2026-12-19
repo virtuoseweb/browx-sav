@@ -9,6 +9,7 @@
 // §8.4), notée dans le journal comme --accord-simon de jobs/disjoncteur.ts. Toute modification exige une confirmation explicite.
 import { CLES_ETIQUETTES, positionDeValeur as positionEtiquetteDeValeur, sujetDeCle as sujetEtiquette } from '../core/etiquettes.ts';
 import { CLE_CONSTAT_FUTURLOG } from '../core/futurlog-constat.ts';
+import { CLES_NON_EXPEDIEES, CLE_NON_EXPEDIEES_ACTIVES, CLE_NON_EXPEDIEES_JOURS, nonExpedieesActivesDeValeur, nonExpedieesJoursDeValeur } from '../core/commandes-non-expediees.ts';
 import { CLES_RELANCE_FUTURLOG, CLE_DELAI_RELANCE_FUTURLOG, CLE_RELANCE_FUTURLOG_ACTIVE, CLE_RELANCE_FUTURLOG_MAX, delaiRelanceFuturlogDeValeur, relanceActiveDeValeur, relanceFuturlogMaxDeValeur } from '../core/relance-futurlog.ts';
 import { CLES_MARCHE, CLE_SUITE_PIECES, CLE_VALIDATION_TEXTES, marcheDeValeur, suitePiecesDeValeur, validationTextesDeValeur } from '../core/flux.ts';
 import { CLE_ECHEANCES, CLES_DELAIS, delaisDeValeurs, echeancesOuvertesDeValeur } from './conversations.ts';
@@ -163,6 +164,9 @@ export const CLE_PORTAIL_FUTURLOG = 'portail_futurlog_actif';
 // client ; `non` coupe ; illisible coupe), délai en jours calendaires (1 à 30, défaut 4) et plafond de sûreté (1 à 30, défaut 10). Administration seule,
 // dans les deux sens : la relance écrit chez Futurlog. Rien ne part tant que les envois du service et le mode du flux ne sont pas en envoi (ligne simulée).
 export { CLE_RELANCE_FUTURLOG_ACTIVE, CLE_DELAI_RELANCE_FUTURLOG, CLE_RELANCE_FUTURLOG_MAX };
+// Commandes payées non expédiées (COMMANDES-NON-EXPEDIEES-1219, core/commandes-non-expediees.ts) : interrupteur (absent = coupé ; couper : toute l'équipe, rouvrir :
+// administration) et délai en jours ouvrés (1 à 10, défaut 2 ; administration). Lecture seule chez Shopify, aucun envoi : le ticket part au clic d'une personne.
+export { CLE_NON_EXPEDIEES_ACTIVES, CLE_NON_EXPEDIEES_JOURS };
 const estCleRelanceFuturlog = (cle: string): boolean => (CLES_RELANCE_FUTURLOG as readonly string[]).includes(cle);
 // Actions du service (H12 b, H13 ; core/gestes-positions.ts) : une position par action (annulation, modification d'adresse, renvoi, remboursement),
 // absente = défaut de la clé (annulation et remboursement : `confirme` ; le reste : coupé). L'équipe coupe ; « préparé puis confirmé » est réservé à
@@ -185,7 +189,7 @@ export const CLES_REGLABLES: readonly string[] = [
   CLE_LECTURE_PIECES, CLE_FILS_REJOUES, CLE_MOTEUR, CLE_ECHEANCES, CLE_DELAI_RELANCE, CLE_DELAI_CLOTURE, CLE_FIN_ATTENTE, ...CLES_DEUX_POSITIONS, ...CLES_CONNAISSANCE, CLE_VALEURS_RELECTURE, CLE_JUGE, ...CLES_GESTES_LISTE,
   CLE_GESTE_REMBOURSEMENT, ...CLES_PLAFONDS, ...CLES_PREUVES_LISTE, CLE_DISJONCTEUR_GESTES, CLE_RENVOI_APRES_PERTE, ...CLES_PLAFONDS_BASE, CLE_REMBOURSEMENT_PERIMETRE,
   ...CLES_MAIL_FUTURLOG, CLE_SUIVI_LIVRE, CLE_MANQUE_PAR_LIGNES, CLE_RENVOI_SUR_MANQUE, CLE_CONSTAT_LU_FUTURLOG, CLE_MOTEUR_ENVOI, CLE_BROUILLONS_OUVERTS,
-  CLE_PORTAIL_FUTURLOG, ...CLES_RELANCE_FUTURLOG, ...CLES_MARCHE, CLE_SUITE_PIECES, CLE_VALIDATION_TEXTES, CLE_MOTEUR_LEVEES,
+  CLE_PORTAIL_FUTURLOG, ...CLES_RELANCE_FUTURLOG, ...CLES_NON_EXPEDIEES, ...CLES_MARCHE, CLE_SUITE_PIECES, CLE_VALIDATION_TEXTES, CLE_MOTEUR_LEVEES,
   CLE_REDACTION_OMBRE, CLE_REDACTION_ENVOI, CLE_REDACTION_MAX_JOUR, CLE_APPRIS_ACTIFS, CLE_APPRIS_MAX, ...CLES_SUITE,
   // Actions A (2026-11-23, core/futurlog-constat.ts) : lecture de la réponse de Futurlog aux tickets F1 et F3, en ombre (absente = active).
   CLE_CONSTAT_FUTURLOG,
@@ -252,6 +256,8 @@ export function valeurEffective(cle: string, brute: string | null): string {
   if (cle === CLE_RELANCE_FUTURLOG_ACTIVE) return relanceActiveDeValeur(brute) ? 'oui' : 'non';
   if (cle === CLE_DELAI_RELANCE_FUTURLOG) return String(delaiRelanceFuturlogDeValeur(brute));
   if (cle === CLE_RELANCE_FUTURLOG_MAX) return String(relanceFuturlogMaxDeValeur(brute));
+  if (cle === CLE_NON_EXPEDIEES_ACTIVES) return nonExpedieesActivesDeValeur(brute) ? 'oui' : 'non';
+  if (cle === CLE_NON_EXPEDIEES_JOURS) return String(nonExpedieesJoursDeValeur(brute));
   if (CLES_INTERRUPTEURS_OMBRE.includes(cle)) return ouvertDeValeurSuite(brute) ? 'oui' : 'non';
   if (cle === CLE_SUITE_ENVOI) return suiteEnvoiDeValeur(brute);
   if (cle === CLE_SUITE_TOURS_MAX) return String(suiteToursMaxDeValeur(brute));
@@ -359,6 +365,8 @@ export function sensDuChangement(cle: string, avant: string | null, apres: strin
   if (cle === CLE_FILS_REJOUES) return 'depart'; // jamais un arrêt : réservé à l'administration dans les deux sens (changerReglage)
   if (estCleRelanceFuturlog(cle)) return 'depart'; // relances Futurlog : administration dans les deux sens (elles écrivent chez Futurlog)
   if (cle === CLE_ECHEANCES) return apres === 'oui' ? 'depart' : 'arret';
+  if (cle === CLE_NON_EXPEDIEES_ACTIVES) return apres === 'oui' ? 'depart' : 'arret'; // couper : toute l'équipe ; rouvrir (une lecture Shopify par passage) : administration
+  if (cle === CLE_NON_EXPEDIEES_JOURS) return 'depart'; // administration
   if ((CLES_CONNAISSANCE_ADMIN as readonly string[]).includes(cle)) return apres === 'oui' ? 'depart' : 'arret';
   if (cle === CLE_RECHERCHES_EXEC) return 'depart'; // réservé à l'administration dans les deux sens (fait travailler l'IA)
   if (cle === CLE_GESTE_BASE) return apres === 'coupe' ? 'arret' : 'depart'; // l'équipe coupe ; « à confirmer » et « automatique » : administration
