@@ -19,6 +19,8 @@ import { codesIncomplets, codesValides, lecturePiecesOuverte, lireReglagesDuRout
 import type { ReglagesRouteur } from '../store/modeles.ts';
 import { CATALOGUE } from '../core/route/catalogue.ts';
 import { stripQuoted } from '../core/anonymize.ts';
+import { blocModelesProches, indexerModeles } from '../core/modeles-proches.ts';
+import { CODES_MODELE, estCodeNouveau, estCodeTicket, estTicketNouveau, fichierDuModele, lireMd } from '../core/modeles.ts';
 import { blocGenerales, compteurBase, MODELE_REPONSE_BASE, PLAFOND_BASE_OMBRE, PLAFOND_BASE_REJEU, traiterParLaBase } from '../core/connaissance-reponse.ts';
 import type { CandidateBase, DepotBase } from '../core/connaissance-reponse.ts';
 import { appelsReponseBaseDuJour, depotBase, fichesGeneralesConnues, lirePlafondsBase, lireReglagesConnaissance } from '../store/connaissance.ts';
@@ -497,6 +499,8 @@ export interface DepsOmbre extends EcrivainOmbre {
   ecrireAppelRecours?(r: ResultatStructure<SortieRecours>, passageId: number): Promise<boolean>;
   // Fiches des modèles appris actifs (R5), ajoutées au catalogue du moteur de l'ombre, lues une fois par exécution.
   appris?(): Promise<FicheModele[]>;
+  // MODELES-PROCHES-1219 : texte de chaque modèle de la boutique (fichier du dépôt), lu une fois par exécution.
+  modelesTextes?(): Promise<{ code: string; md: string }[]>;
   // Corrections de l'équipe et exemples gardés (CONSIGNES-OMBRE-1215), lus une fois par exécution ; illisibles : aucune correction (compté).
   consignes?(): Promise<{ consignes: ConsigneActive[]; exemples: ExempleGarde[] }>;
   // Étiquettes de l'équipe par sujet (ETIQUETTES-1215, core/etiquettes.ts), lues une fois par exécution ; lecture en échec : aucune étiquette.
@@ -648,6 +652,16 @@ async function executerOmbreVerrouillee(d: DepsOmbre, o: OptionsResolues, sortie
   const fichesDeRedaction = compteurDeRedaction === null || d.fichesRedaction === undefined ? [] : await d.fichesRedaction().catch(() => { comptes.redaction_base_illisible = 1; return []; });
   const baseRedaction = fichesDeRedaction.length > 0 ? blocGenerales(fichesDeRedaction) : undefined;
   if (baseRedaction !== undefined) comptes.redaction_base_fiches = fichesDeRedaction.length;
+  // MODELES-PROCHES-1219 : tous les modèles de la boutique indexés une fois par exécution ; chaque message n'en reçoit que les plus proches.
+  const indexModeles = compteurDeRedaction === null || d.modelesTextes === undefined ? null : indexerModeles(await d.modelesTextes().catch(() => { comptes.redaction_modeles_illisibles = 1; return []; }));
+  if (indexModeles !== null) comptes.redaction_modeles_indexes = indexModeles.modeles.length;
+  const modelesPour = (m: { objet: string; texte: string }): { modeles?: string } => {
+    if (indexModeles === null) return {};
+    const b = blocModelesProches(indexModeles, `${m.objet} ${stripQuoted(m.texte)}`);
+    if (b === undefined) return {};
+    comptes.redaction_modeles_proches = (comptes.redaction_modeles_proches ?? 0) + 1;
+    return { modeles: b.texte };
+  };
   const compteurDeBase = baseLue === undefined ? null
     : complet ? compteurBase(PLAFOND_BASE_REJEU, baseLue.appelsJour, Math.max(baseLue.plafondJour ?? 0, PLAFOND_BASE_REJEU))
       : compteurBase(PLAFOND_BASE_OMBRE, baseLue.appelsJour, baseLue.plafondJour);
@@ -816,6 +830,7 @@ async function executerOmbreVerrouillee(d: DepsOmbre, o: OptionsResolues, sortie
               await traiterRedaction(d.depotRedaction!(passageId), clientBase, {
                 sortie: c.sortie, apres: c.apres, entree: c.entree, message: c.message, texte: stripQuoted(c.message.texte), noms: c.noms,
                 simulation: { filId: c.filId, rang: rang.rang, versionOmbre }, ...(baseRedaction === undefined ? {} : { base: baseRedaction }),
+                ...modelesPour(c.message),
               }, compteurDeRedaction, (cle) => {
                 compterBase(cle);
                 if (cle === 'redaction_naissance_creer' && moteurLu !== undefined && !fluxVoieCCoupe) apprisPerimes = true;
@@ -950,6 +965,7 @@ export function depsReelles(base: Base, boite: string, sources: () => Promise<So
     // `modeles_appris_actifs` = non : aucun modèle appris au catalogue (réglage relu à chaque exécution).
     consignes: () => lireConsignesPourOmbre(db),
     etiquettes: () => lireEtiquettes(db),
+    modelesTextes: async () => CODES_MODELE.filter((code) => !estCodeTicket(code) && !(estCodeNouveau(code) && estTicketNouveau(code))).flatMap((code) => { try { return [{ code, md: lireMd(fichierDuModele(code)) }]; } catch { return []; } }),
     appris: async () => ((await tablesRedactionPresentes(db)) && (await lireReglagesRedaction(db)).apprisActifs ? fichesApprises(db) : []),
     // Recours (lot 1) : réglages relus (illisible : lève, l'exécution échoue sans appel) ; plafond mensuel ou appels du jour illisibles : atteints.
     recours: async () => {

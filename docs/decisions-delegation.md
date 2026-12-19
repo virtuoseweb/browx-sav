@@ -1448,3 +1448,14 @@ Lien avec l'existant : `S4-HUMAIN-SANS-NUMERO-DECISION` (2026-11-22) retient dé
 Non décidé, à Simon : bloquer toute nouvelle conversation d'une cliente dès que l'équipe a écrit en dernier ailleurs, même sans citation (32 des 246 premiers messages répondus en simulation ; beaucoup sont des demandes sans rapport).
 Limites : 2 des 11 relances certaines échappent (l'équipe n'est plus la dernière autrice, ou plus de 30 jours) ; une relance sans citation n'est pas vue.
 Inchangé : aucune écriture externe ; rien ne part seul.
+
+## Réponse composée à partir des messages types proches (`MODELES-PROCHES-1219`, Brow.X, 2026-12-19)
+
+Demande de Brow.X (15 h 12) : « lorsqu'un message type n'existe pas il prend en compte l'ensemble des messages types + base de connaissance sans tout
+charger inutilement en cherchant intelligemment les modèles qui pourraient être pertinents puis il crée sa réponse et ne reste pas bloqué, il s'en sert
+même si pas encore validé par l'équipe ». Remplace la décision du 2026-12-15 « une fiche à valider n'est jamais utilisée ».
+
+Construit : le rédacteur de la voie C et son juge reçoivent, en plus des fiches générales de la base, le texte des quatre messages types les plus
+proches du message (`core/modeles-proches.ts`, recherche par mots, sans appel de plus ; rien sous le seuil). Le texte est rendu sans variable, sans lien,
+sans salutation ni signature. Les contrôles du code ne changent pas : aucun état non étayé, aucune date, aucun montant, aucune promesse, juge qui ne peut
+que refuser. En ombre seulement ; `redaction_envoi` reste fermé (Simon).
