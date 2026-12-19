@@ -11,7 +11,7 @@
 //   Équipe : le nom ; « Cliente sans compte Shopify » si l'absence est vérifiée ; sinon « Nom indisponible ». Jamais l'empreinte.
 import type { NomDeClient } from './lecture-directe.ts';
 import type { Role } from '../../store/reglages.ts';
-import { NOM_INDISPONIBLE, PHRASES } from './vocabulaire-equipe.ts';
+import { CLIENTE_SANS_NOM, NOM_INDISPONIBLE, PHRASES } from './vocabulaire-equipe.ts';
 
 // Shopify rend l'adresse e-mail comme displayName quand la fiche n'a ni prénom ni nom : ce n'est pas un nom (jamais affichée comme telle).
 export const nomUtilisable = (n: string | null | undefined): n is string => n != null && !n.includes('@');
@@ -58,4 +58,12 @@ export function nomAffiche(noms: NomsClients, empreinte: string | null, role: Ro
   if (nomMail !== null) return nomMail;
   if (role !== 'equipe') return empreinte === null ? 'Client inconnu' : `Client ${empreinte.slice(0, 12)}`;
   return lu !== undefined && lu.id === null ? PHRASES.clienteSansCompte : NOM_INDISPONIBLE;
+}
+
+// Carte de notification (équipe comme administration) : le nom, sinon « Une cliente, demande n° 12 ». Jamais l'empreinte, même pour l'administration :
+// la carte se lit d'un coup d'œil et le n° suffit à retrouver la demande.
+export function nomPourCarte(noms: NomsClients, empreinte: string | null, nomMail: string | null, dossier: number): string {
+  const lu = empreinte === null || noms === null ? undefined : noms[empreinte];
+  if (lu !== undefined && nomShopifyUtilisable(lu.nom)) return lu.nom;
+  return nomMail ?? CLIENTE_SANS_NOM(dossier);
 }

@@ -198,13 +198,14 @@ Composants serveur minces de `components/graphiques/`, calculs dans `lib/graphiq
   Texte du dessin à 12 px au moins (taille du dessin, sans taille plus fine) ; au bureau le dessin s'élargit à son cadre et son texte grandit
   (18 à 20 px mesurés) ; un graphique large porte sa largeur propre (attribut `width`, égal au viewBox) et ne
   descend jamais dessous (`.graph-svg-large`) : au téléphone le cadre défile au lieu de réduire le texte (`application/lib/plancher-texte.spec.ts`).
+- Teintes (habillage Brow.X, 2026-12-19) : série courante en vert d’action (`--action`), référence en bordeaux de marque éclairci (`--graphe-seconde`), contrastes vérifiés par `lib/graphiques/couleurs.spec.ts`.
 - **Barres mensuelles** : deux barres par mois (courante pleine, référence hachurée), 4 px d'arrondi au sommet, valeur sur la dernière barre.
   Un mois sans donnée n'a pas de barre (page SAV : avant la première demande).
 - **Barres horizontales** : barre de 8 px par ligne de 32 px, libellé tronqué à 36 caractères (texte complet en titre), valeur à droite,
   échelle commune ; période comparée en seconde barre hachurée (motifs SAV).
 - **Courbe** : ligne de 2 px, marqueurs de 8 px, prévision en tirets, scénarios en aplat léger ; un null coupe la ligne.
 - **Mini-courbe** : sans axe, `aria-label` complet, dernière valeur marquée ; la valeur est aussi écrite dans la cellule.
-- **Carte de chaleur** (cohortes) : un bleu en cinq paliers, valeur écrite dans chaque cellule, cellule absente hachurée.
+- **Carte de chaleur** (cohortes) : un vert (celui de l’action) en cinq paliers, valeur écrite dans chaque cellule, cellule absente hachurée.
 
 Composants propres aux pages SAV et Relances (`app/(app)/business/chiffres.css`) :
 - **Table à deux niveaux** (`cf-qui`, « Qui a traité », délais) : un `<tbody>` par groupe, chacun avec son en-tête de groupe (`th scope="rowgroup"`, qui ne couvre que son `<tbody>`), et en-têtes de ligne en

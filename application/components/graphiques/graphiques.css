@@ -15,7 +15,7 @@
 .graph-svg .graph-texte-fort { fill: var(--ink); font-weight: 500; }
 .graph-grille { stroke: var(--mute); stroke-width: 1; stroke-dasharray: 1 5; }
 .graph-base { stroke: var(--mute); stroke-width: 1; }
-.graph-bande { fill: var(--link); fill-opacity: 0.1; }
+.graph-bande { fill: var(--action); fill-opacity: 0.1; }
 .graph-trait { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .graph-tirets { stroke-dasharray: 6 4; }
 .graph-marque { stroke: var(--canvas); stroke-width: 2; }
@@ -53,8 +53,8 @@
 .graph-echelle svg { flex: none; width: 16px; height: 10px; }
 
 .graph-mini { display: inline-block; vertical-align: middle; }
-.graph-mini .graph-trait { stroke: var(--link); stroke-width: 1.5; }
-.graph-mini .graph-point { fill: var(--link); }
+.graph-mini .graph-trait { stroke: var(--action); stroke-width: 1.5; }
+.graph-mini .graph-point { fill: var(--action); }
 
 @media print {
   .graph-table:not([open]) .graph-table-defile { display: block; }

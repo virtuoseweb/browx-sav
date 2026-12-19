@@ -2474,3 +2474,6 @@ export const ETIQUETTES_EQUIPE = {
     equipe: 'Le service vous laissera les demandes de ce sujet, sans rien préparer. Pendant l’essai, cela se voit d’abord dans les simulations.',
   },
 } as const;
+
+// Carte de notification dont la cliente n'a pas de nom lu (ni Shopify, ni son message) : un libellé humain et le n° de la demande, jamais une empreinte.
+export const CLIENTE_SANS_NOM = (dossier: number): string => `Une cliente, demande n° ${dossier}`;

@@ -9,8 +9,8 @@ import { base } from '../../../lib/base.ts';
 import { notificationsDeLaRequete } from '../../../components/compteur-notifications.tsx';
 import { CATEGORIES_NOTIFICATION, CLASSEMENT, URGENCES, filtrerNotifications, notificationsTechniques, trierNotifications } from '../../../lib/notifications.ts';
 import type { CategorieNotification, NotificationEquipe, Urgence } from '../../../lib/notifications.ts';
-import { clientesDesDecisions, nomAffiche, nomsDesClientes } from '../../../lib/noms-clients.ts';
-import { nomLuDuFil } from '../../../lib/nom-affiche.ts';
+import { clientesDesDecisions, nomsDesClientes } from '../../../lib/noms-clients.ts';
+import { nomLuDuFil, nomPourCarte } from '../../../lib/nom-affiche.ts';
 import { extraitDeLaCliente } from '../../../lib/aujourdhui.ts';
 import { boiteSav, filAffiche } from '../../../lib/lecture-directe.ts';
 import { lireFilsGardes } from '../../../../store/fils-gardes.ts';
@@ -42,7 +42,7 @@ const lienFiltre = (f: { urgence: Urgence | null; categorie: CategorieNotificati
 interface Apercu { nom: string; extrait: string | null }
 
 // Cliente et dernier message de chaque demande nommée : dernière décision du routeur (empreinte, n° de commande), fils gardés en base.
-async function apercus(ids: number[], role: 'admin' | 'equipe'): Promise<Map<number, Apercu>> {
+async function apercus(ids: number[]): Promise<Map<number, Apercu>> {
   if (ids.length === 0) return new Map();
   const { db } = base();
   const l = await db.select({ id: decisions.id, dossier: decisions.dossierId, fil: decisions.filId }).from(decisions)
@@ -59,7 +59,7 @@ async function apercus(ids: number[], role: 'admin' | 'equipe'): Promise<Map<num
   return new Map([...derniere.entries()].map(([dossier, d]) => {
     const f = fils.get(d.fil);
     const nomMail = f === undefined ? null : nomLuDuFil(f.messages, (a) => boite !== null && estAdresseBrowX(a.trim(), boite));
-    const nom = nomAffiche(noms?.n ?? null, noms?.c.get(d.id)?.empreinte ?? null, role, nomMail);
+    const nom = nomPourCarte(noms?.n ?? null, noms?.c.get(d.id)?.empreinte ?? null, nomMail, dossier);
     return [dossier, { nom, extrait: f === undefined ? null : extraitDeLaCliente(f.messages, boite) }];
   }));
 }
@@ -80,7 +80,7 @@ export default async function Notifications({ searchParams }: { searchParams: Pr
   // Seulement les catégories présentes (ou celle choisie) : l'équipe ne voit jamais « Technique ».
   const categoriesVues = (Object.keys(CATEGORIES_NOTIFICATION) as CategorieNotification[]).filter((c) => c === categorie || compte({ categorie: c }) > 0);
   const vus = liste === null ? new Map<number, Apercu>()
-    : await apercus([...new Set(liste.flatMap((n) => (n.dossier === null ? [] : [n.dossier])))], role ?? 'equipe').catch(() => new Map<number, Apercu>());
+    : await apercus([...new Set(liste.flatMap((n) => (n.dossier === null ? [] : [n.dossier])))]).catch(() => new Map<number, Apercu>());
   return (
     <>
       <EnTete titre="Notifications" />
