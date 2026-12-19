@@ -3,7 +3,7 @@ export const RETOUCHE = {
   plusCourt: 'Plus court',
   plusChaleureux: 'Plus chaleureux',
   consigne: 'Dites-lui…',
-  consigneExemple: 'ex. que son colis repart lundi',
+  consigneExemple: 'Dites-lui… ex. que son colis repart lundi',
   reecrire: 'Réécrire',
   enCours: 'Réécriture…',
   annuler: 'Revenir au texte d’avant',

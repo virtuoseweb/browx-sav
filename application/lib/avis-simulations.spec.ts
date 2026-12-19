@@ -82,7 +82,8 @@ describe('isolation côté application', () => {
     const v = lire('app/(app)/dossiers/[id]/vue-equipe.tsx');
     assert.equal((v.match(/\{service\}/g) ?? []).length, 1);
     assert.equal((v.match(/service = null/g) ?? []).length, 1);
-    assert.ok(v.indexOf('{service}') < v.indexOf('<Repondre'), 'la carte précède la réponse');
+    // Lot UI 5 (2026-12-19) : Répondre passe avant l'historique étape par étape, qui le repoussait de 1 000 px ; la carte reste sur la page, juste dessous.
+    assert.ok(v.indexOf('<Repondre') < v.indexOf('{service}'), 'Répondre précède la carte');
   });
   it('la carte est un composant serveur : aucun \'use client\', aucune importation de la base', () => {
     const c = lire('components/carte-service.tsx');

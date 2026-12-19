@@ -228,7 +228,7 @@ function Retouches() {
         <button type="button" className="bouton bouton-secondaire" onClick={() => demander('court')} disabled={enCours} data-retouche="court">{RETOUCHE.plusCourt}</button>
         <button type="button" className="bouton bouton-secondaire" onClick={() => demander('chaleureux')} disabled={enCours} data-retouche="chaleureux">{RETOUCHE.plusChaleureux}</button>
         <label className="champ-etiquete dm-choix" htmlFor={`${id}-consigne`}>
-          <span className="dm-etiquette">{RETOUCHE.consigne}</span>
+          <span className="masque">{RETOUCHE.consigne}</span>
           <input id={`${id}-consigne`} className="champ" value={consigne} maxLength={500} placeholder={RETOUCHE.consigneExemple}
             onChange={(e) => setConsigne(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (consigne.trim() !== '') demander('consigne'); } }} data-consigne />
         </label>

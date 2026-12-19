@@ -725,11 +725,12 @@ export function VueEquipe({ x, enquete = null, demander = null, autres = null, s
           </Suspense>
           {validation}
           {remboursement}
-          {/* Cartes « Le service aurait… » : ce que le service aurait fait avant chaque réponse de l'équipe ; indépendantes de la lecture de Gmail. */}
-          {service}
           <Repondre x={x} />
           {/* « Demander sur cette demande » (lot D1), sous Répondre : rendu seulement si l'agent est ouvert. */}
           {demander}
+          {/* Cartes « Le service aurait… » : ce que le service aurait fait avant chaque réponse de l'équipe ; indépendantes de la lecture de Gmail.
+              Sous Répondre (lot UI 5) : c'est l'historique et l'avis, pas le geste du moment ; Répondre arrivait après 1 000 px d'étapes. */}
+          {service}
         </div>
         <aside className="dm-cote">
           <Verifie x={x} enquete={enquete} autres={autres} />
