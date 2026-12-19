@@ -20,7 +20,7 @@ export const REPONDRE = {
   inserer: 'Réponses types',
   choisir: 'Choisir une réponse type',
   chercher: 'Chercher une réponse type',
-  colisDejaLivre: 'Futurlog : déjà livré',
+  colisDejaLivre: 'Futurlog\u00a0: déjà livré',
   aucune: 'Aucune réponse type ne correspond.',
   nombre: (n: number) => `${n} réponse${n > 1 ? 's' : ''}`,
   groupeBrowX: 'Réponses de Brow.X',
