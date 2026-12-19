@@ -845,6 +845,7 @@ export const DEMANDES = {
   affichage: 'Affichage',
   affichages: { demandes: 'Par demande', clientes: 'Par cliente' },
   tri: 'Trier par',
+  reglagesAffichage: 'Affichage et filtres',
   tris: { recentes: 'Plus récentes d’abord', attente: 'En attente depuis le plus longtemps', anciennes: 'Plus anciennes d’abord', nombre: 'Le plus de demandes non réglées d’abord' },
   // Filtre « Demandes non réglées » (paramètre `nonreglees`, liste blanche lib/demandes-etat.ts SEUILS_NON_REGLEES) : sur toutes les demandes de la cliente.
   nonReglees: {
