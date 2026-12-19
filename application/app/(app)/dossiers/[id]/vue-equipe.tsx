@@ -392,7 +392,8 @@ async function ReponsesTypesLues({ x }: { x: DonneesDemande }) {
   ]);
   // Lot K6 : avec le geste « à confirmer », la réponse tirée de ce que le service sait reste possible quand le proposeur d'avant est coupé.
   const proposition = etatBoutonProposer(avant, geste);
-  return <ReponsesTypes dossierId={x.d.id} choix={choix} valeurs={valeursLues(x, lecture, shopify)} proposition={proposition}
+  const colisLivre = x.verifiees.observations.some((o) => o.etat === 90 && x.verifiees.numeros.includes(o.commande));
+  return <ReponsesTypes dossierId={x.d.id} choix={choix} valeurs={valeursLues(x, lecture, shopify)} proposition={proposition} colisLivre={colisLivre}
     langue={await langueDeLaCliente(x, lecture)} traduireAuto={await reponsesDansLaLangue(db).catch(() => false)} />;
 }
 
@@ -720,7 +721,7 @@ export function VueEquipe({ x, enquete = null, demander = null, autres = null, s
           </section>
           {/* FIL-FUTURLOG-1218 : tickets Futurlog du dossier, leurs messages, et l'écriture à Futurlog. */}
           <Suspense fallback={null}>
-            <EchangesFuturlog dossierId={d.id} commandes={[...new Set([...(d.commande === null ? [] : [d.commande]), ...d.commandes])]} recherche={x.recherche} maintenant={maintenant} />
+            <EchangesFuturlog dossierId={d.id} commandes={[...new Set([...(d.commande === null ? [] : [d.commande]), ...d.commandes, ...(x.verifiees.retrouvee === 'adresse' ? x.verifiees.numeros : [])])]} recherche={x.recherche} maintenant={maintenant} />
           </Suspense>
           {validation}
           {remboursement}

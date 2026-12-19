@@ -3,6 +3,12 @@
 // nouveau ticket lié à une commande du dossier. Lu en base : aucun appel à Futurlog depuis la page. Texte des messages affiché en texte seul.
 import 'server-only';
 import { BoutonAction, TexteMessage } from '../../../../components/conversation-client.tsx';
+import { AideFuturlog } from '../../../../components/aide-futurlog.tsx';
+import { ModeleFuturlogChoix } from '../../../../components/modele-futurlog.tsx';
+import type { ValeursCommande } from '../../../../components/modele-futurlog.tsx';
+import type { ModeleFuturlog } from '../../../../lib/modeles-futurlog.ts';
+import { modelesFuturlog } from '../../../../lib/dossier-reponses.ts';
+import { etatsFuturlogDe } from '../../../../../store/etats-futurlog.ts';
 import { Marqueur } from '../../../../lib/affichage.tsx';
 import { base } from '../../../../lib/base.ts';
 import { quandCourt } from '../../../../lib/demandes.ts';
@@ -26,6 +32,7 @@ const NOTES: Record<string, { texte: string; erreur: boolean }> = {
   sujet_trop_long: { texte: 'Titre trop long (200 caractères au plus).', erreur: true },
   commande_invalide: { texte: 'Choisissez la commande du ticket.', erreur: true },
   ticket_invalide: { texte: 'Ticket inconnu.', erreur: true },
+  a_completer: { texte: 'Remplacez d’abord les passages entre crochets : rien n’est parti.', erreur: true },
   deja_planifie: { texte: 'Un message vers ce ticket attend déjà de partir.', erreur: true },
 };
 
@@ -55,7 +62,7 @@ function MessageManuel({ m, dossierId, maintenant }: { m: TicketManuelLu; dossie
   );
 }
 
-function Ticket({ t, manuels, dossierId, ouvert, maintenant }: { t: TicketDuDossier; manuels: TicketManuelLu[]; dossierId: number; ouvert: boolean; maintenant: Date }) {
+function Ticket({ t, manuels, dossierId, ouvert, maintenant, modeles, valeurs }: { t: TicketDuDossier; manuels: TicketManuelLu[]; dossierId: number; ouvert: boolean; maintenant: Date; modeles: ModeleFuturlog[]; valeurs: Record<string, ValeursCommande> }) {
   const statut = STATUT_TICKET_PORTAIL[t.statut as keyof typeof STATUT_TICKET_PORTAIL] ?? STATUT_TICKET_PORTAIL.autre;
   // Nos messages déjà relevés au portail y figurent : seuls ceux qui n'y sont pas encore (en attente, ou envoyés depuis le dernier relevé) s'ajoutent.
   const aAjouter = manuels.filter((m) => m.statut !== 'envoye' || (m.envoyeLe !== null && m.envoyeLe > t.releveLe));
@@ -89,10 +96,12 @@ function Ticket({ t, manuels, dossierId, ouvert, maintenant }: { t: TicketDuDoss
       <form action={ecrireAFuturlog} className="formulaire dm-formulaire" data-futurlog-repondre={t.ticket}>
         <input type="hidden" name="dossier" value={dossierId} />
         <input type="hidden" name="ticket" value={t.ticket} />
+        <ModeleFuturlogChoix modeles={modeles} valeurs={valeurs} ticket={{ numero: t.ticket, commande: t.commande }} />
         <label className="champ-etiquete">
           <span className="dm-etiquette">Répondre à Futurlog dans ce ticket</span>
           <textarea name="texte" className="champ" rows={3} maxLength={5000} required />
         </label>
+        <AideFuturlog dossierId={dossierId} ticket={t.ticket} />
         <BoutonAction className="bouton bouton-secondaire" disabled={!ouvert} attributs={{ 'data-envoyer-futurlog': t.ticket }}>Envoyer à Futurlog</BoutonAction>
       </form>
     </article>
@@ -103,11 +112,18 @@ export async function EchangesFuturlog({ dossierId, commandes, recherche, mainte
   dossierId: number; commandes: readonly string[]; recherche: Record<string, string | string[] | undefined>; maintenant: Date;
 }) {
   const { db } = base();
-  const [tickets, manuels, reglages] = await Promise.all([
+  const [tickets, manuels, reglages, modeles, etats] = await Promise.all([
     ticketsDuDossier(db, dossierId, commandes).catch(() => null),
     ticketsManuelsDuDossier(db, dossierId).catch(() => [] as TicketManuelLu[]),
     reglagesEnvoiManuel(db).catch(() => null),
+    modelesFuturlog(db).catch(() => [] as ModeleFuturlog[]),
+    etatsFuturlogDe(db, [...commandes]).catch(() => null),
   ]);
+  // Valeurs des réponses types Futurlog, par commande : le premier n° de suivi relevé et son transporteur.
+  const valeurs: Record<string, ValeursCommande> = Object.fromEntries((etats?.lignes ?? []).map((l) => {
+    const colis = l.expeditions.flatMap((e) => e.colis).find((c) => typeof c.numeroSuivi === 'string' && c.numeroSuivi !== '');
+    return [l.commande, { numero_suivi: colis?.numeroSuivi ?? null, transporteur: typeof colis?.transporteur === 'string' ? colis.transporteur : null }];
+  }));
   const ouvert = reglages !== null && !reglages.arret && reglages.actif;
   const coupure = reglages === null ? 'Réglages illisibles : rien ne peut partir.' : reglages.arret ? 'Le service est en pause : rien ne part.' : !reglages.actif ? 'Vos envois depuis l’application sont coupés dans les réglages : rien ne peut partir vers Futurlog.' : null;
   const note = typeof recherche.futurlog === 'string' ? NOTES[recherche.futurlog] ?? null : null;
@@ -122,7 +138,7 @@ export async function EchangesFuturlog({ dossierId, commandes, recherche, mainte
       {tickets === null && <p className="message-etat etat-attention">Les tickets Futurlog n’ont pas pu être lus. Réessayez dans un instant.</p>}
       {tickets !== null && tickets.length === 0 && nouveaux.length === 0 && <p className="secondaire marge-nulle">Aucun ticket Futurlog pour ce dossier.</p>}
       {(tickets ?? []).map((t) => (
-        <Ticket key={t.ticket} t={t} dossierId={dossierId} ouvert={ouvert} maintenant={maintenant}
+        <Ticket key={t.ticket} t={t} dossierId={dossierId} ouvert={ouvert} maintenant={maintenant} modeles={modeles} valeurs={valeurs}
           manuels={manuels.filter((m) => m.statut !== 'annule' && (m.ticketCible === t.ticket || (m.ticketCible === null && m.ticketFuturlog === t.ticket)))} />
       ))}
       {nouveaux.length > 0 && <ol className="dm-messages">{nouveaux.map((m) => <MessageManuel key={m.id} m={m} dossierId={dossierId} maintenant={maintenant} />)}</ol>}
@@ -139,6 +155,7 @@ export async function EchangesFuturlog({ dossierId, commandes, recherche, mainte
                 </select>
               </label>
             )}
+            <ModeleFuturlogChoix modeles={modeles} valeurs={valeurs} />
             <label className="champ-etiquete">
               <span className="dm-etiquette">Titre{valides.length === 1 ? ` (commande ${valides[0]} ajoutée)` : ' (n° de commande ajouté)'}</span>
               <input name="sujet" className="champ" maxLength={200} required />
@@ -147,6 +164,7 @@ export async function EchangesFuturlog({ dossierId, commandes, recherche, mainte
               <span className="dm-etiquette">Message</span>
               <textarea name="texte" className="champ" rows={4} maxLength={5000} required />
             </label>
+            <AideFuturlog dossierId={dossierId} />
             <BoutonAction className="bouton bouton-principal" disabled={!ouvert} attributs={{ 'data-creer-ticket-futurlog': '' }}>Envoyer à Futurlog</BoutonAction>
           </form>
         )}

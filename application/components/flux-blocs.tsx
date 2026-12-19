@@ -19,11 +19,7 @@ export function CarteModele({ m }: { m: BlocModele }) {
   return (
     <li className="carte fb-modele" data-code={m.code}>
       <Bloc titre="Quand"><p className="marge-nulle">{m.quand}</p></Bloc>
-      <Bloc titre="Le service vérifie">
-        {m.verifie.length > 0
-          ? <ul className="marge-nulle">{m.verifie.map((v) => <li key={v}>{v}</li>)}</ul>
-          : <p className="marge-nulle secondaire">Ce que le service relit pour cette réponse n’est pas encore décrit ici.</p>}
-      </Bloc>
+      {m.verifie.length > 0 && <Bloc titre="Le service vérifie"><ul className="marge-nulle">{m.verifie.map((v) => <li key={v}>{v}</li>)}</ul></Bloc>}
       <Bloc titre="Il répond">
         <p className="marge-nulle">{m.nom}</p>
         {m.lien !== null
@@ -34,6 +30,9 @@ export function CarteModele({ m }: { m: BlocModele }) {
     </li>
   );
 }
+
+// Un sujet de plus de REPONSES_REPLIEES_AU_DELA réponses est replié (l'écran faisait plus de 20 000 px) ; le sommaire mène au titre du sujet.
+export const REPONSES_REPLIEES_AU_DELA = 3;
 
 export function SectionFlux({ f, r }: { f: FluxEnBlocs; r: Lu }) {
   const marche = f.marcheCle === null ? null : motMarche(r, f.marcheCle);
@@ -47,7 +46,12 @@ export function SectionFlux({ f, r }: { f: FluxEnBlocs; r: Lu }) {
           {f.marche !== null && <> · <Link href={f.marche}>Marche ou arrêt</Link></>}
         </p>
       )}
-      <ul className="fb-liste">{f.modeles.map((m) => <CarteModele key={m.code} m={m} />)}</ul>
+      {f.modeles.length > REPONSES_REPLIEES_AU_DELA ? (
+        <details className="fb-replie" data-replie={f.cle}>
+          <summary className="bouton bouton-secondaire"><span className="fb-ferme">Voir les {f.modeles.length} réponses</span><span className="fb-ouvert">Replier</span></summary>
+          <ul className="fb-liste">{f.modeles.map((m) => <CarteModele key={m.code} m={m} />)}</ul>
+        </details>
+      ) : <ul className="fb-liste">{f.modeles.map((m) => <CarteModele key={m.code} m={m} />)}</ul>}
     </Section>
   );
 }

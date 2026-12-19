@@ -63,17 +63,38 @@ export function Retour({ q, ou, role }: { q: Retour; ou: 'haut' | 'tournee'; rol
   return <MessageReglage texte={INCHANGE_REGLAGE} famille="etat-ombre" alerte={false} code="inchange" />;
 }
 
-function Groupes({ section, c }: { section: SectionReglages; c: Contexte }) {
+// Un groupe nommé de plus de GROUPE_REPLIE_AU_DELA rangées est replié (la page faisait plus de 9 000 px) : ouvert quand un retour vise l'une
+// de ses rangées ; un lien vers une rangée (#r-…) l'ouvre aussi (OuvrirAncre). `replier` faux : la section se replie déjà toute entière.
+export const GROUPE_REPLIE_AU_DELA = 6;
+
+function Groupes({ section, c, replier = true }: { section: SectionReglages; c: Contexte; replier?: boolean }) {
   const entrees = entreesDe(section).filter((e) => c.role === 'admin' || equipeVoitRangee(e, c.cartes));
   const groupes = [...new Set(entrees.map((e) => e.groupe ?? ''))];
-  return groupes.map((g) => (
-    <div key={g || 'tete'} className="rg-groupe">
-      {g !== '' && <p className="carte-libelle rg-groupe-titre" id={`g-${section}-${g.length}`}>{g}</p>}
+  const ancre = un(c.q, 'a') ?? un(c.q, 'fait') ?? un(c.q, 'inchange');
+  const cleVisee = ancre === null ? null : cleDeAncre(ancre);
+  return groupes.map((g) => {
+    const dans = entrees.filter((e) => (e.groupe ?? '') === g);
+    const liste = (
       <ul className="carte rg-liste" aria-labelledby={g !== '' ? `g-${section}-${g.length}` : `t-${section}`}>
-        {entrees.filter((e) => (e.groupe ?? '') === g).map((e) => <RangeeDe key={e.ancre} e={e} c={c} />)}
+        {dans.map((e) => <RangeeDe key={e.ancre} e={e} c={c} />)}
       </ul>
-    </div>
-  ));
+    );
+    const replie = replier && g !== '' && dans.length > GROUPE_REPLIE_AU_DELA;
+    const ouvert = dans.some((e) => e.ancre === ancre || e.cle === ancre || (cleVisee !== null && e.cle === cleVisee));
+    return (
+      <div key={g || 'tete'} className="rg-groupe">
+        {g !== '' && <p className="carte-libelle rg-groupe-titre" id={`g-${section}-${g.length}`}>{g}</p>}
+        {replie ? (
+          <details className="rg-replie" data-replie={`g-${section}-${g.length}`} open={ouvert || undefined}>
+            <summary className="bouton bouton-secondaire">
+              <span className="rg-geste-ferme">Voir les {dans.length} réglages</span><span className="rg-geste-ouvert">Replier</span>
+            </summary>
+            <div className="rg-replie-corps">{liste}</div>
+          </details>
+        ) : liste}
+      </div>
+    );
+  });
 }
 
 export function Section({ id, children }: { id: SectionReglages; children: ReactNode }) {
@@ -141,7 +162,7 @@ export function SectionLimites({ c, q }: { c: Contexte; q: Retour }) {
         <summary className="bouton bouton-secondaire">
           <span className="rg-geste-ferme">Voir les {n} limites</span><span className="rg-geste-ouvert">Replier les limites</span>
         </summary>
-        <div className="rg-replie-corps"><Groupes section="limites" c={c} /></div>
+        <div className="rg-replie-corps"><Groupes section="limites" c={c} replier={false} /></div>
       </details>
     </Section>
   );

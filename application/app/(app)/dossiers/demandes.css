@@ -344,3 +344,26 @@
 .dm-futurlog-nouveau { display: grid; gap: var(--e-3); margin-top: var(--e-3); }
 .dm-futurlog-nouveau > summary { width: max-content; list-style: none; cursor: pointer; }
 .dm-futurlog-nouveau > summary::-webkit-details-marker { display: none; }
+
+/* UI-1219 : les messages à Futurlog ont la hauteur d'un vrai message (le champ se lisait sur une ligne) ; l'aide IA se range sous le champ. */
+.dm-formulaire[data-futurlog-nouveau] textarea.champ { min-height: 160px; resize: vertical; }
+.dm-formulaire[data-futurlog-repondre] textarea.champ { min-height: 104px; resize: vertical; }
+
+/* Sélecteur de réponses types (components/liste-modeles.tsx) : la liste entière, rangée par rubrique, avec recherche. */
+.lm { position: relative; }
+.lm-panneau { position: absolute; z-index: 20; top: calc(100% + var(--e-1)); left: 0; width: min(980px, calc(100vw - 2 * var(--e-4))); display: grid; gap: var(--e-3); padding: var(--e-3); box-shadow: var(--o-2, var(--o-1)); }
+.lm-corps { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: var(--e-4); }
+.lm-vue { display: grid; gap: var(--e-2); align-content: start; max-height: min(60vh, 520px); overflow-y: auto; padding-left: var(--e-4); border-left: 1px solid var(--hairline); }
+.lm-texte { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
+.lm-actions { position: sticky; bottom: 0; background: var(--canvas); padding-top: var(--e-2); align-items: center; gap: var(--e-3); flex-wrap: wrap; }
+.lm-choix[aria-pressed='true'] { background: var(--surface-2, var(--hairline)); box-shadow: inset 2px 0 0 var(--ink); }
+.lm-defile { max-height: min(60vh, 520px); overflow-y: auto; display: grid; gap: var(--e-3); }
+.lm-rubrique { display: grid; gap: var(--e-1); }
+.lm-rubrique-titre { position: sticky; top: 0; background: var(--canvas); padding: var(--e-1) 0; }
+.lm-liste { list-style: none; margin: 0; padding: 0; display: grid; }
+.lm-choix { display: grid; gap: 2px; width: 100%; text-align: left; padding: var(--e-2); border: 0; border-radius: var(--r-sm, 6px); background: none; cursor: pointer; font: inherit; color: inherit; }
+.lm-choix:hover, .lm-choix:focus-visible { background: var(--surface-2, var(--hairline)); }
+.lm-titre { display: inline-flex; flex-wrap: wrap; gap: var(--e-2); align-items: center; }
+.lm-apercu { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+@media (max-width: 760px) { .lm-corps { grid-template-columns: minmax(0, 1fr); } .lm-defile { max-height: 35vh; } .lm-vue { padding-left: 0; border-left: 0; border-top: 1px solid var(--hairline); padding-top: var(--e-3); max-height: 40vh; } }
+@media (max-width: 640px) { .lm-choix { min-height: var(--cible-tactile); } .lm-panneau { position: fixed; left: var(--e-2); right: var(--e-2); top: 8vh; width: auto; } .lm-bouton { width: 100%; justify-content: center; } }

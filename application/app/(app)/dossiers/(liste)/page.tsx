@@ -23,6 +23,7 @@ import { SyntheseSuiviVue } from '../../../../components/suivi-liste.tsx';
 import type { LiensCartes } from '../../../../components/suivi-liste.tsx';
 import { CeQuiManque } from '../../../../components/ce-qui-manque.tsx';
 import { SUIVI } from '../../../../lib/vocabulaire-suivi.ts';
+import { ChoixAuto } from '../../../../components/choix-auto.tsx';
 import { libelleFlux, statut } from '../../../../lib/libelles.ts';
 import { roleCourant } from '../../../../lib/role.ts';
 import { NOM_CAMPAGNES } from '../../../../lib/noms-ecrans.ts';
@@ -195,12 +196,12 @@ export default async function Demandes({ searchParams }: { searchParams: Promise
           {verifier && <input type="hidden" name="verifier" value="1" />}
           <label className="dm-sujet-champ">
             <span className="dm-etiquette">{DEMANDES.sujet}</span>
-            <select name="sujet" defaultValue={sujet ?? ''} className="champ champ-filtre">
+            <ChoixAuto name="sujet" defaultValue={sujet ?? ''} className="champ champ-filtre">
               <option value="">{DEMANDES.tousSujets}</option>
               {SUJETS_FILTRE.map((s) => <option key={s} value={s}>{libelleSujet(s)}</option>)}
-            </select>
+            </ChoixAuto>
           </label>
-          <button type="submit" className="bouton bouton-secondaire">{DEMANDES.afficher}</button>
+          <noscript><button type="submit" className="bouton bouton-secondaire">{DEMANDES.afficher}</button></noscript>
         </form>}
       </div>
 
@@ -275,12 +276,12 @@ export default async function Demandes({ searchParams }: { searchParams: Promise
           </label>
           <label className="dm-sujet-champ">
             <span className="dm-etiquette">{DEMANDES.sujet}</span>
-            <select name="sujet" defaultValue={sujet ?? ''} className="champ champ-filtre">
+            <ChoixAuto name="sujet" defaultValue={sujet ?? ''} className="champ champ-filtre">
               <option value="">{DEMANDES.tousSujets}</option>
               {SUJETS_FILTRE.map((s) => <option key={s} value={s}>{libelleSujet(s)}</option>)}
-            </select>
+            </ChoixAuto>
           </label>
-          <button type="submit" className="bouton bouton-secondaire">{DEMANDES.afficher}</button>
+          <noscript><button type="submit" className="bouton bouton-secondaire">{DEMANDES.afficher}</button></noscript>
         </form>
         <div className="dm-options">
           <div className="dm-option">

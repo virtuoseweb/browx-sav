@@ -3,8 +3,8 @@
 // le texte du champ « Votre réponse » (#reponse-texte, components/conversation-client.tsx) ; aucun n'envoie quoi que ce soit : l'envoi reste le
 // bouton Envoyer du formulaire. Une variable non remplie (« {prenom} »…) reste écrite dans le texte, est dite sous le champ et coupe le bouton
 // Envoyer ; le serveur la refuse aussi (lib/envoi-manuel.ts, validerTexte).
-import { startTransition, useActionState, useCallback, useEffect, useId, useRef, useState } from 'react';
-import type { ChangeEvent } from 'react';
+import { startTransition, useActionState, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { ListeModeles, apercu } from './liste-modeles.tsx';
 import { proposer } from '../app/(app)/dossiers/[id]/commandes-reponses.ts';
 import type { EtatProposer } from '../app/(app)/dossiers/[id]/commandes-reponses.ts';
 import { PanneauEnregistrement } from './enregistrer-reponse.tsx';
@@ -23,7 +23,11 @@ import { RETOUCHE } from '../lib/vocabulaire-retouche.ts';
 const CHAMPS_REPONSE = ['prenom', 'nom', 'numero_commande', 'numero_suivi', 'lien_suivi'] as const;
 const enMajuscule = (t: string): string => t.charAt(0).toLocaleUpperCase('fr-FR') + t.slice(1);
 
-export interface ChoixReponseClient { cle: string; groupe: 'browx' | 'equipe'; titre: string; texte: string }
+// Réponses qui disent le colis pas encore livré (préparation, acheminement, point relais : conditions de fait du catalogue, états 30 à 70) :
+// signalées et mises en fin de rubrique quand Futurlog dit la commande livrée (état 90).
+const PAS_ENCORE_LIVRE = new Set(['T1', 'T10', 'T11', 'T12', 'T19', 'T184', 'T185', 'T187'].map((c) => `modele-${c}`));
+
+export interface ChoixReponseClient { cle: string; groupe: 'browx' | 'equipe'; rubrique: string; titre: string; texte: string }
 export type EtatPropositionClient = 'ouverte' | 'coupee' | 'plafond';
 
 const PROPOSER_VIDE: EtatProposer = { statut: 'repos', texte: '', message: '', restantes: [], version: 0 };
@@ -49,8 +53,9 @@ function poser(texte: string): void {
   z.focus();
 }
 
-export function ReponsesTypes({ dossierId, choix, valeurs, proposition, langue = null, traduireAuto = false }: {
+export function ReponsesTypes({ dossierId, choix, valeurs, proposition, langue = null, traduireAuto = false, colisLivre = false }: {
   dossierId: number; choix: ChoixReponseClient[]; valeurs: Valeurs; proposition: EtatPropositionClient;
+  colisLivre?: boolean; // Futurlog dit la commande livrée (état 90)
   langue?: string | null; // TRADUCTION-1215 : langue de la cliente (hors français), lue dans la traduction de son dernier message
   traduireAuto?: boolean; // réglage « Répondre dans la langue de la cliente » : réponse type et proposition traduites dans le champ dès qu'elles sont posées
 }) {
@@ -102,10 +107,12 @@ export function ReponsesTypes({ dossierId, choix, valeurs, proposition, langue =
     return () => z.removeEventListener('input', majRestantes);
   }, [majRestantes]);
 
-  const inserer = (e: ChangeEvent<HTMLSelectElement>) => {
-    const c = choix.find((x) => x.cle === e.target.value);
-    e.target.value = '';
+  // Le texte du champ avant la dernière réponse type insérée : « Revenir au texte d'avant » le repose (une réponse préparée n'est jamais perdue).
+  const [avantInsertion, setAvantInsertion] = useState<string | null>(null);
+  const inserer = (cle: string) => {
+    const c = choix.find((x) => x.cle === cle);
     if (c === undefined) return;
+    setAvantInsertion(zone()?.value ?? null);
     poser(remplir(c.texte, valeurs).texte);
     marquerBase(null);
     setDit(REPONDRE.insere);
@@ -129,28 +136,25 @@ export function ReponsesTypes({ dossierId, choix, valeurs, proposition, langue =
   }, [etatProp]);
 
   const raisonProposition = proposition === 'coupee' ? REPONDRE.coupee : proposition === 'plafond' ? REPONDRE.plafond : null;
-  const groupes: { groupe: 'browx' | 'equipe'; libelle: string }[] = [{ groupe: 'browx', libelle: REPONDRE.groupeBrowX }, { groupe: 'equipe', libelle: REPONDRE.groupeEquipe }];
+  // Toutes les réponses types, rangées par rubrique ; « à compléter » : une valeur de la cliente manque (le texte la garde entre accolades).
+  const elements = useMemo(() => {
+    const l = choix.map((c) => ({
+      cle: c.cle, rubrique: c.rubrique, titre: c.titre, apercu: apercu(remplir(c.texte, valeurs).texte), texte: remplir(c.texte, valeurs).texte, aCompleter: remplir(c.texte, valeurs).restantes.length > 0,
+      alerte: colisLivre && PAS_ENCORE_LIVRE.has(c.cle) ? REPONDRE.colisDejaLivre : undefined,
+    }));
+    return [...l.filter((e) => e.alerte === undefined), ...l.filter((e) => e.alerte !== undefined)];
+  }, [choix, valeurs, colisLivre]);
 
   return (
     <div className="dm-outils" data-reponses-types>
       <div className="form-ligne dm-outils-ligne">
-        <label className="champ-etiquete dm-choix" htmlFor={`${id}-choix`}>
-          <span className="dm-etiquette">{REPONDRE.inserer}</span>
-          <select id={`${id}-choix`} className="champ" defaultValue="" onChange={inserer} data-choix-reponse aria-describedby={`${id}-aide`}>
-            <option value="" disabled>{REPONDRE.choisir}</option>
-            {groupes.map(({ groupe, libelle }) => {
-              const liste = choix.filter((c) => c.groupe === groupe);
-              return liste.length === 0 ? null : (
-                <optgroup key={groupe} label={libelle}>
-                  {liste.map((c) => {
-                    const manque = remplir(c.texte, valeurs).restantes.length > 0;
-                    return <option key={c.cle} value={c.cle}>{manque ? `${c.titre} (${REPONDRE.aCompleter})` : c.titre}</option>;
-                  })}
-                </optgroup>
-              );
-            })}
-          </select>
-        </label>
+        <ListeModeles libelle={REPONDRE.inserer} chercher={REPONDRE.chercher} aucune={REPONDRE.aucune} aCompleter={REPONDRE.aCompleter}
+          elements={elements} onChoisir={inserer} remplace="Remplace le texte de « Votre réponse » ; vous pourrez revenir en arrière." />
+        {avantInsertion !== null && avantInsertion.trim() !== '' && (
+          <button type="button" className="bouton bouton-secondaire" onClick={() => { poser(avantInsertion); setAvantInsertion(null); setDit(null); }} data-revenir-avant-insertion>
+            Revenir au texte d’avant
+          </button>
+        )}
         <button type="button" className="bouton bouton-secondaire" onClick={demander} disabled={proposition !== 'ouverte' || propEnCours}
           aria-describedby={raisonProposition === null ? undefined : `${id}-raison`} data-proposer>
           {propEnCours ? REPONDRE.proposerEnCours : REPONDRE.proposer}
