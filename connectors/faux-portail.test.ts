@@ -77,4 +77,4 @@ export function fauxPortail(o: {
   return { fetch: f as typeof fetch, appels };
 }
 
-export const configDe = (f: typeof fetch): ConfigPortail => ({ baseUrl: 'https://portail.exemple.test', login: 'equipe@exemple.test', motDePasse: 'MotDePasseSentinelle', marchandId: '4242', fetch: f });
+export const configDe = (f: typeof fetch): ConfigPortail => ({ baseUrl: 'https://portail.exemple.test', login: 'equipe@exemple.test', motDePasse: 'MotDePasseSentinelle', marchandId: '4242', fetch: f, pause: async () => {} });

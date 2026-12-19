@@ -6,7 +6,7 @@
 // alertes_destinataires). Un même créneau n'alerte qu'une fois sur 12 h (relancement manuel du workflow). Aucune donnée client.
 // Code de sortie : 0 (une alerte n'est pas une panne de la veille) ; 1 configuration ou base en échec.
 // Limites : la veille tourne sur le même planificateur GitHub que le passage (R15 d demande un contrôle indépendant, question 27) ;
-// un passage de 19 h 30 encore en cours à 19 h 50 est signalé « non terminé » comme la spec le demande (durée maximale 20 minutes).
+// un passage encore en cours à 19 h 50 est attendu jusqu'à 20 minutes après SON démarrage (durée maximale 20 minutes), puis signalé « non terminé ».
 import { instantParis, partiesParis, passagesDuJour } from '../core/route/calendrier.ts';
 import { FLUX_DU_CODE, erreurCourte, exigerTables, lireInterrupteur, ouvrir, requeteAlerteRecente, requeteEcrireAlerte, requeteEnvoisEnAttente, requetePassagesDepuis } from '../store/db.ts';
 import type { Db, NouvelleAlerte } from '../store/db.ts';
@@ -57,15 +57,39 @@ export interface DepotVeille {
   ecrire(a: NouvelleAlerte): Promise<void>;
 }
 
+// ALERTES-1219 (production, 2 au 14 décembre 2026 : six alertes « creneau 19h30 non termine » pour des passages réussis) : le passage planifié démarre
+// vers 19 h 35 à 19 h 37 et dure de 5 à 16 minutes ; à 19 h 50 il tournait encore, sans retard. « Non terminé » se juge donc sur la durée du passage
+// lui-même : tant que le dernier passage du créneau est en cours depuis moins de DUREE_MAX_PASSAGE_MIN (le délai du job, passage.yml), la veille attend
+// (relecture toutes les PAS_ATTENTE_MS) au lieu d'alerter. Au-delà, ou sans `attendre` (tests, lancement sans attente) : l'alerte d'avant.
+export const DUREE_MAX_PASSAGE_MIN = 20;
+export const PAS_ATTENTE_MS = 30_000;
+const enCoursDuCreneau = (c: Creneau, passages: PassageVeille[]): PassageVeille | null => {
+  const du = passages.filter((p) => p.debut.getTime() >= c.debut.getTime() - TOLERANCE_AVANT_MIN * MIN_MS && p.debut.getTime() < c.debut.getTime() + FENETRE_CRENEAU_MIN * MIN_MS);
+  if (du.some((p) => p.statut === 'reussi')) return null;
+  const dernier = [...du].sort((x, y) => y.debut.getTime() - x.debut.getTime())[0];
+  return dernier !== undefined && dernier.statut === 'en_cours' ? dernier : null;
+};
+
 // Contrôle de tous les créneaux dus ; rend les alertes écrites (jamais une déjà écrite pour ce créneau depuis 12 h).
-export async function veiller(depot: DepotVeille, maintenant: Date): Promise<NouvelleAlerte[]> {
+export async function veiller(depot: DepotVeille, maintenant: Date, attendre?: (ms: number) => Promise<void>): Promise<NouvelleAlerte[]> {
   const creneaux = creneauxAttendus(maintenant);
   if (creneaux.length === 0) return [];
   const premier = Math.min(...creneaux.map((c) => c.debut.getTime())) - TOLERANCE_AVANT_MIN * MIN_MS;
-  const passages = await depot.passagesDepuis(new Date(premier));
+  let passages = await depot.passagesDepuis(new Date(premier));
   const interrupteur = await depot.interrupteur();
   const ecrites: NouvelleAlerte[] = [];
+  let attendu = 0; // temps déjà attendu par cette veille, tous créneaux confondus
   for (const c of creneaux) {
+    if (attendre !== undefined) {
+      for (let p = enCoursDuCreneau(c, passages); p !== null; p = enCoursDuCreneau(c, passages)) {
+        const reste = p.debut.getTime() + DUREE_MAX_PASSAGE_MIN * MIN_MS - (maintenant.getTime() + attendu);
+        if (reste <= 0) break;
+        const pas = Math.min(PAS_ATTENTE_MS, reste);
+        await attendre(pas);
+        attendu += pas;
+        passages = await depot.passagesDepuis(new Date(premier));
+      }
+    }
     const a = verifierCreneau(c, passages, interrupteur);
     if (a === null) continue;
     if (await depot.dejaAlerte(a, new Date(maintenant.getTime() - REPETITION_ALERTE_HEURES * 3_600_000))) continue;
@@ -145,7 +169,7 @@ async function main(argv: string[]): Promise<number> {
   const base = ouvrir(process.env.DATABASE_URL);
   try {
     await exigerTables(base.sql, ['alertes', 'passages', 'parametres', 'envois']);
-    const ecrites = await veiller(depotVeilleReel(base.db), maintenant);
+    const ecrites = await veiller(depotVeilleReel(base.db), maintenant, (ms) => new Promise<void>((r) => { setTimeout(r, ms); }));
     const attentes = await veillerEnvoisEnAttente(depotAttenteReel(base.db), maintenant);
     const lignes = [
       ...(ecrites.length === 0 ? ['Veille : aucun passage manquant.'] : ecrites.map((a) => `Passage manquant : ${a.detail}.`)),

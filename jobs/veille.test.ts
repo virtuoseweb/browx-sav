@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import type { NouvelleAlerte } from '../store/db.ts';
 import {
-  CONTROLE_APRES_MIN, FENETRE_CRENEAU_MIN, REPETITION_ALERTE_HEURES, TOLERANCE_AVANT_MIN, creneauxAttendus, heureDeVeille, verifierCreneau, veiller, attendDepuisUnJourOuvre, veillerEnvoisEnAttente,
+  CONTROLE_APRES_MIN, DUREE_MAX_PASSAGE_MIN, FENETRE_CRENEAU_MIN, PAS_ATTENTE_MS, REPETITION_ALERTE_HEURES, TOLERANCE_AVANT_MIN, creneauxAttendus, heureDeVeille, verifierCreneau, veiller, attendDepuisUnJourOuvre, veillerEnvoisEnAttente,
 } from './veille.ts';
 import type { Creneau, DepotAttente, DepotVeille, PassageVeille } from './veille.ts';
 import { heureDeRecapitulatif } from './recapitulatif.ts';
@@ -126,6 +126,40 @@ describe('veiller : alerte écrite en base', () => {
     assert.equal(manque.depuis[0]!.toISOString(), '2026-11-15T18:20:00.000Z');
     const reussi = depotDeTest({ passages: [{ debut: new Date('2026-11-15T18:37:00Z'), statut: 'reussi' }] });
     assert.deepEqual(await veiller(reussi.depot, dimanche), []);
+  });
+
+  // ALERTES-1219 : production, 2 au 14 décembre 2026, six alertes « creneau 19h30 non termine » pour des passages partis à 19 h 37 et réussis vers 19 h 52.
+  it('passage en cours depuis moins de 20 minutes à 19 h 50 : la veille attend sa fin au lieu d\'alerter ; toujours en cours 20 minutes après son démarrage : « non terminé »', async () => {
+    assert.deepEqual([DUREE_MAX_PASSAGE_MIN, PAS_ATTENTE_MS], [20, 30_000]);
+    const avec = (finApresMs: number | null) => {
+      const passages: PassageVeille[] = [p('10:07'), p('18:37', 'en_cours')];
+      const m = depotDeTest({ passages });
+      const pauses: number[] = [];
+      const attendre = async (ms: number): Promise<void> => {
+        pauses.push(ms);
+        if (finApresMs !== null && pauses.reduce((x, y) => x + y, 0) >= finApresMs) passages[1] = p('18:37');
+      };
+      return { m, pauses, attendre };
+    };
+    // Fini à 19 h 52 (2 minutes après le contrôle) : aucune alerte, 4 relectures de 30 s.
+    const fini = avec(2 * 60_000);
+    assert.deepEqual(await veiller(fini.m.depot, Z('18:50'), fini.attendre), []);
+    assert.deepEqual(fini.pauses, [30_000, 30_000, 30_000, 30_000]);
+    // Jamais fini : attente jusqu'à 19 h 57 (démarrage + 20 min, soit 7 minutes), puis l'alerte.
+    const bloque = avec(null);
+    assert.deepEqual((await veiller(bloque.m.depot, Z('18:50'), bloque.attendre)).map((a) => a.detail), ['creneau 19h30 non termine']);
+    assert.equal(bloque.pauses.reduce((x, y) => x + y, 0), 7 * 60_000);
+    // Parti depuis plus de 20 minutes au moment du contrôle : alerte sans attendre. Sans `attendre` : comme avant.
+    const vieux = depotDeTest({ passages: [p('10:07'), p('18:25', 'en_cours')] });
+    const sansPause: number[] = [];
+    assert.deepEqual((await veiller(vieux.depot, Z('18:50'), async (ms) => void sansPause.push(ms))).map((a) => a.detail), ['creneau 19h30 non termine']);
+    assert.deepEqual(sansPause, []);
+    assert.deepEqual((await veiller(avec(null).m.depot, Z('18:50'))).map((a) => a.detail), ['creneau 19h30 non termine']);
+    // Un passage en échec ou absent n'est jamais attendu.
+    const echec = depotDeTest({ passages: [p('10:07'), p('18:37', 'echec')] });
+    let attentes = 0;
+    assert.deepEqual((await veiller(echec.depot, Z('18:50'), async () => { attentes += 1; })).map((a) => a.detail), ['creneau 19h30 en echec']);
+    assert.equal(attentes, 0);
   });
 
   it('week-end ou avant l\'heure de contrôle : aucune lecture, aucune alerte', async () => {

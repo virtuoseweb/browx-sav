@@ -43,7 +43,8 @@ jobs:
   veille:
     if: (github.event_name == 'workflow_dispatch' && inputs.tache != 'recapitulatif') || github.event.schedule == '50 17,18 * * 0-5'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    # 25 minutes : la veille attend un passage encore en cours jusqu'à 20 minutes après son démarrage avant de le dire « non terminé » (jobs/veille.ts).
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
