@@ -2,6 +2,7 @@
 import { redirect } from 'next/navigation';
 import { auth, autorisee, signIn } from '../../auth.ts';
 import { accesDevActif } from '../../lib/acces.ts';
+import logoBrowx from '../../components/marque-browx.png';
 
 export const metadata = { title: 'Connexion · SAV Brow.X' };
 
@@ -14,7 +15,9 @@ export default async function Connexion({ searchParams }: { searchParams: Promis
     <main className="connexion">
       <div className="carte-connexion">
         <div style={{ display: 'grid', gap: 'var(--e-2)' }}>
-          <h1 className="display-lg">SAV Brow.X</h1>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={logoBrowx.src} alt="Brow.X Professionnel" width={150} height={40} style={{ height: 40, width: 'auto' }} />
+          <h1 className="display-lg">Service client</h1>
           <p className="secondaire" style={{ margin: 0 }}>Accès réservé à l'équipe, par compte Google autorisé.</p>
         </div>
         {error && (
