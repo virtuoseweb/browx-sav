@@ -12,7 +12,7 @@ import type { MontantsLus, RegleRemboursement } from './remboursement.ts';
 import { lexiqueAdresse, manqueRenvoyable, renvoiContredit } from './route.ts';
 import { extraireTva } from './tva.ts';
 import { motsPlies } from './connaissance-controle.ts';
-import type { Entree, Sortie } from './route/types.ts';
+import type { CommandeLue, Entree, Sortie } from './route/types.ts';
 
 // MOTEUR-ROUTES-OMBRE : sortie d'un rang sans le choix du moteur. Une étape moteur_* dont la route n'est plus l'exception (choix, valeur à renseigner)
 // redevient l'exception d'origine de la reprise (motif, règle §3.1, aucun code) : celle que le routeur rendait seul.
@@ -145,6 +145,18 @@ export function commandeRetenue(entree: Entree, s: Sortie): string | null {
   return ecrites.length === 0 && lues.length === 1 && entree.commandes[lues[0]!]!.emailIdentique ? lues[0]! : null;
 }
 
+// Commande de la préparation simulée : celle de commandeRetenue ; sans commande lue, la seule commande de l'expéditrice créée avant son message
+// (entree.commandeSeuleDuClient, rejeu seulement).
+export function commandeDeLaProposition(entree: Entree, s: Sortie): { numero: string; c: CommandeLue } | null {
+  const numero = commandeRetenue(entree, s);
+  if (numero !== null) {
+    const c = entree.commandes[numero];
+    return c === undefined ? null : { numero, c };
+  }
+  const seule = Object.keys(entree.commandes).length === 0 ? entree.commandeSeuleDuClient : undefined;
+  return seule === undefined || !seule.emailIdentique ? null : { numero: seule.numero, c: seule };
+}
+
 export type MotifRenvoiPropose = 'manque_prouve' | 'produit_nomme' | 'ligne_unique' | 'defaut_nomme' | 'defaut_ligne_unique';
 // Erreur de préparation et produit défectueux : l'équipe renvoie dans les deux cas (mesure du 2026-12-18) ; le défaut est compté à part (motif `defaut_*`).
 export const INTENTIONS_RENVOI: readonly string[] = ['erreur_preparation', 'produit_defectueux'];
@@ -170,10 +182,9 @@ export function conclureRenvoiPropose(
   const erreurA = INTENTIONS_RENVOI.includes(intentionA ?? '');
   const erreurB = INTENTIONS_RENVOI.includes(intentionB ?? '');
   if (!erreurA && !erreurB) return { aucun: 'intention' };
-  const numero = commandeRetenue(entree, s);
-  if (numero === null) return { aucun: Object.keys(entree.commandes).length === 0 ? 'aucune_commande_lue' : 'commande_non_retenue' };
-  const c = entree.commandes[numero];
-  if (c === undefined) return { aucun: 'commande_non_lue' };
+  const retenue = commandeDeLaProposition(entree, s);
+  if (retenue === null) return { aucun: Object.keys(entree.commandes).length === 0 ? 'aucune_commande_lue' : 'commande_non_retenue' };
+  const { numero, c } = retenue;
   if (!(c.emailIdentique && entree.expediteur.authentifie && !entree.expediteur.replyToDifferent)) return { aucun: 'identite_voie' };
   if (c.annulee || c.remboursement || c.articleRembourse || c.retourExistant) return { aucun: 'deja_traitee' };
   if (c.fulfillment === 'UNFULFILLED') return { aucun: 'non_expediee' };
@@ -181,7 +192,7 @@ export function conclureRenvoiPropose(
   if (renvoiContredit(texte)) return { aucun: 'argent_ou_refus' };
   if (c.manque != null && c.manque.length > 0) return { commande: numero, lignes: c.manque.map((l) => ({ sku: l.sku, quantite: l.quantite })), motif: 'manque_prouve' };
   if (!(erreurA && erreurB) || intentionA !== intentionB) return { aucun: 'lectures_divergentes' };
-  const photo = entree.piecesJointes > 0 || entree.imagesEnLigneKo.some((k) => k > LIMITE_IMAGE_EN_LIGNE_KO);
+  const photo = entree.piecesJointes > 0 || entree.pieceDansLeFil === true || entree.imagesEnLigneKo.some((k) => k > LIMITE_IMAGE_EN_LIGNE_KO);
   if (!photo) return { aucun: 'sans_photo' };
   const lignes = c.lignesSku;
   if (lignes === undefined) return { aucun: 'lignes_non_lues' };
@@ -208,9 +219,11 @@ export function adresseProposeeDeDecision(
   if (entree === null || entree === undefined) return null;
   const r = sortieDuRouteurSeul(s);
   if (r.route !== 'exception' || r.motif === 'intention_modification_sans_flux') return null;
-  const numero = commandeRetenue(entree, s);
-  if (numero === null) return null;
-  const g = conclusionSurCommande(entree, { ...s, diagnostic: { ...s.diagnostic, numerosStricts: s.diagnostic.numerosStricts.length > 0 ? s.diagnostic.numerosStricts : [numero] } },
+  const retenue = commandeDeLaProposition(entree, s);
+  if (retenue === null) return null;
+  const numero = retenue.numero;
+  const e = entree.commandes[numero] === undefined ? { ...entree, commandes: { ...entree.commandes, [numero]: retenue.c } } : entree;
+  const g = conclusionSurCommande(e, { ...s, diagnostic: { ...s.diagnostic, numerosStricts: s.diagnostic.numerosStricts.length > 0 ? s.diagnostic.numerosStricts : [numero] } },
     'modification', 'intention_modification_sans_flux', intentionA, intentionB, numero);
   return g !== null && g.type === 'adresse' ? g : null;
 }

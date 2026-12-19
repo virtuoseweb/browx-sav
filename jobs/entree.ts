@@ -1199,6 +1199,7 @@ export function origineDeLaDemande(fil: FilGmail, boite: string, nos: NosEnvois,
 
 export interface ParametresEntree {
   fil: FilAnalyse;
+  commandeSeuleDuClient?: CommandeLue; // RENVOI-PROPOSE-1219 : rejeu seulement (jobs/passage.ts), recopiée telle quelle sur l'entrée
   maintenant: Date;
   passage: NomPassage | null;
   rang: number;
@@ -1534,6 +1535,8 @@ export function construireEntree(p: ParametresEntree): Entree {
     texteMasque: f.texteMasque,
     lecture: f.lecture,
     piecesJointes: f.piecesJointes,
+    ...(f.pieceDansLeFil === true ? { pieceDansLeFil: true as const } : {}),
+    ...(p.commandeSeuleDuClient === undefined ? {} : { commandeSeuleDuClient: p.commandeSeuleDuClient }),
     ...(f.piecesImagesSeules === true ? { piecesImagesSeules: true as const } : {}),
     imagesEnLigneKo: f.imagesEnLigneKo ?? [],
     exclusion: f.exclusion,

@@ -114,6 +114,25 @@ describe('renvoi proposé : défaut et raisons', () => {
   });
 });
 
+describe('renvoi proposé : commande et photo hors du message du rang (rejeu)', () => {
+  it('sans commande lue : la seule commande de l\'expéditrice d\'avant le message (commandeSeuleDuClient)', () => {
+    const { e, s } = cas({ texte: 'Il manque le Velvet Fix Pad, photo jointe.' });
+    const c = e.commandes[NUMERO]!;
+    e.commandes = {};
+    assert.equal(renvoiProposeDeDecision(e, s, 'erreur_preparation', 'erreur_preparation'), null);
+    e.commandeSeuleDuClient = c;
+    assert.deepEqual(renvoiProposeDeDecision(e, s, 'erreur_preparation', 'erreur_preparation')?.commande, NUMERO);
+    e.commandeSeuleDuClient = { ...c, emailIdentique: false };
+    assert.equal(renvoiProposeDeDecision(e, s, 'erreur_preparation', 'erreur_preparation'), null, 'jamais hors de son adresse');
+  });
+  it('la photo d\'un message plus ancien du fil compte (pieceDansLeFil)', () => {
+    const { e, s } = cas({ pieces: 0 });
+    assert.equal(renvoiProposeDeDecision(e, s, 'erreur_preparation', 'erreur_preparation'), null);
+    e.pieceDansLeFil = true;
+    assert.equal(renvoiProposeDeDecision(e, s, 'erreur_preparation', 'erreur_preparation')?.motif, 'produit_nomme');
+  });
+});
+
 describe('changement d\'adresse proposé (fiche simulée)', () => {
   const adresse = (p: Parameters<typeof cas>[0], route: Partial<Sortie> = { route: 'exception', motif: 'veto_autoErreur' }) => {
     const { e, s } = cas({ A: 'modification', pieces: 0, texte: 'Bonjour, je voudrais changer l\'adresse de livraison de ma commande #15432. Merci.', ...p });

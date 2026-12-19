@@ -1108,7 +1108,15 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
           // routage, sans A ni B, sur cet état), relues après A et B sur tous les n° lus.
           conversation, reclamations: stockage.reclamationsOuvertes ? await stockage.reclamationsOuvertes(aLire) : {},
         };
+      // RENVOI-PROPOSE-1219 : en rejeu seulement, sans n° à lire, la seule commande de l'historique déjà lu créée avant le message, pour la préparation
+      // simulée d'un renvoi ou d'une adresse (jamais dans `commandes`, jamais lue par le routeur). Aucune lecture de plus.
+      const seule = rejeu !== null && aLire.length === 0 ? commandeSeuleAvant(lectures.historique, f.messages[0]?.recuLe ?? null) : null;
+      const commandeSeuleDuClient = seule === null ? undefined : commandeLue({
+        numero: seule.numero, shopify: seule, expeditions: index.get(seule.numero), erreurs, manqueParLignes: p.manqueParLignes === true, observation: observations.get(seule.numero) ?? null,
+        premierMessageLe: f.messages[0]?.recuLe ?? null, demandeur: f.demandeur, autresLues: lectures.autresLues, casEnregistre: false, maintenant,
+      });
       let base: Omit<ParametresEntree, 'A' | 'B' | 'doublons' | 'stocke'> = {
+        ...(commandeSeuleDuClient === undefined ? {} : { commandeSeuleDuClient }),
         fil: f, maintenant, passage: p.passage, rang, commandes: lectures.commandes, autresCommandes: lectures.autres, historiqueLu: lectures.autresLues, numerosConnusBase: connus,
         ...(p.reglagesReponses === undefined ? {} : { reglages: p.reglagesReponses }), ...(p.renvoiSurManque === true ? { renvoiSurManque: true } : {}),
         ...(p.brouillonsOuverts === undefined ? {} : { brouillonsOuverts: p.brouillonsOuverts }),
@@ -2507,4 +2515,11 @@ if (import.meta.main) {
       process.exitCode = 1;
     },
   );
+}
+
+// RENVOI-PROPOSE-1219 : la seule commande de l'historique créée avant le premier message de la demande (date lisible) ; aucune ou plusieurs : null.
+export function commandeSeuleAvant(historique: readonly CommandeShopify[], premierMessageLe: string | null): CommandeShopify | null {
+  if (premierMessageLe === null || Number.isNaN(Date.parse(premierMessageLe))) return null;
+  const avant = historique.filter((c) => !Number.isNaN(Date.parse(c.creeeLe)) && Date.parse(c.creeeLe) < Date.parse(premierMessageLe));
+  return avant.length === 1 ? avant[0]! : null;
 }

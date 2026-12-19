@@ -454,6 +454,12 @@ export interface Entree {
   // Mail.ru, citation sous laquelle la signature est posée) ; ajouté au compte de l'unité lue, il rend le seuil de la base (garde).
   lecture?: { sousEnteteBoutique: number; masquesDansOriginal: number; nonLatineRetiree?: number };
   piecesJointes: number;
+  // RENVOI-PROPOSE-1219 : une pièce jointe dans un message de la cliente plus ancien du même fil (jobs/entree.ts pieceDansLeFil) ; lu par la seule
+  // préparation simulée d'un renvoi (core/preparation.ts), jamais par le routeur. Absent : aucune, ou non lu.
+  pieceDansLeFil?: true;
+  // RENVOI-PROPOSE-1219 : sans n° écrit, la seule commande de l'expéditrice créée avant son message (historique Shopify déjà lu), posée en rejeu seulement
+  // (jobs/passage.ts) ; jamais dans `commandes`, jamais lue par le routeur : seule la préparation simulée d'un renvoi ou d'une adresse la lit.
+  commandeSeuleDuClient?: CommandeLue;
   // PIECE-JOINTE-OMBRE-1203 : toutes les pièces de l'unité sont décrites par l'arbre MIME et sont des images (hors e-mail joint) ; posé par jobs/entree.ts.
   // Absent : inconnu ou une pièce non image (PDF, document : elle peut porter une demande que le service ne lit pas), la garde reste sans ombre.
   piecesImagesSeules?: true;
