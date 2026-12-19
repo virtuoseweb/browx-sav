@@ -1,4 +1,5 @@
-// RENVOI-PROPOSE-1219 : fiches de geste SIMULÉES (gestes.simule) comparées, message par message (fil, rang), aux gestes de l'équipe lus par le juge
+// RENVOI-PROPOSE-1219 : fiches de geste SIMULÉES (gestes.simule) comparées, PAR CONVERSATION (la cliente signale au rang 1, l'équipe renvoie souvent plus
+// tard, après la réponse de Futurlog : une fiche vaut accord si l'équipe a fait ce geste à n'importe quel rang du fil), aux gestes de l'équipe lus par le juge
 // (concordances.gestes_equipe). Lecture seule, codes seulement (aucun texte, aucune donnée de cliente). À lancer sur la base où l'ombre a écrit ses
 // fiches (branche Neon jetable du rejeu). Aucun seuil : des comptes bruts (accord, autre geste, aucun geste, non jugée, manquées).
 // Usage : node scripts/mesure-fiches-proposees.ts [--jours 8]   (DATABASE_URL lue dans l'environnement)
@@ -22,31 +23,39 @@ const fiches = await c<{ id: number; type: string; detail: string | null; fil_id
   where g.simule and g.cree_le > now() - interval '2 days'
   order by g.id, s.calcule_le desc`;
 type Compte = { fiches: number; accord: number; autre_geste: number; aucun_geste: number; non_jugee: number };
+const parFil = new Map<string, Set<string>>();
+for (const e of equipe) {
+  const g = parFil.get(e.fil_id) ?? new Set<string>();
+  for (const x of e.gestes ?? []) g.add(x);
+  parFil.set(e.fil_id, g);
+}
 const comptes = new Map<string, Compte>();
-const proposes = new Set<string>();
+const filsAvecFiche = new Map<string, Set<string>>();
 for (const f of fiches) {
   const k = `${f.type}/${f.detail ?? 'chaine'}`;
   const n = comptes.get(k) ?? { fiches: 0, accord: 0, autre_geste: 0, aucun_geste: 0, non_jugee: 0 };
   n.fiches += 1;
-  const e = f.rang === null ? undefined : parMessage.get(cle(f.fil_id, f.rang));
-  const g = e?.gestes ?? null;
-  if (e === undefined || g === null) n.non_jugee += 1;
-  else if (g.includes(GESTE_EQUIPE[f.type] ?? f.type)) n.accord += 1;
-  else if (g.length > 0) n.autre_geste += 1;
+  const g = parFil.get(f.fil_id);
+  if (g === undefined) n.non_jugee += 1;
+  else if (g.has(GESTE_EQUIPE[f.type] ?? f.type)) n.accord += 1;
+  else if (g.size > 0) n.autre_geste += 1;
   else n.aucun_geste += 1;
   comptes.set(k, n);
-  if (f.rang !== null) proposes.add(`${f.type}:${cle(f.fil_id, f.rang)}`);
+  filsAvecFiche.set(f.type, (filsAvecFiche.get(f.type) ?? new Set()).add(f.fil_id));
 }
-console.log('Fiches simulées, par type et origine :');
+console.log('Fiches simulées, par type et origine (jugées par conversation) :');
 console.table(Object.fromEntries(comptes));
 for (const [type, code] of [['renvoi', 'renvoi'], ['adresse', 'modification_adresse']] as const) {
-  const faits = equipe.filter((e) => e.gestes?.includes(code));
-  const couverts = faits.filter((e) => proposes.has(`${type}:${cle(e.fil_id, e.rang)}`));
-  const fils = new Set(faits.map((e) => e.fil_id));
-  const filsCouverts = new Set(couverts.map((e) => e.fil_id));
-  console.log(`\n${type} : l'équipe l'a fait sur ${faits.length} messages (${fils.size} conversations) ; fiche simulée au même message : ${couverts.length} (${filsCouverts.size} conversations).`);
+  const fils = [...parFil].filter(([, g]) => g.has(code)).map(([f]) => f);
+  const couverts = fils.filter((f) => filsAvecFiche.get(type)?.has(f));
+  console.log(`\n${type} : l'équipe l'a fait dans ${fils.length} conversations ; fiche simulée dans ${couverts.length}.`);
   const manques = new Map<string, number>();
-  for (const e of faits) if (!couverts.includes(e)) manques.set(`${e.intention ?? '-'} / ${e.motif ?? '-'}`, (manques.get(`${e.intention ?? '-'} / ${e.motif ?? '-'}`) ?? 0) + 1);
-  console.log('  manquées (intention / motif du routeur) :', [...manques].sort((a, b) => b[1] - a[1]));
+  for (const f of fils) {
+    if (couverts.includes(f)) continue;
+    const premiers = equipe.filter((e) => e.fil_id === f).sort((a, b) => a.rang - b.rang);
+    const k = premiers.map((e) => e.intention ?? '-').filter((x, i, l) => l.indexOf(x) === i).join('+');
+    manques.set(k, (manques.get(k) ?? 0) + 1);
+  }
+  console.log('  sans fiche (intentions lues dans la conversation) :', [...manques].sort((a, b) => b[1] - a[1]));
 }
 await c.end();

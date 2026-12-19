@@ -1,5 +1,13 @@
 # Suivi · Brow.X SAV
 
+## Renvois et modifications préparés en simulation (RENVOI-PROPOSE-1219, « continue » de Brow.X du 2026-12-18 à 23 h 57)
+
+- [x] `RENVOI-PROPOSE-1219` : fiches de geste SIMULÉES à côté de l'exception (`core/preparation.ts` conclureRenvoiPropose, adresseProposeeDeDecision ; `jobs/ombre-humain.ts`) : renvoi sur erreur de préparation ou défaut (manque prouvé par les colis, sinon photo et produit nommé ou ligne unique, une unité), changement d'adresse avant colisage sur toute exception. Lecture du SKU des lignes Shopify (`connectors/shopify.ts` lignesSku), lue par cette seule préparation. Jamais une fiche réelle. Tests : `core/renvoi-propose.test.ts` (12), suite racine 6 377 verts.
+- Mesure (branche Neon `mesure-fiches-1219`, 5 rejeux, 4,02 $ de Claude comptés sur la branche, `scripts/mesure-fiches-proposees.ts`, par conversation) : sur 8 jours, renvoi par l'équipe dans 22 conversations, fiche simulée dans 1 (juste). Environ 11 viennent d'un colis perdu ou d'un souci transporteur réglé avec Futurlog (aucune règle sur le message ne les trouve) ; environ 11 d'une erreur ou d'un défaut signalé, dont 7 longs fils de novembre hors rejeu. Raisons comptées sur les autres : commande non lue sans n° écrit (13 rangs), sans photo dans le message du rang (10), demande d'argent (3). Adresse : 0 sur 8 (l'équipe redirige surtout après l'expédition, ou A et B lisent « point relais »).
+- [ ] `RENVOI-PROPOSE-COMMANDE-EMAIL` : lire la seule commande récente de l'expéditrice quand aucun n° n'est écrit, et compter les photos de tout le fil ; puis un rejeu unique après purge des fiches simulées de la branche.
+- [ ] `RENVOI-APRES-PERTE` : renvoi proposé depuis l'issue lue chez Futurlog (portail, `messages_portail`), pour la famille « colis perdu ».
+- [ ] Fiches réelles « à confirmer » (position `geste_renvoi` à `confirme`) : décision de Simon, après mesure.
+
 ## Parcours, canvas, informations des textes (PARCOURS-CANVAS-1218, demande de Brow.X du 2026-12-18)
 
 - [x] `INFOS-TEXTES-1218` : « Toutes les informations possibles » sous chaque éditeur de texte (Réponses types, réclamations Futurlog, canvas) et la liste complète sur Réponses types : 43 informations, d'où vient chacune (commande, suivi, action, réclamation, fixe, réponses enregistrées, pas encore lue), exemple fictif, textes qui l'utilisent, raison quand un texte ne peut pas la recevoir (`application/lib/informations-textes.ts`, garde `informations-textes.spec.ts`). Affichage seul : `VARIABLES_PERMISES` inchangé. /parcours nomme aussi les informations des réclamations en mots.
