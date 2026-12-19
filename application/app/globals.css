@@ -12,6 +12,8 @@
   --action-fort: #2d4229;
   --on-action: #ffffff;
   --action-soft: #e6ecde;
+  /* Graphiques (lib/graphiques/couleurs.ts) : bordeaux de marque éclairci pour la seconde série, 5,84:1 sur blanc et distinct du vert d'action (1,31:1). */
+  --graphe-seconde: #b13b4b;
   /* §2 Couleurs */
   --ink: #171717;
   --on-ink: #ffffff;

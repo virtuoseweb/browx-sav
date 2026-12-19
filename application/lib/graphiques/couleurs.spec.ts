@@ -1,5 +1,6 @@
 // Teintes des graphiques (lot G) : les jetons sont lus de app/globals.css (rien n'est recopié), les rapports de contraste WCAG sont calculés ici.
-// 3:1 pour une marque contre le fond, 4,5:1 pour un texte contre son fond (paliers de la carte de chaleur compris). La rampe est un seul bleu.
+// 3:1 pour une marque contre le fond, 4,5:1 pour un texte contre son fond (paliers de la carte de chaleur compris). La rampe est un seul vert
+// (habillage Brow.X du 2026-12-19 : vert d'action et bordeaux de marque remplacent le bleu des liens ; seuils de contraste inchangés).
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
@@ -27,12 +28,12 @@ const contraste = (a: string, b: string): number => { const x = lum(hex(a)); con
 describe('jetons', () => {
   it('chaque teinte est un jeton existant de globals.css', () => {
     for (const v of Object.values(TEINTES)) hex(v);
-    assert.equal(hex('var(--link)'), '#0070f3');
+    assert.equal(hex(TEINTES.courante), hex('var(--action)'), 'la série courante est le vert d\'action de l\'habillage');
   });
 });
 
 describe('contraste des marques et des textes', () => {
-  it('marques : --link et --mute contre --canvas, 3:1 au moins', () => {
+  it('marques : série courante et référence contre --canvas, 3:1 au moins', () => {
     assert.ok(contraste(TEINTES.courante, 'var(--canvas)') >= 3, String(contraste(TEINTES.courante, 'var(--canvas)')));
     assert.ok(contraste(TEINTES.reference, 'var(--canvas)') >= 3, String(contraste(TEINTES.reference, 'var(--canvas)')));
   });
@@ -70,7 +71,7 @@ describe('contraste des marques et des textes', () => {
     assert.ok(contraste(RAMPE_CHALEUR[0]!, 'var(--canvas)') >= 2);
     for (let i = 1; i < RAMPE_CHALEUR.length; i += 1) assert.ok(lum(RAMPE_CHALEUR[i]!) < lum(RAMPE_CHALEUR[i - 1]!), `palier ${i} pas plus foncé`);
   });
-  it('un seul bleu : teinte HSL des cinq paliers à moins de 6 degrés les unes des autres', () => {
+  it('un seul vert : teinte HSL des cinq paliers à moins de 6 degrés les unes des autres, proche de celle du vert d\'action', () => {
     const teinte = (h: string): number => {
       const n = parseInt(h.slice(1), 16);
       const [r, g, b] = [n >> 16, (n >> 8) & 255, n & 255].map((x) => x / 255) as [number, number, number];
@@ -80,7 +81,8 @@ describe('contraste des marques et des textes', () => {
     };
     const ts = RAMPE_CHALEUR.map(teinte);
     assert.ok(Math.max(...ts) - Math.min(...ts) < 6, ts.join(','));
-    assert.ok(ts.every((t) => t > 200 && t < 230), 'bleu');
+    // Était « bleu » (200 à 230) avant l'habillage Brow.X ; le vert d'action (--action) est à 110,6.
+    assert.ok(ts.every((t) => t > 95 && t < 125), 'vert');
   });
 });
 

@@ -7,7 +7,7 @@ import { describe, it } from 'node:test';
 import { NUMEROS_MAX, reessaisShopify } from '../../connectors/shopify.ts';
 import { hacherDemandeur } from '../../store/db.ts';
 import { lireNomsClients } from './lecture-directe.ts';
-import { nomAffiche } from './nom-affiche.ts';
+import { nomAffiche, nomPourCarte } from './nom-affiche.ts';
 import type { NomsClients } from './nom-affiche.ts';
 
 const E = 'a'.repeat(64);
@@ -65,5 +65,17 @@ describe('nomAffiche', () => {
     assert.equal(nomAffiche(noms, h(1), 'equipe'), 'Léa Martin');
     assert.equal(nomAffiche(noms, h(NUMEROS_MAX), 'equipe'), 'Nom indisponible', 'au-delà de NUMEROS_MAX : non lue');
     assert.equal(nomAffiche(noms, h(999), 'equipe'), 'Nom indisponible', 'aucun n° cité');
+  });
+});
+
+// Carte de notification (T3, 2026-12-19) : une carte montrait « Client 0fea99430594 » à l'administration ; le nom, sinon un libellé humain.
+describe('nomPourCarte', () => {
+  it('nom Shopify, puis nom lu dans son message, sinon « Une cliente, demande n° … » ; jamais l\'empreinte', () => {
+    assert.equal(nomPourCarte({ [E]: { id: '1', nom: 'Léa Martin' } }, E, 'Autre Nom', 12), 'Léa Martin');
+    assert.equal(nomPourCarte({ [E]: { id: '1', nom: 'lea@exemple.test' } }, E, 'Léa M', 12), 'Léa M');
+    for (const n of [nomPourCarte({}, E, null, 12), nomPourCarte(null, E, null, 12), nomPourCarte({ [E]: { id: null, nom: null } }, E, null, 12), nomPourCarte({}, null, null, 12)]) {
+      assert.equal(n, 'Une cliente, demande n° 12');
+      assert.ok(!n.includes(E.slice(0, 12)));
+    }
   });
 });

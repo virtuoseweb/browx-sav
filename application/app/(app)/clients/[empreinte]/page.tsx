@@ -53,7 +53,7 @@ function Commandes({ commandes, retours }: { commandes: CommandeAffichee[]; reto
   return (
     <div className="tableau-cadre">
       <table className="empilable">
-        <caption className="masque">Commandes Shopify du client</caption>
+        <caption className="masque">Commandes Shopify de la cliente</caption>
         <thead><tr><th>Commande</th><th>Créée</th><th>Expédition</th><th>Remboursement</th><th>Retours</th><th>{RETOUR_FICHE.colonne} entrepôt</th></tr></thead>
         <tbody>
           {commandes.map((c) => (
@@ -100,10 +100,10 @@ async function BlocShopify({ lecture: promesse }: { lecture: LectureClient }) {
     <div className="pile" data-source="shopify">
       <div className="carte">
         {client === null ? (
-          <p className="secondaire marge-nulle">Aucune commande citée n&apos;est à l&apos;adresse de ce client.</p>
+          <p className="secondaire marge-nulle">Aucune commande citée n&apos;est à l&apos;adresse de cette cliente.</p>
         ) : (
           <dl className="paires-ligne">
-            <div><dt>Client Shopify</dt><dd className="rangee"><span className="fort">{client.nom ?? 'sans nom'}</span>{client.id !== null && <Link href={hrefClientShopify(client.id)} data-fiche-shopify>fiche Shopify</Link>}</dd></div>
+            <div><dt>Cliente Shopify</dt><dd className="rangee"><span className="fort">{client.nom ?? 'sans nom'}</span>{client.id !== null && <Link href={hrefClientShopify(client.id)} data-fiche-shopify>fiche Shopify</Link>}</dd></div>
             <div><dt>Commandes</dt><dd>{client.commandes ?? <Vide>inconnu</Vide>}</dd></div>
             <div><dt>Tags</dt><dd><Tags tags={client.tags} /></dd></div>
           </dl>
@@ -201,14 +201,14 @@ export default async function Client({ params }: { params: Promise<{ empreinte: 
   return (
     <>
       <EnTete
-        ariane={[{ href: '/clients?vue=sav', libelle: 'Clients' }]}
-        titre={<>Client <span className="code" title={`Empreinte de l'adresse (HMAC-SHA256) : ${empreinte}`}>{empreinteCourte(empreinte)}</span></>}
-        courant={`Client ${empreinteCourte(empreinte)}`}
+        ariane={[{ href: '/clients?vue=sav', libelle: NAVIGATION.clientes }]}
+        titre={<>Cliente <span className="code" title={`Empreinte de l'adresse (HMAC-SHA256) : ${empreinte}`}>{empreinteCourte(empreinte)}</span></>}
+        courant={`Cliente ${empreinteCourte(empreinte)}`}
         marqueurs={<Marqueur famille={ouverts.length > 0 ? 'etat-envoi' : 'etat-clos'}>{ouverts.length} ouvert{ouverts.length > 1 ? 's' : ''}</Marqueur>}
         phrase={<Suspense fallback={<span className="secondaire">Lecture du nom dans Shopify</span>}><NomShopify lecture={lecture} identite={identite} /></Suspense>}
       />
 
-      <dl className="paires-ligne carte" aria-label="Synthèse du client">
+      <dl className="paires-ligne carte" aria-label="Synthèse de la cliente">
         <div><dt>Dossiers</dt><dd>{ouverts.length} ouvert{ouverts.length > 1 ? 's' : ''}, {clos.length} clos</dd></div>
         <div><dt>Commandes citées</dt><dd><LiensCommandes numeros={commandes} /></dd></div>
         <div><dt>Décisions</dt><dd>{dossiers.reduce((n, d) => n + d.decisions, 0)}</dd></div>
@@ -219,11 +219,11 @@ export default async function Client({ params }: { params: Promise<{ empreinte: 
       <MarquesMarketing marques={marques} admin quand={(le) => quand(le, maintenant)} />
 
       <Section titre="Dossiers ouverts" id="titre-ouverts">
-        {ouverts.length === 0 ? <EtatVide variante="ligne">Aucun dossier ouvert.</EtatVide> : <TableDossiers dossiers={ouverts} maintenant={maintenant} sansClient legende="Dossiers ouverts du client" />}
+        {ouverts.length === 0 ? <EtatVide variante="ligne">Aucun dossier ouvert.</EtatVide> : <TableDossiers dossiers={ouverts} maintenant={maintenant} sansClient legende="Dossiers ouverts de la cliente" />}
       </Section>
       <Suspense fallback={<Squelette lignes={2} hauteur={32} libelle={FICHE_CLIENTE.titreSuivi} />}><SuiviCliente ids={dossiers.map((d) => d.id)} maintenant={maintenant} /></Suspense>
       <Section titre="Dossiers clos" id="titre-clos">
-        {clos.length === 0 ? <EtatVide variante="ligne">Aucun dossier clos.</EtatVide> : <TableDossiers dossiers={clos} maintenant={maintenant} sansClient legende="Dossiers clos du client" />}
+        {clos.length === 0 ? <EtatVide variante="ligne">Aucun dossier clos.</EtatVide> : <TableDossiers dossiers={clos} maintenant={maintenant} sansClient legende="Dossiers clos de la cliente" />}
       </Section>
       <Section titre="Shopify" id="titre-shopify" action={<span className="secondaire">lu en direct</span>}>
         <Suspense fallback={<Squelette lignes={3} hauteur={32} libelle="Lecture de Shopify" />}><BlocShopify lecture={lecture} /></Suspense>
