@@ -10,6 +10,7 @@ import type { CarteVue, Geste, RetourAvis, SegmentRendu } from '../lib/simulatio
 import { quand, quandCourt } from '../lib/demandes.ts';
 import { Marqueur, Section } from '../lib/affichage.tsx';
 import { indexRupture } from '../lib/suivi.ts';
+import { insecables } from '../lib/typographie.ts';
 import { CORRECTION, FRISE } from '../lib/vocabulaire-suivi.ts';
 import { CORRECTION_VIDE } from '../lib/correction-vue.ts';
 import type { CorrectionVue } from '../lib/correction-vue.ts';
@@ -23,7 +24,7 @@ function Segments({ segments }: { segments: SegmentRendu[] }) {
       {segments.map((s, i) => ('variable' in s
         // Pastille d'alerte réservée à la variable non lue (data-variable-non-lue) ; une valeur lue reste du texte simple.
         ? <span key={i} className="dm-service-variable" data-variable-non-lue={s.valeur === null ? '' : undefined}>{s.valeur ?? (s.libelle === '' ? CARTE.nonLue : `${s.libelle} : ${CARTE.nonLue}`)}</span>
-        : <span key={i}>{s.texte}</span>))}
+        : <span key={i}>{insecables(s.texte)}</span>))}
     </>
   );
 }
