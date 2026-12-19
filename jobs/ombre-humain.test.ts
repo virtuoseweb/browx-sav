@@ -18,7 +18,7 @@ import { DEFAUT_BASE_PAR_JOUR } from '../core/connaissance-reponse.ts';
 import { GENERALES_CLASSEES_MAX } from '../core/connaissance-controle.ts';
 import type { CandidateBase, LigneBase } from '../core/connaissance-reponse.ts';
 import { FICHES_GENERALES } from '../core/connaissance-generales.ts';
-import { ficheApprise } from '../core/redaction.ts';
+import { MODELE_JUGE_REDACTION, MODELE_REDACTION, ficheApprise } from '../core/redaction.ts';
 import type { Apprentissage, LigneRedaction } from '../core/redaction.ts';
 import { CATALOGUE } from '../core/route/catalogue.ts';
 import type { FicheModele } from '../core/route/catalogue.ts';
@@ -77,6 +77,10 @@ const nonRecu: SortieClassifieur = {
   signaux: [], articlesCites: [], passages: ['indiqué livré mais je n\'ai rien reçu'], raisonSociale: null,
 };
 const usage = { inputTokens: 100, outputTokens: 20, cacheCreationTokens: 0, cacheReadTokens: 50 };
+// TOUT-HAIKU-1219 : rédacteur, base, juge et lecture de pièce partagent le même modèle (Haiku 5.5) ; les doublures de client Claude les distinguent par la
+// consigne système du juge (SYSTEME_JUGE, « Tu relis… ») et par le bloc image ou document de la pièce.
+const estJuge = (p: { system?: unknown }): boolean => String((p.system as { text?: unknown }[] | undefined)?.[0]?.text ?? '').startsWith('Tu relis, pour le service');
+const estPiece = (p: { messages?: unknown }): boolean => /"type":"(image|document)"/.test(JSON.stringify(p.messages ?? ''));
 const ok = (sortie: SortieClassifieur): ResultatClassifieur => ({ ok: true, modele: 'faux', sortie, usage });
 const echec = (drapeaux: { transitoire?: boolean; fatale?: boolean }, motif: 'api' | 'refus' = 'api'): ResultatClassifieur => ({
   ok: false, modele: 'faux', usage, erreur: { motif, detail: 'doublure', transitoire: drapeaux.transitoire ?? false, fatale: drapeaux.fatale ?? false },
@@ -1116,7 +1120,7 @@ describe('ombre : rédaction d\'un gabarit (voie C)', () => {
   const JUGE = { repond: 'toute', affirmation_non_etayee: false, consigne_suivie: false, hors_perimetre: false };
   function monter(o: { redaction?: { ouvert: boolean; atteint?: boolean; appelsJour?: number; plafondJour?: number }; moteur?: boolean; appris?: FicheModele[]; choix?: string } = {}) {
     const f = faux([cible('r')], { r: filFormation('r') }, { classifier: () => ok(autre) });
-    const appels: { model: string }[] = [];
+    const appels: { model: string; system?: unknown }[] = [];
     const lignes: LigneRedaction[] = [];
     const naissances: (Apprentissage | null)[] = [];
     const couts: [string, number][] = [];
@@ -1130,7 +1134,7 @@ describe('ombre : rédaction d\'un gabarit (voie C)', () => {
       f.deps.moteur = async () => ({ ouvert: true, valides: new Set<string>(), plafondMensuelAtteint: false });
       f.deps.ecrireAppelMoteur = async () => true;
     }
-    f.src.sources.clientPieces = { messages: { async create(params: { model: string }) { appels.push(params); return repondre(appels.length === 1 ? REDIGE : JUGE); }, async countTokens() { return { input_tokens: 0 }; } } } as never;
+    f.src.sources.clientPieces = { messages: { async create(params: { model: string; system?: unknown }) { appels.push(params); return repondre(appels.length === 1 ? REDIGE : JUGE); }, async countTokens() { return { input_tokens: 0 }; } } } as never;
     if (o.appris !== undefined) f.deps.appris = async () => o.appris!;
     if (o.redaction !== undefined) {
       const x = o.redaction;
@@ -1161,7 +1165,8 @@ describe('ombre : rédaction d\'un gabarit (voie C)', () => {
     const m = monter({ redaction: { ouvert: true } });
     const r = await executerOmbre(m.f.deps, CHAINE);
     assert.equal(r.issue, 'fait');
-    assert.deepEqual(m.appels.map((a) => a.model), ['claude-sonnet-5-5', 'claude-opus-5-5']);
+    assert.deepEqual(m.appels.map((a) => a.model), [MODELE_REDACTION, MODELE_JUGE_REDACTION]);
+    assert.deepEqual(m.appels.map(estJuge), [false, true]);
     assert.ok(m.appels.every((a) => !('tools' in a)), 'ni rédacteur ni juge n\'ont d\'outil');
     assert.equal(m.lignes.length, 1);
     const l = m.lignes[0]!;
@@ -1657,7 +1662,7 @@ describe('route d\'ombre sur Postgres (depsReelles, vrai stockage)', { skip: URL
       assert.deepEqual([absent.ouvert, absent.plafondMensuelAtteint], [true, false], 'plafond absent');
       await base.sql`insert into parametres (cle, valeur) values (${CLE_PLAFOND_COUT}, '1')`;
       assert.equal((await lire(base)).plafondMensuelAtteint, false, 'aucune dépense : sous le plafond');
-      assert.ok(await enregistrerAppel(base.db, { usage: 'moteur', modele: MODELE_MOTEUR, jetons: { inputTokens: 2_000_000, cacheCreationTokens: 0, cacheReadTokens: 0, outputTokens: 0 } }));
+      assert.ok(await enregistrerAppel(base.db, { usage: 'moteur', modele: MODELE_MOTEUR, jetons: { inputTokens: 20_000_000, cacheCreationTokens: 0, cacheReadTokens: 0, outputTokens: 0 } })); // Haiku 5.5 : 20 millions d'entrée = 2 $, au-dessus du plafond de 1 $
       assert.equal((await lire(base)).plafondMensuelAtteint, true, 'dépense du mois au-dessus du plafond');
       await base.sql`truncate appels_ia restart identity`;
       // Lecture des coûts en échec (db.execute rejette ; l'interrupteur se lit par db.select) : tenu pour atteint, aucun appel.
@@ -1874,15 +1879,18 @@ describe('route d\'ombre sur Postgres (depsReelles, vrai stockage)', { skip: URL
       const repondre = (brut: unknown) => ({ stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(brut) }], usage: { input_tokens: 10, output_tokens: 5 } });
       src.sources.choisirModele = (message, liste) => choisirModele({ messages: { async create() { return repondre({ modele: 'passer_equipe', citations: ['proposez-vous des formations'], confiance: 'haute' }); } } }, message, liste, { maxAttempts: 1, sleep: async () => {} });
       const modeles: string[] = [];
-      src.sources.clientPieces = { messages: { async create(p: { model: string }) {
+      const roles: string[] = [];
+      src.sources.clientPieces = { messages: { async create(p: { model: string; system?: unknown }) {
         modeles.push(p.model);
-        return repondre(p.model === 'claude-opus-5-5'
+        roles.push(estJuge(p) ? 'juge' : 'redaction');
+        return repondre(estJuge(p)
           ? { repond: 'toute', affirmation_non_etayee: false, consigne_suivie: false, hors_perimetre: false }
           : { couverte: true, corps: 'Nos formations au rehaussement de cils sont présentées sur la page Formations de notre site, débutantes comprises.', acte: 'information', faits_cites: [], confiance: 'haute' });
       }, async countTokens() { return { input_tokens: 0 }; } } } as never;
       const r = await executerOmbre({ ...depsReelles(base, BOITE, async () => src.sources, () => {}), maintenant: () => MAINTENANT }, CHAINE);
       assert.equal(r.issue, 'fait');
-      assert.deepEqual(modeles, ['claude-sonnet-5-5', 'claude-opus-5-5']);
+      assert.deepEqual(modeles, [MODELE_REDACTION, MODELE_JUGE_REDACTION]);
+      assert.deepEqual(roles, ['redaction', 'juge']);
       assert.deepEqual([r.comptes.redaction_issue_ok, r.comptes.redaction_naissance_creer], [1, 1]);
       assert.deepEqual(await etat(TABLES), avant, 'aucune autre table écrite (decisions, envois, fils, modeles_versions…)');
       const [po] = await base.sql`select passage_id, version_ombre, route_aujourdhui, code_message from simulations`;
@@ -2591,7 +2599,7 @@ describe('ombre : voie C après le recours, modèle appris réutilisé dans le m
     const appelsClaude: string[] = [];
     f.src.sources.clientPieces = { messages: { async create(p: { model: string; system?: unknown }) {
       const systeme = JSON.stringify(p.system ?? '');
-      const sorte = p.model === 'claude-opus-5-5' ? 'juge' : /blocs? <base>/.test(systeme) ? 'base' : 'redaction';
+      const sorte = estJuge(p) ? 'juge' : /blocs? <base>/.test(systeme) ? 'base' : 'redaction';
       appelsClaude.push(sorte);
       if (sorte === 'juge') return json(JUGE);
       if (sorte === 'base' && o.baseCouverte === false) return json({ couverte: false, phrases: [], question_reformulee: 'Où trouver une facture ?', citations: [CITE], confiance: 'haute' });
@@ -2883,7 +2891,7 @@ describe('ombre : VOIEC-GARDES-REF7, gardes ouvertes et base élargie, la simula
     const contenus: string[] = [];
     f.src.sources.clientPieces = { messages: { async create(p: { model: string; system?: unknown; messages?: unknown }) {
       const systeme = JSON.stringify(p.system ?? '');
-      const sorte = p.model === 'claude-opus-5-5' ? 'juge' : p.model === MODELE_PIECES_RECOURS ? 'piece' : /blocs? <base>/.test(systeme) ? 'base' : 'redaction';
+      const sorte = estJuge(p) ? 'juge' : p.model === MODELE_PIECES_RECOURS && estPiece(p) ? 'piece' : /blocs? <base>/.test(systeme) ? 'base' : 'redaction';
       appelsClaude.push(sorte);
       contenus.push(JSON.stringify(p.messages ?? ''));
       if (sorte === 'juge') return json(JUGE);

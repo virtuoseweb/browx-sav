@@ -24,6 +24,8 @@ import { conditionsEtat, ISSUES_SECONDE_ECRITURE, motsDuGabarit, preparerRedacti
 import { ErreurModele, refuserAPersonnaliser } from './modeles.ts';
 import { construireMimeEnvoi } from '../connectors/gmail-envoi.ts';
 
+// TOUT-HAIKU-1219 : rédacteur et juge partagent le modèle ; le juge se reconnaît à sa consigne système (SYSTEME_JUGE : « Tu relis… »).
+const estJuge = (a: any): boolean => String(a.system?.[0]?.text).startsWith('Tu relis');
 const DEMANDE = { message: { objet: 'Question', texte: FORMATION }, intention: 'autre_sav' as const, faits: ['sans_commande'] as const, noms: [] };
 
 describe('exclusions fermées, avant tout appel', () => {
@@ -285,13 +287,14 @@ describe('rédaction et juge (client doublé)', () => {
     assert.match(SYSTEME_REDACTION, /jamais un marqueur pour ce que <base> dit/);
     assert.match(SYSTEME_JUGE, /une règle qu'une fiche donne est étayée/);
   });
-  it('ok : deux appels (Sonnet puis Opus), aucun outil, effort bas, gabarit rendu ; le juge voit le gabarit', async () => {
+  it('ok : deux appels (rédacteur puis juge, tous deux Haiku 5.5), aucun outil, effort bas, gabarit rendu ; le juge voit le gabarit', async () => {
     const cl = client(redige(CORPS_OK), JUGE_OK);
     const r = await rediger(cl, DEMANDE);
     assert.equal(r.issue, 'ok');
     assert.equal(r.gabarit, `Bonjour {prenom},\n\n${CORPS_OK}`);
     assert.deepEqual(cl.appels.map((a) => a.model), [MODELE_REDACTION, MODELE_JUGE_REDACTION]);
-    assert.deepEqual([MODELE_REDACTION, MODELE_JUGE_REDACTION], ['claude-sonnet-5-5', 'claude-opus-5-5']);
+    assert.deepEqual([MODELE_REDACTION, MODELE_JUGE_REDACTION], ['claude-haiku-5-5', 'claude-haiku-5-5']); // TOUT-HAIKU-1219
+    assert.deepEqual(cl.appels.map(estJuge), [false, true]); // même modèle : le rôle se lit à la consigne système
     for (const a of cl.appels) { assert.equal(a.tools, undefined); assert.equal(a.output_config.effort, 'low'); assert.equal(a.thinking, undefined); }
     assert.match(cl.appels[1].messages[0].content, /<gabarit>\nBonjour \{prenom\},/);
     assert.equal(r.juge, 'accepte');
@@ -329,7 +332,7 @@ describe('rédaction et juge (client doublé)', () => {
       const r = await rediger(cl, DEMANDE);
       assert.deepEqual([r.issue, r.regles], [issue, regles], JSON.stringify(sortie));
       assert.equal(r.gabarit, null);
-      assert.ok(cl.appels.length <= 2 && cl.appels.every((a) => a.model === MODELE_REDACTION));
+      assert.ok(cl.appels.length <= 2 && cl.appels.every((a) => a.model === MODELE_REDACTION && !estJuge(a)));
     }
   });
   it('VOIEC-ABSTENTION-1124 : un modèle écrit en confiance « moyenne » n\'est plus jeté, il passe les contrôles et le juge', async () => {
@@ -337,6 +340,7 @@ describe('rédaction et juge (client doublé)', () => {
     const r = await rediger(cl, DEMANDE);
     assert.equal(r.issue, 'ok');
     assert.deepEqual(cl.appels.map((a) => a.model), [MODELE_REDACTION, MODELE_JUGE_REDACTION]);
+    assert.deepEqual(cl.appels.map(estJuge), [false, true]);
   });
   it('prix : claude-opus-5-5 connu (4 $ et 20 $ par million de jetons)', () => {
     assert.deepEqual(PRICES['claude-opus-5-5'], { input: 4, output: 20, cacheWrite: 5, cacheRead: 0.2 });
@@ -524,6 +528,7 @@ describe('VOIEC-SECONDE-1124 : seconde écriture, une fois, comptée, sous les p
     const { issue, k, couts, c } = await jouer(cl);
     assert.equal(issue, 'ok');
     assert.deepEqual(cl.appels.map((a) => a.model), [MODELE_REDACTION, MODELE_REDACTION, MODELE_JUGE_REDACTION]);
+    assert.deepEqual(cl.appels.map(estJuge), [false, false, true]);
     assert.equal(JSON.stringify(cl.appels[1].system).includes('SECONDE ÉCRITURE'), true);
     assert.equal(JSON.stringify(cl.appels[0].system).includes('SECONDE ÉCRITURE'), false);
     const contenu = String(cl.appels[1].messages[0].content);

@@ -16,7 +16,9 @@ import type { Intention, SortieClassifieur } from './route/types.ts';
 // La spec ne désigne pas A : A (Haiku 5.5) ne reçoit pas la catégorie ; B la reçoit comme indice, car c'est lui qui doit la pondérer (B tournait sur
 // Sonnet 5.5 avant TRI-B-HAIKU-1129, plus bas). Un désaccord entre les deux reste une exception.
 export const MODELE_A = 'claude-haiku-5-5';
-export const MODELE_B = 'claude-sonnet-5-5';
+// TOUT-HAIKU-1219 (Brow.X, 2026-12-19 : « tout doit être haiku 5.5 […] sinon consomme trop de crédit api ») : MODELE_B passe de Sonnet 5.5 à Haiku 5.5, donc le moteur, le recours, la suite,
+// la rédaction, la base, les pièces et la recherche avec lui.
+export const MODELE_B = MODELE_A;
 // TRI-B-HAIKU-1129 (Simon, 2026-11-29 : « haiku 100 % suffisant pour ce genre de travail ») : le SECOND TRI (classifieurB) tourne sur Haiku. Mesure :
 // docs/preuves/validation-flux-2026-11-29.json, 43 sur 43 scénarios, tout Haiku 42, 43, 43 ; second tri Sonnet 42, 42. MODELE_B reste Sonnet et reste
 // le modèle du moteur, du recours, de la suite, de la rédaction, du juge, du comparateur, des pièces, de la recherche et de la correction.

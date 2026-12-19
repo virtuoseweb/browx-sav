@@ -8,6 +8,7 @@ import { garderTraduction, lireTraductions, purgerTraductions } from './traducti
 import { traduireMessages } from '../jobs/traduction-messages.ts';
 import { cleMessageEnFrancais } from '../application/lib/traduction.ts';
 import type { ClientEnquete } from '../core/enquete.ts';
+import { MODELE_TRADUCTION } from '../core/traduction.ts';
 import type { FilGmail } from '../connectors/gmail.ts';
 
 const URL_BASE = /^postgres(ql)?:\/\/[^@]*@(localhost|127\.0\.0\.1)[:/]/.test(process.env.SAV_TEST_DATABASE_URL ?? '') ? process.env.SAV_TEST_DATABASE_URL : undefined;
@@ -39,7 +40,7 @@ describe('traductions sur base réelle', { skip: URL_BASE ? false : 'SAV_TEST_DA
     const cle = cleMessageEnFrancais('Hola, todavía no he recibido mi pedido 4521.');
     const t = (await lireTraductions(base.db, [cle, 'pas une clé'])).get(cle);
     assert.deepEqual(t, { langueSource: 'es', vers: 'fr', texte: 'Bonjour, je n’ai pas encore reçu ma commande 4521.' });
-    const [{ n }] = await base.sql`select count(*)::int as n from appels_ia where usage = 'traduction' and modele = 'claude-opus-5-5'`;
+    const [{ n }] = await base.sql`select count(*)::int as n from appels_ia where usage = 'traduction' and modele = ${MODELE_TRADUCTION}`;
     assert.equal(n, 1);
     assert.equal(await garderTraduction(base.db, 'message:abc:fr', { langueSource: 'es', vers: 'fr', texte: 'x' }), false);
     await assert.rejects(base.sql`insert into traductions (cle, langue_source, vers, traduction) values ('autre:1', 'es', 'fr', 'x')`);

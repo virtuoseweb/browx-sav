@@ -57,7 +57,7 @@ describe('coûts IA : règles pures', () => {
       proposition_jetons_entree: 600, proposition_jetons_sortie: 30,
     });
     assert.deepEqual(a.map((x) => [x.usage, x.modele]), [
-      ['tri_A', 'claude-haiku-5-5'], ['tri_B', 'claude-haiku-5-5'], ['sous_categorie', 'claude-haiku-5-5'], ['enquete', 'claude-sonnet-5-5'], ['enquete', 'claude-sonnet-5-5'],
+      ['tri_A', 'claude-haiku-5-5'], ['tri_B', 'claude-haiku-5-5'], ['sous_categorie', 'claude-haiku-5-5'], ['enquete', 'claude-haiku-5-5'], ['enquete', 'claude-haiku-5-5'],
     ]);
     assert.deepEqual(a[0]!.jetons, { inputTokens: 100, cacheCreationTokens: 0, cacheReadTokens: 5000, outputTokens: 20 });
     assert.deepEqual(a[1]!.jetons, { inputTokens: 10, cacheCreationTokens: 300, cacheReadTokens: 0, outputTokens: 5 });
@@ -65,9 +65,9 @@ describe('coûts IA : règles pures', () => {
     assert.deepEqual(a[4]!.jetons, { inputTokens: 600, cacheCreationTokens: 0, cacheReadTokens: 0, outputTokens: 30 });
   });
 
-  it('TRI-B-HAIKU-1129 : le classifieur de suite reste chiffré en Sonnet, le second tri en Haiku', () => {
+  it('TOUT-HAIKU-1219 : le classifieur de suite et le second tri sont chiffrés en Haiku', () => {
     const a = appelsDesComptes({ jetons_B_entree: 10, jetons_suite_entree: 20 });
-    assert.deepEqual(a.map((x) => [x.usage, x.modele]), [['tri_B', 'claude-haiku-5-5'], ['suite', 'claude-sonnet-5-5']]);
+    assert.deepEqual(a.map((x) => [x.usage, x.modele]), [['tri_B', 'claude-haiku-5-5'], ['suite', 'claude-haiku-5-5']]);
   });
 
   it('TRI-B-HAIKU-1129 : un passage d\'avant, dont la ligne tri_B écrite est en Sonnet, n\'est pas chiffré une seconde fois en Haiku ; une ligne absente reste manquante', () => {
@@ -81,14 +81,20 @@ describe('coûts IA : règles pures', () => {
     assert.deepEqual(appelsManquants(comptes, [ecrites[0]!]).map((x) => [x.usage, x.modele]), [['tri_B', 'claude-haiku-5-5']]);
     // Les lignes écrites gardent leur prix : lignesHistoriques ne rend rien de plus pour ce passage.
     assert.deepEqual(lignesHistoriques({ debut: new Date('2026-11-10T10:00:00Z'), comptes }, ecrites), []);
-    // Les autres usages restent rapprochés avec leur modèle : une ligne suite écrite en Haiku ne couvre pas un appel suite compté en Sonnet.
-    const suite = { jetons_suite_entree: 5 };
-    assert.equal(appelsManquants(suite, [{ usage: 'suite', modele: 'claude-haiku-5-5', jetons: appelsDesComptes(suite)[0]!.jetons }]).length, 1);
+    // TOUT-HAIKU-1219 : même règle pour l'enquête, les pièces et la suite (lignes d'avant écrites en Sonnet) ; seuls les compteurs, eux, doivent concorder.
+    for (const [usage, comptesUsage] of [['suite', { jetons_suite_entree: 5 }], ['enquete', { enquete_jetons_entree: 5 }], ['pieces', { pieces_cout_en_echec_jetons_entree: 5 }]] as const) {
+      const jetons = appelsDesComptes(comptesUsage)[0]!.jetons;
+      assert.deepEqual(appelsManquants(comptesUsage, [{ usage, modele: 'claude-sonnet-5-5', jetons }]), [], `${usage} : ligne Sonnet d'avant`);
+      assert.equal(appelsManquants(comptesUsage, [{ usage, modele: 'claude-sonnet-5-5', jetons: { ...jetons, inputTokens: 6 } }]).length, 1, `${usage} : autres compteurs`);
+    }
+    // tri_A n'a jamais changé de modèle : rapproché avec lui.
+    const triA = { jetons_A_entree: 5 };
+    assert.equal(appelsManquants(triA, [{ usage: 'tri_A', modele: 'claude-sonnet-5-5', jetons: appelsDesComptes(triA)[0]!.jetons }]).length, 1);
   });
 
   it('proposition : cache séparé = ligne exacte ; comptes d\'avant (entrée et cache additionnés) = jamais une ligne exacte, fourchette entre lecture et écriture de cache', () => {
     const exacte = appelsDesComptes({ proposition_jetons_entree: 1000, proposition_jetons_cache_lecture: 9000, proposition_jetons_sortie: 50, proposition_tokens_entree: 10_000, proposition_tokens_sortie: 50 });
-    assert.deepEqual(exacte.map((x) => [x.usage, x.modele, x.jetons]), [['enquete', 'claude-sonnet-5-5', { inputTokens: 1000, cacheCreationTokens: 0, cacheReadTokens: 9000, outputTokens: 50 }]]);
+    assert.deepEqual(exacte.map((x) => [x.usage, x.modele, x.jetons]), [['enquete', 'claude-haiku-5-5', { inputTokens: 1000, cacheCreationTokens: 0, cacheReadTokens: 9000, outputTokens: 50 }]]);
     const comptes = { proposition_tokens_entree: 10_000, proposition_tokens_sortie: 0 };
     assert.deepEqual(appelsDesComptes(comptes), [], 'rien n\'est écrit comme exact sans le détail du cache');
     const [l, ...reste] = lignesHistoriques({ debut: new Date('2026-11-10T10:00:00Z'), comptes });
@@ -223,7 +229,7 @@ describe('coûts IA sur base réelle', { skip: URL_BASE ? false : 'SAV_TEST_DATA
     const c = await proposerApresVerrou(base.db, id, suite, () => {});
     assert.deepEqual(c, { proposition_jetons_entree: 1000, proposition_jetons_sortie: 100 });
     const l = await lignes();
-    assert.deepEqual(l.map((x) => [x.usage, x.modele, x.jetons_entree, x.jetons_sortie, x.passage_id]), [['enquete', 'claude-sonnet-5-5', 1000, 100, id]]);
+    assert.deepEqual(l.map((x) => [x.usage, x.modele, x.jetons_entree, x.jetons_sortie, x.passage_id]), [['enquete', 'claude-haiku-5-5', 1000, 100, id]]);
     await base.sql`alter table appels_ia rename to appels_ia_absente`;
     try {
       assert.deepEqual(await proposerApresVerrou(base.db, id, suite, () => {}), c, 'les comptes sont rendus même si le journal des coûts échoue');
@@ -285,7 +291,7 @@ describe('coûts IA sur base réelle', { skip: URL_BASE ? false : 'SAV_TEST_DATA
     const comptes2 = { ...COMPTES, proposition_jetons_entree: 1000, proposition_jetons_sortie: 100 };
     const [p2] = await base.db.insert(passages).values({ statut: 'reussi', mode: 'ombre', debut: jour, comptes: comptes2 }).returning({ id: passages.id });
     await journaliserCoutsDuPassage(base.db, p2!.id, { proposition_jetons_entree: 1000, proposition_jetons_sortie: 100 });
-    const prop = coutUsd('claude-sonnet-5-5', { ...SANS, inputTokens: 1000, outputTokens: 100 });
+    const prop = coutUsd('claude-haiku-5-5', { ...SANS, inputTokens: 1000, outputTokens: 100 });
     const c2 = await lireCouts(base.db, maintenant);
     assert.ok(Math.abs(c2.synthese.jour.haut - ((a + b) + (a + b + prop))) < 1e-9, `jour ${c2.synthese.jour.haut}`);
     // Un passage entièrement écrit n'est pas compté deux fois.

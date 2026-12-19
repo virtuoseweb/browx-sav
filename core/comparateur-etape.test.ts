@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
   actionsDeLEquipe, actionsDuService, comparerEtape, comparerEtapeEnCode, comparerParIa, contenuComparateur, etapeApresIa, serviceMuet, STATUTS_ETAPE,
-  CAUSES_ETAPE, SYSTEME_COMPARATEUR, sousMasque,
+  CAUSES_ETAPE, MODELE_COMPARATEUR, SYSTEME_COMPARATEUR, sousMasque,
 } from './comparateur-etape.ts';
 import type { EtapeComparee, ServiceEtape, SortieComparateur } from './comparateur-etape.ts';
 import { GESTES_EQUIPE, PROCESSUS_EQUIPE } from './juge-concordance.ts';
@@ -160,14 +160,15 @@ describe('comparateur par étape : repli d\'IA', () => {
     assert.match(SYSTEME_COMPARATEUR, /jamais la formulation/);
   });
 
-  it('appel réel du client (doublure du SDK) : Sonnet, sortie fermée, aucun outil ; sortie hors schéma = échec typé', async () => {
+  it('appel réel du client (doublure du SDK) : Haiku 5.5 (TOUT-HAIKU-1219), sortie fermée, aucun outil ; sortie hors schéma = échec typé', async () => {
     const vus: any[] = [];
     const client = (texte: string) => ({ messages: { async create(p: unknown) { vus.push(p); return { stop_reason: 'end_turn', content: [{ type: 'text', text: texte }], usage: { input_tokens: 3, output_tokens: 2 } }; } } }) as never;
     const entree = { service: { route: 'modele_brow_x', codeMessage: 'T9', actions: [] as const, gabarit: null }, reponseEquipe: 'R', demandeCliente: 'D' };
     const r = await comparerParIa(client(JSON.stringify({ meme_finalite: 'partiel', resolution_correcte: false, confiance: 'moyenne' })), entree);
     assert.ok(r.ok);
     assert.deepEqual(r.ok && r.sortie, { memeFinalite: 'partiel', resolutionCorrecte: false, confiance: 'moyenne' });
-    assert.equal(vus[0].model, 'claude-sonnet-5-5');
+    assert.equal(vus[0].model, MODELE_COMPARATEUR);
+    assert.equal(MODELE_COMPARATEUR, 'claude-haiku-5-5');
     assert.equal(vus[0].tools, undefined);
     const ko = await comparerParIa(client(JSON.stringify({ meme_finalite: 'peut_etre' })), entree, { maxAttempts: 1, sleep: async () => {} });
     assert.equal(ko.ok, false);

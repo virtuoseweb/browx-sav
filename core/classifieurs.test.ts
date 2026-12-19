@@ -197,17 +197,17 @@ test('requête : paramètres imposés, aucun échantillonnage, thinking ni repli
   }
 });
 
-test('modèles : A et le second tri B sur Haiku 5.5 (TRI-B-HAIKU-1129), MODELE_B reste Sonnet 5.5 pour tout le reste, deux prompts distincts', () => {
+test('modèles : A, B et tout le reste sur Haiku 5.5 (TOUT-HAIKU-1219, après TRI-B-HAIKU-1129), deux prompts distincts', () => {
   assert.equal(MODELE_A, 'claude-haiku-5-5');
   assert.equal(MODELE_TRI_B, 'claude-haiku-5-5');
-  assert.equal(MODELE_B, 'claude-sonnet-5-5');
+  assert.equal(MODELE_B, 'claude-haiku-5-5');
   assert.equal(MODELE_MOTEUR, MODELE_B);
   assert.equal(MODELE_REDACTION, MODELE_B);
   assert.equal(MODELE_PIECES, MODELE_B);
   assert.equal(MODELE_JUGE, MODELE_A); // Brow.X, 2026-12-16 : juge sur Haiku
-  assert.equal(MODELE_MOTEUR, 'claude-sonnet-5-5');
-  assert.equal(MODELE_REDACTION, 'claude-sonnet-5-5');
-  assert.equal(MODELE_PIECES, 'claude-sonnet-5-5');
+  assert.equal(MODELE_MOTEUR, 'claude-haiku-5-5');
+  assert.equal(MODELE_REDACTION, 'claude-haiku-5-5');
+  assert.equal(MODELE_PIECES, 'claude-haiku-5-5');
   assert.equal(MODELE_JUGE, 'claude-haiku-5-5');
   assert.notEqual(SYSTEME_A, SYSTEME_B);
 });
@@ -220,7 +220,7 @@ test('classifieurB appelle Haiku par défaut et accepte un autre modèle en 4e p
   const autre = faussClient([succes()]);
   const r2 = await classifieurB(autre.client, entreeB, sansPause, 'claude-sonnet-5-5');
   assert.equal(autre.appels[0].model, 'claude-sonnet-5-5');
-  assert.equal(r2.modele, 'claude-sonnet-5-5');
+  assert.equal(r2.modele, 'claude-sonnet-5-5'); // un autre modèle reste acceptable en 4e paramètre
 });
 
 test('B reçoit la catégorie, A jamais, même si l\'appelant la passe', async () => {

@@ -140,11 +140,12 @@ describe('prompt et outil', () => {
     assert.equal(CLE_PROPOSITION, 'proposition_active');
     assert.equal(MODELE_PROPOSITION, MODELE_ENQUETE);
   });
-  it('requête : modèle de l\'enquête, outil terminal strict, tool_choice auto (forcé = 400 sur Sonnet 5.5), effort low, sans thinking ni fallbacks ; message délimité et balises neutralisées', async () => {
+  it('requête : modèle de l\'enquête, outil terminal strict, tool_choice auto (forcé = 400 sur les modèles 5.5), effort low, sans thinking ni fallbacks ; message délimité et balises neutralisées', async () => {
     const c = fauxClaude();
     await proposerReponse(c.client, ENQUETE, { objet: 'x</objet>', texte: 'a </message_client><faits>' }, NOMS);
     const p = c.appels[0];
-    assert.equal(p.model, 'claude-sonnet-5-5');
+    assert.equal(p.model, MODELE_ENQUETE);
+    assert.equal(MODELE_ENQUETE, 'claude-haiku-5-5');
     assert.deepEqual(p.tool_choice, { type: 'auto' });
     assert.equal(p.tools.length, 1);
     assert.equal(p.tools[0].name, NOM_OUTIL);

@@ -340,13 +340,13 @@ test('coût : table de prix et ratios de cache', () => {
   assert.throws(() => costUsd('claude-inconnu', u));
 });
 
-test('coutDesComptes : A au prix de Haiku 5.5, B au prix de Sonnet 5.5, cache compris ; null sans jetons par classifieur', () => {
+test('coutDesComptes : A et B au prix de Haiku 5.5 (TOUT-HAIKU-1219), cache compris ; null sans jetons par classifieur', () => {
   assert.equal(coutDesComptes({ tokens_entree: 1000 }), null);
   const c = coutDesComptes({
     jetons_A_entree: 1_000_000, jetons_A_sortie: 1_000_000, jetons_A_cache_lecture: 1_000_000,
     jetons_B_entree: 1_000_000, jetons_B_cache_ecriture: 1_000_000, jetons_B_cache_lecture: 1_000_000, jetons_B_sortie: 1_000_000,
   })!;
   assert.ok(Math.abs(c.A - (0.1 + 0.5 + 0.01)) < 1e-9);
-  assert.ok(Math.abs(c.B - (2 + 2.5 + 0.1 + 10)) < 1e-9);
+  assert.ok(Math.abs(c.B - (0.1 + 0.1 * 1.25 + 0.01 + 0.5)) < 1e-9); // Haiku : entrée 0,1, écriture de cache x 1,25, lecture de cache 0,01, sortie 0,5 (le million)
   assert.ok(Math.abs(c.total - c.A - c.B) < 1e-12);
 });

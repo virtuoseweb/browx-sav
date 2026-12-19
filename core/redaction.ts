@@ -27,7 +27,8 @@ import type { Entree, FaitsReprise, Intention, Sortie } from './route/types.ts';
 
 export const MODELE_REDACTION = MODELE_B; // claude-sonnet-5-5, comme la proposition et la base
 // Juge du second avis : un autre modèle que le rédacteur (arbitrage 3 du 2026-11-23, docs/decisions-delegation.md) ; prix dans core/prix-claude.ts.
-export const MODELE_JUGE_REDACTION = 'claude-opus-5-5';
+// TOUT-HAIKU-1219 (Brow.X, 2026-12-19 : « tout doit être haiku 5.5 […] sinon consomme trop de crédit api ») : avant Opus 5.5 ; le juge reste un appel séparé, à sortie fermée, qui ne peut que refuser.
+export const MODELE_JUGE_REDACTION = 'claude-haiku-5-5';
 export const VERSION_REDACTION = 'redaction-1';
 // PLAFONDS-LEVES (2026-11-24, anciens : 5 par passage, 30 par jour, 250 au rejeu) : garde-fous très hauts jusqu'à la livraison du système.
 export const PLAFOND_REDACTION_PASSAGE = 500;

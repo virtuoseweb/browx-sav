@@ -25,7 +25,7 @@ export type PorteeAgent = (typeof PORTEES_AGENT)[number];
 export type IssueAgent = (typeof ISSUES_AGENT)[number];
 export type CodeOutil = (typeof OUTILS_AGENT_BASE)[number];
 
-export const MODELE_AGENT_DEFAUT: ModeleAgent = 'claude-sonnet-5-5';
+export const MODELE_AGENT_DEFAUT: ModeleAgent = 'claude-haiku-5-5'; // TOUT-HAIKU-1219
 export const QUESTIONS_JOUR_DEFAUT = 30;
 export const JETONS_JOUR_DEFAUT = 1_000_000;
 export const QUESTIONS_JOUR_MAX = 500;

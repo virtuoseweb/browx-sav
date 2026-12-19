@@ -104,6 +104,7 @@ l'utilisateur doit avoir accès au support dans MyFuturLog. L'API n'a pas besoin
 Jamais « validé » sans mesure : classification contre les décisions humaines réelles (mode ombre),
 appel réel et assertion sur la réponse, état persisté relu. Charger le skill `claude-api` avant
 d'écrire un identifiant de modèle ou un coût.
+Modèle (Brow.X, 2026-12-19, `TOUT-HAIKU-1219`) : « tout doit être haiku 5.5 » ; aucun appel du service ni de l'application sur un autre modèle sans décision de Brow.X.
 
 ## Leçons actives
 

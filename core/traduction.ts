@@ -14,7 +14,8 @@ import { DelaiDepasse, borne } from './enquete.ts';
 import type { ClientEnquete } from './enquete.ts';
 import type { UsageFacture } from './prix-claude.ts';
 
-export const MODELE_TRADUCTION = 'claude-opus-5-5';
+// TOUT-HAIKU-1219 (Brow.X, 2026-12-19 : « tout doit être haiku 5.5 […] sinon consomme trop de crédit api ») : avant Opus 5.5.
+export const MODELE_TRADUCTION = 'claude-haiku-5-5';
 export const VERSION_TRADUCTION = 'traduction-1'; // entre dans la clé : changer le prompt retraduit
 export const MAX_TOKENS_TRADUCTION = 8000;
 export const TEXTE_TRADUIT_MAX = 8000; // caractères, source comme sortie (contrainte SQL traductions_texte)

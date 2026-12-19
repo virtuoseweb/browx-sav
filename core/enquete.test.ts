@@ -109,13 +109,13 @@ describe('faits construits par le code', () => {
 
 describe('appel au modèle : sortie structurée sans outil, listes fermées', () => {
   const faits = construireFaits(donnees());
-  it('paramètres : Sonnet 5.5, effort low, sortie json_schema, aucun outil, ni thinking, ni température, ni fallbacks', async () => {
+  it('paramètres : Haiku 5.5 (TOUT-HAIKU-1219), effort low, sortie json_schema, aucun outil, ni thinking, ni température, ni fallbacks', async () => {
     const f = fauxClaude(valide);
     const r = await enqueterDossier(f.client, faits, null);
     assert.equal(r.issue, 'ok');
     const p = f.appels[0];
     assert.equal(p.model, MODELE_ENQUETE);
-    assert.equal(MODELE_ENQUETE, 'claude-sonnet-5-5');
+    assert.equal(MODELE_ENQUETE, 'claude-haiku-5-5');
     assert.equal(p.output_config.effort, 'low');
     assert.equal(p.output_config.format.type, 'json_schema');
     for (const k of ['tools', 'tool_choice', 'thinking', 'temperature', 'fallbacks', 'betas']) assert.ok(!(k in p), k);

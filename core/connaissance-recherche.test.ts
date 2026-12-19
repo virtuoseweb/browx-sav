@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import Anthropic from '@anthropic-ai/sdk';
 import { chercher, contenuRecherche, NOM_OUTIL_RECHERCHE, outilsRecherche, REPRISES_MAX } from './connaissance-recherche.ts';
+import { MODELE_B } from './classifieurs.ts';
 import type { ClientEnquete } from './enquete.ts';
 
 const MAINTENANT = new Date('2026-11-19T10:00:00Z');
@@ -30,12 +31,13 @@ function faux(reponses: unknown[]): ClientEnquete & { params: any[] } {
 const fin = (contenu: unknown[], recherches = 1) => ({ stop_reason: 'tool_use', content: contenu, usage: usage(recherches) });
 
 describe('recherche web : appel et gardes', () => {
-  it('paramètres : outil web_search_20260318, max_uses 3, allowed_callers direct, domaines fermés ; outil terminal strict ; tool_choice auto ; Sonnet 5.5', async () => {
+  it('paramètres : outil web_search_20260318, max_uses 3, allowed_callers direct, domaines fermés ; outil terminal strict ; tool_choice auto ; Haiku 5.5 (TOUT-HAIKU-1219)', async () => {
     const c = faux([fin([resultats('https://fabricant.exemple.test/a'), outil({ informations: [info(['https://fabricant.exemple.test/a'])], rien_trouve: false })])]);
     const r = await chercher(c, { question: 'Combien de poses ?', produit: null }, { domaines: DOMAINES, maintenant: MAINTENANT });
     assert.equal(r.issue, 'ok');
     const p = c.params[0];
-    assert.equal(p.model, 'claude-sonnet-5-5');
+    assert.equal(p.model, MODELE_B);
+    assert.equal(MODELE_B, 'claude-haiku-5-5');
     assert.deepEqual(p.tools[0], { type: 'web_search_20260318', name: 'web_search', max_uses: 3, allowed_callers: ['direct'], allowed_domains: DOMAINES });
     assert.equal(p.tools[1].strict, true);
     assert.deepEqual(p.tool_choice, { type: 'auto' });

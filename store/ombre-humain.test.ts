@@ -92,8 +92,8 @@ describe('mesure (scripts/mesure-ombre.ts), sans base', () => {
       { jetons_B_cache_lecture: 1_000_000, jetons_A_sortie: 0 },
     ]);
     assert.match(r, /\| A \| 1000000 \| 0 \| 0 \| 0 \| 0\.1000 \|/);
-    assert.match(r, /\| B \| 0 \| 0 \| 1000000 \| 100000 \| 1\.1000 \|/);
-    assert.match(r, /Total 1\.2000 \$ pour 3 passage\(s\) et 3 ligne\(s\), dont 2 classée\(s\) par A et B : 0\.60000 \$ par demande classée\./);
+    assert.match(r, /\| B \| 0 \| 0 \| 1000000 \| 100000 \| 0\.0600 \|/);
+    assert.match(r, /Total 0\.1600 \$ pour 3 passage\(s\) et 3 ligne\(s\), dont 2 classée\(s\) par A et B : 0\.08000 \$ par demande classée\./);
     assert.match(rapportOmbre(lignes, maintenant, [], [{ tokens_entree: 5 }]), /Non mesurable : aucun passage d'ombre ne porte les jetons par classifieur\./);
   });
   it('version : le compte repart à zéro au changement de version (60 en v1 puis 40 en v2 : reste 60, pas 0) ; v1 listée en historique', () => {
