@@ -271,6 +271,9 @@ export interface FilAnalyse {
   // long ; caractères invisibles ; masque non situé) : le texte « visible » n'est pas sûr, il n'est transmis à aucun appel de vue (P5).
   masqueSansPlace: boolean;
   lecture: LectureTexte;
+  // RELANCE-NOUVEAU-FIL-1219 : aucun message de notre côté dans le fil avant l'unité, et un message de l'unité cite, sous un en-tête de citation, un
+  // message envoyé d'une adresse de la boutique (citeUnMessageDeLaBoutique). Posé seulement à true ; jamais pour un formulaire.
+  citeBoutique?: true;
   piecesJointes: number;
   // PIECE-JOINTE-OMBRE-1203 : chaque message de l'unité qui porte une pièce la décrit, et toutes sont des images (hors e-mail joint). Posé seulement à true.
   piecesImagesSeules?: true;
@@ -502,6 +505,19 @@ function lire(m: Pick<MessageGmail, 'texte' | 'texteMasque' | 'masques'>, boite:
   };
 }
 
+// RELANCE-NOUVEAU-FIL-1219 : le message cite un message envoyé d'une adresse de la boutique : un en-tête « Le … <adresse> a écrit : » (ou Mail.ru) dont
+// l'adresse est celle de la boutique, où qu'il soit, ou un bloc d'en-tête de type Outlook qui la désigne (citationDeLaBoutique). L'original n'est pas lu
+// ici : notification, réponse de l'équipe ou envoi du service, la distinction vient de la base (store/db.ts equipeDerniereAilleurs).
+export function citeUnMessageDeLaBoutique(texte: string, boite: string): boolean {
+  const lignes = normaliserEspaces(texte).replace(/\r\n?/g, '\n').split('\n');
+  const estBoutique = (a: string): boolean => estAdresseBrowX(a, boite);
+  for (let i = 0; i < lignes.length; i++) {
+    const h = enteteDeCitationA(lignes, i);
+    if (h !== null && h.adresse !== null && estBoutique(h.adresse)) return true;
+  }
+  return citationDeLaBoutique(lignes, estBoutique) !== null;
+}
+
 // --- Contrat du formulaire (§2 étape 1, V1) ---
 
 const LIBELLE = /^\s*([^:\n]{1,60}):\s*(.*)$/; // forme d'une ligne « libellé : » de parserFormulaire (eval/extract.ts)
@@ -614,6 +630,7 @@ export function analyserFil(fil: FilGmail, boite: string, nos: NosEnvois = SANS_
         masquesDansOriginal: textes.reduce((n, x) => n + x.masquesDansOriginal, 0),
         nonLatineRetiree: textes.reduce((n, x) => n + x.nonLatineRetiree, 0),
       },
+      ...(!formulaire && t < 0 && unite.some((m) => !estFormulaire(m) && citeUnMessageDeLaBoutique(m.texte, boite)) ? { citeBoutique: true as const } : {}),
       piecesJointes: unite.filter((m) => m.piecesJointes).length,
       ...(piecesImagesSeules(unite) ? { piecesImagesSeules: true as const } : {}),
       imagesEnLigneKo: unite.flatMap((m) => (m.pieces ?? []).filter((p) => p.enLigne && p.type.startsWith('image/')).map(tailleEnLigneKo)),
@@ -1242,6 +1259,9 @@ export interface EtatStocke {
   // (core/conversation.ts auReposPourFormule, réclamation et fiche de remboursement ouvertes comprises). Absente ou null : aucune.
   conversation?: { attente: { modele: string; commande: string | null } | null; auRepos: boolean } | null;
   reclamations?: Contexte['reclamations']; // D-C4 : réclamations ouvertes par n° (store/db.ts reclamationsOuvertes, lot L4)
+  // RELANCE-NOUVEAU-FIL-1219 : l'équipe est la dernière autrice d'un autre fil du même demandeur sous 30 jours (store/db.ts equipeDerniereAilleurs),
+  // lu par le passage seulement quand le fil cite un message de la boutique (FilAnalyse.citeBoutique). Jamais en rejeu. Absent : non lu.
+  equipeAilleurs?: boolean;
 }
 
 export interface ValidationEntree {
@@ -1531,6 +1551,7 @@ export function construireEntree(p: ParametresEntree): Entree {
       rebondNotreEnvoi: false,
       ticketF1Ouvert: p.stocke.ticketF1Ouvert,
       ...(p.stocke.reclamations === undefined ? {} : { reclamations: p.stocke.reclamations }),
+      ...(f.citeBoutique === true && p.stocke.equipeAilleurs === true ? { relanceDossierSuivi: true } : {}),
       ...(p.reglages === undefined ? {} : {
         reponseReclamationActive: p.reglages.reponseReclamation,
         clotureFormuleActive: p.reglages.clotureFormule && p.stocke.conversation?.auRepos === true,

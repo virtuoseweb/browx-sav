@@ -326,6 +326,8 @@ Votre réponse vaut pour toutes les conversations de cette cliente sur la même 
 
 Si vous avez répondu, ou seulement préparé un brouillon, dans une conversation sans n° de commande, le service ne répond plus seul à cette cliente pendant 60 jours, quelle que soit la commande : ses demandes vous reviennent.
 
+Si la cliente vous relance dans une nouvelle conversation, en écrivant au-dessus d’un de nos messages, alors que vous lui avez écrit en dernier dans une autre conversation depuis moins de 30 jours, le service ne lui répond pas : la demande vous arrive avec « Elle vous relance : vous lui avez déjà écrit dans une autre conversation ».
+
 Dès que vous avez répondu dans Gmail, « Envoyer » est refusé tout de suite, sans attendre la tournée : « Une réponse a été écrite dans Gmail depuis son dernier message : rien ne part. Relisez la conversation dans Gmail. »
 
 ## 8. Clientes

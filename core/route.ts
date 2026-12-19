@@ -1234,6 +1234,9 @@ function routerSansInterrupteur(e: Entree): Sortie {
   diag.etape = 'etat_fil';
   if (e.expediteur.adresseBrowX) return exception('adresse_brow_x_reprise_humaine', 'R11 b');
   if (e.fil.etat === 'HUMAIN') return exception('fil_humain', 'R11 a');
+  // RELANCE-NOUVEAU-FIL-1219 : relance écrite dans un fil neuf sous la citation d'un message de la boutique, par une cliente à qui l'équipe a écrit en
+  // dernier dans un autre fil (mesure du 2026-12-19 : 15 fils sur 1 110, dont 7 recevaient un modèle en simulation). Le dossier est suivi par une personne.
+  if (e.contexte.relanceDossierSuivi === true && e.fil.etat === 'NOUVEAU') return exception('relance_dossier_suivi', 'R11 a');
   if (e.fil.etat === 'CLOS') return exception('fil_clos_rouvert', 'spec silencieuse : le défaut sûr est l\'humain');
   if (e.fil.envoiAmbigu !== null) {
     return e.fil.envoiAmbigu.messageSortantDansFil

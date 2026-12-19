@@ -87,6 +87,8 @@ Mise en service par mesure (rejeu puis ombre, critères chiffrés fixés avant),
   Amendé le 2026-12-19 (Brow.X : « améliorer corriger étendre les règles générales du service […] pour pouvoir traiter en autonomie beaucoup plus de choses », « autorisation complète ») :
   en ombre, le dernier recours peut proposer « à confirmer » une réclamation chez le logisticien sur un prédicat de fait (jamais créée par lui), et une action seule proposée admet la confiance
   moyenne (la personne qui confirme est le contrôle). Santé, consigne, texte masqué, non authentifié, pièce non lue ou d'identité et fil repris en réel restent fermés ; aucune écriture externe (`docs/decisions-delegation.md`).
+  Amendé le 2026-12-19 (même mandat, règle fermante `RELANCE-NOUVEAU-FIL-1219`) : une conversation neuve qui cite un message de la boutique, quand l'équipe a écrit en dernier dans une autre
+  conversation de la même cliente sous 30 jours, revient à l'équipe (`relance_dossier_suivi`, R11 a) ; jamais lue en rejeu (`docs/decisions-delegation.md`).
 
 ## Secrets
 

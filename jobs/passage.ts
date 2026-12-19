@@ -107,7 +107,7 @@ import { cleErreurLecture, hacherId, mapLimite } from '../eval/extract.ts';
 import {
   clorePassage as clorePassageDuMagasin, compterEchec, derniereDemandeDuFil, deverrouiller, demarrerPassage, noterEtape, enregistrerDecision, envoisDuFil, envoisRecents, ecrireEtatFil, erreurCourte,
   etatDuFil, fusionnerObservation, hacherDemandeur, lireCurseur, lireInterrupteur, lireModeCron, lireModesFlux, modeEffectif, numerosDuDemandeur, ouvrir,
-  reclamationsOuvertes, requeteAutreCas, requetePassagesPlanifies, ticketF1, verrouiller,
+  equipeDerniereAilleurs, reclamationsOuvertes, requeteAutreCas, requetePassagesPlanifies, ticketF1, verrouiller,
 } from '../store/db.ts';
 import type { BilanPassage, Db, EtapePassage, DecisionEntree, DemandeDuFil, EnvoiLu, EnvoisDuFil, EtatDuFil, Observation, TicketF1, VueColis } from '../store/db.ts';
 import { garderFils } from '../store/fils-gardes.ts';
@@ -157,6 +157,8 @@ export const CONCURRENCE = 3;
 export const ECHECS_MAX = 3;
 const RECOUVREMENT_MS = 3_600_000; // le curseur Gmail repart une heure plus tôt (indexation tardive) ; les décisions sont dédoublonnées
 const JOUR_MS = 86_400_000;
+// RELANCE-NOUVEAU-FIL-1219 : fenêtre où une réponse de l'équipe dans un autre fil du même demandeur fait d'un fil neuf qui cite la boutique une relance.
+export const JOURS_RELANCE_SUIVIE = 30;
 const CLE_CURSEUR = 'gmail';
 
 // --- Configuration ---
@@ -420,6 +422,10 @@ export interface Stockage {
   // Optionnel : un faux stockage sans elle ne relit aucune demande (réponse à T9 routée comme avant, fil NOUVEAU).
   derniereDemandeDuFil?(filId: string, message: string): Promise<DemandeDuFil | null>;
   reclamationsOuvertes?(commandes: string[]): Promise<NonNullable<EtatStocke['reclamations']>>;
+  // RELANCE-NOUVEAU-FIL-1219 (R11 a) : l'équipe est la dernière autrice d'un autre fil du même demandeur depuis `depuis` (store/db.ts
+  // equipeDerniereAilleurs). Lu seulement pour un fil neuf qui cite un message de la boutique, jamais en rejeu. Optionnel : un faux stockage sans lui ne
+  // pose rien (routeur d'avant).
+  equipeDerniereAilleurs?(hache: string, filId: string, depuis: Date): Promise<boolean>;
   // MODELES-MANQUANTS-1202 (point 2, décision 29) : retours Futurlog relevés (store/logistique.ts retoursDesCommandes, table retours_futurlog), lus pour poser
   // CommandeLue.colisRetourne. Jamais en rejeu (le relevé est celui d'aujourd'hui). Optionnel : un faux stockage sans lui ne pose rien (routeur d'avant).
   retoursDesCommandes?(numeros: readonly string[]): Promise<Map<string, RetourDeCommande[]>>;
@@ -1111,6 +1117,17 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
         const n = Number.isNaN(t0) ? 0 : lectures.historique.filter((c) => Date.parse(c.creeeLe) < t0).length;
         compter(`commande_seule_historique_${n === 0 ? 'aucune' : n === 1 ? 'une' : 'plusieurs'}`);
       }
+      // RELANCE-NOUVEAU-FIL-1219 : un fil neuf qui cite un message de la boutique, d'une cliente à qui l'équipe a écrit en dernier dans un autre fil sous
+      // JOURS_RELANCE_SUIVIE jours, est une relance d'un dossier suivi (R11 a) : le routeur la remet à l'équipe. Une lecture en base, pour ces fils seuls.
+      let equipeAilleurs: { equipeAilleurs?: boolean } = {};
+      if (duFil !== null && f.citeBoutique === true) {
+        compter('relance_fil_cite_boutique');
+        if (hache !== null && stockage.equipeDerniereAilleurs) {
+          const ailleurs = await stockage.equipeDerniereAilleurs(hache, f.filId, new Date(maintenant.getTime() - JOURS_RELANCE_SUIVIE * JOUR_MS));
+          if (ailleurs) compter('relance_fil_equipe_ailleurs');
+          equipeAilleurs = { equipeAilleurs: ailleurs };
+        }
+      }
       const avant: EtatStocke = duFil === null ? (p.etatSimule != null ? etatStockeDeSimule(p.etatSimule, maintenant, aLire) : SANS_ETAT_STOCKE) // duFil n'est null qu'en rejeu (ligne 664)
         : {
           ...SANS_ETAT_STOCKE, modeleDejaEnvoye: duFil.dernierEnvoye, envoiTente: duFil.tente,
@@ -1118,6 +1135,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
           // Lot L5 : réclamations ouvertes des n° cités et connus (la réponse sous T2 ne cite souvent aucun n° : `reponse_apres_modele` se décide au premier
           // routage, sans A ni B, sur cet état), relues après A et B sur tous les n° lus.
           conversation, reclamations: stockage.reclamationsOuvertes ? await stockage.reclamationsOuvertes(aLire) : {},
+          ...equipeAilleurs,
         };
       const commandeSeuleDuClient = seule === null ? undefined : commandeLue({
         numero: seule.numero, shopify: seule, expeditions: index.get(seule.numero), erreurs, manqueParLignes: p.manqueParLignes === true, observation: observations.get(seule.numero) ?? null,
@@ -2201,6 +2219,7 @@ export function stockageReel(db: Db): Stockage {
     conversationDuFil: (filId) => conversationDuFil(db, filId, new Date()),
     derniereDemandeDuFil: (filId, message) => derniereDemandeDuFil(db, filId, message),
     reclamationsOuvertes: (commandes) => reclamationsOuvertes(db, commandes),
+    equipeDerniereAilleurs: (hache, filId, depuis) => equipeDerniereAilleurs(db, hache, filId, depuis),
     retoursDesCommandes: (numeros) => retoursDesCommandes(db, numeros),
     titresProduits: () => titresProduits(db),
     stockDuProduit: (produitId) => stockDuProduit(db, produitId),

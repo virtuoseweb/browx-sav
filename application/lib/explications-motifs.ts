@@ -41,6 +41,12 @@ const ECRITES: Record<string, Explication> = {
     'Rien ne manque pour répondre : c’est la règle qui l’arrête.',
     'C’est un garde-fou choisi : le lever se décide avec Simon, après mesure de ce que le service aurait répondu dans ces conversations.',
   ),
+  // RELANCE-NOUVEAU-FIL-1219 (R11 a) : fil neuf qui cite un message de la boutique, équipe dernière autrice d'un autre fil de la même cliente.
+  relance_dossier_suivi: e(
+    'La cliente relance dans une nouvelle conversation, sous un message de la boutique, alors qu’une personne de l’équipe lui a écrit en dernier dans une autre conversation.',
+    'Rien ne manque : son dossier est déjà suivi par une personne, qui a le contexte.',
+    VOULU,
+  ),
   fil_clos_rouvert: e(
     'Ce fil était clos et la cliente vient d’y réécrire.',
     'Une règle qui dise quoi faire quand une cliente réécrit dans un fil clos.',

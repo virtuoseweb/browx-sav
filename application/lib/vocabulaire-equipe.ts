@@ -571,6 +571,8 @@ export const MOTIFS_EQUIPE: Record<string, string> = {
   echeance_sans_reponse: 'La cliente n’a pas répondu à temps, à vous de décider',
   reclamation_commande_non_ancree: 'Réclamation : commande pas sûre, à vérifier',
   reclamation_ouverte_autre_demande: 'Réclamation ouverte, autre demande : à lire',
+  // RELANCE-NOUVEAU-FIL-1219 (R11 a) : relance dans une conversation neuve, l'équipe a écrit en dernier dans une autre conversation de la cliente.
+  relance_dossier_suivi: 'Elle vous relance : vous lui avez déjà écrit dans une autre conversation',
 };
 
 // Motifs sans équivalent d'équipe dans le §4 : réservés à l'administration, l'équipe voit `PHRASES.motifALire`. Liste explicite (le test de

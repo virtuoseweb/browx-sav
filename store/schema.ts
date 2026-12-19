@@ -70,7 +70,8 @@ export const parametres = pgTable('parametres', {
 
 // Lot E1 : auteur du dernier message (hors brouillon) du fil à sa dernière lecture complète, en code fermé, jamais un texte ni une adresse.
 // `service` : un envoi connu (envois, envois_manuels) ; `equipe` : envoyé depuis la boîte (SENT, adresse Brow.X) sans être un envoi connu (une réponse
-// tapée dans Gmail) ; `cliente` : tout autre expéditeur ; `inconnu` : illisible. Sert au seul classement de l'équipe, jamais à une décision du service.
+// tapée dans Gmail) ; `cliente` : tout autre expéditeur ; `inconnu` : illisible. Sert au classement de l'équipe ; une seule lecture par le service, fermante
+// (RELANCE-NOUVEAU-FIL-1219, store/db.ts equipeDerniereAilleurs : elle ne peut que remettre une demande à l'équipe), jamais une décision d'envoi.
 export const AUTEURS_MESSAGE = ['cliente', 'equipe', 'service', 'inconnu'] as const;
 export type AuteurMessage = (typeof AUTEURS_MESSAGE)[number];
 

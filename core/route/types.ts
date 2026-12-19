@@ -277,6 +277,10 @@ export interface Contexte {
   // Lot conversation L2 (champs optionnels : absents, comportement d'avant). Réclamations F1, F2 ou F3 ouvertes en base, par n° de commande cité ou
   // connu (store/db.ts reclamationsOuvertes, lot L4) : T66 (D-C4).
   reclamations?: Readonly<Record<string, ReclamationLue>>;
+  // RELANCE-NOUVEAU-FIL-1219 (R11 a : « un nouveau fil du même demandeur est une relance, jamais un premier contact ») : le premier message d'un fil
+  // neuf cite un message envoyé d'une adresse de la boutique (jobs/entree.ts citeUnMessageDeLaBoutique) ET l'équipe est la dernière autrice d'un AUTRE
+  // fil du même demandeur sous 30 jours (store/db.ts equipeDerniereAilleurs). Posé par le passage, jamais en rejeu. Absent : routeur d'avant.
+  relanceDossierSuivi?: boolean;
   reponseReclamationActive?: boolean; // réglage `reponse_reclamation_en_cours` à `auto` : la route du jour T66 passe
   // Réglage `cloture_sur_remerciement` à `auto` ET conversation du dossier du fil au repos (D-C8) : un « Merci » seul n'a ni réponse ni exception.
   clotureFormuleActive?: boolean;

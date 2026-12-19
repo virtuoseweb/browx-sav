@@ -502,6 +502,22 @@ export function requeteNumerosDuDemandeur(db: Pick<Db, 'select'>, hache: string,
   ));
 }
 
+// RELANCE-NOUVEAU-FIL-1219 (R11 a) : l'équipe est la dernière autrice d'un AUTRE fil du même demandeur, par un message postérieur à `depuis`
+// (fils.dernier_auteur et dernier_message_le, relevés par le passage : store/dernier-auteur.ts). Lecture fermante seulement : elle ne peut que
+// remettre une demande à l'équipe. Aucun texte, aucune adresse : le demandeur est haché.
+export function requeteEquipeDerniereAilleurs(db: Pick<Db, 'select'>, hache: string, filId: string, depuis: Date) {
+  return db.select({ filId: fils.id }).from(fils).innerJoin(decisions, eq(decisions.filId, fils.id)).where(and(
+    eq(decisions.demandeurHache, hache),
+    ne(fils.id, filId),
+    eq(fils.dernierAuteur, 'equipe'),
+    gt(fils.dernierMessageLe, depuis),
+  )).limit(1);
+}
+
+export async function equipeDerniereAilleurs(db: Pick<Db, 'select'>, hache: string, filId: string, depuis: Date): Promise<boolean> {
+  return (await requeteEquipeDerniereAilleurs(db, hache, filId, depuis)).length > 0;
+}
+
 // --- Observations de colis ---
 
 export interface Observation {
