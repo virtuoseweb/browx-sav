@@ -2,12 +2,14 @@
 // semaine, questions sans réponse, puis toutes les informations filtrées. Lecture seule ici ; les gestes passent par commandes-connaissance.ts.
 // Une lecture en échec se dit (« n'a pas pu être lu »), jamais une liste vide trompeuse.
 import Link from 'next/link';
-import { EnTete, EtatVide, Pagination, Section } from '../../../lib/affichage.tsx';
+import { EnTete, EtatVide, Section } from '../../../lib/affichage.tsx';
 import { auth } from '../../../auth.ts';
 import { ReglagesEcran } from '../../../components/reglages-ecran.tsx';
 import { base } from '../../../lib/base.ts';
 import { quand } from '../../../lib/demandes.ts';
-import { adresseListe, codeRetour, filtreActif, filtreDeParametres, motsDeRecherche, PAR_PAGE_CONNAISSANCE, parQui } from '../../../lib/connaissance.ts';
+import { adresseListe, codeRetour, filtreActif, filtreDeParametres, motsDeRecherche, parQui, TAILLES_PAGE_CONNAISSANCE } from '../../../lib/connaissance.ts';
+import type { FiltreEcran } from '../../../lib/connaissance.ts';
+import { ChoixAuto } from '../../../components/choix-auto.tsx';
 import { CONNAISSANCE, ETAT_INFORMATION, ORIGINE_INFORMATION } from '../../../lib/vocabulaire-connaissance.ts';
 import { AjoutsRecents, CartesMesure, QuestionsSansReponse, RetourConnaissance, TableauInformations } from '../../../components/connaissance-vues.tsx';
 import { chiffresConnaissance, listerInformations, questionsEnAttente, titresProduits } from '../../../../store/connaissance.ts';
@@ -36,7 +38,7 @@ export default async function PageConnaissance({ searchParams }: { searchParams:
   const questions: QuestionEnAttente[] | null = await questionsEnAttente(db, QUESTIONS).catch(() => null);
   const liste = await listerInformations(db, {
     ...(f.produitId === null ? {} : { produitId: f.produitId }), ...(f.etat === null ? {} : { etat: f.etat }), ...(f.origine === null ? {} : { origine: f.origine }),
-    limite: PAR_PAGE_CONNAISSANCE, decalage: (f.page - 1) * PAR_PAGE_CONNAISSANCE,
+    limite: f.parPage, decalage: (f.page - 1) * f.parPage,
   }, motsDeRecherche(f.recherche)).catch(() => null);
   const titres = new Map(produits.map((x) => [x.produitId, x.titre]));
   const date = (d: Date) => quand(d, maintenant);
@@ -96,10 +98,7 @@ export default async function PageConnaissance({ searchParams }: { searchParams:
                     )}
                   </>
                 )}
-            {liste !== null && liste.total > 0 && <p className="caption secondaire marge-nulle">{CONNAISSANCE.nombre(liste.total)}</p>}
-            {liste !== null && (
-              <Pagination premiere={f.page > 1 ? adresseListe(f, 1) : null} suivante={f.page * PAR_PAGE_CONNAISSANCE < liste.total ? adresseListe(f, f.page + 1) : null} />
-            )}
+            {liste !== null && liste.total > 0 && <PagesConnaissance f={f} total={liste.total} />}
           </Section>
           {/* Après le tableau (docs/ux-equipe.md, conception §6.1) : à 390 px, la recherche n'est plus enfouie sous les questions. */}
           <Section titre={CONNAISSANCE.questions} id="kc-questions">
@@ -112,5 +111,36 @@ export default async function PageConnaissance({ searchParams }: { searchParams:
         </>
       )}
     </>
+  );
+}
+
+// Réunion du 2026-12-17 : « Page suivante » ressort (bouton plein), la page courante est dite, et le nombre de lignes se règle (20, 50, 100 ; gardé
+// dans l'adresse). Le choix s'applique dès qu'il change ; « Afficher » reste pour un navigateur sans JavaScript. Les filtres en cours sont gardés.
+function PagesConnaissance({ f, total }: { f: FiltreEcran; total: number }) {
+  const pages = Math.max(1, Math.ceil(total / f.parPage));
+  const page = Math.min(f.page, pages);
+  return (
+    <div className="kc-pages" data-pages-connaissance="">
+      <p className="caption secondaire marge-nulle">{CONNAISSANCE.nombre(total)} · {CONNAISSANCE.pages.position(page, pages)}</p>
+      {pages > 1 && (
+        <nav className="kc-pages-nav" aria-label={CONNAISSANCE.pages.nav}>
+          {page > 1 && <Link href={adresseListe(f, page - 1)} className="bouton bouton-secondaire" data-page-precedente="">{CONNAISSANCE.pages.precedente}</Link>}
+          {page < pages && <Link href={adresseListe(f, page + 1)} className="bouton bouton-principal" data-page-suivante="">{CONNAISSANCE.pages.suivante}</Link>}
+        </nav>
+      )}
+      <form className="kc-pages-taille" method="get" action="/connaissance">
+        {f.recherche !== '' && <input type="hidden" name="q" value={f.recherche} />}
+        {f.produitId !== null && <input type="hidden" name="produit" value={f.produitId} />}
+        {f.etat !== null && <input type="hidden" name="etat" value={f.etat} />}
+        {f.origine !== null && <input type="hidden" name="origine" value={f.origine} />}
+        <label className="kc-pages-choix">
+          <span className="caption secondaire">{CONNAISSANCE.pages.parPage}</span>
+          <ChoixAuto name="par" defaultValue={String(f.parPage)} className="champ champ-filtre">
+            {TAILLES_PAGE_CONNAISSANCE.map((n) => <option key={n} value={n}>{n}</option>)}
+          </ChoixAuto>
+        </label>
+        <noscript><button type="submit" className="bouton bouton-secondaire">{CONNAISSANCE.pages.afficher}</button></noscript>
+      </form>
+    </div>
   );
 }

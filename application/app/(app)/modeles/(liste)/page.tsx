@@ -5,6 +5,7 @@
 // compris, version active, empreinte, flux et mode), inchangé, sous « Détails techniques ». Groupe (liste) : son loading.tsx n'enveloppe pas
 // /modeles/[code].
 import Link from 'next/link';
+import { redirect } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { EnTeteEquipe } from '../../../../components/crm.tsx';
 import { ReglagesEcran } from '../../../../components/reglages-ecran.tsx';
@@ -36,7 +37,7 @@ import type { FiltreCatalogue, LigneCatalogue } from '../../../../components/cat
 import { ValeursManquantes } from '../../../../components/valeurs-modele.tsx';
 import { FiltreReponsesTypes } from '../../../../components/filtre-reponses-types.tsx';
 import { lireLignesValeurs } from '../../../../../store/valeurs-lecture.ts';
-import { valeursVides } from '../../../../../core/valeurs.ts';
+import { REPONSES_RETIREES, valeursVides } from '../../../../../core/valeurs.ts';
 import { ToutesLesInformations } from '../../../../components/informations-textes.tsx';
 import '../modeles.css';
 import '../../reglages/reglages.css';
@@ -106,6 +107,34 @@ const RETOUR_REPONSE: Record<string, string> = {
 };
 
 // Réponses enregistrées par l'équipe (lot « Répondre ») : usage manuel, dans « Répondre » sur une demande ; ici, renommer et supprimer.
+// Motifs proposés pour ranger une réponse de l'équipe : les réponses par sujet (rangées comme en tête de page), puis les autres ; jamais une réponse retirée.
+const ouvrable = (c: string) => !Object.hasOwn(REPONSES_RETIREES, c);
+const MOTIFS_PAR_SUJET = Object.keys(FLUX_EQUIPE)
+  .map((flux) => ({ libelle: FLUX_EQUIPE[flux]!, codes: CODES_EQUIPE.filter((c) => FLUX_DU_CODE[c] === flux && ouvrable(c)) as string[] }))
+  .filter((g) => g.codes.length > 0);
+const MOTIFS_AUTRES = (CODES_CATALOGUE_EQUIPE as readonly string[]).filter((c) => ouvrable(c) && !(CODES_EQUIPE as readonly string[]).includes(c))
+  .sort((a, b) => (NOM_MODELE[a] ?? a).localeCompare(NOM_MODELE[b] ?? b, 'fr'));
+const MOTIFS = new Set([...MOTIFS_PAR_SUJET.flatMap((g) => g.codes), ...MOTIFS_AUTRES]);
+
+// Réunion du 2026-12-17 (« un champ qui demandait de sélectionner un motif… elle s'enregistre directement ») : on choisit le motif, puis « Ouvrir »
+// mène à cette réponse type avec la réponse de l'équipe déjà choisie (/modeles/[code]?depart=) ; le remplacement et l'enregistrement s'y font, visibles.
+function ChoixMotif({ id }: { id: number }) {
+  return (
+    <form method="get" action="/modeles" className="rt-motif" data-choix-motif={id}>
+      <input type="hidden" name="ranger" value={id} />
+      <label className="champ-etiquete">
+        <span className="caption secondaire">{REPONSES_EQUIPE.motif}</span>
+        <select name="vers" className="champ" required defaultValue="">
+          <option value="" disabled>{REPONSES_EQUIPE.motifChoisir}</option>
+          {MOTIFS_PAR_SUJET.map((g) => <optgroup key={g.libelle} label={g.libelle}>{g.codes.map((c) => <option key={c} value={c}>{NOM_MODELE[c] ?? c}</option>)}</optgroup>)}
+          {MOTIFS_AUTRES.length > 0 && <optgroup label={REPONSES_EQUIPE.motifAutres}>{MOTIFS_AUTRES.map((c) => <option key={c} value={c}>{NOM_MODELE[c] ?? c}</option>)}</optgroup>}
+        </select>
+      </label>
+      <button type="submit" className="bouton bouton-secondaire">{REPONSES_EQUIPE.motifOuvrir}</button>
+    </form>
+  );
+}
+
 function ReponsesEquipe({ reponses, courante, retour }: { reponses: ReponseEquipe[]; courante: string; retour: string | null }) {
   return (
     <section className="rt-groupe rt-equipe" aria-labelledby="titre-reponses-equipe" data-reponses-equipe>
@@ -113,10 +142,12 @@ function ReponsesEquipe({ reponses, courante, retour }: { reponses: ReponseEquip
         <h2 className="display-sm" id="titre-reponses-equipe">{REPONSES_EQUIPE.titre}</h2>
       </div>
       <p className="secondaire marge-nulle">{REPONSES_EQUIPE.intro}</p>
+      {reponses.length > 0 && <p className="caption secondaire marge-nulle">{REPONSES_EQUIPE.motifAide}</p>}
       {retour !== null && Object.hasOwn(RETOUR_REPONSE, retour) && (
         <p className={`rg-message marge-nulle ${retour === 'renommee' || retour === 'supprimee' ? 'etat-envoi' : 'etat-attention'}`} role="status">{RETOUR_REPONSE[retour]}</p>
       )}
       {reponses.length === 0 ? <p className="secondaire marge-nulle" data-vide>{REPONSES_EQUIPE.vide}</p> : (
+        <Repli n={reponses.length}>
         <ul className="rt-liste">
           {reponses.map((r) => (
             <li key={r.id} className="rt-equipe-ligne" data-reponse-equipe={r.id}>
@@ -125,6 +156,9 @@ function ReponsesEquipe({ reponses, courante, retour }: { reponses: ReponseEquip
                 <span className="caption secondaire">{REPONSES_EQUIPE.par(quiPourEquipe(r.creePar, courante), jour.format(r.creeLe))}</span>
               </div>
               <pre className="rt-equipe-texte">{segmentsDe(r.texte).map((x, i) => ('variable' in x ? <span key={i} className="rt-variable">{libelleVariable(x.variable)}</span> : 'marqueur' in x ? `{A_RENSEIGNER:${x.marqueur}}` : x.texte))}</pre>
+              <ChoixMotif id={r.id} />
+              <details className="rt-equipe-gerer">
+              <summary className="caption">{REPONSES_EQUIPE.gerer}</summary>
               <div className="rt-equipe-actions">
                 <form action={renommer} className="form-ligne">
                   <input type="hidden" name="id" value={r.id} />
@@ -143,9 +177,11 @@ function ReponsesEquipe({ reponses, courante, retour }: { reponses: ReponseEquip
                   <button type="submit" className="bouton bouton-secondaire">{REPONSES_EQUIPE.supprimer}</button>
                 </form>
               </div>
+              </details>
             </li>
           ))}
         </ul>
+        </Repli>
       )}
     </section>
   );
@@ -153,6 +189,11 @@ function ReponsesEquipe({ reponses, courante, retour }: { reponses: ReponseEquip
 
 export default async function Page({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { db } = base();
+  // « Ouvrir » d'un motif (ChoixMotif) : la réponse type choisie, avec la réponse de l'équipe déjà sélectionnée ; un code hors liste est ignoré.
+  const demande = await searchParams;
+  const vers = typeof demande.vers === 'string' ? demande.vers : '';
+  const ranger = typeof demande.ranger === 'string' && /^\d{1,9}$/.test(demande.ranger) ? demande.ranger : null;
+  if (ranger !== null && MOTIFS.has(vers)) redirect(`/modeles/${encodeURIComponent(vers)}?depart=${ranger}#depart`);
   const [role, session, p, modeles, reponses, recherche, actives] = await Promise.all([
     roleCourant(), auth(), lireEtatService(), modelesEffectifs(db, DOSSIER_MODELES_APP, CODES_MODELE), listerReponses(db).catch(() => []), searchParams,
     requeteValidationsActives(db),
@@ -184,12 +225,15 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
         phrase={<p className="secondaire marge-nulle">{REPONSES_TYPES.intro}</p>} />
       <ReglagesEcran ecran="reponses_types" q={recherche} />
       <FiltreReponsesTypes parties={[
+        // Réunion du 2026-12-17 (« où sont mes réponses ? ») : celles de l'équipe d'abord, en tête de page dès qu'il y en a une.
+        ...(reponses.length > 0 ? [{ ancre: 'titre-reponses-equipe', libelle: 'Réponses de l’équipe' }] : []),
         { ancre: 'rt-par-sujet', libelle: 'Par sujet' }, { ancre: 'titre-catalogue', libelle: 'Autres réponses' },
         ...(lignesValeurs === null ? [] : [{ ancre: 'titre-manques', libelle: 'À renseigner' }]),
         ...(appris === null ? [] : [{ ancre: 'titre-appris', libelle: 'Appris par le service' }]),
-        { ancre: 'titre-reponses-equipe', libelle: 'Réponses de l’équipe' },
+        ...(reponses.length > 0 ? [] : [{ ancre: 'titre-reponses-equipe', libelle: 'Réponses de l’équipe' }]),
       ]} />
       {etatDit !== null && etatDit !== undefined && <p className={`rg-message rt-message rt-etat marge-nulle ${p.cas === 'marche' ? 'etat-ombre' : 'etat-echec'}`} data-cas={p.cas}>{etatDit}</p>}
+      {reponses.length > 0 && <ReponsesEquipe reponses={reponses} courante={session?.user?.email ?? ''} retour={typeof recherche.reponse === 'string' ? recherche.reponse : null} />}
       <ListeEquipe modeles={modeles} p={p} courante={session?.user?.email ?? ''} />
       <Catalogue lignes={lignes} filtre={filtre} valeursIllisibles={lignesValeurs === null} />
       {/* Parcours réel du lot V (défaut 4) : lecture en panne dite, jamais une liste retirée en silence. */}
@@ -199,7 +243,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
       {appris !== null && <ModelesAppris modeles={appris} retour={typeof recherche.appris === 'string' ? recherche.appris : null} corriger={corriger} couper={couper}
         filtre={recherche['appris-voir'] === 'a-personnaliser' ? 'a_personnaliser' : 'tous'} />}
       <ToutesLesInformations />
-      <ReponsesEquipe reponses={reponses} courante={session?.user?.email ?? ''} retour={typeof recherche.reponse === 'string' ? recherche.reponse : null} />
+      {reponses.length === 0 && <ReponsesEquipe reponses={reponses} courante={session?.user?.email ?? ''} retour={typeof recherche.reponse === 'string' ? recherche.reponse : null} />}
       {role === 'admin' && <DetailsTechniques modeles={modeles} />}
     </>
   );

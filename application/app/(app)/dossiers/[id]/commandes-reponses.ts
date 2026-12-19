@@ -167,5 +167,6 @@ export async function enregistrerReponse(avant: EtatEnregistrement, f: FormData)
   if (issue === null) return { statut: 'refus', apercu: p.texte, messages: [REPONDRE.echec], version };
   if (!issue.ok) return { statut: 'refus', apercu: p.texte, messages: [issue.code === 'titre_invalide' ? REPONDRE.titreInvalide : REPONDRE.refus.vide], version };
   revalidatePath('/modeles');
-  return { statut: 'enregistree', apercu: p.texte, messages: [REPONDRE.enregistree], version };
+  revalidatePath('/dossiers/[id]', 'page'); // la liste « Réponses types » de chaque demande la montre aussitôt
+  return { statut: 'enregistree', apercu: p.texte, messages: [REPONDRE.enregistreeNommee(champ(f, 'titre').replace(/\s+/g, ' ').trim())], version };
 }

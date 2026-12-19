@@ -14,11 +14,18 @@ const MAINTENANT = new Date('2026-11-19T10:00:00Z');
 describe('connaissance : paramètres d\'adresse', () => {
   it('listes fermées : une valeur inconnue est ignorée ; recherche bornée ; page 1 omise dans l\'adresse', () => {
     const f = filtreDeParametres({ q: '  colle  ', etat: 'verifiee', origine: 'pirate', produit: '12abc', page: '3' });
-    assert.deepEqual(f, { recherche: 'colle', produitId: null, etat: 'verifiee', origine: null, page: 3 });
+    assert.deepEqual(f, { recherche: 'colle', produitId: null, etat: 'verifiee', origine: null, page: 3, parPage: 20 });
     assert.equal(filtreDeParametres({ q: 'x'.repeat(500) }).recherche.length, 80);
     assert.equal(filtreDeParametres({ etat: "proposee' or 1=1" }).etat, null);
     assert.equal(adresseListe({ ...f, page: 1 }), '/connaissance?q=colle&etat=verifiee');
     assert.equal(adresseListe(filtreDeParametres({})), '/connaissance');
+  });
+  it('lignes par page : 20, 50 ou 100, gardées dans l\'adresse (20 par défaut, omis) ; toute autre valeur revient à 20', () => {
+    assert.equal(filtreDeParametres({ par: '50' }).parPage, 50);
+    assert.equal(filtreDeParametres({ par: '100000' }).parPage, 20);
+    assert.equal(filtreDeParametres({ par: 'x' }).parPage, 20);
+    assert.equal(adresseListe(filtreDeParametres({ par: '100', page: '2' })), '/connaissance?par=100&page=2');
+    assert.equal(adresseListe(filtreDeParametres({ par: '20' })), '/connaissance');
   });
   it('mots de recherche pliés, sans accents ni signes, deux lettres au moins', () => {
     assert.deepEqual(motsDeRecherche('Colle « Rapide » à cils ; x'), ['colle', 'rapide', 'cils']);
