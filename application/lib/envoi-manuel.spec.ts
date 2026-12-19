@@ -168,6 +168,24 @@ describe('preparerEnvoiManuel : ordre C16 et refus', () => {
     assert.ok(appels.every((a) => /oauth2\.googleapis\.com\/token$|\/threads\/f1\?|\/drafts$/.test(a.url)), appels.map((a) => a.url).join(' '));
   });
 
+  it('FACTURES-1219 : la facture cochée est jointe au brouillon en PDF ; Shopify muet : refus avant toute écriture', async () => {
+    simule(routesOk);
+    const d = depot();
+    const docs: unknown[] = [];
+    const avec = (pdf: Uint8Array | null): OutilsEnvoiManuel => ({
+      ...outilsEnvoiManuelReels(ENV)!, documentPdf: async (f) => { docs.push(f); return pdf === null ? null : { nom: 'Facture-19749-R1.pdf', contenu: pdf }; },
+    });
+    const documents = [{ numero: '#19749', type: 'facture' as const, correction: { societe: 'Institut SAS' } }];
+    assert.deepEqual(await preparerEnvoiManuel(d, avec(null), { ...q, documents }), { issue: 'refus', code: 'facture_indisponible', detail: '#19749' });
+    assert.deepEqual([d.lignes.length, appels.filter((a) => /\/drafts$/.test(a.url)).length], [0, 0]);
+    assert.equal((await preparerEnvoiManuel(d, avec(new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d])), { ...q, documents })).issue, 'accepte');
+    const creation = appels.find((a) => a.init.method === 'POST' && /\/drafts$/.test(a.url))!;
+    const brut = Buffer.from((JSON.parse(String(creation.init.body)) as { message: { raw: string } }).message.raw, 'base64url').toString('utf8');
+    assert.match(brut, /Content-Type: multipart\/mixed/);
+    assert.match(brut, /Content-Disposition: attachment; filename="Facture-19749-R1\.pdf"/);
+    assert.deepEqual(docs[1], documents[0]);
+  });
+
   it('une seconde demande sur le fil est refusée tant que la première attend, sans nouvel appel Gmail', async () => {
     simule(routesOk);
     const d = depot();

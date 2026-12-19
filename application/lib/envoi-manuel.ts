@@ -9,7 +9,8 @@
 // Pas de `server-only` ici : le fichier est testé par node --test (lib/envoi-manuel.spec.ts) ; seule la Server Action l'importe.
 import { nouveauMessageId } from '../../connectors/gmail-adresses.ts';
 import { creerBrouillonManuel, empreinteTexte, normaliserTexte, sansNosBrouillons, supprimerBrouillonManuel } from '../../connectors/gmail-brouillons.ts';
-import type { DemandeManuel } from '../../connectors/gmail-brouillons.ts';
+import type { DemandeManuel, PieceBrouillon } from '../../connectors/gmail-brouillons.ts';
+import type { CorrectionFacture, ModeFactures, TypeDocument } from '../../core/facture.ts';
 import { ErreurGmail, accessToken } from '../../connectors/gmail.ts';
 import type { FilGmail } from '../../connectors/gmail.ts';
 import { prochainEnvoiManuel } from '../../core/route/calendrier.ts';
@@ -24,7 +25,9 @@ import {
 import type { LigneEnvoiManuel } from '../../store/envois-manuels.ts';
 import { lireFaitsFreres, motifFreres } from '../../store/relance-fil.ts';
 import { dossier as vueDossier, lecteurSql } from '../../store/vue-client.ts';
-import { accesGmail, boiteSav, lireFilBrut } from './lecture-directe.ts';
+import { accesGmail, boiteSav, lireCommandeDocument, lireFilBrut } from './lecture-directe.ts';
+import { construireDocument } from '../../core/facture.ts';
+import { dessinerDocument } from '../../core/facture-pdf.ts';
 import { SIGNATURE_EQUIPE } from './libelles.ts';
 import { resoudreFil } from './demandes-base.ts';
 import type { Indisponible, Lecture } from './lecture-directe.ts';
@@ -35,7 +38,7 @@ export type CodeRefusManuel =
   | 'texte_vide' | 'texte_trop_long' | 'texte_caracteres' | 'variable_restante' | 'arret_actif' | 'envoi_manuel_coupe' | 'configuration_absente' | 'dossier_inconnu'
   | 'fil_hors_dossier' | 'dossier_sans_demandeur' | 'deja_en_attente' | 'gmail_indisponible' | 'fil_refuse' | 'brouillon_non_cree' | 'ligne_changee'
   | 'ligne_inconnue' | 'plus_annulable' | 'reponse_automatique_en_attente' | 'envoi_manuel_incertain' | 'reponse_en_cours_autre_fil'
-  | 'reponse_deja_partie_autre_fil' | 'brouillon_equipe_autre_fil';
+  | 'reponse_deja_partie_autre_fil' | 'brouillon_equipe_autre_fil' | 'facture_indisponible';
 
 export type IssueManuelle =
   | { issue: 'accepte'; id: number; departAu: number } // departAu : instant (ms) du premier envoi permis, fenêtre d'envoi comprise
@@ -85,6 +88,17 @@ export interface OutilsEnvoiManuel {
   lireFil(filId: string): Promise<Lecture<FilGmail>>;
   creerBrouillon(d: DemandeManuel): Promise<{ id: string; threadId: string | null }>;
   supprimerBrouillon(id: string, empreinte: string): Promise<'supprime' | 'absent'>;
+  // FACTURES-1219 : document de la commande fabriqué en mémoire (Shopify relu), joint au brouillon ; null : commande introuvable ou Shopify muet.
+  documentPdf?(f: DocumentJoint): Promise<{ nom: string; contenu: Uint8Array } | null>;
+}
+
+// FACTURES-1219 : document à joindre à la réponse (facture, avoir…), avec la correction saisie par l'équipe. Jamais gardé en base.
+export interface DocumentJoint {
+  numero: string; // « #19749 »
+  type: TypeDocument;
+  rang?: number;
+  correction: CorrectionFacture;
+  mode?: ModeFactures; // réglage relu par la Server Action ; absent : simple
 }
 
 export interface DemandeEnvoiManuel {
@@ -99,6 +113,7 @@ export interface DemandeEnvoiManuel {
   vu?: number;
   // Lot K6 : origine du texte, CALCULÉE par le serveur (lib/proposer-base.ts origineEnvoi), jamais lue du formulaire ; absente : `humain`.
   origine?: 'humain' | 'base_telle_quelle' | 'base_modifiee' | 'ia_telle_quelle' | 'ia_modifiee'; // ia_* : réponse préparée par le passage (REPONSE-PRETE-1216)
+  documents?: DocumentJoint[]; // FACTURES-1219 : documents de la commande joints au message
 }
 
 // Délai du passage lancé par l'application : le déclencheur met environ deux minutes à démarrer (docs/application.md §6). Lot L15 (Simon,
@@ -156,6 +171,13 @@ export async function preparerEnvoiManuel(d: DepotEnvoiManuel, o: OutilsEnvoiMan
   }, (e) => (e as Partial<Indisponible> | null)?.statut === 404);
   if (relu.issue === 'echec') return refus('gmail_indisponible', (relu.erreur as Partial<Indisponible> | null)?.raison ?? 'erreur');
   if (relu.signe !== null) return refus(relu.signe);
+  // FACTURES-1219 : documents fabriqués AVANT toute écriture (aucune réservation ni brouillon si Shopify ne répond pas).
+  const pieces: PieceBrouillon[] = [];
+  for (const doc of q.documents ?? []) {
+    const p = o.documentPdf === undefined ? null : await o.documentPdf(doc).catch(() => null);
+    if (p === null) return refus('facture_indisponible', doc.numero);
+    pieces.push({ nom: p.nom, type: 'application/pdf', contenu: p.contenu });
+  }
   const empreinte = empreinteTexte(t.texte);
   const id = await d.reserver({
     filId: q.filId, dossierId: q.dossierId, auteur: q.auteur, messageGmail: c.messageGmail, demandeurHache: dossier.demandeurHache, empreinte,
@@ -165,7 +187,7 @@ export async function preparerEnvoiManuel(d: DepotEnvoiManuel, o: OutilsEnvoiMan
   let brouillonId: string;
   let rendu: { id: string; threadId: string | null };
   try {
-    rendu = await o.creerBrouillon({ filId: q.filId, messageIdClient: c.idClient, objetOrigine: c.message.objet, texte: t.texte });
+    rendu = await o.creerBrouillon({ filId: q.filId, messageIdClient: c.idClient, objetOrigine: c.message.objet, texte: t.texte, ...(pieces.length > 0 ? { pieces } : {}) });
     brouillonId = rendu.id;
   } catch (e) {
     // Même règle que jobs/brouillons.ts : coupure, réponse sans id, 5xx ou erreur inconnue = le brouillon existe peut-être ; un 4xx ou un refus
@@ -270,6 +292,12 @@ export function outilsEnvoiManuelReels(env: Record<string, string | undefined>):
     },
     async supprimerBrouillon(id, empreinte) {
       return supprimerBrouillonManuel(await config(), id, empreinte);
+    },
+    async documentPdf(f) {
+      const l = await lireCommandeDocument(env, f.numero);
+      if (l.etat !== 'ok' || l.valeur === null) return null;
+      const doc = construireDocument(l.valeur, f.type, { correction: f.correction, rang: f.rang, mode: f.mode });
+      return { nom: doc.nomFichier, contenu: await dessinerDocument(doc) };
     },
   };
 }

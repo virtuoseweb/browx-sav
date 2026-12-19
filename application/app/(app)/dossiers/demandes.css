@@ -373,3 +373,11 @@
 
 /* Lot UI 11 : le bouton du nouveau ticket dit ce qu'il fait selon que le formulaire est ouvert ou non. */
 .dm-futurlog-nouveau:not([open]) .dm-futurlog-ouvert, .dm-futurlog-nouveau[open] .dm-futurlog-ferme { display: none; }
+
+/* FACTURES-1219 : « Joindre une facture ou un document » dans Répondre. */
+.dm-documents { border: 1px solid var(--bordure, #e3e3e3); border-radius: 8px; padding: 0.6rem 0.8rem; }
+.dm-documents > summary { cursor: pointer; }
+.dm-documents-corps { display: grid; gap: 0.6rem; margin-top: 0.6rem; }
+.dm-documents-liste { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.3rem; }
+.dm-documents-liste li { justify-content: space-between; }
+.dm-documents-correction { border: 0; margin: 0; padding: 0; display: grid; gap: 0.4rem; }

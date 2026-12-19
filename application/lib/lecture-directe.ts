@@ -11,6 +11,8 @@
 // Chaque lecture est bornée (DELAI_LECTURE_MS) : les réessais des connecteurs (jusqu'à une minute sur un quota Gmail) ne tiennent pas
 // une page ouverte ; au-delà, « indisponible » (delai). Pas de `server-only` ici : le fichier est testé par node --test
 // (lib/lecture-directe.spec.ts) ; seules les pages, composants serveur, l'importent.
+import { commandePourDocument } from '../../connectors/shopify-facture.ts';
+import type { CommandeDocument } from '../../core/facture.ts';
 import { ErreurGmail, echangerJeton, getAttachment, getThread } from '../../connectors/gmail.ts';
 import type { FilGmail, MessageGmail } from '../../connectors/gmail.ts';
 import {
@@ -399,6 +401,13 @@ export async function lireMontantsShopify(env: Env, numero: string, o: Options =
   const config = configShopify(env, o.fetch);
   if (config === null) return nonConfigure;
   return borner(() => avecJetonShopify(config, o, (jeton) => montantsDeCommande(config, jeton, numero)), o.delaiMs ?? DELAI_LECTURE_MS);
+}
+
+// FACTURES-1219 : commande lue pour ses documents (facture, avoir…), fabriqués en mémoire et jamais gardés (connectors/shopify-facture.ts).
+export async function lireCommandeDocument(env: Env, numero: string, o: Options = {}): Promise<Lecture<CommandeDocument | null>> {
+  const config = configShopify(env, o.fetch);
+  if (config === null) return nonConfigure;
+  return borner(() => avecJetonShopify(config, o, (jeton) => commandePourDocument(config, jeton, numero)), o.delaiMs ?? DELAI_LECTURE_MS);
 }
 
 // Livraison et suivi d'une commande (adresses, mode, point relais, suivi des expéditions) : lus pour le rendu, jamais gardés ni écrits.

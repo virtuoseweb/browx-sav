@@ -88,6 +88,8 @@ describe('réglages de l\'application : clés et valeurs', () => {
       'marketing_attribution_jours',
       // TRADUCTION-1215 : réponse posée dans la langue de la cliente (au clic seulement).
       'reponses_langue_cliente',
+      // FACTURES-1219 : mode des factures (simple ou pro).
+      'factures_mode',
       // ETIQUETTES-1215 : une position par sujet (le service répond, à valider, l'équipe garde), en ombre.
       ...CLES_ETIQUETTES,
     ]);
@@ -417,6 +419,7 @@ describe('sens de sûreté : ce qui arrête est permis à tous, ce qui peut fair
       ['marketing_contenu_max_jour', null, '49', 'arret'], ['marketing_contenu_max_jour', null, '50', 'depart'], ['marketing_contenu_max_jour', 'x', '1', 'depart'],
       ['marketing_attribution_jours', null, '3', 'depart'], ['marketing_attribution_jours', '7', '30', 'depart'],
       ['reponses_langue_cliente', null, 'oui', 'depart'], ['reponses_langue_cliente', 'oui', 'non', 'arret'],
+      ['factures_mode', null, 'pro', 'depart'], ['factures_mode', 'pro', 'simple', 'arret'],
       // ETIQUETTES-1215 : toute l'équipe, dans les trois sens (décision de Simon du 2026-12-15, 12 h 33).
       ['etiquette_suivi_colis', null, 'equipe', 'arret'], ['etiquette_suivi_colis', 'equipe', 'service', 'arret'], ['etiquette_sante', null, 'a_valider', 'arret'],
       ...CLES_ETIQUETTES.map((c): [string, string | null, string, 'arret' | 'depart'] => [c, null, 'equipe', 'arret']),
