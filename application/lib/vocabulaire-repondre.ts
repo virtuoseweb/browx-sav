@@ -90,6 +90,7 @@ export const REPONDRE = {
 export const REPONSES_EQUIPE = {
   titre: 'Réponses enregistrées par l’équipe',
   intro: 'Elles ne partent jamais seules : on les choisit dans « Répondre », sur une demande, puis on les relit.',
+  illisible: 'Cette liste n’a pas pu être lue. Rechargez la page dans un instant.',
   vide: 'Aucune réponse enregistrée pour l’instant. Sur une demande, écrivez une réponse puis cliquez sur « Enregistrer comme réponse type ».',
   par: (qui: string, date: string) => `Enregistrée par ${qui}, le ${date}`,
   renommer: 'Renommer',

@@ -135,7 +135,7 @@ function ChoixMotif({ id }: { id: number }) {
   );
 }
 
-function ReponsesEquipe({ reponses, courante, retour }: { reponses: ReponseEquipe[]; courante: string; retour: string | null }) {
+function ReponsesEquipe({ reponses, courante, retour, illisible = false }: { reponses: ReponseEquipe[]; courante: string; retour: string | null; illisible?: boolean }) {
   return (
     <section className="rt-groupe rt-equipe" aria-labelledby="titre-reponses-equipe" data-reponses-equipe>
       <div className="rt-groupe-tete">
@@ -146,7 +146,7 @@ function ReponsesEquipe({ reponses, courante, retour }: { reponses: ReponseEquip
       {retour !== null && Object.hasOwn(RETOUR_REPONSE, retour) && (
         <p className={`rg-message marge-nulle ${retour === 'renommee' || retour === 'supprimee' ? 'etat-envoi' : 'etat-attention'}`} role="status">{RETOUR_REPONSE[retour]}</p>
       )}
-      {reponses.length === 0 ? <p className="secondaire marge-nulle" data-vide>{REPONSES_EQUIPE.vide}</p> : (
+      {illisible ? <p className="message-erreur marge-nulle" role="alert" data-illisible>{REPONSES_EQUIPE.illisible}</p> : reponses.length === 0 ? <p className="secondaire marge-nulle" data-vide>{REPONSES_EQUIPE.vide}</p> : (
         <Repli n={reponses.length}>
         <ul className="rt-liste">
           {reponses.map((r) => (
@@ -194,10 +194,12 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
   const vers = typeof demande.vers === 'string' ? demande.vers : '';
   const ranger = typeof demande.ranger === 'string' && /^\d{1,9}$/.test(demande.ranger) ? demande.ranger : null;
   if (ranger !== null && MOTIFS.has(vers)) redirect(`/modeles/${encodeURIComponent(vers)}?depart=${ranger}#depart`);
-  const [role, session, p, modeles, reponses, recherche, actives] = await Promise.all([
-    roleCourant(), auth(), lireEtatService(), modelesEffectifs(db, DOSSIER_MODELES_APP, CODES_MODELE), listerReponses(db).catch(() => []), searchParams,
+  const [role, session, p, modeles, lues, recherche, actives] = await Promise.all([
+    roleCourant(), auth(), lireEtatService(), modelesEffectifs(db, DOSSIER_MODELES_APP, CODES_MODELE), listerReponses(db).catch(() => null), searchParams,
     requeteValidationsActives(db),
   ]);
+  // Réunion du 17/12 : une lecture en échec ne doit plus se lire « aucune réponse enregistrée » (la liste semblait vide alors que la base ne répondait pas).
+  const reponses = lues ?? [];
   // Lot V (H12 a) : valeurs proposées ; base sans la table 0051 (migration pas encore jouée) : aucune ligne, la page reste celle d'avant.
   const lignesValeurs = await lireLignesValeurs(db).catch(() => null);
   // Voie C : modèles appris ; base sans la table 0062 (migration pas encore jouée) : la section n'est pas montrée.
@@ -243,7 +245,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
       {appris !== null && <ModelesAppris modeles={appris} retour={typeof recherche.appris === 'string' ? recherche.appris : null} corriger={corriger} couper={couper}
         filtre={recherche['appris-voir'] === 'a-personnaliser' ? 'a_personnaliser' : 'tous'} />}
       <ToutesLesInformations />
-      {reponses.length === 0 && <ReponsesEquipe reponses={reponses} courante={session?.user?.email ?? ''} retour={typeof recherche.reponse === 'string' ? recherche.reponse : null} />}
+      {reponses.length === 0 && <ReponsesEquipe illisible={lues === null} reponses={reponses} courante={session?.user?.email ?? ''} retour={typeof recherche.reponse === 'string' ? recherche.reponse : null} />}
       {role === 'admin' && <DetailsTechniques modeles={modeles} />}
     </>
   );
