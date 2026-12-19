@@ -65,7 +65,8 @@ set -u
 # TRADUCTION-1215 (2026-12-15) : fichier neuf store/traductions.test.ts 3 (traduction à la collecte avec son coût, chiffre changé jamais gardé, purge à 30 jours) ; MIN_TOTAL 2442 + 3 = 2445.
 # ETIQ-FICHE-1218 (2026-12-18) : fichier neuf store/migration-0093.test.ts 6 (étiquette d'une information, candidates, historique, refus) ; MIN_TOTAL 2448 + 6 = 2454 (CI du 2026-12-18 : 2468 passés).
 # FIL-FUTURLOG-1218 (2026-12-18) : fichier neuf jobs/tickets-manuels.test.ts 4 (porte, échec, ambigu jamais rejoué, annulation) ; jobs/portail-futurlog.test.ts 9 (fil gardé et rattrapé) ; MIN_TOTAL 2454 + 5 = 2459.
-MIN_TOTAL=2459
+# POURQUOI-LAISSEES-1219 (2026-12-19) : fichier neuf store/causes-laissees.test.ts 6 (sans plancher, la CI échouait) ; jobs/ombre-humain.test.ts 151 ; store/reponses-pretes.test.ts 6 ; MIN_TOTAL 2485 (CI du 2026-12-19 : 2485 passés).
+MIN_TOTAL=2485
 # Plancher de tests passés PAR FICHIER, un pour chaque fichier trouvé (mesure du 2026-11-16, Postgres.app 18) ; un fichier sans plancher fait échouer le script.
 # Ajouter un fichier sur base = ajouter sa ligne ici (le message d'échec donne le nombre mesuré) et remonter MIN_TOTAL.
 plancher_de() {
@@ -116,7 +117,7 @@ plancher_de() {
     jobs/marketing.test.ts) echo 21 ;;
     application/lib/marketing-contenu-base.spec.ts) echo 9 ;;
     application/lib/desinscription.spec.ts) echo 5 ;;
-    jobs/ombre-humain.test.ts) echo 143 ;;
+    jobs/ombre-humain.test.ts) echo 151 ;;
     jobs/gestes-executeur.test.ts) echo 102 ;;
     jobs/gestes-tva.test.ts) echo 12 ;;
     jobs/reponse-base-auto.test.ts) echo 9 ;;
@@ -212,7 +213,8 @@ plancher_de() {
     store/juge-lignes.test.ts) echo 10 ;;
     store/ombre-humain.test.ts) echo 31 ;;
     store/propositions.test.ts) echo 12 ;;
-    store/reponses-pretes.test.ts) echo 3 ;;
+    store/reponses-pretes.test.ts) echo 6 ;;
+    store/causes-laissees.test.ts) echo 6 ;;
     store/rebonds.test.ts) echo 5 ;;
     store/tickets-portail.test.ts) echo 6 ;;
     store/traductions.test.ts) echo 3 ;;

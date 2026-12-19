@@ -84,6 +84,9 @@ Mise en service par mesure (rejeu puis ombre, critères chiffrés fixés avant),
   tout ce qui part seul garde le filtre strict. L'écriture vers Futurlog reste fermée (`core/reponse-prete.ts`).
   Amendé le 2026-12-16 (Brow.X, « même si pièce jointe non demandée cela doit pas bloquer […] vérifier visuellement la preuve dans la pièce jointe avec l'IA ») :
   une image collée dans le message est lue comme une pièce jointe ; une pièce lue sans veto ne bloque plus une réponse à nos messages ; consigne, pièce d'identité et santé restent fermées (`docs/decisions-delegation.md`).
+  Amendé le 2026-12-19 (Brow.X : « améliorer corriger étendre les règles générales du service […] pour pouvoir traiter en autonomie beaucoup plus de choses », « autorisation complète ») :
+  en ombre, le dernier recours peut proposer « à confirmer » une réclamation chez le logisticien sur un prédicat de fait (jamais créée par lui), et une action seule proposée admet la confiance
+  moyenne (la personne qui confirme est le contrôle). Santé, consigne, texte masqué, non authentifié, pièce non lue ou d'identité et fil repris en réel restent fermés ; aucune écriture externe (`docs/decisions-delegation.md`).
 
 ## Secrets
 

@@ -45,7 +45,7 @@ const listeVue = (appel: any): string[] => {
 const dossierVu = (appel: any): string => { const t = JSON.stringify(appel.messages); return t.slice(t.indexOf('<dossier>'), t.indexOf('</dossier>')); };
 
 describe('recours-6 : faits relus pour une exception née avant leur lecture', () => {
-  it('version recours-8 (signalements, 2026-11-24)', () => assert.equal(VERSION_RECOURS, 'recours-8'));
+  it('version recours-9 (réclamation proposée, 2026-12-19)', () => assert.equal(VERSION_RECOURS, 'recours-9'));
 
   it('divergence_ab (facture contre autre_sav) : sans faits avant ; relue, liste des deux intentions, T21 choisi en ombre', async () => {
     const o: OptionsReprise = { a: { intention: 'facture' }, b: { intention: 'autre_sav' } };
@@ -209,7 +209,8 @@ describe('recours-6 : seuil de confiance', () => {
     for (const code of ['T110', 'T113', 'T114']) assert.equal(confianceAdmise('modele', [fiche(code)], 'moyenne'), false, code);
     assert.equal(confianceAdmise('fusion', [fiche('T21'), fiche('T110')], 'moyenne'), false);
     assert.equal(confianceAdmise('cloture', [], 'moyenne'), false);
-    assert.equal(confianceAdmise('action', [], 'moyenne'), false);
+    assert.equal(confianceAdmise('action', [], 'moyenne'), true); // recours-9 : action seule « à confirmer »
+    assert.equal(confianceAdmise('action', [], 'basse'), false);
     assert.equal(confianceAdmise('action', [fiche('T21')], 'moyenne'), false);
     assert.equal(confianceAdmise('equipe', [], 'moyenne'), false);
     assert.equal(confianceAdmise('modele', [{ ...fiche('T21'), fiche: { ...fiche('T21').fiche, code: 'A7' as never } }], 'moyenne'), false);

@@ -24,7 +24,7 @@ import type { CandidateBase, DepotBase } from '../core/connaissance-reponse.ts';
 import { appelsReponseBaseDuJour, depotBase, fichesGeneralesConnues, lirePlafondsBase, lireReglagesConnaissance } from '../store/connaissance.ts';
 import { budgetMoteurNeuf, moteurActif } from '../core/moteur.ts';
 import type { ChoixMoteur } from '../core/moteur.ts';
-import { budgetRecoursNeuf, recoursPossible, VERSION_RECOURS } from '../core/recours.ts';
+import { budgetRecoursNeuf, recoursPossible, ticketDeReclamation, VERSION_RECOURS } from '../core/recours.ts';
 import type { SortieRecours } from '../core/recours.ts';
 import { CLE_RECOURS_ACTIF, CLE_RECOURS_MAX_JOUR, CLE_RECOURS_MOTIFS, CLES_RECOURS, recoursActifDeValeur, recoursMaxJourDeValeur, recoursMotifsDeValeur } from '../core/recours-reglages.ts';
 import { compteurRedaction, faitsDisponibles, FLUX_REDACTION, PLAFOND_REDACTION_REJEU, traiterRedaction } from '../core/redaction.ts';
@@ -366,13 +366,20 @@ export function stockageOmbre(e: EcrivainOmbre, c: ContexteOmbre): Stockage {
         : repondue === 'BASE' ? 'base' : repondue !== null ? 'voie_c' : accuse !== null ? 'accuse'
         : diag.suite.issue === 'traitee' ? (d.sortie.codeMessage != null ? 'modele' : 'sans_modele')
         : diag.suite.issue === 'sans_action' ? 'sans_action' : d.sortie.route !== 'exception' ? 'recours' : 'equipe';
+      // RECLAMATION-PROPOSEE-1219 : réclamation Futurlog proposée par le dernier recours (« à confirmer », jamais ouverte) : son ticket est noté dans les actions
+      // de la ligne, pour la mesure contre l'équipe (core/comparateur-etape.ts actionsDuService). L'état simulé laissé au rang suivant ne la porte pas :
+      // une proposition n'ouvre aucune réclamation tant qu'une personne ne l'a pas confirmée.
+      const reclamation = diag.recours?.decision === 'action' && diag.recours.action === 'reclamation_futurlog'
+        ? ticketDeReclamation(d.A?.intention === d.B?.intention ? d.A?.intention ?? null : null) : null; // lectures en désaccord : F1
+      if (reclamation !== null) c.signalement?.(`reclamation_proposee_${reclamation}`);
+      const actionsLigne = ombrePiece !== null ? ombrePiece.actions : reclamation !== null && !d.sortie.actions.includes(reclamation) ? [...d.sortie.actions, reclamation] : d.sortie.actions;
       const etatApres = etatApresRang(c.etatPrecedent ?? null, vue, messageLe ?? c.maintenant ?? new Date(), c.echeances, {
         projection: 'cible', base: c.baseRepondue?.has(d.filId) === true, geste: geste?.type ?? null,
       });
       const simulee = await e.ecrireSimulation({
         decisionId: cible.decisionId, filId: d.filId, rang: c.rang.rang, rangsDuFil: c.rangsDuFil, messageGmail: d.messageGmail, messageLe,
         reponseEquipeGmailId: reponse.id, reponseEquipeLe: reponse.le, contexteEquipeRetire: c.rang.contexteEquipeRetire, versionOmbre: c.versionOmbre,
-        passageId: d.passageId, route: vue.route, routeAujourdhui: d.sortie.routeAujourdhui, codeMessage: vue.codeMessage, actions: ombrePiece !== null ? ombrePiece.actions : d.sortie.actions,
+        passageId: d.passageId, route: vue.route, routeAujourdhui: d.sortie.routeAujourdhui, codeMessage: vue.codeMessage, actions: actionsLigne,
         urgente: d.sortie.urgente, motif: borne200(d.sortie.motif), regle: ombrePiece !== null ? reglePieceOmbre(ombrePiece) : causeAutre !== null ? regleSuiteAutre(causeAutre, d.sortie.regle, issueLevee) : borne200(d.sortie.regle), flux: fluxDeDecision(ombrePiece !== null ? vue : d.sortie), intentionA: d.A?.intention ?? null,
         intentionB: d.B?.intention ?? null, contexteCas: contexteDeCas(d.sortie, d.entree), numeroRetenu: diag.numeroRetenu, prenomPresent: ombrePiece !== null ? ombrePiece.prenomPresent : d.sortie.prenom !== null, variante: vue.variante,
         etape: borne200(diag.etape), signaux: codesBornes(diag.signaux), familles: codesBornes(diag.familles), identiteConfirmee: diag.identiteConfirmee,

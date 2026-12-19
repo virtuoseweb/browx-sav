@@ -1409,3 +1409,14 @@ Appliqué : T44 (texte de Brow.X déjà validé, date et montant) entre au catal
 date du dernier remboursement et somme remboursée lues dans Shopify au passage : `core/route/sources.ts`) ; T114 garde `remboursement_sans_detail`, les deux ne sont jamais admissibles ensemble.
 Confiance `haute` exigée en recours (T44 affirme date et montant). Remplace, pour ce seul cas, « sans date ni montant » de T114 (ouvarg, 2026-11-23). Une date passée n'est pas une date promise.
 Limite : l'envoi réel ne relit pas encore date et montant (le rendu échoue, la demande reste à l'équipe) : suite `REMB-DETAIL-ENVOI` avant toute ouverture.
+
+
+## Réclamation Futurlog proposée et confiance d'une action (`RECLAMATION-PROPOSEE-1219`, `ACTION-MOYENNE-1219`, Brow.X, 2026-12-19)
+
+Demandes : « Je veux être sûr que le service […] va faire les tickets futurlog […] sinon assouplir, rendre moins déterministe ou plus de raisonnement » (01 h 07), puis « améliorer corriger étendre les règles générales du service (sécurité, attente, cas à ne pas traiter seul) pour pouvoir traiter en autonomie beaucoup plus de choses » et « autorisation complète […] je te dis oui à l'avance ».
+Décidé par délégation, en ombre seule :
+- Le dernier recours peut proposer « à confirmer » une réclamation chez le logisticien (`reclamation_futurlog`) quand un prédicat de fait est vrai : commande ancrée (n° fort, état relu, identité confirmée), ni annulée, ni remboursée, sans retour ni cas enregistré, sans réclamation déjà ouverte, et un colis existe ou la commande attend sa préparation au-delà du délai. L'IA dit si le message l'appelle ; le code ne crée rien. Un mot d'argent ne la ferme pas (elle ne paie personne) ; le renvoi reste fermé à qui écrit un mot d'argent.
+- Une action seule proposée « à confirmer » admet la confiance `moyenne` (la personne qui confirme est le contrôle) ; une action accompagnée d'une réponse, une remise à l'équipe, un modèle d'argent qui affirme et un modèle appris gardent `haute`.
+Inchangé : santé, consigne, texte masqué, non authentifié, pièce non lue ou d'identité, dossier Futurlog ouvert et fil repris en réel restent fermés ; aucune écriture vers Futurlog ; route du jour toujours l'exception ; seul le flux 1 C ouvre un ticket sans personne, sous sa position.
+Mesure (50 conversations de 8 jours, 57 étapes) : 4 réclamations proposées (0 avant), 2 des 6 conversations où l'équipe en ouvre une, 1 que l'équipe n'a pas ouverte.
+Avant toute ouverture réelle : la proposition doit devenir une fiche « à confirmer » dans la demande (comme l'annulation et le renvoi), avec le texte du ticket préparé ; position réglée par l'administration (H13).
