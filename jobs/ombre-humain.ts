@@ -122,6 +122,7 @@ export interface OptionsOmbre {
   // Rejeu restreint (--seulement-non-verts-de <source>, lot REJEU-AUTOCORRECTION-1126, rejeu complet seulement) : seuls les fils non verts de la dernière
   // exécution réussie de mesure de l'étiquette source (phase 2) sont ciblés, sous l'étiquette neuve ; la phase 2 de l'étiquette neuve ne mesure qu'eux.
   nonVertsDe?: string;
+  memesFilsDe?: string; // --memes-fils-que <etiquette> : les fils simulés sous cette étiquette (BOUCLE-MESURE-1219)
 }
 type OptionsResolues = Omit<OptionsOmbre, 'max' | 'maxSimulations'> & { max: number; maxSimulations: number };
 
@@ -158,8 +159,11 @@ export function lireOptionsOmbre(argv: string[], env: Record<string, string | un
     const fils = max === undefined ? RATTRAPAGE_MAX_FILS : entier(max, 1, RATTRAPAGE_MAX_FILS, '--max');
     const source = valeur(argv, '--seulement-non-verts-de');
     if (source !== undefined && (!ETIQUETTE.test(source) || source === etiquette)) throw new Error('ombre : --seulement-non-verts-de veut une étiquette source valide, autre que --etiquette');
+    const memes = valeur(argv, '--memes-fils-que');
+    if (memes !== undefined && (!ETIQUETTE.test(memes) || memes === etiquette)) throw new Error('ombre : --memes-fils-que veut une étiquette source valide, autre que --etiquette');
     return {
       ...(source === undefined ? {} : { nonVertsDe: source }),
+      ...(memes === undefined ? {} : { memesFilsDe: memes }),
       jours: depuis === undefined ? RATTRAPAGE_MAX_JOURS : entier(depuis, 1, RATTRAPAGE_MAX_JOURS, '--depuis-jours'), max: fils, source: 'rattrapage', etiquette,
       maxSimulations: simulations === undefined ? Math.min(2 * fils, RATTRAPAGE_MAX_SIMULATIONS) : entier(simulations, 1, RATTRAPAGE_MAX_SIMULATIONS, '--max-simulations'),
     };
@@ -504,7 +508,7 @@ export interface DepsOmbre extends EcrivainOmbre {
   tablePresente(): Promise<boolean>;
   ombreOuverte(): Promise<boolean>;
   filsParPassage(): Promise<number>; // réglage ombre_fils_par_passage (mode chaîne) ; lève si illisible ou si la lecture échoue
-  cibles(o: { jours: number; limite: number; version: string; complet?: boolean; nonVertsDe?: string }): Promise<CibleOmbre[]>;
+  cibles(o: { jours: number; limite: number; version: string; complet?: boolean; nonVertsDe?: string; memesFilsDe?: string }): Promise<CibleOmbre[]>;
   // Rejeu complet : vrai seulement si la base porte la marque REJEU_COMPLET_MARQUE = `oui`. Absente (doublure) : refusé.
   baseJetable?(): Promise<boolean>;
   rangsSimules(filId: string, version: string): Promise<Set<number>>;
@@ -512,7 +516,7 @@ export interface DepsOmbre extends EcrivainOmbre {
   etatsSimules(filId: string, version: string): Promise<Map<number, EtatSimule | null>>;
   rangsOuverts?(filId: string, version: string): Promise<Map<number, Date>>; // lignes ouvertes (rang > 1 sans réponse) : rang -> instant du calcul
   fermerRangOuvert?(filId: string, version: string, rang: number, reponse: ReponseEquipe & { le: Date }): Promise<boolean>;
-  compterCibles?(o: { jours: number; version: string; complet?: boolean; nonVertsDe?: string }): Promise<number>; // cibles éligibles sans plafond
+  compterCibles?(o: { jours: number; version: string; complet?: boolean; nonVertsDe?: string; memesFilsDe?: string }): Promise<number>; // cibles éligibles sans plafond
   // Version de l'ombre : la valeur de l'interrupteur des pièces et, moteur ouvert, les codes validés y entrent (lus une fois par exécution).
   // Base ouverte (lot K4) : l'interrupteur et la version de la réponse tirée de la base y entrent.
   // `reglages` (R10B-OMBRE-REGLAGE) : posé seulement si `reglages()` l'est ; absent, les trois arguments d'avant, rien de plus.
@@ -610,7 +614,7 @@ async function executerOmbreVerrouillee(d: DepsOmbre, o: OptionsResolues, sortie
   // Rejeu complet : l'étiquette entre dans la version (lignes neuves, jamais mêlées à la chaîne) ; essais et espacement ignorés, aucune tentative notée.
   const complet = o.etiquette !== undefined;
   const versionOmbre = complet ? `${versionCalculee}~${o.etiquette}` : versionCalculee;
-  const restreint = complet && o.nonVertsDe !== undefined ? { nonVertsDe: o.nonVertsDe } : {};
+  const restreint = { ...(complet && o.nonVertsDe !== undefined ? { nonVertsDe: o.nonVertsDe } : {}), ...(complet && o.memesFilsDe !== undefined ? { memesFilsDe: o.memesFilsDe } : {}) };
   const cibles = (await d.cibles({ jours: o.jours, limite: o.max, version: versionOmbre, ...(complet ? { complet } : {}), ...restreint })).slice(0, o.max);
   if (cibles.length === 0) return sortie('aucune_cible', 'aucune cible');
   // Le plafond (o.max) laisse de côté les cibles éligibles en plus : comptées, jamais passées sous silence (reprises à une exécution suivante).
