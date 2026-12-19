@@ -124,6 +124,9 @@ export function ValeursManquantes({ vides, retour }: { vides: readonly ValeurVid
         <h2 className="display-sm" id="titre-manques">{VALEURS_EQUIPE.manquesTitre}</h2>
       </div>
       <p className="secondaire marge-nulle">{VALEURS_EQUIPE.manquesIntro}</p>
+      {/* Repliée (la page faisait plus de 20 000 px) : ouverte après un enregistrement, par un lien vers #titre-manques ou par la recherche. */}
+      <details className="rt-replie" data-replie="manques" open={retour !== null || undefined}>
+        <summary className="bouton bouton-secondaire"><span className="rt-ferme">Voir les {vides.length} informations à renseigner</span><span className="rt-ouvert">Replier</span></summary>
       <ul className="rt-liste">
         {vides.map((v) => {
           const code = v.codes[0]!;
@@ -155,6 +158,7 @@ export function ValeursManquantes({ vides, retour }: { vides: readonly ValeurVid
           );
         })}
       </ul>
+      </details>
     </section>
   );
 }

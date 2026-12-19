@@ -49,6 +49,8 @@ export function Catalogue({ lignes, filtre, valeursIllisibles = false }: { ligne
           return (
             <section key={famille} className="rt-groupe" aria-labelledby={`famille-${famille}`} data-famille={famille}>
               <div className="rt-groupe-tete"><h3 className="display-sm" id={`famille-${famille}`}>{CATALOGUE_EQUIPE.familles[famille]}</h3></div>
+              <details className="rt-replie" open={filtre !== 'tous' || dans.length <= 6 || undefined} data-court={dans.length <= 6 || undefined}>
+              <summary className="bouton bouton-secondaire"><span className="rt-ferme">Voir les {dans.length} réponses</span><span className="rt-ouvert">Replier</span></summary>
               <ul className="rt-liste">
                 {dans.map((l) => {
                   const marque = marqueDe(l.manque);
@@ -82,6 +84,7 @@ export function Catalogue({ lignes, filtre, valeursIllisibles = false }: { ligne
                   );
                 })}
               </ul>
+              </details>
             </section>
           );
         })}

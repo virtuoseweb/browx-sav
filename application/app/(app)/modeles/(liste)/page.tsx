@@ -5,6 +5,7 @@
 // compris, version active, empreinte, flux et mode), inchangé, sous « Détails techniques ». Groupe (liste) : son loading.tsx n'enveloppe pas
 // /modeles/[code].
 import Link from 'next/link';
+import type { ReactNode } from 'react';
 import { EnTeteEquipe } from '../../../../components/crm.tsx';
 import { ReglagesEcran } from '../../../../components/reglages-ecran.tsx';
 import { base } from '../../../../lib/base.ts';
@@ -33,6 +34,7 @@ import { reglagesAffiches } from '../../../../../store/reglages.ts';
 import { Catalogue } from '../../../../components/catalogue-modeles.tsx';
 import type { FiltreCatalogue, LigneCatalogue } from '../../../../components/catalogue-modeles.tsx';
 import { ValeursManquantes } from '../../../../components/valeurs-modele.tsx';
+import { FiltreReponsesTypes } from '../../../../components/filtre-reponses-types.tsx';
 import { lireLignesValeurs } from '../../../../../store/valeurs-lecture.ts';
 import { valeursVides } from '../../../../../core/valeurs.ts';
 import { ToutesLesInformations } from '../../../../components/informations-textes.tsx';
@@ -45,6 +47,18 @@ export const metadata = { title: `${REPONSES_TYPES.titre} · SAV Brow.X` };
 const FAMILLE_SUJET: Record<EtatSujet, Famille> = { observe: 'etat-ombre', prepare: 'etat-brouillon', repond: 'etat-envoi', pause: 'etat-attention' };
 const jour = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', day: 'numeric', month: 'long', year: 'numeric' });
 
+// Un sujet de plus de REPLI_AU_DELA réponses est replié (la page faisait plus de 20 000 px) ; la recherche en tête l'ouvre.
+export const REPLI_AU_DELA = 6;
+export function Repli({ n, ouvert = false, children }: { n: number; ouvert?: boolean; children: ReactNode }) {
+  if (n <= REPLI_AU_DELA) return <>{children}</>;
+  return (
+    <details className="rt-replie" open={ouvert || undefined}>
+      <summary className="bouton bouton-secondaire"><span className="rt-ferme">Voir les {n} réponses</span><span className="rt-ouvert">Replier</span></summary>
+      {children}
+    </details>
+  );
+}
+
 function ListeEquipe({ modeles, p, courante }: { modeles: ModeleEffectif[]; p: PhraseEtat; courante: string }) {
   const par = new Map(modeles.map((m) => [m.code, m]));
   // En pause ou illisible, phraseEtat ne rend aucun sujet : aucun marqueur (jamais « Je réponds seule » pendant une pause).
@@ -53,7 +67,7 @@ function ListeEquipe({ modeles, p, courante }: { modeles: ModeleEffectif[]; p: P
     .map((flux) => ({ flux, codes: CODES_EQUIPE.filter((c) => FLUX_DU_CODE[c] === flux) }))
     .filter((g) => g.codes.length > 0);
   return (
-    <div className="rt-groupes">
+    <div className="rt-groupes" id="rt-par-sujet">
       {groupes.map(({ flux, codes }) => {
         const etat = etats.get(flux) ?? null;
         return (
@@ -62,6 +76,7 @@ function ListeEquipe({ modeles, p, courante }: { modeles: ModeleEffectif[]; p: P
               <h2 className="display-sm" id={`sujet-${flux}`}>{FLUX_EQUIPE[flux]}</h2>
               {etat !== null && <Marqueur famille={FAMILLE_SUJET[etat]}>{ETAT_SUJET_EQUIPE[etat]}</Marqueur>}
             </div>
+            <Repli n={codes.length}>
             <ul className="rt-liste">
               {codes.map((c) => {
                 const m = par.get(c);
@@ -78,6 +93,7 @@ function ListeEquipe({ modeles, p, courante }: { modeles: ModeleEffectif[]; p: P
                 );
               })}
             </ul>
+            </Repli>
           </section>
         );
       })}
@@ -167,6 +183,12 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
       <EnTeteEquipe ariane={[{ href: '/reglages', libelle: NAVIGATION.reglages }]} titre={REPONSES_TYPES.titre} courant={REPONSES_TYPES.titre}
         phrase={<p className="secondaire marge-nulle">{REPONSES_TYPES.intro}</p>} />
       <ReglagesEcran ecran="reponses_types" q={recherche} />
+      <FiltreReponsesTypes parties={[
+        { ancre: 'rt-par-sujet', libelle: 'Par sujet' }, { ancre: 'titre-catalogue', libelle: 'Autres réponses' },
+        ...(lignesValeurs === null ? [] : [{ ancre: 'titre-manques', libelle: 'À renseigner' }]),
+        ...(appris === null ? [] : [{ ancre: 'titre-appris', libelle: 'Appris par le service' }]),
+        { ancre: 'titre-reponses-equipe', libelle: 'Réponses de l’équipe' },
+      ]} />
       {etatDit !== null && etatDit !== undefined && <p className={`rg-message rt-message rt-etat marge-nulle ${p.cas === 'marche' ? 'etat-ombre' : 'etat-echec'}`} data-cas={p.cas}>{etatDit}</p>}
       <ListeEquipe modeles={modeles} p={p} courante={session?.user?.email ?? ''} />
       <Catalogue lignes={lignes} filtre={filtre} valeursIllisibles={lignesValeurs === null} />
@@ -193,6 +215,8 @@ async function DetailsTechniques({ modeles }: { modeles: ModeleEffectif[] }) {
         <h2 className="display-sm" id="details-techniques">Détails techniques</h2>
         <span className="caption secondaire">Les {modeles.length} modèles, tickets Futurlog et catalogue H10 compris. Chaque enregistrement crée une version, journalisée ; sans version en base, le fichier du dépôt fait foi.</span>
       </div>
+      <details className="rt-replie" data-replie="technique">
+      <summary className="bouton bouton-secondaire"><span className="rt-ferme">Voir le tableau des {modeles.length} modèles</span><span className="rt-ouvert">Replier</span></summary>
       <div className="tableau-cadre">
         <table className="empilable md-liste">
           <caption className="masque">Modèles et version active</caption>
@@ -223,6 +247,7 @@ async function DetailsTechniques({ modeles }: { modeles: ModeleEffectif[] }) {
           </tbody>
         </table>
       </div>
+      </details>
       </section>
       )}
     </>
