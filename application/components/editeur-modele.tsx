@@ -121,8 +121,10 @@ const aPrenom = (texte: string) => texte.includes('{prenom}');
 // `depart` : réponses enregistrées par l'équipe (« Partir d'une réponse enregistrée », H12 c) ; `permises` : variables que ce texte peut recevoir.
 // Le texte choisi remplace celui de la zone, côté navigateur seulement, après traduction de ses variables par la table fermée ; rien n'est
 // enregistré tant que la personne ne clique pas sur « Enregistrer » (même contrôle serveur que toute saisie).
-export function EditeurTexte({ code, corps, attendue, variables, retour = null, valeurs = [], depart = [], permises = variables, origine = null }: {
-  code: string; corps: string; attendue: string; variables: readonly string[]; retour?: string | null; origine?: string | null;
+// `departChoisi` (réunion du 2026-12-17) : réponse enregistrée déjà choisie (lien « Utiliser pour… » de la liste des réponses de l'équipe) ; son texte
+// est montré, rien n'est remplacé avant « Utiliser ce texte », rien n'est enregistré avant « Enregistrer ».
+export function EditeurTexte({ code, corps, attendue, variables, retour = null, valeurs = [], depart = [], permises = variables, origine = null, departChoisi = '' }: {
+  code: string; corps: string; attendue: string; variables: readonly string[]; retour?: string | null; origine?: string | null; departChoisi?: string;
   valeurs?: readonly { nom: string; description: string }[];
   depart?: readonly { id: number; titre: string; texte: string }[]; permises?: readonly string[];
 }) {
@@ -193,16 +195,20 @@ export function EditeurTexte({ code, corps, attendue, variables, retour = null, 
     changement();
   };
 
-  const [choisie, setChoisie] = useState('');
+  const [choisie, setChoisie] = useState(depart.some((d) => String(d.id) === departChoisi) ? departChoisi : '');
+  // Réponse reprise dans la zone, pas encore enregistrée : dit sous le choix jusqu'à « Annuler » ou l'enregistrement.
+  const [reprise, setReprise] = useState<string | null>(null);
+  const vueChoisie = depart.find((d) => String(d.id) === choisie) ?? null;
   const partirDe = () => {
     const z = zone.current;
-    const r = depart.find((d) => String(d.id) === choisie);
-    if (z === null || r === undefined) return;
+    const r = vueChoisie;
+    if (z === null || r === null) return;
     const t = versReponseType(r.texte, permises);
     if (!t.ok) { setRefusLocal(DEPART_REPONSE.sans(t.sans.map((n) => DEPART_REPONSE.variables[n] ?? libelleVariable(n)))); return; }
     z.innerHTML = htmlDuTexte(segmentsDe(t.texte), descriptions);
     z.focus();
     changement();
+    setReprise(r.titre);
   };
 
   const annuler = () => {
@@ -214,6 +220,7 @@ export function EditeurTexte({ code, corps, attendue, variables, retour = null, 
     setModifie(false);
     setRefusLocal(null);
     setTexteCourant(corps);
+    setReprise(null);
   };
 
   const soumettre = (e: FormEvent<HTMLFormElement>) => {
@@ -245,16 +252,20 @@ export function EditeurTexte({ code, corps, attendue, variables, retour = null, 
       {/* Éditeur ouvert depuis le canvas d'un flux : l'enregistrement y revient (relu côté serveur, lib/canvas.ts retourCanvas). */}
       {origine !== null && <input type="hidden" name="origine" value={origine} />}
       {depart.length > 0 && (
-        <div className="rt-depart" role="group" aria-labelledby={`${id}-depart`} data-depart-reponse="">
+        <div className="rt-depart" id="depart" role="group" aria-labelledby={`${id}-depart`} data-depart-reponse="">
           <label className="rt-etiquette" id={`${id}-depart`} htmlFor={`${id}-choix`}>{DEPART_REPONSE.titre}</label>
           <div className="rt-depart-ligne">
+            {/* Réunion du 2026-12-17 : choisir ne fait rien d'autre que montrer le texte ; « Utiliser ce texte » le pose, « Enregistrer » l'enregistre. */}
             <select id={`${id}-choix`} className="champ" value={choisie} onChange={(e) => setChoisie(e.target.value)} data-depart-choix="">
               <option value="">{DEPART_REPONSE.choisir}</option>
               {depart.map((d) => <option key={d.id} value={d.id}>{d.titre}</option>)}
             </select>
             <button type="button" className="bouton bouton-secondaire" onClick={partirDe} disabled={choisie === ''} data-depart-reprendre="">{DEPART_REPONSE.reprendre}</button>
           </div>
-          <p className="caption secondaire marge-nulle">{DEPART_REPONSE.aide}</p>
+          {vueChoisie !== null && <pre className="md-rendu rt-depart-texte" data-depart-texte="">{vueChoisie.texte}</pre>}
+          {reprise !== null && modifie
+            ? <p className="rg-message etat-attention marge-nulle" role="status" data-depart-repris="">{DEPART_REPONSE.reprise(reprise)}</p>
+            : <p className="caption secondaire marge-nulle">{DEPART_REPONSE.aide}</p>}
         </div>
       )}
       <span className="rt-etiquette" id={`${id}-etiquette`}>{REPONSES_TYPES.champ}</span>

@@ -176,7 +176,7 @@ export default async function Page({ params, searchParams }: { params: Promise<{
           </div>
           {manque.texte.length > 0 && <p className="rg-message etat-attention marge-nulle" data-a-completer="">{CATALOGUE_EQUIPE.pretSaufValeur}</p>}
           <EditeurTexte key={attendue} code={code} corps={bloc.corps} attendue={attendue} variables={variables} retour={valide !== undefined ? null : retour} valeurs={valeurs}
-            depart={reponsesEnregistrees.map((x) => ({ id: x.id, titre: x.titre, texte: x.texte }))} permises={VARIABLES_PERMISES[code]} />
+            depart={reponsesEnregistrees.map((x) => ({ id: x.id, titre: x.titre, texte: x.texte }))} permises={VARIABLES_PERMISES[code]} departChoisi={seule(r.depart) ?? ''} />
           <InformationsDuTexte code={code} />
           {manque.condition.length > 0 && (
             <div className="rt-valeurs" data-valeurs-plus-tard="">

@@ -80,6 +80,7 @@
 .dm-apercu .bouton { justify-self: start; }
 .dm-rendu { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-family: inherit; font-size: 14px; line-height: 20px; color: var(--ink); }
 .dm-refus-liste { margin: 0; padding-left: var(--e-4); color: var(--error-deep); }
+.dm-refus { display: grid; gap: var(--e-1); padding: var(--e-2) var(--e-3); border-radius: var(--r-sm); background: var(--error-soft); color: var(--error-deep); }
 @media (max-width: 600px) {
   .dm-outils { padding: var(--e-3); }
   .dm-apercu .bouton { justify-self: stretch; }

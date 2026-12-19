@@ -1542,8 +1542,9 @@ export const REPONSES_TYPES = {
 export const DEPART_REPONSE = {
   titre: 'Partir d’une réponse enregistrée',
   choisir: 'Choisir une réponse',
-  reprendre: 'Reprendre ce texte',
-  aide: 'Le texte remplace celui ci-dessous. Relisez-le, puis enregistrez.',
+  reprendre: 'Utiliser ce texte',
+  aide: 'Choisir une réponse montre son texte. «\u00a0Utiliser ce texte\u00a0» le met à la place du texte ci-dessous ; rien n’est enregistré avant «\u00a0Enregistrer\u00a0».',
+  reprise: (titre: string) => `Texte repris de «\u00a0${titre}\u00a0». Pas encore enregistré : cochez la case, puis cliquez sur «\u00a0Enregistrer\u00a0».`,
   sans: (noms: readonly string[]) => `Cette réponse contient ${noms.length > 1 ? 'des informations' : 'une information'} que ce texte ne peut pas recevoir : ${noms.join(', ')}. Retirez-les de la réponse enregistrée ou écrivez le texte ici.`,
   variables: { nom: 'nom de la cliente', email: 'adresse e-mail', telephone: 'n° de téléphone', adresse: 'adresse postale', numero_suivi: 'n° de suivi' } as Record<string, string>,
 } as const;
