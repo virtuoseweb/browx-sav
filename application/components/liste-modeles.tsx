@@ -1,0 +1,89 @@
+'use client';
+// Sélecteur de réponses types (« Répondre » et « Échanges avec Futurlog ») : un bouton ouvre la liste entière, rangée par rubrique, avec une
+// recherche dans le titre et le texte. Un clic sur une ligne montre le texte entier à côté (Brow.X, 2026-12-19 : « on ne peut pas voir et choisir
+// un message type avant de l'insérer ») ; seul « Insérer ce texte » le pose dans le champ (geste du parent). Rien n'est envoyé.
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
+
+export interface ElementListe { cle: string; rubrique: string; titre: string; apercu: string; texte: string; aCompleter?: boolean; alerte?: string }
+
+const plier = (t: string): string => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+export function ListeModeles({ libelle, chercher, aucune, aCompleter, elements, onChoisir, remplace = 'Remplace le texte du champ.' }: {
+  libelle: string; chercher: string; aucune: string; aCompleter: string; elements: readonly ElementListe[]; onChoisir: (cle: string) => void; remplace?: string;
+}) {
+  const id = useId();
+  const [ouvert, setOuvert] = useState(false);
+  const [q, setQ] = useState('');
+  const [vu, setVu] = useState<string | null>(null);
+  const champ = useRef<HTMLInputElement>(null);
+  const boite = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (ouvert) champ.current?.focus(); }, [ouvert]);
+  // Fermée par Échap ou par un clic hors de la liste.
+  useEffect(() => {
+    if (!ouvert) return;
+    const clic = (e: MouseEvent) => { if (boite.current !== null && !boite.current.contains(e.target as Node)) setOuvert(false); };
+    document.addEventListener('mousedown', clic);
+    return () => document.removeEventListener('mousedown', clic);
+  }, [ouvert]);
+  const mots = plier(q).split(/\s+/).filter((m) => m !== '');
+  const vus = useMemo(() => elements.filter((e) => {
+    const t = plier(`${e.titre} ${e.rubrique} ${e.apercu}`);
+    return mots.every((m) => t.includes(m));
+  }), [elements, mots.join(' ')]);
+  const ordre = [...new Set(elements.map((e) => e.rubrique))];
+  const rubriques = ordre.filter((r) => vus.some((e) => e.rubrique === r));
+  const choisir = (cle: string) => { onChoisir(cle); setOuvert(false); setQ(''); setVu(null); };
+  const montre = vus.find((e) => e.cle === vu) ?? null;
+  return (
+    <div className="lm" ref={boite} data-liste-modeles onKeyDown={(e) => { if (e.key === 'Escape') setOuvert(false); }}>
+      <button type="button" className="bouton bouton-secondaire lm-bouton" aria-expanded={ouvert} aria-controls={`${id}-liste`} onClick={() => setOuvert((o) => !o)} data-ouvrir-liste>
+        {libelle} <span className="caption secondaire">({elements.length})</span>
+      </button>
+      {ouvert && (
+        <div className="lm-panneau carte" id={`${id}-liste`}>
+          <input ref={champ} type="search" className="champ" placeholder={chercher} aria-label={chercher} value={q} onChange={(e) => setQ(e.target.value)} data-chercher-modele />
+          <div className="lm-corps">
+            <div className="lm-defile">
+              {vus.length === 0 && <p className="secondaire marge-nulle">{aucune}</p>}
+              {rubriques.map((r) => (
+                <div key={r} className="lm-rubrique">
+                  <p className="carte-libelle marge-nulle lm-rubrique-titre">{r}</p>
+                  <ul className="lm-liste">
+                    {vus.filter((e) => e.rubrique === r).map((e) => (
+                      <li key={e.cle}>
+                        <button type="button" className="lm-choix" aria-pressed={e.cle === vu} onClick={() => setVu(e.cle)} onDoubleClick={() => choisir(e.cle)} data-choix-modele={e.cle}>
+                          <span className="lm-titre">{e.titre}{e.aCompleter && <span className="marqueur etat-attention lm-marque">{aCompleter}</span>}{e.alerte !== undefined && <span className="marqueur etat-echec lm-marque" data-alerte-modele>{e.alerte}</span>}</span>
+                          <span className="caption secondaire lm-apercu">{e.apercu}</span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </div>
+            <div className="lm-vue" aria-live="polite" data-apercu-modele={montre?.cle ?? ''}>
+              {montre === null ? <p className="secondaire marge-nulle">Cliquez sur une réponse pour lire son texte en entier avant de l’insérer.</p> : (
+                <>
+                  <p className="fort marge-nulle">{montre.titre}</p>
+                  {montre.alerte !== undefined && <p className="marge-nulle"><span className="marqueur etat-echec">{montre.alerte}</span></p>}
+                  <div className="lm-texte">{montre.texte}</div>
+                  <div className="rangee lm-actions">
+                    <button type="button" className="bouton bouton-principal" onClick={() => choisir(montre.cle)} data-inserer-modele>Insérer ce texte</button>
+                    <span className="caption secondaire">{remplace}</span>
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Début du texte, sur une ligne : la salutation sautée, 140 caractères au plus.
+export function apercu(t: string): string {
+  const lignes = t.split('\n').map((l) => l.trim()).filter((l) => l !== '' && !/^(bonjour|hello|hola|bonsoir)\b/i.test(l));
+  const s = lignes.join(' ');
+  return s.length > 140 ? `${s.slice(0, 139).trimEnd()}…` : s;
+}

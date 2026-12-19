@@ -237,7 +237,7 @@ export default async function Demande({ params, searchParams }: { params: Promis
     })(),
     etatsFuturlogDe(db, numeros),
     numeros.length === 0 ? Promise.resolve([]) : db.select({
-      commande: observationsColis.commande, etat: observationsColis.etat, etatDepuis: observationsColis.etatDepuis, derniereVue: observationsColis.derniereVue,
+      commande: observationsColis.commande, etat: observationsColis.etat, etatDepuis: observationsColis.etatDepuis, derniereVue: observationsColis.derniereVue, livreeVue: observationsColis.livreeVueLe,
     }).from(observationsColis).where(inArray(observationsColis.commande, numeros)),
     // Lot L12 : la même lecture que le refus du serveur (preparerEnvoiManuel), fil par fil ; contre-revue L14 : et les dossiers qui portent un envoi
     // `ambigu` lié (autres que celui-ci), nommés dans les Détails techniques avec un lien vers leur fiche, où se fait la levée.

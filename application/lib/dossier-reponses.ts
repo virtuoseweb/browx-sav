@@ -2,12 +2,19 @@
 // de la cliente et l'enquête pour « Proposer une réponse ». Lecture seule ; rien n'est envoyé ni écrit ici.
 import 'server-only';
 import { estAdresseBrowX } from '../../jobs/entree.ts';
-import { CODES_MESSAGE } from '../../core/modeles.ts';
+import { CODES_MESSAGE, CODES_TICKET, estCodeModele } from '../../core/modeles.ts';
+import type { CodeModele } from '../../core/modeles.ts';
+import { FAMILLES_MODELES, MODELES_CATALOGUE } from '../../core/catalogue-modeles.ts';
+import type { FamilleModele } from '../../core/catalogue-modeles.ts';
+import { FLUX_DU_CODE } from '../../store/db.ts';
+import { sujetEtTexte } from './modeles-futurlog.ts';
+import type { ModeleFuturlog } from './modeles-futurlog.ts';
+import { REPONDRE, RUBRIQUE_REPONSE } from './vocabulaire-repondre.ts';
 import type { EnqueteCodee } from '../../core/proposition.ts';
 import type { MessageClient } from '../../core/enquete.ts';
 import { hacherDemandeur } from '../../store/db.ts';
 import type { Db } from '../../store/db.ts';
-import { contenuActif } from '../../store/modeles.ts';
+import { contenuActif, contenusActifs } from '../../store/modeles.ts';
 import { listerReponses } from '../../store/reponses-equipe.ts';
 import { dossier, lecteurSql } from '../../store/vue-client.ts';
 import { base } from './base.ts';
@@ -18,25 +25,53 @@ import { garderFils, lireFilsGardes } from '../../store/fils-gardes.ts';
 import type { FilGarde } from '../../store/fils-gardes.ts';
 import type { FilGmail } from '../../connectors/gmail.ts';
 import { lireEnqueteDemande } from './enquete-lue.ts';
-import { NOM_MODELE, decouperBloc } from './modeles.ts';
+import { CODES_CATALOGUE_EQUIPE, CODES_EQUIPE, NOM_MODELE, decouperBloc } from './modeles.ts';
 
-export interface ChoixReponse { cle: string; groupe: 'browx' | 'equipe'; titre: string; texte: string }
+export interface ChoixReponse { cle: string; groupe: 'browx' | 'equipe'; rubrique: string; titre: string; texte: string }
 
-// Les neuf messages de Brow.X (version active en base, sinon fichier : le texte exact que verrait la cliente) puis les réponses de l'équipe.
-// Un modèle illisible est écarté sans bloquer la page (jamais une erreur 500 sur la demande).
+// Rubrique de chaque message de Brow.X : sa famille au catalogue, sinon celle de son sujet (messages du routeur hors catalogue).
+const FAMILLE_DU_FLUX: Record<string, FamilleModele> = {
+  flux_1: 'livraison', flux_4: 'livraison', flux_2: 'remboursement', flux_3: 'reclamation', produit_defectueux: 'reclamation',
+  question_produit: 'produits', precision: 'commande',
+};
+const FAMILLE_DU_CODE = new Map(MODELES_CATALOGUE.map((m) => [m.code, m]));
+const familleDe = (code: string): FamilleModele => FAMILLE_DU_CODE.get(code)?.famille ?? FAMILLE_DU_FLUX[FLUX_DU_CODE[code as keyof typeof FLUX_DU_CODE] ?? ''] ?? 'commande';
+
+// Tous les messages aux clientes que l'équipe peut envoyer (ceux du routeur et du catalogue, version active en base, sinon fichier : le texte
+// exact que verrait la cliente), rangés par rubrique, puis les réponses de l'équipe. Un modèle illisible est écarté sans bloquer la page.
 export async function choixReponses(db: Db): Promise<ChoixReponse[]> {
-  const [browx, equipe] = await Promise.all([
-    Promise.all(CODES_MESSAGE.map(async (code): Promise<ChoixReponse[]> => {
-      try {
-        const corps = decouperBloc(await contenuActif(db, code, DOSSIER_MODELES_APP))?.corps;
-        return corps === undefined ? [] : [{ cle: `modele-${code}`, groupe: 'browx', titre: NOM_MODELE[code]!, texte: corps }];
-      } catch {
-        return [];
-      }
-    })),
+  const codes = [...new Set([...CODES_EQUIPE, ...CODES_CATALOGUE_EQUIPE])] as CodeModele[];
+  const [contenus, equipe] = await Promise.all([
+    contenusActifs(db, codes, DOSSIER_MODELES_APP).catch(() => new Map<CodeModele, string>()),
     listerReponses(db).catch(() => []),
   ]);
-  return [...browx.flat(), ...equipe.map((r): ChoixReponse => ({ cle: `equipe-${r.id}`, groupe: 'equipe', titre: r.titre, texte: r.texte }))];
+  const browx = codes.flatMap((code): ChoixReponse[] => {
+    const md = contenus.get(code);
+    const corps = md === undefined ? undefined : decouperBloc(md)?.corps;
+    return corps === undefined ? [] : [{ cle: `modele-${code}`, groupe: 'browx', rubrique: RUBRIQUE_REPONSE[familleDe(code)], titre: NOM_MODELE[code] ?? code, texte: corps }];
+  });
+  const ordre = (r: string) => FAMILLES_MODELES.findIndex((f) => RUBRIQUE_REPONSE[f] === r);
+  browx.sort((a, b) => ordre(a.rubrique) - ordre(b.rubrique) || a.titre.localeCompare(b.titre, 'fr'));
+  return [...browx, ...equipe.map((r): ChoixReponse => ({ cle: `equipe-${r.id}`, groupe: 'equipe', rubrique: REPONDRE.groupeEquipe, titre: r.titre, texte: r.texte }))];
+}
+
+// Modèles de tickets Futurlog (F1 à F9), objet et texte lus dans leur .md actif ; les relances d'abord quand on répond dans un ticket.
+const TITRE_FUTURLOG: Record<string, string> = {
+  F1: 'Colis immobile : réclamation', F2: 'Erreur de préparation', F3: 'Livré non reçu', F4: 'erreur de préparation', F5: 'livré non reçu', F8: 'colis immobile',
+};
+const CODES_FUTURLOG = MODELES_CATALOGUE.filter((m) => m.role === 'ticket').map((m) => m.code);
+export async function modelesFuturlog(db: Db): Promise<ModeleFuturlog[]> {
+  const codes = [...new Set([...CODES_TICKET, ...CODES_FUTURLOG])].filter(estCodeModele);
+  const contenus = await contenusActifs(db, codes, DOSSIER_MODELES_APP).catch(() => new Map<CodeModele, string>());
+  return codes.flatMap((code): ModeleFuturlog[] => {
+    const md = contenus.get(code);
+    const st = md === undefined ? null : sujetEtTexte(md);
+    if (st === null) return [];
+    const relance = /^Relance/i.test(st.sujet) || /^Relance Futurlog/.test(NOM_MODELE[code] ?? '');
+    const nom = TITRE_FUTURLOG[code] ?? (NOM_MODELE[code] ?? code).replace(/^(Ticket|Relance) Futurlog : /, '');
+    const titre = nom.charAt(0).toLocaleUpperCase('fr-FR') + nom.slice(1);
+    return [{ cle: code, titre: relance && !/^relance/i.test(titre) ? `Relance : ${nom}` : titre, sujet: st.sujet, texte: st.texte, relance }];
+  }).sort((a, b) => a.titre.localeCompare(b.titre, 'fr'));
 }
 
 // Dernier message de la cliente du fil choisi (ni brouillon, ni de Brow.X, ni d'une autre adresse que celle du demandeur), lu dans Gmail à l'instant.
