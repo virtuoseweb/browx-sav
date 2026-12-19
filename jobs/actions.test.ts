@@ -726,9 +726,9 @@ describe('fenêtre d\'envoi (C2) à l\'instant même', () => {
   it('hors fenêtre : la ligne reste planifie, sans compteur ; dans la fenêtre au passage suivant : envoyée', async () => {
     // L'échéance du samedi est celle d'une décision du vendredi : au_plus_tot trop ancienne serait périmée (ENVOI_PERIME_JOURS).
     for (const [nom, instant, echeance, suivant] of [['après 20 h 30', PARIS_2045, '2026-11-10T09:00:00.000Z', PARIS_11H], ['avant 10 h 30', new Date('2026-11-10T09:00:00Z'), '2026-11-10T09:00:00.000Z', PARIS_11H],
-      ['samedi', new Date('2026-11-14T10:00:00Z'), '2026-11-14T08:00:00.000Z', new Date('2026-11-15T18:30:00Z')], // le passage suivant d'un samedi est le dimanche 19 h 30
-      ['dimanche à 11 h', new Date('2026-11-15T10:00:00Z'), '2026-11-15T08:00:00.000Z', new Date('2026-11-15T18:30:00Z')],
-      ['dimanche avant 19 h 00', new Date('2026-11-15T17:59:00Z'), '2026-11-15T08:00:00.000Z', new Date('2026-11-15T18:30:00Z')]] as const) {
+      ['samedi', new Date('2026-11-14T10:00:00Z'), '2026-11-14T08:00:00.000Z', new Date('2026-11-15T10:00:00Z')], // le passage suivant d'un samedi est le dimanche 11 h (Brow.X, 2026-12-17)
+      ['dimanche avant 10 h 30', new Date('2026-11-15T09:00:00Z'), '2026-11-15T08:00:00.000Z', new Date('2026-11-15T10:00:00Z')],
+      ['dimanche après 20 h 30', new Date('2026-11-15T19:31:00Z'), '2026-11-15T08:00:00.000Z', new Date('2026-11-16T10:00:00Z')]] as const) {
       const w = monde({ maintenant: instant });
       const l = await planifie(w, 'f1', 'T6', { sortie: { envoiAuPlusTot: echeance } });
       await w.ecriture.executerDus();
@@ -739,8 +739,10 @@ describe('fenêtre d\'envoi (C2) à l\'instant même', () => {
     }
   });
 
-  it('dans la fenêtre étendue (Brow.X, 2026-11-30) : à 17 h 45 en semaine et le dimanche à 19 h 35, la ligne part ; le même dimanche à 20 h 31, non', async () => {
+  it('dans la fenêtre étendue (Brow.X, 2026-11-30) : à 17 h 45 en semaine et le dimanche à 11 h, 12 h et 19 h 35, la ligne part ; le même dimanche à 10 h 29 et à 20 h 31, non', async () => {
     for (const [nom, instant, echeance, part] of [['mardi 17 h 45', PARIS_1745, '2026-11-10T09:00:00.000Z', true], ['mardi 20 h 30', new Date('2026-11-10T19:30:00Z'), '2026-11-10T09:00:00.000Z', true],
+      ['dimanche 11 h', new Date('2026-11-15T10:00:00Z'), '2026-11-15T08:00:00.000Z', true], ['dimanche 12 h', new Date('2026-11-15T11:00:00Z'), '2026-11-15T08:00:00.000Z', true],
+      ['dimanche 10 h 29', new Date('2026-11-15T09:29:00Z'), '2026-11-15T08:00:00.000Z', false],
       ['dimanche 19 h 35', new Date('2026-11-15T18:35:00Z'), '2026-11-15T17:30:00.000Z', true], ['dimanche 20 h 31', new Date('2026-11-15T19:31:00Z'), '2026-11-15T17:30:00.000Z', false]] as const) {
       const w = monde({ maintenant: instant });
       const l = await planifie(w, 'f1', 'T6', { sortie: { envoiAuPlusTot: echeance } });

@@ -5,7 +5,7 @@ Mis à jour le 21 novembre 2026. Il décrit l’application telle qu’elle est 
 
 ## 1. Ce que fait le service
 
-Le service lit les nouveaux e-mails de la boîte SAV à 11 h du lundi au vendredi, et à 19 h 30 du dimanche au vendredi (heure de Paris ; décision de Brow.X du 30 novembre 2026).
+Le service lit les nouveaux e-mails de la boîte SAV à 11 h et à 19 h 30 du dimanche au vendredi (heure de Paris ; décisions de Brow.X du 30 novembre et du 17 décembre 2026).
 Le samedi, il ne passe pas. On appelle ces moments la tournée.
 Pour chaque e-mail, il comprend le sujet : suivi de colis, rétractation, erreur de produit, livré non reçu, et les autres.
 Il vérifie la commande dans Shopify et le colis chez Futurlog.

@@ -33,10 +33,12 @@ describe('fils gardés : sans base', () => {
 });
 
 describe('reprises : prochain passage (sans base)', () => {
-  it('11 h du lundi au vendredi, 19 h 30 du dimanche au vendredi, heure de Paris', () => {
+  it('11 h et 19 h 30 du dimanche au vendredi, heure de Paris', () => {
     assert.equal(prochainPassage(new Date('2026-12-15T10:05:00Z')).toISOString(), '2026-12-15T18:30:00.000Z'); // mardi 11 h 05 : 19 h 30
     assert.equal(prochainPassage(new Date('2026-12-15T19:45:00Z')).toISOString(), '2026-12-16T10:00:00.000Z'); // mardi soir : mercredi 11 h
-    assert.equal(prochainPassage(new Date('2026-12-19T20:00:00Z')).toISOString(), '2026-12-20T18:30:00.000Z'); // samedi soir : dimanche 19 h 30
+    assert.equal(prochainPassage(new Date('2026-12-19T20:00:00Z')).toISOString(), '2026-12-20T10:00:00.000Z'); // samedi soir : dimanche 11 h (Brow.X, 2026-12-17)
+    assert.equal(prochainPassage(new Date('2026-12-20T10:05:00Z')).toISOString(), '2026-12-20T18:30:00.000Z'); // dimanche 11 h 05 : dimanche 19 h 30
+    assert.equal(prochainPassage(new Date('2026-07-04T18:00:00Z')).toISOString(), '2026-07-05T09:00:00.000Z'); // samedi d'été : dimanche 11 h (9 h UTC)
   });
 });
 

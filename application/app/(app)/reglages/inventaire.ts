@@ -244,6 +244,15 @@ const PREPARE: Entree[] = [
     equipeVers: 'non', equipeBouton: REGLAGES_EQUIPE.couper, equipeEffet: 'Le service ne lira plus aucune pièce jointe : ces messages resteront à regarder. Seul Simon peut la rouvrir.',
     effets: ouiNon('L’IA lit de nouveau les pièces jointes demandées par les flux et appelle Claude avec la clé du projet.', 'L’IA ne lit plus aucune pièce jointe ; ces messages restent à regarder par l’équipe.'),
   },
+  // REPONSES-EXEMPLE-IA-1219 (Brow.X, 2026-12-19) : les réponses que vous enregistrez servent d'exemples de ton à la réponse préparée, jamais à un envoi seul.
+  {
+    cle: 'reponses_exemples_ia', ancre: 'reponses-exemples', section: 'prepare', libelle: 'Vos réponses types comme exemples', genre: 'interrupteur', equipeVoit: true,
+    mots: ouiNon('Ouvert', 'Coupé'),
+    phrases: ouiNon('Pour préparer une réponse, le service s’inspire du ton de trois de vos réponses types au plus, sans leurs noms ni leurs numéros. Il ne copie jamais leurs valeurs. Vous relisez, rien ne part sans votre clic.',
+      'Le service prépare ses réponses sans s’inspirer de vos réponses types. Seul Simon peut le rouvrir.'),
+    equipeVers: 'non', equipeBouton: REGLAGES_EQUIPE.couper, equipeEffet: 'Le service ne lira plus vos réponses types pour préparer une réponse. Seul Simon peut le rouvrir.',
+    effets: ouiNon('Chaque réponse préparée peut recevoir jusqu’à trois de vos réponses types comme exemples de ton, avec la clé du projet.', 'Les réponses préparées n’ont plus aucun exemple de vos réponses types.'),
+  },
   {
     cle: 'agent_actif', ancre: 'agent', section: 'prepare', libelle: REGLAGES_EQUIPE.agent, genre: 'interrupteur', equipeVoit: true,
     mots: ouiNon(REGLAGES_EQUIPE.agentOuvert, REGLAGES_EQUIPE.agentCoupe), phrases: ouiNon(REGLAGES_EQUIPE.agentOuvertPhrase, REGLAGES_EQUIPE.agentCoupePhrase),
@@ -631,7 +640,7 @@ export const ECRANS_REGLAGES = ['aujourdhui', 'demandes', 'a_confirmer', 'stocks
 export type EcranReglage = typeof ECRANS_REGLAGES[number];
 export const REGLAGES_PAR_ECRAN: Readonly<Record<EcranReglage, readonly string[]>> = {
   aujourdhui: ['envoi_actif', 'alertes_actives', 'plafond_envois_passage'],
-  demandes: ['envoi_manuel_actif', 'proposition_active', 'enquete_active', 'lecture_pieces_active', 'agent_actif', 'agent_questions_jour',
+  demandes: ['envoi_manuel_actif', 'proposition_active', 'enquete_active', 'lecture_pieces_active', 'reponses_exemples_ia', 'agent_actif', 'agent_questions_jour',
     'relance_cliente', 'relance_delai_jours_ouvres', 'cloture_apres_relance_jours_ouvres', 'fin_attente_sans_reponse'],
   a_confirmer: ['geste_annulation', 'geste_adresse', 'geste_renvoi', 'geste_retour', 'geste_tva', 'geste_remboursement', 'disjoncteur_gestes',
     'gestes_max_par_jour', 'renvois_max_par_jour', 'renvois_valeur_max_jour_centimes', 'renvois_max_par_demandeur_90_jours', 'remboursement_auto_max_centimes', 'remboursement_auto_max_jour_centimes'],

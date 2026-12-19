@@ -150,6 +150,10 @@ export const CLE_JUGE = 'juge_actif';
 // TRADUCTION-1215 : réponse proposée dans la langue de la cliente (réponse type, proposition) : traduite dans le champ, envoyée au clic seulement.
 // Absente = coupée.
 export const CLE_REPONSES_LANGUE_CLIENTE = 'reponses_langue_cliente';
+// REPONSES-EXEMPLE-IA-1219 (Brow.X, 2026-12-19) : les réponses enregistrées par l'équipe servent d'exemples de ton à la réponse préparée seulement
+// (core/exemples-equipe.ts, store/reponses-pretes.ts). ABSENTE = OUVERTE (seul `oui` ou l'absence ouvrent, toute autre valeur coupe) ; couper : toute
+// l'équipe ; rouvrir : administration.
+export const CLE_REPONSES_EXEMPLES = 'reponses_exemples_ia';
 // Relevé des tickets Futurlog au portail MyFuturLog (jobs/portail-futurlog.ts), réservé à l'administration dans les deux sens (il se connecte au
 // portail avec un mot de passe, par une interface non documentée). Actif par défaut (Simon, 2026-11-23) : absent ou `oui` ouvre, seul `non` coupe ;
 // toute autre valeur (illisible) coupe, comme les autres interrupteurs prudents (une valeur abîmée ne rouvre jamais une connexion). Coupé : ni
@@ -190,7 +194,7 @@ export const CLES_REGLABLES: readonly string[] = [
   // Module Marketing (lot M1, 2026-11-24, core/marketing-reglages.ts) : module (coupé par défaut, administration), envoi (ombre ; envoi : administration,
   // panneau), quota du jour (30 au plus) et fréquence par cliente ; lot M2 : appels à l'agent de contenu par jour ; lot M3 : fenêtre d'attribution des ventes.
   CLE_MARKETING_ACTIF, CLE_MARKETING_ENVOI, CLE_MARKETING_QUOTA, CLE_MARKETING_FREQUENCE, CLE_MARKETING_CONTENU_MAX, CLE_MARKETING_ATTRIBUTION,
-  CLE_REPONSES_LANGUE_CLIENTE,
+  CLE_REPONSES_LANGUE_CLIENTE, CLE_REPONSES_EXEMPLES,
   // Étiquettes de l'équipe par sujet (ETIQUETTES-1215, core/etiquettes.ts) : une clé par sujet, trois positions, appliquées en ombre seulement.
   ...CLES_ETIQUETTES,
 ];
@@ -244,7 +248,7 @@ export function valeurEffective(cle: string, brute: string | null): string {
   if (estCleAgent(cle)) return valeurAgent(cle, brute);
   if (cle === CLE_ENQUETE || cle === CLE_PROPOSITION || cle === CLE_SOUS_CATEGORIE || cle === CLE_MOTEUR || cle === CLE_VALEURS_RELECTURE || cle === CLE_JUGE || cle === CLE_REPONSES_LANGUE_CLIENTE) return brute === 'oui' ? 'oui' : 'non';
   if (sujetEtiquette(cle) !== null) return positionEtiquetteDeValeur(sujetEtiquette(cle)!, brute); // santé : jamais `service` (lève)
-  if (cle === CLE_PORTAIL_FUTURLOG) return brute === null || brute === 'oui' ? 'oui' : 'non';
+  if (cle === CLE_PORTAIL_FUTURLOG || cle === CLE_REPONSES_EXEMPLES) return brute === null || brute === 'oui' ? 'oui' : 'non';
   if (cle === CLE_RELANCE_FUTURLOG_ACTIVE) return relanceActiveDeValeur(brute) ? 'oui' : 'non';
   if (cle === CLE_DELAI_RELANCE_FUTURLOG) return String(delaiRelanceFuturlogDeValeur(brute));
   if (cle === CLE_RELANCE_FUTURLOG_MAX) return String(relanceFuturlogMaxDeValeur(brute));
@@ -349,7 +353,7 @@ export function sensDuChangement(cle: string, avant: string | null, apres: strin
   // Étiquettes (décision de Simon du 2026-12-15, 12 h 33 : « c'est à l'équipe de statuer elle-même ») : toute l'équipe, dans les trois sens. Elles ne
   // s'appliquent qu'en ombre et ne font que rendre une demande à l'équipe ; la santé ne peut jamais être `service` (valeurEffective lève).
   if (sujetEtiquette(cle) !== null) return 'arret';
-  if (cle === CLE_REPONSES_LANGUE_CLIENTE) return apres === 'non' ? 'arret' : 'depart'; // couper : toute l'équipe ; ouvrir : administration
+  if (cle === CLE_REPONSES_LANGUE_CLIENTE || cle === CLE_REPONSES_EXEMPLES) return apres === 'non' ? 'arret' : 'depart'; // couper : toute l'équipe ; ouvrir : administration
   if (cle === CLE_VALIDATION_TEXTES) return apres === 'oui' ? 'arret' : 'depart'; // exiger la validation des textes : arrêt ; la lever : administration
   if (cle === CLE_ENQUETE || cle === CLE_PROPOSITION || cle === CLE_SOUS_CATEGORIE || cle === CLE_LECTURE_PIECES || cle === CLE_MOTEUR || cle === CLE_VALEURS_RELECTURE || cle === CLE_JUGE || cle === CLE_PORTAIL_FUTURLOG) return apres === 'oui' ? 'depart' : 'arret';
   if (cle === CLE_FILS_REJOUES) return 'depart'; // jamais un arrêt : réservé à l'administration dans les deux sens (changerReglage)

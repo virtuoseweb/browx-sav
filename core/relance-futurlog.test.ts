@@ -110,7 +110,7 @@ describe('relance Futurlog : cadence de 4 jours calendaires (Brow.X, 2026-11-30)
   });
   it('prochaine date : premier passage du jour dernier envoi + délai (vendredi 4 décembre, 11 h à Paris)', () => {
     assert.equal(prochaineRelanceLe(CREE, 4).toISOString(), '2026-12-04T10:00:00.000Z');
-    // Samedi sans passage : un envoi le mardi 1er décembre donne le dimanche 6 à 19 h 30.
-    assert.equal(prochaineRelanceLe(new Date('2026-12-01T10:00:00Z'), 4).toISOString(), '2026-12-06T18:30:00.000Z');
+    // Samedi sans passage : un envoi le mardi 1er décembre donne le dimanche 6 à 11 h.
+    assert.equal(prochaineRelanceLe(new Date('2026-12-01T10:00:00Z'), 4).toISOString(), '2026-12-06T10:00:00.000Z');
   });
 });

@@ -738,7 +738,7 @@ describe('calendrier : fuseau de Paris, jours fériés, passages', () => {
     assert.equal(prochainEnvoi(new Date('2026-11-10T18:25:00Z'), recuLe).toISOString(), '2026-11-11T10:00:00.000Z'); // mer. férié -> mer. 11 h (D14)
     assert.equal(prochainEnvoi(new Date('2026-11-10T18:25:00Z'), recuLe, true).toISOString(), '2026-11-12T10:00:00.000Z'); // T1 : jour ouvré exigé -> jeu. 11 h
     const vendredi = new Date('2026-11-13T18:20:00Z'); // vendredi 19 h 20
-    assert.equal(prochainEnvoi(new Date('2026-11-13T18:25:00Z'), vendredi).toISOString(), '2026-11-15T18:30:00.000Z'); // samedi : rien, dimanche 19 h 30 (Brow.X, 2026-11-30)
+    assert.equal(prochainEnvoi(new Date('2026-11-13T18:25:00Z'), vendredi).toISOString(), '2026-11-15T10:00:00.000Z'); // samedi : rien, dimanche 11 h (Brow.X, 2026-12-17)
     assert.equal(prochainEnvoi(new Date('2026-11-13T18:25:00Z'), vendredi, true).toISOString(), '2026-11-16T10:00:00.000Z'); // T1 : jamais un dimanche -> lundi 11 h
     const ancien = new Date('2026-11-10T08:00:00Z');
     assert.equal(prochainEnvoi(new Date('2026-11-10T10:00:00Z'), ancien).toISOString(), '2026-11-10T10:00:00.000Z'); // 11 h : tout de suite
@@ -747,7 +747,8 @@ describe('calendrier : fuseau de Paris, jours fériés, passages', () => {
   it('premier passage qui suit un instant', () => {
     assert.equal(premierPassageApres(new Date('2026-11-10T09:00:00Z')).toISOString(), '2026-11-10T10:00:00.000Z');
     assert.equal(premierPassageApres(new Date('2026-11-10T10:00:01Z')).toISOString(), '2026-11-10T18:30:00.000Z'); // 19 h 30 le même jour (plus de 16 h)
-    assert.equal(premierPassageApres(new Date('2026-11-13T18:30:01Z')).toISOString(), '2026-11-15T18:30:00.000Z'); // vendredi soir : le dimanche 19 h 30, rien le samedi
+    assert.equal(premierPassageApres(new Date('2026-11-13T18:30:01Z')).toISOString(), '2026-11-15T10:00:00.000Z'); // vendredi soir : le dimanche 11 h, rien le samedi
+    assert.equal(premierPassageApres(new Date('2026-11-15T10:00:01Z')).toISOString(), '2026-11-15T18:30:00.000Z'); // dimanche après 11 h : le dimanche 19 h 30
     assert.equal(premierPassageApres(new Date('2026-11-15T18:30:01Z')).toISOString(), '2026-11-16T10:00:00.000Z'); // dimanche après 19 h 30 : lundi 11 h
   });
 });
@@ -1243,7 +1244,7 @@ describe('routeur : règles jouées seules à partir de r054 (T3 nominal)', () =
     assert.notEqual(s.envoiAuPlusTot, null);
   });
 
-  describe('D14 : jour férié (mercredi 11 novembre 2026), samedi sans créneau, dimanche 19 h 30', () => {
+  describe('D14 : jour férié (mercredi 11 novembre 2026), samedi sans créneau, dimanche 11 h', () => {
     const FERIE = '2026-11-11T11:00:00+01:00';
     const SAMEDI = '2026-11-14T11:00:00+01:00';
     const aLaDate = (id: string, maintenant: string) =>
@@ -1262,9 +1263,9 @@ describe('routeur : règles jouées seules à partir de r054 (T3 nominal)', () =
       assert.equal(s.codeMessage, 'T7');
       assert.equal(s.envoiAuPlusTot, '2026-11-11T10:00:00.000Z');
     });
-    it('T3 un samedi : report au dimanche 19 h 30 (témoin week-end)', () => {
+    it('T3 un samedi : report au dimanche 11 h (témoin week-end)', () => {
       const s = aLaDate('r054', SAMEDI);
-      assert.equal(s.envoiAuPlusTot, '2026-11-15T18:30:00.000Z'); // le samedi n'a aucun créneau : dimanche 19 h 30 (Brow.X, 2026-11-30)
+      assert.equal(s.envoiAuPlusTot, '2026-11-15T10:00:00.000Z'); // le samedi n'a aucun créneau : dimanche 11 h (Brow.X, 2026-12-17)
     });
     it('T1 un jour férié : aucune action ce jour-là (A0), ni exception ni envoi', () => {
       const s = aLaDate('r078', FERIE);
@@ -3523,16 +3524,16 @@ describe('n° annoncé au routeur : retour à la ligne simple et autre commande 
   });
 });
 
-// Décision de Brow.X du 2026-11-30 : passages à 11 h (lundi à vendredi) et 19 h 30 (lundi à vendredi et dimanche), plus de passage à 16 h, fenêtre d'envoi
-// 10 h 30 à 20 h 30 (le dimanche 19 h à 20 h 30). Dates : mardi 10 novembre 2026 (hiver), dimanche 15, samedi 14 ; mercredi 1er juillet (été), dimanche 5 juillet.
-describe('calendrier : passages de 11 h et 19 h 30, dimanche 19 h 30, fenêtre jusqu\'à 20 h 30 (Brow.X, 2026-11-30)', () => {
+// Décisions de Brow.X du 2026-11-30 (plus de passage à 16 h, fenêtre d'envoi 10 h 30 à 20 h 30) et du 2026-12-17 (11 h aussi le dimanche) : passages à 11 h
+// et 19 h 30 du dimanche au vendredi, rien le samedi. Dates : mardi 10 novembre 2026 (hiver), dimanche 15, samedi 14 ; mercredi 1er juillet (été), dimanche 5 juillet.
+describe('calendrier : passages de 11 h et 19 h 30, dimanche 11 h et 19 h 30, fenêtre jusqu\'à 20 h 30 (Brow.X, 2026-11-30 et 2026-12-17)', () => {
   const paris = (jour: string, hhmm: string): Date => new Date(`${jour}T${hhmm}:00+0${jour.startsWith('2026-07') ? 2 : 1}:00`);
   const MARDI = '2026-11-10';
   const SAMEDI = '2026-11-14';
   const DIMANCHE = '2026-11-15';
   const VENDREDI = '2026-11-13';
 
-  it('créneau : 11 h en semaine, 19 h 30 de 19 h 00 inclus à 20 h 30 exclu, dimanche 19 h 30 seul, samedi aucun, 16 h aucun', () => {
+  it('créneau : 11 h du dimanche au vendredi, 19 h 30 de 19 h 00 inclus à 20 h 30 exclu, samedi aucun, 16 h aucun', () => {
     assert.equal(creneauDeLInstant(paris(MARDI, '11:00')), '11h');
     assert.equal(creneauDeLInstant(paris(MARDI, '11:59')), '11h');
     assert.equal(creneauDeLInstant(paris(MARDI, '10:59')), null);
@@ -3544,7 +3545,9 @@ describe('calendrier : passages de 11 h et 19 h 30, dimanche 19 h 30, fenêtre j
     assert.equal(creneauDeLInstant(paris(MARDI, '20:29')), '19h30');
     assert.equal(creneauDeLInstant(paris(MARDI, '20:30')), null);
     assert.equal(creneauDeLInstant(paris(VENDREDI, '19:30')), '19h30');
-    assert.equal(creneauDeLInstant(paris(DIMANCHE, '11:00')), null); // pas de 11 h le dimanche
+    assert.equal(creneauDeLInstant(paris(DIMANCHE, '11:00')), '11h'); // 11 h aussi le dimanche (Brow.X, 2026-12-17)
+    assert.equal(creneauDeLInstant(paris(DIMANCHE, '10:59')), null);
+    assert.equal(creneauDeLInstant(paris(DIMANCHE, '12:00')), null);
     assert.equal(creneauDeLInstant(paris(DIMANCHE, '16:00')), null);
     assert.equal(creneauDeLInstant(paris(DIMANCHE, '19:30')), '19h30');
     assert.equal(creneauDeLInstant(paris(SAMEDI, '11:00')), null);
@@ -3564,17 +3567,19 @@ describe('calendrier : passages de 11 h et 19 h 30, dimanche 19 h 30, fenêtre j
     // 11 h : crons 9 h 07 et 10 h 07 UTC.
     assert.deepEqual([creneauDeLInstant(utc('2026-07-01', '09:07')), creneauDeLInstant(utc('2026-07-01', '10:07'))], ['11h', null]);
     assert.deepEqual([creneauDeLInstant(utc(MARDI, '09:07')), creneauDeLInstant(utc(MARDI, '10:07'))], [null, '11h']);
-    // Dimanche : le cron de 9 h et 10 h UTC n'existe pas (1-5), et 11 h n'est pas un créneau du dimanche.
-    assert.equal(creneauDeLInstant(utc(DIMANCHE, '10:07')), null);
+    // Dimanche : les mêmes crons de 9 h 07 et 10 h 07 UTC (cron 0-5), un seul tombe à 11 h, l'hiver comme l'été ; le samedi, aucun.
+    assert.deepEqual([creneauDeLInstant(utc(DIMANCHE, '09:07')), creneauDeLInstant(utc(DIMANCHE, '10:07'))], [null, '11h']);
+    assert.deepEqual([creneauDeLInstant(utc('2026-07-05', '09:07')), creneauDeLInstant(utc('2026-07-05', '10:07'))], ['11h', null]);
+    assert.deepEqual([creneauDeLInstant(utc(SAMEDI, '09:07')), creneauDeLInstant(utc(SAMEDI, '10:07'))], [null, null]);
   });
 
-  it('passagesDuJour : lundi à vendredi les deux, dimanche 19 h 30 seul, samedi aucun', () => {
+  it('passagesDuJour : dimanche à vendredi les deux, samedi aucun', () => {
     assert.deepEqual(passagesDuJour(2026, 11, 10).map((p) => p.nom), ['11h', '19h30']);
-    assert.deepEqual(passagesDuJour(2026, 11, 15).map((p) => p.nom), ['19h30']);
+    assert.deepEqual(passagesDuJour(2026, 11, 15).map((p) => p.nom), ['11h', '19h30']);
     assert.deepEqual(passagesDuJour(2026, 11, 14), []);
   });
 
-  it('envoi permis : 19 h 35 en semaine et le dimanche ; refusé le dimanche à 12 h, tout jour à 20 h 31, le samedi', () => {
+  it('envoi permis : 19 h 35 en semaine et le dimanche, 12 h le dimanche comme en semaine ; refusé avant 10 h 30 le dimanche, tout jour à 20 h 31, le samedi', () => {
     const ancien = (jour: string): Date => paris(jour, '08:00');
     assert.equal(envoiPermis(paris(MARDI, '19:35'), ancien(MARDI)), true);
     assert.equal(envoiPermis(paris(MARDI, '17:35'), ancien(MARDI)), true); // la fenêtre court maintenant jusqu'à 20 h 30
@@ -3583,8 +3588,9 @@ describe('calendrier : passages de 11 h et 19 h 30, dimanche 19 h 30, fenêtre j
     assert.equal(envoiPermis(paris(MARDI, '10:29'), ancien(MARDI)), false);
     assert.equal(envoiPermis(paris(DIMANCHE, '19:35'), ancien(DIMANCHE)), true);
     assert.equal(envoiPermis(paris(DIMANCHE, '19:00'), ancien(DIMANCHE)), true);
-    assert.equal(envoiPermis(paris(DIMANCHE, '12:00'), ancien(DIMANCHE)), false);
-    assert.equal(envoiPermis(paris(DIMANCHE, '18:59'), ancien(DIMANCHE)), false);
+    assert.equal(envoiPermis(paris(DIMANCHE, '12:00'), ancien(DIMANCHE)), true); // la fenêtre du dimanche est celle de la semaine (11 h part)
+    assert.equal(envoiPermis(paris(DIMANCHE, '11:00'), ancien(DIMANCHE)), true);
+    assert.equal(envoiPermis(paris(DIMANCHE, '10:29'), ancien(DIMANCHE)), false);
     assert.equal(envoiPermis(paris(DIMANCHE, '20:31'), ancien(DIMANCHE)), false);
     assert.equal(envoiPermis(paris(SAMEDI, '19:35'), ancien(SAMEDI)), false);
     assert.equal(envoiPermis(paris(SAMEDI, '11:00'), ancien(SAMEDI)), false);
@@ -3595,23 +3601,25 @@ describe('calendrier : passages de 11 h et 19 h 30, dimanche 19 h 30, fenêtre j
     assert.equal(envoiPermis(paris(MARDI, '19:35'), ancien(MARDI), true), true);
   });
 
-  it('prochain passage : jamais un créneau qui n\'existe pas (pas de 11 h le dimanche, rien le samedi, plus de 16 h)', () => {
+  it('prochain passage : jamais un créneau qui n\'existe pas (11 h le dimanche, rien le samedi, plus de 16 h)', () => {
     const recu = (jour: string): Date => paris(jour, '07:00');
     const iso = (d: Date): string => d.toISOString();
     assert.equal(iso(prochainPassage(paris(MARDI, '11:00'), recu(MARDI))), iso(paris(MARDI, '19:30'))); // et non 16 h
     assert.equal(iso(prochainPassage(paris(MARDI, '19:30'), recu(MARDI))), iso(paris('2026-11-11', '11:00')));
-    assert.equal(iso(prochainPassage(paris(VENDREDI, '20:00'), recu(VENDREDI))), iso(paris(DIMANCHE, '19:30'))); // samedi rien
-    assert.equal(iso(prochainPassage(paris(SAMEDI, '12:00'), recu(SAMEDI))), iso(paris(DIMANCHE, '19:30')));
-    assert.equal(iso(prochainPassage(paris(DIMANCHE, '10:00'), recu(DIMANCHE))), iso(paris(DIMANCHE, '19:30'))); // pas de 11 h le dimanche
+    assert.equal(iso(prochainPassage(paris(VENDREDI, '20:00'), recu(VENDREDI))), iso(paris(DIMANCHE, '11:00'))); // samedi rien
+    assert.equal(iso(prochainPassage(paris(SAMEDI, '12:00'), recu(SAMEDI))), iso(paris(DIMANCHE, '11:00')));
+    assert.equal(iso(prochainPassage(paris(DIMANCHE, '10:00'), recu(DIMANCHE))), iso(paris(DIMANCHE, '11:00'))); // 11 h le dimanche
+    assert.equal(iso(prochainPassage(paris(DIMANCHE, '11:00'), recu(DIMANCHE))), iso(paris(DIMANCHE, '19:30')));
     assert.equal(iso(prochainPassage(paris(DIMANCHE, '19:30'), recu(DIMANCHE))), iso(paris('2026-11-16', '11:00')));
     // T1 : jour ouvré exigé, donc pas de dimanche.
     assert.equal(iso(prochainPassage(paris(VENDREDI, '20:00'), recu(VENDREDI), true)), iso(paris('2026-11-16', '11:00')));
-    assert.equal(iso(dateEnvoi(paris(SAMEDI, '12:00'), recu(SAMEDI), null, null)), iso(paris(DIMANCHE, '19:30')));
+    assert.equal(iso(dateEnvoi(paris(SAMEDI, '12:00'), recu(SAMEDI), null, null)), iso(paris(DIMANCHE, '11:00')));
   });
 
-  it('premier passage après un instant : le dimanche 19 h 30, jamais le samedi ni un 11 h du dimanche', () => {
-    assert.equal(premierPassageApres(paris(SAMEDI, '08:00')).toISOString(), paris(DIMANCHE, '19:30').toISOString());
-    assert.equal(premierPassageApres(paris(DIMANCHE, '08:00')).toISOString(), paris(DIMANCHE, '19:30').toISOString());
+  it('premier passage après un instant : le dimanche 11 h puis 19 h 30, jamais le samedi', () => {
+    assert.equal(premierPassageApres(paris(SAMEDI, '08:00')).toISOString(), paris(DIMANCHE, '11:00').toISOString());
+    assert.equal(premierPassageApres(paris(DIMANCHE, '08:00')).toISOString(), paris(DIMANCHE, '11:00').toISOString());
+    assert.equal(premierPassageApres(paris(DIMANCHE, '11:01')).toISOString(), paris(DIMANCHE, '19:30').toISOString());
     assert.equal(premierPassageApres(paris(DIMANCHE, '19:30')).toISOString(), paris(DIMANCHE, '19:30').toISOString());
   });
 
@@ -3622,10 +3630,11 @@ describe('calendrier : passages de 11 h et 19 h 30, dimanche 19 h 30, fenêtre j
         e.contexte.passage = passage;
         for (const m of e.messages) m.recuLe = paris(quand.toISOString().slice(0, 10), '07:00').toISOString();
       });
-    it('T3 le dimanche à 19 h 35 : part tout de suite ; à 12 h : attend 19 h 30 ; le samedi : dimanche 19 h 30', () => {
+    it('T3 le dimanche à 19 h 35 et à 12 h : part tout de suite ; à 11 h : part ; le samedi : dimanche 11 h', () => {
       assert.equal(a('r054', paris(DIMANCHE, '19:35'), '19h30').envoiAuPlusTot, paris(DIMANCHE, '19:35').toISOString());
-      assert.equal(a('r054', paris(DIMANCHE, '12:00'), null).envoiAuPlusTot, paris(DIMANCHE, '19:30').toISOString());
-      assert.equal(a('r054', paris(SAMEDI, '12:00'), null).envoiAuPlusTot, paris(DIMANCHE, '19:30').toISOString());
+      assert.equal(a('r054', paris(DIMANCHE, '12:00'), null).envoiAuPlusTot, paris(DIMANCHE, '12:00').toISOString());
+      assert.equal(a('r054', paris(DIMANCHE, '11:00'), '11h').envoiAuPlusTot, paris(DIMANCHE, '11:00').toISOString());
+      assert.equal(a('r054', paris(SAMEDI, '12:00'), null).envoiAuPlusTot, paris(DIMANCHE, '11:00').toISOString());
     });
     it('T3 un mardi à 20 h 31 : report au lendemain 11 h', () => {
       assert.equal(a('r054', paris(MARDI, '20:31'), null).envoiAuPlusTot, paris('2026-11-11', '11:00').toISOString());

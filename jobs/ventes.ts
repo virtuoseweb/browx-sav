@@ -20,7 +20,7 @@
 // Bornes : 4 minutes, 200 pages, réserve de points du seau (partagé avec l'application). Le délai est un signal passé à TOUS les appels Shopify (échange du jeton
 // compris) : un appel bloqué est coupé au budget, pas seulement entre deux pages. Borne atteinte : sortie 0, le reste repart au lancement suivant.
 // Seuls les jours de la fenêtre suivie (aujourd'hui − 60 à aujourd'hui) sont marqués et recalculés, hors rattrapage : une vieille commande mise à jour ne coûte rien.
-// Crons doublés : sortie immédiate si `ventes:maj` a moins de 60 minutes et qu'aucun jour n'est à refaire. Week-end : aucun lancement (cron lundi à vendredi).
+// Crons doublés : sortie immédiate si `ventes:maj` a moins de 60 minutes et qu'aucun jour n'est à refaire. Samedi : aucun lancement (le job suit les passages, dimanche à vendredi).
 // Premier lancement sans état : `ventes:maj` = instant de départ, les 60 derniers jours à refaire.
 // Rattrapage manuel (`--rattrapage 90` au plus) : marque les N derniers jours à refaire puis les recalcule, budget 15 minutes, sans toucher à `ventes:maj`.
 // Sans la portée read_all_orders, Shopify omet en silence les commandes de plus de 60 jours : le jour resterait « vide » à tort. Il reste donc à refaire (jamais écrit)

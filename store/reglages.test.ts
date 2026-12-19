@@ -88,6 +88,8 @@ describe('réglages de l\'application : clés et valeurs', () => {
       'marketing_attribution_jours',
       // TRADUCTION-1215 : réponse posée dans la langue de la cliente (au clic seulement).
       'reponses_langue_cliente',
+      // REPONSES-EXEMPLE-IA-1219 : les réponses de l'équipe comme exemples de ton de la réponse préparée (absent = ouvert).
+      'reponses_exemples_ia',
       // ETIQUETTES-1215 : une position par sujet (le service répond, à valider, l'équipe garde), en ombre.
       ...CLES_ETIQUETTES,
     ]);
@@ -417,6 +419,7 @@ describe('sens de sûreté : ce qui arrête est permis à tous, ce qui peut fair
       ['marketing_contenu_max_jour', null, '49', 'arret'], ['marketing_contenu_max_jour', null, '50', 'depart'], ['marketing_contenu_max_jour', 'x', '1', 'depart'],
       ['marketing_attribution_jours', null, '3', 'depart'], ['marketing_attribution_jours', '7', '30', 'depart'],
       ['reponses_langue_cliente', null, 'oui', 'depart'], ['reponses_langue_cliente', 'oui', 'non', 'arret'],
+      ['reponses_exemples_ia', null, 'oui', 'depart'], ['reponses_exemples_ia', 'oui', 'non', 'arret'], ['reponses_exemples_ia', null, 'non', 'arret'],
       // ETIQUETTES-1215 : toute l'équipe, dans les trois sens (décision de Simon du 2026-12-15, 12 h 33).
       ['etiquette_suivi_colis', null, 'equipe', 'arret'], ['etiquette_suivi_colis', 'equipe', 'service', 'arret'], ['etiquette_sante', null, 'a_valider', 'arret'],
       ...CLES_ETIQUETTES.map((c): [string, string | null, string, 'arret' | 'depart'] => [c, null, 'equipe', 'arret']),
@@ -1014,6 +1017,27 @@ describe('connaissance_boite_active réglable par l\'administration seule (ouvri
     assert.deepEqual(coupeRefuse.insertions, []);
     assert.equal((await changerReglage(baseFactice(null).base, { ...d, role: 'admin', valeur: 'oui' })).issue, 'change');
     assert.equal((await changerReglage(baseFactice('oui').base, { ...d, role: 'admin', valeur: 'non' })).issue, 'change');
+  });
+});
+
+// REPONSES-EXEMPLE-IA-1219 : les réponses de l'équipe comme exemples de la réponse préparée. ABSENTE = OUVERTE ; toute valeur autre que `oui` coupe ;
+// l'équipe coupe, l'administration rouvre.
+describe('reponses_exemples_ia : absente ouverte, l\'équipe coupe, l\'administration rouvre', () => {
+  it('absente ou oui = ouverte ; toute autre valeur = coupée ; ouvrir = départ, couper = arrêt', () => {
+    assert.ok(CLES_REGLABLES.includes('reponses_exemples_ia'));
+    assert.equal(valeurEffective('reponses_exemples_ia', null), 'oui');
+    assert.equal(valeurEffective('reponses_exemples_ia', 'oui'), 'oui');
+    for (const v of ['non', 'Oui', '', 'true', ' oui']) assert.equal(valeurEffective('reponses_exemples_ia', v), 'non', v);
+    assert.equal(sensDuChangement('reponses_exemples_ia', null, 'non'), 'arret');
+    assert.equal(sensDuChangement('reponses_exemples_ia', 'non', 'oui'), 'depart');
+  });
+  it('équipe : couper écrit le réglage ; rouvrir refusé sans écriture ; admin : rouvre', async () => {
+    const d = { auteur: 'equipe@exemple.test', confirme: true, verifie: false, cle: 'reponses_exemples_ia' };
+    assert.deepEqual(await changerReglage(baseFactice(null).base, { ...d, role: 'equipe', valeur: 'non' }), { issue: 'change', avant: null, apres: 'non' });
+    const rouvre = baseFactice('non');
+    await assert.rejects(changerReglage(rouvre.base, { ...d, role: 'equipe', valeur: 'oui' }), refus('reserve_admin'));
+    assert.deepEqual(rouvre.insertions, []);
+    assert.equal((await changerReglage(baseFactice('non').base, { ...d, role: 'admin', valeur: 'oui' })).issue, 'change');
   });
 });
 

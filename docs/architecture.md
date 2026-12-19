@@ -5,8 +5,8 @@ Objectif double : faire fonctionner le SAV de Brow.X de bout en bout, et produir
 
 ## 1. Exigences qui décident
 
-1. **Tourner sans le Mac, du lundi au vendredi** (réponse de Brow.X, 2026-10-29 : système 5/7, commandes préparées du lundi au vendredi). Un e-mail du week-end est traité le lundi à 11 h. Les congés, ponts et jours fériés de Brow.X ne bloquent pas les envois au client (Brow.X, 2026-11-10) ; le week-end n'a pas été demandé : inchangé, question ouverte.
-2. **Deux passages par jour ouvré, un le dimanche soir** (décision de Simon, 2026-10-29 : un chargé de SAV humain fait deux sessions par jour, pas un traitement continu ; horaires fixés par Brow.X le 2026-11-30 : 11 h du lundi au vendredi, 19 h 30 du dimanche au vendredi, plus de passage à 16 h).
+1. **Tourner sans le Mac, du lundi au vendredi** (réponse de Brow.X, 2026-10-29 : système 5/7, commandes préparées du lundi au vendredi). Un e-mail du samedi est traité le dimanche à 11 h (passage ajouté par Brow.X le 2026-12-17), celui du dimanche matin au passage de 11 h ou de 19 h 30. Les congés, ponts et jours fériés de Brow.X ne bloquent pas les envois au client (Brow.X, 2026-11-10) ; le week-end n'a pas été demandé : inchangé, question ouverte.
+2. **Deux passages par jour, du dimanche au vendredi** (décision de Simon, 2026-10-29 : un chargé de SAV humain fait deux sessions par jour, pas un traitement continu ; horaires fixés par Brow.X le 2026-11-30 : 11 h et 19 h 30 du lundi au vendredi et 19 h 30 le dimanche, plus de passage à 16 h ; 11 h aussi le dimanche depuis la décision de Brow.X du 2026-12-17 : 11 h et 19 h 30 du dimanche au vendredi).
    Chaque passage lit Gmail et Futurlog par interrogation (Futurlog n'a pas de webhook ; ≈ 20 e-mails/jour) et applique tous les process.
 3. **Dédoublonner de façon transactionnelle** : Futurlog ne permet pas de relire les tickets (doc), donc notre base est la seule garantie contre deux tickets pour une commande.
 4. **Logique testable et rejouable** : la table de décision doit se rejouer sur des e-mails passés pour mesurer avant la mise en service.
@@ -55,7 +55,7 @@ Modèle et coûts : à trancher par évaluation, avec le skill `claude-api` char
 | Phase | Où | Pourquoi |
 | --- | --- | --- |
 | Sondes, rejeu, mode ombre | Mac local | lecture seule, aucune exigence de continuité |
-| Autonomie (cas C d'abord) | tâche planifiée à 11 h du lundi au vendredi et à 19 h 30 du dimanche au vendredi, heure de Paris (deux sessions par jour, décision de Simon, 2026-10-29 ; horaires de Brow.X, 2026-11-30, qui remplacent 11 h et 16 h) ; le passage du lundi reprend le samedi grâce au curseur ; planification à exprimer en heure de Paris ou à recaler aux changements d'heure si la plateforme ne connaît que l'UTC, sur les comptes de l'agence | exigences 1 et 2 ; proposition : GitHub Actions + Neon Free, à confirmer avant création des comptes |
+| Autonomie (cas C d'abord) | tâche planifiée à 11 h et à 19 h 30 du dimanche au vendredi, heure de Paris (deux sessions par jour, décision de Simon, 2026-10-29 ; horaires de Brow.X, 2026-11-30, qui remplacent 11 h et 16 h, puis 11 h aussi le dimanche, 2026-12-17) ; le passage du lundi reprend le samedi grâce au curseur ; planification à exprimer en heure de Paris ou à recaler aux changements d'heure si la plateforme ne connaît que l'UTC, sur les comptes de l'agence | exigences 1 et 2 ; proposition : GitHub Actions + Neon Free, à confirmer avant création des comptes |
 
 Conséquences d'une exécution par passages :
 - **Curseur persistant** : `GetShipments` et Gmail repartent de la dernière exécution réussie enregistrée en base, jamais de « maintenant moins 12 h ». Un passage retardé ou manqué ne perd rien.
@@ -438,7 +438,7 @@ incrémentale en lecture seule. ShopifyQL et `read_reports` ne sont pas retenus.
   que si les 60 jours sont présents et ont tous été calculés au moins une fois ; sinon l'ancien chemin (`lecture-directe.ts`) sert de repli, annoncé. Un jour déjà calculé mais
   marqué `a_refaire` garde ses chiffres : la page reste sur l'agrégat et dit le plus ancien calcul de ces jours, pas `ventes:maj`. Un produit supprimé dans Shopify
   (`product` nul) change de clé (`t:<titre>` au lieu de `p:<id>`) : à la lecture, la clé `t:` est fusionnée dans la clé `p:` de même titre. Les trois écrans disent
-  la période réelle (« 30 jours jusqu’au 12 novembre ») : l'agrégat s'arrête à la veille du dernier calcul (cron du lundi au vendredi : le week-end et le lundi avant 11 h,
+  la période réelle (« 30 jours jusqu’au 12 novembre ») : l'agrégat s'arrête à la veille du dernier calcul (job lancé après chaque passage, dimanche à vendredi : le samedi et le dimanche avant 11 h,
   jusqu'au jeudi ; un lancement après minuit, 7 jours sur 7, est une option non retenue).
 - **Niveau commande, ligne et catalogue (migration 0035, chantier « Mes chiffres »)** : `ventes_jours` gagne remises, port, taxe, CA HT des lignes, coût
   d'achat, CA au coût inconnu et `detail_le` ; `ventes_jours_produits` gagne CA et coût. Nouvelles tables : `ventes_commandes` (commandes NON annulées d'un jour

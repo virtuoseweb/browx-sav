@@ -1,7 +1,8 @@
 // Lot « Répondre » (migration 0025) : réponses enregistrées par l'équipe.
-//  1. Test statique (toujours joué) : usage MANUEL seulement. Ni le routeur (core/), ni un job (jobs/), ni un connecteur, ni un script, ni un fichier
-//     du store hors schéma et de ce module ne cite la table `reponses_equipe` ni n'importe store/reponses-equipe.ts. Seule l'application (pages et
-//     actions de l'équipe) l'importe.
+//  1. Test statique (toujours joué) : deux usages seulement. (a) MANUEL : l'application (pages et actions de l'équipe). (b) REPONSES-EXEMPLE-IA-1219 (Brow.X,
+//     2026-12-19) : exemples de ton de la RÉPONSE PRÉPARÉE (relue, envoyée au clic d'une personne) par store/reponses-pretes.ts, lu par jobs/passage.ts
+//     dans depotReponsesPretesReel seulement. Ni le routeur (core/), ni le moteur, la voie C, le dernier recours, un connecteur, un script, ni un job
+//     d'envoi n'importent store/reponses-equipe.ts ni ne citent la table `reponses_equipe`.
 //  2. Base réelle jetable (SAV_TEST_DATABASE_URL ; ignorée sans elle) : migration 0025, création, liste, renommage, suppression, contraintes.
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
@@ -13,6 +14,9 @@ process.env.SAV_CLE_HACHAGE = 'cle-de-test-fictive-de-32-caracteres-au-moins';
 
 const RACINE = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const estTest = (f: string): boolean => /\.(test|spec)\.tsx?$/.test(f);
+const CIBLE = join(RACINE, 'store/reponses-equipe.ts');
+const PASSAGE = join(RACINE, 'jobs/passage.ts');
+const PREPARATION = join(RACINE, 'store/reponses-pretes.ts'); // seul fichier hors application qui importe store/reponses-equipe.ts
 
 function fichiers(dossier: string): string[] {
   const sortie: string[] = [];
@@ -25,7 +29,32 @@ function fichiers(dossier: string): string[] {
   return sortie;
 }
 
-describe('réponses de l\'équipe : usage manuel seulement (test statique)', () => {
+// Imports qui chargent du code à l'exécution : `import … from`, `export … from`, `import '…'`, `import('…')`. Un `import type` est effacé à l'exécution.
+const SPECIFICATEUR = /(?:^|[;\n])\s*(?:import|export)\s+(?!type\s)[^'";]*?from\s+['"]([^'"]+)['"]|(?:^|[;\n])\s*import\s+['"]([^'"]+)['"]|\bimport\s*\(\s*['"]([^'"]+)['"]/g;
+const specs = (code: string): string[] => [...code.matchAll(SPECIFICATEUR)].map((m) => (m[1] ?? m[2] ?? m[3])!);
+function resoudre(depuis: string, spec: string): string | null {
+  if (!spec.startsWith('.')) return null; // paquet ou alias de l'application (l'application n'est pas une racine ici)
+  const base = resolve(dirname(depuis), spec);
+  return [base, `${base}.ts`, `${base}.tsx`].find((c) => existsSync(c) && statSync(c).isFile()) ?? null;
+}
+// Fichiers atteints depuis `racines` par des imports d'exécution ; le graphe de `arret` est atteint mais pas suivi. Rend fichier → premier fichier qui l'a importé.
+function atteints(racines: string[], arret: readonly string[] = []): Map<string, string | null> {
+  const vus = new Map<string, string | null>();
+  const pile: [string, string | null][] = racines.map((r) => [r, null]);
+  while (pile.length > 0) {
+    const [f, parent] = pile.pop()!;
+    if (vus.has(f)) continue;
+    vus.set(f, parent);
+    if (arret.includes(f)) continue;
+    for (const spec of specs(readFileSync(f, 'utf8'))) {
+      const cible = resoudre(f, spec);
+      if (cible !== null && !vus.has(cible)) pile.push([cible, f]);
+    }
+  }
+  return vus;
+}
+
+describe('réponses de l\'équipe : manuel et exemples de la réponse préparée seulement (test statique)', () => {
   const tout = ['application', 'core', 'store', 'jobs', 'connectors', 'eval', 'scripts'].flatMap((d) => fichiers(join(RACINE, d))).filter((f) => !estTest(f));
   const citent = (motif: RegExp): string[] => tout.filter((f) => motif.test(readFileSync(f, 'utf8').replace(/^\s*\/\/.*$/gm, ''))).map((f) => relative(RACINE, f)).sort();
 
@@ -33,32 +62,35 @@ describe('réponses de l\'équipe : usage manuel seulement (test statique)', () 
     assert.ok(tout.length > 100);
     assert.ok(citent(/reponsesEquipe|reponses_equipe/).includes('store/reponses-equipe.ts'));
   });
-  it('seuls le schéma, store/reponses-equipe.ts et le magasin d\'équipe citent la table', () => {
+  it('seuls le schéma et store/reponses-equipe.ts citent la table ; l\'exemple de la réponse préparée passe par listerReponses', () => {
     assert.deepEqual(citent(/\breponsesEquipe\b|\breponses_equipe\b/), ['store/reponses-equipe.ts', 'store/schema.ts']);
   });
-  it('store/reponses-equipe.ts n\'est importé que par l\'application (pages et actions de l\'équipe), jamais par core/, jobs/, connectors/, scripts/ ni eval/', () => {
-    const importeurs = tout.filter((f) => /from\s+'[^']*\/reponses-equipe\.ts'/.test(readFileSync(f, 'utf8')) && resolveImport(f) === join(RACINE, 'store/reponses-equipe.ts'))
+  it('store/reponses-equipe.ts n\'est importé que par l\'application et par store/reponses-pretes.ts (exemples de la réponse préparée), jamais par core/, jobs/, connectors/, scripts/ ni eval/', () => {
+    const importeurs = tout.filter((f) => specs(readFileSync(f, 'utf8')).some((m) => resoudre(f, m) === CIBLE) || /from\s+'[^']*\/reponses-equipe\.ts'/.test(readFileSync(f, 'utf8')) && resolveImport(f) === CIBLE)
       .map((f) => relative(RACINE, f)).sort();
     assert.ok(importeurs.length >= 3, importeurs.join(' '));
-    for (const f of importeurs) assert.match(f, /^application\//, `${f} lit les réponses de l'équipe`);
+    assert.ok(importeurs.includes('store/reponses-pretes.ts'), 'le chemin de la réponse préparée a disparu');
+    for (const f of importeurs) assert.ok(/^application\//.test(f) || f === 'store/reponses-pretes.ts', `${f} lit les réponses de l'équipe`);
   });
-  it('le routeur et les envois automatiques n\'atteignent jamais ce module (graphe transitif depuis core/ et jobs/)', () => {
+  it('le routeur, le moteur, la voie C, le dernier recours et les envois automatiques n\'atteignent jamais ce module (graphe transitif depuis core/, connectors/ et jobs/, hors le seul chemin du passage)', () => {
     const racines = ['core', 'jobs', 'connectors'].flatMap((d) => fichiers(join(RACINE, d))).filter((f) => !estTest(f));
-    const vus = new Set<string>();
-    const pile = [...racines];
-    while (pile.length > 0) {
-      const f = pile.pop()!;
-      if (vus.has(f)) continue;
-      vus.add(f);
-      for (const m of readFileSync(f, 'utf8').matchAll(/(?:from|import)\s*\(?\s*'(\.[^']+)'/g)) {
-        const base = resolve(dirname(f), m[1]!);
-        const cible = [base, `${base}.ts`, `${base}.tsx`].find((c) => existsSync(c) && statSync(c).isFile());
-        if (cible !== undefined) pile.push(cible);
-      }
-    }
+    const vus = atteints(racines, [PASSAGE]); // le passage est atteint, son graphe est jugé à part (test suivant)
     assert.ok(vus.size > racines.length, 'graphe vide');
     assert.ok(vus.has(join(RACINE, 'store/schema.ts')), 'le graphe ne suit pas les imports');
-    assert.ok(!vus.has(join(RACINE, 'store/reponses-equipe.ts')), 'atteint par le routeur ou un job');
+    assert.ok(vus.has(PASSAGE), 'le passage n\'est pas atteint');
+    assert.ok(!vus.has(CIBLE), `atteint par ${vus.get(CIBLE)}`);
+    assert.ok(!vus.has(PREPARATION), `store/reponses-pretes.ts atteint hors du passage par ${vus.get(PREPARATION)}`);
+  });
+  it('depuis le passage, seul store/reponses-pretes.ts importe ce module ; la fonction des exemples n\'est citée que par lui et par depotReponsesPretesReel', () => {
+    const graphe = atteints([PASSAGE]);
+    assert.ok(graphe.has(CIBLE), 'le passage n\'atteint plus les exemples : le lot est débranché');
+    assert.equal(graphe.get(CIBLE), PREPARATION);
+    assert.ok(!specs(readFileSync(PASSAGE, 'utf8')).some((m) => resoudre(PASSAGE, m) === CIBLE), 'le passage importe directement la table');
+    assert.deepEqual(citent(/\breponsesEquipePourExemples\b/), ['jobs/passage.ts', 'store/reponses-pretes.ts']);
+    const code = readFileSync(PASSAGE, 'utf8').replace(/^\s*\/\/.*$/gm, '');
+    assert.equal((code.match(/\breponsesEquipePourExemples\b/g) ?? []).length, 2, 'import et un seul appel');
+    const depot = /export function depotReponsesPretesReel[\s\S]*?\n}\n/.exec(code)?.[0] ?? '';
+    assert.match(depot, /exemplesEquipe: \(\) => reponsesEquipePourExemples\(db\)/);
   });
 });
 

@@ -32,6 +32,10 @@ import type { CodeOutil, IssueAgent, ModeleAgent, PorteeAgent } from '../../stor
 import { enregistrerAppel } from '../../store/appels-ia.ts';
 import { identiteDuDossier } from '../../store/identite.ts';
 import { decisions, dossiers, dossiersFils, etatsFuturlog, fils as filsGmail, OUTILS_AGENT_BASE, tickets } from '../../store/schema.ts';
+import { CLE_RELEVE_RETOURS, retoursFuturlog } from '../../store/schema-logistique.ts';
+import { derniereLecture } from '../../store/logistique.ts';
+import { etatRetour } from './logistique.ts';
+import { COLIS_REVENUS, ETATS_RETOUR, ETAT_RETOUR } from './vocabulaire-logistique.ts';
 import { SEGMENTS } from '../../connectors/shopify.ts';
 import { estSurPourEquipe, texteSurPourEquipe } from './mots-equipe.ts';
 import { EXPEDITION_SHOPIFY } from './libelles.ts';
@@ -109,7 +113,9 @@ export interface Lu {
 export interface Outil {
   code: Exclude<CodeOutil, 'repondre' | 'inconnu' | 'hors_schema'>;
   description: string;
-  lire(delaiMs: number): Promise<Lu>; // délai : le temps restant avant l'échéance de la question
+  // Entrée facultative (un outil sans `entree` ne prend aucun paramètre) : schéma envoyé au modèle et validation du code, qui lui passe la valeur validée.
+  entree?: { schema: object; zod: z.ZodType<unknown> };
+  lire(delaiMs: number, entree?: unknown): Promise<Lu>; // délai : le temps restant avant l'échéance de la question
 }
 
 // ---------- actions : liste fermée de pages de l'application ----------
@@ -340,6 +346,17 @@ export async function outilsDemande(c: ContexteDemande): Promise<{ outils: Outil
 export interface ContexteBoutique { db: Db; env: Env; maintenant: Date; delaiLectureMs?: number }
 
 export const JOURS_COMPTES = 30;
+export const JOURS_RETOURS_DEFAUT = 30;
+export const JOURS_RETOURS_MAX = 90; // le relevé de Futurlog couvre 90 jours (connectors/futurlog.ts JOURS_RETOURS)
+
+// Entrée de colis_revenus : `jours` obligatoire dans le schéma strict, null = 30 jours ; hors de 1 à 90 le code refuse l'appel.
+const EntreeRetours = z.object({ jours: z.number().int().min(1).max(JOURS_RETOURS_MAX).nullable() }).strict();
+const SCHEMA_RETOURS = {
+  type: 'object',
+  properties: { jours: { type: ['integer', 'null'], description: `Nombre de jours à compter, de 1 à ${JOURS_RETOURS_MAX} ; null pour ${JOURS_RETOURS_DEFAUT}.` } },
+  required: ['jours'],
+  additionalProperties: false,
+} as const;
 
 export function outilsBoutique(c: ContexteBoutique): Outil[] {
   const o = (ms: number) => ({ delaiMs: Math.min(ms, c.delaiLectureMs ?? ms) });
@@ -358,6 +375,34 @@ export function outilsBoutique(c: ContexteBoutique): Outil[] {
             suivi_interrompu: { nombre: v.suiviInterrompu.nombre, seuil_jours: v.suiviInterrompu.seuilJours, jours_max: v.suiviInterrompu.joursMax, commandes: v.suiviInterrompu.commandes },
           },
           lignes: [...v.commandes.map((n) => `Commande ${n}`), ...v.suiviInterrompu.commandes.map((n) => `Commande ${n} (suivi interrompu)`)], total: v.nombre,
+        };
+      },
+    },
+    {
+      code: 'colis_revenus',
+      description: `Nombre exact de retours annoncés au logisticien, rétractations comprises, sur les derniers jours (1 à ${JOURS_RETOURS_MAX}, ${JOURS_RETOURS_DEFAUT} par défaut), compté sur la date d’annonce du retour, comme l’écran « Colis revenus » : total, nombre par état (Retour annoncé, Retour livré à l’entrepôt, Remis en stock, Autre état), nombre par transporteur, date de la dernière lecture de Futurlog. Un retour annoncé n’est pas forcément déjà revenu à l’entrepôt : « Remis en stock » compte ceux qui sont revenus.`,
+      entree: { schema: SCHEMA_RETOURS, zod: EntreeRetours },
+      async lire(_ms, entree) {
+        const jours = (entree as z.infer<typeof EntreeRetours> | undefined)?.jours ?? JOURS_RETOURS_DEFAUT;
+        const depuis = new Date(c.maintenant.getTime() - jours * 86_400_000);
+        // Les mêmes tables, le même classement des états et le même libellé que l'écran « Colis revenus » (store/logistique.ts, application/lib/logistique.ts) ; aucune donnée de cliente.
+        const lignesSql = await c.db.select({ code: retoursFuturlog.etatCode, transporteur: retoursFuturlog.transporteur, n: sql<number>`count(*)::int` })
+          .from(retoursFuturlog).where(gte(retoursFuturlog.annonceLe, depuis)).groupBy(retoursFuturlog.etatCode, retoursFuturlog.transporteur);
+        const luLe = await derniereLecture(c.db, CLE_RELEVE_RETOURS);
+        const parEtat: Record<string, number> = Object.fromEntries(ETATS_RETOUR.map((e) => [ETAT_RETOUR[e], 0]));
+        const parTransporteur = new Map<string, number>();
+        let total = 0;
+        for (const l of lignesSql) {
+          total += l.n;
+          parEtat[ETAT_RETOUR[etatRetour(l.code)]]! += l.n;
+          const t = l.transporteur === null ? COLIS_REVENUS.transporteurInconnu : texteSurPourEquipe(l.transporteur, COLIS_REVENUS.transporteurInconnu);
+          parTransporteur.set(t, (parTransporteur.get(t) ?? 0) + l.n);
+        }
+        const transporteurs = [...parTransporteur.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+        return {
+          source: 'service', luLe,
+          donnees: { jours, total, par_etat: parEtat, par_transporteur: Object.fromEntries(transporteurs) },
+          lignes: [`${COLIS_REVENUS.nombre(total)} sur ${jours} jour${jours > 1 ? 's' : ''}`, ...ETATS_RETOUR.filter((e) => parEtat[ETAT_RETOUR[e]]! > 0).map((e) => `${ETAT_RETOUR[e]} : ${parEtat[ETAT_RETOUR[e]]}`)],
         };
       },
     },
@@ -481,6 +526,7 @@ export const SYSTEME_DEMANDE = [
 export const SYSTEME_BOUTIQUE = [
   ...REGLES_COMMUNES,
   'Portée : toute la boutique, en chiffres seulement (comptes, sommes, n° de commande). Tu n’as accès à aucune conversation ni à aucun nom de cliente.',
+  'Combien de colis sont revenus (retours) : appelle colis_revenus avec la période demandée (jours, 90 au plus, null pour 30) et donne le nombre exact du résultat, avec la période et son détail par état. Ce sont les retours annoncés au logisticien (rétractations comprises), pas seulement ceux déjà remis en stock ; ne les confonds pas avec les colis immobiles. N’estime jamais un nombre : s’il manque, dis-le.',
 ].join('\n');
 
 // ---------- filtre de la phrase ----------
@@ -563,15 +609,15 @@ export interface Bornes {
 
 // Page qui liste tout ce que compte l'outil cité ; absente : pas de lien « Voir les N ».
 const VOIR_TOUT: Partial<Record<Outil['code'], string>> = {
-  segments: '/clients', ventes: '/business', comptes_decisions: '/dossiers', colis_immobiles: '/#colis',
+  segments: '/clients', ventes: '/business', comptes_decisions: '/dossiers', colis_immobiles: '/#colis', colis_revenus: '/colis-revenus',
 };
 
 // Lecture bornée par le temps restant, même si l'outil ignore son délai.
-async function lireAvant(outil: Outil, ms: number): Promise<Lu> {
+async function lireAvant(outil: Outil, ms: number, entree?: unknown): Promise<Lu> {
   let minuteur: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
-      outil.lire(ms),
+      outil.lire(ms, entree),
       new Promise<never>((_, rejeter) => { minuteur = setTimeout(() => rejeter(new Error('delai_lecture')), ms); }),
     ]);
   } catch {
@@ -601,12 +647,12 @@ export async function interroger(
   const parCode = new Map(p.outils.map((o) => [o.code as string, o]));
   const schema = schemaRepondre(p.actions);
   const tools = [
-    ...p.outils.map((o) => ({ name: o.code, description: o.description, strict: true, input_schema: SCHEMA_VIDE })),
+    ...p.outils.map((o) => ({ name: o.code, description: o.description, strict: true, input_schema: o.entree?.schema ?? SCHEMA_VIDE })),
     outilRepondre(p.actions),
   ];
   const messages: any[] = [{ role: 'user', content: `<question_de_l_equipe>\n${p.question.replace(/<\s*\/?\s*question_de_l_equipe/gi, '[balise retirée]')}\n</question_de_l_equipe>` }];
   const resultats = new Map<string, { code: Outil['code']; lu: Lu }>();
-  const lusParCode = new Map<string, string>(); // code d'outil -> id du résultat : une lecture par outil et par question
+  const lusParCode = new Map<string, string>(); // code d'outil et entrée -> id du résultat : une lecture par outil, par entrée et par question
   const r: ResultatBoucle = { issue: 'tours_max', tours: 0, jetonsEntree: 0, jetonsSortie: 0, outils: [], reponse: null };
   const fin = (issue: IssueAgent): ResultatBoucle => ({ ...r, issue });
 
@@ -684,23 +730,25 @@ export async function interroger(
         retours.push({ type: 'tool_result', tool_use_id: a.id, is_error: true, content: 'Outil inconnu : refusé.' });
         continue;
       }
-      if (!EntreeVide.safeParse(a.input).success) {
+      const entree = (outil.entree?.zod ?? EntreeVide).safeParse(a.input);
+      if (!entree.success) {
         r.outils.push('hors_schema');
-        retours.push({ type: 'tool_result', tool_use_id: a.id, is_error: true, content: 'Entrée refusée : cet outil ne prend aucun paramètre.' });
+        retours.push({ type: 'tool_result', tool_use_id: a.id, is_error: true, content: outil.entree === undefined ? 'Entrée refusée : cet outil ne prend aucun paramètre.' : 'Entrée refusée : paramètre invalide.' });
         continue;
       }
+      const cleLecture = `${outil.code}|${JSON.stringify(entree.data)}`; // une lecture par outil, par entrée et par question
       r.outils.push(CODES_LECTURE.has(outil.code) ? outil.code : 'inconnu');
-      const dejaLu = lusParCode.get(outil.code);
+      const dejaLu = lusParCode.get(cleLecture);
       if (dejaLu !== undefined) {
         retours.push({ type: 'tool_result', tool_use_id: a.id, content: JSON.stringify({ id: dejaLu, deja_lu: true }) });
         continue;
       }
       const resteLecture = echeance - horloge();
       if (resteLecture <= MARGE_LECTURE_MS) return fin('delai');
-      const lu = await lireAvant(outil, resteLecture);
+      const lu = await lireAvant(outil, resteLecture, entree.data);
       const id = `r${resultats.size + 1}`;
       resultats.set(id, { code: outil.code, lu });
-      lusParCode.set(outil.code, id);
+      lusParCode.set(cleLecture, id);
       retours.push({ type: 'tool_result', tool_use_id: a.id, content: JSON.stringify({ id, source: lu.source, lu_le: lu.luLe?.toISOString() ?? null, donnees: lu.donnees }) });
     }
     if (finale !== null) {
