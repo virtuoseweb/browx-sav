@@ -48,8 +48,8 @@ const FAMILLE_SUJET: Record<EtatSujet, Famille> = { observe: 'etat-ombre', prepa
 const jour = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', day: 'numeric', month: 'long', year: 'numeric' });
 
 // Un sujet de plus de REPLI_AU_DELA réponses est replié (la page faisait plus de 20 000 px) ; la recherche en tête l'ouvre.
-export const REPLI_AU_DELA = 6;
-export function Repli({ n, ouvert = false, children }: { n: number; ouvert?: boolean; children: ReactNode }) {
+const REPLI_AU_DELA = 6;
+function Repli({ n, ouvert = false, children }: { n: number; ouvert?: boolean; children: ReactNode }) {
   if (n <= REPLI_AU_DELA) return <>{children}</>;
   return (
     <details className="rt-replie" open={ouvert || undefined}>
