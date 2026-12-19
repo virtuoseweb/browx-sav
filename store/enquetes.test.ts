@@ -12,6 +12,8 @@ const { decoderFil } = await import('../connectors/gmail.ts');
 const { requeteReserverEnvoiManuel } = await import('./envois-manuels.ts');
 const { construireFaits, executerEnquetes, PLAFOND_APPELS_JOUR } = await import('../core/enquete.ts');
 const { depotEnqueteReel, dossiersAEnqueter, rattacherMailFuturlog } = await import('./enquetes.ts');
+const { garderFils } = await import('./fils-gardes.ts');
+const { echangesFuturlogDuDossier } = await import('./reponses-pretes.ts');
 const { MARQUEUR_ZENDESK } = await import('../core/futurlog-mail.ts');
 const { executerPassage, stockageReel, enqueterApresEnvois } = await import('../jobs/passage.ts');
 const { requeteExceptions } = await import('./tableau.ts');
@@ -96,12 +98,12 @@ describe('lot IA-2 sur base réelle (Postgres jetable)', { skip: URL_BASE === un
 
   // Le branchement de main (jobs/passage.ts) : executerPassage, puis les envois dus de fin (doublure `envoisDus`), puis enqueterApresEnvois.
   type Temps = { delaiAppelMs?: number; budgetMs?: number; maintenant?: Date; horloge?: () => number };
-  async function passage(fils: string[], claude: { client: any }, o: { fil?: string; envoisDus?: () => Promise<string[]> } & Temps = {}) {
+  async function passage(fils: string[], claude: { client: any }, o: { fil?: string; envoisDus?: () => Promise<string[]>; boite?: string } & Temps = {}) {
     const [p] = await base.sql`insert into passages (statut, mode) values ('en_cours', 'ombre') returning id`;
     const passageId = p!.id as number;
     const bilan = await executerPassage(sources(fils), stockageReel(base.db), {
       boite: BOITE, maintenant: HORLOGE, curseur: null, passageId, passage: null, versionRouteur: 'v', journal: () => {}, fil: o.fil ?? null,
-      enquetes: (outils) => executerEnquetes(depotEnqueteReel(base.db), { ...outils, client: claude.client }, { passageId, maintenant: o.maintenant ?? HORLOGE, delaiAppelMs: o.delaiAppelMs, budgetMs: o.budgetMs, ...(o.horloge ? { horloge: o.horloge } : {}) }),
+      enquetes: (outils) => executerEnquetes(depotEnqueteReel(base.db, o.boite ?? null), { ...outils, client: claude.client }, { passageId, maintenant: o.maintenant ?? HORLOGE, delaiAppelMs: o.delaiAppelMs, budgetMs: o.budgetMs, ...(o.horloge ? { horloge: o.horloge } : {}) }),
     });
     await o.envoisDus?.();
     await enqueterApresEnvois(bilan, () => {});
@@ -185,6 +187,37 @@ describe('lot IA-2 sur base réelle (Postgres jetable)', { skip: URL_BASE === un
     assert.equal(b2.comptes.enquete_shopify_garde, 1);
     assert.equal(claude.appels.length, 2, JSON.stringify(b2.comptes));
     assert.equal(b2.comptes.enquete_inchangee, 2);
+  });
+
+  it('ENQUETE-COMMANDE-EMAIL-1219 : dossier sans n°, la seule commande de l\'expéditrice est lue, gardée à part du dossier ; sans adresse du SAV, rien n\'est cherché', async () => {
+    await base.sql`truncate enquetes_examens, fils_gardes, tickets_portail, messages_portail restart identity cascade`;
+    await base.sql`insert into parametres (cle, valeur) values ('enquete_active', 'oui')`;
+    await base.sql`insert into etats_futurlog (commande, expeditions, vu_le) values ('#15400', ${JSON.stringify([{ etat: 'En préparation', codeEtat: 25, colis: [] }])}::jsonb, now())`;
+    await garderFils(base.db, [gmail[C1]]);
+    // Sans l'adresse du SAV (branchement d'avant) : aucun fait de rattachement.
+    const avant = fauxClaude();
+    await passage([C1], avant);
+    assert.match(avant.appels[0].messages[0].content, /shopify_commande:sans_numero/);
+    assert.doesNotMatch(avant.appels[0].messages[0].content, /shopify_rattachement/);
+    assert.deepEqual((await base.sql`select commande_par_email from enquetes_examens`).map((l) => l.commande_par_email), [null]);
+    // Avec : la commande de la cliente est retrouvée par son adresse (fil gardé), lue dans Shopify et dans les états Futurlog gardés.
+    const claude = fauxClaude();
+    const b = await passage([], claude, { boite: BOITE, maintenant: new Date(HORLOGE.getTime() + 3_600_000) });
+    assert.equal(b.comptes.enquete_email_seule, 1, JSON.stringify(b.comptes));
+    const contenu = claude.appels[0].messages[0].content as string;
+    assert.match(contenu, /shopify_rattachement:email_seule/);
+    assert.match(contenu, /shopify_commande:connue/);
+    assert.match(contenu, /futurlog_etat:25/);
+    assert.doesNotMatch(contenu, /example\.test|15400/, 'ni adresse ni n° dans ce que lit le modèle');
+    const [x] = await base.sql`select e.commande_par_email, d.commande, d.id from enquetes_examens e join dossiers d on d.id = e.dossier_id`;
+    assert.deepEqual([x!.commande_par_email, x!.commande], ['#15400', null], 'le n° du dossier n\'est jamais deviné');
+    const tout = JSON.stringify(await base.sql`select * from enquetes`) + JSON.stringify(await base.sql`select * from enquetes_examens`);
+    assert.ok(!tout.includes('example.test') && !tout.includes('Jeanne'), 'aucune adresse ni nom gardés par l\'enquête');
+    // Le fil Futurlog de la réponse prête suit la commande retrouvée.
+    await base.sql`insert into tickets_portail (ticket_futurlog, statut, statut_brut, commande, cree_le, maj_le, messages, releve_le) values ('200001', 'en_cours', 'ouvert', '#15400', now(), now(), 1, now())`;
+    await base.sql`insert into messages_portail (ticket_futurlog, message_id, le, auteur, texte) values ('200001', '900001', now(), 'futurlog', 'Colis retrouvé.')`;
+    assert.deepEqual((await echangesFuturlogDuDossier(base.db, x!.id)).map((m) => m.texte), ['Colis retrouvé.']);
+    await assert.rejects(base.sql`update enquetes_examens set commande_par_email = 'jeanne@example.test'`, (e: any) => e.code === '23514');
   });
 
   it('plafond du jour atteint (journal) : arrêt compté, aucun appel', async () => {

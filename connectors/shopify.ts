@@ -637,11 +637,14 @@ export interface SuiviShopify {
   statutExpedition: string; // displayFulfillmentStatus brut
   annulee: boolean;
   expeditions: { statut: string | null; suivis: { transporteur: string | null; numero: string | null }[] }[];
+  // ENQUETE-COMMANDE-EMAIL-1219 : Order.createdAt et Order.displayFinancialStatus (champs déjà lus par ChampsCommande) ; null : illisible.
+  creeeLe?: string | null;
+  statutFinancier?: string | null;
 }
 
 const REQUETE_SUIVI = `query SuiviDeCommande($recherche: String!) {
   orders(first: 3, query: $recherche) {
-    nodes { name displayFulfillmentStatus cancelledAt fulfillments(first: 10) { status trackingInfo(first: 5) { company number } } }
+    nodes { name createdAt displayFulfillmentStatus displayFinancialStatus cancelledAt fulfillments(first: 10) { status trackingInfo(first: 5) { company number } } }
   }
 }`;
 
@@ -654,6 +657,8 @@ export function decoderSuivi(brut: unknown): SuiviShopify {
     numero,
     statutExpedition: statut,
     annulee: texte(brut.cancelledAt) !== null,
+    creeeLe: ((c) => (c !== null && !Number.isNaN(Date.parse(c)) ? c : null))(texte(brut.createdAt)),
+    statutFinancier: texte(brut.displayFinancialStatus),
     expeditions: brut.fulfillments.map((f) => {
       if (!estObjet(f) || !Array.isArray(f.trackingInfo)) throw forme();
       return {

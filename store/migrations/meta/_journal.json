@@ -666,6 +666,20 @@
       "when": 1801150000000,
       "tag": "0094_fil_futurlog",
       "breakpoints": true
+    },
+    {
+      "idx": 95,
+      "version": "7",
+      "when": 1801200000000,
+      "tag": "0095_reponses_pretes_gestes",
+      "breakpoints": true
+    },
+    {
+      "idx": 96,
+      "version": "7",
+      "when": 1801250000000,
+      "tag": "0096_enquete_commande_par_email",
+      "breakpoints": true
     }
   ]
 }

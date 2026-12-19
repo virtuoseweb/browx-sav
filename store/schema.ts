@@ -864,7 +864,10 @@ export const enquetesExamens = pgTable('enquetes_examens', {
   examineLe: instant('examine_le').notNull(),
   shopifyCodes: text('shopify_codes').array(),
   shopifyLuLe: instant('shopify_lu_le'),
+  // ENQUETE-COMMANDE-EMAIL-1219 (migration 0096) : n° de la seule commande récente de l'expéditrice quand le dossier n'en a pas ; jamais le n° du dossier.
+  commandeParEmail: text('commande_par_email'),
 }, (t) => [
+  check('enquetes_examens_commande_par_email', sql`${t.commandeParEmail} is null or ${t.commandeParEmail} ~ '^#[A-Z0-9-]{1,20}$'`),
   check('enquetes_examens_shopify', sql`${t.shopifyCodes} is null or (cardinality(${t.shopifyCodes}) between 1 and 20 and array_to_string(${t.shopifyCodes}, ',') ~ '^shopify_[a-z_:0-9,]+$')`),
 ]);
 

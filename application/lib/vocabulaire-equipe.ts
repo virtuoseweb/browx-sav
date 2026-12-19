@@ -1754,6 +1754,14 @@ export const ENQUETE_FAITS_EQUIPE: Record<string, Record<string, string | null>>
   },
   shopify_commande: { connue: null, indisponible: null, introuvable: 'Commande introuvable dans Shopify', sans_numero: 'Aucun n° de commande dans sa demande' },
   shopify_annulee: { oui: 'Commande annulée dans Shopify' },
+  shopify_commande_depuis: { '0_3': 'Commande passée il y a 3 jours ou moins', '4_7': 'Commande passée il y a 4 à 7 jours', '8_14': 'Commande passée il y a 8 à 14 jours', '15_plus': 'Commande passée il y a plus de 14 jours' },
+  shopify_remboursement: { total: 'Commande déjà remboursée dans Shopify', partiel: 'Commande déjà remboursée en partie dans Shopify' },
+  futurlog_expedie_depuis: { '0_3': 'Colis parti il y a 3 jours ou moins', '4_7': 'Colis parti il y a 4 à 7 jours', '8_14': 'Colis parti il y a 8 à 14 jours, pas encore livré', '15_plus': 'Colis parti il y a plus de 14 jours, pas encore livré' },
+  // ENQUETE-COMMANDE-EMAIL-1219 : dossier sans n° de commande, commande cherchée par l'adresse de l'expéditrice.
+  shopify_rattachement: {
+    email_seule: 'Commande retrouvée avec son adresse e-mail (elle ne l’a pas écrite)', email_plusieurs: 'Plusieurs commandes récentes à son adresse e-mail',
+    email_aucune: 'Aucune commande récente à son adresse e-mail',
+  },
   shopify_suivi: { present: 'N° de suivi présent dans Shopify', absent: 'Pas de n° de suivi dans Shopify' },
   shopify_transporteur: {
     colissimo: 'Transporteur : Colissimo', colis_prive: 'Transporteur : Colis Privé', chronopost: 'Transporteur : Chronopost',

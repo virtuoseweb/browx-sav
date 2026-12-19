@@ -1,5 +1,21 @@
 # Suivi · Brow.X SAV
 
+## Réponse préparée comparée à l'équipe (REPONSE-PRETE-1219, ENQUETE-COMMANDE-EMAIL-1219, ETAT-COMMANDE-1219, mandat de Brow.X du 2026-12-19)
+
+- [x] `REPONSE-PRETE-1219` : le brouillon lit toutes les réponses types, le fil Futurlog de la commande, la pratique de l'équipe (gestes lus par le juge, par type de demande et par état de la commande) et rend les gestes conseillés, gardés avec lui (migration 0095, `reponses_pretes.gestes`, lus par `lireReponsePrete`). Formule de fin retirée par le code, noms de produits des textes de confiance permis.
+- [x] `ENQUETE-COMMANDE-EMAIL-1219` : dossier sans n° de commande, l'enquête cherche les commandes récentes à l'adresse de l'expéditrice (lecture seule) ; une seule : lue comme celle du dossier et dite présumée (`shopify_rattachement:email_seule`), gardée à part (migration 0096, `enquetes_examens.commande_par_email`), jamais écrite dans `dossiers.commande`. Sonde du 2026-12-19 : 32 demandes sur 88 sans n° ont une seule commande, 18 plusieurs, 38 aucune.
+- [x] `ETAT-COMMANDE-1219` : faits datés en tranches (`shopify_commande_depuis`, `futurlog_expedie_depuis`), remboursement déjà fait, `<etat_commande>` calculé par le code ; la demande à préparer porte les faits du dossier recalculés à chaque passage (sans appel externe) ; consignes « retard de préparation » et « colis parti depuis longtemps ».
+- Mesure (`scripts/mesure-reponses-pretes.ts --juger`, branche Neon `mesure-fiches-1219`, 136 réponses de l'équipe sur 8 jours, 100 conversations, faits ramenés à la date du message, pratique apprise sur les réponses d'avant) :
+  conversations où l'équipe fait un geste et où le brouillon en conseille au moins un identique : 17 sur 50 (v1), 31 sur 61 (v2), 26 sur 61 (v3, état de la commande seul), **44 sur 61 (v4)** ; mêmes gestes exactement 25 sur 61 ;
+  sans geste de l'équipe : aucun geste conseillé non plus dans 24 conversations sur 39 (32 en v3 : la consigne de retard conseille un geste commercial que l'équipe ne fait que 12 fois sur 19) ;
+  brouillons refusés par le filtre : 33, 15, 9 puis 11 sur 136 (fuite 6, nom 3, lien 2, chiffres 1) ;
+  le juge des réponses de l'équipe, appliqué au brouillon (125 comparés) : même demande traitée 92, même sujet 89, même démarche 55, mêmes gestes écrits 54. Écart le plus fréquent : le brouillon demande une précision là où l'équipe répond (13 cas), surtout sur un produit (6 fiches validées seulement) ou une commande non identifiée (33 messages).
+  Par geste (conversations) : ticket transporteur 10 sur 14, remboursement 9 sur 22, modification d'adresse 6 sur 8, renvoi 12 sur 22, geste commercial 12 sur 19, facture 4 sur 5. Coût : 1,30 $ par mesure.
+- Réponses seules en simulation (même fenêtre, juge) : 75 étapes sur 136 ; 39 divergences graves dont 36 « écriture manquante » (l'équipe a fait un geste, le service n'a donné qu'une information), 36 sur des modèles appris. Le texte seul ne suffit pas : c'est le geste qui manque.
+- [ ] `GESTE-CONSEILLE-FICHE` : geste conseillé par le brouillon → fiche « à confirmer » préremplie (position du réglage de chaque action, décision de Simon).
+- [ ] `PRATIQUE-ETAT-DATE` : la pratique par état de la commande ne connaît l'état que pour 47 réponses sur 486 (contexte du cas, n° retenu par le routeur) ; garder l'état à la date du message pour chaque réponse jugée.
+- [ ] `FICHES-A-VALIDER` : questions sur un produit où l'équipe répond et le brouillon demande une précision ; plus de fiches validées dans la Base de connaissance.
+
 ## Renvois et modifications préparés en simulation (RENVOI-PROPOSE-1219, « continue » de Brow.X du 2026-12-18 à 23 h 57)
 
 - [x] `RENVOI-PROPOSE-1219` : fiches de geste SIMULÉES à côté de l'exception (`core/preparation.ts` conclureRenvoiPropose, adresseProposeeDeDecision ; `jobs/ombre-humain.ts`) : renvoi sur erreur de préparation ou défaut (manque prouvé par les colis, sinon photo et produit nommé ou ligne unique, une unité), changement d'adresse avant colisage sur toute exception. Lecture du SKU des lignes Shopify (`connectors/shopify.ts` lignesSku), lue par cette seule préparation. Jamais une fiche réelle. Tests : `core/renvoi-propose.test.ts` (12), suite racine 6 377 verts.

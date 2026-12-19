@@ -98,7 +98,7 @@ import { appelsMoteurDuJour, enregistrerAppel, journaliserCoutsDuPassage, lireCo
 import { ajouterComptesAuPassage, depotPropositionReel, propositionActive } from '../store/propositions.ts';
 import { executerReponsesPretes } from '../core/reponse-prete.ts';
 import type { DepotReponsesPretes } from '../core/reponse-prete.ts';
-import { conversationGardee, demandesAPreparer, ecrireReponsePrete } from '../store/reponses-pretes.ts';
+import { conversationGardee, demandesAPreparer, echangesFuturlogDuDossier, ecrireReponsePrete, pratiqueEquipe, reponsesTypesActives } from '../store/reponses-pretes.ts';
 import { contenuActif } from '../store/modeles.ts';
 import { estCodeModele } from '../core/modeles.ts';
 import type { IssueRattachement } from '../store/enquetes.ts';
@@ -1737,7 +1737,11 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
       noms.set(x.f.filId, [x.f.expediteur.nomAffichage, ...shopify, ...nomsDesFormules(texte)].filter((n): n is string => typeof n === 'string' && n !== ''));
     }
     const enquetes = p.enquetes;
-    enquete = () => enquetes({ suiviShopify: sources.suiviDeCommande, message: (filId) => textes.get(filId) ?? null, noms: (filId) => noms.get(filId) ?? [] });
+    enquete = () => enquetes({
+      suiviShopify: sources.suiviDeCommande, message: (filId) => textes.get(filId) ?? null, noms: (filId) => noms.get(filId) ?? [],
+      // ENQUETE-COMMANDE-EMAIL-1219 : commandes récentes de l'expéditrice, pour un dossier sans n° (lecture seule).
+      commandesParEmail: async (email) => (await sources.commandesDuClient(email, maintenant)).map((c) => c.numero),
+    });
   }
 
   // lecture_impossible n'empêche pas la réussite : le fil est décidé (exception), le curseur peut avancer.
@@ -1828,12 +1832,13 @@ export interface EnquetesDuPassage {
 }
 export function enquetesDuPassage(
   db: Db, client: ClientEnquete, o: Omit<OptionsEnquete, 'aJour'>, proposition: Partial<Omit<OptionsProposition, 'dossiers' | 'passageId' | 'maintenant' | 'comptes'>> = {},
+  boite: string | null = null, // adresse du SAV : l'enquête retrouve la commande par l'adresse de l'expéditrice (ENQUETE-COMMANDE-EMAIL-1219)
 ): EnquetesDuPassage {
   let pret: { outils: OutilsDuPassage; aJour: number[] } | null = null;
   return {
     async enquetes(outils) {
       const aJour: number[] = [];
-      const comptes = await executerEnquetes(depotEnqueteReel(db), { suiviShopify: outils.suiviShopify, message: outils.message, client }, { ...o, aJour: (id) => aJour.push(id) });
+      const comptes = await executerEnquetes(depotEnqueteReel(db, boite), { suiviShopify: outils.suiviShopify, commandesParEmail: outils.commandesParEmail, message: outils.message, client }, { ...o, aJour: (id) => aJour.push(id) });
       pret = { outils, aJour };
       return comptes;
     },
@@ -1885,6 +1890,10 @@ export function depotReponsesPretesReel(db: Db, boite: string, passageId: number
     },
     ecrire: (r) => ecrireReponsePrete(db, { ...r, passageId }),
     base: () => fichesValidees(db), // COPILOTE-1218 : toute la base validée, lue une fois par passage
+    reponsesTypes: () => reponsesTypesActives(db), // REPONSE-PRETE-1219 : toutes les réponses types, lues une fois par passage
+    futurlog: (dossierId) => echangesFuturlogDuDossier(db, dossierId), // REPONSE-PRETE-1219 : fil Futurlog des commandes du dossier (base seule)
+    pratique: () => pratiqueEquipe(db), // REPONSE-PRETE-1219 : gestes de l'équipe lus par le juge, par type de demande (codes seuls)
+    produits: async () => (await titresProduits(db)).map((p) => p.titre),
   };
 }
 export async function reponsesPretesApresVerrou(
@@ -2436,7 +2445,7 @@ export async function main(argv: string[], env: Record<string, string | undefine
         };
         // Lot IA-2 : enquête des exceptions (interrupteur enquete_active, absent = coupé : aucun appel), conseil en codes seulement.
         const claudeEnquete = d.claude(config);
-        const suite = enquetesDuPassage(base.db, claudeEnquete, { passageId, maintenant });
+        const suite = enquetesDuPassage(base.db, claudeEnquete, { passageId, maintenant }, {}, config.SAV_MAILBOX);
         const enquetes = suite.enquetes;
         // Lot IA-5 : propositions en ombre préparées par l'enquête, lancées après deverrouiller (finally ci-dessous).
         // REPONSE-PRETE-1216 : puis les réponses prêtes, seulement pour un passage ordinaire (ni rejeu, ni fil, ni campagne).

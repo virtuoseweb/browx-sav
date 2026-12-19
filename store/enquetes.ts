@@ -13,6 +13,7 @@ import type { ConstatFuturlog } from '../core/futurlog-constat.ts';
 import { exceptionHorsRouteur } from '../jobs/entree.ts';
 import { constatLuOuvert } from './constats-lus.ts';
 import { ecrireDecision, requeteParametre } from './db.ts';
+import { lireFilsGardes } from './fils-gardes.ts';
 import type { Db } from './db.ts';
 import { decisions, enquetes, enquetesAppels, enquetesExamens, etatsFuturlog, mailsFuturlog, parametres, tickets } from './schema.ts';
 
@@ -35,7 +36,7 @@ export async function dossiersAEnqueter(db: Db, limite: number): Promise<Dossier
           (select max(greatest(t.cree_le, coalesce(t.resultat_le, t.cree_le))) from tickets t where t.dossier_id = d.id),
           (select max(m.vu_le) from mails_futurlog m where m.dossier_id = d.id)
         ) as dernier_fait_le,
-        e.examine_le, e.shopify_codes, e.shopify_lu_le,
+        e.examine_le, e.shopify_codes, e.shopify_lu_le, to_jsonb(e) ->> 'commande_par_email' as commande_par_email,
         a.empreinte as tentative_empreinte, a.issue as tentative_issue, a.le as tentative_le
       from dossiers d
       join lateral (
@@ -54,6 +55,7 @@ export async function dossiersAEnqueter(db: Db, limite: number): Promise<Dossier
     dossierId: Number(l.dossier_id), commande: (l.commande as string | null) ?? null, decisionId: Number(l.decision_id), filId: String(l.fil_id),
     motif: String(l.motif), intention: (l.intention_a as string | null) ?? null, dernierFaitLe: ms(l.dernier_fait_le),
     shopify: Array.isArray(l.shopify_codes) && l.shopify_lu_le != null ? { codes: l.shopify_codes as string[], luLe: ms(l.shopify_lu_le)! } : null,
+    commandeParEmail: (l.commande_par_email as string | null) ?? null,
     tentative: l.tentative_le == null ? null : { empreinte: (l.tentative_empreinte as string | null) ?? null, issue: String(l.tentative_issue), le: ms(l.tentative_le)! },
   }));
 }
@@ -66,8 +68,18 @@ export async function appelsDuJour(db: Db, maintenant: Date): Promise<number> {
   return l?.n ?? 0;
 }
 
-export function depotEnqueteReel(db: Db): DepotEnquete {
+// `boite` : adresse du SAV, pour reconnaître l'expéditrice dans les fils gardés (ENQUETE-COMMANDE-EMAIL-1219) ; absente : la commande n'est pas cherchée par e-mail.
+export function depotEnqueteReel(db: Db, boite: string | null = null): DepotEnquete {
+  const nous = (boite ?? '').trim().toLowerCase();
   return {
+    ...(nous === '' ? {} : {
+      async demandeur(filId: string) {
+        const g = (await lireFilsGardes(db, [filId])).get(filId);
+        const lus = (g?.fil.messages ?? []).filter((m) => !m.labelIds.includes('DRAFT') && m.de.adresse.trim().toLowerCase() !== nous).sort((a, b) => a.date - b.date);
+        const adresse = lus.at(-1)?.de.adresse.trim().toLowerCase() ?? '';
+        return adresse === '' ? null : adresse;
+      },
+    }),
     active: () => enqueteActive(db),
     dossiersAEnqueter: (limite) => dossiersAEnqueter(db, limite),
     appelsDuJour: (maintenant) => appelsDuJour(db, maintenant),
@@ -81,7 +93,7 @@ export function depotEnqueteReel(db: Db): DepotEnquete {
         .orderBy(desc(mailsFuturlog.recuLe), desc(mailsFuturlog.id));
       return {
         tickets: ts,
-        futurlog: etat === undefined ? null : etat.expeditions.map((e) => ({ etat: e.etat, codeEtat: e.codeEtat, colis: e.colis.map((c) => ({ transporteur: c.transporteur, codeEtat: c.codeEtat })) })),
+        futurlog: etat === undefined ? null : etat.expeditions.map((e) => ({ etat: e.etat, codeEtat: e.codeEtat, colis: e.colis.map((c) => ({ transporteur: c.transporteur, codeEtat: c.codeEtat, dateExpedition: c.dateExpedition })) })),
         mails,
       };
     },
@@ -94,8 +106,9 @@ export function depotEnqueteReel(db: Db): DepotEnquete {
     },
     async examiner(e) {
       const shopify = e.shopifyCodes ? { shopifyCodes: e.shopifyCodes, shopifyLuLe: e.le } : {};
-      await db.insert(enquetesExamens).values({ dossierId: e.dossierId, examineLe: e.le, ...shopify })
-        .onConflictDoUpdate({ target: enquetesExamens.dossierId, set: { examineLe: e.le, ...shopify } });
+      const parEmail = e.commandeParEmail === undefined ? {} : { commandeParEmail: e.commandeParEmail };
+      await db.insert(enquetesExamens).values({ dossierId: e.dossierId, examineLe: e.le, ...shopify, ...parEmail })
+        .onConflictDoUpdate({ target: enquetesExamens.dossierId, set: { examineLe: e.le, ...shopify, ...parEmail } });
     },
     async ecrire(e: { dossierId: number; decisionId: number; empreinte: string; sortie: SortieEnquete }) {
       // Le passage tient le verrou : une seule écriture à la fois, la version suivante se lit dans la même instruction.
