@@ -14,7 +14,7 @@ import { clientesDesDossiers, compterDemandes, lireAttentesDuService, lireDemand
 import { nomDuLien } from '../../../../lib/journal.ts';
 import { AFFICHAGES, hrefDemandes, libelleTri, lireAffichage, lireFuturlog, lireNonReglees, lireTri, lireVerifier, phraseVide, phraseVideSimule, trisDe } from '../../../../lib/demandes-clientes.ts';
 import type { EtatListe } from '../../../../lib/demandes-clientes.ts';
-import { SEUILS_NON_REGLEES } from '../../../../lib/demandes-etat.ts';
+import { FAMILLE_GROUPE, SEUILS_NON_REGLEES } from '../../../../lib/demandes-etat.ts';
 import { DemandesParCliente } from '../../../../components/demandes-par-cliente.tsx';
 import { GROUPE_DE_VUE, SUJETS_FILTRE, VUES, VUE_PAR_DEFAUT, VUE_SIMULE, estVueGroupe, libelleSujet, libelleVue, lireSujet, lireVue, sujetAffiche } from '../../../../lib/demandes.ts';
 import { compterSuivi, lireSuiviDeLaVue } from '../../../../lib/suivi-base.ts';
@@ -27,7 +27,8 @@ import { ChoixAuto } from '../../../../components/choix-auto.tsx';
 import { libelleFlux, statut } from '../../../../lib/libelles.ts';
 import { roleCourant } from '../../../../lib/role.ts';
 import { NOM_CAMPAGNES } from '../../../../lib/noms-ecrans.ts';
-import { DEMANDES, SIMULE } from '../../../../lib/vocabulaire-equipe.ts';
+import { DEMANDES, SENS_ETATS, SIMULE } from '../../../../lib/vocabulaire-equipe.ts';
+import { LegendeEtats } from '../../../../components/marqueur-etat.tsx';
 import { ETATS_FIL } from '../../../../../store/schema.ts';
 import { LIMITE_LISTE, filtreDossiers, lecteurSql, listeDossiers, pageDeListe } from '../../../../../store/vue-client.ts';
 import type { FiltreDossiers } from '../../../../../store/vue-client.ts';
@@ -181,7 +182,10 @@ export default async function Demandes({ searchParams }: { searchParams: Promise
         <nav className="segmente" aria-label={DEMANDES.vues}>
           {/* « Autres demandes » : ce qu'aucune règle des quatre autres ne prend, jamais caché ; l'onglet s'affiche dès qu'il n'est pas vide. */}
           {VUES.filter((v) => v !== 'autres' || comptes.autre > 0 || vue === 'autres').map((v) => (
-            <Link key={v} href={hrefDemandes({ ...etat, vue: v })} aria-current={v === vue ? 'page' : undefined} data-vue={v}>
+            <Link key={v} href={hrefDemandes({ ...etat, vue: v })} aria-current={v === vue ? 'page' : undefined} data-vue={v}
+              title={estVueGroupe(v) ? SENS_ETATS[GROUPE_DE_VUE[v]] : undefined}>
+              {/* Réunion du 17/12 : la couleur de l'onglet est celle des étiquettes de ses demandes (qui doit agir), le sens en infobulle. */}
+              {estVueGroupe(v) && <span className="dm-onglet-pastille" data-famille={FAMILLE_GROUPE[GROUPE_DE_VUE[v]]} aria-hidden="true" />}
               {libelleVue(v)}{estVueGroupe(v) ? <span className="dm-compte">{comptes[GROUPE_DE_VUE[v]]}</span> : pastilleSuivi !== null && <span className="dm-compte">{pastilleSuivi}</span>}
             </Link>
           ))}
@@ -249,7 +253,7 @@ export default async function Demandes({ searchParams }: { searchParams: Promise
           <span className="dm-etiquette" id="dm-futurlog">{DEMANDES.futurlog.libelle}</span>
           <nav className="segmente" aria-labelledby="dm-futurlog">
             <Link href={hrefDemandes({ ...etat, futurlog: false })} aria-current={!futurlog ? 'page' : undefined} data-futurlog="toutes">{DEMANDES.futurlog.toutes}</Link>
-            <Link href={hrefDemandes({ ...etat, futurlog: true })} aria-current={futurlog ? 'page' : undefined} data-futurlog="attente">{DEMANDES.futurlog.attente}</Link>
+            <Link href={hrefDemandes({ ...etat, futurlog: true })} aria-current={futurlog ? 'page' : undefined} data-futurlog="attente" title={SENS_ETATS.futurlog}>{DEMANDES.futurlog.attente}</Link>
           </nav>
         </div>
       </div>
@@ -332,7 +336,10 @@ export default async function Demandes({ searchParams }: { searchParams: Promise
         </details>
       )}
 
-      <p className="dm-explication caption" data-explication-vue={vue}>{simule ? SUIVI.explication : DEMANDES.explications[groupe]}</p>
+      <div className="dm-explication-ligne">
+        <p className="dm-explication caption" data-explication-vue={vue}>{simule ? SUIVI.explication : DEMANDES.explications[groupe]}</p>
+        {!simule && <LegendeEtats />}
+      </div>
 
       {simule ? (
         <section className="section" aria-label={SUIVI.region}>

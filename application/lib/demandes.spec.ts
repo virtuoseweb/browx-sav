@@ -28,7 +28,7 @@ describe('vue et sujet de l\'URL', () => {
     assert.equal(lireVue({ vue: ['reglees', 'attente'] }), 'reglees');
     assert.equal(lireVue({ vue: '<script>' }), 'a-vous');
     assert.equal(lireVue({ vue: 'service' }), 'traitees', 'l\'ancien lien « Le service s\'en occupe » mène à « Traitées par le service », jamais en silence à « À vous de répondre »');
-    assert.deepEqual(VUES.map(libelleVue), ['À vous de répondre', 'En attente de la cliente', 'Traitées par le service', 'Réglées', 'Autres demandes', 'Suivi du service']);
+    assert.deepEqual(VUES.map(libelleVue), ['À vous de répondre', 'À la cliente de répondre', 'Traitées par le service', 'Réglées', 'Autres demandes', 'Suivi du service'] /* réunion du 17/12 : « En attente de la cliente » devient « À la cliente de répondre » */);
     assert.equal(lireVue({ vue: 'simule' }), 'simule');
   });
   it('sujet : liste fermée, sinon aucun filtre', () => {
@@ -323,7 +323,7 @@ describe('requêtes de la liste : chaque sous-requête relie la décision à SA 
 describe('contre-revue U4 : mots, accords, état et identifiants', () => {
   it('état d’une demande en mots : jamais « Pas encore lu », « Réglée » au singulier', () => {
     assert.equal(etatEnMots('traitees', false), 'Traitée par le service');
-    assert.equal(etatEnMots('attente', false), 'En attente de la cliente');
+    assert.equal(etatEnMots('attente', false), 'À la cliente de répondre'); // réunion du 17/12 : qui doit agir
     assert.equal(etatEnMots('traitees', true), ETATS_DEMANDE.HUMAIN);
     assert.equal(etatEnMots('reglees', false), 'Réglée');
     assert.equal(etatEnMots('aVous', true), GROUPES_DEMANDES.aVous);

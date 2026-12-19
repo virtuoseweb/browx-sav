@@ -256,7 +256,7 @@
 .dc-quand { grid-area: quand; color: var(--body); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .dc-sujet { grid-area: sujet; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dc-commande { grid-area: commande; color: var(--body); white-space: nowrap; }
-.dc-etat { grid-area: etat; justify-self: end; }
+.dc-etat { grid-area: etat; justify-self: end; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--e-1); }
 
 /* Historique : replié, filet en haut ; les demandes passées sur le même rail. */
 .dc-historique { border-top: 1px solid var(--hairline); padding-top: var(--e-1); }
@@ -373,3 +373,28 @@
 
 /* Lot UI 11 : le bouton du nouveau ticket dit ce qu'il fait selon que le formulaire est ouvert ou non. */
 .dm-futurlog-nouveau:not([open]) .dm-futurlog-ouvert, .dm-futurlog-nouveau[open] .dm-futurlog-ferme { display: none; }
+
+/* --- États des demandes (réunion du 17/12) : pastille de couleur des onglets et légende repliable. Couleurs : familles de lib/demandes-etat.ts,
+   jetons de app/globals.css (aucun jeton redéfini ici). --- */
+.dm-onglet-pastille { flex: none; width: 8px; height: 8px; margin-right: var(--e-2); border-radius: 50%; background: var(--hairline-strong); }
+.dm-onglet-pastille[data-famille='etat-brouillon'] { background: var(--link); }
+.dm-onglet-pastille[data-famille='etat-ombre'] { background: var(--mute); }
+.dm-onglet-pastille[data-famille='etat-succes'] { background: var(--success); }
+.dm-onglet-pastille[data-famille='etat-echec'] { background: var(--error); }
+.dm-explication-ligne { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--e-2) var(--e-4); }
+.dm-explication-ligne .dm-explication { flex: 1 1 320px; }
+.legende-etats { flex: 0 1 auto; }
+.legende-etats[open] { flex-basis: 100%; padding: var(--e-3) var(--e-4); border: 1px solid var(--hairline); border-radius: var(--r-md); background: var(--canvas); }
+.legende-etats-resume { cursor: pointer; color: var(--link-deep); font-size: 13px; }
+.legende-etats-liste { display: grid; grid-template-columns: max-content 1fr; gap: var(--e-2) var(--e-4); margin: var(--e-3) 0; align-items: center; }
+.legende-etats-ligne { display: contents; }
+.legende-etats-ligne dt, .legende-etats-ligne dd { margin: 0; }
+@media (max-width: 600px) {
+  .legende-etats-resume { min-height: var(--cible-tactile); display: flex; align-items: center; }
+  .legende-etats-liste { grid-template-columns: 1fr; gap: var(--e-1); }
+  .legende-etats-ligne dd { margin-bottom: var(--e-2); }
+  /* Onglet au téléphone : pastille, libellé et compte l'un sous l'autre, pour tous les onglets (le libellé court ne remonte plus à côté du point). */
+  .dm-liste-outils .segmente a { flex-direction: column; flex-wrap: nowrap; align-items: center; }
+  .dm-liste-outils .dm-onglet-pastille { margin: 0 0 2px; }
+  .dm-liste-outils .dm-compte { margin-left: 0; }
+}

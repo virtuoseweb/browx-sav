@@ -6,6 +6,8 @@
 // vérifié » et « Ce que le service a fait ». Une seule action à l'encre : « Envoyer ». Les gestes (Envoyer, Annuler, Je m'en occupe, Le service
 // peut reprendre, C'est réglé, Pas réglé) postent les mêmes actions qu'avant, avec leurs contrôles de rôle et leurs garde-fous : rien n'est
 // assoupli ici. Aucun texte de la machine ne passe : refus et retours sont des listes fermées en mots (lib/demandes.ts, notificationDemande).
+import { familleEtat } from '../../../../lib/demandes-etat.ts';
+import { sensEtat } from '../../../../components/marqueur-etat.tsx';
 import { EtiquettePerimetre } from '../../../../components/etiquette-perimetre.tsx';
 import { etiquetteSujet } from '../../../../lib/perimetre.ts';
 import type { Perimetre } from '../../../../lib/perimetre.ts';
@@ -38,7 +40,6 @@ import { RETOUR_FICHE } from '../../../../lib/vocabulaire-logistique.ts';
 import { CelluleRetour } from '../../../../components/retour-commande.tsx';
 import type { RetourDeCommande } from '../../../../../store/logistique.ts';
 import { Marqueur, SourceIndisponible, Squelette } from '../../../../lib/affichage.tsx';
-import type { Famille } from '../../../../lib/affichage.tsx';
 import { messagesEquipe, reponseDeLEquipe } from '../../../../lib/conversation.ts';
 import type { MessageDeLaConversation } from '../../../../lib/conversation.ts';
 import {
@@ -115,7 +116,7 @@ export interface DonneesDemande {
   maintenant: Date;
 }
 
-const FAMILLE_GROUPE: Record<GroupeDemandes, Famille> = { aVous: 'etat-attention', attente: 'etat-brouillon', traitees: 'etat-envoi', reglees: 'etat-clos', autre: 'etat-clos' };
+// Couleur de l'état : la table unique de lib/demandes-etat.ts (réunion du 17/12), la même que la liste.
 const EN_ATTENTE = new Set(['brouillon_prevu', 'planifie', 'prevu']);
 export const messagesDe = (lus: FilsAffiches): MessageFil[] => lus.fils.flatMap((f) => f.messages.map((m) => ({ ...m, filId: f.id })));
 
@@ -666,7 +667,7 @@ export function VueEquipe({ x, enquete = null, demander = null, autres = null, s
         </Suspense>
         <div className="dm-entete-gestes">
           <ActualiserDossier dossierId={x.d.id} />
-          <Marqueur famille={FAMILLE_GROUPE[groupe]}>
+          <Marqueur famille={familleEtat(groupe, priseParVous)} titre={sensEtat(groupe, priseParVous)}>
             <span data-groupe-demande={groupe}>{etatEnMots(groupe, priseParVous)}</span>
           </Marqueur>
           <GestesMain dossierId={d.id} mains={x.mains} />

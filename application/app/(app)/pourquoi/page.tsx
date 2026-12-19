@@ -17,8 +17,9 @@ export default async function PagePourquoi({ searchParams }: { searchParams: Pro
   const jours = periodePourquoi((await searchParams).jours);
   const causes = await causesLaissees(base().db, new Date(Date.now() - jours * 86_400_000)).catch(() => null);
   const periodes = (
-    <nav className="filtres" aria-label={POURQUOI.periode}>
-      {[7, 30, 90].map((j) => <Link key={j} href={`/pourquoi?jours=${j}`} aria-current={j === jours ? 'page' : undefined} className="bouton bouton-secondaire">{POURQUOI.jours(j)}</Link>)}
+    // Le même contrôle segmenté que les onglets de Demandes (période = un choix parmi trois, pas trois boutons d'action).
+    <nav className="segmente pq-periodes" aria-label={POURQUOI.periode}>
+      {[7, 30, 90].map((j) => <Link key={j} href={`/pourquoi?jours=${j}`} aria-current={j === jours ? 'page' : undefined}>{POURQUOI.jours(j)}</Link>)}
     </nav>
   );
   if (causes === null) return <><EnTete titre={POURQUOI.titre} phrase={POURQUOI.intro} />{periodes}<EtatVide>{POURQUOI.indisponible}</EtatVide></>;

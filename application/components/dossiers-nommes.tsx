@@ -7,9 +7,9 @@ import type { ComponentProps } from 'react';
 import { nomsDesDossiers } from '../lib/noms-clients.ts';
 import { TableDossiers } from './crm.tsx';
 import Link from 'next/link';
-import { Marqueur, SourceIndisponible } from '../lib/affichage.tsx';
-import type { Famille } from '../lib/affichage.tsx';
-import { dateAffichee, etatEnMots, nomCourt, sujetAffiche, titreDate, traitementDemande } from '../lib/demandes.ts';
+import { SourceIndisponible } from '../lib/affichage.tsx';
+import { MarqueurEtat, MarqueurFuturlog, MarqueurUrgente } from './marqueur-etat.tsx';
+import { dateAffichee, nomCourt, sujetAffiche, titreDate, traitementDemande } from '../lib/demandes.ts';
 import type { LigneDemande, TraitementLu } from '../lib/demandes-base.ts';
 import { sujetAffine } from '../lib/vocabulaire-categories.ts';
 import { nomAffiche } from '../lib/nom-affiche.ts';
@@ -39,7 +39,8 @@ export function TableDossiersNommes(props: Props) {
 // téléphone). Le nom suit la même lecture que le tableau ci-dessus (lireNomsClients, une requête pour la page) : rendu d'abord sans nom (un
 // squelette), puis avec. Jamais l'empreinte : sans nom vérifié, « Nom indisponible » ou « Cliente sans compte Shopify » (lib/nom-affiche.ts).
 
-export const FAMILLE_GROUPE = { aVous: 'etat-attention', attente: 'etat-brouillon', traitees: 'etat-envoi', reglees: 'etat-clos', autre: 'etat-clos' } as const satisfies Record<LigneDemande['groupe'], Famille>;
+// Couleurs des états : une seule table, lib/demandes-etat.ts (réunion du 17/12), ré-exportée pour les anciens appelants.
+export { FAMILLE_GROUPE } from '../lib/demandes-etat.ts';
 
 // Dans « Traitées par le service » : ce que le service a fait ou aurait fait, puis ce que l'équipe a fait (lib/traitement-service.ts).
 export function LigneTraitement({ t, maintenant }: { t: TraitementLu | undefined; maintenant: Date }) {
@@ -74,7 +75,7 @@ function Lignes({ lignes, noms, maintenant, legende = DEMANDES.legende, traiteme
               <span className="dm-ligne-nom">{nom ?? <span className="squelette dm-squelette-nom" aria-label={DEMANDES.nomEnCours} />}</span>
               <span className="dm-ligne-sujet">{sujetAffine(sujetAffiche(l.sujet), l.sousCategorie)}<EtiquettePerimetre perimetre={etiquetteSujet(l.sujet)} /></span>
               <time className="dm-ligne-quand" dateTime={(l.repondueLe ?? l.recuLe).toISOString()} title={titreDate(l.recuSource, l.repondueLe ?? null)} data-date-source={l.repondueLe ? 'reponse' : l.recuSource}>{dateAffichee(l.recuLe, l.recuSource, maintenant, l.repondueLe ?? null)}</time>
-              <span className="dm-ligne-etat">{!uniforme && <Marqueur famille={FAMILLE_GROUPE[l.groupe]}>{etatEnMots(l.groupe, l.prise)}</Marqueur>}{l.futurlog === true && <Marqueur famille="etat-ombre">{DEMANDES.futurlog.attente}</Marqueur>}</span>
+              <span className="dm-ligne-etat">{l.urgente === true && l.groupe === 'aVous' && <MarqueurUrgente />}{!uniforme && <MarqueurEtat groupe={l.groupe} prise={l.prise} />}{l.futurlog === true && <MarqueurFuturlog />}</span>
               {traitements !== undefined && <LigneTraitement t={traitements.get(l.id)} maintenant={maintenant} />}
             </Link>
           </li>

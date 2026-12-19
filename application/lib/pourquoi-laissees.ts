@@ -19,7 +19,7 @@ export const POURQUOI = {
   automatiser: 'Pour qu’il le fasse seul :',
   sujets: 'Sujet lu :',
   exemples: 'Exemples :',
-  dossier: (id: number): string => `dossier ${id}`,
+  dossier: (id: number): string => `demande n° ${id}`, // « dossier » n'est pas un mot de l'équipe (docs/ux-equipe.md §4)
   nonDecrite: 'Raison pas encore décrite en clair.',
   vide: 'Aucune demande laissée sur cette période.',
   indisponible: 'Lecture impossible pour le moment. Rechargez la page.',
