@@ -948,3 +948,7 @@ td.td-court .rangee { flex-wrap: nowrap; }
 
 /* UI-1219 : un choix de période ou de vue fait de boutons montre lequel est en cours (il ne se distinguait pas des autres). */
 .bouton-secondaire[aria-current='page'] { background: var(--action-soft); color: var(--action-fort); border-color: var(--action); font-weight: 600; }
+
+/* Onglets soulignés (Clientes, Stocks, Marketing), 2026-12-19 : l'onglet courant prend la couleur d'action (choix en cours, docs/design.md),
+   souligné `action`, texte `action-fort` (9:1 sur blanc), au lieu de l'encre. */
+.onglets-soulignes .onglet[aria-current='page'] { color: var(--action-fort); box-shadow: inset 0 -2px 0 var(--action); font-weight: 600; }

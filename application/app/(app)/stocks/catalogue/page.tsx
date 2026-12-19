@@ -11,7 +11,7 @@ import '../logistique.css';
 import { OngletsStocks } from '../onglets.tsx';
 
 export const dynamic = 'force-dynamic';
-export const metadata = { title: 'Contrôle du catalogue' };
+export const metadata = { title: 'Contrôle du catalogue · SAV Brow.X' };
 
 const AFFICHEES = 50;
 
