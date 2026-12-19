@@ -3,7 +3,7 @@
 // puis ce que le service a préparé en essai (sans aucun clic). Page de l'équipe (aucune garde d'administration) ; entrée « À confirmer » du menu avec le
 // nombre qui attend (lib/role.ts), et le lien d'Aujourd'hui. Lecture seule ici ; les clics passent par commandes-geste.ts et commandes-remboursement.ts.
 // Aucune donnée de la cliente au-delà du n° de commande ; une lecture en échec se dit.
-import { EnTete } from '../../../lib/affichage.tsx';
+import { EnTete, EtatVide } from '../../../lib/affichage.tsx';
 import { auth } from '../../../auth.ts';
 import { ReglagesEcran } from '../../../components/reglages-ecran.tsx';
 import { base } from '../../../lib/base.ts';
@@ -70,9 +70,16 @@ export default async function PageAConfirmer({ searchParams }: { searchParams: P
       <ReglagesEcran ecran="a_confirmer" q={r} />
       <MessageRetourGeste code={typeof r.action === 'string' ? r.action : null} />
       <MessageRetour code={typeof r.remboursement === 'string' ? r.remboursement : null} />
-      <ListeGestes reels={gestes === null ? null : gestes.map((x) => x.g)} fiche={ficheGeste} />
-      <ListeRemboursements reelles={reelles} essais={essais} fiche={fiche} />
-      <EssaisGestes essais={gestesEssai} fiche={ficheGeste} />
+      {/* Lot UI 9 : rien à confirmer nulle part (lectures réussies) : une seule phrase au lieu de trois titres vides. */}
+      {gestes !== null && gestes.length === 0 && reelles !== null && reelles.length === 0 && essais.length === 0 && gestesEssai !== null && gestesEssai.length === 0
+        ? <EtatVide>{GESTE.vide}</EtatVide>
+        : (
+          <>
+            <ListeGestes reels={gestes === null ? null : gestes.map((x) => x.g)} fiche={ficheGeste} />
+            <ListeRemboursements reelles={reelles} essais={essais} fiche={fiche} />
+            <EssaisGestes essais={gestesEssai} fiche={ficheGeste} />
+          </>
+        )}
     </>
   );
 }
