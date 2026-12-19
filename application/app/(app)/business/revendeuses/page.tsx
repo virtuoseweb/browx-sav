@@ -25,6 +25,8 @@ export default async function Revendeuses() {
     console.error(`[mes-chiffres] revendeuses : ${e instanceof Error ? e.name : 'erreur'}`);
     return (<><EnTeteEquipe titre="Revendeuses" courant="Revendeuses" ariane={ariane} /><EtatVide>Les revendeuses sont illisibles pour le moment : réessayez dans quelques minutes.</EtatVide></>);
   }
+  // Aucune revendeuse : un état vide seul, sans résumé à zéro, sans bouton de téléchargement d'un tableau vide ni note de lecture (2026-12-19).
+  if (lignes.length === 0) return (<><EnTeteEquipe titre="Revendeuses" courant="Revendeuses" ariane={ariane} phrase="Les demandes de professionnelles, leurs commandes depuis la demande et la forme de leurs identifiants." /><EtatVide>Aucune demande de revendeuse pour le moment.</EtatVide></>);
   const t = totauxRevendeuses(lignes);
   return (
     <>

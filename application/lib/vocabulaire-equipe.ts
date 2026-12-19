@@ -2216,7 +2216,7 @@ const EN_COURS: Readonly<Record<MotifClic, string>> = {
 export const GESTE = {
   titrePage: 'À confirmer',
   ongletNavigateur: 'À confirmer · SAV Brow.X',
-  intro: 'Le service prépare chaque action et chaque remboursement. Rien n’est fait sans votre clic, sauf ce que Simon a passé en automatique : la fiche le dit.',
+  intro: 'Le service prépare, vous confirmez. Ce qui passe seul est indiqué sur la fiche.', // raccourcie le 2026-12-19
   titreListe: 'Actions à confirmer',
   vide: 'Rien n’attend votre clic.',
   illisible: 'Les actions à confirmer n’ont pas pu être lues. Rechargez la page.',

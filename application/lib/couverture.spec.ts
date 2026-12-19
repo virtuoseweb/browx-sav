@@ -7,10 +7,12 @@ import type { VarianteEntrante } from './couverture.ts';
 const v = (sku: string, varianteId: number, titre = `Produit ${sku}`, variante: string | null = null): VarianteEntrante => ({ sku, varianteId, produitId: varianteId * 10, titreProduit: titre, titreVariante: variante, statut: 'ACTIVE' });
 
 describe('couverture', () => {
-  it('statut : rupture = stock ≤ 0 avec ventes ; à commander sous 30 jours ; ok sinon ; inconnu sans stock lu ou sans variante', () => {
+  it('statut : rupture = stock ≤ 0, avec ou sans ventes ; à commander sous 30 jours ; ok sinon ; inconnu sans stock lu ou sans variante', () => {
     assert.equal(statutDe(0, 5, true), 'rupture');
     assert.equal(statutDe(-2, 1, true), 'rupture');
-    assert.equal(statutDe(0, 0, true), 'ok'); // plus de stock mais rien ne se vend : pas une rupture à signaler
+    // Changé le 2026-12-19 : un stock nul ou négatif n'est jamais « OK », même sans vente (avant : « OK » à −1 avec « 1 à commander »).
+    assert.equal(statutDe(0, 0, true), 'rupture');
+    assert.equal(statutDe(-1, 0, true), 'rupture');
     assert.equal(statutDe(29, 30, true), 'commander'); // 29 jours
     assert.equal(statutDe(30, 30, true), 'ok'); // 30 jours pile
     assert.equal(statutDe(5, 0, true), 'ok');
@@ -38,6 +40,20 @@ describe('couverture', () => {
     assert.deepEqual([z.relie, z.produit, z.statut, z.couvertureJours, z.suggere], [false, 'ZZ', 'inconnu', null, 0]);
     assert.deepEqual([c.vendus, c.couvertureJours, c.statut], [0, null, 'ok']);
     assert.deepEqual([e.statut, e.couvertureJours, e.suggere], ['rupture', 0, 6]);
+  });
+  it('stock nul ou négatif sans vente : « Rupture », jamais « OK » ; −1 se commande, 0 sans vente reste hors de la liste', () => {
+    const l = calculerCouverture(
+      [{ code: 'M1', disponible: -1 }, { code: 'Z0', disponible: 0 }, { code: 'OK', disponible: 30 }, { code: 'X9', disponible: -3 }],
+      [v('M1', 1), v('Z0', 2), v('OK', 3)],
+      new Map([[3, 30]]),
+    );
+    const [m, z, ok, x] = l;
+    assert.deepEqual([m.statut, m.suggere], ['rupture', 1]);
+    assert.deepEqual([z.statut, z.suggere], ['rupture', 0]);
+    assert.deepEqual([ok.statut, ok.suggere], ['ok', 0]); // 30 jours tenus : « OK », rien à commander (avant : 30)
+    assert.deepEqual([x.statut, x.suggere], ['inconnu', 0]); // non relié : aucune quantité
+    for (const ligne of l) assert.ok(ligne.statut !== 'ok' || ligne.suggere === 0, `${ligne.code} : « OK » avec une quantité à commander`);
+    assert.deepEqual(aCommander(l).map((y) => y.code), ['M1']);
   });
   it('« À commander » : ruptures puis couverture croissante, ok et inconnu exclus', () => {
     const l = calculerCouverture(

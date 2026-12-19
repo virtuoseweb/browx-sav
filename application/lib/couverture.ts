@@ -22,13 +22,14 @@ export interface LigneCouverture {
   moyenneParJour: number;
   couvertureJours: number | null; // null : aucune vente
   statut: StatutCouverture;
-  suggere: number; // à commander pour JOURS_CIBLE jours, jamais négatif
+  suggere: number; // à commander pour JOURS_CIBLE jours, jamais négatif ; 0 quand le statut est « OK » ou « Inconnu »
 }
 
-// Rupture : plus rien à vendre alors que ça se vend. À commander : moins de 30 jours de stock. Inconnu : stock illisible ou code non relié à la boutique.
+// Rupture : plus rien à vendre (stock nul ou négatif), même sans vente récente : un stock à 0 ou en dessous n'est jamais « OK » (2026-12-19).
+// À commander : moins de 30 jours de stock. Inconnu : stock illisible ou code non relié à la boutique.
 export function statutDe(disponible: number | null, vendus: number, relie: boolean): StatutCouverture {
   if (disponible === null || !relie) return 'inconnu';
-  if (vendus > 0 && disponible <= 0) return 'rupture';
+  if (disponible <= 0) return 'rupture';
   if (vendus > 0 && (disponible * JOURS_VENTES) / vendus < SEUIL_COUVERTURE_JOURS) return 'commander';
   return 'ok';
 }
@@ -44,18 +45,21 @@ export function calculerCouverture(stocks: readonly StockEntrant[], variantes: r
     const relie = v !== undefined;
     const vendus = v === undefined ? 0 : (ventesParVariante.get(v.varianteId) ?? 0);
     const dispo = s.disponible;
+    const statut = statutDe(dispo, vendus, relie);
     return {
       code: s.code, produit: v?.titreProduit ?? s.code, variante: v?.titreVariante ?? null, relie, disponible: dispo, vendus,
       moyenneParJour: vendus / JOURS_VENTES,
       couvertureJours: vendus > 0 && dispo !== null ? Math.max(0, (dispo * JOURS_VENTES) / vendus) : null,
-      statut: statutDe(dispo, vendus, relie), suggere: suggereDe(dispo, vendus),
+      // Une quantité à commander seulement quand le statut le dit : jamais « OK » ou « Inconnu » avec un nombre à commander.
+      statut, suggere: statut === 'rupture' || statut === 'commander' ? suggereDe(dispo, vendus) : 0,
     };
   });
 }
 
-// « À commander » en tête : ruptures puis couverture croissante, égalités par code.
+// « À commander » en tête : ruptures puis couverture croissante, égalités par code. Une rupture sans vente ni quantité suggérée
+// (stock à 0, rien ne se vend) reste dans le tableau complet mais pas dans cette liste : rien à y commander.
 export function aCommander(lignes: readonly LigneCouverture[]): LigneCouverture[] {
-  return lignes.filter((l) => l.statut === 'rupture' || l.statut === 'commander')
+  return lignes.filter((l) => l.statut === 'commander' || (l.statut === 'rupture' && (l.vendus > 0 || l.suggere > 0)))
     .sort((a, b) => (a.couvertureJours ?? 0) - (b.couvertureJours ?? 0) || a.code.localeCompare(b.code, 'fr', { numeric: true }));
 }
 
@@ -85,8 +89,8 @@ export function lignesAffichees(lignes: readonly LigneCouverture[], f: FiltreCou
 
 export const COUVERTURE = {
   titre: 'Couverture',
-  ongletNavigateur: 'Couverture des stocks',
-  intro: 'Combien de jours le stock de l’entrepôt tient, au rythme des ventes des 30 derniers jours.',
+  ongletNavigateur: 'Couverture · SAV Brow.X', // un seul nom : titre, onglet de page et onglet du navigateur (2026-12-19)
+  intro: 'Combien de jours le stock tient au rythme des ventes, et quoi commander.',
   indisponible: 'Les stocks ne sont pas lisibles pour le moment. Réessayez dans un instant.',
   vide: 'Aucun stock relevé pour le moment.',
   videFiltre: 'Aucun produit ne correspond.',
@@ -94,7 +98,7 @@ export const COUVERTURE = {
   aCommanderVide: 'Rien à commander : tout tient plus de 30 jours.',
   tableauTitre: 'Tous les produits',
   suggereAide: 'Quantité suggérée pour tenir 60 jours.',
-  ventesCourtes: (jours: number): string => `Les ventes ne couvrent que ${jours} jours : les moyennes sont sous-estimées.`,
+  ventesCourtes: (jours: number): string => (jours <= 0 ? 'Aucune vente lue pour le moment : les moyennes sont à zéro.' : `Les ventes ne couvrent que ${jours} jour${jours > 1 ? 's' : ''} : les moyennes sont sous-estimées.`),
   ventesIllisibles: 'Les ventes ne sont pas lisibles : aucune couverture calculée.',
   sansVente: '—',
   colonnes: { produit: 'Produit', variante: 'Variante', code: 'Code', disponible: 'Disponible', vendus: 'Vendus (30 j)', moyenne: 'Par jour', couverture: 'Couverture', statut: 'Statut', suggere: 'À commander' },
