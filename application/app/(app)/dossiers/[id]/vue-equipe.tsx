@@ -40,6 +40,7 @@ import { RETOUR_FICHE } from '../../../../lib/vocabulaire-logistique.ts';
 import { CelluleRetour } from '../../../../components/retour-commande.tsx';
 import type { RetourDeCommande } from '../../../../../store/logistique.ts';
 import { Marqueur, SourceIndisponible, Squelette } from '../../../../lib/affichage.tsx';
+import { MarqueurUrgente } from '../../../../components/marqueur-etat.tsx';
 import { messagesEquipe, reponseDeLEquipe } from '../../../../lib/conversation.ts';
 import type { MessageDeLaConversation } from '../../../../lib/conversation.ts';
 import {
@@ -669,6 +670,8 @@ export function VueEquipe({ x, enquete = null, demander = null, autres = null, s
           <Marqueur famille={familleEtat(groupe, priseParVous)} titre={sensEtat(groupe, priseParVous)}>
             <span data-groupe-demande={groupe}>{etatEnMots(groupe, priseParVous)}</span>
           </Marqueur>
+          {/* Relecture du tour 2 : l'étiquette « Urgente » de la liste et d'Aujourd'hui se retrouve ici, tant que la demande attend l'équipe. */}
+          {groupe === 'aVous' && chronologie.some((e) => e.genre === 'decision' && e.urgente) && <MarqueurUrgente />}
           <GestesMain dossierId={d.id} mains={x.mains} />
           <GesteRegle dossierId={d.id} aTraiter={x.aTraiter} clienteAttend={x.clienteAttend === true} traiter={traiter} rouvrir={rouvrir} />
           {/* NOTIFICATIONS-1215 : sans exception du jour à marquer, « C'est réglé » clôt la demande elle-même ; réglée, « Rouvrir ». */}

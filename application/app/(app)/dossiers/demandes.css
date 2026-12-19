@@ -340,8 +340,8 @@
 [data-traduire] { margin-top: var(--e-2); }
 
 /* REPONSE-PRETE-1216 : réponse préparée posée dans le champ, passages à vérifier surlignés. */
-.dm-reponse-prete { display: grid; gap: 4px; padding: 8px 12px; border-radius: 8px; background: var(--surface-2, #f6f4ef); }
-.dm-a-verifier mark { background: #fde7c8; color: inherit; padding: 0 2px; border-radius: 3px; }
+.dm-reponse-prete { display: grid; gap: 4px; padding: 8px 12px; border-radius: 8px; background: var(--canvas-soft); }
+.dm-a-verifier mark { background: var(--warning-soft); color: inherit; padding: 0 2px; border-radius: 3px; }
 
 /* FIL-FUTURLOG-1218 : échanges avec Futurlog */
 .dm-futurlog-ticket { display: grid; gap: var(--e-3); padding-block: var(--e-3); border-top: 1px solid var(--hairline); }

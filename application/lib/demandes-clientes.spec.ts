@@ -172,7 +172,7 @@ describe('état vide de la liste', () => {
 describe('mots de l’équipe', () => {
   it('aucun mot interdit dans les libellés et phrases de l’affichage par cliente', () => {
     const textes = [
-      DEMANDES.affichage, ...Object.values(DEMANDES.affichages), DEMANDES.tri, ...Object.values(DEMANDES.tris), DEMANDES.legendeTri('En attente depuis le plus longtemps'),
+      DEMANDES.affichage, ...Object.values(DEMANDES.affichages), DEMANDES.tri, ...Object.values(DEMANDES.tris), DEMANDES.legendeTri('Attendent depuis le plus longtemps d’abord'),
       DEMANDES.parCliente.region('À vous de répondre'), DEMANDES.parCliente.compte(11, 8), DEMANDES.parCliente.borne(200, 150, 240), DEMANDES.parCliente.voirParDemande,
       DEMANDES.parCliente.resume(2, 2), DEMANDES.parCliente.dernierMessage('hier à 9 h'), DEMANDES.parCliente.enAttenteDepuis('il y a 3 jours'), DEMANDES.parCliente.ficheCliente,
       DEMANDES.parCliente.sesDemandes, DEMANDES.parCliente.sansCommande, DEMANDES.parCliente.historique, DEMANDES.parCliente.historiqueNombre(3),
@@ -191,7 +191,7 @@ describe('mots de l’équipe', () => {
     assert.equal(DEMANDES.parCliente.enAttenteDepuis('à l’instant'), 'en attente depuis un instant');
     assert.equal(DEMANDES.parCliente.dernierMessage('le 13 novembre à 10 h 08'), 'dernier message le 13 novembre à 10\u00a0h\u00a008');
     assert.equal(libelleTri('attente', 'reglees'), 'Plus anciennes d’abord');
-    assert.equal(libelleTri('attente', 'a-vous'), 'En attente depuis le plus longtemps');
+    assert.equal(libelleTri('attente', 'a-vous'), 'Attendent depuis le plus longtemps d’abord');
   });
 });
 

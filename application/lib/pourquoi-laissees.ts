@@ -5,7 +5,7 @@ export const POURQUOI = {
   periode: 'Période',
   jours: (j: number): string => `${j} jours`,
   total: (n: number, j: number): string => `${n} demande${n > 1 ? 's' : ''} laissée${n > 1 ? 's' : ''} sur ${j} jours`,
-  compte: (decisions: number, dossiers: number): string => `${decisions} fois${dossiers !== decisions ? ` (${dossiers} dossiers)` : ''} :`,
+  compte: (decisions: number, dossiers: number): string => `${decisions} fois${dossiers !== decisions ? ` (${dossiers} demande${dossiers > 1 ? 's' : ''})` : ''} :`,
   reprises: (n: number, total: number): string => `${n === total ? 'Toutes' : `Dont ${n}`} dans des conversations reprises par l’équipe : le service s’en est retiré par règle, et cette raison est celle de la conversation rejouée sans la réponse de l’équipe.`,
   // RATTRAPEES-1219 : demandes décidées en direct, que la simulation du même message aurait fait partir avec le dernier recours du service.
   rattrapees: (n: number, total: number): string => `${n === total ? 'Toutes' : `Dont ${n}`} où le service aurait quand même répondu en simulation, par son dernier recours : une réponse pas encore prouvée, qui ne part pas seule aujourd’hui.`,
@@ -19,6 +19,7 @@ export const POURQUOI = {
   automatiser: 'Pour qu’il le fasse seul :',
   sujets: 'Sujet lu :',
   exemples: 'Exemples :',
+  exemple: 'Exemple :',
   dossier: (id: number): string => `demande n° ${id}`, // « dossier » n'est pas un mot de l'équipe (docs/ux-equipe.md §4)
   nonDecrite: 'Raison pas encore décrite en clair.',
   vide: 'Aucune demande laissée sur cette période.',

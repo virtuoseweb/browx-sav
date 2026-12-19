@@ -70,8 +70,8 @@ describe('rapport quotidien : composition', () => {
 
   it('attente avec ancienneté, sans relance vers Futurlog (H10) ; anomalies en mots', () => {
     const { texte } = construireRapportQuotidien(JOURNEE);
-    assert.match(texte, /^- En attente de Futurlog : 2, la plus ancienne depuis 9 jours\. Le service attend et suit, sans relance\.$/m);
-    assert.match(texte, /^- En attente de la cliente : 1, la plus ancienne depuis 1 jour\.$/m);
+    assert.match(texte, /^- À Futurlog de répondre : 2, la plus ancienne depuis 9 jours\. Le service attend et suit, sans relance\.$/m);
+    assert.match(texte, /^- À la cliente de répondre : 1, la plus ancienne depuis 1 jour\.$/m);
     assert.match(texte, /^- Alertes : 1 \(tournée manquante 1\)\.$/m);
     assert.match(texte, /^- Réponses à l’envoi incertain, à vérifier dans Gmail : 1\.$/m);
   });
@@ -103,7 +103,7 @@ describe('rapport quotidien : composition', () => {
     const { texte } = construireRapportQuotidien(VIDE);
     assert.match(texte, /^- Demandes laissées à l’équipe : aucune\.$/m);
     assert.match(texte, /^- Rien sur cette période\.$/m);
-    assert.match(texte, /^- En attente de Futurlog : aucune\.$/m);
+    assert.match(texte, /^- À Futurlog de répondre : aucune\.$/m);
     assert.match(texte, /^Anomalies\n- Aucune\.$/m);
   });
 
@@ -114,7 +114,7 @@ describe('rapport quotidien : composition', () => {
     assert.equal(omises, 1);
     assert.doesNotMatch(texte, /En attente de la cliente/);
     assert.match(texte, /^- Lignes omises car elles semblaient contenir une donnée de cliente : 1\.$/m);
-    assert.match(texte, /^- En attente de Futurlog : 2,/m, 'les autres lignes restent');
+    assert.match(texte, /^- À Futurlog de répondre : 2,/m, 'les autres lignes restent');
     assert.doesNotMatch(texte, /\d{5,}/);
   });
 

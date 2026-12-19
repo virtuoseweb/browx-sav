@@ -288,7 +288,9 @@ export function carteVue(c: CarteLue, modeles: Readonly<Record<string, string | 
     rang, rangPhrase: rang === null ? null : rang > 1 && c.reponseEquipeLe === null ? CARTE.rangOuvert : CARTE.rang(rang), sansReponsesPrecedentes: !reel && c.contexteEquipeRetire,
     laissee, rien: rien || (!laissee && aucunGeste), headline, gestes: bloque || !laissee ? gestes : [], gestesSiAutorise: bloque,
     pourquoi, chemin, faits: faitsDe(c), arret: laissee ? (explication?.arret ?? etape) : null,
-    manque: raisonCle === null ? null : [explication?.manque ?? RAISONS_SIMULEES[raisonCle], derrierePiece, sansParcours].filter((x): x is string => x !== null).join(' '),
+    manque: raisonCle === null ? null : [explication?.manque ?? RAISONS_SIMULEES[raisonCle], derrierePiece, sansParcours].filter((x): x is string => x !== null)
+      // Relecture du tour 2 : chaque raison finit sa phrase (« … votre équipe Et même sans cela » se lisait d'un bloc).
+      .map((x, i, t) => (t.length > 1 && !/[.!?]$/.test(x) ? `${x}.` : x)).join(' '),
     automatiser: explication?.automatiser ?? null, nonSimule,
     relance: tickets && !laissee && !reel ? CARTE.relance : null,
     sortie, comparaison, reponseLe: reel ? null : c.reponseEquipeLe, avis: { mon: mon === undefined ? null : avisVue(mon), autres: c.avis.filter((a) => a.auteur !== moi).length },

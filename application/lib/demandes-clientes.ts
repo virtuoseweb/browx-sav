@@ -118,7 +118,7 @@ export interface GroupeCliente<T extends DemandeACle> {
 const chrono = (a: DemandeACle, b: DemandeACle): number => a.recuLe.getTime() - b.recuLe.getTime() || a.id - b.id;
 
 // Ordre des cartes, sur la demande la plus pertinente de chaque cliente : la plus récente (« Plus récentes d'abord »), ou celle qui attend depuis
-// le plus longtemps (« En attente depuis le plus longtemps »). Le même ordre qu'en base (lib/demandes-base.ts requeteClientesDuSegment).
+// le plus longtemps (« Attendent depuis le plus longtemps d’abord »). Le même ordre qu'en base (lib/demandes-base.ts requeteClientesDuSegment).
 export function comparerGroupes(tri: Tri) {
   return (a: GroupeCliente<DemandeACle>, b: GroupeCliente<DemandeACle>): number => {
     if (tri === 'nombre') return nonReglees(b.etat) - nonReglees(a.etat) || b.derniere.getTime() - a.derniere.getTime() || Math.max(...b.demandes.map((d) => d.id)) - Math.max(...a.demandes.map((d) => d.id));
