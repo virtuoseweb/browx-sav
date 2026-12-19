@@ -8,6 +8,7 @@ import { auth, autorisee } from '../../../../auth.ts';
 import { base } from '../../../../lib/base.ts';
 import { jetonDeclencheur, lancerPassage } from '../../../../lib/declencheur.ts';
 import { journaliserLancementManuel, noterIssueLancement, roleDe } from '../../../../../store/reglages.ts';
+import { resteACompleter } from '../../../../../core/a-completer.ts';
 import { annulerTicketManuel, demanderTicketManuel } from '../../../../../store/tickets-manuels.ts';
 
 async function membre(): Promise<string> {
@@ -29,6 +30,7 @@ export async function ecrireAFuturlog(f: FormData): Promise<void> {
   const retour = `/dossiers/${dossierId}`;
   const { db } = base();
   const cible = champ(f, 'ticket');
+  if (resteACompleter(champ(f, 'texte'))) redirect(`${retour}?futurlog=a_completer#futurlog`);
   const issue = await demanderTicketManuel(db, cible !== ''
     ? { dossierId, auteur, texte: champ(f, 'texte'), ticketCible: cible }
     : { dossierId, auteur, texte: champ(f, 'texte'), commande: champ(f, 'commande'), sujet: champ(f, 'sujet') });
