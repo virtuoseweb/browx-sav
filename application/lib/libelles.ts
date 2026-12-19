@@ -82,6 +82,7 @@ const MOTIFS: Record<string, string> = {
   exclusion_spam: 'Message indésirable',
   adresse_brow_x_reprise_humaine: 'Message d\'une adresse Brow.X',
   fil_humain: 'Conversation reprise par l\'équipe',
+  relance_dossier_suivi: 'Relance d\'un dossier que l\'équipe suit déjà',
   fil_clos_rouvert: 'Conversation close qui se rouvre',
   ecriture_confirmee_jamais_de_renvoi: 'Envoi incertain, notre message est bien parti',
   ecriture_ambigue_jamais_de_renvoi: 'Envoi incertain, issue inconnue',

@@ -26,7 +26,9 @@ export const estAutomate = (e: Pick<Entree, 'exclusion'>): boolean => e.exclusio
 export const nonAuthentifie = (e: Pick<Entree, 'expediteur'>): boolean => !e.expediteur.authentifie || e.expediteur.replyToDifferent;
 // L'équipe a écrit ou validé (gel R11 a). Le recours l'ignore EN OMBRE seulement (directive de Simon du 2026-11-23 : le rejeu joue le message comme si
 // personne n'avait répondu) ; en réel, le gel reste entier.
-export const filHumain = (e: Pick<Entree, 'fil'>): boolean => e.fil.etat === 'HUMAIN' || e.fil.validationHumaine;
+// RELANCE-NOUVEAU-FIL-1219 : une relance d'un dossier que l'équipe suit dans un autre fil (contexte.relanceDossierSuivi) vaut un fil repris.
+export const filHumain = (e: Pick<Entree, 'fil'> & { contexte?: Pick<Entree['contexte'], 'relanceDossierSuivi'> }): boolean =>
+  e.fil.etat === 'HUMAIN' || e.fil.validationHumaine || e.contexte?.relanceDossierSuivi === true;
 
 // Contestation d'un paiement (double débit, prélèvement non autorisé, rétrofacturation), lue sur le texte replié. L'opposition bancaire est une menace
 // (core/route/lexiques.ts MENACE).

@@ -97,7 +97,7 @@ const noeud = (extra: Record<string, unknown> = {}) => ({
   returns: { nodes: [] },
   lineItems: {
     nodes: [
-      { name: 'Produit A - 50', title: 'Produit A', quantity: 1, currentQuantity: 1 },
+      { name: 'Produit A - 50', title: 'Produit A', quantity: 1, currentQuantity: 1, sku: 'PA50' },
       { name: 'Produit B', title: 'Produit B', quantity: 2, currentQuantity: 2 },
     ],
     pageInfo: { hasNextPage: false },
@@ -184,6 +184,7 @@ describe('commande par nom', () => {
       statutFinancier: 'PAID',
       pays: 'FR',
       titresLignes: ['Produit A', 'Produit B'],
+      lignesSku: [{ titre: 'Produit A', sku: 'PA50', quantite: 1 }, { titre: 'Produit B', sku: null, quantite: 2 }],
       titresLivraison: ['Livraison fictive en point relais'],
       remboursementsLe: [],
       montantRembourse: null,
@@ -799,7 +800,7 @@ describe('suivi d\'expédition de l\'enquête (lot IA-2) : transporteur et n° s
     assert.match(corps.query, /trackingInfo\(first: 5\) \{ company number \}/);
     assert.doesNotMatch(corps.query, /\burl\b/i, 'le lien de suivi n\'est jamais demandé');
     assert.deepEqual(corps.variables, { recherche: 'name:#15400' });
-    assert.deepEqual(s, { numero: '#15400', statutExpedition: 'FULFILLED', annulee: false, expeditions: [{ statut: 'SUCCESS', suivis: [{ transporteur: 'Colissimo', numero: '6A000' }] }] });
+    assert.deepEqual(s, { numero: '#15400', statutExpedition: 'FULFILLED', annulee: false, creeeLe: null, statutFinancier: null, expeditions: [{ statut: 'SUCCESS', suivis: [{ transporteur: 'Colissimo', numero: '6A000' }] }] });
     assert.ok(!JSON.stringify(s).includes('http'), 'un lien rendu par erreur n\'est pas recopié');
   });
   it('numéro invalide : refus avant tout appel ; aucun nom exact : null', async () => {

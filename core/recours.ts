@@ -20,7 +20,7 @@ import { CATALOGUE, modeleDeFiche } from './route/catalogue.ts';
 import { lire, vetosFaq } from './route/lexiques.ts';
 import { chiffres } from './route/numero.ts';
 import type { FicheModele } from './route/catalogue.ts';
-import { faitsPourRecours, router } from './route.ts';
+import { COMMANDE_EN_PREPARATION_MAX_JO, faitsPourRecours, router } from './route.ts';
 import type { CodeMessage, Entree, FaitsReprise, Intention, Sortie, TraceRecours } from './route/types.ts';
 import { PLAFOND_APPELS_PASSAGE } from './sous-categorie.ts';
 
@@ -40,7 +40,9 @@ import { PLAFOND_APPELS_PASSAGE } from './sous-categorie.ts';
 // contesté ne sont plus des exclusions dures ; accusés T140 à T143 au catalogue (conditions signalement_<type>) ; la plainte sort du refus
 // `paiement_ou_plainte` (refus `plainte`, jamais lu par une condition) ; l'accusé, l'urgence et la route du jour sont posés après la chaîne
 // (core/signalement.ts). Une demande d'argent n'ouvre toujours pas le renvoi ; santé, consigne, pièces, non authentifié, automate restent fermés.
-export const VERSION_RECOURS = 'recours-8';
+// recours-9 (2026-12-19, RECLAMATION-PROPOSEE-1219) : action `reclamation_futurlog` (prédicat de fait, proposée « à confirmer ») ; le dossier donne aussi
+// `colisee` et `creee_jours_ouvres` ; confiance `moyenne` admise pour une action seule (confianceAdmise).
+export const VERSION_RECOURS = 'recours-9';
 // Même modèle que le moteur (aucun identifiant nouveau) ; coût d'un appel calculé par core/prix-claude.ts sur l'usage réel (journal appels_ia, usage `recours`).
 export const MODELE_RECOURS = MODELE_MOTEUR;
 // Plafond par exécution : celui du moteur et de la sous-catégorie (chaîne : 500 depuis PLAFONDS-LEVES ; un rattrapage le relève à son nombre de simulations).
@@ -57,7 +59,10 @@ export const DECISIONS = ['modele', 'fusion', 'action', 'equipe', 'cloture'] as 
 // Actions proposées, jamais exécutées au lot 1 (« à confirmer » par une personne ; préparation réelle au lot 3). Le remboursement n'y est pas : une
 // demande d'argent reçoit un modèle (accusé ou modalités, T110 à T116) et la fiche de remboursement est préparée hors du recours, pour un clic
 // (core/preparation.ts ficheDeDecision, positions H13) ; le renvoi n'est jamais proposé à qui écrit un mot d'argent (deux paiements).
-export const ACTIONS_RECOURS = ['annulation', 'modification_adresse', 'renvoi'] as const;
+// RECLAMATION-PROPOSEE-1219 (mandat de Brow.X du 2026-12-19 : « qu'il va faire les tickets futurlog […] sinon assouplir, rendre moins déterministe ») :
+// `reclamation_futurlog`, ouvrir une réclamation chez le logisticien pour la commande ancrée. Mesure : sur 70 étapes où l'équipe ouvre un ticket, la
+// simulation n'en ouvrait aucun (le flux 1 C, seul à en ouvrir sans personne, sort sur une longue traîne de gardes). Proposée « à confirmer », en ombre.
+export const ACTIONS_RECOURS = ['annulation', 'modification_adresse', 'renvoi', 'reclamation_futurlog'] as const;
 export type ActionRecours = (typeof ACTIONS_RECOURS)[number];
 export const RAISONS_EQUIPE = ['hors_catalogue', 'plusieurs_demandes', 'information_manquante', 'geste_commercial', 'reclamation', 'doute'] as const;
 export const AUCUNE = 'aucune';
@@ -304,7 +309,21 @@ export const PREDICATS_ACTION: Readonly<Record<ActionRecours, (e: Entree, f: Fai
     const c = commandeAncree(e, f);
     return c !== null && c.etat === 90 && c.etatsColis.length > 0 && c.etatsColis.every((x) => x === 90);
   },
+  // RECLAMATION-PROPOSEE-1219 : commande ancrée (n° fort, état relu, identité confirmée), que personne n'a déjà traitée (ni remboursement, ni retour, ni
+  // autre cas enregistré) et sans réclamation déjà ouverte ; un colis existe (colisée, en route, au point de retrait ou livrée), ou la commande attend
+  // encore sa préparation au-delà du délai de T10 (créée depuis plus de COMMANDE_EN_PREPARATION_MAX_JO jour ouvré). L'IA dit si le message l'appelle.
+  reclamation_futurlog: (e, f) => {
+    const c = commandeAncree(e, f);
+    if (c === null || c.remboursement || c.articleRembourse || c.retourExistant || c.casEnregistre) return false;
+    if (e.contexte.ticketF1Ouvert || e.contexte.reclamations?.[String(f.numeroRetenu)] !== undefined) return false;
+    if ((c.colise || c.etatsColis.length > 0) && [30, 40, 55, 60, 70, 90].includes(c.etat)) return true;
+    return [1, 25, 30].includes(c.etat) && c.fulfillment === 'UNFULFILLED' && typeof c.creeeIlYaJO === 'number' && c.creeeIlYaJO > COMMANDE_EN_PREPARATION_MAX_JO;
+  },
 };
+// Ticket simulé d'une réclamation proposée (mesure d'ombre, jobs/ombre-humain.ts) : celui du flux de l'intention lue (F2 erreur ou défaut, F3 livré non
+// reçu, F1 sinon). Jamais créé : aucun module d'écriture ne lit ce code.
+export const ticketDeReclamation = (intention: string | null): 'F1' | 'F2' | 'F3' =>
+  intention === 'erreur_preparation' || intention === 'produit_defectueux' ? 'F2' : intention === 'livre_non_recu' ? 'F3' : 'F1';
 export function actionsAdmissibles(entree: Entree, faits: FaitsReprise): ActionRecours[] {
   if (identiteDouteuse(faits)) return [];
   return ACTIONS_RECOURS.filter((a) => PREDICATS_ACTION[a](entree, faits));
@@ -325,7 +344,8 @@ export function dossierEnCodes(entree: Entree, sortie: Sortie, faits: FaitsRepri
   ];
   if (c !== undefined && faits.identiteConfirmee === true) {
     l.push(`etat_commande: ${c.etat}`, `etats_colis: ${c.etatsColis.join(',') || 'aucun'}`, `expedition_shopify: ${c.fulfillment}`,
-      `immobile_jours_ouvres: ${c.immobileJO ?? 'inconnu'}`, `annulee: ${String(c.annulee)}`, `remboursee: ${String(c.remboursement)}`,
+      `immobile_jours_ouvres: ${c.immobileJO ?? 'inconnu'}`, `colisee: ${String(c.colise)}`, `creee_jours_ouvres: ${c.creeeIlYaJO ?? 'inconnu'}`,
+      `annulee: ${String(c.annulee)}`, `remboursee: ${String(c.remboursement)}`,
       `ticket_futurlog_ouvert: ${String(entree.contexte.ticketF1Ouvert)}`);
   }
   l.push(
@@ -376,6 +396,7 @@ export const SYSTEME_RECOURS = [
   '- decision = modele : UN code de <modeles_admissibles> répond à toute la demande. codes = [ce code].',
   '- decision = fusion : le message porte deux demandes, chacune couverte par un code différent de la liste. codes = [les deux codes].',
   '- decision = action : la demande est une action de <actions_admissibles> ; codes = [] ou [un code qui accompagne l\'action].',
+  "- L'action reclamation_futurlog, seulement si elle figure dans <actions_admissibles> : ouvrir une réclamation chez le logisticien pour la commande. À choisir quand la cliente signale un colis bloqué ou sans mouvement depuis plusieurs jours, un colis indiqué livré qu'elle n'a pas reçu, un colis abîmé, une erreur ou un article manquant dans le colis reçu, ou une commande qui tarde anormalement à partir, et que <dossier> ne le contredit pas. Jamais pour une simple question de suivi d'un colis qui avance normalement.",
   '- decision = equipe : rien de tout cela ne couvre la demande ; raison_equipe dit pourquoi ; codes = [].',
   "- decision = cloture (seulement si <cloture_admise> vaut oui) : le message ne demande rien (remerciement, information donnée, accusé) et n'appelle aucune réponse ; codes = [].",
   '- action = aucune sauf pour decision = action ; raison_equipe = aucune sauf pour decision = equipe.',
@@ -437,7 +458,7 @@ export interface ParametresRecours {
 // Étapes où le recours a DÉCIDÉ (un modèle, une action, l'équipe avec sa raison) : la voie C n'est alors pas tentée (préséance base, recours, voie C,
 // jobs/passage.ts). Un refus, une erreur ou une sortie inchangée ne sont pas des décisions.
 // Seuil de confiance du recours (recours-6, 2026-11-24 ; docs/decisions-delegation.md) : 28 refus de confiance sur environ 45 appels au quatrième rejeu.
-// `haute` reste exigée pour toute action (avec ou sans code), pour une remise à l'équipe (elle coupe la voie C : DECISIONS_RECOURS), pour un modèle
+// `haute` reste exigée pour une action accompagnée d'un code (recours-9 : seule, `moyenne` suffit), pour une remise à l'équipe (elle coupe la voie C : DECISIONS_RECOURS), pour un modèle
 // d'argent (T110 à T116 : accusés et modalités de remboursement, d'annulation, de retour) et pour un modèle appris (A<n>, pas encore mesuré). `moyenne`
 // suffit pour un modèle ou une fusion de modèles d'INFORMATION du catalogue : sans action, sans argent, en ombre, chacun sous ses conditions de fait et
 // une citation ancrée. `basse` : toujours refusée. Le moteur garde `haute` seule (CONFIANCE_REQUISE, partagé avec le juge).
@@ -448,6 +469,9 @@ export const CODES_ARGENT_RECOURS: readonly string[] = ['T110', 'T111', 'T112', 
 export const CODES_ARGENT_SANS_AFFIRMATION: readonly string[] = ['T111', 'T112', 'T115', 'T116'];
 export function confianceAdmise(decision: SortieRecours['decision'], fiches: readonly FicheRecours[], confiance: unknown): boolean {
   if (confiance === CONFIANCE_REQUISE) return true;
+  // Recours-9 (2026-12-19, Brow.X : « assouplir […] étendre les règles générales ») : une action SEULE est une proposition « à confirmer », jamais exécutée
+  // ici ; la personne qui la confirme est le contrôle. `moyenne` suffit donc. Accompagnée d'un code (une réponse partirait avec elle) : `haute` seule.
+  if (confiance === 'moyenne' && decision === 'action') return fiches.length === 0;
   if (confiance !== 'moyenne' || (decision !== 'modele' && decision !== 'fusion') || fiches.length === 0) return false;
   return fiches.every((x) => (!CODES_ARGENT_RECOURS.includes(x.fiche.code) || CODES_ARGENT_SANS_AFFIRMATION.includes(x.fiche.code)) && !/^A\d{1,6}$/.test(x.fiche.code));
 }

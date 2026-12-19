@@ -916,12 +916,12 @@ describe('ombre : annulation avant expédition sous urgence R9 (accusé T112 et 
     assert.deepEqual(j.gestes, [{ commande: '#15400', type: 'annulation', voie: 'ticket_f6' }], 'annulation préparée « à confirmer » (geste simulé)');
     assert.deepEqual(j.f.lignes.map((x) => [x.route, x.codeMessage, x.motif]), [['exception', null, 'intention_annulation_sans_flux']], 'rang 1 : la sortie du routeur seul');
   });
-  it('annulation et remboursement, commande expédiée (40) : T113 simulé, jamais T112, aucune action proposée ni geste', async () => {
+  it('annulation et remboursement, commande expédiée (40) : T113 simulé, jamais T112, aucune annulation proposée ni geste', async () => {
     const CITE = 'je souhaite annuler ma commande';
     const j = jouerOmbre('Bonjour, je souhaite annuler ma commande #15400 et être remboursée.', 'annulation', CITE, modele('T113', CITE), { expedition, expediee: true });
     const r = await executerOmbre(j.deps, CHAINE);
     assert.equal(r.issue, 'fait', JSON.stringify(r.comptes));
-    assert.deepEqual(j.listes, [{ codes: ['T111', 'T113'], actions: [] }]);
+    assert.deepEqual(j.listes, [{ codes: ['T111', 'T113'], actions: ['reclamation_futurlog'] }]); // recours-9 : proposable, jamais l'annulation ; l'IA choisit T113
     assert.deepEqual(j.f.simulations.map((x) => [x.route, x.routeAujourdhui, x.codeMessage, x.urgente, x.etape]), [['modele_brow_x', 'exception', 'T113', false, 'recours_modele']]);
     assert.deepEqual(j.gestes, []);
   });
@@ -3188,5 +3188,46 @@ describe('ombre : levée des suites `autre`, bout en bout', () => {
     assert.deepEqual([ligne.route, ligne.motif, ligne.suiteIssue, causeDeRegle(ligne.regle)], ['exception', 'reponse_apres_modele', 'equipe', 'citations']);
     assert.ok(!appels.includes('A'), appels.join(' '));
     assert.equal(comptes.suite_autre_citations, 1);
+  });
+});
+
+// RECLAMATION-PROPOSEE-1219 : une réclamation Futurlog proposée par le dernier recours (« à confirmer ») note son ticket dans les actions de la ligne
+// `simulations` (mesure contre l'équipe) ; la route reste l'exception et l'état simulé laissé au rang suivant ne porte aucune réclamation ouverte.
+// Chemin réel : router() sur l'entrée de référence r306 (exception), décision du recours posée sur le diagnostic, stockageOmbre().enregistrer.
+describe('ombre : réclamation Futurlog proposée par le dernier recours', () => {
+  const reference = JSON.parse(readFileSync(new URL('../fixtures/routage/sorties-reference.json', import.meta.url), 'utf8')) as { scenarios: { id: string; entree: Entree }[] };
+  async function ecrire(recours: unknown, intentions: [string | null, string | null]) {
+    const simulations: LigneSimulation[] = [];
+    const comptes: string[] = [];
+    const c = cible(`rp-${simulations.length}-${String(intentions[0])}`);
+    const st = stockageOmbre(
+      { lireObservations: async () => [], ecrire: async () => true, ecrireSimulation: async (l) => { simulations.push(l); return true; } },
+      { cibles: [c], versionOmbre: 'v~x', source: 'chaine', reponses: new Map(), rang: RANG_1, rangsDuFil: 1, ecrites: { n: 0, simulations: 0 }, signalement: (i) => comptes.push(i) },
+    );
+    const entree = structuredClone(reference.scenarios.find((x) => x.id === 'r306')!.entree);
+    const s = router(entree);
+    const sortie: Sortie = recours === null ? s : { ...s, diagnostic: { ...s.diagnostic, recours: recours as never } };
+    const lu = (i: string | null) => (i === null ? null : { intention: i });
+    await st.enregistrer({ passageId: 1, filId: c.filId, messageGmail: c.messageGmail, versionRouteur: 'v', sortie, A: lu(intentions[0]), B: lu(intentions[1]), tokens: null, demandeurHache: null, numerosExtraits: [], entree } as never, null, {} as never);
+    return { ligne: simulations[0]!, comptes };
+  }
+  const PROPOSEE = { decision: 'action', codes: [], action: 'reclamation_futurlog', raison: null };
+  it('ticket du flux de l\'intention lue (F2 erreur, F3 livré non reçu, F1 sinon ou lectures en désaccord), route exception, état simulé sans réclamation', async () => {
+    const cas: [[string | null, string | null], string][] = [
+      [['erreur_preparation', 'erreur_preparation'], 'F2'], [['livre_non_recu', 'livre_non_recu'], 'F3'], [['suivi_colis', 'suivi_colis'], 'F1'],
+      [['erreur_preparation', 'livre_non_recu'], 'F1'], [[null, null], 'F1'],
+    ];
+    for (const [intentions, ticket] of cas) {
+      const { ligne, comptes } = await ecrire(PROPOSEE, intentions);
+      assert.deepEqual([ligne.route, ligne.routeAujourdhui, ligne.actions], ['exception', 'exception', [ticket]], ticket);
+      assert.deepEqual(comptes, [`reclamation_proposee_${ticket}`]);
+      assert.ok(!JSON.stringify(ligne.etatSimule ?? null).includes('reclamation'), JSON.stringify(ligne.etatSimule));
+    }
+  });
+  it('sans proposition, ou une autre action proposée : aucune action de ticket dans la ligne', async () => {
+    for (const recours of [null, { ...PROPOSEE, action: 'renvoi' }, { decision: 'equipe', codes: [], action: null, raison: 'doute' }]) {
+      const { ligne, comptes } = await ecrire(recours, ['erreur_preparation', 'erreur_preparation']);
+      assert.deepEqual([ligne.actions, comptes], [[], []], JSON.stringify(recours));
+    }
   });
 });

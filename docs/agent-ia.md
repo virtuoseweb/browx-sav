@@ -199,3 +199,12 @@ Distinguer deux dépenses : l'abonnement Claude qui sert à construire l'applica
   Le préparateur n'est atteint que par le passage (`core/proposition-isolement.test.ts`). Purge après 30 jours (collecte).
 - **Mesure** : essai réel du 2026-12-16 sur 6 demandes de production, sans écriture : 5 brouillons, 1 refusé (fuite), 3 avec des passages à vérifier ;
   environ 0,006 $ par brouillon (cache compris).
+- **Ce que le brouillon lit depuis le 2026-12-19** (`REPONSE-PRETE-1219`, `ETAT-COMMANDE-1219`) : toutes les réponses types actives, la base validée, les échanges
+  publics avec Futurlog sur les commandes du dossier, la pratique de l'équipe (part de chaque geste par type de demande et par état de la commande, apprise sur les
+  réponses jugées), et les faits du dossier recalculés à chaque passage : commande lue par l'enquête ou retrouvée par l'adresse e-mail (une seule commande récente,
+  dite présumée, jamais écrite dans le dossier), ancienneté en tranches, remboursement déjà fait, état Futurlog gardé. Le code calcule `<etat_commande>`
+  (non_expediee, expediee, livree, annulee, remboursee, inconnu). Il rend aussi les **gestes conseillés** (liste fermée de 7 codes, `reponses_pretes.gestes`) :
+  jamais exécutés, proposés à la personne qui relit.
+- **Mesure contre l'équipe** (`scripts/mesure-reponses-pretes.ts`, aucune écriture) : chaque réponse jugée de l'équipe est rejouée, conversation coupée avant elle,
+  faits Shopify ramenés à la date du message (`core/faits-a-la-date.ts`), pratique apprise sur les réponses antérieures. `--juger` applique le juge des réponses
+  de l'équipe au brouillon et compare les deux lectures. Chiffres du 2026-12-19 dans `tasks/todo.md`.

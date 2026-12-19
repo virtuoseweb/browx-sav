@@ -271,6 +271,9 @@ export interface FilAnalyse {
   // long ; caractères invisibles ; masque non situé) : le texte « visible » n'est pas sûr, il n'est transmis à aucun appel de vue (P5).
   masqueSansPlace: boolean;
   lecture: LectureTexte;
+  // RELANCE-NOUVEAU-FIL-1219 : aucun message de notre côté dans le fil avant l'unité, et un message de l'unité cite, sous un en-tête de citation, un
+  // message envoyé d'une adresse de la boutique (citeUnMessageDeLaBoutique). Posé seulement à true ; jamais pour un formulaire.
+  citeBoutique?: true;
   piecesJointes: number;
   // PIECE-JOINTE-OMBRE-1203 : chaque message de l'unité qui porte une pièce la décrit, et toutes sont des images (hors e-mail joint). Posé seulement à true.
   piecesImagesSeules?: true;
@@ -502,6 +505,19 @@ function lire(m: Pick<MessageGmail, 'texte' | 'texteMasque' | 'masques'>, boite:
   };
 }
 
+// RELANCE-NOUVEAU-FIL-1219 : le message cite un message envoyé d'une adresse de la boutique : un en-tête « Le … <adresse> a écrit : » (ou Mail.ru) dont
+// l'adresse est celle de la boutique, où qu'il soit, ou un bloc d'en-tête de type Outlook qui la désigne (citationDeLaBoutique). L'original n'est pas lu
+// ici : notification, réponse de l'équipe ou envoi du service, la distinction vient de la base (store/db.ts equipeDerniereAilleurs).
+export function citeUnMessageDeLaBoutique(texte: string, boite: string): boolean {
+  const lignes = normaliserEspaces(texte).replace(/\r\n?/g, '\n').split('\n');
+  const estBoutique = (a: string): boolean => estAdresseBrowX(a, boite);
+  for (let i = 0; i < lignes.length; i++) {
+    const h = enteteDeCitationA(lignes, i);
+    if (h !== null && h.adresse !== null && estBoutique(h.adresse)) return true;
+  }
+  return citationDeLaBoutique(lignes, estBoutique) !== null;
+}
+
 // --- Contrat du formulaire (§2 étape 1, V1) ---
 
 const LIBELLE = /^\s*([^:\n]{1,60}):\s*(.*)$/; // forme d'une ligne « libellé : » de parserFormulaire (eval/extract.ts)
@@ -614,6 +630,7 @@ export function analyserFil(fil: FilGmail, boite: string, nos: NosEnvois = SANS_
         masquesDansOriginal: textes.reduce((n, x) => n + x.masquesDansOriginal, 0),
         nonLatineRetiree: textes.reduce((n, x) => n + x.nonLatineRetiree, 0),
       },
+      ...(!formulaire && t < 0 && unite.some((m) => !estFormulaire(m) && citeUnMessageDeLaBoutique(m.texte, boite)) ? { citeBoutique: true as const } : {}),
       piecesJointes: unite.filter((m) => m.piecesJointes).length,
       ...(piecesImagesSeules(unite) ? { piecesImagesSeules: true as const } : {}),
       imagesEnLigneKo: unite.flatMap((m) => (m.pieces ?? []).filter((p) => p.enLigne && p.type.startsWith('image/')).map(tailleEnLigneKo)),
@@ -1103,6 +1120,8 @@ export function commandeLue(l: LecturesCommande): CommandeLue {
     // REMB-DETAIL-1218 : dernier remboursement daté et somme remboursée, recopiés seulement quand le connecteur les a lus.
     ...(s.remboursementsLe === undefined ? {} : { rembourseLe: dernierRemboursement(s.remboursementsLe) }),
     ...(s.montantRembourse === undefined ? {} : { montantRembourse: s.montantRembourse }),
+    // RENVOI-PROPOSE-1219 : lignes avec SKU, lues par la seule préparation simulée d'un renvoi (core/preparation.ts renvoiProposeDeDecision), jamais par le routeur.
+    ...(s.lignesSku === undefined ? {} : { lignesSku: s.lignesSku }),
     // SUIVI-COLIS-1202 : événements Shopify lus avec la commande (même appel, aucune lecture de plus) ; posé seulement quand il y en a. La page
     // Colis Privé, elle, n'est lue que par le passage, sous sa porte (jobs/passage.ts lireSuivisTransporteur).
     ...(s.suiviShopify == null || s.suiviShopify.length === 0 ? {} : { suiviTransporteur: faitDeSuivi('shopify', s.suiviShopify) }),
@@ -1197,6 +1216,7 @@ export function origineDeLaDemande(fil: FilGmail, boite: string, nos: NosEnvois,
 
 export interface ParametresEntree {
   fil: FilAnalyse;
+  commandeSeuleDuClient?: CommandeLue; // RENVOI-PROPOSE-1219 : rejeu seulement (jobs/passage.ts), recopiée telle quelle sur l'entrée
   maintenant: Date;
   passage: NomPassage | null;
   rang: number;
@@ -1239,6 +1259,9 @@ export interface EtatStocke {
   // (core/conversation.ts auReposPourFormule, réclamation et fiche de remboursement ouvertes comprises). Absente ou null : aucune.
   conversation?: { attente: { modele: string; commande: string | null } | null; auRepos: boolean } | null;
   reclamations?: Contexte['reclamations']; // D-C4 : réclamations ouvertes par n° (store/db.ts reclamationsOuvertes, lot L4)
+  // RELANCE-NOUVEAU-FIL-1219 : l'équipe est la dernière autrice d'un autre fil du même demandeur sous 30 jours (store/db.ts equipeDerniereAilleurs),
+  // lu par le passage seulement quand le fil cite un message de la boutique (FilAnalyse.citeBoutique). Jamais en rejeu. Absent : non lu.
+  equipeAilleurs?: boolean;
 }
 
 export interface ValidationEntree {
@@ -1260,7 +1283,8 @@ export const SANS_ETAT_STOCKE: EtatStocke = {
 export interface EtatSimule {
   modeleDejaEnvoye: string | null; // code du dernier envoi simulé (T<n>, modèle appris A<n>, réponse de la base BASE) : T9, T15, T18 y portent l'attente
   messagesSortants: number; // nos envois simulés avant le rang suivant (le fil d'un rang > 1 est lu sans les messages de l'équipe : 0 sans cet état)
-  envois: { code: string; le: string }[]; // envois simulés (T<n>, A<n>, BASE ; une fusion y met ses deux codes), instant ISO
+  // ATTENTE-SIMULEE-COMMANDE-1219 : `commande`, le n° retenu au rang d'une demande de pièces (T4, T7, T16), comme `envois.commande` en base ; absent ailleurs.
+  envois: { code: string; le: string; commande?: string }[]; // envois simulés (T<n>, A<n>, BASE ; une fusion y met ses deux codes), instant ISO
   ticketF1: 'confirme' | null; // une réclamation F1 simulée (jamais lue dans Futurlog)
   // Lot R1 (rejeu par fil entier) : tickets Futurlog simulés F1 à F5 (commande retenue, instant) et gestes préparés simulés (type, instant). Absents : aucun.
   // L'état porte les tickets, pas `tickets_simules` (cette table exige une décision et n'a qu'un écrivain).
@@ -1336,6 +1360,20 @@ function conversationApresRang(avant: EtatSimule | null, sortie: SortieRang, le:
 }
 const estInitiale = (c: EtatConversation): boolean => JSON.stringify(c) === JSON.stringify(CONVERSATION_INITIALE);
 
+// ATTENTE-SIMULEE-COMMANDE-1219 (Brow.X, 2026-12-19) : une demande de pièces simulée garde la commande du rang, comme l'envoi réel garde celle du dossier
+// (store/conversations.ts). Sans elle, la réponse de la cliente au rang suivant (attestation, photos) était lue comme une pièce non demandée.
+export const CODES_ATTENTE_PIECES: readonly string[] = ['T4', 'T7', 'T16'];
+const commandeDeLAttente = (code: string, sortie: SortieRang): { commande?: string } => {
+  const n = sortie.diagnostic?.numeroRetenu ?? null;
+  return CODES_ATTENTE_PIECES.includes(code) && typeof n === 'string' && n.length > 0 && n.length <= 40 ? { commande: n } : {};
+};
+// Commande de l'attente en cours de l'état simulé : celle du dernier envoi du modèle attendu ; null sans attente de la cliente ou sans commande gardée.
+export function commandeAttendueSimulee(e: EtatSimule | null | undefined): string | null {
+  const c = e?.conversation;
+  if (e == null || c === undefined || c.gelee || c.attenteDe !== 'cliente' || c.modeleAttendu === null) return null;
+  return e.envois.findLast((x) => x.code === c.modeleAttendu)?.commande ?? null;
+}
+
 // `f` : porte H8 des codes de relance et garde de fin d'attente ; absent : aucune relance validée et l'équipe reprend (jamais une clôture supposée).
 // `o` (lot R1) : projection de la route cible, réponse de la base, geste préparé ; absent : comportement d'avant (route du jour, ni base ni geste).
 export function etatApresRang(avant: EtatSimule | null, sortie: SortieRang, le: Date, f: FaitsEcheanceSimulee = ECHEANCES_FERMEES, o: ProduitDuRang = {}): EtatSimule {
@@ -1350,7 +1388,7 @@ export function etatApresRang(avant: EtatSimule | null, sortie: SortieRang, le: 
     ...(estInitiale(conversation) ? {} : { conversation }),
     modeleDejaEnvoye: codes.length > 0 ? codes[0]! : base.modeleDejaEnvoye,
     messagesSortants: Math.min(ENVOIS_SIMULES_MAX, base.messagesSortants + (codes.length > 0 ? 1 : 0)),
-    envois: codes.length > 0 ? [...base.envois, ...codes.map((code) => ({ code, le: instant }))].slice(-ENVOIS_SIMULES_MAX) : base.envois,
+    envois: codes.length > 0 ? [...base.envois, ...codes.map((code) => ({ code, le: instant, ...commandeDeLAttente(code, sortie) }))].slice(-ENVOIS_SIMULES_MAX) : base.envois,
     ticketF1: sortie.actions.includes('F1') ? 'confirme' : base.ticketF1,
     ...(tickets.length === 0 ? {} : { tickets }),
     ...(gestes.length === 0 ? {} : { gestes }),
@@ -1369,7 +1407,8 @@ export function etatSimuleLu(brut: unknown): EtatSimule | null {
     if (typeof x !== 'object' || x === null) return null;
     const e = x as Record<string, unknown>;
     if (typeof e.code !== 'string' || !CODE_ENVOI_SIMULE.test(e.code) || !instantLu(e.le)) return null;
-    envois.push({ code: e.code, le: e.le as string });
+    if (e.commande !== undefined && (typeof e.commande !== 'string' || e.commande.length === 0 || e.commande.length > 40)) return null;
+    envois.push({ code: e.code, le: e.le as string, ...(e.commande === undefined ? {} : { commande: e.commande }) });
   }
   if (o.modeleDejaEnvoye !== null && (typeof o.modeleDejaEnvoye !== 'string' || !CODE_ENVOI_SIMULE.test(o.modeleDejaEnvoye))) return null;
   if (typeof o.messagesSortants !== 'number' || !Number.isInteger(o.messagesSortants) || o.messagesSortants < 0 || o.messagesSortants > ENVOIS_SIMULES_MAX) return null;
@@ -1413,14 +1452,14 @@ export function reclamationsDeSimule(e: Pick<EtatSimule, 'ticketF1' | 'envois'> 
 
 // Entrées stockées d'un rang > 1 : l'état simulé tient la place des envois et tickets lus en base par un passage réel. L'instant reste celui du calcul
 // (`maintenant`) : le temps écoulé depuis un envoi simulé est donc surestimé, jamais sous-estimé (tranche 4 : horloge par rang).
-// Lot L2 : la conversation simulée donne l'attente du rang suivant, sans commande (EtatSimule n'en garde pas : seule l'attente de T6 se rejoue).
+// Lot L2 : la conversation simulée donne l'attente du rang suivant ; ATTENTE-SIMULEE-COMMANDE-1219 : avec la commande gardée par l'envoi simulé (T4, T7, T16).
 export function etatStockeDeSimule(e: EtatSimule, maintenant: Date, numeros: string[] = []): EtatStocke {
   const c = e.conversation;
   return {
     ...SANS_ETAT_STOCKE, modeleDejaEnvoye: e.modeleDejaEnvoye, ticketF1: e.ticketF1, ticketF1Ouvert: e.ticketF1 !== null,
     reclamations: reclamationsDeSimule(e, numeros),
     conversation: c === undefined ? null : {
-      attente: !c.gelee && c.attenteDe === 'cliente' && c.modeleAttendu !== null ? { modele: c.modeleAttendu, commande: null } : null,
+      attente: !c.gelee && c.attenteDe === 'cliente' && c.modeleAttendu !== null ? { modele: c.modeleAttendu, commande: commandeAttendueSimulee(e) } : null,
       auRepos: auReposPourFormule(c),
     },
     historiqueEnvois: e.envois.map((x) => ({ modele: x.code, ilYaJours: (maintenant.getTime() - Date.parse(x.le)) / JOUR_MS })),
@@ -1512,6 +1551,7 @@ export function construireEntree(p: ParametresEntree): Entree {
       rebondNotreEnvoi: false,
       ticketF1Ouvert: p.stocke.ticketF1Ouvert,
       ...(p.stocke.reclamations === undefined ? {} : { reclamations: p.stocke.reclamations }),
+      ...(f.citeBoutique === true && p.stocke.equipeAilleurs === true ? { relanceDossierSuivi: true } : {}),
       ...(p.reglages === undefined ? {} : {
         reponseReclamationActive: p.reglages.reponseReclamation,
         clotureFormuleActive: p.reglages.clotureFormule && p.stocke.conversation?.auRepos === true,
@@ -1532,6 +1572,8 @@ export function construireEntree(p: ParametresEntree): Entree {
     texteMasque: f.texteMasque,
     lecture: f.lecture,
     piecesJointes: f.piecesJointes,
+    ...(f.pieceDansLeFil === true ? { pieceDansLeFil: true as const } : {}),
+    ...(p.commandeSeuleDuClient === undefined ? {} : { commandeSeuleDuClient: p.commandeSeuleDuClient }),
     ...(f.piecesImagesSeules === true ? { piecesImagesSeules: true as const } : {}),
     imagesEnLigneKo: f.imagesEnLigneKo ?? [],
     exclusion: f.exclusion,

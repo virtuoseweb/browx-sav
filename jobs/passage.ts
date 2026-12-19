@@ -98,7 +98,7 @@ import { appelsMoteurDuJour, enregistrerAppel, journaliserCoutsDuPassage, lireCo
 import { ajouterComptesAuPassage, depotPropositionReel, propositionActive } from '../store/propositions.ts';
 import { executerReponsesPretes } from '../core/reponse-prete.ts';
 import type { DepotReponsesPretes } from '../core/reponse-prete.ts';
-import { conversationGardee, demandesAPreparer, ecrireReponsePrete } from '../store/reponses-pretes.ts';
+import { conversationGardee, demandesAPreparer, echangesFuturlogDuDossier, ecrireReponsePrete, pratiqueEquipe, reponsesTypesActives } from '../store/reponses-pretes.ts';
 import { contenuActif } from '../store/modeles.ts';
 import { estCodeModele } from '../core/modeles.ts';
 import type { IssueRattachement } from '../store/enquetes.ts';
@@ -107,7 +107,7 @@ import { cleErreurLecture, hacherId, mapLimite } from '../eval/extract.ts';
 import {
   clorePassage as clorePassageDuMagasin, compterEchec, derniereDemandeDuFil, deverrouiller, demarrerPassage, noterEtape, enregistrerDecision, envoisDuFil, envoisRecents, ecrireEtatFil, erreurCourte,
   etatDuFil, fusionnerObservation, hacherDemandeur, lireCurseur, lireInterrupteur, lireModeCron, lireModesFlux, modeEffectif, numerosDuDemandeur, ouvrir,
-  reclamationsOuvertes, requeteAutreCas, requetePassagesPlanifies, ticketF1, verrouiller,
+  equipeDerniereAilleurs, reclamationsOuvertes, requeteAutreCas, requetePassagesPlanifies, ticketF1, verrouiller,
 } from '../store/db.ts';
 import type { BilanPassage, Db, EtapePassage, DecisionEntree, DemandeDuFil, EnvoiLu, EnvoisDuFil, EtatDuFil, Observation, TicketF1, VueColis } from '../store/db.ts';
 import { garderFils } from '../store/fils-gardes.ts';
@@ -133,7 +133,7 @@ import { MESSAGE_FIL_VIDE, MODES_PASSAGE, ecartes as ecartesTable, observationsC
 import type { AuteurMessage, ModePassage, StatutEnvoiManuel } from '../store/schema.ts';
 import {
   SANS_ETAT_STOCKE, SUFFIXE_REJEU, analyserFil, auteurDuDernierMessage, autreCommande, calculerDoublons, commandeLue, construireEntree, couperAvantReponse,
-  deuxJoursOuvresAvant, elusDesDoublons, envoiSimule, etatStockeDeSimule, repriseParSuite, exceptionHorsRouteur, faitsModifiablesLus, groupesDoublons, historiqueDesEnvois, lireMailFuturlog, nosEnvois, rebondApresNotreEnvoi,
+  deuxJoursOuvresAvant, elusDesDoublons, commandeAttendueSimulee, envoiSimule, etatStockeDeSimule, repriseParSuite, exceptionHorsRouteur, faitsModifiablesLus, groupesDoublons, historiqueDesEnvois, lireMailFuturlog, nosEnvois, rebondApresNotreEnvoi,
   attendLaPrecision, numerosCites, objetClassifieur, origineDeLaDemande, texteClassifieur, texteClassifieurAvecOrigine, texteUnite, vueDeExpeditions, ombreFormulaire,
 } from './entree.ts';
 import type { CandidatDoublon, DemandeLue, Ecart, EtatSimule, EtatStocke, FilAnalyse, MailFuturlog, PaireObservation, ParametresEntree } from './entree.ts';
@@ -157,6 +157,8 @@ export const CONCURRENCE = 3;
 export const ECHECS_MAX = 3;
 const RECOUVREMENT_MS = 3_600_000; // le curseur Gmail repart une heure plus tôt (indexation tardive) ; les décisions sont dédoublonnées
 const JOUR_MS = 86_400_000;
+// RELANCE-NOUVEAU-FIL-1219 : fenêtre où une réponse de l'équipe dans un autre fil du même demandeur fait d'un fil neuf qui cite la boutique une relance.
+export const JOURS_RELANCE_SUIVIE = 30;
 const CLE_CURSEUR = 'gmail';
 
 // --- Configuration ---
@@ -420,6 +422,10 @@ export interface Stockage {
   // Optionnel : un faux stockage sans elle ne relit aucune demande (réponse à T9 routée comme avant, fil NOUVEAU).
   derniereDemandeDuFil?(filId: string, message: string): Promise<DemandeDuFil | null>;
   reclamationsOuvertes?(commandes: string[]): Promise<NonNullable<EtatStocke['reclamations']>>;
+  // RELANCE-NOUVEAU-FIL-1219 (R11 a) : l'équipe est la dernière autrice d'un autre fil du même demandeur depuis `depuis` (store/db.ts
+  // equipeDerniereAilleurs). Lu seulement pour un fil neuf qui cite un message de la boutique, jamais en rejeu. Optionnel : un faux stockage sans lui ne
+  // pose rien (routeur d'avant).
+  equipeDerniereAilleurs?(hache: string, filId: string, depuis: Date): Promise<boolean>;
   // MODELES-MANQUANTS-1202 (point 2, décision 29) : retours Futurlog relevés (store/logistique.ts retoursDesCommandes, table retours_futurlog), lus pour poser
   // CommandeLue.colisRetourne. Jamais en rejeu (le relevé est celui d'aujourd'hui). Optionnel : un faux stockage sans lui ne pose rien (routeur d'avant).
   retoursDesCommandes?(numeros: readonly string[]): Promise<Map<string, RetourDeCommande[]>>;
@@ -651,6 +657,7 @@ type Prepare =
       sansSuite?: true; // lot suites : la lecture a échoué ou manque, le fil est routé sans l'étape suite jusqu'au bout
       demande?: ParametresEntree['demande']; // REPRISE-APRES-DEMANDE-1203 : demande T9 relue à la préparation, reposée au routage final
       repriseOmbre?: DemandeLue; // REPRISE-APRES-DEMANDE-1203 : demande T9 relue, `suite_envoi` fermé : jouée au routage final si la route du jour est l'exception
+      seule?: CommandeLue; // RENVOI-PROPOSE-1219 : seule commande de l'expéditrice (rejeu), reposée sur l'entrée du routage final (commandeSeuleDuClient)
     };
 
 interface Lectures {
@@ -1082,7 +1089,8 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
       const repriseOmbre = relue !== null && demande === null ? relue : null;
       // R4 : un seul n° connu devient le n° retenu d'un fil qui n'en cite pas (core/route.ts) ; il est lu. Plusieurs : exception.
       const cites = demande === null ? numerosCites(f, null, null) : [...new Set([...numerosCites(f, null, null), ...demande.numeros])];
-      const deLAttente = conversation?.attente?.commande ?? null;
+      // ATTENTE-SIMULEE-COMMANDE-1219 : en rejeu, la commande de l'attente simulée (demande de pièces du rang d'avant) est lue de la même façon.
+      const deLAttente = conversation?.attente?.commande ?? (rejeu !== null ? commandeAttendueSimulee(p.etatSimule) : null);
       const aLire0 = connus.length === 1 && !cites.includes(connus[0]!) ? [...cites, connus[0]!] : cites;
       const aLire = deLAttente === null || aLire0.includes(deLAttente) ? aLire0 : [...aLire0, deLAttente];
       let lectures = await lire(f, validation === null || aLire.includes(validation.commande) ? aLire : [...aLire, validation.commande], null);
@@ -1100,6 +1108,26 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
       // C14 non alimenté ici (plafondParPassage null, voulu) : le rang du fil compte les fils écartés, déjà décidés ou en exception, et
       // un T1 reporté au-delà du plafond deviendrait une exception sans brouillon. Le plafond (store/db.ts, lirePlafondEnvois) vit dans
       // jobs/actions.ts, sur les envois réels du passage, T1 d'abord, brouillons exclus (docs/routage.md R15 c).
+      // RENVOI-PROPOSE-1219 : en rejeu seulement, sans n° à lire, la seule commande de l'historique déjà lu créée avant le message, pour la préparation
+      // simulée d'un renvoi ou d'une adresse (jamais dans `commandes`, jamais lue par le routeur : COMMANDE-PRESUMEE-1219, mesurée puis retirée). Aucune lecture de plus.
+      const seule = rejeu !== null && aLire.length === 0 ? commandeSeuleAvant(lectures.historique, f.messages[0]?.recuLe ?? null) : null;
+      // Mesure (rejeu, sans n° à lire) : commandes de l'historique créées avant le message (aucune, une seule, plusieurs), en comptes seulement.
+      if (rejeu !== null && aLire.length === 0) {
+        const t0 = Date.parse(f.messages[0]?.recuLe ?? '');
+        const n = Number.isNaN(t0) ? 0 : lectures.historique.filter((c) => Date.parse(c.creeeLe) < t0).length;
+        compter(`commande_seule_historique_${n === 0 ? 'aucune' : n === 1 ? 'une' : 'plusieurs'}`);
+      }
+      // RELANCE-NOUVEAU-FIL-1219 : un fil neuf qui cite un message de la boutique, d'une cliente à qui l'équipe a écrit en dernier dans un autre fil sous
+      // JOURS_RELANCE_SUIVIE jours, est une relance d'un dossier suivi (R11 a) : le routeur la remet à l'équipe. Une lecture en base, pour ces fils seuls.
+      let equipeAilleurs: { equipeAilleurs?: boolean } = {};
+      if (duFil !== null && f.citeBoutique === true) {
+        compter('relance_fil_cite_boutique');
+        if (hache !== null && stockage.equipeDerniereAilleurs) {
+          const ailleurs = await stockage.equipeDerniereAilleurs(hache, f.filId, new Date(maintenant.getTime() - JOURS_RELANCE_SUIVIE * JOUR_MS));
+          if (ailleurs) compter('relance_fil_equipe_ailleurs');
+          equipeAilleurs = { equipeAilleurs: ailleurs };
+        }
+      }
       const avant: EtatStocke = duFil === null ? (p.etatSimule != null ? etatStockeDeSimule(p.etatSimule, maintenant, aLire) : SANS_ETAT_STOCKE) // duFil n'est null qu'en rejeu (ligne 664)
         : {
           ...SANS_ETAT_STOCKE, modeleDejaEnvoye: duFil.dernierEnvoye, envoiTente: duFil.tente,
@@ -1107,8 +1135,14 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
           // Lot L5 : réclamations ouvertes des n° cités et connus (la réponse sous T2 ne cite souvent aucun n° : `reponse_apres_modele` se décide au premier
           // routage, sans A ni B, sur cet état), relues après A et B sur tous les n° lus.
           conversation, reclamations: stockage.reclamationsOuvertes ? await stockage.reclamationsOuvertes(aLire) : {},
+          ...equipeAilleurs,
         };
+      const commandeSeuleDuClient = seule === null ? undefined : commandeLue({
+        numero: seule.numero, shopify: seule, expeditions: index.get(seule.numero), erreurs, manqueParLignes: p.manqueParLignes === true, observation: observations.get(seule.numero) ?? null,
+        premierMessageLe: f.messages[0]?.recuLe ?? null, demandeur: f.demandeur, autresLues: lectures.autresLues, casEnregistre: false, maintenant,
+      });
       let base: Omit<ParametresEntree, 'A' | 'B' | 'doublons' | 'stocke'> = {
+        ...(commandeSeuleDuClient === undefined ? {} : { commandeSeuleDuClient }),
         fil: f, maintenant, passage: p.passage, rang, commandes: lectures.commandes, autresCommandes: lectures.autres, historiqueLu: lectures.autresLues, numerosConnusBase: connus,
         ...(p.reglagesReponses === undefined ? {} : { reglages: p.reglagesReponses }), ...(p.renvoiSurManque === true ? { renvoiSurManque: true } : {}),
         ...(p.brouillonsOuverts === undefined ? {} : { brouillonsOuverts: p.brouillonsOuverts }),
@@ -1233,7 +1267,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
           // y rend la même exception (route du jour inchangée), le recours et la base restent fermés par l'exclusion dure. En réel : rien ne change.
           const accusable = constatDemande && r.entree.pieces !== undefined && pieceLueAccusable(r.entree, r.sortie) !== null;
           if (r.entree.pieces !== undefined && ((r.sortie.motif !== 'piece_jointe_inattendue' && r.sortie.motif !== 'consigne_ia') || sansObjet || accusable)) {
-            return { type: 'classe', f, rang, A, B, tokens, lectures, connus, stocke: apres, pieces: r.entree.pieces, ...suiteDeBase(base), ...(repriseOmbre === null ? {} : { repriseOmbre }) };
+            return { type: 'classe', f, rang, A, B, tokens, lectures, connus, stocke: apres, pieces: r.entree.pieces, ...suiteDeBase(base), ...(repriseOmbre === null ? {} : { repriseOmbre }), ...(commandeSeuleDuClient === undefined ? {} : { seule: commandeSeuleDuClient }) };
           }
           ({ entree: entreeLue, sortie: lue } = r);
         }
@@ -1255,7 +1289,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
         const lu = lue.diagnostic.texteInattendu?.lu === true;
         return { type: 'decide', f, sortie, entree: entreeLue, A: lu ? A : null, B: lu ? B : null, tokens };
       }
-      return { type: 'classe', f, rang, A, B, tokens, lectures, connus, stocke: apres, ...suiteDeBase(base), ...(repriseOmbre === null ? {} : { repriseOmbre }) };
+      return { type: 'classe', f, rang, A, B, tokens, lectures, connus, stocke: apres, ...suiteDeBase(base), ...(repriseOmbre === null ? {} : { repriseOmbre }), ...(commandeSeuleDuClient === undefined ? {} : { seule: commandeSeuleDuClient }) };
     } catch (e) {
       if (estArret(e)) {
         arrete = true;
@@ -1543,7 +1577,12 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
       const entreeFinale = async (a: SortieClassifieur | null, b: SortieClassifieur | null, lectures: Lectures, demande: ParametresEntree['demande']): Promise<Entree> => {
         const commandes = await avecColisRetourne(a, b, await avecSuiviTransporteur(a, b, x.stocke, Object.fromEntries(Object.entries(lectures.commandes).map(([n, c]) =>
           [n, autres.some((o) => o.numeros.includes(n)) ? { ...c, casEnregistre: true } : c]))));
+        // RENVOI-PROPOSE-1219 : la seule commande de l'expéditrice suit jusqu'à l'entrée finale (elle n'était posée que sur l'entrée d'avant A et B), avec les
+        // mêmes lectures (suivi du transporteur, colis retourné) que les commandes citées.
+        const seule = x.seule === undefined ? undefined
+          : Object.values(await avecColisRetourne(a, b, await avecSuiviTransporteur(a, b, x.stocke, { [x.seule.numero]: x.seule })))[0];
         let e = avecLecture(construireEntree({
+          ...(seule === undefined ? {} : { commandeSeuleDuClient: seule }),
           fil: x.f, maintenant, passage: p.passage, rang: x.rang, A: a, B: b, commandes, autresCommandes: lectures.autres, historiqueLu: lectures.autresLues,
           doublons: nonAuthentifie ? { autresFils: 0, elu: true } : doublons.get(x.f.filId)!,
           numerosConnusBase: [...new Set([...x.connus, ...duDemandeur])].sort(), stocke: x.stocke,
@@ -1729,7 +1768,11 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
       noms.set(x.f.filId, [x.f.expediteur.nomAffichage, ...shopify, ...nomsDesFormules(texte)].filter((n): n is string => typeof n === 'string' && n !== ''));
     }
     const enquetes = p.enquetes;
-    enquete = () => enquetes({ suiviShopify: sources.suiviDeCommande, message: (filId) => textes.get(filId) ?? null, noms: (filId) => noms.get(filId) ?? [] });
+    enquete = () => enquetes({
+      suiviShopify: sources.suiviDeCommande, message: (filId) => textes.get(filId) ?? null, noms: (filId) => noms.get(filId) ?? [],
+      // ENQUETE-COMMANDE-EMAIL-1219 : commandes récentes de l'expéditrice, pour un dossier sans n° (lecture seule).
+      commandesParEmail: async (email) => (await sources.commandesDuClient(email, maintenant)).map((c) => c.numero),
+    });
   }
 
   // lecture_impossible n'empêche pas la réussite : le fil est décidé (exception), le curseur peut avancer.
@@ -1820,12 +1863,13 @@ export interface EnquetesDuPassage {
 }
 export function enquetesDuPassage(
   db: Db, client: ClientEnquete, o: Omit<OptionsEnquete, 'aJour'>, proposition: Partial<Omit<OptionsProposition, 'dossiers' | 'passageId' | 'maintenant' | 'comptes'>> = {},
+  boite: string | null = null, // adresse du SAV : l'enquête retrouve la commande par l'adresse de l'expéditrice (ENQUETE-COMMANDE-EMAIL-1219)
 ): EnquetesDuPassage {
   let pret: { outils: OutilsDuPassage; aJour: number[] } | null = null;
   return {
     async enquetes(outils) {
       const aJour: number[] = [];
-      const comptes = await executerEnquetes(depotEnqueteReel(db), { suiviShopify: outils.suiviShopify, message: outils.message, client }, { ...o, aJour: (id) => aJour.push(id) });
+      const comptes = await executerEnquetes(depotEnqueteReel(db, boite), { suiviShopify: outils.suiviShopify, commandesParEmail: outils.commandesParEmail, message: outils.message, client }, { ...o, aJour: (id) => aJour.push(id) });
       pret = { outils, aJour };
       return comptes;
     },
@@ -1877,6 +1921,10 @@ export function depotReponsesPretesReel(db: Db, boite: string, passageId: number
     },
     ecrire: (r) => ecrireReponsePrete(db, { ...r, passageId }),
     base: () => fichesValidees(db), // COPILOTE-1218 : toute la base validée, lue une fois par passage
+    reponsesTypes: () => reponsesTypesActives(db), // REPONSE-PRETE-1219 : toutes les réponses types, lues une fois par passage
+    futurlog: (dossierId) => echangesFuturlogDuDossier(db, dossierId), // REPONSE-PRETE-1219 : fil Futurlog des commandes du dossier (base seule)
+    pratique: () => pratiqueEquipe(db), // REPONSE-PRETE-1219 : gestes de l'équipe lus par le juge, par type de demande (codes seuls)
+    produits: async () => (await titresProduits(db)).map((p) => p.titre),
   };
 }
 export async function reponsesPretesApresVerrou(
@@ -2171,6 +2219,7 @@ export function stockageReel(db: Db): Stockage {
     conversationDuFil: (filId) => conversationDuFil(db, filId, new Date()),
     derniereDemandeDuFil: (filId, message) => derniereDemandeDuFil(db, filId, message),
     reclamationsOuvertes: (commandes) => reclamationsOuvertes(db, commandes),
+    equipeDerniereAilleurs: (hache, filId, depuis) => equipeDerniereAilleurs(db, hache, filId, depuis),
     retoursDesCommandes: (numeros) => retoursDesCommandes(db, numeros),
     titresProduits: () => titresProduits(db),
     stockDuProduit: (produitId) => stockDuProduit(db, produitId),
@@ -2428,7 +2477,7 @@ export async function main(argv: string[], env: Record<string, string | undefine
         };
         // Lot IA-2 : enquête des exceptions (interrupteur enquete_active, absent = coupé : aucun appel), conseil en codes seulement.
         const claudeEnquete = d.claude(config);
-        const suite = enquetesDuPassage(base.db, claudeEnquete, { passageId, maintenant });
+        const suite = enquetesDuPassage(base.db, claudeEnquete, { passageId, maintenant }, {}, config.SAV_MAILBOX);
         const enquetes = suite.enquetes;
         // Lot IA-5 : propositions en ombre préparées par l'enquête, lancées après deverrouiller (finally ci-dessous).
         // REPONSE-PRETE-1216 : puis les réponses prêtes, seulement pour un passage ordinaire (ni rejeu, ni fil, ni campagne).
@@ -2507,4 +2556,11 @@ if (import.meta.main) {
       process.exitCode = 1;
     },
   );
+}
+
+// RENVOI-PROPOSE-1219 : la seule commande de l'historique créée avant le premier message de la demande (date lisible) ; aucune ou plusieurs : null.
+export function commandeSeuleAvant(historique: readonly CommandeShopify[], premierMessageLe: string | null): CommandeShopify | null {
+  if (premierMessageLe === null || Number.isNaN(Date.parse(premierMessageLe))) return null;
+  const avant = historique.filter((c) => !Number.isNaN(Date.parse(c.creeeLe)) && Date.parse(c.creeeLe) < Date.parse(premierMessageLe));
+  return avant.length === 1 ? avant[0]! : null;
 }

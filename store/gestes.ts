@@ -47,6 +47,7 @@ export interface NouveauGeste {
   paysGarde?: string | null; // adresse seulement : pays de livraison lu à la préparation (ISO, deux lettres)
   motifAttente?: MotifAttente | null; // H13 : pourquoi une fiche demandée en automatique attend un clic (plafond vide ou atteint)
   prepare?: { par: string; le: Date }; // renvoi réel (migration 0054) : la personne qui a dit « Futurlog reconnaît l'erreur » (ou « confirme la perte »)
+  detail?: string; // RENVOI-PROPOSE-1219 : fiche simulée seulement, d'où vient la proposition (code court, CHECK gestes_detail)
 }
 export type IssueCreation = { issue: 'creee' | 'existe'; id: number };
 
@@ -60,6 +61,7 @@ export async function creerGeste(db: Ecrivain, g: NouveauGeste): Promise<IssueCr
     simule, position: g.position, etape: etapeInitiale(g.type, g.voie), lignes: g.lignes === undefined ? null : g.lignes.map((l) => ({ sku: l.sku, quantite: l.quantite })),
     empreinteAdresse: g.empreinteAdresse ?? null, paysGarde: g.paysGarde ?? null, motifAttente: g.motifAttente ?? null,
     preparePar: g.prepare?.par ?? null, prepareLe: g.prepare?.le ?? null,
+    ...(g.detail !== undefined && simule ? { detail: g.detail } : {}),
     // H13 : une fiche automatique naît confirmée sans clic (CHECK gestes_traces : position `auto`) ; jamais une fiche simulée.
     ...(g.position === 'auto' ? { etat: 'confirme' } : {}),
   }).onConflictDoNothing().returning({ id: gestes.id });

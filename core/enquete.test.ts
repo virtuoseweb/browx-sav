@@ -6,7 +6,7 @@ import { describe, it } from 'node:test';
 import Anthropic from '@anthropic-ai/sdk';
 import {
   ACTIONS_ENQUETE, ATTENTE_APRES_ECHEC_MS, BUDGET_ENQUETES_MS, DELAI_APPEL_MS, DELAI_SHOPIFY_MS, FRAICHEUR_SHOPIFY_MS, OBJET_MAX, ECHECS_DE_SUITE_MAX, ETATS_ENQUETE, MODELE_ENQUETE, MODELES_CONSEILLES, MOTIF_FAIT, construireFaits, contenuEnquete,
-  empreinteFaits, enqueterDossier, executerEnquetes, PLAFOND_APPELS_JOUR,
+  empreinteFaits, enqueterDossier, executerEnquetes, PLAFOND_APPELS_JOUR, RATTACHEMENTS_EMAIL, TRANCHES_JOURS, codesShopify, trancheJours,
 } from './enquete.ts';
 import type { DepotEnquete, DonneesDossier, DossierAEnqueter } from './enquete.ts';
 import { ACTIONS_ENQUETE_BASE, ETATS_ENQUETE_BASE, MODELES_CONSEILLES_BASE, MOTIF_FAIT as MOTIF_FAIT_BASE, STATUTS_MAIL_FUTURLOG } from '../store/schema.ts';
@@ -374,5 +374,124 @@ describe('contre-revue : Shopify borné et gardé, échecs mémorisés, objet bo
     const o = /<objet>([^]*?)<\/objet>/.exec(c)![1]!;
     assert.ok(o.length <= OBJET_MAX + '[balise retirée]'.length, String(o.length));
     assert.ok(c.length < 2000);
+  });
+});
+
+// ENQUETE-COMMANDE-EMAIL-1219 : dossier sans n° de commande, commande cherchée par l'adresse de l'expéditrice (lecture seule).
+describe('commande retrouvée par l\'adresse e-mail', () => {
+  const SUIVI = { statutExpedition: 'UNFULFILLED', annulee: false, expeditions: [] };
+  function sansNumero(trouvees: string[] | Error, adresse: string | null = 'cliente@example.test') {
+    const d = fauxDepot();
+    const base = d.depot.dossiersAEnqueter.bind(d.depot);
+    d.depot.dossiersAEnqueter = async (n) => (await base(n)).map((x) => ({ ...x, commande: null }));
+    const lus: { demandeur: string[]; email: string[]; suivi: string[]; donnees: (string | null)[]; examens: any[] } = { demandeur: [], email: [], suivi: [], donnees: [], examens: [] };
+    d.depot.demandeur = async (filId) => { lus.demandeur.push(filId); return adresse; };
+    d.depot.donnees = async (x) => { lus.donnees.push(x.commande); return { tickets: [], futurlog: x.commande === null ? null : [{ etat: 'En préparation', codeEtat: 25, colis: [] }], mails: [] }; };
+    const examiner = d.depot.examiner.bind(d.depot);
+    d.depot.examiner = async (e) => { lus.examens.push(e); await examiner(e); };
+    const f = fauxClaude(valide);
+    const o = {
+      client: f.client, message: () => null,
+      suiviShopify: async (numero: string) => { lus.suivi.push(numero); return SUIVI; },
+      commandesParEmail: async (email: string) => { lus.email.push(email); if (trouvees instanceof Error) throw trouvees; return trouvees; },
+    };
+    return { d, f, o, lus };
+  }
+  const contenu = (f: ReturnType<typeof fauxClaude>): string => f.appels[0].messages[0].content;
+
+  it('une seule commande récente : lue comme celle du dossier, dite présumée, son état Futurlog lu ; le n° est gardé à part', async () => {
+    const { d, f, o, lus } = sansNumero(['#15400']);
+    const c = await executerEnquetes(d.depot, o, { passageId: 1, maintenant: MAINTENANT });
+    assert.equal(c.enquete_email_seule, 1);
+    assert.deepEqual([lus.demandeur, lus.email, lus.suivi, lus.donnees], [['f0'], ['cliente@example.test'], ['#15400'], ['#15400']]);
+    assert.match(contenu(f), /shopify_rattachement:email_seule/);
+    assert.match(contenu(f), /shopify_commande:connue/);
+    assert.match(contenu(f), /shopify_expedition:unfulfilled/);
+    assert.match(contenu(f), /futurlog_etat:25/);
+    assert.doesNotMatch(contenu(f), /cliente@|15400/, 'ni adresse ni n° dans les faits');
+    assert.equal(lus.examens[0].commandeParEmail, '#15400');
+    assert.deepEqual(lus.examens[0].shopifyCodes, ['shopify_commande:connue', 'shopify_expedition:unfulfilled', 'shopify_suivi:absent'], 'faits gardés avec le n° présumé : repris seulement pour ce n°');
+  });
+  it('plusieurs commandes ou aucune : le fait seul, rien n\'est lu ni deviné', async () => {
+    for (const [trouvees, fait, compte] of [[['#15400', '#15401'], 'email_plusieurs', 'enquete_email_plusieurs'], [[], 'email_aucune', 'enquete_email_aucune']] as const) {
+      const { d, f, o, lus } = sansNumero([...trouvees]);
+      const c = await executerEnquetes(d.depot, o, { passageId: 1, maintenant: MAINTENANT });
+      assert.equal(c[compte], 1);
+      assert.deepEqual([lus.suivi, lus.donnees], [[], [null]]);
+      assert.match(contenu(f), new RegExp(`shopify_rattachement:${fait}`));
+      assert.match(contenu(f), /shopify_commande:sans_numero/);
+      assert.equal(lus.examens[0].commandeParEmail, null);
+    }
+  });
+  it('même commande rendue deux fois : une seule ; lecture en échec ou adresse inconnue : l\'enquête continue comme avant', async () => {
+    const doublon = sansNumero(['#15400', '#15400']);
+    assert.equal((await executerEnquetes(doublon.d.depot, doublon.o, { passageId: 1, maintenant: MAINTENANT })).enquete_email_seule, 1);
+    const panne = sansNumero(new Error('HTTP 500'));
+    const c = await executerEnquetes(panne.d.depot, panne.o, { passageId: 1, maintenant: MAINTENANT });
+    assert.equal(c.enquete_email_echec, 1);
+    assert.match(contenu(panne.f), /shopify_commande:sans_numero/);
+    assert.doesNotMatch(contenu(panne.f), /shopify_rattachement/);
+    assert.equal('commandeParEmail' in panne.lus.examens[0], false, 'pas cherché : rien d\'écrit');
+    const inconnue = sansNumero(['#15400'], null);
+    await executerEnquetes(inconnue.d.depot, inconnue.o, { passageId: 1, maintenant: MAINTENANT });
+    assert.deepEqual(inconnue.lus.email, []);
+    assert.doesNotMatch(contenu(inconnue.f), /shopify_rattachement/);
+  });
+  it('dossier qui porte son n° : jamais cherché par e-mail ; sans l\'outil ou sans le dépôt : rien ne change', async () => {
+    const d = fauxDepot();
+    const f = fauxClaude(valide);
+    let cherche = 0;
+    d.depot.demandeur = async () => { cherche++; return 'cliente@example.test'; };
+    await executerEnquetes(d.depot, { ...outils(f.client), commandesParEmail: async () => { cherche++; return ['#1']; } }, { passageId: 1, maintenant: MAINTENANT });
+    assert.equal(cherche, 0);
+    const sans = sansNumero(['#15400']);
+    const { commandesParEmail: _retire, ...sansOutil } = sans.o;
+    await executerEnquetes(sans.d.depot, sansOutil, { passageId: 1, maintenant: MAINTENANT });
+    assert.deepEqual(sans.lus.demandeur, []);
+    assert.match(contenu(sans.f), /shopify_commande:sans_numero/);
+  });
+  it('fait : une valeur par cas, au format des faits', () => {
+    for (const r of RATTACHEMENTS_EMAIL) assert.ok(construireFaits(donnees({ parEmail: r })).some((x) => x.id === `shopify_rattachement:email_${r}` && x.source === 'shopify'));
+    assert.ok(!construireFaits(donnees()).some((x) => x.id.startsWith('shopify_rattachement')));
+  });
+});
+
+// ENQUETE-COMMANDE-EMAIL-1219 : ancienneté de la commande et de l'expédition en tranches, remboursement déjà fait. Jamais une date dans un fait.
+describe('faits datés de la commande : tranches de jours, remboursement', () => {
+  const T = Date.parse('2026-12-19T10:00:00Z');
+  const ilYA = (jours: number): string => new Date(T - jours * 86_400_000).toISOString();
+  it('tranches : 0 à 3, 4 à 7, 8 à 14, 15 et plus ; date absente, illisible ou future : aucune', () => {
+    assert.deepEqual([0, 3, 4, 7, 8, 14, 15, 90].map((j) => trancheJours(ilYA(j), T)), ['0_3', '0_3', '4_7', '4_7', '8_14', '8_14', '15_plus', '15_plus']);
+    assert.deepEqual([trancheJours(null, T), trancheJours('hier', T), trancheJours(ilYA(-1), T), trancheJours(ilYA(2), undefined)], [null, null, null, null]);
+    assert.deepEqual([...TRANCHES_JOURS], ['0_3', '4_7', '8_14', '15_plus']);
+  });
+  it('commande : ancienneté et remboursement en faits codés ; sans « maintenant », aucune tranche', () => {
+    const shopify = { statutExpedition: 'UNFULFILLED', annulee: false, expeditions: [], creeeLe: ilYA(9), statutFinancier: 'PARTIALLY_REFUNDED' };
+    const f = construireFaits(donnees({ shopify, futurlog: null, maintenant: T })).map((x) => x.id);
+    assert.ok(f.includes('shopify_commande_depuis:8_14') && f.includes('shopify_remboursement:partiel'), f.join(' '));
+    assert.ok(construireFaits(donnees({ shopify: { ...shopify, statutFinancier: 'REFUNDED' }, maintenant: T })).some((x) => x.id === 'shopify_remboursement:total'));
+    const sans = construireFaits(donnees({ shopify: { ...shopify, statutFinancier: 'PAID' } })).map((x) => x.id);
+    assert.ok(!sans.some((x) => /commande_depuis|remboursement/.test(x)), sans.join(' '));
+    for (const x of f) assert.match(x, MOTIF_FAIT);
+    assert.deepEqual(codesShopify(shopify, T).filter((x) => /depuis|remboursement/.test(x)), ['shopify_commande_depuis:8_14', 'shopify_remboursement:partiel']);
+  });
+  it('expédition : le plus ancien colis parti et pas encore livré donne la tranche ; un colis livré ne compte pas', () => {
+    const futurlog = [{ etat: 'Expédiée', codeEtat: 55, colis: [
+      { transporteur: 'COL_EXP', codeEtat: 55, dateExpedition: ilYA(5) }, { transporteur: 'COL_EXP', codeEtat: 55, dateExpedition: ilYA(16) }, { transporteur: 'COL_EXP', codeEtat: 90, dateExpedition: ilYA(40) },
+    ] }];
+    assert.ok(construireFaits(donnees({ futurlog, maintenant: T })).some((x) => x.id === 'futurlog_expedie_depuis:15_plus'));
+    const livre = [{ etat: 'Livrée', codeEtat: 90, colis: [{ transporteur: 'COL_EXP', codeEtat: 90, dateExpedition: ilYA(16) }] }];
+    assert.ok(!construireFaits(donnees({ futurlog: livre, maintenant: T })).some((x) => x.id.startsWith('futurlog_expedie_depuis')));
+  });
+  it('faits gardés d\'une commande présumée : jamais repris pour un autre n° (le n° écrit depuis par la cliente)', async () => {
+    const d = fauxDepot();
+    const base = d.depot.dossiersAEnqueter.bind(d.depot);
+    const lu: string[] = [];
+    d.depot.dossiersAEnqueter = async (n) => (await base(n)).map((x) => ({ ...x, commandeParEmail: '#15399', shopify: { codes: ['shopify_commande:connue', 'shopify_expedition:fulfilled'], luLe: MAINTENANT.getTime() - 60_000 }, dernierFaitLe: null }));
+    const f = fauxClaude(valide);
+    const o = { client: f.client, message: () => null, suiviShopify: async (numero: string) => { lu.push(numero); return { statutExpedition: 'UNFULFILLED', annulee: false, expeditions: [] }; } };
+    const c = await executerEnquetes(d.depot, o, { passageId: 1, maintenant: MAINTENANT });
+    assert.deepEqual([lu, c.enquete_shopify_garde], [['#15400'], undefined]);
+    assert.match(f.appels[0].messages[0].content, /shopify_expedition:unfulfilled/);
   });
 });

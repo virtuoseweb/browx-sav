@@ -2239,9 +2239,10 @@ describe('lot IA-2 : branchements réels de l\'enquête et du suivi Futurlog', (
     const main = source.slice(source.indexOf('async function main('));
     // Lot IA-5 : main passe par enquetesDuPassage (enquête du dépôt réel, puis proposition en ombre du dépôt réel), éprouvé sur base par
     // store/propositions.test.ts.
-    assert.match(main, /const suite = enquetesDuPassage\(base\.db, claudeEnquete, \{ passageId, maintenant \}\);\s*const enquetes = suite\.enquetes;/);
+    // ENQUETE-COMMANDE-EMAIL-1219 : la boîte du SAV est passée au dépôt, pour reconnaître l'expéditrice d'un dossier sans n° de commande.
+    assert.match(main, /const suite = enquetesDuPassage\(base\.db, claudeEnquete, \{ passageId, maintenant \}, \{\}, config\.SAV_MAILBOX\);\s*const enquetes = suite\.enquetes;/);
     const compose = source.slice(source.indexOf('export function enquetesDuPassage('), source.indexOf('export async function proposerApresVerrou('));
-    assert.match(compose, /await executerEnquetes\(depotEnqueteReel\(db\), /);
+    assert.match(compose, /await executerEnquetes\(depotEnqueteReel\(db, boite\), \{ suiviShopify: outils\.suiviShopify, commandesParEmail: outils\.commandesParEmail, /);
     assert.match(compose, /await executerPropositions\(depotPropositionReel\(db\), /);
     assert.match(main, /executerPassage\(sources, stockageReel\(base\.db\), \{[^;]*\bfils: ciblesCampagne, enquetes,\s*\}\);/);
     assert.match(source, /suiviDeCommande: \(numero, signal\) => suiviDeCommande\(shopify, jeton, numero, \{ essais: 1, signal \}\),/);
