@@ -12,6 +12,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import ts from 'typescript';
 import type { DossierResume } from '../../store/vue-client.ts';
 import { etatEnMots } from './demandes.ts';
+import { FAMILLE_GROUPE } from './demandes-etat.ts';
 import { GROUPES_DEMANDES, type GroupeDemandes } from './vocabulaire-equipe.ts';
 
 registerHooks({
@@ -88,11 +89,10 @@ describe('Ses demandes : états de la liste Demandes', () => {
     assert.equal(crm.statutDemande(dossier(31, 8), MAINTENANT), 'enCours');
   });
 
-  it('la table des familles est celle de components/dossiers-nommes.tsx (recopiée : ce fichier server-only ne s’importe pas ici)', () => {
-    const source = readFileSync(fileURLToPath(new URL('../components/dossiers-nommes.tsx', import.meta.url)), 'utf8');
-    const m = /export const FAMILLE_GROUPE = (\{[^}]*\})/.exec(source)!;
-    const reel = Function(`return ${m[1]!.replace(/(\w+):/g, '"$1":')}`)() as Record<string, string>;
-    assert.deepEqual(crm.FAMILLE_DU_GROUPE, reel);
-    assert.deepEqual(Object.keys(reel).sort(), Object.keys(GROUPES_DEMANDES).sort());
+  // Réunion du 17/12 : la table n'est plus recopiée, crm.tsx et la liste lisent lib/demandes-etat.ts (FAMILLE_GROUPE). La couleur dit qui doit agir.
+  it('la table des familles est celle de lib/demandes-etat.ts, la même partout', () => {
+    assert.equal(crm.FAMILLE_DU_GROUPE, FAMILLE_GROUPE);
+    assert.deepEqual(Object.keys(FAMILLE_GROUPE).sort(), Object.keys(GROUPES_DEMANDES).sort());
+    assert.deepEqual(FAMILLE_GROUPE, { aVous: 'etat-brouillon', attente: 'etat-ombre', traitees: 'etat-succes', reglees: 'etat-clos', autre: 'etat-clos' });
   });
 });

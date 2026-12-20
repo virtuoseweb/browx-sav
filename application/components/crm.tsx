@@ -9,7 +9,6 @@ import type { CommandeLegere } from '../../connectors/shopify.ts';
 import type { LigneEtatFuturlog } from '../../store/etats-futurlog.ts';
 import type { DossierResume } from '../../store/vue-client.ts';
 import { estOuvert, numeroDeRecherche } from '../../store/vue-client.ts';
-import type { Famille } from '../lib/affichage.tsx';
 import { LienDossier, Marqueur, SourceIndisponible, StatutMarqueur, Vide, dateParis } from '../lib/affichage.tsx';
 import type { Indisponible } from '../lib/lecture-directe.ts';
 import { GROUPE_ILLISIBLE } from '../lib/vocabulaire-shopify.ts';
@@ -17,8 +16,8 @@ import { dateCourte, dateLongue, dateLue, fraicheurFuturlog, moisAnnee, retoursE
 import type { Achats } from '../lib/fiche-cliente.ts';
 import type { Intentions } from '../lib/intentions-dossiers.ts';
 import type { SousCategorieLue } from '../../store/sous-categories-lues.ts';
-import { etatEnMots } from '../lib/demandes.ts';
-import { STATUT_DE_GROUPE, demandesVisibles } from '../lib/demandes-etat.ts';
+import { FAMILLE_GROUPE, STATUT_DE_GROUPE, demandesVisibles } from '../lib/demandes-etat.ts';
+import { MarqueurEtat } from './marqueur-etat.tsx';
 import type { Statut } from '../lib/demandes-etat.ts';
 import type { GroupeDemandes } from '../lib/vocabulaire-equipe.ts';
 import { OUVERTURE, libelleFlux, minusculeInitiale, statut } from '../lib/libelles.ts';
@@ -203,9 +202,8 @@ export const statutDemande = (d: DossierResume, maintenant: Date, groupes?: Grou
 };
 // « Non réglée » : à vous de répondre ou en cours. Une « autre demande » n'en est pas une.
 export const demandeNonReglee = (s: Statut): boolean => s === 'aVous' || s === 'enCours';
-// Famille (couleur) du marqueur de chaque groupe : la table de components/dossiers-nommes.tsx (FAMILLE_GROUPE), recopiée parce que ce fichier
-// 'server-only' ne s'importe pas ici sans cycle ; lib/fiche-demandes.spec.ts compare les deux textes.
-export const FAMILLE_DU_GROUPE = { aVous: 'etat-attention', attente: 'etat-brouillon', traitees: 'etat-envoi', reglees: 'etat-clos', autre: 'etat-clos' } as const satisfies Record<GroupeDemandes, Famille>;
+// Famille (couleur) du marqueur de chaque groupe : la table unique de lib/demandes-etat.ts (réunion du 17/12), plus de copie.
+export const FAMILLE_DU_GROUPE = FAMILLE_GROUPE;
 const RANG_STATUT: Record<Statut, number> = { aVous: 0, enCours: 1, autre: 2, reglee: 3 };
 const ANCIENNES_D_ABORD: Record<Statut, boolean> = { aVous: true, enCours: true, autre: false, reglee: false };
 export function ordreDemandes<T extends { majLe: Date }>(demandes: readonly T[], statut: (d: T) => Statut): T[] {
@@ -235,7 +233,7 @@ export function ListeDemandes({ demandes, maintenant, nom, intentions, groupes, 
         return (
           <li key={d.id} className="fc-demande" data-demande-ouverte={ouvert ? 'oui' : 'non'} data-statut-demande={statut} data-groupe-demande={g?.groupe}>
             {g !== undefined
-              ? <Marqueur famille={FAMILLE_DU_GROUPE[g.groupe]}>{etatEnMots(g.groupe, g.prise)}</Marqueur>
+              ? <MarqueurEtat groupe={g.groupe} prise={g.prise} />
               : <Marqueur famille={ouvert ? 'etat-envoi' : 'etat-clos'}>{OUVERTURE_EQUIPE[ouvert ? 'ouvert' : 'clos']}</Marqueur>}
             <span className="fc-demande-corps">
               <Link href={`/dossiers/${d.id}`} className="fort fc-lien-carte">{n === null ? sujet : `${n}, ${minusculeInitiale(sujet)}`}</Link>

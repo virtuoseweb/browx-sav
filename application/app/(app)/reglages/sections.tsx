@@ -124,7 +124,21 @@ function Ligne({ id, titre, etat, controle, children }: { id: string; titre: str
 }
 
 export function SectionSeul({ c }: { c: Contexte }) {
-  return <Section id="seul"><Groupes section="seul" c={c} /></Section>;
+  return (
+    <Section id="seul">
+      <Groupes section="seul" c={c} />
+      {/* Réunion du 17/12 : couper un sujet (partenariat, ambassadrice…) se fait sur l'écran des flux, que personne ne trouvait depuis Réglages ;
+          raccourci visible ici pour l'administration (l'écran des flux lui est réservé, lib/role.ts ESPACE_SIMON). */}
+      {c.role === 'admin' && (
+        <ul className="carte rg-liste" aria-label="Couper un sujet">
+          <Ligne id="couper-sujet" titre="Couper un sujet (partenariat, ambassadrice…)"
+            controle={<Link className="bouton bouton-secondaire" href="/canvas#interrupteurs">Ouvrir les interrupteurs</Link>}>
+            <p className="marge-nulle secondaire">Un sujet coupé ne prépare plus rien : ses demandes viennent à l’équipe.</p>
+          </Ligne>
+        </ul>
+      )}
+    </Section>
+  );
 }
 
 export function SectionPrepare({ c, q, l, lancer }: { c: Contexte; q: Retour; l: LecturesReglages; lancer: Action }) {

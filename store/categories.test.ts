@@ -270,6 +270,7 @@ describe('lectureRetenue : une décision fil_humain n\'efface rien', () => {
   it('formulaire : la dernière valeur non nulle ; « Autre demande » et un texte libre n\'apprennent rien', () => {
     assert.equal(lectureRetenue([dec(3, { formulaire: 'Retour / Remboursement' }), FIL_HUMAIN(1)]).formulaire, 'Retour / Remboursement');
     assert.equal(intentionDuFormulaire('Autre demande'), null);
+    assert.equal(intentionDuFormulaire('Produit défectueux'), 'produit_defectueux');
     assert.equal(intentionDuFormulaire(null), null);
     assert.equal(intentionDuFormulaire('texte libre'), null);
   });

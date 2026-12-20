@@ -348,6 +348,20 @@ const TEXTES: Entree[] = [
     },
     equipeVers: 'non', equipeBouton: 'Répondre en français', equipeEffet: 'Les réponses seront posées en français. Seul Simon peut remettre la traduction automatique.',
   },
+  // FACTURES-1219 (Brow.X, 2026-12-19) : « un mode simple comme eux et un mode pro avec un bouton on off et au début on fait simple ».
+  {
+    cle: 'factures_mode', ancre: 'factures-mode', section: 'textes', libelle: 'Factures', genre: 'deux_positions', equipeVoit: true,
+    valeurs: ['simple', 'pro'], mots: { simple: 'Mode simple', pro: 'Mode pro' },
+    phrases: {
+      simple: 'Comme Simple Invoice : vous corrigez la facture (nom, société, adresse, n° de TVA) et elle garde le numéro de la commande.',
+      pro: 'Règle comptable : une facture corrigée devient une facture rectificative (n° de commande suivi de -R1) qui remplace l’originale ; un remboursement donne un avoir.',
+    },
+    effets: {
+      simple: 'Une facture corrigée gardera le numéro de la commande, comme Simple Invoice.',
+      pro: 'Une facture corrigée deviendra une facture rectificative qui remplace l’originale.',
+    },
+    equipeVers: 'simple', equipeBouton: 'Revenir au mode simple', equipeEffet: 'Une facture corrigée gardera le numéro de la commande. Seul Simon peut remettre le mode pro.',
+  },
 ];
 
 const interrupteurAdmin = (cle: string, ancre: string, groupe: string, libelle: string, effets: { oui: string; non: string }): Entree => ({
@@ -654,7 +668,7 @@ export const REGLAGES_PAR_ECRAN: Readonly<Record<EcranReglage, readonly string[]
   chiffres: [],
   connaissance: ['geste_reponse_base', 'reponse_base_max_par_passage', 'reponse_base_max_par_jour', 'reponse_base_auto_max_jour', 'connaissance_fiches_actives',
     'connaissance_recherche_active', 'connaissance_recherches_par_execution', 'connaissance_ombre_active', 'connaissance_boite_active'],
-  reponses_types: ['reponses_langue_cliente', 'validation_textes_requise', 'modeles_appris_actifs', 'modeles_appris_max', 'redaction_ombre_active', 'redaction_envoi', 'redaction_max_jour'],
+  reponses_types: ['reponses_langue_cliente', 'factures_mode', 'validation_textes_requise', 'modeles_appris_actifs', 'modeles_appris_max', 'redaction_ombre_active', 'redaction_envoi', 'redaction_max_jour'],
   campagnes: ['relance_futurlog_active', 'delai_relance_futurlog_jours', 'relance_futurlog_max'],
   // Parcours (PARCOURS-MODIFIABLE-1215) : chaque sujet se règle là où on le lit (qui répond par sujet, et ce que le service fait de chaque sujet).
   parcours: INVENTAIRE.filter((e) => e.parent === undefined && (e.genre === 'etiquette' || e.genre === 'sujet')).map((e) => e.cle),

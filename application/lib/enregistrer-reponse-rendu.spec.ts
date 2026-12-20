@@ -62,13 +62,23 @@ describe('bouton « Enregistrer comme réponse type » sur un message de la conv
 });
 
 describe('panneau d\'enregistrement', () => {
-  it('prérempli du texte propre de la réponse dans une zone modifiable, avec le nom et « Voir l\'aperçu », sans confirmation avant l\'aperçu', () => {
+  // Réunion du 2026-12-17 : « Voir l'aperçu » puis « Enregistrer cette réponse » (deux boutons, Entrée sans effet) deviennent un formulaire à un seul
+  // bouton principal « Enregistrer » (Entrée dans le nom le déclenche) ; il montre l'aperçu, puis devient « Confirmer l'enregistrement ».
+  it('prérempli du texte propre de la réponse dans une zone modifiable ; un formulaire, un seul bouton d\'envoi « Enregistrer », sans confirmation avant l\'aperçu', () => {
     const html = renderToStaticMarkup(createElement(PanneauEnregistrement, { valeurs: {}, texteDepart: 'Bonjour {prenom}, votre colis est parti.', onEnregistree: () => {}, onAnnuler: () => {} }));
     assert.match(html, /<textarea[^>]*data-texte-a-enregistrer[^>]*>Bonjour \{prenom\}, votre colis est parti\.<\/textarea>/);
     assert.doesNotMatch(html, /<textarea[^>]*readOnly/i);
     assert.match(html, /Nom de la réponse/);
-    assert.match(html, /Voir l’aperçu/);
-    assert.doesNotMatch(html, /data-confirmer-enregistrement|data-rappel-apercu/);
+    assert.match(html, /^<form[^>]*data-panneau-enregistrer/);
+    assert.equal(html.match(/type="submit"/g)?.length, 1);
+    assert.match(html, /<button type="submit" class="bouton bouton-principal"[^>]*data-enregistrer-panneau="apercu"[^>]*>Enregistrer<\/button>/);
+    assert.match(html, /<input[^>]*required/);
+    assert.doesNotMatch(html, /data-confirmer-enregistrement|data-rappel-apercu|Voir l’aperçu/);
+  });
+  it('un refus se lit « Pas enregistrée. », jamais comme un enregistrement', () => {
+    const refuse = renderToStaticMarkup(createElement(ApercuEnregistrement, { apercu: 'Nous vous remboursons demain.', refus: ['Le texte promet une date, un délai, un remboursement ou un geste. Retirez-le.'], enCours: false }));
+    assert.match(refuse, /role="alert"[^>]*data-pas-enregistree[^>]*><p[^>]*>Pas enregistrée\.<\/p>/);
+    assert.doesNotMatch(renderToStaticMarkup(createElement(ApercuEnregistrement, { apercu: 'Bonjour {prenom}', refus: [], enCours: false })), /Pas enregistrée|data-confirmer-enregistrement/);
   });
   it('sans texte de départ (bloc « Répondre »), aucune zone : le texte du champ « Votre réponse » est lu', () => {
     assert.doesNotMatch(renderToStaticMarkup(createElement(PanneauEnregistrement, { valeurs: {}, onEnregistree: () => {}, onAnnuler: () => {} })), /<textarea/);

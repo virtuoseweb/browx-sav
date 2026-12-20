@@ -24,6 +24,7 @@
 .aj-nom { color: var(--ink); overflow-wrap: anywhere; }
 .aj-sujet { color: var(--body); }
 .aj-raison { align-self: center; min-width: 0; }
+.aj-urgente { align-self: center; }
 /* Un motif long ne déborde jamais à 375 px (revue de l'intégration) : le marqueur revient à la ligne. */
 .aj-raison .marqueur { white-space: normal; overflow-wrap: anywhere; text-align: left; }
 .aj-action { display: flex; flex-direction: column; align-items: flex-end; gap: var(--e-2); }
@@ -85,4 +86,16 @@
   .aj-colis { justify-items: start; }
   .aj-colis-liste { justify-content: flex-start; max-width: none; }
   .aj-colis-liste a, .aj-colis-autres { display: inline-flex; align-items: center; min-height: var(--cible-tactile); }
+}
+
+/* Réunion du 17/12 : un seul bouton par écran, la ligne entière ouvre la demande (lien étiré). Le geste « C'est réglé » et l'extrait restent
+   au-dessus du lien étiré. */
+.aj-demande { position: relative; }
+.aj-demande:has(.aj-etire):hover { background: var(--canvas-soft); }
+.aj-etire::after { content: ''; position: absolute; inset: 0; }
+.aj-regle { position: relative; z-index: 1; }
+.aj-lien-ligne { color: var(--link-deep); white-space: nowrap; }
+@media (max-width: 600px) {
+  .aj-action { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+  .aj-action .aj-lien-ligne { min-height: var(--cible-tactile); display: flex; align-items: center; justify-content: flex-end; }
 }

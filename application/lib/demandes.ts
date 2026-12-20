@@ -4,7 +4,7 @@
 // lib/vocabulaire-equipe.ts ; une valeur absente ne produit pas de phrase (rien de supposé).
 import {
   DEMANDE, DEMANDES, EN_BREF, REPONSE_GMAIL, ETATS_DEMANDE, ETAT_UNE_DEMANDE, EXPEDITION_EQUIPE, FLUX_EQUIPE, GROUPES_DEMANDES, PHRASES, REFUS_CAUSE, REPONSE_EQUIPE, REFUS_INCONNU, REFUS_MAIN, REFUS_MANUEL, REFUS_REGLAGE, REFUS_TRAITEMENT_EQUIPE, SUJETS, SUJET_AUTRE,
-  STATUT_BROUILLON_EQUIPE, SIMULE, STATUT_ENVOI_EQUIPE, STATUT_TICKET_EQUIPE, SUJET_QUESTION_AVANT_ACHAT, TRANSPORTEUR_INCONNU, TRAITEMENT, transporteurEquipe,
+  JOURNAL_BROUILLON_SERVICE, JOURNAL_ENVOI_SERVICE, SIMULE, STATUT_TICKET_EQUIPE, SUJET_QUESTION_AVANT_ACHAT, TRANSPORTEUR_INCONNU, TRAITEMENT, transporteurEquipe,
 } from './vocabulaire-equipe.ts';
 import { IDENTITE } from './vocabulaire-identite.ts';
 import { minusculeInitiale } from './libelles.ts';
@@ -416,14 +416,15 @@ export function actionsDuService(chronologie: ElementChronologie[], marques: { l
         texte = aurait === null ? DEMANDE.lu : TRAITEMENT.luEtTrieAurait(aurait);
       }
     } else if (e.genre === 'envoi') {
-      texte = mot(STATUT_ENVOI_EQUIPE, e.statut);
+      texte = mot(JOURNAL_ENVOI_SERVICE, e.statut);
       alerte = e.statut === 'ambigu' || e.statut === 'echec';
-    } else if (e.genre === 'brouillon') texte = mot(STATUT_BROUILLON_EQUIPE, e.statut);
+    } else if (e.genre === 'brouillon') texte = mot(JOURNAL_BROUILLON_SERVICE, e.statut);
     else if (e.genre === 'envoi_manuel') {
       texte = mot(REPONSE_EQUIPE, e.statut);
       alerte = e.statut === 'ambigu' || e.statut === 'echec';
     }
-    if (texte !== null) actions.push({ texte, le: e.le, alerte });
+    // Une ligne du journal est une phrase entière, point final compris (relecture du tour 2).
+    if (texte !== null) actions.push({ texte: /[.!?]$/.test(texte) ? texte : `${texte}.`, le: e.le, alerte });
   }
   // Ce que le routeur aurait fait avant la réponse de l'équipe : une ligne à l'heure de la décision qu'elle recalcule.
   const o = ctx?.ombre ?? null;

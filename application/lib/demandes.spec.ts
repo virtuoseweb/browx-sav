@@ -28,7 +28,7 @@ describe('vue et sujet de l\'URL', () => {
     assert.equal(lireVue({ vue: ['reglees', 'attente'] }), 'reglees');
     assert.equal(lireVue({ vue: '<script>' }), 'a-vous');
     assert.equal(lireVue({ vue: 'service' }), 'traitees', 'l\'ancien lien « Le service s\'en occupe » mène à « Traitées par le service », jamais en silence à « À vous de répondre »');
-    assert.deepEqual(VUES.map(libelleVue), ['À vous de répondre', 'En attente de la cliente', 'Traitées par le service', 'Réglées', 'Autres demandes', 'Suivi du service']);
+    assert.deepEqual(VUES.map(libelleVue), ['À vous de répondre', 'À la cliente de répondre', 'Traitées par le service', 'Réglées', 'Autres demandes', 'Suivi du service'] /* réunion du 17/12 : « En attente de la cliente » devient « À la cliente de répondre » */);
     assert.equal(lireVue({ vue: 'simule' }), 'simule');
   });
   it('sujet : liste fermée, sinon aucun filtre', () => {
@@ -323,7 +323,7 @@ describe('requêtes de la liste : chaque sous-requête relie la décision à SA 
 describe('contre-revue U4 : mots, accords, état et identifiants', () => {
   it('état d’une demande en mots : jamais « Pas encore lu », « Réglée » au singulier', () => {
     assert.equal(etatEnMots('traitees', false), 'Traitée par le service');
-    assert.equal(etatEnMots('attente', false), 'En attente de la cliente');
+    assert.equal(etatEnMots('attente', false), 'À la cliente de répondre'); // réunion du 17/12 : qui doit agir
     assert.equal(etatEnMots('traitees', true), ETATS_DEMANDE.HUMAIN);
     assert.equal(etatEnMots('reglees', false), 'Réglée');
     assert.equal(etatEnMots('aVous', true), GROUPES_DEMANDES.aVous);
@@ -333,7 +333,8 @@ describe('contre-revue U4 : mots, accords, état et identifiants', () => {
     const le = new Date('2026-11-13T09:00:00Z');
     const textes = (['envoye', 'annule', 'echec', 'ambigu'] as const).map((statut) =>
       actionsDuService([{ genre: 'envoi_manuel', id: 1, filId: 'f', statut, le } as never], [])[0]!.texte);
-    assert.deepEqual(textes, [REPONSE_EQUIPE.envoye, REPONSE_EQUIPE.annule, REPONSE_EQUIPE.echec, REPONSE_EQUIPE.ambigu]);
+    // Tour 2 de la flotte : chaque ligne du journal d'une demande est une phrase entière, terminée par un point.
+    assert.deepEqual(textes, [REPONSE_EQUIPE.envoye, REPONSE_EQUIPE.annule, REPONSE_EQUIPE.echec, REPONSE_EQUIPE.ambigu].map((t) => `${t}.`));
     assert.equal(REPONSE_EQUIPE.envoye, 'Votre réponse est partie');
     assert.equal(REPONSE_EQUIPE.annule, 'Votre réponse a été annulée');
     assert.match(REPONSE_EQUIPE.ambigu, /vérifiez dans Gmail/);

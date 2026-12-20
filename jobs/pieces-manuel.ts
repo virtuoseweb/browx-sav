@@ -1,0 +1,35 @@
+// Documents joints à un message de l'équipe (FACTURES-1219) : l'application fabrique le PDF de la commande (facture, avoir…) et le joint au
+// brouillon manuel ; le passage, au moment d'envoyer, relit le brouillon et reprend ces pièces telles quelles. Seuls les documents de
+// l'application passent : un nom de la liste fermée, un PDF (signature %PDF-), 5 Mo au plus. Toute autre pièce refuse l'envoi (l'équipe relit).
+import type { PieceBrouillon } from '../connectors/gmail-brouillons.ts';
+import type { MessageGmail } from '../connectors/gmail.ts';
+
+export const NOM_DOCUMENT = /^(Facture|Avoir|Recu|Bon-de-livraison|Formulaire-de-retour)-[A-Za-z0-9-]{1,40}\.pdf$/;
+export const DOCUMENT_MAX_OCTETS = 5 * 1024 * 1024;
+export const DOCUMENTS_MAX = 5;
+
+const estPdf = (o: Uint8Array): boolean => o.length > 5 && o[0] === 0x25 && o[1] === 0x50 && o[2] === 0x44 && o[3] === 0x46 && o[4] === 0x2d;
+
+// Rend les pièces à joindre, ou la raison du refus (code court, pour annuler la ligne).
+export async function piecesDuManuel(
+  brouillon: Pick<MessageGmail, 'id' | 'pieces' | 'piecesJointes'>,
+  lire: ((messageId: string, attachmentId: string, max: number) => Promise<Uint8Array>) | undefined,
+): Promise<{ ok: true; pieces: PieceBrouillon[] } | { ok: false; raison: string }> {
+  const pieces = brouillon.pieces ?? [];
+  if (pieces.length === 0) return brouillon.piecesJointes ? { ok: false, raison: 'brouillon_piece_illisible' } : { ok: true, pieces: [] };
+  if (pieces.length > DOCUMENTS_MAX) return { ok: false, raison: 'brouillon_piece_inconnue' };
+  if (lire === undefined) return { ok: false, raison: 'brouillon_piece_illisible' };
+  const rendues: PieceBrouillon[] = [];
+  for (const p of pieces) {
+    if (!NOM_DOCUMENT.test(p.nom) || p.emailJoint || p.attachmentId === null) return { ok: false, raison: 'brouillon_piece_inconnue' };
+    let contenu: Uint8Array;
+    try {
+      contenu = await lire(brouillon.id, p.attachmentId, DOCUMENT_MAX_OCTETS);
+    } catch {
+      return { ok: false, raison: 'brouillon_piece_illisible' };
+    }
+    if (!estPdf(contenu)) return { ok: false, raison: 'brouillon_piece_inconnue' };
+    rendues.push({ nom: p.nom, type: 'application/pdf', contenu });
+  }
+  return { ok: true, pieces: rendues };
+}

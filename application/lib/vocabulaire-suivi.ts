@@ -157,7 +157,7 @@ export const CORRECTION = {
 
 // Frise de la page d'une demande (§3) : une étape par réponse de l'équipe, son verdict d'abord, son détail replié sauf l'étape de rupture.
 export const FRISE = {
-  titre: 'Ce que le service a fait, étape par étape',
+  titre: 'Le détail, étape par étape',
   introduction: 'Une étape par réponse de votre équipe : ce que le service a lu, décidé et fait, puis ce qu’a fait votre équipe. L’étape à regarder est ouverte.',
   arrivee: 'À l’arrivée du message',
   etapes: (n: number): string => `${n} étape${s(n)}`,

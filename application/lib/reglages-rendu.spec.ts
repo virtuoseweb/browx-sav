@@ -60,9 +60,10 @@ describe('inventaire des réglages : une place par clé, aucune orpheline', () =
     // Demande de retour du colis (F9-TICKET-RETOUR-1202, 2026-12-02) : + geste_retour = 125.
     // Traduction (TRADUCTION-1215, 2026-12-15) : + reponses_langue_cliente = 126.
     // Étiquettes par sujet (ETIQUETTES-1215, 2026-12-15) : + etiquette_<sujet>, 13 intentions et la santé = 140.
-    // REPONSES-EXEMPLE-IA-1219 (2026-12-19) : + reponses_exemples_ia = 141 (un autre fil porte déjà ce compteur à 141 sur sa branche : 142 à l'intégration).
+    // REPONSES-EXEMPLE-IA-1219 (2026-12-19) : + reponses_exemples_ia = 141.
     // Commandes payées non expédiées (COMMANDES-NON-EXPEDIEES-1219) : + commandes_non_expediees_actives, commandes_non_expediees_jours = 143.
-    assert.equal(cles.length, 143);
+    // Factures (FACTURES-1219, 2026-12-19) : + factures_mode = 144.
+    assert.equal(cles.length, 144);
     assert.equal(new Set(INVENTAIRE.map((e) => e.ancre)).size, INVENTAIRE.length, 'ancres uniques');
     for (const k of [...HORS_PAGE, ...CLES_JOURNAL]) assert.ok(!cles.includes(k), k);
     for (const e of INVENTAIRE) {

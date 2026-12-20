@@ -138,7 +138,8 @@ export function ReponsesTypes({ dossierId, choix, valeurs, proposition, langue =
   const raisonProposition = proposition === 'coupee' ? REPONDRE.coupee : proposition === 'plafond' ? REPONDRE.plafond : null;
   // Toutes les réponses types, rangées par rubrique ; « à compléter » : une valeur de la cliente manque (le texte la garde entre accolades).
   const elements = useMemo(() => {
-    const l = choix.map((c) => ({
+    // Réunion du 2026-12-17 (« elle a pas été enregistrée ») : les réponses de l'équipe venaient après les 130 de Brow.X ; elles sont en tête.
+    const l = [...choix.filter((c) => c.groupe === 'equipe'), ...choix.filter((c) => c.groupe !== 'equipe')].map((c) => ({
       cle: c.cle, rubrique: c.rubrique, titre: c.titre, apercu: apercu(remplir(c.texte, valeurs).texte), texte: remplir(c.texte, valeurs).texte, aCompleter: remplir(c.texte, valeurs).restantes.length > 0,
       alerte: colisLivre && PAS_ENCORE_LIVRE.has(c.cle) ? REPONDRE.colisDejaLivre : undefined,
     }));

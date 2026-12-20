@@ -17,8 +17,9 @@ export default async function PagePourquoi({ searchParams }: { searchParams: Pro
   const jours = periodePourquoi((await searchParams).jours);
   const causes = await causesLaissees(base().db, new Date(Date.now() - jours * 86_400_000)).catch(() => null);
   const periodes = (
-    <nav className="filtres" aria-label={POURQUOI.periode}>
-      {[7, 30, 90].map((j) => <Link key={j} href={`/pourquoi?jours=${j}`} aria-current={j === jours ? 'page' : undefined} className="bouton bouton-secondaire">{POURQUOI.jours(j)}</Link>)}
+    // Le même contrôle segmenté que les onglets de Demandes (période = un choix parmi trois, pas trois boutons d'action).
+    <nav className="segmente pq-periodes" aria-label={POURQUOI.periode}>
+      {[7, 30, 90].map((j) => <Link key={j} href={`/pourquoi?jours=${j}`} aria-current={j === jours ? 'page' : undefined}>{POURQUOI.jours(j)}</Link>)}
     </nav>
   );
   if (causes === null) return <><EnTete titre={POURQUOI.titre} phrase={POURQUOI.intro} />{periodes}<EtatVide>{POURQUOI.indisponible}</EtatVide></>;
@@ -46,7 +47,7 @@ export default async function PagePourquoi({ searchParams }: { searchParams: Pro
                   {e !== null && <p className="marge-nulle"><span className="fort">{POURQUOI.manque}</span> {e.manque}</p>}
                   {e !== null && <p className="marge-nulle"><span className="fort">{POURQUOI.automatiser}</span> {e.automatiser}</p>}
                   {sujets.length > 0 && <p className="caption secondaire marge-nulle">{POURQUOI.sujets} {sujets.join(' · ')}</p>}
-                  <p className="caption marge-nulle">{POURQUOI.exemples} {c.exemples.map((id, i) => <span key={id}>{i > 0 && ' · '}<Link href={`/dossiers/${id}`}>{POURQUOI.dossier(id)}</Link></span>)}</p>
+                  <p className="caption marge-nulle">{c.exemples.length === 1 ? POURQUOI.exemple : POURQUOI.exemples} {c.exemples.map((id, i) => <span key={id}>{i > 0 && ' · '}<Link href={`/dossiers/${id}`}>{POURQUOI.dossier(id)}</Link></span>)}</p>
                 </li>
               );
             })}

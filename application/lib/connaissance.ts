@@ -5,7 +5,9 @@ import type { EtatInformation, OrigineInformation, Source } from '../../core/con
 import { AUTEUR_SERVICE } from '../../core/connaissance-controle.ts';
 import { CONNAISSANCE } from './vocabulaire-connaissance.ts';
 
-export const PAR_PAGE_CONNAISSANCE = 30;
+// Lignes par page réglables (réunion du 2026-12-17 : « moins d'information sur chaque page ») ; gardées dans l'adresse (`par`), défaut omis.
+export const TAILLES_PAGE_CONNAISSANCE = [20, 50, 100] as const;
+export const PAR_PAGE_CONNAISSANCE = 20;
 export const EXTRAIT_REPONSE = 120;
 export const RECHERCHE_MAX = 80;
 
@@ -15,6 +17,7 @@ export interface FiltreEcran {
   etat: EtatInformation | null;
   origine: OrigineInformation | null;
   page: number;
+  parPage: number;
 }
 
 const un = (v: string | string[] | undefined): string => (typeof v === 'string' ? v : Array.isArray(v) ? (v[0] ?? '') : '');
@@ -25,12 +28,14 @@ export function filtreDeParametres(p: Record<string, string | string[] | undefin
   const origine = un(p.origine);
   const produit = un(p.produit);
   const page = un(p.page);
+  const par = Number(un(p.par));
   return {
     recherche: [...un(p.q).normalize('NFC').trim()].slice(0, RECHERCHE_MAX).join(''),
     produitId: /^\d{1,15}$/.test(produit) ? Number(produit) : null,
     etat: (ETATS_INFORMATION as readonly string[]).includes(etat) ? (etat as EtatInformation) : null,
     origine: (ORIGINES_INFORMATION as readonly string[]).includes(origine) ? (origine as OrigineInformation) : null,
     page: /^\d{1,4}$/.test(page) && Number(page) >= 1 ? Number(page) : 1,
+    parPage: (TAILLES_PAGE_CONNAISSANCE as readonly number[]).includes(par) ? par : PAR_PAGE_CONNAISSANCE,
   };
 }
 
@@ -43,6 +48,7 @@ export function adresseListe(f: FiltreEcran, page = f.page): string {
   if (f.produitId !== null) q.set('produit', String(f.produitId));
   if (f.etat !== null) q.set('etat', f.etat);
   if (f.origine !== null) q.set('origine', f.origine);
+  if (f.parPage !== PAR_PAGE_CONNAISSANCE) q.set('par', String(f.parPage));
   if (page > 1) q.set('page', String(page));
   const s = q.toString();
   return s === '' ? '/connaissance' : `/connaissance?${s}`;

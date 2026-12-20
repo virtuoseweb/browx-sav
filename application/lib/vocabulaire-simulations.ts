@@ -77,7 +77,7 @@ export const CARTE = {
   arret: 'Ce qui l’a arrêté',
   automatiser: 'Pour qu’il le fasse seul',
   memeSansPiece: (arret: string): string => `Et même sans la pièce jointe, le texte seul l’aurait arrêté : ${arret.charAt(0).toLocaleLowerCase('fr-FR')}${arret.slice(1)}`,
-  sansParcoursAussi: (sujet: string): string => `Et même sans cela, le service n’a pas encore de parcours pour « ${sujet} » : il vous l’aurait laissée.`,
+  sansParcoursAussi: (sujet: string): string => `Et même sans cela, le service n’a pas encore de parcours pour «\u00a0${sujet}\u00a0» : il vous l’aurait laissée.`,
   regles: 'Règles appliquées',
   faitsNonLus: 'Certains faits (état de la commande, suivi du transporteur) ne sont pas gardés : ils se relisent à l’envoi et ne sont pas redits ici.',
   // Avis.

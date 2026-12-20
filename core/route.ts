@@ -272,6 +272,9 @@ const COMPATIBLES: Record<string, readonly Intention[] | 'toutes'> = {
   'Livraison / Suivi de colis': ['suivi_colis', 'livre_non_recu', 'point_relais', 'annulation', 'modification'],
   'Produit manquant ou erreur de commande': ['erreur_preparation', 'retractation', 'produit_defectueux', 'annulation'],
   'Retour / Remboursement': ['retractation', 'suivi_retour', 'produit_defectueux', 'erreur_preparation', 'annulation'],
+  // Rubrique ajoutée au formulaire (réunion du 2026-12-17) : un produit reçu qui ne fonctionne pas ou abîmé ; erreur de préparation et
+  // rétractation restent joignables (une cliente choisit la rubrique la plus proche), comme pour « Produit manquant ou erreur de commande ».
+  'Produit défectueux': ['produit_defectueux', 'erreur_preparation', 'retractation', 'annulation'],
   'Partenariat / Collaboration': ['hors_perimetre'],
   'Autre demande': 'toutes',
   'Question sur un produit': 'toutes',
@@ -330,6 +333,7 @@ const TRADUCTIONS: Record<keyof typeof COMPATIBLES, readonly string[]> = {
   'Livraison / Suivi de colis': ['Envío / Seguimiento del paquete', 'Delivery / Parcel tracking', 'Consegna / Tracciamento pacco', 'Lieferung / Sendungsverfolgung'],
   'Produit manquant ou erreur de commande': ['Producto faltante o error en el pedido', 'Missing product or order error', "Prodotto mancante o errore nell'ordine", 'Fehlendes Produkt oder Bestellfehler'],
   'Retour / Remboursement': ['Devolución / Reembolso', 'Return / Refund', 'Reso / Rimborso', 'Rücksendung / Erstattung'],
+  'Produit défectueux': ['Producto defectuoso', 'Defective product', 'Prodotto difettoso', 'Defektes Produkt'],
   'Partenariat / Collaboration': ['Colaboración', 'Partnership / Collaboration', 'Partnership / Collaborazione', 'Partnerschaft / Kooperation'],
   'Autre demande': ['Otra consulta', 'Other request', 'Altra richiesta', 'Sonstige Anfrage'],
   'Question sur un produit': ['Pregunta sobre un producto', 'Product question', 'Domanda su un prodotto', 'Frage zu einem Produkt'],

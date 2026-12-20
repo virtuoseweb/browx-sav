@@ -185,7 +185,7 @@ Navigation : « Jour précédent », « Jour suivant » (absent aujourd'hui), «
 
 **Contenu.**
 - Recherche par nom, e-mail ou n° de commande [existe].
-- Un contrôle segmenté : À vous de répondre, En attente de la cliente, Traitées par le service, Réglées, et Autres demandes quand cet onglet n'est
+- Un contrôle segmenté : À vous de répondre, À la cliente de répondre, Traitées par le service, Réglées, et Autres demandes quand cet onglet n'est
   pas vide (le « reste » ne se cache plus). Chaque demande est dans un seul onglet (`groupeDemande`, `lib/demandes-base.ts`, première règle qui s'applique) :
   1. À vous de répondre : règle de référence, inchangée (envoi d'issue inconnue, exception du jour sans suite, prise par « Je m'en occupe », réponse prévue sans suite) ;
   2. Réglées : close, ou dernière décision marquée « C'est réglé » ;
@@ -193,7 +193,7 @@ Navigation : « Jour précédent », « Jour suivant » (absent aujourd'hui), «
      (`envois`) ou une réclamation Futurlog prévue ou ouverte (`tickets`), ou la ligne d'ombre de la DERNIÈRE décision du routeur de la demande (`routes_ombre`, `decision_id` égal à cette
      décision ; `meme_message` dit seulement que le message relu au calcul est celui de la décision, jamais que la cliente n'a pas récrit depuis : une ombre calculée sur un
      message plus ancien ne compte pas) dit une réponse type ou une réclamation ; une ombre qui laisserait la demande à l'équipe n'en fait pas une demande traitée ;
-  4. En attente de la cliente : une réponse de l'équipe est partie, prévue ou tapée dans Gmail depuis son dernier message (application ou Gmail), sans traitement ci-dessus ; une
+  4. À la cliente de répondre : une réponse de l'équipe est partie, prévue ou tapée dans Gmail depuis son dernier message (application ou Gmail), sans traitement ci-dessus ; une
      réponse du service (table `envois`) passe avant, dans « Traitées par le service ». En tête de cet onglet, « Ce que le service attend »
      (2026-11-19, `VUE-ATTENTES-CONVERSATION`) lit les réclamations ouvertes, les gestes de l'équipe et les événements (`store/attentes.ts`
      `dossiersEnAttente`, règle de clôture de la liste `closEnSql`) et, pour « Réponse de la cliente », la lecture même de cet onglet
@@ -205,6 +205,7 @@ Navigation : « Jour précédent », « Jour suivant » (absent aujourd'hui), «
      (`ATTENTES-LIGNE-390`), « votre équipe s'en occupe » si la conversation est gelée, triée par `tri` (défaut de la page : les plus récentes d'abord) [existe, `components/attentes-conversation.tsx`] ;
   5. Autres demandes : le reste (notification, message sans demande). Une phrase sous le contrôle dit ce que contient l'onglet ouvert.
   Ancien paramètre `vue=service` : mène à `traitees`.
+- Étiquettes d'état (réunion du 17/12, la cliente les lisait mal) : chaque libellé dit qui doit agir (« À vous de répondre », « À la cliente de répondre », « À Futurlog de répondre ») ; une seule table de couleurs, `lib/demandes-etat.ts` `FAMILLE_GROUPE` : à vous en bleu, on attend quelqu'un en gris, traitée par le service en vert, réglée ou autre en discret, « Urgente » en rouge en plus de l'état. Le sens de chaque étiquette est en infobulle et dans la légende repliable « Que veulent dire les étiquettes ? » sous les onglets (`components/marqueur-etat.tsx`, `SENS_ETATS`).
 - **Simulé, mesure honnête (lot 3, tranche 1)** : le parcours ne compte une étape « seule » que si elle suit l'état chaîné du rang précédent (`chaine`), si elle est décidée
   sur des faits datés (`faitsNonDates` faux), et si le juge l'a trouvée concordante (`jugement` lu dans `concordances.ecart`). Raisons ajoutées (`SIMULE.causes`) : sans état (aussi le rang 1 d'une conversation qui en suit une autre du même dossier : l'état n'est pas chaîné entre fils ; garde posée avant tout arrêt affiché),
   divergence (issue `diverge`, hors « laissées »), faits non datés (lecture de commande postérieure de plus d'un jour au message, lecture Shopify vide comprise), non comparable, non jugée. Une réclamation ouverte à l'issue inconnue est une issue à part (`reclamationOuverte`), jamais comptée seule.
@@ -239,7 +240,7 @@ Navigation : « Jour précédent », « Jour suivant » (absent aujourd'hui), «
   (`lib/traitement-service.ts`, `lib/vocabulaire-equipe.ts` `TRAITEMENT`).
 - Cohérence liste et page (lot L0) : « la cliente a écrit en dernier » est un seul fait (`clienteAttendEnBase`, `clienteApresReponseGmailEnBase` de `lib/demandes-base.ts`, `fils.dernier_auteur`). Sur un fil HUMAIN dont la cliente a récrit, l'en-tête dit « La cliente a écrit après votre réponse dans Gmail… : à vous de répondre » (plus « Vous avez répondu dans Gmail »), le motif `fil_humain` ne dit « avant ma lecture » que sans lecture antérieure du même fil (`filDejaLu`), « C'est réglé » demande une confirmation quand la cliente attend (`components/geste-regle.tsx`), `classification_absente` se lit « Lecture automatique en échec : à lire », sa lecture n'est jamais le sujet (SQL `lectureSql`, fonction `sansLectureEnPanne`), et la carte du service dit « Commande retrouvée par l'adresse e-mail » quand aucun n° n'est cité.
 - Deux filtres : Sujet, avec la liste fermée de l'en-tête, et « Demandes non réglées » (Toutes, 2 ou plus, 3 ou plus ; paramètre `nonreglees`, liste blanche,
-  `lib/demandes-etat.ts`). Il garde les clientes qui ont au moins N demandes non réglées, c'est-à-dire « À vous de répondre », « En attente de la cliente » ou
+  `lib/demandes-etat.ts`). Il garde les clientes qui ont au moins N demandes non réglées, c'est-à-dire « À vous de répondre », « À la cliente de répondre » ou
   « Traitées par le service » : les réglées et les autres demandes ne comptent pas. Le compte porte sur TOUTES les demandes non ignorées de la cliente, pas seulement
   celles de l'onglet ouvert ; il vaut en Par demande comme en Par cliente, et les pastilles des onglets, le total et l'historique restent vrais (une cliente retenue
   garde tout son historique). Limite dite sous le contrôle : deux adresses que seule la commande citée relie sont comptées à part (« Une cliente qui écrit depuis deux adresses
@@ -251,7 +252,7 @@ Navigation : « Jour précédent », « Jour suivant » (absent aujourd'hui), «
 - Lignes : nom, sujet, dernier message (date), état en mots. La date est celle du dernier message de la cliente chez Gmail (`fils.dernier_message_le`, seulement si
   l'auteur du dernier message est la cliente et relevé après la dernière lecture, sur la conversation de la DERNIÈRE décision du routeur : sur une demande à plusieurs
   conversations, la date d'une conversation plus ancienne ne se fait pas passer pour celle du dernier message) ; à défaut « lu » et l'heure où le service a lu le message : une date ne se fait jamais passer pour l'autre
-  (`dateDemandeEnBase`, la même pour la liste, la vue par cliente, la page de la demande et Aujourd'hui). Seule exception, l'onglet « En attente de la cliente »
+  (`dateDemandeEnBase`, la même pour la liste, la vue par cliente, la page de la demande et Aujourd'hui). Seule exception, l'onglet « À la cliente de répondre »
   (Par demande et Par cliente, pas l'historique) : le dernier message du fil y est le nôtre, donc l'heure de lecture n'apprenait rien ; la ligne dit « répondu 13 nov., 11 h 08 »
   (`repondueLeEnBase`, infobulle « Date de votre dernière réponse (Gmail ou application). »), la plus récente entre la réponse tapée dans Gmail (`reponseGmailLeEnBase`) et les
   envois de l'équipe (`envois_manuels`) ou du service (`envois`) partis (statut `envoye`) depuis la dernière décision du routeur. Une réponse planifiée ou prévue,
@@ -277,7 +278,7 @@ noms par `components/dossiers-nommes.tsx` [existe].
 
 ```
 Demandes                                    [ Nom, e-mail ou n° de commande ]
-[ À vous de répondre 3 | En attente de la cliente 6 | Traitées par le service 11 | Réglées ]   Sujet [Tous ▾]
+[ À vous de répondre 3 | À la cliente de répondre 6 | Traitées par le service 11 | Réglées ]   Sujet [Tous ▾]
 
 Camille E.      Suivi de colis        hier, 18 h 12      À vous de répondre
 Sonia B.        Produit défectueux    hier, 9 h 40       À vous de répondre

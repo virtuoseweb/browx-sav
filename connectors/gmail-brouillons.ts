@@ -133,12 +133,35 @@ export interface DemandeManuel {
   filId: string;
   messageIdClient: string; // en-tête Message-ID du dernier message client, « <…> »
   objetOrigine: string;
-  texte: string; // texte écrit par l'équipe, sans la ligne marqueur ; aucune pièce jointe
+  texte: string; // texte écrit par l'équipe, sans la ligne marqueur
+  // FACTURES-1219 : documents de la commande fabriqués par l'application (facture, avoir…), en PDF ; aucune autre pièce.
+  pieces?: PieceBrouillon[];
 }
 
-// Message RFC 2822 du brouillon manuel : From = To = la boîte, corps = LIGNE_MANUEL puis le texte. Jamais d'adresse de cliente.
-export function construireMimeManuel(boite: string, d: DemandeManuel): string {
-  return [...enteteBrouillon(boite, d.messageIdClient, d.objetOrigine), partieTexte(corpsDuManuel(d.texte))].join(CRLF);
+// Message RFC 2822 du brouillon manuel : From = To = la boîte, corps = LIGNE_MANUEL puis le texte, puis les documents joints. Jamais d'adresse de cliente.
+export function construireMimeManuel(boite: string, d: DemandeManuel, frontiere = `sav-${randomBytes(12).toString('hex')}`): string {
+  const tete = enteteBrouillon(boite, d.messageIdClient, d.objetOrigine);
+  const texte = partieTexte(corpsDuManuel(d.texte));
+  const pieces = d.pieces ?? [];
+  if (pieces.length === 0) return [...tete, texte].join(CRLF);
+  const parties = [
+    texte,
+    ...pieces.map((p) => [
+      `Content-Type: ${p.type}; name="${nomSur(p.nom)}"`,
+      `Content-Disposition: attachment; filename="${nomSur(p.nom)}"`,
+      'Content-Transfer-Encoding: base64',
+      '',
+      base64Lignes(p.contenu),
+    ].join(CRLF)),
+  ];
+  return [
+    ...tete,
+    `Content-Type: multipart/mixed; boundary="${frontiere}"`,
+    '',
+    ...parties.map((x) => `--${frontiere}${CRLF}${x}`),
+    `--${frontiere}--`,
+    '',
+  ].join(CRLF);
 }
 
 const attendre = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));

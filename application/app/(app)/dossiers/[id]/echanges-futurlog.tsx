@@ -140,7 +140,7 @@ export async function EchangesFuturlog({ dossierId, commandes, recherche, mainte
       {coupure !== null && <p className="dm-raison marge-nulle" data-futurlog-coupe>{coupure}</p>}
       {note !== null && <p className={`message-etat ${note.erreur ? 'etat-attention' : 'etat-envoi'}`} role="status" data-note-futurlog>{note.texte}</p>}
       {tickets === null && <p className="message-etat etat-attention">Les tickets Futurlog n’ont pas pu être lus. Réessayez dans un instant.</p>}
-      {tickets !== null && tickets.length === 0 && nouveaux.length === 0 && <p className="secondaire marge-nulle">Aucun ticket Futurlog pour ce dossier.</p>}
+      {tickets !== null && tickets.length === 0 && nouveaux.length === 0 && <p className="secondaire marge-nulle">Aucun ticket Futurlog pour cette demande.</p>}
       {(tickets ?? []).map((t) => (
         <Ticket key={t.ticket} t={t} dossierId={dossierId} ouvert={ouvert} maintenant={maintenant} modeles={modeles} valeurs={valeurs}
           manuels={manuels.filter((m) => m.statut !== 'annule' && (m.ticketCible === t.ticket || (m.ticketCible === null && m.ticketFuturlog === t.ticket)))} />
@@ -149,7 +149,7 @@ export async function EchangesFuturlog({ dossierId, commandes, recherche, mainte
       {/* Replié par défaut, même sans ticket (réunion du 17/12) : le formulaire ouvert repoussait « Répondre » de 500 px ; un clic l'ouvre. */}
       <details className="dm-futurlog-nouveau">
         <summary className="bouton bouton-secondaire"><span className="dm-futurlog-ferme">Ouvrir un ticket Futurlog</span><span className="dm-futurlog-ouvert">Ne pas ouvrir de ticket</span></summary>
-        {valides.length === 0 ? <p className="secondaire marge-nulle">Aucune commande dans ce dossier : un ticket Futurlog porte toujours une commande.</p> : (
+        {valides.length === 0 ? <p className="secondaire marge-nulle">Aucune commande dans cette demande  : un ticket Futurlog porte toujours une commande.</p> : (
           <form action={ecrireAFuturlog} className="formulaire dm-formulaire" data-futurlog-nouveau>
             <input type="hidden" name="dossier" value={dossierId} />
             {valides.length === 1 ? <input type="hidden" name="commande" value={valides[0]} /> : (
@@ -170,7 +170,7 @@ export async function EchangesFuturlog({ dossierId, commandes, recherche, mainte
               <textarea name="texte" className="champ" rows={4} maxLength={5000} required />
             </label>
             <AideFuturlog dossierId={dossierId} />
-            <BoutonAction className="bouton bouton-principal" disabled={!ouvert} attributs={{ 'data-creer-ticket-futurlog': '' }}>Envoyer à Futurlog</BoutonAction>
+            <BoutonAction className="bouton bouton-secondaire" disabled={!ouvert} attributs={{ 'data-creer-ticket-futurlog': '' }}>Envoyer à Futurlog</BoutonAction>
           </form>
         )}
       </details>

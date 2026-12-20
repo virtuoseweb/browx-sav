@@ -9,6 +9,10 @@ import { base } from '../../../../lib/base.ts';
 import { jetonDeclencheur, lancerPassage } from '../../../../lib/declencheur.ts';
 import { causeRefusEnvoi } from '../../../../lib/demandes.ts';
 import { annulerEnvoiManuel, depotEnvoiManuelReel, outilsEnvoiManuelReels, preparerEnvoiManuel } from '../../../../lib/envoi-manuel.ts';
+import type { DocumentJoint } from '../../../../lib/envoi-manuel.ts';
+import { TYPES_DOCUMENT } from '../../../../../core/facture.ts';
+import type { ModeFactures, TypeDocument } from '../../../../../core/facture.ts';
+import { modeFactures } from '../../../../../store/factures.ts';
 import { journaliserLancementManuel, noterIssueLancement, roleDe } from '../../../../../store/reglages.ts';
 import { origineEnvoi, origineReponsePrete } from '../../../../lib/proposer-base.ts';
 import { gabaritReponsePrete } from '../../../../../store/reponses-pretes-lues.ts';
@@ -36,6 +40,16 @@ const refusUrl = (retour: string, code: string, detail: string | null): string =
   return `${retour}?refus=${code}${cause === null ? '' : `&cause=${cause}`}`;
 };
 
+// FACTURES-1219 : documents cochés dans « Joindre une facture ou un document » ; la correction ne vaut que pour la facture et le reçu.
+function documentsJoints(f: FormData, mode: ModeFactures): DocumentJoint[] {
+  const numero = champ(f, 'doc_commande').trim().toUpperCase();
+  const types = f.getAll('doc_types').filter((t): t is TypeDocument => typeof t === 'string' && (TYPES_DOCUMENT as readonly string[]).includes(t));
+  if (types.length === 0 || !/^#?[A-Z0-9-]{1,20}$/.test(numero)) return [];
+  const court = (nom: string, max: number): string | null => champ(f, nom).trim().slice(0, max) || null;
+  const correction = { nom: court('fac_nom', 120), societe: court('fac_societe', 120), adresse: court('fac_adresse', 300), tva: court('fac_tva', 40), remarque: court('fac_remarque', 300) };
+  return [...new Set(types)].map((type) => ({ numero: numero.startsWith('#') ? numero : `#${numero}`, type, correction: type === 'facture' || type === 'recu' ? correction : {}, mode }));
+}
+
 export async function repondre(f: FormData): Promise<void> {
   const auteur = await membre();
   const dossierId = entier(f, 'dossier');
@@ -48,7 +62,7 @@ export async function repondre(f: FormData): Promise<void> {
   const origine = base_ !== 'humain' ? base_
     : await origineReponsePrete((id) => gabaritReponsePrete(db, id), champ(f, 'reponse_prete'), dossierId, champ(f, 'texte'), TEXTE_PREREMPLI).catch(() => 'humain' as const);
   const issue = await preparerEnvoiManuel(depotEnvoiManuelReel(db), outilsEnvoiManuelReels(process.env), {
-    auteur, dossierId, filId: champ(f, 'fil'), texte: champ(f, 'texte'), origine,
+    auteur, dossierId, filId: champ(f, 'fil'), texte: champ(f, 'texte'), origine, documents: documentsJoints(f, await modeFactures(db).catch((): ModeFactures => 'simple')),
     // Date du dernier message de la cliente que la page montrait (contre-revue U4) : un message d'elle plus récent refuse l'envoi.
     ...(/^\d{1,15}$/.test(champ(f, 'vu')) ? { vu: Number(champ(f, 'vu')) } : {}),
   });

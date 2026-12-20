@@ -4,6 +4,7 @@
 // d'abord par défaut, les plus anciennes avec le tri « attente »). Chaque ligne est nommée par son sujet (`libelles`, lib/journal.ts nomDuLien,
 // calculé par la page), jamais par un numéro de demande (docs/ux-equipe.md principe 1). Composant pur : classes existantes de Demandes
 // (docs/design.md), aucune nouveauté visuelle.
+import { FAMILLE_A_VOUS, FAMILLE_ATTENTE } from '../lib/demandes-etat.ts';
 import Link from 'next/link';
 import { Marqueur } from '../lib/affichage.tsx';
 import type { Famille } from '../lib/affichage.tsx';
@@ -11,7 +12,8 @@ import { ATTENTES_CONVERSATION } from '../lib/vocabulaire-equipe.ts';
 import type { DossierEnAttente } from '../../store/attentes.ts';
 
 const JOUR_MS = 86_400_000;
-const FAMILLE: Record<DossierEnAttente['attenteDe'], Famille> = { cliente: 'etat-ombre', futurlog: 'etat-attention', equipe: 'etat-attention', evenement: 'etat-ombre' };
+// Couleurs de lib/demandes-etat.ts (réunion du 17/12) : à vous en bleu, on attend quelqu'un (cliente, Futurlog, un événement) en gris neutre.
+const FAMILLE: Record<DossierEnAttente['attenteDe'], Famille> = { cliente: FAMILLE_ATTENTE, futurlog: FAMILLE_ATTENTE, equipe: FAMILLE_A_VOUS, evenement: FAMILLE_ATTENTE };
 const ORDRE: readonly DossierEnAttente['attenteDe'][] = ['equipe', 'cliente', 'futurlog', 'evenement'];
 
 export const anciennete = (depuis: Date, maintenant: Date): number => Math.max(0, Math.floor((maintenant.getTime() - depuis.getTime()) / JOUR_MS));

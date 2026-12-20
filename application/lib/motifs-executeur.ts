@@ -58,6 +58,8 @@ const CAUSES_MANUEL: Record<string, readonly [string, string]> = {
   brouillon_destinataire: ['le brouillon n\'a pas le destinataire prévu', 'le brouillon n’est pas adressé comme prévu'],
   brouillon_hors_fil: ['le brouillon n\'est plus dans la bonne conversation', 'le brouillon n’est plus dans la bonne conversation'],
   brouillon_modifie: ['le brouillon a changé dans Gmail depuis la préparation', 'le brouillon a changé dans Gmail'],
+  brouillon_piece_inconnue: ['le brouillon porte une pièce jointe qui ne vient pas de l\'application', 'une pièce jointe ajoutée dans Gmail n’est pas un document de l’application'],
+  brouillon_piece_illisible: ['la facture jointe au brouillon n\'a pas pu être relue', 'la facture jointe n’a pas pu être relue'],
 };
 
 const motsEnvoi = (r: string, [a, e]: readonly [string, string]): [string, MotDeMotif] => [

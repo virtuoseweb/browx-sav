@@ -126,8 +126,8 @@ describe('journal du service : lectures sur Postgres', { skip: URL_BASE ? false 
     assert.match(texte, /^- A envoyé « Colis en acheminement » : 1\.$/m);
     assert.match(texte, /^- Aurait envoyé « Colis en attente chez le transporteur » : 1\.$/m);
     assert.match(texte, /^- Aurait ouvert une réclamation Futurlog \(colis immobile\) : 1\.$/m);
-    assert.match(texte, /^- En attente de Futurlog : 1, la plus ancienne depuis 9 jours\./m);
-    assert.match(texte, /^- En attente de la cliente : 1, la plus ancienne depuis 2 jours\.$/m);
+    assert.match(texte, /^- À Futurlog de répondre : 1, la plus ancienne depuis 9 jours\./m);
+    assert.match(texte, /^- À la cliente de répondre : 1, la plus ancienne depuis 2 jours\.$/m);
     assert.doesNotMatch(texte, /@|#\d|\d{5,}/, 'le n° du ticket (#10001) ne sort pas');
   });
 

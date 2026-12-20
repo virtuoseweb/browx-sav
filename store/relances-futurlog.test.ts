@@ -152,8 +152,8 @@ describe('relances Futurlog sur base jetable', { skip: locale ? false : 'SAV_TES
     await base.sql`insert into relances_futurlog (ticket_id, rang, simulee, passage_id, code_modele, statut, cree_le) values
       (${t.id}, 1, false, ${passage}, 'F8', 'envoyee', ${jourA(4).toISOString()}::timestamptz), (${t.id}, 2, false, ${passage}, 'F8', 'envoyee', ${jourA(8).toISOString()}::timestamptz)`;
     const v = (await relancesDesTickets(base.db, [t.id], jourA(9))).get(t.id)!;
-    assert.deepEqual([v.reelles, v.simulees, v.derniereLe?.toISOString(), v.prochaineLe?.toISOString(), v.arret], [2, 0, jourA(8).toISOString(), jourA(13, 510).toISOString(), 'trop_tot'],
-      'mardi 8 + 4 = samedi 12 : premier passage le dimanche 13 à 19 h 30');
+    assert.deepEqual([v.reelles, v.simulees, v.derniereLe?.toISOString(), v.prochaineLe?.toISOString(), v.arret], [2, 0, jourA(8).toISOString(), jourA(13).toISOString(), 'trop_tot'],
+      'mardi 8 + 4 = samedi 12 : premier passage le dimanche 13 à 11 h (PASSAGE-DIMANCHE-MATIN-1219)');
     await base.sql`insert into parametres (cle, valeur) values ('relance_futurlog_max', '2')`;
     const w = (await relancesDesTickets(base.db, [t.id], jourA(13))).get(t.id)!;
     assert.deepEqual([w.prochaineLe, w.arret], [null, 'plafond']);

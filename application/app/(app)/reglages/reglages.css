@@ -3,7 +3,7 @@
 
 /* Partagés avec Réponses types (modeles/) : case de confirmation et retour d'un geste. */
 .rg-case { display: flex; align-items: flex-start; gap: var(--e-2); cursor: pointer; color: var(--ink); }
-.rg-case input { width: 16px; height: 16px; margin: 2px 0 0; flex: none; accent-color: var(--ink); }
+.rg-case input { width: 16px; height: 16px; margin: 2px 0 0; flex: none; accent-color: var(--action); }
 .rg-message { margin: 0; border-radius: var(--r-sm); padding: var(--e-2) var(--e-3); box-shadow: inset 0 0 0 1px var(--hairline-strong); justify-self: start; max-width: 44rem; }
 .rg-message:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
 
@@ -20,8 +20,8 @@
 .rg-legende-filet { display: inline-block; width: 2px; height: 16px; background: var(--ink); }
 .rg-listes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--e-4); align-items: start; }
 .rg-lecture { padding: 0; gap: 0; overflow: hidden; }
-.rg-lecture-tete { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--e-1) var(--e-4); padding: var(--e-3) var(--e-4); }
-.rg-lecture-titre { margin: 0; }
+.rg-lecture-tete { background: var(--marque-pale); border-bottom: 1px solid var(--marque-soft); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--e-1) var(--e-4); padding: var(--e-3) var(--e-4); }
+.rg-lecture-titre { margin: 0; color: var(--marque-deep); font-weight: 600; }
 .rg-lecture ul { list-style: none; margin: 0; padding: 0; }
 .rg-lecture li { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--e-1) var(--e-3); min-height: 40px; padding: var(--e-2) var(--e-4); border-top: 1px solid var(--hairline); }
 .rg-lecture li a { color: var(--ink); font-weight: 500; text-decoration: underline; text-decoration-color: var(--hairline-strong); text-underline-offset: 3px; border-radius: var(--r-xs); }
@@ -35,16 +35,20 @@
 .rg-corps { display: grid; grid-template-columns: 184px minmax(0, 1fr); gap: var(--e-8); align-items: start; }
 .rg-nav { position: sticky; top: calc(var(--hauteur-barre) + var(--e-6)); align-self: start; }
 .rg-nav ul, .rg-sommaire ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
-.rg-nav a, .rg-sommaire a { display: flex; align-items: center; min-height: 32px; padding: 0 var(--e-3); border-radius: var(--r-sm); color: var(--body); }
+.rg-nav a, .rg-sommaire a { font-weight: 500; display: flex; align-items: center; min-height: 32px; padding: 0 var(--e-3); border-radius: var(--r-sm); color: var(--body); }
 .rg-nav a:hover, .rg-sommaire a:hover { background: var(--canvas-soft-2); color: var(--ink); }
 .rg-nav-titre { margin: 0 0 var(--e-1); padding: 0 var(--e-3); color: var(--body); }
 .rg-sommaire { display: none; }
 .rg-sections { display: grid; gap: var(--e-10); min-width: 0; }
 .rg-section { display: grid; gap: var(--e-4); scroll-margin-top: calc(var(--hauteur-barre) + var(--e-4)); min-width: 0; }
 .rg-section-tete { display: grid; gap: var(--e-1); }
+.rg-section-tete { padding-left: var(--e-3); border-left: 3px solid var(--marque); }
 .rg-section-tete h2 { margin: 0; }
 .rg-section-tete p { max-width: 40rem; }
 .rg-groupe { display: grid; gap: var(--e-2); }
+/* Habillage 2026-12-17 : un groupe titré (« Réponses aux clientes »…) est une carte à part, titre en bordeaux, pour que les regroupements se voient. */
+.rg-groupe:has(> .rg-groupe-titre) { background: var(--canvas); border-radius: var(--r-md); box-shadow: var(--o-1); padding: var(--e-4); }
+.rg-groupe-titre { color: var(--marque-deep); font-weight: 600; }
 /* Limites de l'équipe, repliées : le bouton ouvre la liste ; fermé, le contenu replié ne laisse aucun écart (gap nul). */
 .rg-replie { display: grid; gap: var(--e-4); }
 .rg-replie:not([open]) { gap: 0; }
@@ -87,7 +91,8 @@
 .rg-positions { display: inline-grid; grid-auto-flow: column; gap: 2px; padding: 2px; max-width: 100%; border: 1px solid var(--hairline); border-radius: var(--r-sm); background: var(--canvas); }
 .rg-seg { display: inline-flex; align-items: center; justify-content: center; min-width: 0; min-height: 28px; padding: 0 var(--e-3); border-radius: var(--r-xs); text-align: center; color: var(--body); }
 a.rg-seg:hover { background: var(--canvas-soft-2); color: var(--ink); }
-.rg-seg-courant { background: var(--canvas-soft-2); color: var(--ink); font-weight: 500; box-shadow: inset 0 0 0 1px var(--hairline); }
+/* Position en cours : fond vert pâle, texte vert foncé, filet vert ; elle se lit d'un coup d'œil (la pastille et le mot du marqueur la doublent). */
+.rg-seg-courant { background: var(--action-soft); color: var(--action-fort); font-weight: 600; box-shadow: inset 0 0 0 1px var(--action); }
 
 /* Panneau de confirmation : ouvert par :target, rien n'est posté avant « Oui, … ». */
 .rg-conf { display: none; grid-column: 1 / -1; gap: var(--e-3); justify-items: start; padding: var(--e-3) var(--e-4); border-radius: var(--r-sm); background: var(--canvas-soft-2); color: var(--ink); scroll-margin-top: calc(var(--hauteur-barre) + var(--e-4)); }

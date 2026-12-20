@@ -1,4 +1,4 @@
-// Carte de chaleur des cohortes (lot G) : un seul bleu en cinq paliers, la valeur écrite dans chaque cellule (jamais la couleur seule), cellule absente
+// Carte de chaleur des cohortes (lot G) : un seul vert en cinq paliers, la valeur écrite dans chaque cellule (jamais la couleur seule), cellule absente
 // hachurée et vide, ligne de petite taille grisée avec la mention « peu de clientes ». Composant serveur mince.
 import { modeleCarteChaleur } from '../../lib/graphiques/modeles.ts';
 import { Motifs } from './legende.tsx';
