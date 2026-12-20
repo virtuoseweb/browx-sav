@@ -62,6 +62,6 @@ export const etapesConversation = pgTable('etapes_conversation', {
   check('etapes_conversation_issue', sql`${t.issue} in (${liste(ISSUES_ETAPE)})`),
   check('etapes_conversation_lecture', sql`${t.lecture} is null or ${t.lecture} in (${liste(LECTURES)})`),
   // Migration 0055 (H13, fin, K8) : `BASE`, réponse tirée de la base, réservée comme tout envoi.
-  check('etapes_conversation_modele', sql`${t.codeModele} is null or ${t.codeModele} ~ '^([TF][1-9][0-9]{0,2}|BASE)$'`),
+  check('etapes_conversation_modele', sql`${t.codeModele} is null or ${t.codeModele} ~ '^([TF][1-9][0-9]{0,2}|BASE|REDACTION)$'`),
   check('etapes_conversation_version', sql`char_length(${t.versionMoteur}) between 1 and 80`),
 ]);

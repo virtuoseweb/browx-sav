@@ -171,9 +171,9 @@ describe('migration 0062 et dépôt réel sur base jetable', { skip: URL_BASE ? 
   });
 
   it('réglages : absents = ombre active, envoi fermé, 5000 par jour (PLAFONDS-LEVES, 2026-11-24 ; 30 avant) ; seul « non » coupe ; valeur illisible : lève', async () => {
-    assert.deepEqual(await lireReglagesRedaction(base.db), { ombre: true, envoi: 'ombre', maxJour: 5000, apprisActifs: true, apprisMax: 20 });
+    assert.deepEqual(await lireReglagesRedaction(base.db), { ombre: true, envoi: 'ombre', maxJour: 5000, apprisActifs: true, apprisMax: 20, envoiMaxJour: 20 });
     await base.sql`insert into parametres (cle, valeur) values ('redaction_ombre_active', 'non'), ('redaction_max_jour', '5')`;
-    assert.deepEqual(await lireReglagesRedaction(base.db), { ombre: false, envoi: 'ombre', maxJour: 5, apprisActifs: true, apprisMax: 20 });
+    assert.deepEqual(await lireReglagesRedaction(base.db), { ombre: false, envoi: 'ombre', maxJour: 5, apprisActifs: true, apprisMax: 20, envoiMaxJour: 20 });
     await base.sql`insert into parametres (cle, valeur) values ('redaction_envoi', 'peut-etre')`;
     await assert.rejects(lireReglagesRedaction(base.db), /redaction_envoi/);
   });

@@ -13,7 +13,7 @@ import { COMMERCIAL_BASE, sujetReserveEquipe, vetoPaiementParFactureSeule } from
 import { santeLue, sensibleBase } from './connaissance-controle.ts';
 import { borne, DelaiDepasse } from './enquete.ts';
 import type { ClientEnquete } from './enquete.ts';
-import { filtrerGabarit, jetonsDeNoms, normaliserPourFiltre, SALUTATION } from './filtre-texte-ia.ts';
+import { filtrerGabarit, jetonsDeNoms, normaliserPourFiltre, SALUTATION, SIGNATURE_CODE } from './filtre-texte-ia.ts';
 import { scan } from './leak-check.ts';
 import { donneesPersonnelles } from './modeles.ts';
 import { AVEC_COMMANDE, INFO, SANS_COMMANDE } from './route/catalogue.ts';
@@ -1058,6 +1058,32 @@ export async function traiterRedaction(depot: DepotRedaction, client: ClientEnqu
     } else compter(`redaction_reponse_sans_modele_${depose?.naissance ?? 'non_apprise'}`);
   }
   return r.issue;
+}
+
+// --- Envoi de la voie C (REDACTION-ENVOI-1220, Brow.X, 2026-12-20 : « en fall back avec escalation ») ---
+// Sous `redaction_envoi` = `envoi` seulement (passage réel, jamais en rejeu ni en campagne), un gabarit de la ligne `redactions` part par le chemin d'envoi
+// commun (jobs/actions.ts, ligne `REDACTION` relue par son id). Envoyable : issue `ok` (contrôles du code passés), juge `accepte` sans aucun code, gabarit
+// posé, aucun marqueur « [à personnaliser : …] ». Lu à la planification ET juste avant l'envoi (la ligne relue). Tout autre cas : l'équipe.
+export const CODE_REDACTION = 'REDACTION';
+export const FICHIER_REDACTION = 'redaction'; // nom du modèle sur la ligne `envois`
+export interface LigneRedactionLue { id: number; filId: string; issue: string; juge: string | null; jugeCodes: readonly string[]; gabarit: string | null }
+export function redactionEnvoyable(l: Pick<LigneRedactionLue, 'issue' | 'juge' | 'jugeCodes' | 'gabarit'>): string | null {
+  if (l.issue !== 'ok') return `issue_${l.issue}`;
+  if (l.juge !== 'accepte' || l.jugeCodes.length > 0) return 'juge';
+  if (l.gabarit === null) return 'sans_gabarit';
+  if (porteUnMarqueur(l.gabarit)) return 'a_personnaliser';
+  return null;
+}
+// Corps envoyé : « Bonjour {prenom}, » remplacé par le prénom relu (absent : « Bonjour, »), {commande} par le n° de la ligne (absent : refus), puis
+// la signature du code. Une accolade, un crochet ou un marqueur restant : null (jamais envoyé). Le filtre de la voie C est rejoué sur le gabarit.
+export function corpsRedaction(gabarit: string, prenom: string | null, commande: string | null, noms: readonly (string | null | undefined)[]): string | null {
+  if (!gabarit.startsWith(SALUTATION) || porteUnMarqueur(gabarit)) return null;
+  if (filtreVoieC(gabarit, sansMarqueur(gabarit.slice(SALUTATION.length)), noms).length > 0) return null;
+  if (/\{commande\}/.test(gabarit) && (commande === null || commande.trim() === '')) return null;
+  const p = prenom?.trim() ?? '';
+  const corps = gabarit.replace(SALUTATION, p === '' ? 'Bonjour,' : `Bonjour ${p},`).replaceAll('{commande}', commande?.trim() ?? '');
+  if (/[{}[\]]/.test(corps)) return null;
+  return `${corps}\n\n${SIGNATURE_CODE}`;
 }
 
 // Intention de rangement d'un gabarit né d'un message à deux demandes : hors des intentions du classifieur, jamais proposée par le moteur ni le recours.

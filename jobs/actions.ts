@@ -57,6 +57,9 @@ import type { CodeNouveau } from '../core/catalogue-modeles.ts';
 import { CLES_GESTES, PREPARE_PAR_SERVICE, articlesManquants, articlesRenvoyes, conclureRenvoi, constatDuSuivi, etapeInitiale, etapeSuivante, gestePermis, leveeDuGesteConclu, lignesDuRenvoi, nomTransporteur, porteReponseGeste, positionDeValeur, preparationReelle, preuveAPoser, renvoiMainConforme, reponseDuRenvoi } from '../core/gestes.ts';
 import type { ConstatGeste, DetailClos, EtapeGeste, EtatGeste, FaitsFuturlogGeste, FaitsShopifyGeste, FilRelu, IssueEtape, LigneRenvoi, PlafondsGeste, PorteReponse, PositionGeste, PositionFiche, PreuvePremierAppel, Preuves, Suite, TypeGeste } from '../core/gestes.ts';
 import { poserPreuveDuPremierClic } from '../store/reglages.ts';
+import { CODE_REDACTION, FICHIER_REDACTION, FLUX_REDACTION, corpsRedaction, redactionEnvoyable } from '../core/redaction.ts';
+import type { LigneRedactionLue } from '../core/redaction.ts';
+import { lireRedactionParId, planifierLigneRedaction, reglagesRedactionEnvoi } from '../store/redaction-envoi.ts';
 import type { IssuePreuveClic } from '../store/reglages.ts';
 import { CLE_RELANCE_CLIENTE, CLE_REPONSE_RECLAMATION, deuxPositionsDeValeur } from '../core/gestes-positions.ts';
 import { estCodeRelance } from '../core/conversation.ts';
@@ -192,6 +195,7 @@ export interface LigneDue {
   // K8 (H13, fin) : ligne `BASE`, réponse tirée de la base relue par son id juste avant l'envoi, et dossier de la décision ; absents hors `BASE`.
   reponseBaseId?: number | null;
   dossierId?: number | null;
+  redactionId?: number | null; // REDACTION-ENVOI-1220 : ligne `REDACTION`, gabarit de la voie C relu par son id juste avant l'envoi ; absent hors `REDACTION`
   // Lot L5 : code de la décision source (store/db.ts requeteEnvoisDus) ; une relance (T24, T27, core/conversation.ts estCodeRelance) prend le flux de sa
   // question. Absent : celui de la ligne.
   codeDecision?: string | null;
@@ -359,6 +363,8 @@ export interface OptionsEcriture {
   // K8 (H13, fin, §3.2) : réponse tirée de la base en position automatique, à la place de T15. Absent (tests d'avant) : rien n'est tenté, T15 part
   // comme avant (compte `base_auto_absent`). Le branchement réel (ecritureReelle) le pose avec le client Claude du service, ou null sans clé.
   reponseBase?: { depot: DepotBase & DepotBaseAuto; client: ClientEnquete | null };
+  // REDACTION-ENVOI-1220 : envoi d'un gabarit de la voie C (ligne `REDACTION`) ; absent (tests d'avant) : rien n'est planifié, la demande reste à l'équipe.
+  redaction?: DepotRedactionEnvoi;
   // Relances des réclamations Futurlog (décision de Brow.X du 2026-11-30) ; absent (tests d'avant) : relancerFuturlog ne fait rien.
   relances?: DepotRelances;
   // Réclamations des campagnes `message` (L9, voie B, 2026-12-15) ; absent (tests d'avant) : reclamationsCampagnes ne fait rien.
@@ -404,6 +410,16 @@ export interface DepotBaseAuto {
     ligne: { chemin: string; jeu: string; issue: string; simulee: boolean; dossierId: number | null; gabarit: string | null; entrees: number[] | null; empreinteEntrees: string | null } | null;
     informations: CandidateBase[]; candidates: number[];
   }>;
+}
+
+// REDACTION-ENVOI-1220 (Brow.X, 2026-12-20 : « en fall back avec escalation ») : la voie C a rédigé, pendant le passage réel, un gabarit envoyable pour une
+// exception que rien n'a traitée. Position (`redaction_envoi`) et plafond du jour relus à chaque usage (illisibles : fermé) ; la ligne `redactions` relue par
+// son id à la planification et juste avant l'envoi.
+export interface DepotRedactionEnvoi {
+  reglages(): Promise<{ ouvert: boolean; maxJour: number }>;
+  relire(id: number): Promise<LigneRedactionLue | null>;
+  // Ligne `REDACTION` (store/redaction-envoi.ts planifierLigneRedaction) : sous verrou, `plafond` au-delà du plafond du jour, null si déjà planifiée.
+  planifier(l: Omit<LigneEnvoi, 'codeMessage' | 'modele'> & { redactionId: number }, plafondJour: number): Promise<number | 'plafond' | null>;
 }
 
 // --- Gestes de H12 b (lot D) ---
@@ -1153,7 +1169,43 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     return { reponseBaseId: r.ligneId, plafondJour: Math.min(p.autoMaxJour, p.parJour) };
   }
 
+  // REDACTION-ENVOI-1220 : gabarit de la voie C retenu par le passage réel pour une exception (c.redaction). Chaque refus est compté
+  // `redaction_envoi_<raison>` et ne planifie rien : la décision reste l'exception, à l'équipe (escalade). Planifiée, la ligne retire l'exception de
+  // « à traiter » (la ligne d'envoi vaut suite, lue par la vue de l'équipe) ; annulée plus tard, elle y revient, avec l'exception de l'annulation.
+  async function planifierRedaction(c: ContexteDecision, redactionId: number): Promise<void> {
+    const non = (raison: string): void => compter(`redaction_envoi_${raison}`);
+    const rd = o.redaction;
+    if (rd === undefined) return non('absent');
+    const s = c.sortie;
+    if (s.route !== 'exception' || s.routeAujourdhui !== 'exception') return non('route');
+    const r = await rd.reglages();
+    if (!r.ouvert) return non('position');
+    if (c.demandeurHache === null) return non('demandeur_non_verifie');
+    if ((await o.depot.etatFil?.(c.filId)) === 'HUMAIN') return non('fil_repris');
+    const l = await rd.relire(redactionId);
+    if (l === null || l.filId !== c.filId) return non('ligne_refusee');
+    const refus = redactionEnvoyable(l);
+    if (refus !== null) return non(`refuse_${refus}`);
+    const numero = numeroDuCas(c);
+    if (corpsRedaction(l.gabarit!, null, numero, []) === null) return non('rendu');
+    const ligne = {
+      passageId: c.passageId, decisionId: c.decisionId, filId: c.filId, messageGmail: c.messageGmail, messageId: nouveauMessageId(o.boite), demandeurHache: c.demandeurHache,
+      commande: numero, auPlusTot: o.outils.horloge(), transporteur: null, colis: null, prenomHache: null, redactionId,
+    };
+    let id: number | 'plafond' | null;
+    try {
+      id = await rd.planifier(ligne, r.maxJour);
+    } catch (e) {
+      await auMieux(lever({ cle: `decision:${c.decisionId}`, filId: c.filId, motif: 'planification_en_echec', demandeurHache: c.demandeurHache }));
+      throw e;
+    }
+    if (id === 'plafond') return non('plafond_jour');
+    if (id === null) return non('non_replanifie');
+    compter('envoi_planifie_redaction');
+  }
+
   async function planifierDecision(c: ContexteDecision): Promise<void> {
+    if (c.redaction !== undefined) return planifierRedaction(c, c.redaction.id);
     const s = c.sortie;
     const code = s.codeMessage;
     // Moteur de conversation : seul un `moteur_choix` est planifié, et seulement si `moteur_envoi` (relu ici) vaut encore `envoi` ; toute autre étape `moteur_*`
@@ -1322,18 +1374,35 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     return { code: 'T15', fichier: 'reponse_base', empreinteModele: createHash('sha256').update(r.gabarit).digest('hex'), objet: null, corps, pieces: [] };
   }
 
+  // REDACTION-ENVOI-1220 : rendu d'une ligne `REDACTION`, tout relu à l'instant (jamais un texte gardé sur la ligne `envois`) : la rédaction par son id (même
+  // fil, issue `ok`, juge `accepte` sans code, gabarit sans marqueur), le filtre de la voie C rejoué, le prénom relu et la signature. Rend le motif, ou le rendu.
+  async function rendreRedaction(l: LigneDue, prenom: string | null, message: FilGmail['messages'][number]): Promise<Rendu | string> {
+    const rd = o.redaction;
+    if (rd === undefined || l.redactionId == null) return 'sans_redaction';
+    const r = await rd.relire(l.redactionId);
+    if (r === null || r.filId !== l.filId) return 'ligne_refusee';
+    const refus = redactionEnvoyable(r);
+    // Refus de la ligne relue : liste fermée de motifs (`issue_<x>` regroupés en `issue`), chacun avec son mot d'équipe (application/lib/motifs-executeur.ts).
+    if (refus !== null) return refus.startsWith('issue_') ? 'issue' : refus;
+    const texte = stripQuoted(message.texte);
+    const corps = corpsRedaction(r.gabarit!, prenom, l.commande, [prenom, message.de.nom, ...nomsDesFormules(texte)]);
+    if (corps === null) return 'rendu';
+    return { code: CODE_REDACTION as unknown as Rendu['code'], fichier: FICHIER_REDACTION, empreinteModele: createHash('sha256').update(r.gabarit!).digest('hex'), objet: null, corps, pieces: [] };
+  }
+
   // `geste` (H12 b, lot D) : réponse d'un geste (code nouveau, rendu par rendreNouveauDe), sous la porte du geste (core/gestes.ts porteReponseGeste) à
   // la place des réglages d'un flux, avec la clé de son événement (D10). Tous les autres contrôles restent : fenêtre, fil relu, destinataire, prénom,
   // frères, réservation de la conversation, intention avant l'appel.
   async function executerUn(l: LigneDue, instant: Date, geste?: { code: CodeNouveau | 'T13' | 'T170' | 'T180'; evenement: string | null; porte: () => Promise<PorteReponse>; variables?: Record<string, string>; siFermee?: ExceptionEnvoi }): Promise<void> {
     const code = l.codeMessage;
     const estBase = (code as string) === 'BASE'; // K8 : réponse tirée de la base, relue par son id ci-dessous
+    const estRedaction = (code as string) === CODE_REDACTION; // REDACTION-ENVOI-1220 : gabarit de la voie C, relu par son id ci-dessous
     // Annulation sans envoi : exception du fil, sauf `nouveau_message` d'une ligne du routeur (le message arrivé fait revoir le fil au passage suivant).
     // La réponse d'un geste n'est reprise par aucune décision (le geste est déjà fait dehors) : toujours avec exception (revue du lot D, S2 et S3).
     // L'annulation et son exception s'écrivent dans une seule transaction : une annulation sans exception ne serait jamais reprise.
     const annuler = async (detail: string): Promise<void> => {
       // Une ligne `BASE` lève toujours une exception (K8) : la T15 ne suivra pas, la question reviendrait à personne.
-      if (geste === undefined && !estBase && detail === 'nouveau_message' && ticketDe(l.actions) === null) await o.depot.annuler(l.id, detail);
+      if (geste === undefined && !estBase && !estRedaction && detail === 'nouveau_message' && ticketDe(l.actions) === null) await o.depot.annuler(l.id, detail);
       else {
         // Lot V5 (P4b) : la ligne d'un geste hérite des actions de la décision qui l'a préparé (F1 du T2) ; ce ticket n'est pas celui de CET e-mail,
         // l'exception reste celle du motif (jamais « ticket ouvert, e-mail à faire »).
@@ -1358,7 +1427,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     // Lot L5 (D-C6) : relance de la cliente (T24, T27), planifiée par le job d'échéance et copiée de sa question : flux de la question (code de la
     // décision source), rendu par rendreNouveauDe, porte relue avant l'intention, réservation qui rejoue l'échéance sous le verrou (reserverRelance).
     const relance = geste === undefined && estCodeRelance(code);
-    const flux = estBase ? 'question_produit' : geste === undefined ? fluxDeDecision({ route: l.route, codeMessage: relance ? (l.codeDecision ?? null) as CodeMessage | null : code }) : null;
+    const flux = estBase ? 'question_produit' : estRedaction ? FLUX_REDACTION : geste === undefined ? fluxDeDecision({ route: l.route, codeMessage: relance ? (l.codeDecision ?? null) as CodeMessage | null : code }) : null;
     if (geste === undefined && flux === null) return annuler('flux_inconnu');
     // Une ligne trop ancienne ne part plus (arrêt prolongé, réglages rouverts des semaines plus tard) : l'échéance date de la décision.
     if (instant.getTime() - l.auPlusTot.getTime() > ENVOI_PERIME_JOURS * JOUR_MS) return annuler('envoi_perime');
@@ -1509,6 +1578,10 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
         const b = await rendreBase(l, prenom, message);
         if (typeof b === 'string') return annuler(`base_${b}`);
         rendu = b;
+      } else if (estRedaction) {
+        const b = await rendreRedaction(l, prenom, message);
+        if (typeof b === 'string') return annuler(`redaction_${b}`);
+        rendu = b;
       } else rendu = geste !== undefined && (geste.code === 'T13' || geste.code === 'T170' || geste.code === 'T180')
         ? rendreMessageDe(geste.code, await modeles(geste.code), { prenom, numero_commande: l.commande, variante: null, transporteur: null, colis: 0, lien_suivi: null })
         : geste !== undefined && geste.code !== 'T13' && geste.code !== 'T170' && geste.code !== 'T180'
@@ -1558,10 +1631,12 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       if (r.disjoncteurOuvert) return reporter('disjoncteur');
       // K8 : position de la réponse tirée de la base relue juste avant l'intention ; redescendue, annulation avec exception (aucune T15 ne suivra).
       if (estBase && (await o.reponseBase?.depot.position()) !== 'auto') return annuler('base_position');
+      // REDACTION-ENVOI-1220 : `redaction_envoi` relu juste avant l'intention ; redescendu en `ombre` (ou illisible) : annulation avec exception.
+      if (estRedaction && (await o.redaction?.reglages())?.ouvert !== true) return annuler('redaction_position');
       // Lot V4 : choix du moteur (`moteur_envoi`, avec `moteur_actif`) et brouillon de Brow.X (`brouillons_ouverts`) relus ici, juste avant l'intention : couper ou retirer
       // arrête aussi une ligne déjà planifiée. Un modèle du routeur (T15 d'attente compris) n'est jamais soumis à `moteur_envoi`.
       // Une ligne BASE née d'un choix du moteur (K8 : elle tient lieu de la T15 du moteur) garde la provenance de sa décision : `moteur_envoi` coupé l'arrête aussi.
-      if (!relance && (l.moteur === true || (!estBase && estBrouillon(code)))) {
+      if (!relance && !estRedaction && (l.moteur === true || (!estBase && estBrouillon(code)))) {
         const portes = await portesMoteur();
         if (l.moteur === true && !portes.moteurEnvoi) return annuler('moteur_coupe');
         if (brouillonFerme(code, portes.brouillonsOuverts)) return annuler('brouillon_ferme');
@@ -3615,6 +3690,15 @@ export function depotBaseAutoReel(db: Db, passageId: number): DepotBase & DepotB
 }
 const CLE_BASE_AUTO_MAX_JOUR = 'reponse_base_auto_max_jour';
 
+// REDACTION-ENVOI-1220 : dépôt réel de l'envoi de la voie C (store/redaction-envoi.ts) ; chaque lecture est faite à l'appel, jamais gardée.
+export function depotRedactionEnvoiReel(db: Db): DepotRedactionEnvoi {
+  return {
+    reglages: () => reglagesRedactionEnvoi(db),
+    relire: (id) => lireRedactionParId(db, id),
+    planifier: (l, plafondJour) => planifierLigneRedaction(db, l, plafondJour, new Date()),
+  };
+}
+
 // Connecteurs d'écriture du passage (H0.1) : tout ce qui sort du service, composé une fois par connecteursReels ; un faux les remplace dans les
 // parcours de bout en bout (jobs/parcours), les dépôts restent ceux de la base.
 export interface ConnecteursEcriture {
@@ -3704,6 +3788,7 @@ export async function ecritureSurConnecteurs(
     depot: depotReel(db, passage.passageId, passage.versionRouteur), boite: c.boite, plafond: await lirePlafondEnvois(db), passageMode, journal,
     modeles: sourceModelesReelle(db),
     reponseBase: { depot: depotBaseAutoReel(db, passage.passageId), client: reponseBase ?? null },
+    redaction: depotRedactionEnvoiReel(db),
     // Gestes de H12 b : preuves du premier appel relues avec la position (réglages, H13).
     gestes: { depot: depotGestesReel(db, passage.passageId, passage.versionRouteur), passageId: passage.passageId, outils: c.gestes },
     manuel: { depot: depotManuelReel(db, passage.passageId, passage.versionRouteur), outils: c.manuel },

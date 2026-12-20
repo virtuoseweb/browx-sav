@@ -323,11 +323,16 @@ export const envois = pgTable('envois', {
   // Migration 0053 (H13, K8) : réponse tirée de la base planifiée (code `BASE`) : la ligne reponses_base relue par son id à l'envoi (clé étrangère
   // écrite dans la migration ; pas de .references ici : store/schema-connaissance.ts importe ce fichier).
   reponseBaseId: integer('reponse_base_id'),
+  // Migration 0100 (REDACTION-ENVOI-1220) : gabarit de la voie C planifié (code `REDACTION`) : la ligne redactions relue par son id à l'envoi, sans clé
+  // étrangère (redactions purgeable et retirable par le retour arrière de 0062) : une ligne absente à la relecture n'est pas envoyée.
+  redactionId: integer('redaction_id'),
 }, (t) => [
   unique('envois_fil_code').on(t.filId, t.codeMessage),
   check('envois_reponse_base', sql`${t.codeMessage} <> 'BASE' or ${t.reponseBaseId} is not null`),
   // Migration 0055 (H13, fin, K8) : une réponse tirée de la base ne part qu'une fois ; au plus une réponse de question produit (BASE ou T15) par message.
   uniqueIndex('envois_reponse_base_unique').on(t.reponseBaseId).where(sql`${t.reponseBaseId} is not null`),
+  check('envois_redaction', sql`${t.codeMessage} <> 'REDACTION' or ${t.redactionId} is not null`),
+  uniqueIndex('envois_redaction_unique').on(t.redactionId).where(sql`${t.redactionId} is not null`),
   uniqueIndex('envois_une_reponse_produit').on(t.filId, t.messageGmail).where(sql`${t.codeMessage} in ('BASE', 'T15')`),
   check('envois_statut', sql`${t.statut} in (${liste(STATUTS_ENVOI)})`),
   check('envois_detail_court', sql`char_length(${t.detail}) <= 200`),

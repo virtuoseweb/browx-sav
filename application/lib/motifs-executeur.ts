@@ -46,6 +46,15 @@ const CAUSES_SERVICE: Record<string, readonly [string, string]> = {
   base_filtre: ['la réponse tirée de la base ne passe plus les contrôles', 'la réponse tirée de la base ne passe plus les contrôles'],
   base_sujet_reserve: ['le sujet est réservé à l\'équipe', 'ce sujet est réservé à l’équipe'],
   base_variable: ['une valeur manque dans le texte tiré de la base', 'le texte tiré de la base est incomplet'],
+  // REDACTION-ENVOI-1220 : réponse rédigée par l'IA (voie C), relue avant l'envoi.
+  redaction_position: ['les réponses rédigées ne partent plus seules', 'les réponses rédigées ne partent plus seules'],
+  redaction_sans_redaction: ['la réponse rédigée est introuvable', 'la réponse rédigée est introuvable'],
+  redaction_ligne_refusee: ['la réponse rédigée n\'est plus valable', 'la réponse rédigée n’est plus valable'],
+  redaction_issue: ['la réponse rédigée n\'a pas passé les contrôles', 'la réponse rédigée n’a pas passé les contrôles'],
+  redaction_juge: ['la réponse rédigée n\'a pas été acceptée par la relecture', 'la réponse rédigée n’a pas été acceptée'],
+  redaction_sans_gabarit: ['la réponse rédigée est vide', 'la réponse rédigée est vide'],
+  redaction_a_personnaliser: ['la réponse rédigée garde une partie à compléter', 'la réponse rédigée est incomplète'],
+  redaction_rendu: ['la réponse rédigée ne passe plus les contrôles', 'la réponse rédigée ne passe plus les contrôles'],
   relance_coupee: ['la relance de la cliente est coupée', 'la relance de la cliente est coupée'],
   relance_non_validee: ['le texte de la relance n\'est pas validé', 'le texte de la relance n’est pas validé'],
 };

@@ -49,6 +49,10 @@ import type { EntreeSuite } from '../core/suite-classifieur.ts';
 import { causeLevee, lectureDeSuite } from '../core/suite.ts';
 import type { LectureSuite, SortieClassifieurSuite } from '../core/suite.ts';
 import { stripQuoted } from '../core/anonymize.ts';
+import { compteurRedaction, FLUX_REDACTION, redactionEnvoyable, traiterRedaction } from '../core/redaction.ts';
+import { appelsRedactionDuJour, depotRedaction, lireReglagesRedaction, tablesRedactionPresentes } from '../store/redactions.ts';
+import { lireRedactionDeSimulation, reglagesRedactionEnvoi } from '../store/redaction-envoi.ts';
+import { blocModelesProches, indexerModeles } from '../core/modeles-proches.ts';
 import type { EntreeA, EntreeB, ResultatClassifieur, ResultatStructure, UsageClassifieur } from '../core/classifieurs.ts';
 import { exigerCleHachage } from '../core/hachage.ts';
 import { REGLE_DOUBLON_PLANIFIE, categorieCanonique, categorieCompatible, faitsPourRecours, router, sousRaisons } from '../core/route.ts';
@@ -100,7 +104,7 @@ import { executerReponsesPretes } from '../core/reponse-prete.ts';
 import type { DepotReponsesPretes } from '../core/reponse-prete.ts';
 import { conversationGardee, demandesAPreparer, echangesFuturlogDuDossier, ecrireReponsePrete, pratiqueEquipe, reponsesEquipePourExemples, reponsesTypesActives } from '../store/reponses-pretes.ts';
 import { contenuActif } from '../store/modeles.ts';
-import { estCodeModele } from '../core/modeles.ts';
+import { CODES_MODELE, estCodeModele, estCodeNouveau, estCodeTicket, estTicketNouveau, fichierDuModele, lireMd } from '../core/modeles.ts';
 import type { IssueRattachement } from '../store/enquetes.ts';
 import { createClient } from '../eval/classify-run.ts';
 import { cleErreurLecture, hacherId, mapLimite } from '../eval/extract.ts';
@@ -116,7 +120,8 @@ import { MOTIFS_EQUIPE } from '../store/categories.ts';
 import { conversationDuFil, enregistrerEtRattacher } from '../store/dossiers.ts';
 import type { ContexteRattachement } from '../store/dossiers.ts';
 import { retoursDesCommandes, stockDuProduit } from '../store/logistique.ts';
-import { fichesValidees, titresProduits } from '../store/connaissance.ts';
+import { fichesGeneralesConnues, fichesValidees, titresProduits } from '../store/connaissance.ts';
+import { blocGenerales } from '../core/connaissance-reponse.ts';
 import { produitsNommes } from '../core/produits-nommes.ts';
 import { etatStockProduit, INCONNU, produitUnique } from '../core/stock-produit.ts';
 import type { LigneStockProduit, StockProduit } from '../core/stock-produit.ts';
@@ -473,6 +478,9 @@ export interface ContexteDecision {
   // REPRISE-APRES-DEMANDE-1203 : décision remplacée par la reprise après T9 en ombre (`suite_envoi` fermé) : jobs/actions.ts prépare gestes, fiches et renvois
   // sur la décision du jour (gesteDeDecision, ficheDeDecision et renvoiDeDecision lisent la route calculée, pas la route du jour) : la reprise ne prépare rien.
   preparationDuJour?: DecisionDuJour;
+  // REDACTION-ENVOI-1220 : gabarit de la voie C envoyable, rédigé pendant ce passage réel pour cette exception (ligne `redactions`) ; jobs/actions.ts le
+  // planifie (ligne `REDACTION`) au lieu de rien. Absent : l'exception reste à l'équipe.
+  redaction?: { id: number };
 }
 // REPRISE-APRES-DEMANDE-1203 : la décision du jour qu'une reprise en ombre a remplacée dans la ligne de décision (mesure) ; tout effet en reste tiré.
 export interface DecisionDuJour { entree: Entree; sortie: Sortie; intentions: { A: string | null; B: string | null } }
@@ -554,6 +562,11 @@ export interface ParametresPassage {
   // sortie d'AVANT le recours, de celle d'APRÈS (`apres` : la voie C juge elle-même la décision du recours, core/redaction.ts preparerRedaction) et de
   // l'entrée, qu'elle ne modifie jamais ; son résultat va dans ses propres tables (redactions, modeles_appris). Une panne est comptée, jamais levée.
   redaction?: (c: { filId: string; sortie: Readonly<Sortie>; apres: Readonly<Sortie>; entree: Readonly<Entree>; message: { objet: string; texte: string }; noms: string[] }) => Promise<void>;
+  // REDACTION-ENVOI-1220 (Brow.X, 2026-12-20 : « en fall back avec escalation ») : voie C du passage RÉEL, posée par main seulement sous
+  // `redaction_envoi` = `envoi` (redactionEnvoiDuPassage ; jamais en rejeu ni en campagne, jamais avec `redaction`). Tentée au même point que la voie C de
+  // l'ombre, sur une exception que ni la base ni le recours n'ont traitée ; rend l'id de la ligne `redactions` si le gabarit est envoyable
+  // (core/redaction.ts redactionEnvoyable), sinon null. Une panne est comptée, jamais levée ; la décision reste l'exception dans tous les cas.
+  redactionEnvoi?: (c: { filId: string; rang: number; sortie: Readonly<Sortie>; apres: Readonly<Sortie>; entree: Readonly<Entree>; message: { objet: string; texte: string }; noms: string[]; compter: (cle: string) => void }) => Promise<number | null>;
   // Fils qui ont un envoi manuel en attente (lot L6, store/envois-manuels.ts), lus APRÈS le traitement des envois manuels du passage : le routeur
   // ne les décide pas dans ce passage (jamais deux réponses), et le curseur ne dépasse pas leur dernier message (un fil dont la ligne est ensuite
   // annulée est relu au passage suivant, jamais perdu). Absent ou vide : aucun fil sauté (toujours absent en rejeu). Lot L7a : la valeur est le statut
@@ -768,6 +781,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
   // Modes `fil` et `campagne` : jamais avec un rejeu (main le refuse ; ici, fermé par défaut). `cibles` : les seuls fils lus, sans liste.
   const campagne = rejeu === null && p.fils != null;
   const cibles: readonly string[] | null = rejeu !== null ? null : p.fils ?? (p.fil != null ? [p.fil] : null);
+  const redactionsRetenues = new Map<string, number>(); // REDACTION-ENVOI-1220 : fil -> ligne `redactions` envoyable, lue par decider
   const issues = new Map<string, string>();
   const versionRouteur = rejeu !== null ? `${p.versionRouteur}${SUFFIXE_REJEU}` : cibles !== null ? versionRelance(p.versionRouteur, p.passageId) : p.versionRouteur;
   if (rejeu !== null) {
@@ -1421,9 +1435,16 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
     if (!p.apresDecision) return;
     // N° du cas : celui retenu par le routeur, sinon celui du dossier validé (F2, F3 : jobs/brouillons.ts, numeroDuCas) ; commande et suivi de ce n°.
     const numero = sortie.diagnostic.numeroRetenu ?? entree?.fil.numeroDossier ?? null;
+    // REDACTION-ENVOI-1220 : une exception à gabarit retenu prend le mode de son flux (`question_produit`, celui de la voie C) : le plus bas du passage et
+    // de ce flux ; une exception sans gabarit garde le sien (ombre).
+    const redaction = redactionsRetenues.get(id);
+    redactionsRetenues.delete(id);
+    const avecRedaction = redaction === undefined ? {} : {
+      mode: MODES_PASSAGE[Math.min(MODES_PASSAGE.indexOf(p.mode ?? 'ombre'), MODES_PASSAGE.indexOf(p.modesFlux?.[FLUX_REDACTION] ?? 'ombre'))]!, redaction: { id: redaction },
+    };
     try {
       await p.apresDecision({
-        passageId: p.passageId, mode: modeEffectif(p.mode ?? 'ombre', sortie, p.modesFlux ?? {}), filId: id, messageGmail, decisionId, entree, sortie,
+        passageId: p.passageId, mode: modeEffectif(p.mode ?? 'ombre', sortie, p.modesFlux ?? {}), filId: id, messageGmail, decisionId, entree, sortie, ...avecRedaction,
         rejeu: rejeu !== null, demandeurHache: f === null ? null : hacherDemandeur(f.demandeur),
         commande: numero === null ? null : entree?.commandes[numero] ?? null, expeditions: numero === null ? [] : index.get(numero) ?? [],
         intentions: { A: A?.intention ?? null, B: B?.intention ?? null },
@@ -1709,6 +1730,30 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
         }
       }
     }
+    // REDACTION-ENVOI-1220 : voie C du passage réel (jamais en rejeu, en campagne ni avec la voie C de l'ombre). Sans le recours (jamais posé en réel), les
+    // faits d'une exception hors moteur viennent du constat du routeur, demandé sur une copie de l'entrée (Entree.constatRecours) : la sortie de cette
+    // seconde lecture ne sert qu'à la rédaction, et seulement si elle garde la même exception ; la décision reste celle du routage réel.
+    let redactionRetenue: number | null = null;
+    if (p.redactionEnvoi !== undefined && p.redaction === undefined && rejeu === null && !campagne) {
+      if (nonAuthentifie) compter('redaction_envoi_non_tentee_non_authentifie');
+      else if (baseARepondu) compter('redaction_envoi_non_tentee_base');
+      else if (sortie.routeAujourdhui !== 'exception') compter('redaction_envoi_non_tentee_route');
+      else {
+        try {
+          const avecConstat = { ...entree, constatRecours: true } as Entree;
+          const constat = avantRecours.diagnostic.etape?.startsWith('moteur_') === true ? null : router(avecConstat);
+          const avant = constat !== null && constat.route === 'exception' && constat.motif === avantRecours.motif ? constat : avantRecours;
+          redactionRetenue = await p.redactionEnvoi({
+            filId: x.f.filId, rang: x.rang, sortie: structuredClone(avant), apres: structuredClone(avant === avantRecours ? sortie : avant),
+            entree: structuredClone(avant === avantRecours ? entree : avecConstat), message: { objet: objetClassifieur(x.f), texte: texteBase }, noms: nomsBase(), compter,
+          });
+          compter(redactionRetenue === null ? 'redaction_envoi_escalade' : 'redaction_envoi_retenue');
+        } catch (e) {
+          if (estArret(e)) throw e;
+          compter('redaction_envoi_en_echec');
+        }
+      }
+    }
     if (nonAuthentifie) {
       compter('doublon_non_authentifie');
       const exception = { ...exceptionHorsRouteur('doublon_non_authentifie', 'R11 e'), urgente: sortie.urgente };
@@ -1724,6 +1769,12 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
     if (jour !== null && sortie.routeAujourdhui !== 'exception') {
       sortie = { ...sortie, routeAujourdhui: 'exception' };
       compter('reprise_t9_route_du_jour_forcee');
+    }
+    // REDACTION-ENVOI-1220 : retenue seulement si la décision finale reste l'exception (une consigne, une étiquette ou un signalement n'en a pas fait une
+    // réponse) et n'est pas une reprise en ombre.
+    if (redactionRetenue !== null) {
+      if (jour === null && sortie.route === 'exception' && sortie.routeAujourdhui === 'exception') redactionsRetenues.set(x.f.filId, redactionRetenue);
+      else compter('redaction_envoi_abandonnee_route');
     }
     await decider(x.f.filId, x.f, sortie, entree, A, B, tokens, undefined, jour);
   }
@@ -2364,6 +2415,44 @@ function passageManuelsSeuls(base: ReturnType<typeof ouvrir>, config: Config, d:
   });
 }
 
+// REDACTION-ENVOI-1220 (Brow.X, 2026-12-20 : « en fall back avec escalation ») : voie C du passage réel, posée seulement si `redaction_envoi` vaut `envoi`
+// (relu ici ; illisible : fermé), en passage `envoi` seulement (aucun appel quand rien ne peut partir), hors rejeu et hors campagne, avec un client Claude, la migration 0062 appliquée et le plafond mensuel lisible et non
+// atteint. Plafonds de la rédaction (`redaction_max_jour`, par passage) et disjoncteur : ceux de l'ombre (core/redaction.ts compteurRedaction). Chaque appel
+// écrit sa ligne appels_ia ; la rédaction garde sa ligne `redactions` (clé : fil, rang, `passage-<id>`) ; l'id rendu est celui d'une ligne envoyable.
+export async function redactionEnvoiDuPassage(
+  db: Db, client: ClientEnquete | null, o: { passageId: number; mode: ModePassage; rejeu: number | null; campagne: number | null },
+): Promise<ParametresPassage['redactionEnvoi']> {
+  if (o.mode !== 'envoi' || o.rejeu !== null || o.campagne !== null || client === null) return undefined;
+  if (!(await reglagesRedactionEnvoi(db)).ouvert) return undefined;
+  let compteur: ReturnType<typeof compteurRedaction>;
+  try {
+    if (!(await tablesRedactionPresentes(db))) return undefined;
+    if (await lireCouts(db, new Date()).then((c) => c.etat === 'atteint', () => true)) return undefined;
+    compteur = compteurRedaction(await appelsRedactionDuJour(db, new Date()), (await lireReglagesRedaction(db)).maxJour);
+  } catch {
+    return undefined; // lecture illisible : fermé, la voie C ne part pas (les exceptions restent à l'équipe)
+  }
+  const depot = depotRedaction(db, (usage, modele, jetons) => enregistrerAppel(db, { usage, modele, jetons, passageId: o.passageId }));
+  // Connaissances du rédacteur et du juge, comme en ombre (jobs/ombre-humain.ts) : fiches générales de la base et réponses types proches du message
+  // (MODELES-PROCHES-1219, lues en premier). Une lecture en échec : sans ce bloc (le juge refuse alors ce qui n'est pas étayé : l'équipe).
+  const fiches = await fichesGeneralesConnues(db).catch(() => []);
+  const base = fiches.length > 0 ? blocGenerales(fiches) : undefined;
+  const index = indexerModeles(CODES_MODELE.filter((code) => !estCodeTicket(code) && !(estCodeNouveau(code) && estTicketNouveau(code))).flatMap((code) => { try { return [{ code, md: lireMd(fichierDuModele(code)) }]; } catch { return []; } }));
+  return async (c) => {
+    const simulation = { filId: c.filId, rang: c.rang, versionOmbre: `passage-${o.passageId}` };
+    const modeles = blocModelesProches(index, `${c.message.objet} ${stripQuoted(c.message.texte)}`)?.texte;
+    await traiterRedaction(depot, client, {
+      sortie: c.sortie, apres: c.apres, entree: c.entree, message: c.message, texte: stripQuoted(c.message.texte), noms: c.noms, simulation,
+      ...(base === undefined ? {} : { base }), ...(modeles === undefined ? {} : { modeles }),
+    }, compteur, c.compter);
+    const l = await lireRedactionDeSimulation(db, simulation);
+    if (l === null) return null;
+    const refus = redactionEnvoyable(l);
+    if (refus !== null) c.compter(`redaction_envoi_refuse_${refus}`);
+    return refus === null ? l.id : null;
+  };
+}
+
 export async function main(argv: string[], env: Record<string, string | undefined> = process.env, d: DepsPassage = DEPS_PASSAGE_REELLES): Promise<number> {
   const maintenant = new Date();
   const config = lireConfig(env);
@@ -2490,6 +2579,8 @@ export async function main(argv: string[], env: Record<string, string | undefine
         const bilan = await executerPassage(sources, stockageReel(base.db), {
           boite: config.SAV_MAILBOX, maintenant, curseur, passageId, passage, versionRouteur, mode, modesFlux, apresDecision, rejeu, filsManuels, fil: filCible,
           ...parametresDesReglages(reglages), moteur,
+          // REDACTION-ENVOI-1220 : voie C du passage réel, seulement sous `redaction_envoi` = `envoi`, hors rejeu et campagne (redactionEnvoiDuPassage).
+          redactionEnvoi: await redactionEnvoiDuPassage(base.db, claudeEnquete, { passageId, mode, rejeu, campagne: campagneCible }),
           sousCategories: rejeu === null ? (c) => executerSousCategories(depotSousCategoriesReel(base.db), claudeEnquete, c) : undefined,
           lecturePieces: { active: piecesOuvertes, ecrireAppel: (a) => enregistrerAppel(base.db, { usage: 'pieces', modele: a.modele, jetons: a.jetons, passageId }) },
           portail: () => releverPortail(base.db, (d.portail ?? configPortailDeEnv)(env), new Date()),
