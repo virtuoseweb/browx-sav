@@ -5,7 +5,7 @@
 // une mise à jour conditionnelle sur l'état attendu : un double clic ou deux personnes en même temps n'écrivent qu'une fois, la seconde lit qui l'a fait.
 import { and, asc, desc, eq, inArray, or, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
-import { CODES_CONFIRMATION, CONFIRMATION_DE_REGLE, constatRelecture, ETATS_OUVERTS, ETATS_TENANT_LA_COMMANDE, montantPropose, motifRefus, REGLES_EXECUTABLES } from '../core/remboursement.ts';
+import { CODES_CONFIRMATION, CONFIRMATION_DE_REGLE, constatRelecture, ETATS_OUVERTS, ETATS_TENANT_LA_COMMANDE, montantPropose, motifDemande, motifRefus, REGLE_EQUIPE, REGLES_DU_SERVICE, REGLES_EXECUTABLES } from '../core/remboursement.ts';
 import type { EtatFiche, Manque, MontantsLus, RegleRemboursement } from '../core/remboursement.ts';
 import type { Db } from './db.ts';
 import { decisions, journalReglages } from './schema.ts';
@@ -41,6 +41,41 @@ export async function creerFiche(db: Ecrivain, f: NouvelleFiche): Promise<IssueC
   return { issue: 'existe', id: tenue[0].id };
 }
 
+// Bouton « Rembourser » d'une personne de l'équipe (REMBOURSEMENT-EQUIPE-1219, règle `demande_equipe`) : fiche RÉELLE à valider, montant saisi
+// (centimes, déjà borné par l'action serveur sur ce qui reste à rembourser relu dans Shopify), déjà remboursé relu gardé (référence de la relecture de
+// l'exécuteur), auteur et motif gardés. Sous le verrou de la commande (le même que rattacherFicheAnnulation) :
+//  - aucune fiche ne tient la commande : fiche créée ;
+//  - une fiche `sans_regle` à valider, jamais rendue (née d'une demande de la cliente que le service ne sait pas chiffrer) : requalifiée en demande de
+//    l'équipe (montant, motif, auteur), sans nouvelle fiche ;
+//  - toute autre fiche tient la commande (une fiche à règle, validée, en cours de remboursement ou d'issue inconnue) : rien n'est écrit, `fiche_ouverte`
+//    avec son id ; un double clic retombe ici sur la fiche créée par le premier.
+export type IssueFicheEquipe = { issue: 'creee' | 'requalifiee'; id: number } | { issue: 'fiche_ouverte'; id: number };
+export async function creerFicheEquipe(
+  db: Pick<Db, 'transaction'>,
+  f: { dossierId: number; commande: string; centimes: number; dejaRembourseCentimes: number; totalPayeCentimes: number | null; auteur: string; motif: string },
+): Promise<IssueFicheEquipe> {
+  if (!auteurValide(f.auteur)) throw new Error('fiche de remboursement : auteur invalide');
+  const motif = motifDemande(f.motif);
+  if (motif === null) throw new Error('fiche de remboursement : motif invalide');
+  if (!Number.isSafeInteger(f.centimes) || f.centimes <= 0) throw new Error('fiche de remboursement : montant invalide');
+  if (!Number.isSafeInteger(f.dejaRembourseCentimes) || f.dejaRembourseCentimes < 0) throw new Error('fiche de remboursement : déjà remboursé invalide');
+  const t = fichesRemboursement;
+  const total = f.totalPayeCentimes !== null && Number.isSafeInteger(f.totalPayeCentimes) && f.totalPayeCentimes >= 0 ? f.totalPayeCentimes : null;
+  const valeurs = { regle: REGLE_EQUIPE, montantProposeCentimes: f.centimes, totalPayeCentimes: total, dejaRembourseCentimes: f.dejaRembourseCentimes, manques: [], demandeePar: f.auteur, motifDemande: motif };
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`browx-sav:fiche:${f.commande}`}))`);
+    const [ouverte] = await tx.select({ id: t.id, regle: t.regle, etat: t.etat, detail: t.detail }).from(t)
+      .where(and(eq(t.commande, f.commande), eq(t.simulee, false), inArray(t.etat, [...ETATS_TENANT_LA_COMMANDE]))).for('update');
+    if (ouverte !== undefined) {
+      if (ouverte.regle !== 'sans_regle' || ouverte.etat !== 'a_valider' || ouverte.detail !== null) return { issue: 'fiche_ouverte', id: ouverte.id } as const;
+      await tx.update(t).set(valeurs).where(and(eq(t.id, ouverte.id), eq(t.etat, 'a_valider'), eq(t.regle, 'sans_regle')));
+      return { issue: 'requalifiee', id: ouverte.id } as const;
+    }
+    const [n] = await tx.insert(t).values({ dossierId: f.dossierId, commande: f.commande, simulee: false, ...valeurs }).returning({ id: t.id });
+    return { issue: 'creee', id: n!.id } as const;
+  });
+}
+
 // Ombre : fiche SIMULÉE rattachée au dossier de la décision réelle rejouée. Une décision sans dossier (rejeu, ou d'avant les dossiers) : aucune fiche.
 export async function creerFicheSimulee(db: Ecrivain, f: Omit<NouvelleFiche, 'dossierId' | 'simulee'> & { decisionId: number }): Promise<IssueCreation['issue'] | 'sans_dossier'> {
   const d = await db.select({ dossierId: decisions.dossierId }).from(decisions).where(eq(decisions.id, f.decisionId)).limit(1);
@@ -71,6 +106,10 @@ export interface FicheLue {
   sansObjetPar: string | null;
   sansObjetLe: Date | null;
   differenceRelueCentimes: number | null; // migration 0049 : différence relue dans Shopify à « Je l'ai fait » ; null : non relue
+  // Migration 0098 : demande de l'équipe (règle `demande_equipe`) : qui l'a demandée et pourquoi ; null pour toute autre fiche. Facultatifs : les
+  // fiches construites telles quelles par les tests d'écran n'en ont pas.
+  demandeePar?: string | null;
+  motifDemande?: string | null;
 }
 const colonnes = {
   id: fichesRemboursement.id, dossierId: fichesRemboursement.dossierId, commande: fichesRemboursement.commande, regle: fichesRemboursement.regle,
@@ -79,6 +118,7 @@ const colonnes = {
   creeLe: fichesRemboursement.creeLe, valideePar: fichesRemboursement.valideePar, valideeLe: fichesRemboursement.valideeLe, refuseePar: fichesRemboursement.refuseePar,
   refuseeLe: fichesRemboursement.refuseeLe, motifRefus: fichesRemboursement.motifRefus, faitePar: fichesRemboursement.faitePar, faiteLe: fichesRemboursement.faiteLe,
   sansObjetPar: fichesRemboursement.sansObjetPar, sansObjetLe: fichesRemboursement.sansObjetLe, differenceRelueCentimes: fichesRemboursement.differenceRelueCentimes,
+  demandeePar: fichesRemboursement.demandeePar, motifDemande: fichesRemboursement.motifDemande,
 };
 const lue = (r: Record<string, unknown>): FicheLue => r as unknown as FicheLue;
 
@@ -468,6 +508,8 @@ const litteral = (v: string): string => {
   return `'${v}'`;
 };
 export const SQL_REGLES_EXECUTABLES = sql.raw(`(${REGLES_EXECUTABLES.map(litteral).join(', ')})`);
+// Règles relues par l'exécuteur : les exécutables et la demande de l'équipe (remboursée au clic seulement, core/remboursement.ts remboursementPermis).
+const SQL_REGLES_DU_SERVICE = sql.raw(`(${REGLES_DU_SERVICE.map(litteral).join(', ')})`);
 const SQL_CODES_CONFIRMATION = sql.raw(`(${CODES_CONFIRMATION.map(litteral).join(', ')})`);
 const SQL_CONFIRMATION_DE_LA_FICHE = sql.raw(`(case f.regle ${Object.entries(CONFIRMATION_DE_REGLE).map(([r, c]) => `when ${litteral(r)} then ${litteral(c!)}`).join(' ')} end)`);
 const FIL_DE_FICHE = sql`left join lateral (
@@ -503,7 +545,7 @@ async function fichesAvecGeste(db: LecteurSql, condition: ReturnType<typeof sql>
 // Une fiche ouverte qui porte un `detail` a été rendue à une personne (rendreFicheAUnePersonne, ou refus sûr de refundCreate) : le service ne la
 // reprend plus jamais, une personne la rembourse dans Shopify (« Je l'ai fait » rendu par l'écran, lib/gestes-ecran.ts modeRemboursement).
 export function fichesARembourser(db: LecteurSql): Promise<FicheAExecuter[]> {
-  return fichesAvecGeste(db, sql`(f.etat = 'ambigu' or (f.etat in ('a_valider', 'a_faire_shopify') and f.detail is null)) and f.regle in ${SQL_REGLES_EXECUTABLES}`);
+  return fichesAvecGeste(db, sql`(f.etat = 'ambigu' or (f.etat in ('a_valider', 'a_faire_shopify') and f.detail is null)) and f.regle in ${SQL_REGLES_DU_SERVICE}`);
 }
 // Revue de H13 : la relecture juste avant refundCreate refuse pour une raison qui ne passera pas seule (montant changé, plusieurs paiements, déjà
 // remboursé, devise…) : la fiche est rendue à une personne, marquée par son code (`a_la_main_<code>`), jamais retentée par le service.

@@ -14,7 +14,7 @@ Décisions prises par délégation (H9, H10 : registre des 71 modèles, valeurs 
 
 ## Périmètre actuel
 
-Service construit et en ombre (passage planifié `.github/workflows/passage.yml` : 11 h du lundi au vendredi et 19 h 30 du dimanche au vendredi, heure de Paris, décision de Brow.X du 2026-11-30 ; envoi automatique coupé), application de pilotage
+Service construit et en ombre (passage planifié `.github/workflows/passage.yml` : 11 h et 19 h 30 du dimanche au vendredi, heure de Paris, décisions de Brow.X du 2026-11-30 et du 2026-12-17 (11 h aussi le dimanche) ; envoi automatique coupé), application de pilotage
 Next dans `application/` (non déployée tant que Simon n'a pas créé le projet Vercel), runbook `docs/exploitation.md`. État et suites :
 `tasks/todo.md`. Pas de stub ; toute règle de routage nouvelle passe d'abord par l'ombre.
 
@@ -89,6 +89,15 @@ Mise en service par mesure (rejeu puis ombre, critères chiffrés fixés avant),
   moyenne (la personne qui confirme est le contrôle). Santé, consigne, texte masqué, non authentifié, pièce non lue ou d'identité et fil repris en réel restent fermés ; aucune écriture externe (`docs/decisions-delegation.md`).
   Amendé le 2026-12-19 (même mandat, règle fermante `RELANCE-NOUVEAU-FIL-1219`) : une conversation neuve qui cite un message de la boutique, quand l'équipe a écrit en dernier dans une autre
   conversation de la même cliente sous 30 jours, revient à l'équipe (`relance_dossier_suivi`, R11 a) ; jamais lue en rejeu (`docs/decisions-delegation.md`).
+  Amendé le 2026-12-19 (Brow.X, 15 h 12 : « l'ensemble des messages types + base de connaissance […] il s'en sert même si pas encore validé par l'équipe », `REPONSES-EXEMPLE-IA-1219` ; remplace pour ce seul chemin
+  « le service ne lit jamais les réponses enregistrées par l'équipe ») : la réponse préparée (posée dans « Répondre », envoyée au clic d'une personne) reçoit au plus trois réponses enregistrées par l'équipe comme exemples de ton, sans
+  donnée personnelle (une réponse qui en porte est écartée en entier), jamais comme source de faits ; réglage `reponses_exemples_ia` (ouvert par défaut) ; le routeur, le moteur, la voie C, le dernier recours et les envois automatiques
+  restent fermés à ces textes (`docs/decisions-delegation.md`).
+
+  Amendé le 2026-12-19 (Brow.X : « Je veux que le bouton dans notre app pour faire un remboursement soit dispo », `REMBOURSEMENT-EQUIPE-1219`) : une personne de l'équipe peut demander un remboursement
+  depuis une demande (règle `demande_equipe`, montant saisi borné par le reste remboursable relu, motif, case qui nomme le montant) ; le service ne le fait dans Shopify qu'après « Je valide »
+  (position `confirme` exacte, jamais en automatique, quel que soit le périmètre), montant exact, sans remise en stock ; dépassement, plusieurs paiements ou devise autre : rendu à une personne.
+  Aucun texte à la cliente. Invariants de H13 inchangés (`core/remboursement.ts`, migration 0098).
 
 ## Secrets
 

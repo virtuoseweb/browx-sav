@@ -71,6 +71,7 @@ import type { FicheLue } from '../../../../../store/remboursements.ts';
 import { adresseShopify } from '../../../../lib/business.ts';
 import { REMBOURSEMENT } from '../../../../lib/vocabulaire-equipe.ts';
 import { BlocRemboursementsDemande, FicheRemboursement } from '../../../../components/fiche-remboursement.tsx';
+import { Rembourser } from './rembourser.tsx';
 import { annulerValidationRemboursement, refuserRemboursement, remboursementFait, remboursementSansObjet, validerRemboursement } from '../../remboursements/commandes-remboursement.ts';
 import type { SousCategorieLue } from '../../../../../store/sous-categories-lues.ts';
 import { gestesDuDossier } from '../../../../../store/gestes.ts';
@@ -332,7 +333,7 @@ export default async function Demande({ params, searchParams }: { params: Promis
         demander={agentActif ? <DemanderSurLaDemande dossierId={d.id} /> : null}
         marketing={<MarquesMarketing marques={marques} admin={role === 'admin'} quand={(le) => quand(le, maintenant)} />}
         autres={autres.length === 0 && !lies ? null : <><Rattachements {...rattachements} />{autres.length > 0 && <AutresDemandes demandes={autres} maintenant={maintenant} />}</>}
-        remboursement={<><Actions gestes={gestesDemande} dossierId={d.id} retour={typeof recherche.action === 'string' ? recherche.action : null} maintenant={maintenant} renvoi={renvoi} /><Remboursements fiches={fichesRemboursement} dossierId={d.id} retour={typeof recherche.remboursement === 'string' ? recherche.remboursement : null} maintenant={maintenant} moi={adresse} admin={role === 'admin'} t53={t53} modes={modes} /></>}
+        remboursement={<><Actions gestes={gestesDemande} dossierId={d.id} retour={typeof recherche.action === 'string' ? recherche.action : null} maintenant={maintenant} renvoi={renvoi} /><Rembourser dossierId={d.id} commandes={d.commandes} retour={typeof recherche.rembourser === 'string' ? recherche.rembourser : null} /><Remboursements fiches={fichesRemboursement} dossierId={d.id} retour={typeof recherche.remboursement === 'string' ? recherche.remboursement : null} maintenant={maintenant} moi={adresse} admin={role === 'admin'} t53={t53} modes={modes} /></>}
         validation={<Suspense fallback={<FicheValidation {...ficheProps} offre={null} />}><FicheValidationLue p={ficheProps} lecture={lecture} filId={offre?.f ?? null} boite={boiteSav(process.env)?.toLowerCase() ?? null} /></Suspense>}
         service={<CartesService cartes={cartes} dossierId={d.id} maintenant={maintenant} retour={avisRetour}
           reponseSimulee={laisseeParLaCarte && lues.length > 0 && fils.length > 0 ? <Suspense fallback={null}><ReponseSimuleeLue x={x} fil={valeurFil(lues[lues.length - 1]!.filId)} /></Suspense> : null} />}

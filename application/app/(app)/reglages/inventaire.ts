@@ -15,7 +15,7 @@ import type { Famille } from '../../../lib/affichage.tsx';
 import { perimetreVuParLEquipe } from '../../../lib/actions-reglages.ts';
 import type { CarteAction, CodeCarte } from '../../../lib/actions-reglages.ts';
 import {
-  LIBELLES_CONNAISSANCE, LIBELLES_PLAFONDS, LIBELLES_PLAFONDS_BASE, LIBELLES_PREUVES, LIBELLE_ECHEANCES, LIBELLE_JUGE, LIBELLE_PORTAIL_FUTURLOG, LIBELLES_RELANCE_FUTURLOG, LIBELLE_OMBRE_FILS, LIBELLE_RELECTURE_VALEURS,
+  LIBELLES_CONNAISSANCE, LIBELLES_PLAFONDS, LIBELLES_PLAFONDS_BASE, LIBELLES_PREUVES, LIBELLE_ECHEANCES, LIBELLE_JUGE, LIBELLE_PORTAIL_FUTURLOG, LIBELLES_RELANCE_FUTURLOG, LIBELLES_NON_EXPEDIEES, LIBELLE_OMBRE_FILS, LIBELLE_RELECTURE_VALEURS,
   LIBELLE_BROUILLONS_OUVERTS, LIBELLE_CONSTAT_LU, LIBELLE_MANQUE_PAR_LIGNES, LIBELLE_MOTEUR_ENVOI, LIBELLE_RENVOI_SUR_MANQUE, LIBELLE_SOUS_CATEGORIE, LIBELLES_MARKETING,
 } from '../../../lib/journal-reglages.ts';
 import { ETIQUETTES_EQUIPE, FLUX_EQUIPE, REGLAGES_EQUIPE, SUJETS_COMPLEMENT } from '../../../lib/vocabulaire-equipe.ts';
@@ -243,6 +243,15 @@ const PREPARE: Entree[] = [
       'Ces messages restent « pièce jointe à regarder ». Seul Simon peut la rouvrir.'),
     equipeVers: 'non', equipeBouton: REGLAGES_EQUIPE.couper, equipeEffet: 'Le service ne lira plus aucune pièce jointe : ces messages resteront à regarder. Seul Simon peut la rouvrir.',
     effets: ouiNon('L’IA lit de nouveau les pièces jointes demandées par les flux et appelle Claude avec la clé du projet.', 'L’IA ne lit plus aucune pièce jointe ; ces messages restent à regarder par l’équipe.'),
+  },
+  // REPONSES-EXEMPLE-IA-1219 (Brow.X, 2026-12-19) : les réponses que vous enregistrez servent d'exemples de ton à la réponse préparée, jamais à un envoi seul.
+  {
+    cle: 'reponses_exemples_ia', ancre: 'reponses-exemples', section: 'prepare', libelle: 'Vos réponses types comme exemples', genre: 'interrupteur', equipeVoit: true,
+    mots: ouiNon('Ouvert', 'Coupé'),
+    phrases: ouiNon('Pour préparer une réponse, le service s’inspire du ton de trois de vos réponses types au plus, sans leurs noms ni leurs numéros. Il ne copie jamais leurs valeurs. Vous relisez, rien ne part sans votre clic.',
+      'Le service prépare ses réponses sans s’inspirer de vos réponses types. Seul Simon peut le rouvrir.'),
+    equipeVers: 'non', equipeBouton: REGLAGES_EQUIPE.couper, equipeEffet: 'Le service ne lira plus vos réponses types pour préparer une réponse. Seul Simon peut le rouvrir.',
+    effets: ouiNon('Chaque réponse préparée peut recevoir jusqu’à trois de vos réponses types comme exemples de ton, avec la clé du projet.', 'Les réponses préparées n’ont plus aucun exemple de vos réponses types.'),
   },
   {
     cle: 'agent_actif', ancre: 'agent', section: 'prepare', libelle: REGLAGES_EQUIPE.agent, genre: 'interrupteur', equipeVoit: true,
@@ -496,6 +505,12 @@ const ADMINISTRATION: Entree[] = [
     bornes: { min: 1, max: 30 }, unite: ['jour', 'jours'], phrases: { '*': 'Jours entre la réclamation (ou la dernière relance) et la relance suivante, sans réponse de Futurlog. Valeur décidée par Brow.X : 4. Jamais le samedi.' } },
   { cle: 'relance_futurlog_max', ancre: 'relances-futurlog-plafond', section: 'administration', groupe: GROUPE_FUTURLOG, libelle: LIBELLES_RELANCE_FUTURLOG.relance_futurlog_max!, genre: 'nombre', equipeVoit: false,
     bornes: { min: 1, max: 30 }, unite: 'au plus', phrases: { '*': 'Après ce nombre de relances sans réponse, le service s’arrête et la réclamation vous revient.' } },
+  // Commandes payées non expédiées (COMMANDES-NON-EXPEDIEES-1219, core/commandes-non-expediees.ts) : une lecture Shopify et une liste Futurlog par passage, aucun envoi ;
+  // le ticket part au clic d'une personne. Couper : toute l'équipe ; rouvrir et régler le délai : administration.
+  interrupteurAdmin('commandes_non_expediees_actives', 'commandes-non-expediees', 'Commandes non expédiées', LIBELLES_NON_EXPEDIEES.commandes_non_expediees_actives!,
+    ouiNon('À chaque passage, le service relève les commandes payées que Futurlog n’a pas expédiées dans le délai. Il ne crée aucun ticket seul.', 'Le service ne relève plus les commandes non expédiées.')),
+  { cle: 'commandes_non_expediees_jours', ancre: 'commandes-non-expediees-delai', section: 'administration', groupe: 'Commandes non expédiées', libelle: LIBELLES_NON_EXPEDIEES.commandes_non_expediees_jours!, genre: 'nombre', equipeVoit: false,
+    bornes: { min: 1, max: 10 }, unite: ['jour', 'jours'], phrases: { '*': 'Jours ouvrés après la commande au bout desquels une commande payée, non expédiée, apparaît dans la liste. Valeur demandée par Brow.X : 2.' } },
   // Lot A2 (h12/auto-futurlog.md §3) : lecture des e-mails Futurlog, phrases relevées sur de vrais e-mails ; vides en production. Lues par le passage
   // (store/enquetes.ts lireReglagesFuturlog). Administration dans les deux sens, panneau ; journal : un nombre de phrases.
   ...([
@@ -645,7 +660,7 @@ export const ECRANS_REGLAGES = ['aujourdhui', 'demandes', 'a_confirmer', 'stocks
 export type EcranReglage = typeof ECRANS_REGLAGES[number];
 export const REGLAGES_PAR_ECRAN: Readonly<Record<EcranReglage, readonly string[]>> = {
   aujourdhui: ['envoi_actif', 'alertes_actives', 'plafond_envois_passage'],
-  demandes: ['envoi_manuel_actif', 'proposition_active', 'enquete_active', 'lecture_pieces_active', 'agent_actif', 'agent_questions_jour',
+  demandes: ['envoi_manuel_actif', 'proposition_active', 'enquete_active', 'lecture_pieces_active', 'reponses_exemples_ia', 'agent_actif', 'agent_questions_jour',
     'relance_cliente', 'relance_delai_jours_ouvres', 'cloture_apres_relance_jours_ouvres', 'fin_attente_sans_reponse'],
   a_confirmer: ['geste_annulation', 'geste_adresse', 'geste_renvoi', 'geste_retour', 'geste_tva', 'geste_remboursement', 'disjoncteur_gestes',
     'gestes_max_par_jour', 'renvois_max_par_jour', 'renvois_valeur_max_jour_centimes', 'renvois_max_par_demandeur_90_jours', 'remboursement_auto_max_centimes', 'remboursement_auto_max_jour_centimes'],

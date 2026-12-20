@@ -1,7 +1,8 @@
 // Réponses enregistrées par l'équipe (lot « Répondre », migration 0025) : un titre et un texte à variables, réutilisés À LA MAIN dans la page
 // d'une demande et listés dans /modeles (renommer, supprimer). Le texte est déjà anonymisé quand il arrive ici (application/lib/reponses-equipe.ts) ;
-// la table n'a que des gardes de forme. Usage manuel seulement : ni le routeur (core/), ni un job (jobs/), ni un connecteur n'importent ce module
-// ni ne citent la table (store/reponses-equipe.test.ts, test statique).
+// la table n'a que des gardes de forme. Deux usages seulement : manuel (l'application) et, depuis REPONSES-EXEMPLE-IA-1219, exemples de ton de la RÉPONSE
+// PRÉPARÉE (store/reponses-pretes.ts, relue et envoyée au clic d'une personne). Ni le routeur (core/), ni le moteur, ni un job d'envoi, ni un connecteur
+// n'importent ce module ni ne citent la table (store/reponses-equipe.test.ts, test statique).
 import { asc, eq } from 'drizzle-orm';
 import type { Db } from './db.ts';
 import { reponsesEquipe } from './schema.ts';

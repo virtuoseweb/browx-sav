@@ -1,0 +1,32 @@
+// Mots de l'écran « Commandes non expédiées » (COMMANDES-NON-EXPEDIEES-1219), dans les mots de l'équipe (docs/ux-equipe.md §4).
+export const NON_EXPEDIEES = {
+  titre: 'Commandes non expédiées',
+  ongletNavigateur: 'Commandes non expédiées · SAV Brow.X',
+  intro: (jours: number): string => `Les commandes payées que Futurlog n’a pas expédiées depuis plus de ${jours} jour${jours === 1 ? '' : 's'} ouvré${jours === 1 ? '' : 's'}. Le service les relève à chaque tournée ; rien n’est envoyé sans votre clic.`,
+  chargement: 'Chargement des commandes non expédiées',
+  indisponible: 'La liste n’a pas pu être lue. Réessayez dans un instant.',
+  coupee: 'Le relevé des commandes non expédiées est coupé : la liste est vide tant qu’il n’est pas rouvert dans les réglages.',
+  vide: 'Aucune commande payée n’attend plus que le délai.',
+  jamais: 'Pas encore relevé.',
+  le: (date: string): string => `Relevé ${date}.`,
+  colonnes: { commande: 'Commande', passee: 'Passée le', retard: 'Retard' },
+  retard: (n: number): string => `${n} jour${n === 1 ? '' : 's'} ouvré${n === 1 ? '' : 's'}`,
+  nombre: (n: number): string => (n === 1 ? '1 commande' : `${n} commandes`),
+  preparer: 'Préparer le ticket Futurlog',
+  ne_pas_preparer: 'Ne pas préparer de ticket',
+  titreChamp: 'Titre',
+  messageChamp: 'Message',
+  envoyer: 'Envoyer à Futurlog',
+  coupureEnvois: {
+    illisibles: 'Réglages illisibles : rien ne peut partir.',
+    pause: 'Le service est en pause : rien ne part.',
+    coupes: 'Vos envois depuis l’application sont coupés dans les réglages : rien ne part.',
+  },
+  notes: {
+    planifie: 'Ticket enregistré : il part vers Futurlog dans quelques minutes. La commande sort de la liste.',
+    attente: 'Ticket enregistré : il part vers Futurlog à la prochaine tournée du service. La commande sort de la liste.',
+    deja_planifie: 'Un ticket existe déjà pour cette commande : rien n’a été ajouté.',
+    a_completer: 'Le message contient encore une mention « à compléter » : complétez-le avant d’envoyer.',
+    refus: 'Le ticket n’a pas pu être enregistré : vérifiez le titre et le message.',
+  } as Record<string, string>,
+} as const;

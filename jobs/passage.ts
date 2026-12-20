@@ -98,7 +98,7 @@ import { appelsMoteurDuJour, enregistrerAppel, journaliserCoutsDuPassage, lireCo
 import { ajouterComptesAuPassage, depotPropositionReel, propositionActive } from '../store/propositions.ts';
 import { executerReponsesPretes } from '../core/reponse-prete.ts';
 import type { DepotReponsesPretes } from '../core/reponse-prete.ts';
-import { conversationGardee, demandesAPreparer, echangesFuturlogDuDossier, ecrireReponsePrete, pratiqueEquipe, reponsesTypesActives } from '../store/reponses-pretes.ts';
+import { conversationGardee, demandesAPreparer, echangesFuturlogDuDossier, ecrireReponsePrete, pratiqueEquipe, reponsesEquipePourExemples, reponsesTypesActives } from '../store/reponses-pretes.ts';
 import { contenuActif } from '../store/modeles.ts';
 import { estCodeModele } from '../core/modeles.ts';
 import type { IssueRattachement } from '../store/enquetes.ts';
@@ -270,7 +270,7 @@ export function lireRejeu(argv: string[], env: Record<string, string | undefined
 // --- Créneau de Paris ---
 
 // Le cron GitHub est en UTC : deux crons par créneau (9 h et 10 h UTC pour 11 h, 17 h 30 et 18 h 30 UTC pour 19 h 30) ; seul celui qui tombe
-// à 11 h (lundi à vendredi) ou de 19 h 00 à 20 h 30 exclu (lundi à vendredi et dimanche), heure de Paris, fait le passage. Le samedi : aucun
+// à 11 h ou de 19 h 00 à 20 h 30 exclu (dimanche à vendredi), heure de Paris, fait le passage. Le samedi : aucun
 // créneau. Les jours fériés ne bloquent pas (R15 b). Source unique : core/route/calendrier.ts, creneauDeLInstant.
 export function creneauParis(instant: Date): NomPassage | null {
   return creneauDeLInstant(instant);
@@ -1923,6 +1923,7 @@ export function depotReponsesPretesReel(db: Db, boite: string, passageId: number
     base: () => fichesValidees(db), // COPILOTE-1218 : toute la base validée, lue une fois par passage
     reponsesTypes: () => reponsesTypesActives(db), // REPONSE-PRETE-1219 : toutes les réponses types, lues une fois par passage
     futurlog: (dossierId) => echangesFuturlogDuDossier(db, dossierId), // REPONSE-PRETE-1219 : fil Futurlog des commandes du dossier (base seule)
+    exemplesEquipe: () => reponsesEquipePourExemples(db), // REPONSES-EXEMPLE-IA-1219 : réponses de l'équipe, exemples de ton de la réponse préparée seulement
     pratique: () => pratiqueEquipe(db), // REPONSE-PRETE-1219 : gestes de l'équipe lus par le juge, par type de demande (codes seuls)
     produits: async () => (await titresProduits(db)).map((p) => p.titre),
   };
@@ -2376,7 +2377,7 @@ export async function main(argv: string[], env: Record<string, string | undefine
   const { force, planifie } = cadrageDuLancement(choix, argv, env);
   const passage = creneauParis(maintenant);
   if (passage === null && !force) {
-    console.log('hors créneau (11 h du lundi au vendredi, 19 h 30 du dimanche au vendredi, heure de Paris) : aucun passage');
+    console.log('hors créneau (11 h et 19 h 30 du dimanche au vendredi, heure de Paris) : aucun passage');
     return 0;
   }
   const base = d.ouvrirBase(config);

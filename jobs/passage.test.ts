@@ -89,6 +89,19 @@ describe('creneauParis : deux crons UTC par créneau, un seul retenu', () => {
     assert.equal(creneauParis(new Date('2026-10-18T18:30:00Z')), null);
   });
 
+  it('dimanche 11 h (Brow.X, 2026-12-17) : un seul des deux crons de 9 h 07 et 10 h 07 UTC tombe à 11 h, hiver comme été ; le samedi, aucun', () => {
+    assert.deepEqual([new Date('2026-10-18T09:07:00Z'), new Date('2026-10-18T10:07:00Z')].map(creneauParis), ['11h', null]); // dimanche d'été
+    assert.deepEqual([new Date('2026-11-15T09:07:00Z'), new Date('2026-11-15T10:07:00Z')].map(creneauParis), [null, '11h']); // dimanche d'hiver
+    assert.deepEqual([new Date('2026-11-14T09:07:00Z'), new Date('2026-11-14T10:07:00Z')].map(creneauParis), [null, null]); // samedi
+    // Dimanche 29 mars 2026 (changement d'heure à 2 h) : 11 h est à l'heure d'été (9 h UTC).
+    assert.deepEqual([new Date('2026-03-29T09:07:00Z'), new Date('2026-03-29T10:07:00Z')].map(creneauParis), ['11h', null]);
+  });
+
+  it('les crons de Vercel couvrent le dimanche pour 11 h comme pour 19 h 30, jamais le samedi', () => {
+    const vercel = JSON.parse(readFileSync(new URL('../application/vercel.json', import.meta.url), 'utf8')) as { crons: { schedule: string }[] };
+    assert.deepEqual(vercel.crons.map((c) => c.schedule), ['5 9 * * 0-5', '5 10 * * 0-5', '35 17 * * 0-5', '35 18 * * 0-5']);
+  });
+
   it('heure d\'hiver puis heure d\'été (29 mars 2026)', () => {
     assert.equal(creneauParis(new Date('2026-03-27T10:07:00Z')), '11h');
     assert.equal(creneauParis(new Date('2026-03-27T09:07:00Z')), null);
@@ -104,10 +117,10 @@ describe('creneauParis : deux crons UTC par créneau, un seul retenu', () => {
     assert.equal(creneauParis(new Date('2026-03-22T18:30:00Z')), '19h30');
   });
 
-  it('11 h du lundi au vendredi, 19 h 30 du lundi au vendredi et le dimanche, jamais le samedi ; jours fériés compris (R15 b) ; plus de 16 h', () => {
+  it('11 h et 19 h 30 du dimanche au vendredi, jamais le samedi ; jours fériés compris (R15 b) ; plus de 16 h', () => {
     assert.equal(creneauParis(new Date('2026-11-14T10:07:00Z')), null); // samedi 11 h
     assert.equal(creneauParis(new Date('2026-11-14T18:30:00Z')), null); // samedi 19 h 30
-    assert.equal(creneauParis(new Date('2026-11-15T10:07:00Z')), null); // dimanche 11 h : pas de créneau
+    assert.equal(creneauParis(new Date('2026-11-15T10:07:00Z')), '11h'); // dimanche 11 h (Brow.X, 2026-12-17)
     assert.equal(creneauParis(new Date('2026-11-15T15:07:00Z')), null); // dimanche 16 h : pas de créneau
     assert.equal(creneauParis(new Date('2026-11-15T18:30:00Z')), '19h30'); // dimanche 19 h 30
     assert.equal(creneauParis(new Date('2026-11-10T15:07:00Z')), null); // mardi 16 h 07 : plus de passage
@@ -116,10 +129,10 @@ describe('creneauParis : deux crons UTC par créneau, un seul retenu', () => {
     assert.equal(creneauParis(new Date('2026-11-11T18:30:00Z')), '19h30'); // le férié ne bloque pas le soir non plus
   });
 
-  it('workflow passage.yml : deux crons, 11 h lundi à vendredi et 19 h 30 dimanche à vendredi ; un seul des deux crons UTC de chaque créneau est retenu, été comme hiver ; aucun cron à 16 h', () => {
+  it('workflow passage.yml : deux crons, 11 h et 19 h 30 dimanche à vendredi ; un seul des deux crons UTC de chaque créneau est retenu, été comme hiver ; aucun cron à 16 h', () => {
     const yml = readFileSync(new URL('../.github/workflows/passage.yml', import.meta.url), 'utf8');
     const crons = [...yml.matchAll(/- cron: '([^']+)'/g)].map((m) => m[1]!);
-    assert.deepEqual(crons, ['7 9,10 * * 1-5', '30 17,18 * * 0-5']);
+    assert.deepEqual(crons, ['7 9,10 * * 0-5', '30 17,18 * * 0-5']);
     const instants = (jour: string, cron: string): Date[] => {
       const [minute, heures] = cron.split(' ');
       return heures!.split(',').map((h) => new Date(`${jour}T${h!.padStart(2, '0')}:${minute!.padStart(2, '0')}:00Z`));
@@ -130,14 +143,14 @@ describe('creneauParis : deux crons UTC par créneau, un seul retenu', () => {
       assert.deepEqual(retenus(jour, crons[0]!), ['11h'], jour);
       assert.deepEqual(retenus(jour, crons[1]!), ['19h30'], jour);
     }
-    // Dimanche d'été et d'hiver : seul le soir ; le cron de 11 h ne couvre pas le dimanche (1-5) et 11 h n'y est de toute façon pas un créneau.
+    // Dimanche d'été et d'hiver (Brow.X, 2026-12-17) : les deux créneaux, un seul cron UTC retenu pour chacun.
     for (const jour of ['2026-07-05', '2026-11-15']) {
+      assert.deepEqual(retenus(jour, crons[0]!), ['11h'], jour);
       assert.deepEqual(retenus(jour, crons[1]!), ['19h30'], jour);
-      assert.deepEqual(retenus(jour, crons[0]!), [], jour);
     }
     // Samedi : aucun créneau, quel que soit le cron.
     for (const c of crons) assert.deepEqual(retenus('2026-11-14', c), []);
-    assert.match(crons[0]!, /\* \* 1-5$/);
+    assert.match(crons[0]!, /\* \* 0-5$/);
     assert.match(crons[1]!, /\* \* 0-5$/);
   });
 

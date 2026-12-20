@@ -39,6 +39,7 @@ export const NAVIGATION = {
   reponsesTypes: 'Réponses types',
   journal: 'Journal du jour',
   colisRevenus: 'Colis revenus', // STOCKS-RETOURS-1202 : retours lus à l'entrepôt
+  commandesNonExpediees: 'Non expédiées', // COMMANDES-NON-EXPEDIEES-1219
   stocks: 'Stocks', // STOCKS-RETOURS-1202 : stock de chaque produit à l'entrepôt
   parcours: 'Parcours', // éditeur de flux en blocs (2026-12-15) : chaque sujet et ses réponses, construits depuis le code
 } as const;
@@ -2058,7 +2059,11 @@ export const REMBOURSEMENT = {
     produit_endommage: { pourquoi: 'Le produit est arrivé endommagé.', calcul: 'Le prix payé pour ce produit.' },
     express_retard: { pourquoi: 'La livraison express est arrivée en retard.', calcul: 'Les frais de livraison express.' },
     sans_regle: { pourquoi: 'La cliente demande un remboursement et aucune règle ne fixe le montant.', calcul: 'Aucune règle ne fixe le montant.' },
+    demande_equipe: { pourquoi: 'Remboursement demandé par l’équipe.', calcul: 'Le montant saisi par la personne qui l’a demandé.' },
   },
+  // REMBOURSEMENT-EQUIPE-1219 : fiche née du bouton « Rembourser » d'une demande ; aucune réponse ne part seule à la cliente.
+  demandeePar: (par: string, motif: string) => `Demandé par ${par} : ${motif}`,
+  reponseAEcrire: 'Le service n’écrit rien à la cliente pour ce remboursement : la réponse reste à écrire par vous.',
   manque: {
     total_paye: 'le total payé', port_initial: 'les frais de port payés', produits: 'le prix des produits', frais_retour_pays: 'les frais de retour du pays',
     prix_ligne: 'le prix du produit', difference_prix: 'la différence de prix', ligne_expedition: 'les frais de livraison express',
@@ -2129,6 +2134,7 @@ export const REMBOURSEMENT = {
     a_la_main_commande_annulee: 'la commande a été annulée dans Shopify depuis la fiche',
     a_la_main_plafond_vide: 'aucune limite de remboursement n’est posée pour le service',
     a_la_main_plafond_depasse: 'le montant dépasse la limite de remboursement fixée pour le service',
+    a_la_main_depasse_le_reste: 'le montant dépasse ce qui reste à rembourser dans Shopify',
   } as Readonly<Record<string, string>>,
   rendueAutre: 'Shopify a refusé le remboursement',
   enCoursService: 'Le service a demandé le remboursement à Shopify : je relis son issue au prochain créneau, sans jamais le redemander.',
@@ -2165,6 +2171,40 @@ export const REMBOURSEMENT = {
     pas_vous: { texte: 'Seule la personne qui a validé ce remboursement peut annuler sa validation ou le clore : c’est elle qui rembourse dans Shopify.', erreur: true },
   },
   retourInconnu: { texte: 'Le geste n’a pas abouti. Rechargez la page.', erreur: true },
+} as const;
+
+// Bouton « Rembourser » de la page d'une demande (REMBOURSEMENT-EQUIPE-1219, app/(app)/dossiers/[id]/rembourser.tsx) : une personne de l'équipe
+// demande un remboursement, total ou partiel. Il devient une fiche à valider ; après « Je valide », le service rembourse dans Shopify (position « à
+// confirmer »), sinon la personne le fait elle-même. Aucun texte ne part vers la cliente.
+export const REMBOURSER_EQUIPE = {
+  bouton: 'Rembourser',
+  titre: 'Rembourser la cliente',
+  commande: 'Commande',
+  montant: 'Montant à rembourser, en euros',
+  aideMontant: (restant: string) => `Il reste ${restant} à rembourser sur cette commande. Vous pouvez rembourser moins.`,
+  aideMontantNonLu: 'Shopify n’a pas pu être relu : le montant restant est inconnu. Réessayez plus tard.',
+  lecture: 'Je relis la commande dans Shopify…',
+  rienARembourser: (commande: string) => `Il ne reste rien à rembourser sur la commande ${commande}.`,
+  motif: 'Pourquoi',
+  aideMotif: 'Quelques mots pour vos collègues, 3 à 200 caractères.',
+  confirme: (montant: string, commande: string) => `Je confirme : rembourser ${montant} sur la commande ${commande}`,
+  confirmeSansMontant: (commande: string) => `Je confirme : rembourser ce montant sur la commande ${commande}`,
+  envoyer: 'Préparer le remboursement',
+  suite: 'Le remboursement devient une fiche à valider, plus bas. Rien n’est remboursé avant « Je valide ». Le service n’écrit rien à la cliente : la réponse reste à écrire par vous.',
+  retours: {
+    creee: { texte: 'Remboursement préparé : il attend « Je valide » sur sa fiche, plus bas. La réponse à la cliente reste à écrire par vous.', erreur: false },
+    requalifiee: { texte: 'Remboursement préparé sur la fiche déjà ouverte pour cette commande : il attend « Je valide ». La réponse à la cliente reste à écrire par vous.', erreur: false },
+    fiche_ouverte: { texte: 'Un remboursement est déjà ouvert pour cette commande. Validez-le, refusez-le ou fermez-le d’abord.', erreur: true },
+    confirmation_requise: { texte: 'Cochez la confirmation du montant avant de préparer le remboursement.', erreur: true },
+    montant_invalide: { texte: 'Écrivez un montant en euros, par exemple 12,50.', erreur: true },
+    depasse_le_reste: { texte: 'Ce montant dépasse ce qui reste à rembourser sur la commande.', erreur: true },
+    restant_inconnu: { texte: 'Shopify n’a pas pu être relu : rien n’est préparé. Réessayez plus tard.', erreur: true },
+    devise: { texte: 'La cliente a payé dans une autre devise que l’euro : remboursez-la dans Shopify.', erreur: true },
+    non_payee: { texte: 'La commande n’est pas payée, ou déjà remboursée en totalité : rien n’est préparé.', erreur: true },
+    motif_invalide: { texte: 'Écrivez pourquoi vous remboursez, en 3 à 200 caractères.', erreur: true },
+    commande_inconnue: { texte: 'Cette commande n’est pas celle de la demande.', erreur: true },
+  },
+  retourInconnu: { texte: 'Le remboursement n’a pas été préparé. Rechargez la page.', erreur: true },
 } as const;
 
 // H12 b, lot F : actions préparées par le service, confirmées par une personne (annulation, changement d'adresse, renvoi ;
@@ -2407,12 +2447,12 @@ export const GESTE = {
   lienAujourdhui: (n: number) => `${n} action${n > 1 ? 's' : ''} à confirmer`,
   retours: {
     confirme: { texte: 'C’est confirmé. Je m’en occupe dans les minutes qui suivent.', erreur: false },
-    confirme_attente: { texte: 'C’est confirmé. Je m’en occupe au prochain créneau, à 11 h les jours ouvrés ou à 19 h 30 du dimanche au vendredi.', erreur: false },
+    confirme_attente: { texte: 'C’est confirmé. Je m’en occupe au prochain créneau, à 11 h ou à 19 h 30, du dimanche au vendredi.', erreur: false },
     refuse: { texte: 'Action refusée : rien n’est fait.', erreur: false },
     sans_objet: { texte: 'Action close : rien n’est fait.', erreur: false },
     verifie: { texte: 'C’est noté : la fiche est close, la suite est à vous.', erreur: false },
     constat: { texte: 'C’est noté. Je m’en occupe dans les minutes qui suivent.', erreur: false },
-    constat_attente: { texte: 'C’est noté. Je m’en occupe au prochain créneau, à 11 h les jours ouvrés ou à 19 h 30 du dimanche au vendredi.', erreur: false },
+    constat_attente: { texte: 'C’est noté. Je m’en occupe au prochain créneau, à 11 h ou à 19 h 30, du dimanche au vendredi.', erreur: false },
     deja: { texte: 'Une autre personne s’en est déjà occupée : la fiche est à jour.', erreur: true },
     essai: { texte: 'Cette action est un essai : aucun clic n’est possible.', erreur: true },
     introuvable: { texte: 'Cette action n’existe plus.', erreur: true },
@@ -2437,7 +2477,7 @@ export const GESTE = {
     renvoi_deja_traite: { texte: 'Un renvoi a déjà été préparé pour cette commande, et il n’y en a qu’un par commande : rien n’est préparé.', erreur: true },
     renvoi_dossier_introuvable: { texte: 'Cette demande n’existe plus.', erreur: true },
     renvoi_note: { texte: 'C’est noté. Je relis le renvoi dans Shopify dans les minutes qui suivent.', erreur: false },
-    renvoi_note_attente: { texte: 'C’est noté. Je relis le renvoi dans Shopify au prochain créneau, à 11 h les jours ouvrés ou à 19 h 30 du dimanche au vendredi.', erreur: false },
+    renvoi_note_attente: { texte: 'C’est noté. Je relis le renvoi dans Shopify au prochain créneau, à 11 h ou à 19 h 30, du dimanche au vendredi.', erreur: false },
     renvoi_main_numero: { texte: 'Ce numéro ne ressemble pas à un numéro de commande, par exemple #15999.', erreur: true },
     renvoi_main_meme_commande: { texte: 'C’est le numéro de la commande d’origine : donnez celui du renvoi.', erreur: true },
     renvoi_main_deja: { texte: 'Un numéro de renvoi est déjà noté sur cette fiche.', erreur: true },

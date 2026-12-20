@@ -430,6 +430,7 @@ function MOTIFS_ACTIONS(): Record<string, string> {
     remboursement_plusieurs_paiements: 'Remboursement à faire à la main : plusieurs paiements',
     remboursement_plafond_vide: 'Remboursement à faire à la main : aucune limite posée pour le service',
     remboursement_plafond_depasse: 'Remboursement à faire à la main : montant au-dessus de la limite du service',
+    remboursement_depasse_le_reste: 'Remboursement à faire à la main : montant trop élevé',
   };
 }
 

@@ -63,7 +63,7 @@ import { estCodeRelance } from '../core/conversation.ts';
 import { CLES_PREUVES, CLE_DISJONCTEUR_GESTES, CLE_GESTE_REMBOURSEMENT, CLE_REMBOURSEMENT_PERIMETRE, disjoncteurGestesOuvert, perimetreRemboursementDeValeur, plafondActionDeValeur, plafondRemboursementDeValeur, preuveDeValeur, SANS_PLAFOND } from '../core/gestes-positions.ts';
 import type { PerimetreRemboursement, PlafondRemboursement } from '../core/gestes-positions.ts';
 import { gesteDeDecision, ficheDeDecision, MOTIF_PHOTOS_DEFAUT_VISIBLES, renvoiDeDecision } from '../core/preparation.ts';
-import { apresAnnulation, cheminRemboursement, CONFIRMATION_DE_REGLE, euros, FLUX_DE_REGLE, ficheDansLePerimetre, montantPropose, montantShopify, montantsPourFiche, REFUS_PLAFOND_DURABLES, remboursementPermis } from '../core/remboursement.ts';
+import { apresAnnulation, cheminRemboursement, CONFIRMATION_DE_REGLE, euros, FLUX_DE_REGLE, ficheDansLePerimetre, montantPropose, montantShopify, montantsPourFiche, REFUS_PLAFOND_DURABLES, REGLE_EQUIPE, remboursementPermis } from '../core/remboursement.ts';
 import type { CheminRemboursement } from '../core/remboursement.ts';
 import type { LectureMontants, MontantsLus, RefusRemboursement, RegleRemboursement } from '../core/remboursement.ts';
 import { ErreurArgumentEcriture, annulerCommande, centimesDe, chercherRenvoi, creerRenvoi, lireCommandeGeste, lireRemboursement, lireResultatAnnulation, poserTva, rembourser, tvaPresente } from '../connectors/shopify-ecriture.ts';
@@ -497,7 +497,8 @@ export interface DepotGestes {
   // Issue de refundCreate (une transaction) et exception du fil.
   issueRemboursement(id: number, i: IssueService, depuis: 'rembourse_en_cours' | 'ambigu', exception?: ExceptionEnvoi): Promise<boolean>;
   // Revue de H13 : refus de la relecture qui ne passera pas seul : la fiche est marquée (jamais reprise par le service) et l'exception écrite, ensemble.
-  rendreAUnePersonne(id: number, detail: string, exception: ExceptionEnvoi): Promise<boolean>;
+  // Exception absente : demande de l'équipe sans conversation sûre (la fiche rendue se lit sur la page des remboursements, sans exception de fil).
+  rendreAUnePersonne(id: number, detail: string, exception?: ExceptionEnvoi): Promise<boolean>;
   fichesEnCours(): Promise<FicheAExecuter[]>; // `rembourse_en_cours`, lues par la réconciliation
   planifierReponse(l: LigneEnvoi): Promise<void>;
   // Lot B (h12/auto-futurlog.md D-F2 a) : colis livré pendant une réclamation F1 (store/suivi-reclamation.ts suivreReclamationsLivrees) : levée sans
@@ -2532,8 +2533,11 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
   // Refus de core/remboursement.ts remboursementPermis lus dans les faits (relecture Shopify) ou dans la fiche : jamais levés par un passage suivant.
   const REFUS_RENDUS_A_UNE_PERSONNE: ReadonlySet<RefusRemboursement> = new Set<RefusRemboursement>([
     'regle_non_executable', 'montant_absent', 'non_annulee', 'non_payee', 'non_remboursable', 'devise', 'deja_rembourse', 'montant_change', 'plusieurs_paiements',
-    'commande_annulee',
+    'commande_annulee', 'depasse_le_reste',
   ]);
+  // Demande de l'équipe (core/remboursement.ts REGLE_EQUIPE) : aucune confirmation à la cliente, donc aucune conversation exigée ; l'exception d'une
+  // fiche rendue ou d'une issue inconnue n'est écrite que si la fiche a une conversation sûre (sinon elle se lit sur la page des remboursements).
+  const exceptionSiFil = (f: FicheAExecuter, motif: string, urgente = false): ExceptionEnvoi | undefined => (f.filId === null ? undefined : exceptionFiche(f, motif, urgente));
 
   async function relireRemboursement(g: Gestes, f: FicheAExecuter): Promise<RemboursementRelu | null> {
     try {
@@ -2561,7 +2565,10 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       await g.depot.issueRemboursement(f.id, { statut: 'fait', refundId: null, differenceCentimes: hausse }, 'ambigu');
       return void compter('remboursement_ambigu_relu_fait');
     }
-    if (f.filId === null) return void compter('remboursement_sans_conversation_sure');
+    const equipe = f.regle === REGLE_EQUIPE;
+    if (f.filId === null && !equipe) return void compter('remboursement_sans_conversation_sure');
+    // Demande de l'équipe : seulement en position réglée « à confirmer » (jamais par la porte automatique, même cliquée) ; le clic est jugé plus bas.
+    if (equipe && r.position !== 'confirme') return void compter('remboursement_equipe_hors_confirme');
     const vu = f.valideePar !== null; // « Je valide » sur une fiche qui montrait T53 : le clic de la position « confirmé »
     const chemin = cheminDe(r, vu);
     if (!chemin.ouverte) return void compter(`remboursement_porte_${chemin.motif}`);
@@ -2570,7 +2577,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     // Règle de ligne (produit endommagé) : le montant est recalculé juste avant l'appel, par la même règle qu'à la création de la fiche, sur les montants
     // relus dans Shopify (jamais sur le message de la cliente) ; lecture en échec : aucun appel, la fiche est relue au passage suivant.
     let montantRecalculeCentimes: number | null = null;
-    if (f.regle !== 'annulation_avant_expedition') {
+    if (f.regle !== 'annulation_avant_expedition' && !equipe) {
       let lecture: LectureMontants | null;
       try {
         lecture = await g.outils.montants(f.commande);
@@ -2600,7 +2607,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       // exception, et le service ne la reprend plus (jamais d'argent dû oublié en silence). Les autres refus (clic attendu, plafond, porte) : elle attend.
       if (REFUS_RENDUS_A_UNE_PERSONNE.has(permis.code)) {
         compter(`remboursement_${permis.code}`);
-        if (await g.depot.rendreAUnePersonne(f.id, `a_la_main_${permis.code}`, exceptionFiche(f, permis.code, true))) compter('remboursement_rendu_a_une_personne');
+        if (await g.depot.rendreAUnePersonne(f.id, `a_la_main_${permis.code}`, exceptionSiFil(f, permis.code, true))) compter('remboursement_rendu_a_une_personne');
         return;
       }
       // Vérification de H13 (constat 1) : plafond absent, ou montant au-dessus d'un plafond (par remboursement ou du jour à lui seul) : la fiche ne
@@ -2610,7 +2617,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
         compter(`remboursement_${permis.code}`);
         const auClic = cheminDe(r, true);
         if (!vu && auClic.ouverte && auClic.position === 'confirme') return void compter('remboursement_attend_le_clic');
-        if (await g.depot.rendreAUnePersonne(f.id, `a_la_main_${permis.code}`, exceptionFiche(f, permis.code, true))) compter('remboursement_rendu_a_une_personne');
+        if (await g.depot.rendreAUnePersonne(f.id, `a_la_main_${permis.code}`, exceptionSiFil(f, permis.code, true))) compter('remboursement_rendu_a_une_personne');
         return;
       }
       return void compter(`remboursement_${permis.code}`);
@@ -2627,11 +2634,11 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     }
     const code = (x: string): string => x.toLowerCase().replace(/[^a-z0-9_]/g, '_').slice(0, 60) || 'inconnu';
     if (issue.issue === 'refuse') {
-      await g.depot.issueRemboursement(f.id, { statut: 'refuse', detail: code(`refus_${issue.code}`) }, 'rembourse_en_cours', exceptionFiche(f, 'refuse'));
+      await g.depot.issueRemboursement(f.id, { statut: 'refuse', detail: code(`refus_${issue.code}`) }, 'rembourse_en_cours', exceptionSiFil(f, 'refuse'));
       return void compter('remboursement_refuse');
     }
     if (issue.issue === 'ambigu') {
-      await g.depot.issueRemboursement(f.id, { statut: 'ambigu', detail: code(`ambigu_${issue.code}`) }, 'rembourse_en_cours', exceptionFiche(f, 'ambigu', true));
+      await g.depot.issueRemboursement(f.id, { statut: 'ambigu', detail: code(`ambigu_${issue.code}`) }, 'rembourse_en_cours', exceptionSiFil(f, 'ambigu', true));
       journal(`remboursement fiche ${f.id} : issue inconnue, jamais rejouée`);
       return void compter('remboursement_ambigu');
     }
@@ -2639,14 +2646,16 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     const apres = await relireRemboursement(g, f);
     const hausse = apres === null || apres.dejaRembourseCentimes === null || f.dejaRembourseCentimes === null ? null : apres.dejaRembourseCentimes - f.dejaRembourseCentimes;
     if (hausse === null || hausse <= 0) {
-      await g.depot.issueRemboursement(f.id, { statut: 'ambigu', detail: 'relecture_absente' }, 'rembourse_en_cours', exceptionFiche(f, 'relecture_absente', true));
+      await g.depot.issueRemboursement(f.id, { statut: 'ambigu', detail: 'relecture_absente' }, 'rembourse_en_cours', exceptionSiFil(f, 'relecture_absente', true));
       return void compter('remboursement_ambigu');
     }
     await g.depot.issueRemboursement(f.id, { statut: 'fait', refundId: issue.valeur.refundId, differenceCentimes: hausse }, 'rembourse_en_cours',
-      hausse === permis.centimes ? undefined : exceptionFiche(f, 'montant_different', true));
+      hausse === permis.centimes ? undefined : exceptionSiFil(f, 'montant_different', true));
     compter('remboursement_fait');
     // Premier clic vaut preuve : remboursement fait au clic « Je valide » sans preuve posée, hausse relue égale au montant : preuve de refundCreate posée.
-    if (!r.preuve && hausse === permis.centimes) await poserPreuveDuClic(g, 'refundcreate', f.valideePar);
+    // Jamais par une demande de l'équipe : son montant est saisi par une personne, il ne prouve pas le remboursement d'une règle du service (la preuve
+    // ouvrirait l'automatique aux autres fiches).
+    if (!r.preuve && !equipe && hausse === permis.centimes) await poserPreuveDuClic(g, 'refundcreate', f.valideePar);
   }
 
   async function traiterRemboursements(g: Gestes): Promise<void> {
@@ -3536,7 +3545,7 @@ export function depotGestesReel(db: Db, passageId: number, versionRouteur: strin
     async rendreAUnePersonne(id, detail, exception) {
       return db.transaction(async (tx) => {
         const change = await rendreFicheAUnePersonne(tx, id, detail);
-        if (change) await ecrireDecision(tx, decisionException(exception, passageId, versionRouteur));
+        if (change && exception !== undefined) await ecrireDecision(tx, decisionException(exception, passageId, versionRouteur));
         return change;
       });
     },

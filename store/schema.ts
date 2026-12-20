@@ -31,7 +31,7 @@ export type ModePassage = (typeof MODES_PASSAGE)[number];
 
 const liste = (valeurs: readonly string[]) => sql.raw(valeurs.map((v) => `'${v}'`).join(', '));
 
-// Un passage = une exécution planifiée (11 h du lundi au vendredi, 19 h 30 du dimanche au vendredi) ou manuelle. `erreur` : code court, jamais le message brut.
+// Un passage = une exécution planifiée (11 h et 19 h 30 du dimanche au vendredi) ou manuelle. `erreur` : code court, jamais le message brut.
 export const passages = pgTable('passages', {
   id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
   debut: instant('debut').notNull().defaultNow(),
@@ -927,7 +927,7 @@ export const MODELES_AGENT_BASE = ['claude-sonnet-5-5', 'claude-haiku-5-5'] as c
 // `en_cours` : ligne réservée avant le premier appel (quota tenu sous verrou), complétée ensuite ; `plafond_jetons` : plafond du jour atteint en cours de question.
 export const ISSUES_AGENT = ['en_cours', 'repondu', 'filtre', 'tours_max', 'sans_reponse', 'refus', 'tronque', 'delai', 'api', 'plafond_jetons'] as const;
 export const OUTILS_AGENT_BASE = [
-  'lire_enquete', 'lire_fil', 'commande_shopify', 'etat_futurlog', 'decisions', 'colis_immobiles', 'segments', 'ventes', 'comptes_decisions',
+  'lire_enquete', 'lire_fil', 'commande_shopify', 'etat_futurlog', 'decisions', 'colis_immobiles', 'segments', 'ventes', 'comptes_decisions', 'colis_revenus',
   'repondre', 'inconnu', 'hors_schema',
 ] as const;
 

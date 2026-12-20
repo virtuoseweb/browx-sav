@@ -70,7 +70,15 @@ describe('seul déclencheur de passage du dépôt', () => {
     const of = ['demanderTicketManuel(', 'jetonDeclencheur(process.env)', 'journaliserLancementManuel(db', "lancerPassage(jeton, 'manuels')", 'noterIssueLancement(db'].map((x) => fl.indexOf(x));
     assert.ok(of.every((i) => i > 0), String(of));
     assert.deepEqual([...of].sort((a, b) => a - b), of);
-    const appelants = tous.filter((f) => f !== ACTUALISER && f !== CRON && f !== FUTURLOG);
+    // Ticket d'une commande non expédiée (COMMANDES-NON-EXPEDIEES-1219) : `manuels` seulement, une fois, au clic d'une personne, intention journalisée avant.
+    const NON_EXPEDIEES = 'application/app/(app)/commandes-non-expediees/envoi-ticket.ts';
+    assert.ok(tous.includes(NON_EXPEDIEES));
+    const ne = readFileSync(new URL(NON_EXPEDIEES, racine), 'utf8');
+    assert.deepEqual([...ne.matchAll(/lancerPassage\(([^)]*)\)/g)].map((m) => m[1]), ["jeton, 'manuels'"]);
+    const on = ['demanderTicketCommande(', 'jetonDeclencheur(process.env)', 'journaliserLancementManuel(db', "lancerPassage(jeton, 'manuels')", 'noterIssueLancement(db'].map((x) => ne.indexOf(x));
+    assert.ok(on.every((i) => i > 0), String(on));
+    assert.deepEqual([...on].sort((a, b) => a - b), on);
+    const appelants = tous.filter((f) => f !== ACTUALISER && f !== CRON && f !== FUTURLOG && f !== NON_EXPEDIEES);
     assert.deepEqual(appelants, [
       'application/app/(app)/campagnes/commandes-campagne.ts',
       'application/app/(app)/dossiers/[id]/commandes-envoi-manuel.ts', 'application/app/(app)/dossiers/[id]/commandes-relance.ts',

@@ -11,7 +11,7 @@ export interface Reprise { source: SourceApi; operation: OperationApi; objet: st
 const OBJET = /^[A-Za-z0-9_:-]{1,100}$/;
 const codeSur = (c: string | null | undefined): string | null => (c && /^[A-Za-z0-9_]{1,60}$/.test(c) ? c : null);
 
-// Prochain passage planifié (.github/workflows/passage.yml : 11 h du lundi au vendredi, 19 h 30 du dimanche au vendredi, heure de Paris) strictement
+// Prochain passage planifié (.github/workflows/passage.yml : 11 h et 19 h 30 du dimanche au vendredi, heure de Paris) strictement
 // après `m` : la collecte tourne à la fin de chaque passage (décision de Brow.X du 2026-12-15, plus de collecte toutes les 20 minutes) et rejoue les
 // lectures en échec. GitHub peut la retarder de quelques minutes : l'écran dit « vers ».
 export function prochainPassage(m: Date): Date {

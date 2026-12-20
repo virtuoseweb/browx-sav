@@ -93,6 +93,18 @@ describe('lot IA-5 : isolement de la proposition en ombre', () => {
     });
   }
 
+  // REPONSES-EXEMPLE-IA-1219 : les réponses enregistrées par l'équipe (store/reponses-equipe.ts) ne sont lues que par la réponse préparée (le passage, par
+  // store/reponses-pretes.ts) ; aucun job d'envoi, aucun store d'envoi, aucun fichier du routeur (core/) ne les atteint (jugé aussi par store/reponses-equipe.test.ts).
+  it('jobs d\'envoi, stores d\'envoi et core/ : jamais store/reponses-equipe.ts (exemples de la réponse préparée seulement)', () => {
+    const cible = join(RACINE, 'store/reponses-equipe.ts');
+    const coeur = fichiers(join(RACINE, 'core')).filter((f) => !estTest(f));
+    for (const [nom, racines] of [['jobs d\'envoi', racinesJobs], ['store des envois', envoisStore], ['core/', coeur]] as const) {
+      const graphe = atteints([...racines], [join(RACINE, 'jobs/passage.ts')]);
+      assert.ok(racines.length > 2 && graphe.size >= racines.length, `${nom} : graphe vide`);
+      assert.ok(!graphe.has(cible), `${nom} atteint les réponses de l'équipe par ${graphe.get(cible)?.join(' → ')}`);
+    }
+  });
+
   it('application : le proposeur n\'est atteint que par proposer-reponse.ts et reponses-equipe.ts, qui ne citent jamais la table propositions', () => {
     const graphe = atteints([...racinesApplication], AUTORISES_APPLICATION);
     // Le graphe est réel : les deux fichiers autorisés sont bien atteints par la page, et rien d'autre n'atteint les cibles.

@@ -131,6 +131,6 @@ ordre ; chacune débloque la suivante. Aucune n'est faite par Claude sans son ac
 6. **Ménage** : fait le 2026-12-04. Branche Neon `essai-ecriture-20261111` supprimée sur accord de Simon, absence vérifiée dans la liste des branches.
 7. **Remise à Brow.X** : mode d'emploi `docs/mode-emploi.md` (livrable L3), une séance de prise en main, adresses autorisées confirmées.
 
-Horaires des passages (§5 de `docs/application.md`, tranché le 2026-11-12) : fixes, 11 h 07 du lundi au vendredi et 19 h 37 du dimanche au vendredi (Brow.X, 2026-11-30 ; avant : 11 h 07 et 16 h 07), posés dans cron-job.org ;
+Horaires des passages (§5 de `docs/application.md`, tranché le 2026-11-12) : fixes, 11 h 07 et 19 h 37 du dimanche au vendredi (Brow.X, 2026-11-30 et 2026-12-17 ; avant : 11 h 07 et 16 h 07 du lundi au vendredi), posés dans cron-job.org ;
 les changer = modifier les tâches du cron externe (quatre avec la veille et le récapitulatif) (et `jobs/veille.ts`, qui contrôle ces créneaux). Pas de créneaux réglables dans
 l'application : chaque exécution GitHub coûte des minutes, et deux passages par jour suffisent au volume (≈ 20 demandes).

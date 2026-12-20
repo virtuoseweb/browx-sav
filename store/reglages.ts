@@ -9,6 +9,7 @@
 // §8.4), notée dans le journal comme --accord-simon de jobs/disjoncteur.ts. Toute modification exige une confirmation explicite.
 import { CLES_ETIQUETTES, positionDeValeur as positionEtiquetteDeValeur, sujetDeCle as sujetEtiquette } from '../core/etiquettes.ts';
 import { CLE_CONSTAT_FUTURLOG } from '../core/futurlog-constat.ts';
+import { CLES_NON_EXPEDIEES, CLE_NON_EXPEDIEES_ACTIVES, CLE_NON_EXPEDIEES_JOURS, nonExpedieesActivesDeValeur, nonExpedieesJoursDeValeur } from '../core/commandes-non-expediees.ts';
 import { CLES_RELANCE_FUTURLOG, CLE_DELAI_RELANCE_FUTURLOG, CLE_RELANCE_FUTURLOG_ACTIVE, CLE_RELANCE_FUTURLOG_MAX, delaiRelanceFuturlogDeValeur, relanceActiveDeValeur, relanceFuturlogMaxDeValeur } from '../core/relance-futurlog.ts';
 import { CLES_MARCHE, CLE_SUITE_PIECES, CLE_VALIDATION_TEXTES, marcheDeValeur, suitePiecesDeValeur, validationTextesDeValeur } from '../core/flux.ts';
 import { CLE_ECHEANCES, CLES_DELAIS, delaisDeValeurs, echeancesOuvertesDeValeur } from './conversations.ts';
@@ -150,6 +151,10 @@ export const CLE_JUGE = 'juge_actif';
 // TRADUCTION-1215 : réponse proposée dans la langue de la cliente (réponse type, proposition) : traduite dans le champ, envoyée au clic seulement.
 // Absente = coupée.
 export const CLE_REPONSES_LANGUE_CLIENTE = 'reponses_langue_cliente';
+// REPONSES-EXEMPLE-IA-1219 (Brow.X, 2026-12-19) : les réponses enregistrées par l'équipe servent d'exemples de ton à la réponse préparée seulement
+// (core/exemples-equipe.ts, store/reponses-pretes.ts). ABSENTE = OUVERTE (seul `oui` ou l'absence ouvrent, toute autre valeur coupe) ; couper : toute
+// l'équipe ; rouvrir : administration.
+export const CLE_REPONSES_EXEMPLES = 'reponses_exemples_ia';
 // FACTURES-1219 (Brow.X, 2026-12-19) : mode des factures. `simple` (défaut, comme Simple Invoice) : correction libre, même numéro ; `pro` : facture rectificative (-R1) et avoir.
 export const CLE_FACTURES_MODE = 'factures_mode';
 // Relevé des tickets Futurlog au portail MyFuturLog (jobs/portail-futurlog.ts), réservé à l'administration dans les deux sens (il se connecte au
@@ -161,6 +166,9 @@ export const CLE_PORTAIL_FUTURLOG = 'portail_futurlog_actif';
 // client ; `non` coupe ; illisible coupe), délai en jours calendaires (1 à 30, défaut 4) et plafond de sûreté (1 à 30, défaut 10). Administration seule,
 // dans les deux sens : la relance écrit chez Futurlog. Rien ne part tant que les envois du service et le mode du flux ne sont pas en envoi (ligne simulée).
 export { CLE_RELANCE_FUTURLOG_ACTIVE, CLE_DELAI_RELANCE_FUTURLOG, CLE_RELANCE_FUTURLOG_MAX };
+// Commandes payées non expédiées (COMMANDES-NON-EXPEDIEES-1219, core/commandes-non-expediees.ts) : interrupteur (absent = coupé ; couper : toute l'équipe, rouvrir :
+// administration) et délai en jours ouvrés (1 à 10, défaut 2 ; administration). Lecture seule chez Shopify, aucun envoi : le ticket part au clic d'une personne.
+export { CLE_NON_EXPEDIEES_ACTIVES, CLE_NON_EXPEDIEES_JOURS };
 const estCleRelanceFuturlog = (cle: string): boolean => (CLES_RELANCE_FUTURLOG as readonly string[]).includes(cle);
 // Actions du service (H12 b, H13 ; core/gestes-positions.ts) : une position par action (annulation, modification d'adresse, renvoi, remboursement),
 // absente = défaut de la clé (annulation et remboursement : `confirme` ; le reste : coupé). L'équipe coupe ; « préparé puis confirmé » est réservé à
@@ -183,7 +191,7 @@ export const CLES_REGLABLES: readonly string[] = [
   CLE_LECTURE_PIECES, CLE_FILS_REJOUES, CLE_MOTEUR, CLE_ECHEANCES, CLE_DELAI_RELANCE, CLE_DELAI_CLOTURE, CLE_FIN_ATTENTE, ...CLES_DEUX_POSITIONS, ...CLES_CONNAISSANCE, CLE_VALEURS_RELECTURE, CLE_JUGE, ...CLES_GESTES_LISTE,
   CLE_GESTE_REMBOURSEMENT, ...CLES_PLAFONDS, ...CLES_PREUVES_LISTE, CLE_DISJONCTEUR_GESTES, CLE_RENVOI_APRES_PERTE, ...CLES_PLAFONDS_BASE, CLE_REMBOURSEMENT_PERIMETRE,
   ...CLES_MAIL_FUTURLOG, CLE_SUIVI_LIVRE, CLE_MANQUE_PAR_LIGNES, CLE_RENVOI_SUR_MANQUE, CLE_CONSTAT_LU_FUTURLOG, CLE_MOTEUR_ENVOI, CLE_BROUILLONS_OUVERTS,
-  CLE_PORTAIL_FUTURLOG, ...CLES_RELANCE_FUTURLOG, ...CLES_MARCHE, CLE_SUITE_PIECES, CLE_VALIDATION_TEXTES, CLE_MOTEUR_LEVEES,
+  CLE_PORTAIL_FUTURLOG, ...CLES_RELANCE_FUTURLOG, ...CLES_NON_EXPEDIEES, ...CLES_MARCHE, CLE_SUITE_PIECES, CLE_VALIDATION_TEXTES, CLE_MOTEUR_LEVEES,
   CLE_REDACTION_OMBRE, CLE_REDACTION_ENVOI, CLE_REDACTION_MAX_JOUR, CLE_APPRIS_ACTIFS, CLE_APPRIS_MAX, ...CLES_SUITE,
   // Actions A (2026-11-23, core/futurlog-constat.ts) : lecture de la réponse de Futurlog aux tickets F1 et F3, en ombre (absente = active).
   CLE_CONSTAT_FUTURLOG,
@@ -192,7 +200,7 @@ export const CLES_REGLABLES: readonly string[] = [
   // Module Marketing (lot M1, 2026-11-24, core/marketing-reglages.ts) : module (coupé par défaut, administration), envoi (ombre ; envoi : administration,
   // panneau), quota du jour (30 au plus) et fréquence par cliente ; lot M2 : appels à l'agent de contenu par jour ; lot M3 : fenêtre d'attribution des ventes.
   CLE_MARKETING_ACTIF, CLE_MARKETING_ENVOI, CLE_MARKETING_QUOTA, CLE_MARKETING_FREQUENCE, CLE_MARKETING_CONTENU_MAX, CLE_MARKETING_ATTRIBUTION,
-  CLE_REPONSES_LANGUE_CLIENTE,
+  CLE_REPONSES_LANGUE_CLIENTE, CLE_REPONSES_EXEMPLES,
   CLE_FACTURES_MODE,
   // Étiquettes de l'équipe par sujet (ETIQUETTES-1215, core/etiquettes.ts) : une clé par sujet, trois positions, appliquées en ombre seulement.
   ...CLES_ETIQUETTES,
@@ -248,10 +256,12 @@ export function valeurEffective(cle: string, brute: string | null): string {
   if (cle === CLE_ENQUETE || cle === CLE_PROPOSITION || cle === CLE_SOUS_CATEGORIE || cle === CLE_MOTEUR || cle === CLE_VALEURS_RELECTURE || cle === CLE_JUGE || cle === CLE_REPONSES_LANGUE_CLIENTE) return brute === 'oui' ? 'oui' : 'non';
   if (cle === CLE_FACTURES_MODE) return brute === 'pro' ? 'pro' : 'simple';
   if (sujetEtiquette(cle) !== null) return positionEtiquetteDeValeur(sujetEtiquette(cle)!, brute); // santé : jamais `service` (lève)
-  if (cle === CLE_PORTAIL_FUTURLOG) return brute === null || brute === 'oui' ? 'oui' : 'non';
+  if (cle === CLE_PORTAIL_FUTURLOG || cle === CLE_REPONSES_EXEMPLES) return brute === null || brute === 'oui' ? 'oui' : 'non';
   if (cle === CLE_RELANCE_FUTURLOG_ACTIVE) return relanceActiveDeValeur(brute) ? 'oui' : 'non';
   if (cle === CLE_DELAI_RELANCE_FUTURLOG) return String(delaiRelanceFuturlogDeValeur(brute));
   if (cle === CLE_RELANCE_FUTURLOG_MAX) return String(relanceFuturlogMaxDeValeur(brute));
+  if (cle === CLE_NON_EXPEDIEES_ACTIVES) return nonExpedieesActivesDeValeur(brute) ? 'oui' : 'non';
+  if (cle === CLE_NON_EXPEDIEES_JOURS) return String(nonExpedieesJoursDeValeur(brute));
   if (CLES_INTERRUPTEURS_OMBRE.includes(cle)) return ouvertDeValeurSuite(brute) ? 'oui' : 'non';
   if (cle === CLE_SUITE_ENVOI) return suiteEnvoiDeValeur(brute);
   if (cle === CLE_SUITE_TOURS_MAX) return String(suiteToursMaxDeValeur(brute));
@@ -353,13 +363,15 @@ export function sensDuChangement(cle: string, avant: string | null, apres: strin
   // Étiquettes (décision de Simon du 2026-12-15, 12 h 33 : « c'est à l'équipe de statuer elle-même ») : toute l'équipe, dans les trois sens. Elles ne
   // s'appliquent qu'en ombre et ne font que rendre une demande à l'équipe ; la santé ne peut jamais être `service` (valeurEffective lève).
   if (sujetEtiquette(cle) !== null) return 'arret';
-  if (cle === CLE_REPONSES_LANGUE_CLIENTE) return apres === 'non' ? 'arret' : 'depart'; // couper : toute l'équipe ; ouvrir : administration
+  if (cle === CLE_REPONSES_LANGUE_CLIENTE || cle === CLE_REPONSES_EXEMPLES) return apres === 'non' ? 'arret' : 'depart'; // couper : toute l'équipe ; ouvrir : administration
   if (cle === CLE_FACTURES_MODE) return apres === 'simple' ? 'arret' : 'depart'; // FACTURES-1219 : revenir au mode simple : toute l'équipe ; mode pro : administration
   if (cle === CLE_VALIDATION_TEXTES) return apres === 'oui' ? 'arret' : 'depart'; // exiger la validation des textes : arrêt ; la lever : administration
   if (cle === CLE_ENQUETE || cle === CLE_PROPOSITION || cle === CLE_SOUS_CATEGORIE || cle === CLE_LECTURE_PIECES || cle === CLE_MOTEUR || cle === CLE_VALEURS_RELECTURE || cle === CLE_JUGE || cle === CLE_PORTAIL_FUTURLOG) return apres === 'oui' ? 'depart' : 'arret';
   if (cle === CLE_FILS_REJOUES) return 'depart'; // jamais un arrêt : réservé à l'administration dans les deux sens (changerReglage)
   if (estCleRelanceFuturlog(cle)) return 'depart'; // relances Futurlog : administration dans les deux sens (elles écrivent chez Futurlog)
   if (cle === CLE_ECHEANCES) return apres === 'oui' ? 'depart' : 'arret';
+  if (cle === CLE_NON_EXPEDIEES_ACTIVES) return apres === 'oui' ? 'depart' : 'arret'; // couper : toute l'équipe ; rouvrir (une lecture Shopify par passage) : administration
+  if (cle === CLE_NON_EXPEDIEES_JOURS) return 'depart'; // administration
   if ((CLES_CONNAISSANCE_ADMIN as readonly string[]).includes(cle)) return apres === 'oui' ? 'depart' : 'arret';
   if (cle === CLE_RECHERCHES_EXEC) return 'depart'; // réservé à l'administration dans les deux sens (fait travailler l'IA)
   if (cle === CLE_GESTE_BASE) return apres === 'coupe' ? 'arret' : 'depart'; // l'équipe coupe ; « à confirmer » et « automatique » : administration

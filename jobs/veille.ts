@@ -1,5 +1,5 @@
 // Veille du passage manquant (docs/routage.md R15 d, §6, §8.4) : `node --env-file=.env jobs/veille.ts [--force]`, lancé par
-// .github/workflows/veille.yml à 19 h 50 (Paris, dimanche à vendredi). Pour chaque créneau du jour (11 h et 19 h 30 du lundi au vendredi, 19 h 30 seul le dimanche) dont l'heure de contrôle (début + 20 min)
+// .github/workflows/veille.yml à 19 h 50 (Paris, dimanche à vendredi). Pour chaque créneau du jour (11 h et 19 h 30 du dimanche au vendredi) dont l'heure de contrôle (début + 20 min)
 // est passée : aucun passage RÉUSSI démarré dans [début - 10 min, début + 2 h] = alerte `passage_manquant` (absent, non terminé ou
 // en échec ; interrupteur d'arrêt actif noté dans le détail, car un passage arrêté par l'interrupteur n'écrit aucune ligne). L'alerte est
 // écrite dans `alertes` quoi qu'il arrive, résumée dans GITHUB_STEP_SUMMARY ; l'e-mail ne part que par jobs/actions.ts (alertes_actives,
@@ -28,7 +28,7 @@ export interface Creneau {
   debut: Date;
 }
 
-// Créneaux du jour (heure de Paris : 11 h et 19 h 30 du lundi au vendredi, 19 h 30 seul le dimanche, rien le samedi) dont l'heure de contrôle est passée.
+// Créneaux du jour (heure de Paris : 11 h et 19 h 30 du dimanche au vendredi, rien le samedi) dont l'heure de contrôle est passée.
 export function creneauxAttendus(maintenant: Date): Creneau[] {
   const p = partiesParis(maintenant);
   return passagesDuJour(p.annee, p.mois, p.jour).map((c) => ({ nom: c.nom, debut: instantParis(p.annee, p.mois, p.jour, c.heure, c.minute) }))

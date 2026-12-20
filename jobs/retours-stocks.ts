@@ -20,6 +20,11 @@ import type { Db } from '../store/db.ts';
 import { garderRetours, remplacerStocks, remplacerVariantes, signalerColisRevenus, variantesAutorisees } from '../store/logistique.ts';
 import type { BilanVariantes, ColisRevenu } from '../store/logistique.ts';
 import type { DecisionEntree } from '../store/db.ts';
+import { lireErreursCommandes } from '../connectors/futurlog.ts';
+import { lireCommandesNonExpediees } from '../connectors/shopify-non-expediees.ts';
+import { faitsDesCommandes, garderNonExpediees, nonExpedieesActives, nonExpedieesJours } from '../store/commandes-non-expediees.ts';
+import { releverNonExpediees } from './commandes-non-expediees.ts';
+import type { DepotNonExpediees, LecteursNonExpediees } from './commandes-non-expediees.ts';
 
 const JOUR_MS = 86_400_000;
 
@@ -30,6 +35,8 @@ export interface DepotLogistique {
   signalerColisRevenus?(maintenant: Date): Promise<number>;
   // NOMS-PRODUITS-SKU-1202 : absent, aucun relevé de variantes (fermé par construction : `actives` et `remplacer` vont ensemble).
   variantes?: { actives(): Promise<boolean>; remplacer(v: LectureVariantes['variantes'], maintenant: Date): Promise<BilanVariantes | null> };
+  // COMMANDES-NON-EXPEDIEES-1219 : commandes payées non expédiées (jobs/commandes-non-expediees.ts). Absent : aucun relevé.
+  nonExpediees?: DepotNonExpediees;
 }
 
 // Alerte d'un colis revenu : exception urgente du fil (même mécanisme que les exceptions de l'exécuteur : jobs/actions.ts decisionException, appelée par
@@ -46,6 +53,7 @@ export const depotLogistiqueReel = (db: Db, alerte?: (c: ColisRevenu) => Decisio
   garderRetours: (r, m) => garderRetours(db, r, m),
   remplacerStocks: (s, m) => remplacerStocks(db, s, m),
   variantes: { actives: () => variantesAutorisees(db), remplacer: (v, m) => remplacerVariantes(db, v, m) },
+  nonExpediees: { actives: () => nonExpedieesActives(db), jours: () => nonExpedieesJours(db), faits: (n, e) => faitsDesCommandes(db, n, e), garder: (l, m) => garderNonExpediees(db, l, m) },
   ...(alerte === undefined ? {} : { signalerColisRevenus: (m: Date) => signalerColisRevenus(db, alerte, m) }),
 });
 
@@ -53,13 +61,17 @@ export interface LecteursLogistique {
   lireRetours(depuis: Date): Promise<RetourFuturlog[]>;
   lireStocks(): Promise<StockFuturlog[]>;
   lireVariantes?(): Promise<LectureVariantes>; // absent : aucun relevé de variantes (tests, passage sans accès Shopify)
+  nonExpediees?: LecteursNonExpediees; // absent : aucun relevé des commandes non expédiées (tests, passage sans accès Shopify)
 }
 
 // `shopify` absent : pas de relevé de variantes. Le jeton est obtenu à chaque relevé, après le contrôle du réglage (jobs/retours-stocks releverRetoursEtStocks).
 export const lecteursReels = (config: ConfigFuturlog, shopify?: ConfigShopify): LecteursLogistique => ({
   lireRetours: (depuis) => lireRetours(config, depuis),
   lireStocks: () => lireStocks(config),
-  ...(shopify === undefined ? {} : { lireVariantes: async () => lireVariantes(shopify, (await obtenirJeton(shopify)).jeton) }),
+  ...(shopify === undefined ? {} : {
+    lireVariantes: async () => lireVariantes(shopify, (await obtenirJeton(shopify)).jeton),
+    nonExpediees: { lireCommandes: async (m: Date) => lireCommandesNonExpediees(shopify, (await obtenirJeton(shopify)).jeton, m), lireErreurs: () => lireErreursCommandes(config) },
+  }),
 });
 
 // Code court d'une panne : celui du connecteur (sûr par construction), sinon `base` pour une écriture refusée, sinon `interne`.
@@ -138,5 +150,7 @@ export async function releverRetoursEtStocks(
       journal(`variantes Shopify : relevé en échec (${code}), le dernier relevé est gardé`);
     }
   }
+  // COMMANDES-NON-EXPEDIEES-1219 : cinquième moitié, indépendante ; réglage lu avant tout appel, ne lève jamais.
+  if (lecteurs.nonExpediees !== undefined && depot.nonExpediees !== undefined) Object.assign(comptes, await releverNonExpediees(depot.nonExpediees, lecteurs.nonExpediees, maintenant, journal));
   return comptes;
 }

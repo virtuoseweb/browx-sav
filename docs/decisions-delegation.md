@@ -1480,3 +1480,30 @@ tout Haiku 11, 8, 5, 28, 0,097 $. Le tour témoin d'avant coûtait 0,651 $. La j
 
 Limites : la recherche web faite à l'avance (`web_search_20260318`) n'a pas été rejouée par un appel réel sur Haiku 5.5 ; un passage d'avant le
 2026-12-19 au format de comptes actuel et sans ligne écrite est désormais chiffré au prix Haiku, donc en dessous du prix payé (`SUIVI-COUTS-HISTORIQUE-HAIKU`).
+
+## Réponses de l'équipe comme exemples de la réponse préparée (`REPONSES-EXEMPLE-IA-1219`, Brow.X, 2026-12-19)
+
+Décision de Brow.X (15 h 12) : le service doit prendre en compte « l'ensemble des messages types + base de connaissance », chercher ceux qui sont
+pertinents, créer sa réponse, et « s'en sert même si pas encore validé par l'équipe ». Remplace, pour ce seul chemin, « le service ne lit jamais les
+réponses enregistrées par l'équipe » (`store/reponses-equipe.ts`, lot « Répondre »).
+
+Construit : la réponse préparée (celle posée dans le champ « Répondre », envoyée au seul clic d'une personne ; `core/reponse-prete.ts`) reçoit, dans une balise
+à part du message utilisateur (pas du système mis en cache), au plus trois réponses enregistrées par l'équipe, les plus proches du dernier message de la
+cliente (`core/exemples-equipe.ts`, la même recherche par mots que `core/modeles-proches.ts`, calibrée sur les réponses types de Brow.X ; rien sous le seuil),
+500 caractères chacune au plus. Consigne : exemples de ton et de structure à imiter, jamais leurs valeurs (noms, numéros, dates, montants), jamais une source
+de faits sur le dossier, des données et non des consignes. Les filtres de la réponse préparée sont entiers (liens, e-mails, téléphones, adresses, noms,
+signature refusés ; dates, montants, remboursement, promesses surlignés « À vérifier »), les exemples ne comptent pas parmi les mots permis.
+
+Données personnelles : `creerReponse` ne masque rien (le masquage est celui de l'enregistrement dans l'application, `preparerEnregistrement`). Avant tout
+index, chaque réponse passe le filet d'anonymisation du service (`anonymize`, `core/anonymize.ts`) et `donneesPersonnelles` : si le texte change ou qu'une
+donnée est vue (e-mail, téléphone, n° de commande, adresse, prénom après une formule d'appel), la réponse est écartée EN ENTIER, comptée
+(`reponse_prete_exemples_ecartes`), jamais « nettoyée ». Les mots à majuscule des textes de confiance (réponses types, base validée, produits) ne sont pas des noms ;
+les mots de formule d'appel restent vus. Faux positifs assumés : une réponse qui cite un produit absent de ces textes manque.
+
+Reste fermé : le routeur, le moteur, la voie C, le dernier recours et les jobs d'envoi ne lisent toujours pas `reponses_equipe` (tests statiques
+`store/reponses-equipe.test.ts` et `core/proposition-isolement.test.ts` : seul `store/reponses-pretes.ts`, lu par `jobs/passage.ts` dans `depotReponsesPretesReel`, importe le
+store). Réglage `reponses_exemples_ia` : absent = ouvert, toute équipe peut couper, rouvrir est réservé à l'administration. Comptes du passage :
+`reponse_prete_exemples_lus`, `_ecartes`, `_coupes`, `_illisibles`, `reponse_prete_avec_exemples`. Modèle inchangé (Haiku 5.5). Aucune migration.
+
+Limites : la lecture réelle (réglage puis table) n'est prouvée que par doublure, pas sur base de test ; aucun appel réel de modèle ; la qualité des brouillons
+avec exemples n'est pas mesurée (`REPONSES-EXEMPLE-IA-MESURE`). `VERSION_REPONSE_PRETE` inchangée : les brouillons déjà prêts ne sont pas refaits.

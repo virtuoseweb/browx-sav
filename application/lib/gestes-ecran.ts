@@ -8,7 +8,7 @@
 import { articlesManquants, articlesRenvoyes, etapeSuivante, porteReponseGeste, reponseDuRenvoi } from '../../core/gestes.ts';
 import type { EtapeGeste, LigneRenvoi, MotifPorte, PositionGeste, ReglagesPorte, TypeGeste } from '../../core/gestes.ts';
 import { ErreurModele, rendreNouveauDe } from '../../core/modeles.ts';
-import { cheminRemboursement, ficheDansLePerimetre, plafondRemboursement, REGLES_EXECUTABLES, versionApiPermise } from '../../core/remboursement.ts';
+import { cheminRemboursement, ficheDansLePerimetre, plafondRemboursement, REGLE_EQUIPE, REGLES_DU_SERVICE, REGLES_EXECUTABLES, versionApiPermise } from '../../core/remboursement.ts';
 import type { RegleRemboursement } from '../../core/remboursement.ts';
 import { CLES_PREUVES, CLE_REMBOURSEMENT_PERIMETRE, perimetreRemboursementDeValeur, SANS_PLAFOND } from '../../core/gestes-positions.ts';
 import type { PerimetreRemboursement, PlafondRemboursement } from '../../core/gestes-positions.ts';
@@ -72,8 +72,10 @@ export function modeRemboursement(
   const v = (k: string): string | null => r[k]?.effective ?? null;
   if ((f.detail ?? null) !== null) return 'rendue';
   const lie = f.gesteId !== null;
-  if (!ficheDansLePerimetre(perimetreAffiche(r), f) || !(f.filConnu ?? lie)) return 'personne';
-  if (!REGLES_EXECUTABLES.includes(f.regle as RegleRemboursement) || !versionApiPermise(versionApi)) return 'personne';
+  // Demande de l'équipe (REMBOURSEMENT-EQUIPE-1219) : aucune réponse à la cliente, donc aucune conversation exigée ; au clic seulement (plus bas).
+  const equipe = f.regle === REGLE_EQUIPE;
+  if (!ficheDansLePerimetre(perimetreAffiche(r), f) || !(equipe || (f.filConnu ?? lie))) return 'personne';
+  if (!REGLES_DU_SERVICE.includes(f.regle as RegleRemboursement) || !versionApiPermise(versionApi)) return 'personne';
   if (f.montantProposeCentimes === null) return 'personne'; // montant absent : l'exécuteur la rend à une personne
   // Premier clic vaut preuve (Simon, 2026-11-23) : sans preuve posée, « Je valide » fait le premier remboursement (position « à confirmer ») ; le service ne
   // rembourse seul (automatique, sans clic) qu'avec la preuve posée (core/remboursement.ts remboursementPermis).
@@ -91,6 +93,11 @@ export function modeRemboursement(
     ? plafonds.parRemboursementCentimes !== null && plafonds.parJourCentimes !== null
     : plafondRemboursement(f.montantProposeCentimes, plafonds, 0) === null;
   const vu = (f.valideePar ?? null) !== null;
+  // Demande de l'équipe : jamais seule, seulement par « Je valide » en position « à confirmer » (core/remboursement.ts remboursementPermis).
+  if (equipe) {
+    const clic = cheminRemboursement(position, true, porte);
+    return position === 'confirme' && clic.ouverte && clic.position === 'confirme' ? 'service_au_clic' : 'personne';
+  }
   const seul = cheminRemboursement(position, false, porte);
   if (preuve && !vu && seul.ouverte && seul.position === 'auto' && dansLesPlafonds) return 'service_seul';
   const clic = cheminRemboursement(position, true, porte);

@@ -3,8 +3,10 @@
 import { and, eq, isNotNull, sql } from 'drizzle-orm';
 import type { Db } from './db.ts';
 import { reponsesPretes } from './schema-fils.ts';
+import { listerReponses } from './reponses-equipe.ts';
+import { CLE_REPONSES_EXEMPLES } from './reglages.ts';
 import type { PassageAVerifier } from './schema-fils.ts';
-import { decisions, enquetesExamens, modelesVersions } from './schema.ts';
+import { decisions, enquetesExamens, modelesVersions, parametres } from './schema.ts';
 import { depotEnqueteReel } from './enquetes.ts';
 import { lireFilsGardes } from './fils-gardes.ts';
 import { ticketsDuDossier } from './messages-portail.ts';
@@ -12,6 +14,7 @@ import { stripQuoted } from '../core/anonymize.ts';
 import { MODELES_CATALOGUE } from '../core/catalogue-modeles.ts';
 import { DOSSIER_MODELES, lireMd } from '../core/modeles.ts';
 import { construireFaits } from '../core/enquete.ts';
+import type { ReponseEquipeLue } from '../core/exemples-equipe.ts';
 import type { DemandeAPreparer, EchangeFuturlog, EtatCommande, GesteConseille, MessageConversation, PratiqueEquipe, ReponseTypeLue } from '../core/reponse-prete.ts';
 import { GESTES_CONSEILLES, VERSION_REPONSE_PRETE, etatCommandeDuContexte } from '../core/reponse-prete.ts';
 
@@ -146,4 +149,13 @@ export async function pratiqueEquipe(db: Pick<Db, 'execute'>, avant: Date | null
     }
   }
   return [...groupes.values()];
+}
+
+// REPONSES-EXEMPLE-IA-1219 : réponses enregistrées par l'équipe (table lue par ce module seulement, hors l'application : tests d'isolement de
+// store/reponses-equipe.test.ts), remises à la réponse préparée comme exemples de ton. Réglage `reponses_exemples_ia` : absent = ouvert ; toute autre
+// valeur que `oui` coupe (`null`, aucune lecture de la table). Une réponse non validée par l'équipe sert aussi : le brouillon est relu et envoyé par une personne.
+export async function reponsesEquipePourExemples(db: Pick<Db, 'select'>): Promise<ReponseEquipeLue[] | null> {
+  const [l] = await db.select({ valeur: parametres.valeur }).from(parametres).where(eq(parametres.cle, CLE_REPONSES_EXEMPLES));
+  if (l !== undefined && l.valeur !== 'oui') return null;
+  return (await listerReponses(db)).map((r) => ({ id: r.id, titre: r.titre, texte: r.texte }));
 }

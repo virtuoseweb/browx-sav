@@ -129,7 +129,7 @@ export const STATUTS_TICKET_MANUEL = ['planifie', 'en_cours', 'envoye', 'echec',
 export type StatutTicketManuel = (typeof STATUTS_TICKET_MANUEL)[number];
 export const ticketsManuels = pgTable('tickets_manuels', {
   id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
-  dossierId: integer('dossier_id').notNull(),
+  dossierId: integer('dossier_id'), // null : ticket demandé depuis la liste des commandes non expédiées (migration 0099, COMMANDES-NON-EXPEDIEES-1219)
   commande: text('commande'),
   ticketCible: text('ticket_cible'),
   sujet: text('sujet'),
@@ -150,4 +150,6 @@ export const ticketsManuels = pgTable('tickets_manuels', {
   check('tickets_manuels_detail', sql`char_length(${t.detail}) <= 200`),
   index('tickets_manuels_dossier').on(t.dossierId, t.creeLe),
   index('tickets_manuels_statut').on(t.statut),
+  // Migration 0099 : jamais deux nouveaux tickets sans dossier pour la même commande (double clic, deux équipières).
+  uniqueIndex('tickets_manuels_commande_sans_dossier').on(t.commande).where(sql`${t.dossierId} is null and ${t.ticketCible} is null and ${t.statut} in ('planifie', 'en_cours', 'envoye', 'ambigu')`),
 ]);

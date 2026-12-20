@@ -2,7 +2,7 @@
 // seulement ; sans elle les tests à base sont sautés) et les VRAIES sources (base, Gmail par fetch global simulé). Seul le client Anthropic est
 // une doublure : il rejoue un script et garde une copie de tout ce qu'il reçoit, pour relire ce qui part vers le modèle. Aucun appel réseau.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { after, afterEach, before, beforeEach, describe, it } from 'node:test';
 import { reessais } from '../../connectors/gmail.ts';
 import { VERSION_TARIF } from '../../core/prix-claude.ts';
@@ -10,6 +10,7 @@ import { ouvrir } from '../../store/db.ts';
 import type { Base } from '../../store/db.ts';
 import * as s from '../../store/schema.ts';
 import { ISSUES_AGENT, MODELES_AGENT_BASE, OUTILS_AGENT_BASE } from '../../store/schema.ts';
+import { retoursFuturlog } from '../../store/schema-logistique.ts';
 import {
   ACTIONS_BOUTIQUE, APPELS_TOUR_MAX, FIL_CARACTERES_MAX, FIL_MESSAGES_MAX, MARGE_LECTURE_MS, QUESTION_MAX, REPLI, TEXTES_FIXES_AGENT, TOURS_MAX, entreesAgent,
   interroger, outilsBoutique, phraseSure, poserQuestion, requeteSure,
@@ -263,6 +264,58 @@ function outilFactice(code: string, vus: number[], lignes = ['Ligne'], ms = 0): 
 }
 const boucle = (client: ClientAgent, outils: Outil[], b: Record<string, unknown> = {}, jetonsRestants = 1e9) =>
   interroger(client, { portee: 'boutique', modele: 'claude-sonnet-5-5', question: 'q', outils, actions: ACTIONS_BOUTIQUE, commande: null, jetonsRestants }, b as any);
+
+// Outil à entrée (colis_revenus) : le schéma part au modèle, le code valide et passe la valeur à l'outil.
+function outilAvecEntree(vues: unknown[]): Outil {
+  const o = outilsBoutique({ db: {} as any, env: {}, maintenant: MAINTENANT }).find((x) => x.code === 'colis_revenus')!;
+  return { ...o, async lire(_ms, entree) { vues.push(entree); return LU(['Ligne']); } };
+}
+
+describe('outil à entrée : colis_revenus (sans base)', () => {
+  it('schéma strict envoyé au modèle, période de 1 à 90 jours ou null ; les autres outils restent sans paramètre', async () => {
+    const f = faux([tour(appel('colis_revenus', { jours: 45 })), tour(repondre('Rien.'))]);
+    await boucle(f.client, [outilAvecEntree([]), outilFactice('segments', [])]);
+    const [rev, seg] = ['colis_revenus', 'segments'].map((n) => f.recus[0].tools.find((t: any) => t.name === n));
+    assert.deepEqual(rev.input_schema.required, ['jours']);
+    assert.equal(rev.input_schema.additionalProperties, false);
+    assert.deepEqual(rev.input_schema.properties.jours.type, ['integer', 'null']);
+    assert.deepEqual(seg.input_schema.properties, {});
+    assert.match(rev.description, /retours annoncés au logisticien, rétractations comprises/);
+  });
+
+  it('valeur validée transmise à l’outil ; 0, 91, texte, décimale, clé en plus ou absente : refusés sans lecture', async () => {
+    const vues: unknown[] = [];
+    const bons = [{ jours: 1 }, { jours: 90 }, { jours: null }];
+    const mauvais = [{ jours: 0 }, { jours: 91 }, { jours: 120 }, { jours: '30' }, { jours: 2.5 }, { jours: 30, x: 1 }, {}, { jours: -3 }];
+    for (const [i, e] of [...bons, ...mauvais].entries()) {
+      const f = faux([tour(appel('colis_revenus', e)), tour(repondre('Rien.'))]);
+      await boucle(f.client, [outilAvecEntree(vues)]);
+      const retour = (f.recus[1].messages.at(-1).content as any[])[0];
+      assert.equal(Boolean(retour.is_error), i >= bons.length, JSON.stringify(e));
+    }
+    assert.deepEqual(vues, bons, 'seules les entrées valides atteignent l’outil');
+  });
+
+  it('une lecture par entrée : même période = « déjà lu », autre période = nouvelle lecture', async () => {
+    const vues: unknown[] = [];
+    const f = faux([tour(appel('colis_revenus', { jours: 30 }), appel('colis_revenus', { jours: 30 }), appel('colis_revenus', { jours: 7 })), tour(repondre('Rien.'))]);
+    await boucle(f.client, [outilAvecEntree(vues)]);
+    assert.deepEqual(vues, [{ jours: 30 }, { jours: 7 }]);
+    const retours = f.recus[1].messages.at(-1).content as any[];
+    assert.ok(/"deja_lu":true/.test(retours[1].content) && !/"deja_lu"/.test(retours[2].content));
+  });
+
+  it('la liste fermée des outils du schéma est celle de la dernière migration qui élargit agent_questions_outils', () => {
+    const dossier = new URL('../../store/migrations/', import.meta.url);
+    const fichiers = readdirSync(dossier).filter((f) => f.endsWith('.sql')).sort();
+    const derniere = fichiers.filter((f) => /^ALTER TABLE "agent_questions" ADD CONSTRAINT "agent_questions_outils"/m.test(readFileSync(new URL(f, dossier), 'utf8'))).at(-1)!;
+    const sql = readFileSync(new URL(derniere, dossier), 'utf8');
+    const m = /^ALTER TABLE "agent_questions" ADD CONSTRAINT "agent_questions_outils"[^\n]*array\[([^\]]*)\]/m.exec(sql);
+    assert.ok(m, derniere);
+    assert.deepEqual(m![1]!.split(',').map((x) => x.trim().replaceAll("'", '')), [...OUTILS_AGENT_BASE]);
+    assert.ok(OUTILS_AGENT_BASE.includes('colis_revenus'));
+  });
+});
 
 describe('boucle bornée (sans base)', () => {
   it('au plus une lecture par outil et par question ; un second appel rend « déjà lu »', async () => {
@@ -859,6 +912,38 @@ describe('agent sur base réelle', { skip: URL_BASE ? false : 'SAV_TEST_DATABASE
     assert.equal((await journal()).length, 1);
   });
 
+  it('colis_revenus sur la vraie base : même nombre et mêmes libellés d’état que l’écran, période bornée sur la date d’annonce, aucune donnée de cliente', async () => {
+    const jour = 86_400_000;
+    const ligne = (commande: string, jours: number, code: number | null, transporteur: string | null) => ({
+      commande, annonceLe: new Date(MAINTENANT.getTime() - jours * jour), etatCode: code, etat: 'x', revenuLe: null, transporteur, numeroSuivi: 'SUIVI-A', lignes: [], premiereVue: MAINTENANT, vuLe: MAINTENANT,
+    });
+    await base.sql`truncate retours_futurlog`;
+    await base.sql`delete from curseurs where cle = 'futurlog:retours'`;
+    await base.db.insert(retoursFuturlog).values([
+      ligne('#1', 2, 200, 'MRE_24R'), ligne('#2', 5, 215, 'MRE_24R'), ligne('#3', 10, 300, null), ligne('#4', 29, 300, 'MRE_24R'), ligne('#5', 29, 999, null),
+      ligne('#6', 31, 300, 'MRE_24R'), ligne('#7', 80, 200, null), ligne('#8', 120, 300, null),
+    ]);
+    await base.db.insert(s.curseurs).values({ cle: 'futurlog:retours', valeur: '2026-11-12T09:00:00.000Z' });
+    const o = outilsBoutique({ db: base.db, env: {}, maintenant: MAINTENANT }).find((x) => x.code === 'colis_revenus')!;
+    const lu = async (entree: unknown) => (await o.lire(5000, entree)) as any;
+    const trente = await lu({ jours: null });
+    assert.deepEqual([trente.donnees.jours, trente.donnees.total], [30, 5]);
+    assert.deepEqual(trente.donnees.par_etat, { 'Retour annoncé': 1, 'Retour livré à l’entrepôt': 1, 'Remis en stock': 2, 'Autre état': 1 });
+    assert.equal(trente.luLe.toISOString(), '2026-11-12T09:00:00.000Z');
+    assert.equal(Object.values(trente.donnees.par_transporteur).reduce((a: number, b) => a + (b as number), 0), 5);
+    assert.equal(((await lu({ jours: 90 })) as any).donnees.total, 7, 'le retour de 120 jours est hors période');
+    assert.equal(((await lu({ jours: 1 })) as any).donnees.total, 0);
+    const brut = JSON.stringify(trente);
+    for (const interdit of ['SUIVI-A', '#1', 'commande']) assert.ok(!brut.includes(interdit), interdit);
+    // Même état que l'écran : compterParEtat sur les lignes de la même requête.
+    const { retoursGardes } = await import('../../store/logistique.ts');
+    const { compterParEtat } = await import('./logistique.ts');
+    const ecran = compterParEtat((await retoursGardes(base.db)).lignes.filter((l) => l.annonceLe.getTime() >= MAINTENANT.getTime() - 90 * jour));
+    assert.deepEqual([ecran.annonce, ecran.livre, ecran.en_stock, ecran.autre], [2, 1, 3, 1]);
+    const quatre = ((await lu({ jours: 90 })) as any).donnees.par_etat;
+    assert.deepEqual([quatre['Retour annoncé'], quatre['Retour livré à l’entrepôt'], quatre['Remis en stock'], quatre['Autre état']], [2, 1, 3, 1], 'l’agent et l’écran donnent les mêmes nombres');
+  });
+
   it('portée boutique : outils d’agrégats seulement, aucun texte de conversation ni nom transmis, Gmail jamais lu', async () => {
     const f = faux([
       tour(appel('colis_immobiles'), appel('comptes_decisions'), appel('segments'), appel('ventes'), appel('lire_fil')),
@@ -870,7 +955,7 @@ describe('agent sur base réelle', { skip: URL_BASE ? false : 'SAV_TEST_DATABASE
     assert.equal(r.reponse.source, 'D’après Futurlog');
     assert.deepEqual(r.reponse.action, { libelle: 'Voir ce qui vous attend', href: '/dossiers?vue=a-vous' });
     assert.deepEqual(r.reponse.voirTout, { libelle: 'Voir les 7', href: '/#colis' }, 'colis immobiles : listés sur Aujourd’hui, total de l’outil');
-    assert.deepEqual(f.recus[0].tools.map((t: any) => t.name), ['colis_immobiles', 'segments', 'ventes', 'comptes_decisions', 'repondre']);
+    assert.deepEqual(f.recus[0].tools.map((t: any) => t.name), ['colis_immobiles', 'colis_revenus', 'segments', 'ventes', 'comptes_decisions', 'repondre']);
     assert.deepEqual(filsLus, [], 'aucune conversation lue');
     const envoye = JSON.stringify(f.recus);
     for (const interdit of [PIEGE.slice(0, 30), SENTINELLE_B, NOM_CLIENTE, 'example.test', 'fA', 'mA1']) assert.ok(!envoye.includes(interdit), interdit);

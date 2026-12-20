@@ -9,7 +9,7 @@
 //  - aucune relance RÉELLE de ce ticket n'est d'issue inconnue (`prevu`, `ambigu`) ni refusée (`echec`) : jamais rejouée, l'équipe vérifie ;
 //  - le dernier envoi du service sur ce ticket (création, puis dernière relance de la même piste) date d'au moins `delai_relance_futurlog_jours` jours
 //    calendaires, comptés en dates de Paris (lundi → vendredi pour 4 jours) : l'heure du créneau (11 h ou 19 h 30) ne décale jamais la relance d'un passage ;
-//  - on n'est pas samedi à Paris (aucun passage planifié ; un passage lancé à la main ne relance pas non plus) ; le dimanche soir relance ;
+//  - on n'est pas samedi à Paris (aucun passage planifié ; un passage lancé à la main ne relance pas non plus) ; le dimanche relance (11 h comme 19 h 30) ;
 //  - la source « Futurlog a répondu » est lisible à ce passage (e-mails lus en entier et ligne du portail relevée à ce passage, détail à jour) : sinon,
 //    le service ne sait pas, il ne relance pas et le compte ;
 //  - Futurlog n'a pas répondu depuis ce dernier envoi (e-mail de Futurlog sur ce n°, hors accusé `recue`, ou dernier message du portail de Futurlog) ;

@@ -67,7 +67,8 @@ set -u
 # FIL-FUTURLOG-1218 (2026-12-18) : fichier neuf jobs/tickets-manuels.test.ts 4 (porte, échec, ambigu jamais rejoué, annulation) ; jobs/portail-futurlog.test.ts 9 (fil gardé et rattrapé) ; MIN_TOTAL 2454 + 5 = 2459.
 # POURQUOI-LAISSEES-1219 (2026-12-19) : fichier neuf store/causes-laissees.test.ts 6 (sans plancher, la CI échouait) ; jobs/ombre-humain.test.ts 151 ; store/reponses-pretes.test.ts 6 ; MIN_TOTAL 2485 (CI du 2026-12-19 : 2485 passés).
 # RELANCE-NOUVEAU-FIL-1219 (2026-12-19) : fichier neuf store/equipe-ailleurs.test.ts 3 (équipe dernière autrice d'un autre fil du demandeur) ; MIN_TOTAL 2485 + 3 = 2488.
-MIN_TOTAL=2489
+# Soirée du 2026-12-19 (PR 49) : fichiers neufs application/lib/droits-rembourser-equipe.spec.ts 6, application/lib/non-expediees-rendu.spec.ts 7, jobs/commandes-non-expediees.test.ts 17, store/remboursements-equipe.test.ts 9 ; MIN_TOTAL + 39.
+MIN_TOTAL=2528
 # Plancher de tests passés PAR FICHIER, un pour chaque fichier trouvé (mesure du 2026-11-16, Postgres.app 18) ; un fichier sans plancher fait échouer le script.
 # Ajouter un fichier sur base = ajouter sa ligne ici (le message d'échec donne le nombre mesuré) et remonter MIN_TOTAL.
 plancher_de() {
@@ -88,6 +89,8 @@ plancher_de() {
     application/lib/droits-marche-flux.spec.ts) echo 3 ;;
     application/lib/droits-reglages-actions.spec.ts) echo 10 ;;
     application/lib/droits-remboursement.spec.ts) echo 13 ;;
+    application/lib/droits-rembourser-equipe.spec.ts) echo 6 ;;
+    application/lib/non-expediees-rendu.spec.ts) echo 7 ;;
     application/lib/droits-connaissance.spec.ts) echo 5 ;;
     application/lib/attentes-coherence.spec.ts) echo 4 ;;
     application/lib/apercu-equipe-base.spec.ts) echo 2 ;;
@@ -106,6 +109,7 @@ plancher_de() {
     application/lib/suite-exception.spec.ts) echo 3 ;;
     application/lib/ventes-agregees.spec.ts) echo 15 ;;
     application/lib/valeur-vide-base.spec.ts) echo 3 ;;
+    jobs/commandes-non-expediees.test.ts) echo 17 ;;
     jobs/dernier-auteur.test.ts) echo 6 ;;
     jobs/ecartes.test.ts) echo 2 ;;
     jobs/identite-passage.test.ts) echo 5 ;;
@@ -223,6 +227,7 @@ plancher_de() {
     store/reglages.test.ts) echo 57 ;;
     store/relance-fil.test.ts) echo 7 ;;
     store/remboursements.test.ts) echo 29 ;;
+    store/remboursements-equipe.test.ts) echo 9 ;;
     store/reponses-equipe.test.ts) echo 8 ;;
     store/revue-simulations.test.ts) echo 38 ;;
     store/simulations-texte.test.ts) echo 12 ;;

@@ -1,15 +1,14 @@
-// Calendrier de Brow.X : heure de Paris, jours fériés français calculés, passages de 11 h (lundi à vendredi) et de 19 h 30 (lundi à vendredi
-// et dimanche ; décision de Brow.X du 2026-11-30, remplace le passage de 16 h), fenêtre d'envoi 10 h 30 à 20 h 30 (le dimanche : 19 h à 20 h 30
-// seulement), âge minimal d'un message 30 minutes (spec §1.3 n° 5, §4 bis.1, C2).
+// Calendrier de Brow.X : heure de Paris, jours fériés français calculés, passages de 11 h et de 19 h 30 (dimanche à vendredi ; décision de Brow.X du
+// 2026-11-30, qui remplace le passage de 16 h, puis du 2026-12-17 : 11 h aussi le dimanche), fenêtre d'envoi 10 h 30 à 20 h 30, âge minimal d'un message 30 minutes (spec §1.3 n° 5, §4 bis.1, C2).
 // Aucune horloge implicite : tous les instants sont passés en argument.
 
 const FUSEAU = 'Europe/Paris';
 
 export type NomPassage = '11h' | '19h30';
-// `dimanche` : le créneau existe aussi le dimanche (seulement 19 h 30) ; le samedi, aucun créneau.
-export const PASSAGES: readonly { heure: number; minute: number; nom: NomPassage; dimanche: boolean }[] = [
-  { heure: 11, minute: 0, nom: '11h', dimanche: false },
-  { heure: 19, minute: 30, nom: '19h30', dimanche: true },
+// Dimanche à vendredi (11 h aussi le dimanche depuis la décision de Brow.X du 2026-12-17) ; le samedi, aucun créneau.
+export const PASSAGES: readonly { heure: number; minute: number; nom: NomPassage }[] = [
+  { heure: 11, minute: 0, nom: '11h' },
+  { heure: 19, minute: 30, nom: '19h30' },
 ];
 // Le créneau de 19 h 30 couvre de 19 h 00 inclus à 20 h 30 exclu (heure de Paris) : deux crons UTC par créneau (été, hiver), un seul tombe dedans.
 export const CRENEAU_SOIR_DEBUT_MIN = 19 * 60;
@@ -131,21 +130,21 @@ export function joursOuvresEntreInstants(depuis: Date, jusqua: Date): number | n
   return n;
 }
 
-// Créneaux de passage qui existent ce jour-là : lundi à vendredi les deux, dimanche 19 h 30 seul, samedi aucun.
+// Créneaux de passage qui existent ce jour-là : dimanche à vendredi les deux, samedi aucun.
 export function passagesDuJour(annee: number, mois: number, jour: number): typeof PASSAGES {
   const js = new Date(Date.UTC(annee, mois - 1, jour)).getUTCDay();
   if (js === 6) return [];
-  return js === 0 ? PASSAGES.filter((p) => p.dimanche) : PASSAGES;
+  return PASSAGES;
 }
 
-// Créneau de passage de l'instant (heure de Paris), null hors créneau : 11 h (lundi à vendredi, l'heure de 11 h), 19 h 30 (de 19 h 00 inclus à
-// 20 h 30 exclu, lundi à vendredi et dimanche). Les jours fériés ne bloquent pas (R15 b).
+// Créneau de passage de l'instant (heure de Paris), null hors créneau : 11 h (dimanche à vendredi, l'heure de 11 h), 19 h 30 (de 19 h 00 inclus à
+// 20 h 30 exclu, dimanche à vendredi). Les jours fériés ne bloquent pas (R15 b).
 export function creneauDeLInstant(instant: Date): NomPassage | null {
   const p = partiesParis(instant);
   if (p.jourSemaine === 6) return null;
   const min = p.heure * 60 + p.minute;
   if (min >= CRENEAU_SOIR_DEBUT_MIN && min < CRENEAU_SOIR_FIN_MIN) return '19h30';
-  return p.jourSemaine !== 0 && p.heure === 11 ? '11h' : null;
+  return p.heure === 11 ? '11h' : null;
 }
 
 export function minutesDansLaJournee(instant: Date): number {
@@ -153,22 +152,21 @@ export function minutesDansLaJournee(instant: Date): number {
   return p.heure * 60 + p.minute;
 }
 
-// Jour d'envoi (D14, Brow.X 2026-11-10, étendu au dimanche le 2026-11-30) : lundi à vendredi, fériés compris, plus le dimanche (créneau du soir seulement,
-// voir envoiPermis) ; jamais le samedi. T1 exige un jour ouvré (Futurlog n'enlève pas un jour férié, ni le dimanche). Le décompte immobileJO /
+// Jour d'envoi (D14, Brow.X 2026-11-10, étendu au dimanche le 2026-11-30) : lundi à vendredi, fériés compris, plus le dimanche (mêmes fenêtre et créneaux
+// qu'en semaine, 11 h depuis le 2026-12-17) ; jamais le samedi. T1 exige un jour ouvré (Futurlog n'enlève pas un jour férié, ni le dimanche). Le décompte immobileJO /
 // ageColisageMinJO reste en jours ouvrés.
 function jourDEnvoi(annee: number, mois: number, jour: number, jourOuvreExige: boolean): boolean {
   if (jourOuvreExige) return estJourOuvre(annee, mois, jour);
   return new Date(Date.UTC(annee, mois - 1, jour)).getUTCDay() !== 6;
 }
 
-// Un envoi au client est permis : lundi à vendredi (jour ouvré pour T1), fenêtre 10 h 30 à 20 h 30 ; le dimanche, de 19 h 00 à 20 h 30 seulement ;
+// Un envoi au client est permis : lundi à vendredi (jour ouvré pour T1), fenêtre 10 h 30 à 20 h 30, dimanche compris ;
 // message âgé de 30 minutes au moins.
 export function envoiPermis(instant: Date, recuLe: Date, jourOuvreExige = false): boolean {
   const p = partiesParis(instant);
   if (!jourDEnvoi(p.annee, p.mois, p.jour, jourOuvreExige)) return false;
   const min = p.heure * 60 + p.minute;
-  const debut = p.jourSemaine === 0 ? CRENEAU_SOIR_DEBUT_MIN : FENETRE_DEBUT_MIN;
-  if (min < debut || min > FENETRE_FIN_MIN) return false;
+  if (min < FENETRE_DEBUT_MIN || min > FENETRE_FIN_MIN) return false;
   return instant.getTime() - recuLe.getTime() >= AGE_MIN_MESSAGE_MIN * 60000;
 }
 
@@ -180,7 +178,7 @@ export function prochainEnvoiManuel(maintenant: Date): Date {
   return maintenant;
 }
 
-// Premier passage (11 h, ou 19 h 30 ; le dimanche 19 h 30 seul) strictement après `apres` où l'envoi est permis (jamais d'attente à compteur :
+// Premier passage (11 h ou 19 h 30, dimanche à vendredi) strictement après `apres` où l'envoi est permis (jamais d'attente à compteur :
 // un report de cadence n'est pas un doute, §1.3 n° 14). Jusqu'à 30 jours de recherche.
 export function prochainPassage(apres: Date, recuLe: Date, jourOuvreExige = false): Date {
   const base = partiesParis(apres);
@@ -218,7 +216,7 @@ export function memeJourParis(a: Date, b: Date): boolean {
   return pa.annee === pb.annee && pa.mois === pb.mois && pa.jour === pb.jour;
 }
 
-// Premier passage (11 h ou 19 h 30, Paris) qui suit ou égale l'instant donné : seuls les créneaux qui existent (rien le samedi, 19 h 30 seul le dimanche).
+// Premier passage (11 h ou 19 h 30, Paris) qui suit ou égale l'instant donné : seuls les créneaux qui existent (rien le samedi).
 export function premierPassageApres(instant: Date): Date {
   const base = partiesParis(instant);
   for (let delta = 0; delta <= 10; delta++) {

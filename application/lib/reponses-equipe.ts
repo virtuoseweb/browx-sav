@@ -4,7 +4,7 @@
 //  - anonymiser : avant d'enregistrer une réponse, les valeurs propres à la demande redeviennent des variables ;
 //  - controler : une donnée personnelle encore lisible (e-mail, téléphone, n° de commande hors variable) ou un mot refusé (mots de l'équipe,
 //    promesse de date, remboursement, geste commercial) interdit l'enregistrement.
-// Ces textes sont d'usage MANUEL : ni le routeur ni un envoi automatique ne les lisent (store/reponses-equipe.ts).
+// Ces textes sont d'usage MANUEL, et exemples de ton de la réponse préparée seulement (REPONSES-EXEMPLE-IA-1219) : ni le routeur ni un envoi automatique ne les lisent (store/reponses-equipe.ts).
 import { LIEN_PORTAIL, donneesPersonnelles } from '../../core/modeles.ts';
 import { stripQuoted } from '../../core/anonymize.ts';
 import { filtrerGabarit } from '../../core/proposition.ts';
