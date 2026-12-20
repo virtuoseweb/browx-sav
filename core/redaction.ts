@@ -304,6 +304,7 @@ export const SYSTEME_REDACTION = [
   '  Quand l\'une d\'elles, ou deux réunies, répondent à la demande, reprends leurs mots et leurs règles EN CLAIR plutôt qu\'un accusé ou un marqueur ;',
   '  « (valeur) » et « (lien) » y tiennent la place d\'une donnée que tu ne connais pas : écris-la en marqueur. N\'en reprends ni état de commande que',
   '  <faits> ne donne pas, ni promesse, ni montant, ni délai. Une réponse type qui ne répond pas à la demande est ignorée.',
+  '  Lis <modeles_proches> en premier : quand une réponse type et une fiche de <base> se contredisent sur la même règle, suis la réponse type.',
   '- Tu peux dire que le message a bien été reçu ; jamais qu\'un colis, un retour, un paiement ou un produit a été reçu.',
   '- Si le fait piece_recue est fourni : dis que la pièce jointe a bien été reçue et que l\'équipe la vérifie, cite piece_recue dans faits_cites, et',
   '  n\'affirme rien de son contenu (ni défaut, ni produit, ni conformité).',
