@@ -7,6 +7,8 @@
 import { and, eq, sql } from 'drizzle-orm';
 import { CODE_REDACTION, FICHIER_REDACTION } from '../core/redaction.ts';
 import type { LigneRedactionLue } from '../core/redaction.ts';
+import { blocGenerales } from '../core/connaissance-reponse.ts';
+import { fichesGeneralesConnues } from './connaissance.ts';
 import { requetePlanifierEnvoi, violationUnique } from './db.ts';
 import type { Db, LigneEnvoi } from './db.ts';
 import { lireReglagesRedaction } from './redactions.ts';
@@ -55,4 +57,11 @@ export async function planifierLigneRedaction(db: Db, l: Omit<LigneEnvoi, 'codeM
     if (violationUnique(e, 'envois_redaction_unique')) return null;
     throw e;
   }
+}
+
+// Fiches générales de la base remises au rédacteur et au juge du passage réel, comme en ombre (jobs/ombre-humain.ts) ; lecture en échec ou aucune fiche :
+// sans ce bloc (le juge refuse alors ce qui n'est pas étayé : la demande reste à l'équipe).
+export async function blocFichesRedaction(db: Db): Promise<string | undefined> {
+  const fiches = await fichesGeneralesConnues(db).catch(() => []);
+  return fiches.length > 0 ? blocGenerales(fiches) : undefined;
 }

@@ -51,7 +51,7 @@ import type { LectureSuite, SortieClassifieurSuite } from '../core/suite.ts';
 import { stripQuoted } from '../core/anonymize.ts';
 import { compteurRedaction, FLUX_REDACTION, redactionEnvoyable, traiterRedaction } from '../core/redaction.ts';
 import { appelsRedactionDuJour, depotRedaction, lireReglagesRedaction, tablesRedactionPresentes } from '../store/redactions.ts';
-import { lireRedactionDeSimulation, reglagesRedactionEnvoi } from '../store/redaction-envoi.ts';
+import { blocFichesRedaction, lireRedactionDeSimulation, reglagesRedactionEnvoi } from '../store/redaction-envoi.ts';
 import { blocModelesProches, indexerModeles } from '../core/modeles-proches.ts';
 import type { EntreeA, EntreeB, ResultatClassifieur, ResultatStructure, UsageClassifieur } from '../core/classifieurs.ts';
 import { exigerCleHachage } from '../core/hachage.ts';
@@ -121,8 +121,7 @@ import { MOTIFS_EQUIPE } from '../store/categories.ts';
 import { conversationDuFil, enregistrerEtRattacher } from '../store/dossiers.ts';
 import type { ContexteRattachement } from '../store/dossiers.ts';
 import { retoursDesCommandes, stockDuProduit } from '../store/logistique.ts';
-import { fichesGeneralesConnues, fichesValidees, titresProduits } from '../store/connaissance.ts';
-import { blocGenerales } from '../core/connaissance-reponse.ts';
+import { fichesValidees, titresProduits } from '../store/connaissance.ts';
 import { produitsNommes } from '../core/produits-nommes.ts';
 import { etatStockProduit, INCONNU, produitUnique } from '../core/stock-produit.ts';
 import type { LigneStockProduit, StockProduit } from '../core/stock-produit.ts';
@@ -2439,8 +2438,7 @@ export async function redactionEnvoiDuPassage(
   const depot = depotRedaction(db, (usage, modele, jetons) => enregistrerAppel(db, { usage, modele, jetons, passageId: o.passageId }));
   // Connaissances du rédacteur et du juge, comme en ombre (jobs/ombre-humain.ts) : fiches générales de la base et réponses types proches du message
   // (MODELES-PROCHES-1219, lues en premier). Une lecture en échec : sans ce bloc (le juge refuse alors ce qui n'est pas étayé : l'équipe).
-  const fiches = await fichesGeneralesConnues(db).catch(() => []);
-  const base = fiches.length > 0 ? blocGenerales(fiches) : undefined;
+  const base = await blocFichesRedaction(db);
   const index = indexerModeles(CODES_MODELE.filter((code) => !estCodeTicket(code) && !(estCodeNouveau(code) && estTicketNouveau(code))).flatMap((code) => { try { return [{ code, md: lireMd(fichierDuModele(code)) }]; } catch { return []; } }));
   return async (c) => {
     const simulation = { filId: c.filId, rang: c.rang, versionOmbre: `passage-${o.passageId}` };
