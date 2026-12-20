@@ -99,6 +99,14 @@ Mise en service par mesure (rejeu puis ombre, critères chiffrés fixés avant),
   (position `confirme` exacte, jamais en automatique, quel que soit le périmètre), montant exact, sans remise en stock ; dépassement, plusieurs paiements ou devise autre : rendu à une personne.
   Aucun texte à la cliente. Invariants de H13 inchangés (`core/remboursement.ts`, migration 0098).
 
+  Amendé le 2026-12-20 (Brow.X, lancement : « je veux que l'IA puisse agir et répondre avec ses propres réponses même si ce n'était pas prévu […] en fall back avec escalation »,
+  `REDACTION-ENVOI-1220` ; remplace pour ce seul chemin « l'envoi (`redaction_envoi`) reste fermé […] 30 cas par intention ») : sous `redaction_envoi = envoi`, un gabarit de la voie C part seul
+  s'il passe les contrôles du code, si le juge l'accepte sans réserve et s'il ne porte aucun marqueur « à personnaliser » ; tout autre cas revient à l'équipe. Plafond `redaction_envoi_max_jour`.
+  Le juge refuse un message sans rapport avec la boutique ou qui demande une information interne (aucune réponse, l'équipe le voit). Exclusions dures inchangées.
+  Amendé le 2026-12-20 (Brow.X : « Il doit donc pas ignorer mes avis », `AVIS-REEL-1220`) : le passage réel applique les corrections fermantes de l'équipe (laisser à l'équipe, ne plus proposer
+  un modèle) ; « préférer un modèle » reste à l'ombre (`jobs/passage.ts consignesFermantes`).
+  Positions du lancement (Brow.X, 2026-12-20) : `moteur_envoi = envoi` ; 13 sujets en envoi ; remboursement, annulation et partenariat à l'équipe.
+
 ## Secrets
 
 Dans `.env` (ignoré par git), jamais dans le chat ni dans un fichier suivi. `.env.example` liste
