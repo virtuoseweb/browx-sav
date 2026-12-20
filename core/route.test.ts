@@ -734,12 +734,12 @@ describe('calendrier : fuseau de Paris, jours fériés, passages', () => {
   });
 
   it('prochain envoi : message trop récent, week-end ; le férié ne bloque plus (D14), sauf pour T1', () => {
-    const recuLe = new Date('2026-11-10T18:20:00Z'); // mardi 19 h 20
-    assert.equal(prochainEnvoi(new Date('2026-11-10T18:25:00Z'), recuLe).toISOString(), '2026-11-11T10:00:00.000Z'); // mer. férié -> mer. 11 h (D14)
-    assert.equal(prochainEnvoi(new Date('2026-11-10T18:25:00Z'), recuLe, true).toISOString(), '2026-11-12T10:00:00.000Z'); // T1 : jour ouvré exigé -> jeu. 11 h
-    const vendredi = new Date('2026-11-13T18:20:00Z'); // vendredi 19 h 20
-    assert.equal(prochainEnvoi(new Date('2026-11-13T18:25:00Z'), vendredi).toISOString(), '2026-11-15T10:00:00.000Z'); // samedi : rien, dimanche 11 h (Brow.X, 2026-12-17)
-    assert.equal(prochainEnvoi(new Date('2026-11-13T18:25:00Z'), vendredi, true).toISOString(), '2026-11-16T10:00:00.000Z'); // T1 : jamais un dimanche -> lundi 11 h
+    const recuLe = new Date('2026-11-10T18:27:00Z'); // mardi 19 h 27 (3 minutes avant le passage de 19 h 30 : trop récent, AGE-MIN-5-1220)
+    assert.equal(prochainEnvoi(new Date('2026-11-10T18:28:00Z'), recuLe).toISOString(), '2026-11-11T10:00:00.000Z'); // mer. férié -> mer. 11 h (D14)
+    assert.equal(prochainEnvoi(new Date('2026-11-10T18:28:00Z'), recuLe, true).toISOString(), '2026-11-12T10:00:00.000Z'); // T1 : jour ouvré exigé -> jeu. 11 h
+    const vendredi = new Date('2026-11-13T18:27:00Z'); // vendredi 19 h 27
+    assert.equal(prochainEnvoi(new Date('2026-11-13T18:28:00Z'), vendredi).toISOString(), '2026-11-15T10:00:00.000Z'); // samedi : rien, dimanche 11 h (Brow.X, 2026-12-17)
+    assert.equal(prochainEnvoi(new Date('2026-11-13T18:28:00Z'), vendredi, true).toISOString(), '2026-11-16T10:00:00.000Z'); // T1 : jamais un dimanche -> lundi 11 h
     const ancien = new Date('2026-11-10T08:00:00Z');
     assert.equal(prochainEnvoi(new Date('2026-11-10T10:00:00Z'), ancien).toISOString(), '2026-11-10T10:00:00.000Z'); // 11 h : tout de suite
   });
@@ -3603,8 +3603,10 @@ describe('calendrier : passages de 11 h et 19 h 30, dimanche 11 h et 19 h 30, fe
     assert.equal(envoiPermis(paris(DIMANCHE, '20:31'), ancien(DIMANCHE)), false);
     assert.equal(envoiPermis(paris(SAMEDI, '19:35'), ancien(SAMEDI)), false);
     assert.equal(envoiPermis(paris(SAMEDI, '11:00'), ancien(SAMEDI)), false);
-    // L'âge minimal de 30 minutes reste exigé le dimanche.
-    assert.equal(envoiPermis(paris(DIMANCHE, '19:35'), paris(DIMANCHE, '19:20')), false);
+    // L'âge minimal (5 minutes, AGE-MIN-5-1220) reste exigé le dimanche ; 15 minutes suffisent désormais.
+    assert.equal(envoiPermis(paris(DIMANCHE, '19:35'), paris(DIMANCHE, '19:32')), false);
+    assert.equal(envoiPermis(paris(DIMANCHE, '19:35'), paris(DIMANCHE, '19:30')), true);
+    assert.equal(envoiPermis(paris(DIMANCHE, '19:35'), paris(DIMANCHE, '19:20')), true);
     // T1 (jour ouvré exigé) : jamais le dimanche, jamais le samedi ; en semaine la fenêtre seule ne l'arrête pas (c'est la borne de 16 h 30 qui l'arrête).
     assert.equal(envoiPermis(paris(DIMANCHE, '19:35'), ancien(DIMANCHE), true), false);
     assert.equal(envoiPermis(paris(MARDI, '19:35'), ancien(MARDI), true), true);
@@ -3654,11 +3656,11 @@ describe('calendrier : passages de 11 h et 19 h 30, dimanche 11 h et 19 h 30, fe
       const d = a('r064', paris(DIMANCHE, '19:30'), '19h30');
       assert.deepEqual([d.route, d.motif, d.envoiAuPlusTot], ['aucune_action', 't1_report_jour_non_ouvre', null]);
     });
-    it('T1 à 11 h sur un message de 10 minutes : le passage suivant (19 h 30) est après l\'enlèvement, exception (plus de report à 16 h)', () => {
+    it('T1 à 11 h sur un message de 3 minutes : le passage suivant (19 h 30) est après l\'enlèvement, exception (plus de report à 16 h)', () => {
       const s = avec('r064', (e) => {
         e.contexte.maintenant = paris(MARDI, '11:00').toISOString();
         e.contexte.passage = '11h';
-        for (const m of e.messages) m.recuLe = paris(MARDI, '10:50').toISOString();
+        for (const m of e.messages) m.recuLe = paris(MARDI, '10:57').toISOString();
       });
       assert.deepEqual([s.route, s.motif, s.envoiAuPlusTot], ['exception', 't1_apres_enlevement', null]);
     });

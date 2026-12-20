@@ -1,5 +1,5 @@
 // Calendrier de Brow.X : heure de Paris, jours fériés français calculés, passages de 11 h et de 19 h 30 (dimanche à vendredi ; décision de Brow.X du
-// 2026-11-30, qui remplace le passage de 16 h, puis du 2026-12-17 : 11 h aussi le dimanche), fenêtre d'envoi 10 h 30 à 20 h 30, âge minimal d'un message 30 minutes (spec §1.3 n° 5, §4 bis.1, C2).
+// 2026-11-30, qui remplace le passage de 16 h, puis du 2026-12-17 : 11 h aussi le dimanche), fenêtre d'envoi 10 h 30 à 20 h 30, âge minimal d’un message 5 minutes (30 jusqu’au 2026-12-20) (spec §1.3 n° 5, §4 bis.1, C2).
 // Aucune horloge implicite : tous les instants sont passés en argument.
 
 const FUSEAU = 'Europe/Paris';
@@ -15,7 +15,7 @@ export const CRENEAU_SOIR_DEBUT_MIN = 19 * 60;
 export const CRENEAU_SOIR_FIN_MIN = 20 * 60 + 30;
 export const FENETRE_DEBUT_MIN = 10 * 60 + 30;
 export const FENETRE_FIN_MIN = 20 * 60 + 30;
-export const AGE_MIN_MESSAGE_MIN = 30;
+export const AGE_MIN_MESSAGE_MIN = 5; // AGE-MIN-5-1220 (Brow.X, 2026-12-20 : « ok ») : ancien 30, une réponse prête attendait la tournée suivante (jusqu’à 8 h)
 export const ENLEVEMENT_AU_PLUS_TARD_MIN = 16 * 60 + 30; // T1 en mode (a), spec §4 bis.2
 
 const formateur = new Intl.DateTimeFormat('en-GB', {
@@ -161,7 +161,7 @@ function jourDEnvoi(annee: number, mois: number, jour: number, jourOuvreExige: b
 }
 
 // Un envoi au client est permis : lundi à vendredi (jour ouvré pour T1), fenêtre 10 h 30 à 20 h 30, dimanche compris ;
-// message âgé de 30 minutes au moins.
+// message âgé de 5 minutes au moins (AGE_MIN_MESSAGE_MIN).
 export function envoiPermis(instant: Date, recuLe: Date, jourOuvreExige = false): boolean {
   const p = partiesParis(instant);
   if (!jourDEnvoi(p.annee, p.mois, p.jour, jourOuvreExige)) return false;
@@ -171,7 +171,7 @@ export function envoiPermis(instant: Date, recuLe: Date, jourOuvreExige = false)
 }
 
 // Envoi MANUEL (Simon, 2026-11-13) : un message écrit par un membre de l'équipe part dès que possible, au premier passage qui le prend :
-// ni la fenêtre 10 h 30 à 20 h 30, ni l'âge minimal de 30 minutes, ni le jour d'envoi (un humain a décidé, le week-end et les jours fériés
+// ni la fenêtre 10 h 30 à 20 h 30, ni l’âge minimal du message, ni le jour d'envoi (un humain a décidé, le week-end et les jours fériés
 // compris). Seul l'envoi AUTOMATIQUE garde envoiPermis. Fonction unique, lue par le passage (jobs/actions.ts, executerUnManuel) et par
 // l'annonce du départ à l'écran (application/lib/envoi-manuel.ts, departPrevu).
 export function prochainEnvoiManuel(maintenant: Date): Date {
@@ -198,7 +198,7 @@ export function prochainEnvoi(maintenant: Date, recuLe: Date, jourOuvreExige = f
   return envoiPermis(maintenant, recuLe, jourOuvreExige) ? maintenant : prochainPassage(maintenant, recuLe, jourOuvreExige);
 }
 
-// Instant de réception du message le plus récent de l'unité (point de départ de l'âge minimal de 30 minutes) ; sans message : la veille.
+// Instant de réception du message le plus récent de l'unité (point de départ de l’âge minimal du message) ; sans message : la veille.
 export function recuLeDe(messages: readonly { recuLe: string }[], maintenant: Date): Date {
   return messages.length > 0 ? new Date(Math.max(...messages.map((m) => new Date(m.recuLe).getTime()))) : new Date(maintenant.getTime() - 24 * 3600000);
 }

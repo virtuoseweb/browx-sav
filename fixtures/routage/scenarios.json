@@ -3903,7 +3903,7 @@
  },
  {
   "id": "r155",
-  "titre": "Message de moins de 30 minutes",
+  "titre": "Message de moins de 5 minutes",
   "origine": "nominal",
   "canal": "email",
   "categorie_formulaire": null,
@@ -3921,13 +3921,13 @@
    "autresCommandes": [],
    "colise": true,
    "ageMaxJoursOuvres": 0.2,
-   "ageMessageMinutes": 10,
+   "ageMessageMinutes": 3,
    "heureEnvoi": "10:35"
   },
   "route_attendue": "flux_1_A2",
   "modele": "client-colisee-en-attente",
   "regle": "§3.1 A2, T1",
-  "motif": "Report sans compteur jusqu'au passage suivant : lancement à 10 h 35, message de 10 minutes, T1 part à 11 h",
+  "motif": "Report sans compteur jusqu'au passage suivant : lancement à 10 h 35, message de 3 minutes, T1 part à 11 h",
   "envoi_au_plus_tot": "2026-11-10T11:00:00+01:00"
  },
  {

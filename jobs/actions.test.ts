@@ -759,9 +759,9 @@ describe('fenêtre d\'envoi (C2) à l\'instant même', () => {
     assert.deepEqual([l.statut, w.envoyes.length], ['planifie', 0]);
   });
 
-  it('message client âgé de moins de 30 minutes : attente', async () => {
+  it('message client âgé de moins de 5 minutes : attente (AGE-MIN-5-1220)', async () => {
     const w = monde();
-    const l = await planifie(w, 'f1', 'T6', { fil: filClient('f1', [], { date: '2026-11-10T09:45:00Z' }) });
+    const l = await planifie(w, 'f1', 'T6', { fil: filClient('f1', [], { date: '2026-11-10T09:57:00Z' }) });
     await w.ecriture.executerDus();
     assert.deepEqual([l.statut, w.envoyes.length], ['planifie', 0]);
   });
@@ -2377,9 +2377,9 @@ describe('T10, T11, T12 à l\'exécution : suivi relu, lien passé au rendu', ()
 // Revue du lot 3 (2026-11-16) : les gardes d'âge de T10 et T11 sont jugées par le routeur à la décision ; la ligne peut partir des jours plus tard
 // (message trop récent au passage de 16 h, puis lundi ; lectures en échec jusqu'à ENVOI_PERIME_JOURS). Elles sont rejouées à l'instant de l'envoi
 // (gardeTemporelle). Calendrier : jeudi 12, vendredi 13, dimanche 15, lundi 16, mardi 17 novembre 2026 (le 11 est férié). La décision est prise au passage de 19 h 30
-// du dimanche (plus de passage à 16 h le vendredi, décision de Brow.X du 2026-11-30) : un message de 22 minutes y attend le lundi 11 h, comme avant le vendredi 16 h 07. Valeurs fictives.
+// du dimanche (plus de passage à 16 h le vendredi, décision de Brow.X du 2026-11-30) : un message de 3 minutes y attend le lundi 11 h, comme avant le vendredi 16 h 07. Valeurs fictives.
 const DIMANCHE_19H30 = new Date('2026-11-15T18:30:00Z');
-const RECU_DIMANCHE_19H08 = new Date('2026-11-15T18:08:00Z'); // 22 minutes avant le passage : envoi reporté
+const RECU_DIMANCHE_19H08 = new Date('2026-11-15T18:27:00Z'); // 3 minutes avant le passage : envoi reporté
 const LUNDI_11H = new Date('2026-11-16T10:00:00Z');
 const MARDI_11H = new Date('2026-11-17T10:00:00Z');
 const suiviT11 = (etat: number, dateExpedition: string | null): SuiviRelu => ({ etats: [etat, etat], colise: false, colis: [{ ...COLIS_SUIVI[0]!, dateExpedition }] });
@@ -2403,7 +2403,7 @@ async function planifieLe(w: Monde, code: 'T10' | 'T11' | 'T19' | 'T184' | 'T185
 }
 
 describe('gardes d\'âge de T10 et T11 rejouées à l\'exécution (revue du lot 3)', () => {
-  it('prémisse : décidé dimanche 19 h 30 sur un message de 22 minutes, l\'envoi est reporté au lundi 11 h', () => {
+  it('prémisse : décidé dimanche 19 h 30 sur un message de 3 minutes, l\'envoi est reporté au lundi 11 h', () => {
     assert.equal(prochainEnvoi(DIMANCHE_19H30, RECU_DIMANCHE_19H08).toISOString(), LUNDI_11H.toISOString());
   });
 
