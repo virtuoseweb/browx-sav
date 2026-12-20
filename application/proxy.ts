@@ -9,5 +9,5 @@ export { auth as proxy } from './auth.ts';
 
 export const config = {
   // Exclusions ancrées : /api/authx ou /connexions restent gardées (un préfixe seul en ferait sortir toute route qui le prolonge).
-  matcher: ['/((?!api/auth(?:/|$)|api/cron/passage$|api/formulaire$|connexion(?:/|$)|desinscription/|_next/static/|_next/image(?:/|$)|favicon\\.ico$).*)'],
+  matcher: ['/((?!api/auth(?:/|$)|api/cron/passage$|api/formulaire$|connexion(?:/|$)|desinscription/|_next/static/|_next/image(?:/|$)|favicon\\.ico$|icon\\.png$|apple-icon\\.png$).*)'],
 };
