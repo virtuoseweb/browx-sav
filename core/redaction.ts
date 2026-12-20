@@ -282,6 +282,7 @@ export const SYSTEME_REDACTION = [
   '- si tu peux répondre à la demande sans rien inventer, réponds ;',
   '- sinon écris un MODÈLE À MARQUEURS, qui est une réponse couverte : d\'abord ce que l\'on a compris de la demande, puis ce que l\'équipe vérifie ou ce',
   '  dont elle a besoin de la cliente (par exemple le numéro de commande), puis le contenu de fond que tu ne connais pas, écrit en marqueur ;',
+  '- un marqueur ne tient la place que d\'une information que la cliente DEMANDE et que tu ne connais pas : n\'en ajoute aucun pour une information qu\'elle ne demande pas (frais, délai, conditions non demandés) ; quand <faits>, <base> ou <modeles_proches> répondent à toute sa demande, réponds sans marqueur ;',
   '- marqueur, forme exacte : « [à personnaliser : ce qui manque] » : crochet, « à personnaliser », une espace, deux-points, une espace, un libellé de',
   '  lettres, d\'espaces et d\'apostrophes seulement (ni chiffre, ni deux-points, 60 caractères au plus), crochet ; aucun autre crochet dans le corps ;',
   '- un marqueur remplace une valeur ou une information inconnue (frais, durée, lien, règle de la boutique, disponibilité, nom d\'un service) ; il ne',
