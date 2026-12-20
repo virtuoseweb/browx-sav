@@ -410,6 +410,9 @@ const ADMINISTRATION: Entree[] = [
   },
   { cle: 'redaction_max_jour', ancre: 'redactions-par-jour', section: 'administration', groupe: 'Mesure', libelle: 'Réponses rédigées en essai par jour', genre: 'nombre', equipeVoit: false,
     bornes: { min: 1, max: 10000 }, unite: 'au plus', phrases: { '*': 'Au-delà, le service n’écrit plus de modèle avant le lendemain.' } },
+  // REDACTION-ENVOI-1220 : plafond propre des réponses rédigées qui partent seules (absent : 20).
+  { cle: 'redaction_envoi_max_jour', ancre: 'redactions-envoyees-par-jour', section: 'administration', groupe: 'Mesure', libelle: 'Réponses rédigées envoyées seules par jour', genre: 'nombre', equipeVoit: false,
+    bornes: { min: 1, max: 100 }, unite: 'au plus', phrases: { '*': 'Au-delà, les demandes suivantes restent à l’équipe jusqu’au lendemain.' } },
   interrupteurAdmin('modeles_appris_actifs', 'modeles-appris-choisis', 'Mesure', 'Modèles appris proposés au service (essai)',
     ouiNon('Les modèles de « Appris par le service » sont essayés en observation comme les autres réponses types. Rien ne part.', 'Aucun modèle appris n’est plus essayé ; ils restent dans « Appris par le service ».')),
   { cle: 'modeles_appris_max', ancre: 'modeles-appris-par-sujet', section: 'administration', groupe: 'Mesure', libelle: 'Modèles appris par sujet', genre: 'nombre', equipeVoit: false,
@@ -668,7 +671,7 @@ export const REGLAGES_PAR_ECRAN: Readonly<Record<EcranReglage, readonly string[]
   chiffres: [],
   connaissance: ['geste_reponse_base', 'reponse_base_max_par_passage', 'reponse_base_max_par_jour', 'reponse_base_auto_max_jour', 'connaissance_fiches_actives',
     'connaissance_recherche_active', 'connaissance_recherches_par_execution', 'connaissance_ombre_active', 'connaissance_boite_active'],
-  reponses_types: ['reponses_langue_cliente', 'factures_mode', 'validation_textes_requise', 'modeles_appris_actifs', 'modeles_appris_max', 'redaction_ombre_active', 'redaction_envoi', 'redaction_max_jour'],
+  reponses_types: ['reponses_langue_cliente', 'factures_mode', 'validation_textes_requise', 'modeles_appris_actifs', 'modeles_appris_max', 'redaction_ombre_active', 'redaction_envoi', 'redaction_max_jour', 'redaction_envoi_max_jour'],
   campagnes: ['relance_futurlog_active', 'delai_relance_futurlog_jours', 'relance_futurlog_max'],
   // Parcours (PARCOURS-MODIFIABLE-1215) : chaque sujet se règle là où on le lit (qui répond par sujet, et ce que le service fait de chaque sujet).
   parcours: INVENTAIRE.filter((e) => e.parent === undefined && (e.genre === 'etiquette' || e.genre === 'sujet')).map((e) => e.cle),

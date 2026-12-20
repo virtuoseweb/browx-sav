@@ -75,7 +75,7 @@ describe('réglages de l\'application : clés et valeurs', () => {
       // Moteur partout (Simon, 2026-11-23) : levées de garde ouvertes au moteur (absent = aucune) ; ajouter = administration, retirer = toute l'équipe.
       'moteur_levees',
       // Voie C (Simon, 2026-11-23) : mesure de la rédaction en ombre (absente = active), envoi (`ombre` ; `envoi` : Simon, panneau), plafond du jour.
-      'redaction_ombre_active', 'redaction_envoi', 'redaction_max_jour', 'modeles_appris_actifs', 'modeles_appris_max',
+      'redaction_ombre_active', 'redaction_envoi', 'redaction_max_jour', 'redaction_envoi_max_jour', 'modeles_appris_actifs', 'modeles_appris_max',
       // Lot suites (Simon, 2026-11-23) : étape suite (absente = active en ombre), envoi (`ombre` ; `envoi` : administration, panneau), plafond, levées, fusion.
       'suite_active', 'suite_envoi', 'suite_tours_max', 'suite_levee_moteur', 'suite_levee_redaction', 'suite_fusion_active',
       // Actions A (2026-11-23) : lecture de la réponse de Futurlog aux tickets F1 et F3, en ombre.
@@ -425,6 +425,8 @@ describe('sens de sûreté : ce qui arrête est permis à tous, ce qui peut fair
       ['redaction_ombre_active', null, 'non', 'arret'], ['redaction_ombre_active', 'non', 'oui', 'depart'],
       ['redaction_envoi', null, 'envoi', 'depart'], ['redaction_envoi', 'envoi', 'ombre', 'arret'],
       ['redaction_max_jour', null, '4999', 'arret'], ['redaction_max_jour', null, '5001', 'depart'], ['redaction_max_jour', 'x', '1', 'depart'],
+      // REDACTION-ENVOI-1220 : plafond des réponses rédigées envoyées (absent : 20) ; baisser = équipe, monter = administration.
+      ['redaction_envoi_max_jour', null, '19', 'arret'], ['redaction_envoi_max_jour', null, '21', 'depart'], ['redaction_envoi_max_jour', '5', '4', 'arret'], ['redaction_envoi_max_jour', 'x', '1', 'depart'],
       ['modeles_appris_actifs', null, 'non', 'arret'], ['modeles_appris_actifs', 'non', 'oui', 'depart'], ['modeles_appris_max', null, '8', 'arret'], ['modeles_appris_max', '5', '8', 'depart'], // défaut 20 depuis VOIEC-GARDES-REF7 (avant 5 : null → 8 montait)
       // Lot suites : couper une étape, revenir à l'ombre, baisser le plafond = arrêt ; l'inverse = départ.
       ...['suite_active', 'suite_levee_moteur', 'suite_levee_redaction', 'suite_fusion_active', 'constat_futurlog_actif'].flatMap((c): [string, string | null, string, 'arret' | 'depart'][] => [[c, null, 'non', 'arret'], [c, 'non', 'oui', 'depart']]),

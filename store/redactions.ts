@@ -10,8 +10,8 @@ import { accuseDePiece, controlerCorrection, deciderNaissance, empreinteGabarit,
 import type { Acte, Apprentissage, DepotFait, DepotRedaction, EtatAppris, LigneRedaction, ModeleAppris, Socle } from '../core/redaction.ts';
 import { VERSION_REDACTION } from '../core/redaction.ts';
 import {
-  CLE_APPRIS_ACTIFS, CLE_APPRIS_MAX, CLE_REDACTION_ENVOI, CLE_REDACTION_MAX_JOUR, CLE_REDACTION_OMBRE, CLES_REDACTION, apprisActifsDeValeur, apprisMaxDeValeur,
-  redactionEnvoiDeValeur, redactionMaxJourDeValeur, redactionOmbreDeValeur,
+  CLE_APPRIS_ACTIFS, CLE_APPRIS_MAX, CLE_REDACTION_ENVOI, CLE_REDACTION_ENVOI_MAX_JOUR, CLE_REDACTION_MAX_JOUR, CLE_REDACTION_OMBRE, CLES_REDACTION, apprisActifsDeValeur,
+  apprisMaxDeValeur, redactionEnvoiDeValeur, redactionEnvoiMaxJourDeValeur, redactionMaxJourDeValeur, redactionOmbreDeValeur,
 } from '../core/redaction-reglages.ts';
 import type { PositionRedactionEnvoi } from '../core/redaction-reglages.ts';
 import type { FicheModele } from '../core/route/catalogue.ts';
@@ -21,7 +21,7 @@ import type { Db } from './db.ts';
 import { parametres } from './schema.ts';
 import { modelesAppris, redactions } from './schema-redaction.ts';
 
-export interface ReglagesRedaction { ombre: boolean; envoi: PositionRedactionEnvoi; maxJour: number; apprisActifs: boolean; apprisMax: number }
+export interface ReglagesRedaction { ombre: boolean; envoi: PositionRedactionEnvoi; maxJour: number; apprisActifs: boolean; apprisMax: number; envoiMaxJour: number }
 
 export async function lireReglagesRedaction(db: Pick<Db, 'select'>): Promise<ReglagesRedaction> {
   const lignes = await db.select({ cle: parametres.cle, valeur: parametres.valeur }).from(parametres).where(inArray(parametres.cle, [...CLES_REDACTION]));
@@ -29,6 +29,7 @@ export async function lireReglagesRedaction(db: Pick<Db, 'select'>): Promise<Reg
   return {
     ombre: redactionOmbreDeValeur(v(CLE_REDACTION_OMBRE)), envoi: redactionEnvoiDeValeur(v(CLE_REDACTION_ENVOI)), maxJour: redactionMaxJourDeValeur(v(CLE_REDACTION_MAX_JOUR)),
     apprisActifs: apprisActifsDeValeur(v(CLE_APPRIS_ACTIFS)), apprisMax: apprisMaxDeValeur(v(CLE_APPRIS_MAX)),
+    envoiMaxJour: redactionEnvoiMaxJourDeValeur(v(CLE_REDACTION_ENVOI_MAX_JOUR)),
   };
 }
 

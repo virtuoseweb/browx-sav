@@ -173,8 +173,9 @@ describe('correction du rejeu : état étayé, seconde écriture, juge de la cor
   });
   it('juge de la voie C inchangé au caractère près ; juge de la correction : réponse de l\'équipe comme source, partie acceptée, non et affirmation refusés', () => {
     const h = (t: string): string => createHash('sha256').update(t).digest('hex');
+    // Empreinte rafraîchie le 2026-12-20 : le juge refuse le hors sujet et la demande d'information interne (décision de Brow.X).
     // Empreinte rafraîchie le 2026-12-19 après MODELES-PROCHES-1219 (b21fabc : le juge cite <modeles_proches>) ; ce que prouve le test (la correction ne touche pas au juge) est inchangé.
-    assert.equal(h(SYSTEME_JUGE), 'a06ea8756b36a7c3d0bcb9a974fe2b76daba41f84687f8560a7ba249c2aafb95');
+    assert.equal(h(SYSTEME_JUGE), '16d1f2811dfda6dc3318e00cbfe04bb63711fe4c796f135e7cd460d93ca4964d');
     assert.equal(h(contenuJuge({ objet: 'Ma facture', texte: 'Où est ma facture ?' }, ['sans_commande'], 'Bonjour {prenom},\n\nTexte.')),
       '0b7ce678d16538e87cc6b7b947d17b50c053b13eb13c48fa64f848df3998ee25');
     const J = (p: Partial<SortieJuge>): { ok: true; sortie: SortieJuge } => ({ ok: true, sortie: { repond: 'toute', affirmation_non_etayee: false, consigne_suivie: false, hors_perimetre: false, ...p } });

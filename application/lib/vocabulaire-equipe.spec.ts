@@ -119,7 +119,14 @@ function motifsEmis(): { motifs: string[]; inconnus: string[] } {
   const permis = unions(/motif: ('etat_change' \| 'lien_suivi_change')/.exec(SOURCE_ACTIONS)?.[1] ?? '');
   const portesT66 = unions(/porteT66\?\([^)]*\): Promise<null \| ([^>]+)>/.exec(SOURCE_ACTIONS)?.[1] ?? '');
   const portesRelance = unions(/porteRelance\?\([^)]*\): Promise<null \| ([^>]+)>/.exec(SOURCE_ACTIONS)?.[1] ?? '');
+  // REDACTION-ENVOI-1220 : retours de rendreRedaction (jobs/actions.ts) et de redactionEnvoyable (core/redaction.ts, `issue_<x>` regroupés en `issue`), plus `position`.
+  const redactionsLues = [
+    ...[...(/async function rendreRedaction[\s\S]*?\n  }\n/.exec(SOURCE_ACTIONS)?.[0] ?? '').matchAll(/return '([a-z_]+)'/g)].map((m) => m[1]!),
+    ...[...(/export function redactionEnvoyable[\s\S]*?\n}\n/.exec(lireSource('core/redaction.ts'))?.[0] ?? '').matchAll(/return '([a-z_]+)'/g)].map((m) => m[1]!),
+    'issue', 'position',
+  ];
   const refusConversation = ['gelee', 'deux_questions', 'relance_hors_echeance', 'sujet_pris'];
+  assert.ok(redactionsLues.length === 8, 'relevé des motifs de la rédaction envoyée');
   assert.ok(reportsLus.length === 4 && basesLues.length >= 6 && frereRetours.length >= 4 && signes.length === 2 && tardifs.length === 3 && permis.length === 2 && portesT66.length === 5 && portesRelance.length === 2, 'relevé des listes fermées');
   // Expressions variables connues, avec les valeurs qu'elles peuvent prendre.
   const variables: Record<string, string[]> = {
@@ -127,6 +134,7 @@ function motifsEmis(): { motifs: string[]; inconnus: string[] } {
     '`reports_${raison}`': reportsLus.map((r) => `reports_${r}`),
     '`fil_${analyse.raison}`': RAISONS_ECART.map((r) => `fil_${r}`),
     '`base_${b}`': [...basesLues.map((r) => `base_${r}`), 'base_position'],
+    '`redaction_${b}`': redactionsLues.map((r) => `redaction_${r}`),
     '`conversation_${prevu.replace(/^conversation_/, \'\')`': refusConversation.map((r) => `conversation_${r}`),
     '`destinataire_refuse:${e instanceof ErreurGmail ? e.code : \'inconnu\'}`': [],
     '`rendu:${e.detail}`': [],

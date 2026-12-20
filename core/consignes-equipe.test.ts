@@ -65,9 +65,13 @@ describe('corrections de l’équipe en ombre', () => {
     assert.deepEqual(j, ["- réponse jugée juste par l'équipe (même contexte) : réponse T12", "- correction de l'équipe (diffère : transporteur=ups) : répondre par T11"]);
     assert.deepEqual(jugementsProches(cleDeCas('veto_t9_vocabulaire', 'suivi_colis', 'suivi_colis'), [{ id: 1, cle: un, sens: 'preferer', code: 'T11' }], []), []);
   });
-  it('main ne pose jamais les corrections ; seule l’ombre les lit', () => {
+  it('main ne pose que les corrections fermantes ; l’ombre les lit toutes', () => {
     const source = readFileSync(new URL('../jobs/passage.ts', import.meta.url), 'utf8');
-    assert.equal(/\bconsignes\s*:/.test(source.slice(source.indexOf('async function main('))), false);
+    // AVIS-REEL-1220 : main ne pose que les corrections FERMANTES (consignesDuPassageReel), jamais « préférer », jamais les jugements du recours.
+    const corps = source.slice(source.indexOf('async function main('));
+    assert.deepEqual(corps.match(/\bconsignes\s*:[^\n]*/g), ['consignes: avisLus };']);
+    assert.match(corps, /const avisLus = await \(await import\('\.\/avis-fermants\.ts'\)\)\.consignesDuPassageReel\(base\.db, \{ rejeu, campagne: campagneCible \}\);/);
+    assert.match(readFileSync(new URL('../jobs/avis-fermants.ts', import.meta.url), 'utf8'), /filter\(\(\[, c\]\) => c\.sens === 'laisser' \|\| c\.sens === 'exclure'\)/);
     assert.match(readFileSync(new URL('../jobs/ombre-humain.ts', import.meta.url), 'utf8'), /consignes: \{ actives/);
   });
 });

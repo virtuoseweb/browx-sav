@@ -63,7 +63,8 @@ describe('inventaire des réglages : une place par clé, aucune orpheline', () =
     // REPONSES-EXEMPLE-IA-1219 (2026-12-19) : + reponses_exemples_ia = 141.
     // Commandes payées non expédiées (COMMANDES-NON-EXPEDIEES-1219) : + commandes_non_expediees_actives, commandes_non_expediees_jours = 143.
     // Factures (FACTURES-1219, 2026-12-19) : + factures_mode = 144.
-    assert.equal(cles.length, 144);
+    // Envoi de la voie C (REDACTION-ENVOI-1220, 2026-12-20) : + redaction_envoi_max_jour = 145.
+    assert.equal(cles.length, 145);
     assert.equal(new Set(INVENTAIRE.map((e) => e.ancre)).size, INVENTAIRE.length, 'ancres uniques');
     for (const k of [...HORS_PAGE, ...CLES_JOURNAL]) assert.ok(!cles.includes(k), k);
     for (const e of INVENTAIRE) {

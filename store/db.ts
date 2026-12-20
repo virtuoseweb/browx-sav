@@ -813,6 +813,7 @@ export function requeteEnvoisDus(db: Pick<Db, 'select'>, maintenant: Date) {
     transporteur: envois.transporteur, colis: envois.colis, creeLe: envois.creeLe, reports: envois.reports, prenomHache: envois.prenomHache,
     route: decisions.route, actions: decisions.actions, variante: decisions.variante, prenomPresent: decisions.prenomPresent,
     reponseBaseId: envois.reponseBaseId, dossierId: envois.dossierId, // K8 : ligne `BASE` relue par son id, dossier comparé (jobs/actions.ts rendreBase)
+    redactionId: envois.redactionId, // REDACTION-ENVOI-1220 : ligne `REDACTION` relue par son id (jobs/actions.ts rendreRedaction)
     codeDecision: decisions.codeMessage, // lot L4 : code de la décision source ; une relance (T24, T27) prend le flux de sa question (lot L5)
     moteur: sqlBrut<boolean>`coalesce(${decisions.variante} = ${sqlBrut.raw(`'${VARIANTE_MOTEUR}'`)}, false)`, // littéral (constante du code) : aucun paramètre, les $n de la requête ne bougent pas // lot V4 : décision choisie par le moteur (core/moteur.ts), relue à l'envoi (moteur_envoi)
   }).from(envois).innerJoin(decisions, eq(decisions.id, envois.decisionId))

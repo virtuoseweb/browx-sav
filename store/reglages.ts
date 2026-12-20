@@ -34,8 +34,8 @@ import { CLE_PLAFOND_COUT } from './appels-ia.ts';
 import { CLE_LECTURE_PIECES, lectureOuverte } from '../core/route/pieces.ts';
 import { CLE_FILS_REJOUES, ombreFilsDeValeur } from './ombre-fils.ts';
 import {
-  CLE_APPRIS_ACTIFS, CLE_APPRIS_MAX, CLE_REDACTION_ENVOI, CLE_REDACTION_MAX_JOUR, CLE_REDACTION_OMBRE, apprisActifsDeValeur, apprisMaxDeValeur, redactionEnvoiDeValeur,
-  redactionMaxJourDeValeur, redactionOmbreDeValeur,
+  CLE_APPRIS_ACTIFS, CLE_APPRIS_MAX, CLE_REDACTION_ENVOI, CLE_REDACTION_ENVOI_MAX_JOUR, CLE_REDACTION_MAX_JOUR, CLE_REDACTION_OMBRE, apprisActifsDeValeur, apprisMaxDeValeur,
+  redactionEnvoiDeValeur, redactionEnvoiMaxJourDeValeur, redactionMaxJourDeValeur, redactionOmbreDeValeur,
 } from '../core/redaction-reglages.ts';
 import {
   CLE_RECOURS_ACTIF, CLE_RECOURS_ENVOI, CLE_RECOURS_MAX_JOUR, CLE_RECOURS_MOTIFS, recoursActifDeValeur, recoursEnvoiDeValeur, recoursMaxJourDeValeur, recoursMotifsDeValeur,
@@ -192,7 +192,7 @@ export const CLES_REGLABLES: readonly string[] = [
   CLE_GESTE_REMBOURSEMENT, ...CLES_PLAFONDS, ...CLES_PREUVES_LISTE, CLE_DISJONCTEUR_GESTES, CLE_RENVOI_APRES_PERTE, ...CLES_PLAFONDS_BASE, CLE_REMBOURSEMENT_PERIMETRE,
   ...CLES_MAIL_FUTURLOG, CLE_SUIVI_LIVRE, CLE_MANQUE_PAR_LIGNES, CLE_RENVOI_SUR_MANQUE, CLE_CONSTAT_LU_FUTURLOG, CLE_MOTEUR_ENVOI, CLE_BROUILLONS_OUVERTS,
   CLE_PORTAIL_FUTURLOG, ...CLES_RELANCE_FUTURLOG, ...CLES_NON_EXPEDIEES, ...CLES_MARCHE, CLE_SUITE_PIECES, CLE_VALIDATION_TEXTES, CLE_MOTEUR_LEVEES,
-  CLE_REDACTION_OMBRE, CLE_REDACTION_ENVOI, CLE_REDACTION_MAX_JOUR, CLE_APPRIS_ACTIFS, CLE_APPRIS_MAX, ...CLES_SUITE,
+  CLE_REDACTION_OMBRE, CLE_REDACTION_ENVOI, CLE_REDACTION_MAX_JOUR, CLE_REDACTION_ENVOI_MAX_JOUR, CLE_APPRIS_ACTIFS, CLE_APPRIS_MAX, ...CLES_SUITE,
   // Actions A (2026-11-23, core/futurlog-constat.ts) : lecture de la réponse de Futurlog aux tickets F1 et F3, en ombre (absente = active).
   CLE_CONSTAT_FUTURLOG,
   // Recours en dernier ressort (lot 1, 2026-11-23, core/recours-reglages.ts) : en ombre (absent = actif), envoi réservé et sans effet, plafond du jour, motifs.
@@ -214,7 +214,7 @@ const CLES_SUITE_INTERRUPTEURS: readonly string[] = [CLE_SUITE_ACTIVE, CLE_SUITE
 const CLES_INTERRUPTEURS_OMBRE: readonly string[] = [...CLES_SUITE_INTERRUPTEURS, CLE_CONSTAT_FUTURLOG];
 // Voie C (Simon, 2026-11-23, core/redaction-reglages.ts) : mesure en ombre de la rédaction (absente = active ; couper : équipe ; rouvrir : administration),
 // envoi (`ombre` par défaut ; `envoi` : administration, panneau, sans effet dans ce lot) et plafond du jour (baisser : équipe ; monter : administration).
-export { CLE_REDACTION_OMBRE, CLE_REDACTION_ENVOI, CLE_REDACTION_MAX_JOUR, CLE_APPRIS_ACTIFS, CLE_APPRIS_MAX };
+export { CLE_REDACTION_OMBRE, CLE_REDACTION_ENVOI, CLE_REDACTION_MAX_JOUR, CLE_REDACTION_ENVOI_MAX_JOUR, CLE_APPRIS_ACTIFS, CLE_APPRIS_MAX };
 // Lot V4 : `moteur_envoi` (ombre par défaut, `envoi` : administration, panneau) et `brouillons_ouverts` (liste de codes T19 à T22 : ajouter un code
 // = administration, panneau ; en retirer, ou vider la liste = arrêt, toute l'équipe) ; une clé de réglage chacune, jamais un code en dur.
 export { CLE_MOTEUR_ENVOI, CLE_BROUILLONS_OUVERTS };
@@ -278,6 +278,7 @@ export function valeurEffective(cle: string, brute: string | null): string {
   if (cle === CLE_REDACTION_OMBRE) return redactionOmbreDeValeur(brute) ? 'oui' : 'non';
   if (cle === CLE_REDACTION_ENVOI) return redactionEnvoiDeValeur(brute);
   if (cle === CLE_REDACTION_MAX_JOUR) return String(redactionMaxJourDeValeur(brute));
+  if (cle === CLE_REDACTION_ENVOI_MAX_JOUR) return String(redactionEnvoiMaxJourDeValeur(brute));
   if (cle === CLE_APPRIS_ACTIFS) return apprisActifsDeValeur(brute) ? 'oui' : 'non';
   if (cle === CLE_APPRIS_MAX) return String(apprisMaxDeValeur(brute));
   if (cle === CLE_ECHEANCES) return echeancesOuvertesDeValeur(brute) ? 'oui' : 'non';
@@ -443,6 +444,14 @@ export function sensDuChangement(cle: string, avant: string | null, apres: strin
   if (cle === CLE_REDACTION_MAX_JOUR) {
     try {
       return Number(apres) < redactionMaxJourDeValeur(avant) ? 'arret' : 'depart';
+    } catch {
+      return 'depart';
+    }
+  }
+  // REDACTION-ENVOI-1220 : baisser le plafond des réponses rédigées envoyées : l'équipe ; le monter : administration.
+  if (cle === CLE_REDACTION_ENVOI_MAX_JOUR) {
+    try {
+      return Number(apres) < redactionEnvoiMaxJourDeValeur(avant) ? 'arret' : 'depart';
     } catch {
       return 'depart';
     }

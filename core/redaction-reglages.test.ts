@@ -5,9 +5,10 @@ import { describe, it } from 'node:test';
 import * as G from './gestes-positions.ts';
 import {
   CLE_APPRIS_ACTIFS, CLE_APPRIS_MAX, CLE_REDACTION_ENVOI, CLE_REDACTION_MAX_JOUR, CLE_REDACTION_OMBRE, DEFAUT_APPRIS_MAX, DEFAUT_REDACTION_JOUR, apprisActifsDeValeur,
-  apprisMaxDeValeur, redactionEnvoiDeValeur, redactionMaxJourDeValeur, redactionOmbreDeValeur,
+  apprisMaxDeValeur, redactionEnvoiDeValeur, redactionEnvoiMaxJourDeValeur, redactionMaxJourDeValeur, redactionOmbreDeValeur,
 } from './redaction-reglages.ts';
-import { APPRIS_PAR_INTENTION_MAX, DEFAUT_REDACTION_MAX_JOUR } from './redaction.ts';
+import { APPRIS_PAR_INTENTION_MAX, DEFAUT_REDACTION_MAX_JOUR, corpsRedaction, redactionEnvoyable } from './redaction.ts';
+import { SIGNATURE_CODE } from './filtre-texte-ia.ts';
 import { sensDuChangement } from '../store/reglages.ts';
 
 describe('réglages de la voie C', () => {
@@ -23,6 +24,28 @@ describe('réglages de la voie C', () => {
     assert.equal(DEFAUT_REDACTION_JOUR, DEFAUT_REDACTION_MAX_JOUR);
     assert.deepEqual([null, '1', '30', '10000'].map(redactionMaxJourDeValeur), [5000, 1, 30, 10000]);
     for (const v of ['0', '10001', '05', 'trente', '-1']) assert.throws(() => redactionMaxJourDeValeur(v), /redaction_max_jour/, v);
+  });
+  it('REDACTION-ENVOI-1220, envoyées par jour : absent = 20, 1 à 100 ; 0, 101, 05 ou illisible : lève', () => {
+    assert.deepEqual([null, '1', '20', '100'].map(redactionEnvoiMaxJourDeValeur), [20, 1, 20, 100]);
+    for (const v of ['0', '101', '05', 'vingt', '-1', '']) assert.throws(() => redactionEnvoiMaxJourDeValeur(v), /redaction_envoi_max_jour/, v);
+  });
+  it('REDACTION-ENVOI-1220, envoyable : issue ok, juge accepte sans code, gabarit sans marqueur ; rendu : prénom, n°, signature, jamais une accolade', () => {
+    const G = 'Bonjour {prenom},\n\nNos formations sont présentées sur notre site.';
+    const ok = { issue: 'ok', juge: 'accepte', jugeCodes: [] as string[], gabarit: G };
+    assert.equal(redactionEnvoyable(ok), null);
+    assert.equal(redactionEnvoyable({ ...ok, issue: 'juge_refus' }), 'issue_juge_refus');
+    assert.equal(redactionEnvoyable({ ...ok, juge: 'refuse' }), 'juge');
+    assert.equal(redactionEnvoyable({ ...ok, jugeCodes: ['repond_partie'] }), 'juge');
+    assert.equal(redactionEnvoyable({ ...ok, gabarit: null }), 'sans_gabarit');
+    assert.equal(redactionEnvoyable({ ...ok, gabarit: `${G} Durée : [à personnaliser : durée].` }), 'a_personnaliser');
+    assert.equal(corpsRedaction(G, null, null, []), `Bonjour,\n\nNos formations sont présentées sur notre site.\n\n${SIGNATURE_CODE}`);
+    assert.equal(corpsRedaction(G, 'Léa', null, []), `Bonjour Léa,\n\nNos formations sont présentées sur notre site.\n\n${SIGNATURE_CODE}`);
+    const C = 'Bonjour {prenom},\n\nVotre commande {commande} est bien notée.';
+    assert.equal(corpsRedaction(C, null, null, []), null, '{commande} sans n° : jamais rendu');
+    assert.match(corpsRedaction(C, null, '#15400', [])!, /Votre commande #15400 est bien notée\./);
+    assert.equal(corpsRedaction('Bonjour,\n\nSans salutation à variable.', null, null, []), null);
+    assert.equal(corpsRedaction(`${G} {adresse}`, null, null, []), null);
+    assert.equal(corpsRedaction(`${G} Voir https://exemple.test.`, null, null, []), null, 'filtre de la voie C rejoué');
   });
   it('modèles appris : proposés par défaut (seul « non » les retire) ; 20 par sujet par défaut (5 avant le 2026-11-24), 1 à 20', () => {
     assert.deepEqual([null, 'oui', 'non', 'x'].map(apprisActifsDeValeur), [true, true, false, false]);

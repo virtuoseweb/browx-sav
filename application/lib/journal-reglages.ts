@@ -189,6 +189,7 @@ export const LIBELLES_CONNAISSANCE: Record<string, string> = {
   redaction_ombre_active: 'Réponses rédigées par le service (essai)',
   redaction_envoi: 'Envoi des réponses rédigées par le service',
   redaction_max_jour: 'Réponses rédigées en essai par jour',
+  redaction_envoi_max_jour: 'Réponses rédigées envoyées seules par jour',
   modeles_appris_actifs: 'Modèles appris proposés au service (essai)',
   modeles_appris_max: 'Modèles appris par sujet',
   suite_active: 'Réponses aux messages suivants (essai)',
@@ -239,7 +240,7 @@ function valeur(cle: string, v: string): string {
   if (cle === 'recours_motifs') return v === '' ? 'toutes' : `${v.split(',').length} motif${v.includes(',') ? 's' : ''}`;
   if (cle === 'redaction_ombre_active') return v === 'oui' ? 'ouverte' : v === 'non' ? 'coupée' : v;
   if (cle === 'redaction_envoi') return v === 'envoi' ? 'il répond seul' : v === 'ombre' ? 'j’observe' : v;
-  if (cle === 'redaction_max_jour') return /^\d+$/.test(v) ? `${v} par jour` : v;
+  if (cle === 'redaction_max_jour' || cle === 'redaction_envoi_max_jour') return /^\d+$/.test(v) ? `${v} par jour` : v;
   if (cle === 'modeles_appris_actifs') return v === 'oui' ? 'proposés' : v === 'non' ? 'retirés' : v;
   if (cle === 'modeles_appris_max') return /^\d+$/.test(v) ? `${v} par sujet` : v;
   if (cle === 'constat_futurlog_actif' || cle === 'suite_active' || cle === 'suite_levee_moteur' || cle === 'suite_levee_redaction' || cle === 'suite_fusion_active') return v === 'oui' ? 'ouvert' : v === 'non' ? 'coupé' : v;
