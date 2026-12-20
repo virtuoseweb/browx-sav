@@ -3,6 +3,9 @@
 // qui les écrit et les affiche. Ni le moteur (core/), ni les passages (jobs/), ni les connecteurs, ni les scripts ne les nomment : une correction ne peut
 // donc ni ouvrir un envoi, ni lever un plafond, ni changer une position, ni toucher une exclusion ; elle attend le rejeu (lot suivant). Lecture des
 // sources seulement, sans base.
+// Exception décidée par Brow.X le 2026-12-20 (AVIS-REEL-1220) : le passage réel applique les corrections FERMANTES (laisser à l'équipe, ne plus
+// proposer ce modèle) par le seul pont jobs/avis-fermants.ts, chargé par import dynamique, hors de la version du routeur. Une correction ne peut
+// toujours ni ouvrir un envoi, ni lever un plafond, ni changer une position (dernier test ci-dessous, et jobs/passage-avis.test.ts).
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { describe, it } from 'node:test';
@@ -46,5 +49,13 @@ describe('corrections et exemples de l’équipe : isolement du service', () => 
     const version = fichiersDeVersion(new URL('../', import.meta.url));
     assert.ok(version.length > 0, 'la version du routeur liste ses fichiers');
     for (const m of AUTORISES) assert.ok(!version.includes(m), m);
+  });
+  it('AVIS-REEL-1220 : un seul pont vers le passage réel, hors de la version du routeur, qui ne garde que les corrections fermantes', () => {
+    const lecteurs = fichiers(['core', 'jobs', 'connectors', 'scripts', 'eval']).filter((c) => /lireConsignesPourOmbre/.test(readFileSync(`${RACINE}/${c}`, 'utf8')));
+    assert.deepEqual(lecteurs.sort(), ['jobs/avis-fermants.ts', 'jobs/ombre-humain.ts']);
+    assert.ok(!fichiersDeVersion(new URL('../', import.meta.url)).includes('jobs/avis-fermants.ts'));
+    const pont = readFileSync(`${RACINE}/jobs/avis-fermants.ts`, 'utf8');
+    assert.match(pont, /c\.sens === 'laisser' \|\| c\.sens === 'exclure'/);
+    assert.doesNotMatch(pont.split('\n').filter((l) => !l.startsWith('//')).join('\n'), /preferer|valides\.add|envoi|reglage/i);
   });
 });

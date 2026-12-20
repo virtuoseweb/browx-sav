@@ -79,7 +79,6 @@ import { CATALOGUE } from '../core/route/catalogue.ts';
 import type { BudgetMoteur, ChoisirModele, ChoixMoteur, ParametresDecision } from '../core/moteur.ts';
 import { DECISIONS_RECOURS, choisirRecours, deciderRecours } from '../core/recours.ts';
 import { appliquerConsigne, cleFine, consignesApplicables, contexteDeCas, jugementsProches } from '../core/consignes-equipe.ts';
-import { lireConsignesPourOmbre } from '../store/revue-simulations.ts';
 import type { ConsigneActive, ExempleGarde } from '../core/consignes-equipe.ts';
 import { appliquerEtiquette } from '../core/etiquettes.ts';
 import type { PositionEtiquette } from '../core/etiquettes.ts';
@@ -2455,19 +2454,6 @@ export async function redactionEnvoiDuPassage(
   };
 }
 
-// AVIS-REEL-1220 (Brow.X, 2026-12-20 : « cela devrait fonctionner aussi sur le vrai passage […] Il doit donc pas ignorer mes avis ») : corrections de
-// l'équipe appliquées au passage RÉEL, les seules FERMANTES : « laisser à l'équipe » et « ne plus proposer ce modèle » (la décision devient
-// l'exception, rien ne part). « Préférer un modèle » reste à l'ombre : il ouvrirait un envoi qu'aucune mesure ne couvre. Jamais en rejeu ni en campagne ;
-// lecture en échec : aucune correction (le passage décide comme avant). Mêmes règles que l'ombre : clé fine, correction contredite par un exemple bloquée.
-export function consignesFermantes(lues: { consignes: readonly ConsigneActive[]; exemples: readonly ExempleGarde[] }): ParametresPassage['consignes'] {
-  const actives = new Map([...consignesApplicables(lues.consignes, lues.exemples).actives].filter(([, c]) => c.sens === 'laisser' || c.sens === 'exclure'));
-  return actives.size === 0 ? undefined : { actives, valides: new Set<string>() };
-}
-export async function consignesDuPassageReel(db: Db, o: { rejeu: number | null; campagne: number | null }): Promise<ParametresPassage['consignes']> {
-  if (o.rejeu !== null || o.campagne !== null) return undefined;
-  return lireConsignesPourOmbre(db).then(consignesFermantes, () => undefined);
-}
-
 export async function main(argv: string[], env: Record<string, string | undefined> = process.env, d: DepsPassage = DEPS_PASSAGE_REELLES): Promise<number> {
   const maintenant = new Date();
   const config = lireConfig(env);
@@ -2591,7 +2577,8 @@ export async function main(argv: string[], env: Record<string, string | undefine
           await proposerApresVerrou(base.db, passageId, suite);
           if (reponsesPretes) await reponsesPretesApresVerrou(base.db, passageId, claudeEnquete, config.SAV_MAILBOX);
         };
-        const avisLus = await consignesDuPassageReel(base.db, { rejeu, campagne: campagneCible });
+        // Import dynamique : le pont des avis (jobs/avis-fermants.ts) reste hors de la version du routeur.
+        const avisLus = await (await import('./avis-fermants.ts')).consignesDuPassageReel(base.db, { rejeu, campagne: campagneCible });
         const avisFermants = avisLus === undefined ? {} : { consignes: avisLus };
         const bilan = await executerPassage(sources, stockageReel(base.db), {
           boite: config.SAV_MAILBOX, maintenant, curseur, passageId, passage, versionRouteur, mode, modesFlux, apresDecision, rejeu, filsManuels, fil: filCible,

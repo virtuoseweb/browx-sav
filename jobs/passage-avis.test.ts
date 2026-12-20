@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { cleFine } from '../core/consignes-equipe.ts';
-import { consignesFermantes } from './passage.ts';
+import { consignesFermantes } from './avis-fermants.ts';
 
 const CTX = 'commande=aucune;expedition=-;transporteur=-;immobile=-;livree=-;message=premier;familles=-';
 const cle = (motif: string) => cleFine(motif, 'autre_sav', 'autre_sav', CTX);
