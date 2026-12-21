@@ -12,6 +12,7 @@ import { MarqueurEtat, MarqueurFuturlog, MarqueurUrgente } from './marqueur-etat
 import { dateAffichee, nomCourt, sujetAffiche, titreDate, traitementDemande } from '../lib/demandes.ts';
 import type { LigneDemande, TraitementLu } from '../lib/demandes-base.ts';
 import { sujetAffine } from '../lib/vocabulaire-categories.ts';
+import { numerosAffiches } from '../lib/repere-demande.ts';
 import { nomAffiche } from '../lib/nom-affiche.ts';
 import { nomsDesCitations, regrouper } from '../lib/noms-clients.ts';
 import type { NomsClients } from '../lib/noms-clients.ts';
@@ -61,7 +62,7 @@ function nomDeLigne(noms: NomsClients | undefined, l: LigneDemande): string | nu
   return nomCourt(lu?.nom) ?? nomAffiche(noms, l.client, 'equipe');
 }
 
-function Lignes({ lignes, noms, maintenant, legende = DEMANDES.legende, traitements }: { lignes: LigneDemande[]; noms?: NomsClients; maintenant: Date; legende?: string; traitements?: ReadonlyMap<number, TraitementLu> }) {
+function Lignes({ lignes, noms, maintenant, legende = DEMANDES.legende, traitements, cites }: { lignes: LigneDemande[]; noms?: NomsClients; maintenant: Date; legende?: string; traitements?: ReadonlyMap<number, TraitementLu>; cites?: Map<number, string[]> }) {
   // UI-1219 : quand toutes les lignes ont le même état (une vue « À vous de répondre », « Réglées »…), l'onglet le dit déjà : le marqueur répété
   // sur chaque ligne n'apporte rien et n'est pas affiché (le marqueur Futurlog, propre à la ligne, reste).
   const uniforme = lignes.length > 1 && lignes.every((l) => l.groupe === lignes[0]!.groupe && l.prise === lignes[0]!.prise);
@@ -69,10 +70,12 @@ function Lignes({ lignes, noms, maintenant, legende = DEMANDES.legende, traiteme
     <ul className="dm-lignes" aria-label={legende}>
       {lignes.map((l) => {
         const nom = nomDeLigne(noms, l);
+        // Réunion du 21/12 : le n° de commande en gras à côté du nom (l'équipe cherche par n° de commande).
+        const commande = numerosAffiches([l.commande, ...(cites?.get(l.id) ?? [])], 1)[0] ?? null;
         return (
           <li key={l.id} className="dm-ligne" data-demande={l.id} data-groupe-demande={l.groupe}>
             <Link href={`/dossiers/${l.id}`}>
-              <span className="dm-ligne-nom">{nom ?? <span className="squelette dm-squelette-nom" aria-label={DEMANDES.nomEnCours} />}</span>
+              <span className="dm-ligne-nom">{nom ?? <span className="squelette dm-squelette-nom" aria-label={DEMANDES.nomEnCours} />}{commande !== null && <strong className="dm-ligne-commande" data-ligne-commande>{commande}</strong>}</span>
               <span className="dm-ligne-sujet">{sujetAffine(sujetAffiche(l.sujet), l.sousCategorie)}<EtiquettePerimetre perimetre={etiquetteSujet(l.sujet)} /></span>
               <time className="dm-ligne-quand" dateTime={(l.repondueLe ?? l.recuLe).toISOString()} title={titreDate(l.recuSource, l.repondueLe ?? null)} data-date-source={l.repondueLe ? 'reponse' : l.recuSource}>{dateAffichee(l.recuLe, l.recuSource, maintenant, l.repondueLe ?? null)}</time>
               <span className="dm-ligne-etat">{l.urgente === true && l.groupe === 'aVous' && <MarqueurUrgente />}{!uniforme && <MarqueurEtat groupe={l.groupe} prise={l.prise} />}{l.futurlog === true && <MarqueurFuturlog />}</span>
@@ -102,14 +105,14 @@ async function LignesNommees({ lignes, cites, maintenant, legende, traitements }
   return (
     <>
       {panne !== null && <SourceIndisponible source="Shopify" lecture={panne} role="equipe" />}
-      <Lignes lignes={lignes} noms={noms} maintenant={maintenant} legende={legende} traitements={traitements} />
+      <Lignes lignes={lignes} noms={noms} maintenant={maintenant} legende={legende} traitements={traitements} cites={cites} />
     </>
   );
 }
 
 export function ListeDemandesNommees({ lignes, cites, maintenant, legende, traitements }: PropsListe) {
   return (
-    <Suspense fallback={<Lignes lignes={lignes} maintenant={maintenant} legende={legende} traitements={traitements} />}>
+    <Suspense fallback={<Lignes lignes={lignes} maintenant={maintenant} legende={legende} traitements={traitements} cites={cites} />}>
       <LignesNommees lignes={lignes} cites={cites} maintenant={maintenant} legende={legende} traitements={traitements} />
     </Suspense>
   );

@@ -16,6 +16,10 @@ import { Compteur, CompteurConnaissance, EtatService } from '../../components/et
 import { CompteurRemboursements } from '../../components/compteur-remboursements.tsx';
 import { CompteurNotifications } from '../../components/compteur-notifications.tsx';
 import { CoquilleNavigation } from '../../components/navigation.tsx';
+import { HorlogePassages } from '../../components/horloge-passages.tsx';
+import { base } from '../../lib/base.ts';
+import { passages } from '../../../store/schema.ts';
+import { desc, eq } from 'drizzle-orm';
 import { Recherche } from '../../components/recherche.tsx';
 import { agentBoutiqueOuvert } from '../../components/agent-boutique.ts';
 import { menuDe, roleCourant } from '../../lib/role.ts';
@@ -29,6 +33,12 @@ const avecPerimetre = (groupes: GroupeMenu[]): GroupeMenu[] => (!perimetreActif(
 })));
 
 const attente = <span className="etat-attente" aria-busy="true">État du service…</span>;
+
+// Réunion du 21/12 : dernier passage planifié lu en base (début), pour l'horloge du menu ; lecture en échec : « inconnu », jamais une 500.
+async function Horloge() {
+  const dernier = await base().db.select({ debut: passages.debut }).from(passages).where(eq(passages.planifie, true)).orderBy(desc(passages.debut)).limit(1).catch(() => []);
+  return <HorlogePassages dernier={dernier[0]?.debut.toISOString() ?? null} chargeLe={new Date().toISOString()} />;
+}
 
 async function ChampBarre() {
   return <Recherche agent={await agentBoutiqueOuvert()} />;
@@ -49,6 +59,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
     <CoquilleNavigation
       etat={<Suspense fallback={attente}><EtatService variante="barre" role={role} /></Suspense>}
       etatMenu={<Suspense fallback={attente}><EtatService variante="menu" role={role} /></Suspense>}
+      horloge={<Suspense fallback={null}><Horloge /></Suspense>}
       compte={compte} email={session?.user?.email ?? ''} recherche={<Suspense fallback={<Recherche />}><ChampBarre /></Suspense>} menu={avecPerimetre(menuDe(role, { marketing }))} demo={perimetreActif()}
       compteurs={{
         remboursements: <Suspense fallback={null}><CompteurRemboursements /></Suspense>,

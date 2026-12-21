@@ -437,3 +437,38 @@
 }
 /* Échanges avec Futurlog : la réponse dans un ticket est repliée derrière son bouton (ouverte quand Futurlog attend notre réponse). */
 .dm-futurlog-repondre { margin-top: 0; }
+
+/* --- Réunion du 21/12 avec l'équipe SAV : lecture rapide --- */
+/* N° de commande en gras, en tête de la demande et dans chaque ligne de la liste. */
+.dm-commande-tete { font-size: 16px; line-height: 24px; color: var(--body); }
+.dm-commande-tete strong { color: var(--ink); font-size: 18px; font-variant-numeric: tabular-nums; }
+.dm-ligne-commande { margin-left: var(--e-2); color: var(--ink); font-weight: 700; font-variant-numeric: tabular-nums; }
+/* Profil de la cliente à côté de son nom : premium (bordeaux de la marque), fidèle (vert), nouvelle (bleu). */
+.dm-profil { display: inline-flex; align-items: center; padding: 0 var(--e-2); border-radius: 999px; font-size: 12px; line-height: 22px; font-weight: 600; white-space: nowrap; cursor: help; }
+.dm-profil[data-profil='premium'] { background: var(--marque, #911d2e); color: #fff; }
+.dm-profil[data-profil='fidele'] { background: var(--success-soft); color: var(--success-deep); }
+.dm-profil[data-profil='nouvelle'] { background: var(--link-soft); color: var(--link-deep); }
+/* Couleurs par auteur plus franches : le fond de chaque message prend la teinte de son auteur, filet de 4 px, icône dans la pastille. */
+.dm-messages .dm-message { background: color-mix(in srgb, var(--qui-fond) 55%, var(--canvas)); box-shadow: inset 4px 0 0 var(--qui); }
+.dm-messages .dm-message[data-qui='autre'] { background: var(--canvas); box-shadow: var(--o-1), inset 4px 0 0 var(--qui); }
+.dm-qui::before { content: none; }
+.dm-qui-icone { flex: none; color: var(--qui, var(--body)); }
+/* Liens directs vers Shopify et MyFuturLog, en tête de « Ce que j'ai vérifié ». */
+.dm-liens-directs { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--e-2); }
+.dm-liens-directs .bouton { height: auto; min-height: 32px; white-space: nowrap; }
+/* Colonne de droite : plus figée au défilement (elle masquait la suite) ; les colis revenus en tête, sur fond d'attention. */
+@media (min-width: 1200px) { .dm-cote { position: static; } }
+.dm-colis-revenus { padding: var(--e-3); border-radius: var(--r-md); background: var(--warning-soft); box-shadow: inset 4px 0 0 var(--warning); }
+/* « Le détail, étape par étape » : mis en évidence comme un avertissement (pourquoi le service n'a pas répondu seul). */
+.dm-alerte-detail:empty { display: none; }
+.dm-alerte-detail { padding: var(--e-4); border: 1px solid var(--warning); border-radius: var(--r-md); background: color-mix(in srgb, var(--warning-soft) 60%, var(--canvas)); scroll-margin-top: calc(var(--hauteur-barre) + var(--e-4)); }
+.dm-alerte-detail #service::before { content: '⚠ '; color: var(--warning-deep); }
+.dm-lien-detail { width: fit-content; font-weight: 500; }
+@media (max-width: 600px) { .dm-lien-detail { display: inline-flex; align-items: center; min-height: var(--cible-tactile); } }
+/* Réponse programmée : en cours d'envoi (orange), partie (vert) ; le texte reste lisible pendant le délai d'envoi. */
+.dm-attente-tete { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-1) var(--e-2); }
+.dm-attente[data-envoi-etat='en-cours'] { box-shadow: inset 4px 0 0 var(--warning); }
+.dm-attente[data-envoi-etat='partie'] { box-shadow: inset 4px 0 0 var(--success); background: var(--success-soft); }
+.dm-attente-texte { flex-basis: 100%; margin: 0; padding: var(--e-3); border-radius: var(--r-sm); background: var(--canvas); white-space: pre-wrap; overflow-wrap: anywhere; }
+/* « À corriger » (Votre avis) a l'allure d'un bouton ; « Envoyer la correction » est noir plein (.bouton-encre, globals.css). */
+.dm-service-corriger > summary { width: fit-content; padding: 0 var(--e-3); border: 1px solid var(--ink); border-radius: var(--r-sm); font-weight: 600; }
