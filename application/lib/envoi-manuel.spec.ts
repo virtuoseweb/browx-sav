@@ -48,7 +48,7 @@ beforeEach(() => {
 });
 afterEach(() => { globalThis.fetch = reseauReel; });
 
-interface Ligne { id: number; filId: string; dossierId: number | null; statut: string; brouillonId: string | null; empreinte: string; auteur: string; texteJamais?: never }
+interface Ligne { id: number; filId: string; dossierId: number | null; statut: string; brouillonId: string | null; empreinte: string; auteur: string; messageGmail?: string; apresMessage?: string | null; texteJamais?: never }
 function depot(o: { actif?: boolean; arret?: boolean; demandeur?: string | null; fils?: string[]; autoEnAttente?: boolean; reglagesIllisibles?: boolean; nos?: Awaited<ReturnType<DepotEnvoiManuel['nos']>> } = {}): DepotEnvoiManuel & { lignes: Ligne[]; reglagesLus: number } {
   const lignes: Ligne[] = [];
   const d: DepotEnvoiManuel & { lignes: Ligne[]; reglagesLus: number } = {
@@ -63,7 +63,7 @@ function depot(o: { actif?: boolean; arret?: boolean; demandeur?: string | null;
     },
     async reserver(l) {
       if (lignes.some((x) => x.filId === l.filId && ['brouillon_prevu', 'planifie', 'prevu'].includes(x.statut))) return null; // index unique partiel
-      lignes.push({ id: lignes.length + 1, filId: l.filId, dossierId: l.dossierId ?? null, statut: 'brouillon_prevu', brouillonId: null, empreinte: l.empreinte, auteur: l.auteur });
+      lignes.push({ id: lignes.length + 1, filId: l.filId, dossierId: l.dossierId ?? null, statut: 'brouillon_prevu', brouillonId: null, empreinte: l.empreinte, auteur: l.auteur, messageGmail: l.messageGmail, apresMessage: l.apresMessage ?? null });
       return lignes.length;
     },
     async lier(id, brouillonId) {
@@ -280,6 +280,25 @@ describe('preparerEnvoiManuel : ordre C16 et refus', () => {
     const issue = await preparerEnvoiManuel(d, outilsEnvoiManuelReels(ENV), q);
     assert.deepEqual(issue, { issue: 'refus', code: 'fil_refuse', detail: 'nouveau_message' });
     assert.equal(d.lignes.length, 0);
+  });
+
+  it('SUITE-EQUIPE-1221 : notre réponse est la dernière et la page la montrait : message de suite, ancré sur elle', async () => {
+    const e1 = {
+      id: 'e1', labelIds: ['SENT'], internalDate: String(Date.parse('2026-11-10T08:00:00Z')),
+      payload: { mimeType: 'text/plain', headers: [{ name: 'From', value: BOITE }, { name: 'Subject', value: 'Re: Mon colis' }, { name: 'Message-ID', value: '<e1@boite.test>' }], body: { data: b64('Bonjour') } },
+    };
+    const routes = (): [RegExp, (a: Appel) => Response][] => [[/oauth2\.googleapis\.com\/token$/, () => json({ access_token: 'at' })], [/\/threads\/f1\?/, () => json(filGmail([e1]))], [/\/drafts$/, () => json({ id: 'd1', message: { threadId: 'f1' } })]];
+    simule(routes());
+    const avant = depot();
+    assert.deepEqual(await preparerEnvoiManuel(avant, outilsEnvoiManuelReels(ENV), { ...q, vuFil: Date.parse('2026-11-10T07:30:00Z') }),
+      { issue: 'refus', code: 'fil_refuse', detail: 'nouveau_message' }, 'la page ne montrait pas notre réponse : refus comme avant');
+    assert.equal(avant.lignes.length, 0);
+    simule(routes());
+    const d = depot();
+    const issue = await preparerEnvoiManuel(d, outilsEnvoiManuelReels(ENV), { ...q, vuFil: Date.parse('2026-11-10T08:00:00Z') });
+    assert.equal(issue.issue, 'accepte');
+    assert.equal((d.lignes[0] as { apresMessage?: string | null }).apresMessage, 'e1');
+    assert.equal((d.lignes[0] as { messageGmail?: string }).messageGmail, 'c1');
   });
 
   // Lot 5 (2026-11-16) : réponse d'attente (MESSAGES_ATTENTE, T15) partie après le message de la cliente. Chemin du clic : nos du fil résumés par la

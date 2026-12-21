@@ -60,6 +60,7 @@ const CAUSES_SERVICE: Record<string, readonly [string, string]> = {
 };
 // Message de l'équipe seulement.
 const CAUSES_MANUEL: Record<string, readonly [string, string]> = {
+  suite_introuvable: ['le message de suite ne retrouve plus le dernier message vu dans la conversation', 'la conversation a changé depuis votre lecture'],
   destinataire_refuse: ['l\'adresse de réponse est refusée', 'l’adresse de réponse ne peut pas recevoir de message'],
   reponse_deja_partie: ['une réponse est déjà partie dans la conversation', 'une réponse est déjà partie'],
   brouillon_absent: ['le brouillon n\'existe plus dans Gmail', 'le brouillon n’existe plus dans Gmail'],

@@ -93,6 +93,6 @@ describe('Ses demandes : états de la liste Demandes', () => {
   it('la table des familles est celle de lib/demandes-etat.ts, la même partout', () => {
     assert.equal(crm.FAMILLE_DU_GROUPE, FAMILLE_GROUPE);
     assert.deepEqual(Object.keys(FAMILLE_GROUPE).sort(), Object.keys(GROUPES_DEMANDES).sort());
-    assert.deepEqual(FAMILLE_GROUPE, { aVous: 'etat-brouillon', attente: 'etat-ombre', traitees: 'etat-succes', reglees: 'etat-clos', autre: 'etat-clos' });
+    assert.deepEqual(FAMILLE_GROUPE, { aVous: 'etat-brouillon', futurlog: 'etat-ombre', attente: 'etat-ombre', traitees: 'etat-succes', reglees: 'etat-clos', autre: 'etat-clos' });
   });
 });

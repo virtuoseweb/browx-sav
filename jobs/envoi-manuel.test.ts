@@ -434,6 +434,17 @@ describe('controlerFilManuel : mêmes contrôles à l\'écriture (application) e
     const c = controlerFilManuel(filClient([message({ id: 'e1', de: BOITE, labelIds: ['SENT'], date: '2026-11-10T08:00:00Z' })]), BOITE, nos, hacherDemandeur(CLIENTE)!, null);
     assert.deepEqual(c, { ok: false, raison: 'nouveau_message' });
   });
+  it('SUITE-EQUIPE-1221 : ancré sur notre dernière réponse, la suite passe ; un message arrivé ensuite refuse', () => {
+    const e1 = message({ id: 'e1', de: BOITE, labelIds: ['SENT'], date: '2026-11-10T08:00:00Z' });
+    const h = hacherDemandeur(CLIENTE)!;
+    assert.ok(controlerFilManuel(filClient([e1]), BOITE, nos, h, null, 'e1').ok, 'suite à l\'écriture');
+    assert.ok(controlerFilManuel(filClient([e1]), BOITE, nos, h, 'c1', 'e1').ok, 'suite au passage');
+    const e2 = message({ id: 'e2', de: BOITE, labelIds: ['SENT'], date: '2026-11-10T09:00:00Z' });
+    assert.deepEqual(controlerFilManuel(filClient([e1, e2]), BOITE, nos, h, 'c1', 'e1'), { ok: false, raison: 'nouveau_message' }, 'une autre réponse depuis');
+    const c2 = message({ id: 'c2', date: '2026-11-10T09:00:00Z' });
+    assert.deepEqual(controlerFilManuel(filClient([e1, c2]), BOITE, nos, h, 'c1', 'e1'), { ok: false, raison: 'nouveau_message' }, 'la cliente a récrit');
+    assert.deepEqual(controlerFilManuel(filClient([e1]), BOITE, nos, h, null, 'inconnu'), { ok: false, raison: 'suite_introuvable' });
+  });
 });
 
 // --- Réponse d'attente (lot 5, 2026-11-16) : « notre équipe reviendra vers vous » ; la réponse de l'équipe est la réponse promise ---

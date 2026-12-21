@@ -178,6 +178,27 @@ describe('relevé du portail MyFuturLog par le job, sur base jetable', { skip: U
     assert.ok(p.appels.every((a) => a.methode === 'GET' || a.chemin === '/api/User/LogIn' || a.chemin === '/api/SupportRequest/GetAllSupportRequests'), 'lecture seule');
   });
 
+  it('réunion du 21/12 : un ticket rattaché et inchangé n\'est plus réécrit un par un, seulement daté du relevé ; un statut changé le fait réécrire', async () => {
+    await ouvrirPortail();
+    await base.sql`truncate dossiers, fils restart identity cascade`;
+    await base.sql`insert into fils (id, etat) values ('cccccccccccc0001', 'AUTO')`;
+    const [d] = await base.sql`insert into dossiers (commande, etat, maj_le, flux) values ('#15400', 'AUTO', now(), 'ou_est_mon_colis') returning id`;
+    await base.sql`insert into dossiers_fils (dossier_id, fil_id) values (${d!.id}, 'cccccccccccc0001')`;
+    const liste = [elementPortail(106613)];
+    const p = fauxPortail({ liste, details: { 106613: elementPortail(106613) } });
+    const c1 = await releverPortail(base.db, configDe(p.fetch), T, muet);
+    assert.equal(c1.portail_futurlog_rattaches, 1);
+    const T2 = new Date(T.getTime() + 3_600_000);
+    const c2 = await releverPortail(base.db, configDe(p.fetch), T2, muet);
+    assert.deepEqual([c2.portail_futurlog_inchanges, c2.portail_futurlog_rattaches], [1, undefined]);
+    const [l] = await lignes();
+    assert.equal(new Date(l!.releve_le as string).toISOString(), T2.toISOString(), 'daté du relevé');
+    assert.equal(l!.dossier_id, d!.id, 'rattachement gardé');
+    const q = fauxPortail({ liste: [elementPortail(106613, { Status: 'pending' })], details: { 106613: elementPortail(106613) } });
+    const c3 = await releverPortail(base.db, configDe(q.fetch), T2, muet);
+    assert.deepEqual([c3.portail_futurlog_inchanges, c3.portail_futurlog_rattaches], [undefined, 1], 'statut changé : réécrit');
+  });
+
   it(`bornes : au plus ${BORNES_PORTAIL.pages} pages de liste (jamais bornées par le total annoncé) et ${BORNES_PORTAIL.details} détails par relevé ; le reste compté reporté`, async () => {
     await ouvrirPortail();
     const p = fauxPortail({ liste: Array.from({ length: BORNES_PORTAIL.pages * 10 + 10 }, (_, i) => elementPortail(107000 + i)), totalAnnonce: 49 });

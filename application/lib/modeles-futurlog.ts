@@ -3,6 +3,8 @@
 // Une valeur que la page ne connaît pas devient « [à compléter : …] », que l'envoi refuse tant qu'elle reste (core/a-completer.ts).
 
 export interface ModeleFuturlog { cle: string; titre: string; sujet: string; texte: string; relance: boolean }
+// Réponse type gardée par l'équipe (store/modeles-futurlog-equipe.ts) : clé `equipe-<id>`, sujet vide pour une réponse dans un ticket.
+export const PREFIXE_MODELE_EQUIPE = 'equipe-';
 export interface ValeursFuturlog { numero_commande: string; numero_suivi: string | null; transporteur: string | null; numero_ticket: string | null }
 
 const OBJET = /^Objet\s*:\s*`([^`\n]+)`\s*$/m;

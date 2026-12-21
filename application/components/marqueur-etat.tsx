@@ -16,6 +16,8 @@ export function MarqueurEtat({ groupe, prise }: { groupe: GroupeDemandes; prise:
 }
 
 export const MarqueurUrgente = () => <Marqueur famille={FAMILLE_URGENTE} titre={SENS_ETATS.urgente}>{LEGENDE_ETATS.urgente}</Marqueur>;
+// Réunion du 21/12 : une conversation de la demande a un message non lu dans Gmail (fils gardés en base, lib/demandes-base.ts nonLuEnBase).
+export const MarqueurNonLu = () => <Marqueur famille={FAMILLE_GROUPE.aVous} titre={SENS_ETATS.nonLu}>{LEGENDE_ETATS.nonLu}</Marqueur>;
 export const MarqueurFuturlog = () => <Marqueur famille={FAMILLE_GROUPE.attente} titre={SENS_ETATS.futurlog}>{DEMANDES.futurlog.attente}</Marqueur>;
 
 // Légende repliable, sous les onglets de la liste : chaque étiquette telle qu'elle apparaît, puis sa phrase. Fermée par défaut (« moins, c'est plus »).
@@ -25,6 +27,7 @@ const LIGNES: { cle: string; marqueur: ReactNode; sens: string }[] = [
   { cle: 'urgente', marqueur: <MarqueurUrgente />, sens: SENS_ETATS.urgente },
   { cle: 'attente', marqueur: <MarqueurEtat groupe="attente" prise={false} />, sens: SENS_ETATS.attente },
   { cle: 'futurlog', marqueur: <MarqueurFuturlog />, sens: SENS_ETATS.futurlog },
+  { cle: 'nonLu', marqueur: <MarqueurNonLu />, sens: SENS_ETATS.nonLu },
   { cle: 'traitees', marqueur: <MarqueurEtat groupe="traitees" prise={false} />, sens: SENS_ETATS.traitees },
   { cle: 'reglees', marqueur: <MarqueurEtat groupe="reglees" prise={false} />, sens: SENS_ETATS.reglees },
   { cle: 'autre', marqueur: <MarqueurEtat groupe="autre" prise={false} />, sens: SENS_ETATS.autre },

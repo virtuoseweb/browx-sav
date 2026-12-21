@@ -95,6 +95,7 @@ import { piecesDuManuel } from './pieces-manuel.ts';
 import { empreinteTexte, lireBrouillon, sansNosBrouillons, supprimerBrouillonManuel, texteDuManuel } from '../connectors/gmail-brouillons.ts';
 import type { BrouillonLu } from '../connectors/gmail-brouillons.ts';
 import { envoyerCourrier, envoyerMarketing, envoyerMessage, nouveauMessageId, trouverEnvoi } from '../connectors/gmail-envoi.ts';
+import { marquerFilLu } from '../connectors/gmail-lu.ts';
 import type { ConfigEnvoi, Courrier, CourrierMarketing, DemandeEnvoi } from '../connectors/gmail-envoi.ts';
 import { ErreurGmail, accessToken, estLimiteDeDebitEnvoi, estQuotaJournalier, getAttachment, getThread, reessais } from '../connectors/gmail.ts';
 import type { FilGmail } from '../connectors/gmail.ts';
@@ -315,6 +316,7 @@ export interface LigneManuelle {
   messageId: string; // Message-ID choisi par nous, avant l'appel (C16)
   creeLe: Date;
   campagneId?: number | null; // lot L15 : ligne d'une campagne (envoi groupé) : garde la fenêtre et les jours ouvrés ; null ou absent : message de dossier
+  apresMessage?: string | null; // SUITE-EQUIPE-1221 : message de suite ; dernier message du fil à l'écriture
   filAmbigu?: boolean; // revue L7a : le fil a une autre ligne `ambigu` (ligne planifiée avant L7a) : annulée, jamais envoyée
 }
 
@@ -1785,7 +1787,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
         compter('manuel_lecture_fil_en_echec');
         return;
       }
-      const c = controlerFilManuel(fil, o.boite, nosEnvois(await o.depot.nosDuFil(l.filId)), l.demandeurHache, l.messageGmail);
+      const c = controlerFilManuel(fil, o.boite, nosEnvois(await o.depot.nosDuFil(l.filId)), l.demandeurHache, l.messageGmail, l.apresMessage ?? null);
       if (!c.ok && (c.raison === 'nouveau_message' || c.raison === 'reponse_deja_partie')) await annuler(c.raison);
     };
     // Un message du même fil est d'issue incertaine (ligne `ambigu`) : jamais deux réponses ; ligne planifiée avant L7a, qui refuse désormais d'en créer.
@@ -1830,7 +1832,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       journal(`fil ${hacherId(l.filId)} : relecture en échec (${cleErreurLecture(e)})`);
       return;
     }
-    const c = controlerFilManuel(fil, o.boite, nosEnvois(await o.depot.nosDuFil(l.filId)), l.demandeurHache, l.messageGmail);
+    const c = controlerFilManuel(fil, o.boite, nosEnvois(await o.depot.nosDuFil(l.filId)), l.demandeurHache, l.messageGmail, l.apresMessage ?? null);
     if (!c.ok) return annuler(c.raison);
     // Lot L15 (Simon, 2026-11-13) : le message qu'un membre de l'équipe écrit depuis un dossier part dès que possible, sans fenêtre d'envoi ni âge
     // minimal (core/route/calendrier.ts, prochainEnvoiManuel). Une CAMPAGNE (envoi groupé, ligne avec campagne_id) garde la fenêtre (C2), comme
@@ -1845,7 +1847,9 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     // ensuite l'automatique avec exception. Refus, avec exception, quand l'autre réponse est peut-être déjà partie (automatique ou manuelle frère
     // prevu, ambigu, ou partie après le message de la cliente, c.message.date). Puis, VRAIE DERNIÈRE BARRIÈRE (du temps passe entre la demande et
     // l'envoi), les frères relus dans Gmail : une réponse de l'équipe tapée dans Gmail, ou son brouillon, annule ; lecture en échec : la ligne attend.
-    const depuisClient = new Date(c.message.date);
+    // SUITE-EQUIPE-1221 : pour un message de suite, « depuis » est le dernier message que l'équipe avait sous les yeux, pas celui de la cliente.
+    const ancre = l.apresMessage ? fil.messages.find((x) => x.id === l.apresMessage) : undefined;
+    const depuisClient = new Date(ancre?.date ?? c.message.date);
     const faits = await m.depot.faitsFreres?.(l.id, depuisClient);
     const motifFrere = faits ? motifFreres(faits, 'manuel_passage') : null;
     if (motifFrere !== null) return annuler(motifFrere);
@@ -3761,7 +3765,13 @@ export async function connecteursReels(a: AccesEcriture): Promise<ConnecteursEcr
     },
     ecriture: {
       lireFil: (id) => getThread(token, id).then(sansNosBrouillons),
-      envoyer: (d) => envoyerMessage({ token, boite: a.boite }, d),
+      // Réunion du 21/12 : une conversation à laquelle le service ou l'équipe vient de répondre n'est plus « non lue » dans Gmail. Après l'envoi réussi
+      // seulement, et sans effet sur son issue : un échec du marquage est tu (l'envoi est fait, jamais rejoué).
+      envoyer: async (d) => {
+        const r = await envoyerMessage({ token, boite: a.boite }, d);
+        await marquerFilLu(token, r.threadId ?? d.filId).catch(() => console.error('gmail_lu_echec envoi'));
+        return r;
+      },
       async commandeShopify(commande) {
         jeton ??= (await obtenirJeton(a.shopify)).jeton;
         const c = await commandeParNom(a.shopify, jeton, commande);

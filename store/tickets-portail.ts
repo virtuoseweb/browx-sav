@@ -36,6 +36,24 @@ export async function detailsLus(db: Pick<Db, 'select'>, numeros: string[]): Pro
   return new Map(lignes.map((l) => [l.ticket, l.detailMajLe]));
 }
 
+// Relevé de la réunion du 21/12 (« Tout actualiser » : 13 minutes, les deux tiers chez Futurlog) : la liste du portail rend ~600 tickets à chaque
+// passage, écrits un par un (rattachement relu, upsert : quatre requêtes chacun). Un ticket déjà rattaché, au détail à jour, dont la liste
+// redonne la même date de mise à jour, le même statut et le même nombre de messages, n'a rien de neuf : rendu ici, il n'est que daté du relevé
+// (marquerReleves, une requête pour tous). Un ticket lié au n° d'un ticket du service mais sans `ticket_id` reste écrit un par un (rattachement à faire).
+export async function relevesStables(db: Pick<Db, 'select'>, numeros: string[]): Promise<Map<string, { majLe: Date; statut: string; messages: number }>> {
+  if (numeros.length === 0) return new Map();
+  const lignes = await db.select({ ticket: ticketsPortail.ticketFuturlog, majLe: ticketsPortail.majLe, statut: ticketsPortail.statut, messages: ticketsPortail.messages })
+    .from(ticketsPortail)
+    .where(and(inArray(ticketsPortail.ticketFuturlog, numeros), sql`${ticketsPortail.dossierId} is not null`, sql`${ticketsPortail.detailMajLe} = ${ticketsPortail.majLe}`,
+      sql`(${ticketsPortail.ticketId} is not null or not exists (select 1 from "tickets" "ts" where "ts"."ticket_futurlog" = ${ticketsPortail.ticketFuturlog}))`));
+  return new Map(lignes.map((l) => [l.ticket, { majLe: l.majLe, statut: l.statut, messages: l.messages }]));
+}
+
+export async function marquerReleves(db: Pick<Db, 'update'>, numeros: string[], releveLe: Date): Promise<void> {
+  if (numeros.length === 0) return;
+  await db.update(ticketsPortail).set({ releveLe }).where(inArray(ticketsPortail.ticketFuturlog, numeros));
+}
+
 export async function rattachementDuTicket(db: Pick<Db, 'select' | 'selectDistinct'>, t: Pick<TicketReleve, 'ticket' | 'commande'>, maintenant: Date): Promise<Rattachement> {
   const parTicket = await dossierDuTicketFuturlog(db, t.ticket);
   if (typeof parTicket === 'number') {
