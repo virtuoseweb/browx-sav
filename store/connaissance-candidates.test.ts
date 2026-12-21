@@ -45,8 +45,8 @@ describe('candidates élargies aux fiches générales (base réelle)', { skip: U
 
   it('ombre : seules les fiches générales vérifiées qui partagent un mot avec la question, classées ; puis 8 fiches Shopify classées, le produit nommé en tête', async () => {
     const avant = await candidates(base.db, { mots: ['canaries', 'serum'], produitIds: [9011], jeu: 'confirme', ombre: true, limite: CANDIDATES_MAX });
-    // BASE-NON-VALIDEE-1221 : une fiche générale semée par le service reste hors des candidates tant qu'une personne ne l'a pas vérifiée.
-    assert.equal(avant.filter((c) => c.generale === true).length, 0, 'fiches générales semées « À vérifier » : jamais candidates, même en ombre');
+    // BASE-NON-VALIDEE-1221 : une fiche générale semée dont le texte est celui du dépôt est candidate « À vérifier ».
+    assert.ok(avant.filter((c) => c.generale === true).length >= 1, 'fiches générales du dépôt « À vérifier » : candidates');
     await validerGenerales();
     const [nomme] = await base.sql`select id, produit_id from connaissance_entrees where produit_id = 9011`;
     const l = await candidates(base.db, { mots: ['canaries', 'serum'], produitIds: [9011], jeu: 'confirme', ombre: true, limite: CANDIDATES_MAX });
@@ -89,12 +89,17 @@ describe('candidates élargies aux fiches générales (base réelle)', { skip: U
     assert.equal(l.filter((c) => c.generale !== true).length, CANDIDATES_MAX);
   });
 
-  it('hors ombre (BASE-NON-VALIDEE-1221) : une fiche « À vérifier » écrite par une personne de l\'équipe est candidate ; ni une fiche semée par le service ni une recherche web « À vérifier » ; une fiche générale vérifiée est montrée (jeu confirme et auto) quand la question la touche', async () => {
+  it('hors ombre (BASE-NON-VALIDEE-1221) : une fiche « À vérifier » écrite par une personne de l\'équipe ou semée du dépôt est candidate ; ni une fiche semée d\'un texte ancien ni une recherche web « À vérifier » ; une fiche générale vérifiée est montrée (jeu confirme et auto) quand la question la touche', async () => {
     await creerInformation(base.db, { origine: 'recherche_web', sujet: 'Divers', question: 'Livrez-vous aux Canaries depuis le web ?', reponse: 'Selon le web, oui.', sources: [], auteur: EQUIPE });
     for (const d of [{ jeu: 'confirme' as const }, { jeu: 'auto' as const }, { jeu: 'auto' as const, ombre: true }]) {
       const l = await candidates(base.db, { mots: ['canaries', 'serum'], produitIds: [], limite: CANDIDATES_MAX, ...d });
-      assert.equal(l.filter((c) => c.generale === true).length, 0, `semées par le service : ${JSON.stringify(d)}`);
+      assert.ok(l.filter((c) => c.generale === true).length >= 1, `semées, texte du dépôt : ${JSON.stringify(d)}`);
       assert.ok(!l.some((c) => c.etat === 'proposee' && c.origine === 'recherche_web'), JSON.stringify(d));
+    }
+    // Semée d'un texte plus ancien du dépôt (empreinte qui n'est plus celle du dépôt) : jamais candidate avant sa vérification.
+    await base.sql`update connaissance_entrees set empreinte = md5('ancienne' || id) || md5(id::text) where origine = 'equipe' and cree_par = 'service'`;
+    for (const jeu of ['confirme', 'auto'] as const) {
+      assert.equal((await candidates(base.db, { mots: ['canaries', 'serum'], produitIds: [], jeu, limite: CANDIDATES_MAX })).filter((c) => c.generale === true).length, 0, `texte ancien : ${jeu}`);
     }
     const ecrite = await generale('Livrez-vous les îles Canaries en express ?', 'Non, la livraison express ne dessert pas les Canaries.');
     for (const jeu of ['confirme', 'auto'] as const) {

@@ -19,7 +19,7 @@ import {
 import type { PositionGeste } from './connaissance-reglages.ts';
 import { CLES_PLAFONDS_BASE, plafondBaseDeValeur } from '../core/gestes-positions.ts';
 import type { CandidateBase, DepotBase } from '../core/connaissance-reponse.ts';
-import type { FicheGenerale } from '../core/connaissance-generales.ts';
+import { EMPREINTES_GENERALES, type FicheGenerale } from '../core/connaissance-generales.ts';
 import { EMPREINTES_SANTE, EMPREINTES_SANTE_ACTIVES, ficheSanteValidee } from '../core/connaissance-sante.ts';
 import type { UsageClassifieur } from '../core/classifieurs.ts';
 import { FICHES_VALIDEES_MAX } from '../core/base-validee.ts';
@@ -187,8 +187,9 @@ const admissibleCandidate = (_jeu: JeuReponse, _ombre = false): SQL => and(
   // pas encore validé par l'équipe », BASE-NON-VALIDEE-1221, réunion du 2026-12-21 : « l'IA pioche dans la base pour les demandes multiples ») : une fiche
   // vérifiée, ou « À vérifier » quand elle vient de la boutique (fiche produit Shopify) ou qu'une personne de l'équipe l'a écrite. Une recherche web, ou une
   // fiche que le service a tirée seul (boîte, rejeu, semis) reste hors des réponses qui partent seules tant qu'une personne ne l'a pas vérifiée ; une fiche
-  // Shopify rétablie dont le texte publié a changé entre-temps (`ficheChangeeLe`) aussi, jusqu'à sa relecture. `jeu` et `ombre` restent dans la signature pour les appelants.
-  sql`(${connaissanceEntrees.etat} = 'verifiee' or (${connaissanceEntrees.etat} = 'proposee' and ((${connaissanceEntrees.origine} = 'fiche_shopify' and ${connaissanceEntrees.ficheChangeeLe} is null) or (${connaissanceEntrees.origine} = 'equipe' and ${connaissanceEntrees.creePar} <> ${AUTEUR_SERVICE}))))`,
+  // Shopify rétablie dont le texte publié a changé entre-temps (`ficheChangeeLe`) aussi, jusqu'à sa relecture. Une fiche générale semée dont le texte
+  // est celui du dépôt (EMPREINTES_GENERALES, relues dans le dépôt) ou qu'une personne a modifiée compte comme écrite par l'équipe. `jeu` et `ombre` restent dans la signature pour les appelants.
+  sql`(${connaissanceEntrees.etat} = 'verifiee' or (${connaissanceEntrees.etat} = 'proposee' and ((${connaissanceEntrees.origine} = 'fiche_shopify' and ${connaissanceEntrees.ficheChangeeLe} is null) or (${connaissanceEntrees.origine} = 'equipe' and (${connaissanceEntrees.creePar} <> ${AUTEUR_SERVICE} or ${connaissanceEntrees.modifieeParEquipe} or ${inArray(connaissanceEntrees.empreinte, [...EMPREINTES_GENERALES])})))))`,
 )!;
 
 // Brouillon préparé et réécriture « Dites-lui » (BASE-NON-VALIDEE-1221) : une personne relit et envoie, donc toute fiche non écartée est lue, y compris
