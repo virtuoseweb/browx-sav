@@ -91,8 +91,9 @@ describe('étiquette d’une information sur base jetable', { skip: URL_BASE ? f
     assert.deepEqual(await ids([2]), []);
   });
 
-  it('« service » ne lève pas les autres conditions : une fiche À vérifier reste hors des candidates', async () => {
-    assert.equal(await relireFiche(base.db, fiche(3)), 'creee');
+  // BASE-NON-VALIDEE-1221 : une fiche Shopify « À vérifier » est candidate ; la condition gardée ici est « hors ligne ».
+  it('« service » ne lève pas les autres conditions : une fiche hors ligne reste hors des candidates', async () => {
+    assert.equal(await relireFiche(base.db, { ...fiche(3), produitEnLigne: false }), 'creee');
     const [e] = (await listerInformations(base.db, { limite: 5, produitId: 3 })).lignes;
     await etiquetterInformation(base.db, { id: e!.id, empreinteVue: e!.empreinte, versionVue: e!.version, auteur: MYRIAM, etiquette: 'service' });
     assert.deepEqual(await ids([3]), []);

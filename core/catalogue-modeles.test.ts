@@ -31,8 +31,8 @@ describe('catalogue H10 : codes, fichiers, données', () => {
     assert.equal(new Set(codes).size, 119);
     for (const c of codes) assert.match(c, FORMAT_CODE_MODELE, c);
     for (const c of CODES_MODELE) assert.match(c, FORMAT_CODE_MODELE, c);
-    assert.deepEqual(codes.filter((c) => Object.hasOwn(MODELES, c)).sort(), ['T150', 'T160', 'T161', 'T162', 'T163', 'T164', 'T165', 'T170', 'T18', 'T180', 'T181', 'T182', 'T183', 'T184', 'T185', 'T186', 'T187', 'T19', 'T20', 'T21', 'T22', 'T38', 'T66']);
-    assert.equal(CODES_NOUVEAUX.length, 96); // COLIS-BLOQUE-RUPTURE-1202 : T38, code du routeur (décision 37) ; F9 : F9-TICKET-RETOUR-1202
+    assert.deepEqual(codes.filter((c) => Object.hasOwn(MODELES, c)).sort(), ['T150', 'T160', 'T161', 'T162', 'T163', 'T164', 'T165', 'T170', 'T18', 'T180', 'T181', 'T182', 'T183', 'T184', 'T185', 'T186', 'T187', 'T19', 'T20', 'T21', 'T22', 'T24', 'T38', 'T66']); // RELANCE-PIECES-REPONSE-1221 : T24, émis aussi par le routeur
+    assert.equal(CODES_NOUVEAUX.length, 95); // RELANCE-PIECES-REPONSE-1221 : T24 sorti, code du routeur ; // COLIS-BLOQUE-RUPTURE-1202 : T38, code du routeur (décision 37) ; F9 : F9-TICKET-RETOUR-1202
     for (const c of CODES_NOUVEAUX) assert.ok(!Object.hasOwn(MODELES, c) && estCodeModele(c) && estCodeNouveau(c), c);
     assert.ok(!estCodeModele('T87') && !estCodeModele('T97') && !estCodeModele('T17'));
     assert.ok(estCodeModele('F9') && estCodeNouveau('F9')); // F9-TICKET-RETOUR-1202 : ticket du geste « retour »

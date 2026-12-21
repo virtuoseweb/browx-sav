@@ -60,6 +60,7 @@ export const FLUX_DU_CODE: Readonly<Record<string, string>> = {
   T184: 'flux_1', T185: 'flux_1', T186: 'flux_1', T187: 'flux_1',
   // COLIS-BLOQUE-RUPTURE-1202 (2026-12-02, décision 37) : rupture de stock lue, flux des questions produit ; route du jour exception (MODELES_OMBRE_SEULE).
   T38: 'question_produit',
+  T24: 'flux_3', // RELANCE-PIECES-REPONSE-1221 (la route de la sortie dit flux_3 ou flux_4)
 };
 
 // Route d'abord, sinon le code du message, mais seulement pour une route modele_brow_x : exception et aucune_action restent sans flux.

@@ -228,6 +228,13 @@ export const GRAPHE: readonly Etape[] = [
       },
       { id: 'r3-pieces', condition: 'Pièces attendues, réponse sans pièce', sorties: [x('reponse_attendue_sans_piece', 'R3, C11, §4 ligne réponse après un autre modèle')] },
       {
+        id: 'r3-pieces-relance', condition: 'Pièces attendues, relance sans les pièces : T24, une fois',
+        sorties: [
+          envoi('flux_3', 'T24', 'pieces_toujours_attendues', 'RELANCE-PIECES-REPONSE-1221, réponse sans les pièces demandées'),
+          envoi('flux_4', 'T24', 'pieces_toujours_attendues', 'RELANCE-PIECES-REPONSE-1221, réponse sans les pièces demandées'),
+        ],
+      },
+      {
         id: 'reponse-apres-modele',
         condition: 'Réponse après un de nos modèles',
         sorties: [x('reponse_apres_modele', '§4 ligne réponse après un autre modèle')],
