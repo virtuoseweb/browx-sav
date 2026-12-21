@@ -5,12 +5,6 @@ import { URL_PORTAIL_DEFAUT } from '../../../../../connectors/futurlog-portail.t
 import { adresseShopify } from '../../../../lib/business.ts';
 import type { ElementChronologie } from '../../../../../store/vue-client.ts';
 
-// Adresse du portail : celle du service (FUTURLOG_PORTAIL_URL), sinon l'adresse publique ; une valeur qui n'est pas une origine https est ignorée.
-export function portailFuturlog(env: Record<string, string | undefined> = process.env): string {
-  const lu = env.FUTURLOG_PORTAIL_URL?.trim().replace(/\/+$/, '') ?? '';
-  return /^https:\/\/[A-Za-z0-9.-]+$/.test(lu) ? lu : URL_PORTAIL_DEFAUT;
-}
-
 export function ticketsDuDossier(chronologie: readonly ElementChronologie[]): string[] {
   const n = chronologie.flatMap((e) => (e.genre === 'ticket' && e.ticketFuturlog !== null ? [e.ticketFuturlog] : e.genre === 'ticket_portail' ? [e.ticketFuturlog] : []));
   return [...new Set(n.filter((t) => /^\d{1,12}$/.test(t)))];
@@ -24,7 +18,7 @@ export function LiensDirects({ commandes, chronologie }: { commandes: readonly s
   });
   const tickets = ticketsDuDossier(chronologie);
   if (shopify.length === 0 && tickets.length === 0) return null;
-  const portail = portailFuturlog();
+  const portail = URL_PORTAIL_DEFAUT; // adresse publique de MyFuturLog (connectors/futurlog-portail.ts)
   return (
     <ul className="dm-liens-directs" data-liens-directs>
       {shopify.map(({ c, href }) => (
