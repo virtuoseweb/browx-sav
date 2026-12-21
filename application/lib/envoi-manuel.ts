@@ -8,7 +8,7 @@
 // refusée : `echec` ; ambiguë : `echec` avec `ambigu:…` (le brouillon éventuel est inoffensif : To = la boîte, filtré, jamais envoyé d'ici).
 // Pas de `server-only` ici : le fichier est testé par node --test (lib/envoi-manuel.spec.ts) ; seule la Server Action l'importe.
 import { nouveauMessageId } from '../../connectors/gmail-adresses.ts';
-import { creerBrouillonManuel, empreinteTexte, normaliserTexte, sansNosBrouillons, supprimerBrouillonManuel } from '../../connectors/gmail-brouillons.ts';
+import { LIGNE_MANUEL, creerBrouillonManuel, empreinteTexte, normaliserTexte, sansNosBrouillons, supprimerBrouillonManuel } from '../../connectors/gmail-brouillons.ts';
 import type { DemandeManuel, PieceBrouillon } from '../../connectors/gmail-brouillons.ts';
 import type { CorrectionFacture, ModeFactures, TypeDocument } from '../../core/facture.ts';
 import { ErreurGmail, accessToken } from '../../connectors/gmail.ts';
@@ -118,6 +118,10 @@ export interface DemandeEnvoiManuel {
 
 // Délai du passage lancé par l'application : le déclencheur met environ deux minutes à démarrer (docs/application.md §6). Lot L15 (Simon,
 // 2026-11-13) : un message de l'équipe part dès que possible, sans fenêtre d'envoi ni âge minimal (core/route/calendrier.ts, prochainEnvoiManuel).
+// Réunion du 21/12 : texte d'un brouillon de l'équipe en attente d'envoi (marqué par LIGNE_MANUEL), sans la ligne marqueur ; null pour tout autre brouillon.
+// Lecture seule, pour l'afficher pendant le délai d'envoi (app/(app)/dossiers/[id]/envoi-programme.tsx).
+export const texteDuBrouillonManuel = (texte: string): string | null => (texte.startsWith(LIGNE_MANUEL) ? normaliserTexte(texte.slice(LIGNE_MANUEL.length)) : null);
+
 export const DELAI_PASSAGE_MS = 3 * 60_000;
 export const departPrevu = (maintenant: Date, _recuLe?: Date): Date => prochainEnvoiManuel(new Date(maintenant.getTime() + DELAI_PASSAGE_MS));
 

@@ -3,11 +3,10 @@
 // rafraîchit seule ; une fois partie, une marque verte « Partie » la remplace pendant 30 minutes. Annuler reste possible tant qu'elle est programmée.
 import { Suspense } from 'react';
 import 'server-only';
-import { LIGNE_MANUEL, normaliserTexte } from '../../../../../connectors/gmail-brouillons.ts';
 import { BoutonAction } from '../../../../components/conversation-client.tsx';
 import { Rafraichir } from '../../../../components/rafraichir.tsx';
 import { Marqueur } from '../../../../lib/affichage.tsx';
-import { departPrevu } from '../../../../lib/envoi-manuel.ts';
+import { departPrevu, texteDuBrouillonManuel } from '../../../../lib/envoi-manuel.ts';
 import type { FilsAffiches, Lecture } from '../../../../lib/lecture-directe.ts';
 import { heureParis } from '../../../../lib/repere-demande.ts';
 import { BOUTONS, REPONSE_EQUIPE } from '../../../../lib/vocabulaire-equipe.ts';
@@ -21,9 +20,9 @@ async function TexteProgramme({ lecture, filId }: { lecture: Promise<Lecture<Fil
   const l = lecture === null ? null : await lecture.catch(() => null);
   if (l?.etat !== 'ok') return null;
   const brouillon = (l.valeur.fils.find((f) => f.id === filId)?.messages ?? [])
-    .filter((m) => m.brouillon && m.texte.startsWith(LIGNE_MANUEL)).sort((a, b) => b.date - a.date)[0];
+    .filter((m) => m.brouillon && texteDuBrouillonManuel(m.texte) !== null).sort((a, b) => b.date - a.date)[0];
   if (brouillon === undefined) return null;
-  return <blockquote className="dm-attente-texte corps-texte" data-texte-programme>{normaliserTexte(brouillon.texte.slice(LIGNE_MANUEL.length))}</blockquote>;
+  return <blockquote className="dm-attente-texte corps-texte" data-texte-programme>{texteDuBrouillonManuel(brouillon.texte)}</blockquote>;
 }
 
 export function EnvoisProgrammes({ dossierId, attente, enAttente, chronologie, lecture, maintenant, annuler }: {
