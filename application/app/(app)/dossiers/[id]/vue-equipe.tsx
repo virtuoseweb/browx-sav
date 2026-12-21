@@ -61,7 +61,7 @@ import { remplir } from '../../../../lib/variables-reponse.ts';
 import { LivraisonSuivi } from '../../../../components/livraison-suivi.tsx';
 import { numerosLivraisonAffichables } from '../../../../lib/livraison.ts';
 import { CARTE } from '../../../../lib/vocabulaire-simulations.ts';
-import { BOUTONS, DEMANDE, DEMANDES, LIVRAISON, REFUS_MANUEL, REPONSE_EQUIPE } from '../../../../lib/vocabulaire-equipe.ts';
+import { BOUTONS, DEMANDE, DEMANDES, LIVRAISON, REFUS_MANUEL } from '../../../../lib/vocabulaire-equipe.ts';
 import { ReclamationsAReglerEquipe } from '../../../../components/reclamations-a-regler.tsx';
 import { reglerReclamationAction } from './commandes-relance.ts';
 import type { GroupeDemandes } from '../../../../lib/vocabulaire-equipe.ts';
@@ -75,6 +75,9 @@ import type { DossierResume, ElementChronologie } from '../../../../../store/vue
 import { annuler, repondre } from './commandes-envoi-manuel.ts';
 import { traduireMessage } from './commandes-traduction.ts';
 import { EchangesFuturlog } from './echanges-futurlog.tsx';
+import { EnvoisProgrammes } from './envoi-programme.tsx';
+import { LiensDirects } from './liens-directs.tsx';
+import { numerosAffiches, profilCliente } from '../../../../lib/repere-demande.ts';
 import { TeteMessage, dateComplete } from './tete-message.tsx';
 import type { Qui } from './tete-message.tsx';
 import { cleMessageEnFrancais, texteATraduire } from '../../../../lib/traduction.ts';
@@ -149,11 +152,13 @@ function dernierDeLaCliente(lus: FilsAffiches, boite: string | null, demandeur: 
 
 // --- En-tête : qui, quel sujet, quand elle a écrit, combien de commandes ---
 
-function Titre({ nom, sujet, phrase, fiche = null, perimetre = null }: { nom: string | null; sujet: string; phrase: ReactNode; fiche?: string | null; perimetre?: Perimetre | null }) {
+function Titre({ nom, sujet, phrase, fiche = null, perimetre = null, profil = null }: { nom: string | null; sujet: string; phrase: ReactNode; fiche?: string | null; perimetre?: Perimetre | null; profil?: ReturnType<typeof profilCliente> }) {
   const h1 = <h1 className="display-md dm-titre" data-titre-demande>{nom === null ? (sujet === DEMANDE.sujetInconnu ? sujet : DEMANDE.titreSansNom(sujetDansTitre(sujet))) : `${nom}, ${sujetDansTitre(sujet)}`}</h1>;
+  // Réunion du 21/12 : profil de la cliente en un mot à côté de son nom (lib/repere-demande.ts profilCliente), la raison au survol.
+  const badge = profil === null ? null : <span className="dm-profil" data-profil={profil.cle} title={profil.detail}>{profil.libelle}</span>;
   return (
     <div className="dm-titre-bloc">
-      {perimetre === null ? h1 : <div className="entete-titre">{h1}<EtiquettePerimetre perimetre={perimetre} /></div>}
+      {perimetre === null && badge === null ? h1 : <div className="entete-titre">{h1}{badge}{perimetre !== null && <EtiquettePerimetre perimetre={perimetre} />}</div>}
       <p className="secondaire dm-phrase">{phrase}</p>
       {/* Accès direct à la fiche de la cliente : jamais son empreinte à l'écran, seulement l'adresse du lien. */}
       {fiche !== null && <p className="dm-phrase marge-nulle"><Link href={fiche} data-fiche-cliente>{DEMANDE.voirSaFiche}</Link></p>}
@@ -181,7 +186,8 @@ async function TitreLu({ perimetre = null, sujet, lecture, shopify, boite, deman
   const phrases = [dateEcrit, v !== null && v.commandes > 0 && DEMANDE.commandes(v.commandes, v.annulees, partiel)];
   // Fiche : le client de la commande citée, sinon celui retrouvé par le passage, sinon la fiche par empreinte du demandeur (lib/liaison-demande.ts).
   const fiche = hrefFicheCliente({ shopifyId: client?.id, identiteId, empreinte: demandeur });
-  return <Titre nom={nom} sujet={sujet} phrase={phrases.filter(Boolean).join(' ') || null} fiche={fiche} perimetre={perimetre} />;
+  const profil = v === null ? null : profilCliente({ commandes: v.commandes, total: v.total, devise: v.devise, rfm: activite?.etat === 'ok' ? activite.valeur?.rfm ?? null : null });
+  return <Titre nom={nom} sujet={sujet} phrase={phrases.filter(Boolean).join(' ') || null} fiche={fiche} perimetre={perimetre} profil={profil} />;
 }
 
 function GestesMain({ dossierId, mains }: { dossierId: number; mains: EtatMain[] }) {
@@ -227,7 +233,8 @@ export function Message({ m, propre, cite, nom, demandeur, maintenant, rang, dos
   const cliente = !nous && deLaCliente(m.message.adresse, demandeur);
   // Réunion du 17/12 : qui a écrit se voit d'un coup d'œil, par une pastille de couleur constante (tete-message.tsx). Nos messages : l'équipe (dans
   // l'application ou dans Gmail) ou le service automatique ; la cliente par son nom ; une autre adresse (un transporteur, une copie) par le sien.
-  const qui: Qui = nous ? (m.auteur.de === 'nous' ? m.auteur.par : 'equipe') : cliente ? 'cliente' : 'autre';
+  // Réunion du 21/12 : un e-mail de Futurlog dans la conversation prend la couleur de Futurlog (orange), pas celle d'une autre adresse.
+  const qui: Qui = nous ? (m.auteur.de === 'nous' ? m.auteur.par : 'equipe') : cliente ? 'cliente' : /@([a-z0-9-]+\.)*futurlog\.(fr|com)$/i.test(m.message.adresse.trim()) ? 'futurlog' : 'autre';
   const auteur = nous ? null : cliente ? nomCourt(m.message.de) ?? nom : nomCourt(m.message.de);
   const le = new Date(m.message.date);
   return (
@@ -497,18 +504,8 @@ function Repondre({ x }: { x: DonneesDemande }) {
   return (
     <section className="section dm-repondre" aria-labelledby="titre-repondre">
       <h2 id="titre-repondre" className="display-sm">{DEMANDE.repondre}</h2>
-      {attente.map((b) => (
-        <div key={b.id} className="dm-attente" data-attente={b.id} role="status">
-          <p className="marge-nulle">{b.statut === 'planifie' ? enAttente : `${REPONSE_EQUIPE[b.statut as keyof typeof REPONSE_EQUIPE]}.`}</p>
-          {b.statut === 'planifie' && (
-            <form action={annuler} className="form-ligne">
-              <input type="hidden" name="dossier" value={d.id} />
-              <input type="hidden" name="id" value={b.id} />
-              <BoutonAction className="bouton bouton-secondaire" attributs={{ 'data-annuler': String(b.id) }}>{BOUTONS.annuler}</BoutonAction>
-            </form>
-          )}
-        </div>
-      ))}
+      {/* Réunion du 21/12 : statut des réponses programmées (texte visible, « en cours d'envoi », page rafraîchie, marque une fois partie). */}
+      <EnvoisProgrammes dossierId={d.id} attente={attente} enAttente={enAttente} chronologie={chronologie} lecture={x.lecture} maintenant={maintenant} annuler={annuler} />
       {/* Emplacement réservé à la réponse proposée (lot IA-5) : vide tant qu'il n'y a pas de proposition, et rien n'est annoncé. */}
       <div data-emplacement="proposition" hidden />
       {fils.length > 0 && <Suspense fallback={null}><ReponsesTypesLues x={x} /></Suspense>}
@@ -591,21 +588,13 @@ function Verifie({ x, enquete, autres }: { x: DonneesDemande; enquete: ReactNode
   return (
     <PanneauRepliable resume={<span className="fort">{DEMANDE.verifie}</span>}>
       <div className="dm-panneau" data-verifie>
+        <LiensDirects commandes={x.verifiees.numeros} chronologie={x.chronologie} />
         {enquete}
         {sansCommande ? (enquete === null ? <p className="secondaire marge-nulle">{DEMANDE.sansCommande}</p> : null) : (
           <Suspense fallback={<ListeFaits entrees={{ ...x.verifiees, shopify: null }} shopify={null} maintenant={x.maintenant} />}>
             <FaitsLus x={x} />
           </Suspense>
         )}
-        {x.verifiees.numeros.map((n) => {
-          const r = x.retours?.get(n);
-          return r === undefined || r.length === 0 ? null : (
-            <section key={n} className="dm-autres" data-retour-demande={n} aria-label={`${RETOUR_FICHE.titre}, commande ${n}`}>
-              <h3 className="dm-etiquette">{RETOUR_FICHE.titre} · <span className="code">{n}</span></h3>
-              <CelluleRetour numero={n} retours={r} />
-            </section>
-          );
-        })}
         {autres !== null && (
           <section className="dm-autres" data-autres-demandes aria-labelledby="titre-autres-demandes">
             <h3 id="titre-autres-demandes" className="dm-etiquette">{DEMANDE.autresDemandes}</h3>
@@ -614,6 +603,25 @@ function Verifie({ x, enquete, autres }: { x: DonneesDemande; enquete: ReactNode
         )}
       </div>
     </PanneauRepliable>
+  );
+}
+
+// Réunion du 21/12 : les colis revenus en tête de la colonne de droite, hors du panneau replié, pour être vus sans chercher.
+function ColisRevenus({ x }: { x: DonneesDemande }) {
+  const blocs = x.verifiees.numeros.flatMap((n) => {
+    const r = x.retours?.get(n);
+    return r === undefined || r.length === 0 ? [] : [{ n, r }];
+  });
+  if (blocs.length === 0) return null;
+  return (
+    <div className="dm-panneau dm-colis-revenus" data-colis-revenus>
+      {blocs.map(({ n, r }) => (
+        <section key={n} className="dm-autres" data-retour-demande={n} aria-label={`${RETOUR_FICHE.titre}, commande ${n}`}>
+          <h3 className="dm-etiquette">{RETOUR_FICHE.titre} · <span className="code">{n}</span></h3>
+          <CelluleRetour numero={n} retours={r} />
+        </section>
+      ))}
+    </div>
   );
 }
 
@@ -652,6 +660,7 @@ export function VueEquipe({ x, enquete = null, demander = null, autres = null, s
   const { d, groupe, sujet, chronologie, maintenant } = x;
   const libelleSujet = sujetAffine(sujetAffiche(sujet), x.sousCategorie, groupe === 'aVous');
   const bref = enBref(sujet);
+  const numeros = numerosAffiches([...x.verifiees.numeros, d.commande]);
   // Raison du passage de main : la décision ouverte la plus récente.
   const ouverte = [...x.aTraiter].reverse().find((a) => a.marque === null);
   const decision = ouverte === undefined ? undefined : chronologie.find((e) => e.genre === 'decision' && e.id === ouverte.id);
@@ -685,6 +694,8 @@ export function VueEquipe({ x, enquete = null, demander = null, autres = null, s
         </ol>
       </nav>
       <header className="dm-entete">
+        {/* Réunion du 21/12 : le n° de commande en gras, en tête de la demande. */}
+        {numeros.length > 0 && <p className="dm-commande-tete marge-nulle" data-commande-tete>{numeros.length > 1 ? 'Commandes' : 'Commande'} {numeros.map((n, i) => <strong key={n}>{i > 0 && ' · '}{n}</strong>)}</p>}
         <Suspense fallback={<Titre nom={null} sujet={libelleSujet} perimetre={etiquetteSujet(sujet)} phrase={<span className="squelette dm-squelette-phrase" aria-hidden="true" />} />}>
           <TitreLu perimetre={etiquetteSujet(sujet)} sujet={libelleSujet} lecture={x.lecture} shopify={x.shopify} boite={x.boite} demandeur={x.d.client} maintenant={maintenant} identiteId={x.identiteId ?? null} recuLe={x.recuLe} recuSource={x.recuSource} />
         </Suspense>
@@ -735,6 +746,8 @@ export function VueEquipe({ x, enquete = null, demander = null, autres = null, s
               {bref !== null && <p className="marge-nulle">{bref}</p>}
               {raison !== null && <p className="marge-nulle secondaire" data-raison-laissee>{raison}</p>}
               {texteParle !== null && <p className="marge-nulle secondaire" data-texte-parle-de>{texteParle}</p>}
+              {/* Réunion du 21/12 : de la raison au détail étape par étape (mis en évidence plus bas). */}
+              {raison !== null && <a href="#service" className="dm-lien-detail">Voir le détail étape par étape</a>}
             </section>
           )}
           <ReclamationsAReglerEquipe dossierId={d.id} chronologie={chronologie} action={reglerReclamationAction} />
@@ -757,9 +770,10 @@ export function VueEquipe({ x, enquete = null, demander = null, autres = null, s
           {demander}
           {/* Cartes « Le service aurait… » : ce que le service aurait fait avant chaque réponse de l'équipe ; indépendantes de la lecture de Gmail.
               Sous Répondre (lot UI 5) : c'est l'historique et l'avis, pas le geste du moment ; Répondre arrivait après 1 000 px d'étapes. */}
-          {service}
+          <div className="dm-alerte-detail" data-alerte-detail>{service}</div>
         </div>
         <aside className="dm-cote">
+          <ColisRevenus x={x} />
           <Verifie x={x} enquete={enquete} autres={autres} />
           <FaitParLeService x={x} />
         </aside>

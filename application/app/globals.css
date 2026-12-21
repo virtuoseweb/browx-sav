@@ -252,6 +252,9 @@ a { color: var(--link-deep); text-decoration: none; }
 .bouton-principal:hover { background: var(--action-fort); border-color: var(--action-fort); }
 .bouton-secondaire, .bouton-secondaire:visited { background: var(--canvas); color: var(--ink); border: 1px solid var(--filet-bouton); }
 .bouton-secondaire:hover { border-color: var(--action); background: var(--canvas-soft); }
+/* Réunion du 21/12 : bouton noir plein pour un geste qu'on ne doit pas rater hors du geste du jour (« Envoyer la correction » de Votre avis). */
+.bouton-encre, .bouton-encre:visited { background: var(--ink); color: var(--on-ink); border: 1px solid var(--ink); height: 40px; padding: 0 var(--e-4); }
+.bouton-encre:hover { background: #000; border-color: #000; }
 .bouton-grand { height: 40px; width: 100%; }
 .bouton-destructif, .bouton-destructif:visited { background: var(--error-deep); color: var(--on-ink); border: 1px solid var(--error-deep); }
 .bouton-destructif:hover { background: var(--error-fort); border-color: var(--error-fort); }
@@ -956,3 +959,8 @@ td.td-court .rangee { flex-wrap: nowrap; }
 /* Onglets soulignés (Clientes, Stocks, Marketing), 2026-12-19 : l'onglet courant prend la couleur d'action (choix en cours, docs/design.md),
    souligné `action`, texte `action-fort` (9:1 sur blanc), au lieu de l'encre. */
 .onglets-soulignes .onglet[aria-current='page'] { color: var(--action-fort); box-shadow: inset 0 -2px 0 var(--action); font-weight: 600; }
+
+/* Horloge des passages dans le menu (réunion du 21/12) : heure de Paris, dernier et prochain passage. */
+.horloge { display: grid; gap: 2px; margin: 0 0 var(--e-3); padding: var(--e-2) var(--e-3); border-radius: var(--r-sm); background: var(--canvas-soft-2); }
+.horloge-ligne { margin: 0; }
+.horloge-heure { font-weight: 600; font-variant-numeric: tabular-nums; color: var(--ink); }

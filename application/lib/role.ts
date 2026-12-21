@@ -78,9 +78,10 @@ export const EMAILS_PRETE = true;
 
 const EQUIPE: readonly EntreeMenu[] = [
   { href: '/', libelle: NAVIGATION.aujourdhui, aussi: ['/journal'] }, // le Journal du jour s'ouvre depuis Aujourd'hui (tranche 4)
+  // Réunion du 21/12 : « À traiter » (les demandes) juste sous Aujourd'hui.
+  { href: '/dossiers', libelle: NAVIGATION.demandes },
   // NOTIFICATIONS-1215 : ce qui demande un geste (passer en Réglée, cliente qui réécrit, rappels), avec leur nombre.
   { href: '/notifications', libelle: 'Notifications', compteur: 'notifications' },
-  { href: '/dossiers', libelle: NAVIGATION.demandes },
   // POURQUOI-1216 : les raisons pour lesquelles le service laisse des demandes, regroupées, pour les corriger une à une.
   { href: '/pourquoi', libelle: 'Pourquoi laissées' },
   // REMBOURSEMENTS-ECRAN-ALLEGE (lot C) : entrée à part, avec le nombre à valider ; s'ouvre aussi depuis Aujourd'hui et une demande.

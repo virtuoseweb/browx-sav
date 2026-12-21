@@ -105,8 +105,8 @@ function MenuCompte({ email, children }: { email: string; children: ReactNode })
 }
 
 // `etat` : la phrase d'état de la barre ; `etatMenu` : la même, rendue pour le menu (ids distincts). `menu` : groupes du rôle (lib/role.ts).
-export function CoquilleNavigation({ etat, etatMenu, compte, email, recherche, compteurs, menu: groupes, demo = false, children }: {
-  demo?: boolean; etat: ReactNode; etatMenu: ReactNode; compte: ReactNode; email: string; recherche: ReactNode; compteurs: Record<string, ReactNode>;
+export function CoquilleNavigation({ etat, etatMenu, compte, email, recherche, compteurs, menu: groupes, demo = false, horloge = null, children }: {
+  demo?: boolean; horloge?: ReactNode; etat: ReactNode; etatMenu: ReactNode; compte: ReactNode; email: string; recherche: ReactNode; compteurs: Record<string, ReactNode>;
   menu: readonly GroupeMenu[]; children: ReactNode;
 }) {
   const chemin = usePathname();
@@ -187,6 +187,7 @@ export function CoquilleNavigation({ etat, etatMenu, compte, email, recherche, c
       <div className="coquille-corps">
         <nav className="menu" id="menu-principal" aria-label="Sections" data-ouvert={menu}>
           <div className="menu-etat">{etatMenu}</div>
+          {horloge}
           {groupes.map((g, i) => {
             const titre = g.titre;
             const idTitre = titre === null ? undefined : `menu-groupe-${i}`;

@@ -118,7 +118,7 @@ function Avis({ c, dossierId, retour }: { c: CarteVue; dossierId: number; retour
             <span className="caption secondaire" id={`aide-texte-${c.cle}`}>{CORRECTION.aideTexte}</span>
           </label>
           <div className="dm-service-boutons">
-            <button type="submit" name="verdict" value="a_corriger" className="bouton bouton-secondaire">{CARTE.envoyerCorrection}</button>
+            <button type="submit" name="verdict" value="a_corriger" className="bouton bouton-encre" data-envoyer-correction>{CARTE.envoyerCorrection}</button>
           </div>
         </details>
       </form>

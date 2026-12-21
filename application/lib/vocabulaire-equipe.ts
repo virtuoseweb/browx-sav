@@ -29,7 +29,7 @@ export type EtatDemande = (typeof ETATS_FIL)[number];
 
 export const NAVIGATION = {
   aujourdhui: 'Aujourd’hui',
-  demandes: 'Demandes',
+  demandes: 'À traiter', // réunion du 21/12 : l'entrée « Demandes » devient « À traiter », juste sous Aujourd'hui
   remboursements: 'À confirmer', // D7 (H12 b) : l'entrée « Remboursements » devient « À confirmer », remboursements et actions
   clientes: 'Clientes',
   chiffres: 'Mes chiffres',
@@ -864,8 +864,8 @@ export const ATTENTES_CONVERSATION = {
 } as const;
 
 export const DEMANDES = {
-  titre: 'Demandes',
-  ongletNavigateur: 'Demandes · SAV Brow.X',
+  titre: 'À traiter',
+  ongletNavigateur: 'À traiter · SAV Brow.X',
   vues: 'Afficher les demandes',
   sujet: 'Sujet',
   tousSujets: 'Tous les sujets',
