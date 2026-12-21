@@ -157,6 +157,9 @@ export const CLE_REPONSES_LANGUE_CLIENTE = 'reponses_langue_cliente';
 export const CLE_REPONSES_EXEMPLES = 'reponses_exemples_ia';
 // FACTURES-1219 (Brow.X, 2026-12-19) : mode des factures. `simple` (défaut, comme Simple Invoice) : correction libre, même numéro ; `pro` : facture rectificative (-R1) et avoir.
 export const CLE_FACTURES_MODE = 'factures_mode';
+// FACTURE-AUTO-1221 (réunion du 21/12) : facture envoyée à la cliente quand sa commande est expédiée (jobs/factures.ts). ABSENTE = COUPÉE : Simple Invoice
+// l'envoie encore ; à ouvrir le jour où il est arrêté (deux factures sinon). Seule la valeur `oui` ouvre.
+export const CLE_FACTURES_ENVOI_AUTO = 'factures_envoi_auto';
 // Relevé des tickets Futurlog au portail MyFuturLog (jobs/portail-futurlog.ts), réservé à l'administration dans les deux sens (il se connecte au
 // portail avec un mot de passe, par une interface non documentée). Actif par défaut (Simon, 2026-11-23) : absent ou `oui` ouvre, seul `non` coupe ;
 // toute autre valeur (illisible) coupe, comme les autres interrupteurs prudents (une valeur abîmée ne rouvre jamais une connexion). Coupé : ni
@@ -201,7 +204,7 @@ export const CLES_REGLABLES: readonly string[] = [
   // panneau), quota du jour (30 au plus) et fréquence par cliente ; lot M2 : appels à l'agent de contenu par jour ; lot M3 : fenêtre d'attribution des ventes.
   CLE_MARKETING_ACTIF, CLE_MARKETING_ENVOI, CLE_MARKETING_QUOTA, CLE_MARKETING_FREQUENCE, CLE_MARKETING_CONTENU_MAX, CLE_MARKETING_ATTRIBUTION,
   CLE_REPONSES_LANGUE_CLIENTE, CLE_REPONSES_EXEMPLES,
-  CLE_FACTURES_MODE,
+  CLE_FACTURES_MODE, CLE_FACTURES_ENVOI_AUTO,
   // Étiquettes de l'équipe par sujet (ETIQUETTES-1215, core/etiquettes.ts) : une clé par sujet, trois positions, appliquées en ombre seulement.
   ...CLES_ETIQUETTES,
 ];
@@ -255,6 +258,7 @@ export function valeurEffective(cle: string, brute: string | null): string {
   if (estCleAgent(cle)) return valeurAgent(cle, brute);
   if (cle === CLE_ENQUETE || cle === CLE_PROPOSITION || cle === CLE_SOUS_CATEGORIE || cle === CLE_MOTEUR || cle === CLE_VALEURS_RELECTURE || cle === CLE_JUGE || cle === CLE_REPONSES_LANGUE_CLIENTE) return brute === 'oui' ? 'oui' : 'non';
   if (cle === CLE_FACTURES_MODE) return brute === 'pro' ? 'pro' : 'simple';
+  if (cle === CLE_FACTURES_ENVOI_AUTO) return brute === 'oui' ? 'oui' : 'non';
   if (sujetEtiquette(cle) !== null) return positionEtiquetteDeValeur(sujetEtiquette(cle)!, brute); // santé : jamais `service` (lève)
   if (cle === CLE_PORTAIL_FUTURLOG || cle === CLE_REPONSES_EXEMPLES) return brute === null || brute === 'oui' ? 'oui' : 'non';
   if (cle === CLE_RELANCE_FUTURLOG_ACTIVE) return relanceActiveDeValeur(brute) ? 'oui' : 'non';
@@ -365,6 +369,7 @@ export function sensDuChangement(cle: string, avant: string | null, apres: strin
   // s'appliquent qu'en ombre et ne font que rendre une demande à l'équipe ; la santé ne peut jamais être `service` (valeurEffective lève).
   if (sujetEtiquette(cle) !== null) return 'arret';
   if (cle === CLE_REPONSES_LANGUE_CLIENTE || cle === CLE_REPONSES_EXEMPLES) return apres === 'non' ? 'arret' : 'depart'; // couper : toute l'équipe ; ouvrir : administration
+  if (cle === CLE_FACTURES_ENVOI_AUTO) return apres === 'non' ? 'arret' : 'depart'; // couper : toute l'équipe ; ouvrir : administration
   if (cle === CLE_FACTURES_MODE) return apres === 'simple' ? 'arret' : 'depart'; // FACTURES-1219 : revenir au mode simple : toute l'équipe ; mode pro : administration
   if (cle === CLE_VALIDATION_TEXTES) return apres === 'oui' ? 'arret' : 'depart'; // exiger la validation des textes : arrêt ; la lever : administration
   if (cle === CLE_ENQUETE || cle === CLE_PROPOSITION || cle === CLE_SOUS_CATEGORIE || cle === CLE_LECTURE_PIECES || cle === CLE_MOTEUR || cle === CLE_VALEURS_RELECTURE || cle === CLE_JUGE || cle === CLE_PORTAIL_FUTURLOG) return apres === 'oui' ? 'depart' : 'arret';

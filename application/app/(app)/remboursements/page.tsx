@@ -18,6 +18,7 @@ import type { FicheLue } from '../../../../store/remboursements.ts';
 import { gestesOuverts } from '../../../../store/gestes.ts';
 import type { GesteLu } from '../../../../store/gestes.ts';
 import { lireGestesAffiches, modesDesFiches, reponsesT53 } from '../../../lib/gestes-page.ts';
+import { fichesEnAttenteDeLaCliente } from '../../../lib/remboursements-attente.ts';
 import type { GesteAffiche } from '../../../lib/gestes-page.ts';
 import { annulerValidationRemboursement, refuserRemboursement, remboursementFait, remboursementSansObjet, validerRemboursement } from './commandes-remboursement.ts';
 import { confirmerAction, constaterAction, noterRenvoiMainAction, refuserAction, sansObjetAction } from './commandes-geste.ts';
@@ -47,6 +48,7 @@ export default async function PageAConfirmer({ searchParams }: { searchParams: P
   ]);
   const modes = reelles === null ? new Map<number, never>() : await modesDesFiches(db, reelles);
   const t53 = reelles === null ? new Map<number, never>() : await reponsesT53(db, reelles, modes).catch(() => new Map());
+  const enAttente = await fichesEnAttenteDeLaCliente(db, (reelles ?? []).map((f) => f.id), maintenant).catch(() => new Set<number>()); // illisible : tout reste à valider
   const handle = process.env.SHOPIFY_STORE_HANDLE ?? '';
   const lien = (commande: string) => adresseShopify(handle, { type: 'commande_numero', numero: commande });
   const fiche = (f: FicheLue) => (
@@ -76,7 +78,7 @@ export default async function PageAConfirmer({ searchParams }: { searchParams: P
         : (
           <>
             <ListeGestes reels={gestes === null ? null : gestes.map((x) => x.g)} fiche={ficheGeste} />
-            <ListeRemboursements reelles={reelles} essais={essais} fiche={fiche} />
+            <ListeRemboursements enAttente={enAttente} reelles={reelles} essais={essais} fiche={fiche} />
             <EssaisGestes essais={gestesEssai} fiche={ficheGeste} />
           </>
         )}

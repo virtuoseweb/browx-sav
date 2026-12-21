@@ -361,22 +361,34 @@ async function lireUneFois(config: ConfigPortail, url: string, init: RequestInit
 // ouverte, les plus récents d'abord n'est pas vérifié). Arrêt sur une page courte ou vide, ou à `pagesMax`, JAMAIS sur le total : `TotalRequests`
 // annonçait 49 quand le portail rendait au moins 500 tickets (mesure du 2026-11-23), il est lu (forme) mais ne borne rien. `suiteInconnue` : arrêt à
 // `pagesMax` sur une page pleine, le nombre de pages restantes est inconnu.
+export const PAGES_ENSEMBLE = 4;
 export async function listerTickets(config: ConfigPortail, s: Session, pagesMax: number): Promise<{ tickets: TicketPortail[]; total: number; suiteInconnue: boolean }> {
   const url = `${base(config)}/api/SupportRequest/GetAllSupportRequests`;
   const tickets: TicketPortail[] = [];
   let total = 0;
   let suiteInconnue = false;
-  for (let page = 1; page <= pagesMax; page++) {
+  const lirePage = async (page: number): Promise<unknown[]> => {
     const data = await lireDonnees(config, url, {
       method: 'POST', headers: entetes(config, s, true),
       body: JSON.stringify({ Keywords: null, Limit: LIMITE_PAGE_PORTAIL, Page: page, Reference: null, SortOrder: null, Status: 'all', Subject: null }),
     }, `liste(page ${page})`) as Record<string, unknown>;
     if (!Array.isArray(data.SupportRequests)) throw forme(`liste.SupportRequests(data=${apercu(data)})`, data.SupportRequests);
     total = entierPositif(data.TotalRequests, `liste.TotalRequests(data=${apercu(data)})`);
-    for (const t of data.SupportRequests) tickets.push(ticketDe(t));
-    if (data.SupportRequests.length < LIMITE_PAGE_PORTAIL) break;
-    if (page === pagesMax) suiteInconnue = true;
+    return data.SupportRequests;
+  };
+  // Réunion du 21/12 (« la lecture de Futurlog est trop longue ») : la première page seule, puis PAGES_ENSEMBLE pages à la fois. Lectures seules ; l'ordre
+  // des tickets reste celui des pages, et l'arrêt reste la première page courte.
+  let finie = false;
+  for (let page = 1; page <= pagesMax && !finie;) {
+    const lot = Array.from({ length: page === 1 ? 1 : Math.min(PAGES_ENSEMBLE, pagesMax - page + 1) }, (_, i) => page + i);
+    for (const brutes of await Promise.all(lot.map(lirePage))) {
+      if (finie) break;
+      for (const t of brutes) tickets.push(ticketDe(t));
+      finie = brutes.length < LIMITE_PAGE_PORTAIL;
+    }
+    page += lot.length;
   }
+  suiteInconnue = !finie;
   const uniques = [...new Map(tickets.map((t) => [t.ticket, t])).values()]; // une page décalée entre deux lectures peut répéter un ticket
   return { tickets: uniques, total, suiteInconnue };
 }

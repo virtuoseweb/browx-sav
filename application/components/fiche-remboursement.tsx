@@ -259,8 +259,13 @@ function Gestes({ f, lienShopify, retour, quand, actions, montant, moi = '', adm
 // d'une fiche). Une lecture en échec (null) se dit toujours, jamais une liste vide ni un silence (docs/ux-equipe.md, « une valeur illisible s'écrit »).
 
 // Page /remboursements : à valider, puis validées à faire dans Shopify, puis fiches d'essai (sans geste, les plus récentes seulement).
-export function ListeRemboursements({ reelles, essais, fiche }: { reelles: FicheLue[] | null; essais: FicheLue[]; fiche: (f: FicheLue) => ReactNode }) {
-  const aValider = reelles?.filter((f) => f.etat === 'a_valider') ?? [];
+// `enAttente` (réunion du 21/12) : fiches à valider dont la cliente doit encore répondre, montrées à part, après le reste.
+export function ListeRemboursements({ reelles, essais, fiche, enAttente = new Set() }: {
+  reelles: FicheLue[] | null; essais: FicheLue[]; fiche: (f: FicheLue) => ReactNode; enAttente?: ReadonlySet<number>;
+}) {
+  const ouvertes = reelles?.filter((f) => f.etat === 'a_valider') ?? [];
+  const aValider = ouvertes.filter((f) => !enAttente.has(f.id));
+  const attendent = ouvertes.filter((f) => enAttente.has(f.id));
   const aFaire = reelles?.filter((f) => f.etat === 'a_faire_shopify') ?? [];
   return (
     <>
@@ -274,6 +279,13 @@ export function ListeRemboursements({ reelles, essais, fiche }: { reelles: Fiche
             <h2 id="titre-a-faire" className="display-sm">{REMBOURSEMENT.titreAFaire}</h2>
             {aFaire.length === 0 ? <p className="secondaire" data-vide>{REMBOURSEMENT.videAFaire}</p> : <ul className="dm-messages">{aFaire.map(fiche)}</ul>}
           </section>
+          {attendent.length > 0 && (
+            <section className="section" aria-labelledby="titre-attente-cliente" data-remboursements="attente_cliente">
+              <h2 id="titre-attente-cliente" className="display-sm">{REMBOURSEMENT.titreAttente}</h2>
+              <p className="caption secondaire">{REMBOURSEMENT.aideAttente}</p>
+              <ul className="dm-messages">{attendent.map(fiche)}</ul>
+            </section>
+          )}
         </>
       )}
       {essais.length > 0 && (

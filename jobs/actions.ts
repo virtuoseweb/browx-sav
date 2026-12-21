@@ -94,9 +94,9 @@ import { hmac } from '../core/hachage.ts';
 import { piecesDuManuel } from './pieces-manuel.ts';
 import { empreinteTexte, lireBrouillon, sansNosBrouillons, supprimerBrouillonManuel, texteDuManuel } from '../connectors/gmail-brouillons.ts';
 import type { BrouillonLu } from '../connectors/gmail-brouillons.ts';
-import { envoyerCourrier, envoyerMarketing, envoyerMessage, nouveauMessageId, trouverEnvoi } from '../connectors/gmail-envoi.ts';
+import { envoyerCourrier, envoyerFacture, envoyerMarketing, envoyerMessage, nouveauMessageId, trouverEnvoi } from '../connectors/gmail-envoi.ts';
 import { marquerFilLu } from '../connectors/gmail-lu.ts';
-import type { ConfigEnvoi, Courrier, CourrierMarketing, DemandeEnvoi } from '../connectors/gmail-envoi.ts';
+import type { ConfigEnvoi, Courrier, CourrierFacture, CourrierMarketing, DemandeEnvoi } from '../connectors/gmail-envoi.ts';
 import { ErreurGmail, accessToken, estLimiteDeDebitEnvoi, estQuotaJournalier, getAttachment, getThread, reessais } from '../connectors/gmail.ts';
 import type { FilGmail } from '../connectors/gmail.ts';
 import { creerTicket, repondreTicket } from '../connectors/futurlog-support.ts';
@@ -3967,3 +3967,7 @@ export function diffusionReelle(db: Db, acces: AccesDiffusion | null): { depot: 
 // connectors/gmail-envoi.test.ts). Appelé par jobs/marketing.ts seulement, une fois la ligne réservée `en_cours` ; jamais réessayé ici.
 export type { ConfigEnvoi, CourrierMarketing };
 export const expedierMarketing = (c: ConfigEnvoi, d: CourrierMarketing): Promise<{ id: string; threadId: string | null }> => envoyerMarketing(c, d);
+
+// Facture à l'expédition (FACTURE-AUTO-1221, réunion du 21/12) : appelé par jobs/factures.ts seulement, une fois la commande réservée `en_cours` ; jamais réessayé ici.
+export type { CourrierFacture };
+export const expedierFacture = (c: ConfigEnvoi, d: CourrierFacture): Promise<{ id: string; threadId: string | null }> => envoyerFacture(c, d);

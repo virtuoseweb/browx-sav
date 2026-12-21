@@ -362,6 +362,15 @@ const TEXTES: Entree[] = [
     },
     equipeVers: 'simple', equipeBouton: 'Revenir au mode simple', equipeEffet: 'Une facture corrigée gardera le numéro de la commande. Seul Simon peut remettre le mode pro.',
   },
+  // FACTURE-AUTO-1221 (réunion du 21/12) : la facture part à la cliente quand la commande est expédiée. Coupé tant que Simple Invoice l'envoie.
+  {
+    cle: 'factures_envoi_auto', ancre: 'factures-envoi-auto', section: 'textes', libelle: 'Envoyer la facture quand la commande est expédiée', genre: 'interrupteur', equipeVoit: true,
+    mots: ouiNon('Ouvert', 'Coupé'),
+    phrases: ouiNon('Quand toute la commande est expédiée dans Shopify, la cliente reçoit sa facture en PDF par e-mail, à la tournée suivante.',
+      'Aucune facture ne part toute seule. Ouvrez-le le jour où vous arrêtez Simple Invoice, sinon la cliente reçoit deux factures.'),
+    equipeVers: 'non', equipeBouton: REGLAGES_EQUIPE.couper, equipeEffet: 'Les clientes ne recevront plus leur facture par ce service. Seul Simon peut le rouvrir.',
+    effets: ouiNon('Chaque commande expédiée à partir de maintenant enverra sa facture à la cliente. Coupez d’abord l’envoi de Simple Invoice.', 'Plus aucune facture ne part toute seule.'),
+  },
 ];
 
 const interrupteurAdmin = (cle: string, ancre: string, groupe: string, libelle: string, effets: { oui: string; non: string }): Entree => ({
@@ -671,7 +680,7 @@ export const REGLAGES_PAR_ECRAN: Readonly<Record<EcranReglage, readonly string[]
   chiffres: [],
   connaissance: ['geste_reponse_base', 'reponse_base_max_par_passage', 'reponse_base_max_par_jour', 'reponse_base_auto_max_jour', 'connaissance_fiches_actives',
     'connaissance_recherche_active', 'connaissance_recherches_par_execution', 'connaissance_ombre_active', 'connaissance_boite_active'],
-  reponses_types: ['reponses_langue_cliente', 'factures_mode', 'validation_textes_requise', 'modeles_appris_actifs', 'modeles_appris_max', 'redaction_ombre_active', 'redaction_envoi', 'redaction_max_jour', 'redaction_envoi_max_jour'],
+  reponses_types: ['reponses_langue_cliente', 'factures_mode', 'factures_envoi_auto', 'validation_textes_requise', 'modeles_appris_actifs', 'modeles_appris_max', 'redaction_ombre_active', 'redaction_envoi', 'redaction_max_jour', 'redaction_envoi_max_jour'],
   campagnes: ['relance_futurlog_active', 'delai_relance_futurlog_jours', 'relance_futurlog_max'],
   // Parcours (PARCOURS-MODIFIABLE-1215) : chaque sujet se règle là où on le lit (qui répond par sujet, et ce que le service fait de chaque sujet).
   parcours: INVENTAIRE.filter((e) => e.parent === undefined && (e.genre === 'etiquette' || e.genre === 'sujet')).map((e) => e.cle),

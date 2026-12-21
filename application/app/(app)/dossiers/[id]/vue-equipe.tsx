@@ -76,6 +76,7 @@ import { annuler, repondre } from './commandes-envoi-manuel.ts';
 import { traduireMessage } from './commandes-traduction.ts';
 import { EchangesFuturlog } from './echanges-futurlog.tsx';
 import { EnvoisProgrammes } from './envoi-programme.tsx';
+import { NotesDemande } from './notes.tsx';
 import { LiensDirects } from './liens-directs.tsx';
 import { numerosAffiches, profilCliente } from '../../../../lib/repere-demande.ts';
 import { TeteMessage, dateComplete } from './tete-message.tsx';
@@ -148,6 +149,12 @@ function estLaDemandeuse(adresse: string, demandeur: string | null): boolean {
 // ne donne ni le nom ni l'heure de l'en-tête.
 function dernierDeLaCliente(lus: FilsAffiches, boite: string | null, demandeur: string | null): MessageFil | null {
   return messagesDe(lus).filter((m) => !m.brouillon && !deNous(m.adresse, boite) && deLaCliente(m.adresse, demandeur)).sort((a, b) => b.date - a.date)[0] ?? null;
+}
+
+// Adresses distinctes des formulaires d'une même conversation Gmail ; plus d'une : deux clientes mêlées.
+function clientesDesFormulaires(lus: FilsAffiches, boite: string | null): string[] {
+  const parFil = lus.fils.map((f) => [...new Set(f.messages.filter((m) => !m.brouillon && !deNous(m.adresse, boite) && /^(nouveau message de client|new customer message)/i.test(m.objet)).map((m) => m.adresse.toLowerCase()))]);
+  return parFil.find((a) => a.length > 1) ?? [];
 }
 
 // --- En-tête : qui, quel sujet, quand elle a écrit, combien de commandes ---
@@ -337,9 +344,12 @@ async function ConversationLue({ demande, lecture, chronologie, boite, demandeur
   };
   const derniere = dernierDeLaCliente(l.valeur, boite, demandeur);
   const nom = nomCourt(derniere?.de) ?? DEMANDE.cliente;
+  // Réunion du 21/12 : Gmail range parfois les formulaires de deux clientes dans la même conversation (même objet, même minute) : on le dit.
+  const melangees = clientesDesFormulaires(l.valeur, boite);
   if (messages.length === 0) return <p className="secondaire marge-nulle">{DEMANDE.conversationVide}</p>;
   return (
     <>
+      {melangees.length > 1 && <p className="message-etat etat-attention" role="status" data-clientes-melangees>{DEMANDE.clientesMelangees(derniere?.de ?? null)}</p>}
       <ol className="dm-messages" data-source="gmail">
         {filAvecOrigine(messages, (a) => deNous(a, boite) || estLaDemandeuse(a, demandeur)).map((x, i) => x.genre === 'origine'
           ? <Origine key={i} e={x} rang={i + 1} />
@@ -741,7 +751,7 @@ export function VueEquipe({ x, enquete = null, demander = null, autres = null, s
       <div className="dm-colonnes">
         <div className="dm-principal">
           {(bref !== null || raison !== null || texteParle !== null) && (
-            <section className="dm-bref" aria-labelledby="titre-bref">
+            <section className="dm-bref" aria-labelledby="titre-bref" data-groupe={groupe}>
               <h2 id="titre-bref" className="dm-etiquette">{DEMANDE.enBref}</h2>
               {bref !== null && <p className="marge-nulle">{bref}</p>}
               {raison !== null && <p className="marge-nulle secondaire" data-raison-laissee>{raison}</p>}
@@ -774,6 +784,7 @@ export function VueEquipe({ x, enquete = null, demander = null, autres = null, s
         </div>
         <aside className="dm-cote">
           <ColisRevenus x={x} />
+          <Suspense fallback={null}><NotesDemande dossierId={d.id} commandes={x.verifiees.numeros} maintenant={maintenant} /></Suspense>
           <Verifie x={x} enquete={enquete} autres={autres} />
           <FaitParLeService x={x} />
         </aside>

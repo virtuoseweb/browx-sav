@@ -60,7 +60,8 @@ export function corpsFormulaire(champs: DemandeFormulaire['champs']): string {
 
 const DATE_PARIS = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', day: '2-digit', month: 'long', year: 'numeric' });
 const HEURE_PARIS = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', hour: '2-digit', minute: '2-digit' });
-export const objetFormulaire = (d: Date): string => `${OBJET_FORMULAIRE_DEPOSE} le ${DATE_PARIS.format(d)} à ${HEURE_PARIS.format(d)}`;
+// `ref` : Gmail range dans une même conversation deux messages de même objet ; deux clientes dans la même minute se retrouvaient mêlées (réunion du 21/12).
+export const objetFormulaire = (d: Date, ref: string): string => `${OBJET_FORMULAIRE_DEPOSE} le ${DATE_PARIS.format(d)} à ${HEURE_PARIS.format(d)} (${ref})`;
 
 const EXTENSIONS: Record<TypePhoto, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
 
@@ -76,8 +77,9 @@ export function construireMimeFormulaire(cle: Buffer, boite: string, d: DemandeF
     throw new ErreurGmail(0, 'champs du formulaire', 'champs_invalides');
   }
   if (!d.champs.some(([l, v]) => estMessage(l) && v.trim() !== '')) throw new ErreurGmail(0, 'message vide', 'message_vide');
-  const messageId = `<formulaire-${randomUUID()}@formulaire-boutique.invalid>`;
-  const objet = objetFormulaire(d.recuLe);
+  const id = randomUUID();
+  const messageId = `<formulaire-${id}@formulaire-boutique.invalid>`;
+  const objet = objetFormulaire(d.recuLe, id.slice(0, 6));
   const nom = d.nom === null ? '' : sansRetour(d.nom).replace(/["\\]/g, '').slice(0, 100);
   const tete = [
     `From: ${encoderEntete('Formulaire de contact')} <${EXPEDITEUR_FORMULAIRE}>`,

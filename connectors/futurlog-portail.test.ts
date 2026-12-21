@@ -60,7 +60,7 @@ describe('portail MyFuturLog : liste et détail', () => {
     assert.equal(l.tickets.length, 23);
     assert.deepEqual([l.total, l.suiteInconnue], [23, false]);
     const pages = p.appels.filter((a) => a.chemin === '/api/SupportRequest/GetAllSupportRequests');
-    assert.deepEqual(pages.map((a) => (a.corps as { Page: number }).Page), [1, 2, 3]);
+    assert.deepEqual(pages.map((a) => (a.corps as { Page: number }).Page), [1, 2, 3, 4, 5]); // la première seule, puis PAGES_ENSEMBLE à la fois
     assert.deepEqual(pages[0]!.corps, { Keywords: null, Limit: 10, Page: 1, Reference: null, SortOrder: null, Status: 'all', Subject: null });
     assert.deepEqual(pages[0]!.entetes, { 'Content-Type': 'application/json', Accept: 'application/json', MerchantId: '4242', IsTest: 'false', Cookie: 'session=abc123; autre=xyz' });
     assert.deepEqual(l.tickets[0], {
@@ -80,15 +80,15 @@ describe('portail MyFuturLog : liste et détail', () => {
     const c = configDe(p.fetch);
     const l = await listerTickets(c, await ouvrirSession(c), 60);
     assert.deepEqual([l.tickets.length, l.total, l.suiteInconnue], [503, 49, false]);
-    assert.equal(p.appels.filter((a) => a.chemin.startsWith('/api/SupportRequest/GetAll')).length, 51);
+    assert.equal(p.appels.filter((a) => a.chemin.startsWith('/api/SupportRequest/GetAll')).length, 53); // 1 + 13 lots de 4
     // Page pleine exactement à la fin : une page vide arrête aussi, sans suite inconnue.
     const q = fauxPortail({ liste: Array.from({ length: 30 }, (_, i) => elementPortail(109000 + i)), totalAnnonce: 10 });
     const lq = await listerTickets(configDe(q.fetch), await ouvrirSession(configDe(q.fetch)), 60);
-    assert.deepEqual([lq.tickets.length, lq.suiteInconnue, q.appels.filter((a) => a.chemin.startsWith('/api/SupportRequest/GetAll')).length], [30, false, 4]);
-    // Dernière page de 9 : courte, arrêt sans page de plus.
+    assert.deepEqual([lq.tickets.length, lq.suiteInconnue, q.appels.filter((a) => a.chemin.startsWith('/api/SupportRequest/GetAll')).length], [30, false, 5]);
+    // Dernière page de 9 : courte, arrêt au lot où elle est lue.
     const r = fauxPortail({ liste: Array.from({ length: 19 }, (_, i) => elementPortail(110000 + i)), totalAnnonce: 5 });
     await listerTickets(configDe(r.fetch), await ouvrirSession(configDe(r.fetch)), 60);
-    assert.equal(r.appels.filter((a) => a.chemin.startsWith('/api/SupportRequest/GetAll')).length, 2);
+    assert.equal(r.appels.filter((a) => a.chemin.startsWith('/api/SupportRequest/GetAll')).length, 5);
   });
   it('statuts : open, pending, hold, solved, closed normalisés ; inconnu ou illisible : autre, jamais une exception', () => {
     const st = (Status: unknown) => { const t = ticketDe(elementPortail(1, { Status })); return [t.statut, t.statutBrut]; };

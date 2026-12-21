@@ -3,7 +3,8 @@
 // valider, refuser, « Je l'ai fait dans Shopify ») et les tests. Aucun de ces écrivains n'appelle Shopify : la personne rembourse elle-même.
 // Idempotence : création par `on conflict do nothing` (une fiche par commande et règle, une ouverte par commande, simulées à part) ; chaque geste est
 // une mise à jour conditionnelle sur l'état attendu : un double clic ou deux personnes en même temps n'écrivent qu'une fois, la seconde lit qui l'a fait.
-import { and, asc, desc, eq, inArray, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, not, or, sql } from 'drizzle-orm';
+import type { SQL } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { CODES_CONFIRMATION, CONFIRMATION_DE_REGLE, constatRelecture, ETATS_OUVERTS, ETATS_TENANT_LA_COMMANDE, montantPropose, motifDemande, motifRefus, REGLE_EQUIPE, REGLES_DU_SERVICE, REGLES_EXECUTABLES } from '../core/remboursement.ts';
 import type { EtatFiche, Manque, MontantsLus, RegleRemboursement } from '../core/remboursement.ts';
@@ -319,9 +320,10 @@ export async function dossiersAvecFicheOuverte(db: Lecteur): Promise<{ dossierId
 }
 
 // Lien « N remboursements à valider » d'Aujourd'hui : fiches RÉELLES à valider seulement (une fiche d'essai n'attend personne).
-export async function nombreAValider(db: Lecteur): Promise<number> {
+// `sauf` : condition des fiches à ne pas compter (celles qui attendent la cliente, application/lib/remboursements-attente.ts).
+export async function nombreAValider(db: Lecteur, sauf?: SQL<boolean>): Promise<number> {
   const r = await db.select({ n: sql<number>`count(*)`.mapWith(Number) }).from(fichesRemboursement)
-    .where(and(eq(fichesRemboursement.simulee, false), eq(fichesRemboursement.etat, 'a_valider')));
+    .where(and(eq(fichesRemboursement.simulee, false), eq(fichesRemboursement.etat, 'a_valider'), sauf === undefined ? undefined : not(sauf)));
   return r[0]?.n ?? 0;
 }
 

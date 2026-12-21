@@ -270,6 +270,11 @@ describe('ce que j’ai vérifié (lot U4)', () => {
     assert.ok(!faits(40, 'ENL_COL', '2026-10-01').some((t) => /mouvement|interrompu/.test(t)));
     for (const t of faits(40, 'COLISPRIVE', '2026-10-28')) assert.ok(estSurPourEquipe(t), t);
   });
+  it('colisée chez Futurlog (35) : « trop tard pour changer » ; en préparation (30) ou expédiée (40) : pas dit', () => {
+    const dit = (etat: number) => faitsVerifies({ ...base, shopify: null, observations: [{ commande: '#15400', etat, etatDepuis: MAINTENANT, derniereVue: MAINTENANT }] }, MAINTENANT)[0]!.faits.some((f) => f.texte === DEMANDE.colisPrepare);
+    assert.deepEqual([30, 35, 40].map(dit), [false, true, false]);
+  });
+
   it('commande expédiée, remise au transporteur, immobile, réclamation, Futurlog vu : chaque fait a sa source', () => {
     const [c] = faitsVerifies({
       ...base,

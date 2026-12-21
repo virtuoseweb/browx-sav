@@ -3,7 +3,7 @@
 // rafraîchit seule ; une fois partie, une marque verte « Partie » la remplace pendant 30 minutes. Annuler reste possible tant qu'elle est programmée.
 import { Suspense } from 'react';
 import 'server-only';
-import { BoutonAction } from '../../../../components/conversation-client.tsx';
+import { BoutonAction, GarderTexteAnnule } from '../../../../components/conversation-client.tsx';
 import { Rafraichir } from '../../../../components/rafraichir.tsx';
 import { Marqueur } from '../../../../lib/affichage.tsx';
 import { departPrevu, texteDuBrouillonManuel } from '../../../../lib/envoi-manuel.ts';
@@ -16,13 +16,19 @@ type EnvoiManuel = Extract<ElementChronologie, { genre: 'envoi_manuel' }>;
 export const PARTIE_AFFICHEE_MS = 30 * 60_000;
 
 // Texte du dernier brouillon de l'équipe du fil (marqué par LIGNE_MANUEL), sans la ligne marqueur ; null : pas encore lu ou absent.
-async function TexteProgramme({ lecture, filId }: { lecture: Promise<Lecture<FilsAffiches>> | null; filId: string }) {
+async function TexteProgramme({ lecture, filId, cle }: { lecture: Promise<Lecture<FilsAffiches>> | null; filId: string; cle: string }) {
   const l = lecture === null ? null : await lecture.catch(() => null);
   if (l?.etat !== 'ok') return null;
   const brouillon = (l.valeur.fils.find((f) => f.id === filId)?.messages ?? [])
     .filter((m) => m.brouillon && texteDuBrouillonManuel(m.texte) !== null).sort((a, b) => b.date - a.date)[0];
   if (brouillon === undefined) return null;
-  return <blockquote className="dm-attente-texte corps-texte" data-texte-programme>{texteDuBrouillonManuel(brouillon.texte)}</blockquote>;
+  const texte = texteDuBrouillonManuel(brouillon.texte) ?? '';
+  return (
+    <>
+      <blockquote className="dm-attente-texte corps-texte" data-texte-programme>{texte}</blockquote>
+      <GarderTexteAnnule cle={cle} texte={texte} />
+    </>
+  );
 }
 
 export function EnvoisProgrammes({ dossierId, attente, enAttente, chronologie, lecture, maintenant, annuler }: {
@@ -45,7 +51,7 @@ export function EnvoisProgrammes({ dossierId, attente, enAttente, chronologie, l
               <span>{b.statut === 'planifie' ? enAttente : `${REPONSE_EQUIPE[b.statut as keyof typeof REPONSE_EQUIPE]}.`}</span>
               {depart !== null && depart.getTime() > maintenant.getTime() && <span className="caption secondaire">Départ prévu vers {heureParis(depart)} (heure de Paris).</span>}
             </p>
-            {e !== undefined && <Suspense fallback={null}><TexteProgramme lecture={lecture} filId={e.filId} /></Suspense>}
+            {e !== undefined && <Suspense fallback={null}><TexteProgramme lecture={lecture} filId={e.filId} cle={`reponse-demande-${dossierId}`} /></Suspense>}
             {b.statut === 'planifie' && (
               <form action={annuler} className="form-ligne">
                 <input type="hidden" name="dossier" value={dossierId} />

@@ -112,7 +112,7 @@ function NotificationOuverte({ texte, erreur = false, action, fermer }: Propriet
 
 // Champ de la réponse : le texte saisi n'est jamais envoyé ailleurs qu'au formulaire. Si l'envoi est refusé (la page revient avec `refus=`), le
 // texte tapé revient dans le champ au lieu d'être perdu : il est gardé le temps de l'aller-retour dans la session du navigateur (sessionStorage,
-// jamais en base ni dans l'adresse), puis effacé.
+// jamais en base ni dans l'adresse), puis effacé. Une réponse programmée puis annulée revient aussi dans le champ (GarderTexteAnnule, réunion du 21/12).
 export function ChampReponse({ cle, id, nom, etiquette, defaut, max, decrit }: {
   cle: string; id: string; nom: string; etiquette: string; defaut: string; max: number; decrit?: string;
 }) {
@@ -120,7 +120,8 @@ export function ChampReponse({ cle, id, nom, etiquette, defaut, max, decrit }: {
   useEffect(() => {
     const zone = champ.current;
     if (zone === null) return;
-    const refuse = new URLSearchParams(window.location.search).has('refus');
+    const q = new URLSearchParams(window.location.search);
+    const refuse = q.has('refus') || q.get('manuel') === 'annule';
     try {
       const garde = window.sessionStorage.getItem(cle);
       if (refuse && garde !== null) zone.value = garde;
@@ -136,6 +137,21 @@ export function ChampReponse({ cle, id, nom, etiquette, defaut, max, decrit }: {
       <textarea ref={champ} id={id} name={nom} className="champ zone dm-zone" rows={8} maxLength={max} required defaultValue={defaut} aria-describedby={decrit} />
     </label>
   );
+}
+
+// Dans le formulaire « Annuler » d'une réponse programmée : au clic, son texte est gardé sous la clé du champ, qui le reprend au retour de la page.
+export function GarderTexteAnnule({ cle, texte }: { cle: string; texte: string }) {
+  const ancre = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    const attente = ancre.current?.closest<HTMLElement>('[data-attente]');
+    // Le bouton « Annuler » de la notification du haut annule le même envoi : même garde.
+    const formulaires = [attente?.querySelector('form'), document.querySelector('[data-annuler-notification]')?.closest('form')]
+      .filter((f) => f?.querySelector<HTMLInputElement>('input[name="id"]')?.value === attente?.dataset.attente);
+    const garder = () => { try { window.sessionStorage.setItem(cle, texte); } catch { /* stockage plein ou refusé */ } };
+    for (const f of formulaires) f?.addEventListener('submit', garder);
+    return () => { for (const f of formulaires) f?.removeEventListener('submit', garder); };
+  }, [cle, texte]);
+  return <span ref={ancre} hidden />;
 }
 
 // Bouton d'un formulaire d'action : grisé pendant l'envoi (un double clic ne poste pas deux fois). `attributs` : les data-* de repérage.

@@ -54,4 +54,5 @@ export function phraseAbandons(n: number): string | null {
     : `${n} conversation${n > 1 ? 's ont' : ' a'} été supprimée${n > 1 ? 's' : ''} dans Gmail : ${n > 1 ? 'leur' : 'son'} texte n’existe plus, le service ne ${n > 1 ? 'les' : 'la'} relit plus. Rien ne se perd côté service : ouvrez la demande pour la régler si besoin.`;
 }
 
-export const REPRISES = { ouvrirDemande: 'Ouvrir la demande', clienteInconnue: 'Conversation sans demande' } as const;
+export const REPRISES = { ouvrirDemande: 'Ouvrir la demande', clienteInconnue: 'Conversation sans demande',
+  facturesEnEchec: (n: number) => `${n} facture${n > 1 ? 's ne sont' : ' n’est'} peut-être pas partie${n > 1 ? 's' : ''}. Vérifiez dans Gmail, dossier Envoyés :` } as const;

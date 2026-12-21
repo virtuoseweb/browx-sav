@@ -1516,3 +1516,16 @@ message postée, `vu_fil`) et que notre réponse est la dernière, le message de
 migration 0102). Le passage ne refuse que ce qui arrive après l'ancre (autre réponse, message de l'équipe ou de la cliente, frères du dossier depuis l'ancre).
 Geste humain seulement : aucun envoi automatique ne s'en sert ; « jamais deux réponses » inchangé pour le service. Un message écrit pendant un passage complet
 part à la fin de ce passage (second `traiterManuels`), et non plus au créneau suivant.
+
+## Suites de la réunion du 2026-12-21 (« fait les autres amélioration qu'on a vu dans l'appel »)
+
+- `FACTURE-AUTO-1221` : `jobs/factures.ts` (job `factures` de `passage.yml`, après le passage) envoie la facture PDF (`core/facture.ts`) quand une commande devient entièrement expédiée
+  dans Shopify. Texte fixe (`core/facture-envoi.ts`), aucune IA, aucune date promise. Réglage `factures_envoi_auto` : absent = coupé (ni lecture, ni envoi) ; ouvrir = administration, couper = toute
+  l'équipe. Seules les commandes expédiées après l'ouverture partent. Une ligne `factures_envoyees` (migration 0103, clé = n° de commande) est réservée avant l'appel : issue inconnue = `echec`,
+  jamais rejouée, dite à l'équipe 7 jours. Écartées : annulée, montant nul, remboursée en entier, sans e-mail, adresse Brow.X. Interrupteur d'arrêt et heures d'envoi respectés. À ouvrir seulement
+  quand Simple Invoice n'envoie plus. Non mesuré en production : aucun envoi réel fait.
+- `NOTES-EQUIPE-1221` : notes internes d'une demande (`notes_dossiers`, migration 0103), jamais lues par le service ni par l'IA ; note de la commande Shopify et commandes de renvoi qui la citent, lues en direct, jamais en base.
+- `ATTENTE-CLIENTE-1221` : une fiche de remboursement à valider dont la demande attend la réponse de la cliente (groupe `attente`) passe dans « En attente de la cliente » et sort des compteurs, 7 jours au plus ;
+  jamais pour `demande_equipe` ni `annulation_avant_expedition`. Affichage seulement : l'état de la fiche ne change pas.
+- `FORMULAIRES-MELES-1221` : Gmail range ensemble deux formulaires de même objet ; l'objet porte désormais une référence unique, et un fil déjà mêlé garde l'identité du dernier formulaire, jamais authentifié (à l'équipe).
+- Colisée chez Futurlog (35) : fait en alerte « trop tard pour changer » (règle de Brow.X du 2026-12-16). Liste du portail Futurlog lue par quatre pages à la fois. Réponse programmée annulée : le texte revient dans le champ.
