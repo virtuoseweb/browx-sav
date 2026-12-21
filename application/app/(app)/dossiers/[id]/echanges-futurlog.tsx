@@ -20,7 +20,7 @@ import { ticketsManuelsDuDossier } from '../../../../../store/tickets-manuels.ts
 import type { TicketManuelLu } from '../../../../../store/tickets-manuels.ts';
 import { annulerMessageFuturlog, ecrireAFuturlog, retirerModeleFuturlog } from './commandes-futurlog.ts';
 import { listerModelesFuturlogEquipe } from '../../../../../store/modeles-futurlog-equipe.ts';
-import { CLE_EQUIPE } from '../../../../lib/modeles-futurlog.ts';
+import { PREFIXE_MODELE_EQUIPE } from '../../../../lib/modeles-futurlog.ts';
 
 const NOTES: Record<string, { texte: string; erreur: boolean }> = {
   planifie: { texte: 'Message enregistré : il part vers Futurlog dans quelques minutes.', erreur: false },
@@ -147,7 +147,7 @@ export async function EchangesFuturlog({ dossierId, commandes, recherche, mainte
   ]);
   // Réponses types Futurlog gardées par l'équipe (migration 0101 ; table absente ou illisible : F1 à F9 seuls).
   const equipe = await listerModelesFuturlogEquipe(db).catch(() => []);
-  modeles.push(...equipe.map((m): ModeleFuturlog => ({ cle: `${CLE_EQUIPE}${m.id}`, titre: m.titre, sujet: m.sujet ?? '', texte: m.texte, relance: m.sujet === null })));
+  modeles.push(...equipe.map((m): ModeleFuturlog => ({ cle: `${PREFIXE_MODELE_EQUIPE}${m.id}`, titre: m.titre, sujet: m.sujet ?? '', texte: m.texte, relance: m.sujet === null })));
   // Valeurs des réponses types Futurlog, par commande : le premier n° de suivi relevé et son transporteur.
   const valeurs: Record<string, ValeursCommande> = Object.fromEntries((etats?.lignes ?? []).map((l) => {
     const colis = l.expeditions.flatMap((e) => e.colis).find((c) => typeof c.numeroSuivi === 'string' && c.numeroSuivi !== '');

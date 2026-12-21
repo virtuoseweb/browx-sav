@@ -3,7 +3,7 @@
 // pour la commande choisie ; ce qui manque reste « [à compléter : …] » et bloque l'envoi. Rien n'est envoyé d'ici.
 import { useRef, useState } from 'react';
 import { ListeModeles, apercu } from './liste-modeles.tsx';
-import { CLE_EQUIPE, remplirFuturlog } from '../lib/modeles-futurlog.ts';
+import { PREFIXE_MODELE_EQUIPE, remplirFuturlog } from '../lib/modeles-futurlog.ts';
 import type { ModeleFuturlog } from '../lib/modeles-futurlog.ts';
 
 export interface ValeursCommande { numero_suivi: string | null; transporteur: string | null }
@@ -22,7 +22,7 @@ export function ModeleFuturlogChoix({ modeles, valeurs, ticket }: {
   const [avant, setAvant] = useState<{ sujet: string | null; texte: string } | null>(null);
   if (modeles.length === 0) return null;
   // Dans un ticket : les relances d'abord ; pour un nouveau ticket : les premières demandes d'abord.
-  const rubrique = (m: ModeleFuturlog) => (m.cle.startsWith(CLE_EQUIPE) ? 'Vos réponses types' : m.relance ? 'Relances' : 'Premières demandes');
+  const rubrique = (m: ModeleFuturlog) => (m.cle.startsWith(PREFIXE_MODELE_EQUIPE) ? 'Vos réponses types' : m.relance ? 'Relances' : 'Premières demandes');
   const tries = [...modeles].sort((a, b) => (ticket !== undefined ? Number(b.relance) - Number(a.relance) : Number(a.relance) - Number(b.relance)));
   const choisir = (cle: string) => {
     const m = modeles.find((x) => x.cle === cle);

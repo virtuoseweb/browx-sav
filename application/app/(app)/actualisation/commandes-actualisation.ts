@@ -4,6 +4,7 @@
 // le suit.
 import { and, desc, eq, sql } from 'drizzle-orm';
 import { redirect } from 'next/navigation';
+import { revalidatePath } from 'next/cache';
 import { auth, autorisee } from '../../../auth.ts';
 import { base } from '../../../lib/base.ts';
 import { jetonDeclencheur, lancerPassage } from '../../../lib/declencheur.ts';
@@ -18,12 +19,15 @@ export async function toutActualiser(_f: FormData): Promise<void> {
   const { db } = base();
   const [enCours] = await db.select({ debut: passages.debut }).from(passages)
     .where(and(eq(passages.statut, 'en_cours'), sql`${passages.debut} >= ${new Date(Date.now() - 3_600_000).toISOString()}::timestamptz`)).orderBy(desc(passages.debut)).limit(1);
-  if (enCours !== undefined) redirect(`/actualisation?depuis=${encodeURIComponent(enCours.debut.toISOString())}`);
+  // Réunion du 21/12 : on reste sur Aujourd'hui, l'application ouverte ; la ligne « Actualisation en cours » (layout) suit le passage.
+  if (enCours !== undefined) redirect('/?actualisation=deja');
   const jeton = jetonDeclencheur(process.env);
   if (jeton === null) redirect('/actualisation?refus=jeton_absent');
   const clic = new Date();
   const id = await journaliserLancement(db, { auteur: adresse, role, mode: 'courant' });
   const issue = await lancerPassage(jeton, 'courant');
   await noterIssueLancement(db, id, issue);
-  redirect(`/actualisation?depuis=${encodeURIComponent(clic.toISOString())}&lancement=${issue}`);
+  if (issue !== 'accepte') redirect(`/actualisation?depuis=${encodeURIComponent(clic.toISOString())}&lancement=${issue}`);
+  revalidatePath('/', 'layout');
+  redirect('/?actualisation=lancee');
 }

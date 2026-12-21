@@ -1507,3 +1507,12 @@ store). Réglage `reponses_exemples_ia` : absent = ouvert, toute équipe peut co
 
 Limites : la lecture réelle (réglage puis table) n'est prouvée que par doublure, pas sur base de test ; aucun appel réel de modèle ; la qualité des brouillons
 avec exemples n'est pas mesurée (`REPONSES-EXEMPLE-IA-MESURE`). `VERSION_REPONSE_PRETE` inchangée : les brouillons déjà prêts ne sont pas refaits.
+
+## SUITE-EQUIPE-1221 : message de suite de l'équipe (réunion Brow.X du 2026-12-21)
+
+Constat (production, 21/12) : sur 33 conversations de demandes ouvertes avec un ticket Futurlog, 22 refusaient « Envoyer », dont 21 parce que notre propre
+réponse était déjà le dernier message : l'équipe ne pouvait plus tenir la cliente au courant. Désormais, quand la page montrait tout le fil (date du dernier
+message postée, `vu_fil`) et que notre réponse est la dernière, le message de l'équipe devient une suite ancrée sur ce dernier message (`envois_manuels.apres_message`,
+migration 0102). Le passage ne refuse que ce qui arrive après l'ancre (autre réponse, message de l'équipe ou de la cliente, frères du dossier depuis l'ancre).
+Geste humain seulement : aucun envoi automatique ne s'en sert ; « jamais deux réponses » inchangé pour le service. Un message écrit pendant un passage complet
+part à la fin de ce passage (second `traiterManuels`), et non plus au créneau suivant.

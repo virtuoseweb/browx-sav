@@ -8,7 +8,7 @@ import type { Progression } from '../../../lib/progression.ts';
 
 const TEXTES = {
   titre: 'Actualisation des données',
-  attente: 'Le passage démarre. Cela prend en général entre 2 et 10 minutes. Vous pouvez continuer à utiliser l’application pendant ce temps.',
+  attente: 'Le passage démarre. Cela prend en ce moment 10 à 15 minutes. Vous pouvez continuer à utiliser l’application pendant ce temps.',
   enCours: 'Le passage est en cours. Vous pouvez continuer à utiliser l’application pendant ce temps.',
   fini: 'Les données sont à jour.',
   echec: 'Le passage s’est arrêté avant la fin. Les données affichées restent celles du passage précédent.',

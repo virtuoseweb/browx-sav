@@ -715,6 +715,13 @@
       "when": 1801500000000,
       "tag": "0101_modeles_futurlog_equipe",
       "breakpoints": true
+    },
+    {
+      "idx": 102,
+      "version": "7",
+      "when": 1801550000000,
+      "tag": "0102_envoi_manuel_suite",
+      "breakpoints": true
     }
   ]
 }

@@ -15,7 +15,7 @@ import { garderMessagesPortail, ticketsARattraper } from '../store/messages-port
 import { requeteParametre } from '../store/db.ts';
 import type { Db } from '../store/db.ts';
 import { CLE_PORTAIL_FUTURLOG, valeurEffective } from '../store/reglages.ts';
-import { alerterPortail, detailsLus, rattachementDuTicket, requeteEcrireReleve } from '../store/tickets-portail.ts';
+import { alerterPortail, detailsLus, marquerReleves, rattachementDuTicket, relevesStables, requeteEcrireReleve } from '../store/tickets-portail.ts';
 
 // 60 pages de 10 : le portail rend au moins 500 tickets (mesure du 2026-11-23, TotalRequests en annonçait 49). Les détails restent plafonnés par passage.
 export const BORNES_PORTAIL = { pages: 60, details: 30 } as const;
@@ -77,7 +77,11 @@ export async function releverPortail(
       config = { ...config, marchandId: await decouvrirMarchand(config, session) };
       compter('portail_futurlog_marchand_decouvert');
     }
+    // Durées par étape (ms), dans les comptes du passage : la lenteur se lit au journal au lieu de se deviner (réunion du 21/12).
+    let top = Date.now();
+    const duree = (cle: string): void => { compter(cle, Date.now() - top); top = Date.now(); };
     const liste = await listerTickets(config, session, BORNES_PORTAIL.pages);
+    duree('portail_futurlog_ms_liste');
     compter('portail_futurlog_listes', liste.tickets.length);
     if (liste.suiteInconnue) compter('portail_futurlog_pages_restantes_inconnues');
     // N° de commande lu au titre faute de référence liée, ou titre en désaccord avec la référence (connectors/futurlog-portail.ts ticketDe) : comptes seulement.
@@ -93,9 +97,18 @@ export async function releverPortail(
       return rattraper.has(t.ticket) || garde === undefined || garde === null || garde.getTime() !== t.majLe.getTime();
     };
     const ordre = [...liste.tickets.filter((t) => rattraper.has(t.ticket)), ...liste.tickets.filter((t) => !rattraper.has(t.ticket))];
+    const stables = await relevesStables(db, liste.tickets.map((t) => t.ticket));
+    const inchanges: string[] = [];
     let details = 0;
+    let msDetails = 0;
     for (const t of ordre) {
       const aRelire = aRelireDe(t);
+      const s = stables.get(t.ticket);
+      if (!aRelire && s !== undefined && s.majLe.getTime() === t.majLe.getTime() && s.statut === t.statut && s.messages === t.messages) {
+        inchanges.push(t.ticket);
+        continue;
+      }
+      const debutTicket = Date.now();
       let dernier: DernierMessagePortail | null | undefined; // undefined : détail non lu dans ce passage
       if (aRelire && details < BORNES_PORTAIL.details) {
         details++;
@@ -123,10 +136,16 @@ export async function releverPortail(
       } else if (aRelire) {
         compter('portail_futurlog_reportes');
       }
+      msDetails += Date.now() - debutTicket;
       const r = await rattachementDuTicket(db, t, maintenant);
       await requeteEcrireReleve(db, t, dernier, r, maintenant);
       compter(r.dossierId === null ? 'portail_futurlog_non_rattaches' : 'portail_futurlog_rattaches');
     }
+    await marquerReleves(db, inchanges, maintenant);
+    if (inchanges.length > 0) compter('portail_futurlog_inchanges', inchanges.length);
+    compter('portail_futurlog_ms_details', msDetails);
+    duree('portail_futurlog_ms_ecritures');
+    compter('portail_futurlog_ms_ecritures', -msDetails); // écritures seules (détails retirés)
     journal(`portail Futurlog : ${JSON.stringify(comptes)}`);
     if ((comptes.portail_futurlog_detail_illisible ?? 0) > 0) await panne('detail_illisible');
   } catch (e) {

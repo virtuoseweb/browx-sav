@@ -4,7 +4,7 @@
 
 export interface ModeleFuturlog { cle: string; titre: string; sujet: string; texte: string; relance: boolean }
 // Réponse type gardée par l'équipe (store/modeles-futurlog-equipe.ts) : clé `equipe-<id>`, sujet vide pour une réponse dans un ticket.
-export const CLE_EQUIPE = 'equipe-';
+export const PREFIXE_MODELE_EQUIPE = 'equipe-';
 export interface ValeursFuturlog { numero_commande: string; numero_suivi: string | null; transporteur: string | null; numero_ticket: string | null }
 
 const OBJET = /^Objet\s*:\s*`([^`\n]+)`\s*$/m;
