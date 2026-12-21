@@ -183,10 +183,21 @@ const admissibleCandidate = (_jeu: JeuReponse, _ombre = false): SQL => and(
   isNull(connaissanceEntrees.produitRetireLe),
   // Fiche non publiée sur la boutique en ligne : visible, jamais candidate (décision 14).
   sql`not (${connaissanceEntrees.origine} = 'fiche_shopify' and not ${connaissanceEntrees.produitEnLigne})`,
-  // Décision de Simon du 2026-12-15 (« à valider n'est pas pris en compte, si c'est validé la fiche sera bien lue et utilisée ») : seules les fiches
-  // vérifiées par l'équipe sont candidates, quel que soit le jeu, en ombre comme en réel (avant : fiches Shopify « À vérifier » et, en ombre,
-  // informations de l'équipe « À vérifier » comprises). `jeu` et `ombre` restent dans la signature pour les appelants.
-  eq(connaissanceEntrees.etat, 'verifiee'),
+  // Décision de Simon du 2026-12-15 (« à valider n'est pas pris en compte ») remplacée par celle de Brow.X du 2026-12-19, 15 h 12 (« il s'en sert même si
+  // pas encore validé par l'équipe », BASE-NON-VALIDEE-1221, réunion du 2026-12-21 : « l'IA pioche dans la base pour les demandes multiples ») : une fiche
+  // vérifiée, ou « À vérifier » quand elle vient de la boutique (fiche produit Shopify) ou de l'équipe. Une recherche web « À vérifier » reste hors des
+  // réponses qui partent seules. `jeu` et `ombre` restent dans la signature pour les appelants.
+  sql`(${connaissanceEntrees.etat} = 'verifiee' or (${connaissanceEntrees.etat} = 'proposee' and ${connaissanceEntrees.origine} in ('fiche_shopify', 'equipe')))`,
+)!;
+
+// Brouillon préparé et réécriture « Dites-lui » (BASE-NON-VALIDEE-1221) : une personne relit et envoie, donc toute fiche non écartée est lue, y compris
+// celles étiquetées « équipe » (une fiche « équipe » veut dire « ce sujet reste à l'équipe », pas « l'IA ne doit pas la connaître » : la fiche partenariat
+// du 2026-12-21, étiquetée « équipe », n'était lue par personne). La fiche santé semée et les produits retirés ou hors ligne restent exclus.
+const lisiblePourBrouillon = (): SQL => and(
+  notInArray(connaissanceEntrees.empreinte, [...EMPREINTES_SANTE]),
+  sql`${connaissanceEntrees.etat} <> 'ecartee'`,
+  isNull(connaissanceEntrees.produitRetireLe),
+  sql`not (${connaissanceEntrees.origine} = 'fiche_shopify' and not ${connaissanceEntrees.produitEnLigne})`,
 )!;
 
 // Chemin santé (SANTE-1201, décision 16) : les seules fiches santé VALIDÉES (core/connaissance-sante.ts ficheSanteValidee : semées par le dépôt, origine
@@ -258,9 +269,13 @@ export async function toutesGeneralesAdmissibles(db: Pick<Db, 'select'>, d: { je
 
 // COPILOTE-1218 (idée 5 de l'audit IA) : toutes les fiches candidates (vérifiées par l'équipe, même règle que `candidates`), par id croissant, lues
 // d'un coup par le brouillon préparé et la retouche (core/base-validee.ts) au lieu de la recherche par mots.
+// BASE-NON-VALIDEE-1221 : toutes les fiches lisibles par un brouillon relu (lisiblePourBrouillon). Ordre de priorité sous la borne de taille : vérifiées,
+// puis informations de l'équipe, puis fiches produits, puis recherches web (core/base-validee.ts garde cet ordre, puis les rend par id).
 export async function fichesValidees(db: Pick<Db, 'select'>): Promise<FicheValidee[]> {
   return db.select({ id: connaissanceEntrees.id, sujet: connaissanceEntrees.sujet, produitTitre: connaissanceEntrees.produitTitre, question: connaissanceEntrees.question, reponse: connaissanceEntrees.reponse })
-    .from(connaissanceEntrees).where(admissibleCandidate('confirme')).orderBy(connaissanceEntrees.id).limit(FICHES_VALIDEES_MAX);
+    .from(connaissanceEntrees).where(lisiblePourBrouillon())
+    .orderBy(sql`case when ${connaissanceEntrees.etat} = 'verifiee' then 0 when ${connaissanceEntrees.origine} = 'equipe' then 1 when ${connaissanceEntrees.origine} = 'fiche_shopify' then 2 else 3 end`, connaissanceEntrees.id)
+    .limit(FICHES_VALIDEES_MAX);
 }
 
 // Titres de produits connus de la base (pour reconnaître un produit nommé dans un message et l'ancrage des phrases).

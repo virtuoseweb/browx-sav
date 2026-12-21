@@ -173,6 +173,7 @@ export const TYPES_SANS_ATTENDU: Readonly<Record<string, string>> = { T66: 'Réc
   T184: 'Colis en cours d’acheminement : sans lien de suivi', T185: 'Colis disponible au point relais : sans lien de suivi', T186: 'Colis indiqué livré : sans lien de suivi', T187: 'Colis pris en charge par le transporteur : sans mouvement ni date',
   // COLIS-BLOQUE-RUPTURE-1202 (2026-12-02) : même cas que T150.
   T38: 'Produit en rupture de stock',
+  T24: 'Rappel : documents attendus',
 };
 export const libelleReponse = (code: string): string | null => libelleType(code) ?? (Object.hasOwn(TYPES_SANS_ATTENDU, code) ? TYPES_SANS_ATTENDU[code]! : null);
 

@@ -137,16 +137,24 @@ describe('garde de lecture de la base : jamais de reprise', () => {
   for (const [nom, lecture] of [
     ['texte_masque', { sousEnteteBoutique: 0, masquesDansOriginal: 1 }],
     ['moins_de_3_mots', { sousEnteteBoutique: 1, masquesDansOriginal: 0 }],
-    ['ecriture_non_latine', { sousEnteteBoutique: 0, masquesDansOriginal: 0, nonLatineRetiree: 3 }],
+    // NON-LATINE-CITATION-1221 : les lettres retirées par la lecture (citation) ne comptent plus ; l'objet lu en cyrillique garde la garde.
+    ['ecriture_non_latine', { sousEnteteBoutique: 0, masquesDansOriginal: 0, nonLatineRetiree: 0 }],
   ] as const) {
     it(`${nom} : aucun fait de reprise, sortie identique au moteur coupé`, () => {
-      const avec = (moteur: boolean | undefined) => sortie(BOUTIQUE, { moteur, entree: (e: Entree) => { e.lecture = { ...lecture } as Entree['lecture']; } });
+      const avec = (moteur: boolean | undefined) => sortie(BOUTIQUE, { moteur, entree: (e: Entree) => {
+        e.lecture = { ...lecture } as Entree['lecture'];
+        if (nom === 'ecriture_non_latine') e.objet = 'Вопрос заказ';
+      } });
       const ouvert = avec(true);
       assert.ok(!('reprise' in ouvert.diagnostic), 'reprise posée sous la garde de lecture');
       assert.deepStrictEqual(ouvert, avec(undefined));
       assert.deepStrictEqual(ouvert, avec(false));
     });
   }
+  it('NON-LATINE-CITATION-1221 : lettres non latines retirées avec la citation seulement : plus de garde', () => {
+    const s = sortie(BOUTIQUE, { moteur: true, entree: (e: Entree) => { e.lecture = { sousEnteteBoutique: 0, masquesDansOriginal: 0, nonLatineRetiree: 12 } as Entree['lecture']; } });
+    assert.notEqual(s.motif, 'ecriture_non_latine');
+  });
   it('témoin : sans garde de lecture, la reprise s\'ouvre', () => {
     assert.notEqual(sortie(BOUTIQUE).diagnostic.reprise, undefined);
   });

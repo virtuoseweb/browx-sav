@@ -86,7 +86,10 @@ export type CodeMessage =
   | 'T184' | 'T185' | 'T186' | 'T187'
   // COLIS-BLOQUE-RUPTURE-1202 (2026-12-02, décision 37 de Simon) : produit en rupture de stock lue (fait « stock du produit », Contexte.stockProduit), texte
   // de l'équipe ; ombre seule (MODELES_OMBRE_SEULE). Code du registre H9 (core/catalogue-modeles.ts), sorti de CODES_NOUVEAUX : émis par le routeur seul.
-  | 'T38';
+  | 'T38'
+  // RELANCE-PIECES-REPONSE-1221 (réunion de Brow.X du 2026-12-21) : « Rappel : documents attendus », émis aussi par le routeur quand la cliente relance
+  // sans les pièces demandées (fil JUSTIFICATIFS_DEMANDES ou ATTESTATION_ATTENDUE), une fois par dossier.
+  | 'T24';
 // F6 (annulation) et F7 (modification d'adresse) : tickets des écritures de H12 b, ouverts par jobs/actions.ts (traiterGestes) seul, jamais émis par le
 // routeur (CodeMessage n'est pas élargi : c'est l'ensemble des codes que le routeur peut émettre). F9 (F9-TICKET-RETOUR-1202, décision 28) : demande de retour
 // du colis d'une annulation trop tardive, ticket du geste « retour », ouvert de même par l'exécuteur seul.
@@ -170,6 +173,7 @@ export const MODELES: Record<CodeMessage, string> = {
   T186: 'client-colis-indique-livre-sans-lien',
   T187: 'client-colis-pris-en-charge',
   T38: 'client-produit-indisponible',
+  T24: 'client-relance-pieces',
 };
 
 // Nature de chaque message après une demande de précision (C11, §5.3 T9, docs/routage.md) : source unique de la garde seconde_demande de
@@ -184,6 +188,7 @@ export const NATURE_APRES_T9: Readonly<Record<CodeMessage, 'demande' | 'reponse'
   T170: 'reponse',
   T180: 'reponse', T181: 'demande', T182: 'reponse', T183: 'demande', T184: 'reponse', T185: 'reponse', T186: 'reponse', T187: 'reponse',
   T38: 'reponse',
+  T24: 'demande',
 };
 
 // Sortie d'un classifieur (A ou B), après validation de forme par l'appelant.

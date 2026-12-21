@@ -465,6 +465,8 @@ export const MOTIFS_EQUIPE: Record<string, string> = {
   state_code_inconnu: FUTURLOG_SHOPIFY, etat_incoherent_futurlog_shopify: FUTURLOG_SHOPIFY,
   // Pièces (trois motifs).
   texte_a_lire_pieces: PHOTOS, pieces_rattachees: PHOTOS, reponse_attendue_sans_piece: PHOTOS,
+  // RELANCE-PIECES-REPONSE-1221 : la cliente relance sans les pièces, le service les redemande (T24).
+  pieces_toujours_attendues: 'Relance sans les pièces : documents redemandés',
   // Lecture des pièces par l'IA (R2.2 ; pièce non demandée lue, G4) : non conformes, non lues ou étape interne, toujours à regarder par l'équipe.
   pieces_non_conformes: 'Pièces lues : ne correspondent pas à la demande', pieces_non_lues: PHOTOS,
   pieces_a_lire: PHOTOS,
@@ -976,6 +978,7 @@ export const MODELE_EQUIPE: Readonly<Record<string, string>> = {
   T184: 'Colis en cours d’acheminement : sans lien de suivi', T185: 'Colis disponible au point relais : sans lien de suivi', T186: 'Colis indiqué livré : sans lien de suivi', T187: 'Colis pris en charge par le transporteur : sans mouvement ni date',
   // COLIS-BLOQUE-RUPTURE-1202 (2026-12-02) : rupture de stock lue, ombre seule (nom du catalogue, core/catalogue-modeles.ts).
   T38: 'Produit en rupture de stock',
+  T24: 'Rappel : documents attendus',
   // Lot V6 : la réponse tirée de la base (code d'envoi BASE, jamais un modèle de la page /modeles : NOM_MODELE ne parcourt que MODELES) est nommée dans le rapport, le journal et les écrans.
   BASE: 'Réponse tirée de la base',
 };
