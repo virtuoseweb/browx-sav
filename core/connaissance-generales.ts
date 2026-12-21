@@ -660,7 +660,7 @@ export const FICHES_GENERALES: readonly FicheGenerale[] = [
   {
     sujet: 'Fiche de données de sécurité d’un produit',
     question: 'Comment obtenir la fiche de données de sécurité d’un produit ?',
-    reponse: 'La composition, le mode d’emploi et les précautions d’emploi de chaque produit figurent sur sa fiche produit du site, reprise dans la base de connaissance de la boutique. Pour un produit précis, il suffit d’en indiquer le nom exact.',
+    reponse: 'Les informations de sécurité de chaque produit, sa composition, son mode d’emploi et ses précautions d’emploi, figurent sur sa fiche produit du site. Pour un produit précis, il suffit d’en indiquer le nom exact pour recevoir ces informations.',
     sources: [CGV_1217_LU],
   },
 ];
