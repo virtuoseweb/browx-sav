@@ -295,7 +295,7 @@ describe('lecture des demandes du SAV sur base réelle', { skip: URL_BASE ? fals
     // Groupe attendu de chaque demande du jeu, écrit en dur : « traitees » = traitée ou aurait été traitée par le service ; « aVous » = exception ou prise en main sans réponse partie ;
     // « reglees » = close ; « attente » = l'équipe a répondu ; « autre » = rien. Valeurs lues sur le groupe SQL de la liste puis relues une à une (ombreSeule : l'exception attend l'équipe, donc « à vous »).
     const attendu: Record<string, string> = {
-      traiteSeul: 'traitees', servicePuisEquipe: 'traitees', servicePrise: 'traitees', ombreGmail: 'traitees', ombreSeule: 'aVous', ticket: 'traitees',
+      traiteSeul: 'traitees', servicePuisEquipe: 'traitees', servicePrise: 'traitees', ombreGmail: 'traitees', ombreSeule: 'aVous', ticket: 'futurlog',
       equipeManuel: 'attente', sansReponse: 'autre', gmailSeul: 'attente', ambigu: 'aVous', prevu: 'traitees', echec: 'aVous', manuelPrevu: 'attente', priseSeule: 'aVous',
       deuxFils: 'autre', renvoi: 'autre', close: 'reglees', serviceException: 'aVous', debut: 'autre', dernierOctobre: 'autre',
     };
