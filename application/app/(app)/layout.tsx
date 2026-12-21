@@ -20,6 +20,8 @@ import { HorlogePassages } from '../../components/horloge-passages.tsx';
 import { base } from '../../lib/base.ts';
 import { passages } from '../../../store/schema.ts';
 import { desc, eq } from 'drizzle-orm';
+import { RafraichirAuto } from '../../components/rafraichir-auto.tsx';
+import { ActualisationEnCours } from '../../components/actualisation-en-cours.tsx';
 import { Recherche } from '../../components/recherche.tsx';
 import { agentBoutiqueOuvert } from '../../components/agent-boutique.ts';
 import { menuDe, roleCourant } from '../../lib/role.ts';
@@ -71,6 +73,9 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
         } : {}),
       }}
     >
+      {/* Réunion du 21/12 : compteurs et listes relus quand l'onglet revient et chaque minute, jamais pendant une saisie. */}
+      <RafraichirAuto />
+      <Suspense fallback={null}><ActualisationEnCours /></Suspense>
       {children}
     </CoquilleNavigation>
   );

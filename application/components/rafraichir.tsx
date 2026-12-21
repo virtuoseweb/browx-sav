@@ -7,7 +7,9 @@ import { useEffect } from 'react';
 export function Rafraichir({ toutesLesMs = 20_000 }: { toutesLesMs?: number }) {
   const router = useRouter();
   useEffect(() => {
-    const t = window.setInterval(() => { if (document.visibilityState === 'visible') router.refresh(); }, toutesLesMs);
+    // Jamais pendant une saisie (même règle que components/rafraichir-auto.tsx) : un champ de texte qui a le focus n'est pas relu.
+    const enSaisie = () => { const a = document.activeElement; return a instanceof HTMLTextAreaElement || (a instanceof HTMLInputElement && !['button', 'submit', 'checkbox', 'radio', 'hidden'].includes(a.type)); };
+    const t = window.setInterval(() => { if (document.visibilityState === 'visible' && !enSaisie()) router.refresh(); }, toutesLesMs);
     return () => window.clearInterval(t);
   }, [router, toutesLesMs]);
   return null;

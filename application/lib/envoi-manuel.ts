@@ -12,7 +12,7 @@ import { LIGNE_MANUEL, creerBrouillonManuel, empreinteTexte, normaliserTexte, sa
 import type { DemandeManuel, PieceBrouillon } from '../../connectors/gmail-brouillons.ts';
 import type { CorrectionFacture, ModeFactures, TypeDocument } from '../../core/facture.ts';
 import { ErreurGmail, accessToken } from '../../connectors/gmail.ts';
-import type { FilGmail } from '../../connectors/gmail.ts';
+import type { FilGmail, MessageGmail } from '../../connectors/gmail.ts';
 import { prochainEnvoiManuel } from '../../core/route/calendrier.ts';
 import { nosEnvois } from '../../jobs/entree.ts';
 import { controlerFilManuel } from '../../jobs/envoi-manuel.ts';
@@ -111,6 +111,9 @@ export interface DemandeEnvoiManuel {
   // Contre-revue U4 : date (ms) du dernier message de la cliente que la page montrait. Un message d'elle plus récent dans Gmail refuse
   // (`nouveau_message_cliente`) : elle a écrit entre-temps, l'équipe ne l'a pas lu. Absente (Gmail non lu par la page, campagne) : aucun contrôle de plus.
   vu?: number;
+  // SUITE-EQUIPE-1221 : date (ms) du dernier message du fil (tous auteurs, hors brouillons) que la page montrait. Quand notre réponse est déjà le
+  // dernier message, l'envoi devient un message de suite, seulement si rien n'est arrivé dans le fil depuis ce que l'équipe a vu. Absente : refus comme avant.
+  vuFil?: number;
   // Lot K6 : origine du texte, CALCULÉE par le serveur (lib/proposer-base.ts origineEnvoi), jamais lue du formulaire ; absente : `humain`.
   origine?: 'humain' | 'base_telle_quelle' | 'base_modifiee' | 'ia_telle_quelle' | 'ia_modifiee'; // ia_* : réponse préparée par le passage (REPONSE-PRETE-1216)
   documents?: DocumentJoint[]; // FACTURES-1219 : documents de la commande joints au message
@@ -124,6 +127,12 @@ export const texteDuBrouillonManuel = (texte: string): string | null => (texte.s
 
 export const DELAI_PASSAGE_MS = 3 * 60_000;
 export const departPrevu = (maintenant: Date, _recuLe?: Date): Date => prochainEnvoiManuel(new Date(maintenant.getTime() + DELAI_PASSAGE_MS));
+
+// Dernier message du fil hors brouillons (la page n'en montre aucun) ; null : fil vide.
+export function dernierMessageVisible(fil: FilGmail): MessageGmail | null {
+  const visibles = fil.messages.filter((m) => !m.labelIds.includes('DRAFT'));
+  return visibles.length === 0 ? null : visibles.reduce((a, b) => (b.date >= a.date ? b : a));
+}
 
 export async function preparerEnvoiManuel(d: DepotEnvoiManuel, o: OutilsEnvoiManuel | null, q: DemandeEnvoiManuel): Promise<IssueManuelle> {
   const t = validerTexte(q.texte);
@@ -156,19 +165,32 @@ export async function preparerEnvoiManuel(d: DepotEnvoiManuel, o: OutilsEnvoiMan
   // Fil relu en direct dans Gmail, sans nos brouillons (un brouillon From = la boîte compterait comme l'équipe) et avec nos envois (table envois).
   const lu = await o.lireFil(q.filId);
   if (lu.etat !== 'ok') return refus('gmail_indisponible', lu.raison);
-  const c = controlerFilManuel(sansNosBrouillons(lu.valeur), o.boite, nosEnvois(await d.nos(q.filId)), dossier.demandeurHache, null);
+  const filLu = sansNosBrouillons(lu.valeur);
+  const nos = nosEnvois(await d.nos(q.filId));
+  let c = controlerFilManuel(filLu, o.boite, nos, dossier.demandeurHache, null);
+  // SUITE-EQUIPE-1221 : notre réponse est déjà le dernier message (après un ticket Futurlog, par exemple) et la page montrait tout le fil : message de suite,
+  // ancré sur ce dernier message. Le passage ne refusera que ce qui arrive ensuite (jobs/envoi-manuel.ts).
+  let apres: MessageGmail | null = null;
+  if (!c.ok && (c.raison === 'reponse_deja_partie' || c.raison === 'nouveau_message') && q.vuFil !== undefined && Number.isFinite(q.vuFil)) {
+    const ancre = dernierMessageVisible(filLu);
+    if (ancre !== null && ancre.date <= q.vuFil) {
+      const suite = controlerFilManuel(filLu, o.boite, nos, dossier.demandeurHache, null, ancre.id);
+      if (suite.ok) { c = suite; apres = ancre; }
+    }
+  }
   if (!c.ok) return refus('fil_refuse', c.raison);
   if (q.vu !== undefined && Number.isFinite(q.vu) && c.message.date > q.vu) return refus('fil_refuse', 'nouveau_message_cliente');
   // Revue L12, P1 : la règle de controlerFilManuel (`reponse_deja_partie`) portée au dossier. Une réponse partie sur un autre fil du dossier APRÈS
-  // le message de la cliente auquel on répond : refus (une cliente qui récrit ensuite a de nouveau droit à une réponse).
-  const parti = await d.autreFil?.(q.filId, q.dossierId, new Date(c.message.date));
+  // le message de la cliente auquel on répond (après le dernier message vu, pour une suite) : refus (une cliente qui récrit ensuite a de nouveau droit à une réponse).
+  const depuisMs = apres?.date ?? c.message.date;
+  const parti = await d.autreFil?.(q.filId, q.dossierId, new Date(depuisMs));
   if (parti?.motif) return refus(parti.motif);
   // Lot L14 (S2) : les frères relus dans Gmail, sans nos brouillons, par la règle du passage (jobs/freres-gmail.ts, relireFreres) : une réponse
   // de l'équipe tapée dans Gmail après ce message, ou son brouillon, refuse. Un frère supprimé dans Gmail (404, statut porté par borner) n'est
   // pas une panne : aucun signe, comme au passage (contre-revue L14 : sinon le dossier et toute campagne qui le contient restent bloqués pour
   // toujours). 429, 5xx, délai, accès : refus `gmail_indisponible`. Le fil visé lui-même reste strict (plus haut). Confort : la dernière
   // barrière est le passage (executerUnManuel).
-  const relu = await relireFreres(parti?.fils ?? [], c.message.date, o.boite, async (id) => {
+  const relu = await relireFreres(parti?.fils ?? [], depuisMs, o.boite, async (id) => {
     const frere = await o.lireFil(id);
     if (frere.etat === 'ok') return sansNosBrouillons(frere.valeur);
     throw frere;
@@ -185,7 +207,7 @@ export async function preparerEnvoiManuel(d: DepotEnvoiManuel, o: OutilsEnvoiMan
   const empreinte = empreinteTexte(t.texte);
   const id = await d.reserver({
     filId: q.filId, dossierId: q.dossierId, auteur: q.auteur, messageGmail: c.messageGmail, demandeurHache: dossier.demandeurHache, empreinte,
-    messageId: nouveauMessageId(o.boite), campagneId: q.campagneId ?? null, origine: q.origine ?? 'humain',
+    messageId: nouveauMessageId(o.boite), campagneId: q.campagneId ?? null, origine: q.origine ?? 'humain', apresMessage: apres?.id ?? null,
   });
   if (id === null) return refus('deja_en_attente');
   let brouillonId: string;

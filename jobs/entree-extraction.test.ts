@@ -412,14 +412,15 @@ const enteteMailRu = (nom: string) => `вторник, 11 ноября 2026 г. 
 const CYRILLIQUE = /\p{Script=Cyrillic}/u;
 
 describe('rejeu réel, fils …50d1, …ae41, …1b8b : pied Mail.ru et en-tête de citation Mail.ru', () => {
-  it('le texte de la cliente seul est lu ; le veto `ecriture_non_latine` de la base reste, par la garde (route du texte lu gardée pour l\'ombre)', () => {
+  // NON-LATINE-CITATION-1221 (Brow.X, réunion du 2026-12-21 : assouplir les règles ; 5 décisions laissées en 7 jours pour la seule date d'une citation) :
+  // les lettres retirées avec la citation ne ferment plus ; la route est celle du texte lu.
+  it('le texte de la cliente seul est lu ; les lettres de la citation retirée ne ferment plus (NON-LATINE-CITATION-1221)', () => {
     const f = retenu(filDe({ plain: `${DEMANDE}\n\n${PIED_MAILRU}\n\n${enteteMailRu('Brow.X Professionnel')}\n\n${NOTIF_CITEE}` }, OBJET));
     assert.equal(f.messages[0]!.texte, DEMANDE);
     assert.doesNotMatch(texteUnite(f), CYRILLIQUE);
     assert.ok(f.lecture.nonLatineRetiree >= 3, String(f.lecture.nonLatineRetiree));
     const s = router(entreeAB(f, RECU));
-    assert.deepEqual([s.route, s.motif], ['exception', 'ecriture_non_latine']);
-    assert.ok(s.diagnostic.lectureElargie !== undefined && s.diagnostic.lectureElargie.route !== 'exception', JSON.stringify(s.diagnostic.lectureElargie));
+    assert.notEqual(s.motif, 'ecriture_non_latine');
   });
 
   it('en-tête dont le nom est l\'adresse, et forme sur deux lignes (lien de rédaction Mail.ru) : retirés', () => {
@@ -520,12 +521,12 @@ describe('rejeu réel, fils …646c, …0f47 : signature posée sous la citation
     assert.match(retirerCitationFinale(suivie), /Mondial Relay[\s\S]*annulez/);
   });
 
-  it('garde : des lettres non latines que la base lisait dans la citation retirée gardent le veto `ecriture_non_latine`', () => {
+  it('NON-LATINE-CITATION-1221 : des lettres non latines de la citation retirée ne ferment plus', () => {
     const t = `${DEMANDE}\n\n${enteteGmail('Brow.X Professionnel', ADRESSE_BOUTIQUE)}\n${NOTIF_CITEE}\n> Анна Петрова пишет вам снова\n\n${SIGNATURE}`;
     const f = retenu(filDe({ plain: t }, OBJET));
     assert.doesNotMatch(texteUnite(f), CYRILLIQUE);
     assert.ok(f.lecture.nonLatineRetiree >= 3, String(f.lecture.nonLatineRetiree));
-    assert.deepEqual([router(entreeAB(f, RECU)).route, router(entreeAB(f, RECU)).motif], ['exception', 'ecriture_non_latine']);
+    assert.notEqual(router(entreeAB(f, RECU)).motif, 'ecriture_non_latine');
   });
 });
 
@@ -573,17 +574,17 @@ describe('revue : signature sous la citation, seulement si toute la zone sous l\
 
 describe('revue : lettres non latines retirées, comptées sur l\'unité comme la base', () => {
   const cite2 = (k: number, lettres: string) => `${DEMANDE} (${k})\n\n${ENTETE_LE}\n> Commande #10001\n> ${lettres}, merci\n\n-- \nCamille Exemple\nSalon Exemple`;
-  it('S2 : deux messages qui citent chacun deux lettres cyrilliques : veto de la base (quatre sur l\'unité), gardé', () => {
+  it('S2 : deux messages qui citent chacun deux lettres cyrilliques : plus de veto (NON-LATINE-CITATION-1221)', () => {
     const f = retenu(filDeMessages([{ plain: cite2(1, 'Ок') }, { plain: cite2(2, 'Жд') }]));
     assert.equal(f.messages.length, 2);
     assert.doesNotMatch(texteUnite(f), CYRILLIQUE);
     assert.equal(f.lecture.nonLatineRetiree, 4);
-    assert.deepEqual([router(entreeAB(f, RECU)).route, router(entreeAB(f, RECU)).motif], ['exception', 'ecriture_non_latine']);
+    assert.notEqual(router(entreeAB(f, RECU)).motif, 'ecriture_non_latine');
   });
-  it('S2b : deux lettres citées et retirées, une lettre lue ailleurs (trois pour la base) : veto gardé', () => {
+  it('S2b : deux lettres citées et retirées, une lettre lue ailleurs : sous le seuil du texte lu, plus de veto (NON-LATINE-CITATION-1221)', () => {
     const f = retenu(filDeMessages([{ plain: cite2(1, 'Ок') }, { plain: `${DEMANDE}\nMerci ツ` }]));
     assert.equal(f.lecture.nonLatineRetiree, 2);
-    assert.deepEqual([router(entreeAB(f, RECU)).route, router(entreeAB(f, RECU)).motif], ['exception', 'ecriture_non_latine']);
+    assert.notEqual(router(entreeAB(f, RECU)).motif, 'ecriture_non_latine');
   });
   it('témoin : deux lettres retirées en tout, rien d\'autre : la base n\'avait pas de veto, la branche n\'en crée pas', () => {
     const f = retenu(filDe({ plain: cite2(1, 'Ок') }, OBJET));

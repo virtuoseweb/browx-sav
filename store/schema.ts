@@ -632,6 +632,8 @@ export const envoisManuels = pgTable('envois_manuels', {
   campagneId: integer('campagne_id').references(() => campagnes.id), // lot L9 : ligne née d'une campagne `message` ; null : réponse depuis le dossier
   // Lot IA-2 : auteur du texte. `humain` par défaut (tout envoi d'aujourd'hui) ; `ia_telle_quelle` et `ia_modifiee` réservées au lot 5.
   origine: text('origine').$type<OrigineEnvoiManuel>().notNull().default('humain'),
+  // SUITE-EQUIPE-1221 : message de suite (notre réponse était déjà la dernière) ; id Gmail du dernier message du fil à l'écriture. null : réponse ordinaire.
+  apresMessage: text('apres_message'),
 }, (t) => [
   check('envois_manuels_origine', sql`${t.origine} in (${liste(ORIGINES_ENVOI_MANUEL)})`),
   check('envois_manuels_statut', sql`${t.statut} in (${liste(STATUTS_ENVOI_MANUEL)})`),

@@ -22,7 +22,7 @@ import { faitsDeLaDemande, marquesDesDecisions, traitementsDesDemandes } from '.
 import { filDejaLu, sujetAffiche } from '../../../../lib/demandes.ts';
 import { empreintesDuClientShopify, identiteDuDossier } from '../../../../../store/identite.ts';
 import { commandeParEmailDuDossier } from '../../../../../store/enquetes.ts';
-import { COMMANDES_MAX, FILS_MAX, boiteSav, lireClientShopify, lireFils } from '../../../../lib/lecture-directe.ts';
+import { COMMANDES_MAX, FILS_MAX, boiteSav, lireClientShopify, lireFils, marquerDemandeLue } from '../../../../lib/lecture-directe.ts';
 import { avecGarde, cleClientDossier, sansAdresse } from '../../../../lib/lecture-gardee.ts';
 import { roleCourant } from '../../../../lib/role.ts';
 import { DEMANDE } from '../../../../lib/vocabulaire-equipe.ts';
@@ -191,6 +191,8 @@ export default async function Demande({ params, searchParams }: { params: Promis
   const { dossier: d, fils, chronologie } = vue;
   // Lectures en direct lancées ici, attendues sous Suspense : la page de la base s'affiche sans les attendre.
   const lecture = fils.length === 0 ? null : lireFils(process.env, fils, { garde: { db, differer: after } });
+  // Réunion du 21/12 : ouvrir la demande la marque lue dans Gmail (après la réponse, une fois les fils relus et gardés ; jamais bloquant).
+  if (fils.length > 0) after(async () => { await lecture?.catch(() => null); await marquerDemandeLue(process.env, db, fils); });
   // Lectures de la base qui ne dépendent pas les unes des autres : lancées toutes ici, ensemble (elles se faisaient une à une, une quinzaine
   // d'allers-retours à la file). Chacune garde son repli ; celles sans repli sont marquées lues pour ne jamais lever hors de leur `await`.
   const filsReponse = fils.slice(0, FILS_MAX);

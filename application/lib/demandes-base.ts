@@ -189,16 +189,38 @@ export const serviceEnvoiDepuisEnBase = sql.raw(`exists (select 1 from "envois" 
     and "se"."code_message" not in (${CODES_ATTENTE_SQL}) and coalesce("se"."envoye_le", "se"."cree_le") > ${derniereDecisionSql})`) as SQL<boolean>;
 export const ticketServiceEnBase = sql.raw(`exists (select 1 from "tickets" "st" where "st"."dossier_id" = "dossiers"."id" and "st"."statut" in ('prevu', 'cree'))`) as SQL<boolean>;
 
+// Réunion du 21/12 (« dès l'envoi d'un message ou d'un ticket », groupes « À Futurlog de répondre » / « À vous de répondre ») :
+//   - `futurlogDepuis` : l'équipe a écrit à Futurlog depuis le dernier message lu de la cliente (tickets_manuels : nouveau ticket ou réponse à un ticket,
+//     ni annulé ni en échec), ou le service y a ouvert une réclamation depuis (tickets `prevu`/`cree`). Comme une réponse à la cliente, c'est une SUITE :
+//     la demande quitte « À vous de répondre » dès le clic, sans attendre le passage ;
+//   - `futurlogARepondu` : Futurlog a répondu dans son portail MyFuturLog (ticket `attente_nous`, dernier message de Futurlog) et personne ne lui a
+//     écrit depuis : la demande revient « À vous de répondre » (avant, l'étiquette « À Futurlog de répondre » disparaissait sans rien de plus) ;
+//   - `attendFuturlog` (plus bas) ou `futurlogDepuis` sans réponse de Futurlog : groupe « À Futurlog de répondre ».
+const ticketPortailDuDossier = (a: string): string => `("${a}"."dossier_id" = "dossiers"."id" or ("${a}"."commande" is not null and "${a}"."commande" = "dossiers"."commande"))`;
+export const futurlogDepuisEnBase = sql.raw(`(exists (select 1 from "tickets_manuels" "fm" where "fm"."dossier_id" = "dossiers"."id" and "fm"."statut" not in ('annule', 'echec')
+    and coalesce("fm"."envoye_le", "fm"."cree_le") > coalesce(${derniereDecisionSql}, '-infinity'::timestamptz))
+  or exists (select 1 from "tickets" "fs" where "fs"."dossier_id" = "dossiers"."id" and "fs"."statut" in ('prevu', 'cree') and "fs"."cree_le" > coalesce(${derniereDecisionSql}, '-infinity'::timestamptz)))`) as SQL<boolean>;
+export const futurlogARepondu = sql.raw(`exists (select 1 from "tickets_portail" "fr" where ${ticketPortailDuDossier('fr')} and "fr"."statut" = 'attente_nous'
+    and "fr"."dernier_auteur" = 'futurlog' and "fr"."dernier_message_le" is not null
+    and not exists (select 1 from "tickets_manuels" "frm" where "frm"."statut" not in ('annule', 'echec') and coalesce("frm"."envoye_le", "frm"."cree_le") > "fr"."dernier_message_le"
+      and ("frm"."ticket_cible" = "fr"."ticket_futurlog" or "frm"."dossier_id" = "dossiers"."id")))`) as SQL<boolean>;
+
 // Le même ordre, en fonction : pour une page qui a déjà lu ces faits, et pour la concordance (lib/demandes-base.spec.ts).
 export interface FaitsGroupe {
   envoiIncertain: boolean; exceptionEnAttente: boolean; close: boolean; derniereMarquee: boolean; prise: boolean; reponsePrevueEnAttente: boolean; reponseDepuis: boolean; repondueDansGmail: boolean;
   ombreTraite: boolean; serviceEnvoiDepuis: boolean; ticketService: boolean;
   derniereAttente: boolean; // la dernière décision du routeur est une réponse d'attente (derniereDecisionAttenteEnBase) : jamais « traitées »
+  // Réunion du 21/12 (absents : faux, l'ordre d'avant) : écrit à Futurlog depuis (futurlogDepuisEnBase), Futurlog a répondu au portail (futurlogARepondu),
+  // une réclamation ou un ticket encore chez Futurlog (attendFuturlogEnBase).
+  futurlogDepuis?: boolean; futurlogARepondu?: boolean; attendFuturlog?: boolean;
 }
 export function groupeDemande(f: FaitsGroupe): GroupeDemandes {
-  if (f.envoiIncertain || (f.exceptionEnAttente && !f.repondueDansGmail)) return 'aVous';
+  const suite = f.reponseDepuis || f.repondueDansGmail || f.futurlogDepuis === true;
+  if (f.envoiIncertain || (f.exceptionEnAttente && !f.repondueDansGmail && f.futurlogDepuis !== true)) return 'aVous';
   if (f.close || f.derniereMarquee) return 'reglees';
-  if ((f.prise || f.reponsePrevueEnAttente) && !f.reponseDepuis && !f.repondueDansGmail) return 'aVous';
+  if (f.futurlogARepondu === true) return 'aVous';
+  if ((f.prise || f.reponsePrevueEnAttente) && !suite) return 'aVous';
+  if (f.attendFuturlog === true || f.futurlogDepuis === true) return 'futurlog';
   if ((f.reponsePrevueEnAttente && !f.derniereAttente) || f.ombreTraite || f.serviceEnvoiDepuis || f.ticketService) return 'traitees';
   if (f.reponseDepuis || f.repondueDansGmail) return 'attente';
   return 'autre';
@@ -206,9 +228,11 @@ export function groupeDemande(f: FaitsGroupe): GroupeDemandes {
 export const estAVousDeRepondre = (f: FaitsGroupe): boolean => groupeDemande(f) === 'aVous';
 
 export const groupeEnBase = (maintenant: Date): SQL<GroupeDemandes> => sql<GroupeDemandes>`(case
-  when ${envoiIncertainEnBase} or (${exceptionEnAttenteEnBase} and not ${repondueDansGmailEnBase}) then 'aVous'
+  when ${envoiIncertainEnBase} or (${exceptionEnAttenteEnBase} and not ${repondueDansGmailEnBase} and not ${futurlogDepuisEnBase}) then 'aVous'
   when (${closeEnBase(maintenant)}) or ${derniereMarqueeEnBase} then 'reglees'
-  when (${priseEnBase} or ${reponsePrevueEnAttenteEnBase}) and not ${reponseDepuisEnBase} and not ${repondueDansGmailEnBase} then 'aVous'
+  when ${futurlogARepondu} then 'aVous'
+  when (${priseEnBase} or ${reponsePrevueEnAttenteEnBase}) and not ${reponseDepuisEnBase} and not ${repondueDansGmailEnBase} and not ${futurlogDepuisEnBase} then 'aVous'
+  when ${attendFuturlogEnBase} or ${futurlogDepuisEnBase} then 'futurlog'
   when (${reponsePrevueEnAttenteEnBase} and not ${derniereDecisionAttenteEnBase}) or ${ombreTraiteEnBase} or ${serviceEnvoiDepuisEnBase} or ${ticketServiceEnBase} then 'traitees'
   when ${reponseDepuisEnBase} or ${repondueDansGmailEnBase} then 'attente'
   else 'autre' end)`;
@@ -311,6 +335,7 @@ export interface LigneDemande {
   prise: boolean; // une conversation prise par « Je m'en occupe »
   urgente?: boolean; // une décision du routeur l'a marquée urgente (urgenteEnBase) ; absent : non lu
   futurlog?: boolean; // une réclamation ou un ticket du portail encore chez Futurlog (attendFuturlogEnBase) ; absent : non lu
+  nonLu?: boolean; // réunion du 21/12 : un message non lu dans Gmail (nonLuEnBase) ; absent : inconnu
   sousCategorie?: SousCategorieLue | null; // détail de « Autre » (lireDemandes) ; absent : le sujet seul
   repondueLe?: Date | null; // onglet « À la cliente de répondre » (groupe attente) seulement : la date de notre dernière réponse (repondueLeEnBase) ; null ou absent : date de la ligne inchangée
 }
@@ -348,11 +373,16 @@ const seuilDe = (f: FiltresDemandes): SeuilNonReglees | null => f.nonReglees ?? 
 // Filtre « En attente de Futurlog » (paramètre `futurlog=1`, demande de Simon, 2026-12-15) : une réclamation ouverte par le service (reclamationOuverteDe,
 // la règle de l'onglet Réglées), OU un ticket du portail MyFuturLog encore chez Futurlog (`en_cours`, `attente_futurlog` ; relevé par
 // jobs/portail-futurlog.ts), rattaché à la demande ou à sa commande. Les tickets ouverts à la main par l'équipe n'existent que dans ce relevé.
+// Réunion du 21/12 (« visualiser directement les conversations déjà lues ») : une conversation de la demande a un message marqué non lu dans Gmail, d'après le
+// fil gardé en base (fils_gardes, relu au passage et à chaque ouverture ; l'ouverture d'une demande le marque lu, store/fils-gardes.ts marquerLusEnBase).
+// Colonne d'affichage seulement (jamais un filtre ni un compte) : un fil jamais gardé ne dit rien.
+export const nonLuEnBase = sql.raw(`exists (select 1 from "dossiers_fils" "dfn" join "fils_gardes" "fgn" on "fgn"."fil_id" = "dfn"."fil_id"
+  where "dfn"."dossier_id" = "dossiers"."id" and jsonb_path_exists("fgn"."fil", '$.messages[*].labelIds[*] ? (@ == "UNREAD")'))`).mapWith(Boolean) as SQL<boolean>;
 export const STATUTS_PORTAIL_CHEZ_FUTURLOG = ['en_cours', 'attente_futurlog'] as const;
 // Réunion du 17/12 (« urgent = alerte ») : une décision du routeur (hors rejeu) a marqué la demande urgente (annulation, plainte, délai…). La liste
 // ne le montre que sur une demande « À vous de répondre » (components/dossiers-nommes.tsx), en plus de l'état, jamais à sa place.
 export const urgenteEnBase = sql.raw(`(exists (select 1 from "decisions" "dxu" where "dxu"."dossier_id" = "dossiers"."id" and "dxu"."urgente" and "dxu"."version_routeur" not like ${texte(MOTIF_VERSION_REJEU)}))`).mapWith(Boolean);
-export const attendFuturlogEnBase = sql<boolean>`(${reclamationOuverteDe(dossiers.id)} or exists (select 1 from "tickets_portail" "tpf" where "tpf"."statut" in (${sql.raw(STATUTS_PORTAIL_CHEZ_FUTURLOG.map((x) => `'${x}'`).join(', '))}) and ("tpf"."dossier_id" = "dossiers"."id" or ("tpf"."commande" is not null and "tpf"."commande" = "dossiers"."commande"))))`;
+export const attendFuturlogEnBase = sql<boolean>`(${reclamationOuverteDe(DOSSIER)} or exists (select 1 from "tickets_portail" "tpf" where "tpf"."statut" in (${sql.raw(STATUTS_PORTAIL_CHEZ_FUTURLOG.map((x) => `'${x}'`).join(', '))}) and ("tpf"."dossier_id" = "dossiers"."id" or ("tpf"."commande" is not null and "tpf"."commande" = "dossiers"."commande"))))`;
 export const conditionFuturlog = (f: FiltresDemandes): SQL | undefined => (f.futurlog === true ? attendFuturlogEnBase : undefined);
 const segmentEtat = (groupe: GroupeDemandes, sujet: string | null, seuil: SeuilNonReglees | null, f: FiltresDemandes = {}): SQL | undefined =>
   and(sql`"etx"."groupe" = ${groupe}`, conditionSujet(sujet), seuil === null ? undefined : conditionNonReglees(seuil), conditionFuturlog(f));
@@ -390,7 +420,7 @@ export const conditionSegment = (groupe: GroupeDemandes, sujet: string | null, m
 
 const colonnesDemande = (maintenant: Date, avecReponse = false) => ({
   id: dossiers.id, client: dossiers.demandeurHache, commande: dossiers.commande, recuLe: dateDemandeEnBase.mapWith(enDate), recuSource: sourceDateEnBase, etat: dossiers.etat,
-  groupe: groupeEnBase(maintenant), sujet: sujetEnBase, prise: priseEnBase, futurlog: attendFuturlogEnBase, urgente: urgenteEnBase,
+  groupe: groupeEnBase(maintenant), sujet: sujetEnBase, prise: priseEnBase, futurlog: attendFuturlogEnBase, urgente: urgenteEnBase, nonLu: nonLuEnBase,
   // Lue seulement pour l'onglet « En attente de la cliente » (jamais pour les autres, ni pour l'historique).
   repondueLe: (avecReponse ? repondueLeEnBase.mapWith(enDateOuNull) : sql<null>`null`) as SQL<Date | null>,
 });
@@ -482,7 +512,7 @@ export async function lireDemandes(db: Pick<Db, 'select' | 'selectDistinctOn'>, 
 }
 
 export async function compterDemandes(db: Pick<Db, 'select'>, sujet: string | null, maintenant: Date, filtres: FiltresDemandes = {}): Promise<Record<GroupeDemandes, number>> {
-  const comptes: Record<GroupeDemandes, number> = { aVous: 0, attente: 0, traitees: 0, reglees: 0, autre: 0 };
+  const comptes: Record<GroupeDemandes, number> = { aVous: 0, futurlog: 0, attente: 0, traitees: 0, reglees: 0, autre: 0 };
   for (const l of await requeteComptesDemandes(db, sujet, maintenant, filtres)) comptes[l.groupe as GroupeDemandes] = l.n;
   return comptes;
 }

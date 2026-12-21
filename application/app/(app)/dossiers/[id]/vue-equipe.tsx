@@ -367,7 +367,15 @@ const ConversationAttente = () => (
 async function VuLe({ lecture, boite, demandeur }: { lecture: DonneesDemande['lecture']; boite: string | null; demandeur: string | null }) {
   const l = lecture === null ? null : await lecture;
   const derniere = l?.etat === 'ok' ? dernierDeLaCliente(l.valeur, boite, demandeur) : null;
-  return derniere === null ? null : <input type="hidden" name="vu" value={derniere.date} />;
+  // SUITE-EQUIPE-1221 : dernier message du fil montré (tous auteurs) : permet un message de suite quand notre réponse est déjà la dernière.
+  const dates = l?.etat === 'ok' ? messagesDe(l.valeur).filter((m) => !m.brouillon).map((m) => m.date) : [];
+  const dernierFil = dates.length === 0 ? null : { date: Math.max(...dates) };
+  return (
+    <>
+      {derniere !== null && <input type="hidden" name="vu" value={derniere.date} />}
+      {dernierFil !== null && <input type="hidden" name="vu_fil" value={dernierFil.date} />}
+    </>
+  );
 }
 
 // Réponses types, proposition et enregistrement (lot « Répondre ») : les valeurs de la demande viennent des lectures déjà lancées par la page (Gmail,

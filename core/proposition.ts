@@ -83,6 +83,7 @@ export const ROLES_MODELES: Record<CodeMessage, string> = {
   T185: 'colis disponible au point relais, sans lien de suivi conforme : réponse sans lien (transporteur et n° de suivi si Futurlog les donne)',
   T186: 'colis indiqué livré par le transporteur, sans lien de suivi conforme : réponse sans lien, sans affirmer la livraison comme prouvée',
   T187: 'colis remis au transporteur et pris en charge, sans historique de mouvement : ni avancement ni date, lien de suivi seulement s\'il est conforme',
+  T24: 'rappel : la cliente a répondu ou relancé sans les documents demandés (photos, attestation) : merci de les transmettre',
   T38: 'produit en rupture de stock lue (stock Futurlog du produit nommé) : alerte de retour en stock sur la fiche du produit, aucune date',
 };
 

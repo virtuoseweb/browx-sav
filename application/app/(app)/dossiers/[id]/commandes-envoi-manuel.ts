@@ -65,6 +65,8 @@ export async function repondre(f: FormData): Promise<void> {
     auteur, dossierId, filId: champ(f, 'fil'), texte: champ(f, 'texte'), origine, documents: documentsJoints(f, await modeFactures(db).catch((): ModeFactures => 'simple')),
     // Date du dernier message de la cliente que la page montrait (contre-revue U4) : un message d'elle plus récent refuse l'envoi.
     ...(/^\d{1,15}$/.test(champ(f, 'vu')) ? { vu: Number(champ(f, 'vu')) } : {}),
+    // SUITE-EQUIPE-1221 : dernier message du fil que la page montrait ; notre réponse déjà partie, le message devient une suite.
+    ...(/^\d{1,15}$/.test(champ(f, 'vu_fil')) ? { vuFil: Number(champ(f, 'vu_fil')) } : {}),
   });
   if (issue.issue === 'refus') redirect(refusUrl(retour, issue.code, issue.detail));
   revalidatePath('/', 'layout'); // la barre d'état et les pastilles du menu (layout) se relisent : sans cela, elles gardent l'état d'avant jusqu'au rechargement (lot L13) (la pastille Exceptions compte une suite planifiée)

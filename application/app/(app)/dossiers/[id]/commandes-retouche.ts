@@ -46,8 +46,9 @@ export async function retoucherReponse(avant: EtatRetouche, f: FormData): Promis
   const consigne = champ(f, 'consigne').slice(0, CONSIGNE_MAX);
   if (!estGenreRetouche(genre)) return refus(RETOUCHE.indisponible);
   const { corps, signature } = separerSignature(champ(f, 'texte'), SIGNATURE_EQUIPE);
-  if (corps.trim() === '') return refus(RETOUCHE.vide);
   if (genre === 'consigne' && consigne.trim() === '') return refus(RETOUCHE.consigneVide);
+  // RETOUCHE-CONSIGNE-1221 : « Dites-lui… » écrit la réponse même quand le champ est vide.
+  if (corps.trim() === '' && genre !== 'consigne') return refus(RETOUCHE.vide);
   if ([...corps].length > TEXTE_RETOUCHE_MAX) return refus(RETOUCHE.tropLong);
   const client = clientAnthropic();
   if (client === null) return refus(RETOUCHE.indisponible);
@@ -60,5 +61,5 @@ export async function retoucherReponse(avant: EtatRetouche, f: FormData): Promis
   });
   await enregistrerAppel(db, { usage: 'enquete', modele: MODELE_RETOUCHE, jetons: r.usage }).catch(() => false);
   if (r.issue === 'ok') return { statut: 'ok', texte: `${r.texte}${signature}`, message: RETOUCHE.fait[genre], version };
-  return refus(r.issue === 'garde' ? RETOUCHE.gardeRefusee : RETOUCHE.indisponible);
+  return refus(r.issue === 'garde' ? RETOUCHE.gardeRefusee : r.issue === 'delai' ? RETOUCHE.delai : RETOUCHE.indisponible);
 }

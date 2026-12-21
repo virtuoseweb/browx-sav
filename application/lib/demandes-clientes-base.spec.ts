@@ -207,13 +207,13 @@ describe('état par cliente et filtre « Demandes non réglées » en base', { s
       assert.equal(comptes[g], parCliente.segment.length, `onglet ${g}, par cliente`);
     }
     // Le filtre retire bien des demandes de chaque onglet concerné (A et C en « à vous », A en « réglées », C en « autre »).
-    assert.deepEqual(sans, { aVous: 12, attente: 3, traitees: 1, reglees: 5, autre: 1 });
-    assert.deepEqual(comptes, { aVous: 9, attente: 3, traitees: 1, reglees: 3, autre: 0 });
+    assert.deepEqual(sans, { aVous: 12, futurlog: 1, attente: 3, traitees: 0, reglees: 5, autre: 1 });
+    assert.deepEqual(comptes, { aVous: 9, futurlog: 1, attente: 3, traitees: 0, reglees: 3, autre: 0 });
   });
   it('filtre et sujet : le filtre compte toutes les demandes de la cliente, le sujet ne restreint que les lignes', async () => {
     const sujet = 'produit_defectueux';
     const comptes = await compterDemandes(base.db, sujet, MAINTENANT, { nonReglees: 3 });
-    assert.deepEqual(comptes, { aVous: 1, attente: 0, traitees: 0, reglees: 0, autre: 0 }, 'B retenue par ses 3 non réglées, une seule sur ce sujet');
+    assert.deepEqual(comptes, { aVous: 1, futurlog: 0, attente: 0, traitees: 0, reglees: 0, autre: 0 }, 'B retenue par ses 3 non réglées, une seule sur ce sujet');
     for (const g of GROUPES) {
       const lignes = (await lireDemandes(base.db, g, sujet, MAINTENANT, 1, 'recentes', { nonReglees: 3 })).lignes;
       assert.equal(comptes[g], lignes.length, `onglet ${g}`);

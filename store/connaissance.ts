@@ -19,7 +19,7 @@ import {
 import type { PositionGeste } from './connaissance-reglages.ts';
 import { CLES_PLAFONDS_BASE, plafondBaseDeValeur } from '../core/gestes-positions.ts';
 import type { CandidateBase, DepotBase } from '../core/connaissance-reponse.ts';
-import type { FicheGenerale } from '../core/connaissance-generales.ts';
+import { EMPREINTES_GENERALES, type FicheGenerale } from '../core/connaissance-generales.ts';
 import { EMPREINTES_SANTE, EMPREINTES_SANTE_ACTIVES, ficheSanteValidee } from '../core/connaissance-sante.ts';
 import type { UsageClassifieur } from '../core/classifieurs.ts';
 import { FICHES_VALIDEES_MAX } from '../core/base-validee.ts';
@@ -183,10 +183,23 @@ const admissibleCandidate = (_jeu: JeuReponse, _ombre = false): SQL => and(
   isNull(connaissanceEntrees.produitRetireLe),
   // Fiche non publiée sur la boutique en ligne : visible, jamais candidate (décision 14).
   sql`not (${connaissanceEntrees.origine} = 'fiche_shopify' and not ${connaissanceEntrees.produitEnLigne})`,
-  // Décision de Simon du 2026-12-15 (« à valider n'est pas pris en compte, si c'est validé la fiche sera bien lue et utilisée ») : seules les fiches
-  // vérifiées par l'équipe sont candidates, quel que soit le jeu, en ombre comme en réel (avant : fiches Shopify « À vérifier » et, en ombre,
-  // informations de l'équipe « À vérifier » comprises). `jeu` et `ombre` restent dans la signature pour les appelants.
-  eq(connaissanceEntrees.etat, 'verifiee'),
+  // Décision de Simon du 2026-12-15 (« à valider n'est pas pris en compte ») remplacée par celle de Brow.X du 2026-12-19, 15 h 12 (« il s'en sert même si
+  // pas encore validé par l'équipe », BASE-NON-VALIDEE-1221, réunion du 2026-12-21 : « l'IA pioche dans la base pour les demandes multiples ») : une fiche
+  // vérifiée, ou « À vérifier » quand elle vient de la boutique (fiche produit Shopify) ou qu'une personne de l'équipe l'a écrite. Une recherche web, ou une
+  // fiche que le service a tirée seul (boîte, rejeu, semis) reste hors des réponses qui partent seules tant qu'une personne ne l'a pas vérifiée ; une fiche
+  // Shopify rétablie dont le texte publié a changé entre-temps (`ficheChangeeLe`) aussi, jusqu'à sa relecture. Une fiche générale semée dont le texte
+  // est celui du dépôt (EMPREINTES_GENERALES, relues dans le dépôt) ou qu'une personne a modifiée compte comme écrite par l'équipe. `jeu` et `ombre` restent dans la signature pour les appelants.
+  sql`(${connaissanceEntrees.etat} = 'verifiee' or (${connaissanceEntrees.etat} = 'proposee' and ((${connaissanceEntrees.origine} = 'fiche_shopify' and ${connaissanceEntrees.ficheChangeeLe} is null) or (${connaissanceEntrees.origine} = 'equipe' and (${connaissanceEntrees.creePar} <> ${AUTEUR_SERVICE} or ${connaissanceEntrees.modifieeParEquipe} or ${inArray(connaissanceEntrees.empreinte, [...EMPREINTES_GENERALES])})))))`,
+)!;
+
+// Brouillon préparé et réécriture « Dites-lui » (BASE-NON-VALIDEE-1221) : une personne relit et envoie, donc toute fiche non écartée est lue, y compris
+// celles étiquetées « équipe » (une fiche « équipe » veut dire « ce sujet reste à l'équipe », pas « l'IA ne doit pas la connaître » : la fiche partenariat
+// du 2026-12-21, étiquetée « équipe », n'était lue par personne). La fiche santé semée et les produits retirés ou hors ligne restent exclus.
+const lisiblePourBrouillon = (): SQL => and(
+  notInArray(connaissanceEntrees.empreinte, [...EMPREINTES_SANTE]),
+  sql`${connaissanceEntrees.etat} <> 'ecartee'`,
+  isNull(connaissanceEntrees.produitRetireLe),
+  sql`not (${connaissanceEntrees.origine} = 'fiche_shopify' and not ${connaissanceEntrees.produitEnLigne})`,
 )!;
 
 // Chemin santé (SANTE-1201, décision 16) : les seules fiches santé VALIDÉES (core/connaissance-sante.ts ficheSanteValidee : semées par le dépôt, origine
@@ -258,9 +271,13 @@ export async function toutesGeneralesAdmissibles(db: Pick<Db, 'select'>, d: { je
 
 // COPILOTE-1218 (idée 5 de l'audit IA) : toutes les fiches candidates (vérifiées par l'équipe, même règle que `candidates`), par id croissant, lues
 // d'un coup par le brouillon préparé et la retouche (core/base-validee.ts) au lieu de la recherche par mots.
+// BASE-NON-VALIDEE-1221 : toutes les fiches lisibles par un brouillon relu (lisiblePourBrouillon). Ordre de priorité sous la borne de taille : vérifiées,
+// puis informations de l'équipe, puis fiches produits, puis recherches web (core/base-validee.ts garde cet ordre, puis les rend par id).
 export async function fichesValidees(db: Pick<Db, 'select'>): Promise<FicheValidee[]> {
   return db.select({ id: connaissanceEntrees.id, sujet: connaissanceEntrees.sujet, produitTitre: connaissanceEntrees.produitTitre, question: connaissanceEntrees.question, reponse: connaissanceEntrees.reponse })
-    .from(connaissanceEntrees).where(admissibleCandidate('confirme')).orderBy(connaissanceEntrees.id).limit(FICHES_VALIDEES_MAX);
+    .from(connaissanceEntrees).where(lisiblePourBrouillon())
+    .orderBy(sql`case when ${connaissanceEntrees.etat} = 'verifiee' then 0 when ${connaissanceEntrees.origine} = 'equipe' then 1 when ${connaissanceEntrees.origine} = 'fiche_shopify' then 2 else 3 end`, connaissanceEntrees.id)
+    .limit(FICHES_VALIDEES_MAX);
 }
 
 // Titres de produits connus de la base (pour reconnaître un produit nommé dans un message et l'ancrage des phrases).
@@ -366,6 +383,32 @@ export async function semerFichesGenerales(db: Db, fiches: readonly FicheGeneral
     creees += 1;
   }
   return { creees, existantes };
+}
+
+// Relecture des fiches générales semées (FICHES-COMPLETEES-1221) : une fiche semée par le service, jamais modifiée par l'équipe et encore « À vérifier »,
+// dont le texte du dépôt a changé depuis (même question, autre empreinte), reprend le texte du dépôt (version suivante, motif `fiche_relue`, comme une
+// fiche Shopify relue). Une fiche vérifiée, écartée ou modifiée par une personne n'est jamais touchée. Lancé par jobs/connaissance-generales.ts.
+export async function relireFichesSemees(db: Db, fiches: readonly FicheGenerale[]): Promise<{ relues: number }> {
+  let relues = 0;
+  for (const f of fiches) {
+    const [sujet, question, reponse] = [net(f.sujet), net(f.question), net(f.reponse)];
+    const sources = f.sources.map((x) => ({ ...x }));
+    const empreinte = empreinteInformation(question, reponse, sources);
+    const fait = await db.transaction(async (tx) => {
+      const [e] = await tx.select().from(connaissanceEntrees).where(and(eq(connaissanceEntrees.origine, 'equipe'), eq(connaissanceEntrees.question, question),
+        eq(connaissanceEntrees.creePar, AUTEUR_SERVICE), eq(connaissanceEntrees.modifieeParEquipe, false), eq(connaissanceEntrees.etat, 'proposee'))).limit(1).for('update');
+      if (!e || e.empreinte === empreinte) return false;
+      await exigerControle(tx as unknown as Db, 'equipe', sujet, question, reponse, sources);
+      const [n] = await tx.update(connaissanceEntrees).set({
+        sujet, reponse, sources, sensible: informationSensible(question, reponse), cleRecherche: cleRecherche(sujet, null, question, reponse), empreinte,
+        version: e.version + 1, modifiePar: AUTEUR_SERVICE, modifieLe: new Date(),
+      }).where(eq(connaissanceEntrees.id, e.id)).returning();
+      await ecrireVersion(tx, n!, AUTEUR_SERVICE, 'fiche_relue');
+      return true;
+    });
+    if (fait) relues += 1;
+  }
+  return { relues };
 }
 
 // Verrou de la ligne et contrôle de ce qui a été vu à l'ouverture : l'empreinte du texte et, quand la page la poste, la version (chaque geste

@@ -42,6 +42,19 @@ describe('retouche du brouillon (COPILOTE-1218)', () => {
     assert.equal(params.length, 0);
   });
 
+  it('RETOUCHE-CONSIGNE-1221 : « Dites-lui » écrit la réponse quand le champ est vide ; {prenom} permis', async () => {
+    const r = await retoucher(client({ texte: 'Bonjour {prenom},\nAvec plaisir pour continuer la collaboration : envoyez-nous la liste des produits souhaités.' }),
+      { texte: '', genre: 'consigne', consigne: 'on continue la collab, elle donne son code à ses élèves, demande la liste des produits' });
+    assert.equal(r.issue, 'ok');
+  });
+
+  it('RETOUCHE-CONSIGNE-1221 : la consigne prime sur le brouillon et aucune autre équipe n’est inventée', () => {
+    const p = parametresRetouche(BROUILLON, 'consigne', 'enlève la phrase sur l’équipe', null) as any;
+    const sys = p.system.map((b: any) => b.text).join('\n');
+    assert.match(sys, /PRIME sur le brouillon/);
+    assert.match(sys, /l'équipe en charge de/);
+  });
+
   it('sortie hors schéma ou refus du modèle : aucun texte', async () => {
     assert.equal((await retoucher(client('pas du json'), { texte: BROUILLON, genre: 'chaleureux' })).issue, 'hors_schema');
     const refus = { messages: { create: async () => ({ stop_reason: 'refusal', content: [], usage: {} }) } } as any;

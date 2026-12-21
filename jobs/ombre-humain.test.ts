@@ -1718,18 +1718,21 @@ describe('route d\'ombre sur Postgres (depsReelles, vrai stockage)', { skip: URL
   });
   // Fiches générales semées « À vérifier » (2026-11-24) : vraies candidates en SQL. Le jeu `confirme` ne les voit qu'en ombre, le jeu `auto` jamais ; de
   // bout en bout (depsReelles), une demande de facture sans flux reçoit la fiche facture en ombre, veto « facture » levé, une ligne reponses_base.
-  it('fiches générales semées « À vérifier » : idempotentes, jamais lues tant qu\'elles ne sont pas vérifiées ; vérifiées, réponse de la base rendue sur une demande de facture', async () => {
+  it('fiches générales semées « À vérifier » : idempotentes, lues quand leur texte est celui du dépôt (BASE-NON-VALIDEE-1221) ; vérifiées, réponse de la base rendue sur une demande de facture', async () => {
     await base.sql`truncate appels_ia, reponses_base, connaissance_versions, connaissance_entrees, connaissance_questions restart identity cascade`;
     try {
-      assert.deepEqual(await semerFichesGenerales(base.db, FICHES_GENERALES), { creees: 93, existantes: 0 });
-      assert.deepEqual(await semerFichesGenerales(base.db, FICHES_GENERALES), { creees: 0, existantes: 93 });
-      assert.deepEqual((await base.sql`select etat, origine, count(*)::int as n from connaissance_entrees group by 1, 2`).map((l) => [l.etat, l.origine, l.n]), [['proposee', 'equipe', 93]]);
+      assert.deepEqual(await semerFichesGenerales(base.db, FICHES_GENERALES), { creees: FICHES_GENERALES.length, existantes: 0 });
+      assert.deepEqual(await semerFichesGenerales(base.db, FICHES_GENERALES), { creees: 0, existantes: FICHES_GENERALES.length });
+      assert.deepEqual((await base.sql`select etat, origine, count(*)::int as n from connaissance_entrees group by 1, 2`).map((l) => [l.etat, l.origine, l.n]), [['proposee', 'equipe', FICHES_GENERALES.length]]);
       const depot = depotBase(base.db, async () => true);
       const mots = ['facture', 'commande'];
-      // Décision du 2026-12-15 : « À vérifier » jamais lue, en ombre comme en réel, quel que soit le jeu.
+      // BASE-NON-VALIDEE-1221 (remplace la décision du 2026-12-15) : une fiche semée dont le texte est celui du dépôt est lue « À vérifier », quel que soit le jeu ;
+      // une fiche semée d'un texte plus ancien du dépôt ne l'est pas.
       for (const d of [{ jeu: 'confirme' as const }, { jeu: 'confirme' as const, ombre: true }, { jeu: 'auto' as const }, { jeu: 'auto' as const, ombre: true }]) {
-        assert.equal((await depot.candidates({ mots, produitIds: [], limite: 12, ...d })).length, 0, `« À vérifier » : jamais lue ${JSON.stringify(d)}`);
+        assert.ok((await depot.candidates({ mots, produitIds: [], limite: 12, ...d })).length >= 1, `« À vérifier » du dépôt : lue ${JSON.stringify(d)}`);
       }
+      await base.sql`update connaissance_entrees set empreinte = md5('ancienne' || id) || md5(id::text) where origine = 'equipe' and cree_par = 'service'`;
+      assert.equal((await depot.candidates({ mots, produitIds: [], limite: 12, jeu: 'auto' })).length, 0, '« À vérifier » d\'un texte plus ancien du dépôt : jamais lue');
       await base.sql`update connaissance_entrees set etat = 'verifiee', verifiee_par = 'equipe@exemple.test', verifiee_le = now() where origine = 'equipe' and cree_par = 'service'`;
       for (const jeu of ['confirme', 'auto'] as const) assert.ok((await depot.candidates({ mots, produitIds: [], jeu, ombre: true, limite: 12 })).length >= 1, `vérifiées : lues (${jeu})`);
       const enOmbre = await depot.candidates({ mots, produitIds: [], jeu: 'confirme', ombre: true, limite: 12 });
@@ -1774,7 +1777,7 @@ describe('route d\'ombre sur Postgres (depsReelles, vrai stockage)', { skip: URL
         where question not like '%livraison%'`;
       const depot = depotBase(base.db, async () => true);
       const lues = async (ombre: boolean) => depot.candidates({ mots: ['livrez', 'livraison'], produitIds: [], jeu: 'confirme', ombre, limite: 8 });
-      assert.equal((await lues(true)).filter((c) => c.generale === true).length, 0, 'fiches de l\'équipe « À vérifier » : jamais montrées, même en ombre');
+      assert.ok((await lues(true)).filter((c) => c.generale === true).length >= 1, 'fiches du dépôt « À vérifier » : montrées (BASE-NON-VALIDEE-1221)');
       await base.sql`update connaissance_entrees set etat = 'verifiee', verifiee_par = 'equipe@exemple.test', verifiee_le = now() where origine = 'equipe' and cree_par = 'service'`;
       const enOmbre = await lues(true);
       const [equipe] = await base.sql`select count(*)::int as n from connaissance_entrees where origine = 'equipe'`;

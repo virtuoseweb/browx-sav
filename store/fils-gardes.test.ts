@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import type { FilGmail } from '../connectors/gmail.ts';
-import { CLE_PURGE_FILS, compterFilsGardes, dateDePurge, garderFils, lireFilsGardes, purgerFilsGardes, purgerFilsJournalise } from './fils-gardes.ts';
+import { CLE_PURGE_FILS, compterFilsGardes, dateDePurge, filsNonLusEnBase, garderFils, lireFilsGardes, marquerLusEnBase, purgerFilsGardes, purgerFilsJournalise } from './fils-gardes.ts';
 import { CLE_CURSEUR_COLLECTE, collecter, lireAvecReessais } from '../jobs/collecte.ts';
 import { ouvrir } from './db.ts';
 import { compterAbandonsRecents, filsAbandonnes, lireFilsAbandonnesRecents, lireReprisesOuvertes, prochainPassage } from './reprises-api.ts';
@@ -64,6 +64,21 @@ describe('fils gardés sur base réelle', { skip: URL_BASE ? false : 'SAV_TEST_D
   });
   after(async () => { await base.fermer(); });
 
+  it('réunion du 21/12 : non lu d\'après les étiquettes gardées ; marqué lu, seule l\'étiquette UNREAD part, la date de lecture reste', async () => {
+    const lu = new Date('2026-12-20T09:00:00Z');
+    const f = fil('nonlu1', 10);
+    f.messages[0]!.labelIds = ['INBOX', 'UNREAD'];
+    f.messages.push({ ...f.messages[0]!, id: 'm2', labelIds: ['SENT'] });
+    await garderFils(base.db, [f, fil('lu1', 10)], lu);
+    assert.deepEqual(await filsNonLusEnBase(base.db, ['nonlu1', 'lu1', 'absent']), ['nonlu1']);
+    assert.equal(await marquerLusEnBase(base.db, ['nonlu1', 'lu1', '../x']), 1);
+    assert.deepEqual(await filsNonLusEnBase(base.db, ['nonlu1']), []);
+    const relu = (await lireFilsGardes(base.db, ['nonlu1'])).get('nonlu1')!;
+    assert.deepEqual(relu.fil.messages.map((m) => m.labelIds), [['INBOX'], ['SENT']]);
+    assert.deepEqual(relu.fil.messages.map((m) => m.id), ['mnonlu1', 'm2'], 'ordre des messages gardé');
+    assert.equal(relu.luLe.toISOString(), lu.toISOString());
+    await base.sql`delete from fils_gardes where fil_id in ('nonlu1', 'lu1')`;
+  });
   it('écrit en clair, relit, remplace par une lecture plus récente, jamais par une plus ancienne', async () => {
     const t0 = new Date('2026-12-15T10:00:00Z');
     assert.equal(await garderFils(base.db, [fil('f1', Date.parse('2026-12-14T09:00:00Z'))], t0), 1);

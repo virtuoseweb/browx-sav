@@ -6,9 +6,10 @@
 // Règles d'écriture : aucune valeur inventée là où l'équipe ne l'a pas donnée (marqueur « [à personnaliser : …] », core/a-personnaliser.ts, non bloquant
 // en ombre, bloquant à l'envoi réel) ; aucune date ni délai promis ; aucun montant (la réponse tirée de la base refuse tout montant) ; aucun code promo
 // créé ni offert (Simon) ; aucun geste commercial, remboursement, échange ni renvoi promis ; chaque réponse passe telle quelle les gardes de la réponse
-// tirée de la base (prouvé par core/connaissance-generales.test.ts). Module pur ; seul import : la liste des pays livrés (core/pays-livres.ts, donnée pure).
+// tirée de la base (prouvé par core/connaissance-generales.test.ts). Module pur ; imports : la liste des pays livrés (core/pays-livres.ts, donnée pure) et l'empreinte d'une information (core/connaissance-controle.ts).
 
 import { PAYS_LIVRES } from './pays-livres.ts';
+import { empreinteInformation, type Source } from './connaissance-controle.ts';
 
 export interface FicheGenerale {
   sujet: string;
@@ -32,6 +33,17 @@ const lienSimon = (url: string, titre: string) => ({ type: 'equipe', url, titre,
 // Lot REPONSES-BROWX-1215 : réponses types validées par Brow.X le 2026-12-15 (document « Réponses SAV proposées », rejeu ref29, hors dépôt). Les montants
 // et délais de ce document vont dans les modèles (templates/), jamais ici.
 const BROWX_1215 = { type: 'equipe', url: null, titre: 'Réponses validées par Brow.X, 2026-12-15', lu_le: '2026-12-15' } as const;
+// Lot REPONSES-MANQUANTES-1221 (Brow.X, 2026-12-21 : « écrire toi-même tout ce qu'il manque […] toutes les connaissances et infos ») : sept réponses
+// manquantes relevées sur les demandes laissées du 14 au 21 décembre 2026, tirées des conditions générales de vente du 17 décembre 2026 (lues le
+// 2026-12-21), du bandeau du site et des règles déjà données par Brow.X ; une valeur que rien ne donne reste un marqueur « à personnaliser ».
+const CGV_1217 = page('terms-of-service', 'Conditions générales de vente du site Brow.X Professionnel, applicables au 17 décembre 2026');
+const CGV_1217_LU = { ...CGV_1217, lu_le: '2026-12-21' } as const;
+const CONFIDENTIALITE = { ...page('privacy-policy', 'Politique de confidentialité du site Brow.X Professionnel'), lu_le: '2026-12-21' } as const;
+const BANDEAU_4X = { type: 'web', url: 'https://browxprofessionnel.com', titre: 'Bandeau du site Brow.X Professionnel : paiement en plusieurs fois avec PayPal', lu_le: '2026-12-21' } as const;
+const BROWX_1216 = { type: 'equipe', url: null, titre: 'Règle de Brow.X du 2026-12-16 : une commande préparée par le service logistique ne peut plus être modifiée', lu_le: '2026-12-16' } as const;
+const LIVRAISON_1221 = { ...page('shipping-policy', 'Politique de livraison du site Brow.X Professionnel'), lu_le: '2026-12-21' } as const;
+const FORMATION_EN_LIGNE = { type: 'web', url: 'https://browxprofessionnel.com/products/formation-lash-lift-coreen-en-ligne-la-meilleure-technique', titre: 'Fiche de la formation lash lift coréen en ligne (certificat inclus, accès à toute heure)', lu_le: '2026-12-21' } as const;
+const PAIEMENT_CARTE = { type: 'web', url: null, titre: 'Paiement sécurisé par carte : le code de validation est envoyé par la banque de la porteuse de la carte', lu_le: '2026-12-21' } as const;
 
 // Zones de livraison : la liste entière dépasse ce qu'une réponse de la base porte (PHRASE_MAX 250 par phrase et 4 phrases au plus, core/connaissance-reponse.ts).
 // Elle est découpée en groupes alphabétiques, chacun une phrase qui tient seule et nomme son premier et son dernier pays (la base en cite une seule pour
@@ -108,8 +120,9 @@ export const FICHES_GENERALES: readonly FicheGenerale[] = [
   {
     sujet: 'Point relais, colis revenu à l’entrepôt',
     question: 'Que faire quand un colis est revenu à l’entrepôt ?',
-    reponse: 'Un colis revenu à l’entrepôt peut être réexpédié à la demande de la cliente, avec des frais de réexpédition de [à personnaliser : frais de réexpédition en point relais et à domicile].',
-    sources: [PRATIQUES],
+    // FICHES-COMPLETEES-1221 (Brow.X, 2026-12-21 : « répond toi même […] dans les cgv/cgu ») : CGV 5.6, nouveaux frais d'expédition = grille du site.
+    reponse: 'Un colis revenu à l’entrepôt peut être réexpédié à la demande de la cliente, après règlement de nouveaux frais d’expédition, selon les conditions générales de vente. Ces frais suivent la grille de livraison du site, selon le pays et le mode de livraison choisis.',
+    sources: [CGV_1217_LU, LIVRAISON_1221],
   },
   // Livraison avant achat
   {
@@ -121,7 +134,7 @@ export const FICHES_GENERALES: readonly FicheGenerale[] = [
   {
     sujet: 'Livraison, frais de livraison',
     question: 'Combien coûtent les frais de livraison ?',
-    reponse: 'Les frais de livraison dépendent du pays et du mode de livraison ; ils s’affichent sur le site avant le paiement. Grille des frais : [à personnaliser : page des frais de livraison].',
+    reponse: 'Les frais de livraison dépendent du pays et du mode de livraison ; ils s’affichent sur le site avant le paiement, et la grille complète figure dans la politique de livraison du site.',
     sources: [PRATIQUES],
   },
   // Usage et conseil produit
@@ -165,8 +178,8 @@ export const FICHES_GENERALES: readonly FicheGenerale[] = [
   {
     sujet: 'Formation en ligne',
     question: 'Comment accéder à une formation en ligne achetée ?',
-    reponse: 'Une formation en ligne achetée s’ouvre sur la plateforme de formation, avec le lien de connexion [à personnaliser : lien de connexion à la plateforme de formation]. L’accès dure [à personnaliser : durée d’accès à la formation en ligne].',
-    sources: [PRATIQUES],
+    reponse: 'Une formation en ligne achetée se suit sur la plateforme de l’académie de formation, accessible à toute heure, avec un certificat inclus. En cas de difficulté de connexion, l’équipe transmet à nouveau les accès à l’adresse e-mail utilisée pour la commande.',
+    sources: [PRATIQUES, FORMATION_EN_LIGNE],
   },
   {
     sujet: 'Formation, certificat',
@@ -218,7 +231,7 @@ export const FICHES_GENERALES: readonly FicheGenerale[] = [
   {
     sujet: 'Livraison, frais en France',
     question: 'Quels sont les frais de livraison en France métropolitaine ?',
-    reponse: 'En France métropolitaine, la livraison à domicile coûte 7,99 €, la livraison express à domicile en 24h à 48h hors week-end 9,99 € et la livraison en point relais Mondial Relay 5,99 €.',
+    reponse: 'En France métropolitaine, la livraison à domicile coûte 7,99 €, la livraison express à domicile en 24h à 48h hors week-end 9,95 € et la livraison en point relais Mondial Relay 5,99 €.',
     sources: [LIVRAISON],
   },
   {
@@ -607,4 +620,52 @@ export const FICHES_GENERALES: readonly FicheGenerale[] = [
     reponse: 'Pour comparer les produits de deux marques, la fiche produit et la composition de chaque produit, sur le site, montrent ce qui les distingue. La durée de conservation de chaque produit figure aussi sur sa fiche.',
     sources: [BROWX_1215],
   },
+  // REPONSES-MANQUANTES-1221 : les sept réponses manquantes du 2026-12-21.
+  {
+    sujet: 'Colis non arrivé, annulation et remboursement',
+    question: 'Mon colis n’est jamais arrivé : puis-je annuler ma commande et être remboursée ?',
+    reponse: 'La livraison intervient au plus tard dans les 30 jours suivant la commande ; à défaut, la commande peut être annulée et remboursée. Si la commande n’a pas encore été expédiée, le remboursement est effectué dès l’annulation. Si elle a déjà été expédiée, le remboursement est effectué une fois le colis retourné et bien reçu par la boutique. Pour un colis indiqué livré mais non reçu, une enquête est ouverte auprès du transporteur.',
+    sources: [CGV_1217_LU],
+  },
+  {
+    sujet: 'Paiement en plusieurs fois',
+    question: 'Peut-on payer sa commande en plusieurs fois, par exemple en quatre fois ?',
+    reponse: 'Le paiement en quatre fois est proposé avec PayPal au moment de régler la commande sur le site. Il suffit de choisir PayPal comme moyen de paiement, puis l’option de paiement en quatre fois quand PayPal la propose pour la commande.',
+    sources: [BANDEAU_4X],
+  },
+  {
+    sujet: 'Modification de commande, échange ou ajout avant expédition',
+    question: 'Puis-je changer un produit de ma commande ou en ajouter un avant son expédition ?',
+    reponse: 'Un produit ne peut pas être ajouté à une commande déjà passée : il faut passer une nouvelle commande sur le site. Pour remplacer un produit par un autre, l’équipe vérifie d’abord l’état de la commande, car une commande déjà préparée par le service logistique ne peut plus être modifiée. Dans ce cas, un retour reste possible après réception, dans le délai de rétractation.',
+    sources: [PRATIQUES_1126, BROWX_1216],
+  },
+  {
+    sujet: 'Compte client, suppression des données',
+    question: 'Comment supprimer mon compte client et mes données personnelles ?',
+    reponse: 'Chaque cliente dispose d’un droit d’accès, de rectification et de suppression de ses données personnelles, conformément au règlement européen sur la protection des données. La demande de suppression se fait par e-mail auprès du service client de la boutique, en indiquant l’adresse e-mail liée au compte.',
+    sources: [CGV_1217_LU, CONFIDENTIALITE],
+  },
+  {
+    sujet: 'Paiement bloqué, code de validation par SMS',
+    question: 'Mon paiement est bloqué car je ne reçois pas le code de validation par SMS : que faire ?',
+    reponse: 'Le code de validation reçu par SMS lors d’un paiement par carte est envoyé par la banque, pas par la boutique : en cas de non-réception, il faut contacter sa banque. La commande peut aussi être réglée avec un autre moyen de paiement proposé sur le site, par exemple PayPal. Un paiement refusé annule la commande : il suffit de la repasser une fois le paiement possible.',
+    sources: [CGV_1217_LU, PAIEMENT_CARTE],
+  },
+  {
+    sujet: 'Rupture de stock après commande, envoi de la commande',
+    question: 'Un produit de ma commande est en rupture de stock : ma commande part-elle sans lui ?',
+    reponse: 'En cas de rupture de stock après la commande, l’équipe contacte la cliente par e-mail pour lui proposer, à son choix, un produit équivalent ou le remboursement du produit concerné. La commande est expédiée dès réception de sa réponse ; le délai de réponse s’ajoute donc au délai d’expédition.',
+    sources: [CGV_1217_LU],
+  },
+  {
+    sujet: 'Fiche de données de sécurité d’un produit',
+    question: 'Comment obtenir la fiche de données de sécurité d’un produit ?',
+    reponse: 'Les informations de sécurité de chaque produit, sa composition, son mode d’emploi et ses précautions d’emploi, figurent sur sa fiche produit du site. Pour un produit précis, il suffit d’en indiquer le nom exact pour recevoir ces informations.',
+    sources: [CGV_1217_LU],
+  },
 ];
+
+// BASE-NON-VALIDEE-1221 : empreintes des fiches générales telles qu'écrites dans le dépôt (relues ici, une à une). Une fiche semée « À vérifier » dont le
+// texte est encore celui du dépôt est lisible par les réponses qui partent seules (store/connaissance.ts admissibleCandidate) ; une fiche semée d'une
+// version plus ancienne du dépôt ne l'est pas tant qu'une personne ne l'a pas vérifiée.
+export const EMPREINTES_GENERALES: readonly string[] = FICHES_GENERALES.map((f) => empreinteInformation(f.question, f.reponse, f.sources as unknown as Source[]));

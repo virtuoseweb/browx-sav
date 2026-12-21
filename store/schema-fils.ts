@@ -153,3 +153,18 @@ export const ticketsManuels = pgTable('tickets_manuels', {
   // Migration 0099 : jamais deux nouveaux tickets sans dossier pour la même commande (double clic, deux équipières).
   uniqueIndex('tickets_manuels_commande_sans_dossier').on(t.commande).where(sql`${t.dossierId} is null and ${t.ticketCible} is null and ${t.statut} in ('planifie', 'en_cours', 'envoye', 'ambigu')`),
 ]);
+
+// Réponses types Futurlog de l'équipe (migration 0101, réunion du 21/12) : application/lib/modeles-futurlog-equipe.ts. `sujet` null : réponse dans un ticket.
+export const modelesFuturlogEquipe = pgTable('modeles_futurlog_equipe', {
+  id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
+  titre: text('titre').notNull(),
+  sujet: text('sujet'),
+  texte: text('contenu').notNull(), // colonne `contenu` (le garde de db.test.ts refuse une colonne « texte »)
+  creePar: text('cree_par').notNull(),
+  creeLe: instant('cree_le').notNull().defaultNow(),
+}, (t) => [
+  check('modeles_futurlog_equipe_titre', sql`char_length(btrim(${t.titre})) between 1 and 80`),
+  check('modeles_futurlog_equipe_sujet', sql`${t.sujet} is null or char_length(btrim(${t.sujet})) between 1 and 200`),
+  check('modeles_futurlog_equipe_contenu', sql`char_length(btrim(${t.texte})) between 1 and 5000`),
+  check('modeles_futurlog_equipe_cree_par', sql`char_length(${t.creePar}) between 1 and 200`),
+]);

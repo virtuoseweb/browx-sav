@@ -85,6 +85,7 @@ export const ISSUE_DU_CODE: Readonly<Record<CodeMessage, Issue>> = {
   T187: { classe: 'information', theme: 'sans_objet', processus: ['suivi_info'] },
   // COLIS-BLOQUE-RUPTURE-1202 (2026-12-02) : jamais émis par le routeur avant ce lot, ombre seule : VERSION_GRAVITE inchangée.
   T38: { classe: 'information', theme: 'sans_objet', processus: ['information_produit', 'autre'] },
+  T24: { classe: 'question', theme: 'sans_objet', processus: ['justificatifs_produit'] },
 };
 
 // Processus attendus d'un ticket Futurlog du service (F1 à F5).

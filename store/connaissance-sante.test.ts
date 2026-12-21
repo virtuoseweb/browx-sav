@@ -39,7 +39,8 @@ describe('fiches santé validées (base réelle)', { skip: URL_BASE === undefine
     }
     // KB-PERTINENCE-1202 : sans mot utile, `candidates` ne montre plus aucune fiche générale ; l'ensemble admissible se lit à part.
     assert.equal((await candidates(base.db, { mots: [], produitIds: [], jeu: 'confirme', ombre: true, limite: CANDIDATES_MAX })).filter((c) => c.generale === true).length, 0);
-    assert.equal((await toutesGeneralesAdmissibles(base.db, { jeu: 'confirme', ombre: true })).length, 0, '« À vérifier » : aucune fiche générale admissible');
+    // BASE-NON-VALIDEE-1221 : les fiches générales du dépôt sont admissibles « À vérifier » ; les fiches santé jamais par ce chemin.
+    assert.equal((await toutesGeneralesAdmissibles(base.db, { jeu: 'confirme', ombre: true })).length, FICHES_GENERALES.length, '« À vérifier » du dépôt : admissibles');
     await validerSemees();
     assert.equal((await toutesGeneralesAdmissibles(base.db, { jeu: 'confirme', ombre: true })).length, FICHES_GENERALES.length, 'vérifiées : toutes admissibles');
     // Vérifiées, les fiches santé non sensibles restent hors du chemin ordinaire.

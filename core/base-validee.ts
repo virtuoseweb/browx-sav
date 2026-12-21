@@ -8,7 +8,7 @@
 export interface FicheValidee { id: number; sujet: string; produitTitre: string | null; question: string; reponse: string }
 
 export const BASE_VALIDEE_MAX_CARACTERES = 120_000; // ≈ 30 000 jetons : borne de coût, les fiches les plus anciennes d'abord au-delà
-export const FICHES_VALIDEES_MAX = 400;
+export const FICHES_VALIDEES_MAX = 800; // BASE-NON-VALIDEE-1221 : fiches « À vérifier » comprises ; la borne de taille décide
 
 const LIEN = /https?:\/\/\S+|www\.\S+|[\w.+-]+@[\w-]+\.[\w.-]+/gi;
 const BALISE = /<\s*\/?\s*[a-z_][\w-]*[^>]*>/gi;
@@ -20,23 +20,25 @@ export function rendreFiche(f: FicheValidee): string {
 }
 
 // Bloc stable : même liste, même texte, donc même cache. Null quand aucune fiche n'est validée (aucun bloc, aucun point de cache de plus).
+// BASE-NON-VALIDEE-1221 : l'ordre reçu est la priorité (vérifiées d'abord, store/connaissance.ts fichesValidees) : sous la borne, une fiche trop longue
+// est sautée, pas la suite ; le bloc rendu reste trié par id (même liste, même texte, même cache).
 export function blocBaseValidee(fiches: readonly FicheValidee[], max = BASE_VALIDEE_MAX_CARACTERES): { texte: string; ids: number[] } | null {
-  const tries = [...fiches].sort((a, b) => a.id - b.id).slice(0, FICHES_VALIDEES_MAX);
-  const morceaux: string[] = [];
-  const ids: number[] = [];
+  const retenues: { id: number; m: string }[] = [];
   let taille = 0;
-  for (const f of tries) {
+  for (const f of fiches.slice(0, FICHES_VALIDEES_MAX)) {
     const m = rendreFiche(f);
-    if (taille + m.length + 2 > max) break;
-    morceaux.push(m);
-    ids.push(f.id);
+    if (taille + m.length + 2 > max) continue;
+    retenues.push({ id: f.id, m });
     taille += m.length + 2;
   }
+  retenues.sort((a, b) => a.id - b.id);
+  const morceaux = retenues.map((r) => r.m);
+  const ids = retenues.map((r) => r.id);
   if (morceaux.length === 0) return null;
   return {
     texte: [
       '<base_validee>',
-      "Fiches de la base de connaissance de Brow.X, vérifiées par l'équipe. Sers-t'en pour répondre aux questions sur les produits, l'utilisation, les commandes et les règles du service. N'invente rien qui n'y figure pas et ne cite jamais le numéro d'une fiche.",
+      "Fiches de la base de connaissance de Brow.X (fiches de l'équipe et fiches produits de la boutique). Sers-t'en pour répondre aux questions sur les produits, l'utilisation, les commandes et les règles du service. N'invente rien qui n'y figure pas et ne cite jamais le numéro d'une fiche.",
       '',
       morceaux.join('\n\n'),
       '</base_validee>',

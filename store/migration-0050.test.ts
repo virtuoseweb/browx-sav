@@ -206,11 +206,12 @@ describe('base de connaissance sur base jetable', { skip: URL_BASE ? false : 'SA
     assert.ok(ids.includes(ok.id));
     assert.ok(!ids.includes(web.id) && !ids.includes(sens.id));
     assert.equal(c.filter((x) => x.produitId === 11).length, 0);
-    assert.equal(c.filter((x) => x.produitId === 10).length, 0, 'fiche Shopify « À vérifier » : jamais candidate');
-    const auto = await candidates(base.db, { mots: ['kit', 'coreen'], produitIds: [10], jeu: 'auto' });
-    assert.deepEqual(auto.map((x) => x.id), [ok.id]);
-    // La même fiche, vérifiée par l'équipe, devient candidate (confirme et auto).
+    // BASE-NON-VALIDEE-1221 (Brow.X, 2026-12-19 et réunion du 2026-12-21) : une fiche Shopify « À vérifier » est candidate.
+    assert.equal(c.filter((x) => x.produitId === 10).length, 1, 'fiche Shopify « À vérifier » : candidate');
     const [f10] = (await listerInformations(base.db, { produitId: 10, limite: 5 })).lignes;
+    const auto = await candidates(base.db, { mots: ['kit', 'coreen'], produitIds: [10], jeu: 'auto' });
+    assert.deepEqual(auto.map((x) => x.id).sort((a, b) => a - b), [ok.id, f10!.id].sort((a, b) => a - b));
+    // Vérifiée par l'équipe, elle reste candidate (confirme et auto).
     await verifierInformation(base.db, { id: f10!.id, empreinteVue: f10!.empreinte, auteur: MYRIAM });
     for (const jeu of ['confirme', 'auto'] as const) {
       const v = await candidates(base.db, { mots: ['kit', 'coreen'], produitIds: [10], jeu });
@@ -229,15 +230,17 @@ describe('base de connaissance sur base jetable', { skip: URL_BASE ? false : 'SA
     await relireFiche(base.db, fiche(12, 'Brosse en nylon.'));
     const [f] = (await listerInformations(base.db, { produitId: 12, limite: 5 })).lignes;
     const ids = [web.id, sens.id, ok.id, rendue.id, f!.id];
-    assert.deepEqual(await candidatesParIds(base.db, ids, 'confirme'), [ok.id], 'fiche Shopify « À vérifier » : jamais');
-    assert.deepEqual(await candidatesParIds(base.db, ids, 'auto'), [ok.id]);
+    // BASE-NON-VALIDEE-1221 : « À vérifier » d'une fiche Shopify ou d'une fiche rétablie par une personne : candidate ; web « À vérifier » et sensible : jamais.
+    const attendues = [ok.id, rendue.id, f!.id].sort((a, b) => a - b);
+    assert.deepEqual((await candidatesParIds(base.db, ids, 'confirme')).sort((a, b) => a - b), attendues);
+    assert.deepEqual((await candidatesParIds(base.db, ids, 'auto')).sort((a, b) => a - b), attendues);
     assert.deepEqual(await candidatesParIds(base.db, [], 'confirme'), []);
     const relues = await informationsRelues(base.db, ids, 'confirme');
-    assert.deepEqual(relues.filter((x) => x.candidate).map((x) => x.id), [ok.id]);
-    assert.equal(relues.find((x) => x.id === f!.id)?.candidate, false);
-    // Vérifiée par l'équipe, la même fiche Shopify est candidate (confirme et auto).
+    assert.deepEqual(relues.filter((x) => x.candidate).map((x) => x.id).sort((a, b) => a - b), attendues);
+    assert.equal(relues.find((x) => x.id === web.id)?.candidate, false);
+    // Vérifiée par l'équipe, la même fiche Shopify reste candidate (confirme et auto).
     await verifierInformation(base.db, { id: f!.id, empreinteVue: f!.empreinte, auteur: MYRIAM });
-    for (const jeu of ['confirme', 'auto'] as const) assert.deepEqual((await candidatesParIds(base.db, ids, jeu)).sort((a, b) => a - b), [ok.id, f!.id].sort((a, b) => a - b), jeu);
+    for (const jeu of ['confirme', 'auto'] as const) assert.deepEqual((await candidatesParIds(base.db, ids, jeu)).sort((a, b) => a - b), attendues, jeu);
     assert.equal(relues.find((x) => x.id === web.id)?.etat, 'proposee');
   });
 
@@ -314,7 +317,7 @@ describe('base de connaissance sur base jetable', { skip: URL_BASE ? false : 'SA
     assert.equal(await relireFiche(base.db, f('Le kit permet 10 poses.', 'b'.repeat(64))), 'relue');
     const relue = (await lireInformation(base.db, e!.id))!;
     assert.deepEqual([relue.reponse.endsWith('Le kit permet 10 poses.'), relue.ficheChangeeLe], [true, null]);
-    assert.deepEqual(await candidatesParIds(base.db, [e!.id], 'confirme'), [], 'relue mais « À vérifier » : jamais candidate');
+    assert.deepEqual(await candidatesParIds(base.db, [e!.id], 'confirme'), [e!.id], 'relue, texte publié, « À vérifier » : candidate (BASE-NON-VALIDEE-1221)');
     const [relueVue] = (await listerInformations(base.db, { produitId: 42, limite: 5 })).lignes;
     await verifierInformation(base.db, { id: e!.id, empreinteVue: relueVue!.empreinte, auteur: MYRIAM });
     assert.deepEqual(await candidatesParIds(base.db, [e!.id], 'confirme'), [e!.id], 'vérifiée par l\'équipe : candidate');

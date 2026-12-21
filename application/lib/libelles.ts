@@ -120,6 +120,7 @@ const MOTIFS: Record<string, string> = {
   numero_seul_ne_repond_pas: 'Un n° seul ne répond pas à la question',
   moins_de_3_mots: 'Message trop court',
   reponse_attendue_sans_piece: 'Pièces attendues, réponse sans pièce',
+  pieces_toujours_attendues: 'Relance sans les pièces : documents redemandés',
   reponse_apres_modele: 'Réponse à un de nos messages',
   // Lot suites (2026-11-23, core/suite.ts) : message suivant d'une conversation, lu par le service ; suite_a_classer est une étape interne.
   suite_a_classer: 'Message suivant : étape interne',
