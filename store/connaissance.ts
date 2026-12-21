@@ -185,9 +185,10 @@ const admissibleCandidate = (_jeu: JeuReponse, _ombre = false): SQL => and(
   sql`not (${connaissanceEntrees.origine} = 'fiche_shopify' and not ${connaissanceEntrees.produitEnLigne})`,
   // Décision de Simon du 2026-12-15 (« à valider n'est pas pris en compte ») remplacée par celle de Brow.X du 2026-12-19, 15 h 12 (« il s'en sert même si
   // pas encore validé par l'équipe », BASE-NON-VALIDEE-1221, réunion du 2026-12-21 : « l'IA pioche dans la base pour les demandes multiples ») : une fiche
-  // vérifiée, ou « À vérifier » quand elle vient de la boutique (fiche produit Shopify) ou de l'équipe. Une recherche web « À vérifier » reste hors des
-  // réponses qui partent seules. `jeu` et `ombre` restent dans la signature pour les appelants.
-  sql`(${connaissanceEntrees.etat} = 'verifiee' or (${connaissanceEntrees.etat} = 'proposee' and ${connaissanceEntrees.origine} in ('fiche_shopify', 'equipe')))`,
+  // vérifiée, ou « À vérifier » quand elle vient de la boutique (fiche produit Shopify) ou qu'une personne de l'équipe l'a écrite. Une recherche web, ou une
+  // fiche que le service a tirée seul (boîte, rejeu, semis) reste hors des réponses qui partent seules tant qu'une personne ne l'a pas vérifiée ; une fiche
+  // Shopify rétablie dont le texte publié a changé entre-temps (`ficheChangeeLe`) aussi, jusqu'à sa relecture. `jeu` et `ombre` restent dans la signature pour les appelants.
+  sql`(${connaissanceEntrees.etat} = 'verifiee' or (${connaissanceEntrees.etat} = 'proposee' and ((${connaissanceEntrees.origine} = 'fiche_shopify' and ${connaissanceEntrees.ficheChangeeLe} is null) or (${connaissanceEntrees.origine} = 'equipe' and ${connaissanceEntrees.creePar} <> ${AUTEUR_SERVICE}))))`,
 )!;
 
 // Brouillon préparé et réécriture « Dites-lui » (BASE-NON-VALIDEE-1221) : une personne relit et envoie, donc toute fiche non écartée est lue, y compris
