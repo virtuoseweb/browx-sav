@@ -654,7 +654,9 @@ export function resumerEnvoisDuFil(lignes: EnvoiLu[]): EnvoisDuFil {
 export async function envoisMarketingDuFil(db: Pick<Db, 'select'>, filId: string): Promise<string[]> {
   const l = await db.select({ g: marketingDestinataires.gmailId }).from(marketingDestinataires).where(eq(marketingDestinataires.filId, filId));
   // FACTURE-AUTO-1221 : de même pour la facture partie à l'expédition ; la cliente y répond, le service traite sa réponse.
-  const f = await db.select({ g: facturesEnvoyees.gmailId }).from(facturesEnvoyees).where(eq(facturesEnvoyees.filId, filId));
+  // La table naît au premier passage après la mise en ligne (migration 0103), l'application lit avant : sans elle, aucune facture n'est partie.
+  const [t] = await db.select({ la: sqlBrut<boolean>`to_regclass('factures_envoyees') is not null` }).from(sqlBrut`(select 1) as "x"`);
+  const f = t?.la !== true ? [] : await db.select({ g: facturesEnvoyees.gmailId }).from(facturesEnvoyees).where(eq(facturesEnvoyees.filId, filId));
   return [...l, ...f].flatMap((x) => (x.g ? [x.g] : []));
 }
 

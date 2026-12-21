@@ -151,4 +151,8 @@ describe('envoi des factures, sur base jetable', { skip: URL_BASE ? false : 'SAV
     assert.deepEqual([b.perimees, b.envoyees, x.partis], [1, 0, []]);
     assert.deepEqual(await etats(), ['#101 echec issue_inconnue']);
   });
+  it('avant la migration 0103 (application en ligne, passage pas encore lancé) : la lecture des envois du fil ne casse pas', async () => {
+    await base.sql`alter table factures_envoyees rename to factures_envoyees_absente`;
+    try { assert.deepEqual(await envoisMarketingDuFil(base.db, 'f1'), []); } finally { await base.sql`alter table factures_envoyees_absente rename to factures_envoyees`; }
+  });
 });
