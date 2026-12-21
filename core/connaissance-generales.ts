@@ -41,6 +41,8 @@ const CGV_1217_LU = { ...CGV_1217, lu_le: '2026-12-21' } as const;
 const CONFIDENTIALITE = { ...page('privacy-policy', 'Politique de confidentialité du site Brow.X Professionnel'), lu_le: '2026-12-21' } as const;
 const BANDEAU_4X = { type: 'web', url: 'https://browxprofessionnel.com', titre: 'Bandeau du site Brow.X Professionnel : paiement en plusieurs fois avec PayPal', lu_le: '2026-12-21' } as const;
 const BROWX_1216 = { type: 'equipe', url: null, titre: 'Règle de Brow.X du 2026-12-16 : une commande préparée par le service logistique ne peut plus être modifiée', lu_le: '2026-12-16' } as const;
+const LIVRAISON_1221 = { ...page('shipping-policy', 'Politique de livraison du site Brow.X Professionnel'), lu_le: '2026-12-21' } as const;
+const FORMATION_EN_LIGNE = { type: 'web', url: 'https://browxprofessionnel.com/products/formation-lash-lift-coreen-en-ligne-la-meilleure-technique', titre: 'Fiche de la formation lash lift coréen en ligne (certificat inclus, accès à toute heure)', lu_le: '2026-12-21' } as const;
 const PAIEMENT_CARTE = { type: 'web', url: null, titre: 'Paiement sécurisé par carte : le code de validation est envoyé par la banque de la porteuse de la carte', lu_le: '2026-12-21' } as const;
 
 // Zones de livraison : la liste entière dépasse ce qu'une réponse de la base porte (PHRASE_MAX 250 par phrase et 4 phrases au plus, core/connaissance-reponse.ts).
@@ -118,8 +120,9 @@ export const FICHES_GENERALES: readonly FicheGenerale[] = [
   {
     sujet: 'Point relais, colis revenu à l’entrepôt',
     question: 'Que faire quand un colis est revenu à l’entrepôt ?',
-    reponse: 'Un colis revenu à l’entrepôt peut être réexpédié à la demande de la cliente, avec des frais de réexpédition de [à personnaliser : frais de réexpédition en point relais et à domicile].',
-    sources: [PRATIQUES],
+    // FICHES-COMPLETEES-1221 (Brow.X, 2026-12-21 : « répond toi même […] dans les cgv/cgu ») : CGV 5.6, nouveaux frais d'expédition = grille du site.
+    reponse: 'Un colis revenu à l’entrepôt peut être réexpédié à la demande de la cliente, après règlement de nouveaux frais d’expédition, selon les conditions générales de vente. Ces frais suivent la grille de livraison du site, selon le pays et le mode de livraison choisis.',
+    sources: [CGV_1217_LU, LIVRAISON_1221],
   },
   // Livraison avant achat
   {
@@ -131,7 +134,7 @@ export const FICHES_GENERALES: readonly FicheGenerale[] = [
   {
     sujet: 'Livraison, frais de livraison',
     question: 'Combien coûtent les frais de livraison ?',
-    reponse: 'Les frais de livraison dépendent du pays et du mode de livraison ; ils s’affichent sur le site avant le paiement. Grille des frais : [à personnaliser : page des frais de livraison].',
+    reponse: 'Les frais de livraison dépendent du pays et du mode de livraison ; ils s’affichent sur le site avant le paiement, et la grille complète figure dans la politique de livraison du site.',
     sources: [PRATIQUES],
   },
   // Usage et conseil produit
@@ -175,8 +178,8 @@ export const FICHES_GENERALES: readonly FicheGenerale[] = [
   {
     sujet: 'Formation en ligne',
     question: 'Comment accéder à une formation en ligne achetée ?',
-    reponse: 'Une formation en ligne achetée s’ouvre sur la plateforme de formation, avec le lien de connexion [à personnaliser : lien de connexion à la plateforme de formation]. L’accès dure [à personnaliser : durée d’accès à la formation en ligne].',
-    sources: [PRATIQUES],
+    reponse: 'Une formation en ligne achetée se suit sur la plateforme de l’académie de formation, accessible à toute heure, avec un certificat inclus. En cas de difficulté de connexion, l’équipe transmet à nouveau les accès à l’adresse e-mail utilisée pour la commande.',
+    sources: [PRATIQUES, FORMATION_EN_LIGNE],
   },
   {
     sujet: 'Formation, certificat',
@@ -657,7 +660,7 @@ export const FICHES_GENERALES: readonly FicheGenerale[] = [
   {
     sujet: 'Fiche de données de sécurité d’un produit',
     question: 'Comment obtenir la fiche de données de sécurité d’un produit ?',
-    reponse: 'La composition et le mode d’emploi de chaque produit figurent sur sa fiche produit du site. Pour la fiche de données de sécurité, il faut indiquer le nom exact du produit concerné : [à personnaliser : comment l’équipe transmet la fiche de données de sécurité].',
+    reponse: 'La composition, le mode d’emploi et les précautions d’emploi de chaque produit figurent sur sa fiche produit du site, reprise dans la base de connaissance de la boutique. Pour un produit précis, il suffit d’en indiquer le nom exact.',
     sources: [CGV_1217_LU],
   },
 ];

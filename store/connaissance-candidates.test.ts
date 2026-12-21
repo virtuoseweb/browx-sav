@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, describe, it } from 'node:test';
 import { ouvrir } from './db.ts';
-import { candidates, creerInformation, depotBase, ecrireReponseBase, fichesGeneralesConnues, semerFichesGenerales, verifierInformation } from './connaissance.ts';
+import { candidates, creerInformation, depotBase, ecrireReponseBase, fichesGeneralesConnues, relireFichesSemees, semerFichesGenerales, verifierInformation } from './connaissance.ts';
 import { CANDIDATES_MAX, ENTREES_MAX, GENERALES_CLASSEES_MAX, GENERALES_MAX, motsPlies } from '../core/connaissance-controle.ts';
 import { FICHES_GENERALES } from '../core/connaissance-generales.ts';
 
@@ -164,5 +164,19 @@ describe('candidates élargies aux fiches générales (base réelle)', { skip: U
     const ligne = (entrees: number[], rang: number) => ({ chemin: 'ombre' as const, jeu: 'confirme' as const, issue: 'non_couverte' as const, entrees, simulation: { filId: 'kbc', rang, versionOmbre: 'v' } });
     assert.ok(await ecrireReponseBase(base.db, ligne(ids, 1)) > 0);
     await assert.rejects(ecrireReponseBase(base.db, ligne([...ids, ENTREES_MAX + 1], 2)), (e: unknown) => /reponses_base_entrees/.test(String((e as { cause?: unknown }).cause)));
+  });
+
+  it('FICHES-COMPLETEES-1221 : une fiche semée « À vérifier » reprend le texte du dépôt s\'il a changé ; vérifiée par une personne, jamais touchée', async () => {
+    const [a, b] = FICHES_GENERALES.slice(0, 2);
+    await base.sql`update connaissance_entrees set reponse = 'Ancien texte du dépôt.', empreinte = md5('a' || id) || md5(id::text) where question = ${a!.question}`;
+    await base.sql`update connaissance_entrees set reponse = 'Ancien texte vérifié.', empreinte = md5('b' || id) || md5(id::text), etat = 'verifiee', verifiee_par = ${EQUIPE}, verifiee_le = now() where question = ${b!.question}`;
+    assert.deepEqual(await relireFichesSemees(base.db, FICHES_GENERALES), { relues: 1 });
+    const [ra] = await base.sql`select reponse, version, etat from connaissance_entrees where question = ${a!.question}`;
+    assert.deepEqual([ra!.reponse, ra!.version, ra!.etat], [a!.reponse, 2, 'proposee']);
+    const [v] = await base.sql`select motif, auteur from connaissance_versions v join connaissance_entrees e on e.id = v.entree_id where e.question = ${a!.question} and v.version = 2`;
+    assert.deepEqual([v!.motif, v!.auteur], ['fiche_relue', 'service']);
+    const [rb] = await base.sql`select reponse from connaissance_entrees where question = ${b!.question}`;
+    assert.equal(rb!.reponse, 'Ancien texte vérifié.');
+    assert.deepEqual(await relireFichesSemees(base.db, FICHES_GENERALES), { relues: 0 }, 'idempotente');
   });
 });

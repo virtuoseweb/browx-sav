@@ -41,14 +41,9 @@ describe('fiches générales de la base', () => {
     }
   });
 
-  it('valeurs inconnues : marqueurs exacts « [à personnaliser : …] », cinq en tout, aucune forme tapée à la main', () => {
-    const tous = FICHES_GENERALES.flatMap((f) => marqueursAPersonnaliser(f.reponse));
-    assert.deepEqual(tous, [
-      '[à personnaliser : frais de réexpédition en point relais et à domicile]', '[à personnaliser : page des frais de livraison]',
-      '[à personnaliser : lien de connexion à la plateforme de formation]', '[à personnaliser : durée d’accès à la formation en ligne]',
-      '[à personnaliser : comment l’équipe transmet la fiche de données de sécurité]',
-    ]);
-    for (const f of FICHES_GENERALES) assert.equal(porteUnMarqueur(f.reponse.replace(/\[à personnaliser : [^[\]\n]+\]/g, '')), false, f.question);
+  it('valeurs inconnues : aucun marqueur « [à personnaliser : …] » restant (FICHES-COMPLETEES-1221), aucune forme tapée à la main', () => {
+    assert.deepEqual(FICHES_GENERALES.flatMap((f) => marqueursAPersonnaliser(f.reponse)), []);
+    for (const f of FICHES_GENERALES) assert.equal(porteUnMarqueur(f.reponse), false, f.question);
   });
 
   it('aucun chiffre hors URL dans les fiches tirées des pratiques (ni montant, ni délai, ni date) ; un chiffre exige une page publique citée ; aucun code promo offert', () => {
