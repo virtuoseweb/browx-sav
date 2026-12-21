@@ -1,9 +1,11 @@
 // Liens directs de « Ce que j'ai vérifié » (réunion du 21/12) : chaque commande de la demande dans l'administration Shopify, chaque ticket
 // Futurlog du dossier dans MyFuturLog. Liens sortants seulement, ouverts dans un nouvel onglet ; aucune lecture ici.
 import 'server-only';
-import { URL_PORTAIL_DEFAUT } from '../../../../../connectors/futurlog-portail.ts';
 import { adresseShopify } from '../../../../lib/business.ts';
 import type { ElementChronologie } from '../../../../../store/vue-client.ts';
+
+// Adresse publique de MyFuturLog (la même que URL_PORTAIL_DEFAUT ; le connecteur du portail n'est importé que par jobs/portail-futurlog.ts).
+const PORTAIL_FUTURLOG = 'https://my.futurlog.com';
 
 export function ticketsDuDossier(chronologie: readonly ElementChronologie[]): string[] {
   const n = chronologie.flatMap((e) => (e.genre === 'ticket' && e.ticketFuturlog !== null ? [e.ticketFuturlog] : e.genre === 'ticket_portail' ? [e.ticketFuturlog] : []));
@@ -18,7 +20,7 @@ export function LiensDirects({ commandes, chronologie }: { commandes: readonly s
   });
   const tickets = ticketsDuDossier(chronologie);
   if (shopify.length === 0 && tickets.length === 0) return null;
-  const portail = URL_PORTAIL_DEFAUT; // adresse publique de MyFuturLog (connectors/futurlog-portail.ts)
+  const portail = PORTAIL_FUTURLOG;
   return (
     <ul className="dm-liens-directs" data-liens-directs>
       {shopify.map(({ c, href }) => (
