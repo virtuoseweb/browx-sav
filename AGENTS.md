@@ -105,6 +105,10 @@ Mise en service par mesure (rejeu puis ombre, critères chiffrés fixés avant),
   Le juge refuse un message sans rapport avec la boutique ou qui demande une information interne (aucune réponse, l'équipe le voit). Exclusions dures inchangées.
   Amendé le 2026-12-20 (Brow.X : « Il doit donc pas ignorer mes avis », `AVIS-REEL-1220`) : le passage réel applique les corrections fermantes de l'équipe (laisser à l'équipe, ne plus proposer
   un modèle) ; « préférer un modèle » reste à l'ombre (`jobs/passage.ts consignesFermantes`).
+  Amendé le 2026-12-21 (Brow.X, réunion avec l'équipe : « autorisation de traiter les demandes multiples », « l'IA pioche dans la base de connaissance », assouplir les règles) :
+  la voie C répond à chaque question d'un message, une demande d'argent nommée sans être tranchée (`DEMANDES-MULTIPLES-1221`) ; les fiches « À vérifier » de l'équipe et de la boutique
+  sont lues (jamais une recherche web non vérifiée pour un envoi seul), le brouillon relu et la réécriture lisent aussi les fiches « équipe » (`BASE-NON-VALIDEE-1221`, remplace « vérifiées seules » du 2026-12-15) ;
+  une relance de la cliente sans les pièces demandées reçoit T24 une fois (`RELANCE-PIECES-REPONSE-1221`) ; une citation en écriture non latine ne ferme plus un e-mail (`NON-LATINE-CITATION-1221`).
   Positions du lancement (Brow.X, 2026-12-20) : `moteur_envoi = envoi` ; 13 sujets en envoi ; remboursement, annulation et partenariat à l'équipe.
 
 ## Secrets
