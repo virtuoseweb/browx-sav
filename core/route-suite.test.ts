@@ -242,16 +242,22 @@ describe('fusion de deux demandes en un message', () => {
   });
   it('secondaire nommée chez un seul, paires différentes, secondaire égale à la principale, `mixed` faux chez celui qui la nomme : `mixed`, aucune fusion', () => {
     const cas: [string, Partial<Cas>][] = [
-      ['un seul la nomme (A)', { ab: lnr2, B: { ...ret, intentionSeconde: null } }],
-      ['un seul la nomme (B)', { ab: lnr, B: ret2 }],
+      // DEMANDES-MULTIPLES-1221 : un seul la nomme et l'autre lit une demande HORS de la paire : `mixed` (la paire lue par l'autre l'emporte sinon, test suivant).
+      ['un seul la nomme, l\'autre lit un troisième sujet', { ab: lnr2, B: { ...ret, intention: 'suivi_colis', intentionSeconde: null } }],
       ['paires différentes', { ab: lnr2, B: { ...lnr2, intentionSeconde: 'suivi_colis' } }],
       ['secondaire égale à la principale', { ab: { ...lnr2, intentionSeconde: 'livre_non_recu' }, B: { ...lnr2, intentionSeconde: 'livre_non_recu' } }],
-      ['mixed faux chez B : sa secondaire ne compte pas', { ab: lnr2, B: { ...lnr2, mixed: false } }],
     ];
     for (const [nom, o] of cas) {
       const s = deux(o);
       assert.equal(s.motif, 'mixed', nom);
       assert.equal(s.diagnostic.fusion, undefined, nom);
+    }
+  });
+  it('DEMANDES-MULTIPLES-1221 : un seul classifieur nomme la seconde demande, l\'autre lit l\'une des deux : la paire de celui qui la nomme, fusion', () => {
+    for (const [nom, o] of [['A la nomme, B lit la seconde', { ab: lnr2, B: { ...ret, intentionSeconde: null } }], ['B la nomme, A lit la seconde', { ab: lnr, B: ret2 }], ['mixed faux chez B (sa secondaire ne compte pas), A la nomme', { ab: lnr2, B: { ...lnr2, mixed: false } }]] as [string, Partial<Cas>][]) {
+      const s = deux(o);
+      assert.equal(s.motif, 'fusion_deux_demandes', nom);
+      assert.deepEqual([...(s.diagnostic.fusion?.intentions ?? [])].sort(), ['livre_non_recu', 'retractation'], nom);
     }
   });
   it('même principale et même seconde, mais une demande réservée : `mixed` (chaque demande est jugée seule)', () => {
@@ -262,7 +268,7 @@ describe('fusion de deux demandes en un message', () => {
   it('raison du refus de fusion, en code court, et sous-raison du motif `mixed`', () => {
     const cas: [string, Partial<Cas>, string][] = [
       ['aucun classifieur ne nomme la seconde demande', { ab: ret }, 'seconde_absente'],
-      ['un seul la nomme', { ab: lnr2, B: { ...ret, intentionSeconde: null } }, 'seconde_un_seul'],
+      ['un seul la nomme, l\'autre lit un troisième sujet', { ab: lnr2, B: { ...ret, intention: 'suivi_colis', intentionSeconde: null } }, 'seconde_un_seul'],
       ['paires différentes', { ab: lnr2, B: { ...lnr2, intentionSeconde: 'suivi_colis' } }, 'paires_differentes'],
       ['seconde égale à la principale', { ab: { ...lnr2, intentionSeconde: 'livre_non_recu' }, B: { ...lnr2, intentionSeconde: 'livre_non_recu' } }, 'seconde_egale'],
       ['première demande à l\'équipe (suivi en état 90)', { ab: classe('suivi_colis', 'Où en est mon colis 15400', { mixed: true }) }, 'd1_'],

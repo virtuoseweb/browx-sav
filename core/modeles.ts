@@ -472,6 +472,7 @@ const VARIABLES_PERMISES_ENVOYABLES: Record<CodeMessage | CodeTicket, readonly s
   T180: ['prenom', 'numero_commande'], T181: ['prenom', 'numero_commande'], T182: ['prenom'], // MODELES-MANQUANTS-1202
   T183: ['prenom'], // ARTICLE-MANQUANT-SANS-NUMERO-1202
   T184: ['prenom', 'numero_commande'], T185: ['prenom', 'numero_commande'], T186: ['prenom', 'numero_commande'], T187: ['prenom', 'numero_commande'], // SUIVI-SANS-LIEN-1202 (T187 : le paragraphe du lien vient du fichier, comme T1 et T2)
+  T24: ['prenom'], // RELANCE-PIECES-REPONSE-1221
   T38: ['prenom', 'nom_produit'], // COLIS-BLOQUE-RUPTURE-1202 : nom_produit = titre Shopify du fait « stock du produit », jamais du message
   F1: ['order_number', 'tracking_number'],
   F2: ['numero_commande', 'sku', 'quantite', 'produit_et_quantite_commandes', 'produit_et_quantite_recus', 'message_client'],

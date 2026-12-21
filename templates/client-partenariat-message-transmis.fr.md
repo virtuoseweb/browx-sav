@@ -9,7 +9,7 @@ Bonjour {prenom},
 
 Nous vous remercions pour votre message.
 
-Nous l’avons bien reçu et l’avons transmis à l’équipe en charge de nos partenariats, qui reviendra vers vous directement.
+Nous l’avons bien reçu et nous revenons vers vous personnellement très prochainement.
 
 Bien cordialement,
 

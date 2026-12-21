@@ -248,7 +248,8 @@ describe('K8 : réponse tirée de la base en automatique, chemin réel sur base 
   it('à l\'envoi : information changée, position redescendue, ligne d\'un autre dossier : annulée avec exception, rien ne part, aucune T15 derrière', async () => {
     const essais: [string, () => Promise<void>, string][] = [
       ['information changée', async () => { await base.sql`update connaissance_entrees set empreinte = ${'f'.repeat(64)} where id = ${infoId}`; }, 'envoi_annule_base_perimee'],
-      ['information plus vérifiée', async () => { await base.sql`update connaissance_entrees set etat = 'proposee' where id = ${infoId}`; }, 'envoi_annule_base_perimee'],
+      // BASE-NON-VALIDEE-1221 : une fiche repassée « À vérifier » reste lisible ; écartée, elle ne l'est plus.
+      ['information écartée', async () => { await base.sql`update connaissance_entrees set etat = 'ecartee' where id = ${infoId}`; }, 'envoi_annule_base_perimee'],
       ['position redescendue', async () => { await reglages({ geste_reponse_base: 'confirme' }); }, 'envoi_annule_base_position'],
       ['autre dossier', async () => {
         const [d] = await base.sql`insert into dossiers (demandeur_hache, commande, etat, maj_le) values (${H()}, null, 'NOUVEAU', now()) returning id`;

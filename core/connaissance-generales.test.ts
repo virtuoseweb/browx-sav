@@ -15,28 +15,38 @@ const client = (phrases: string[], id: number) => ({ messages: { async create() 
 
 describe('fiches générales de la base', () => {
   // REPONSES-BROWX-1215 (2026-12-15) : deux fiches de plus (produits pH, comparaison de deux marques), 93 au total.
-  it('93 fiches, questions uniques, thèmes du brief tous couverts', () => {
-    assert.equal(FICHES_GENERALES.length, 93);
-    assert.equal(new Set(FICHES_GENERALES.map((f) => f.question)).size, 93);
+  // REPONSES-MANQUANTES-1221 (2026-12-21) : sept fiches de plus, 100 au total.
+  it('100 fiches, questions uniques, thèmes du brief tous couverts', () => {
+    assert.equal(FICHES_GENERALES.length, 100);
+    assert.equal(new Set(FICHES_GENERALES.map((f) => f.question)).size, 100);
     const sujets = FICHES_GENERALES.map((f) => f.sujet.toLowerCase()).join(' | ');
     for (const t of ['facture', 'modification de commande', 'non retiré', 'livraison', 'utilisation', 'formation', 'professionnel', 'partenariat', 'code']) assert.ok(sujets.includes(t), t);
   });
 
+  const ARGENT_1221 = new Set([
+    'Mon colis n’est jamais arrivé : puis-je annuler ma commande et être remboursée ?',
+    'Puis-je changer un produit de ma commande ou en ajouter un avant son expédition ?',
+    'Un produit de ma commande est en rupture de stock : ma commande part-elle sans lui ?',
+  ]);
   it('chaque fiche est rendue par la vraie réponse de la base (issue ok, aucune règle levée), contrôlée équipe sans erreur, jamais sensible', async () => {
     for (const [i, f] of FICHES_GENERALES.entries()) {
       const cand: CandidateBase = { id: i + 1, question: f.question, reponse: f.reponse, sujet: f.sujet, produitTitre: null, sources: f.sources as never, empreinte: `e${i}` };
       const r = await redigerDepuisBase(client(phrasesDe(f.reponse), i + 1) as never, { objet: 'Question', texte: 'Bonjour, une question de cliente ici.', candidates: [cand], titresCatalogue: [], noms: [] });
+      // REPONSES-MANQUANTES-1221 : une fiche qui parle de remboursement ou d'échange sert au brouillon, à « Dites-lui » et à la voie C (la demande d'argent
+      // y est nommée, jamais tranchée) ; la réponse seule de la base la refuse (garde « commercial ») : le geste reste à l'équipe.
+      if (ARGENT_1221.has(f.question)) { assert.deepEqual([r.issue, r.regles], ['filtre', ['commercial']], f.question); continue; }
       assert.equal(r.issue, 'ok', `${i + 1} ${f.question} : ${JSON.stringify(r.regles)}`);
       assert.deepEqual(controlerInformation('equipe', f.question, f.reponse, f.sources as never, f.sujet), [], f.question);
       assert.equal(informationSensible(f.question, f.reponse), false, f.question);
     }
   });
 
-  it('valeurs inconnues : marqueurs exacts « [à personnaliser : …] », quatre en tout, aucune forme tapée à la main', () => {
+  it('valeurs inconnues : marqueurs exacts « [à personnaliser : …] », cinq en tout, aucune forme tapée à la main', () => {
     const tous = FICHES_GENERALES.flatMap((f) => marqueursAPersonnaliser(f.reponse));
     assert.deepEqual(tous, [
       '[à personnaliser : frais de réexpédition en point relais et à domicile]', '[à personnaliser : page des frais de livraison]',
       '[à personnaliser : lien de connexion à la plateforme de formation]', '[à personnaliser : durée d’accès à la formation en ligne]',
+      '[à personnaliser : comment l’équipe transmet la fiche de données de sécurité]',
     ]);
     for (const f of FICHES_GENERALES) assert.equal(porteUnMarqueur(f.reponse.replace(/\[à personnaliser : [^[\]\n]+\]/g, '')), false, f.question);
   });

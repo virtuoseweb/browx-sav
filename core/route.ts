@@ -636,6 +636,17 @@ function demandesDuMessage(A: SortieClassifieur, B: SortieClassifieur): [SortieC
   const sA = seconde(A);
   const sB = seconde(B);
   if (sA === null && sB === null) return A.intention !== B.intention ? [A, B] : null;
+  // DEMANDES-MULTIPLES-1221 (réunion de Brow.X du 2026-12-21 : « autorisation de traiter les demandes multiples » ; 2 fusions refusées sur 5 en 7 jours parce
+  // qu'un seul lecteur nommait la seconde demande) : un seul la nomme, et l'autre lit l'une des deux demandes de cette paire comme principale : la paire
+  // est celle du lecteur qui la nomme. Tout autre désaccord reste `mixed`.
+  if ((sA === null) !== (sB === null)) {
+    const nommant = sA !== null ? A : B;
+    const autre = sA !== null ? B : A;
+    const seconde = (sA ?? sB)!;
+    if (seconde === nommant.intention || (autre.intention !== nommant.intention && autre.intention !== seconde)) return null;
+    const lecture1 = (i: Intention): SortieClassifieur => [A, B].find((c) => c.intention === i) ?? { ...nommant, intention: i, sousType: null, passages: [...new Set([...A.passages, ...B.passages])] };
+    return [lecture1(nommant.intention), lecture1(seconde)];
+  }
   if (sA === null || sB === null || sA === A.intention || sB === B.intention) return null;
   const memesPaires = (A.intention === B.intention && sA === sB) || (A.intention === sB && sA === B.intention);
   if (!memesPaires) return null;
@@ -772,7 +783,10 @@ function routerSansInterrupteur(e: Entree): Sortie {
   // lue, elles rendent le compte de la base (même seuil, sur l'unité entière, objet et message d'origine compris).
   const motifDeLaBase: 'texte_masque' | 'ecriture_non_latine' | 'moins_de_3_mots' | null =
     (e.lecture?.masquesDansOriginal ?? 0) > 0 ? 'texte_masque'
-      : partNonLatine(uniteBrute).nonLatines + (e.lecture?.nonLatineRetiree ?? 0) >= 3 || nonLatineSelonLaBase(e.objet) ? 'ecriture_non_latine'
+      // NON-LATINE-CITATION-1221 (lecture de production du 2026-12-21 : 5 décisions laissées pour la seule ligne de date d'une citation en cyrillique, messages
+      // en français) : dans un e-mail, seules les lettres du texte lu comptent ; celles que la lecture retire (citation de notre message, en-tête, pied de la
+      // messagerie) ne ferment plus. Un formulaire n'a pas de citation de notre part : ce qui y est retiré reste compté, comme avant.
+      : partNonLatine(uniteBrute).nonLatines + (e.canal === 'formulaire' ? (e.lecture?.nonLatineRetiree ?? 0) : 0) >= 3 || nonLatineSelonLaBase(e.objet) ? 'ecriture_non_latine'
         : (e.lecture?.sousEnteteBoutique ?? 0) > 0 ? 'moins_de_3_mots'
           : null;
   let gardeDeLecture = false; // posée à l'étape où la base lisait ces vetos : les sorties d'avant (exclusions, état du fil) sont celles de la base
@@ -1411,6 +1425,20 @@ function routerSansInterrupteur(e: Entree): Sortie {
     if (typeSuite === null) return exception('suite_a_classer', 'suite, lecture de la suite');
     if (typeSuite === 'remerciement') { parSuite = true; return aucuneAction('suite_remerciement_en_attente', 'suite, remerciement (attente)'); }
     if (typeSuite === 'reponse_attendue') { parSuite = true; return aucuneAction('suite_attente_continue', 'suite, pièces annoncées (attente)'); }
+    // RELANCE-PIECES-REPONSE-1221 (réunion de Brow.X du 2026-12-21 : « envoyer un message si la cliente répond sans les preuves demandées […] pour lui
+    // redemander les pièces ») : elle relance (« où en est mon dossier ? ») sans joindre les pièces : T24 (« Merci de bien vouloir nous transmettre les
+    // documents demandés ») une seule fois par dossier ; T24 déjà parti, santé, litige ou signal lus, ou une autre question (`autre`) : l'équipe, comme avant.
+    if (typeSuite === 'relance') {
+      const envoyes = [...e.historiqueEnvois.map((h) => h.modele), ...(e.fil.modeleDejaEnvoye === null ? [] : [e.fil.modeleDejaEnvoye])];
+      const lu = lire(texteReponse);
+      if (!envoyes.includes('T24') && !lu.familles.sante && lu.signaux.size === 0 && !litigeLu(texteReponse) && !consigneLue(texteReponse)) {
+        parSuite = true;
+        return avecEnvoi({
+          route: e.fil.etat === 'JUSTIFICATIFS_DEMANDES' ? 'flux_3' : 'flux_4', codeMessage: 'T24', motif: 'pieces_toujours_attendues',
+          regle: 'RELANCE-PIECES-REPONSE-1221, réponse sans les pièces demandées',
+        });
+      }
+    }
     if (typeSuite !== 'nouvelle_demande') return exception('reponse_attendue_sans_piece', 'R3, C11, §4 ligne réponse après un autre modèle');
     parSuite = true;
   } else if (e.fil.etat === 'AUTO' && e.fil.modeleDejaEnvoye !== null) {
