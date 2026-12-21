@@ -385,6 +385,32 @@ export async function semerFichesGenerales(db: Db, fiches: readonly FicheGeneral
   return { creees, existantes };
 }
 
+// Relecture des fiches générales semées (FICHES-COMPLETEES-1221) : une fiche semée par le service, jamais modifiée par l'équipe et encore « À vérifier »,
+// dont le texte du dépôt a changé depuis (même question, autre empreinte), reprend le texte du dépôt (version suivante, motif `fiche_relue`, comme une
+// fiche Shopify relue). Une fiche vérifiée, écartée ou modifiée par une personne n'est jamais touchée. Lancé par jobs/connaissance-generales.ts.
+export async function relireFichesSemees(db: Db, fiches: readonly FicheGenerale[]): Promise<{ relues: number }> {
+  let relues = 0;
+  for (const f of fiches) {
+    const [sujet, question, reponse] = [net(f.sujet), net(f.question), net(f.reponse)];
+    const sources = f.sources.map((x) => ({ ...x }));
+    const empreinte = empreinteInformation(question, reponse, sources);
+    const fait = await db.transaction(async (tx) => {
+      const [e] = await tx.select().from(connaissanceEntrees).where(and(eq(connaissanceEntrees.origine, 'equipe'), eq(connaissanceEntrees.question, question),
+        eq(connaissanceEntrees.creePar, AUTEUR_SERVICE), eq(connaissanceEntrees.modifieeParEquipe, false), eq(connaissanceEntrees.etat, 'proposee'))).limit(1).for('update');
+      if (!e || e.empreinte === empreinte) return false;
+      await exigerControle(tx as unknown as Db, 'equipe', sujet, question, reponse, sources);
+      const [n] = await tx.update(connaissanceEntrees).set({
+        sujet, reponse, sources, sensible: informationSensible(question, reponse), cleRecherche: cleRecherche(sujet, null, question, reponse), empreinte,
+        version: e.version + 1, modifiePar: AUTEUR_SERVICE, modifieLe: new Date(),
+      }).where(eq(connaissanceEntrees.id, e.id)).returning();
+      await ecrireVersion(tx, n!, AUTEUR_SERVICE, 'fiche_relue');
+      return true;
+    });
+    if (fait) relues += 1;
+  }
+  return { relues };
+}
+
 // Verrou de la ligne et contrôle de ce qui a été vu à l'ouverture : l'empreinte du texte et, quand la page la poste, la version (chaque geste
 // l'incrémente : un écart, une vérification ou un retour faits entre-temps par une autre personne refusent aussi). Rien n'est écrit (`version_changee`).
 async function verrouiller(tx: Tx, id: number, empreinteVue: string | null, versionVue?: number): Promise<Information> {
