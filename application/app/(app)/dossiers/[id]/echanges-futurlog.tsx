@@ -18,7 +18,9 @@ import { ticketsDuDossier } from '../../../../../store/messages-portail.ts';
 import type { TicketDuDossier } from '../../../../../store/messages-portail.ts';
 import { ticketsManuelsDuDossier } from '../../../../../store/tickets-manuels.ts';
 import type { TicketManuelLu } from '../../../../../store/tickets-manuels.ts';
-import { annulerMessageFuturlog, ecrireAFuturlog } from './commandes-futurlog.ts';
+import { annulerMessageFuturlog, ecrireAFuturlog, retirerModeleFuturlog } from './commandes-futurlog.ts';
+import { listerModelesFuturlogEquipe } from '../../../../../store/modeles-futurlog-equipe.ts';
+import { CLE_EQUIPE } from '../../../../lib/modeles-futurlog.ts';
 
 const NOTES: Record<string, { texte: string; erreur: boolean }> = {
   planifie: { texte: 'Message enregistré : il part vers Futurlog dans quelques minutes.', erreur: false },
@@ -34,7 +36,27 @@ const NOTES: Record<string, { texte: string; erreur: boolean }> = {
   ticket_invalide: { texte: 'Ticket inconnu.', erreur: true },
   a_completer: { texte: 'Remplacez d’abord les passages entre crochets : rien n’est parti.', erreur: true },
   deja_planifie: { texte: 'Un message vers ce ticket attend déjà de partir.', erreur: true },
+  modele_retire: { texte: 'Réponse type Futurlog retirée.', erreur: false },
+  modele_introuvable: { texte: 'Réponse type déjà retirée.', erreur: true },
 };
+const NOTES_MODELE: Record<string, { texte: string; erreur: boolean }> = {
+  garde: { texte: 'Gardé comme réponse type Futurlog : vous la retrouvez dans « Réponses types Futurlog ».', erreur: false },
+  refuse: { texte: 'Le message part, mais il n’a pas pu être gardé comme réponse type (titre ou texte trop long).', erreur: true },
+};
+
+// Réunion du 21/12 : garder le message comme réponse type Futurlog (le n° de commande et le n° de ticket deviennent des variables).
+function GarderModele() {
+  return (
+    <details className="dm-futurlog-garder" data-garder-modele-futurlog>
+      <summary className="caption">Garder ce message comme réponse type Futurlog</summary>
+      <label className="champ-case"><input type="checkbox" name="garder" value="oui" /> Oui, le garder après l’envoi</label>
+      <label className="champ-etiquete">
+        <span className="dm-etiquette">Nom de la réponse type (facultatif)</span>
+        <input name="titre_modele" className="champ" maxLength={80} />
+      </label>
+    </details>
+  );
+}
 
 const ETAT_MANUEL: Record<TicketManuelLu['statut'], string> = {
   planifie: 'part au prochain passage', en_cours: 'en cours d’envoi', envoye: 'envoyé', echec: 'refusé par Futurlog : rien n’est parti',
@@ -77,6 +99,8 @@ function Ticket({ t, manuels, dossierId, ouvert, maintenant, modeles, valeurs }:
         <textarea name="texte" className="champ" rows={3} maxLength={5000} required />
       </label>
       <AideFuturlog dossierId={dossierId} ticket={t.ticket} />
+      {t.commande !== null && <input type="hidden" name="commande_ticket" value={t.commande} />}
+      <GarderModele />
       <BoutonAction className="bouton bouton-secondaire" disabled={!ouvert} attributs={{ 'data-envoyer-futurlog': t.ticket }}>Envoyer à Futurlog</BoutonAction>
     </form>
   );
@@ -121,6 +145,9 @@ export async function EchangesFuturlog({ dossierId, commandes, recherche, mainte
     modelesFuturlog(db).catch(() => [] as ModeleFuturlog[]),
     etatsFuturlogDe(db, [...commandes]).catch(() => null),
   ]);
+  // Réponses types Futurlog gardées par l'équipe (migration 0101 ; table absente ou illisible : F1 à F9 seuls).
+  const equipe = await listerModelesFuturlogEquipe(db).catch(() => []);
+  modeles.push(...equipe.map((m): ModeleFuturlog => ({ cle: `${CLE_EQUIPE}${m.id}`, titre: m.titre, sujet: m.sujet ?? '', texte: m.texte, relance: m.sujet === null })));
   // Valeurs des réponses types Futurlog, par commande : le premier n° de suivi relevé et son transporteur.
   const valeurs: Record<string, ValeursCommande> = Object.fromEntries((etats?.lignes ?? []).map((l) => {
     const colis = l.expeditions.flatMap((e) => e.colis).find((c) => typeof c.numeroSuivi === 'string' && c.numeroSuivi !== '');
@@ -129,6 +156,7 @@ export async function EchangesFuturlog({ dossierId, commandes, recherche, mainte
   const ouvert = reglages !== null && !reglages.arret && reglages.actif;
   const coupure = reglages === null ? 'Réglages illisibles : rien ne peut partir.' : reglages.arret ? 'Le service est en pause : rien ne part.' : !reglages.actif ? 'Vos envois depuis l’application sont coupés dans les réglages : rien ne peut partir vers Futurlog.' : null;
   const note = typeof recherche.futurlog === 'string' ? NOTES[recherche.futurlog] ?? null : null;
+  const noteModele = typeof recherche.modele === 'string' ? NOTES_MODELE[recherche.modele] ?? null : null;
   const valides = commandes.filter((c) => /^#\d{5}$/.test(c));
   // Nouveaux tickets écrits depuis le dossier : affichés à part tant que le relevé ne les a pas encore rattachés.
   const connus = new Set((tickets ?? []).map((t) => t.ticket));
@@ -139,6 +167,7 @@ export async function EchangesFuturlog({ dossierId, commandes, recherche, mainte
       {/* Dit avant les boutons grisés, pas après tout le fil. */}
       {coupure !== null && <p className="dm-raison marge-nulle" data-futurlog-coupe>{coupure}</p>}
       {note !== null && <p className={`message-etat ${note.erreur ? 'etat-attention' : 'etat-envoi'}`} role="status" data-note-futurlog>{note.texte}</p>}
+      {noteModele !== null && <p className={`message-etat ${noteModele.erreur ? 'etat-attention' : 'etat-envoi'}`} role="status" data-note-modele-futurlog>{noteModele.texte}</p>}
       {tickets === null && <p className="message-etat etat-attention">Les tickets Futurlog n’ont pas pu être lus. Réessayez dans un instant.</p>}
       {tickets !== null && tickets.length === 0 && nouveaux.length === 0 && <p className="secondaire marge-nulle">Aucun ticket Futurlog pour cette demande.</p>}
       {(tickets ?? []).map((t) => (
@@ -170,10 +199,28 @@ export async function EchangesFuturlog({ dossierId, commandes, recherche, mainte
               <textarea name="texte" className="champ" rows={4} maxLength={5000} required />
             </label>
             <AideFuturlog dossierId={dossierId} />
+            <GarderModele />
             <BoutonAction className="bouton bouton-secondaire" disabled={!ouvert} attributs={{ 'data-creer-ticket-futurlog': '' }}>Envoyer à Futurlog</BoutonAction>
           </form>
         )}
       </details>
+      {equipe.length > 0 && (
+        <details className="dm-futurlog-nouveau" data-modeles-futurlog-equipe>
+          <summary className="caption">Vos réponses types Futurlog ({equipe.length})</summary>
+          <ul className="liste-simple">
+            {equipe.map((m) => (
+              <li key={m.id} className="rangee">
+                <span>{m.titre}</span>
+                <form action={retirerModeleFuturlog} className="form-ligne">
+                  <input type="hidden" name="dossier" value={dossierId} />
+                  <input type="hidden" name="id" value={m.id} />
+                  <BoutonAction className="bouton bouton-secondaire" attributs={{ 'data-retirer-modele-futurlog': String(m.id) }}>Retirer</BoutonAction>
+                </form>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
     </section>
   );
 }

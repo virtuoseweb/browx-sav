@@ -13,7 +13,7 @@ import type { Famille } from './libelles.ts';
 export type Statut = 'aVous' | 'enCours' | 'reglee' | 'autre';
 
 export const STATUT_DE_GROUPE = {
-  aVous: 'aVous', attente: 'enCours', traitees: 'enCours', reglees: 'reglee', autre: 'autre',
+  aVous: 'aVous', futurlog: 'enCours', attente: 'enCours', traitees: 'enCours', reglees: 'reglee', autre: 'autre',
 } as const satisfies Record<GroupeDemandes, Statut>;
 
 export const estNonReglee = (g: GroupeDemandes): boolean => STATUT_DE_GROUPE[g] === 'aVous' || STATUT_DE_GROUPE[g] === 'enCours';
@@ -60,7 +60,7 @@ export const comptesDesDemandes = (demandes: readonly { id: number }[], groupes:
 //   urgent                     etat-echec (rouge, l'alerte), en plus de l'état, jamais à sa place.
 // Les familles sont des noms sémantiques de app/globals.css : la palette (jetons) peut changer sans toucher cette table.
 export const FAMILLE_GROUPE = {
-  aVous: 'etat-brouillon', attente: 'etat-ombre', traitees: 'etat-succes', reglees: 'etat-clos', autre: 'etat-clos',
+  aVous: 'etat-brouillon', futurlog: 'etat-ombre', attente: 'etat-ombre', traitees: 'etat-succes', reglees: 'etat-clos', autre: 'etat-clos',
 } as const satisfies Record<GroupeDemandes, Famille>;
 export const FAMILLE_A_VOUS: Famille = FAMILLE_GROUPE.aVous;
 export const FAMILLE_ATTENTE: Famille = FAMILLE_GROUPE.attente;

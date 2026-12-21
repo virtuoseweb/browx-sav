@@ -22,6 +22,6 @@ export async function donnerAvis(f: FormData): Promise<void> {
   const auteur = await membre();
   const { db } = base();
   const issue = await traiterAvis(db, auteur, f);
-  if (issue.ecrit && issue.dossierId !== null) revalidatePath(`/dossiers/${issue.dossierId}`);
+  if (issue.ecrit && issue.dossierId !== null) revalidatePath('/', 'layout'); // un avis fermant peut changer le groupe de la demande
   redirect(issue.url); // hors de tout try : redirect lève NEXT_REDIRECT
 }

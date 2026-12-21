@@ -16,6 +16,7 @@ import { Compteur, CompteurConnaissance, EtatService } from '../../components/et
 import { CompteurRemboursements } from '../../components/compteur-remboursements.tsx';
 import { CompteurNotifications } from '../../components/compteur-notifications.tsx';
 import { CoquilleNavigation } from '../../components/navigation.tsx';
+import { RafraichirAuto } from '../../components/rafraichir-auto.tsx';
 import { Recherche } from '../../components/recherche.tsx';
 import { agentBoutiqueOuvert } from '../../components/agent-boutique.ts';
 import { menuDe, roleCourant } from '../../lib/role.ts';
@@ -60,6 +61,8 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
         } : {}),
       }}
     >
+      {/* Réunion du 21/12 : compteurs et listes relus quand l'onglet revient et chaque minute, jamais pendant une saisie. */}
+      <RafraichirAuto />
       {children}
     </CoquilleNavigation>
   );

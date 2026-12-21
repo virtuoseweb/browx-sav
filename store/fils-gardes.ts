@@ -90,3 +90,31 @@ export async function purgerFilsJournalise(db: Db, p: { auteur: string; role: 'a
     return { retires };
   });
 }
+
+// Réunion du 21/12 : fils marqués lus dans Gmail par l'application (connectors/gmail-lu.ts) : l'étiquette UNREAD est retirée des messages gardés, sans
+// toucher au reste du fil ni à `lu_le` (la fraîcheur du contenu reste celle de sa dernière lecture). Ne lève jamais : rend le nombre de fils mis à jour.
+export const FIL_NON_LU_SQL = `jsonb_path_exists("fil", '$.messages[*].labelIds[*] ? (@ == "UNREAD")')`;
+export async function marquerLusEnBase(db: Pick<Db, 'execute'>, ids: readonly string[]): Promise<number> {
+  const valides = [...new Set(ids)].filter((id) => /^[A-Za-z0-9_-]{1,100}$/.test(id));
+  if (valides.length === 0) return 0;
+  try {
+    const r = await db.execute(sql`update "fils_gardes" set "fil" = jsonb_set("fil", '{messages}', (
+        select coalesce(jsonb_agg(case when jsonb_typeof("m"->'labelIds') = 'array'
+          then jsonb_set("m", '{labelIds}', coalesce((select jsonb_agg("l") from jsonb_array_elements("m"->'labelIds') as "l" where "l" <> '"UNREAD"'::jsonb), '[]'::jsonb))
+          else "m" end order by "o"), '[]'::jsonb)
+        from jsonb_array_elements("fil"->'messages') with ordinality as "x"("m", "o")))
+      where "fil_id" in (${sql.join(valides.map((v) => sql`${v}`), sql`, `)}) and jsonb_typeof("fil"->'messages') = 'array' and ${sql.raw(FIL_NON_LU_SQL)}
+      returning "fil_id"`);
+    return Array.isArray(r) ? r.length : ((r as { rowCount?: number }).rowCount ?? 0);
+  } catch {
+    console.error('fils_gardes_lu_echec');
+    return 0;
+  }
+}
+
+// Fils gardés qui ont encore un message non lu, parmi `ids`.
+export async function filsNonLusEnBase(db: Pick<Db, 'select'>, ids: readonly string[]): Promise<string[]> {
+  if (ids.length === 0) return [];
+  const r = await db.select({ filId: filsGardes.filId }).from(filsGardes).where(sql`${inArray(filsGardes.filId, [...new Set(ids)])} and ${sql.raw(FIL_NON_LU_SQL)}`);
+  return r.map((l) => l.filId);
+}

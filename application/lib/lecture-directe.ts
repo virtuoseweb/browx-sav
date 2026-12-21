@@ -30,7 +30,8 @@ import { comparerVentes, enCentimes, evolutionProduits, panierMoyen, produitsVen
 import type { ComparaisonVentes, EvolutionProduit, ProduitVendu, Ventes } from './business.ts';
 import { and, asc, eq, gte, inArray } from 'drizzle-orm';
 import type { Db } from '../../store/db.ts';
-import { garderFils, lireFilsGardes } from '../../store/fils-gardes.ts';
+import { filsNonLusEnBase, garderFils, lireFilsGardes, marquerLusEnBase } from '../../store/fils-gardes.ts';
+import { marquerFilsLus } from '../../connectors/gmail-lu.ts';
 import { filsAbandonnes, noterAbandon, noterEchec, noterReussite, prochainPassage } from '../../store/reprises-api.ts';
 import type { FilGarde } from '../../store/fils-gardes.ts';
 import { etatsFuturlog, observationsColis } from '../../store/schema.ts';
@@ -925,4 +926,24 @@ export async function lireNomsParIds(env: Env, ids: string[], o: Options = {}): 
     }
     return noms;
   }), o.delaiMs ?? DELAI_LECTURE_MS);
+}
+
+// Réunion du 21/12 : ouvrir une demande dans l'application marque ses conversations lues dans Gmail (connectors/gmail-lu.ts, portée gmail.modify), puis
+// dans les fils gardés (la liste n'affiche plus « Non lu »). Seuls les fils gardés qui ont encore un message non lu sont touchés ; appelé APRÈS la
+// réponse (`after` de Next) : la page n'attend jamais Gmail. Ne lève jamais : rend les fils marqués (vide si Gmail n'est pas configuré ou refuse).
+export async function marquerDemandeLue(env: Env, db: Pick<Db, 'select' | 'execute'>, filIds: readonly string[], o: Options = {}): Promise<string[]> {
+  try {
+    const acces = accesGmail(env);
+    if (acces === null) return [];
+    const nonLus = await filsNonLusEnBase(db, filIds.slice(0, FILS_MAX));
+    if (nonLus.length === 0) return [];
+    const r = await borner(() => avecJetonGmail(acces, o, (token) => marquerFilsLus(token, nonLus)), o.delaiMs ?? DELAI_LECTURE_MS);
+    if (r.etat !== 'ok') { console.error(`gmail_lu_echec ${r.raison} ${r.code ?? ''}`.trim()); return []; }
+    for (const e of r.valeur.echecs) console.error(`gmail_lu_echec ${e.statut ?? ''} ${e.code ?? ''}`.trim());
+    await marquerLusEnBase(db, r.valeur.lus);
+    return r.valeur.lus;
+  } catch {
+    console.error('gmail_lu_echec');
+    return [];
+  }
 }

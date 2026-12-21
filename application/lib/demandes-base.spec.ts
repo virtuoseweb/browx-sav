@@ -10,10 +10,11 @@ import { marquerTraitee } from '../../store/traitement.ts';
 import type { Base } from '../../store/db.ts';
 import { CLE_MAIN_PRISE, empreinteFil } from '../../store/reglages.ts';
 import * as s from '../../store/schema.ts';
+import { ticketsManuels } from '../../store/schema-fils.ts';
 import { sousCategories } from '../../store/schema-sous-categories.ts';
 import { routesOmbre } from '../../store/schema-ombre.ts';
 import {
-  closeEnBase, derniereDecisionAttenteEnBase, ombreTraiteEnBase, serviceEnvoiDepuisEnBase, ticketServiceEnBase, traitementsDesDemandes, reponsePrevueEnAttenteEnBase, compterAVousDeRepondre, compterDemandes, decisionsLuesDesDossiers, derniereMarqueeEnBase, exceptionEnAttenteEnBase, faitsDeLaDemande, groupeDemande, groupeEnBase,
+  attendFuturlogEnBase, futurlogARepondu, futurlogDepuisEnBase, closeEnBase, derniereDecisionAttenteEnBase, ombreTraiteEnBase, serviceEnvoiDepuisEnBase, ticketServiceEnBase, traitementsDesDemandes, reponsePrevueEnAttenteEnBase, compterAVousDeRepondre, compterDemandes, decisionsLuesDesDossiers, derniereMarqueeEnBase, exceptionEnAttenteEnBase, faitsDeLaDemande, groupeDemande, groupeEnBase,
   envoiIncertainEnBase, gesteGroupe, lireDemandes, priseEnBase, repondueDansGmailEnBase, reponseDepuisEnBase, requeteAVousAccueil,
 } from './demandes-base.ts';
 
@@ -29,7 +30,7 @@ const dec: Record<string, number> = {};
 describe('liste des demandes en base (contre-revue U4)', { skip: URL_BASE ? false : 'SAV_TEST_DATABASE_URL absente ou non locale' }, () => {
   before(async () => {
     base = ouvrir(URL_BASE!);
-    await base.sql`truncate passages, fils, decisions, envois, envois_manuels, tickets, brouillons, alertes, dossiers, dossiers_fils, exceptions_traitees, journal_reglages restart identity cascade`;
+    await base.sql`truncate passages, fils, decisions, envois, envois_manuels, tickets, brouillons, alertes, dossiers, dossiers_fils, exceptions_traitees, journal_reglages, tickets_manuels, tickets_portail restart identity cascade`;
     const db = base.db;
     const [p] = await db.insert(s.passages).values({ statut: 'reussi', mode: 'brouillon', debut: h(50), fin: h(50), comptes: {} }).returning();
     let n = 0;
@@ -299,10 +300,10 @@ describe('liste des demandes en base (contre-revue U4)', { skip: URL_BASE ? fals
   });
   it('les e-mails ignorés ne sont ni listés ni comptés ; leur page reste lisible (drapeau, pas de 404)', async () => {
     const toutes = [];
-    for (const g of ['aVous', 'attente', 'traitees', 'reglees', 'autre'] as const) toutes.push(...(await lireDemandes(base.db, g, null, MAINTENANT, 1)).lignes.map((l) => l.id));
+    for (const g of ['aVous', 'futurlog', 'attente', 'traitees', 'reglees', 'autre'] as const) toutes.push(...(await lireDemandes(base.db, g, null, MAINTENANT, 1)).lignes.map((l) => l.id));
     assert.ok(!toutes.includes(ids.spam!));
     const comptes = await compterDemandes(base.db, null, MAINTENANT);
-    assert.equal(comptes.aVous + comptes.attente + comptes.traitees + comptes.reglees + comptes.autre, Object.keys(ids).length - 1, 'chaque demande dans un seul onglet');
+    assert.equal(comptes.aVous + comptes.futurlog + comptes.attente + comptes.traitees + comptes.reglees + comptes.autre, Object.keys(ids).length - 1, 'chaque demande dans un seul onglet');
     assert.deepEqual(await faitsDeLaDemande(base.db, ids.spam!, MAINTENANT).then((f) => f?.exclue), true);
   });
 
@@ -322,6 +323,7 @@ describe('liste des demandes en base (contre-revue U4)', { skip: URL_BASE ? fals
       derniereMarquee: derniereMarqueeEnBase, prise: priseEnBase, reponseDepuis: reponseDepuisEnBase, envoiIncertain: envoiIncertainEnBase,
       repondueDansGmail: repondueDansGmailEnBase, reponsePrevueEnAttente: reponsePrevueEnAttenteEnBase,
       ombreTraite: ombreTraiteEnBase, serviceEnvoiDepuis: serviceEnvoiDepuisEnBase, ticketService: ticketServiceEnBase, derniereAttente: derniereDecisionAttenteEnBase,
+      futurlogDepuis: futurlogDepuisEnBase, futurlogARepondu, attendFuturlog: attendFuturlogEnBase,
     }).from(s.dossiers).where(sql`"dossiers"."id" <> ${ids.spam!}`);
     const attendu: Record<string, string> = {
       deuxExceptions: 'aVous', produitDefectueux: 'aVous', exception: 'aVous', prise: 'aVous', priseRepondue: 'attente', reglee: 'reglees', service: 'autre', envoiIncertain: 'aVous',
@@ -330,7 +332,7 @@ describe('liste des demandes en base (contre-revue U4)', { skip: URL_BASE ? fals
       auteurPerime: 'aVous', lectureImpossible: 'aVous', messageFil: 'aVous', autreFilInconnu: 'aVous',
       r1Brow: 'aVous', r1Flux: 'aVous', r1Planifie: 'traitees', r1Annule: 'aVous', r1Echec: 'aVous', r1Vieux: 'aVous', r1Manuelle: 'traitees', r1Gmail: 'traitees',
       r1Close: 'reglees', r1Redecide: 'autre', autreCourt: 'aVous', autreDemarchage: 'aVous',
-      ombreModele: 'traitees', ombreLaisse: 'attente', ombreRecrit: 'attente', ombreSansReponse: 'aVous', serviceEnvoye: 'traitees', ticketService: 'traitees', serviceAnnule: 'attente', notification: 'autre',
+      ombreModele: 'traitees', ombreLaisse: 'attente', ombreRecrit: 'attente', ombreSansReponse: 'aVous', serviceEnvoye: 'traitees', ticketService: 'futurlog' /* réunion du 21/12 : la réclamation attend Futurlog */, serviceAnnule: 'attente', notification: 'autre',
       dateGmail: 'autre', datePerimee: 'autre', dateEquipe: 'attente', ombreAncienne: 'attente', deuxFils: 'autre',
       humainCliente: 'aVous', humainClienteReglee: 'reglees', humainEquipe: 'attente', lecturePanne: 'aVous', lecturePanneSeule: 'aVous', lectureDivergente: 'aVous',
     };
@@ -338,7 +340,7 @@ describe('liste des demandes en base (contre-revue U4)', { skip: URL_BASE ? fals
     for (const l of lignes) {
       const nom = Object.entries(ids).find(([, v]) => v === l.id)![0];
       assert.equal(l.groupe, attendu[nom], `SQL : ${nom}`);
-      assert.equal(groupeDemande({ ...l, close: Boolean(l.close), envoiIncertain: Boolean(l.envoiIncertain), repondueDansGmail: Boolean(l.repondueDansGmail), reponsePrevueEnAttente: Boolean(l.reponsePrevueEnAttente), ombreTraite: Boolean(l.ombreTraite), serviceEnvoiDepuis: Boolean(l.serviceEnvoiDepuis), ticketService: Boolean(l.ticketService), derniereAttente: Boolean(l.derniereAttente) }), l.groupe, `fonction : ${nom}`);
+      assert.equal(groupeDemande({ ...l, close: Boolean(l.close), envoiIncertain: Boolean(l.envoiIncertain), repondueDansGmail: Boolean(l.repondueDansGmail), reponsePrevueEnAttente: Boolean(l.reponsePrevueEnAttente), ombreTraite: Boolean(l.ombreTraite), serviceEnvoiDepuis: Boolean(l.serviceEnvoiDepuis), ticketService: Boolean(l.ticketService), derniereAttente: Boolean(l.derniereAttente), futurlogDepuis: Boolean(l.futurlogDepuis), futurlogARepondu: Boolean(l.futurlogARepondu), attendFuturlog: Boolean(l.attendFuturlog) }), l.groupe, `fonction : ${nom}`);
     }
     // Les faits de la page : la date de la réponse Gmail, seulement quand elle compte.
     assert.equal((await faitsDeLaDemande(base.db, ids.reponseGmail!, MAINTENANT))?.reponseGmailLe?.toISOString(), h(2).toISOString());
@@ -509,8 +511,34 @@ describe('liste des demandes en base (contre-revue U4)', { skip: URL_BASE ? fals
     const avec = await demande('fil-g13-ticket', true);
     const sans = await demande('fil-g13-sans', false);
     assert.equal(Boolean((await lire(avec)).close), false);
-    assert.equal((await lire(avec)).g, 'traitees', 'une réclamation du service : « Traitées par le service », comme avant 30 jours');
+    assert.equal((await lire(avec)).g, 'futurlog', 'une réclamation du service encore chez Futurlog : « À Futurlog de répondre » (réunion du 21/12), jamais réglée');
     assert.equal((await lire(sans)).g, 'reglees', 'témoin : sans réclamation, la règle des 30 jours');
     assert.ok(!(await lireDemandes(db, 'reglees', null, MAINTENANT, 1)).lignes.some((l) => l.id === avec));
+  });
+
+  it('réunion du 21/12 : un message de l\'équipe à Futurlog sort la demande de « À vous de répondre » dès le clic ; la réponse de Futurlog au portail l\'y ramène', async () => {
+    const db = base.db;
+    const [p] = await db.insert(s.passages).values({ statut: 'reussi', mode: 'envoi', debut: h(30), fin: h(30), comptes: {} }).returning();
+    const lire = async (id: number) => (await db.select({ g: groupeEnBase(MAINTENANT) }).from(s.dossiers).where(sql`"dossiers"."id" = ${id}`))[0]!.g;
+    await db.insert(s.fils).values({ id: 'fil-fl-1221', etat: 'AUTO' });
+    const [d] = await db.insert(s.dossiers).values({ etat: 'AUTO', flux: 'flux_1', commande: '#19646', ouvertLe: h(20), majLe: h(20) }).returning();
+    await db.insert(s.dossiersFils).values({ dossierId: d!.id, filId: 'fil-fl-1221' });
+    await db.insert(s.decisions).values({
+      passageId: p!.id, filId: 'fil-fl-1221', messageGmail: 'm-fl-1221', versionRouteur: 'v-test', route: 'exception', routeAujourdhui: 'exception',
+      codeMessage: null, actions: [], motif: 'x', regle: '§test', urgente: false, dossierId: d!.id, decideLe: h(10),
+    });
+    assert.equal(await lire(d!.id), 'aVous', 'témoin : une exception sans suite');
+    const [t] = await db.insert(ticketsManuels).values({ dossierId: d!.id, commande: '#19646', sujet: 'Changement de point relais', texte: 'Bonjour', auteur: 'equipe@exemple.fr', statut: 'planifie', creeLe: h(1) }).returning();
+    assert.equal(await lire(d!.id), 'futurlog', 'le ticket demandé (même pas encore parti) compte comme une suite');
+    await db.update(ticketsManuels).set({ statut: 'annule' }).where(sql`"id" = ${t!.id}`);
+    assert.equal(await lire(d!.id), 'aVous', 'un ticket retiré avant le passage ne compte pas');
+    await db.update(ticketsManuels).set({ statut: 'envoye', ticketFuturlog: '777001', envoyeLe: h(1) }).where(sql`"id" = ${t!.id}`);
+    await db.insert(s.ticketsPortail).values({ ticketFuturlog: '777001', statut: 'attente_futurlog', statutBrut: 'waiting', commande: '#19646', creeLe: h(1), majLe: h(1), messages: 1,
+      dernierMessageLe: h(1), dernierAuteur: 'marchand', dernierMessageEmpreinte: 'a'.repeat(64), releveLe: h(0.5), dossierId: d!.id });
+    assert.equal(await lire(d!.id), 'futurlog');
+    await db.update(s.ticketsPortail).set({ statut: 'attente_nous', dernierAuteur: 'futurlog', dernierMessageLe: h(0.5) }).where(sql`"ticket_futurlog" = '777001'`);
+    assert.equal(await lire(d!.id), 'aVous', 'Futurlog a répondu dans MyFuturLog : à vous');
+    await db.insert(ticketsManuels).values({ dossierId: d!.id, ticketCible: '777001', texte: 'Merci', auteur: 'equipe@exemple.fr', statut: 'planifie', creeLe: h(0.2) });
+    assert.equal(await lire(d!.id), 'futurlog', 'on lui a répondu : de nouveau à Futurlog');
   });
 });

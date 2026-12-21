@@ -95,6 +95,7 @@ import { piecesDuManuel } from './pieces-manuel.ts';
 import { empreinteTexte, lireBrouillon, sansNosBrouillons, supprimerBrouillonManuel, texteDuManuel } from '../connectors/gmail-brouillons.ts';
 import type { BrouillonLu } from '../connectors/gmail-brouillons.ts';
 import { envoyerCourrier, envoyerMarketing, envoyerMessage, nouveauMessageId, trouverEnvoi } from '../connectors/gmail-envoi.ts';
+import { marquerFilLu } from '../connectors/gmail-lu.ts';
 import type { ConfigEnvoi, Courrier, CourrierMarketing, DemandeEnvoi } from '../connectors/gmail-envoi.ts';
 import { ErreurGmail, accessToken, estLimiteDeDebitEnvoi, estQuotaJournalier, getAttachment, getThread, reessais } from '../connectors/gmail.ts';
 import type { FilGmail } from '../connectors/gmail.ts';
@@ -3761,7 +3762,13 @@ export async function connecteursReels(a: AccesEcriture): Promise<ConnecteursEcr
     },
     ecriture: {
       lireFil: (id) => getThread(token, id).then(sansNosBrouillons),
-      envoyer: (d) => envoyerMessage({ token, boite: a.boite }, d),
+      // Réunion du 21/12 : une conversation à laquelle le service ou l'équipe vient de répondre n'est plus « non lue » dans Gmail. Après l'envoi réussi
+      // seulement, et sans effet sur son issue : un échec du marquage est tu (l'envoi est fait, jamais rejoué).
+      envoyer: async (d) => {
+        const r = await envoyerMessage({ token, boite: a.boite }, d);
+        await marquerFilLu(token, r.threadId ?? d.filId).catch(() => console.error('gmail_lu_echec envoi'));
+        return r;
+      },
       async commandeShopify(commande) {
         jeton ??= (await obtenirJeton(a.shopify)).jeton;
         const c = await commandeParNom(a.shopify, jeton, commande);
