@@ -84,7 +84,9 @@ export const FAITS_REDACTION = {
   commande_identifiee: 'une commande est identifiée et l\'identité de la cliente est confirmée (variable {commande} disponible)',
   prenom_connu: 'le prénom de la cliente est connu (variable {prenom})',
   commande_en_preparation: 'la commande identifiée n\'est pas encore expédiée',
-  commande_expediee: 'la commande identifiée est expédiée, pas encore livrée',
+  // MOINS-A-L-EQUIPE-1222 (dossier 798) : la règle vient du texte validé de Brow.X (T13, templates/client-commande-trop-avancee.fr.md) ; sans elle, le
+  // rédacteur refusait un échange de son cru, la phrase était retirée et il ne restait que « passez une nouvelle commande ».
+  commande_expediee: 'la commande identifiée est expédiée, pas encore livrée ; nous ne sommes plus en mesure de l\'annuler ni de la modifier (à dire si la cliente demande à l\'annuler, à la modifier ou à changer un produit)',
   commande_livree: 'la commande identifiée est livrée selon le transporteur',
   commande_annulee: 'la commande identifiée est annulée',
   // VOIEC-PIECE-LUE (ombre) : posé par traiterRedaction seul, quand une pièce non demandée lue a été levée (pieceLueAccusable). Son contenu n'est jamais donné.
@@ -764,6 +766,7 @@ export const SYSTEME_JUGE = [
   '  Nommer une demande (remboursement, échange, renvoi, annulation, avoir) et dire que nous l\'étudions ou la vérifions ne promet, ne refuse et ne tranche rien.',
   '  Exception : si <faits> porte remboursement_annonce, rappeler que nous procédons au remboursement de la commande est étayé et n\'est pas une promesse nouvelle ;',
   '  un montant, une date ou « déjà remboursée » restent hors périmètre.',
+  '  De même, si <faits> porte commande_expediee, dire que la commande ne peut plus être annulée ni modifiée n\'est pas un engagement.',
   '- Si <faits> porte suivi_joint, l\'état du colis et son lien de suivi sont ajoutés sous le gabarit : une question de suivi que le gabarit accuse est traitée',
   '  (repond toute) ; leur absence du gabarit n\'est pas un manque.',
   '- Si <faits> porte commande_connue, un gabarit qui demande le numéro de commande a repond partie.',
@@ -852,17 +855,24 @@ export function retirerMarqueurs(corps: string): string | null {
 // ELAGAGE-REDACTION-1222 : issues du code qu'une phrase seule peut porter ; une phrase non interrogative qui, lue seule, tombe sous l'une d'elles est
 // retirée. Le corps restant doit garder 40 caractères et passer tous les contrôles ; sinon rien n'est retiré (l'équipe).
 export const ISSUES_ELAGABLES: ReadonlySet<IssueRedaction> = new Set(['filtre', 'commercial', 'engagement', 'etat_non_etaye']);
+// MOINS-A-L-EQUIPE-1222 (dossier 798) : phrase qui s'appuie sur la précédente (« Vous pouvez passer une nouvelle commande », « Pour cela… », « Dans ce
+// cas… »). Si la précédente est retirée, elle reste seule et trompe la cliente : rien n'est élagué, la demande va à la réécriture ou à l'équipe.
+const SUITE_DE_PHRASE = /^\W*(?:(?:toutefois|cependant|neanmoins|en revanche|mais|si vous le souhaitez)\W+)?(?:vous (?:pouvez|pourrez|devez|devrez)|pour (?:cela|ce faire)|dans ce cas|il (?:vous )?suffit|sinon|a defaut|c est pourquoi|ainsi|de ce fait|par consequent|donc)\b/;
 const ELAGAGE_MIN = 40;
 export function elaguerPhrases(c: ControleRedaction, issue: IssueRedaction): { corps: string; retirees: number; controle: ReturnType<typeof controlerRedaction> } | null {
   if (!ISSUES_ELAGABLES.has(issue)) return null;
   let retirees = 0;
+  let precedenteRetiree = false;
+  let orpheline = false;
   const lignes = c.corps.normalize('NFC').split('\n').map((ligne) => ligne.split(/(?<=[.!?…])\s+/).filter((ph) => {
-    if (ph.trim() === '' || ph.includes('?')) return true;
-    const seule = controlerRedaction({ ...c, corps: ph, acte: 'information' });
-    if (seule.issue !== 'ok' && ISSUES_ELAGABLES.has(seule.issue)) { retirees += 1; return false; }
+    if (ph.trim() === '') return true;
+    const seule = ph.includes('?') ? null : controlerRedaction({ ...c, corps: ph, acte: 'information' });
+    if (seule !== null && seule.issue !== 'ok' && ISSUES_ELAGABLES.has(seule.issue)) { retirees += 1; precedenteRetiree = true; return false; }
+    if (precedenteRetiree && SUITE_DE_PHRASE.test(plie(ph))) orpheline = true;
+    precedenteRetiree = false;
     return true;
   }).join(' ').trimEnd());
-  if (retirees === 0) return null;
+  if (retirees === 0 || orpheline) return null;
   const corps = lignes.join('\n').replace(/\n{3,}/g, '\n\n').trim();
   if (corps.length < ELAGAGE_MIN) return null;
   const controle = controlerRedaction({ ...c, corps });

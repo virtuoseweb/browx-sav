@@ -20,7 +20,7 @@ import { router } from './route.ts';
 import type { Entree, Sortie } from './route/types.ts';
 
 import { client, CORPS_OK, FORMATION, JUGE_OK, redige, reprise } from './banc-redaction.ts';
-import { annonceUneSuite, codeRedactionDe, conditionsEtat, estCodeRedaction, estRedactionDeReprise, estSuiteFuturlog, elaguerPhrases, ISSUES_SECONDE_ECRITURE, motsDuGabarit, preparerRedaction, RAISONS_RECOURS_VOIE_C, SYSTEME_SECONDE } from './redaction.ts';
+import { FAITS_REDACTION, annonceUneSuite, codeRedactionDe, conditionsEtat, estCodeRedaction, estRedactionDeReprise, estSuiteFuturlog, elaguerPhrases, ISSUES_SECONDE_ECRITURE, motsDuGabarit, preparerRedaction, RAISONS_RECOURS_VOIE_C, SYSTEME_SECONDE } from './redaction.ts';
 import { ErreurModele, refuserAPersonnaliser } from './modeles.ts';
 import { construireMimeEnvoi } from '../connectors/gmail-envoi.ts';
 
@@ -725,6 +725,27 @@ describe('ELAGAGE-REDACTION-1222 : phrase refusée retirée à l\'envoi seul', (
     const c = ctrl('Votre colis arrivera dans trois jours.');
     assert.equal(elaguerPhrases(c, controlerRedaction(c).issue), null);
     assert.equal(elaguerPhrases(ctrl('Merci pour votre message, tout est noté de notre côté.'), 'sante'), null);
+  });
+
+  // MOINS-A-L-EQUIPE-1222 (dossier 798, cas réécrit) : la phrase qui répondait est retirée, « Vous pouvez passer une nouvelle commande » resterait seule.
+  it('phrase retirée suivie d\'une phrase qui s\'appuie sur elle : rien n\'est élagué', () => {
+    const refusee = 'Votre commande est déjà expédiée : nous ne pouvons plus l\'échanger.';
+    for (const suite of ['Vous pouvez passer une nouvelle commande sur le site.', 'Pour cela, il faut passer une nouvelle commande sur le site.', 'Toutefois, vous pouvez commander sur le site.']) {
+      for (const lien of [' ', '\n\n']) {
+        const c = { ...ctrl(`Merci pour votre message et votre confiance.${lien}${refusee}${lien}${suite}`), faitsCites: ['commande_expediee' as const], disponibles: ['commande_expediee' as const] };
+        assert.equal(controlerRedaction(c).issue, 'commercial');
+        assert.equal(elaguerPhrases(c, 'commercial'), null, suite);
+      }
+    }
+    const libre = { ...ctrl(`Merci pour votre message et votre confiance. ${refusee} Nous vérifions votre demande avec attention.`), faitsCites: ['commande_expediee' as const], disponibles: ['commande_expediee' as const] };
+    assert.equal(elaguerPhrases(libre, 'commercial')?.corps, 'Merci pour votre message et votre confiance. Nous vérifions votre demande avec attention.');
+  });
+
+  it('commande expédiée : la règle de Brow.X (T13) passe, dite avec ses mots, et le fait la donne au rédacteur', () => {
+    const corps = 'Votre commande est déjà expédiée : nous ne sommes malheureusement plus en mesure de l\'annuler ou de la modifier.';
+    assert.equal(controlerRedaction({ ...ctrl(corps), faitsCites: ['commande_expediee'], disponibles: ['commande_expediee'] }).issue, 'ok');
+    assert.equal(controlerRedaction({ ...ctrl(corps), faitsCites: [], disponibles: [] }).issue, 'etat_non_etaye');
+    assert.match(FAITS_REDACTION.commande_expediee, /plus en mesure de l'annuler ni de la modifier/);
   });
 });
 

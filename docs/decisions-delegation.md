@@ -1592,13 +1592,16 @@ Demande : « plusieurs fois le service délègue à l'équipe et fait rien car y
 - La consigne demandait de nommer un échange ou un renvoi, le filtre refusait le mot : « votre demande d'échange », « votre retour » passent ; « nous acceptons votre retour » est refusé
   (cette promesse passait avant).
 - Le juge refusait au hasard des textes justes : il relève d'abord chaque demande et le passage qui la traite, la source de chaque fait, puis conclut. Banc fictif (`eval/juge-redaction-run.ts`) :
-  59 sur 66 avant, 192 sur 192 puis 95 sur 96 après, aucun texte fautif accepté.
+  59 sur 66 avant, 208 sur 210 deux fois après ; un seul texte fautif accepté sur 6 essais (« nous vérifions ce point », trop vague, sans promesse).
 - Un message à deux demandes que le routeur ne sait pas trancher n'avait aucun fait : la commande retenue suffit (`core/recours.ts faitsSobres`).
 - Une pièce jointe non demandée arrêtait la demande avant l'IA : elle est lue, l'IA en accuse réception.
 - Un refus était définitif : une demande sans réponse est rejouée une fois quand la rédaction change (`SUFFIXE_REPRISE`, 14 jours, 10 par passage). Une réponse annulée, suspendue par un
   disjoncteur ou un rebond ne se rejoue pas.
 - Une cliente qui a écrit dans plusieurs conversations de la même demande reçoit une réponse, dans la dernière.
-- Mesure du 2026-12-22 sur une copie de la base, vrais messages, IA réelle, aucun envoi : 28 conversations laissées à l'équipe, 9 réponses avant les réglages, 14 après. Le reste est volontaire
-  (consigne glissée, expéditeur non authentifié, partenariat, démarchage, remerciement, essais internes) ou refusé par le juge (2).
-- Effet à la mise en production : les demandes en attente sont rejouées au passage suivant, donc une douzaine de réponses partent d'un coup. À valider par Simon avant la fusion.
+- Mesure du 2026-12-22 sur une copie de la base, vrais messages, IA réelle, aucun envoi : 26 conversations laissées à l'équipe, 13 réponses écrites, dont une à un essai interne. La plupart font patienter
+  (« nous vérifions… ») : le geste reste à l'équipe et la demande revient dans « À vous de répondre » (`ATTENTE-IA-1222`). Le reste est volontaire (consigne glissée, expéditeur non
+  authentifié, partenariat, démarchage, remerciement) ou refusé par le juge (3).
+- Dossier 798 : une cliente veut changer un produit d'une commande déjà expédiée ; la phrase qui répondait était retirée (« échanger »), il restait « Vous pouvez passer une nouvelle commande ».
+  Le fait `commande_expediee` donne maintenant la règle de Brow.X (T13 : ni annulée ni modifiée), et une phrase qui s'appuie sur une phrase retirée fait échouer l'élagage.
+- Effet à la mise en production : les demandes en attente sont rejouées, 10 au plus par passage : une douzaine de réponses partent sur environ trois passages. À valider par Simon avant la fusion.
 - Reste ouvert : `suite_envoi` (réponse d'une cliente à une réponse du service) reste en essai, décision de Simon ; une cliente qui écrit en anglais ou en espagnol reçoit une réponse en français.
