@@ -129,6 +129,7 @@ plancher_de() {
     jobs/ombre-humain.test.ts) echo 151 ;;
     jobs/emails-auto.test.ts) echo 26 ;;
     application/lib/droits-emails-auto.spec.ts) echo 5 ;;
+    application/lib/progression-base.spec.ts) echo 4 ;;
     jobs/gestes-executeur.test.ts) echo 102 ;;
     jobs/gestes-tva.test.ts) echo 12 ;;
     jobs/reponse-base-auto.test.ts) echo 9 ;;
