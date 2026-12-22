@@ -75,6 +75,7 @@ import type { DossierResume, ElementChronologie } from '../../../../../store/vue
 import { annuler, repondre } from './commandes-envoi-manuel.ts';
 import { traduireMessage } from './commandes-traduction.ts';
 import { EchangesFuturlog } from './echanges-futurlog.tsx';
+import { BrouillonGmail } from './brouillon-gmail.tsx';
 import { EnvoisProgrammes } from './envoi-programme.tsx';
 import { NotesDemande } from './notes.tsx';
 import { LiensDirects } from './liens-directs.tsx';
@@ -518,6 +519,7 @@ function Repondre({ x }: { x: DonneesDemande }) {
       <EnvoisProgrammes dossierId={d.id} attente={attente} enAttente={enAttente} chronologie={chronologie} lecture={x.lecture} maintenant={maintenant} annuler={annuler} />
       {/* Emplacement réservé à la réponse proposée (lot IA-5) : vide tant qu'il n'y a pas de proposition, et rien n'est annoncé. */}
       <div data-emplacement="proposition" hidden />
+      <Suspense fallback={null}><BrouillonGmail lecture={x.lecture} /></Suspense>
       {fils.length > 0 && <Suspense fallback={null}><ReponsesTypesLues x={x} /></Suspense>}
       <form action={repondre} className="formulaire dm-formulaire" data-envoi-manuel={ouvert ? 'actif' : 'coupe'}>
         <input type="hidden" name="dossier" value={d.id} />

@@ -1529,3 +1529,9 @@ part à la fin de ce passage (second `traiterManuels`), et non plus au créneau 
   jamais pour `demande_equipe` ni `annulation_avant_expedition`. Affichage seulement : l'état de la fiche ne change pas.
 - `FORMULAIRES-MELES-1221` : Gmail range ensemble deux formulaires de même objet ; l'objet porte désormais une référence unique, et un fil déjà mêlé garde l'identité du dernier formulaire, jamais authentifié (à l'équipe).
 - Colisée chez Futurlog (35) : fait en alerte « trop tard pour changer » (règle de Brow.X du 2026-12-16). Liste du portail Futurlog lue par quatre pages à la fois. Réponse programmée annulée : le texte revient dans le champ.
+
+## Brouillon Gmail : prévenir sans bloquer (`BROUILLON-PREVENIR-1222`, Brow.X, 2026-12-22)
+
+- Décision de Brow.X (carte, « Prévenir sans bloquer ») : un brouillon de l'équipe oublié dans Gmail n'empêche plus d'envoyer une réponse écrite dans l'application. La demande affiche « Un brouillon Gmail existe déjà pour cette cliente », avec son texte replié ; le brouillon reste dans Gmail, rien n'est supprimé.
+- Remplace, pour la réponse écrite dans l'application seulement, le refus `brouillon_equipe_autre_fil` (`CR4a`, côté manuel) et l'arrêt sur un brouillon du même fil, à l'écriture comme au passage (`jobs/envoi-manuel.ts sansBrouillons`).
+- Inchangé : un envoi automatique est toujours retenu par un brouillon de l'équipe (`CR4a`, `S4-REPRISE-BROUILLON-SEUL-NON-PROUVE`), une campagne aussi ; une réponse déjà partie (fil ou autre conversation) refuse toujours.

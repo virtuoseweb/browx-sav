@@ -240,7 +240,8 @@ Juste avant l’envoi, le service relit la conversation. Si la cliente a écrit 
 - Si elle écrit après votre clic, aucune phrase n’apparaît. « Ce que le service a fait, en résumé » dit « Votre réponse a été annulée. ». Relisez son message avant de répondre de nouveau.
 
 Quand « Envoyer » est grisé, la raison s’écrit sous le bouton : pause, envois pas encore ouverts, message déjà en attente, réponse déjà en cours.
-Après le clic, deux refus à connaître : « Une réponse est déjà partie depuis son dernier message : rien ne part » et « Un brouillon attend dans Gmail pour cette cliente. Envoyez-le ou supprimez-le d’abord. »
+Après le clic, un refus à connaître : « Une réponse est déjà partie depuis son dernier message : rien ne part ».
+Si un brouillon plus récent que le dernier message attend dans Gmail, l’écran vous prévient : « Un brouillon Gmail existe déjà pour cette cliente. » Vous pouvez envoyer quand même ; le brouillon reste dans Gmail.
 Un message vide, ou réduit à la signature, est refusé.
 
 Si l’écran dit « Je ne sais pas si votre réponse est partie : vérifiez dans Gmail, puis prévenez Simon avant de répondre de nouveau », regardez les messages envoyés dans Gmail. Ne réécrivez pas avant d’avoir vérifié.
