@@ -1,5 +1,7 @@
 # Suivi · Brow.X SAV
 
+- [x] `LITIGES-FUTURLOG-1222` : écran « Litiges Futurlog » (`/litiges`, migration 0105, bouton sur la page d'une demande) ; rien ne part vers Futurlog. « À vérifier » lit aussi les remboursements faits dans Shopify ; « Pas un litige » écarte une commande.
+
 
 ## Réunion du 2026-12-17 et demandes du 2026-12-19 au soir
 

@@ -1563,3 +1563,15 @@ Demande : « un écran pour pouvoir définir les emails automatique qu'on veut s
   même fil. Les demandes closes à tort en bloc avant le 2026-12-22 sont remises en attente par le passage, sans clic (Brow.X, 2026-12-22 : « je veux que ça soit automatique », `jobs/passage.ts
   remiseEnAttenteDuPassage`, `application/lib/rouvrir-en-attente.ts`), journalisées `demande_rouverte` par `service` ; un « C'est réglé » donné depuis n'est jamais défait.
 - « Pourquoi laissées » passe dans l'Espace Simon (administration seule).
+
+## LITIGES-FUTURLOG-1222 (2026-12-22, demande de Brow.X)
+
+Demande : un problème de livraison est la responsabilité de Futurlog, qui doit dédommager Brow.X ; garder les litiges dans l'application pour réclamer correctement.
+
+Choix (`core/litiges.ts`, `store/litiges.ts`, migration 0105, écran `/litiges`) :
+- Une ligne par commande et cause, sans donnée de cliente. Le service propose, une personne dit que la faute est celle de Futurlog. Rien n'est envoyé à Futurlog.
+- « À vérifier » est une lecture : réclamation (ticket du service F1, F2 ou F3, ou ticket lu au portail) ET coût (remboursement lu dans Shopify par la table des ventes, fiche de remboursement faite ou renvoi fait, jamais un essai), sans litige noté. Le total de Shopify fait foi sur les fiches : l'équipe rembourse surtout dans Shopify (au 2026-12-22 : aucune fiche faite ni renvoi fait dans l'application ; 171 commandes avec un ticket Futurlog et un remboursement Shopify, 7 379 € depuis juillet). « Pas un litige » écarte une commande : elle reste lisible, sans suite. F6, F7 et F9 (annulation, adresse, retour) ne sont pas des réclamations.
+- Cause proposée : F1 colis perdu, F2 erreur de préparation, F3 livré non reçu, sinon « autre ». Montant prérempli seulement si tous les remboursements de la commande sont chiffrés.
+- Transitions : à réclamer vers réclamé ou sans suite ; réclamé vers accepté, refusé, réglé ou sans suite ; accepté vers réglé ou sans suite ; refusé vers réclamé ou sans suite. « Réglé » demande le montant reçu (0 permis).
+
+Mesuré : contrôle des types (racine et application), `node --test` à la racine (6 611 sur 6 611), `npm test` dans l'application (2 411 sur 2 411), les trois fichiers de test neufs qui lisent une base, les fichiers de `store/` qui en lisent une, ceux de `application/lib/` et ceux de `jobs/` et `scripts/` (chacun sur base neuve), huit mutants tués. Un test chronométré de `core/enquete.test.ts` (Shopify lent) a échoué une fois pendant que les tests sur base tournaient en parallèle, puis a passé. Écran vu en démonstration locale (données fictives), ordinateur et téléphone : noter, écarter, réclamer, réglé, bloc d'une demande. Le total minimal 2 603 est calculé (2 580 plus 23), la CI le mesure.

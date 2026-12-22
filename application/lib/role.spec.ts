@@ -116,7 +116,7 @@ describe('menu par rôle', () => {
     assert.equal(m.length, 1);
     assert.equal(m[0]!.titre, null);
     assert.deepEqual(m[0]!.entrees.map((e) => [e.libelle, e.href]), [
-      ['Aujourd’hui', '/'], ['À traiter', '/dossiers'], ['Notifications', '/notifications'], ['À confirmer', '/remboursements'], ['Clientes', '/clients'], ['Colis revenus', '/colis-revenus'], ['Non expédiées', '/commandes-non-expediees'], ['Stocks', '/stocks'], ['Mes chiffres', '/business'],
+      ['Aujourd’hui', '/'], ['À traiter', '/dossiers'], ['Notifications', '/notifications'], ['À confirmer', '/remboursements'], ['Clientes', '/clients'], ['Colis revenus', '/colis-revenus'], ['Non expédiées', '/commandes-non-expediees'], ['Litiges Futurlog', '/litiges'], ['Stocks', '/stocks'], ['Mes chiffres', '/business'],
       ...(EMAILS_PRETE ? [['E-mails clientes', '/emails/automatiques']] : []), ['Base de connaissance', '/connaissance'], ['Parcours', '/parcours'], ['Réglages', '/reglages'],
     ]);
     assert.deepEqual(m[0]!.entrees.filter((e) => e.compteur !== undefined).map((e) => [e.href, e.compteur]), [['/notifications', 'notifications'], ['/remboursements', 'remboursements'], ['/connaissance', 'connaissance']],

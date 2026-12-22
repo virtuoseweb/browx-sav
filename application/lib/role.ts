@@ -89,6 +89,8 @@ const EQUIPE: readonly EntreeMenu[] = [
   { href: '/colis-revenus', libelle: NAVIGATION.colisRevenus },
   // COMMANDES-NON-EXPEDIEES-1219 : commandes payées que Futurlog n'a pas expédiées dans le délai, avec le ticket à préparer.
   { href: '/commandes-non-expediees', libelle: NAVIGATION.commandesNonExpediees },
+  // LITIGES-FUTURLOG-1222 : ce que le logisticien doit à Brow.X, réclamé et réglé.
+  { href: '/litiges', libelle: NAVIGATION.litiges },
   { href: '/stocks', libelle: NAVIGATION.stocks },
   { href: '/business', libelle: NAVIGATION.chiffres },
   ...(EMAILS_PRETE ? [{ href: '/emails/automatiques', libelle: NAVIGATION.emails, aussi: ['/emails'] }] : []),

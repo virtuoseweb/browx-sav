@@ -3,6 +3,8 @@
 import { CLE_CAMPAGNE_JOURNAL, CLE_LANCEMENT, CLE_LEVEE_MANUEL, CLE_MAIN_PRISE, CLE_MAIN_RENDUE, CLE_RELANCE_FIL, MOTIF_VERIFICATIONS } from '../../store/reglages.ts';
 import { CLE_ALERTE_ACQUITTEE, CLE_EXCEPTION_TRAITEE } from '../../store/traitement.ts';
 import { CLE_RECLAMATION_REGLEE } from '../../store/suivi-reclamation.ts';
+import { CLE_LITIGE } from '../../store/litiges.ts';
+import { ETATS as ETATS_LITIGE_EN_MOTS } from './vocabulaire-litiges.ts';
 import { MOTIF_RETOUR_FICHIER } from '../../store/modeles.ts';
 import { MODE_PASSAGE, STATUT_ENVOI_MANUEL, TYPE_CAMPAGNE } from './libelles.ts';
 import { NOM_MODELE } from './modeles.ts';
@@ -121,6 +123,7 @@ export function libelleCleJournal(cle: string): string | null {
   if (Object.hasOwn(LIBELLES_RECLAMATION, cle)) return LIBELLES_RECLAMATION[cle]!;
   if (cle === CLE_RECLAMATION_REGLEE) return 'Réclamation réglée par l’équipe';
   if (cle === CLE_EXCEPTION_TRAITEE) return 'Exception';
+  if (cle === CLE_LITIGE) return 'Litige Futurlog';
   if (cle === CLE_ALERTE_ACQUITTEE) return 'Alerte';
   const code = MODELE.exec(cle)?.[1];
   const v = VALEUR.exec(cle)?.[1];
@@ -209,6 +212,7 @@ const nombre = (v: string): string => new Intl.NumberFormat('fr-FR').format(Numb
 
 // Valeur d'un réglage en clair.
 function valeur(cle: string, v: string): string {
+  if (cle === CLE_LITIGE) return Object.hasOwn(ETATS_LITIGE_EN_MOTS, v) ? ETATS_LITIGE_EN_MOTS[v as keyof typeof ETATS_LITIGE_EN_MOTS] : v === 'corrige' ? 'montant ou ticket corrigé' : v;
   if (cle === 'agent_actif') return v === 'oui' ? 'ouvert' : v === 'non' ? 'coupé' : v;
   if (cle === 'agent_modele') return Object.hasOwn(MODELES_AGENT, v) ? MODELES_AGENT[v]! : v;
   if (cle === 'agent_questions_jour') return /^\d+$/.test(v) ? `${v} question${v === '1' ? '' : 's'}` : v;
@@ -335,6 +339,7 @@ export function phraseJournal(l: LigneJournal): { changement: string; motif: str
     const n = /^ticket (\d+)$/.exec(l.motif ?? '')?.[1];
     return { changement: `réclamation${n ? ` n° ${n}` : ''} : ${l.apres === 'leve' ? 'levée' : l.apres}`, motif: null, codes };
   }
+  if (l.cle === CLE_LITIGE && l.avant === null) return { changement: `noté : ${valeur(l.cle, l.apres)}`, motif: l.motif, codes };
   if (l.cle === CLE_EXCEPTION_TRAITEE) {
     return { changement: l.apres === 'traitee' ? 'marquée traitée' : l.apres === 'a_traiter' ? 'rouverte : à traiter' : `${l.avant ?? ''} → ${l.apres}`, motif: issue(l.motif), codes };
   }

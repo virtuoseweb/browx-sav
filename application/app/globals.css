@@ -392,6 +392,7 @@ td.nombre, th.nombre { text-align: right; }
 .pile { display: grid; gap: var(--e-4); }
 .deux { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: var(--e-6); align-items: start; }
 .rangee-serree { gap: var(--e-1) var(--e-2); }
+.rangee-haut { align-items: flex-start; }
 .td-court { white-space: nowrap; }
 .empilable td.td-court { white-space: nowrap; }
 /* Cellule courte (état d'un dossier, n° et date) : son groupe reste sur une ligne, un flex qui passe à la ligne annulerait le nowrap

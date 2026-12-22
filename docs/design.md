@@ -131,7 +131,7 @@ Pas de 64, 100 ni 9999 px dans l'application. Seul cercle permis : la pastille d
   - L'état, le champ et les compteurs sont lus par le layout : ils datent du dernier chargement complet de la page, pas de la navigation interne.
 - **Menu latéral** : 240 px, collant sous la barre, défile seul ; lignes de 32 px en `body-sm`, rayon 6 px ; ligne active en `marque-deep`
   sur `marque-soft`, graisse 600, avec un indicateur `marque` de 3 px à gauche, inactive en `body`. **Équipe** : treize entrées (Aujourd'hui, À traiter, Notifications,
-  À confirmer, Clientes, Colis revenus, Non expédiées, Stocks, Mes chiffres, E-mails clientes, Base de connaissance, Parcours, Réglages) en un seul groupe **sans intitulé** ;
+  À confirmer, Clientes, Colis revenus, Non expédiées, Litiges Futurlog, Stocks, Mes chiffres, E-mails clientes, Base de connaissance, Parcours, Réglages) en un seul groupe **sans intitulé** ;
   À confirmer (route `/remboursements` ; remboursements à valider et actions à confirmer) et Base de connaissance (informations à vérifier)
   portent leur compteur, absent à zéro, « ? » en `etat-echec` si la lecture échoue ; pour À confirmer, si une seule des deux lectures échoue,
   le compte connu suivi de « ? » (« 1 ? » : au moins 1, le reste non compté), dit en mots pour les lecteurs d'écran. **Administration** : les mêmes, puis un groupe
