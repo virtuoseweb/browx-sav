@@ -49,9 +49,11 @@ import type { EntreeSuite } from '../core/suite-classifieur.ts';
 import { causeLevee, lectureDeSuite } from '../core/suite.ts';
 import type { LectureSuite, SortieClassifieurSuite } from '../core/suite.ts';
 import { stripQuoted } from '../core/anonymize.ts';
-import { compteurRedaction, FLUX_REDACTION, PREFIXE_REPRISE, preparerReprise, redactionEnvoyable, traiterRedaction } from '../core/redaction.ts';
+import { nouveauMessageId } from '../connectors/gmail-adresses.ts';
+import { codeRedactionDe, compteurRedaction, corpsRedaction, FLUX_REDACTION, PREFIXE_REPRISE, PREFIXE_SUITE_FUTURLOG, preparerReprise, redactionEnvoyable, redigerSuiteFuturlog, traiterRedaction } from '../core/redaction.ts';
 import { appelsRedactionDuJour, depotRedaction, lireReglagesRedaction, tablesRedactionPresentes } from '../store/redactions.ts';
-import { blocFichesRedaction, lireRedactionDeSimulation, reglagesRedactionEnvoi } from '../store/redaction-envoi.ts';
+import { blocFichesRedaction, cibleSuiteFuturlog, lireRedactionDeSimulation, planifierLigneRedaction, reglagesRedactionEnvoi } from '../store/redaction-envoi.ts';
+import type { CibleSuiteFuturlog } from '../store/redaction-envoi.ts';
 import { blocModelesProches, indexerModeles } from '../core/modeles-proches.ts';
 import type { EntreeA, EntreeB, ResultatClassifieur, ResultatStructure, UsageClassifieur } from '../core/classifieurs.ts';
 import { exigerCleHachage } from '../core/hachage.ts';
@@ -82,7 +84,7 @@ import { appliquerConsigne, cleFine, consignesApplicables, contexteDeCas, jugeme
 import type { ConsigneActive, ExempleGarde } from '../core/consignes-equipe.ts';
 import { appliquerEtiquette } from '../core/etiquettes.ts';
 import type { PositionEtiquette } from '../core/etiquettes.ts';
-import { pieceLueAccusable } from '../core/exclusions-dures.ts';
+import { consigneLue, pieceLueAccusable } from '../core/exclusions-dures.ts';
 import { traiterSignalement } from '../core/signalement.ts';
 import type { BudgetRecours, ChoisirRecours, SortieRecours } from '../core/recours.ts';
 import type { AppelPiece, BudgetPieces, ClientPieces, DescriptionPiece } from '../core/lecture-pieces.ts';
@@ -137,7 +139,7 @@ import { MESSAGE_FIL_VIDE, MODES_PASSAGE, ecartes as ecartesTable, observationsC
 import type { AuteurMessage, ModePassage, StatutEnvoiManuel } from '../store/schema.ts';
 import {
   SANS_ETAT_STOCKE, SUFFIXE_REJEU, analyserFil, auteurDuDernierMessage, autreCommande, calculerDoublons, commandeLue, construireEntree, couperAvantReponse,
-  deuxJoursOuvresAvant, elusDesDoublons, commandeAttendueSimulee, envoiSimule, etatStockeDeSimule, repriseParSuite, exceptionHorsRouteur, faitsModifiablesLus, groupesDoublons, historiqueDesEnvois, lireMailFuturlog, nosEnvois, echangesDuFil, rebondApresNotreEnvoi,
+  deuxJoursOuvresAvant, elusDesDoublons, commandeAttendueSimulee, envoiSimule, etatStockeDeSimule, repriseParSuite, exceptionHorsRouteur, faitsModifiablesLus, groupesDoublons, historiqueDesEnvois, lireMailFuturlog, nosEnvois, echangesDuFil, texteDuLogisticien, deLEquipe, rebondApresNotreEnvoi,
   attendLaPrecision, numerosCites, objetClassifieur, origineDeLaDemande, texteClassifieur, texteClassifieurAvecOrigine, texteUnite, vueDeExpeditions, ombreFormulaire,
 } from './entree.ts';
 import type { CandidatDoublon, DemandeLue, Ecart, EtatSimule, EtatStocke, FilAnalyse, MailFuturlog, PaireObservation, ParametresEntree } from './entree.ts';
@@ -444,6 +446,7 @@ export interface Stockage {
   // Jamais en rejeu. Optionnel : un faux stockage de test sans lui ne rattache rien.
   // Lot A2 : `ctx` porte le passage et la version de l'exception `mail_futurlog_a_lire` (écrite par le magasin pour tout mail neuf autre que `recue`).
   rattacherMailFuturlog?(m: Extract<MailFuturlog, { type: 'lu' }>, ctx: { passageId: number; versionRouteur: string; compter?: (nom: string) => void }): Promise<IssueRattachement>;
+  cibleSuiteFuturlog?(messageGmail: string): Promise<CibleSuiteFuturlog | null>; // SUITE-FUTURLOG-1222 (store/redaction-envoi.ts)
   // Lot A2 : formules et séparateur des e-mails Futurlog réglés (store/enquetes.ts lireReglagesFuturlog), lus au début du passage. Jamais en rejeu.
   // Absent : aucun réglage (tout mail lu est `autre`, donc à lire par l'équipe).
   reglagesFuturlog?(): Promise<ReglagesMailFuturlog>;
@@ -569,6 +572,10 @@ export interface ParametresPassage {
   // (core/redaction.ts redactionEnvoyable), sinon null. Une panne est comptée, jamais levée ; la décision reste l'exception dans tous les cas.
   // ESCALIER-REDACTION-1222 : `echanges` posé, fil repris par l'équipe où la cliente attend une réponse (messages d'avant, en mémoire seulement).
   redactionEnvoi?: (c: { filId: string; rang: number; sortie: Readonly<Sortie>; apres: Readonly<Sortie>; entree: Readonly<Entree>; message: { objet: string; texte: string }; noms: string[]; compter: (cle: string) => void; echanges?: string }) => Promise<number | null>;
+  // SUITE-FUTURLOG-1222 (Brow.X, 2026-12-22) : suite à la cliente après une réponse de Futurlog au ticket de son dossier, sous les mêmes conditions que
+  // `redactionEnvoi` (passage réel, `redaction_envoi` = `envoi`) : rédaction (voie C, échanges du fil + réponse du logisticien), contrôle, juge, puis
+  // planification de la ligne `REDACTION:<id>` (jobs/actions.ts l'envoie comme toute rédaction). Gardes du fil vérifiées avant par le passage.
+  suiteFuturlog?: (c: { cible: CibleSuiteFuturlog; messageGmail: string; message: { objet: string; texte: string }; echanges: string; noms: string[]; compter: (cle: string) => void }) => Promise<void>;
   // Fils qui ont un envoi manuel en attente (lot L6, store/envois-manuels.ts), lus APRÈS le traitement des envois manuels du passage : le routeur
   // ne les décide pas dans ce passage (jamais deux réponses), et le curseur ne dépasse pas leur dernier message (un fil dont la ligne est ensuite
   // annulée est relu au passage suivant, jamais perdu). Absent ou vide : aucun fil sauté (toujours absent en rejeu). Lot L7a : la valeur est le statut
@@ -794,6 +801,9 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
   // Lot IA-2 : e-mails Futurlog vus à la lecture des fils (avant toute analyse : un e-mail Zendesk marqué réponse automatique est écarté
   // par analyserFil), rattachés après les décisions. Jamais en rejeu. Le fil lui-même suit son chemin habituel (exclusion, jamais de réponse).
   const mailsFuturlog = new Map<string, MailFuturlog>();
+  // SUITE-FUTURLOG-1222 : texte des e-mails Futurlog lus, en mémoire pour la suite à la cliente (jamais gardé), et lecture du fil sans cette capture.
+  const textesFuturlog = new Map<string, string>();
+  let lireFilBrut = sources.lireFil;
   if (rejeu === null) {
     // Lot A2 : réglages lus une fois, avant toute lecture de fil. Illisibles (ou en échec) : compté, et lecture sans réglage (tout mail va à l'équipe).
     let reglagesMails: ReglagesMailFuturlog = SANS_REGLAGE;
@@ -805,6 +815,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
       }
     }
     const lireOrigine = sources.lireFil;
+    lireFilBrut = lireOrigine;
     sources = {
       ...sources,
       async lireFil(id: string) {
@@ -812,6 +823,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
         for (const m of lu.messages) {
           const x = lireMailFuturlog(m, reglagesMails);
           if (x !== null) mailsFuturlog.set(m.id, x);
+          if (x?.type === 'lu') textesFuturlog.set(m.id, texteDuLogisticien(m.texte, reglagesMails.separateur));
         }
         return lu;
       },
@@ -1848,12 +1860,56 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
       continue;
     }
     if (!stockage.rattacherMailFuturlog) continue;
+    let issue: IssueRattachement;
     try {
-      compter(`mail_futurlog_${await stockage.rattacherMailFuturlog(m, { passageId: p.passageId, versionRouteur, compter })}`);
+      issue = await stockage.rattacherMailFuturlog(m, { passageId: p.passageId, versionRouteur, compter });
+      compter(`mail_futurlog_${issue}`);
     } catch {
       compter('mail_futurlog_en_echec');
+      continue;
+    }
+    if (issue !== 'rattache_equipe' || p.suiteFuturlog === undefined || stockage.cibleSuiteFuturlog === undefined || rejeu !== null || campagne) continue;
+    try {
+      await suivreMailFuturlog(m, p.suiteFuturlog, stockage.cibleSuiteFuturlog);
+    } catch (e) {
+      if (estArret(e)) throw e;
+      compter('suite_futurlog_en_echec');
     }
   }
+  // SUITE-FUTURLOG-1222 (Brow.X, 2026-12-22 : « si entre temps on a eu une réponse Futurlog qui devrait donner suite à une demande client […] on le fait,
+  // même si avant un agent humain s'est occupé d'une partie du cas ») : e-mail de Futurlog rattaché à l'équipe (ni accusé, ni constat) d'un ticket dont
+  // ce n'est pas le premier e-mail. Le fil de la cliente est relu : même demandeur authentifié, aucun texte masqué ni consigne, et rien d'écrit depuis
+  // la réponse du logisticien (ni l'équipe, ni le service, ni la cliente : son message suit alors son propre chemin). L'exception de l'équipe reste.
+  async function suivreMailFuturlog(m: Extract<MailFuturlog, { type: 'lu' }>, suite: NonNullable<ParametresPassage['suiteFuturlog']>, cibler: NonNullable<Stockage['cibleSuiteFuturlog']>): Promise<void> {
+    const non = (raison: string): void => compter(`suite_futurlog_${raison}`);
+    const logisticien = textesFuturlog.get(m.messageGmail) ?? '';
+    if (logisticien === '') return non('texte_vide');
+    const cible = await cibler(m.messageGmail);
+    if (cible === null) return non('sans_cible');
+    if (cible.premier) return non('premier_mail');
+    if (cible.demandeurHache === null) return non('demandeur_inconnu');
+    const fil = await lireFilBrut(cible.filId);
+    const nos = nosEnvois((await stockage.envoisDuFil(cible.filId)).nos);
+    const a = analyserFil(fil, p.boite, nos);
+    if (a.type !== 'retenu') return non('fil_ecarte');
+    const f = a.fil;
+    if (!f.expediteur.authentifie || f.expediteur.replyToDifferent || f.expediteur.adresseBrowX) return non('non_authentifie');
+    if (hacherDemandeur(f.demandeur) !== cible.demandeurHache) return non('demandeur_change');
+    if (f.exclusion !== null || f.masqueSansPlace || f.texteMasque !== '') return non('texte_masque');
+    const texte = texteClassifieur(f);
+    if (consigneLue(texte)) return non('consigne');
+    const recu = new Date(m.recuLe).getTime();
+    const apres = fil.messages.filter((x) => x.date > recu);
+    if (apres.some((x) => deLEquipe(x, p.boite))) return non('deja_suivie');
+    if (apres.length > 0) return non('cliente_a_ecrit');
+    const avant = echangesDuFil(fil, p.boite, nos, Number.POSITIVE_INFINITY, stripQuoted);
+    const echanges = `${avant === null ? '' : `${avant}\n\n`}Logisticien : ${logisticien}`;
+    await suite({
+      cible, messageGmail: f.dernierMessage, message: { objet: objetClassifieur(f), texte }, echanges,
+      noms: [f.expediteur.nomAffichage, ...nomsDesFormules(texte)].filter((n): n is string => typeof n === 'string' && n !== ''), compter,
+    });
+  }
+
   let enquete: BilanExecution['enquete'];
   if (rejeu === null && cibles === null && p.enquetes) {
     // Texte du client : seulement celui des fils lus dans ce passage (aucune relecture Gmail pour l'enquête).
@@ -2327,6 +2383,7 @@ export function stockageReel(db: Db): Stockage {
     },
     garderEtatsFuturlog: (lignes) => garderEtatsFuturlog(db, lignes),
     rattacherMailFuturlog: (m, ctx) => rattacherMailFuturlog(db, m, ctx),
+    cibleSuiteFuturlog: (id) => cibleSuiteFuturlog(db, id),
     reglagesFuturlog: () => lireReglagesFuturlog(db),
     blocagesRelance: (filId) => lireBlocagesRelance(db, filId),
     validationDuFil: (filId) => validationDuFil(db, filId),
@@ -2482,11 +2539,15 @@ function passageManuelsSeuls(base: ReturnType<typeof ouvrir>, config: Config, d:
 // (relu ici ; illisible : fermé), en passage `envoi` seulement (aucun appel quand rien ne peut partir), hors rejeu et hors campagne, avec un client Claude, la migration 0062 appliquée et le plafond mensuel lisible et non
 // atteint. Plafonds de la rédaction (`redaction_max_jour`, par passage) et disjoncteur : ceux de l'ombre (core/redaction.ts compteurRedaction). Chaque appel
 // écrit sa ligne appels_ia ; la rédaction garde sa ligne `redactions` (clé : fil, rang, `passage-<id>`) ; l'id rendu est celui d'une ligne envoyable.
-export async function redactionEnvoiDuPassage(
+// Ressources de la voie C du passage réel, partagées par la rédaction des exceptions et la suite d'une réponse de Futurlog (un seul compteur du jour).
+// undefined : voie C fermée (mode, rejeu, campagne, réglage, tables, budget, lecture illisible).
+interface VoieCDuPassage { client: ClientEnquete; depot: ReturnType<typeof depotRedaction>; compteur: ReturnType<typeof compteurRedaction>; base: string | undefined; index: ReturnType<typeof indexerModeles>; maxJour: number }
+async function voieCDuPassage(
   db: Db, client: ClientEnquete | null, o: { passageId: number; mode: ModePassage; rejeu: number | null; campagne: number | null },
-): Promise<ParametresPassage['redactionEnvoi']> {
+): Promise<VoieCDuPassage | undefined> {
   if (o.mode !== 'envoi' || o.rejeu !== null || o.campagne !== null || client === null) return undefined;
   if (!(await reglagesRedactionEnvoi(db)).ouvert) return undefined;
+  const reglages = await reglagesRedactionEnvoi(db);
   let compteur: ReturnType<typeof compteurRedaction>;
   try {
     if (!(await tablesRedactionPresentes(db))) return undefined;
@@ -2500,6 +2561,15 @@ export async function redactionEnvoiDuPassage(
   // (MODELES-PROCHES-1219, lues en premier). Une lecture en échec : sans ce bloc (le juge refuse alors ce qui n'est pas étayé : l'équipe).
   const base = await blocFichesRedaction(db);
   const index = indexerModeles(CODES_MODELE.filter((code) => !estCodeTicket(code) && !(estCodeNouveau(code) && estTicketNouveau(code))).flatMap((code) => { try { return [{ code, md: lireMd(fichierDuModele(code)) }]; } catch { return []; } }));
+  return { client, depot, compteur, base, index, maxJour: reglages.maxJour };
+}
+
+export async function redactionEnvoiDuPassage(
+  db: Db, client: ClientEnquete | null, o: { passageId: number; mode: ModePassage; rejeu: number | null; campagne: number | null }, voie?: VoieCDuPassage | undefined,
+): Promise<ParametresPassage['redactionEnvoi']> {
+  const v = voie ?? await voieCDuPassage(db, client, o);
+  if (v === undefined) return undefined;
+  const { depot, compteur, base, index } = v;
   return async (c) => {
     // ESCALIER-REDACTION-1222 : fil repris par l'équipe (échanges posés) : clé `reprise-passage-<id>` (seule une telle ligne passe le gel, jobs/actions.ts),
     // demande relue comme un premier message (preparerReprise), échanges remis au rédacteur et au juge, jamais apprise comme modèle.
@@ -2510,7 +2580,7 @@ export async function redactionEnvoiDuPassage(
     }
     const simulation = { filId: c.filId, rang: c.rang, versionOmbre: `${reprise === null ? '' : PREFIXE_REPRISE}passage-${o.passageId}` };
     const modeles = blocModelesProches(index, `${c.message.objet} ${stripQuoted(c.message.texte)}`)?.texte;
-    await traiterRedaction(depot, client, {
+    await traiterRedaction(depot, v.client, {
       ...(reprise === null ? { sortie: c.sortie, apres: c.apres, entree: c.entree } : { sortie: reprise.sortie, entree: reprise.entree, echanges: c.echanges!, sansApprentissage: true }),
       message: c.message, texte: stripQuoted(c.message.texte), noms: c.noms, simulation, envoi: true,
       ...(base === undefined ? {} : { base }), ...(modeles === undefined ? {} : { modeles }),
@@ -2520,6 +2590,32 @@ export async function redactionEnvoiDuPassage(
     const refus = redactionEnvoyable(l);
     if (refus !== null) c.compter(`redaction_envoi_refuse_${refus}`);
     return refus === null ? l.id : null;
+  };
+}
+
+// SUITE-FUTURLOG-1222 : rédaction et planification de la suite à la cliente après une réponse de Futurlog (ParametresPassage.suiteFuturlog). Une rédaction
+// par e-mail de Futurlog (clé `reprise-futurlog-<id du mail>`, jamais rejouée) ; envoyable seulement si contrôles, juge sans réserve et aucun marqueur ;
+// ligne `REDACTION:<id>` sous le plafond du jour, répondant au dernier message de la cliente.
+export function suiteFuturlogDuPassage(db: Db, v: VoieCDuPassage | undefined, o: { passageId: number; boite: string }): ParametresPassage['suiteFuturlog'] {
+  if (v === undefined) return undefined;
+  return async (c) => {
+    const simulation = { filId: c.cible.filId, rang: 1, versionOmbre: `${PREFIXE_SUITE_FUTURLOG}${c.cible.mailId}` };
+    if ((await lireRedactionDeSimulation(db, simulation)) !== null) return c.compter('suite_futurlog_deja_redigee');
+    const modeles = blocModelesProches(v.index, `${c.message.objet} ${stripQuoted(c.message.texte)}`)?.texte;
+    await redigerSuiteFuturlog(v.depot, v.client, {
+      message: { objet: c.message.objet, texte: stripQuoted(c.message.texte) }, echanges: c.echanges, noms: c.noms, simulation,
+      ...(v.base === undefined ? {} : { base: v.base }), ...(modeles === undefined ? {} : { modeles }),
+    }, v.compteur, c.compter);
+    const l = await lireRedactionDeSimulation(db, simulation);
+    if (l === null) return c.compter('suite_futurlog_non_redigee');
+    const refus = redactionEnvoyable(l);
+    if (refus !== null) return c.compter(`suite_futurlog_refuse_${refus}`);
+    if (corpsRedaction(l.gabarit!, null, c.cible.commande, []) === null) return c.compter('suite_futurlog_rendu');
+    const id = await planifierLigneRedaction(db, {
+      passageId: o.passageId, decisionId: c.cible.decisionId, filId: c.cible.filId, messageGmail: c.messageGmail, messageId: nouveauMessageId(o.boite),
+      demandeurHache: c.cible.demandeurHache, commande: c.cible.commande, auPlusTot: new Date(), transporteur: null, colis: null, prenomHache: null, redactionId: l.id,
+    }, v.maxJour, new Date(), codeRedactionDe(l));
+    c.compter(id === 'plafond' ? 'suite_futurlog_plafond_jour' : id === null ? 'suite_futurlog_non_replanifiee' : 'suite_futurlog_planifiee');
   };
 }
 
@@ -2648,6 +2744,7 @@ export async function main(argv: string[], env: Record<string, string | undefine
         };
         // Import dynamique : le pont des avis (jobs/avis-fermants.ts) reste hors de la version du routeur.
         const avisLus = await (await import('./avis-fermants.ts')).consignesDuPassageReel(base.db, { rejeu, campagne: campagneCible });
+        const voieC = await voieCDuPassage(base.db, claudeEnquete, { passageId, mode, rejeu, campagne: campagneCible });
         const avisFermants = avisLus === undefined ? {} : { consignes: avisLus };
         const bilan = await executerPassage(sources, stockageReel(base.db), {
           boite: config.SAV_MAILBOX, maintenant, curseur, passageId, passage, versionRouteur, mode, modesFlux, apresDecision, rejeu, filsManuels, fil: filCible,
@@ -2655,7 +2752,8 @@ export async function main(argv: string[], env: Record<string, string | undefine
           // AVIS-REEL-1220 : corrections fermantes de l'équipe (consignesDuPassageReel).
           ...avisFermants,
           // REDACTION-ENVOI-1220 : voie C du passage réel, seulement sous `redaction_envoi` = `envoi`, hors rejeu et campagne (redactionEnvoiDuPassage).
-          redactionEnvoi: await redactionEnvoiDuPassage(base.db, claudeEnquete, { passageId, mode, rejeu, campagne: campagneCible }),
+          redactionEnvoi: await redactionEnvoiDuPassage(base.db, claudeEnquete, { passageId, mode, rejeu, campagne: campagneCible }, voieC),
+          suiteFuturlog: suiteFuturlogDuPassage(base.db, voieC, { passageId, boite: config.SAV_MAILBOX }),
           sousCategories: rejeu === null ? (c) => executerSousCategories(depotSousCategoriesReel(base.db), claudeEnquete, c) : undefined,
           lecturePieces: { active: piecesOuvertes, ecrireAppel: (a) => enregistrerAppel(base.db, { usage: 'pieces', modele: a.modele, jetons: a.jetons, passageId }) },
           portail: () => releverPortail(base.db, (d.portail ?? configPortailDeEnv)(env), new Date()),

@@ -890,12 +890,12 @@ export async function invariants(h: BaseHarnais, m: Monde, p?: Photo): Promise<s
   }
   // 6. Aucun texte libre, aucune date hors modèle : chaque corps envoyé par le moteur est celui qu'il a réservé (empreinte de la ligne, posée au
   // rendu avec l'intention prevu), et la ligne porte l'empreinte du contenu actif en base de son code (store/modeles.ts contenuActif). BASE : corps
-  // tiré de l'information, empreinte de son gabarit (jobs/actions.ts), seul le premier contrôle. L'envoi manuel (texte d'une personne) est hors champ.
+  // tiré de l'information, empreinte de son gabarit (jobs/actions.ts), seul le premier contrôle ; de même une rédaction (`REDACTION`, `REDACTION:<id>`). L'envoi manuel (texte d'une personne) est hors champ.
   for (const d of m.envoyes) {
     const l = f.envois.find((e) => e.message_id === d.messageId);
     if (l === undefined) continue;
     if (l.empreinte !== empreinteTexte(d.texte)) k.push(`texte_hors_modele:${d.messageId}`);
-    else if (l.code_message !== 'BASE' && l.modele_empreinte !== empreinteModele(await contenuActif(h.db, l.code_message as CodeModele))) k.push(`modele_inactif:${d.messageId}`);
+    else if (l.code_message !== 'BASE' && !String(l.code_message).startsWith('REDACTION') && l.modele_empreinte !== empreinteModele(await contenuActif(h.db, l.code_message as CodeModele))) k.push(`modele_inactif:${d.messageId}`);
   }
   // 7. Aucune donnée personnelle nouvelle : aucune adresse de cliente du monde dans une colonne text ou jsonb de public (sauf COLONNES_EXISTANTES),
   // ni dans la photo relue.

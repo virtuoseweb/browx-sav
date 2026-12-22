@@ -205,13 +205,20 @@ export async function faitsEcheanceEnBase(db: Lecteur, c: ConversationLue, valid
 export const cleEnvoi = (messageGmail: string, envoiId: number): string => cleEvenement('message', `${messageGmail}.e${envoiId}`);
 export type RefusReservation = RefusEnvoi | 'sujet_pris';
 
-// ESCALIER-REDACTION-1222 : ligne `REDACTION` d'une rédaction de reprise (core/redaction.ts CODE_REDACTION, PREFIXE_REPRISE ; module non importé ici).
-async function redactionDeReprise(tx: Ecrivain, envoiId: number): Promise<boolean> {
+// ESCALIER-REDACTION-1222 : ligne `REDACTION` (ou `REDACTION:<id>`) d'une rédaction de reprise (core/redaction.ts codeRedactionDe, PREFIXE_REPRISE ; module
+// non importé ici). Rend la clé de sa simulation (`reprise-…`), sinon null.
+async function redactionDeReprise(tx: Ecrivain, envoiId: number): Promise<string | null> {
   // SQL brut : store/schema-redaction.ts importe core/redaction.ts (client d'IA), que ce module ne doit jamais charger (core/connaissance-isolement.test.ts).
-  const [l] = await tx.select({ id: envois.id }).from(envois)
+  const [l] = await tx.select({ version: sql<string>`(select "r"."version_ombre" from "redactions" "r" where "r"."id" = ${envois.redactionId})` }).from(envois)
     .where(and(eq(envois.id, envoiId), sql`exists (select 1 from "redactions" "r" where "r"."id" = ${envois.redactionId} and "r"."version_ombre" like 'reprise-%')`)).limit(1);
-  return l !== undefined;
+  return l?.version ?? null;
 }
+const estCodeRedaction = (code: string): boolean => code === 'REDACTION' || code.startsWith('REDACTION:');
+// Code écrit dans `etapes_conversation` (CHECK etapes_conversation_modele) : `REDACTION` pour toute rédaction, reprise comprise.
+const codeEtape = (code: string): string => (estCodeRedaction(code) ? 'REDACTION' : code);
+// SUITE-FUTURLOG-1222 : la suite d'une réponse de Futurlog (clé `reprise-futurlog-<id du mail>`) prend le sujet `mail_futurlog:<id du mail>` : la cliente
+// a déjà eu une réponse à son dernier message, l'événement nouveau est la réponse du logisticien (une seule suite par e-mail de Futurlog).
+const PREFIXE_SUITE_FUTURLOG = 'reprise-futurlog-';
 
 // Avant l'appel (C16), dans la transaction de `marquerPrevu` : tous les refus se décident ici, car au passage à `envoye` le message est parti.
 // Rend null (réservé, ou envoi hors dossier : aucune conversation) ou le refus : conversation gelée, deux questions de suite (G11, H7), relance hors
@@ -227,7 +234,8 @@ export async function reserverEnvoi(tx: Ecrivain, envoiId: number, le: Date, sui
   const c = await lireConversationVerrouillee(tx, e.dossierId);
   // ESCALIER-REDACTION-1222 (Brow.X, 2026-12-22) : une rédaction de reprise (clé `reprise-…`, fil repris par l'équipe où la cliente attend une réponse)
   // passe le gel de la conversation ; l'état reste gelé (produireEnvoi n'y change rien), aucune relance ne suivra.
-  const gelee = c?.etat.gelee === true && (e.code as string) === 'REDACTION' && await redactionDeReprise(tx, envoiId) ? { ...c!.etat, gelee: false } : null;
+  const reprise = estCodeRedaction(e.code as string) ? await redactionDeReprise(tx, envoiId) : null;
+  const gelee = c?.etat.gelee === true && reprise !== null ? { ...c!.etat, gelee: false } : null;
   const etat = gelee ?? c?.etat ?? CONVERSATION_INITIALE;
   const r = apresEnvoi(etat, e.code, le); // refuse aussi une conversation gelée (conversation_gelee)
   if ('refus' in r) return r.refus;
@@ -235,7 +243,7 @@ export async function reserverEnvoi(tx: Ecrivain, envoiId: number, le: Date, sui
   const prisSur = async (sujet: string) => (await tx.select({ id: etapesConversation.id }).from(etapesConversation)
     .where(and(eq(etapesConversation.dossierId, e.dossierId!), eq(etapesConversation.sujet, sujet), ne(etapesConversation.evenement, evenement),
       isNotNull(etapesConversation.codeModele), inArray(etapesConversation.issue, ['prevu', 'envoye']))).limit(1))[0];
-  let sujet = sujetEnvoi(e.messageGmail, evenement);
+  let sujet = reprise?.startsWith(PREFIXE_SUITE_FUTURLOG) === true ? cleEvenement('mail_futurlog', reprise.slice(PREFIXE_SUITE_FUTURLOG.length)) : sujetEnvoi(e.messageGmail, evenement);
   let pris = await prisSur(sujet);
   if (pris !== undefined && suite !== undefined) {
     const [precedent] = await tx.select({ code: etapesConversation.codeModele }).from(etapesConversation)
@@ -250,7 +258,7 @@ export async function reserverEnvoi(tx: Ecrivain, envoiId: number, le: Date, sui
   if (pris !== undefined) return 'sujet_pris';
   // Réservation : neuve, ou reprise d'une ligne annulée du même envoi (une ligne `prevu` ou `envoye` existante reste telle quelle).
   await tx.insert(etapesConversation).values({
-    dossierId: e.dossierId, evenement, source: 'moteur', etapeAvant: etat.etape, etapeApres: etat.etape, codeModele: e.code, lecture: null, issue: 'prevu',
+    dossierId: e.dossierId, evenement, source: 'moteur', etapeAvant: etat.etape, etapeApres: etat.etape, codeModele: codeEtape(e.code), lecture: null, issue: 'prevu',
     versionMoteur: VERSION_CONVERSATION, sujet,
   }).onConflictDoUpdate({
     target: [etapesConversation.dossierId, etapesConversation.evenement], set: { issue: 'prevu', sujet },
@@ -320,7 +328,7 @@ export async function produireEnvoi(tx: Ecrivain, envoiId: number, le: Date): Pr
       .where(and(eq(etapesConversation.dossierId, e.dossierId), eq(etapesConversation.evenement, evenement))).limit(1);
     if (deja !== undefined) return; // déjà `envoye` : rien deux fois
     const ins = await tx.insert(etapesConversation).values({
-      dossierId: e.dossierId, evenement, source: 'moteur', etapeAvant: etat.etape, etapeApres: apres.etape, codeModele: e.code, lecture: null, issue: 'envoye',
+      dossierId: e.dossierId, evenement, source: 'moteur', etapeAvant: etat.etape, etapeApres: apres.etape, codeModele: codeEtape(e.code), lecture: null, issue: 'envoye',
       versionMoteur: VERSION_CONVERSATION, sujet: sujetEnvoi(e.messageGmail, evenement),
     }).onConflictDoNothing().returning({ id: etapesConversation.id });
     ligne = ins[0]?.id;

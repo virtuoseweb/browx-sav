@@ -200,7 +200,7 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
   it('11. conversation reprise par l\'équipe, la cliente écrit de nouveau : rédaction avec les échanges, envoyée seule ; rien d\'appris', async () => {
     const i = await jouer({ reglages: { redaction_envoi: 'envoi' }, prefixe: reprise });
     assert.deepEqual(i.redactions.map((r) => [r.issue, String(r.version_ombre).startsWith('reprise-passage-')]), [['ok', true]], JSON.stringify(i.comptes));
-    assert.deepEqual(i.envois.map((e) => [e.code_message, e.statut]), [['REDACTION', 'envoye']], JSON.stringify(i.comptes));
+    assert.deepEqual(i.envois.map((e) => [e.code_message, e.statut]), [[`REDACTION:${i.redactions[0]!.id}`, 'envoye']], JSON.stringify(i.comptes));
     assert.equal(i.m.envoyes.length, 1);
     const r = i.requetes.find((x) => x.includes(marque(SYSTEME_REDACTION)))!;
     assert.match(r, /<echanges>[\s\S]*Cliente : Bonjour, proposez-vous des formations \?[\s\S]*Équipe : Bonjour, oui, nos formations/);
@@ -213,7 +213,7 @@ describe('voie C en envoi réel : chaque situation par le vrai passage', { skip:
 
   it('12. conversation reprise, `redaction_envoi` fermé au premier passage puis ouvert : relue au passage suivant, réponse envoyée une fois', async () => {
     const i = await jouer({ prefixe: reprise, passages: 3, entre: async (hh) => { await regler(hh, { redaction_envoi: 'envoi' }); } });
-    assert.deepEqual(i.envois.map((e) => [e.code_message, e.statut]), [['REDACTION', 'envoye']], JSON.stringify(i.comptes));
+    assert.deepEqual(i.envois.map((e) => [e.code_message, e.statut]), [[`REDACTION:${i.redactions[0]!.id}`, 'envoye']], JSON.stringify(i.comptes));
     assert.equal(i.m.envoyes.length, 1);
     assert.deepEqual([...await h.sql`select version_routeur like '%+reprise' as r from decisions order by id`].map((x) => x.r), [false, true], 'une décision de reprise, une seule fois');
   });

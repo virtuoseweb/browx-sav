@@ -71,7 +71,8 @@ set -u
 # FACTURE-AUTO-1221 et suites de la réunion (2026-12-21) : fichier neuf jobs/factures.test.ts 12 ; application/lib/demandes-base.spec.ts +2 (attente de la cliente, notes) ; MIN_TOTAL 2537 + 14 = 2551.
 # REGLEES-JUSTES-1222 (2026-12-22) : store/regler-demandes.test.ts 4 (clore, rouvrir, compteurs de bout en bout) ; MIN_TOTAL 2551 + 3 = 2554.
 # EMAILS-AUTO-1222 (2026-12-22) : jobs/factures.test.ts 12 devient jobs/emails-auto.test.ts 26 ; fichier neuf application/lib/droits-emails-auto.spec.ts 5 ; MIN_TOTAL 2554 + 14 + 5 = 2573.
-MIN_TOTAL=2573
+# SUITE-FUTURLOG-1222 (2026-12-22) : fichier neuf jobs/parcours/suite-futurlog.test.ts 7 ; plancher de jobs/parcours/redaction-envoi.test.ts relevé à 13 (mesuré) ; MIN_TOTAL 2573 + 7 = 2580.
+MIN_TOTAL=2580
 # Plancher de tests passés PAR FICHIER, un pour chaque fichier trouvé (mesure du 2026-11-16, Postgres.app 18) ; un fichier sans plancher fait échouer le script.
 # Ajouter un fichier sur base = ajouter sa ligne ici (le message d'échec donne le nombre mesuré) et remonter MIN_TOTAL.
 plancher_de() {
@@ -151,7 +152,8 @@ plancher_de() {
     jobs/parcours/rebond.test.ts) echo 9 ;;
     jobs/parcours/recours.test.ts) echo 5 ;;
     jobs/parcours/redaction.test.ts) echo 18 ;;
-    jobs/parcours/redaction-envoi.test.ts) echo 9 ;;
+    jobs/parcours/redaction-envoi.test.ts) echo 13 ;;
+    jobs/parcours/suite-futurlog.test.ts) echo 7 ;;
     jobs/parcours/reprise-t9.test.ts) echo 24 ;;
     jobs/parcours/suites.test.ts) echo 12 ;;
     jobs/parcours/socle.test.ts) echo 31 ;;

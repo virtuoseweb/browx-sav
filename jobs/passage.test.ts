@@ -1783,6 +1783,8 @@ describe('mode ombre par construction', () => {
     'getAttachment',
     // SUIVI-COLIS-1202 : page publique Colis Privé (GET seul, une tentative), sous la porte de la décision 42.
     'lireSuiviColisPrive', 'NUMERO_COLIS_PRIVE', 'LectureColisPrive',
+    // SUITE-FUTURLOG-1222 : identifiant (Message-ID) de la ligne planifiée de la suite d'une réponse de Futurlog ; calcul pur, aucun appel.
+    'nouveauMessageId',
   ]);
   const IMPORT_CONNECTEUR = /import (?:type )?\{([^}]*)\} from '(?:\.\.\/connectors\/[a-z-]+|\.\/brouillons)\.ts'/g;
   for (const fichier of ['passage.ts', 'entree.ts']) {
