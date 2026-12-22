@@ -25,13 +25,15 @@ const envoiEnCoursEnBase = sql<boolean>`exists (select 1 from "envois" "ec" wher
 const enDate = (v: unknown): Date => (v instanceof Date ? v : new Date(String(v)));
 
 export async function demandesAClore(db: Pick<Db, 'select'>, avant: Date, maintenant: Date = new Date()): Promise<DemandeACLore[]> {
-  const groupe = groupeEnBase(maintenant);
-  const l = await db.select({
-    id: dossiers.id, groupe: sql<GroupeDemandes>`${groupe}`, le: dateDemandeEnBase.mapWith(enDate),
-    futurlog: sql<boolean>`${attendFuturlogEnBase}`, enCours: envoiEnCoursEnBase, incertain: sql<boolean>`${envoiIncertainEnBase}`, attendCliente: sql<boolean>`(${reponseDepuisEnBase} or ${repondueDansGmailEnBase})`,
-  }).from(dossiers)
-    .where(and(sql`not ${exclueEnBase}`, sql`${groupe} <> 'reglees'`, sql`${dateDemandeEnBase} < ${avant.toISOString()}::timestamptz`))
-    .orderBy(asc(dossiers.id));
+  // Groupe et date calculés une fois par demande (`offset 0` : la sous-requête n'est jamais recopiée dans les conditions), sinon la lecture prenait 18 s.
+  const c = db.select({
+    id: dossiers.id, groupe: sql<GroupeDemandes>`${groupeEnBase(maintenant)}`.as('groupe'), le: dateDemandeEnBase.mapWith(enDate).as('le'),
+    futurlog: sql<boolean>`${attendFuturlogEnBase}`.as('futurlog'), enCours: sql<boolean>`${envoiEnCoursEnBase}`.as('en_cours'), incertain: sql<boolean>`${envoiIncertainEnBase}`.as('incertain'),
+    attendCliente: sql<boolean>`(${reponseDepuisEnBase} or ${repondueDansGmailEnBase})`.as('attend_cliente'),
+  }).from(dossiers).where(sql`not ${exclueEnBase} offset 0`).as('c');
+  const l = await db.select().from(c)
+    .where(and(sql`${c.groupe} <> 'reglees'`, sql`${c.le} < ${avant.toISOString()}::timestamptz`))
+    .orderBy(asc(c.id));
   return l.map((x) => ({
     id: x.id, groupe: x.groupe, le: x.le,
     gardee: x.incertain ? 'envoi_incertain' : x.enCours ? 'envoi_en_cours' : x.futurlog ? 'futurlog' : x.groupe === 'attente' || (x.groupe === 'traitees' && x.attendCliente) ? 'attente_cliente' : null,

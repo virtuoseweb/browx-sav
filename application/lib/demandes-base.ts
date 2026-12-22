@@ -533,8 +533,11 @@ export function requeteComptesDemandes(db: Pick<Db, 'select'>, sujet: string | n
     return db.select({ groupe: sql<GroupeDemandes>`"etx"."groupe"`, n: sql<number>`count(*)`.mapWith(Number) }).from(dossiers).innerJoin(etatDesDemandes(maintenant), joindreEtat)
       .where(and(conditionSujet(sujet), conditionNonReglees(seuil), conditionFuturlog(filtres))).groupBy(sql`1`);
   }
-  const g = groupeEnBase(maintenant);
-  return db.select({ groupe: g, n: sql<number>`count(*)`.mapWith(Number) }).from(dossiers).where(and(not(exclueEnBase), conditionSujet(sujet), conditionFuturlog(filtres))).groupBy(sql`1`);
+  // Le groupe est calculé une fois par demande dans la sous-requête (`offset 0` : jamais recopié) ; écrit dans le `group by`, il était compilé en double et le
+  // compte prenait 7 s sur un Postgres où la compilation (jit) est active.
+  const c = db.select({ groupe: sql<GroupeDemandes>`${groupeEnBase(maintenant)}`.as('groupe') }).from(dossiers)
+    .where(sql`${and(not(exclueEnBase), conditionSujet(sujet), conditionFuturlog(filtres))} offset 0`).as('c');
+  return db.select({ groupe: c.groupe, n: sql<number>`count(*)`.mapWith(Number) }).from(c).groupBy(c.groupe);
 }
 
 // Numéros de commande cités par les décisions des demandes (pour retrouver le nom de la cliente dans Shopify, lib/noms-clients.ts).
