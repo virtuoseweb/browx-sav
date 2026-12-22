@@ -117,6 +117,10 @@ Mise en service par mesure (rejeu puis ombre, critères chiffrés fixés avant),
   `redaction_envoi = envoi`, un fil repris par l'équipe où la cliente a écrit en dernier (sans réponse depuis) est relu et la voie C y répond avec les échanges d'avant (équipe comprise),
   jamais appris comme modèle ; Gmail relu avant l'envoi annule si l'équipe a écrit depuis ; dossier validé par l'équipe ou réclamation Futurlog ouverte restent à l'équipe.
   Un texte qui part seul n'a ni marqueur ni date : la phrase à marqueur est retirée avant le juge (`core/redaction.ts retirerMarqueurs`).
+  Amendé le 2026-12-22 (Brow.X, `SUITE-FUTURLOG-1222` : « si entre temps on a eu une réponse Futurlog qui devrait donner suite à une demande client […] on le fait ») : sous
+  `redaction_envoi = envoi`, un e-mail de Futurlog laissé à l'équipe (hors premier e-mail du ticket) fait écrire par la voie C une suite à la cliente avec les échanges du fil et la réponse
+  du logisticien (en mémoire, jamais gardée) ; un état n'y est dit que rapporté au logisticien ; rien de neuf, l'équipe ou la cliente ont écrit depuis, juge réservé : rien ne part.
+  Une reprise prend le code d'envoi `REDACTION:<id>` (une par rédaction) ; l'exception « réponse de Futurlog à lire » reste (`jobs/passage.ts suivreMailFuturlog`).
 
 ## Secrets
 

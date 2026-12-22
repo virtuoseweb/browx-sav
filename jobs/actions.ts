@@ -57,7 +57,7 @@ import type { CodeNouveau } from '../core/catalogue-modeles.ts';
 import { CLES_GESTES, PREPARE_PAR_SERVICE, articlesManquants, articlesRenvoyes, conclureRenvoi, constatDuSuivi, etapeInitiale, etapeSuivante, gestePermis, leveeDuGesteConclu, lignesDuRenvoi, nomTransporteur, porteReponseGeste, positionDeValeur, preparationReelle, preuveAPoser, renvoiMainConforme, reponseDuRenvoi } from '../core/gestes.ts';
 import type { ConstatGeste, DetailClos, EtapeGeste, EtatGeste, FaitsFuturlogGeste, FaitsShopifyGeste, FilRelu, IssueEtape, LigneRenvoi, PlafondsGeste, PorteReponse, PositionGeste, PositionFiche, PreuvePremierAppel, Preuves, Suite, TypeGeste } from '../core/gestes.ts';
 import { poserPreuveDuPremierClic } from '../store/reglages.ts';
-import { CODE_REDACTION, FICHIER_REDACTION, FLUX_REDACTION, corpsRedaction, estRedactionDeReprise, redactionEnvoyable } from '../core/redaction.ts';
+import { CODE_REDACTION, FICHIER_REDACTION, FLUX_REDACTION, codeRedactionDe, corpsRedaction, estCodeRedaction, estRedactionDeReprise, estSuiteFuturlog, redactionEnvoyable } from '../core/redaction.ts';
 import type { LigneRedactionLue } from '../core/redaction.ts';
 import { lireRedactionParId, planifierLigneRedaction, reglagesRedactionEnvoi } from '../store/redaction-envoi.ts';
 import type { IssuePreuveClic } from '../store/reglages.ts';
@@ -421,7 +421,7 @@ export interface DepotRedactionEnvoi {
   reglages(): Promise<{ ouvert: boolean; maxJour: number }>;
   relire(id: number): Promise<LigneRedactionLue | null>;
   // Ligne `REDACTION` (store/redaction-envoi.ts planifierLigneRedaction) : sous verrou, `plafond` au-delà du plafond du jour, null si déjà planifiée.
-  planifier(l: Omit<LigneEnvoi, 'codeMessage' | 'modele'> & { redactionId: number }, plafondJour: number): Promise<number | 'plafond' | null>;
+  planifier(l: Omit<LigneEnvoi, 'codeMessage' | 'modele'> & { redactionId: number }, plafondJour: number, code?: string): Promise<number | 'plafond' | null>;
 }
 
 // --- Gestes de H12 b (lot D) ---
@@ -1197,7 +1197,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     };
     let id: number | 'plafond' | null;
     try {
-      id = await rd.planifier(ligne, r.maxJour);
+      id = await rd.planifier(ligne, r.maxJour, codeRedactionDe(l));
     } catch (e) {
       await auMieux(lever({ cle: `decision:${c.decisionId}`, filId: c.filId, motif: 'planification_en_echec', demandeurHache: c.demandeurHache }));
       throw e;
@@ -1399,7 +1399,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
   async function executerUn(l: LigneDue, instant: Date, geste?: { code: CodeNouveau | 'T13' | 'T170' | 'T180'; evenement: string | null; porte: () => Promise<PorteReponse>; variables?: Record<string, string>; siFermee?: ExceptionEnvoi }): Promise<void> {
     const code = l.codeMessage;
     const estBase = (code as string) === 'BASE'; // K8 : réponse tirée de la base, relue par son id ci-dessous
-    const estRedaction = (code as string) === CODE_REDACTION; // REDACTION-ENVOI-1220 : gabarit de la voie C, relu par son id ci-dessous
+    const estRedaction = estCodeRedaction(code as string); // REDACTION-ENVOI-1220 (`REDACTION:<id>` : reprise) : gabarit de la voie C, relu par son id ci-dessous
     // Annulation sans envoi : exception du fil, sauf `nouveau_message` d'une ligne du routeur (le message arrivé fait revoir le fil au passage suivant).
     // La réponse d'un geste n'est reprise par aucune décision (le geste est déjà fait dehors) : toujours avec exception (revue du lot D, S2 et S3).
     // L'annulation et son exception s'écrivent dans une seule transaction : une annulation sans exception ne serait jamais reprise.
@@ -1462,7 +1462,9 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     // L'équipe d'abord, comme analyserFil (deLEquipe) : un message de l'équipe, même automatique (absence d'un collègue), rend le fil humain. Un accusé
     // de réception automatique de la boutique (estAccuseAutomatique) n'en est pas un : il n'annule rien (directive de Simon, 2026-11-23) ; un vrai
     // message de la cliente arrivé avec lui annule toujours, plus bas (analyserFil ne prend jamais l'accusé pour son dernier message).
-    if (depuis.some((m) => deLEquipe(m, o.boite))) return annuler('nouveau_message');
+    // SUITE-FUTURLOG-1222 : la suite d'une réponse de Futurlog a lu ce que l'équipe avait écrit avant sa planification ; seul un message écrit après l'annule.
+    const suiteFuturlog = estRedaction && l.redactionId != null && estSuiteFuturlog(await o.redaction?.relire(l.redactionId));
+    if (depuis.some((m) => deLEquipe(m, o.boite) && (!suiteFuturlog || new Date(m.date).getTime() > l.creeLe.getTime()))) return annuler('nouveau_message');
     // Lot V5 (décision 13) : la réponse d'un geste (le geste est déjà fait dehors, rien ne la rend caduque qu'un vrai message) répond au DERNIER message de la cliente
     // quand chacun de ses messages postérieurs est un remerciement seul (jobs/entree.ts dernierRemerciementSeul) ; sinon le message décidé reste la cible et
     // tout autre message annule (`nouveau_message`). Une ligne du routeur garde la règle d'avant : le message arrivé fait revoir le fil.
@@ -3701,7 +3703,7 @@ export function depotRedactionEnvoiReel(db: Db): DepotRedactionEnvoi {
   return {
     reglages: () => reglagesRedactionEnvoi(db),
     relire: (id) => lireRedactionParId(db, id),
-    planifier: (l, plafondJour) => planifierLigneRedaction(db, l, plafondJour, new Date()),
+    planifier: (l, plafondJour, code) => planifierLigneRedaction(db, l, plafondJour, new Date(), code),
   };
 }
 

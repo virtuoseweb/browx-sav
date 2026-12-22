@@ -20,7 +20,7 @@ import { router } from './route.ts';
 import type { Entree, Sortie } from './route/types.ts';
 
 import { client, CORPS_OK, FORMATION, JUGE_OK, redige, reprise } from './banc-redaction.ts';
-import { conditionsEtat, ISSUES_SECONDE_ECRITURE, motsDuGabarit, preparerRedaction, RAISONS_RECOURS_VOIE_C, SYSTEME_SECONDE } from './redaction.ts';
+import { codeRedactionDe, conditionsEtat, estCodeRedaction, estRedactionDeReprise, estSuiteFuturlog, ISSUES_SECONDE_ECRITURE, motsDuGabarit, preparerRedaction, RAISONS_RECOURS_VOIE_C, SYSTEME_SECONDE } from './redaction.ts';
 import { ErreurModele, refuserAPersonnaliser } from './modeles.ts';
 import { construireMimeEnvoi } from '../connectors/gmail-envoi.ts';
 
@@ -654,5 +654,25 @@ describe('preparerReprise (fil repris par l\'équipe)', () => {
     const humain = { route: 'exception', motif: 'fil_humain', diagnostic: { etape: 'etat_fil' } } as never;
     assert.deepEqual(preparerReprise(humain, { fil: { validationHumaine: true } } as never), { nonTentee: 'reprise_validation' });
     assert.deepEqual(preparerReprise(humain, { fil: { validationHumaine: false }, A: null, B: null } as never), { nonTentee: 'reprise_classifieur' });
+  });
+});
+
+// SUITE-FUTURLOG-1222 : un état rapporté au logisticien dans la même phrase passe ; dit par le service seul, il reste refusé.
+describe('suite d\'une réponse de Futurlog : états rapportés au logisticien', () => {
+  const base = { acte: 'information' as const, faitsCites: [], disponibles: [], noms: [] };
+  it('rapporté au logisticien : permis seulement sous `logisticien`', () => {
+    const corps = 'Notre logisticien nous indique que votre colis a été retrouvé et expédié de nouveau.';
+    assert.equal(controlerRedaction({ ...base, corps }).issue, 'etat_non_etaye');
+    assert.equal(controlerRedaction({ ...base, corps, logisticien: true }).issue, 'ok');
+  });
+  it('un état dit sans le logisticien, dans une autre phrase, reste refusé', () => {
+    const corps = 'Notre logisticien nous a répondu au sujet de votre demande. Votre colis a été livré.';
+    assert.equal(controlerRedaction({ ...base, corps, logisticien: true }).issue, 'etat_non_etaye');
+  });
+  it('codes d\'envoi : `REDACTION` pour une première rédaction, `REDACTION:<id>` pour une reprise', () => {
+    assert.equal(codeRedactionDe({ id: 7, versionOmbre: 'passage-3' }), 'REDACTION');
+    assert.equal(codeRedactionDe({ id: 7, versionOmbre: 'reprise-futurlog-12' }), 'REDACTION:7');
+    assert.ok(estCodeRedaction('REDACTION') && estCodeRedaction('REDACTION:7') && !estCodeRedaction('T2'));
+    assert.ok(estSuiteFuturlog({ versionOmbre: 'reprise-futurlog-12' }) && estRedactionDeReprise({ versionOmbre: 'reprise-futurlog-12' }) && !estSuiteFuturlog({ versionOmbre: 'reprise-passage-3' }));
   });
 });

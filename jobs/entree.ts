@@ -100,7 +100,7 @@ import { citationDeLaBoutique, enteteDeCitationA, estPiedDeMessagerie, normalise
 import { PIECE_MIN_KO, partNonLatine, remerciementSeul } from '../core/route.ts';
 import { CONVERSATION_INITIALE, RELANCE_DE, apresEnvoi, apresReponse, auReposPourFormule, conversationLue, echeancesSimulees, repriseDuNumero } from '../core/conversation.ts';
 import type { Delais, EtatConversation, RefusEnvoi } from '../core/conversation.ts';
-import { SANS_REGLAGE, lireCorpsFuturlog } from '../core/futurlog-mail.ts';
+import { MARQUEUR_ZENDESK, SANS_REGLAGE, lireCorpsFuturlog } from '../core/futurlog-mail.ts';
 import { constatDuCorps } from '../core/futurlog-constat.ts';
 import type { ConstatFuturlog } from '../core/futurlog-constat.ts';
 import type { ReglagesMailFuturlog, SectionLue, StatutMailFuturlog } from '../core/futurlog-mail.ts';
@@ -752,6 +752,20 @@ export function lireMailFuturlog(m: MessageGmail, r: ReglagesMailFuturlog = SANS
   // Actions A, lecture de la réponse Futurlog (core/futurlog-constat.ts) : constat du dernier commentaire, porté seulement s'il est reconnu (le corps n'est jamais gardé).
   const constat = constatDuCorps(m.texte, r.separateur);
   return { type: 'lu', ticket: l.ticket, statut: l.statut, section: l.section, messageGmail: m.id, recuLe: m.date, ...(constat !== null && constat !== 'autre' ? { constat } : {}) };
+}
+
+// SUITE-FUTURLOG-1222 : texte d'un e-mail de Futurlog remis au rédacteur de la suite à la cliente (en mémoire seulement, jamais gardé) : ce qui suit le
+// marqueur Zendesk, coupé au séparateur de l'historique s'il est réglé et trouvé, citations retirées, au plus LOGISTICIEN_CARACTERES caractères.
+export const LOGISTICIEN_CARACTERES = 1500;
+export function texteDuLogisticien(corps: string, separateur: string | null): string {
+  const debut = corps.indexOf(MARQUEUR_ZENDESK);
+  let t = debut < 0 ? '' : corps.slice(debut + MARQUEUR_ZENDESK.length);
+  if (separateur !== null && separateur.trim() !== '') {
+    const coupe = t.toLowerCase().indexOf(separateur.trim().toLowerCase());
+    if (coupe >= 0) t = t.slice(0, coupe);
+  }
+  t = stripQuoted(t).replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+  return t.length > LOGISTICIEN_CARACTERES ? `${t.slice(0, LOGISTICIEN_CARACTERES)}…` : t;
 }
 
 // Rejeu (jobs/passage.ts --rejeu) : le fil tel qu'au moment du message de la cliente, coupé avant le premier message de

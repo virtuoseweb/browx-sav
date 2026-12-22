@@ -1381,3 +1381,14 @@ describe('PIECE-JOINTE-OMBRE-1203 : piecesImagesSeules', () => {
   });
 });
 
+
+// SUITE-FUTURLOG-1222 : texte du logisticien remis au rédacteur : après le marqueur, coupé au séparateur réglé, borné.
+describe('texteDuLogisticien', () => {
+  it('après le marqueur Zendesk, coupé au séparateur, citations retirées', async () => {
+    const { texteDuLogisticien } = await import('./entree.ts');
+    const { MARQUEUR_ZENDESK } = await import('../core/futurlog-mail.ts');
+    assert.equal(texteDuLogisticien(`Entête\n${MARQUEUR_ZENDESK}\n\nLe colis est retrouvé.\nLigne fictive\nAncien message`, 'ligne fictive'), 'Le colis est retrouvé.');
+    assert.equal(texteDuLogisticien('sans marqueur', null), '');
+    assert.equal(texteDuLogisticien(`${MARQUEUR_ZENDESK}\n${'a'.repeat(2000)}`, null).length, 1501);
+  });
+});

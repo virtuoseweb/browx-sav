@@ -17,11 +17,14 @@ describe('voie C : rien ne part', () => {
     const corpsMain = source.slice(source.indexOf('async function main('));
     assert.ok(corpsMain.includes('executerPassage('), 'main appelle executerPassage');
     assert.equal(/\bredaction\b/.test(corpsMain), false, 'main ne pose jamais la rédaction de l\'ombre');
-    // REDACTION-ENVOI-1220 : la voie C du passage réel n'entre que par redactionEnvoiDuPassage, avec le mode, le rejeu et la campagne du passage.
-    assert.deepEqual([...corpsMain.matchAll(/redactionEnvoi\b[^\n]*/g)].map((m) => m[0]), [
-      'redactionEnvoi: await redactionEnvoiDuPassage(base.db, claudeEnquete, { passageId, mode, rejeu, campagne: campagneCible }),',
+    // REDACTION-ENVOI-1220 : la voie C du passage réel n'entre que par redactionEnvoiDuPassage, avec le mode, le rejeu et la campagne du passage ; la suite
+    // d'une réponse de Futurlog (SUITE-FUTURLOG-1222) passe par la même porte (voieCDuPassage).
+    assert.deepEqual([...corpsMain.matchAll(/(?:redactionEnvoi|suiteFuturlog|voieC)\b[^\n]*/g)].map((m) => m[0]), [
+      'voieC = await voieCDuPassage(base.db, claudeEnquete, { passageId, mode, rejeu, campagne: campagneCible });',
+      'redactionEnvoi: await redactionEnvoiDuPassage(base.db, claudeEnquete, { passageId, mode, rejeu, campagne: campagneCible }, voieC),',
+      'suiteFuturlog: suiteFuturlogDuPassage(base.db, voieC, { passageId, boite: config.SAV_MAILBOX }),',
     ]);
-    const porte = source.slice(source.indexOf('export async function redactionEnvoiDuPassage('), source.indexOf('async function main('));
+    const porte = source.slice(source.indexOf('async function voieCDuPassage('), source.indexOf('async function main('));
     assert.match(porte, /if \(o\.mode !== 'envoi' \|\| o\.rejeu !== null \|\| o\.campagne !== null \|\| client === null\) return undefined;/);
     assert.match(porte, /if \(!\(await reglagesRedactionEnvoi\(db\)\)\.ouvert\) return undefined;/);
     assert.equal(/\bappris\b/.test(corpsMain), false, 'main ne pose jamais de modèle appris');

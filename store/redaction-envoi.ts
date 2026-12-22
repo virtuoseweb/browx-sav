@@ -40,17 +40,18 @@ export async function reglagesRedactionEnvoi(db: Pick<Db, 'select'>): Promise<{ 
 
 // Lignes `REDACTION` créées aujourd'hui (Paris), tout statut : le plafond compte ce qui a été planifié, parti ou non.
 export async function redactionsPlanifieesDuJour(db: Pick<Db, 'execute'>, maintenant: Date): Promise<number> {
-  const [n] = await db.execute(sql`select count(*)::int as n from envois where code_message = ${CODE_REDACTION}
+  const [n] = await db.execute(sql`select count(*)::int as n from envois where (code_message = ${CODE_REDACTION} or code_message like ${`${CODE_REDACTION}:%`})
     and cree_le >= date_trunc('day', ${maintenant.toISOString()}::timestamptz at time zone 'Europe/Paris') at time zone 'Europe/Paris'`) as unknown as { n: number }[];
   return n?.n ?? 0;
 }
 
-export async function planifierLigneRedaction(db: Db, l: Omit<LigneEnvoi, 'codeMessage' | 'modele'> & { redactionId: number }, plafondJour: number, maintenant: Date): Promise<number | 'plafond' | null> {
+// `code` : `REDACTION`, ou `REDACTION:<id>` pour une reprise (core/redaction.ts codeRedactionDe).
+export async function planifierLigneRedaction(db: Db, l: Omit<LigneEnvoi, 'codeMessage' | 'modele'> & { redactionId: number }, plafondJour: number, maintenant: Date, code: string = CODE_REDACTION): Promise<number | 'plafond' | null> {
   try {
     return await db.transaction(async (tx) => {
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${VERROU_REDACTION_JOUR}))`);
       if ((await redactionsPlanifieesDuJour(tx, maintenant)) >= plafondJour) return 'plafond' as const;
-      const [r] = await requetePlanifierEnvoi(tx, { ...l, codeMessage: CODE_REDACTION as LigneEnvoi['codeMessage'], modele: FICHIER_REDACTION });
+      const [r] = await requetePlanifierEnvoi(tx, { ...l, codeMessage: code as LigneEnvoi['codeMessage'], modele: FICHIER_REDACTION });
       return r?.id ?? null;
     });
   } catch (e) {
@@ -64,4 +65,20 @@ export async function planifierLigneRedaction(db: Db, l: Omit<LigneEnvoi, 'codeM
 export async function blocFichesRedaction(db: Db): Promise<string | undefined> {
   const fiches = await fichesGeneralesConnues(db).catch(() => []);
   return fiches.length > 0 ? blocGenerales(fiches) : undefined;
+}
+
+// SUITE-FUTURLOG-1222 (Brow.X, 2026-12-22 : « si entre temps on a eu une réponse Futurlog qui devrait donner suite à une demande client […] on le fait ») :
+// pour un e-mail de Futurlog rattaché à l'équipe (exception `mail_futurlog_a_lire` de clé `ticket:<id>:mail:<id du mail>`, store/enquetes.ts), le fil de la
+// cliente du ticket, son demandeur haché, la commande du ticket et la décision de l'exception. Null : mail inconnu ou sans exception (constat, accusé).
+// `premier` : aucun autre e-mail de ce ticket avant lui (le premier recopie souvent notre demande : jamais suivi seul).
+export interface CibleSuiteFuturlog { filId: string; demandeurHache: string | null; commande: string | null; decisionId: number; mailId: number; premier: boolean }
+export async function cibleSuiteFuturlog(db: Pick<Db, 'execute'>, messageGmailMail: string): Promise<CibleSuiteFuturlog | null> {
+  const [l] = await db.execute(sql`select d.id as "decisionId", d.fil_id as "filId", d.demandeur_hache as "demandeurHache", t.commande as commande, m.id as "mailId",
+      not exists (select 1 from mails_futurlog p where p.ticket_futurlog = m.ticket_futurlog and p.dossier_id = m.dossier_id and p.id < m.id) as premier
+    from mails_futurlog m
+    join tickets t on t.ticket_futurlog = m.ticket_futurlog and t.dossier_id = m.dossier_id
+    join decisions d on d.message_gmail = 'ticket:' || t.id || ':mail:' || m.id
+    where m.message_gmail = ${messageGmailMail} and d.motif = 'mail_futurlog_a_lire'
+    order by t.id desc limit 1`) as unknown as CibleSuiteFuturlog[];
+  return l ?? null;
 }
