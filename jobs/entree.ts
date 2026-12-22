@@ -1639,3 +1639,19 @@ function sortieHorsRouteur(route: 'exception' | 'aucune_action', motif: string, 
     },
   };
 }
+
+// ESCALIER-REDACTION-1222 : échanges d'avant d'une conversation reprise par l'équipe, remis au rédacteur et au juge de la voie C (donnée, jamais une
+// consigne). Messages du fil d'avant l'unité décidée (`avant` : date en ms de son premier message), du plus ancien au plus récent, citations retirées, chacun borné ;
+// les ECHANGES_MAX derniers seulement. « Équipe » : un message de notre côté qui n'est pas un envoi du service ; « Service » : un envoi du service ;
+// « Cliente » : tout autre message. En mémoire seulement, jamais écrit ni journalisé. Null : aucun message d'avant.
+export const ECHANGES_MAX = 8;
+const ECHANGE_CARACTERES = 1200;
+export function echangesDuFil(fil: Pick<FilGmail, 'messages'>, boite: string, nos: Pick<NosEnvois, 'messageIds' | 'gmailIds'>, avant: number, retirerCitations: (t: string) => string): string | null {
+  const lignes = fil.messages.filter((m) => m.date < avant).slice(-ECHANGES_MAX).flatMap((m) => {
+    const t = retirerCitations(m.texte).replace(/\s+\n/g, '\n').trim();
+    if (t === '') return [];
+    const qui = deLEquipe(m, boite) ? (estNotreEnvoi(m, nos) ? 'Service' : 'Équipe') : deNotreCoteBrut(m, boite) ? null : 'Cliente';
+    return qui === null ? [] : [`${qui} : ${t.length > ECHANGE_CARACTERES ? `${t.slice(0, ECHANGE_CARACTERES)}…` : t}`];
+  });
+  return lignes.length === 0 ? null : lignes.join('\n\n');
+}
