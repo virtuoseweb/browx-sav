@@ -23,6 +23,7 @@ describe('voie C : rien ne part', () => {
       'voieC = await voieCDuPassage(base.db, claudeEnquete, { passageId, mode, rejeu, campagne: campagneCible });',
       'redactionEnvoi: await redactionEnvoiDuPassage(base.db, claudeEnquete, { passageId, mode, rejeu, campagne: campagneCible }, voieC),',
       'suiteFuturlog: suiteFuturlogDuPassage(base.db, voieC, { passageId, boite: config.SAV_MAILBOX }),',
+      'voieC !== undefined && filCible === null) {', // LIVRAISON-APRES-REPONSE-1222 : annonce de livraison, passage planifié en envoi seulement
     ]);
     const porte = source.slice(source.indexOf('async function voieCDuPassage('), source.indexOf('async function main('));
     assert.match(porte, /if \(o\.mode !== 'envoi' \|\| o\.rejeu !== null \|\| o\.campagne !== null \|\| client === null\) return undefined;/);
