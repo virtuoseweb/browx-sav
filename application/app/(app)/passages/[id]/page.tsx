@@ -69,7 +69,7 @@ export default async function Passage({ params, searchParams }: { params: Promis
       <section className="carte carte-synthese" aria-labelledby="titre-etat">
         <h2 id="titre-etat" className="display-sm">État</h2>
         <span className="rangee">
-          <StatutPassageMarqueur statut={p.statut} /><ModeMarqueur mode={p.mode} />
+          <StatutPassageMarqueur statut={p.statut} /><ModeMarqueur mode={p.mode} comptes={p.comptes} />
           <Marqueur famille="etat-clos">{p.comptes?.manuels_seulement || p.comptes?.fil_seulement || p.comptes?.campagne_seulement ? 'application' : p.planifie ? 'planifié' : 'manuel'}</Marqueur>
           {p.comptes?.rejeu !== undefined && <Marqueur famille="etat-attention">rejeu</Marqueur>}
           {p.erreur && <Marqueur famille="etat-echec" titre={p.erreur}><span data-mesure="erreur">{libelleErreurPassage(p.erreur)}</span></Marqueur>}
