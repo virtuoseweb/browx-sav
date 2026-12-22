@@ -57,7 +57,7 @@ import type { CodeNouveau } from '../core/catalogue-modeles.ts';
 import { CLES_GESTES, PREPARE_PAR_SERVICE, articlesManquants, articlesRenvoyes, conclureRenvoi, constatDuSuivi, etapeInitiale, etapeSuivante, gestePermis, leveeDuGesteConclu, lignesDuRenvoi, nomTransporteur, porteReponseGeste, positionDeValeur, preparationReelle, preuveAPoser, renvoiMainConforme, reponseDuRenvoi } from '../core/gestes.ts';
 import type { ConstatGeste, DetailClos, EtapeGeste, EtatGeste, FaitsFuturlogGeste, FaitsShopifyGeste, FilRelu, IssueEtape, LigneRenvoi, PlafondsGeste, PorteReponse, PositionGeste, PositionFiche, PreuvePremierAppel, Preuves, Suite, TypeGeste } from '../core/gestes.ts';
 import { poserPreuveDuPremierClic } from '../store/reglages.ts';
-import { CODE_REDACTION, FICHIER_REDACTION, FLUX_REDACTION, corpsRedaction, redactionEnvoyable } from '../core/redaction.ts';
+import { CODE_REDACTION, FICHIER_REDACTION, FLUX_REDACTION, corpsRedaction, estRedactionDeReprise, redactionEnvoyable } from '../core/redaction.ts';
 import type { LigneRedactionLue } from '../core/redaction.ts';
 import { lireRedactionParId, planifierLigneRedaction, reglagesRedactionEnvoi } from '../store/redaction-envoi.ts';
 import type { IssuePreuveClic } from '../store/reglages.ts';
@@ -1183,9 +1183,10 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     const r = await rd.reglages();
     if (!r.ouvert) return non('position');
     if (c.demandeurHache === null) return non('demandeur_non_verifie');
-    if ((await o.depot.etatFil?.(c.filId)) === 'HUMAIN') return non('fil_repris');
     const l = await rd.relire(redactionId);
     if (l === null || l.filId !== c.filId) return non('ligne_refusee');
+    // ESCALIER-REDACTION-1222 : seule une rédaction de reprise (fil repris par l'équipe, la cliente attend) passe le gel ; Gmail est relu avant l'envoi.
+    if ((await o.depot.etatFil?.(c.filId)) === 'HUMAIN' && !estRedactionDeReprise(l)) return non('fil_repris');
     const refus = redactionEnvoyable(l);
     if (refus !== null) return non(`refuse_${refus}`);
     const numero = numeroDuCas(c);
@@ -1657,7 +1658,8 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     // Lot L15 : état du fil relu en base, avant la fenêtre : l'équipe a pu prendre la main depuis l'application (rien dans Gmail), la ligne hors
     // fenêtre ne doit pas attendre. Annulation avec exception `envoi_annule_fil_repris`, jamais en silence (sur une ligne F1, exceptionLigne la dit
     // « ticket ouvert, e-mail à faire », urgente).
-    if ((await o.depot.etatFil?.(l.filId)) === 'HUMAIN') return annuler('fil_repris');
+    // ESCALIER-REDACTION-1222 : une rédaction de reprise passe (relue par son id) ; la relecture de Gmail plus haut a déjà annulé si l'équipe a écrit depuis.
+    if ((await o.depot.etatFil?.(l.filId)) === 'HUMAIN' && !(estRedaction && l.redactionId != null && estRedactionDeReprise(await o.redaction?.relire(l.redactionId)))) return annuler('fil_repris');
     const maintenant = o.outils.horloge();
     // T10, T11, T13 : gardes d'âge de la décision rejouées à l'instant même (gardeTemporelle) ; l'âge ne fait que croître, l'annulation est définitive.
     const tardif = gardeTemporelle(code, suivi, creeeLe, l.creeLe, maintenant);

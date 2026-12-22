@@ -49,7 +49,7 @@ import type { EntreeSuite } from '../core/suite-classifieur.ts';
 import { causeLevee, lectureDeSuite } from '../core/suite.ts';
 import type { LectureSuite, SortieClassifieurSuite } from '../core/suite.ts';
 import { stripQuoted } from '../core/anonymize.ts';
-import { compteurRedaction, FLUX_REDACTION, redactionEnvoyable, traiterRedaction } from '../core/redaction.ts';
+import { compteurRedaction, FLUX_REDACTION, PREFIXE_REPRISE, preparerReprise, redactionEnvoyable, traiterRedaction } from '../core/redaction.ts';
 import { appelsRedactionDuJour, depotRedaction, lireReglagesRedaction, tablesRedactionPresentes } from '../store/redactions.ts';
 import { blocFichesRedaction, lireRedactionDeSimulation, reglagesRedactionEnvoi } from '../store/redaction-envoi.ts';
 import { blocModelesProches, indexerModeles } from '../core/modeles-proches.ts';
@@ -137,7 +137,7 @@ import { MESSAGE_FIL_VIDE, MODES_PASSAGE, ecartes as ecartesTable, observationsC
 import type { AuteurMessage, ModePassage, StatutEnvoiManuel } from '../store/schema.ts';
 import {
   SANS_ETAT_STOCKE, SUFFIXE_REJEU, analyserFil, auteurDuDernierMessage, autreCommande, calculerDoublons, commandeLue, construireEntree, couperAvantReponse,
-  deuxJoursOuvresAvant, elusDesDoublons, commandeAttendueSimulee, envoiSimule, etatStockeDeSimule, repriseParSuite, exceptionHorsRouteur, faitsModifiablesLus, groupesDoublons, historiqueDesEnvois, lireMailFuturlog, nosEnvois, rebondApresNotreEnvoi,
+  deuxJoursOuvresAvant, elusDesDoublons, commandeAttendueSimulee, envoiSimule, etatStockeDeSimule, repriseParSuite, exceptionHorsRouteur, faitsModifiablesLus, groupesDoublons, historiqueDesEnvois, lireMailFuturlog, nosEnvois, echangesDuFil, rebondApresNotreEnvoi,
   attendLaPrecision, numerosCites, objetClassifieur, origineDeLaDemande, texteClassifieur, texteClassifieurAvecOrigine, texteUnite, vueDeExpeditions, ombreFormulaire,
 } from './entree.ts';
 import type { CandidatDoublon, DemandeLue, Ecart, EtatSimule, EtatStocke, FilAnalyse, MailFuturlog, PaireObservation, ParametresEntree } from './entree.ts';
@@ -149,7 +149,7 @@ import { lireBlocagesRelance } from '../store/relance-fil.ts';
 import { FLUX_DU_TICKET, validationDuFil } from '../store/validations.ts';
 import type { ValidationLue } from '../store/validations.ts';
 import { ecrireExceptionRebond } from '../store/rebonds.ts';
-import { RELECTURE_JOURS, RELECTURE_MAX, ecrireDernierAuteur, filsARelire, nosEnvoisDuFil } from '../store/dernier-auteur.ts';
+import { RELECTURE_JOURS, RELECTURE_MAX, REPRISE_MAX, SUFFIXE_REPRISE, ecrireDernierAuteur, filsARelire, filsReprisEnAttente, nosEnvoisDuFil } from '../store/dernier-auteur.ts';
 import type { BlocagesRelance } from '../store/relance-fil.ts';
 import { FIL_GMAIL, motifRefusRelance, reponseApresDernierMessage } from './relance-fil.ts';
 import { controleAvantEnvoi, controlesDeFin, depotDisjoncteurReel } from './disjoncteur.ts';
@@ -454,6 +454,8 @@ export interface Stockage {
   // Lot E (store/rebonds.ts) : exception `adresse_client_invalide` d'un rebond reçu après notre envoi, une par id de rebond. Jamais en rejeu. Optionnel.
   exceptionRebond?(d: { filId: string; rebond: string; passageId: number; versionRouteur: string }): Promise<'ecrite' | 'deja'>;
   filsARelire?(candidats: readonly FilListe[], limite: number, maintenant: Date): Promise<string[]>;
+  // ESCALIER-REDACTION-1222 (store/dernier-auteur.ts filsReprisEnAttente) : fils repris par l'équipe où la cliente attend une réponse. Optionnel.
+  filsReprisEnAttente?(limite: number, maintenant: Date): Promise<string[]>;
 }
 
 // Point d'extension appelé après chaque décision enregistrée ; implémenté pour le mode brouillon par jobs/brouillons.ts.
@@ -565,7 +567,8 @@ export interface ParametresPassage {
   // `redaction_envoi` = `envoi` (redactionEnvoiDuPassage ; jamais en rejeu ni en campagne, jamais avec `redaction`). Tentée au même point que la voie C de
   // l'ombre, sur une exception que ni la base ni le recours n'ont traitée ; rend l'id de la ligne `redactions` si le gabarit est envoyable
   // (core/redaction.ts redactionEnvoyable), sinon null. Une panne est comptée, jamais levée ; la décision reste l'exception dans tous les cas.
-  redactionEnvoi?: (c: { filId: string; rang: number; sortie: Readonly<Sortie>; apres: Readonly<Sortie>; entree: Readonly<Entree>; message: { objet: string; texte: string }; noms: string[]; compter: (cle: string) => void }) => Promise<number | null>;
+  // ESCALIER-REDACTION-1222 : `echanges` posé, fil repris par l'équipe où la cliente attend une réponse (messages d'avant, en mémoire seulement).
+  redactionEnvoi?: (c: { filId: string; rang: number; sortie: Readonly<Sortie>; apres: Readonly<Sortie>; entree: Readonly<Entree>; message: { objet: string; texte: string }; noms: string[]; compter: (cle: string) => void; echanges?: string }) => Promise<number | null>;
   // Fils qui ont un envoi manuel en attente (lot L6, store/envois-manuels.ts), lus APRÈS le traitement des envois manuels du passage : le routeur
   // ne les décide pas dans ce passage (jamais deux réponses), et le curseur ne dépasse pas leur dernier message (un fil dont la ligne est ensuite
   // annulée est relu au passage suivant, jamais perdu). Absent ou vide : aucun fil sauté (toujours absent en rejeu). Lot L7a : la valeur est le statut
@@ -890,7 +893,24 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
     }
     if (relus.size > 0) compter('relecture_reponse_equipe', relus.size);
   }
-  const aPreparer = [...retenus, ...relus];
+  // ESCALIER-REDACTION-1222 (Brow.X, 2026-12-22) : dossiers où l'équipe est intervenue et où la cliente attend encore une réponse, relus à chaque passage
+  // réel quand la rédaction peut partir seule (redactionEnvoi) ; décidés de nouveau (deja_decide ignoré) sous la version `…+reprise`, une fois par
+  // message de la cliente. Ils ne déplacent jamais le curseur ; leur lecture en échec n'est qu'un compte.
+  const reprises = new Set<string>();
+  if (rejeu === null && cibles === null && p.redactionEnvoi !== undefined && stockage.filsReprisEnAttente) {
+    try {
+      const deja = new Set([...retenus, ...relus]);
+      for (const id of await stockage.filsReprisEnAttente(Math.min(REPRISE_MAX, Math.max(0, plafond - retenus.length - relus.size)), maintenant)) if (!deja.has(id)) reprises.add(id);
+    } catch (e) {
+      if (estArret(e)) throw e;
+      compter('reprise_liste_en_echec');
+    }
+    if (reprises.size > 0) compter('reprise_fils_relus', reprises.size);
+  }
+  // Échanges d'avant d'un fil repris par l'équipe (ESCALIER-REDACTION-1222), en mémoire seulement, remis à la rédaction.
+  const echangesReprise = new Map<string, string>();
+  const decidesEnReprise = new Set<string>();
+  const aPreparer = [...retenus, ...relus, ...reprises];
   let dernierLu = 0;
   let plusAncienManuel = Infinity; // dernier message du plus ancien fil sauté pour un envoi manuel en attente : le curseur s'arrête avant
 
@@ -1012,7 +1032,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
     try {
       const lu = await sources.lireFil(id);
       lusHistoryIds.set(id, lu.historyId ?? null); // celui de la lecture complète, cohérent avec les messages lus (jamais celui de la liste)
-      if (!relus.has(id)) for (const m of lu.messages) dernierLu = Math.max(dernierLu, m.date); // un fil relu ne déplace jamais le curseur
+      if (!relus.has(id) && !reprises.has(id)) for (const m of lu.messages) dernierLu = Math.max(dernierLu, m.date); // un fil relu ne déplace jamais le curseur
       const fil = rejeu === null ? lu : couperAvantReponse(lu, p.boite);
       // Envois du fil lus avant l'analyse : un message sortant qui porte notre Message-ID n'est pas une reprise humaine (§2 étape 2).
       const duFil = rejeu === null ? await stockage.envoisDuFil(id) : null;
@@ -1051,7 +1071,13 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
       const stocke = rejeu === null ? await stockage.etatDuFil(f.filId) : null;
       // Lot L15 : l'équipe a pris la main depuis l'application (état HUMAIN en base, rien dans Gmail) : le routeur le voit comme un fil humain.
       if (stocke?.etat === 'HUMAIN' && !f.humain) f = { ...f, humain: true };
-      if (cibles === null && stocke?.dernierMessage === f.dernierMessage) {
+      // ESCALIER-REDACTION-1222 : fil repris par l'équipe, la cliente a écrit en dernier (sinon analyserFil ne l'aurait pas retenu) : ses échanges d'avant.
+      if (rejeu === null && cibles === null && p.redactionEnvoi !== undefined && (stocke?.etat === 'HUMAIN' || f.humain)) {
+        const ech = echangesDuFil(lu, p.boite, nosEnvois(duFil?.nos ?? null), Math.min(f.recuLe, ...f.messages.map((m) => Date.parse(m.recuLe)).filter(Number.isFinite)), stripQuoted); // envois de l'application : « Équipe »
+        if (ech !== null) echangesReprise.set(f.filId, ech);
+      }
+      if (reprises.has(id) && stocke?.dernierMessage === f.dernierMessage && !echangesReprise.has(f.filId)) return { type: 'ignore', compte: 'reprise_sans_echanges' };
+      if (cibles === null && stocke?.dernierMessage === f.dernierMessage && !reprises.has(id)) {
         // L'équipe a répondu après la décision (même dernier message client) : le fil devient HUMAIN.
         // Le historyId a changé sans nouveau message client (notre envoi, une réponse automatique) : celui de la lecture est gardé pour ne plus relire.
         const historyId = lusHistoryIds.get(id) ?? null;
@@ -1068,7 +1094,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
       // Envoi manuel en attente sur ce fil, ou d'issue inconnue (lot L7a) : la décision attend (le fil sera relu, le curseur ne le dépasse pas).
       const manuel = p.filsManuels?.get(f.filId);
       if (manuel !== undefined) {
-        if (!relus.has(id)) plusAncienManuel = Math.min(plusAncienManuel, f.recuLe);
+        if (!relus.has(id) && !reprises.has(id)) plusAncienManuel = Math.min(plusAncienManuel, f.recuLe);
         return { type: 'ignore', compte: manuel === 'ambigu' ? 'message_manuel_incertain' : 'message_manuel_en_attente' };
       }
       if (f.formulaireIllisible) compter('formulaire_illisible');
@@ -1187,7 +1213,9 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
       }
       // Exception : pièce non demandée (R2.2, mesure), même arrêtée avant la classification (« Merci », « voir photo », moins de 3 mots) : A et B lisent
       // son texte comme celui de tout autre fil, sinon le fil resterait « non comparable » en ombre (docs/routage.md, 3 ter).
-      if (sans.diagnostic.sansClassifieur && sans.motif !== 'piece_jointe_inattendue') return { type: 'decide', f, sortie: sans, entree: entreeSans };
+      // ESCALIER-REDACTION-1222 : un fil repris par l'équipe dont la cliente attend une réponse est lu par A et B (la rédaction en a besoin).
+      const repriseLue = sans.motif === 'fil_humain' && echangesReprise.has(f.filId);
+      if (sans.diagnostic.sansClassifieur && sans.motif !== 'piece_jointe_inattendue' && !repriseLue) return { type: 'decide', f, sortie: sans, entree: entreeSans };
       // Appel de A et B, une fois chacun : comptes, jetons, erreur fatale, panne passagère (relu au passage suivant), échec définitif (la décision
       // dit classification_absente, ou garde piece_jointe_inattendue). Le texte transmis ne contient aucun nom de pièce (texteClassifieur).
       // REPRISE-APRES-DEMANDE-1203 (dérogation de R1, docs/routage.md) : en réponse à T9, A et B classent le message d'origine plus la réponse, comme le routeur.
@@ -1315,6 +1343,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
         auteurs.set(id, { auteur: 'inconnu', le: null });
         return { type: 'ignore', compte: 'relecture_lecture_en_echec' };
       }
+      if (reprises.has(id)) return { type: 'ignore', compte: 'reprise_lecture_en_echec' };
       // Fil listé pour un nouveau message mais illisible : son auteur est inconnu dès maintenant (la demande revient « À vous »).
       if (rejeu === null && cibles === null) auteurs.set(id, { auteur: 'inconnu', le: null });
       return { type: 'echec', id, f };
@@ -1378,7 +1407,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
     }
     const decisionId = await stockage.enregistrer(
       {
-        passageId: p.passageId, filId: id, messageGmail, versionRouteur, sortie, A, B, tokens,
+        passageId: p.passageId, filId: id, messageGmail, versionRouteur: decidesEnReprise.has(id) || reprises.has(id) ? `${versionRouteur}${SUFFIXE_REPRISE}` : versionRouteur, sortie, A, B, tokens,
         demandeurHache: f === null ? null : hacherDemandeur(f.demandeur), numerosExtraits, entree,
       },
       etat,
@@ -1686,7 +1715,11 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
       return [x.f.expediteur.nomAffichage, ...shopify, ...nomsDesFormules(texteBase)].filter((n): n is string => typeof n === 'string' && n !== '');
     };
     let baseARepondu = false;
-    if (!nonAuthentifie && p.connaissance !== undefined) {
+    // ESCALIER-REDACTION-1222 : fil repris par l'équipe où la cliente attend une réponse : seule la rédaction, qui lit les échanges d'avant, y répond
+    // (la base répondrait sans eux). Décidé sous la version `…+reprise` (une fois par message de la cliente, store/dernier-auteur.ts filsReprisEnAttente).
+    const echanges = sortie.motif === 'fil_humain' ? echangesReprise.get(x.f.filId) : undefined;
+    if (echanges !== undefined || reprises.has(x.f.filId)) decidesEnReprise.add(x.f.filId);
+    if (!nonAuthentifie && p.connaissance !== undefined && echanges === undefined) {
       try {
         const rb = await p.connaissance({ filId: x.f.filId, sortie: structuredClone(sortie), entree: structuredClone(entree), message: { objet: objetClassifieur(x.f), texte: texteBase }, noms: nomsBase() });
         baseARepondu = rb === true || rb === 'signaler';
@@ -1737,7 +1770,18 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
       if (nonAuthentifie) compter('redaction_envoi_non_tentee_non_authentifie');
       else if (baseARepondu) compter('redaction_envoi_non_tentee_base');
       else if (sortie.routeAujourdhui !== 'exception') compter('redaction_envoi_non_tentee_route');
-      else {
+      else if (echanges !== undefined) {
+        try {
+          redactionRetenue = await p.redactionEnvoi({
+            filId: x.f.filId, rang: x.rang, sortie: structuredClone(sortie), apres: structuredClone(sortie), entree: structuredClone(entree),
+            message: { objet: objetClassifieur(x.f), texte: texteBase }, noms: nomsBase(), compter, echanges,
+          });
+          compter(redactionRetenue === null ? 'redaction_reprise_escalade' : 'redaction_reprise_retenue');
+        } catch (e) {
+          if (estArret(e)) throw e;
+          compter('redaction_reprise_en_echec');
+        }
+      } else {
         try {
           const avecConstat = { ...entree, constatRecours: true } as Entree;
           const constat = avantRecours.diagnostic.etape?.startsWith('moteur_') === true ? null : router(avecConstat);
@@ -2281,6 +2325,7 @@ export function stockageReel(db: Db): Stockage {
     ecrireDernierAuteur: (filId, auteur, le) => ecrireDernierAuteur(db, filId, auteur, le),
     exceptionRebond: (d) => ecrireExceptionRebond(db, d),
     filsARelire: (candidats, limite, maintenant) => filsARelire(db, candidats, limite, maintenant),
+    filsReprisEnAttente: (limite, maintenant) => filsReprisEnAttente(db, limite, maintenant),
     async ecarter(e) {
       await db.insert(ecartesTable).values(e).onConflictDoNothing({ target: [ecartesTable.filId, ecartesTable.messageGmail] });
     },
@@ -2440,10 +2485,18 @@ export async function redactionEnvoiDuPassage(
   const base = await blocFichesRedaction(db);
   const index = indexerModeles(CODES_MODELE.filter((code) => !estCodeTicket(code) && !(estCodeNouveau(code) && estTicketNouveau(code))).flatMap((code) => { try { return [{ code, md: lireMd(fichierDuModele(code)) }]; } catch { return []; } }));
   return async (c) => {
-    const simulation = { filId: c.filId, rang: c.rang, versionOmbre: `passage-${o.passageId}` };
+    // ESCALIER-REDACTION-1222 : fil repris par l'équipe (échanges posés) : clé `reprise-passage-<id>` (seule une telle ligne passe le gel, jobs/actions.ts),
+    // demande relue comme un premier message (preparerReprise), échanges remis au rédacteur et au juge, jamais apprise comme modèle.
+    const reprise = c.echanges === undefined ? null : preparerReprise(c.sortie, c.entree);
+    if (reprise !== null && 'nonTentee' in reprise) {
+      c.compter(`redaction_non_tentee_${reprise.nonTentee}`);
+      return null;
+    }
+    const simulation = { filId: c.filId, rang: c.rang, versionOmbre: `${reprise === null ? '' : PREFIXE_REPRISE}passage-${o.passageId}` };
     const modeles = blocModelesProches(index, `${c.message.objet} ${stripQuoted(c.message.texte)}`)?.texte;
     await traiterRedaction(depot, client, {
-      sortie: c.sortie, apres: c.apres, entree: c.entree, message: c.message, texte: stripQuoted(c.message.texte), noms: c.noms, simulation,
+      ...(reprise === null ? { sortie: c.sortie, apres: c.apres, entree: c.entree } : { sortie: reprise.sortie, entree: reprise.entree, echanges: c.echanges!, sansApprentissage: true }),
+      message: c.message, texte: stripQuoted(c.message.texte), noms: c.noms, simulation, envoi: true,
       ...(base === undefined ? {} : { base }), ...(modeles === undefined ? {} : { modeles }),
     }, compteur, c.compter);
     const l = await lireRedactionDeSimulation(db, simulation);

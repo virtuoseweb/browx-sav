@@ -14,6 +14,7 @@ import type { Db } from './db.ts';
 import { codesValides } from './modeles.ts';
 import { dossiers, dossiersFils, envois, envoisManuels, fils, parametres, tickets } from './schema.ts';
 import { conversations, etapesConversation } from './schema-conversations.ts';
+import { redactions } from './schema-redaction.ts';
 
 type Lecteur = Pick<Db, 'select'>;
 type Ecrivain = Pick<Db, 'select' | 'insert' | 'update'>;
@@ -205,6 +206,13 @@ export async function faitsEcheanceEnBase(db: Lecteur, c: ConversationLue, valid
 export const cleEnvoi = (messageGmail: string, envoiId: number): string => cleEvenement('message', `${messageGmail}.e${envoiId}`);
 export type RefusReservation = RefusEnvoi | 'sujet_pris';
 
+// ESCALIER-REDACTION-1222 : ligne `REDACTION` d'une rédaction de reprise (core/redaction.ts CODE_REDACTION, PREFIXE_REPRISE ; module non importé ici).
+async function redactionDeReprise(tx: Ecrivain, envoiId: number): Promise<boolean> {
+  const [l] = await tx.select({ id: envois.id }).from(envois).innerJoin(redactions, eq(redactions.id, envois.redactionId))
+    .where(and(eq(envois.id, envoiId), like(redactions.versionOmbre, 'reprise-%'))).limit(1);
+  return l !== undefined;
+}
+
 // Avant l'appel (C16), dans la transaction de `marquerPrevu` : tous les refus se décident ici, car au passage à `envoye` le message est parti.
 // Rend null (réservé, ou envoi hors dossier : aucune conversation) ou le refus : conversation gelée, deux questions de suite (G11, H7), relance hors
 // échéance, sujet déjà pris par un autre envoi prévu ou parti.
@@ -217,7 +225,10 @@ export async function reserverEnvoi(tx: Ecrivain, envoiId: number, le: Date, sui
   if (e !== undefined && estCodeRelance(e.code)) return e.dossierId === null ? 'relance_hors_echeance' : reserverRelance(tx, e.dossierId, e.code, le);
   if (e === undefined || e.dossierId === null) return null;
   const c = await lireConversationVerrouillee(tx, e.dossierId);
-  const etat = c?.etat ?? CONVERSATION_INITIALE;
+  // ESCALIER-REDACTION-1222 (Brow.X, 2026-12-22) : une rédaction de reprise (clé `reprise-…`, fil repris par l'équipe où la cliente attend une réponse)
+  // passe le gel de la conversation ; l'état reste gelé (produireEnvoi n'y change rien), aucune relance ne suivra.
+  const gelee = c?.etat.gelee === true && (e.code as string) === 'REDACTION' && await redactionDeReprise(tx, envoiId) ? { ...c!.etat, gelee: false } : null;
+  const etat = gelee ?? c?.etat ?? CONVERSATION_INITIALE;
   const r = apresEnvoi(etat, e.code, le); // refuse aussi une conversation gelée (conversation_gelee)
   if ('refus' in r) return r.refus;
   const evenement = cleEnvoi(e.messageGmail, envoiId);
