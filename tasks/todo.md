@@ -1,6 +1,10 @@
 # Suivi · Brow.X SAV
 
 
+## Naviguer pendant une actualisation (ACTUALISATION-NAVIGATION-1222, Simon, 2026-12-22)
+
+- [x] Un clic dans le menu depuis l'écran d'avancement y ramenait quelques secondes plus tard : la balise meta refresh armait un minuteur sur le document, qu'une navigation interne n'annule pas. L'écran se relit par `components/rafraichir.tsx`, démonté au départ ; garde `application/lib/actualisation-navigation.spec.ts`. Prouvé en local dans un navigateur (avant : rechargé 4 s après l'arrivée sur Stocks ; après : 20 s sur Stocks puis Clientes sans retour ; l'écran suit toujours l'étape et la fin). Filet vertical qui traversait les étapes retiré.
+
 ## Réunion du 2026-12-17 et demandes du 2026-12-19 au soir
 
 - [x] `PASSAGE-DIMANCHE-MATIN-1219` : 11 h et 19 h 30 du dimanche au vendredi (`core/route/calendrier.ts`, crons GitHub et Vercel). Reste à Simon : étendre au dimanche la tâche cron-job.org de 11 h 07.
