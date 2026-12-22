@@ -21,7 +21,7 @@ process.env.SAV_CLE_HACHAGE = 'cle-de-test-fictive-de-32-caracteres-au-moins';
 const URL_BASE = process.env.SAV_TEST_DATABASE_URL;
 const locale = URL_BASE !== undefined && ['localhost', '127.0.0.1'].includes(new URL(URL_BASE).hostname);
 
-const TABLES = 'passages, fils, decisions, envois, envois_manuels, tickets, dossiers, dossiers_fils, parametres, journal_reglages, redactions, modeles_appris, appels_ia, etapes_conversation, conversations, exceptions_traitees';
+const TABLES = 'passages, fils, decisions, envois, envois_manuels, tickets, dossiers, dossiers_fils, parametres, journal_reglages, redactions, modeles_appris, appels_ia, etapes_conversation, conversations, exceptions_traitees, observations_colis';
 const FORMATION = 'Bonjour, proposez-vous des formations pour apprendre le rehaussement de cils ?';
 const CORPS = 'Nos formations au rehaussement de cils sont présentées sur la page Formations de notre site, débutantes comprises.';
 const redige = (corps: string, p: Record<string, unknown> = {}) => ({ couverte: true, corps, acte: corps.includes('?') ? 'question_precision' : 'information', faits_cites: [], confiance: 'haute', ...p });
