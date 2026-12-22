@@ -30,7 +30,8 @@ describe('actualisation en cours, sur base', { skip: URL_BASE ? false : 'SAV_TES
   });
 
   it('l’apprentissage de l’IA et les passages courts : aucune actualisation', async () => {
-    for (const comptes of <Record<string, number>[]>[{ rejeu: 1, jours: 1, ombre_humain: 1 }, { manuels_seulement: 1 }, { fil_seulement: 1 }, { campagne_seulement: 1 }]) {
+    const courts: Record<string, number>[] = [{ rejeu: 1, jours: 1, ombre_humain: 1 }, { manuels_seulement: 1 }, { fil_seulement: 1 }, { campagne_seulement: 1 }];
+    for (const comptes of courts) {
       await b.db.delete(passages);
       await passage({ debut: ilYA(4), comptes });
       assert.equal(await lireActualisation(b.db, T), null, JSON.stringify(comptes));
