@@ -15,7 +15,7 @@ import {
   SYSTEME_JUGE, SYSTEME_REDACTION,
 } from './redaction.ts';
 import { SYSTEME_REPONSE_BASE } from './connaissance-reponse.ts';
-import type { ControleRedaction, DepotRedaction, ModeleConnu } from './redaction.ts';
+import type { ControleRedaction, DemandeRedaction, DepotRedaction, ModeleConnu } from './redaction.ts';
 import { router } from './route.ts';
 import type { Entree, Sortie } from './route/types.ts';
 
@@ -706,16 +706,16 @@ describe('ELAGAGE-REDACTION-1222 : phrase refusée retirée à l\'envoi seul', (
 });
 
 describe('ELAGAGE-REDACTION-1222 : rediger', () => {
-  const DEMANDE = { message: { objet: 'Formation', texte: FORMATION }, intention: 'formation', faits: ['sans_commande'] as const, noms: [] };
+  const DEMANDE: DemandeRedaction = { message: { objet: 'Formation', texte: FORMATION }, intention: 'autre_sav', faits: ['sans_commande'], noms: [] };
   const corps = `${CORPS_OK} Une place vous est réservée dès demain.`;
   it('envoi seul : la phrase refusée part, le juge voit le reste', async () => {
-    const r = await rediger(client(redige(corps), JUGE_OK), { ...DEMANDE, faits: [...DEMANDE.faits], envoi: true });
+    const r = await rediger(client(redige(corps), JUGE_OK), { ...DEMANDE, envoi: true });
     assert.equal(r.issue, 'ok');
     assert.doesNotMatch(r.gabarit ?? '', /demain/);
     assert.ok(r.corrections.includes('phrase_retiree'));
   });
   it('hors envoi seul : le refus reste', async () => {
-    const r = await rediger(client(redige(corps), JUGE_OK), { ...DEMANDE, faits: [...DEMANDE.faits] });
+    const r = await rediger(client(redige(corps), JUGE_OK), DEMANDE);
     assert.notEqual(r.issue, 'ok');
   });
 });
