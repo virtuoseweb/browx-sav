@@ -55,4 +55,4 @@ export function phraseAbandons(n: number): string | null {
 }
 
 export const REPRISES = { ouvrirDemande: 'Ouvrir la demande', clienteInconnue: 'Conversation sans demande',
-  facturesEnEchec: (n: number) => `${n} facture${n > 1 ? 's ne sont' : ' n’est'} peut-être pas partie${n > 1 ? 's' : ''}. Vérifiez dans Gmail, dossier Envoyés :` } as const;
+  emailsEnEchec: (n: number) => `Commande${n > 1 ? 's' : ''} dont un e-mail automatique n’est peut-être pas parti. Vérifiez dans Gmail, dossier Envoyés :` } as const;

@@ -331,7 +331,7 @@ export default async function Demande({ params, searchParams }: { params: Promis
     <>
       <VueEquipe
         x={x}
-        enquete={enquete === null ? null : <EnqueteVerifiee e={enquete} />}
+        enquete={enquete === null ? null : <EnqueteVerifiee e={enquete} />} enqueteEnMots={enquete}
         demander={agentActif ? <DemanderSurLaDemande dossierId={d.id} /> : null}
         marketing={<MarquesMarketing marques={marques} admin={role === 'admin'} quand={(le) => quand(le, maintenant)} />}
         autres={autres.length === 0 && !lies ? null : <><Rattachements {...rattachements} />{autres.length > 0 && <AutresDemandes demandes={autres} maintenant={maintenant} />}</>}

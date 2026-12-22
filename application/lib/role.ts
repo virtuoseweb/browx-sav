@@ -82,8 +82,6 @@ const EQUIPE: readonly EntreeMenu[] = [
   { href: '/dossiers', libelle: NAVIGATION.demandes },
   // NOTIFICATIONS-1215 : ce qui demande un geste (passer en Réglée, cliente qui réécrit, rappels), avec leur nombre.
   { href: '/notifications', libelle: 'Notifications', compteur: 'notifications' },
-  // POURQUOI-1216 : les raisons pour lesquelles le service laisse des demandes, regroupées, pour les corriger une à une.
-  { href: '/pourquoi', libelle: 'Pourquoi laissées' },
   // REMBOURSEMENTS-ECRAN-ALLEGE (lot C) : entrée à part, avec le nombre à valider ; s'ouvre aussi depuis Aujourd'hui et une demande.
   { href: '/remboursements', libelle: NAVIGATION.remboursements, compteur: 'remboursements' },
   { href: '/clients', libelle: NAVIGATION.clientes, aussi: ['/commandes'] },
@@ -93,7 +91,7 @@ const EQUIPE: readonly EntreeMenu[] = [
   { href: '/commandes-non-expediees', libelle: NAVIGATION.commandesNonExpediees },
   { href: '/stocks', libelle: NAVIGATION.stocks },
   { href: '/business', libelle: NAVIGATION.chiffres },
-  ...(EMAILS_PRETE ? [{ href: '/emails', libelle: NAVIGATION.emails }] : []),
+  ...(EMAILS_PRETE ? [{ href: '/emails/automatiques', libelle: NAVIGATION.emails, aussi: ['/emails'] }] : []),
   // Base de connaissance (H12 c et d, lot K5, décision 5) : juste avant Réglages, avec le nombre d'informations À vérifier.
   { href: '/connaissance', libelle: NAVIGATION.connaissance, compteur: 'connaissance' },
   // Parcours (éditeur de flux en blocs, 2026-12-15) : juste avant Réglages, dont il montre et relie les positions des sujets et des actions.
@@ -105,6 +103,8 @@ const EQUIPE: readonly EntreeMenu[] = [
 export const ESPACE_SIMON: GroupeMenu = {
   titre: 'Espace Simon',
   entrees: [
+    // POURQUOI-1216 : les raisons pour lesquelles le service laisse des demandes, regroupées. Demande de Brow.X du 2026-12-22 : ici, plus dans le menu de l'équipe.
+    { href: '/pourquoi', libelle: 'Pourquoi laissées' },
     { href: '/file', libelle: 'File' },
     { href: '/exceptions', libelle: 'Exceptions', compteur: 'urgentes' },
     { href: '/alertes', libelle: 'Alertes', compteur: 'alertes' },

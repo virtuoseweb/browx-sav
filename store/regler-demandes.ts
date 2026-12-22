@@ -4,7 +4,7 @@ import { inArray } from 'drizzle-orm';
 import type { Db } from './db.ts';
 import { exigerAuteur } from './reglages.ts';
 import { notificationsEcartees } from './schema-fils.ts';
-export { CLE_DEMANDE_REGLEE, CLE_DEMANDE_ROUVERTE, REGLER_MAX, reglerDemandes, rouvrirDemande } from './traitement.ts';
+export { CLE_DEMANDE_REGLEE, CLE_DEMANDE_ROUVERTE, REGLER_MAX, reglerDemandes, rouvrirDemande, rouvrirDemandesCloses } from './traitement.ts';
 
 export const CLE_NOTIFICATION = /^[a-z_]{1,30}:[0-9]{1,10}:[0-9A-Za-z_-]{1,40}$/;
 export async function ecarterNotification(db: Pick<Db, 'insert'>, d: { auteur: string; cle: string }): Promise<boolean> {

@@ -5,10 +5,11 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { FilGmail, MessageGmail } from '../connectors/gmail.ts';
 import { hacherDemandeur } from '../store/db.ts';
-import { ACCUSES_PAR_DEFAUT, analyserFil, auteurDuDernierMessage, couperAvantReponse, deLEquipe, estAccuseAutomatique, nosEnvois } from './entree.ts';
+import { ACCUSES_PAR_DEFAUT, analyserFil, auteurDuDernierMessage, couperAvantReponse, deLEquipe, estAccuseAutomatique, nosEnvois, porteAccuse } from './entree.ts';
 import { messagesApresGeste } from './actions.ts';
 import { controlerFilManuel } from './envoi-manuel.ts';
 import { rangsDuFil } from './ombre-rangs.ts';
+import { filAffiche } from '../application/lib/lecture-directe.ts';
 
 process.env.SAV_CLE_HACHAGE = 'cle-de-test-fictive-de-32-caracteres-au-moins';
 const BOITE = 'sav@browx.example';
@@ -144,5 +145,24 @@ describe('geste confirmé relu : un accusé n\'arrête rien', () => {
     assert.deepEqual(messagesApresGeste([accuse('a1'), e('e1')], BOITE), { messageClienteApres: false, reponseEquipeApres: true });
     assert.deepEqual(messagesApresGeste([accuse('a1'), c('c2')], BOITE), { messageClienteApres: true, reponseEquipeApres: false });
     assert.deepEqual(messagesApresGeste(null, BOITE), { messageClienteApres: true, reponseEquipeApres: false });
+  });
+});
+
+describe('porteAccuse : le contenu seul, sans dire de quel côté il vient (ACCUSE-AUTOMATIQUE-1222)', () => {
+  it('en-tête automatique ou texte exact ; un brouillon et une vraie réponse n\'en sont pas', () => {
+    assert.equal(porteAccuse(accuse('p1')), true);
+    assert.equal(porteAccuse(e('p2', { entetes: { 'auto-submitted': 'auto-replied' } })), true);
+    assert.equal(porteAccuse(e('p3')), false);
+    assert.equal(porteAccuse(e('p4', { texte: ACCUSE, labelIds: ['DRAFT'] })), false);
+  });
+  it('venu de l\'extérieur : le contenu est reconnu, mais ce n\'est pas notre accusé', () => {
+    const m = c('p5', { entetes: { 'auto-submitted': 'auto-replied' } });
+    assert.equal(porteAccuse(m), true);
+    assert.equal(estAccuseAutomatique(m, BOITE), false);
+  });
+  it('affichage : le message porte « automatique », les autres non', () => {
+    const [a, b] = filAffiche(fil(accuse('p6'), e('p7'))).messages;
+    assert.equal(a!.automatique, true);
+    assert.equal('automatique' in b!, false);
   });
 });

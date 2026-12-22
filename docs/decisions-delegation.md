@@ -1519,7 +1519,7 @@ part à la fin de ce passage (second `traiterManuels`), et non plus au créneau 
 
 ## Suites de la réunion du 2026-12-21 (« fait les autres amélioration qu'on a vu dans l'appel »)
 
-- `FACTURE-AUTO-1221` : `jobs/factures.ts` (job `factures` de `passage.yml`, après le passage) envoie la facture PDF (`core/facture.ts`) quand une commande devient entièrement expédiée
+- `FACTURE-AUTO-1221` (repris par `EMAILS-AUTO-1222`, fin du document) : `jobs/factures.ts` (job `factures` de `passage.yml`, après le passage) envoie la facture PDF (`core/facture.ts`) quand une commande devient entièrement expédiée
   dans Shopify. Texte fixe (`core/facture-envoi.ts`), aucune IA, aucune date promise. Réglage `factures_envoi_auto` : absent = coupé (ni lecture, ni envoi) ; ouvrir = administration, couper = toute
   l'équipe. Seules les commandes expédiées après l'ouverture partent. Une ligne `factures_envoyees` (migration 0103, clé = n° de commande) est réservée avant l'appel : issue inconnue = `echec`,
   jamais rejouée, dite à l'équipe 7 jours. Écartées : annulée, montant nul, remboursée en entier, sans e-mail, adresse Brow.X. Interrupteur d'arrêt et heures d'envoi respectés. À ouvrir seulement
@@ -1529,3 +1529,37 @@ part à la fin de ce passage (second `traiterManuels`), et non plus au créneau 
   jamais pour `demande_equipe` ni `annulation_avant_expedition`. Affichage seulement : l'état de la fiche ne change pas.
 - `FORMULAIRES-MELES-1221` : Gmail range ensemble deux formulaires de même objet ; l'objet porte désormais une référence unique, et un fil déjà mêlé garde l'identité du dernier formulaire, jamais authentifié (à l'équipe).
 - Colisée chez Futurlog (35) : fait en alerte « trop tard pour changer » (règle de Brow.X du 2026-12-16). Liste du portail Futurlog lue par quatre pages à la fois. Réponse programmée annulée : le texte revient dans le champ.
+
+## E-mails automatiques selon les étapes d'une commande (Brow.X, 2026-12-22, `EMAILS-AUTO-1222`)
+
+Demande : « un écran pour pouvoir définir les emails automatique qu'on veut selon les évènements possible de shopify […] avec au début gmail […] puis plus tard un fournisseur comme amazon ses ».
+
+- **Écran** : E-mails clientes, onglet « E-mails automatiques » (`/emails/automatiques`). Neuf étapes : commande passée, paiement attendu, expédiée en partie, expédiée, en cours de livraison, livraison échouée,
+  livrée, annulée, remboursée. Par e-mail : délai (0 à 30 jours), objet, texte à champs, PDF joint (facture, avoir, reçu, bon de livraison, formulaire de retour), aperçu. Paniers abandonnés et newsletter
+  exigent le consentement de la cliente : laissés au module Marketing.
+- **Droits** : écrire, couper et retirer, toute l'équipe ; activer, et changer l'étape, le délai ou le document d'un e-mail activé, administration. Un e-mail naît coupé.
+- **Envoi** : `jobs/emails-auto.ts` (job `emails_auto` de `passage.yml`, remplace `jobs/factures.ts`), après chaque passage, donc à 11 h et 19 h 30. Seuls les évènements postérieurs à l'activation comptent, sept jours de
+  rattrapage au plus, 200 envois par exécution. Ligne `emails_auto_envois` réservée avant l'appel (clé e-mail, commande, occurrence) ; commande relue juste avant ; issue inconnue = `echec`, jamais rejouée, dite dans
+  Aujourd'hui 7 jours. Interrupteur d'arrêt et heures d'envoi respectés. Écartées : sans adresse, adresse Brow.X, commande à zéro euro (merci, paiement, facture, reçu), « livrée » quand une demande est ouverte sur la commande.
+  Une valeur inconnue (lien de suivi) retient l'e-mail jusqu'à la tournée suivante ; seul un prénom inconnu disparaît du texte.
+- **Reprise de la facture** : le réglage `factures_envoi_auto` disparaît ; la migration 0104 crée « Facture à l'expédition », activée seulement si le réglage l'était, et reprend les factures déjà parties.
+- **Changer de fournisseur** : `expedierAuto` (`jobs/actions.ts`) est le seul point d'envoi, et `CourrierAuto` ne dit rien de Gmail. À prévoir alors : le retour des rebonds et des réponses, aujourd'hui lus dans Gmail.
+- **Doublons possibles, dits à l'écran** : les notifications de Shopify et Simple Invoice. Non mesuré en production : aucun envoi réel fait.
+
+## Brouillon Gmail : prévenir sans bloquer (`BROUILLON-PREVENIR-1222`, Brow.X, 2026-12-22)
+
+- Décision de Brow.X (carte, « Prévenir sans bloquer ») : un brouillon de l'équipe oublié dans Gmail n'empêche plus d'envoyer une réponse écrite dans l'application. La demande affiche « Un brouillon Gmail existe déjà pour cette cliente », avec son texte replié ; le brouillon reste dans Gmail, rien n'est supprimé.
+- Remplace, pour la réponse écrite dans l'application seulement, le refus `brouillon_equipe_autre_fil` (`CR4a`, côté manuel) et l'arrêt sur un brouillon du même fil, à l'écriture comme au passage (`jobs/envoi-manuel.ts sansBrouillons`).
+- Inchangé : un envoi automatique est toujours retenu par un brouillon de l'équipe (`CR4a`, `S4-REPRISE-BROUILLON-SEUL-NON-PROUVE`), une campagne aussi ; une réponse déjà partie (fil ou autre conversation) refuse toujours.
+
+## Suites de l'appel du 2026-12-21 (Brow.X, nuit du 2026-12-22)
+
+- `REECRITURE-SANS-BLOCAGE-1222` (« la réécriture doit bien modifier même le message préparé et ne pas se bloquer ») : `core/retouche.ts` ne refuse plus un texte pour un chiffre sans source,
+  il le rend et le nomme « À vérifier » ; un lien ou une adresse e-mail sans source est retiré ; « nous reviendrons vers vous » et « l'équipe en charge de… » sont retirés par le code sauf si la
+  consigne les demande ; le dernier message de la cliente est lu (donnée délimitée, jamais une source de lien) ; seules les fiches proches de la consigne partent (12 au plus) ; un second essai si le
+  premier est coupé. Route `/api/retouche` au lieu d'une action serveur. L'envoi reste le clic d'une personne ; tout ce qui part seul garde ses contrôles stricts.
+- `REGLEES-JUSTES-1222` (« pourquoi je vois réglés alors que beaucoup étaient simplement en attente de réponse client ? ») : la clôture en bloc laisse ouvertes les demandes qui attendent la cliente ;
+  ce qui est écrit après « C'est réglé » fait sortir la demande de « Réglées » (`suiteApresClotureEnBase`) ; une demande close ne prend plus la date ni le « Non lu » d'une demande plus récente du
+  même fil. Les demandes closes à tort en bloc avant le 2026-12-22 sont remises en attente par le passage, sans clic (Brow.X, 2026-12-22 : « je veux que ça soit automatique », `jobs/passage.ts
+  remiseEnAttenteDuPassage`, `application/lib/rouvrir-en-attente.ts`), journalisées `demande_rouverte` par `service` ; un « C'est réglé » donné depuis n'est jamais défait.
+- « Pourquoi laissées » passe dans l'Espace Simon (administration seule).

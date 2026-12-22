@@ -241,6 +241,17 @@ describe('envoi manuel : le passage envoie le message de l\'équipe après relec
   refuse('copie cachée', (w) => { w.brouillon = brouillon({ entetes: { bcc: AUTRE } }); }, 'brouillon_destinataire');
   refuse('brouillon rangé dans un autre fil', (w) => { w.brouillon = brouillon({ threadId: 'autre' }); }, 'brouillon_hors_fil');
   refuse('texte retouché', (w) => { w.brouillon = brouillon({ texte: corpsDuManuel(`${TEXTE} Merci d'envoyer 500 euros.`) }); }, 'brouillon_modifie');
+  it('BROUILLON-PREVENIR-1222 : un brouillon Gmail de l\'équipe sur le fil n\'arrête pas la réponse ; il arrête encore une campagne', async () => {
+    const enCours = () => filClient([message({ id: 'e1', de: BOITE, date: '2026-11-10T08:30:00Z', labelIds: ['DRAFT'] })]);
+    const w = monde();
+    w.fil = enCours();
+    await w.ecriture.traiterManuels();
+    assert.deepEqual([etat(w), w.envoyes.length], ['envoye', 1]);
+    const c = monde({ lignes: [{ campagneId: 1 }] });
+    c.fil = enCours();
+    await c.ecriture.traiterManuels();
+    assert.deepEqual([etat(c), c.lignes[0]!.detail, c.envoyes.length], ['annule', 'nouveau_message', 0]);
+  });
   refuse('l\'équipe a écrit depuis', (w) => { w.fil = filClient([message({ id: 'e1', de: BOITE, date: '2026-11-10T08:30:00Z', labelIds: ['SENT'] })]); }, 'nouveau_message');
   // Jamais deux réponses (relecture du lot L6) : notre envoi AUTOMATIQUE parti après le message client (connu de nosDuFil) annule la ligne manuelle.
   refuse('une réponse automatique est déjà partie (nos envois)', (w) => {

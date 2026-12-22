@@ -385,6 +385,11 @@ describe('groupe d’une demande : un envoi incertain (contre-revue U4)', () => 
   it('un envoi d’issue inconnue garde la demande « À vous de répondre », avant toute autre règle', () => {
     assert.equal(groupeDemande({ ...rien, reponseDepuis: true }), 'attente');
     assert.equal(groupeDemande({ ...rien, envoiIncertain: true }), 'aVous');
+    // REGLEES-JUSTES-1222 : ce qui arrive après la clôture fait sortir la demande de « Réglées ».
+    assert.equal(groupeDemande({ ...rien, close: true, apresCloture: 'cliente' }), 'aVous');
+    assert.equal(groupeDemande({ ...rien, close: true, apresCloture: 'equipe' }), 'attente');
+    assert.equal(groupeDemande({ ...rien, derniereMarquee: true, apresCloture: 'futurlog' }), 'futurlog');
+    assert.equal(groupeDemande({ ...rien, derniereMarquee: true, apresCloture: 'futurlog', futurlogARepondu: true }), 'aVous');
     assert.equal(groupeDemande({ ...rien, envoiIncertain: true, derniereMarquee: true }), 'aVous', 'la page dit « vérifiez dans Gmail, prévenez Simon »');
     assert.equal(groupeDemande({ ...rien, envoiIncertain: true, prise: true, reponseDepuis: true }), 'aVous');
   });

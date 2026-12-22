@@ -191,35 +191,44 @@ export async function envoyerMarketing(c: ConfigEnvoi, d: CourrierMarketing): Pr
   return poster(c, construireMimeMarketing(c.boite, d));
 }
 
-// --- Facture à l'expédition (FACTURE-AUTO-1221, jobs/factures.ts par jobs/actions.ts) ---
-// Un message neuf de la boîte SAV vers la cliente de la commande, texte fixe (core/facture-envoi.ts) et un PDF joint, hors de tout fil. Mêmes barrières.
-export interface CourrierFacture {
+// --- E-mail automatique d'un évènement de commande (EMAILS-AUTO-1222, jobs/emails-auto.ts par jobs/actions.ts) ---
+// Un message neuf de la boîte SAV vers la cliente de la commande, texte de l'équipe rendu (core/emails-auto.ts), sa version HTML et au plus un PDF
+// joint, hors de tout fil. Mêmes barrières. Le courrier ne dit rien de Gmail : un autre fournisseur (Amazon SES…) prendra le même.
+export interface CourrierAuto {
   destinataire: string;
   sujet: string;
   texte: string;
-  piece: PieceBrouillon;
+  html: string;
+  piece: PieceBrouillon | null;
 }
 
-export function construireMimeFacture(boite: string, d: CourrierFacture, frontiere = `sav-${randomUUID()}`): string {
+export function construireMimeAuto(boite: string, d: CourrierAuto, frontiere = `sav-${randomUUID()}`): string {
   if (!ADRESSE.test(boite)) throw new ErreurGmail(0, 'boîte SAV invalide', 'boite_invalide');
   if (!ADRESSE.test(d.destinataire)) throw new ErreurGmail(0, 'destinataire invalide', 'destinataire_invalide');
   if (d.destinataire.toLowerCase() === boite.toLowerCase()) throw new ErreurGmail(0, 'destinataire : notre propre adresse', 'destinataire_propre_adresse');
   if (porteUnMarqueur(d.sujet) || porteUnMarqueur(d.texte)) throw new ErreurGmail(0, 'texte à personnaliser', 'texte_a_personnaliser');
-  if (d.piece.type !== 'application/pdf' || d.piece.contenu.length === 0) throw new ErreurGmail(0, 'facture absente', 'facture_absente');
-  const nom = nomSur(d.piece.nom);
-  return [
+  if (d.piece !== null && (d.piece.type !== 'application/pdf' || d.piece.contenu.length === 0)) throw new ErreurGmail(0, 'pièce jointe absente', 'piece_absente');
+  const partie = (type: string, contenu: string): string => [`Content-Type: ${type}; charset=UTF-8`, 'Content-Transfer-Encoding: base64', '', base64Lignes(Buffer.from(contenu, 'utf8'))].join(CRLF);
+  const versions = `${frontiere}-v`;
+  const corps = [
+    `Content-Type: multipart/alternative; boundary="${versions}"`, '',
+    `--${versions}`, partie('text/plain', d.texte), `--${versions}`, partie('text/html', d.html), `--${versions}--`,
+  ].join(CRLF);
+  const tete = [
     `From: ${boite}`,
     `To: ${d.destinataire}`,
     `Subject: ${encoderEntete(entete(d.sujet))}`,
     `Message-ID: ${nouveauMessageId(boite)}`,
     'MIME-Version: 1.0',
+  ];
+  if (d.piece === null) return [...tete, corps, ''].join(CRLF);
+  const nom = nomSur(d.piece.nom);
+  return [
+    ...tete,
     `Content-Type: multipart/mixed; boundary="${frontiere}"`,
     '',
     `--${frontiere}`,
-    'Content-Type: text/plain; charset=UTF-8',
-    'Content-Transfer-Encoding: base64',
-    '',
-    base64Lignes(Buffer.from(d.texte, 'utf8')),
+    corps,
     `--${frontiere}`,
     `Content-Type: application/pdf; name="${nom}"`,
     `Content-Disposition: attachment; filename="${nom}"`,
@@ -231,8 +240,8 @@ export function construireMimeFacture(boite: string, d: CourrierFacture, frontie
   ].join(CRLF);
 }
 
-export async function envoyerFacture(c: ConfigEnvoi, d: CourrierFacture): Promise<{ id: string; threadId: string | null }> {
-  return poster(c, construireMimeFacture(c.boite, d));
+export async function envoyerAuto(c: ConfigEnvoi, d: CourrierAuto): Promise<{ id: string; threadId: string | null }> {
+  return poster(c, construireMimeAuto(c.boite, d));
 }
 
 const normaliser = (id: string): string => id.trim().toLowerCase();

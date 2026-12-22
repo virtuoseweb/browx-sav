@@ -8,7 +8,8 @@
 //      dans Gmail sur le fil de cette décision (lot E1, repondueDansGmailEnBase : la demande reste dans /exceptions jusqu'au geste, mais attend la
 //      cliente) ;
 //   2. Réglées : demande close (clos_le, ou sans message depuis 30 jours et sans réclamation Futurlog ouverte, la règle d'estClos), ou dont la dernière décision
-//      a été marquée « C'est réglé » sans rien de nouveau depuis ;
+//      a été marquée « C'est réglé » sans rien de nouveau depuis. Un message arrivé après la clôture l'en fait sortir (REGLEES-JUSTES-1222) : de la cliente,
+//      « À vous de répondre » ; de nous, « En attente de la cliente » ;
 //   3. À vous de répondre : un fil pris par « Je m'en occupe » (fils.etat HUMAIN et dernier geste du journal `main_prise`, comme etatsMain), OU
 //      une réponse prévue qui n'a pas de suite (lot R1, reponsePrevueEnAttente : la dernière décision du routeur a route_aujourdhui hors
 //      exception/aucune_action, donc une réponse est attendue ; en mode envoi la ligne envois `planifie` naît dans le même passage que la décision,
@@ -81,9 +82,13 @@ export const recuLeEnBase = sql.raw(RECU_LE_SQL) as SQL<Date>;
 // demande (celle qui a lu son dernier message : sur une demande à plusieurs fils, la date d'un fil plus ancien ne se fait jamais passer pour celle du dernier
 // message), si le dernier message de ce fil est de la cliente (`dernier_auteur` = 'cliente') et si son auteur a été relevé APRÈS cette décision (sinon elle a pu
 // réécrire depuis : la date Gmail serait plus vieille que la lecture). null sinon. Jamais l'heure de lecture.
+// Réunion du 21/12, suite (2026-12-22) : la conversation continue dans une demande plus récente (un message après la clôture en ouvre une autre sur le même fil) : la
+// demande close ne prend ni la date ni le « Non lu » du nouveau message, qui appartiennent à l'autre.
+const continueAilleursSql = (fil: string) => `("dossiers"."clos_le" is not null and exists (select 1 from "dossiers_fils" "dfs" where "dfs"."fil_id" = ${fil} and "dfs"."dossier_id" > "dossiers"."id"))`;
 const dateMessageClienteSql = `(select "fc"."dernier_message_le" from "decisions" "dc" join "fils" "fc" on "fc"."id" = "dc"."fil_id"
   where "dc"."id" = (select "dl"."id" from "decisions" "dl" where "dl"."dossier_id" = "dossiers"."id" and ${routeurSql('dl')} order by "dl"."decide_le" desc, "dl"."id" desc limit 1)
-    and "fc"."dernier_auteur" = 'cliente' and "fc"."dernier_message_le" is not null and "fc"."dernier_auteur_releve_le" >= "dc"."decide_le")`;
+    and "fc"."dernier_auteur" = 'cliente' and "fc"."dernier_message_le" is not null and "fc"."dernier_auteur_releve_le" >= "dc"."decide_le"
+    and not ${continueAilleursSql('"fc"."id"')})`;
 export const dateMessageClienteEnBase = sql.raw(dateMessageClienteSql) as SQL<Date | null>;
 // La date que montrent la liste, la vue par cliente, la page de la demande et l'accueil, et sur laquelle on trie : la date Gmail quand elle est connue,
 // sinon l'heure de lecture du service (recuLeEnBase). `sourceDateEnBase` dit laquelle des deux : une date ne se fait jamais passer pour l'autre.
@@ -102,6 +107,31 @@ export const closeEnBase = (maintenant: Date): SQL => closEnSql(maintenant);
 export const derniereMarqueeEnBase = sql<boolean>`exists (select 1 from ${decisions} where ${decisions.dossierId} = ${DOSSIER} and ${horsRejeu} and ${marqueEnBase}
   and not exists (select 1 from "decisions" "d2" where "d2"."dossier_id" = ${DOSSIER} and "d2"."version_routeur" not like ${MOTIF_VERSION_REJEU}
     and ("d2"."decide_le", "d2"."id") > (${decisions.decideLe}, ${decisions.id})))`;
+
+// REGLEES-JUSTES-1222 (Brow.X, 2026-12-22 : « pourquoi je vois réglés alors que beaucoup étaient simplement en attente de réponse client ? ») : ce qui arrive APRÈS
+// le geste « C'est réglé » (clos_le, sinon la marque de la dernière décision) fait sortir la demande de « Réglées » :
+//   - `cliente` : la cliente a réécrit sur un fil de la demande : À vous de répondre (jusqu'au passage qui ouvre sa nouvelle demande) ;
+//   - `equipe` : nous avons répondu depuis (service, application ou Gmail, 30 jours au plus) : À la cliente de répondre.
+// Un fil qui continue dans une demande plus récente ne compte pas : c'est elle qui le porte.
+//   - `futurlog` : un message à Futurlog écrit depuis l'application après la clôture : À Futurlog de répondre (à vous dès qu'il a répondu).
+// « C'est réglé » donné de nouveau la remet en « Réglées » : le dernier des deux gestes compte (greatest ignore un null).
+// Écrit en UNE sous-requête, l'instant de clôture calculé une fois ("z"."fin") et tout le reste seulement s'il existe : la liste lit cette expression pour chaque demande.
+const finRegleeSql = sql`greatest("dossiers"."clos_le", case when ${derniereMarqueeEnBase} then (select max("xt"."traitee_le") from "exceptions_traitees" "xt"
+  join "decisions" "dxt" on "dxt"."id" = "xt"."decision_id" where "dxt"."dossier_id" = ${DOSSIER}) end)`;
+// Une réponse demandée AVANT « C'est réglé » mais partie après (départ programmé quelques minutes plus tard) ne rouvre rien.
+const demandeeAvant = (table: string) => `not exists (select 1 from "${table}" "ev" where "ev"."dossier_id" = "dossiers"."id" and "ev"."statut" <> 'annule' and "ev"."cree_le" <= "z"."fin"
+  and "ev"."envoye_le" between "fr"."dernier_message_le" - interval '10 minutes' and "fr"."dernier_message_le" + interval '10 minutes')`;
+const filApres = (auteur: 'cliente' | 'equipe') => `exists (select 1 from "dossiers_fils" "dfr" join "fils" "fr" on "fr"."id" = "dfr"."fil_id"
+    where "dfr"."dossier_id" = "dossiers"."id" and "fr"."dernier_auteur" = '${auteur}' and "fr"."dernier_message_le" > "z"."fin"
+      ${auteur === 'equipe' ? `and "fr"."dernier_message_le" > now() - interval '30 days' and ${demandeeAvant('envois_manuels')} and ${demandeeAvant('envois')}` : ''}
+      and not exists (select 1 from "dossiers_fils" "dfp" where "dfp"."fil_id" = "fr"."id" and "dfp"."dossier_id" > "dossiers"."id"))`;
+const ecritApres = (table: 'envois' | 'envois_manuels' | 'tickets_manuels') => `exists (select 1 from "${table}" "ea" where "ea"."dossier_id" = "dossiers"."id"
+    and "ea"."statut" not in ('annule', 'echec', 'ambigu')${table === 'envois' ? ` and "ea"."code_message" not in (${MESSAGES_ATTENTE.map((c) => `'${c}'`).join(', ')})` : ''}
+    and "ea"."cree_le" > "z"."fin" and "ea"."cree_le" > now() - interval '30 days')`;
+export type SuiteApresCloture = 'cliente' | 'futurlog' | 'equipe';
+export const suiteApresClotureEnBase = sql<SuiteApresCloture | null>`(select ${sql.raw(`case when ${filApres('cliente')} then 'cliente' when ${ecritApres('tickets_manuels')} then 'futurlog'
+    when ${filApres('equipe')} or ${ecritApres('envois')} or ${ecritApres('envois_manuels')} then 'equipe' end`)}
+  from (select ${finRegleeSql} as "fin" offset 0) "z" where "z"."fin" is not null)`;
 
 // Un fil de la demande pris par « Je m'en occupe » : HUMAIN, et le dernier geste du journal sur ce fil est la prise. Le motif du journal est
 // `fil <16 premiers caractères hex du sha256 de l'id>` (store/reglages.ts, empreinteFil) ; test de concordance : lib/demandes.spec.ts.
@@ -213,10 +243,15 @@ export interface FaitsGroupe {
   // Réunion du 21/12 (absents : faux, l'ordre d'avant) : écrit à Futurlog depuis (futurlogDepuisEnBase), Futurlog a répondu au portail (futurlogARepondu),
   // une réclamation ou un ticket encore chez Futurlog (attendFuturlogEnBase).
   futurlogDepuis?: boolean; futurlogARepondu?: boolean; attendFuturlog?: boolean;
+  // REGLEES-JUSTES-1222 (absent : rien) : qui a écrit après la clôture (la cliente ; nous à la cliente ; nous à Futurlog).
+  apresCloture?: SuiteApresCloture | null;
 }
 export function groupeDemande(f: FaitsGroupe): GroupeDemandes {
   const suite = f.reponseDepuis || f.repondueDansGmail || f.futurlogDepuis === true;
   if (f.envoiIncertain || (f.exceptionEnAttente && !f.repondueDansGmail && f.futurlogDepuis !== true)) return 'aVous';
+  if (f.apresCloture === 'cliente') return 'aVous';
+  if (f.apresCloture === 'futurlog') return f.futurlogARepondu === true ? 'aVous' : 'futurlog';
+  if (f.apresCloture === 'equipe') return 'attente';
   if (f.close || f.derniereMarquee) return 'reglees';
   if (f.futurlogARepondu === true) return 'aVous';
   if ((f.prise || f.reponsePrevueEnAttente) && !suite) return 'aVous';
@@ -227,15 +262,20 @@ export function groupeDemande(f: FaitsGroupe): GroupeDemandes {
 }
 export const estAVousDeRepondre = (f: FaitsGroupe): boolean => groupeDemande(f) === 'aVous';
 
-export const groupeEnBase = (maintenant: Date): SQL<GroupeDemandes> => sql<GroupeDemandes>`(case
-  when ${envoiIncertainEnBase} or (${exceptionEnAttenteEnBase} and not ${repondueDansGmailEnBase} and not ${futurlogDepuisEnBase}) then 'aVous'
-  when (${closeEnBase(maintenant)}) or ${derniereMarqueeEnBase} then 'reglees'
-  when ${futurlogARepondu} then 'aVous'
-  when (${priseEnBase} or ${reponsePrevueEnAttenteEnBase}) and not ${reponseDepuisEnBase} and not ${repondueDansGmailEnBase} and not ${futurlogDepuisEnBase} then 'aVous'
+// Groupe d'une demande ouverte où rien n'attend l'équipe (les trois dernières règles), partagé avec la réouverture des demandes closes en bloc (lib/rouvrir-en-attente.ts).
+export const groupeSuiteEnBase = (): SQL<GroupeDemandes> => sql<GroupeDemandes>`(case
   when ${attendFuturlogEnBase} or ${futurlogDepuisEnBase} then 'futurlog'
   when (${reponsePrevueEnAttenteEnBase} and not ${derniereDecisionAttenteEnBase}) or ${ombreTraiteEnBase} or ${serviceEnvoiDepuisEnBase} or ${ticketServiceEnBase} then 'traitees'
   when ${reponseDepuisEnBase} or ${repondueDansGmailEnBase} then 'attente'
   else 'autre' end)`;
+
+export const groupeEnBase = (maintenant: Date): SQL<GroupeDemandes> => sql<GroupeDemandes>`(case
+  when ${envoiIncertainEnBase} or (${exceptionEnAttenteEnBase} and not ${repondueDansGmailEnBase} and not ${futurlogDepuisEnBase}) then 'aVous'
+  else coalesce((case ${suiteApresClotureEnBase} when 'cliente' then 'aVous' when 'futurlog' then (case when ${futurlogARepondu} then 'aVous' else 'futurlog' end) when 'equipe' then 'attente' end), (case
+  when (${closeEnBase(maintenant)}) or ${derniereMarqueeEnBase} then 'reglees'
+  when ${futurlogARepondu} then 'aVous'
+  when (${priseEnBase} or ${reponsePrevueEnAttenteEnBase}) and not ${reponseDepuisEnBase} and not ${repondueDansGmailEnBase} and not ${futurlogDepuisEnBase} then 'aVous'
+  else ${groupeSuiteEnBase()} end)) end)`;
 
 // « À vous de répondre », la référence : une demande listée (pas un e-mail ignoré) dont le groupe est aVous ; la liste de l'accueil
 // (requeteAVousAccueil), son « Voir les N » et /dossiers?vue=a-vous lisent ce même ensemble.
@@ -377,7 +417,7 @@ const seuilDe = (f: FiltresDemandes): SeuilNonReglees | null => f.nonReglees ?? 
 // fil gardé en base (fils_gardes, relu au passage et à chaque ouverture ; l'ouverture d'une demande le marque lu, store/fils-gardes.ts marquerLusEnBase).
 // Colonne d'affichage seulement (jamais un filtre ni un compte) : un fil jamais gardé ne dit rien.
 export const nonLuEnBase = sql.raw(`exists (select 1 from "dossiers_fils" "dfn" join "fils_gardes" "fgn" on "fgn"."fil_id" = "dfn"."fil_id"
-  where "dfn"."dossier_id" = "dossiers"."id" and jsonb_path_exists("fgn"."fil", '$.messages[*].labelIds[*] ? (@ == "UNREAD")'))`).mapWith(Boolean) as SQL<boolean>;
+  where "dfn"."dossier_id" = "dossiers"."id" and jsonb_path_exists("fgn"."fil", '$.messages[*].labelIds[*] ? (@ == "UNREAD")') and not ${continueAilleursSql('"dfn"."fil_id"')})`).mapWith(Boolean) as SQL<boolean>;
 export const STATUTS_PORTAIL_CHEZ_FUTURLOG = ['en_cours', 'attente_futurlog'] as const;
 // Réunion du 17/12 (« urgent = alerte ») : une décision du routeur (hors rejeu) a marqué la demande urgente (annulation, plainte, délai…). La liste
 // ne le montre que sur une demande « À vous de répondre » (components/dossiers-nommes.tsx), en plus de l'état, jamais à sa place.
@@ -493,8 +533,11 @@ export function requeteComptesDemandes(db: Pick<Db, 'select'>, sujet: string | n
     return db.select({ groupe: sql<GroupeDemandes>`"etx"."groupe"`, n: sql<number>`count(*)`.mapWith(Number) }).from(dossiers).innerJoin(etatDesDemandes(maintenant), joindreEtat)
       .where(and(conditionSujet(sujet), conditionNonReglees(seuil), conditionFuturlog(filtres))).groupBy(sql`1`);
   }
-  const g = groupeEnBase(maintenant);
-  return db.select({ groupe: g, n: sql<number>`count(*)`.mapWith(Number) }).from(dossiers).where(and(not(exclueEnBase), conditionSujet(sujet), conditionFuturlog(filtres))).groupBy(sql`1`);
+  // Le groupe est calculé une fois par demande dans la sous-requête (`offset 0` : jamais recopié) ; écrit dans le `group by`, il était compilé en double et le
+  // compte prenait 7 s sur un Postgres où la compilation (jit) est active.
+  const c = db.select({ groupe: sql<GroupeDemandes>`${groupeEnBase(maintenant)}`.as('groupe') }).from(dossiers)
+    .where(sql`${and(not(exclueEnBase), conditionSujet(sujet), conditionFuturlog(filtres))} offset 0`).as('c');
+  return db.select({ groupe: c.groupe, n: sql<number>`count(*)`.mapWith(Number) }).from(c).groupBy(c.groupe);
 }
 
 // Numéros de commande cités par les décisions des demandes (pour retrouver le nom de la cliente dans Shopify, lib/noms-clients.ts).

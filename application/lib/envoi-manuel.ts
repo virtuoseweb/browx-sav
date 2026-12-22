@@ -8,14 +8,14 @@
 // refusée : `echec` ; ambiguë : `echec` avec `ambigu:…` (le brouillon éventuel est inoffensif : To = la boîte, filtré, jamais envoyé d'ici).
 // Pas de `server-only` ici : le fichier est testé par node --test (lib/envoi-manuel.spec.ts) ; seule la Server Action l'importe.
 import { nouveauMessageId } from '../../connectors/gmail-adresses.ts';
-import { LIGNE_MANUEL, creerBrouillonManuel, empreinteTexte, normaliserTexte, sansNosBrouillons, supprimerBrouillonManuel } from '../../connectors/gmail-brouillons.ts';
+import { LIGNE_MANUEL, LIGNE_TEST, creerBrouillonManuel, empreinteTexte, normaliserTexte, sansNosBrouillons, supprimerBrouillonManuel } from '../../connectors/gmail-brouillons.ts';
 import type { DemandeManuel, PieceBrouillon } from '../../connectors/gmail-brouillons.ts';
 import type { CorrectionFacture, ModeFactures, TypeDocument } from '../../core/facture.ts';
 import { ErreurGmail, accessToken } from '../../connectors/gmail.ts';
 import type { FilGmail, MessageGmail } from '../../connectors/gmail.ts';
 import { prochainEnvoiManuel } from '../../core/route/calendrier.ts';
 import { nosEnvois } from '../../jobs/entree.ts';
-import { controlerFilManuel } from '../../jobs/envoi-manuel.ts';
+import { controlerFilManuel, sansBrouillons } from '../../jobs/envoi-manuel.ts';
 import { relireFreres } from '../../jobs/freres-gmail.ts';
 import { envoiAutoEnAttenteDuFil, envoisDuFil, reglagesEnvoiManuel } from '../../store/db.ts';
 import type { Db, ReglagesEnvoiManuel } from '../../store/db.ts';
@@ -125,6 +125,9 @@ export interface DemandeEnvoiManuel {
 // Lecture seule, pour l'afficher pendant le délai d'envoi (app/(app)/dossiers/[id]/envoi-programme.tsx).
 export const texteDuBrouillonManuel = (texte: string): string | null => (texte.startsWith(LIGNE_MANUEL) ? normaliserTexte(texte.slice(LIGNE_MANUEL.length)) : null);
 
+// Brouillon écrit par le service (essai, ou réponse de l'équipe en attente de départ), jamais un brouillon tapé par l'équipe dans Gmail (lib/brouillon-gmail.ts).
+export const estNotreBrouillon = (texte: string): boolean => texte.startsWith(LIGNE_TEST) || texte.startsWith(LIGNE_MANUEL);
+
 export const DELAI_PASSAGE_MS = 3 * 60_000;
 export const departPrevu = (maintenant: Date, _recuLe?: Date): Date => prochainEnvoiManuel(new Date(maintenant.getTime() + DELAI_PASSAGE_MS));
 
@@ -165,7 +168,9 @@ export async function preparerEnvoiManuel(d: DepotEnvoiManuel, o: OutilsEnvoiMan
   // Fil relu en direct dans Gmail, sans nos brouillons (un brouillon From = la boîte compterait comme l'équipe) et avec nos envois (table envois).
   const lu = await o.lireFil(q.filId);
   if (lu.etat !== 'ok') return refus('gmail_indisponible', lu.raison);
-  const filLu = sansNosBrouillons(lu.valeur);
+  // BROUILLON-PREVENIR-1222 : un brouillon de l'équipe est signalé sur la page, il ne refuse pas ; une campagne le respecte encore.
+  const campagne = (q.campagneId ?? null) !== null;
+  const filLu = campagne ? sansNosBrouillons(lu.valeur) : sansBrouillons(lu.valeur);
   const nos = nosEnvois(await d.nos(q.filId));
   let c = controlerFilManuel(filLu, o.boite, nos, dossier.demandeurHache, null);
   // SUITE-EQUIPE-1221 : notre réponse est déjà le dernier message (après un ticket Futurlog, par exemple) et la page montrait tout le fil : message de suite,
@@ -186,7 +191,7 @@ export async function preparerEnvoiManuel(d: DepotEnvoiManuel, o: OutilsEnvoiMan
   const parti = await d.autreFil?.(q.filId, q.dossierId, new Date(depuisMs));
   if (parti?.motif) return refus(parti.motif);
   // Lot L14 (S2) : les frères relus dans Gmail, sans nos brouillons, par la règle du passage (jobs/freres-gmail.ts, relireFreres) : une réponse
-  // de l'équipe tapée dans Gmail après ce message, ou son brouillon, refuse. Un frère supprimé dans Gmail (404, statut porté par borner) n'est
+  // de l'équipe tapée dans Gmail après ce message refuse (son brouillon aussi, pour une campagne seulement : BROUILLON-PREVENIR-1222). Un frère supprimé dans Gmail (404, statut porté par borner) n'est
   // pas une panne : aucun signe, comme au passage (contre-revue L14 : sinon le dossier et toute campagne qui le contient restent bloqués pour
   // toujours). 429, 5xx, délai, accès : refus `gmail_indisponible`. Le fil visé lui-même reste strict (plus haut). Confort : la dernière
   // barrière est le passage (executerUnManuel).
@@ -196,7 +201,7 @@ export async function preparerEnvoiManuel(d: DepotEnvoiManuel, o: OutilsEnvoiMan
     throw frere;
   }, (e) => (e as Partial<Indisponible> | null)?.statut === 404);
   if (relu.issue === 'echec') return refus('gmail_indisponible', (relu.erreur as Partial<Indisponible> | null)?.raison ?? 'erreur');
-  if (relu.signe !== null) return refus(relu.signe);
+  if (relu.signe !== null && (campagne || relu.signe !== 'brouillon_equipe_autre_fil')) return refus(relu.signe);
   // FACTURES-1219 : documents fabriqués AVANT toute écriture (aucune réservation ni brouillon si Shopify ne répond pas).
   const pieces: PieceBrouillon[] = [];
   for (const doc of q.documents ?? []) {

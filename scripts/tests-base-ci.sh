@@ -69,8 +69,10 @@ set -u
 # RELANCE-NOUVEAU-FIL-1219 (2026-12-19) : fichier neuf store/equipe-ailleurs.test.ts 3 (équipe dernière autrice d'un autre fil du demandeur) ; MIN_TOTAL 2485 + 3 = 2488.
 # Soirée du 2026-12-19 (PR 49) : fichiers neufs application/lib/droits-rembourser-equipe.spec.ts 6, application/lib/non-expediees-rendu.spec.ts 7, jobs/commandes-non-expediees.test.ts 17, store/remboursements-equipe.test.ts 9 ; MIN_TOTAL + 39.
 # FACTURE-AUTO-1221 et suites de la réunion (2026-12-21) : fichier neuf jobs/factures.test.ts 12 ; application/lib/demandes-base.spec.ts +2 (attente de la cliente, notes) ; MIN_TOTAL 2537 + 14 = 2551.
-# SUITE-FUTURLOG-1222 (2026-12-22) : fichier neuf jobs/parcours/suite-futurlog.test.ts 7 ; jobs/parcours/redaction-envoi.test.ts 13 ; MIN_TOTAL 2585 (CI du 2026-12-22 : 2585 passés, suite-futurlog comprise).
-MIN_TOTAL=2585
+# REGLEES-JUSTES-1222 (2026-12-22) : store/regler-demandes.test.ts 4 (clore, rouvrir, compteurs de bout en bout) ; MIN_TOTAL 2551 + 3 = 2554.
+# EMAILS-AUTO-1222 (2026-12-22) : jobs/factures.test.ts 12 devient jobs/emails-auto.test.ts 26 ; fichier neuf application/lib/droits-emails-auto.spec.ts 5 ; MIN_TOTAL 2554 + 14 + 5 = 2573.
+# SUITE-FUTURLOG-1222 (2026-12-22) : fichier neuf jobs/parcours/suite-futurlog.test.ts 7 ; plancher de jobs/parcours/redaction-envoi.test.ts relevé à 13 (mesuré) ; MIN_TOTAL 2573 + 7 = 2580.
+MIN_TOTAL=2580
 # Plancher de tests passés PAR FICHIER, un pour chaque fichier trouvé (mesure du 2026-11-16, Postgres.app 18) ; un fichier sans plancher fait échouer le script.
 # Ajouter un fichier sur base = ajouter sa ligne ici (le message d'échec donne le nombre mesuré) et remonter MIN_TOTAL.
 plancher_de() {
@@ -79,7 +81,7 @@ plancher_de() {
     application/lib/suivi-base.spec.ts) echo 5 ;;
     store/fils-gardes.test.ts) echo 9 ;;
     store/lectures-gardees.test.ts) echo 3 ;;
-    store/regler-demandes.test.ts) echo 1 ;;
+    store/regler-demandes.test.ts) echo 4 ;;
     application/lib/aujourdhui.spec.ts) echo 27 ;;
     application/lib/chiffres-sav-lecture.spec.ts) echo 23 ;;
     application/lib/contrats-chiffres.spec.ts) echo 54 ;;
@@ -125,7 +127,8 @@ plancher_de() {
     application/lib/marketing-contenu-base.spec.ts) echo 9 ;;
     application/lib/desinscription.spec.ts) echo 5 ;;
     jobs/ombre-humain.test.ts) echo 151 ;;
-    jobs/factures.test.ts) echo 12 ;;
+    jobs/emails-auto.test.ts) echo 26 ;;
+    application/lib/droits-emails-auto.spec.ts) echo 5 ;;
     jobs/gestes-executeur.test.ts) echo 102 ;;
     jobs/gestes-tva.test.ts) echo 12 ;;
     jobs/reponse-base-auto.test.ts) echo 9 ;;

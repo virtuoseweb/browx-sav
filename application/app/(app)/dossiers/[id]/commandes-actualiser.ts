@@ -39,11 +39,11 @@ export async function actualiserDossier(_e: EtatActualiserDossier, f: FormData):
     const r = await lireFils(process.env, vue.fils, { garde: { db, differer: after }, forcer: true });
     if (r.etat !== 'ok' || r.valeur.manquants.length > 0) {
       await oublierShopify(db, Number(brut));
-      revalidatePath(`/dossiers/${brut}`);
+      revalidatePath('/', 'layout');
       return { phrase: 'Gmail n’a pas répondu pour tous les messages : la page montre la dernière version gardée. Réessayez dans un instant.' };
     }
   }
   await oublierShopify(db, Number(brut));
-  revalidatePath(`/dossiers/${brut}`);
+  revalidatePath('/', 'layout'); // un message lu peut changer la catégorie de la demande : compteurs du menu et onglets relus aussi
   return { phrase: 'À jour.' };
 }

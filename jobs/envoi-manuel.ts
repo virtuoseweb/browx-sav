@@ -22,6 +22,11 @@ export type FilManuel =
 // Futurlog par exemple) : `apres` = id du DERNIER message du fil que l'équipe avait sous les yeux quand elle a choisi d'écrire de nouveau. Les
 // contrôles « jamais deux réponses » portent alors sur ce qui est arrivé APRÈS ce message (une autre réponse partie depuis, un message de
 // l'équipe, un nouveau message de la cliente), plus sur ce qui suit le message de la cliente. Un geste humain, jamais un envoi automatique.
+// BROUILLON-PREVENIR-1222 (Brow.X, 2026-12-22, « Prévenir sans bloquer ») : un brouillon Gmail de l'équipe, jamais envoyé, ne refuse plus une réponse écrite
+// dans l'application ; la page le montre (application/app/(app)/dossiers/[id]/brouillon-gmail.tsx) et il reste dans Gmail. L'appelant retire donc les
+// brouillons avant le contrôle, sauf pour une campagne (personne n'a vu l'avertissement de cette demande) et jamais pour un envoi automatique.
+export const sansBrouillons = (fil: FilGmail): FilGmail => ({ ...fil, messages: fil.messages.filter((m) => !m.labelIds.includes('DRAFT')) });
+
 export function controlerFilManuel(
   fil: FilGmail, boite: string, nos: NosEnvois, demandeurHache: string | null, messageGmail: string | null, apres: string | null = null,
 ): FilManuel {
